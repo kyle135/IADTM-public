@@ -41,6 +41,8 @@ module nes_cpu_map
     input  wire [7:0]  i_joypad1_buttons,           // Joypad 1 button states
     input  wire [7:0]  i_joypad2_buttons,           // Joypad 2 button states
     input  wire        i_ppu_vblank,                // PPU VBlank signal
+    input  wire        i_ppu_sprite0_hit,            // PPU sprite 0 hit status
+    input  wire        i_ppu_sprite_overflow,        // PPU sprite overflow status
     input  wire [7:0]  i_ppu_dat_in,                // PPU data bus
     input  wire [7:0]  i_ppu_dat_underlay,          // PPU data underlay bus
     output wire        o_cpu_nmi_n,                 // Active low NMI output to CPU
@@ -73,6 +75,7 @@ module nes_cpu_map
     wire  [ 7:0] r_ram_rdat;                        // RAM read data bus
     logic [ 7:0] r_open_bus;                        // Open bus value (last CPU write or read)
     logic [ 7:0] r_prg_rdat;                        // Cartridge PRG read data bus
+    logic        w_cart_sel;                         // Cartridge claims current bus address
     logic [10:0] r_ram_adr_q;                       // Registered RAM address for synchronous read access
     logic [15:0] w_bus_adr;                         // CPU bus address after DMA overrides
     logic [ 7:0] w_bus_rdat;                        // CPU bus read data after DMA overrides
@@ -162,10 +165,10 @@ module nes_cpu_map
         end else if (w_bus_adr == 16'h4015) begin
             w_bus_rdat = w_apu_rdat;
         end else if (w_bus_adr == 16'h4016) begin
-            w_bus_rdat = {7'b0000000, w_joy1_dat};
+            w_bus_rdat = {r_open_bus[7:1], w_joy1_dat};
         end else if (w_bus_adr == 16'h4017) begin
-            w_bus_rdat = {7'b0000000, w_joy2_dat};
-        end else if (w_bus_adr >= 16'h8000) begin
+            w_bus_rdat = {r_open_bus[7:1], w_joy2_dat};
+        end else if (w_cart_sel) begin
             w_bus_rdat = r_prg_rdat;
         end
 
@@ -220,7 +223,7 @@ module nes_cpu_map
         .i_cpu_wr          ( w_cpu_wr             ), // [ 1] CPU write strobe
         .i_cpu_wdat        ( i_cpu_wdat           ), // [ 8] CPU write data bus
         .o_cpu_rdat        ( r_prg_rdat           ), // [ 8] Cartridge read data bus
-        .o_cpu_sel         (                      ));// [ 1] Unused until WRAM lands
+        .o_cpu_sel         ( w_cart_sel           ));// [ 1] Cart owns PRG RAM/ROM read data
 
     // Dedicated CPU RAM module handles internal RAM storage and read/write operations.
     nes_cpu_ram u_cpu_ram
@@ -255,7 +258,10 @@ module nes_cpu_map
         .i_cpu_wr          ( w_ppu_wr             ), // [ 1] CPU write strobe (1=write, 0=idle)
         .i_cpu_reg_adr     ( w_ppu_reg            ), // [ 3] CPU register index (mirrored)
         .i_cpu_wdat        ( i_cpu_wdat           ), // [ 8] CPU write data bus
+        .i_cpu_open_bus    ( r_open_bus           ), // [ 8] CPU open bus value
         .i_ppu_vblank      ( i_ppu_vblank         ), // [ 1] PPU VBlank signal
+        .i_ppu_sprite0_hit ( i_ppu_sprite0_hit    ), // [ 1] PPU sprite 0 hit status
+        .i_ppu_sprite_overflow( i_ppu_sprite_overflow ), // [ 1] PPU sprite overflow status
         .i_ppu_dat_in      ( i_ppu_dat_in         ), // [ 8] PPU data bus
         .i_ppu_dat_underlay( i_ppu_dat_underlay   ), // [ 8] PPU data underlay bus
         .o_cpu_rdat        ( w_ppu_rdat           ), // [ 8] CPU read data bus

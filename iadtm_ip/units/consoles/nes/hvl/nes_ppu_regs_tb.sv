@@ -9,7 +9,10 @@ module nes_ppu_regs_tb;
     reg        cpu_wr;
     reg  [2:0] cpu_reg_addr;
     reg  [7:0] cpu_wdata;
+    reg  [7:0] cpu_open_bus;
     reg        ppu_vblank;
+    reg        ppu_sprite0_hit;
+    reg        ppu_sprite_overflow;
     reg  [7:0] ppu_data_in;
     reg  [7:0] ppu_data_underlay;
 
@@ -34,7 +37,10 @@ module nes_ppu_regs_tb;
         .i_cpu_wr           (cpu_wr),
         .i_cpu_reg_adr      (cpu_reg_addr),
         .i_cpu_wdat         (cpu_wdata),
+        .i_cpu_open_bus     (cpu_open_bus),
         .i_ppu_vblank       (ppu_vblank),
+        .i_ppu_sprite0_hit  (ppu_sprite0_hit),
+        .i_ppu_sprite_overflow(ppu_sprite_overflow),
         .i_ppu_dat_in       (ppu_data_in),
         .i_ppu_dat_underlay (ppu_data_underlay),
         .o_cpu_rdat         (cpu_rdata),
@@ -101,7 +107,10 @@ module nes_ppu_regs_tb;
         cpu_wr           = 1'b0;
         cpu_reg_addr     = 3'd0;
         cpu_wdata        = 8'h00;
+        cpu_open_bus     = 8'h15;
         ppu_vblank       = 1'b0;
+        ppu_sprite0_hit  = 1'b0;
+        ppu_sprite_overflow = 1'b0;
         ppu_data_in      = 8'h00;
         ppu_data_underlay= 8'h00;
         rst_n             = 1'b0;
@@ -153,18 +162,20 @@ module nes_ppu_regs_tb;
         check_eq8(ppu_addr_hi, 8'h20, "PPUDATA +32 increment high");
         check_eq8(ppu_addr_lo, 8'h21, "PPUDATA +32 increment low");
 
-        // VBLANK status behavior and NMI policy.
+        // PPUSTATUS behavior and NMI policy.
         cpu_write_reg(3'd0, 8'h80);
+        ppu_sprite0_hit = 1'b1;
+        ppu_sprite_overflow = 1'b1;
         ppu_vblank = 1'b1;
         @(posedge clk);
         #1;
         cpu_read_reg(3'd2, read_val);
-        check_eq8(read_val, 8'h80, "PPUSTATUS shows vblank set");
+        check_eq8(read_val, 8'hF5, "PPUSTATUS shows vblank/sprite status and open-bus low bits");
         check_eq1(nmi_n, 1'b0, "NMI active when ctrl[7]=1 and vblank set");
         @(posedge clk);
         #1;
         cpu_read_reg(3'd2, read_val);
-        check_eq8(read_val, 8'h00, "PPUSTATUS clears after read");
+        check_eq8(read_val, 8'h75, "PPUSTATUS read clears vblank but preserves sprite/open-bus bits");
 
         // PPUDATA read buffering (non-palette): first read returns old buffer.
         ppu_vblank = 1'b0;

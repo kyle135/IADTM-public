@@ -17,6 +17,7 @@ NES_DIRECTORY       := $(abspath $(MAKEFILE_DIRECTORY)/..)
 # and hdl/nes_prg_data.hex (produced by `make nes_rom` from a board target's
 # Makefile, e.g. iadtm_fpga/xilinx/basys2_xc3s250e/nes) before it will elaborate.
 NES_TOPS := \
+	nes_chr_write_policy \
 	nes_joypad \
 	nes_oam \
 	nes_ppu_regs \
@@ -45,6 +46,7 @@ ALL_VERILOG_HDL_FILES += \
 # Specify Verilog HVL Files
 ALL_VERILOG_HVL_FILES += \
 	$(NES_HVL_DIRECTORY)/nes_joypad_tb.sv \
+	$(NES_HVL_DIRECTORY)/nes_chr_write_policy_tb.sv \
 	$(NES_HVL_DIRECTORY)/nes_oam_tb.sv \
 	$(NES_HVL_DIRECTORY)/nes_ppu_regs_tb.sv \
 	$(NES_HVL_DIRECTORY)/nes_ppu_timing_tb.sv \

@@ -5,6 +5,7 @@ BIN_OUT  ?= $(OUT_DIR)/test_rom.bin
 REG_BIN  ?= /tmp/mos6502_regression_tb.out
 KLAUS_BIN ?= /tmp/mos6502_klaus_tb.out
 ALU_BIN  ?= /tmp/mos6502_alu_tb.out
+TWOA03_BIN ?= /tmp/mos6502_2a03_decimal_tb.out
 IR_BIN   ?= /tmp/mos6502_ir_tb.out
 ADDR_BIN ?= /tmp/mos6502_addr_tb.out
 BUS_BIN  ?= /tmp/mos6502_bus_tb.out
@@ -24,6 +25,7 @@ MATH_HDL_FILES := \
 	$(MATH_HDL)/hdl/fixed_point_shift_rotate.sv
 
 .PHONY: all rom regression_compile regression klaus_compile klaus_test alu_test_compile alu_test \
+	twoa03_decimal_test_compile twoa03_decimal_test \
 	ir_test_compile ir_test addr_test_compile addr_test bus_test_compile bus_test \
 	control_test_compile control_test integration_test_compile integration_test \
 	baseline_unit_tests clean
@@ -72,6 +74,17 @@ alu_test_compile:
 
 alu_test: alu_test_compile
 	vvp $(ALU_BIN)
+
+twoa03_decimal_test_compile:
+	iverilog -g2012 \
+	  -s mos_6502_2a03_decimal_tb \
+	  $(MATH_HDL_FILES) \
+	  $(CPU_HDL)/*.sv \
+	  $(CPU_HVL)/mos_6502_2a03_decimal_tb.sv \
+	  -o $(TWOA03_BIN)
+
+twoa03_decimal_test: twoa03_decimal_test_compile
+	vvp $(TWOA03_BIN)
 
 ir_test_compile:
 	iverilog -g2012 \

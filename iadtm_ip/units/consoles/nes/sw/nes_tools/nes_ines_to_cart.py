@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Convert an iNES mapper-0 ROM into nes_cart_data.svh + a $readmemh PRG image.
+"""Convert a supported iNES ROM into nes_cart_data.svh + a $readmemh PRG image.
 
 CHR data still emits the pre-existing nes_chr_rom_data.svh / nes_chr_rom_init.svh
 `include`-based format consumed directly by nes_vga_bg_test.sv; only PRG storage
@@ -34,6 +34,11 @@ def parse_args() -> argparse.Namespace:
     return parser.parse_args()
 
 
+def prg_addr_width(prg_banks: int) -> int:
+    total_bytes = prg_banks * PRG_BANK_SIZE
+    return max(14, (total_bytes - 1).bit_length())
+
+
 def main() -> int:
     args = parse_args()
     data = args.input_nes.read_bytes()
@@ -48,13 +53,12 @@ def main() -> int:
     mapper = (flags6 >> 4) | (flags7 & 0xF0)
     has_trainer = bool(flags6 & 0x04)
 
-    # Only mapper 0 (NROM) is wired up in nes_cart.sv so far; later phases add
-    # mapper1 (MMC1), mapper2 (UxROM), mapper3 (CNROM), mapper4 (MMC3) and widen
-    # this check.
-    if mapper != 0:
-        raise SystemExit(f"Only mapper 0 (NROM) is supported today, got mapper {mapper}")
-    if prg_banks not in (1, 2):
-        raise SystemExit(f"Only 16KB/32KB PRG is supported, got {prg_banks * 16}KB")
+    if mapper not in (0, 2):
+        raise SystemExit(f"Only mapper 0 (NROM) and mapper 2 (UxROM) are supported today, got mapper {mapper}")
+    if mapper == 0 and prg_banks not in (1, 2):
+        raise SystemExit(f"Mapper 0 supports 16KB/32KB PRG, got {prg_banks * 16}KB")
+    if mapper == 2 and prg_banks not in (2, 4, 8, 16):
+        raise SystemExit(f"Mapper 2 supports 32KB/64KB/128KB/256KB PRG, got {prg_banks * 16}KB")
 
     prg_start = 16 + (512 if has_trainer else 0)
     prg_end = prg_start + prg_banks * PRG_BANK_SIZE
@@ -76,31 +80,40 @@ def main() -> int:
         bank_lo = bytes(prg_raw[:PRG_BANK_SIZE])
         bank_hi = bytes(prg_raw[PRG_BANK_SIZE:2 * PRG_BANK_SIZE])
 
-    # CPU vectors are always sourced from $FFFA-$FFFF (upper PRG bank region).
-    nmi_lo = bank_hi[0x3FFA]
-    nmi_hi = bank_hi[0x3FFB]
-    reset_lo = bank_hi[0x3FFC]
-    reset_hi = bank_hi[0x3FFD]
-    irq_lo = bank_hi[0x3FFE]
-    irq_hi = bank_hi[0x3FFF]
+    vector_bank = bank_hi if mapper == 0 else bytes(prg_raw[-PRG_BANK_SIZE:])
+
+    # CPU vectors are always sourced from $FFFA-$FFFF in the fixed upper PRG region.
+    nmi_lo = vector_bank[0x3FFA]
+    nmi_hi = vector_bank[0x3FFB]
+    reset_lo = vector_bank[0x3FFC]
+    reset_hi = vector_bank[0x3FFD]
+    irq_lo = vector_bank[0x3FFE]
+    irq_hi = vector_bank[0x3FFF]
 
     reset_vector = (reset_hi << 8) | reset_lo
     nmi_vector = (nmi_hi << 8) | nmi_lo
     irq_vector = (irq_hi << 8) | irq_lo
 
-    # nes_mapper0 wires only 14 CPU address bits into PRG storage (real NROM-128
-    # hardware-mirrored wiring), so one 16KB bank is visible at both $8000-$BFFF
-    # and $C000-$FFFF. Choose the bank containing the reset vector so the CPU
-    # boots into real code either way.
-    use_upper_exec_bank = reset_vector >= 0xC000
-    exec_bank = bytearray(bank_hi if use_upper_exec_bank else bank_lo)
+    if mapper == 0:
+        # nes_mapper0 wires only 14 CPU address bits into PRG storage (real NROM-128
+        # hardware-mirrored wiring), so one 16KB bank is visible at both $8000-$BFFF
+        # and $C000-$FFFF. Choose the bank containing the reset vector so the CPU
+        # boots into real code either way.
+        use_upper_exec_bank = reset_vector >= 0xC000
+        exec_bank = bytearray(bank_hi if use_upper_exec_bank else bank_lo)
 
-    # Always patch vectors from the true upper-bank vector table.
-    exec_bank[0x3FFA:0x4000] = bank_hi[0x3FFA:0x4000]
+        # Always patch vectors from the true upper-bank vector table.
+        exec_bank[0x3FFA:0x4000] = bank_hi[0x3FFA:0x4000]
 
-    raw_prg = bytes(exec_bank)
-    if len(raw_prg) != PRG_BANK_SIZE:
-        raise SystemExit("Internal error: expected 16KB PRG execution bank")
+        raw_prg = bytes(exec_bank)
+        prg_image_banks = 1
+        fixed_bank_note = f"Fixed 16KB execution bank selected: {'upper' if use_upper_exec_bank else 'lower'}"
+        if len(raw_prg) != PRG_BANK_SIZE:
+            raise SystemExit("Internal error: expected 16KB PRG execution bank")
+    else:
+        raw_prg = bytes(prg_raw)
+        prg_image_banks = prg_banks
+        fixed_bank_note = f"Mapper 2 fixed bank: {prg_banks - 1}"
 
     args.output.parent.mkdir(parents=True, exist_ok=True)
 
@@ -110,11 +123,13 @@ def main() -> int:
     )
 
     cart_lines = [
-        "// Auto-generated cartridge configuration for nes_cart/nes_mapper0",
+        "// Auto-generated cartridge configuration for nes_cart",
         f"// Source ROM: {args.input_nes.name}",
         f"// Mapper: {mapper}, PRG: {prg_banks * 16}KB, CHR: {chr_banks * 8}KB",
-        f"// Fixed 16KB execution bank selected: {'upper' if use_upper_exec_bank else 'lower'}",
-        "`define NES_CART_MAPPER_NUM 0",
+        f"// {fixed_bank_note}",
+        f"`define NES_CART_MAPPER_NUM {mapper}",
+        f"`define NES_CART_PRG_BANKS {prg_image_banks}",
+        f"`define NES_CART_PRG_ADDR_WIDTH {prg_addr_width(prg_image_banks)}",
         f'`define NES_CART_PRG_INIT_FILE "{prg_hex_output.resolve().as_posix()}"',
     ]
     args.output.write_text("\n".join(cart_lines) + "\n", encoding="ascii")

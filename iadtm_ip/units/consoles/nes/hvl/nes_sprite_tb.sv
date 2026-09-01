@@ -57,6 +57,7 @@ module nes_sprite_tb;
         .i_ppu_adr_lo       ( ppu_adr_lo        ), // [ 8] PPU Address Low
         .i_ppu_dat_out      ( ppu_dat_out       ), // [ 8] PPU Data Out
         .i_ppu_dat_wr       ( ppu_dat_wr        ), // [ 1] PPU Data Write Enable
+        .i_ppu_dat_rd       ( 1'b0              ), // [ 1] PPU Data Read Enable
         .o_ppu_dat_in       ( ppu_dat_in        ), // [ 8] PPU Data In
         .o_ppu_dat_underlay ( ppu_dat_underlay  ), // [ 8] PPU Data Underlay
         .o_ppu_vblank       ( ppu_vblank        ), // [ 1] PPU vertical blank
@@ -160,7 +161,7 @@ module nes_sprite_tb;
     initial begin
         rst_n = 1'b0;
         ppu_ctrl = 8'h00;
-        ppu_mask = 8'h10;
+        ppu_mask = 8'h14;
         ppu_scroll_x = 8'h00;
         ppu_scroll_y = 8'h00;
         ppu_adr_hi = 8'h00;
@@ -180,10 +181,10 @@ module nes_sprite_tb;
 
         // Background tile 1 is opaque. Sprite tile 2 has pixel 1 at its left
         // edge and pixel 2 at its right edge, with transparent pixels between.
-        ppu_write(14'h0010, 8'hFF);
-        ppu_write(14'h0018, 8'h00);
-        ppu_write(14'h0020, 8'b10000000);
-        ppu_write(14'h0028, 8'b00000001);
+        dut.r_chr[13'h0010] = 8'hFF;
+        dut.r_chr[13'h0018] = 8'h00;
+        dut.r_chr[13'h0020] = 8'b10000000;
+        dut.r_chr[13'h0028] = 8'b00000001;
 
         // OAM Y is one less than the first rendered scanline.
         oam_write(8'h00, 8'h00); // Y
@@ -195,6 +196,12 @@ module nes_sprite_tb;
         check_eq8({6'b0, dut.w_sprite_pixel_bits}, 8'h01, "sprite fetch uses CHR pattern pixel");
         check_eq8({7'b0, dut.w_sprite_behind_bg}, 8'h01, "sprite priority attribute is retained");
         check_eq8(sprite0_hit ? 8'h01 : 8'h00, 8'h01, "opaque sprite 0 pixel overlaps opaque background");
+
+        ppu_mask = 8'h14;
+        #1;
+        check_eq8({7'b0, dut.w_sprite_visible}, 8'h01, "sprite remains visible when background disabled");
+        check_eq8(sprite0_hit ? 8'h01 : 8'h00, 8'h00, "background-disabled overlap does not assert sprite 0 hit");
+        ppu_mask = 8'h1E;
 
         wait_for_raster(2, 66);
         check_eq8(sprite0_hit ? 8'h01 : 8'h00, 8'h00, "transparent sprite pixel does not assert sprite 0 hit");
@@ -234,10 +241,10 @@ module nes_sprite_tb;
         for (int idx = 1; idx < 9; idx = idx + 1)
             oam_write(idx * 4 + 0, 8'hFF);
         ppu_ctrl = 8'h20;
-        ppu_write(14'h1030, 8'h80);
-        ppu_write(14'h1038, 8'h00);
-        ppu_write(14'h1037, 8'h00);
-        ppu_write(14'h103F, 8'h80);
+        dut.r_chr[13'h1030] = 8'h80;
+        dut.r_chr[13'h1038] = 8'h00;
+        dut.r_chr[13'h1037] = 8'h00;
+        dut.r_chr[13'h103F] = 8'h80;
         oam_write(8'h00, 8'h04);
         oam_write(8'h01, 8'h03);
         oam_write(8'h02, 8'h80);

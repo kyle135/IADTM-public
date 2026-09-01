@@ -65,7 +65,7 @@ NES_CPU_HDL_SRCS := $(shell find $(IADTM_IP_DIRECTORY)/units/cpu/mos_6502 -type 
 NES_MATH_HDL_SRCS := $(shell find $(IADTM_IP_DIRECTORY)/units/math/fixed_point -type f -path '*/hdl/*.sv' | sort)
 
 .PHONY: all build clean help \
-	nes_build nes_from_src nes_hello nes_color nes_color_video nes_bounce nes_bounce_video nes_level_a nes_level_a_plus nes_level_b nes_level_c nes_level_c_plus nes_level_d nes_level_d_plus nes_level_e nes_level_f nes_level_g nes_level_h nes_level_i nes_level_j nes_level_k nes_level_l nes_level_m nes_level_n nes_level_o nes_level_p nes_level_p_plus nes_level_q nes_compat_check nes_trace_parity_check nes_joypad_check nes_oam_check nes_oam_dma_check nes_dmc_dma_check nes_interrupt_check nes_ppu_regs_check nes_ppu_timing_check nes_rom nes_ci nes_sim nes_sim_smoke nes_sim_video nes_sprite_check nes_audio_check nes_cart_check
+	nes_build nes_from_src nes_hello nes_color nes_color_video nes_bounce nes_bounce_video nes_level_a nes_level_a_plus nes_level_b nes_level_c nes_level_c_plus nes_level_d nes_level_d_plus nes_level_e nes_level_f nes_level_g nes_level_h nes_level_i nes_level_j nes_level_k nes_level_l nes_level_m nes_level_n nes_level_o nes_level_p nes_level_p_plus nes_level_q nes_compat_check nes_trace_parity_check nes_joypad_check nes_oam_check nes_oam_dma_check nes_dmc_dma_check nes_interrupt_check nes_ppu_regs_check nes_ppu_timing_check nes_rom nes_ci nes_sim nes_sim_smoke nes_sim_video nes_sprite_check nes_audio_check nes_cart_check nes_mapper2_check
 
 nes_dislplay: fpga_display
 
@@ -204,6 +204,7 @@ nes_interrupt_check:
 		$(IADTM_CONSOLE_DIR)/hdl/nes_dmc_dma.sv \
 		$(IADTM_CONSOLE_DIR)/hdl/nes_cart.sv \
 		$(IADTM_CONSOLE_DIR)/hdl/nes_mapper0.sv \
+		$(IADTM_CONSOLE_DIR)/hdl/nes_mapper2.sv \
 		$(IADTM_CONSOLE_DIR)/hdl/nes_prg_banks.sv \
 		$(IADTM_CONSOLE_DIR)/hdl/nes_cpu_map.sv \
 		$(IADTM_CONSOLE_DIR)/hdl/nes_ppu_regs.sv \
@@ -251,6 +252,7 @@ nes_oam_dma_check:
 		$(IADTM_CONSOLE_DIR)/hdl/nes_dmc_dma.sv \
 		$(IADTM_CONSOLE_DIR)/hdl/nes_cart.sv \
 		$(IADTM_CONSOLE_DIR)/hdl/nes_mapper0.sv \
+		$(IADTM_CONSOLE_DIR)/hdl/nes_mapper2.sv \
 		$(IADTM_CONSOLE_DIR)/hdl/nes_prg_banks.sv \
 		$(IADTM_CONSOLE_DIR)/hdl/nes_cpu_map.sv \
 		$(IADTM_CONSOLE_DIR)/hdl/nes_ppu_regs.sv \
@@ -265,6 +267,7 @@ nes_dmc_dma_check:
 		$(IADTM_CONSOLE_DIR)/hdl/nes_dmc_dma.sv \
 		$(IADTM_CONSOLE_DIR)/hdl/nes_cart.sv \
 		$(IADTM_CONSOLE_DIR)/hdl/nes_mapper0.sv \
+		$(IADTM_CONSOLE_DIR)/hdl/nes_mapper2.sv \
 		$(IADTM_CONSOLE_DIR)/hdl/nes_prg_banks.sv \
 		$(IADTM_CONSOLE_DIR)/hdl/nes_cpu_map.sv \
 		$(IADTM_CONSOLE_DIR)/hdl/nes_ppu_regs.sv \
@@ -279,6 +282,7 @@ nes_audio_check:
 		$(IADTM_CONSOLE_DIR)/hdl/nes_dmc_dma.sv \
 		$(IADTM_CONSOLE_DIR)/hdl/nes_cart.sv \
 		$(IADTM_CONSOLE_DIR)/hdl/nes_mapper0.sv \
+		$(IADTM_CONSOLE_DIR)/hdl/nes_mapper2.sv \
 		$(IADTM_CONSOLE_DIR)/hdl/nes_prg_banks.sv \
 		$(IADTM_CONSOLE_DIR)/hdl/nes_cpu_map.sv \
 		$(IADTM_CONSOLE_DIR)/hdl/nes_ppu_regs.sv \
@@ -301,13 +305,22 @@ nes_cart_check:
 	$(VERILATOR_DIRECT) -sv $(VERILATOR_TIMING) -Wno-fatal --top-module nes_cart_tb -I$(IADTM_CONSOLE_DIR)/hdl --binary \
 		$(IADTM_CONSOLE_DIR)/hdl/nes_cart.sv \
 		$(IADTM_CONSOLE_DIR)/hdl/nes_mapper0.sv \
+		$(IADTM_CONSOLE_DIR)/hdl/nes_mapper2.sv \
 		$(IADTM_CONSOLE_DIR)/hdl/nes_prg_banks.sv \
 		$(IADTM_CONSOLE_DIR)/hvl/nes_cart_tb.sv
 	./obj_dir/Vnes_cart_tb
 
+nes_mapper2_check:
+	$(VERILATOR_DIRECT) -sv $(VERILATOR_TIMING) -Wno-fatal --top-module nes_mapper2_tb -I$(IADTM_CONSOLE_DIR)/hdl --binary \
+		$(IADTM_CONSOLE_DIR)/hdl/nes_mapper2.sv \
+		$(IADTM_CONSOLE_DIR)/hdl/nes_prg_banks.sv \
+		$(IADTM_CONSOLE_DIR)/hvl/nes_mapper2_tb.sv
+	./obj_dir/Vnes_mapper2_tb
+
 nes_level_q:
 	$(MAKE) nes_level_p_plus
 	$(MAKE) nes_cart_check
+	$(MAKE) nes_mapper2_check
 
 nes_rom:
 	@if [[ -z "$(NES_ROM)" ]]; then \
@@ -319,7 +332,7 @@ nes_rom:
 		--manifest "$(NES_ROM_MANIFEST)"
 
 nes_ci: nes_rom
-	@grep -qE '^mapper=(0)$$' "$(NES_ROM_MANIFEST)" || { echo "ERROR: manifest mapper is not supported"; exit 2; }
+	@grep -qE '^mapper=(0|2)$$' "$(NES_ROM_MANIFEST)" || { echo "ERROR: manifest mapper is not supported"; exit 2; }
 	@grep -q '^reset_vector=0x' "$(NES_ROM_MANIFEST)" || { echo "ERROR: manifest missing reset vector"; exit 2; }
 	$(QUARTUS_MAP) --read_settings_files=on --write_settings_files=off \
 	    $(PROJECT_DIR)/$(PROJECT) -c $(PROJECT)
@@ -342,6 +355,7 @@ nes_sim:
 		$(IADTM_CONSOLE_DIR)/hdl/nes.sv \
 		$(IADTM_CONSOLE_DIR)/hdl/nes_cart.sv \
 		$(IADTM_CONSOLE_DIR)/hdl/nes_mapper0.sv \
+		$(IADTM_CONSOLE_DIR)/hdl/nes_mapper2.sv \
 		$(IADTM_CONSOLE_DIR)/hdl/nes_prg_banks.sv \
 		$(IADTM_CONSOLE_DIR)/hdl/nes_cpu_map.sv \
 		$(IADTM_CONSOLE_DIR)/hdl/nes_ppu_regs.sv \
@@ -368,6 +382,7 @@ nes_sim_smoke:
 		$(IADTM_CONSOLE_DIR)/hdl/nes.sv \
 		$(IADTM_CONSOLE_DIR)/hdl/nes_cart.sv \
 		$(IADTM_CONSOLE_DIR)/hdl/nes_mapper0.sv \
+		$(IADTM_CONSOLE_DIR)/hdl/nes_mapper2.sv \
 		$(IADTM_CONSOLE_DIR)/hdl/nes_prg_banks.sv \
 		$(IADTM_CONSOLE_DIR)/hdl/nes_cpu_map.sv \
 		$(IADTM_CONSOLE_DIR)/hdl/nes_ppu_regs.sv \
@@ -408,6 +423,7 @@ nes_sim_video:
 		$(IADTM_CONSOLE_DIR)/hdl/nes.sv \
 		$(IADTM_CONSOLE_DIR)/hdl/nes_cart.sv \
 		$(IADTM_CONSOLE_DIR)/hdl/nes_mapper0.sv \
+		$(IADTM_CONSOLE_DIR)/hdl/nes_mapper2.sv \
 		$(IADTM_CONSOLE_DIR)/hdl/nes_prg_banks.sv \
 		$(IADTM_CONSOLE_DIR)/hdl/nes_cpu_map.sv \
 		$(IADTM_CONSOLE_DIR)/hdl/nes_ppu_regs.sv \
@@ -481,13 +497,15 @@ help:
 	  '  make nes_level_m      - run Level L plus OAM and DMC DMA checks' \
 	  '  make nes_level_n      - run Level M plus CPU/PPU/APU interrupt checks' \
 	  '  make nes_interrupt_check - run directed frame IRQ, DMC IRQ, and PPU NMI checks' \
-	  '  make nes_level_o      - run Level N plus the mapper-0 compatibility ROM suite' \
+	  '  make nes_level_o      - run Level N plus the NROM compatibility ROM suite' \
 	  '  make nes_compat_check - test local and optional external NROMs for boot progress and VGA activity' \
 	  '  make nes_level_p      - run Level O plus golden fetch-trace and long-run parity checks' \
 	  '  make nes_trace_parity_check - compare smoke ROM fetches to the golden trace during a long run' \
 	  '  make nes_oam_dma_check- run directed OAM DMA transfer and stall checks' \
 	  '  make nes_dmc_dma_check- run directed DMC fetch, stall, and open-bus checks' \
 	  '  make nes_level_p_plus - run compatibility-focused regression checks plus ROM/Quartus validation' \
+	  '  make nes_cart_check   - run directed cart PRG RAM and mapper-0 PRG mirroring checks' \
+	  '  make nes_mapper2_check- run directed mapper-2 UxROM PRG bank-switch checks' \
 	  '  make nes_rom NES_ROM=/path/to/rom.nes - generate $(IADTM_CONSOLE_DIR)/hdl/nes_cart_data.svh and $(IADTM_CONSOLE_DIR)/sw/out/nes_rom_manifest.txt' \
 	  '  make nes_sim [NES_ROM=/path/to/rom.nes] - build/embed ROM and run NES-focused Verilator simulation' \
 	  '  make nes_sim_smoke    - deterministic smoke ROM: reset vector + PC progress + RAM write checks' \

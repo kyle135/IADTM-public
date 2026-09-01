@@ -2,7 +2,7 @@
 `default_nettype none
 
 // ============================================================================
-// nes_cart_tb -- directed checks for nes_cart/nes_mapper0's PRG read path.
+// nes_cart_tb -- directed checks for nes_cart PRG RAM and mapper0 PRG reads.
 //
 // Content-agnostic: rather than asserting against specific ROM bytes (which
 // change every time `make nes_rom` regenerates hdl/nes_prg_data.hex), each
@@ -86,12 +86,33 @@ module nes_cart_tb;
                       "PRG read at $C000+offset matches storage (mirrors $8000 window)");
         end
 
-        // Below $8000, the cart claims nothing yet (WRAM lands in a later phase).
         cpu_adr = 16'h6000;
+        cpu_wdat = 8'hA5;
+        cpu_wr = 1'b1;
+        @(posedge clk);
         #1;
-        check_eq1(cpu_sel, 1'b0, "o_cpu_sel not asserted below $8000");
+        cpu_wr = 1'b0;
+        cpu_wdat = 8'h00;
+        #1;
+        check_eq1(cpu_sel, 1'b1, "o_cpu_sel asserted for PRG RAM at $6000");
+        check_eq8(cpu_rdat, 8'hA5, "PRG RAM readback at $6000");
 
-        $display("PASS: nes_cart directed PRG mirroring checks");
+        cpu_adr = 16'h7FFF;
+        cpu_wdat = 8'h5A;
+        cpu_wr = 1'b1;
+        @(posedge clk);
+        #1;
+        cpu_wr = 1'b0;
+        cpu_wdat = 8'h00;
+        #1;
+        check_eq1(cpu_sel, 1'b1, "o_cpu_sel asserted for PRG RAM at $7FFF");
+        check_eq8(cpu_rdat, 8'h5A, "PRG RAM readback at $7FFF");
+
+        cpu_adr = 16'h5FFF;
+        #1;
+        check_eq1(cpu_sel, 1'b0, "o_cpu_sel not asserted below cartridge PRG RAM");
+
+        $display("PASS: nes_cart directed PRG RAM and PRG mirroring checks");
         $finish;
     end
 

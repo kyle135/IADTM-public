@@ -66,6 +66,7 @@ module nes_ppu_timing_tb;
         .i_ppu_adr_lo      (ppu_addr_lo),
         .i_ppu_dat_out     (ppu_data_out),
         .i_ppu_dat_wr      (ppu_data_wr),
+        .i_ppu_dat_rd      (1'b0),
         .i_oam_adr         (oam_addr),
         .i_oam_dat         (oam_data),
         .i_oam_wr           (oam_wr),
@@ -245,7 +246,7 @@ module nes_ppu_timing_tb;
 
         // ----------------------------------------------------------------
         // Test 6: Fine X selects the correct pattern bit within a tile.
-        // Set up: write a known pattern to CHR tile 1 via PPUDATA.
+        // Set up: seed a known pattern into CHR tile 1 as test fixture data.
         // Nametable[0] = tile 1.  CHR tile 1 plane0 row 0 = 0b11100000 (bits 7..5 set).
         // With fine_x=3: pixel 0 selects bit 7-fine_x-0 = bit 4, which is CLEAR.
         // With fine_x=0: pixel 0 selects bit 7, which is SET.
@@ -256,14 +257,10 @@ module nes_ppu_timing_tb;
         ppu_data_out = 8'd1; ppu_data_wr = 1'b1;
         @(posedge pix_clk); #1; ppu_data_wr = 1'b0;
 
-        // Write CHR tile 1 plane0 row 0 (addr 0x0010) = 0b11100000
-        ppu_addr_hi = 8'h00; ppu_addr_lo = 8'h10;
-        ppu_data_out = 8'b11100000; ppu_data_wr = 1'b1;
-        @(posedge pix_clk); #1; ppu_data_wr = 1'b0;
-        // Write CHR tile 1 plane1 row 0 (addr 0x0018) = 0b11100000
-        ppu_addr_hi = 8'h00; ppu_addr_lo = 8'h18;
-        ppu_data_out = 8'b11100000; ppu_data_wr = 1'b1;
-        @(posedge pix_clk); #1; ppu_data_wr = 1'b0;
+        // CHR ROM cartridges must ignore CPU-visible pattern writes, so seed the
+        // fixture directly rather than relying on PPUDATA mutability.
+        dut.r_chr[13'h0010] = 8'b11100000;
+        dut.r_chr[13'h0018] = 8'b11100000;
 
         // Scroll to position (0,0) with no fine offset for reference check
         ppu_scroll_x = 8'h00;  // coarse_x=0, fine_x=0
@@ -274,10 +271,9 @@ module nes_ppu_timing_tb;
         wait_for_raster(0, NES_X_OFF + 1);
         // At NES x=0, fine_x=0: pixel should use bit 7 of pattern = 1 (SET → opaque)
         begin
-            logic w_lo_bit, w_hi_bit;
+            logic w_lo_bit;
             // w_sel_lo[7 - 0] = w_sel_lo[7] should be 1
             w_lo_bit = dut.w_sel_lo[7];
-            w_hi_bit = dut.w_sel_hi[7];
             if (w_lo_bit !== 1'b1)
                 $fatal(1, "FAIL [T6: fine_x=0 pixel bit]  w_sel_lo[7]=%0b exp=1", w_lo_bit);
         end
@@ -301,7 +297,7 @@ module nes_ppu_timing_tb;
         begin
             logic use_next;
             logic [2:0] bit_s;
-            use_next = dut.w_use_next_tile;
+            use_next = dut.w_use_nxt_tile;
             bit_s    = dut.w_bit_sel;
             if (use_next !== 1'b1 || bit_s !== 3'd0)
                 $fatal(1, "FAIL [T7: cross-tile fine_x]  use_next=%0b bit_sel=%0d exp use_next=1 bit_sel=0",

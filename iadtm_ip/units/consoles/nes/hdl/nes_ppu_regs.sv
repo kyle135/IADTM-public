@@ -45,7 +45,7 @@
 // side-effects that software depends on, including:
 //   - PPUSCROLL two-write latch behavior
 //   - PPUADDR two-write latch behavior
-//   - PPUSTATUS vblank clear on read
+//   - PPUSTATUS vblank/sprite status bits and vblank clear on read
 //   - NMI generation policy from PPUCTRL[7] and status vblank bit
 //
 // It is intentionally a register-semantic model, not a full PPU datapath.
@@ -64,12 +64,15 @@ module nes_ppu_regs
     input  wire        i_cpu_wr,                       // CPU write enable
     input  wire  [2:0] i_cpu_reg_adr,                  // CPU register address
     input  wire  [7:0] i_cpu_wdat,                     // CPU write data
+    input  wire  [7:0] i_cpu_open_bus,                 // CPU open-bus value for read-only/status low bits
     output logic [7:0] o_cpu_rdat,                     // CPU read data
     output logic       o_nmi_n,                        // NMI output (active low)
     //-------------------------------------------------//--------------------------------
     // PPU Interface Signals                           // Descriptions
     //-------------------------------------------------//--------------------------------
     input  wire        i_ppu_vblank,                   // PPU vblank signal
+    input  wire        i_ppu_sprite0_hit,               // PPU sprite 0 hit status
+    input  wire        i_ppu_sprite_overflow,           // PPU sprite overflow status
     input  wire  [7:0] i_ppu_dat_in,                   // PPU data input
     input  wire  [7:0] i_ppu_dat_underlay,             // PPU data underlay
     output logic [7:0] o_ppu_ctrl,                     // PPU control register
@@ -128,7 +131,7 @@ module nes_ppu_regs
         // Read-data mux for CPU reads into mirrored $2000-$3FFF region.
         o_cpu_rdat = 8'h00;
         unique case (i_cpu_reg_adr)                     // CPU register address decoding
-            3'd2: o_cpu_rdat = {r_sts_vblank, 7'h00};   // PPUSTATUS
+            3'd2: o_cpu_rdat = {r_sts_vblank, i_ppu_sprite0_hit, i_ppu_sprite_overflow, i_cpu_open_bus[4:0]}; // PPUSTATUS
             3'd4: o_cpu_rdat = o_oam_dat;               // OAMDATA (stub)
             3'd7: o_cpu_rdat = r_ppu_rd_dat;            // PPUDATA read with internal buffering
             default: begin                              // Default case for unmapped CPU register addresses
@@ -245,11 +248,6 @@ module nes_ppu_regs
                 r_sts7_clear_pend <= 1'b1;
                 r_scroll_latch <= 1'b0;
                 r_adr_latch   <= 1'b0;
-            end
-
-            if (i_cpu_rd && (i_cpu_reg_adr == 3'd4)) begin
-                // OAMDATA reads auto-increment OAMADDR.
-                o_oam_adr <= o_oam_adr + 8'd1;
             end
 
             if (i_cpu_rd && (i_cpu_reg_adr == 3'd7)) begin

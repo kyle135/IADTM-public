@@ -181,6 +181,7 @@ module nes_vga_bg_test
     wire  [ 7:0] w_bg_g8;                           // Background green channel output for rendering (0..255)
     wire  [ 7:0] w_bg_b8;                           // Background blue channel output for rendering (0..255)
     logic        w_bg_opaque;                       // Background opaque flag for rendering (active high)
+    logic        w_bg_visible;                      // Background visible after PPUMASK gating
     logic        w_sprite_visible;                  // Sprite visible flag for rendering (active high)
     logic        w_sprite_behind_bg;                // Sprite behind background flag for rendering (active high)
     logic [23:0] w_sprite_rgb;                      // Sprite RGB output for rendering (0x000000..0xFFFFFF)
@@ -459,9 +460,12 @@ module nes_vga_bg_test
     // VGA output assignments for rendering.
     assign o_hsync = w_sync_h;
     assign o_vsync = w_sync_v;
-    assign o_r     = (w_visible && w_in_nes_view && (i_ppu_mask[3] | i_ppu_mask[4])) ? ((w_sprite_visible && (!w_sprite_behind_bg || !w_bg_opaque)) ? w_sprite_rgb[23:16] : w_bg_r8) : 8'h00;
-    assign o_g     = (w_visible && w_in_nes_view && (i_ppu_mask[3] | i_ppu_mask[4])) ? ((w_sprite_visible && (!w_sprite_behind_bg || !w_bg_opaque)) ? w_sprite_rgb[15:8]  : w_bg_g8) : 8'h00;
-    assign o_b     = (w_visible && w_in_nes_view && (i_ppu_mask[3] | i_ppu_mask[4])) ? ((w_sprite_visible && (!w_sprite_behind_bg || !w_bg_opaque)) ? w_sprite_rgb[7:0]   : w_bg_b8) : 8'h00;
+    assign o_r     = (w_visible && w_in_nes_view && w_sprite_visible && (!w_sprite_behind_bg || !w_bg_visible)) ? w_sprite_rgb[23:16] :
+                     (w_visible && w_in_nes_view && w_bg_visible) ? w_bg_r8 : 8'h00;
+    assign o_g     = (w_visible && w_in_nes_view && w_sprite_visible && (!w_sprite_behind_bg || !w_bg_visible)) ? w_sprite_rgb[15:8] :
+                     (w_visible && w_in_nes_view && w_bg_visible) ? w_bg_g8 : 8'h00;
+    assign o_b     = (w_visible && w_in_nes_view && w_sprite_visible && (!w_sprite_behind_bg || !w_bg_visible)) ? w_sprite_rgb[7:0] :
+                     (w_visible && w_in_nes_view && w_bg_visible) ? w_bg_b8 : 8'h00;
     assign o_ppu_vblank = w_vblank;
 
     // NES attribute bytes encode a 2-bit palette selector for each 2x2 tile quadrant.
@@ -472,6 +476,8 @@ module nes_vga_bg_test
             2'b10: w_bg_attr_bits = w_bg_attr_byte[5:4];   // Bottom-left quadrant (tiles 0,2 to 1,3)
             default: w_bg_attr_bits = w_bg_attr_byte[7:6]; // Bottom-right quadrant (tiles 2,2 to 3,3)
         endcase
+
+        w_bg_visible = w_bg_opaque && i_ppu_mask[3] && ((w_nes_x >= 8'd8) || i_ppu_mask[1]);
     end
 
     // Sprite rendering on the pixel path. Evaluation and pattern fetch happen
@@ -733,9 +739,7 @@ module nes_vga_bg_test
     // Sprite zero hit detection (first sprite in OAM).
     assign o_sprite0_hit = w_sprite_visible &&                     // A sprite pixel is showing here.
                     w_sprite_is_spr0 &&                     // It came from OAM sprite 0.
-                    w_bg_opaque &&                          // The background pixel is opaque.
-                    i_ppu_mask[3] &&                        // Background rendering is enabled.
-                    ((w_nes_x >= 8'd8) || i_ppu_mask[1]) && // Past the left-8 clip, or clipping disabled.
+                    w_bg_visible &&                         // The background pixel is visible and opaque.
                     (w_nes_x != 8'd255);                    // Sprite zero hit never fires at x=255.
 
     //-----------------------------------------------------------------------------------
@@ -888,7 +892,7 @@ module nes_vga_bg_test
             r_v_scanline <= 15'd0;
             r_fine_x     <= 3'd0;
         end else begin
-            if (i_ppu_dat_wr && (w_ppu_adr >= 14'h0000) && (w_ppu_adr <= 14'h1FFF)) begin // Pattern table range (0x0000 - 0x1FFF)
+            if (i_ppu_dat_wr && !`NES_CHR_ROM_HAS_DATA && (w_ppu_adr >= 14'h0000) && (w_ppu_adr <= 14'h1FFF)) begin // Pattern table range (0x0000 - 0x1FFF)
                 r_chr[w_ppu_adr[12:0]] <= i_ppu_dat_out;                            // Write the data to the CHR ROM/RAM based on the PPU address.
             end
 

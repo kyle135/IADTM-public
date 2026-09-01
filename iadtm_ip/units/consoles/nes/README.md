@@ -16,8 +16,8 @@ bring-up simplification vs. the ~1.79 MHz real NES CPU). Board I/O is annotated 
 actual EP4CE6 pin assignments (see `syn/*.qsf`). Source: [`doc/nes_fpga_top.svg`](doc/nes_fpga_top.svg).*
 
 This document defines the shared NES implementation. It combines a repository
-6502 CPU, a staged NES-oriented CPU/PPU register map, embedded mapper-0-style
-PRG ROM support, and board wrappers for the RZRD EP4CE6 and Basys 2.
+6502 CPU, a staged NES-oriented CPU/PPU register map, embedded mapper-0 and
+mapper-2 PRG support, and board wrappers for the RZRD EP4CE6 and Basys 2.
 
 This unit (`iadtm_ip/units/consoles/nes`) holds the board-independent NES
 core: `hdl/`, `hvl/`, `sw/` (ROM tooling and examples), and `doc/`. Board
@@ -62,9 +62,16 @@ cycle-accurate NES core.
 ### Implemented and build-proven
 
 - CPU integration and memory mapping for RAM, joypad reads, PPU register space,
-  and PRG ROM.
+  PRG RAM, and PRG ROM.
 - CPU-visible PPU register semantics for `$2000-$2007`, including scroll and
-  address latches, PPUDATA buffering, vblank handling, and NMI policy.
+  address latches, PPUDATA buffering, vblank/sprite status bits, open-bus
+  status low bits, OAMDATA read/write behavior, and NMI policy.
+- NES/Ricoh 2A03 decimal behavior: the D flag remains software-visible, but
+  ADC/SBC run in binary mode instead of MOS 6502 BCD mode.
+- Mapper 0 (NROM) and mapper 2 (UxROM) PRG handling, including switchable
+  mapper-2 `$8000-$BFFF` banking and fixed upper-bank vectors.
+- CHR ROM write protection versus CHR RAM mutability from generated cartridge
+  metadata.
 - Deterministic ROM conversion and simulation flows for smoke, video, and demo
   ROMs.
 - A fit-safe VGA bridge that can render staged demos and capture frames.
@@ -85,7 +92,8 @@ cycle-accurate NES core.
 
 - Cycle-exact secondary-OAM evaluation and remaining PPU edge quirks.
 - Cycle-exact APU behavior beyond the implemented frame and DMC IRQ paths.
-- Broader mapper support, CHR handling, mirroring control, and save RAM.
+- Broader mapper support beyond NROM/UxROM, mirroring control, persistent save
+  RAM flows, and mapper IRQs.
 - Broader compatibility across public tests and known games.
 
 ## NES Work Spec
@@ -95,12 +103,12 @@ boundaries in the order they should be tackled.
 
 | Area | Current State | Next Work | Success Criteria |
 |---|---|---|---|
-| CPU / memory map | CPU integration, internal RAM mirroring, PRG ROM, joypad reads, and source-derived fetch-trace parity are in place. | Keep the CPU-facing contract stable while the PPU and renderer become more accurate. | Existing smoke ROMs boot and progress, and the Level P long-run trace gate passes. |
-| PPU register path | `$2000-$2007` semantics are modeled with scroll/address latches, PPUDATA buffering, vblank clear, and NMI policy. | Preserve the CPU-visible register contract while the renderer logic becomes closer to NES hardware. | Directed register tests continue to pass unchanged. |
+| CPU / memory map | CPU integration, internal RAM mirroring, PRG RAM, PRG ROM, joypad reads, 2A03 decimal-disable behavior, and source-derived fetch-trace parity are in place. | Keep the CPU-facing contract stable while the PPU and renderer become more accurate. | Existing smoke ROMs boot and progress, the 2A03 decimal test passes, cart PRG RAM tests pass, and the Level P long-run trace gate passes. |
+| PPU register path | `$2000-$2007` semantics are modeled with scroll/address latches, PPUDATA buffering, vblank clear, sprite status bits, open-bus PPUSTATUS low bits, OAMDATA read/write behavior, and NMI policy. | Preserve the CPU-visible register contract while the renderer logic becomes closer to NES hardware. | Directed register tests continue to pass unchanged. |
 | Background rendering | The VGA bridge now uses CHR-backed nametable, attribute, pattern, and palette fetch for tile output. | Extend the renderer toward fuller NES PPU behavior, including broader sprite integration and tighter timing. | color_tiles and bounce-style demos render through the real background path. |
 | Sprite rendering | CHR-backed 8x8/8x16 sprites, transparency, flips, OAM priority, background priority, sprite-0 hit, and the eight-sprite scanline limit are implemented. | Continue toward cycle-level secondary-OAM evaluation quirks. | Directed Level K checks cover pattern selection, priority, hit, and overflow behavior. |
 | Audio | Frame-sequenced channels, DMC sample-memory fetch, frame IRQ, and persistent DMC IRQ behavior are implemented. | Continue toward exact APU edge timing. | Directed Level L-N checks cover channel clocks, fetched DMC bytes, CPU stalls, IRQ status/clearing, and audible output. |
-| Cartridge support | Current support is mapper-0 style PRG handling. | Extend support to additional mappers, CHR handling, mirroring control, and save RAM. | More than NROM-style ROMs can be represented and validated. |
+| Cartridge support | Current support includes mapper-0 PRG handling, mapper-2 UxROM PRG bank switching, 8 KB CPU-visible PRG RAM at `$6000-$7FFF`, and CHR ROM versus CHR RAM write policy from the generated cart header. | Extend support to additional mappers, mirroring control, persistent save RAM, and mapper IRQ behavior. | Mapper 0 and mapper 2 ROMs can be represented and validated; broader mapper families have directed checks before compatibility claims. |
 | Timing / quirks | Loopy-style PPU scrolling, OAM and DMC DMA arbitration, CPU stalls, open-bus retention, independent PPU NMI/APU IRQ routing, and interrupt clear semantics are implemented. | Continue with remaining cycle-level sprite and bus quirks. | Directed Level J, M, and N checks pass, including DMA timing and simultaneous NMI/IRQ behavior. |
 | Compatibility | Three source-built demos and the self-authored public-domain NROM pass reset-vector, PC-progress, and VGA-liveness checks; optional external NROMs use the same gate. | Add licensed public test ROMs and known-game bring-up. | A growing set of public test ROMs and games runs reproducibly. |
 
@@ -126,6 +134,7 @@ boundaries in the order they should be tackled.
 - Level O: repeatable mapper-0 compatibility checks across four repository ROMs plus optional external NROMs.
 - Level P: source-derived PC/opcode trace parity plus long-run CPU fetch, write, RAM-side-effect, and VGA-liveness checks.
 - Level P+: compatibility-focused regression validation plus ROM/Quartus checks when available.
+- Level Q: cart-directed checks for PRG RAM, mapper-0 mirroring, and mapper-2 UxROM bank switching.
 
 ### Roadmap Ladder
 
@@ -137,6 +146,46 @@ by subsystem above rather than as additional ladder levels.
 The completed ladder establishes reproducible bring-up, directed timing and
 interrupt behavior, compatibility boot checks, and long-run trace parity. It
 does not by itself establish cycle-perfect emulation or broad game compatibility.
+
+### Remaining 100% Accuracy Work
+
+This list is technology-agnostic: it describes NES correctness work, not what
+fits on any specific FPGA.
+
+1. Replace the VGA bridge timing model with a real 2C02 raster core: NTSC/PAL
+  master-clock-derived CPU/PPU phases, 341 dots, 262 scanlines, odd-frame dot
+  skip, pre-render/vblank timing, and mid-frame register effects.
+2. Complete PPU quirk coverage: sprite evaluation corruption behavior, the
+  hardware sprite-overflow bug, sprite-0-hit edge windows, OAM read/write and
+  decay behavior, exact palette/open-bus behavior, grayscale/emphasis output,
+  and left-edge clipping details.
+3. Expand cartridge support beyond NROM/UxROM: MMC1, CNROM, MMC3, AxROM, and
+  other target mappers; add mapper IRQs, bank registers, bus conflicts where
+  applicable, mirroring modes including four-screen, trainer handling, and
+  persistent save-RAM tooling.
+4. Make the APU sample-accurate: exact frame-counter sequencing, envelopes,
+  sweeps, length/linear counters, noise/DMC timing, nonlinear mixer behavior,
+  DMC DMA get/put cycles, DMC IRQ/loop behavior, and expansion-audio mixing
+  hooks for mappers that provide it.
+5. Tighten CPU/bus fidelity: full 2A03 cycle timing, dummy reads/writes, DMA
+  alignment, interrupt polling windows, official-opcode trace parity, and an
+  explicit policy for undocumented opcodes used by compatibility tests.
+
+### Remaining Verification Work
+
+1. Add golden trace comparison for CPU address/data/RW cycles, PPU dot state,
+  NMI/IRQ edges, mapper state, frame CRCs, and audio sample windows.
+2. Run public conformance ROM families in CI when tool licenses are available:
+  `nestest`, Blargg CPU/APU/PPU suites, `instr_test`, `cpu_dummy_reads`,
+  `cpu_interrupts_v2`, `ppu_vbl_nmi`, `sprite_hit`, `sprite_overflow`,
+  `oam_read`, `oam_stress`, `scanline`, and mapper-specific IRQ/banking tests.
+3. Promote ROM-artifact-dependent tests (`nes_apu`, `nes_dmc_dma`,
+  `nes_interrupt`, `nes_oam_dma`, `nes_cart`, mapper checks, and full-ROM
+  simulation) into a reproducible CI target that generates its own supported
+  ROM fixtures before elaboration.
+4. Track coverage as a matrix from each hardware-visible NES quirk to an RTL
+  owner, directed HVL test, public ROM test, golden reference, and last known
+  pass artifact.
 
 ## Quick Start
 
@@ -195,7 +244,7 @@ This unit (`iadtm_ip/units/consoles/nes`):
 
 - `hdl/`
   - RTL sources: `fpga_top.sv`, `nes_cpu_map.sv`, `nes_ppu_regs.sv`,
-    `nes_vga_bg_test.sv`, `nes_joypad.sv`, `nes_cart.sv`, `nes_mapper0.sv`, `nes_prg_banks.sv`
+    `nes_vga_bg_test.sv`, `nes_joypad.sv`, `nes_cart.sv`, `nes_mapper0.sv`, `nes_mapper2.sv`, `nes_prg_banks.sv`
 - `hvl/`
   - `nes_fpga_rom_tb.sv` — simulation testbench with direct pixel-capture BFM
 - `sw/`
@@ -214,17 +263,18 @@ Per board target (e.g. `iadtm_fpga/xilinx/basys2_xc3s250e/nes`):
 ## Implemented NES-Specific Modules
 
 - `nes_cpu_map.sv`
-  - 2 KB CPU RAM mirror region, joypad reads, PPU register window, and PRG ROM path.
+  - 2 KB CPU RAM mirror region, joypad reads, PPU register window, cartridge PRG RAM, and PRG ROM path.
 - `nes_ppu_regs.sv`
   - CPU-visible PPU register semantics for `$2000-$2007`, including scroll/address
     latches, buffered PPUDATA reads, and vblank/NMI behavior.
 - `nes_joypad.sv`
   - NES serial joypad latch/shift behavior.
-- `nes_cart.sv` / `nes_mapper0.sv` / `nes_prg_banks.sv`
+- `nes_cart.sv` / `nes_mapper0.sv` / `nes_mapper2.sv` / `nes_prg_banks.sv`
   - Cartridge/mapper abstraction. `nes_cart` selects a mapper implementation at
     elaboration time (`` `NES_CART_MAPPER_NUM``, generated from the ROM's iNES
-    header); only mapper 0 (NROM) is wired up today. `nes_mapper0` reproduces
-    NROM-128 hardware-mirrored PRG addressing; `nes_prg_banks` is the shared
+    header). `nes_mapper0` reproduces NROM-128 hardware-mirrored PRG addressing;
+    `nes_mapper2` implements UxROM switchable `$8000-$BFFF` PRG banking with the
+    last bank fixed at `$C000-$FFFF`; `nes_prg_banks` is the shared
     `$readmemh`-loaded, registered-read PRG storage primitive.
 - `nes_vga_bg_test.sv`
   - Resource-light VGA bridge used for EP4CE6 bring-up while a full PPU pixel
@@ -265,7 +315,8 @@ Implemented in `nes_cpu_map.sv`:
 | `0x2000-0x3FFF` | PPU register window mirrored |
 | `0x4016` | Joypad 1 serial read |
 | `0x4017` | Joypad 2 serial read |
-| `0x8000-0xFFFF` | Embedded mapper-0-style PRG ROM |
+| `0x6000-0x7FFF` | Cartridge PRG RAM |
+| `0x8000-0xFFFF` | Cartridge PRG ROM through mapper 0 or mapper 2 |
 
 ## NES ROM Compilation
 
@@ -286,9 +337,9 @@ Compile C source (with cc65 NES runtime):
 make nes_build NES_SRC=sw/nes_examples/hello_nes.c
 ```
 
-### Convert mapper-0 ROM to FPGA SVH
+### Convert supported ROM to FPGA SVH
 
-Inject any iNES mapper-0 ROM into the FPGA design:
+Inject any supported iNES mapper-0 or mapper-2 ROM into the FPGA design:
 
 ```bash
 make nes_rom NES_ROM=/path/to/rom.nes
@@ -350,7 +401,7 @@ make nes_compat_check \
   NES_EXTRA_COMPAT_ROMS="/path/to/test-one.nes /path/to/test-two.nes"
 ```
 
-External images must satisfy the converter's mapper-0 and 16/32 KB PRG limits.
+External images must satisfy the converter's supported mapper and PRG-size limits.
 Commercial ROM images are not included in the repository.
 
 ## Trace Parity Gate
@@ -584,6 +635,9 @@ python3 sw/sdram_os/monitor_generator.py \
 | `make nes_level_o` | Run Level O gate: Level N + mapper-0 compatibility suite |
 | `make nes_trace_parity_check` | Run source-derived fetch-trace comparison and long-run activity checks |
 | `make nes_level_p` | Run Level P gate: Level O + trace parity and long-run checks |
+| `make nes_cart_check` | Run directed cart PRG RAM and mapper-0 PRG mirroring checks |
+| `make nes_mapper2_check` | Run directed mapper-2 UxROM PRG bank-switch checks |
+| `make nes_level_q` | Run Level Q gate: Level P+ plus cart and mapper-2 checks |
 | `make synth_check` | Run bounded Quartus analysis/elaboration over the complete FPGA hierarchy |
 | `make nes_level_p_plus` | Run Level P+ gate: compatibility-focused regression checks plus ROM/Quartus validation when available |
 | `make clean` | Remove build artifacts, Verilator, and temp files |
@@ -603,6 +657,9 @@ full optimization and resource reporting.
 **Implemented and build-proven:**
 - CPU integration, internal RAM, joypad serial reads, PRG ROM embedding, and
   PPU register semantics are present and synthesis-safe.
+- The current working implementation adds 2A03 decimal-disable behavior, PRG RAM,
+  PPUSTATUS sprite/open-bus bits, corrected OAMDATA read behavior, CHR ROM/RAM
+  write policy, and mapper-2 UxROM PRG banking with directed checks.
 - Historical revisions reached fit closure on EP4CE6 with the
   bring-up-oriented VGA bridge. The current revision is analysis/elaboration
   proven; current fitted utilization and timing closure remain unverified.
@@ -612,11 +669,11 @@ full optimization and resource reporting.
   selection, but remains a bring-up-oriented renderer rather than a fully
   cycle-accurate PPU background/sprite pipeline.
 - Sprite, frame-sequenced audio, OAM DMA, DMC memory fetch, and minimal open-bus
-  paths now exist, but exact secondary-OAM timing, mapper breadth, and
-  cycle-level bus quirks still need work.
-- Compatibility is repeatable across the repository NROM suite, but has not yet
-  been demonstrated broadly enough on public tests and games to treat the core
-  as a production-accurate NES implementation.
+  paths now exist, but exact secondary-OAM timing, mapper breadth beyond mapper
+  0/2, and cycle-level bus quirks still need work.
+- Compatibility is repeatable across the repository NROM suite and mapper-2 is
+  directed-test covered, but public test ROM and known-game coverage is still
+  not broad enough to treat the core as a production-accurate NES implementation.
 
 ### Practical Assessment
 
@@ -624,8 +681,8 @@ full optimization and resource reporting.
   semantics, staged renderer/audio bring-up, and a reproducible ROM/simulation
   flow.
 - Missing before "production accurate": exact PPU timing, full sprite fidelity,
-  hardware-accurate APU behavior, broader cartridge behavior, and compatibility
-  validation on public NES software tests.
+  hardware-accurate APU behavior, broader cartridge behavior beyond mapper 0/2,
+  and compatibility validation on public NES software tests.
 
 ## Revision History
 
@@ -649,3 +706,4 @@ full optimization and resource reporting.
 | 2026-08-01 | ba444bed | DMA/Verification | Completed Level M with OAM DMA, DMC memory fetch and CPU bus stealing, DMA arbitration, open-bus retention, directed checks, and bounded Quartus elaboration. |
 | 2026-08-01 | 752fc05f | Interrupts/Compatibility | Completed Levels N and O with independent NMI/IRQ behavior, directed interrupt checks, and a four-ROM mapper-0 compatibility gate. |
 | 2026-08-01 | 1bddaea7 | Parity/Verification | Completed Level P with a source-derived golden fetch trace and six-million-clock CPU activity, RAM side-effect, and VGA-liveness checks. |
+| 2026-09-01 | *pending* | NES Accuracy/Verification | Added 2A03 decimal-disable behavior, PRG RAM, PPUSTATUS sprite/open-bus bits, corrected OAMDATA read semantics, CHR ROM/RAM write policy, mapper-2 UxROM PRG banking, and directed checks for the new behavior. |

@@ -18,7 +18,8 @@ module mos_6502
     // Parameters                               // Descriptions
     //------------------------------------------//---------------------------------------
     parameter integer A = 16,                   // Address bus width in bits
-    parameter integer D = 8                     // Data bus width in bits
+    parameter integer D = 8,                    // Data bus width in bits
+    parameter bit     DECIMAL_ENABLE = 1'b1     // 1=MOS 6502 BCD ADC/SBC, 0=NES 2A03 binary ADC/SBC
 )  (//------------------------------------------//---------------------------------------
     // Clocks and resets                        // Descriptions
     //------------------------------------------//---------------------------------------
@@ -435,7 +436,7 @@ module mos_6502
         // ALU control                                  // Size & Descriptions
         //----------------------------------------------//-------------------------------
         .i_carry            ( w_reg_p_q[0]           ), // [1] Carry flag input
-        .i_decimal          ( w_reg_p_q[3]           ), // [1] Decimal mode flag input
+        .i_decimal          ( DECIMAL_ENABLE ? w_reg_p_q[3] : 1'b0 ), // [1] Decimal mode flag input
         .i_op               ( w_ctrl_alu_op          ), // [4] ALU operation select
         //----------------------------------------------//-------------------------------
         // Result and flags                             // Size & Descriptions

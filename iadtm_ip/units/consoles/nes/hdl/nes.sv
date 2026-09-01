@@ -193,7 +193,8 @@ module nes
         // Parameters                              // Descriptions
         //-----------------------------------------//------------------------------------
         .A                  ( 16                ), // Address bus width (bits)
-        .D                  ( 8                 )) // Data bus width (bits)
+        .D                  ( 8                 ), // Data bus width (bits)
+        .DECIMAL_ENABLE     ( 1'b0              )) // NES Ricoh 2A03 keeps D flag but disables BCD arithmetic
     u_cpu                                          //------------------------------------
     (   //-----------------------------------------//------------------------------------
         // Global Signals                          // Size & Descriptions
@@ -238,6 +239,8 @@ module nes
         // PPU register interface                  // Size & Descriptions
         //-----------------------------------------//------------------------------------
         .i_ppu_vblank       ( w_ppu_vblank      ), // [ 1] PPU vertical blank signal
+        .i_ppu_sprite0_hit  ( w_sprite0_hit     ), // [ 1] PPU sprite 0 hit status
+        .i_ppu_sprite_overflow( w_sprite_overflow ), // [ 1] PPU sprite overflow status
         .i_ppu_dat_in       ( w_ppu_dat_in      ), // [ 8] PPUDATA read input from video memory model
         .i_ppu_dat_underlay ( w_ppu_dat_underlay), // [ 8] Palette-underlay byte for PPUDATA read buffering
         .o_ppu_ctrl         ( w_ppu_ctrl        ), // [ 8] PPU control register

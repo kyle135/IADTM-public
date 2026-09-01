@@ -24,7 +24,7 @@ VERILOG_HVL_FILES := $(call uniq,$(ALL_VERILOG_HVL_FILES))
 
 help:
 	@echo "Targets:"
-	@echo "  sim / verilator_all  - Compile + run the 5 self-contained testbenches"
+	@echo "  sim / verilator_all  - Compile + run the self-contained testbenches"
 	@echo "                         ($(NES_TOPS))"
 	@echo "  clean                - Remove generated build artifacts"
 	@echo ""
