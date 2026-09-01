@@ -95,6 +95,7 @@ module mot_68000
     logic        w_exec_move_to_ccr;            // Retire MOVE Dn,CCR at a fetch boundary
     logic        w_exec_move_to_sr;             // Retire MOVE Dn,SR at a fetch boundary
     logic        w_exec_move_usp;               // Retire MOVE An,USP / MOVE USP,An
+    logic        w_exec_lea;                    // Retire LEA <ea>,An at a fetch boundary
     logic [31:0] w_moveq_value;                 // Sign-extended MOVEQ immediate value
     logic [31:0] w_move_data;                   // MOVEQ, SWAP, or MOVE source operand
     logic [31:0] w_sel_d_ea;                    // Dn selected by the source-EA register field
@@ -335,6 +336,8 @@ module mot_68000
     assign w_exec_move_to_sr = i_fetch_en && !w_fetch_latched && w_dec_is_move_to_sr &&
                                (w_dec_ea_mode == 3'b000) && w_sr_s;
     assign w_exec_move_usp   = i_fetch_en && !w_fetch_latched && w_dec_is_move_usp && w_sr_s;
+    assign w_exec_lea        = i_fetch_en && !w_fetch_latched && w_dec_is_lea &&
+                               w_ea_is_memory && !w_ea_predec && !w_ea_postinc && !w_ea_illegal;
 
     assign w_moveq_value = {{24{w_dec_moveq_data[7]}}, w_dec_moveq_data};
 
@@ -402,6 +405,11 @@ module mot_68000
                 w_rf_wdata  = w_sel_a_ea;
                 w_rf_wr_usp = 1'b1;
             end
+        end
+        else if (w_exec_lea) begin
+            w_rf_wdata = w_ea_addr;
+            if (w_dec_reg9 == 3'b111) w_rf_wr_a7 = 1'b1;
+            else                      w_rf_wr_a  = 7'b000_0001 << w_dec_reg9;
         end
     end : RF_WRITE_PORT_A
 

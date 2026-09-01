@@ -287,7 +287,7 @@ order they should be tackled.
 | Architectural state | Register file (D0-D7, A0-A6 + banked USP/SSP), 32-bit PC, and SR/CCR implemented as reset-correct sub-modules; write ports tied off. | Wire real write strobes in from the control unit as later gates land; load SSP/PC from the vector table on reset once fetch/bus exist. | Registers reset per the datasheet (SSP and PC loaded from the vector table; S=1, T=0, I=7); user/supervisor A7 banking works. |
 | Fetch/decode | Instruction register plus a decoder resolving the entire opcode map (every line decoded to a named instruction or flagged illegal, confirmed by an exhaustive 65,536-opcode sweep). Gate 2 complete. | Add extension-word decode (displacements, immediate data, MOVEM register-list mask) once addressing modes (Gate 3) and instruction families (Gates 4-7) need it. | Decoder resolves operation, size, and addressing fields for the full opcode map; spot-checked against the programmer's reference. |
 | Addressing modes | `mot_68000_ea_unit.sv` computes the effective address (or register-direct/immediate classification) for all 14 modes from already-fetched extension words; the fetch sequencer that supplies those words and applies the pre-dec/post-inc adjustment is not yet built. | Wire real extension words and register-write strobes in from the control unit/fetch sequencer once they exist. | Directed tests cover each mode's effective address, size behaviour, and extension-word handling. |
-| ISA coverage | `mot_68000_movem_unit.sv`/`mot_68000_move_unit.sv` (Gate 4), `mot_68000_alu.sv` (Gate 5), `mot_68000_shift_unit.sv`/`mot_68000_bit_unit.sv` (Gate 6), and `mot_68000_condition_unit.sv` (Gate 7) implement leaf datapaths for MOVEM ordering, MOVE/SWAP flags, ADD/SUB/CMP/ADDX/SUBX/AND/OR/EOR/NOT/NEG/NEGX/CLR/TST, ASx/LSx/ROx/ROXx, BTST/BCHG/BCLR/BSET/TAS, and all 16 condition codes. Gate 4 now executes every register-only data-movement form (MOVEQ, SWAP, register-direct MOVE/MOVEA, all three EXG forms, and the Dn-direct MOVE SR/MOVE to CCR/MOVE to SR plus MOVE USP) through the top-level register-file, USP and SR/CCR write paths; all other decoded instructions remain inert. | Add the memory-referencing MOVE/MOVEA forms and the remaining movement, arithmetic, and program-control sequencers. | Per-gate directed tests pass; a 68000 functional test program runs clean. |
+| ISA coverage | `mot_68000_movem_unit.sv`/`mot_68000_move_unit.sv` (Gate 4), `mot_68000_alu.sv` (Gate 5), `mot_68000_shift_unit.sv`/`mot_68000_bit_unit.sv` (Gate 6), and `mot_68000_condition_unit.sv` (Gate 7) implement leaf datapaths for MOVEM ordering, MOVE/SWAP flags, ADD/SUB/CMP/ADDX/SUBX/AND/OR/EOR/NOT/NEG/NEGX/CLR/TST, ASx/LSx/ROx/ROXx, BTST/BCHG/BCLR/BSET/TAS, and all 16 condition codes. Gate 4 now executes every register-only data-movement form (MOVEQ, SWAP, register-direct MOVE/MOVEA, all three EXG forms, and the Dn-direct MOVE SR/MOVE to CCR/MOVE to SR plus MOVE USP) plus memory-address-only LEA forms through the top-level register-file, USP, EA and SR/CCR write paths; all other decoded instructions remain inert. | Add the memory-referencing MOVE/MOVEA forms and the remaining movement, arithmetic, and program-control sequencers. | Per-gate directed tests pass; a 68000 functional test program runs clean. |
 | Exceptions / interrupts | None. | The 256-entry vector table, reset/bus-error/address-error/trap handling, and 7-level auto/vectored interrupts. | Exception-entry stack frames match the datasheet; autovector and vectored IACK cycles both work. |
 | Bus fidelity | None. | Asynchronous bus handshake, function codes, bus arbitration, and the M6800 synchronous bus. | `/DTACK`-terminated cycles, `/VPA` autovector / M6800 `E`-synchronised cycles, and `/BR`/`/BG`/`/BGACK` hand-off all match datasheet timing. |
 | Verification | None. | Directed regression harness patterned on `mos_6502/sw/` plus a 68000 functional-test flow. | Regression suite green in a CI-style `make` target; functional test reaches its pass point. |
@@ -345,15 +345,16 @@ gap between "passes directed tests" and "indistinguishable from real silicon."
   needs no memory cycle or extension word at the following one-shot fetch
   boundary: `MOVEQ #<data>,Dn`, register-direct `SWAP Dn`, register-direct
   `MOVE`/`MOVEA` (Dn/An source to Dn/An destination), all three `EXG` forms,
-  and the Dn-direct `MOVE SR,Dn`, `MOVE Dn,CCR`, `MOVE Dn,SR` and
-  `MOVE An,USP`/`MOVE USP,An` encodings. `EXG` exchanges its pair in one cycle
-  through the register file's second write port; the privileged forms are
-  suppressed outside supervisor state (the privilege-violation trap itself
+  the Dn-direct `MOVE SR,Dn`, `MOVE Dn,CCR`, `MOVE Dn,SR` and
+  `MOVE An,USP`/`MOVE USP,An` encodings, plus `LEA <ea>,An` for valid memory
+  effective-address forms that need no data bus cycle. `EXG` exchanges its pair
+  in one cycle through the register file's second write port; `LEA` writes the
+  EA unit's computed address to An without touching CCR; the privileged forms
+  are suppressed outside supervisor state (the privilege-violation trap itself
   arrives with the exception unit in Gate 11). All of the above are verified by
   `hvl/mot_68000_tb.sv`. Still needed: the memory-referencing MOVE/MOVEA forms
-  plus MOVEP/LEA/PEA/LINK/UNLK execution, which all require the control
-  unit/sequencer to drive the EA, MOVEM, and MOVE units and supply extension
-  words.
+  plus MOVEP/PEA/LINK/UNLK execution, which all require the control unit/
+  sequencer to drive the EA, MOVEM, and MOVE units and supply extension words.
 - Gate 5: integer arithmetic. `hdl/mot_68000_alu.sv` implements
   ADD/SUB/CMP/ADDX/SUBX/AND/OR/EOR/NOT/NEG/NEGX/CLR/TST with full
   size-qualified N/Z/V/C/X, verified against 21 hand-computed directed

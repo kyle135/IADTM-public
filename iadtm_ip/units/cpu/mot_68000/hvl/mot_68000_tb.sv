@@ -343,6 +343,26 @@ module mot_68000_tb;
         if (dut.u_register_file.o_a[4] !== 32'h0000_0005) $fatal(1, "MOVE USP,A4 result mismatch. Got %08h", dut.u_register_file.o_a[4]);
 
         //-------------------------------------------------------------------------------
+        // LEA computes a memory effective address into An and does not touch the CCR.
+        //-------------------------------------------------------------------------------
+        ext1 = 16'h0010;
+        fetch_word_pulse(16'h4DE9); // LEA (16,A1),A6
+        fetch_word_pulse(16'h4E71); // NOP
+        #1;
+        if (dut.u_register_file.o_a[6] !== 32'h0000_0015) $fatal(1, "LEA (16,A1),A6 result mismatch. Got %08h", dut.u_register_file.o_a[6]);
+        if (dut.u_status_register.o_ccr !== 8'h1F) $fatal(1, "LEA (16,A1),A6 changed CCR. Got %02h", dut.u_status_register.o_ccr);
+
+        ext1 = 16'h1234;
+        ext2 = 16'h5678;
+        fetch_word_pulse(16'h41F9); // LEA ($12345678).L,A0
+        fetch_word_pulse(16'h4E71); // NOP
+        #1;
+        if (dut.u_register_file.o_a[0] !== 32'h1234_5678) $fatal(1, "LEA absolute long,A0 result mismatch. Got %08h", dut.u_register_file.o_a[0]);
+        if (dut.u_status_register.o_ccr !== 8'h1F) $fatal(1, "LEA absolute long changed CCR. Got %02h", dut.u_status_register.o_ccr);
+        ext1 = 16'h0000;
+        ext2 = 16'h0000;
+
+        //-------------------------------------------------------------------------------
         // MOVE Dn,SR is privileged and loads the whole SR. D5 holds 0x0000_001F, so this
         // also drops the CPU out of supervisor state.
         //-------------------------------------------------------------------------------
@@ -361,7 +381,7 @@ module mot_68000_tb;
         if (dut.u_register_file.o_a[5] !== 32'h0000_0000) $fatal(1, "MOVE USP,A5 executed in user state. Got %08h", dut.u_register_file.o_a[5]);
 
         fetch_en = 1'b0;
-        $display("[mot_68000_tb] PASS: fetch sequencing, MOVEQ, SWAP, register-direct MOVE/MOVEA, EXG, MOVE SR/CCR and MOVE USP execution checks passed");
+        $display("[mot_68000_tb] PASS: fetch sequencing, MOVEQ, SWAP, register-direct MOVE/MOVEA, EXG, MOVE SR/CCR, MOVE USP and LEA execution checks passed");
         $finish;
     end
 
