@@ -305,6 +305,24 @@ module mot_68000_tb;
         if (dut.u_register_file.o_d[0] !== 32'h007F_2700) $fatal(1, "MOVE SR,D0 result mismatch. Got %08h", dut.u_register_file.o_d[0]);
         if (dut.u_status_register.o_ccr !== 8'h00) $fatal(1, "MOVE SR,D0 CCR changed (should not). Got %02h", dut.u_status_register.o_ccr);
 
+        // MOVE.B/MOVE.W preserve untouched upper Dn lanes; MOVEA.W sign-extends to long.
+        fetch_word_pulse(16'h1001); // MOVE.B D1,D0: D0 0x007f2700 -> 0x007f277f
+        fetch_word_pulse(16'h4E71); // NOP
+        #1;
+        if (dut.u_register_file.o_d[0] !== 32'h007F_277F) $fatal(1, "MOVE.B D1,D0 lane merge mismatch. Got %08h", dut.u_register_file.o_d[0]);
+        if (dut.u_status_register.o_ccr !== 8'h00) $fatal(1, "MOVE.B D1,D0 CCR mismatch. Got %02h", dut.u_status_register.o_ccr);
+
+        fetch_word_pulse(16'h3001); // MOVE.W D1,D0: D0 0x007f277f -> 0x007f007f
+        fetch_word_pulse(16'h4E71); // NOP
+        #1;
+        if (dut.u_register_file.o_d[0] !== 32'h007F_007F) $fatal(1, "MOVE.W D1,D0 lane merge mismatch. Got %08h", dut.u_register_file.o_d[0]);
+        if (dut.u_status_register.o_ccr !== 8'h00) $fatal(1, "MOVE.W D1,D0 CCR mismatch. Got %02h", dut.u_status_register.o_ccr);
+
+        fetch_word_pulse(16'h3A40); // MOVEA.W D0,A5: sign-extend low word only
+        fetch_word_pulse(16'h4E71); // NOP
+        #1;
+        if (dut.u_register_file.o_a[5] !== 32'h0000_007F) $fatal(1, "MOVEA.W D0,A5 sign-extension mismatch. Got %08h", dut.u_register_file.o_a[5]);
+
         //-------------------------------------------------------------------------------
         // MOVE Dn,CCR loads the CCR byte verbatim (masked to X/N/Z/V/C) without
         // disturbing the system half of the SR.
@@ -395,12 +413,12 @@ module mot_68000_tb;
         if (dut.u_status_register.o_sr !== 16'h001F) $fatal(1, "MOVE D5,SR result mismatch. Got %04h", dut.u_status_register.o_sr);
         if (dut.u_status_register.o_s !== 1'b0) $fatal(1, "MOVE D5,SR did not clear the supervisor bit");
 
-        // With S clear the privileged forms must not retire. A5 is still zero, so a
+        // With S clear the privileged forms must not retire. A5 holds 0x0000_007f, so a
         // MOVE USP,A5 that wrongly executed would make it 0x0000_0005.
         fetch_word_pulse(16'h4E6D); // MOVE USP,A5 (privileged)
         fetch_word_pulse(16'h4E71); // NOP
         #1;
-        if (dut.u_register_file.o_a[5] !== 32'h0000_0000) $fatal(1, "MOVE USP,A5 executed in user state. Got %08h", dut.u_register_file.o_a[5]);
+        if (dut.u_register_file.o_a[5] !== 32'h0000_007F) $fatal(1, "MOVE USP,A5 executed in user state. Got %08h", dut.u_register_file.o_a[5]);
 
         fetch_en = 1'b0;
         $display("[mot_68000_tb] PASS: fetch sequencing, MOVEQ, SWAP, register-direct MOVE/MOVEA, EXG, MOVE SR/CCR, MOVE USP, LEA and ADDQ/SUBQ execution checks passed");

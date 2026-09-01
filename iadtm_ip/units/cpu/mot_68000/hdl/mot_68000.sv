@@ -100,6 +100,8 @@ module mot_68000
     logic        w_exec_lea;                    // Retire LEA <ea>,An at a fetch boundary
     logic [31:0] w_moveq_value;                 // Sign-extended MOVEQ immediate value
     logic [31:0] w_move_data;                   // MOVEQ, SWAP, or MOVE source operand
+    logic [31:0] w_move_reg_wdata;              // Size-merged MOVE writeback for Dn
+    logic [31:0] w_movea_wdata;                 // Size-correct MOVEA writeback for An
     logic [31:0] w_sel_d_ea;                    // Dn selected by the source-EA register field
     logic [31:0] w_sel_a_ea;                    // An selected by the source-EA register field
     logic [31:0] w_sel_d_reg9;                  // Dn selected by opcode bits 11-9
@@ -380,6 +382,12 @@ module mot_68000
         end
     end : MOVE_DATA_MUX
 
+    assign w_move_reg_wdata = (w_dec_move_size == 2'b00) ? {w_sel_d_reg9[31:8], w_move_data[7:0]}
+                            : (w_dec_move_size == 2'b01) ? {w_sel_d_reg9[31:16], w_move_data[15:0]}
+                                                          : w_move_data;
+    assign w_movea_wdata    = (w_dec_move_size == 2'b01) ? {{16{w_move_data[15]}}, w_move_data[15:0]}
+                                                          : w_move_data;
+
     assign w_alu_op   = w_exec_subq_d ? ALU_OP_SUB : ALU_OP_ADD;
     assign w_alu_size = w_dec_opmode[1:0];
     assign w_alu_a    = w_sel_d_ea;
@@ -407,6 +415,7 @@ module mot_68000
             w_rf_wdata = w_alu_wdata;
         end
         else if (w_exec_move_reg || w_exec_movea_reg) begin
+            w_rf_wdata = w_exec_movea_reg ? w_movea_wdata : w_move_reg_wdata;
             if      (w_dec_move_dest_mode == 3'b000) w_rf_wr_d  = 8'b0000_0001 << w_dec_move_dest_reg;
             else if (w_dec_move_dest_reg  == 3'b111) w_rf_wr_a7 = 1'b1;
             else                                     w_rf_wr_a  = 7'b000_0001 << w_dec_move_dest_reg;
