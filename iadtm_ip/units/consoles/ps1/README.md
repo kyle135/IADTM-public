@@ -6,11 +6,11 @@
 together on a shared system bus in `ps1.sv`. `ps1_cpu` now wraps the repository's
 vendored [`aoR3000`](../../cpu/aor3000/README.md) core, a BSD-licensed,
 little-endian R3000A implementation. `make cpu_smoke` verifies BIOS fetch,
-integer arithmetic and logic, fixed shifts, HI/LO multiply, R0 immutability,
-taken and not-taken branches, `J`/`JAL` delay slots, and signed/unsigned
-sub-word RAM accesses. The remaining peripherals still have no internal
-datapath/control logic — see [Emulation Gates](#emulation-gates) below for the
-staged path forward.
+integer arithmetic and logic, fixed and variable shifts, HI/LO multiply, R0
+immutability, taken and not-taken branches, direct and register jump delay
+slots, and signed/unsigned sub-word RAM accesses. The remaining peripherals
+still have no internal datapath/control logic — see [Emulation Gates](#emulation-gates)
+below for the staged path forward.
 
 `make memory_smoke` verifies the synchronous RAM and BIOS slave behavior:
 RAM full-word and byte-lane writes round-trip with a one-cycle acknowledgement,
@@ -81,18 +81,18 @@ Modules: all.
 Goal: `ps1_cpu` executes the MIPS I integer instruction set correctly through
 its cache and memory interface.
 
-- [x] A directed `hvl/` ROM smoke verifies arithmetic, logic, fixed shifts,
-      HI/LO multiply, R0 immutability, taken and not-taken branches, and
-      `J`/`JAL` control flow through the PS1 adapter. It also verifies `SB`,
-      `LB`, `LBU`, `SH`, and `LHU` byte-lane, sign-extension, and load-use
-      behavior.
-- [ ] Extend directed coverage to variable shifts, divide, all branch forms,
-      `JR`/`JALR`, remaining sub-word forms, and cache/load hazards.
+- [x] A directed `hvl/` ROM smoke verifies arithmetic, logic, fixed and
+      variable shifts, HI/LO multiply, R0 immutability, taken and not-taken
+      branches, and `J`/`JAL`/`JR`/`JALR` control flow through the PS1 adapter.
+      It also verifies `SB`, `LB`, `LBU`, `SH`, and `LHU` byte-lane,
+      sign-extension, and load-use behavior.
+- [ ] Extend directed coverage to divide, remaining branch forms, remaining
+      sub-word forms, and cache/load hazards.
 - [x] R0 immutability and the `MULT`/`MFLO` HI/LO path are verified by
       `make cpu_smoke`; remaining HI/LO operations need directed coverage.
-- [x] Taken and not-taken branch delay slots plus `J`/`JAL` control flow are
-      verified by `make cpu_smoke`.
-- [ ] Extend delay-slot coverage to register jumps and remaining branch forms.
+- [x] Taken and not-taken branch delay slots plus `J`/`JAL`/`JR`/`JALR` control
+      flow are verified by `make cpu_smoke`.
+- [ ] Extend delay-slot coverage to remaining branch forms.
 - [ ] The instruction trace matches a reference MIPS interpreter (e.g.
       DuckStation's interpreter core in trace-dump mode) instruction-for-
       instruction.

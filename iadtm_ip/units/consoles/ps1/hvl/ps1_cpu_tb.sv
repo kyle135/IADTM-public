@@ -126,6 +126,22 @@ module ps1_cpu_tb;
         mem_write_word(32'hBFC0009C, 32'hA5930032);  // sh    $19,50($12)
         mem_write_word(32'hBFC000A0, 32'h95940032);  // lhu   $20,50($12)
         mem_write_word(32'hBFC000A4, 32'hAD940034);  // sw    $20,52($12)
+        mem_write_word(32'hBFC000A8, 32'h0128B004);  // sllv  $22,$8,$9
+        mem_write_word(32'hBFC000AC, 32'hAD96003C);  // sw    $22,60($12)
+        mem_write_word(32'hBFC000B0, 32'h3C17BFC0);  // lui   $23,0xbfc0
+        mem_write_word(32'hBFC000B4, 32'h36F700C8);  // ori   $23,$23,0x00c8
+        mem_write_word(32'hBFC000B8, 32'h02E00008);  // jr    $23
+        mem_write_word(32'hBFC000BC, 32'hAD960040);  // sw    $22,64($12), delay slot
+        mem_write_word(32'hBFC000C0, 32'hAD800040);  // skipped by JR
+        mem_write_word(32'hBFC000C4, 32'h00000000);  // nop
+        mem_write_word(32'hBFC000C8, 32'hAD890044);  // sw    $9,68($12), JR target
+        mem_write_word(32'hBFC000CC, 32'h3C18BFC0);  // lui   $24,0xbfc0
+        mem_write_word(32'hBFC000D0, 32'h371800E0);  // ori   $24,$24,0x00e0
+        mem_write_word(32'hBFC000D4, 32'h0300F809);  // jalr  $31,$24
+        mem_write_word(32'hBFC000D8, 32'hAD960048);  // sw    $22,72($12), delay slot
+        mem_write_word(32'hBFC000DC, 32'hAD800048);  // skipped by JALR
+        mem_write_word(32'hBFC000E0, 32'hAD9F004C);  // sw    $31,76($12), JALR target
+        mem_write_word(32'hBFC000E4, 32'hAD890050);  // sw    $9,80($12), JALR target
         mem_write_word(32'h00000000, 32'h00000000);  // keep data RAM quiet otherwise
         mem_write_word(32'h00000004, 32'h00000000);
         mem_write_word(32'h00000008, 32'h00000000);
@@ -141,6 +157,12 @@ module ps1_cpu_tb;
         mem_write_word(32'h00000030, 32'h00000000);
         mem_write_word(32'h00000034, 32'h00000000);
         mem_write_word(32'h00000038, 32'h00000000);
+        mem_write_word(32'h0000003C, 32'h00000000);
+        mem_write_word(32'h00000040, 32'h00000000);
+        mem_write_word(32'h00000044, 32'h00000000);
+        mem_write_word(32'h00000048, 32'h00000000);
+        mem_write_word(32'h0000004C, 32'h00000000);
+        mem_write_word(32'h00000050, 32'h00000000);
 
         #20;
         rst_n = 1'b1;
@@ -220,8 +242,31 @@ module ps1_cpu_tb;
             failures++;
         end
 
+        if (mem[(32'h0000003C & 32'h00000FFF) >> 2] !== 32'd16) begin
+            $error("SLLV mismatch: expected 16, got %0d", mem[(32'h0000003C & 32'h00000FFF) >> 2]);
+            failures++;
+        end
+
+        if (mem[(32'h00000040 & 32'h00000FFF) >> 2] !== 32'd16
+            || mem[(32'h00000044 & 32'h00000FFF) >> 2] !== 32'd3) begin
+            $error("JR mismatch: delay=%08h target=%08h",
+                   mem[(32'h00000040 & 32'h00000FFF) >> 2],
+                   mem[(32'h00000044 & 32'h00000FFF) >> 2]);
+            failures++;
+        end
+
+        if (mem[(32'h00000048 & 32'h00000FFF) >> 2] !== 32'd16
+            || mem[(32'h0000004C & 32'h00000FFF) >> 2] !== 32'hBFC0_00DC
+            || mem[(32'h00000050 & 32'h00000FFF) >> 2] !== 32'd3) begin
+            $error("JALR mismatch: delay=%08h link=%08h target=%08h",
+                   mem[(32'h00000048 & 32'h00000FFF) >> 2],
+                   mem[(32'h0000004C & 32'h00000FFF) >> 2],
+                   mem[(32'h00000050 & 32'h00000FFF) >> 2]);
+            failures++;
+        end
+
         if (failures == 0) begin
-            $display("PASS: aoR3000 executed MIPS I ALU, control flow, and sub-word load/store checks");
+            $display("PASS: aoR3000 executed MIPS I ALU, sub-word memory, and control-flow checks");
         end else begin
             $display("FAIL: %0d mismatches", failures);
         end
