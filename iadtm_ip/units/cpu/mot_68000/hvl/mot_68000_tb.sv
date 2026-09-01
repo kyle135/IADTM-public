@@ -33,6 +33,8 @@ module mot_68000_tb;
     logic          vma_n;
     logic [15:0]   fetch_word;
     logic          fetch_en;
+    logic [15:0]   ext1;
+    logic [15:0]   ext2;
     tri            halt_n;
 
     // The DUT keeps the bus in a neutral idle state until a future sequencer drives it.
@@ -46,6 +48,8 @@ module mot_68000_tb;
         .i_rst_n     ( rst_n     ),
         .i_fetch_en  ( fetch_en  ),
         .i_fetch_word( fetch_word),
+        .i_ext1      ( ext1      ),
+        .i_ext2      ( ext2      ),
         .o_as_n      ( as_n      ),
         .o_rd_wr_n   ( rd_wr_n   ),
         .o_uds_n     ( uds_n     ),
@@ -93,6 +97,8 @@ module mot_68000_tb;
         vpa_n      = 1'b1;
         fetch_word = 16'h0000;
         fetch_en   = 1'b0;
+        ext1       = 16'h0000;
+        ext2       = 16'h0000;
 
         // Hold reset low long enough to observe the reset state.
         rst_n = 1'b0;

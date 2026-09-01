@@ -51,4 +51,5 @@ ALL_VERILOG_HDL_FILES += \
 # Verilog HVL files
 #------------------------------------------------------------------------------
 ALL_VERILOG_HVL_FILES += \
-	$(MOT_68000_HVL_DIRECTORY)/mot_68000_tb.sv
+	$(MOT_68000_HVL_DIRECTORY)/mot_68000_tb.sv \
+	$(MOT_68000_HVL_DIRECTORY)/mot_68000_ea_tb.sv

@@ -38,6 +38,8 @@ module mot_68000
     input  wire          i_rst_n,                // [/RESET] Active-low reset (bidir on chip)
     input  wire          i_fetch_en,             // [1] Fetch word valid; IR load + PC increment
     input  wire  [ 15:0] i_fetch_word,           // [16] Fetched opcode/extension word
+    input  wire  [ 15:0] i_ext1,                 // [16] First extension word (for EA unit)
+    input  wire  [ 15:0] i_ext2,                 // [16] Second extension word (for EA unit)
     //------------------------------------------//---------------------------------------
     // Asynchronous bus control                 // Descriptions
     //------------------------------------------//---------------------------------------
@@ -609,10 +611,10 @@ module mot_68000
         .i_a7               ( w_reg_a7               ), // [32] Banked A7
         .i_pc               ( w_pc                   ), // [32] PC of first extension word
         //----------------------------------------------//-------------------------------
-        // Extension words (tied off: no fetch seq. yet)// Size & Descriptions
+        // Extension words (from fetch sequencer)       // Size & Descriptions
         //----------------------------------------------//-------------------------------
-        .i_ext1             ( 16'h0000               ), // [16] First extension word
-        .i_ext2             ( 16'h0000               ), // [16] Second extension word
+        .i_ext1             ( i_ext1                 ), // [16] First extension word
+        .i_ext2             ( i_ext2                 ), // [16] Second extension word
         //----------------------------------------------//-------------------------------
         // Operand location                             // Size & Descriptions
         //----------------------------------------------//-------------------------------
