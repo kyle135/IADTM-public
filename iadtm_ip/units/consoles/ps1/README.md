@@ -8,6 +8,11 @@ existing `mips32_1` core; `make cpu_smoke` verifies a BIOS fetch and RAM store.
 The remaining peripherals still have no internal datapath/control logic — see
 [Emulation Gates](#emulation-gates) below for the staged path forward.
 
+`make memory_smoke` verifies the synchronous RAM and BIOS slave behavior:
+RAM full-word and byte-lane writes round-trip with a one-cycle acknowledgement,
+and a parameterized BIOS image returns known words. Board wrappers can provide
+the BIOS image through the `ps1` module's `BIOS_FILE` parameter.
+
 ## Planned layout
 
 Follows the same shape as the other consoles in this category (see
@@ -108,6 +113,12 @@ over the shared system bus.
       the CPU correctly.
 
 Modules: `ps1_cpu`, `ps1_ram`, `ps1_bios`.
+
+Implemented slice: `ps1_ram` now provides 2 MB word-addressed storage with
+byte-lane writes, and `ps1_bios` provides a 512 KB read-only image with optional
+`$readmemh` preload. The top-level `BIOS_FILE` parameter forwards a board image
+to the BIOS block. A real BIOS image, CPU load path, scratchpad isolation, and
+wait-state tests remain required to close this gate.
 
 ### Gate 3 — COP0 exceptions & interrupts
 

@@ -30,5 +30,31 @@ module ps1_ram
     output logic        o_ack           // Access-complete strobe
 );
 
+    localparam int WORDS = 524288;
+
+    logic [31:0] r_mem [0:WORDS-1];
+    wire         w_access = i_sel && (i_we || i_re);
+    wire [18:0]  w_word_adr = i_adr[20:2];
+
+    always_ff @(posedge i_clk or negedge i_rst_n) begin
+        if (!i_rst_n) begin
+            o_rdat <= 32'd0;
+            o_ack  <= 1'b0;
+        end else begin
+            o_ack <= w_access;
+
+            if (w_access && i_we) begin
+                if (i_byte_en[0]) r_mem[w_word_adr][7:0]   <= i_wdat[7:0];
+                if (i_byte_en[1]) r_mem[w_word_adr][15:8]  <= i_wdat[15:8];
+                if (i_byte_en[2]) r_mem[w_word_adr][23:16] <= i_wdat[23:16];
+                if (i_byte_en[3]) r_mem[w_word_adr][31:24] <= i_wdat[31:24];
+            end
+
+            if (w_access && i_re) begin
+                o_rdat <= r_mem[w_word_adr];
+            end
+        end
+    end
+
 endmodule : ps1_ram
 `default_nettype wire
