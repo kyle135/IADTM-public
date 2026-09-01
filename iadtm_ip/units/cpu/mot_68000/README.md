@@ -36,7 +36,10 @@ exist for `hvl/mot_68000_tb.sv` (fetch sequencing and reset state) and
 modes), both passing with Icarus Verilog. The top-level external interface is
 a lint-clean skeleton with the one-shot fetch-pulse mechanism and extension-word
 inputs wired to the EA unit. The architectural state (D0-D7, A0-A6, A7 banked,
-PC, SR/CCR) exists as real, reset-correct storage sub-modules, and the fetch/decode
+PC, SR/CCR) exists as real, reset-correct storage sub-modules. Gate 4 has begun
+with executable `MOVEQ #<data>,Dn`: the decoded byte is sign-extended into Dn,
+updates N/Z/V/C, and preserves X when it retires at the following fetch boundary.
+The fetch/decode
 front end decodes every opcode line — the full CISC opcode map is either
 resolved to a named instruction or flagged illegal, confirmed by an exhaustive
 65,536-opcode sweep with zero unclassified encodings and zero overlaps. The
@@ -54,8 +57,8 @@ unit evaluates all 16 conditions (already wired live to the status register, not
 off), and a branch-target unit computes Bcc/BRA/BSR/DBcc targets from the live PC
 (also not tied off); Gates 4-8 add the control FSM and instruction families, Gate 9
 adds the fetch sequencer that supplies real extension words and applies the
-pre-decrement/post-increment adjustment. No instruction actually executes yet —
-that needs the control unit driving these leaf units and the register file's write ports.
+pre-decrement/post-increment adjustment. Other instructions remain inert pending
+the control unit, source/destination multiplexers, and bus sequencer.
 
 ### Implemented and build-proven
 
@@ -66,8 +69,10 @@ that needs the control unit driving these leaf units and the register file's wri
   with the fetched word and advances the PC by 2 bytes, tested across
   multiple back-to-back fetch cycles. The testbench uses a `fetch_word_pulse`
   task to generate one-shot fetch pulses, matching the intended hardware
-  semantics and preventing double-advance timing bugs. Passes under
-  `make iverilog_all` with Icarus Verilog and `vvp`.
+  semantics and preventing double-advance timing bugs. It also executes
+  `MOVEQ #-1,D2`, `MOVEQ #0,D3`, and `MOVEQ #127,D0`, verifying longword
+  sign extension, Dn selection, and N/Z/V/C CCR updates (with X preserved).
+  Passes under `make iverilog_all` with Icarus Verilog and `vvp`.
 - `hvl/mot_68000_ea_tb.sv` — Gate 3 regression for the effective-address unit.
   Verifies combinational EA computation for all 14 addressing modes:
   Dn (data-reg direct), An (addr-reg direct), (An) (indirect), (An)+ (postinc),
@@ -83,18 +88,6 @@ that needs the control unit driving these leaf units and the register file's wri
   `/AS` / `R/W` / `/UDS` / `/LDS` / `/DTACK` handshake, `FC0-FC2`, `/IPL0-2`,
   `/BERR`, `/HALT`, `/BR` / `/BG` / `/BGACK`, and the M6800 `E` / `/VMA` /
   `/VPA` bus), outputs held in the correct post-reset idle state (all strobes
-  deasserted, data bus and `/HALT` released). Includes a one-shot fetch-pulse
-  generator that converts a level-driven `i_fetch_en` input into a
-  synchronous pulse (`w_fetch_pulse`), so the instruction register and PC
-  increment exactly once per valid fetch even if `i_fetch_en` remains held.
-  The Gate 1 register file, PC, and status register plus the Gate 2 instruction
-  register and decoder are instantiated underneath (write/load ports tied off
-  pending the control unit). Lints clean under `verilator -Wall`.
-- `hdl/mot_68000.sv` — top-level with the full 68000 external interface
-  (word address `A1-A23`, 16-bit bidirectional data bus, the asynchronous
-  `/AS` / `R/W` / `/UDS` / `/LDS` / `/DTACK` handshake, `FC0-FC2`, `/IPL0-2`,
-  `/BERR`, `/HALT`, `/BR` / `/BG` / `/BGACK`, and the M6800 `E` / `/VMA` /
-  `/VPA` bus), outputs held in the correct post-reset idle state (all strobes
   deasserted, data bus and `/HALT` released). The fetch interface accepts
   `i_fetch_en`, `i_fetch_word`, `i_ext1`, and `i_ext2` for the opcode and
   up to two extension words. Includes a one-shot fetch-pulse generator that
@@ -102,9 +95,11 @@ that needs the control unit driving these leaf units and the register file's wri
   so the instruction register and PC increment exactly once per valid fetch
   even if `i_fetch_en` remains held. The Gate 1 register file, PC, and status
   register plus the Gate 2 instruction register and decoder are instantiated
-  underneath, with the Gate 3 EA unit receiving the extension words from the
-  top-level ports (write/load ports tied off pending the control unit). Lints
-  clean under `verilator -Wall`.
+  underneath, with the Gate 3 EA unit receiving extension words from the
+  top-level ports. Its first Gate 4 control path retires MOVEQ on a one-shot
+  rising `i_fetch_en` edge, driving the selected D-register and the CCR write
+  port; all other register writes remain tied off pending the control unit.
+  Lints clean under `verilator -Wall`.
 - `hdl/mot_68000_register_file.sv` — D0-D7 (32-bit) and A0-A6 (32-bit)
   general registers plus the user/supervisor-banked USP/SSP standing in for
   A7, on a single shared write port with per-register one-hot enables. A7

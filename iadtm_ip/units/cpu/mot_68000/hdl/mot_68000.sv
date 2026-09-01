@@ -86,6 +86,10 @@ module mot_68000
     logic w_unused;                             // Sink for not-yet-consumed inputs (skeleton)
     logic        w_fetch_pulse;                 // One-shot fetch pulse from a level input
     logic        w_fetch_latched;               // Tracks a held fetch-enable input
+    logic        w_exec_moveq;                  // Retire decoded MOVEQ at a fetch boundary
+    logic [31:0] w_moveq_value;                 // Sign-extended MOVEQ immediate value
+    logic [ 7:0] w_rf_wr_d;                     // Register-file Dn write strobes
+    logic [ 7:0] w_ccr_wdata;                   // MOVEQ CCR update (X preserved)
     // Architectural-state outputs (Gate 1) -- not yet consumed by any control/datapath
     // sub-module, so they are sunk below alongside the skeleton's other unused nets.
     logic [31:0] w_reg_d  [0:7];                // D0-D7
@@ -273,6 +277,14 @@ module mot_68000
         end
     end : FETCH_PULSE
 
+    // Gate 4's first executable instruction: MOVEQ #<data>,Dn. The decoder holds
+    // the opcode captured by the preceding fetch, so retire it on the next fetch
+    // input's rising edge. w_fetch_latched makes this a one-shot for held inputs.
+    assign w_exec_moveq  = i_fetch_en && !w_fetch_latched && w_dec_is_moveq;
+    assign w_moveq_value = {{24{w_dec_moveq_data[7]}}, w_dec_moveq_data};
+    assign w_rf_wr_d     = w_exec_moveq ? (8'b0000_0001 << w_dec_reg9) : 8'h00;
+    assign w_ccr_wdata   = {3'b000, w_sr_x, w_move_n, w_move_z, w_move_v, w_move_c};
+
     // TODO: replace these skeleton tie-offs once the datapath and control sub-modules
     //       drive the external bus. The values below hold the interface in its safe
     //       post-reset idle state (all strobes deasserted, data bus and /HALT released).
@@ -357,14 +369,14 @@ module mot_68000
         //----------------------------------------------//-------------------------------
         .i_s                ( w_sr_s                 ), // [I][1]  Supervisor mode (SR[S])
         //----------------------------------------------//-------------------------------
-        // Write port (tied off: no control unit yet)   // Size & Descriptions
+        // Write port (MOVEQ only; control unit pending)// Size & Descriptions
         //----------------------------------------------//-------------------------------
-        .i_wr_d             ( 8'h00                  ), // [I][8]  D0-D7 write-enable
+        .i_wr_d             ( w_rf_wr_d              ), // [I][8]  D0-D7 write-enable
         .i_wr_a             ( 7'h00                  ), // [I][7]  A0-A6 write-enable
         .i_wr_a7            ( 1'b0                   ), // [I][1]  Banked A7 write-enable
         .i_wr_usp           ( 1'b0                   ), // [I][1]  Direct USP write-enable
         .i_wr_ssp           ( 1'b0                   ), // [I][1]  Direct SSP write-enable
-        .i_wdata            ( 32'h0000_0000          ), // [I][32] Write data
+        .i_wdata            ( w_moveq_value          ), // [I][32] MOVEQ sign-extended data
         //----------------------------------------------//-------------------------------
         // Read ports                                   // Size & Descriptions
         //----------------------------------------------//-------------------------------
@@ -407,12 +419,12 @@ module mot_68000
         .i_clk              ( i_clk                  ), // [ 1] System clock
         .i_rst_n            ( i_rst_n                ), // [ 1] Active-low sync reset
         //----------------------------------------------//-------------------------------
-        // Write ports (tied off: no control unit yet)  // Size & Descriptions
+        // Write ports (MOVEQ CCR only; control pending)// Size & Descriptions
         //----------------------------------------------//-------------------------------
         .i_wr_sr            ( 1'b0                   ), // [ 1] Load whole SR
         .i_sr_wdata         ( 16'h0000               ), // [16] Whole-SR load value
-        .i_wr_ccr           ( 1'b0                   ), // [ 1] Load CCR byte only
-        .i_ccr_wdata        ( 8'h00                  ), // [ 8] CCR-byte load value
+        .i_wr_ccr           ( w_exec_moveq           ), // [ 1] Load CCR byte only
+        .i_ccr_wdata        ( w_ccr_wdata             ), // [ 8] CCR-byte load value
         //----------------------------------------------//-------------------------------
         // Outputs                                      // Size & Descriptions
         //----------------------------------------------//-------------------------------
@@ -660,10 +672,10 @@ module mot_68000
         .D                  ( 32                     )) // Register width in bits
     u_move_unit                                         //-------------------------------
     (   //----------------------------------------------//-------------------------------
-        // Inputs (tied off: no ALU-side source yet)    // Size & Descriptions
+        // Inputs (MOVEQ only; source mux pending)      // Size & Descriptions
         //----------------------------------------------//-------------------------------
-        .i_data             ( 32'h0000_0000          ), // [32] Source value
-        .i_size             ( 2'b01                  ), // [2]  TODO: per-instruction size
+        .i_data             ( w_moveq_value          ), // [32] MOVEQ source value
+        .i_size             ( 2'b10                  ), // [2] MOVEQ always writes a longword
         //----------------------------------------------//-------------------------------
         // Outputs                                      // Size & Descriptions
         //----------------------------------------------//-------------------------------

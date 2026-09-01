@@ -82,6 +82,7 @@ module mot_68000_tb;
             #1;
             fetch_en = 1'b0;
             @(posedge clk);
+            #1;
         end
     endtask
 
@@ -142,8 +143,28 @@ module mot_68000_tb;
         if (dut.u_instruction_register.o_opcode !== 16'h1234) $fatal(1, "IR did not update on second fetch. Got %04h", dut.u_instruction_register.o_opcode);
         if (dut.u_program_counter.o_pc !== 32'd4) $fatal(1, "PC did not advance on second fetch. Got %0d", dut.u_program_counter.o_pc);
 
+        // MOVEQ writes a sign-extended byte to Dn and updates N/Z/V/C while preserving X.
+        // The following NOP fetch retires each decoded MOVEQ at the next fetch boundary.
+        fetch_word_pulse(16'h74FF); // MOVEQ #-1,D2
+        fetch_word_pulse(16'h4E71); // NOP
+        #1;
+        if (dut.u_register_file.o_d[2] !== 32'hFFFF_FFFF) $fatal(1, "MOVEQ #-1,D2 result mismatch. Got %08h", dut.u_register_file.o_d[2]);
+        if (dut.u_status_register.o_ccr !== 8'h08) $fatal(1, "MOVEQ #-1,D2 CCR mismatch. Got %02h", dut.u_status_register.o_ccr);
+
+        fetch_word_pulse(16'h7600); // MOVEQ #0,D3
+        fetch_word_pulse(16'h4E71); // NOP
+        #1;
+        if (dut.u_register_file.o_d[3] !== 32'h0000_0000) $fatal(1, "MOVEQ #0,D3 result mismatch. Got %08h", dut.u_register_file.o_d[3]);
+        if (dut.u_status_register.o_ccr !== 8'h04) $fatal(1, "MOVEQ #0,D3 CCR mismatch. Got %02h", dut.u_status_register.o_ccr);
+
+        fetch_word_pulse(16'h70_7F); // MOVEQ #127,D0
+        fetch_word_pulse(16'h4E71);  // NOP
+        #1;
+        if (dut.u_register_file.o_d[0] !== 32'h0000_007F) $fatal(1, "MOVEQ #127,D0 result mismatch. Got %08h", dut.u_register_file.o_d[0]);
+        if (dut.u_status_register.o_ccr !== 8'h00) $fatal(1, "MOVEQ #127,D0 CCR mismatch. Got %02h", dut.u_status_register.o_ccr);
+
         fetch_en = 1'b0;
-        $display("[mot_68000_tb] PASS: fetch sequencing checks passed");
+        $display("[mot_68000_tb] PASS: fetch sequencing and MOVEQ execution checks passed");
         $finish;
     end
 
