@@ -88,18 +88,49 @@ module ps1_cpu_tb;
         mem_write_word(32'hBFC00004, 32'h24080002);  // addiu $8,$0,2
         mem_write_word(32'hBFC00008, 32'h24090003);  // addiu $9,$0,3
         mem_write_word(32'hBFC0000C, 32'h01095021);  // addu  $10,$8,$9
-        mem_write_word(32'hBFC00010, 32'h240B0007);  // addiu $11,$0,7
-        mem_write_word(32'hBFC00014, 32'h15490002);  // bne   $10,$9,2
-        mem_write_word(32'hBFC00018, 32'hAD8B0004);  // sw    $11,4($12), delay slot
-        mem_write_word(32'hBFC0001C, 32'hAD800004);  // skipped if branch is taken
-        mem_write_word(32'hBFC00020, 32'hAD8A0000);  // sw    $10,0($12), branch target
+        mem_write_word(32'hBFC00010, 32'h340B00F0);  // ori   $11,$0,0x00f0
+        mem_write_word(32'hBFC00014, 32'h396B0FF0);  // xori  $11,$11,0x0ff0
+        mem_write_word(32'hBFC00018, 32'h00086900);  // sll   $13,$8,4
+        mem_write_word(32'hBFC0001C, 32'h01090018);  // mult  $8,$9
+        mem_write_word(32'hBFC00020, 32'h00007012);  // mflo  $14
+        mem_write_word(32'hBFC00024, 32'h24000001);  // addiu $0,$0,1
+        mem_write_word(32'hBFC00028, 32'h240F0007);  // addiu $15,$0,7
+        mem_write_word(32'hBFC0002C, 32'h15490002);  // bne   $10,$9,2
+        mem_write_word(32'hBFC00030, 32'hAD8F0004);  // sw    $15,4($12), delay slot
+        mem_write_word(32'hBFC00034, 32'hAD800004);  // skipped if branch is taken
+        mem_write_word(32'hBFC00038, 32'hAD8A0000);  // sw    $10,0($12), branch target
+        mem_write_word(32'hBFC0003C, 32'hAD8B0008);  // sw    $11,8($12)
+        mem_write_word(32'hBFC00040, 32'hAD8D000C);  // sw    $13,12($12)
+        mem_write_word(32'hBFC00044, 32'h0BF00014);  // j     0xBFC00050
+        mem_write_word(32'hBFC00048, 32'hAD8D0010);  // sw    $13,16($12), delay slot
+        mem_write_word(32'hBFC0004C, 32'hAD800010);  // skipped by jump
+        mem_write_word(32'hBFC00050, 32'hAD8E0014);  // sw    $14,20($12), target
+        mem_write_word(32'hBFC00054, 32'hAD800018);  // sw    $0,24($12)
+        mem_write_word(32'hBFC00058, 32'h11090002);  // beq   $8,$9,2 (not taken)
+        mem_write_word(32'hBFC0005C, 32'hAD88001C);  // sw    $8,28($12), delay slot
+        mem_write_word(32'hBFC00060, 32'hAD890020);  // sw    $9,32($12), fallthrough
+        mem_write_word(32'hBFC00064, 32'h0FF0001D);  // jal   0xBFC00074
+        mem_write_word(32'hBFC00068, 32'h00000000);  // nop, delay slot
+        mem_write_word(32'hBFC0006C, 32'hAD800024);  // skipped by JAL
+        mem_write_word(32'hBFC00070, 32'h00000000);  // nop
+        mem_write_word(32'hBFC00074, 32'hAD9F0024);  // sw    $31,36($12), target
+        mem_write_word(32'hBFC00078, 32'hAD890028);  // sw    $9,40($12), target
         mem_write_word(32'h00000000, 32'h00000000);  // keep data RAM quiet otherwise
         mem_write_word(32'h00000004, 32'h00000000);
+        mem_write_word(32'h00000008, 32'h00000000);
+        mem_write_word(32'h0000000C, 32'h00000000);
+        mem_write_word(32'h00000010, 32'h00000000);
+        mem_write_word(32'h00000014, 32'h00000000);
+        mem_write_word(32'h00000018, 32'hFFFF_FFFF);
+        mem_write_word(32'h0000001C, 32'h00000000);
+        mem_write_word(32'h00000020, 32'h00000000);
+        mem_write_word(32'h00000024, 32'h00000000);
+        mem_write_word(32'h00000028, 32'h00000000);
 
         #20;
         rst_n = 1'b1;
 
-        repeat (500) @(posedge clk);
+        repeat (1000) @(posedge clk);
 
         if (mem[(32'h00000000 & 32'h00000FFF) >> 2] !== 32'd5) begin
             $error("Arithmetic mismatch: expected $10 store value 5, got %0d", mem[(32'h00000000 & 32'h00000FFF) >> 2]);
@@ -111,8 +142,51 @@ module ps1_cpu_tb;
             failures++;
         end
 
+        if (mem[(32'h00000008 & 32'h00000FFF) >> 2] !== 32'h0000_0F00) begin
+            $error("Logic mismatch: expected XORI value 00000f00, got %08h", mem[(32'h00000008 & 32'h00000FFF) >> 2]);
+            failures++;
+        end
+
+        if (mem[(32'h0000000C & 32'h00000FFF) >> 2] !== 32'd32) begin
+            $error("Shift mismatch: expected SLL value 32, got %0d", mem[(32'h0000000C & 32'h00000FFF) >> 2]);
+            failures++;
+        end
+
+        if (mem[(32'h00000010 & 32'h00000FFF) >> 2] !== 32'd32) begin
+            $error("Jump-delay mismatch: expected delay-slot store value 32, got %0d", mem[(32'h00000010 & 32'h00000FFF) >> 2]);
+            failures++;
+        end
+
+        if (mem[(32'h00000014 & 32'h00000FFF) >> 2] !== 32'd6) begin
+            $error("HI/LO mismatch: expected MFLO value 6, got %0d", mem[(32'h00000014 & 32'h00000FFF) >> 2]);
+            failures++;
+        end
+
+        if (mem[(32'h00000018 & 32'h00000FFF) >> 2] !== 32'd0) begin
+            $error("R0 mismatch: expected immutable zero, got %08h", mem[(32'h00000018 & 32'h00000FFF) >> 2]);
+            failures++;
+        end
+
+        if (mem[(32'h0000001C & 32'h00000FFF) >> 2] !== 32'd2
+            || mem[(32'h00000020 & 32'h00000FFF) >> 2] !== 32'd3) begin
+            $error("Not-taken BEQ mismatch: delay=%08h fallthrough=%08h",
+                   mem[(32'h0000001C & 32'h00000FFF) >> 2],
+                   mem[(32'h00000020 & 32'h00000FFF) >> 2]);
+            failures++;
+        end
+
+        if (mem[(32'h00000024 & 32'h00000FFF) >> 2] !== 32'hBFC0_006C) begin
+            $error("JAL link mismatch: expected bfc0006c, got %08h", mem[(32'h00000024 & 32'h00000FFF) >> 2]);
+            failures++;
+        end
+
+        if (mem[(32'h00000028 & 32'h00000FFF) >> 2] !== 32'd3) begin
+            $error("JAL target mismatch: expected 3, got %0d", mem[(32'h00000028 & 32'h00000FFF) >> 2]);
+            failures++;
+        end
+
         if (failures == 0) begin
-            $display("PASS: aoR3000 executed arithmetic, branch delay slot, and RAM stores");
+            $display("PASS: aoR3000 executed MIPS I arithmetic, logic, shift, HI/LO, R0, branch, jump, and JAL checks");
         end else begin
             $display("FAIL: %0d mismatches", failures);
         end
