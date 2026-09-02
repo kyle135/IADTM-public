@@ -747,4 +747,4 @@ full optimization and resource reporting.
 | 2026-09-02 | 611339f9 | 2C02 Framebuffer/Verification | Added the simulation-first native 256x240 RGB framebuffer transport, frame-ready signaling, and directed native-coordinate pixel read/write checks independent of VGA timing. |
 | 2026-09-02 | 39e9c916 | 2C02 Native Raster/Verification | Composed timing, background/sprite pixel production, and framebuffer writes into the native reference path, with end-to-end RGB frame-readback validation. |
 | 2026-09-02 | c1c47223 | Native PPU Pixel/Verification | Added native background/sprite RGB production, MMC1-aware CHR fetches, PPUMASK grayscale/emphasis processing, and full timing-to-framebuffer composition checks. |
-| 2026-09-02 | *pending* | CNROM/Verification | Added mapper-3 CNROM PRG compatibility, CHR bank register handling, native renderer bank routing, and directed PRG/CHR bank checks. |
+| 2026-09-02 | 2a80dc09 | CNROM/Verification | Added mapper-3 CNROM PRG compatibility, CHR bank register handling, native renderer bank routing, and directed PRG/CHR bank checks. |
