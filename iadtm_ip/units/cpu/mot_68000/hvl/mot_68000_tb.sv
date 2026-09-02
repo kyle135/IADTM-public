@@ -861,6 +861,21 @@ module mot_68000_tb;
         #1;
         if (dut.u_program_counter.o_pc !== branch_pc_before + 32'd4) $fatal(1, "BEQ not-taken fallthrough mismatch. Got %08h expected %08h", dut.u_program_counter.o_pc, branch_pc_before + 32'd4);
 
+        ext1 = 16'h0010;
+        branch_pc_before = dut.u_program_counter.o_pc;
+        fetch_word_pulse(16'h6000); // BRA.W +0x10
+        fetch_word_pulse(16'h4E71); // Retire branch
+        #1;
+        if (dut.u_program_counter.o_pc !== branch_pc_before + 32'd18) $fatal(1, "BRA.W target mismatch. Got %08h expected %08h", dut.u_program_counter.o_pc, branch_pc_before + 32'd18);
+
+        ext1 = 16'hFFFC;
+        branch_pc_before = dut.u_program_counter.o_pc;
+        fetch_word_pulse(16'h6600); // BNE.W -4, taken because Z=0
+        fetch_word_pulse(16'h4E71); // Retire branch
+        #1;
+        if (dut.u_program_counter.o_pc !== branch_pc_before - 32'd2) $fatal(1, "BNE.W target mismatch. Got %08h expected %08h", dut.u_program_counter.o_pc, branch_pc_before - 32'd2);
+        ext1 = 16'h0000;
+
         fetch_word_pulse(16'h7024); // MOVEQ #0x24,D0
         fetch_word_pulse(16'h4E71); // NOP
         #1;

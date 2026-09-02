@@ -103,7 +103,7 @@ module mot_68000
     logic        w_exec_bit_d;                  // Retire dynamic bit-op Dn,Dn form
     logic        w_exec_tas_d;                  // Retire TAS Dn at a fetch boundary
     logic        w_exec_scc_d;                  // Retire Scc Dn at a fetch boundary
-    logic        w_exec_branch_b;               // Retire byte-displacement BRA/Bcc
+    logic        w_exec_branch_b;               // Retire BRA/Bcc without stack cycles
     logic        w_exec_jmp;                    // Retire JMP <ea> at a fetch boundary
     logic        r_branch_pending;              // Branch target waits for PC write pulse
     logic [31:0] r_branch_target;               // Latched branch target for PC write pulse
@@ -439,8 +439,8 @@ module mot_68000
     assign w_exec_tas_d   = i_fetch_en && !w_fetch_latched && w_dec_is_tas &&
                             (w_dec_ea_mode == 3'b000);
 
-    // Byte-displacement BRA/Bcc retires without fetching an extension word or touching the stack.
-    assign w_exec_branch_b = i_fetch_en && !w_fetch_latched && !w_branch_uses_ext_word &&
+    // BRA/Bcc retires without stack cycles; word displacements arrive through i_ext1.
+    assign w_exec_branch_b = i_fetch_en && !w_fetch_latched &&
                              (w_dec_is_bra || (w_dec_is_bcc && w_cond_true));
     assign w_exec_jmp      = i_fetch_en && !w_fetch_latched && w_dec_is_jmp &&
                              w_ea_is_memory && !w_ea_predec && !w_ea_postinc && !w_ea_illegal;
