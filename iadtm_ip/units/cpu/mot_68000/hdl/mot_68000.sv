@@ -100,6 +100,7 @@ module mot_68000
     logic        w_exec_negx_d;                 // Retire NEGX Dn at a fetch boundary
     logic        w_exec_ext_d;                  // Retire EXT.W/EXT.L Dn at a fetch boundary
     logic        w_exec_shift_d;                // Retire register-form shift/rotate Dn
+    logic        w_exec_bit_d;                  // Retire dynamic bit-op Dn,Dn form
     logic [31:0] w_alu_an_src;                  // ADDA/SUBA/CMPA source, sign-extended
     logic [31:0] w_ext_value;                   // EXT sign-extended operand
     logic        w_alu_writes_reg;              // ALU op has a register destination
@@ -307,6 +308,8 @@ module mot_68000
     // Bit-unit outputs (Gate 6) -- not yet consumed by any control/datapath sub-module,
     // so they are sunk below alongside the skeleton's other unused nets.
     logic [31:0] w_bit_result;                  // Result
+    logic [ 2:0] w_bit_op;                      // Bit-unit operation select
+    logic [ 4:0] w_bit_num;                     // Bit number from source Dn
     logic        w_bit_n;                       // N flag (TAS only)
     logic        w_bit_z;                       // Z flag
     logic        w_bit_v;                       // V flag (always 0)
@@ -401,6 +404,9 @@ module mot_68000
     // Register-form shifts/rotates operate on Dn; the memory form waits for the bus.
     assign w_exec_shift_d = i_fetch_en && !w_fetch_latched && !w_dec_shift_mem &&
                             (w_dec_is_as || w_dec_is_ls || w_dec_is_rox || w_dec_is_ro);
+    assign w_exec_bit_d   = i_fetch_en && !w_fetch_latched && w_dec_bit_dynamic &&
+                            (w_dec_ea_mode == 3'b000) &&
+                            (w_dec_is_btst || w_dec_is_bchg || w_dec_is_bclr || w_dec_is_bset);
 
     assign w_ext_value = w_dec_opmode[0] ? {{16{w_sel_d_ea[15]}}, w_sel_d_ea[15:0]}
                                          : {{24{w_sel_d_ea[ 7]}}, w_sel_d_ea[ 7:0]};
@@ -570,6 +576,10 @@ module mot_68000
     assign w_shift_wdata = (w_dec_opmode[1:0] == 2'b00) ? {w_sel_d_ea[31:8], w_shift_result[7:0]}
                          : (w_dec_opmode[1:0] == 2'b01) ? {w_sel_d_ea[31:16], w_shift_result[15:0]}
                                                            : w_shift_result;
+    assign w_bit_op      = w_dec_is_bchg ? 3'b001
+                         : w_dec_is_bclr ? 3'b010
+                         : w_dec_is_bset ? 3'b011 : 3'b000;
+    assign w_bit_num     = w_sel_d_reg9[4:0];
 
     always_comb begin : RF_WRITE_PORT_A
         w_rf_wr_d   = 8'h00;
@@ -622,6 +632,10 @@ module mot_68000
         else if (w_exec_shift_d) begin
             w_rf_wr_d  = 8'b0000_0001 << w_dec_ea_reg;
             w_rf_wdata = w_shift_wdata;
+        end
+        else if (w_exec_bit_d && !w_dec_is_btst) begin
+            w_rf_wr_d  = 8'b0000_0001 << w_dec_ea_reg;
+            w_rf_wdata = w_bit_result;
         end
         else if (w_exec_move_reg || w_exec_movea_reg) begin
             w_rf_wdata = w_exec_movea_reg ? w_movea_wdata : w_move_reg_wdata;
@@ -679,7 +693,7 @@ module mot_68000
                         w_exec_clr_d || w_exec_neg_d || w_exec_not_d || w_exec_tst_d ||
                         w_exec_alu_dn || w_exec_eor_dn ||
                         w_exec_addx_d || w_exec_subx_d || w_exec_negx_d || w_exec_ext_d ||
-                        w_exec_shift_d ||
+                        w_exec_shift_d || w_exec_bit_d ||
                         (w_exec_alu_an && w_dec_is_cmpa) ||
                         w_exec_move_reg || w_exec_move_to_ccr;
 
@@ -697,6 +711,8 @@ module mot_68000
         else if (w_exec_shift_d)
             w_ccr_wdata = {3'b000, w_dec_is_ro ? w_sr_x : w_shift_x,
                            w_shift_n, w_shift_z, w_shift_v, w_shift_c};
+        else if (w_exec_bit_d)
+            w_ccr_wdata = {3'b000, w_sr_x, w_sr_n, w_bit_z, w_sr_v, w_sr_c};
         else if (w_exec_swap)
             w_ccr_wdata = {3'b000, w_sr_x, w_move_swap_result[31],
                            (w_move_swap_result == '0), w_move_v, w_move_c};
@@ -1174,10 +1190,10 @@ module mot_68000
     (   //----------------------------------------------//-------------------------------
         // Inputs (tied off: no control unit yet)       // Size & Descriptions
         //----------------------------------------------//-------------------------------
-        .i_op               ( 3'b000                 ), // [3] TODO: control-unit op select
-        .i_data             ( 32'h0000_0000          ), // [32] Destination operand
-        .i_bitnum           ( 5'h00                  ), // [5] TODO: bit number source
-        .i_is_long          ( 1'b0                   ), // [1] TODO: Dn-dest vs. byte-mem
+        .i_op               ( w_bit_op               ), // [3] Operation select
+        .i_data             ( w_sel_d_ea             ), // [32] Destination operand
+        .i_bitnum           ( w_bit_num              ), // [5] Bit number source
+        .i_is_long          ( 1'b1                   ), // [1] Dn destination uses mod 32
         //----------------------------------------------//-------------------------------
         // Outputs                                      // Size & Descriptions
         //----------------------------------------------//-------------------------------
