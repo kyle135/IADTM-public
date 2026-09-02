@@ -69,7 +69,7 @@ cycle-accurate NES core.
 - NES/Ricoh 2A03 decimal behavior: the D flag remains software-visible, but
   ADC/SBC run in binary mode instead of MOS 6502 BCD mode.
 - Mapper 0 (NROM), mapper 1 (MMC1), and mapper 2 (UxROM) PRG handling,
-  including MMC1 serial register writes, its four PRG banking modes,
+  including exact five-write MMC1 serial commits, reset behavior, its four PRG banking modes,
   switchable mapper-2 `$8000-$BFFF` banking, and fixed upper-bank vectors.
 - MMC1 CHR bank and mirroring state is routed through the cartridge, CPU-map,
   and renderer boundaries; background, sprite, and CPU pattern-table accesses
@@ -84,8 +84,9 @@ cycle-accurate NES core.
   skipping when rendering is enabled. Its vblank events are aligned to scanline
   241 dot 1 and pre-render dot 1, and its background-fetch phase covers dots
   1-256 and 321-336. Visible dots 1-256 map to zero-based pixels 0-255 on
-  scanlines 0-239. It is currently validated independently and is not yet
-  wired into the VGA bridge.
+  scanlines 0-239. The owner is now instantiated at the console level with an
+  explicit fractional NTSC PPU-dot enable and drives CPU-visible vblank/NMI
+  timing; the VGA bridge remains the temporary pixel transport.
 
 ### Staged validation gates
 
@@ -167,10 +168,13 @@ fits on any specific FPGA.
   integrate NTSC/PAL master-clock-derived CPU/PPU phases, 341 dots, 262
   scanlines, odd-frame dot skip, pre-render/vblank timing, and mid-frame
   register effects into the real pixel pipeline. The NTSC 341x262 schedule,
-  visible-dot range, fetch windows, and odd-frame skip are already modeled and
-  independently tested.
-2. Complete PPU quirk coverage: sprite evaluation corruption behavior, the
-  hardware sprite-overflow bug and latched status lifetime, sprite-0-hit edge
+  visible-dot range, fetch windows, odd-frame skip, and CPU-visible vblank/NMI
+  source are now modeled, fractionally tick-enabled at the NTSC PPU rate, and
+  tested; the remaining work is to replace VGA-coordinate pixel generation with
+  a PPU-raster-driven pixel transport while preserving the external display
+  interface.
+2. Complete PPU quirk coverage: sprite evaluation corruption behavior and the
+  hardware sprite-overflow bug, sprite-0-hit edge
   windows, OAM read/write and decay behavior, exact palette/open-bus behavior,
   and remaining left-edge clipping details. Grayscale and color emphasis are
   already applied by the bring-up renderer, but need reference-palette and
@@ -690,7 +694,8 @@ full optimization and resource reporting.
 - Sprite, frame-sequenced audio, OAM DMA, DMC memory fetch, and minimal open-bus
   paths now exist, but exact secondary-OAM timing, hardware sprite-overflow
   corruption behavior, mapper breadth beyond mapper 0/1/2, and cycle-level bus
-  quirks still need work.
+  quirks still need work; sprite-0 hit and overflow status lifetimes are now
+  latched and covered by later-scanline regressions.
 - Compatibility is repeatable across the repository NROM suite and mapper-2 is
   directed-test covered, but public test ROM and known-game coverage is still
   not broad enough to treat the core as a production-accurate NES implementation.
@@ -732,3 +737,6 @@ full optimization and resource reporting.
 | 2026-09-02 | 7cb94bf0 | MMC1/Verification | Added mapper-1 MMC1 serial register handling, four PRG banking modes, ROM-converter acceptance, cartridge selection, and directed serial/PRG banking checks. |
 | 2026-09-02 | 7cb94bf0 | MMC1 CHR/Integration | Preserved multi-bank CHR data, routed MMC1 CHR and mirroring state through the CPU/cartridge/top-level path, and applied banked addressing to background, prefetch, sprite, and CPU pattern-table accesses. |
 | 2026-09-02 | 0fbe740b | MMC1 Sprite/Verification | Corrected MMC1 8x16 sprite bank addressing and added a four-bank directed Level K regression proving CHR bank 1 supplies the rendered sprite pattern. |
+| 2026-09-02 | *pending* | PPU Status/Verification | Latched sprite-overflow status across scanlines and added a directed regression proving the CPU-visible status persists after the evaluation scanline. |
+| 2026-09-02 | *pending* | Sprite-0 Status/Verification | Latched sprite-0 hit status through the frame, cleared it at pre-render, consolidated its sequential ownership, and added persistence coverage. |
+| 2026-09-02 | *pending* | MMC1 Protocol/Verification | Replaced MMC1 shift-register sentinel completion with an explicit five-write counter, preserving reset-on-bit-7 behavior and validating serial PRG/CHR register commits. |

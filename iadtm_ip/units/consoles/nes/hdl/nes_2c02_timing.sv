@@ -2,8 +2,8 @@
 // File:        nes_2c02_timing.sv
 // Module:      nes_2c02_timing
 // Description: NTSC 2C02 raster timing foundation.
-//              One input clock represents one PPU dot. The module owns the
-//              341-dot, 262-scanline frame schedule and exposes the timing
+//              Each asserted i_ppu_tick advances one PPU dot. The module owns
+//              the 341-dot, 262-scanline frame schedule and exposes the timing
 //              windows needed by a cycle-accurate pixel pipeline.
 //--------------------------------------------------------------------------------------
 `default_nettype none
@@ -11,6 +11,7 @@
 module nes_2c02_timing (
     input  wire       i_clk,
     input  wire       i_rst_n,
+    input  wire       i_ppu_tick,
     input  wire       i_rendering_enabled,
     output logic [8:0] o_dot,
     output logic [8:0] o_scanline,
@@ -56,6 +57,10 @@ module nes_2c02_timing (
             o_dot       <= 9'd0;
             o_scanline  <= 9'd0;
             o_odd_frame <= 1'b0;
+        end else if (!i_ppu_tick) begin
+            o_dot       <= o_dot;
+            o_scanline  <= o_scanline;
+            o_odd_frame <= o_odd_frame;
         end else if (o_prerender && (o_dot == 9'd339) &&
                      o_odd_frame && i_rendering_enabled) begin
             // NTSC odd-frame cycle: skip pre-render dot 340 when rendering is on.

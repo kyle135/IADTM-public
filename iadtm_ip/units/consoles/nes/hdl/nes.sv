@@ -113,7 +113,20 @@ module nes
     wire        w_btn2_left;            // Joypad Left button state (active high for pressed)
     wire        w_btn2_right;           // Joypad Right button state (active high for pressed)
     // PPU register interface           //-----------------------------------------------
-    wire        w_ppu_vblank;           // PPU vertical blank signal (active high)
+    wire        w_ppu_vblank;           // CPU-visible 2C02 vertical blank signal
+    wire        w_vga_vblank;           // Legacy VGA transport timing signal
+    wire [8:0]  w_ppu_dot;
+    wire [8:0]  w_ppu_scanline;
+    wire        w_ppu_odd_frame;
+    wire        w_ppu_visible;
+    wire        w_ppu_vblank_start;
+    wire        w_ppu_vblank_end;
+    wire        w_ppu_tick;
+    wire        w_ppu_prerender;
+    wire        w_ppu_rendering;
+    wire        w_ppu_background_fetch;
+    wire [7:0]  w_ppu_pixel_x;
+    wire [7:0]  w_ppu_pixel_y;
     wire [7:0]  w_ppu_ctrl;             // PPU control register (latched on writes to $2000)
     wire [7:0]  w_ppu_mask;             // PPU mask register (latched on writes to $2001)
     wire [7:0]  w_ppu_scroll_x;         // PPU scroll X register (latched on writes to $2005, first write)
@@ -146,6 +159,41 @@ module nes
     // CPU clock and reset signals                      //-------------------------------
     assign w_cpu_clk  = r_cpu_clk_div;                  // CPU clock signal (derived from board clock)
     assign w_cpu_rst_n = r_rst_n_sync[1];               // CPU reset signal (synchronized to CPU clock, active low)
+
+    localparam integer CPU_CLOCK_HZ = 25000000;
+    localparam integer NTSC_PPU_HZ  = 5369318;
+    reg [24:0] r_ppu_phase;
+    assign w_ppu_tick = (r_ppu_phase + NTSC_PPU_HZ >= CPU_CLOCK_HZ);
+    always_ff @(posedge w_cpu_clk) begin
+        if (!w_cpu_rst_n)
+            r_ppu_phase <= 25'd0;
+        else if (w_ppu_tick)
+            r_ppu_phase <= r_ppu_phase + NTSC_PPU_HZ - CPU_CLOCK_HZ;
+        else
+            r_ppu_phase <= r_ppu_phase + NTSC_PPU_HZ;
+    end
+
+    nes_2c02_timing u_nes_2c02_timing
+    (
+        .i_clk               ( w_cpu_clk              ),
+        .i_rst_n             ( w_cpu_rst_n            ),
+        .i_ppu_tick          ( w_ppu_tick             ),
+        .i_rendering_enabled ( w_ppu_mask[3] | w_ppu_mask[4] ),
+        .o_dot               ( w_ppu_dot              ),
+        .o_scanline          ( w_ppu_scanline         ),
+        .o_odd_frame         ( w_ppu_odd_frame         ),
+        .o_visible           ( w_ppu_visible           ),
+        .o_vblank            ( w_ppu_vblank            ),
+        .o_vblank_start      ( w_ppu_vblank_start      ),
+        .o_vblank_end        ( w_ppu_vblank_end        ),
+        .o_prerender         ( w_ppu_prerender         ),
+        .o_rendering         ( w_ppu_rendering         ),
+        .o_background_fetch  ( w_ppu_background_fetch  ),
+        .o_pixel_x           ( w_ppu_pixel_x           ),
+        .o_pixel_y           ( w_ppu_pixel_y           ),
+        .o_frame_start       ( ),
+        .o_scanline_start    ( )
+    );
     // Map board-visible inputs into the full 8-button NES controller shape.
     // Buttons are active-high in the joypad block.
     // Platyer 1 NES Pad                                //-------------------------------
@@ -341,7 +389,7 @@ module nes
         .o_r                ( o_vga_r           ), // [ 1] VGA red signal (active high)
         .o_g                ( o_vga_g           ), // [ 1] VGA green signal (active high)
         .o_b                ( o_vga_b           ), // [ 1] VGA blue signal (active high)
-        .o_ppu_vblank       ( w_ppu_vblank      ), // [ 1] PPU vertical blank signal (active high)
+        .o_ppu_vblank       ( w_vga_vblank      ), // [ 1] Legacy VGA transport vblank signal
         .o_sprite0_hit      ( w_sprite0_hit     ), // [ 1] Sprite 0 hit indicator
         .o_sprite_overflow  ( w_sprite_overflow  ));// [ 1] Sprite overflow indicator
 
