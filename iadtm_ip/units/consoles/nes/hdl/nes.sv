@@ -4,10 +4,32 @@
 // Engineer:  Kyle Gilsdorf
 // Project:   NES FPGA
 // Description: NES Top-Level Wrapper
-//      This wrapper wires mos_6502 directly to nes_cpu_map (items 1/2/3):
-//        - CPU memory map skeleton
-//        - basic PPU register interface
-//        - joypad serial register interface
+//
+// Original NES Block Diagram
+// ┌────────────────┐  ┌────────────┐
+// │ Game Cartridge │  │   Lockout  │
+// │ ┌────────────┐ │  └─────┬──────┘
+// │ │  Lockout   ├─┼────────┘                         ┌───────────────┐
+// │ └────────────┘ │                     ┌────────────┤ 2KB Video RAM │
+// │                │                     │            └───────────────┘ 
+// │ ┌────────────┐ │              ┌──────┴─────┐ 
+// │ │ Character  ├─┼──────────────┤  Picture   ├─────────────────────────── TV
+// │ │ ROM/RAM    │ │              │ Processing │
+// │ │ ROM/RAM    │ │              │    Unit    │
+// │ └────────────┘ │              └────────────┘ 
+// │                │
+// │ ┌────────────┐ │
+// │ │    Mask    ├─┼──────┐       ┌────────────┐      ┌───────────────┐
+// │ │    ROM     │ │      │       │ Rico 2A03  ├──────┤     Audio     ├──── Speaker
+// │ └────────────┘ │      │───────┤    CPU     │      │  Processing   │
+// │                │      │       │            │      │     Unit      │
+// │ ┌────────────┐ │      │       │ (mos_6502) │      └───────────────┘
+// │ │  Work RAM  ├─┼──────┘       └─────┬──────┘    
+// │ │ (optional) │ │                    │             ┌───────────────┐
+// │ └────────────┘ │                    └─────────────┤ 2KB Video RAM │
+// └────────────────┘                                  └───────────────┘ 
+//
+// ┌────────────────┐
 //---------------------------------------------------------------------------------------
 `default_nettype none
 module nes
@@ -124,7 +146,7 @@ module nes
     // Platyer 1 NES Pad                                //-------------------------------
     assign w_btn1_a      = ~i_btn1_a_n;                 // Button A 
     assign w_btn1_b      = ~i_btn1_b_n;                 // Button B
-    assign w_btn1_select = ~i_btn1_sel_n;            // Select button
+    assign w_btn1_select = ~i_btn1_sel_n;               // Select button
     assign w_btn1_start  = ~i_btn1_start_n;             // Start button
     assign w_btn1_up     = ~i_btn1_up_n;                // Up button
     assign w_btn1_down   = ~i_btn1_down_n;              // Down button
