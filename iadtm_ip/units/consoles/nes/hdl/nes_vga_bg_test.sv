@@ -127,6 +127,8 @@ module nes_vga_bg_test #(
                                                      // via f_nt_page, not by over-allocating storage)
     reg  [ 7:0] r_chr [0:(CHR_STORAGE_BANKS * 8192) - 1]; // Character ROM/RAM
     reg  [ 7:0] r_oam [0:255];                      // OAM RAM (256 bytes)
+    reg         r_sprite_overflow_status;           // Latched PPUSTATUS overflow bit
+    reg         r_sprite0_hit_status;               // Latched PPUSTATUS sprite-0-hit bit
     // Video timing signals                         //-----------------------------------
     wire         w_visible;                         // Visible area (active high)
     wire         w_vblank;                          // VBlank area (active high)
@@ -797,12 +799,13 @@ module nes_vga_bg_test #(
     assign w_sprite_idx        = w_sprite_idx_chain[0];
     assign w_sprite_rgb        = w_sprite_rgb_chain[0];
 
-    assign o_sprite_overflow = r_sec_overflow;
+    assign o_sprite_overflow = r_sprite_overflow_status;
     // Sprite zero hit detection (first sprite in OAM).
-    assign o_sprite0_hit = w_sprite_visible &&                     // A sprite pixel is showing here.
+    wire w_sprite0_hit_event = w_sprite_visible &&                // A sprite pixel is showing here.
                     w_sprite_is_spr0 &&                     // It came from OAM sprite 0.
                     w_bg_visible &&                         // The background pixel is visible and opaque.
                     (w_nes_x != 8'd255);                    // Sprite zero hit never fires at x=255.
+    assign o_sprite0_hit = r_sprite0_hit_status;
 
     //-----------------------------------------------------------------------------------
     // Sprite Evaluation and Pattern Fetch
@@ -846,6 +849,7 @@ module nes_vga_bg_test #(
                     r_sec_cnt                  <= r_sec_cnt + 4'd1;
                 end else begin
                     r_sec_overflow <= 1'b1;
+                    r_sprite_overflow_status <= 1'b1;
                 end
             end
         end else if (w_spr_fetch_act) begin
@@ -965,7 +969,13 @@ module nes_vga_bg_test #(
             r_v_frame    <= 15'd0;
             r_v_scanline <= 15'd0;
             r_fine_x     <= 3'd0;
+            r_sprite0_hit_status <= 1'b0;
         end else begin
+            if ((r_v == 10'd522) && (r_h == 10'd0))
+                r_sprite0_hit_status <= 1'b0;
+            else if (w_sprite0_hit_event)
+                r_sprite0_hit_status <= 1'b1;
+
             if (i_ppu_dat_wr && !`NES_CHR_ROM_HAS_DATA && (w_ppu_adr >= 14'h0000) && (w_ppu_adr <= 14'h1FFF)) begin // Pattern table range (0x0000 - 0x1FFF)
                 r_chr[w_chr_cpu_adr] <= i_ppu_dat_out;                            // Write the data to the CHR ROM/RAM based on the PPU address.
             end
@@ -1021,6 +1031,7 @@ module nes_vga_bg_test #(
                     end
                 end
             end
+
         end
     end
 

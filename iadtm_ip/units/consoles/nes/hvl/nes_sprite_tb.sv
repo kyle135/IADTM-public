@@ -215,11 +215,11 @@ module nes_sprite_tb;
         ppu_mask = 8'h14;
         #1;
         check_eq8({7'b0, dut.w_sprite_visible}, 8'h01, "sprite remains visible when background disabled");
-        check_eq8(sprite0_hit ? 8'h01 : 8'h00, 8'h00, "background-disabled overlap does not assert sprite 0 hit");
+        check_eq8(sprite0_hit ? 8'h01 : 8'h00, 8'h01, "sprite 0 hit status remains latched when background is disabled");
         ppu_mask = 8'h1E;
 
         wait_for_raster(2, 66);
-        check_eq8(sprite0_hit ? 8'h01 : 8'h00, 8'h00, "transparent sprite pixel does not assert sprite 0 hit");
+        check_eq8(sprite0_hit ? 8'h01 : 8'h00, 8'h01, "sprite 0 hit status remains latched after the hit pixel");
         check_eq8({7'b0, dut.w_sprite_visible}, 8'h00, "transparent sprite pixel is not rendered");
 
         // Horizontal flip makes the right-edge pixel become the first pixel.
@@ -250,6 +250,8 @@ module nes_sprite_tb;
         check_eq8(sprite_overflow, 8'h01, "sprite overflow asserted with more than eight sprites on a scanline");
         wait_for_raster(8, 104);
         check_eq8({7'b0, dut.w_sprite_visible}, 8'h00, "ninth sprite is excluded from rendering");
+        wait_for_raster(10, 104);
+        check_eq8(sprite_overflow, 8'h01, "sprite overflow status remains latched after scanline evaluation");
 
         // In 8x16 mode tile bit 0 selects the pattern table, and vertical flip
         // selects row 15 at the sprite's top edge.

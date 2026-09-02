@@ -33,6 +33,7 @@ module nes_mapper1
     localparam logic [BANK_BITS-1:0] LAST_BANK = PRG_BANKS - 1;
 
     logic [4:0] r_shift;
+    logic [2:0] r_shift_count;
     logic [4:0] r_control;
     logic [4:0] r_chr_bank0;
     logic [4:0] r_chr_bank1;
@@ -67,6 +68,7 @@ module nes_mapper1
     always_ff @(posedge i_clk) begin
         if (!i_rst_n) begin
             r_shift    <= 5'b10000;
+            r_shift_count <= 3'd0;
             r_control  <= 5'b01100;
             r_chr_bank0 <= 5'd0;
             r_chr_bank1 <= 5'd0;
@@ -74,9 +76,11 @@ module nes_mapper1
         end else if (i_cpu_wr) begin
             if (i_cpu_wdat[7]) begin
                 r_shift   <= 5'b10000;
+                r_shift_count <= 3'd0;
                 r_control <= r_control | 5'b01100;
-            end else if (r_shift[0]) begin
+            end else if (r_shift_count == 3'd4) begin
                 r_shift <= 5'b10000;
+                r_shift_count <= 3'd0;
                 case (i_cpu_prg_adr[14:13])
                     2'b00: r_control   <= {i_cpu_wdat[0], r_shift[4:1]};
                     2'b01: r_chr_bank0 <= {i_cpu_wdat[0], r_shift[4:1]};
@@ -85,6 +89,7 @@ module nes_mapper1
                 endcase
             end else begin
                 r_shift <= {i_cpu_wdat[0], r_shift[4:1]};
+                r_shift_count <= r_shift_count + 3'd1;
             end
         end
     end

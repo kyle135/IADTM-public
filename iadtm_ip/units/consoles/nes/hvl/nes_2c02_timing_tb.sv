@@ -8,6 +8,7 @@
 module nes_2c02_timing_tb;
     logic clk;
     logic rst_n;
+      logic ppu_tick;
     logic rendering_enabled;
     wire [8:0] dot;
     wire [8:0] scanline;
@@ -25,7 +26,7 @@ module nes_2c02_timing_tb;
     wire scanline_start;
 
     nes_2c02_timing dut (
-        .i_clk(clk), .i_rst_n(rst_n),
+      .i_clk(clk), .i_rst_n(rst_n), .i_ppu_tick(ppu_tick),
         .i_rendering_enabled(rendering_enabled),
         .o_dot(dot), .o_scanline(scanline), .o_odd_frame(odd_frame),
       .o_visible(visible), .o_vblank(vblank),
@@ -47,6 +48,7 @@ module nes_2c02_timing_tb;
 
     initial begin
         rst_n = 1'b0;
+      ppu_tick = 1'b1;
         rendering_enabled = 1'b0;
         repeat (2) @(posedge clk);
       @(negedge clk);
