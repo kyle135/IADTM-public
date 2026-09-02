@@ -103,8 +103,8 @@ cycle-accurate NES core.
 
 - Cycle-exact secondary-OAM evaluation and remaining PPU edge quirks.
 - Cycle-exact APU behavior beyond the implemented frame and DMC IRQ paths.
-- MMC1 CHR banking/mirroring integration, broader mapper support beyond
-  NROM/MMC1/UxROM, persistent save RAM flows, and mapper IRQs.
+- Broader mapper support beyond NROM/MMC1/UxROM, persistent save RAM flows,
+  mapper IRQs, and any remaining cartridge-specific PPU behavior.
 - Broader compatibility across public tests and known games.
 
 ## NES Work Spec
@@ -163,17 +163,23 @@ does not by itself establish cycle-perfect emulation or broad game compatibility
 This list is technology-agnostic: it describes NES correctness work, not what
 fits on any specific FPGA.
 
-1. Replace the VGA bridge timing model with a real 2C02 raster core: NTSC/PAL
-  master-clock-derived CPU/PPU phases, 341 dots, 262 scanlines, odd-frame dot
-  skip, pre-render/vblank timing, and mid-frame register effects.
+1. Replace the VGA bridge timing model with the validated 2C02 timing owner:
+  integrate NTSC/PAL master-clock-derived CPU/PPU phases, 341 dots, 262
+  scanlines, odd-frame dot skip, pre-render/vblank timing, and mid-frame
+  register effects into the real pixel pipeline. The NTSC 341x262 schedule,
+  visible-dot range, fetch windows, and odd-frame skip are already modeled and
+  independently tested.
 2. Complete PPU quirk coverage: sprite evaluation corruption behavior, the
-  hardware sprite-overflow bug, sprite-0-hit edge windows, OAM read/write and
-  decay behavior, exact palette/open-bus behavior, grayscale/emphasis output,
-  and left-edge clipping details.
+  hardware sprite-overflow bug and latched status lifetime, sprite-0-hit edge
+  windows, OAM read/write and decay behavior, exact palette/open-bus behavior,
+  and remaining left-edge clipping details. Grayscale and color emphasis are
+  already applied by the bring-up renderer, but need reference-palette and
+  hardware-output validation.
 3. Expand cartridge support beyond NROM/MMC1/UxROM: CNROM, MMC3, AxROM, and
   other target mappers; add mapper IRQs, bank registers, bus conflicts where
-  applicable, mirroring modes including four-screen, trainer handling, and
-  persistent save-RAM tooling.
+  applicable, four-screen mirroring, trainer handling, and persistent save-RAM
+  tooling. MMC1 PRG/CHR banking and mirroring state now reach renderer address
+  paths, with directed banked-pixel coverage.
 4. Make the APU sample-accurate: exact frame-counter sequencing, envelopes,
   sweeps, length/linear counters, noise/DMC timing, nonlinear mixer behavior,
   DMC DMA get/put cycles, DMC IRQ/loop behavior, and expansion-audio mixing
@@ -184,8 +190,8 @@ fits on any specific FPGA.
 
 ### Remaining Verification Work
 
-1. Add golden trace comparison for CPU address/data/RW cycles, PPU dot state,
-  NMI/IRQ edges, mapper state, frame CRCs, and audio sample windows.
+1. Extend the existing CPU fetch-trace parity with golden comparison for PPU
+  dot state, NMI/IRQ edges, mapper state, frame CRCs, and audio sample windows.
 2. Run public conformance ROM families in CI when tool licenses are available:
   `nestest`, Blargg CPU/APU/PPU suites, `instr_test`, `cpu_dummy_reads`,
   `cpu_interrupts_v2`, `ppu_vbl_nmi`, `sprite_hit`, `sprite_overflow`,
@@ -484,11 +490,11 @@ register-side state needed before sprite evaluation/rendering work begins.
 Sprite overflow, sprite-0-hit behavior, and a real sprite renderer remain
 later follow-on items.
 
-Define Level E as the next roadmap gate after Level D: directed sprite
-evaluation/rendering checks. The intended boundary is sprite fetch/evaluation
-behavior, sprite attribute and position handling, sprite-0-hit and overflow
-coverage, and visibility of sprites in the staged renderer. This is the next
-accuracy step after the current OAM-only Level D gate.
+Level E established the directed sprite evaluation/rendering boundary. Its
+coverage includes sprite fetch/evaluation behavior, sprite attributes and
+position handling, sprite-0-hit and overflow checks, and visibility in the
+staged renderer. Exact secondary-OAM corruption and hardware overflow behavior
+remain production-accuracy work.
 
 Define Level G as the next roadmap gate after Level F: sprite
 evaluation/rendering checks against the real background pipeline. The intended
@@ -677,12 +683,13 @@ full optimization and resource reporting.
 
 **Not yet production-accurate NES behavior:**
 - `hdl/nes_vga_bg_test.sv` now models Level J scroll timing, fine-X tile
-  selection, and mapper-controlled CHR address paths, but remains a
+  selection, mapper-controlled CHR address paths, and MMC1-banked 8x16 sprite
+  fetches, but remains a
   bring-up-oriented renderer rather than a fully cycle-accurate PPU
   background/sprite pipeline.
 - Sprite, frame-sequenced audio, OAM DMA, DMC memory fetch, and minimal open-bus
-  paths now exist, but exact secondary-OAM timing, multi-bank MMC1 pixel
-  fixture validation, mapper breadth beyond mapper 0/1/2, and cycle-level bus
+  paths now exist, but exact secondary-OAM timing, hardware sprite-overflow
+  corruption behavior, mapper breadth beyond mapper 0/1/2, and cycle-level bus
   quirks still need work.
 - Compatibility is repeatable across the repository NROM suite and mapper-2 is
   directed-test covered, but public test ROM and known-game coverage is still
@@ -693,9 +700,9 @@ full optimization and resource reporting.
 - Current state: strong hardware bring-up scaffold with real CPU/PPU register
   semantics, staged renderer/audio bring-up, and a reproducible ROM/simulation
   flow.
-- Missing before "production accurate": exact PPU timing, full sprite fidelity,
-  hardware-accurate APU behavior, broader cartridge behavior beyond mapper 0/1/2,
-  multi-bank MMC1 pixel validation, and compatibility validation on public NES
+- Missing before "production accurate": full integration of exact PPU timing,
+  full sprite fidelity, hardware-accurate APU behavior, broader cartridge
+  behavior beyond mapper 0/1/2, and compatibility validation on public NES
   software tests.
 
 ## Revision History
@@ -724,3 +731,4 @@ full optimization and resource reporting.
 | 2026-09-02 | *pending* | 2C02 Timing/Verification | Added an independently validated NTSC raster timing owner with 341-dot scanlines, 262-line frames, dot-accurate vblank edges, visible pixels at dots 1-256, background-fetch windows at dots 1-256 and 321-336, and odd-frame dot skipping. |
 | 2026-09-02 | *pending* | MMC1/Verification | Added mapper-1 MMC1 serial register handling, four PRG banking modes, ROM-converter acceptance, cartridge selection, and directed serial/PRG banking checks. |
 | 2026-09-02 | *pending* | MMC1 CHR/Integration | Preserved multi-bank CHR data, routed MMC1 CHR and mirroring state through the CPU/cartridge/top-level path, and applied banked addressing to background, prefetch, sprite, and CPU pattern-table accesses. |
+| 2026-09-02 | *pending* | MMC1 Sprite/Verification | Corrected MMC1 8x16 sprite bank addressing and added a four-bank directed Level K regression proving CHR bank 1 supplies the rendered sprite pattern. |

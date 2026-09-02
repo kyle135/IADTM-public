@@ -27,6 +27,11 @@ module nes_sprite_tb;
     logic [7:0] oam_adr;                        // OAM Address
     logic [7:0] oam_dat;                        // OAM Data
     logic       oam_wr;                         // OAM Write Enable
+    logic [4:0] cart_chr_bank0;
+    logic [4:0] cart_chr_bank1;
+    logic [1:0] cart_mirror_mode;
+    logic       cart_mapper1_active;
+    logic       cart_chr_4k_mode;
     // VGA                                      //----------------------------------------
     logic       hsync;                          // Horizontal sync
     logic       vsync;                          // Vertical sync
@@ -40,7 +45,7 @@ module nes_sprite_tb;
     //-----------------------------------------------------------------------------------
     // Module Instances
     //-----------------------------------------------------------------------------------
-    nes_vga_bg_test dut
+    nes_vga_bg_test #(.CHR_STORAGE_BANKS(4)) dut
     (   //-----------------------------------------//------------------------------------
         // Global signals                          // Size & Descriptions
         //-----------------------------------------//------------------------------------
@@ -51,11 +56,11 @@ module nes_sprite_tb;
         //-----------------------------------------//------------------------------------
         .i_ppu_ctrl         ( ppu_ctrl          ), // [ 8] PPU Control Register
         .i_ppu_mask         ( ppu_mask          ), // [ 8] PPU Mask Register
-        .i_cart_chr_bank0   ( 5'd0             ),
-        .i_cart_chr_bank1   ( 5'd0             ),
-        .i_cart_mirror_mode ( 2'b00            ),
-        .i_cart_mapper1_active(1'b0            ),
-        .i_cart_chr_4k_mode ( 1'b0             ),
+        .i_cart_chr_bank0   ( cart_chr_bank0   ),
+        .i_cart_chr_bank1   ( cart_chr_bank1   ),
+        .i_cart_mirror_mode ( cart_mirror_mode ),
+        .i_cart_mapper1_active(cart_mapper1_active),
+        .i_cart_chr_4k_mode ( cart_chr_4k_mode ),
         .i_ppu_scroll_x     ( ppu_scroll_x      ), // [ 8] PPU Scroll X
         .i_ppu_scroll_y     ( ppu_scroll_y      ), // [ 8] PPU Scroll Y
         .i_ppu_adr_hi       ( ppu_adr_hi        ), // [ 8] PPU Address High
@@ -176,6 +181,11 @@ module nes_sprite_tb;
         oam_adr = 8'h00;
         oam_dat = 8'h00;
         oam_wr = 1'b0;
+        cart_chr_bank0 = 5'd0;
+        cart_chr_bank1 = 5'd0;
+        cart_mirror_mode = 2'b00;
+        cart_mapper1_active = 1'b0;
+        cart_chr_4k_mode = 1'b0;
 
         repeat (3) @(posedge pix_clk);
         rst_n = 1'b1;
@@ -256,6 +266,23 @@ module nes_sprite_tb;
         oam_write(8'h03, 8'h00);
         wait_for_raster(10, 64);
         check_eq8({6'b0, dut.w_sprite_pixel_bits}, 8'h02, "8x16 vertical flip selects banked row 15");
+
+        // MMC1 4 KB mode: odd 8x16 tiles use CHR bank 1 for both pattern halves.
+        cart_mapper1_active = 1'b1;
+        cart_chr_4k_mode = 1'b1;
+        cart_chr_bank0 = 5'd0;
+        cart_chr_bank1 = 5'd2;
+        dut.r_chr[17'h02030] = 8'h80;
+        dut.r_chr[17'h02038] = 8'h00;
+        dut.r_chr[17'h02037] = 8'h00;
+        dut.r_chr[17'h0203F] = 8'h80;
+        oam_write(8'h00, 8'h0C);
+        oam_write(8'h01, 8'h03);
+        oam_write(8'h02, 8'h00);
+        oam_write(8'h03, 8'h00);
+        wait_for_raster(12, 64);
+        check_eq8({6'b0, dut.w_sprite_pixel_bits}, 8'h02,
+              "MMC1 CHR bank 1 supplies 8x16 sprite pattern");
 
         $display("PASS: nes_sprite Level K checks");
         $finish;

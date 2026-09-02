@@ -11,11 +11,13 @@
 `default_nettype none
 `include "nes_chr_rom_data.svh"
 `ifdef NES_CART_CHR_BANKS
-localparam integer NES_CHR_STORAGE_BANKS = `NES_CART_CHR_BANKS;
+`define NES_DEFAULT_CHR_STORAGE_BANKS `NES_CART_CHR_BANKS
 `else
-localparam integer NES_CHR_STORAGE_BANKS = 1;
+`define NES_DEFAULT_CHR_STORAGE_BANKS 1
 `endif
-module nes_vga_bg_test
+module nes_vga_bg_test #(
+    parameter integer CHR_STORAGE_BANKS = `NES_DEFAULT_CHR_STORAGE_BANKS
+)
 (   //--------------------------------------//-------------------------------------------
     // Global signals                       // Descriptions
     //--------------------------------------//-------------------------------------------
@@ -123,7 +125,7 @@ module nes_vga_bg_test
     reg  [ 7:0] r_nametable [0:2047];               // Nametable RAM (2KB, matches real PPU VRAM;
                                                      // mirroring is resolved on every access path
                                                      // via f_nt_page, not by over-allocating storage)
-    reg  [ 7:0] r_chr [0:(NES_CHR_STORAGE_BANKS * 8192) - 1]; // Character ROM/RAM
+    reg  [ 7:0] r_chr [0:(CHR_STORAGE_BANKS * 8192) - 1]; // Character ROM/RAM
     reg  [ 7:0] r_oam [0:255];                      // OAM RAM (256 bytes)
     // Video timing signals                         //-----------------------------------
     wire         w_visible;                         // Visible area (active high)
@@ -856,9 +858,9 @@ module nes_vga_bg_test
 
             if (i_ppu_ctrl[5])                                  // 8x16 sprite mode
                 fet_adr = i_cart_mapper1_active ?
-                          {fet_tile[0] ? i_cart_chr_bank1[4:1] : i_cart_chr_bank0[4:1],
-                           fet_tile[0], fet_tile[7:1], fet_row[3], 4'b0000} :
-                          {3'b000, fet_tile[0], fet_tile[7:1], fet_row[3], 4'b0000};
+                          {(fet_tile[0] ? i_cart_chr_bank1 : i_cart_chr_bank0),
+                           fet_tile[7:1], fet_row[3], 4'b0000} :
+                          {5'b00000, fet_tile[0], fet_tile[7:1], fet_row[3], 4'b0000};
             else                                                // 8x8 sprite mode
                 fet_adr = i_cart_mapper1_active ?
                           (i_ppu_ctrl[3] ? {i_cart_chr_bank1, fet_tile, 4'b0000} :

@@ -43,6 +43,11 @@ module nes_ppu_timing_tb;
     logic [7:0]  oam_addr;
     logic [7:0]  oam_data;
     logic        oam_wr;
+    logic [4:0]  cart_chr_bank0;
+    logic [4:0]  cart_chr_bank1;
+    logic [1:0]  cart_mirror_mode;
+    logic        cart_mapper1_active;
+    logic        cart_chr_4k_mode;
 
     wire  [7:0]  ppu_data_in;
     wire  [7:0]  ppu_data_underlay;
@@ -55,16 +60,16 @@ module nes_ppu_timing_tb;
     wire         sprite0_hit;
     wire         sprite_overflow;
 
-    nes_vga_bg_test dut (
+    nes_vga_bg_test #(.CHR_STORAGE_BANKS(4)) dut (
         .i_pix_clk          (pix_clk),
         .i_rst_n             (rst_n),
         .i_ppu_ctrl         (ppu_ctrl),
         .i_ppu_mask         (ppu_mask),
-        .i_cart_chr_bank0   (5'd0),
-        .i_cart_chr_bank1   (5'd0),
-        .i_cart_mirror_mode (2'b0),
-        .i_cart_mapper1_active(1'b0),
-        .i_cart_chr_4k_mode (1'b0),
+        .i_cart_chr_bank0   (cart_chr_bank0),
+        .i_cart_chr_bank1   (cart_chr_bank1),
+        .i_cart_mirror_mode (cart_mirror_mode),
+        .i_cart_mapper1_active(cart_mapper1_active),
+        .i_cart_chr_4k_mode (cart_chr_4k_mode),
         .i_ppu_scroll_x     (ppu_scroll_x),
         .i_ppu_scroll_y     (ppu_scroll_y),
         .i_ppu_adr_hi      (ppu_addr_hi),
@@ -174,6 +179,9 @@ module nes_ppu_timing_tb;
         ppu_data_out = 8'h00;
         ppu_data_wr  = 1'b0;
         oam_addr = 8'h00; oam_data = 8'h00; oam_wr = 1'b0;
+        cart_chr_bank0 = 5'd0; cart_chr_bank1 = 5'd0;
+        cart_mirror_mode = 2'b00; cart_mapper1_active = 1'b0;
+        cart_chr_4k_mode = 1'b0;
 
         // Release reset after 4 clocks; counters start at (0,0)
         repeat(4) @(posedge pix_clk);
@@ -266,6 +274,20 @@ module nes_ppu_timing_tb;
         // fixture directly rather than relying on PPUDATA mutability.
         dut.r_chr[13'h0010] = 8'b11100000;
         dut.r_chr[13'h0018] = 8'b11100000;
+
+        // MMC1 CHR 4 KB mode: bank 1 must select the second 4 KB region.
+        ppu_ctrl = 8'h00;
+        dut.r_chr[17'h02010] = 8'b00011111;
+        ppu_scroll_x = 8'h00;
+        ppu_scroll_y = 8'h00;
+        cart_mapper1_active = 1'b1;
+        cart_chr_4k_mode = 1'b1;
+        cart_chr_bank0 = 5'd0;
+        cart_chr_bank1 = 5'd2;
+        wait_for_raster(0, NES_X_OFF + 1);
+        if (dut.w_bg_pattern_low !== 8'b00011111)
+            $fatal(1, "FAIL [T8: MMC1 CHR bank 1 pixel fetch] got=%02h exp=1f",
+                   dut.w_bg_pattern_low);
 
         // Scroll to position (0,0) with no fine offset for reference check
         ppu_scroll_x = 8'h00;  // coarse_x=0, fine_x=0
