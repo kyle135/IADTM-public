@@ -861,6 +861,26 @@ module mot_68000_tb;
         #1;
         if (dut.u_program_counter.o_pc !== branch_pc_before + 32'd4) $fatal(1, "BEQ not-taken fallthrough mismatch. Got %08h expected %08h", dut.u_program_counter.o_pc, branch_pc_before + 32'd4);
 
+        fetch_word_pulse(16'h7024); // MOVEQ #0x24,D0
+        fetch_word_pulse(16'h4E71); // NOP
+        #1;
+        fetch_word_pulse(16'h2440); // MOVEA.L D0,A2
+        fetch_word_pulse(16'h4E71); // NOP
+        #1;
+        fetch_word_pulse(16'h4ED2); // JMP (A2)
+        fetch_word_pulse(16'h4E71); // Retire JMP
+        #1;
+        if (dut.u_program_counter.o_pc !== 32'h0000_0024) $fatal(1, "JMP (A2) target mismatch. Got %08h", dut.u_program_counter.o_pc);
+
+        ext1 = 16'h0000;
+        ext2 = 16'h0120;
+        fetch_word_pulse(16'h4EF9); // JMP ($00000120).L
+        fetch_word_pulse(16'h4E71); // Retire JMP
+        #1;
+        if (dut.u_program_counter.o_pc !== 32'h0000_0120) $fatal(1, "JMP absolute long target mismatch. Got %08h", dut.u_program_counter.o_pc);
+        ext1 = 16'h0000;
+        ext2 = 16'h0000;
+
         // Restore the 0x1F that the MOVE D5,SR check below loads into the SR.
         fetch_word_pulse(16'h7A1F); // MOVEQ #31,D5
         fetch_word_pulse(16'h4E71); // NOP

@@ -104,6 +104,7 @@ module mot_68000
     logic        w_exec_tas_d;                  // Retire TAS Dn at a fetch boundary
     logic        w_exec_scc_d;                  // Retire Scc Dn at a fetch boundary
     logic        w_exec_branch_b;               // Retire byte-displacement BRA/Bcc
+    logic        w_exec_jmp;                    // Retire JMP <ea> at a fetch boundary
     logic        r_branch_pending;              // Branch target waits for PC write pulse
     logic [31:0] r_branch_target;               // Latched branch target for PC write pulse
     logic [31:0] w_alu_an_src;                  // ADDA/SUBA/CMPA source, sign-extended
@@ -373,9 +374,9 @@ module mot_68000
             if (w_fetch_pulse && r_branch_pending) begin
                 r_branch_pending <= 1'b0;
             end
-            if (w_exec_branch_b) begin
+            if (w_exec_branch_b || w_exec_jmp) begin
                 r_branch_pending <= 1'b1;
-                r_branch_target  <= w_branch_target;
+                r_branch_target  <= w_exec_jmp ? w_ea_addr : w_branch_target;
             end
         end
     end : BRANCH_PENDING
@@ -441,6 +442,8 @@ module mot_68000
     // Byte-displacement BRA/Bcc retires without fetching an extension word or touching the stack.
     assign w_exec_branch_b = i_fetch_en && !w_fetch_latched && !w_branch_uses_ext_word &&
                              (w_dec_is_bra || (w_dec_is_bcc && w_cond_true));
+    assign w_exec_jmp      = i_fetch_en && !w_fetch_latched && w_dec_is_jmp &&
+                             w_ea_is_memory && !w_ea_predec && !w_ea_postinc && !w_ea_illegal;
 
     assign w_ext_value = w_dec_opmode[0] ? {{16{w_sel_d_ea[15]}}, w_sel_d_ea[15:0]}
                                          : {{24{w_sel_d_ea[ 7]}}, w_sel_d_ea[ 7:0]};
