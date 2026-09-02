@@ -677,6 +677,38 @@ module mot_68000_tb;
         if (dut.u_status_register.o_ccr !== 8'h10) $fatal(1, "LSL.L zero count must leave X set. Got %02h", dut.u_status_register.o_ccr);
 
         //-------------------------------------------------------------------------------
+        // TAS tests the byte, reports N/Z for the value it read, then sets the high bit.
+        // V and C clear; X is untouched.
+        //-------------------------------------------------------------------------------
+        fetch_word_pulse(16'h70FF); // MOVEQ #-1,D0 -> 0xFFFF_FFFF
+        fetch_word_pulse(16'h4E71); // NOP
+        #1;
+        fetch_word_pulse(16'h7200); // MOVEQ #0,D1
+        fetch_word_pulse(16'h4E71); // NOP
+        #1;
+        fetch_word_pulse(16'h1001); // MOVE.B D1,D0 -> 0xFFFF_FF00
+        fetch_word_pulse(16'h4E71); // NOP
+        #1;
+        fetch_word_pulse(16'h7A10); // MOVEQ #16,D5
+        fetch_word_pulse(16'h4E71); // NOP
+        #1;
+        fetch_word_pulse(16'h44C5); // MOVE D5,CCR -> X set, TAS must preserve it
+        fetch_word_pulse(16'h4E71); // NOP
+        #1;
+        fetch_word_pulse(16'h4AC0); // TAS D0: byte 0x00 tested, then bit 7 set
+        fetch_word_pulse(16'h4E71); // NOP
+        #1;
+        if (dut.u_register_file.o_d[0] !== 32'hFFFF_FF80) $fatal(1, "TAS D0 did not set the high bit. Got %08h", dut.u_register_file.o_d[0]);
+        if (dut.u_status_register.o_ccr !== 8'h14) $fatal(1, "TAS D0 CCR mismatch on a zero byte. Got %02h", dut.u_status_register.o_ccr);
+
+        // Repeating it reports the byte as negative and leaves the already-set bit alone.
+        fetch_word_pulse(16'h4AC0); // TAS D0 again
+        fetch_word_pulse(16'h4E71); // NOP
+        #1;
+        if (dut.u_register_file.o_d[0] !== 32'hFFFF_FF80) $fatal(1, "TAS D0 disturbed an already-set byte. Got %08h", dut.u_register_file.o_d[0]);
+        if (dut.u_status_register.o_ccr !== 8'h18) $fatal(1, "TAS D0 CCR mismatch on a negative byte. Got %02h", dut.u_status_register.o_ccr);
+
+        //-------------------------------------------------------------------------------
         // Dynamic Dn-direct bit operations update only Z in CCR; BCHG/BCLR/BSET
         // write the destination register while BTST leaves it untouched.
         //-------------------------------------------------------------------------------
@@ -787,7 +819,7 @@ module mot_68000_tb;
         if (dut.u_register_file.o_a[5] !== 32'h0000_007F) $fatal(1, "MOVE USP,A5 executed in user state. Got %08h", dut.u_register_file.o_a[5]);
 
         fetch_en = 1'b0;
-        $display("[mot_68000_tb] PASS: fetch sequencing, MOVEQ, SWAP, register-direct MOVE/MOVEA, EXG, MOVE SR/CCR, MOVE USP, LEA, ADDQ/SUBQ, register-direct ALU, ADDA/SUBA/CMPA, ADDX/SUBX/NEGX, EXT, shift/rotate and bit-op and Scc execution checks passed");
+        $display("[mot_68000_tb] PASS: fetch sequencing, MOVEQ, SWAP, register-direct MOVE/MOVEA, EXG, MOVE SR/CCR, MOVE USP, LEA, ADDQ/SUBQ, register-direct ALU, ADDA/SUBA/CMPA, ADDX/SUBX/NEGX, EXT, shift/rotate, bit-op, Scc and TAS execution checks passed");
         $finish;
     end
 

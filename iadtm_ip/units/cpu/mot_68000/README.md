@@ -43,7 +43,8 @@ the register-direct arithmetic subset: `ADD`/`SUB`/`CMP`, `ADDA`/`SUBA`/`CMPA`,
 `ADDQ`/`SUBQ`, `ADDX`/`SUBX`, `CLR`/`NOT`/`NEG`/`NEGX`/`TST`, and `EXT`, with
 size-qualified byte/word/long writeback and X/N/Z/V/C updates where applicable.
 Gate 6 has begun with register-form AS/LS/ROX/RO shift and rotate execution,
-dynamic Dn-direct BTST/BCHG/BCLR/BSET execution, and Dn-direct Scc execution.
+dynamic Dn-direct BTST/BCHG/BCLR/BSET execution, Dn-direct Scc execution, and
+Dn-direct TAS execution.
 The fetch/decode front end decodes every opcode line — the full CISC opcode map is either
 resolved to a named instruction or flagged illegal, confirmed by an exhaustive
 65,536-opcode sweep with zero unclassified encodings and zero overlaps. The
@@ -292,7 +293,7 @@ order they should be tackled.
 | Architectural state | Register file (D0-D7, A0-A6 + banked USP/SSP), 32-bit PC, and SR/CCR implemented as reset-correct sub-modules; write ports tied off. | Wire real write strobes in from the control unit as later gates land; load SSP/PC from the vector table on reset once fetch/bus exist. | Registers reset per the datasheet (SSP and PC loaded from the vector table; S=1, T=0, I=7); user/supervisor A7 banking works. |
 | Fetch/decode | Instruction register plus a decoder resolving the entire opcode map (every line decoded to a named instruction or flagged illegal, confirmed by an exhaustive 65,536-opcode sweep). Gate 2 complete. | Add extension-word decode (displacements, immediate data, MOVEM register-list mask) once addressing modes (Gate 3) and instruction families (Gates 4-7) need it. | Decoder resolves operation, size, and addressing fields for the full opcode map; spot-checked against the programmer's reference. |
 | Addressing modes | `mot_68000_ea_unit.sv` computes the effective address (or register-direct/immediate classification) for all 14 modes from already-fetched extension words; the fetch sequencer that supplies those words and applies the pre-dec/post-inc adjustment is not yet built. | Wire real extension words and register-write strobes in from the control unit/fetch sequencer once they exist. | Directed tests cover each mode's effective address, size behaviour, and extension-word handling. |
-| ISA coverage | `mot_68000_movem_unit.sv`/`mot_68000_move_unit.sv` (Gate 4), `mot_68000_alu.sv` (Gate 5), `mot_68000_shift_unit.sv`/`mot_68000_bit_unit.sv` (Gate 6), and `mot_68000_condition_unit.sv` (Gate 7) implement leaf datapaths for MOVEM ordering, MOVE/SWAP flags, ADD/SUB/CMP/ADDX/SUBX/AND/OR/EOR/NOT/NEG/NEGX/CLR/TST, ASx/LSx/ROx/ROXx, BTST/BCHG/BCLR/BSET/TAS, and all 16 condition codes. Gate 4 now executes every register-only data-movement form (MOVEQ, SWAP, register-direct MOVE/MOVEA, all three EXG forms, and the Dn-direct MOVE SR/MOVE to CCR/MOVE to SR plus MOVE USP) plus memory-address-only LEA forms through the top-level register-file, USP, EA and SR/CCR write paths, and Gate 5 executes the register-direct ALU forms (ADD/SUB/AND/OR/CMP `<ea>,Dn`, EOR `Dn,<ea>`, NOT/NEG/NEGX/CLR/TST Dn, ADDQ/SUBQ on Dn or An, ADDA/SUBA/CMPA, ADDX/SUBX `Dy,Dx`, and EXT); all other decoded instructions remain inert. | Add the memory-referencing MOVE/MOVEA and ALU forms, the multi-cycle MULU/MULS/DIVU/DIVS, and the remaining movement, arithmetic, and program-control sequencers. | Per-gate directed tests pass; a 68000 functional test program runs clean. |
+| ISA coverage | `mot_68000_movem_unit.sv`/`mot_68000_move_unit.sv` (Gate 4), `mot_68000_alu.sv` (Gate 5), `mot_68000_shift_unit.sv`/`mot_68000_bit_unit.sv` (Gate 6), and `mot_68000_condition_unit.sv` (Gate 7) implement leaf datapaths for MOVEM ordering, MOVE/SWAP flags, ADD/SUB/CMP/ADDX/SUBX/AND/OR/EOR/NOT/NEG/NEGX/CLR/TST, ASx/LSx/ROx/ROXx, BTST/BCHG/BCLR/BSET/TAS, and all 16 condition codes. Gate 4 now executes every register-only data-movement form (MOVEQ, SWAP, register-direct MOVE/MOVEA, all three EXG forms, and the Dn-direct MOVE SR/MOVE to CCR/MOVE to SR plus MOVE USP) plus memory-address-only LEA forms through the top-level register-file, USP, EA and SR/CCR write paths, and Gate 5 executes the register-direct ALU forms (ADD/SUB/AND/OR/CMP `<ea>,Dn`, EOR `Dn,<ea>`, NOT/NEG/NEGX/CLR/TST Dn, ADDQ/SUBQ on Dn or An, ADDA/SUBA/CMPA, ADDX/SUBX `Dy,Dx`, and EXT), and Gate 6 executes the register-direct shifts/rotates, dynamic `Dn,Dn` bit ops, `Scc Dn` and `TAS Dn`; all other decoded instructions remain inert. | Add the memory-referencing MOVE/MOVEA, ALU, shift, bit, Scc and TAS forms, the static bit-number BTST/BCHG/BCLR/BSET, the multi-cycle MULU/MULS/DIVU/DIVS, and the remaining movement and program-control sequencers. | Per-gate directed tests pass; a 68000 functional test program runs clean. |
 | Exceptions / interrupts | None. | The 256-entry vector table, reset/bus-error/address-error/trap handling, and 7-level auto/vectored interrupts. | Exception-entry stack frames match the datasheet; autovector and vectored IACK cycles both work. |
 | Bus fidelity | None. | Asynchronous bus handshake, function codes, bus arbitration, and the M6800 synchronous bus. | `/DTACK`-terminated cycles, `/VPA` autovector / M6800 `E`-synchronised cycles, and `/BR`/`/BG`/`/BGACK` hand-off all match datasheet timing. |
 | Verification | None. | Directed regression harness patterned on `mos_6502/sw/` plus a 68000 functional-test flow. | Regression suite green in a CI-style `make` target; functional test reaches its pass point. |
@@ -391,11 +392,17 @@ gap between "passes directed tests" and "indistinguishable from real silicon."
   NOT already exist in `mot_68000_alu.sv` from Gate 5.
   `hdl/mot_68000_bit_unit.sv` implements BTST/BCHG/BCLR/BSET (with the
   datasheet's modulo-32-vs-modulo-8 bit-number reduction) and TAS,
-  verified against 8 hand-computed directed cases. Every leaf datapath
-  this gate needs now exists; Scc uses the Gate 7 condition unit below.
-  Still needed: the control unit to drive the shift and bit units'
-  operand/count/bit-number muxes and actually sequence Scc's read-
-  test-write.
+  verified against 8 hand-computed directed cases. The top level retires the
+  register-direct forms of all of these: the shift/rotate register form with
+  either an immediate 1-8 count or a Dn-sourced 0-63 count, the dynamic
+  `Dn,Dn` bit ops, `Scc Dn`, and `TAS Dn`. Rotates leave X alone, and so does a
+  zero shift count, which is the one case where X does not track C; only the
+  Dn-sourced count can reach zero. The bit ops post Z alone and leave N/V/C/X
+  untouched, while TAS posts N/Z for the byte as it was read, before setting the
+  high bit. Still needed: the memory forms of the shifts, bit ops, Scc and TAS,
+  which need the control unit to sequence their read-modify-write, and the
+  static (immediate bit number) BTST/BCHG/BCLR/BSET forms, which need an
+  extension word.
 - Gate 7: program control. `hdl/mot_68000_condition_unit.sv` evaluates
   all 16 condition codes, wired directly to the decoder's `o_cond` and
   the live status register outputs (a real connection, not tied off).
@@ -550,13 +557,14 @@ overflow reporting, ROXL through-X behavior, zero-count X preservation, and X
 preservation for plain ROL/ROR. It also executes the dynamic Dn-direct
 BTST/BCHG/BCLR/BSET forms, with modulo-32 bit selection, Z-only CCR updates, and
 BTST writeback suppression, plus Dn-direct Scc forms that write `0xff`/`0x00` to
-the low byte without changing CCR. `hdl/mot_68000_bit_unit.sv` implements
+the low byte without changing CCR and Dn-direct TAS forms that set bit 7 after
+testing the original byte while preserving X. `hdl/mot_68000_bit_unit.sv` implements
 BTST/BCHG/BCLR/BSET (with the modulo-32-vs-modulo-8 bit-number
 reduction) and TAS, verified against 8 hand-computed directed cases with
 an Icarus Verilog testbench (not yet checked in). Every leaf datapath
 this gate needs now exists (Scc reuses Gate 7's condition unit); still
-needed are memory-form shift/rotate execution plus static/memory bit forms, TAS,
-and memory-destination Scc instruction sequencing.
+needed are memory-form shift/rotate execution plus static/memory bit forms and
+memory-destination Scc/TAS instruction sequencing.
 
 Define Gate 7 as the program-control gate: conditional and unconditional
 branches (Bcc/BRA/BSR with byte and word displacements), JMP/JSR, RTS/RTR, the
