@@ -27,53 +27,83 @@ module nes_cart
     output logic        o_cpu_sel          // 1 = cart claims this cycle's read data
 );
 
+    //-----------------------------------------------------------------------------------
+    // Local Parameters
+    //-----------------------------------------------------------------------------------
     localparam int MAPPER_NUM = `NES_CART_MAPPER_NUM;
 
+    //-----------------------------------------------------------------------------------    
+    // Internal Signals
+    //-----------------------------------------------------------------------------------
     logic [7:0] r_prg_ram [0:8191];
     logic [7:0] w_prg_rdat;
     wire        w_prg_ram_sel;
     wire        w_prg_rom_sel;
 
-    assign w_prg_ram_sel = (i_cpu_adr >= 16'h6000) && (i_cpu_adr <= 16'h7FFF);
-    assign w_prg_rom_sel = (i_cpu_adr >= 16'h8000);
-    assign o_cpu_sel = w_prg_ram_sel || w_prg_rom_sel;
+    //-----------------------------------------------------------------------------------
+    // Continuous Assignments and Combinational Logic
+    //-----------------------------------------------------------------------------------
+    assign w_prg_ram_sel = (i_cpu_adr >= 16'h6000) &&   // PRG RAM address range start
+                           (i_cpu_adr <= 16'h7FFF);     // PRG RAM address range end
+    assign w_prg_rom_sel = (i_cpu_adr >= 16'h8000);     // PRG ROM address range start
+    assign o_cpu_sel = w_prg_ram_sel || w_prg_rom_sel;  // CPU select signal, active when either PRG RAM or PRG ROM is selected
 
-    always_ff @(posedge i_clk) begin
-        if (i_cpu_wr && w_prg_ram_sel)
-            r_prg_ram[i_cpu_adr[12:0]] <= i_cpu_wdat;
-    end
 
     always_comb begin
-        o_cpu_rdat = 8'h00;
-        if (w_prg_ram_sel)
-            o_cpu_rdat = r_prg_ram[i_cpu_adr[12:0]];
-        else if (w_prg_rom_sel)
-            o_cpu_rdat = w_prg_rdat;
+        if (w_prg_ram_sel)                              // Read from PRG RAM if selected
+            o_cpu_rdat = r_prg_ram[i_cpu_adr[12:0]];    // Read data from the selected PRG RAM location
+        else if (w_prg_rom_sel)                         // Read from PRG ROM if selected
+            o_cpu_rdat = w_prg_rdat;                    // Read data from the selected PRG ROM location
+        else                                            // Default case when neither PRG RAM nor PRG ROM is selected
+            o_cpu_rdat = 8'h00;                         // Default read data value
     end
 
+    //-----------------------------------------------------------------------------------
+    // Sequential Logic
+    //-----------------------------------------------------------------------------------
+    always_ff @(posedge i_clk) begin
+        if (i_cpu_wr && w_prg_ram_sel)                  // Write to PRG RAM if selected
+            r_prg_ram[i_cpu_adr[12:0]] <= i_cpu_wdat;   // Write data to the selected PRG RAM location
+    end
+
+    //-----------------------------------------------------------------------------------
+    // Module Instantiation
+    //-----------------------------------------------------------------------------------
+    // The mappers handle the different memory mapping schemes for the NES cartridges.
+    // So that the NES was not memory limited by the base hardware, mappers were 
+    // introduced to extend the addressable memory space.
     generate
         if (MAPPER_NUM == 0) begin : g_mapper0
+            // 16KB of Addressable PRG ROM space
             nes_mapper0 u_mapper
-            (   //-------------------------------------------//----------------------------------
-                // Size & Descriptions
-                //-------------------------------------------//----------------------------------
-                .i_clk         ( i_clk               ),
-                .i_rst_n       ( i_rst_n             ),
-                .i_cpu_prg_adr ( i_cpu_adr[13:0]      ),
-                .i_cpu_wr      ( i_cpu_wr             ),
-                .i_cpu_wdat    ( i_cpu_wdat           ),
-                .o_cpu_prg_rdat( w_prg_rdat           ));
+            (   //---------------------------------------//----------------------------------
+                // Global Signals                        // Size & Descriptions
+                //---------------------------------------//----------------------------------
+                .i_clk         ( i_clk                ), // [ 1] 50 MHz board clock
+                .i_rst_n       ( i_rst_n              ), // [ 1] Active-low reset
+                //---------------------------------------//----------------------------------
+                // CPU Interface                         // Size & Descriptions
+                //---------------------------------------//----------------------------------
+                .i_cpu_prg_adr ( i_cpu_adr[13:0]      ), // [15] CPU address for PRG ROM/RAM
+                .i_cpu_wr      ( i_cpu_wr             ), // [ 1] CPU write enable (active high)
+                .i_cpu_wdat    ( i_cpu_wdat           ), // [ 8] CPU write data
+                .o_cpu_prg_rdat( w_prg_rdat           ));// [ 8] CPU read data from PRG ROM/RAM
         end else if (MAPPER_NUM == 2) begin : g_mapper2
+            // 32KB of Addressable PRG ROM space
             nes_mapper2 u_mapper
-            (   //-------------------------------------------//----------------------------------
-                // Size & Descriptions
-                //-------------------------------------------//----------------------------------
-                .i_clk         ( i_clk               ),
-                .i_rst_n       ( i_rst_n             ),
-                .i_cpu_prg_adr ( i_cpu_adr[14:0]     ),
-                .i_cpu_wr      ( i_cpu_wr && w_prg_rom_sel ),
-                .i_cpu_wdat    ( i_cpu_wdat          ),
-                .o_cpu_prg_rdat( w_prg_rdat          ));
+            (   //---------------------------------------//----------------------------------
+                // Global Signals                        // Size & Descriptions
+                //---------------------------------------//----------------------------------
+                .i_clk         ( i_clk                ), // [ 1] 50 MHz board clock
+                .i_rst_n       ( i_rst_n              ), // [ 1] Active-low reset
+                //---------------------------------------//----------------------------------
+                // CPU Interface                         // Size & Descriptions
+                //---------------------------------------//----------------------------------
+                .i_cpu_prg_adr ( i_cpu_adr[14:0]      ), // [15] CPU address for PRG ROM/RAM
+                .i_cpu_wr      ( i_cpu_wr &&             // [ 1] CPU write enable (active high)
+                                 w_prg_rom_sel        ), // and Program ROM select
+                .i_cpu_wdat    ( i_cpu_wdat           ), // [ 8] CPU write data
+                .o_cpu_prg_rdat( w_prg_rdat           ));// [ 8] CPU read data from PRG ROM/RAM
         end else begin : g_unsupported_mapper
             initial begin
                 $fatal(1, "nes_cart: unsupported NES_CART_MAPPER_NUM %0d (only mapper 0 and 2 are implemented)", MAPPER_NUM);

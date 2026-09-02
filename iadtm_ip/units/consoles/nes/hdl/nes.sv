@@ -4,10 +4,32 @@
 // Engineer:  Kyle Gilsdorf
 // Project:   NES FPGA
 // Description: NES Top-Level Wrapper
-//      This wrapper wires mos_6502 directly to nes_cpu_map (items 1/2/3):
-//        - CPU memory map skeleton
-//        - basic PPU register interface
-//        - joypad serial register interface
+//
+// Original NES Block Diagram
+// ┌────────────────┐  ┌────────────┐
+// │ Game Cartridge │  │   Lockout  │
+// │ ┌────────────┐ │  └─────┬──────┘
+// │ │  Lockout   ├─┼────────┘                         ┌───────────────┐
+// │ └────────────┘ │                     ┌────────────┤ 2KB Video RAM │
+// │                │                     │            └───────────────┘ 
+// │ ┌────────────┐ │              ┌──────┴─────┐ 
+// │ │ Character  ├─┼──────────────┤  Picture   ├─────────────────────────── TV
+// │ │ ROM/RAM    │ │              │ Processing │
+// │ │ ROM/RAM    │ │              │    Unit    │
+// │ └────────────┘ │              └────────────┘ 
+// │                │
+// │ ┌────────────┐ │
+// │ │    Mask    ├─┼──────┐       ┌────────────┐      ┌───────────────┐
+// │ │    ROM     │ │      │       │ Rico 2A03  ├──────┤     Audio     ├──── Speaker
+// │ └────────────┘ │      │───────┤    CPU     │      │  Processing   │
+// │                │      │       │            │      │     Unit      │
+// │ ┌────────────┐ │      │       │ (mos_6502) │      └───────────────┘
+// │ │  Work RAM  ├─┼──────┘       └─────┬──────┘    
+// │ │ (optional) │ │                    │             ┌───────────────┐
+// │ └────────────┘ │                    └─────────────┤ 2KB Video RAM │
+// └────────────────┘                                  └───────────────┘ 
+//
+// ┌────────────────┐
 //---------------------------------------------------------------------------------------
 `default_nettype none
 module nes
@@ -124,7 +146,7 @@ module nes
     // Platyer 1 NES Pad                                //-------------------------------
     assign w_btn1_a      = ~i_btn1_a_n;                 // Button A 
     assign w_btn1_b      = ~i_btn1_b_n;                 // Button B
-    assign w_btn1_select = ~i_btn1_sel_n;            // Select button
+    assign w_btn1_select = ~i_btn1_sel_n;               // Select button
     assign w_btn1_start  = ~i_btn1_start_n;             // Start button
     assign w_btn1_up     = ~i_btn1_up_n;                // Up button
     assign w_btn1_down   = ~i_btn1_down_n;              // Down button
@@ -188,6 +210,12 @@ module nes
     //-----------------------------------------------------------------------------------
     // Module instantiations
     //-----------------------------------------------------------------------------------
+    // - Ricoh 2A03 CPU (MOS 6502 variant)
+    // - 8-bit data/16-bit address busses
+    // - 3 General Purpose Registers (X, Y, and A)
+    // - 8-bit Arithmetic Logic Unit (ALU)
+    // - 8-bit stack pointer (SP) <-- (16-bit in the mos_6502)
+    // - 13 addressing modes
     mos_6502
     #(  //-----------------------------------------//------------------------------------
         // Parameters                              // Descriptions
@@ -214,6 +242,13 @@ module nes
         .o_sync             ( w_cpu_sync        ), // [ 1] CPU sync signal
         .o_phi2_stopped     ( w_cpu_phi2_stopped));// [ 1] Indicates when the CPU is stopped
 
+    //
+    // CPU Memory Map
+    // - Maps CPU addresses to the appropriate memory or peripheral locations
+    // - Handles read and write operations for the CPU
+    // - Interfaces with joypad and PPU registers
+    // - Connects to the NES cartridge for PRG ROM/RAM access
+    //
     nes_cpu_map u_nes_cpu_map
     (   //-----------------------------------------//------------------------------------
         // Global signals                          // Size & Descriptions
@@ -257,6 +292,10 @@ module nes
         .o_apu_beep         ( w_apu_beep        ), // [ 1] Audio beep output
         .o_apu_level        ( w_apu_level       ));// [ 8] Audio level debug output
 
+    // VGA Background Test Module
+    // - Provides a test pattern for the VGA background using PPU register inputs
+    // - Useful for debugging and verifying PPU behavior without a full VGA implementation
+    // - Does not generate actual VGA signals, only a test pattern for background verification
     nes_vga_bg_test u_nes_vga_bg_test
     (   //-----------------------------------------//------------------------------------
         // Global signals                          // Size & Descriptions

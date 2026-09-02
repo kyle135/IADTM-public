@@ -103,6 +103,7 @@ module nes_ppu_regs
     logic [ 7:0] r_ppu_rd_dat;              // PPU read data
     logic        r_prev_ppu_vblank;         // Previous vblank level for rising-edge detect
     logic        r_sts7_clear_pend;         // Deferred clear: r_sts[7] clears one cycle after read
+    logic [7:0]  r_oam_mem [0:255];         // Object attribute memory backing store for OAMDATA reads/writes
     wire  [13:0] w_ppu_adr_next;
 
 
@@ -132,7 +133,7 @@ module nes_ppu_regs
         o_cpu_rdat = 8'h00;
         unique case (i_cpu_reg_adr)                     // CPU register address decoding
             3'd2: o_cpu_rdat = {r_sts_vblank, i_ppu_sprite0_hit, i_ppu_sprite_overflow, i_cpu_open_bus[4:0]}; // PPUSTATUS
-            3'd4: o_cpu_rdat = o_oam_dat;               // OAMDATA (stub)
+            3'd4: o_cpu_rdat = r_oam_mem[o_oam_adr];    // OAMDATA reads return the byte at the current OAM address
             3'd7: o_cpu_rdat = r_ppu_rd_dat;            // PPUDATA read with internal buffering
             default: begin                              // Default case for unmapped CPU register addresses
                 o_cpu_rdat = 8'h00;                     // Return zero for unmapped CPU register addresses
@@ -164,6 +165,9 @@ module nes_ppu_regs
             o_oam_adr    <= 8'h00;
             o_oam_dat    <= 8'h00;
             o_oam_wr      <= 1'b0;
+            for (int i = 0; i < 256; i++) begin
+                r_oam_mem[i] = 8'h00;
+            end
             r_sts_vblank <= 1'b0;
             r_scroll_latch <= 1'b0;
             r_adr_latch  <= 1'b0;
@@ -204,7 +208,8 @@ module nes_ppu_regs
                     3'd0: o_ppu_ctrl <= i_cpu_wdat; // $2000 PPUCTRL
                     3'd1: o_ppu_mask <= i_cpu_wdat; // $2001 PPUMASK
                     3'd3: o_oam_adr <= i_cpu_wdat; // $2003 OAMADDR
-                    3'd4: begin                     // $2004 OAMDATA (stub)
+                    3'd4: begin                     // $2004 OAMDATA
+                        r_oam_mem[o_oam_adr] <= i_cpu_wdat;
                         o_oam_dat <= i_cpu_wdat;
                         o_oam_adr <= o_oam_adr + 8'd1;
                         o_oam_wr   <= 1'b1;
@@ -248,6 +253,10 @@ module nes_ppu_regs
                 r_sts7_clear_pend <= 1'b1;
                 r_scroll_latch <= 1'b0;
                 r_adr_latch   <= 1'b0;
+            end
+
+            if (i_cpu_rd && (i_cpu_reg_adr == 3'd4)) begin
+                o_oam_dat <= r_oam_mem[o_oam_adr];
             end
 
             if (i_cpu_rd && (i_cpu_reg_adr == 3'd7)) begin

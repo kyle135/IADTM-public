@@ -75,6 +75,13 @@ cycle-accurate NES core.
 - Deterministic ROM conversion and simulation flows for smoke, video, and demo
   ROMs.
 - A fit-safe VGA bridge that can render staged demos and capture frames.
+- An independent NTSC 2C02 raster timing foundation with 341 dots per scanline,
+  262 scanlines per frame, visible/vblank/pre-render windows, and odd-frame dot
+  skipping when rendering is enabled. Its vblank events are aligned to scanline
+  241 dot 1 and pre-render dot 1, and its background-fetch phase covers dots
+  1-256 and 321-336. Visible dots 1-256 map to zero-based pixels 0-255 on
+  scanlines 0-239. It is currently validated independently and is not yet
+  wired into the VGA bridge.
 
 ### Staged validation gates
 
@@ -109,7 +116,7 @@ boundaries in the order they should be tackled.
 | Sprite rendering | CHR-backed 8x8/8x16 sprites, transparency, flips, OAM priority, background priority, sprite-0 hit, and the eight-sprite scanline limit are implemented. | Continue toward cycle-level secondary-OAM evaluation quirks. | Directed Level K checks cover pattern selection, priority, hit, and overflow behavior. |
 | Audio | Frame-sequenced channels, DMC sample-memory fetch, frame IRQ, and persistent DMC IRQ behavior are implemented. | Continue toward exact APU edge timing. | Directed Level L-N checks cover channel clocks, fetched DMC bytes, CPU stalls, IRQ status/clearing, and audible output. |
 | Cartridge support | Current support includes mapper-0 PRG handling, mapper-2 UxROM PRG bank switching, 8 KB CPU-visible PRG RAM at `$6000-$7FFF`, and CHR ROM versus CHR RAM write policy from the generated cart header. | Extend support to additional mappers, mirroring control, persistent save RAM, and mapper IRQ behavior. | Mapper 0 and mapper 2 ROMs can be represented and validated; broader mapper families have directed checks before compatibility claims. |
-| Timing / quirks | Loopy-style PPU scrolling, OAM and DMC DMA arbitration, CPU stalls, open-bus retention, independent PPU NMI/APU IRQ routing, and interrupt clear semantics are implemented. | Continue with remaining cycle-level sprite and bus quirks. | Directed Level J, M, and N checks pass, including DMA timing and simultaneous NMI/IRQ behavior. |
+| Timing / quirks | Loopy-style PPU scrolling, OAM and DMC DMA arbitration, CPU stalls, open-bus retention, independent PPU NMI/APU IRQ routing, interrupt clear semantics, and an independently validated NTSC 2C02 raster schedule are implemented. | Integrate the 2C02 dot/scanline owner with the pixel pipeline and complete remaining cycle-level sprite and bus quirks. | Directed Level J, M, and N checks pass, the raster schedule matches 341x262 NTSC timing including odd-frame skip, and later rendering checks use the same dot state. |
 | Compatibility | Three source-built demos and the self-authored public-domain NROM pass reset-vector, PC-progress, and VGA-liveness checks; optional external NROMs use the same gate. | Add licensed public test ROMs and known-game bring-up. | A growing set of public test ROMs and games runs reproducibly. |
 
 ### Completed Gates
@@ -707,3 +714,4 @@ full optimization and resource reporting.
 | 2026-08-01 | 752fc05f | Interrupts/Compatibility | Completed Levels N and O with independent NMI/IRQ behavior, directed interrupt checks, and a four-ROM mapper-0 compatibility gate. |
 | 2026-08-01 | 1bddaea7 | Parity/Verification | Completed Level P with a source-derived golden fetch trace and six-million-clock CPU activity, RAM side-effect, and VGA-liveness checks. |
 | 2026-09-01 | *pending* | NES Accuracy/Verification | Added 2A03 decimal-disable behavior, PRG RAM, PPUSTATUS sprite/open-bus bits, corrected OAMDATA read semantics, CHR ROM/RAM write policy, mapper-2 UxROM PRG banking, and directed checks for the new behavior. |
+| 2026-09-02 | *pending* | 2C02 Timing/Verification | Added an independently validated NTSC raster timing owner with 341-dot scanlines, 262-line frames, dot-accurate vblank edges, visible pixels at dots 1-256, background-fetch windows at dots 1-256 and 321-336, and odd-frame dot skipping. |

@@ -88,6 +88,8 @@ module nes_oam_tb;
         end
     endtask
 
+    logic [7:0] read_val;
+
     initial begin
         rst_n = 1'b0;
         cpu_rd = 1'b0;
@@ -119,18 +121,29 @@ module nes_oam_tb;
         check_eq8({7'b0, oam_wr}, 8'h01, "second OAMDATA write pulses OAM write strobe");
 
         // OAMDATA reads return the last stored value without incrementing OAMADDR.
-        begin
-            logic [7:0] read_val;
-            cpu_read_reg(3'd4, read_val);
-            check_eq8(read_val, 8'h22, "OAMDATA read returns last written value");
-            check_eq8(oam_addr, 8'h42, "OAMDATA read leaves address unchanged");
-        end
+        cpu_read_reg(3'd4, read_val);
+        check_eq8(read_val, 8'h22, "OAMDATA read returns last written value");
+        check_eq8(oam_addr, 8'h42, "OAMDATA read leaves address unchanged");
 
         // OAMADDR can be repositioned independently for the next byte write.
         cpu_write_reg(3'd3, 8'hFE);
         check_eq8(oam_addr, 8'hFE, "OAMADDR can be repositioned");
         cpu_write_reg(3'd4, 8'hA5);
         check_eq8(oam_addr, 8'hFF, "OAMDATA increments at page end");
+
+        // Memory-backed OAM reads must return the value at the current OAMADDR,
+        // not the last byte written globally. This catches the stub behavior that
+        // only remembered a single register instead of backing storage.
+        cpu_write_reg(3'd3, 8'h00);
+        cpu_write_reg(3'd4, 8'h11);
+        cpu_write_reg(3'd3, 8'h01);
+        cpu_write_reg(3'd4, 8'h22);
+        cpu_write_reg(3'd3, 8'h00);
+        cpu_read_reg(3'd4, read_val);
+        check_eq8(read_val, 8'h11, "OAMDATA read returns current memory cell at OAMADDR");
+        cpu_write_reg(3'd3, 8'h01);
+        cpu_read_reg(3'd4, read_val);
+        check_eq8(read_val, 8'h22, "OAMDATA read returns the second stored byte without aliasing");
 
         $display("PASS: nes_oam directed register semantics checks");
         $finish;
