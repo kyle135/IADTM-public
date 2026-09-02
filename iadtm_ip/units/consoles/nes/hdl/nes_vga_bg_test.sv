@@ -251,25 +251,26 @@ module nes_vga_bg_test #(
     // NES README's production-accuracy gaps); they fall back to the same resolution
     // horizontal mirroring uses so behavior stays deterministic.
     function automatic f_nt_page;
-        function automatic f_cart_nt_page;
-            input [1:0] i_raw;
-            begin
-                if (!i_cart_mapper1_active)
-                    f_cart_nt_page = f_nt_page(i_raw, `NES_CART_MIRROR_VERTICAL);
-                else begin
-                    case (i_cart_mirror_mode)
-                        2'b00: f_cart_nt_page = 1'b0;
-                        2'b01: f_cart_nt_page = 1'b1;
-                        2'b10: f_cart_nt_page = i_raw[0];
-                        default: f_cart_nt_page = i_raw[1];
-                    endcase
-                end
-            end
-        endfunction
         input [1:0] i_raw;
         input       i_mirror_vertical;
         begin
             f_nt_page = i_mirror_vertical ? i_raw[0] : i_raw[1];
+        end
+    endfunction
+
+    function automatic f_cart_nt_page;
+        input [1:0] i_raw;
+        begin
+            if (!i_cart_mapper1_active)
+                f_cart_nt_page = f_nt_page(i_raw, `NES_CART_MIRROR_VERTICAL);
+            else begin
+                case (i_cart_mirror_mode)
+                    2'b00: f_cart_nt_page = 1'b0;
+                    2'b01: f_cart_nt_page = 1'b1;
+                    2'b10: f_cart_nt_page = i_raw[0];
+                    default: f_cart_nt_page = i_raw[1];
+                endcase
+            end
         end
     endfunction
 

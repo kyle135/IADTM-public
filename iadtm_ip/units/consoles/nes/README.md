@@ -78,7 +78,9 @@ cycle-accurate NES core.
   metadata.
 - Deterministic ROM conversion and simulation flows for smoke, video, and demo
   ROMs.
-- A fit-safe VGA bridge that can render staged demos and capture frames.
+- A fit-safe VGA transport that can render staged demos and capture frames.
+- A simulation-first 256x240 RGB framebuffer transport with native PPU pixel
+  coordinates and frame-ready signaling, independent of VGA timing.
 - An independent NTSC 2C02 raster timing foundation with 341 dots per scanline,
   262 scanlines per frame, visible/vblank/pre-render windows, and odd-frame dot
   skipping when rendering is enabled. Its vblank events are aligned to scanline
@@ -86,7 +88,8 @@ cycle-accurate NES core.
   1-256 and 321-336. Visible dots 1-256 map to zero-based pixels 0-255 on
   scanlines 0-239. The owner is now instantiated at the console level with an
   explicit fractional NTSC PPU-dot enable and drives CPU-visible vblank/NMI
-  timing; the VGA bridge remains the temporary pixel transport.
+  timing; the VGA bridge remains the temporary pixel transport and still
+  consumes VGA-coordinate renderer pixels.
 
 ### Staged validation gates
 
@@ -170,9 +173,9 @@ fits on any specific FPGA.
   register effects into the real pixel pipeline. The NTSC 341x262 schedule,
   visible-dot range, fetch windows, odd-frame skip, and CPU-visible vblank/NMI
   source are now modeled, fractionally tick-enabled at the NTSC PPU rate, and
-  tested; the remaining work is to replace VGA-coordinate pixel generation with
-  a PPU-raster-driven pixel transport while preserving the external display
-  interface.
+  tested. A native-coordinate reference framebuffer is available for the
+  simulation path; the remaining work is to connect a complete PPU background
+  and sprite pixel producer to it.
 2. Complete PPU quirk coverage: sprite evaluation corruption behavior and the
   hardware sprite-overflow bug, sprite-0-hit edge
   windows, OAM read/write and decay behavior, exact palette/open-bus behavior,
