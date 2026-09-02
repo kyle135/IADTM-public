@@ -103,6 +103,9 @@ module mot_68000
     logic        w_exec_bit_d;                  // Retire dynamic bit-op Dn,Dn form
     logic        w_exec_tas_d;                  // Retire TAS Dn at a fetch boundary
     logic        w_exec_scc_d;                  // Retire Scc Dn at a fetch boundary
+    logic        w_exec_branch_b;               // Retire byte-displacement BRA/Bcc
+    logic        r_branch_pending;              // Branch target waits for PC write pulse
+    logic [31:0] r_branch_target;               // Latched branch target for PC write pulse
     logic [31:0] w_alu_an_src;                  // ADDA/SUBA/CMPA source, sign-extended
     logic [31:0] w_ext_value;                   // EXT sign-extended operand
     logic        w_alu_writes_reg;              // ALU op has a register destination
@@ -160,6 +163,7 @@ module mot_68000
     logic [ 2:0] w_sr_ipl_mask;                 // Interrupt priority mask I2-I0
     logic        w_sr_x, w_sr_n, w_sr_z, w_sr_v, w_sr_c; // CCR flags
     logic [ 7:0] w_sr_ccr;                      // CCR byte
+    logic [31:0] w_pc_wdata;                    // Next PC load value
     // Fetch/decode outputs (Gate 2) -- not yet consumed by any control/datapath
     // sub-module, so they are sunk below alongside the skeleton's other unused nets.
     logic [15:0] w_ir_opcode;                   // Latched operation word
@@ -346,6 +350,7 @@ module mot_68000
 
     logic [31:0] w_pc_inc;                      // PC after a 16-bit fetch
     assign w_pc_inc = w_pc + 32'd2;             // 68000 fetch advances by one word
+    assign w_pc_wdata = r_branch_pending ? r_branch_target : w_pc_inc;
 
     always_ff @(posedge i_clk or negedge i_rst_n) begin : FETCH_PULSE
         if (!i_rst_n) begin
@@ -359,6 +364,21 @@ module mot_68000
             w_fetch_latched <= 1'b0;
         end
     end : FETCH_PULSE
+
+    always_ff @(posedge i_clk or negedge i_rst_n) begin : BRANCH_PENDING
+        if (!i_rst_n) begin
+            r_branch_pending <= 1'b0;
+            r_branch_target  <= 32'd0;
+        end else begin
+            if (w_fetch_pulse && r_branch_pending) begin
+                r_branch_pending <= 1'b0;
+            end
+            if (w_exec_branch_b) begin
+                r_branch_pending <= 1'b1;
+                r_branch_target  <= w_branch_target;
+            end
+        end
+    end : BRANCH_PENDING
 
     // Gate 4's first executable instruction: MOVEQ #<data>,Dn. The decoder holds
     // the opcode captured by the preceding fetch, so retire it on the next fetch
@@ -417,6 +437,10 @@ module mot_68000
     // TAS is a byte read-modify-write; only the Dn form retires without the bus.
     assign w_exec_tas_d   = i_fetch_en && !w_fetch_latched && w_dec_is_tas &&
                             (w_dec_ea_mode == 3'b000);
+
+    // Byte-displacement BRA/Bcc retires without fetching an extension word or touching the stack.
+    assign w_exec_branch_b = i_fetch_en && !w_fetch_latched && !w_branch_uses_ext_word &&
+                             (w_dec_is_bra || (w_dec_is_bcc && w_cond_true));
 
     assign w_ext_value = w_dec_opmode[0] ? {{16{w_sel_d_ea[15]}}, w_sel_d_ea[15:0]}
                                          : {{24{w_sel_d_ea[ 7]}}, w_sel_d_ea[ 7:0]};
@@ -875,7 +899,7 @@ module mot_68000
         // Load port (tied off: no fetch front end yet) // Size & Descriptions
         //----------------------------------------------//-------------------------------
         .i_wr               ( w_fetch_pulse          ), // [I][1]  One-shot fetch advances PC by 2 bytes
-        .i_wdata            ( w_pc_inc               ), // [I][32] PC after fetch
+        .i_wdata            ( w_pc_wdata             ), // [I][32] PC after fetch/branch
         //----------------------------------------------//-------------------------------
         // Outputs                                      // Size & Descriptions
         //----------------------------------------------//-------------------------------
@@ -1258,7 +1282,7 @@ module mot_68000
         //----------------------------------------------//-------------------------------
         .i_base_pc          ( w_pc                   ), // [32] Address after the opcode
         .i_disp8            ( w_dec_disp8            ), // [8]  Bcc/BRA/BSR displacement
-        .i_ext_disp16       ( 16'h0000               ), // [16] TODO: fetch sequencer
+        .i_ext_disp16       ( i_ext1                 ), // [16] Word displacement extension
         .i_is_dbcc          ( w_dec_is_dbcc          ), // [1]  DBcc selects word-only form
         //----------------------------------------------//-------------------------------
         // Outputs                                      // Size & Descriptions

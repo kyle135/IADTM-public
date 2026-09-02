@@ -35,6 +35,7 @@ module mot_68000_tb;
     logic          fetch_en;
     logic [15:0]   ext1;
     logic [15:0]   ext2;
+    logic [31:0]   branch_pc_before;
     tri            halt_n;
 
     // The DUT keeps the bus in a neutral idle state until a future sequencer drives it.
@@ -833,6 +834,32 @@ module mot_68000_tb;
         #1;
         if (dut.u_register_file.o_d[0] !== 32'hFFFF_FFFF) $fatal(1, "SEQ D0 result mismatch. Got %08h", dut.u_register_file.o_d[0]);
         if (dut.u_status_register.o_ccr !== 8'h04) $fatal(1, "SEQ D0 changed CCR. Got %02h", dut.u_status_register.o_ccr);
+
+        // Byte-displacement BRA/Bcc update PC at the following fetch boundary.
+        branch_pc_before = dut.u_program_counter.o_pc;
+        fetch_word_pulse(16'h6006); // BRA +6
+        fetch_word_pulse(16'h4E71); // Retire branch
+        #1;
+        if (dut.u_program_counter.o_pc !== branch_pc_before + 32'd8) $fatal(1, "BRA byte target mismatch. Got %08h expected %08h", dut.u_program_counter.o_pc, branch_pc_before + 32'd8);
+
+        fetch_word_pulse(16'h7A01); // MOVEQ #1,D5 -> Z clear
+        fetch_word_pulse(16'h4E71); // NOP
+        #1;
+        fetch_word_pulse(16'h44C5); // MOVE D5,CCR
+        fetch_word_pulse(16'h4E71); // NOP
+        #1;
+
+        branch_pc_before = dut.u_program_counter.o_pc;
+        fetch_word_pulse(16'h6606); // BNE +6, taken because Z=0
+        fetch_word_pulse(16'h4E71); // Retire branch
+        #1;
+        if (dut.u_program_counter.o_pc !== branch_pc_before + 32'd8) $fatal(1, "BNE byte target mismatch. Got %08h expected %08h", dut.u_program_counter.o_pc, branch_pc_before + 32'd8);
+
+        branch_pc_before = dut.u_program_counter.o_pc;
+        fetch_word_pulse(16'h6706); // BEQ +6, not taken because Z=0
+        fetch_word_pulse(16'h4E71); // Retire branch
+        #1;
+        if (dut.u_program_counter.o_pc !== branch_pc_before + 32'd4) $fatal(1, "BEQ not-taken fallthrough mismatch. Got %08h expected %08h", dut.u_program_counter.o_pc, branch_pc_before + 32'd4);
 
         // Restore the 0x1F that the MOVE D5,SR check below loads into the SR.
         fetch_word_pulse(16'h7A1F); // MOVEQ #31,D5
