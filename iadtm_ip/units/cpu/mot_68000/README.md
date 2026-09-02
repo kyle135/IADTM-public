@@ -42,8 +42,8 @@ memory effective-address forms that need no data bus cycle. Gate 5 now executes
 the register-direct arithmetic subset: `ADD`/`SUB`/`CMP`, `ADDA`/`SUBA`/`CMPA`,
 `ADDQ`/`SUBQ`, `ADDX`/`SUBX`, `CLR`/`NOT`/`NEG`/`NEGX`/`TST`, and `EXT`, with
 size-qualified byte/word/long writeback and X/N/Z/V/C updates where applicable.
-Gate 6 has begun with register-form AS/LS/ROX/RO shift and rotate execution and
-dynamic Dn-direct BTST/BCHG/BCLR/BSET execution.
+Gate 6 has begun with register-form AS/LS/ROX/RO shift and rotate execution,
+dynamic Dn-direct BTST/BCHG/BCLR/BSET execution, and Dn-direct Scc execution.
 The fetch/decode front end decodes every opcode line — the full CISC opcode map is either
 resolved to a named instruction or flagged illegal, confirmed by an exhaustive
 65,536-opcode sweep with zero unclassified encodings and zero overlaps. The
@@ -548,13 +548,14 @@ against 17 hand-computed directed cases with an Icarus Verilog testbench
 rotates with immediate and Dn-sourced counts, size-qualified Dn writeback, and
 X preservation for plain ROL/ROR. It also executes the dynamic Dn-direct
 BTST/BCHG/BCLR/BSET forms, with modulo-32 bit selection, Z-only CCR updates, and
-BTST writeback suppression. `hdl/mot_68000_bit_unit.sv` implements
+BTST writeback suppression, plus Dn-direct Scc forms that write `0xff`/`0x00` to
+the low byte without changing CCR. `hdl/mot_68000_bit_unit.sv` implements
 BTST/BCHG/BCLR/BSET (with the modulo-32-vs-modulo-8 bit-number
 reduction) and TAS, verified against 8 hand-computed directed cases with
 an Icarus Verilog testbench (not yet checked in). Every leaf datapath
 this gate needs now exists (Scc reuses Gate 7's condition unit); still
 needed are memory-form shift/rotate execution plus static/memory bit forms, TAS,
-and Scc instruction sequencing.
+and memory-destination Scc instruction sequencing.
 
 Define Gate 7 as the program-control gate: conditional and unconditional
 branches (Bcc/BRA/BSR with byte and word displacements), JMP/JSR, RTS/RTR, the

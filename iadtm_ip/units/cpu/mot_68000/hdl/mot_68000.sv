@@ -101,6 +101,7 @@ module mot_68000
     logic        w_exec_ext_d;                  // Retire EXT.W/EXT.L Dn at a fetch boundary
     logic        w_exec_shift_d;                // Retire register-form shift/rotate Dn
     logic        w_exec_bit_d;                  // Retire dynamic bit-op Dn,Dn form
+    logic        w_exec_scc_d;                  // Retire Scc Dn at a fetch boundary
     logic [31:0] w_alu_an_src;                  // ADDA/SUBA/CMPA source, sign-extended
     logic [31:0] w_ext_value;                   // EXT sign-extended operand
     logic        w_alu_writes_reg;              // ALU op has a register destination
@@ -130,6 +131,7 @@ module mot_68000
     logic [31:0] w_exg_rx;                      // EXG operand named by opcode bits 11-9
     logic [31:0] w_exg_ry;                      // EXG operand named by opcode bits 2-0
     logic [31:0] w_rf_wdata;                    // Register-file port-A writeback value
+    logic [31:0] w_scc_wdata;                   // Scc low-byte merged Dn writeback
     logic [ 7:0] w_rf_wr_d;                     // Register-file port-A Dn write strobes
     logic [ 6:0] w_rf_wr_a;                     // Register-file port-A An write strobes (A0-A6)
     logic        w_rf_wr_a7;                    // Register-file port-A A7 write strobe
@@ -407,6 +409,8 @@ module mot_68000
     assign w_exec_bit_d   = i_fetch_en && !w_fetch_latched && w_dec_bit_dynamic &&
                             (w_dec_ea_mode == 3'b000) &&
                             (w_dec_is_btst || w_dec_is_bchg || w_dec_is_bclr || w_dec_is_bset);
+    assign w_exec_scc_d   = i_fetch_en && !w_fetch_latched && w_dec_is_scc &&
+                            (w_dec_ea_mode == 3'b000);
 
     assign w_ext_value = w_dec_opmode[0] ? {{16{w_sel_d_ea[15]}}, w_sel_d_ea[15:0]}
                                          : {{24{w_sel_d_ea[ 7]}}, w_sel_d_ea[ 7:0]};
@@ -580,6 +584,7 @@ module mot_68000
                          : w_dec_is_bclr ? 3'b010
                          : w_dec_is_bset ? 3'b011 : 3'b000;
     assign w_bit_num     = w_sel_d_reg9[4:0];
+    assign w_scc_wdata   = {w_sel_d_ea[31:8], {8{w_cond_true}}};
 
     always_comb begin : RF_WRITE_PORT_A
         w_rf_wr_d   = 8'h00;
@@ -636,6 +641,10 @@ module mot_68000
         else if (w_exec_bit_d && !w_dec_is_btst) begin
             w_rf_wr_d  = 8'b0000_0001 << w_dec_ea_reg;
             w_rf_wdata = w_bit_result;
+        end
+        else if (w_exec_scc_d) begin
+            w_rf_wr_d  = 8'b0000_0001 << w_dec_ea_reg;
+            w_rf_wdata = w_scc_wdata;
         end
         else if (w_exec_move_reg || w_exec_movea_reg) begin
             w_rf_wdata = w_exec_movea_reg ? w_movea_wdata : w_move_reg_wdata;

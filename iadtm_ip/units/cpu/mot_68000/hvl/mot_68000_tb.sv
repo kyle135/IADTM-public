@@ -676,6 +676,49 @@ module mot_68000_tb;
         if (dut.u_register_file.o_d[0] !== 32'h0000_0000) $fatal(1, "BCLR D1,D0 result mismatch. Got %08h", dut.u_register_file.o_d[0]);
         if (dut.u_status_register.o_ccr !== 8'h1B) $fatal(1, "BCLR D1,D0 CCR mismatch. Got %02h", dut.u_status_register.o_ccr);
 
+        //-------------------------------------------------------------------------------
+        // Scc Dn writes 0xff or 0x00 into the low byte and leaves CCR untouched.
+        //-------------------------------------------------------------------------------
+        fetch_word_pulse(16'h70FF); // MOVEQ #-1,D0, gives visible upper lanes
+        fetch_word_pulse(16'h4E71); // NOP
+        #1;
+        fetch_word_pulse(16'h7A1B); // MOVEQ #0x1b,D5 -> X,N,V,C set, Z clear
+        fetch_word_pulse(16'h4E71); // NOP
+        #1;
+        fetch_word_pulse(16'h44C5); // MOVE D5,CCR
+        fetch_word_pulse(16'h4E71); // NOP
+        #1;
+
+        fetch_word_pulse(16'h50C0); // ST D0
+        fetch_word_pulse(16'h4E71); // NOP
+        #1;
+        if (dut.u_register_file.o_d[0] !== 32'hFFFF_FFFF) $fatal(1, "ST D0 result mismatch. Got %08h", dut.u_register_file.o_d[0]);
+        if (dut.u_status_register.o_ccr !== 8'h1B) $fatal(1, "ST D0 changed CCR. Got %02h", dut.u_status_register.o_ccr);
+
+        fetch_word_pulse(16'h51C0); // SF D0
+        fetch_word_pulse(16'h4E71); // NOP
+        #1;
+        if (dut.u_register_file.o_d[0] !== 32'hFFFF_FF00) $fatal(1, "SF D0 result mismatch. Got %08h", dut.u_register_file.o_d[0]);
+        if (dut.u_status_register.o_ccr !== 8'h1B) $fatal(1, "SF D0 changed CCR. Got %02h", dut.u_status_register.o_ccr);
+
+        fetch_word_pulse(16'h56C0); // SNE D0 with Z clear
+        fetch_word_pulse(16'h4E71); // NOP
+        #1;
+        if (dut.u_register_file.o_d[0] !== 32'hFFFF_FFFF) $fatal(1, "SNE D0 result mismatch. Got %08h", dut.u_register_file.o_d[0]);
+        if (dut.u_status_register.o_ccr !== 8'h1B) $fatal(1, "SNE D0 changed CCR. Got %02h", dut.u_status_register.o_ccr);
+
+        fetch_word_pulse(16'h7A04); // MOVEQ #4,D5 -> Z set
+        fetch_word_pulse(16'h4E71); // NOP
+        #1;
+        fetch_word_pulse(16'h44C5); // MOVE D5,CCR
+        fetch_word_pulse(16'h4E71); // NOP
+        #1;
+        fetch_word_pulse(16'h57C0); // SEQ D0 with Z set
+        fetch_word_pulse(16'h4E71); // NOP
+        #1;
+        if (dut.u_register_file.o_d[0] !== 32'hFFFF_FFFF) $fatal(1, "SEQ D0 result mismatch. Got %08h", dut.u_register_file.o_d[0]);
+        if (dut.u_status_register.o_ccr !== 8'h04) $fatal(1, "SEQ D0 changed CCR. Got %02h", dut.u_status_register.o_ccr);
+
         // Restore the 0x1F that the MOVE D5,SR check below loads into the SR.
         fetch_word_pulse(16'h7A1F); // MOVEQ #31,D5
         fetch_word_pulse(16'h4E71); // NOP
@@ -700,7 +743,7 @@ module mot_68000_tb;
         if (dut.u_register_file.o_a[5] !== 32'h0000_007F) $fatal(1, "MOVE USP,A5 executed in user state. Got %08h", dut.u_register_file.o_a[5]);
 
         fetch_en = 1'b0;
-        $display("[mot_68000_tb] PASS: fetch sequencing, MOVEQ, SWAP, register-direct MOVE/MOVEA, EXG, MOVE SR/CCR, MOVE USP, LEA, ADDQ/SUBQ, register-direct ALU, ADDA/SUBA/CMPA, ADDX/SUBX/NEGX, EXT, shift/rotate and bit-op execution checks passed");
+        $display("[mot_68000_tb] PASS: fetch sequencing, MOVEQ, SWAP, register-direct MOVE/MOVEA, EXG, MOVE SR/CCR, MOVE USP, LEA, ADDQ/SUBQ, register-direct ALU, ADDA/SUBA/CMPA, ADDX/SUBX/NEGX, EXT, shift/rotate and bit-op and Scc execution checks passed");
         $finish;
     end
 
