@@ -71,6 +71,8 @@ module nes_cpu_map
     output logic [1:0] o_cart_mirror_mode,
     output logic       o_cart_mapper1_active,
     output logic       o_cart_chr_4k_mode
+    ,output logic [4:0] o_cart_mapper3_chr_bank
+    ,output logic       o_cart_mapper3_active
 );
 
     //-----------------------------------------------------------------------------------
@@ -86,6 +88,8 @@ module nes_cpu_map
     logic [ 1:0] w_cart_mirror_mode;
     logic        w_cart_mapper1_active;
     logic        w_cart_chr_4k_mode;
+    logic [4:0]  w_cart_mapper3_chr_bank;
+    logic        w_cart_mapper3_active;
     logic [10:0] r_ram_adr_q;                       // Registered RAM address for synchronous read access
     logic [15:0] w_bus_adr;                         // CPU bus address after DMA overrides
     logic [ 7:0] w_bus_rdat;                        // CPU bus read data after DMA overrides
@@ -134,6 +138,8 @@ module nes_cpu_map
     assign o_cart_mirror_mode = w_cart_mirror_mode;
     assign o_cart_mapper1_active = w_cart_mapper1_active;
     assign o_cart_chr_4k_mode = w_cart_chr_4k_mode;
+    assign o_cart_mapper3_chr_bank = w_cart_mapper3_chr_bank;
+    assign o_cart_mapper3_active = w_cart_mapper3_active;
 
     //-----------------------------------------------------------------------------------
     // Continuous Assignments and Combinational Logic
@@ -244,7 +250,9 @@ module nes_cpu_map
         .o_chr_bank1       ( w_cart_chr_bank1     ),
         .o_mirror_mode     ( w_cart_mirror_mode   ),
         .o_mapper1_active  ( w_cart_mapper1_active),
-        .o_chr_4k_mode     ( w_cart_chr_4k_mode   ));
+        .o_chr_4k_mode     ( w_cart_chr_4k_mode   ),
+        .o_mapper3_chr_bank( w_cart_mapper3_chr_bank),
+        .o_mapper3_active  ( w_cart_mapper3_active));
 
     // Dedicated CPU RAM module handles internal RAM storage and read/write operations.
     nes_cpu_ram u_cpu_ram

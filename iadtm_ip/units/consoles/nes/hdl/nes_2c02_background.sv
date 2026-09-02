@@ -28,6 +28,8 @@ module nes_2c02_background #(
     input  wire        i_chr_4k_mode,
     input  wire [4:0]  i_chr_bank0,
     input  wire [4:0]  i_chr_bank1,
+    input  wire [4:0]  i_mapper3_chr_bank,
+    input  wire        i_mapper3_active,
     input  wire        i_ppu_dat_wr,
     input  wire [13:0] i_ppu_adr,
     input  wire [7:0]  i_ppu_dat_out,
@@ -140,7 +142,9 @@ module nes_2c02_background #(
             default: w_palette_select = w_attribute[7:6];
         endcase
         w_palette_index = {w_palette_select, 2'b00};
-        w_chr_address = i_mapper1_active ?
+        w_chr_address = i_mapper3_active ?
+                {i_mapper3_chr_bank, w_tile, 4'b0000} :
+                i_mapper1_active ?
                         (i_chr_4k_mode ?
                          (i_ppu_ctrl[4] ? {i_chr_bank1, w_tile, 4'b0000} :
                                           {i_chr_bank0, w_tile, 4'b0000}) :
@@ -196,6 +200,9 @@ module nes_2c02_background #(
                                 (i_ppu_ctrl[3] ? (i_chr_bank1 << 12) : (i_chr_bank0 << 12)) :
                                 (i_ppu_ctrl[3] ? 17'h01000 : 17'h00000)) +
                                 (sprite_tile << 4) + (sprite_row & 7);
+                        if (i_mapper3_active)
+                            sprite_pattern_address = (i_mapper3_chr_bank << 12) +
+                                                     (sprite_tile << 4) + (sprite_row & 7);
                         sprite_bits = {r_chr[sprite_pattern_address + 8][7-sprite_column],
                                        r_chr[sprite_pattern_address][7-sprite_column]};
                         if ((sprite_bits != 2'b00) && !w_sprite_opaque) begin

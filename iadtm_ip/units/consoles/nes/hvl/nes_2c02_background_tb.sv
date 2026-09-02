@@ -17,6 +17,8 @@ module nes_2c02_background_tb;
     logic chr_4k_mode;
     logic [4:0] chr_bank0;
     logic [4:0] chr_bank1;
+    logic [4:0] mapper3_chr_bank;
+    logic mapper3_active;
     logic ppu_dat_wr;
     logic [13:0] ppu_adr;
     logic [7:0] ppu_dat_out;
@@ -34,7 +36,8 @@ module nes_2c02_background_tb;
         .i_scroll_x(scroll_x), .i_scroll_y(scroll_y),
         .i_mirror_mode(mirror_mode), .i_mapper1_active(mapper1_active),
         .i_chr_4k_mode(chr_4k_mode), .i_chr_bank0(chr_bank0),
-        .i_chr_bank1(chr_bank1), .i_ppu_dat_wr(ppu_dat_wr),
+        .i_chr_bank1(chr_bank1), .i_mapper3_chr_bank(mapper3_chr_bank),
+        .i_mapper3_active(mapper3_active), .i_ppu_dat_wr(ppu_dat_wr),
         .i_ppu_adr(ppu_adr), .i_ppu_dat_out(ppu_dat_out),
         .o_pixel_valid(pixel_valid), .o_pixel_x(pixel_x),
         .o_pixel_y(pixel_y), .o_pixel_rgb(pixel_rgb),
@@ -58,6 +61,7 @@ module nes_2c02_background_tb;
         scroll_x = 0; scroll_y = 0;
         mirror_mode = 0; mapper1_active = 1; chr_4k_mode = 1;
         chr_bank0 = 0; chr_bank1 = 2;
+        mapper3_chr_bank = 0; mapper3_active = 0;
         ppu_dat_wr = 0; ppu_adr = 0; ppu_dat_out = 0;
         repeat (2) @(posedge clk);
         rst_n = 1'b1;

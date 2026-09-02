@@ -33,6 +33,8 @@ module nes_vga_bg_test #(
     input wire [1:0]  i_cart_mirror_mode,
     input wire        i_cart_mapper1_active,
     input wire        i_cart_chr_4k_mode,
+    input wire [4:0]  i_cart_mapper3_chr_bank,
+    input wire        i_cart_mapper3_active,
     input  wire [7:0]  i_oam_adr,           // OAM address register (0x2003)
     input  wire [7:0]  i_oam_dat,           // OAM data bus (0x2004)
     input  wire [7:0]  i_ppu_scroll_x,      // PPU scroll X register (0x2005)
@@ -480,7 +482,9 @@ module nes_vga_bg_test #(
     assign w_sel_lo        = w_use_nxt_tile ? w_pat_lo_nxt : w_bg_pattern_low;
     assign w_sel_hi        = w_use_nxt_tile ? w_pat_hi_nxt : w_bg_pattern_high;
     // Background pattern table base address selection based on PPU control register.
-    assign w_bg_pattern_base = i_cart_mapper1_active ?
+    assign w_bg_pattern_base = i_cart_mapper3_active ?
+                                {i_cart_mapper3_chr_bank, 12'b0} :
+                               i_cart_mapper1_active ?
                                 (i_cart_chr_4k_mode ?
                                  (i_ppu_ctrl[4] ? {i_cart_chr_bank1, 12'b0} : {i_cart_chr_bank0, 12'b0}) :
                                  {i_cart_chr_bank0[4:1], 13'b0}) :
@@ -862,12 +866,16 @@ module nes_vga_bg_test #(
             fet_row  = r_sec_row [w_spr_fetch_slot];
 
             if (i_ppu_ctrl[5])                                  // 8x16 sprite mode
-                fet_adr = i_cart_mapper1_active ?
+                fet_adr = i_cart_mapper3_active ?
+                          {i_cart_mapper3_chr_bank, fet_tile, 4'b0000} :
+                          i_cart_mapper1_active ?
                           {(fet_tile[0] ? i_cart_chr_bank1 : i_cart_chr_bank0),
                            fet_tile[7:1], fet_row[3], 4'b0000} :
                           {5'b00000, fet_tile[0], fet_tile[7:1], fet_row[3], 4'b0000};
             else                                                // 8x8 sprite mode
-                fet_adr = i_cart_mapper1_active ?
+                fet_adr = i_cart_mapper3_active ?
+                          {i_cart_mapper3_chr_bank, fet_tile, 4'b0000} :
+                          i_cart_mapper1_active ?
                           (i_ppu_ctrl[3] ? {i_cart_chr_bank1, fet_tile, 4'b0000} :
                            {i_cart_chr_bank0, fet_tile, 4'b0000}) :
                           {3'b000, i_ppu_ctrl[3], fet_tile, 4'b0000};
@@ -888,7 +896,9 @@ module nes_vga_bg_test #(
     // Maintain minimal PPUDATA read contract for palette + nametable data. Continuous
     // assigns (not always_comb) for the same XST memory-array-in-sensitivity-list
     // reason as the sprite priority mux above.
-    wire [16:0] w_chr_cpu_adr = i_cart_mapper1_active ?
+    wire [16:0] w_chr_cpu_adr = i_cart_mapper3_active ?
+                                 {i_cart_mapper3_chr_bank, w_ppu_adr[11:0]} :
+                                i_cart_mapper1_active ?
                                  (i_cart_chr_4k_mode ?
                                   (w_ppu_adr[12] ? {i_cart_chr_bank1, w_ppu_adr[11:0]} :
                                                    {i_cart_chr_bank0, w_ppu_adr[11:0]}) :

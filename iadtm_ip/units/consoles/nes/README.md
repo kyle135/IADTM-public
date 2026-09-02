@@ -68,9 +68,11 @@ cycle-accurate NES core.
   status low bits, OAMDATA read/write behavior, and NMI policy.
 - NES/Ricoh 2A03 decimal behavior: the D flag remains software-visible, but
   ADC/SBC run in binary mode instead of MOS 6502 BCD mode.
-- Mapper 0 (NROM), mapper 1 (MMC1), and mapper 2 (UxROM) PRG handling,
+- Mapper 0 (NROM), mapper 1 (MMC1), mapper 2 (UxROM), and mapper 3 (CNROM)
+  PRG handling,
   including exact five-write MMC1 serial commits, reset behavior, its four PRG banking modes,
-  switchable mapper-2 `$8000-$BFFF` banking, and fixed upper-bank vectors.
+  switchable mapper-2 `$8000-$BFFF` banking, CNROM CHR bank writes, and
+  fixed upper-bank vectors.
 - MMC1 CHR bank and mirroring state is routed through the cartridge, CPU-map,
   and renderer boundaries; background, sprite, and CPU pattern-table accesses
   preserve the expanded CHR bank address.
@@ -110,7 +112,7 @@ cycle-accurate NES core.
 
 - Cycle-exact secondary-OAM evaluation and remaining PPU edge quirks.
 - Cycle-exact APU behavior beyond the implemented frame and DMC IRQ paths.
-- Broader mapper support beyond NROM/MMC1/UxROM, persistent save RAM flows,
+- Broader mapper support beyond NROM/MMC1/UxROM/CNROM, persistent save RAM flows,
   mapper IRQs, and any remaining cartridge-specific PPU behavior.
 - Broader compatibility across public tests and known games.
 
@@ -180,7 +182,7 @@ work is covered by the following items.
   and remaining left-edge clipping details. Grayscale and color emphasis are
   already applied by both renderers, but need reference-palette and
   hardware-output validation.
-2. Expand cartridge support beyond NROM/MMC1/UxROM: CNROM, MMC3, AxROM, and
+2. Expand cartridge support beyond NROM/MMC1/UxROM/CNROM: MMC3, AxROM, and
   other target mappers; add mapper IRQs, bank registers, bus conflicts where
   applicable, four-screen mirroring, trainer handling, and persistent save-RAM
   tooling. MMC1 PRG/CHR banking and mirroring state now reach renderer address
@@ -338,7 +340,7 @@ Implemented in `nes_cpu_map.sv`:
 | `0x4016` | Joypad 1 serial read |
 | `0x4017` | Joypad 2 serial read |
 | `0x6000-0x7FFF` | Cartridge PRG RAM |
-| `0x8000-0xFFFF` | Cartridge PRG ROM through mapper 0, mapper 1, or mapper 2 |
+| `0x8000-0xFFFF` | Cartridge PRG ROM through mapper 0, mapper 1, mapper 2, or mapper 3 |
 
 ## NES ROM Compilation
 
@@ -745,3 +747,4 @@ full optimization and resource reporting.
 | 2026-09-02 | 611339f9 | 2C02 Framebuffer/Verification | Added the simulation-first native 256x240 RGB framebuffer transport, frame-ready signaling, and directed native-coordinate pixel read/write checks independent of VGA timing. |
 | 2026-09-02 | 39e9c916 | 2C02 Native Raster/Verification | Composed timing, background/sprite pixel production, and framebuffer writes into the native reference path, with end-to-end RGB frame-readback validation. |
 | 2026-09-02 | c1c47223 | Native PPU Pixel/Verification | Added native background/sprite RGB production, MMC1-aware CHR fetches, PPUMASK grayscale/emphasis processing, and full timing-to-framebuffer composition checks. |
+| 2026-09-02 | *pending* | CNROM/Verification | Added mapper-3 CNROM PRG compatibility, CHR bank register handling, native renderer bank routing, and directed PRG/CHR bank checks. |

@@ -145,6 +145,8 @@ module nes
     wire [1:0]  w_cart_mirror_mode;
     wire        w_cart_mapper1_active;
     wire        w_cart_chr_4k_mode;
+    wire [4:0]  w_cart_mapper3_chr_bank;
+    wire        w_cart_mapper3_active;
     // Audio output signals (from APU)  //-----------------------------------------------
     wire        w_apu_beep;             // APU beep output signal (active high)
     wire [7:0]  w_apu_level;            // APU output level (8-bit)
@@ -347,6 +349,8 @@ module nes
         .o_cart_mirror_mode ( w_cart_mirror_mode),
         .o_cart_mapper1_active(w_cart_mapper1_active),
         .o_cart_chr_4k_mode ( w_cart_chr_4k_mode),
+        .o_cart_mapper3_chr_bank(w_cart_mapper3_chr_bank),
+        .o_cart_mapper3_active(w_cart_mapper3_active),
         .o_apu_beep         ( w_apu_beep        ), // [ 1] Audio beep output
         .o_apu_level        ( w_apu_level       ));// [ 8] Audio level debug output
 
@@ -370,6 +374,8 @@ module nes
         .i_cart_mirror_mode ( w_cart_mirror_mode),
         .i_cart_mapper1_active(w_cart_mapper1_active),
         .i_cart_chr_4k_mode ( w_cart_chr_4k_mode),
+        .i_cart_mapper3_chr_bank(w_cart_mapper3_chr_bank),
+        .i_cart_mapper3_active(w_cart_mapper3_active),
         .i_ppu_scroll_x     ( w_ppu_scroll_x    ), // [ 8] PPU scroll X register (latched on writes to $2005, first write)
         .i_ppu_scroll_y     ( w_ppu_scroll_y    ), // [ 8] PPU scroll Y register (latched on writes to $2005, second write)
         .i_ppu_adr_hi       ( w_ppu_adr_hi      ), // [ 8] PPU address high byte (latched on writes to $2006, first write)
