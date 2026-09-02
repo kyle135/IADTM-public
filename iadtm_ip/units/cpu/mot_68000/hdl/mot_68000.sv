@@ -302,6 +302,7 @@ module mot_68000
     logic [31:0] w_shift_wdata;                 // Size-merged shift writeback value for Dn
     logic [ 5:0] w_shift_count;                 // Register-form shift/rotate count
     logic [ 1:0] w_shift_op;                    // Shift/rotate operation select
+    logic        w_shift_affects_x;             // Shift/rotate latches X
     logic        w_shift_n;                     // N flag
     logic        w_shift_z;                     // Z flag
     logic        w_shift_v;                     // V flag
@@ -586,6 +587,11 @@ module mot_68000
     assign w_bit_num     = w_sel_d_reg9[4:0];
     assign w_scc_wdata   = {w_sel_d_ea[31:8], {8{w_cond_true}}};
 
+    // Rotates never touch X, and a zero count leaves it alone even for AS/LS/ROX, which
+    // otherwise track C. Only the Dn-sourced count can be zero: the immediate form
+    // encodes 1-8.
+    assign w_shift_affects_x = !w_dec_is_ro && (w_shift_count != 6'd0);
+
     always_comb begin : RF_WRITE_PORT_A
         w_rf_wr_d   = 8'h00;
         w_rf_wr_a   = 7'h00;
@@ -718,7 +724,7 @@ module mot_68000
                            w_alu_n, w_alu_sticky_z ? (w_alu_z && w_sr_z) : w_alu_z,
                            w_alu_v, w_alu_c};
         else if (w_exec_shift_d)
-            w_ccr_wdata = {3'b000, w_dec_is_ro ? w_sr_x : w_shift_x,
+            w_ccr_wdata = {3'b000, w_shift_affects_x ? w_shift_x : w_sr_x,
                            w_shift_n, w_shift_z, w_shift_v, w_shift_c};
         else if (w_exec_bit_d)
             w_ccr_wdata = {3'b000, w_sr_x, w_sr_n, w_bit_z, w_sr_v, w_sr_c};

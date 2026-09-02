@@ -632,6 +632,50 @@ module mot_68000_tb;
         if (dut.u_register_file.o_d[0] !== 32'h0000_000C) $fatal(1, "LSL.L D1,D0 result mismatch. Got %08h", dut.u_register_file.o_d[0]);
         if (dut.u_status_register.o_ccr !== 8'h00) $fatal(1, "LSL.L D1,D0 CCR mismatch. Got %02h", dut.u_status_register.o_ccr);
 
+        // ASL is the only shift that reports V, and it sets it when the sign changes.
+        fetch_word_pulse(16'h7040); // MOVEQ #64,D0 -> low byte 0x40
+        fetch_word_pulse(16'h4E71); // NOP
+        #1;
+        fetch_word_pulse(16'hE300); // ASL.B #1,D0 -> 0x80, sign flipped so V sets
+        fetch_word_pulse(16'h4E71); // NOP
+        #1;
+        if (dut.u_register_file.o_d[0] !== 32'h0000_0080) $fatal(1, "ASL.B #1,D0 result mismatch. Got %08h", dut.u_register_file.o_d[0]);
+        if (dut.u_status_register.o_ccr !== 8'h0A) $fatal(1, "ASL.B #1,D0 CCR mismatch (N and V). Got %02h", dut.u_status_register.o_ccr);
+
+        // ROXL rotates through X rather than around the operand, so a set X must appear
+        // in the vacated low bit and the bit rotated out must land back in X.
+        fetch_word_pulse(16'h7000); // MOVEQ #0,D0
+        fetch_word_pulse(16'h4E71); // NOP
+        #1;
+        fetch_word_pulse(16'h7A10); // MOVEQ #16,D5
+        fetch_word_pulse(16'h4E71); // NOP
+        #1;
+        fetch_word_pulse(16'h44C5); // MOVE D5,CCR -> X set
+        fetch_word_pulse(16'h4E71); // NOP
+        #1;
+        fetch_word_pulse(16'hE310); // ROXL.B #1,D0 -> 0x01 from the X ring
+        fetch_word_pulse(16'h4E71); // NOP
+        #1;
+        if (dut.u_register_file.o_d[0] !== 32'h0000_0001) $fatal(1, "ROXL.B #1,D0 did not rotate X in. Got %08h", dut.u_register_file.o_d[0]);
+        if (dut.u_status_register.o_ccr !== 8'h00) $fatal(1, "ROXL.B #1,D0 CCR mismatch. Got %02h", dut.u_status_register.o_ccr);
+
+        // A Dn-sourced count of zero leaves the data alone and clears C, but X is
+        // explicitly unaffected -- even for a shift, where X normally tracks C.
+        fetch_word_pulse(16'h7200); // MOVEQ #0,D1 -> count 0
+        fetch_word_pulse(16'h4E71); // NOP
+        #1;
+        fetch_word_pulse(16'h7A10); // MOVEQ #16,D5
+        fetch_word_pulse(16'h4E71); // NOP
+        #1;
+        fetch_word_pulse(16'h44C5); // MOVE D5,CCR -> X set
+        fetch_word_pulse(16'h4E71); // NOP
+        #1;
+        fetch_word_pulse(16'hE3A8); // LSL.L D1,D0 with D1 = 0
+        fetch_word_pulse(16'h4E71); // NOP
+        #1;
+        if (dut.u_register_file.o_d[0] !== 32'h0000_0001) $fatal(1, "LSL.L zero count altered D0. Got %08h", dut.u_register_file.o_d[0]);
+        if (dut.u_status_register.o_ccr !== 8'h10) $fatal(1, "LSL.L zero count must leave X set. Got %02h", dut.u_status_register.o_ccr);
+
         //-------------------------------------------------------------------------------
         // Dynamic Dn-direct bit operations update only Z in CCR; BCHG/BCLR/BSET
         // write the destination register while BTST leaves it untouched.
