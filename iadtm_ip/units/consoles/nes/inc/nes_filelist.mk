@@ -19,6 +19,8 @@ NES_DIRECTORY       := $(abspath $(MAKEFILE_DIRECTORY)/..)
 NES_TOPS := \
 	nes_2c02_timing \
 	nes_2c02_framebuffer \
+	nes_2c02_background \
+	nes_2c02_reference \
 	nes_mapper1 \
 	nes_chr_write_policy \
 	nes_joypad \
@@ -44,6 +46,8 @@ ALL_VERILOG_INCLUDE += $(NES_HDL_DIRECTORY)
 ALL_VERILOG_HDL_FILES += \
 	$(NES_HDL_DIRECTORY)/nes_2c02_timing.sv \
 	$(NES_HDL_DIRECTORY)/nes_2c02_framebuffer.sv \
+	$(NES_HDL_DIRECTORY)/nes_2c02_background.sv \
+	$(NES_HDL_DIRECTORY)/nes_2c02_reference.sv \
 	$(NES_HDL_DIRECTORY)/nes_mapper1.sv \
 	$(NES_HDL_DIRECTORY)/nes_prg_banks.sv \
 	$(NES_HDL_DIRECTORY)/nes_joypad.sv \
@@ -54,6 +58,8 @@ ALL_VERILOG_HDL_FILES += \
 ALL_VERILOG_HVL_FILES += \
 	$(NES_HVL_DIRECTORY)/nes_2c02_timing_tb.sv \
 	$(NES_HVL_DIRECTORY)/nes_2c02_framebuffer_tb.sv \
+	$(NES_HVL_DIRECTORY)/nes_2c02_background_tb.sv \
+	$(NES_HVL_DIRECTORY)/nes_2c02_reference_tb.sv \
 	$(NES_HVL_DIRECTORY)/nes_mapper1_tb.sv \
 	$(NES_HVL_DIRECTORY)/nes_joypad_tb.sv \
 	$(NES_HVL_DIRECTORY)/nes_chr_write_policy_tb.sv \

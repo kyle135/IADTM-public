@@ -1,0 +1,100 @@
+`timescale 1ns/1ps
+`default_nettype none
+
+module nes_2c02_background_tb;
+    logic clk;
+    logic rst_n;
+    logic ppu_tick;
+    logic [8:0] dot;
+    logic [8:0] scanline;
+    logic visible;
+    logic [7:0] ppu_ctrl;
+    logic [7:0] ppu_mask;
+    logic [7:0] scroll_x;
+    logic [7:0] scroll_y;
+    logic [1:0] mirror_mode;
+    logic mapper1_active;
+    logic chr_4k_mode;
+    logic [4:0] chr_bank0;
+    logic [4:0] chr_bank1;
+    logic ppu_dat_wr;
+    logic [13:0] ppu_adr;
+    logic [7:0] ppu_dat_out;
+    wire pixel_valid;
+    wire [7:0] pixel_x;
+    wire [7:0] pixel_y;
+    wire [23:0] pixel_rgb;
+    wire sprite0_hit;
+    wire sprite_overflow;
+
+    nes_2c02_background #(.CHR_STORAGE_BANKS(4)) dut (
+        .i_clk(clk), .i_rst_n(rst_n), .i_ppu_tick(ppu_tick),
+        .i_dot(dot), .i_scanline(scanline), .i_visible(visible),
+        .i_ppu_ctrl(ppu_ctrl), .i_ppu_mask(ppu_mask),
+        .i_scroll_x(scroll_x), .i_scroll_y(scroll_y),
+        .i_mirror_mode(mirror_mode), .i_mapper1_active(mapper1_active),
+        .i_chr_4k_mode(chr_4k_mode), .i_chr_bank0(chr_bank0),
+        .i_chr_bank1(chr_bank1), .i_ppu_dat_wr(ppu_dat_wr),
+        .i_ppu_adr(ppu_adr), .i_ppu_dat_out(ppu_dat_out),
+        .o_pixel_valid(pixel_valid), .o_pixel_x(pixel_x),
+        .o_pixel_y(pixel_y), .o_pixel_rgb(pixel_rgb),
+        .o_sprite0_hit(sprite0_hit), .o_sprite_overflow(sprite_overflow)
+    );
+
+    initial clk = 1'b0;
+    always #5 clk = ~clk;
+
+    task automatic check(input logic condition, input string message);
+        if (!condition)
+            $fatal(1, "FAIL [%0s] x=%0d y=%0d rgb=%06h", message,
+                   pixel_x, pixel_y, pixel_rgb);
+    endtask
+
+    initial begin
+        rst_n = 1'b0;
+        ppu_tick = 1'b0;
+        dot = 0; scanline = 0; visible = 0;
+        ppu_ctrl = 0; ppu_mask = 8'h08;
+        scroll_x = 0; scroll_y = 0;
+        mirror_mode = 0; mapper1_active = 1; chr_4k_mode = 1;
+        chr_bank0 = 0; chr_bank1 = 2;
+        ppu_dat_wr = 0; ppu_adr = 0; ppu_dat_out = 0;
+        repeat (2) @(posedge clk);
+        rst_n = 1'b1;
+
+        dut.r_nametable[0] = 8'd1;
+        dut.r_chr[17'h00010] = 8'h80;
+        dut.r_chr[17'h00011] = 8'hC0;
+        dut.r_palette[0] = 6'h20;
+        dut.r_oam[0] = 8'hFF;
+        dut.r_oam[1] = 8'h00;
+        dut.r_oam[2] = 8'h00;
+        dut.r_oam[3] = 8'h00;
+        dot = 9'd1;
+        scanline = 9'd0;
+        visible = 1'b1;
+        ppu_tick = 1'b1;
+        #1;
+        check(pixel_valid && pixel_x == 0 && pixel_y == 0,
+              "native raster emits pixel zero");
+        check(pixel_rgb == 24'hFFFFFF, "CHR and palette produce native RGB");
+
+          dut.r_chr[17'h00000] = 8'h80;
+          dut.r_chr[17'h00008] = 8'h00;
+          dut.r_palette[17] = 6'h21;
+          dut.r_oam[0] = 8'h00;
+          dut.r_oam[1] = 8'h00;
+          dut.r_oam[2] = 8'h00;
+          dut.r_oam[3] = 8'h00;
+          ppu_mask = 8'h18;
+          scanline = 9'd1;
+          dot = 9'd1;
+          #1;
+        check(pixel_rgb == 24'h3FBFFF && sprite0_hit,
+              "native sprite pixel and sprite-0 hit compose correctly");
+
+        $display("PASS: nes_2c02_background native raster checks");
+        $finish;
+    end
+endmodule
+`default_nettype wire

@@ -276,7 +276,7 @@ module nes_ppu_timing_tb;
         dut.r_chr[13'h0018] = 8'b11100000;
 
         // MMC1 CHR 4 KB mode: bank 1 must select the second 4 KB region.
-        ppu_ctrl = 8'h00;
+        ppu_ctrl = 8'h10;
         dut.r_chr[17'h02010] = 8'b00011111;
         ppu_scroll_x = 8'h00;
         ppu_scroll_y = 8'h00;
@@ -288,6 +288,8 @@ module nes_ppu_timing_tb;
         if (dut.w_bg_pattern_low !== 8'b00011111)
             $fatal(1, "FAIL [T8: MMC1 CHR bank 1 pixel fetch] got=%02h exp=1f",
                    dut.w_bg_pattern_low);
+        ppu_ctrl = 8'h00;
+        cart_mapper1_active = 1'b0;
 
         // Scroll to position (0,0) with no fine offset for reference check
         ppu_scroll_x = 8'h00;  // coarse_x=0, fine_x=0
