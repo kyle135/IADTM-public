@@ -554,17 +554,18 @@ against 17 hand-computed directed cases with an Icarus Verilog testbench
 (not yet checked in). The top-level smoke now executes register-form shifts and
 rotates with immediate and Dn-sourced counts, size-qualified Dn writeback, ASL
 overflow reporting, ROXL through-X behavior, zero-count X preservation, and X
-preservation for plain ROL/ROR. It also executes the dynamic Dn-direct
-BTST/BCHG/BCLR/BSET forms, with modulo-32 bit selection, Z-only CCR updates, and
-BTST writeback suppression, plus Dn-direct Scc forms that write `0xff`/`0x00` to
-the low byte without changing CCR and Dn-direct TAS forms that set bit 7 after
-testing the original byte while preserving X. `hdl/mot_68000_bit_unit.sv` implements
+preservation for plain ROL/ROR. It also executes the static extension-word and
+dynamic Dn-direct BTST/BCHG/BCLR/BSET forms when the destination is Dn, with
+modulo-32 bit selection, Z-only CCR updates, and BTST writeback suppression, plus
+Dn-direct Scc forms that write `0xff`/`0x00` to the low byte without changing CCR
+and Dn-direct TAS forms that set bit 7 after testing the original byte while
+preserving X. `hdl/mot_68000_bit_unit.sv` implements
 BTST/BCHG/BCLR/BSET (with the modulo-32-vs-modulo-8 bit-number
 reduction) and TAS, verified against 8 hand-computed directed cases with
 an Icarus Verilog testbench (not yet checked in). Every leaf datapath
 this gate needs now exists (Scc reuses Gate 7's condition unit); still
-needed are memory-form shift/rotate execution plus static/memory bit forms and
-memory-destination Scc/TAS instruction sequencing.
+needed are memory-form shift/rotate execution plus memory-destination bit,
+Scc, and TAS instruction sequencing.
 
 Define Gate 7 as the program-control gate: conditional and unconditional
 branches (Bcc/BRA/BSR with byte and word displacements), JMP/JSR, RTS/RTR, the

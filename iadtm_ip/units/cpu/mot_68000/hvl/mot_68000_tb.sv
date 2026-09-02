@@ -753,6 +753,45 @@ module mot_68000_tb;
         if (dut.u_status_register.o_ccr !== 8'h1B) $fatal(1, "BCLR D1,D0 CCR mismatch. Got %02h", dut.u_status_register.o_ccr);
 
         //-------------------------------------------------------------------------------
+        // Static Dn-direct bit operations take their bit number from the extension word.
+        ext1 = 16'h0001;
+        fetch_word_pulse(16'h7000); // MOVEQ #0,D0
+        fetch_word_pulse(16'h4E71); // NOP
+        #1;
+        fetch_word_pulse(16'h7A1B); // MOVEQ #0x1b,D5 -> X,N,V,C set, Z clear
+        fetch_word_pulse(16'h4E71); // NOP
+        #1;
+        fetch_word_pulse(16'h44C5); // MOVE D5,CCR
+        fetch_word_pulse(16'h4E71); // NOP
+        #1;
+        fetch_word_pulse(16'h08C0); // BSET #1,D0: original bit 1 is zero
+        fetch_word_pulse(16'h4E71); // NOP
+        #1;
+        if (dut.u_register_file.o_d[0] !== 32'h0000_0002) $fatal(1, "BSET #1,D0 result mismatch. Got %08h", dut.u_register_file.o_d[0]);
+        if (dut.u_status_register.o_ccr !== 8'h1F) $fatal(1, "BSET #1,D0 CCR mismatch. Got %02h", dut.u_status_register.o_ccr);
+
+        fetch_word_pulse(16'h0840); // BCHG #1,D0: original bit 1 is one
+        fetch_word_pulse(16'h4E71); // NOP
+        #1;
+        if (dut.u_register_file.o_d[0] !== 32'h0000_0000) $fatal(1, "BCHG #1,D0 result mismatch. Got %08h", dut.u_register_file.o_d[0]);
+        if (dut.u_status_register.o_ccr !== 8'h1B) $fatal(1, "BCHG #1,D0 CCR mismatch. Got %02h", dut.u_status_register.o_ccr);
+
+        fetch_word_pulse(16'h0800); // BTST #1,D0: original bit 1 is zero, no writeback
+        fetch_word_pulse(16'h4E71); // NOP
+        #1;
+        if (dut.u_register_file.o_d[0] !== 32'h0000_0000) $fatal(1, "BTST #1,D0 wrote back unexpectedly. Got %08h", dut.u_register_file.o_d[0]);
+        if (dut.u_status_register.o_ccr !== 8'h1F) $fatal(1, "BTST #1,D0 CCR mismatch. Got %02h", dut.u_status_register.o_ccr);
+
+        fetch_word_pulse(16'h08C0); // BSET #1,D0: set bit 1 again
+        fetch_word_pulse(16'h4E71); // NOP
+        #1;
+        fetch_word_pulse(16'h0880); // BCLR #1,D0: original bit 1 is one
+        fetch_word_pulse(16'h4E71); // NOP
+        #1;
+        if (dut.u_register_file.o_d[0] !== 32'h0000_0000) $fatal(1, "BCLR #1,D0 result mismatch. Got %08h", dut.u_register_file.o_d[0]);
+        if (dut.u_status_register.o_ccr !== 8'h1B) $fatal(1, "BCLR #1,D0 CCR mismatch. Got %02h", dut.u_status_register.o_ccr);
+        ext1 = 16'h0000;
+
         // Scc Dn writes 0xff or 0x00 into the low byte and leaves CCR untouched.
         //-------------------------------------------------------------------------------
         fetch_word_pulse(16'h70FF); // MOVEQ #-1,D0, gives visible upper lanes

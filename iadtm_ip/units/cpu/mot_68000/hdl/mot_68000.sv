@@ -409,8 +409,7 @@ module mot_68000
     // Register-form shifts/rotates operate on Dn; the memory form waits for the bus.
     assign w_exec_shift_d = i_fetch_en && !w_fetch_latched && !w_dec_shift_mem &&
                             (w_dec_is_as || w_dec_is_ls || w_dec_is_rox || w_dec_is_ro);
-    assign w_exec_bit_d   = i_fetch_en && !w_fetch_latched && w_dec_bit_dynamic &&
-                            (w_dec_ea_mode == 3'b000) &&
+    assign w_exec_bit_d   = i_fetch_en && !w_fetch_latched && (w_dec_ea_mode == 3'b000) &&
                             (w_dec_is_btst || w_dec_is_bchg || w_dec_is_bclr || w_dec_is_bset);
     assign w_exec_scc_d   = i_fetch_en && !w_fetch_latched && w_dec_is_scc &&
                             (w_dec_ea_mode == 3'b000);
@@ -591,7 +590,7 @@ module mot_68000
                          : w_dec_is_bchg ? 3'b001
                          : w_dec_is_bclr ? 3'b010
                          : w_dec_is_bset ? 3'b011 : 3'b000;
-    assign w_bit_num     = w_sel_d_reg9[4:0];
+    assign w_bit_num     = w_dec_bit_dynamic ? w_sel_d_reg9[4:0] : i_ext1[4:0];
     assign w_tas_wdata   = {w_sel_d_ea[31:8], w_bit_result[7:0]};
     assign w_scc_wdata   = {w_sel_d_ea[31:8], {8{w_cond_true}}};
 
