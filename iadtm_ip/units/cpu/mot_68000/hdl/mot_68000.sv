@@ -99,6 +99,7 @@ module mot_68000
     logic        w_exec_subx_d;                 // Retire SUBX Dy,Dx at a fetch boundary
     logic        w_exec_negx_d;                 // Retire NEGX Dn at a fetch boundary
     logic        w_exec_ext_d;                  // Retire EXT.W/EXT.L Dn at a fetch boundary
+    logic        w_exec_shift_d;                // Retire register-form shift/rotate Dn
     logic [31:0] w_alu_an_src;                  // ADDA/SUBA/CMPA source, sign-extended
     logic [31:0] w_ext_value;                   // EXT sign-extended operand
     logic        w_alu_writes_reg;              // ALU op has a register destination
@@ -295,6 +296,9 @@ module mot_68000
     // Shift/rotate outputs (Gate 6) -- not yet consumed by any control/datapath
     // sub-module, so they are sunk below alongside the skeleton's other unused nets.
     logic [31:0] w_shift_result;                // Result
+    logic [31:0] w_shift_wdata;                 // Size-merged shift writeback value for Dn
+    logic [ 5:0] w_shift_count;                 // Register-form shift/rotate count
+    logic [ 1:0] w_shift_op;                    // Shift/rotate operation select
     logic        w_shift_n;                     // N flag
     logic        w_shift_z;                     // Z flag
     logic        w_shift_v;                     // V flag
@@ -393,6 +397,10 @@ module mot_68000
 
     // EXT is always Dn-direct; opmode[0] picks byte->word or word->long.
     assign w_exec_ext_d = i_fetch_en && !w_fetch_latched && w_dec_is_ext;
+
+    // Register-form shifts/rotates operate on Dn; the memory form waits for the bus.
+    assign w_exec_shift_d = i_fetch_en && !w_fetch_latched && !w_dec_shift_mem &&
+                            (w_dec_is_as || w_dec_is_ls || w_dec_is_rox || w_dec_is_ro);
 
     assign w_ext_value = w_dec_opmode[0] ? {{16{w_sel_d_ea[15]}}, w_sel_d_ea[15:0]}
                                          : {{24{w_sel_d_ea[ 7]}}, w_sel_d_ea[ 7:0]};
@@ -554,6 +562,15 @@ module mot_68000
                        : (w_alu_size == 2'b01) ? {w_alu_a[31:16], w_alu_result[15:0]}
                                                  : w_alu_result;
 
+    assign w_shift_op    = w_dec_is_ls  ? 2'b01
+                         : w_dec_is_rox ? 2'b10
+                         : w_dec_is_ro  ? 2'b11 : 2'b00;
+    assign w_shift_count = w_dec_shift_ir ? w_sel_d_reg9[5:0]
+                         : (w_dec_reg9 == 3'b000) ? 6'd8 : {3'b000, w_dec_reg9};
+    assign w_shift_wdata = (w_dec_opmode[1:0] == 2'b00) ? {w_sel_d_ea[31:8], w_shift_result[7:0]}
+                         : (w_dec_opmode[1:0] == 2'b01) ? {w_sel_d_ea[31:16], w_shift_result[15:0]}
+                                                           : w_shift_result;
+
     always_comb begin : RF_WRITE_PORT_A
         w_rf_wr_d   = 8'h00;
         w_rf_wr_a   = 7'h00;
@@ -601,6 +618,10 @@ module mot_68000
         else if (w_exec_negx_d || w_exec_ext_d) begin
             w_rf_wr_d  = 8'b0000_0001 << w_dec_ea_reg;
             w_rf_wdata = w_alu_wdata;
+        end
+        else if (w_exec_shift_d) begin
+            w_rf_wr_d  = 8'b0000_0001 << w_dec_ea_reg;
+            w_rf_wdata = w_shift_wdata;
         end
         else if (w_exec_move_reg || w_exec_movea_reg) begin
             w_rf_wdata = w_exec_movea_reg ? w_movea_wdata : w_move_reg_wdata;
@@ -658,6 +679,7 @@ module mot_68000
                         w_exec_clr_d || w_exec_neg_d || w_exec_not_d || w_exec_tst_d ||
                         w_exec_alu_dn || w_exec_eor_dn ||
                         w_exec_addx_d || w_exec_subx_d || w_exec_negx_d || w_exec_ext_d ||
+                        w_exec_shift_d ||
                         (w_exec_alu_an && w_dec_is_cmpa) ||
                         w_exec_move_reg || w_exec_move_to_ccr;
 
@@ -672,6 +694,9 @@ module mot_68000
             w_ccr_wdata = {3'b000, w_alu_affects_x ? w_alu_x : w_sr_x,
                            w_alu_n, w_alu_sticky_z ? (w_alu_z && w_sr_z) : w_alu_z,
                            w_alu_v, w_alu_c};
+        else if (w_exec_shift_d)
+            w_ccr_wdata = {3'b000, w_dec_is_ro ? w_sr_x : w_shift_x,
+                           w_shift_n, w_shift_z, w_shift_v, w_shift_c};
         else if (w_exec_swap)
             w_ccr_wdata = {3'b000, w_sr_x, w_move_swap_result[31],
                            (w_move_swap_result == '0), w_move_v, w_move_c};
@@ -1124,12 +1149,12 @@ module mot_68000
     (   //----------------------------------------------//-------------------------------
         // Inputs (tied off: no control unit yet)       // Size & Descriptions
         //----------------------------------------------//-------------------------------
-        .i_op               ( 2'b00                  ), // [2] TODO: control-unit op select
-        .i_dir              ( 1'b1                   ), // [1] TODO: control-unit direction
-        .i_size             ( 2'b01                  ), // [2] TODO: per-instruction size
-        .i_data             ( 32'h0000_0000          ), // [32] Source value
-        .i_count            ( 6'h00                  ), // [6] Shift/rotate count
-        .i_x_in             ( 1'b0                   ), // [1] Extend flag in
+        .i_op               ( w_shift_op             ), // [2] Operation select
+        .i_dir              ( w_dec_opmode[2]        ), // [1] 0=right, 1=left
+        .i_size             ( w_dec_opmode[1:0]      ), // [2] Register-form size
+        .i_data             ( w_sel_d_ea             ), // [32] Source value
+        .i_count            ( w_shift_count          ), // [6] Shift/rotate count
+        .i_x_in             ( w_sr_x                 ), // [1] Extend flag in
         //----------------------------------------------//-------------------------------
         // Outputs                                      // Size & Descriptions
         //----------------------------------------------//-------------------------------
