@@ -53,12 +53,12 @@ def main() -> int:
     mapper = (flags6 >> 4) | (flags7 & 0xF0)
     has_trainer = bool(flags6 & 0x04)
 
-    if mapper not in (0, 2):
-        raise SystemExit(f"Only mapper 0 (NROM) and mapper 2 (UxROM) are supported today, got mapper {mapper}")
+    if mapper not in (0, 1, 2):
+        raise SystemExit(f"Only mapper 0 (NROM), 1 (MMC1), and 2 (UxROM) are supported today, got mapper {mapper}")
     if mapper == 0 and prg_banks not in (1, 2):
         raise SystemExit(f"Mapper 0 supports 16KB/32KB PRG, got {prg_banks * 16}KB")
-    if mapper == 2 and prg_banks not in (2, 4, 8, 16):
-        raise SystemExit(f"Mapper 2 supports 32KB/64KB/128KB/256KB PRG, got {prg_banks * 16}KB")
+    if mapper in (1, 2) and prg_banks not in (2, 4, 8, 16, 32):
+        raise SystemExit(f"Mapper {mapper} supports 32KB through 512KB PRG in powers of two, got {prg_banks * 16}KB")
 
     prg_start = 16 + (512 if has_trainer else 0)
     prg_end = prg_start + prg_banks * PRG_BANK_SIZE
@@ -68,7 +68,7 @@ def main() -> int:
 
     prg_raw = bytearray(data[prg_start:prg_end])
     chr_start = prg_end
-    chr_end = chr_start + min(chr_banks, 1) * CHR_BANK_SIZE
+    chr_end = chr_start + chr_banks * CHR_BANK_SIZE
     if len(data) < chr_end:
         raise SystemExit("ROM file is truncated")
     chr_raw = bytes(data[chr_start:chr_end]) if chr_banks else b""
@@ -113,7 +113,7 @@ def main() -> int:
     else:
         raw_prg = bytes(prg_raw)
         prg_image_banks = prg_banks
-        fixed_bank_note = f"Mapper 2 fixed bank: {prg_banks - 1}"
+        fixed_bank_note = f"Mapper {mapper} fixed bank: {prg_banks - 1}"
 
     args.output.parent.mkdir(parents=True, exist_ok=True)
 
@@ -130,6 +130,7 @@ def main() -> int:
         f"`define NES_CART_MAPPER_NUM {mapper}",
         f"`define NES_CART_PRG_BANKS {prg_image_banks}",
         f"`define NES_CART_PRG_ADDR_WIDTH {prg_addr_width(prg_image_banks)}",
+        f"`define NES_CART_CHR_BANKS {max(chr_banks, 1)}",
         f'`define NES_CART_PRG_INIT_FILE "{prg_hex_output.resolve().as_posix()}"',
     ]
     args.output.write_text("\n".join(cart_lines) + "\n", encoding="ascii")
@@ -152,7 +153,7 @@ def main() -> int:
         chr_init_lines.append(f"// Source ROM: {args.input_nes.name}")
         chr_init_lines.append("    begin")
         for addr, byte in enumerate(chr_raw):
-            chr_init_lines.append(f"        r_chr[13'h{addr:04X}] = 8'h{byte:02X};")
+            chr_init_lines.append(f"        r_chr[16'h{addr:04X}] = 8'h{byte:02X};")
         chr_init_lines.append("    end")
     else:
         chr_lines.append("`define NES_CHR_ROM_INIT_FILE \"nes_chr_rom_init.svh\"")
@@ -178,6 +179,7 @@ def main() -> int:
         f"four_screen_vram={int(bool(flags6 & 0x08))}",
         f"prg_image_bytes={len(raw_prg)}",
         f"chr_image_bytes={len(chr_raw)}",
+        f"chr_storage_banks={max(chr_banks, 1)}",
         f"prg_sha256={hashlib.sha256(raw_prg).hexdigest()}",
         f"chr_sha256={hashlib.sha256(chr_raw).hexdigest()}",
         f"nmi_vector=0x{nmi_vector:04X}",

@@ -68,8 +68,12 @@ cycle-accurate NES core.
   status low bits, OAMDATA read/write behavior, and NMI policy.
 - NES/Ricoh 2A03 decimal behavior: the D flag remains software-visible, but
   ADC/SBC run in binary mode instead of MOS 6502 BCD mode.
-- Mapper 0 (NROM) and mapper 2 (UxROM) PRG handling, including switchable
-  mapper-2 `$8000-$BFFF` banking and fixed upper-bank vectors.
+- Mapper 0 (NROM), mapper 1 (MMC1), and mapper 2 (UxROM) PRG handling,
+  including MMC1 serial register writes, its four PRG banking modes,
+  switchable mapper-2 `$8000-$BFFF` banking, and fixed upper-bank vectors.
+- MMC1 CHR bank and mirroring state is routed through the cartridge, CPU-map,
+  and renderer boundaries; background, sprite, and CPU pattern-table accesses
+  preserve the expanded CHR bank address.
 - CHR ROM write protection versus CHR RAM mutability from generated cartridge
   metadata.
 - Deterministic ROM conversion and simulation flows for smoke, video, and demo
@@ -99,8 +103,8 @@ cycle-accurate NES core.
 
 - Cycle-exact secondary-OAM evaluation and remaining PPU edge quirks.
 - Cycle-exact APU behavior beyond the implemented frame and DMC IRQ paths.
-- Broader mapper support beyond NROM/UxROM, mirroring control, persistent save
-  RAM flows, and mapper IRQs.
+- MMC1 CHR banking/mirroring integration, broader mapper support beyond
+  NROM/MMC1/UxROM, persistent save RAM flows, and mapper IRQs.
 - Broader compatibility across public tests and known games.
 
 ## NES Work Spec
@@ -115,7 +119,7 @@ boundaries in the order they should be tackled.
 | Background rendering | The VGA bridge now uses CHR-backed nametable, attribute, pattern, and palette fetch for tile output. | Extend the renderer toward fuller NES PPU behavior, including broader sprite integration and tighter timing. | color_tiles and bounce-style demos render through the real background path. |
 | Sprite rendering | CHR-backed 8x8/8x16 sprites, transparency, flips, OAM priority, background priority, sprite-0 hit, and the eight-sprite scanline limit are implemented. | Continue toward cycle-level secondary-OAM evaluation quirks. | Directed Level K checks cover pattern selection, priority, hit, and overflow behavior. |
 | Audio | Frame-sequenced channels, DMC sample-memory fetch, frame IRQ, and persistent DMC IRQ behavior are implemented. | Continue toward exact APU edge timing. | Directed Level L-N checks cover channel clocks, fetched DMC bytes, CPU stalls, IRQ status/clearing, and audible output. |
-| Cartridge support | Current support includes mapper-0 PRG handling, mapper-2 UxROM PRG bank switching, 8 KB CPU-visible PRG RAM at `$6000-$7FFF`, and CHR ROM versus CHR RAM write policy from the generated cart header. | Extend support to additional mappers, mirroring control, persistent save RAM, and mapper IRQ behavior. | Mapper 0 and mapper 2 ROMs can be represented and validated; broader mapper families have directed checks before compatibility claims. |
+| Cartridge support | Current support includes mapper-0 NROM PRG handling, mapper-1 MMC1 serial PRG/CHR banking and mirroring state, mapper-2 UxROM PRG bank switching, 8 KB CPU-visible PRG RAM at `$6000-$7FFF`, and CHR ROM versus CHR RAM write policy from the generated cart header. | Validate MMC1 banked pixels against multi-bank ROM fixtures, then extend support to additional mappers, persistent save RAM, and mapper IRQ behavior. | Mapper 0, mapper 1, and mapper 2 PRG paths have directed checks; MMC1 CHR/mirroring state reaches renderer address paths; broader mapper families have directed checks before compatibility claims. |
 | Timing / quirks | Loopy-style PPU scrolling, OAM and DMC DMA arbitration, CPU stalls, open-bus retention, independent PPU NMI/APU IRQ routing, interrupt clear semantics, and an independently validated NTSC 2C02 raster schedule are implemented. | Integrate the 2C02 dot/scanline owner with the pixel pipeline and complete remaining cycle-level sprite and bus quirks. | Directed Level J, M, and N checks pass, the raster schedule matches 341x262 NTSC timing including odd-frame skip, and later rendering checks use the same dot state. |
 | Compatibility | Three source-built demos and the self-authored public-domain NROM pass reset-vector, PC-progress, and VGA-liveness checks; optional external NROMs use the same gate. | Add licensed public test ROMs and known-game bring-up. | A growing set of public test ROMs and games runs reproducibly. |
 
@@ -166,7 +170,7 @@ fits on any specific FPGA.
   hardware sprite-overflow bug, sprite-0-hit edge windows, OAM read/write and
   decay behavior, exact palette/open-bus behavior, grayscale/emphasis output,
   and left-edge clipping details.
-3. Expand cartridge support beyond NROM/UxROM: MMC1, CNROM, MMC3, AxROM, and
+3. Expand cartridge support beyond NROM/MMC1/UxROM: CNROM, MMC3, AxROM, and
   other target mappers; add mapper IRQs, bank registers, bus conflicts where
   applicable, mirroring modes including four-screen, trainer handling, and
   persistent save-RAM tooling.
@@ -323,7 +327,7 @@ Implemented in `nes_cpu_map.sv`:
 | `0x4016` | Joypad 1 serial read |
 | `0x4017` | Joypad 2 serial read |
 | `0x6000-0x7FFF` | Cartridge PRG RAM |
-| `0x8000-0xFFFF` | Cartridge PRG ROM through mapper 0 or mapper 2 |
+| `0x8000-0xFFFF` | Cartridge PRG ROM through mapper 0, mapper 1, or mapper 2 |
 
 ## NES ROM Compilation
 
@@ -672,12 +676,14 @@ full optimization and resource reporting.
   proven; current fitted utilization and timing closure remain unverified.
 
 **Not yet production-accurate NES behavior:**
-- `hdl/nes_vga_bg_test.sv` now models Level J scroll timing and fine-X tile
-  selection, but remains a bring-up-oriented renderer rather than a fully
-  cycle-accurate PPU background/sprite pipeline.
+- `hdl/nes_vga_bg_test.sv` now models Level J scroll timing, fine-X tile
+  selection, and mapper-controlled CHR address paths, but remains a
+  bring-up-oriented renderer rather than a fully cycle-accurate PPU
+  background/sprite pipeline.
 - Sprite, frame-sequenced audio, OAM DMA, DMC memory fetch, and minimal open-bus
-  paths now exist, but exact secondary-OAM timing, mapper breadth beyond mapper
-  0/2, and cycle-level bus quirks still need work.
+  paths now exist, but exact secondary-OAM timing, multi-bank MMC1 pixel
+  fixture validation, mapper breadth beyond mapper 0/1/2, and cycle-level bus
+  quirks still need work.
 - Compatibility is repeatable across the repository NROM suite and mapper-2 is
   directed-test covered, but public test ROM and known-game coverage is still
   not broad enough to treat the core as a production-accurate NES implementation.
@@ -688,8 +694,9 @@ full optimization and resource reporting.
   semantics, staged renderer/audio bring-up, and a reproducible ROM/simulation
   flow.
 - Missing before "production accurate": exact PPU timing, full sprite fidelity,
-  hardware-accurate APU behavior, broader cartridge behavior beyond mapper 0/2,
-  and compatibility validation on public NES software tests.
+  hardware-accurate APU behavior, broader cartridge behavior beyond mapper 0/1/2,
+  multi-bank MMC1 pixel validation, and compatibility validation on public NES
+  software tests.
 
 ## Revision History
 
@@ -715,3 +722,5 @@ full optimization and resource reporting.
 | 2026-08-01 | 1bddaea7 | Parity/Verification | Completed Level P with a source-derived golden fetch trace and six-million-clock CPU activity, RAM side-effect, and VGA-liveness checks. |
 | 2026-09-01 | *pending* | NES Accuracy/Verification | Added 2A03 decimal-disable behavior, PRG RAM, PPUSTATUS sprite/open-bus bits, corrected OAMDATA read semantics, CHR ROM/RAM write policy, mapper-2 UxROM PRG banking, and directed checks for the new behavior. |
 | 2026-09-02 | *pending* | 2C02 Timing/Verification | Added an independently validated NTSC raster timing owner with 341-dot scanlines, 262-line frames, dot-accurate vblank edges, visible pixels at dots 1-256, background-fetch windows at dots 1-256 and 321-336, and odd-frame dot skipping. |
+| 2026-09-02 | *pending* | MMC1/Verification | Added mapper-1 MMC1 serial register handling, four PRG banking modes, ROM-converter acceptance, cartridge selection, and directed serial/PRG banking checks. |
+| 2026-09-02 | *pending* | MMC1 CHR/Integration | Preserved multi-bank CHR data, routed MMC1 CHR and mirroring state through the CPU/cartridge/top-level path, and applied banked addressing to background, prefetch, sprite, and CPU pattern-table accesses. |

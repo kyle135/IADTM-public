@@ -65,7 +65,12 @@ module nes_cpu_map
     // Audio Processing Unit (APU) Register Bank    // Descriptions
     //----------------------------------------------//-----------------------------------
     output logic       o_apu_beep,                  // APU beep output
-    output logic [7:0] o_apu_level                  // APU audio level output
+    output logic [7:0] o_apu_level,                 // APU audio level output
+    output logic [4:0] o_cart_chr_bank0,
+    output logic [4:0] o_cart_chr_bank1,
+    output logic [1:0] o_cart_mirror_mode,
+    output logic       o_cart_mapper1_active,
+    output logic       o_cart_chr_4k_mode
 );
 
     //-----------------------------------------------------------------------------------
@@ -76,6 +81,11 @@ module nes_cpu_map
     logic [ 7:0] r_open_bus;                        // Open bus value (last CPU write or read)
     logic [ 7:0] r_prg_rdat;                        // Cartridge PRG read data bus
     logic        w_cart_sel;                         // Cartridge claims current bus address
+    logic [ 4:0] w_cart_chr_bank0;
+    logic [ 4:0] w_cart_chr_bank1;
+    logic [ 1:0] w_cart_mirror_mode;
+    logic        w_cart_mapper1_active;
+    logic        w_cart_chr_4k_mode;
     logic [10:0] r_ram_adr_q;                       // Registered RAM address for synchronous read access
     logic [15:0] w_bus_adr;                         // CPU bus address after DMA overrides
     logic [ 7:0] w_bus_rdat;                        // CPU bus read data after DMA overrides
@@ -118,6 +128,12 @@ module nes_cpu_map
     logic        w_ppu_oam_wr;                      // PPU OAM write strobe (1=write, 0=idle)
     logic [ 7:0] w_ppu_oam_adr;                     // PPU OAM address (0-255)
     logic [ 7:0] w_ppu_oam_dat;                     // PPU OAM data (from CPU or DMA)
+
+    assign o_cart_chr_bank0 = w_cart_chr_bank0;
+    assign o_cart_chr_bank1 = w_cart_chr_bank1;
+    assign o_cart_mirror_mode = w_cart_mirror_mode;
+    assign o_cart_mapper1_active = w_cart_mapper1_active;
+    assign o_cart_chr_4k_mode = w_cart_chr_4k_mode;
 
     //-----------------------------------------------------------------------------------
     // Continuous Assignments and Combinational Logic
@@ -223,7 +239,12 @@ module nes_cpu_map
         .i_cpu_wr          ( w_cpu_wr             ), // [ 1] CPU write strobe
         .i_cpu_wdat        ( i_cpu_wdat           ), // [ 8] CPU write data bus
         .o_cpu_rdat        ( r_prg_rdat           ), // [ 8] Cartridge read data bus
-        .o_cpu_sel         ( w_cart_sel           ));// [ 1] Cart owns PRG RAM/ROM read data
+        .o_cpu_sel         ( w_cart_sel           ), // [ 1] Cart owns PRG RAM/ROM read data
+        .o_chr_bank0       ( w_cart_chr_bank0     ),
+        .o_chr_bank1       ( w_cart_chr_bank1     ),
+        .o_mirror_mode     ( w_cart_mirror_mode   ),
+        .o_mapper1_active  ( w_cart_mapper1_active),
+        .o_chr_4k_mode     ( w_cart_chr_4k_mode   ));
 
     // Dedicated CPU RAM module handles internal RAM storage and read/write operations.
     nes_cpu_ram u_cpu_ram

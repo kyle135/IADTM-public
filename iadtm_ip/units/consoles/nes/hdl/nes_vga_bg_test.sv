@@ -10,6 +10,11 @@
 //---------------------------------------------------------------------------------------
 `default_nettype none
 `include "nes_chr_rom_data.svh"
+`ifdef NES_CART_CHR_BANKS
+localparam integer NES_CHR_STORAGE_BANKS = `NES_CART_CHR_BANKS;
+`else
+localparam integer NES_CHR_STORAGE_BANKS = 1;
+`endif
 module nes_vga_bg_test
 (   //--------------------------------------//-------------------------------------------
     // Global signals                       // Descriptions
@@ -21,6 +26,11 @@ module nes_vga_bg_test
     //--------------------------------------//-------------------------------------------
     input  wire [7:0]  i_ppu_ctrl,          // PPU control register (0x2000)
     input  wire [7:0]  i_ppu_mask,          // PPU mask register (0x2001)
+    input wire [4:0]  i_cart_chr_bank0,
+    input wire [4:0]  i_cart_chr_bank1,
+    input wire [1:0]  i_cart_mirror_mode,
+    input wire        i_cart_mapper1_active,
+    input wire        i_cart_chr_4k_mode,
     input  wire [7:0]  i_oam_adr,           // OAM address register (0x2003)
     input  wire [7:0]  i_oam_dat,           // OAM data bus (0x2004)
     input  wire [7:0]  i_ppu_scroll_x,      // PPU scroll X register (0x2005)
@@ -113,7 +123,7 @@ module nes_vga_bg_test
     reg  [ 7:0] r_nametable [0:2047];               // Nametable RAM (2KB, matches real PPU VRAM;
                                                      // mirroring is resolved on every access path
                                                      // via f_nt_page, not by over-allocating storage)
-    reg  [ 7:0] r_chr [0:8191];                     // Character ROM (8KB)
+    reg  [ 7:0] r_chr [0:(NES_CHR_STORAGE_BANKS * 8192) - 1]; // Character ROM/RAM
     reg  [ 7:0] r_oam [0:255];                      // OAM RAM (256 bytes)
     // Video timing signals                         //-----------------------------------
     wire         w_visible;                         // Visible area (active high)
@@ -137,8 +147,8 @@ module nes_vga_bg_test
     wire         w_v_nt_page_nxt;                   // Next resolved physical nametable page (0..1)
     wire  [10:0] w_v_nt_idx_nxt;                    // Next nametable index (0..2047)
     wire  [ 7:0] w_nt_tile_nxt;                     // Next nametable tile value (0..255)
-    wire  [13:0] w_pat_adr0_nxt;                    // Next pattern table address for low byte (0..16383)
-    wire  [13:0] w_pat_adr1_nxt;                    // Next pattern table address for high byte (0..16383)
+    wire  [16:0] w_pat_adr0_nxt;                    // Next pattern table address for low byte
+    wire  [16:0] w_pat_adr1_nxt;                    // Next pattern table address for high byte
     wire  [ 7:0] w_pat_lo_nxt;                      // Next pattern table low byte (0..255)
     wire  [ 7:0] w_pat_hi_nxt;                      // Next pattern table high byte (0..255)
     wire  [ 3:0] w_fine_x_sel;                      // Fine X pixel select (0..7)
@@ -167,9 +177,9 @@ module nes_vga_bg_test
     wire         w_bg_nt_page;                      // Resolved physical nametable page for background rendering (0..1)
     wire  [ 7:0] w_bg_attr_byte;                    // Attribute table byte for background rendering (0..255)
     logic [1:0]  w_bg_attr_bits;                    // Attribute bits for background rendering (0..3)
-    wire  [13:0] w_bg_pattern_base;                 // Pattern table base address for background rendering (0..16383)
-    wire  [13:0] w_bg_pattern_adr0;                 // Pattern table address for low byte (0..16383)
-    wire  [13:0] w_bg_pattern_adr1;                 // Pattern table address for high byte (0..16383)
+    wire  [16:0] w_bg_pattern_base;                 // Pattern table base address for background rendering
+    wire  [16:0] w_bg_pattern_adr0;                 // Pattern table address for low byte
+    wire  [16:0] w_bg_pattern_adr1;                 // Pattern table address for high byte
     wire  [ 7:0] w_bg_pattern_low;                  // Pattern table low byte for background rendering (0..255)
     wire  [ 7:0] w_bg_pattern_high;                 // Pattern table high byte for background rendering (0..255)
     wire  [ 1:0] w_bg_pixel_bits;                   // Background pixel bits for rendering (0..3)
@@ -237,6 +247,21 @@ module nes_vga_bg_test
     // NES README's production-accuracy gaps); they fall back to the same resolution
     // horizontal mirroring uses so behavior stays deterministic.
     function automatic f_nt_page;
+        function automatic f_cart_nt_page;
+            input [1:0] i_raw;
+            begin
+                if (!i_cart_mapper1_active)
+                    f_cart_nt_page = f_nt_page(i_raw, `NES_CART_MIRROR_VERTICAL);
+                else begin
+                    case (i_cart_mirror_mode)
+                        2'b00: f_cart_nt_page = 1'b0;
+                        2'b01: f_cart_nt_page = 1'b1;
+                        2'b10: f_cart_nt_page = i_raw[0];
+                        default: f_cart_nt_page = i_raw[1];
+                    endcase
+                end
+            end
+        endfunction
         input [1:0] i_raw;
         input       i_mirror_vertical;
         begin
@@ -317,6 +342,37 @@ module nes_vga_bg_test
         end
     endfunction
 
+    // Apply PPUMASK grayscale and emphasis to the digital palette approximation.
+    // Grayscale masks the low two palette-index bits; emphasis attenuates the
+    // two non-emphasized channels as the 2C02 output matrix does.
+    function automatic [23:0] f_nes_rgb_masked;
+        input [5:0] i_idx;
+        input [7:0] i_mask;
+        reg [23:0] rgb;
+        reg [7:0] red;
+        reg [7:0] green;
+        reg [7:0] blue;
+        begin
+            rgb = f_nes_rgb(i_mask[0] ? {i_idx[5:2], 2'b00} : i_idx);
+            red = rgb[23:16];
+            green = rgb[15:8];
+            blue = rgb[7:0];
+            if (i_mask[5]) begin
+                green = (green * 10'd3) >> 2;
+                blue = (blue * 10'd3) >> 2;
+            end
+            if (i_mask[6]) begin
+                red = (red * 10'd3) >> 2;
+                blue = (blue * 10'd3) >> 2;
+            end
+            if (i_mask[7]) begin
+                red = (red * 10'd3) >> 2;
+                green = (green * 10'd3) >> 2;
+            end
+            f_nes_rgb_masked = {red, green, blue};
+        end
+    endfunction
+
     //-----------------------------------------------------------------------------------
     // Continuous Assignments and Combinational Logic
     //-----------------------------------------------------------------------------------
@@ -361,7 +417,7 @@ module nes_vga_bg_test
     // The nametable index is used to access the nametable data for rendering the 
     // background tiles, while the PPU nametable address is used by the PPU to fetch the
     // data.
-    assign w_ppu_nt_adr = {f_nt_page(w_ppu_adr[11:10], `NES_CART_MIRROR_VERTICAL), w_ppu_adr[9:0]};
+    assign w_ppu_nt_adr = {f_cart_nt_page(w_ppu_adr[11:10]), w_ppu_adr[9:0]};
     // The coarse X scroll is derived from the lower 5 bits of the temporary register, 
     // while the coarse Y scroll is derived from the upper 5 bits of the temporary 
     // register.
@@ -388,7 +444,7 @@ module nes_vga_bg_test
     // (upper 3 bits), and coarse X scroll (upper 3 bits). The attribute byte is fetched 
     // from the nametable using the attribute index.
     assign w_bg_fine_y = w_v_fine_y;
-    assign w_bg_nt_page = f_nt_page(w_v_nt_raw, `NES_CART_MIRROR_VERTICAL);
+    assign w_bg_nt_page = f_cart_nt_page(w_v_nt_raw);
     assign w_bg_nt_idx   = {w_bg_nt_page,  // Resolved physical nametable page (1 bit)
                             w_v_coarse_y,  // Coarse Y scroll (5 bits)
                             w_v_coarse_x}; // Coarse X scroll (5 bits)
@@ -404,14 +460,14 @@ module nes_vga_bg_test
     // (four-screen or vertical mirroring). The next nametable index is formed by
     // combining the next nametable page, coarse Y scroll, and next coarse X scroll.
     assign w_v_nt_raw_nxt   = {r_v_scanline[11], r_v_scanline[10] ^ w_v_cx_nxt_sum[5]};
-    assign w_v_nt_page_nxt  = f_nt_page(w_v_nt_raw_nxt, `NES_CART_MIRROR_VERTICAL);
+    assign w_v_nt_page_nxt  = f_cart_nt_page(w_v_nt_raw_nxt);
     assign w_v_nt_idx_nxt   = {w_v_nt_page_nxt, w_v_coarse_y, w_v_coarse_x_nxt};
     assign w_nt_tile_nxt    = r_nametable[w_v_nt_idx_nxt];
     // Pattern table address calculations for the next tile. 
-    assign w_pat_adr0_nxt  = w_bg_pattern_base + {w_nt_tile_nxt, 4'b0000} + {11'b0, w_v_fine_y};
-    assign w_pat_adr1_nxt  = w_pat_adr0_nxt + 14'd8;
-    assign w_pat_lo_nxt     = r_chr[w_pat_adr0_nxt[12:0]];
-    assign w_pat_hi_nxt     = r_chr[w_pat_adr1_nxt[12:0]];
+    assign w_pat_adr0_nxt  = w_bg_pattern_base + {w_nt_tile_nxt, 4'b0000} + {14'b0, w_v_fine_y};
+    assign w_pat_adr1_nxt  = w_pat_adr0_nxt + 17'd8;
+    assign w_pat_lo_nxt     = r_chr[w_pat_adr0_nxt];
+    assign w_pat_hi_nxt     = r_chr[w_pat_adr1_nxt];
     // Fine X pixel selection and pattern byte selection for background rendering.
     assign w_fine_x_sel    = {1'b0, w_nes_x[2:0]} + {1'b0, r_fine_x};
     assign w_use_nxt_tile = w_fine_x_sel[3];
@@ -419,18 +475,22 @@ module nes_vga_bg_test
     assign w_sel_lo        = w_use_nxt_tile ? w_pat_lo_nxt : w_bg_pattern_low;
     assign w_sel_hi        = w_use_nxt_tile ? w_pat_hi_nxt : w_bg_pattern_high;
     // Background pattern table base address selection based on PPU control register.
-    assign w_bg_pattern_base = i_ppu_ctrl[4] ? 14'h1000 : 14'h0000;
-    assign w_bg_pattern_adr0 = w_bg_pattern_base + {w_nt_tile, 4'b0000} + {11'b0, w_bg_fine_y};
-    assign w_bg_pattern_adr1 = w_bg_pattern_adr0 + 14'd8;
-    assign w_bg_pattern_low   = r_chr[w_bg_pattern_adr0[12:0]];
-    assign w_bg_pattern_high  = r_chr[w_bg_pattern_adr1[12:0]];
+    assign w_bg_pattern_base = i_cart_mapper1_active ?
+                                (i_cart_chr_4k_mode ?
+                                 (i_ppu_ctrl[4] ? {i_cart_chr_bank1, 12'b0} : {i_cart_chr_bank0, 12'b0}) :
+                                 {i_cart_chr_bank0[4:1], 13'b0}) :
+                                (i_ppu_ctrl[4] ? 17'h01000 : 17'h00000);
+    assign w_bg_pattern_adr0 = w_bg_pattern_base + {w_nt_tile, 4'b0000} + {14'b0, w_bg_fine_y};
+    assign w_bg_pattern_adr1 = w_bg_pattern_adr0 + 17'd8;
+    assign w_bg_pattern_low   = r_chr[w_bg_pattern_adr0];
+    assign w_bg_pattern_high  = r_chr[w_bg_pattern_adr1];
     // Background pixel bits and palette index calculations.
     assign w_bg_pixel_bits = {w_sel_hi[7 - w_bit_sel], w_sel_lo[7 - w_bit_sel]};
     assign w_bg_opaque = (w_bg_pixel_bits != 2'b00);
     assign w_bg_palette_idx = (w_bg_pixel_bits == 2'b00) ? 4'h0 : {w_bg_attr_bits, w_bg_pixel_bits};
     assign w_bg_palette_adr  = f_pal_adr({1'b0, w_bg_palette_idx});
     assign w_bg_palette_byte  = r_pal[w_bg_palette_adr];
-    assign w_bg_rgb24 = f_nes_rgb(w_bg_palette_byte[5:0]);
+    assign w_bg_rgb24 = f_nes_rgb_masked(w_bg_palette_byte[5:0], i_ppu_mask);
     assign w_bg_r8 = w_bg_rgb24[23:16];
     assign w_bg_g8 = w_bg_rgb24[15:8];
     assign w_bg_b8 = w_bg_rgb24[7:0];
@@ -633,7 +693,7 @@ module nes_vga_bg_test
                                              : w_sprite_is_spr0_chain[8];
     assign w_sprite_idx_chain[7]        = w_spr_opaque[7] ? 3'd7
                                              : w_sprite_idx_chain[8];
-    assign w_sprite_rgb_chain[7]        = w_spr_opaque[7] ? f_nes_rgb(w_spr_pal_byte[7][5:0])
+    assign w_sprite_rgb_chain[7]        = w_spr_opaque[7] ? f_nes_rgb_masked(w_spr_pal_byte[7][5:0], i_ppu_mask)
                                              : w_sprite_rgb_chain[8];
 
     assign w_sprite_visible_chain[6]    = w_spr_opaque[6] ? 1'b1
@@ -646,7 +706,7 @@ module nes_vga_bg_test
                                              : w_sprite_is_spr0_chain[7];
     assign w_sprite_idx_chain[6]        = w_spr_opaque[6] ? 3'd6
                                              : w_sprite_idx_chain[7];
-    assign w_sprite_rgb_chain[6]        = w_spr_opaque[6] ? f_nes_rgb(w_spr_pal_byte[6][5:0])
+    assign w_sprite_rgb_chain[6]        = w_spr_opaque[6] ? f_nes_rgb_masked(w_spr_pal_byte[6][5:0], i_ppu_mask)
                                              : w_sprite_rgb_chain[7];
 
     assign w_sprite_visible_chain[5]    = w_spr_opaque[5] ? 1'b1
@@ -659,7 +719,7 @@ module nes_vga_bg_test
                                              : w_sprite_is_spr0_chain[6];
     assign w_sprite_idx_chain[5]        = w_spr_opaque[5] ? 3'd5
                                              : w_sprite_idx_chain[6];
-    assign w_sprite_rgb_chain[5]        = w_spr_opaque[5] ? f_nes_rgb(w_spr_pal_byte[5][5:0])
+    assign w_sprite_rgb_chain[5]        = w_spr_opaque[5] ? f_nes_rgb_masked(w_spr_pal_byte[5][5:0], i_ppu_mask)
                                              : w_sprite_rgb_chain[6];
 
     assign w_sprite_visible_chain[4]    = w_spr_opaque[4] ? 1'b1
@@ -672,7 +732,7 @@ module nes_vga_bg_test
                                              : w_sprite_is_spr0_chain[5];
     assign w_sprite_idx_chain[4]        = w_spr_opaque[4] ? 3'd4
                                              : w_sprite_idx_chain[5];
-    assign w_sprite_rgb_chain[4]        = w_spr_opaque[4] ? f_nes_rgb(w_spr_pal_byte[4][5:0])
+    assign w_sprite_rgb_chain[4]        = w_spr_opaque[4] ? f_nes_rgb_masked(w_spr_pal_byte[4][5:0], i_ppu_mask)
                                              : w_sprite_rgb_chain[5];
 
     assign w_sprite_visible_chain[3]    = w_spr_opaque[3] ? 1'b1
@@ -685,7 +745,7 @@ module nes_vga_bg_test
                                              : w_sprite_is_spr0_chain[4];
     assign w_sprite_idx_chain[3]        = w_spr_opaque[3] ? 3'd3
                                              : w_sprite_idx_chain[4];
-    assign w_sprite_rgb_chain[3]        = w_spr_opaque[3] ? f_nes_rgb(w_spr_pal_byte[3][5:0])
+    assign w_sprite_rgb_chain[3]        = w_spr_opaque[3] ? f_nes_rgb_masked(w_spr_pal_byte[3][5:0], i_ppu_mask)
                                              : w_sprite_rgb_chain[4];
 
     assign w_sprite_visible_chain[2]    = w_spr_opaque[2] ? 1'b1
@@ -698,7 +758,7 @@ module nes_vga_bg_test
                                              : w_sprite_is_spr0_chain[3];
     assign w_sprite_idx_chain[2]        = w_spr_opaque[2] ? 3'd2
                                              : w_sprite_idx_chain[3];
-    assign w_sprite_rgb_chain[2]        = w_spr_opaque[2] ? f_nes_rgb(w_spr_pal_byte[2][5:0])
+    assign w_sprite_rgb_chain[2]        = w_spr_opaque[2] ? f_nes_rgb_masked(w_spr_pal_byte[2][5:0], i_ppu_mask)
                                              : w_sprite_rgb_chain[3];
 
     assign w_sprite_visible_chain[1]    = w_spr_opaque[1] ? 1'b1
@@ -711,7 +771,7 @@ module nes_vga_bg_test
                                              : w_sprite_is_spr0_chain[2];
     assign w_sprite_idx_chain[1]        = w_spr_opaque[1] ? 3'd1
                                              : w_sprite_idx_chain[2];
-    assign w_sprite_rgb_chain[1]        = w_spr_opaque[1] ? f_nes_rgb(w_spr_pal_byte[1][5:0])
+    assign w_sprite_rgb_chain[1]        = w_spr_opaque[1] ? f_nes_rgb_masked(w_spr_pal_byte[1][5:0], i_ppu_mask)
                                              : w_sprite_rgb_chain[2];
 
     assign w_sprite_visible_chain[0]    = w_spr_opaque[0] ? 1'b1
@@ -724,7 +784,7 @@ module nes_vga_bg_test
                                              : w_sprite_is_spr0_chain[1];
     assign w_sprite_idx_chain[0]        = w_spr_opaque[0] ? 3'd0
                                              : w_sprite_idx_chain[1];
-    assign w_sprite_rgb_chain[0]        = w_spr_opaque[0] ? f_nes_rgb(w_spr_pal_byte[0][5:0])
+    assign w_sprite_rgb_chain[0]        = w_spr_opaque[0] ? f_nes_rgb_masked(w_spr_pal_byte[0][5:0], i_ppu_mask)
                                              : w_sprite_rgb_chain[1];
 
 
@@ -789,21 +849,27 @@ module nes_vga_bg_test
         end else if (w_spr_fetch_act) begin
             logic [7:0]  fet_tile;
             logic [3:0]  fet_row;
-            logic [13:0] fet_adr;
+            logic [16:0] fet_adr;
 
             fet_tile = r_sec_tile[w_spr_fetch_slot];
             fet_row  = r_sec_row [w_spr_fetch_slot];
 
             if (i_ppu_ctrl[5])                                  // 8x16 sprite mode
-                fet_adr = {1'b0, fet_tile[0], fet_tile[7:1], fet_row[3], 4'b0000}
-                          + {11'b0, fet_row[2:0]};
+                fet_adr = i_cart_mapper1_active ?
+                          {fet_tile[0] ? i_cart_chr_bank1[4:1] : i_cart_chr_bank0[4:1],
+                           fet_tile[0], fet_tile[7:1], fet_row[3], 4'b0000} :
+                          {3'b000, fet_tile[0], fet_tile[7:1], fet_row[3], 4'b0000};
             else                                                // 8x8 sprite mode
-                fet_adr = {1'b0, i_ppu_ctrl[3], fet_tile, 4'b0000}
-                          + {11'b0, fet_row[2:0]};
+                fet_adr = i_cart_mapper1_active ?
+                          (i_ppu_ctrl[3] ? {i_cart_chr_bank1, fet_tile, 4'b0000} :
+                           {i_cart_chr_bank0, fet_tile, 4'b0000}) :
+                          {3'b000, i_ppu_ctrl[3], fet_tile, 4'b0000};
+
+            fet_adr = fet_adr + {14'b0, fet_row[2:0]};
 
             if ({1'b0, w_spr_fetch_slot} < r_sec_cnt) begin
-                r_sec_pat_lo[w_spr_fetch_slot] <= r_chr[fet_adr[12:0]];
-                r_sec_pat_hi[w_spr_fetch_slot] <= r_chr[fet_adr[12:0] + 13'd8];
+                r_sec_pat_lo[w_spr_fetch_slot] <= r_chr[fet_adr];
+                r_sec_pat_hi[w_spr_fetch_slot] <= r_chr[fet_adr + 17'd8];
             end else begin
                 r_sec_pat_lo[w_spr_fetch_slot] <= 8'h00;
                 r_sec_pat_hi[w_spr_fetch_slot] <= 8'h00;
@@ -815,7 +881,13 @@ module nes_vga_bg_test
     // Maintain minimal PPUDATA read contract for palette + nametable data. Continuous
     // assigns (not always_comb) for the same XST memory-array-in-sensitivity-list
     // reason as the sprite priority mux above.
-    assign o_ppu_dat_in = ((w_ppu_adr >= 14'h0000) && (w_ppu_adr <= 14'h1FFF)) ? r_chr[w_ppu_adr[12:0]] :          // Pattern table range
+    wire [16:0] w_chr_cpu_adr = i_cart_mapper1_active ?
+                                 (i_cart_chr_4k_mode ?
+                                  (w_ppu_adr[12] ? {i_cart_chr_bank1, w_ppu_adr[11:0]} :
+                                                   {i_cart_chr_bank0, w_ppu_adr[11:0]}) :
+                                  {i_cart_chr_bank0[4:1], w_ppu_adr[12:0]}) :
+                                 {3'b000, w_ppu_adr};
+    assign o_ppu_dat_in = ((w_ppu_adr >= 14'h0000) && (w_ppu_adr <= 14'h1FFF)) ? r_chr[w_chr_cpu_adr] :          // Pattern table range
                            ((w_ppu_adr >= 14'h3F00) && (w_ppu_adr <= 14'h3FFF)) ? r_pal[f_pal_adr(w_ppu_adr[4:0])] : // Palette range
                            ((w_ppu_adr >= 14'h2000) && (w_ppu_adr <= 14'h2FFF)) ? r_nametable[w_ppu_nt_adr] :      // Nametable range
                            8'h00;
@@ -893,7 +965,7 @@ module nes_vga_bg_test
             r_fine_x     <= 3'd0;
         end else begin
             if (i_ppu_dat_wr && !`NES_CHR_ROM_HAS_DATA && (w_ppu_adr >= 14'h0000) && (w_ppu_adr <= 14'h1FFF)) begin // Pattern table range (0x0000 - 0x1FFF)
-                r_chr[w_ppu_adr[12:0]] <= i_ppu_dat_out;                            // Write the data to the CHR ROM/RAM based on the PPU address.
+                r_chr[w_chr_cpu_adr] <= i_ppu_dat_out;                            // Write the data to the CHR ROM/RAM based on the PPU address.
             end
 
             if (i_ppu_dat_wr && (w_ppu_adr >= 14'h3F00) && (w_ppu_adr <= 14'h3FFF)) begin   // Palette range (0x3F00 - 0x3FFF)

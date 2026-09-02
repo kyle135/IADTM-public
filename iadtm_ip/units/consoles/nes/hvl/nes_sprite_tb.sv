@@ -51,6 +51,11 @@ module nes_sprite_tb;
         //-----------------------------------------//------------------------------------
         .i_ppu_ctrl         ( ppu_ctrl          ), // [ 8] PPU Control Register
         .i_ppu_mask         ( ppu_mask          ), // [ 8] PPU Mask Register
+        .i_cart_chr_bank0   ( 5'd0             ),
+        .i_cart_chr_bank1   ( 5'd0             ),
+        .i_cart_mirror_mode ( 2'b00            ),
+        .i_cart_mapper1_active(1'b0            ),
+        .i_cart_chr_4k_mode ( 1'b0             ),
         .i_ppu_scroll_x     ( ppu_scroll_x      ), // [ 8] PPU Scroll X
         .i_ppu_scroll_y     ( ppu_scroll_y      ), // [ 8] PPU Scroll Y
         .i_ppu_adr_hi       ( ppu_adr_hi        ), // [ 8] PPU Address High

@@ -120,10 +120,11 @@ module nes_oam_tb;
         check_eq8(oam_addr, 8'h42, "second OAMDATA write increments address again");
         check_eq8({7'b0, oam_wr}, 8'h01, "second OAMDATA write pulses OAM write strobe");
 
-        // OAMDATA reads return the last stored value without incrementing OAMADDR.
+        // OAMDATA reads return the byte at the current OAMADDR without incrementing it.
+        cpu_write_reg(3'd3, 8'h41);
         cpu_read_reg(3'd4, read_val);
         check_eq8(read_val, 8'h22, "OAMDATA read returns last written value");
-        check_eq8(oam_addr, 8'h42, "OAMDATA read leaves address unchanged");
+        check_eq8(oam_addr, 8'h41, "OAMDATA read leaves address unchanged");
 
         // OAMADDR can be repositioned independently for the next byte write.
         cpu_write_reg(3'd3, 8'hFE);

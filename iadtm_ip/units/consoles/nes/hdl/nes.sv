@@ -127,6 +127,11 @@ module nes
     wire [7:0]  w_ppu_oam_dat;          // OAM data register (latched on writes to $2004)
     wire [7:0]  w_ppu_dat_in;           // PPU data read bus (to CPU reads from $2007)
     wire [7:0]  w_ppu_dat_underlay;     // PPU underlay read bus (palette-read buffer source)
+    wire [4:0]  w_cart_chr_bank0;
+    wire [4:0]  w_cart_chr_bank1;
+    wire [1:0]  w_cart_mirror_mode;
+    wire        w_cart_mapper1_active;
+    wire        w_cart_chr_4k_mode;
     // Audio output signals (from APU)  //-----------------------------------------------
     wire        w_apu_beep;             // APU beep output signal (active high)
     wire [7:0]  w_apu_level;            // APU output level (8-bit)
@@ -289,6 +294,11 @@ module nes
         .o_ppu_oam_wr       ( w_ppu_oam_wr      ), // [ 1] OAM data write strobe
         .o_ppu_oam_adr      ( w_ppu_oam_adr     ), // [ 8] OAM address register
         .o_ppu_oam_dat      ( w_ppu_oam_dat     ), // [ 8] OAM data register
+        .o_cart_chr_bank0   ( w_cart_chr_bank0  ),
+        .o_cart_chr_bank1   ( w_cart_chr_bank1  ),
+        .o_cart_mirror_mode ( w_cart_mirror_mode),
+        .o_cart_mapper1_active(w_cart_mapper1_active),
+        .o_cart_chr_4k_mode ( w_cart_chr_4k_mode),
         .o_apu_beep         ( w_apu_beep        ), // [ 1] Audio beep output
         .o_apu_level        ( w_apu_level       ));// [ 8] Audio level debug output
 
@@ -307,6 +317,11 @@ module nes
         //-----------------------------------------//------------------------------------
         .i_ppu_ctrl         ( w_ppu_ctrl        ), // [ 8] PPU control register (latched on writes to $2000)
         .i_ppu_mask         ( w_ppu_mask        ), // [ 8] PPU mask register (latched on writes to $2001)
+        .i_cart_chr_bank0   ( w_cart_chr_bank0  ),
+        .i_cart_chr_bank1   ( w_cart_chr_bank1  ),
+        .i_cart_mirror_mode ( w_cart_mirror_mode),
+        .i_cart_mapper1_active(w_cart_mapper1_active),
+        .i_cart_chr_4k_mode ( w_cart_chr_4k_mode),
         .i_ppu_scroll_x     ( w_ppu_scroll_x    ), // [ 8] PPU scroll X register (latched on writes to $2005, first write)
         .i_ppu_scroll_y     ( w_ppu_scroll_y    ), // [ 8] PPU scroll Y register (latched on writes to $2005, second write)
         .i_ppu_adr_hi       ( w_ppu_adr_hi      ), // [ 8] PPU address high byte (latched on writes to $2006, first write)

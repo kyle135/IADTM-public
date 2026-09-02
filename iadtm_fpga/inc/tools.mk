@@ -4,11 +4,11 @@
 #
 #----------------------------------------------------------------------------------------
 FPGA_INC_MAKEFILE           := $(word $(words $(MAKEFILE_LIST)),$(MAKEFILE_LIST))
-FPGA_INC_MAKEFILE_DIRECTORY := $(dir $(THIS_MAKEFILE))
+FPGA_INC_MAKEFILE_DIRECTORY := $(dir $(FPGA_INC_MAKEFILE))
 FPGA_IADTM_ROOT             := $(abspath $(FPGA_INC_MAKEFILE_DIRECTORY)/../..)
 
 
-include "$(abspath $($FPGA_IADTM_ROOT)/iadtm_ip/inc/tools.mk)"
+include $(abspath $(FPGA_IADTM_ROOT)/iadtm_ip/inc/tools.mk)
 
 
 #----------------------------------------------------------------------------------------
@@ -127,64 +127,64 @@ fpga_display:
 
 ## https://docs.amd.com/r/en-US/ug900-vivado-logic-simulation/xsc-Compiler
 .xilinx.vivado.comp_c.timestamp: .xilinx.vivado.comp_sv.timestamp
-        @if echo "$(ALL_C_FILES)" | grep -q '[^[:space:]]'; then \
-                echo "-sv_lib dpi.so" > .sv_lib_dpi.flag; \
-                xsc \
-                -work $(UNIT_NAME) \
-                $(addprefix --gcc_compile_options -I,$(C_INCLUDE)) \
-                $(C_FILES); \
-                mv ./xsim.dir/$(UNIT_NAME)/xsc/dpi.so dpi.so; \
-        else \
-                echo "[INFO] No C files to compile (ALL_C_FILES is empty or whitespace). Skipping C compilation."; \
-                echo "" > .sv_lib_dpi.flag; \
-        fi
-        touch $@
+	@if echo "$(ALL_C_FILES)" | grep -q '[^[:space:]]'; then \
+		echo "-sv_lib dpi.so" > .sv_lib_dpi.flag; \
+		xsc \
+		-work $(UNIT_NAME) \
+		$(addprefix --gcc_compile_options -I,$(C_INCLUDE)) \
+		$(C_FILES); \
+		mv ./xsim.dir/$(UNIT_NAME)/xsc/dpi.so dpi.so; \
+	else \
+		echo "[INFO] No C files to compile (ALL_C_FILES is empty or whitespace). Skipping C compilation."; \
+		echo "" > .sv_lib_dpi.flag; \
+	fi
+	touch $@
 
 .xilinx.vivado.elab.timestamp: .xilinx.vivado.comp_c.timestamp
-        $(foreach top, $(TOPS), \
-                set -o pipefail; \
-                SV_LIB_DPI=$$(cat .sv_lib_dpi.flag); \
-                $(XELAB) \
-                        $$SV_LIB_DPI \
-                        -uvm_version 1.2 \
-                        -mt 4 \
-                        -timescale "1ns/1ps" \
-                        -O0 \
-                        -L xil_defaultlib \
-                        -L uvm \
-                        -L xilinx_vip \
-                        -L unisims_ver \
-                        -L unimacro_ver \
-                        -L secureip \
-                        -L xpm \
-                        -snapshot $(top)_tb_snapshot \
-                        -top $(top)_tb glbl \
-                        | tee $(top)_xelab.log; \
-        )
-        touch $@
+	$(foreach top, $(TOPS), \
+		set -o pipefail; \
+		SV_LIB_DPI=$$(cat .sv_lib_dpi.flag); \
+		$(XELAB) \
+			$$SV_LIB_DPI \
+			-uvm_version 1.2 \
+			-mt 4 \
+			-timescale "1ns/1ps" \
+			-O0 \
+			-L xil_defaultlib \
+			-L uvm \
+			-L xilinx_vip \
+			-L unisims_ver \
+			-L unimacro_ver \
+			-L secureip \
+			-L xpm \
+			-snapshot $(top)_tb_snapshot \
+			-top $(top)_tb glbl \
+			| tee $(top)_xelab.log; \
+	)
+	touch $@
 
 .xilinx.vivado.simulate.timestamp: .xilinx.vivado.elab.timestamp
-        $(foreach top, $(TOPS), \
-                set -o pipefail; \
-                $(XSIM) \
-                        -R \
-                        $(top)_tb_snapshot \
-                        | tee $(top)_xsim.log; \
-        )
-        touch $@
+	$(foreach top, $(TOPS), \
+		set -o pipefail; \
+		$(XSIM) \
+			-R \
+			$(top)_tb_snapshot \
+			| tee $(top)_xsim.log; \
+	)
+	touch $@
 
 
 
 .xilinx.vivado.gui_simulate.timestamp: .xilinx.vivado.elab.timestamp
-        $(foreach top, $(TOPS), \
-                set -o pipefail; \
-                $(XSIM) \
-                        --gui \
-                        $(top)_tb_snapshot \
-                        | tee $(top)_xsim_gui.log; \
-        )
-        touch $@
+	$(foreach top, $(TOPS), \
+		set -o pipefail; \
+		$(XSIM) \
+			--gui \
+			$(top)_tb_snapshot \
+			| tee $(top)_xsim_gui.log; \
+	)
+	touch $@
 
 
 # Shared toolchain configuration for FPGA targets.
-include $(abspath $(dir $(lastword $(MAKEFILE_LIST)))/../../iadtm_ip/inc/tools.mk)_I
+include $(abspath $(dir $(lastword $(MAKEFILE_LIST)))/../../iadtm_ip/inc/tools.mk)

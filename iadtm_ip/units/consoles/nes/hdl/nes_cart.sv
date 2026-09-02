@@ -24,7 +24,12 @@ module nes_cart
     input  wire         i_cpu_wr,          // CPU write strobe
     input  wire  [7:0]  i_cpu_wdat,        // CPU write data bus
     output logic [7:0]  o_cpu_rdat,        // CPU read data bus
-    output logic        o_cpu_sel          // 1 = cart claims this cycle's read data
+    output logic        o_cpu_sel,         // 1 = cart claims this cycle's read data
+    output logic [4:0]  o_chr_bank0,
+    output logic [4:0]  o_chr_bank1,
+    output logic [1:0]  o_mirror_mode,
+    output logic        o_mapper1_active,
+    output logic        o_chr_4k_mode
 );
 
     //-----------------------------------------------------------------------------------
@@ -39,6 +44,17 @@ module nes_cart
     logic [7:0] w_prg_rdat;
     wire        w_prg_ram_sel;
     wire        w_prg_rom_sel;
+    logic [4:0] w_chr_bank0;
+    logic [4:0] w_chr_bank1;
+    logic [1:0] w_mirror_mode;
+    logic w_mapper1_active;
+    logic w_chr_4k_mode;
+
+    assign o_chr_bank0 = w_chr_bank0;
+    assign o_chr_bank1 = w_chr_bank1;
+    assign o_mirror_mode = w_mirror_mode;
+    assign o_mapper1_active = w_mapper1_active;
+    assign o_chr_4k_mode = w_chr_4k_mode;
 
     //-----------------------------------------------------------------------------------
     // Continuous Assignments and Combinational Logic
@@ -74,6 +90,11 @@ module nes_cart
     // introduced to extend the addressable memory space.
     generate
         if (MAPPER_NUM == 0) begin : g_mapper0
+            assign w_chr_bank0 = 5'd0;
+            assign w_chr_bank1 = 5'd0;
+            assign w_mirror_mode = 2'b00;
+            assign w_mapper1_active = 1'b0;
+            assign w_chr_4k_mode = 1'b0;
             // 16KB of Addressable PRG ROM space
             nes_mapper0 u_mapper
             (   //---------------------------------------//----------------------------------
@@ -88,7 +109,27 @@ module nes_cart
                 .i_cpu_wr      ( i_cpu_wr             ), // [ 1] CPU write enable (active high)
                 .i_cpu_wdat    ( i_cpu_wdat           ), // [ 8] CPU write data
                 .o_cpu_prg_rdat( w_prg_rdat           ));// [ 8] CPU read data from PRG ROM/RAM
+        end else if (MAPPER_NUM == 1) begin : g_mapper1
+            nes_mapper1 u_mapper
+            (
+                .i_clk         (i_clk),
+                .i_rst_n       (i_rst_n),
+                .i_cpu_prg_adr (i_cpu_adr[14:0]),
+                .i_cpu_wr      (i_cpu_wr && w_prg_rom_sel),
+                .i_cpu_wdat    (i_cpu_wdat),
+                .o_cpu_prg_rdat(w_prg_rdat),
+                .o_chr_bank0   (w_chr_bank0),
+                .o_chr_bank1   (w_chr_bank1),
+                .o_mirror_mode (w_mirror_mode),
+                .o_mapper1_active(w_mapper1_active),
+                .o_chr_4k_mode (w_chr_4k_mode)
+            );
         end else if (MAPPER_NUM == 2) begin : g_mapper2
+            assign w_chr_bank0 = 5'd0;
+            assign w_chr_bank1 = 5'd0;
+            assign w_mirror_mode = 2'b00;
+            assign w_mapper1_active = 1'b0;
+            assign w_chr_4k_mode = 1'b0;
             // 32KB of Addressable PRG ROM space
             nes_mapper2 u_mapper
             (   //---------------------------------------//----------------------------------
@@ -105,6 +146,11 @@ module nes_cart
                 .i_cpu_wdat    ( i_cpu_wdat           ), // [ 8] CPU write data
                 .o_cpu_prg_rdat( w_prg_rdat           ));// [ 8] CPU read data from PRG ROM/RAM
         end else begin : g_unsupported_mapper
+            assign w_chr_bank0 = 5'd0;
+            assign w_chr_bank1 = 5'd0;
+            assign w_mirror_mode = 2'b00;
+            assign w_mapper1_active = 1'b0;
+            assign w_chr_4k_mode = 1'b0;
             initial begin
                 $fatal(1, "nes_cart: unsupported NES_CART_MAPPER_NUM %0d (only mapper 0 and 2 are implemented)", MAPPER_NUM);
             end
