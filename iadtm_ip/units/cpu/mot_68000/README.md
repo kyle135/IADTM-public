@@ -583,10 +583,12 @@ the Bcc/BRA/BSR/DBcc target address from the live PC and either the
 operation word's low byte or a 16-bit extension-word displacement (DBcc
 always uses the word form), verified against 5 hand-computed directed
 cases with an Icarus Verilog testbench (not yet checked in). The top-level
-smoke now executes byte- and word-displacement `BRA`, taken/not-taken `Bcc`, and
-`JMP` through already-computed control effective addresses, latching each
-redirect for the PC's delayed fetch-pulse writeback. `BSR`, `DBcc`, `JSR`, and
-RTS/RTR (which need the stack pop and therefore the bus) remain unimplemented.
+smoke now executes byte- and word-displacement `BRA`, taken/not-taken `Bcc`,
+`DBcc`, and `JMP` through already-computed control effective addresses, latching
+each redirect for the PC's delayed fetch-pulse writeback. DBcc coverage includes
+false-condition decrement/branch, decrement-to-`0xffff` fallthrough, and
+true-condition no-decrement fallthrough. `BSR`, `JSR`, and RTS/RTR (which need
+stack traffic) remain unimplemented.
 
 Define Gate 8 as the exception/interrupt gate: the 256-entry exception vector
 table at address 0, reset, bus error and address error (with their extended

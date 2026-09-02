@@ -876,6 +876,38 @@ module mot_68000_tb;
         if (dut.u_program_counter.o_pc !== branch_pc_before - 32'd2) $fatal(1, "BNE.W target mismatch. Got %08h expected %08h", dut.u_program_counter.o_pc, branch_pc_before - 32'd2);
         ext1 = 16'h0000;
 
+        fetch_word_pulse(16'h7002); // MOVEQ #2,D0
+        fetch_word_pulse(16'h4E71); // NOP
+        #1;
+        ext1 = 16'h0004;
+        branch_pc_before = dut.u_program_counter.o_pc;
+        fetch_word_pulse(16'h51C8); // DBF D0,+4: false condition, 2 -> 1, branch
+        fetch_word_pulse(16'h4E71); // Retire DBcc
+        #1;
+        if (dut.u_register_file.o_d[0] !== 32'h0000_0001) $fatal(1, "DBF decrement mismatch. Got %08h", dut.u_register_file.o_d[0]);
+        if (dut.u_program_counter.o_pc !== branch_pc_before + 32'd6) $fatal(1, "DBF branch target mismatch. Got %08h expected %08h", dut.u_program_counter.o_pc, branch_pc_before + 32'd6);
+
+        fetch_word_pulse(16'h7000); // MOVEQ #0,D0
+        fetch_word_pulse(16'h4E71); // NOP
+        #1;
+        branch_pc_before = dut.u_program_counter.o_pc;
+        fetch_word_pulse(16'h51C8); // DBF D0,+4: false condition, 0 -> ffff, fall through
+        fetch_word_pulse(16'h4E71); // Retire DBcc
+        #1;
+        if (dut.u_register_file.o_d[0] !== 32'h0000_FFFF) $fatal(1, "DBF terminal decrement mismatch. Got %08h", dut.u_register_file.o_d[0]);
+        if (dut.u_program_counter.o_pc !== branch_pc_before + 32'd4) $fatal(1, "DBF terminal fallthrough mismatch. Got %08h expected %08h", dut.u_program_counter.o_pc, branch_pc_before + 32'd4);
+
+        fetch_word_pulse(16'h7003); // MOVEQ #3,D0
+        fetch_word_pulse(16'h4E71); // NOP
+        #1;
+        branch_pc_before = dut.u_program_counter.o_pc;
+        fetch_word_pulse(16'h50C8); // DBT D0,+4: true condition, no decrement, fall through
+        fetch_word_pulse(16'h4E71); // Retire DBcc
+        #1;
+        if (dut.u_register_file.o_d[0] !== 32'h0000_0003) $fatal(1, "DBT should not decrement. Got %08h", dut.u_register_file.o_d[0]);
+        if (dut.u_program_counter.o_pc !== branch_pc_before + 32'd4) $fatal(1, "DBT fallthrough mismatch. Got %08h expected %08h", dut.u_program_counter.o_pc, branch_pc_before + 32'd4);
+        ext1 = 16'h0000;
+
         fetch_word_pulse(16'h7024); // MOVEQ #0x24,D0
         fetch_word_pulse(16'h4E71); // NOP
         #1;

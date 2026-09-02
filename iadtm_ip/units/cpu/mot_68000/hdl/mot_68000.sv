@@ -105,6 +105,9 @@ module mot_68000
     logic        w_exec_scc_d;                  // Retire Scc Dn at a fetch boundary
     logic        w_exec_branch_b;               // Retire BRA/Bcc without stack cycles
     logic        w_exec_jmp;                    // Retire JMP <ea> at a fetch boundary
+    logic        w_exec_dbcc;                   // Retire DBcc at a fetch boundary
+    logic        w_exec_dbcc_decrement;         // DBcc condition false: decrement Dn low word
+    logic        w_exec_dbcc_branch;            // DBcc condition false and counter not exhausted
     logic        r_branch_pending;              // Branch target waits for PC write pulse
     logic [31:0] r_branch_target;               // Latched branch target for PC write pulse
     logic [31:0] w_alu_an_src;                  // ADDA/SUBA/CMPA source, sign-extended
@@ -138,6 +141,8 @@ module mot_68000
     logic [31:0] w_rf_wdata;                    // Register-file port-A writeback value
     logic [31:0] w_scc_wdata;                   // Scc low-byte merged Dn writeback
     logic [31:0] w_tas_wdata;                   // TAS low-byte merged Dn writeback
+    logic [31:0] w_dbcc_wdata;                  // DBcc low-word decrement writeback
+    logic [15:0] w_dbcc_next_word;              // DBcc decremented low-word counter
     logic [ 7:0] w_rf_wr_d;                     // Register-file port-A Dn write strobes
     logic [ 6:0] w_rf_wr_a;                     // Register-file port-A An write strobes (A0-A6)
     logic        w_rf_wr_a7;                    // Register-file port-A A7 write strobe
@@ -374,7 +379,7 @@ module mot_68000
             if (w_fetch_pulse && r_branch_pending) begin
                 r_branch_pending <= 1'b0;
             end
-            if (w_exec_branch_b || w_exec_jmp) begin
+            if (w_exec_branch_b || w_exec_jmp || w_exec_dbcc_branch) begin
                 r_branch_pending <= 1'b1;
                 r_branch_target  <= w_exec_jmp ? w_ea_addr : w_branch_target;
             end
@@ -444,6 +449,9 @@ module mot_68000
                              (w_dec_is_bra || (w_dec_is_bcc && w_cond_true));
     assign w_exec_jmp      = i_fetch_en && !w_fetch_latched && w_dec_is_jmp &&
                              w_ea_is_memory && !w_ea_predec && !w_ea_postinc && !w_ea_illegal;
+    assign w_exec_dbcc     = i_fetch_en && !w_fetch_latched && w_dec_is_dbcc;
+    assign w_exec_dbcc_decrement = w_exec_dbcc && !w_cond_true;
+    assign w_exec_dbcc_branch    = w_exec_dbcc_decrement && (w_dbcc_next_word != 16'hFFFF);
 
     assign w_ext_value = w_dec_opmode[0] ? {{16{w_sel_d_ea[15]}}, w_sel_d_ea[15:0]}
                                          : {{24{w_sel_d_ea[ 7]}}, w_sel_d_ea[ 7:0]};
@@ -620,6 +628,8 @@ module mot_68000
     assign w_bit_num     = w_dec_bit_dynamic ? w_sel_d_reg9[4:0] : i_ext1[4:0];
     assign w_tas_wdata   = {w_sel_d_ea[31:8], w_bit_result[7:0]};
     assign w_scc_wdata   = {w_sel_d_ea[31:8], {8{w_cond_true}}};
+    assign w_dbcc_next_word = w_sel_d_ea[15:0] - 16'd1;
+    assign w_dbcc_wdata  = {w_sel_d_ea[31:16], w_dbcc_next_word};
 
     // Rotates never touch X, and a zero count leaves it alone even for AS/LS/ROX, which
     // otherwise track C. Only the Dn-sourced count can be zero: the immediate form
@@ -689,6 +699,10 @@ module mot_68000
         else if (w_exec_scc_d) begin
             w_rf_wr_d  = 8'b0000_0001 << w_dec_ea_reg;
             w_rf_wdata = w_scc_wdata;
+        end
+        else if (w_exec_dbcc_decrement) begin
+            w_rf_wr_d  = 8'b0000_0001 << w_dec_ea_reg;
+            w_rf_wdata = w_dbcc_wdata;
         end
         else if (w_exec_move_reg || w_exec_movea_reg) begin
             w_rf_wdata = w_exec_movea_reg ? w_movea_wdata : w_move_reg_wdata;
