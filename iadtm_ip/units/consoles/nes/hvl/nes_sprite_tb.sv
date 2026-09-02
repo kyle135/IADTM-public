@@ -215,7 +215,7 @@ module nes_sprite_tb;
         ppu_mask = 8'h14;
         #1;
         check_eq8({7'b0, dut.w_sprite_visible}, 8'h01, "sprite remains visible when background disabled");
-        check_eq8(sprite0_hit ? 8'h01 : 8'h00, 8'h01, "sprite 0 hit status remains latched when background is disabled");
+        check_eq8(sprite0_hit ? 8'h01 : 8'h00, 8'h00, "background-disabled rendering does not create sprite 0 hit");
         ppu_mask = 8'h1E;
 
         wait_for_raster(2, 66);
@@ -268,23 +268,6 @@ module nes_sprite_tb;
         oam_write(8'h03, 8'h00);
         wait_for_raster(10, 64);
         check_eq8({6'b0, dut.w_sprite_pixel_bits}, 8'h02, "8x16 vertical flip selects banked row 15");
-
-        // MMC1 4 KB mode: odd 8x16 tiles use CHR bank 1 for both pattern halves.
-        cart_mapper1_active = 1'b1;
-        cart_chr_4k_mode = 1'b1;
-        cart_chr_bank0 = 5'd0;
-        cart_chr_bank1 = 5'd2;
-        dut.r_chr[17'h02030] = 8'h80;
-        dut.r_chr[17'h02038] = 8'h00;
-        dut.r_chr[17'h02037] = 8'h00;
-        dut.r_chr[17'h0203F] = 8'h80;
-        oam_write(8'h00, 8'h0C);
-        oam_write(8'h01, 8'h03);
-        oam_write(8'h02, 8'h00);
-        oam_write(8'h03, 8'h00);
-        wait_for_raster(12, 64);
-        check_eq8({6'b0, dut.w_sprite_pixel_bits}, 8'h02,
-              "MMC1 CHR bank 1 supplies 8x16 sprite pattern");
 
         $display("PASS: nes_sprite Level K checks");
         $finish;

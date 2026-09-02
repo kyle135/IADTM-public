@@ -96,6 +96,32 @@ module nes_2c02_background #(
         end
     endfunction
 
+    function automatic [23:0] f_rgb_masked(input [5:0] index, input [7:0] mask);
+        reg [23:0] rgb;
+        reg [7:0] red;
+        reg [7:0] green;
+        reg [7:0] blue;
+        begin
+            rgb = f_rgb(mask[0] ? {index[5:2], 2'b00} : index);
+            red = rgb[23:16];
+            green = rgb[15:8];
+            blue = rgb[7:0];
+            if (mask[5]) begin
+                green = (green * 10'd3) >> 2;
+                blue = (blue * 10'd3) >> 2;
+            end
+            if (mask[6]) begin
+                red = (red * 10'd3) >> 2;
+                blue = (blue * 10'd3) >> 2;
+            end
+            if (mask[7]) begin
+                red = (red * 10'd3) >> 2;
+                green = (green * 10'd3) >> 2;
+            end
+            f_rgb_masked = {red, green, blue};
+        end
+    endfunction
+
     always_comb begin
         w_coarse_x = (i_scroll_x[7:3] + i_dot[8:3]) & 5'h1F;
         w_coarse_y = (i_scroll_y[7:3] + (i_scanline[7:3])) & 5'h1F;
@@ -129,7 +155,7 @@ module nes_2c02_background #(
         o_pixel_valid = i_ppu_tick && i_visible && i_ppu_mask[3];
         o_pixel_x = i_dot - 9'd1;
         o_pixel_y = i_scanline[7:0];
-        o_pixel_rgb = f_rgb(r_palette[w_palette_address][5:0]);
+        o_pixel_rgb = f_rgb_masked(r_palette[w_palette_address][5:0], i_ppu_mask);
         o_sprite0_hit = 1'b0;
         o_sprite_overflow = 1'b0;
         w_sprite_opaque = 1'b0;
@@ -175,8 +201,8 @@ module nes_2c02_background #(
                         if ((sprite_bits != 2'b00) && !w_sprite_opaque) begin
                             w_sprite_opaque = 1'b1;
                             w_sprite_behind_bg = sprite_attribute[5];
-                            sprite_rgb = f_rgb(r_palette[5'h10 +
-                                {sprite_attribute[1:0], sprite_bits}][5:0]);
+                            sprite_rgb = f_rgb_masked(r_palette[5'h10 +
+                                {sprite_attribute[1:0], sprite_bits}][5:0], i_ppu_mask);
                             if (!sprite_attribute[5] || !w_bg_opaque)
                                 o_pixel_rgb = sprite_rgb;
                         end

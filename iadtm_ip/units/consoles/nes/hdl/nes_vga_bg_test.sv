@@ -806,7 +806,7 @@ module nes_vga_bg_test #(
                     w_sprite_is_spr0 &&                     // It came from OAM sprite 0.
                     w_bg_visible &&                         // The background pixel is visible and opaque.
                     (w_nes_x != 8'd255);                    // Sprite zero hit never fires at x=255.
-    assign o_sprite0_hit = r_sprite0_hit_status;
+    assign o_sprite0_hit = r_sprite0_hit_status | w_sprite0_hit_event;
 
     //-----------------------------------------------------------------------------------
     // Sprite Evaluation and Pattern Fetch
@@ -839,7 +839,7 @@ module nes_vga_bg_test #(
             spr_row_raw = w_eval_y9 - spr_top;
 
             if ((w_eval_y9 >= spr_top) && (w_eval_y9 < (spr_top + {4'd0, w_spr_height}))) begin
-                spr_row = spr_attr[7] ? (w_spr_height[3:0] - 4'd1 - spr_row_raw[3:0])
+                spr_row = spr_attr[7] ? ((i_ppu_ctrl[5] ? 5'd15 : 5'd7) - spr_row_raw[3:0])
                                       : spr_row_raw[3:0];
                 if (r_sec_cnt < 4'd8) begin
                     r_sec_tile[r_sec_cnt[2:0]] <= spr_tile;

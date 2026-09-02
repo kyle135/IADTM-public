@@ -79,6 +79,12 @@ module nes_2c02_background_tb;
               "native raster emits pixel zero");
         check(pixel_rgb == 24'hFFFFFF, "CHR and palette produce native RGB");
 
+          dut.r_palette[1] = 6'h21;
+          ppu_mask = 8'h09;
+          #1;
+          check(pixel_rgb == 24'hFFFFFF,
+              "PPUMASK grayscale reduces the palette index to its base color");
+
           dut.r_chr[17'h00000] = 8'h80;
           dut.r_chr[17'h00008] = 8'h00;
           dut.r_palette[17] = 6'h21;

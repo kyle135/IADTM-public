@@ -83,7 +83,7 @@ cycle-accurate NES core.
   coordinates and frame-ready signaling, independent of VGA timing.
 - A composed simulation-first native PPU video path connecting 2C02 timing,
   background/sprite pixel production, sprite-0 hit/overflow outputs, and
-  framebuffer writes.
+  framebuffer writes, including PPUMASK grayscale and color emphasis.
 - An independent NTSC 2C02 raster timing foundation with 341 dots per scanline,
   262 scanlines per frame, visible/vblank/pre-render windows, and odd-frame dot
   skipping when rendering is enabled. Its vblank events are aligned to scanline
@@ -178,7 +178,7 @@ work is covered by the following items.
   hardware sprite-overflow bug, sprite-0-hit edge
   windows, OAM read/write and decay behavior, exact palette/open-bus behavior,
   and remaining left-edge clipping details. Grayscale and color emphasis are
-  already applied by the bring-up renderer, but need reference-palette and
+  already applied by both renderers, but need reference-palette and
   hardware-output validation.
 2. Expand cartridge support beyond NROM/MMC1/UxROM: CNROM, MMC3, AxROM, and
   other target mappers; add mapper IRQs, bank registers, bus conflicts where
@@ -744,3 +744,4 @@ full optimization and resource reporting.
 | 2026-09-02 | 8da1082e | MMC1 Protocol/Verification | Replaced MMC1 shift-register sentinel completion with an explicit five-write counter, preserving reset-on-bit-7 behavior and validating serial PRG/CHR register commits. |
 | 2026-09-02 | 611339f9 | 2C02 Framebuffer/Verification | Added the simulation-first native 256x240 RGB framebuffer transport, frame-ready signaling, and directed native-coordinate pixel read/write checks independent of VGA timing. |
 | 2026-09-02 | 39e9c916 | 2C02 Native Raster/Verification | Composed timing, background/sprite pixel production, and framebuffer writes into the native reference path, with end-to-end RGB frame-readback validation. |
+| 2026-09-02 | *pending* | Native PPU Pixel/Verification | Added native background/sprite RGB production, MMC1-aware CHR fetches, PPUMASK grayscale/emphasis processing, and full timing-to-framebuffer composition checks. |
