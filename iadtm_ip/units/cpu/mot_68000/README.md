@@ -545,8 +545,9 @@ ROXL/ROXR modeled as a circular rotate one bit wider than the operand
 (naturally reproducing the zero-count X/C/data behaviour). Verified
 against 17 hand-computed directed cases with an Icarus Verilog testbench
 (not yet checked in). The top-level smoke now executes register-form shifts and
-rotates with immediate and Dn-sourced counts, size-qualified Dn writeback, and
-X preservation for plain ROL/ROR. It also executes the dynamic Dn-direct
+rotates with immediate and Dn-sourced counts, size-qualified Dn writeback, ASL
+overflow reporting, ROXL through-X behavior, zero-count X preservation, and X
+preservation for plain ROL/ROR. It also executes the dynamic Dn-direct
 BTST/BCHG/BCLR/BSET forms, with modulo-32 bit selection, Z-only CCR updates, and
 BTST writeback suppression, plus Dn-direct Scc forms that write `0xff`/`0x00` to
 the low byte without changing CCR. `hdl/mot_68000_bit_unit.sv` implements
