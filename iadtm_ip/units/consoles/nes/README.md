@@ -743,4 +743,4 @@ full optimization and resource reporting.
 | 2026-09-02 | 8da1082e | Sprite-0 Status/Verification | Latched sprite-0 hit status through the frame, cleared it at pre-render, consolidated its sequential ownership, and added persistence coverage. |
 | 2026-09-02 | 8da1082e | MMC1 Protocol/Verification | Replaced MMC1 shift-register sentinel completion with an explicit five-write counter, preserving reset-on-bit-7 behavior and validating serial PRG/CHR register commits. |
 | 2026-09-02 | 611339f9 | 2C02 Framebuffer/Verification | Added the simulation-first native 256x240 RGB framebuffer transport, frame-ready signaling, and directed native-coordinate pixel read/write checks independent of VGA timing. |
-| 2026-09-02 | *pending* | 2C02 Native Raster/Verification | Composed timing, background/sprite pixel production, and framebuffer writes into the native reference path, with end-to-end RGB frame-readback validation. |
+| 2026-09-02 | 39e9c916 | 2C02 Native Raster/Verification | Composed timing, background/sprite pixel production, and framebuffer writes into the native reference path, with end-to-end RGB frame-readback validation. |
