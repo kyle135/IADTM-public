@@ -431,5 +431,5 @@ after `git commit`.
 
 | Rev | Date | Commit | Summary | Resolved Issues |
 | --- | ---- | ------ | ------- | --------------- |
-| 0.1 | 2026-09-02 | `8cb2d3c7` | **README aligned to the canonical CPU pattern.** Reframed the MOT_68000 document so current status is descriptive only and all completed work remains recorded in this bottom-of-file revision table; no RTL or testbench change. | _none_ |
+| 0.1 | 2026-09-02 | `8cb2d3c7` | **Implementation-level gate plan and current-state capture.** Expanded the README into the canonical CPU format with a concrete status snapshot for the 68000 effort: the architectural state, fetch/decode, EA, MOVEM/MOVE, ALU, shift/bit, and condition/branch datapaths, the staged Gates 0-18 ladder, and the exact success criteria and in-progress boundaries for each gate; no RTL or testbench change. | _none_ |
 | 0.0 | 2026-07-21 | — | **Initial MOT_68000 design plan.** Created the top-level external-interface skeleton (`hdl/mot_68000.sv`) and established the gate-ladder roadmap for the 68000 effort. | _none_ |

@@ -276,3 +276,18 @@ Goal: indistinguishable from real hardware across the commercial library.
       hardware.
 
 Modules: all.
+
+---
+
+## Revision History
+
+Newest entries on top. Update each _pending_ / _TBD_ row with the real date and commit hash
+after `git commit`.
+
+| Rev | Date | Commit | Summary | Resolved Issues |
+| --- | ---- | ------ | ------- | --------------- |
+| 1.0 | 2026-08-06 | `aoR3000` vendored | **Structural integration complete.** All PS1 sub-modules (`ps1_cpu`, `ps1_cpu_coprocessor_2`, `ps1_gpu`, `ps1_spu`, `ps1_ram`, `ps1_bios`, `ps1_io`, `ps1_cdrom`) wired together on shared system bus in `ps1.sv`. `ps1_cpu` wraps BSD-licensed aoR3000 R3000A core. Memory slaves (RAM/BIOS) provide read/write paths with parameterizable BIOS image load via `BIOS_FILE`. CPU smoke verifies BIOS fetch from reset vector, integer arithmetic/logic, shifts, multiply, R0 immutability, branches (taken/not-taken), JR/JALR delay slots, and signed/unsigned sub-word accesses. | Gate 0, Gate 1 (partial) |
+
+---
+
+It's All Digital To Me © 2018–2026 Kyle D. Gilsdorf — CC BY 4.0
