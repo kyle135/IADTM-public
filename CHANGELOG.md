@@ -7,6 +7,7 @@ This changelog preserves completed repository milestones. Paths for retired boar
 
 | Rev | Date | Commit | Author | Summary | Scope |
 | --- | --- | --- | --- | --- | --- |
+| 0.27 | 2026-09-03 | `0b60d4fe` | KDG | **NES MMC3 mapper integration:** added Mapper 4 PRG banking, six-register CHR banking, timing-owned PPU A12 generation with low-time filtering, MMC3 IRQ latch/reload/enable/disable behavior, CPU IRQ combination with APU IRQ, focused mapper regression coverage, and updated NES work-spec documentation. | `iadtm_ip/units/consoles/nes/` |
 | 0.26 | 2026-08-19 | _pending_ | — | Added the prioritized repository issue index; classified open work as Bug, Feature, Verification, or Hardware; removed stale/resolved task entries and obsolete `NO_HVL.md` markers; converted the NES run checklist to a procedure; and linked every unit README to the central tracker. | `ISSUES.md`, unit/board READMEs, `README_STANDARD.md` |
 | 0.1 | 2026-05-01 | `e43cdde` | — | Initial master work-tracking baseline; P0 compile errors catalogued | All units |
 | 0.2 | 2026-05-01 | `e43cdde` | — | Added 4-core MIPS SoC prototype roadmap; board integration checklists for Xilinx XCK70T and Altera EP4CGX75; feature-addition priority matrix | `README.md`, SoC plan |
