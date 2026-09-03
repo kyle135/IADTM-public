@@ -27,6 +27,8 @@ module mot_68000_fetch_tb;
     logic fetch_valid;
     logic opcode_valid;
     logic fetch_error;
+    logic [2:0] instruction_words;
+    logic [31:0] next_pc;
     logic [15:0] opcode;
     logic [15:0] ext1;
     logic [15:0] ext2;
@@ -56,6 +58,8 @@ module mot_68000_fetch_tb;
         .o_valid      ( fetch_valid),
         .o_opcode_valid ( opcode_valid ),
         .o_error      ( fetch_error),
+        .o_instruction_words ( instruction_words ),
+        .o_next_pc   ( next_pc    ),
         .o_opcode     ( opcode     ),
         .o_ext1       ( ext1       ),
         .o_ext2       ( ext2       )
@@ -119,7 +123,7 @@ module mot_68000_fetch_tb;
         start = 1'b0;
         ext_words_valid = 1'b0;
         wait_fetch;
-        if (fetch_error || !fetch_valid || opcode !== 16'h4EB9 ||
+        if (fetch_error || !fetch_valid || instruction_words !== 3'd3 || next_pc !== 32'h00000106 || opcode !== 16'h4EB9 ||
             ext1 !== 16'h0000 || ext2 !== 16'h0120)
             $fatal(1, "two-extension fetch mismatch: valid=%b opcode=%h ext1=%h ext2=%h",
                    fetch_valid, opcode, ext1, ext2);
@@ -130,7 +134,7 @@ module mot_68000_fetch_tb;
         tick;
         start = 1'b0;
         wait_fetch;
-        if (fetch_error || !fetch_valid || opcode !== 16'h4E71 || ext1 !== 16'h4E71)
+        if (fetch_error || !fetch_valid || instruction_words !== 3'd2 || next_pc !== 32'h0000010A || opcode !== 16'h4E71 || ext1 !== 16'h4E71)
             $fatal(1, "one-extension fetch mismatch: valid=%b opcode=%h ext1=%h",
                    fetch_valid, opcode, ext1);
 
@@ -140,7 +144,7 @@ module mot_68000_fetch_tb;
         tick;
         start = 1'b0;
         wait_fetch;
-        if (fetch_error || !fetch_valid || opcode !== 16'h4E71)
+        if (fetch_error || !fetch_valid || instruction_words !== 3'd1 || next_pc !== 32'h00000108 || opcode !== 16'h4E71)
             $fatal(1, "opcode-only fetch mismatch: valid=%b opcode=%h", fetch_valid, opcode);
 
         $display("[mot_68000_fetch_tb] PASS: opcode, one-extension, and two-extension bus fetches");

@@ -48,6 +48,9 @@ module mot_68000_bus_arbiter
 
     logic        r_owner_valid;
     logic        r_owner_stack;
+    logic        r_done_valid;
+    logic        r_done_stack;
+    logic        r_done_error;
     logic        w_bus_req;
     logic        w_bus_write;
     logic [A-1:0] w_bus_addr;
@@ -57,17 +60,17 @@ module mot_68000_bus_arbiter
     logic        w_bus_error;
     logic [D-1:0] w_bus_rdata;
 
-    assign w_bus_req   = !r_owner_valid && (i_stack_req || i_fetch_req);
+    assign w_bus_req   = !r_owner_valid && !w_bus_busy && (i_stack_req || i_fetch_req);
     assign w_bus_write = i_stack_req ? i_stack_write : i_fetch_write;
     assign w_bus_addr  = i_stack_req ? i_stack_addr  : i_fetch_addr;
     assign w_bus_wdata = i_stack_req ? i_stack_wdata : i_fetch_wdata;
 
     assign o_fetch_busy = r_owner_valid && !r_owner_stack;
     assign o_stack_busy = r_owner_valid && r_owner_stack;
-    assign o_fetch_done = w_bus_done && !r_owner_stack;
-    assign o_stack_done = w_bus_done && r_owner_stack;
-    assign o_fetch_error = w_bus_error && !r_owner_stack;
-    assign o_stack_error = w_bus_error && r_owner_stack;
+    assign o_fetch_done = r_done_valid && !r_done_stack;
+    assign o_stack_done = r_done_valid && r_done_stack;
+    assign o_fetch_error = r_done_valid && r_done_error && !r_done_stack;
+    assign o_stack_error = r_done_valid && r_done_error && r_done_stack;
     assign o_fetch_rdata = w_bus_rdata;
     assign o_stack_rdata = w_bus_rdata;
 
@@ -75,7 +78,15 @@ module mot_68000_bus_arbiter
         if (!i_rst_n) begin
             r_owner_valid <= 1'b0;
             r_owner_stack <= 1'b0;
+            r_done_valid  <= 1'b0;
+            r_done_stack  <= 1'b0;
+            r_done_error  <= 1'b0;
         end else begin
+            r_done_valid <= w_bus_done;
+            if (w_bus_done) begin
+                r_done_stack <= r_owner_stack;
+                r_done_error <= w_bus_error;
+            end
             if (!r_owner_valid && w_bus_req) begin
                 r_owner_valid <= 1'b1;
                 r_owner_stack <= i_stack_req;

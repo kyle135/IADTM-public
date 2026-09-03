@@ -26,6 +26,7 @@ module mot_68000_gate7_tb;
     tri halt_n;
     logic [15:0] stack_memory [0:2];
     logic [15:0] read_data;
+    logic [31:0] branch_pc_before;
 
     assign halt_n = 1'bz;
     assign dtack_n = as_n;
@@ -156,7 +157,25 @@ module mot_68000_gate7_tb;
         if (dut.u_program_counter.o_pc !== 32'h00000240)
             $fatal(1, "JMP absolute-long target mismatch: PC=%h", dut.u_program_counter.o_pc);
 
-        $display("[mot_68000_gate7_tb] PASS: integrated BSR, JSR, RTS, and RTR stack bus sequencing");
+        stack_memory[0] = 16'h0000;
+        stack_memory[1] = 16'h0000;
+        dut.u_register_file.o_ssp = 32'h00000108;
+        branch_pc_before = dut.u_program_counter.o_pc;
+        fetch_word_pulse(16'h61FF); // Unsupported 68020 long-displacement BSR
+        fetch_word_pulse(16'h4E71); // Fall through without stack activity
+        if (stack_memory[0] !== 16'h0000 || stack_memory[1] !== 16'h0000 ||
+            dut.u_program_counter.o_pc !== branch_pc_before + 32'd4)
+            $fatal(1, "illegal long BSR executed: stack=%h/%h PC=%h", stack_memory[0],
+                   stack_memory[1], dut.u_program_counter.o_pc);
+
+        branch_pc_before = dut.u_program_counter.o_pc;
+        fetch_word_pulse(16'h60FF); // Unsupported 68020 long-displacement BRA
+        fetch_word_pulse(16'h4E71); // Fall through after rejected encoding
+        if (dut.u_program_counter.o_pc !== branch_pc_before + 32'd4)
+            $fatal(1, "illegal long branch redirected PC: got %h expected %h",
+                   dut.u_program_counter.o_pc, branch_pc_before + 32'd4);
+
+        $display("[mot_68000_gate7_tb] PASS: integrated BSR, JSR, RTS, RTR, JMP, and branch checks");
         $finish;
     end
 endmodule : mot_68000_gate7_tb

@@ -1,0 +1,85 @@
+`timescale 1ns/1ps
+`default_nettype none
+module mot_68000_control_length_tb;
+    logic [15:0] opcode;
+    logic is_bra;
+    logic is_bsr;
+    logic is_bcc;
+    logic is_dbcc;
+    logic is_jmp;
+    logic is_jsr;
+    logic branch_illegal;
+    logic [1:0] ea_ext_words;
+    logic [1:0] ext_words;
+    logic [2:0] instruction_words;
+    logic illegal;
+
+    mot_68000_control_length_unit dut (
+        .i_opcode ( opcode ),
+        .i_is_bra ( is_bra ),
+        .i_is_bsr ( is_bsr ),
+        .i_is_bcc ( is_bcc ),
+        .i_is_dbcc ( is_dbcc ),
+        .i_is_jmp ( is_jmp ),
+        .i_is_jsr ( is_jsr ),
+        .i_branch_illegal ( branch_illegal ),
+        .i_ea_ext_words ( ea_ext_words ),
+        .o_ext_words ( ext_words ),
+        .o_instruction_words ( instruction_words ),
+        .o_illegal ( illegal )
+    );
+
+    task automatic check(input logic [1:0] expected_ext,
+                         input logic [2:0] expected_words,
+                         input logic expected_illegal,
+                         input logic [127:0] name);
+        #1;
+        if (ext_words !== expected_ext || instruction_words !== expected_words ||
+            illegal !== expected_illegal)
+            $fatal(1, "%0s ext=%b words=%b illegal=%b expected ext=%b words=%b illegal=%b",
+                   name, ext_words, instruction_words, illegal, expected_ext,
+                   expected_words, expected_illegal);
+    endtask
+
+    initial begin
+        opcode = 16'h6006;
+        is_bra = 1'b1;
+        is_bsr = 1'b0;
+        is_bcc = 1'b0;
+        is_dbcc = 1'b0;
+        is_jmp = 1'b0;
+        is_jsr = 1'b0;
+        ea_ext_words = 2'd0;
+        branch_illegal = 1'b0;
+        check(2'd0, 3'd1, 1'b0, "byte branch");
+
+        opcode = 16'h6000;
+        check(2'd1, 3'd2, 1'b0, "word branch");
+
+        is_bra = 1'b0;
+        is_dbcc = 1'b1;
+        opcode = 16'h51C8;
+        check(2'd1, 3'd2, 1'b0, "DBcc");
+
+        is_dbcc = 1'b0;
+        is_jsr = 1'b1;
+        ea_ext_words = 2'd2;
+        check(2'd2, 3'd3, 1'b0, "JSR absolute long");
+
+        is_jsr = 1'b0;
+        is_jmp = 1'b1;
+        ea_ext_words = 2'd0;
+        check(2'd0, 3'd1, 1'b0, "JMP register indirect");
+
+        ea_ext_words = 2'd3;
+        check(2'd3, 3'd0, 1'b1, "invalid EA extension count");
+
+        is_jmp = 1'b0;
+        branch_illegal = 1'b1;
+        check(2'd0, 3'd1, 1'b1, "unsupported long branch");
+
+        $display("[mot_68000_control_length_tb] PASS: Gate 7 control instruction lengths");
+        $finish;
+    end
+endmodule : mot_68000_control_length_tb
+`default_nettype wire

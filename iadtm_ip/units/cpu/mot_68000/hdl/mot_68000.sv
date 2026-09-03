@@ -11,16 +11,17 @@
 //      strobes. The external interface defines the asynchronous bus handshake (/AS,
 //      R/W, /UDS, /LDS, /DTACK), the FC0-FC2 function codes, the /IPL0-2 interrupt
 //      inputs, the /BR/BG/BGACK arbitration group, the /BERR + /HALT exception pins,
-//      and the M6800 synchronous peripheral bus (E, /VMA, /VPA); it stays tied off in
-//      its post-reset idle state until the bus sequencer (Gate 9) drives it. Gate 1
+//      and the M6800 synchronous peripheral bus (E, /VMA, /VPA); the Gate 7 stack path
+//      now drives the asynchronous bus through the shared arbiter, while the fetch and
+//      system-control clients remain staged. Gate 1
 //      adds the architectural state: the D0-D7/A0-A6 register file with banked
 //      USP/SSP, the 32-bit PC, and the SR/CCR. Gate 2 adds the instruction register
 //      and decode front end (the full opcode map is now decoded or flagged illegal).
 //      Gate 3 adds the effective-address unit, computing the memory address (or
 //      classifying the operand as register-direct/immediate) for all 14 addressing
-//      modes; its extension-word inputs are tied off pending the fetch sequencer
-//      that will supply them. The microsequencer that will drive the fetch and
-//      register write strobes is added as a later sub-module.
+//      modes; its extension-word inputs still come from the compatibility fetch
+//      inputs pending top-level fetch-controller migration. The microsequencer that
+//      will drive fetch and register write strobes is added incrementally by later gates.
 //
 //  Date:        2026-07-21
 //---------------------------------------------------------------------------------------
@@ -174,6 +175,9 @@ module mot_68000
     logic        w_sr_x, w_sr_n, w_sr_z, w_sr_v, w_sr_c; // CCR flags
     logic [ 7:0] w_sr_ccr;                      // CCR byte
     logic [31:0] w_pc_wdata;                    // Next PC load value
+    logic [ 1:0] w_control_ext_words;           // Gate 7 decoded control extension count
+    logic [ 2:0] w_control_instruction_words;  // Gate 7 total control instruction length
+    logic        w_control_length_illegal;      // Invalid control-instruction EA length
     logic        w_pc_write;                    // Fetch or stack-completion PC write
     logic        w_stack_start;                 // One-cycle stack operation request
     logic [ 1:0] w_stack_op;                   // 00=call, 01=RTS, 10=RTR
@@ -365,6 +369,7 @@ module mot_68000
     // sub-module, so they are sunk below alongside the skeleton's other unused nets.
     logic [31:0] w_branch_target;                // Computed branch target
     logic        w_branch_uses_ext_word;         // 1 if the word displacement was used
+    logic        w_branch_illegal;               // 68020-only long displacement form
 
     //-----------------------------------------------------------------------------------
     // Continuous assignments and combinational logic
@@ -487,9 +492,10 @@ module mot_68000
                             (w_dec_ea_mode == 3'b000);
 
     // BRA/Bcc retires without stack cycles; word displacements arrive through i_ext1.
-    assign w_exec_branch_b = i_fetch_en && !w_fetch_latched &&
+    assign w_exec_branch_b = i_fetch_en && !w_fetch_latched && !w_branch_illegal &&
                              (w_dec_is_bra || (w_dec_is_bcc && w_cond_true));
-    assign w_exec_bsr      = i_fetch_en && !w_fetch_latched && w_dec_is_bsr && !w_stack_busy;
+    assign w_exec_bsr      = i_fetch_en && !w_fetch_latched && w_dec_is_bsr &&
+                             !w_branch_illegal && !w_stack_busy;
     assign w_exec_jsr      = i_fetch_en && !w_fetch_latched && w_dec_is_jsr &&
                              w_ea_is_memory && !w_ea_predec && !w_ea_postinc &&
                              !w_ea_illegal && !w_stack_busy;
@@ -858,7 +864,7 @@ module mot_68000
     assign o_uds_n    = w_bus_uds_n;
     assign o_lds_n    = w_bus_lds_n;
     assign o_adr      = w_bus_adr;
-    assign t_dat      = (w_stack_bus_busy && w_bus_write) ? w_bus_drive_data : {D{1'bz}};
+    assign t_dat      = (!w_bus_as_n && !w_bus_rd_wr_n) ? w_bus_drive_data : {D{1'bz}};
     assign o_fc       = 3'b000;                 // Function code idle
     assign o_bg_n     = 1'b1;                   // No bus grant
     assign o_e        = 1'b0;                   // 6800 enable clock low
@@ -903,12 +909,15 @@ module mot_68000
                           w_ea_is_dn_direct, w_ea_is_an_direct, w_ea_is_memory,
                           w_ea_is_immediate, w_ea_addr, w_ea_predec, w_ea_postinc,
                           w_ea_adjust, w_ea_num_ext_words, w_ea_illegal,
+                          w_control_ext_words, w_control_instruction_words,
+                          w_control_length_illegal,
                           w_movem_active, w_movem_is_a, w_movem_reg_num,
                           w_move_n, w_move_z, w_move_v, w_move_c, w_move_swap_result,
                           w_alu_result, w_alu_n, w_alu_z, w_alu_v, w_alu_c, w_alu_x,
                           w_shift_result, w_shift_n, w_shift_z, w_shift_v, w_shift_c,
                           w_shift_x, w_bit_result, w_bit_n, w_bit_z, w_bit_v, w_bit_c,
-                          w_cond_true, w_branch_target, w_branch_uses_ext_word};
+                          w_cond_true, w_branch_target, w_branch_uses_ext_word,
+                          w_branch_illegal};
 
     //-----------------------------------------------------------------------------------
     // Module instances
@@ -958,7 +967,7 @@ module mot_68000
         .i_op                ( w_stack_op            ),
         .i_sp                ( w_reg_a7              ),
         .i_return_pc         ( w_pc + 32'd2 +
-                               (w_dec_is_jsr ? {29'd0, w_ea_num_ext_words, 1'b0} :
+                               (w_dec_is_jsr ? {29'd0, w_control_ext_words, 1'b0} :
                     w_branch_uses_ext_word ? 32'd2 : 32'd0) ),
         .i_target_pc         ( w_exec_jsr ? w_ea_addr : w_branch_target ),
         .o_bus_req           ( w_bus_req             ),
@@ -1233,6 +1242,21 @@ module mot_68000
         //----------------------------------------------//-------------------------------
         .o_illegal          ( w_dec_illegal          ));// [1] Architecturally undefined
 
+    mot_68000_control_length_unit
+    u_control_length
+    (   .i_opcode          ( w_ir_opcode                 ),
+        .i_is_bra          ( w_dec_is_bra                ),
+        .i_is_bsr          ( w_dec_is_bsr                ),
+        .i_is_bcc          ( w_dec_is_bcc                ),
+        .i_is_dbcc         ( w_dec_is_dbcc               ),
+        .i_is_jmp          ( w_dec_is_jmp                ),
+        .i_is_jsr          ( w_dec_is_jsr                ),
+        .i_branch_illegal  ( w_branch_illegal            ),
+        .i_ea_ext_words    ( w_ea_num_ext_words          ),
+        .o_ext_words       ( w_control_ext_words         ),
+        .o_instruction_words ( w_control_instruction_words ),
+        .o_illegal         ( w_control_length_illegal    ));
+
     mot_68000_ea_unit
     #(  //----------------------------------------------//-------------------------------
         // Parameters                                   // Descriptions
@@ -1415,12 +1439,14 @@ module mot_68000
         .i_base_pc          ( w_pc                   ), // [32] Address after the opcode
         .i_disp8            ( w_dec_disp8            ), // [8]  Bcc/BRA/BSR displacement
         .i_ext_disp16       ( i_ext1                 ), // [16] Word displacement extension
+        .i_is_branch        ( w_dec_is_bra || w_dec_is_bsr || w_dec_is_bcc ), // [1] Branch family
         .i_is_dbcc          ( w_dec_is_dbcc          ), // [1]  DBcc selects word-only form
         //----------------------------------------------//-------------------------------
         // Outputs                                      // Size & Descriptions
         //----------------------------------------------//-------------------------------
         .o_target           ( w_branch_target        ), // [32] Computed branch target
-        .o_uses_ext_word    ( w_branch_uses_ext_word ));// [1]  Word displacement used
+        .o_uses_ext_word    ( w_branch_uses_ext_word ),// [1]  Word displacement used
+        .o_illegal          ( w_branch_illegal        ));// [1]  Unsupported long form
 
 endmodule : mot_68000
 `default_nettype wire

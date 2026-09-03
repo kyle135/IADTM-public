@@ -75,13 +75,13 @@ module mot_68000_stack_unit
         o_bus_addr  = r_sp[23:0];
         o_bus_wdata = 16'h0000;
         case (r_state)
-            CALL_HI_REQ, CALL_HI_WAIT: begin
+            CALL_HI_REQ: begin
                 o_bus_req   = 1'b1;
                 o_bus_write = 1'b1;
                 o_bus_addr  = r_sp[23:0];
                 o_bus_wdata = r_return_pc[31:16];
             end
-            CALL_LO_REQ, CALL_LO_WAIT: begin
+            CALL_LO_REQ: begin
                 o_bus_req   = 1'b1;
                 o_bus_write = 1'b1;
                 o_bus_addr  = (r_sp + 32'd2)[23:0];
@@ -90,7 +90,7 @@ module mot_68000_stack_unit
             RET_HI_REQ, RTR_CCR_REQ, RTR_PC_HI_REQ: begin
                 o_bus_req   = 1'b1;
                 o_bus_addr  = r_sp[23:0];
-                if (r_state == RTR_PC_HI_REQ || r_state == RTR_PC_HI_WAIT)
+                if (r_state == RTR_PC_HI_REQ)
                     o_bus_addr = (r_sp + 32'd2)[23:0];
             end
             RET_LO_REQ: begin

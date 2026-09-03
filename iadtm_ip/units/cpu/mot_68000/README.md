@@ -30,13 +30,20 @@ three-wire bus arbitration, and a built-in M6800 synchronous peripheral bus.
 
 ## Current State
 
-Gates 3 through 6 are complete in the checked-in top-level regression. The effective-address
+Gates 3 through 6 are complete in the checked-in top-level regression. Gate 7
+infrastructure is also present: condition/branch evaluation, integrated
+BSR/JSR/RTS/RTR/JMP control, stack bus sequencing, shared bus arbitration, and
+opcode-first extension-word fetching each have focused coverage. The effective-address
 datapath for all 14 addressing modes is implemented and verified by
 `hvl/mot_68000_ea_tb.sv`, and the broader `hvl/mot_68000_tb.sv` flow passes its directed
 MOVE/MOVEA/MOVEQ, SWAP, EXG, LEA, ADDQ/SUBQ, ALU, ADDX/SUBX/NEGX, EXT, shift/rotate,
-bit-op, Scc, and TAS checks. Remaining work is in later gates (program control, exception
-handling, bus fidelity, verification baseline, and synthesis). The historical milestone record
-remains in the revision-history table at the bottom of this document.
+bit-op, Scc, and TAS checks. Gate 7 is still infrastructure rather than a
+completed CPU gate: the compatibility injected-fetch path owns instruction
+retirement in `mot_68000.sv`. Remaining Gate 7 work is top-level
+fetch-controller integration, complete instruction commit, and full-length PC
+advancement. Exception handling, full bus fidelity, verification baseline, and
+synthesis follow that migration. The historical milestone record remains in the revision-history
+table at the bottom of this document.
 
 ## Design Work Spec
 
@@ -45,14 +52,14 @@ order they should be tackled.
 
 | Area | Current State | Next Work | Success Criteria |
 | --- | --- | --- | --- |
-| External interface | Top-level skeleton with the full 68000 pin set; outputs tied to post-reset idle. | Keep the port contract stable while sub-modules replace the tie-offs. | Interface unchanged through Gate 9; every tie-off replaced by a driven signal. |
-| Architectural state | Register file (D0-D7, A0-A6 + banked USP/SSP), 32-bit PC, and SR/CCR implemented as reset-correct sub-modules; write ports tied off. | Wire real write strobes in from the control unit as later gates land; load SSP/PC from the vector table on reset once fetch/bus exist. | Registers reset per the datasheet (SSP and PC loaded from the vector table; S=1, T=0, I=7); user/supervisor A7 banking works. |
-| Fetch/decode | Instruction register plus a decoder resolving the entire opcode map (every line decoded to a named instruction or flagged illegal, confirmed by an exhaustive 65,536-opcode sweep). Gate 2 complete. | Add extension-word decode (displacements, immediate data, MOVEM register-list mask) once addressing modes (Gate 3) and instruction families (Gates 4-7) need it. | Decoder resolves operation, size, and addressing fields for the full opcode map; spot-checked against the programmer's reference. |
+| External interface | Full 68000 pin set; stack operations now drive the asynchronous bus through the shared arbiter, while fetch and most system cycles remain idle. | Connect the fetch client and replace the remaining system-control tie-offs. | Interface unchanged through Gate 9; every tie-off replaced by a driven signal. |
+| Architectural state | Register file (D0-D7, A0-A6 + banked USP/SSP), 32-bit PC, and SR/CCR implemented as reset-correct sub-modules; Gate 4-7 register writeback paths are active. | Wire reset-vector loading and the remaining memory/exception write strobes through the control unit. | Registers reset per the datasheet (SSP and PC loaded from the vector table; S=1, T=0, I=7); user/supervisor A7 banking works. |
+| Fetch/decode | Instruction register plus a decoder resolving the entire opcode map (every line decoded to a named instruction or flagged illegal, confirmed by an exhaustive 65,536-opcode sweep). The bus-backed fetch sequencer now supports opcode-first decode and one/two extension-word reads. | Connect decoded extension length to the sequencer, then commit fetched opcode/extensions and full instruction length through the top-level controller. | Decoder resolves operation, size, and addressing fields for the full opcode map; extension words and PC progression are bus-backed and verified. |
 | Addressing modes | Gate 3 complete: `mot_68000_ea_unit.sv` computes the effective address (or register-direct/immediate classification) for all 14 modes from already-fetched extension words; the fetch sequencer that supplies those words and applies the pre-dec/post-inc adjustment remains future work for the bus/control layer. | Wire real extension words and register-write strobes in from the control unit/fetch sequencer once they exist. | Directed tests cover each mode's effective address, size behaviour, and extension-word handling. |
 | ISA coverage | `mot_68000_movem_unit.sv`/`mot_68000_move_unit.sv` (Gate 4), `mot_68000_alu.sv` (Gate 5), `mot_68000_shift_unit.sv`/`mot_68000_bit_unit.sv` (Gate 6), and `mot_68000_condition_unit.sv` (Gate 7) implement leaf datapaths for MOVEM ordering, MOVE/SWAP flags, ADD/SUB/CMP/ADDX/SUBX/AND/OR/EOR/NOT/NEG/NEGX/CLR/TST, ASx/LSx/ROx/ROXx, BTST/BCHG/BCLR/BSET/TAS, and all 16 condition codes. Gate 4 now executes every register-only data-movement form (MOVEQ, SWAP, register-direct MOVE/MOVEA, all three EXG forms, and the Dn-direct MOVE SR/MOVE to CCR/MOVE to SR plus MOVE USP) plus memory-address-only LEA forms through the top-level register-file, USP, EA and SR/CCR write paths, and Gate 5 executes the register-direct ALU forms (ADD/SUB/AND/OR/CMP `<ea>,Dn`, EOR `Dn,<ea>`, NOT/NEG/NEGX/CLR/TST Dn, ADDQ/SUBQ on Dn or An, ADDA/SUBA/CMPA, ADDX/SUBX `Dy,Dx`, and EXT), and Gate 6 executes the register-direct shifts/rotates, dynamic `Dn,Dn` bit ops, `Scc Dn` and `TAS Dn`; all other decoded instructions remain inert. | Add the memory-referencing MOVE/MOVEA, ALU, shift, bit, Scc and TAS forms, the static bit-number BTST/BCHG/BCLR/BSET, the multi-cycle MULU/MULS/DIVU/DIVS, and the remaining movement and program-control sequencers. | Per-gate directed tests pass; a 68000 functional test program runs clean. |
 | Exceptions / interrupts | None. | The 256-entry vector table, reset/bus-error/address-error/trap handling, and 7-level auto/vectored interrupts. | Exception-entry stack frames match the datasheet; autovector and vectored IACK cycles both work. |
-| Bus fidelity | None. | Asynchronous bus handshake, function codes, bus arbitration, and the M6800 synchronous bus. | `/DTACK`-terminated cycles, `/VPA` autovector / M6800 `E`-synchronised cycles, and `/BR`/`/BG`/`/BGACK` hand-off all match datasheet timing. |
-| Verification | checked-in `hvl/mot_68000_tb.sv` and `mot_68000_ea_tb.sv` regressions pass under the repo toolchain; wider HVL verification baseline is already in place. | Expand the existing directed regression to the Gate 10 functional-test flow and add a CI-style `make` target for the broader suite. | Regression suite green in a CI-style `make` target; functional test reaches its pass point. |
+| Bus fidelity | Single-word `/DTACK`/`/BERR` handshake, stack-priority fetch/stack arbitration, and write-data tri-state control are implemented; function codes, arbitration pins, and M6800 timing remain idle. | Connect the fetch client and add function-code, `/BR`/`/BG`/`/BGACK`, `/VPA`/`E`/`/VMA`, and full bus-error behavior. | `/DTACK`-terminated cycles, `/VPA` autovector / M6800 `E`-synchronised cycles, and `/BR`/`/BG`/`/BGACK` hand-off all match datasheet timing. |
+| Verification | Checked-in top-level, EA, focused Gate 7 infrastructure, and atomic instruction-prefix regressions cover the current implementation; they do not yet prove a memory-backed instruction stream. | Run `make iverilog_gate7_unit_all`, then add a memory-backed top-level retirement regression before declaring Gate 7 complete. | Regression suite green in a CI-style `make` target; functional test reaches its pass point. |
 | Synthesis | None. | Lint + synthesis flow matching the repo standard (Verilator lint, then mapped synthesis). | Zero lint warnings; mapped netlist meets timing at the target CPU clock. |
 
 ### Staged Design Gates
@@ -94,27 +101,45 @@ gap between "passes directed tests" and "indistinguishable from real silicon."
 - Gate 7: program control. `hdl/mot_68000_condition_unit.sv` evaluates
   all 16 condition codes, wired directly to the decoder's `o_cond` and
   the live status register outputs (a real connection, not tied off).
-  Verified against all 16 conditions across five flag combinations (36
-  cases) with an Icarus Verilog testbench. `hdl/mot_68000_branch_unit.sv`
+  Verified against all 16 conditions across five flag combinations (80
+  cases) with `hvl/mot_68000_condition_tb.sv`. `hdl/mot_68000_branch_unit.sv`
   computes Bcc/BRA/BSR/DBcc branch targets (byte or word-extension
-  displacement) from the live PC, verified against 5 hand-computed
-  directed cases. `hdl/mot_68000_bus_cycle_unit.sv` now provides the
+  displacement) from the live PC, rejects the 68020-only `0xFF` long form only
+  for the Bcc/BRA/BSR family, and
+  is verified by the six-case `hvl/mot_68000_branch_tb.sv` regression.
+  `hdl/mot_68000_bus_cycle_unit.sv` now provides the
   single-word asynchronous handshake, and `hdl/mot_68000_stack_unit.sv`
-  sequences the two-word call/return transfers: BSR/JSR push the return PC,
+  sequences the call/return transfers: BSR/JSR push the return PC,
   RTS pulls the PC, and RTR pulls CCR at SP followed by PC high/low at SP+2/SP+4.
   These primitives are covered
   by `hvl/mot_68000_bus_cycle_tb.sv` and `hvl/mot_68000_stack_tb.sv`, and the
   stack bus is now connected to the top-level CPU pins with PC/A7/CCR completion
   writeback. The integrated BSR/RTS/RTR path is covered by
-  `hvl/mot_68000_gate7_tb.sv`, including absolute-long JSR and JMP checks.
+  `hvl/mot_68000_gate7_tb.sv`, including absolute-long JSR/JMP, illegal BSR
+  suppression, and illegal long-branch fall-through checks.
   `hdl/mot_68000_fetch_sequencer.sv` now provides an opcode-first,
-  decode-driven bus sequence for one/two extension words, covered by
-  `hvl/mot_68000_fetch_tb.sv`. `hdl/mot_68000_bus_arbiter.sv` now provides
+  decode-driven bus sequence for one/two extension words and reports the
+  complete instruction-word count plus next PC for controller commit, covered by
+  `hvl/mot_68000_fetch_tb.sv`. `hdl/mot_68000_control_length_unit.sv` supplies
+  the Gate 7 branch/DBcc/JMP/JSR extension count, propagates unsupported
+  68020-only branch encodings with zero instruction length, and now feeds the
+  top-level JSR return-PC path,
+  covered by
+  `hvl/mot_68000_control_length_tb.sv`. `hdl/mot_68000_bus_arbiter.sv` now provides
   stack-priority ownership routing so fetch and stack cycles can share the
   physical bus; the top-level stack path now uses this arbiter rather than
-  connecting directly to the bus-cycle engine. Still needed: connect the
-  two-phase fetch sequencer in place of the injected-fetch contract and make
-  instruction-length/PC commit part of the top-level controller.
+  connecting directly to the bus-cycle engine, and its priority/completion
+  routing is covered by `hvl/mot_68000_bus_arbiter_tb.sv`; completion ownership
+  and bus-error status are latched through the bus-cycle done pulse.
+  `hdl/mot_68000_fetch_controller.sv` now couples the decoded Gate 7 length to
+  the two-phase fetch handshake, covered by
+  `hvl/mot_68000_fetch_controller_tb.sv` for absolute-long JSR, byte BRA, and
+  DBcc; illegal control prefixes suppress the final valid pulse. Still needed: connect that wrapper in place of
+  the injected-fetch contract and make instruction-length/PC commit part of the
+  top-level controller. The focused
+  condition, branch, control-length, bus, arbiter, stack, fetch, integrated
+  Gate 7, and fetch-controller checks are grouped by
+  `iverilog_gate7_unit_all`.
 
 ### Gate status
 
@@ -264,18 +289,22 @@ progress:** `hdl/mot_68000_condition_unit.sv` implements the shared
 live status register outputs (a real, non-tied-off connection -- the
 CCR bits simply stay at their reset value until a real instruction
 writes them). Verified against all 16 conditions across five
-representative flag combinations (36 cases) with an Icarus Verilog
-testbench (not yet checked in). `hdl/mot_68000_branch_unit.sv` computes
+representative flag combinations (80 cases) with the checked-in
+`hvl/mot_68000_condition_tb.sv` regression. `hdl/mot_68000_branch_unit.sv` computes
 the Bcc/BRA/BSR/DBcc target address from the live PC and either the
 operation word's low byte or a 16-bit extension-word displacement (DBcc
-always uses the word form), verified against 5 hand-computed directed
-cases with an Icarus Verilog testbench (not yet checked in). The top-level
+always uses the word form), rejects the 68020-only `0xFF` long form for the
+Bcc/BRA/BSR family, and is verified by the checked-in six-case
+`hvl/mot_68000_branch_tb.sv` regression. The top-level
 smoke now executes byte- and word-displacement `BRA`, taken/not-taken `Bcc`,
 `DBcc`, and `JMP` through already-computed control effective addresses, latching
 each redirect for the PC's delayed fetch-pulse writeback. DBcc coverage includes
 false-condition decrement/branch, decrement-to-`0xffff` fallthrough, and
-true-condition no-decrement fallthrough. `BSR`, `JSR`, and RTS/RTR (which need
-stack traffic) remain unimplemented.
+true-condition no-decrement fallthrough. `BSR`, `JSR`, `RTS`, and `RTR` now use
+the stack sequencer and shared asynchronous bus path; the integrated
+`hvl/mot_68000_gate7_tb.sv` regression covers calls, returns, absolute-long
+JSR/JMP, and illegal long-branch fall-through. The remaining boundary is
+replacing the injected fetch contract with the bus-backed fetch controller.
 
 Define Gate 8 as the exception/interrupt gate: the 256-entry exception vector
 table at address 0, reset, bus error and address error (with their extended
@@ -373,9 +402,14 @@ The checked-in regression suite is already passing in the project workspace:
 `mot_68000_vvp.log` and `mot_68000_verilator_sim.log` both report a PASS for the
 `mot_68000_tb` flow, covering the Gate 3-6 register-level checks (MOVE/MOVEA,
 SWAP, EXG, LEA, ADDQ/SUBQ, ALU, ADDX/SUBX/NEGX, EXT, shifts/rotates, bit ops,
-Scc, and TAS). The dedicated EA-only regression `mot_68000_ea_tb.sv` remains the
-focused Gate 3 coverage check, while the broader Gate 10 functional-test baseline
-continues to be the longer-term verification target.
+Scc, and TAS). Gate 7 has focused Icarus targets for condition evaluation,
+branch targets, control lengths, bus cycles, arbitration, stack sequencing,
+  opcode/extension fetching, fetch-controller handshake, and atomic instruction-prefix
+  commit; the aggregate
+entry point is `make iverilog_gate7_unit_all`. The dedicated EA-only regression
+`mot_68000_ea_tb.sv` remains the focused Gate 3 coverage check, while the broader
+Gate 10 functional-test baseline continues to be the longer-term verification
+target.
 
 ## Revision History
 

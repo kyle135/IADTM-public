@@ -31,6 +31,8 @@ module mot_68000_fetch_sequencer
     output logic        o_valid,
     output logic        o_opcode_valid,
     output logic        o_error,
+    output logic [ 2:0] o_instruction_words,
+    output logic [31:0] o_next_pc,
     output logic [15:0] o_opcode,
     output logic [15:0] o_ext1,
     output logic [15:0] o_ext2
@@ -62,6 +64,8 @@ module mot_68000_fetch_sequencer
             o_valid     <= 1'b0;
             o_opcode_valid <= 1'b0;
             o_error     <= 1'b0;
+            o_instruction_words <= 3'd0;
+            o_next_pc <= 32'd0;
             o_opcode    <= 16'd0;
             o_ext1      <= 16'd0;
             o_ext2      <= 16'd0;
@@ -85,6 +89,8 @@ module mot_68000_fetch_sequencer
                 end
                 OPCODE_HOLD: if (i_ext_words_valid) begin
                     r_ext_words <= i_ext_words;
+                    o_instruction_words <= {1'b0, i_ext_words} + 3'd1;
+                    o_next_pc <= r_pc + ({30'd0, i_ext_words} + 32'd1) * 32'd2;
                     r_state <= (i_ext_words == 2'd0) ? IDLE : EXT1_REQ;
                     if (i_ext_words == 2'd0) o_valid <= 1'b1;
                 end
