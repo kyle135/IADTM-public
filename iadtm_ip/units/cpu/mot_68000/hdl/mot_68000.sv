@@ -104,6 +104,10 @@ module mot_68000
     logic        w_exec_tas_d;                  // Retire TAS Dn at a fetch boundary
     logic        w_exec_scc_d;                  // Retire Scc Dn at a fetch boundary
     logic        w_exec_branch_b;               // Retire BRA/Bcc without stack cycles
+    logic        w_exec_bsr;                    // Start BSR stack push
+    logic        w_exec_jsr;                    // Start JSR stack push
+    logic        w_exec_rts;                    // Start RTS stack pop
+    logic        w_exec_rtr;                    // Start RTR stack pop
     logic        w_exec_jmp;                    // Retire JMP <ea> at a fetch boundary
     logic        w_exec_dbcc;                   // Retire DBcc at a fetch boundary
     logic        w_exec_dbcc_decrement;         // DBcc condition false: decrement Dn low word
@@ -170,6 +174,31 @@ module mot_68000
     logic        w_sr_x, w_sr_n, w_sr_z, w_sr_v, w_sr_c; // CCR flags
     logic [ 7:0] w_sr_ccr;                      // CCR byte
     logic [31:0] w_pc_wdata;                    // Next PC load value
+    logic        w_pc_write;                    // Fetch or stack-completion PC write
+    logic        w_stack_start;                 // One-cycle stack operation request
+    logic [ 1:0] w_stack_op;                   // 00=call, 01=RTS, 10=RTR
+    logic        w_stack_busy;
+    logic        w_stack_done;
+    logic        w_stack_error;
+    logic [31:0] w_stack_sp;
+    logic [31:0] w_stack_pc;
+    logic [ 7:0] w_stack_ccr;
+    logic        w_bus_req;
+    logic        w_bus_write;
+    logic [23:0] w_bus_addr;
+    logic [15:0] w_bus_wdata;
+    logic        w_stack_bus_busy;
+    logic        w_stack_bus_done;
+    logic        w_stack_bus_error;
+    logic [15:0] w_stack_bus_rdata;
+    logic        w_bus_as_n;
+    logic        w_bus_rd_wr_n;
+    logic        w_bus_uds_n;
+    logic        w_bus_lds_n;
+    logic [23:1] w_bus_adr;
+    logic [15:0] w_bus_drive_data;
+    logic        w_stack_restore_ccr;
+    logic        r_stack_is_rtr;
     // Fetch/decode outputs (Gate 2) -- not yet consumed by any control/datapath
     // sub-module, so they are sunk below alongside the skeleton's other unused nets.
     logic [15:0] w_ir_opcode;                   // Latched operation word
@@ -356,7 +385,9 @@ module mot_68000
 
     logic [31:0] w_pc_inc;                      // PC after a 16-bit fetch
     assign w_pc_inc = w_pc + 32'd2;             // 68000 fetch advances by one word
-    assign w_pc_wdata = r_branch_pending ? r_branch_target : w_pc_inc;
+    assign w_pc_write = w_fetch_pulse || w_stack_done;
+    assign w_pc_wdata = w_stack_done ? w_stack_pc
+                     : r_branch_pending ? r_branch_target : w_pc_inc;
 
     always_ff @(posedge i_clk or negedge i_rst_n) begin : FETCH_PULSE
         if (!i_rst_n) begin
@@ -370,6 +401,17 @@ module mot_68000
             w_fetch_latched <= 1'b0;
         end
     end : FETCH_PULSE
+
+    always_ff @(posedge i_clk or negedge i_rst_n) begin : STACK_OP
+        if (!i_rst_n) begin
+            r_stack_is_rtr <= 1'b0;
+        end else begin
+            if (w_stack_start)
+                r_stack_is_rtr <= w_exec_rtr;
+            else if (w_stack_done)
+                r_stack_is_rtr <= 1'b0;
+        end
+    end : STACK_OP
 
     always_ff @(posedge i_clk or negedge i_rst_n) begin : BRANCH_PENDING
         if (!i_rst_n) begin
@@ -447,6 +489,15 @@ module mot_68000
     // BRA/Bcc retires without stack cycles; word displacements arrive through i_ext1.
     assign w_exec_branch_b = i_fetch_en && !w_fetch_latched &&
                              (w_dec_is_bra || (w_dec_is_bcc && w_cond_true));
+    assign w_exec_bsr      = i_fetch_en && !w_fetch_latched && w_dec_is_bsr && !w_stack_busy;
+    assign w_exec_jsr      = i_fetch_en && !w_fetch_latched && w_dec_is_jsr &&
+                             w_ea_is_memory && !w_ea_predec && !w_ea_postinc &&
+                             !w_ea_illegal && !w_stack_busy;
+    assign w_exec_rts      = i_fetch_en && !w_fetch_latched && w_dec_is_rts && !w_stack_busy;
+    assign w_exec_rtr      = i_fetch_en && !w_fetch_latched && w_dec_is_rtr && !w_stack_busy;
+    assign w_stack_start   = w_exec_bsr || w_exec_jsr || w_exec_rts || w_exec_rtr;
+    assign w_stack_op      = (w_exec_rts) ? 2'b01 : (w_exec_rtr) ? 2'b10 : 2'b00;
+    assign w_stack_restore_ccr = w_stack_done && r_stack_is_rtr;
     assign w_exec_jmp      = i_fetch_en && !w_fetch_latched && w_dec_is_jmp &&
                              w_ea_is_memory && !w_ea_predec && !w_ea_postinc && !w_ea_illegal;
     assign w_exec_dbcc     = i_fetch_en && !w_fetch_latched && w_dec_is_dbcc;
@@ -643,7 +694,11 @@ module mot_68000
         w_rf_wr_usp = 1'b0;
         w_rf_wdata  = w_move_data;
 
-        if (w_exec_moveq) begin
+        if (w_stack_done) begin
+            w_rf_wr_a7 = 1'b1;
+            w_rf_wdata = w_stack_sp;
+        end
+        else if (w_exec_moveq) begin
             w_rf_wr_d  = 8'b0000_0001 << w_dec_reg9;
         end
         else if (w_exec_swap) begin
@@ -756,7 +811,7 @@ module mot_68000
     // MOVE (not MOVEA), MOVEQ, SWAP and the flag-setting ALU ops post size-qualified
     // flags; MOVE <ea>,CCR loads the CCR byte verbatim. EXG, MOVEA, MOVE SR,Dn, MOVE USP
     // and the ADDQ/SUBQ An forms leave the flags alone.
-    assign w_ccr_load = w_exec_moveq || w_exec_swap || w_exec_addq_d || w_exec_subq_d ||
+    assign w_ccr_load = w_stack_restore_ccr || w_exec_moveq || w_exec_swap || w_exec_addq_d || w_exec_subq_d ||
                         w_exec_clr_d || w_exec_neg_d || w_exec_not_d || w_exec_tst_d ||
                         w_exec_alu_dn || w_exec_eor_dn ||
                         w_exec_addx_d || w_exec_subx_d || w_exec_negx_d || w_exec_ext_d ||
@@ -765,7 +820,9 @@ module mot_68000
                         w_exec_move_reg || w_exec_move_to_ccr;
 
     always_comb begin : CCR_WDATA_MUX
-        if (w_exec_move_to_ccr)
+        if (w_stack_restore_ccr)
+            w_ccr_wdata = w_stack_ccr;
+        else if (w_exec_move_to_ccr)
             w_ccr_wdata = w_sel_d_ea[7:0];
         else if (w_exec_addq_d || w_exec_subq_d || w_exec_clr_d || w_exec_neg_d ||
                  w_exec_not_d  || w_exec_tst_d  || w_exec_alu_dn || w_exec_eor_dn ||
@@ -796,12 +853,12 @@ module mot_68000
     // TODO: replace these skeleton tie-offs once the datapath and control sub-modules
     //       drive the external bus. The values below hold the interface in its safe
     //       post-reset idle state (all strobes deasserted, data bus and /HALT released).
-    assign o_as_n     = 1'b1;                   // Address strobe deasserted
-    assign o_rd_wr_n  = 1'b1;                   // Bus idles in read
-    assign o_uds_n    = 1'b1;                   // Upper data strobe deasserted
-    assign o_lds_n    = 1'b1;                   // Lower data strobe deasserted
-    assign o_adr      = '0;                     // Address bus idle
-    assign t_dat      = {D{1'bz}};              // Data bus released (CPU not driving)
+    assign o_as_n     = w_bus_as_n;
+    assign o_rd_wr_n  = w_bus_rd_wr_n;
+    assign o_uds_n    = w_bus_uds_n;
+    assign o_lds_n    = w_bus_lds_n;
+    assign o_adr      = w_bus_adr;
+    assign t_dat      = (w_stack_bus_busy && w_bus_write) ? w_bus_drive_data : {D{1'bz}};
     assign o_fc       = 3'b000;                 // Function code idle
     assign o_bg_n     = 1'b1;                   // No bus grant
     assign o_e        = 1'b0;                   // 6800 enable clock low
@@ -861,6 +918,64 @@ module mot_68000
     //       exception/interrupt sequencer, and the asynchronous bus interface (including
     //       the M6800 synchronous-bus path) as they are implemented. Their write strobes
     //       will replace the tie-offs below on the register file, PC, and SR.
+    mot_68000_bus_arbiter
+    #(  .A                   ( A                     ),
+        .D                   ( D                     ))
+    u_bus_arbiter
+    (   .i_clk               ( i_clk                 ),
+        .i_rst_n             ( i_rst_n               ),
+        .i_fetch_req        ( 1'b0                  ),
+        .i_fetch_write      ( 1'b0                  ),
+        .i_fetch_addr       ( '0                    ),
+        .i_fetch_wdata      ( '0                    ),
+        .o_fetch_busy       (                       ),
+        .o_fetch_done       (                       ),
+        .o_fetch_error      (                       ),
+        .o_fetch_rdata      (                       ),
+        .i_stack_req        ( w_bus_req             ),
+        .i_stack_write      ( w_bus_write           ),
+        .i_stack_addr       ( w_bus_addr            ),
+        .i_stack_wdata      ( w_bus_wdata           ),
+        .o_stack_busy       ( w_stack_bus_busy      ),
+        .o_stack_done       ( w_stack_bus_done      ),
+        .o_stack_error      ( w_stack_bus_error     ),
+        .o_stack_rdata      ( w_stack_bus_rdata     ),
+        .i_dtack_n          ( i_dtack_n              ),
+        .i_berr_n           ( i_berr_n               ),
+        .t_dat              ( t_dat                  ),
+        .o_as_n             ( w_bus_as_n             ),
+        .o_rd_wr_n          ( w_bus_rd_wr_n          ),
+        .o_uds_n            ( w_bus_uds_n            ),
+        .o_lds_n            ( w_bus_lds_n            ),
+        .o_adr              ( w_bus_adr              ),
+        .o_wdata            ( w_bus_drive_data       ));
+
+    mot_68000_stack_unit
+    u_stack_unit
+    (   .i_clk               ( i_clk                 ),
+        .i_rst_n             ( i_rst_n               ),
+        .i_start             ( w_stack_start         ),
+        .i_op                ( w_stack_op            ),
+        .i_sp                ( w_reg_a7              ),
+        .i_return_pc         ( w_pc + 32'd2 +
+                               (w_dec_is_jsr ? {29'd0, w_ea_num_ext_words, 1'b0} :
+                    w_branch_uses_ext_word ? 32'd2 : 32'd0) ),
+        .i_target_pc         ( w_exec_jsr ? w_ea_addr : w_branch_target ),
+        .o_bus_req           ( w_bus_req             ),
+        .o_bus_write         ( w_bus_write           ),
+        .o_bus_addr          ( w_bus_addr            ),
+        .o_bus_wdata         ( w_bus_wdata           ),
+        .i_bus_busy          ( w_stack_bus_busy      ),
+        .i_bus_done          ( w_stack_bus_done      ),
+        .i_bus_error         ( w_stack_bus_error     ),
+        .i_bus_rdata         ( w_stack_bus_rdata     ),
+        .o_busy              ( w_stack_busy          ),
+        .o_done              ( w_stack_done          ),
+        .o_error             ( w_stack_error         ),
+        .o_sp                ( w_stack_sp            ),
+        .o_pc                ( w_stack_pc            ),
+        .o_ccr               ( w_stack_ccr            ));
+
     mot_68000_register_file
     #(  //----------------------------------------------//-------------------------------
         // Parameters                                   // Descriptions
@@ -915,7 +1030,7 @@ module mot_68000
         //----------------------------------------------//-------------------------------
         // Load port (tied off: no fetch front end yet) // Size & Descriptions
         //----------------------------------------------//-------------------------------
-        .i_wr               ( w_fetch_pulse          ), // [I][1]  One-shot fetch advances PC by 2 bytes
+        .i_wr               ( w_pc_write             ), // [I][1]  Fetch or completed control transfer
         .i_wdata            ( w_pc_wdata             ), // [I][32] PC after fetch/branch
         //----------------------------------------------//-------------------------------
         // Outputs                                      // Size & Descriptions
