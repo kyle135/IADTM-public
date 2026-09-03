@@ -35,6 +35,14 @@ module nes_vga_bg_test #(
     input wire        i_cart_chr_4k_mode,
     input wire [4:0]  i_cart_mapper3_chr_bank,
     input wire        i_cart_mapper3_active,
+    input wire        i_cart_mapper4_active,
+    input wire        i_cart_mapper4_chr_2k_mode,
+    input wire [7:0]  i_cart_mapper4_chr_bank0_2k,
+    input wire [7:0]  i_cart_mapper4_chr_bank1_2k,
+    input wire [7:0]  i_cart_mapper4_chr_bank2_1k,
+    input wire [7:0]  i_cart_mapper4_chr_bank3_1k,
+    input wire [7:0]  i_cart_mapper4_chr_bank4_1k,
+    input wire [7:0]  i_cart_mapper4_chr_bank5_1k,
     input  wire [7:0]  i_oam_adr,           // OAM address register (0x2003)
     input  wire [7:0]  i_oam_dat,           // OAM data bus (0x2004)
     input  wire [7:0]  i_ppu_scroll_x,      // PPU scroll X register (0x2005)
@@ -359,7 +367,7 @@ module nes_vga_bg_test #(
         reg [7:0] red;
         reg [7:0] green;
         reg [7:0] blue;
-        begin
+            begin
             rgb = f_nes_rgb(i_mask[0] ? {i_idx[5:2], 2'b00} : i_idx);
             red = rgb[23:16];
             green = rgb[15:8];
@@ -377,6 +385,33 @@ module nes_vga_bg_test #(
                 green = (green * 10'd3) >> 2;
             end
             f_nes_rgb_masked = {red, green, blue};
+        end
+    endfunction
+
+    function automatic [16:0] f_mapper4_chr_adr;
+        input [13:0] i_adr;
+        reg [7:0] bank;
+        begin
+            if (i_cart_mapper4_chr_2k_mode) begin
+                case (i_adr[12:10])
+                    3'd0: bank = i_cart_mapper4_chr_bank2_1k;
+                    3'd1: bank = i_cart_mapper4_chr_bank3_1k;
+                    3'd2: bank = i_cart_mapper4_chr_bank4_1k;
+                    3'd3: bank = i_cart_mapper4_chr_bank5_1k;
+                    3'd4, 3'd5: bank = i_cart_mapper4_chr_bank0_2k + i_adr[10];
+                    default: bank = i_cart_mapper4_chr_bank1_2k + (i_adr[10] - 1'b0);
+                endcase
+            end else begin
+                case (i_adr[12:10])
+                    3'd0, 3'd1: bank = i_cart_mapper4_chr_bank0_2k + i_adr[10];
+                    3'd2, 3'd3: bank = i_cart_mapper4_chr_bank1_2k + (i_adr[10] - 1'b0);
+                    3'd4: bank = i_cart_mapper4_chr_bank2_1k;
+                    3'd5: bank = i_cart_mapper4_chr_bank3_1k;
+                    3'd6: bank = i_cart_mapper4_chr_bank4_1k;
+                    default: bank = i_cart_mapper4_chr_bank5_1k;
+                endcase
+            end
+            f_mapper4_chr_adr = {bank, i_adr[9:0]};
         end
     endfunction
 
@@ -471,7 +506,9 @@ module nes_vga_bg_test #(
     assign w_v_nt_idx_nxt   = {w_v_nt_page_nxt, w_v_coarse_y, w_v_coarse_x_nxt};
     assign w_nt_tile_nxt    = r_nametable[w_v_nt_idx_nxt];
     // Pattern table address calculations for the next tile. 
-    assign w_pat_adr0_nxt  = w_bg_pattern_base + {w_nt_tile_nxt, 4'b0000} + {14'b0, w_v_fine_y};
+    assign w_pat_adr0_nxt  = i_cart_mapper4_active ?
+                             f_mapper4_chr_adr({i_ppu_ctrl[4], w_nt_tile_nxt, w_v_fine_y}) :
+                             w_bg_pattern_base + {w_nt_tile_nxt, 4'b0000} + {14'b0, w_v_fine_y};
     assign w_pat_adr1_nxt  = w_pat_adr0_nxt + 17'd8;
     assign w_pat_lo_nxt     = r_chr[w_pat_adr0_nxt];
     assign w_pat_hi_nxt     = r_chr[w_pat_adr1_nxt];
@@ -489,7 +526,9 @@ module nes_vga_bg_test #(
                                  (i_ppu_ctrl[4] ? {i_cart_chr_bank1, 12'b0} : {i_cart_chr_bank0, 12'b0}) :
                                  {i_cart_chr_bank0[4:1], 13'b0}) :
                                 (i_ppu_ctrl[4] ? 17'h01000 : 17'h00000);
-    assign w_bg_pattern_adr0 = w_bg_pattern_base + {w_nt_tile, 4'b0000} + {14'b0, w_bg_fine_y};
+    assign w_bg_pattern_adr0 = i_cart_mapper4_active ?
+                                f_mapper4_chr_adr({i_ppu_ctrl[4], w_nt_tile, w_bg_fine_y}) :
+                                w_bg_pattern_base + {w_nt_tile, 4'b0000} + {14'b0, w_bg_fine_y};
     assign w_bg_pattern_adr1 = w_bg_pattern_adr0 + 17'd8;
     assign w_bg_pattern_low   = r_chr[w_bg_pattern_adr0];
     assign w_bg_pattern_high  = r_chr[w_bg_pattern_adr1];
@@ -896,7 +935,9 @@ module nes_vga_bg_test #(
     // Maintain minimal PPUDATA read contract for palette + nametable data. Continuous
     // assigns (not always_comb) for the same XST memory-array-in-sensitivity-list
     // reason as the sprite priority mux above.
-    wire [16:0] w_chr_cpu_adr = i_cart_mapper3_active ?
+    wire [16:0] w_chr_cpu_adr = i_cart_mapper4_active ?
+                                 f_mapper4_chr_adr(w_ppu_adr) :
+                                i_cart_mapper3_active ?
                                  {i_cart_mapper3_chr_bank, w_ppu_adr[11:0]} :
                                 i_cart_mapper1_active ?
                                  (i_cart_chr_4k_mode ?

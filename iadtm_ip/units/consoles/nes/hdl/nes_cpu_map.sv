@@ -8,7 +8,7 @@
 //        - PPU register window mirrored at $2000-$3FFF
 //        - APU register window at $4000-$4015/$4017
 //        - Joypad I/O at $4016/$4017
-//        - NROM PRG ROM at $8000-$FFFF
+//        - Mapper-selected PRG ROM at $8000-$FFFF
 //
 // Architecture Note:
 // This module is the CPU-facing interconnect for the NES memory map.
@@ -17,7 +17,7 @@
 //   1) $0000-$1FFF : 2KB internal RAM mirrored repeatedly
 //   2) $2000-$3FFF : PPU register window (8 registers mirrored)
 //   3) $4016/$4017 : joypad serial interfaces
-//   4) $8000-$FFFF : PRG ROM bytes (mapper-0 style in this phase)
+//   4) $8000-$FFFF : mapper-selected PRG ROM bytes
 //
 //---------------------------------------------------------------------------------------
 `default_nettype none
@@ -41,6 +41,7 @@ module nes_cpu_map
     input  wire [7:0]  i_joypad1_buttons,           // Joypad 1 button states
     input  wire [7:0]  i_joypad2_buttons,           // Joypad 2 button states
     input  wire        i_ppu_vblank,                // PPU VBlank signal
+    input wire        i_ppu_a12,                   // PPU pattern-fetch A12 for MMC3 IRQ clocking
     input  wire        i_ppu_sprite0_hit,            // PPU sprite 0 hit status
     input  wire        i_ppu_sprite_overflow,        // PPU sprite overflow status
     input  wire [7:0]  i_ppu_dat_in,                // PPU data bus
@@ -73,6 +74,13 @@ module nes_cpu_map
     output logic       o_cart_chr_4k_mode
     ,output logic [4:0] o_cart_mapper3_chr_bank
     ,output logic       o_cart_mapper3_active
+    ,output logic [7:0] o_cart_mapper4_chr_bank0_2k
+    ,output logic [7:0] o_cart_mapper4_chr_bank1_2k
+    ,output logic [7:0] o_cart_mapper4_chr_bank2_1k
+    ,output logic [7:0] o_cart_mapper4_chr_bank3_1k
+    ,output logic [7:0] o_cart_mapper4_chr_bank4_1k
+    ,output logic [7:0] o_cart_mapper4_chr_bank5_1k
+    ,output logic       o_cart_mapper4_chr_2k_mode
 );
 
     //-----------------------------------------------------------------------------------
@@ -109,6 +117,14 @@ module nes_cpu_map
     logic [ 4:0] w_apu_reg;                         // APU register index
     logic [ 7:0] w_apu_rdat;                        // APU register read data bus
     logic        w_apu_irq_n;                       // Active low IRQ output from APU
+    logic        w_cart_mapper4_irq_n;              // Active low IRQ output from MMC3
+    logic [7:0]  w_cart_mapper4_chr_bank0_2k;
+    logic [7:0]  w_cart_mapper4_chr_bank1_2k;
+    logic [7:0]  w_cart_mapper4_chr_bank2_1k;
+    logic [7:0]  w_cart_mapper4_chr_bank3_1k;
+    logic [7:0]  w_cart_mapper4_chr_bank4_1k;
+    logic [7:0]  w_cart_mapper4_chr_bank5_1k;
+    logic        w_cart_mapper4_chr_2k_mode;
     // Joypad I/O                                   //-----------------------------------
     logic        w_joy_strobe;                      // Joypad strobe signal (1=strobe, 0=shift)
     logic        w_joy1_rd_pulse;                   // Joypad 1 read pulse (1=read, 0=idle)
@@ -140,6 +156,13 @@ module nes_cpu_map
     assign o_cart_chr_4k_mode = w_cart_chr_4k_mode;
     assign o_cart_mapper3_chr_bank = w_cart_mapper3_chr_bank;
     assign o_cart_mapper3_active = w_cart_mapper3_active;
+    assign o_cart_mapper4_chr_bank0_2k = w_cart_mapper4_chr_bank0_2k;
+    assign o_cart_mapper4_chr_bank1_2k = w_cart_mapper4_chr_bank1_2k;
+    assign o_cart_mapper4_chr_bank2_1k = w_cart_mapper4_chr_bank2_1k;
+    assign o_cart_mapper4_chr_bank3_1k = w_cart_mapper4_chr_bank3_1k;
+    assign o_cart_mapper4_chr_bank4_1k = w_cart_mapper4_chr_bank4_1k;
+    assign o_cart_mapper4_chr_bank5_1k = w_cart_mapper4_chr_bank5_1k;
+    assign o_cart_mapper4_chr_2k_mode = w_cart_mapper4_chr_2k_mode;
 
     //-----------------------------------------------------------------------------------
     // Continuous Assignments and Combinational Logic
@@ -154,7 +177,7 @@ module nes_cpu_map
     assign w_dma_start = w_cpu_raw_wr && (i_cpu_adr == 16'h4014) &&
                          !r_dma_wr_held && !w_dma_act && !w_dmc_dma_act;
     assign o_cpu_rdy_n = ~(w_dma_act || w_dmc_dma_act);
-    assign o_cpu_irq_n = w_apu_irq_n;
+    assign o_cpu_irq_n = w_apu_irq_n & w_cart_mapper4_irq_n;
     assign o_ppu_oam_wr = w_dma_act ? w_dma_oam_wr : w_ppu_oam_wr;
     assign o_ppu_oam_adr = w_dma_act ? w_dma_oam_adr : w_ppu_oam_adr;
     assign o_ppu_oam_dat = w_dma_act ? w_dma_oam_dat : w_ppu_oam_dat;
@@ -231,7 +254,7 @@ module nes_cpu_map
     // Module Instances
     //-----------------------------------------------------------------------------------
     // Cartridge/mapper module owns PRG ROM storage and (in later phases) WRAM and
-    // mapper bank-select registers. Only mapper 0 (NROM) exists today.
+    // mapper bank-select registers and mapper IRQ routing.
     nes_cart u_nes_cart
     (   //-------------------------------------------//----------------------------------
         // Global Signals                            // Size & Descriptions
@@ -244,6 +267,7 @@ module nes_cpu_map
         .i_cpu_adr         ( w_bus_adr            ), // [16] CPU address bus
         .i_cpu_wr          ( w_cpu_wr             ), // [ 1] CPU write strobe
         .i_cpu_wdat        ( i_cpu_wdat           ), // [ 8] CPU write data bus
+        .i_ppu_a12         ( i_ppu_a12            ), // [ 1] PPU pattern-fetch A12
         .o_cpu_rdat        ( r_prg_rdat           ), // [ 8] Cartridge read data bus
         .o_cpu_sel         ( w_cart_sel           ), // [ 1] Cart owns PRG RAM/ROM read data
         .o_chr_bank0       ( w_cart_chr_bank0     ),
@@ -252,7 +276,8 @@ module nes_cpu_map
         .o_mapper1_active  ( w_cart_mapper1_active),
         .o_chr_4k_mode     ( w_cart_chr_4k_mode   ),
         .o_mapper3_chr_bank( w_cart_mapper3_chr_bank),
-        .o_mapper3_active  ( w_cart_mapper3_active));
+        .o_mapper3_active  ( w_cart_mapper3_active),
+        .o_mapper4_irq_n   ( w_cart_mapper4_irq_n  ));
 
     // Dedicated CPU RAM module handles internal RAM storage and read/write operations.
     nes_cpu_ram u_cpu_ram
@@ -298,6 +323,13 @@ module nes_cpu_map
         .o_ppu_ctrl        ( o_ppu_ctrl           ), // [ 8] PPU control register
         .o_ppu_mask        ( o_ppu_mask           ), // [ 8] PPU mask register
         .o_oam_adr         ( w_ppu_oam_adr        ), // [ 8] PPU OAM address register
+            .o_cart_mapper4_chr_bank0_2k(w_cart_mapper4_chr_bank0_2k),
+            .o_cart_mapper4_chr_bank1_2k(w_cart_mapper4_chr_bank1_2k),
+            .o_cart_mapper4_chr_bank2_1k(w_cart_mapper4_chr_bank2_1k),
+            .o_cart_mapper4_chr_bank3_1k(w_cart_mapper4_chr_bank3_1k),
+            .o_cart_mapper4_chr_bank4_1k(w_cart_mapper4_chr_bank4_1k),
+            .o_cart_mapper4_chr_bank5_1k(w_cart_mapper4_chr_bank5_1k),
+            .o_cart_mapper4_chr_2k_mode(w_cart_mapper4_chr_2k_mode),
         .o_oam_dat         ( w_ppu_oam_dat        ), // [ 8] PPU OAM data register
         .o_ppu_scroll_x    ( o_ppu_scroll_x       ), // [ 8] PPU scroll X register
         .o_ppu_scroll_y    ( o_ppu_scroll_y       ), // [ 8] PPU scroll Y register

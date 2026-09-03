@@ -112,7 +112,7 @@ module nes
     wire        w_btn2_down;            // Joypad Down button state (active high for pressed)
     wire        w_btn2_left;            // Joypad Left button state (active high for pressed)
     wire        w_btn2_right;           // Joypad Right button state (active high for pressed)
-    // PPU register interface           //-----------------------------------------------
+    // PPU register interface and MMC3 fetch clock //-----------------------------------
     wire        w_ppu_vblank;           // CPU-visible 2C02 vertical blank signal
     wire        w_vga_vblank;           // Legacy VGA transport timing signal
     wire [8:0]  w_ppu_dot;
@@ -125,6 +125,7 @@ module nes
     wire        w_ppu_prerender;
     wire        w_ppu_rendering;
     wire        w_ppu_background_fetch;
+    wire        w_ppu_a12;              // Generated MMC3 pattern-fetch A12
     wire [7:0]  w_ppu_pixel_x;
     wire [7:0]  w_ppu_pixel_y;
     wire [7:0]  w_ppu_ctrl;             // PPU control register (latched on writes to $2000)
@@ -147,6 +148,13 @@ module nes
     wire        w_cart_chr_4k_mode;
     wire [4:0]  w_cart_mapper3_chr_bank;
     wire        w_cart_mapper3_active;
+    wire [7:0]  w_cart_mapper4_chr_bank0_2k;
+    wire [7:0]  w_cart_mapper4_chr_bank1_2k;
+    wire [7:0]  w_cart_mapper4_chr_bank2_1k;
+    wire [7:0]  w_cart_mapper4_chr_bank3_1k;
+    wire [7:0]  w_cart_mapper4_chr_bank4_1k;
+    wire [7:0]  w_cart_mapper4_chr_bank5_1k;
+    wire        w_cart_mapper4_chr_2k_mode;
     // Audio output signals (from APU)  //-----------------------------------------------
     wire        w_apu_beep;             // APU beep output signal (active high)
     wire [7:0]  w_apu_level;            // APU output level (8-bit)
@@ -181,6 +189,7 @@ module nes
         .i_rst_n             ( w_cpu_rst_n            ),
         .i_ppu_tick          ( w_ppu_tick             ),
         .i_rendering_enabled ( w_ppu_mask[3] | w_ppu_mask[4] ),
+        .i_pattern_table_high( w_ppu_ctrl[4]              ),
         .o_dot               ( w_ppu_dot              ),
         .o_scanline          ( w_ppu_scanline         ),
         .o_odd_frame         ( w_ppu_odd_frame         ),
@@ -191,6 +200,7 @@ module nes
         .o_prerender         ( w_ppu_prerender         ),
         .o_rendering         ( w_ppu_rendering         ),
         .o_background_fetch  ( w_ppu_background_fetch  ),
+        .o_mapper_a12        ( w_ppu_a12               ),
         .o_pixel_x           ( w_ppu_pixel_x           ),
         .o_pixel_y           ( w_ppu_pixel_y           ),
         .o_frame_start       ( ),
@@ -329,6 +339,7 @@ module nes
         // PPU register interface                  // Size & Descriptions
         //-----------------------------------------//------------------------------------
         .i_ppu_vblank       ( w_ppu_vblank      ), // [ 1] PPU vertical blank signal
+        .i_ppu_a12          ( w_ppu_a12         ), // [ 1] MMC3 pattern-fetch A12
         .i_ppu_sprite0_hit  ( w_sprite0_hit     ), // [ 1] PPU sprite 0 hit status
         .i_ppu_sprite_overflow( w_sprite_overflow ), // [ 1] PPU sprite overflow status
         .i_ppu_dat_in       ( w_ppu_dat_in      ), // [ 8] PPUDATA read input from video memory model
@@ -351,6 +362,13 @@ module nes
         .o_cart_chr_4k_mode ( w_cart_chr_4k_mode),
         .o_cart_mapper3_chr_bank(w_cart_mapper3_chr_bank),
         .o_cart_mapper3_active(w_cart_mapper3_active),
+        .o_cart_mapper4_chr_bank0_2k(w_cart_mapper4_chr_bank0_2k),
+        .o_cart_mapper4_chr_bank1_2k(w_cart_mapper4_chr_bank1_2k),
+        .o_cart_mapper4_chr_bank2_1k(w_cart_mapper4_chr_bank2_1k),
+        .o_cart_mapper4_chr_bank3_1k(w_cart_mapper4_chr_bank3_1k),
+        .o_cart_mapper4_chr_bank4_1k(w_cart_mapper4_chr_bank4_1k),
+        .o_cart_mapper4_chr_bank5_1k(w_cart_mapper4_chr_bank5_1k),
+        .o_cart_mapper4_chr_2k_mode(w_cart_mapper4_chr_2k_mode),
         .o_apu_beep         ( w_apu_beep        ), // [ 1] Audio beep output
         .o_apu_level        ( w_apu_level       ));// [ 8] Audio level debug output
 
@@ -376,6 +394,14 @@ module nes
         .i_cart_chr_4k_mode ( w_cart_chr_4k_mode),
         .i_cart_mapper3_chr_bank(w_cart_mapper3_chr_bank),
         .i_cart_mapper3_active(w_cart_mapper3_active),
+        .i_cart_mapper4_active(`NES_CART_MAPPER_NUM == 4),
+        .i_cart_mapper4_chr_2k_mode(w_cart_mapper4_chr_2k_mode),
+        .i_cart_mapper4_chr_bank0_2k(w_cart_mapper4_chr_bank0_2k),
+        .i_cart_mapper4_chr_bank1_2k(w_cart_mapper4_chr_bank1_2k),
+        .i_cart_mapper4_chr_bank2_1k(w_cart_mapper4_chr_bank2_1k),
+        .i_cart_mapper4_chr_bank3_1k(w_cart_mapper4_chr_bank3_1k),
+        .i_cart_mapper4_chr_bank4_1k(w_cart_mapper4_chr_bank4_1k),
+        .i_cart_mapper4_chr_bank5_1k(w_cart_mapper4_chr_bank5_1k),
         .i_ppu_scroll_x     ( w_ppu_scroll_x    ), // [ 8] PPU scroll X register (latched on writes to $2005, first write)
         .i_ppu_scroll_y     ( w_ppu_scroll_y    ), // [ 8] PPU scroll Y register (latched on writes to $2005, second write)
         .i_ppu_adr_hi       ( w_ppu_adr_hi      ), // [ 8] PPU address high byte (latched on writes to $2006, first write)

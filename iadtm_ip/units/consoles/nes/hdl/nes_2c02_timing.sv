@@ -13,6 +13,7 @@ module nes_2c02_timing (
     input  wire       i_rst_n,
     input  wire       i_ppu_tick,
     input  wire       i_rendering_enabled,
+    input  wire       i_pattern_table_high,
     output logic [8:0] o_dot,
     output logic [8:0] o_scanline,
     output logic       o_odd_frame,
@@ -27,6 +28,7 @@ module nes_2c02_timing (
     output logic [7:0] o_pixel_y,
     output logic       o_frame_start,
     output logic       o_scanline_start
+    ,output logic       o_mapper_a12
 );
 
     localparam logic [8:0] LAST_DOT      = 9'd340;
@@ -46,6 +48,7 @@ module nes_2c02_timing (
         o_background_fetch = o_rendering &&
                      (((o_dot >= 9'd1) && (o_dot <= 9'd256)) ||
                       ((o_dot >= 9'd321) && (o_dot <= 9'd336)));
+                o_mapper_a12 = o_background_fetch && i_pattern_table_high;
         o_pixel_x        = o_dot - 9'd1;
         o_pixel_y        = o_scanline[7:0];
         o_frame_start    = (o_scanline == 9'd0) && (o_dot == 9'd0);
