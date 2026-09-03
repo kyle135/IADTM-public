@@ -23,6 +23,7 @@ NES_TOPS := \
 	nes_2c02_reference \
 	nes_mapper1 \
 	nes_mapper3 \
+	nes_mapper7 \
 	nes_chr_write_policy \
 	nes_joypad \
 	nes_oam \
@@ -51,6 +52,7 @@ ALL_VERILOG_HDL_FILES += \
 	$(NES_HDL_DIRECTORY)/nes_2c02_reference.sv \
 	$(NES_HDL_DIRECTORY)/nes_mapper1.sv \
 	$(NES_HDL_DIRECTORY)/nes_mapper3.sv \
+	$(NES_HDL_DIRECTORY)/nes_mapper7.sv \
 	$(NES_HDL_DIRECTORY)/nes_prg_banks.sv \
 	$(NES_HDL_DIRECTORY)/nes_joypad.sv \
 	$(NES_HDL_DIRECTORY)/nes_ppu_regs.sv \
@@ -64,6 +66,7 @@ ALL_VERILOG_HVL_FILES += \
 	$(NES_HVL_DIRECTORY)/nes_2c02_reference_tb.sv \
 	$(NES_HVL_DIRECTORY)/nes_mapper1_tb.sv \
 	$(NES_HVL_DIRECTORY)/nes_mapper3_tb.sv \
+	$(NES_HVL_DIRECTORY)/nes_mapper7_tb.sv \
 	$(NES_HVL_DIRECTORY)/nes_joypad_tb.sv \
 	$(NES_HVL_DIRECTORY)/nes_chr_write_policy_tb.sv \
 	$(NES_HVL_DIRECTORY)/nes_oam_tb.sv \

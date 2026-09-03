@@ -67,6 +67,7 @@ module nes_2c02_background_tb;
         rst_n = 1'b1;
 
         dut.r_nametable[0] = 8'd1;
+        dut.r_nametable[11'h1C0] = 8'h00;
         dut.r_chr[17'h00010] = 8'h80;
         dut.r_chr[17'h00011] = 8'hC0;
         dut.r_palette[0] = 6'h20;
@@ -102,6 +103,24 @@ module nes_2c02_background_tb;
           #1;
         check(pixel_rgb == 24'h3FBFFF && sprite0_hit,
               "native sprite pixel and sprite-0 hit compose correctly");
+
+          // CNROM bank switching: the same tile must read from the selected 8 KB CHR bank.
+          ppu_mask = 8'h08;
+          mapper1_active = 1'b0;
+          mapper3_active = 1'b1;
+          mapper3_chr_bank = 5'd0;
+        dut.r_chr[17'h00010] = 8'hC0;
+        dut.r_chr[17'h02010] = 8'h00;
+          scanline = 9'd0;
+          #1;
+        check(dut.w_chr_address == 17'h00010 && dut.w_pattern_low == 8'hC0 &&
+              pixel_rgb == 24'h3FBFFF,
+              "CNROM bank zero supplies the background pattern");
+          mapper3_chr_bank = 5'd1;
+          #1;
+        check(dut.w_chr_address == 18'h02010 && dut.w_pattern_low == 8'h00 &&
+              pixel_rgb == 24'hFFFFFF,
+              "CNROM bank one supplies the background pattern");
 
         $display("PASS: nes_2c02_background native raster checks");
         $finish;

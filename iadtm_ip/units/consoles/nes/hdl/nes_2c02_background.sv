@@ -53,7 +53,7 @@ module nes_2c02_background #(
     logic [1:0] w_palette_select;
     logic [4:0] w_palette_address;
     logic [5:0] w_palette_index;
-    logic [16:0] w_chr_address;
+    logic [17:0] w_chr_address;
     logic [1:0] w_nametable_page;
     logic [10:0] w_nametable_address;
     logic [4:0] w_coarse_x;
@@ -143,7 +143,7 @@ module nes_2c02_background #(
         endcase
         w_palette_index = {w_palette_select, 2'b00};
         w_chr_address = i_mapper3_active ?
-                {i_mapper3_chr_bank, w_tile, 4'b0000} :
+                        {i_mapper3_chr_bank, 1'b0, w_tile, 4'b0000} :
                 i_mapper1_active ?
                         (i_chr_4k_mode ?
                          (i_ppu_ctrl[4] ? {i_chr_bank1, w_tile, 4'b0000} :
@@ -201,7 +201,7 @@ module nes_2c02_background #(
                                 (i_ppu_ctrl[3] ? 17'h01000 : 17'h00000)) +
                                 (sprite_tile << 4) + (sprite_row & 7);
                         if (i_mapper3_active)
-                            sprite_pattern_address = (i_mapper3_chr_bank << 12) +
+                            sprite_pattern_address = (i_mapper3_chr_bank << 13) +
                                                      (sprite_tile << 4) + (sprite_row & 7);
                         sprite_bits = {r_chr[sprite_pattern_address + 8][7-sprite_column],
                                        r_chr[sprite_pattern_address][7-sprite_column]};
