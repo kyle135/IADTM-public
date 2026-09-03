@@ -20,13 +20,14 @@ VERILOG_INCLUDE   := $(call uniq,$(ALL_VERILOG_INCLUDE))
 VERILOG_HDL_FILES := $(call uniq,$(ALL_VERILOG_HDL_FILES))
 VERILOG_HVL_FILES := $(call uniq,$(ALL_VERILOG_HVL_FILES))
 
-.PHONY: help sim verilator_compile_for_simulation verilator_all clean
+.PHONY: help sim nes_mapper4_check verilator_compile_for_simulation verilator_all clean
 
 help:
 	@echo "Targets:"
 	@echo "  sim / verilator_all  - Compile + run the self-contained testbenches"
 	@echo "                         ($(NES_TOPS))"
 	@echo "  clean                - Remove generated build artifacts"
+	@echo "  nes_mapper4_check   - Fresh focused MMC3 mapper-4 compile and simulation"
 	@echo ""
 	@echo "NOT covered here: nes_apu/nes_dmc_dma/nes_interrupt/nes_oam_dma/nes_fpga_rom."
 	@echo "Their DUT reaches nes_cart.sv, which needs a generated hdl/nes_cart_data.svh"
@@ -35,6 +36,19 @@ help:
 	@echo "  cd ../../../../iadtm_fpga/xilinx/basys2_xc3s250e/nes && make help"
 
 sim: verilator_all
+
+nes_mapper4_check:
+	@echo "[MMC3] Fresh focused register, PRG-window, CHR-register, and IRQ regression"
+	@rm -rf obj_dir_nes_mapper4_check
+	$(VERILATOR) --binary --Wall -Wno-fatal -sv $(VERILATOR_TIMING) \
+		-I$(NES_HDL_DIRECTORY) \
+		--top-module nes_mapper4_tb \
+		--Mdir obj_dir_nes_mapper4_check \
+		-o Vnes_mapper4_tb \
+		$(NES_HDL_DIRECTORY)/nes_mapper4.sv \
+		$(NES_HDL_DIRECTORY)/nes_prg_banks.sv \
+		$(NES_HVL_DIRECTORY)/nes_mapper4_tb.sv
+	./obj_dir_nes_mapper4_check/Vnes_mapper4_tb
 
 verilator_compile_for_simulation: .verilator.compile.timestamp
 verilator_all: .verilator.simulate.timestamp

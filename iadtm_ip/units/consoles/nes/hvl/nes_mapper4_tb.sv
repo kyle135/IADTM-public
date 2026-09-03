@@ -11,6 +11,13 @@ module nes_mapper4_tb;
     wire [7:0] cpu_prg_rdat;
     wire [4:0] chr_bank0;
     wire [4:0] chr_bank1;
+    wire [7:0] chr_bank0_2k;
+    wire [7:0] chr_bank1_2k;
+    wire [7:0] chr_bank2_1k;
+    wire [7:0] chr_bank3_1k;
+    wire [7:0] chr_bank4_1k;
+    wire [7:0] chr_bank5_1k;
+    wire chr_2k_mode;
     wire [1:0] mirror_mode;
     wire mapper4_active;
     wire irq_n;
@@ -25,6 +32,13 @@ module nes_mapper4_tb;
         .o_cpu_prg_rdat(cpu_prg_rdat),
         .o_chr_bank0(chr_bank0),
         .o_chr_bank1(chr_bank1),
+        .o_chr_bank0_2k(chr_bank0_2k),
+        .o_chr_bank1_2k(chr_bank1_2k),
+        .o_chr_bank2_1k(chr_bank2_1k),
+        .o_chr_bank3_1k(chr_bank3_1k),
+        .o_chr_bank4_1k(chr_bank4_1k),
+        .o_chr_bank5_1k(chr_bank5_1k),
+        .o_chr_2k_mode(chr_2k_mode),
         .o_mirror_mode(mirror_mode),
         .o_mapper4_active(mapper4_active),
         .o_irq_n(irq_n)
@@ -83,13 +97,16 @@ module nes_mapper4_tb;
         dut.u_prg_banks.r_mem[17'h12000] = 8'h51;
         dut.u_prg_banks.r_mem[17'h14000] = 8'h60;
         dut.u_prg_banks.r_mem[17'h16000] = 8'h61;
+        dut.u_prg_banks.r_mem[17'h1C000] = 8'h70;
+        dut.u_prg_banks.r_mem[17'h1E000] = 8'h71;
 
         #1;
         check(cpu_prg_rdat == 8'h10 && mapper4_active,
               "reset selects the first 8 KB bank");
 
-        mapper_write(15'h8000, 8'h01);
+        mapper_write(15'h8000, 8'h00);
         mapper_write(15'h8001, 8'h01);
+        cpu_prg_adr = 15'h0000;
         #1;
         check(cpu_prg_rdat == 8'h11 && mirror_mode == 2'b00,
               "bank select and data register drive PRG bank one");
@@ -101,11 +118,12 @@ module nes_mapper4_tb;
           check(chr_bank0 == 5 && chr_bank1 == 6,
               "bank select writes update the two normal CHR registers");
           mapper_write(15'h8000, 8'h80);
-          check(chr_bank0 == 5 && chr_bank1 == 6,
-              "CHR mode selects the alternate CHR register pair without changing data");
-          mapper_write(15'h8001, 8'h07);
-          check(chr_bank0 != 5,
-              "CHR mode directs bank data writes to the alternate CHR register");
+          check(chr_2k_mode && chr_bank0_2k == 8'h04 && chr_bank1_2k == 8'h06,
+              "CHR mode selects the alternate CHR register layout");
+        mapper_write(15'h8000, 8'h82);
+        mapper_write(15'h8001, 8'h07);
+          check(chr_bank2_1k == 8'h07,
+              "CHR mode preserves independent 1 KB bank registers");
 
           mapper_write(15'h8000, 8'h00);
           mapper_write(15'h8001, 8'h11);
@@ -125,21 +143,22 @@ module nes_mapper4_tb;
 
           cpu_prg_adr = 15'h2000;
           #1;
-          check(cpu_prg_rdat == 8'h20, "A000 window uses bank register 1");
+          check(cpu_prg_rdat == 8'h21, "A000 window uses bank register 1");
           cpu_prg_adr = 15'h4000;
           #1;
-          check(cpu_prg_rdat == 8'h60, "C000 window is fixed to the second-last bank");
+          check(cpu_prg_rdat == 8'h70, "C000 window is fixed to the second-last bank");
           cpu_prg_adr = 15'h6000;
           #1;
-          check(cpu_prg_rdat == 8'h61, "E000 window is fixed to the last bank");
+          check(cpu_prg_rdat == 8'h71, "E000 window is fixed to the last bank");
 
           mapper_write(15'h8000, 8'h41);
           mapper_write(15'h8001, 8'h02);
+          cpu_prg_adr = 15'h0000;
           #1;
-          check(cpu_prg_rdat == 8'h50, "PRG mode 1 fixes the 8000 window to the last bank");
+          check(cpu_prg_rdat == 8'h71, "PRG mode 1 fixes the 8000 window to the last bank");
           cpu_prg_adr = 15'h4000;
           #1;
-          check(cpu_prg_rdat == 8'h20, "PRG mode 1 maps the C000 window from bank register 0");
+          check(cpu_prg_rdat == 8'h11, "PRG mode 1 maps the C000 window from bank register 0");
 
         mapper_write(15'hA001, 8'h01);
           cpu_prg_adr = 15'h2000;

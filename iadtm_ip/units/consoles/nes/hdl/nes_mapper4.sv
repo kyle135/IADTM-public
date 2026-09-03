@@ -149,7 +149,6 @@ module nes_mapper4
                 end
             end
             end
-            end
         end
     end
 

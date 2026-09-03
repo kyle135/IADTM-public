@@ -376,7 +376,7 @@ module nes
     // - Provides a test pattern for the VGA background using PPU register inputs
     // - Useful for debugging and verifying PPU behavior without a full VGA implementation
     // - Does not generate actual VGA signals, only a test pattern for background verification
-    nes_vga_bg_test u_nes_vga_bg_test
+    nes_vga_bg_test #(.CHR_STORAGE_BANKS(`NES_CART_MAPPER_NUM == 4 ? 32 : 1)) u_nes_vga_bg_test
     (   //-----------------------------------------//------------------------------------
         // Global signals                          // Size & Descriptions
         //-----------------------------------------//------------------------------------

@@ -128,7 +128,7 @@ boundaries in the order they should be tackled.
 | Background rendering | The VGA bridge now uses CHR-backed nametable, attribute, pattern, and palette fetch for tile output. | Extend the renderer toward fuller NES PPU behavior, including broader sprite integration and tighter timing. | color_tiles and bounce-style demos render through the real background path. |
 | Sprite rendering | CHR-backed 8x8/8x16 sprites, transparency, flips, OAM priority, background priority, sprite-0 hit, and the eight-sprite scanline limit are implemented. | Continue toward cycle-level secondary-OAM evaluation quirks. | Directed Level K checks cover pattern selection, priority, hit, and overflow behavior. |
 | Audio | Frame-sequenced channels, DMC sample-memory fetch, frame IRQ, and persistent DMC IRQ behavior are implemented. | Continue toward exact APU edge timing. | Directed Level L-N checks cover channel clocks, fetched DMC bytes, CPU stalls, IRQ status/clearing, and audible output. |
-| Cartridge support | Current support includes mapper-0 NROM PRG handling, mapper-1 MMC1 serial PRG/CHR banking and mirroring state, mapper-2 UxROM PRG bank switching, mapper-3 CNROM CHR bank switching, mapper-4 MMC3 PRG register control, six-register CHR banking, mirroring state, timing-owned filtered PPU pattern-fetch A12, and CPU IRQ interface, mapper-7 AxROM 32 KB PRG banking and one-screen mirroring, 8 KB CPU-visible PRG RAM at `$6000-$7FFF`, and CHR ROM versus CHR RAM write policy from the generated cart header. | Validate MMC3 against scanline IRQ and CHR banking conformance ROMs, then add persistent save RAM. | Mapper 0, mapper 1, mapper 2, mapper 3, mapper 4, and mapper 7 paths have directed checks; MMC1/CNROM/AxROM/MMC3 state reaches renderer address paths; MMC3 register, CHR, A12 filter, and IRQ interface checks pass before compatibility claims. |
+| Cartridge support | MMC3 register, PRG-window, six-register CHR, mirroring, timing-owned filtered PPU A12, and CPU IRQ interfaces are implemented, alongside mapper-0 NROM, mapper-1 MMC1, mapper-2 UxROM, mapper-3 CNROM, mapper-7 AxROM, 8 KB CPU-visible PRG RAM at `$6000-$7FFF`, and generated CHR ROM/RAM write policy. MMC3 is not production-complete yet. | Validate MMC3 against integrated scanline IRQ and CHR banking conformance ROMs, then add persistent save RAM. | `make nes_mapper4_check` passes the focused register/PRG/CHR/IRQ bench; integrated Mapper 4 boot, renderer, IRQ, and public conformance tests must pass before production support is claimed. |
 | Timing / quirks | Loopy-style PPU scrolling, OAM and DMC DMA arbitration, CPU stalls, open-bus retention, independent PPU NMI/APU IRQ routing, interrupt clear semantics, and an independently validated NTSC 2C02 raster schedule are implemented. | Integrate the 2C02 dot/scanline owner with the pixel pipeline and complete remaining cycle-level sprite and bus quirks. | Directed Level J, M, and N checks pass, the raster schedule matches 341x262 NTSC timing including odd-frame skip, and later rendering checks use the same dot state. |
 | Compatibility | Three source-built demos and the self-authored public-domain NROM pass reset-vector, PC-progress, and VGA-liveness checks; optional external NROMs use the same gate. | Add licensed public test ROMs and known-game bring-up. | A growing set of public test ROMs and games runs reproducibly. |
 
@@ -196,6 +196,11 @@ work is covered by the following items.
   explicit policy for undocumented opcodes used by compatibility tests.
 
 ### Remaining Verification Work
+
+The focused MMC3 target is `make nes_mapper4_check`. It validates mapper-local
+register, PRG-window, CHR-register, mirroring, and IRQ behavior. It does not
+replace the integrated NES cartridge/PPU/CPU regression or public MMC3
+conformance ROMs.
 
 1. Extend the existing CPU fetch-trace parity with golden comparison for PPU
   dot state, NMI/IRQ edges, mapper state, frame CRCs, and audio sample windows.

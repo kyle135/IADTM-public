@@ -161,8 +161,8 @@ module nes_vga_bg_test #(
     wire         w_v_nt_page_nxt;                   // Next resolved physical nametable page (0..1)
     wire  [10:0] w_v_nt_idx_nxt;                    // Next nametable index (0..2047)
     wire  [ 7:0] w_nt_tile_nxt;                     // Next nametable tile value (0..255)
-    wire  [16:0] w_pat_adr0_nxt;                    // Next pattern table address for low byte
-    wire  [16:0] w_pat_adr1_nxt;                    // Next pattern table address for high byte
+    wire  [17:0] w_pat_adr0_nxt;                    // Next pattern table address for low byte
+    wire  [17:0] w_pat_adr1_nxt;                    // Next pattern table address for high byte
     wire  [ 7:0] w_pat_lo_nxt;                      // Next pattern table low byte (0..255)
     wire  [ 7:0] w_pat_hi_nxt;                      // Next pattern table high byte (0..255)
     wire  [ 3:0] w_fine_x_sel;                      // Fine X pixel select (0..7)
@@ -192,8 +192,8 @@ module nes_vga_bg_test #(
     wire  [ 7:0] w_bg_attr_byte;                    // Attribute table byte for background rendering (0..255)
     logic [1:0]  w_bg_attr_bits;                    // Attribute bits for background rendering (0..3)
     wire  [16:0] w_bg_pattern_base;                 // Pattern table base address for background rendering
-    wire  [16:0] w_bg_pattern_adr0;                 // Pattern table address for low byte
-    wire  [16:0] w_bg_pattern_adr1;                 // Pattern table address for high byte
+    wire  [17:0] w_bg_pattern_adr0;                 // Pattern table address for low byte
+    wire  [17:0] w_bg_pattern_adr1;                 // Pattern table address for high byte
     wire  [ 7:0] w_bg_pattern_low;                  // Pattern table low byte for background rendering (0..255)
     wire  [ 7:0] w_bg_pattern_high;                 // Pattern table high byte for background rendering (0..255)
     wire  [ 1:0] w_bg_pixel_bits;                   // Background pixel bits for rendering (0..3)
@@ -388,27 +388,27 @@ module nes_vga_bg_test #(
         end
     endfunction
 
-    function automatic [16:0] f_mapper4_chr_adr;
+    function automatic [17:0] f_mapper4_chr_adr;
         input [13:0] i_adr;
         reg [7:0] bank;
         begin
-            if (i_cart_mapper4_chr_2k_mode) begin
+            if (!i_cart_mapper4_chr_2k_mode) begin
+                case (i_adr[12:10])
+                    3'd0, 3'd1: bank = i_cart_mapper4_chr_bank0_2k + i_adr[10];
+                    3'd2, 3'd3: bank = i_cart_mapper4_chr_bank1_2k + i_adr[10];
+                    3'd4: bank = i_cart_mapper4_chr_bank2_1k;
+                    3'd5: bank = i_cart_mapper4_chr_bank3_1k;
+                    3'd6: bank = i_cart_mapper4_chr_bank4_1k;
+                    default: bank = i_cart_mapper4_chr_bank5_1k;
+                endcase
+            end else begin
                 case (i_adr[12:10])
                     3'd0: bank = i_cart_mapper4_chr_bank2_1k;
                     3'd1: bank = i_cart_mapper4_chr_bank3_1k;
                     3'd2: bank = i_cart_mapper4_chr_bank4_1k;
                     3'd3: bank = i_cart_mapper4_chr_bank5_1k;
                     3'd4, 3'd5: bank = i_cart_mapper4_chr_bank0_2k + i_adr[10];
-                    default: bank = i_cart_mapper4_chr_bank1_2k + (i_adr[10] - 1'b0);
-                endcase
-            end else begin
-                case (i_adr[12:10])
-                    3'd0, 3'd1: bank = i_cart_mapper4_chr_bank0_2k + i_adr[10];
-                    3'd2, 3'd3: bank = i_cart_mapper4_chr_bank1_2k + (i_adr[10] - 1'b0);
-                    3'd4: bank = i_cart_mapper4_chr_bank2_1k;
-                    3'd5: bank = i_cart_mapper4_chr_bank3_1k;
-                    3'd6: bank = i_cart_mapper4_chr_bank4_1k;
-                    default: bank = i_cart_mapper4_chr_bank5_1k;
+                    default: bank = i_cart_mapper4_chr_bank1_2k + i_adr[10];
                 endcase
             end
             f_mapper4_chr_adr = {bank, i_adr[9:0]};
@@ -963,12 +963,12 @@ module nes_vga_bg_test #(
             r_pal[idx] = idx[7:0];
         for (int idx = 0; idx < 2048; idx = idx + 1)
             r_nametable[idx] = 8'h00;
-        // Quartus requires compile-time loop termination under 5000 iterations,
-        // so this 8192-entry clear is split like the PRG ROM init loops.
-        for (int idx = 0; idx < 4096; idx = idx + 1)
-            r_chr[idx] = 8'h00;
-        for (int idx = 4096; idx < 8192; idx = idx + 1)
-            r_chr[idx] = 8'h00;
+        for (int bank = 0; bank < CHR_STORAGE_BANKS; bank = bank + 1) begin
+            for (int idx = 0; idx < 4096; idx = idx + 1)
+                r_chr[(bank * 8192) + idx] = 8'h00;
+            for (int idx = 4096; idx < 8192; idx = idx + 1)
+                r_chr[(bank * 8192) + idx] = 8'h00;
+        end
 
         if (`NES_CHR_ROM_HAS_DATA) begin
             `include `NES_CHR_ROM_INIT_FILE
