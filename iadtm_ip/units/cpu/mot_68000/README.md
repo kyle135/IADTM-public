@@ -101,7 +101,8 @@ gap between "passes directed tests" and "indistinguishable from real silicon."
   directed cases. `hdl/mot_68000_bus_cycle_unit.sv` now provides the
   single-word asynchronous handshake, and `hdl/mot_68000_stack_unit.sv`
   sequences the two-word call/return transfers: BSR/JSR push the return PC,
-  RTS pulls the PC, and RTR pulls CCR plus PC. These primitives are covered
+  RTS pulls the PC, and RTR pulls CCR at SP followed by PC high/low at SP+2/SP+4.
+  These primitives are covered
   by `hvl/mot_68000_bus_cycle_tb.sv` and `hvl/mot_68000_stack_tb.sv`, and the
   stack bus is now connected to the top-level CPU pins with PC/A7/CCR completion
   writeback. The integrated BSR/RTS/RTR path is covered by
