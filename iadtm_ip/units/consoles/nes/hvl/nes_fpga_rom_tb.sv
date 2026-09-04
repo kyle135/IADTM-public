@@ -157,8 +157,7 @@ module nes_fpga_rom_tb;
     reg        seen_this_fetch;
     reg [15:0] unique_fetch_addrs [0:63];
     reg [15:0] expected_reset_vector;
-    reg [7:0]  rom_reset_lo_byte;
-    reg [7:0]  rom_reset_hi_byte;
+    reg [15:0] expected_irq_vector;
     reg [15:0] min_unique_fetches;
     reg        require_pc_progress;
     reg        require_ram_write_check;
@@ -173,9 +172,49 @@ module nes_fpga_rom_tb;
     int        reference_trace_entries;
     int        reference_trace_count;
     int        sim_cycles;
+    reg        require_mapper4_integration;
+    reg [4:0]  mapper4_milestones;
+    reg        mapper4_active_seen;
+    reg        mapper4_chr_mode0_seen;
+    reg        mapper4_chr_mode1_seen;
+    reg        mapper4_irq_seen;
+    reg        mapper4_irq_fetch_seen;
+    reg        mapper4_irq_ack_seen;
+    reg        mapper4_irq_ack_pending;
+    reg [7:0]  mapper4_prg_reads_seen;
+    reg        mapper4_prg_mode1_started;
 
     always @(posedge dut.w_cpu_clk) begin
+        if (mapper4_irq_ack_pending) begin
+            if (!dut.w_cpu_irq_n)
+                $fatal(1, "FAIL: MMC3 IRQ did not deassert one cycle after $E000 acknowledge");
+            mapper4_irq_ack_pending = 1'b0;
+        end
+
+        if (dut.w_cart_mapper4_active)
+            mapper4_active_seen = 1'b1;
+
+        if (dut.w_cart_mapper4_active &&
+            (dut.w_cart_mapper4_chr_bank0_2k == 8'h00) &&
+            (dut.w_cart_mapper4_chr_bank1_2k == 8'h02) &&
+            (dut.w_cart_mapper4_chr_bank2_1k == 8'h04) &&
+            (dut.w_cart_mapper4_chr_bank3_1k == 8'h05) &&
+            (dut.w_cart_mapper4_chr_bank4_1k == 8'h06) &&
+            (dut.w_cart_mapper4_chr_bank5_1k == 8'h07) &&
+            (dut.w_cart_mirror_mode == 2'b01)) begin
+            if (dut.w_cart_mapper4_chr_2k_mode)
+                mapper4_chr_mode1_seen = 1'b1;
+            else
+                mapper4_chr_mode0_seen = 1'b1;
+        end
+
+        if (!dut.w_cpu_irq_n)
+            mapper4_irq_seen = 1'b1;
+
         if (dut.w_cpu_sync) begin
+            if (dut.w_cpu_adr == expected_irq_vector)
+                mapper4_irq_fetch_seen = 1'b1;
+
             if (reference_trace_count < reference_trace_entries) begin
                 if ({dut.w_cpu_adr, dut.w_cpu_dat_i} !== reference_trace[reference_trace_count])
                     $fatal(1, "FAIL: reference trace[%0d] expected PC/opcode %06h, got %04h/%02h",
@@ -207,8 +246,37 @@ module nes_fpga_rom_tb;
 
         if (!dut.w_cpu_rd_wr_n) begin
             bus_write_count = bus_write_count + 1;
+            if ((dut.w_cpu_adr == 16'h8000) && (dut.w_cpu_dat_o == 8'h46))
+                mapper4_prg_mode1_started = 1'b1;
             if ((dut.w_cpu_adr == expected_write_addr) && (dut.w_cpu_dat_o == expected_write_data))
                 expected_write_hits = expected_write_hits + 1;
+
+            unique case ({dut.w_cpu_adr, dut.w_cpu_dat_o})
+                24'h000240: mapper4_milestones[0] = 1'b1;
+                24'h000341: mapper4_milestones[1] = 1'b1;
+                24'h000442: mapper4_milestones[2] = 1'b1;
+                24'h000543: mapper4_milestones[3] = 1'b1;
+                24'h000644: mapper4_milestones[4] = 1'b1;
+                24'h000FEE: $fatal(1, "FAIL: MMC3 Gate R ROM reported a bank-window mismatch");
+                default: begin
+                end
+            endcase
+
+            if (mapper4_irq_seen && (dut.w_cpu_adr == 16'hE000))
+                mapper4_irq_ack_seen = 1'b1;
+            if (mapper4_irq_seen && (dut.w_cpu_adr == 16'hE000))
+                mapper4_irq_ack_pending = 1'b1;
+        end else if (require_mapper4_integration) begin
+            case ({dut.w_cpu_adr, dut.w_cpu_dat_i})
+                24'h8000B1: mapper4_prg_reads_seen[0] = 1'b1;
+                24'hC000B2: mapper4_prg_reads_seen[2] = 1'b1;
+                24'h8000B2: mapper4_prg_reads_seen[4] = 1'b1;
+                24'hC000B1: mapper4_prg_reads_seen[6] = 1'b1;
+                24'hA000B0: mapper4_prg_reads_seen[mapper4_prg_mode1_started ? 5 : 1] = 1'b1;
+                24'hE000B3: mapper4_prg_reads_seen[mapper4_prg_mode1_started ? 7 : 3] = 1'b1;
+                default: begin
+                end
+            endcase
         end
     end
 
@@ -221,8 +289,7 @@ module nes_fpga_rom_tb;
         hit_entry_count       = 0;
         unique_fetch_count    = 0;
         expected_reset_vector = 16'h8000;
-        rom_reset_lo_byte     = 8'h00;
-        rom_reset_hi_byte     = 8'h00;
+        expected_irq_vector   = 16'h8000;
         min_unique_fetches    = 16'd4;
         require_pc_progress   = 1'b0;
         require_ram_write_check = 1'b0;
@@ -236,6 +303,17 @@ module nes_fpga_rom_tb;
         reference_trace_entries = 0;
         reference_trace_count = 0;
         sim_cycles            = DEFAULT_CYCLES;
+        require_mapper4_integration = 1'b0;
+        mapper4_milestones    = 5'b00000;
+        mapper4_active_seen   = 1'b0;
+        mapper4_chr_mode0_seen = 1'b0;
+        mapper4_chr_mode1_seen = 1'b0;
+        mapper4_irq_seen      = 1'b0;
+        mapper4_irq_fetch_seen = 1'b0;
+        mapper4_irq_ack_seen  = 1'b0;
+        mapper4_irq_ack_pending = 1'b0;
+        mapper4_prg_reads_seen = 8'h00;
+        mapper4_prg_mode1_started = 1'b0;
         bmp_path              = "sw/out/nes_frame.ppm";
         capture_frame         = 1;
 
@@ -253,6 +331,7 @@ module nes_fpga_rom_tb;
             unique_fetch_addrs[fetch_idx] = 16'h0000;
 
         void'($value$plusargs("expected_reset_vector=%h", expected_reset_vector));
+        void'($value$plusargs("expected_irq_vector=%h", expected_irq_vector));
         void'($value$plusargs("sim_cycles=%d",     sim_cycles));
         void'($value$plusargs("bmp_file=%s",       bmp_path));
         void'($value$plusargs("capture_frame=%d",  capture_frame));
@@ -264,6 +343,7 @@ module nes_fpga_rom_tb;
         void'($value$plusargs("min_fetches=%d", min_fetches));
         void'($value$plusargs("min_bus_writes=%d", min_bus_writes));
         void'($value$plusargs("reference_trace_entries=%d", reference_trace_entries));
+        void'($value$plusargs("require_mapper4_integration=%d", require_mapper4_integration));
 
         if ($value$plusargs("reference_trace=%s", reference_trace_path)) begin
             if ((reference_trace_entries <= 0) || (reference_trace_entries > 256))
@@ -272,9 +352,6 @@ module nes_fpga_rom_tb;
         end else if (reference_trace_entries != 0) begin
             $fatal(1, "FAIL: reference_trace_entries requires reference_trace");
         end
-
-        rom_reset_lo_byte = dut.u_nes_cpu_map.u_nes_cart.g_mapper0.u_mapper.u_prg_banks.r_mem[14'h3FFC];
-        rom_reset_hi_byte = dut.u_nes_cpu_map.u_nes_cart.g_mapper0.u_mapper.u_prg_banks.r_mem[14'h3FFD];
 
         repeat (20) @(posedge clk);
         rst_n = 1'b1;
@@ -285,15 +362,11 @@ module nes_fpga_rom_tb;
 
         $display("NES ROM sim: fetch=%0d unique=%0d first=%04h hit=%0d vec=%04h vsync=%0d write_hits=%0d bus_writes=%0d trace=%0d/%0d",
                  fetch_count, unique_fetch_count, first_fetch_addr_i[15:0], hit_entry_count,
-                 {rom_reset_hi_byte, rom_reset_lo_byte}, vsync_count, expected_write_hits,
+                 expected_reset_vector, vsync_count, expected_write_hits,
                  bus_write_count, reference_trace_count, reference_trace_entries);
 
         if (fetch_count == 0 || first_fetch_addr_i < 0)
             $fatal(1, "FAIL: no CPU instruction fetches observed");
-
-        if ({rom_reset_hi_byte, rom_reset_lo_byte} !== expected_reset_vector)
-            $fatal(1, "FAIL: ROM vector %04h != expected %04h",
-                   {rom_reset_hi_byte, rom_reset_lo_byte}, expected_reset_vector);
 
         if (first_fetch_addr_i[15:0] !== expected_reset_vector)
             $fatal(1, "FAIL: first fetch 0x%04h != reset vector 0x%04h",
@@ -319,10 +392,38 @@ module nes_fpga_rom_tb;
             $fatal(1, "FAIL: reference trace incomplete (%0d/%0d)",
                    reference_trace_count, reference_trace_entries);
 
+        if (require_mapper4_integration) begin
+            $display("MMC3 Gate R: milestones=%05b prg=%02h active=%0b chr_modes=%0b/%0b banks=%02h,%02h,%02h,%02h,%02h,%02h mode=%0b mirror=%0h irq=%0b fetch=%0b ack=%0b",
+                     mapper4_milestones, mapper4_prg_reads_seen,
+                     mapper4_active_seen,
+                     mapper4_chr_mode0_seen, mapper4_chr_mode1_seen,
+                     dut.w_cart_mapper4_chr_bank0_2k, dut.w_cart_mapper4_chr_bank1_2k,
+                     dut.w_cart_mapper4_chr_bank2_1k, dut.w_cart_mapper4_chr_bank3_1k,
+                     dut.w_cart_mapper4_chr_bank4_1k, dut.w_cart_mapper4_chr_bank5_1k,
+                     dut.w_cart_mapper4_chr_2k_mode, dut.w_cart_mirror_mode,
+                     mapper4_irq_seen, mapper4_irq_fetch_seen, mapper4_irq_ack_seen);
+            if (!mapper4_active_seen)
+                $fatal(1, "FAIL: mapper 4 was not active through the integrated cartridge path");
+            if (mapper4_prg_reads_seen !== 8'hFF)
+                $fatal(1, "FAIL: MMC3 PRG window observations incomplete (%02h)",
+                       mapper4_prg_reads_seen);
+            if (!mapper4_chr_mode0_seen || !mapper4_chr_mode1_seen)
+                $fatal(1, "FAIL: six-register MMC3 CHR routing was not observed in both modes");
+            if (mapper4_milestones !== 5'b11111)
+                $fatal(1, "FAIL: MMC3 Gate R milestones incomplete (%05b)", mapper4_milestones);
+            if (!mapper4_irq_seen || !mapper4_irq_fetch_seen)
+                $fatal(1, "FAIL: MMC3 IRQ did not reach the CPU vector path");
+            if (!mapper4_irq_ack_seen || !dut.w_cpu_irq_n)
+                $fatal(1, "FAIL: MMC3 IRQ was not acknowledged through $E000");
+        end
+
         if (vsync_count == 0)
             $fatal(1, "FAIL: no vsync pulses — VGA output not toggling");
 
-        $display("PASS: entry point reached, enabled checks passed, VGA active, PPM written");
+        if (require_mapper4_integration)
+            $display("PASS: Gate R integrated MMC3 PRG/CHR banking and CPU IRQ checks");
+        else
+            $display("PASS: entry point reached, enabled checks passed, VGA active, PPM written");
         $finish;
     end
 

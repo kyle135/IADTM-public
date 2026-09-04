@@ -53,11 +53,11 @@ def main() -> int:
     mapper = (flags6 >> 4) | (flags7 & 0xF0)
     has_trainer = bool(flags6 & 0x04)
 
-    if mapper not in (0, 1, 2, 3):
-        raise SystemExit(f"Only mapper 0 (NROM), 1 (MMC1), 2 (UxROM), and 3 (CNROM) are supported today, got mapper {mapper}")
+    if mapper not in (0, 1, 2, 3, 4):
+        raise SystemExit(f"Only mappers 0 through 4 are supported today, got mapper {mapper}")
     if mapper == 0 and prg_banks not in (1, 2):
         raise SystemExit(f"Mapper 0 supports 16KB/32KB PRG, got {prg_banks * 16}KB")
-    if mapper in (1, 2, 3) and prg_banks not in (2, 4, 8, 16, 32):
+    if mapper in (1, 2, 3, 4) and prg_banks not in (2, 4, 8, 16, 32):
         raise SystemExit(f"Mapper {mapper} supports 32KB through 512KB PRG in powers of two, got {prg_banks * 16}KB")
 
     prg_start = 16 + (512 if has_trainer else 0)

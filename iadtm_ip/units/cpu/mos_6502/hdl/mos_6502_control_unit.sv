@@ -141,7 +141,9 @@ module mos_6502_control_unit
                 // microstates, then load PC and continue with normal fetch.
                 S_RESET:      c_state_nxt = S_BRK_VEC_LO;
                 S_FETCH: begin
-                    if (i_m2)
+                    if (i_irq_pending)
+                        c_state_nxt = S_BRK_PUSH_HI;
+                    else if (i_m2)
                         c_state_nxt = S_DECODE;
                     else
                         c_state_nxt = S_FETCH;
@@ -435,7 +437,8 @@ module mos_6502_control_unit
             end
         endcase
 
-        // Interrupt path is reserved for future sequencing.
+        // Preserve the next-instruction PC while an interrupt enters the existing
+        // BRK stack/vector sequence.
         if (i_irq_pending || i_nmi_pending) begin
             o_pc_inc  = 1'b0;
             o_ir_load = 1'b0;

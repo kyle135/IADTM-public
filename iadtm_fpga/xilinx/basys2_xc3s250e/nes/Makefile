@@ -52,6 +52,9 @@ NES_BOUNCE_ROM := $(IADTM_CONSOLE_DIR)/sw/out/bounce_ball.nes
 NES_PUBLIC_DOMAIN_ROM := syn/public_domain_smoke.nes
 NES_SMOKE_SRC := $(IADTM_CONSOLE_DIR)/sw/nes_examples/smoke_progress.s
 NES_SMOKE_ROM := $(IADTM_CONSOLE_DIR)/sw/out/smoke_progress.nes
+NES_MMC3_GATE_R_SRC := $(IADTM_CONSOLE_DIR)/sw/nes_examples/mmc3_gate_r.s
+NES_MMC3_GATE_R_CFG := $(IADTM_CONSOLE_DIR)/sw/nes_examples/mmc3_gate_r.cfg
+NES_MMC3_GATE_R_ROM := $(IADTM_CONSOLE_DIR)/sw/out/mmc3_gate_r.nes
 NES_SIM_PPM := $(IADTM_CONSOLE_DIR)/sw/out/nes_frame.ppm
 NES_SIM_PNG := $(IADTM_CONSOLE_DIR)/sw/out/nes_frame.png
 NES_VIDEO_CYCLES ?= 6000000
@@ -66,7 +69,7 @@ NES_CPU_HDL_SRCS := $(shell find $(IADTM_IP_DIRECTORY)/units/cpu/mos_6502 -type 
 NES_MATH_HDL_SRCS := $(shell find $(IADTM_IP_DIRECTORY)/units/math/fixed_point -type f -path '*/hdl/*.sv' | sort)
 
 .PHONY: all build clean help \
-	nes_build nes_from_src nes_hello nes_color nes_color_video nes_bounce nes_bounce_video nes_level_a nes_level_a_plus nes_level_b nes_level_c nes_level_c_plus nes_level_d nes_level_d_plus nes_level_e nes_level_f nes_level_g nes_level_h nes_level_i nes_level_j nes_level_k nes_level_l nes_level_m nes_level_n nes_level_o nes_level_p nes_level_p_plus nes_level_q nes_compat_check nes_trace_parity_check nes_joypad_check nes_oam_check nes_oam_dma_check nes_dmc_dma_check nes_interrupt_check nes_ppu_regs_check nes_ppu_timing_check nes_rom nes_ci nes_sim nes_sim_smoke nes_sim_video nes_sprite_check nes_audio_check nes_cart_check nes_mapper1_check nes_mapper2_check
+	nes_build nes_from_src nes_hello nes_color nes_color_video nes_bounce nes_bounce_video nes_level_a nes_level_a_plus nes_level_b nes_level_c nes_level_c_plus nes_level_d nes_level_d_plus nes_level_e nes_level_f nes_level_g nes_level_h nes_level_i nes_level_j nes_level_k nes_level_l nes_level_m nes_level_n nes_level_o nes_level_p nes_level_p_plus nes_level_q nes_compat_check nes_trace_parity_check nes_joypad_check nes_oam_check nes_oam_dma_check nes_dmc_dma_check nes_interrupt_check nes_ppu_regs_check nes_ppu_timing_check nes_rom nes_ci nes_sim nes_sim_smoke nes_sim_video nes_sprite_check nes_audio_check nes_cart_check nes_mapper1_check nes_mapper2_check nes_mapper4_integrated_check
 
 nes_dislplay: fpga_display
 
@@ -246,6 +249,55 @@ nes_trace_parity_check:
 	$(MAKE) nes_sim NES_ROM="$(abspath $(NES_SMOKE_ROM))" \
 		NES_SIM_ARGS="+sim_cycles=$(NES_PARITY_CYCLES) +min_unique_fetches=6 +require_pc_progress=1 +require_ram_write_check=1 +expected_write_addr=0002 +expected_write_data=5A +min_fetches=500000 +min_bus_writes=100000 +reference_trace=$(abspath $(NES_PARITY_TRACE)) +reference_trace_entries=64"
 
+nes_mapper4_integrated_check:
+	@set -e; \
+	backup_dir="$(IADTM_CONSOLE_DIR)/sw/out/.mmc3_gate_r_backup"; \
+	generated_files="$(NES_ROM_OUT) $(IADTM_CONSOLE_DIR)/hdl/nes_prg_data.hex $(IADTM_CONSOLE_DIR)/hdl/nes_chr_rom_data.svh $(IADTM_CONSOLE_DIR)/hdl/nes_chr_rom_init.svh $(NES_ROM_MANIFEST)"; \
+	rm -rf "$$backup_dir"; \
+	mkdir -p "$$backup_dir"; \
+	for generated_file in $$generated_files; do \
+		if [[ -f "$$generated_file" ]]; then \
+			cp "$$generated_file" "$$backup_dir/$$(basename "$$generated_file")"; \
+		fi; \
+	done; \
+	restore_generated_files() { \
+		restore_status=0; \
+		for generated_file in $$generated_files; do \
+			backup_file="$$backup_dir/$$(basename "$$generated_file")"; \
+			if [[ -f "$$backup_file" ]]; then cp "$$backup_file" "$$generated_file" || restore_status=1; else rm -f "$$generated_file" || restore_status=1; fi; \
+		done; \
+		rm -rf "$$backup_dir" || restore_status=1; \
+		return $$restore_status; \
+	}; \
+	trap 'command_status=$$?; restore_generated_files || command_status=1; exit $$command_status' EXIT; \
+	echo "[MMC3] Building deterministic Gate R ROM fixture"; \
+	cl65 -C "$(NES_MMC3_GATE_R_CFG)" -o "$(NES_MMC3_GATE_R_ROM)" "$(NES_MMC3_GATE_R_SRC)"; \
+	$(MAKE) nes_rom NES_ROM="$(abspath $(NES_MMC3_GATE_R_ROM))"; \
+	rm -rf obj_dir_nes_mapper4_integrated; \
+	$(VERILATOR_DIRECT) -sv $(VERILATOR_TIMING) -Wno-fatal \
+		--top-module nes_fpga_rom_tb --Mdir obj_dir_nes_mapper4_integrated \
+		-I$(IADTM_CONSOLE_DIR)/hdl --binary -o Vnes_mapper4_integrated_tb \
+		"$(NES_SIM_TB)" \
+		$(IADTM_CONSOLE_DIR)/hdl/nes.sv \
+		$(IADTM_CONSOLE_DIR)/hdl/nes_cart.sv \
+		$(IADTM_CONSOLE_DIR)/hdl/nes_mapper0.sv \
+		$(IADTM_CONSOLE_DIR)/hdl/nes_mapper1.sv \
+		$(IADTM_CONSOLE_DIR)/hdl/nes_mapper2.sv \
+		$(IADTM_CONSOLE_DIR)/hdl/nes_mapper3.sv \
+		$(IADTM_CONSOLE_DIR)/hdl/nes_mapper4.sv \
+		$(IADTM_CONSOLE_DIR)/hdl/nes_prg_banks.sv \
+		$(IADTM_CONSOLE_DIR)/hdl/nes_cpu_map.sv \
+		$(IADTM_CONSOLE_DIR)/hdl/nes_ppu_regs.sv \
+		$(IADTM_CONSOLE_DIR)/hdl/nes_joypad.sv \
+		$(IADTM_CONSOLE_DIR)/hdl/nes_vga_bg_test.sv \
+		$(NES_CPU_HDL_SRCS) $(NES_MATH_HDL_SRCS); \
+	reset_vector=$$(sed -n 's/^reset_vector=0x//p' "$(NES_ROM_MANIFEST)" | head -n1); \
+	irq_vector=$$(sed -n 's/^irq_vector=0x//p' "$(NES_ROM_MANIFEST)" | head -n1); \
+	./obj_dir_nes_mapper4_integrated/Vnes_mapper4_integrated_tb \
+		+expected_reset_vector=$$reset_vector +expected_irq_vector=$$irq_vector \
+		+sim_cycles=$(NES_COMPAT_CYCLES) +min_unique_fetches=6 +require_pc_progress=1 \
+		+require_mapper4_integration=1 +bmp_file=$(NES_SIM_PPM)
+
 nes_oam_dma_check:
 	$(VERILATOR_DIRECT) -sv $(VERILATOR_TIMING) -Wno-fatal --top-module nes_oam_dma_tb -I$(IADTM_CONSOLE_DIR)/hdl --binary \
 		$(IADTM_CONSOLE_DIR)/hdl/nes_apu.sv \
@@ -256,6 +308,8 @@ nes_oam_dma_check:
 		$(IADTM_CONSOLE_DIR)/hdl/nes_mapper0.sv \
 		$(IADTM_CONSOLE_DIR)/hdl/nes_mapper1.sv \
 		$(IADTM_CONSOLE_DIR)/hdl/nes_mapper2.sv \
+		$(IADTM_CONSOLE_DIR)/hdl/nes_mapper3.sv \
+		$(IADTM_CONSOLE_DIR)/hdl/nes_mapper4.sv \
 		$(IADTM_CONSOLE_DIR)/hdl/nes_prg_banks.sv \
 		$(IADTM_CONSOLE_DIR)/hdl/nes_cpu_map.sv \
 		$(IADTM_CONSOLE_DIR)/hdl/nes_ppu_regs.sv \
@@ -523,6 +577,7 @@ help:
 	  '  make nes_cart_check   - run directed cart PRG RAM and mapper-0 PRG mirroring checks' \
 	  '  make nes_mapper1_check - run directed mapper-1 MMC1 serial and PRG bank checks' \
 	  '  make nes_mapper2_check- run directed mapper-2 UxROM PRG bank-switch checks' \
+	  '  make nes_mapper4_integrated_check - generate and run the full-system Gate R MMC3 regression' \
 	  '  make nes_rom NES_ROM=/path/to/rom.nes - generate $(IADTM_CONSOLE_DIR)/hdl/nes_cart_data.svh and $(IADTM_CONSOLE_DIR)/sw/out/nes_rom_manifest.txt' \
 	  '  make nes_sim [NES_ROM=/path/to/rom.nes] - build/embed ROM and run NES-focused Verilator simulation' \
 	  '  make nes_sim_smoke    - deterministic smoke ROM: reset vector + PC progress + RAM write checks' \

@@ -68,7 +68,8 @@ cycle-accurate NES core.
   status low bits, OAMDATA read/write behavior, and NMI policy.
 - NES/Ricoh 2A03 decimal behavior: the D flag remains software-visible, but
   ADC/SBC run in binary mode instead of MOS 6502 BCD mode.
-- Mapper 0 (NROM), mapper 1 (MMC1), mapper 2 (UxROM), and mapper 3 (CNROM)
+- Mapper 0 (NROM), mapper 1 (MMC1), mapper 2 (UxROM), mapper 3 (CNROM),
+  and mapper 4 (MMC3)
   PRG handling,
   including exact five-write MMC1 serial commits, reset behavior, its four PRG banking modes,
   switchable mapper-2 `$8000-$BFFF` banking, CNROM CHR bank writes, and
@@ -158,8 +159,9 @@ boundaries in the order they should be tackled.
 
 ### Roadmap Ladder
 
-Levels A through Q are complete. Gates R through Z below define the remaining
-path from directed subsystem correctness to production-accuracy qualification.
+Levels A through Q and Gate R are complete. Gates S through Z below define the
+remaining path from directed subsystem correctness to production-accuracy
+qualification.
 
 ### Toward Perfect Emulation
 
@@ -179,7 +181,7 @@ behavior and named exit checks are both complete.
 
 | Gate | Status | Current State | Work Required | Exit Criteria |
 | --- | --- | --- | --- | --- |
-| R: Integrated MMC3 | Open; focused checks pass | Mapper-local R0-R7, PRG/CHR mode, mirroring, filtered A12, IRQ, and six-bank renderer checks pass. The cartridge, CPU-map, and renderer interfaces are routed. | Run Mapper 4 through the integrated cartridge/PPU/CPU path with a generated MMC3 ROM fixture. Verify boot progress, all CHR windows, scanline IRQ delivery to the CPU, and IRQ acknowledge behavior. | A reproducible integrated `make` target passes without hierarchical testbench overrides. Focused `make nes_mapper4_check` remains green. MMC3 is not production-complete until this gate closes. |
+| R: Integrated MMC3 | Closed 2026-09-04 | A generated mapper-4 fixture runs through the complete `nes` cartridge/CPU/PPU path. It verifies all four PRG windows in both PRG modes, all eight 1 KB CHR windows in both CHR modes, mirroring, filtered A12 scanline IRQ delivery, CPU IRQ-vector entry, and `$E000` acknowledgement. | Maintain the integrated fixture and focused mapper/renderer regressions as MMC3 changes. | `make nes_mapper4_integrated_check` and focused `make nes_mapper4_check` pass without testbench overrides. |
 | S: PPU Hardware Quirks | Open; core rendering works | Register behavior, loopy scrolling, native raster timing, background/sprite pixels, sprite priority, sprite-0 hit, and the eight-sprite limit have directed coverage. | Implement secondary-OAM corruption behavior, the hardware sprite-overflow bug, exact sprite-0-hit edge windows, OAM read/write and decay behavior, palette/open-bus edge cases, and remaining left-edge clipping details. Validate grayscale and emphasis against a reference palette and hardware output. | Directed tests cover every listed quirk at boundary dots and scanlines, and reference frame comparisons pass for representative scenes. |
 | T: CPU and Bus Fidelity | Open; instruction-level parity exists | Reset/boot, official instruction execution, decimal disable, DMA arbitration, open bus, interrupts, and a source-derived fetch trace are implemented. | Complete 2A03 cycle timing, dummy reads/writes, DMA alignment cases, interrupt polling windows, and the undocumented-opcode policy required by supported software. | Bus-cycle traces match a trusted 2A03 reference for official opcodes, interrupts, page crossings, read-modify-write operations, and DMA alignment cases. |
 | U: Sample-Accurate APU | Open; functional audio exists | Frame-sequenced channels, DMC fetch, CPU stalls, frame/DMC IRQ behavior, and audible output have directed tests. | Complete exact frame-counter edges, envelopes, sweeps, length/linear counters, noise and DMC timing, nonlinear mixing, DMC get/put cycles, IRQ/loop corner cases, and expansion-audio hooks. | Per-cycle channel-state traces and fixed-window audio samples match trusted references across NTSC timing and DMC/DMA corner cases. |
@@ -187,7 +189,7 @@ behavior and named exit checks are both complete.
 
 ### Remaining Verification Work
 
-The dedicated MMC3 target is `make nes_mapper4_check`. It runs directly under
+The focused MMC3 target is `make nes_mapper4_check`. It runs directly under
 the Linux shell with Verilator and does not require `wsl`; it performs fresh
 mapper-core and renderer builds on every invocation. The core bench validates
 all R0-R7 register selections; all four PRG windows in both PRG modes; CHR mode
@@ -196,16 +198,19 @@ behavior; and the PPU A12 low-time filter. The renderer bench checks all eight
 1 KB PPU pattern windows in both CHR modes, including CHR banks above 127. The
 cartridge and CPU-map interfaces route all six CHR registers, CHR mode,
 mapper-active state, mirroring, filtered A12, and active-low IRQ to their
-renderer and CPU consumers. These focused tests do not make MMC3
-production-complete; that status requires Gate R and the remaining verification
-gates to close.
+renderer and CPU consumers. The board-level
+`make nes_mapper4_integrated_check` target generates a legal deterministic MMC3
+ROM and verifies those paths through the complete `nes` top level, including
+real CPU IRQ-vector entry and acknowledgement. Together these checks close Gate
+R; overall production accuracy still requires Gates S-Y and qualification Gate
+Z.
 
 | Gate | Status | Scope | Exit Criteria |
 | --- | --- | --- | --- |
 | W: System Golden Parity | Open; CPU fetch parity is partial evidence | Extend fetch-trace parity to include PPU dot/scanline state, NMI and IRQ edges, mapper state, frame CRCs, and fixed audio sample windows. | Deterministic golden artifacts are versioned or reproducibly generated, comparisons run from one command, and mismatches identify the first divergent cycle and subsystem. |
 | X: Public Conformance | Open; broad public suite not established | Run licensed `nestest`, Blargg CPU/APU/PPU suites, `instr_test`, `cpu_dummy_reads`, `cpu_interrupts_v2`, `ppu_vbl_nmi`, `sprite_hit`, `sprite_overflow`, `oam_read`, `oam_stress`, `scanline`, and mapper-specific IRQ/banking tests. | The supported public suite passes with recorded ROM provenance, expected signatures, emulator configuration, and no manually waived failures. |
 | Y: Reproducible CI and Coverage | Partial; local gates are reproducible | Promote ROM-dependent APU, DMA, interrupt, cartridge, mapper, and full-ROM tests into self-contained CI. Maintain a matrix from each hardware-visible quirk to its RTL owner, directed test, public ROM, golden reference, and last pass. | A clean checkout generates required legal fixtures, runs all prior gates without WSL-specific commands, publishes logs and coverage artifacts, and reports every requirement as covered, blocked, or intentionally unsupported. |
-| Z: Production Qualification | Blocked by Gates R-Y | Combine Gates R-Y with target-FPGA synthesis, fit, timing, resource, and hardware-output evidence. | All prior gates are closed; supported ROMs run reproducibly on simulation and hardware; timing closes on each supported target; and remaining deviations are documented as explicit compatibility limits. Only then may the design be described as production-accurate. |
+| Z: Production Qualification | Blocked by Gates S-Y | Combine Gates S-Y with target-FPGA synthesis, fit, timing, resource, and hardware-output evidence. | All prior gates are closed; supported ROMs run reproducibly on simulation and hardware; timing closes on each supported target; and remaining deviations are documented as explicit compatibility limits. Only then may the design be described as production-accurate. |
 
 ## Quick Start
 
@@ -289,13 +294,15 @@ Per board target (e.g. `iadtm_fpga/xilinx/basys2_xc3s250e/nes`):
     latches, buffered PPUDATA reads, and vblank/NMI behavior.
 - `nes_joypad.sv`
   - NES serial joypad latch/shift behavior.
-- `nes_cart.sv` / `nes_mapper0.sv` / `nes_mapper2.sv` / `nes_prg_banks.sv`
+- `nes_cart.sv` / `nes_mapper0.sv` / `nes_mapper2.sv` / `nes_mapper4.sv` / `nes_prg_banks.sv`
   - Cartridge/mapper abstraction. `nes_cart` selects a mapper implementation at
     elaboration time (`` `NES_CART_MAPPER_NUM``, generated from the ROM's iNES
     header). `nes_mapper0` reproduces NROM-128 hardware-mirrored PRG addressing;
     `nes_mapper2` implements UxROM switchable `$8000-$BFFF` PRG banking with the
-    last bank fixed at `$C000-$FFFF`; `nes_prg_banks` is the shared
-    `$readmemh`-loaded, registered-read PRG storage primitive.
+    last bank fixed at `$C000-$FFFF`; `nes_mapper4` implements MMC3 PRG/CHR
+    banking, mirroring, filtered A12, and scanline IRQ behavior;
+    `nes_prg_banks` is the shared `$readmemh`-loaded, combinational-read PRG
+    storage primitive.
 - `nes_vga_bg_test.sv`
   - Resource-light VGA bridge used for EP4CE6 bring-up while a full PPU pixel
     pipeline is still pending.
@@ -336,7 +343,7 @@ Implemented in `nes_cpu_map.sv`:
 | `0x4016` | Joypad 1 serial read |
 | `0x4017` | Joypad 2 serial read |
 | `0x6000-0x7FFF` | Cartridge PRG RAM |
-| `0x8000-0xFFFF` | Cartridge PRG ROM through mapper 0, mapper 1, mapper 2, or mapper 3 |
+| `0x8000-0xFFFF` | Cartridge PRG ROM through mapper 0, mapper 1, mapper 2, mapper 3, or mapper 4 |
 
 ## NES ROM Compilation
 
@@ -359,7 +366,8 @@ make nes_build NES_SRC=sw/nes_examples/hello_nes.c
 
 ### Convert supported ROM to FPGA SVH
 
-Inject any supported iNES mapper-0 or mapper-2 ROM into the FPGA design:
+Convert any supported iNES mapper-0 through mapper-4 ROM for simulation or FPGA
+integration:
 
 ```bash
 make nes_rom NES_ROM=/path/to/rom.nes
@@ -627,6 +635,7 @@ python3 sw/sdram_os/monitor_generator.py \
 | `make nes_sim` | Run RTL simulation with ROM |
 | `make nes_sim_smoke` | Run deterministic smoke ROM with reset-vector/PC-progress/write checks |
 | `make nes_sim_video` | Run simulation with VGA frame capture to PNG |
+| `make nes_mapper4_integrated_check` | Generate and run the full-system Gate R MMC3 regression |
 | `make nes_level_a` | Run Level A gate: smoke + color video + bounce video |
 | `make nes_level_a_plus` | Run Level A+ gate: Level A + directed PPU register checks |
 | `make nes_ppu_regs_check` | Run directed unit checks for `$2000-$2007` register semantics |
@@ -692,7 +701,7 @@ full optimization and resource reporting.
   background/sprite pipeline.
 - Sprite, frame-sequenced audio, OAM DMA, DMC memory fetch, and minimal open-bus
   paths now exist, but exact secondary-OAM timing, hardware sprite-overflow
-  corruption behavior, integrated validation of mappers 1/2/3/4/7, and
+  corruption behavior, integrated validation of mappers 1/2/3/7, and
   cycle-level bus quirks still need work; sprite-0 hit and overflow status
   lifetimes are latched and covered by later-scanline regressions.
 - Compatibility is repeatable across the repository NROM suite and mapper-2 is
@@ -704,7 +713,7 @@ full optimization and resource reporting.
 - Current state: strong hardware bring-up scaffold with real CPU/PPU register
   semantics, staged renderer/audio bring-up, and a reproducible ROM/simulation
   flow.
-- Missing before "production accurate": closure of Gates R-Z, including exact
+- Missing before "production accurate": closure of Gates S-Z, including exact
   PPU quirks, CPU/bus fidelity, sample-accurate APU behavior, integrated mapper
   and persistence support, public conformance, reproducible CI, and FPGA
   qualification.

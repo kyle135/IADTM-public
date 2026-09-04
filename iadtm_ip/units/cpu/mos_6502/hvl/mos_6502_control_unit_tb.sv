@@ -5,14 +5,18 @@ module mos_6502_control_unit_tb;
     logic       clk;
     logic       rst_n;
     logic       m2;
+    logic       ready_n;
     logic       ir_valid;
     logic       irq_pending;
     logic       nmi_pending;
     logic       is_branch;
     logic       is_jump;
     logic       is_store;
+    logic       is_rmw;
+    logic [7:0] opcode;
     logic [3:0] dec_alu_op;
     logic [2:0] addr_mode;
+    logic [2:0] reg_dest;
 
     logic       pc_inc;
     logic       pc_load;
@@ -40,14 +44,18 @@ module mos_6502_control_unit_tb;
         .i_clk(clk),
         .i_rst_n(rst_n),
         .i_m2(m2),
+        .i_ready_n(ready_n),
         .i_ir_valid(ir_valid),
         .i_irq_pending(irq_pending),
         .i_nmi_pending(nmi_pending),
         .i_is_branch(is_branch),
         .i_is_jump(is_jump),
         .i_is_store(is_store),
+        .i_is_rmw(is_rmw),
+        .i_opcode(opcode),
         .i_dec_alu_op(dec_alu_op),
         .i_addr_mode(addr_mode),
+        .i_reg_dest(reg_dest),
         .o_pc_inc(pc_inc),
         .o_pc_load(pc_load),
         .o_ir_load(ir_load),
@@ -80,21 +88,27 @@ module mos_6502_control_unit_tb;
         clk = 1'b0;
         rst_n = 1'b0;
         m2 = 1'b1;
+        ready_n = 1'b1;
         ir_valid = 1'b1;
         irq_pending = 1'b0;
         nmi_pending = 1'b0;
         is_branch = 1'b0;
         is_jump = 1'b0;
         is_store = 1'b0;
+        is_rmw = 1'b0;
+        opcode = 8'hA9;
         dec_alu_op = 4'h6;
         addr_mode = AM_IMMEDIATE;
+        reg_dest = 3'd0;
         fails = 0;
 
-        // Release reset and check FETCH behavior.
-        #12;
+        // Release reset, traverse the two vector reads/load, and check FETCH.
+        repeat (2) @(posedge clk);
+        @(negedge clk);
         rst_n = 1'b1;
-        @(posedge clk);
+        repeat (4) @(posedge clk);
         #1;
+        check_ok(ctrl_state == 5'd1, 17);
         check_ok(mem_read == 1'b1, 1);
         check_ok(ir_load == 1'b1, 2);
         check_ok(pc_inc == 1'b1, 3);
@@ -116,23 +130,33 @@ module mos_6502_control_unit_tb;
         check_ok(we_a == 1'b1, 8);
         check_ok(we_p == 1'b1, 9);
 
-        // Interrupt pending should suppress fetch pc_inc/ir_load.
+        // Interrupt pending at FETCH preserves PC and enters the BRK/IRQ sequence.
+        @(posedge clk);
+        #1;
+        check_ok(ctrl_state == 5'd1, 18);
         irq_pending = 1'b1;
         @(posedge clk);
         #1;
         check_ok(pc_inc == 1'b0, 10);
         check_ok(ir_load == 1'b0, 11);
+        check_ok(ctrl_state == 5'd13, 15);
         irq_pending = 1'b0;
+
+        @(posedge clk);
+        #1;
+        check_ok(ctrl_state == 5'd14 && mem_write && we_sp, 16);
 
         // Reset and test STA absolute path: OP_LO -> OP_HI -> EXECUTE mem_write.
         rst_n = 1'b0;
-        #2;
+        repeat (2) @(posedge clk);
+        @(negedge clk);
         rst_n = 1'b1;
         is_store = 1'b1;
+        opcode = 8'h8D;
         addr_mode = AM_ABSOLUTE;
         dec_alu_op = 4'hF;
 
-        @(posedge clk); // FETCH
+        repeat (4) @(posedge clk); // Reset vector sequence -> FETCH
         @(posedge clk); // DECODE
         @(posedge clk); // OP_LO
         #1;
