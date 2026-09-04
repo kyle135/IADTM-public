@@ -2,6 +2,27 @@
 
 This directory contains helper tooling for the EP4CE6 NES bring-up path.
 
+## Cartridge and Save Tools
+
+`nes_ines_to_cart.py` converts iNES mappers 0, 1, 2, 3, 4, and 7 into the
+generated cartridge configuration and PRG/CHR images. Unsupported mapper
+numbers fail explicitly. Trainer data initializes PRG RAM at `$7000-$71FF`.
+For battery-backed cartridges, pass an existing raw save at conversion time:
+
+```bash
+python3 nes_ines_to_cart.py game.nes --save-file game.sav \
+  --output ../../hdl/nes_cart_data.svh \
+  --manifest ../out/nes_rom_manifest.txt
+```
+
+`nes_save_ram.py` converts between raw 8 KiB `.sav` data and the exact-size
+readmemh image used by the cartridge RTL:
+
+```bash
+python3 nes_save_ram.py encode game.sav nes_prg_ram_data.hex
+python3 nes_save_ram.py decode nes_prg_ram_data.hex game.sav
+```
+
 ## Tool: nes_nrom_to_svh.py
 
 `nes_nrom_to_svh.py` converts an iNES mapper-0 ROM into a generated
