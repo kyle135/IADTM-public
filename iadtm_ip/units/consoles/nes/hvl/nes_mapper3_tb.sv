@@ -29,7 +29,7 @@ module nes_mapper3_tb;
 
     task automatic mapper_write(input logic [7:0] value);
         begin
-            cpu_prg_adr = 15'h0000;
+            cpu_prg_adr = 15'h0100;
             cpu_wdat = value;
             cpu_wr = 1'b1;
             @(posedge clk);
@@ -48,12 +48,16 @@ module nes_mapper3_tb;
         rst_n = 1'b1;
         dut.u_prg_banks.r_mem[16'h0000] = 8'h10;
         dut.u_prg_banks.r_mem[16'h4000] = 8'h20;
+        dut.u_prg_banks.r_mem[16'h0100] = 8'hFF;
         cpu_prg_adr = 15'h0000;
         #1;
         check(cpu_prg_rdat == 8'h10 && mapper3_active && chr_bank == 0,
               "reset selects NROM PRG and CHR bank zero");
         mapper_write(8'h03);
         check(chr_bank == 5'd3, "CNROM write selects CHR bank");
+        dut.u_prg_banks.r_mem[16'h0100] = 8'h01;
+        mapper_write(8'h06);
+        check(chr_bank == 5'd0, "ROM bus conflict masks CNROM bank write");
         cpu_prg_adr = 15'h4000;
         #1;
         check(cpu_prg_rdat == 8'h20, "CNROM keeps fixed upper PRG window");

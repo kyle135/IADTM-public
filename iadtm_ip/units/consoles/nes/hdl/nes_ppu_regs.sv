@@ -100,7 +100,6 @@ module nes_ppu_regs
     logic [13:0] r_ppu_adr;                 // PPU address register
     logic        r_ppu_inc_pending;         // Pending increment flag
     logic [ 7:0] r_ppu_dat_rd_buf;          // PPU data read buffer
-    logic [ 7:0] r_ppu_rd_dat;              // PPU read data
     logic        r_prev_ppu_vblank;         // Previous vblank level for rising-edge detect
     logic        r_sts7_clear_pend;         // Deferred clear: r_sts[7] clears one cycle after read
     logic [7:0]  r_oam_mem [0:255];         // Object attribute memory backing store for OAMDATA reads/writes
@@ -134,7 +133,12 @@ module nes_ppu_regs
         unique case (i_cpu_reg_adr)                     // CPU register address decoding
             3'd2: o_cpu_rdat = {r_sts_vblank, i_ppu_sprite0_hit, i_ppu_sprite_overflow, i_cpu_open_bus[4:0]}; // PPUSTATUS
             3'd4: o_cpu_rdat = r_oam_mem[o_oam_adr];    // OAMDATA reads return the byte at the current OAM address
-            3'd7: o_cpu_rdat = r_ppu_rd_dat;            // PPUDATA read with internal buffering
+            3'd7: begin
+                if ((r_ppu_adr >= 14'h3F00) && (r_ppu_adr <= 14'h3FFF))
+                    o_cpu_rdat = {i_cpu_open_bus[7:6], i_ppu_dat_in[5:0]};
+                else
+                    o_cpu_rdat = r_ppu_dat_rd_buf;
+            end
             default: begin                              // Default case for unmapped CPU register addresses
                 o_cpu_rdat = i_cpu_open_bus;            // Write-only registers expose the retained PPU bus.
             end
@@ -159,7 +163,6 @@ module nes_ppu_regs
             r_ppu_adr     <= 14'h0000;
             r_ppu_inc_pending <= 1'b0;
             r_ppu_dat_rd_buf <= 8'h00;
-            r_ppu_rd_dat <= 8'h00;
             r_prev_ppu_vblank <= 1'b0;
             // OAM (Object Attribute Memory) registers
             o_oam_adr    <= 8'h00;
@@ -262,10 +265,8 @@ module nes_ppu_regs
             if (i_cpu_rd && (i_cpu_reg_adr == 3'd7)) begin
                 // PPUDATA reads use delayed-buffer semantics for non-palette reads.
                 if ((r_ppu_adr >= 14'h3F00) && (r_ppu_adr <= 14'h3FFF)) begin
-                    r_ppu_rd_dat <= {i_cpu_open_bus[7:6], i_ppu_dat_in[5:0]};
                     r_ppu_dat_rd_buf <= i_ppu_dat_underlay;
                 end else begin
-                    r_ppu_rd_dat <= r_ppu_dat_rd_buf;
                     r_ppu_dat_rd_buf <= i_ppu_dat_in;
                 end
 

@@ -37,7 +37,9 @@ VERILOG_INCLUDE   := $(sort $(dir $(VERILOG_HDL_FILES) $(VERILOG_HVL_FILES)))
 
 PROJECT_FILE := $(PROJECT_DIR)/$(PROJECT).qpf
 NES_ROM ?=
+NES_SAVE_FILE ?=
 NES_ROM_GEN := $(IADTM_CONSOLE_DIR)/sw/nes_tools/nes_ines_to_cart.py
+NES_SAVE_TOOL := $(IADTM_CONSOLE_DIR)/sw/nes_tools/nes_save_ram.py
 NES_ROM_OUT := $(IADTM_CONSOLE_DIR)/hdl/nes_cart_data.svh
 NES_ROM_MANIFEST := $(IADTM_CONSOLE_DIR)/sw/out/nes_rom_manifest.txt
 VERILATOR_DIRECT ?= $(VERILATOR)
@@ -70,7 +72,7 @@ NES_MATH_HDL_SRCS := $(shell find $(IADTM_IP_DIRECTORY)/units/math/fixed_point -
 NES_CPU_SW_DIR := $(IADTM_IP_DIRECTORY)/units/cpu/mos_6502/sw
 
 .PHONY: all build clean help \
-	nes_build nes_from_src nes_hello nes_color nes_color_video nes_bounce nes_bounce_video nes_level_a nes_level_a_plus nes_level_b nes_level_c nes_level_c_plus nes_level_d nes_level_d_plus nes_level_e nes_level_f nes_level_g nes_level_h nes_level_i nes_level_j nes_level_k nes_level_l nes_level_m nes_level_n nes_level_o nes_level_p nes_level_p_plus nes_level_q nes_gate_s_check nes_gate_t_check nes_gate_u_check nes_compat_check nes_trace_parity_check nes_joypad_check nes_oam_check nes_oam_dma_check nes_dmc_dma_check nes_interrupt_check nes_ppu_regs_check nes_ppu_timing_check nes_rom nes_ci nes_sim nes_sim_smoke nes_sim_video nes_sprite_check nes_audio_check nes_cart_check nes_mapper1_check nes_mapper2_check nes_mapper4_integrated_check
+	nes_build nes_from_src nes_hello nes_color nes_color_video nes_bounce nes_bounce_video nes_level_a nes_level_a_plus nes_level_b nes_level_c nes_level_c_plus nes_level_d nes_level_d_plus nes_level_e nes_level_f nes_level_g nes_level_h nes_level_i nes_level_j nes_level_k nes_level_l nes_level_m nes_level_n nes_level_o nes_level_p nes_level_p_plus nes_level_q nes_gate_s_check nes_gate_t_check nes_gate_u_check nes_gate_v_check nes_compat_check nes_trace_parity_check nes_joypad_check nes_oam_check nes_oam_dma_check nes_dmc_dma_check nes_interrupt_check nes_ppu_regs_check nes_ppu_timing_check nes_four_screen_check nes_cart_persistence_check nes_rom nes_ci nes_sim nes_sim_smoke nes_sim_video nes_sprite_check nes_audio_check nes_cart_check nes_mapper1_check nes_mapper2_check nes_mapper3_check nes_mapper7_check nes_mapper4_integrated_check
 
 nes_dislplay: fpga_display
 
@@ -318,7 +320,7 @@ nes_mapper4_integrated_check:
 	cl65 -C "$(NES_MMC3_GATE_R_CFG)" -o "$(NES_MMC3_GATE_R_ROM)" "$(NES_MMC3_GATE_R_SRC)"; \
 	$(MAKE) nes_rom NES_ROM="$(abspath $(NES_MMC3_GATE_R_ROM))"; \
 	rm -rf obj_dir_nes_mapper4_integrated; \
-	$(VERILATOR_DIRECT) -sv $(VERILATOR_TIMING) -Wno-fatal \
+	CCACHE_DISABLE=1 $(VERILATOR_DIRECT) -sv $(VERILATOR_TIMING) -Wno-fatal \
 		--top-module nes_fpga_rom_tb --Mdir obj_dir_nes_mapper4_integrated \
 		-I$(IADTM_CONSOLE_DIR)/hdl --binary -o Vnes_mapper4_integrated_tb \
 		"$(NES_SIM_TB)" \
@@ -428,6 +430,58 @@ nes_mapper2_check:
 		$(IADTM_CONSOLE_DIR)/hvl/nes_mapper2_tb.sv
 	./obj_dir/Vnes_mapper2_tb
 
+nes_mapper3_check:
+	$(VERILATOR_DIRECT) -sv $(VERILATOR_TIMING) -Wno-fatal --Mdir obj_dir_nes_mapper3 --top-module nes_mapper3_tb -I$(IADTM_CONSOLE_DIR)/hdl --binary \
+		$(IADTM_CONSOLE_DIR)/hdl/nes_mapper3.sv \
+		$(IADTM_CONSOLE_DIR)/hdl/nes_prg_banks.sv \
+		$(IADTM_CONSOLE_DIR)/hvl/nes_mapper3_tb.sv
+	./obj_dir_nes_mapper3/Vnes_mapper3_tb
+
+nes_mapper7_check:
+	$(VERILATOR_DIRECT) -sv $(VERILATOR_TIMING) -Wno-fatal --Mdir obj_dir_nes_mapper7 --top-module nes_mapper7_tb -I$(IADTM_CONSOLE_DIR)/hdl --binary \
+		$(IADTM_CONSOLE_DIR)/hdl/nes_mapper7.sv \
+		$(IADTM_CONSOLE_DIR)/hdl/nes_prg_banks.sv \
+		$(IADTM_CONSOLE_DIR)/hvl/nes_mapper7_tb.sv
+	./obj_dir_nes_mapper7/Vnes_mapper7_tb
+
+nes_four_screen_check:
+	$(VERILATOR_DIRECT) -sv $(VERILATOR_TIMING) -Wno-fatal --Mdir obj_dir_nes_four_screen --top-module nes_four_screen_tb -I$(IADTM_CONSOLE_DIR)/hdl --binary \
+		$(IADTM_CONSOLE_DIR)/hdl/nes_2c02_sprite_eval.sv \
+		$(IADTM_CONSOLE_DIR)/hdl/nes_2c02_background.sv \
+		$(IADTM_CONSOLE_DIR)/hdl/nes_vga_bg_test.sv \
+		$(IADTM_CONSOLE_DIR)/hvl/nes_four_screen_tb.sv
+	./obj_dir_nes_four_screen/Vnes_four_screen_tb
+
+nes_cart_persistence_check:
+	@rm -f gate_v_save.hex gate_v_save.sav gate_v_roundtrip.hex gate_v_roundtrip.sav
+	$(VERILATOR_DIRECT) -sv $(VERILATOR_TIMING) -Wno-fatal --Mdir obj_dir_nes_save_write --top-module nes_cart_persistence_tb -I$(IADTM_CONSOLE_DIR)/hdl --binary \
+		$(IADTM_CONSOLE_DIR)/hdl/nes_cart.sv $(IADTM_CONSOLE_DIR)/hdl/nes_mapper0.sv $(IADTM_CONSOLE_DIR)/hdl/nes_mapper1.sv \
+		$(IADTM_CONSOLE_DIR)/hdl/nes_mapper2.sv $(IADTM_CONSOLE_DIR)/hdl/nes_mapper3.sv $(IADTM_CONSOLE_DIR)/hdl/nes_mapper4.sv \
+		$(IADTM_CONSOLE_DIR)/hdl/nes_mapper7.sv $(IADTM_CONSOLE_DIR)/hdl/nes_prg_banks.sv $(IADTM_CONSOLE_DIR)/hvl/nes_cart_persistence_tb.sv
+	./obj_dir_nes_save_write/Vnes_cart_persistence_tb
+	$(VERILATOR_DIRECT) -sv $(VERILATOR_TIMING) -Wno-fatal -DGATE_V_READBACK --Mdir obj_dir_nes_save_read --top-module nes_cart_persistence_tb -I$(IADTM_CONSOLE_DIR)/hdl --binary \
+		$(IADTM_CONSOLE_DIR)/hdl/nes_cart.sv $(IADTM_CONSOLE_DIR)/hdl/nes_mapper0.sv $(IADTM_CONSOLE_DIR)/hdl/nes_mapper1.sv \
+		$(IADTM_CONSOLE_DIR)/hdl/nes_mapper2.sv $(IADTM_CONSOLE_DIR)/hdl/nes_mapper3.sv $(IADTM_CONSOLE_DIR)/hdl/nes_mapper4.sv \
+		$(IADTM_CONSOLE_DIR)/hdl/nes_mapper7.sv $(IADTM_CONSOLE_DIR)/hdl/nes_prg_banks.sv $(IADTM_CONSOLE_DIR)/hvl/nes_cart_persistence_tb.sv
+	./obj_dir_nes_save_read/Vnes_cart_persistence_tb
+	python3 $(NES_SAVE_TOOL) decode gate_v_save.hex gate_v_save.sav
+	python3 $(NES_SAVE_TOOL) encode gate_v_save.sav gate_v_roundtrip.hex
+	python3 $(NES_SAVE_TOOL) decode gate_v_roundtrip.hex gate_v_roundtrip.sav
+	cmp gate_v_save.sav gate_v_roundtrip.sav
+	@rm -f gate_v_save.hex gate_v_save.sav gate_v_roundtrip.hex gate_v_roundtrip.sav
+
+nes_gate_v_check:
+	python3 $(IADTM_CONSOLE_DIR)/sw/nes_tools/test_nes_gate_v.py
+	$(MAKE) nes_four_screen_check
+	$(MAKE) nes_cart_persistence_check
+	$(MAKE) nes_cart_check
+	$(MAKE) nes_mapper1_check
+	$(MAKE) nes_mapper2_check
+	$(MAKE) nes_mapper3_check
+	$(MAKE) nes_mapper7_check
+	$(MAKE) -C $(IADTM_CONSOLE_DIR) nes_mapper4_check VERILATOR=$(VERILATOR_DIRECT)
+	$(MAKE) nes_mapper4_integrated_check
+
 nes_level_q:
 	$(MAKE) nes_level_p_plus
 	$(MAKE) nes_cart_check
@@ -441,7 +495,8 @@ nes_rom:
 	fi
 	python3 $(NES_ROM_GEN) "$(NES_ROM)" \
 		--output "$(NES_ROM_OUT)" \
-		--manifest "$(NES_ROM_MANIFEST)"
+		--manifest "$(NES_ROM_MANIFEST)" \
+		$(if $(NES_SAVE_FILE),--save-file "$(abspath $(NES_SAVE_FILE))",)
 
 nes_ci: nes_rom
 	@grep -qE '^mapper=(0|2)$$' "$(NES_ROM_MANIFEST)" || { echo "ERROR: manifest mapper is not supported"; exit 2; }

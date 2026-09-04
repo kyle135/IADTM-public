@@ -16,7 +16,8 @@
 `define NES_DEFAULT_CHR_STORAGE_BANKS 1
 `endif
 module nes_vga_bg_test #(
-    parameter integer CHR_STORAGE_BANKS = `NES_DEFAULT_CHR_STORAGE_BANKS
+    parameter integer CHR_STORAGE_BANKS = `NES_DEFAULT_CHR_STORAGE_BANKS,
+    parameter bit FOUR_SCREEN = `NES_CART_FOUR_SCREEN
 )
 (   //--------------------------------------//-------------------------------------------
     // Global signals                       // Descriptions
@@ -132,9 +133,7 @@ module nes_vga_bg_test #(
     reg  [ 2:0] r_fine_x     = 3'd0;                // Fine X scroll (0..7)
     // Minimal PPU-visible storage for staged demos.//-----------------------------------
     reg  [ 7:0] r_pal [0:31];                       // Palette RAM (32 bytes)
-    reg  [ 7:0] r_nametable [0:2047];               // Nametable RAM (2KB, matches real PPU VRAM;
-                                                     // mirroring is resolved on every access path
-                                                     // via f_nt_page, not by over-allocating storage)
+    reg  [ 7:0] r_nametable [0:(FOUR_SCREEN ? 4095 : 2047)];
     reg  [ 7:0] r_chr [0:(CHR_STORAGE_BANKS * 8192) - 1]; // Character ROM/RAM
     reg  [ 7:0] r_oam [0:255];                      // OAM RAM (256 bytes)
     reg         r_sprite_overflow_status;           // Latched PPUSTATUS overflow bit
@@ -158,8 +157,8 @@ module nes_vga_bg_test #(
     wire  [ 5:0] w_v_cx_nxt_sum;                    // Next coarse X sum for scrolling (0..63)
     wire  [ 4:0] w_v_coarse_x_nxt;                  // Next coarse X scroll (0..31)
     wire  [ 1:0] w_v_nt_raw_nxt;                    // Next raw nametable select (0..3)
-    wire         w_v_nt_page_nxt;                   // Next resolved physical nametable page (0..1)
-    wire  [10:0] w_v_nt_idx_nxt;                    // Next nametable index (0..2047)
+    wire  [ 1:0] w_v_nt_page_nxt;
+    wire  [11:0] w_v_nt_idx_nxt;
     wire  [ 7:0] w_nt_tile_nxt;                     // Next nametable tile value (0..255)
     wire  [17:0] w_pat_adr0_nxt;                    // Next pattern table address for low byte
     wire  [17:0] w_pat_adr1_nxt;                    // Next pattern table address for high byte
@@ -174,8 +173,8 @@ module nes_vga_bg_test #(
     wire  [ 4:0] w_tile_col;                        // Tile column within nametable (0..31)
     wire  [ 5:0] w_tile_row_raw;                    // Tile row within nametable (0..29)
     wire  [ 5:0] w_tile_row;                        // Tile row within nametable (0..29)
-    wire  [10:0] w_nt_idx;                          // Nametable index (0..2047)
-    wire  [10:0] w_ppu_nt_adr;                      // Resolved physical nametable address (0..2047)
+    wire  [11:0] w_nt_idx;
+    wire  [11:0] w_ppu_nt_adr;
     wire  [ 7:0] w_nt_tile;                         // Nametable tile value (0..255)    
     wire  [ 4:0] w_pal_adr;                         // Palette address (0..31)
     wire  [7:0]  w_pal_dat;                         // Palette data (0..255)
@@ -186,9 +185,9 @@ module nes_vga_bg_test #(
     wire  [ 8:0] w_nes_x9;                          // NES X coordinates extended to 9 bits for scaling (0..511) 
     wire  [ 8:0] w_nes_y9;                          // NES Y coordinates extended to 9 bits for scaling (0..511)
     wire  [ 2:0] w_bg_fine_y;                       // Fine Y scroll for background rendering (0..7)
-    wire  [10:0] w_bg_nt_idx;                       // Nametable index for background rendering (0..2047)
-    wire  [10:0] w_bg_attr_idx;                     // Attribute table index for background rendering (0..2047)
-    wire         w_bg_nt_page;                      // Resolved physical nametable page for background rendering (0..1)
+    wire  [11:0] w_bg_nt_idx;
+    wire  [11:0] w_bg_attr_idx;
+    wire  [ 1:0] w_bg_nt_page;
     wire  [ 7:0] w_bg_attr_byte;                    // Attribute table byte for background rendering (0..255)
     logic [1:0]  w_bg_attr_bits;                    // Attribute bits for background rendering (0..3)
     wire  [17:0] w_bg_pattern_base;                 // Pattern table base address for background rendering
@@ -268,17 +267,19 @@ module nes_vga_bg_test #(
         end
     endfunction
 
-    function automatic f_cart_nt_page;
+    function automatic [1:0] f_cart_nt_page;
         input [1:0] i_raw;
         begin
-            if (!i_cart_mapper1_active)
-                f_cart_nt_page = f_nt_page(i_raw, `NES_CART_MIRROR_VERTICAL);
+            if (FOUR_SCREEN)
+                f_cart_nt_page = i_raw;
+            else if (!i_cart_mapper1_active && !i_cart_mapper4_active)
+                f_cart_nt_page = {1'b0, f_nt_page(i_raw, `NES_CART_MIRROR_VERTICAL)};
             else begin
                 case (i_cart_mirror_mode)
-                    2'b00: f_cart_nt_page = 1'b0;
-                    2'b01: f_cart_nt_page = 1'b1;
-                    2'b10: f_cart_nt_page = i_raw[0];
-                    default: f_cart_nt_page = i_raw[1];
+                    2'b00: f_cart_nt_page = 2'b00;
+                    2'b01: f_cart_nt_page = 2'b01;
+                    2'b10: f_cart_nt_page = {1'b0, i_raw[0]};
+                    default: f_cart_nt_page = {1'b0, i_raw[1]};
                 endcase
             end
         end
@@ -487,7 +488,7 @@ module nes_vga_bg_test #(
     // from the nametable using the attribute index.
     assign w_bg_fine_y = w_v_fine_y;
     assign w_bg_nt_page = f_cart_nt_page(w_v_nt_raw);
-    assign w_bg_nt_idx   = {w_bg_nt_page,  // Resolved physical nametable page (1 bit)
+    assign w_bg_nt_idx   = {w_bg_nt_page,
                             w_v_coarse_y,  // Coarse Y scroll (5 bits)
                             w_v_coarse_x}; // Coarse X scroll (5 bits)
     assign w_bg_attr_idx = {w_bg_nt_page, 4'b1111, w_v_coarse_y[4:2], w_v_coarse_x[4:2]};
@@ -966,7 +967,7 @@ module nes_vga_bg_test #(
     initial begin
         for (int idx = 0; idx < 32; idx = idx + 1)
             r_pal[idx] = idx[7:0];
-        for (int idx = 0; idx < 2048; idx = idx + 1)
+        for (int idx = 0; idx < (FOUR_SCREEN ? 4096 : 2048); idx = idx + 1)
             r_nametable[idx] = 8'h00;
         for (int bank = 0; bank < CHR_STORAGE_BANKS; bank = bank + 1) begin
             for (int idx = 0; idx < 4096; idx = idx + 1)

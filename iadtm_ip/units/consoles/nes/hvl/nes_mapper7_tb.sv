@@ -11,7 +11,7 @@ module nes_mapper7_tb;
     wire [1:0] mirror_mode;
     wire mapper7_active;
 
-    nes_mapper7 #(.PRG_BANKS(4), .ADDR_WIDTH(17)) dut (
+    nes_mapper7 #(.PRG_BANKS(4), .ADDR_WIDTH(16)) dut (
         .i_clk(clk), .i_rst_n(rst_n), .i_cpu_prg_adr(cpu_prg_adr),
         .i_cpu_wr(cpu_wr), .i_cpu_wdat(cpu_wdat),
         .o_cpu_prg_rdat(cpu_prg_rdat), .o_mirror_mode(mirror_mode),
@@ -29,11 +29,13 @@ module nes_mapper7_tb;
 
     task automatic mapper_write(input logic [7:0] value);
         begin
+            cpu_prg_adr = 15'h0100;
             cpu_wdat = value;
             cpu_wr = 1'b1;
             @(posedge clk);
             #1;
             cpu_wr = 1'b0;
+            cpu_prg_adr = 15'h0000;
         end
     endtask
 
@@ -46,10 +48,10 @@ module nes_mapper7_tb;
         @(negedge clk);
         rst_n = 1'b1;
 
-        dut.u_prg_banks.r_mem[17'h00000] = 8'h10;
-        dut.u_prg_banks.r_mem[17'h08000] = 8'h20;
-        dut.u_prg_banks.r_mem[17'h10000] = 8'h30;
-        dut.u_prg_banks.r_mem[17'h18000] = 8'h40;
+        dut.u_prg_banks.r_mem[16'h0000] = 8'h10;
+        dut.u_prg_banks.r_mem[16'h8000] = 8'h20;
+        dut.u_prg_banks.r_mem[16'h0100] = 8'hFF;
+        dut.u_prg_banks.r_mem[16'h8100] = 8'hFF;
 
         #1;
         check(cpu_prg_rdat == 8'h10 && mirror_mode == 2'b00 && mapper7_active,
@@ -58,10 +60,17 @@ module nes_mapper7_tb;
         #1;
         check(cpu_prg_rdat == 8'h20 && mirror_mode == 2'b00,
               "AxROM write selects 32 KB PRG bank one");
-        mapper_write(8'h04);
+          mapper_write(8'h10);
         #1;
         check(cpu_prg_rdat == 8'h10 && mirror_mode == 2'b01,
               "mirroring bit selects upper one-screen page");
+
+                dut.u_prg_banks.r_mem[16'h0100] = 8'h01;
+                mapper_write(8'h13);
+                cpu_prg_adr = 15'h0000;
+                #1;
+                check(cpu_prg_rdat == 8'h20 && mirror_mode == 2'b00,
+              "ROM bus conflict masks AxROM bank and mirroring write");
 
         $display("PASS: nes_mapper7 AxROM PRG and mirroring checks");
         $finish;

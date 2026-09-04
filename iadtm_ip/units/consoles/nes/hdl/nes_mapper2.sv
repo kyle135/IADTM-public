@@ -42,7 +42,7 @@ module nes_mapper2
         if (!i_rst_n)
             r_bank_sel <= 4'h0;
         else if (i_cpu_wr)
-            r_bank_sel <= i_cpu_wdat[3:0];
+            r_bank_sel <= i_cpu_wdat[3:0] & o_cpu_prg_rdat[3:0];
     end
 
     nes_prg_banks #(

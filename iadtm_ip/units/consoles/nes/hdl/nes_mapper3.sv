@@ -34,7 +34,7 @@ module nes_mapper3
         if (!i_rst_n)
             r_chr_bank <= 5'd0;
         else if (i_cpu_wr)
-            r_chr_bank <= i_cpu_wdat[4:0];
+            r_chr_bank <= i_cpu_wdat[4:0] & o_cpu_prg_rdat[4:0];
     end
 
     nes_prg_banks #(

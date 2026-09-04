@@ -32,7 +32,7 @@ module nes_mapper2_tb;
 
     task automatic mapper_write(input [7:0] bank);
         begin
-            cpu_prg_adr = 15'h0000;
+            cpu_prg_adr = 15'h0100;
             cpu_wdat = bank;
             cpu_wr = 1'b1;
             @(posedge clk);
@@ -57,6 +57,8 @@ module nes_mapper2_tb;
         dut.u_prg_banks.r_mem[16'h8000] = 8'h30;
         dut.u_prg_banks.r_mem[16'hC000] = 8'h40;
         dut.u_prg_banks.r_mem[16'hFFFF] = 8'h4F;
+        dut.u_prg_banks.r_mem[16'h0100] = 8'hFF;
+        dut.u_prg_banks.r_mem[16'h8100] = 8'hFF;
 
         cpu_prg_adr = 15'h0000;
         #1;
@@ -79,6 +81,12 @@ module nes_mapper2_tb;
         cpu_prg_adr = 15'h0000;
         #1;
         check_eq8(cpu_prg_rdat, 8'h20, "bank select wraps by available bank mask");
+
+        dut.u_prg_banks.r_mem[16'h4100] = 8'h02;
+        mapper_write(8'h03);
+        cpu_prg_adr = 15'h0000;
+        #1;
+        check_eq8(cpu_prg_rdat, 8'h30, "ROM bus conflict masks UxROM bank write");
 
         $display("PASS: nes_mapper2 directed bank-switch checks");
         $finish;

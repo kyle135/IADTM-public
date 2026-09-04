@@ -80,9 +80,10 @@ module nes_ppu_regs_tb;
             cpu_reg_addr = reg_addr;
             cpu_wr       = 1'b0;
             cpu_rd       = 1'b1;
-            @(posedge clk);
             #1;
             value = cpu_rdata;
+            @(posedge clk);
+            #1;
             cpu_rd = 1'b0;
         end
     endtask

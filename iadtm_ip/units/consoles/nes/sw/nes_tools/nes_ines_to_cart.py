@@ -12,6 +12,8 @@ import argparse
 import hashlib
 from pathlib import Path
 
+from nes_save_ram import SAVE_SIZE, bytes_to_hex
+
 PRG_BANK_SIZE = 16 * 1024
 CHR_BANK_SIZE = 8 * 1024
 
@@ -30,6 +32,11 @@ def parse_args() -> argparse.Namespace:
         type=Path,
         default=Path("../out/nes_rom_manifest.txt"),
         help="Output manifest file path",
+    )
+    parser.add_argument(
+        "--save-file",
+        type=Path,
+        help="Optional raw battery-backed 8 KiB PRG RAM image",
     )
     return parser.parse_args()
 
@@ -51,15 +58,23 @@ def main() -> int:
     flags6 = data[6]
     flags7 = data[7]
     mapper = (flags6 >> 4) | (flags7 & 0xF0)
+    has_battery = bool(flags6 & 0x02)
     has_trainer = bool(flags6 & 0x04)
+    mirror_vertical = bool(flags6 & 0x01)
+    four_screen = bool(flags6 & 0x08)
 
-    if mapper not in (0, 1, 2, 3, 4):
-        raise SystemExit(f"Only mappers 0 through 4 are supported today, got mapper {mapper}")
+    if mapper not in (0, 1, 2, 3, 4, 7):
+        raise SystemExit(f"Supported mappers are 0, 1, 2, 3, 4, and 7; got mapper {mapper}")
     if mapper == 0 and prg_banks not in (1, 2):
         raise SystemExit(f"Mapper 0 supports 16KB/32KB PRG, got {prg_banks * 16}KB")
     if mapper in (1, 2, 3, 4) and prg_banks not in (2, 4, 8, 16, 32):
         raise SystemExit(f"Mapper {mapper} supports 32KB through 512KB PRG in powers of two, got {prg_banks * 16}KB")
+    if mapper == 7 and prg_banks not in (2, 4, 8, 16, 32):
+        raise SystemExit(f"Mapper 7 supports 32KB through 512KB PRG in powers of two, got {prg_banks * 16}KB")
+    if args.save_file is not None and not has_battery:
+        raise SystemExit("--save-file requires the iNES battery-backed RAM flag")
 
+    trainer_raw = data[16:528] if has_trainer else b""
     prg_start = 16 + (512 if has_trainer else 0)
     prg_end = prg_start + prg_banks * PRG_BANK_SIZE
 
@@ -121,6 +136,20 @@ def main() -> int:
     prg_hex_output.write_text(
         "\n".join(f"{byte:02X}" for byte in raw_prg) + "\n", encoding="ascii"
     )
+    prg_ram_hex_output = args.output.with_name("nes_prg_ram_data.hex")
+    if args.save_file is not None or has_trainer:
+        try:
+            prg_ram = bytearray(SAVE_SIZE)
+            if args.save_file is not None:
+                save_raw = args.save_file.read_bytes()
+                if len(save_raw) > SAVE_SIZE:
+                    raise ValueError(f"save image exceeds {SAVE_SIZE} bytes: {len(save_raw)}")
+                prg_ram[:len(save_raw)] = save_raw
+            if has_trainer:
+                prg_ram[0x1000:0x1200] = trainer_raw
+            bytes_to_hex(bytes(prg_ram), prg_ram_hex_output)
+        except ValueError as error:
+            raise SystemExit(str(error)) from error
 
     cart_lines = [
         "// Auto-generated cartridge configuration for nes_cart",
@@ -131,6 +160,12 @@ def main() -> int:
         f"`define NES_CART_PRG_BANKS {prg_image_banks}",
         f"`define NES_CART_PRG_ADDR_WIDTH {prg_addr_width(prg_image_banks)}",
         f"`define NES_CART_CHR_BANKS {max(chr_banks, 1)}",
+        f"`define NES_CART_HAS_BATTERY {int(has_battery)}",
+        f"`define NES_CART_HAS_TRAINER {int(has_trainer)}",
+        f"`define NES_CART_MIRROR_VERTICAL {int(mirror_vertical)}",
+        f"`define NES_CART_FOUR_SCREEN {int(four_screen)}",
+        f"`define NES_CART_PRG_RAM_INIT {int(args.save_file is not None or has_trainer)}",
+        f'`define NES_CART_PRG_RAM_INIT_FILE "{prg_ram_hex_output.resolve().as_posix()}"',
         f'`define NES_CART_PRG_INIT_FILE "{prg_hex_output.resolve().as_posix()}"',
     ]
     args.output.write_text("\n".join(cart_lines) + "\n", encoding="ascii")
@@ -144,8 +179,8 @@ def main() -> int:
     chr_lines.append(f"// Source ROM: {args.input_nes.name}")
     chr_lines.append(f"// Mapper: {mapper}, PRG: {prg_banks * 16}KB, CHR: {chr_banks * 8}KB")
     chr_lines.append(f"`define NES_CHR_ROM_HAS_DATA {1 if chr_banks else 0}")
-    chr_lines.append(f"`define NES_CART_MIRROR_VERTICAL {1 if bool(flags6 & 0x01) else 0}")
-    chr_lines.append(f"`define NES_CART_FOUR_SCREEN {1 if bool(flags6 & 0x08) else 0}")
+    chr_lines.append(f"`define NES_CART_MIRROR_VERTICAL {int(mirror_vertical)}")
+    chr_lines.append(f"`define NES_CART_FOUR_SCREEN {int(four_screen)}")
     if chr_banks:
         chr_lines.append("`define NES_CHR_ROM_INIT_FILE \"nes_chr_rom_init.svh\"")
         chr_init_lines = []
@@ -174,9 +209,12 @@ def main() -> int:
         f"mapper={mapper}",
         f"prg_banks={prg_banks}",
         f"chr_banks={chr_banks}",
+        f"battery_present={int(has_battery)}",
         f"trainer_present={int(has_trainer)}",
-        f"mirroring_vertical={int(bool(flags6 & 0x01))}",
-        f"four_screen_vram={int(bool(flags6 & 0x08))}",
+        f"mirroring_vertical={int(mirror_vertical)}",
+        f"four_screen_vram={int(four_screen)}",
+        f"save_file={args.save_file.resolve() if args.save_file is not None else ''}",
+        f"prg_ram_init_file={prg_ram_hex_output.resolve() if args.save_file is not None else ''}",
         f"prg_image_bytes={len(raw_prg)}",
         f"chr_image_bytes={len(chr_raw)}",
         f"chr_storage_banks={max(chr_banks, 1)}",

@@ -11,7 +11,8 @@
 `include "nes_chr_rom_data.svh"
 
 module nes_2c02_background #(
-    parameter integer CHR_STORAGE_BANKS = 1
+    parameter integer CHR_STORAGE_BANKS = 1,
+    parameter bit FOUR_SCREEN = `NES_CART_FOUR_SCREEN
 )(
     input  wire        i_clk,
     input  wire        i_rst_n,
@@ -45,7 +46,7 @@ module nes_2c02_background #(
 );
 
     logic [7:0] r_chr [0:(CHR_STORAGE_BANKS * 8192) - 1];
-    logic [7:0] r_nametable [0:2047];
+    logic [7:0] r_nametable [0:(FOUR_SCREEN ? 4095 : 2047)];
     logic [7:0] r_palette [0:31];
     logic [7:0] r_oam [0:255];
     logic [7:0] w_tile;
@@ -55,7 +56,7 @@ module nes_2c02_background #(
     logic [5:0] w_palette_index;
     logic [17:0] w_chr_address;
     logic [1:0] w_nametable_page;
-    logic [10:0] w_nametable_address;
+    logic [11:0] w_nametable_address;
     logic [4:0] w_coarse_x;
     logic [4:0] w_coarse_y;
     logic [2:0] w_fine_x;
@@ -86,18 +87,19 @@ module nes_2c02_background #(
         .o_eval_n(w_eval_n), .o_eval_m(w_eval_m)
     );
 
-    function automatic [0:0] f_page(input [1:0] raw_page);
+    function automatic [1:0] f_page(input [1:0] raw_page);
         begin
-            if (i_mapper1_active) begin
+            if (FOUR_SCREEN)
+                f_page = raw_page;
+            else if (i_mapper1_active) begin
                 case (i_mirror_mode)
-                    2'b00: f_page = 1'b0;
-                    2'b01: f_page = 1'b1;
-                    2'b10: f_page = raw_page[0];
-                    default: f_page = raw_page[1];
+                    2'b00: f_page = 2'b00;
+                    2'b01: f_page = 2'b01;
+                    2'b10: f_page = {1'b0, raw_page[0]};
+                    default: f_page = {1'b0, raw_page[1]};
                 endcase
-            end else begin
-                f_page = `NES_CART_MIRROR_VERTICAL ? raw_page[0] : raw_page[1];
-            end
+            end else
+                f_page = {1'b0, `NES_CART_MIRROR_VERTICAL ? raw_page[0] : raw_page[1]};
         end
     endfunction
 

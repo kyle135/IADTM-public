@@ -11,7 +11,11 @@
 //---------------------------------------------------------------------------------------
 `default_nettype none
 `include "nes_cart_data.svh"
-module nes_cart
+module nes_cart #(
+    parameter bit HAS_BATTERY = `NES_CART_HAS_BATTERY,
+    parameter bit PRG_RAM_INIT = `NES_CART_PRG_RAM_INIT,
+    parameter string PRG_RAM_INIT_FILE = `NES_CART_PRG_RAM_INIT_FILE
+)
 (   //--------------------------------------//-------------------------------------------
     // Global Signals                       // Descriptions
     //--------------------------------------//-------------------------------------------
@@ -114,6 +118,13 @@ module nes_cart
     //-----------------------------------------------------------------------------------
     // Sequential Logic
     //-----------------------------------------------------------------------------------
+    initial begin
+        for (int idx = 0; idx < 8192; idx = idx + 1)
+            r_prg_ram[idx] = 8'h00;
+        if (PRG_RAM_INIT)
+            $readmemh(PRG_RAM_INIT_FILE, r_prg_ram);
+    end
+
     always_ff @(posedge i_clk) begin
         if (i_cpu_wr && w_prg_ram_sel)                  // Write to PRG RAM if selected
             r_prg_ram[i_cpu_adr[12:0]] <= i_cpu_wdat;   // Write data to the selected PRG RAM location
@@ -257,6 +268,30 @@ module nes_cart
             assign w_chr_4k_mode = 1'b0;
             assign w_mapper3_chr_bank = 5'd0;
             assign w_mapper3_active = 1'b0;
+        end else if (MAPPER_NUM == 7) begin : g_mapper7
+            nes_mapper7 u_mapper (
+                .i_clk(i_clk),
+                .i_rst_n(i_rst_n),
+                .i_cpu_prg_adr(i_cpu_adr[14:0]),
+                .i_cpu_wr(i_cpu_wr && w_prg_rom_sel),
+                .i_cpu_wdat(i_cpu_wdat),
+                .o_cpu_prg_rdat(w_prg_rdat),
+                .o_mirror_mode(w_mirror_mode),
+                .o_mapper7_active(w_mapper1_active)
+            );
+            assign w_chr_bank0 = 5'd0;
+            assign w_chr_bank1 = 5'd0;
+            assign w_chr_4k_mode = 1'b0;
+            assign w_mapper3_chr_bank = 5'd0;
+            assign w_mapper3_active = 1'b0;
+            assign w_mapper4_irq_n = 1'b1;
+            assign w_mapper4_chr_bank0_2k = 8'd0;
+            assign w_mapper4_chr_bank1_2k = 8'd0;
+            assign w_mapper4_chr_bank2_1k = 8'd0;
+            assign w_mapper4_chr_bank3_1k = 8'd0;
+            assign w_mapper4_chr_bank4_1k = 8'd0;
+            assign w_mapper4_chr_bank5_1k = 8'd0;
+            assign w_mapper4_chr_2k_mode = 1'b0;
         end else begin : g_unsupported_mapper
             assign w_chr_bank0 = 5'd0;
             assign w_chr_bank1 = 5'd0;
