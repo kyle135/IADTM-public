@@ -73,11 +73,11 @@ module nes_mapper4
         // The mapper input is the offset from CPU $8000. Its top two bits select
         // the four 8 KB MMC3 windows; the low 13 bits select a byte in that bank.
         case (i_cpu_prg_adr[14:13])
-            2'b00: w_selected_bank = r_prg_mode ? LAST_BANK :
-                                      (r_bank_data[0][BANK_BITS-1:0] & BANK_MASK);
-            2'b01: w_selected_bank = r_bank_data[1][BANK_BITS-1:0] & BANK_MASK;
+            2'b00: w_selected_bank = r_prg_mode ? SECOND_LAST_BANK :
+                                      (r_bank_data[6][BANK_BITS-1:0] & BANK_MASK);
+            2'b01: w_selected_bank = r_bank_data[7][BANK_BITS-1:0] & BANK_MASK;
             2'b10: w_selected_bank = r_prg_mode ?
-                                      (r_bank_data[0][BANK_BITS-1:0] & BANK_MASK) : SECOND_LAST_BANK;
+                                      (r_bank_data[6][BANK_BITS-1:0] & BANK_MASK) : SECOND_LAST_BANK;
             default: w_selected_bank = LAST_BANK;
         endcase
 
@@ -107,13 +107,16 @@ module nes_mapper4
                 r_a12_low_count <= 4'd0;
             r_ppu_a12_q <= i_ppu_a12;
             if (i_ppu_a12 && !r_ppu_a12_q && (r_a12_low_count >= 4'd8)) begin
-                if (r_irq_counter == 8'd0 || r_irq_reload)
+                if (r_irq_counter == 8'd0 || r_irq_reload) begin
                     r_irq_counter <= r_irq_latch;
-                else
+                    if (r_irq_latch == 8'd0 && r_irq_enable)
+                        r_irq_pending <= 1'b1;
+                end else begin
                     r_irq_counter <= r_irq_counter - 8'd1;
+                    if (r_irq_counter == 8'd1 && r_irq_enable)
+                        r_irq_pending <= 1'b1;
+                end
                 r_irq_reload <= 1'b0;
-                if (r_irq_counter == 8'd1 && r_irq_enable)
-                    r_irq_pending <= 1'b1;
             end
 
             if (i_cpu_wr) begin

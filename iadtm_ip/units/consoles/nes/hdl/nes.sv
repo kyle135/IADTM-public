@@ -32,6 +32,7 @@
 // ┌────────────────┐
 //---------------------------------------------------------------------------------------
 `default_nettype none
+`include "nes_cart_data.svh"
 module nes
 (   //----------------------------------//-----------------------------------------------
     // Global signals                   // Descriptions
@@ -155,6 +156,7 @@ module nes
     wire [7:0]  w_cart_mapper4_chr_bank4_1k;
     wire [7:0]  w_cart_mapper4_chr_bank5_1k;
     wire        w_cart_mapper4_chr_2k_mode;
+    wire        w_cart_mapper4_active;
     // Audio output signals (from APU)  //-----------------------------------------------
     wire        w_apu_beep;             // APU beep output signal (active high)
     wire [7:0]  w_apu_level;            // APU output level (8-bit)
@@ -329,7 +331,7 @@ module nes
         .o_cpu_rdat         ( w_cpu_dat_i       ), // [ 8] CPU read data
         .o_cpu_rdy_n        ( w_cpu_rdy_n       ), // [ 1] CPU wait-state request from OAM DMA
         .o_cpu_nmi_n        ( w_cpu_nmi_n       ), // [ 1] CPU NMI signal        
-        .o_cpu_irq_n        ( w_cpu_irq_n       ), // [ 1] APU frame/DMC IRQ signal
+        .o_cpu_irq_n        ( w_cpu_irq_n       ), // [ 1] Combined APU/MMC3 IRQ signal
         //-----------------------------------------//------------------------------------
         // Joypad register interface               // Size & Descriptions
         //-----------------------------------------//------------------------------------
@@ -369,6 +371,7 @@ module nes
         .o_cart_mapper4_chr_bank4_1k(w_cart_mapper4_chr_bank4_1k),
         .o_cart_mapper4_chr_bank5_1k(w_cart_mapper4_chr_bank5_1k),
         .o_cart_mapper4_chr_2k_mode(w_cart_mapper4_chr_2k_mode),
+        .o_cart_mapper4_active(w_cart_mapper4_active),
         .o_apu_beep         ( w_apu_beep        ), // [ 1] Audio beep output
         .o_apu_level        ( w_apu_level       ));// [ 8] Audio level debug output
 
@@ -394,7 +397,7 @@ module nes
         .i_cart_chr_4k_mode ( w_cart_chr_4k_mode),
         .i_cart_mapper3_chr_bank(w_cart_mapper3_chr_bank),
         .i_cart_mapper3_active(w_cart_mapper3_active),
-        .i_cart_mapper4_active(`NES_CART_MAPPER_NUM == 4),
+        .i_cart_mapper4_active(w_cart_mapper4_active),
         .i_cart_mapper4_chr_2k_mode(w_cart_mapper4_chr_2k_mode),
         .i_cart_mapper4_chr_bank0_2k(w_cart_mapper4_chr_bank0_2k),
         .i_cart_mapper4_chr_bank1_2k(w_cart_mapper4_chr_bank1_2k),

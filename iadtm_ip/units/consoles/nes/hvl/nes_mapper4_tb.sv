@@ -53,6 +53,23 @@ module nes_mapper4_tb;
                    message, cpu_prg_adr, cpu_prg_rdat, chr_bank0, chr_bank1, mirror_mode, mapper4_active);
     endtask
 
+    task automatic check_irq_state(
+        input logic [7:0] expected_counter,
+        input logic       expected_reload,
+        input logic       expected_enable,
+        input logic       expected_pending,
+        input string      message
+    );
+        if (dut.r_irq_counter !== expected_counter ||
+            dut.r_irq_reload !== expected_reload ||
+            dut.r_irq_enable !== expected_enable ||
+            dut.r_irq_pending !== expected_pending ||
+            irq_n !== ~expected_pending)
+            $fatal(1, "FAIL [%0s] counter=%0d reload=%0d enable=%0d pending=%0d irq_n=%0d",
+                   message, dut.r_irq_counter, dut.r_irq_reload, dut.r_irq_enable,
+                   dut.r_irq_pending, irq_n);
+    endtask
+
     task automatic mapper_write(input logic [14:0] address, input logic [7:0] value);
         begin
             cpu_prg_adr = address;
@@ -64,8 +81,44 @@ module nes_mapper4_tb;
         end
     endtask
 
+    task automatic select_bank_register(input logic [2:0] bank_register, input logic [7:0] value);
+        begin
+            mapper_write(15'h0000, {5'b00000, bank_register});
+            mapper_write(15'h0001, value);
+        end
+    endtask
+
+    task automatic check_prg_window(
+        input logic [1:0] window,
+        input logic [7:0] expected_data,
+        input string      message
+    );
+        begin
+            cpu_prg_adr = {window, 13'b0};
+            #1;
+            check(cpu_prg_rdat == expected_data, message);
+        end
+    endtask
+
     task automatic ppu_a12_rise;
         begin
+            ppu_a12 = 1'b1;
+            @(posedge clk);
+            #1;
+            ppu_a12 = 1'b0;
+            repeat (8) @(posedge clk);
+            #1;
+        end
+    endtask
+
+    task automatic ppu_a12_rise_with_short_repeat;
+        begin
+            ppu_a12 = 1'b1;
+            @(posedge clk);
+            #1;
+            ppu_a12 = 1'b0;
+            @(posedge clk);
+            #1;
             ppu_a12 = 1'b1;
             @(posedge clk);
             #1;
@@ -82,6 +135,9 @@ module nes_mapper4_tb;
         cpu_wdat = 8'h00;
         ppu_a12 = 1'b0;
         repeat (2) @(posedge clk);
+        #1;
+        check_irq_state(8'd0, 1'b0, 1'b0, 1'b0,
+                "reset clears IRQ counter, reload, enable, and pending state");
         @(negedge clk);
         rst_n = 1'b1;
 
@@ -104,92 +160,121 @@ module nes_mapper4_tb;
         check(cpu_prg_rdat == 8'h10 && mapper4_active,
               "reset selects the first 8 KB bank");
 
-        mapper_write(15'h8000, 8'h00);
-        mapper_write(15'h8001, 8'h01);
-        cpu_prg_adr = 15'h0000;
-        #1;
-        check(cpu_prg_rdat == 8'h11 && mirror_mode == 2'b00,
-              "bank select and data register drive PRG bank one");
+                select_bank_register(3'd0, 8'h11);
+                select_bank_register(3'd1, 8'h13);
+                select_bank_register(3'd2, 8'h21);
+                select_bank_register(3'd3, 8'h22);
+                select_bank_register(3'd4, 8'h23);
+                select_bank_register(3'd5, 8'h24);
+                select_bank_register(3'd6, 8'h02);
+                select_bank_register(3'd7, 8'h03);
+                check(chr_bank0_2k == 8'h10 && chr_bank1_2k == 8'h12 &&
+                            chr_bank2_1k == 8'h21 && chr_bank3_1k == 8'h22 &&
+                            chr_bank4_1k == 8'h23 && chr_bank5_1k == 8'h24 &&
+                            dut.r_bank_data[6] == 8'h02 && dut.r_bank_data[7] == 8'h03,
+                            "all eight MMC3 bank-register selections retain independent values");
 
-          mapper_write(15'h8000, 8'h00);
-          mapper_write(15'h8001, 8'h05);
-          mapper_write(15'h8000, 8'h01);
-          mapper_write(15'h8001, 8'h06);
-          check(chr_bank0 == 5 && chr_bank1 == 6,
-              "bank select writes update the two normal CHR registers");
-          mapper_write(15'h8000, 8'h80);
-          check(chr_2k_mode && chr_bank0_2k == 8'h04 && chr_bank1_2k == 8'h06,
-              "CHR mode selects the alternate CHR register layout");
-        mapper_write(15'h8000, 8'h82);
-        mapper_write(15'h8001, 8'h07);
-          check(chr_bank2_1k == 8'h07,
-              "CHR mode preserves independent 1 KB bank registers");
+                check(!chr_2k_mode && chr_bank0 == 5'h11 && chr_bank1 == 5'h13,
+                            "CHR mode zero exposes the normal R0/R1 layout");
+                mapper_write(15'h0000, 8'h80);
+                check(chr_2k_mode && chr_bank0 == 5'h01 && chr_bank1 == 5'h02,
+                            "CHR mode one exposes the alternate R2/R3 compatibility layout");
+                mapper_write(15'h0000, 8'h06);
 
-          mapper_write(15'h8000, 8'h00);
-          mapper_write(15'h8001, 8'h11);
-          mapper_write(15'h8000, 8'h01);
-          mapper_write(15'h8001, 8'h13);
-          mapper_write(15'h8000, 8'h02);
-          mapper_write(15'h8001, 8'h21);
-          mapper_write(15'h8000, 8'h03);
-          mapper_write(15'h8001, 8'h22);
-          mapper_write(15'h8000, 8'h04);
-          mapper_write(15'h8001, 8'h23);
-          mapper_write(15'h8000, 8'h05);
-          mapper_write(15'h8001, 8'h24);
-          check(dut.o_chr_bank0_2k == 8'h10 && dut.o_chr_bank1_2k == 8'h12 &&
-              dut.o_chr_bank2_1k == 8'h21 && dut.o_chr_bank5_1k == 8'h24,
-              "MMC3 exposes even-aligned 2 KB and full-width 1 KB CHR banks");
+                check_prg_window(2'b00, 8'h20, "PRG mode zero maps R6 at $8000");
+                check_prg_window(2'b01, 8'h21, "PRG mode zero maps R7 at $A000");
+                check_prg_window(2'b10, 8'h70, "PRG mode zero fixes second-last bank at $C000");
+                check_prg_window(2'b11, 8'h71, "PRG mode zero fixes last bank at $E000");
 
-          cpu_prg_adr = 15'h2000;
-          #1;
-          check(cpu_prg_rdat == 8'h21, "A000 window uses bank register 1");
-          cpu_prg_adr = 15'h4000;
-          #1;
-          check(cpu_prg_rdat == 8'h70, "C000 window is fixed to the second-last bank");
-          cpu_prg_adr = 15'h6000;
-          #1;
-          check(cpu_prg_rdat == 8'h71, "E000 window is fixed to the last bank");
+                mapper_write(15'h0000, 8'h46);
+                check_prg_window(2'b00, 8'h70, "PRG mode one fixes second-last bank at $8000");
+                check_prg_window(2'b01, 8'h21, "PRG mode one preserves R7 at $A000");
+                check_prg_window(2'b10, 8'h20, "PRG mode one maps R6 at $C000");
+                check_prg_window(2'b11, 8'h71, "PRG mode one fixes last bank at $E000");
 
-          mapper_write(15'h8000, 8'h41);
-          mapper_write(15'h8001, 8'h02);
-          cpu_prg_adr = 15'h0000;
-          #1;
-          check(cpu_prg_rdat == 8'h71, "PRG mode 1 fixes the 8000 window to the last bank");
-          cpu_prg_adr = 15'h4000;
-          #1;
-          check(cpu_prg_rdat == 8'h11, "PRG mode 1 maps the C000 window from bank register 0");
+                mapper_write(15'h2001, 8'h01);
+                check_prg_window(2'b01, 8'h21,
+                                                 "odd mirroring-window writes do not disturb PRG banking");
 
-        mapper_write(15'hA001, 8'h01);
-          cpu_prg_adr = 15'h2000;
-        #1;
-          check(cpu_prg_rdat == 8'h20 && mirror_mode == 2'b00,
-              "MMC3-style bank data is addressable through the non-fixed PRG window");
-
-          mapper_write(15'hA000, 8'h01);
-          #1;
+          mapper_write(15'h2000, 8'h01);
           check(mirror_mode == 2'b01 && mapper4_active,
-              "mirroring mode is controlled by the A000 register");
+              "A000 selects horizontal mirroring");
+          mapper_write(15'h2000, 8'h00);
+          check(mirror_mode == 2'b00 && mapper4_active,
+              "A000 selects vertical mirroring");
 
-          mapper_write(15'hC000, 8'h01);
-          #1;
-          check(mirror_mode == 2'b01 && mapper4_active,
-              "IRQ latch writes do not disturb PRG window mapping");
+                mapper_write(15'hC000, 8'h03);
+                #1;
+                  check(mirror_mode == 2'b00 && mapper4_active,
+                            "IRQ latch writes do not disturb PRG window mapping");
 
-                mapper_write(15'hC000, 8'h02);
+                mapper_write(15'hC001, 8'h00);
+                check_irq_state(8'd0, 1'b1, 1'b0, 1'b0,
+                                                "C001 requests reload without immediately changing the counter");
+                mapper_write(15'hE001, 8'h00);
+                check_irq_state(8'd0, 1'b1, 1'b1, 1'b0,
+                                                "E001 enables IRQs without clearing the reload request");
+                ppu_a12_rise();
+                check_irq_state(8'd3, 1'b0, 1'b1, 1'b0,
+                                                "reload edge loads the latch and clears the reload request");
+                ppu_a12_rise_with_short_repeat();
+                check_irq_state(8'd2, 1'b0, 1'b1, 1'b0,
+                        "qualified A12 rise decrements once and a short-low repeat is ignored");
+                ppu_a12_rise();
+                check_irq_state(8'd1, 1'b0, 1'b1, 1'b0,
+                                                "counter remains inactive when decrement result is one");
+                ppu_a12_rise();
+                check_irq_state(8'd0, 1'b0, 1'b1, 1'b1,
+                                                "IRQ becomes pending on the edge that decrements to zero");
+
+                mapper_write(15'hE001, 8'h00);
+                check_irq_state(8'd0, 1'b0, 1'b1, 1'b1,
+                                                "E001 does not acknowledge an already-pending IRQ");
+                mapper_write(15'hE000, 8'h00);
+                check_irq_state(8'd0, 1'b0, 1'b0, 1'b0,
+                                                "E000 disables IRQ generation and clears pending state");
+
+                ppu_a12_rise();
+                check_irq_state(8'd3, 1'b0, 1'b0, 1'b0,
+                                                "zero counter reloads from the latch while IRQs are disabled");
+                ppu_a12_rise();
+                check_irq_state(8'd2, 1'b0, 1'b0, 1'b0,
+                                                "disabled IRQ counter continues clocking");
+                mapper_write(15'hE001, 8'h00);
+                check_irq_state(8'd2, 1'b0, 1'b1, 1'b0,
+                                                "E001 preserves a nonzero counter");
+                ppu_a12_rise();
+                check_irq_state(8'd1, 1'b0, 1'b1, 1'b0,
+                                                "enabled nonzero counter decrements normally");
+                mapper_write(15'hC001, 8'h00);
+                check_irq_state(8'd1, 1'b1, 1'b1, 1'b0,
+                                                "C001 records reload while the counter is nonzero");
+                ppu_a12_rise();
+                check_irq_state(8'd3, 1'b0, 1'b1, 1'b0,
+                                                "reload overrides decrement and does not falsely assert from old value one");
+
+                mapper_write(15'hE000, 8'h00);
+                mapper_write(15'hC000, 8'h00);
                 mapper_write(15'hC001, 8'h00);
                 mapper_write(15'hE001, 8'h00);
-                check(irq_n == 1'b1, "IRQ is inactive until the counter expires");
                 ppu_a12_rise();
-                check(irq_n == 1'b1, "IRQ latch value is loaded on the first A12 edge");
-                ppu_a12_rise();
-                check(irq_n == 1'b1, "IRQ counter decrements before asserting");
-                ppu_a12_rise();
-                check(irq_n == 1'b0, "IRQ asserts when the reloaded counter reaches zero");
-                mapper_write(15'hE000, 8'h00);
-                check(irq_n == 1'b1, "IRQ disable clears the pending interrupt");
+                check_irq_state(8'd0, 1'b0, 1'b1, 1'b1,
+                                                "reloading a zero latch asserts when the resulting counter is zero");
 
-        $display("PASS: nes_mapper4 MMC3 PRG banking checks");
+                mapper_write(15'hE000, 8'h00);
+                mapper_write(15'hC000, 8'h01);
+                mapper_write(15'hC001, 8'h00);
+                ppu_a12_rise();
+                check_irq_state(8'd1, 1'b0, 1'b0, 1'b0,
+                                                "disabled reload edge cannot generate an IRQ");
+                ppu_a12_rise();
+                check_irq_state(8'd0, 1'b0, 1'b0, 1'b0,
+                                                "disabled decrement-to-zero edge cannot generate an IRQ");
+                ppu_a12_rise();
+                check_irq_state(8'd1, 1'b0, 1'b0, 1'b0,
+                                                "E000 keeps future zero-counter reloads from generating IRQs");
+
+                $display("PASS: nes_mapper4 MMC3 banking and IRQ timing checks");
         $finish;
     end
 endmodule

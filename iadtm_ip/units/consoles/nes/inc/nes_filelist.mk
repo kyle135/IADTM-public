@@ -24,6 +24,7 @@ NES_TOPS := \
 	nes_mapper1 \
 	nes_mapper3 \
 	nes_mapper4 \
+	nes_mapper4_chr \
 	nes_mapper7 \
 	nes_chr_write_policy \
 	nes_joypad \
@@ -69,6 +70,7 @@ ALL_VERILOG_HVL_FILES += \
 	$(NES_HVL_DIRECTORY)/nes_mapper1_tb.sv \
 	$(NES_HVL_DIRECTORY)/nes_mapper3_tb.sv \
 	$(NES_HVL_DIRECTORY)/nes_mapper4_tb.sv \
+	$(NES_HVL_DIRECTORY)/nes_mapper4_chr_tb.sv \
 	$(NES_HVL_DIRECTORY)/nes_mapper7_tb.sv \
 	$(NES_HVL_DIRECTORY)/nes_joypad_tb.sv \
 	$(NES_HVL_DIRECTORY)/nes_chr_write_policy_tb.sv \

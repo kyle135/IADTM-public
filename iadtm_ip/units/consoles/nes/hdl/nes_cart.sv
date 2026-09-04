@@ -33,8 +33,6 @@ module nes_cart
     output logic        o_chr_4k_mode,
     output logic [4:0]  o_mapper3_chr_bank,
     output logic        o_mapper3_active,
-    output logic [4:0]  o_mapper4_chr_bank0,
-    output logic [4:0]  o_mapper4_chr_bank1,
     output logic [7:0]  o_mapper4_chr_bank0_2k,
     output logic [7:0]  o_mapper4_chr_bank1_2k,
     output logic [7:0]  o_mapper4_chr_bank2_1k,
@@ -42,7 +40,6 @@ module nes_cart
     output logic [7:0]  o_mapper4_chr_bank4_1k,
     output logic [7:0]  o_mapper4_chr_bank5_1k,
     output logic        o_mapper4_chr_2k_mode,
-    output logic [1:0]  o_mapper4_mirror_mode,
     output logic        o_mapper4_active,
     output logic        o_mapper4_irq_n
 );
@@ -86,8 +83,6 @@ module nes_cart
     assign o_chr_4k_mode = w_chr_4k_mode;
     assign o_mapper3_chr_bank = w_mapper3_chr_bank;
     assign o_mapper3_active = w_mapper3_active;
-    assign o_mapper4_chr_bank0 = w_mapper4_chr_bank0;
-    assign o_mapper4_chr_bank1 = w_mapper4_chr_bank1;
     assign o_mapper4_chr_bank0_2k = w_mapper4_chr_bank0_2k;
     assign o_mapper4_chr_bank1_2k = w_mapper4_chr_bank1_2k;
     assign o_mapper4_chr_bank2_1k = w_mapper4_chr_bank2_1k;
@@ -95,7 +90,6 @@ module nes_cart
     assign o_mapper4_chr_bank4_1k = w_mapper4_chr_bank4_1k;
     assign o_mapper4_chr_bank5_1k = w_mapper4_chr_bank5_1k;
     assign o_mapper4_chr_2k_mode = w_mapper4_chr_2k_mode;
-    assign o_mapper4_mirror_mode = w_mapper4_mirror_mode;
     assign o_mapper4_active = w_mapper4_active;
     assign o_mapper4_irq_n = w_mapper4_irq_n;
 
