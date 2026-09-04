@@ -139,15 +139,15 @@ module nes_apu_tb;
         cpu_write(16'h4015, 8'h01);
         cpu_write(16'h4000, 8'h00);
         cpu_write(16'h4003, 8'h18);
-        check_eq8(dut.u_nes_apu.r_pulse0_length, 8'd2, "pulse length loads NES lookup-table value");
+        check_eq8(dut.u_nes_apu.r_pulse0_len, 8'd2, "pulse length loads NES lookup-table value");
         repeat (16000) @(posedge clk);
         #1;
-        check_eq8(dut.u_nes_apu.r_pulse0_length, 8'd1, "half-frame clocks pulse length counter");
+        check_eq8(dut.u_nes_apu.r_pulse0_len, 8'd1, "half-frame clocks pulse length counter");
 
         cpu_write(16'h4000, 8'h20);
         repeat (16000) @(posedge clk);
         #1;
-        check_eq8(dut.u_nes_apu.r_pulse0_length, 8'd1, "length halt prevents frame-sequencer decrement");
+        check_eq8(dut.u_nes_apu.r_pulse0_len, 8'd1, "length halt prevents frame-sequencer decrement");
 
         cpu_write(16'h4017, 8'h40);
         cpu_write(16'h4000, 8'h02);
@@ -155,7 +155,7 @@ module nes_apu_tb;
         repeat (7500) @(posedge clk);
         #1;
         check_eq8({4'b0, dut.u_nes_apu.r_pulse0_env_decay}, 8'd15, "quarter-frame starts pulse envelope");
-        repeat (22500) @(posedge clk);
+        repeat (30000) @(posedge clk);
         #1;
         check_eq8({4'b0, dut.u_nes_apu.r_pulse0_env_decay}, 8'd14, "pulse envelope divider clocks decay");
 
@@ -166,7 +166,7 @@ module nes_apu_tb;
         cpu_write(16'h4001, 8'h81);
         repeat (30000) @(posedge clk);
         #1;
-        check_eq8(dut.u_nes_apu.r_pulse0_period[7:0], 8'd150, "half-frame sweep raises pulse period");
+        check_eq8(dut.u_nes_apu.r_pulse0_per[7:0], 8'd148, "half-frame sweep raises pulse period");
 
         cpu_write(16'h4017, 8'h40);
         cpu_write(16'h4008, 8'h03);
@@ -182,8 +182,8 @@ module nes_apu_tb;
 
         cpu_write(16'h400E, 8'h8F);
         check_eq8({7'b0, dut.u_nes_apu.r_noise_mode}, 8'h01, "noise mode selects short LFSR tap");
-        if (dut.u_nes_apu.r_noise_period !== 12'd4068)
-            $fatal(1, "FAIL: noise period table got=%0d exp=4068", dut.u_nes_apu.r_noise_period);
+        if (dut.u_nes_apu.r_noise_per !== 12'd4068)
+            $fatal(1, "FAIL: noise period table got=%0d exp=4068", dut.u_nes_apu.r_noise_per);
 
         cpu_write(16'h4010, 8'h0F);
         cpu_write(16'h4011, 8'h20);
@@ -191,8 +191,8 @@ module nes_apu_tb;
         cpu_write(16'h4013, 8'h00);
         cpu_write(16'h4015, 8'h10);
         check_eq8({1'b0, dut.u_nes_apu.r_dmc_level}, 8'h20, "DMC direct load sets output level");
-        if (dut.u_nes_apu.r_dmc_length !== 12'd1)
-            $fatal(1, "FAIL: DMC sample length got=%0d exp=1", dut.u_nes_apu.r_dmc_length);
+        if (dut.u_nes_apu.r_dmc_len !== 12'd1)
+            $fatal(1, "FAIL: DMC sample length got=%0d exp=1", dut.u_nes_apu.r_dmc_len);
         repeat (128) begin
             @(posedge clk);
             #1;
@@ -203,7 +203,7 @@ module nes_apu_tb;
             (dut.u_nes_apu.r_dmc_level !== 7'h22))
             $fatal(1, "FAIL: DMC output unit did not apply fetched sample bit");
 
-        while (dut.u_nes_apu.r_dmc_counter != 11'd0) begin
+        while (dut.u_nes_apu.r_dmc_cnt != 11'd0) begin
             @(posedge clk);
             #1;
         end
@@ -216,7 +216,7 @@ module nes_apu_tb;
             @(posedge clk);
             #1;
             if ((dut.u_nes_apu.r_dmc_bits_remaining == 4'd1) &&
-                (dut.u_nes_apu.r_dmc_counter == 11'd0)) begin
+                (dut.u_nes_apu.r_dmc_cnt == 11'd0)) begin
                 dmc_aligned = 1'b1;
                 break;
             end
@@ -224,7 +224,7 @@ module nes_apu_tb;
         if (!dmc_aligned)
             $fatal(1, "FAIL: DMC timer did not reach final-bit alignment");
         cpu_write(16'h4015, 8'h00);
-        if (dut.u_nes_apu.r_dmc_length !== 12'd0)
+        if (dut.u_nes_apu.r_dmc_len !== 12'd0)
             $fatal(1, "FAIL: DMC disable lost same-cycle timer priority");
 
         cpu_write(16'h4017, 8'h00);
@@ -236,11 +236,12 @@ module nes_apu_tb;
         #1;
         check_eq8({7'b0, dut.u_nes_apu.r_frame_irq}, 8'h00, "five-step sequencer suppresses frame IRQ");
 
-        cpu_write(16'h4000, 8'h30);
-        cpu_write(16'h4002, 8'h01);
+        cpu_write(16'h4015, 8'h0F);
+        cpu_write(16'h4000, 8'h3F);
+        cpu_write(16'h4002, 8'h08);
         cpu_write(16'h4003, 8'h00);
-        cpu_write(16'h4004, 8'h20);
-        cpu_write(16'h4006, 8'h03);
+        cpu_write(16'h4004, 8'h2F);
+        cpu_write(16'h4006, 8'h0A);
         cpu_write(16'h4007, 8'h00);
         cpu_write(16'h4008, 8'h80);
         cpu_write(16'h400A, 8'h02);

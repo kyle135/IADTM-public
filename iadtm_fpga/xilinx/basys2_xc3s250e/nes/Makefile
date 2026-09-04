@@ -70,7 +70,7 @@ NES_MATH_HDL_SRCS := $(shell find $(IADTM_IP_DIRECTORY)/units/math/fixed_point -
 NES_CPU_SW_DIR := $(IADTM_IP_DIRECTORY)/units/cpu/mos_6502/sw
 
 .PHONY: all build clean help \
-	nes_build nes_from_src nes_hello nes_color nes_color_video nes_bounce nes_bounce_video nes_level_a nes_level_a_plus nes_level_b nes_level_c nes_level_c_plus nes_level_d nes_level_d_plus nes_level_e nes_level_f nes_level_g nes_level_h nes_level_i nes_level_j nes_level_k nes_level_l nes_level_m nes_level_n nes_level_o nes_level_p nes_level_p_plus nes_level_q nes_gate_s_check nes_gate_t_check nes_compat_check nes_trace_parity_check nes_joypad_check nes_oam_check nes_oam_dma_check nes_dmc_dma_check nes_interrupt_check nes_ppu_regs_check nes_ppu_timing_check nes_rom nes_ci nes_sim nes_sim_smoke nes_sim_video nes_sprite_check nes_audio_check nes_cart_check nes_mapper1_check nes_mapper2_check nes_mapper4_integrated_check
+	nes_build nes_from_src nes_hello nes_color nes_color_video nes_bounce nes_bounce_video nes_level_a nes_level_a_plus nes_level_b nes_level_c nes_level_c_plus nes_level_d nes_level_d_plus nes_level_e nes_level_f nes_level_g nes_level_h nes_level_i nes_level_j nes_level_k nes_level_l nes_level_m nes_level_n nes_level_o nes_level_p nes_level_p_plus nes_level_q nes_gate_s_check nes_gate_t_check nes_gate_u_check nes_compat_check nes_trace_parity_check nes_joypad_check nes_oam_check nes_oam_dma_check nes_dmc_dma_check nes_interrupt_check nes_ppu_regs_check nes_ppu_timing_check nes_rom nes_ci nes_sim nes_sim_smoke nes_sim_video nes_sprite_check nes_audio_check nes_cart_check nes_mapper1_check nes_mapper2_check nes_mapper4_integrated_check
 
 nes_dislplay: fpga_display
 
@@ -210,6 +210,16 @@ nes_gate_t_check:
 	$(MAKE) -C $(NES_CPU_SW_DIR) bus_cycle_test
 	$(MAKE) -C $(NES_CPU_SW_DIR) regression
 	$(MAKE) nes_oam_dma_check
+	$(MAKE) nes_dmc_dma_check
+	$(MAKE) nes_interrupt_check
+
+nes_gate_u_check:
+	@rm -rf obj_dir_nes_gate_u
+	$(VERILATOR_DIRECT) -sv $(VERILATOR_TIMING) -Wno-fatal --Mdir obj_dir_nes_gate_u --top-module nes_apu_gate_u_tb -I$(IADTM_CONSOLE_DIR)/hdl --binary \
+		$(IADTM_CONSOLE_DIR)/hdl/nes_apu.sv \
+		$(IADTM_CONSOLE_DIR)/hvl/nes_apu_gate_u_tb.sv
+	./obj_dir_nes_gate_u/Vnes_apu_gate_u_tb
+	$(MAKE) nes_audio_check
 	$(MAKE) nes_dmc_dma_check
 	$(MAKE) nes_interrupt_check
 

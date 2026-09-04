@@ -128,15 +128,25 @@ module nes_dmc_dma_tb;
             $fatal(1, "FAIL: DMC stall clocks got=%0d expected 3/4", stall_cycles);
         if (cpu_ready_n !== 1'b1)
             $fatal(1, "FAIL: DMC DMA did not release the CPU");
-        if (dut.u_nes_apu.r_dmc_shift !== expected_sample)
-            $fatal(1, "FAIL: DMC fetched byte got=%02h exp=%02h",
-                   dut.u_nes_apu.r_dmc_shift, expected_sample);
+        if (!dut.u_nes_apu.r_dmc_buffer_full ||
+            (dut.u_nes_apu.r_dmc_buffer !== expected_sample))
+            $fatal(1, "FAIL: DMC fetched buffer got=%02h exp=%02h",
+                   dut.u_nes_apu.r_dmc_buffer, expected_sample);
         if (dut.u_nes_apu.r_dmc_cur_adr !== 16'hC041)
             $fatal(1, "FAIL: DMC next address got=%04h exp=C041",
                    dut.u_nes_apu.r_dmc_cur_adr);
         if (dut.u_nes_apu.r_dmc_len !== 12'd16)
             $fatal(1, "FAIL: DMC remaining bytes got=%0d exp=16",
                    dut.u_nes_apu.r_dmc_len);
+
+        repeat (64) begin
+            @(posedge clk);
+            #1;
+            if (!dut.u_nes_apu.r_dmc_buffer_full)
+                break;
+        end
+        if (dut.u_nes_apu.r_dmc_shift !== expected_sample)
+            $fatal(1, "FAIL: DMC output unit did not load fetched byte");
 
         cpu_write(16'h4015, 8'h00);
         $display("PASS: nes_dmc_dma Level M checks (%0d stall clocks)", stall_cycles);

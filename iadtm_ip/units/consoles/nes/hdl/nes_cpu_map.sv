@@ -433,6 +433,7 @@ module nes_cpu_map
         .o_dmc_dma_adr     ( w_dmc_dma_adr        ), // [16] DMC DMA source address (from APU)
         .i_dmc_dma_val     ( w_dmc_dma_valid      ), // [ 1] DMC DMA data valid flag (1=valid, 0=invalid)
         .i_dmc_dma_dat     ( w_dmc_dma_dat        ), // [ 8] DMC DMA data (from source page)
+        .i_exp_audio       ( 8'h00                ), // [ 8] Reserved cartridge expansion-audio hook
         .o_irq_n           ( w_apu_irq_n          ), // [ 1] Active low IRQ output from APU
         //-------------------------------------------//----------------------------------
         // Audio Output                              // Size & Descriptions

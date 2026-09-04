@@ -28,6 +28,7 @@ module nes_apu
     output logic [15:0] o_dmc_dma_adr,          // DMC DMA address
     input  wire         i_dmc_dma_val,          // DMC DMA valid
     input  wire  [ 7:0] i_dmc_dma_dat,          // DMC DMA data
+    input  wire  [ 7:0] i_exp_audio,             // Cartridge expansion audio
     output logic        o_irq_n,                // IRQ output (active low)
     output logic        o_audio_beep,           // Audio beep output (for debug)
     output logic [ 7:0] o_audio_level           // Audio level output
@@ -36,12 +37,10 @@ module nes_apu
     //-----------------------------------------------------------------------------------
     // Local Parameters
     //-----------------------------------------------------------------------------------
-    localparam logic [8:0] AUDIO_DIV = 9'd256;
-
     //-----------------------------------------------------------------------------------
     // Internal Signals
     //-----------------------------------------------------------------------------------
-    logic [8:0]  r_audio_div;                   // Audio clock divider
+    logic        r_apu_phase;                   // Pulse timer divider
     // Pulse 0                                  //---------------------------------------
     logic [7:0]  r_pulse0_ctrl;                 // Pulse 0 control register
     logic [7:0]  r_pulse0_sweep;                // Pulse 0 sweep register
@@ -49,7 +48,7 @@ module nes_apu
     logic [7:0]  r_pulse0_timer_hi;             // Pulse 0 timer high register
     logic [10:0] r_pulse0_per;                  // Pulse 0 period counter
     logic [10:0] r_pulse0_cnt;              // Pulse 0 counter
-    logic        r_pulse0_phase;                // Pulse 0 phase
+    logic [2:0]  r_pulse0_phase;                // Pulse 0 duty phase
     logic [7:0]  r_pulse0_len;                  // Pulse 0 length counter
     logic        r_pulse0_env_start;            // Pulse 0 envelope start
     logic [3:0]  r_pulse0_env_div;              // Pulse 0 envelope divider
@@ -63,7 +62,7 @@ module nes_apu
     logic [7:0]  r_pulse1_timer_hi;             // Pulse 1 timer high register
     logic [10:0] r_pulse1_per;                  // Pulse 1 period counter
     logic [10:0] r_pulse1_cnt;              // Pulse 1 counter
-    logic        r_pulse1_phase;                // Pulse 1 phase
+    logic [2:0]  r_pulse1_phase;                // Pulse 1 duty phase
     logic [7:0]  r_pulse1_len;                  // Pulse 1 length counter
     logic        r_pulse1_env_start;            // Pulse 1 envelope start
     logic [3:0]  r_pulse1_env_div;              // Pulse 1 envelope divider
@@ -102,13 +101,27 @@ module nes_apu
     logic [15:0] r_dmc_cur_adr;                 // DMC current address
     logic [7:0]  r_dmc_shift;                   // DMC shift register
     logic [3:0]  r_dmc_bits_remaining;          // DMC bits remaining
+    logic [7:0]  r_dmc_buffer;
+    logic        r_dmc_buffer_full;
+    logic        r_dmc_silence;
     // Frame Counter                            //---------------------------------------
     logic [7:0]  r_sts_ena;                     // Status enable register
     logic [7:0]  r_frame_ctrl;                  // Frame counter control register
-    logic [12:0] r_frame_cnt;               // Frame counter
+    logic [15:0] r_frame_cnt;               // Frame counter
     logic [2:0]  r_frame_step;                  // Frame counter step
     logic        r_frame_irq;                   // Frame counter IRQ flag
     logic        r_dmc_irq;                     // DMC IRQ flag
+    logic [7:0]  r_frame_pending_ctrl;
+    logic [2:0]  r_frame_reset_delay;
+    logic        w_quarter_frame;
+    logic        w_half_frame;
+    logic        w_frame_wrap;
+    logic [3:0]  w_pulse0_sample;
+    logic [3:0]  w_pulse1_sample;
+    logic [3:0]  w_triangle_sample;
+    logic [3:0]  w_noise_sample;
+    logic [7:0]  w_mixed_sample;
+    logic [8:0]  w_mixed_with_expansion;
 
     //----------------------------------------------------------------------------------
     // Tasks and Functions
@@ -119,7 +132,62 @@ module nes_apu
     // Example: i_hi = 8'b000_00111, i_lo = 8'b1111_1111 -> f_per_from_bytes = 11'b111_1111_1111
     function [10:0] f_per_from_bytes(input logic [7:0] i_hi, input logic [7:0] i_lo);
         begin
-            f_per_from_bytes = {i_hi[2:0], i_lo} + 11'd1;
+            f_per_from_bytes = {i_hi[2:0], i_lo};
+        end
+    endfunction
+
+    function automatic logic f_pulse_duty(
+        input logic [1:0] i_duty,
+        input logic [2:0] i_phase
+    );
+        logic [7:0] pattern;
+        begin
+            case (i_duty)
+                2'b00: pattern = 8'b01000000;
+                2'b01: pattern = 8'b01100000;
+                2'b10: pattern = 8'b01111000;
+                default: pattern = 8'b10011111;
+            endcase
+            f_pulse_duty = pattern[i_phase];
+        end
+    endfunction
+
+    function automatic logic f_pulse_muted(
+        input logic [10:0] i_period,
+        input logic [7:0]  i_sweep,
+        input logic        i_channel_one
+    );
+        logic [11:0] change;
+        logic [11:0] target;
+        begin
+            change = {1'b0, i_period} >> i_sweep[2:0];
+            if (i_sweep[3])
+                target = {1'b0, i_period} - change - (i_channel_one ? 12'd1 : 12'd0);
+            else
+                target = {1'b0, i_period} + change;
+            f_pulse_muted = (i_period < 11'd8) || (!i_sweep[3] && (target > 12'h7FF));
+        end
+    endfunction
+
+    function automatic [7:0] f_nonlinear_mix(
+        input logic [4:0] i_pulse,
+        input logic [3:0] i_triangle,
+        input logic [3:0] i_noise,
+        input logic [6:0] i_dmc
+    );
+        integer pulse_curve;
+        integer tnd_index;
+        integer tnd_curve;
+        integer total;
+        begin
+            pulse_curve = (i_pulse == 0) ? 0 :
+                          (24449 * i_pulse) / (8128 + (100 * i_pulse));
+            tnd_index = (3 * integer'(i_triangle)) +
+                        (2 * integer'(i_noise)) + integer'(i_dmc);
+            tnd_curve = (tnd_index == 0) ? 0 :
+                        (40746 * tnd_index) / (24329 + (100 * tnd_index));
+            total = pulse_curve + tnd_curve;
+            f_nonlinear_mix = (total > 255) ? 8'hFF : total[7:0];
         end
     endfunction
 
@@ -224,11 +292,42 @@ module nes_apu
     // Continuous Assignments and Combinational Logic
     //-----------------------------------------------------------------------------------    
     // DMA request and address assignments for DMC channel. //---------------------------
-    assign o_dmc_dma_req = r_sts_ena[4] &&                  // DMC channel enabled
-                          (r_dmc_len != 12'd0) &&           // DMC has data to transfer
-                          (r_dmc_bits_remaining == 4'd0);   // No bits remaining in the current byte
+    assign o_dmc_dma_req = r_sts_ena[4] &&
+                           (r_dmc_len != 12'd0) &&
+                           !r_dmc_buffer_full;
     assign o_dmc_dma_adr = r_dmc_cur_adr;                   // Current address for DMC DMA transfer
     assign o_irq_n = ~(r_frame_irq || r_dmc_irq);           // Active-low IRQ output, asserted when either frame or DMC IRQ is active
+    assign w_quarter_frame = ((r_frame_reset_delay == 3'd1) && r_frame_pending_ctrl[7]) ||
+                             (r_frame_cnt == 16'd7456) ||
+                             (r_frame_cnt == 16'd14912) ||
+                             (r_frame_cnt == 16'd22370) ||
+                             (!r_frame_ctrl[7] && (r_frame_cnt == 16'd29828)) ||
+                             ( r_frame_ctrl[7] && (r_frame_cnt == 16'd37280));
+    assign w_half_frame = ((r_frame_reset_delay == 3'd1) && r_frame_pending_ctrl[7]) ||
+                          (r_frame_cnt == 16'd14912) ||
+                          (!r_frame_ctrl[7] && (r_frame_cnt == 16'd29828)) ||
+                          ( r_frame_ctrl[7] && (r_frame_cnt == 16'd37280));
+    assign w_frame_wrap = (!r_frame_ctrl[7] && (r_frame_cnt == 16'd29829)) ||
+                          ( r_frame_ctrl[7] && (r_frame_cnt == 16'd37280));
+    assign w_pulse0_sample = (r_sts_ena[0] && (r_pulse0_len != 8'd0) &&
+                              f_pulse_duty(r_pulse0_ctrl[7:6], r_pulse0_phase) &&
+                              !f_pulse_muted(r_pulse0_per, r_pulse0_sweep, 1'b1)) ?
+                             (r_pulse0_ctrl[4] ? r_pulse0_ctrl[3:0] : r_pulse0_env_decay) : 4'd0;
+    assign w_pulse1_sample = (r_sts_ena[1] && (r_pulse1_len != 8'd0) &&
+                              f_pulse_duty(r_pulse1_ctrl[7:6], r_pulse1_phase) &&
+                              !f_pulse_muted(r_pulse1_per, r_pulse1_sweep, 1'b0)) ?
+                             (r_pulse1_ctrl[4] ? r_pulse1_ctrl[3:0] : r_pulse1_env_decay) : 4'd0;
+    assign w_triangle_sample = (r_sts_ena[2] && (r_triangle_len != 8'd0) &&
+                                (r_triangle_linear != 7'd0)) ? r_triangle_step : 4'd0;
+    assign w_noise_sample = (r_sts_ena[3] && (r_noise_len != 8'd0) && !r_noise_lfsr[0]) ?
+                            (r_noise_ctrl[4] ? r_noise_ctrl[3:0] : r_noise_env_decay) : 4'd0;
+    assign w_mixed_sample = f_nonlinear_mix(
+        {1'b0, w_pulse0_sample} + {1'b0, w_pulse1_sample},
+        w_triangle_sample,
+        w_noise_sample,
+        r_dmc_level
+    );
+    assign w_mixed_with_expansion = {1'b0, w_mixed_sample} + {1'b0, i_exp_audio};
     
     always_comb begin
         unique case (i_cpu_reg_adr)                            // CPU register address decoding
@@ -254,14 +353,14 @@ module nes_apu
     //-----------------------------------------------------------------------------------
     always_ff @(posedge i_clk) begin
         if (!i_rst_n) begin
-            r_audio_div         <= 9'd0;
+            r_apu_phase         <= 1'b0;
             r_pulse0_ctrl       <= 8'h00;
             r_pulse0_sweep      <= 8'h00;
             r_pulse0_timer_lo   <= 8'h00;
             r_pulse0_timer_hi   <= 8'h00;
             r_pulse0_per     <= 11'd1;
             r_pulse0_cnt    <= 11'd1;
-            r_pulse0_phase      <= 1'b0;
+            r_pulse0_phase      <= 3'd0;
             r_pulse0_len     <= 8'd0;
             r_pulse0_env_start  <= 1'b0;
             r_pulse0_env_div    <= 4'd0;
@@ -274,7 +373,7 @@ module nes_apu
             r_pulse1_timer_hi   <= 8'h00;
             r_pulse1_per     <= 11'd1;
             r_pulse1_cnt    <= 11'd1;
-            r_pulse1_phase      <= 1'b0;
+            r_pulse1_phase      <= 3'd0;
             r_pulse1_len     <= 8'd0;
             r_pulse1_env_start  <= 1'b0;
             r_pulse1_env_div    <= 4'd0;
@@ -310,12 +409,17 @@ module nes_apu
             r_dmc_cur_adr  <= 16'hC000;
             r_dmc_shift         <= 8'd0;
             r_dmc_bits_remaining <= 4'd0;
+            r_dmc_buffer        <= 8'd0;
+            r_dmc_buffer_full   <= 1'b0;
+            r_dmc_silence       <= 1'b1;
             r_sts_ena     <= 8'h00;
             r_frame_ctrl        <= 8'h00;
-            r_frame_cnt     <= 13'd0;
+            r_frame_cnt     <= 16'd0;
             r_frame_step        <= 3'd0;
             r_frame_irq         <= 1'b0;
             r_dmc_irq           <= 1'b0;
+            r_frame_pending_ctrl <= 8'h00;
+            r_frame_reset_delay <= 3'd0;
             o_audio_beep        <= 1'b0;
             o_audio_level       <= 8'h00;
         end else begin
@@ -349,7 +453,8 @@ module nes_apu
                         // Control Signals                          //---------------------------
                         r_pulse0_per <= f_per_from_bytes(i_cpu_wdat, r_pulse0_timer_lo);  // pulse 0 period
                         r_pulse0_cnt <= f_per_from_bytes(i_cpu_wdat, r_pulse0_timer_lo); // pulse 0 counter
-                        r_pulse0_len <= f_len_from_byte(i_cpu_wdat);// pulse 0 length
+                        if (r_sts_ena[0])
+                            r_pulse0_len <= f_len_from_byte(i_cpu_wdat);// pulse 0 length
                         r_pulse0_env_start <= 1'b1;                 // pulse 0 envelope start
                     end                                             //
                     5'h04: r_pulse1_ctrl     <= i_cpu_wdat;         // CPU register 0x04 (pulse 1 control) 
@@ -380,7 +485,8 @@ module nes_apu
                         // Control Signals                          //---------------------------
                         r_pulse1_per <= f_per_from_bytes(i_cpu_wdat, r_pulse1_timer_lo); // pulse 1 period
                         r_pulse1_cnt <= f_per_from_bytes(i_cpu_wdat, r_pulse1_timer_lo); // pulse 1 counter
-                        r_pulse1_len <= f_len_from_byte(i_cpu_wdat); // pulse 1 length
+                        if (r_sts_ena[1])
+                            r_pulse1_len <= f_len_from_byte(i_cpu_wdat); // pulse 1 length
                         r_pulse1_env_start <= 1'b1; // pulse 1 envelope start
                     end                                             
                     5'h08: r_triangle_ctrl   <= i_cpu_wdat;         // CPU register 0x08 (triangle control)
@@ -398,7 +504,8 @@ module nes_apu
                         // Control Signals                          //---------------------------
                         r_triangle_per   <= f_per_from_bytes(i_cpu_wdat, r_triangle_timer_lo); // triangle period
                         r_triangle_cnt  <= f_per_from_bytes(i_cpu_wdat, r_triangle_timer_lo); // triangle counter
-                        r_triangle_len   <= f_len_from_byte(i_cpu_wdat); // triangle length
+                        if (r_sts_ena[2])
+                            r_triangle_len <= f_len_from_byte(i_cpu_wdat); // triangle length
                         r_triangle_reload   <= 1'b1; // triangle reload 
                     end                                             //
                     5'h0C: begin                                    // CPU register 0x0C (noise control)
@@ -432,7 +539,8 @@ module nes_apu
                     end
                     5'h0F: begin                                    // CPU register 0x0F (noise length/envelope)
                         // Register Values                          //---------------------------
-                        r_noise_len <= f_len_from_byte(i_cpu_wdat); // noise length
+                        if (r_sts_ena[3])
+                            r_noise_len <= f_len_from_byte(i_cpu_wdat); // noise length
 
                         // ### `$400F` — Length Counter Load
                         // * **Bit Format:** `LLLL L---`
@@ -454,7 +562,7 @@ module nes_apu
                         // [3:0] (R): Rate/frequency index mapping to DMC pitch speed table.
                         // Control Signals                          //---------------------------
                         r_dmc_per  <= f_dmc_per(i_cpu_wdat[3:0]);   // DMC period based on frequency index
-                        r_dmc_cnt <= f_dmc_per(i_cpu_wdat[3:0]);    // DMC counter initialized based on frequency index
+                        r_dmc_cnt <= f_dmc_per(i_cpu_wdat[3:0]) - 11'd1;
                     end
                     5'h11: begin                                    // CPU register 0x11 (DMC level)
                         // Register Values                          //---------------------------
@@ -488,33 +596,36 @@ module nes_apu
                         if (!i_cpu_wdat[2]) r_triangle_len <= 8'd0;
                         if (!i_cpu_wdat[3]) r_noise_len    <= 8'd0;
                         if (!i_cpu_wdat[4]) begin               // DMC channel disabled
-                            // Clear DMC length and bits remaining when channel is disabled.
                             r_dmc_len <= 12'd0;
-                            r_dmc_bits_remaining <= 4'd0;
                         end
                         if ( i_cpu_wdat[4] &&                   // DMC channel enabled
                             (r_dmc_len == 12'd0)) begin         //  and length is zero
                             r_dmc_len <= {r_dmc_sample_len, 4'b0000} + 12'd1;   // Set DMC length based on sample length
                             r_dmc_cur_adr <= {2'b11, r_dmc_sample_adr, 6'b000000}; // Set DMC current address based on sample address
-                            r_dmc_bits_remaining <= 4'd0; // Clear DMC bits remaining
                         end
                     end
                     5'h17: begin                                    // CPU register 0x17 (frame counter)
-                        // Register Values                          //----------------------------
-                        r_frame_ctrl    <= i_cpu_wdat;              // Set frame counter control register
-                        // 
-                        // Control Signals                      //---------------------------
-                        r_frame_cnt <= 13'd0;
-                        r_frame_step    <= 3'd0;
+                        r_frame_pending_ctrl <= i_cpu_wdat;
+                        r_frame_reset_delay <= r_apu_phase ? 3'd3 : 3'd4;
                     end
                     default: begin
                     end
                 endcase
             end
 
+            if (r_frame_reset_delay != 3'd0) begin
+                if (r_frame_reset_delay == 3'd1) begin
+                    r_frame_ctrl <= r_frame_pending_ctrl;
+                    r_frame_step <= 3'd0;
+                    r_frame_reset_delay <= 3'd0;
+                end else begin
+                    r_frame_reset_delay <= r_frame_reset_delay - 3'd1;
+                end
+            end
+
             if (i_dmc_dma_val) begin
-                r_dmc_shift <= i_dmc_dma_dat;
-                r_dmc_bits_remaining <= 4'd8;
+                r_dmc_buffer <= i_dmc_dma_dat;
+                r_dmc_buffer_full <= 1'b1;
                 if (r_dmc_len > 12'd1) begin
                     r_dmc_len <= r_dmc_len - 12'd1;
                     r_dmc_cur_adr <= (r_dmc_cur_adr == 16'hFFFF) ?
@@ -529,8 +640,7 @@ module nes_apu
                 end
             end
 
-            if (r_frame_cnt == 13'd7456) begin
-                r_frame_cnt <= 13'd0;
+            if (w_quarter_frame) begin
 
                 if (r_pulse0_env_start) begin
                     r_pulse0_env_start <= 1'b0;
@@ -581,15 +691,18 @@ module nes_apu
                 if (!r_triangle_ctrl[7])
                     r_triangle_reload <= 1'b0;
 
-                if ((!r_frame_ctrl[7] && ((r_frame_step == 3'd1) || (r_frame_step == 3'd3))) ||
-                    (r_frame_ctrl[7] && ((r_frame_step == 3'd1) || (r_frame_step == 3'd4)))) begin
-                    if ((r_pulse0_len != 8'd0) && !r_pulse0_ctrl[5])
+                if (w_half_frame) begin
+                    if ((r_pulse0_len != 8'd0) && !r_pulse0_ctrl[5] &&
+                        !(i_cpu_wr && (i_cpu_reg_adr == 5'h03)))
                         r_pulse0_len <= r_pulse0_len - 8'd1;
-                    if ((r_pulse1_len != 8'd0) && !r_pulse1_ctrl[5])
+                    if ((r_pulse1_len != 8'd0) && !r_pulse1_ctrl[5] &&
+                        !(i_cpu_wr && (i_cpu_reg_adr == 5'h07)))
                         r_pulse1_len <= r_pulse1_len - 8'd1;
-                    if ((r_triangle_len != 8'd0) && !r_triangle_ctrl[7])
+                    if ((r_triangle_len != 8'd0) && !r_triangle_ctrl[7] &&
+                        !(i_cpu_wr && (i_cpu_reg_adr == 5'h0B)))
                         r_triangle_len <= r_triangle_len - 8'd1;
-                    if ((r_noise_len != 8'd0) && !r_noise_ctrl[5])
+                    if ((r_noise_len != 8'd0) && !r_noise_ctrl[5] &&
+                        !(i_cpu_wr && (i_cpu_reg_adr == 5'h0F)))
                         r_noise_len <= r_noise_len - 8'd1;
 
                     if (r_pulse0_sweep_reload) begin
@@ -623,17 +736,17 @@ module nes_apu
                     end
                 end
 
-                if (!r_frame_ctrl[7] && (r_frame_step == 3'd3) && !r_frame_ctrl[6])
+                if (!r_frame_ctrl[7] && (r_frame_cnt == 16'd29828) && !r_frame_ctrl[6])
                     r_frame_irq <= 1'b1;
 
-                if ((!r_frame_ctrl[7] && (r_frame_step == 3'd3)) ||
-                    (r_frame_ctrl[7] && (r_frame_step == 3'd4)))
-                    r_frame_step <= 3'd0;
-                else
-                    r_frame_step <= r_frame_step + 3'd1;
-            end else begin
-                r_frame_cnt <= r_frame_cnt + 13'd1;
             end
+
+            if (r_frame_reset_delay == 3'd1)
+                r_frame_cnt <= 16'd0;
+            else if (w_frame_wrap)
+                r_frame_cnt <= 16'd0;
+            else
+                r_frame_cnt <= r_frame_cnt + 16'd1;
 
             if (i_cpu_rd && (i_cpu_reg_adr == 5'h15))
                 r_frame_irq <= 1'b0;
@@ -646,69 +759,82 @@ module nes_apu
             if (!i_dmc_dma_val &&
                 !(i_cpu_wr && ((i_cpu_reg_adr == 5'h10) ||
                                (i_cpu_reg_adr == 5'h11) ||
-                               (i_cpu_reg_adr == 5'h15))) &&
-                r_sts_ena[4] && (r_dmc_bits_remaining != 4'd0)) begin
+                               (i_cpu_reg_adr == 5'h15)))) begin
                 if (r_dmc_cnt == 11'd0) begin
-                    r_dmc_cnt <= r_dmc_per;
-                    if (r_dmc_shift[0] && (r_dmc_level <= 7'd125))
-                        r_dmc_level <= r_dmc_level + 7'd2;
-                    else if (!r_dmc_shift[0] && (r_dmc_level >= 7'd2))
-                        r_dmc_level <= r_dmc_level - 7'd2;
-                    r_dmc_shift <= {1'b0, r_dmc_shift[7:1]};
-
-                    r_dmc_bits_remaining <= r_dmc_bits_remaining - 4'd1;
+                    r_dmc_cnt <= r_dmc_per - 11'd1;
+                    if (r_dmc_bits_remaining == 4'd0) begin
+                        if (r_dmc_buffer_full) begin
+                            r_dmc_shift <= r_dmc_buffer;
+                            r_dmc_buffer_full <= 1'b0;
+                            r_dmc_silence <= 1'b0;
+                            r_dmc_bits_remaining <= 4'd8;
+                        end else begin
+                            r_dmc_silence <= 1'b1;
+                        end
+                    end else begin
+                        if (!r_dmc_silence) begin
+                            if (r_dmc_shift[0] && (r_dmc_level <= 7'd125))
+                                r_dmc_level <= r_dmc_level + 7'd2;
+                            else if (!r_dmc_shift[0] && (r_dmc_level >= 7'd2))
+                                r_dmc_level <= r_dmc_level - 7'd2;
+                        end
+                        r_dmc_shift <= {1'b0, r_dmc_shift[7:1]};
+                        r_dmc_bits_remaining <= r_dmc_bits_remaining - 4'd1;
+                    end
                 end else begin
                     r_dmc_cnt <= r_dmc_cnt - 11'd1;
                 end
             end
 
-            if (r_audio_div == AUDIO_DIV - 9'd1) begin
-                logic [8:0] pulse0_mix;
-                logic [8:0] pulse1_mix;
-                logic [8:0] triangle_mix;
-                logic [8:0] noise_mix;
-                logic [8:0] dmc_mix;
-                logic [9:0] mix_sum;
+            r_apu_phase <= ~r_apu_phase;
+            if (r_apu_phase) begin
                 logic feedback;
-
-                r_audio_div <= 9'd0;
 
                 if (r_sts_ena[0] && (r_pulse0_len != 8'd0)) begin
                     if (r_pulse0_cnt == 11'd0) begin
                         r_pulse0_cnt <= (r_pulse0_per == 11'd0) ? 11'd1 : r_pulse0_per;
-                        r_pulse0_phase <= ~r_pulse0_phase;
+                        r_pulse0_phase <= r_pulse0_phase + 3'd1;
                     end else begin
                         r_pulse0_cnt <= r_pulse0_cnt - 11'd1;
                     end
                 end else begin
-                    r_pulse0_phase <= 1'b0;
+                    r_pulse0_phase <= 3'd0;
                 end
 
                 if (r_sts_ena[1] && (r_pulse1_len != 8'd0)) begin
                     if (r_pulse1_cnt == 11'd0) begin
                         r_pulse1_cnt <= (r_pulse1_per == 11'd0) ? 11'd1 : r_pulse1_per;
-                        r_pulse1_phase <= ~r_pulse1_phase;
+                        r_pulse1_phase <= r_pulse1_phase + 3'd1;
                     end else begin
                         r_pulse1_cnt <= r_pulse1_cnt - 11'd1;
                     end
                 end else begin
-                    r_pulse1_phase <= 1'b0;
+                    r_pulse1_phase <= 3'd0;
                 end
 
-                if (r_sts_ena[2] && (r_triangle_len != 8'd0) && (r_triangle_linear != 7'd0)) begin
+                if (r_sts_ena[3] && (r_noise_len != 8'd0)) begin
+                    if (r_noise_cnt == 12'd0) begin
+                        feedback = r_noise_lfsr[0] ^ (r_noise_mode ? r_noise_lfsr[6] : r_noise_lfsr[1]);
+                        r_noise_cnt <= (r_noise_per <= 12'd1) ? 12'd1 : (r_noise_per >> 1) - 12'd1;
+                        r_noise_lfsr <= {feedback, r_noise_lfsr[14:1]};
+                    end else begin
+                        r_noise_cnt <= r_noise_cnt - 12'd1;
+                    end
+                end
+            end
+
+            if (r_sts_ena[2] && (r_triangle_len != 8'd0) && (r_triangle_linear != 7'd0)) begin
                     if (r_triangle_cnt == 11'd0) begin
-                        r_triangle_cnt <= (r_triangle_per == 11'd0) ? 11'd1 : r_triangle_per;
+                        r_triangle_cnt <= r_triangle_per;
                         if (r_triangle_up) begin
                             if (r_triangle_step == 4'd15) begin
                                 r_triangle_up <= 1'b0;
-                                r_triangle_step <= 4'd14;
                             end else begin
                                 r_triangle_step <= r_triangle_step + 4'd1;
                             end
                         end else begin
                             if (r_triangle_step == 4'd0) begin
                                 r_triangle_up <= 1'b1;
-                                r_triangle_step <= 4'd1;
                             end else begin
                                 r_triangle_step <= r_triangle_step - 4'd1;
                             end
@@ -716,42 +842,10 @@ module nes_apu
                     end else begin
                         r_triangle_cnt <= r_triangle_cnt - 11'd1;
                     end
-                end else begin
-                    r_triangle_step <= 4'd0;
-                    r_triangle_up   <= 1'b1;
-                end
-
-                if (r_sts_ena[3] && (r_noise_len != 8'd0)) begin
-                    if (r_noise_cnt == 12'd0) begin
-                        feedback = r_noise_lfsr[0] ^ (r_noise_mode ? r_noise_lfsr[6] : r_noise_lfsr[1]);
-                        r_noise_cnt <= (r_noise_per == 12'd0) ? 12'd1 : r_noise_per;
-                        r_noise_lfsr    <= {feedback, r_noise_lfsr[14:1]};
-                    end else begin
-                        r_noise_cnt <= r_noise_cnt - 12'd1;
-                    end
-                end else begin
-                    r_noise_lfsr <= 15'h4000;
-                end
-
-                pulse0_mix   = (r_sts_ena[0] && r_pulse0_phase && (r_pulse0_len != 8'd0)) ?
-                               ({5'b00000, (r_pulse0_ctrl[4] ? r_pulse0_ctrl[3:0] : r_pulse0_env_decay)} << 2) : 9'd0;
-                pulse1_mix   = (r_sts_ena[1] && r_pulse1_phase && (r_pulse1_len != 8'd0)) ?
-                               ({5'b00000, (r_pulse1_ctrl[4] ? r_pulse1_ctrl[3:0] : r_pulse1_env_decay)} << 2) : 9'd0;
-                triangle_mix = (r_sts_ena[2] && (r_triangle_len != 8'd0) && (r_triangle_linear != 7'd0)) ? ({5'b00000, r_triangle_step} << 1) : 9'd0;
-                noise_mix    = (r_sts_ena[3] && (r_noise_len != 8'd0) && !r_noise_lfsr[0]) ?
-                               ({5'b00000, (r_noise_ctrl[4] ? r_noise_ctrl[3:0] : r_noise_env_decay)} << 1) : 9'd0;
-                dmc_mix      = {2'b00, r_dmc_level};
-
-                mix_sum = pulse0_mix + pulse1_mix + triangle_mix + noise_mix + dmc_mix;
-                o_audio_level <= (mix_sum[9:8] != 2'b00) ? 8'hFF : mix_sum[7:0];
-                o_audio_beep  <= (r_sts_ena[0] && r_pulse0_phase)
-                               ^ (r_sts_ena[1] && r_pulse1_phase)
-                               ^ (r_sts_ena[2] && r_triangle_step[0])
-                               ^ (r_sts_ena[3] && r_noise_lfsr[0])
-                               ^ (r_sts_ena[4] && r_dmc_level[0]);
-            end else begin
-                r_audio_div <= r_audio_div + 9'd1;
             end
+
+            o_audio_level <= w_mixed_with_expansion[8] ? 8'hFF : w_mixed_with_expansion[7:0];
+            o_audio_beep  <= (w_mixed_with_expansion >= 9'd32);
         end
     end
 
