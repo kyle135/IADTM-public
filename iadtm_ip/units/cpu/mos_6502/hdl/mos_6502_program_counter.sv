@@ -56,6 +56,7 @@ module mos_6502_program_counter
     // PC next-value computation
     //-----------------------------------------------------------------------------------
     logic [A-1:0] w_pc_next;                    // Computed next PC value
+    logic [A-1:0] r_branch_target;               // Final target held across page-fix cycle
     localparam [A-1:0] PC_ONE = 1;
     localparam [A-1:0] RESET_VECTOR = 16'hFFFC;
     logic         w_unused;                     // Sink for unused input ports
@@ -70,10 +71,11 @@ module mos_6502_program_counter
         case (i_ctrl_state)
             5'd5:  begin
                 if      (i_is_jump)   w_pc_next = i_eff_addr_final;  // Jump execute
-                else if (i_is_branch) w_pc_next = i_branch_taken ? i_branch_target : o_pc;  // Branch
+                else if (i_is_branch) w_pc_next = i_branch_taken
+                                                ? {o_pc[A-1:8], i_branch_target[7:0]} : o_pc;
             end
             5'd6:  begin
-                if (i_is_branch) w_pc_next = i_branch_taken ? i_branch_target : o_pc;
+                if (i_is_branch) w_pc_next = r_branch_target;
             end
             5'd9:  w_pc_next = i_eff_addr_final;  // JSR target
             5'd12: w_pc_next = i_is_rts ? (i_pc_return + PC_ONE) : i_pc_return;  // RTS adds 1; RTI uses exact return
@@ -87,9 +89,17 @@ module mos_6502_program_counter
     // Sequential logic
     //-----------------------------------------------------------------------------------
     always_ff @(posedge i_clk) begin : PC_REG
-        if      (!i_rst_n) o_pc <= RESET_VECTOR;     // Initialize PC to 0xFFFC (6502 reset vector address)
-        else if (i_load ) o_pc <= w_pc_next;        // Load computed next PC
-        else if (i_inc  ) o_pc <= o_pc + PC_ONE;    // If increment is enabled, increment PC by 1
+        if (!i_rst_n) begin
+            o_pc <= RESET_VECTOR;
+            r_branch_target <= '0;
+        end else begin
+            if (i_load)
+                o_pc <= w_pc_next;
+            else if (i_inc)
+                o_pc <= o_pc + PC_ONE;
+            if (i_load && (i_ctrl_state == 5'd5) && i_is_branch)
+                r_branch_target <= i_branch_target;
+        end
     end : PC_REG
 
 endmodule : mos_6502_program_counter

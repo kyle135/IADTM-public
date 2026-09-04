@@ -117,26 +117,26 @@ module nes_dmc_dma_tb;
             @(negedge clk);
             if (!cpu_ready_n) begin
                 stall_cycles = stall_cycles + 1;
-                if (dut.w_bus_addr !== 16'hC040)
-                    $fatal(1, "FAIL: DMC bus address got=%04h exp=C040", dut.w_bus_addr);
+                if (dut.w_bus_adr !== 16'hC040)
+                    $fatal(1, "FAIL: DMC bus address got=%04h exp=C040", dut.w_bus_adr);
             end else if (stall_cycles != 0) begin
                 break;
             end
         end
 
-        if (stall_cycles != 3)
-            $fatal(1, "FAIL: DMC stall clocks got=%0d exp=3", stall_cycles);
+        if ((stall_cycles != 3) && (stall_cycles != 4))
+            $fatal(1, "FAIL: DMC stall clocks got=%0d expected 3/4", stall_cycles);
         if (cpu_ready_n !== 1'b1)
             $fatal(1, "FAIL: DMC DMA did not release the CPU");
         if (dut.u_nes_apu.r_dmc_shift !== expected_sample)
             $fatal(1, "FAIL: DMC fetched byte got=%02h exp=%02h",
                    dut.u_nes_apu.r_dmc_shift, expected_sample);
-        if (dut.u_nes_apu.r_dmc_current_addr !== 16'hC041)
+        if (dut.u_nes_apu.r_dmc_cur_adr !== 16'hC041)
             $fatal(1, "FAIL: DMC next address got=%04h exp=C041",
-                   dut.u_nes_apu.r_dmc_current_addr);
-        if (dut.u_nes_apu.r_dmc_length !== 12'd16)
+                   dut.u_nes_apu.r_dmc_cur_adr);
+        if (dut.u_nes_apu.r_dmc_len !== 12'd16)
             $fatal(1, "FAIL: DMC remaining bytes got=%0d exp=16",
-                   dut.u_nes_apu.r_dmc_length);
+                   dut.u_nes_apu.r_dmc_len);
 
         cpu_write(16'h4015, 8'h00);
         $display("PASS: nes_dmc_dma Level M checks (%0d stall clocks)", stall_cycles);

@@ -10,9 +10,14 @@ module mos_6502_control_unit_tb;
     logic       irq_pending;
     logic       nmi_pending;
     logic       is_branch;
+    logic       branch_taken;
+    logic       branch_page_cross;
     logic       is_jump;
     logic       is_store;
     logic       is_rmw;
+    logic       abs_indexed;
+    logic       izy_mode;
+    logic       page_cross;
     logic [7:0] opcode;
     logic [3:0] dec_alu_op;
     logic [2:0] addr_mode;
@@ -33,6 +38,8 @@ module mos_6502_control_unit_tb;
     logic [3:0] alu_op;
     logic [2:0] ctrl_addr_mode;
     logic [4:0] ctrl_state;
+    logic       interrupt_accept;
+    logic       nmi_vector_active;
 
     int fails;
 
@@ -49,9 +56,14 @@ module mos_6502_control_unit_tb;
         .i_irq_pending(irq_pending),
         .i_nmi_pending(nmi_pending),
         .i_is_branch(is_branch),
+        .i_branch_taken(branch_taken),
+        .i_branch_page_cross(branch_page_cross),
         .i_is_jump(is_jump),
         .i_is_store(is_store),
         .i_is_rmw(is_rmw),
+        .i_abs_indexed(abs_indexed),
+        .i_izy_mode(izy_mode),
+        .i_page_cross(page_cross),
         .i_opcode(opcode),
         .i_dec_alu_op(dec_alu_op),
         .i_addr_mode(addr_mode),
@@ -70,6 +82,8 @@ module mos_6502_control_unit_tb;
         .o_op_hi_load(op_hi_load),
         .o_alu_op(alu_op),
         .o_addr_mode(ctrl_addr_mode),
+        .o_interrupt_accept(interrupt_accept),
+        .o_nmi_vector_active(nmi_vector_active),
         .o_state(ctrl_state)
     );
 
@@ -93,9 +107,14 @@ module mos_6502_control_unit_tb;
         irq_pending = 1'b0;
         nmi_pending = 1'b0;
         is_branch = 1'b0;
+        branch_taken = 1'b0;
+        branch_page_cross = 1'b0;
         is_jump = 1'b0;
         is_store = 1'b0;
         is_rmw = 1'b0;
+        abs_indexed = 1'b0;
+        izy_mode = 1'b0;
+        page_cross = 1'b0;
         opcode = 8'hA9;
         dec_alu_op = 4'h6;
         addr_mode = AM_IMMEDIATE;
@@ -113,22 +132,13 @@ module mos_6502_control_unit_tb;
         check_ok(ir_load == 1'b1, 2);
         check_ok(pc_inc == 1'b1, 3);
 
-        // Next cycle is DECODE (mostly idle).
+        // Immediate operand is consumed and committed in cycle two.
         @(posedge clk);
         #1;
-        check_ok(mem_read == 1'b0, 4);
-        check_ok(op_lo_load == 1'b0, 5);
-
-        // Immediate goes to OP_LO, then EXECUTE_0 writes A/P.
-        @(posedge clk);
-        #1;
-        check_ok(op_lo_load == 1'b1, 6);
-        check_ok(mem_read == 1'b1, 7);
-
-        @(posedge clk);
-        #1;
-        check_ok(we_a == 1'b1, 8);
-        check_ok(we_p == 1'b1, 9);
+        check_ok(mem_read == 1'b1, 4);
+        check_ok(op_lo_load == 1'b1, 5);
+        check_ok(we_a == 1'b1, 6);
+        check_ok(we_p == 1'b1, 7);
 
         // Interrupt pending at FETCH preserves PC and enters the BRK/IRQ sequence.
         @(posedge clk);
@@ -146,7 +156,7 @@ module mos_6502_control_unit_tb;
         #1;
         check_ok(ctrl_state == 5'd14 && mem_write && we_sp, 16);
 
-        // Reset and test STA absolute path: OP_LO -> OP_HI -> EXECUTE mem_write.
+        // Reset and test STA absolute path: DECODE low -> OP_HI -> EXECUTE write.
         rst_n = 1'b0;
         repeat (2) @(posedge clk);
         @(negedge clk);
@@ -157,12 +167,11 @@ module mos_6502_control_unit_tb;
         dec_alu_op = 4'hF;
 
         repeat (4) @(posedge clk); // Reset vector sequence -> FETCH
-        @(posedge clk); // DECODE
-        @(posedge clk); // OP_LO
+        @(posedge clk); // DECODE captures low byte
         #1;
         check_ok(op_lo_load == 1'b1, 12);
 
-        @(posedge clk); // OP_HI
+        @(posedge clk); // OP_HI captures high byte
         #1;
         check_ok(op_hi_load == 1'b1, 13);
 

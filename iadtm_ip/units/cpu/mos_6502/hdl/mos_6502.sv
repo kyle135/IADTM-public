@@ -96,6 +96,8 @@ module mos_6502
     logic [2:0]   w_ctrl_addr_mode;             // Addressing mode select from control unit
     logic [4:0]   w_ctrl_state;                 // Control FSM state from control unit
     logic         w_ctrl_reset_vector_active;   // High while control unit fetches reset vector
+    logic         w_ctrl_interrupt_accept;      // Interrupt accepted at fetch boundary
+    logic         w_ctrl_nmi_vector_active;     // NMI vector selection during service
     // Register file outputs                    //---------------------------------------
     logic [D-1:0] w_reg_a_q;                    // Accumulator register
     logic [D-1:0] w_reg_x_q;                    // X register
@@ -118,7 +120,9 @@ module mos_6502
     logic         w_is_status_ctl;              // Any flag-control instruction flag
     // Other internal signals                   //---------------------------------------
     logic [A-1:0] w_eff_addr;                   // Base effective address from address unit
+    logic [A-1:0] w_eff_addr_preliminary;       // Indexed address before carry correction
     logic [A-1:0] w_eff_addr_final;             // Indexed final address from address unit
+    logic         w_page_cross;                 // Indexed access crosses a page
     logic [D-1:0] w_bus_rdata;                  // Latched read data from bus
     logic         w_is_jsr;                     // JSR instruction flag
     logic         w_is_rts;                     // RTS instruction flag
@@ -168,7 +172,6 @@ module mos_6502
     assign w_flag_source  = (w_is_pla || w_is_plp) ? w_bus_rdata : w_alu_y;
     assign w_reg_a_d      = (w_is_pla || w_is_plp) ? w_bus_rdata : w_alu_y;
     assign w_pc_stack_base = w_is_jsr ? (w_pc_q - A'(16'd1))
-                           : w_is_brk ? (w_pc_q + A'(16'd1))
                            : w_pc_q;
     assign w_sp_next      = w_is_txs ? w_alu_y
                           : (((w_ctrl_state == 5'd5) && (w_is_pha || w_is_pla || w_is_php || w_is_plp)) ||
@@ -340,9 +343,14 @@ module mos_6502
         .i_nmi_pending      ( w_nmi_pending          ), // [1] NMI pending
         .i_opcode           ( w_ir_opcode            ), // [D] Current opcode
         .i_is_branch        ( w_dec_is_branch        ), // [1] Branch instruction flag
+        .i_branch_taken     ( w_branch_taken         ), // [1] Branch condition true
+        .i_branch_page_cross( w_branch_target[15:8] != w_pc_q[15:8] ), // [1] Branch page crossing
         .i_is_jump          ( w_dec_is_jump          ), // [1] Jump instruction flag
         .i_is_store         ( w_dec_is_write         ), // [1] Store instruction flag
         .i_is_rmw           ( w_dec_is_rmw           ), // [1] Read-modify-write flag
+        .i_abs_indexed      ( w_abs_x_mode || w_abs_y_mode ), // [1] Absolute indexed mode
+        .i_izy_mode         ( w_izy_mode             ), // [1] Indirect indexed mode
+        .i_page_cross       ( w_page_cross           ), // [1] Indexed page crossing
         .i_dec_alu_op       ( w_dec_alu_op           ), // [4] Decoded ALU operation
         .i_addr_mode        ( w_dec_addr_mode        ), // [3] Decoded addressing mode
         .i_reg_dest         ( w_dec_reg_dest         ), // [3] Decoded register destination
@@ -361,6 +369,8 @@ module mos_6502
         .o_ind_lo_load      ( w_ctrl_ind_lo_load     ), // [1] Load indirect low byte
         .o_ind_hi_load      ( w_ctrl_ind_hi_load     ), // [1] Load indirect high byte
         .o_reset_vector_active( w_ctrl_reset_vector_active ), // [1] Reset vector mode
+        .o_interrupt_accept( w_ctrl_interrupt_accept ), // [1] Interrupt accept pulse
+        .o_nmi_vector_active( w_ctrl_nmi_vector_active ), // [1] NMI vector mode
         .o_alu_op           ( w_ctrl_alu_op          ), // [4] ALU operation select
         .o_addr_mode        ( w_ctrl_addr_mode       ), // [3] Addressing mode select
         .o_state            ( w_ctrl_state           ));// [5] Control FSM state
@@ -480,7 +490,9 @@ module mos_6502
         // Outputs                                      // Size & Descriptions
         //----------------------------------------------//-------------------------------
         .o_addr             ( w_eff_addr             ), // [A] Base effective address
-        .o_eff_addr_final   ( w_eff_addr_final       ));// [A] Indexed final address
+        .o_eff_addr_preliminary( w_eff_addr_preliminary ), // [A] Uncorrected indexed address
+        .o_eff_addr_final   ( w_eff_addr_final       ), // [A] Indexed final address
+        .o_page_cross       ( w_page_cross           ));// [1] Indexed page crossing
 
     mos_6502_branch_resolver
     #(  //----------------------------------------------//-------------------------------
@@ -522,6 +534,7 @@ module mos_6502
         .i_irq_n            ( i_irq_n                ), // [1] Active-low IRQ input
         .i_nmi_n            ( i_nmi_n                ), // [1] Active-low NMI input
         .i_irq_enable       ( ~w_reg_p_q[2]          ), // [1] IRQ enable (I flag clear)
+        .i_accept           ( w_ctrl_interrupt_accept ), // [1] Clear accepted NMI
         //----------------------------------------------//-------------------------------
         // Output Signals                               // Size & Descriptions
         //----------------------------------------------//-------------------------------
@@ -540,6 +553,8 @@ module mos_6502
         //----------------------------------------------//-------------------------------
         .i_ctrl_state       ( w_ctrl_state           ), // [5] Control FSM state
         .i_reset_vector_active( w_ctrl_reset_vector_active ), // [1] Reset vector mode
+        .i_nmi_vector_active( w_ctrl_nmi_vector_active ), // [1] Select NMI vector
+        .i_hardware_interrupt( w_ctrl_nmi_vector_active || w_ctrl_interrupt_accept ), // [1] B flag clear
         .i_is_pha           ( w_is_pha               ), // [1] PHA instruction
         .i_is_php           ( w_is_php               ), // [1] PHP instruction
         .i_is_pla           ( w_is_pla               ), // [1] PLA instruction
@@ -560,6 +575,7 @@ module mos_6502
         //----------------------------------------------//-------------------------------
         .i_op_lo            ( w_op_lo                ), // [D] Latched operand low byte
         .i_op_hi            ( w_op_hi                ), // [D] Latched operand high byte
+        .i_eff_addr_preliminary( w_eff_addr_preliminary ), // [A] Uncorrected indexed address
         .i_eff_addr_final   ( w_eff_addr_final       ), // [A] Indexed effective address
         .i_pc_stack_base    ( w_pc_stack_base        ), // [A] PC for stack push
         .i_rmw_q            ( w_rmw_q                ), // [D] Latched RMW result

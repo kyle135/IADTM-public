@@ -27,9 +27,14 @@ module mos_6502_control_unit
     input  wire        i_nmi_pending,           // NMI pending qualifier
     input  wire  [7:0] i_opcode,                // Current instruction opcode
     input  wire        i_is_branch,             // Branch-class instruction
+    input  wire        i_branch_taken,          // Branch condition is true
+    input  wire        i_branch_page_cross,     // Taken branch crosses a page
     input  wire        i_is_jump,               // Jump-class instruction
     input  wire        i_is_store,              // Store-class instruction
     input  wire        i_is_rmw,               // Read-modify-write class instruction
+    input  wire        i_abs_indexed,           // Absolute indexed addressing mode
+    input  wire        i_izy_mode,              // Indirect indexed addressing mode
+    input  wire        i_page_cross,            // Indexed access crosses a page
     input  wire  [3:0] i_dec_alu_op,            // Decoder-selected ALU opcode
     input  wire  [2:0] i_addr_mode,             // Decoder-selected address mode
     input  wire  [2:0] i_reg_dest,              // Destination register from decoder
@@ -52,6 +57,8 @@ module mos_6502_control_unit
     output logic       o_ind_lo_load,           // Indirect target low-byte latch enable
     output logic       o_ind_hi_load,           // Indirect target high-byte latch enable
     output logic       o_reset_vector_active,   // High while startup is fetching reset vector
+    output logic       o_interrupt_accept,      // Interrupt accepted at fetch boundary
+    output logic       o_nmi_vector_active,     // Select the NMI vector for current service
     output logic [2:0] o_addr_mode,             // Address mode to address unit
     output logic [4:0] o_state                  // Current control state
 );
@@ -118,6 +125,7 @@ module mos_6502_control_unit
     state_t c_state_nxt;                // FSM next state
     logic   w_ready_stall;              // READY-driven core stall qualifier
     logic   r_reset_vector_active;      // Startup reset-vector sequencing flag
+    logic   r_nmi_vector_active;        // Latched interrupt service type
     logic   w_unused;                   // Sink for unused input ports
 
     //-----------------------------------------------------------------------------------
@@ -126,6 +134,7 @@ module mos_6502_control_unit
     assign o_state = r_state;
     assign w_ready_stall = ~i_ready_n;
     assign o_reset_vector_active = r_reset_vector_active;
+    assign o_nmi_vector_active = r_nmi_vector_active;
     // Sink unused input port to silence UNUSED lint (no functional effect)
     assign w_unused = &{1'b0, i_is_jump};
 
@@ -141,7 +150,7 @@ module mos_6502_control_unit
                 // microstates, then load PC and continue with normal fetch.
                 S_RESET:      c_state_nxt = S_BRK_VEC_LO;
                 S_FETCH: begin
-                    if (i_irq_pending)
+                    if (i_nmi_pending || i_irq_pending)
                         c_state_nxt = S_BRK_PUSH_HI;
                     else if (i_m2)
                         c_state_nxt = S_DECODE;
@@ -150,28 +159,42 @@ module mos_6502_control_unit
                 end
 
                 S_DECODE: begin
-                    case (i_addr_mode)
-                        AM_IMMEDIATE,
-                        AM_ZP,
+                    if ((i_opcode == 8'h00) || (i_opcode == 8'h48) || (i_opcode == 8'h08) ||
+                        (i_opcode == 8'h68) || (i_opcode == 8'h28) || (i_opcode == 8'h60) ||
+                        (i_opcode == 8'h40)) begin
+                        if (i_opcode == 8'h00)
+                            c_state_nxt = S_BRK_PUSH_HI;
+                        else
+                            c_state_nxt = S_EXECUTE_0;
+                    end
+                    else case (i_addr_mode)
+                        AM_IMMEDIATE: begin
+                            if (i_is_branch && i_branch_taken)
+                                c_state_nxt = S_EXECUTE_0;
+                            else
+                                c_state_nxt = S_FETCH;
+                        end
+                        AM_ZP:        c_state_nxt = S_EXECUTE_0;
                         AM_ZPX,
-                        AM_ZPY,
-                        AM_IZX,
-                        AM_IZY,
-                        AM_ABSOLUTE: c_state_nxt = S_OP_LO;
-                        default:     c_state_nxt = S_EXECUTE_0;
+                        AM_ZPY:       c_state_nxt = S_OP_LO;
+                        AM_IZX:       c_state_nxt = S_EXECUTE_0;
+                        AM_IZY:       c_state_nxt = S_IZ_PTR_LO;
+                        AM_ABSOLUTE:  c_state_nxt = S_OP_HI;
+                        default:      c_state_nxt = S_FETCH;
                     endcase
                 end
 
-                S_OP_LO: begin
-                    if (i_addr_mode == AM_ABSOLUTE)
-                        c_state_nxt = S_OP_HI;
-                    else
-                        c_state_nxt = S_EXECUTE_0;
-                end
+                S_OP_LO:     c_state_nxt = S_EXECUTE_0;
                 S_OP_HI:      c_state_nxt = S_EXECUTE_0;
 
                 S_EXECUTE_0: begin
-                    if (i_opcode == 8'h4C)
+                    if (i_is_branch) begin
+                        if (i_branch_page_cross)
+                            c_state_nxt = S_WRITEBACK;
+                        else
+                            c_state_nxt = S_FETCH;
+                    end
+                    else if (i_opcode == 8'h4C)
                         c_state_nxt = S_FETCH;
                     else if (i_opcode == 8'h20)
                         c_state_nxt = S_JSR_PUSH_HI;
@@ -183,17 +206,29 @@ module mos_6502_control_unit
                         c_state_nxt = S_RTI_POP_P;
                     else if (i_opcode == 8'h6C)
                         c_state_nxt = S_IND_READ_LO;
-                    else if ((i_addr_mode == AM_IZX) || (i_addr_mode == AM_IZY))
+                    else if (i_addr_mode == AM_IZX)
                         c_state_nxt = S_IZ_PTR_LO;
-                    else if (i_is_store || ((i_addr_mode == AM_IMMEDIATE) && !i_is_branch) || (i_addr_mode == AM_IMPLIED))
+                    else if (i_is_store && i_abs_indexed)
+                        c_state_nxt = S_WRITEBACK;
+                    else if (i_is_store)
                         c_state_nxt = S_FETCH;
+                    else if (i_is_rmw && (i_abs_indexed || (i_addr_mode == AM_ZPX) ||
+                                         (i_addr_mode == AM_ZPY)))
+                        c_state_nxt = S_WRITEBACK;
                     else if (i_is_rmw)
                         c_state_nxt = S_RMW_EXECUTE;
-                    else
+                    else if (i_abs_indexed && i_page_cross)
                         c_state_nxt = S_WRITEBACK;
+                    else
+                        c_state_nxt = S_FETCH;
                 end
 
-                S_WRITEBACK:   c_state_nxt = S_FETCH;
+                S_WRITEBACK: begin
+                    if (i_is_rmw)
+                        c_state_nxt = S_RMW_EXECUTE;
+                    else
+                        c_state_nxt = S_FETCH;
+                end
                 S_JSR_PUSH_HI: c_state_nxt = S_JSR_PUSH_LO;
                 S_JSR_PUSH_LO: c_state_nxt = S_JSR_LOAD;
                 S_JSR_LOAD:    c_state_nxt = S_FETCH;
@@ -219,12 +254,12 @@ module mos_6502_control_unit
                 S_IZ_PTR_HI:   c_state_nxt = S_IZ_DATA;
 
                 S_IZ_DATA: begin
-                    if (i_is_store)
-                        c_state_nxt = S_FETCH;
+                    if (i_is_store || (i_izy_mode && i_page_cross))
+                        c_state_nxt = S_WRITEBACK;
                     else if (i_is_rmw)
                         c_state_nxt = S_RMW_EXECUTE;
                     else
-                        c_state_nxt = S_WRITEBACK;
+                        c_state_nxt = S_FETCH;
                 end
 
                 default:       c_state_nxt = S_FETCH;
@@ -247,6 +282,7 @@ module mos_6502_control_unit
         o_op_hi_load  = 1'b0;
         o_ind_lo_load = 1'b0;
         o_ind_hi_load = 1'b0;
+        o_interrupt_accept = 1'b0;
         o_alu_op      = i_dec_alu_op;
         o_addr_mode   = i_addr_mode;
 
@@ -254,15 +290,54 @@ module mos_6502_control_unit
             S_FETCH: begin
                 o_addr_mode = AM_IMPLIED;
                 o_mem_read  = i_m2;
-                o_ir_load   = i_m2;
-                o_pc_inc    = i_m2;
+                o_ir_load   = i_m2 && !(i_nmi_pending || i_irq_pending);
+                o_pc_inc    = i_m2 && !(i_nmi_pending || i_irq_pending);
+                o_interrupt_accept = i_m2 && (i_nmi_pending || i_irq_pending);
+            end
+
+            S_DECODE: begin
+                o_addr_mode  = AM_IMPLIED;
+                o_mem_read   = i_m2;
+                o_pc_inc     = i_m2 && ((i_addr_mode != AM_IMPLIED) || (i_opcode == 8'h00));
+                o_op_lo_load = i_m2 && (i_addr_mode != AM_IMPLIED);
+
+                if ((i_addr_mode == AM_IMMEDIATE) && !i_is_branch) begin
+                    o_we_a = (i_dec_alu_op != 4'h7) && (i_reg_dest == REG_A);
+                    o_we_x = (i_dec_alu_op != 4'h7) && (i_reg_dest == REG_X);
+                    o_we_y = (i_dec_alu_op != 4'h7) && (i_reg_dest == REG_Y);
+                    o_we_p = 1'b1;
+                end else if (i_addr_mode == AM_IMPLIED) begin
+                    if ((i_opcode == 8'h18) || (i_opcode == 8'h38) || (i_opcode == 8'h58) ||
+                        (i_opcode == 8'h78) || (i_opcode == 8'hB8) || (i_opcode == 8'hD8) ||
+                        (i_opcode == 8'hF8)) begin
+                        o_we_p = 1'b1;
+                    end else if ((i_opcode == 8'hAA) || (i_opcode == 8'hA8)) begin
+                        o_we_x = (i_opcode == 8'hAA);
+                        o_we_y = (i_opcode == 8'hA8);
+                        o_we_p = 1'b1;
+                    end else if ((i_opcode == 8'h8A) || (i_opcode == 8'h98)) begin
+                        o_we_a = 1'b1;
+                        o_we_p = 1'b1;
+                    end else if (i_opcode == 8'hBA) begin
+                        o_we_x = 1'b1;
+                        o_we_p = 1'b1;
+                    end else if (i_opcode == 8'h9A) begin
+                        o_we_sp = 1'b1;
+                    end else if ((i_opcode == 8'hE8) || (i_opcode == 8'hC8) ||
+                                 (i_opcode == 8'hCA) || (i_opcode == 8'h88)) begin
+                        o_we_x = (i_opcode == 8'hE8) || (i_opcode == 8'hCA);
+                        o_we_y = (i_opcode == 8'hC8) || (i_opcode == 8'h88);
+                        o_we_p = 1'b1;
+                    end else if ((i_opcode == 8'h0A) || (i_opcode == 8'h4A) ||
+                                 (i_opcode == 8'h2A) || (i_opcode == 8'h6A)) begin
+                        o_we_a = 1'b1;
+                        o_we_p = 1'b1;
+                    end
+                end
             end
 
             S_OP_LO: begin
-                o_addr_mode  = AM_IMPLIED;
                 o_mem_read   = i_m2;
-                o_pc_inc     = i_m2;
-                o_op_lo_load = i_m2;
             end
 
             S_OP_HI: begin
@@ -273,7 +348,10 @@ module mos_6502_control_unit
             end
 
             S_EXECUTE_0: begin
-                if (i_opcode == 8'h4C) begin
+                if (i_is_branch) begin
+                    o_mem_read = i_m2;
+                    o_pc_load = i_branch_taken;
+                end else if (i_opcode == 8'h4C) begin
                     o_pc_load   = 1'b1;
                 end else if (i_opcode == 8'h6C) begin
                     // JMP (abs) indirect loads PC in S_IND_LOAD after pointer reads.
@@ -288,9 +366,10 @@ module mos_6502_control_unit
                     o_we_p      = i_m2;
                     o_we_sp     = i_m2;
                 end else if (i_is_store) begin
-                    // Indirect indexed stores (IZX/IZY) resolve pointer bytes in
-                    // dedicated states and must write only in S_IZ_DATA.
-                    o_mem_write = i_m2 && (i_addr_mode != AM_IZX) && (i_addr_mode != AM_IZY);
+                    if (i_abs_indexed)
+                        o_mem_read = i_m2;
+                    else
+                        o_mem_write = i_m2;
                 end else if ((i_opcode == 8'h18) || (i_opcode == 8'h38) || (i_opcode == 8'h58) ||
                              (i_opcode == 8'h78) || (i_opcode == 8'hB8) || (i_opcode == 8'hD8) ||
                              (i_opcode == 8'hF8)) begin
@@ -332,11 +411,23 @@ module mos_6502_control_unit
                     o_we_p = 1'b1;
                 end else begin
                     o_mem_read = i_m2;
+                    if (!i_is_rmw && !(i_abs_indexed && i_page_cross) &&
+                        (i_addr_mode != AM_IZX)) begin
+                        o_we_a = (i_dec_alu_op != 4'h7) && (i_reg_dest == REG_A);
+                        o_we_x = (i_dec_alu_op != 4'h7) && (i_reg_dest == REG_X);
+                        o_we_y = (i_dec_alu_op != 4'h7) && (i_reg_dest == REG_Y);
+                        o_we_p = 1'b1;
+                    end
                 end
             end
 
             S_WRITEBACK: begin
-                if (i_is_branch) begin
+                if (i_is_store) begin
+                    o_mem_write = i_m2;
+                end else if (i_is_rmw) begin
+                    o_mem_read = i_m2;
+                end else if (i_is_branch) begin
+                    o_mem_read = i_m2;
                     o_pc_load = i_ir_valid;
                 end else if ((i_dec_alu_op == 4'h7) || (i_opcode == 8'h24) || (i_opcode == 8'h2C)) begin
                     // CMP/CPX/CPY and BIT are flag-only operations.
@@ -398,7 +489,7 @@ module mos_6502_control_unit
             end
 
             S_RMW_EXECUTE: begin
-                o_mem_read = i_m2;
+                o_mem_write = i_m2;
                 o_we_p     = 1'b1;
             end
 
@@ -428,21 +519,21 @@ module mos_6502_control_unit
 
             S_IZ_DATA: begin
                 if (i_is_store)
-                    o_mem_write = i_m2;
-                else
+                    o_mem_read = i_m2;
+                else begin
                     o_mem_read  = i_m2;
+                    if (!(i_izy_mode && i_page_cross)) begin
+                        o_we_a = (i_dec_alu_op != 4'h7) && (i_reg_dest == REG_A);
+                        o_we_x = (i_dec_alu_op != 4'h7) && (i_reg_dest == REG_X);
+                        o_we_y = (i_dec_alu_op != 4'h7) && (i_reg_dest == REG_Y);
+                        o_we_p = 1'b1;
+                    end
+                end
             end
 
             default: begin
             end
         endcase
-
-        // Preserve the next-instruction PC while an interrupt enters the existing
-        // BRK stack/vector sequence.
-        if (i_irq_pending || i_nmi_pending) begin
-            o_pc_inc  = 1'b0;
-            o_ir_load = 1'b0;
-        end
 
         if (w_ready_stall) begin
             o_pc_inc      = 1'b0;
@@ -459,6 +550,7 @@ module mos_6502_control_unit
             o_op_hi_load  = 1'b0;
             o_ind_lo_load = 1'b0;
             o_ind_hi_load = 1'b0;
+            o_interrupt_accept = 1'b0;
         end
     end : OUTPUT_DECODE
 
@@ -480,6 +572,15 @@ module mos_6502_control_unit
             r_reset_vector_active <= 1'b0;
         end
     end : RESET_VECTOR_MODE_REG
+
+    always_ff @(posedge i_clk, negedge i_rst_n) begin : NMI_VECTOR_MODE_REG
+        if (!i_rst_n)
+            r_nmi_vector_active <= 1'b0;
+        else if ((r_state == S_FETCH) && i_m2 && (i_nmi_pending || i_irq_pending))
+            r_nmi_vector_active <= i_nmi_pending;
+        else if (r_state == S_BRK_LOAD)
+            r_nmi_vector_active <= 1'b0;
+    end : NMI_VECTOR_MODE_REG
 
 endmodule : mos_6502_control_unit
 `default_nettype wire

@@ -57,11 +57,11 @@ module mos_6502_integration_tb;
     task automatic check_milestones;
         begin
             case (milestone)
-                0: if (adr_o == 16'hFFFC) milestone = 1; // opcode fetch
-                1: if (adr_o == 16'hFFFD) milestone = 2; // immediate operand
-                2: if (adr_o == 16'hFFFE) milestone = 3; // STA opcode
-                3: if (adr_o == 16'hFFFF) milestone = 4; // STA low byte
-                4: if (adr_o == 16'h0000) milestone = 5; // STA high byte wrap
+                0: if (adr_o == 16'h8000) milestone = 1; // LDA opcode
+                1: if (adr_o == 16'h8001) milestone = 2; // immediate operand
+                2: if (adr_o == 16'h8002) milestone = 3; // STA opcode
+                3: if (adr_o == 16'h8003) milestone = 4; // STA low byte
+                4: if (adr_o == 16'h8004) milestone = 5; // STA high byte
                 default: begin end
             endcase
         end
@@ -83,14 +83,16 @@ module mos_6502_integration_tb;
         for (i = 0; i < 65536; i = i + 1)
             mem[i] = 8'hEA;
 
-        // Program at reset vector boundary:
+        // Program selected by the reset vector:
         //   LDA #$42
         //   STA $00FF
-        mem[16'hFFFC] = 8'hA9;
-        mem[16'hFFFD] = 8'h42;
-        mem[16'hFFFE] = 8'h8D;
-        mem[16'hFFFF] = 8'hFF;
-        mem[16'h0000] = 8'h00;
+        mem[16'hFFFC] = 8'h00;
+        mem[16'hFFFD] = 8'h80;
+        mem[16'h8000] = 8'hA9;
+        mem[16'h8001] = 8'h42;
+        mem[16'h8002] = 8'h8D;
+        mem[16'h8003] = 8'hFF;
+        mem[16'h8004] = 8'h00;
 
         #20;
         rst_n = 1'b1;

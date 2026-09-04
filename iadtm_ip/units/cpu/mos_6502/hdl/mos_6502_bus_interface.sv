@@ -24,6 +24,8 @@ module mos_6502_bus_interface
     //------------------------------------------//---------------------------------------
     input  wire  [4:0]   i_ctrl_state,          // Control FSM state
     input  wire          i_reset_vector_active, // Use reset vector addresses in vector states
+    input  wire          i_nmi_vector_active,   // Use NMI vector addresses
+    input  wire          i_hardware_interrupt,  // Push status with B clear
     //------------------------------------------//---------------------------------------
     // Instruction decode flags                 // Descriptions
     //------------------------------------------//---------------------------------------
@@ -47,6 +49,7 @@ module mos_6502_bus_interface
     //------------------------------------------//---------------------------------------
     input  wire  [D-1:0] i_op_lo,              // Latched operand low byte
     input  wire  [D-1:0] i_op_hi,              // Latched operand high byte
+    input  wire  [A-1:0] i_eff_addr_preliminary,// Indexed address before carry correction
     input  wire  [A-1:0] i_eff_addr_final,     // Indexed effective address
     input  wire  [A-1:0] i_pc_stack_base,      // PC value for stack push (JSR/BRK)
     input  wire  [D-1:0] i_rmw_q,              // Latched RMW ALU result
@@ -80,6 +83,13 @@ module mos_6502_bus_interface
         // Default: use indexed effective address
         o_addr = i_eff_addr_final;
 
+        if (i_ctrl_state == 5'd3)
+            o_addr = {8'h00, i_op_lo};
+        else if (((i_ctrl_state == 5'd5) && !i_izx_mode) || (i_ctrl_state == 5'd30))
+            o_addr = i_eff_addr_preliminary;
+        else if ((i_ctrl_state == 5'd5) && i_izx_mode)
+            o_addr = {8'h00, i_op_lo};
+
         // Stack push: PHA/PHP in execute state
         if ((i_ctrl_state == 5'd5) && (i_is_pha || i_is_php))
             o_addr = {8'h01, i_reg_sp};
@@ -98,11 +108,13 @@ module mos_6502_bus_interface
             o_addr = {8'h01, (i_reg_sp + D'(8'd1))};
         // BRK/IRQ vector low
         else if (i_ctrl_state == 5'd16)
-            o_addr = i_reset_vector_active ? A'(16'hFFFC) : A'(16'hFFFE);
+            o_addr = i_reset_vector_active ? A'(16'hFFFC) :
+                     (i_nmi_vector_active ? A'(16'hFFFA) : A'(16'hFFFE));
         // Vector low byte: reset uses FFFC, BRK/IRQ uses FFFE.
         // BRK/IRQ vector high
         else if (i_ctrl_state == 5'd17)
-            o_addr = i_reset_vector_active ? A'(16'hFFFD) : A'(16'hFFFF);
+            o_addr = i_reset_vector_active ? A'(16'hFFFD) :
+                     (i_nmi_vector_active ? A'(16'hFFFB) : A'(16'hFFFF));
         // Vector high byte: reset uses FFFD, BRK/IRQ uses FFFF.
         // JMP indirect: pointer low byte
         else if (i_ctrl_state == 5'd25)
@@ -131,16 +143,19 @@ module mos_6502_bus_interface
             o_write_data = i_reg_p | 8'h30;        // PHP: push P with B/U bits set
         else if ((i_ctrl_state == 5'd5) && i_is_pha)
             o_write_data = i_reg_a;                // PHA: push A
-        else if ((i_ctrl_state == 5'd5) && i_dec_is_stx)
+        else if (((i_ctrl_state == 5'd5) || (i_ctrl_state == 5'd6)) && i_dec_is_stx)
             o_write_data = i_reg_x;                // STX: write X
-        else if ((i_ctrl_state == 5'd5) && i_dec_is_sty)
+        else if (((i_ctrl_state == 5'd5) || (i_ctrl_state == 5'd6)) && i_dec_is_sty)
             o_write_data = i_reg_y;                // STY: write Y
         else if (i_ctrl_state == 5'd7 || i_ctrl_state == 5'd13)
             o_write_data = i_pc_stack_base[15:8];  // Push PC high
         else if (i_ctrl_state == 5'd8 || i_ctrl_state == 5'd14)
             o_write_data = i_pc_stack_base[7:0];   // Push PC low
         else if (i_ctrl_state == 5'd15)
-            o_write_data = i_reg_p | 8'h30;        // BRK: push P with B/U bits set
+            o_write_data = i_hardware_interrupt ? ((i_reg_p | 8'h20) & 8'hEF)
+                                                : (i_reg_p | 8'h30);
+        else if (i_ctrl_state == 5'd23)
+            o_write_data = i_read_data;             // RMW dummy write preserves original byte
         else if (i_ctrl_state == 5'd24)
             o_write_data = i_rmw_q;                // RMW write-back
     end : BUS_WDATA_MUX

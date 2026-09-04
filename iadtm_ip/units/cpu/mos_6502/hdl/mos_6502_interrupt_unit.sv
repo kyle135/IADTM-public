@@ -23,6 +23,7 @@ module mos_6502_interrupt_unit
     input  wire  i_irq_n,                       // Active-low IRQ input
     input  wire  i_nmi_n,                       // Active-low NMI input
     input  wire  i_irq_enable,                  // IRQ mask control
+    input  wire  i_accept,                      // Interrupt accepted at instruction boundary
     //------------------------------------------//---------------------------------------
     // Outputs                                  // Descriptions
     //------------------------------------------//---------------------------------------
@@ -47,7 +48,10 @@ module mos_6502_interrupt_unit
         end
         else begin
             o_irq_pending <= (~i_irq_n) && i_irq_enable;// IRQ is pending if i_irq_n is low and interrupts are enabled
-            o_nmi_pending <= r_nmi_q && (~i_nmi_n);     // NMI is pending if previous NMI level was high and current i_nmi_n is low (falling edge)
+            if (r_nmi_q && (~i_nmi_n))
+                o_nmi_pending <= 1'b1;
+            else if (i_accept)
+                o_nmi_pending <= 1'b0;
             r_nmi_q       <= i_nmi_n;                   // Update NMI tracking flip-flop with current NMI level for next cycle's edge detection
         end
     end : IRQ_NMI_TRACK

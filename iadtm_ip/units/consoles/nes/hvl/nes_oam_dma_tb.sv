@@ -113,9 +113,12 @@ module nes_oam_dma_tb;
                            write_count, ppu_oam_data, source_pattern(write_count[7:0]));
                 write_count = write_count + 1;
             end
-            if (cycle_count > 800)
+            if (cycle_count > 514)
                 $fatal(1, "FAIL: OAM DMA did not complete");
         end
+
+        if ((cycle_count != 513) && (cycle_count != 514))
+            $fatal(1, "FAIL: OAM DMA alignment got %0d clocks expected 513/514", cycle_count);
 
         @(posedge clk);
         #1;

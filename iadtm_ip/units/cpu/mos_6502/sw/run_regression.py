@@ -86,7 +86,7 @@ def write_hex(path: Path, blocks: list[MemBlock], reset_vector: int = 0xFFFC,
 
 
 def run_test(test, sim_bin: Path, hex_path: Path,
-             verbose: bool, dump: bool, reset_vector: int,
+             verbose: bool, dump: bool, trace: bool, reset_vector: int,
              brk_vector: int) -> bool:
     """Build the ROM, invoke the simulation, return True on PASS."""
     hex_path.parent.mkdir(parents=True, exist_ok=True)
@@ -102,6 +102,8 @@ def run_test(test, sim_bin: Path, hex_path: Path,
     ]
     if dump:
         cmd.append("+DUMP")
+    if trace:
+        cmd.append("+TRACE")
 
     try:
         result = subprocess.run(
@@ -161,6 +163,8 @@ def main() -> int:
                         help="Print all simulator output")
     parser.add_argument("--dump", action="store_true",
                         help="Enable VCD dump per test")
+    parser.add_argument("--trace", action="store_true",
+                        help="Print the CPU cycle trace")
     parser.add_argument("--no-compile", action="store_true",
                         help="Skip make regression_compile step")
     args = parser.parse_args()
@@ -188,7 +192,7 @@ def main() -> int:
         for test in selected:
             hex_path = Path(tmpdir) / f"{test.name}.hex"
             passed = run_test(test, args.sim_bin, hex_path,
-                              args.verbose, args.dump, args.reset_vector,
+                              args.verbose, args.dump, args.trace, args.reset_vector,
                               args.brk_vector)
             results[test.name] = passed
             label = "PASS" if passed else "FAIL"

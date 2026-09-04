@@ -5,8 +5,8 @@
 // Engineer:  Kyle Gilsdorf
 // Project:   NES FPGA
 //  Description:
-//      OAM DMA sequencer for CPU writes to $4014. The source address remains stable
-//      for two clocks to match the registered CPU RAM read path before each OAM write.
+//      OAM DMA sequencer for CPU writes to $4014. Transfers consume one halt cycle,
+//      an optional alignment cycle, and 256 alternating CPU-bus read/write pairs.
 //---------------------------------------------------------------------------------------
 `timescale 1ns/1ps
 `default_nettype none
@@ -20,6 +20,7 @@ module nes_oam_dma
     // DMA Signals                                  // Descriptions
     //----------------------------------------------//-----------------------------------    
     input  wire         i_start,                    // Start DMA transfer
+    input  wire         i_cpu_cycle_odd,            // CPU cycle parity at request
     input  wire  [ 7:0] i_page,                     // DMA source page address
     input  wire  [ 7:0] i_oam_start_adr,            // DMA OAM start address
     input  wire  [ 7:0] i_src_dat,                  // DMA source data
@@ -33,10 +34,11 @@ module nes_oam_dma
     //-----------------------------------------------------------------------------------
     // Type Definitions
     //-----------------------------------------------------------------------------------
-    typedef enum logic [1:0] {                      // DMA state machine states
+    typedef enum logic [2:0] {                      // DMA state machine states
         DMA_IDLE,                                   // Idle state
-        DMA_REQ,                                    // Request state
-        DMA_WAIT,                                   // Wait state
+        DMA_HALT,                                   // CPU halt cycle
+        DMA_ALIGN,                                  // Optional get/put alignment cycle
+        DMA_RD,                                     // CPU-bus read cycle
         DMA_WR                                      // Write state
     } dma_state_t;
 
@@ -47,13 +49,15 @@ module nes_oam_dma
     logic [7:0] r_page;                             // DMA source page address
     logic [7:0] r_offset;                           // Offset into the DMA source page address
     logic [7:0] r_oam_start_adr;                    // DMA OAM start address
+    logic       r_need_align;                       // Add one cycle for odd start parity
 
     //-----------------------------------------------------------------------------------
     // Continuous Assignments and Combinational Logic
     //-----------------------------------------------------------------------------------
     always_comb begin
         o_act = (r_state != DMA_IDLE);
-        o_src_adr = {r_page, r_offset};
+        o_src_adr = {r_page, ((r_state == DMA_WR) && (r_offset != 8'hFF))
+                     ? (r_offset + 8'd1) : r_offset};
         o_oam_wr = (r_state == DMA_WR);
         o_oam_adr = r_oam_start_adr + r_offset;
         o_oam_dat = i_src_dat;
@@ -68,24 +72,27 @@ module nes_oam_dma
             r_page           <= 8'h00;
             r_offset         <= 8'h00;
             r_oam_start_adr <= 8'h00;
+            r_need_align     <= 1'b0;
         end else begin
             case (r_state)
                 DMA_IDLE: begin
                     if (i_start) begin
-                        r_state          <= DMA_REQ;
+                        r_state          <= DMA_HALT;
                         r_page           <= i_page;
                         r_offset         <= 8'h00;
                         r_oam_start_adr <= i_oam_start_adr;
+                        r_need_align     <= i_cpu_cycle_odd;
                     end
                 end
-                DMA_REQ: r_state <= DMA_WAIT;
-                DMA_WAIT:    r_state <= DMA_WR;
+                DMA_HALT: r_state <= r_need_align ? DMA_ALIGN : DMA_RD;
+                DMA_ALIGN: r_state <= DMA_RD;
+                DMA_RD: r_state <= DMA_WR;
                 DMA_WR: begin
                     if (r_offset == 8'hFF) begin
                         r_state <= DMA_IDLE;
                     end else begin
                         r_offset <= r_offset + 8'd1;
-                        r_state  <= DMA_REQ;
+                        r_state  <= DMA_RD;
                     end
                 end
                 default: r_state <= DMA_IDLE;

@@ -45,14 +45,17 @@ module mos_6502_address_unit
     // Outputs                                  // Descriptions
     //------------------------------------------//---------------------------------------
     output logic [A-1:0] o_addr,                // Base effective address
-    output logic [A-1:0] o_eff_addr_final       // Indexed / indirect final address
+    output logic [A-1:0] o_eff_addr_preliminary,// Indexed address before carry correction
+    output logic [A-1:0] o_eff_addr_final,      // Indexed / indirect final address
+    output logic         o_page_cross           // Indexed address crosses a page
 );
 
     //-----------------------------------------------------------------------------------
     // Local nets
     //-----------------------------------------------------------------------------------
-    logic w_use_indexed_eff;            // High during execute/read/writeback phases
-    logic w_unused;                     // Sink for unused input ports
+    logic       w_use_indexed_eff;       // High during execute/read/writeback phases
+    logic [A:0] w_indexed_sum;           // Indexed sum including carry
+    logic w_unused;                      // Sink for unused input ports
 
     //-----------------------------------------------------------------------------------
     // Sink unused input ports to silence UNUSED lint (no functional effect)
@@ -87,14 +90,31 @@ module mos_6502_address_unit
                                (i_ctrl_state == 5'd23) || (i_ctrl_state == 5'd24) ||
                                (i_ctrl_state == 5'd30);
 
-    assign o_eff_addr_final =
-        (w_use_indexed_eff && (i_izx_mode || i_izy_mode))
-            ? ({i_ind_hi, i_ind_lo} + (i_izy_mode ? A'(i_y) : A'(16'd0)))
-        : (w_use_indexed_eff && (i_dec_addr_mode == 3'd7) && i_abs_x_mode)
-            ? ({i_op_hi, i_op_lo} + A'(i_x))
-        : (w_use_indexed_eff && (i_dec_addr_mode == 3'd7) && i_abs_y_mode)
-            ? ({i_op_hi, i_op_lo} + A'(i_y))
-        : o_addr;
+    always_comb begin : INDEXED_ADDRESS
+        w_indexed_sum = {1'b0, o_addr};
+        o_eff_addr_preliminary = o_addr;
+
+        if (i_izy_mode) begin
+            w_indexed_sum = {1'b0, i_ind_hi, i_ind_lo} + (A+1)'(i_y);
+            o_eff_addr_preliminary = {i_ind_hi, w_indexed_sum[7:0]};
+        end else if ((i_dec_addr_mode == 3'd7) && i_abs_x_mode) begin
+            w_indexed_sum = {1'b0, i_op_hi, i_op_lo} + (A+1)'(i_x);
+            o_eff_addr_preliminary = {i_op_hi, w_indexed_sum[7:0]};
+        end else if ((i_dec_addr_mode == 3'd7) && i_abs_y_mode) begin
+            w_indexed_sum = {1'b0, i_op_hi, i_op_lo} + (A+1)'(i_y);
+            o_eff_addr_preliminary = {i_op_hi, w_indexed_sum[7:0]};
+        end else if (i_izx_mode) begin
+            w_indexed_sum = {1'b0, i_ind_hi, i_ind_lo};
+            o_eff_addr_preliminary = {i_ind_hi, i_ind_lo};
+        end
+
+        o_eff_addr_final = w_use_indexed_eff ? w_indexed_sum[A-1:0] : o_addr;
+        if (!w_use_indexed_eff)
+            o_eff_addr_preliminary = o_addr;
+        o_page_cross = w_use_indexed_eff &&
+                   (o_eff_addr_preliminary[A-1:8] != o_eff_addr_final[A-1:8]) &&
+                   (i_izy_mode || i_abs_x_mode || i_abs_y_mode);
+    end : INDEXED_ADDRESS
 
 endmodule : mos_6502_address_unit
 `default_nettype wire

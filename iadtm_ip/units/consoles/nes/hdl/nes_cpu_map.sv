@@ -135,6 +135,7 @@ module nes_cpu_map
     logic        w_joy2_dat;                        // Joypad 2 serial data output (1=button pressed, 0=button released)
     // OAM DMA and DMC DMA                          //-----------------------------------
     logic        r_dma_wr_held;                     // OAM DMA write strobe held flag
+    logic        r_cpu_cycle_odd;                   // Free-running CPU cycle parity
     logic        w_dma_start;                       // OAM DMA start strobe (1=start, 0=idle)
     logic        w_dma_act;                         // OAM DMA active flag (1=active, 0=idle)
     logic [15:0] w_dma_src_adr;                     // OAM DMA source address (page << 8)
@@ -231,10 +232,12 @@ module nes_cpu_map
         if (!i_rst_n) begin
             w_joy_strobe <= 1'b0;
             r_dma_wr_held <= 1'b0;
+            r_cpu_cycle_odd <= 1'b0;
             r_ram_adr_q <= 11'h000;
             r_open_bus   <= 8'h00;
         end else begin
             r_dma_wr_held <= w_cpu_raw_wr && (i_cpu_adr == 16'h4014);
+            r_cpu_cycle_odd <= ~r_cpu_cycle_odd;
 
             // Use registered addresses and registered data to keep read access
             // strictly synchronous for Quartus RAM inference.
@@ -353,6 +356,7 @@ module nes_cpu_map
         // CPU Interface                             // Size & Descriptions
         //-------------------------------------------//----------------------------------
         .i_start           ( w_dma_start          ), // [ 1] OAM DMA start strobe (1=start, 0=idle)
+        .i_cpu_cycle_odd   ( r_cpu_cycle_odd      ), // [ 1] CPU cycle parity
         .i_page            ( i_cpu_wdat           ), // [ 8] OAM DMA source page (from CPU write)
         .i_oam_start_adr   ( w_ppu_oam_adr        ), // [ 8] OAM DMA start address (from PPU)
         .i_src_dat         ( w_bus_rdat           ), // [ 8] OAM DMA source data (from CPU read)
@@ -374,6 +378,7 @@ module nes_cpu_map
         .i_req             ( w_dmc_dma_req &&        // [ 1] DMC DMA request strobe (1=request, 0=idle)
                             !w_dma_act &&            //      DMA is not currently active
                             !w_dma_start          ), //      DMA is not starting
+        .i_cpu_cycle_odd   ( r_cpu_cycle_odd      ), // [ 1] CPU cycle parity
         .i_src_adr         ( w_dmc_dma_adr        ), // [16] DMC DMA source address (from APU)
         .i_src_dat         ( w_bus_rdat           ), // [ 8] DMC DMA source data (from CPU read)
         .o_act             ( w_dmc_dma_act        ), // [ 1] DMC DMA active flag (1=active, 0=idle)

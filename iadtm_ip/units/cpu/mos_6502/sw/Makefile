@@ -11,6 +11,7 @@ ADDR_BIN ?= /tmp/mos6502_addr_tb.out
 BUS_BIN  ?= /tmp/mos6502_bus_tb.out
 CTRL_BIN ?= /tmp/mos6502_ctrl_tb.out
 INT_BIN  ?= /tmp/mos6502_integration_tb.out
+CYCLE_BIN ?= /tmp/mos6502_bus_cycle_tb.out
 
 THIS_DIR  := $(dir $(abspath $(lastword $(MAKEFILE_LIST))))
 MATH_HDL  := $(abspath $(THIS_DIR)../../../math/fixed_point)
@@ -28,7 +29,7 @@ MATH_HDL_FILES := \
 	twoa03_decimal_test_compile twoa03_decimal_test \
 	ir_test_compile ir_test addr_test_compile addr_test bus_test_compile bus_test \
 	control_test_compile control_test integration_test_compile integration_test \
-	baseline_unit_tests clean
+	bus_cycle_test_compile bus_cycle_test baseline_unit_tests clean
 
 all: rom
 
@@ -132,6 +133,17 @@ integration_test_compile:
 
 integration_test: integration_test_compile
 	vvp $(INT_BIN)
+
+bus_cycle_test_compile:
+	iverilog -g2012 \
+	  -s mos_6502_bus_cycle_tb \
+	  $(MATH_HDL_FILES) \
+	  $(CPU_HDL)/*.sv \
+	  $(CPU_HVL)/mos_6502_bus_cycle_tb.sv \
+	  -o $(CYCLE_BIN)
+
+bus_cycle_test: bus_cycle_test_compile
+	vvp $(CYCLE_BIN)
 
 baseline_unit_tests: alu_test ir_test addr_test bus_test control_test
 

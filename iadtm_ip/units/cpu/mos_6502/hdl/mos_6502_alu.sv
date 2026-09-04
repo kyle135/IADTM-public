@@ -89,13 +89,15 @@ module mos_6502_alu
 
     // RHS (B operand) mux
     always_comb begin : RHS_MUX
-        if      ((i_ctrl_state == 5'd6) && !i_dec_is_branch) i_b = i_bus_rdata;  // load writeback
-        else if (i_ctrl_state == 5'd23)                      i_b = i_bus_rdata;  // RMW execute
-        else if (i_is_tax || i_is_tay)                       i_b = i_reg_a;
+        if      (i_is_tax || i_is_tay)                       i_b = i_reg_a;
         else if (i_is_txa || i_is_txs || i_is_inx || i_is_dex) i_b = i_reg_x;
         else if (i_is_tya || i_is_iny || i_is_dey)           i_b = i_reg_y;
         else if (i_is_tsx)                                    i_b = i_reg_sp;
-        else                                                  i_b = i_op_lo;
+        else if ((i_ctrl_state == 5'd2) || (i_ctrl_state == 5'd5) ||
+                 ((i_ctrl_state == 5'd6) && !i_dec_is_branch) ||
+                 (i_ctrl_state == 5'd30))                     i_b = i_bus_rdata;
+        else if (i_ctrl_state == 5'd23)                       i_b = i_bus_rdata;
+        else                                                   i_b = i_op_lo;
     end : RHS_MUX
 
     // LHS (A operand) mux
