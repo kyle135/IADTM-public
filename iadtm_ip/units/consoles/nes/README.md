@@ -159,7 +159,7 @@ boundaries in the order they should be tackled.
 
 ### Roadmap Ladder
 
-Levels A through Q are summarized above. Gates T through Z below define the
+Levels A through Q are summarized above. Gates U through Z below define the
 remaining path from directed subsystem correctness to production-accuracy
 qualification. Later completed gates are recorded in revision history rather
 than retained in the active roadmap.
@@ -182,7 +182,6 @@ behavior and named exit checks are both complete.
 
 | Gate | Status | Current State | Work Required | Exit Criteria |
 | --- | --- | --- | --- | --- |
-| T: CPU and Bus Fidelity | Open; instruction-level parity exists | Reset/boot, official instruction execution, decimal disable, DMA arbitration, open bus, interrupts, and a source-derived fetch trace are implemented. | Complete 2A03 cycle timing, dummy reads/writes, DMA alignment cases, interrupt polling windows, and the undocumented-opcode policy required by supported software. | Bus-cycle traces match a trusted 2A03 reference for official opcodes, interrupts, page crossings, read-modify-write operations, and DMA alignment cases. |
 | U: Sample-Accurate APU | Open; functional audio exists | Frame-sequenced channels, DMC fetch, CPU stalls, frame/DMC IRQ behavior, and audible output have directed tests. | Complete exact frame-counter edges, envelopes, sweeps, length/linear counters, noise and DMC timing, nonlinear mixing, DMC get/put cycles, IRQ/loop corner cases, and expansion-audio hooks. | Per-cycle channel-state traces and fixed-window audio samples match trusted references across NTSC timing and DMC/DMA corner cases. |
 | V: Cartridge and Persistence | Open; mapper-local coverage varies | Mappers 0, 1, 2, 3, 4, and 7 have implementation or directed coverage; PRG RAM and generated CHR ROM/RAM policy exist. | Add bus conflicts where applicable, four-screen mirroring, trainer handling, battery-backed save RAM, persistent save tooling, and any additional mapper required by the compatibility target. | Every supported mapper has integrated PRG/CHR/mirroring/IRQ tests as applicable, save data survives restart, and unsupported mapper behavior fails explicitly. |
 
@@ -201,14 +200,14 @@ renderer and CPU consumers. The board-level
 `make nes_mapper4_integrated_check` target generates a legal deterministic MMC3
 ROM and verifies those paths through the complete `nes` top level, including
 real CPU IRQ-vector entry and acknowledgement. Overall production accuracy
-still requires Gates T-Y and qualification Gate Z.
+still requires Gates U-Y and qualification Gate Z.
 
 | Gate | Status | Scope | Exit Criteria |
 | --- | --- | --- | --- |
 | W: System Golden Parity | Open; CPU fetch parity is partial evidence | Extend fetch-trace parity to include PPU dot/scanline state, NMI and IRQ edges, mapper state, frame CRCs, and fixed audio sample windows. | Deterministic golden artifacts are versioned or reproducibly generated, comparisons run from one command, and mismatches identify the first divergent cycle and subsystem. |
 | X: Public Conformance | Open; broad public suite not established | Run licensed `nestest`, Blargg CPU/APU/PPU suites, `instr_test`, `cpu_dummy_reads`, `cpu_interrupts_v2`, `ppu_vbl_nmi`, `sprite_hit`, `sprite_overflow`, `oam_read`, `oam_stress`, `scanline`, and mapper-specific IRQ/banking tests. | The supported public suite passes with recorded ROM provenance, expected signatures, emulator configuration, and no manually waived failures. |
 | Y: Reproducible CI and Coverage | Partial; local gates are reproducible | Promote ROM-dependent APU, DMA, interrupt, cartridge, mapper, and full-ROM tests into self-contained CI. Maintain a matrix from each hardware-visible quirk to its RTL owner, directed test, public ROM, golden reference, and last pass. | A clean checkout generates required legal fixtures, runs all prior gates without WSL-specific commands, publishes logs and coverage artifacts, and reports every requirement as covered, blocked, or intentionally unsupported. |
-| Z: Production Qualification | Blocked by Gates T-Y | Combine Gates T-Y with target-FPGA synthesis, fit, timing, resource, and hardware-output evidence. | All prior gates are closed; supported ROMs run reproducibly on simulation and hardware; timing closes on each supported target; and remaining deviations are documented as explicit compatibility limits. Only then may the design be described as production-accurate. |
+| Z: Production Qualification | Blocked by Gates U-Y | Combine Gates U-Y with target-FPGA synthesis, fit, timing, resource, and hardware-output evidence. | All prior gates are closed; supported ROMs run reproducibly on simulation and hardware; timing closes on each supported target; and remaining deviations are documented as explicit compatibility limits. Only then may the design be described as production-accurate. |
 
 ## Quick Start
 
@@ -702,7 +701,7 @@ full optimization and resource reporting.
   now exist. Native-dot secondary-OAM evaluation, hardware sprite-overflow
   indexing, sprite-0 boundaries, OAM decay, palette aliases, grayscale,
   emphasis, and left-edge clipping have directed coverage; integrated
-  validation of mappers 1/2/3/7 and cycle-level CPU/bus quirks still need work.
+  integrated validation of mappers 1/2/3/7 still needs work.
 - Compatibility is repeatable across the repository NROM suite and mapper-2 is
   directed-test covered, but public test ROM and known-game coverage is still
   not broad enough to treat the core as a production-accurate NES implementation.
@@ -712,8 +711,8 @@ full optimization and resource reporting.
 - Current state: strong hardware bring-up scaffold with real CPU/PPU register
   semantics, staged renderer/audio bring-up, and a reproducible ROM/simulation
   flow.
-- Missing before "production accurate": closure of Gates T-Z, including
-  CPU/bus fidelity, sample-accurate APU behavior, integrated mapper
+- Missing before "production accurate": closure of Gates U-Z, including
+  sample-accurate APU behavior, integrated mapper
   and persistence support, public conformance, reproducible CI, and FPGA
   qualification.
 
@@ -756,3 +755,4 @@ full optimization and resource reporting.
 | 2026-09-02 | dc6007b6 | AxROM/Verification | Added mapper-7 AxROM 32 KB PRG bank selection, one-screen mirroring state, and directed PRG/mirroring checks. |
 | 2026-09-04 | f82fa9c9 | Gate R: Integrated MMC3 | Added a deterministic mapper-4 ROM fixture and full-system regression covering both PRG modes, all eight CHR windows in both CHR modes, mirroring, filtered A12 IRQ delivery, CPU vector entry, and `$E000` acknowledgement. |
 | 2026-09-04 | cdab31e9 | Gate S: PPU Hardware Quirks | Added native-dot secondary-OAM clear/evaluation and overflow-bug indexing, rendering-time OAM reads and deterministic decay, exact sprite-0 and left-edge boundaries, palette aliases, grayscale/emphasis reference checks, PPU open-bus edges, and a four-part executable regression. |
+| 2026-09-04 | aff36f31 | Gate T: CPU and Bus Fidelity | Added 2A03 operand and branch cycle scheduling, indexed wrong-page reads, NMOS RMW original/final writes, instruction-boundary IRQ/NMI acceptance, 513/514-cycle OAM DMA, 3/4-cycle DMC alignment, and `nes_gate_t_check`; all 74 official-opcode regressions pass and undocumented opcodes remain explicitly out of scope. |
