@@ -1,226 +1,139 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="1640" height="840" viewBox="0 0 1640 840" font-family="'Segoe UI', 'Helvetica Neue', Arial, sans-serif">
+<svg xmlns="http://www.w3.org/2000/svg" width="1600" height="960" viewBox="0 0 1600 960">
   <defs>
-    <marker id="ar" markerWidth="10" markerHeight="10" refX="7.5" refY="5" orient="auto" markerUnits="userSpaceOnUse">
-      <path d="M0,0.5 L9,5 L0,9.5 z" fill="#334155"/>
+    <marker id="arrow" markerWidth="10" markerHeight="10" refX="8" refY="5" orient="auto">
+      <path d="M0 0 L10 5 L0 10 Z" fill="#334155"/>
     </marker>
-    <marker id="arS" markerWidth="10" markerHeight="10" refX="1.5" refY="5" orient="auto" markerUnits="userSpaceOnUse">
-      <path d="M9,0.5 L0,5 L9,9.5 z" fill="#334155"/>
+    <marker id="arrow-teal" markerWidth="10" markerHeight="10" refX="8" refY="5" orient="auto">
+      <path d="M0 0 L10 5 L0 10 Z" fill="#0f766e"/>
     </marker>
-    <marker id="arK" markerWidth="9" markerHeight="9" refX="6.5" refY="4.5" orient="auto" markerUnits="userSpaceOnUse">
-      <path d="M0,0.5 L8,4.5 L0,8.5 z" fill="#0d9488"/>
-    </marker>
-    <filter id="shadow" x="-12%" y="-12%" width="124%" height="140%">
-      <feDropShadow dx="0" dy="2" stdDeviation="2.5" flood-color="#0f172a" flood-opacity="0.10"/>
+    <filter id="shadow" x="-10%" y="-10%" width="120%" height="130%">
+      <feDropShadow dx="0" dy="2" stdDeviation="3" flood-color="#172554" flood-opacity="0.12"/>
     </filter>
     <style>
-      .blk  { rx:10; stroke-width:1.7; filter:url(#shadow); }
-      .sblk { rx:8; stroke-width:1.5; }
-      .t1   { font-size:13px; font-weight:700; fill:#0f172a; text-anchor:middle; }
-      .sub  { font-size:10px; fill:#475569; text-anchor:middle; }
-      .port { font-size:12px; font-family:'Consolas','Courier New',monospace; fill:#1e293b; }
-      .grp  { font-size:11px; font-weight:700; letter-spacing:1px; fill:#334155; text-anchor:middle; }
-      .data { stroke:#334155; stroke-width:1.7; fill:none; }
-      .bus  { stroke:#475569; stroke-width:4; fill:none; }
-      .clk  { stroke:#0d9488; stroke-width:1.7; fill:none; }
-      .elbl { font-size:9.5px; fill:#475569; font-style:italic; text-anchor:middle; }
-      .pin  { font-size:9px; font-family:'Consolas','Courier New',monospace; fill:#94a3b8; }
+      text { font-family: "DejaVu Sans", sans-serif; fill: #172033; letter-spacing: 0; }
+      .title { font-size: 28px; font-weight: 700; }
+      .subtitle { font-size: 13px; fill: #526176; }
+      .group { fill: #ffffff; stroke: #26364c; stroke-width: 2; }
+      .block { stroke-width: 1.5; filter: url(#shadow); }
+      .cpu { fill: #e8f1ff; stroke: #2563eb; }
+      .bus { fill: #fff5df; stroke: #d97706; }
+      .video { fill: #edf9f5; stroke: #0f766e; }
+      .audio { fill: #fff0f3; stroke: #be123c; }
+      .cart { fill: #f3efff; stroke: #7c3aed; }
+      .memory { fill: #f0f9e8; stroke: #4d7c0f; }
+      .verify { fill: #f4f6f8; stroke: #64748b; stroke-dasharray: 7 5; }
+      .head { font-size: 15px; font-weight: 700; text-anchor: middle; }
+      .body { font-size: 11px; fill: #4b5b70; text-anchor: middle; }
+      .label { font-size: 10px; font-weight: 600; fill: #46566a; text-anchor: middle; }
+      .external { font-size: 12px; font-weight: 700; fill: #26364c; text-anchor: middle; }
+      .wire { fill: none; stroke: #334155; stroke-width: 2; marker-end: url(#arrow); }
+      .bidir { fill: none; stroke: #334155; stroke-width: 3; marker-start: url(#arrow); marker-end: url(#arrow); }
+      .timing { fill: none; stroke: #0f766e; stroke-width: 2; marker-end: url(#arrow-teal); }
+      .note { font-size: 10px; fill: #64748b; font-style: italic; }
     </style>
   </defs>
 
-  <rect x="0" y="0" width="1640" height="840" fill="#f8fafc"/>
+  <rect width="1600" height="960" fill="#f7f9fc"/>
+  <text x="800" y="44" class="title" text-anchor="middle">NES on FPGA - Current Top-Level Architecture</text>
+  <text x="800" y="70" class="subtitle" text-anchor="middle">Shared nes core used by Cyclone IV EP4CE6 and Basys 2 wrappers - implementation through Accuracy Gate U</text>
 
-  <text x="812" y="44" text-anchor="middle" font-size="26" font-weight="800" fill="#0f172a">NES on FPGA — Top-Level Block Diagram</text>
-  <text x="812" y="70" text-anchor="middle" font-size="13" fill="#64748b">iadtm_fpga/altera/cyclone_iv_ep4ce6_nes · module fpga_top (fpga_top.sv) · Cyclone IV EP4CE6 · mos_6502 + NES CPU-map + PPU-register bring-up → VGA</text>
+  <rect x="50" y="112" width="1500" height="730" rx="8" class="group"/>
+  <text x="800" y="140" class="external">Board wrapper: clock/reset, controller pins, ROM image, audio and VGA adaptation</text>
 
-  <!-- FPGA chip -->
-  <rect x="205" y="108" width="1215" height="662" rx="16" fill="#ffffff" stroke="#0f172a" stroke-width="2.5"/>
-  <text x="812" y="134" text-anchor="middle" font-size="12" font-weight="700" letter-spacing="1.5" fill="#0f172a">fpga_top  ·  CYCLONE IV EP4CE6 FPGA</text>
+  <rect x="95" y="168" width="230" height="94" rx="6" class="block bus"/>
+  <text x="210" y="196" class="head">Clock and Reset</text>
+  <text x="210" y="218" class="body">50 MHz board input</text>
+  <text x="210" y="235" class="body">25 MHz core clock + reset sync</text>
+  <text x="210" y="252" class="body">fractional 5.369318 MHz PPU tick</text>
 
-  <!-- ===================== LEFT external ===================== -->
-  <text x="105" y="156" class="grp" text-anchor="start">BOARD I/O · FPGA PINS</text>
-  <g class="port" text-anchor="start">
-    <text x="22" y="180">i_clk</text>
-    <text x="22" y="210">i_rst_n</text>
-    <text x="22" y="486">i_ckey[3:0]</text>
-  </g>
-  <g class="pin" text-anchor="start">
-    <text x="22" y="193">PIN_23 · 50 MHz</text>
-    <text x="22" y="223">PIN_25 · reset</text>
-    <text x="22" y="499">PIN_88–91 · buttons</text>
-  </g>
-  <g class="data" marker-end="url(#ar)">
-    <path d="M150 176 H235"/>
-    <path d="M150 206 H235"/>
-    <path d="M150 482 H485"/>
-  </g>
-  <text x="300" y="472" class="elbl">joypad buttons (board keys)</text>
+  <rect x="95" y="332" width="230" height="126" rx="6" class="block cpu"/>
+  <text x="210" y="363" class="head">mos_6502</text>
+  <text x="210" y="385" class="body">Ricoh 2A03 CPU behavior</text>
+  <text x="210" y="402" class="body">official opcodes + exact bus cycles</text>
+  <text x="210" y="419" class="body">IRQ / NMI boundary polling</text>
+  <text x="210" y="436" class="body">RDY stalls for OAM and DMC DMA</text>
 
-  <!-- ===================== clock / reset ===================== -->
-  <rect class="blk" x="235" y="152" width="205" height="90" fill="#f1f5f9" stroke="#64748b"/>
-  <text x="337" y="178" class="t1" font-size="12.5">clock &amp; reset</text>
-  <text x="337" y="198" class="sub">50 MHz ÷ 2 → 25 MHz</text>
-  <text x="337" y="214" class="sub">w_cpu_clk · reset sync</text>
-  <text x="337" y="230" class="sub">single clock domain</text>
+  <rect x="385" y="168" width="740" height="410" rx="8" class="block bus"/>
+  <text x="755" y="198" class="head">nes_cpu_map - CPU Bus Ownership, Decode and Arbitration</text>
 
-  <!-- clock rail (teal) -->
-  <path class="clk" d="M337 242 V272 H1257"/>
-  <g class="clk" marker-end="url(#arK)">
-    <path d="M320 272 V330"/>
-    <path d="M772 272 V300"/>
-    <path d="M1257 272 V328"/>
-  </g>
-  <text x="470" y="266" class="elbl" fill="#0d9488" text-anchor="start">25 MHz w_cpu_clk → CPU · cpu_map · VGA  (real NES CPU ≈ 1.79 MHz; 25 MHz is a bring-up simplification)</text>
+  <rect x="415" y="224" width="190" height="82" rx="5" class="block memory"/>
+  <text x="510" y="252" class="head">2 KB CPU RAM</text>
+  <text x="510" y="273" class="body">$0000-$1FFF mirrors</text>
+  <text x="510" y="290" class="body">synchronous FPGA RAM</text>
 
-  <!-- ===================== mos_6502 ===================== -->
-  <rect class="blk" x="235" y="330" width="170" height="130" fill="#eff6ff" stroke="#3b82f6"/>
-  <text x="320" y="366" class="t1">mos_6502</text>
-  <text x="320" y="386" class="sub">NES CPU core</text>
-  <text x="320" y="402" class="sub">(reused IADTM IP)</text>
-  <text x="320" y="424" class="sub">2A03-style program</text>
-  <text x="320" y="440" class="sub">execution · NMI in</text>
+  <rect x="625" y="224" width="220" height="82" rx="5" class="block cart"/>
+  <text x="735" y="252" class="head">nes_cart + Mappers</text>
+  <text x="735" y="270" class="body">generated PRG / CHR image</text>
+  <text x="735" y="285" class="body">NROM / MMC1 / UxROM</text>
+  <text x="735" y="300" class="body">CNROM / MMC3 / AxROM</text>
 
-  <!-- ===================== nes_cpu_map container ===================== -->
-  <rect class="blk" x="465" y="300" width="615" height="228" fill="#fffaf3" stroke="#f97316"/>
-  <text x="772" y="324" class="t1" font-size="13.5">nes_cpu_map  —  address decode + 2 KB internal RAM</text>
+  <rect x="865" y="224" width="230" height="82" rx="5" class="block video"/>
+  <text x="980" y="252" class="head">nes_ppu_regs</text>
+  <text x="980" y="273" class="body">$2000-$2007 register contract</text>
+  <text x="980" y="290" class="body">open bus, OAM, vblank and NMI</text>
 
-  <!-- sub-blocks: row 1 -->
-  <rect class="sblk" x="485" y="344" width="175" height="58" fill="#f0fdf4" stroke="#22c55e"/>
-  <text x="572" y="368" class="t1" font-size="11.5">2 KB RAM</text>
-  <text x="572" y="385" class="sub">$0000–$1FFF ×mirror</text>
+  <rect x="415" y="336" width="190" height="88" rx="5" class="block cpu"/>
+  <text x="510" y="364" class="head">Joypads 1 and 2</text>
+  <text x="510" y="385" class="body">$4016 / $4017 serial reads</text>
+  <text x="510" y="402" class="body">8 buttons per controller</text>
 
-  <rect class="sblk" x="675" y="344" width="190" height="58" fill="#f0fdf4" stroke="#22c55e"/>
-  <text x="770" y="368" class="t1" font-size="11.5">nes_prg_rom</text>
-  <text x="770" y="385" class="sub">mapper-0 PRG $8000–$FFFF</text>
+  <rect x="625" y="336" width="220" height="88" rx="5" class="block bus"/>
+  <text x="735" y="364" class="head">DMA Engines</text>
+  <text x="735" y="385" class="body">OAM: 513 / 514 CPU cycles</text>
+  <text x="735" y="402" class="body">DMC: parity-aligned 3 / 4 cycles</text>
 
-  <rect class="sblk" x="880" y="344" width="180" height="58" fill="#f5f3ff" stroke="#8b5cf6"/>
-  <text x="970" y="368" class="t1" font-size="11.5">nes_ppu_regs</text>
-  <text x="970" y="385" class="sub">$2000–$2007</text>
+  <rect x="865" y="336" width="230" height="88" rx="5" class="block audio"/>
+  <text x="980" y="364" class="head">nes_apu</text>
+  <text x="980" y="385" class="body">pulse / triangle / noise / DMC</text>
+  <text x="980" y="402" class="body">NTSC frame timing + nonlinear mix</text>
 
-  <!-- internal bus -->
-  <path class="bus" d="M500 416 H1060"/>
-  <text x="520" y="410" class="elbl" text-anchor="start" font-size="9">internal CPU bus</text>
+  <path d="M425 472 H1085" stroke="#b45309" stroke-width="6" fill="none"/>
+  <text x="755" y="496" class="label">16-bit address / 8-bit data / R-W / open-bus state</text>
+  <path d="M510 472 V424 M735 472 V424 M980 472 V424 M510 306 V472 M735 306 V472 M980 306 V472" stroke="#7c5a20" stroke-width="1.5" fill="none"/>
 
-  <!-- sub-blocks: row 2 -->
-  <rect class="sblk" x="485" y="432" width="175" height="56" fill="#eff6ff" stroke="#3b82f6"/>
-  <text x="572" y="456" class="t1" font-size="11.5">nes_joypad #1</text>
-  <text x="572" y="473" class="sub">$4016 serial</text>
+  <rect x="1180" y="168" width="325" height="156" rx="6" class="block video"/>
+  <text x="1342" y="198" class="head">Authoritative 2C02 Timing</text>
+  <text x="1342" y="220" class="body">341 dots x 262 scanlines</text>
+  <text x="1342" y="237" class="body">odd-frame skip and vblank edges</text>
+  <text x="1342" y="254" class="body">visible / fetch / pre-render windows</text>
+  <text x="1342" y="271" class="body">pattern A12 for MMC3 IRQ clocking</text>
+  <text x="1342" y="294" class="note" text-anchor="middle">Clock-enable timing owner; not the VGA pixel transport</text>
 
-  <rect class="sblk" x="675" y="432" width="190" height="56" fill="#eff6ff" stroke="#3b82f6"/>
-  <text x="770" y="456" class="t1" font-size="11.5">nes_joypad #2</text>
-  <text x="770" y="473" class="sub">$4017 serial</text>
+  <rect x="1180" y="366" width="325" height="212" rx="6" class="block video"/>
+  <text x="1342" y="396" class="head">nes_vga_bg_test</text>
+  <text x="1342" y="418" class="body">hardware pixel and VGA transport</text>
+  <text x="1342" y="435" class="body">CHR + nametable + attribute + palette</text>
+  <text x="1342" y="452" class="body">8x8 / 8x16 sprites and OAM evaluation</text>
+  <text x="1342" y="469" class="body">mapper-controlled CHR and mirroring</text>
+  <text x="1342" y="486" class="body">sprite-0, overflow, grayscale, emphasis</text>
+  <text x="1342" y="514" class="note" text-anchor="middle">Current hardware renderer/transport</text>
+  <text x="1342" y="532" class="note" text-anchor="middle">Native framebuffer composition remains a simulation reference</text>
 
-  <rect class="sblk" x="880" y="432" width="180" height="56" fill="#fdf2f8" stroke="#ec4899"/>
-  <text x="970" y="456" class="t1" font-size="11.5">nes_apu</text>
-  <text x="970" y="473" class="sub">$4000–$4017 → beep</text>
+  <rect x="385" y="632" width="1120" height="146" rx="6" class="block verify"/>
+  <text x="945" y="662" class="head">Simulation Reference and Executable Accuracy Gates</text>
+  <text x="945" y="686" class="body">Native 256x240 framebuffer composition - CPU bus traces - mapper fixtures - fixed audio windows</text>
+  <text x="945" y="706" class="body">Gate R: integrated MMC3   Gate S: 2C02 quirks   Gate T: CPU/bus fidelity   Gate U: sample-accurate APU</text>
+  <text x="945" y="730" class="body">Remaining: V cartridge/persistence - W system golden parity - X public conformance - Y reproducible CI - Z FPGA qualification</text>
+  <text x="945" y="754" class="note" text-anchor="middle">Dashed boundary denotes verification-only infrastructure, not synthesized hardware</text>
 
-  <!-- bus taps inside container -->
-  <g class="data">
-    <path d="M572 402 V416"/>
-    <path d="M770 402 V416"/>
-    <path d="M970 402 V416"/>
-    <path d="M572 432 V416"/>
-    <path d="M770 432 V416"/>
-    <path d="M970 432 V416"/>
-  </g>
+  <path d="M325 395 H385" class="bidir"/>
+  <text x="355" y="382" class="label">CPU bus</text>
+  <path d="M1125 265 H1180" class="bidir"/>
+  <text x="1152" y="250" class="label">A12 / vblank</text>
+  <path d="M1125 390 H1180" class="bidir"/>
+  <text x="1152" y="376" class="label">PPU state</text>
+  <path d="M325 215 H1180" class="timing"/>
+  <text x="755" y="158" class="label">25 MHz core clock + fractional PPU tick</text>
 
-  <!-- ===================== nes_vga_bg_test ===================== -->
-  <rect class="blk" x="1130" y="328" width="255" height="182" fill="#f5f3ff" stroke="#8b5cf6" stroke-dasharray="7 4"/>
-  <text x="1257" y="356" class="t1" font-size="12.5">nes_vga_bg_test</text>
-  <text x="1257" y="376" class="sub">bring-up VGA bridge</text>
-  <text x="1257" y="392" class="sub">640×480 background test image</text>
-  <text x="1257" y="408" class="sub">PPUDATA read-back buffer</text>
-  <text x="1257" y="424" class="sub">vblank · sprite-0 hit · overflow</text>
-  <text x="1257" y="446" class="sub" font-size="9.5" fill="#7c3aed">placeholder — full PPU pixel</text>
-  <text x="1257" y="459" class="sub" font-size="9.5" fill="#7c3aed">pipeline still pending</text>
+  <path d="M42 395 H95" class="wire"/>
+  <text x="62" y="378" class="label">controllers</text>
+  <path d="M980 424 V608 H1550" class="wire"/>
+  <text x="1260" y="600" class="label">8-bit nonlinear audio level / board beep</text>
+  <path d="M1505 472 H1550" class="wire"/>
+  <text x="1528" y="458" class="label">VGA</text>
+  <path d="M385 438 H325" class="wire"/>
+  <text x="355" y="428" class="label">IRQ / NMI</text>
 
-  <!-- ===================== WIRES ===================== -->
-  <!-- CPU <-> cpu_map -->
-  <path class="data" marker-end="url(#ar)" marker-start="url(#arS)" d="M405 392 H465"/>
-  <text x="435" y="366" class="elbl" transform="rotate(-90 435 366)">6502 bus</text>
-  <text x="435" y="410" class="elbl" font-size="8.5">A16·D8·R/W̄</text>
-  <!-- NMI back to CPU -->
-  <path class="data" marker-end="url(#ar)" d="M465 420 H420 V460"/>
-  <text x="447" y="437" class="elbl" font-size="8.5">NMĪ</text>
-  <!-- CPU bus into internal bus -->
-  <path class="data" d="M485 392 V416"/>
-
-  <!-- ppu_regs <-> vga_bg_test -->
-  <path class="data" marker-end="url(#ar)" d="M1060 362 H1130"/>
-  <path class="data" marker-end="url(#ar)" d="M1130 386 H1060"/>
-  <text x="1095" y="356" class="elbl">regs →</text>
-  <text x="1095" y="400" class="elbl">← status</text>
-
-  <!-- apu -> beep -->
-  <path class="data" marker-end="url(#ar)" d="M970 488 V600 H1420"/>
-  <text x="1120" y="592" class="elbl">o_beep (APU PWM)</text>
-
-  <!-- VGA out -->
-  <path class="data" d="M1385 400 H1400 V488"/>
-  <g class="data" marker-end="url(#ar)">
-    <path d="M1400 400 H1420"/>
-    <path d="M1400 422 H1420"/>
-    <path d="M1400 444 H1420"/>
-    <path d="M1400 466 H1420"/>
-    <path d="M1400 488 H1420"/>
-  </g>
-  <text x="1257" y="527" class="elbl">1-bit R/G/B + sync</text>
-
-  <!-- debug LEDs / 7seg from CPU bus -->
-  <path class="data" d="M452 392 V150 H1400 V222"/>
-  <g class="data" marker-end="url(#ar)">
-    <path d="M1400 150 H1420"/>
-    <path d="M1400 186 H1420"/>
-    <path d="M1400 222 H1420"/>
-  </g>
-  <text x="900" y="144" class="elbl">bus-activity LEDs · 7-seg (address) · heartbeat</text>
-
-  <!-- ===================== RIGHT external ===================== -->
-  <g class="port" text-anchor="start">
-    <text x="1428" y="154">o_leds[3:0]</text>
-    <text x="1428" y="190">o_dig[3:0]</text>
-    <text x="1428" y="226">o_seg[7:0]</text>
-    <text x="1428" y="404">o_vga_r[7:0]</text>
-    <text x="1428" y="426">o_vga_g[7:0]</text>
-    <text x="1428" y="448">o_vga_b[7:0]</text>
-    <text x="1428" y="470">o_vga_hsync</text>
-    <text x="1428" y="492">o_vga_vsync</text>
-    <text x="1428" y="604">o_beep</text>
-  </g>
-  <g class="pin" text-anchor="start">
-    <text x="1428" y="166">PIN_84–87</text>
-    <text x="1428" y="202">PIN_133/135/136/137</text>
-    <text x="1428" y="238">PIN_121–132</text>
-    <text x="1540" y="404">PIN_106</text>
-    <text x="1540" y="426">PIN_105</text>
-    <text x="1540" y="448">PIN_104</text>
-    <text x="1540" y="470">PIN_101</text>
-    <text x="1540" y="492">PIN_103</text>
-    <text x="1428" y="617">PIN_110</text>
-  </g>
-
-  <!-- unused peripherals note -->
-  <text x="812" y="700" text-anchor="middle" font-size="10.5" fill="#94a3b8" font-style="italic">Board also exposes IR, dual I²C, UART, PS/2, LCD, and SDRAM pins on fpga_top — unused / tied off in this NES bring-up.</text>
-
-  <!-- ===================== legend ===================== -->
-  <g font-size="12" fill="#334155">
-    <rect x="235" y="726" width="15" height="12" rx="2" fill="#eff6ff" stroke="#3b82f6"/>
-    <text x="257" y="736">CPU / logic</text>
-    <rect x="360" y="726" width="15" height="12" rx="2" fill="#fffaf3" stroke="#f97316"/>
-    <text x="382" y="736">Address decode (cpu_map)</text>
-    <rect x="560" y="726" width="15" height="12" rx="2" fill="#f0fdf4" stroke="#22c55e"/>
-    <text x="582" y="736">Memory</text>
-    <rect x="662" y="726" width="15" height="12" rx="2" fill="#f5f3ff" stroke="#8b5cf6"/>
-    <text x="684" y="736">Video (PPU regs / VGA)</text>
-    <rect x="840" y="726" width="15" height="12" rx="2" fill="#fdf2f8" stroke="#ec4899"/>
-    <text x="862" y="736">Audio (APU)</text>
-    <rect x="952" y="726" width="15" height="12" rx="2" fill="#f1f5f9" stroke="#64748b"/>
-    <text x="974" y="736">Clock / reset</text>
-
-    <line x1="1070" y1="732" x2="1098" y2="732" class="data"/>
-    <text x="1104" y="736">data / control</text>
-    <line x1="1210" y1="732" x2="1238" y2="732" class="bus"/>
-    <text x="1244" y="736">CPU bus</text>
-    <line x1="1320" y1="732" x2="1348" y2="732" class="clk"/>
-    <text x="1354" y="736">25 MHz clock</text>
-  </g>
+  <text x="800" y="888" class="subtitle" text-anchor="middle">Solid blocks are instantiated in the shared hardware top. Exact target pin names and color widths are adapted by each board wrapper.</text>
+  <text x="800" y="914" class="subtitle" text-anchor="middle">Source of truth: hdl/nes.sv, hdl/nes_cpu_map.sv, and target-local wrappers.</text>
 </svg>
