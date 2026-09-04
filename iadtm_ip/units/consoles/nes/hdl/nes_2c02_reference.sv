@@ -49,8 +49,10 @@ module nes_2c02_reference #(
     wire prerender;
     wire rendering;
     wire background_fetch;
-    wire [7:0] pixel_x;
-    wire [7:0] pixel_y;
+    wire [7:0] timing_pixel_x;
+    wire [7:0] timing_pixel_y;
+    wire [7:0] rendered_pixel_x;
+    wire [7:0] rendered_pixel_y;
     wire pixel_valid;
     wire [23:0] pixel_rgb;
     wire frame_start;
@@ -65,7 +67,7 @@ module nes_2c02_reference #(
         .o_vblank(o_vblank), .o_vblank_start(vblank_start),
         .o_vblank_end(vblank_end), .o_prerender(prerender),
         .o_rendering(rendering), .o_background_fetch(background_fetch),
-        .o_pixel_x(pixel_x), .o_pixel_y(pixel_y),
+        .o_pixel_x(timing_pixel_x), .o_pixel_y(timing_pixel_y),
         .o_frame_start(frame_start), .o_scanline_start(scanline_start)
     );
 
@@ -80,14 +82,15 @@ module nes_2c02_reference #(
         .i_mapper3_active(i_mapper3_active), .i_ppu_dat_wr(i_ppu_dat_wr),
         .i_ppu_adr(i_ppu_adr), .i_ppu_dat_out(i_ppu_dat_out),
         .i_oam_wr(i_oam_wr), .i_oam_adr(i_oam_adr), .i_oam_dat(i_oam_dat),
-        .o_pixel_valid(pixel_valid), .o_pixel_x(pixel_x),
-        .o_pixel_y(pixel_y), .o_pixel_rgb(pixel_rgb),
+        .o_pixel_valid(pixel_valid), .o_pixel_x(rendered_pixel_x),
+        .o_pixel_y(rendered_pixel_y), .o_pixel_rgb(pixel_rgb),
         .o_sprite0_hit(o_sprite0_hit), .o_sprite_overflow(o_sprite_overflow)
     );
 
     nes_2c02_framebuffer u_framebuffer (
         .i_clk(i_clk), .i_rst_n(i_rst_n), .i_frame_start(frame_start),
-        .i_pixel_valid(pixel_valid), .i_pixel_x(pixel_x), .i_pixel_y(pixel_y),
+        .i_pixel_valid(pixel_valid), .i_pixel_x(rendered_pixel_x),
+        .i_pixel_y(rendered_pixel_y),
         .i_pixel_rgb(pixel_rgb), .i_read_x(i_read_x), .i_read_y(i_read_y),
         .o_read_rgb(o_read_rgb), .o_frame_ready(o_frame_ready)
     );

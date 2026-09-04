@@ -53,11 +53,16 @@ module nes_2c02_background_tb;
                    pixel_x, pixel_y, pixel_rgb);
     endtask
 
+    task automatic clock_pixel;
+      @(posedge clk);
+      #1;
+    endtask
+
     initial begin
         rst_n = 1'b0;
         ppu_tick = 1'b0;
         dot = 0; scanline = 0; visible = 0;
-        ppu_ctrl = 0; ppu_mask = 8'h08;
+        ppu_ctrl = 0; ppu_mask = 8'h0A;
         scroll_x = 0; scroll_y = 0;
         mirror_mode = 0; mapper1_active = 1; chr_4k_mode = 1;
         chr_bank0 = 0; chr_bank1 = 2;
@@ -85,7 +90,7 @@ module nes_2c02_background_tb;
         check(pixel_rgb == 24'hFFFFFF, "CHR and palette produce native RGB");
 
           dut.r_palette[1] = 6'h21;
-          ppu_mask = 8'h09;
+          ppu_mask = 8'h0B;
           #1;
           check(pixel_rgb == 24'hFFFFFF,
               "PPUMASK grayscale reduces the palette index to its base color");
@@ -97,18 +102,83 @@ module nes_2c02_background_tb;
           dut.r_oam[1] = 8'h00;
           dut.r_oam[2] = 8'h00;
           dut.r_oam[3] = 8'h00;
-          ppu_mask = 8'h18;
+          ppu_mask = 8'h1E;
           scanline = 9'd1;
           dot = 9'd1;
           #1;
         check(pixel_rgb == 24'h3FBFFF && sprite0_hit,
               "native sprite pixel and sprite-0 hit compose correctly");
 
+          // PPUMASK left-edge bits independently gate background and sprites.
+          dut.r_palette[1] = 6'h20;
+          ppu_mask = 8'h18;
+          #1;
+        check(pixel_rgb == 24'hFFFFFF && !dut.w_sprite0_hit_event,
+              "both layers are clipped in the left eight pixels");
+          ppu_mask = 8'h1A;
+          #1;
+        check(pixel_rgb == 24'hFFFFFF && !dut.w_sprite0_hit_event,
+              "background-left enable does not enable sprites");
+          ppu_mask = 8'h1C;
+          #1;
+        check(pixel_rgb == 24'h3FBFFF && !dut.w_sprite0_hit_event,
+              "sprite-left enable does not expose clipped background");
+          ppu_mask = 8'h1E;
+          #1;
+        check(dut.w_sprite0_hit_event, "both left-edge enables permit sprite-0 hit");
+          clock_pixel();
+          dot = 9'd20;
+          #1;
+        check(sprite0_hit, "sprite-0 hit remains set after the overlap dot");
+          scanline = 9'd261;
+          dot = 9'd1;
+          clock_pixel();
+        check(!sprite0_hit, "sprite-0 hit clears at pre-render dot 1");
+          scanline = 9'd1;
+          dot = 9'd256;
+          #1;
+        check(!dut.w_sprite0_hit_event, "sprite-0 hit is excluded at x=255");
+          dut.r_oam[3] = 8'd8;
+          dut.r_nametable[1] = 8'd1;
+          dot = 9'd9;
+          ppu_mask = 8'h18;
+          #1;
+        check(dut.w_sprite0_hit_event,
+              "left-edge mask no longer applies at x=8");
+
+          // Palette aliases and the reference 2C02 output transform.
+          ppu_adr = 14'h3F10;
+          ppu_dat_out = 8'h21;
+          ppu_dat_wr = 1'b1;
+          clock_pixel();
+          ppu_dat_wr = 1'b0;
+        check(dut.r_palette[0] == 8'h21,
+              "$3F10 palette write aliases universal background $3F00");
+          dut.r_palette[0] = 8'h21;
+          ppu_mask = 8'h01;
+          dot = 9'd20;
+          scanline = 9'd20;
+          #1;
+        check(pixel_rgb == 24'hFFFFFF,
+              "grayscale masks palette index low bits against reference palette");
+          dut.r_palette[0] = 8'h20;
+          ppu_mask = 8'h20;
+          #1;
+        check(pixel_rgb == 24'hFFBFBF, "red emphasis reference output");
+          ppu_mask = 8'h40;
+          #1;
+        check(pixel_rgb == 24'hBFFFBF, "green emphasis reference output");
+          ppu_mask = 8'h80;
+          #1;
+        check(pixel_rgb == 24'hBFBFFF, "blue emphasis reference output");
+
           // CNROM bank switching: the same tile must read from the selected 8 KB CHR bank.
-          ppu_mask = 8'h08;
+          ppu_mask = 8'h0A;
           mapper1_active = 1'b0;
           mapper3_active = 1'b1;
           mapper3_chr_bank = 5'd0;
+        dot = 9'd1;
+        dut.r_palette[1] = 6'h21;
         dut.r_chr[17'h00010] = 8'hC0;
         dut.r_chr[17'h02010] = 8'h00;
           scanline = 9'd0;

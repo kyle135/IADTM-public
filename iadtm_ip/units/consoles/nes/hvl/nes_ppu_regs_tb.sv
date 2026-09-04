@@ -125,6 +125,12 @@ module nes_ppu_regs_tb;
         check_eq8(ppu_ctrl, 8'h84, "PPUCTRL write");
         check_eq8(ppu_mask, 8'h1E, "PPUMASK write");
 
+        // Reads from write-only PPU ports return the retained CPU/PPU bus value.
+        cpu_open_bus = 8'hA6;
+        cpu_read_reg(3'd0, read_val);
+        check_eq8(read_val, 8'hA6, "write-only PPU register read returns open bus");
+        cpu_open_bus = 8'h15;
+
         // $2005 scroll latch pair + latch reset on $2002 read.
         cpu_write_reg(3'd5, 8'h12);
         cpu_write_reg(3'd5, 8'h34);
@@ -194,8 +200,9 @@ module nes_ppu_regs_tb;
         cpu_write_reg(3'd6, 8'h00);
         ppu_data_in = 8'h33;
         ppu_data_underlay = 8'h44;
+        cpu_open_bus = 8'hC0;
         cpu_read_reg(3'd7, read_val);
-        check_eq8(read_val, 8'h33, "PPUDATA palette read returns direct value");
+        check_eq8(read_val, 8'hF3, "palette read preserves open-bus high bits");
 
         $display("PASS: nes_ppu_regs directed semantics checks");
         $finish;

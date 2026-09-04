@@ -130,13 +130,13 @@ module nes_ppu_regs
 
     always_comb begin
         // Read-data mux for CPU reads into mirrored $2000-$3FFF region.
-        o_cpu_rdat = 8'h00;
+        o_cpu_rdat = i_cpu_open_bus;
         unique case (i_cpu_reg_adr)                     // CPU register address decoding
             3'd2: o_cpu_rdat = {r_sts_vblank, i_ppu_sprite0_hit, i_ppu_sprite_overflow, i_cpu_open_bus[4:0]}; // PPUSTATUS
             3'd4: o_cpu_rdat = r_oam_mem[o_oam_adr];    // OAMDATA reads return the byte at the current OAM address
             3'd7: o_cpu_rdat = r_ppu_rd_dat;            // PPUDATA read with internal buffering
             default: begin                              // Default case for unmapped CPU register addresses
-                o_cpu_rdat = 8'h00;                     // Return zero for unmapped CPU register addresses
+                o_cpu_rdat = i_cpu_open_bus;            // Write-only registers expose the retained PPU bus.
             end
         endcase
     end
@@ -262,7 +262,7 @@ module nes_ppu_regs
             if (i_cpu_rd && (i_cpu_reg_adr == 3'd7)) begin
                 // PPUDATA reads use delayed-buffer semantics for non-palette reads.
                 if ((r_ppu_adr >= 14'h3F00) && (r_ppu_adr <= 14'h3FFF)) begin
-                    r_ppu_rd_dat <= i_ppu_dat_in;
+                    r_ppu_rd_dat <= {i_cpu_open_bus[7:6], i_ppu_dat_in[5:0]};
                     r_ppu_dat_rd_buf <= i_ppu_dat_underlay;
                 end else begin
                     r_ppu_rd_dat <= r_ppu_dat_rd_buf;

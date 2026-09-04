@@ -69,7 +69,7 @@ NES_CPU_HDL_SRCS := $(shell find $(IADTM_IP_DIRECTORY)/units/cpu/mos_6502 -type 
 NES_MATH_HDL_SRCS := $(shell find $(IADTM_IP_DIRECTORY)/units/math/fixed_point -type f -path '*/hdl/*.sv' | sort)
 
 .PHONY: all build clean help \
-	nes_build nes_from_src nes_hello nes_color nes_color_video nes_bounce nes_bounce_video nes_level_a nes_level_a_plus nes_level_b nes_level_c nes_level_c_plus nes_level_d nes_level_d_plus nes_level_e nes_level_f nes_level_g nes_level_h nes_level_i nes_level_j nes_level_k nes_level_l nes_level_m nes_level_n nes_level_o nes_level_p nes_level_p_plus nes_level_q nes_compat_check nes_trace_parity_check nes_joypad_check nes_oam_check nes_oam_dma_check nes_dmc_dma_check nes_interrupt_check nes_ppu_regs_check nes_ppu_timing_check nes_rom nes_ci nes_sim nes_sim_smoke nes_sim_video nes_sprite_check nes_audio_check nes_cart_check nes_mapper1_check nes_mapper2_check nes_mapper4_integrated_check
+	nes_build nes_from_src nes_hello nes_color nes_color_video nes_bounce nes_bounce_video nes_level_a nes_level_a_plus nes_level_b nes_level_c nes_level_c_plus nes_level_d nes_level_d_plus nes_level_e nes_level_f nes_level_g nes_level_h nes_level_i nes_level_j nes_level_k nes_level_l nes_level_m nes_level_n nes_level_o nes_level_p nes_level_p_plus nes_level_q nes_gate_s_check nes_compat_check nes_trace_parity_check nes_joypad_check nes_oam_check nes_oam_dma_check nes_dmc_dma_check nes_interrupt_check nes_ppu_regs_check nes_ppu_timing_check nes_rom nes_ci nes_sim nes_sim_smoke nes_sim_video nes_sprite_check nes_audio_check nes_cart_check nes_mapper1_check nes_mapper2_check nes_mapper4_integrated_check
 
 nes_dislplay: fpga_display
 
@@ -178,6 +178,29 @@ nes_ppu_timing_check:
 		$(IADTM_CONSOLE_DIR)/hdl/nes_vga_bg_test.sv \
 		$(IADTM_CONSOLE_DIR)/hvl/nes_ppu_timing_tb.sv
 	./obj_dir/Vnes_ppu_timing_tb
+
+nes_gate_s_check:
+	$(VERILATOR_DIRECT) -sv $(VERILATOR_TIMING) -Wno-fatal --Mdir obj_dir_nes_gate_s_regs --top-module nes_ppu_regs_tb -I$(IADTM_CONSOLE_DIR)/hdl --binary \
+		$(IADTM_CONSOLE_DIR)/hdl/nes_ppu_regs.sv \
+		$(IADTM_CONSOLE_DIR)/hvl/nes_ppu_regs_tb.sv
+	./obj_dir_nes_gate_s_regs/Vnes_ppu_regs_tb
+	$(VERILATOR_DIRECT) -sv $(VERILATOR_TIMING) -Wno-fatal --Mdir obj_dir_nes_gate_s_eval --top-module nes_2c02_sprite_eval_tb -I$(IADTM_CONSOLE_DIR)/hdl --binary \
+		$(IADTM_CONSOLE_DIR)/hdl/nes_2c02_sprite_eval.sv \
+		$(IADTM_CONSOLE_DIR)/hvl/nes_2c02_sprite_eval_tb.sv
+	./obj_dir_nes_gate_s_eval/Vnes_2c02_sprite_eval_tb
+	$(VERILATOR_DIRECT) -sv $(VERILATOR_TIMING) -Wno-fatal --Mdir obj_dir_nes_gate_s_pixels --top-module nes_2c02_background_tb -I$(IADTM_CONSOLE_DIR)/hdl --binary \
+		$(IADTM_CONSOLE_DIR)/hdl/nes_2c02_sprite_eval.sv \
+		$(IADTM_CONSOLE_DIR)/hdl/nes_2c02_background.sv \
+		$(IADTM_CONSOLE_DIR)/hvl/nes_2c02_background_tb.sv
+	./obj_dir_nes_gate_s_pixels/Vnes_2c02_background_tb
+	$(VERILATOR_DIRECT) -sv $(VERILATOR_TIMING) -Wno-fatal --Mdir obj_dir_nes_gate_s_frame --top-module nes_2c02_reference_tb -I$(IADTM_CONSOLE_DIR)/hdl --binary \
+		$(IADTM_CONSOLE_DIR)/hdl/nes_2c02_timing.sv \
+		$(IADTM_CONSOLE_DIR)/hdl/nes_2c02_sprite_eval.sv \
+		$(IADTM_CONSOLE_DIR)/hdl/nes_2c02_background.sv \
+		$(IADTM_CONSOLE_DIR)/hdl/nes_2c02_framebuffer.sv \
+		$(IADTM_CONSOLE_DIR)/hdl/nes_2c02_reference.sv \
+		$(IADTM_CONSOLE_DIR)/hvl/nes_2c02_reference_tb.sv
+	./obj_dir_nes_gate_s_frame/Vnes_2c02_reference_tb
 
 nes_level_j:
 	$(MAKE) nes_level_i
@@ -561,6 +584,7 @@ help:
 	  '  make nes_level_h      - run Level G plus APU/audio checks' \
 	  '  make nes_level_i      - run Level H plus CHR-backed cartridge video checks' \
 	  '  make nes_ppu_timing_check - run directed loopy-scroll and fine-X timing checks' \
+	  '  make nes_gate_s_check  - run native 2C02 hardware-quirk boundary and frame checks' \
 	  '  make nes_level_j      - run Level I plus directed PPU timing checks' \
 	  '  make nes_level_k      - run Level J plus pattern-backed sprite parity checks' \
 	  '  make nes_level_l      - run Level K plus frame-sequenced APU behavior checks' \
