@@ -26,7 +26,7 @@ module mot_68000_program_counter
     // Load port                                // Descriptions
     //------------------------------------------//---------------------------------------
     input  wire          i_wr,                  // Load enable
-    input  wire  [D-1:0] i_wdata,                // Load value
+    input  wire  [D-1:0] i_wdat,                // Load value
     //------------------------------------------//---------------------------------------
     // Outputs                                  // Descriptions
     //------------------------------------------//---------------------------------------
@@ -40,7 +40,7 @@ module mot_68000_program_counter
     // vector 1) requires the fetch front end (Gate 2) and bus sequencing (Gate 9).
     always_ff @(posedge i_clk) begin : PC_REG
         if      (!i_rst_n) o_pc <= '0;
-        else if (i_wr    ) o_pc <= i_wdata;
+        else if (i_wr    ) o_pc <= i_wdat;
     end : PC_REG
 
 endmodule : mot_68000_program_counter

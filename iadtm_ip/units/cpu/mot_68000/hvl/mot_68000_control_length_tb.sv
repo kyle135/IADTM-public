@@ -8,6 +8,8 @@ module mot_68000_control_length_tb;
     logic is_dbcc;
     logic is_jmp;
     logic is_jsr;
+    logic is_lea;
+    logic is_static_bitop;
     logic branch_illegal;
     logic [1:0] ea_ext_words;
     logic [1:0] ext_words;
@@ -22,6 +24,8 @@ module mot_68000_control_length_tb;
         .i_is_dbcc ( is_dbcc ),
         .i_is_jmp ( is_jmp ),
         .i_is_jsr ( is_jsr ),
+        .i_is_lea ( is_lea ),
+        .i_is_static_bitop ( is_static_bitop ),
         .i_branch_illegal ( branch_illegal ),
         .i_ea_ext_words ( ea_ext_words ),
         .o_ext_words ( ext_words ),
@@ -49,6 +53,8 @@ module mot_68000_control_length_tb;
         is_dbcc = 1'b0;
         is_jmp = 1'b0;
         is_jsr = 1'b0;
+        is_lea = 1'b0;
+        is_static_bitop = 1'b0;
         ea_ext_words = 2'd0;
         branch_illegal = 1'b0;
         check(2'd0, 3'd1, 1'b0, "byte branch");
@@ -74,9 +80,33 @@ module mot_68000_control_length_tb;
         ea_ext_words = 2'd3;
         check(2'd3, 3'd0, 1'b1, "invalid EA extension count");
 
+        // A non-branch/JMP/JSR opcode is left alone by default -- most of the opcode
+        // map reuses these same bit positions for immediate data, a register pair, or
+        // a condition code, none of which is a real EA.
         is_jmp = 1'b0;
+        ea_ext_words = 2'd2;
+        check(2'd0, 3'd1, 1'b0, "unrelated opcode ignores stale EA count");
+
+        // LEA is the one non-JMP/JSR instruction whose single-EA field genuinely
+        // selects a memory addressing mode, so it alone also consults the EA count.
+        is_lea = 1'b1;
+        ea_ext_words = 2'd0;
+        check(2'd0, 3'd1, 1'b0, "LEA register-direct");
+
+        ea_ext_words = 2'd1;
+        check(2'd1, 3'd2, 1'b0, "LEA memory-referencing");
+
+        // The static bit-number form of BTST/BCHG/BCLR/BSET needs one extension word
+        // regardless of the EA (destination is always Dn, which needs none itself).
+        is_lea = 1'b0;
+        ea_ext_words = 2'd0;
+        is_static_bitop = 1'b1;
+        check(2'd1, 3'd2, 1'b0, "static bit-op");
+
+        is_static_bitop = 1'b0;
+        ea_ext_words = 2'd0;
         branch_illegal = 1'b1;
-        check(2'd0, 3'd1, 1'b1, "unsupported long branch");
+        check(2'd0, 3'd0, 1'b1, "unsupported long branch");
 
         $display("[mot_68000_control_length_tb] PASS: Gate 7 control instruction lengths");
         $finish;

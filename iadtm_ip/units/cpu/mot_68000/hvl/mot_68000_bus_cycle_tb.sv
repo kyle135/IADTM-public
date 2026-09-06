@@ -5,42 +5,42 @@ module mot_68000_bus_cycle_tb;
     logic        rst_n;
     logic        req;
     logic        write;
-    logic [23:0] addr_in;
-    logic [15:0] wdata_in;
+    logic [23:0] adr_in;
+    logic [15:0] wdat_in;
     logic        dtack_n;
     logic        berr_n;
     logic [15:0] dat_in;
     logic        busy;
     logic        done;
     logic        error;
-    logic [15:0] rdata;
+    logic [15:0] rdat;
     logic        as_n;
     logic        rd_wr_n;
     logic        uds_n;
     logic        lds_n;
     logic [23:1] adr;
-    logic [15:0] wdata;
+    logic [15:0] wdat;
 
     mot_68000_bus_cycle_unit dut (
         .i_clk      ( clk      ),
         .i_rst_n    ( rst_n    ),
         .i_req      ( req      ),
-        .i_write    ( write    ),
-        .i_addr     ( addr_in  ),
-        .i_wdata    ( wdata_in ),
+        .i_wr       ( write    ),
+        .i_adr      ( adr_in  ),
+        .i_wdat     ( wdat_in ),
         .i_dtack_n  ( dtack_n  ),
         .i_berr_n   ( berr_n   ),
         .t_dat      ( dat_in   ),
         .o_busy     ( busy     ),
         .o_done     ( done     ),
-        .o_error    ( error    ),
-        .o_rdata    ( rdata    ),
+        .o_err      ( error    ),
+        .o_rdat     ( rdat    ),
         .o_as_n     ( as_n     ),
         .o_rd_wr_n  ( rd_wr_n  ),
         .o_uds_n    ( uds_n    ),
         .o_lds_n    ( lds_n    ),
         .o_adr      ( adr      ),
-        .o_wdata    ( wdata    )
+        .o_wdat     ( wdat    )
     );
 
     initial begin
@@ -57,15 +57,15 @@ module mot_68000_bus_cycle_tb;
         rst_n    = 1'b0;
         req      = 1'b0;
         write    = 1'b0;
-        addr_in  = '0;
-        wdata_in = '0;
+        adr_in  = '0;
+        wdat_in = '0;
         dtack_n  = 1'b1;
         berr_n   = 1'b1;
         dat_in   = '0;
         tick;
         rst_n = 1'b1;
 
-        addr_in = 24'h001234;
+        adr_in = 24'h001234;
         req = 1'b1;
         tick;
         req = 1'b0;
@@ -77,18 +77,18 @@ module mot_68000_bus_cycle_tb;
         dtack_n = 1'b0;
         tick;
         dtack_n = 1'b1;
-        if (busy || !done || error || rdata !== 16'hCAFE)
-            $fatal(1, "read completion mismatch: busy=%b done=%b error=%b data=%h", busy, done, error, rdata);
+        if (busy || !done || error || rdat !== 16'hCAFE)
+            $fatal(1, "read completion mismatch: busy=%b done=%b error=%b data=%h", busy, done, error, rdat);
         tick;
         if (done) $fatal(1, "done was not a one-cycle pulse");
 
-        addr_in  = 24'h00ABCE;
-        wdata_in = 16'h55AA;
+        adr_in  = 24'h00ABCE;
+        wdat_in = 16'h55AA;
         write    = 1'b1;
         req      = 1'b1;
         tick;
         req = 1'b0;
-        if (!busy || rd_wr_n !== 1'b0 || wdata !== 16'h55AA)
+        if (!busy || rd_wr_n !== 1'b0 || wdat !== 16'h55AA)
             $fatal(1, "write cycle was not presented correctly");
 
         berr_n = 1'b0;

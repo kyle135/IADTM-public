@@ -8,21 +8,21 @@ module mot_68000_fetch_tb;
     logic [1:0] ext_words;
     logic ext_words_valid;
     logic req;
-    logic [23:0] bus_addr;
+    logic [23:0] fetch_adr;
     logic bus_busy;
     logic bus_done;
     logic bus_error;
-    logic [15:0] bus_rdata;
+    logic [15:0] bus_rdat;
     logic bus_as_n;
     logic bus_rd_wr_n;
     logic bus_uds_n;
     logic bus_lds_n;
     logic [23:1] bus_adr;
-    logic [15:0] bus_wdata;
+    logic [15:0] bus_wdat;
     logic dtack_n;
     logic berr_n;
     tri [15:0] dat;
-    logic [15:0] memory [0:3];
+    logic [15:0] memory [0:4];
     logic fetch_busy;
     logic fetch_valid;
     logic opcode_valid;
@@ -39,7 +39,8 @@ module mot_68000_fetch_tb;
     assign memory_data = (bus_adr == 23'h000080) ? memory[0] :
                          (bus_adr == 23'h000081) ? memory[1] :
                          (bus_adr == 23'h000082) ? memory[2] :
-                         (bus_adr == 23'h000083) ? memory[3] : 16'h0000;
+                         (bus_adr == 23'h000083) ? memory[3] :
+                         (bus_adr == 23'h000084) ? memory[4] : 16'h0000;
     assign dat = (!bus_as_n && bus_rd_wr_n) ? memory_data : 16'hzzzz;
 
     mot_68000_fetch_sequencer fetch (
@@ -50,14 +51,14 @@ module mot_68000_fetch_tb;
         .i_ext_words  ( ext_words  ),
         .i_ext_words_valid ( ext_words_valid ),
         .o_bus_req    ( req        ),
-        .o_bus_addr   ( bus_addr   ),
+        .o_bus_adr   ( fetch_adr   ),
         .i_bus_done   ( bus_done   ),
-        .i_bus_error  ( bus_error  ),
-        .i_bus_rdata  ( bus_rdata  ),
+        .i_bus_err  ( bus_error  ),
+        .i_bus_rdat  ( bus_rdat  ),
         .o_busy       ( fetch_busy ),
         .o_valid      ( fetch_valid),
         .o_opcode_valid ( opcode_valid ),
-        .o_error      ( fetch_error),
+        .o_err      ( fetch_error),
         .o_instruction_words ( instruction_words ),
         .o_next_pc   ( next_pc    ),
         .o_opcode     ( opcode     ),
@@ -69,22 +70,22 @@ module mot_68000_fetch_tb;
         .i_clk      ( clk         ),
         .i_rst_n    ( rst_n       ),
         .i_req      ( req         ),
-        .i_write    ( 1'b0        ),
-        .i_addr     ( bus_addr    ),
-        .i_wdata    ( 16'h0000    ),
+        .i_wr       ( 1'b0        ),
+        .i_adr      ( fetch_adr    ),
+        .i_wdat     ( 16'h0000    ),
         .i_dtack_n  ( dtack_n     ),
         .i_berr_n   ( berr_n      ),
         .t_dat      ( dat         ),
         .o_busy     ( bus_busy    ),
         .o_done     ( bus_done    ),
-        .o_error    ( bus_error   ),
-        .o_rdata    ( bus_rdata   ),
+        .o_err      ( bus_error   ),
+        .o_rdat     ( bus_rdat   ),
         .o_as_n     ( bus_as_n    ),
         .o_rd_wr_n  ( bus_rd_wr_n ),
         .o_uds_n    ( bus_uds_n   ),
         .o_lds_n    ( bus_lds_n   ),
         .o_adr      ( bus_adr     ),
-        .o_wdata    ( bus_wdata   )
+        .o_wdat     ( bus_wdat   )
     );
 
     initial begin
@@ -103,7 +104,6 @@ module mot_68000_fetch_tb;
         tick;
         ext_words_valid = 1'b0;
         while (fetch_busy) tick;
-        tick;
     endtask
 
     initial begin
@@ -115,6 +115,7 @@ module mot_68000_fetch_tb;
         memory[1] = 16'h0000;
         memory[2] = 16'h0120;
         memory[3] = 16'h4E71;
+        memory[4] = 16'h4E71;
         tick;
         rst_n = 1'b1;
 

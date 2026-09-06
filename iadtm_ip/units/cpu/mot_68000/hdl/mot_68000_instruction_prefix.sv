@@ -18,14 +18,14 @@ module mot_68000_instruction_prefix
     input  wire        i_clk,
     input  wire        i_rst_n,
     input  wire        i_valid,
-    input  wire        i_error,
+    input  wire        i_err,
     input  wire [15:0] i_opcode,
     input  wire [15:0] i_ext1,
     input  wire [15:0] i_ext2,
     input  wire [ 2:0] i_instruction_words,
     input  wire [31:0] i_next_pc,
     output logic        o_valid,
-    output logic        o_error,
+    output logic        o_err,
     output logic [15:0] o_opcode,
     output logic [15:0] o_ext1,
     output logic [15:0] o_ext2,
@@ -36,7 +36,7 @@ module mot_68000_instruction_prefix
     always_ff @(posedge i_clk or negedge i_rst_n) begin
         if (!i_rst_n) begin
             o_valid <= 1'b0;
-            o_error <= 1'b0;
+            o_err <= 1'b0;
             o_opcode <= 16'd0;
             o_ext1 <= 16'd0;
             o_ext2 <= 16'd0;
@@ -44,9 +44,9 @@ module mot_68000_instruction_prefix
             o_next_pc <= 32'd0;
         end else begin
             o_valid <= 1'b0;
-            o_error <= 1'b0;
-            if (i_error) begin
-                o_error <= 1'b1;
+            o_err <= 1'b0;
+            if (i_err) begin
+                o_err <= 1'b1;
             end else if (i_valid) begin
                 o_valid <= 1'b1;
                 o_opcode <= i_opcode;

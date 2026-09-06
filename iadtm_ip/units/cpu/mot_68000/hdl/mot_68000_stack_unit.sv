@@ -32,19 +32,19 @@ module mot_68000_stack_unit
     // Bus-cycle client interface                // Descriptions
     //------------------------------------------//---------------------------------------
     output logic        o_bus_req,               // One-cycle request pulse
-    output logic        o_bus_write,             // 1=write, 0=read
-    output logic [23:0] o_bus_addr,              // Byte address
-    output logic [15:0] o_bus_wdata,             // Word write data
+    output logic        o_bus_wr,             // 1=write, 0=read
+    output logic [23:0] o_bus_adr,              // Byte address
+    output logic [15:0] o_bus_wdat,             // Word write data
     input  wire         i_bus_busy,              // Bus cycle active
     input  wire         i_bus_done,              // One-cycle completion pulse
-    input  wire         i_bus_error,             // Completion ended in /BERR
-    input  wire [15:0] i_bus_rdata,              // Captured read word
+    input  wire         i_bus_err,             // Completion ended in /BERR
+    input  wire [15:0] i_bus_rdat,              // Captured read word
     //------------------------------------------//---------------------------------------
     // Result                                   // Descriptions
     //------------------------------------------//---------------------------------------
     output logic        o_busy,                  // Stack operation active
     output logic        o_done,                  // One-cycle successful completion
-    output logic        o_error,                 // One-cycle bus-error completion
+    output logic        o_err,                 // One-cycle bus-error completion
     output logic [31:0] o_sp,                    // Resulting stack pointer
     output logic [31:0] o_pc,                    // PC pulled by RTS/RTR
     output logic [ 7:0] o_ccr                    // CCR pulled by RTR
@@ -69,33 +69,39 @@ module mot_68000_stack_unit
     assign o_busy = (r_state != IDLE);
     assign o_sp   = r_sp;
 
+    logic [31:0] w_sp_plus_2;
+    logic [31:0] w_ret_lo_sp;
+
+    assign w_sp_plus_2 = r_sp + 32'd2;
+    assign w_ret_lo_sp = r_sp + (r_op == OP_RTR ? 32'd4 : 32'd2);
+
     always_comb begin : BUS_COMMAND
         o_bus_req   = 1'b0;
-        o_bus_write = 1'b0;
-        o_bus_addr  = r_sp[23:0];
-        o_bus_wdata = 16'h0000;
+        o_bus_wr = 1'b0;
+        o_bus_adr  = r_sp[23:0];
+        o_bus_wdat = 16'h0000;
         case (r_state)
             CALL_HI_REQ: begin
                 o_bus_req   = 1'b1;
-                o_bus_write = 1'b1;
-                o_bus_addr  = r_sp[23:0];
-                o_bus_wdata = r_return_pc[31:16];
+                o_bus_wr = 1'b1;
+                o_bus_adr  = r_sp[23:0];
+                o_bus_wdat = r_return_pc[31:16];
             end
             CALL_LO_REQ: begin
                 o_bus_req   = 1'b1;
-                o_bus_write = 1'b1;
-                o_bus_addr  = (r_sp + 32'd2)[23:0];
-                o_bus_wdata = r_return_pc[15:0];
+                o_bus_wr = 1'b1;
+                o_bus_adr  = w_sp_plus_2[23:0];
+                o_bus_wdat = r_return_pc[15:0];
             end
             RET_HI_REQ, RTR_CCR_REQ, RTR_PC_HI_REQ: begin
                 o_bus_req   = 1'b1;
-                o_bus_addr  = r_sp[23:0];
+                o_bus_adr  = r_sp[23:0];
                 if (r_state == RTR_PC_HI_REQ)
-                    o_bus_addr = (r_sp + 32'd2)[23:0];
+                    o_bus_adr = w_sp_plus_2[23:0];
             end
             RET_LO_REQ: begin
                 o_bus_req   = 1'b1;
-                o_bus_addr  = (r_sp + (r_op == OP_RTR ? 32'd4 : 32'd0))[23:0];
+                o_bus_adr  = w_ret_lo_sp[23:0];
             end
             default: begin end
         endcase
@@ -111,12 +117,12 @@ module mot_68000_stack_unit
             r_first_word <= 16'd0;
             r_ccr_word   <= 16'd0;
             o_done       <= 1'b0;
-            o_error      <= 1'b0;
+            o_err      <= 1'b0;
             o_pc         <= 32'd0;
             o_ccr        <= 8'd0;
         end else begin
             o_done  <= 1'b0;
-            o_error <= 1'b0;
+            o_err <= 1'b0;
             case (r_state)
                 IDLE: if (i_start) begin
                     r_op        <= i_op;
@@ -128,12 +134,12 @@ module mot_68000_stack_unit
                 end
                 CALL_HI_REQ: r_state <= CALL_HI_WAIT;
                 CALL_HI_WAIT: if (i_bus_done) begin
-                    if (i_bus_error) begin o_error <= 1'b1; r_state <= IDLE; end
+                    if (i_bus_err) begin o_err <= 1'b1; r_state <= IDLE; end
                     else              r_state <= CALL_LO_REQ;
                 end
                 CALL_LO_REQ: r_state <= CALL_LO_WAIT;
                 CALL_LO_WAIT: if (i_bus_done) begin
-                    if (i_bus_error) begin o_error <= 1'b1; r_state <= IDLE; end
+                    if (i_bus_err) begin o_err <= 1'b1; r_state <= IDLE; end
                     else begin
                         o_pc   <= r_target_pc;
                         o_done <= 1'b1;
@@ -142,29 +148,29 @@ module mot_68000_stack_unit
                 end
                 RET_HI_REQ: r_state <= RET_HI_WAIT;
                 RET_HI_WAIT: if (i_bus_done) begin
-                    if (i_bus_error) begin o_error <= 1'b1; r_state <= IDLE; end
-                    else begin r_first_word <= i_bus_rdata; r_state <= RET_LO_REQ; end
+                    if (i_bus_err) begin o_err <= 1'b1; r_state <= IDLE; end
+                    else begin r_first_word <= i_bus_rdat; r_state <= RET_LO_REQ; end
                 end
                 RTR_CCR_REQ: r_state <= RTR_CCR_WAIT;
                 RTR_CCR_WAIT: if (i_bus_done) begin
-                    if (i_bus_error) begin o_error <= 1'b1; r_state <= IDLE; end
-                    else begin r_ccr_word <= i_bus_rdata; r_state <= RTR_PC_HI_REQ; end
+                    if (i_bus_err) begin o_err <= 1'b1; r_state <= IDLE; end
+                    else begin r_ccr_word <= i_bus_rdat; r_state <= RTR_PC_HI_REQ; end
                 end
                 RTR_PC_HI_REQ: r_state <= RTR_PC_HI_WAIT;
                 RTR_PC_HI_WAIT: if (i_bus_done) begin
-                    if (i_bus_error) begin o_error <= 1'b1; r_state <= IDLE; end
-                    else begin r_first_word <= i_bus_rdata; r_state <= RET_LO_REQ; end
+                    if (i_bus_err) begin o_err <= 1'b1; r_state <= IDLE; end
+                    else begin r_first_word <= i_bus_rdat; r_state <= RET_LO_REQ; end
                 end
                 RET_LO_REQ: r_state <= RET_LO_WAIT;
                 RET_LO_WAIT: if (i_bus_done) begin
-                    if (i_bus_error) begin o_error <= 1'b1; r_state <= IDLE; end
+                    if (i_bus_err) begin o_err <= 1'b1; r_state <= IDLE; end
                     else begin
                         if (r_op == OP_RTR) begin
                             o_ccr <= r_ccr_word[7:0];
-                            o_pc  <= {i_bus_rdata, r_first_word};
+                            o_pc  <= {r_first_word, i_bus_rdat};
                             r_sp  <= r_sp + 32'd6;
                         end else begin
-                            o_pc <= {r_first_word, i_bus_rdata};
+                            o_pc <= {r_first_word, i_bus_rdat};
                             r_sp <= r_sp + 32'd4;
                         end
                         o_done  <= 1'b1;

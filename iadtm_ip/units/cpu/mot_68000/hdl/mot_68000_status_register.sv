@@ -30,9 +30,9 @@ module mot_68000_status_register
     // Write ports                              // Descriptions
     //------------------------------------------//---------------------------------------
     input  wire          i_wr_sr,               // Load whole SR (privileged)
-    input  wire  [D-1:0] i_sr_wdata,             // Whole-SR load value
+    input  wire  [D-1:0] i_sr_wdat,             // Whole-SR load value
     input  wire          i_wr_ccr,              // Load CCR byte only (unprivileged)
-    input  wire  [  7:0] i_ccr_wdata,            // CCR-byte load value
+    input  wire  [  7:0] i_ccr_wdat,            // CCR-byte load value
     //------------------------------------------//---------------------------------------
     // Outputs                                  // Descriptions
     //------------------------------------------//---------------------------------------
@@ -63,8 +63,8 @@ module mot_68000_status_register
             o_sr <= RESET_SR;
         end
         else begin
-            if      (i_wr_sr ) o_sr        <= i_sr_wdata & SR_MASK;
-            else if (i_wr_ccr) o_sr[7:0]   <= i_ccr_wdata & CCR_MASK;
+            if      (i_wr_sr ) o_sr        <= i_sr_wdat & SR_MASK;
+            else if (i_wr_ccr) o_sr[7:0]   <= i_ccr_wdat & CCR_MASK;
         end
     end : SR_REG
 

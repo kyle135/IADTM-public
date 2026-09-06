@@ -37,10 +37,6 @@ module mot_68000
     //------------------------------------------//---------------------------------------
     input  wire          i_clk,                 // [CLK] System clock
     input  wire          i_rst_n,                // [/RESET] Active-low reset (bidir on chip)
-    input  wire          i_fetch_en,             // [1] Fetch word valid; IR load + PC increment
-    input  wire  [ 15:0] i_fetch_word,           // [16] Fetched opcode/extension word
-    input  wire  [ 15:0] i_ext1,                 // [16] First extension word (for EA unit)
-    input  wire  [ 15:0] i_ext2,                 // [16] Second extension word (for EA unit)
     //------------------------------------------//---------------------------------------
     // Asynchronous bus control                 // Descriptions
     //------------------------------------------//---------------------------------------
@@ -85,8 +81,32 @@ module mot_68000
     // Local nets
     //-----------------------------------------------------------------------------------
     logic w_unused;                             // Sink for not-yet-consumed inputs (skeleton)
-    logic        w_fetch_pulse;                 // One-shot fetch pulse from a level input
-    logic        w_fetch_latched;               // Tracks a held fetch-enable input
+    logic        w_fetch_pulse;                 // Fetch-controller commit pulse (IR load)
+    logic        r_retire;                      // Decode settled one cycle after commit
+    logic        r_booted;                      // Deasserted for exactly one cycle post-reset
+    // Bus-backed fetch controller (Gate 7 integration) -- replaces the old injected-fetch
+    // contract. w_fc_* mirror mot_68000_fetch_controller's own output names.
+    logic        w_fetch_start;                 // One-cycle i_start pulse to the fetch engine
+    logic        w_fc_busy;
+    logic        w_fc_valid;
+    logic        w_fc_opcode_valid;
+    logic        w_fc_err;
+    logic [15:0] w_fc_opcode;
+    logic [15:0] w_fc_ext1;
+    logic [15:0] w_fc_ext2;
+    logic [ 2:0] w_fc_instruction_words;
+    logic [31:0] w_fc_next_pc;
+    logic        w_fc_length_illegal;
+    logic        w_fetch_bus_req;
+    logic [23:0] w_fetch_bus_adr;
+    logic        w_fetch_bus_busy;
+    logic        w_fetch_bus_done;
+    logic        w_fetch_bus_err;
+    logic [15:0] w_fetch_bus_rdat;
+    logic        w_retire_redirect;             // Retire resolved a taken control transfer
+    logic [31:0] w_retire_redirect_target;       // Its target address
+    logic [31:0] w_next_fetch_pc;               // Resolved address for the next fetch/PC write
+    logic [31:0] w_branch_base_pc;              // Address of the word after the opcode
     logic        w_exec_moveq;                  // Retire decoded MOVEQ at a fetch boundary
     logic        w_exec_swap;                   // Retire decoded SWAP at a fetch boundary
     logic        w_exec_addq_d;                 // Retire ADDQ #n,Dn at a fetch boundary
@@ -113,8 +133,6 @@ module mot_68000
     logic        w_exec_dbcc;                   // Retire DBcc at a fetch boundary
     logic        w_exec_dbcc_decrement;         // DBcc condition false: decrement Dn low word
     logic        w_exec_dbcc_branch;            // DBcc condition false and counter not exhausted
-    logic        r_branch_pending;              // Branch target waits for PC write pulse
-    logic [31:0] r_branch_target;               // Latched branch target for PC write pulse
     logic [31:0] w_alu_an_src;                  // ADDA/SUBA/CMPA source, sign-extended
     logic [31:0] w_ext_value;                   // EXT sign-extended operand
     logic        w_alu_writes_reg;              // ALU op has a register destination
@@ -134,8 +152,8 @@ module mot_68000
     logic        w_exec_lea;                    // Retire LEA <ea>,An at a fetch boundary
     logic [31:0] w_moveq_value;                 // Sign-extended MOVEQ immediate value
     logic [31:0] w_move_data;                   // MOVEQ, SWAP, or MOVE source operand
-    logic [31:0] w_move_reg_wdata;              // Size-merged MOVE writeback for Dn
-    logic [31:0] w_movea_wdata;                 // Size-correct MOVEA writeback for An
+    logic [31:0] w_move_reg_wdat;              // Size-merged MOVE writeback for Dn
+    logic [31:0] w_movea_wdat;                 // Size-correct MOVEA writeback for An
     logic [31:0] w_sel_d_ea;                    // Dn selected by the source-EA register field
     logic [31:0] w_sel_a_ea;                    // An selected by the source-EA register field
     logic [31:0] w_sel_d_reg9;                  // Dn selected by opcode bits 11-9
@@ -143,23 +161,23 @@ module mot_68000
     logic [31:0] w_quick_data;                  // ADDQ/SUBQ immediate value (1-8)
     logic [31:0] w_exg_rx;                      // EXG operand named by opcode bits 11-9
     logic [31:0] w_exg_ry;                      // EXG operand named by opcode bits 2-0
-    logic [31:0] w_rf_wdata;                    // Register-file port-A writeback value
-    logic [31:0] w_scc_wdata;                   // Scc low-byte merged Dn writeback
-    logic [31:0] w_tas_wdata;                   // TAS low-byte merged Dn writeback
-    logic [31:0] w_dbcc_wdata;                  // DBcc low-word decrement writeback
+    logic [31:0] w_rf_wdat;                    // Register-file port-A writeback value
+    logic [31:0] w_scc_wdat;                   // Scc low-byte merged Dn writeback
+    logic [31:0] w_tas_wdat;                   // TAS low-byte merged Dn writeback
+    logic [31:0] w_dbcc_wdat;                  // DBcc low-word decrement writeback
     logic [15:0] w_dbcc_next_word;              // DBcc decremented low-word counter
     logic [ 7:0] w_rf_wr_d;                     // Register-file port-A Dn write strobes
     logic [ 6:0] w_rf_wr_a;                     // Register-file port-A An write strobes (A0-A6)
     logic        w_rf_wr_a7;                    // Register-file port-A A7 write strobe
     logic        w_rf_wr_usp;                   // Register-file direct USP write strobe
-    logic [31:0] w_rf_wdata_b;                  // Register-file port-B writeback value (EXG)
+    logic [31:0] w_rf_wdat_b;                  // Register-file port-B writeback value (EXG)
     logic [ 7:0] w_rf_wr_d_b;                   // Register-file port-B Dn write strobes (EXG)
     logic [ 6:0] w_rf_wr_a_b;                   // Register-file port-B An write strobes (EXG)
     logic        w_rf_wr_a7_b;                  // Register-file port-B A7 write strobe (EXG)
     logic        w_ccr_load;                    // CCR-byte write strobe
-    logic [ 7:0] w_ccr_wdata;                   // CCR-byte write value
+    logic [ 7:0] w_ccr_wdat;                   // CCR-byte write value
     logic        w_sr_load;                     // Whole-SR write strobe (privileged)
-    logic [15:0] w_sr_wdata;                    // Whole-SR write value
+    logic [15:0] w_sr_wdat;                    // Whole-SR write value
     // Architectural-state outputs (Gate 1) -- not yet consumed by any control/datapath
     // sub-module, so they are sunk below alongside the skeleton's other unused nets.
     wire  [31:0] w_reg_d  [0:7];                // D0-D7
@@ -174,33 +192,30 @@ module mot_68000
     logic [ 2:0] w_sr_ipl_mask;                 // Interrupt priority mask I2-I0
     logic        w_sr_x, w_sr_n, w_sr_z, w_sr_v, w_sr_c; // CCR flags
     logic [ 7:0] w_sr_ccr;                      // CCR byte
-    logic [31:0] w_pc_wdata;                    // Next PC load value
-    logic [ 1:0] w_control_ext_words;           // Gate 7 decoded control extension count
-    logic [ 2:0] w_control_instruction_words;  // Gate 7 total control instruction length
-    logic        w_control_length_illegal;      // Invalid control-instruction EA length
+    logic [31:0] w_pc_wdat;                    // Next PC load value
     logic        w_pc_write;                    // Fetch or stack-completion PC write
     logic        w_stack_start;                 // One-cycle stack operation request
     logic [ 1:0] w_stack_op;                   // 00=call, 01=RTS, 10=RTR
     logic        w_stack_busy;
     logic        w_stack_done;
-    logic        w_stack_error;
+    logic        w_stack_err;
     logic [31:0] w_stack_sp;
     logic [31:0] w_stack_pc;
     logic [ 7:0] w_stack_ccr;
-    logic        w_bus_req;
-    logic        w_bus_write;
-    logic [23:0] w_bus_addr;
-    logic [15:0] w_bus_wdata;
+    logic        w_stack_req;
+    logic        w_stack_wr;
+    logic [23:0] w_stack_adr;
+    logic [15:0] w_stack_wdat;
     logic        w_stack_bus_busy;
     logic        w_stack_bus_done;
-    logic        w_stack_bus_error;
-    logic [15:0] w_stack_bus_rdata;
+    logic        w_stack_bus_err;
+    logic [15:0] w_stack_bus_rdat;
     logic        w_bus_as_n;
     logic        w_bus_rd_wr_n;
     logic        w_bus_uds_n;
     logic        w_bus_lds_n;
     logic [23:1] w_bus_adr;
-    logic [15:0] w_bus_drive_data;
+    logic [15:0] w_bus_drive_dat;
     logic        w_stack_restore_ccr;
     logic        r_stack_is_rtr;
     // Fetch/decode outputs (Gate 2) -- not yet consumed by any control/datapath
@@ -308,9 +323,9 @@ module mot_68000
     // sub-module, so they are sunk below alongside the skeleton's other unused nets.
     logic        w_ea_is_dn_direct;             // Operand is Dn
     logic        w_ea_is_an_direct;             // Operand is An
-    logic        w_ea_is_memory;                // Operand lives at w_ea_addr
+    logic        w_ea_is_memory;                // Operand lives at w_ea_adr
     logic        w_ea_is_immediate;             // Operand is the extension-word literal
-    logic [31:0] w_ea_addr;                     // Computed effective address
+    logic [31:0] w_ea_adr;                     // Computed effective address
     logic        w_ea_predec;                   // -(An): decrement An before the access
     logic        w_ea_postinc;                  // (An)+: increment An after the access
     logic [31:0] w_ea_adjust;                   // Signed byte count to add/subtract at An
@@ -331,7 +346,7 @@ module mot_68000
     // ALU outputs (Gate 5) -- not yet consumed by any control/datapath sub-module, so
     // they are sunk below alongside the skeleton's other unused nets.
     logic [31:0] w_alu_result;                  // ALU result
-    logic [31:0] w_alu_wdata;                   // Size-merged ALU writeback value for Dn
+    logic [31:0] w_alu_wdat;                   // Size-merged ALU writeback value for Dn
     logic [31:0] w_alu_a;                       // ALU destination operand
     logic [31:0] w_alu_b;                       // ALU source operand
     logic [ 3:0] w_alu_op;                      // ALU operation select
@@ -344,7 +359,7 @@ module mot_68000
     // Shift/rotate outputs (Gate 6) -- not yet consumed by any control/datapath
     // sub-module, so they are sunk below alongside the skeleton's other unused nets.
     logic [31:0] w_shift_result;                // Result
-    logic [31:0] w_shift_wdata;                 // Size-merged shift writeback value for Dn
+    logic [31:0] w_shift_wdat;                 // Size-merged shift writeback value for Dn
     logic [ 5:0] w_shift_count;                 // Register-form shift/rotate count
     logic [ 1:0] w_shift_op;                    // Shift/rotate operation select
     logic        w_shift_affects_x;             // Shift/rotate latches X
@@ -388,24 +403,55 @@ module mot_68000
     localparam logic [3:0] ALU_OP_CLR  = 4'hB;
     localparam logic [3:0] ALU_OP_TST  = 4'hC;
 
-    logic [31:0] w_pc_inc;                      // PC after a 16-bit fetch
-    assign w_pc_inc = w_pc + 32'd2;             // 68000 fetch advances by one word
-    assign w_pc_write = w_fetch_pulse || w_stack_done;
-    assign w_pc_wdata = w_stack_done ? w_stack_pc
-                     : r_branch_pending ? r_branch_target : w_pc_inc;
+    // Bus-backed fetch/retire/PC sequencing (Gate 7 integration).
+    //
+    // The fetch controller commits a full opcode+extension prefix atomically on
+    // w_fetch_pulse (its o_valid): the instruction register loads that cycle, but the
+    // decoder needs one more cycle to settle before any exec_* condition below can
+    // safely read it. r_retire is that one-cycle-delayed "decode is now valid" pulse,
+    // and it replaces the old two-pulse injected-fetch retirement convention outright.
+    //
+    // Because retirement (and therefore branch/DBcc resolution) happens a full cycle
+    // after commit, the next fetch is never started speculatively: it only launches
+    // once retire has resolved whether this instruction redirects the PC, so a taken
+    // branch/JMP/DBcc never fetches (let alone retires) the sequentially-next opcode.
+    // w_pc itself only updates at retire/stack-done, so it is one instruction stale
+    // during the retire cycle that needs it; anything computed *at* retire (the
+    // stack unit's return address, the branch/EA units' PC-relative base) reads
+    // w_fc_next_pc instead -- fetch_controller's own committed "address after this
+    // instruction, extensions included", held stable from commit through retire --
+    // with no extra "+2 per extension word" bookkeeping required.
+    assign w_retire_redirect = r_retire && (w_exec_branch_b || w_exec_jmp || w_exec_dbcc_branch);
+    assign w_retire_redirect_target = w_exec_jmp ? w_ea_adr : w_branch_target;
+    // branch_unit's i_base_pc must be the address of the word right after the opcode --
+    // i.e. where a displacement extension word would live -- never the address after the
+    // full instruction. w_fc_next_pc only equals that when no extension word was actually
+    // consumed; DBcc and the word-displacement Bcc/BRA/BSR form (disp8==0) both consume
+    // exactly one, so back it out for those two cases (mirrors branch_unit's own
+    // c_word_form test, computed independently here to avoid a port ordering dependency).
+    assign w_branch_base_pc = (w_dec_is_dbcc || (w_dec_disp8 == 8'h00))
+                            ? (w_fc_next_pc - 32'd2) : w_fc_next_pc;
+    assign w_next_fetch_pc = w_stack_done       ? w_stack_pc
+                           : w_retire_redirect  ? w_retire_redirect_target
+                           : r_retire           ? w_fc_next_pc
+                                                 : w_pc; // idle/boot: hold
 
-    always_ff @(posedge i_clk or negedge i_rst_n) begin : FETCH_PULSE
-        if (!i_rst_n) begin
-            w_fetch_latched <= 1'b0;
-            w_fetch_pulse   <= 1'b0;
-        end else if (i_fetch_en) begin
-            w_fetch_pulse   <= !w_fetch_latched;
-            w_fetch_latched <= 1'b1;
-        end else begin
-            w_fetch_pulse   <= 1'b0;
-            w_fetch_latched <= 1'b0;
-        end
-    end : FETCH_PULSE
+    assign w_pc_write  = r_retire || w_stack_done;
+    assign w_pc_wdat  = w_next_fetch_pc;
+    // Nothing can retire before anything has ever been fetched, so the very first
+    // fetch needs an explicit one-shot kick the cycle reset releases.
+    assign w_fetch_start = !r_booted || (r_retire && !w_stack_start) || w_stack_done;
+    assign w_fetch_pulse = w_fc_valid;
+
+    always_ff @(posedge i_clk or negedge i_rst_n) begin : RETIRE_PULSE
+        if (!i_rst_n) r_retire <= 1'b0;
+        else          r_retire <= w_fetch_pulse;
+    end : RETIRE_PULSE
+
+    always_ff @(posedge i_clk or negedge i_rst_n) begin : BOOT_PULSE
+        if (!i_rst_n) r_booted <= 1'b0;
+        else          r_booted <= 1'b1;
+    end : BOOT_PULSE
 
     always_ff @(posedge i_clk or negedge i_rst_n) begin : STACK_OP
         if (!i_rst_n) begin
@@ -418,134 +464,119 @@ module mot_68000
         end
     end : STACK_OP
 
-    always_ff @(posedge i_clk or negedge i_rst_n) begin : BRANCH_PENDING
-        if (!i_rst_n) begin
-            r_branch_pending <= 1'b0;
-            r_branch_target  <= 32'd0;
-        end else begin
-            if (w_fetch_pulse && r_branch_pending) begin
-                r_branch_pending <= 1'b0;
-            end
-            if (w_exec_branch_b || w_exec_jmp || w_exec_dbcc_branch) begin
-                r_branch_pending <= 1'b1;
-                r_branch_target  <= w_exec_jmp ? w_ea_addr : w_branch_target;
-            end
-        end
-    end : BRANCH_PENDING
-
     // Gate 4's first executable instruction: MOVEQ #<data>,Dn. The decoder holds
     // the opcode captured by the preceding fetch, so retire it on the next fetch
     // input's rising edge. w_fetch_latched makes this a one-shot for held inputs.
-    assign w_exec_moveq  = i_fetch_en && !w_fetch_latched && w_dec_is_moveq;
-    assign w_exec_swap   = i_fetch_en && !w_fetch_latched && w_dec_is_swap;
-    assign w_exec_addq_d = i_fetch_en && !w_fetch_latched && w_dec_is_addq &&
+    assign w_exec_moveq  = r_retire && w_dec_is_moveq;
+    assign w_exec_swap   = r_retire && w_dec_is_swap;
+    assign w_exec_addq_d = r_retire && w_dec_is_addq &&
                            (w_dec_ea_mode == 3'b000);
-    assign w_exec_subq_d = i_fetch_en && !w_fetch_latched && w_dec_is_subq &&
+    assign w_exec_subq_d = r_retire && w_dec_is_subq &&
                            (w_dec_ea_mode == 3'b000);
 
     // ADDQ/SUBQ on an address register ignore the size field, update the whole An, and
     // leave the CCR alone. Byte is not a legal size for the An form.
-    assign w_exec_addq_a = i_fetch_en && !w_fetch_latched && w_dec_is_addq &&
+    assign w_exec_addq_a = r_retire && w_dec_is_addq &&
                            (w_dec_ea_mode == 3'b001) && (w_dec_opmode[1:0] != 2'b00);
-    assign w_exec_subq_a = i_fetch_en && !w_fetch_latched && w_dec_is_subq &&
+    assign w_exec_subq_a = r_retire && w_dec_is_subq &&
                            (w_dec_ea_mode == 3'b001) && (w_dec_opmode[1:0] != 2'b00);
 
     // ADD/SUB/AND/OR/CMP in their <ea>,Dn direction with a Dn source. The decoder has
     // already carved the opmode[2]=1 Dn/An-direct slots out of these (they are
     // ADDX/SUBX/ABCD/SBCD/EXG), so direction 0 is the only register-direct form.
-    assign w_exec_alu_dn = i_fetch_en && !w_fetch_latched && (w_dec_ea_mode == 3'b000) &&
+    assign w_exec_alu_dn = r_retire && (w_dec_ea_mode == 3'b000) &&
                            !w_dec_opmode[2] &&
                            (w_dec_is_add || w_dec_is_sub || w_dec_is_and ||
                             w_dec_is_or  || w_dec_is_cmp);
 
     // EOR only exists as Dn,<ea>, so its register-direct form writes the EA register.
-    assign w_exec_eor_dn = i_fetch_en && !w_fetch_latched && w_dec_is_eor &&
+    assign w_exec_eor_dn = r_retire && w_dec_is_eor &&
                            (w_dec_ea_mode == 3'b000);
 
     // ADDA/SUBA/CMPA take either register file as the source and always work on the
     // whole An, so opmode[2] selects only how wide the source is before extension.
-    assign w_exec_alu_an = i_fetch_en && !w_fetch_latched && (w_dec_ea_mode <= 3'b001) &&
+    assign w_exec_alu_an = r_retire && (w_dec_ea_mode <= 3'b001) &&
                            (w_dec_is_adda || w_dec_is_suba || w_dec_is_cmpa);
 
     // ADDX/SUBX select their operand pair with the R/M bit in ea_mode[0]: 0 is the Dy,Dx
     // register form retired here, 1 is the -(Ay),-(Ax) memory form that needs the bus.
-    assign w_exec_addx_d = i_fetch_en && !w_fetch_latched && w_dec_is_addx &&
+    assign w_exec_addx_d = r_retire && w_dec_is_addx &&
                            (w_dec_ea_mode == 3'b000);
-    assign w_exec_subx_d = i_fetch_en && !w_fetch_latched && w_dec_is_subx &&
+    assign w_exec_subx_d = r_retire && w_dec_is_subx &&
                            (w_dec_ea_mode == 3'b000);
-    assign w_exec_negx_d = i_fetch_en && !w_fetch_latched && w_dec_is_negx &&
+    assign w_exec_negx_d = r_retire && w_dec_is_negx &&
                            (w_dec_ea_mode == 3'b000);
 
     // EXT is always Dn-direct; opmode[0] picks byte->word or word->long.
-    assign w_exec_ext_d = i_fetch_en && !w_fetch_latched && w_dec_is_ext;
+    assign w_exec_ext_d = r_retire && w_dec_is_ext;
 
     // Register-form shifts/rotates operate on Dn; the memory form waits for the bus.
-    assign w_exec_shift_d = i_fetch_en && !w_fetch_latched && !w_dec_shift_mem &&
+    assign w_exec_shift_d = r_retire && !w_dec_shift_mem &&
                             (w_dec_is_as || w_dec_is_ls || w_dec_is_rox || w_dec_is_ro);
-    assign w_exec_bit_d   = i_fetch_en && !w_fetch_latched && (w_dec_ea_mode == 3'b000) &&
+    assign w_exec_bit_d   = r_retire && (w_dec_ea_mode == 3'b000) &&
                             (w_dec_is_btst || w_dec_is_bchg || w_dec_is_bclr || w_dec_is_bset);
-    assign w_exec_scc_d   = i_fetch_en && !w_fetch_latched && w_dec_is_scc &&
+    assign w_exec_scc_d   = r_retire && w_dec_is_scc &&
                             (w_dec_ea_mode == 3'b000);
 
     // TAS is a byte read-modify-write; only the Dn form retires without the bus.
-    assign w_exec_tas_d   = i_fetch_en && !w_fetch_latched && w_dec_is_tas &&
+    assign w_exec_tas_d   = r_retire && w_dec_is_tas &&
                             (w_dec_ea_mode == 3'b000);
 
-    // BRA/Bcc retires without stack cycles; word displacements arrive through i_ext1.
-    assign w_exec_branch_b = i_fetch_en && !w_fetch_latched && !w_branch_illegal &&
+    // BRA/Bcc retires without stack cycles; word displacements arrive through w_fc_ext1.
+    assign w_exec_branch_b = r_retire && !w_branch_illegal &&
                              (w_dec_is_bra || (w_dec_is_bcc && w_cond_true));
-    assign w_exec_bsr      = i_fetch_en && !w_fetch_latched && w_dec_is_bsr &&
+    assign w_exec_bsr      = r_retire && w_dec_is_bsr &&
                              !w_branch_illegal && !w_stack_busy;
-    assign w_exec_jsr      = i_fetch_en && !w_fetch_latched && w_dec_is_jsr &&
+    assign w_exec_jsr      = r_retire && w_dec_is_jsr &&
                              w_ea_is_memory && !w_ea_predec && !w_ea_postinc &&
                              !w_ea_illegal && !w_stack_busy;
-    assign w_exec_rts      = i_fetch_en && !w_fetch_latched && w_dec_is_rts && !w_stack_busy;
-    assign w_exec_rtr      = i_fetch_en && !w_fetch_latched && w_dec_is_rtr && !w_stack_busy;
+    assign w_exec_rts      = r_retire && w_dec_is_rts && !w_stack_busy;
+    assign w_exec_rtr      = r_retire && w_dec_is_rtr && !w_stack_busy;
     assign w_stack_start   = w_exec_bsr || w_exec_jsr || w_exec_rts || w_exec_rtr;
     assign w_stack_op      = (w_exec_rts) ? 2'b01 : (w_exec_rtr) ? 2'b10 : 2'b00;
     assign w_stack_restore_ccr = w_stack_done && r_stack_is_rtr;
-    assign w_exec_jmp      = i_fetch_en && !w_fetch_latched && w_dec_is_jmp &&
+    assign w_exec_jmp      = r_retire && w_dec_is_jmp &&
                              w_ea_is_memory && !w_ea_predec && !w_ea_postinc && !w_ea_illegal;
-    assign w_exec_dbcc     = i_fetch_en && !w_fetch_latched && w_dec_is_dbcc;
+    assign w_exec_dbcc     = r_retire && w_dec_is_dbcc;
     assign w_exec_dbcc_decrement = w_exec_dbcc && !w_cond_true;
     assign w_exec_dbcc_branch    = w_exec_dbcc_decrement && (w_dbcc_next_word != 16'hFFFF);
 
     assign w_ext_value = w_dec_opmode[0] ? {{16{w_sel_d_ea[15]}}, w_sel_d_ea[15:0]}
                                          : {{24{w_sel_d_ea[ 7]}}, w_sel_d_ea[ 7:0]};
-    assign w_exec_clr_d  = i_fetch_en && !w_fetch_latched && w_dec_is_clr &&
+    assign w_exec_clr_d  = r_retire && w_dec_is_clr &&
                            (w_dec_ea_mode == 3'b000);
-    assign w_exec_neg_d  = i_fetch_en && !w_fetch_latched && w_dec_is_neg &&
+    assign w_exec_neg_d  = r_retire && w_dec_is_neg &&
                            (w_dec_ea_mode == 3'b000);
-    assign w_exec_not_d  = i_fetch_en && !w_fetch_latched && w_dec_is_not &&
+    assign w_exec_not_d  = r_retire && w_dec_is_not &&
                            (w_dec_ea_mode == 3'b000);
-    assign w_exec_tst_d  = i_fetch_en && !w_fetch_latched && w_dec_is_tst &&
+    assign w_exec_tst_d  = r_retire && w_dec_is_tst &&
                            (w_dec_ea_mode == 3'b000);
 
     // Register-direct MOVE/MOVEA: both source and destination EA modes are register-direct.
     // Source EA: i_ea_mode must be 000 (Dn) or 001 (An)
     // Destination EA: i_move_dest_mode must be 000 (Dn) or 001 (An)
-    assign w_exec_move_reg   = i_fetch_en && !w_fetch_latched && w_dec_is_move &&
+    assign w_exec_move_reg   = r_retire && w_dec_is_move &&
                                 (w_dec_ea_mode <= 3'b001) && (w_dec_move_dest_mode <= 3'b001);
-    assign w_exec_movea_reg  = i_fetch_en && !w_fetch_latched && w_dec_is_movea &&
+    assign w_exec_movea_reg  = r_retire && w_dec_is_movea &&
                                 (w_dec_ea_mode <= 3'b001) && (w_dec_move_dest_mode <= 3'b001);
 
     // EXG is always register-direct, so every form retires at the fetch boundary.
-    assign w_exec_exg = i_fetch_en && !w_fetch_latched &&
+    assign w_exec_exg = r_retire &&
                         (w_dec_is_exg_dd || w_dec_is_exg_aa || w_dec_is_exg_da);
 
     // MOVE SR,<ea> / MOVE <ea>,CCR / MOVE <ea>,SR only retire here for the Dn-direct EA;
     // the memory-referencing forms wait on the sequencer and bus (Gate 9).
-    assign w_exec_move_from_sr = i_fetch_en && !w_fetch_latched && w_dec_is_move_from_sr &&
+    assign w_exec_move_from_sr = r_retire && w_dec_is_move_from_sr &&
                                  (w_dec_ea_mode == 3'b000);
-    assign w_exec_move_to_ccr  = i_fetch_en && !w_fetch_latched && w_dec_is_move_to_ccr &&
+    assign w_exec_move_to_ccr  = r_retire && w_dec_is_move_to_ccr &&
                                  (w_dec_ea_mode == 3'b000);
 
     // Privileged forms are suppressed outside supervisor state; the privilege-violation
     // trap that a real 68000 raises instead arrives with the exception unit (Gate 11).
-    assign w_exec_move_to_sr = i_fetch_en && !w_fetch_latched && w_dec_is_move_to_sr &&
+    assign w_exec_move_to_sr = r_retire && w_dec_is_move_to_sr &&
                                (w_dec_ea_mode == 3'b000) && w_sr_s;
-    assign w_exec_move_usp   = i_fetch_en && !w_fetch_latched && w_dec_is_move_usp && w_sr_s;
-    assign w_exec_lea        = i_fetch_en && !w_fetch_latched && w_dec_is_lea &&
+    assign w_exec_move_usp   = r_retire && w_dec_is_move_usp && w_sr_s;
+    assign w_exec_lea        = r_retire && w_dec_is_lea &&
                                w_ea_is_memory && !w_ea_predec && !w_ea_postinc && !w_ea_illegal;
 
     assign w_moveq_value = {{24{w_dec_moveq_data[7]}}, w_dec_moveq_data};
@@ -574,10 +605,10 @@ module mot_68000
         end
     end : MOVE_DATA_MUX
 
-    assign w_move_reg_wdata = (w_dec_move_size == 2'b00) ? {w_sel_d_reg9[31:8], w_move_data[7:0]}
+    assign w_move_reg_wdat = (w_dec_move_size == 2'b00) ? {w_sel_d_reg9[31:8], w_move_data[7:0]}
                             : (w_dec_move_size == 2'b01) ? {w_sel_d_reg9[31:16], w_move_data[15:0]}
                                                           : w_move_data;
-    assign w_movea_wdata    = (w_dec_move_size == 2'b01) ? {{16{w_move_data[15]}}, w_move_data[15:0]}
+    assign w_movea_wdat    = (w_dec_move_size == 2'b01) ? {{16{w_move_data[15]}}, w_move_data[15:0]}
                                                           : w_move_data;
 
     assign w_alu_an_src = w_dec_opmode[2]
@@ -666,7 +697,7 @@ module mot_68000
         end
     end : ALU_CONTROL
 
-    assign w_alu_wdata = (w_alu_size == 2'b00) ? {w_alu_a[31:8], w_alu_result[7:0]}
+    assign w_alu_wdat = (w_alu_size == 2'b00) ? {w_alu_a[31:8], w_alu_result[7:0]}
                        : (w_alu_size == 2'b01) ? {w_alu_a[31:16], w_alu_result[15:0]}
                                                  : w_alu_result;
 
@@ -675,18 +706,18 @@ module mot_68000
                          : w_dec_is_ro  ? 2'b11 : 2'b00;
     assign w_shift_count = w_dec_shift_ir ? w_sel_d_reg9[5:0]
                          : (w_dec_reg9 == 3'b000) ? 6'd8 : {3'b000, w_dec_reg9};
-    assign w_shift_wdata = (w_dec_opmode[1:0] == 2'b00) ? {w_sel_d_ea[31:8], w_shift_result[7:0]}
+    assign w_shift_wdat = (w_dec_opmode[1:0] == 2'b00) ? {w_sel_d_ea[31:8], w_shift_result[7:0]}
                          : (w_dec_opmode[1:0] == 2'b01) ? {w_sel_d_ea[31:16], w_shift_result[15:0]}
                                                            : w_shift_result;
     assign w_bit_op      = w_dec_is_tas  ? 3'b100
                          : w_dec_is_bchg ? 3'b001
                          : w_dec_is_bclr ? 3'b010
                          : w_dec_is_bset ? 3'b011 : 3'b000;
-    assign w_bit_num     = w_dec_bit_dynamic ? w_sel_d_reg9[4:0] : i_ext1[4:0];
-    assign w_tas_wdata   = {w_sel_d_ea[31:8], w_bit_result[7:0]};
-    assign w_scc_wdata   = {w_sel_d_ea[31:8], {8{w_cond_true}}};
+    assign w_bit_num     = w_dec_bit_dynamic ? w_sel_d_reg9[4:0] : w_fc_ext1[4:0];
+    assign w_tas_wdat   = {w_sel_d_ea[31:8], w_bit_result[7:0]};
+    assign w_scc_wdat   = {w_sel_d_ea[31:8], {8{w_cond_true}}};
     assign w_dbcc_next_word = w_sel_d_ea[15:0] - 16'd1;
-    assign w_dbcc_wdata  = {w_sel_d_ea[31:16], w_dbcc_next_word};
+    assign w_dbcc_wdat  = {w_sel_d_ea[31:16], w_dbcc_next_word};
 
     // Rotates never touch X, and a zero count leaves it alone even for AS/LS/ROX, which
     // otherwise track C. Only the Dn-sourced count can be zero: the immediate form
@@ -698,82 +729,82 @@ module mot_68000
         w_rf_wr_a   = 7'h00;
         w_rf_wr_a7  = 1'b0;
         w_rf_wr_usp = 1'b0;
-        w_rf_wdata  = w_move_data;
+        w_rf_wdat  = w_move_data;
 
         if (w_stack_done) begin
             w_rf_wr_a7 = 1'b1;
-            w_rf_wdata = w_stack_sp;
+            w_rf_wdat = w_stack_sp;
         end
         else if (w_exec_moveq) begin
             w_rf_wr_d  = 8'b0000_0001 << w_dec_reg9;
         end
         else if (w_exec_swap) begin
             w_rf_wr_d  = 8'b0000_0001 << w_dec_ea_reg;
-            w_rf_wdata = w_move_swap_result;
+            w_rf_wdat = w_move_swap_result;
         end
         else if (w_exec_addq_d || w_exec_subq_d) begin
             w_rf_wr_d  = 8'b0000_0001 << w_dec_ea_reg;
-            w_rf_wdata = w_alu_wdata;
+            w_rf_wdat = w_alu_wdat;
         end
         else if (w_exec_clr_d || w_exec_neg_d || w_exec_not_d) begin
             w_rf_wr_d  = 8'b0000_0001 << w_dec_ea_reg;
-            w_rf_wdata = w_alu_wdata;
+            w_rf_wdat = w_alu_wdat;
         end
         else if (w_exec_addq_a || w_exec_subq_a) begin
-            w_rf_wdata = w_alu_wdata;
+            w_rf_wdat = w_alu_wdat;
             if (w_dec_ea_reg == 3'b111) w_rf_wr_a7 = 1'b1;
             else                        w_rf_wr_a  = 7'b000_0001 << w_dec_ea_reg;
         end
         else if (w_exec_alu_dn && w_alu_writes_reg) begin
             w_rf_wr_d  = 8'b0000_0001 << w_dec_reg9;
-            w_rf_wdata = w_alu_wdata;
+            w_rf_wdat = w_alu_wdat;
         end
         else if (w_exec_eor_dn) begin
             w_rf_wr_d  = 8'b0000_0001 << w_dec_ea_reg;
-            w_rf_wdata = w_alu_wdata;
+            w_rf_wdat = w_alu_wdat;
         end
         else if (w_exec_alu_an && w_alu_writes_reg) begin
-            w_rf_wdata = w_alu_wdata;
+            w_rf_wdat = w_alu_wdat;
             if (w_dec_reg9 == 3'b111) w_rf_wr_a7 = 1'b1;
             else                      w_rf_wr_a  = 7'b000_0001 << w_dec_reg9;
         end
         else if (w_exec_addx_d || w_exec_subx_d) begin
             w_rf_wr_d  = 8'b0000_0001 << w_dec_reg9;
-            w_rf_wdata = w_alu_wdata;
+            w_rf_wdat = w_alu_wdat;
         end
         else if (w_exec_negx_d || w_exec_ext_d) begin
             w_rf_wr_d  = 8'b0000_0001 << w_dec_ea_reg;
-            w_rf_wdata = w_alu_wdata;
+            w_rf_wdat = w_alu_wdat;
         end
         else if (w_exec_shift_d) begin
             w_rf_wr_d  = 8'b0000_0001 << w_dec_ea_reg;
-            w_rf_wdata = w_shift_wdata;
+            w_rf_wdat = w_shift_wdat;
         end
         else if (w_exec_bit_d && !w_dec_is_btst) begin
             w_rf_wr_d  = 8'b0000_0001 << w_dec_ea_reg;
-            w_rf_wdata = w_bit_result;
+            w_rf_wdat = w_bit_result;
         end
         else if (w_exec_tas_d) begin
             w_rf_wr_d  = 8'b0000_0001 << w_dec_ea_reg;
-            w_rf_wdata = w_tas_wdata;
+            w_rf_wdat = w_tas_wdat;
         end
         else if (w_exec_scc_d) begin
             w_rf_wr_d  = 8'b0000_0001 << w_dec_ea_reg;
-            w_rf_wdata = w_scc_wdata;
+            w_rf_wdat = w_scc_wdat;
         end
         else if (w_exec_dbcc_decrement) begin
             w_rf_wr_d  = 8'b0000_0001 << w_dec_ea_reg;
-            w_rf_wdata = w_dbcc_wdata;
+            w_rf_wdat = w_dbcc_wdat;
         end
         else if (w_exec_move_reg || w_exec_movea_reg) begin
-            w_rf_wdata = w_exec_movea_reg ? w_movea_wdata : w_move_reg_wdata;
+            w_rf_wdat = w_exec_movea_reg ? w_movea_wdat : w_move_reg_wdat;
             if      (w_dec_move_dest_mode == 3'b000) w_rf_wr_d  = 8'b0000_0001 << w_dec_move_dest_reg;
             else if (w_dec_move_dest_reg  == 3'b111) w_rf_wr_a7 = 1'b1;
             else                                     w_rf_wr_a  = 7'b000_0001 << w_dec_move_dest_reg;
         end
         else if (w_exec_exg) begin
             // Rx (opcode bits 11-9) receives Ry; port B handles the opposite direction.
-            w_rf_wdata = w_exg_ry;
+            w_rf_wdat = w_exg_ry;
             if (!w_dec_is_exg_aa)             w_rf_wr_d  = 8'b0000_0001 << w_dec_reg9;
             else if (w_dec_reg9 == 3'b111)    w_rf_wr_a7 = 1'b1;
             else                              w_rf_wr_a  = 7'b000_0001 << w_dec_reg9;
@@ -781,21 +812,21 @@ module mot_68000
         else if (w_exec_move_from_sr) begin
             // MOVE SR,Dn is a word operation: the upper half of Dn is left alone.
             w_rf_wr_d  = 8'b0000_0001 << w_dec_ea_reg;
-            w_rf_wdata = {w_sel_d_ea[31:16], w_sr};
+            w_rf_wdat = {w_sel_d_ea[31:16], w_sr};
         end
         else if (w_exec_move_usp) begin
             if (w_dec_ea_mode[0]) begin                 // opcode[3]=1: MOVE USP,An
-                w_rf_wdata = w_reg_usp;
+                w_rf_wdat = w_reg_usp;
                 if (w_dec_ea_reg == 3'b111) w_rf_wr_a7 = 1'b1;
                 else                        w_rf_wr_a  = 7'b000_0001 << w_dec_ea_reg;
             end
             else begin                                  // opcode[3]=0: MOVE An,USP
-                w_rf_wdata  = w_sel_a_ea;
+                w_rf_wdat  = w_sel_a_ea;
                 w_rf_wr_usp = 1'b1;
             end
         end
         else if (w_exec_lea) begin
-            w_rf_wdata = w_ea_addr;
+            w_rf_wdat = w_ea_adr;
             if (w_dec_reg9 == 3'b111) w_rf_wr_a7 = 1'b1;
             else                      w_rf_wr_a  = 7'b000_0001 << w_dec_reg9;
         end
@@ -805,7 +836,7 @@ module mot_68000
         w_rf_wr_d_b  = 8'h00;
         w_rf_wr_a_b  = 7'h00;
         w_rf_wr_a7_b = 1'b0;
-        w_rf_wdata_b = w_exg_rx;                        // Ry (opcode bits 2-0) receives Rx
+        w_rf_wdat_b = w_exg_rx;                        // Ry (opcode bits 2-0) receives Rx
 
         if (w_exec_exg) begin
             if      (w_dec_is_exg_dd)        w_rf_wr_d_b  = 8'b0000_0001 << w_dec_ea_reg;
@@ -827,34 +858,34 @@ module mot_68000
 
     always_comb begin : CCR_WDATA_MUX
         if (w_stack_restore_ccr)
-            w_ccr_wdata = w_stack_ccr;
+            w_ccr_wdat = w_stack_ccr;
         else if (w_exec_move_to_ccr)
-            w_ccr_wdata = w_sel_d_ea[7:0];
+            w_ccr_wdat = w_sel_d_ea[7:0];
         else if (w_exec_addq_d || w_exec_subq_d || w_exec_clr_d || w_exec_neg_d ||
                  w_exec_not_d  || w_exec_tst_d  || w_exec_alu_dn || w_exec_eor_dn ||
                  w_exec_alu_an || w_exec_addx_d || w_exec_subx_d || w_exec_negx_d ||
                  w_exec_ext_d)
             // ADDX/SUBX/NEGX only ever clear Z, so a zero result leaves a clear Z clear.
-            w_ccr_wdata = {3'b000, w_alu_affects_x ? w_alu_x : w_sr_x,
+            w_ccr_wdat = {3'b000, w_alu_affects_x ? w_alu_x : w_sr_x,
                            w_alu_n, w_alu_sticky_z ? (w_alu_z && w_sr_z) : w_alu_z,
                            w_alu_v, w_alu_c};
         else if (w_exec_shift_d)
-            w_ccr_wdata = {3'b000, w_shift_affects_x ? w_shift_x : w_sr_x,
+            w_ccr_wdat = {3'b000, w_shift_affects_x ? w_shift_x : w_sr_x,
                            w_shift_n, w_shift_z, w_shift_v, w_shift_c};
         else if (w_exec_bit_d)
-            w_ccr_wdata = {3'b000, w_sr_x, w_sr_n, w_bit_z, w_sr_v, w_sr_c};
+            w_ccr_wdat = {3'b000, w_sr_x, w_sr_n, w_bit_z, w_sr_v, w_sr_c};
         else if (w_exec_tas_d)
             // N/Z describe the byte as it was read, before the high bit is set.
-            w_ccr_wdata = {3'b000, w_sr_x, w_bit_n, w_bit_z, 1'b0, 1'b0};
+            w_ccr_wdat = {3'b000, w_sr_x, w_bit_n, w_bit_z, 1'b0, 1'b0};
         else if (w_exec_swap)
-            w_ccr_wdata = {3'b000, w_sr_x, w_move_swap_result[31],
+            w_ccr_wdat = {3'b000, w_sr_x, w_move_swap_result[31],
                            (w_move_swap_result == '0), w_move_v, w_move_c};
         else
-            w_ccr_wdata = {3'b000, w_sr_x, w_move_n, w_move_z, w_move_v, w_move_c};
+            w_ccr_wdat = {3'b000, w_sr_x, w_move_n, w_move_z, w_move_v, w_move_c};
     end : CCR_WDATA_MUX
 
     assign w_sr_load  = w_exec_move_to_sr;
-    assign w_sr_wdata = w_sel_d_ea[15:0];
+    assign w_sr_wdat = w_sel_d_ea[15:0];
 
     // TODO: replace these skeleton tie-offs once the datapath and control sub-modules
     //       drive the external bus. The values below hold the interface in its safe
@@ -864,7 +895,7 @@ module mot_68000
     assign o_uds_n    = w_bus_uds_n;
     assign o_lds_n    = w_bus_lds_n;
     assign o_adr      = w_bus_adr;
-    assign t_dat      = (!w_bus_as_n && !w_bus_rd_wr_n) ? w_bus_drive_data : {D{1'bz}};
+    assign t_dat      = (!w_bus_as_n && !w_bus_rd_wr_n) ? w_bus_drive_dat : {D{1'bz}};
     assign o_fc       = 3'b000;                 // Function code idle
     assign o_bg_n     = 1'b1;                   // No bus grant
     assign o_e        = 1'b0;                   // 6800 enable clock low
@@ -907,17 +938,16 @@ module mot_68000
                           w_dec_is_move, w_dec_is_movea,
                           w_dec_move_size, w_dec_is_moveq, w_dec_moveq_data, w_dec_illegal,
                           w_ea_is_dn_direct, w_ea_is_an_direct, w_ea_is_memory,
-                          w_ea_is_immediate, w_ea_addr, w_ea_predec, w_ea_postinc,
+                          w_ea_is_immediate, w_ea_adr, w_ea_predec, w_ea_postinc,
                           w_ea_adjust, w_ea_num_ext_words, w_ea_illegal,
-                          w_control_ext_words, w_control_instruction_words,
-                          w_control_length_illegal,
                           w_movem_active, w_movem_is_a, w_movem_reg_num,
                           w_move_n, w_move_z, w_move_v, w_move_c, w_move_swap_result,
                           w_alu_result, w_alu_n, w_alu_z, w_alu_v, w_alu_c, w_alu_x,
                           w_shift_result, w_shift_n, w_shift_z, w_shift_v, w_shift_c,
                           w_shift_x, w_bit_result, w_bit_n, w_bit_z, w_bit_v, w_bit_c,
                           w_cond_true, w_branch_target, w_branch_uses_ext_word,
-                          w_branch_illegal};
+                          w_branch_illegal, w_fc_busy, w_fc_opcode_valid, w_fc_err,
+                          w_fc_instruction_words, w_fc_length_illegal, w_fetch_bus_busy};
 
     //-----------------------------------------------------------------------------------
     // Module instances
@@ -933,22 +963,22 @@ module mot_68000
     u_bus_arbiter
     (   .i_clk               ( i_clk                 ),
         .i_rst_n             ( i_rst_n               ),
-        .i_fetch_req        ( 1'b0                  ),
-        .i_fetch_write      ( 1'b0                  ),
-        .i_fetch_addr       ( '0                    ),
-        .i_fetch_wdata      ( '0                    ),
-        .o_fetch_busy       (                       ),
-        .o_fetch_done       (                       ),
-        .o_fetch_error      (                       ),
-        .o_fetch_rdata      (                       ),
-        .i_stack_req        ( w_bus_req             ),
-        .i_stack_write      ( w_bus_write           ),
-        .i_stack_addr       ( w_bus_addr            ),
-        .i_stack_wdata      ( w_bus_wdata           ),
+        .i_fetch_req        ( w_fetch_bus_req       ),
+        .i_fetch_wr         ( 1'b0                  ),
+        .i_fetch_adr        ( w_fetch_bus_adr      ),
+        .i_fetch_wdat       ( '0                    ),
+        .o_fetch_busy       ( w_fetch_bus_busy      ),
+        .o_fetch_done       ( w_fetch_bus_done      ),
+        .o_fetch_err        ( w_fetch_bus_err       ),
+        .o_fetch_rdat       ( w_fetch_bus_rdat      ),
+        .i_stack_req        ( w_stack_req             ),
+        .i_stack_wr         ( w_stack_wr           ),
+        .i_stack_adr        ( w_stack_adr            ),
+        .i_stack_wdat       ( w_stack_wdat           ),
         .o_stack_busy       ( w_stack_bus_busy      ),
         .o_stack_done       ( w_stack_bus_done      ),
-        .o_stack_error      ( w_stack_bus_error     ),
-        .o_stack_rdata      ( w_stack_bus_rdata     ),
+        .o_stack_err        ( w_stack_bus_err     ),
+        .o_stack_rdat       ( w_stack_bus_rdat     ),
         .i_dtack_n          ( i_dtack_n              ),
         .i_berr_n           ( i_berr_n               ),
         .t_dat              ( t_dat                  ),
@@ -957,7 +987,29 @@ module mot_68000
         .o_uds_n            ( w_bus_uds_n            ),
         .o_lds_n            ( w_bus_lds_n            ),
         .o_adr              ( w_bus_adr              ),
-        .o_wdata            ( w_bus_drive_data       ));
+        .o_wdat             ( w_bus_drive_dat       ));
+
+    mot_68000_fetch_controller
+    u_fetch_controller
+    (   .i_clk               ( i_clk                   ),
+        .i_rst_n             ( i_rst_n                 ),
+        .i_start             ( w_fetch_start           ),
+        .i_pc                ( w_pc_wdat              ),
+        .o_bus_req           ( w_fetch_bus_req         ),
+        .o_bus_adr          ( w_fetch_bus_adr        ),
+        .i_bus_done          ( w_fetch_bus_done        ),
+        .i_bus_err           ( w_fetch_bus_err         ),
+        .i_bus_rdat          ( w_fetch_bus_rdat        ),
+        .o_busy              ( w_fc_busy               ),
+        .o_valid             ( w_fc_valid              ),
+        .o_opcode_valid      ( w_fc_opcode_valid       ),
+        .o_err               ( w_fc_err                ),
+        .o_opcode            ( w_fc_opcode             ),
+        .o_ext1              ( w_fc_ext1               ),
+        .o_ext2              ( w_fc_ext2               ),
+        .o_instruction_words ( w_fc_instruction_words  ),
+        .o_next_pc           ( w_fc_next_pc            ),
+        .o_length_illegal    ( w_fc_length_illegal     ));
 
     mot_68000_stack_unit
     u_stack_unit
@@ -966,21 +1018,19 @@ module mot_68000
         .i_start             ( w_stack_start         ),
         .i_op                ( w_stack_op            ),
         .i_sp                ( w_reg_a7              ),
-        .i_return_pc         ( w_pc + 32'd2 +
-                               (w_dec_is_jsr ? {29'd0, w_control_ext_words, 1'b0} :
-                    w_branch_uses_ext_word ? 32'd2 : 32'd0) ),
-        .i_target_pc         ( w_exec_jsr ? w_ea_addr : w_branch_target ),
-        .o_bus_req           ( w_bus_req             ),
-        .o_bus_write         ( w_bus_write           ),
-        .o_bus_addr          ( w_bus_addr            ),
-        .o_bus_wdata         ( w_bus_wdata           ),
+        .i_return_pc         ( w_fc_next_pc          ),
+        .i_target_pc         ( w_exec_jsr ? w_ea_adr : w_branch_target ),
+        .o_bus_req           ( w_stack_req             ),
+        .o_bus_wr         ( w_stack_wr           ),
+        .o_bus_adr          ( w_stack_adr            ),
+        .o_bus_wdat         ( w_stack_wdat           ),
         .i_bus_busy          ( w_stack_bus_busy      ),
         .i_bus_done          ( w_stack_bus_done      ),
-        .i_bus_error         ( w_stack_bus_error     ),
-        .i_bus_rdata         ( w_stack_bus_rdata     ),
+        .i_bus_err         ( w_stack_bus_err     ),
+        .i_bus_rdat         ( w_stack_bus_rdat     ),
         .o_busy              ( w_stack_busy          ),
         .o_done              ( w_stack_done          ),
-        .o_error             ( w_stack_error         ),
+        .o_err             ( w_stack_err         ),
         .o_sp                ( w_stack_sp            ),
         .o_pc                ( w_stack_pc            ),
         .o_ccr               ( w_stack_ccr            ));
@@ -1008,14 +1058,14 @@ module mot_68000
         .i_wr_a7            ( w_rf_wr_a7            ), // [I][1]  Banked A7 write-enable
         .i_wr_usp           ( w_rf_wr_usp            ), // [I][1]  Direct USP write-enable
         .i_wr_ssp           ( 1'b0                   ), // [I][1]  Direct SSP write-enable
-        .i_wdata            ( w_rf_wdata              ), // [I][32] Port-A writeback
+        .i_wdat            ( w_rf_wdat              ), // [I][32] Port-A writeback
         //----------------------------------------------//-------------------------------
         // Write port B (EXG register exchange)         // Size & Descriptions
         //----------------------------------------------//-------------------------------
         .i_wr_d_b           ( w_rf_wr_d_b            ), // [I][8]  D0-D7 write-enable
         .i_wr_a_b           ( w_rf_wr_a_b            ), // [I][7]  A0-A6 write-enable
         .i_wr_a7_b          ( w_rf_wr_a7_b           ), // [I][1]  Banked A7 write-enable
-        .i_wdata_b          ( w_rf_wdata_b           ), // [I][32] Port-B writeback
+        .i_wdat_b          ( w_rf_wdat_b           ), // [I][32] Port-B writeback
         //----------------------------------------------//-------------------------------
         // Read ports                                   // Size & Descriptions
         //----------------------------------------------//-------------------------------
@@ -1037,10 +1087,10 @@ module mot_68000
         .i_clk              ( i_clk                  ), // [I][1]  System clock
         .i_rst_n             ( i_rst_n                 ), // [I][1]  Active-low sync reset
         //----------------------------------------------//-------------------------------
-        // Load port (tied off: no fetch front end yet) // Size & Descriptions
+        // Load port (retire/stack-completion PC write) // Size & Descriptions
         //----------------------------------------------//-------------------------------
         .i_wr               ( w_pc_write             ), // [I][1]  Fetch or completed control transfer
-        .i_wdata            ( w_pc_wdata             ), // [I][32] PC after fetch/branch
+        .i_wdat            ( w_pc_wdat             ), // [I][32] PC after fetch/branch
         //----------------------------------------------//-------------------------------
         // Outputs                                      // Size & Descriptions
         //----------------------------------------------//-------------------------------
@@ -1061,9 +1111,9 @@ module mot_68000
         // Write ports (Gate 4 data movement)           // Size & Descriptions
         //----------------------------------------------//-------------------------------
         .i_wr_sr            ( w_sr_load              ), // [ 1] Load whole SR
-        .i_sr_wdata         ( w_sr_wdata             ), // [16] Whole-SR load value
+        .i_sr_wdat         ( w_sr_wdat             ), // [16] Whole-SR load value
         .i_wr_ccr           ( w_ccr_load             ), // [ 1] Load CCR byte only
-        .i_ccr_wdata        ( w_ccr_wdata             ), // [ 8] CCR-byte load value
+        .i_ccr_wdat        ( w_ccr_wdat             ), // [ 8] CCR-byte load value
         //----------------------------------------------//-------------------------------
         // Outputs                                      // Size & Descriptions
         //----------------------------------------------//-------------------------------
@@ -1086,10 +1136,10 @@ module mot_68000
         .i_clk              ( i_clk                  ), // [ 1] System clock
         .i_rst_n            ( i_rst_n                ), // [ 1] Active-low sync reset
         //----------------------------------------------//-------------------------------
-        // Load port (tied off: no fetch sequencer yet) // Size & Descriptions
+        // Load port (fetch-controller commit pulse)    // Size & Descriptions
         //----------------------------------------------//-------------------------------
         .i_wr               ( w_fetch_pulse          ), // [ 1] Load on one-shot fetch pulse
-        .i_data             ( i_fetch_word           ), // [16] Fetched operation word
+        .i_data             ( w_fc_opcode            ), // [16] Fetched operation word
         //----------------------------------------------//-------------------------------
         // Outputs                                      // Size & Descriptions
         //----------------------------------------------//-------------------------------
@@ -1242,21 +1292,6 @@ module mot_68000
         //----------------------------------------------//-------------------------------
         .o_illegal          ( w_dec_illegal          ));// [1] Architecturally undefined
 
-    mot_68000_control_length_unit
-    u_control_length
-    (   .i_opcode          ( w_ir_opcode                 ),
-        .i_is_bra          ( w_dec_is_bra                ),
-        .i_is_bsr          ( w_dec_is_bsr                ),
-        .i_is_bcc          ( w_dec_is_bcc                ),
-        .i_is_dbcc         ( w_dec_is_dbcc               ),
-        .i_is_jmp          ( w_dec_is_jmp                ),
-        .i_is_jsr          ( w_dec_is_jsr                ),
-        .i_branch_illegal  ( w_branch_illegal            ),
-        .i_ea_ext_words    ( w_ea_num_ext_words          ),
-        .o_ext_words       ( w_control_ext_words         ),
-        .o_instruction_words ( w_control_instruction_words ),
-        .o_illegal         ( w_control_length_illegal    ));
-
     mot_68000_ea_unit
     #(  //----------------------------------------------//-------------------------------
         // Parameters                                   // Descriptions
@@ -1277,12 +1312,12 @@ module mot_68000
         .i_reg_d            ( w_reg_d                ), // [32] D0-D7
         .i_reg_a            ( w_reg_a                ), // [32] A0-A6
         .i_a7               ( w_reg_a7               ), // [32] Banked A7
-        .i_pc               ( w_pc                   ), // [32] PC of first extension word
+        .i_pc               ( w_fc_next_pc           ), // [32] PC of first extension word
         //----------------------------------------------//-------------------------------
         // Extension words (from fetch sequencer)       // Size & Descriptions
         //----------------------------------------------//-------------------------------
-        .i_ext1             ( i_ext1                 ), // [16] First extension word
-        .i_ext2             ( i_ext2                 ), // [16] Second extension word
+        .i_ext1             ( w_fc_ext1                 ), // [16] First extension word
+        .i_ext2             ( w_fc_ext2                 ), // [16] Second extension word
         //----------------------------------------------//-------------------------------
         // Operand location                             // Size & Descriptions
         //----------------------------------------------//-------------------------------
@@ -1293,7 +1328,7 @@ module mot_68000
         //----------------------------------------------//-------------------------------
         // Memory effective address                     // Size & Descriptions
         //----------------------------------------------//-------------------------------
-        .o_ea               ( w_ea_addr              ), // [32] Computed effective address
+        .o_ea               ( w_ea_adr              ), // [32] Computed effective address
         //----------------------------------------------//-------------------------------
         // Autoincrement/decrement                      // Size & Descriptions
         //----------------------------------------------//-------------------------------
@@ -1436,9 +1471,9 @@ module mot_68000
     (   //----------------------------------------------//-------------------------------
         // Inputs                                       // Size & Descriptions
         //----------------------------------------------//-------------------------------
-        .i_base_pc          ( w_pc                   ), // [32] Address after the opcode
+        .i_base_pc          ( w_branch_base_pc       ), // [32] Address after the opcode
         .i_disp8            ( w_dec_disp8            ), // [8]  Bcc/BRA/BSR displacement
-        .i_ext_disp16       ( i_ext1                 ), // [16] Word displacement extension
+        .i_ext_disp16       ( w_fc_ext1                 ), // [16] Word displacement extension
         .i_is_branch        ( w_dec_is_bra || w_dec_is_bsr || w_dec_is_bcc ), // [1] Branch family
         .i_is_dbcc          ( w_dec_is_dbcc          ), // [1]  DBcc selects word-only form
         //----------------------------------------------//-------------------------------

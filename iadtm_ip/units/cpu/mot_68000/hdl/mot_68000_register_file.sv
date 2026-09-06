@@ -14,6 +14,47 @@
 //      inactive stack pointer directly for MOVE USP and exception-entry stacking.
 //
 //  Date:        2026-08-29
+//
+//
+//  31                16 15     8 7      0
+// ┌────────────────────┬────────┬────────┐
+// │                    │        │        │ D0
+// ├────────────────────┼────────┼────────┤
+// │                    │        │        │ D1
+// ├────────────────────┼────────┼────────┤
+// │                    │        │        │ D2
+// ├────────────────────┼────────┼────────┤
+// │                    │        │        │ D3 
+// ├────────────────────┼────────┼────────┤       Data
+// │                    │        │        │ D4  Registers
+// ├────────────────────┼────────┼────────┤
+// │                    │        │        │ D5
+// ├────────────────────┼────────┼────────┤
+// │                    │        │        │ D6
+// ├────────────────────┼────────┼────────┤
+// │                    │        │        │ D7
+// └────────────────────┴────────┴────────┘
+//
+//  31                16 15              0
+// ┌────────────────────┬────────────────┐
+// │                    │                │ A0
+// ├────────────────────┼────────────────┤
+// │                    │                │ A1
+// ├────────────────────┼────────────────┤
+// │                    │                │ A2
+// ├────────────────────┼────────────────┤
+// │                    │                │ A3    Address
+// ├────────────────────┼────────────────┤      Registers
+// │                    │                │ A4
+// ├────────────────────┼────────────────┤
+// │                    │                │ A5
+// ├────────────────────┼────────────────┤
+// │                    │                │ A6
+// └────────────────────┴────────────────┘
+//
+//
+//
+//┌┐─│└┘├┤┬┴┼
 //---------------------------------------------------------------------------------------
 `default_nettype none
 module mot_68000_register_file
@@ -38,14 +79,14 @@ module mot_68000_register_file
     input  wire          i_wr_a7,                // Write banked A7 (routed to USP or SSP by i_s)
     input  wire          i_wr_usp,               // Direct USP write (bypasses S banking)
     input  wire          i_wr_ssp,               // Direct SSP write (bypasses S banking)
-    input  wire  [D-1:0] i_wdata,                // Port-A write data (one target per cycle)
+    input  wire  [D-1:0] i_wdat,                // Port-A write data (one target per cycle)
     //------------------------------------------//---------------------------------------
     // Write port B (EXG register exchange)     // Descriptions
     //------------------------------------------//---------------------------------------
     input  wire  [  7:0] i_wr_d_b,               // One-hot write-enable, D0-D7
     input  wire  [  6:0] i_wr_a_b,               // One-hot write-enable, A0-A6
     input  wire          i_wr_a7_b,              // Write banked A7 (routed to USP or SSP by i_s)
-    input  wire  [D-1:0] i_wdata_b,              // Port-B write data (one target per cycle)
+    input  wire  [D-1:0] i_wdat_b,              // Port-B write data (one target per cycle)
     //------------------------------------------//---------------------------------------
     // Read ports (continuous)                  // Descriptions
     //------------------------------------------//---------------------------------------
@@ -70,8 +111,8 @@ module mot_68000_register_file
         end
         else begin
             for (int i = 0; i < 8; i++) begin
-                if      (i_wr_d_b[i]) o_d[i] <= i_wdata_b;
-                else if (i_wr_d  [i]) o_d[i] <= i_wdata;
+                if      (i_wr_d_b[i]) o_d[i] <= i_wdat_b;
+                else if (i_wr_d  [i]) o_d[i] <= i_wdat;
             end
         end
     end : D_REGS
@@ -82,8 +123,8 @@ module mot_68000_register_file
         end
         else begin
             for (int i = 0; i < 7; i++) begin
-                if      (i_wr_a_b[i]) o_a[i] <= i_wdata_b;
-                else if (i_wr_a  [i]) o_a[i] <= i_wdata;
+                if      (i_wr_a_b[i]) o_a[i] <= i_wdat_b;
+                else if (i_wr_a  [i]) o_a[i] <= i_wdat;
             end
         end
     end : A_REGS
@@ -97,13 +138,13 @@ module mot_68000_register_file
             o_ssp <= '0;
         end
         else begin
-            if      (i_wr_a7_b && !i_s) o_usp <= i_wdata_b;
-            else if (i_wr_usp)          o_usp <= i_wdata;
-            else if (i_wr_a7   && !i_s) o_usp <= i_wdata;
+            if      (i_wr_a7_b && !i_s) o_usp <= i_wdat_b;
+            else if (i_wr_usp)          o_usp <= i_wdat;
+            else if (i_wr_a7   && !i_s) o_usp <= i_wdat;
 
-            if      (i_wr_a7_b && i_s)  o_ssp <= i_wdata_b;
-            else if (i_wr_ssp)          o_ssp <= i_wdata;
-            else if (i_wr_a7   && i_s)  o_ssp <= i_wdata;
+            if      (i_wr_a7_b && i_s)  o_ssp <= i_wdat_b;
+            else if (i_wr_ssp)          o_ssp <= i_wdat;
+            else if (i_wr_a7   && i_s)  o_ssp <= i_wdat;
         end
     end : SP_BANK
 

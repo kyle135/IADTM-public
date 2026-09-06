@@ -5,13 +5,17 @@
 //  File:        mot_68000_fetch_controller.sv
 //  Module:      mot_68000_fetch_controller
 //  Description:
-//      Gate 7 fetch-controller boundary. It couples the opcode-first fetch sequencer to
-//      the decoder-provided instruction-family flags and EA extension count. Once the
-//      opcode bus read completes, the control-length unit supplies the extension count
-//      on the next clock phase; the fetch sequencer then completes the prefix and reports
-//      the captured opcode, extension words, instruction length, and next PC.
+//      Gate 7 fetch-controller boundary. It is a self-contained bus-backed fetch engine:
+//      once the opcode-first read completes, an internal peek decode of that raw opcode
+//      (instruction family, EA mode/register, and the 0xFF long-branch check) feeds the
+//      control-length unit so the fetch sequencer knows how many extension words to read,
+//      all before the opcode is ever committed to a caller-visible instruction register.
+//      The peek EA-extension-word lookup only needs the mode/register fields (the base
+//      68000 has no variable-format extension words), so it is safe to run before any
+//      extension word exists. Once the full prefix is read, it is committed atomically
+//      and reported as opcode, extension words, instruction length, and next PC.
 //
-//  Date:        2026-09-03
+//  Date:        2026-09-06
 //---------------------------------------------------------------------------------------
 `default_nettype none
 module mot_68000_fetch_controller
@@ -20,24 +24,15 @@ module mot_68000_fetch_controller
     input  wire        i_rst_n,
     input  wire        i_start,
     input  wire [31:0] i_pc,
-    input  wire [15:0] i_decoder_opcode,
-    input  wire        i_is_bra,
-    input  wire        i_is_bsr,
-    input  wire        i_is_bcc,
-    input  wire        i_is_dbcc,
-    input  wire        i_is_jmp,
-    input  wire        i_is_jsr,
-    input  wire [1:0]  i_ea_ext_words,
-    input  wire        i_branch_illegal,
     output wire        o_bus_req,
-    output wire [23:0] o_bus_addr,
+    output wire [23:0] o_bus_adr,
     input  wire        i_bus_done,
-    input  wire        i_bus_error,
-    input  wire [15:0] i_bus_rdata,
+    input  wire        i_bus_err,
+    input  wire [15:0] i_bus_rdat,
     output wire        o_busy,
     output wire        o_valid,
     output wire        o_opcode_valid,
-    output wire        o_error,
+    output wire        o_err,
     output wire [15:0] o_opcode,
     output wire [15:0] o_ext1,
     output wire [15:0] o_ext2,
@@ -50,26 +45,97 @@ module mot_68000_fetch_controller
     wire [2:0] w_length_words;
     wire       w_length_illegal;
     wire       w_fetch_valid;
-    wire       w_fetch_error;
+    wire       w_fetch_err;
     wire [15:0] w_fetch_opcode;
     wire [15:0] w_fetch_ext1;
     wire [15:0] w_fetch_ext2;
     wire [2:0]  w_fetch_instruction_words;
     wire [31:0] w_fetch_next_pc;
 
+    // Pre-commit peek decode of the just-fetched raw opcode word. w_fetch_opcode is a
+    // registered output of u_fetch (valid the same cycle o_opcode_valid pulses), so this
+    // combinational decode is ready in time to drive control_length's i_ext_words_valid
+    // handshake with the fetch sequencer on that same cycle.
+    wire [2:0] w_peek_ea_mode;
+    wire [2:0] w_peek_ea_reg;
+    wire       w_peek_is_bra;
+    wire       w_peek_is_bsr;
+    wire       w_peek_is_bcc;
+    wire       w_peek_is_dbcc;
+    wire       w_peek_is_jmp;
+    wire       w_peek_is_jsr;
+    wire       w_peek_is_lea;
+    wire [1:0] w_peek_ea_ext_words;
+    wire       w_peek_branch_illegal;
+    wire       w_peek_is_btst;
+    wire       w_peek_is_bchg;
+    wire       w_peek_is_bclr;
+    wire       w_peek_is_bset;
+    wire       w_peek_bit_dynamic;
+    wire       w_peek_is_static_bitop;
+
+    mot_68000_decoder u_peek_decoder (
+        .i_opcode      ( w_fetch_opcode      ),
+        .o_ea_mode     ( w_peek_ea_mode      ),
+        .o_ea_reg      ( w_peek_ea_reg       ),
+        .o_is_bra      ( w_peek_is_bra       ),
+        .o_is_bsr      ( w_peek_is_bsr       ),
+        .o_is_bcc      ( w_peek_is_bcc       ),
+        .o_is_dbcc     ( w_peek_is_dbcc      ),
+        .o_is_jmp      ( w_peek_is_jmp       ),
+        .o_is_jsr      ( w_peek_is_jsr       ),
+        .o_is_lea      ( w_peek_is_lea       ),
+        .o_is_btst     ( w_peek_is_btst      ),
+        .o_is_bchg     ( w_peek_is_bchg      ),
+        .o_is_bclr     ( w_peek_is_bclr      ),
+        .o_is_bset     ( w_peek_is_bset      ),
+        .o_bit_dynamic ( w_peek_bit_dynamic  )
+    );
+
+    // The static (non-dynamic) bit-number form of BTST/BCHG/BCLR/BSET reads its bit
+    // number from an extension word that has nothing to do with the EA -- the
+    // destination is always Dn (ea_mode 000), which the EA unit itself reports as
+    // needing zero extension words.
+    assign w_peek_is_static_bitop = (w_peek_is_btst || w_peek_is_bchg ||
+                                     w_peek_is_bclr || w_peek_is_bset) &&
+                                    !w_peek_bit_dynamic;
+
+    // Only the extension-word count is needed here; the base 68000 has no
+    // variable-length extension format, so this needs mode/register alone.
+    mot_68000_ea_unit #(.D(32)) u_peek_ea (
+        .i_ea_mode        ( w_peek_ea_mode       ),
+        .i_ea_reg         ( w_peek_ea_reg        ),
+        .i_size           ( 2'b10                ),
+        .o_is_dn_direct   (                      ),
+        .o_is_an_direct   (                      ),
+        .o_is_memory      (                      ),
+        .o_is_immediate   (                      ),
+        .o_ea             (                      ),
+        .o_predec         (                      ),
+        .o_postinc        (                      ),
+        .o_adjust         (                      ),
+        .o_num_ext_words  ( w_peek_ea_ext_words  ),
+        .o_illegal        (                      )
+    );
+
+    assign w_peek_branch_illegal = (w_peek_is_bra || w_peek_is_bsr || w_peek_is_bcc) &&
+                                   (w_fetch_opcode[7:0] == 8'hFF);
+
     mot_68000_control_length_unit u_control_length (
-        .i_opcode            ( i_decoder_opcode ),
-        .i_is_bra            ( i_is_bra          ),
-        .i_is_bsr            ( i_is_bsr          ),
-        .i_is_bcc            ( i_is_bcc          ),
-        .i_is_dbcc           ( i_is_dbcc         ),
-        .i_is_jmp            ( i_is_jmp          ),
-        .i_is_jsr            ( i_is_jsr          ),
-        .i_branch_illegal    ( i_branch_illegal  ),
-        .i_ea_ext_words      ( i_ea_ext_words    ),
-        .o_ext_words         ( w_ext_words       ),
-        .o_instruction_words ( w_length_words    ),
-        .o_illegal           ( w_length_illegal  )
+        .i_opcode            ( w_fetch_opcode        ),
+        .i_is_bra            ( w_peek_is_bra         ),
+        .i_is_bsr            ( w_peek_is_bsr         ),
+        .i_is_bcc            ( w_peek_is_bcc         ),
+        .i_is_dbcc           ( w_peek_is_dbcc        ),
+        .i_is_jmp            ( w_peek_is_jmp         ),
+        .i_is_jsr            ( w_peek_is_jsr         ),
+        .i_is_lea            ( w_peek_is_lea         ),
+        .i_is_static_bitop   ( w_peek_is_static_bitop ),
+        .i_branch_illegal    ( w_peek_branch_illegal ),
+        .i_ea_ext_words      ( w_peek_ea_ext_words   ),
+        .o_ext_words         ( w_ext_words           ),
+        .o_instruction_words ( w_length_words        ),
+        .o_illegal           ( w_length_illegal       )
     );
 
     mot_68000_fetch_sequencer u_fetch (
@@ -80,14 +146,14 @@ module mot_68000_fetch_controller
         .i_ext_words         ( w_ext_words        ),
         .i_ext_words_valid   ( o_opcode_valid     ),
         .o_bus_req           ( o_bus_req           ),
-        .o_bus_addr          ( o_bus_addr          ),
+        .o_bus_adr          ( o_bus_adr          ),
         .i_bus_done          ( i_bus_done          ),
-        .i_bus_error         ( i_bus_error         ),
-        .i_bus_rdata         ( i_bus_rdata         ),
+        .i_bus_err         ( i_bus_err         ),
+        .i_bus_rdat         ( i_bus_rdat         ),
         .o_busy              ( o_busy              ),
         .o_valid             ( w_fetch_valid       ),
         .o_opcode_valid      ( o_opcode_valid      ),
-        .o_error             ( w_fetch_error       ),
+        .o_err             ( w_fetch_err       ),
         .o_opcode            ( w_fetch_opcode      ),
         .o_ext1              ( w_fetch_ext1        ),
         .o_ext2              ( w_fetch_ext2        ),
@@ -100,14 +166,14 @@ module mot_68000_fetch_controller
         .i_clk               ( i_clk                    ),
         .i_rst_n             ( i_rst_n                  ),
         .i_valid             ( w_fetch_valid            ),
-        .i_error             ( w_fetch_error             ),
+        .i_err             ( w_fetch_err             ),
         .i_opcode            ( w_fetch_opcode            ),
         .i_ext1              ( w_fetch_ext1              ),
         .i_ext2              ( w_fetch_ext2              ),
         .i_instruction_words ( w_fetch_instruction_words ),
         .i_next_pc           ( w_fetch_next_pc           ),
         .o_valid             ( o_valid                   ),
-        .o_error             ( o_error                   ),
+        .o_err             ( o_err                   ),
         .o_opcode            ( o_opcode                  ),
         .o_ext1              ( o_ext1                    ),
         .o_ext2              ( o_ext2                    ),

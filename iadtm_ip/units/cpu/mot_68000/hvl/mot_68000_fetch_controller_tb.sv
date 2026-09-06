@@ -5,31 +5,22 @@ module mot_68000_fetch_controller_tb;
     logic rst_n;
     logic start;
     logic [31:0] pc;
-    logic [15:0] decoder_opcode;
-    logic is_bra;
-    logic is_bsr;
-    logic is_bcc;
-    logic is_dbcc;
-    logic is_jmp;
-    logic is_jsr;
-    logic [1:0] ea_ext_words;
-    logic branch_illegal;
     logic bus_req;
-    logic [23:0] bus_addr;
+    logic [23:0] fetch_adr;
     logic bus_done;
     logic bus_error;
-    logic [15:0] bus_rdata;
+    logic [15:0] bus_rdat;
     logic bus_busy;
     logic bus_as_n;
     logic bus_rd_wr_n;
     logic bus_uds_n;
     logic bus_lds_n;
     logic [23:1] bus_adr;
-    logic [15:0] bus_wdata;
+    logic [15:0] bus_wdat;
     logic [15:0] memory_data;
-        logic [15:0] memory_opcode;
-        logic [15:0] memory_ext1;
-        logic [15:0] memory_ext2;
+    logic [15:0] memory_opcode;
+    logic [15:0] memory_ext1;
+    logic [15:0] memory_ext2;
     tri [15:0] dat;
     logic dtack_n;
     logic berr_n;
@@ -46,9 +37,9 @@ module mot_68000_fetch_controller_tb;
 
     assign dtack_n = bus_as_n;
     assign berr_n = 1'b1;
-    assign memory_data = (bus_adr == 23'h000080) ? memory_opcode :
-                         (bus_adr == 23'h000081) ? memory_ext1 :
-                         (bus_adr == 23'h000082) ? memory_ext2 : 16'h0000;
+    assign memory_data = (bus_adr == pc[23:1])       ? memory_opcode :
+                         (bus_adr == pc[23:1] + 23'd1) ? memory_ext1 :
+                         (bus_adr == pc[23:1] + 23'd2) ? memory_ext2 : 16'h0000;
     assign dat = (!bus_as_n && bus_rd_wr_n) ? memory_data : 16'hzzzz;
 
     mot_68000_fetch_controller dut (
@@ -56,24 +47,15 @@ module mot_68000_fetch_controller_tb;
         .i_rst_n ( rst_n ),
         .i_start ( start ),
         .i_pc ( pc ),
-        .i_decoder_opcode ( decoder_opcode ),
-        .i_is_bra ( is_bra ),
-        .i_is_bsr ( is_bsr ),
-        .i_is_bcc ( is_bcc ),
-        .i_is_dbcc ( is_dbcc ),
-        .i_is_jmp ( is_jmp ),
-        .i_is_jsr ( is_jsr ),
-        .i_ea_ext_words ( ea_ext_words ),
-        .i_branch_illegal ( branch_illegal ),
         .o_bus_req ( bus_req ),
-        .o_bus_addr ( bus_addr ),
+        .o_bus_adr ( fetch_adr ),
         .i_bus_done ( bus_done ),
-        .i_bus_error ( bus_error ),
-        .i_bus_rdata ( bus_rdata ),
+        .i_bus_err ( bus_error ),
+        .i_bus_rdat ( bus_rdat ),
         .o_busy ( busy ),
         .o_valid ( valid ),
         .o_opcode_valid ( opcode_valid ),
-        .o_error ( error ),
+        .o_err ( error ),
         .o_opcode ( opcode ),
         .o_ext1 ( ext1 ),
         .o_ext2 ( ext2 ),
@@ -86,22 +68,22 @@ module mot_68000_fetch_controller_tb;
         .i_clk ( clk ),
         .i_rst_n ( rst_n ),
         .i_req ( bus_req ),
-        .i_write ( 1'b0 ),
-        .i_addr ( bus_addr ),
-        .i_wdata ( 16'h0000 ),
+        .i_wr ( 1'b0 ),
+        .i_adr ( fetch_adr ),
+        .i_wdat ( 16'h0000 ),
         .i_dtack_n ( dtack_n ),
         .i_berr_n ( berr_n ),
         .t_dat ( dat ),
         .o_busy ( bus_busy ),
         .o_done ( bus_done ),
-        .o_error ( bus_error ),
-        .o_rdata ( bus_rdata ),
+        .o_err ( bus_error ),
+        .o_rdat ( bus_rdat ),
         .o_as_n ( bus_as_n ),
         .o_rd_wr_n ( bus_rd_wr_n ),
         .o_uds_n ( bus_uds_n ),
         .o_lds_n ( bus_lds_n ),
         .o_adr ( bus_adr ),
-        .o_wdata ( bus_wdata )
+        .o_wdat ( bus_wdat )
     );
 
     initial begin
@@ -118,16 +100,7 @@ module mot_68000_fetch_controller_tb;
         rst_n = 1'b0;
         start = 1'b0;
         pc = 32'h00000100;
-        decoder_opcode = 16'h4EB9;
-        is_bra = 1'b0;
-        is_bsr = 1'b0;
-        is_bcc = 1'b0;
-        is_dbcc = 1'b0;
-        is_jmp = 1'b0;
-        is_jsr = 1'b1;
-        ea_ext_words = 2'd2;
-        branch_illegal = 1'b0;
-        memory_opcode = 16'h4EB9;
+        memory_opcode = 16'h4EB9; // JSR ($00000120).L
         memory_ext1 = 16'h0000;
         memory_ext2 = 16'h0120;
         tick;
@@ -137,19 +110,15 @@ module mot_68000_fetch_controller_tb;
         tick;
         start = 1'b0;
         while (!opcode_valid) tick;
-        if (opcode !== 16'h4EB9 || !opcode_valid || length_illegal)
-            $fatal(1, "opcode handoff mismatch: opcode=%h valid=%b illegal=%b", opcode, opcode_valid, length_illegal);
+        if (!opcode_valid || length_illegal)
+            $fatal(1, "opcode handoff mismatch: valid=%b illegal=%b", opcode_valid, length_illegal);
         while (!valid) tick;
-        if (error || ext1 !== 16'h0000 || ext2 !== 16'h0120 ||
+        if (error || opcode !== 16'h4EB9 || ext1 !== 16'h0000 || ext2 !== 16'h0120 ||
             instruction_words !== 3'd3 || next_pc !== 32'h00000106)
-            $fatal(1, "fetch-controller result mismatch: error=%b ext1=%h ext2=%h words=%d next=%h",
-                   error, ext1, ext2, instruction_words, next_pc);
+            $fatal(1, "fetch-controller result mismatch: error=%b opcode=%h ext1=%h ext2=%h words=%d next=%h",
+                   error, opcode, ext1, ext2, instruction_words, next_pc);
 
-        memory_opcode = 16'h6006;
-        decoder_opcode = 16'h6006;
-        is_bra = 1'b1;
-        is_jsr = 1'b0;
-        ea_ext_words = 2'd0;
+        memory_opcode = 16'h6006; // BRA +6
         pc = 32'h00000106;
         start = 1'b1;
         tick;
@@ -161,11 +130,8 @@ module mot_68000_fetch_controller_tb;
             $fatal(1, "BRA fetch-controller result mismatch: opcode=%h words=%d next=%h illegal=%b",
                    opcode, instruction_words, next_pc, length_illegal);
 
-        memory_opcode = 16'h51C8;
+        memory_opcode = 16'h51C8; // DBcc D0,+4
         memory_ext1 = 16'h0004;
-        decoder_opcode = 16'h51C8;
-        is_bra = 1'b0;
-        is_dbcc = 1'b1;
         pc = 32'h00000108;
         start = 1'b1;
         tick;
@@ -177,10 +143,7 @@ module mot_68000_fetch_controller_tb;
             $fatal(1, "DBcc fetch-controller result mismatch: opcode=%h ext1=%h words=%d next=%h illegal=%b",
                    opcode, ext1, instruction_words, next_pc, length_illegal);
 
-        memory_opcode = 16'h60FF;
-        decoder_opcode = 16'h60FF;
-        is_bra = 1'b1;
-        is_dbcc = 1'b0;
+        memory_opcode = 16'h60FF; // Unsupported 68020 long-displacement BRA
         pc = 32'h0000010C;
         start = 1'b1;
         tick;

@@ -15,29 +15,40 @@ module mot_68000_stack_tb;
     logic [7:0]  stack_ccr;
     logic        bus_req;
     logic        bus_write;
-    logic [23:0] bus_addr;
-    logic [15:0] bus_wdata;
+    logic [23:0] bus_adr;
+    logic [15:0] bus_wdat;
     logic        bus_busy;
     logic        bus_done;
     logic        bus_error;
-    logic [15:0] bus_rdata;
-    logic [15:0] memory_rdata;
+    logic [15:0] bus_rdat;
+    logic [15:0] memory_rdat;
     logic        as_n;
     logic        rd_wr_n;
     logic        uds_n;
     logic        lds_n;
     logic [23:1] adr;
-    logic [15:0] driven_wdata;
+    logic [15:0] driven_wdat;
     logic        dtack_n;
     logic        berr_n;
     logic [15:0] memory [0:3];
 
     assign dtack_n = !bus_busy;
     assign berr_n  = 1'b1;
-    assign memory_rdata = (bus_addr == 24'h000100) ? memory[0] :
-                          (bus_addr == 24'h000102) ? memory[1] :
-                          (bus_addr == 24'h000104) ? memory[2] :
-                          (bus_addr == 24'h000106) ? memory[3] : 16'h0000;
+
+    logic [23:0] r_last_adr;
+    logic        r_last_write;
+    logic [15:0] r_last_wdat;
+    always_ff @(posedge clk) begin
+        if (bus_req) begin
+            r_last_adr  <= bus_adr;
+            r_last_write <= bus_write;
+            r_last_wdat <= bus_wdat;
+        end
+    end
+    assign memory_rdat = (adr == 23'h000080) ? memory[0] :
+                          (adr == 23'h000081) ? memory[1] :
+                          (adr == 23'h000082) ? memory[2] :
+                          (adr == 23'h000083) ? memory[3] : 16'h0000;
 
     mot_68000_stack_unit stack (
         .i_clk        ( clk        ),
@@ -47,16 +58,16 @@ module mot_68000_stack_tb;
         .i_sp         ( sp_in      ),
         .i_return_pc  ( return_pc  ),
         .o_bus_req    ( bus_req    ),
-        .o_bus_write  ( bus_write  ),
-        .o_bus_addr   ( bus_addr   ),
-        .o_bus_wdata  ( bus_wdata  ),
+        .o_bus_wr  ( bus_write  ),
+        .o_bus_adr   ( bus_adr   ),
+        .o_bus_wdat  ( bus_wdat  ),
         .i_bus_busy   ( bus_busy   ),
         .i_bus_done   ( bus_done   ),
-        .i_bus_error  ( bus_error  ),
-        .i_bus_rdata  ( bus_rdata  ),
+        .i_bus_err  ( bus_error  ),
+        .i_bus_rdat  ( bus_rdat  ),
         .o_busy       ( stack_busy ),
         .o_done       ( stack_done ),
-        .o_error      ( stack_error),
+        .o_err      ( stack_error),
         .o_sp         ( stack_sp   ),
         .o_pc         ( stack_pc   ),
         .o_ccr        ( stack_ccr  )
@@ -66,22 +77,22 @@ module mot_68000_stack_tb;
         .i_clk      ( clk         ),
         .i_rst_n    ( rst_n       ),
         .i_req      ( bus_req     ),
-        .i_write    ( bus_write   ),
-        .i_addr     ( bus_addr    ),
-        .i_wdata    ( bus_wdata   ),
+        .i_wr       ( bus_write   ),
+        .i_adr      ( bus_adr    ),
+        .i_wdat     ( bus_wdat   ),
         .i_dtack_n  ( dtack_n     ),
         .i_berr_n   ( berr_n      ),
-        .t_dat      ( memory_rdata),
+        .t_dat      ( memory_rdat),
         .o_busy     ( bus_busy    ),
         .o_done     ( bus_done    ),
-        .o_error    ( bus_error   ),
-        .o_rdata    ( bus_rdata   ),
+        .o_err      ( bus_error   ),
+        .o_rdat     ( bus_rdat   ),
         .o_as_n     ( as_n        ),
         .o_rd_wr_n  ( rd_wr_n     ),
         .o_uds_n    ( uds_n       ),
         .o_lds_n    ( lds_n       ),
         .o_adr      ( adr         ),
-        .o_wdata    ( driven_wdata)
+        .o_wdat     ( driven_wdat)
     );
 
     initial begin
@@ -111,13 +122,13 @@ module mot_68000_stack_tb;
         tick;
         start = 1'b0;
         while (!bus_busy) tick;
-        if (bus_addr !== 24'h000104 || bus_write !== 1'b1 || bus_wdata !== 16'h1234)
-            $fatal(1, "BSR high-word transfer mismatch: addr=%h data=%h", bus_addr, bus_wdata);
+        if (r_last_adr !== 24'h000104 || r_last_write !== 1'b1 || r_last_wdat !== 16'h1234)
+            $fatal(1, "BSR high-word transfer mismatch: adr=%h data=%h", r_last_adr, r_last_wdat);
         while (!stack_done) begin
             tick;
-            if (bus_busy && bus_addr == 24'h000106 &&
-                (bus_write !== 1'b1 || bus_wdata !== 16'h5678))
-                $fatal(1, "BSR low-word transfer mismatch: addr=%h data=%h", bus_addr, bus_wdata);
+            if (r_last_adr == 24'h000106 &&
+                (r_last_write !== 1'b1 || r_last_wdat !== 16'h5678))
+                $fatal(1, "BSR low-word transfer mismatch: adr=%h data=%h", r_last_adr, r_last_wdat);
         end
         if (stack_error || stack_sp !== 32'h00000104)
             $fatal(1, "BSR completion mismatch: error=%b SP=%h", stack_error, stack_sp);

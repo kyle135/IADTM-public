@@ -5,11 +5,17 @@
 //  File:        mot_68000_control_length_unit.sv
 //  Module:      mot_68000_control_length_unit
 //  Description:
-//      Extension-word and total-length decoder for Gate 7 program-control instructions.
-//      Branches use the opcode low byte: a zero byte selects one word of displacement;
-//      DBcc always consumes one displacement word. JMP/JSR use the Gate 3 EA extension
-//      count. The outputs are combinational and intended to drive the fetch sequencer's
-//      decode-to-extension handshake.
+//      Extension-word and total-length decoder driving the fetch sequencer's
+//      decode-to-extension handshake. Branches use the opcode low byte: a zero byte
+//      selects one word of displacement; DBcc always consumes one displacement word.
+//      JMP/JSR/LEA are the only instructions whose single-EA field (opcode[5:3:0])
+//      genuinely selects a memory addressing mode needing extension words, so they
+//      alone consult the Gate 3 EA extension count; every other opcode's matching bit
+//      positions mean something else entirely (immediate data, a register pair, a
+//      condition code, ...) and must not be read as an EA. The static (non-dynamic)
+//      bit-number form of BTST/BCHG/BCLR/BSET needs one more word that has nothing to
+//      do with the EA (its destination is always Dn, needing none itself). Anything
+//      not covered by one of these cases takes no extension words.
 //
 //  Date:        2026-09-03
 //---------------------------------------------------------------------------------------
@@ -23,6 +29,8 @@ module mot_68000_control_length_unit
     input  wire        i_is_dbcc,
     input  wire        i_is_jmp,
     input  wire        i_is_jsr,
+    input  wire        i_is_lea,
+    input  wire        i_is_static_bitop,
     input  wire        i_branch_illegal,
     input  wire [1:0]  i_ea_ext_words,
     output logic [1:0] o_ext_words,
@@ -37,9 +45,11 @@ module mot_68000_control_length_unit
             o_ext_words = 2'd1;
         end else if (i_is_bra || i_is_bsr || i_is_bcc) begin
             o_ext_words = (i_opcode[7:0] == 8'h00) ? 2'd1 : 2'd0;
-        end else if (i_is_jmp || i_is_jsr) begin
+        end else if (i_is_jmp || i_is_jsr || i_is_lea) begin
             o_ext_words = i_ea_ext_words;
-            o_illegal = (i_ea_ext_words == 2'd3);
+            if (i_is_jmp || i_is_jsr) o_illegal = (i_ea_ext_words == 2'd3);
+        end else if (i_is_static_bitop) begin
+            o_ext_words = 2'd1;
         end
         o_instruction_words = o_illegal ? 3'd0 : {1'b0, o_ext_words} + 3'd1;
     end
