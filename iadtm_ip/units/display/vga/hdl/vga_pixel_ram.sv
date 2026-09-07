@@ -20,7 +20,9 @@ module vga_pixel_ram
     parameter int MAX_W = 640,                  // Frame width in pixels
     parameter int MAX_H = 480,                  // Frame height in pixels
     parameter int MAX_WxH = MAX_W * MAX_H,      // Total pixels in frame
-    parameter int ADR_W = $clog2(MAX_WxH),      // Address width for full frame
+    // XST doesn't support $clog2; must equal ceil(log2(MAX_WxH)) (19 for the
+    // 640x480 default). Update by hand if MAX_W/MAX_H ever change.
+    parameter int ADR_W = 19,                   // Address width for full frame
     parameter int DAT_W = 30                    // Data width (10 bits per color channel)
 )  (//------------------------------------------//---------------------------------------
     // Clocks and resets                        // Descriptions

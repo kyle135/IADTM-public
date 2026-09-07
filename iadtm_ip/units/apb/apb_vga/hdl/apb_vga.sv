@@ -46,10 +46,24 @@ module apb_vga
 );
 
     //-----------------------------------------------------------------------------------
+    // XST doesn't support the $clog2 system function; this is the standard
+    // synthesizable replacement (ceil(log2(value)), matches $clog2 semantics).
+    //-----------------------------------------------------------------------------------
+    function integer clog2;
+        input integer value;
+        integer v;
+        begin
+            v = value - 1;
+            for (clog2 = 0; v > 0; clog2 = clog2 + 1)
+                v = v >> 1;
+        end
+    endfunction
+
+    //-----------------------------------------------------------------------------------
     //  Local parameters
     //-----------------------------------------------------------------------------------
     localparam integer FB_WORDS = MAX_W * MAX_H;    // Number of words in the framebuffer
-    localparam integer FB_ADDR_W = $clog2(FB_WORDS);// Address width of the framebuffer
+    localparam integer FB_ADDR_W = clog2(FB_WORDS); // Address width of the framebuffer
     localparam logic [A-1:0] ADDR_ID      = 'h0000; // APB slave ID register
     localparam logic [A-1:0] ADDR_STATUS  = 'h0004; // APB slave status register
     localparam logic [A-1:0] ADDR_CONTROL = 'h0008; // APB slave control register
@@ -70,7 +84,6 @@ module apb_vga
     reg  [         29:0] r_bg_color;                // Background color
     reg  [FB_ADDR_W-1:0] r_last_fb_wr_addr;         // Last framebuffer write address
     reg  [         29:0] r_vga_beat;                // VGA beat counter
-    reg  [         29:0] r_fb_shadow [0:FB_WORDS-1];// Shadow framebuffer
     // Core VGA outputs                             //-----------------------------------
     wire [          9:0] w_core_vga_r;              // Core VGA red output
     wire [          9:0] w_core_vga_g;              // Core VGA green output
@@ -79,6 +92,10 @@ module apb_vga
     wire w_selected = i_pselx[I];                   // APB slave selected
     wire w_access = w_selected && i_penable;        // APB slave access
     wire [A-1:0] w_fb_off = i_paddr - ADDR_FB_BASE; // Framebuffer offset
+    // Zero-extended so slicing [FB_ADDR_W+1:2] below is valid even when A < FB_ADDR_W+2
+    // (e.g. a compact CPU-facing bus that can't reach the full framebuffer window).
+    localparam integer FB_OFF_EXT_W = (FB_ADDR_W + 2 > A) ? (FB_ADDR_W + 2) : A;
+    wire [FB_OFF_EXT_W-1:0] w_fb_off_ext = {{(FB_OFF_EXT_W-A){1'b0}}, w_fb_off};
     wire w_fb_hit;                                  // Framebuffer hit
     wire w_reg_hit;                                 // Register hit
     // Unused APB signals                           //-----------------------------------
@@ -120,9 +137,8 @@ module apb_vga
                 else if (i_paddr == ADDR_BGCOLOR)       // If the background color register is read
                     o_prdata = {2'b00,                  // [31:30] unused
                                 r_bg_color};            // [29: 0] background color register
-                else if (w_fb_hit)                      // If the framebuffer is read
-                    o_prdata = {2'b00, 
-                                r_fb_shadow[w_fb_off[FB_ADDR_W+1:2]]};
+                else if (w_fb_hit)                      // Framebuffer is write-only; no per-pixel shadow
+                    o_prdata = '0;
                 else
                     o_pslverr = 1'b1;
             end else if (!(w_fb_hit || w_reg_hit || i_paddr == ADDR_STATUS)) begin
@@ -152,10 +168,9 @@ module apb_vga
             if (w_access && i_pwrite) begin
                 if (w_fb_hit && i_pstrb[0] && r_ctl_fb_wr_en) begin
                     r_fb_wr_en   <= 1'b1;
-                    r_fb_wr_addr <= w_fb_off[FB_ADDR_W+1:2];
+                    r_fb_wr_addr <= w_fb_off_ext[FB_ADDR_W+1:2];
                     r_fb_wr_data <= i_pwdata[29:0];
-                    r_fb_shadow[w_fb_off[FB_ADDR_W+1:2]] <= i_pwdata[29:0];
-                    r_last_fb_wr_addr <= w_fb_off[FB_ADDR_W+1:2];
+                    r_last_fb_wr_addr <= w_fb_off_ext[FB_ADDR_W+1:2];
                 end else if (i_paddr == ADDR_CONTROL) begin
                     if (i_pstrb[0]) r_ctl_fb_wr_en <= i_pwdata[0];
                     if (i_pstrb[0]) r_ctl_bg_force <= i_pwdata[1];

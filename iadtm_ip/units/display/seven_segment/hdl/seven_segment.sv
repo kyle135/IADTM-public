@@ -45,10 +45,24 @@ module seven_segment
 );
 
     //-----------------------------------------------------------------------------------
+    // XST doesn't support the $clog2 system function; this is the standard
+    // synthesizable replacement (ceil(log2(value)), matches $clog2 semantics).
+    //-----------------------------------------------------------------------------------
+    function integer clog2;
+        input integer value;
+        integer v;
+        begin
+            v = value - 1;
+            for (clog2 = 0; v > 0; clog2 = clog2 + 1)
+                v = v >> 1;
+        end
+    endfunction
+
+    //-----------------------------------------------------------------------------------
     // Refresh divider: each tick advances the active digit
     //-----------------------------------------------------------------------------------
     localparam int  DIV      = (CLK_HZ + REFRESH_HZ * 4 - 1) / (REFRESH_HZ * 4);
-    localparam int  DIV_W    = (DIV > 1) ? $clog2(DIV) : 1;
+    localparam int  DIV_W    = (DIV > 1) ? clog2(DIV) : 1;
 
     reg [DIV_W-1:0] tick_cnt;
     reg [    1:0]   digit_idx;

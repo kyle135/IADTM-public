@@ -27,7 +27,9 @@ module vga_controller
     parameter int MAX_W = 640,                  // Framebuffer width in pixels
     parameter int MAX_H = 480,                  // Framebuffer height in pixels
     parameter int MAX_WxH = MAX_W * MAX_H,      // Total pixels in frame
-    parameter int FB_ADDR_W = $clog2(MAX_WxH),  // Framebuffer address width
+    // XST doesn't support $clog2; must equal ceil(log2(MAX_WxH)) (19 for the
+    // 640x480 default). Update by hand if MAX_W/MAX_H ever change.
+    parameter int FB_ADDR_W = 19,                // Framebuffer address width
     parameter int FB_DATA_W = 30,              // Framebuffer data width (10 bits per color)
     parameter bit USE_FRAMEBUFFER = 1'b1,       // 1: RAM source, 0: RGB passthrough
     parameter bit H_POL           = 1'b0,       // HSync polarity (0=active-low)
@@ -184,23 +186,33 @@ module vga_controller
         .o_v_blank           ( w_v_blank        ), // [ 1] Vertical blank
         .o_active_video      ( w_active_video   ));// [ 1] Active video window
 
-    vga_pixel_ram
-    #(  //-----------------------------------------//------------------------------------
-        // Parameters                              // Descriptions
-        //-----------------------------------------//------------------------------------
-        .MAX_W               ( MAX_W            ), // Framebuffer width
-        .MAX_H               ( MAX_H            )) // Framebuffer height
-    u_vga_pixel_ram                                //------------------------------------
-    (   //-----------------------------------------//------------------------------------
-        // Ports                                   // Direction, width, description
-        //-----------------------------------------//------------------------------------
-        .i_clk               ( i_clk            ), // [ 1] RAM clock
-        .i_rst_n              ( i_rst_n           ), // [ 1] Reset
-        .i_wr_en             ( i_fb_wr_en       ), // [ 1] Write enable
-        .i_wr_addr           ( i_fb_wr_addr     ), // [ A] Write address
-        .i_wr_data           ( i_fb_wr_data     ), // [30] Write RGB data
-        .i_rd_addr           ( w_fb_rd_addr     ), // [ A] Read address
-        .o_rd_data           ( w_fb_rd_data     ));// [30] Registered read data
+    // vga_pixel_ram is a full-frame memory (MAX_W*MAX_H words); only instantiate it
+    // when framebuffer mode is actually used, so passthrough-only configurations
+    // (USE_FRAMEBUFFER=0) don't pay for storage nothing reads.
+    generate
+        if (USE_FRAMEBUFFER) begin : G_FB_RAM
+            vga_pixel_ram
+            #(  //-----------------------------------------//------------------------------------
+                // Parameters                              // Descriptions
+                //-----------------------------------------//------------------------------------
+                .MAX_W               ( MAX_W            ), // Framebuffer width
+                .MAX_H               ( MAX_H            )) // Framebuffer height
+            u_vga_pixel_ram                                //------------------------------------
+            (   //-----------------------------------------//------------------------------------
+                // Ports                                   // Direction, width, description
+                //-----------------------------------------//------------------------------------
+                .i_clk               ( i_clk            ), // [ 1] RAM clock
+                .i_rst_n              ( i_rst_n           ), // [ 1] Reset
+                .i_wr_en             ( i_fb_wr_en       ), // [ 1] Write enable
+                .i_wr_addr           ( i_fb_wr_addr     ), // [ A] Write address
+                .i_wr_data           ( i_fb_wr_data     ), // [30] Write RGB data
+                .i_rd_addr           ( w_fb_rd_addr     ), // [ A] Read address
+                .o_rd_data           ( w_fb_rd_data     ));// [30] Registered read data
+        end
+        else begin : G_NO_FB_RAM
+            assign w_fb_rd_data = '0;
+        end
+    endgenerate
 
 endmodule : vga_controller
 `default_nettype wire

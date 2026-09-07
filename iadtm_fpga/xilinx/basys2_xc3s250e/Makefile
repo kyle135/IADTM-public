@@ -1,5 +1,5 @@
 TARGET ?= sms
-TARGETS := sms nes tg16
+TARGETS := sms nes tg16 io_demo
 
 BOARD_ROOT := $(abspath $(dir $(lastword $(MAKEFILE_LIST))))
 IADTM_ROOT := $(abspath $(BOARD_ROOT)/../../..)
@@ -37,9 +37,33 @@ NES_SOURCES := \
 	$(wildcard $(IP_ROOT)/units/consoles/nes/hdl/*.sv) \
 	$(wildcard $(BOARD_ROOT)/nes/hdl/*.sv)
 
+# Board I/O demo: mos_6502 as APB master + 7-segment display, PS/2, and VGA peripherals.
+IO_DEMO_SOURCES := \
+	$(wildcard $(IP_ROOT)/units/cpu/mos_6502/hdl/*.sv) \
+	$(wildcard $(IP_ROOT)/units/math/fixed_point/hdl/*.sv) \
+	$(wildcard $(IP_ROOT)/units/math/fixed_point/add/hdl/*.sv) \
+	$(wildcard $(IP_ROOT)/units/math/fixed_point/shift_rotate/hdl/*.sv) \
+	$(IP_ROOT)/units/display/seven_segment/hdl/seven_segment.sv \
+	$(IP_ROOT)/units/apb/apb_seven_segment/hdl/apb_seven_segment.sv \
+	$(IP_ROOT)/units/apb/apb_ps2_controller/hdl/apb_ps2_controller.sv \
+	$(wildcard $(IP_ROOT)/units/display/vga/hdl/*.sv) \
+	$(IP_ROOT)/units/apb/apb_vga/hdl/apb_vga.sv \
+	$(IP_ROOT)/units/apb/apb_io_decoder/hdl/apb_io_decoder.sv \
+	$(BOARD_ROOT)/hdl/fpga_top.sv
+
 SOURCES := $($(shell printf '%s' $(TARGET) | tr '[:lower:]' '[:upper:]')_SOURCES)
 TG16_DEFINES := -D XILINX_DUAL_PORT_RAM
 TARGET_DEFINES := $($(shell printf '%s' $(TARGET) | tr '[:lower:]' '[:upper:]')_DEFINES)
+
+# io_demo's top module is fpga_top (not basys2_top) and uses its own XST script
+# (same options, different -top).
+ifeq ($(TARGET),io_demo)
+TOP_MODULE := fpga_top
+XST_FILE := basys2_io_demo.xst
+else
+TOP_MODULE := basys2_top
+XST_FILE := basys2.xst
+endif
 BUILD_V := $(BUILD_DIR)/basys2.v
 BUILD_NGC := $(BUILD_DIR)/basys2.ngc
 BUILD_NGD := $(BUILD_DIR)/basys2.ngd
@@ -80,11 +104,11 @@ bit: $(BIT)
 
 $(BUILD_V): $(SOURCES) Makefile | tool-check
 	mkdir -p $(BUILD_DIR)
-	$(SV2V) -D SYNTHESIS -D XILINX_ISE $(TARGET_DEFINES) --top basys2_top -w $@ $(SOURCES)
+	$(SV2V) -D SYNTHESIS -D XILINX_ISE $(TARGET_DEFINES) --top $(TOP_MODULE) -w $@ $(SOURCES)
 
-$(BUILD_NGC): $(BUILD_V) $(BOARD_ROOT)/basys2.xst
+$(BUILD_NGC): $(BUILD_V) $(BOARD_ROOT)/$(XST_FILE)
 	printf 'verilog work "build/basys2.v"\n' > $(BUILD_DIR)/basys2.prj
-	cd $(TARGET_ROOT) && $(ISE_ENV) $(ISE_BIN)/xst -ifn ../basys2.xst -ofn build/basys2.syr
+	cd $(TARGET_ROOT) && $(ISE_ENV) $(ISE_BIN)/xst -ifn ../$(XST_FILE) -ofn build/basys2.syr
 
 $(BUILD_NGD): $(BUILD_NGC) $(BOARD_ROOT)/basys2.ucf
 	cd $(TARGET_ROOT) && $(ISE_ENV) $(ISE_BIN)/ngdbuild -p $(PART) -uc ../basys2.ucf build/basys2.ngc build/basys2.ngd
