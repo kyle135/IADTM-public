@@ -60,9 +60,12 @@ module fpga_top
     //-----------------------------------------------------------------------------------
 
     // u_mos_6502 drives the APB peripherals below through u_apb_io_decoder.
-    // LEDs mirror switches (not CPU-visible); VGA stays black until firmware
-    // writes a background color through apb_vga's CONTROL/BGCOLOR registers.
-    assign led = sw;
+    // LEDs and PMODs expose the live board/CPU diagnostic state.
+    assign led = sw ^ {5'b00000, btn[2:0]};
+    assign ja  = w_cpu_adr[3:0];
+    assign jb  = w_cpu_adr[7:4];
+    assign jc  = {w_cpu_rd_wr_n, w_cpu_adr[10:8]};
+    assign jd  = {w_cpu_clk, w_cpu_adr[14:12]};
 
     wire       w_rst_n = ~btn[3];      // Active-low reset (btn[3], board convention)
     wire [3:0] w_seg_dig;              // Digit-select, one-hot active-low
@@ -112,8 +115,45 @@ module fpga_top
     wire        w_sel_periph = (w_cpu_adr[15:10] == 6'b00_1000);      // $2000-$23FF
 
     reg  [7:0] r_ram [0:2047];        // 2 KB RAM (zero page, stack, variables)
-    reg  [7:0] r_rom_byte;            // Boot ROM read data (combinational lookup below)
+    wire [7:0] w_rom_bram_data;       // Synchronous BRAM read data
+    wire       w_rom_bram_parity;     // Unused BRAM parity output
+    reg  [7:0] r_rom_cache [0:31];    // Fast CPU-side instruction cache
+    wire [7:0] r_rom_byte;            // CPU-side ROM read data
+    reg  [10:0] r_rom_copy_addr;      // Includes one-cycle BRAM read pipeline
+    reg        r_rom_ready;           // Releases the CPU after cache fill
+    wire       w_cpu_rst_n = w_rst_n & r_rom_ready;
     integer    i;                     // RAM zero-init loop index
+
+    RAMB16_S9_S9
+    #(  .WRITE_MODE_A ( "READ_FIRST" ),
+        .WRITE_MODE_B ( "READ_FIRST" ),
+        .INIT_00      ( 256'h000000000000000000ff034cf8d088fdd0ca00a200a020008d00a500e69affa2 ),
+        .INIT_01      ( 256'h0000000000000000000000000000000000000000000000000000000000000000 ),
+        .INIT_02      ( 256'h0000000000000000000000000000000000000000000000000000000000000000 ),
+        .INIT_03      ( 256'h0000000000000000000000000000000000000000000000000000000000000000 ),
+        .INIT_04      ( 256'h0000000000000000000000000000000000000000000000000000000000000000 ),
+        .INIT_05      ( 256'h0000000000000000000000000000000000000000000000000000000000000000 ),
+        .INIT_06      ( 256'h0000000000000000000000000000000000000000000000000000000000000000 ),
+        .INIT_07      ( 256'hff00ff00ff000000000000000000000000000000000000000000000000000000 ))
+    u_boot_rom
+    (   .CLKA         ( w_cpu_clk         ),
+        .ENA          ( 1'b1              ),
+        .SSRA         ( 1'b0              ),
+        .WEA          ( 1'b0              ),
+        .ADDRA        ( r_rom_copy_addr[10:0] ),
+        .DIA          ( 8'h00             ),
+        .DIPA         ( 1'b0              ),
+        .DOA          ( w_rom_bram_data   ),
+        .DOPA         ( w_rom_bram_parity ),
+        .CLKB         ( w_cpu_clk         ),
+        .ENB          ( 1'b0              ),
+        .SSRB         ( 1'b0              ),
+        .WEB          ( 1'b0              ),
+        .ADDRB        ( 11'h000           ),
+        .DIB          ( 8'h00             ),
+        .DIPB         ( 1'b0              ),
+        .DOB          (                  ),
+        .DOPB         (                  ));
 
     // mos_6502's internal control-unit -> register-file path doesn't close timing
     // at 50 MHz (measured ~47 ns); halve it, same as the SMS/TG16/NES targets do
@@ -130,47 +170,40 @@ module fpga_top
             r_ram[i] = 8'h00;
     end
 
+    always @(posedge w_cpu_clk or negedge w_rst_n) begin
+        if (!w_rst_n) begin
+            r_rom_copy_addr <= 11'd0;
+            r_rom_ready     <= 1'b0;
+        end
+        else if (!r_rom_ready) begin
+            if (r_rom_copy_addr != 11'd24)
+                r_rom_copy_addr <= r_rom_copy_addr + 11'd1;
+            else
+                r_rom_ready <= 1'b1;
+        end
+    end
+
+    always @(posedge w_cpu_clk or negedge w_rst_n) begin
+        if (!w_rst_n) begin
+            r_rom_cache[0] <= 8'h00;
+        end
+        else if (!r_rom_ready && (r_rom_copy_addr != 11'd0)) begin
+            r_rom_cache[r_rom_copy_addr[4:0] - 5'd1] <= w_rom_bram_data;
+        end
+    end
+
     always @(posedge w_cpu_clk) begin
         if (w_sel_ram && !w_cpu_rd_wr_n)
             r_ram[w_cpu_adr[10:0]] <= w_cpu_dat_o;
     end
 
-    // Minimal demo program: increments a zero-page counter and displays it on the
-    // low byte of the 7-segment VALUE register, with a busy-wait delay between updates.
-    always @(*) begin : ROM_LOOKUP
-        case (w_cpu_adr[7:0])
-            8'h00: r_rom_byte = 8'hA2; // START:  LDX #$FF
-            8'h01: r_rom_byte = 8'hFF;
-            8'h02: r_rom_byte = 8'h9A; //         TXS
-            8'h03: r_rom_byte = 8'hE6; // LOOP:   INC $00
-            8'h04: r_rom_byte = 8'h00;
-            8'h05: r_rom_byte = 8'hA5; //         LDA $00
-            8'h06: r_rom_byte = 8'h00;
-            8'h07: r_rom_byte = 8'h8D; //         STA $2000 (seven_segment VALUE)
-            8'h08: r_rom_byte = 8'h00;
-            8'h09: r_rom_byte = 8'h20;
-            8'h0A: r_rom_byte = 8'hA0; //         LDY #$00
-            8'h0B: r_rom_byte = 8'h00;
-            8'h0C: r_rom_byte = 8'hA2; // DELAY1: LDX #$00
-            8'h0D: r_rom_byte = 8'h00;
-            8'h0E: r_rom_byte = 8'hCA; // DELAY2: DEX
-            8'h0F: r_rom_byte = 8'hD0; //         BNE DELAY2
-            8'h10: r_rom_byte = 8'hFD;
-            8'h11: r_rom_byte = 8'h88; //         DEY
-            8'h12: r_rom_byte = 8'hD0; //         BNE DELAY1
-            8'h13: r_rom_byte = 8'hF8;
-            8'h14: r_rom_byte = 8'h4C; //         JMP LOOP
-            8'h15: r_rom_byte = 8'h03;
-            8'h16: r_rom_byte = 8'hFF;
-            8'hFA: r_rom_byte = 8'h00; // NMI vector   -> $FF00
-            8'hFB: r_rom_byte = 8'hFF;
-            8'hFC: r_rom_byte = 8'h00; // RESET vector -> $FF00
-            8'hFD: r_rom_byte = 8'hFF;
-            8'hFE: r_rom_byte = 8'h00; // IRQ/BRK vector -> $FF00
-            8'hFF: r_rom_byte = 8'hFF;
-            default: r_rom_byte = 8'h00;
-        endcase
-    end
+    assign r_rom_byte = ((w_cpu_adr[7:0] == 8'hFA) ||
+                         (w_cpu_adr[7:0] == 8'hFC) ||
+                         (w_cpu_adr[7:0] == 8'hFE)) ? 8'h00 :
+                        ((w_cpu_adr[7:0] == 8'hFB) ||
+                         (w_cpu_adr[7:0] == 8'hFD) ||
+                         (w_cpu_adr[7:0] == 8'hFF)) ? 8'hFF :
+                        r_rom_cache[w_cpu_adr[4:0]];
 
     // Read data mux: ROM, RAM, APB peripherals, or open bus. The RAM array read is
     // pulled out into its own continuous assign so no memory-array indexing appears
@@ -196,7 +229,7 @@ module fpga_top
         // Clocks and resets                   // Descriptions
         //-------------------------------------//------------------------------------------
         .i_clk          ( w_cpu_clk         ), // [ 1] System clock (phi2)
-        .i_rst_n        ( w_rst_n           ), // [ 1] Active-low asynchronous reset
+        .i_rst_n        ( w_cpu_rst_n       ), // [ 1] Active-low asynchronous reset
         .i_phi1         ( 1'b0              ), // [ 1] Phase one clock (unused in baseline)
         .i_m2_ext       ( 1'b1              ), // [ 1] External M2 phase gate (tie high)
         //-------------------------------------//------------------------------------------
@@ -401,9 +434,9 @@ module fpga_top
         //-------------------------------------//----------------------------------------
         // VGA interface                       // Size & Descriptions
         //-------------------------------------//----------------------------------------
-        .o_vga_r        ( w_vga_r           ), // [ 8] VGA red output
-        .o_vga_g        ( w_vga_g           ), // [ 8] VGA green output
-        .o_vga_b        ( w_vga_b           ), // [ 8] VGA blue output
+        .o_vga_r        ( w_vga_r           ), // [10] VGA red output
+        .o_vga_g        ( w_vga_g           ), // [10] VGA green output
+        .o_vga_b        ( w_vga_b           ), // [10] VGA blue output
         .o_hsync        ( vga_hsync         ), // [ 1] VGA horizontal sync output
         .o_vsync        ( vga_vsync         ), // [ 1] VGA vertical sync output
         .o_vga_sync     (                   ), // [ 1] VGA sync output
