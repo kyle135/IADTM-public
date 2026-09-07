@@ -3,15 +3,14 @@
 > **Repository tracker:** Task status, category, and priority are maintained in the
 > [central issue index](../../../ISSUES.md).
 
-Xilinx ISE board support for the IADTM Sega Master System, Nintendo
-Entertainment System, and TurboGrafx-16/PC Engine targets.
+Xilinx ISE board support for the compact Basys2 I/O demo.
 
 ## Platform Summary
 
 | Field | Value |
 | --- | --- |
-| **Status** | All three console images complete synthesis, place-and-route, timing, and bitstream generation |
-| **Maturity** | **Timing Closed**; retained reports do not record a current physical-board validation run |
+| **Status** | `io_demo` bitstream completes synthesis, place-and-route, timing, and bitstream generation |
+| **Maturity** | **Timing Closed** for `io_demo`; console images are not supported on this target |
 | **Project path** | `iadtm_fpga/xilinx/basys2_xc3s250e/` |
 | **Board** | Digilent Basys 2 |
 | **FPGA** | Xilinx Spartan-3E `XC3S250E-4CPG132` |
@@ -25,12 +24,12 @@ Entertainment System, and TurboGrafx-16/PC Engine targets.
 | **Interfaces** | 8-bit VGA, PS/2, USB programming/data, and four six-pin expansion headers |
 | **Expansion** | Four 6-pin connectors |
 | **Programming** | On-board USB/JTAG interface; generated image is `<target>/build/basys2.bit` |
-| **Current images** | Sega Master System, Nintendo Entertainment System, and TurboGrafx-16/PC Engine |
+| **Current image** | `io_demo`: 6502 + BRAM boot ROM + APB 7-segment/PS2/VGA peripherals |
 
 ## FPGA Resources
 
-These are XC3S250E device capacities. Target-specific utilization is shown in
-[Implementation Results](#implementation-results).
+These are XC3S250E device capacities. The console results formerly retained in
+this README are historical measurements and are not supported current builds.
 
 | Resource | Capacity |
 | --- | ---: |
@@ -63,22 +62,20 @@ headers are board resources but are not part of the shared console pin contract.
 
 ## Project Status
 
-All three console images complete synthesis, place-and-route, timing analysis,
-and bitstream generation in the retained ISE reports. These results were not
-re-run during this documentation pass, and they do not by themselves confirm
-console accuracy or testing on a currently connected physical board.
+The Basys2 target is now limited to `io_demo`. The previous SMS, NES, and TG16
+images consumed most or all of this device's slices, LUTs, or block RAM and are
+not part of the supported Basys2 build matrix. The console migration target is
+[`../cmod_a7_xc7a35t/`](../cmod_a7_xc7a35t/), where a TG16 Vivado flow currently
+exists and NES/SMS wrappers remain to be added.
 
 ### Project Images
 
 | Target | CPU | Board result | Detailed documentation |
 | --- | --- | --- | --- |
-| Sega Master System | Zilog Z80-compatible `zil_z80` | Bitstream and timing pass | [`sms/README.md`](sms/README.md) |
-| Nintendo Entertainment System | MOS 6502-compatible `mos_6502` | Bitstream and timing pass | [`nes/README.md`](nes/README.md) |
-| TurboGrafx-16 / PC Engine | Hudson Soft HuC6280-compatible `huc_6280` | Bitstream and timing pass | [`tg16/README.md`](tg16/README.md) |
+| I/O demo | MOS 6502-compatible `mos_6502` | Bitstream and timing pass | This README |
 
-The target directories also retain Quartus projects and simulation collateral
-for the RZRD EP4CE6 board. The parent Makefile is the source of truth for Basys
-2 builds; target-local Makefiles are the retained EP4CE6 flows.
+The target directories retain historical Quartus projects and simulation
+collateral. The only supported parent Makefile target here is `io_demo`.
 
 ## Implementation Results
 
@@ -87,17 +84,14 @@ reports documented in each target README.
 
 | Target | Occupied slices | LUTs | RAMB16 | Bonded I/O | Timing result |
 | --- | ---: | ---: | ---: | ---: | --- |
-| SMS | 2,031 / 2,448 (82%) | 3,711 / 4,896 (75%) | 12 / 12 (100%) | 31 / 92 (33%) | 50 MHz constraint met |
-| NES | 1,225 / 2,448 (50%) | 2,227 / 4,896 (45%) | 1 / 12 (8%) | 31 / 92 (33%) | 50 MHz constraint met |
-| TG16 | 2,083 / 2,448 (85%) | 3,802 / 4,896 (77%) | 6 / 12 (50%) | 31 / 92 (33%) | Board and master-clock constraints met |
+| `io_demo` | 1,950 / 2,448 (79%) | 3,465 / 4,896 (70%) | 1 / 12 (8%) | 61 / 92 (66%) | 67.42 MHz maximum; timing closed |
 
-All three images use resource-reduced hardware paths selected by the
-`XILINX_ISE` define. Full behavioral implementations remain available to
-simulation where the XC3S250E cannot hold the complete design.
+The `io_demo` image uses one RAMB16 for its boot ROM. The VGA framebuffer is
+disabled; the VGA path uses the compact passthrough/background-color mode.
 
 ## Shared Pin Contract
 
-All Basys 2 images expose the same `basys2_top` ports and use
+The Basys2 `io_demo` exposes `fpga_top` ports and uses
 [`basys2.ucf`](basys2.ucf):
 
 - 50 MHz input clock
@@ -106,8 +100,8 @@ All Basys 2 images expose the same `basys2_top` ports and use
 - Eight status LEDs
 - 3:3:2 RGB VGA plus HSync and VSync
 
-Target-specific button, switch, and LED meanings are described in the target
-READMEs.
+Buttons, switches, LEDs, seven-segment, VGA, PS/2, and PMOD diagnostics are
+described by the current `io_demo` top-level implementation.
 
 ## Build
 
@@ -123,17 +117,13 @@ Run from this directory:
 ```bash
 cd iadtm_fpga/xilinx/basys2_xc3s250e
 make tool-check
-make TARGET=sms bit
-make TARGET=nes bit
-make TARGET=tg16 bit
+make TARGET=io_demo bit
 ```
 
 Generated images are written to:
 
 ```text
-sms/build/basys2.bit
-nes/build/basys2.bit
-tg16/build/basys2.bit
+`io_demo/build/basys2.bit`
 ```
 
 ### Build targets
@@ -145,7 +135,7 @@ tg16/build/basys2.bit
 | `make TARGET=<target> bit` | Run the complete implementation and bitstream flow |
 | `make TARGET=<target> timing` | Re-run TRCE on the routed design |
 | `make TARGET=<target> clean` | Remove the selected target's generated build directory |
-| `make sms-bit`, `make nes-bit`, `make tg16-bit` | Convenience aliases for complete builds |
+| `make TARGET=io_demo bit` | Complete supported Basys2 build |
 
 Override tool locations without editing the Makefile:
 
@@ -159,31 +149,24 @@ Verilog conversion.
 ## Programming
 
 Use the Basys 2 USB programming interface with Xilinx iMPACT or Digilent Adept.
-Select the generated `<target>/build/basys2.bit` file for the FPGA.
+Select `io_demo/build/basys2.bit` for the FPGA.
 
 [`program.cmd`](program.cmd) is an iMPACT batch template, but its relative
 `build/basys2.bit` path must be adjusted for the selected target before use.
 Do not assume it points to the most recently built image.
 
-## Current Hardware Reductions
+## Current Hardware Implementation
 
-- **SMS:** Native VRAM/WRAM primitives and a reduced two-color VGA renderer;
-  audio is omitted from the Basys 2 image.
-- **NES:** Sparse bootstrap PRG lookup, native CPU RAM, and a reduced VGA test
-  renderer; the fuller renderer remains available to simulation.
-- **TG16:** Native clock and palette-memory primitives; audio is omitted from
-  the Basys 2 image.
+- **IO_DEMO:**
 
-See each target README for emulation accuracy, simulation gates, ROM workflows,
-and the retained EP4CE6 implementation details.
+| Resource | Utilization         |
+| -------- | ------------------- |
+| RAMB16   | 1 / 12              |
+| Slices   | 1,950 / 2,448 (79%) |
+| LUTs     | 3,465 / 4,896 (70%) |
+| I/O      | 61 / 92 (66%)       |
 
-## Known Limitations
+- Timing: 0 errors
+- Maximum frequency: 67.42 MHz
+- DRC: 0 errors
 
-- ISE 14.7 is a legacy toolchain and may require a supported compatibility
-  environment on modern Linux systems.
-- SMS consumes every RAMB16 block and TG16 uses 85% of the available slices,
-  leaving limited margin for added hardware.
-- The target-local READMEs describe both EP4CE6 and Basys 2 implementations;
-  check the named section and build command before interpreting a result.
-- Build results summarized here were not re-run during documentation
-  normalization.

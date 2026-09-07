@@ -1,0 +1,7 @@
+INFILE=/NAS/users/kgilsdorf/IADTM/iadtm_fpga/xilinx/basys2_xc3s250e/sms/build/basys2.ncd
+OUTFILE=/NAS/users/kgilsdorf/IADTM/iadtm_fpga/xilinx/basys2_xc3s250e/sms/build/basys2.bit
+FAMILY=Spartan3E
+PART=xc3s250e-4cp132
+WORKINGDIR=/NAS/users/kgilsdorf/IADTM/iadtm_fpga/xilinx/basys2_xc3s250e/sms/build
+LICENSE=WebPack
+USER_INFO=__0_0_0

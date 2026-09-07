@@ -1,0 +1,130 @@
+//! **************************************************************************
+// Written by: Map P.20131013 on Sun Aug 09 09:30:36 2026
+//! **************************************************************************
+
+SCHEMATIC START;
+COMP "clk_50mhz" LOCATE = SITE "B8" LEVEL 1;
+COMP "sw<0>" LOCATE = SITE "P11" LEVEL 1;
+COMP "sw<1>" LOCATE = SITE "L3" LEVEL 1;
+COMP "sw<2>" LOCATE = SITE "K3" LEVEL 1;
+COMP "sw<3>" LOCATE = SITE "B4" LEVEL 1;
+COMP "sw<4>" LOCATE = SITE "G3" LEVEL 1;
+COMP "sw<5>" LOCATE = SITE "F3" LEVEL 1;
+COMP "sw<6>" LOCATE = SITE "E2" LEVEL 1;
+COMP "sw<7>" LOCATE = SITE "N3" LEVEL 1;
+COMP "vga_hsync" LOCATE = SITE "J14" LEVEL 1;
+COMP "vga_vsync" LOCATE = SITE "K13" LEVEL 1;
+COMP "led<0>" LOCATE = SITE "M5" LEVEL 1;
+COMP "btn<0>" LOCATE = SITE "G12" LEVEL 1;
+COMP "led<1>" LOCATE = SITE "M11" LEVEL 1;
+COMP "btn<1>" LOCATE = SITE "C11" LEVEL 1;
+COMP "btn<2>" LOCATE = SITE "M4" LEVEL 1;
+COMP "led<2>" LOCATE = SITE "P7" LEVEL 1;
+COMP "led<3>" LOCATE = SITE "P6" LEVEL 1;
+COMP "btn<3>" LOCATE = SITE "A7" LEVEL 1;
+COMP "led<4>" LOCATE = SITE "N5" LEVEL 1;
+COMP "led<5>" LOCATE = SITE "N4" LEVEL 1;
+COMP "led<6>" LOCATE = SITE "P4" LEVEL 1;
+COMP "led<7>" LOCATE = SITE "G1" LEVEL 1;
+COMP "vga_b<0>" LOCATE = SITE "H13" LEVEL 1;
+COMP "vga_b<1>" LOCATE = SITE "J13" LEVEL 1;
+COMP "vga_g<0>" LOCATE = SITE "F14" LEVEL 1;
+COMP "vga_g<1>" LOCATE = SITE "G13" LEVEL 1;
+COMP "vga_g<2>" LOCATE = SITE "G14" LEVEL 1;
+COMP "vga_r<0>" LOCATE = SITE "C14" LEVEL 1;
+COMP "vga_r<1>" LOCATE = SITE "D13" LEVEL 1;
+COMP "vga_r<2>" LOCATE = SITE "F13" LEVEL 1;
+NET "clk_50mhz_BUFGP/IBUFG" BEL "clk_50mhz_BUFGP/BUFG.GCLKMUX"
+        USELOCALCONNECT;
+PIN core/u_sms_vdp_render/vram/ram_bit_7.A_pins<15> = BEL
+        "core/u_sms_vdp_render/vram/ram_bit_7.A" PINNAME CLKA;
+PIN core/u_sms_vdp_render/vram/ram_bit_7.B_pins<15> = BEL
+        "core/u_sms_vdp_render/vram/ram_bit_7.B" PINNAME CLKB;
+PIN core/u_sms_vdp_render/vram/ram_bit_6.A_pins<15> = BEL
+        "core/u_sms_vdp_render/vram/ram_bit_6.A" PINNAME CLKA;
+PIN core/u_sms_vdp_render/vram/ram_bit_6.B_pins<15> = BEL
+        "core/u_sms_vdp_render/vram/ram_bit_6.B" PINNAME CLKB;
+PIN core/u_sms_vdp_render/vram/ram_bit_5.A_pins<15> = BEL
+        "core/u_sms_vdp_render/vram/ram_bit_5.A" PINNAME CLKA;
+PIN core/u_sms_vdp_render/vram/ram_bit_5.B_pins<15> = BEL
+        "core/u_sms_vdp_render/vram/ram_bit_5.B" PINNAME CLKB;
+PIN core/u_sms_vdp_render/vram/ram_bit_4.A_pins<15> = BEL
+        "core/u_sms_vdp_render/vram/ram_bit_4.A" PINNAME CLKA;
+PIN core/u_sms_vdp_render/vram/ram_bit_4.B_pins<15> = BEL
+        "core/u_sms_vdp_render/vram/ram_bit_4.B" PINNAME CLKB;
+PIN core/u_sms_vdp_render/vram/ram_bit_3.A_pins<15> = BEL
+        "core/u_sms_vdp_render/vram/ram_bit_3.A" PINNAME CLKA;
+PIN core/u_sms_vdp_render/vram/ram_bit_3.B_pins<15> = BEL
+        "core/u_sms_vdp_render/vram/ram_bit_3.B" PINNAME CLKB;
+PIN core/u_sms_vdp_render/vram/ram_bit_2.A_pins<15> = BEL
+        "core/u_sms_vdp_render/vram/ram_bit_2.A" PINNAME CLKA;
+PIN core/u_sms_vdp_render/vram/ram_bit_2.B_pins<15> = BEL
+        "core/u_sms_vdp_render/vram/ram_bit_2.B" PINNAME CLKB;
+PIN core/u_sms_vdp_render/vram/ram_bit_1.A_pins<15> = BEL
+        "core/u_sms_vdp_render/vram/ram_bit_1.A" PINNAME CLKA;
+PIN core/u_sms_vdp_render/vram/ram_bit_1.B_pins<15> = BEL
+        "core/u_sms_vdp_render/vram/ram_bit_1.B" PINNAME CLKB;
+PIN core/u_sms_vdp_render/vram/ram_bit_0.A_pins<15> = BEL
+        "core/u_sms_vdp_render/vram/ram_bit_0.A" PINNAME CLKA;
+PIN core/u_sms_vdp_render/vram/ram_bit_0.B_pins<15> = BEL
+        "core/u_sms_vdp_render/vram/ram_bit_0.B" PINNAME CLKB;
+TIMEGRP clk_50mhz = BEL "core/u_sms_vdp_render/r_sms_active" BEL
+        "core/u_sms_vdp_render/r_color0_0" BEL
+        "core/u_sms_vdp_render/r_color0_1" BEL
+        "core/u_sms_vdp_render/r_color0_2" BEL
+        "core/u_sms_vdp_render/r_color0_3" BEL
+        "core/u_sms_vdp_render/r_color0_4" BEL
+        "core/u_sms_vdp_render/r_color0_5" BEL
+        "core/u_sms_vdp_render/r_color1_0" BEL
+        "core/u_sms_vdp_render/r_color1_1" BEL
+        "core/u_sms_vdp_render/r_color1_2" BEL
+        "core/u_sms_vdp_render/r_color1_3" BEL
+        "core/u_sms_vdp_render/r_color1_4" BEL
+        "core/u_sms_vdp_render/r_color1_5" BEL
+        "core/u_sms_vdp_render/r_pixel_bit_0" BEL
+        "core/u_sms_vdp_render/r_pixel_bit_1" BEL
+        "core/u_sms_vdp_render/r_pixel_bit_2" BEL
+        "core/u_vga_syn_counters/r_v_count_0" BEL
+        "core/u_vga_syn_counters/r_v_count_1" BEL
+        "core/u_vga_syn_counters/r_v_count_2" BEL
+        "core/u_vga_syn_counters/r_v_count_3" BEL
+        "core/u_vga_syn_counters/r_v_count_4" BEL
+        "core/u_vga_syn_counters/r_v_count_5" BEL
+        "core/u_vga_syn_counters/r_v_count_6" BEL
+        "core/u_vga_syn_counters/r_v_count_7" BEL
+        "core/u_vga_syn_counters/r_v_count_8" BEL
+        "core/u_vga_syn_counters/r_v_count_9" BEL
+        "core/u_vga_syn_counters/r_v_count_10" BEL
+        "core/u_vga_syn_counters/r_startup_hold" BEL
+        "core/u_vga_syn_counters/r_h_count_0" BEL
+        "core/u_vga_syn_counters/r_h_count_1" BEL
+        "core/u_vga_syn_counters/r_h_count_2" BEL
+        "core/u_vga_syn_counters/r_h_count_3" BEL
+        "core/u_vga_syn_counters/r_h_count_4" BEL
+        "core/u_vga_syn_counters/r_h_count_5" BEL
+        "core/u_vga_syn_counters/r_h_count_6" BEL
+        "core/u_vga_syn_counters/r_h_count_7" BEL
+        "core/u_vga_syn_counters/r_h_count_8" BEL
+        "core/u_vga_syn_counters/r_h_count_9" BEL
+        "core/u_vga_syn_counters/r_h_count_10" BEL "core/r_div_cnt_2" BEL
+        "core/r_div_cnt_1" BEL "core/r_div_cnt_0" BEL "core/r_cpu_clk" PIN
+        "core/u_sms_vdp_render/vram/ram_bit_7.A_pins<15>" PIN
+        "core/u_sms_vdp_render/vram/ram_bit_7.B_pins<15>" PIN
+        "core/u_sms_vdp_render/vram/ram_bit_6.A_pins<15>" PIN
+        "core/u_sms_vdp_render/vram/ram_bit_6.B_pins<15>" PIN
+        "core/u_sms_vdp_render/vram/ram_bit_5.A_pins<15>" PIN
+        "core/u_sms_vdp_render/vram/ram_bit_5.B_pins<15>" PIN
+        "core/u_sms_vdp_render/vram/ram_bit_4.A_pins<15>" PIN
+        "core/u_sms_vdp_render/vram/ram_bit_4.B_pins<15>" PIN
+        "core/u_sms_vdp_render/vram/ram_bit_3.A_pins<15>" PIN
+        "core/u_sms_vdp_render/vram/ram_bit_3.B_pins<15>" PIN
+        "core/u_sms_vdp_render/vram/ram_bit_2.A_pins<15>" PIN
+        "core/u_sms_vdp_render/vram/ram_bit_2.B_pins<15>" PIN
+        "core/u_sms_vdp_render/vram/ram_bit_1.A_pins<15>" PIN
+        "core/u_sms_vdp_render/vram/ram_bit_1.B_pins<15>" PIN
+        "core/u_sms_vdp_render/vram/ram_bit_0.A_pins<15>" PIN
+        "core/u_sms_vdp_render/vram/ram_bit_0.B_pins<15>" BEL
+        "clk_50mhz_BUFGP/BUFG.GCLKMUX" BEL "clk_50mhz_BUFGP/BUFG";
+TS_clk_50mhz = PERIOD TIMEGRP "clk_50mhz" 20 ns HIGH 50%;
+SCHEMATIC END;
+

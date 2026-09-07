@@ -33,7 +33,7 @@ SYNTH_DCP   := $(BUILD_DIR)/post_synth.dcp
 BIT         := $(BUILD_DIR)/cmod_a7.bit
 
 ifeq ($(filter $(TARGET),$(TARGETS)),)
-$(error TARGET must be one of: $(TARGETS) (nes/sms still fit on Basys2 and are not ported here))
+$(error TARGET must be one of: $(TARGETS) (NES/SMS CMOD wrappers are not yet ported))
 endif
 
 .PHONY: all verilog synth bit clean tool-check display

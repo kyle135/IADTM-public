@@ -54,57 +54,42 @@ module fpga_top
     output wire       vga_vsync             // VGA vertical sync
 );
 
-
     //-----------------------------------------------------------------------------------
     // Internal Signals
     //-----------------------------------------------------------------------------------
+    reg        r_cpu_clk_div = 1'b0;
+    wire       w_rst_n = ~btn[3];       // Active-low reset (btn[3], board convention)
+    // 7-Segement display signals       //-----------------------------------------------
+    wire [3:0] w_seg_dig;               // Digit-select, one-hot active-low
+    wire [7:0] w_seg_seg;               // Segment cathodes: [7]=dp [6:0]=gfedcba
+    // VGA signals                      //-----------------------------------------------
+    wire [9:0] w_vga_r;                 // apb_vga red channel (10-bit)
+    wire [9:0] w_vga_g;                 // apb_vga green channel (10-bit)
+    wire [9:0] w_vga_b;                 // apb_vga blue channel (10-bit)
+    // Shared APB bus fanned            //-----------------------------------------------
+    wire [15:0] w_apb_paddr;            // APB address bus
+    wire [ 2:0] w_apb_pprot;            // APB protection signals
+    wire        w_apb_penable;          // APB enable
+    wire        w_apb_pwrite;           // APB write
+    wire [31:0] w_apb_pwdata;           // APB write data
+    wire [31:0] w_apb_prdata;           // APB read data
+    wire [ 3:0] w_apb_pstrb;            // APB write strobe
+    // 7-Segment Display APB interface  //-----------------------------------------------
+    wire        w_apb_seg_psel;         // APB select for 7-segment display peripheral
+    wire [31:0] w_apb_seg_prdata;       // APB read data for 7-segment display peripheral
+    wire        w_apb_seg_pready;       // APB ready signal for 7-segment display peripheral
+    wire        w_apb_seg_pslverr;      // APB slave error signal for 7-segment display peripheral
+    // PS2 Keyboard APB interface       //-----------------------------------------------
+    wire        w_apb_ps2_psel;         // APB select for PS2 keyboard peripheral
+    wire [31:0] w_apb_ps2_prdata;       // APB read data for PS2 keyboard peripheral
+    wire        w_apb_ps2_pready;       // APB ready signal for PS2 keyboard peripheral
+    wire        w_apb_ps2_pslverr;      // APB slave error signal for PS2 keyboard peripheral
+    wire        w_apb_vga_psel;         // APB select for VGA peripheral
+    wire [31:0] w_apb_vga_prdata;       // APB read data for VGA peripheral
+    wire        w_apb_vga_pready;       // APB ready signal for VGA peripheral
+    wire        w_apb_vga_pslverr;      // APB slave error signal for VGA peripheral
+    wire [31:0] w_apb_prdata;           // muxed read data back to the 6502 (byte 0 used)
 
-    // u_mos_6502 drives the APB peripherals below through u_apb_io_decoder.
-    // LEDs and PMODs expose the live board/CPU diagnostic state.
-    assign led = sw ^ {5'b00000, btn[2:0]};
-    assign ja  = w_cpu_adr[3:0];
-    assign jb  = w_cpu_adr[7:4];
-    assign jc  = {w_cpu_rd_wr_n, w_cpu_adr[10:8]};
-    assign jd  = {w_cpu_clk, w_cpu_adr[14:12]};
-
-    wire       w_rst_n = ~btn[3];      // Active-low reset (btn[3], board convention)
-    wire [3:0] w_seg_dig;              // Digit-select, one-hot active-low
-    wire [7:0] w_seg_seg;              // Segment cathodes: [7]=dp [6:0]=gfedcba
-    wire [9:0] w_vga_r;                // apb_vga red channel (10-bit)
-    wire [9:0] w_vga_g;                // apb_vga green channel (10-bit)
-    wire [9:0] w_vga_b;                // apb_vga blue channel (10-bit)
-
-    // Unpack the generic dig/seg bus onto the board's per-pin anode/cathode nets.
-    assign o_seg_an              = w_seg_dig;
-    assign {o_seg_dp,
-            o_seg_cg, o_seg_cf, o_seg_ce, o_seg_cd,
-            o_seg_cc, o_seg_cb, o_seg_ca} = w_seg_seg;
-
-    // Shared APB bus fanned out to all three I/O peripherals by u_apb_io_decoder.
-    wire [15:0] w_apb_paddr;
-    wire [ 2:0] w_apb_pprot;
-    wire        w_apb_penable;
-    wire        w_apb_pwrite;
-    wire [31:0] w_apb_pwdata;
-    wire [ 3:0] w_apb_pstrb;
-    wire        w_apb_seg_psel;
-    wire [31:0] w_apb_seg_prdata;
-    wire        w_apb_seg_pready;
-    wire        w_apb_seg_pslverr;
-    wire        w_apb_ps2_psel;
-    wire [31:0] w_apb_ps2_prdata;
-    wire        w_apb_ps2_pready;
-    wire        w_apb_ps2_pslverr;
-    wire        w_apb_vga_psel;
-    wire [31:0] w_apb_vga_prdata;
-    wire        w_apb_vga_pready;
-    wire        w_apb_vga_pslverr;
-    wire [31:0] w_apb_prdata;       // muxed read data back to the 6502 (byte 0 used)
-
-    //-----------------------------------------------------------------------------------
-    // mos_6502 + RAM/ROM/APB memory map (16-bit address space):
-    //   $0000-$07FF RAM (2 KB)   $2000-$22FF I/O (APB, 256 B/peripheral)   $FF00-$FFFF ROM (256 B)
-    //-----------------------------------------------------------------------------------
     wire [15:0] w_cpu_adr;
     wire [ 7:0] w_cpu_dat_o;         // CPU write data
     reg  [ 7:0] w_cpu_dat_i;         // CPU read data (muxed below)
@@ -121,53 +106,68 @@ module fpga_top
     wire [7:0] r_rom_byte;            // CPU-side ROM read data
     reg  [10:0] r_rom_copy_addr;      // Includes one-cycle BRAM read pipeline
     reg        r_rom_ready;           // Releases the CPU after cache fill
-    wire       w_cpu_rst_n = w_rst_n & r_rom_ready;
+    wire       w_cpu_rst_n;
     integer    i;                     // RAM zero-init loop index
 
-    RAMB16_S9_S9
-    #(  .WRITE_MODE_A ( "READ_FIRST" ),
-        .WRITE_MODE_B ( "READ_FIRST" ),
-        .INIT_00      ( 256'h000000000000000000ff034cf8d088fdd0ca00a200a020008d00a500e69affa2 ),
-        .INIT_01      ( 256'h0000000000000000000000000000000000000000000000000000000000000000 ),
-        .INIT_02      ( 256'h0000000000000000000000000000000000000000000000000000000000000000 ),
-        .INIT_03      ( 256'h0000000000000000000000000000000000000000000000000000000000000000 ),
-        .INIT_04      ( 256'h0000000000000000000000000000000000000000000000000000000000000000 ),
-        .INIT_05      ( 256'h0000000000000000000000000000000000000000000000000000000000000000 ),
-        .INIT_06      ( 256'h0000000000000000000000000000000000000000000000000000000000000000 ),
-        .INIT_07      ( 256'hff00ff00ff000000000000000000000000000000000000000000000000000000 ))
-    u_boot_rom
-    (   .CLKA         ( w_cpu_clk         ),
-        .ENA          ( 1'b1              ),
-        .SSRA         ( 1'b0              ),
-        .WEA          ( 1'b0              ),
-        .ADDRA        ( r_rom_copy_addr[10:0] ),
-        .DIA          ( 8'h00             ),
-        .DIPA         ( 1'b0              ),
-        .DOA          ( w_rom_bram_data   ),
-        .DOPA         ( w_rom_bram_parity ),
-        .CLKB         ( w_cpu_clk         ),
-        .ENB          ( 1'b0              ),
-        .SSRB         ( 1'b0              ),
-        .WEB          ( 1'b0              ),
-        .ADDRB        ( 11'h000           ),
-        .DIB          ( 8'h00             ),
-        .DIPB         ( 1'b0              ),
-        .DOB          (                  ),
-        .DOPB         (                  ));
+    //-----------------------------------------------------------------------------------
+    // Continuous Assignments and Combinational Logic
+    //-----------------------------------------------------------------------------------
+    assign w_cpu_clk = r_cpu_clk_div;               // CPU clock derived from the divided clock signal
+    assign w_cpu_rst_n = w_rst_n & r_rom_ready;     // CPU reset is active low and depends on the ROM being ready.
+    assign w_rst_n = ~btn[3];                       // Active-low reset (btn[3], board convention)
+    // mos_6502 + RAM/ROM/APB memory map (16-bit address space):
+    //   $0000-$07FF RAM (2 KB)
+    assign w_sel_ram = (w_cpu_adr[15:11] == 5'b0_0000);     // $0000-$07FF
+    assign w_ram_rdata = r_ram[w_cpu_adr[10:0]];            // Read data from RAM based on the lower 11 address bits
+    assign w_sel_ram_bram = (w_cpu_adr[15:11] == 5'b0_0000);// $0000-$07FF (BRAM)
+
+    assign w_sel_periph = (w_cpu_adr[15:10] == 6'b00_1000); // $2000-$23FF I/O (APB, 256 B/peripheral)
+    assign w_sel_rom = (w_cpu_adr[15:8]  == 8'hFF);         // $FF00-$FFFF (256B)
+    assign r_rom_byte = ((w_cpu_adr[7:0] == 8'hFA) ||
+                         (w_cpu_adr[7:0] == 8'hFC) ||
+                         (w_cpu_adr[7:0] == 8'hFE)) ? 8'h00 :
+                        ((w_cpu_adr[7:0] == 8'hFB) ||
+                         (w_cpu_adr[7:0] == 8'hFD) ||
+                         (w_cpu_adr[7:0] == 8'hFF)) ? 8'hFF :
+                        r_rom_cache[w_cpu_adr[4:0]];
+    // u_mos_6502 drives the APB peripherals below through u_apb_io_decoder.
+    // LEDs and PMODs expose the live board/CPU diagnostic state.
+    assign led = sw ^ {5'b00000, btn[2:0]};
+    assign ja = w_cpu_adr[3:0];
+    assign jb = w_cpu_adr[7:4];
+    assign jc = {w_cpu_rd_wr_n, w_cpu_adr[10:8]};
+    assign jd = {w_cpu_clk, w_cpu_adr[14:12]};
+    // Unpack the generic dig/seg bus onto the board's per-pin anode/cathode nets.
+    assign o_seg_an              = w_seg_dig;
+    assign {o_seg_dp,
+            o_seg_cg, o_seg_cf, o_seg_ce, o_seg_cd,
+            o_seg_cc, o_seg_cb, o_seg_ca} = w_seg_seg;
+
+
+    // Read data mux: ROM, RAM, APB peripherals, or open bus. The RAM array read is
+    // pulled out into its own continuous assign so no memory-array indexing appears
+    // inside a combinational always block (XST's implicit-sensitivity-list parser
+    // rejects that combination).
+    assign w_ram_rdata = r_ram[w_cpu_adr[10:0]];
+
+    always @(*) begin : CPU_READ_MUX
+        if (w_sel_rom)         w_cpu_dat_i = r_rom_byte;
+        else if (w_sel_ram)    w_cpu_dat_i = w_ram_rdata;
+        else if (w_sel_periph) w_cpu_dat_i = w_apb_prdata[7:0];
+        else                   w_cpu_dat_i = 8'h00;
+    end
+
+    //-----------------------------------------------------------------------------------
+    // Sequential Logic
+    //-----------------------------------------------------------------------------------
+    initial for (i = 0; i < 2048; i = i + 1) r_ram[i] = 8'h00; // RAM initialization
 
     // mos_6502's internal control-unit -> register-file path doesn't close timing
     // at 50 MHz (measured ~47 ns); halve it, same as the SMS/TG16/NES targets do
     // for their own 8-bit CPUs.
-    reg r_cpu_clk_div = 1'b0;
     always @(posedge i_clk or negedge w_rst_n) begin
         if (!w_rst_n) r_cpu_clk_div <= 1'b0;
         else          r_cpu_clk_div <= ~r_cpu_clk_div;
-    end
-    wire w_cpu_clk = r_cpu_clk_div;
-
-    initial begin
-        for (i = 0; i < 2048; i = i + 1)
-            r_ram[i] = 8'h00;
     end
 
     always @(posedge w_cpu_clk or negedge w_rst_n) begin
@@ -176,7 +176,7 @@ module fpga_top
             r_rom_ready     <= 1'b0;
         end
         else if (!r_rom_ready) begin
-            if (r_rom_copy_addr != 11'd24)
+            if (r_rom_copy_addr != 11'd28)
                 r_rom_copy_addr <= r_rom_copy_addr + 11'd1;
             else
                 r_rom_ready <= 1'b1;
@@ -197,26 +197,48 @@ module fpga_top
             r_ram[w_cpu_adr[10:0]] <= w_cpu_dat_o;
     end
 
-    assign r_rom_byte = ((w_cpu_adr[7:0] == 8'hFA) ||
-                         (w_cpu_adr[7:0] == 8'hFC) ||
-                         (w_cpu_adr[7:0] == 8'hFE)) ? 8'h00 :
-                        ((w_cpu_adr[7:0] == 8'hFB) ||
-                         (w_cpu_adr[7:0] == 8'hFD) ||
-                         (w_cpu_adr[7:0] == 8'hFF)) ? 8'hFF :
-                        r_rom_cache[w_cpu_adr[4:0]];
-
-    // Read data mux: ROM, RAM, APB peripherals, or open bus. The RAM array read is
-    // pulled out into its own continuous assign so no memory-array indexing appears
-    // inside a combinational always block (XST's implicit-sensitivity-list parser
-    // rejects that combination).
-    wire [7:0] w_ram_rdata = r_ram[w_cpu_adr[10:0]];
-
-    always @(*) begin : CPU_READ_MUX
-        if (w_sel_rom)         w_cpu_dat_i = r_rom_byte;
-        else if (w_sel_ram)    w_cpu_dat_i = w_ram_rdata;
-        else if (w_sel_periph) w_cpu_dat_i = w_apb_prdata[7:0];
-        else                   w_cpu_dat_i = 8'h00;
-    end
+    //-----------------------------------------------------------------------------------
+    // Module Instances
+    //-----------------------------------------------------------------------------------
+    RAMB16_S9_S9
+    #(  //--------------------------------------------------
+        // Parameters
+        //---------------------------------------------------
+        .WRITE_MODE_A ( "READ_FIRST" ),
+        .WRITE_MODE_B ( "READ_FIRST" ),
+        .INIT_00      ( 256'h00000000ff034cfdd0caffa2220c8d00a522088d02a920008d00a500e69affa2 ),
+        .INIT_01      ( 256'h0000000000000000000000000000000000000000000000000000000000000000 ),
+        .INIT_02      ( 256'h0000000000000000000000000000000000000000000000000000000000000000 ),
+        .INIT_03      ( 256'h0000000000000000000000000000000000000000000000000000000000000000 ),
+        .INIT_04      ( 256'h0000000000000000000000000000000000000000000000000000000000000000 ),
+        .INIT_05      ( 256'h0000000000000000000000000000000000000000000000000000000000000000 ),
+        .INIT_06      ( 256'h0000000000000000000000000000000000000000000000000000000000000000 ),
+        .INIT_07      ( 256'hff00ff00ff000000000000000000000000000000000000000000000000000000 ))
+    u_boot_rom
+    (   //-----------------------------------//------------------------------------------
+        // Port A                            // Size & Descriptions
+        //-----------------------------------//------------------------------------------
+        .CLKA         ( w_cpu_clk         ), // [ 1] Clock
+        .ENA          ( 1'b1              ), // [ 1] Enable
+        .SSRA         ( 1'b0              ), // [ 1] Synchronous Set/Reset
+        .WEA          ( 1'b0              ), // [ 1] Write Enable
+        .ADDRA        ( r_rom_copy_addr   ), // [11] Address
+        .DIA          ( 8'h00             ), // [ 8] Data In
+        .DIPA         ( 1'b0              ), // [ 1] Parity In
+        .DOA          ( w_rom_bram_data   ), // [ 8] Data Out
+        .DOPA         ( w_rom_bram_parity ), // [ 1] Parity Out
+        //-----------------------------------//------------------------------------------
+        // Port B                            // Size & Descriptions
+        //-----------------------------------//------------------------------------------
+        .CLKB         ( w_cpu_clk         ), // [ 1] Clock
+        .ENB          ( 1'b0              ), // [ 1] Enable
+        .SSRB         ( 1'b0              ), // [ 1] Synchronous Set/Reset
+        .WEB          ( 1'b0              ), // [ 1] Write Enable
+        .ADDRB        ( 11'h000           ), // [11] Address
+        .DIB          ( 8'h00             ), // [ 8] Data In
+        .DIPB         ( 1'b0              ), // [ 1] Parity In
+        .DOB          (                   ), // [ 8] Data Out
+        .DOPB         (                   ));// [ 1] Parity Out
 
     mos_6502
     #(  //-------------------------------------//------------------------------------------

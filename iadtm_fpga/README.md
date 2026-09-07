@@ -28,7 +28,9 @@ The terms used in this document have distinct meanings:
   Cyclone IV E EP4CE6 RZRD development board
 - [`altera/boards/`](altera/boards/README.md) — KiCad carrier-board projects
 - [`xilinx/basys2_xc3s250e/`](xilinx/basys2_xc3s250e/README.md) — Spartan-3E
-  XC3S250E Basys 2 console targets
+  XC3S250E Basys 2 compact I/O demo
+- [`xilinx/cmod_a7_xc7a35t/`](xilinx/cmod_a7_xc7a35t/README.md) — Artix-7
+  Cmod A7 console migration target
 - [`inc/`](inc/) — shared toolchain discovery, helper scripts, and Make
   fragments
 
@@ -40,6 +42,7 @@ The terms used in this document have distinct meanings:
 | Active / bring-up | **Timing Closed** | QMTECH core board | Cyclone IV GX `EP4CGX150DF27I7` | Quartus Prime 18.0 | [`altera/cyclone_iv_ep4cgx150/`](altera/cyclone_iv_ep4cgx150/README.md) |
 | Active | **Simulation Verified** | RZRD Cyclone IV board V3.0 | Cyclone IV E `EP4CE6E22C8N` | Quartus Prime 18.0 | [`altera/rzrd_altera_cyclone_iv/`](altera/rzrd_altera_cyclone_iv/README.md) |
 | Maintained | **Timing Closed** | Digilent Basys 2 | Spartan-3E `XC3S250E-4CPG132` | Xilinx ISE 14.7 | [`xilinx/basys2_xc3s250e/`](xilinx/basys2_xc3s250e/README.md) |
+| Active migration | **TG16 Timing Flow** | Digilent Cmod A7-35T | Artix-7 `XC7A35T-1CPG236C` | Vivado | [`xilinx/cmod_a7_xc7a35t/`](xilinx/cmod_a7_xc7a35t/README.md) |
 
 Maturity uses the repository-wide evidence ladder: **Stub**, **Behavioral**,
 **Simulation Verified**, **Synthesized**, **Timing Closed**, and **Hardware
@@ -153,11 +156,11 @@ can be compared without mixing chip resources with board peripherals.
 
 ### Digilent Basys 2 — Spartan-3E XC3S250E
 
-- **Status:** SMS, NES, and TG16 targets complete synthesis, place-and-route,
-  timing, and bitstream generation according to the local implementation
-  reports.
-- **Maturity:** **Timing Closed**; the retained reports do not record a
-  current physical-board validation run.
+- **Status:** The supported `io_demo` image completes synthesis,
+  place-and-route, timing, and bitstream generation. SMS, NES, and TG16 do not
+  fit this device with the current console implementations.
+- **Maturity:** **Timing Closed** for `io_demo`; console migration is in
+  progress on the Cmod A7.
 - **Project:** [`xilinx/basys2_xc3s250e/`](xilinx/basys2_xc3s250e/README.md)
 - **FPGA:** `XC3S250E-4CPG132`, 132-pin CPBGA, speed grade -4
 - **Clock sources:** Board-selectable 25, 50, or 100 MHz oscillator; current
@@ -172,29 +175,44 @@ can be compared without mixing chip resources with board peripherals.
 - **Expansion:** Four 6-pin connectors
 - **Programming:** On-board USB programming interface; generated image is
   `<target>/build/basys2.bit`
-- **Project images:** Sega Master System, Nintendo Entertainment System, and
-  TurboGrafx-16/PC Engine
+- **Project image:** 6502/APB/VGA/7-segment `io_demo`
 - **Hardware documents:** [Shared UCF constraints](xilinx/basys2_xc3s250e/basys2.ucf)
   and [platform README](xilinx/basys2_xc3s250e/README.md)
+
+### Digilent Cmod A7-35T — Artix-7 XC7A35T
+
+- **Status:** Console migration platform. TG16 has a Vivado wrapper and
+  constraints; NES and SMS wrappers are not yet present.
+- **Maturity:** **TG16 Vivado flow available**; NES/SMS migration remains open.
+- **Project:** [`xilinx/cmod_a7_xc7a35t/`](xilinx/cmod_a7_xc7a35t/README.md)
+- **FPGA:** `XC7A35T-1CPG236C`
+- **Clock:** 12 MHz onboard oscillator
+- **User I/O:** Two buttons, two LEDs, two external controller inputs, and an
+  external 8-bit VGA resistor ladder on Pmod JA
 
 ## Shared Console Targets
 
 The console source trees live under
-[`xilinx/basys2_xc3s250e/`](xilinx/basys2_xc3s250e/), but they serve two build
-contexts:
+[`iadtm_ip/units/consoles/`](../iadtm_ip/units/consoles/). Board wrappers select
+the target-specific pins and clocking:
 
-| Target | CPU | Basys 2 status | EP4CE6 collateral |
+| Target | CPU | Basys 2 status | Cmod A7 status |
 | --- | --- | --- | --- |
-| [Sega Master System](xilinx/basys2_xc3s250e/sms/README.md) | Zilog Z80-compatible `zil_z80` | ISE build and timing pass | Quartus project, RZRD pinout, Verilator tests |
-| [Nintendo Entertainment System](xilinx/basys2_xc3s250e/nes/README.md) | MOS 6502-compatible `mos_6502` | ISE build and timing pass | Quartus project, staged NES/PPU/APU tests |
-| [TurboGrafx-16 / PC Engine](xilinx/basys2_xc3s250e/tg16/README.md) | Hudson Soft HuC6280-compatible `huc_6280` | ISE build and timing pass | Quartus project and staged TG16 tests |
+| Sega Master System | Zilog Z80-compatible `zil_z80` | Not supported; too large for current console wrapper | Not yet ported |
+| Nintendo Entertainment System | MOS 6502-compatible `mos_6502` | Not supported; too large for current console wrapper | Not yet ported |
+| TurboGrafx-16 / PC Engine | Hudson Soft HuC6280-compatible `huc_6280` | Not supported; too large for current console wrapper | Vivado target present |
 
-Build a Basys 2 image from the parent directory:
+Build the supported Basys2 image from the parent directory:
 
 ```bash
 cd xilinx/basys2_xc3s250e
-make TARGET=sms bit
-make TARGET=nes bit
+make TARGET=io_demo bit
+```
+
+Build the current Cmod A7 console target:
+
+```bash
+cd xilinx/cmod_a7_xc7a35t
 make TARGET=tg16 bit
 ```
 
