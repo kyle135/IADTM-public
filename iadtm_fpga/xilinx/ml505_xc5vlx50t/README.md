@@ -30,8 +30,10 @@ synthesized or programmed yet.
       is confirmed as the ML505's device/package/speed grade).
 - [x] Fill in `ml505.ucf` pin locations for clock/LEDs/switches/buttons from
       the stock ML505 EDK base-system UCF.
-- [ ] Constrain remaining board resources as needed (5-LED "LED Positions"
-      bank, RS232 UARTs, Ethernet, DDR2, SRAM, SysACE, PCIe, DVI, etc.).
+- [ ] Constrain remaining board resources as needed (reset button, 5-LED
+      "LED Positions" bank, RS232 UARTs, IIC EEPROM, ZBT SRAM, Ethernet MAC,
+      DDR2, SysACE, and PCIe all have commented reference pins in
+      `ml505.ucf`; DVI is not transcribed — pull it from the source UCF).
 - [x] Write an initial `hdl/fpga_top.sv` I/O demo (clock heartbeat + LEDs +
       DIP switches + push-buttons), following the pattern used in
       [`../basys2_xc3s100e/`](../basys2_xc3s100e/README.md).
