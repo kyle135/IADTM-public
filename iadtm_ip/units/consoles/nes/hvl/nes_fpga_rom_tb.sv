@@ -15,6 +15,12 @@
 //   +capture_frame=N              1-based vsync frame to capture (default 1)
 //   +reference_trace=path         expected 24-bit PC/opcode words for fetch parity
 //   +reference_trace_entries=N    number of reference entries to compare
+//   +golden_state_trace=path      expected 64-bit {pc,opcode,dot,scanline,nmi_edges,irq_edges} words (Gate W)
+//   +golden_state_trace_entries=N number of golden-state entries to compare
+//   +record_golden_state_trace=path  write observed golden-state words instead of comparing (Gate W regen)
+//   +expected_frame_crc32=XXXXXXXX   expected CRC-32 of the captured frame (Gate W)
+//   +expected_nmi_edges=N             expected count of NMI assertions during the run (Gate W)
+//   +expected_irq_edges=N             expected count of IRQ assertions during the run (Gate W)
 // ============================================================================
 
 module nes_fpga_rom_tb;
@@ -123,6 +129,33 @@ module nes_fpga_rom_tb;
         end
     end : PIXEL_BFM
 
+    // Gate W: CRC-32 (poly 0xEDB88320) over one byte, used to fingerprint the captured frame.
+    function automatic bit [31:0] crc32_update(input bit [31:0] crc, input bit [7:0] data_byte);
+        bit [31:0] c;
+        integer    k;
+        begin
+            c = crc ^ {24'h0, data_byte};
+            for (k = 0; k < 8; k = k + 1)
+                c = c[0] ? ((c >> 1) ^ 32'hEDB88320) : (c >> 1);
+            crc32_update = c;
+        end
+    endfunction
+
+    function automatic bit [31:0] frame_crc32();
+        bit [31:0] crc;
+        integer    r, c;
+        begin
+            crc = 32'hFFFFFFFF;
+            for (r = 0; r < V_VISIBLE; r = r + 1)
+                for (c = 0; c < H_VISIBLE; c = c + 1) begin
+                    crc = crc32_update(crc, fb[r][c][23:16]);
+                    crc = crc32_update(crc, fb[r][c][15:8]);
+                    crc = crc32_update(crc, fb[r][c][7:0]);
+                end
+            frame_crc32 = crc ^ 32'hFFFFFFFF;
+        end
+    endfunction
+
     task automatic write_ppm(input string path);
         integer fd, r, c;
         reg [7:0] rv, gv, bv;
@@ -184,6 +217,42 @@ module nes_fpga_rom_tb;
     reg [7:0]  mapper4_prg_reads_seen;
     reg        mapper4_prg_mode1_started;
 
+    // Gate W: NMI/IRQ assertion-edge counters and the golden system-state trace.
+    reg        gate_w_prev_nmi_n;
+    reg        gate_w_prev_irq_n;
+    reg [15:0] nmi_edge_count;
+    reg [15:0] irq_edge_count;
+    reg [63:0] golden_state_trace [0:255];
+    string     golden_state_trace_path;
+    int        golden_state_trace_entries;
+    int        golden_state_trace_count;
+    string     record_golden_state_path;
+    bit        record_golden_state_enabled;
+    integer    record_golden_state_fd;
+    reg [31:0] expected_frame_crc32;
+    bit        have_expected_frame_crc32;
+    reg [15:0] expected_nmi_edges;
+    bit        have_expected_nmi_edges;
+    reg [15:0] expected_irq_edges;
+    bit        have_expected_irq_edges;
+    reg [31:0] computed_frame_crc32;
+
+    always @(posedge clk) begin : GATE_W_EDGE_COUNTERS
+        if (!rst_n) begin
+            gate_w_prev_nmi_n = 1'b1;
+            gate_w_prev_irq_n = 1'b1;
+            nmi_edge_count    = 16'h0000;
+            irq_edge_count    = 16'h0000;
+        end else begin
+            if (gate_w_prev_nmi_n === 1'b1 && dut.w_cpu_nmi_n === 1'b0)
+                nmi_edge_count = nmi_edge_count + 16'd1;
+            if (gate_w_prev_irq_n === 1'b1 && dut.w_cpu_irq_n === 1'b0)
+                irq_edge_count = irq_edge_count + 16'd1;
+            gate_w_prev_nmi_n = dut.w_cpu_nmi_n;
+            gate_w_prev_irq_n = dut.w_cpu_irq_n;
+        end
+    end : GATE_W_EDGE_COUNTERS
+
     always @(posedge dut.w_cpu_clk) begin
         if (mapper4_irq_ack_pending) begin
             if (!dut.w_cpu_irq_n)
@@ -222,6 +291,25 @@ module nes_fpga_rom_tb;
                            dut.w_cpu_adr, dut.w_cpu_dat_i);
                 reference_trace_count = reference_trace_count + 1;
             end
+
+            // Gate W: golden-state trace covers PC/opcode plus PPU dot/scanline and NMI/IRQ edge counts.
+            begin : GATE_W_TRACE
+                automatic reg [63:0] gate_w_word;
+                gate_w_word = {dut.w_cpu_adr, dut.w_cpu_dat_i, dut.w_ppu_dot, dut.w_ppu_scanline,
+                               nmi_edge_count[7:0], irq_edge_count[7:0], 6'h00};
+                if (golden_state_trace_count < golden_state_trace_entries) begin
+                    if (gate_w_word !== golden_state_trace[golden_state_trace_count])
+                        $fatal(1, "FAIL: golden state trace[%0d] expected %016h, got %016h (pc=%04h op=%02h dot=%0d scan=%0d nmi=%0d irq=%0d)",
+                               golden_state_trace_count, golden_state_trace[golden_state_trace_count], gate_w_word,
+                               dut.w_cpu_adr, dut.w_cpu_dat_i, dut.w_ppu_dot, dut.w_ppu_scanline,
+                               nmi_edge_count[7:0], irq_edge_count[7:0]);
+                    golden_state_trace_count = golden_state_trace_count + 1;
+                end else if (record_golden_state_enabled && (record_golden_state_fd != 0) &&
+                             (golden_state_trace_count < 256)) begin
+                    $fwrite(record_golden_state_fd, "%016h\n", gate_w_word);
+                    golden_state_trace_count = golden_state_trace_count + 1;
+                end
+            end : GATE_W_TRACE
 
             fetch_count = fetch_count + 1;
             if (first_fetch_addr_i < 0)
@@ -302,6 +390,18 @@ module nes_fpga_rom_tb;
         reference_trace_path  = "";
         reference_trace_entries = 0;
         reference_trace_count = 0;
+        golden_state_trace_path = "";
+        golden_state_trace_entries = 0;
+        golden_state_trace_count = 0;
+        record_golden_state_path = "";
+        record_golden_state_enabled = 1'b0;
+        record_golden_state_fd = 0;
+        expected_frame_crc32   = 32'h00000000;
+        have_expected_frame_crc32 = 1'b0;
+        expected_nmi_edges     = 16'h0000;
+        have_expected_nmi_edges = 1'b0;
+        expected_irq_edges     = 16'h0000;
+        have_expected_irq_edges = 1'b0;
         sim_cycles            = DEFAULT_CYCLES;
         require_mapper4_integration = 1'b0;
         mapper4_milestones    = 5'b00000;
@@ -344,6 +444,10 @@ module nes_fpga_rom_tb;
         void'($value$plusargs("min_bus_writes=%d", min_bus_writes));
         void'($value$plusargs("reference_trace_entries=%d", reference_trace_entries));
         void'($value$plusargs("require_mapper4_integration=%d", require_mapper4_integration));
+        void'($value$plusargs("golden_state_trace_entries=%d", golden_state_trace_entries));
+        have_expected_frame_crc32 = $value$plusargs("expected_frame_crc32=%h", expected_frame_crc32);
+        have_expected_nmi_edges   = $value$plusargs("expected_nmi_edges=%d", expected_nmi_edges);
+        have_expected_irq_edges   = $value$plusargs("expected_irq_edges=%d", expected_irq_edges);
 
         if ($value$plusargs("reference_trace=%s", reference_trace_path)) begin
             if ((reference_trace_entries <= 0) || (reference_trace_entries > 256))
@@ -353,12 +457,38 @@ module nes_fpga_rom_tb;
             $fatal(1, "FAIL: reference_trace_entries requires reference_trace");
         end
 
+        // Gate W: either compare against a golden state trace, or record a fresh one.
+        if ($value$plusargs("golden_state_trace=%s", golden_state_trace_path)) begin
+            if ((golden_state_trace_entries <= 0) || (golden_state_trace_entries > 256))
+                $fatal(1, "FAIL: golden_state_trace_entries must be between 1 and 256");
+            $readmemh(golden_state_trace_path, golden_state_trace);
+        end else if (golden_state_trace_entries != 0) begin
+            $fatal(1, "FAIL: golden_state_trace_entries requires golden_state_trace");
+        end
+
+        if ($value$plusargs("record_golden_state_trace=%s", record_golden_state_path)) begin
+            if (golden_state_trace_entries != 0)
+                $fatal(1, "FAIL: record_golden_state_trace cannot be combined with golden_state_trace");
+            record_golden_state_enabled = 1'b1;
+            record_golden_state_fd = $fopen(record_golden_state_path, "w");
+            if (record_golden_state_fd == 0)
+                $fatal(1, "FAIL: cannot open record_golden_state_trace file: %s", record_golden_state_path);
+        end
+
         repeat (20) @(posedge clk);
         rst_n = 1'b1;
 
         repeat (sim_cycles) @(posedge clk);
 
         write_ppm(bmp_path);
+
+        if (record_golden_state_enabled && (record_golden_state_fd != 0))
+            $fclose(record_golden_state_fd);
+
+        computed_frame_crc32 = frame_crc32();
+        $display("GATE_W: frame_crc32=%08h nmi_edges=%0d irq_edges=%0d golden_state_trace=%0d/%0d",
+                 computed_frame_crc32, nmi_edge_count, irq_edge_count,
+                 golden_state_trace_count, golden_state_trace_entries);
 
         $display("NES ROM sim: fetch=%0d unique=%0d first=%04h hit=%0d vec=%04h vsync=%0d write_hits=%0d bus_writes=%0d trace=%0d/%0d",
                  fetch_count, unique_fetch_count, first_fetch_addr_i[15:0], hit_entry_count,
@@ -383,6 +513,22 @@ module nes_fpga_rom_tb;
         if (fetch_count < min_fetches)
             $fatal(1, "FAIL: instruction fetch count too small (%0d < %0d)",
                    fetch_count, min_fetches);
+
+        if (golden_state_trace_entries != 0 && golden_state_trace_count != golden_state_trace_entries)
+            $fatal(1, "FAIL: golden state trace incomplete (%0d/%0d)",
+                   golden_state_trace_count, golden_state_trace_entries);
+
+        if (have_expected_frame_crc32 && (computed_frame_crc32 !== expected_frame_crc32))
+            $fatal(1, "FAIL: frame CRC32 mismatch: expected %08h, got %08h",
+                   expected_frame_crc32, computed_frame_crc32);
+
+        if (have_expected_nmi_edges && (nmi_edge_count !== expected_nmi_edges))
+            $fatal(1, "FAIL: NMI edge count mismatch: expected %0d, got %0d",
+                   expected_nmi_edges, nmi_edge_count);
+
+        if (have_expected_irq_edges && (irq_edge_count !== expected_irq_edges))
+            $fatal(1, "FAIL: IRQ edge count mismatch: expected %0d, got %0d",
+                   expected_irq_edges, irq_edge_count);
 
         if (bus_write_count < min_bus_writes)
             $fatal(1, "FAIL: CPU write count too small (%0d < %0d)",

@@ -210,6 +210,7 @@ iadtm_asic/inc/
 iadtm_ip/units/cpu/mos_6502/config.json
 iadtm_ip/units/cpu/mos_6502/runs/
 iadtm_ip/units/cpu/mos_6502/tools/__pycache__/
+iadtm_ip/units/consoles/nes/sw/nes_tools/__pycache__/
 iadtm_ip/units/cpu/mips32_1/config.json
 iadtm_ip/units/cpu/mips32_1/runs/
 iadtm_ip/units/cpu/mips32_1/.librelane_prep/
