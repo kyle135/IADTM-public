@@ -60,14 +60,15 @@ xsim.dir/
 dpi.so
 
 # Xilinx ISE generated build artifacts
-iadtm_fpga/xilinx/basys2_xc3s250e/*/build/
-iadtm_fpga/xilinx/basys2_xc3s250e/*/_xmsgs/
-iadtm_fpga/xilinx/basys2_xc3s250e/*/xlnx_auto_*_xdb/
-iadtm_fpga/xilinx/basys2_xc3s250e/*/xst/
-iadtm_fpga/xilinx/basys2_xc3s250e/*/*.lso
-iadtm_fpga/xilinx/basys2_xc3s250e/*/*.xrpt
-iadtm_fpga/xilinx/basys2_xc3s250e/*/netlist.lst
-iadtm_fpga/xilinx/basys2_xc3s250e/*/xilinx_device_details.xml
+iadtm_fpga/xilinx/basys2_xc3s100e/*/build/
+iadtm_fpga/xilinx/basys2_xc3s100e/*/_xmsgs/
+iadtm_fpga/xilinx/basys2_xc3s100e/*/xlnx_auto_*_xdb/
+iadtm_fpga/xilinx/basys2_xc3s100e/*/xst/
+iadtm_fpga/xilinx/basys2_xc3s100e/*/*.lso
+iadtm_fpga/xilinx/basys2_xc3s100e/*/*.xrpt
+iadtm_fpga/xilinx/basys2_xc3s100e/*/netlist.lst
+iadtm_fpga/xilinx/basys2_xc3s100e/*/xilinx_device_details.xml
+iadtm_fpga/xilinx/basys2_xc3s100e/*/_impactbatch.log
 
 # Verilator simulator artifacts
 obj_dir/
