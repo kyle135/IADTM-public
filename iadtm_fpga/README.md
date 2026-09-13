@@ -43,6 +43,7 @@ The terms used in this document have distinct meanings:
 | Active | **Simulation Verified** | RZRD Cyclone IV board V3.0 | Cyclone IV E `EP4CE6E22C8N` | Quartus Prime 18.0 | [`altera/rzrd_altera_cyclone_iv/`](altera/rzrd_altera_cyclone_iv/README.md) |
 | Maintained | **Timing Closed** | Digilent Basys 2 | Spartan-3E `XC3S250E-4CPG132` | Xilinx ISE 14.7 | [`xilinx/basys2_xc3s250e/`](xilinx/basys2_xc3s250e/README.md) |
 | Active migration | **TG16 Timing Flow** | Digilent Cmod A7-35T | Artix-7 `XC7A35T-1CPG236C` | Vivado | [`xilinx/cmod_a7_xc7a35t/`](xilinx/cmod_a7_xc7a35t/README.md) |
+| New | **Stub** | Xilinx/AMD ML505 | Virtex-5 `XC5VLX50T-1FFG1136` | Xilinx ISE 14.7 | [`xilinx/ml505_xc5vlx50t/`](xilinx/ml505_xc5vlx50t/README.md) |
 
 Maturity uses the repository-wide evidence ladder: **Stub**, **Behavioral**,
 **Simulation Verified**, **Synthesized**, **Timing Closed**, and **Hardware

@@ -1,0 +1,40 @@
+CONFIG PART = XC5VLX50T-1FF1136;
+
+# Pin data below is transcribed from the stock ML505 EDK "Base System Builder"
+# project (data/system.ucf, net prefix fpga_0_*), not independently re-verified
+# against the UG347 schematic.
+
+# 100 MHz system clock oscillator
+NET "i_clk"    LOC = AH15 | IOSTANDARD = LVCMOS33;
+TIMESPEC TS_i_clk = PERIOD "i_clk" 100000 kHz;
+
+# Push-buttons (5 total on ML505, not 4)
+NET "btn[0]"   LOC = AJ6 | IOSTANDARD = LVCMOS33 | PULLDOWN | SLEW = SLOW | DRIVE = 2;
+NET "btn[1]"   LOC = AJ7 | IOSTANDARD = LVCMOS33 | PULLDOWN | SLEW = SLOW | DRIVE = 2;
+NET "btn[2]"   LOC = V8  | IOSTANDARD = LVCMOS33 | PULLDOWN | SLEW = SLOW | DRIVE = 2;
+NET "btn[3]"   LOC = AK7 | IOSTANDARD = LVCMOS33 | PULLDOWN | SLEW = SLOW | DRIVE = 2;
+NET "btn[4]"   LOC = U8  | IOSTANDARD = LVCMOS33 | PULLDOWN | SLEW = SLOW | DRIVE = 2;
+
+# DIP switches (bank is 1.8V on this board)
+NET "sw[0]"    LOC = U25  | IOSTANDARD = LVCMOS18 | PULLDOWN | SLEW = SLOW | DRIVE = 2;
+NET "sw[1]"    LOC = AG27 | IOSTANDARD = LVCMOS18 | PULLDOWN | SLEW = SLOW | DRIVE = 2;
+NET "sw[2]"    LOC = AF25 | IOSTANDARD = LVCMOS18 | PULLDOWN | SLEW = SLOW | DRIVE = 2;
+NET "sw[3]"    LOC = AF26 | IOSTANDARD = LVCMOS18 | PULLDOWN | SLEW = SLOW | DRIVE = 2;
+NET "sw[4]"    LOC = AE27 | IOSTANDARD = LVCMOS18 | PULLDOWN | SLEW = SLOW | DRIVE = 2;
+NET "sw[5]"    LOC = AE26 | IOSTANDARD = LVCMOS18 | PULLDOWN | SLEW = SLOW | DRIVE = 2;
+NET "sw[6]"    LOC = AC25 | IOSTANDARD = LVCMOS18 | PULLDOWN | SLEW = SLOW | DRIVE = 2;
+NET "sw[7]"    LOC = AC24 | IOSTANDARD = LVCMOS18 | PULLDOWN | SLEW = SLOW | DRIVE = 2;
+
+# 8-bit LED bank (mixed 1.8V/2.5V banks per the stock UCF)
+NET "led[0]"   LOC = AE24 | IOSTANDARD = LVCMOS18 | PULLDOWN | SLEW = SLOW | DRIVE = 2;
+NET "led[1]"   LOC = AD24 | IOSTANDARD = LVCMOS18 | PULLDOWN | SLEW = SLOW | DRIVE = 2;
+NET "led[2]"   LOC = AD25 | IOSTANDARD = LVCMOS18 | PULLDOWN | SLEW = SLOW | DRIVE = 2;
+NET "led[3]"   LOC = G16  | IOSTANDARD = LVCMOS25 | PULLDOWN | SLEW = SLOW | DRIVE = 2;
+NET "led[4]"   LOC = AD26 | IOSTANDARD = LVCMOS18 | PULLDOWN | SLEW = SLOW | DRIVE = 2;
+NET "led[5]"   LOC = G15  | IOSTANDARD = LVCMOS25 | PULLDOWN | SLEW = SLOW | DRIVE = 2;
+NET "led[6]"   LOC = L18  | IOSTANDARD = LVCMOS25 | PULLDOWN | SLEW = SLOW | DRIVE = 2;
+NET "led[7]"   LOC = H18  | IOSTANDARD = LVCMOS25 | PULLDOWN | SLEW = SLOW | DRIVE = 2;
+
+# TODO: the separate 5-LED "LED Positions" bank, RS232 UARTs, and all other
+# board resources (Ethernet, DDR2, SRAM, SysACE, PCIe, DVI, etc.) are not
+# constrained here yet; add as needed from the same source UCF.
