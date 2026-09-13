@@ -94,6 +94,8 @@ module fpga_top
     wire [ 7:0] w_cpu_dat_o;         // CPU write data
     reg  [ 7:0] w_cpu_dat_i;         // CPU read data (muxed below)
     wire        w_cpu_rd_wr_n;       // 1=read, 0=write
+    wire        w_cpu_clk;           // CPU clock derived from the divided clock signal
+    wire [7:0]  w_ram_rdata;         // Read data from RAM based on the lower 11 address bits
 
     wire        w_sel_ram    = (w_cpu_adr[15:11] == 5'b0_0000);       // $0000-$07FF
     wire        w_sel_rom    = (w_cpu_adr[15:8]  == 8'hFF);           // $FF00-$FFFF
@@ -114,15 +116,8 @@ module fpga_top
     //-----------------------------------------------------------------------------------
     assign w_cpu_clk = r_cpu_clk_div;               // CPU clock derived from the divided clock signal
     assign w_cpu_rst_n = w_rst_n & r_rom_ready;     // CPU reset is active low and depends on the ROM being ready.
-    assign w_rst_n = ~btn[3];                       // Active-low reset (btn[3], board convention)
     // mos_6502 + RAM/ROM/APB memory map (16-bit address space):
     //   $0000-$07FF RAM (2 KB)
-    assign w_sel_ram = (w_cpu_adr[15:11] == 5'b0_0000);     // $0000-$07FF
-    assign w_ram_rdata = r_ram[w_cpu_adr[10:0]];            // Read data from RAM based on the lower 11 address bits
-    assign w_sel_ram_bram = (w_cpu_adr[15:11] == 5'b0_0000);// $0000-$07FF (BRAM)
-
-    assign w_sel_periph = (w_cpu_adr[15:10] == 6'b00_1000); // $2000-$23FF I/O (APB, 256 B/peripheral)
-    assign w_sel_rom = (w_cpu_adr[15:8]  == 8'hFF);         // $FF00-$FFFF (256B)
     assign r_rom_byte = ((w_cpu_adr[7:0] == 8'hFA) ||
                          (w_cpu_adr[7:0] == 8'hFC) ||
                          (w_cpu_adr[7:0] == 8'hFE)) ? 8'h00 :
