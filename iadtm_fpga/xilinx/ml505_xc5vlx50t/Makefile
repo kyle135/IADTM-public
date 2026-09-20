@@ -9,7 +9,26 @@ ISE_BIN := $(XILINX_ISE_HOME)/bin/lin64
 ISE_ENV := env -u LD_LIBRARY_PATH XILINX=$(XILINX_ISE_HOME)
 PART    := xc5vlx50t-1-ff1136
 
-SOURCES := $(wildcard $(BOARD_ROOT)/hdl/*.sv)
+IADTM_IP := $(IADTM_ROOT)/iadtm_ip
+
+IADTM_IP_SOURCES := \
+	$(IADTM_IP)/units/basic_synchronous_logic/debounce/hdl/debounce.sv \
+	$(IADTM_IP)/units/apb/apb_bist_sequencer/hdl/apb_bist_sequencer.sv \
+	$(IADTM_IP)/units/apb/apb_uart/hdl/apb_uart.sv \
+	$(IADTM_IP)/units/apb/apb_i2c/hdl/apb_i2c.sv \
+	$(IADTM_IP)/units/peripheral/uart/hdl/uart_timing_generator.sv \
+	$(IADTM_IP)/units/peripheral/uart/hdl/uart_parallel_to_serial.sv \
+	$(IADTM_IP)/units/peripheral/uart/hdl/uart_serial_to_parallel.sv \
+	$(IADTM_IP)/units/peripheral/uart/hdl/uart_transmitter.sv \
+	$(IADTM_IP)/units/peripheral/uart/hdl/uart_receiver.sv \
+	$(IADTM_IP)/units/peripheral/uart/hdl/uart_rx_simple.sv \
+	$(IADTM_IP)/units/peripheral/i2c/hdl/i2c_master.sv \
+	$(IADTM_IP)/units/memory/zbt_sram_controller/hdl/zbt_sram_controller.sv \
+	$(IADTM_IP)/units/memory/zbt_sram_controller/hdl/sram_walking_bist.sv \
+	$(IADTM_IP)/units/peripheral/sysace/hdl/sysace_mpu_controller.sv \
+	$(IADTM_IP)/units/peripheral/sysace/hdl/sysace_bist.sv
+
+SOURCES := $(wildcard $(BOARD_ROOT)/hdl/*.sv) $(IADTM_IP_SOURCES)
 TOP_MODULE := fpga_top
 
 BUILD_V := $(BUILD_DIR)/ml505.v
@@ -45,6 +64,15 @@ bit: $(BIT)
 $(BUILD_V): $(SOURCES) Makefile | tool-check
 	mkdir -p $(BUILD_DIR)
 	$(SV2V) -D SYNTHESIS -D XILINX_ISE --top $(TOP_MODULE) -w $@ $(SOURCES)
+	# XST 14.7's HDL compiler rejects "cannot reference variable from
+	# automatic task/function" for ANY function (user-defined, or sv2v's own
+	# auto-generated width-cast helpers) called on the RHS of a nonblocking
+	# assignment. sv2v always emits `function automatic`; strip the keyword
+	# post-generation rather than eliminating every SystemVerilog function
+	# call and width-cast across the design (functions still work fine as
+	# plain, non-reentrant Verilog-2001 functions here - none of them recurse
+	# or are called concurrently within the same time step).
+	sed -i 's/function automatic /function /g' $@
 
 $(BUILD_NGC): $(BUILD_V) $(BOARD_ROOT)/ml505.xst
 	printf 'verilog work "build/ml505.v"\n' > $(BUILD_DIR)/ml505.prj

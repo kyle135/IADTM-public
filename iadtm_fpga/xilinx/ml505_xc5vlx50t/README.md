@@ -9,7 +9,7 @@ Xilinx ISE board support for the ML505 evaluation board.
 
 | Field | Value |
 | --- | --- |
-| **Status** | Clock/LED/switch/button pins constrained; no build attempted yet |
+| **Status** | Gate 1/2/3/5 RTL written (board shell, UART/I2C BIST, ZBT SRAM BIST, SysACE BIST with unverified register map); pins for reset/UART/IIC/SRAM/SysACE constrained; no build attempted yet |
 | **Maturity** | **Stub** |
 | **Project path** | `iadtm_fpga/xilinx/ml505_xc5vlx50t/` |
 | **Board** | Xilinx/AMD ML505 evaluation board |
@@ -58,18 +58,56 @@ listed hardware behavior is demonstrated on the board.
       synchronization, button debounce, and a diagnostic shell covering the
       8 DIP switches, 8 user LEDs, 5 push-buttons, reset button, and 5-LED
       "LED Positions" bank.
+      RTL present in `hdl/fpga_top.sv` (reset sync + `debounce` on all 5
+      buttons, heartbeat + switch-mirror LEDs); the 5-LED "LED Positions"
+      bank is not wired yet. Elaborates cleanly under iverilog/Verilator;
+      **not yet run through `sv2v`/ISE or built on hardware**, so the gate
+      stays open.
 - [ ] **Gate 2 - Serial and control peripherals:** Bring up both RS232 UARTs
       and the IIC EEPROM, including read/write or loopback diagnostics exposed
       through the board shell.
+      RTL present: `hdl/ml505_apb_peripherals.sv` wraps two `apb_uart` plus
+      one `apb_i2c` (from `iadtm_ip`); `apb_bist_sequencer` (new
+      `iadtm_ip/units/apb/apb_bist_sequencer`) is the APB bus master since
+      this board has no CPU, and drives a UART0/UART1 loopback test plus an
+      EEPROM write+read-back test, with pass/fail folded into `led[6]`/`led[4]`
+      (see Gate 3 note below for the full LED map). UART0 loopback needs a
+      TXD->RXD jumper on the UART1 DB9 pins (and likewise for UART1) to pass;
+      the EEPROM test needs a real I2C EEPROM at 0x50 on the IIC bus.
+      **Not yet run through `sv2v`/ISE or built on hardware.**
 - [ ] **Gate 3 - ZBT SRAM:** Implement and verify the 32-bit ZBT SRAM
       controller, including byte enables, read/write timing, clock feedback,
       walking-address tests, and data-pattern tests.
+      RTL present: `iadtm_ip/units/memory/zbt_sram_controller` (generic
+      controller, random-access mode, no burst) plus `sram_walking_bist`
+      (data-pattern phase + a 64-point walking-address phase spread across
+      the full 24-bit word-address space), instantiated directly in
+      `hdl/fpga_top.sv` (no bus fabric needed - it's the only master on that
+      bus). **Clock-feedback compensation is explicitly not implemented**
+      (`sram_zbt_clk_fb` is wired to a pin but only sunk) - see the unit's
+      README for why that's deferred to board-specific I/O primitives.
+      **Not yet run through `sv2v`/ISE or built on hardware.**
 - [ ] **Gate 4 - Ethernet:** Connect the MII PHY, implement PHY reset and MDIO
       management, and demonstrate packet transmit/receive using the Ethernet
       MAC with link and error status reporting.
 - [ ] **Gate 5 - SysACE CompactFlash:** Implement the SysACE interface and
       demonstrate device detection, status reporting, and a verified media
       read/write path.
+      RTL present: `iadtm_ip/units/peripheral/sysace` provides a generic
+      async MPU bus master (`sysace_mpu_controller`, timing-only, no
+      SysACE-specific knowledge) plus `sysace_bist` (device detection, CF
+      presence, best-effort sector-read sequence), instantiated in
+      `hdl/fpga_top.sv` on a divide-by-4 (25 MHz) clock domain to respect the
+      `sysace_clk` 30 ns period constraint already in `ml505.ucf`.
+      **`sysace_bist`'s register map (CONTROLREG/STATUSREG/MPULBA/
+      DATABUFFER/VERSIONREG offsets and the MPULOCKREQ/MPULOCK/CFDETECT/
+      DATABUFRDY bit positions) is written from memory, not the DS080/UG080
+      datasheet, and is explicitly flagged `UNVERIFIED` in the source** -
+      see that unit's README before trusting `led[4]`/`led[2]` (device
+      detect / CF present) against real hardware. There is also no golden
+      data to check the sector-read path against, so it can only confirm the
+      bus sequenced without locking up, not that the data read back is
+      correct. **Not yet run through `sv2v`/ISE or built on hardware.**
 - [ ] **Gate 6 - DDR2 memory:** Integrate the Virtex-5 MIG-generated DDR2
       controller, close timing, complete calibration, and pass memory walking-
       pattern and sustained read/write tests.
