@@ -18,21 +18,17 @@
 // runs the async MPU bus cycles; sysace_bist attempts device detection, CF
 // presence, and a best-effort sector-read sequence. ITS REGISTER MAP IS
 // UNVERIFIED (written from memory, not the DS080/UG080 datasheet) - see
-// that unit's README before trusting o_device_detect/o_cf_present/
-// o_read_pass against real hardware.
+// that unit's README before trusting o_dev_detect/o_cf_present/
+// o_rd_pass against real hardware.
 //
-// Pin locations for i_rst_n / UART / I2C / SRAM / SysACE are bound in
-// ml505.ucf (transcribed from the same stock ML505 EDK base-system UCF as
-// the clock/LED/switch/button constraints). Ethernet/DDR2/DVI/PCIe are
-// still TODO.
 //---------------------------------------------------------------------------------------
 `default_nettype none
 module fpga_top
 (   //--------------------------------------//-------------------------------------------
     // Global Signals                       // Descriptions
     //--------------------------------------//-------------------------------------------
-    input  wire       i_clk,                // board clock input (net bound in ml505.ucf)
-    input  wire       i_rst_n,               // reset push-button, active-low (net bound in ml505.ucf)
+    input  wire       i_clk,                // board clock input
+    input  wire       i_rst_n,              // reset push-button, active-low
     //--------------------------------------//-------------------------------------------
     // Buttons                              // Descriptions
     //--------------------------------------//-------------------------------------------
@@ -48,106 +44,100 @@ module fpga_top
     //--------------------------------------//-------------------------------------------
     // RS232 UART #1                        // Descriptions
     //--------------------------------------//-------------------------------------------
-    output wire       uart1_tx,              // FPGA TX -> RS232 #1 (net bound in ml505.ucf)
-    input  wire       uart1_rx,              // RS232 #1 -> FPGA RX (net bound in ml505.ucf)
+    output wire       uart1_tx,             // FPGA TX -> RS232 #1
+    input  wire       uart1_rx,             // RS232 #1 -> FPGA RX
     //--------------------------------------//-------------------------------------------
     // RS232 UART #2                        // Descriptions
     //--------------------------------------//-------------------------------------------
-    output wire       uart2_tx,              // FPGA TX -> RS232 #2 (net bound in ml505.ucf)
-    input  wire       uart2_rx,              // RS232 #2 -> FPGA RX (net bound in ml505.ucf)
+    output wire       uart2_tx,             // FPGA TX -> RS232 #2
+    input  wire       uart2_rx,             // RS232 #2 -> FPGA RX
     //--------------------------------------//-------------------------------------------
     // IIC EEPROM                           // Descriptions
     //--------------------------------------//-------------------------------------------
-    inout  wire       iic_scl,               // I2C serial clock (net bound in ml505.ucf)
-    inout  wire       iic_sda,               // I2C serial data (net bound in ml505.ucf)
-    //--------------------------------------//-------------------------------------------
-    // ZBT SRAM (32-bit data, 24-bit word address, byte enables)  // Descriptions
-    //--------------------------------------//-------------------------------------------
-    output wire [30:7]  sram_a,               // Address bus (net bound in ml505.ucf)
-    output wire         sram_cen,             // Chip enable, active-low (net bound in ml505.ucf)
-    output wire         sram_oen,             // Output enable, active-low (net bound in ml505.ucf)
-    output wire         sram_wen,             // Write enable, active-low (net bound in ml505.ucf)
-    output wire [3:0]   sram_ben,             // Byte enable, active-low (net bound in ml505.ucf)
-    output wire         sram_adv_ldn,         // Address advance/load, active-low (net bound in ml505.ucf)
-    inout  wire [31:0]  sram_dq,              // Bidirectional data bus (net bound in ml505.ucf)
-    output wire         sram_zbt_clk_out,     // SRAM clock, forwarded from i_clk (net bound in ml505.ucf)
-    input  wire         sram_zbt_clk_fb,      // SRAM clock feedback (net bound in ml505.ucf; not yet used, see README)
+    inout  wire       iic_scl,              // I2C serial clock
+    inout  wire       iic_sda,              // I2C serial data
+    //--------------------------------------//-----------------------------------------
+    // ZBT SRAM                             // Descriptions
+    //--------------------------------------//-----------------------------------------
+    output wire [30:7]  sram_a,             // Address bus
+    output wire         sram_cen,           // Chip enable, active-low 
+    output wire         sram_oen,           // Output enable, active-low
+    output wire         sram_wen,           // Write enable, active-low
+    output wire [3:0]   sram_ben,           // Byte enable, active-low
+    output wire         sram_adv_ldn,       // Address advance/load, active-low
+    inout  wire [31:0]  sram_dq,            // Bidirectional data bus
+    output wire         sram_zbt_clk_out,   // SRAM clock, forwarded from i_clk
+    input  wire         sram_zbt_clk_fb,    // SRAM clock feedback (net bound in ml505.ucf; not yet used, see README)
     //--------------------------------------//-------------------------------------------
     // SysACE CompactFlash (MPU interface)  // Descriptions
     //--------------------------------------//-------------------------------------------
-    output wire [6:0]   sysace_mpa,           // Register address (net bound in ml505.ucf)
-    output wire         sysace_clk,           // Bus clock, forwarded from i_clk (net bound in ml505.ucf)
-    input  wire         sysace_mpirq,         // Interrupt request (net bound in ml505.ucf; not yet used)
-    output wire         sysace_cen,           // Chip enable, active-low (net bound in ml505.ucf)
-    output wire         sysace_oen,           // Output enable, active-low (net bound in ml505.ucf)
-    output wire         sysace_wen,           // Write enable, active-low (net bound in ml505.ucf)
-    inout  wire [15:0]  sysace_mpd            // Bidirectional data bus (net bound in ml505.ucf)
+    output wire [6:0]   sysace_mpa,         // Register address
+    output wire         sysace_clk,         // Bus clock, forwarded from i_clk
+    input  wire         sysace_mpirq,       // Interrupt request (net bound in ml505.ucf; not yet used)
+    output wire         sysace_cen,         // Chip enable, active-low
+    output wire         sysace_oen,         // Output enable, active-low
+    output wire         sysace_wen,         // Write enable, active-low
+    inout  wire [15:0]  sysace_mpd          // Bidirectional data bus
 );
 
     //-----------------------------------------------------------------------------------
     // Local nets
     //-----------------------------------------------------------------------------------
-    wire        w_rst_n;                       // Synchronized active-low reset
-    reg  [1:0]  r_rst_n_sync = 2'b00;           // Reset synchronizer shift register
-    reg  [25:0] r_heartbeat_cnt = 26'd0;        // Heartbeat counter (LED7 blink)
-    wire [4:0]  w_btn_clean;                    // Debounced push-buttons
-
-    // SysACE bus clock: ml505.ucf constrains sysace_clk to a 30 ns period
-    // (<=~33 MHz), so it cannot be driven from the 100 MHz i_clk directly.
-    // Divide by 4 (25 MHz) and run the whole SysACE subsystem on that domain.
-    reg  [1:0]  r_sysace_clk_div = 2'b00;
-    wire        w_sysace_bus_clk;
-
+    // Reset and heartbeat logic            //-------------------------------------------
+    wire        w_rst_n;                    // Synchronized active-low reset
+    reg  [1:0]  r_rst_n_sync = 2'b00;       // Reset synchronizer shift register
+    reg  [25:0] r_heartbeat_cnt = 26'd0;    // Heartbeat counter (LED7 blink)
+    wire [4:0]  w_btn_clean;                // Debounced push-buttons
+    // SysACE bus clock (derived from i_clk)//-------------------------------------------
+    reg  [1:0]  r_sysace_clk_div = 2'b00;   // SysACE clock divider
+    wire        w_sysace_bus_clk;           // SysACE bus clock
     // apb_bist_sequencer <-> ml505_apb_peripherals bus
-    wire        w_apb_psel;
-    wire        w_apb_penable;
-    wire        w_apb_pwrite;
-    wire [8:0]  w_apb_paddr;
-    wire [31:0] w_apb_pwdata;
-    wire [31:0] w_apb_prdata;
-    wire        w_apb_pready;
-    wire        w_apb_pslverr;
-
-    // BIST results
-    wire        w_bist_done;
-    wire        w_uart0_pass, w_uart0_fail;
-    wire        w_uart1_pass, w_uart1_fail;
-    wire        w_i2c_pass,   w_i2c_fail;
-
-    // zbt_sram_controller <-> sram_walking_bist command interface
-    wire        w_sram_req;                     // SRAM request
-    wire        w_sram_wr_en;                  // SRAM write enable
-    wire [23:0] w_sram_addr;                  // SRAM address
-    wire [3:0]  w_sram_byte_en;               // SRAM byte enable
-    wire [31:0] w_sram_wdata;                  // SRAM write data
-    wire [31:0] w_sram_rdata;                  // SRAM read data
-    wire        w_sram_rdata_valid;            // SRAM read data valid
-    wire [31:0] w_sram_dq_out;                 // SRAM data output
-    wire        w_sram_dq_oe;                  // SRAM data output enable
-    
-    // SRAM BIST results
-    wire        w_sram_bist_done;
-    wire        w_pattern_pass, w_pattern_fail;
-    wire        w_walk_pass,    w_walk_fail;
-
-    // sysace_mpu_controller <-> sysace_bist command interface
-    wire        w_sysace_req;
-    wire        w_sysace_wr_en;
-    wire [6:0]  w_sysace_addr;
-    wire [15:0] w_sysace_wdata;
-    wire [15:0] w_sysace_rdata;
-    wire        w_sysace_rdata_valid;
-    wire        w_sysace_busy;
-    wire [15:0] w_sysace_mpd_out;
-    wire        w_sysace_mpd_oe;
-
-    // SysACE BIST results
-    wire        w_sysace_done;
-    wire [15:0] w_sysace_version;
-    wire        w_sysace_device_detect;
-    wire        w_sysace_cf_present;
-    wire        w_sysace_read_pass;
-    wire        w_sysace_fail;
+    wire        w_apb_psel;                 // APB peripheral select
+    wire        w_apb_penable;              // APB peripheral enable
+    wire        w_apb_pwrite;               // APB write enable
+    wire [8:0]  w_apb_paddr;                // APB peripheral address
+    wire [31:0] w_apb_pwdata;               // APB write data
+    wire [31:0] w_apb_prdata;               // APB read data
+    wire        w_apb_pready;               // APB ready
+    wire        w_apb_pslverr;              // APB slave error
+    // BIST results                         //-------------------------------------------
+    wire        w_bist_done;                // BIST done
+    wire        w_uart0_pass, w_uart0_fail; // UART0 BIST pass/fail
+    wire        w_uart1_pass, w_uart1_fail; // UART1 BIST pass/fail
+    wire        w_i2c_pass,   w_i2c_fail;   // I2C BIST pass/fail
+    // ZBT SRAM controller                  //-------------------------------------------
+    wire        w_sram_req;                 // SRAM request
+    wire        w_sram_wr_en;               // SRAM write enable
+    wire [23:0] w_sram_adr;                 // SRAM address
+    wire [3:0]  w_sram_byte_en;             // SRAM byte enable
+    wire [31:0] w_sram_wdat;                // SRAM write data
+    wire [31:0] w_sram_rdat;                // SRAM read data
+    wire        w_sram_rdat_val;            // SRAM read data valid
+    wire [31:0] w_sram_dq_out;              // SRAM data output
+    wire        w_sram_dq_oe;               // SRAM data output enable
+    // SRAM BIST results                    //-------------------------------------------
+    wire        w_sram_bist_done;           // SRAM BIST done
+    wire        w_pattern_pass;             // SRAM pattern BIST pass
+    wire        w_pattern_fail;             // SRAM pattern BIST fail
+    wire        w_walk_pass;                // SRAM walking BIST pass
+    wire        w_walk_fail;                // SRAM walking BIST fail
+    // SYSACE interface signals             //-------------------------------------------
+    wire        w_sysace_req;               // SYSACE request
+    wire        w_sysace_wr_en;             // SYSACE write enable
+    wire [6:0]  w_sysace_adr;               // SYSACE address
+    wire [15:0] w_sysace_wdat;              // SYSACE write data
+    wire [15:0] w_sysace_rdat;              // SYSACE read data
+    wire        w_sysace_rdat_val;          // SYSACE read data valid
+    wire        w_sysace_busy;              // SYSACE busy
+    wire [15:0] w_sysace_mpd_out;           // SYSACE MPD output
+    wire        w_sysace_mpd_oe;            // SYSACE MPD output enable
+    // SYSACE BIST results                  //-------------------------------------------
+    wire        w_sysace_done;              // SYSACE BIST done
+    wire [15:0] w_sysace_ver;               // SYSACE BIST version
+    wire        w_sysace_dev_detect;        // SYSACE device detected
+    wire        w_sysace_cf_present;        // SYSACE CF present
+    wire        w_sysace_rd_pass;           // SYSACE read test pass
+    wire        w_sysace_fail;              // SYSACE BIST fail
 
     //-----------------------------------------------------------------------------------
     // Continuous assignments and combinational logic
@@ -172,7 +162,7 @@ module fpga_top
     assign led[7]   = r_heartbeat_cnt[25];
     assign led[6]   = w_uart0_pass & w_uart1_pass & w_i2c_pass;
     assign led[5]   = w_pattern_pass & w_walk_pass;
-    assign led[4]   = w_sysace_device_detect & ~w_sysace_fail;
+    assign led[4]   = w_sysace_dev_detect & ~w_sysace_fail;
     assign led[3]   = w_uart0_fail | w_uart1_fail | w_i2c_fail |
                       w_pattern_fail | w_walk_fail | w_sysace_fail;
     assign led[2]   = w_sysace_cf_present;
@@ -180,7 +170,7 @@ module fpga_top
 
     wire w_unused = &{1'b0, w_bist_done, w_apb_pslverr, sw[7:2],
                       w_btn_clean[4:1], sram_zbt_clk_fb, w_sram_bist_done,
-                      w_sysace_done, w_sysace_version, w_sysace_read_pass,
+                      w_sysace_done, w_sysace_ver, w_sysace_rd_pass,
                       sysace_mpirq};
 
     //-----------------------------------------------------------------------------------
@@ -218,156 +208,202 @@ module fpga_top
 
     apb_bist_sequencer
     #(  //-----------------------------------------//------------------------------------
+        // Parameters                              // Descriptions
+        //-----------------------------------------//------------------------------------
         .A                   ( 9                ), // 3-bit slot + 6-bit register
-        .D                   ( 32               ),
-        .UART0_SLOT          ( 3'd0             ),
-        .UART1_SLOT          ( 3'd1             ),
-        .I2C_SLOT            ( 3'd2             ),
-        .TEST_BYTE           ( 8'hA5            ),
-        .EEPROM_DEV_ADDR     ( 7'h50            ),
-        .EEPROM_MEM_ADDR     ( 8'h00            ),
-        .POLL_TIMEOUT        ( 32'd200_000      ),
-        .EEPROM_WRITE_WAIT   ( 32'd500_000      ))
-    u_bist_sequencer                                //------------------------------------
+        .D                   ( 32               ), // Data bus width
+        .UART0_SLOT          ( 3'd0             ), // UART0 slot index
+        .UART1_SLOT          ( 3'd1             ), // UART1 slot index
+        .I2C_SLOT            ( 3'd2             ), // I2C slot index
+        .TEST_BYTE           ( 8'hA5            ), // Test byte value
+        .EEPROM_DEV_ADR      ( 7'h50            ), // EEPROM device address
+        .EEPROM_MEM_ADR      ( 8'h00            ), // EEPROM memory address
+        .POLL_TIMEOUT        ( 32'd200_000      ), // Poll timeout value
+        .EEPROM_WR_WAIT      ( 32'd500_000      )) // EEPROM write wait time
+    u_bist_sequencer                               //------------------------------------
     (   //-----------------------------------------//------------------------------------
-        .i_clk               ( i_clk            ),
-        .i_rst_n              ( w_rst_n           ),
-        .o_psel              ( w_apb_psel       ),
-        .o_penable           ( w_apb_penable    ),
-        .o_pwrite            ( w_apb_pwrite     ),
-        .o_paddr             ( w_apb_paddr      ),
-        .o_pwdata            ( w_apb_pwdata     ),
-        .i_prdata            ( w_apb_prdata     ),
-        .i_pready            ( w_apb_pready     ),
-        .i_pslverr           ( w_apb_pslverr    ),
-        .o_done              ( w_bist_done      ),
-        .o_uart0_pass        ( w_uart0_pass     ),
-        .o_uart0_fail        ( w_uart0_fail     ),
-        .o_uart1_pass        ( w_uart1_pass     ),
-        .o_uart1_fail        ( w_uart1_fail     ),
-        .o_i2c_pass          ( w_i2c_pass       ),
-        .o_i2c_fail          ( w_i2c_fail       ));
+        // Global Clocks & Resets                  // Size & Descriptions
+        //-----------------------------------------//------------------------------------
+        .i_clk               ( i_clk            ), // [ 1] Input clock
+        .i_rst_n             ( w_rst_n          ), // [ 1] Active low reset
+        //-----------------------------------------//------------------------------------
+        // APB Interface Signals                   // Size & Descriptions
+        //-----------------------------------------//------------------------------------
+        .o_psel              ( w_apb_psel       ), // [ 1] APB select
+        .o_penable           ( w_apb_penable    ), // [ 1] APB enable
+        .o_pwrite            ( w_apb_pwrite     ), // [ 1] APB write
+        .o_paddr             ( w_apb_paddr      ), // [10] APB address
+        .o_pwdata            ( w_apb_pwdata     ), // [32] APB write data
+        .i_prdata            ( w_apb_prdata     ), // [32] APB read data
+        .i_pready            ( w_apb_pready     ), // [ 1] APB ready
+        .i_pslverr           ( w_apb_pslverr    ), // [ 1] APB slave error
+        //-----------------------------------------//------------------------------------
+        // BIST Interface Signals                  // Size & Descriptions
+        //-----------------------------------------//------------------------------------
+        .o_done              ( w_bist_done      ), // [ 1] BIST done
+        .o_uart0_pass        ( w_uart0_pass     ), // [ 1] UART0 pass
+        .o_uart0_fail        ( w_uart0_fail     ), // [ 1] UART0 fail
+        .o_uart1_pass        ( w_uart1_pass     ), // [ 1] UART1 pass
+        .o_uart1_fail        ( w_uart1_fail     ), // [ 1] UART1 fail
+        .o_i2c_pass          ( w_i2c_pass       ), // [ 1] I2C pass
+        .o_i2c_fail          ( w_i2c_fail       ));// [ 1] I2C fail
 
     ml505_apb_peripherals
     #(  //-----------------------------------------//------------------------------------
-        .D                   ( 32               ),
-        .CLK_FREQ            ( 100_000_000      ))
-    u_apb_peripherals                               //------------------------------------
+        // Parameters                              // Descriptions
+        //-----------------------------------------//------------------------------------
+        .D                   ( 32               ), // Data width
+        .CLK_FREQ            ( 100_000_000      )) // Clock frequency
+    u_apb_peripherals                              //------------------------------------
     (   //-----------------------------------------//------------------------------------
-        .i_clk               ( i_clk            ),
-        .i_rst_n              ( w_rst_n           ),
-        .i_apb_psel          ( w_apb_psel       ),
-        .i_apb_penable       ( w_apb_penable    ),
-        .i_apb_pwrite        ( w_apb_pwrite     ),
-        .i_apb_paddr         ( w_apb_paddr      ),
-        .i_apb_pwdata        ( w_apb_pwdata     ),
-        .o_apb_prdata        ( w_apb_prdata     ),
-        .o_apb_pready        ( w_apb_pready     ),
-        .o_apb_pslverr       ( w_apb_pslverr    ),
-        .o_uart0_txd         ( uart1_tx         ),
-        .i_uart0_rxd         ( uart1_rx         ),
-        .o_uart1_txd         ( uart2_tx         ),
-        .i_uart1_rxd         ( uart2_rx         ),
-        .t_i2c_scl           ( iic_scl          ),
-        .t_i2c_sda           ( iic_sda          ));
+        // Global Signals                          // Size & Descriptions
+        //-----------------------------------------//------------------------------------
+        .i_clk               ( i_clk            ), // [ 1] Global clock
+        .i_rst_n             ( w_rst_n          ), // [ 1] Global reset (active low)
+        //-----------------------------------------//------------------------------------
+        // APB Interface Signals                   // Size & Descriptions
+        //-----------------------------------------//------------------------------------
+        .i_apb_psel          ( w_apb_psel       ), // [ 1] APB select
+        .i_apb_penable       ( w_apb_penable    ), // [ 1] APB enable signal
+        .i_apb_pwrite        ( w_apb_pwrite     ), // [ 1] APB write signal
+        .i_apb_paddr         ( w_apb_paddr      ), // [32] APB address
+        .i_apb_pwdata        ( w_apb_pwdata     ), // [32] APB write data
+        .o_apb_prdata        ( w_apb_prdata     ), // [32] APB read data
+        .o_apb_pready        ( w_apb_pready     ), // [ 1] APB ready signal
+        .o_apb_pslverr       ( w_apb_pslverr    ), // [ 1] APB slave error signal
+        //-----------------------------------------//------------------------------------
+        // UART Interface Signals                  // Size & Descriptions
+        //-----------------------------------------//------------------------------------
+        .o_uart0_txd         ( uart1_tx         ), // [ 1] UART0 transmit data
+        .i_uart0_rxd         ( uart1_rx         ), // [ 1] UART0 receive data
+        .o_uart1_txd         ( uart2_tx         ), // [ 1] UART1 transmit data
+        .i_uart1_rxd         ( uart2_rx         ), // [ 1] UART1 receive data
+        .t_i2c_scl           ( iic_scl          ), // [ 1] I2C clock
+        .t_i2c_sda           ( iic_sda          ));// [ 1] I2C data
 
     zbt_sram_controller
-    #(  
+    #(  //-----------------------------------------//------------------------------------
+        // Parameters                              // Descriptions
         //-----------------------------------------//------------------------------------
-        .AW                  ( 24               ),
-        .DW                  ( 32               ))
-    u_sram_controller                               //------------------------------------
+        .AW                  ( 24               ), // Address width
+        .DW                  ( 32               )) // Data width
+    u_sram_controller                              //------------------------------------
     (   //-----------------------------------------//------------------------------------
-        .i_clk               ( i_clk            ),
-        .i_rst_n              ( w_rst_n           ),
-        .i_req               ( w_sram_req       ),
-        .i_wr_en             ( w_sram_wr_en     ),
-        .i_addr              ( w_sram_addr      ),
-        .i_byte_en           ( w_sram_byte_en   ),
-        .i_wdata             ( w_sram_wdata     ),
-        .o_rdata             ( w_sram_rdata     ),
-        .o_rdata_valid       ( w_sram_rdata_valid ),
-        .o_sram_a            ( sram_a           ),
-        .o_sram_cen_n        ( sram_cen         ),
-        .o_sram_oen_n        ( sram_oen         ),
-        .o_sram_wen_n        ( sram_wen         ),
-        .o_sram_ben_n        ( sram_ben         ),
-        .o_sram_adv_ld_n     ( sram_adv_ldn     ),
-        .o_sram_dq           ( w_sram_dq_out    ),
-        .o_sram_dq_oe        ( w_sram_dq_oe     ),
-        .i_sram_dq           ( sram_dq          ));
+        // Global Signals                          // Descriptions
+        //-----------------------------------------//------------------------------------
+        .i_clk               ( i_clk            ), // [ 1] Clock input
+        .i_rst_n             ( w_rst_n          ), // [ 1] Active-low reset input
+        //-----------------------------------------//------------------------------------
+        // SRAM Interface Signals                  // Size & Descriptions
+        //-----------------------------------------//------------------------------------
+        .i_req               ( w_sram_req       ), // [ 1] SRAM request signal
+        .i_wr_en             ( w_sram_wr_en     ), // [ 1] SRAM write enable signal
+        .i_adr               ( w_sram_adr       ), // [AW] SRAM address
+        .i_byte_en           ( w_sram_byte_en   ), // [DW/8] SRAM byte enable signal
+        .i_wdat              ( w_sram_wdat      ), // [DW] SRAM write data
+        .o_rdat              ( w_sram_rdat      ), // [DW] SRAM read data
+        .o_rdat_val          ( w_sram_rdat_val  ), // [ 1] SRAM read data valid signal
+        //-----------------------------------------//------------------------------------
+        // SRAM Physical Interface Signals         // Size & Descriptions
+        //-----------------------------------------//------------------------------------
+        .o_sram_a            ( sram_a           ), // [ 1] SRAM address valid signal
+        .o_sram_cen_n        ( sram_cen         ), // [ 1] SRAM chip enable (active low)
+        .o_sram_oen_n        ( sram_oen         ), // [ 1] SRAM output enable (active low)
+        .o_sram_wen_n        ( sram_wen         ), // [ 1] SRAM write enable (active low)
+        .o_sram_ben_n        ( sram_ben         ), // [DW/8] SRAM byte enable (active low)
+        .o_sram_adv_ld_n     ( sram_adv_ldn     ), // [ 1] SRAM address valid/load (active low)
+        .o_sram_dq           ( w_sram_dq_out    ), // [DW] SRAM data output
+        .o_sram_dq_oe        ( w_sram_dq_oe     ), // [ 1] SRAM data output enable
+        .i_sram_dq           ( sram_dq          ));// [DW] SRAM data input
 
     sram_walking_bist
     #(  //-----------------------------------------//------------------------------------
-        .AW                  ( 24               ),
-        .DW                  ( 32               ),
-        .PATTERN_ADDR        ( 24'h00_0000      ),
-        .WALK_COUNT          ( 64               ))
-    u_sram_bist                                     //------------------------------------
+        // Parameters                              // Descriptions
+        //-----------------------------------------//------------------------------------
+        .AW                  ( 24               ), // SRAM address width (bits)
+        .DW                  ( 32               ), // SRAM data width (bits)
+        .PATTERN_adr         ( 24'h00_0000      ), // Initial pattern address for the SRAM BIST
+        .WALK_COUNT          ( 64               )) // Number of walking test iterations
+    u_sram_bist                                    //------------------------------------
     (   //-----------------------------------------//------------------------------------
-        .i_clk               ( i_clk            ),
-        .i_rst_n              ( w_rst_n           ),
-        .o_req               ( w_sram_req       ),
-        .o_wr_en             ( w_sram_wr_en     ), // Write enable signal for SRAM
-        .o_addr              ( w_sram_addr      ), // Address for SRAM access
-        .o_byte_en           ( w_sram_byte_en   ), // Byte enable signal for SRAM
-        .o_wdata             ( w_sram_wdata     ), // Data to be written to SRAM
-        .i_rdata             ( w_sram_rdata     ), // Data read from SRAM
-        .i_rdata_valid       ( w_sram_rdata_valid ), // Indicates valid read data from SRAM
-        .o_done              ( w_sram_bist_done ), // Indicates completion of the SRAM BIST
-        .o_pattern_pass      ( w_pattern_pass   ), // Indicates the pattern test passed
-        .o_pattern_fail      ( w_pattern_fail   ), // Indicates the pattern test failed
-        .o_walk_pass         ( w_walk_pass      ), // Indicates the walking test passed
-        .o_walk_fail         ( w_walk_fail      )); // Indicates the walking test failed
+        // Global Signals                          // Size & Descriptions
+        //-----------------------------------------//------------------------------------
+        .i_clk               ( i_clk            ), // [ 1] Clock input
+        .i_rst_n             ( w_rst_n          ), // [ 1] Active-low reset input
+        //-----------------------------------------//------------------------------------
+        // SRAM BIST Interface Signals             // Size & Descriptions
+        //-----------------------------------------//------------------------------------
+        .o_req               ( w_sram_req       ), // [ 1] Request signal for SRAM BIST
+        .o_wr_en             ( w_sram_wr_en     ), // [ 1] Write enable signal for SRAM
+        .o_adr               ( w_sram_adr       ), // [24] Address for SRAM access
+        .o_byte_en           ( w_sram_byte_en   ), // [ 4] Byte enable signal for SRAM
+        .o_wdat              ( w_sram_wdat      ), // [32] Data to be written to SRAM
+        .i_rdat              ( w_sram_rdat      ), // [32] Data read from SRAM
+        .i_rdat_val          ( w_sram_rdat_val  ), // [ 1] Indicates valid read data from SRAM
+        .o_done              ( w_sram_bist_done ), // [ 1] Indicates completion of the SRAM BIST
+        .o_pattern_pass      ( w_pattern_pass   ), // [ 1] Indicates the pattern test passed
+        .o_pattern_fail      ( w_pattern_fail   ), // [ 1] Indicates the pattern test failed
+        .o_walk_pass         ( w_walk_pass      ), // [ 1] Indicates the walking test passed
+        .o_walk_fail         ( w_walk_fail      ));// [ 1] Indicates the walking test failed
 
     sysace_mpu_controller
     #(  //-----------------------------------------//------------------------------------
+        // Parameters                              // Descriptions
+        //-----------------------------------------//------------------------------------
         .AW                  ( 7                ), // Address width for the SYSACE controller
         .DW                  ( 16               ), // Data width for the SYSACE controller
         .SETUP_CYCLES        ( 4                ), // Number of setup cycles for SYSACE transactions
         .STROBE_CYCLES       ( 4                ), // Number of strobe cycles for SYSACE transactions
         .HOLD_CYCLES         ( 4                )) // Number of hold cycles for SYSACE transactions
-    u_sysace_controller                              //------------------------------------
+    u_sysace_controller                            //------------------------------------
     (   //-----------------------------------------//------------------------------------
-        .i_clk               ( w_sysace_bus_clk ),  // SYSACE bus clock input
-        .i_rst_n              ( w_rst_n           ),  // Active-low reset input for SYSACE controller
-        .i_req               ( w_sysace_req     ),  // Request signal for SYSACE transactions
-        .i_wr_en             ( w_sysace_wr_en   ),  // Write enable signal for SYSACE transactions
-        .i_addr              ( w_sysace_addr    ),  // Address for SYSACE transactions
-        .i_wdata             ( w_sysace_wdata   ),  // Data to be written for SYSACE transactions
-        .o_rdata             ( w_sysace_rdata   ),  // Data read from SYSACE transactions   
-        .o_rdata_valid       ( w_sysace_rdata_valid ), // Indicates that the read data is valid
-        .o_busy              ( w_sysace_busy    ),  // Indicates that the SYSACE controller is busy
-        .o_mpa               ( sysace_mpa       ),  // SYSACE memory page address output
-        .o_cen_n             ( sysace_cen       ),  // Chip enable signal for SYSACE
-        .o_oen_n             ( sysace_oen       ),  // Output enable signal for SYSACE
-        .o_wen_n             ( sysace_wen       ),  // Write enable signal for SYSACE
-        .o_sysace_clk        ( sysace_clk       ),  // SYSACE clock output
-        .o_mpd_out           ( w_sysace_mpd_out ),  // Multipurpose data output for SYSACE
-        .o_mpd_oe            ( w_sysace_mpd_oe  ),  // Multipurpose data output enable for SYSACE
-        .i_mpd_in            ( sysace_mpd       ));  // Multipurpose data input for SYSACE
+        // Global Signals                          // Size & Descriptions
+        //-----------------------------------------//------------------------------------
+        .i_clk               ( w_sysace_bus_clk ), // [ 1] SYSACE bus clock input
+        .i_rst_n             ( w_rst_n          ), // [ 1] Active-low reset input for SYSACE controller
+        //-----------------------------------------//------------------------------------
+        // SYSACE Controller Interface Signals     // Size & Descriptions
+        //-----------------------------------------//------------------------------------
+        .i_req               ( w_sysace_req     ), // [ 1] Request signal for SYSACE transactions
+        .i_wr_en             ( w_sysace_wr_en   ), // [ 1] Write enable signal for SYSACE transactions
+        .i_adr               ( w_sysace_adr     ), // [ 7] Address for SYSACE transactions
+        .i_wdat              ( w_sysace_wdat    ), // [16] Data to be written for SYSACE transactions
+        .o_rdat              ( w_sysace_rdat    ), // [16] Data read from SYSACE transactions   
+        .o_rdat_val          ( w_sysace_rdat_val), // [ 1] Indicates that the read data is valid
+        .o_busy              ( w_sysace_busy    ), // [ 1] Indicates that the SYSACE controller is busy
+        //-----------------------------------------//------------------------------------
+        // SYSACE Physical Interface Signals       // Size & Descriptions
+        //-----------------------------------------//------------------------------------
+        .o_mpa               ( sysace_mpa       ), // [ 1] SYSACE memory page address output
+        .o_cen_n             ( sysace_cen       ), // [ 1] Chip enable signal for SYSACE
+        .o_oen_n             ( sysace_oen       ), // [ 1] Output enable signal for SYSACE
+        .o_wen_n             ( sysace_wen       ), // [ 1] Write enable signal for SYSACE
+        .o_sysace_clk        ( sysace_clk       ), // [ 1] SYSACE clock output
+        .o_mpd_out           ( w_sysace_mpd_out ), // [16] Multipurpose data output for SYSACE
+        .o_mpd_oe            ( w_sysace_mpd_oe  ), // [ 1] Multipurpose data output enable for SYSACE
+        .i_mpd_in            ( sysace_mpd       ));// [16] Multipurpose data input for SYSACE
 
     sysace_bist
     #(  //-----------------------------------------//------------------------------------
         .POLL_TIMEOUT        ( 32'd200_000      ), // Polling timeout for SYSACE BIST
         .DATABUFFER_WORDS    ( 16               )) // Number of words in the SYSACE BIST data buffer
-    u_sysace_bist                                    //------------------------------------
+    u_sysace_bist                                  //------------------------------------
     (   //-----------------------------------------//------------------------------------
         .i_clk               ( w_sysace_bus_clk ), // SYSACE BIST clock
-        .i_rst_n              ( w_rst_n           ), // Active-low asynchronous reset
-        .o_req               ( w_sysace_req     ), // SYSACE BIST request signal
-        .o_wr_en             ( w_sysace_wr_en   ), // SYSACE BIST write enable signal
-        .o_addr              ( w_sysace_addr    ), // SYSACE BIST address
-        .o_wdata             ( w_sysace_wdata   ), // SYSACE BIST write data
-        .i_rdata             ( w_sysace_rdata   ), // SYSACE BIST read data 
-        .i_rdata_valid       ( w_sysace_rdata_valid ), // SYSACE BIST read data valid signal
-        .i_busy              ( w_sysace_busy    ), // SYSACE BIST busy signal
-        .o_done              ( w_sysace_done    ), // SYSACE BIST done signal
-        .o_version           ( w_sysace_version ), // SYSACE BIST version
-        .o_device_detect     ( w_sysace_device_detect ), // SYSACE BIST device detect signal
-        .o_cf_present        ( w_sysace_cf_present ), // SYSACE BIST CF present signal
-        .o_read_pass         ( w_sysace_read_pass ), // SYSACE BIST read pass signal
-        .o_fail              ( w_sysace_fail    )); // SYSACE BIST fail signal
+        .i_rst_n             ( w_rst_n          ), // [ 1] Active-low asynchronous reset
+        .o_req               ( w_sysace_req     ), // [ 1] SYSACE BIST request signal
+        .o_wr_en             ( w_sysace_wr_en   ), // [ 1] SYSACE BIST write enable signal
+        .o_adr               ( w_sysace_adr     ), // [16] SYSACE BIST address
+        .o_wdat              ( w_sysace_wdat    ), // [16] SYSACE BIST write data
+        .i_rdat              ( w_sysace_rdat    ), // [16] SYSACE BIST read data 
+        .i_rdat_val          ( w_sysace_rdat_val), // [ 1] SYSACE BIST read data valid signal
+        .i_busy              ( w_sysace_busy    ), // [ 1] SYSACE BIST busy signal
+        .o_done              ( w_sysace_done    ), // [ 1] SYSACE BIST done signal
+        .o_ver               ( w_sysace_ver     ), // [ 1] SYSACE BIST version
+        .o_dev_detect        ( w_sysace_dev_detect ), // [ 1] SYSACE BIST device detect signal
+        .o_cf_present        ( w_sysace_cf_present ), // [ 1] SYSACE BIST CF present signal
+        .o_rd_pass           ( w_sysace_rd_pass ), // [ 1] SYSACE BIST read pass signal
+        .o_fail              ( w_sysace_fail    )); // [ 1] SYSACE BIST fail signal
 
-endmodule
+endmodule : fpga_top
 `default_nettype wire

@@ -111,6 +111,37 @@ listed hardware behavior is demonstrated on the board.
 - [ ] **Gate 6 - DDR2 memory:** Integrate the Virtex-5 MIG-generated DDR2
       controller, close timing, complete calibration, and pass memory walking-
       pattern and sustained read/write tests.
+      **Memory part (confirmed by Kyle from the physical SODIMM):**
+      `MT4HTF3264HY-53EB4` - Micron 256MB, single-rank, 64-bit (no ECC),
+      DDR2-533 CL4. This matches MIG's own catalog entry exactly:
+      `$(XILINX_ISE_HOME)/coregen/ip/xilinx/other/com/xilinx/ip/mig_v3_61/data/mem_tlib/ddr2_sdram/sodimms/mt4htf3264hy-53e.xml`
+      (`SINGLE_RANK=1`, `DATA_WIDTH=64`, `ROW_ADDRESS=13`, `BANK_ADDRESS=2`,
+      `CAS_LATENCY=4`, speed grade `53E`).
+      **MIG tool version:** must use `mig_v3_61`, not the newer `mig_v3_91`
+      that ships as the catalog default for this ISE 14.7 install -
+      `mig_v3_91` has no Virtex-5 template data (`fpga_tlib`/`dlib` only go
+      down to Spartan-6/Virtex-6); `mig_v3_61` still has the full
+      `fpga_tlib/virtex5` and `dlib/virtex5/ddr2_sdram` template set.
+      **Pin/electrical constraints (real, from Xilinx's own ML505 EDK board
+      file, not guessed):**
+      `$(XILINX_ISE_HOME)/../EDK/board/Xilinx/boards/Xilinx_ML505/data/Xilinx_ML505_v2_2_0.xbd`
+      (`UCF_NET_STRING` entries, `# DDR2` section) gives the full per-pin
+      `LOC`/`IOSTANDARD` map: 64-bit `DQ` + 8x `DQS`/`DQS#` pairs
+      (`SSTL18_II` / `DIFF_SSTL18_II`), 13-bit address, 2-bit bank address,
+      `CAS#`/`RAS#`/`WE#`, 8x `DM`, dual `CKE`/`CS#`/`ODT` (rank 0 used by
+      the single-rank module actually populated; rank-1 signals exist on
+      the board/schematic but are unused), and 2 differential `CLK` pairs.
+      The companion `DDR2_SDRAM_mpmc.ucf` in the same EDK directory has
+      calibration/placement timing constraints for the older MPMC-based
+      controller, not a MIG-generated core, so it's reference-only for
+      timing intent, not something to copy into this project's UCF.
+      **Status:** core generation not yet attempted on hardware-verified
+      output; `mig`'s batch interface (`-cg_exc_inp`/`-cg_exc_out`) is an
+      undocumented internal exchange format normally written by the
+      interactive wizard GUI, not meant for hand-authoring, so any
+      scripted attempt at it must be treated as **UNVERIFIED** until
+      checked against a real interactive MIG run or the actual generated
+      RTL/UCF is reviewed line-by-line.
 - [ ] **Gate 7 - DVI video:** Add the ML505 DVI constraints, implement video
       timing, TMDS encoding, and Virtex-5 serialization, then display a known
       test pattern with verified clock and data lanes.
