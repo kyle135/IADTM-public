@@ -55,7 +55,15 @@ module apb_i2c
     //-----------------------------------------------------------------------------------
     //  Local parameters
     //-----------------------------------------------------------------------------------
-    localparam integer FIFO_W = $clog2(FIFO_DEPTH);
+    // XST 14.7 does not support the $clog2 system function in parameter
+    // expressions; this is the standard Xilinx-template recursive-shift
+    // replacement (same result, portable to every toolchain in this repo).
+    function integer clogb2(input integer bit_depth);
+        for (clogb2 = 0; bit_depth > 0; clogb2 = clogb2 + 1)
+            bit_depth = bit_depth >> 1;
+    endfunction
+
+    localparam integer FIFO_W = clogb2(FIFO_DEPTH);
     localparam integer FIFO_C = FIFO_W + 1;
 
     localparam logic [A-1:0] ADDR_DEV_ADDR = 'h00;
@@ -173,7 +181,20 @@ module apb_i2c
     assign w_unused_pprot = ^i_pprot;
     assign w_unused_pstrb = ^i_pstrb[(D/8)-1:1]; // only pstrb[0] gates the WDATA push
 
-    always_comb begin : APB_READ_MUX
+    // Explicit sensitivity list instead of always_comb/@(*): XST 14.7 tries
+    // to auto-expand a wildcard sensitivity list and errors on "unexpected
+    // r_rx_buf event" because r_rx_buf is a memory array (Verilog-2001 only
+    // allows scalars/vectors in a sensitivity list, not memories) read below
+    // via a variable index. Listing every actual scalar/vector dependency
+    // by hand - and leaving r_rx_buf out, same as any Verilog-2001 design
+    // reading a memory combinationally - avoids the auto-expansion entirely.
+    always @(w_selected or w_access_phase or w_addr_valid or w_addr_oor or
+             i_pwrite or i_paddr or r_dev_addr or r_tx_last or w_rx_empty or
+             r_rx_rptr or r_start_request or r_recover_request or w_busy or
+             w_i2c_addr_ack or w_i2c_data_ack or w_i2c_bus_err or w_tx_full or
+             w_tx_empty or w_rx_full or w_i2c_arb_lost or r_tx_count or
+             r_rx_count or r_irq_pending or r_irq_enable or r_tx_len or
+             r_rx_len or r_addr10) begin : APB_READ_MUX
         o_pready  = 1'b1;
         o_prdata  = '0;
         o_pslverr = 1'b0;

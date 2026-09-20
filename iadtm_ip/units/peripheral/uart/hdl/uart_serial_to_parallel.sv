@@ -5,7 +5,7 @@ module uart_serial_to_parallel
     // Parameters                           // Descriptions
     //--------------------------------------//-------------------------------------------
     parameter int D = 8,                    // Width of the data bus
-    parameter int C = $clog2(D)             // Width of the counter
+    parameter int C = clogb2(D)             // Width of the counter
 )  (//--------------------------------------//-------------------------------------------
     // Global Signals                       // Descriptions
     //--------------------------------------//-------------------------------------------
@@ -25,10 +25,16 @@ module uart_serial_to_parallel
     output reg [D-1:0]  parallel_out        // 
 );
 
-
     //-----------------------------------------------------------------------------------
     // Local Parameters
     //-----------------------------------------------------------------------------------
+    // XST 14.7 does not support the $clog2 system function in parameter
+    // expressions; this is the standard Xilinx-template recursive-shift
+    // replacement (same result, portable to every toolchain in this repo).
+    function integer clogb2(input integer bit_depth);
+        for (clogb2 = 0; bit_depth > 0; clogb2 = clogb2 + 1)
+            bit_depth = bit_depth >> 1;
+    endfunction
 
     //-----------------------------------------------------------------------------------
     // Type definitions

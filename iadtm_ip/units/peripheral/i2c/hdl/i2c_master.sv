@@ -136,8 +136,16 @@ module i2c_master
     reg  [3:0] r_recov_cnt;       // 0..8 for recovery sequence (9 SCL pulses)
     reg  [15:0] r_stretch_cnt;    // Stretch / bus-error timeout counter
 
+    // XST 14.7 does not support the $clog2 system function in parameter
+    // expressions; this is the standard Xilinx-template recursive-shift
+    // replacement (same result, portable to every toolchain in this repo).
+    function integer clogb2(input integer bit_depth);
+        for (clogb2 = 0; bit_depth > 0; clogb2 = clogb2 + 1)
+            bit_depth = bit_depth >> 1;
+    endfunction
+
     localparam int SCL_MAX = (SCL_DIV_LOW > SCL_DIV_HIGH) ? SCL_DIV_LOW : SCL_DIV_HIGH;
-    localparam int SCL_W   = $clog2(SCL_MAX + 1);
+    localparam int SCL_W   = clogb2(SCL_MAX + 1);
     reg  [SCL_W-1:0] r_scl_cnt;
     // SCL divider only advances when the bus matches the master's intent.
     // - Master wants SCL low (o_scl_oen=0): always tick.
