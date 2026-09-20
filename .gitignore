@@ -70,6 +70,17 @@ iadtm_fpga/xilinx/basys2_xc3s100e/*/netlist.lst
 iadtm_fpga/xilinx/basys2_xc3s100e/*/xilinx_device_details.xml
 iadtm_fpga/xilinx/basys2_xc3s100e/*/_impactbatch.log
 
+# Xilinx ISE generated build artifacts (ML505 - board root, no subproject level)
+iadtm_fpga/xilinx/ml505_xc5vlx50t/build/
+iadtm_fpga/xilinx/ml505_xc5vlx50t/_xmsgs/
+iadtm_fpga/xilinx/ml505_xc5vlx50t/xlnx_auto_*_xdb/
+iadtm_fpga/xilinx/ml505_xc5vlx50t/xst/
+iadtm_fpga/xilinx/ml505_xc5vlx50t/*.lso
+iadtm_fpga/xilinx/ml505_xc5vlx50t/*.xrpt
+iadtm_fpga/xilinx/ml505_xc5vlx50t/netlist.lst
+iadtm_fpga/xilinx/ml505_xc5vlx50t/xilinx_device_details.xml
+iadtm_fpga/xilinx/ml505_xc5vlx50t/_impactbatch.log
+
 # Verilator simulator artifacts
 obj_dir/
 obj_dir_*/
