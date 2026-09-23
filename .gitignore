@@ -80,6 +80,9 @@ iadtm_fpga/xilinx/ml505_xc5vlx50t/*.xrpt
 iadtm_fpga/xilinx/ml505_xc5vlx50t/netlist.lst
 iadtm_fpga/xilinx/ml505_xc5vlx50t/xilinx_device_details.xml
 iadtm_fpga/xilinx/ml505_xc5vlx50t/_impactbatch.log
+iadtm_fpga/xilinx/ml505_xc5vlx50t/iseconfig/
+iadtm_fpga/xilinx/ml505_xc5vlx50t/ip/tmp/
+iadtm_fpga/xilinx/ml505_xc5vlx50t/*_summary.html
 
 # Verilator simulator artifacts
 obj_dir/

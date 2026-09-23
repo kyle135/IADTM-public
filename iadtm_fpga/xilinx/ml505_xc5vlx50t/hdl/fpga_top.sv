@@ -3,23 +3,45 @@
 //
 // Gate 1 (board shell/GPIO): reset synchronization, button debounce, and a
 // heartbeat/switch-mirror LED diagnostic.
-// Gate 2 (serial + I2C EEPROM): apb_bist_sequencer drives two apb_uart
-// instances (RS232 #1/#2, external TXD->RXD loopback jumper required) and one
-// apb_i2c instance (IIC EEPROM) through ml505_apb_peripherals, with pass/fail
-// results shown on LEDs. There is no CPU on this board yet, so the sequencer
-// is the APB bus master.
+// CPU: a single-core mips32_1x1 (5-stage pipelined MIPS32, iadtm_ip/units/cpu)
+// is the sole master on both the boot-ROM/SRAM instruction bus and the
+// SRAM/peripheral data bus - it replaces the earlier apb_bist_sequencer as
+// the APB master (Gate 2's hardware UART/I2C BIST sequencer is retired; that
+// coverage moves to CPU-driven software going forward). Memory map:
+//   0x0000_0000 .. (SRAM, 24-bit word address)   - main memory, both ports
+//   0x1000_0000 .. 0x1000_FFFF (peripherals)     - data port only, via
+//       ahb_to_apb_bridge -> ml505_apb_peripherals (UART x2 + I2C EEPROM)
+//   0x1FC0_0000 .. 0x1FC0_FFFF (boot ROM, 64 KB) - instruction port only
+// boot_rom.hex (iadtm_ip/units/cpu/mips32_1x1/hdl/) is currently an all-NOP
+// placeholder - no real firmware has been written yet.
 // Gate 3 (ZBT SRAM): zbt_sram_controller (iadtm_ip/units/memory) drives the
-// on-board ZBT SRAM directly (no CPU/bus fabric needed); sram_walking_bist
-// runs a data-pattern test plus a walking-address test against it, with
-// pass/fail shown on LEDs. zbt_sram_controller does not compensate for PCB
-// trace delay via the SRAM's clock-feedback pin (sram_zbt_clk_fb is wired in
-// but currently just sunk) - see its README for why.
+// on-board ZBT SRAM. Its command port is time-shared, via sw[7] ("CPU mode"),
+// between sram_walking_bist (data-pattern + walking-address test, sw[7]=0)
+// and the CPU's ml505_ahb_sram_arb (sw[7]=1) - only the selected source's
+// commands reach the physical SRAM pins; the other source runs open-loop on
+// broadcast read data and its results are not meaningful while deselected.
+// zbt_sram_controller does not compensate for PCB trace delay via the SRAM's
+// clock-feedback pin (sram_zbt_clk_fb is wired in but currently just sunk) -
+// see its README for why.
 // Gate 5 (SysACE): sysace_mpu_controller (iadtm_ip/units/peripheral/sysace)
 // runs the async MPU bus cycles; sysace_bist attempts device detection, CF
 // presence, and a best-effort sector-read sequence. ITS REGISTER MAP IS
 // UNVERIFIED (written from memory, not the DS080/UG080 datasheet) - see
 // that unit's README before trusting o_dev_detect/o_cf_present/
 // o_rd_pass against real hardware.
+//
+// CPU integration note: this was the first time mips32_1 was taken through
+// the sv2v -> XST 14.7 flow (its only other integration, on qmtech_ep4cgx150,
+// uses Quartus's native SystemVerilog support). That surfaced several latent
+// XST-only issues in the shared iadtm_ip math/CPU library (now fixed there:
+// $clog2 unsupported by XST at all, genvar/generate-for with indexed
+// part-select, `always @(*)` sensitivity-list inference on memory-array
+// reads, a for-loop-nested-in-if pattern, and a non-synthesizable "behavioral
+// placeholder" default in the divide architecture selector) - see those
+// files' own comments for specifics. `make bit` completes cleanly: 0 XST
+// errors, 0 NGDBUILD/MAP/PAR errors, PAR Timing Score 0 (all constraints
+// met, including the 100 MHz i_clk domain), all signals routed. Not yet
+// tested against physical hardware.
 //
 //---------------------------------------------------------------------------------------
 `default_nettype none
@@ -91,23 +113,59 @@ module fpga_top
     // SysACE bus clock (derived from i_clk)//-------------------------------------------
     reg  [1:0]  r_sysace_clk_div = 2'b00;   // SysACE clock divider
     wire        w_sysace_bus_clk;           // SysACE bus clock
-    // apb_bist_sequencer <-> ml505_apb_peripherals bus
+    // ahb_to_apb_bridge <-> ml505_apb_peripherals bus (driven by the CPU's d_ port)
     wire        w_apb_psel;                 // APB peripheral select
     wire        w_apb_penable;              // APB peripheral enable
     wire        w_apb_pwrite;               // APB write enable
-    wire [8:0]  w_apb_paddr;                // APB peripheral address
+    wire [31:0] w_apb_paddr;                // APB peripheral address (bridge is 32-bit; low 9 bits used)
     wire [31:0] w_apb_pwdata;               // APB write data
     wire [31:0] w_apb_prdata;               // APB read data
     wire        w_apb_pready;               // APB ready
     wire        w_apb_pslverr;              // APB slave error
-    // BIST results                         //-------------------------------------------
-    wire        w_bist_done;                // BIST done
-    wire        w_uart0_pass, w_uart0_fail; // UART0 BIST pass/fail
-    wire        w_uart1_pass, w_uart1_fail; // UART1 BIST pass/fail
-    wire        w_i2c_pass,   w_i2c_fail;   // I2C BIST pass/fail
-    // ZBT SRAM controller                  //-------------------------------------------
+    // CPU (mips32_1x1) AHB-Lite instruction port
+    wire        w_cpu_i_HSEL;                // Instruction HSEL
+    wire        w_cpu_i_HWRITE;              // Instruction HWRITE
+    wire [2:0]  w_cpu_i_HSIZE;               // Instruction HSIZE
+    wire [1:0]  w_cpu_i_HTRANS;              // Instruction HTRANS
+    wire [3:0]  w_cpu_i_HPROT;               // Instruction HPROT (unused downstream)
+    wire [31:0] w_cpu_i_HADDR;               // Instruction HADDR
+    wire [31:0] w_cpu_i_HWDATA;              // Instruction HWDATA (unused - fetch is read-only)
+    wire [31:0] w_cpu_i_HRDATA;              // Instruction HRDATA (muxed: boot ROM / SRAM)
+    wire        w_cpu_i_HREADY;              // Instruction HREADY (muxed)
+    // CPU (mips32_1x1) AHB-Lite data port
+    wire        w_cpu_d_HSEL;                // Data HSEL
+    wire        w_cpu_d_HWRITE;              // Data HWRITE
+    wire [2:0]  w_cpu_d_HSIZE;               // Data HSIZE
+    wire [1:0]  w_cpu_d_HTRANS;              // Data HTRANS
+    wire [3:0]  w_cpu_d_HPROT;               // Data HPROT (unused downstream)
+    wire [31:0] w_cpu_d_HADDR;               // Data HADDR
+    wire [31:0] w_cpu_d_HWDATA;              // Data HWDATA
+    wire [31:0] w_cpu_d_HRDATA;              // Data HRDATA (muxed: peripherals / SRAM)
+    wire        w_cpu_d_HREADY;              // Data HREADY (muxed)
+    // Instruction/data address decode
+    wire        w_i_bootrom_sel;             // Instruction port targets the boot ROM window
+    wire        w_d_periph_sel;              // Data port targets the peripheral window
+    // Boot ROM (instruction port only)
+    wire [31:0] w_bootrom_HRDATA;            // Boot ROM read data
+    wire        w_bootrom_HREADY;            // Boot ROM ready (always 1; wired through for clarity)
+    // ahb_to_apb_bridge AHB-side outputs (data port only)
+    wire [31:0] w_apb_prdata_ahb;            // Bridge HRDATA (AHB side, to CPU d_ port)
+    wire        w_apb_hready_ahb;            // Bridge HREADY (AHB side, to CPU d_ port)
+    // AHB<->SRAM arbiter (CPU mode) outputs
+    wire [31:0] w_arb_i_HRDATA;              // Arbiter instruction port read data
+    wire        w_arb_i_HREADY;              // Arbiter instruction port ready
+    wire [31:0] w_arb_d_HRDATA;              // Arbiter data port read data
+    wire        w_arb_d_HREADY;              // Arbiter data port ready
+    wire        w_arb_req;                   // Arbiter -> SRAM mux: request
+    wire        w_arb_wr_en;                 // Arbiter -> SRAM mux: write enable
+    wire [23:0] w_arb_addr;                  // Arbiter -> SRAM mux: address
+    wire [3:0]  w_arb_byte_en;                // Arbiter -> SRAM mux: byte enable
+    wire [31:0] w_arb_wdata;                  // Arbiter -> SRAM mux: write data
+    // BIST/CPU SRAM mode select (sw[7]: 1 = CPU owns SRAM, 0 = sram_walking_bist owns SRAM)
+    wire        w_cpu_sram_mode;             // Mode select, from sw[7]
+    // ZBT SRAM controller (command port; source muxed by w_cpu_sram_mode)
     wire        w_sram_req;                 // SRAM request
-    wire        w_sram_wr_en;               // SRAM write enable
+    wire        w_sram_wr_en;                // SRAM write enable
     wire [23:0] w_sram_adr;                 // SRAM address
     wire [3:0]  w_sram_byte_en;             // SRAM byte enable
     wire [31:0] w_sram_wdat;                // SRAM write data
@@ -115,6 +173,12 @@ module fpga_top
     wire        w_sram_rdat_val;            // SRAM read data valid
     wire [31:0] w_sram_dq_out;              // SRAM data output
     wire        w_sram_dq_oe;               // SRAM data output enable
+    // sram_walking_bist port (only reaches the physical SRAM when w_cpu_sram_mode=0)
+    wire        w_bist_req;                 // BIST request
+    wire        w_bist_wr_en;                // BIST write enable
+    wire [23:0] w_bist_addr;                 // BIST address
+    wire [3:0]  w_bist_byte_en;              // BIST byte enable
+    wire [31:0] w_bist_wdata;                 // BIST write data
     // SRAM BIST results                    //-------------------------------------------
     wire        w_sram_bist_done;           // SRAM BIST done
     wire        w_pattern_pass;             // SRAM pattern BIST pass
@@ -157,21 +221,43 @@ module fpga_top
     // i_clk, same simplification as the SRAM clock above).
     assign sysace_mpd  = w_sysace_mpd_oe ? w_sysace_mpd_out : {16{1'bz}};
 
-    // LEDs: heartbeat, per-gate pass/fail (serial cluster / SRAM / SysACE),
-    // any-fail, debounced-button/switch diagnostic.
+    // CPU address decode. Instruction port: boot ROM is a dedicated 64 KB
+    // window; everything else goes to SRAM (data reads of the boot ROM
+    // region are NOT supported - out of scope for this bring-up). Data port:
+    // peripherals are a dedicated 64 KB window; everything else goes to SRAM.
+    assign w_i_bootrom_sel = w_cpu_i_HSEL & (w_cpu_i_HADDR[31:16] == 16'h1FC0);
+    assign w_d_periph_sel  = w_cpu_d_HSEL & (w_cpu_d_HADDR[31:16] == 16'h1000);
+
+    assign w_cpu_i_HRDATA = w_i_bootrom_sel ? w_bootrom_HRDATA  : w_arb_i_HRDATA;
+    assign w_cpu_i_HREADY = w_i_bootrom_sel ? w_bootrom_HREADY  : w_arb_i_HREADY;
+    assign w_cpu_d_HRDATA = w_d_periph_sel  ? w_apb_prdata_ahb  : w_arb_d_HRDATA;
+    assign w_cpu_d_HREADY = w_d_periph_sel  ? w_apb_hready_ahb  : w_arb_d_HREADY;
+
+    // SRAM command-port mux: sw[7] selects whether the CPU's AHB arbiter or
+    // the standalone sram_walking_bist drives the physical SRAM this cycle.
+    // See the module header for the caveat on the deselected source.
+    assign w_cpu_sram_mode = sw[7];
+    assign w_sram_req      = w_cpu_sram_mode ? w_arb_req     : w_bist_req;
+    assign w_sram_wr_en    = w_cpu_sram_mode ? w_arb_wr_en   : w_bist_wr_en;
+    assign w_sram_adr      = w_cpu_sram_mode ? w_arb_addr    : w_bist_addr;
+    assign w_sram_byte_en  = w_cpu_sram_mode ? w_arb_byte_en : w_bist_byte_en;
+    assign w_sram_wdat     = w_cpu_sram_mode ? w_arb_wdata   : w_bist_wdata;
+
+    // LEDs: heartbeat, SRAM-mode indicator, SRAM BIST pass/fail (meaningful
+    // only in BIST mode), SysACE gate, debounced-button/switch diagnostic.
     assign led[7]   = r_heartbeat_cnt[25];
-    assign led[6]   = w_uart0_pass & w_uart1_pass & w_i2c_pass;
+    assign led[6]   = w_cpu_sram_mode;
     assign led[5]   = w_pattern_pass & w_walk_pass;
     assign led[4]   = w_sysace_dev_detect & ~w_sysace_fail;
-    assign led[3]   = w_uart0_fail | w_uart1_fail | w_i2c_fail |
-                      w_pattern_fail | w_walk_fail | w_sysace_fail;
+    assign led[3]   = w_pattern_fail | w_walk_fail | w_sysace_fail;
     assign led[2]   = w_sysace_cf_present;
     assign led[1:0] = sw[1:0] ^ {2{w_btn_clean[0]}};
 
-    wire w_unused = &{1'b0, w_bist_done, w_apb_pslverr, sw[7:2],
+    wire w_unused = &{1'b0, w_apb_pslverr, sw[6:2],
                       w_btn_clean[4:1], sram_zbt_clk_fb, w_sram_bist_done,
                       w_sysace_done, w_sysace_ver, w_sysace_rd_pass,
-                      sysace_mpirq};
+                      sysace_mpirq, w_cpu_i_HPROT, w_cpu_d_HPROT,
+                      w_cpu_i_HWDATA};
 
     //-----------------------------------------------------------------------------------
     // Sequential logic
@@ -206,47 +292,150 @@ module fpga_top
     debounce #( .DEBOUNCE_TICKS ( 32'd50_000 ), .RST_VALUE ( 1'b0 ) ) u_debounce4
         ( .i_clk ( i_clk ), .i_rst_n ( w_rst_n ), .i_raw ( btn[4] ), .o_clean ( w_btn_clean[4] ) );
 
-    apb_bist_sequencer
+    mips32_1x1
     #(  //-----------------------------------------//------------------------------------
         // Parameters                              // Descriptions
         //-----------------------------------------//------------------------------------
-        .A                   ( 9                ), // 3-bit slot + 6-bit register
-        .D                   ( 32               ), // Data bus width
-        .UART0_SLOT          ( 3'd0             ), // UART0 slot index
-        .UART1_SLOT          ( 3'd1             ), // UART1 slot index
-        .I2C_SLOT            ( 3'd2             ), // I2C slot index
-        .TEST_BYTE           ( 8'hA5            ), // Test byte value
-        .EEPROM_DEV_ADR      ( 7'h50            ), // EEPROM device address
-        .EEPROM_MEM_ADR      ( 8'h00            ), // EEPROM memory address
-        .POLL_TIMEOUT        ( 32'd200_000      ), // Poll timeout value
-        .EEPROM_WR_WAIT      ( 32'd500_000      )) // EEPROM write wait time
-    u_bist_sequencer                               //------------------------------------
+        .ADDR_BITS           ( 32               ), // Address width of AHB interfaces
+        .DATA_BITS           ( 32               )) // Data width of AHB interfaces
+    u_cpu                                          //------------------------------------
     (   //-----------------------------------------//------------------------------------
-        // Global Clocks & Resets                  // Size & Descriptions
+        // Global signals                          // Size & Descriptions
         //-----------------------------------------//------------------------------------
-        .i_clk               ( i_clk            ), // [ 1] Input clock
-        .i_rst_n             ( w_rst_n          ), // [ 1] Active low reset
+        .clk                 ( i_clk            ), // [ 1] CPU clock (matches everything else on this board)
+        .rst_n                ( w_rst_n           ), // [ 1] Active-low reset
         //-----------------------------------------//------------------------------------
-        // APB Interface Signals                   // Size & Descriptions
+        // Instruction AHB master                  // Size & Descriptions
         //-----------------------------------------//------------------------------------
-        .o_psel              ( w_apb_psel       ), // [ 1] APB select
-        .o_penable           ( w_apb_penable    ), // [ 1] APB enable
-        .o_pwrite            ( w_apb_pwrite     ), // [ 1] APB write
-        .o_paddr             ( w_apb_paddr      ), // [10] APB address
-        .o_pwdata            ( w_apb_pwdata     ), // [32] APB write data
-        .i_prdata            ( w_apb_prdata     ), // [32] APB read data
-        .i_pready            ( w_apb_pready     ), // [ 1] APB ready
-        .i_pslverr           ( w_apb_pslverr    ), // [ 1] APB slave error
+        .i_HSEL              ( w_cpu_i_HSEL     ), // [ 1] Instruction HSEL
+        .i_HADDR             ( w_cpu_i_HADDR    ), // [32] Instruction HADDR
+        .i_HWRITE            ( w_cpu_i_HWRITE   ), // [ 1] Instruction HWRITE
+        .i_HSIZE             ( w_cpu_i_HSIZE    ), // [ 3] Instruction HSIZE
+        .i_HTRANS            ( w_cpu_i_HTRANS   ), // [ 2] Instruction HTRANS
+        .i_HPROT             ( w_cpu_i_HPROT    ), // [ 4] Instruction HPROT
+        .i_HWDATA            ( w_cpu_i_HWDATA   ), // [32] Instruction HWDATA (unused - reads only)
+        .i_HRDATA            ( w_cpu_i_HRDATA   ), // [32] Instruction HRDATA
+        .i_HREADY            ( w_cpu_i_HREADY   ), // [ 1] Instruction HREADY
+        .i_HRESP             ( 2'b00            ), // [ 2] Instruction HRESP (no slave reports errors)
         //-----------------------------------------//------------------------------------
-        // BIST Interface Signals                  // Size & Descriptions
+        // Data AHB master                         // Size & Descriptions
         //-----------------------------------------//------------------------------------
-        .o_done              ( w_bist_done      ), // [ 1] BIST done
-        .o_uart0_pass        ( w_uart0_pass     ), // [ 1] UART0 pass
-        .o_uart0_fail        ( w_uart0_fail     ), // [ 1] UART0 fail
-        .o_uart1_pass        ( w_uart1_pass     ), // [ 1] UART1 pass
-        .o_uart1_fail        ( w_uart1_fail     ), // [ 1] UART1 fail
-        .o_i2c_pass          ( w_i2c_pass       ), // [ 1] I2C pass
-        .o_i2c_fail          ( w_i2c_fail       ));// [ 1] I2C fail
+        .d_HSEL              ( w_cpu_d_HSEL     ), // [ 1] Data HSEL
+        .d_HADDR             ( w_cpu_d_HADDR    ), // [32] Data HADDR
+        .d_HWRITE            ( w_cpu_d_HWRITE   ), // [ 1] Data HWRITE
+        .d_HSIZE             ( w_cpu_d_HSIZE    ), // [ 3] Data HSIZE
+        .d_HTRANS            ( w_cpu_d_HTRANS   ), // [ 2] Data HTRANS
+        .d_HPROT             ( w_cpu_d_HPROT    ), // [ 4] Data HPROT
+        .d_HWDATA            ( w_cpu_d_HWDATA   ), // [32] Data HWDATA
+        .d_HRDATA            ( w_cpu_d_HRDATA   ), // [32] Data HRDATA
+        .d_HREADY            ( w_cpu_d_HREADY   ), // [ 1] Data HREADY
+        .d_HRESP             ( 2'b00            ));// [ 2] Data HRESP (no slave reports errors)
+
+    boot_rom_ahb
+    #(  //-----------------------------------------//------------------------------------
+        // Parameters                              // Descriptions
+        //-----------------------------------------//------------------------------------
+        .A                   ( 32               ), // AHB address width
+        .D                   ( 32               ), // AHB data width
+        .DEPTH_WORDS         ( 16384            ), // 64 KB = 16K x 32-bit words
+        .HEX_FILE            ( "../../../../iadtm_ip/units/cpu/mips32_1x1/hdl/boot_rom.hex" ))
+    u_boot_rom                                     //------------------------------------
+    (   //-----------------------------------------//------------------------------------
+        // Global Signals                          // Size & Descriptions
+        //-----------------------------------------//------------------------------------
+        .clk                 ( i_clk            ), // [ 1] Clock
+        .rst_n                ( w_rst_n           ), // [ 1] Active-low reset
+        //-----------------------------------------//------------------------------------
+        // AHB-Lite Slave Port                     // Size & Descriptions
+        //-----------------------------------------//------------------------------------
+        .HSEL                ( w_i_bootrom_sel  ), // [ 1] Boot ROM select (decoded from CPU i_ port)
+        .HWRITE              ( w_cpu_i_HWRITE   ), // [ 1] Write enable (ignored - ROM is read-only)
+        .HTRANS              ( w_cpu_i_HTRANS   ), // [ 2] Transfer type
+        .HSIZE               ( w_cpu_i_HSIZE    ), // [ 3] Transfer size
+        .HADDR               ( w_cpu_i_HADDR    ), // [32] Transfer address
+        .HWDATA              ( w_cpu_i_HWDATA   ), // [32] Write data (ignored)
+        .HRDATA              ( w_bootrom_HRDATA ), // [32] Read data to master
+        .HREADY              ( w_bootrom_HREADY ));// [ 1] Ready (always 1 - single-cycle, no wait states)
+
+    ahb_to_apb_bridge
+    #(  //-----------------------------------------//------------------------------------
+        // Parameters                              // Descriptions
+        //-----------------------------------------//------------------------------------
+        .ADDR_BITS           ( 32               ), // Width of HADDR/PADDR
+        .DATA_BITS           ( 32               )) // Width of HWDATA/HRDATA/PWDATA/PRDATA
+    u_ahb_apb_bridge                               //------------------------------------
+    (   //-----------------------------------------//------------------------------------
+        // Global Signals                          // Size & Descriptions
+        //-----------------------------------------//------------------------------------
+        .clk                 ( i_clk            ), // [ 1] Clock
+        .rst_n                ( w_rst_n           ), // [ 1] Active-low synchronous reset
+        //-----------------------------------------//------------------------------------
+        // AHB-Lite Slave Interface                // Size & Descriptions
+        //-----------------------------------------//------------------------------------
+        .HSEL                ( w_d_periph_sel   ), // [ 1] Bus select (decoded from CPU d_ port)
+        .HWRITE              ( w_cpu_d_HWRITE   ), // [ 1] Write enable
+        .HTRANS              ( w_cpu_d_HTRANS   ), // [ 2] Transfer type
+        .HSIZE               ( w_cpu_d_HSIZE    ), // [ 3] Transfer size (unused - pass-through)
+        .HADDR               ( w_cpu_d_HADDR    ), // [32] Byte address
+        .HWDATA              ( w_cpu_d_HWDATA   ), // [32] Write data
+        .HRDATA              ( w_apb_prdata_ahb ), // [32] Read data
+        .HREADY              ( w_apb_hready_ahb ), // [ 1] Ready / stall
+        //-----------------------------------------//------------------------------------
+        // APB3 Master Interface                   // Size & Descriptions
+        //-----------------------------------------//------------------------------------
+        .PSEL                ( w_apb_psel       ), // [ 1] Peripheral select
+        .PENABLE             ( w_apb_penable    ), // [ 1] Enable (asserted in access phase)
+        .PWRITE              ( w_apb_pwrite     ), // [ 1] Write enable
+        .PADDR               ( w_apb_paddr      ), // [32] Byte address
+        .PWDATA              ( w_apb_pwdata     ), // [32] Write data
+        .PRDATA              ( w_apb_prdata     ), // [32] Read data from slave
+        .PREADY              ( w_apb_pready     ), // [ 1] Slave ready
+        .PSLVERR             ( w_apb_pslverr    ));// [ 1] Slave error (logged, not forwarded)
+
+    ml505_ahb_sram_arb
+    #(  //-----------------------------------------//------------------------------------
+        // Parameters                              // Descriptions
+        //-----------------------------------------//------------------------------------
+        .AW                  ( 24               ), // SRAM word-address width
+        .DW                  ( 32               )) // AHB/SRAM data width
+    u_sram_arb                                     //------------------------------------
+    (   //-----------------------------------------//------------------------------------
+        // Global signals                          // Size & Descriptions
+        //-----------------------------------------//------------------------------------
+        .i_clk               ( i_clk            ), // [ 1] Clock
+        .i_rst_n             ( w_rst_n          ), // [ 1] Active-low asynchronous reset
+        //-----------------------------------------//------------------------------------
+        // Instruction AHB-Lite slave port          // Size & Descriptions
+        //-----------------------------------------//------------------------------------
+        .i_i_HSEL            ( w_cpu_i_HSEL & ~w_i_bootrom_sel ), // [ 1] Select (SRAM region only)
+        .i_i_HWRITE          ( w_cpu_i_HWRITE   ), // [ 1] Write enable
+        .i_i_HTRANS          ( w_cpu_i_HTRANS   ), // [ 2] Transfer type
+        .i_i_HSIZE           ( w_cpu_i_HSIZE    ), // [ 3] Transfer size
+        .i_i_HADDR           ( w_cpu_i_HADDR    ), // [32] Byte address
+        .i_i_HWDATA          ( w_cpu_i_HWDATA   ), // [32] Write data (unused)
+        .o_i_HRDATA          ( w_arb_i_HRDATA   ), // [32] Read data
+        .o_i_HREADY          ( w_arb_i_HREADY   ), // [ 1] Ready
+        //-----------------------------------------//------------------------------------
+        // Data AHB-Lite slave port                 // Size & Descriptions
+        //-----------------------------------------//------------------------------------
+        .i_d_HSEL            ( w_cpu_d_HSEL & ~w_d_periph_sel ), // [ 1] Select (SRAM region only)
+        .i_d_HWRITE          ( w_cpu_d_HWRITE   ), // [ 1] Write enable
+        .i_d_HTRANS          ( w_cpu_d_HTRANS   ), // [ 2] Transfer type
+        .i_d_HSIZE           ( w_cpu_d_HSIZE    ), // [ 3] Transfer size
+        .i_d_HADDR           ( w_cpu_d_HADDR    ), // [32] Byte address
+        .i_d_HWDATA          ( w_cpu_d_HWDATA   ), // [32] Write data
+        .o_d_HRDATA          ( w_arb_d_HRDATA   ), // [32] Read data
+        .o_d_HREADY          ( w_arb_d_HREADY   ), // [ 1] Ready
+        //-----------------------------------------//------------------------------------
+        // Generic memory-controller command port   // Size & Descriptions
+        //-----------------------------------------//------------------------------------
+        .o_req               ( w_arb_req        ), // [ 1] Request
+        .o_wr_en             ( w_arb_wr_en      ), // [ 1] Write enable
+        .o_addr              ( w_arb_addr       ), // [24] Word address
+        .o_byte_en           ( w_arb_byte_en    ), // [ 4] Byte enable
+        .o_wdata             ( w_arb_wdata      ), // [32] Write data
+        .i_rdata             ( w_sram_rdat      ), // [32] Read data (broadcast from the real controller)
+        .i_rdata_valid       ( w_sram_rdat_val  ));// [ 1] Read data valid (broadcast)
 
     ml505_apb_peripherals
     #(  //-----------------------------------------//------------------------------------
@@ -266,7 +455,7 @@ module fpga_top
         .i_apb_psel          ( w_apb_psel       ), // [ 1] APB select
         .i_apb_penable       ( w_apb_penable    ), // [ 1] APB enable signal
         .i_apb_pwrite        ( w_apb_pwrite     ), // [ 1] APB write signal
-        .i_apb_paddr         ( w_apb_paddr      ), // [32] APB address
+        .i_apb_paddr         ( w_apb_paddr[8:0] ), // [ 9] APB address (bridge's PADDR is 32-bit; only low 9 bits are decoded)
         .i_apb_pwdata        ( w_apb_pwdata     ), // [32] APB write data
         .o_apb_prdata        ( w_apb_prdata     ), // [32] APB read data
         .o_apb_pready        ( w_apb_pready     ), // [ 1] APB ready signal
@@ -298,11 +487,11 @@ module fpga_top
         //-----------------------------------------//------------------------------------
         .i_req               ( w_sram_req       ), // [ 1] SRAM request signal
         .i_wr_en             ( w_sram_wr_en     ), // [ 1] SRAM write enable signal
-        .i_adr               ( w_sram_adr       ), // [AW] SRAM address
+        .i_addr              ( w_sram_adr       ), // [AW] SRAM address
         .i_byte_en           ( w_sram_byte_en   ), // [DW/8] SRAM byte enable signal
-        .i_wdat              ( w_sram_wdat      ), // [DW] SRAM write data
-        .o_rdat              ( w_sram_rdat      ), // [DW] SRAM read data
-        .o_rdat_val          ( w_sram_rdat_val  ), // [ 1] SRAM read data valid signal
+        .i_wdata             ( w_sram_wdat      ), // [DW] SRAM write data
+        .o_rdata             ( w_sram_rdat      ), // [DW] SRAM read data
+        .o_rdata_valid       ( w_sram_rdat_val  ), // [ 1] SRAM read data valid signal
         //-----------------------------------------//------------------------------------
         // SRAM Physical Interface Signals         // Size & Descriptions
         //-----------------------------------------//------------------------------------
@@ -322,7 +511,7 @@ module fpga_top
         //-----------------------------------------//------------------------------------
         .AW                  ( 24               ), // SRAM address width (bits)
         .DW                  ( 32               ), // SRAM data width (bits)
-        .PATTERN_adr         ( 24'h00_0000      ), // Initial pattern address for the SRAM BIST
+        .PATTERN_ADDR        ( 24'h00_0000      ), // Initial pattern address for the SRAM BIST
         .WALK_COUNT          ( 64               )) // Number of walking test iterations
     u_sram_bist                                    //------------------------------------
     (   //-----------------------------------------//------------------------------------
@@ -333,13 +522,13 @@ module fpga_top
         //-----------------------------------------//------------------------------------
         // SRAM BIST Interface Signals             // Size & Descriptions
         //-----------------------------------------//------------------------------------
-        .o_req               ( w_sram_req       ), // [ 1] Request signal for SRAM BIST
-        .o_wr_en             ( w_sram_wr_en     ), // [ 1] Write enable signal for SRAM
-        .o_adr               ( w_sram_adr       ), // [24] Address for SRAM access
-        .o_byte_en           ( w_sram_byte_en   ), // [ 4] Byte enable signal for SRAM
-        .o_wdat              ( w_sram_wdat      ), // [32] Data to be written to SRAM
-        .i_rdat              ( w_sram_rdat      ), // [32] Data read from SRAM
-        .i_rdat_val          ( w_sram_rdat_val  ), // [ 1] Indicates valid read data from SRAM
+        .o_req               ( w_bist_req       ), // [ 1] Request signal for SRAM BIST
+        .o_wr_en             ( w_bist_wr_en     ), // [ 1] Write enable signal for SRAM
+        .o_addr              ( w_bist_addr      ), // [24] Address for SRAM access
+        .o_byte_en           ( w_bist_byte_en   ), // [ 4] Byte enable signal for SRAM
+        .o_wdata             ( w_bist_wdata     ), // [32] Data to be written to SRAM
+        .i_rdata             ( w_sram_rdat      ), // [32] Data read from SRAM
+        .i_rdata_valid       ( w_sram_rdat_val  ), // [ 1] Indicates valid read data from SRAM
         .o_done              ( w_sram_bist_done ), // [ 1] Indicates completion of the SRAM BIST
         .o_pattern_pass      ( w_pattern_pass   ), // [ 1] Indicates the pattern test passed
         .o_pattern_fail      ( w_pattern_fail   ), // [ 1] Indicates the pattern test failed
@@ -366,10 +555,10 @@ module fpga_top
         //-----------------------------------------//------------------------------------
         .i_req               ( w_sysace_req     ), // [ 1] Request signal for SYSACE transactions
         .i_wr_en             ( w_sysace_wr_en   ), // [ 1] Write enable signal for SYSACE transactions
-        .i_adr               ( w_sysace_adr     ), // [ 7] Address for SYSACE transactions
-        .i_wdat              ( w_sysace_wdat    ), // [16] Data to be written for SYSACE transactions
-        .o_rdat              ( w_sysace_rdat    ), // [16] Data read from SYSACE transactions   
-        .o_rdat_val          ( w_sysace_rdat_val), // [ 1] Indicates that the read data is valid
+        .i_addr              ( w_sysace_adr     ), // [ 7] Address for SYSACE transactions
+        .i_wdata             ( w_sysace_wdat    ), // [16] Data to be written for SYSACE transactions
+        .o_rdata             ( w_sysace_rdat    ), // [16] Data read from SYSACE transactions
+        .o_rdata_valid       ( w_sysace_rdat_val), // [ 1] Indicates that the read data is valid
         .o_busy              ( w_sysace_busy    ), // [ 1] Indicates that the SYSACE controller is busy
         //-----------------------------------------//------------------------------------
         // SYSACE Physical Interface Signals       // Size & Descriptions
@@ -393,16 +582,16 @@ module fpga_top
         .i_rst_n             ( w_rst_n          ), // [ 1] Active-low asynchronous reset
         .o_req               ( w_sysace_req     ), // [ 1] SYSACE BIST request signal
         .o_wr_en             ( w_sysace_wr_en   ), // [ 1] SYSACE BIST write enable signal
-        .o_adr               ( w_sysace_adr     ), // [16] SYSACE BIST address
-        .o_wdat              ( w_sysace_wdat    ), // [16] SYSACE BIST write data
-        .i_rdat              ( w_sysace_rdat    ), // [16] SYSACE BIST read data 
-        .i_rdat_val          ( w_sysace_rdat_val), // [ 1] SYSACE BIST read data valid signal
+        .o_addr              ( w_sysace_adr     ), // [16] SYSACE BIST address
+        .o_wdata             ( w_sysace_wdat    ), // [16] SYSACE BIST write data
+        .i_rdata             ( w_sysace_rdat    ), // [16] SYSACE BIST read data
+        .i_rdata_valid       ( w_sysace_rdat_val), // [ 1] SYSACE BIST read data valid signal
         .i_busy              ( w_sysace_busy    ), // [ 1] SYSACE BIST busy signal
         .o_done              ( w_sysace_done    ), // [ 1] SYSACE BIST done signal
-        .o_ver               ( w_sysace_ver     ), // [ 1] SYSACE BIST version
-        .o_dev_detect        ( w_sysace_dev_detect ), // [ 1] SYSACE BIST device detect signal
+        .o_version           ( w_sysace_ver     ), // [ 1] SYSACE BIST version
+        .o_device_detect     ( w_sysace_dev_detect ), // [ 1] SYSACE BIST device detect signal
         .o_cf_present        ( w_sysace_cf_present ), // [ 1] SYSACE BIST CF present signal
-        .o_rd_pass           ( w_sysace_rd_pass ), // [ 1] SYSACE BIST read pass signal
+        .o_read_pass         ( w_sysace_rd_pass ), // [ 1] SYSACE BIST read pass signal
         .o_fail              ( w_sysace_fail    )); // [ 1] SYSACE BIST fail signal
 
 endmodule : fpga_top

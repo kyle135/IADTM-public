@@ -13,7 +13,6 @@ IADTM_IP := $(IADTM_ROOT)/iadtm_ip
 
 IADTM_IP_SOURCES := \
 	$(IADTM_IP)/units/basic_synchronous_logic/debounce/hdl/debounce.sv \
-	$(IADTM_IP)/units/apb/apb_bist_sequencer/hdl/apb_bist_sequencer.sv \
 	$(IADTM_IP)/units/apb/apb_uart/hdl/apb_uart.sv \
 	$(IADTM_IP)/units/apb/apb_i2c/hdl/apb_i2c.sv \
 	$(IADTM_IP)/units/peripheral/uart/hdl/uart_timing_generator.sv \
@@ -26,7 +25,73 @@ IADTM_IP_SOURCES := \
 	$(IADTM_IP)/units/memory/zbt_sram_controller/hdl/zbt_sram_controller.sv \
 	$(IADTM_IP)/units/memory/zbt_sram_controller/hdl/sram_walking_bist.sv \
 	$(IADTM_IP)/units/peripheral/sysace/hdl/sysace_mpu_controller.sv \
-	$(IADTM_IP)/units/peripheral/sysace/hdl/sysace_bist.sv
+	$(IADTM_IP)/units/peripheral/sysace/hdl/sysace_bist.sv \
+	$(IADTM_IP)/units/apb/hdl/ahb_to_apb_bridge.sv \
+	$(IADTM_IP)/units/math/hdl/math_common_pkg.sv \
+	$(IADTM_IP)/units/cpu/mips32_1x1/hdl/mips32_1x1.sv \
+	$(IADTM_IP)/units/cpu/mips32_1x2/hdl/boot_rom_ahb.sv \
+	$(IADTM_IP)/units/cpu/mips32_1/hdl/mips32_1_hdl_pkg.sv \
+	$(IADTM_IP)/units/cpu/mips32_1/alu/hdl/alu.sv \
+	$(IADTM_IP)/units/cpu/mips32_1/alu/hdl/alu_add_subtract.sv \
+	$(IADTM_IP)/units/cpu/mips32_1/alu/hdl/alu_compare.sv \
+	$(IADTM_IP)/units/cpu/mips32_1/alu/hdl/alu_count.sv \
+	$(IADTM_IP)/units/cpu/mips32_1/alu/hdl/alu_logical.sv \
+	$(IADTM_IP)/units/cpu/mips32_1/alu/hdl/alu_multiply_divide.sv \
+	$(IADTM_IP)/units/cpu/mips32_1/alu/hdl/alu_shift.sv \
+	$(IADTM_IP)/units/basic_combinational_logic/bit_wise/hdl/behavioral_bit_wise_and.sv \
+	$(IADTM_IP)/units/basic_combinational_logic/bit_wise/hdl/behavioral_bit_wise_nor.sv \
+	$(IADTM_IP)/units/basic_combinational_logic/bit_wise/hdl/behavioral_bit_wise_or.sv \
+	$(IADTM_IP)/units/basic_combinational_logic/bit_wise/hdl/behavioral_bit_wise_xor.sv \
+	$(IADTM_IP)/units/math/fixed_point/add/hdl/block_carry_look_ahead_add.sv \
+	$(IADTM_IP)/units/math/fixed_point/add/hdl/carry_look_ahead_add.sv \
+	$(IADTM_IP)/units/math/fixed_point/add/hdl/carry_save_add.sv \
+	$(IADTM_IP)/units/math/fixed_point/add/hdl/carry_select_add.sv \
+	$(IADTM_IP)/units/math/fixed_point/add/hdl/carry_skip_add.sv \
+	$(IADTM_IP)/units/math/fixed_point/add/hdl/brent_kung_add.sv \
+	$(IADTM_IP)/units/math/fixed_point/compare/hdl/behavioral_compare.sv \
+	$(IADTM_IP)/units/math/fixed_point/compare/hdl/compare.sv \
+	$(IADTM_IP)/units/cpu/mips32_1/coprocessor_0/hdl/coprocessor_0.sv \
+	$(IADTM_IP)/units/cpu/mips32_1/coprocessor_1/hdl/coprocessor_1.sv \
+	$(IADTM_IP)/units/cpu/mips32_1/coprocessor_1/hdl/fp_sqrt.sv \
+	$(IADTM_IP)/units/math/fixed_point/count_leading/hdl/count_leading_ones.sv \
+	$(IADTM_IP)/units/math/fixed_point/count_leading/hdl/count_leading_zeros.sv \
+	$(IADTM_IP)/units/cpu/mips32_1/data_memory/hdl/data_memory.sv \
+	$(IADTM_IP)/units/math/fixed_point/divide/hdl/divide.sv \
+	$(IADTM_IP)/units/math/fixed_point/divide/hdl/digit_recurrence_divide.sv \
+	$(IADTM_IP)/units/math/fixed_point/divide/hdl/goldschmidt_divide.sv \
+	$(IADTM_IP)/units/math/fixed_point/divide/hdl/newton_raphson_divide.sv \
+	$(IADTM_IP)/units/math/fixed_point/divide/hdl/non_restoring_divide.sv \
+	$(IADTM_IP)/units/math/fixed_point/divide/hdl/radix4_srt_divide.sv \
+	$(IADTM_IP)/units/math/fixed_point/divide/hdl/restoring_divide.sv \
+	$(IADTM_IP)/units/math/fixed_point/hdl/fixed_point_add_subtract.sv \
+	$(IADTM_IP)/units/math/fixed_point/hdl/fixed_point_compare.sv \
+	$(IADTM_IP)/units/math/fixed_point/hdl/fixed_point_count_leading_ones.sv \
+	$(IADTM_IP)/units/math/fixed_point/hdl/fixed_point_count_leading_zeros.sv \
+	$(IADTM_IP)/units/math/fixed_point/hdl/fixed_point_divide.sv \
+	$(IADTM_IP)/units/math/fixed_point/hdl/fixed_point_multiply.sv \
+	$(IADTM_IP)/units/math/fixed_point/hdl/fixed_point_shift_rotate.sv \
+	$(IADTM_IP)/units/math/fixed_point/add/hdl/full_add.sv \
+	$(IADTM_IP)/units/math/fixed_point/add/hdl/half_add.sv \
+	$(IADTM_IP)/units/cpu/mips32_1/instruction_decoder/hdl/instruction_decoder.sv \
+	$(IADTM_IP)/units/cpu/mips32_1/instruction_memory/hdl/instruction_memory.sv \
+	$(IADTM_IP)/units/cpu/mips32_1/hdl/mips32_1.sv \
+	$(IADTM_IP)/units/cpu/mips32_1/memory_management_unit/hdl/memory_management_unit.sv \
+	$(IADTM_IP)/units/math/floating_point/add_subtract/hdl/floating_point_add_subtract.sv \
+	$(IADTM_IP)/units/math/floating_point/compare/hdl/floating_point_compare.sv \
+	$(IADTM_IP)/units/math/floating_point/divide/hdl/floating_point_divide.sv \
+	$(IADTM_IP)/units/math/floating_point/multiply/hdl/floating_point_multiply.sv \
+	$(IADTM_IP)/units/math/floating_point/hdl/floating_point.sv \
+	$(IADTM_IP)/units/math/fixed_point/multiply/hdl/multiply.sv \
+	$(IADTM_IP)/units/math/fixed_point/multiply/hdl/behavioral_multiply.sv \
+	$(IADTM_IP)/units/cpu/mips32_1/program_counter/hdl/program_counter.sv \
+	$(IADTM_IP)/units/math/fixed_point/add/hdl/reduced_full_add.sv \
+	$(IADTM_IP)/units/cpu/mips32_1/registers/hdl/registers.sv \
+	$(IADTM_IP)/units/math/fixed_point/add/hdl/ripple_carry_add.sv \
+	$(IADTM_IP)/units/math/fixed_point/shift_rotate/hdl/shift_rotate.sv \
+	$(IADTM_IP)/units/cpu/mips32_1/coprocessor_0/hdl/coprocessor_0_hdl_pkg.sv \
+	$(IADTM_IP)/units/cpu/mips32_1/alu/hdl/alu_hdl_pkg.sv \
+	$(IADTM_IP)/units/cpu/mips32_1/coprocessor_1/hdl/coprocessor_1_hdl_pkg.sv \
+	$(IADTM_IP)/units/math/fixed_point/add/hdl/carry_look_ahead_generator.sv
 
 SOURCES := $(wildcard $(BOARD_ROOT)/hdl/*.sv) $(IADTM_IP_SOURCES)
 TOP_MODULE := fpga_top

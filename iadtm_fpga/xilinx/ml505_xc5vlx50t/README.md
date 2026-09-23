@@ -54,6 +54,11 @@ listed hardware behavior is demonstrated on the board.
 
 - [ ] **Gate 0 - Toolchain and configuration:** Verify ISE 14.7, `sv2v`,
       `make bit`, and `make program` with the `XC5VLX50T-1FFG1136` part.
+      `make bit` now completes cleanly with the CPU integrated (0 XST errors,
+      0 NGDBUILD/MAP/PAR errors, PAR Timing Score 0 - all constraints met
+      including the 100 MHz `i_clk` domain, all signals routed; 81% LUT
+      utilization). Gate stays open pending `make program` and hardware
+      bring-up.
 - [ ] **Gate 1 - Board shell and GPIO:** Implement clock buffering, reset
       synchronization, button debounce, and a diagnostic shell covering the
       8 DIP switches, 8 user LEDs, 5 push-buttons, reset button, and 5-LED
@@ -67,26 +72,85 @@ listed hardware behavior is demonstrated on the board.
       and the IIC EEPROM, including read/write or loopback diagnostics exposed
       through the board shell.
       RTL present: `hdl/ml505_apb_peripherals.sv` wraps two `apb_uart` plus
-      one `apb_i2c` (from `iadtm_ip`); `apb_bist_sequencer` (new
-      `iadtm_ip/units/apb/apb_bist_sequencer`) is the APB bus master since
-      this board has no CPU, and drives a UART0/UART1 loopback test plus an
-      EEPROM write+read-back test, with pass/fail folded into `led[6]`/`led[4]`
-      (see Gate 3 note below for the full LED map). UART0 loopback needs a
-      TXD->RXD jumper on the UART1 DB9 pins (and likewise for UART1) to pass;
-      the EEPROM test needs a real I2C EEPROM at 0x50 on the IIC bus.
-      **Not yet run through `sv2v`/ISE or built on hardware.**
+      one `apb_i2c` (from `iadtm_ip`), reached via `ahb_to_apb_bridge` off the
+      CPU's data bus (see the CPU integration note below - the earlier
+      `apb_bist_sequencer` hardware-BIST master has been retired; this
+      coverage now needs CPU-driven test software instead). UART0 loopback
+      needs a TXD->RXD jumper on the UART1 DB9 pins (and likewise for UART1)
+      to pass; the EEPROM test needs a real I2C EEPROM at 0x50 on the IIC bus.
+      Synthesizes/builds cleanly (see Gate 0); not yet tested on hardware.
 - [ ] **Gate 3 - ZBT SRAM:** Implement and verify the 32-bit ZBT SRAM
       controller, including byte enables, read/write timing, clock feedback,
       walking-address tests, and data-pattern tests.
       RTL present: `iadtm_ip/units/memory/zbt_sram_controller` (generic
       controller, random-access mode, no burst) plus `sram_walking_bist`
       (data-pattern phase + a 64-point walking-address phase spread across
-      the full 24-bit word-address space), instantiated directly in
-      `hdl/fpga_top.sv` (no bus fabric needed - it's the only master on that
-      bus). **Clock-feedback compensation is explicitly not implemented**
-      (`sram_zbt_clk_fb` is wired to a pin but only sunk) - see the unit's
-      README for why that's deferred to board-specific I/O primitives.
-      **Not yet run through `sv2v`/ISE or built on hardware.**
+      the full 24-bit word-address space). The SRAM command port is now
+      time-shared with the CPU's `ml505_ahb_sram_arb` (see the CPU
+      integration note below) via `sw[7]`: 0 = `sram_walking_bist` owns the
+      SRAM (this gate's original standalone hardware BIST), 1 = CPU owns it
+      as main memory. **Clock-feedback compensation is explicitly not
+      implemented** (`sram_zbt_clk_fb` is wired to a pin but only sunk) - see
+      the unit's README for why that's deferred to board-specific I/O
+      primitives. Synthesizes/builds cleanly (see Gate 0); not yet tested on
+      hardware.
+
+### CPU integration
+
+A single-core `mips32_1x1` (5-stage pipelined MIPS32, `iadtm_ip/units/cpu`)
+is now the board's sole bus master, replacing `apb_bist_sequencer`. Memory
+map: `0x0000_0000..` SRAM (both instruction and data ports, arbitrated by
+the new `hdl/ml505_ahb_sram_arb.sv`), `0x1000_0000..0x1000_FFFF` peripherals
+(data port only, via `ahb_to_apb_bridge`), `0x1FC0_0000..0x1FC0_FFFF` boot
+ROM (instruction port only, 64 KB, currently an all-NOP placeholder at
+`iadtm_ip/units/cpu/mips32_1x1/hdl/boot_rom.hex` - no real firmware written
+yet). `sw[7]` selects whether the CPU or `sram_walking_bist` owns the SRAM
+(see Gate 3).
+
+This was the first time `mips32_1` was taken through the `sv2v` -> XST 14.7
+flow (its only other integration, `qmtech_ep4cgx150`, uses Quartus's native
+SystemVerilog support), which surfaced several XST-only incompatibilities in
+the shared `iadtm_ip` math/CPU library - all now fixed there (not just
+worked around for this board), with comments at each fix site:
+- `$clog2()` is entirely unsupported by XST 14.7 (confirmed with an isolated
+  minimal test) - replaced with `math_common_pkg::clog2()`
+  (`iadtm_ip/units/math/hdl/math_common_pkg.sv`), a portable Verilog-2001
+  equivalent, across 25 files.
+- `count_leading_ones`/`count_leading_zeros` used a genvar generate-for with
+  an indexed part-select (XST rejects sv2v's lowering of this pattern) *and*
+  had a real, tool-independent correctness bug: their final combining stage
+  was hardcoded for exactly 2 elements, silently wrong for any D other than
+  32 (including D=48, used by `floating_point_multiply`'s normalization).
+  Replaced with a direct definitional bit-scan function - correct for any D.
+- Four of `divide.sv`'s six named architectures (`digit_recurrence`,
+  `radix4_srt`, `newton_raphson`, `goldschmidt`) were "correctness-first"
+  placeholders using the raw `/`/`%` operators directly rather than
+  implementing the named algorithm, relying on the synthesis tool's own
+  divider inference - XST cannot synthesize a variable/variable divide
+  operator at all. `fixed_point_divide.sv`'s default architecture changed
+  from `"digit_recurrence"` to `"restoring"`, the only genuinely
+  synthesizable, portable implementation; the four placeholder files are
+  now guarded to return a fixed zero under `SYNTHESIS` rather than fail
+  the build or (worse) silently synthesize to the wrong thing.
+- `always @(*)`/`always_comb` blocks that read a memory array (`fpr` in
+  `coprocessor_1`, `tlb_d`/`tlb_valid` in `memory_management_unit`) hit
+  "Unexpected \<array\> event in always block sensitivity list" - fixed via
+  a continuous `assign` where possible, or an explicit sensitivity list
+  (excluding the array signals) guarded under `` `ifdef XILINX_ISE `` where
+  the block has multi-statement/for-loop structure.
+- A `for` loop nested inside an `if` inside an always block tripped "For
+  loop stop condition should depend on loop variable or be static" in
+  `memory_management_unit`'s TLBP logic, even though the bound is a static
+  parameter - fixed by moving the `if` condition inside the loop body.
+
+Also fixed while getting `make verilog`/`make synth` running (pre-existing,
+unrelated to the CPU work, but blocking any build of this file): four stale
+port-name mismatches in `fpga_top.sv`'s `zbt_sram_controller`/
+`sram_walking_bist`/`sysace_mpu_controller`/`sysace_bist` instantiations from
+a repo-wide port rename that was never propagated here, and ~116 lines of
+uncommented `ddr2_*` UCF constraints in `ml505.ucf` (referencing nets that
+don't exist in this design - now commented out, matching the file's
+convention for not-yet-wired resources).
 - [ ] **Gate 4 - Ethernet:** Connect the MII PHY, implement PHY reset and MDIO
       management, and demonstrate packet transmit/receive using the Ethernet
       MAC with link and error status reporting.
