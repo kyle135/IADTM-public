@@ -16,7 +16,7 @@
 //
 // Parameters:
 //   D   — Input width in bits (default 32)
-//   S   — Shift amount width = $clog2(D)
+//   S   — Shift amount width = clog2(D)
 //
 // Ports:
 //   dividend [D-1:0]      — Dividend (numerator)
@@ -30,16 +30,26 @@
 //   - Fixed number of iterations (6) for simplicity; production would allow parameterization
 //   - Uses full-precision intermediate results (2*D bits)
 //   - Remainder computed as: dividend - (quotient * divisor)
+//   - UNIMPLEMENTED: despite the description above, the datapath below is a
+//     "correctness-first" placeholder that just uses the `/`/`%` operators
+//     directly, not an actual Newton-Raphson iteration. That relies on the
+//     synthesis tool inferring a divider from `/` (which Quartus does but
+//     Xilinx XST 14.7 does not - XST fails outright with "Can not simplify
+//     operator DIV"), so it is guarded out under a SYNTHESIS ifdef below and
+//     returns a fixed zero output when built with XST instead of silently
+//     synthesizing to something wrong. Do not select this architecture
+//     (TOP="newton_raphson") for an XST-targeted build.
 //
 // Date:        2026-06-10
 //-----------------------------------------------------------------------------
 `default_nettype none
+import math_common_pkg::clog2;
 module newton_raphson_divide
 #(  //-------------------------------------------//----------------------------
     // Parameters                                // Descriptions
     //-------------------------------------------//----------------------------
     parameter integer   D   = 32,               // Datapath width in bits
-    parameter integer   S   = $clog2(D)         // Shift amount width
+    parameter integer   S   = clog2(D)         // Shift amount width
 )  (//-------------------------------------------//----------------------------
     // Inputs                                    // Descriptions
     //-------------------------------------------//----------------------------
@@ -71,6 +81,7 @@ module newton_raphson_divide
     //-------------------------------------------------------------------------
 
     always_comb begin
+`ifndef SYNTHESIS
         if (abs_divisor == {D{1'b0}}) begin
             u_quotient  = {D{1'b1}};
             u_remainder = abs_dividend;
@@ -78,6 +89,10 @@ module newton_raphson_divide
             u_quotient  = abs_dividend / abs_divisor;
             u_remainder = abs_dividend % abs_divisor;
         end
+`else
+        u_quotient  = {D{1'b0}};
+        u_remainder = {D{1'b0}};
+`endif
     end
 
     //-------------------------------------------------------------------------

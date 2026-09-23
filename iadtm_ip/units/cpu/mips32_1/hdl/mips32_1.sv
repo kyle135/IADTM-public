@@ -154,6 +154,7 @@ import coprocessor_0_hdl_pkg::CP0_EXC_ADEL,
     coprocessor_0_hdl_pkg::CP0_EXC_TRAP,
     coprocessor_0_hdl_pkg::CP0_EXC_FPE;
 `default_nettype wire
+import math_common_pkg::clog2;
 module mips32_1
 #(  //---------------------------------//------------------------------------------------
     // Parameter(s)                    // Description(s)
@@ -163,7 +164,7 @@ module mips32_1
     parameter int       I = 16,        // Bit-Width of Immediate field
     parameter int       T = 26,        // Bit-Width of Target field
     parameter int       R = 32,        // General Purpose Register Count (removable param)
-    parameter int       O = $clog2(R), // Register Address bus width in bits.
+    parameter int       O = clog2(R), // Register Address bus width in bits.
     parameter int       N = 16,        // TLB entry count (must match memory_management_unit/coprocessor_0)
     parameter int       CORE_ID = 0    // Per-core CPUNum for EBase — must be unique across SoC instances
 )  (//---------------------------------//------------------------------------------------

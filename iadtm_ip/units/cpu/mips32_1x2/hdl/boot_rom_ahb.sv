@@ -18,6 +18,7 @@
 
 `default_nettype wire
 
+import math_common_pkg::clog2;
 module boot_rom_ahb
 #(  //-------------------------------//------------------------------------------------
     // Parameters                    // Descriptions
@@ -44,7 +45,7 @@ module boot_rom_ahb
     output wire         HREADY       // Transfer complete (always 1)
 );
 
-    localparam AWIDTH = $clog2(DEPTH_WORDS);  // 14 bits for 16 K words
+    localparam AWIDTH = clog2(DEPTH_WORDS);  // 14 bits for 16 K words
 
     //=========================================================================
     // ROM Array — initialised from HEX_FILE; remaining words = 0 (NOP)

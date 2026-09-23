@@ -2,14 +2,15 @@
 
 
 
+import math_common_pkg::clog2;
 module alu_compare
 #(  //--------------------------------------//---------------------------------
     // Parameters                           // Descriptions
     //--------------------------------------//---------------------------------
     parameter integer   D = 32,             // Data Path width in bits.
-    parameter integer   S = $clog2(D),      // Shift amount width in bits.
+    parameter integer   S = clog2(D),      // Shift amount width in bits.
     parameter integer   R = 32,             // Register Count
-    parameter integer   O = $clog2(D)       // Output width for count results
+    parameter integer   O = clog2(D)       // Output width for count results
 )  (//--------------------------------------//---------------------------------
     // Inputs from Registered Data Sources  // Descriptions
     //--------------------------------------//---------------------------------

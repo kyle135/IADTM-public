@@ -58,6 +58,7 @@
 //   D — Operand and result width in bits (must be 32 for IEEE 754 SP).
 //---------------------------------------------------------------------------------------
 `default_nettype wire
+import math_common_pkg::clog2;
 module floating_point_multiply
 #(  //----------------------------------//---------------------------------------------
     // Parameters                       // Descriptions
@@ -84,7 +85,7 @@ module floating_point_multiply
     localparam int MAN_W = 23;          // Mantissa fraction field width
     localparam int SIG_W = 24;          // Significand width (1 implicit + 23 fraction)
     localparam int PRD_W = 48;          // Full product width (2 × SIG_W)
-    localparam int CLZ_W = 6;           // $clog2(48)=6 leading-zero count width
+    localparam int CLZ_W = 6;           // clog2(48)=6 leading-zero count width
     localparam int EXP9  = 9;           // 9-bit extended exponent for over/underflow detect
 
     //-----------------------------------------------------------------------------------
@@ -209,7 +210,7 @@ module floating_point_multiply
         // Parameters                         // Descriptions
         //------------------------------------//----------------------------------------
         .D              ( PRD_W             ), // 48-bit product
-        .C              ( CLZ_W             )) // 6-bit count ($clog2(48) = 6)
+        .C              ( CLZ_W             )) // 6-bit count (clog2(48) = 6)
     u_prod_clz                                 //----------------------------------------
     (   //------------------------------------//----------------------------------------
         // Inputs                             // Direction, Size & Descriptions

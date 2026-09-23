@@ -17,6 +17,7 @@
 //---------------------------------------------------------------------------------------
 import mips32_1_hdl_pkg::*;
 `default_nettype wire
+import math_common_pkg::clog2;
 module alu
 #(  //--------------------------------------//--------------------------------------------
     // Parameters                           // Description(s)
@@ -26,7 +27,7 @@ module alu
     parameter integer I = 16,               // Immediate field width in bits
     parameter integer T = 26,               // Target field width in bits
     parameter integer R = 32,               // Number of GPR registers
-    parameter integer O = $clog2(R)         // GPR Address width in bits
+    parameter integer O = clog2(R)         // GPR Address width in bits
 )  (//--------------------------------------//--------------------------------------------
     // Global Signals                       // Description(s)
     //--------------------------------------//--------------------------------------------

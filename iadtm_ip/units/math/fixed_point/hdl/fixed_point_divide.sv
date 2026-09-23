@@ -12,7 +12,19 @@
 //
 // Parameters:
 //   D   — Operand width in bits (default 32)
-//   TOP — Architecture selector: "behavioral", "radix4_srt", "restoring", etc. (default "digit_recurrence")
+//   TOP — Architecture selector: "behavioral", "radix4_srt", "restoring", etc.
+//         (default "restoring" - the only two of divide.sv's six named
+//         architectures that are genuine synthesizable RTL are "restoring" and
+//         "non_restoring"; "digit_recurrence", "radix4_srt", "newton_raphson",
+//         and "goldschmidt" are all "correctness-first" stubs that just use the
+//         raw `/`/`%` operators directly rather than implementing the named
+//         algorithm, relying on the synthesis tool's own divider inference.
+//         That silently worked on Quartus (which infers a divider from `/`)
+//         but XST 14.7 cannot synthesize a variable/variable divide operator
+//         at all ("Can not simplify operator DIV") - confirmed while bringing
+//         up ml505_xc5vlx50t, the first XST-targeted board to use this core.
+//         "restoring" produces numerically identical results via an actual
+//         shift-subtract algorithm, portable to any synthesis tool.)
 //   RADIX — Radix for digit_recurrence (default 4, ignored for other TOP values)
 //
 // Ports:
@@ -30,7 +42,7 @@ module fixed_point_divide
     // Parameter(s)                          // Descriptions
     //---------------------------------------//------------------------------------------
     parameter integer D     = 32,            // Data Path width in bits
-    parameter TOP = "digit_recurrence",      // Architecture selector (fastest passing per Quartus sweep)
+    parameter TOP = "restoring",             // Architecture selector (see header - only "restoring"/"non_restoring" are real synthesizable RTL)
     parameter integer RADIX = 4              // Radix for digit_recurrence
 )  (//---------------------------------------//------------------------------------------
     // Inputs                                // Descriptions

@@ -11,7 +11,7 @@
 //
 // Parameters:
 //   D — Input width in bits (default 32).
-//   C — Result width in bits (auto-derived: $clog2(D)).
+//   C — Result width in bits (auto-derived: clog2(D)).
 //
 // Ports:
 //   a [D-1:0] — Input vector
@@ -20,12 +20,13 @@
 // Date:        2025-08-08
 //-----------------------------------------------------------------------------
 `default_nettype wire
+import math_common_pkg::clog2;
 module fixed_point_count_leading_zeros
 #(  //------------------------------------------//---------------------------------------
     // Parameter(s)                             // Descriptions
     //------------------------------------------//---------------------------------------
     parameter int D = 32,                       // Data path width in bits
-    parameter int C = $clog2(D)                 // Result width in bits
+    parameter int C = clog2(D)                 // Result width in bits
 )  (//------------------------------------------//---------------------------------------
     // Input(s)                                 // Descriptions
     //------------------------------------------//---------------------------------------

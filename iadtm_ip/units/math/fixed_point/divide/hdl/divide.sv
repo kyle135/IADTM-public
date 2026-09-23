@@ -217,8 +217,20 @@ module divide
         .o_remainder      ( w_digit_recurrence_r));// [D] Remainder
 
     always_comb begin
+        // The raw `/`/`%` default below is the "behavioral" (TOP unset/unmatched)
+        // reference fallback only - every named architecture below unconditionally
+        // overrides it. XST 14.7 cannot synthesize a variable/variable divide
+        // operator at all ("Can not simplify operator DIV"), so it's guarded out
+        // under synthesis; TOP must be one of the six named architectures (not
+        // "behavioral") when targeting XST, since there is no synthesizable
+        // fallback for an unmatched TOP in that build.
+`ifndef SYNTHESIS
         c_q_unsigned = (w_abs_divisor == 0) ? {D{1'b1}} : (w_abs_dividend / w_abs_divisor);
         c_r_unsigned = (w_abs_divisor == 0) ? w_abs_dividend : (w_abs_dividend % w_abs_divisor);
+`else
+        c_q_unsigned = {D{1'b0}};
+        c_r_unsigned = {D{1'b0}};
+`endif
 
         if (TOP == TOP_RESTORING) begin
             c_q_unsigned = (w_abs_divisor == 0) ? {D{1'b1}} : w_restoring_q;

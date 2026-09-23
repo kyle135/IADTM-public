@@ -539,8 +539,12 @@ module coprocessor_1
     //   pipeline, so this combinational read is consumed in the same cycle by
     //   the WB mux without additional staging.
     //-----------------------------------------------------------------------------------
-    always_comb
-        cp1_rdata = cp1_hi_read ? fpr_hi[cp1_addr] : fpr[cp1_addr];
+    // A continuous assign, not always_comb: XST 14.7's automatic sensitivity-
+    // list inference for `always @(*)` mishandles a memory-array read here
+    // ("Unexpected fpr event in always block sensitivity list"), confirmed
+    // while bringing up ml505_xc5vlx50t. An assign has no sensitivity list
+    // to get wrong and is semantically identical for a pure combinational mux.
+    assign cp1_rdata = cp1_hi_read ? fpr_hi[cp1_addr] : fpr[cp1_addr];
 
     //-----------------------------------------------------------------------------------
     // Combinational Logic — Control-Register Read (CFC1)

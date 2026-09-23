@@ -69,6 +69,7 @@
 //   D — Operand and result width in bits (must be 32 for IEEE 754 SP).
 //---------------------------------------------------------------------------------------
 `default_nettype wire
+import math_common_pkg::clog2;
 module floating_point_add_subtract
 #(  //----------------------------------//---------------------------------------------
     // Parameters                       // Descriptions
@@ -95,9 +96,9 @@ module floating_point_add_subtract
     localparam int EXP_W  = 8;          // Exponent field width
     localparam int MAN_W  = 23;         // Mantissa fraction field width
     localparam int MAN26  = 26;         // Extended mantissa width (1 implicit + 23 + 2 spare)
-    localparam int SHF_S  = 5;          // Shift-amount width for D=26 ($clog2(26)=5)
+    localparam int SHF_S  = 5;          // Shift-amount width for D=26 (clog2(26)=5)
     localparam int EXP9   = 9;          // 9-bit extended exponent
-    localparam int CLZ5   = 5;          // $clog2(26) = 5 — leading-zero count width
+    localparam int CLZ5   = 5;          // clog2(26) = 5 — leading-zero count width
 
     //-----------------------------------------------------------------------------------
     // Field Extraction
@@ -212,7 +213,7 @@ module floating_point_add_subtract
         // Parameters                         // Descriptions
         //------------------------------------//----------------------------------------
         .D              ( MAN26             ), // 26-bit extended mantissa
-        .S              ( SHF_S             )) // 5-bit shift amount ($clog2(26)=5)
+        .S              ( SHF_S             )) // 5-bit shift amount (clog2(26)=5)
     u_align_shift                              //----------------------------------------
     (   //------------------------------------//----------------------------------------
         // Inputs                             // Direction, Size & Descriptions
@@ -270,7 +271,7 @@ module floating_point_add_subtract
         // Parameters                         // Descriptions
         //------------------------------------//----------------------------------------
         .D              ( 32                ), // power-of-2 >= MAN26; CLZ needs 2^n
-        .C              ( CLZ5              )) // 5-bit count ($clog2(32) = 5)
+        .C              ( CLZ5              )) // 5-bit count (clog2(32) = 5)
     u_sum_clz                                  //----------------------------------------
     (   //------------------------------------//----------------------------------------
         // Inputs                             // Direction, Size & Descriptions

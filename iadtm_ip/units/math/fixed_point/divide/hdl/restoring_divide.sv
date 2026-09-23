@@ -16,12 +16,13 @@
 // 10. end for
 //---------------------------------------------------------------------------------------
 `default_nettype none
+import math_common_pkg::clog2;
 module restoring_divide
 #(  //-------------------------------------------//--------------------------------------
     // Parameters                                // Descriptions
     //-------------------------------------------//--------------------------------------
     parameter integer   D   = 32,                // Datapath width in bits
-    parameter integer   S   = $clog2(D)          // Shift amount width
+    parameter integer   S   = clog2(D)          // Shift amount width
 )  (//-------------------------------------------//--------------------------------------
     // Inputs                                    // Descriptions
     //-------------------------------------------//--------------------------------------

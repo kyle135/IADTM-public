@@ -18,7 +18,7 @@
 //
 // Parameters:
 //   D   — Input width in bits (default 32).
-//   S   — Shift amount width ($clog2(D)).
+//   S   — Shift amount width (clog2(D)).
 //   TOP — Modeling technique selector (default "RTL").
 //
 // Ports:
@@ -31,6 +31,7 @@
 // Date:        2025-08-08
 //-----------------------------------------------------------------------------
 `default_nettype wire
+import math_common_pkg::clog2;
 module fixed_point_shift_rotate
 #(  //----------------------------------//-------------------------------------
     // Parameter(s)                     // Descriptions
@@ -39,7 +40,7 @@ module fixed_point_shift_rotate
 `ifdef XILINX_ISE
     parameter int       S = 3,          // NES uses an 8-bit datapath
 `else
-    parameter int       S = $clog2(D),  // Shift amount width in bits
+    parameter int       S = clog2(D),  // Shift amount width in bits
 `endif
     parameter TOP = "RTL"     // Top-level module type (RTL or HVL))  
 )  (//----------------------------------//-------------------------------------

@@ -10,6 +10,7 @@
 
 //---------------------------------------------------------------------------------------
 `default_nettype wire
+import math_common_pkg::clog2;
 module alu_add_subtract
 #(  //--------------------------------------//-------------------------------------------
     // Parameters                           // Descriptions
@@ -17,7 +18,7 @@ module alu_add_subtract
     parameter integer   D = 32,             // Data Path width in bits.
     parameter integer   A = 32,             // Address Bus width in bits.
     parameter integer   R = 32,             // Register Count
-    parameter integer   O = $clog2(R)       // Register Address width in bits
+    parameter integer   O = clog2(R)       // Register Address width in bits
 )  (//--------------------------------------//-------------------------------------------
     // Inputs from Registered Data Sources  // Descriptions
     //--------------------------------------//-------------------------------------------

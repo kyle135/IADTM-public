@@ -15,6 +15,7 @@
 // · BitWiseXOR.sv
 //-----------------------------------------------------------------------------
 `default_nettype wire
+import math_common_pkg::clog2;
 module alu_logical
 #(  //----------------------------------//-------------------------------------
     // Parameters                       // Description(s)
@@ -22,7 +23,7 @@ module alu_logical
     parameter integer   D = 32,         // Data Path width in bits.
     parameter integer   A = 32,         // Address width
     parameter integer   R = 32,         // Register Count
-    parameter integer   O = $clog2(R)   // Register Address width
+    parameter integer   O = clog2(R)   // Register Address width
 )  (//----------------------------------//-------------------------------------
     // Inputs                           // Description(s)
     //----------------------------------//-------------------------------------

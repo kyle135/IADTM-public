@@ -20,7 +20,7 @@
 //
 // Parameters:
 //   D   — Input width in bits (default 32).
-//   S   — Shift amount width ($clog2(D)).
+//   S   — Shift amount width (clog2(D)).
 //   TOP — Modeling technique selector (default "RTL").
 //
 // Ports:
@@ -33,12 +33,13 @@
 // Date:        2025-08-08
 //-----------------------------------------------------------------------------
 `default_nettype wire
+import math_common_pkg::clog2;
 module shift_rotate
 #(  //----------------------------------//-----------------------------------------------
     // Parameter(s)                     // Description(s)
     //----------------------------------//-----------------------------------------------
     parameter int       D = 32,         // Data path width in bits.
-    parameter int       S = $clog2(D),  // Shift amount width in bits
+    parameter int       S = clog2(D),  // Shift amount width in bits
     parameter TOP = "RTL"     // Top-level module type (RTL or HVL)
 )  (//----------------------------------//-----------------------------------------------
     // Inputs                           // Description(s)

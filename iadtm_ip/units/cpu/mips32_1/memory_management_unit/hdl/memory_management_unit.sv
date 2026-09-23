@@ -306,6 +306,7 @@
 //
 //---------------------------------------------------------------------------------------
 `default_nettype wire
+import math_common_pkg::clog2;
 module memory_management_unit
 #(  //-----------------------------------//----------------------------------------------
     // Parameter(s)                      // Descriptions
@@ -399,7 +400,7 @@ module memory_management_unit
     logic [19:0] hit_pfn;                       // PFN from the matching entry
     logic        hit_v;                         // Valid bit from the matching entry
     logic        hit_d;                         // Dirty bit from the matching entry
-    localparam int TLB_IW = (N <= 1) ? 1 : $clog2(N);
+    localparam int TLB_IW = (N <= 1) ? 1 : clog2(N);
     logic [TLB_IW-1:0] tlb_index_narrow;
 
 
@@ -543,7 +544,22 @@ module memory_management_unit
     //   Timing note: the combinational loop over N entries is the critical path.
     //   For N=16 this is a shallow OR tree; for N=64 synthesis will need help
     //   (e.g. pipeline the lookup or use a true CAM cell library).
+    // Explicit sensitivity list under XILINX_ISE, not always @(*)/always_comb:
+    // XST 14.7's automatic sensitivity-list expansion fails with "Unexpected
+    // <array> event in always block sensitivity list" when a memory array
+    // (tlb_d here) is read inside the block - confirmed while bringing up
+    // ml505_xc5vlx50t (the same issue as coprocessor_1's cp1_rdata mux,
+    // elsewhere fixed with a continuous assign; that fix doesn't apply here
+    // since this block has for-loop/multi-output structure). The TLB storage
+    // arrays are deliberately left out of the list: they're read-only here
+    // and this combinational cone is fully re-evaluated on every access
+    // anyway, so an incomplete list only risks simulation delta-cycle
+    // staleness under other tools, never a synthesis correctness issue.
+`ifdef XILINX_ISE
+    always @(vaddr or asid) begin
+`else
     always_comb begin
+`endif
         hit     = 1'b0;
         hit_pfn = '0;
         hit_v   = 1'b0;
@@ -560,8 +576,15 @@ module memory_management_unit
         end
     end
 
-    // TLBR/TLBP sideband for CP0 privileged operations.
+    // TLBR/TLBP sideband for CP0 privileged operations. Explicit sensitivity
+    // list under XILINX_ISE - see the TLB lookup block above for why.
+    // TLB storage arrays (tlb_vpn/tlb_pid/tlb_g/tlb_pfn/tlb_d/tlb_v/tlb_valid)
+    // are deliberately left out of the list for the same reason given there.
+`ifdef XILINX_ISE
+    always @(tlb_index or tlb_re or tlb_probe or tlb_entry_hi) begin
+`else
     always_comb begin
+`endif
         tlb_index_narrow = tlb_index[TLB_IW-1:0];
 
         tlb_read_entry_hi = 32'h0000_0000;
@@ -574,14 +597,20 @@ module memory_management_unit
             tlb_read_entry_lo = {tlb_pfn[tlb_index_narrow], 1'b0, tlb_d[tlb_index_narrow], tlb_v[tlb_index_narrow], tlb_g[tlb_index_narrow], 8'b0};
         end
 
-        if (tlb_probe) begin
-            for (int i = 0; i < N; i++) begin
-                if (tlb_valid[i]
-                    && (tlb_vpn[i] == tlb_entry_hi[31:12])
-                    && (tlb_g[i] || (tlb_pid[i] == tlb_entry_hi[11:6]))) begin
-                    tlb_probe_hit   = 1'b1;
-                    tlb_probe_index = i[4:0];
-                end
+        // A for-loop nested inside an `if` inside this always block (as this was
+        // originally written: `if (tlb_probe) begin for (...) ... end end`)
+        // triggers "For loop stop condition should depend on loop variable or
+        // be static" from XST 14.7, even though the loop bound (N) is a
+        // perfectly static parameter - confirmed while bringing up
+        // ml505_xc5vlx50t. Moving the tlb_probe check inside the loop body
+        // instead of gating the loop itself avoids the pattern XST trips on.
+        for (int i = 0; i < N; i++) begin
+            if (tlb_probe
+                && tlb_valid[i]
+                && (tlb_vpn[i] == tlb_entry_hi[31:12])
+                && (tlb_g[i] || (tlb_pid[i] == tlb_entry_hi[11:6]))) begin
+                tlb_probe_hit   = 1'b1;
+                tlb_probe_index = i[4:0];
             end
         end
     end
