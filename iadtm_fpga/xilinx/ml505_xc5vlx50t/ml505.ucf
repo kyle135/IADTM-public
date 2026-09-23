@@ -314,6 +314,35 @@ NET "sysace_mpd[15]" LOC = J6 | IOSTANDARD = LVCMOS33;
 # instance path (e.g. "pcie_bridge/*") — copy them from the core-generated
 # UCF alongside the instantiated pcie_bridge_wrapper, not from this block.
 
-# Larger board resources not covered above (DVI) are not transcribed here —
-# pull the relevant block from the same source UCF (data/system.ucf, net
-# prefix fpga_0_*) when a design actually uses it.
+# DVI (Chrontel CH7301C transmitter, board location U17)
+# Pin locations from hdl/constraints's community ML505 UCF collection
+# (Monitor.DVI.Output.ucf, Bus.IIC.Monitor.ucf), cross-checked against
+# partgen's real pinout report for xc5vlx50t-ff1136 for bank/IOSTANDARD:
+# bank 18/22 = VCC3V3 (LVCMOS33), bank 15 = VCC1V8 (LVCMOS18). See
+# iadtm_ip/units/display/ch7301c/README.md for how the chip's register
+# sequence and DDR data format were independently sourced (Xilinx's own
+# xps_tft_v2_01_a EDK reference core for this exact chip family).
+NET "dvi_reset_n" LOC = AK6  | IOSTANDARD = LVCMOS33;
+NET "dvi_clk_p"    LOC = AL11 | IOSTANDARD = LVCMOS33 | SLEW = FAST;
+NET "dvi_clk_n"    LOC = AL10 | IOSTANDARD = LVCMOS33 | SLEW = FAST;
+NET "dvi_hsync"    LOC = AM12 | IOSTANDARD = LVCMOS33 | SLEW = FAST;
+NET "dvi_vsync"    LOC = AM11 | IOSTANDARD = LVCMOS33 | SLEW = FAST;
+NET "dvi_de"       LOC = AE8  | IOSTANDARD = LVCMOS33 | SLEW = FAST;
+NET "dvi_data[0]"  LOC = AB8  | IOSTANDARD = LVCMOS33 | SLEW = FAST;
+NET "dvi_data[1]"  LOC = AC8  | IOSTANDARD = LVCMOS33 | SLEW = FAST;
+NET "dvi_data[2]"  LOC = AN12 | IOSTANDARD = LVCMOS33 | SLEW = FAST;
+NET "dvi_data[3]"  LOC = AP12 | IOSTANDARD = LVCMOS33 | SLEW = FAST;
+NET "dvi_data[4]"  LOC = AA9  | IOSTANDARD = LVCMOS33 | SLEW = FAST;
+NET "dvi_data[5]"  LOC = AA8  | IOSTANDARD = LVCMOS33 | SLEW = FAST;
+NET "dvi_data[6]"  LOC = AM13 | IOSTANDARD = LVCMOS33 | SLEW = FAST;
+NET "dvi_data[7]"  LOC = AN13 | IOSTANDARD = LVCMOS33 | SLEW = FAST;
+NET "dvi_data[8]"  LOC = AA10 | IOSTANDARD = LVCMOS33 | SLEW = FAST;
+NET "dvi_data[9]"  LOC = AB10 | IOSTANDARD = LVCMOS33 | SLEW = FAST;
+NET "dvi_data[10]" LOC = AP14 | IOSTANDARD = LVCMOS33 | SLEW = FAST;
+NET "dvi_data[11]" LOC = AN14 | IOSTANDARD = LVCMOS33 | SLEW = FAST;
+NET "dvi_gpio1"    LOC = N30  | IOSTANDARD = LVCMOS18;
+NET "dvi_*" TIG;
+
+# DVI video I2C bus (separate from iic_scl/iic_sda's EEPROM bus)
+NET "dvi_scl" LOC = U27 | IOSTANDARD = LVCMOS18 | PULLUP;
+NET "dvi_sda" LOC = T29 | IOSTANDARD = LVCMOS18 | PULLUP;

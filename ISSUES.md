@@ -67,6 +67,7 @@ resolution in the affected README revision history or the repository changelog.
 | `BUG-007` | Bug | HDMI | Add persistent TMDS running-disparity/DC-balance correction. | [Unit README](iadtm_ip/units/display/hdmi/README.md) |
 | `FEAT-005` | Feature | HDMI | Select the target HDMI revision and supported video modes. | [Unit README](iadtm_ip/units/display/hdmi/README.md) |
 | `VER-011` | Verification | HDMI | Add directed timing, control-token, and encoded-data tests. | [Unit README](iadtm_ip/units/display/hdmi/README.md) |
+| `VER-016` | Verification | DVI | Verify the VIRTEX5/OSERDES2 serializer path against a Xilinx SIMPRIM gate-level simulation or real hardware before trusting it - written from the primitive's functional model with no application note or reference design available to cross-check the MASTER/SLAVE cascade wiring against. | [Unit README](iadtm_ip/units/display/dvi/README.md) |
 | `VER-012` | Verification | Ethernet MAC | Test FCS-enabled TX/RX, CRC errors, frame-size boundaries, inter-packet gap, and sustained AXI-Stream backpressure. | [Unit README](iadtm_ip/units/ethernet/README.md) |
 | `BUG-008` | Bug | ECC memory | Add a safe scrubber CDC scheme or enforce the same-clock requirement structurally when `SCRUB_ENABLE=1`. | [Unit README](iadtm_ip/units/memory/ecc_memory/README.md) |
 | `VER-013` | Verification | Wishbone generic master | Exercise AXI write address and data arrival in W-first and AW-first orders. | [Unit README](iadtm_ip/units/wishbone/wishbone_generic_master/README.md) |
@@ -92,6 +93,7 @@ resolution in the affected README revision history or the repository changelog.
 | `FEAT-017` | Feature | DisplayPort | Implement AUX transactions, DPCD exchange, and sink-driven training feedback. | [Unit README](iadtm_ip/units/display/display_port/README.md) |
 | `HW-012` | Hardware | DisplayPort | Replace pseudo-serial lane outputs with a physical transceiver interface. | [Unit README](iadtm_ip/units/display/display_port/README.md) |
 | `HW-013` | Hardware | HDMI | Replace pseudo-serial output with a vendor/technology-specific 10:1 serializer. | [Unit README](iadtm_ip/units/display/hdmi/README.md) |
+| `FEAT-033` | Feature | DVI | Add a PLL/DCM/MMCM to generate clk_5x (left to board integration today), and integrate dvi_tx into a board's fpga_top.sv (e.g. ml505's Gate 7). No HDCP or data-island (audio/InfoFrame) support - DVI-D video only. | [Unit README](iadtm_ip/units/display/dvi/README.md) |
 | `HW-014` | Hardware | Asynchronous FIFO | Add a vendor place-and-route timing result beyond the current netlist-level baseline. | [Unit README](iadtm_ip/units/fifo/fifo_asynchronous/README.md) |
 | `FEAT-018` | Feature | BRAM-to-FIFO | Add a configurable transfer start address. | [Unit README](iadtm_ip/units/memory/bram_to_fifo/README.md) |
 | `FEAT-019` | Feature | BRAM-to-FIFO | Replace the compile-time transfer length with a run-time length register. | [Unit README](iadtm_ip/units/memory/bram_to_fifo/README.md) |

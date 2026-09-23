@@ -29,6 +29,19 @@
 // UNVERIFIED (written from memory, not the DS080/UG080 datasheet) - see
 // that unit's README before trusting o_dev_detect/o_cf_present/
 // o_rd_pass against real hardware.
+// Gate 7 (DVI): the on-board DVI connector goes through a Chrontel CH7301C
+// transmitter chip (confirmed via UG347 and the community ML505 UCF
+// collection's pin list - 12 parallel data pins, not 4 differential TMDS
+// pairs), driven here by iadtm_ip/units/display/ch7301c's ch7301c_dvi_tx.
+// A DCM_ADV generates the ~25 MHz pixel clock (not exact 640x480 timing's
+// 25.175 MHz - DCM_ADV's CLKFX ratio is integer-only; ~0.7% off is within
+// typical monitor tolerance) from i_clk. An 8-band horizontal color-bar
+// test pattern (r_dvi_red/green/blue, driven from the core's own h_count
+// output) exercises the clock/data lanes per Gate 7's acceptance criterion;
+// there is no real video source yet. See ch7301c_dvi_tx's own unit README
+// for where its register sequence and DDR data format came from (Xilinx's
+// own xps_tft_v2_01_a EDK reference core for this exact chip family, not a
+// third-party guess) and its verification status.
 //
 // CPU integration note: this was the first time mips32_1 was taken through
 // the sv2v -> XST 14.7 flow (its only other integration, on qmtech_ep4cgx150,
@@ -99,7 +112,20 @@ module fpga_top
     output wire         sysace_cen,         // Chip enable, active-low
     output wire         sysace_oen,         // Output enable, active-low
     output wire         sysace_wen,         // Write enable, active-low
-    inout  wire [15:0]  sysace_mpd          // Bidirectional data bus
+    inout  wire [15:0]  sysace_mpd,         // Bidirectional data bus
+    //--------------------------------------//-------------------------------------------
+    // DVI (Chrontel CH7301C)               // Descriptions
+    //--------------------------------------//-------------------------------------------
+    output wire         dvi_reset_n,        // CH7301C hardware reset, active-low
+    output wire         dvi_clk_p,          // Differential pixel clock+
+    output wire         dvi_clk_n,          // Differential pixel clock-
+    output wire [11:0]  dvi_data,           // 12-bit DDR video data bus
+    output wire         dvi_hsync,          // HSync to the chip
+    output wire         dvi_vsync,          // VSync to the chip
+    output wire         dvi_de,             // DataEnable to the chip
+    input  wire         dvi_gpio1,          // CH7301C GPIO1 (hotplug/interrupt; not used yet, sunk)
+    inout  wire         dvi_scl,            // Video I2C clock (separate bus from iic_scl's EEPROM bus)
+    inout  wire         dvi_sda             // Video I2C data
 );
 
     //-----------------------------------------------------------------------------------
@@ -195,6 +221,23 @@ module fpga_top
     wire        w_sysace_busy;              // SYSACE busy
     wire [15:0] w_sysace_mpd_out;           // SYSACE MPD output
     wire        w_sysace_mpd_oe;            // SYSACE MPD output enable
+    // DVI pixel clock generation (100 MHz i_clk -> ~25 MHz clk_pixel via DCM_ADV)
+    wire        w_dcm_clkfb;                // DCM feedback (BUFG'd CLK0)
+    wire        w_dcm_clk0;                 // DCM CLK0 (raw, pre-BUFG)
+    wire        w_dcm_clkfx;                // DCM CLKFX (raw, pre-BUFG)
+    wire        w_dcm_locked;               // DCM locked status
+    wire        w_clk_pixel;                // ~25 MHz pixel clock (BUFG'd CLKFX)
+    // DVI (ch7301c_dvi_tx) signals
+    reg  [2:0]  r_dvi_init_state = 3'd0;    // One-shot I2C-init pulse generator
+    reg         r_dvi_start_init = 1'b0;    // 1-cycle pulse into ch7301c_dvi_tx
+    wire        w_dvi_init_done;            // CH7301C init sequence complete
+    wire        w_dvi_init_bus_err;         // I2C bus error during CH7301C init
+    wire        w_dvi_scl_oen;              // Video I2C SCL drive
+    wire        w_dvi_sda_oen;              // Video I2C SDA drive
+    wire [10:0] w_dvi_h_count;              // DVI timing: horizontal pixel counter
+    wire [10:0] w_dvi_v_count;              // DVI timing: vertical line counter (unused)
+    wire        w_dvi_active_video;         // DVI timing: active display area (unused directly)
+    reg  [5:0]  r_dvi_red, r_dvi_green, r_dvi_blue; // Test-pattern generator output
     // SYSACE BIST results                  //-------------------------------------------
     wire        w_sysace_done;              // SYSACE BIST done
     wire [15:0] w_sysace_ver;               // SYSACE BIST version
@@ -253,11 +296,18 @@ module fpga_top
     assign led[2]   = w_sysace_cf_present;
     assign led[1:0] = sw[1:0] ^ {2{w_btn_clean[0]}};
 
+    // DVI: reset released together with the board reset; open-drain I2C bus
+    // (same idiom as apb_i2c's io_scl/io_sda tri-stating).
+    assign dvi_reset_n = w_rst_n;
+    assign dvi_scl      = w_dvi_scl_oen ? 1'bz : 1'b0;
+    assign dvi_sda      = w_dvi_sda_oen ? 1'bz : 1'b0;
+
     wire w_unused = &{1'b0, w_apb_pslverr, sw[6:2],
                       w_btn_clean[4:1], sram_zbt_clk_fb, w_sram_bist_done,
                       w_sysace_done, w_sysace_ver, w_sysace_rd_pass,
                       sysace_mpirq, w_cpu_i_HPROT, w_cpu_d_HPROT,
-                      w_cpu_i_HWDATA};
+                      w_cpu_i_HWDATA, dvi_gpio1, w_dvi_init_bus_err,
+                      w_dvi_v_count, w_dvi_active_video};
 
     //-----------------------------------------------------------------------------------
     // Sequential logic
@@ -273,6 +323,63 @@ module fpga_top
     always @(posedge i_clk or negedge w_rst_n) begin
         if (!w_rst_n) r_sysace_clk_div <= 2'b00;
         else          r_sysace_clk_div <= r_sysace_clk_div + 2'b01;
+    end
+
+    // DVI CH7301C init: one-shot start pulse once the pixel-clock DCM locks
+    // (matching the chip's own requirement to be configured before it
+    // produces any usable output - see ch7301c_init's README). Holds in a
+    // wait state indefinitely if the DCM never locks, which is the correct,
+    // safe behavior (never issue I2C traffic against a clock that isn't
+    // running/stable yet).
+    localparam [2:0] DVI_INIT_WAIT_LOCK = 3'd0,
+                      DVI_INIT_PULSE    = 3'd1,
+                      DVI_INIT_DONE     = 3'd2;
+    always @(posedge w_clk_pixel or negedge w_rst_n) begin
+        if (!w_rst_n) begin
+            r_dvi_init_state <= DVI_INIT_WAIT_LOCK;
+            r_dvi_start_init <= 1'b0;
+        end
+        else begin
+            r_dvi_start_init <= 1'b0;
+            case (r_dvi_init_state)
+                DVI_INIT_WAIT_LOCK: begin
+                    if (w_dcm_locked) begin
+                        r_dvi_start_init <= 1'b1;
+                        r_dvi_init_state <= DVI_INIT_PULSE;
+                    end
+                end
+                DVI_INIT_PULSE: begin
+                    r_dvi_init_state <= DVI_INIT_DONE;
+                end
+                default: ; // DVI_INIT_DONE: park here
+            endcase
+        end
+    end
+
+    // DVI test-pattern generator: 8 horizontal color bars, banded on
+    // w_dvi_h_count's upper bits (a bring-up pattern for Gate 7's stated
+    // goal of "a known test pattern with verified clock and data lanes",
+    // not an exact-timing color-bar spec). Blanking during non-active video
+    // is handled inside ch7301c_video_if (see its README), so this doesn't
+    // need to gate on active_video itself.
+    always @(posedge w_clk_pixel or negedge w_rst_n) begin
+        if (!w_rst_n) begin
+            r_dvi_red   <= 6'h00;
+            r_dvi_green <= 6'h00;
+            r_dvi_blue  <= 6'h00;
+        end
+        else begin
+            case (w_dvi_h_count[8:6])
+                3'd0: {r_dvi_red, r_dvi_green, r_dvi_blue} <= {6'h3F, 6'h3F, 6'h3F}; // white
+                3'd1: {r_dvi_red, r_dvi_green, r_dvi_blue} <= {6'h3F, 6'h3F, 6'h00}; // yellow
+                3'd2: {r_dvi_red, r_dvi_green, r_dvi_blue} <= {6'h00, 6'h3F, 6'h3F}; // cyan
+                3'd3: {r_dvi_red, r_dvi_green, r_dvi_blue} <= {6'h00, 6'h3F, 6'h00}; // green
+                3'd4: {r_dvi_red, r_dvi_green, r_dvi_blue} <= {6'h3F, 6'h00, 6'h3F}; // magenta
+                3'd5: {r_dvi_red, r_dvi_green, r_dvi_blue} <= {6'h3F, 6'h00, 6'h00}; // red
+                3'd6: {r_dvi_red, r_dvi_green, r_dvi_blue} <= {6'h00, 6'h00, 6'h3F}; // blue
+                default: {r_dvi_red, r_dvi_green, r_dvi_blue} <= {6'h00, 6'h00, 6'h00}; // black
+            endcase
+        end
     end
 
     //-----------------------------------------------------------------------------------
@@ -593,6 +700,107 @@ module fpga_top
         .o_cf_present        ( w_sysace_cf_present ), // [ 1] SYSACE BIST CF present signal
         .o_read_pass         ( w_sysace_rd_pass ), // [ 1] SYSACE BIST read pass signal
         .o_fail              ( w_sysace_fail    )); // [ 1] SYSACE BIST fail signal
+
+    // DVI pixel clock: 100 MHz i_clk -> ~25 MHz (CLKFX_MULTIPLY=2,
+    // CLKFX_DIVIDE=8) via DCM_ADV. Not an exact 25.175 MHz (640x480's
+    // nominal rate) - DCM_ADV's CLKFX ratio is an integer M/D pair and
+    // 25.175 MHz has no small-integer ratio to 100 MHz; ~0.7% off is within
+    // what DVI monitors commonly tolerate for a Gate 7 bring-up pattern.
+    // i_clk feeds CLKIN directly (no separate IBUFG instantiated here) -
+    // ml505.xst's "Add IO Buffers: YES" already inserts the input buffer on
+    // the top-level i_clk port, which is what every other use of i_clk in
+    // this design already relies on (confirmed meeting timing via `make
+    // bit`); adding a second, explicit IBUFG here would double-buffer it.
+    DCM_ADV
+    #(  //-----------------------------------------//------------------------------------
+        // Parameters                              // Descriptions
+        //-----------------------------------------//------------------------------------
+        .CLKFX_MULTIPLY      ( 2                ), // 100 MHz * 2 / 8 = 25 MHz
+        .CLKFX_DIVIDE        ( 8                ), //
+        .CLKIN_PERIOD        ( 10.0             )) // 100 MHz input period, ns
+    u_dvi_dcm                                      //------------------------------------
+    (   //-----------------------------------------//------------------------------------
+        // Clocks                                  // Size & Descriptions
+        //-----------------------------------------//------------------------------------
+        .CLKIN               ( i_clk            ), // [ 1] 100 MHz board clock
+        .CLKFB               ( w_dcm_clkfb      ), // [ 1] Feedback (BUFG'd CLK0)
+        .CLK0                ( w_dcm_clk0       ), // [ 1] 100 MHz output (feeds CLKFB via BUFG)
+        .CLKFX                ( w_dcm_clkfx      ), // [ 1] ~25 MHz output (feeds clk_pixel via BUFG)
+        .RST                 ( ~i_rst_n         ), // [ 1] Reset (active-high; raw button, not w_rst_n - avoids a reset/clock ordering loop)
+        .LOCKED               ( w_dcm_locked     ), // [ 1] Locked status
+        //-----------------------------------------//------------------------------------
+        // Unused outputs                          // Size & Descriptions
+        //-----------------------------------------//------------------------------------
+        .CLK180              (                  ),
+        .CLK270              (                  ),
+        .CLK2X               (                  ),
+        .CLK2X180            (                  ),
+        .CLK90               (                  ),
+        .CLKDV               (                  ),
+        .CLKFX180            (                  ),
+        .DO                  (                  ),
+        .DRDY                (                  ),
+        .PSDONE              (                  ),
+        //-----------------------------------------//------------------------------------
+        // Unused inputs (dynamic reconfig / phase-shift - tied off)       //
+        //-----------------------------------------//------------------------------------
+        .DADDR               ( 7'b0             ),
+        .DCLK                ( 1'b0             ),
+        .DEN                  ( 1'b0             ),
+        .DI                  ( 16'b0            ),
+        .DWE                  ( 1'b0             ),
+        .PSCLK                ( 1'b0             ),
+        .PSEN                 ( 1'b0             ),
+        .PSINCDEC             ( 1'b0             ));
+
+    BUFG u_dvi_clkfb_bufg (.I(w_dcm_clk0), .O(w_dcm_clkfb));
+    BUFG u_dvi_clkpixel_bufg (.I(w_dcm_clkfx), .O(w_clk_pixel));
+
+    ch7301c_dvi_tx
+    #(  //-----------------------------------------//------------------------------------
+        // Parameters                              // Descriptions
+        //-----------------------------------------//------------------------------------
+        .TECHNOLOGY          ( "VIRTEX5"        )) // Real ODDR primitives - this is real Virtex-5 silicon
+    u_dvi_tx                                       //------------------------------------
+    (   //-----------------------------------------//------------------------------------
+        // Global Signals                          // Size & Descriptions
+        //-----------------------------------------//------------------------------------
+        .clk_pixel           ( w_clk_pixel      ), // [ 1] ~25 MHz pixel clock
+        .rst_n               ( w_rst_n & w_dcm_locked ), // [ 1] Held in reset until the DCM locks
+        //-----------------------------------------//------------------------------------
+        // Pixel input                             // Size & Descriptions
+        //-----------------------------------------//------------------------------------
+        .red_i               ( r_dvi_red        ), // [ 6] Red channel (test pattern)
+        .green_i             ( r_dvi_green      ), // [ 6] Green channel (test pattern)
+        .blue_i              ( r_dvi_blue       ), // [ 6] Blue channel (test pattern)
+        //-----------------------------------------//------------------------------------
+        // I2C init control                        // Size & Descriptions
+        //-----------------------------------------//------------------------------------
+        .i_start_init        ( r_dvi_start_init ), // [ 1] Run the CH7301C power-up sequence once
+        .o_init_done         ( w_dvi_init_done  ), // [ 1] CH7301C configured and ready
+        .o_init_bus_err      ( w_dvi_init_bus_err ), // [ 1] I2C bus error during init
+        //-----------------------------------------//------------------------------------
+        // CH7301C parallel interface              // Size & Descriptions
+        //-----------------------------------------//------------------------------------
+        .dvi_clk_p           ( dvi_clk_p        ), // [ 1] Differential pixel clock+
+        .dvi_clk_n           ( dvi_clk_n        ), // [ 1] Differential pixel clock-
+        .dvi_data            ( dvi_data         ), // [12] DDR video data bus
+        .dvi_hsync           ( dvi_hsync        ), // [ 1] HSync to the chip
+        .dvi_vsync           ( dvi_vsync        ), // [ 1] VSync to the chip
+        .dvi_de              ( dvi_de           ), // [ 1] DataEnable to the chip
+        //-----------------------------------------//------------------------------------
+        // Timing (drives the test-pattern generator above)                //
+        //-----------------------------------------//------------------------------------
+        .h_count             ( w_dvi_h_count    ), // [11] Horizontal pixel counter
+        .v_count             ( w_dvi_v_count    ), // [11] Vertical line counter (unused)
+        .active_video        ( w_dvi_active_video ), // [ 1] Active display area (unused directly)
+        //-----------------------------------------//------------------------------------
+        // CH7301C I2C control bus                 // Size & Descriptions
+        //-----------------------------------------//------------------------------------
+        .dvi_scl_oen         ( w_dvi_scl_oen    ), // [ 1] SCL drive
+        .dvi_scl_in          ( dvi_scl          ), // [ 1] SCL bus value
+        .dvi_sda_oen         ( w_dvi_sda_oen    ), // [ 1] SDA drive
+        .dvi_sda_in          ( dvi_sda          ));// [ 1] SDA bus value
 
 endmodule : fpga_top
 `default_nettype wire

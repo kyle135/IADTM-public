@@ -207,8 +207,41 @@ convention for not-yet-wired resources).
       checked against a real interactive MIG run or the actual generated
       RTL/UCF is reviewed line-by-line.
 - [ ] **Gate 7 - DVI video:** Add the ML505 DVI constraints, implement video
-      timing, TMDS encoding, and Virtex-5 serialization, then display a known
+      timing and drive the on-board DVI transmitter, then display a known
       test pattern with verified clock and data lanes.
+      **ML505's on-board DVI connector is driven by a Chrontel CH7301C DVI
+      transmitter chip over a 12-bit DDR RGB666 parallel bus plus I2C
+      (register configuration, not raw TMDS from the FPGA)** - confirmed via
+      Xilinx's own `xps_tft_v2_01_a` EDK reference core, so the
+      general-purpose raw-TMDS `iadtm_ip/units/display/dvi` unit built
+      earlier does not apply to this board; see
+      `iadtm_ip/units/display/ch7301c`'s README for that distinction and the
+      new `ch7301c` driver (I2C init sequencer + RGB666/DDR video interface,
+      both simulation-verified) built for it instead.
+      RTL present: `ch7301c_dvi_tx` (video timing via `display/vga`'s
+      `vga_syn_counters` + `ch7301c_video_if` + `ch7301c_init`) is
+      instantiated in `hdl/fpga_top.sv` with `TECHNOLOGY="VIRTEX5"` (real
+      `ODDR` primitives for the DDR data/clock lanes, manually unrolled -
+      XST 14.7 rejects a genvar generate-for with an indexed part-select
+      here, the same issue hit and fixed the same way in
+      `count_leading_ones`/`zeros` during the CPU integration). Pixel clock
+      is generated on-chip via a `DCM_ADV` (`CLKFX_MULTIPLY`/`CLKFX_DIVIDE`
+      from the 100 MHz board oscillator) plus `BUFG` feedback. An 8-band
+      color-bar test pattern generator drives `red_i`/`green_i`/`blue_i`
+      from `h_count`, and the CH7301C's one-shot I2C power-up register
+      sequence (5 writes, from Xilinx's own `iic_init.v`) runs automatically
+      after reset. UCF pin constraints (12 data + `clk_p`/`clk_n` +
+      `hsync`/`vsync`/`de`/`reset_n` at `LVCMOS33`; I2C `scl`/`sda` at
+      `LVCMOS18` with `PULLUP`) are sourced from the
+      [hdl/constraints ML505 board directory](https://github.com/hdl/constraints/tree/main/board/ML505)
+      and `partgen`'s per-pin bank data, not guessed.
+      `make bit` completes cleanly with Gate 7 integrated (0 XST errors, 0
+      NGDBUILD/MAP/PAR errors, PAR Timing Score 0 - all constraints met,
+      including the DCM_ADV pixel-clock domain; reproduced across two
+      independent clean `make clean && make bit` runs). Gate stays open
+      pending `make program` and hardware bring-up (verifying the color bars
+      actually appear on a real DVI monitor, and that the CH7301C I2C init
+      completes without a bus error on real silicon).
 - [ ] **Gate 8 - PCI Express:** Integrate the Virtex-5 PCIe endpoint, verify
       link training and enumeration by a host, and demonstrate BAR access plus
       a controlled FPGA-to-host or host-to-FPGA data path.
