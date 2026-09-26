@@ -195,13 +195,14 @@ module mot_68000
     logic [31:0] w_pc_wdat;                    // Next PC load value
     logic        w_pc_write;                    // Fetch or stack-completion PC write
     logic        w_stack_start;                 // One-cycle stack operation request
-    logic [ 1:0] w_stack_op;                   // 00=call, 01=RTS, 10=RTR
+    logic [ 1:0] w_stack_op;                   // 00=call, 01=RTS, 10=RTR/RTE, 11=EXCEPTION
     logic        w_stack_busy;
     logic        w_stack_done;
     logic        w_stack_err;
     logic [31:0] w_stack_sp;
     logic [31:0] w_stack_pc;
     logic [ 7:0] w_stack_ccr;
+    logic [15:0] w_stack_sr;
     logic        w_stack_req;
     logic        w_stack_wr;
     logic [23:0] w_stack_adr;
@@ -218,6 +219,9 @@ module mot_68000
     logic [15:0] w_bus_drive_dat;
     logic        w_stack_restore_ccr;
     logic        r_stack_is_rtr;
+    logic        w_stack_restore_sr;
+    logic        r_stack_is_rte;
+    logic        w_exec_rte;                    // Retire RTE at a fetch boundary
     // Exception entry (Gate 8)
     logic        w_exc_trigger;                 // Retire hit a trapping condition
     logic [ 7:0] w_exc_vector;                  // Vector-table index for this trap
@@ -462,11 +466,15 @@ module mot_68000
     always_ff @(posedge i_clk or negedge i_rst_n) begin : STACK_OP
         if (!i_rst_n) begin
             r_stack_is_rtr <= 1'b0;
+            r_stack_is_rte <= 1'b0;
         end else begin
-            if (w_stack_start)
+            if (w_stack_start) begin
                 r_stack_is_rtr <= w_exec_rtr;
-            else if (w_stack_done)
+                r_stack_is_rte <= w_exec_rte;
+            end else if (w_stack_done) begin
                 r_stack_is_rtr <= 1'b0;
+                r_stack_is_rte <= 1'b0;
+            end
         end
     end : STACK_OP
 
@@ -542,11 +550,18 @@ module mot_68000
                              !w_ea_illegal && !w_stack_busy && !w_ea_adr[0];
     assign w_exec_rts      = r_retire && w_dec_is_rts && !w_stack_busy;
     assign w_exec_rtr      = r_retire && w_dec_is_rtr && !w_stack_busy;
+    // RTE is privileged (see w_exc_priv above); outside supervisor mode it traps
+    // instead. At the stack_unit level RTE reuses OP_RTR unchanged (identical
+    // word-then-long-PC pull) -- only which output the top level reads differs
+    // (w_stack_sr, the full pulled word, instead of w_stack_ccr's low byte).
+    assign w_exec_rte      = r_retire && w_dec_is_rte && w_sr_s && !w_stack_busy;
     assign w_stack_start   = w_exec_bsr || w_exec_jsr || w_exec_rts || w_exec_rtr ||
-                             w_exc_trigger;
-    assign w_stack_op      = w_exc_trigger ? 2'b11
-                            : (w_exec_rts) ? 2'b01 : (w_exec_rtr) ? 2'b10 : 2'b00;
+                             w_exec_rte || w_exc_trigger;
+    assign w_stack_op      = w_exc_trigger        ? 2'b11
+                            : (w_exec_rts)        ? 2'b01
+                            : (w_exec_rtr || w_exec_rte) ? 2'b10 : 2'b00;
     assign w_stack_restore_ccr = w_stack_done && r_stack_is_rtr;
+    assign w_stack_restore_sr  = w_stack_done && r_stack_is_rte;
     assign w_exec_jmp      = r_retire && w_dec_is_jmp &&
                              w_ea_is_memory && !w_ea_predec && !w_ea_postinc && !w_ea_illegal &&
                              !w_ea_adr[0];
@@ -937,7 +952,7 @@ module mot_68000
     // its header for the full derivation). Every other trap type this gate still
     // needs (CHK, and the prioritized interrupt system) reuses this same mechanism
     // and is follow-on work, not yet wired here.
-    assign w_exc_priv     = !w_sr_s && (w_dec_is_move_to_sr || w_dec_is_move_usp);
+    assign w_exc_priv     = !w_sr_s && (w_dec_is_move_to_sr || w_dec_is_move_usp || w_dec_is_rte);
     assign w_exc_addr_err = (w_dec_is_jmp && w_ea_is_memory && !w_ea_predec && !w_ea_postinc &&
                              !w_ea_illegal && w_ea_adr[0]) ||
                             (w_dec_is_jsr && w_ea_is_memory && !w_ea_predec && !w_ea_postinc &&
@@ -959,9 +974,11 @@ module mot_68000
                           : (w_dec_line == 4'hA) ? 8'd10
                           : (w_dec_line == 4'hF) ? 8'd11 : 8'd4;
 
-    assign w_sr_load  = w_exec_move_to_sr || w_exc_trigger;
-    assign w_sr_wdat = w_exc_trigger ? {1'b0, w_sr[14], 1'b1, w_sr[12:0]}
-                                       : w_sel_d_ea[15:0];
+    // RTE restores the whole SR exactly as pushed (no forcing, unlike entry).
+    assign w_sr_load  = w_exec_move_to_sr || w_exc_trigger || w_stack_restore_sr;
+    assign w_sr_wdat = w_exc_trigger        ? {1'b0, w_sr[14], 1'b1, w_sr[12:0]}
+                     : w_stack_restore_sr   ? w_stack_sr
+                                             : w_sel_d_ea[15:0];
 
     // TODO: replace these skeleton tie-offs once the datapath and control sub-modules
     //       drive the external bus. The values below hold the interface in its safe
@@ -1116,7 +1133,8 @@ module mot_68000
         .o_err             ( w_stack_err         ),
         .o_sp                ( w_stack_sp            ),
         .o_pc                ( w_stack_pc            ),
-        .o_ccr               ( w_stack_ccr            ));
+        .o_ccr               ( w_stack_ccr            ),
+        .o_sr                ( w_stack_sr             ));
 
     mot_68000_register_file
     #(  //----------------------------------------------//-------------------------------

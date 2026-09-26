@@ -5,10 +5,13 @@
 //  File:        mot_68000_stack_unit.sv
 //  Module:      mot_68000_stack_unit
 //  Description:
-//      Sequencer for the word bus transfers used by BSR/JSR, RTS, RTR, and (Gate 8)
+//      Sequencer for the word bus transfers used by BSR/JSR, RTS, RTR, RTE, and (Gate 8)
 //      exception entry. Calls push the return PC high word followed by the low word at
-//      SP-4 and SP-2. RTS pulls a long PC; RTR pulls CCR first and then a long PC.
-//      EXCEPTION pushes the short-format 6-byte stack frame (SR at SP-6, PC high word at
+//      SP-4 and SP-2. RTS pulls a long PC; RTR and RTE both pull a word (CCR/SR) then a
+//      long PC through the identical OP_RTR sequencing -- the only difference is which
+//      output the caller reads: o_ccr (low byte only, for RTR) or the new o_sr (the full
+//      pulled word, for RTE's whole-SR restore). EXCEPTION pushes the short-format
+//      6-byte stack frame (SR at SP-6, PC high word at
 //      SP-4, PC low word at SP-2 -- the same word layout RTR already reads back, just
 //      writing the full SR instead of reading only its low byte), then reads the
 //      2-word vector-table entry at i_exc_vector*4 and returns it via o_pc, mirroring
@@ -29,7 +32,7 @@ module mot_68000_stack_unit
     // Operation request                         // Descriptions
     //------------------------------------------//---------------------------------------
     input  wire        i_start,                  // One-cycle operation request
-    input  wire [ 1:0] i_op,                     // 00=BSR/JSR push, 01=RTS, 10=RTR, 11=EXCEPTION
+    input  wire [ 1:0] i_op,                     // 00=BSR/JSR push, 01=RTS, 10=RTR/RTE, 11=EXCEPTION
     input  wire [31:0] i_sp,                     // Current SP (SSP for EXCEPTION)
     input  wire [31:0] i_return_pc,              // PC to push for a call, or the saved PC for EXCEPTION
     input  wire [31:0] i_target_pc,               // Destination PC for a call
@@ -53,13 +56,14 @@ module mot_68000_stack_unit
     output logic        o_done,                  // One-cycle successful completion
     output logic        o_err,                 // One-cycle bus-error completion
     output logic [31:0] o_sp,                    // Resulting stack pointer
-    output logic [31:0] o_pc,                    // PC pulled by RTS/RTR
-    output logic [ 7:0] o_ccr                    // CCR pulled by RTR
+    output logic [31:0] o_pc,                    // PC pulled by RTS/RTR/RTE
+    output logic [ 7:0] o_ccr,                   // CCR pulled by RTR (low byte of the pulled word)
+    output logic [15:0] o_sr                     // Full word pulled by RTR/RTE (RTE's whole-SR restore)
 );
 
     localparam logic [1:0] OP_CALL      = 2'b00;
     localparam logic [1:0] OP_RTS       = 2'b01;
-    localparam logic [1:0] OP_RTR       = 2'b10;
+    localparam logic [1:0] OP_RTR       = 2'b10; // Also used for RTE (see file header)
     localparam logic [1:0] OP_EXCEPTION = 2'b11;
 
     typedef enum logic [4:0] {IDLE, CALL_HI_REQ, CALL_HI_WAIT, CALL_LO_REQ,
@@ -166,6 +170,7 @@ module mot_68000_stack_unit
             o_err      <= 1'b0;
             o_pc         <= 32'd0;
             o_ccr        <= 8'd0;
+            o_sr         <= 16'd0;
         end else begin
             o_done  <= 1'b0;
             o_err <= 1'b0;
@@ -217,6 +222,7 @@ module mot_68000_stack_unit
                     else begin
                         if (r_op == OP_RTR) begin
                             o_ccr <= r_ccr_word[7:0];
+                            o_sr  <= r_ccr_word;
                             o_pc  <= {r_first_word, i_bus_rdat};
                             r_sp  <= r_sp + 32'd6;
                         end else begin

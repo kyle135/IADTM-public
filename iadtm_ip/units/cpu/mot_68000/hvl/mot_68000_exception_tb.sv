@@ -1,18 +1,20 @@
 `timescale 1ns/1ps
 `default_nettype none
-// Real bus-backed integration regression for Gate 8's exception-entry mechanism, driven
-// entirely by the CPU's own autonomous fetch/retire pipeline reading a single unified
-// word-addressed memory image (same convention as mot_68000_gate7_tb.sv). Verifies the
-// top-level's vector-select glue (mot_68000.sv's w_exc_vector mux), not just the
-// mot_68000_stack_unit.sv EXCEPTION op itself (already directly unit-tested by
-// mot_68000_stack_tb.sv): a real Line-A opcode ($A0xx) must trap through vector 10, a real
-// Line-F opcode ($F0xx) through vector 11, a privileged MOVE USP attempted outside
-// supervisor state through vector 8, a JMP to an odd (LSB=1) target through vector 3
-// (address error), and a JMP to a real but unmapped/"poisoned" address through vector 2
-// (bus error, via a real address-decoded /BERR, not a forced signal) -- each pushing the
-// correct short-format frame and loading PC from the correct vector-table entry. As with
-// mot_68000_gate7_tb.sv, only non-PC state (SSP, and -- ahead of Gate 9's still-unwired
-// RTE -- SR's S bit for the privilege-violation phase) is ever poked directly.
+// Real bus-backed integration regression for Gate 8's exception-entry (and, for RTE,
+// return) mechanism, driven entirely by the CPU's own autonomous fetch/retire pipeline
+// reading a single unified word-addressed memory image (same convention as
+// mot_68000_gate7_tb.sv). Verifies the top-level's vector-select glue (mot_68000.sv's
+// w_exc_vector mux), not just the mot_68000_stack_unit.sv EXCEPTION/RTR ops themselves
+// (already directly unit-tested by mot_68000_stack_tb.sv): a real Line-A opcode ($A0xx)
+// must trap through vector 10, a real Line-F opcode ($F0xx) through vector 11, a
+// privileged MOVE USP attempted outside supervisor state through vector 8, a JMP to an
+// odd (LSB=1) target through vector 3 (address error), a JMP to a real but unmapped/
+// "poisoned" address through vector 2 (bus error, via a real address-decoded /BERR, not
+// a forced signal), and a TRAP through vector 37 whose handler's real RTE pulls the
+// pushed SR+PC back and returns exactly to the instruction after the trap -- each entry
+// pushing the correct short-format frame and loading PC from the correct vector-table
+// entry. As with mot_68000_gate7_tb.sv, only non-PC state (SSP, and SR's S bit for the
+// privilege-violation phase) is ever poked directly.
 module mot_68000_exception_tb;
     logic clk;
     logic rst_n;
@@ -54,7 +56,10 @@ module mot_68000_exception_tb;
     localparam logic [31:0] VECTOR7_ADR      = 32'd7  * 4;
     localparam logic [31:0] VECTOR3_ADR      = 32'd3  * 4;
     localparam logic [31:0] VECTOR2_ADR      = 32'd2  * 4;
+    localparam logic [31:0] VECTOR37_TARGET  = 32'h0000A000; // TRAP #5's vector-37 handler (RTE test)
+    localparam logic [31:0] VECTOR37_ADR     = 32'd37 * 4;
     logic [31:0] addr_err_saved_pc;                // Address after the trapping JMP opcode
+    logic [31:0] rte_saved_pc;                     // Address after the trapping TRAP #5 opcode
 
     assign halt_n = 1'bz;
     assign dtack_n = as_n;
@@ -161,12 +166,22 @@ module mot_68000_exception_tb;
 
         mem[VECTOR2_TARGET[15:1]]        = 16'h4E71; // NOP: confirms fall-through
 
+        // At vector 2's fall-through NOP+2: TRAP #5 traps through vector 37, whose
+        // handler is a real RTE -- pulling the pushed SR+PC back off exactly as
+        // EXCEPTION entry pushed them, completing the round trip Gate 8's entry-only
+        // mechanism has been missing until now.
+        mem[VECTOR2_TARGET[15:1]+1]      = 16'h4E45; // TRAP #5
+        mem[VECTOR2_TARGET[15:1]+2]      = 16'h4E71; // NOP: confirms RTE's restored landing
+        mem[VECTOR37_TARGET[15:1]]       = 16'h4E73; // RTE
+
         // Vector table: vector 2 -> VECTOR2_TARGET, vector 3 -> VECTOR3_TARGET,
         // vector 7 -> VECTOR7_TARGET, vector 8 -> VECTOR8_TARGET,
         // vector 10 -> VECTOR10_TARGET, vector 11 -> VECTOR11_TARGET,
-        // vector 35 -> VECTOR35_TARGET.
+        // vector 35 -> VECTOR35_TARGET, vector 37 -> VECTOR37_TARGET.
         mem[VECTOR2_ADR[15:1]]      = VECTOR2_TARGET[31:16];
         mem[VECTOR2_ADR[15:1]+1]    = VECTOR2_TARGET[15:0];
+        mem[VECTOR37_ADR[15:1]]     = VECTOR37_TARGET[31:16];
+        mem[VECTOR37_ADR[15:1]+1]   = VECTOR37_TARGET[15:0];
         mem[VECTOR3_ADR[15:1]]      = VECTOR3_TARGET[31:16];
         mem[VECTOR3_ADR[15:1]+1]    = VECTOR3_TARGET[15:0];
         mem[VECTOR7_ADR[15:1]]      = VECTOR7_TARGET[31:16];
@@ -296,7 +311,23 @@ module mot_68000_exception_tb;
 
         wait_pc(VECTOR2_TARGET + 32'd2); // NOP retired without a further trap
 
-        $display("[mot_68000_exception_tb] PASS: Line-A/vector-10, Line-F/vector-11, privilege-violation/vector-8, TRAP/vector-35, TRAPV/vector-7, address-error/vector-3, and bus-error/vector-2 exception entry, top-level vector-select glue verified");
+        // --- TRAP #5 traps through vector 37; RTE there pulls the pushed SR+PC ----
+        // --- back and returns exactly to the instruction after the trap ----------
+        dut.u_register_file.o_ssp = STACK_BASE;
+        wait_pc(VECTOR37_TARGET);
+        if (dut.u_register_file.o_ssp !== STACK_BASE - 32'd6)
+            $fatal(1, "TRAP #5 stack pointer mismatch: %h", dut.u_register_file.o_ssp);
+
+        rte_saved_pc = VECTOR2_TARGET + 32'd4; // address after the trapping TRAP #5
+        wait_pc(rte_saved_pc);
+        if (dut.u_register_file.o_ssp !== STACK_BASE)
+            $fatal(1, "RTE did not restore SP: %h", dut.u_register_file.o_ssp);
+        if (dut.u_status_register.o_sr !== 16'h2700)
+            $fatal(1, "RTE did not restore SR: %h", dut.u_status_register.o_sr);
+
+        wait_pc(rte_saved_pc + 32'd2); // NOP retired without a further trap
+
+        $display("[mot_68000_exception_tb] PASS: Line-A/vector-10, Line-F/vector-11, privilege-violation/vector-8, TRAP/vector-35, TRAPV/vector-7, address-error/vector-3, bus-error/vector-2, and TRAP+RTE/vector-37 exception entry+return, top-level vector-select glue verified");
         $finish;
     end
 endmodule : mot_68000_exception_tb

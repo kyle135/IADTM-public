@@ -15,6 +15,7 @@ module mot_68000_stack_tb;
     logic [31:0] stack_sp;
     logic [31:0] stack_pc;
     logic [7:0]  stack_ccr;
+    logic [15:0] stack_sr;
     logic        bus_req;
     logic        bus_write;
     logic [23:0] bus_adr;
@@ -77,7 +78,8 @@ module mot_68000_stack_tb;
         .o_err      ( stack_error),
         .o_sp         ( stack_sp   ),
         .o_pc         ( stack_pc   ),
-        .o_ccr        ( stack_ccr  )
+        .o_ccr        ( stack_ccr  ),
+        .o_sr         ( stack_sr   )
     );
 
     mot_68000_bus_cycle_unit bus (
@@ -163,6 +165,11 @@ module mot_68000_stack_tb;
         if (stack_error || stack_ccr !== 8'h1F || stack_pc !== 32'h9ABCDEF0 ||
             stack_sp !== 32'h00000106)
             $fatal(1, "RTR result mismatch: error=%b CCR=%h PC=%h SP=%h", stack_error, stack_ccr, stack_pc, stack_sp);
+        // o_sr exposes the same pulled word in full (not just its low byte) -- this
+        // is the exact mechanism RTE reuses (OP_RTR is shared by both at this level;
+        // only the top level's choice of which output to read differs).
+        if (stack_sr !== 16'h001F)
+            $fatal(1, "RTR/RTE shared pull mismatch: full word=%h", stack_sr);
 
         // EXCEPTION: push the short-format frame (SR at SP-6, PC hi at SP-4, PC lo at
         // SP-2), then read the 2-word vector-table entry at i_exc_vector*4 and return
