@@ -1,12 +1,16 @@
 SHELL                   := /bin/bash
 THIS_MAKEFILE           := $(word $(words $(MAKEFILE_LIST)),$(MAKEFILE_LIST))
 THIS_MAKEFILE_DIRECTORY := $(dir $(THIS_MAKEFILE))
-IADTM_IP_DIRECTORY      := $(abspath $(THIS_MAKEFILE_DIRECTORY)/../../..)
+# Board-local unit (drives ml505's Chrontel CH7301C chip, not reusable IP) -
+# IADTM_IP_DIRECTORY still points at the real shared iadtm_ip/ root, needed
+# for tools.mk itself plus this unit's cross-unit deps (display/vga,
+# peripheral/i2c) in inc/ch7301c_filelist.mk.
+IADTM_IP_DIRECTORY      := $(abspath $(THIS_MAKEFILE_DIRECTORY)/../../../../../iadtm_ip)
 IP_NAME    := display
 UNIT_NAME  := ch7301c
 TOP_NAME   := ch7301c_dvi_tx
 include $(abspath $(IADTM_IP_DIRECTORY)/inc/tools.mk)
-include $(abspath $(IADTM_IP_DIRECTORY)/units/$(IP_NAME)/$(UNIT_NAME)/inc/$(UNIT_NAME)_filelist.mk)
+include $(abspath $(THIS_MAKEFILE_DIRECTORY)/inc/$(UNIT_NAME)_filelist.mk)
 TOPS              := ch7301c_init ch7301c_video_if
 VERILOG_INCLUDE   := $(sort $(ALL_VERILOG_INCLUDE))
 VERILOG_HDL_FILES := $(sort $(ALL_VERILOG_HDL_FILES))

@@ -32,7 +32,7 @@
 // Gate 7 (DVI): the on-board DVI connector goes through a Chrontel CH7301C
 // transmitter chip (confirmed via UG347 and the community ML505 UCF
 // collection's pin list - 12 parallel data pins, not 4 differential TMDS
-// pairs), driven here by iadtm_ip/units/display/ch7301c's ch7301c_dvi_tx.
+// pairs), driven here by this board's ip/ch7301c's ch7301c_dvi_tx.
 // A DCM_ADV generates the ~25 MHz pixel clock (not exact 640x480 timing's
 // 25.175 MHz - DCM_ADV's CLKFX ratio is integer-only; ~0.7% off is within
 // typical monitor tolerance) from i_clk. An 8-band horizontal color-bar

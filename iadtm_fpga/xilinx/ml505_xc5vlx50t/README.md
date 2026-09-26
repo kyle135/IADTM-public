@@ -234,9 +234,11 @@ convention for not-yet-wired resources).
       Xilinx's own `xps_tft_v2_01_a` EDK reference core, so the
       general-purpose raw-TMDS `iadtm_ip/units/display/dvi` unit built
       earlier does not apply to this board; see
-      `iadtm_ip/units/display/ch7301c`'s README for that distinction and the
-      new `ch7301c` driver (I2C init sequencer + RGB666/DDR video interface,
-      both simulation-verified) built for it instead.
+      `ip/ch7301c`'s README for that distinction and the new `ch7301c`
+      driver (I2C init sequencer + RGB666/DDR video interface, both
+      simulation-verified) built for it instead. It lives under this
+      board's own `ip/` (not `iadtm_ip`) since it drives a chip specific
+      to ML505's board, not reusable IP.
       RTL present: `ch7301c_dvi_tx` (video timing via `display/vga`'s
       `vga_syn_counters` + `ch7301c_video_if` + `ch7301c_init`) is
       instantiated in `hdl/fpga_top.sv` with `TECHNOLOGY="VIRTEX5"` (real

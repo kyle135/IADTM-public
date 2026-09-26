@@ -16,9 +16,6 @@ IADTM_IP_SOURCES := \
 	$(IADTM_IP)/units/apb/apb_uart/hdl/apb_uart.sv \
 	$(IADTM_IP)/units/apb/apb_i2c/hdl/apb_i2c.sv \
 	$(IADTM_IP)/units/display/vga/hdl/vga_syn_counters.sv \
-	$(IADTM_IP)/units/display/ch7301c/hdl/ch7301c_init.sv \
-	$(IADTM_IP)/units/display/ch7301c/hdl/ch7301c_video_if.sv \
-	$(IADTM_IP)/units/display/ch7301c/hdl/ch7301c_dvi_tx.sv \
 	$(IADTM_IP)/units/peripheral/uart/hdl/uart_timing_generator.sv \
 	$(IADTM_IP)/units/peripheral/uart/hdl/uart_parallel_to_serial.sv \
 	$(IADTM_IP)/units/peripheral/uart/hdl/uart_serial_to_parallel.sv \
@@ -97,7 +94,12 @@ IADTM_IP_SOURCES := \
 	$(IADTM_IP)/units/cpu/mips32_1/coprocessor_1/hdl/coprocessor_1_hdl_pkg.sv \
 	$(IADTM_IP)/units/math/fixed_point/add/hdl/carry_look_ahead_generator.sv
 
-SOURCES := $(wildcard $(BOARD_ROOT)/hdl/*.sv) $(IADTM_IP_SOURCES)
+BOARD_IP_SOURCES := \
+	$(BOARD_ROOT)/ip/ch7301c/hdl/ch7301c_init.sv \
+	$(BOARD_ROOT)/ip/ch7301c/hdl/ch7301c_video_if.sv \
+	$(BOARD_ROOT)/ip/ch7301c/hdl/ch7301c_dvi_tx.sv
+
+SOURCES := $(wildcard $(BOARD_ROOT)/hdl/*.sv) $(IADTM_IP_SOURCES) $(BOARD_IP_SOURCES)
 TOP_MODULE := fpga_top
 
 BUILD_V := $(BUILD_DIR)/ml505.v

@@ -2,7 +2,9 @@
 # Globalism
 CURRENT_MAKEFILE   := $(word $(words $(MAKEFILE_LIST)),$(MAKEFILE_LIST))
 MAKEFILE_DIRECTORY := $(dir $(CURRENT_MAKEFILE))
-IADTM_IP_DIRECTORY := $(abspath $(MAKEFILE_DIRECTORY)/../../../..)
+# Board-local unit - reach back into the real shared iadtm_ip/ root for
+# ch7301c_dvi_tx's cross-unit deps (display/vga, peripheral/i2c) below.
+IADTM_IP_DIRECTORY := $(abspath $(MAKEFILE_DIRECTORY)/../../../../../../iadtm_ip)
 #----------------------------------------------------------------------------------------
 # Localism
 CH7301C_DIRECTORY     := $(abspath $(MAKEFILE_DIRECTORY)/..)

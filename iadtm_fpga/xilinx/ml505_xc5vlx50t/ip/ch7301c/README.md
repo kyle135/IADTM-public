@@ -1,9 +1,11 @@
 # CH7301C
 
-**Unit path:** `iadtm_ip/units/display/ch7301c`
+**Unit path:** `iadtm_fpga/xilinx/ml505_xc5vlx50t/ip/ch7301c` - board-local,
+not `iadtm_ip`, since this drives a chip specific to ML505's board rather
+than reusable IP (see `../../README.md`'s Gate 7 section).
 
 > **Repository tracker:** Task status, category, and priority are maintained in the
-> [central issue index](../../../../ISSUES.md).
+> [central issue index](../../../../../ISSUES.md).
 
 ## Overview
 
