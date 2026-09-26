@@ -56,12 +56,12 @@ extension-word count only covers the instruction forms above by name rather
 than every EA-referencing opcode generically (MOVE's memory-referencing forms,
 MOVEM, immediate ops, and the multi-cycle MULU/MULS/DIVU/DIVS still need their
 own extension-word rules added to `mot_68000_control_length_unit.sv` as they
-land), and the PC-relative addressing base (`(d16,PC)`/`(d8,PC,Xn)`) is off by
-the instruction's own extension-word count relative to the datasheet's
-"address of the extension word" convention — narrower than the branch-target
-fix already applied, and not yet exercised by any checked-in test.
+land). (The PC-relative addressing base (`(d16,PC)`/`(d8,PC,Xn)`) was
+previously off by one word from the datasheet's "address of the extension
+word" convention; it was fixed alongside the CHK memory forms -- see below.)
 
-Gate 8 (exception/interrupt model) is now in progress. Its first slice
+Gate 8 (exception/interrupt model) is complete (see the closing paragraphs
+of this section for the final slice). Its first slice
 landed a generic exception-entry mechanism, reusing `mot_68000_stack_unit.sv`'s
 bus-cycle sequencer via a new `EXCEPTION` op that pushes the short-format
 6-byte stack frame (old SR at SP-6, old PC at SP-4/SP-2) and reads back the
@@ -114,7 +114,8 @@ against 0 and the source operand), the same reason ANDI/ORI/EORI to SR's
 privilege check waits on Gate 9. Wiring a trap for it now would mean
 inventing a condition with no real comparison behind it; building CHK's
 actual range-check logic is follow-on work in its own right, not just a
-trigger-wiring exercise like TRAP/TRAPV were.
+trigger-wiring exercise like TRAP/TRAPV were. (CHK's range check and trap
+were built later in this gate -- see the CHK paragraph below.)
 
 Its fifth slice added address error (vector 3) and bus error (vector 2).
 Address error: JMP/JSR only actually redirect when their computed target is
@@ -178,10 +179,97 @@ relocating every testbench's program and adding matching vector entries,
 real work in its own right; see [Gate Definitions](#gate-definitions)
 below for the full account.
 
-Every other Gate 8 trap type (CHK, once it has a real execution path;
-reset's own vector-0/1 load; and the prioritized interrupt system with
-autovector/IACK) reuses this same mechanism and remains follow-on work —
-see [Gate Definitions](#gate-definitions) below.
+CHK came next, and with it CHK's first real execution path: `CHK Dm,Dn`
+(the Dn-direct source form -- the same register-direct-first convention
+every other ALU op followed) compares Dn's low word, signed, against the
+bounds 0..Dm and traps through vector 6 if Dn<0 or Dn>Dm. Per the
+datasheet, CHK sets N as part of the instruction itself, before exception
+processing (N=1 if Dn<0, N=0 if Dn>bound -- Dn's own sign bit in either
+trapping case), so the SR that gets pushed carries the updated N; Z/V/C
+are architecturally undefined and left unchanged. An in-bounds CHK retires
+with no side effect. The immediate (`CHK #n,Dn`) and memory-referencing
+source forms aren't executed yet: they need the same extension-word/bus
+sequencing no instruction has yet (see the Gate 7 control-length note and
+Gate 9). Verified with real `CHK D1,D0` opcodes through the autonomous
+pipeline, with vector 6's handler a bare `RTE` so every case runs
+straight-line: Dn<0 and Dn>bound both trap (with N deliberately set to the
+*opposite* value beforehand, proving CHK itself updated it); Dn==bound and
+Dn==0 both stay in bounds (checked by sentineling the stack frame slots,
+since an RTE handler would otherwise make a spurious trap invisible to a
+PC-only check). Mutation-checked: an off-by-one upper bound (`>=`) and a
+CHK that skips the N update are each caught by the check designed for
+them.
+
+The final slice completed the gate. Reset now really loads SSP and PC from
+vectors 0/1 (a new `OP_RESET_BOOT` stack op; every top-level testbench's
+program was relocated off the table first, which is what sank the earlier
+attempt). Bus and address error push the 14-byte long-format frame: status
+word (R/W, I/N, FC2-0), access address, instruction register, SR, PC. The
+bus layer now drives real function codes on `FC2-0` (supervisor/user x
+program/data, CPU space for IACK), and the arbiter captures the faulting
+cycle's address, direction and function code for that frame. The 7-level
+interrupt system is in: `/IPL2-0` is synchronised and accepted once it reads
+the same twice; levels 1-6 are taken when above I2-I0, and level 7 is
+non-maskable and edge-triggered. The IACK cycle (FC=111, level on A3-A1)
+takes its vector from D7-D0 on `/DTACK`, uses the autovector (24+level) on
+`/VPA`, or treats `/BERR` as a spurious interrupt (vector 24). Entry sets
+S=1, T=0 and I2-I0 to the level. Trace (vector 9) is in as well: an
+instruction that begins with T=1 traps after it completes, and trace is
+taken ahead of a simultaneous interrupt. Both are decided at instruction
+boundaries, one cycle after the retiring instruction's SR/SP/PC writes have
+settled, so an interrupt unmasked by a MOVE to SR or RTE is taken straight
+after it. Timing is unchanged when neither is armed.
+
+**Correction to earlier Gate 8 slices:** illegal, Line-A, Line-F and
+privilege-violation traps pushed the address of the *next* instruction.
+Those are group-1 exceptions, and the 68000 pushes the address of the
+faulting instruction itself. Now fixed, together with the matching
+testbench expectations, which had encoded the wrong behaviour. TRAP, TRAPV,
+CHK, trace and interrupts still (correctly) push the next instruction.
+
+Verified by a new integration regression, `hvl/mot_68000_interrupt_tb.sv`,
+driven by an interrupt-controller model that answers IACK cycles. It covers:
+autovector at level 4 (not taken at mask 4, taken right after a MOVE to SR
+lowers the mask to 3); vectored at level 5 with a device vector of $40;
+spurious at level 2 (a short frame, not a bus error); level 7 taken at mask
+7, taken only once while held, and taken again on a fresh transition;
+trace; trace and an interrupt at the same boundary; and a drop to user
+mode, where an interrupt from user mode stacks on SSP, and RTE returns to
+user mode with A7 reading USP again. IACK address and function codes are
+checked throughout. `hvl/mot_68000_exception_tb.sv` now checks the exact
+long-frame contents for both address and bus error. 13 mutations of the new
+logic are each caught.
+
+After the gate closed, the first two known limits below were cleared.
+ANDI/ORI/EORI to SR now execute in supervisor mode (SR op the immediate
+word) and trap through vector 8 in user mode, stacking their own address.
+CHK now accepts every source form: `#<data>` and every memory mode. A
+memory source is read by a new one-word `READ` op on the stack unit (the
+CPU's first data-operand read), in supervisor/user data space, or program
+space for PC-relative modes. `(An)+`/`-(An)` update An by 2. The bounds
+check runs when the read completes, and a trap starts straight from there.
+An odd operand address raises address error (long frame, data-space status)
+without reading, and a bus error on the read raises bus error. Both needed
+extension-word lengths the fetch path didn't count: one word for the three
+SR ops, and the source EA's count for CHK (one word for `#<data>`, not the
+long-sized count the peek EA unit reports). The EA unit's PC-relative base
+was also corrected to the address of the extension word (it had been the
+address after the instruction, one word too far). No existing test used
+PC-relative JMP/JSR/LEA, and those now compute the datasheet target too.
+Verified by `hvl/mot_68000_operand_tb.sv` (`make iverilog_operand_all`) and
+new cases in the length and stack unit benches; 17 RTL mutations are each
+caught. CHK with an address-register or reserved-mode source is still not
+flagged illegal; it retires as a no-op.
+
+Known limits carried past this gate: odd
+Bcc/BSR/DBcc targets and odd RTS/RTR/RTE return addresses don't raise
+address error yet; zero divide (vector 5) waits on DIVU/DIVS; tracing a
+TRAP/TRAPV/CHK itself is not modelled; the bus-error stacked PC and
+address-error access address are approximations; a bus error during
+exception processing isn't a double-bus-fault halt yet; and the `/VPA`
+autovector cycle ends straight away instead of synchronising to `E`. The
+last two belong to Gate 9. Exact group priority when several causes land
+together, and exact stacked-PC fidelity, belong to Gate 15.
 
 Full bus fidelity, verification baseline, and synthesis remain future gates.
 The historical milestone record remains in the revision-history table at the
@@ -194,13 +282,13 @@ order they should be tackled.
 
 | Area | Current State | Next Work | Success Criteria |
 | --- | --- | --- | --- |
-| External interface | Full 68000 pin set; stack and fetch cycles both now drive the asynchronous bus through the shared arbiter, with no injected-fetch pins left on `mot_68000`. Most system-control cycles remain idle. | Replace the remaining system-control tie-offs (function codes, arbitration, M6800 bus). | Interface unchanged through Gate 9; every tie-off replaced by a driven signal. |
-| Architectural state | Register file (D0-D7, A0-A6 + banked USP/SSP), 32-bit PC, and SR/CCR implemented as reset-correct sub-modules; Gate 4-7 register writeback paths are active. | Wire reset-vector loading and the remaining memory/exception write strobes through the control unit. | Registers reset per the datasheet (SSP and PC loaded from the vector table; S=1, T=0, I=7); user/supervisor A7 banking works. |
-| Fetch/decode | Instruction register plus a decoder resolving the entire opcode map (every line decoded to a named instruction or flagged illegal, confirmed by an exhaustive 65,536-opcode sweep). `mot_68000_fetch_controller.sv` is now the top level's only fetch path: a pre-commit peek decode drives the extension-word count for Bcc/DBcc/JMP/JSR/LEA/static-bit-ops, and commit (opcode+extensions+length+next PC) plus one-cycle-later retirement replace the old injected-fetch two-pulse convention. | Extend `mot_68000_control_length_unit.sv`'s extension-word rules to the remaining EA-referencing instruction forms (MOVE memory operands, MOVEM, immediate ops, MULU/MULS/DIVU/DIVS) as they land; fix the PC-relative EA base's known extension-word offset. | Decoder resolves operation, size, and addressing fields for the full opcode map; extension words and PC progression are bus-backed and verified for every implemented instruction. |
+| External interface | Full 68000 pin set; stack and fetch cycles both now drive the asynchronous bus through the shared arbiter, with no injected-fetch pins left on `mot_68000`. `FC2-0` is driven on every cycle, and `/IPL2-0` and `/VPA` are live (Gate 8). Arbitration, `/HALT` and the M6800 bus remain idle. | Replace the remaining system-control tie-offs (arbitration, `/HALT`, M6800 `E`/`/VMA`). | Interface unchanged through Gate 9; every tie-off replaced by a driven signal. |
+| Architectural state | Register file (D0-D7, A0-A6 + banked USP/SSP), 32-bit PC, and SR/CCR implemented as reset-correct sub-modules; Gate 4-7 register writeback paths are active. | Reset-vector loading is done (Gate 8: SSP/PC from vectors 0/1). Wire the remaining memory write strobes through the control unit. | Registers reset per the datasheet (SSP and PC loaded from the vector table; S=1, T=0, I=7); user/supervisor A7 banking works. |
+| Fetch/decode | Instruction register plus a decoder resolving the entire opcode map (every line decoded to a named instruction or flagged illegal, confirmed by an exhaustive 65,536-opcode sweep). `mot_68000_fetch_controller.sv` is now the top level's only fetch path: a pre-commit peek decode drives the extension-word count for Bcc/DBcc/JMP/JSR/LEA/static-bit-ops, and commit (opcode+extensions+length+next PC) plus one-cycle-later retirement replace the old injected-fetch two-pulse convention. | Extend `mot_68000_control_length_unit.sv`'s extension-word rules to the remaining EA-referencing instruction forms (MOVE memory operands, MOVEM, immediate ops other than ANDI/ORI/EORI to SR, MULU/MULS/DIVU/DIVS) as they land. (CHK and the SR-immediate ops are covered; the PC-relative EA base is fixed.) | Decoder resolves operation, size, and addressing fields for the full opcode map; extension words and PC progression are bus-backed and verified for every implemented instruction. |
 | Addressing modes | Gate 3 complete: `mot_68000_ea_unit.sv` computes the effective address (or register-direct/immediate classification) for all 14 modes from already-fetched extension words; the fetch sequencer that supplies those words and applies the pre-dec/post-inc adjustment remains future work for the bus/control layer. | Wire real extension words and register-write strobes in from the control unit/fetch sequencer once they exist. | Directed tests cover each mode's effective address, size behaviour, and extension-word handling. |
 | ISA coverage | `mot_68000_movem_unit.sv`/`mot_68000_move_unit.sv` (Gate 4), `mot_68000_alu.sv` (Gate 5), `mot_68000_shift_unit.sv`/`mot_68000_bit_unit.sv` (Gate 6), and `mot_68000_condition_unit.sv` (Gate 7) implement leaf datapaths for MOVEM ordering, MOVE/SWAP flags, ADD/SUB/CMP/ADDX/SUBX/AND/OR/EOR/NOT/NEG/NEGX/CLR/TST, ASx/LSx/ROx/ROXx, BTST/BCHG/BCLR/BSET/TAS, and all 16 condition codes. Gate 4 now executes every register-only data-movement form (MOVEQ, SWAP, register-direct MOVE/MOVEA, all three EXG forms, and the Dn-direct MOVE SR/MOVE to CCR/MOVE to SR plus MOVE USP) plus memory-address-only LEA forms through the top-level register-file, USP, EA and SR/CCR write paths, and Gate 5 executes the register-direct ALU forms (ADD/SUB/AND/OR/CMP `<ea>,Dn`, EOR `Dn,<ea>`, NOT/NEG/NEGX/CLR/TST Dn, ADDQ/SUBQ on Dn or An, ADDA/SUBA/CMPA, ADDX/SUBX `Dy,Dx`, and EXT), and Gate 6 executes the register-direct shifts/rotates, dynamic `Dn,Dn` bit ops, `Scc Dn` and `TAS Dn`; all other decoded instructions remain inert. | Add the memory-referencing MOVE/MOVEA, ALU, shift, bit, Scc and TAS forms, the static bit-number BTST/BCHG/BCLR/BSET, the multi-cycle MULU/MULS/DIVU/DIVS, and the remaining movement and program-control sequencers. | Per-gate directed tests pass; a 68000 functional test program runs clean. |
-| Exceptions / interrupts | `mot_68000_stack_unit.sv`'s new `EXCEPTION` op implements the generic entry mechanism (push old SR+PC short-format frame, read the 2-word vector-table entry), wired to the top level's SR-write mux and reusing the existing stack-op/PC-write/fetch-restart plumbing. Exercised by the explicit `ILLEGAL` instruction, every other architecturally-undefined opcode (vectors 4/10/11 by line), privilege violation on MOVE to SR/MOVE USP/RTE (vector 8), TRAP #n (vector 32+n), TRAPV when V is set (vector 7), an odd JMP/JSR target (vector 3), and a fetch/stack bus error (vector 2, short-format frame with an approximate saved PC). RTE (vector 8's counterpart on the way out) reuses the existing `OP_RTR` pull unchanged, restoring the full SR via a new `o_sr` output. | ANDI/ORI/EORI to SR's privilege check once Gate 9 makes them executable; CHK's range-check datapath (no execution path exists yet) and its trap; odd Bcc/BRA/BSR/DBcc targets and RTS/RTR's pulled PC for address error; the long-format bus/address-error frame and double-bus-fault handling (Gate 15); the 256-entry table's remaining vector assignments; reset's own SSP/PC vector-0/1 load (attempted and reverted - needs every testbench's program relocated first); the 7-level auto/vectored interrupt system. | Exception-entry stack frames match the datasheet (done for the short format); autovector and vectored IACK cycles both work. |
-| Bus fidelity | Single-word `/DTACK`/`/BERR` handshake, stack-priority fetch/stack arbitration (both clients now real, bus-arbitrated traffic), and write-data tri-state control are implemented; function codes, arbitration pins, and M6800 timing remain idle. | Add function-code, `/BR`/`/BG`/`/BGACK`, `/VPA`/`E`/`/VMA`, and full bus-error behavior. | `/DTACK`-terminated cycles, `/VPA` autovector / M6800 `E`-synchronised cycles, and `/BR`/`/BG`/`/BGACK` hand-off all match datasheet timing. |
+| Exceptions / interrupts | Gate 8 complete. `mot_68000_stack_unit.sv` sequences reset (SSP/PC from vectors 0/1), short-frame entry (SR, PC), the 14-byte long frame for bus/address error (status, access address, IR, SR, PC), and interrupt entry with an IACK cycle (vector from `/DTACK` data, autovector on `/VPA`, spurious on `/BERR`); RTE reuses the `OP_RTR` pull. Traps: illegal/Line A/Line F (4/10/11), privilege (8, including RTE and ANDI/ORI/EORI to SR), TRAP #n (32+n), TRAPV (7), CHK with every source form (6), odd JMP/JSR target or CHK operand address (3), fetch/stack bus error (2), trace (9). Interrupts: 7 levels with per-level masking, level 7 edge-triggered and non-maskable, trace ahead of interrupt at a boundary. | Address error on odd branch targets and pulled return PCs; zero divide once DIVU/DIVS exist; tracing trap instructions; double-bus-fault halt and `E`-synchronised `/VPA` (Gate 9); multi-cause priority and exact stacked-PC fidelity (Gate 15). | Met: directed tests verify stack frames (short and long), vector fetch, IACK vector/autovector/spurious, and interrupt masking per level. |
+| Bus fidelity | Single-word `/DTACK`/`/BERR` handshake, stack-priority fetch/stack arbitration (both clients now real, bus-arbitrated traffic), write-data tri-state control, function codes, and `/VPA`-terminated IACK are implemented; arbitration pins and M6800 timing remain idle. | Add `/BR`/`/BG`/`/BGACK`, `E`/`/VMA`, and double-bus-fault `/HALT` behavior. | `/DTACK`-terminated cycles, `/VPA` autovector / M6800 `E`-synchronised cycles, and `/BR`/`/BG`/`/BGACK` hand-off all match datasheet timing. |
 | Verification | Checked-in top-level, EA, Gate 7 unit, and atomic instruction-prefix regressions all pass against the real bus-backed fetch pipeline (`make iverilog_gate7_unit_all` and `iverilog_all`, plus a clean Verilator run) — no injected-fetch shortcut remains anywhere in the suite. | Add a genuine memory-backed 68000 functional-test program (Gate 10's stated baseline) beyond the current directed per-instruction checks. | Regression suite green in a CI-style `make` target; functional test reaches its pass point. |
 | Synthesis | None. | Lint + synthesis flow matching the repo standard (Verilator lint, then mapped synthesis). | Zero lint warnings; mapped netlist meets timing at the target CPU clock. |
 
@@ -230,7 +318,8 @@ gap between "passes directed tests" and "indistinguishable from real silicon."
 - Gate 14: prefetch-queue fidelity (two-word pipeline, branch/jump flush
   behaviour, self-modifying-code timing).
 - Gate 15: full exception priority and stack-frame fidelity (3-group priority
-  scheme, long-format bus/address-error frames, double-bus-fault halt).
+  scheme with several causes pending at once, exact stacked PC and access
+  address for bus/address error; the long-format frame itself landed in Gate 8).
 - Gate 16: documented silicon-quirk reproduction (known MC68000 corner-case
   behaviour beyond the idealized datasheet model).
 - Gate 17: golden-reference verification (instruction-level test vectors
@@ -240,17 +329,13 @@ gap between "passes directed tests" and "indistinguishable from real silicon."
 
 ### In-Progress Gates
 
-Gate 8 (exception and interrupt model): the generic exception-entry
-mechanism and its first exercised trap (`ILLEGAL`, vector 4) are complete and
-verified; every other trap type and the interrupt system remain. See the
-Gate 8 entry under [Gate Definitions](#gate-definitions) below for what's
-landed versus outstanding.
+No gate is in progress. Gate 9 (bus fidelity) is next.
 
-Gates 0 through 7 are complete in the checked-in regression. See the Gate 7
+Gates 0 through 8 are complete in the checked-in regression. See the Gate 7
 entry under [Gate Definitions](#gate-definitions) below for what "complete"
 covers, and the Current State and Design Work Spec sections above for the
-narrower follow-on items (generic EA-referencing extension-word coverage, the
-PC-relative EA base offset) tracked as known limitations rather than
+narrower follow-on item (generic EA-referencing extension-word coverage)
+tracked as a known limitation rather than
 blockers. `hdl/mot_68000_bus_cycle_unit.sv`, `hdl/mot_68000_stack_unit.sv`,
 `hdl/mot_68000_fetch_sequencer.sv`, `hdl/mot_68000_control_length_unit.sv`,
 `hdl/mot_68000_bus_arbiter.sv`, and `hdl/mot_68000_fetch_controller.sv`
@@ -441,7 +526,8 @@ stack frames), the TRAP/TRAPV/CHK and privilege-violation / illegal-instruction
 (`/IPL0-2`) with both autovectored (`/VPA`) and vectored (IACK) acknowledge.
 Includes supervisor/user mode switching on exception entry/exit. Success
 criteria: directed exception-entry/exit tests verify stack frames, vector
-fetch, and interrupt masking per level. **In progress:** the generic
+fetch, and interrupt masking per level. **Complete** (the last paragraph of
+this entry covers the final slice). The generic
 entry mechanism is implemented in `mot_68000_stack_unit.sv`'s new
 `EXCEPTION` op -- given the (old) SR/PC and a vector number, it pushes the
 short-format 6-byte frame (SR at SP-6, PC high word at SP-4, PC low word at
@@ -455,7 +541,9 @@ including both permanently-unassigned lines A and F). A 3-way vector-select
 mux routes Line A to vector 10, Line F to vector 11, and everything else
 (including the explicit `ILLEGAL` opcode, whose own line is 4, not A or F)
 to vector 4 -- no special-casing needed since that opcode's line naturally
-falls into the "everything else" case. The top level forces SR's S=1/T=0
+falls into the "everything else" case. (The pushed-PC convention described
+below for this slice was wrong for these group-1 traps and was corrected in
+the final slice.) The top level forces SR's S=1/T=0
 that same cycle (leaving I2-I0 and the CCR alone) via the existing
 privileged-SR-write mux, and reuses BSR/JSR/RTS/RTR's existing
 stack-op/PC-write/fetch-restart plumbing unchanged for the post-entry
@@ -512,7 +600,8 @@ path at all yet (decoded via `w_dec_is_chk` but never given a real
 bounds-check datapath comparing Dn against 0 and the source operand), so
 there is nothing real to trap on -- the same category of gap as
 ANDI/ORI/EORI to SR's privilege check, which waits on Gate 9 giving those
-forms a real execution path first.
+forms a real execution path first. (CHK's execution path was built later
+in this gate; see the CHK paragraph below.)
 
 Address error and bus error came next. Address error (vector 3): JMP/JSR
 only actually redirect when their computed target is even
@@ -585,18 +674,143 @@ no new top-level control path needed), but making it real broke
 `IDLE`'s program no longer starts at PC=0. Landing it properly means
 relocating every existing testbench's program to a real code address and
 giving each one a matching vector-0/1 entry -- real work in its own right,
-not a quick add, so it was backed out rather than done partially. This
-remains real, well-scoped follow-on work; the CPU currently boots via the
-Gate 1 placeholder exactly as before this slice.
+not a quick add, so it was backed out rather than done partially. (It
+landed in the final slice, after that relocation was done.)
 
-Not yet wired: CHK (needs its own range-check datapath first), the
-256-entry table's remaining vector assignments, the 7-level interrupt
-system (`/IPL0-2`, autovector, IACK), and reset's own SSP/PC vector-0/1
-load (attempted and reverted this slice; see above -- still the Gate 1
-placeholder noted in `mot_68000_register_file.sv`). None of these change
-the mechanism already built; they each add a new trigger condition (and,
-for interrupts, real priority/masking logic) that drives the same
-`EXCEPTION`/`OP_RTR` primitives.
+CHK came next, getting its first real execution path. `w_exc_chk` fires
+for `CHK Dm,Dn` (`w_dec_is_chk && w_dec_ea_mode == 3'b000`) when Dn's low
+word is out of the signed range 0..Dm's low word: two `logic signed
+[15:0]` values (`w_chk_dn`, `w_chk_bound`, following
+`mot_68000_shift_unit.sv`'s existing signed-declaration convention) and
+two native signed compares -- no new module needed. It folds into the
+retire-gated `w_exc_trigger` group at vector 6. The datasheet has CHK
+update N before exception processing starts (N=1 if Dn<0, N=0 if
+Dn>bound), so the pushed SR must carry the new N. That couldn't be a
+separate CCR write: `mot_68000_status_register.sv` gives `i_wr_sr`
+priority over `i_wr_ccr`, and exception entry's own whole-SR write fires
+on the same cycle, so a CCR write would be silently dropped. Instead a new
+`w_exc_old_sr` -- "the SR as it stands when exception processing begins"
+-- substitutes Dn's sign bit into N when CHK is what's trapping (and is
+plain `w_sr` otherwise, including when a bus error happens to arrive the
+same cycle), and feeds both the pushed SR (`i_exc_sr`) and the base the
+entry-forced SR (S=1, T=0) is built from. Z/V/C are architecturally
+undefined for CHK and left unchanged; an in-bounds CHK retires with no
+side effect. Only the Dn-direct form executes -- the immediate and
+memory-referencing source forms need extension-word/bus sequencing no
+instruction has yet. Verified with real `CHK D1,D0` opcodes in
+`hvl/mot_68000_exception_tb.sv`, vector 6's handler being a bare `RTE` so
+all four cases run straight-line: Dn<0 traps with N=1 pushed (N was 0
+going in) and Dn>bound traps with N=0 pushed (N was 1 going in), each
+with the correct pushed PC and SP restored by the RTE; Dn==bound and
+Dn==0 are confirmed in-bounds by sentineling the stack frame slots, since
+with an RTE handler a spurious trap would return to the same next
+instruction and be invisible to a PC-only check. Mutation-checked against
+scratch copies of the RTL: an off-by-one upper bound (`>=` for `>`) trips
+the sentinel check, and a CHK that skips the N update trips the pushed-SR
+check.
+
+The final slice completed the gate:
+
+- **Reset:** `OP_RESET_BOOT` reads SSP from address 0 and PC from address 4
+  (supervisor program space), and fetching starts at that PC. All three
+  top-level testbenches now place their programs above the table and supply
+  vectors 0/1.
+- **Group-0 long frame:** `OP_EXCEPTION_LONG` pushes 14 bytes, lowest
+  address first: status word `{11'b0, R/W, I/N, FC2-0}`, access address
+  hi/lo, IR, SR, PC hi/lo. For a bus error, `mot_68000_bus_arbiter.sv`
+  latches the address, direction and function code of the errored cycle,
+  and I/N comes from whether the stack unit was already processing an
+  exception. Address error (the odd JMP/JSR target) reports a
+  program-space read of the target.
+- **Function codes:** fetches use `{S,10}`, stack data cycles `{S,01}`, and
+  IACK and the reset vector reads use `111` and `110`. They are latched per
+  cycle in `mot_68000_bus_cycle_unit.sv`, which also accepts `/VPA` as the
+  terminator for a CPU-space cycle.
+- **Interrupts:** `/IPL2-0` passes through two flops and is accepted once
+  two samples agree. A level is pending when it is above I2-I0. A
+  transition into level 7 latches a non-maskable request, cleared when that
+  level-7 interrupt is taken, so a held level 7 is taken only once.
+  `OP_INTERRUPT` pushes the short frame, runs an IACK read at
+  `$FFFFF0 | level<<1` in CPU space, and takes the vector from D7-D0
+  (`/DTACK`), 24+level (`/VPA`) or 24 (`/BERR`, spurious; not a bus error),
+  then loads the handler from the table. Entry writes S=1, T=0,
+  I2-I0=level.
+- **Trace:** T at the start of an instruction arms trace. Stack-sequenced
+  instructions (BSR/JSR/RTS/RTR/RTE) carry it through to their completion.
+  Trace is taken as vector 9 with the next PC stacked.
+- **Boundaries:** interrupts and trace are only decided at instruction
+  boundaries, and when either could apply, the decision waits one cycle so
+  it sees the SR/SP/PC the retiring instruction just wrote (for example, an
+  interrupt unmasked by MOVE to SR or RTE is taken immediately after it).
+  Trace wins over a pending interrupt, and the interrupt is then taken at
+  the next boundary, before the trace handler's first instruction.
+- **Group-1 stacked PC fix:** illegal, Line A, Line F and privilege
+  violation now push the faulting instruction's own address (`w_pc`), as
+  the 68000 does. Earlier slices pushed the next instruction's address, and
+  their testbench expectations had been written to match; both are now
+  corrected.
+
+Verified by `hvl/mot_68000_interrupt_tb.sv` (new, `make
+iverilog_interrupt_all`, in `iverilog_gate7_unit_all`). It covers
+autovector, vectored and spurious acknowledge; masking at the level
+boundary (mask 4 holds off level 4, mask 3 lets it in); the level-7 edge
+behaviour; trace; trace plus an interrupt at the same boundary; and a round
+trip from user mode through an interrupt and back. IACK address, function
+codes, entry SR and every stacked frame are checked, and an unused-vector
+catch-all fails the run if anything unexpected is taken. Also verified by
+the EXCEPTION_LONG case in `hvl/mot_68000_stack_tb.sv` and exact long-frame
+checks for both address and bus error in `hvl/mot_68000_exception_tb.sv`.
+Mutation-checked with 13 separate RTL faults, each caught: mask compare
+`>=`, no NMI latch, level-sensitive NMI, mask not raised on entry,
+interrupt ignoring trace, interrupt before trace, autovector fixed at 24,
+spurious to vector 2, trace armed from the new T, no boundary deferral,
+entry on the banked A7, fetch FC always supervisor, and entry not setting S.
+
+Follow-on, after the gate closed: ANDI/ORI/EORI to SR execute in
+supervisor mode and trap (vector 8, own address stacked) in user mode; both
+need the new one-word length rule in `mot_68000_control_length_unit.sv`. CHK
+gains `#<data>` (one extension word -- the peek EA count is sized long, so
+CHK's immediate is special-cased) and every memory source mode. A memory
+source is read by `mot_68000_stack_unit.sv`'s new `OP_READ` (3'b111): one
+word at `i_target_pc` in data space, or program space when
+`i_read_program` is set for a PC-relative EA. It returns the word on `o_sr`,
+and passes `i_return_pc`/`i_sp` through so the generic completion plumbing
+continues at the next instruction. At the top level, `w_exec_chk_mem`
+starts the read at retire and applies the `(An)+`/`-(An)` update by 2 on
+register port A. `r_stack_is_chk` marks the read; its completion skips the
+usual A7 write-back (which would undo `-(A7)`/`(A7)+`) and evaluates the
+bounds against the read word. `w_exc_chk` now carries its own timing
+(retire for `Dm`/`#<data>`, read completion for memory), and the N update
+in `w_exc_old_sr` follows it. A trap starting on the read's completion
+cycle is not an instruction boundary (`w_boundary` now excludes any cycle
+that starts a stack op). An odd memory operand address is an address error
+whose status word reports a data-space read (program space if
+PC-relative), and the operand is never read. The EA unit's PC-relative base
+is now `w_fc_next_pc - 2`, the address of the extension word; every
+executed PC-relative EA is its instruction's only extension word. Verified
+by `hvl/mot_68000_operand_tb.sv`: ORI/ANDI/EORI results in supervisor mode
+(the last clearing S, with A7 then reading USP), each trapping in user mode
+with its own address and SR unmodified; CHK through every source mode, with
+a monitor logging each vector-6 entry and requiring exactly the 9 expected
+traps, each with the stacked PC, SR (including the N update on the
+read-completion path) and A0 checked; `-(A7)`/`(A7)+` round trip; FC 101
+on data operand reads and 110 on PC-relative ones; and exact long frames for
+a CHK address error (odd A1, no read) and bus error (unmapped operand).
+Mutation-checked with 17 RTL faults, each caught: no SR-immediate privilege
+check, ANDI/EORI computing OR, SR-immediate length 0, CHK `#<data>` length
+2, the old PC-relative base, postincrement by 4, no predecrement
+write-back, N update only at retire, the old boundary rule, PC-relative
+reads in data space, no CHK address error, address-error status in program
+space, the read restoring A7, the memory bound taken from Dn, the read
+result never checked, and `OP_READ` returning the operand address as PC.
+CHK with an address-register or reserved-mode source still isn't flagged
+illegal (it retires as a no-op).
+
+Deferred past this gate: address error for odd
+Bcc/BSR/DBcc targets and odd pulled return PCs; zero divide (needs
+DIVU/DIVS); tracing TRAP/TRAPV/CHK themselves; the double-bus-fault halt
+and `E`-synchronised `/VPA` cycles (Gate 9); and multi-cause priority plus
+exact stacked-PC/access-address fidelity for group 0 (Gate 15).
 
 Define Gate 9 as the bus-fidelity gate: the fully asynchronous read/write cycle
 (`/AS`, `R/W`, `/UDS`/`/LDS` byte selection, `/DTACK` termination and wait
@@ -645,10 +859,11 @@ real opcode sequence.
 Define Gate 15 as the exception-priority-and-stack-frame-fidelity gate: the
 full three-group exception priority scheme (Group 0 — reset/bus error/address
 error, highest, aborts the current cycle; Group 1 — trace/interrupt/illegal
-instruction/privilege violation; Group 2 — TRAP/TRAPV/CHK/zero-divide), the
-long-format stack frame that bus and address errors push (captured access
-address, function code, read/write direction, and the faulting instruction
-register), and the double-bus-fault path where a bus error during Group-0
+instruction/privilege violation; Group 2 — TRAP/TRAPV/CHK/zero-divide) when
+several causes are pending at once, exact silicon values in the long-format
+bus/address-error frame (Gate 8 already pushes the frame, but the stacked PC
+and the address-error access address are approximations), and the
+double-bus-fault path where a bus error during Group-0
 exception processing halts the processor. Success criteria: directed tests
 verify frame contents and priority ordering when multiple exception causes
 are pending simultaneously.
@@ -701,10 +916,12 @@ vector-fetch address) plus a new integration regression,
 privileged MOVE USP attempted with SR's S bit forced to 0, a real `TRAP #3`,
 a real `TRAPV` checked both when V is set and when it isn't, a real
 odd-target `JMP (A0)`, a real `JMP` to a genuinely address-decoded
-unmapped location whose subsequent fetch bus-errors, and a real `TRAP #5`
+unmapped location whose subsequent fetch bus-errors, a real `TRAP #5`
 whose handler's real `RTE` pulls the pushed SR+PC back and returns exactly
-to the instruction after the trap, all through the CPU's own autonomous
-pipeline, confirming the top-level vector-select mux lands on the right
+to the instruction after the trap, and real `CHK D1,D0` opcodes covering
+both trapping bounds (with the pushed N checked) and both in-bounds edges
+(Dn==bound, Dn==0, checked via stack-frame sentinels), all through the
+CPU's own autonomous pipeline, confirming the top-level vector-select mux lands on the right
 vector, that the privileged/odd-target instructions genuinely did not
 execute, that TRAPV only traps when V is actually set, and that RTE
 restores both SP and SR correctly), both grouped under
@@ -724,8 +941,18 @@ load was implemented, found to break `mot_68000_tb.sv`'s boot assumption
 (every existing testbench's program starts at address 0, the same range
 real vector loading would read as the SSP/PC table), and reverted rather
 than partially landed -- see the Gate 8 narrative above and its Gate
-Definition entry for the full account. The broader Gate 10 functional-test
-baseline remains the longer-term verification target.
+Definition entry for the full account (it landed in the final slice). The
+final Gate 8 slice added `hvl/mot_68000_interrupt_tb.sv` (`make
+iverilog_interrupt_all`, grouped under `iverilog_gate7_unit_all`): IACK
+autovector/vectored/spurious acknowledge, per-level masking, level-7 edge
+behaviour, trace, trace-before-interrupt ordering, and user/supervisor
+switching, all through the autonomous pipeline with an interrupt-controller
+model. It also added exact long-frame checks to the stack and exception
+benches. The broader Gate 10 functional-test baseline remains the
+longer-term verification target. After Gate 8,
+`hvl/mot_68000_operand_tb.sv` (`make iverilog_operand_all`, also in
+`iverilog_gate7_unit_all`) covers ANDI/ORI/EORI to SR and every CHK source
+form, including CHK's address and bus error frames.
 
 ## Revision History
 
@@ -736,6 +963,9 @@ after `git commit`.
 
 | Rev | Date | Commit | Summary | Resolved Issues |
 | --- | ---- | ------ | ------- | --------------- |
+| 1.5 | 2026-09-26 | _pending_ | **ANDI/ORI/EORI to SR; CHK immediate and memory forms; PC-relative EA base fix.** The three SR-immediate ops execute in supervisor mode and raise privilege violation (vector 8, own address stacked) in user mode; `mot_68000_control_length_unit.sv` gives them one extension word. CHK gains `#<data>` (one word) and every memory source mode through a new `mot_68000_stack_unit.sv` `OP_READ` (one operand word, data space or program space for PC-relative, `(An)+`/`-(An)` update by 2 at retire). The bounds check runs on read completion, and a trap starts there. An odd operand address is an address error with no read, and `/BERR` on the read is a bus error. `w_boundary` now excludes any cycle that starts a stack op. Fixed the EA unit's PC-relative base (it was one word past the extension word; no existing test used it). New `hvl/mot_68000_operand_tb.sv` (`iverilog_operand_all`, in `iverilog_gate7_unit_all`), plus new length and stack unit cases; 17 RTL mutations each caught. Full regression (`iverilog_gate7_unit_all`, `iverilog_ea_all`, Verilator) passes. | _none_ |
+| 1.4 | 2026-09-26 | _pending_ | **Gate 8 complete: reset vectors, long frames, function codes, interrupts, trace; group-1 stacked-PC fix.** Reset loads SSP/PC from vectors 0/1 (`OP_RESET_BOOT`; programs in all three top-level benches relocated above the table). Bus/address error push the 14-byte long frame (`OP_EXCEPTION_LONG`: status, access address, IR, SR, PC) using the faulting cycle's address/direction/FC latched in `mot_68000_bus_arbiter.sv`. `FC2-0` is driven on every cycle (user/supervisor program/data, CPU space). 7-level interrupts: synchronised `/IPL`, level > mask, level 7 edge-triggered NMI; `OP_INTERRUPT` runs the IACK cycle (vector on `/DTACK`, autovector on `/VPA` via a new bus-cycle terminator, spurious vector 24 on `/BERR`) and enters with S=1, T=0, I=level. Trace (vector 9) armed from T at instruction start, taken ahead of interrupts. Interrupt/trace decisions wait one cycle at a boundary so they see the retiring instruction's SR/SP/PC. **Fixed a bug from slices 1-3:** illegal/Line A/Line F/privilege pushed the next PC instead of the faulting instruction's; RTL and the testbench expectations that encoded it are corrected. New `hvl/mot_68000_interrupt_tb.sv` (`iverilog_interrupt_all`, in `iverilog_gate7_unit_all`) covers autovector/vectored/spurious IACK, masking per level, NMI edge, trace, trace+interrupt, and user-mode round trip; 13 RTL mutations each caught. Full regression (`iverilog_gate7_unit_all`, `iverilog_ea_all`, Verilator) passes. | _none_ |
+| 1.3 | 2026-09-26 | _pending_ | **Gate 8: CHK bounds check and trap.** CHK gets its first real execution path: `w_exc_chk` fires for `CHK Dm,Dn` (Dn-direct source form only, the same register-direct-first convention as every other ALU op) when Dn's low word is outside the signed range 0..Dm's low word -- two `logic signed [15:0]` operands and native signed compares, folded into the retire-gated `w_exc_trigger` group at vector 6. The datasheet has CHK update N before exception processing, so a new `w_exc_old_sr` substitutes Dn's sign bit into N when CHK is trapping and feeds both the pushed SR and the base of the entry-forced SR (a separate CCR write wouldn't work: `mot_68000_status_register.sv` gives the whole-SR write priority, and exception entry's own SR write fires the same cycle). Z/V/C are architecturally undefined and left unchanged; in-bounds CHK retires with no side effect. Immediate and memory-referencing CHK source forms remain follow-on (need extension-word/bus sequencing). New phases in `hvl/mot_68000_exception_tb.sv` with vector 6's handler a bare `RTE`: Dn<0 and Dn>bound both trap with the correct pushed N (N deliberately set to the opposite value beforehand), PC, and restored SP; Dn==bound and Dn==0 confirmed not to trap via stack-frame sentinels. Mutation-checked: an off-by-one upper bound and a missing N update are each caught. Full existing regression (`iverilog_gate7_unit_all`, `iverilog_ea_all`, Verilator) re-passes. | _none_ |
 | 1.2 | 2026-09-26 | _pending_ | **Gate 8 sixth slice: RTE, completing entry/return. Seventh-slice reset-vector-load attempted and reverted.** RTE reuses `mot_68000_stack_unit.sv`'s `OP_RTR` pull completely unchanged (identical word-then-long-PC pull); the unit gains a new `o_sr` output exposing the full pulled word alongside the existing CCR-only `o_ccr`. At the top level, `w_exec_rte` retires RTE only in supervisor mode; outside it, RTE folds into `w_exc_priv` and traps (vector 8) instead of executing. `w_stack_restore_sr` (mirroring the existing `w_stack_restore_ccr`/`r_stack_is_rtr` pattern with a new `r_stack_is_rte`) writes the pulled word back to SR unforced via the existing privileged-SR-write mux; PC/SP restore reuse the same generic `w_stack_done` plumbing every other stack op already drives. New phase in `hvl/mot_68000_exception_tb.sv`: a real `TRAP #5` traps through vector 37, whose handler's real `RTE` pulls the pushed SR+PC back and lands exactly on the instruction after the trap, with SP and SR both confirmed restored. Separately attempted reset's own SSP/PC vector-0/1 load (a new `OP_RESET_BOOT` stack_unit op, four fixed-address word reads through the same generic completion plumbing) and reverted it after finding every existing top-level testbench places its program directly at address 0 -- the same range real vector loading would read as the table -- immediately breaking `mot_68000_tb.sv`. Landing it properly needs every testbench's program relocated first; tracked as real follow-on work, not implemented this slice. Full existing regression (`iverilog_gate7_unit_all`, `iverilog_ea_all`, Verilator) re-passes unchanged. | _none_ |
 | 1.1 | 2026-09-26 | _pending_ | **Gate 8 fifth slice: address error and bus error, plus a real bus_arbiter fix.** Address error (vector 3): `w_exec_jmp`/`w_exec_jsr` gain a `!w_ea_adr[0]` guard, so an odd target traps (`w_exc_addr_err`) instead of executing; odd Bcc/BRA/BSR/DBcc targets and RTS/RTR's pulled PC remain follow-on (touching already-verified Gate 7 exec_* conditions). Bus error (vector 2): `w_exc_buserr = w_fc_err || w_stack_err`, the first Gate 8 trigger not gated by `r_retire` (fires async on either client's bus-cycle completion pulse); saved PC uses `w_pc` (approximate; the real long-format frame and double-bus-fault handling are Gate 15). Two new phases in `hvl/mot_68000_exception_tb.sv`: a real odd-target `JMP (A0)` traps through vector 3 without executing; a real `JMP` to an address-decoded unmapped location (real `/BERR` from the testbench's own bus model, not a forced signal) executes normally, then its *fetch* bus-errors through vector 2. This surfaced a real, pre-existing bug in `mot_68000_bus_arbiter.sv`: `o_fetch_done`/`o_stack_done` were mutually exclusive with the error case, but `mot_68000_fetch_sequencer.sv`/`mot_68000_stack_unit.sv` both expect `done` to fire unconditionally with `err` as a qualifier (matching `mot_68000_bus_cycle_unit.sv`'s own convention) -- meaning a real bus error previously deadlocked whichever client hit it, invisible until this slice finally drove one through the arbiter. Fixed by dropping the `!r_done_err` qualifier; `mot_68000_bus_arbiter_tb.sv`'s own bus-error case had the bug baked into its expected result and was updated to match. Full existing regression (`iverilog_gate7_unit_all`, `iverilog_ea_all`, Verilator) re-passes. | _none_ |
 | 1.0 | 2026-09-26 | _pending_ | **Gate 8 fourth slice: TRAP/TRAPV software traps.** Extends the Gate 8 mechanism to the two software-trap instructions: TRAP #n traps unconditionally to vector `32 + opcode[3:0]`; TRAPV traps to vector 7 only when V is set (`w_dec_is_trapv && w_sr_v`), both folded into the existing trigger/vector-select mux with no new datapath (decoder flags being mutually exclusive per opcode means the vector-select for TRAPV doesn't need to re-check V). CHK deliberately not wired: it's decoded (`w_dec_is_chk`) but has no execution path at all yet -- no bounds-check datapath comparing Dn against 0 and the source operand exists -- so there is nothing real to trap on; building that comparison logic is its own follow-on work, not a trigger-wiring exercise like TRAP/TRAPV were. Three new phases in `hvl/mot_68000_exception_tb.sv`: a real `TRAP #3` traps through vector 35; a real byte ADD overflow (V=1) followed by `TRAPV` traps through vector 7; a second `TRAPV` with V=0 is confirmed to fall through instead. Full existing regression (`iverilog_gate7_unit_all`, `iverilog_ea_all`, Verilator) re-passes unchanged. | _none_ |

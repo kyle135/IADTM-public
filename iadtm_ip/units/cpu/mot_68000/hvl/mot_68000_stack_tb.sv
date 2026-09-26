@@ -4,11 +4,20 @@ module mot_68000_stack_tb;
     logic        clk;
     logic        rst_n;
     logic        start;
-    logic [1:0]  op;
+    logic [2:0]  op;
     logic [31:0] sp_in;
     logic [31:0] return_pc;
     logic [15:0] exc_sr;
     logic [7:0]  exc_vector;
+    logic [15:0] exc_status;
+    logic [31:0] exc_access;
+    logic [15:0] exc_ir;
+    logic        bus_vpa;
+    logic        read_program;
+    logic [31:0] target_pc;
+    logic [ 1:0] bus_space;
+    logic [ 1:0] r_last_space;
+    logic [15:0] wlog [0:255];                    // Every word written, by word address
     logic        stack_busy;
     logic        stack_done;
     logic        stack_error;
@@ -43,10 +52,14 @@ module mot_68000_stack_tb;
     logic        r_last_write;
     logic [15:0] r_last_wdat;
     always_ff @(posedge clk) begin
+        if (!as_n && !rd_wr_n) wlog[adr[8:1]] <= driven_wdat;
+    end
+    always_ff @(posedge clk) begin
         if (bus_req) begin
             r_last_adr  <= bus_adr;
             r_last_write <= bus_write;
             r_last_wdat <= bus_wdat;
+            r_last_space <= bus_space;
         end
     end
     assign memory_rdat = (adr == 23'h000080) ? memory[0] :
@@ -63,8 +76,15 @@ module mot_68000_stack_tb;
         .i_op         ( op         ),
         .i_sp         ( sp_in      ),
         .i_return_pc  ( return_pc  ),
+        .i_target_pc  ( target_pc  ),
         .i_exc_sr     ( exc_sr     ),
         .i_exc_vector ( exc_vector ),
+        .i_exc_status ( exc_status ),
+        .i_exc_access ( exc_access ),
+        .i_exc_ir     ( exc_ir     ),
+        .i_int_level  ( 3'd0       ),
+        .i_read_program ( read_program ),
+        .o_bus_space  ( bus_space  ),
         .o_bus_req    ( bus_req    ),
         .o_bus_wr  ( bus_write  ),
         .o_bus_adr   ( bus_adr   ),
@@ -72,6 +92,7 @@ module mot_68000_stack_tb;
         .i_bus_busy   ( bus_busy   ),
         .i_bus_done   ( bus_done   ),
         .i_bus_err  ( bus_error  ),
+        .i_bus_vpa    ( bus_vpa    ),
         .i_bus_rdat  ( bus_rdat  ),
         .o_busy       ( stack_busy ),
         .o_done       ( stack_done ),
@@ -91,10 +112,13 @@ module mot_68000_stack_tb;
         .i_wdat     ( bus_wdat   ),
         .i_dtack_n  ( dtack_n     ),
         .i_berr_n   ( berr_n      ),
+        .i_vpa_n    ( 1'b1 ),
+        .i_fc       ( 3'b101 ),
         .t_dat      ( memory_rdat),
         .o_busy     ( bus_busy    ),
         .o_done     ( bus_done    ),
         .o_err      ( bus_error   ),
+        .o_vpa      ( bus_vpa     ),
         .o_rdat     ( bus_rdat   ),
         .o_as_n     ( as_n        ),
         .o_rd_wr_n  ( rd_wr_n     ),
@@ -122,6 +146,11 @@ module mot_68000_stack_tb;
         return_pc = 32'h12345678;
         exc_sr = 16'h0000;
         exc_vector = 8'h00;
+        exc_status = 16'h0000;
+        exc_access = 32'h0000_0000;
+        exc_ir     = 16'h0000;
+        read_program = 1'b0;
+        target_pc    = 32'h00000000;
         memory[0] = 16'h1234;
         memory[1] = 16'h5678;
         memory[2] = 16'h9ABC;
@@ -201,7 +230,59 @@ module mot_68000_stack_tb;
             $fatal(1, "EXCEPTION completion mismatch: error=%b SP=%h PC=%h",
                    stack_error, stack_sp, stack_pc);
 
-        $display("[mot_68000_stack_tb] PASS: BSR/JSR push, RTS pull, RTR CCR/PC pull, and EXCEPTION entry sequencing");
+        // EXCEPTION_LONG (group 0): the 14-byte frame, lowest address first --
+        // status word, access address hi/lo, IR, SR, PC hi/lo -- then the vector.
+        // Uses vector 4's table words again (the vector fetch is shared).
+        op         = 3'b100;
+        sp_in      = 32'h0000010E;
+        return_pc  = 32'h00001234;
+        exc_sr     = 16'h2704;
+        exc_status = 16'h0016;             // R/W=1 (read), I/N=0, FC=110
+        exc_access = 32'h00ABCDEF;
+        exc_ir     = 16'h4ED0;
+        exc_vector = 8'd4;
+        start = 1'b1;
+        tick;
+        start = 1'b0;
+        while (!stack_done) begin
+            tick;
+            if (stack_error) $fatal(1, "EXCEPTION_LONG ended in a bus error");
+        end
+        if (stack_sp !== 32'h00000100 || stack_pc !== 32'h0000A123)
+            $fatal(1, "EXCEPTION_LONG completion mismatch: SP=%h PC=%h", stack_sp, stack_pc);
+        if (wlog[8'h80] !== 16'h0016 || wlog[8'h81] !== 16'h00AB || wlog[8'h82] !== 16'hCDEF ||
+            wlog[8'h83] !== 16'h4ED0 || wlog[8'h84] !== 16'h2704 || wlog[8'h85] !== 16'h0000 ||
+            wlog[8'h86] !== 16'h1234)
+            $fatal(1, "EXCEPTION_LONG frame mismatch: %h %h %h %h %h %h %h",
+                   wlog[8'h80], wlog[8'h81], wlog[8'h82], wlog[8'h83], wlog[8'h84],
+                   wlog[8'h85], wlog[8'h86]);
+
+        // READ: one operand word at i_target_pc; SP and the continuation PC pass
+        // through unchanged, the word comes back on o_sr. Data space by default,
+        // program space for a PC-relative operand.
+        memory[2]  = 16'h5A5A;             // byte address 0x104
+        op         = 3'b111;
+        sp_in      = 32'h00000200;
+        return_pc  = 32'h00003456;
+        target_pc  = 32'h00000104;
+        for (int pass = 0; pass < 2; pass++) begin
+            read_program = pass[0];
+            start = 1'b1;
+            tick;
+            start = 1'b0;
+            while (!stack_done) begin
+                tick;
+                if (stack_error) $fatal(1, "READ ended in a bus error");
+            end
+            if (r_last_adr !== 24'h000104 || r_last_write !== 1'b0 ||
+                r_last_space !== (pass[0] ? 2'b01 : 2'b00))
+                $fatal(1, "READ bus command mismatch: adr=%h wr=%b space=%b",
+                       r_last_adr, r_last_write, r_last_space);
+            if (stack_sr !== 16'h5A5A || stack_sp !== 32'h00000200 || stack_pc !== 32'h00003456)
+                $fatal(1, "READ result mismatch: word=%h SP=%h PC=%h", stack_sr, stack_sp, stack_pc);
+        end
+
+        $display("[mot_68000_stack_tb] PASS: BSR/JSR push, RTS pull, RTR CCR/PC pull, EXCEPTION and EXCEPTION_LONG entry sequencing, operand READ");
         $finish;
     end
 endmodule : mot_68000_stack_tb

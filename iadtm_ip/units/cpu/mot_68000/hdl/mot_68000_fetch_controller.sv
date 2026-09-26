@@ -73,6 +73,10 @@ module mot_68000_fetch_controller
     wire       w_peek_is_bset;
     wire       w_peek_bit_dynamic;
     wire       w_peek_is_static_bitop;
+    wire       w_peek_is_chk;
+    wire       w_peek_is_ori_sr;
+    wire       w_peek_is_andi_sr;
+    wire       w_peek_is_eori_sr;
 
     mot_68000_decoder u_peek_decoder (
         .i_opcode      ( w_fetch_opcode      ),
@@ -89,7 +93,11 @@ module mot_68000_fetch_controller
         .o_is_bchg     ( w_peek_is_bchg      ),
         .o_is_bclr     ( w_peek_is_bclr      ),
         .o_is_bset     ( w_peek_is_bset      ),
-        .o_bit_dynamic ( w_peek_bit_dynamic  )
+        .o_bit_dynamic ( w_peek_bit_dynamic  ),
+        .o_is_chk      ( w_peek_is_chk       ),
+        .o_is_ori_sr   ( w_peek_is_ori_sr    ),
+        .o_is_andi_sr  ( w_peek_is_andi_sr   ),
+        .o_is_eori_sr  ( w_peek_is_eori_sr   )
     );
 
     // The static (non-dynamic) bit-number form of BTST/BCHG/BCLR/BSET reads its bit
@@ -131,6 +139,8 @@ module mot_68000_fetch_controller
         .i_is_jsr            ( w_peek_is_jsr         ),
         .i_is_lea            ( w_peek_is_lea         ),
         .i_is_static_bitop   ( w_peek_is_static_bitop ),
+        .i_is_chk            ( w_peek_is_chk         ),
+        .i_is_imm_sr         ( w_peek_is_ori_sr || w_peek_is_andi_sr || w_peek_is_eori_sr ),
         .i_branch_illegal    ( w_peek_branch_illegal ),
         .i_ea_ext_words      ( w_peek_ea_ext_words   ),
         .o_ext_words         ( w_ext_words           ),

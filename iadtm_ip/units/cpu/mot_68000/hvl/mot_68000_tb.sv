@@ -42,6 +42,11 @@ module mot_68000_tb;
     logic [15:0]   mem [0:32767];
     logic [31:0]   pc_cursor;
 
+    // Reset vectors: SSP (vector 0) stays 0, which this regression's MOVE USP checks
+    // rely on; the initial PC (vector 1) is the first word after the two vectors.
+    localparam logic [31:0] RESET_SSP = 32'h0000_0000;
+    localparam logic [31:0] RESET_PC  = 32'h0000_0008;
+
     assign halt_n = 1'bz;
     assign dtack_n = as_n;
     assign berr_n = 1'b1;
@@ -141,7 +146,11 @@ module mot_68000_tb;
         br_n       = 1'b1;
         bgack_n    = 1'b1;
         vpa_n      = 1'b1;
-        pc_cursor  = 32'd0;
+        pc_cursor  = RESET_PC;
+        mem[0] = RESET_SSP[31:16];
+        mem[1] = RESET_SSP[15:0];
+        mem[2] = RESET_PC[31:16];
+        mem[3] = RESET_PC[15:0];
 
         // Hold reset low long enough to observe the reset state.
         rst_n = 1'b0;
@@ -170,22 +179,24 @@ module mot_68000_tb;
         if (e !== 1'b0) $fatal(1, "E clock not low after reset");
         if (vma_n !== 1'b1) $fatal(1, "VMA_N not deasserted after reset");
 
-        // Releasing reset immediately kicks off the CPU's own boot fetch at PC=0, so the
-        // first instruction word must already be in memory by this same delta cycle --
-        // run0() below writes it before the fetch engine's multi-cycle bus read can ever
-        // sample it.
+        // Releasing reset starts the reset exception: the CPU reads SSP and PC from
+        // vectors 0/1, then begins fetching at RESET_PC. PC changes to RESET_PC on
+        // the same edge that fetch starts, and the opcode bus read is still a couple
+        // of cycles away, so run0() below writes the first word in time.
         rst_n = 1'b1;
+        wait_pc(RESET_PC);
+        if (dut.u_register_file.o_ssp !== RESET_SSP) $fatal(1, "Reset did not load SSP from vector 0. Got %08h", dut.u_register_file.o_ssp);
 
         // First real fetch: the IR captures the fetched opcode and the PC advances by one
         // word to represent the 68000's post-fetch PC progression.
         run0(16'h7000); // MOVEQ #0,D0 -- low byte <8 keeps the EA-mode field 000 (Dn-direct,
                         // no extension words), unlike an arbitrary placeholder word.
         if (dut.u_instruction_register.o_opcode !== 16'h7000) $fatal(1, "IR did not capture fetch word. Got %04h", dut.u_instruction_register.o_opcode);
-        if (dut.u_program_counter.o_pc !== 32'd2) $fatal(1, "PC did not advance after first fetch. Got %0d", dut.u_program_counter.o_pc);
+        if (dut.u_program_counter.o_pc !== RESET_PC + 32'd2) $fatal(1, "PC did not advance after first fetch. Got %0d", dut.u_program_counter.o_pc);
 
         run0(16'h7001); // MOVEQ #1,D0
         if (dut.u_instruction_register.o_opcode !== 16'h7001) $fatal(1, "IR did not update on second fetch. Got %04h", dut.u_instruction_register.o_opcode);
-        if (dut.u_program_counter.o_pc !== 32'd4) $fatal(1, "PC did not advance on second fetch. Got %0d", dut.u_program_counter.o_pc);
+        if (dut.u_program_counter.o_pc !== RESET_PC + 32'd4) $fatal(1, "PC did not advance on second fetch. Got %0d", dut.u_program_counter.o_pc);
 
         // MOVEQ writes a sign-extended byte to Dn and updates N/Z/V/C while preserving X.
         // The following NOP fetch retires each decoded MOVEQ at the next fetch boundary.

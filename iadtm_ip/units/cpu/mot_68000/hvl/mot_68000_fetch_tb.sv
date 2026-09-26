@@ -75,6 +75,8 @@ module mot_68000_fetch_tb;
         .i_wdat     ( 16'h0000    ),
         .i_dtack_n  ( dtack_n     ),
         .i_berr_n   ( berr_n      ),
+        .i_vpa_n    ( 1'b1 ),
+        .i_fc       ( 3'b101 ),
         .t_dat      ( dat         ),
         .o_busy     ( bus_busy    ),
         .o_done     ( bus_done    ),

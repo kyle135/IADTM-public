@@ -30,6 +30,8 @@ module mot_68000_bus_cycle_tb;
         .i_wdat     ( wdat_in ),
         .i_dtack_n  ( dtack_n  ),
         .i_berr_n   ( berr_n   ),
+        .i_vpa_n    ( 1'b1 ),
+        .i_fc       ( 3'b101 ),
         .t_dat      ( dat_in   ),
         .o_busy     ( busy     ),
         .o_done     ( done     ),

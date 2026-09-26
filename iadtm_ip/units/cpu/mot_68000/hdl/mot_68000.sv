@@ -195,7 +195,7 @@ module mot_68000
     logic [31:0] w_pc_wdat;                    // Next PC load value
     logic        w_pc_write;                    // Fetch or stack-completion PC write
     logic        w_stack_start;                 // One-cycle stack operation request
-    logic [ 1:0] w_stack_op;                   // 00=call, 01=RTS, 10=RTR/RTE, 11=EXCEPTION
+    logic [ 2:0] w_stack_op;                   // See mot_68000_stack_unit's OP_* encoding
     logic        w_stack_busy;
     logic        w_stack_done;
     logic        w_stack_err;
@@ -228,6 +228,47 @@ module mot_68000
     logic        w_exc_priv;                    // A privileged form was attempted outside S=1
     logic        w_exc_addr_err;                // JMP/JSR target has an odd (LSB=1) address
     logic        w_exc_buserr;                  // A fetch or stack bus cycle ended in /BERR
+    logic signed [15:0] w_chk_dn;               // CHK: the checked register (Dn, word, signed)
+    logic signed [15:0] w_chk_bound;            // CHK: the upper bound (source <ea>, word, signed)
+    logic        w_chk_eval;                    // CHK's source operand is available this cycle
+    logic        w_exc_chk;                     // CHK <ea>,Dn bounds violated: Dn<0 or Dn><ea>
+    logic        w_exec_chk_mem;                // Start CHK's memory-operand read (stack_unit READ)
+    logic        r_stack_is_chk;                // The stack op in flight is CHK's operand read
+    logic        w_ea_pc_rel;                   // EA is (d16,PC) or (d8,PC,Xn): program space
+    logic        w_dec_is_imm_sr;               // ANDI/ORI/EORI #data,SR
+    logic        w_exec_imm_sr;                 // Retire ANDI/ORI/EORI to SR (supervisor only)
+    logic [15:0] w_imm_sr_wdat;                 // SR op #data
+    logic [15:0] w_exc_old_sr;                  // SR as pushed on exception entry (CHK updates N first)
+    logic        w_exc_group0;                  // Bus/address error: long (14-byte) frame
+    logic        w_exc_pc_is_cur;               // Stack w_pc (not w_fc_next_pc) as the frame PC
+    logic [15:0] w_exc_status;                  // Group-0 status word: R/W, I/N, FC
+    logic [31:0] w_exc_access;                  // Group-0 faulting access address
+    // Function codes and bus-fault capture
+    logic [ 2:0] w_fetch_fc;                    // Program space, current S
+    logic [ 1:0] w_stack_space;                 // stack_unit: 00 data, 01 program, 10 CPU
+    logic [ 2:0] w_stack_fc;
+    logic [ 2:0] w_bus_fc;                      // Function code of the current/last bus cycle
+    logic        w_stack_bus_vpa;               // Stack-owned IACK ended in /VPA
+    logic        w_stack_proc_exc;              // stack_unit op is exception processing
+    logic [23:0] w_fault_adr;                   // Last /BERR cycle's byte address
+    logic        w_fault_rd;                    // Last /BERR cycle was a read
+    logic [ 2:0] w_fault_fc;                    // Last /BERR cycle's function code
+    // Interrupts, trace, and the instruction boundary
+    logic [ 2:0] r_ipl_s1, r_ipl_s2;            // /IPL2-0 synchroniser (inverted: level)
+    logic [ 2:0] r_ipl_level;                   // Level seen on two consecutive samples
+    logic        r_nmi_pending;                 // Level-7 transition not yet serviced
+    logic [ 2:0] w_int_level;                   // Level to acknowledge
+    logic        w_int_pending;                 // An interrupt should be taken now
+    logic        w_int_request;                 // Any interrupt request is present
+    logic        w_boundary;                    // An instruction (or stack op) just finished
+    logic        w_trace_arm_now;               // That instruction began with T=1
+    logic        w_boundary_defer;              // Settle state for a cycle before deciding
+    logic        r_boundary_hold;               // Deferred instruction-boundary cycle
+    logic        r_trace_armed;                 // Trace owed at the deferred boundary
+    logic        r_stack_trace;                 // In-flight stack op's instruction began with T=1
+    logic        w_take_trace;                  // Take the trace exception (vector 9) now
+    logic        w_take_int;                    // Take an interrupt now
+    logic        w_boot_trigger;                // One-shot: load SSP/PC from reset vectors 0/1
     // Fetch/decode outputs (Gate 2) -- not yet consumed by any control/datapath
     // sub-module, so they are sunk below alongside the skeleton's other unused nets.
     logic [15:0] w_ir_opcode;                   // Latched operation word
@@ -448,9 +489,73 @@ module mot_68000
 
     assign w_pc_write  = r_retire || w_stack_done;
     assign w_pc_wdat  = w_next_fetch_pc;
-    // Nothing can retire before anything has ever been fetched, so the very first
-    // fetch needs an explicit one-shot kick the cycle reset releases.
-    assign w_fetch_start = !r_booted || (r_retire && !w_stack_start) || w_stack_done;
+
+    // Instruction boundary. An instruction finishes either at retire (when it starts
+    // no stack op) or when its stack op completes; exception entry and the reset
+    // vector load also end at w_stack_done. Normally the next fetch starts right
+    // there. Trace and interrupts are taken at a boundary instead, but that same
+    // cycle is still writing the finished instruction's results (SR, SP, PC), so the
+    // decision is deferred one cycle (r_boundary_hold) whenever one could apply and
+    // is made against the settled state -- e.g. an interrupt unmasked by the MOVE to
+    // SR or RTE that just finished, or an SSP the instruction just changed. With no
+    // trace armed and no interrupt request present, timing is unchanged.
+    // A stack op whose completion starts another one (CHK trapping on the operand it
+    // just read) is not a boundary either; the exception entry that follows ends it.
+    assign w_boundary       = (r_retire || w_stack_done) && !w_stack_start;
+    assign w_trace_arm_now  = (r_retire && !w_stack_start) ? w_sr_t
+                            : (w_stack_done && !w_stack_start) ? r_stack_trace : 1'b0;
+    assign w_boundary_defer = w_trace_arm_now || w_int_request;
+    assign w_take_trace     = r_boundary_hold && r_trace_armed;
+    assign w_take_int       = r_boundary_hold && !r_trace_armed && w_int_pending;
+    assign w_fetch_start    = (w_boundary && !w_boundary_defer) ||
+                              (r_boundary_hold && !w_take_trace && !w_take_int);
+    // The first "instruction" after reset is the vector-0/1 load itself.
+    assign w_boot_trigger   = !r_booted;
+
+    // Interrupt level: /IPL2-0 are active-low; a level is accepted once it reads the
+    // same on two consecutive synchronised samples. Levels 1-6 are taken while
+    // level > I2-I0. Level 7 is non-maskable: each transition into 7 latches a
+    // request that is taken even with I2-I0 = 7 (and, like any level, it is also
+    // taken whenever it exceeds the mask).
+    assign w_int_level   = r_nmi_pending ? 3'd7 : r_ipl_level;
+    assign w_int_pending = (r_ipl_level > w_sr_ipl_mask) || r_nmi_pending;
+    assign w_int_request = (r_ipl_level != 3'd0) || r_nmi_pending;
+
+    always_ff @(posedge i_clk or negedge i_rst_n) begin : INTERRUPT_INPUT
+        if (!i_rst_n) begin
+            r_ipl_s1      <= 3'd0;
+            r_ipl_s2      <= 3'd0;
+            r_ipl_level   <= 3'd0;
+            r_nmi_pending <= 1'b0;
+        end else begin
+            r_ipl_s1 <= ~i_ipl_n;
+            r_ipl_s2 <= r_ipl_s1;
+            if (r_ipl_s1 == r_ipl_s2)
+                r_ipl_level <= r_ipl_s2;
+            if (w_take_int && (w_int_level == 3'd7))
+                r_nmi_pending <= 1'b0;
+            else if ((r_ipl_s1 == r_ipl_s2) && (r_ipl_s2 == 3'd7) && (r_ipl_level != 3'd7))
+                r_nmi_pending <= 1'b1;
+        end
+    end : INTERRUPT_INPUT
+
+    always_ff @(posedge i_clk or negedge i_rst_n) begin : BOUNDARY
+        if (!i_rst_n) begin
+            r_boundary_hold <= 1'b0;
+            r_trace_armed   <= 1'b0;
+            r_stack_trace   <= 1'b0;
+        end else begin
+            r_boundary_hold <= w_boundary && w_boundary_defer;
+            if (w_boundary)
+                r_trace_armed <= w_trace_arm_now;
+            // A BSR/JSR/RTS/RTR/RTE that began with T=1 is traced once its stack
+            // op completes. Exception/interrupt entry and the reset load are not.
+            if (w_stack_start)
+                r_stack_trace <= w_sr_t && !w_exc_trigger && !w_boot_trigger;
+            else if (w_stack_done)
+                r_stack_trace <= 1'b0;
+        end
+    end : BOUNDARY
     assign w_fetch_pulse = w_fc_valid;
 
     always_ff @(posedge i_clk or negedge i_rst_n) begin : RETIRE_PULSE
@@ -467,13 +572,16 @@ module mot_68000
         if (!i_rst_n) begin
             r_stack_is_rtr <= 1'b0;
             r_stack_is_rte <= 1'b0;
+            r_stack_is_chk <= 1'b0;
         end else begin
             if (w_stack_start) begin
                 r_stack_is_rtr <= w_exec_rtr;
                 r_stack_is_rte <= w_exec_rte;
+                r_stack_is_chk <= w_exec_chk_mem && !w_exc_trigger;
             end else if (w_stack_done) begin
                 r_stack_is_rtr <= 1'b0;
                 r_stack_is_rte <= 1'b0;
+                r_stack_is_chk <= 1'b0;
             end
         end
     end : STACK_OP
@@ -556,10 +664,13 @@ module mot_68000
     // (w_stack_sr, the full pulled word, instead of w_stack_ccr's low byte).
     assign w_exec_rte      = r_retire && w_dec_is_rte && w_sr_s && !w_stack_busy;
     assign w_stack_start   = w_exec_bsr || w_exec_jsr || w_exec_rts || w_exec_rtr ||
-                             w_exec_rte || w_exc_trigger;
-    assign w_stack_op      = w_exc_trigger        ? 2'b11
-                            : (w_exec_rts)        ? 2'b01
-                            : (w_exec_rtr || w_exec_rte) ? 2'b10 : 2'b00;
+                             w_exec_rte || w_exec_chk_mem || w_exc_trigger || w_boot_trigger;
+    assign w_stack_op      = w_boot_trigger       ? 3'b110              // RESET_BOOT
+                            : w_take_int          ? 3'b101              // INTERRUPT
+                            : w_exc_trigger       ? (w_exc_group0 ? 3'b100 : 3'b011)
+                            : w_exec_chk_mem      ? 3'b111              // READ
+                            : (w_exec_rts)        ? 3'b001
+                            : (w_exec_rtr || w_exec_rte) ? 3'b010 : 3'b000;
     assign w_stack_restore_ccr = w_stack_done && r_stack_is_rtr;
     assign w_stack_restore_sr  = w_stack_done && r_stack_is_rte;
     assign w_exec_jmp      = r_retire && w_dec_is_jmp &&
@@ -759,9 +870,15 @@ module mot_68000
         w_rf_wr_usp = 1'b0;
         w_rf_wdat  = w_move_data;
 
-        if (w_stack_done) begin
+        if (w_stack_done && !r_stack_is_chk) begin
             w_rf_wr_a7 = 1'b1;
             w_rf_wdat = w_stack_sp;
+        end
+        else if (w_exec_chk_mem && (w_ea_predec || w_ea_postinc)) begin
+            // CHK -(An)/(An)+: word-sized, so An moves by 2 (A7 included).
+            w_rf_wdat = w_ea_predec ? w_ea_adr : w_ea_adr + 32'd2;
+            if (w_dec_ea_reg == 3'b111) w_rf_wr_a7 = 1'b1;
+            else                        w_rf_wr_a  = 7'b000_0001 << w_dec_ea_reg;
         end
         else if (w_exec_moveq) begin
             w_rf_wr_d  = 8'b0000_0001 << w_dec_reg9;
@@ -912,73 +1029,115 @@ module mot_68000
             w_ccr_wdat = {3'b000, w_sr_x, w_move_n, w_move_z, w_move_v, w_move_c};
     end : CCR_WDATA_MUX
 
-    // Gate 8: the explicit ILLEGAL instruction ($4AFC) and every other architecturally
-    // undefined opcode (w_dec_illegal -- decoder.o_illegal, covering both permanently-
-    // unassigned lines A/F and the other undefined encodings already resolvable at
-    // this gate) all trap. Line A and Line F are their own vectors (10, 11); every
-    // other undefined/illegal encoding -- including the explicit $4AFC opcode, whose
-    // own line is 4, not A or F -- shares vector 4 with no special-casing needed.
-    // Privilege violation (vector 8) fires for the two privileged forms that already
-    // have a real (if S-gated) execution path -- MOVE to SR and MOVE USP -- attempted
-    // outside supervisor state; ANDI/ORI/EORI to SR are also privileged but aren't
-    // executed at all yet (their immediate-source memory-referencing sequencing is
-    // Gate 9 work), so their privilege check is follow-on work alongside that.
-    // TRAP #n (vector 32+n, n=opcode's low 4 bits) always traps; TRAPV (vector 7)
-    // only when V is set. CHK is NOT wired yet, unlike every trap type above: it
-    // needs a real signed range-check datapath (Dn against 0 and the source
-    // operand) that plain decode alone can't provide, the same reason
-    // ANDI/ORI/EORI to SR's privilege check waits on Gate 9 -- CHK has no execution
-    // path at all yet (decoded only), so there is nothing real to trap on.
-    // Address error (vector 3): JMP/JSR only actually redirect when their computed
-    // target is even (see w_exec_jmp/w_exec_jsr's own !w_ea_adr[0] guard above); an
-    // odd target reaches w_exc_addr_err here instead of executing. Bcc/BRA/BSR/DBcc
-    // targets and RTS/RTR's pulled PC can be architecturally odd too (an odd
-    // displacement or an odd pulled long), but checking those safely means touching
-    // already-verified Gate 7 branch/stack exec_* conditions, so that's follow-on
-    // work, not part of this slice.
-    // Bus error (vector 2): a fetch or stack-owned bus cycle (w_fc_err/w_stack_err,
-    // both one-cycle completion pulses from mot_68000_bus_arbiter, exactly like
-    // w_fc_valid/w_stack_done) ended in /BERR. Unlike every trigger above, this
-    // isn't gated by r_retire -- it fires whenever the errored cycle completes,
-    // async to decode/retire. The old PC saved is w_pc (not w_fc_next_pc, which may
-    // be stale/irrelevant for a fetch that never committed) -- a real but
-    // approximate stand-in; genuine bus/address-error fidelity (the long-format
-    // frame capturing the actual faulting address/function-code/instruction
-    // register, plus double-bus-fault handling for an error during exception entry
-    // itself) is explicitly Gate 15 work, not this gate's.
-    // Group-1/group-2 exception entry forces S=1 (supervisor) and T=0 (trace off)
-    // while leaving I2-I0 and the CCR untouched, reusing mot_68000_stack_unit's new
-    // OP_EXCEPTION (push old SR+PC, then read the 2-word vector-table entry -- see
-    // its header for the full derivation). Every other trap type this gate still
-    // needs (CHK, and the prioritized interrupt system) reuses this same mechanism
-    // and is follow-on work, not yet wired here.
-    assign w_exc_priv     = !w_sr_s && (w_dec_is_move_to_sr || w_dec_is_move_usp || w_dec_is_rte);
+    // Gate 8 exception sources and the frame each one stacks.
+    //
+    // Group 2 (stacked PC = next instruction):
+    //   TRAP #n (vector 32+n), TRAPV when V=1 (7), and CHK (6). CHK <ea>,Dn compares
+    //   Dn's low word, signed, against 0..<ea>. Dm and #<data> sources are checked at
+    //   retire; a memory source is first read by the stack unit's READ op (after the
+    //   (An)+/-(An) update), and checked when that read completes -- a trap then
+    //   starts straight from that completion. CHK sets N as part of the instruction
+    //   (Dn's sign bit in either trapping case) before exception processing, so the
+    //   stacked SR carries the new N (w_exc_old_sr); Z/V/C are undefined and kept.
+    // Group 1 (stacked PC = the faulting instruction itself -- which is what lets a
+    // Line-A/Line-F handler read the opcode it is emulating):
+    //   illegal instruction ($4AFC and every other undefined encoding, vector 4),
+    //   Line A (10), Line F (11), and privilege violation (8) for MOVE to SR, MOVE USP
+    //   RTE and ANDI/ORI/EORI to SR outside supervisor state.
+    // Group 1, taken at an instruction boundary (stacked PC = next instruction):
+    //   trace (9) when the finished instruction began with T=1, and interrupts (see
+    //   INTERRUPT_INPUT/BOUNDARY above; the vector comes from the IACK cycle). Trace
+    //   has priority; a pending interrupt is then taken before the trace handler's
+    //   first instruction, at the boundary that entry itself ends on.
+    // Group 0 (long 14-byte frame, see mot_68000_stack_unit):
+    //   bus error (2) -- a fetch or stack-owned bus cycle ended in /BERR. Not gated by
+    //   retire; it fires when the errored cycle completes. The frame records the
+    //   faulting cycle's address, direction and function code as the arbiter latched
+    //   them; I/N is 1 when the fault hit exception processing itself. Stacked PC is
+    //   w_pc (the instruction being fetched/executed).
+    //   address error (3) -- a JMP/JSR whose target is odd, or a CHK whose memory
+    //   operand is at an odd address. None of them redirect or read in that case;
+    //   the frame records the odd address as a read in program space (JMP/JSR, and
+    //   PC-relative CHK) or data space. Stacked PC is the next instruction. Odd
+    //   Bcc/BSR/DBcc targets and odd RTS/RTR-pulled PCs are not detected yet.
+    // Entry forces S=1 and T=0 (interrupts also set I2-I0 to the level taken); RTE
+    // restores the stacked SR unforced.
+    assign w_ea_pc_rel    = (w_dec_ea_mode == 3'b111) && (w_dec_ea_reg[2:1] == 2'b01);
+    assign w_chk_dn       = w_sel_d_reg9[15:0];
+    assign w_chk_bound    = w_ea_is_immediate ? w_fc_ext1
+                          : w_ea_is_dn_direct ? w_sel_d_ea[15:0]
+                                              : w_stack_sr;           // READ's word
+    assign w_exec_chk_mem = r_retire && w_dec_is_chk && w_ea_is_memory && !w_ea_illegal &&
+                            !w_stack_busy && !w_ea_adr[0];
+    assign w_chk_eval     = w_dec_is_chk &&
+                            ((r_retire && (w_ea_is_dn_direct || w_ea_is_immediate)) ||
+                             (w_stack_done && r_stack_is_chk));
+    assign w_exc_chk      = w_chk_eval && ((w_chk_dn < 16'sd0) || (w_chk_dn > w_chk_bound));
+    assign w_dec_is_imm_sr = w_dec_is_ori_sr || w_dec_is_andi_sr || w_dec_is_eori_sr;
+    assign w_exc_priv     = !w_sr_s && (w_dec_is_move_to_sr || w_dec_is_move_usp || w_dec_is_rte ||
+                                        w_dec_is_imm_sr);
     assign w_exc_addr_err = (w_dec_is_jmp && w_ea_is_memory && !w_ea_predec && !w_ea_postinc &&
                              !w_ea_illegal && w_ea_adr[0]) ||
                             (w_dec_is_jsr && w_ea_is_memory && !w_ea_predec && !w_ea_postinc &&
-                             !w_ea_illegal && !w_stack_busy && w_ea_adr[0]);
+                             !w_ea_illegal && !w_stack_busy && w_ea_adr[0]) ||
+                            (w_dec_is_chk && w_ea_is_memory && !w_ea_illegal &&
+                             !w_stack_busy && w_ea_adr[0]);
     assign w_exc_buserr   = w_fc_err || w_stack_err;
+    // w_exc_chk carries its own timing (retire, or its operand read completing).
     assign w_exc_trigger  = (r_retire && (w_dec_is_illegal_instr || w_dec_illegal || w_exc_priv ||
                                           w_dec_is_trap || (w_dec_is_trapv && w_sr_v) ||
                                           w_exc_addr_err)) ||
-                            w_exc_buserr;
-    // w_dec_is_trapv's own vector (7) doesn't need to re-check w_sr_v here: decoder
-    // flags are mutually exclusive per opcode, so w_dec_is_trapv true alongside
-    // w_exc_trigger true can only mean the (w_dec_is_trapv && w_sr_v) trigger term
-    // above is what fired.
+                            w_exc_chk || w_exc_buserr || w_take_trace || w_take_int;
+    assign w_exc_group0   = w_exc_buserr || (r_retire && w_exc_addr_err);
+    assign w_exc_pc_is_cur = w_exc_buserr || w_take_trace || w_take_int ||
+                             (r_retire && (w_dec_is_illegal_instr || w_dec_illegal || w_exc_priv));
+    // Group-0 status word: {R/W (1=read), I/N (1=not an instruction), FC2-FC0}.
+    assign w_exc_status   = w_exc_buserr
+                            ? {11'd0, w_fault_rd, (w_stack_err && w_stack_proc_exc), w_fault_fc}
+                            : {11'd0, 1'b1, 1'b0, w_sr_s,
+                               (w_dec_is_chk && !w_ea_pc_rel) ? 2'b01 : 2'b10};
+    assign w_exc_access   = w_exc_buserr ? {8'd0, w_fault_adr} : w_ea_adr;
+    // The SR as it stands when exception processing begins: w_sr, except that CHK
+    // updates N first. Gated by !w_exc_buserr since a bus error can arrive on the
+    // same cycle a CHK happens to be retiring.
+    assign w_exc_old_sr   = (w_exc_chk && !w_exc_buserr)
+                            ? {w_sr[15:4], w_chk_dn[15], w_sr[2:0]} : w_sr;
+    // Bus error and trace are checked before the decode-based sources: those decode
+    // flags stay asserted after their instruction retires, so they must only win on
+    // their own retire cycle. w_dec_is_trapv doesn't re-check w_sr_v: decoder flags
+    // are mutually exclusive per opcode, so reaching it means TRAPV's own term fired.
+    // Interrupt entry ignores this mux (the vector comes from the IACK cycle).
     assign w_exc_vector  = w_exc_buserr         ? 8'd2
+                          : w_take_trace        ? 8'd9
                           : w_exc_addr_err      ? 8'd3
+                          : w_exc_chk           ? 8'd6
                           : w_exc_priv          ? 8'd8
                           : w_dec_is_trap        ? (8'd32 + {4'd0, w_dec_disp8[3:0]})
                           : w_dec_is_trapv       ? 8'd7
                           : (w_dec_line == 4'hA) ? 8'd10
                           : (w_dec_line == 4'hF) ? 8'd11 : 8'd4;
 
+    // ANDI/ORI/EORI #data,SR (supervisor only; see w_exc_priv). The status register
+    // itself forces the reserved bits back to 0.
+    assign w_exec_imm_sr = r_retire && w_dec_is_imm_sr && w_sr_s;
+    assign w_imm_sr_wdat = w_dec_is_andi_sr ? (w_sr & w_fc_ext1)
+                         : w_dec_is_ori_sr  ? (w_sr | w_fc_ext1)
+                                            : (w_sr ^ w_fc_ext1);
+
     // RTE restores the whole SR exactly as pushed (no forcing, unlike entry).
-    assign w_sr_load  = w_exec_move_to_sr || w_exc_trigger || w_stack_restore_sr;
-    assign w_sr_wdat = w_exc_trigger        ? {1'b0, w_sr[14], 1'b1, w_sr[12:0]}
+    assign w_sr_load  = w_exec_move_to_sr || w_exec_imm_sr || w_exc_trigger || w_stack_restore_sr;
+    assign w_sr_wdat = w_take_int           ? {1'b0, w_sr[14], 1'b1, w_sr[12:11], w_int_level, w_sr[7:0]}
+                     : w_exc_trigger        ? {1'b0, w_exc_old_sr[14], 1'b1, w_exc_old_sr[12:0]}
                      : w_stack_restore_sr   ? w_stack_sr
+                     : w_exec_imm_sr        ? w_imm_sr_wdat
                                              : w_sel_d_ea[15:0];
+
+    // Function codes: program space for fetches, data space for stack/vector
+    // traffic, CPU space (111) for interrupt acknowledge; bit 2 is S. The reset
+    // vector load uses supervisor program space.
+    assign w_fetch_fc = {w_sr_s, 2'b10};
+    assign w_stack_fc = (w_stack_space == 2'b10) ? 3'b111
+                      : {w_sr_s, (w_stack_space == 2'b01) ? 2'b10 : 2'b01};
 
     // TODO: replace these skeleton tie-offs once the datapath and control sub-modules
     //       drive the external bus. The values below hold the interface in its safe
@@ -989,7 +1148,7 @@ module mot_68000
     assign o_lds_n    = w_bus_lds_n;
     assign o_adr      = w_bus_adr;
     assign t_dat      = (!w_bus_as_n && !w_bus_rd_wr_n) ? w_bus_drive_dat : {D{1'bz}};
-    assign o_fc       = 3'b000;                 // Function code idle
+    assign o_fc       = w_bus_fc;               // Function code of the current/last cycle
     assign o_bg_n     = 1'b1;                   // No bus grant
     assign o_e        = 1'b0;                   // 6800 enable clock low
     assign o_vma_n    = 1'b1;                   // Valid-memory-address deasserted
@@ -1060,6 +1219,7 @@ module mot_68000
         .i_fetch_wr         ( 1'b0                  ),
         .i_fetch_adr        ( w_fetch_bus_adr      ),
         .i_fetch_wdat       ( '0                    ),
+        .i_fetch_fc         ( w_fetch_fc            ),
         .o_fetch_busy       ( w_fetch_bus_busy      ),
         .o_fetch_done       ( w_fetch_bus_done      ),
         .o_fetch_err        ( w_fetch_bus_err       ),
@@ -1068,18 +1228,25 @@ module mot_68000
         .i_stack_wr         ( w_stack_wr           ),
         .i_stack_adr        ( w_stack_adr            ),
         .i_stack_wdat       ( w_stack_wdat           ),
+        .i_stack_fc         ( w_stack_fc             ),
         .o_stack_busy       ( w_stack_bus_busy      ),
         .o_stack_done       ( w_stack_bus_done      ),
         .o_stack_err        ( w_stack_bus_err     ),
+        .o_stack_vpa        ( w_stack_bus_vpa        ),
         .o_stack_rdat       ( w_stack_bus_rdat     ),
+        .o_fault_adr        ( w_fault_adr            ),
+        .o_fault_rd         ( w_fault_rd             ),
+        .o_fault_fc         ( w_fault_fc             ),
         .i_dtack_n          ( i_dtack_n              ),
         .i_berr_n           ( i_berr_n               ),
+        .i_vpa_n            ( i_vpa_n                ),
         .t_dat              ( t_dat                  ),
         .o_as_n             ( w_bus_as_n             ),
         .o_rd_wr_n          ( w_bus_rd_wr_n          ),
         .o_uds_n            ( w_bus_uds_n            ),
         .o_lds_n            ( w_bus_lds_n            ),
         .o_adr              ( w_bus_adr              ),
+        .o_fc               ( w_bus_fc               ),
         .o_wdat             ( w_bus_drive_dat       ));
 
     mot_68000_fetch_controller
@@ -1114,23 +1281,31 @@ module mot_68000
         // in user mode (before S is forced to 1) -- read SSP directly rather than the
         // S-banked w_reg_a7, which would still read USP this same cycle.
         .i_sp                ( w_exc_trigger ? w_reg_ssp : w_reg_a7 ),
-        // Bus error's saved PC uses w_pc (see w_exc_buserr's derivation above):
-        // w_fc_next_pc may be stale/irrelevant for a fetch that never committed.
-        .i_return_pc         ( w_exc_buserr ? w_pc : w_fc_next_pc ),
-        .i_target_pc         ( w_exec_jsr ? w_ea_adr : w_branch_target ),
-        .i_exc_sr            ( w_sr                  ),
+        // Frame PC: the current instruction (w_pc) for group 0/1 sources and at an
+        // instruction boundary, else the next instruction (see w_exc_pc_is_cur).
+        .i_return_pc         ( w_exc_pc_is_cur ? w_pc : w_fc_next_pc ),
+        .i_target_pc         ( (w_exec_jsr || w_exec_chk_mem) ? w_ea_adr : w_branch_target ),
+        .i_exc_sr            ( w_exc_old_sr          ),
         .i_exc_vector        ( w_exc_vector          ),
+        .i_exc_status        ( w_exc_status          ),
+        .i_exc_access        ( w_exc_access          ),
+        .i_exc_ir            ( w_ir_opcode           ),
+        .i_int_level         ( w_int_level           ),
+        .i_read_program      ( w_ea_pc_rel           ),
         .o_bus_req           ( w_stack_req             ),
         .o_bus_wr         ( w_stack_wr           ),
         .o_bus_adr          ( w_stack_adr            ),
         .o_bus_wdat         ( w_stack_wdat           ),
+        .o_bus_space         ( w_stack_space         ),
         .i_bus_busy          ( w_stack_bus_busy      ),
         .i_bus_done          ( w_stack_bus_done      ),
         .i_bus_err         ( w_stack_bus_err     ),
+        .i_bus_vpa           ( w_stack_bus_vpa       ),
         .i_bus_rdat         ( w_stack_bus_rdat     ),
         .o_busy              ( w_stack_busy          ),
         .o_done              ( w_stack_done          ),
         .o_err             ( w_stack_err         ),
+        .o_proc_exc          ( w_stack_proc_exc      ),
         .o_sp                ( w_stack_sp            ),
         .o_pc                ( w_stack_pc            ),
         .o_ccr               ( w_stack_ccr            ),
@@ -1413,7 +1588,9 @@ module mot_68000
         .i_reg_d            ( w_reg_d                ), // [32] D0-D7
         .i_reg_a            ( w_reg_a                ), // [32] A0-A6
         .i_a7               ( w_reg_a7               ), // [32] Banked A7
-        .i_pc               ( w_fc_next_pc           ), // [32] PC of first extension word
+        .i_pc               ( w_fc_next_pc - 32'd2   ), // [32] PC of first extension word
+                                                         //     (every executed PC-relative
+                                                         //     EA is the sole extension)
         //----------------------------------------------//-------------------------------
         // Extension words (from fetch sequencer)       // Size & Descriptions
         //----------------------------------------------//-------------------------------

@@ -5,7 +5,8 @@
 // autonomous fetch/retire pipeline (mot_68000_fetch_controller) reading a single
 // unified word-addressed memory image, rather than an injected fetch interface. Each
 // phase either falls through naturally into the next or is bridged by a real JMP;
-// only non-PC state (SSP, and the stack words RTR pulls) is ever poked directly.
+// only non-PC state (mid-run SSP resets, and the stack words RTR pulls) is ever poked
+// directly; the initial SSP and PC come from the real reset vectors 0/1.
 module mot_68000_gate7_tb;
     logic clk;
     logic rst_n;
@@ -31,9 +32,9 @@ module mot_68000_gate7_tb;
     logic [31:0] jsr_expected_return;
 
     localparam logic [31:0] STACK_BASE     = 32'h0000F000;
-    localparam logic [31:0] PHASE1_ADDR    = 32'h00000000; // BSR +6 -> target 0x00000008
-    localparam logic [31:0] PHASE1_BRIDGE  = 32'h00000002; // JMP to PHASE2 (BSR's return adr)
-    localparam logic [31:0] PHASE1_RTS     = 32'h00000008; // BSR's target: RTS
+    localparam logic [31:0] PHASE1_ADDR    = 32'h00000200; // BSR +6 -> target 0x00000208
+    localparam logic [31:0] PHASE1_BRIDGE  = 32'h00000202; // JMP to PHASE2 (BSR's return adr)
+    localparam logic [31:0] PHASE1_RTS     = 32'h00000208; // BSR's target: RTS
     localparam logic [31:0] PHASE2_ADDR    = 32'h00000040; // RTR
     localparam logic [31:0] PHASE3_ADDR    = 32'h00002000; // JSR test, reached via RTR's pulled PC
     localparam logic [31:0] JSR_TARGET     = 32'h00000120; // JSR's target; also launches the JMP test
@@ -137,13 +138,19 @@ module mot_68000_gate7_tb;
         mem[STACK_BASE[15:1]+1]     = PHASE3_ADDR[31:16];      // PC high
         mem[STACK_BASE[15:1]+2]     = PHASE3_ADDR[15:0];       // PC low
 
+        // Reset vectors: SSP (vector 0) and PC (vector 1).
+        mem[0] = STACK_BASE[31:16];
+        mem[1] = STACK_BASE[15:0];
+        mem[2] = PHASE1_ADDR[31:16];
+        mem[3] = PHASE1_ADDR[15:0];
+
         repeat (3) tick;
         rst_n = 1'b1;
-        dut.u_register_file.o_ssp = STACK_BASE;
 
         // --- PHASE 1: BSR/RTS ---------------------------------------------------
         wait_pc(PHASE1_RTS);
-        if (mem[(STACK_BASE-32'd4)>>1] !== 16'h0000 || mem[(STACK_BASE-32'd2)>>1] !== 16'h0002)
+        if (mem[(STACK_BASE-32'd4)>>1] !== PHASE1_BRIDGE[31:16] ||
+            mem[(STACK_BASE-32'd2)>>1] !== PHASE1_BRIDGE[15:0])
             $fatal(1, "BSR return-PC push mismatch: %h %h",
                    mem[(STACK_BASE-32'd4)>>1], mem[(STACK_BASE-32'd2)>>1]);
         if (dut.u_register_file.o_ssp !== STACK_BASE - 32'd4)
