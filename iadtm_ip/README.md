@@ -115,7 +115,7 @@ Development markers: ✅ implementation tracked as complete; 🚧 in progress;
   - ✅ [mos_6502](units/cpu/mos_6502/README.md)
     - ✅ [sw](units/cpu/mos_6502/sw/README.md)
   - ✅ [zil_z80](units/cpu/zil_z80/README.md)
-  - ❌ [mot_68000](units/cpu/mot_68000/README.md)
+  - 🔧 [mot_68000](units/cpu/mot_68000/README.md) — **Simulation Verified**; Gates 0-7 complete (architectural state, full 65,536-opcode decode map, all 14 addressing modes, register-direct data-movement/ALU/shift/bit-op execution, and program control) through a real bus-backed fetch/retire pipeline, passing under Icarus and Verilator. Gate 8 (exceptions/interrupts) in progress: generic exception-entry mechanism landed, covering the explicit ILLEGAL opcode, every other undefined encoding (Line A/vector 10, Line F/vector 11, else vector 4), privilege violation on MOVE to SR/MOVE USP (vector 8), the TRAP #n/TRAPV software traps (vectors 32+n/7), and address/bus error (vectors 3/2 - surfaced and fixed a real pre-existing bus_arbiter deadlock bug on /BERR); CHK (needs its own range-check datapath first), the long-format bus/address-error frame (Gate 15), RTE, the interrupt system, full bus fidelity, and synthesis remain
   - ❌ [ricoh_5a22](units/cpu/ricoh_5a22/README.md)
   - ✅ [huc_6280](units/cpu/huc_6280/README.md) (core complete; board-level PC Engine integration pending)
 - ✅ crypto

@@ -7,6 +7,8 @@ module mot_68000_stack_tb;
     logic [1:0]  op;
     logic [31:0] sp_in;
     logic [31:0] return_pc;
+    logic [15:0] exc_sr;
+    logic [7:0]  exc_vector;
     logic        stack_busy;
     logic        stack_done;
     logic        stack_error;
@@ -31,6 +33,7 @@ module mot_68000_stack_tb;
     logic        dtack_n;
     logic        berr_n;
     logic [15:0] memory [0:3];
+    logic [15:0] vector_table [0:1];              // Word addresses 8/9 (byte 16/18): vector 4
 
     assign dtack_n = !bus_busy;
     assign berr_n  = 1'b1;
@@ -48,7 +51,9 @@ module mot_68000_stack_tb;
     assign memory_rdat = (adr == 23'h000080) ? memory[0] :
                           (adr == 23'h000081) ? memory[1] :
                           (adr == 23'h000082) ? memory[2] :
-                          (adr == 23'h000083) ? memory[3] : 16'h0000;
+                          (adr == 23'h000083) ? memory[3] :
+                          (adr == 23'h000008) ? vector_table[0] :
+                          (adr == 23'h000009) ? vector_table[1] : 16'h0000;
 
     mot_68000_stack_unit stack (
         .i_clk        ( clk        ),
@@ -57,6 +62,8 @@ module mot_68000_stack_tb;
         .i_op         ( op         ),
         .i_sp         ( sp_in      ),
         .i_return_pc  ( return_pc  ),
+        .i_exc_sr     ( exc_sr     ),
+        .i_exc_vector ( exc_vector ),
         .o_bus_req    ( bus_req    ),
         .o_bus_wr  ( bus_write  ),
         .o_bus_adr   ( bus_adr   ),
@@ -111,6 +118,8 @@ module mot_68000_stack_tb;
         op = 2'b00;
         sp_in = 32'h00000108;
         return_pc = 32'h12345678;
+        exc_sr = 16'h0000;
+        exc_vector = 8'h00;
         memory[0] = 16'h1234;
         memory[1] = 16'h5678;
         memory[2] = 16'h9ABC;
@@ -155,7 +164,37 @@ module mot_68000_stack_tb;
             stack_sp !== 32'h00000106)
             $fatal(1, "RTR result mismatch: error=%b CCR=%h PC=%h SP=%h", stack_error, stack_ccr, stack_pc, stack_sp);
 
-        $display("[mot_68000_stack_tb] PASS: BSR/JSR push, RTS pull, and RTR CCR/PC pull sequencing");
+        // EXCEPTION: push the short-format frame (SR at SP-6, PC hi at SP-4, PC lo at
+        // SP-2), then read the 2-word vector-table entry at i_exc_vector*4 and return
+        // it via o_pc/o_sp -- the same mechanism Gate 8's ILLEGAL-instruction trap
+        // (and every later trap type) reuses for exception entry.
+        vector_table[0] = 16'h0000;
+        vector_table[1] = 16'hA123;
+        op = 2'b11;
+        sp_in = 32'h00000108;
+        return_pc = 32'h00001000;
+        exc_sr = 16'hA710;
+        exc_vector = 8'd4;
+        start = 1'b1;
+        tick;
+        start = 1'b0;
+        while (!bus_busy) tick;
+        if (r_last_adr !== 24'h000102 || r_last_write !== 1'b1 || r_last_wdat !== 16'hA710)
+            $fatal(1, "EXCEPTION SR-push mismatch: adr=%h data=%h", r_last_adr, r_last_wdat);
+        while (!stack_done) begin
+            tick;
+            if (r_last_adr == 24'h000104 &&
+                (r_last_write !== 1'b1 || r_last_wdat !== 16'h0000))
+                $fatal(1, "EXCEPTION PC-hi-push mismatch: adr=%h data=%h", r_last_adr, r_last_wdat);
+            if (r_last_adr == 24'h000106 &&
+                (r_last_write !== 1'b1 || r_last_wdat !== 16'h1000))
+                $fatal(1, "EXCEPTION PC-lo-push mismatch: adr=%h data=%h", r_last_adr, r_last_wdat);
+        end
+        if (stack_error || stack_sp !== 32'h00000102 || stack_pc !== 32'h0000A123)
+            $fatal(1, "EXCEPTION completion mismatch: error=%b SP=%h PC=%h",
+                   stack_error, stack_sp, stack_pc);
+
+        $display("[mot_68000_stack_tb] PASS: BSR/JSR push, RTS pull, RTR CCR/PC pull, and EXCEPTION entry sequencing");
         $finish;
     end
 endmodule : mot_68000_stack_tb

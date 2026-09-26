@@ -124,7 +124,12 @@ module mot_68000_bus_arbiter_tb;
         tick;
         berr_n = 1'b1;
         while (!stack_error) tick;
-        if (fetch_error || stack_done || fetch_done)
+        // done fires on ANY completion (success or /BERR), matching
+        // mot_68000_bus_cycle_unit's own convention -- err is a qualifier on
+        // done, not mutually exclusive with it (a client's `if (i_bus_done)
+        // begin if (i_bus_err) ... end` structure needs done to fire here).
+        // Only the wrong-client routing (fetch_done/fetch_error) is a bug.
+        if (fetch_error || fetch_done || !stack_done)
             $fatal(1, "bus-error completion was routed to the wrong client");
 
         $display("[mot_68000_bus_arbiter_tb] PASS: stack priority and owner-specific completion routing");

@@ -215,7 +215,7 @@ module mot_68000_tb;
         // Register-direct MOVE/MOVEA tests (Gate 4 extension)
         // Set up test values: D1=0x0000_007F, D2=0xFFFF_FFFF
         run0(16'h727F); // MOVEQ #127,D1
-        run0(16'h75FF); // MOVEQ #-1,D2
+        run0(16'h74FF); // MOVEQ #-1,D2 (0111_010_0_11111111: reg9=010=D2, bit8=0)
 
         // MOVE.L D1,D0: copy D1 to D0 and update CCR
         // Line 2 (long MOVE): 0010

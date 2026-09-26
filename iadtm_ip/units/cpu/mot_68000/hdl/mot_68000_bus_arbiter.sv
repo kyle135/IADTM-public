@@ -94,8 +94,16 @@ module mot_68000_bus_arbiter
     // Assign output signals using owner/done       //-----------------------------
     assign o_fetch_busy = r_owner_val & !r_owner_stack; // If the owner is valid and not stack, fetch is busy;
     assign o_stack_busy = r_owner_val & r_owner_stack;  // If the owner is valid and stack, stack is busy
-    assign o_fetch_done = r_done_val & !r_done_stack & !r_done_err; // Fetch succeeded (done, not error)
-    assign o_stack_done = r_done_val & r_done_stack & !r_done_err;  // Stack succeeded (done, not error)
+    // o_*_done fires on ANY completion (success or /BERR), matching
+    // mot_68000_bus_cycle_unit's own o_done convention -- its clients
+    // (mot_68000_fetch_sequencer, mot_68000_stack_unit) both check
+    // `if (i_bus_done) begin if (i_bus_err) ... end`, expecting err to qualify
+    // done rather than exclude it. Making done/err mutually exclusive here (the
+    // original bug) meant a real bus error never signaled completion at all,
+    // deadlocking the requesting client -- undetected until Gate 8's bus-error
+    // exception trigger finally exercised a genuine /BERR through this arbiter.
+    assign o_fetch_done = r_done_val & !r_done_stack;
+    assign o_stack_done = r_done_val & r_done_stack;
     // Assign read data to both fetch and stack outputs //-----------------------------
     assign o_fetch_err = r_done_val & r_done_err & !r_done_stack;
     assign o_stack_err = r_done_val & r_done_err & r_done_stack;

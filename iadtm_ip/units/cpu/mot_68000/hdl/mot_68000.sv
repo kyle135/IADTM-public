@@ -218,6 +218,12 @@ module mot_68000
     logic [15:0] w_bus_drive_dat;
     logic        w_stack_restore_ccr;
     logic        r_stack_is_rtr;
+    // Exception entry (Gate 8)
+    logic        w_exc_trigger;                 // Retire hit a trapping condition
+    logic [ 7:0] w_exc_vector;                  // Vector-table index for this trap
+    logic        w_exc_priv;                    // A privileged form was attempted outside S=1
+    logic        w_exc_addr_err;                // JMP/JSR target has an odd (LSB=1) address
+    logic        w_exc_buserr;                  // A fetch or stack bus cycle ended in /BERR
     // Fetch/decode outputs (Gate 2) -- not yet consumed by any control/datapath
     // sub-module, so they are sunk below alongside the skeleton's other unused nets.
     logic [15:0] w_ir_opcode;                   // Latched operation word
@@ -527,16 +533,23 @@ module mot_68000
                              (w_dec_is_bra || (w_dec_is_bcc && w_cond_true));
     assign w_exec_bsr      = r_retire && w_dec_is_bsr &&
                              !w_branch_illegal && !w_stack_busy;
+    // Address error (Gate 8): a word/long target with LSB=1 is architecturally
+    // invalid. JMP/JSR only actually redirect when the computed target is even;
+    // an odd target instead reaches w_exc_addr_err (vector 3) below and traps
+    // rather than executing.
     assign w_exec_jsr      = r_retire && w_dec_is_jsr &&
                              w_ea_is_memory && !w_ea_predec && !w_ea_postinc &&
-                             !w_ea_illegal && !w_stack_busy;
+                             !w_ea_illegal && !w_stack_busy && !w_ea_adr[0];
     assign w_exec_rts      = r_retire && w_dec_is_rts && !w_stack_busy;
     assign w_exec_rtr      = r_retire && w_dec_is_rtr && !w_stack_busy;
-    assign w_stack_start   = w_exec_bsr || w_exec_jsr || w_exec_rts || w_exec_rtr;
-    assign w_stack_op      = (w_exec_rts) ? 2'b01 : (w_exec_rtr) ? 2'b10 : 2'b00;
+    assign w_stack_start   = w_exec_bsr || w_exec_jsr || w_exec_rts || w_exec_rtr ||
+                             w_exc_trigger;
+    assign w_stack_op      = w_exc_trigger ? 2'b11
+                            : (w_exec_rts) ? 2'b01 : (w_exec_rtr) ? 2'b10 : 2'b00;
     assign w_stack_restore_ccr = w_stack_done && r_stack_is_rtr;
     assign w_exec_jmp      = r_retire && w_dec_is_jmp &&
-                             w_ea_is_memory && !w_ea_predec && !w_ea_postinc && !w_ea_illegal;
+                             w_ea_is_memory && !w_ea_predec && !w_ea_postinc && !w_ea_illegal &&
+                             !w_ea_adr[0];
     assign w_exec_dbcc     = r_retire && w_dec_is_dbcc;
     assign w_exec_dbcc_decrement = w_exec_dbcc && !w_cond_true;
     assign w_exec_dbcc_branch    = w_exec_dbcc_decrement && (w_dbcc_next_word != 16'hFFFF);
@@ -571,8 +584,8 @@ module mot_68000
     assign w_exec_move_to_ccr  = r_retire && w_dec_is_move_to_ccr &&
                                  (w_dec_ea_mode == 3'b000);
 
-    // Privileged forms are suppressed outside supervisor state; the privilege-violation
-    // trap that a real 68000 raises instead arrives with the exception unit (Gate 11).
+    // Privileged forms are suppressed outside supervisor state; w_exc_priv (below)
+    // raises the privilege-violation trap a real 68000 takes instead.
     assign w_exec_move_to_sr = r_retire && w_dec_is_move_to_sr &&
                                (w_dec_ea_mode == 3'b000) && w_sr_s;
     assign w_exec_move_usp   = r_retire && w_dec_is_move_usp && w_sr_s;
@@ -884,8 +897,71 @@ module mot_68000
             w_ccr_wdat = {3'b000, w_sr_x, w_move_n, w_move_z, w_move_v, w_move_c};
     end : CCR_WDATA_MUX
 
-    assign w_sr_load  = w_exec_move_to_sr;
-    assign w_sr_wdat = w_sel_d_ea[15:0];
+    // Gate 8: the explicit ILLEGAL instruction ($4AFC) and every other architecturally
+    // undefined opcode (w_dec_illegal -- decoder.o_illegal, covering both permanently-
+    // unassigned lines A/F and the other undefined encodings already resolvable at
+    // this gate) all trap. Line A and Line F are their own vectors (10, 11); every
+    // other undefined/illegal encoding -- including the explicit $4AFC opcode, whose
+    // own line is 4, not A or F -- shares vector 4 with no special-casing needed.
+    // Privilege violation (vector 8) fires for the two privileged forms that already
+    // have a real (if S-gated) execution path -- MOVE to SR and MOVE USP -- attempted
+    // outside supervisor state; ANDI/ORI/EORI to SR are also privileged but aren't
+    // executed at all yet (their immediate-source memory-referencing sequencing is
+    // Gate 9 work), so their privilege check is follow-on work alongside that.
+    // TRAP #n (vector 32+n, n=opcode's low 4 bits) always traps; TRAPV (vector 7)
+    // only when V is set. CHK is NOT wired yet, unlike every trap type above: it
+    // needs a real signed range-check datapath (Dn against 0 and the source
+    // operand) that plain decode alone can't provide, the same reason
+    // ANDI/ORI/EORI to SR's privilege check waits on Gate 9 -- CHK has no execution
+    // path at all yet (decoded only), so there is nothing real to trap on.
+    // Address error (vector 3): JMP/JSR only actually redirect when their computed
+    // target is even (see w_exec_jmp/w_exec_jsr's own !w_ea_adr[0] guard above); an
+    // odd target reaches w_exc_addr_err here instead of executing. Bcc/BRA/BSR/DBcc
+    // targets and RTS/RTR's pulled PC can be architecturally odd too (an odd
+    // displacement or an odd pulled long), but checking those safely means touching
+    // already-verified Gate 7 branch/stack exec_* conditions, so that's follow-on
+    // work, not part of this slice.
+    // Bus error (vector 2): a fetch or stack-owned bus cycle (w_fc_err/w_stack_err,
+    // both one-cycle completion pulses from mot_68000_bus_arbiter, exactly like
+    // w_fc_valid/w_stack_done) ended in /BERR. Unlike every trigger above, this
+    // isn't gated by r_retire -- it fires whenever the errored cycle completes,
+    // async to decode/retire. The old PC saved is w_pc (not w_fc_next_pc, which may
+    // be stale/irrelevant for a fetch that never committed) -- a real but
+    // approximate stand-in; genuine bus/address-error fidelity (the long-format
+    // frame capturing the actual faulting address/function-code/instruction
+    // register, plus double-bus-fault handling for an error during exception entry
+    // itself) is explicitly Gate 15 work, not this gate's.
+    // Group-1/group-2 exception entry forces S=1 (supervisor) and T=0 (trace off)
+    // while leaving I2-I0 and the CCR untouched, reusing mot_68000_stack_unit's new
+    // OP_EXCEPTION (push old SR+PC, then read the 2-word vector-table entry -- see
+    // its header for the full derivation). Every other trap type this gate still
+    // needs (CHK, and the prioritized interrupt system) reuses this same mechanism
+    // and is follow-on work, not yet wired here.
+    assign w_exc_priv     = !w_sr_s && (w_dec_is_move_to_sr || w_dec_is_move_usp);
+    assign w_exc_addr_err = (w_dec_is_jmp && w_ea_is_memory && !w_ea_predec && !w_ea_postinc &&
+                             !w_ea_illegal && w_ea_adr[0]) ||
+                            (w_dec_is_jsr && w_ea_is_memory && !w_ea_predec && !w_ea_postinc &&
+                             !w_ea_illegal && !w_stack_busy && w_ea_adr[0]);
+    assign w_exc_buserr   = w_fc_err || w_stack_err;
+    assign w_exc_trigger  = (r_retire && (w_dec_is_illegal_instr || w_dec_illegal || w_exc_priv ||
+                                          w_dec_is_trap || (w_dec_is_trapv && w_sr_v) ||
+                                          w_exc_addr_err)) ||
+                            w_exc_buserr;
+    // w_dec_is_trapv's own vector (7) doesn't need to re-check w_sr_v here: decoder
+    // flags are mutually exclusive per opcode, so w_dec_is_trapv true alongside
+    // w_exc_trigger true can only mean the (w_dec_is_trapv && w_sr_v) trigger term
+    // above is what fired.
+    assign w_exc_vector  = w_exc_buserr         ? 8'd2
+                          : w_exc_addr_err      ? 8'd3
+                          : w_exc_priv          ? 8'd8
+                          : w_dec_is_trap        ? (8'd32 + {4'd0, w_dec_disp8[3:0]})
+                          : w_dec_is_trapv       ? 8'd7
+                          : (w_dec_line == 4'hA) ? 8'd10
+                          : (w_dec_line == 4'hF) ? 8'd11 : 8'd4;
+
+    assign w_sr_load  = w_exec_move_to_sr || w_exc_trigger;
+    assign w_sr_wdat = w_exc_trigger ? {1'b0, w_sr[14], 1'b1, w_sr[12:0]}
+                                       : w_sel_d_ea[15:0];
 
     // TODO: replace these skeleton tie-offs once the datapath and control sub-modules
     //       drive the external bus. The values below hold the interface in its safe
@@ -1017,9 +1093,16 @@ module mot_68000
         .i_rst_n             ( i_rst_n               ),
         .i_start             ( w_stack_start         ),
         .i_op                ( w_stack_op            ),
-        .i_sp                ( w_reg_a7              ),
-        .i_return_pc         ( w_fc_next_pc          ),
+        // Exceptions always push onto the supervisor stack, even if the trap occurred
+        // in user mode (before S is forced to 1) -- read SSP directly rather than the
+        // S-banked w_reg_a7, which would still read USP this same cycle.
+        .i_sp                ( w_exc_trigger ? w_reg_ssp : w_reg_a7 ),
+        // Bus error's saved PC uses w_pc (see w_exc_buserr's derivation above):
+        // w_fc_next_pc may be stale/irrelevant for a fetch that never committed.
+        .i_return_pc         ( w_exc_buserr ? w_pc : w_fc_next_pc ),
         .i_target_pc         ( w_exec_jsr ? w_ea_adr : w_branch_target ),
+        .i_exc_sr            ( w_sr                  ),
+        .i_exc_vector        ( w_exc_vector          ),
         .o_bus_req           ( w_stack_req             ),
         .o_bus_wr         ( w_stack_wr           ),
         .o_bus_adr          ( w_stack_adr            ),

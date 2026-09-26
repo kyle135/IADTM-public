@@ -5,11 +5,16 @@
 //  File:        mot_68000_stack_unit.sv
 //  Module:      mot_68000_stack_unit
 //  Description:
-//      Sequencer for the word bus transfers used by BSR/JSR, RTS, and RTR. Calls push
-//      the return PC high word followed by the low word at SP-4 and SP-2. RTS pulls a
-//      long PC; RTR pulls CCR first and then a long PC. The bus-cycle interface is kept
-//      separate so the same sequencing works with the asynchronous bus and a future
-//      bus-error/exception controller.
+//      Sequencer for the word bus transfers used by BSR/JSR, RTS, RTR, and (Gate 8)
+//      exception entry. Calls push the return PC high word followed by the low word at
+//      SP-4 and SP-2. RTS pulls a long PC; RTR pulls CCR first and then a long PC.
+//      EXCEPTION pushes the short-format 6-byte stack frame (SR at SP-6, PC high word at
+//      SP-4, PC low word at SP-2 -- the same word layout RTR already reads back, just
+//      writing the full SR instead of reading only its low byte), then reads the
+//      2-word vector-table entry at i_exc_vector*4 and returns it via o_pc, mirroring
+//      how RTS/RTR already return a pulled PC. The bus-cycle interface is kept separate
+//      so the same sequencing works with the asynchronous bus and a future bus-error
+//      controller.
 //
 //  Date:        2026-09-03
 //---------------------------------------------------------------------------------------
@@ -24,10 +29,12 @@ module mot_68000_stack_unit
     // Operation request                         // Descriptions
     //------------------------------------------//---------------------------------------
     input  wire        i_start,                  // One-cycle operation request
-    input  wire [ 1:0] i_op,                     // 00=BSR/JSR push, 01=RTS, 10=RTR
-    input  wire [31:0] i_sp,                     // Current A7
-    input  wire [31:0] i_return_pc,              // PC to push for a call
+    input  wire [ 1:0] i_op,                     // 00=BSR/JSR push, 01=RTS, 10=RTR, 11=EXCEPTION
+    input  wire [31:0] i_sp,                     // Current SP (SSP for EXCEPTION)
+    input  wire [31:0] i_return_pc,              // PC to push for a call, or the saved PC for EXCEPTION
     input  wire [31:0] i_target_pc,               // Destination PC for a call
+    input  wire [15:0] i_exc_sr,                 // EXCEPTION only: old SR to push
+    input  wire [ 7:0] i_exc_vector,              // EXCEPTION only: vector number (table index)
     //------------------------------------------//---------------------------------------
     // Bus-cycle client interface                // Descriptions
     //------------------------------------------//---------------------------------------
@@ -50,14 +57,17 @@ module mot_68000_stack_unit
     output logic [ 7:0] o_ccr                    // CCR pulled by RTR
 );
 
-    localparam logic [1:0] OP_CALL = 2'b00;
-    localparam logic [1:0] OP_RTS  = 2'b01;
-    localparam logic [1:0] OP_RTR  = 2'b10;
+    localparam logic [1:0] OP_CALL      = 2'b00;
+    localparam logic [1:0] OP_RTS       = 2'b01;
+    localparam logic [1:0] OP_RTR       = 2'b10;
+    localparam logic [1:0] OP_EXCEPTION = 2'b11;
 
-    typedef enum logic [3:0] {IDLE, CALL_HI_REQ, CALL_HI_WAIT, CALL_LO_REQ,
+    typedef enum logic [4:0] {IDLE, CALL_HI_REQ, CALL_HI_WAIT, CALL_LO_REQ,
                               CALL_LO_WAIT, RET_HI_REQ, RET_HI_WAIT, RET_LO_REQ,
                               RET_LO_WAIT, RTR_CCR_REQ, RTR_CCR_WAIT, RTR_PC_HI_REQ,
-                              RTR_PC_HI_WAIT} state_t;
+                              RTR_PC_HI_WAIT, EXC_SR_REQ, EXC_SR_WAIT, EXC_PCHI_REQ,
+                              EXC_PCHI_WAIT, EXC_PCLO_REQ, EXC_PCLO_WAIT, EXC_VEC_HI_REQ,
+                              EXC_VEC_HI_WAIT, EXC_VEC_LO_REQ, EXC_VEC_LO_WAIT} state_t;
     state_t r_state;
     logic [1:0]  r_op;
     logic [31:0] r_sp;
@@ -65,15 +75,23 @@ module mot_68000_stack_unit
     logic [31:0] r_target_pc;
     logic [15:0] r_first_word;
     logic [15:0] r_ccr_word;
+    logic [15:0] r_exc_sr;
+    logic [ 7:0] r_exc_vector;
 
     assign o_busy = (r_state != IDLE);
     assign o_sp   = r_sp;
 
     logic [31:0] w_sp_plus_2;
+    logic [31:0] w_sp_plus_4;
     logic [31:0] w_ret_lo_sp;
+    logic [23:0] w_vec_byte_adr;
 
     assign w_sp_plus_2 = r_sp + 32'd2;
+    assign w_sp_plus_4 = r_sp + 32'd4;
     assign w_ret_lo_sp = r_sp + (r_op == OP_RTR ? 32'd4 : 32'd2);
+    // Vector table: 256 entries of one 32-bit (two-word) target address each, at
+    // byte address i_exc_vector*4.
+    assign w_vec_byte_adr = {14'd0, r_exc_vector, 2'b00};
 
     always_comb begin : BUS_COMMAND
         o_bus_req   = 1'b0;
@@ -103,6 +121,32 @@ module mot_68000_stack_unit
                 o_bus_req   = 1'b1;
                 o_bus_adr  = w_ret_lo_sp[23:0];
             end
+            EXC_SR_REQ: begin
+                o_bus_req   = 1'b1;
+                o_bus_wr = 1'b1;
+                o_bus_adr  = r_sp[23:0];
+                o_bus_wdat = r_exc_sr;
+            end
+            EXC_PCHI_REQ: begin
+                o_bus_req   = 1'b1;
+                o_bus_wr = 1'b1;
+                o_bus_adr  = w_sp_plus_2[23:0];
+                o_bus_wdat = r_return_pc[31:16];
+            end
+            EXC_PCLO_REQ: begin
+                o_bus_req   = 1'b1;
+                o_bus_wr = 1'b1;
+                o_bus_adr  = w_sp_plus_4[23:0];
+                o_bus_wdat = r_return_pc[15:0];
+            end
+            EXC_VEC_HI_REQ: begin
+                o_bus_req   = 1'b1;
+                o_bus_adr  = w_vec_byte_adr;
+            end
+            EXC_VEC_LO_REQ: begin
+                o_bus_req   = 1'b1;
+                o_bus_adr  = w_vec_byte_adr + 24'd2;
+            end
             default: begin end
         endcase
     end : BUS_COMMAND
@@ -116,6 +160,8 @@ module mot_68000_stack_unit
             r_target_pc  <= 32'd0;
             r_first_word <= 16'd0;
             r_ccr_word   <= 16'd0;
+            r_exc_sr     <= 16'd0;
+            r_exc_vector <= 8'd0;
             o_done       <= 1'b0;
             o_err      <= 1'b0;
             o_pc         <= 32'd0;
@@ -125,12 +171,16 @@ module mot_68000_stack_unit
             o_err <= 1'b0;
             case (r_state)
                 IDLE: if (i_start) begin
-                    r_op        <= i_op;
-                    r_return_pc <= i_return_pc;
-                    r_target_pc <= i_target_pc;
-                    r_sp        <= (i_op == OP_CALL) ? i_sp - 32'd4 : i_sp;
-                    r_state     <= (i_op == OP_CALL) ? CALL_HI_REQ
-                                  : (i_op == OP_RTR) ? RTR_CCR_REQ : RET_HI_REQ;
+                    r_op         <= i_op;
+                    r_return_pc  <= i_return_pc;
+                    r_target_pc  <= i_target_pc;
+                    r_exc_sr     <= i_exc_sr;
+                    r_exc_vector <= i_exc_vector;
+                    r_sp         <= (i_op == OP_CALL)      ? i_sp - 32'd4
+                                   : (i_op == OP_EXCEPTION) ? i_sp - 32'd6 : i_sp;
+                    r_state      <= (i_op == OP_CALL)      ? CALL_HI_REQ
+                                   : (i_op == OP_EXCEPTION) ? EXC_SR_REQ
+                                   : (i_op == OP_RTR)       ? RTR_CCR_REQ : RET_HI_REQ;
                 end
                 CALL_HI_REQ: r_state <= CALL_HI_WAIT;
                 CALL_HI_WAIT: if (i_bus_done) begin
@@ -173,6 +223,35 @@ module mot_68000_stack_unit
                             o_pc <= {r_first_word, i_bus_rdat};
                             r_sp <= r_sp + 32'd4;
                         end
+                        o_done  <= 1'b1;
+                        r_state <= IDLE;
+                    end
+                end
+                EXC_SR_REQ: r_state <= EXC_SR_WAIT;
+                EXC_SR_WAIT: if (i_bus_done) begin
+                    if (i_bus_err) begin o_err <= 1'b1; r_state <= IDLE; end
+                    else              r_state <= EXC_PCHI_REQ;
+                end
+                EXC_PCHI_REQ: r_state <= EXC_PCHI_WAIT;
+                EXC_PCHI_WAIT: if (i_bus_done) begin
+                    if (i_bus_err) begin o_err <= 1'b1; r_state <= IDLE; end
+                    else              r_state <= EXC_PCLO_REQ;
+                end
+                EXC_PCLO_REQ: r_state <= EXC_PCLO_WAIT;
+                EXC_PCLO_WAIT: if (i_bus_done) begin
+                    if (i_bus_err) begin o_err <= 1'b1; r_state <= IDLE; end
+                    else              r_state <= EXC_VEC_HI_REQ;
+                end
+                EXC_VEC_HI_REQ: r_state <= EXC_VEC_HI_WAIT;
+                EXC_VEC_HI_WAIT: if (i_bus_done) begin
+                    if (i_bus_err) begin o_err <= 1'b1; r_state <= IDLE; end
+                    else begin r_first_word <= i_bus_rdat; r_state <= EXC_VEC_LO_REQ; end
+                end
+                EXC_VEC_LO_REQ: r_state <= EXC_VEC_LO_WAIT;
+                EXC_VEC_LO_WAIT: if (i_bus_done) begin
+                    if (i_bus_err) begin o_err <= 1'b1; r_state <= IDLE; end
+                    else begin
+                        o_pc    <= {r_first_word, i_bus_rdat};
                         o_done  <= 1'b1;
                         r_state <= IDLE;
                     end
