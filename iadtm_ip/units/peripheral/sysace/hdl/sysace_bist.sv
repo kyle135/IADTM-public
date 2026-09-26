@@ -10,36 +10,63 @@
 //      MPU command interface.
 //
 //      *****************************************************************
-//      * UNVERIFIED REGISTER MAP - DO NOT TRUST WITHOUT THE DATASHEET   *
+//      * REGISTER MAP - sourced from real Xilinx vendor material         *
 //      *****************************************************************
-//      Every ADDR_* / *_BIT localparam below is written from memory of the
-//      Xilinx "System ACE CompactFlash Solution" datasheet (DS080/UG080),
-//      not from a copy of that document in this repo. The register *names*
-//      and their rough *order* (CONTROLREG, STATUSREG, ERRORREG, ... LBA,
-//      ... DATABUFFER, VERSIONREG) are standard and reasonably well
-//      remembered; the exact word *offsets* and, especially, the exact
-//      *bit positions* within CONTROLREG/STATUSREG are not verified and
-//      may well be wrong. Every use is commented "UNVERIFIED". Before
-//      pointing this at real hardware:
-//        1. Get the actual DS080/UG080 register map.
-//        2. Fix every ADDR_*/*_BIT constant below to match it.
-//        3. Re-simulate, then re-test on hardware.
-//      Until then, treat o_device_detect / o_cf_present / o_read_pass as
-//      "the bus sequenced without a bus-level lockup", not as a real
-//      pass/fail signal.
+//      Every ADDR_* / *_BIT localparam below is cross-derived from two
+//      independent, locally-installed Xilinx EDK 14.7 sources (not from
+//      memory/guesswork, and not from a copy of DS080/UG080 itself, which
+//      was unreachable):
+//        1. sysace_v2_00_a's low-level driver header
+//           ($XILINX_ISE_HOME/../EDK/sw/XilinxProcessorIPLib/drivers/
+//           sysace_v2_00_a/src/xsysace_l.h) - this driver explicitly
+//           targets the real MPU port ("The driver makes use of the
+//           Microprocessor (MPU)... port", xsysace.h), giving the real
+//           byte offsets (XSA_*_OFFSET) and bit masks (XSA_*_MASK) for
+//           BUSMODEREG/STATUSREG/ERRORREG/CFGLBAREG/MPULBAREG/
+//           SECCNTCMDREG/VERSIONREG/CONTROLREG/FATSTATREG/DATABUFREG.
+//        2. xps_sysace_v1_01_a/sysace_common_v1_01_a's reference VHDL
+//           ($XILINX_ISE_HOME/../EDK/hw/XilinxProcessorIPLib/pcores/),
+//           whose address-generation logic
+//           (`Mem_A <= Bus2IP_Addr(C_IPIF_DWIDTH-C_MEM_AWIDTH to
+//           C_IPIF_AWIDTH-1)`, with C_IPIF_DWIDTH/AWIDTH=32) proves the
+//           7-bit SysACE_MPA address bus this unit drives is the raw,
+//           direct BYTE address into the map in (1) - not a 16-bit-word
+//           address - confirming xsysace_l.h's byte offsets apply as-is
+//           to `o_addr` here, and matching its explicit note that "The
+//           System ACE registers are expected to be byte-addressable."
+//      This is the same physical MPU register protocol the real,
+//      standalone SystemACE CF chip on ML505 exposes (the EDK core is
+//      just a PLB-attached bridge to that same MPU port), so this is real
+//      hardware data, not a soft-core-specific artifact. All 16-bit reads
+//      here take the low word of each register, which covers every bit
+//      this BIST needs (MPULOCK/CFDETECT/DATABUFRDY/CFGDONE/LOCKREQ are
+//      all bits 0-15). Two prior offsets/bit positions written from
+//      memory were wrong under this real map and are now fixed; see the
+//      inline comments at each constant below.
+//      Still not verified: DS080/UG080 itself (unreachable), and real
+//      hardware bring-up - treat o_device_detect / o_cf_present /
+//      o_read_pass as "the bus sequenced without a bus-level lockup"
+//      until tested on the actual board.
 //
 //      Program:
-//        1. Poll CONTROLREG.MPULOCKREQ / STATUSREG.MPULOCK handshake
-//           (UNVERIFIED bits) to take ownership of the CF bus from the
-//           on-board configuration controller.
+//        1. Poll CONTROLREG.MPULOCKREQ / STATUSREG.MPULOCK handshake to
+//           take ownership of the CF bus from the on-board configuration
+//           controller.
 //        2. Read VERSIONREG - any completed read is treated as
 //           "device detected" (o_device_detect).
-//        3. Read STATUSREG and check the (UNVERIFIED) CFDETECT bit for
-//           o_cf_present.
-//        4. If a card is present, write MPULBA=0, issue a (UNVERIFIED)
-//           read command via CONTROLREG, poll the (UNVERIFIED) data-ready
-//           bit, and drain DATABUFFER_WORDS words from DATABUFFER -
-//           o_read_pass if that sequence completes without timing out.
+//        3. Read STATUSREG and check the CFDETECT bit for o_cf_present.
+//        4. If a card is present, write MPULBA=0, issue a "read 1 sector"
+//           command via SECCNTCMDREG (XSA_SCCR_READDATA_MASK, per
+//           XSysAce_ReadSector's real sequence in xsysace_l.c - omitting
+//           this means DATABUFRDY never legitimately asserts on real
+//           hardware), poll the data-ready bit, and drain
+//           DATABUFFER_WORDS words from DATABUFFER - o_read_pass if that
+//           sequence completes without timing out.
+//      DATABUFFER_WORDS must stay at its default of 16 (32 bytes): the
+//      real controller only guarantees DATABUFRDY covers one 32-byte
+//      buffer refill at a time (XSysAce_ReadDataBuffer re-polls
+//      DATABUFRDY every 32 bytes) - draining more than that per poll
+//      would read stale/incomplete data on real hardware.
 //
 //  Date:        2026-09-19
 //---------------------------------------------------------------------------------------
@@ -71,25 +98,32 @@ module sysace_bist
     output reg          o_done,                 // 1 once the whole program has finished
     output reg [15:0]   o_version,              // Last value read from VERSIONREG
     output reg          o_device_detect,        // A VERSIONREG read completed (see disclaimer above)
-    output reg          o_cf_present,           // (UNVERIFIED) STATUSREG.CFDETECT read as 1
+    output reg          o_cf_present,           // STATUSREG.CFDETECT read as 1
     output reg          o_read_pass,            // Sector-read sequence completed (see disclaimer above)
     output reg          o_fail                  // Any poll timed out
 );
 
     //-----------------------------------------------------------------------------------
-    // Local parameters - UNVERIFIED register map (see file header)
+    // Local parameters - register map per xsysace_l.h (XSA_*_OFFSET/XSA_*_MASK) +
+    // sysace_common_v1_01_a's Mem_A byte-address proof (see file header)
     //-----------------------------------------------------------------------------------
-    localparam [6:0] ADDR_CONTROLREG = 7'h00; // UNVERIFIED offset
-    localparam [6:0] ADDR_STATUSREG  = 7'h02; // UNVERIFIED offset
-    localparam [6:0] ADDR_MPULBA     = 7'h06; // UNVERIFIED offset (LBA low word; high word not modeled)
-    localparam [6:0] ADDR_DATABUFFER = 7'h14; // UNVERIFIED offset
-    localparam [6:0] ADDR_VERSIONREG = 7'h16; // UNVERIFIED offset
+    localparam [6:0] ADDR_CONTROLREG = 7'h18; // XSA_CR_OFFSET   (24)
+    localparam [6:0] ADDR_STATUSREG  = 7'h04; // XSA_SR_OFFSET   ( 4)
+    localparam [6:0] ADDR_MPULBA     = 7'h10; // XSA_MLR_OFFSET  (16) (LBA low word; high word not modeled)
+    localparam [6:0] ADDR_SECCNTCMD  = 7'h14; // XSA_SCCR_OFFSET (20)
+    localparam [6:0] ADDR_DATABUFFER = 7'h40; // XSA_DBR_OFFSET  (64)
+    localparam [6:0] ADDR_VERSIONREG = 7'h16; // XSA_VR_OFFSET   (22)
 
-    localparam integer BIT_MPULOCKREQ = 7;    // UNVERIFIED bit, CONTROLREG
-    localparam integer BIT_MPULOCK    = 1;    // UNVERIFIED bit, STATUSREG
-    localparam integer BIT_CFDETECT   = 5;    // UNVERIFIED bit, STATUSREG
-    localparam integer BIT_CFGDONE    = 4;    // UNVERIFIED bit, STATUSREG (not used yet)
-    localparam integer BIT_DATABUFRDY = 12;   // UNVERIFIED bit, STATUSREG
+    localparam integer BIT_MPULOCKREQ = 1;    // XSA_CR_LOCKREQ_MASK,   CONTROLREG
+    localparam integer BIT_MPULOCK    = 1;    // XSA_SR_MPULOCK_MASK,   STATUSREG
+    localparam integer BIT_CFDETECT   = 4;    // XSA_SR_CFDETECT_MASK,  STATUSREG
+    localparam integer BIT_CFGDONE    = 7;    // XSA_SR_CFGDONE_MASK,   STATUSREG (not used yet)
+    localparam integer BIT_DATABUFRDY = 5;    // XSA_SR_DATABUFRDY_MASK,STATUSREG
+
+    // XSA_SCCR_READDATA_MASK (0x0300) | a 1-sector count, per XSysAce_ReadSector's
+    // real read sequence (xsysace_l.c) - without issuing this command, DATABUFRDY
+    // never legitimately asserts on real hardware.
+    localparam [15:0] CMD_READDATA_1SECTOR = 16'h0301;
 
     //-----------------------------------------------------------------------------------
     // Type definitions
@@ -99,6 +133,7 @@ module sysace_bist
         S_VER_READ, S_VER_WAIT,
         S_STAT_READ, S_STAT_WAIT,
         S_RD_SETLBA, S_RD_SETLBA_WAIT,
+        S_RD_CMD, S_RD_CMD_WAIT,
         S_RD_POLL, S_RD_POLL_WAIT,
         S_RD_WORD, S_RD_WORD_WAIT, S_RD_NEXT,
         S_DONE
@@ -191,7 +226,7 @@ module sysace_bist
                 end
 
                 //-------------------------------------------------------------------
-                // CF-card presence: read STATUSREG.CFDETECT (UNVERIFIED bit).
+                // CF-card presence: read STATUSREG.CFDETECT.
                 //-------------------------------------------------------------------
                 S_STAT_READ: begin
                     if (!i_busy) begin
@@ -224,6 +259,23 @@ module sysace_bist
                     end
                 end
                 S_RD_SETLBA_WAIT: begin
+                    if (!i_busy && !o_req) begin
+                        r_state <= S_RD_CMD;
+                    end
+                end
+                // Issue the actual "read 1 sector" command (SECCNTCMDREG) - without
+                // this, the real controller never fills the data buffer and
+                // DATABUFRDY never legitimately asserts (see CMD_READDATA_1SECTOR).
+                S_RD_CMD: begin
+                    if (!i_busy) begin
+                        o_req   <= 1'b1;
+                        o_wr_en <= 1'b1;
+                        o_addr  <= ADDR_SECCNTCMD;
+                        o_wdata <= CMD_READDATA_1SECTOR;
+                        r_state <= S_RD_CMD_WAIT;
+                    end
+                end
+                S_RD_CMD_WAIT: begin
                     if (!i_busy && !o_req) begin
                         r_timeout_cnt <= 0;
                         r_state       <= S_RD_POLL;

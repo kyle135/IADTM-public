@@ -76,6 +76,7 @@ module fpga_top
     // LEDs                                 // Descriptions
     //--------------------------------------//-------------------------------------------
     output wire [7:0] led,                  // LEDs
+    output wire [4:0] led_pos,               // "LED Positions" bank (separate 5-LED group)
     //--------------------------------------//-------------------------------------------
     // RS232 UART #1                        // Descriptions
     //--------------------------------------//-------------------------------------------
@@ -296,6 +297,11 @@ module fpga_top
     assign led[2]   = w_sysace_cf_present;
     assign led[1:0] = sw[1:0] ^ {2{w_btn_clean[0]}};
 
+    // "LED Positions" bank: direct one-to-one debounced-button diagnostic
+    // (led_pos[n] lit while btn[n] is held), independent of the 8-LED bank
+    // above so button state can be read without disturbing it.
+    assign led_pos  = w_btn_clean;
+
     // DVI: reset released together with the board reset; open-drain I2C bus
     // (same idiom as apb_i2c's io_scl/io_sda tri-stating).
     assign dvi_reset_n = w_rst_n;
@@ -303,7 +309,7 @@ module fpga_top
     assign dvi_sda      = w_dvi_sda_oen ? 1'bz : 1'b0;
 
     wire w_unused = &{1'b0, w_apb_pslverr, sw[6:2],
-                      w_btn_clean[4:1], sram_zbt_clk_fb, w_sram_bist_done,
+                      sram_zbt_clk_fb, w_sram_bist_done,
                       w_sysace_done, w_sysace_ver, w_sysace_rd_pass,
                       sysace_mpirq, w_cpu_i_HPROT, w_cpu_d_HPROT,
                       w_cpu_i_HWDATA, dvi_gpio1, w_dvi_init_bus_err,

@@ -63,11 +63,17 @@ listed hardware behavior is demonstrated on the board.
       synchronization, button debounce, and a diagnostic shell covering the
       8 DIP switches, 8 user LEDs, 5 push-buttons, reset button, and 5-LED
       "LED Positions" bank.
-      RTL present in `hdl/fpga_top.sv` (reset sync + `debounce` on all 5
-      buttons, heartbeat + switch-mirror LEDs); the 5-LED "LED Positions"
-      bank is not wired yet. Elaborates cleanly under iverilog/Verilator;
-      **not yet run through `sv2v`/ISE or built on hardware**, so the gate
-      stays open.
+      RTL present in `hdl/fpga_top.sv`: reset sync + `debounce` on all 5
+      buttons, heartbeat + switch-mirror 8-LED bank, and the 5-LED
+      "LED Positions" bank now wired as a direct debounced-button diagnostic
+      (`led_pos[n]` lit while `btn[n]` is held) - pin constraints
+      uncommented in `ml505.ucf` (already-real data transcribed from the
+      stock ML505 EDK base-system UCF, just inactive until now). This is
+      part of the same `fpga_top.sv` that's been building clean since
+      Gate 0, so (contrary to this gate's earlier status here) it has been
+      run through `sv2v`/XST all along - `make bit` completes cleanly with
+      it (0 XST/NGDBUILD/MAP/PAR errors, PAR Timing Score 0, DRC 0 errors).
+      Gate stays open pending `make program` and hardware bring-up.
 - [ ] **Gate 2 - Serial and control peripherals:** Bring up both RS232 UARTs
       and the IIC EEPROM, including read/write or loopback diagnostics exposed
       through the board shell.
@@ -162,16 +168,29 @@ convention for not-yet-wired resources).
       SysACE-specific knowledge) plus `sysace_bist` (device detection, CF
       presence, best-effort sector-read sequence), instantiated in
       `hdl/fpga_top.sv` on a divide-by-4 (25 MHz) clock domain to respect the
-      `sysace_clk` 30 ns period constraint already in `ml505.ucf`.
-      **`sysace_bist`'s register map (CONTROLREG/STATUSREG/MPULBA/
-      DATABUFFER/VERSIONREG offsets and the MPULOCKREQ/MPULOCK/CFDETECT/
-      DATABUFRDY bit positions) is written from memory, not the DS080/UG080
-      datasheet, and is explicitly flagged `UNVERIFIED` in the source** -
-      see that unit's README before trusting `led[4]`/`led[2]` (device
-      detect / CF present) against real hardware. There is also no golden
-      data to check the sector-read path against, so it can only confirm the
-      bus sequenced without locking up, not that the data read back is
-      correct. **Not yet run through `sv2v`/ISE or built on hardware.**
+      `sysace_clk` 30 ns period constraint already in `ml505.ucf`. This is
+      part of the same `fpga_top.sv` that's been building clean since
+      Gate 0, so (contrary to this gate's earlier status here) it has been
+      run through `sv2v`/XST all along.
+      **`sysace_bist`'s register map was originally written from memory,
+      without the DS080/UG080 datasheet in hand, and was wrong** (several
+      offsets and bit positions didn't match the real map, and the
+      sector-read sequence was missing the SECCNTCMDREG command write real
+      hardware needs before `DATABUFRDY` will ever assert). Since DS080/
+      UG080 itself was unreachable, the register map has now been
+      cross-derived instead from two real, locally-installed Xilinx EDK
+      14.7 sources (`sysace_v2_00_a`'s low-level driver header plus
+      `xps_sysace_v1_01_a`/`sysace_common_v1_01_a`'s reference VHDL, which
+      together give real byte offsets/bit masks and prove the MPU address
+      bus is a direct byte address) - see that unit's README and
+      `sysace_bist.sv`'s file header for the full derivation and what's
+      still unverified. `make bit` completes cleanly with the corrected
+      register map (0 XST/NGDBUILD/MAP/PAR errors, PAR Timing Score 0, DRC
+      0 errors). There is still no golden data to check the sector-read
+      path against, so `led[4]`/`led[2]` (device detect / CF present) and
+      `o_read_pass` can only confirm the bus sequenced without locking up,
+      not that the data read back is correct - and none of this is tested
+      against real hardware yet, so the gate stays open.
 - [ ] **Gate 6 - DDR2 memory:** Integrate the Virtex-5 MIG-generated DDR2
       controller, close timing, complete calibration, and pass memory walking-
       pattern and sustained read/write tests.
@@ -285,3 +304,68 @@ Flow mirrors the other ISE-based boards in this repo:
 ```text
 SystemVerilog -> sv2v -> XST -> NGDBuild -> MAP -> PAR -> TRCE -> BitGen
 ```
+
+## Gate 6 - DDR2 MIG pin reference
+
+MIG's wizard (`mig_v3_61`) has no ML505 board preset, so its per-pin
+assignment screen must be filled in by hand. `mig` is also an old Qt GUI
+binary with no headless/batch mode (it requires a live X display even via
+its `-cg_exc_inp`/`-cg_exc_out` exchange-file flags), so it can't be driven
+by script - this table is meant to be typed into the wizard directly.
+
+Pulled from Xilinx's own ML505 EDK board file (real data, not guessed):
+`$(XILINX_ISE_HOME)/../EDK/board/Xilinx/boards/Xilinx_ML505/data/Xilinx_ML505_v2_2_0.xbd`
+(`# DDR2` section). Match by signal name/bit index, not by the internal
+`ddr2_ddr_*_N` net alias in that file - that's an EDK-internal naming
+artifact, unrelated to bit order. Only rank 0 is used (the single-rank
+`MT4HTF3264HY-53EB4` module - see Gate 6 above); rank 1's `CKE1`/`CS#1`
+exist on the board but aren't wired here.
+
+**Address / Bank / Control** (all `SSTL18_II`):
+
+| Signal | LOC | | Signal | LOC |
+| --- | --- | --- | --- | --- |
+| A0 | T31 | | A7 | P30 |
+| A1 | R29 | | A8 | K31 |
+| A2 | J31 | | A9 | P29 |
+| A3 | R28 | | A10 | N29 |
+| A4 | M31 | | A11 | M30 |
+| A5 | P31 | | A12 | L30 |
+| A6 | L31 | | | |
+| BA0 | J30 | | BA1 | G31 |
+| CAS# | E31 | | RAS# | H30 |
+| WE# | K29 | | | |
+| CKE0 | T28 | | CS#0 | L29 |
+| ODT0 | F31 | | ODT1 | F30 |
+
+**Clock** (`DIFF_SSTL18_II`): CK0 = AK29, CK#0 = AJ29. (Ignore the
+commented-out `SSTL18_I` CLK0/1 entries later in that file section of the
+`.xbd` - stale/superseded duplicates.)
+
+**Data mask** (`SSTL18_II`): DM0=AJ31, DM1=AE28, DM2=Y24, DM3=Y31, DM4=V25,
+DM5=P24, DM6=F26, DM7=J25
+
+**DQS/DQS#** (`DIFF_SSTL18_II`): DQS0=AA29/AA30, DQS1=AK28/AK27,
+DQS2=AK26/AJ27, DQS3=AB31/AA31, DQS4=Y28/Y29, DQS5=E26/E27, DQS6=H28/G28,
+DQS7=G27/H27
+
+**DQ[63:0]** (`SSTL18_II`):
+
+| DQ | LOC | DQ | LOC | DQ | LOC | DQ | LOC |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| 0 | AF30 | 16 | AC28 | 32 | V29 | 48 | M28 |
+| 1 | AK31 | 17 | AB25 | 33 | Y27 | 49 | L28 |
+| 2 | AF31 | 18 | AC27 | 34 | Y26 | 50 | F25 |
+| 3 | AD30 | 19 | AA26 | 35 | W24 | 51 | H25 |
+| 4 | AJ30 | 20 | AB26 | 36 | V28 | 52 | K27 |
+| 5 | AF29 | 21 | AA24 | 37 | W25 | 53 | K28 |
+| 6 | AD29 | 22 | AB27 | 38 | W26 | 54 | H24 |
+| 7 | AE29 | 23 | AA25 | 39 | V24 | 55 | G26 |
+| 8 | AH27 | 24 | AC29 | 40 | R24 | 56 | G25 |
+| 9 | AF28 | 25 | AB30 | 41 | P25 | 57 | M26 |
+| 10 | AH28 | 26 | W31 | 42 | N24 | 58 | J24 |
+| 11 | AA28 | 27 | V30 | 43 | P26 | 59 | L26 |
+| 12 | AG25 | 28 | AC30 | 44 | T24 | 60 | J27 |
+| 13 | AJ26 | 29 | W29 | 45 | N25 | 61 | M25 |
+| 14 | AG28 | 30 | V27 | 46 | P27 | 62 | L25 |
+| 15 | AB28 | 31 | W27 | 47 | N28 | 63 | L24 |

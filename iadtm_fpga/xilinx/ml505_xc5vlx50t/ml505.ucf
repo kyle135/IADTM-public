@@ -50,16 +50,12 @@ NET "uart2_tx" LOC = F10  | IOSTANDARD = LVCMOS33;
 NET "iic_sda"  LOC = F8   | IOSTANDARD = LVCMOS33 | SLEW = SLOW | DRIVE = 6;
 NET "iic_scl"  LOC = F9   | IOSTANDARD = LVCMOS33 | SLEW = SLOW | DRIVE = 6;
 
-# TODO: the constraints below are commented reference data (not active,
-# since fpga_top.sv has no matching ports yet) transcribed from the same
-# stock ML505 EDK base-system UCF as the constraints above.
-
 # 5-LED "LED Positions" bank (separate from the 8-LED bank above)
-# NET "led_pos[0]" LOC = E8   | IOSTANDARD = LVCMOS33 | PULLDOWN | SLEW = SLOW | DRIVE = 2;
-# NET "led_pos[1]" LOC = AF23 | IOSTANDARD = LVCMOS33 | PULLDOWN | SLEW = SLOW | DRIVE = 2;
-# NET "led_pos[2]" LOC = AG12 | IOSTANDARD = LVCMOS33 | PULLDOWN | SLEW = SLOW | DRIVE = 2;
-# NET "led_pos[3]" LOC = AG23 | IOSTANDARD = LVCMOS33 | PULLDOWN | SLEW = SLOW | DRIVE = 2;
-# NET "led_pos[4]" LOC = AF13 | IOSTANDARD = LVCMOS33 | PULLDOWN | SLEW = SLOW | DRIVE = 2;
+NET "led_pos[0]" LOC = E8   | IOSTANDARD = LVCMOS33 | PULLDOWN | SLEW = SLOW | DRIVE = 2;
+NET "led_pos[1]" LOC = AF23 | IOSTANDARD = LVCMOS33 | PULLDOWN | SLEW = SLOW | DRIVE = 2;
+NET "led_pos[2]" LOC = AG12 | IOSTANDARD = LVCMOS33 | PULLDOWN | SLEW = SLOW | DRIVE = 2;
+NET "led_pos[3]" LOC = AG23 | IOSTANDARD = LVCMOS33 | PULLDOWN | SLEW = SLOW | DRIVE = 2;
+NET "led_pos[4]" LOC = AF13 | IOSTANDARD = LVCMOS33 | PULLDOWN | SLEW = SLOW | DRIVE = 2;
 
 # ZBT SRAM (32-bit data, 24-bit word address, byte enables)
 NET "sram_a[30]" LOC = K12  | SLEW = FAST | DRIVE = 8 | IOSTANDARD = LVCMOS33;
