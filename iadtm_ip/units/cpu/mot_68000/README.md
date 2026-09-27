@@ -265,13 +265,71 @@ Known limits carried past this gate: odd
 Bcc/BSR/DBcc targets and odd RTS/RTR/RTE return addresses don't raise
 address error yet; zero divide (vector 5) waits on DIVU/DIVS; tracing a
 TRAP/TRAPV/CHK itself is not modelled; the bus-error stacked PC and
-address-error access address are approximations; a bus error during
-exception processing isn't a double-bus-fault halt yet; and the `/VPA`
-autovector cycle ends straight away instead of synchronising to `E`. The
-last two belong to Gate 9. Exact group priority when several causes land
-together, and exact stacked-PC fidelity, belong to Gate 15.
+address-error access address are approximations. (The double-bus-fault
+halt and the `E`-synchronised `/VPA` autovector landed in Gate 9.) Exact
+group priority when several causes land together, and exact stacked-PC
+fidelity, belong to Gate 15.
 
-Full bus fidelity, verification baseline, and synthesis remain future gates.
+Gate 9 (bus fidelity) is complete. The bus is modelled at half-clock
+resolution: `i_clk` runs at twice the CPU clock, each `i_clk` period is one
+bus state, and the derived CPU clock comes out on a new `o_clk` port.
+`mot_68000_bus_cycle_unit.sv` was rewritten as an S0-S7 state machine:
+- FC is valid from S0 and the address from S1.
+- /AS asserts in S2; for a write, R/W goes low in S2, data is driven from
+  S3, and /UDS and /LDS assert in S4.
+- /DTACK, /BERR and /VPA are sampled at the end of S4. With none of them,
+  whole-clock wait states follow.
+- Read data is latched at the end of S6, and the strobes drop in S7.
+- /UDS and /LDS select byte lanes; a byte write is replicated on both lanes.
+
+/BERR ends a cycle as a bus error. /BERR with /HALT reruns it: the bus
+floats until /HALT is released, then the same cycle runs again. /HALT
+alone stops the CPU between cycles with the bus floated.
+
+/VPA turns a cycle into an M6800 cycle synchronised to E (CLK/10, low for
+6 clocks and high for 4). /VMA asserts on a CLK falling edge while E is low
+with at least 2 clocks before E rises, and the cycle ends as E falls. That
+gives 9 to 18 clocks per cycle depending on E phase. The IACK autovector
+now runs as such a cycle.
+
+New `mot_68000_bus_grant.sv` implements /BR, /BG and /BGACK arbitration:
+- /BG asserts 1.5 clocks after /BR.
+- The CPU finishes its own cycle and then floats the bus until /BGACK is
+  released, re-granting if /BR is still asserted.
+- A /BR withdrawn before /BGACK is ignored.
+
+A bus error while stacking a group-0 frame, or during the reset vector
+load, is now a double bus fault: the CPU drives /HALT low, floats the bus
+and stops until reset.
+
+The core has no tri-states apart from the data bus and /HALT. A new
+`o_bus_oe_n` port tells the pads or board wrapper when to float the
+address, FC, /AS, /UDS, /LDS and R/W pins, and /HALT needs an external
+pull-up (the benches use `tri1`). /DTACK, /BERR, /VPA, /HALT, /BR and
+/BGACK are sampled directly, which assumes bus logic synchronous to the
+CPU clock; truly asynchronous sources need a synchronizer in the wrapper.
+
+Verification:
+- `hvl/mot_68000_bus_cycle_tb.sv` checks state-by-state traces against the
+  datasheet state table.
+- `hvl/mot_68000_bus_grant_tb.sv` checks the arbitration sequences.
+- `hvl/mot_68000_bus_tb.sv` runs a real program while another master takes
+  the bus, /HALT pauses it, a fetch is rerun, CHK reads an M6800
+  peripheral, and a double bus fault halts it.
+- 22 RTL mutations are each caught.
+
+Modelling choices that should be checked against the MC68000 user's manual
+timing diagrams: the exact /VMA-to-E alignment rule above (and so the 9-18
+clock range), /BG negating as soon as /BGACK is seen (the datasheet allows
+a delay), and E's phase after reset (unspecified; E starts low). Not
+modelled: the RESET instruction's /RESET output (the core has only a reset
+input), the TAS read-modify-write cycle (no memory TAS yet), address error
+from an odd SSP during exception stacking, and /BERR during an M6800 wait.
+Byte transfers are verified at the unit level only, since no instruction
+issues one yet. The address bus holds its last value between cycles rather
+than floating.
+
+Verification baseline and synthesis remain future gates.
 The historical milestone record remains in the revision-history table at the
 bottom of this document.
 
@@ -282,13 +340,13 @@ order they should be tackled.
 
 | Area | Current State | Next Work | Success Criteria |
 | --- | --- | --- | --- |
-| External interface | Full 68000 pin set; stack and fetch cycles both now drive the asynchronous bus through the shared arbiter, with no injected-fetch pins left on `mot_68000`. `FC2-0` is driven on every cycle, and `/IPL2-0` and `/VPA` are live (Gate 8). Arbitration, `/HALT` and the M6800 bus remain idle. | Replace the remaining system-control tie-offs (arbitration, `/HALT`, M6800 `E`/`/VMA`). | Interface unchanged through Gate 9; every tie-off replaced by a driven signal. |
+| External interface | Full 68000 pin set, all driven (Gate 9): the bus engine runs S0-S7 at half-clock resolution (`i_clk` = 2x CPU clock, derived `o_clk`), `FC2-0`, `/IPL2-0`, `/VPA`, `E`, `/VMA`, `/BR`/`/BG`/`/BGACK` and `/HALT` (open drain, for the double bus fault) are live, and `o_bus_oe_n` tells the pads when to float the bus. | Only the RESET instruction's `/RESET` output is missing (the core has a reset input only); add it when RESET executes. | Met through Gate 9: every tie-off replaced by a driven signal. |
 | Architectural state | Register file (D0-D7, A0-A6 + banked USP/SSP), 32-bit PC, and SR/CCR implemented as reset-correct sub-modules; Gate 4-7 register writeback paths are active. | Reset-vector loading is done (Gate 8: SSP/PC from vectors 0/1). Wire the remaining memory write strobes through the control unit. | Registers reset per the datasheet (SSP and PC loaded from the vector table; S=1, T=0, I=7); user/supervisor A7 banking works. |
 | Fetch/decode | Instruction register plus a decoder resolving the entire opcode map (every line decoded to a named instruction or flagged illegal, confirmed by an exhaustive 65,536-opcode sweep). `mot_68000_fetch_controller.sv` is now the top level's only fetch path: a pre-commit peek decode drives the extension-word count for Bcc/DBcc/JMP/JSR/LEA/static-bit-ops, and commit (opcode+extensions+length+next PC) plus one-cycle-later retirement replace the old injected-fetch two-pulse convention. | Extend `mot_68000_control_length_unit.sv`'s extension-word rules to the remaining EA-referencing instruction forms (MOVE memory operands, MOVEM, immediate ops other than ANDI/ORI/EORI to SR, MULU/MULS/DIVU/DIVS) as they land. (CHK and the SR-immediate ops are covered; the PC-relative EA base is fixed.) | Decoder resolves operation, size, and addressing fields for the full opcode map; extension words and PC progression are bus-backed and verified for every implemented instruction. |
 | Addressing modes | Gate 3 complete: `mot_68000_ea_unit.sv` computes the effective address (or register-direct/immediate classification) for all 14 modes from already-fetched extension words; the fetch sequencer that supplies those words and applies the pre-dec/post-inc adjustment remains future work for the bus/control layer. | Wire real extension words and register-write strobes in from the control unit/fetch sequencer once they exist. | Directed tests cover each mode's effective address, size behaviour, and extension-word handling. |
 | ISA coverage | `mot_68000_movem_unit.sv`/`mot_68000_move_unit.sv` (Gate 4), `mot_68000_alu.sv` (Gate 5), `mot_68000_shift_unit.sv`/`mot_68000_bit_unit.sv` (Gate 6), and `mot_68000_condition_unit.sv` (Gate 7) implement leaf datapaths for MOVEM ordering, MOVE/SWAP flags, ADD/SUB/CMP/ADDX/SUBX/AND/OR/EOR/NOT/NEG/NEGX/CLR/TST, ASx/LSx/ROx/ROXx, BTST/BCHG/BCLR/BSET/TAS, and all 16 condition codes. Gate 4 now executes every register-only data-movement form (MOVEQ, SWAP, register-direct MOVE/MOVEA, all three EXG forms, and the Dn-direct MOVE SR/MOVE to CCR/MOVE to SR plus MOVE USP) plus memory-address-only LEA forms through the top-level register-file, USP, EA and SR/CCR write paths, and Gate 5 executes the register-direct ALU forms (ADD/SUB/AND/OR/CMP `<ea>,Dn`, EOR `Dn,<ea>`, NOT/NEG/NEGX/CLR/TST Dn, ADDQ/SUBQ on Dn or An, ADDA/SUBA/CMPA, ADDX/SUBX `Dy,Dx`, and EXT), and Gate 6 executes the register-direct shifts/rotates, dynamic `Dn,Dn` bit ops, `Scc Dn` and `TAS Dn`; all other decoded instructions remain inert. | Add the memory-referencing MOVE/MOVEA, ALU, shift, bit, Scc and TAS forms, the static bit-number BTST/BCHG/BCLR/BSET, the multi-cycle MULU/MULS/DIVU/DIVS, and the remaining movement and program-control sequencers. | Per-gate directed tests pass; a 68000 functional test program runs clean. |
-| Exceptions / interrupts | Gate 8 complete. `mot_68000_stack_unit.sv` sequences reset (SSP/PC from vectors 0/1), short-frame entry (SR, PC), the 14-byte long frame for bus/address error (status, access address, IR, SR, PC), and interrupt entry with an IACK cycle (vector from `/DTACK` data, autovector on `/VPA`, spurious on `/BERR`); RTE reuses the `OP_RTR` pull. Traps: illegal/Line A/Line F (4/10/11), privilege (8, including RTE and ANDI/ORI/EORI to SR), TRAP #n (32+n), TRAPV (7), CHK with every source form (6), odd JMP/JSR target or CHK operand address (3), fetch/stack bus error (2), trace (9). Interrupts: 7 levels with per-level masking, level 7 edge-triggered and non-maskable, trace ahead of interrupt at a boundary. | Address error on odd branch targets and pulled return PCs; zero divide once DIVU/DIVS exist; tracing trap instructions; double-bus-fault halt and `E`-synchronised `/VPA` (Gate 9); multi-cause priority and exact stacked-PC fidelity (Gate 15). | Met: directed tests verify stack frames (short and long), vector fetch, IACK vector/autovector/spurious, and interrupt masking per level. |
-| Bus fidelity | Single-word `/DTACK`/`/BERR` handshake, stack-priority fetch/stack arbitration (both clients now real, bus-arbitrated traffic), write-data tri-state control, function codes, and `/VPA`-terminated IACK are implemented; arbitration pins and M6800 timing remain idle. | Add `/BR`/`/BG`/`/BGACK`, `E`/`/VMA`, and double-bus-fault `/HALT` behavior. | `/DTACK`-terminated cycles, `/VPA` autovector / M6800 `E`-synchronised cycles, and `/BR`/`/BG`/`/BGACK` hand-off all match datasheet timing. |
+| Exceptions / interrupts | Gate 8 complete. `mot_68000_stack_unit.sv` sequences reset (SSP/PC from vectors 0/1), short-frame entry (SR, PC), the 14-byte long frame for bus/address error (status, access address, IR, SR, PC), and interrupt entry with an IACK cycle (vector from `/DTACK` data, autovector on `/VPA`, spurious on `/BERR`); RTE reuses the `OP_RTR` pull. Traps: illegal/Line A/Line F (4/10/11), privilege (8, including RTE and ANDI/ORI/EORI to SR), TRAP #n (32+n), TRAPV (7), CHK with every source form (6), odd JMP/JSR target or CHK operand address (3), fetch/stack bus error (2), trace (9). A bus error during group-0 stacking or the reset load is a double bus fault (halt, Gate 9). Interrupts: 7 levels with per-level masking, the autovector IACK E-synchronised, level 7 edge-triggered and non-maskable, trace ahead of interrupt at a boundary. | Address error on odd branch targets and pulled return PCs; zero divide once DIVU/DIVS exist; tracing trap instructions; address error from an odd SSP while stacking; multi-cause priority and exact stacked-PC fidelity (Gate 15). | Met: directed tests verify stack frames (short and long), vector fetch, IACK vector/autovector/spurious, and interrupt masking per level. |
+| Bus fidelity | Gate 9 complete. `mot_68000_bus_cycle_unit.sv`: S0-S7 read/write cycles, whole-clock wait states, `/UDS`/`/LDS` byte lanes, `/BERR` termination, `/BERR`+`/HALT` rerun, `/HALT` between cycles, M6800 cycles with `/VMA` synchronised to `E` (9-18 clocks). `mot_68000_bus_grant.sv`: three-wire arbitration with bus release after our cycle. Double-bus-fault halt at the top level. Inputs are sampled directly (synchronous bus logic assumed). | Confirm the `/VMA`-to-`E` alignment rule, `/BG` negation timing and E's reset phase against the MC68000 user's manual; `/BERR` during an M6800 wait; TAS read-modify-write cycles once memory TAS exists; floating the address bus between cycles; synchronizers for asynchronous sources (board wrapper). | Met: state-by-state traces for read, write, wait states, byte lanes, `/BERR`, rerun, IACK, M6800 and arbitration match the datasheet state tables (`mot_68000_bus_cycle_tb.sv`, `mot_68000_bus_grant_tb.sv`), and the whole CPU runs correctly under arbitration, `/HALT` and rerun (`mot_68000_bus_tb.sv`). |
 | Verification | Checked-in top-level, EA, Gate 7 unit, and atomic instruction-prefix regressions all pass against the real bus-backed fetch pipeline (`make iverilog_gate7_unit_all` and `iverilog_all`, plus a clean Verilator run) — no injected-fetch shortcut remains anywhere in the suite. | Add a genuine memory-backed 68000 functional-test program (Gate 10's stated baseline) beyond the current directed per-instruction checks. | Regression suite green in a CI-style `make` target; functional test reaches its pass point. |
 | Synthesis | None. | Lint + synthesis flow matching the repo standard (Verilator lint, then mapped synthesis). | Zero lint warnings; mapped netlist meets timing at the target CPU clock. |
 
@@ -329,9 +387,9 @@ gap between "passes directed tests" and "indistinguishable from real silicon."
 
 ### In-Progress Gates
 
-No gate is in progress. Gate 9 (bus fidelity) is next.
+No gate is in progress. Gate 10 (verification baseline) is next.
 
-Gates 0 through 8 are complete in the checked-in regression. See the Gate 7
+Gates 0 through 9 are complete in the checked-in regression. See the Gate 7
 entry under [Gate Definitions](#gate-definitions) below for what "complete"
 covers, and the Current State and Design Work Spec sections above for the
 narrower follow-on item (generic EA-referencing extension-word coverage)
@@ -358,8 +416,6 @@ this document.
 
 ### Roadmap Ladder
 
-- Gate 8: exception and interrupt model.
-- Gate 9: bus fidelity.
 - Gate 10: verification baseline.
 - Gate 11: synthesis closure.
 - Gate 12: system bring-up.
@@ -809,7 +865,7 @@ illegal (it retires as a no-op).
 Deferred past this gate: address error for odd
 Bcc/BSR/DBcc targets and odd pulled return PCs; zero divide (needs
 DIVU/DIVS); tracing TRAP/TRAPV/CHK themselves; the double-bus-fault halt
-and `E`-synchronised `/VPA` cycles (Gate 9); and multi-cause priority plus
+and `E`-synchronised `/VPA` cycles (both done in Gate 9); and multi-cause priority plus
 exact stacked-PC/access-address fidelity for group 0 (Gate 15).
 
 Define Gate 9 as the bus-fidelity gate: the fully asynchronous read/write cycle
@@ -819,6 +875,21 @@ arbitration (`/BR`/`/BG`/`/BGACK`), the M6800 synchronous bus (`E` clock, `/VMA`
 generated in response to `/VPA`), and `/BERR` + `/HALT` handling including the
 double-bus-fault halt. Success criteria: cycle-by-cycle traces match the
 datasheet for sampled read, write, IACK, M6800, and arbitration sequences.
+**Complete.** Clocking: `i_clk` = 2x CPU clock, one bus state per period,
+`o_clk` = CPU clock; `o_bus_oe_n` tells the pads when to float the bus.
+`mot_68000_bus_cycle_unit.sv` runs S0-S7 with wait states, byte lanes, bus
+error, /BERR+/HALT rerun, /HALT between cycles, and M6800 cycles (/VMA
+synchronised to E, the IACK autovector included). `mot_68000_bus_grant.sv`
+does /BR, /BG and /BGACK arbitration. The top level raises a double bus
+fault (/HALT driven low, bus floated, stopped until reset) on a bus error
+during group-0 stacking or the reset vector load. Verified by
+`mot_68000_bus_cycle_tb.sv` (state traces for read, write, wait states,
+byte lanes, /BERR, rerun, /HALT, hold, M6800 from all 20 E phases, and IACK
+by /VPA and /DTACK), `mot_68000_bus_grant_tb.sv` (arbitration sequences),
+and `mot_68000_bus_tb.sv` (the whole CPU under arbitration, /HALT, rerun, an
+M6800 operand read, and a double bus fault). 22 RTL mutations are each
+caught. See Current State for the modelling choices to check against the
+MC68000 user's manual and for what is not modelled.
 
 Define Gate 10 as the verification-baseline gate: the harness becomes the
 project's regression floor — a `sw/` directed-test flow patterned on
@@ -862,9 +933,9 @@ error, highest, aborts the current cycle; Group 1 — trace/interrupt/illegal
 instruction/privilege violation; Group 2 — TRAP/TRAPV/CHK/zero-divide) when
 several causes are pending at once, exact silicon values in the long-format
 bus/address-error frame (Gate 8 already pushes the frame, but the stacked PC
-and the address-error access address are approximations), and the
-double-bus-fault path where a bus error during Group-0
-exception processing halts the processor. Success criteria: directed tests
+and the address-error access address are approximations), and address
+error from an odd SSP during Group-0 stacking (the bus-error double-bus-fault
+halt itself landed in Gate 9). Success criteria: directed tests
 verify frame contents and priority ordering when multiple exception causes
 are pending simultaneously.
 
@@ -952,7 +1023,17 @@ benches. The broader Gate 10 functional-test baseline remains the
 longer-term verification target. After Gate 8,
 `hvl/mot_68000_operand_tb.sv` (`make iverilog_operand_all`, also in
 `iverilog_gate7_unit_all`) covers ANDI/ORI/EORI to SR and every CHK source
-form, including CHK's address and bus error frames.
+form, including CHK's address and bus error frames. Gate 9 rewrote
+`hvl/mot_68000_bus_cycle_tb.sv` as a state-by-state trace check against the
+datasheet state tables, and added `hvl/mot_68000_bus_grant_tb.sv`
+(arbitration) and `hvl/mot_68000_bus_tb.sv` (the whole CPU under bus
+arbitration, `/HALT`, a `/BERR`+`/HALT` rerun, an M6800 operand read and a
+double bus fault), all in `iverilog_gate7_unit_all`. Top-level benches
+declare `/HALT` as `tri1` (the pull-up the chip needs). One Icarus 11 quirk
+to know: an automatic task declaring a `for (int i ...)` loop variable
+broke this DUT's unpacked register-array ports in `mot_68000_bus_tb.sv`
+(every D register read as X), so that bench's task uses a declared
+counter instead.
 
 ## Revision History
 
@@ -963,6 +1044,7 @@ after `git commit`.
 
 | Rev | Date | Commit | Summary | Resolved Issues |
 | --- | ---- | ------ | ------- | --------------- |
+| 1.6 | 2026-09-26 | _pending_ | **Gate 9 complete: bus fidelity.** Half-clock bus model (`i_clk` = 2x CPU clock; new `o_clk` and `o_bus_oe_n` ports). `mot_68000_bus_cycle_unit.sv` rewritten as an S0-S7 state machine: wait states, byte lanes, `/BERR`, `/BERR`+`/HALT` rerun, `/HALT` between cycles, M6800 cycles with `/VMA` synchronised to `E` (IACK autovector included). New `mot_68000_bus_grant.sv` (`/BR`/`/BG`/`/BGACK`). Double bus fault (bus error during group-0 stacking or the reset load) halts with `/HALT` driven low. `/HALT` needs a pull-up (benches now `tri1`). Rewritten `mot_68000_bus_cycle_tb.sv` (state traces) and `mot_68000_bus_arbiter_tb.sv` stimulus; new `mot_68000_bus_grant_tb.sv` and `mot_68000_bus_tb.sv` (system: arbitration, `/HALT`, rerun, M6800 operand, double bus fault); 22 RTL mutations each caught. Full regression (`iverilog_gate7_unit_all`, `iverilog_ea_all`, Verilator) passes. | _none_ |
 | 1.5 | 2026-09-26 | `c4f80370` | **ANDI/ORI/EORI to SR; CHK immediate and memory forms; PC-relative EA base fix.** The three SR-immediate ops execute in supervisor mode and raise privilege violation (vector 8, own address stacked) in user mode; `mot_68000_control_length_unit.sv` gives them one extension word. CHK gains `#<data>` (one word) and every memory source mode through a new `mot_68000_stack_unit.sv` `OP_READ` (one operand word, data space or program space for PC-relative, `(An)+`/`-(An)` update by 2 at retire). The bounds check runs on read completion, and a trap starts there. An odd operand address is an address error with no read, and `/BERR` on the read is a bus error. `w_boundary` now excludes any cycle that starts a stack op. Fixed the EA unit's PC-relative base (it was one word past the extension word; no existing test used it). New `hvl/mot_68000_operand_tb.sv` (`iverilog_operand_all`, in `iverilog_gate7_unit_all`), plus new length and stack unit cases; 17 RTL mutations each caught. Full regression (`iverilog_gate7_unit_all`, `iverilog_ea_all`, Verilator) passes. | _none_ |
 | 1.4 | 2026-09-26 | `c4f80370` | **Gate 8 complete: reset vectors, long frames, function codes, interrupts, trace; group-1 stacked-PC fix.** Reset loads SSP/PC from vectors 0/1 (`OP_RESET_BOOT`; programs in all three top-level benches relocated above the table). Bus/address error push the 14-byte long frame (`OP_EXCEPTION_LONG`: status, access address, IR, SR, PC) using the faulting cycle's address/direction/FC latched in `mot_68000_bus_arbiter.sv`. `FC2-0` is driven on every cycle (user/supervisor program/data, CPU space). 7-level interrupts: synchronised `/IPL`, level > mask, level 7 edge-triggered NMI; `OP_INTERRUPT` runs the IACK cycle (vector on `/DTACK`, autovector on `/VPA` via a new bus-cycle terminator, spurious vector 24 on `/BERR`) and enters with S=1, T=0, I=level. Trace (vector 9) armed from T at instruction start, taken ahead of interrupts. Interrupt/trace decisions wait one cycle at a boundary so they see the retiring instruction's SR/SP/PC. **Fixed a bug from slices 1-3:** illegal/Line A/Line F/privilege pushed the next PC instead of the faulting instruction's; RTL and the testbench expectations that encoded it are corrected. New `hvl/mot_68000_interrupt_tb.sv` (`iverilog_interrupt_all`, in `iverilog_gate7_unit_all`) covers autovector/vectored/spurious IACK, masking per level, NMI edge, trace, trace+interrupt, and user-mode round trip; 13 RTL mutations each caught. Full regression (`iverilog_gate7_unit_all`, `iverilog_ea_all`, Verilator) passes. | _none_ |
 | 1.3 | 2026-09-26 | `c4f80370` | **Gate 8: CHK bounds check and trap.** CHK gets its first real execution path: `w_exc_chk` fires for `CHK Dm,Dn` (Dn-direct source form only, the same register-direct-first convention as every other ALU op) when Dn's low word is outside the signed range 0..Dm's low word -- two `logic signed [15:0]` operands and native signed compares, folded into the retire-gated `w_exc_trigger` group at vector 6. The datasheet has CHK update N before exception processing, so a new `w_exc_old_sr` substitutes Dn's sign bit into N when CHK is trapping and feeds both the pushed SR and the base of the entry-forced SR (a separate CCR write wouldn't work: `mot_68000_status_register.sv` gives the whole-SR write priority, and exception entry's own SR write fires the same cycle). Z/V/C are architecturally undefined and left unchanged; in-bounds CHK retires with no side effect. Immediate and memory-referencing CHK source forms remain follow-on (need extension-word/bus sequencing). New phases in `hvl/mot_68000_exception_tb.sv` with vector 6's handler a bare `RTE`: Dn<0 and Dn>bound both trap with the correct pushed N (N deliberately set to the opposite value beforehand), PC, and restored SP; Dn==bound and Dn==0 confirmed not to trap via stack-frame sentinels. Mutation-checked: an off-by-one upper bound and a missing N update are each caught. Full existing regression (`iverilog_gate7_unit_all`, `iverilog_ea_all`, Verilator) re-passes. | _none_ |

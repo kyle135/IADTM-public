@@ -46,6 +46,7 @@ ALL_VERILOG_HDL_FILES += \
 	$(MOT_68000_HDL_DIRECTORY)/mot_68000_condition_unit.sv \
 	$(MOT_68000_HDL_DIRECTORY)/mot_68000_branch_unit.sv \
 	$(MOT_68000_HDL_DIRECTORY)/mot_68000_bus_cycle_unit.sv \
+	$(MOT_68000_HDL_DIRECTORY)/mot_68000_bus_grant.sv \
 	$(MOT_68000_HDL_DIRECTORY)/mot_68000_bus_arbiter.sv \
 	$(MOT_68000_HDL_DIRECTORY)/mot_68000_stack_unit.sv \
 	$(MOT_68000_HDL_DIRECTORY)/mot_68000_fetch_sequencer.sv \

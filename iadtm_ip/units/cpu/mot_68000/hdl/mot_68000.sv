@@ -11,9 +11,13 @@
 //      strobes. The external interface defines the asynchronous bus handshake (/AS,
 //      R/W, /UDS, /LDS, /DTACK), the FC0-FC2 function codes, the /IPL0-2 interrupt
 //      inputs, the /BR/BG/BGACK arbitration group, the /BERR + /HALT exception pins,
-//      and the M6800 synchronous peripheral bus (E, /VMA, /VPA); the Gate 7 stack path
-//      now drives the asynchronous bus through the shared arbiter, while the fetch and
-//      system-control clients remain staged. Gate 1
+//      and the M6800 synchronous peripheral bus (E, /VMA, /VPA). Clocking (Gate 9):
+//      i_clk runs at twice the CPU clock, one period per bus state (S0-S7); o_clk is
+//      the derived CPU clock. The core has no tri-state outputs apart from the data
+//      bus and /HALT: o_bus_oe_n goes high whenever the address, FC, /AS, /UDS, /LDS
+//      and R/W outputs must float (bus granted to another master, a /BERR+/HALT rerun
+//      wait, halted by /HALT, or halted by a double bus fault), and the pads or board
+//      wrapper tri-state them. /HALT needs an external pull-up, as on the chip. Gate 1
 //      adds the architectural state: the D0-D7/A0-A6 register file with banked
 //      USP/SSP, the 32-bit PC, and the SR/CCR. Gate 2 adds the instruction register
 //      and decode front end (the full opcode map is now decoded or flagged illegal).
@@ -74,7 +78,12 @@ module mot_68000
     //------------------------------------------//---------------------------------------
     output logic         o_e,                   // [E] Enable (6800 clock, CLK/10)
     output logic         o_vma_n,               // [/VMA] Valid memory address
-    input  wire          i_vpa_n                // [/VPA] Valid peripheral address
+    input  wire          i_vpa_n,               // [/VPA] Valid peripheral address
+    //------------------------------------------//---------------------------------------
+    // Implementation (no chip pin)             // Descriptions
+    //------------------------------------------//---------------------------------------
+    output logic         o_clk,                 // Derived CPU clock (i_clk / 2)
+    output logic         o_bus_oe_n             // High: float A, FC, /AS, /UDS, /LDS, R/W
 );
 
     //-----------------------------------------------------------------------------------
@@ -253,6 +262,15 @@ module mot_68000
     logic [23:0] w_fault_adr;                   // Last /BERR cycle's byte address
     logic        w_fault_rd;                    // Last /BERR cycle was a read
     logic [ 2:0] w_fault_fc;                    // Last /BERR cycle's function code
+    // Bus control (Gate 9)
+    logic        w_bus_hold;                    // Bus granted away: start no new cycle
+    logic        w_bus_release;                 // Bus granted away and our cycle finished
+    logic        w_bus_dat_oe;                  // Write data on the data bus
+    logic        w_bus_cycle_act;               // Our bus cycle is in progress
+    logic        w_bus_float;                   // Rerun wait, or halted by /HALT
+    logic        r_stack_fatal;                 // Stack op is group-0 entry or the reset load
+    logic        w_double_fault;                // Bus error during either of those
+    logic        r_double_fault;                // Halted by a double bus fault
     // Interrupts, trace, and the instruction boundary
     logic [ 2:0] r_ipl_s1, r_ipl_s2;            // /IPL2-0 synchroniser (inverted: level)
     logic [ 2:0] r_ipl_level;                   // Level seen on two consecutive samples
@@ -573,7 +591,12 @@ module mot_68000
             r_stack_is_rtr <= 1'b0;
             r_stack_is_rte <= 1'b0;
             r_stack_is_chk <= 1'b0;
+            r_stack_fatal  <= 1'b0;
+            r_double_fault <= 1'b0;
         end else begin
+            if (w_double_fault) r_double_fault <= 1'b1;
+            if (w_stack_start)
+                r_stack_fatal <= (w_stack_op == 3'b100) || (w_stack_op == 3'b110);
             if (w_stack_start) begin
                 r_stack_is_rtr <= w_exec_rtr;
                 r_stack_is_rte <= w_exec_rte;
@@ -1082,7 +1105,11 @@ module mot_68000
                              !w_ea_illegal && !w_stack_busy && w_ea_adr[0]) ||
                             (w_dec_is_chk && w_ea_is_memory && !w_ea_illegal &&
                              !w_stack_busy && w_ea_adr[0]);
-    assign w_exc_buserr   = w_fc_err || w_stack_err;
+    // A bus error while a group-0 frame is being stacked (or its vector fetched), or
+    // during the reset vector load, is a double bus fault: the processor halts, drives
+    // /HALT low, and floats the bus until reset -- no exception is taken.
+    assign w_double_fault = w_stack_err && r_stack_fatal;
+    assign w_exc_buserr   = w_fc_err || (w_stack_err && !r_stack_fatal);
     // w_exc_chk carries its own timing (retire, or its operand read completing).
     assign w_exc_trigger  = (r_retire && (w_dec_is_illegal_instr || w_dec_illegal || w_exc_priv ||
                                           w_dec_is_trap || (w_dec_is_trapv && w_sr_v) ||
@@ -1147,16 +1174,14 @@ module mot_68000
     assign o_uds_n    = w_bus_uds_n;
     assign o_lds_n    = w_bus_lds_n;
     assign o_adr      = w_bus_adr;
-    assign t_dat      = (!w_bus_as_n && !w_bus_rd_wr_n) ? w_bus_drive_dat : {D{1'bz}};
+    assign o_bus_oe_n = w_bus_release || w_bus_float || r_double_fault;
+    assign t_dat      = (w_bus_dat_oe && !o_bus_oe_n) ? w_bus_drive_dat : {D{1'bz}};
     assign o_fc       = w_bus_fc;               // Function code of the current/last cycle
-    assign o_bg_n     = 1'b1;                   // No bus grant
-    assign o_e        = 1'b0;                   // 6800 enable clock low
-    assign o_vma_n    = 1'b1;                   // Valid-memory-address deasserted
-    assign t_halt_n   = 1'bz;                   // Open-drain /HALT released (not halting)
+    assign t_halt_n   = r_double_fault ? 1'b0 : 1'bz; // Open drain: low once double-faulted
 
     // Sink driven-but-unread inputs and not-yet-consumed architectural-state outputs to
     // silence UNUSED lint (no functional effect; removed as later gates wire them up).
-    assign w_unused   = &{1'b0, i_dtack_n, i_ipl_n, i_berr_n, i_br_n, i_bgack_n, i_vpa_n,
+    assign w_unused   = &{1'b0, i_dtack_n, i_ipl_n, i_berr_n, i_vpa_n,
                           t_dat, t_halt_n, w_reg_d[0], w_reg_d[1], w_reg_d[2], w_reg_d[3],
                           w_reg_d[4], w_reg_d[5], w_reg_d[6], w_reg_d[7], w_reg_a[0],
                           w_reg_a[1], w_reg_a[2], w_reg_a[3], w_reg_a[4], w_reg_a[5],
@@ -1229,6 +1254,7 @@ module mot_68000
         .i_stack_adr        ( w_stack_adr            ),
         .i_stack_wdat       ( w_stack_wdat           ),
         .i_stack_fc         ( w_stack_fc             ),
+        .i_stack_byte       ( 1'b0                   ), // No byte-sized data access yet
         .o_stack_busy       ( w_stack_bus_busy      ),
         .o_stack_done       ( w_stack_bus_done      ),
         .o_stack_err        ( w_stack_bus_err     ),
@@ -1240,6 +1266,8 @@ module mot_68000
         .i_dtack_n          ( i_dtack_n              ),
         .i_berr_n           ( i_berr_n               ),
         .i_vpa_n            ( i_vpa_n                ),
+        .i_halt_n           ( t_halt_n               ),
+        .i_hold             ( w_bus_hold             ),
         .t_dat              ( t_dat                  ),
         .o_as_n             ( w_bus_as_n             ),
         .o_rd_wr_n          ( w_bus_rd_wr_n          ),
@@ -1247,7 +1275,24 @@ module mot_68000
         .o_lds_n            ( w_bus_lds_n            ),
         .o_adr              ( w_bus_adr              ),
         .o_fc               ( w_bus_fc               ),
-        .o_wdat             ( w_bus_drive_dat       ));
+        .o_wdat             ( w_bus_drive_dat       ),
+        .o_dat_oe           ( w_bus_dat_oe           ),
+        .o_vma_n            ( o_vma_n                ),
+        .o_e                ( o_e                    ),
+        .o_clk              ( o_clk                  ),
+        .o_cycle_act        ( w_bus_cycle_act        ),
+        .o_float            ( w_bus_float            ));
+
+    mot_68000_bus_grant
+    u_bus_grant
+    (   .i_clk               ( i_clk                 ),
+        .i_rst_n             ( i_rst_n               ),
+        .i_br_n              ( i_br_n                ),
+        .i_bgack_n           ( i_bgack_n             ),
+        .o_bg_n              ( o_bg_n                ),
+        .i_cycle_act         ( w_bus_cycle_act       ),
+        .o_hold              ( w_bus_hold            ),
+        .o_release           ( w_bus_release         ));
 
     mot_68000_fetch_controller
     u_fetch_controller

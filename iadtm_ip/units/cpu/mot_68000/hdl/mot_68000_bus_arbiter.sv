@@ -11,7 +11,9 @@
 //      completion, error, and read data are routed only to that owner. Each client
 //      supplies the function code for its own cycles. When a cycle ends in /BERR the
 //      arbiter latches that cycle's address, direction, and function code, which the
-//      top level uses for the group-0 (bus-error) exception frame.
+//      top level uses for the group-0 (bus-error) exception frame. Bus-level controls
+//      (arbitration hold, /HALT, the M6800 E/VMA pins, the derived CPU clock, and the
+//      data-bus and float enables) pass straight through to and from the cycle engine.
 //
 //  Date:        2026-09-03
 //---------------------------------------------------------------------------------------
@@ -47,6 +49,7 @@ module mot_68000_bus_arbiter
     input  wire [A-1:0]  i_stack_adr,           // Stack address   
     input  wire [D-1:0]  i_stack_wdat,          // Stack write data
     input  wire [  2:0]  i_stack_fc,            // Stack function code (111 = IACK)
+    input  wire          i_stack_byte,          // Stack byte transfer (fetch is always word)
     output logic         o_stack_busy,          // Stack busy signal
     output logic         o_stack_done,          // Stack done signal
     output logic         o_stack_err,           // Stack error signal
@@ -64,6 +67,8 @@ module mot_68000_bus_arbiter
     input  wire          i_dtack_n,             // Data transfer acknowledge (active low)
     input  wire          i_berr_n,              // Bus error (active low)
     input  wire          i_vpa_n,               // Valid peripheral address (active low)
+    input  wire          i_halt_n,              // Halt (active low; with /BERR: rerun)
+    input  wire          i_hold,                // Bus granted to another master
     input  wire [D-1:0]  t_dat,                 // Data bus input
     output logic         o_as_n,                // Address strobe (active low)
     output logic         o_rd_wr_n,             // Read/Write control (active low for write)
@@ -71,7 +76,13 @@ module mot_68000_bus_arbiter
     output logic         o_lds_n,               // Lower data strobe (active low)
     output logic [A-1:1] o_adr,                 // Address bus
     output logic [  2:0] o_fc,                  // Function code
-    output logic [D-1:0] o_wdat                 // Data bus output
+    output logic [D-1:0] o_wdat,                // Data bus output
+    output logic         o_dat_oe,              // Drive o_wdat onto the data bus
+    output logic         o_vma_n,               // M6800 valid memory address
+    output logic         o_e,                   // M6800 enable (CLK/10)
+    output logic         o_clk,                 // Derived CPU clock
+    output logic         o_cycle_act,           // A bus cycle is in progress
+    output logic         o_float                // Bus released (rerun wait / halted)
 );
 
 
@@ -87,6 +98,7 @@ module mot_68000_bus_arbiter
     logic         r_owner_req;                  // Owner request flag
     logic         w_bus_req;                    // Bus request flag
     logic         w_bus_wr;                     // Bus write flag
+    logic         w_bus_byte;                   // Bus byte-transfer flag
     logic [A-1:0] w_bus_adr;                    // Bus address
     logic [D-1:0] w_bus_wdat;                   // Bus write data
     logic [  2:0] w_bus_fc;                     // Bus function code
@@ -107,6 +119,7 @@ module mot_68000_bus_arbiter
                        (i_stack_req || i_fetch_req);// And there is a stack or fetch request
     assign w_bus_wr = i_stack_req ? i_stack_wr :    // If stack request, use stack write
                                     i_fetch_wr;     // Otherwise use fetch write
+    assign w_bus_byte = i_stack_req && i_stack_byte;// Fetches are always whole words
     assign w_bus_adr = i_stack_req ? i_stack_adr :  // If stack request, use stack address
                                      i_fetch_adr;   // Otherwise use fetch address
     assign w_bus_wdat = i_stack_req ? i_stack_wdat :// If stack request, use stack write data
@@ -197,12 +210,15 @@ module mot_68000_bus_arbiter
         //-----------------------------//------------------------------------------------
         .i_req      ( w_bus_req      ), // [ 1] Bus request signal
         .i_wr       ( w_bus_wr       ), // [ 1] Write enable signal
+        .i_byte     ( w_bus_byte     ), // [ 1] Byte transfer
         .i_adr      ( w_bus_adr      ), // [32] Address bus
         .i_wdat     ( w_bus_wdat     ), // [32] Write data bus
         .i_fc       ( w_bus_fc       ), // [ 3] Function code
+        .i_hold     ( i_hold         ), // [ 1] Bus granted away
         .i_dtack_n  ( i_dtack_n      ), // [ 1] Data transfer acknowledge (active low)
         .i_berr_n   ( i_berr_n       ), // [ 1] Bus error (active low)
         .i_vpa_n    ( i_vpa_n        ), // [ 1] Valid peripheral address (active low)
+        .i_halt_n   ( i_halt_n       ), // [ 1] Halt (active low)
         .t_dat      ( t_dat          ), // [32] Transfer data bus
         .o_busy     ( w_bus_busy     ), // [ 1] Busy signal
         .o_done     ( w_bus_done     ), // [ 1] Transfer complete signal (Done signal)
@@ -215,7 +231,13 @@ module mot_68000_bus_arbiter
         .o_lds_n    ( o_lds_n        ), // [ 1] Lower data strobe (active low)
         .o_adr      ( o_adr          ), // [32] Address bus
         .o_fc       ( o_fc           ), // [ 3] Function code
-        .o_wdat     ( o_wdat         ));// [32] Write data bus
+        .o_wdat     ( o_wdat         ), // [32] Write data bus
+        .o_dat_oe   ( o_dat_oe       ), // [ 1] Data bus drive enable
+        .o_vma_n    ( o_vma_n        ), // [ 1] M6800 valid memory address
+        .o_e        ( o_e            ), // [ 1] M6800 enable
+        .o_clk      ( o_clk          ), // [ 1] Derived CPU clock
+        .o_cycle_act( o_cycle_act    ), // [ 1] Bus cycle in progress
+        .o_float    ( o_float        ));// [ 1] Bus released
 
 endmodule : mot_68000_bus_arbiter
 `default_nettype wire

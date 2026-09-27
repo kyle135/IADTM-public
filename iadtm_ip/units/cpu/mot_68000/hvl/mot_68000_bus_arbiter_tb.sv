@@ -19,6 +19,8 @@ module mot_68000_bus_arbiter_tb;
     logic [15:0] stack_wdat;
     logic dtack_n;
     logic berr_n;
+    logic respond;                          // Acknowledge the current cycle
+    logic respond_err;                      // ...with /BERR instead of /DTACK
     logic [15:0] memory_data;
     logic [15:0] dat;
     logic as_n;
@@ -30,6 +32,8 @@ module mot_68000_bus_arbiter_tb;
 
     assign memory_data = (adr == 23'h000082) ? 16'hAAAA : 16'hBBBB;
     assign dat = (!as_n && rd_wr_n) ? memory_data : 16'hzzzz;
+    assign dtack_n = !(respond && !respond_err && !as_n);
+    assign berr_n  = !(respond &&  respond_err && !as_n);
 
     mot_68000_bus_arbiter dut (
         .i_clk          ( clk         ),
@@ -55,6 +59,9 @@ module mot_68000_bus_arbiter_tb;
         .i_dtack_n      ( dtack_n     ),
         .i_berr_n       ( berr_n      ),
         .i_vpa_n        ( 1'b1        ),
+        .i_halt_n       ( 1'b1        ),
+        .i_hold         ( 1'b0        ),
+        .i_stack_byte   ( 1'b0        ),
         .t_dat          ( dat         ),
         .o_as_n         ( as_n        ),
         .o_rd_wr_n      ( rd_wr_n     ),
@@ -74,12 +81,21 @@ module mot_68000_bus_arbiter_tb;
         #1;
     endtask
 
+    task automatic wait_as;
+        int timeout;
+        timeout = 0;
+        while (as_n) begin
+            tick;
+            if (++timeout > 40) $fatal(1, "no bus cycle started");
+        end
+    endtask
+
     initial begin
         rst_n = 1'b0;
         fetch_req = 1'b0;
         stack_req = 1'b0;
-        dtack_n = 1'b1;
-        berr_n = 1'b1;
+        respond = 1'b0;
+        respond_err = 1'b0;
         fetch_adr = 24'h000100;
         stack_adr = 24'h000104;
         fetch_wdat = 16'h0000;
@@ -87,34 +103,45 @@ module mot_68000_bus_arbiter_tb;
         tick;
         rst_n = 1'b1;
 
+        // Simultaneous requests: the stack wins, and holds the bus through wait states
+        // (no acknowledge yet) without either client seeing a completion.
         fetch_req = 1'b1;
         stack_req = 1'b1;
         tick;
         fetch_req = 1'b0;
         stack_req = 1'b0;
-        if (!stack_busy || fetch_busy || adr !== 23'h000082)
-            $fatal(1, "stack priority mismatch: stack_busy=%b fetch_busy=%b adr=%h", stack_busy, fetch_busy, adr);
-        tick;
-        tick;
-        if (!stack_busy || fetch_busy || adr !== 23'h000082 || stack_done || fetch_done)
+        if (!stack_busy || fetch_busy)
+            $fatal(1, "stack priority mismatch: stack_busy=%b fetch_busy=%b", stack_busy, fetch_busy);
+        wait_as;
+        if (adr !== 23'h000082)
+            $fatal(1, "stack cycle address mismatch: adr=%h", adr);
+        repeat (8) tick;
+        if (!stack_busy || fetch_busy || as_n || adr !== 23'h000082 || stack_done || fetch_done)
             $fatal(1, "bus ownership was not held while waiting for DTACK");
-        dtack_n = 1'b0;
-        tick;
-        dtack_n = 1'b1;
-        while (!stack_done) tick;
-        if (fetch_done || stack_error || stack_rdat !== 16'hAAAA)
+        respond = 1'b1;
+        while (!stack_done) begin
+            tick;
+            if (fetch_done) $fatal(1, "stack completion routed to fetch");
+        end
+        respond = 1'b0;
+        if (stack_error || stack_rdat !== 16'hAAAA)
             $fatal(1, "stack completion routing mismatch");
 
         fetch_req = 1'b1;
         tick;
         fetch_req = 1'b0;
-        if (!fetch_busy || stack_busy || adr !== 23'h000080)
-            $fatal(1, "fetch ownership mismatch: stack_busy=%b fetch_busy=%b adr=%h", stack_busy, fetch_busy, adr);
-        dtack_n = 1'b0;
-        tick;
-        dtack_n = 1'b1;
-        while (!fetch_done) tick;
-        if (stack_done || fetch_error || fetch_rdat !== 16'hBBBB)
+        if (!fetch_busy || stack_busy)
+            $fatal(1, "fetch ownership mismatch: stack_busy=%b fetch_busy=%b", stack_busy, fetch_busy);
+        wait_as;
+        if (adr !== 23'h000080)
+            $fatal(1, "fetch cycle address mismatch: adr=%h", adr);
+        respond = 1'b1;
+        while (!fetch_done) begin
+            tick;
+            if (stack_done) $fatal(1, "fetch completion routed to stack");
+        end
+        respond = 1'b0;
+        if (fetch_error || fetch_rdat !== 16'hBBBB)
             $fatal(1, "fetch completion routing mismatch");
 
         stack_req = 1'b1;
@@ -123,10 +150,13 @@ module mot_68000_bus_arbiter_tb;
         stack_req = 1'b0;
         if (!stack_busy || fetch_busy)
             $fatal(1, "stack error-cycle ownership mismatch");
-        berr_n = 1'b0;
-        tick;
-        berr_n = 1'b1;
-        while (!stack_error) tick;
+        respond = 1'b1;
+        respond_err = 1'b1;
+        while (!stack_error) begin
+            tick;
+            if (fetch_error || fetch_done) $fatal(1, "bus error routed to fetch");
+        end
+        respond = 1'b0;
         // done fires on ANY completion (success or /BERR), matching
         // mot_68000_bus_cycle_unit's own convention -- err is a qualifier on
         // done, not mutually exclusive with it (a client's `if (i_bus_done)

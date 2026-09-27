@@ -34,7 +34,7 @@ module mot_68000_exception_tb;
     logic bg_n;
     logic e;
     logic vma_n;
-    tri halt_n;
+    tri1 halt_n;                                   // /HALT pull-up
     logic [15:0] mem [0:32767];
     logic [31:0] line_f_saved_pc;                 // Address after the trapping Line-F opcode
     logic [31:0] priv_saved_pc;                   // Address after the trapping MOVE USP opcode

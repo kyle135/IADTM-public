@@ -20,7 +20,7 @@ VERILOG_INCLUDE   := $(call uniq,$(ALL_VERILOG_INCLUDE))
 VERILOG_HDL_FILES := $(call uniq,$(ALL_VERILOG_HDL_FILES))
 VERILOG_HVL_FILES := $(call uniq,$(ALL_VERILOG_HVL_FILES))
 
-.PHONY: help clean iverilog_syntax_hdl iverilog_null_compile iverilog_all iverilog_ea_all iverilog_bus_cycle_all iverilog_stack_all iverilog_gate7_all iverilog_exception_all iverilog_interrupt_all iverilog_operand_all iverilog_fetch_all iverilog_arbiter_all iverilog_condition_all iverilog_branch_all iverilog_control_length_all iverilog_gate7_unit_all iverilog_fetch_controller_all iverilog_instruction_prefix_all verilator_compile_for_simulation verilator_all xilinx_all questa_all
+.PHONY: help clean iverilog_syntax_hdl iverilog_null_compile iverilog_all iverilog_ea_all iverilog_bus_cycle_all iverilog_bus_grant_all iverilog_stack_all iverilog_gate7_all iverilog_exception_all iverilog_interrupt_all iverilog_operand_all iverilog_bus_all iverilog_fetch_all iverilog_arbiter_all iverilog_condition_all iverilog_branch_all iverilog_control_length_all iverilog_gate7_unit_all iverilog_fetch_controller_all iverilog_instruction_prefix_all verilator_compile_for_simulation verilator_all xilinx_all questa_all
 
 help:
 	@echo "Targets:"
@@ -29,12 +29,14 @@ help:
 	@echo "  iverilog_compile_for_simulation   - Compile mot_68000_tb with Icarus (shared tools.mk recipe)"
 	@echo "  iverilog_all                      - Compile + run mot_68000_tb (shared tools.mk recipe)"
 	@echo "  iverilog_ea_all                   - Compile + run mot_68000_ea_tb with Icarus"
-	@echo "  iverilog_bus_cycle_all            - Compile + run the asynchronous bus-cycle test"
+	@echo "  iverilog_bus_cycle_all            - Compile + run the Gate 9 bus-state trace test"
+	@echo "  iverilog_bus_grant_all            - Compile + run the /BR-/BG-/BGACK arbitration test"
 	@echo "  iverilog_stack_all                - Compile + run the Gate 7 stack-sequencer test"
 	@echo "  iverilog_gate7_all                - Compile + run integrated Gate 7 call/return test"
 	@echo "  iverilog_exception_all            - Compile + run integrated Gate 8 exception-entry test"
 	@echo "  iverilog_interrupt_all            - Compile + run integrated Gate 8 interrupt/trace test"
 	@echo "  iverilog_operand_all              - Compile + run SR-immediate and CHK operand-form test"
+	@echo "  iverilog_bus_all                  - Compile + run the Gate 9 system bus test"
 	@echo "  iverilog_fetch_all                - Compile + run bus-backed fetch test"
 	@echo "  iverilog_arbiter_all              - Compile + run shared bus-arbiter test"
 	@echo "  iverilog_condition_all            - Compile + run condition-code test"
@@ -58,6 +60,9 @@ iverilog_ea_all:
 iverilog_bus_cycle_all:
 	$(IVERILOG) -g2012 -Wall $(addprefix -I,$(VERILOG_INCLUDE)) -s mot_68000_bus_cycle_tb -o mot_68000_bus_cycle_tb.vvp $(VERILOG_HDL_FILES) $(MOT_68000_HVL_DIRECTORY)/mot_68000_bus_cycle_tb.sv
 	$(VVP) -n mot_68000_bus_cycle_tb.vvp
+iverilog_bus_grant_all:
+	$(IVERILOG) -g2012 -Wall $(addprefix -I,$(VERILOG_INCLUDE)) -s mot_68000_bus_grant_tb -o mot_68000_bus_grant_tb.vvp $(VERILOG_HDL_FILES) $(MOT_68000_HVL_DIRECTORY)/mot_68000_bus_grant_tb.sv
+	$(VVP) -n mot_68000_bus_grant_tb.vvp
 iverilog_stack_all:
 	$(IVERILOG) -g2012 -Wall $(addprefix -I,$(VERILOG_INCLUDE)) -s mot_68000_stack_tb -o mot_68000_stack_tb.vvp $(VERILOG_HDL_FILES) $(MOT_68000_HVL_DIRECTORY)/mot_68000_stack_tb.sv
 	$(VVP) -n mot_68000_stack_tb.vvp
@@ -73,6 +78,9 @@ iverilog_interrupt_all:
 iverilog_operand_all:
 	$(IVERILOG) -g2012 -Wall $(addprefix -I,$(VERILOG_INCLUDE)) -s mot_68000_operand_tb -o mot_68000_operand_tb.vvp $(VERILOG_HDL_FILES) $(MOT_68000_HVL_DIRECTORY)/mot_68000_operand_tb.sv
 	$(VVP) -n mot_68000_operand_tb.vvp
+iverilog_bus_all:
+	$(IVERILOG) -g2012 -Wall $(addprefix -I,$(VERILOG_INCLUDE)) -s mot_68000_bus_tb -o mot_68000_bus_tb.vvp $(VERILOG_HDL_FILES) $(MOT_68000_HVL_DIRECTORY)/mot_68000_bus_tb.sv
+	$(VVP) -n mot_68000_bus_tb.vvp
 iverilog_fetch_all:
 	$(IVERILOG) -g2012 -Wall $(addprefix -I,$(VERILOG_INCLUDE)) -s mot_68000_fetch_tb -o mot_68000_fetch_tb.vvp $(VERILOG_HDL_FILES) $(MOT_68000_HVL_DIRECTORY)/mot_68000_fetch_tb.sv
 	$(VVP) -n mot_68000_fetch_tb.vvp
@@ -88,7 +96,7 @@ iverilog_branch_all:
 iverilog_control_length_all:
 	$(IVERILOG) -g2012 -Wall $(addprefix -I,$(VERILOG_INCLUDE)) -s mot_68000_control_length_tb -o mot_68000_control_length_tb.vvp $(VERILOG_HDL_FILES) $(MOT_68000_HVL_DIRECTORY)/mot_68000_control_length_tb.sv
 	$(VVP) -n mot_68000_control_length_tb.vvp
-iverilog_gate7_unit_all: iverilog_all iverilog_condition_all iverilog_branch_all iverilog_control_length_all iverilog_bus_cycle_all iverilog_arbiter_all iverilog_stack_all iverilog_fetch_all iverilog_gate7_all iverilog_exception_all iverilog_interrupt_all iverilog_operand_all iverilog_fetch_controller_all iverilog_instruction_prefix_all
+iverilog_gate7_unit_all: iverilog_all iverilog_condition_all iverilog_branch_all iverilog_control_length_all iverilog_bus_cycle_all iverilog_bus_grant_all iverilog_arbiter_all iverilog_stack_all iverilog_fetch_all iverilog_gate7_all iverilog_exception_all iverilog_interrupt_all iverilog_operand_all iverilog_bus_all iverilog_fetch_controller_all iverilog_instruction_prefix_all
 iverilog_fetch_controller_all:
 	$(IVERILOG) -g2012 -Wall $(addprefix -I,$(VERILOG_INCLUDE)) -s mot_68000_fetch_controller_tb -o mot_68000_fetch_controller_tb.vvp $(VERILOG_HDL_FILES) $(MOT_68000_HVL_DIRECTORY)/mot_68000_fetch_controller_tb.sv
 	$(VVP) -n mot_68000_fetch_controller_tb.vvp

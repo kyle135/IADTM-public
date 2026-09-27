@@ -34,7 +34,7 @@ module mot_68000_operand_tb;
     logic bg_n;
     logic e;
     logic vma_n;
-    tri halt_n;
+    tri1 halt_n;                                   // /HALT pull-up
     logic [15:0] mem [0:32767];
 
     localparam logic [31:0] STACK_BASE = 32'h0000F000;

@@ -38,7 +38,7 @@ module mot_68000_tb;
     logic          e;
     logic          vma_n;
     logic [31:0]   branch_pc_before;
-    tri            halt_n;
+    tri1           halt_n;                         // /HALT pull-up
     logic [15:0]   mem [0:32767];
     logic [31:0]   pc_cursor;
 
