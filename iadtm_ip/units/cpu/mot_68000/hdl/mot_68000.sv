@@ -182,6 +182,18 @@ module mot_68000
     logic        w_sb_wb;                       // ...written back (all but BTST)
     logic        w_sb_exec;                     // Result valid this cycle
     logic [31:0] w_sb_val;                      // The operand: #<data> or the value read
+    // MOVE to/from SR/CCR, Scc and TAS with a memory or #<data> EA (slice 4)
+    logic        w_sx_mfsr, w_sx_mtccr, w_sx_mtsr, w_sx_scc, w_sx_tas;
+    logic        w_sx;                          // Any of them on a non-Dn EA
+    logic        w_sx_wr;                       // Writes its EA (MOVE from SR, Scc, TAS)
+    logic        w_sx_illegal;
+    logic        w_sx_ok;
+    logic        w_sx_now;                      // MOVE #<data>,SR/CCR: at retire
+    logic        w_sx_seq;                      // Memory EA: through the execute sequencer
+    logic        w_sx_wb;                       // ...written back
+    logic        w_sx_exec;                     // Operand available this cycle
+    logic [31:0] w_sx_val;                      // The operand: #<data> or the value read
+    logic [31:0] w_sx_wdat;                     // Value written back
     logic        w_exec_imm_ccr;                // ANDI/ORI/EORI #<data>,CCR
     logic        w_dec_is_imm_ccr;
     logic [ 7:0] w_imm_ccr_wdat;
@@ -843,14 +855,14 @@ module mot_68000
     // cycle; /BERR on either transfer is a bus error (via w_opu_err).
     assign w_src_misaligned    = (w_ea_size != 2'b00) && w_ea_adr[0];
     assign w_mv_dst_misaligned = (w_dec_move_size != 2'b00) && w_dst_ea_adr[0];
-    assign w_xs_start     = r_retire && (w_mv_seq || w_ae_seq || w_sb_seq);
+    assign w_xs_start     = r_retire && (w_mv_seq || w_ae_seq || w_sb_seq || w_sx_seq);
     assign w_xs_rd_done   = (r_xs == X_SRC) && w_opu_done;
     assign w_xs_wr_done   = (r_xs == X_DST) && w_opu_done;
     assign w_xs_rd_start  = w_xs_start && w_ea_is_memory && !w_src_misaligned;
     assign w_xs_wr_start  = (w_mv && ((w_xs_start && !w_ea_is_memory) || (w_xs_rd_done && !w_mv_dst_reg)) &&
                              !w_mv_dst_misaligned) ||
-                            (w_xs_rd_done && (w_ae_wb || w_sb_wb));
-    assign w_xs_done      = (w_xs_rd_done && (w_mv ? w_mv_dst_reg : !(w_ae_wb || w_sb_wb))) ||
+                            (w_xs_rd_done && (w_ae_wb || w_sb_wb || w_sx_wb));
+    assign w_xs_done      = (w_xs_rd_done && (w_mv ? w_mv_dst_reg : !(w_ae_wb || w_sb_wb || w_sx_wb))) ||
                             w_xs_wr_done;
     assign w_opaddr_err   = (w_xs_start && w_ea_is_memory && w_src_misaligned) ||
                             (w_mv && ((w_xs_start && !w_ea_is_memory) || (w_xs_rd_done && !w_mv_dst_reg)) &&
@@ -924,6 +936,7 @@ module mot_68000
     assign w_ea_size = w_mv   ? w_dec_move_size
                      : w_sm   ? 2'b01
                      : w_bo   ? 2'b00
+                     : w_sx   ? ((w_sx_scc || w_sx_tas) ? 2'b00 : 2'b01)
                      : w_ae_a ? (w_dec_opmode[2] ? 2'b10 : 2'b01)
                      : w_ae   ? w_dec_opmode[1:0] : 2'b01;
     assign w_imm_val = (w_ea_size == 2'b00) ? {24'd0, w_fc_ext1[7:0]}
@@ -953,6 +966,31 @@ module mot_68000
     assign w_sb_wb       = w_sb_seq && !w_dec_is_btst;
     assign w_sb_exec     = w_sb_now || (w_xs_rd_done && w_sb_seq);
     assign w_sb_val      = w_ea_is_immediate ? w_imm_val : w_opu_rdat;
+
+    // MOVE to CCR/SR from memory or #<data>, MOVE from SR to memory, Scc and TAS on
+    // memory (slice 4). The writers read their EA first, as the 68000 does (it is a
+    // read-modify-write for all three), then write back to the address read; the
+    // MOVE-to forms only read. MOVE to SR stays privileged (w_exc_priv). TAS's read
+    // and write are two ordinary bus cycles here, not the 68000's indivisible
+    // read-modify-write cycle.
+    assign w_sx_mfsr    = w_dec_is_move_from_sr && !w_ea_is_dn_direct;
+    assign w_sx_mtccr   = w_dec_is_move_to_ccr  && !w_ea_is_dn_direct;
+    assign w_sx_mtsr    = w_dec_is_move_to_sr   && !w_ea_is_dn_direct;
+    assign w_sx_scc     = w_dec_is_scc          && !w_ea_is_dn_direct;
+    assign w_sx_tas     = w_dec_is_tas          && !w_ea_is_dn_direct;
+    assign w_sx         = w_sx_mfsr || w_sx_mtccr || w_sx_mtsr || w_sx_scc || w_sx_tas;
+    assign w_sx_wr      = w_sx_mfsr || w_sx_scc || w_sx_tas;
+    assign w_sx_illegal = w_sx && (w_ea_illegal || w_ea_is_an_direct ||
+                                   (w_sx_wr && (w_ea_pc_rel || w_ea_is_immediate)));
+    assign w_sx_ok      = w_sx && !w_sx_illegal && !(w_sx_mtsr && !w_sr_s);
+    assign w_sx_now     = r_retire && w_sx_ok && w_ea_is_immediate;
+    assign w_sx_seq     = w_sx_ok && w_ea_is_memory;
+    assign w_sx_wb      = w_sx_seq && w_sx_wr;
+    assign w_sx_exec    = w_sx_now || (w_xs_rd_done && w_sx_seq);
+    assign w_sx_val     = w_ea_is_immediate ? w_imm_val : w_opu_rdat;
+    assign w_sx_wdat    = w_sx_mfsr ? {16'd0, w_sr}
+                        : w_sx_scc  ? {24'd0, {8{w_cond_true}}}
+                                    : w_bit_result;                   // TAS: byte | $80
 
     // ANDI/ORI/EORI #<data>,CCR (not privileged).
     assign w_dec_is_imm_ccr = w_dec_is_ori_ccr || w_dec_is_andi_ccr || w_dec_is_eori_ccr;
@@ -1360,7 +1398,8 @@ module mot_68000
                         w_exec_shift_d || w_exec_bit_d || w_exec_tas_d ||
                         (w_exec_alu_an && w_dec_is_cmpa) ||
                         w_exec_move_reg || w_exec_move_to_ccr || (w_xs_wr_done && w_mv) ||
-                        w_ae_flags || w_exec_imm_ccr || w_sb_exec;
+                        w_ae_flags || w_exec_imm_ccr || w_sb_exec ||
+                        (w_sx_exec && (w_sx_mtccr || w_sx_tas));
 
     always_comb begin : CCR_WDATA_MUX
         if (w_stack_restore_ccr)
@@ -1369,6 +1408,8 @@ module mot_68000
             w_ccr_wdat = w_sel_d_ea[7:0];
         else if (w_exec_imm_ccr)
             w_ccr_wdat = w_imm_ccr_wdat;
+        else if (w_sx_exec && w_sx_mtccr)
+            w_ccr_wdat = w_sx_val[7:0];
         else if (w_ae_flags || w_exec_addq_d || w_exec_subq_d || w_exec_clr_d || w_exec_neg_d ||
                  w_exec_not_d  || w_exec_tst_d  || w_exec_alu_dn || w_exec_eor_dn ||
                  w_exec_alu_an || w_exec_addx_d || w_exec_subx_d || w_exec_negx_d ||
@@ -1382,7 +1423,7 @@ module mot_68000
                            w_shift_n, w_shift_z, w_shift_v, w_shift_c};
         else if (w_exec_bit_d || (w_sb_exec && w_bo))
             w_ccr_wdat = {3'b000, w_sr_x, w_sr_n, w_bit_z, w_sr_v, w_sr_c};
-        else if (w_exec_tas_d)
+        else if (w_exec_tas_d || (w_sx_exec && w_sx_tas))
             // N/Z describe the byte as it was read, before the high bit is set.
             w_ccr_wdat = {3'b000, w_sr_x, w_bit_n, w_bit_z, 1'b0, 1'b0};
         else if (w_exec_swap)
@@ -1452,13 +1493,15 @@ module mot_68000
     assign w_exc_buserr   = w_fc_err || (w_stack_err && !r_stack_fatal) || w_opu_err;
     // w_exc_chk carries its own timing (retire, or its operand read completing).
     assign w_exc_trigger  = (r_retire && (w_dec_is_illegal_instr || w_dec_illegal || w_mv_illegal || w_ae_illegal || w_sb_illegal ||
+                                          w_sx_illegal ||
                                           w_exc_priv || w_dec_is_trap || (w_dec_is_trapv && w_sr_v) ||
                                           w_exc_addr_err)) ||
                             w_exc_chk || w_opaddr_err || w_exc_buserr || w_take_trace || w_take_int;
     assign w_exc_group0   = w_exc_buserr || w_opaddr_err || (r_retire && w_exc_addr_err);
     assign w_exc_pc_is_cur = w_exc_buserr || w_take_trace || w_take_int ||
                              (r_retire && (w_dec_is_illegal_instr || w_dec_illegal || w_mv_illegal ||
-                                           w_ae_illegal || w_sb_illegal || w_exc_priv));
+                                           w_ae_illegal || w_sb_illegal || w_sx_illegal ||
+                                           w_exc_priv));
     // Group-0 status word: {R/W (1=read), I/N (1=not an instruction), FC2-FC0}.
     assign w_exc_status   = w_exc_buserr
                             ? {11'd0, w_fault_rd, (w_stack_err && w_stack_proc_exc), w_fault_fc}
@@ -1497,11 +1540,13 @@ module mot_68000
                                             : (w_sr ^ w_fc_ext1);
 
     // RTE restores the whole SR exactly as pushed (no forcing, unlike entry).
-    assign w_sr_load  = w_exec_move_to_sr || w_exec_imm_sr || w_exc_trigger || w_stack_restore_sr;
+    assign w_sr_load  = w_exec_move_to_sr || w_exec_imm_sr || w_exc_trigger || w_stack_restore_sr ||
+                        (w_sx_exec && w_sx_mtsr);
     assign w_sr_wdat = w_take_int           ? {1'b0, w_sr[14], 1'b1, w_sr[12:11], w_int_level, w_sr[7:0]}
                      : w_exc_trigger        ? {1'b0, w_exc_old_sr[14], 1'b1, w_exc_old_sr[12:0]}
                      : w_stack_restore_sr   ? w_stack_sr
                      : w_exec_imm_sr        ? w_imm_sr_wdat
+                     : w_sx_mtsr            ? w_sx_val[15:0]
                                              : w_sel_d_ea[15:0];
 
     // Function codes: program space for fetches, data space for stack/vector
@@ -2042,7 +2087,7 @@ module mot_68000
         .i_size             ( w_ea_size              ),
         .i_adr              ( w_xs_rd_start ? w_ea_adr : w_mv ? w_dst_ea_adr : r_xadr ),
         .i_wdat             ( w_mv ? w_mv_value : w_sm ? w_shift_result : w_bo ? w_bit_result
-                                                  : w_alu_result ),
+                                                  : w_sx ? w_sx_wdat : w_alu_result ),
         .i_program          ( w_xs_rd_start && w_ea_pc_rel ),
         .o_bus_req          ( w_opu_bus_req          ),
         .o_bus_wr           ( w_opu_bus_wr           ),
@@ -2152,7 +2197,7 @@ module mot_68000
         // Inputs (tied off: no control unit yet)       // Size & Descriptions
         //----------------------------------------------//-------------------------------
         .i_op               ( w_bit_op               ), // [3] Operation select
-        .i_data             ( w_bo ? w_sb_val : w_sel_d_ea ), // [32] Destination operand
+        .i_data             ( (w_bo || w_sx_tas) ? w_sb_val : w_sel_d_ea ), // [32] Destination operand
         .i_bitnum           ( w_bit_num              ), // [5] Bit number source
         .i_is_long          ( !w_bo                  ), // [1] Dn mod 32, memory byte mod 8
         //----------------------------------------------//-------------------------------

@@ -35,6 +35,8 @@ module mot_68000_control_length_tb;
         .i_ea_size ( 2'b01 ),
         .i_is_dyn_bitop ( 1'b0 ),
         .i_is_shift_mem ( 1'b0 ),
+        .i_is_ea_word ( 1'b0 ),
+        .i_is_ea_byte ( 1'b0 ),
         .i_branch_illegal ( branch_illegal ),
         .i_ea_ext_words ( ea_ext_words ),
         .o_ext_words ( ext_words ),

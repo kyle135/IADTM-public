@@ -45,8 +45,6 @@ that uses them keeps running with wrong results.
 
 | Instruction | What's missing |
 | --- | --- |
-| MOVE to SR, MOVE to CCR, MOVE from SR | Memory and `#<data>` operands (only Dn works), so even `MOVE #$2700,SR` does nothing |
-| Scc, TAS | Memory operands (Dn works). TAS also needs the indivisible read-modify-write bus cycle |
 | MOVEM | Everything (register list to/from memory) |
 | PEA, LINK, UNLK | Everything |
 | MOVEP | Everything |
@@ -55,12 +53,12 @@ that uses them keeps running with wrong results.
 | ABCD, SBCD, NBCD | Everything |
 | STOP, RESET | Everything, including their privilege violation in user mode. RESET's `/RESET` output also needs a pin the core doesn't have |
 
-Suggested order, each slice reusing the operand unit and execute sequencer:
-1. MOVE to/from SR/CCR with memory/`#<data>`, plus Scc/TAS on memory (small).
-2. PEA, LINK/UNLK, MOVEM (stack-heavy).
-3. MULU/MULS/DIVU/DIVS (a multi-cycle datapath).
-4. ADDX/SUBX/CMPM memory forms and the BCD instructions.
-5. STOP and RESET.
+Suggested order, each slice reusing the operand unit and execute sequencer (slice 4,
+MOVE to/from SR/CCR with memory/`#<data>` and Scc/TAS on memory, is done):
+1. PEA, LINK/UNLK, MOVEM (stack-heavy).
+2. MULU/MULS/DIVU/DIVS (a multi-cycle datapath).
+3. ADDX/SUBX/CMPM memory forms and the BCD instructions.
+4. STOP and RESET.
 
 After that, adopt a third-party 68000 functional test (Gate 10's deferred item).
 
@@ -80,7 +78,8 @@ After that, adopt a third-party 68000 functional test (Gate 10's deferred item).
   - `E`'s phase after reset.
 - **Not modelled:**
   - `/BERR` during an M6800 wait;
-  - TAS's read-modify-write cycle;
+  - TAS's indivisible read-modify-write cycle (TAS on memory runs as two ordinary
+    bus cycles);
   - floating the address bus between cycles;
   - the `/RESET` output;
   - synchronizers for truly asynchronous inputs (these belong in the board
@@ -520,7 +519,17 @@ The program bench's code area (`$0000`-`$6FFF`) is now read-only (writes answer
 "BTST writes back" fault only became catchable once this was in place. Verified by
 `sw/tests/shift_bit_mem.s`; 9 injected RTL faults are each caught.
 
-Still to come: Scc and TAS on memory; MOVEM, MOVEP, PEA, LINK/UNLK;
+Slice 4 covers MOVE to CCR/SR from memory or `#<data>` (so `MOVE #$2700,SR`
+works), MOVE from SR to memory, and Scc and TAS on memory:
+- MOVE from SR, Scc and TAS read their EA before writing it, as the 68000 does;
+  the MOVE-to forms only read.
+- MOVE to SR stays privileged, and MOVE from SR isn't, as on the 68000.
+- TAS on memory takes its flags from the byte read and runs as two ordinary bus
+  cycles (the indivisible read-modify-write cycle is a Gate 9 item).
+
+Verified by `sw/tests/sr_scc_mem.s`; 8 injected RTL faults are each caught.
+
+Still to come: MOVEM, MOVEP, PEA, LINK/UNLK;
 MULU/MULS/DIVU/DIVS; ADDX/SUBX/CMPM memory forms; MOVE to/from SR/CCR memory forms;
 and the BCD instructions.
 The historical milestone record remains in the revision-history table at the
@@ -1254,6 +1263,7 @@ after `git commit`.
 
 | Rev | Date | Commit | Summary | Resolved Issues |
 | --- | ---- | ------ | ------- | --------------- |
+| 1.11 | 2026-09-27 | _pending_ | **Memory operands, slice 4: MOVE to/from SR/CCR, Scc and TAS on memory.** MOVE to CCR/SR from memory or `#<data>`, MOVE from SR to memory, Scc and TAS on memory (`w_sx_*`). MOVE from SR, Scc and TAS read their EA before writing it; MOVE to SR stays privileged; TAS takes its flags from the byte read, as two ordinary bus cycles. Length unit counts their EA words. `TO_USER`/`CHECK_SYS` moved into the harness. New `sw/tests/sr_scc_mem.s`; 8 RTL mutations each caught. | _none_ |
 | 1.10 | 2026-09-27 | `240f13a5` | **Memory operands, slice 3: memory shifts and bit operations.** ASx/LSx/ROx/ROXx `<ea>` on memory (word, by one) and BTST/BCHG/BCLR/BSET on memory, dynamic and static (byte, bit number modulo 8), plus BTST PC-relative and BTST Dn,#<data>. Shift/bit descriptor (`w_sm`, `w_bo`, `w_sb_*`) feeds the shift and bit units from the value read; read-modify-write through the execute sequencer (BTST read-only). Static forms' EA extension words follow the bit number (shifted EA-unit inputs; length unit counts both). Disallowed EAs are illegal instructions. Program bench: `$0000`-`$6FFF` read-only (writes answer /BERR). New `sw/tests/shift_bit_mem.s`; 9 RTL mutations each caught. Full `make regression` passes. | _none_ |
 | 1.9 | 2026-09-27 | `1168bdc0` | **Memory operands, slice 2: the ALU family with any EA, and the immediate instructions.** ADD/SUB/AND/OR/CMP <ea>,Dn and ADDA/SUBA/CMPA from An/#<data>/memory; ADD/SUB/AND/OR/EOR Dn,<ea>; ADDI/SUBI/ANDI/ORI/EORI/CMPI on Dn or memory; ADDQ/SUBQ, NEG/NEGX/NOT/CLR, TST on memory; ANDI/ORI/EORI to CCR. One operand descriptor (`w_ae_*`) drives the ALU; memory EAs reuse the execute sequencer as read (compare/TST) or read-modify-write to the latched read address (`r_xadr`). Immediates' EA extension words follow the data (shifted EA-unit inputs; length unit counts data + EA words). EAs the 68000 disallows are illegal instructions. New `sw/tests/alu_mem.s`; 12 RTL mutations each caught. Full `make regression` passes. | _none_ |
 | 1.8 | 2026-09-27 | `9615dc72` | **Memory operands, slice 1: MOVE/MOVEA with immediate and memory operands.** Fetch reads up to four extension words (`mot_68000_fetch_sequencer.sv` rewritten with an indexed extension loop; `mot_68000_instruction_prefix.sv` carries ext3/ext4; `mot_68000_control_length_unit.sv` sums MOVE's source and destination EA extension words, and a `#<data>` source is size-dependent). New `mot_68000_operand_unit.sv` (byte-lane, word, and two-cycle long operand reads and writes), sharing the arbiter's data port with the stack unit. Second EA unit for MOVE's destination. Top-level execute sequencer: source read, then destination write, with the 68000's `(An)+`/`-(An)` ordering, flags on write completion, and trace/interrupts after the sequence. Operand address error (odd word/long, before any cycle) and bus error. MOVE.B An / PC-relative or immediate destinations are illegal. New `sw/tests/move_mem.s` (17 checks); 13 RTL mutations each caught. Icarus 11 scheduling workarounds: EA decode block is `always @*`, `(An)+/-(An)` arithmetic lives in continuous assigns. Full `make regression` passes. | _none_ |

@@ -3,21 +3,6 @@
 ; mode, and the privilege violation (vector 8) every privileged form raises there.
 ; Test ids $07xx. Runs in supervisor mode with SR = $27xx on entry and exit.
 ;---------------------------------------------------------------------------------------
-; Drop to user mode (SR $0700), USP = USER_SP.
-TO_USER macro
-        lea     (USER_SP).l,a0
-        move.l  a0,usp
-        andi    #$dfff,sr               ; clear S only
-        endm
-
-; Check the upper byte of SR (T, S, I2-I0) -- the CCR is clobbered by the handler.
-CHECK_SYS macro ; value of SR & $ff00
-        move.w  sr,d0
-        LDI     $0000ff00,d1
-        and.l   d1,d0
-        CHECK_L d0,\1
-        endm
-
 sr_tests:
         TEST    $0700                   ; MOVE Dn,CCR: low five bits only
         LDI     $0000ff15,d0

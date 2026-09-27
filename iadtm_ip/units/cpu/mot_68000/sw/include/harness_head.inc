@@ -126,6 +126,22 @@ CHECK_NOT_TAKEN macro
 .ok\@:
         endm
 
+; Drop to user mode (SR $0700); A0 = USP = USER_SP.
+TO_USER macro
+        lea     (USER_SP).l,a0
+        move.l  a0,usp
+        andi    #$dfff,sr               ; clear S only
+        endm
+
+; Check the upper byte of SR (T, S, I2-I0), e.g. after an exception handler has
+; clobbered the CCR. Uses D0/D1.
+CHECK_SYS macro ; value of SR & $ff00
+        move.w  sr,d0
+        LDI     $0000ff00,d1
+        and.l   d1,d0
+        CHECK_L d0,\1
+        endm
+
 ; Fail unless the expected exception was taken.
 CHECK_TAKEN macro
         moveq   #-1,d6
