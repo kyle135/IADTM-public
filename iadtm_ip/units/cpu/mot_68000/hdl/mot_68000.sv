@@ -17,7 +17,11 @@
 //      bus and /HALT: o_bus_oe_n goes high whenever the address, FC, /AS, /UDS, /LDS
 //      and R/W outputs must float (bus granted to another master, a /BERR+/HALT rerun
 //      wait, halted by /HALT, or halted by a double bus fault), and the pads or board
-//      wrapper tri-state them. /HALT needs an external pull-up, as on the chip. Gate 1
+//      wrapper tri-state them. /HALT needs an external pull-up, as on the chip. The
+//      chip's bidirectional /RESET is split in two: i_rst_n resets the core, and
+//      o_rst_n goes low for 124 CPU clocks while the RESET instruction resets external
+//      devices; the pads drive /RESET open-drain from it, and o_rst_n must not reach
+//      i_rst_n (the RESET instruction doesn't reset the processor). Gate 1
 //      adds the architectural state: the D0-D7/A0-A6 register file with banked
 //      USP/SSP, the 32-bit PC, and the SR/CCR. Gate 2 adds the instruction register
 //      and decode front end (the full opcode map is now decoded or flagged illegal).
@@ -41,6 +45,7 @@ module mot_68000
     //------------------------------------------//---------------------------------------
     input  wire          i_clk,                 // [CLK] System clock
     input  wire          i_rst_n,                // [/RESET] Active-low reset (bidir on chip)
+    output logic         o_rst_n,               // [/RESET] Driven low by the RESET instruction
     //------------------------------------------//---------------------------------------
     // Asynchronous bus control                 // Descriptions
     //------------------------------------------//---------------------------------------
@@ -116,7 +121,7 @@ module mot_68000
     logic [31:0] w_mv_value;                    // The value being moved, whatever its source
     logic        w_src_misaligned;              // Word/long EA operand at an odd address
     logic        w_mv_dst_misaligned;           // Word/long destination at an odd address
-    typedef enum logic [2:0] {X_IDLE, X_SRC, X_DST, X_MM, X_MD, X_SRC2} xs_t;
+    typedef enum logic [2:0] {X_IDLE, X_SRC, X_DST, X_MM, X_MD, X_SRC2, X_RST} xs_t;
     xs_t         r_xs;                          // Execute sequencer: reading source / writing destination
     logic [31:0] r_xdata;                       // Value being written
     logic        r_xs_trace;                    // The sequenced instruction began with T=1
@@ -435,6 +440,12 @@ module mot_68000
     logic        r_stack_trace;                 // In-flight stack op's instruction began with T=1
     logic        w_take_trace;                  // Take the trace exception (vector 9) now
     logic        w_take_int;                    // Take an interrupt now
+    logic        w_exec_stop;                   // Retire STOP (supervisor only)
+    logic        w_stop_enter;                  // STOP's boundary: stop instead of fetching
+    logic        r_stop_bnd;                    // STOP's boundary was deferred a cycle
+    logic        r_stopped;                     // Stopped: waiting for an interrupt
+    logic        w_exec_reset;                  // Retire RESET (supervisor only)
+    logic [ 7:0] r_rst_cnt;                     // i_clk periods of /RESET left
     logic        w_boot_trigger;                // One-shot: load SSP/PC from reset vectors 0/1
     // Fetch/decode outputs (Gate 2) -- not yet consumed by any control/datapath
     // sub-module, so they are sunk below alongside the skeleton's other unused nets.
@@ -677,9 +688,36 @@ module mot_68000
                             : w_xs_done                        ? r_xs_trace : 1'b0;
     assign w_boundary_defer = w_trace_arm_now || w_int_request;
     assign w_take_trace     = r_boundary_hold && r_trace_armed;
-    assign w_take_int       = r_boundary_hold && !r_trace_armed && w_int_pending;
-    assign w_fetch_start    = (w_boundary && !w_boundary_defer) ||
-                              (r_boundary_hold && !w_take_trace && !w_take_int);
+    assign w_take_int       = (r_boundary_hold && !r_trace_armed && w_int_pending) ||
+                              (r_stopped && w_int_pending);
+    assign w_fetch_start    = ((w_boundary && !w_boundary_defer) ||
+                               (r_boundary_hold && !w_take_trace && !w_take_int)) && !w_stop_enter;
+
+    // STOP loads SR from its immediate word at retire (supervisor only; see
+    // w_exc_priv), and then, at its boundary, stops instead of fetching the next
+    // instruction. A trace owed by STOP (T set when it began) or an interrupt already
+    // above the new mask is taken at that boundary as usual, stacking the address of
+    // the next instruction. Otherwise the processor waits with no bus activity until
+    // an interrupt above the mask (or a level-7 transition) arrives, and takes it from
+    // the stopped state. Reset also ends it.
+    assign w_exec_stop  = r_retire && w_dec_is_stop && w_sr_s;
+    assign w_stop_enter = (w_boundary && w_exec_stop) || (r_boundary_hold && r_stop_bnd);
+
+    always_ff @(posedge i_clk or negedge i_rst_n) begin : STOP_STATE
+        if (!i_rst_n) begin
+            r_stop_bnd <= 1'b0;
+            r_stopped  <= 1'b0;
+        end else begin
+            r_stop_bnd <= w_boundary && w_boundary_defer && w_exec_stop;
+            // Exception entry (the waking interrupt, or a trace or interrupt taken at
+            // STOP's deferred boundary) ends or pre-empts the stopped state.
+            if (w_exc_trigger)
+                r_stopped <= 1'b0;
+            else if ((w_boundary && !w_boundary_defer && w_exec_stop) ||
+                     (r_boundary_hold && r_stop_bnd))
+                r_stopped <= 1'b1;
+        end
+    end : STOP_STATE
     // The first "instruction" after reset is the vector-0/1 load itself.
     assign w_boot_trigger   = !r_booted;
 
@@ -904,10 +942,15 @@ module mot_68000
     //   read (r_xadr), whatever (An)+/-(An) did to An.
     // A word or long operand at an odd address is an address error instead of a bus
     // cycle; /BERR on either transfer is a bus error (via w_opu_err).
+    // RESET (supervisor only; see w_exc_priv) holds the sequencer in X_RST, driving
+    // o_rst_n low for 124 CPU clocks (248 i_clk periods), and ends when it rises. No
+    // processor state changes.
+    assign w_exec_reset = r_retire && w_dec_is_reset && w_sr_s;
     assign w_src_misaligned    = (w_ea_size != 2'b00) && w_ea_adr[0];
     assign w_mv_dst_misaligned = (w_dec_move_size != 2'b00) && w_dst_ea_adr[0];
     assign w_xs_gen       = r_retire && (w_mv_seq || w_ae_seq || w_sb_seq || w_sx_seq || w_md_seq);
-    assign w_xs_start     = w_xs_gen || w_stk_push || w_ul_pop || w_mm_go || (r_retire && w_md_ok) || w_xy_go;
+    assign w_xs_start     = w_xs_gen || w_stk_push || w_ul_pop || w_mm_go || (r_retire && w_md_ok) || w_xy_go ||
+                            w_exec_reset;
     assign w_xs_rd_done   = (r_xs == X_SRC) && w_opu_done;
     assign w_xs_wr_done   = (r_xs == X_DST) && w_opu_done;
     assign w_xs_rd_start  = w_xs_gen && w_ea_is_memory && !w_src_misaligned;
@@ -915,7 +958,8 @@ module mot_68000
                              !w_mv_dst_misaligned) ||
                             (w_xs_rd_done && (w_ae_wb || w_sb_wb || w_sx_wb));
     assign w_xs_done      = (w_xs_rd_done && !w_md && !w_xy && (w_mv ? w_mv_dst_reg : !(w_ae_wb || w_sb_wb || w_sx_wb))) ||
-                            w_xs_wr_done || w_mm_done || w_md_fin || (w_xy_exec && w_xy_cmpm);
+                            w_xs_wr_done || w_mm_done || w_md_fin || (w_xy_exec && w_xy_cmpm) ||
+                            ((r_xs == X_RST) && (r_rst_cnt == 8'd1));
     assign w_op_rd_start  = w_xs_rd_start || w_ul_rd_start || w_xy_rd1;
     assign w_op_wr_start  = w_xs_wr_start || w_stk_wr_start;
     assign w_opaddr_err   = (w_xs_gen && w_ea_is_memory && w_src_misaligned) ||
@@ -941,7 +985,10 @@ module mot_68000
             r_mm_last  <= 32'd0;
             r_mm_cur   <= 4'd0;
             r_xsrc     <= 32'd0;
+            r_rst_cnt  <= 8'd0;
         end else begin
+            if (w_exec_reset)          r_rst_cnt <= 8'd248;
+            else if (r_xs == X_RST)    r_rst_cnt <= r_rst_cnt - 8'd1;
             if (w_xy_rd2) begin
                 r_xsrc <= w_opu_rdat;
                 r_xadr <= w_xy_adr_x;
@@ -960,6 +1007,7 @@ module mot_68000
                         else if (w_op_wr_start) r_xs <= X_DST;
                         else if (w_mm_first)    r_xs <= X_MM;
                         else if (w_md_start)    r_xs <= X_MD;
+                        else if (w_exec_reset)  r_xs <= X_RST;
                 X_SRC:  if (w_opu_err)          r_xs <= X_IDLE;
                         else if (w_opu_done)    r_xs <= w_xy_rd2 ? X_SRC2 : w_xs_wr_start ? X_DST
                                                       : w_md_start ? X_MD : X_IDLE;
@@ -968,6 +1016,7 @@ module mot_68000
                 X_DST:  if (w_opu_err || w_opu_done) r_xs <= X_IDLE;
                 X_MM:   if (w_opu_err || w_mm_done)  r_xs <= X_IDLE;
                 X_MD:   if (w_md_done)               r_xs <= X_IDLE;
+                X_RST:  if (r_rst_cnt == 8'd1)       r_xs <= X_IDLE;
                 default: r_xs <= X_IDLE;
             endcase
         end
@@ -1747,7 +1796,7 @@ module mot_68000
     assign w_exc_chk      = w_chk_eval && ((w_chk_dn < 16'sd0) || (w_chk_dn > w_chk_bound));
     assign w_dec_is_imm_sr = w_dec_is_ori_sr || w_dec_is_andi_sr || w_dec_is_eori_sr;
     assign w_exc_priv     = !w_sr_s && (w_dec_is_move_to_sr || w_dec_is_move_usp || w_dec_is_rte ||
-                                        w_dec_is_imm_sr);
+                                        w_dec_is_imm_sr || w_dec_is_stop || w_dec_is_reset);
     assign w_exc_addr_err = (w_dec_is_jmp && w_ea_is_memory && !w_ea_predec && !w_ea_postinc &&
                              !w_ea_illegal && w_ea_adr[0]) ||
                             (w_dec_is_jsr && w_ea_is_memory && !w_ea_predec && !w_ea_postinc &&
@@ -1811,11 +1860,12 @@ module mot_68000
 
     // RTE restores the whole SR exactly as pushed (no forcing, unlike entry).
     assign w_sr_load  = w_exec_move_to_sr || w_exec_imm_sr || w_exc_trigger || w_stack_restore_sr ||
-                        (w_sx_exec && w_sx_mtsr);
+                        (w_sx_exec && w_sx_mtsr) || w_exec_stop;
     assign w_sr_wdat = w_take_int           ? {1'b0, w_sr[14], 1'b1, w_sr[12:11], w_int_level, w_sr[7:0]}
                      : w_exc_trigger        ? {1'b0, w_exc_old_sr[14], 1'b1, w_exc_old_sr[12:0]}
                      : w_stack_restore_sr   ? w_stack_sr
                      : w_exec_imm_sr        ? w_imm_sr_wdat
+                     : w_exec_stop          ? w_fc_ext1
                      : w_sx_mtsr            ? w_sx_val[15:0]
                                              : w_sel_d_ea[15:0];
 
@@ -1838,6 +1888,7 @@ module mot_68000
     assign t_dat      = (w_bus_dat_oe && !o_bus_oe_n) ? w_bus_drive_dat : {D{1'bz}};
     assign o_fc       = w_bus_fc;               // Function code of the current/last cycle
     assign t_halt_n   = r_double_fault ? 1'b0 : 1'bz; // Open drain: low once double-faulted
+    assign o_rst_n    = (r_xs != X_RST);        // RESET instruction: 124 CPU clocks low
 
     // Sink driven-but-unread inputs and not-yet-consumed architectural-state outputs to
     // silence UNUSED lint (no functional effect; removed as later gates wire them up).

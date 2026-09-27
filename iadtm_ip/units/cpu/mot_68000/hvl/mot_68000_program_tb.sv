@@ -12,6 +12,16 @@
 // as 16-bit words, and every word it doesn't cover holds ILLEGAL ($4AFC), so a
 // runaway program traps instead of wandering.
 //
+// Bench I/O at $F00000-$F0000F (word registers, see sw/README.md):
+//   $F00000 W  request 0 delay: bus states from arming until it is raised
+//   $F00002 W  request 0 level (1-7, 0 cancels); writing it arms the request
+//   $F00004 W  request 1 delay      $F00006 W  request 1 level
+//   $F00008 R  bus states /RESET was low during the last RESET instruction
+//   $F0000A R  number of RESET instruction pulses so far
+// /IPL carries the higher raised level; interrupts are autovectored (/VPA on the
+// acknowledge cycle), and acknowledging a level withdraws the requests at it. A bus
+// cycle while the CPU drives /RESET low fails the run.
+//
 // Plusargs:
 //   +HEX=<file>          program image (required)
 //   +TEST_NAME=<name>    name used in the result line
@@ -43,6 +53,7 @@ module mot_68000_program_tb;
     tri1         halt_n;                        // /HALT pull-up
     logic        cpu_clk;
     logic        bus_oe_n;
+    logic        rst_out_n;                     // The core's /RESET output
 
     localparam int MEM_WORDS = 65536;           // 128 KB
     logic [15:0] mem [0:MEM_WORDS-1];
@@ -59,14 +70,62 @@ module mot_68000_program_tb;
     logic        w_mapped;
     logic        w_rom;                         // Read-only window (writes fault)
     logic [23:0] w_badr;
+    logic        w_iack;                        // Interrupt acknowledge (CPU space)
+    logic        w_io;                          // Bench I/O window
+    logic [15:0] w_io_rdat;
+    logic [15:0] irq0_delay, irq1_delay;
+    logic [ 2:0] irq0_level, irq1_level;
+    logic        irq0_armed, irq1_armed;
+    logic [15:0] irq0_cnt, irq1_cnt;
+    logic [ 2:0] w_lvl0, w_lvl1;
+    logic [15:0] rst_len, rst_len_cur, rst_count;
+    logic        r_rst_prev;
 
     assign w_badr   = {adr, 1'b0};
     assign w_mapped = (w_badr < 24'h020000);
     assign w_rom    = (w_badr < 24'h007000);
-    assign berr_n   = !(!as_n && (!w_mapped || (w_rom && !rd_wr_n)));
-    assign dtack_n  = !(!as_n && berr_n && (as_states >= 2 + 2*waits));
-    assign vpa_n    = 1'b1;
-    assign dat = (!as_n && rd_wr_n && w_mapped) ? mem[adr[16:1]] : 16'hzzzz;
+    assign w_iack   = !as_n && (fc == 3'b111);
+    assign w_io     = (w_badr[23:4] == 20'hF0000) && (fc != 3'b111);
+    assign berr_n   = !(!as_n && !w_iack && !w_io && (!w_mapped || (w_rom && !rd_wr_n)));
+    assign dtack_n  = !(!as_n && !w_iack && berr_n && (as_states >= 2 + 2*waits));
+    assign vpa_n    = !w_iack;                  // Autovectored interrupts
+    assign w_io_rdat = (adr[3:1] == 3'd4) ? rst_len : (adr[3:1] == 3'd5) ? rst_count : 16'h0000;
+    assign dat = (!as_n && rd_wr_n && !w_iack && (w_mapped || w_io))
+               ? (w_io ? w_io_rdat : mem[adr[16:1]]) : 16'hzzzz;
+
+    // Timed interrupt requests; /IPL carries the higher raised level.
+    assign w_lvl0 = (irq0_armed && irq0_cnt == 16'd0) ? irq0_level : 3'd0;
+    assign w_lvl1 = (irq1_armed && irq1_cnt == 16'd0) ? irq1_level : 3'd0;
+    assign ipl_n  = ~((w_lvl0 > w_lvl1) ? w_lvl0 : w_lvl1);
+
+    always @(posedge clk or negedge rst_n) begin
+        if (!rst_n) begin
+            irq0_delay <= 16'd0; irq0_level <= 3'd0; irq0_armed <= 1'b0; irq0_cnt <= 16'd0;
+            irq1_delay <= 16'd0; irq1_level <= 3'd0; irq1_armed <= 1'b0; irq1_cnt <= 16'd0;
+        end else begin
+            if (irq0_armed && irq0_cnt != 16'd0) irq0_cnt <= irq0_cnt - 16'd1;
+            if (irq1_armed && irq1_cnt != 16'd0) irq1_cnt <= irq1_cnt - 16'd1;
+            if (w_iack && (w_lvl0 == adr[3:1])) irq0_armed <= 1'b0;
+            if (w_iack && (w_lvl1 == adr[3:1])) irq1_armed <= 1'b0;
+            if (!as_n && !rd_wr_n && w_io && (!uds_n || !lds_n)) begin
+                case (adr[3:1])
+                    3'd0: irq0_delay <= dat;
+                    3'd1: begin
+                        irq0_level <= dat[2:0];
+                        irq0_armed <= (dat[2:0] != 3'd0);
+                        irq0_cnt   <= irq0_delay;
+                    end
+                    3'd2: irq1_delay <= dat;
+                    3'd3: begin
+                        irq1_level <= dat[2:0];
+                        irq1_armed <= (dat[2:0] != 3'd0);
+                        irq1_cnt   <= irq1_delay;
+                    end
+                    default: ;
+                endcase
+            end
+        end
+    end
 
     mot_68000 dut (
         .i_clk      ( clk      ), .i_rst_n    ( rst_n    ),
@@ -77,7 +136,7 @@ module mot_68000_program_tb;
         .i_berr_n   ( berr_n   ), .t_halt_n   ( halt_n   ),
         .i_br_n     ( br_n     ), .o_bg_n     ( bg_n     ), .i_bgack_n ( bgack_n ),
         .o_e        ( e        ), .o_vma_n    ( vma_n    ), .i_vpa_n   ( vpa_n   ),
-        .o_clk      ( cpu_clk  ), .o_bus_oe_n ( bus_oe_n )
+        .o_clk      ( cpu_clk  ), .o_bus_oe_n ( bus_oe_n ), .o_rst_n   ( rst_out_n )
     );
 
     always_ff @(posedge clk) begin
@@ -126,6 +185,27 @@ module mot_68000_program_tb;
         end
     end
 
+    // /RESET monitor: length (bus states) of the last pulse and the pulse count. The
+    // RESET instruction makes no bus cycles while it drives /RESET.
+    always @(posedge clk or negedge rst_n) begin
+        if (!rst_n) begin
+            rst_len     <= 16'd0;
+            rst_len_cur <= 16'd0;
+            rst_count   <= 16'd0;
+            r_rst_prev  <= 1'b1;
+        end else begin
+            r_rst_prev <= rst_out_n;
+            if (!rst_out_n && r_rst_prev) begin
+                rst_len_cur <= 16'd1;
+                rst_count   <= rst_count + 16'd1;
+            end else if (!rst_out_n) begin
+                rst_len_cur <= rst_len_cur + 16'd1;
+            end
+            if (rst_out_n && !r_rst_prev) rst_len <= rst_len_cur;
+            if (!rst_out_n && !as_n) finish_fail("bus cycle while /RESET is asserted");
+        end
+    end
+
     always @(posedge clk) begin
         if (trace && rst_n && dut.r_retire)
             $display("  %0d: PC %h  IR %h", cycles, dut.u_program_counter.o_pc, dut.w_ir_opcode);
@@ -154,7 +234,6 @@ module mot_68000_program_tb;
         if (!$value$plusargs("WAITS=%d", waits)) waits = 0;
         if (!$value$plusargs("ARB=%d", arb_period)) arb_period = 0;
         trace = $test$plusargs("TRACE");
-        ipl_n = 3'b111;
         cycles = 0;
         r_as_prev = 1'b0;
         rst_n = 1'b0;

@@ -59,6 +59,22 @@ instruction shouldn't make at all (BTST, CMP, TST), fails the run. Programs must
 stay below `$7000`. Vectors are at `$000`, the handler at `$400`, and tests from
 `$1000`.
 
+The bench also has word-wide I/O registers at `$F00000` (`BENCH_IO` and the names
+below are defined in `harness_head.inc`):
+
+| Address | Name | Access | Use |
+| --- | --- | --- | --- |
+| `$F00000` | `IRQ0_DELAY` | W | Bus states from arming request 0 until it is raised |
+| `$F00002` | `IRQ0_LEVEL` | W | Request 0's level, 1-7 (0 cancels it); writing it arms the request |
+| `$F00004` | `IRQ1_DELAY` | W | The same for request 1 |
+| `$F00006` | `IRQ1_LEVEL` | W | |
+| `$F00008` | `RESET_LEN` | R | Bus states `/RESET` was low during the last RESET instruction |
+| `$F0000A` | `RESET_COUNT` | R | RESET instruction pulses so far |
+
+`/IPL` carries the higher of the raised levels. Interrupts are autovectored (vector
+24 + level), and acknowledging a level withdraws the requests at that level. A bus
+cycle while the CPU drives `/RESET` low fails the run.
+
 ## Tests
 
 | File | Covers |
@@ -76,6 +92,7 @@ stay below `$7000`. Vectors are at `$000`, the handler at `$400`, and tests from
 | `sr_scc_mem.s` | MOVE to CCR/SR from memory and #<data>, MOVE from SR to memory, Scc and TAS on memory, user-mode privilege rules, illegal EAs, address errors |
 | `stack_mem.s` | PEA, LINK/UNLK (including LINK A7), MOVEM to and from memory: control modes, -(An) reversed, (An)+, PC-relative, sign extension, An in its own list, empty mask, illegal EAs, address and bus errors |
 | `muldiv.s` | MULU/MULS/DIVU/DIVS with Dn, #<data> and memory sources: products, {remainder, quotient}, signed truncation and remainder sign, overflow, divide by zero (vector 5, C cleared), flags |
+| `stop_reset.s` | STOP: woken by a later interrupt (stacked PC and SR checked), a request already pending, a masked request that must not wake it, level 7 with a mask of 7, a trace owed by STOP, STOP into user mode; RESET: `/RESET` pulse length (248 bus states) and count, no state change; both privilege violations |
 | `xy_bcd.s` | ABCD/SBCD `Dy,Dx` and `-(Ay),-(Ax)`, NBCD on Dn and memory, ADDX/SUBX `-(Ay),-(Ax)` (multi-precision, sticky Z, A7 byte step), CMPM `(Ay)+,(Ax)+` (string compare, Ax = Ay), address error |
 | `move_mem.s` | MOVE/MOVEA with immediate and memory operands: every mode, byte lanes and long word order, (An)+/-(An) including A7's byte step and `MOVE (An)+,(An)+`, 3-5 word instructions, memory-to-memory copies, flags, address/bus errors, illegal forms, trace |
 
@@ -84,13 +101,9 @@ in one program run to a single pass point. It runs three times: with zero-wait
 memory, with two wait clocks on every cycle (`+WAITS=2`), and with another bus
 master taking the bus every 300 bus states (`+ARB=300`).
 
-The suite only covers what the core executes today: register-direct operations,
-MOVE/MOVEA and the ALU family in every addressing mode, the immediate
-instructions, memory shifts and bit operations, control flow, the SR, and
-exceptions. Scc/TAS on memory, MOVEM, and the other remaining instructions don't
-execute yet. When
-they land, their tests go here, and a third-party 68000 functional test becomes
-practical.
+The suite covers every instruction the core executes, which is every 68000
+instruction except MOVEP. MOVEP's test goes here when it lands, and a third-party
+68000 functional test is the next step.
 
 ## Tools
 

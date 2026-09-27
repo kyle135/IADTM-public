@@ -44,7 +44,7 @@ module mot_68000_control_length_unit
     input  wire        i_is_lea,
     input  wire        i_is_static_bitop,
     input  wire        i_is_chk,
-    input  wire        i_is_imm_sr,           // ANDI/ORI/EORI #data,SR or #data,CCR
+    input  wire        i_is_imm_sr,           // ANDI/ORI/EORI #data,SR/CCR, STOP #data: one word
     input  wire        i_is_ea_alu,           // ALU family with an EA in opcode[5:0]
     input  wire        i_is_ea_imm,           // #<data>,<ea> immediate instruction
     input  wire [1:0]  i_ea_size,             // Their operand size

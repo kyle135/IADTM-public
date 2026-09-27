@@ -20,13 +20,22 @@
 ; scratch RAM at SCRATCH ($8000-$8FFF), user stack below $F000,
 ; supervisor stack below $10000. Tests must not read $80-$87 (vectors 32/33): the
 ; bench reads a supervisor-data read there as TRAP #0/#1. RAM is 128 KB;
-; anything at or above $20000 is unmapped and answers /BERR (UNMAPPED below).
+; anything at or above $20000 is unmapped and answers /BERR (UNMAPPED below),
+; except the bench's I/O registers at BENCH_IO: two timed interrupt requests
+; (autovectored) and a monitor of the RESET instruction's /RESET pulse.
 ;---------------------------------------------------------------------------------------
 
 STACK_TOP       equ     $00010000
 USER_SP         equ     $0000F000
 UNMAPPED        equ     $00100000
 SCRATCH         equ     $00008000      ; 4 KB of scratch RAM for tests
+BENCH_IO        equ     $00F00000      ; program bench I/O (word registers)
+IRQ0_DELAY      equ     BENCH_IO+0     ; W: bus states from arming until raised
+IRQ0_LEVEL      equ     BENCH_IO+2     ; W: level 1-7 (0 cancels); arms request 0
+IRQ1_DELAY      equ     BENCH_IO+4     ; W: request 1's delay
+IRQ1_LEVEL      equ     BENCH_IO+6     ; W: request 1's level; arms it
+RESET_LEN       equ     BENCH_IO+8     ; R: bus states /RESET was low, last RESET
+RESET_COUNT     equ     BENCH_IO+10    ; R: RESET pulses so far
 
 ;--- macros -----------------------------------------------------------------------------
 

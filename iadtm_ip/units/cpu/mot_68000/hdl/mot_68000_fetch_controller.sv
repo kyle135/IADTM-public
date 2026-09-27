@@ -100,6 +100,7 @@ module mot_68000_fetch_controller
     wire       w_peek_is_pea, w_peek_is_link, w_peek_is_movem;
     wire       w_peek_is_mulu, w_peek_is_muls, w_peek_is_divu, w_peek_is_divs;
     wire       w_peek_is_nbcd;
+    wire       w_peek_is_stop;
     wire       w_peek_is_ea_imm;
     wire [1:0] w_peek_ea_size;
 
@@ -170,7 +171,8 @@ module mot_68000_fetch_controller
         .o_is_muls         ( w_peek_is_muls         ),
         .o_is_divu         ( w_peek_is_divu         ),
         .o_is_divs         ( w_peek_is_divs         ),
-        .o_is_nbcd         ( w_peek_is_nbcd         )
+        .o_is_nbcd         ( w_peek_is_nbcd         ),
+        .o_is_stop         ( w_peek_is_stop         )
     );
 
     // ALU family / immediates: the EA is opcode[5:0], sized by opcode[7:6] -- except
@@ -225,7 +227,8 @@ module mot_68000_fetch_controller
         .i_is_static_bitop   ( w_peek_is_static_bitop ),
         .i_is_chk            ( w_peek_is_chk         ),
         .i_is_imm_sr         ( w_peek_is_ori_sr || w_peek_is_andi_sr || w_peek_is_eori_sr ||
-                               w_peek_is_ori_ccr || w_peek_is_andi_ccr || w_peek_is_eori_ccr ),
+                               w_peek_is_ori_ccr || w_peek_is_andi_ccr || w_peek_is_eori_ccr ||
+                               w_peek_is_stop ),
         .i_is_ea_alu         ( w_peek_is_ea_alu      ),
         .i_is_ea_imm         ( w_peek_is_ea_imm      ),
         .i_ea_size           ( w_peek_ea_size        ),
