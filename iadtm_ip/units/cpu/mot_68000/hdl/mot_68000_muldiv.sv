@@ -44,13 +44,12 @@ module mot_68000_muldiv
     output logic        o_z                     // Z flag (product / quotient)
 );
 
-    localparam logic [1:0] OP_MULU = 2'b00, OP_MULS = 2'b01, OP_DIVU = 2'b10, OP_DIVS = 2'b11;
+    localparam logic [1:0] OP_MULS = 2'b01, OP_DIVS = 2'b11;   // (MULU 00, DIVU 10)
 
     typedef enum logic [1:0] {IDLE, DIV_LOOP, FINISH} state_t;
     state_t      r_state;
     logic [ 1:0] r_op;
-    logic [31:0] r_product;
-    logic [16:0] r_rem;                         // Partial remainder (17 bits: may exceed divisor)
+    logic [15:0] r_rem;                         // Partial remainder (always below the divisor)
     logic [15:0] r_quo;                         // Quotient bits shifted in
     logic [15:0] r_dvs;                         // Divisor magnitude
     logic [ 4:0] r_count;
@@ -94,9 +93,8 @@ module mot_68000_muldiv
     always_ff @(posedge i_clk or negedge i_rst_n) begin : MULDIV
         if (!i_rst_n) begin
             r_state    <= IDLE;
-            r_op       <= OP_MULU;
-            r_product  <= 32'd0;
-            r_rem      <= 17'd0;
+            r_op       <= 2'b00;
+            r_rem      <= 16'd0;
             r_quo      <= 16'd0;
             r_dvs      <= 16'd0;
             r_count    <= 5'd0;
@@ -122,7 +120,7 @@ module mot_68000_muldiv
                         o_overflow <= 1'b1;
                         o_done     <= 1'b1;
                     end else begin
-                        r_rem   <= {1'b0, w_dd_mag[31:16]};
+                        r_rem   <= w_dd_mag[31:16];
                         r_quo   <= w_dd_mag[15:0];
                         r_dvs   <= w_dv_mag;
                         r_q_neg <= w_dd_neg ^ w_dv_neg;
@@ -135,10 +133,10 @@ module mot_68000_muldiv
                     // Restoring division step: shift the next dividend bit in, subtract
                     // the divisor if it fits, and record the quotient bit.
                     if (!w_rem_sub[16]) begin
-                        r_rem <= w_rem_sub;
+                        r_rem <= w_rem_sub[15:0];
                         r_quo <= {r_quo[14:0], 1'b1};
                     end else begin
-                        r_rem <= w_rem_shift;
+                        r_rem <= w_rem_shift[15:0];
                         r_quo <= {r_quo[14:0], 1'b0};
                     end
                     r_count <= r_count - 5'd1;

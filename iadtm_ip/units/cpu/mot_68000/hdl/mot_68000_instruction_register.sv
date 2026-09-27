@@ -32,7 +32,7 @@ module mot_68000_instruction_register
     //-----------------------------------------------------------------------------------
     // Sequential logic
     //-----------------------------------------------------------------------------------
-    always_ff @(posedge i_clk) begin : IR_REG
+    always_ff @(posedge i_clk or negedge i_rst_n) begin : IR_REG
         if      (!i_rst_n) o_opcode <= 16'h0000;
         else if (i_wr    ) o_opcode <= i_data;
     end : IR_REG

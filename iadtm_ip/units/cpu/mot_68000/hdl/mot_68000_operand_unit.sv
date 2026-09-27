@@ -121,5 +121,9 @@ module mot_68000_operand_unit
         end
     end : OPERAND_FSM
 
+    // Unread: address bits above A23.
+    logic w_unused;
+    assign w_unused = &{1'b0, r_adr[31:24]};
+
 endmodule : mot_68000_operand_unit
 `default_nettype wire

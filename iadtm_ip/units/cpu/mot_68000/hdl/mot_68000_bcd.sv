@@ -35,12 +35,12 @@ module mot_68000_bcd
     // ABCD
     assign w_add_lo  = {6'd0, i_src[3:0]} + {6'd0, i_dst[3:0]} + {9'd0, i_x};
     assign w_add_adj = (w_add_lo > 10'd9) ? w_add_lo + 10'd6 : w_add_lo;
-    assign w_add_sum = w_add_adj + {6'd0, i_src[7:4], 4'd0} + {6'd0, i_dst[7:4], 4'd0};
+    assign w_add_sum = w_add_adj + {2'd0, i_src[7:4], 4'd0} + {2'd0, i_dst[7:4], 4'd0};
 
     // SBCD (unsigned wrap-around, as in the reference model)
     assign w_sub_lo  = {6'd0, i_dst[3:0]} - {6'd0, i_src[3:0]} - {9'd0, i_x};
     assign w_sub_adj = (w_sub_lo > 10'd9) ? w_sub_lo - 10'd6 : w_sub_lo;
-    assign w_sub_dif = w_sub_adj + {6'd0, i_dst[7:4], 4'd0} - {6'd0, i_src[7:4], 4'd0};
+    assign w_sub_dif = w_sub_adj + {2'd0, i_dst[7:4], 4'd0} - {2'd0, i_src[7:4], 4'd0};
 
     // NBCD
     assign w_neg_raw = 8'h9a - i_dst - {7'd0, i_x};

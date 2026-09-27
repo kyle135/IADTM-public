@@ -30,14 +30,17 @@ three-wire bus arbitration, and a built-in M6800 synchronous peripheral bus.
 
 ## Remaining Work
 
-**Where things stand.** Gates 0-10 are complete. Gates 4-6 (data movement,
+**Where things stand.** Gates 0-11 are complete. Gates 4-6 (data movement,
 arithmetic, logic/shift/bit) were first closed for register-direct operands. Their
 memory-operand forms, and the instructions that didn't execute at all, were
 finished in nine slices: MOVE/MOVEA (1), the ALU family and immediates (2), memory
 shifts and bit operations (3), MOVE to/from SR/CCR and Scc/TAS on memory (4),
 PEA/LINK/UNLK/MOVEM (5), MULU/MULS/DIVU/DIVS (6), ADDX/SUBX/CMPM memory forms and
 the BCD instructions (7), STOP/RESET (8), and MOVEP (9). Every 68000 instruction
-now executes. `make regression` passes and gates every change (see
+now executes. Gate 11 closed synthesis: the RTL is lint-clean, and it meets a
+16.67 MHz CPU clock both on OSU018 standard cells and on the ML505's XC5VLX50T (see
+[Synthesis Results](#synthesis-results)).
+`make regression` passes and gates every change (see
 [Verification](#verification)). The narrative under [Current State](#current-state)
 is the history of how each piece landed; this section is the to-do list.
 
@@ -73,13 +76,17 @@ independently.
   - synchronizers for truly asynchronous inputs (these belong in the board
     wrapper).
 
-### 4. Later gates
+### 4. Synthesis follow-ons (after Gate 11)
 
-- **Gate 11, synthesis closure:**
-  - zero Verilator lint warnings (the build still reports pin and unused-signal
-    warnings);
-  - a synthesis file list;
-  - mapped synthesis meeting timing. The target part hasn't been chosen.
+- **OSU018 results are pre-layout.** No placement, routing or parasitics, and the
+  I/O paths have no external delay budgeted; the board wrapper (Gate 12) sets
+  real I/O timing.
+- **The ML505 netlist isn't simulated.** sv2v's Verilog (what XST reads) and the
+  OSU018 gate-level netlist pass the software regression; XST's own netlist
+  (`netgen` + `simprims`) hasn't been simulated.
+
+### 5. Later gates
+
 - **Gate 12, system bring-up:** the core in a 68000-style memory map running real
   programs.
 - **Gate 13, cycle-accurate timing:** instruction cycle counts aren't 68000-exact
@@ -91,7 +98,7 @@ independently.
 - **Gates 16-18:** silicon quirks, golden-reference vectors, and real software on
   a board.
 
-### 5. Tooling notes
+### 6. Tooling notes
 
 - **Icarus 11 workarounds:** revisit them on a newer Icarus. See the
   memory-operand slice 1 notes and the `hvl/mot_68000_bus_tb.sv` task comment.
@@ -100,6 +107,17 @@ independently.
   - one bench task avoids a `for (int i ...)` loop.
 - **vasm:** `sw/bin/vasmm68k_mot` is checked in; see `sw/bin/VASM_LICENSE.txt`
   before distributing the repository beyond its current private use.
+- **Synthesis front ends (Gate 11):** keep the RTL within what all of these accept.
+  - Yosys 0.30's `read_verilog -sv` can't read unpacked-array ports, so Yosys and
+    XST both read sv2v v0.0.13's Verilog (`make gate11_sv2v`).
+  - XST 14.7 rejects `function automatic` (the flow strips the keyword, as the
+    ML505 board flow does), `%` by anything but a power of 2, and the `localparam`
+    sv2v puts inside a generate loop.
+  - Icarus 11 rejects an assignment pattern (`'{default: ...}`) as a port
+    connection.
+  - Yosys treats `'z` as don't-care unless `tribuf` runs before `synth`, and
+    0.30's delay-driven ABC script doesn't buffer or size gates
+    (`syn/mot_68000_osu018.abc` adds both).
 
 ## Current State
 
@@ -431,7 +449,7 @@ The functional test is our own program for the implemented subset. A third-party
 68000 functional test can't pass until the memory-operand forms of the ALU and the
 other instructions execute (MOVE's landed after Gate 10, below); it is tracked for then.
 
-Synthesis remains a future gate.
+Synthesis came later: Gate 11, after the memory-operand slices below.
 
 After Gate 10, work began on the memory-operand forms of the Gate 4-6 instructions
 (the largest functional gap), in slices. Slice 1 covers MOVE and MOVEA with
@@ -625,6 +643,36 @@ base, and a bus error on the third byte of a store (its long frame, the two byte
 written before it, and a MOVEP afterwards). 11 injected RTL faults are each caught.
 
 With MOVEP, every decoded instruction executes.
+
+Gate 11 (synthesis closure) is complete; the numbers are under
+[Synthesis Results](#synthesis-results).
+- **Lint:** `verilator --lint-only -Wall` on the RTL reports no warnings. It
+  reported 71. Fixes:
+  - the flops in the register file, PC, SR and instruction register now reset
+    asynchronously like the rest of the core;
+  - the BCD unit's constants are sized;
+  - a dead register and an unused multiply register are gone;
+  - address bits above A23 and other deliberately unread bits go to `w_unused`
+    sinks;
+  - the fetch controller's peek decoder and EA unit name every port.
+  - Four inline waivers remain: three for outputs left open on purpose, one for
+    the stack unit's RTS encoding.
+- **Synthesis file list:** `inc/mot_68000_filelist.mk`, which every flow reads.
+- **Targets:** a 16.67 MHz CPU clock (a 30 ns `i_clk`; `syn/mot_68000_sta.sdc`),
+  mapped to OSU018 standard cells (Yosys, OpenSTA) and implemented on the ML505's
+  XC5VLX50T (ISE 14.7). Both meet it.
+- **Two changes for synthesis tools:**
+  - The shift unit's ROXL/ROXR counts modulo 9, 17 and 33 are now conditional
+    subtractions, because XST only accepts `%` by a power of 2.
+  - The peek EA unit's unused register inputs are tied to zero one element at a
+    time.
+- **The synthesized design runs the software:**
+  - `run_regression.py --design` runs the suite on any mot_68000 netlist.
+  - sv2v's Verilog, which both synthesis flows read, passes all 20 runs with bus
+    counts identical to the RTL.
+  - The OSU018 gate-level netlist also passes all 20, with the cells' `specify`
+    delays and a 40 ns `i_clk`. It takes one extra bus state in every run, from
+    how reset release meets the first clock edge.
 The historical milestone record remains in the revision-history table at the
 bottom of this document.
 
@@ -643,7 +691,7 @@ order they should be tackled.
 | Exceptions / interrupts | Gate 8 complete. `mot_68000_stack_unit.sv` sequences reset (SSP/PC from vectors 0/1), short-frame entry (SR, PC), the 14-byte long frame for bus/address error (status, access address, IR, SR, PC), and interrupt entry with an IACK cycle (vector from `/DTACK` data, autovector on `/VPA`, spurious on `/BERR`); RTE reuses the `OP_RTR` pull. Traps: illegal/Line A/Line F (4/10/11), privilege (8, including RTE and ANDI/ORI/EORI to SR), TRAP #n (32+n), TRAPV (7), CHK with every source form (6), odd JMP/JSR target or CHK operand address (3), fetch/stack bus error (2), trace (9). A bus error during group-0 stacking or the reset load is a double bus fault (halt, Gate 9). Interrupts: 7 levels with per-level masking, the autovector IACK E-synchronised, level 7 edge-triggered and non-maskable, trace ahead of interrupt at a boundary. | Address error on odd branch targets and pulled return PCs (zero divide, vector 5, landed with DIVU/DIVS); tracing trap instructions; address error from an odd SSP while stacking; multi-cause priority and exact stacked-PC fidelity (Gate 15). | Met: directed tests verify stack frames (short and long), vector fetch, IACK vector/autovector/spurious, and interrupt masking per level. |
 | Bus fidelity | Gate 9 complete. `mot_68000_bus_cycle_unit.sv`: S0-S7 read/write cycles, whole-clock wait states, `/UDS`/`/LDS` byte lanes, `/BERR` termination, `/BERR`+`/HALT` rerun, `/HALT` between cycles, M6800 cycles with `/VMA` synchronised to `E` (9-18 clocks). `mot_68000_bus_grant.sv`: three-wire arbitration with bus release after our cycle. Double-bus-fault halt at the top level. Inputs are sampled directly (synchronous bus logic assumed). | Confirm the `/VMA`-to-`E` alignment rule, `/BG` negation timing and E's reset phase against the MC68000 user's manual; `/BERR` during an M6800 wait; TAS's indivisible read-modify-write cycle (memory TAS runs as two ordinary cycles); floating the address bus between cycles; synchronizers for asynchronous sources (board wrapper). | Met: state-by-state traces for read, write, wait states, byte lanes, `/BERR`, rerun, IACK, M6800 and arbitration match the datasheet state tables (`mot_68000_bus_cycle_tb.sv`, `mot_68000_bus_grant_tb.sv`), and the whole CPU runs correctly under arbitration, `/HALT` and rerun (`mot_68000_bus_tb.sv`). |
 | Verification | Gate 10 complete. `make regression` runs every Icarus bench, the EA bench, the `sw/` software regression and Verilator in one target. `sw/` assembles self-checking 68000 programs with vasm and runs them on `hvl/mot_68000_program_tb.sv` (pass/fail read from the trap vector fetched): 17 directed tests plus a functional test (all of them in one program) run with zero waits, wait states, and bus-arbitration noise; the bench's I/O window supplies timed interrupts and monitors `/RESET`. | Adopt a third-party 68000 functional test; golden-reference vectors are Gate 17. | Met: one `make` target runs the full suite green; it gates every later change. |
-| Synthesis | None. | Lint + synthesis flow matching the repo standard (Verilator lint, then mapped synthesis). | Zero lint warnings; mapped netlist meets timing at the target CPU clock. |
+| Synthesis | Gate 11 complete. `make gate11`: zero-warning Verilator `-Wall` lint; sv2v conversion; Yosys mapped to OSU018 with OpenSTA; ISE 14.7 implementation on the ML505's XC5VLX50T; and the software regression on both sv2v's output and the OSU018 gate-level netlist. Both targets meet a 30 ns `i_clk` (16.67 MHz CPU clock). | Place and route for OSU018; I/O timing once the board wrapper exists (Gate 12). | Met: zero lint warnings; mapped netlists meet timing at the target CPU clock; area and timing documented under [Synthesis Results](#synthesis-results). |
 
 ### Staged Design Gates
 
@@ -682,12 +730,10 @@ gap between "passes directed tests" and "indistinguishable from real silicon."
 
 ### In-Progress Gates
 
-No roadmap gate is in progress. The memory-operand slices that finished the Gate
-4-6 instructions are done; the last, slice 9, added MOVEP (see
-[Remaining Work](#remaining-work)). Next come a third-party 68000 functional test
-(Gate 10's deferred item) and Gate 11 (synthesis closure).
+No roadmap gate is in progress. Gate 11 (synthesis closure) is done. Next come a
+third-party 68000 functional test (Gate 10's deferred item) and Gate 12 (system bring-up); see [Remaining Work](#remaining-work).
 
-Gates 0 through 10 are complete in the checked-in regression. See the Gate 7
+Gates 0 through 11 are complete in the checked-in regression. See the Gate 7
 entry under [Gate Definitions](#gate-definitions) below for what "complete"
 covers, and the Current State and Design Work Spec sections above for the
 narrower follow-on item (generic EA-referencing extension-word coverage)
@@ -714,7 +760,6 @@ this document.
 
 ### Roadmap Ladder
 
-- Gate 11: synthesis closure.
 - Gate 12: system bring-up.
 - Gate 13: cycle-accurate timing.
 - Gate 14: prefetch-queue fidelity.
@@ -1213,7 +1258,11 @@ landed after Gate 10).
 Define Gate 11 as the synthesis-closure gate: zero-warning Verilator lint, a
 filelist under `inc/`, and mapped synthesis with timing met at the target CPU
 clock, mirroring the `mos_6502` synthesis section. Success criteria: documented
-area/timing results in this README.
+area/timing results in this README. **Complete.** `make gate11` runs the lint, both
+syntheses and both simulations. The target is a 16.67 MHz CPU clock (30 ns `i_clk`):
+- **OSU018** (Yosys + OpenSTA, pre-layout) meets it with +16.9 ns of slack.
+- **XC5VLX50T-1** (ML505, ISE 14.7) meets it after place and route.
+- The OSU018 gate-level netlist passes the whole software regression.
 
 Define Gate 12 as the system bring-up gate: integrate the core into a
 68000-style memory map and run real test programs, following the staged
@@ -1277,6 +1326,69 @@ historical 8/10/12.5/16 MHz speed bins and demonstrate the core driving real
 SRAM/ROM/peripheral hardware on a board. Success criteria: at least one
 real-world ROM reaches a recognizable pass point (boot chime, splash screen,
 or diagnostic pass code) running on hardware, not just in simulation.
+
+## Synthesis Results
+
+Gate 11. Target: a 16.67 MHz CPU clock (the fastest MC68000 speed grade), so a
+30 ns `i_clk`, from `syn/mot_68000_sta.sdc` (OpenSTA; `syn/mot_68000_ml505.ucf`
+is the ISE equivalent):
+- `/RESET` is a false path;
+- bus inputs have no external input delay, and outputs no output delay, so every
+  path through the core, pin to pin included, is timed against one period.
+
+From the unit directory:
+
+```bash
+make gate11             # all of the below
+make gate11_lint        # verilator --lint-only -Wall: zero warnings
+make gate11_sim_sv2v    # software regression on sv2v's Verilog
+make gate11_osu018      # Yosys -> OSU018, OpenSTA at 30 ns
+make gate11_sim_osu018  # software regression on the gate-level netlist
+make gate11_ml505       # ISE 14.7 on the XC5VLX50T-1FF1136
+```
+
+Outputs go to `syn/out/` (git-ignored); the scripts are in `syn/`.
+
+### OSU018 standard cells (pre-layout)
+
+The flow:
+- sv2v v0.0.13 converts the RTL to Verilog.
+- Yosys 0.30 runs `tribuf`, then `synth`, keeping the data bus and `/HALT`
+  tri-state.
+- `syn/mot_68000_osu018_map.sv` maps the tri-states to `TBUFX1`.
+- `dfflibmap` maps the flops, and ABC runs with `syn/mot_68000_osu018.abc`, which
+  adds buffering and gate sizing.
+- OpenSTA 2.0.17 runs `syn/mot_68000_sta.tcl` against
+  `osu018_stdcells.lib` (typical, 1.8 V, 25 C).
+
+| Metric | Value |
+| --- | --- |
+| Cells | 31,750 (1,799 `DFFSR` flops, 17 `TBUFX1`) |
+| Cell area | 1.17 mm² (1,166,211 µm²) |
+| Setup, worst slack at 30 ns | +16.9 ns (TNS 0) |
+| Hold, worst slack | +0.02 ns (the `/IPL` synchronisers, with zero input delay) |
+
+These are estimates with ideal clocks and no placement, routing or parasitics. The
+gate-level netlist passes the whole software regression (`make gate11_sim_osu018`,
+cell `specify` delays, 40 ns `i_clk`).
+
+### ML505: XC5VLX50T-1FF1136 (ISE 14.7)
+
+XST reads sv2v's Verilog (with `function automatic` stripped, as in the ML505 board
+flow), then `ngdbuild`, `map`, `par` and `trce` run with `syn/mot_68000_ml505.ucf`.
+No pin locations are given, because this characterises the core alone.
+
+| Metric | Value |
+| --- | --- |
+| Slice LUTs | 10,328 of 28,800 (35%) |
+| Slice registers | 1,782 of 28,800 (6%) |
+| Occupied slices | 3,897 of 7,200 (54%) |
+| DSP48E | 2 of 48 (the MULU/MULS multiplier) |
+| Bonded IOBs | 63 of 480 |
+| Timing at 30 ns | All constraints met: minimum period 29.863 ns (33.49 MHz), 0 timing errors, including the pin-to-pin `OFFSET` constraints |
+
+PAR stops improving once a constraint is met, so 29.863 ns is not the part's limit;
+XST's own estimate before placement is 15.49 ns (64.6 MHz).
 
 ## Verification
 
@@ -1357,6 +1469,7 @@ after `git commit`.
 
 | Rev | Date | Commit | Summary | Resolved Issues |
 | --- | ---- | ------ | ------- | --------------- |
+| 1.17 | 2026-09-27 | _pending_ | **Gate 11 complete: synthesis closure.** Zero-warning `verilator -Wall` lint (from 71): asynchronous reset for the register file/PC/SR/IR, sized BCD constants, dead registers removed, `w_unused` sinks, every peek-instance port named, four inline waivers. `make gate11`: sv2v conversion; Yosys 0.30 to OSU018 (`tribuf` + `TBUFX1` map, ABC with buffering/sizing) and OpenSTA at a 30 ns `i_clk` (16.67 MHz CPU clock): +16.9 ns slack, 1.17 mm²; ISE 14.7 on the ML505's XC5VLX50T-1: met (29.863 ns), 10,328 LUTs; the software regression on sv2v's Verilog and on the OSU018 gate-level netlist (20/20 each). Shift unit's ROX count modulo 9/17/33 rewritten as conditional subtraction (XST accepts `%` only by a power of 2). `run_regression.py --design/--gate-level`; program bench `+CLK_HALF` and `PROGRAM_TB_NO_PEEK`. | _none_ |
 | 1.16 | 2026-09-27 | `dd40c170` | **Memory operands, slice 9: MOVEP; every instruction now executes.** MOVEP.W/.L between Dx and every other byte from Ay+d16, one byte-lane cycle per byte in a new `X_MP` sequencer state (any address; the bytes between untouched). A load merges each byte into Dx as it arrives (.W keeps Dx[31:16]); flags unaffected. The address is formed at the top level (the EA field reads as An-direct), and the length unit now counts the displacement word. New `sw/tests/movep.s`; 11 RTL mutations each caught. | _none_ |
 | 1.15 | 2026-09-27 | `f4e458a6` | **Memory operands, slice 8: STOP and RESET.** Both privileged. STOP loads SR from its immediate word (now counted by the length unit) and stops at its boundary; a trace it owes or an interrupt already above the new mask is taken there, otherwise it waits (no bus activity) for an interrupt above the mask or a level-7 transition, stacking the next instruction's address. RESET holds a new `X_RST` sequencer state for 124 CPU clocks, driving a new `o_rst_n` output (`/RESET`, open-drain at the pads) low. Program bench: I/O window at `$F00000` with two timed autovectored interrupt requests and a `/RESET` pulse monitor (a bus cycle during the pulse fails the run). New `sw/tests/stop_reset.s`; 10 RTL mutations each caught. | _none_ |
 | 1.14 | 2026-09-27 | `d005a40c` | **Memory operands, slice 7: ADDX/SUBX/CMPM memory forms and ABCD/SBCD/NBCD.** ADDX/SUBX `-(Ay),-(Ax)` and CMPM `(Ay)+,(Ax)+` read both operands through a new `X_SRC2` sequencer state (Ay/Ax step as each read starts, so `Ax = Ay` works; A7 byte steps are two); ADDX/SUBX write back with sticky Z; CMPM leaves X. New combinational `mot_68000_bcd.sv` for ABCD/SBCD (`Dy,Dx`, `-(Ay),-(Ax)`) and NBCD (`Dn`, memory): decimal carry into C/X, sticky Z, Musashi-compatible N/V. New `hvl/mot_68000_bcd_tb.sv` (exhaustive, 262,656 cases, in `iverilog_gate7_unit_all`) and `sw/tests/xy_bcd.s`; 10 RTL mutations each caught. | _none_ |

@@ -24,6 +24,12 @@ python3 run_regression.py alu shift      # chosen directed tests
 python3 run_regression.py --trace exc    # print every retired instruction
 ```
 
+`--design` runs the suite on another mot_68000 (Gate 11's sv2v output or a
+synthesized netlist) in place of `hdl/*.sv`, with the bench's peeks into the RTL
+hierarchy compiled out (`PROGRAM_TB_NO_PEEK`). `--gate-level` also honours the
+cells' `specify` delays and slows `i_clk` to 40 ns (`+CLK_HALF=20`). From the unit
+directory, `make gate11_sim_sv2v` and `make gate11_sim_osu018` do this.
+
 ## How a test works
 
 A test body in `tests/` is assembled between `include/harness_head.inc` and

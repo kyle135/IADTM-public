@@ -1,0 +1,9 @@
+# Gate 11 timing constraints for ISE on the ML505's XC5VLX50T, matching
+# syn/mot_68000_sta.sdc: i_clk at 30 ns (a 16.67 MHz CPU clock), /RESET
+# asynchronous, and pin-to-pin paths timed against one period with no external
+# delay budgeted. No pin locations: this characterises the core alone.
+NET "i_clk" TNM_NET = "core_clk";
+TIMESPEC "TS_core_clk" = PERIOD "core_clk" 30 ns HIGH 50%;
+NET "i_rst_n" TIG;
+OFFSET = IN 30 ns VALID 30 ns BEFORE "i_clk";
+OFFSET = OUT 30 ns AFTER "i_clk";

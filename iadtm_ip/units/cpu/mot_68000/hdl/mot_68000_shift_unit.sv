@@ -127,6 +127,10 @@ module mot_68000_shift_unit
     logic         c_v_asl;
     logic         c_result_msb, c_result_z;
 
+    // ROXL/ROXR counts reduced modulo 9, 17 and 33 (the size plus X) by conditional
+    // subtraction: i_count is at most 63, and XST 14.7 only accepts % by a power of 2.
+    logic [5:0]   r9_a, r9_b, r17_a;
+
     //-----------------------------------------------------------------------------------
     // Continuous assignments and combinational logic -- byte (W=8)
     //-----------------------------------------------------------------------------------
@@ -148,7 +152,9 @@ module mot_68000_shift_unit
     assign b_c_rol = (b_rot_amt == 6'd0) ? b_data[7] : b_rol[0];
     assign b_c_ror = (b_rot_amt == 6'd0) ? b_data[0] : b_ror[7];
     assign b_ring = {i_x_in, b_data};
-    assign b_rox_amt = i_count % 6'd9;
+    assign r9_a      = (i_count >= 6'd36) ? i_count - 6'd36 : i_count;
+    assign r9_b      = (r9_a    >= 6'd18) ? r9_a    - 6'd18 : r9_a;
+    assign b_rox_amt = (r9_b    >= 6'd9)  ? r9_b    - 6'd9  : r9_b;       // i_count % 9
     assign b_roxl_ring = (b_rox_amt == 6'd0) ? b_ring : ((b_ring << b_rox_amt) | (b_ring >> (6'd9 - b_rox_amt)));
     assign b_roxr_ring = (b_rox_amt == 6'd0) ? b_ring : ((b_ring >> b_rox_amt) | (b_ring << (6'd9 - b_rox_amt)));
 
@@ -173,7 +179,8 @@ module mot_68000_shift_unit
     assign w_c_rol = (w_rot_amt == 6'd0) ? w_data[15] : w_rol[0];
     assign w_c_ror = (w_rot_amt == 6'd0) ? w_data[0]  : w_ror[15];
     assign w_ring = {i_x_in, w_data};
-    assign w_rox_amt = i_count % 6'd17;
+    assign r17_a     = (i_count >= 6'd34) ? i_count - 6'd34 : i_count;
+    assign w_rox_amt = (r17_a   >= 6'd17) ? r17_a   - 6'd17 : r17_a;      // i_count % 17
     assign w_roxl_ring = (w_rox_amt == 6'd0) ? w_ring : ((w_ring << w_rox_amt) | (w_ring >> (6'd17 - w_rox_amt)));
     assign w_roxr_ring = (w_rox_amt == 6'd0) ? w_ring : ((w_ring >> w_rox_amt) | (w_ring << (6'd17 - w_rox_amt)));
 
@@ -198,7 +205,7 @@ module mot_68000_shift_unit
     assign l_c_rol = (l_rot_amt == 6'd0) ? l_data[31] : l_rol[0];
     assign l_c_ror = (l_rot_amt == 6'd0) ? l_data[0]  : l_ror[31];
     assign l_ring = {i_x_in, l_data};
-    assign l_rox_amt = i_count % 6'd33;
+    assign l_rox_amt = (i_count >= 6'd33) ? i_count - 6'd33 : i_count;  // i_count % 33
     assign l_roxl_ring = (l_rox_amt == 6'd0) ? l_ring : ((l_ring << l_rox_amt) | (l_ring >> (6'd33 - l_rox_amt)));
     assign l_roxr_ring = (l_rox_amt == 6'd0) ? l_ring : ((l_ring >> l_rox_amt) | (l_ring << (6'd33 - l_rox_amt)));
 

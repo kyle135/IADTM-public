@@ -38,7 +38,7 @@ module mot_68000_program_counter
     //-----------------------------------------------------------------------------------
     // Resets to 0 as a placeholder: the datasheet-defined reset value (PC loaded from
     // vector 1) requires the fetch front end (Gate 2) and bus sequencing (Gate 9).
-    always_ff @(posedge i_clk) begin : PC_REG
+    always_ff @(posedge i_clk or negedge i_rst_n) begin : PC_REG
         if      (!i_rst_n) o_pc <= '0;
         else if (i_wr    ) o_pc <= i_wdat;
     end : PC_REG

@@ -122,5 +122,9 @@ module mot_68000_control_length_unit
         end
         o_instruction_words = o_illegal ? 3'd0 : o_ext_words + 3'd1;
     end
+    // Unread: the opcode's upper byte (the i_is_* flags already decode it).
+    logic w_unused;
+    assign w_unused = &{1'b0, i_opcode[15:8]};
+
 endmodule : mot_68000_control_length_unit
 `default_nettype wire

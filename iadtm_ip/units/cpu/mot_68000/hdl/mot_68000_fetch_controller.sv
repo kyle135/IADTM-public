@@ -105,6 +105,8 @@ module mot_68000_fetch_controller
     wire       w_peek_is_ea_imm;
     wire [1:0] w_peek_ea_size;
 
+    // Both peek instances leave the outputs the length count doesn't need open.
+    /* verilator lint_off PINCONNECTEMPTY */
     mot_68000_decoder u_peek_decoder (
         .i_opcode      ( w_fetch_opcode      ),
         .o_ea_mode     ( w_peek_ea_mode      ),
@@ -174,8 +176,40 @@ module mot_68000_fetch_controller
         .o_is_divs         ( w_peek_is_divs         ),
         .o_is_nbcd         ( w_peek_is_nbcd         ),
         .o_is_stop         ( w_peek_is_stop         ),
-        .o_is_movep        ( w_peek_is_movep        )
+        .o_is_movep        ( w_peek_is_movep        ),
+        // Not needed to count extension words:
+        .o_line             ( ),
+        .o_reg9             ( ),
+        .o_opmode           ( ),
+        .o_cond             ( ),
+        .o_disp8            ( ),
+        .o_is_sbcd          ( ),
+        .o_is_subx          ( ),
+        .o_is_addx          ( ),
+        .o_is_abcd          ( ),
+        .o_is_exg_dd        ( ),
+        .o_is_exg_aa        ( ),
+        .o_is_exg_da        ( ),
+        .o_is_cmpm          ( ),
+        .o_shift_ir         ( ),
+        .o_is_illegal_instr ( ),
+        .o_is_swap          ( ),
+        .o_is_ext           ( ),
+        .o_is_extb          ( ),
+        .o_is_trap          ( ),
+        .o_is_unlk          ( ),
+        .o_is_move_usp      ( ),
+        .o_is_reset         ( ),
+        .o_is_nop           ( ),
+        .o_is_rte           ( ),
+        .o_is_rts           ( ),
+        .o_is_trapv         ( ),
+        .o_is_rtr           ( ),
+        .o_is_moveq         ( ),
+        .o_moveq_data       ( ),
+        .o_illegal          ( )
     );
+    /* verilator lint_on PINCONNECTEMPTY */
 
     // ALU family / immediates: the EA is opcode[5:0], sized by opcode[7:6] -- except
     // ADDA/SUBA/CMPA (opcode[7:6] = 11), which are word or long by opcode[8].
@@ -198,10 +232,37 @@ module mot_68000_fetch_controller
 
     // Only the extension-word count is needed here; the base 68000 has no
     // variable-length extension format, so this needs mode/register alone.
+    wire [31:0] w_peek_zero_d [0:7];
+    wire [31:0] w_peek_zero_a [0:6];
+    // Element by element: Icarus 11 rejects an assignment pattern, and XST 14.7 the
+    // localparam sv2v puts in a generate loop.
+    assign w_peek_zero_d[0] = 32'd0;
+    assign w_peek_zero_d[1] = 32'd0;
+    assign w_peek_zero_d[2] = 32'd0;
+    assign w_peek_zero_d[3] = 32'd0;
+    assign w_peek_zero_d[4] = 32'd0;
+    assign w_peek_zero_d[5] = 32'd0;
+    assign w_peek_zero_d[6] = 32'd0;
+    assign w_peek_zero_d[7] = 32'd0;
+    assign w_peek_zero_a[0] = 32'd0;
+    assign w_peek_zero_a[1] = 32'd0;
+    assign w_peek_zero_a[2] = 32'd0;
+    assign w_peek_zero_a[3] = 32'd0;
+    assign w_peek_zero_a[4] = 32'd0;
+    assign w_peek_zero_a[5] = 32'd0;
+    assign w_peek_zero_a[6] = 32'd0;
+
+    /* verilator lint_off PINCONNECTEMPTY */
     mot_68000_ea_unit #(.D(32)) u_peek_ea (
         .i_ea_mode        ( w_peek_ea_mode       ),
         .i_ea_reg         ( w_peek_ea_reg        ),
         .i_size           ( 2'b10                ),
+        .i_reg_d          ( w_peek_zero_d        ), // The count needs mode/register only
+        .i_reg_a          ( w_peek_zero_a        ),
+        .i_a7             ( 32'd0                ),
+        .i_pc             ( 32'd0                ),
+        .i_ext1           ( 16'd0                ),
+        .i_ext2           ( 16'd0                ),
         .o_is_dn_direct   (                      ),
         .o_is_an_direct   (                      ),
         .o_is_memory      (                      ),
@@ -213,6 +274,7 @@ module mot_68000_fetch_controller
         .o_num_ext_words  ( w_peek_ea_ext_words  ),
         .o_illegal        (                      )
     );
+    /* verilator lint_on PINCONNECTEMPTY */
 
     assign w_peek_branch_illegal = (w_peek_is_bra || w_peek_is_bsr || w_peek_is_bcc) &&
                                    (w_fetch_opcode[7:0] == 8'hFF);
@@ -305,6 +367,10 @@ module mot_68000_fetch_controller
         .o_instruction_words ( o_instruction_words       ),
         .o_next_pc           ( o_next_pc                 )
     );
+
+    // Unread: the instruction length in words (the extension-word count is used).
+    logic w_unused;
+    assign w_unused = &{1'b0, w_length_words};
 
 endmodule : mot_68000_fetch_controller
 `default_nettype wire

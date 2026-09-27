@@ -58,7 +58,7 @@ module mot_68000_status_register
     //-----------------------------------------------------------------------------------
     // Sequential logic
     //-----------------------------------------------------------------------------------
-    always_ff @(posedge i_clk) begin : SR_REG
+    always_ff @(posedge i_clk or negedge i_rst_n) begin : SR_REG
         if (!i_rst_n) begin
             o_sr <= RESET_SR;
         end

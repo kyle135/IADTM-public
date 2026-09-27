@@ -14,6 +14,14 @@ Usage
     python3 run_regression.py --functional-only
     python3 run_regression.py --trace alu       # print every retired instruction
     python3 run_regression.py --no-compile      # reuse out/program_tb.vvp
+    python3 run_regression.py --design ../syn/out/mot_68000_sv2v.v      # another design
+    python3 run_regression.py --gate-level smoke \
+        --design ../syn/out/mot_68000_osu018.v /usr/share/qflow/tech/osu018/osu018_stdcells.v
+
+--design simulates the given files instead of hdl/*.sv -- a converted or synthesized
+mot_68000 (Gate 11) -- with the bench's peeks into the RTL hierarchy compiled out.
+--gate-level also honours the cells' specify delays (so flops have a clock-to-Q
+delay and zero-delay races can't happen) and slows i_clk to a 40 ns period.
 """
 
 from __future__ import annotations
@@ -45,10 +53,15 @@ def run(cmd: list[str], **kwargs) -> subprocess.CompletedProcess:
     return subprocess.run(cmd, capture_output=True, text=True, **kwargs)
 
 
-def compile_bench() -> bool:
+def compile_bench(design: list[Path] | None, gate_level: bool) -> bool:
     OUT_DIR.mkdir(exist_ok=True)
-    hdl = sorted(str(p) for p in (UNIT_DIR / "hdl").glob("*.sv"))
-    result = run(["iverilog", "-g2012", "-s", "mot_68000_program_tb", "-o", str(SIM),
+    if design:
+        hdl = [str(p) for p in design]
+        flags = ["-DPROGRAM_TB_NO_PEEK"] + (["-gspecify"] if gate_level else [])
+    else:
+        hdl = sorted(str(p) for p in (UNIT_DIR / "hdl").glob("*.sv"))
+        flags = []
+    result = run(["iverilog", "-g2012", *flags, "-s", "mot_68000_program_tb", "-o", str(SIM),
                   *hdl, str(TB)])
     if result.returncode != 0:
         print("ERROR: program bench compile failed")
@@ -80,10 +93,11 @@ def assemble(name: str, bodies: list[str]) -> Path | None:
     return hex_image
 
 
-def simulate(name: str, hex_image: Path, plusargs: list[str], verbose: bool) -> bool:
+def simulate(name: str, hex_image: Path, plusargs: list[str], verbose: bool,
+             timeout: int = 300) -> bool:
     cmd = ["vvp", "-n", str(SIM), f"+HEX={hex_image}", f"+TEST_NAME={name}", *plusargs]
     try:
-        result = run(cmd, timeout=300)
+        result = run(cmd, timeout=timeout)
     except subprocess.TimeoutExpired:
         # The bench's own cycle budget ends a runaway program long before this, so a
         # timeout means simulated time stopped advancing (a zero-delay loop).
@@ -111,7 +125,17 @@ def main() -> int:
     parser.add_argument("--trace", action="store_true", help="print every retired instruction")
     parser.add_argument("--verbose", "-v", action="store_true")
     parser.add_argument("--vasm", type=Path, help="assembler to use (default: bin/, then tools/)")
+    parser.add_argument("--design", type=Path, nargs="+",
+                        help="simulate these files instead of hdl/*.sv (see above)")
+    parser.add_argument("--gate-level", action="store_true",
+                        help="with --design: specify delays and a 40 ns i_clk")
     args = parser.parse_args()
+    if args.gate_level and not args.design:
+        parser.error("--gate-level needs --design")
+
+    global SIM
+    if args.design:
+        SIM = OUT_DIR / ("program_tb_gate.vvp" if args.gate_level else "program_tb_design.vvp")
 
     global VASM
     if args.vasm:
@@ -119,7 +143,7 @@ def main() -> int:
     if not VASM.exists():
         print(f"ERROR: {VASM} not found -- run `make tools` in {SW_DIR}")
         return 1
-    if not args.no_compile and not compile_bench():
+    if not args.no_compile and not compile_bench(args.design, args.gate_level):
         return 1
 
     bodies = sorted(p.stem for p in TESTS_DIR.glob("*.s"))
@@ -128,19 +152,23 @@ def main() -> int:
         print(f"ERROR: unknown test(s): {sorted(set(args.tests) - set(bodies))}")
         return 1
     extra = ["+TRACE"] if args.trace else []
+    if args.gate_level:
+        extra.append("+CLK_HALF=20")
+    timeout = 7200 if args.gate_level else 300
 
     results: dict[str, bool] = {}
     if not args.functional_only:
         print(f"Directed tests ({len(selected)})")
         for body in selected:
             hex_image = assemble(body, [body])
-            results[body] = hex_image is not None and simulate(body, hex_image, extra, args.verbose)
+            results[body] = hex_image is not None and simulate(body, hex_image, extra, args.verbose,
+                                                               timeout)
     if not args.directed_only and not args.tests:
         print(f"Functional test ({len(bodies)} test bodies in one program)")
         hex_image = assemble("functional", bodies)
         for name, plusargs in FUNCTIONAL_RUNS:
             results[name] = hex_image is not None and simulate(name, hex_image, plusargs + extra,
-                                                               args.verbose)
+                                                               args.verbose, timeout)
 
     failed = [name for name, ok in results.items() if not ok]
     print(f"\n{len(results) - len(failed)}/{len(results)} passed"

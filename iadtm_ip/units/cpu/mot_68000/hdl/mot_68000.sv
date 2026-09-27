@@ -1946,7 +1946,7 @@ module mot_68000
 
     // Sink driven-but-unread inputs and not-yet-consumed architectural-state outputs to
     // silence UNUSED lint (no functional effect; removed as later gates wire them up).
-    assign w_unused   = &{1'b0, i_dtack_n, i_ipl_n, i_berr_n, i_vpa_n,
+    assign w_unused   = &{1'b0, i_dtack_n, i_ipl_n, i_berr_n, i_vpa_n, w_opu_busy, w_md_busy, w_sx_val[31:16],
                           t_dat, t_halt_n, w_reg_d[0], w_reg_d[1], w_reg_d[2], w_reg_d[3],
                           w_reg_d[4], w_reg_d[5], w_reg_d[6], w_reg_d[7], w_reg_a[0],
                           w_reg_a[1], w_reg_a[2], w_reg_a[3], w_reg_a[4], w_reg_a[5],
@@ -2008,7 +2008,7 @@ module mot_68000
         .i_fetch_req        ( w_fetch_bus_req       ),
         .i_fetch_wr         ( 1'b0                  ),
         .i_fetch_adr        ( w_fetch_bus_adr      ),
-        .i_fetch_wdat       ( '0                    ),
+        .i_fetch_wdat       ( {D{1'b0}}             ),
         .i_fetch_fc         ( w_fetch_fc            ),
         .o_fetch_busy       ( w_fetch_bus_busy      ),
         .o_fetch_done       ( w_fetch_bus_done      ),
@@ -2431,6 +2431,8 @@ module mot_68000
 
     // MOVE's destination EA (register field opcode[11:9], mode opcode[8:6]); its
     // extension words follow the source EA's.
+    // The destination EA only needs the address and its (An)+/-(An) adjustment.
+    /* verilator lint_off PINCONNECTEMPTY */
     mot_68000_ea_unit #(.D(32))
     u_dst_ea_unit
     (   .i_ea_mode          ( w_dec_move_dest_mode   ),
@@ -2452,6 +2454,7 @@ module mot_68000
         .o_adjust           ( w_dst_ea_adjust        ),
         .o_num_ext_words    (                        ),
         .o_illegal          ( w_dst_ea_illegal       ));
+    /* verilator lint_on PINCONNECTEMPTY */
 
     mot_68000_bcd
     u_bcd

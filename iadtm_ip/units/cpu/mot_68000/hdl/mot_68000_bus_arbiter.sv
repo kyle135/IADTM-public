@@ -95,7 +95,6 @@ module mot_68000_bus_arbiter
     logic         r_done_stack;                 // Done is stack
     logic         r_done_err;                   // Done with error
     logic         r_done_vpa;                   // Done by /VPA (IACK autovector)
-    logic         r_owner_req;                  // Owner request flag
     logic         w_bus_req;                    // Bus request flag
     logic         w_bus_wr;                     // Bus write flag
     logic         w_bus_byte;                   // Bus byte-transfer flag

@@ -20,7 +20,8 @@ VERILOG_INCLUDE   := $(call uniq,$(ALL_VERILOG_INCLUDE))
 VERILOG_HDL_FILES := $(call uniq,$(ALL_VERILOG_HDL_FILES))
 VERILOG_HVL_FILES := $(call uniq,$(ALL_VERILOG_HVL_FILES))
 
-.PHONY: help clean regression sw_regression iverilog_syntax_hdl iverilog_null_compile iverilog_all iverilog_ea_all iverilog_bus_cycle_all iverilog_bus_grant_all iverilog_stack_all iverilog_gate7_all iverilog_exception_all iverilog_interrupt_all iverilog_operand_all iverilog_bus_all iverilog_muldiv_all iverilog_bcd_all iverilog_fetch_all iverilog_arbiter_all iverilog_condition_all iverilog_branch_all iverilog_control_length_all iverilog_gate7_unit_all iverilog_fetch_controller_all iverilog_instruction_prefix_all verilator_compile_for_simulation verilator_all xilinx_all questa_all
+.PHONY: help clean regression sw_regression iverilog_syntax_hdl iverilog_null_compile iverilog_all iverilog_ea_all iverilog_bus_cycle_all iverilog_bus_grant_all iverilog_stack_all iverilog_gate7_all iverilog_exception_all iverilog_interrupt_all iverilog_operand_all iverilog_bus_all iverilog_muldiv_all iverilog_bcd_all iverilog_fetch_all iverilog_arbiter_all iverilog_condition_all iverilog_branch_all iverilog_control_length_all iverilog_gate7_unit_all iverilog_fetch_controller_all iverilog_instruction_prefix_all verilator_compile_for_simulation verilator_all xilinx_all questa_all \
+	gate11 gate11_lint gate11_sv2v gate11_sim_sv2v gate11_osu018 gate11_sim_osu018 gate11_ml505
 
 help:
 	@echo "Targets:"
@@ -53,6 +54,12 @@ help:
 	@echo "  verilator_all                     - Compile + run mot_68000_tb with Verilator (shared tools.mk recipe)"
 	@echo "  xilinx_all                        - Xilinx xsim target (shared tools.mk recipe)"
 	@echo "  questa_all                        - Questa target (shared tools.mk recipe)"
+	@echo "  gate11                            - Gate 11: lint, both simulations, OSU018 and ML505"
+	@echo "  gate11_lint                       - Verilator -Wall lint of the RTL (zero warnings)"
+	@echo "  gate11_sim_sv2v                   - sw/ regression on sv2v's Verilog (what Yosys and XST read)"
+	@echo "  gate11_osu018                     - Yosys mapped to OSU018 + OpenSTA at the 30 ns i_clk"
+	@echo "  gate11_sim_osu018                 - sw/ regression on the OSU018 gate-level netlist"
+	@echo "  gate11_ml505                      - ISE 14.7 implementation + timing on the ML505's XC5VLX50T"
 	@echo "  clean                             - Remove generated build artifacts"
 
 iverilog_syntax_hdl: .iverilog.lint.timestamp
@@ -123,8 +130,90 @@ verilator_all: .verilator.simulate.timestamp
 xilinx_all: .xilinx.simulate.timestamp
 questa_all: .questa.simulate.timestamp
 
+#------------------------------------------------------------------------------
+# Gate 11: synthesis closure. Targets a 16.67 MHz CPU clock, i.e. a 30 ns i_clk
+# (syn/mot_68000_sta.sdc). Outputs go to syn/out/ (git-ignored).
+#------------------------------------------------------------------------------
+GATE11_OUT        := syn/out
+GATE11_V          := $(GATE11_OUT)/mot_68000_sv2v.v
+GATE11_SV2V       ?= $(firstword $(wildcard /NAS/tools/sv2v/bin/sv2v) $(SV2V))
+GATE11_LIBERTY    ?= /usr/share/qflow/tech/osu018/osu018_stdcells.lib
+GATE11_YOSYS      ?= $(shell which yosys 2>/dev/null)
+GATE11_OPENSTA    ?= $(shell which sta 2>/dev/null)
+GATE11_ISE_HOME   ?= /NAS/tools/xilinx/14.7/ISE_DS/ISE
+GATE11_ISE        := env -u LD_LIBRARY_PATH XILINX=$(GATE11_ISE_HOME)
+GATE11_ISE_BIN    := $(GATE11_ISE_HOME)/bin/lin64
+GATE11_ML505      := $(GATE11_OUT)/ml505
+GATE11_ML505_PART := xc5vlx50t-1-ff1136
+
+gate11: gate11_lint gate11_sim_sv2v gate11_osu018 gate11_sim_osu018 gate11_ml505
+
+gate11_lint:
+	$(VERILATOR) --lint-only -Wall --top-module $(TOP_NAME) \
+		$(addprefix -I,$(VERILOG_INCLUDE)) $(VERILOG_HDL_FILES)
+
+# Yosys 0.30 and XST don't read the SystemVerilog directly; both take sv2v's output.
+gate11_sv2v: $(GATE11_V)
+$(GATE11_V): $(VERILOG_HDL_FILES)
+	@mkdir -p $(GATE11_OUT)
+	$(GATE11_SV2V) --top=$(TOP_NAME) -w $@ $(VERILOG_HDL_FILES)
+
+# The software regression on sv2v's output checks the conversion both synthesis flows
+# depend on.
+gate11_sim_sv2v: $(GATE11_V)
+	cd sw && python3 run_regression.py --design ../$(GATE11_V)
+
+# OSU018: `tribuf` before `synth` keeps t_dat/t_halt_n tri-state (otherwise the
+# optimiser treats 'z as don't-care); syn/mot_68000_osu018_map.sv maps them to
+# TBUFX1, and syn/mot_68000_osu018.abc adds buffering and sizing. Pre-layout only.
+gate11_osu018: $(GATE11_V)
+	$(GATE11_YOSYS) -q -l $(GATE11_OUT)/mot_68000_osu018_yosys.log \
+		-p "read_verilog $(GATE11_V)" \
+		-p "hierarchy -check -top $(TOP_NAME)" \
+		-p "proc" -p "flatten" -p "tribuf" \
+		-p "synth -top $(TOP_NAME)" \
+		-p "techmap -map syn/mot_68000_osu018_map.sv" \
+		-p "dfflibmap -liberty $(GATE11_LIBERTY)" \
+		-p "abc -liberty $(GATE11_LIBERTY) -script syn/mot_68000_osu018.abc" \
+		-p "opt_clean" \
+		-p "tee -o $(GATE11_OUT)/mot_68000_osu018_stat.txt stat -liberty $(GATE11_LIBERTY)" \
+		-p "write_verilog -noattr -simple-lhs $(GATE11_OUT)/mot_68000_osu018.v"
+	@set -o pipefail; \
+		GATE11_LIBERTY=$(GATE11_LIBERTY) GATE11_NETLIST=$(GATE11_OUT)/mot_68000_osu018.v \
+		$(GATE11_OPENSTA) -exit syn/mot_68000_sta.tcl | tee $(GATE11_OUT)/mot_68000_osu018_sta.log
+	@! grep -q '^Error' $(GATE11_OUT)/mot_68000_osu018_sta.log
+	@! grep -Eq 'worst slack[[:space:]]+-' $(GATE11_OUT)/mot_68000_osu018_sta.log
+	@! grep -Eq 'VIOLATED' $(GATE11_OUT)/mot_68000_osu018_sta.log
+	@grep -E 'Number of cells|DFFSR|Chip area' $(GATE11_OUT)/mot_68000_osu018_stat.txt
+	@grep -E 'worst slack|^tns' $(GATE11_OUT)/mot_68000_osu018_sta.log
+
+# The software regression on the mapped netlist, with the cells' specify delays and a
+# 40 ns i_clk (run_regression.py --gate-level). Needs gate11_osu018 first.
+GATE11_CELLS ?= $(dir $(GATE11_LIBERTY))osu018_stdcells.v
+gate11_sim_osu018:
+	cd sw && python3 run_regression.py --gate-level \
+		--design ../$(GATE11_OUT)/mot_68000_osu018.v $(GATE11_CELLS)
+
+# ML505 (XC5VLX50T, ISE 14.7): XST 14.7 rejects sv2v's `function automatic`, as in
+# iadtm_fpga/xilinx/ml505_xc5vlx50t, so the keyword is stripped (no function recurses).
+gate11_ml505: $(GATE11_V)
+	@mkdir -p $(GATE11_ML505)/xst/tmp
+	sed 's/function automatic /function /g' $(GATE11_V) > $(GATE11_ML505)/mot_68000.v
+	printf 'verilog work "mot_68000.v"\n' > $(GATE11_ML505)/mot_68000.prj
+	cd $(GATE11_ML505) && $(GATE11_ISE) $(GATE11_ISE_BIN)/xst -ifn $(CURDIR)/syn/mot_68000_ml505.xst -ofn mot_68000.syr
+	cd $(GATE11_ML505) && $(GATE11_ISE) $(GATE11_ISE_BIN)/ngdbuild -p $(GATE11_ML505_PART) \
+		-uc $(CURDIR)/syn/mot_68000_ml505.ucf mot_68000.ngc mot_68000.ngd
+	cd $(GATE11_ML505) && $(GATE11_ISE) $(GATE11_ISE_BIN)/map -w -p $(GATE11_ML505_PART) \
+		-o mot_68000_map.ncd mot_68000.ngd mot_68000.pcf
+	cd $(GATE11_ML505) && $(GATE11_ISE) $(GATE11_ISE_BIN)/par -w mot_68000_map.ncd mot_68000.ncd mot_68000.pcf
+	cd $(GATE11_ML505) && $(GATE11_ISE) $(GATE11_ISE_BIN)/trce -v 10 -u 10 -o mot_68000.twr mot_68000.ncd mot_68000.pcf
+	@grep -A3 '^Slice Logic Utilization' $(GATE11_ML505)/mot_68000_map.mrp || true
+	@grep -E 'Timing summary|Timing errors|Score|Minimum period|Maximum frequency' $(GATE11_ML505)/mot_68000.twr
+	@grep -q 'Timing errors: 0' $(GATE11_ML505)/mot_68000.twr
+
 clean:
 	-rm -f .*.timestamp
+	-rm -rf $(GATE11_OUT)
 	-rm -rf work
 	-rm -f $(TOP_NAME)_tb
 	-rm -f *.vcd

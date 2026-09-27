@@ -250,5 +250,9 @@ module mot_68000_bus_cycle_unit
         end
     end : BUS_CYCLE
 
+    // Unread: bit 0 of the address (the byte lane is /UDS or /LDS).
+    logic w_unused;
+    assign w_unused = &{1'b0, r_adr_drv[0]};
+
 endmodule : mot_68000_bus_cycle_unit
 `default_nettype wire

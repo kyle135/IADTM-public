@@ -105,7 +105,7 @@ module mot_68000_register_file
     //-----------------------------------------------------------------------------------
     // Sequential logic
     //-----------------------------------------------------------------------------------
-    always_ff @(posedge i_clk) begin : D_REGS
+    always_ff @(posedge i_clk or negedge i_rst_n) begin : D_REGS
         if (!i_rst_n) begin
             for (int i = 0; i < 8; i++) o_d[i] <= '0;
         end
@@ -117,7 +117,7 @@ module mot_68000_register_file
         end
     end : D_REGS
 
-    always_ff @(posedge i_clk) begin : A_REGS
+    always_ff @(posedge i_clk or negedge i_rst_n) begin : A_REGS
         if (!i_rst_n) begin
             for (int i = 0; i < 7; i++) o_a[i] <= '0;
         end
@@ -132,7 +132,7 @@ module mot_68000_register_file
     // USP/SSP reset to 0 as a placeholder: the datasheet-defined reset value (SSP loaded
     // from vector 0) requires the fetch front end (Gate 2) and bus sequencing (Gate 9),
     // which drive i_wr_ssp with the fetched vector during the reset exception sequence.
-    always_ff @(posedge i_clk) begin : SP_BANK
+    always_ff @(posedge i_clk or negedge i_rst_n) begin : SP_BANK
         if (!i_rst_n) begin
             o_usp <= '0;
             o_ssp <= '0;

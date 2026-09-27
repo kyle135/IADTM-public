@@ -83,7 +83,9 @@ module mot_68000_stack_unit
 );
 
     localparam logic [2:0] OP_CALL           = 3'b000;
+    /* verilator lint_off UNUSEDPARAM */       // RTS is the fall-through case below
     localparam logic [2:0] OP_RTS            = 3'b001;
+    /* verilator lint_on UNUSEDPARAM */
     localparam logic [2:0] OP_RTR            = 3'b010; // Also used for RTE
     localparam logic [2:0] OP_EXCEPTION      = 3'b011;
     localparam logic [2:0] OP_EXCEPTION_LONG = 3'b100;
@@ -370,6 +372,10 @@ module mot_68000_stack_unit
             endcase
         end
     end : STACK_FSM
+
+    // Unread: the bus-busy status, and address bits above A23.
+    logic w_unused;
+    assign w_unused = &{1'b0, i_bus_busy, w_sp_plus_2[31:24], w_ret_lo_sp[31:24], w_push_adr[31:24]};
 
 endmodule : mot_68000_stack_unit
 `default_nettype wire

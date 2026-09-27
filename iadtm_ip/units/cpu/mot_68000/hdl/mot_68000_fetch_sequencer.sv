@@ -122,5 +122,9 @@ module mot_68000_fetch_sequencer
             endcase
         end
     end
+    // Unread: address bits above A23.
+    logic w_unused;
+    assign w_unused = &{1'b0, w_ext_adr[31:24]};
+
 endmodule : mot_68000_fetch_sequencer
 `default_nettype wire

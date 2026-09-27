@@ -1,0 +1,21 @@
+# Gate 11: ABC mapping script for OSU018 (yosys abc -script). Yosys 0.30's own
+# delay-driven script maps for delay but skips ABC's buffering and gate sizing, so
+# large-fanout nets stay on X1 gates; this adds buffer/upsize/dnsize, which a
+# placement-aware flow would otherwise do. The delay target is the 30 ns i_clk
+# period (syn/mot_68000_sta.sdc), in picoseconds.
+strash
+&get -n
+&fraig -x
+&put
+scorr
+dc2
+dretime
+strash
+&get -n
+&dch -f
+&nf -D 30000
+&put
+buffer -p
+upsize -D 30000
+dnsize -D 30000
+stime -p

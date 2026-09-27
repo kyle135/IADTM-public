@@ -29,6 +29,9 @@
 //   +WAITS=<n>           /DTACK wait clocks on every RAM cycle (default 0)
 //   +ARB=<n>             every n bus states, another master takes the bus for 40
 //   +TRACE               print each instruction as it retires
+//   +CLK_HALF=<ns>       half-period of i_clk (default 5, i.e. 10 ns)
+// Define PROGRAM_TB_NO_PEEK to run a design without the RTL hierarchy (a converted or
+// synthesized netlist): the failure line then omits D7/D6/PC and +TRACE is ignored.
 // Result line: "[PASS] <name> ..." or "[FAIL] <name> ..." (the latter also exits
 // through $fatal, so vvp returns non-zero).
 module mot_68000_program_tb;
@@ -152,15 +155,21 @@ module mot_68000_program_tb;
         else           as_states <= as_states + 1;
     end
 
+    int          clk_half;
     initial begin
+        if (!$value$plusargs("CLK_HALF=%d", clk_half)) clk_half = 5;
         clk = 1'b0;
-        forever #5 clk = ~clk;
+        forever #(clk_half) clk = ~clk;
     end
 
     task automatic finish_fail(input string why);
+`ifdef PROGRAM_TB_NO_PEEK
+        $display("[FAIL] %s: %s (after %0d bus states)", test_name, why, cycles);
+`else
         $display("[FAIL] %s: %s (after %0d bus states; test id D7=%h, D6=%h, PC=%h)",
                  test_name, why, cycles, dut.u_register_file.o_d[7],
                  dut.u_register_file.o_d[6], dut.u_program_counter.o_pc);
+`endif
         $fatal(1, "[FAIL] %s", test_name);
     endtask
 
@@ -206,10 +215,12 @@ module mot_68000_program_tb;
         end
     end
 
+`ifndef PROGRAM_TB_NO_PEEK
     always @(posedge clk) begin
         if (trace && rst_n && dut.r_retire)
             $display("  %0d: PC %h  IR %h", cycles, dut.u_program_counter.o_pc, dut.w_ir_opcode);
     end
+`endif
 
     // Optional bus-arbitration noise: another master takes the bus for 40 bus states.
     initial begin
