@@ -28,6 +28,92 @@ three-wire bus arbitration, and a built-in M6800 synchronous peripheral bus.
 4. Add exception handling, interrupt vectoring, and the M6800 synchronous-bus
    path only after the integer core is regression-clean.
 
+## Remaining Work
+
+**Where things stand.** Gates 0-3 and 7-10 are complete. Gates 4-6 (data
+movement, arithmetic, logic/shift/bit) were closed for register-direct operands.
+Their memory-operand forms are being finished in slices: MOVE/MOVEA (slice 1), the
+ALU family and immediates (slice 2), and memory shifts and bit operations (slice 3)
+are done. `make regression` passes and gates every change (see
+[Verification](#verification)). The narrative under [Current State](#current-state)
+is the history of how each piece landed; this section is the to-do list.
+
+### 1. Instructions that don't execute yet
+
+These are decoded but **retire as silent no-ops**: no trap, no result. A program
+that uses them keeps running with wrong results.
+
+| Instruction | What's missing |
+| --- | --- |
+| MOVE to SR, MOVE to CCR, MOVE from SR | Memory and `#<data>` operands (only Dn works), so even `MOVE #$2700,SR` does nothing |
+| Scc, TAS | Memory operands (Dn works). TAS also needs the indivisible read-modify-write bus cycle |
+| MOVEM | Everything (register list to/from memory) |
+| PEA, LINK, UNLK | Everything |
+| MOVEP | Everything |
+| MULU, MULS, DIVU, DIVS | Everything, including the zero-divide trap (vector 5) |
+| ADDX, SUBX, CMPM | The memory forms `-(Ay),-(Ax)` and `(Ay)+,(Ax)+` (register ADDX/SUBX work) |
+| ABCD, SBCD, NBCD | Everything |
+| STOP, RESET | Everything, including their privilege violation in user mode. RESET's `/RESET` output also needs a pin the core doesn't have |
+
+Suggested order, each slice reusing the operand unit and execute sequencer:
+1. MOVE to/from SR/CCR with memory/`#<data>`, plus Scc/TAS on memory (small).
+2. PEA, LINK/UNLK, MOVEM (stack-heavy).
+3. MULU/MULS/DIVU/DIVS (a multi-cycle datapath).
+4. ADDX/SUBX/CMPM memory forms and the BCD instructions.
+5. STOP and RESET.
+
+After that, adopt a third-party 68000 functional test (Gate 10's deferred item).
+
+### 2. Exception-model gaps (left from Gate 8)
+
+- Address error for odd Bcc/BSR/DBcc targets and for odd RTS/RTR/RTE return
+  addresses (only JMP/JSR targets and data operands are checked).
+- CHK with an address-register or reserved-mode source is a no-op; it should be
+  an illegal instruction.
+- Tracing TRAP/TRAPV/CHK themselves isn't modelled.
+
+### 3. Bus model: to confirm, and not modelled (Gate 9)
+
+- **Confirm against the MC68000 User's Manual:**
+  - the `/VMA`-to-`E` alignment rule, and so the 9-18 clock M6800 cycle range;
+  - `/BG` negating as soon as `/BGACK` is seen;
+  - `E`'s phase after reset.
+- **Not modelled:**
+  - `/BERR` during an M6800 wait;
+  - TAS's read-modify-write cycle;
+  - floating the address bus between cycles;
+  - the `/RESET` output;
+  - synchronizers for truly asynchronous inputs (these belong in the board
+    wrapper).
+
+### 4. Later gates
+
+- **Gate 11, synthesis closure:**
+  - zero Verilator lint warnings (the build still reports pin and unused-signal
+    warnings);
+  - a synthesis file list;
+  - mapped synthesis meeting timing. The target part hasn't been chosen.
+- **Gate 12, system bring-up:** the core in a 68000-style memory map running real
+  programs.
+- **Gate 13, cycle-accurate timing:** instruction cycle counts aren't 68000-exact
+  today.
+- **Gate 14:** prefetch-queue fidelity.
+- **Gate 15:** multi-cause exception priority; exact stacked PC and address-error
+  access address (both approximations now); address error from an odd SSP
+  during exception stacking.
+- **Gates 16-18:** silicon quirks, golden-reference vectors, and real software on
+  a board.
+
+### 5. Tooling notes
+
+- **Icarus 11 workarounds:** revisit them on a newer Icarus. See the
+  memory-operand slice 1 notes and the `hvl/mot_68000_bus_tb.sv` task comment.
+  - the EA unit's decode block is `always @*`;
+  - the `(An)+`/`-(An)` arithmetic lives in continuous assigns;
+  - one bench task avoids a `for (int i ...)` loop.
+- **vasm:** `sw/bin/vasmm68k_mot` is checked in; see `sw/bin/VASM_LICENSE.txt`
+  before distributing the repository beyond its current private use.
+
 ## Current State
 
 Gates 3 through 7 are complete in the checked-in top-level regression, and the
@@ -325,8 +411,8 @@ a delay), and E's phase after reset (unspecified; E starts low). Not
 modelled: the RESET instruction's /RESET output (the core has only a reset
 input), the TAS read-modify-write cycle (no memory TAS yet), address error
 from an odd SSP during exception stacking, and /BERR during an M6800 wait.
-Byte transfers are verified at the unit level only, since no instruction
-issues one yet. The address bus holds its last value between cycles rather
+Byte transfers, first verified at the unit level, are now exercised by the
+byte-sized MOVE, ALU and bit instructions (memory-operand slices 1-3). The address bus holds its last value between cycles rather
 than floating.
 
 Gate 10 (verification baseline) is complete. `make regression` is the regression
@@ -494,8 +580,9 @@ gap between "passes directed tests" and "indistinguishable from real silicon."
 
 ### In-Progress Gates
 
-No gate is in progress. Gate 11 (synthesis closure) is next on the roadmap; the
-memory-operand forms of the Gate 4-6 instructions are the largest open functional gap.
+No roadmap gate is in progress; the memory-operand forms of the Gate 4-6
+instructions are being finished in slices (see [Remaining Work](#remaining-work) for
+what's left, in order). Gate 11 (synthesis closure) is the next roadmap gate.
 
 Gates 0 through 10 are complete in the checked-in regression. See the Gate 7
 entry under [Gate Definitions](#gate-definitions) below for what "complete"
@@ -1167,7 +1254,7 @@ after `git commit`.
 
 | Rev | Date | Commit | Summary | Resolved Issues |
 | --- | ---- | ------ | ------- | --------------- |
-| 1.10 | 2026-09-27 | _pending_ | **Memory operands, slice 3: memory shifts and bit operations.** ASx/LSx/ROx/ROXx `<ea>` on memory (word, by one) and BTST/BCHG/BCLR/BSET on memory, dynamic and static (byte, bit number modulo 8), plus BTST PC-relative and BTST Dn,#<data>. Shift/bit descriptor (`w_sm`, `w_bo`, `w_sb_*`) feeds the shift and bit units from the value read; read-modify-write through the execute sequencer (BTST read-only). Static forms' EA extension words follow the bit number (shifted EA-unit inputs; length unit counts both). Disallowed EAs are illegal instructions. Program bench: `$0000`-`$6FFF` read-only (writes answer /BERR). New `sw/tests/shift_bit_mem.s`; 9 RTL mutations each caught. Full `make regression` passes. | _none_ |
+| 1.10 | 2026-09-27 | `240f13a5` | **Memory operands, slice 3: memory shifts and bit operations.** ASx/LSx/ROx/ROXx `<ea>` on memory (word, by one) and BTST/BCHG/BCLR/BSET on memory, dynamic and static (byte, bit number modulo 8), plus BTST PC-relative and BTST Dn,#<data>. Shift/bit descriptor (`w_sm`, `w_bo`, `w_sb_*`) feeds the shift and bit units from the value read; read-modify-write through the execute sequencer (BTST read-only). Static forms' EA extension words follow the bit number (shifted EA-unit inputs; length unit counts both). Disallowed EAs are illegal instructions. Program bench: `$0000`-`$6FFF` read-only (writes answer /BERR). New `sw/tests/shift_bit_mem.s`; 9 RTL mutations each caught. Full `make regression` passes. | _none_ |
 | 1.9 | 2026-09-27 | `1168bdc0` | **Memory operands, slice 2: the ALU family with any EA, and the immediate instructions.** ADD/SUB/AND/OR/CMP <ea>,Dn and ADDA/SUBA/CMPA from An/#<data>/memory; ADD/SUB/AND/OR/EOR Dn,<ea>; ADDI/SUBI/ANDI/ORI/EORI/CMPI on Dn or memory; ADDQ/SUBQ, NEG/NEGX/NOT/CLR, TST on memory; ANDI/ORI/EORI to CCR. One operand descriptor (`w_ae_*`) drives the ALU; memory EAs reuse the execute sequencer as read (compare/TST) or read-modify-write to the latched read address (`r_xadr`). Immediates' EA extension words follow the data (shifted EA-unit inputs; length unit counts data + EA words). EAs the 68000 disallows are illegal instructions. New `sw/tests/alu_mem.s`; 12 RTL mutations each caught. Full `make regression` passes. | _none_ |
 | 1.8 | 2026-09-27 | `9615dc72` | **Memory operands, slice 1: MOVE/MOVEA with immediate and memory operands.** Fetch reads up to four extension words (`mot_68000_fetch_sequencer.sv` rewritten with an indexed extension loop; `mot_68000_instruction_prefix.sv` carries ext3/ext4; `mot_68000_control_length_unit.sv` sums MOVE's source and destination EA extension words, and a `#<data>` source is size-dependent). New `mot_68000_operand_unit.sv` (byte-lane, word, and two-cycle long operand reads and writes), sharing the arbiter's data port with the stack unit. Second EA unit for MOVE's destination. Top-level execute sequencer: source read, then destination write, with the 68000's `(An)+`/`-(An)` ordering, flags on write completion, and trace/interrupts after the sequence. Operand address error (odd word/long, before any cycle) and bus error. MOVE.B An / PC-relative or immediate destinations are illegal. New `sw/tests/move_mem.s` (17 checks); 13 RTL mutations each caught. Icarus 11 scheduling workarounds: EA decode block is `always @*`, `(An)+/-(An)` arithmetic lives in continuous assigns. Full `make regression` passes. | _none_ |
 | 1.7 | 2026-09-26 | `6771e254` | **Gate 10 complete: verification baseline.** `make regression` runs the full suite (Icarus benches, EA bench, software regression, Verilator) in one target. New `sw/` flow: vasm 2.0f checked in as `sw/bin/vasmm68k_mot` with `sw/bin/VASM_LICENSE.txt` (its licence covers only redistributing the unmodified source archive non-commercially; `make -C sw tools` rebuilds it from source), `include/harness_head.inc`/`harness_tail.inc` (vector table, check macros, expected-exception handler), `mkhex.py`, `run_regression.py`, and eight self-checking test bodies covering the implemented ISA. The functional test runs them all in one program with zero waits, wait states and arbitration noise. New generic `hvl/mot_68000_program_tb.sv` reads pass/fail from the TRAP #0/#1 vector fetch. Nine RTL faults injected, each caught (one exposed an EXT.L test gap, fixed). | _none_ |
