@@ -20,7 +20,7 @@ VERILOG_INCLUDE   := $(call uniq,$(ALL_VERILOG_INCLUDE))
 VERILOG_HDL_FILES := $(call uniq,$(ALL_VERILOG_HDL_FILES))
 VERILOG_HVL_FILES := $(call uniq,$(ALL_VERILOG_HVL_FILES))
 
-.PHONY: help clean iverilog_syntax_hdl iverilog_null_compile iverilog_all iverilog_ea_all iverilog_bus_cycle_all iverilog_bus_grant_all iverilog_stack_all iverilog_gate7_all iverilog_exception_all iverilog_interrupt_all iverilog_operand_all iverilog_bus_all iverilog_fetch_all iverilog_arbiter_all iverilog_condition_all iverilog_branch_all iverilog_control_length_all iverilog_gate7_unit_all iverilog_fetch_controller_all iverilog_instruction_prefix_all verilator_compile_for_simulation verilator_all xilinx_all questa_all
+.PHONY: help clean regression sw_regression iverilog_syntax_hdl iverilog_null_compile iverilog_all iverilog_ea_all iverilog_bus_cycle_all iverilog_bus_grant_all iverilog_stack_all iverilog_gate7_all iverilog_exception_all iverilog_interrupt_all iverilog_operand_all iverilog_bus_all iverilog_fetch_all iverilog_arbiter_all iverilog_condition_all iverilog_branch_all iverilog_control_length_all iverilog_gate7_unit_all iverilog_fetch_controller_all iverilog_instruction_prefix_all verilator_compile_for_simulation verilator_all xilinx_all questa_all
 
 help:
 	@echo "Targets:"
@@ -45,6 +45,8 @@ help:
 	@echo "  iverilog_gate7_unit_all          - Run the focused Gate 7 unit regressions"
 	@echo "  iverilog_fetch_controller_all    - Compile + run fetch-controller integration"
 	@echo "  iverilog_instruction_prefix_all  - Compile + run prefix commit test"
+	@echo "  sw_regression                     - Assemble and run the sw/ test programs (directed + functional)"
+	@echo "  regression                        - The full suite: every Icarus bench, the EA bench, sw/, and Verilator"
 	@echo "  verilator_compile_for_simulation  - Compile mot_68000_tb with Verilator (shared tools.mk recipe)"
 	@echo "  verilator_all                     - Compile + run mot_68000_tb with Verilator (shared tools.mk recipe)"
 	@echo "  xilinx_all                        - Xilinx xsim target (shared tools.mk recipe)"
@@ -103,6 +105,11 @@ iverilog_fetch_controller_all:
 iverilog_instruction_prefix_all:
 	$(IVERILOG) -g2012 -Wall $(addprefix -I,$(VERILOG_INCLUDE)) -s mot_68000_instruction_prefix_tb -o mot_68000_instruction_prefix_tb.vvp $(VERILOG_HDL_FILES) $(MOT_68000_HVL_DIRECTORY)/mot_68000_instruction_prefix_tb.sv
 	$(VVP) -n mot_68000_instruction_prefix_tb.vvp
+# Gate 10: the regression floor. One target, every check; it gates every later change.
+sw_regression:
+	$(MAKE) -C $(IADTM_IP_DIRECTORY)/units/$(IP_NAME)/$(UNIT_NAME)/sw regression
+regression: iverilog_gate7_unit_all iverilog_ea_all sw_regression verilator_all
+	@echo "[mot_68000] regression PASS"
 verilator_compile_for_simulation: .verilator.compile.timestamp
 verilator_all: .verilator.simulate.timestamp
 xilinx_all: .xilinx.simulate.timestamp

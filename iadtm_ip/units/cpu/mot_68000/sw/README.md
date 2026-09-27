@@ -1,0 +1,95 @@
+# mot_68000 Software Tree
+
+Self-checking 68000 test programs for the `mot_68000` core (Gate 10's regression
+floor). Each program is assembled with vasm and run on
+`hvl/mot_68000_program_tb.sv` until it reaches its pass or fail point.
+
+## Running
+
+From the unit directory, the whole suite (every Icarus bench, the EA bench, this
+software regression, and Verilator):
+
+```bash
+make regression
+```
+
+From this directory:
+
+```bash
+make tools          # optional: rebuild vasm from source into tools/
+make regression     # every directed test, then the functional test three ways
+make directed       # directed tests only
+make functional     # functional test only
+python3 run_regression.py alu shift      # chosen directed tests
+python3 run_regression.py --trace exc    # print every retired instruction
+```
+
+## How a test works
+
+A test body in `tests/` is assembled between `include/harness_head.inc` and
+`include/harness_tail.inc`:
+
+- The program signals its result with `TRAP #0` (pass) or `TRAP #1` (fail). The
+  bench ends the run when it sees the CPU fetch vector 32 or 33, so it never needs to
+  look inside the core to decide. A run that exhausts its cycle budget, or halts on a
+  double bus fault, also fails.
+- The check macros (`CHECK_L`, `CHECK_W`, `CHECK_A`, `CHECK_CCR`, `CHECK_SR`) compare a
+  register, the CCR or the SR with a constant and execute `TRAP #1` on a mismatch.
+  `TEST <id>` puts an id in D7; the bench prints D7 on failure, so the id points at the
+  failing check.
+- Every exception vector enters a common handler. An exception the test didn't ask
+  for fails the run, with its vector number in D6. `EXPECT_EXC <vector>,<label>`
+  announces one. The handler then marks it taken (`CHECK_TAKEN`) and either returns
+  with RTE (label 0; only for exceptions that stack the next PC) or drops the frame
+  and continues at the label.
+- `LDI <value>,Dn` loads a 32-bit constant. MOVE #imm doesn't execute yet, so it uses
+  `LEA (value).L,A6` then `MOVE.L A6,Dn`.
+- Test bodies use D0-D3 and A0-A4. D4-D7 and A5-A6 belong to the harness, and every
+  check macro changes the CCR, so a flag check must directly follow the instruction
+  under test.
+
+Memory in the bench is 128 KB of RAM from `$000000`, filled with `ILLEGAL` ($4AFC)
+wherever the image doesn't reach, so a runaway program traps. Anything at or above
+`$020000` answers /BERR. Vectors are at `$000`, the handler at `$400`, and tests from
+`$1000`.
+
+## Tests
+
+| File | Covers |
+| --- | --- |
+| `smoke.s` | The harness itself: constants, checks, an RTE-returning and a label-continuing exception |
+| `move.s` | MOVEQ, register MOVE/MOVEA (B/W/L), SWAP, EXG, EXT, LEA in every control mode |
+| `alu.s` | ADD/SUB/CMP/AND/OR/EOR/NOT/NEG/CLR/TST, ADDQ/SUBQ on Dn and An, ADDA/SUBA/CMPA, ADDX/SUBX/NEGX |
+| `shift.s` | ASx/LSx/ROx/ROXx with immediate and register counts, including zero and modulo-64 counts |
+| `bit.s` | BTST/BSET/BCLR/BCHG (dynamic and static), Scc, TAS |
+| `branch.s` | All Bcc conditions taken and not taken, BRA, DBcc, JMP/JSR modes, BSR/RTS nesting |
+| `sr.s` | MOVE to CCR/SR, MOVE from SR, ANDI/ORI/EORI to SR, MOVE USP, user mode, privilege violations |
+| `exc.s` | TRAP #2-#15, TRAPV, CHK (all source forms), ILLEGAL and Line A/F, address and bus errors, trace |
+
+Every body runs on its own as a directed test. The functional test is all of them
+in one program run to a single pass point. It runs three times: with zero-wait
+memory, with two wait clocks on every cycle (`+WAITS=2`), and with another bus
+master taking the bus every 300 bus states (`+ARB=300`).
+
+The suite only covers what the core executes today: register-direct operations,
+control flow, the SR, and exceptions. The memory-operand forms of MOVE and the ALU
+instructions don't execute yet. When they land, their tests go here, and a
+third-party 68000 functional test becomes practical.
+
+## Tools
+
+vasm 2.0f (`vasmm68k_mot`, Motorola syntax) is checked in as `bin/vasmm68k_mot`
+(Linux x86-64), and the flow uses it by default. `bin/VASM_LICENSE.txt` records
+the source archive and its hash, and vasm's licence. That licence permits
+redistributing the *unmodified archive* for non-commercial use and needs the
+author's written consent otherwise; a built binary is arguably outside that grant,
+so check the licence before distributing this repository further. On another
+platform, or to rebuild, `make tools` downloads and builds vasm from source into the
+ignored `tools/` directory, and `run_regression.py --vasm <path>` selects an
+assembler explicitly. Only the latest vasm release is published; `make tools` warns
+if it builds anything other than 2.0f.
+Programs are assembled with `-Fbin -m68000 -no-opt`, so every instruction keeps the
+exact encoding written in the source.
+
+`bin/` also holds an unrelated 1989 NCSU 68000 assembler/simulator for DOS (see
+`bin/README`), which this flow doesn't use.

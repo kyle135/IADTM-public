@@ -1,0 +1,23 @@
+vasmm68k_mot in this directory is vasm 2.0f (M68k cpu backend 2.8c, Motorola
+syntax module 3.19f), built unmodified for Linux x86-64 from the release archive
+http://sun.hasenbraten.de/vasm/release/vasm.tar.gz
+(archive SHA-256 c84b2de1cbb87831795fe64a85c5d9a7002a766e3a7c30b0a2d7d5e99d878f49)
+with `make CPU=m68k SYNTAX=mot`. It assembles the test programs in ../tests/ for
+non-commercial use. `make -C .. tools` rebuilds it from source into ../tools/.
+
+Licence, as stated in the vasm documentation (doc/vasm.texi):
+
+    vasm is copyright in 2002-2026 by Volker Barthelmann.
+
+    This archive may be redistributed without modifications and used
+    for non-commercial purposes.
+
+    An exception for commercial usage is granted, provided that the target
+    CPU is M68k and the target OS is AmigaOS. Resulting binaries may be
+    distributed commercially without further licensing.
+
+    In all other cases you need my written consent.
+
+    Certain modules may fall under additional copyrights.
+
+Authors: Volker Barthelmann (vb@compilers.de), Frank Wille (frank@phoenix.owl.de).

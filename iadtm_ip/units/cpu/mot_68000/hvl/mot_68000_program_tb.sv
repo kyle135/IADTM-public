@@ -1,0 +1,163 @@
+`timescale 1ns/1ps
+`default_nettype none
+// Gate 10 program bench: runs a 68000 program image (built by sw/, see sw/README.md)
+// to its pass or fail point. The program signals the result with TRAP #0 (pass) or
+// TRAP #1 (fail); the bench ends the run when it sees the CPU fetch vector 32 or 33
+// from the vector table, so it never needs to look inside the core to decide.
+//
+// Memory: 128 KB of zero-wait RAM at $000000-$01FFFF (optionally with wait states);
+// anything above is unmapped and answers /BERR. The image is loaded with $readmemh
+// as 16-bit words, and every word it doesn't cover holds ILLEGAL ($4AFC), so a
+// runaway program traps instead of wandering.
+//
+// Plusargs:
+//   +HEX=<file>          program image (required)
+//   +TEST_NAME=<name>    name used in the result line
+//   +MAX_CYCLES=<n>      bus-state budget (default 4000000)
+//   +WAITS=<n>           /DTACK wait clocks on every RAM cycle (default 0)
+//   +ARB=<n>             every n bus states, another master takes the bus for 40
+//   +TRACE               print each instruction as it retires
+// Result line: "[PASS] <name> ..." or "[FAIL] <name> ..." (the latter also exits
+// through $fatal, so vvp returns non-zero).
+module mot_68000_program_tb;
+    logic        clk;
+    logic        rst_n;
+    logic        dtack_n;
+    logic [ 2:0] ipl_n;
+    logic        berr_n;
+    logic        br_n;
+    logic        bgack_n;
+    logic        vpa_n;
+    logic        as_n;
+    logic        rd_wr_n;
+    logic        uds_n;
+    logic        lds_n;
+    logic [23:1] adr;
+    tri   [15:0] dat;
+    logic [ 2:0] fc;
+    logic        bg_n;
+    logic        e;
+    logic        vma_n;
+    tri1         halt_n;                        // /HALT pull-up
+    logic        cpu_clk;
+    logic        bus_oe_n;
+
+    localparam int MEM_WORDS = 65536;           // 128 KB
+    logic [15:0] mem [0:MEM_WORDS-1];
+
+    string       hex_file;
+    string       test_name;
+    int          max_cycles;
+    int          waits;
+    int          arb_period;
+    logic        trace;
+    int          cycles;
+    int          as_states;
+    logic        r_as_prev;
+    logic        w_mapped;
+    logic [23:0] w_badr;
+
+    assign w_badr   = {adr, 1'b0};
+    assign w_mapped = (w_badr < 24'h020000);
+    assign berr_n   = !(!as_n && !w_mapped);
+    assign dtack_n  = !(!as_n && w_mapped && (as_states >= 2 + 2*waits));
+    assign vpa_n    = 1'b1;
+    assign dat = (!as_n && rd_wr_n && w_mapped) ? mem[adr[16:1]] : 16'hzzzz;
+
+    mot_68000 dut (
+        .i_clk      ( clk      ), .i_rst_n    ( rst_n    ),
+        .o_as_n     ( as_n     ), .o_rd_wr_n  ( rd_wr_n  ),
+        .o_uds_n    ( uds_n    ), .o_lds_n    ( lds_n    ),
+        .i_dtack_n  ( dtack_n  ), .o_adr      ( adr      ), .t_dat ( dat ),
+        .o_fc       ( fc       ), .i_ipl_n    ( ipl_n    ),
+        .i_berr_n   ( berr_n   ), .t_halt_n   ( halt_n   ),
+        .i_br_n     ( br_n     ), .o_bg_n     ( bg_n     ), .i_bgack_n ( bgack_n ),
+        .o_e        ( e        ), .o_vma_n    ( vma_n    ), .i_vpa_n   ( vpa_n   ),
+        .o_clk      ( cpu_clk  ), .o_bus_oe_n ( bus_oe_n )
+    );
+
+    always_ff @(posedge clk) begin
+        if (!as_n && !rd_wr_n && w_mapped) begin
+            if (!uds_n) mem[adr[16:1]][15:8] <= dat[15:8];
+            if (!lds_n) mem[adr[16:1]][ 7:0] <= dat[ 7:0];
+        end
+    end
+
+    always @(posedge clk or negedge rst_n) begin
+        if (!rst_n)    as_states <= 0;
+        else if (as_n) as_states <= 0;
+        else           as_states <= as_states + 1;
+    end
+
+    initial begin
+        clk = 1'b0;
+        forever #5 clk = ~clk;
+    end
+
+    task automatic finish_fail(input string why);
+        $display("[FAIL] %s: %s (after %0d bus states; test id D7=%h, D6=%h, PC=%h)",
+                 test_name, why, cycles, dut.u_register_file.o_d[7],
+                 dut.u_register_file.o_d[6], dut.u_program_counter.o_pc);
+        $fatal(1, "[FAIL] %s", test_name);
+    endtask
+
+    // Result detection: the CPU reading vector 32 (TRAP #0) or 33 (TRAP #1) from the
+    // table, i.e. a supervisor-data read at byte address $80 or $84.
+    always @(posedge clk) begin
+        r_as_prev <= !as_n;
+        if (rst_n && !as_n && !r_as_prev && rd_wr_n && fc == 3'b101) begin
+            if (w_badr == 24'h000080) begin
+                $display("[PASS] %s (%0d bus states = %0d CPU clocks)", test_name, cycles, cycles / 2);
+                $finish;
+            end
+            if (w_badr == 24'h000084) finish_fail("TRAP #1 (a check failed)");
+        end
+    end
+
+    always @(posedge clk) begin
+        if (rst_n) begin
+            cycles <= cycles + 1;
+            if (cycles >= max_cycles) finish_fail("cycle budget exhausted");
+            if (halt_n === 1'b0) finish_fail("CPU halted (double bus fault)");
+        end
+    end
+
+    always @(posedge clk) begin
+        if (trace && rst_n && dut.r_retire)
+            $display("  %0d: PC %h  IR %h", cycles, dut.u_program_counter.o_pc, dut.w_ir_opcode);
+    end
+
+    // Optional bus-arbitration noise: another master takes the bus for 40 bus states.
+    initial begin
+        br_n = 1'b1;
+        bgack_n = 1'b1;
+        @(posedge rst_n);
+        if (arb_period > 0) forever begin
+            repeat (arb_period) @(posedge clk);
+            br_n <= 1'b0;
+            do @(posedge clk); while (!(!bg_n && as_n && bus_oe_n));
+            bgack_n <= 1'b0;
+            br_n    <= 1'b1;
+            repeat (40) @(posedge clk);
+            bgack_n <= 1'b1;
+        end
+    end
+
+    initial begin
+        if (!$value$plusargs("HEX=%s", hex_file)) $fatal(1, "no +HEX=<file> given");
+        if (!$value$plusargs("TEST_NAME=%s", test_name)) test_name = hex_file;
+        if (!$value$plusargs("MAX_CYCLES=%d", max_cycles)) max_cycles = 4000000;
+        if (!$value$plusargs("WAITS=%d", waits)) waits = 0;
+        if (!$value$plusargs("ARB=%d", arb_period)) arb_period = 0;
+        trace = $test$plusargs("TRACE");
+        ipl_n = 3'b111;
+        cycles = 0;
+        r_as_prev = 1'b0;
+        rst_n = 1'b0;
+        for (int i = 0; i < MEM_WORDS; i++) mem[i] = 16'h4AFC;   // ILLEGAL
+        $readmemh(hex_file, mem);
+        repeat (4) @(posedge clk);
+        rst_n = 1'b1;
+    end
+endmodule : mot_68000_program_tb
+`default_nettype wire
