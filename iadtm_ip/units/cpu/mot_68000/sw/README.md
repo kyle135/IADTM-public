@@ -42,11 +42,14 @@ A test body in `tests/` is assembled between `include/harness_head.inc` and
   announces one. The handler then marks it taken (`CHECK_TAKEN`) and either returns
   with RTE (label 0; only for exceptions that stack the next PC) or drops the frame
   and continues at the label.
-- `LDI <value>,Dn` loads a 32-bit constant. MOVE #imm doesn't execute yet, so it uses
-  `LEA (value).L,A6` then `MOVE.L A6,Dn`.
+- `LDI <value>,Dn` loads a 32-bit constant with `LEA (value).L,A6` then
+  `MOVE.L A6,Dn` rather than MOVE #imm, so every check depends only on the
+  earliest-verified instructions.
 - Test bodies use D0-D3 and A0-A4. D4-D7 and A5-A6 belong to the harness, and every
   check macro changes the CCR, so a flag check must directly follow the instruction
-  under test.
+  under test. `NO_EXC`/`CHECK_NOT_TAKEN` check that no exception happened.
+- `SCRATCH` ($8000-$8FFF) is free RAM for tests. Tests must not read $80-$87 (the
+  TRAP #0/#1 vectors): the bench would take that read for the result.
 
 Memory in the bench is 128 KB of RAM from `$000000`, filled with `ILLEGAL` ($4AFC)
 wherever the image doesn't reach, so a runaway program traps. Anything at or above
@@ -65,6 +68,7 @@ wherever the image doesn't reach, so a runaway program traps. Anything at or abo
 | `branch.s` | All Bcc conditions taken and not taken, BRA, DBcc, JMP/JSR modes, BSR/RTS nesting |
 | `sr.s` | MOVE to CCR/SR, MOVE from SR, ANDI/ORI/EORI to SR, MOVE USP, user mode, privilege violations |
 | `exc.s` | TRAP #2-#15, TRAPV, CHK (all source forms), ILLEGAL and Line A/F, address and bus errors, trace |
+| `move_mem.s` | MOVE/MOVEA with immediate and memory operands: every mode, byte lanes and long word order, (An)+/-(An) including A7's byte step and `MOVE (An)+,(An)+`, 3-5 word instructions, memory-to-memory copies, flags, address/bus errors, illegal forms, trace |
 
 Every body runs on its own as a directed test. The functional test is all of them
 in one program run to a single pass point. It runs three times: with zero-wait
@@ -72,9 +76,10 @@ memory, with two wait clocks on every cycle (`+WAITS=2`), and with another bus
 master taking the bus every 300 bus states (`+ARB=300`).
 
 The suite only covers what the core executes today: register-direct operations,
-control flow, the SR, and exceptions. The memory-operand forms of MOVE and the ALU
-instructions don't execute yet. When they land, their tests go here, and a
-third-party 68000 functional test becomes practical.
+MOVE/MOVEA in every addressing mode, control flow, the SR, and exceptions. The
+memory-operand forms of the ALU and the other instructions don't execute yet. When
+they land, their tests go here, and a third-party 68000 functional test becomes
+practical.
 
 ## Tools
 

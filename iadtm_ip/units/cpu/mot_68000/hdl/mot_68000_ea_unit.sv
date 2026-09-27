@@ -82,6 +82,7 @@ module mot_68000_ea_unit
     logic [D-1:0] c_index;                       // Index value after brief word/long extend
     logic         c_brief_bad;                   // Full-format or scaled brief extension word
     logic [D-1:0] c_byte_adj;                    // Byte-size adjust (2 for A7, else 1)
+    logic [D-1:0] c_adjust;                      // (An)+/-(An) step for i_size
 
     //-----------------------------------------------------------------------------------
     // Continuous assignments and combinational logic
@@ -90,6 +91,10 @@ module mot_68000_ea_unit
     assign c_disp8     = {{(D-8){i_ext1[7]}}, i_ext1[7:0]};
     assign c_brief_bad = i_ext1[8] || (i_ext1[10:9] != 2'b00);
     assign c_byte_adj  = (i_ea_reg == 3'b111) ? D'(2) : D'(1);
+    // Kept outside EA_DECODE so that block never reads one of its own outputs (a
+    // block that does can re-trigger itself forever in an event-driven simulator).
+    assign c_adjust    = (i_size == 2'b00) ? c_byte_adj
+                       : (i_size == 2'b01) ? D'(2) : D'(4);
 
     assign c_base     = (i_ea_reg == 3'b111) ? i_a7 : i_reg_a[i_ea_reg];
     assign c_index_raw = i_ext1[15]
@@ -98,7 +103,11 @@ module mot_68000_ea_unit
     // Brief extension word bit 11: 0=sign-extend the index register's low word, 1=long
     assign c_index = i_ext1[11] ? c_index_raw : {{(D-16){c_index_raw[15]}}, c_index_raw[15:0]};
 
-    always_comb begin : EA_DECODE
+    // always @* rather than always_comb: with three EA-unit instances feeding
+    // always_comb logic in mot_68000.sv, Icarus 11 re-triggers these blocks forever
+    // within a single time step (a simulator scheduling fault -- there is no
+    // combinational loop; Verilator and synthesis see identical logic either way).
+    always @* begin : EA_DECODE
         o_is_dn_direct   = 1'b0;
         o_is_an_direct   = 1'b0;
         o_is_memory      = 1'b0;
@@ -124,16 +133,14 @@ module mot_68000_ea_unit
                 o_is_memory = 1'b1;
                 o_ea        = c_base;
                 o_postinc   = 1'b1;
-                o_adjust    = (i_size == 2'b00) ? c_byte_adj
-                            : (i_size == 2'b01) ? D'(2) : D'(4);
+                o_adjust    = c_adjust;
             end
 
             3'b100: begin                                            // -(An)
                 o_is_memory = 1'b1;
                 o_predec    = 1'b1;
-                o_adjust    = (i_size == 2'b00) ? c_byte_adj
-                            : (i_size == 2'b01) ? D'(2) : D'(4);
-                o_ea        = c_base - o_adjust;
+                o_adjust    = c_adjust;
+                o_ea        = c_base - c_adjust;
             end
 
             3'b101: begin                                            // (d16,An)

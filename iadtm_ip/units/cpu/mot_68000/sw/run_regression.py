@@ -83,9 +83,11 @@ def assemble(name: str, bodies: list[str]) -> Path | None:
 def simulate(name: str, hex_image: Path, plusargs: list[str], verbose: bool) -> bool:
     cmd = ["vvp", "-n", str(SIM), f"+HEX={hex_image}", f"+TEST_NAME={name}", *plusargs]
     try:
-        result = run(cmd, timeout=1800)
+        result = run(cmd, timeout=300)
     except subprocess.TimeoutExpired:
-        print(f"  [FAIL]  {name:<20s}  simulator timeout")
+        # The bench's own cycle budget ends a runaway program long before this, so a
+        # timeout means simulated time stopped advancing (a zero-delay loop).
+        print(f"  [FAIL]  {name:<20s}  simulator timeout (probably a zero-delay loop)")
         return False
     out = result.stdout + result.stderr
     verdict = [line for line in out.splitlines() if line.startswith(("[PASS]", "[FAIL]"))]

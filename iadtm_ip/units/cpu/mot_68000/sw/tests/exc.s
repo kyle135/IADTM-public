@@ -3,18 +3,6 @@
 ; Line A/F, address error (odd JMP target, odd CHK operand), bus error (data and
 ; fetch), and trace. TRAP #0/#1 are the harness's pass/fail. Test ids $08xx.
 ;---------------------------------------------------------------------------------------
-NO_EXC  macro
-        moveq   #-2,d5
-        endm
-
-CHECK_NOT_TAKEN macro
-        moveq   #-2,d6
-        cmp.l   d6,d5
-        beq.s   .ok\@
-        TEST_FAIL
-.ok\@:
-        endm
-
 exc_tests:
         TEST    $0800                   ; TRAP #2-#15: vectors 34-47, RTE to the next instruction
         rept    14

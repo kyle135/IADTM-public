@@ -16,17 +16,21 @@
 ;   A7      supervisor stack; USP starts at USER_SP
 ;
 ; Memory map: vectors $000-$3FF, exception stubs and handler $400-$FFF, test code
-; from $1000, user stack below $F000, supervisor stack below $10000. RAM is 128 KB;
+; from $1000, scratch RAM at SCRATCH ($8000-$8FFF), user stack below $F000,
+; supervisor stack below $10000. Tests must not read $80-$87 (vectors 32/33): the
+; bench reads a supervisor-data read there as TRAP #0/#1. RAM is 128 KB;
 ; anything at or above $20000 is unmapped and answers /BERR (UNMAPPED below).
 ;---------------------------------------------------------------------------------------
 
 STACK_TOP       equ     $00010000
 USER_SP         equ     $0000F000
 UNMAPPED        equ     $00100000
+SCRATCH         equ     $00008000      ; 4 KB of scratch RAM for tests
 
 ;--- macros -----------------------------------------------------------------------------
 
-; Load a 32-bit constant into a data register (MOVE #imm is not executed yet).
+; Load a 32-bit constant into a data register. LEA + MOVE.L rather than MOVE #imm,
+; so every check depends only on the earliest-verified instructions.
 ; Clobbers A6 and the CCR (MOVE sets N/Z, clears V/C; X is kept).
 LDI     macro   ; value, Dn
         lea     (\1).l,a6
@@ -105,6 +109,20 @@ CHECK_SR macro  ; value
 EXPECT_EXC macro ; vector, label
         moveq   #\1,d5
         lea     (\2).l,a5
+        endm
+
+; No exception expected from here on.
+NO_EXC  macro
+        moveq   #-2,d5
+        endm
+
+; Fail if an exception was taken since NO_EXC.
+CHECK_NOT_TAKEN macro
+        moveq   #-2,d6
+        cmp.l   d6,d5
+        beq.s   .ok\@
+        TEST_FAIL
+.ok\@:
         endm
 
 ; Fail unless the expected exception was taken.

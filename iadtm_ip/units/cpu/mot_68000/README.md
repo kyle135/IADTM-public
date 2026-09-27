@@ -53,10 +53,10 @@ injected fetch), and `hvl/mot_68000_gate7_tb.sv` does the same for integrated
 BSR/RTS/RTR/JSR/JMP and the illegal-branch fall-through. Remaining Gate 7
 follow-on work (tracked as known limitations, not blockers): the pre-commit
 extension-word count only covers the instruction forms above by name rather
-than every EA-referencing opcode generically (MOVE's memory-referencing forms,
-MOVEM, immediate ops, and the multi-cycle MULU/MULS/DIVU/DIVS still need their
-own extension-word rules added to `mot_68000_control_length_unit.sv` as they
-land). (The PC-relative addressing base (`(d16,PC)`/`(d8,PC,Xn)`) was
+than every EA-referencing opcode generically (MOVEM, immediate ops, and the
+multi-cycle MULU/MULS/DIVU/DIVS still need their own extension-word rules added to
+`mot_68000_control_length_unit.sv` as they land; MOVE/MOVEA's rule, up to four
+extension words, landed with the memory-operand slice 1 below). (The PC-relative addressing base (`(d16,PC)`/`(d8,PC,Xn)`) was
 previously off by one word from the datasheet's "address of the extension
 word" convention; it was fixed alongside the CHK memory forms -- see below.)
 
@@ -354,10 +354,48 @@ zero-count shift X rule, SR-immediate privilege, CHK's N update, and EXT.L. The
 last was a gap in the test that the mutation exposed, now fixed.
 
 The functional test is our own program for the implemented subset. A third-party
-68000 functional test can't pass until the memory-operand forms of MOVE and the ALU
-instructions execute; it is tracked for then.
+68000 functional test can't pass until the memory-operand forms of the ALU and the
+other instructions execute (MOVE's landed after Gate 10, below); it is tracked for then.
 
 Synthesis remains a future gate.
+
+After Gate 10, work began on the memory-operand forms of the Gate 4-6 instructions
+(the largest functional gap), in slices. Slice 1 covers MOVE and MOVEA with
+immediate and memory operands: every source mode and every data-alterable
+destination, byte/word/long, including memory-to-memory moves. The
+infrastructure it added is what later slices build on:
+- The fetch path now reads up to four extension words (a 68000 instruction is at
+  most five words). The length unit counts MOVE's source and destination EAs,
+  and a `#<data>` source is one word for .B/.W and two for .L.
+- New `mot_68000_operand_unit.sv` reads or writes one operand: a byte on its lane,
+  a word, or a long as two word cycles, high word first. It shares the arbiter's
+  second client port with the stack unit.
+- A second EA unit forms MOVE's destination address from the extension words that
+  follow the source's. The source EA unit now gets the real operand size, so
+  `(An)+`/`-(An)` step by 1 (2 for A7), 2 or 4, and `#<data>` is sized.
+- An execute sequencer in `mot_68000.sv` reads the source, then writes the
+  destination. The destination EA is formed after the source's `(An)+`/`-(An)`
+  update, as on the 68000, so `MOVE (A0)+,(A0)+` behaves correctly. Flags are
+  set when the write completes, and trace and interrupts wait for the sequence
+  to finish.
+- A word or long operand at an odd address raises address error before any bus
+  cycle; the status word gives read or write, and data or program space for
+  PC-relative reads. /BERR on an operand raises bus error.
+- MOVE.B from An, a PC-relative or immediate destination, and invalid EAs are
+  illegal instructions.
+
+Verified by `sw/tests/move_mem.s` (17 checks); 13 injected RTL faults are each
+caught. Two Icarus 11 scheduling faults showed up along the way, neither a real
+combinational loop (Verilator finds none):
+- The EA unit's decode block had to become `always @*` rather than `always_comb`.
+- The `(An)+`/`-(An)` arithmetic moved out of the register write-port block into
+  continuous assigns.
+
+Otherwise simulated time stopped advancing. The EA unit also no longer reads its
+own output inside that block. Still to come: the memory forms of the ALU,
+shift, bit, Scc and TAS instructions; the immediate instructions (ADDI, CMPI, …);
+MOVEM, MOVEP, PEA, LINK/UNLK; MULU/MULS/DIVU/DIVS; ADDX/SUBX/CMPM memory forms;
+and MOVE to/from SR/CCR memory forms.
 The historical milestone record remains in the revision-history table at the
 bottom of this document.
 
@@ -370,9 +408,9 @@ order they should be tackled.
 | --- | --- | --- | --- |
 | External interface | Full 68000 pin set, all driven (Gate 9): the bus engine runs S0-S7 at half-clock resolution (`i_clk` = 2x CPU clock, derived `o_clk`), `FC2-0`, `/IPL2-0`, `/VPA`, `E`, `/VMA`, `/BR`/`/BG`/`/BGACK` and `/HALT` (open drain, for the double bus fault) are live, and `o_bus_oe_n` tells the pads when to float the bus. | Only the RESET instruction's `/RESET` output is missing (the core has a reset input only); add it when RESET executes. | Met through Gate 9: every tie-off replaced by a driven signal. |
 | Architectural state | Register file (D0-D7, A0-A6 + banked USP/SSP), 32-bit PC, and SR/CCR implemented as reset-correct sub-modules; Gate 4-7 register writeback paths are active. | Reset-vector loading is done (Gate 8: SSP/PC from vectors 0/1). Wire the remaining memory write strobes through the control unit. | Registers reset per the datasheet (SSP and PC loaded from the vector table; S=1, T=0, I=7); user/supervisor A7 banking works. |
-| Fetch/decode | Instruction register plus a decoder resolving the entire opcode map (every line decoded to a named instruction or flagged illegal, confirmed by an exhaustive 65,536-opcode sweep). `mot_68000_fetch_controller.sv` is now the top level's only fetch path: a pre-commit peek decode drives the extension-word count for Bcc/DBcc/JMP/JSR/LEA/static-bit-ops, and commit (opcode+extensions+length+next PC) plus one-cycle-later retirement replace the old injected-fetch two-pulse convention. | Extend `mot_68000_control_length_unit.sv`'s extension-word rules to the remaining EA-referencing instruction forms (MOVE memory operands, MOVEM, immediate ops other than ANDI/ORI/EORI to SR, MULU/MULS/DIVU/DIVS) as they land. (CHK and the SR-immediate ops are covered; the PC-relative EA base is fixed.) | Decoder resolves operation, size, and addressing fields for the full opcode map; extension words and PC progression are bus-backed and verified for every implemented instruction. |
+| Fetch/decode | Instruction register plus a decoder resolving the entire opcode map (every line decoded to a named instruction or flagged illegal, confirmed by an exhaustive 65,536-opcode sweep). `mot_68000_fetch_controller.sv` is now the top level's only fetch path: a pre-commit peek decode drives the extension-word count for Bcc/DBcc/JMP/JSR/LEA/static-bit-ops, and commit (opcode+extensions+length+next PC) plus one-cycle-later retirement replace the old injected-fetch two-pulse convention. | Extend `mot_68000_control_length_unit.sv`'s extension-word rules to the remaining EA-referencing instruction forms (MOVEM, immediate ops other than ANDI/ORI/EORI to SR, the ALU memory forms, MULU/MULS/DIVU/DIVS) as they land. (MOVE/MOVEA with up to four extension words, CHK and the SR-immediate ops are covered; the PC-relative EA base is fixed.) | Decoder resolves operation, size, and addressing fields for the full opcode map; extension words and PC progression are bus-backed and verified for every implemented instruction. |
 | Addressing modes | Gate 3 complete: `mot_68000_ea_unit.sv` computes the effective address (or register-direct/immediate classification) for all 14 modes from already-fetched extension words; the fetch sequencer that supplies those words and applies the pre-dec/post-inc adjustment remains future work for the bus/control layer. | Wire real extension words and register-write strobes in from the control unit/fetch sequencer once they exist. | Directed tests cover each mode's effective address, size behaviour, and extension-word handling. |
-| ISA coverage | `mot_68000_movem_unit.sv`/`mot_68000_move_unit.sv` (Gate 4), `mot_68000_alu.sv` (Gate 5), `mot_68000_shift_unit.sv`/`mot_68000_bit_unit.sv` (Gate 6), and `mot_68000_condition_unit.sv` (Gate 7) implement leaf datapaths for MOVEM ordering, MOVE/SWAP flags, ADD/SUB/CMP/ADDX/SUBX/AND/OR/EOR/NOT/NEG/NEGX/CLR/TST, ASx/LSx/ROx/ROXx, BTST/BCHG/BCLR/BSET/TAS, and all 16 condition codes. Gate 4 now executes every register-only data-movement form (MOVEQ, SWAP, register-direct MOVE/MOVEA, all three EXG forms, and the Dn-direct MOVE SR/MOVE to CCR/MOVE to SR plus MOVE USP) plus memory-address-only LEA forms through the top-level register-file, USP, EA and SR/CCR write paths, and Gate 5 executes the register-direct ALU forms (ADD/SUB/AND/OR/CMP `<ea>,Dn`, EOR `Dn,<ea>`, NOT/NEG/NEGX/CLR/TST Dn, ADDQ/SUBQ on Dn or An, ADDA/SUBA/CMPA, ADDX/SUBX `Dy,Dx`, and EXT), and Gate 6 executes the register-direct shifts/rotates, dynamic `Dn,Dn` bit ops, `Scc Dn` and `TAS Dn`; all other decoded instructions remain inert. | Add the memory-referencing MOVE/MOVEA, ALU, shift, bit, Scc and TAS forms, the static bit-number BTST/BCHG/BCLR/BSET, the multi-cycle MULU/MULS/DIVU/DIVS, and the remaining movement and program-control sequencers. | Per-gate directed tests pass; a 68000 functional test program runs clean. |
+| ISA coverage | `mot_68000_movem_unit.sv`/`mot_68000_move_unit.sv` (Gate 4), `mot_68000_alu.sv` (Gate 5), `mot_68000_shift_unit.sv`/`mot_68000_bit_unit.sv` (Gate 6), and `mot_68000_condition_unit.sv` (Gate 7) implement leaf datapaths for MOVEM ordering, MOVE/SWAP flags, ADD/SUB/CMP/ADDX/SUBX/AND/OR/EOR/NOT/NEG/NEGX/CLR/TST, ASx/LSx/ROx/ROXx, BTST/BCHG/BCLR/BSET/TAS, and all 16 condition codes. Gate 4 now executes every register-only data-movement form (MOVEQ, SWAP, register-direct MOVE/MOVEA, all three EXG forms, and the Dn-direct MOVE SR/MOVE to CCR/MOVE to SR plus MOVE USP) plus memory-address-only LEA forms through the top-level register-file, USP, EA and SR/CCR write paths, and Gate 5 executes the register-direct ALU forms (ADD/SUB/AND/OR/CMP `<ea>,Dn`, EOR `Dn,<ea>`, NOT/NEG/NEGX/CLR/TST Dn, ADDQ/SUBQ on Dn or An, ADDA/SUBA/CMPA, ADDX/SUBX `Dy,Dx`, and EXT), and Gate 6 executes the register-direct shifts/rotates, dynamic `Dn,Dn` bit ops, `Scc Dn` and `TAS Dn`; all other decoded instructions remain inert. | MOVE/MOVEA now execute every source and destination mode, including immediate and memory operands (memory-operand slice 1). Add the memory-referencing ALU, shift, bit, Scc and TAS forms, the immediate instructions, the multi-cycle MULU/MULS/DIVU/DIVS, MOVEM/MOVEP/PEA/LINK/UNLK, and the remaining program-control sequencers. | Per-gate directed tests pass; a 68000 functional test program runs clean. |
 | Exceptions / interrupts | Gate 8 complete. `mot_68000_stack_unit.sv` sequences reset (SSP/PC from vectors 0/1), short-frame entry (SR, PC), the 14-byte long frame for bus/address error (status, access address, IR, SR, PC), and interrupt entry with an IACK cycle (vector from `/DTACK` data, autovector on `/VPA`, spurious on `/BERR`); RTE reuses the `OP_RTR` pull. Traps: illegal/Line A/Line F (4/10/11), privilege (8, including RTE and ANDI/ORI/EORI to SR), TRAP #n (32+n), TRAPV (7), CHK with every source form (6), odd JMP/JSR target or CHK operand address (3), fetch/stack bus error (2), trace (9). A bus error during group-0 stacking or the reset load is a double bus fault (halt, Gate 9). Interrupts: 7 levels with per-level masking, the autovector IACK E-synchronised, level 7 edge-triggered and non-maskable, trace ahead of interrupt at a boundary. | Address error on odd branch targets and pulled return PCs; zero divide once DIVU/DIVS exist; tracing trap instructions; address error from an odd SSP while stacking; multi-cause priority and exact stacked-PC fidelity (Gate 15). | Met: directed tests verify stack frames (short and long), vector fetch, IACK vector/autovector/spurious, and interrupt masking per level. |
 | Bus fidelity | Gate 9 complete. `mot_68000_bus_cycle_unit.sv`: S0-S7 read/write cycles, whole-clock wait states, `/UDS`/`/LDS` byte lanes, `/BERR` termination, `/BERR`+`/HALT` rerun, `/HALT` between cycles, M6800 cycles with `/VMA` synchronised to `E` (9-18 clocks). `mot_68000_bus_grant.sv`: three-wire arbitration with bus release after our cycle. Double-bus-fault halt at the top level. Inputs are sampled directly (synchronous bus logic assumed). | Confirm the `/VMA`-to-`E` alignment rule, `/BG` negation timing and E's reset phase against the MC68000 user's manual; `/BERR` during an M6800 wait; TAS read-modify-write cycles once memory TAS exists; floating the address bus between cycles; synchronizers for asynchronous sources (board wrapper). | Met: state-by-state traces for read, write, wait states, byte lanes, `/BERR`, rerun, IACK, M6800 and arbitration match the datasheet state tables (`mot_68000_bus_cycle_tb.sv`, `mot_68000_bus_grant_tb.sv`), and the whole CPU runs correctly under arbitration, `/HALT` and rerun (`mot_68000_bus_tb.sv`). |
 | Verification | Gate 10 complete. `make regression` runs every Icarus bench, the EA bench, the `sw/` software regression and Verilator in one target. `sw/` assembles self-checking 68000 programs with vasm and runs them on `hvl/mot_68000_program_tb.sv` (pass/fail read from the trap vector fetched): 8 directed tests plus a functional test (all of them in one program) run with zero waits, wait states, and bus-arbitration noise. | Add memory-operand tests as those forms land, then adopt a third-party 68000 functional test; golden-reference vectors are Gate 17. | Met: one `make` target runs the full suite green; it gates every later change. |
@@ -938,7 +976,8 @@ functional test is all of them in one program to a single pass point, run with
 zero-wait memory, two wait clocks per cycle, and another bus master taking the bus
 every 300 states. Nine injected RTL faults are each caught. The functional test is
 our own program for the implemented subset; a third-party 68000 functional test
-waits for the memory-operand forms of MOVE and the ALU instructions.
+waits for the memory-operand forms of the ALU and the other instructions (MOVE's
+landed after Gate 10).
 
 Define Gate 11 as the synthesis-closure gate: zero-warning Verilator lint, a
 filelist under `inc/`, and mapped synthesis with timing met at the target CPU
@@ -1087,6 +1126,7 @@ after `git commit`.
 
 | Rev | Date | Commit | Summary | Resolved Issues |
 | --- | ---- | ------ | ------- | --------------- |
+| 1.8 | 2026-09-27 | _pending_ | **Memory operands, slice 1: MOVE/MOVEA with immediate and memory operands.** Fetch reads up to four extension words (`mot_68000_fetch_sequencer.sv` rewritten with an indexed extension loop; `mot_68000_instruction_prefix.sv` carries ext3/ext4; `mot_68000_control_length_unit.sv` sums MOVE's source and destination EA extension words, and a `#<data>` source is size-dependent). New `mot_68000_operand_unit.sv` (byte-lane, word, and two-cycle long operand reads and writes), sharing the arbiter's data port with the stack unit. Second EA unit for MOVE's destination. Top-level execute sequencer: source read, then destination write, with the 68000's `(An)+`/`-(An)` ordering, flags on write completion, and trace/interrupts after the sequence. Operand address error (odd word/long, before any cycle) and bus error. MOVE.B An / PC-relative or immediate destinations are illegal. New `sw/tests/move_mem.s` (17 checks); 13 RTL mutations each caught. Icarus 11 scheduling workarounds: EA decode block is `always @*`, `(An)+/-(An)` arithmetic lives in continuous assigns. Full `make regression` passes. | _none_ |
 | 1.7 | 2026-09-26 | `6771e254` | **Gate 10 complete: verification baseline.** `make regression` runs the full suite (Icarus benches, EA bench, software regression, Verilator) in one target. New `sw/` flow: vasm 2.0f checked in as `sw/bin/vasmm68k_mot` with `sw/bin/VASM_LICENSE.txt` (its licence covers only redistributing the unmodified source archive non-commercially; `make -C sw tools` rebuilds it from source), `include/harness_head.inc`/`harness_tail.inc` (vector table, check macros, expected-exception handler), `mkhex.py`, `run_regression.py`, and eight self-checking test bodies covering the implemented ISA. The functional test runs them all in one program with zero waits, wait states and arbitration noise. New generic `hvl/mot_68000_program_tb.sv` reads pass/fail from the TRAP #0/#1 vector fetch. Nine RTL faults injected, each caught (one exposed an EXT.L test gap, fixed). | _none_ |
 | 1.6 | 2026-09-26 | `49bd1d1a` | **Gate 9 complete: bus fidelity.** Half-clock bus model (`i_clk` = 2x CPU clock; new `o_clk` and `o_bus_oe_n` ports). `mot_68000_bus_cycle_unit.sv` rewritten as an S0-S7 state machine: wait states, byte lanes, `/BERR`, `/BERR`+`/HALT` rerun, `/HALT` between cycles, M6800 cycles with `/VMA` synchronised to `E` (IACK autovector included). New `mot_68000_bus_grant.sv` (`/BR`/`/BG`/`/BGACK`). Double bus fault (bus error during group-0 stacking or the reset load) halts with `/HALT` driven low. `/HALT` needs a pull-up (benches now `tri1`). Rewritten `mot_68000_bus_cycle_tb.sv` (state traces) and `mot_68000_bus_arbiter_tb.sv` stimulus; new `mot_68000_bus_grant_tb.sv` and `mot_68000_bus_tb.sv` (system: arbitration, `/HALT`, rerun, M6800 operand, double bus fault); 22 RTL mutations each caught. Full regression (`iverilog_gate7_unit_all`, `iverilog_ea_all`, Verilator) passes. | _none_ |
 | 1.5 | 2026-09-26 | `c4f80370` | **ANDI/ORI/EORI to SR; CHK immediate and memory forms; PC-relative EA base fix.** The three SR-immediate ops execute in supervisor mode and raise privilege violation (vector 8, own address stacked) in user mode; `mot_68000_control_length_unit.sv` gives them one extension word. CHK gains `#<data>` (one word) and every memory source mode through a new `mot_68000_stack_unit.sv` `OP_READ` (one operand word, data space or program space for PC-relative, `(An)+`/`-(An)` update by 2 at retire). The bounds check runs on read completion, and a trap starts there. An odd operand address is an address error with no read, and `/BERR` on the read is a bus error. `w_boundary` now excludes any cycle that starts a stack op. Fixed the EA unit's PC-relative base (it was one word past the extension word; no existing test used it). New `hvl/mot_68000_operand_tb.sv` (`iverilog_operand_all`, in `iverilog_gate7_unit_all`), plus new length and stack unit cases; 17 RTL mutations each caught. Full regression (`iverilog_gate7_unit_all`, `iverilog_ea_all`, Verilator) passes. | _none_ |

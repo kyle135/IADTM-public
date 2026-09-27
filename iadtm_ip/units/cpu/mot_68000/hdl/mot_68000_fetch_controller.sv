@@ -36,12 +36,14 @@ module mot_68000_fetch_controller
     output wire [15:0] o_opcode,
     output wire [15:0] o_ext1,
     output wire [15:0] o_ext2,
+    output wire [15:0] o_ext3,
+    output wire [15:0] o_ext4,
     output wire [2:0]  o_instruction_words,
     output wire [31:0] o_next_pc,
     output wire        o_length_illegal
 );
 
-    wire [1:0] w_ext_words;
+    wire [2:0] w_ext_words;
     wire [2:0] w_length_words;
     wire       w_length_illegal;
     wire       w_fetch_valid;
@@ -49,6 +51,8 @@ module mot_68000_fetch_controller
     wire [15:0] w_fetch_opcode;
     wire [15:0] w_fetch_ext1;
     wire [15:0] w_fetch_ext2;
+    wire [15:0] w_fetch_ext3;
+    wire [15:0] w_fetch_ext4;
     wire [2:0]  w_fetch_instruction_words;
     wire [31:0] w_fetch_next_pc;
 
@@ -77,6 +81,11 @@ module mot_68000_fetch_controller
     wire       w_peek_is_ori_sr;
     wire       w_peek_is_andi_sr;
     wire       w_peek_is_eori_sr;
+    wire       w_peek_is_move;
+    wire       w_peek_is_movea;
+    wire [1:0] w_peek_move_size;
+    wire [2:0] w_peek_move_dst_mode;
+    wire [2:0] w_peek_move_dst_reg;
 
     mot_68000_decoder u_peek_decoder (
         .i_opcode      ( w_fetch_opcode      ),
@@ -97,7 +106,12 @@ module mot_68000_fetch_controller
         .o_is_chk      ( w_peek_is_chk       ),
         .o_is_ori_sr   ( w_peek_is_ori_sr    ),
         .o_is_andi_sr  ( w_peek_is_andi_sr   ),
-        .o_is_eori_sr  ( w_peek_is_eori_sr   )
+        .o_is_eori_sr  ( w_peek_is_eori_sr   ),
+        .o_is_move        ( w_peek_is_move       ),
+        .o_is_movea       ( w_peek_is_movea      ),
+        .o_move_size      ( w_peek_move_size     ),
+        .o_move_dest_mode ( w_peek_move_dst_mode ),
+        .o_move_dest_reg  ( w_peek_move_dst_reg  )
     );
 
     // The static (non-dynamic) bit-number form of BTST/BCHG/BCLR/BSET reads its bit
@@ -141,6 +155,10 @@ module mot_68000_fetch_controller
         .i_is_static_bitop   ( w_peek_is_static_bitop ),
         .i_is_chk            ( w_peek_is_chk         ),
         .i_is_imm_sr         ( w_peek_is_ori_sr || w_peek_is_andi_sr || w_peek_is_eori_sr ),
+        .i_is_move           ( w_peek_is_move || w_peek_is_movea ),
+        .i_move_size         ( w_peek_move_size      ),
+        .i_move_dst_mode     ( w_peek_move_dst_mode  ),
+        .i_move_dst_reg      ( w_peek_move_dst_reg   ),
         .i_branch_illegal    ( w_peek_branch_illegal ),
         .i_ea_ext_words      ( w_peek_ea_ext_words   ),
         .o_ext_words         ( w_ext_words           ),
@@ -167,6 +185,8 @@ module mot_68000_fetch_controller
         .o_opcode            ( w_fetch_opcode      ),
         .o_ext1              ( w_fetch_ext1        ),
         .o_ext2              ( w_fetch_ext2        ),
+        .o_ext3              ( w_fetch_ext3        ),
+        .o_ext4              ( w_fetch_ext4        ),
         .o_instruction_words ( w_fetch_instruction_words ),
         .o_next_pc           ( w_fetch_next_pc     )
     );
@@ -180,6 +200,8 @@ module mot_68000_fetch_controller
         .i_opcode            ( w_fetch_opcode            ),
         .i_ext1              ( w_fetch_ext1              ),
         .i_ext2              ( w_fetch_ext2              ),
+        .i_ext3              ( w_fetch_ext3              ),
+        .i_ext4              ( w_fetch_ext4              ),
         .i_instruction_words ( w_fetch_instruction_words ),
         .i_next_pc           ( w_fetch_next_pc           ),
         .o_valid             ( o_valid                   ),
@@ -187,6 +209,8 @@ module mot_68000_fetch_controller
         .o_opcode            ( o_opcode                  ),
         .o_ext1              ( o_ext1                    ),
         .o_ext2              ( o_ext2                    ),
+        .o_ext3              ( o_ext3                    ),
+        .o_ext4              ( o_ext4                    ),
         .o_instruction_words ( o_instruction_words       ),
         .o_next_pc           ( o_next_pc                 )
     );

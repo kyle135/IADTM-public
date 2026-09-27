@@ -16,8 +16,10 @@
 //      condition code, ...) and must not be read as an EA. The static (non-dynamic)
 //      bit-number form of BTST/BCHG/BCLR/BSET needs one more word that has nothing to
 //      do with the EA (its destination is always Dn, needing none itself). ANDI/ORI/
-//      EORI to SR carry their 16-bit immediate in one extension word. Anything
-//      not covered by one of these cases takes no extension words.
+//      EORI to SR carry their 16-bit immediate in one extension word. MOVE/MOVEA
+//      have two EAs: the source's extension words (a #<data> source is one word for
+//      .B/.W and two for .L) followed by the destination's, up to four in all.
+//      Anything not covered by one of these cases takes no extension words.
 //
 //  Date:        2026-09-03
 //---------------------------------------------------------------------------------------
@@ -35,29 +37,50 @@ module mot_68000_control_length_unit
     input  wire        i_is_static_bitop,
     input  wire        i_is_chk,
     input  wire        i_is_imm_sr,           // ANDI/ORI/EORI #data,SR
+    input  wire        i_is_move,             // MOVE or MOVEA
+    input  wire [1:0]  i_move_size,           // 00=byte, 01=word, 10=long
+    input  wire [2:0]  i_move_dst_mode,       // MOVE destination EA mode (opcode[8:6])
+    input  wire [2:0]  i_move_dst_reg,        // MOVE destination EA register (opcode[11:9])
     input  wire        i_branch_illegal,
     input  wire [1:0]  i_ea_ext_words,
-    output logic [1:0] o_ext_words,
+    output logic [2:0] o_ext_words,
     output logic [2:0] o_instruction_words,
     output logic        o_illegal
 );
 
+    // Extension words an EA takes: (d16,An)/(d8,An,Xn)/(xxx).W/(d16,PC)/(d8,PC,Xn)
+    // one, (xxx).L two, #<data> one (.B/.W) or two (.L), everything else none.
+    function automatic logic [2:0] ea_ext(input logic [2:0] mode, input logic [2:0] reg_f,
+                                          input logic [1:0] size);
+        if (mode == 3'b101 || mode == 3'b110) return 3'd1;
+        if (mode != 3'b111)                   return 3'd0;
+        case (reg_f)
+            3'b000, 3'b010, 3'b011: return 3'd1;
+            3'b001:                 return 3'd2;
+            3'b100:                 return (size == 2'b10) ? 3'd2 : 3'd1;
+            default:                return 3'd0;
+        endcase
+    endfunction
+
     always_comb begin
-        o_ext_words = 2'd0;
+        o_ext_words = 3'd0;
         o_illegal = i_branch_illegal;
         if (i_is_dbcc) begin
-            o_ext_words = 2'd1;
+            o_ext_words = 3'd1;
         end else if (i_is_bra || i_is_bsr || i_is_bcc) begin
-            o_ext_words = (i_opcode[7:0] == 8'h00) ? 2'd1 : 2'd0;
+            o_ext_words = (i_opcode[7:0] == 8'h00) ? 3'd1 : 3'd0;
+        end else if (i_is_move) begin
+            o_ext_words = ea_ext(i_opcode[5:3], i_opcode[2:0], i_move_size) +
+                          ea_ext(i_move_dst_mode, i_move_dst_reg, i_move_size);
         end else if (i_is_jmp || i_is_jsr || i_is_lea) begin
-            o_ext_words = i_ea_ext_words;
+            o_ext_words = {1'b0, i_ea_ext_words};
             if (i_is_jmp || i_is_jsr) o_illegal = (i_ea_ext_words == 2'd3);
         end else if (i_is_chk) begin
-            o_ext_words = (i_opcode[5:0] == 6'b111_100) ? 2'd1 : i_ea_ext_words;
+            o_ext_words = (i_opcode[5:0] == 6'b111_100) ? 3'd1 : {1'b0, i_ea_ext_words};
         end else if (i_is_static_bitop || i_is_imm_sr) begin
-            o_ext_words = 2'd1;
+            o_ext_words = 3'd1;
         end
-        o_instruction_words = o_illegal ? 3'd0 : {1'b0, o_ext_words} + 3'd1;
+        o_instruction_words = o_illegal ? 3'd0 : o_ext_words + 3'd1;
     end
 endmodule : mot_68000_control_length_unit
 `default_nettype wire

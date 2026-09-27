@@ -103,6 +103,53 @@ module mot_68000
     logic [15:0] w_fc_opcode;
     logic [15:0] w_fc_ext1;
     logic [15:0] w_fc_ext2;
+    logic [15:0] w_fc_ext3;
+    logic [15:0] w_fc_ext4;
+    // MOVE/MOVEA memory and immediate forms: operand unit, destination EA, sequencer
+    logic        w_mv;                          // MOVE or MOVEA
+    logic        w_mv_dst_reg;                  // Destination is Dn (MOVE) or An (MOVEA)
+    logic        w_mv_illegal;                  // Source or destination EA not allowed
+    logic        w_mv_ok;                       // Legal MOVE/MOVEA
+    logic        w_mv_seq;                      // Needs bus cycles (a memory operand)
+    logic [31:0] w_mv_imm;                      // #<data> source, sized
+    logic [31:0] w_mv_src_now;                  // Register or immediate source value
+    logic [31:0] w_mv_value;                    // The value being moved, whatever its source
+    logic        w_mv_src_misaligned;           // Word/long source at an odd address
+    logic        w_mv_dst_misaligned;           // Word/long destination at an odd address
+    typedef enum logic [1:0] {X_IDLE, X_SRC, X_DST} xs_t;
+    xs_t         r_xs;                          // Execute sequencer: reading source / writing destination
+    logic [31:0] r_xdata;                       // Value being written
+    logic        r_xs_trace;                    // The sequenced instruction began with T=1
+    logic        w_xs_start;                    // Retire of a sequenced MOVE
+    logic        w_xs_rd_start;                 // Start the source read
+    logic        w_xs_wr_start;                 // Start the destination write
+    logic        w_xs_rd_done;                  // Source read completed
+    logic        w_xs_wr_done;                  // Destination write completed
+    logic        w_xs_done;                     // Sequenced instruction finished
+    logic        w_opaddr_err;                  // Operand address error (odd word/long)
+    logic        w_opaddr_rd;                   // ...on the source read (else the write)
+    logic [31:0] w_opaddr_adr;                  // ...its address
+    logic        w_opu_bus_req, w_opu_bus_wr, w_opu_bus_byte, w_opu_bus_program;
+    logic [23:0] w_opu_bus_adr;
+    logic [15:0] w_opu_bus_wdat;
+    logic        w_opu_busy, w_opu_done, w_opu_err;
+    logic [31:0] w_opu_rdat;
+    logic        w_data_req;                    // Stack or operand unit bus request
+    logic        w_data_wr;
+    logic [23:0] w_data_adr;
+    logic [15:0] w_data_wdat;
+    logic [ 2:0] w_data_fc;
+    logic        w_data_byte;
+    logic [15:0] w_dst_ext1, w_dst_ext2;        // Destination EA's extension words
+    logic        w_dst_ea_is_memory;
+    logic [31:0] w_dst_ea_adr;
+    logic        w_dst_ea_predec, w_dst_ea_postinc;
+    logic [31:0] w_dst_ea_adjust;
+    logic        w_dst_ea_illegal;
+    logic [31:0] w_src_an_next;                 // Source An after its (An)+/-(An) step
+    logic [31:0] w_dst_an_next;                 // Destination An after its step
+    logic        w_src_an_step;                 // Apply w_src_an_next this cycle
+    logic        w_dst_an_step;                 // Apply w_dst_an_next this cycle
     logic [ 2:0] w_fc_instruction_words;
     logic [31:0] w_fc_next_pc;
     logic        w_fc_length_illegal;
@@ -519,9 +566,13 @@ module mot_68000
     // trace armed and no interrupt request present, timing is unchanged.
     // A stack op whose completion starts another one (CHK trapping on the operand it
     // just read) is not a boundary either; the exception entry that follows ends it.
-    assign w_boundary       = (r_retire || w_stack_done) && !w_stack_start;
-    assign w_trace_arm_now  = (r_retire && !w_stack_start) ? w_sr_t
-                            : (w_stack_done && !w_stack_start) ? r_stack_trace : 1'b0;
+    // A sequenced instruction (MOVE with a memory operand) ends when its last bus
+    // transfer does (w_xs_done), not at retire.
+    assign w_boundary       = ((r_retire && !w_xs_start) || w_stack_done || w_xs_done) &&
+                              !w_stack_start;
+    assign w_trace_arm_now  = (r_retire && !w_stack_start && !w_xs_start) ? w_sr_t
+                            : (w_stack_done && !w_stack_start) ? r_stack_trace
+                            : w_xs_done                        ? r_xs_trace : 1'b0;
     assign w_boundary_defer = w_trace_arm_now || w_int_request;
     assign w_take_trace     = r_boundary_hold && r_trace_armed;
     assign w_take_int       = r_boundary_hold && !r_trace_armed && w_int_pending;
@@ -714,13 +765,98 @@ module mot_68000
     assign w_exec_tst_d  = r_retire && w_dec_is_tst &&
                            (w_dec_ea_mode == 3'b000);
 
-    // Register-direct MOVE/MOVEA: both source and destination EA modes are register-direct.
-    // Source EA: i_ea_mode must be 000 (Dn) or 001 (An)
-    // Destination EA: i_move_dest_mode must be 000 (Dn) or 001 (An)
-    assign w_exec_move_reg   = r_retire && w_dec_is_move &&
-                                (w_dec_ea_mode <= 3'b001) && (w_dec_move_dest_mode <= 3'b001);
-    assign w_exec_movea_reg  = r_retire && w_dec_is_movea &&
-                                (w_dec_ea_mode <= 3'b001) && (w_dec_move_dest_mode <= 3'b001);
+    // MOVE/MOVEA. The source is any EA (Dn, An, #<data>, or memory); the destination
+    // is Dn, An (MOVEA), or a data-alterable memory EA. MOVE.B from An, a PC-relative
+    // or immediate destination, and invalid EAs are illegal instructions. With no
+    // memory operand the move completes at retire; otherwise the execute sequencer
+    // (EXECUTE_SEQUENCER below) reads the source and/or writes the destination
+    // through the operand unit, and the register write-back happens when the source
+    // read completes.
+    assign w_mv           = w_dec_is_move || w_dec_is_movea;
+    assign w_mv_dst_reg   = w_dec_is_movea || (w_dec_move_dest_mode == 3'b000);
+    assign w_mv_illegal   = w_mv && (w_ea_illegal ||
+                                     ((w_dec_move_size == 2'b00) && w_ea_is_an_direct) ||
+                                     (!w_mv_dst_reg &&
+                                      (w_dst_ea_illegal || !w_dst_ea_is_memory ||
+                                       ((w_dec_move_dest_mode == 3'b111) &&
+                                        (w_dec_move_dest_reg[2:1] == 2'b01)))));
+    assign w_mv_ok        = w_mv && !w_mv_illegal;
+    assign w_mv_seq       = w_mv_ok && (w_ea_is_memory || !w_mv_dst_reg);
+    assign w_mv_imm       = (w_dec_move_size == 2'b00) ? {24'd0, w_fc_ext1[7:0]}
+                          : (w_dec_move_size == 2'b01) ? {16'd0, w_fc_ext1}
+                                                       : {w_fc_ext1, w_fc_ext2};
+    assign w_mv_src_now   = w_ea_is_dn_direct ? w_sel_d_ea
+                          : w_ea_is_an_direct ? w_sel_a_ea : w_mv_imm;
+    assign w_mv_value     = (r_xs == X_SRC) ? w_opu_rdat
+                          : (r_xs == X_DST) ? r_xdata : w_mv_src_now;
+    assign w_exec_move_reg   = (r_retire && w_mv_ok && !w_mv_seq && w_dec_is_move) ||
+                               (w_xs_rd_done && w_mv_dst_reg && w_dec_is_move);
+    assign w_exec_movea_reg  = (r_retire && w_mv_ok && !w_mv_seq && w_dec_is_movea) ||
+                               (w_xs_rd_done && w_dec_is_movea);
+
+    // Execute sequencer. Retire starts either the source read (memory source) or,
+    // for a register/immediate source, the destination write. When the read
+    // completes, a register destination is written back and the instruction ends;
+    // a memory destination's EA is formed then -- after the source's (An)+/-(An)
+    // update, as on the 68000 -- and its write started. A word or long operand at an
+    // odd address is an address error instead of a bus cycle; /BERR on either
+    // transfer is a bus error (via w_opu_err).
+    assign w_mv_src_misaligned = (w_dec_move_size != 2'b00) && w_ea_adr[0];
+    assign w_mv_dst_misaligned = (w_dec_move_size != 2'b00) && w_dst_ea_adr[0];
+    assign w_xs_start     = r_retire && w_mv_seq;
+    assign w_xs_rd_done   = (r_xs == X_SRC) && w_opu_done;
+    assign w_xs_wr_done   = (r_xs == X_DST) && w_opu_done;
+    assign w_xs_rd_start  = w_xs_start && w_ea_is_memory && !w_mv_src_misaligned;
+    assign w_xs_wr_start  = ((w_xs_start && !w_ea_is_memory) || (w_xs_rd_done && !w_mv_dst_reg)) &&
+                            !w_mv_dst_misaligned;
+    assign w_xs_done      = (w_xs_rd_done && w_mv_dst_reg) || w_xs_wr_done;
+    assign w_opaddr_err   = (w_xs_start && w_ea_is_memory && w_mv_src_misaligned) ||
+                            (((w_xs_start && !w_ea_is_memory) || (w_xs_rd_done && !w_mv_dst_reg)) &&
+                             w_mv_dst_misaligned);
+    assign w_opaddr_rd    = w_xs_start && w_ea_is_memory;
+    assign w_opaddr_adr   = w_opaddr_rd ? w_ea_adr : w_dst_ea_adr;
+
+    always_ff @(posedge i_clk or negedge i_rst_n) begin : EXECUTE_SEQUENCER
+        if (!i_rst_n) begin
+            r_xs       <= X_IDLE;
+            r_xdata    <= 32'd0;
+            r_xs_trace <= 1'b0;
+        end else begin
+            if (w_xs_start) r_xs_trace <= w_sr_t;
+            if (w_xs_wr_start) r_xdata <= w_mv_value;
+            case (r_xs)
+                X_IDLE: if (w_xs_rd_start)      r_xs <= X_SRC;
+                        else if (w_xs_wr_start) r_xs <= X_DST;
+                X_SRC:  if (w_opu_err)          r_xs <= X_IDLE;
+                        else if (w_opu_done)    r_xs <= w_xs_wr_start ? X_DST : X_IDLE;
+                X_DST:  if (w_opu_err || w_opu_done) r_xs <= X_IDLE;
+                default: r_xs <= X_IDLE;
+            endcase
+        end
+    end : EXECUTE_SEQUENCER
+
+    // The stack unit and the operand unit share the arbiter's second client port;
+    // they never run at the same time.
+    assign w_data_req  = w_stack_req || w_opu_bus_req;
+    assign w_data_wr   = w_opu_bus_req ? w_opu_bus_wr   : w_stack_wr;
+    assign w_data_adr  = w_opu_bus_req ? w_opu_bus_adr  : w_stack_adr;
+    assign w_data_wdat = w_opu_bus_req ? w_opu_bus_wdat : w_stack_wdat;
+    assign w_data_fc   = w_opu_bus_req ? {w_sr_s, w_opu_bus_program ? 2'b10 : 2'b01} : w_stack_fc;
+    assign w_data_byte = w_opu_bus_req && w_opu_bus_byte;
+
+    // (An)+/-(An) register updates: the source's when its read starts (MOVE) or at
+    // retire (CHK), the destination's when its write starts. An moves by the operand
+    // size (the EA unit's adjust: 1, or 2 for a byte on A7; 2; 4).
+    assign w_src_an_next = w_ea_predec ? w_ea_adr : w_ea_adr + w_ea_adjust;
+    assign w_dst_an_next = w_dst_ea_predec ? w_dst_ea_adr : w_dst_ea_adr + w_dst_ea_adjust;
+    assign w_src_an_step = (w_exec_chk_mem || w_xs_rd_start) && (w_ea_predec || w_ea_postinc);
+    assign w_dst_an_step = w_xs_wr_start && (w_dst_ea_predec || w_dst_ea_postinc);
+
+    // The destination EA's extension words follow the source EA's.
+    assign w_dst_ext1 = (w_ea_num_ext_words == 2'd0) ? w_fc_ext1
+                      : (w_ea_num_ext_words == 2'd1) ? w_fc_ext2 : w_fc_ext3;
+    assign w_dst_ext2 = (w_ea_num_ext_words == 2'd0) ? w_fc_ext2
+                      : (w_ea_num_ext_words == 2'd1) ? w_fc_ext3 : w_fc_ext4;
 
     // EXG is always register-direct, so every form retires at the fetch boundary.
     assign w_exec_exg = r_retire &&
@@ -762,8 +898,8 @@ module mot_68000
         w_move_data = w_moveq_value;
         if (w_dec_is_swap) begin
             w_move_data = w_sel_d_ea;
-        end else if (w_exec_move_reg || w_exec_movea_reg) begin
-            w_move_data = (w_dec_ea_mode == 3'b000) ? w_sel_d_ea : w_sel_a_ea;
+        end else if (w_exec_move_reg || w_exec_movea_reg || w_xs_wr_done) begin
+            w_move_data = w_mv_value;
         end
     end : MOVE_DATA_MUX
 
@@ -897,11 +1033,17 @@ module mot_68000
             w_rf_wr_a7 = 1'b1;
             w_rf_wdat = w_stack_sp;
         end
-        else if (w_exec_chk_mem && (w_ea_predec || w_ea_postinc)) begin
-            // CHK -(An)/(An)+: word-sized, so An moves by 2 (A7 included).
-            w_rf_wdat = w_ea_predec ? w_ea_adr : w_ea_adr + 32'd2;
+        else if (w_src_an_step) begin
+            // Source (An)+/-(An) (CHK, MOVE)
+            w_rf_wdat = w_src_an_next;
             if (w_dec_ea_reg == 3'b111) w_rf_wr_a7 = 1'b1;
             else                        w_rf_wr_a  = 7'b000_0001 << w_dec_ea_reg;
+        end
+        else if (w_dst_an_step) begin
+            // MOVE destination (An)+/-(An)
+            w_rf_wdat = w_dst_an_next;
+            if (w_dec_move_dest_reg == 3'b111) w_rf_wr_a7 = 1'b1;
+            else                               w_rf_wr_a  = 7'b000_0001 << w_dec_move_dest_reg;
         end
         else if (w_exec_moveq) begin
             w_rf_wr_d  = 8'b0000_0001 << w_dec_reg9;
@@ -1022,7 +1164,7 @@ module mot_68000
                         w_exec_addx_d || w_exec_subx_d || w_exec_negx_d || w_exec_ext_d ||
                         w_exec_shift_d || w_exec_bit_d || w_exec_tas_d ||
                         (w_exec_alu_an && w_dec_is_cmpa) ||
-                        w_exec_move_reg || w_exec_move_to_ccr;
+                        w_exec_move_reg || w_exec_move_to_ccr || w_xs_wr_done;
 
     always_comb begin : CCR_WDATA_MUX
         if (w_stack_restore_ccr)
@@ -1109,21 +1251,26 @@ module mot_68000
     // during the reset vector load, is a double bus fault: the processor halts, drives
     // /HALT low, and floats the bus until reset -- no exception is taken.
     assign w_double_fault = w_stack_err && r_stack_fatal;
-    assign w_exc_buserr   = w_fc_err || (w_stack_err && !r_stack_fatal);
+    assign w_exc_buserr   = w_fc_err || (w_stack_err && !r_stack_fatal) || w_opu_err;
     // w_exc_chk carries its own timing (retire, or its operand read completing).
-    assign w_exc_trigger  = (r_retire && (w_dec_is_illegal_instr || w_dec_illegal || w_exc_priv ||
-                                          w_dec_is_trap || (w_dec_is_trapv && w_sr_v) ||
+    assign w_exc_trigger  = (r_retire && (w_dec_is_illegal_instr || w_dec_illegal || w_mv_illegal ||
+                                          w_exc_priv || w_dec_is_trap || (w_dec_is_trapv && w_sr_v) ||
                                           w_exc_addr_err)) ||
-                            w_exc_chk || w_exc_buserr || w_take_trace || w_take_int;
-    assign w_exc_group0   = w_exc_buserr || (r_retire && w_exc_addr_err);
+                            w_exc_chk || w_opaddr_err || w_exc_buserr || w_take_trace || w_take_int;
+    assign w_exc_group0   = w_exc_buserr || w_opaddr_err || (r_retire && w_exc_addr_err);
     assign w_exc_pc_is_cur = w_exc_buserr || w_take_trace || w_take_int ||
-                             (r_retire && (w_dec_is_illegal_instr || w_dec_illegal || w_exc_priv));
+                             (r_retire && (w_dec_is_illegal_instr || w_dec_illegal || w_mv_illegal ||
+                                           w_exc_priv));
     // Group-0 status word: {R/W (1=read), I/N (1=not an instruction), FC2-FC0}.
     assign w_exc_status   = w_exc_buserr
                             ? {11'd0, w_fault_rd, (w_stack_err && w_stack_proc_exc), w_fault_fc}
+                            : w_opaddr_err
+                            ? {11'd0, w_opaddr_rd, 1'b0, w_sr_s,
+                               (w_opaddr_rd && w_ea_pc_rel) ? 2'b10 : 2'b01}
                             : {11'd0, 1'b1, 1'b0, w_sr_s,
                                (w_dec_is_chk && !w_ea_pc_rel) ? 2'b01 : 2'b10};
-    assign w_exc_access   = w_exc_buserr ? {8'd0, w_fault_adr} : w_ea_adr;
+    assign w_exc_access   = w_exc_buserr ? {8'd0, w_fault_adr}
+                          : w_opaddr_err ? w_opaddr_adr : w_ea_adr;
     // The SR as it stands when exception processing begins: w_sr, except that CHK
     // updates N first. Gated by !w_exc_buserr since a bus error can arrive on the
     // same cycle a CHK happens to be retiring.
@@ -1136,7 +1283,7 @@ module mot_68000
     // Interrupt entry ignores this mux (the vector comes from the IACK cycle).
     assign w_exc_vector  = w_exc_buserr         ? 8'd2
                           : w_take_trace        ? 8'd9
-                          : w_exc_addr_err      ? 8'd3
+                          : (w_exc_addr_err || w_opaddr_err) ? 8'd3
                           : w_exc_chk           ? 8'd6
                           : w_exc_priv          ? 8'd8
                           : w_dec_is_trap        ? (8'd32 + {4'd0, w_dec_disp8[3:0]})
@@ -1249,12 +1396,12 @@ module mot_68000
         .o_fetch_done       ( w_fetch_bus_done      ),
         .o_fetch_err        ( w_fetch_bus_err       ),
         .o_fetch_rdat       ( w_fetch_bus_rdat      ),
-        .i_stack_req        ( w_stack_req             ),
-        .i_stack_wr         ( w_stack_wr           ),
-        .i_stack_adr        ( w_stack_adr            ),
-        .i_stack_wdat       ( w_stack_wdat           ),
-        .i_stack_fc         ( w_stack_fc             ),
-        .i_stack_byte       ( 1'b0                   ), // No byte-sized data access yet
+        .i_stack_req        ( w_data_req             ),
+        .i_stack_wr         ( w_data_wr              ),
+        .i_stack_adr        ( w_data_adr             ),
+        .i_stack_wdat       ( w_data_wdat            ),
+        .i_stack_fc         ( w_data_fc              ),
+        .i_stack_byte       ( w_data_byte            ),
         .o_stack_busy       ( w_stack_bus_busy      ),
         .o_stack_done       ( w_stack_bus_done      ),
         .o_stack_err        ( w_stack_bus_err     ),
@@ -1312,6 +1459,8 @@ module mot_68000
         .o_opcode            ( w_fc_opcode             ),
         .o_ext1              ( w_fc_ext1               ),
         .o_ext2              ( w_fc_ext2               ),
+        .o_ext3              ( w_fc_ext3               ),
+        .o_ext4              ( w_fc_ext4               ),
         .o_instruction_words ( w_fc_instruction_words  ),
         .o_next_pc           ( w_fc_next_pc            ),
         .o_length_illegal    ( w_fc_length_illegal     ));
@@ -1624,9 +1773,9 @@ module mot_68000
         //----------------------------------------------//-------------------------------
         .i_ea_mode          ( w_dec_ea_mode          ), // [3] Single-EA mode field
         .i_ea_reg           ( w_dec_ea_reg           ), // [3] Single-EA register field
-        .i_size             ( 2'b01                  ), // [2] TODO: per-instruction size
-                                                         //     pending the control unit;
-                                                         //     tied to word.
+        .i_size             ( w_mv ? w_dec_move_size : 2'b01 ), // [2] Operand size: MOVE's,
+                                                         //     else word (CHK; no other
+                                                         //     executed form depends on it)
         //----------------------------------------------//-------------------------------
         // Register file / PC                           // Size & Descriptions
         //----------------------------------------------//-------------------------------
@@ -1663,6 +1812,54 @@ module mot_68000
         //----------------------------------------------//-------------------------------
         .o_num_ext_words    ( w_ea_num_ext_words     ), // [2] Extension words consumed
         .o_illegal          ( w_ea_illegal           ));// [1] Not a valid EA
+
+    // MOVE's destination EA (register field opcode[11:9], mode opcode[8:6]); its
+    // extension words follow the source EA's.
+    mot_68000_ea_unit #(.D(32))
+    u_dst_ea_unit
+    (   .i_ea_mode          ( w_dec_move_dest_mode   ),
+        .i_ea_reg           ( w_dec_move_dest_reg    ),
+        .i_size             ( w_dec_move_size        ),
+        .i_reg_d            ( w_reg_d                ),
+        .i_reg_a            ( w_reg_a                ),
+        .i_a7               ( w_reg_a7               ),
+        .i_pc               ( w_fc_next_pc           ), // Unused: a PC-relative destination is illegal
+        .i_ext1             ( w_dst_ext1             ),
+        .i_ext2             ( w_dst_ext2             ),
+        .o_is_dn_direct     (                        ),
+        .o_is_an_direct     (                        ),
+        .o_is_memory        ( w_dst_ea_is_memory     ),
+        .o_is_immediate     (                        ),
+        .o_ea               ( w_dst_ea_adr           ),
+        .o_predec           ( w_dst_ea_predec        ),
+        .o_postinc          ( w_dst_ea_postinc       ),
+        .o_adjust           ( w_dst_ea_adjust        ),
+        .o_num_ext_words    (                        ),
+        .o_illegal          ( w_dst_ea_illegal       ));
+
+    mot_68000_operand_unit
+    u_operand_unit
+    (   .i_clk              ( i_clk                  ),
+        .i_rst_n            ( i_rst_n                ),
+        .i_start            ( w_xs_rd_start || w_xs_wr_start ),
+        .i_wr               ( w_xs_wr_start          ),
+        .i_size             ( w_dec_move_size        ),
+        .i_adr              ( w_xs_rd_start ? w_ea_adr : w_dst_ea_adr ),
+        .i_wdat             ( w_mv_value             ),
+        .i_program          ( w_xs_rd_start && w_ea_pc_rel ),
+        .o_bus_req          ( w_opu_bus_req          ),
+        .o_bus_wr           ( w_opu_bus_wr           ),
+        .o_bus_byte         ( w_opu_bus_byte         ),
+        .o_bus_adr          ( w_opu_bus_adr          ),
+        .o_bus_wdat         ( w_opu_bus_wdat         ),
+        .o_bus_program      ( w_opu_bus_program      ),
+        .i_bus_done         ( w_stack_bus_done       ),
+        .i_bus_err          ( w_stack_bus_err        ),
+        .i_bus_rdat         ( w_stack_bus_rdat       ),
+        .o_busy             ( w_opu_busy             ),
+        .o_done             ( w_opu_done             ),
+        .o_err              ( w_opu_err              ),
+        .o_rdat             ( w_opu_rdat             ));
 
     mot_68000_movem_unit
     u_movem_unit                                         //-------------------------------
