@@ -121,7 +121,7 @@ module mot_68000
     logic [31:0] w_mv_value;                    // The value being moved, whatever its source
     logic        w_src_misaligned;              // Word/long EA operand at an odd address
     logic        w_mv_dst_misaligned;           // Word/long destination at an odd address
-    typedef enum logic [2:0] {X_IDLE, X_SRC, X_DST, X_MM, X_MD, X_SRC2, X_RST} xs_t;
+    typedef enum logic [2:0] {X_IDLE, X_SRC, X_DST, X_MM, X_MD, X_SRC2, X_RST, X_MP} xs_t;
     xs_t         r_xs;                          // Execute sequencer: reading source / writing destination
     logic [31:0] r_xdata;                       // Value being written
     logic        r_xs_trace;                    // The sequenced instruction began with T=1
@@ -233,6 +233,23 @@ module mot_68000
     logic        w_md_busy, w_md_done, w_md_ovf, w_md_n, w_md_z;
     logic [31:0] w_md_result;
     logic        w_md_fin;                      // Result valid (X_MD and the unit done)
+    // MOVEP (d16,Ay) <-> Dx: one byte transfer per byte of Dx, at every other address
+    logic        w_mp;                          // MOVEP
+    logic        w_mp_store;                    // Dx to memory (opmode 11x), else memory to Dx
+    logic [ 1:0] w_mp_top;                      // Byte index of the first transfer: 3 (.L) or 1 (.W)
+    logic [31:0] w_mp_base;                     // Ay + d16
+    logic        w_mp_go;                       // Retire: the first transfer starts
+    logic        w_mp_fin;                      // A transfer completed (X_MP)
+    logic        w_mp_done;                     // ...and it was the last one
+    logic        w_mp_xfer;                     // A transfer starts
+    logic [ 1:0] w_mp_idx;                      // ...its byte index in Dx (3 = bits 31:24)
+    logic [31:0] w_mp_xadr;                     // ...its address
+    logic [ 7:0] w_mp_wbyte;                    // ...and, storing, its byte of Dx
+    logic        w_mp_wb;                       // Load: merge the byte just read into Dx
+    logic [31:0] w_mp_ldval;                    // Dx with that byte merged in
+    logic [ 1:0] r_mp_idx;                      // Next transfer's byte index
+    logic [ 1:0] r_mp_cur;                      // In-flight transfer's byte index
+    logic [31:0] r_mp_adr;                      // Next transfer's address
     // ADDX/SUBX/ABCD/SBCD -(Ay),-(Ax), CMPM (Ay)+,(Ax)+, and the BCD instructions (slice 7)
     logic        w_xy_addx, w_xy_subx, w_xy_abcd, w_xy_sbcd, w_xy_cmpm, w_xy, w_xy_bcd;
     logic [ 1:0] w_xy_size;
@@ -950,7 +967,7 @@ module mot_68000
     assign w_mv_dst_misaligned = (w_dec_move_size != 2'b00) && w_dst_ea_adr[0];
     assign w_xs_gen       = r_retire && (w_mv_seq || w_ae_seq || w_sb_seq || w_sx_seq || w_md_seq);
     assign w_xs_start     = w_xs_gen || w_stk_push || w_ul_pop || w_mm_go || (r_retire && w_md_ok) || w_xy_go ||
-                            w_exec_reset;
+                            w_exec_reset || w_mp_go;
     assign w_xs_rd_done   = (r_xs == X_SRC) && w_opu_done;
     assign w_xs_wr_done   = (r_xs == X_DST) && w_opu_done;
     assign w_xs_rd_start  = w_xs_gen && w_ea_is_memory && !w_src_misaligned;
@@ -959,7 +976,7 @@ module mot_68000
                             (w_xs_rd_done && (w_ae_wb || w_sb_wb || w_sx_wb));
     assign w_xs_done      = (w_xs_rd_done && !w_md && !w_xy && (w_mv ? w_mv_dst_reg : !(w_ae_wb || w_sb_wb || w_sx_wb))) ||
                             w_xs_wr_done || w_mm_done || w_md_fin || (w_xy_exec && w_xy_cmpm) ||
-                            ((r_xs == X_RST) && (r_rst_cnt == 8'd1));
+                            ((r_xs == X_RST) && (r_rst_cnt == 8'd1)) || w_mp_done;
     assign w_op_rd_start  = w_xs_rd_start || w_ul_rd_start || w_xy_rd1;
     assign w_op_wr_start  = w_xs_wr_start || w_stk_wr_start;
     assign w_opaddr_err   = (w_xs_gen && w_ea_is_memory && w_src_misaligned) ||
@@ -986,7 +1003,15 @@ module mot_68000
             r_mm_cur   <= 4'd0;
             r_xsrc     <= 32'd0;
             r_rst_cnt  <= 8'd0;
+            r_mp_idx   <= 2'd0;
+            r_mp_cur   <= 2'd0;
+            r_mp_adr   <= 32'd0;
         end else begin
+            if (w_mp_xfer) begin
+                r_mp_cur <= w_mp_idx;
+                r_mp_idx <= w_mp_idx - 2'd1;
+                r_mp_adr <= w_mp_xadr + 32'd2;
+            end
             if (w_exec_reset)          r_rst_cnt <= 8'd248;
             else if (r_xs == X_RST)    r_rst_cnt <= r_rst_cnt - 8'd1;
             if (w_xy_rd2) begin
@@ -1008,6 +1033,7 @@ module mot_68000
                         else if (w_mm_first)    r_xs <= X_MM;
                         else if (w_md_start)    r_xs <= X_MD;
                         else if (w_exec_reset)  r_xs <= X_RST;
+                        else if (w_mp_go)       r_xs <= X_MP;
                 X_SRC:  if (w_opu_err)          r_xs <= X_IDLE;
                         else if (w_opu_done)    r_xs <= w_xy_rd2 ? X_SRC2 : w_xs_wr_start ? X_DST
                                                       : w_md_start ? X_MD : X_IDLE;
@@ -1017,6 +1043,7 @@ module mot_68000
                 X_MM:   if (w_opu_err || w_mm_done)  r_xs <= X_IDLE;
                 X_MD:   if (w_md_done)               r_xs <= X_IDLE;
                 X_RST:  if (r_rst_cnt == 8'd1)       r_xs <= X_IDLE;
+                X_MP:   if (w_opu_err || w_mp_done)  r_xs <= X_IDLE;
                 default: r_xs <= X_IDLE;
             endcase
         end
@@ -1171,6 +1198,28 @@ module mot_68000
                         : (w_movem_reg_num == 3'd7) ? w_reg_a7 : w_reg_a[w_movem_reg_num];
     assign w_mm_ldval   = (w_mm_size == 2'b10) ? w_opu_rdat : {{16{w_opu_rdat[15]}}, w_opu_rdat[15:0]};
     assign w_mm_an_final = w_ea_predec ? r_mm_last : r_mm_last + w_mm_step;
+
+    // MOVEP Dx,(d16,Ay) / MOVEP (d16,Ay),Dx: Dx's bytes, most significant first, go to
+    // or come from Ay+d16, +2, +4, +6 (two bytes for .W, four for .L) -- one byte-lane
+    // cycle each, so any address is fine and the bytes between are never touched.
+    // The sequencer runs the transfers in X_MP, like MOVEM. A load merges each byte
+    // into Dx as it arrives (.W leaves Dx[31:16] alone). Flags are unaffected. The EA
+    // field reads as An-direct (mode 001), so the address is formed here, not by the
+    // EA unit; d16 is the extension word.
+    assign w_mp       = w_dec_is_movep;
+    assign w_mp_store = w_ir_opcode[7];
+    assign w_mp_top   = w_ir_opcode[6] ? 2'd3 : 2'd1;
+    assign w_mp_base  = w_sel_a_ea + {{16{w_fc_ext1[15]}}, w_fc_ext1};
+    assign w_mp_go    = r_retire && w_mp;
+    assign w_mp_fin   = (r_xs == X_MP) && w_opu_done;
+    assign w_mp_done  = w_mp_fin && (r_mp_cur == 2'd0);
+    assign w_mp_xfer  = w_mp_go || (w_mp_fin && (r_mp_cur != 2'd0));
+    assign w_mp_idx   = (r_xs == X_MP) ? r_mp_idx : w_mp_top;
+    assign w_mp_xadr  = (r_xs == X_MP) ? r_mp_adr : w_mp_base;
+    assign w_mp_wbyte = 8'(w_sel_d_reg9 >> {w_mp_idx, 3'b000});
+    assign w_mp_wb    = w_mp_fin && !w_mp_store;
+    assign w_mp_ldval = (w_sel_d_reg9 & ~(32'h0000_00FF << {r_mp_cur, 3'b000})) |
+                        ({24'd0, w_opu_rdat[7:0]} << {r_mp_cur, 3'b000});
 
     // MULU/MULS/DIVU/DIVS <ea>,Dn (slice 6): word source (Dn, #<data> or memory, read
     // first through the sequencer), result in Dn -- the 32-bit product, or
@@ -1539,6 +1588,11 @@ module mot_68000
         else if (w_md_fin && !w_md_ovf) begin
             // MULU/MULS/DIVU/DIVS: Dn <- product or {remainder, quotient}
             w_rf_wdat = w_md_result;
+            w_rf_wr_d = 8'b0000_0001 << w_dec_reg9;
+        end
+        else if (w_mp_wb) begin
+            // MOVEP load: Dx with the byte just read merged in
+            w_rf_wdat = w_mp_ldval;
             w_rf_wr_d = 8'b0000_0001 << w_dec_reg9;
         end
         else if (w_mm_wb) begin
@@ -2429,14 +2483,17 @@ module mot_68000
     u_operand_unit
     (   .i_clk              ( i_clk                  ),
         .i_rst_n            ( i_rst_n                ),
-        .i_start            ( w_op_rd_start || w_op_wr_start || w_mm_xfer || w_xy_rd2 || w_xy_wr_start ),
-        .i_wr               ( w_op_wr_start || (w_mm_xfer && !w_mm_load) || w_xy_wr_start ),
-        .i_size             ( (w_stk_push || w_ul_pop) ? 2'b10 : w_xy ? w_xy_size : w_ea_size ),
-        .i_adr              ( w_xy_rd1 ? w_xy_adr_y : w_xy_rd2 ? w_xy_adr_x : w_xy_wr_start ? r_xadr
+        .i_start            ( w_op_rd_start || w_op_wr_start || w_mm_xfer || w_xy_rd2 || w_xy_wr_start ||
+                              w_mp_xfer ),
+        .i_wr               ( w_op_wr_start || (w_mm_xfer && !w_mm_load) || w_xy_wr_start ||
+                              (w_mp_xfer && w_mp_store) ),
+        .i_size             ( w_mp ? 2'b00 : (w_stk_push || w_ul_pop) ? 2'b10 : w_xy ? w_xy_size : w_ea_size ),
+        .i_adr              ( w_mp_xfer ? w_mp_xadr : w_xy_rd1 ? w_xy_adr_y : w_xy_rd2 ? w_xy_adr_x : w_xy_wr_start ? r_xadr
                             : w_stk_wr_start ? w_sp_new : w_ul_rd_start ? w_sel_a_ea
                             : w_mm_xfer ? w_mm_xadr
                             : w_xs_rd_start ? w_ea_adr : w_mv ? w_dst_ea_adr : r_xadr ),
-        .i_wdat             ( w_xy_wr_start ? (w_xy_bcd ? {24'd0, w_bcd_res} : w_alu_result)
+        .i_wdat             ( w_mp ? {24'd0, w_mp_wbyte}
+                            : w_xy_wr_start ? (w_xy_bcd ? {24'd0, w_bcd_res} : w_alu_result)
                             : w_stk_wr_start ? (w_dec_is_pea ? w_ea_adr : w_lk_val)
                             : w_mm ? w_mm_regval
                             : w_mv ? w_mv_value : w_sm ? w_shift_result : w_bo ? w_bit_result

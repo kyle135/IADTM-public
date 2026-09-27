@@ -40,6 +40,7 @@ module mot_68000_control_length_tb;
         .i_is_pea ( 1'b0 ),
         .i_is_link ( 1'b0 ),
         .i_is_movem ( 1'b0 ),
+        .i_is_movep ( 1'b0 ),
         .i_branch_illegal ( branch_illegal ),
         .i_ea_ext_words ( ea_ext_words ),
         .o_ext_words ( ext_words ),

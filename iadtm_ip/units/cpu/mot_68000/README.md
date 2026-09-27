@@ -30,30 +30,26 @@ three-wire bus arbitration, and a built-in M6800 synchronous peripheral bus.
 
 ## Remaining Work
 
-**Where things stand.** Gates 0-3 and 7-10 are complete. Gates 4-6 (data
-movement, arithmetic, logic/shift/bit) were closed for register-direct operands.
-Their memory-operand forms, and the instructions that didn't execute at all, were
-finished in eight slices: MOVE/MOVEA (1), the ALU family and immediates (2), memory
+**Where things stand.** Gates 0-10 are complete. Gates 4-6 (data movement,
+arithmetic, logic/shift/bit) were first closed for register-direct operands. Their
+memory-operand forms, and the instructions that didn't execute at all, were
+finished in nine slices: MOVE/MOVEA (1), the ALU family and immediates (2), memory
 shifts and bit operations (3), MOVE to/from SR/CCR and Scc/TAS on memory (4),
 PEA/LINK/UNLK/MOVEM (5), MULU/MULS/DIVU/DIVS (6), ADDX/SUBX/CMPM memory forms and
-the BCD instructions (7), and STOP/RESET (8). Only MOVEP still doesn't execute. `make regression` passes and gates every change (see
+the BCD instructions (7), STOP/RESET (8), and MOVEP (9). Every 68000 instruction
+now executes. `make regression` passes and gates every change (see
 [Verification](#verification)). The narrative under [Current State](#current-state)
 is the history of how each piece landed; this section is the to-do list.
 
-### 1. Instructions that don't execute yet
+### 1. Instruction set
 
-These are decoded but **retire as silent no-ops**: no trap, no result. A program
-that uses them keeps running with wrong results.
-
-| Instruction | What's missing |
-| --- | --- |
-| MOVEP | Everything |
-
-The suggested slices are all done: 4 (MOVE to/from SR/CCR with memory/`#<data>`,
-Scc/TAS on memory), 5 (PEA, LINK/UNLK, MOVEM), 6 (MULU/MULS/DIVU/DIVS), 7
-(ADDX/SUBX/CMPM memory forms, ABCD/SBCD/NBCD) and 8 (STOP, RESET). MOVEP, for 8-bit
-peripherals on alternate bytes, is the one instruction left. Next, adopt a
-third-party 68000 functional test (Gate 10's deferred item).
+Every decoded instruction executes; none retires as a silent no-op any more. The
+last of the memory-operand slices were 4 (MOVE to/from SR/CCR with
+memory/`#<data>`, Scc/TAS on memory), 5 (PEA, LINK/UNLK, MOVEM), 6
+(MULU/MULS/DIVU/DIVS), 7 (ADDX/SUBX/CMPM memory forms, ABCD/SBCD/NBCD), 8 (STOP,
+RESET) and 9 (MOVEP). Each is checked by its own directed tests only. Next, adopt a
+third-party 68000 functional test (Gate 10's deferred item) to check them
+independently.
 
 ### 2. Exception-model gaps (left from Gate 8)
 
@@ -611,7 +607,24 @@ checked, a request already pending, a masked request that must not wake it, leve
 7 with a mask of 7, trace, STOP into user mode, the `/RESET` pulse length and
 count, and both privilege violations. 10 injected RTL faults are each caught.
 
-Still to come: MOVEP.
+Slice 9 covers MOVEP, the last instruction that didn't execute:
+- MOVEP moves Dx's bytes, most significant first, to or from Ay+d16, +2, +4 and +6
+  (two bytes for .W, four for .L), for 8-bit peripherals on one byte lane.
+- Each byte is its own byte-lane cycle, so any address works and the bytes in
+  between are never touched. A new `X_MP` sequencer state loops through them like
+  MOVEM.
+- A load merges each byte into Dx as it arrives (.W keeps Dx[31:16]). Flags are
+  unaffected.
+- The EA field reads as An-direct (mode 001), so the address is formed at the top
+  level from Ay and the displacement word, which the length unit now counts.
+  Before this, the no-op MOVEP ran that word as the next opcode.
+
+Verified by `sw/tests/movep.s`: .W and .L each way, even and odd addresses,
+negative displacements, the bytes in between, Dx's upper word, flags, A7 as the
+base, and a bus error on the third byte of a store (its long frame, the two bytes
+written before it, and a MOVEP afterwards). 11 injected RTL faults are each caught.
+
+With MOVEP, every decoded instruction executes.
 The historical milestone record remains in the revision-history table at the
 bottom of this document.
 
@@ -624,12 +637,12 @@ order they should be tackled.
 | --- | --- | --- | --- |
 | External interface | Full 68000 pin set, all driven (Gate 9): the bus engine runs S0-S7 at half-clock resolution (`i_clk` = 2x CPU clock, derived `o_clk`), `FC2-0`, `/IPL2-0`, `/VPA`, `E`, `/VMA`, `/BR`/`/BG`/`/BGACK` and `/HALT` (open drain, for the double bus fault) are live, and `o_bus_oe_n` tells the pads when to float the bus. | None: the RESET instruction's `/RESET` output is `o_rst_n` (memory-operand slice 8; the pads drive `/RESET` open-drain from it). | Met through Gate 9: every tie-off replaced by a driven signal. |
 | Architectural state | Register file (D0-D7, A0-A6 + banked USP/SSP), 32-bit PC, and SR/CCR implemented as reset-correct sub-modules; Gate 4-7 register writeback paths are active. | Reset-vector loading is done (Gate 8: SSP/PC from vectors 0/1). Wire the remaining memory write strobes through the control unit. | Registers reset per the datasheet (SSP and PC loaded from the vector table; S=1, T=0, I=7); user/supervisor A7 banking works. |
-| Fetch/decode | Instruction register plus a decoder resolving the entire opcode map (every line decoded to a named instruction or flagged illegal, confirmed by an exhaustive 65,536-opcode sweep). `mot_68000_fetch_controller.sv` is now the top level's only fetch path: a pre-commit peek decode drives the extension-word count for Bcc/DBcc/JMP/JSR/LEA/static-bit-ops, and commit (opcode+extensions+length+next PC) plus one-cycle-later retirement replace the old injected-fetch two-pulse convention. | Add MOVEP's displacement word to `mot_68000_control_length_unit.sv` when MOVEP lands. (Every other executing instruction's extension words are counted: MOVE/MOVEA with up to four, the ALU family and immediates, bit operations and memory shifts, CHK, the SR/CCR immediates and STOP, MOVE to/from SR/CCR, Scc/TAS/NBCD, PEA, LINK, MOVEM and MULx/DIVx; the PC-relative EA base is fixed.) | Decoder resolves operation, size, and addressing fields for the full opcode map; extension words and PC progression are bus-backed and verified for every implemented instruction. |
+| Fetch/decode | Instruction register plus a decoder resolving the entire opcode map (every line decoded to a named instruction or flagged illegal, confirmed by an exhaustive 65,536-opcode sweep). `mot_68000_fetch_controller.sv` is now the top level's only fetch path: a pre-commit peek decode drives the extension-word count for Bcc/DBcc/JMP/JSR/LEA/static-bit-ops, and commit (opcode+extensions+length+next PC) plus one-cycle-later retirement replace the old injected-fetch two-pulse convention. | None for the 68000 ISA: `mot_68000_control_length_unit.sv` counts every instruction's extension words (MOVE/MOVEA with up to four, the ALU family and immediates, bit operations and memory shifts, CHK, the SR/CCR immediates and STOP, MOVE to/from SR/CCR, Scc/TAS/NBCD, PEA, LINK, MOVEM, MOVEP and MULx/DIVx), and the PC-relative EA base is fixed. | Decoder resolves operation, size, and addressing fields for the full opcode map; extension words and PC progression are bus-backed and verified for every implemented instruction. |
 | Addressing modes | Gate 3 complete: `mot_68000_ea_unit.sv` computes the effective address (or register-direct/immediate classification) for all 14 modes from already-fetched extension words; the fetch sequencer that supplies those words and applies the pre-dec/post-inc adjustment remains future work for the bus/control layer. | Wire real extension words and register-write strobes in from the control unit/fetch sequencer once they exist. | Directed tests cover each mode's effective address, size behaviour, and extension-word handling. |
-| ISA coverage | `mot_68000_movem_unit.sv`/`mot_68000_move_unit.sv` (Gate 4), `mot_68000_alu.sv` (Gate 5), `mot_68000_shift_unit.sv`/`mot_68000_bit_unit.sv` (Gate 6), and `mot_68000_condition_unit.sv` (Gate 7) implement leaf datapaths for MOVEM ordering, MOVE/SWAP flags, ADD/SUB/CMP/ADDX/SUBX/AND/OR/EOR/NOT/NEG/NEGX/CLR/TST, ASx/LSx/ROx/ROXx, BTST/BCHG/BCLR/BSET/TAS, and all 16 condition codes. Gate 4 now executes every register-only data-movement form (MOVEQ, SWAP, register-direct MOVE/MOVEA, all three EXG forms, and the Dn-direct MOVE SR/MOVE to CCR/MOVE to SR plus MOVE USP) plus memory-address-only LEA forms through the top-level register-file, USP, EA and SR/CCR write paths, and Gate 5 executes the register-direct ALU forms (ADD/SUB/AND/OR/CMP `<ea>,Dn`, EOR `Dn,<ea>`, NOT/NEG/NEGX/CLR/TST Dn, ADDQ/SUBQ on Dn or An, ADDA/SUBA/CMPA, ADDX/SUBX `Dy,Dx`, and EXT), and Gate 6 executes the register-direct shifts/rotates, dynamic `Dn,Dn` bit ops, `Scc Dn` and `TAS Dn`; all other decoded instructions remain inert. | Memory-operand slices 1-8 made every decoded instruction execute except MOVEP: MOVE/MOVEA, the ALU family and immediates, memory shifts and bit operations, MOVE to/from SR/CCR and Scc/TAS on memory, PEA/LINK/UNLK/MOVEM, MULU/MULS/DIVU/DIVS, ADDX/SUBX/CMPM memory forms and ABCD/SBCD/NBCD, STOP and RESET. Add MOVEP, then run a third-party 68000 functional test. | Per-gate directed tests pass; a 68000 functional test program runs clean. |
+| ISA coverage | `mot_68000_movem_unit.sv`/`mot_68000_move_unit.sv` (Gate 4), `mot_68000_alu.sv` (Gate 5), `mot_68000_shift_unit.sv`/`mot_68000_bit_unit.sv` (Gate 6), and `mot_68000_condition_unit.sv` (Gate 7) implement leaf datapaths for MOVEM ordering, MOVE/SWAP flags, ADD/SUB/CMP/ADDX/SUBX/AND/OR/EOR/NOT/NEG/NEGX/CLR/TST, ASx/LSx/ROx/ROXx, BTST/BCHG/BCLR/BSET/TAS, and all 16 condition codes. Gate 4 now executes every register-only data-movement form (MOVEQ, SWAP, register-direct MOVE/MOVEA, all three EXG forms, and the Dn-direct MOVE SR/MOVE to CCR/MOVE to SR plus MOVE USP) plus memory-address-only LEA forms through the top-level register-file, USP, EA and SR/CCR write paths, and Gate 5 executes the register-direct ALU forms (ADD/SUB/AND/OR/CMP `<ea>,Dn`, EOR `Dn,<ea>`, NOT/NEG/NEGX/CLR/TST Dn, ADDQ/SUBQ on Dn or An, ADDA/SUBA/CMPA, ADDX/SUBX `Dy,Dx`, and EXT), and Gate 6 executes the register-direct shifts/rotates, dynamic `Dn,Dn` bit ops, `Scc Dn` and `TAS Dn`; all other decoded instructions remain inert. | Memory-operand slices 1-9 made every decoded instruction execute: MOVE/MOVEA, the ALU family and immediates, memory shifts and bit operations, MOVE to/from SR/CCR and Scc/TAS on memory, PEA/LINK/UNLK/MOVEM, MULU/MULS/DIVU/DIVS, ADDX/SUBX/CMPM memory forms and ABCD/SBCD/NBCD, STOP and RESET, and MOVEP. Next, run a third-party 68000 functional test. | Per-gate directed tests pass; a 68000 functional test program runs clean. |
 | Exceptions / interrupts | Gate 8 complete. `mot_68000_stack_unit.sv` sequences reset (SSP/PC from vectors 0/1), short-frame entry (SR, PC), the 14-byte long frame for bus/address error (status, access address, IR, SR, PC), and interrupt entry with an IACK cycle (vector from `/DTACK` data, autovector on `/VPA`, spurious on `/BERR`); RTE reuses the `OP_RTR` pull. Traps: illegal/Line A/Line F (4/10/11), privilege (8, including RTE and ANDI/ORI/EORI to SR), TRAP #n (32+n), TRAPV (7), CHK with every source form (6), odd JMP/JSR target or CHK operand address (3), fetch/stack bus error (2), trace (9). A bus error during group-0 stacking or the reset load is a double bus fault (halt, Gate 9). Interrupts: 7 levels with per-level masking, the autovector IACK E-synchronised, level 7 edge-triggered and non-maskable, trace ahead of interrupt at a boundary. | Address error on odd branch targets and pulled return PCs (zero divide, vector 5, landed with DIVU/DIVS); tracing trap instructions; address error from an odd SSP while stacking; multi-cause priority and exact stacked-PC fidelity (Gate 15). | Met: directed tests verify stack frames (short and long), vector fetch, IACK vector/autovector/spurious, and interrupt masking per level. |
 | Bus fidelity | Gate 9 complete. `mot_68000_bus_cycle_unit.sv`: S0-S7 read/write cycles, whole-clock wait states, `/UDS`/`/LDS` byte lanes, `/BERR` termination, `/BERR`+`/HALT` rerun, `/HALT` between cycles, M6800 cycles with `/VMA` synchronised to `E` (9-18 clocks). `mot_68000_bus_grant.sv`: three-wire arbitration with bus release after our cycle. Double-bus-fault halt at the top level. Inputs are sampled directly (synchronous bus logic assumed). | Confirm the `/VMA`-to-`E` alignment rule, `/BG` negation timing and E's reset phase against the MC68000 user's manual; `/BERR` during an M6800 wait; TAS's indivisible read-modify-write cycle (memory TAS runs as two ordinary cycles); floating the address bus between cycles; synchronizers for asynchronous sources (board wrapper). | Met: state-by-state traces for read, write, wait states, byte lanes, `/BERR`, rerun, IACK, M6800 and arbitration match the datasheet state tables (`mot_68000_bus_cycle_tb.sv`, `mot_68000_bus_grant_tb.sv`), and the whole CPU runs correctly under arbitration, `/HALT` and rerun (`mot_68000_bus_tb.sv`). |
-| Verification | Gate 10 complete. `make regression` runs every Icarus bench, the EA bench, the `sw/` software regression and Verilator in one target. `sw/` assembles self-checking 68000 programs with vasm and runs them on `hvl/mot_68000_program_tb.sv` (pass/fail read from the trap vector fetched): 16 directed tests plus a functional test (all of them in one program) run with zero waits, wait states, and bus-arbitration noise; the bench's I/O window supplies timed interrupts and monitors `/RESET`. | Add MOVEP's test when it lands, then adopt a third-party 68000 functional test; golden-reference vectors are Gate 17. | Met: one `make` target runs the full suite green; it gates every later change. |
+| Verification | Gate 10 complete. `make regression` runs every Icarus bench, the EA bench, the `sw/` software regression and Verilator in one target. `sw/` assembles self-checking 68000 programs with vasm and runs them on `hvl/mot_68000_program_tb.sv` (pass/fail read from the trap vector fetched): 17 directed tests plus a functional test (all of them in one program) run with zero waits, wait states, and bus-arbitration noise; the bench's I/O window supplies timed interrupts and monitors `/RESET`. | Adopt a third-party 68000 functional test; golden-reference vectors are Gate 17. | Met: one `make` target runs the full suite green; it gates every later change. |
 | Synthesis | None. | Lint + synthesis flow matching the repo standard (Verilator lint, then mapped synthesis). | Zero lint warnings; mapped netlist meets timing at the target CPU clock. |
 
 ### Staged Design Gates
@@ -669,9 +682,10 @@ gap between "passes directed tests" and "indistinguishable from real silicon."
 
 ### In-Progress Gates
 
-No roadmap gate is in progress; the memory-operand forms of the Gate 4-6
-instructions are being finished in slices (see [Remaining Work](#remaining-work) for
-what's left, in order). Gate 11 (synthesis closure) is the next roadmap gate.
+No roadmap gate is in progress. The memory-operand slices that finished the Gate
+4-6 instructions are done; the last, slice 9, added MOVEP (see
+[Remaining Work](#remaining-work)). Next come a third-party 68000 functional test
+(Gate 10's deferred item) and Gate 11 (synthesis closure).
 
 Gates 0 through 10 are complete in the checked-in regression. See the Gate 7
 entry under [Gate Definitions](#gate-definitions) below for what "complete"
@@ -1343,6 +1357,7 @@ after `git commit`.
 
 | Rev | Date | Commit | Summary | Resolved Issues |
 | --- | ---- | ------ | ------- | --------------- |
+| 1.16 | 2026-09-27 | _pending_ | **Memory operands, slice 9: MOVEP; every instruction now executes.** MOVEP.W/.L between Dx and every other byte from Ay+d16, one byte-lane cycle per byte in a new `X_MP` sequencer state (any address; the bytes between untouched). A load merges each byte into Dx as it arrives (.W keeps Dx[31:16]); flags unaffected. The address is formed at the top level (the EA field reads as An-direct), and the length unit now counts the displacement word. New `sw/tests/movep.s`; 11 RTL mutations each caught. | _none_ |
 | 1.15 | 2026-09-27 | `f4e458a6` | **Memory operands, slice 8: STOP and RESET.** Both privileged. STOP loads SR from its immediate word (now counted by the length unit) and stops at its boundary; a trace it owes or an interrupt already above the new mask is taken there, otherwise it waits (no bus activity) for an interrupt above the mask or a level-7 transition, stacking the next instruction's address. RESET holds a new `X_RST` sequencer state for 124 CPU clocks, driving a new `o_rst_n` output (`/RESET`, open-drain at the pads) low. Program bench: I/O window at `$F00000` with two timed autovectored interrupt requests and a `/RESET` pulse monitor (a bus cycle during the pulse fails the run). New `sw/tests/stop_reset.s`; 10 RTL mutations each caught. | _none_ |
 | 1.14 | 2026-09-27 | `d005a40c` | **Memory operands, slice 7: ADDX/SUBX/CMPM memory forms and ABCD/SBCD/NBCD.** ADDX/SUBX `-(Ay),-(Ax)` and CMPM `(Ay)+,(Ax)+` read both operands through a new `X_SRC2` sequencer state (Ay/Ax step as each read starts, so `Ax = Ay` works; A7 byte steps are two); ADDX/SUBX write back with sticky Z; CMPM leaves X. New combinational `mot_68000_bcd.sv` for ABCD/SBCD (`Dy,Dx`, `-(Ay),-(Ax)`) and NBCD (`Dn`, memory): decimal carry into C/X, sticky Z, Musashi-compatible N/V. New `hvl/mot_68000_bcd_tb.sv` (exhaustive, 262,656 cases, in `iverilog_gate7_unit_all`) and `sw/tests/xy_bcd.s`; 10 RTL mutations each caught. | _none_ |
 | 1.13 | 2026-09-27 | `9cec9c55` | **Memory operands, slice 6: MULU/MULS/DIVU/DIVS.** New `mot_68000_muldiv.sv`: one-cycle 16×16 multiply; 16-step restoring divide on magnitudes with sign fix-up (quotient toward zero, remainder takes the dividend's sign); magnitude overflow caught before the loop, signed-range overflow at the end (Dn unchanged, V set, N/Z kept, C clear). Zero divisor traps to vector 5 (group 2; C cleared in the stacked SR). Sequencer `X_MD` state; sources Dn, `#<data>` or memory. New `hvl/mot_68000_muldiv_tb.sv` (80,310 checks against a SystemVerilog-arithmetic reference, in `iverilog_gate7_unit_all`) and `sw/tests/muldiv.s` (expected values from a Python model); 9 RTL mutations each caught. | _none_ |

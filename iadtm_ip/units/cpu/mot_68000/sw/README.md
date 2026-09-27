@@ -92,6 +92,7 @@ cycle while the CPU drives `/RESET` low fails the run.
 | `sr_scc_mem.s` | MOVE to CCR/SR from memory and #<data>, MOVE from SR to memory, Scc and TAS on memory, user-mode privilege rules, illegal EAs, address errors |
 | `stack_mem.s` | PEA, LINK/UNLK (including LINK A7), MOVEM to and from memory: control modes, -(An) reversed, (An)+, PC-relative, sign extension, An in its own list, empty mask, illegal EAs, address and bus errors |
 | `muldiv.s` | MULU/MULS/DIVU/DIVS with Dn, #<data> and memory sources: products, {remainder, quotient}, signed truncation and remainder sign, overflow, divide by zero (vector 5, C cleared), flags |
+| `movep.s` | MOVEP.W/.L to and from memory: even and odd addresses, negative displacements, the bytes in between untouched, Dx's upper word on .W loads, flags, A7 as the base, a bus error part-way through a store (long frame, bytes already written, recovery) |
 | `stop_reset.s` | STOP: woken by a later interrupt (stacked PC and SR checked), a request already pending, a masked request that must not wake it, level 7 with a mask of 7, a trace owed by STOP, STOP into user mode; RESET: `/RESET` pulse length (248 bus states) and count, no state change; both privilege violations |
 | `xy_bcd.s` | ABCD/SBCD `Dy,Dx` and `-(Ay),-(Ax)`, NBCD on Dn and memory, ADDX/SUBX `-(Ay),-(Ax)` (multi-precision, sticky Z, A7 byte step), CMPM `(Ay)+,(Ax)+` (string compare, Ax = Ay), address error |
 | `move_mem.s` | MOVE/MOVEA with immediate and memory operands: every mode, byte lanes and long word order, (An)+/-(An) including A7's byte step and `MOVE (An)+,(An)+`, 3-5 word instructions, memory-to-memory copies, flags, address/bus errors, illegal forms, trace |
@@ -101,9 +102,8 @@ in one program run to a single pass point. It runs three times: with zero-wait
 memory, with two wait clocks on every cycle (`+WAITS=2`), and with another bus
 master taking the bus every 300 bus states (`+ARB=300`).
 
-The suite covers every instruction the core executes, which is every 68000
-instruction except MOVEP. MOVEP's test goes here when it lands, and a third-party
-68000 functional test is the next step.
+The suite covers every 68000 instruction, each through its own directed tests. A
+third-party 68000 functional test, to check them independently, is the next step.
 
 ## Tools
 
