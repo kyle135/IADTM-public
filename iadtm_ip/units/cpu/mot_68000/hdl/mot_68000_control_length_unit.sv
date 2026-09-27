@@ -22,7 +22,9 @@
 //      The ALU family (ADD/SUB/AND/OR/EOR/CMP, ADDA/SUBA/CMPA, ADDQ/SUBQ, NEG/NEGX/
 //      NOT/CLR/TST) takes its EA's extension words, and the #<data>,<ea> immediates
 //      (ADDI/SUBI/ANDI/ORI/EORI/CMPI) their data words (one, two for .L) first. ANDI/
-//      ORI/EORI to CCR carry one data word. Anything not covered by one of these cases
+//      ORI/EORI to CCR carry one data word. Bit operations take their EA's extension
+//      words (a byte EA), after the bit-number word for the static form; the memory
+//      shift/rotate form takes its (word) EA's. Anything not covered by one of these cases
 //      takes no extension words.
 //
 //  Date:        2026-09-03
@@ -44,6 +46,8 @@ module mot_68000_control_length_unit
     input  wire        i_is_ea_alu,           // ALU family with an EA in opcode[5:0]
     input  wire        i_is_ea_imm,           // #<data>,<ea> immediate instruction
     input  wire [1:0]  i_ea_size,             // Their operand size
+    input  wire        i_is_dyn_bitop,        // BTST/BCHG/BCLR/BSET Dn,<ea>
+    input  wire        i_is_shift_mem,        // ASx/LSx/ROx/ROXx <ea> (memory form)
     input  wire        i_is_move,             // MOVE or MOVEA
     input  wire [1:0]  i_move_size,           // 00=byte, 01=word, 10=long
     input  wire [2:0]  i_move_dst_mode,       // MOVE destination EA mode (opcode[8:6])
@@ -84,7 +88,13 @@ module mot_68000_control_length_unit
             if (i_is_jmp || i_is_jsr) o_illegal = (i_ea_ext_words == 2'd3);
         end else if (i_is_chk) begin
             o_ext_words = (i_opcode[5:0] == 6'b111_100) ? 3'd1 : {1'b0, i_ea_ext_words};
-        end else if (i_is_static_bitop || i_is_imm_sr) begin
+        end else if (i_is_static_bitop) begin
+            o_ext_words = 3'd1 + ea_ext(i_opcode[5:3], i_opcode[2:0], 2'b00);
+        end else if (i_is_dyn_bitop) begin
+            o_ext_words = ea_ext(i_opcode[5:3], i_opcode[2:0], 2'b00);
+        end else if (i_is_shift_mem) begin
+            o_ext_words = ea_ext(i_opcode[5:3], i_opcode[2:0], 2'b01);
+        end else if (i_is_imm_sr) begin
             o_ext_words = 3'd1;
         end else if (i_is_ea_imm) begin
             o_ext_words = ((i_ea_size == 2'b10) ? 3'd2 : 3'd1) +

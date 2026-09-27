@@ -16,7 +16,8 @@
 ;   A7      supervisor stack; USP starts at USER_SP
 ;
 ; Memory map: vectors $000-$3FF, exception stubs and handler $400-$FFF, test code
-; from $1000, scratch RAM at SCRATCH ($8000-$8FFF), user stack below $F000,
+; from $1000 (with $0000-$6FFF read-only in the bench: writes there answer /BERR),
+; scratch RAM at SCRATCH ($8000-$8FFF), user stack below $F000,
 ; supervisor stack below $10000. Tests must not read $80-$87 (vectors 32/33): the
 ; bench reads a supervisor-data read there as TRAP #0/#1. RAM is 128 KB;
 ; anything at or above $20000 is unmapped and answers /BERR (UNMAPPED below).

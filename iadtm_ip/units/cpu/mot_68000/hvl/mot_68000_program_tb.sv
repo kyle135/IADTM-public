@@ -6,7 +6,9 @@
 // from the vector table, so it never needs to look inside the core to decide.
 //
 // Memory: 128 KB of zero-wait RAM at $000000-$01FFFF (optionally with wait states);
-// anything above is unmapped and answers /BERR. The image is loaded with $readmemh
+// anything above is unmapped and answers /BERR. $000000-$006FFF (vectors, harness and
+// test code) is read-only: a write there answers /BERR too, so a stray write -- or a
+// write cycle an instruction shouldn't make at all -- fails the run. The image is loaded with $readmemh
 // as 16-bit words, and every word it doesn't cover holds ILLEGAL ($4AFC), so a
 // runaway program traps instead of wandering.
 //
@@ -55,12 +57,14 @@ module mot_68000_program_tb;
     int          as_states;
     logic        r_as_prev;
     logic        w_mapped;
+    logic        w_rom;                         // Read-only window (writes fault)
     logic [23:0] w_badr;
 
     assign w_badr   = {adr, 1'b0};
     assign w_mapped = (w_badr < 24'h020000);
-    assign berr_n   = !(!as_n && !w_mapped);
-    assign dtack_n  = !(!as_n && w_mapped && (as_states >= 2 + 2*waits));
+    assign w_rom    = (w_badr < 24'h007000);
+    assign berr_n   = !(!as_n && (!w_mapped || (w_rom && !rd_wr_n)));
+    assign dtack_n  = !(!as_n && berr_n && (as_states >= 2 + 2*waits));
     assign vpa_n    = 1'b1;
     assign dat = (!as_n && rd_wr_n && w_mapped) ? mem[adr[16:1]] : 16'hzzzz;
 
@@ -77,7 +81,7 @@ module mot_68000_program_tb;
     );
 
     always_ff @(posedge clk) begin
-        if (!as_n && !rd_wr_n && w_mapped) begin
+        if (!as_n && !rd_wr_n && w_mapped && !w_rom) begin
             if (!uds_n) mem[adr[16:1]][15:8] <= dat[15:8];
             if (!lds_n) mem[adr[16:1]][ 7:0] <= dat[ 7:0];
         end

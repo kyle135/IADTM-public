@@ -53,7 +53,10 @@ A test body in `tests/` is assembled between `include/harness_head.inc` and
 
 Memory in the bench is 128 KB of RAM from `$000000`, filled with `ILLEGAL` ($4AFC)
 wherever the image doesn't reach, so a runaway program traps. Anything at or above
-`$020000` answers /BERR. Vectors are at `$000`, the handler at `$400`, and tests from
+`$020000` answers /BERR, and so does any write to `$000000`-`$006FFF`: the vectors,
+harness and test code are read-only. A stray write, or a write cycle an
+instruction shouldn't make at all (BTST, CMP, TST), fails the run. Programs must
+stay below `$7000`. Vectors are at `$000`, the handler at `$400`, and tests from
 `$1000`.
 
 ## Tests
@@ -69,6 +72,7 @@ wherever the image doesn't reach, so a runaway program traps. Anything at or abo
 | `sr.s` | MOVE to CCR/SR, MOVE from SR, ANDI/ORI/EORI to SR, MOVE USP, user mode, privilege violations |
 | `exc.s` | TRAP #2-#15, TRAPV, CHK (all source forms), ILLEGAL and Line A/F, address and bus errors, trace |
 | `alu_mem.s` | ALU family with An/#<data>/memory operands: <ea>,Dn, ADDA/SUBA/CMPA, Dn,<ea> read-modify-write, ADDI/SUBI/ANDI/ORI/EORI/CMPI (to 5 words), ADDQ/SUBQ, NEG/NEGX/NOT/CLR/TST on memory, ANDI/ORI/EORI to CCR, illegal EAs, address/bus errors, trace |
+| `shift_bit_mem.s` | Memory shifts/rotates (word, by one) and BTST/BCHG/BCLR/BSET on memory and #<data> (static and dynamic, modulo 8), PC-relative BTST, static forms' EA words after the bit number, illegal EAs, address error |
 | `move_mem.s` | MOVE/MOVEA with immediate and memory operands: every mode, byte lanes and long word order, (An)+/-(An) including A7's byte step and `MOVE (An)+,(An)+`, 3-5 word instructions, memory-to-memory copies, flags, address/bus errors, illegal forms, trace |
 
 Every body runs on its own as a directed test. The functional test is all of them
@@ -78,9 +82,9 @@ master taking the bus every 300 bus states (`+ARB=300`).
 
 The suite only covers what the core executes today: register-direct operations,
 MOVE/MOVEA and the ALU family in every addressing mode, the immediate
-instructions, control flow, the SR, and exceptions. The memory forms of shifts, bit
-operations, Scc/TAS, and MOVEM and the other remaining instructions don't execute
-yet. When
+instructions, memory shifts and bit operations, control flow, the SR, and
+exceptions. Scc/TAS on memory, MOVEM, and the other remaining instructions don't
+execute yet. When
 they land, their tests go here, and a third-party 68000 functional test becomes
 practical.
 
