@@ -99,6 +99,7 @@ module mot_68000_fetch_controller
                w_peek_is_scc, w_peek_is_tas;
     wire       w_peek_is_pea, w_peek_is_link, w_peek_is_movem;
     wire       w_peek_is_mulu, w_peek_is_muls, w_peek_is_divu, w_peek_is_divs;
+    wire       w_peek_is_nbcd;
     wire       w_peek_is_ea_imm;
     wire [1:0] w_peek_ea_size;
 
@@ -168,7 +169,8 @@ module mot_68000_fetch_controller
         .o_is_mulu         ( w_peek_is_mulu         ),
         .o_is_muls         ( w_peek_is_muls         ),
         .o_is_divu         ( w_peek_is_divu         ),
-        .o_is_divs         ( w_peek_is_divs         )
+        .o_is_divs         ( w_peek_is_divs         ),
+        .o_is_nbcd         ( w_peek_is_nbcd         )
     );
 
     // ALU family / immediates: the EA is opcode[5:0], sized by opcode[7:6] -- except
@@ -234,7 +236,7 @@ module mot_68000_fetch_controller
         .i_is_ea_word        ( w_peek_is_move_from_sr || w_peek_is_move_to_ccr ||
                                w_peek_is_move_to_sr || w_peek_is_mulu || w_peek_is_muls ||
                                w_peek_is_divu || w_peek_is_divs ),
-        .i_is_ea_byte        ( w_peek_is_scc || w_peek_is_tas ),
+        .i_is_ea_byte        ( w_peek_is_scc || w_peek_is_tas || w_peek_is_nbcd ),
         .i_is_pea            ( w_peek_is_pea         ),
         .i_is_link           ( w_peek_is_link        ),
         .i_is_movem          ( w_peek_is_movem       ),

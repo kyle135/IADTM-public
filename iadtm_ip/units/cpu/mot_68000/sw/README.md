@@ -76,6 +76,7 @@ stay below `$7000`. Vectors are at `$000`, the handler at `$400`, and tests from
 | `sr_scc_mem.s` | MOVE to CCR/SR from memory and #<data>, MOVE from SR to memory, Scc and TAS on memory, user-mode privilege rules, illegal EAs, address errors |
 | `stack_mem.s` | PEA, LINK/UNLK (including LINK A7), MOVEM to and from memory: control modes, -(An) reversed, (An)+, PC-relative, sign extension, An in its own list, empty mask, illegal EAs, address and bus errors |
 | `muldiv.s` | MULU/MULS/DIVU/DIVS with Dn, #<data> and memory sources: products, {remainder, quotient}, signed truncation and remainder sign, overflow, divide by zero (vector 5, C cleared), flags |
+| `xy_bcd.s` | ABCD/SBCD `Dy,Dx` and `-(Ay),-(Ax)`, NBCD on Dn and memory, ADDX/SUBX `-(Ay),-(Ax)` (multi-precision, sticky Z, A7 byte step), CMPM `(Ay)+,(Ax)+` (string compare, Ax = Ay), address error |
 | `move_mem.s` | MOVE/MOVEA with immediate and memory operands: every mode, byte lanes and long word order, (An)+/-(An) including A7's byte step and `MOVE (An)+,(An)+`, 3-5 word instructions, memory-to-memory copies, flags, address/bus errors, illegal forms, trace |
 
 Every body runs on its own as a directed test. The functional test is all of them

@@ -116,7 +116,7 @@ module mot_68000
     logic [31:0] w_mv_value;                    // The value being moved, whatever its source
     logic        w_src_misaligned;              // Word/long EA operand at an odd address
     logic        w_mv_dst_misaligned;           // Word/long destination at an odd address
-    typedef enum logic [2:0] {X_IDLE, X_SRC, X_DST, X_MM, X_MD} xs_t;
+    typedef enum logic [2:0] {X_IDLE, X_SRC, X_DST, X_MM, X_MD, X_SRC2} xs_t;
     xs_t         r_xs;                          // Execute sequencer: reading source / writing destination
     logic [31:0] r_xdata;                       // Value being written
     logic        r_xs_trace;                    // The sequenced instruction began with T=1
@@ -228,6 +228,23 @@ module mot_68000
     logic        w_md_busy, w_md_done, w_md_ovf, w_md_n, w_md_z;
     logic [31:0] w_md_result;
     logic        w_md_fin;                      // Result valid (X_MD and the unit done)
+    // ADDX/SUBX/ABCD/SBCD -(Ay),-(Ax), CMPM (Ay)+,(Ax)+, and the BCD instructions (slice 7)
+    logic        w_xy_addx, w_xy_subx, w_xy_abcd, w_xy_sbcd, w_xy_cmpm, w_xy, w_xy_bcd;
+    logic [ 1:0] w_xy_size;
+    logic [31:0] w_xy_stepy, w_xy_stepx;        // (An) step for Ay / Ax (A7 byte: 2)
+    logic [31:0] w_xy_adr_y, w_xy_adr_x;        // Source / destination operand address
+    logic        w_xy_go;                       // Retire
+    logic        w_xy_rd1, w_xy_rd2;            // Source read / destination read started
+    logic        w_xy_exec;                     // Both operands in: compute
+    logic        w_xy_wr_start;                 // Write-back started (all but CMPM)
+    logic [31:0] r_xsrc;                        // Source operand (first read)
+    logic        w_sx_nbcd;                     // NBCD <ea> on memory
+    logic        w_bcd_rr;                      // ABCD/SBCD Dy,Dx at retire
+    logic        w_nbcd_d;                      // NBCD Dn at retire
+    logic        w_bcd_flags;                   // A BCD result this cycle
+    logic [ 1:0] w_bcd_op;
+    logic [ 7:0] w_bcd_dst, w_bcd_src, w_bcd_res;
+    logic        w_bcd_c, w_bcd_v, w_bcd_n;
     logic        w_exec_imm_ccr;                // ANDI/ORI/EORI #<data>,CCR
     logic        w_dec_is_imm_ccr;
     logic [ 7:0] w_imm_ccr_wdat;
@@ -890,24 +907,27 @@ module mot_68000
     assign w_src_misaligned    = (w_ea_size != 2'b00) && w_ea_adr[0];
     assign w_mv_dst_misaligned = (w_dec_move_size != 2'b00) && w_dst_ea_adr[0];
     assign w_xs_gen       = r_retire && (w_mv_seq || w_ae_seq || w_sb_seq || w_sx_seq || w_md_seq);
-    assign w_xs_start     = w_xs_gen || w_stk_push || w_ul_pop || w_mm_go || (r_retire && w_md_ok);
+    assign w_xs_start     = w_xs_gen || w_stk_push || w_ul_pop || w_mm_go || (r_retire && w_md_ok) || w_xy_go;
     assign w_xs_rd_done   = (r_xs == X_SRC) && w_opu_done;
     assign w_xs_wr_done   = (r_xs == X_DST) && w_opu_done;
     assign w_xs_rd_start  = w_xs_gen && w_ea_is_memory && !w_src_misaligned;
     assign w_xs_wr_start  = (w_mv && ((w_xs_gen && !w_ea_is_memory) || (w_xs_rd_done && !w_mv_dst_reg)) &&
                              !w_mv_dst_misaligned) ||
                             (w_xs_rd_done && (w_ae_wb || w_sb_wb || w_sx_wb));
-    assign w_xs_done      = (w_xs_rd_done && !w_md && (w_mv ? w_mv_dst_reg : !(w_ae_wb || w_sb_wb || w_sx_wb))) ||
-                            w_xs_wr_done || w_mm_done || w_md_fin;
-    assign w_op_rd_start  = w_xs_rd_start || w_ul_rd_start;
+    assign w_xs_done      = (w_xs_rd_done && !w_md && !w_xy && (w_mv ? w_mv_dst_reg : !(w_ae_wb || w_sb_wb || w_sx_wb))) ||
+                            w_xs_wr_done || w_mm_done || w_md_fin || (w_xy_exec && w_xy_cmpm);
+    assign w_op_rd_start  = w_xs_rd_start || w_ul_rd_start || w_xy_rd1;
     assign w_op_wr_start  = w_xs_wr_start || w_stk_wr_start;
     assign w_opaddr_err   = (w_xs_gen && w_ea_is_memory && w_src_misaligned) ||
                             (w_mv && ((w_xs_gen && !w_ea_is_memory) || (w_xs_rd_done && !w_mv_dst_reg)) &&
                              w_mv_dst_misaligned) ||
                             (w_stk_push && w_reg_a7[0]) || (w_ul_pop && w_sel_a_ea[0]) ||
-                            (w_mm_go && w_ea_adr[0]);
-    assign w_opaddr_rd    = (w_xs_gen && w_ea_is_memory) || w_ul_pop || (w_mm_go && w_mm_load);
-    assign w_opaddr_adr   = w_stk_push ? w_sp_new : w_ul_pop ? w_sel_a_ea
+                            (w_mm_go && w_ea_adr[0]) ||
+                            (w_xy_go && (w_xy_size != 2'b00) && w_xy_adr_y[0]) ||
+                            ((r_xs == X_SRC) && w_opu_done && w_xy && (w_xy_size != 2'b00) && w_xy_adr_x[0]);
+    assign w_opaddr_rd    = (w_xs_gen && w_ea_is_memory) || w_ul_pop || (w_mm_go && w_mm_load) || w_xy;
+    assign w_opaddr_adr   = w_xy_go ? w_xy_adr_y : w_xy ? w_xy_adr_x
+                          : w_stk_push ? w_sp_new : w_ul_pop ? w_sel_a_ea
                           : (w_opaddr_rd || w_mm_go) ? w_ea_adr : w_dst_ea_adr;
 
     always_ff @(posedge i_clk or negedge i_rst_n) begin : EXECUTE_SEQUENCER
@@ -920,7 +940,12 @@ module mot_68000
             r_mm_adr   <= 32'd0;
             r_mm_last  <= 32'd0;
             r_mm_cur   <= 4'd0;
+            r_xsrc     <= 32'd0;
         end else begin
+            if (w_xy_rd2) begin
+                r_xsrc <= w_opu_rdat;
+                r_xadr <= w_xy_adr_x;
+            end
             if (w_mm_xfer) begin
                 r_mm_rem  <= w_mm_src & ~(16'd1 << w_mm_bit);
                 r_mm_last <= w_mm_xadr;
@@ -936,7 +961,10 @@ module mot_68000
                         else if (w_mm_first)    r_xs <= X_MM;
                         else if (w_md_start)    r_xs <= X_MD;
                 X_SRC:  if (w_opu_err)          r_xs <= X_IDLE;
-                        else if (w_opu_done)    r_xs <= w_xs_wr_start ? X_DST : w_md_start ? X_MD : X_IDLE;
+                        else if (w_opu_done)    r_xs <= w_xy_rd2 ? X_SRC2 : w_xs_wr_start ? X_DST
+                                                      : w_md_start ? X_MD : X_IDLE;
+                X_SRC2: if (w_opu_err)          r_xs <= X_IDLE;
+                        else if (w_opu_done)    r_xs <= w_xy_wr_start ? X_DST : X_IDLE;
                 X_DST:  if (w_opu_err || w_opu_done) r_xs <= X_IDLE;
                 X_MM:   if (w_opu_err || w_mm_done)  r_xs <= X_IDLE;
                 X_MD:   if (w_md_done)               r_xs <= X_IDLE;
@@ -991,7 +1019,7 @@ module mot_68000
                      : w_mm   ? w_mm_size
                      : w_sm   ? 2'b01
                      : w_bo   ? 2'b00
-                     : w_sx   ? ((w_sx_scc || w_sx_tas) ? 2'b00 : 2'b01)
+                     : w_sx   ? ((w_sx_scc || w_sx_tas || w_sx_nbcd) ? 2'b00 : 2'b01)
                      : w_md   ? 2'b01
                      : w_ae_a ? (w_dec_opmode[2] ? 2'b10 : 2'b01)
                      : w_ae   ? w_dec_opmode[1:0] : 2'b01;
@@ -1034,8 +1062,8 @@ module mot_68000
     assign w_sx_mtsr    = w_dec_is_move_to_sr   && !w_ea_is_dn_direct;
     assign w_sx_scc     = w_dec_is_scc          && !w_ea_is_dn_direct;
     assign w_sx_tas     = w_dec_is_tas          && !w_ea_is_dn_direct;
-    assign w_sx         = w_sx_mfsr || w_sx_mtccr || w_sx_mtsr || w_sx_scc || w_sx_tas;
-    assign w_sx_wr      = w_sx_mfsr || w_sx_scc || w_sx_tas;
+    assign w_sx         = w_sx_mfsr || w_sx_mtccr || w_sx_mtsr || w_sx_scc || w_sx_tas || w_sx_nbcd;
+    assign w_sx_wr      = w_sx_mfsr || w_sx_scc || w_sx_tas || w_sx_nbcd;
     assign w_sx_illegal = w_sx && (w_ea_illegal || w_ea_is_an_direct ||
                                    (w_sx_wr && (w_ea_pc_rel || w_ea_is_immediate)));
     assign w_sx_ok      = w_sx && !w_sx_illegal && !(w_sx_mtsr && !w_sr_s);
@@ -1046,6 +1074,7 @@ module mot_68000
     assign w_sx_val     = w_ea_is_immediate ? w_imm_val : w_opu_rdat;
     assign w_sx_wdat    = w_sx_mfsr ? {16'd0, w_sr}
                         : w_sx_scc  ? {24'd0, {8{w_cond_true}}}
+                        : w_sx_nbcd ? {24'd0, w_bcd_res}
                                     : w_bit_result;                   // TAS: byte | $80
 
     // PEA, LINK, UNLK, MOVEM (slice 5).
@@ -1111,6 +1140,42 @@ module mot_68000
     assign w_md_zdiv    = w_md_ready && w_md_div && (w_md_src == 16'd0);
     assign w_md_start   = w_md_ready && !w_md_zdiv;
     assign w_md_fin     = (r_xs == X_MD) && w_md_done;
+
+    // ADDX/SUBX/ABCD/SBCD -(Ay),-(Ax) and CMPM (Ay)+,(Ax)+ (slice 7): the source is
+    // read first (Ay stepped as that read starts), then the destination (Ax stepped,
+    // from the already-updated registers, so Ax = Ay works), then the result is
+    // written back to the destination address -- except for CMPM, which only sets
+    // flags. A byte step on A7 is 2. The BCD instructions use mot_68000_bcd: ABCD/SBCD
+    // Dy,Dx and NBCD Dn at retire, the memory forms through the sequencer (NBCD <ea>
+    // as a single-operand read-modify-write, like the w_sx_* family).
+    assign w_xy_addx  = w_dec_is_addx && w_dec_ea_mode[0];
+    assign w_xy_subx  = w_dec_is_subx && w_dec_ea_mode[0];
+    assign w_xy_abcd  = w_dec_is_abcd && w_dec_ea_mode[0];
+    assign w_xy_sbcd  = w_dec_is_sbcd && w_dec_ea_mode[0];
+    assign w_xy_cmpm  = w_dec_is_cmpm;
+    assign w_xy       = w_xy_addx || w_xy_subx || w_xy_abcd || w_xy_sbcd || w_xy_cmpm;
+    assign w_xy_bcd   = w_xy_abcd || w_xy_sbcd;
+    assign w_xy_size  = w_xy_bcd ? 2'b00 : w_dec_opmode[1:0];
+    assign w_xy_stepy = (w_xy_size == 2'b10) ? 32'd4 : (w_xy_size == 2'b01) ? 32'd2
+                      : (w_dec_ea_reg == 3'b111) ? 32'd2 : 32'd1;
+    assign w_xy_stepx = (w_xy_size == 2'b10) ? 32'd4 : (w_xy_size == 2'b01) ? 32'd2
+                      : (w_dec_reg9 == 3'b111) ? 32'd2 : 32'd1;
+    assign w_xy_adr_y = w_xy_cmpm ? w_sel_a_ea   : w_sel_a_ea   - w_xy_stepy;
+    assign w_xy_adr_x = w_xy_cmpm ? w_sel_a_reg9 : w_sel_a_reg9 - w_xy_stepx;
+    assign w_xy_go    = r_retire && w_xy;
+    assign w_xy_rd1   = w_xy_go && !((w_xy_size != 2'b00) && w_xy_adr_y[0]);
+    assign w_xy_rd2   = (r_xs == X_SRC) && w_opu_done && w_xy &&
+                        !((w_xy_size != 2'b00) && w_xy_adr_x[0]);
+    assign w_xy_exec  = (r_xs == X_SRC2) && w_opu_done;
+    assign w_xy_wr_start = w_xy_exec && !w_xy_cmpm;
+
+    assign w_sx_nbcd  = w_dec_is_nbcd && !w_ea_is_dn_direct;
+    assign w_bcd_rr   = r_retire && (w_dec_is_abcd || w_dec_is_sbcd) && !w_dec_ea_mode[0];
+    assign w_nbcd_d   = r_retire && w_dec_is_nbcd && w_ea_is_dn_direct;
+    assign w_bcd_flags = (w_xy_exec && w_xy_bcd) || w_bcd_rr || w_nbcd_d || (w_sx_exec && w_sx_nbcd);
+    assign w_bcd_op   = w_dec_is_nbcd ? 2'b10 : w_dec_is_sbcd ? 2'b01 : 2'b00;
+    assign w_bcd_dst  = w_bcd_rr ? w_sel_d_reg9[7:0] : w_nbcd_d ? w_sel_d_ea[7:0] : w_opu_rdat[7:0];
+    assign w_bcd_src  = w_bcd_rr ? w_sel_d_ea[7:0] : r_xsrc[7:0];
 
     // ANDI/ORI/EORI #<data>,CCR (not privileged).
     assign w_dec_is_imm_ccr = w_dec_is_ori_ccr || w_dec_is_andi_ccr || w_dec_is_eori_ccr;
@@ -1210,7 +1275,16 @@ module mot_68000
         w_alu_affects_x  = 1'b0;
         w_alu_sticky_z   = 1'b0;
 
-        if (w_ae_exec) begin
+        if (w_xy_exec && !w_xy_bcd) begin
+            // ADDX/SUBX -(Ay),-(Ax) and CMPM: destination (second read) op source (first)
+            w_alu_size       = w_xy_size;
+            w_alu_a          = w_opu_rdat;
+            w_alu_b          = r_xsrc;
+            w_alu_affects_x  = !w_xy_cmpm;
+            w_alu_sticky_z   = !w_xy_cmpm;
+            w_alu_op         = w_xy_addx ? ALU_OP_ADDX : w_xy_subx ? ALU_OP_SUBX : ALU_OP_CMP;
+        end
+        else if (w_ae_exec) begin
             // ALU family with an An, #<data> or memory EA (see w_ae_* above). a is the
             // destination operand, b the source; unary ops and TST use b.
             w_alu_size       = w_ea_size;
@@ -1391,6 +1465,28 @@ module mot_68000
             if (w_dec_ea_reg == 3'b111) w_rf_wr_a7 = 1'b1;
             else                        w_rf_wr_a  = 7'b000_0001 << w_dec_ea_reg;
         end
+        else if (w_xy_rd1) begin
+            // -(Ay)/(Ay)+ as the source read starts
+            w_rf_wdat = w_xy_cmpm ? w_sel_a_ea + w_xy_stepy : w_xy_adr_y;
+            if (w_dec_ea_reg == 3'b111) w_rf_wr_a7 = 1'b1;
+            else                        w_rf_wr_a  = 7'b000_0001 << w_dec_ea_reg;
+        end
+        else if (w_xy_rd2) begin
+            // -(Ax)/(Ax)+ as the destination read starts
+            w_rf_wdat = w_xy_cmpm ? w_sel_a_reg9 + w_xy_stepx : w_xy_adr_x;
+            if (w_dec_reg9 == 3'b111) w_rf_wr_a7 = 1'b1;
+            else                      w_rf_wr_a  = 7'b000_0001 << w_dec_reg9;
+        end
+        else if (w_bcd_rr) begin
+            // ABCD/SBCD Dy,Dx: Dx low byte
+            w_rf_wdat = {w_sel_d_reg9[31:8], w_bcd_res};
+            w_rf_wr_d = 8'b0000_0001 << w_dec_reg9;
+        end
+        else if (w_nbcd_d) begin
+            // NBCD Dn: Dn low byte
+            w_rf_wdat = {w_sel_d_ea[31:8], w_bcd_res};
+            w_rf_wr_d = 8'b0000_0001 << w_dec_ea_reg;
+        end
         else if (w_md_fin && !w_md_ovf) begin
             // MULU/MULS/DIVU/DIVS: Dn <- product or {remainder, quotient}
             w_rf_wdat = w_md_result;
@@ -1563,7 +1659,8 @@ module mot_68000
                         (w_exec_alu_an && w_dec_is_cmpa) ||
                         w_exec_move_reg || w_exec_move_to_ccr || (w_xs_wr_done && w_mv) ||
                         w_ae_flags || w_exec_imm_ccr || w_sb_exec ||
-                        (w_sx_exec && (w_sx_mtccr || w_sx_tas)) || w_md_fin;
+                        (w_sx_exec && (w_sx_mtccr || w_sx_tas || w_sx_nbcd)) || w_md_fin ||
+                        (w_xy_exec && !w_xy_bcd) || w_bcd_flags;
 
     always_comb begin : CCR_WDATA_MUX
         if (w_stack_restore_ccr)
@@ -1578,7 +1675,10 @@ module mot_68000
                           w_md_ovf, 1'b0};
         else if (w_sx_exec && w_sx_mtccr)
             w_ccr_wdat = w_sx_val[7:0];
-        else if (w_ae_flags || w_exec_addq_d || w_exec_subq_d || w_exec_clr_d || w_exec_neg_d ||
+        else if (w_bcd_flags)
+            // BCD: C = X = decimal carry/borrow, Z cleared if nonzero (else unchanged)
+            w_ccr_wdat = {3'b000, w_bcd_c, w_bcd_n, w_sr_z && (w_bcd_res == 8'd0), w_bcd_v, w_bcd_c};
+        else if ((w_xy_exec && !w_xy_bcd) || w_ae_flags || w_exec_addq_d || w_exec_subq_d || w_exec_clr_d || w_exec_neg_d ||
                  w_exec_not_d  || w_exec_tst_d  || w_exec_alu_dn || w_exec_eor_dn ||
                  w_exec_alu_an || w_exec_addx_d || w_exec_subx_d || w_exec_negx_d ||
                  w_exec_ext_d)
@@ -2248,6 +2348,17 @@ module mot_68000
         .o_num_ext_words    (                        ),
         .o_illegal          ( w_dst_ea_illegal       ));
 
+    mot_68000_bcd
+    u_bcd
+    (   .i_op               ( w_bcd_op               ),
+        .i_dst              ( w_bcd_dst              ),
+        .i_src              ( w_bcd_src              ),
+        .i_x                ( w_sr_x                 ),
+        .o_res              ( w_bcd_res              ),
+        .o_c                ( w_bcd_c                ),
+        .o_v                ( w_bcd_v                ),
+        .o_n                ( w_bcd_n                ));
+
     mot_68000_muldiv
     u_muldiv
     (   .i_clk              ( i_clk                  ),
@@ -2267,13 +2378,15 @@ module mot_68000
     u_operand_unit
     (   .i_clk              ( i_clk                  ),
         .i_rst_n            ( i_rst_n                ),
-        .i_start            ( w_op_rd_start || w_op_wr_start || w_mm_xfer ),
-        .i_wr               ( w_op_wr_start || (w_mm_xfer && !w_mm_load) ),
-        .i_size             ( (w_stk_push || w_ul_pop) ? 2'b10 : w_ea_size ),
-        .i_adr              ( w_stk_wr_start ? w_sp_new : w_ul_rd_start ? w_sel_a_ea
+        .i_start            ( w_op_rd_start || w_op_wr_start || w_mm_xfer || w_xy_rd2 || w_xy_wr_start ),
+        .i_wr               ( w_op_wr_start || (w_mm_xfer && !w_mm_load) || w_xy_wr_start ),
+        .i_size             ( (w_stk_push || w_ul_pop) ? 2'b10 : w_xy ? w_xy_size : w_ea_size ),
+        .i_adr              ( w_xy_rd1 ? w_xy_adr_y : w_xy_rd2 ? w_xy_adr_x : w_xy_wr_start ? r_xadr
+                            : w_stk_wr_start ? w_sp_new : w_ul_rd_start ? w_sel_a_ea
                             : w_mm_xfer ? w_mm_xadr
                             : w_xs_rd_start ? w_ea_adr : w_mv ? w_dst_ea_adr : r_xadr ),
-        .i_wdat             ( w_stk_wr_start ? (w_dec_is_pea ? w_ea_adr : w_lk_val)
+        .i_wdat             ( w_xy_wr_start ? (w_xy_bcd ? {24'd0, w_bcd_res} : w_alu_result)
+                            : w_stk_wr_start ? (w_dec_is_pea ? w_ea_adr : w_lk_val)
                             : w_mm ? w_mm_regval
                             : w_mv ? w_mv_value : w_sm ? w_shift_result : w_bo ? w_bit_result
                                                   : w_sx ? w_sx_wdat : w_alu_result ),
