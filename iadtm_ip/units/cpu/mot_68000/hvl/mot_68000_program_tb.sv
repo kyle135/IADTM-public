@@ -6,9 +6,11 @@
 // from the vector table, so it never needs to look inside the core to decide.
 //
 // Memory: 128 KB of zero-wait RAM at $000000-$01FFFF (optionally with wait states);
-// anything above is unmapped and answers /BERR. $000000-$006FFF (vectors, harness and
-// test code) is read-only: a write there answers /BERR too, so a stray write -- or a
-// write cycle an instruction shouldn't make at all -- fails the run. The image is loaded with $readmemh
+// anything above is unmapped and answers /BERR (+RAM_TOP moves the limit; the bench
+// holds 1 MB, mirrored above that). $000000-$006FFF (vectors, harness and
+// test code) is read-only by default (+ROM_TOP): a write there answers /BERR too, so a
+// stray write -- or a write cycle an instruction shouldn't make at all -- fails the run.
+// The image is loaded with $readmemh
 // as 16-bit words, and every word it doesn't cover holds ILLEGAL ($4AFC), so a
 // runaway program traps instead of wandering.
 //
@@ -30,6 +32,14 @@
 //   +ARB=<n>             every n bus states, another master takes the bus for 40
 //   +TRACE               print each instruction as it retires
 //   +CLK_HALF=<ns>       half-period of i_clk (default 5, i.e. 10 ns)
+//   +ROM_TOP=<hex>       end of the read-only window (default 7000; 0 = all RAM writable)
+//   +RAM_TOP=<hex>       end of RAM (default 20000; 1000000 maps all 16 MB, 1 MB mirrored)
+//   +PASS_PC=<hex>       also pass when the CPU fetches from this address (a program,
+//                        such as the third-party MCL68 test, that ends in a loop)
+// A taken branch to itself (Bcc.S * or Bcc.W *) can never leave, so it fails the run
+// at once with its address: that is how MCL68 reports a failed check.
+//   +STUCK_CONTINUE      triage: log each such branch, turn it into NOPs in memory and
+//                        carry on, then fail at the end with the count
 // Define PROGRAM_TB_NO_PEEK to run a design without the RTL hierarchy (a converted or
 // synthesized netlist): the failure line then omits D7/D6/PC and +TRACE is ignored.
 // Result line: "[PASS] <name> ..." or "[FAIL] <name> ..." (the latter also exits
@@ -58,7 +68,7 @@ module mot_68000_program_tb;
     logic        bus_oe_n;
     logic        rst_out_n;                     // The core's /RESET output
 
-    localparam int MEM_WORDS = 65536;           // 128 KB
+    localparam int MEM_WORDS = 524288;          // 1 MB (RAM is 128 KB unless +RAM_TOP)
     logic [15:0] mem [0:MEM_WORDS-1];
 
     string       hex_file;
@@ -73,6 +83,14 @@ module mot_68000_program_tb;
     logic        w_mapped;
     logic        w_rom;                         // Read-only window (writes fault)
     logic [23:0] w_badr;
+    logic [23:0] rom_top;
+    logic [24:0] ram_top;
+    logic [23:0] pass_pc;
+    logic        pass_pc_en;
+    logic [23:0] prog_last, prog_prev;          // The last two program-read addresses
+    logic [15:0] prog_last_word;                // ...and the word read at the last one
+    logic        stuck_continue;
+    int          stuck_hits;
     logic        w_iack;                        // Interrupt acknowledge (CPU space)
     logic        w_io;                          // Bench I/O window
     logic [15:0] w_io_rdat;
@@ -85,8 +103,8 @@ module mot_68000_program_tb;
     logic        r_rst_prev;
 
     assign w_badr   = {adr, 1'b0};
-    assign w_mapped = (w_badr < 24'h020000);
-    assign w_rom    = (w_badr < 24'h007000);
+    assign w_mapped = ({1'b0, w_badr} < ram_top);
+    assign w_rom    = (w_badr < rom_top);
     assign w_iack   = !as_n && (fc == 3'b111);
     assign w_io     = (w_badr[23:4] == 20'hF0000) && (fc != 3'b111);
     assign berr_n   = !(!as_n && !w_iack && !w_io && (!w_mapped || (w_rom && !rd_wr_n)));
@@ -94,7 +112,7 @@ module mot_68000_program_tb;
     assign vpa_n    = !w_iack;                  // Autovectored interrupts
     assign w_io_rdat = (adr[3:1] == 3'd4) ? rst_len : (adr[3:1] == 3'd5) ? rst_count : 16'h0000;
     assign dat = (!as_n && rd_wr_n && !w_iack && (w_mapped || w_io))
-               ? (w_io ? w_io_rdat : mem[adr[16:1]]) : 16'hzzzz;
+               ? (w_io ? w_io_rdat : mem[adr[19:1]]) : 16'hzzzz;
 
     // Timed interrupt requests; /IPL carries the higher raised level.
     assign w_lvl0 = (irq0_armed && irq0_cnt == 16'd0) ? irq0_level : 3'd0;
@@ -144,8 +162,8 @@ module mot_68000_program_tb;
 
     always_ff @(posedge clk) begin
         if (!as_n && !rd_wr_n && w_mapped && !w_rom) begin
-            if (!uds_n) mem[adr[16:1]][15:8] <= dat[15:8];
-            if (!lds_n) mem[adr[16:1]][ 7:0] <= dat[ 7:0];
+            if (!uds_n) mem[adr[19:1]][15:8] <= dat[15:8];
+            if (!lds_n) mem[adr[19:1]][ 7:0] <= dat[ 7:0];
         end
     end
 
@@ -183,6 +201,32 @@ module mot_68000_program_tb;
                 $finish;
             end
             if (w_badr == 24'h000084) finish_fail("TRAP #1 (a check failed)");
+        end
+    end
+
+    // Pass at +PASS_PC, and fail on a taken branch to itself: Bcc.S * fetched twice in
+    // a row, or Bcc.W * (displacement word $FFFE) fetched again after its displacement.
+    always @(posedge clk) begin
+        if (rst_n && !as_n && !r_as_prev && rd_wr_n && fc[1:0] == 2'b10) begin
+            if (pass_pc_en && w_badr == pass_pc) begin
+                if (stuck_hits != 0) finish_fail($sformatf("%0d checks branched to themselves", stuck_hits));
+                $display("[PASS] %s (%0d bus states = %0d CPU clocks)", test_name, cycles, cycles / 2);
+                $finish;
+            end
+            if (w_mapped && mem[adr[19:1]][15:12] == 4'h6 &&
+                ((w_badr == prog_last && mem[adr[19:1]][7:0] == 8'hFE) ||
+                 (w_badr == prog_prev && prog_last == w_badr + 24'd2 && prog_last_word == 16'hFFFE &&
+                  mem[adr[19:1]][7:0] == 8'h00))) begin
+                if (!stuck_continue)
+                    finish_fail($sformatf("stuck: branch to itself at $%h", w_badr));
+                $display("[STUCK] $%h", w_badr);
+                stuck_hits = stuck_hits + 1;
+                if (mem[adr[19:1]][7:0] == 8'h00) mem[adr[19:1] + 19'd1] = 16'h4E71;
+                mem[adr[19:1]] = 16'h4E71;                                  // NOP
+            end
+            prog_prev      <= prog_last;
+            prog_last      <= w_badr;
+            prog_last_word <= w_mapped ? mem[adr[19:1]] : 16'h0000;
         end
     end
 
@@ -245,6 +289,14 @@ module mot_68000_program_tb;
         if (!$value$plusargs("WAITS=%d", waits)) waits = 0;
         if (!$value$plusargs("ARB=%d", arb_period)) arb_period = 0;
         trace = $test$plusargs("TRACE");
+        if (!$value$plusargs("ROM_TOP=%h", rom_top)) rom_top = 24'h007000;
+        if (!$value$plusargs("RAM_TOP=%h", ram_top)) ram_top = 25'h0020000;
+        pass_pc_en = $value$plusargs("PASS_PC=%h", pass_pc);
+        prog_last = 24'hFFFFFF;
+        prog_prev = 24'hFFFFFF;
+        prog_last_word = 16'h0000;
+        stuck_continue = $test$plusargs("STUCK_CONTINUE");
+        stuck_hits = 0;
         cycles = 0;
         r_as_prev = 1'b0;
         rst_n = 1'b0;

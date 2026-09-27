@@ -151,6 +151,8 @@ module mot_68000
     logic        w_dst_ea_predec, w_dst_ea_postinc;
     logic [31:0] w_dst_ea_adjust;
     logic        w_dst_ea_illegal;
+    logic [ 1:0] w_dst_ea_num_ext_words;         // MOVE destination's extension words
+    logic [31:0] w_ea_pc_base;                   // PC-relative base: the EA's own extension word
     // ALU family with any EA (memory-operand slice 2)
     logic [ 1:0] w_ea_size;                     // Operand size for the EA field (opcode[5:0])
     logic [15:0] w_ea_ext1, w_ea_ext2;          // That EA's extension words (after any #<data>)
@@ -1300,6 +1302,10 @@ module mot_68000
     assign w_dst_an_step = w_xs_wr_start && w_mv && (w_dst_ea_predec || w_dst_ea_postinc);
 
     // The destination EA's extension words follow the source EA's.
+    // A PC-relative EA's base is the address of its own extension word. Its words
+    // come last in every instruction except MOVE, where the destination's follow them
+    // (e.g. MOVE.B d8(PC,Xn),(xxx).W).
+    assign w_ea_pc_base = w_fc_next_pc - 32'd2 - (w_mv ? {29'd0, w_dst_ea_num_ext_words, 1'b0} : 32'd0);
     assign w_dst_ext1 = (w_ea_num_ext_words == 2'd0) ? w_fc_ext1
                       : (w_ea_num_ext_words == 2'd1) ? w_fc_ext2 : w_fc_ext3;
     assign w_dst_ext2 = (w_ea_num_ext_words == 2'd0) ? w_fc_ext2
@@ -2398,9 +2404,7 @@ module mot_68000
         .i_reg_d            ( w_reg_d                ), // [32] D0-D7
         .i_reg_a            ( w_reg_a                ), // [32] A0-A6
         .i_a7               ( w_reg_a7               ), // [32] Banked A7
-        .i_pc               ( w_fc_next_pc - 32'd2   ), // [32] PC of first extension word
-                                                         //     (every executed PC-relative
-                                                         //     EA is the sole extension)
+        .i_pc               ( w_ea_pc_base           ), // [32] PC of the EA's extension word
         //----------------------------------------------//-------------------------------
         // Extension words (from fetch sequencer)       // Size & Descriptions
         //----------------------------------------------//-------------------------------
@@ -2452,7 +2456,7 @@ module mot_68000
         .o_predec           ( w_dst_ea_predec        ),
         .o_postinc          ( w_dst_ea_postinc       ),
         .o_adjust           ( w_dst_ea_adjust        ),
-        .o_num_ext_words    (                        ),
+        .o_num_ext_words    ( w_dst_ea_num_ext_words ),
         .o_illegal          ( w_dst_ea_illegal       ));
     /* verilator lint_on PINCONNECTEMPTY */
 

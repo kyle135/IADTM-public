@@ -236,3 +236,26 @@ move_mem_tests:
         move.l  (a0),d2
         CHECK_L d2,$cafef00d
         moveq   #-2,d5
+
+        TEST    $0911                   ; PC-relative source, destination with extension words
+        lea     (SCRATCH).l,a0          ; (the base is the source's own extension word)
+        moveq   #0,d0
+        move.l  d0,(a0)
+        move.l  d0,(4,a0)
+        moveq   #1,d1
+        SETCCR  $00
+        move.b  (.pcb,pc,d1.w),(SCRATCH).l      ; (d8,PC,Xn) -> (xxx).L
+        CHECK_CCR $08                   ; $B9: N
+        move.b  (a0),d0
+        CHECK_L d0,$b9
+        move.w  (.pcw,pc),(2,a0)        ; (d16,PC) -> (d16,An)
+        move.w  (2,a0),d0
+        CHECK_L d0,$a55a
+        move.l  (.pcl,pc),(4,a0)
+        move.l  (4,a0),d0
+        CHECK_L d0,$0badf00d
+        bra.s   .pcdone
+.pcb:   dc.b    $12,$b9
+.pcw:   dc.w    $a55a
+.pcl:   dc.l    $0badf00d
+.pcdone:

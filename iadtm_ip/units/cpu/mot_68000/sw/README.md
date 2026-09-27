@@ -17,18 +17,20 @@ From this directory:
 
 ```bash
 make tools          # optional: rebuild vasm from source into tools/
-make regression     # every directed test, then the functional test three ways
+make regression     # every directed test, the functional test three ways, and MCL68
 make directed       # directed tests only
 make functional     # functional test only
 python3 run_regression.py alu shift      # chosen directed tests
 python3 run_regression.py --trace exc    # print every retired instruction
+python3 run_regression.py --mcl68-only   # the third-party MCL68 test only
 ```
 
 `--design` runs the suite on another mot_68000 (Gate 11's sv2v output or a
 synthesized netlist) in place of `hdl/*.sv`, with the bench's peeks into the RTL
 hierarchy compiled out (`PROGRAM_TB_NO_PEEK`). `--gate-level` also honours the
 cells' `specify` delays and slows `i_clk` to 40 ns (`+CLK_HALF=20`). From the unit
-directory, `make gate11_sim_sv2v` and `make gate11_sim_osu018` do this.
+directory, `make gate11_sim_sv2v` and `make gate11_sim_osu018` do this. MCL68 runs
+with `--design` (on Verilator) but not at gate level.
 
 ## How a test works
 
@@ -59,7 +61,8 @@ A test body in `tests/` is assembled between `include/harness_head.inc` and
 
 Memory in the bench is 128 KB of RAM from `$000000`, filled with `ILLEGAL` ($4AFC)
 wherever the image doesn't reach, so a runaway program traps. Anything at or above
-`$020000` answers /BERR, and so does any write to `$000000`-`$006FFF`: the vectors,
+`$020000` answers /BERR (`+RAM_TOP` moves the limit; the bench holds 1 MB, mirrored
+above that), and so does any write to `$000000`-`$006FFF` (`+ROM_TOP`): the vectors,
 harness and test code are read-only. A stray write, or a write cycle an
 instruction shouldn't make at all (BTST, CMP, TST), fails the run. Programs must
 stay below `$7000`. Vectors are at `$000`, the handler at `$400`, and tests from
@@ -88,7 +91,7 @@ cycle while the CPU drives `/RESET` low fails the run.
 | `smoke.s` | The harness itself: constants, checks, an RTE-returning and a label-continuing exception |
 | `move.s` | MOVEQ, register MOVE/MOVEA (B/W/L), SWAP, EXG, EXT, LEA in every control mode |
 | `alu.s` | ADD/SUB/CMP/AND/OR/EOR/NOT/NEG/CLR/TST, ADDQ/SUBQ on Dn and An, ADDA/SUBA/CMPA, ADDX/SUBX/NEGX |
-| `shift.s` | ASx/LSx/ROx/ROXx with immediate and register counts, including zero and modulo-64 counts |
+| `shift.s` | ASx/LSx/ROx/ROXx with immediate and register counts, including zero and modulo-64 counts, and ROL/ROR by zero and by multiples of the size |
 | `bit.s` | BTST/BSET/BCLR/BCHG (dynamic and static), Scc, TAS |
 | `branch.s` | All Bcc conditions taken and not taken, BRA, DBcc, JMP/JSR modes, BSR/RTS nesting |
 | `sr.s` | MOVE to CCR/SR, MOVE from SR, ANDI/ORI/EORI to SR, MOVE USP, user mode, privilege violations |
@@ -101,15 +104,36 @@ cycle while the CPU drives `/RESET` low fails the run.
 | `movep.s` | MOVEP.W/.L to and from memory: even and odd addresses, negative displacements, the bytes in between untouched, Dx's upper word on .W loads, flags, A7 as the base, a bus error part-way through a store (long frame, bytes already written, recovery) |
 | `stop_reset.s` | STOP: woken by a later interrupt (stacked PC and SR checked), a request already pending, a masked request that must not wake it, level 7 with a mask of 7, a trace owed by STOP, STOP into user mode; RESET: `/RESET` pulse length (248 bus states) and count, no state change; both privilege violations |
 | `xy_bcd.s` | ABCD/SBCD `Dy,Dx` and `-(Ay),-(Ax)`, NBCD on Dn and memory, ADDX/SUBX `-(Ay),-(Ax)` (multi-precision, sticky Z, A7 byte step), CMPM `(Ay)+,(Ax)+` (string compare, Ax = Ay), address error |
-| `move_mem.s` | MOVE/MOVEA with immediate and memory operands: every mode, byte lanes and long word order, (An)+/-(An) including A7's byte step and `MOVE (An)+,(An)+`, 3-5 word instructions, memory-to-memory copies, flags, address/bus errors, illegal forms, trace |
+| `move_mem.s` | MOVE/MOVEA with immediate and memory operands: every mode, byte lanes and long word order, (An)+/-(An) including A7's byte step and `MOVE (An)+,(An)+`, 3-5 word instructions, memory-to-memory copies, flags, address/bus errors, illegal forms, trace, a PC-relative source with destination extension words |
 
 Every body runs on its own as a directed test. The functional test is all of them
 in one program run to a single pass point. It runs three times: with zero-wait
 memory, with two wait clocks on every cycle (`+WAITS=2`), and with another bus
 master taking the bus every 300 bus states (`+ARB=300`).
 
-The suite covers every 68000 instruction, each through its own directed tests. A
-third-party 68000 functional test, to check them independently, is the next step.
+The suite covers every 68000 instruction, each through its own directed tests.
+
+## Third-party test: MCL68
+
+The regression also runs Ted Fried's MCL68 opcode test (MicroCore Labs, MIT
+licence). It is a self-checking program exercising every opcode, addressing mode
+and flag, kept as published under `third_party/mcl68/` (see its
+[README](third_party/mcl68/README.md)). The published S-record is loaded with 23
+documented errata: checks whose expected values are the EASy68K simulator's rather
+than the 68000's (SR reserved bits, invalid-BCD arithmetic).
+
+It runs to its pass point in about 50 million bus states, on a Verilator build of
+the program bench (about 25 s). The bench options it uses are general:
+
+| Plusarg | Use |
+| --- | --- |
+| `+RAM_TOP=<hex>` | End of RAM (default `20000`; `1000000` maps all 16 MB) |
+| `+ROM_TOP=<hex>` | End of the read-only window (default `7000`; `0` for none) |
+| `+PASS_PC=<hex>` | Pass when the CPU fetches from this address |
+| `+STUCK_CONTINUE` | Triage: log every taken branch to itself, NOP it out, carry on |
+
+A taken branch to itself (`Bcc.S *`, `Bcc.W *`) fails any run at once with its
+address; a correct program can never leave one.
 
 ## Tools
 

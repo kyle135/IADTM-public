@@ -23,10 +23,11 @@
 //          modeled as a (W+1)-bit circular rotate of {X, data}, which naturally
 //          reproduces the datasheet's zero-count behaviour (X unaffected, C=X, data
 //          unchanged) without a special case.
-//      Register-count zero-count semantics (C cleared for shifts; C/data unchanged
-//      with C taken from the relevant boundary bit for ROL/ROR) follow the commonly
-//      implemented convention (matching mature software cores such as Musashi); exact
-//      silicon-quirk fidelity for every edge case is a Gate 16 concern, not this gate.
+//      Register-count zero-count semantics follow the Programmer's Reference Manual
+//      (and Musashi): a zero count clears C for shifts and for ROL/ROR. A nonzero ROL/ROR
+//      count that is a multiple of the width leaves the data unchanged, and C is the
+//      last bit rotated out -- bit 0 for ROL, the MSB for ROR -- as for any other count.
+//      Exact silicon-quirk fidelity for every edge case is a Gate 16 concern.
 //      Purely combinational: it performs no register-file or bus access itself.
 //
 //  Date:        2026-09-01
@@ -149,8 +150,8 @@ module mot_68000_shift_unit
     assign b_rot_amt = i_count % 6'd8;
     assign b_rol = (b_rot_amt == 6'd0) ? b_data : ((b_data << b_rot_amt) | (b_data >> (6'd8 - b_rot_amt)));
     assign b_ror = (b_rot_amt == 6'd0) ? b_data : ((b_data >> b_rot_amt) | (b_data << (6'd8 - b_rot_amt)));
-    assign b_c_rol = (b_rot_amt == 6'd0) ? b_data[7] : b_rol[0];
-    assign b_c_ror = (b_rot_amt == 6'd0) ? b_data[0] : b_ror[7];
+    assign b_c_rol = (i_count == 6'd0) ? 1'b0 : b_rol[0];
+    assign b_c_ror = (i_count == 6'd0) ? 1'b0 : b_ror[7];
     assign b_ring = {i_x_in, b_data};
     assign r9_a      = (i_count >= 6'd36) ? i_count - 6'd36 : i_count;
     assign r9_b      = (r9_a    >= 6'd18) ? r9_a    - 6'd18 : r9_a;
@@ -176,8 +177,8 @@ module mot_68000_shift_unit
     assign w_rot_amt = i_count % 6'd16;
     assign w_rol = (w_rot_amt == 6'd0) ? w_data : ((w_data << w_rot_amt) | (w_data >> (6'd16 - w_rot_amt)));
     assign w_ror = (w_rot_amt == 6'd0) ? w_data : ((w_data >> w_rot_amt) | (w_data << (6'd16 - w_rot_amt)));
-    assign w_c_rol = (w_rot_amt == 6'd0) ? w_data[15] : w_rol[0];
-    assign w_c_ror = (w_rot_amt == 6'd0) ? w_data[0]  : w_ror[15];
+    assign w_c_rol = (i_count == 6'd0) ? 1'b0 : w_rol[0];
+    assign w_c_ror = (i_count == 6'd0) ? 1'b0 : w_ror[15];
     assign w_ring = {i_x_in, w_data};
     assign r17_a     = (i_count >= 6'd34) ? i_count - 6'd34 : i_count;
     assign w_rox_amt = (r17_a   >= 6'd17) ? r17_a   - 6'd17 : r17_a;      // i_count % 17
@@ -202,8 +203,8 @@ module mot_68000_shift_unit
     assign l_rot_amt = i_count % 6'd32;
     assign l_rol = (l_rot_amt == 6'd0) ? l_data : ((l_data << l_rot_amt) | (l_data >> (6'd32 - l_rot_amt)));
     assign l_ror = (l_rot_amt == 6'd0) ? l_data : ((l_data >> l_rot_amt) | (l_data << (6'd32 - l_rot_amt)));
-    assign l_c_rol = (l_rot_amt == 6'd0) ? l_data[31] : l_rol[0];
-    assign l_c_ror = (l_rot_amt == 6'd0) ? l_data[0]  : l_ror[31];
+    assign l_c_rol = (i_count == 6'd0) ? 1'b0 : l_rol[0];
+    assign l_c_ror = (i_count == 6'd0) ? 1'b0 : l_ror[31];
     assign l_ring = {i_x_in, l_data};
     assign l_rox_amt = (i_count >= 6'd33) ? i_count - 6'd33 : i_count;  // i_count % 33
     assign l_roxl_ring = (l_rox_amt == 6'd0) ? l_ring : ((l_ring << l_rox_amt) | (l_ring >> (6'd33 - l_rox_amt)));

@@ -39,8 +39,9 @@ PEA/LINK/UNLK/MOVEM (5), MULU/MULS/DIVU/DIVS (6), ADDX/SUBX/CMPM memory forms an
 the BCD instructions (7), STOP/RESET (8), and MOVEP (9). Every 68000 instruction
 now executes. Gate 11 closed synthesis: the RTL is lint-clean, and it meets a
 16.67 MHz CPU clock both on OSU018 standard cells and on the ML505's XC5VLX50T (see
-[Synthesis Results](#synthesis-results)).
-`make regression` passes and gates every change (see
+[Synthesis Results](#synthesis-results)). A third-party test, Ted Fried's MCL68
+opcode test, now runs clean in the regression, which completes Gate 10's deferred
+item. `make regression` passes and gates every change (see
 [Verification](#verification)). The narrative under [Current State](#current-state)
 is the history of how each piece landed; this section is the to-do list.
 
@@ -50,9 +51,15 @@ Every decoded instruction executes; none retires as a silent no-op any more. The
 last of the memory-operand slices were 4 (MOVE to/from SR/CCR with
 memory/`#<data>`, Scc/TAS on memory), 5 (PEA, LINK/UNLK, MOVEM), 6
 (MULU/MULS/DIVU/DIVS), 7 (ADDX/SUBX/CMPM memory forms, ABCD/SBCD/NBCD), 8 (STOP,
-RESET) and 9 (MOVEP). Each is checked by its own directed tests only. Next, adopt a
-third-party 68000 functional test (Gate 10's deferred item) to check them
-independently.
+RESET) and 9 (MOVEP).
+
+Besides our own directed tests, every instruction is checked by a third-party
+program, Ted Fried's MCL68 opcode test. It exercises every opcode, addressing mode
+and flag, runs clean in `make regression`, and found two core bugs (see
+[Current State](#current-state)). Its checks come from the EASy68K simulator, so
+23 words that encode EASy68K rather than the 68000 are corrected by documented
+errata. Instruction-level vectors from a cycle-exact reference (for example the
+MAME-generated SingleStepTests suite) are Gate 17.
 
 ### 2. Exception-model gaps (left from Gate 8)
 
@@ -105,6 +112,11 @@ independently.
   - the EA unit's decode block is `always @*`;
   - the `(An)+`/`-(An)` arithmetic lives in continuous assigns;
   - one bench task avoids a `for (int i ...)` loop.
+  - MCL68's 50-million-bus-state run takes about half an hour on Icarus 11 (it
+    passes, one bus state from Verilator's count), so it runs on a Verilator build
+    of the program bench (about 25 s). Two Icarus triage runs with
+    `+STUCK_CONTINUE`, which rewrites the bench's memory mid-run, crashed with an
+    internal `vvp` assertion.
 - **vasm:** `sw/bin/vasmm68k_mot` is checked in; see `sw/bin/VASM_LICENSE.txt`
   before distributing the repository beyond its current private use.
 - **Synthesis front ends (Gate 11):** keep the RTL within what all of these accept.
@@ -446,8 +458,9 @@ zero-count shift X rule, SR-immediate privilege, CHK's N update, and EXT.L. The
 last was a gap in the test that the mutation exposed, now fixed.
 
 The functional test is our own program for the implemented subset. A third-party
-68000 functional test can't pass until the memory-operand forms of the ALU and the
-other instructions execute (MOVE's landed after Gate 10, below); it is tracked for then.
+68000 functional test couldn't pass until the memory-operand forms of the ALU and the
+other instructions executed (MOVE's landed after Gate 10, below). It landed after
+Gate 11: the MCL68 opcode test, described at the end of this section.
 
 Synthesis came later: Gate 11, after the memory-operand slices below.
 
@@ -673,6 +686,36 @@ Gate 11 (synthesis closure) is complete; the numbers are under
   - The OSU018 gate-level netlist also passes all 20, with the cells' `specify`
     delays and a 40 ns `i_clk`. It takes one extra bus state in every run, from
     how reset release meets the first clock edge.
+
+After Gate 11, the third-party functional test Gate 10 deferred landed:
+- **The test:** Ted Fried's MCL68 opcode test (MicroCore Labs, MIT licence), a
+  self-checking program exercising every opcode, addressing mode and flag. It is
+  kept as published under `sw/third_party/mcl68/`: the source, the EASy68K
+  S-record and the listing, pinned to upstream commit `59e8c7e7`.
+- **Running it:** the program bench gained `+RAM_TOP` (all 16 MB mapped, 1 MB
+  mirrored), `+ROM_TOP`, `+PASS_PC` and `+STUCK_CONTINUE`. A taken branch to itself
+  now fails any run at once, and `run_regression.py` names the MCL68 source line
+  of a failure from the listing.
+  - The run is about 50 million bus states: 25 seconds on a Verilator build of
+    the bench, about half an hour on Icarus 11 (where it also passes).
+- **Two core bugs found, both fixed, each with a new directed test:**
+  - A MOVE with a PC-relative source took its base from the instruction's last
+    word, not the source's own extension word. That is wrong whenever the
+    destination has extension words, e.g. `move.b d8(PC,Dn),(xxx).W`
+    (`move_mem.s` `$0911`).
+  - ROL/ROR by a register count: a zero count left C set from a boundary bit
+    instead of clearing it. A nonzero multiple of the size took C from the wrong
+    end, where it should be the last bit rotated out (`shift.s` `$040c`).
+- **23 errata (`errata.txt`), each checked against the image before use:** checks
+  whose expected values are EASy68K's rather than the 68000's.
+  - 8 MOVE-from-SR checks expect reserved SR bits back.
+  - 12 ABCD/SBCD checks sum results over operands that aren't valid BCD, where the
+    68000's results are undefined. `bcd_models.py` shows that EASy68K's arithmetic
+    reproduces all 16 of MCL68's BCD constants; the errata use its independent
+    model of the Musashi algorithm, which the core follows.
+- **It has teeth:** of 7 faults injected in areas it covers, it catches 6. The
+  seventh, a BCD carry not reaching X, is caught by `xy_bcd.s`.
+
 The historical milestone record remains in the revision-history table at the
 bottom of this document.
 
@@ -687,10 +730,10 @@ order they should be tackled.
 | Architectural state | Register file (D0-D7, A0-A6 + banked USP/SSP), 32-bit PC, and SR/CCR implemented as reset-correct sub-modules; Gate 4-7 register writeback paths are active. | Reset-vector loading is done (Gate 8: SSP/PC from vectors 0/1). Wire the remaining memory write strobes through the control unit. | Registers reset per the datasheet (SSP and PC loaded from the vector table; S=1, T=0, I=7); user/supervisor A7 banking works. |
 | Fetch/decode | Instruction register plus a decoder resolving the entire opcode map (every line decoded to a named instruction or flagged illegal, confirmed by an exhaustive 65,536-opcode sweep). `mot_68000_fetch_controller.sv` is now the top level's only fetch path: a pre-commit peek decode drives the extension-word count for Bcc/DBcc/JMP/JSR/LEA/static-bit-ops, and commit (opcode+extensions+length+next PC) plus one-cycle-later retirement replace the old injected-fetch two-pulse convention. | None for the 68000 ISA: `mot_68000_control_length_unit.sv` counts every instruction's extension words (MOVE/MOVEA with up to four, the ALU family and immediates, bit operations and memory shifts, CHK, the SR/CCR immediates and STOP, MOVE to/from SR/CCR, Scc/TAS/NBCD, PEA, LINK, MOVEM, MOVEP and MULx/DIVx), and the PC-relative EA base is fixed. | Decoder resolves operation, size, and addressing fields for the full opcode map; extension words and PC progression are bus-backed and verified for every implemented instruction. |
 | Addressing modes | Gate 3 complete: `mot_68000_ea_unit.sv` computes the effective address (or register-direct/immediate classification) for all 14 modes from already-fetched extension words; the fetch sequencer that supplies those words and applies the pre-dec/post-inc adjustment remains future work for the bus/control layer. | Wire real extension words and register-write strobes in from the control unit/fetch sequencer once they exist. | Directed tests cover each mode's effective address, size behaviour, and extension-word handling. |
-| ISA coverage | `mot_68000_movem_unit.sv`/`mot_68000_move_unit.sv` (Gate 4), `mot_68000_alu.sv` (Gate 5), `mot_68000_shift_unit.sv`/`mot_68000_bit_unit.sv` (Gate 6), and `mot_68000_condition_unit.sv` (Gate 7) implement leaf datapaths for MOVEM ordering, MOVE/SWAP flags, ADD/SUB/CMP/ADDX/SUBX/AND/OR/EOR/NOT/NEG/NEGX/CLR/TST, ASx/LSx/ROx/ROXx, BTST/BCHG/BCLR/BSET/TAS, and all 16 condition codes. Gate 4 now executes every register-only data-movement form (MOVEQ, SWAP, register-direct MOVE/MOVEA, all three EXG forms, and the Dn-direct MOVE SR/MOVE to CCR/MOVE to SR plus MOVE USP) plus memory-address-only LEA forms through the top-level register-file, USP, EA and SR/CCR write paths, and Gate 5 executes the register-direct ALU forms (ADD/SUB/AND/OR/CMP `<ea>,Dn`, EOR `Dn,<ea>`, NOT/NEG/NEGX/CLR/TST Dn, ADDQ/SUBQ on Dn or An, ADDA/SUBA/CMPA, ADDX/SUBX `Dy,Dx`, and EXT), and Gate 6 executes the register-direct shifts/rotates, dynamic `Dn,Dn` bit ops, `Scc Dn` and `TAS Dn`; all other decoded instructions remain inert. | Memory-operand slices 1-9 made every decoded instruction execute: MOVE/MOVEA, the ALU family and immediates, memory shifts and bit operations, MOVE to/from SR/CCR and Scc/TAS on memory, PEA/LINK/UNLK/MOVEM, MULU/MULS/DIVU/DIVS, ADDX/SUBX/CMPM memory forms and ABCD/SBCD/NBCD, STOP and RESET, and MOVEP. Next, run a third-party 68000 functional test. | Per-gate directed tests pass; a 68000 functional test program runs clean. |
+| ISA coverage | `mot_68000_movem_unit.sv`/`mot_68000_move_unit.sv` (Gate 4), `mot_68000_alu.sv` (Gate 5), `mot_68000_shift_unit.sv`/`mot_68000_bit_unit.sv` (Gate 6), and `mot_68000_condition_unit.sv` (Gate 7) implement leaf datapaths for MOVEM ordering, MOVE/SWAP flags, ADD/SUB/CMP/ADDX/SUBX/AND/OR/EOR/NOT/NEG/NEGX/CLR/TST, ASx/LSx/ROx/ROXx, BTST/BCHG/BCLR/BSET/TAS, and all 16 condition codes. Gate 4 now executes every register-only data-movement form (MOVEQ, SWAP, register-direct MOVE/MOVEA, all three EXG forms, and the Dn-direct MOVE SR/MOVE to CCR/MOVE to SR plus MOVE USP) plus memory-address-only LEA forms through the top-level register-file, USP, EA and SR/CCR write paths, and Gate 5 executes the register-direct ALU forms (ADD/SUB/AND/OR/CMP `<ea>,Dn`, EOR `Dn,<ea>`, NOT/NEG/NEGX/CLR/TST Dn, ADDQ/SUBQ on Dn or An, ADDA/SUBA/CMPA, ADDX/SUBX `Dy,Dx`, and EXT), and Gate 6 executes the register-direct shifts/rotates, dynamic `Dn,Dn` bit ops, `Scc Dn` and `TAS Dn`; all other decoded instructions remain inert. | Memory-operand slices 1-9 made every decoded instruction execute: MOVE/MOVEA, the ALU family and immediates, memory shifts and bit operations, MOVE to/from SR/CCR and Scc/TAS on memory, PEA/LINK/UNLK/MOVEM, MULU/MULS/DIVU/DIVS, ADDX/SUBX/CMPM memory forms and ABCD/SBCD/NBCD, STOP and RESET, and MOVEP. The third-party MCL68 opcode test runs clean (23 documented EASy68K errata). Next, golden-reference instruction vectors (Gate 17). | Met: per-gate directed tests pass, and the MCL68 functional test program runs clean. |
 | Exceptions / interrupts | Gate 8 complete. `mot_68000_stack_unit.sv` sequences reset (SSP/PC from vectors 0/1), short-frame entry (SR, PC), the 14-byte long frame for bus/address error (status, access address, IR, SR, PC), and interrupt entry with an IACK cycle (vector from `/DTACK` data, autovector on `/VPA`, spurious on `/BERR`); RTE reuses the `OP_RTR` pull. Traps: illegal/Line A/Line F (4/10/11), privilege (8, including RTE and ANDI/ORI/EORI to SR), TRAP #n (32+n), TRAPV (7), CHK with every source form (6), odd JMP/JSR target or CHK operand address (3), fetch/stack bus error (2), trace (9). A bus error during group-0 stacking or the reset load is a double bus fault (halt, Gate 9). Interrupts: 7 levels with per-level masking, the autovector IACK E-synchronised, level 7 edge-triggered and non-maskable, trace ahead of interrupt at a boundary. | Address error on odd branch targets and pulled return PCs (zero divide, vector 5, landed with DIVU/DIVS); tracing trap instructions; address error from an odd SSP while stacking; multi-cause priority and exact stacked-PC fidelity (Gate 15). | Met: directed tests verify stack frames (short and long), vector fetch, IACK vector/autovector/spurious, and interrupt masking per level. |
 | Bus fidelity | Gate 9 complete. `mot_68000_bus_cycle_unit.sv`: S0-S7 read/write cycles, whole-clock wait states, `/UDS`/`/LDS` byte lanes, `/BERR` termination, `/BERR`+`/HALT` rerun, `/HALT` between cycles, M6800 cycles with `/VMA` synchronised to `E` (9-18 clocks). `mot_68000_bus_grant.sv`: three-wire arbitration with bus release after our cycle. Double-bus-fault halt at the top level. Inputs are sampled directly (synchronous bus logic assumed). | Confirm the `/VMA`-to-`E` alignment rule, `/BG` negation timing and E's reset phase against the MC68000 user's manual; `/BERR` during an M6800 wait; TAS's indivisible read-modify-write cycle (memory TAS runs as two ordinary cycles); floating the address bus between cycles; synchronizers for asynchronous sources (board wrapper). | Met: state-by-state traces for read, write, wait states, byte lanes, `/BERR`, rerun, IACK, M6800 and arbitration match the datasheet state tables (`mot_68000_bus_cycle_tb.sv`, `mot_68000_bus_grant_tb.sv`), and the whole CPU runs correctly under arbitration, `/HALT` and rerun (`mot_68000_bus_tb.sv`). |
-| Verification | Gate 10 complete. `make regression` runs every Icarus bench, the EA bench, the `sw/` software regression and Verilator in one target. `sw/` assembles self-checking 68000 programs with vasm and runs them on `hvl/mot_68000_program_tb.sv` (pass/fail read from the trap vector fetched): 17 directed tests plus a functional test (all of them in one program) run with zero waits, wait states, and bus-arbitration noise; the bench's I/O window supplies timed interrupts and monitors `/RESET`. | Adopt a third-party 68000 functional test; golden-reference vectors are Gate 17. | Met: one `make` target runs the full suite green; it gates every later change. |
+| Verification | Gate 10 complete. `make regression` runs every Icarus bench, the EA bench, the `sw/` software regression and Verilator in one target. `sw/` assembles self-checking 68000 programs with vasm and runs them on `hvl/mot_68000_program_tb.sv` (pass/fail read from the trap vector fetched): 17 directed tests plus a functional test (all of them in one program) run with zero waits, wait states, and bus-arbitration noise; the bench's I/O window supplies timed interrupts and monitors `/RESET`. The third-party MCL68 opcode test runs clean (Verilator build of the bench, 23 documented errata). | Golden-reference instruction vectors (Gate 17). | Met: one `make` target runs the full suite green; it gates every later change. |
 | Synthesis | Gate 11 complete. `make gate11`: zero-warning Verilator `-Wall` lint; sv2v conversion; Yosys mapped to OSU018 with OpenSTA; ISE 14.7 implementation on the ML505's XC5VLX50T; and the software regression on both sv2v's output and the OSU018 gate-level netlist. Both targets meet a 30 ns `i_clk` (16.67 MHz CPU clock). | Place and route for OSU018; I/O timing once the board wrapper exists (Gate 12). | Met: zero lint warnings; mapped netlists meet timing at the target CPU clock; area and timing documented under [Synthesis Results](#synthesis-results). |
 
 ### Staged Design Gates
@@ -730,8 +773,9 @@ gap between "passes directed tests" and "indistinguishable from real silicon."
 
 ### In-Progress Gates
 
-No roadmap gate is in progress. Gate 11 (synthesis closure) is done. Next come a
-third-party 68000 functional test (Gate 10's deferred item) and Gate 12 (system bring-up); see [Remaining Work](#remaining-work).
+No roadmap gate is in progress. Gate 11 (synthesis closure) is done, and Gate 10's
+deferred third-party functional test (MCL68) now runs clean. Next is Gate 12 (system
+bring-up); see [Remaining Work](#remaining-work) for the smaller open items.
 
 Gates 0 through 11 are complete in the checked-in regression. See the Gate 7
 entry under [Gate Definitions](#gate-definitions) below for what "complete"
@@ -1250,17 +1294,17 @@ every Icarus bench, the EA bench, `sw/`'s software regression and Verilator. The
 There are eight directed tests (smoke, move, alu, shift, bit, branch, sr, exc). The
 functional test is all of them in one program to a single pass point, run with
 zero-wait memory, two wait clocks per cycle, and another bus master taking the bus
-every 300 states. Nine injected RTL faults are each caught. The functional test is
-our own program for the implemented subset; a third-party 68000 functional test
-waits for the memory-operand forms of the ALU and the other instructions (MOVE's
-landed after Gate 10).
+every 300 states. Nine injected RTL faults are each caught. The third-party
+functional test was deferred until every instruction executed. It landed after
+Gate 11: Ted Fried's MCL68 opcode test, run clean in `make regression` with 23
+documented errata (see `sw/third_party/mcl68/`).
 
 Define Gate 11 as the synthesis-closure gate: zero-warning Verilator lint, a
 filelist under `inc/`, and mapped synthesis with timing met at the target CPU
 clock, mirroring the `mos_6502` synthesis section. Success criteria: documented
 area/timing results in this README. **Complete.** `make gate11` runs the lint, both
 syntheses and both simulations. The target is a 16.67 MHz CPU clock (30 ns `i_clk`):
-- **OSU018** (Yosys + OpenSTA, pre-layout) meets it with +16.9 ns of slack.
+- **OSU018** (Yosys + OpenSTA, pre-layout) meets it with +16.6 ns of slack.
 - **XC5VLX50T-1** (ML505, ISE 14.7) meets it after place and route.
 - The OSU018 gate-level netlist passes the whole software regression.
 
@@ -1363,9 +1407,9 @@ The flow:
 
 | Metric | Value |
 | --- | --- |
-| Cells | 31,750 (1,799 `DFFSR` flops, 17 `TBUFX1`) |
-| Cell area | 1.17 mm² (1,166,211 µm²) |
-| Setup, worst slack at 30 ns | +16.9 ns (TNS 0) |
+| Cells | 31,784 (1,799 `DFFSR` flops, 17 `TBUFX1`) |
+| Cell area | 1.17 mm² (1,166,614 µm²) |
+| Setup, worst slack at 30 ns | +16.6 ns (TNS 0) |
 | Hold, worst slack | +0.02 ns (the `/IPL` synchronisers, with zero input delay) |
 
 These are estimates with ideal clocks and no placement, routing or parasitics. The
@@ -1380,15 +1424,15 @@ No pin locations are given, because this characterises the core alone.
 
 | Metric | Value |
 | --- | --- |
-| Slice LUTs | 10,328 of 28,800 (35%) |
-| Slice registers | 1,782 of 28,800 (6%) |
-| Occupied slices | 3,897 of 7,200 (54%) |
+| Slice LUTs | 10,373 of 28,800 (36%) |
+| Slice registers | 1,786 of 28,800 (6%) |
+| Occupied slices | 3,989 of 7,200 (55%) |
 | DSP48E | 2 of 48 (the MULU/MULS multiplier) |
 | Bonded IOBs | 63 of 480 |
-| Timing at 30 ns | All constraints met: minimum period 29.863 ns (33.49 MHz), 0 timing errors, including the pin-to-pin `OFFSET` constraints |
+| Timing at 30 ns | All constraints met: minimum period 28.928 ns (34.57 MHz), 0 timing errors, including the pin-to-pin `OFFSET` constraints |
 
-PAR stops improving once a constraint is met, so 29.863 ns is not the part's limit;
-XST's own estimate before placement is 15.49 ns (64.6 MHz).
+PAR stops improving once a constraint is met, so 28.928 ns is not the part's limit;
+XST's own estimate before placement is 15.58 ns (64.2 MHz).
 
 ## Verification
 
@@ -1444,8 +1488,8 @@ autovector/vectored/spurious acknowledge, per-level masking, level-7 edge
 behaviour, trace, trace-before-interrupt ordering, and user/supervisor
 switching, all through the autonomous pipeline with an interrupt-controller
 model. It also added exact long-frame checks to the stack and exception
-benches. The broader Gate 10 functional-test baseline remains the
-longer-term verification target. After Gate 8,
+benches. The broader Gate 10 functional-test baseline was then the
+longer-term verification target (MCL68 met it after Gate 11). After Gate 8,
 `hvl/mot_68000_operand_tb.sv` (`make iverilog_operand_all`, also in
 `iverilog_gate7_unit_all`) covers ANDI/ORI/EORI to SR and every CHK source
 form, including CHK's address and bus error frames. Gate 9 rewrote
@@ -1469,6 +1513,7 @@ after `git commit`.
 
 | Rev | Date | Commit | Summary | Resolved Issues |
 | --- | ---- | ------ | ------- | --------------- |
+| 1.18 | 2026-09-27 | _pending_ | **Third-party functional test: MCL68 (Gate 10's deferred item).** Ted Fried's MCL68 opcode test (MIT) under `sw/third_party/mcl68/`: source, EASy68K S-record and listing as published (commit `59e8c7e7`, SHA-256 recorded), 23 verified errata for checks that encode EASy68K rather than the 68000 (8 SR reserved-bit, 15 words for 12 invalid-BCD ABCD/SBCD checks; `bcd_models.py` reproduces MCL68's BCD constants with EASy68K's arithmetic and computes the Musashi values). Runs clean in `make regression` on a Verilator build of the program bench (50 M bus states, about 25 s). Bench: `+RAM_TOP` (1 MB, mirrored), `+ROM_TOP`, `+PASS_PC`, a branch-to-itself failure detector, `+STUCK_CONTINUE`; `mkhex.py --srec`; `run_regression.py --mcl68-only/--no-mcl68/--mcl68-sim`, failures named by MCL68 source line. **Two core bugs fixed:** PC-relative MOVE source based on the instruction's last word (wrong when the destination has extension words; `move_mem.s` `$0911`), and ROL/ROR C for a zero register count (should clear) and for multiples of the size (`shift.s` `$040c`). 6 of 7 injected faults caught by MCL68. Gate 11 re-run after the fixes: OSU018 +16.6 ns, 31,784 cells; ML505 met (28.928 ns), 10,373 LUTs; sv2v's Verilog also passes MCL68. Stale third-party-test notes updated; `iadtm_ip/README.md` catalog line brought up to date (Timing Closed on the ML505). | _none_ |
 | 1.17 | 2026-09-27 | `8a301f6a` | **Gate 11 complete: synthesis closure.** Zero-warning `verilator -Wall` lint (from 71): asynchronous reset for the register file/PC/SR/IR, sized BCD constants, dead registers removed, `w_unused` sinks, every peek-instance port named, four inline waivers. `make gate11`: sv2v conversion; Yosys 0.30 to OSU018 (`tribuf` + `TBUFX1` map, ABC with buffering/sizing) and OpenSTA at a 30 ns `i_clk` (16.67 MHz CPU clock): +16.9 ns slack, 1.17 mm²; ISE 14.7 on the ML505's XC5VLX50T-1: met (29.863 ns), 10,328 LUTs; the software regression on sv2v's Verilog and on the OSU018 gate-level netlist (20/20 each). Shift unit's ROX count modulo 9/17/33 rewritten as conditional subtraction (XST accepts `%` only by a power of 2). `run_regression.py --design/--gate-level`; program bench `+CLK_HALF` and `PROGRAM_TB_NO_PEEK`. | _none_ |
 | 1.16 | 2026-09-27 | `dd40c170` | **Memory operands, slice 9: MOVEP; every instruction now executes.** MOVEP.W/.L between Dx and every other byte from Ay+d16, one byte-lane cycle per byte in a new `X_MP` sequencer state (any address; the bytes between untouched). A load merges each byte into Dx as it arrives (.W keeps Dx[31:16]); flags unaffected. The address is formed at the top level (the EA field reads as An-direct), and the length unit now counts the displacement word. New `sw/tests/movep.s`; 11 RTL mutations each caught. | _none_ |
 | 1.15 | 2026-09-27 | `f4e458a6` | **Memory operands, slice 8: STOP and RESET.** Both privileged. STOP loads SR from its immediate word (now counted by the length unit) and stops at its boundary; a trace it owes or an interrupt already above the new mask is taken there, otherwise it waits (no bus activity) for an interrupt above the mask or a level-7 transition, stacking the next instruction's address. RESET holds a new `X_RST` sequencer state for 124 CPU clocks, driving a new `o_rst_n` output (`/RESET`, open-drain at the pads) low. Program bench: I/O window at `$F00000` with two timed autovectored interrupt requests and a `/RESET` pulse monitor (a bus cycle during the pulse fails the run). New `sw/tests/stop_reset.s`; 10 RTL mutations each caught. | _none_ |

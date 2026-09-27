@@ -1,0 +1,41 @@
+# MCL68 errata: checks whose expected values encode the EASy68K simulator rather than
+# the MC68000. run_regression.py applies them to the loaded image (never to the
+# source or S-record), and refuses to run if a word doesn't hold the expected old
+# value. One per line: byte address, old word, new word (hex), then the reason.
+#
+# MOVE from SR: the program loads SR with reserved bits set (bits 5-7, 11, 12, 14)
+# and expects them back. On the 68000 those bits read as 0 (the status register
+# implements T, S, I2-I0 and X N Z V C only), so the expected value is the loaded one
+# masked with $A71F. Each entry is the immediate of the CMPI.W that checks it.
+239C  275A  271A   MOVE SR,Dn            -- $275A & $A71F
+23AE  275A  271A   MOVE SR,(An)          -- $275A & $A71F
+23C6  257A  251A   MOVE SR,(An)+         -- $257A & $A71F
+23DE  2766  2706   MOVE SR,-(An)         -- $2766 & $A71F
+23F2  2733  2713   MOVE SR,d16(An)       -- $2733 & $A71F
+240A  275A  271A   MOVE SR,d8(An,Xn)     -- $275A & $A71F
+241A  2777  2717   MOVE SR,(xxx).W       -- $2777 & $A71F
+242C  2777  2717   MOVE SR,(xxx).L       -- $2777 & $A71F
+#
+# ABCD/SBCD: each test loops over every pair of bytes from $99 down to $00 -- most
+# of them not valid BCD -- and checks cumulative carries and sums. The 68000 leaves
+# invalid-BCD results undefined, and the expected values are EASy68K's arithmetic
+# (one decimal digit at a time, subtracting 10; bcd_models.py reproduces all 16 of
+# MCL68's BCD constants with it). The core follows the Musashi 68000 core
+# (hdl/mot_68000_bcd.sv, checked exhaustively by hvl/mot_68000_bcd_tb.sv), so these
+# expected values are recomputed with bcd_models.py's independent Musashi model. For
+# valid BCD the two agree; the NBCD checks agree as they stand and are unchanged.
+2D7C  5AFC  5FA0   ABCD Dy,Dx and -(Ay),-(Ax), X clear: carries $5AFC -> $5FA0
+2D84  9A34  F1F4   ABCD Dy,Dx and -(Ay),-(Ax), X clear: register-form sum $1C9A34 -> $1CF1F4
+2D8C  0034  00F4   ABCD Dy,Dx and -(Ay),-(Ax), X clear: memory-form byte sum $34 -> $F4
+2DF6  5B60  6070   ABCD, X set: carries $5B60 -> $6070
+2DFC  001C  001D   ABCD, X set: register-form sum $1CCFC8 -> $1D1A08
+2DFE  CFC8  1A08   ABCD, X set: register-form sum $1CCFC8 -> $1D1A08
+2E06  0034  00F4   ABCD, X set: memory-form byte sum $34 -> $F4
+2E92  5C0A  5D18   SBCD Dy,Dx and -(Ay),-(Ax), X clear: borrows $5C0A -> $5D18
+2E98  001C  001B   SBCD Dy,Dx and -(Ay),-(Ax), X clear: register-form sum $1C459E -> $1BE6B2
+2E9A  459E  E6B2   SBCD Dy,Dx and -(Ay),-(Ax), X clear: register-form sum $1C459E -> $1BE6B2
+2EA2  009E  00B2   SBCD Dy,Dx and -(Ay),-(Ax), X clear: memory-form byte sum $9E -> $B2
+2F0C  5CA4  5DE8   SBCD, X set: borrows $5CA4 -> $5DE8
+2F12  001C  001B   SBCD, X set: register-form sum $1C5C66 -> $1BF5E2
+2F14  5C66  F5E2   SBCD, X set: register-form sum $1C5C66 -> $1BF5E2
+2F1C  009E  00B2   SBCD, X set: memory-form byte sum $9E -> $B2

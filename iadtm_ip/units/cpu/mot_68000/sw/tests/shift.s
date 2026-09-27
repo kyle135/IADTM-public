@@ -95,3 +95,38 @@ shift_tests:
         roxr.l  #1,d0
         CHECK_CCR $08
         CHECK_L d0,$80000001
+
+        TEST    $040c                   ; ROL/ROR by Dn: a zero count clears C (X kept); a
+        moveq   #0,d1                   ; multiple of the size keeps the data, and C is the
+        LDI     $00000081,d0            ; last bit out (bit 0 for ROL, the MSB for ROR)
+        SETCCR  $1f
+        rol.b   d1,d0                   ; count 0
+        CHECK_CCR $18
+        CHECK_L d0,$81
+        moveq   #8,d1
+        LDI     $00000080,d0
+        SETCCR  $00
+        rol.b   d1,d0                   ; by 8: C = bit 0
+        CHECK_CCR $08
+        CHECK_L d0,$80
+        moveq   #1,d0
+        SETCCR  $00
+        ror.b   d1,d0                   ; by 8: C = bit 7
+        CHECK_CCR $00
+        CHECK_L d0,1
+        moveq   #16,d1
+        LDI     $00008000,d0
+        SETCCR  $00
+        ror.w   d1,d0                   ; by 16: C = bit 15
+        CHECK_CCR $09
+        moveq   #32,d1
+        moveq   #1,d0
+        SETCCR  $00
+        rol.l   d1,d0                   ; by 32: C = bit 0
+        CHECK_CCR $01
+        CHECK_L d0,1
+        moveq   #64,d1
+        moveq   #1,d0
+        SETCCR  $1f
+        ror.l   d1,d0                   ; by 64: the count is taken modulo 64, so zero
+        CHECK_CCR $10
