@@ -45,20 +45,18 @@ that uses them keeps running with wrong results.
 
 | Instruction | What's missing |
 | --- | --- |
-| MOVEM | Everything (register list to/from memory) |
-| PEA, LINK, UNLK | Everything |
 | MOVEP | Everything |
 | MULU, MULS, DIVU, DIVS | Everything, including the zero-divide trap (vector 5) |
 | ADDX, SUBX, CMPM | The memory forms `-(Ay),-(Ax)` and `(Ay)+,(Ax)+` (register ADDX/SUBX work) |
 | ABCD, SBCD, NBCD | Everything |
 | STOP, RESET | Everything, including their privilege violation in user mode. RESET's `/RESET` output also needs a pin the core doesn't have |
 
-Suggested order, each slice reusing the operand unit and execute sequencer (slice 4,
-MOVE to/from SR/CCR with memory/`#<data>` and Scc/TAS on memory, is done):
-1. PEA, LINK/UNLK, MOVEM (stack-heavy).
-2. MULU/MULS/DIVU/DIVS (a multi-cycle datapath).
-3. ADDX/SUBX/CMPM memory forms and the BCD instructions.
-4. STOP and RESET.
+Suggested order, each slice reusing the operand unit and execute sequencer. Slices 4
+(MOVE to/from SR/CCR with memory/`#<data>`, Scc/TAS on memory) and 5 (PEA,
+LINK/UNLK, MOVEM) are done:
+1. MULU/MULS/DIVU/DIVS (a multi-cycle datapath).
+2. ADDX/SUBX/CMPM memory forms and the BCD instructions.
+3. STOP and RESET.
 
 After that, adopt a third-party 68000 functional test (Gate 10's deferred item).
 
@@ -529,7 +527,27 @@ works), MOVE from SR to memory, and Scc and TAS on memory:
 
 Verified by `sw/tests/sr_scc_mem.s`; 8 injected RTL faults are each caught.
 
-Still to come: MOVEM, MOVEP, PEA, LINK/UNLK;
+Slice 5 covers PEA, LINK/UNLK and MOVEM:
+- **PEA and LINK:** one long push to SP−4. LINK also sets An to the new SP on the
+  register file's second write port, then adds its displacement to SP. LINK A7
+  pushes the decremented SP, as the Programmer's Reference Manual's sequence
+  gives.
+- **UNLK:** one long pop at An, then An takes the popped value and SP becomes
+  An+4.
+- **MOVEM:** loops one transfer per mask bit in a new sequencer state, with
+  `mot_68000_movem_unit.sv` (previously tied off) mapping bits to registers.
+  - Transfers go at increasing addresses, or decreasing with the mask reversed
+    for `-(An)`.
+  - Word loads sign-extend.
+  - `-(An)`/`(An)+` update An once at the end, so a stored An is its original
+    value and a loaded An is overwritten by the updated address, as on the 68000.
+  - An empty mask moves nothing, and a bus error mid-list stops after the
+    completed transfers.
+
+The 68000's extra read cycle after a MOVEM load isn't modelled (a Gate 16 quirk).
+Verified by `sw/tests/stack_mem.s`; 13 injected RTL faults are each caught.
+
+Still to come: MOVEP;
 MULU/MULS/DIVU/DIVS; ADDX/SUBX/CMPM memory forms; MOVE to/from SR/CCR memory forms;
 and the BCD instructions.
 The historical milestone record remains in the revision-history table at the
@@ -1263,7 +1281,8 @@ after `git commit`.
 
 | Rev | Date | Commit | Summary | Resolved Issues |
 | --- | ---- | ------ | ------- | --------------- |
-| 1.11 | 2026-09-27 | _pending_ | **Memory operands, slice 4: MOVE to/from SR/CCR, Scc and TAS on memory.** MOVE to CCR/SR from memory or `#<data>`, MOVE from SR to memory, Scc and TAS on memory (`w_sx_*`). MOVE from SR, Scc and TAS read their EA before writing it; MOVE to SR stays privileged; TAS takes its flags from the byte read, as two ordinary bus cycles. Length unit counts their EA words. `TO_USER`/`CHECK_SYS` moved into the harness. New `sw/tests/sr_scc_mem.s`; 8 RTL mutations each caught. | _none_ |
+| 1.12 | 2026-09-27 | _pending_ | **Memory operands, slice 5: PEA, LINK/UNLK, MOVEM.** PEA/LINK push a long to SP−4 (LINK: An ← SP−4 via register port B, then SP += d; LINK A7 pushes the decremented SP). UNLK pops at An (An ← popped, SP ← An+4). MOVEM loops one transfer per mask bit in a new `X_MM` sequencer state using the previously tied-off `mot_68000_movem_unit.sv`: reversed mask and decreasing addresses for `-(An)`, word loads sign-extend, `-(An)`/`(An)+` update An once at the end (port B), so a stored An is its original value and a loaded An is overwritten. The mask is the first extension word, and the EA's words follow it. Length unit counts PEA/LINK/MOVEM words. Illegal MOVEM/PEA EAs trap. New `sw/tests/stack_mem.s`; 13 RTL mutations each caught. | _none_ |
+| 1.11 | 2026-09-27 | `2aa77817` | **Memory operands, slice 4: MOVE to/from SR/CCR, Scc and TAS on memory.** MOVE to CCR/SR from memory or `#<data>`, MOVE from SR to memory, Scc and TAS on memory (`w_sx_*`). MOVE from SR, Scc and TAS read their EA before writing it; MOVE to SR stays privileged; TAS takes its flags from the byte read, as two ordinary bus cycles. Length unit counts their EA words. `TO_USER`/`CHECK_SYS` moved into the harness. New `sw/tests/sr_scc_mem.s`; 8 RTL mutations each caught. | _none_ |
 | 1.10 | 2026-09-27 | `240f13a5` | **Memory operands, slice 3: memory shifts and bit operations.** ASx/LSx/ROx/ROXx `<ea>` on memory (word, by one) and BTST/BCHG/BCLR/BSET on memory, dynamic and static (byte, bit number modulo 8), plus BTST PC-relative and BTST Dn,#<data>. Shift/bit descriptor (`w_sm`, `w_bo`, `w_sb_*`) feeds the shift and bit units from the value read; read-modify-write through the execute sequencer (BTST read-only). Static forms' EA extension words follow the bit number (shifted EA-unit inputs; length unit counts both). Disallowed EAs are illegal instructions. Program bench: `$0000`-`$6FFF` read-only (writes answer /BERR). New `sw/tests/shift_bit_mem.s`; 9 RTL mutations each caught. Full `make regression` passes. | _none_ |
 | 1.9 | 2026-09-27 | `1168bdc0` | **Memory operands, slice 2: the ALU family with any EA, and the immediate instructions.** ADD/SUB/AND/OR/CMP <ea>,Dn and ADDA/SUBA/CMPA from An/#<data>/memory; ADD/SUB/AND/OR/EOR Dn,<ea>; ADDI/SUBI/ANDI/ORI/EORI/CMPI on Dn or memory; ADDQ/SUBQ, NEG/NEGX/NOT/CLR, TST on memory; ANDI/ORI/EORI to CCR. One operand descriptor (`w_ae_*`) drives the ALU; memory EAs reuse the execute sequencer as read (compare/TST) or read-modify-write to the latched read address (`r_xadr`). Immediates' EA extension words follow the data (shifted EA-unit inputs; length unit counts data + EA words). EAs the 68000 disallows are illegal instructions. New `sw/tests/alu_mem.s`; 12 RTL mutations each caught. Full `make regression` passes. | _none_ |
 | 1.8 | 2026-09-27 | `9615dc72` | **Memory operands, slice 1: MOVE/MOVEA with immediate and memory operands.** Fetch reads up to four extension words (`mot_68000_fetch_sequencer.sv` rewritten with an indexed extension loop; `mot_68000_instruction_prefix.sv` carries ext3/ext4; `mot_68000_control_length_unit.sv` sums MOVE's source and destination EA extension words, and a `#<data>` source is size-dependent). New `mot_68000_operand_unit.sv` (byte-lane, word, and two-cycle long operand reads and writes), sharing the arbiter's data port with the stack unit. Second EA unit for MOVE's destination. Top-level execute sequencer: source read, then destination write, with the 68000's `(An)+`/`-(An)` ordering, flags on write completion, and trace/interrupts after the sequence. Operand address error (odd word/long, before any cycle) and bus error. MOVE.B An / PC-relative or immediate destinations are illegal. New `sw/tests/move_mem.s` (17 checks); 13 RTL mutations each caught. Icarus 11 scheduling workarounds: EA decode block is `always @*`, `(An)+/-(An)` arithmetic lives in continuous assigns. Full `make regression` passes. | _none_ |

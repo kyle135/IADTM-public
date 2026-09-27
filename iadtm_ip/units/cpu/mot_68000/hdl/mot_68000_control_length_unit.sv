@@ -25,7 +25,8 @@
 //      ORI/EORI to CCR carry one data word. Bit operations take their EA's extension
 //      words (a byte EA), after the bit-number word for the static form; the memory
 //      shift/rotate form takes its (word) EA's, MOVE to/from SR/CCR theirs (word;
-//      #<data> is one word), and Scc/TAS theirs (byte). Anything not covered by one of these cases
+//      #<data> is one word), and Scc/TAS theirs (byte). PEA takes its EA's words,
+//      LINK one displacement word, and MOVEM the register mask then its EA's words. Anything not covered by one of these cases
 //      takes no extension words.
 //
 //  Date:        2026-09-03
@@ -51,6 +52,9 @@ module mot_68000_control_length_unit
     input  wire        i_is_shift_mem,        // ASx/LSx/ROx/ROXx <ea> (memory form)
     input  wire        i_is_ea_word,          // MOVE to/from SR/CCR: a word EA
     input  wire        i_is_ea_byte,          // Scc, TAS: a byte EA
+    input  wire        i_is_pea,              // PEA <ea>
+    input  wire        i_is_link,             // LINK An,#d16
+    input  wire        i_is_movem,            // MOVEM (size opcode[6])
     input  wire        i_is_move,             // MOVE or MOVEA
     input  wire [1:0]  i_move_size,           // 00=byte, 01=word, 10=long
     input  wire [2:0]  i_move_dst_mode,       // MOVE destination EA mode (opcode[8:6])
@@ -97,6 +101,12 @@ module mot_68000_control_length_unit
             o_ext_words = ea_ext(i_opcode[5:3], i_opcode[2:0], 2'b00);
         end else if (i_is_shift_mem) begin
             o_ext_words = ea_ext(i_opcode[5:3], i_opcode[2:0], 2'b01);
+        end else if (i_is_pea) begin
+            o_ext_words = ea_ext(i_opcode[5:3], i_opcode[2:0], 2'b10);
+        end else if (i_is_link) begin
+            o_ext_words = 3'd1;
+        end else if (i_is_movem) begin
+            o_ext_words = 3'd1 + ea_ext(i_opcode[5:3], i_opcode[2:0], i_opcode[6] ? 2'b10 : 2'b01);
         end else if (i_is_ea_word) begin
             o_ext_words = ea_ext(i_opcode[5:3], i_opcode[2:0], 2'b01);
         end else if (i_is_ea_byte) begin

@@ -74,6 +74,7 @@ stay below `$7000`. Vectors are at `$000`, the handler at `$400`, and tests from
 | `alu_mem.s` | ALU family with An/#<data>/memory operands: <ea>,Dn, ADDA/SUBA/CMPA, Dn,<ea> read-modify-write, ADDI/SUBI/ANDI/ORI/EORI/CMPI (to 5 words), ADDQ/SUBQ, NEG/NEGX/NOT/CLR/TST on memory, ANDI/ORI/EORI to CCR, illegal EAs, address/bus errors, trace |
 | `shift_bit_mem.s` | Memory shifts/rotates (word, by one) and BTST/BCHG/BCLR/BSET on memory and #<data> (static and dynamic, modulo 8), PC-relative BTST, static forms' EA words after the bit number, illegal EAs, address error |
 | `sr_scc_mem.s` | MOVE to CCR/SR from memory and #<data>, MOVE from SR to memory, Scc and TAS on memory, user-mode privilege rules, illegal EAs, address errors |
+| `stack_mem.s` | PEA, LINK/UNLK (including LINK A7), MOVEM to and from memory: control modes, -(An) reversed, (An)+, PC-relative, sign extension, An in its own list, empty mask, illegal EAs, address and bus errors |
 | `move_mem.s` | MOVE/MOVEA with immediate and memory operands: every mode, byte lanes and long word order, (An)+/-(An) including A7's byte step and `MOVE (An)+,(An)+`, 3-5 word instructions, memory-to-memory copies, flags, address/bus errors, illegal forms, trace |
 
 Every body runs on its own as a directed test. The functional test is all of them
