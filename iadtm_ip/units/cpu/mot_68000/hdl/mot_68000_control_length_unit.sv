@@ -19,7 +19,11 @@
 //      EORI to SR carry their 16-bit immediate in one extension word. MOVE/MOVEA
 //      have two EAs: the source's extension words (a #<data> source is one word for
 //      .B/.W and two for .L) followed by the destination's, up to four in all.
-//      Anything not covered by one of these cases takes no extension words.
+//      The ALU family (ADD/SUB/AND/OR/EOR/CMP, ADDA/SUBA/CMPA, ADDQ/SUBQ, NEG/NEGX/
+//      NOT/CLR/TST) takes its EA's extension words, and the #<data>,<ea> immediates
+//      (ADDI/SUBI/ANDI/ORI/EORI/CMPI) their data words (one, two for .L) first. ANDI/
+//      ORI/EORI to CCR carry one data word. Anything not covered by one of these cases
+//      takes no extension words.
 //
 //  Date:        2026-09-03
 //---------------------------------------------------------------------------------------
@@ -36,7 +40,10 @@ module mot_68000_control_length_unit
     input  wire        i_is_lea,
     input  wire        i_is_static_bitop,
     input  wire        i_is_chk,
-    input  wire        i_is_imm_sr,           // ANDI/ORI/EORI #data,SR
+    input  wire        i_is_imm_sr,           // ANDI/ORI/EORI #data,SR or #data,CCR
+    input  wire        i_is_ea_alu,           // ALU family with an EA in opcode[5:0]
+    input  wire        i_is_ea_imm,           // #<data>,<ea> immediate instruction
+    input  wire [1:0]  i_ea_size,             // Their operand size
     input  wire        i_is_move,             // MOVE or MOVEA
     input  wire [1:0]  i_move_size,           // 00=byte, 01=word, 10=long
     input  wire [2:0]  i_move_dst_mode,       // MOVE destination EA mode (opcode[8:6])
@@ -79,6 +86,11 @@ module mot_68000_control_length_unit
             o_ext_words = (i_opcode[5:0] == 6'b111_100) ? 3'd1 : {1'b0, i_ea_ext_words};
         end else if (i_is_static_bitop || i_is_imm_sr) begin
             o_ext_words = 3'd1;
+        end else if (i_is_ea_imm) begin
+            o_ext_words = ((i_ea_size == 2'b10) ? 3'd2 : 3'd1) +
+                          ea_ext(i_opcode[5:3], i_opcode[2:0], i_ea_size);
+        end else if (i_is_ea_alu) begin
+            o_ext_words = ea_ext(i_opcode[5:3], i_opcode[2:0], i_ea_size);
         end
         o_instruction_words = o_illegal ? 3'd0 : o_ext_words + 3'd1;
     end

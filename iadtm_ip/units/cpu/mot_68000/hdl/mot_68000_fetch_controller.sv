@@ -86,6 +86,16 @@ module mot_68000_fetch_controller
     wire [1:0] w_peek_move_size;
     wire [2:0] w_peek_move_dst_mode;
     wire [2:0] w_peek_move_dst_reg;
+    wire       w_peek_is_add, w_peek_is_sub, w_peek_is_and, w_peek_is_or, w_peek_is_cmp,
+               w_peek_is_eor, w_peek_is_adda, w_peek_is_suba, w_peek_is_cmpa,
+               w_peek_is_addq, w_peek_is_subq, w_peek_is_neg, w_peek_is_negx,
+               w_peek_is_not, w_peek_is_clr, w_peek_is_tst,
+               w_peek_is_addi, w_peek_is_subi, w_peek_is_andi, w_peek_is_ori,
+               w_peek_is_eori, w_peek_is_cmpi,
+               w_peek_is_ori_ccr, w_peek_is_andi_ccr, w_peek_is_eori_ccr;
+    wire       w_peek_is_ea_alu;
+    wire       w_peek_is_ea_imm;
+    wire [1:0] w_peek_ea_size;
 
     mot_68000_decoder u_peek_decoder (
         .i_opcode      ( w_fetch_opcode      ),
@@ -111,8 +121,44 @@ module mot_68000_fetch_controller
         .o_is_movea       ( w_peek_is_movea      ),
         .o_move_size      ( w_peek_move_size     ),
         .o_move_dest_mode ( w_peek_move_dst_mode ),
-        .o_move_dest_reg  ( w_peek_move_dst_reg  )
+        .o_move_dest_reg  ( w_peek_move_dst_reg  ),
+        .o_is_add      ( w_peek_is_add       ),
+        .o_is_sub      ( w_peek_is_sub       ),
+        .o_is_and      ( w_peek_is_and       ),
+        .o_is_or       ( w_peek_is_or        ),
+        .o_is_cmp      ( w_peek_is_cmp       ),
+        .o_is_eor      ( w_peek_is_eor       ),
+        .o_is_adda     ( w_peek_is_adda      ),
+        .o_is_suba     ( w_peek_is_suba      ),
+        .o_is_cmpa     ( w_peek_is_cmpa      ),
+        .o_is_addq     ( w_peek_is_addq      ),
+        .o_is_subq     ( w_peek_is_subq      ),
+        .o_is_neg      ( w_peek_is_neg       ),
+        .o_is_negx     ( w_peek_is_negx      ),
+        .o_is_not      ( w_peek_is_not       ),
+        .o_is_clr      ( w_peek_is_clr       ),
+        .o_is_tst      ( w_peek_is_tst       ),
+        .o_is_addi     ( w_peek_is_addi      ),
+        .o_is_subi     ( w_peek_is_subi      ),
+        .o_is_andi     ( w_peek_is_andi      ),
+        .o_is_ori      ( w_peek_is_ori       ),
+        .o_is_eori     ( w_peek_is_eori      ),
+        .o_is_cmpi     ( w_peek_is_cmpi      ),
+        .o_is_ori_ccr  ( w_peek_is_ori_ccr   ),
+        .o_is_andi_ccr ( w_peek_is_andi_ccr  ),
+        .o_is_eori_ccr ( w_peek_is_eori_ccr  )
     );
+
+    // ALU family / immediates: the EA is opcode[5:0], sized by opcode[7:6] -- except
+    // ADDA/SUBA/CMPA (opcode[7:6] = 11), which are word or long by opcode[8].
+    assign w_peek_is_ea_alu = w_peek_is_add || w_peek_is_sub || w_peek_is_and || w_peek_is_or ||
+                              w_peek_is_cmp || w_peek_is_eor || w_peek_is_adda || w_peek_is_suba ||
+                              w_peek_is_cmpa || w_peek_is_addq || w_peek_is_subq || w_peek_is_neg ||
+                              w_peek_is_negx || w_peek_is_not || w_peek_is_clr || w_peek_is_tst;
+    assign w_peek_is_ea_imm = w_peek_is_addi || w_peek_is_subi || w_peek_is_andi || w_peek_is_ori ||
+                              w_peek_is_eori || w_peek_is_cmpi;
+    assign w_peek_ea_size   = (w_fetch_opcode[7:6] == 2'b11) ? (w_fetch_opcode[8] ? 2'b10 : 2'b01)
+                                                             : w_fetch_opcode[7:6];
 
     // The static (non-dynamic) bit-number form of BTST/BCHG/BCLR/BSET reads its bit
     // number from an extension word that has nothing to do with the EA -- the
@@ -154,7 +200,11 @@ module mot_68000_fetch_controller
         .i_is_lea            ( w_peek_is_lea         ),
         .i_is_static_bitop   ( w_peek_is_static_bitop ),
         .i_is_chk            ( w_peek_is_chk         ),
-        .i_is_imm_sr         ( w_peek_is_ori_sr || w_peek_is_andi_sr || w_peek_is_eori_sr ),
+        .i_is_imm_sr         ( w_peek_is_ori_sr || w_peek_is_andi_sr || w_peek_is_eori_sr ||
+                               w_peek_is_ori_ccr || w_peek_is_andi_ccr || w_peek_is_eori_ccr ),
+        .i_is_ea_alu         ( w_peek_is_ea_alu      ),
+        .i_is_ea_imm         ( w_peek_is_ea_imm      ),
+        .i_ea_size           ( w_peek_ea_size        ),
         .i_is_move           ( w_peek_is_move || w_peek_is_movea ),
         .i_move_size         ( w_peek_move_size      ),
         .i_move_dst_mode     ( w_peek_move_dst_mode  ),

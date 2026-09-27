@@ -111,10 +111,10 @@ module mot_68000
     logic        w_mv_illegal;                  // Source or destination EA not allowed
     logic        w_mv_ok;                       // Legal MOVE/MOVEA
     logic        w_mv_seq;                      // Needs bus cycles (a memory operand)
-    logic [31:0] w_mv_imm;                      // #<data> source, sized
+    logic [31:0] w_imm_val;                     // #<data> (first extension words), sized by w_ea_size
     logic [31:0] w_mv_src_now;                  // Register or immediate source value
     logic [31:0] w_mv_value;                    // The value being moved, whatever its source
-    logic        w_mv_src_misaligned;           // Word/long source at an odd address
+    logic        w_src_misaligned;              // Word/long EA operand at an odd address
     logic        w_mv_dst_misaligned;           // Word/long destination at an odd address
     typedef enum logic [1:0] {X_IDLE, X_SRC, X_DST} xs_t;
     xs_t         r_xs;                          // Execute sequencer: reading source / writing destination
@@ -146,6 +146,33 @@ module mot_68000
     logic        w_dst_ea_predec, w_dst_ea_postinc;
     logic [31:0] w_dst_ea_adjust;
     logic        w_dst_ea_illegal;
+    // ALU family with any EA (memory-operand slice 2)
+    logic [ 1:0] w_ea_size;                     // Operand size for the EA field (opcode[5:0])
+    logic [15:0] w_ea_ext1, w_ea_ext2;          // That EA's extension words (after any #<data>)
+    logic        w_ae_r;                        // ADD/SUB/AND/OR/CMP <ea>,Dn
+    logic        w_ae_a;                        // ADDA/SUBA/CMPA <ea>,An
+    logic        w_ae_mdn;                      // ADD/SUB/AND/OR/EOR Dn,<ea>
+    logic        w_ae_imm;                      // ADDI/SUBI/ANDI/ORI/EORI/CMPI #<data>,<ea>
+    logic        w_ae_q;                        // ADDQ/SUBQ #<data>,<ea>
+    logic        w_ae_un;                       // NEG/NEGX/NOT/CLR <ea>
+    logic        w_ae_tst;                      // TST <ea>
+    logic        w_ae;                          // Any of the above
+    logic        w_ae_cmp;                      // Flags only: CMP/CMPA/CMPI/TST
+    logic        w_ae_illegal;                  // EA not allowed for the instruction
+    logic        w_ae_ok;                       // Legal
+    logic        w_ae_old;                      // Handled by the register-direct paths
+    logic        w_ae_now;                      // Execute at retire (register/immediate EA)
+    logic        w_ae_seq;                      // Memory EA: through the execute sequencer
+    logic        w_ae_wb;                       // Memory EA written back (read-modify-write)
+    logic        w_ae_exec;                     // ALU result valid this cycle
+    logic        w_ae_wr_reg;                   // ...and written to a register
+    logic        w_ae_flags;                    // ...and sets the CCR
+    logic [31:0] w_ae_ea_val;                   // The EA operand: register, #<data>, or memory
+    logic [31:0] w_ae_ea_sx;                    // Same, word sign-extended (ADDA/SUBA/CMPA.W)
+    logic [31:0] r_xadr;                        // Read address, reused by a read-modify-write
+    logic        w_exec_imm_ccr;                // ANDI/ORI/EORI #<data>,CCR
+    logic        w_dec_is_imm_ccr;
+    logic [ 7:0] w_imm_ccr_wdat;
     logic [31:0] w_src_an_next;                 // Source An after its (An)+/-(An) step
     logic [31:0] w_dst_an_next;                 // Destination An after its step
     logic        w_src_an_step;                 // Apply w_src_an_next this cycle
@@ -782,11 +809,8 @@ module mot_68000
                                         (w_dec_move_dest_reg[2:1] == 2'b01)))));
     assign w_mv_ok        = w_mv && !w_mv_illegal;
     assign w_mv_seq       = w_mv_ok && (w_ea_is_memory || !w_mv_dst_reg);
-    assign w_mv_imm       = (w_dec_move_size == 2'b00) ? {24'd0, w_fc_ext1[7:0]}
-                          : (w_dec_move_size == 2'b01) ? {16'd0, w_fc_ext1}
-                                                       : {w_fc_ext1, w_fc_ext2};
     assign w_mv_src_now   = w_ea_is_dn_direct ? w_sel_d_ea
-                          : w_ea_is_an_direct ? w_sel_a_ea : w_mv_imm;
+                          : w_ea_is_an_direct ? w_sel_a_ea : w_imm_val;
     assign w_mv_value     = (r_xs == X_SRC) ? w_opu_rdat
                           : (r_xs == X_DST) ? r_xdata : w_mv_src_now;
     assign w_exec_move_reg   = (r_retire && w_mv_ok && !w_mv_seq && w_dec_is_move) ||
@@ -794,24 +818,29 @@ module mot_68000
     assign w_exec_movea_reg  = (r_retire && w_mv_ok && !w_mv_seq && w_dec_is_movea) ||
                                (w_xs_rd_done && w_dec_is_movea);
 
-    // Execute sequencer. Retire starts either the source read (memory source) or,
-    // for a register/immediate source, the destination write. When the read
-    // completes, a register destination is written back and the instruction ends;
-    // a memory destination's EA is formed then -- after the source's (An)+/-(An)
-    // update, as on the 68000 -- and its write started. A word or long operand at an
-    // odd address is an address error instead of a bus cycle; /BERR on either
-    // transfer is a bus error (via w_opu_err).
-    assign w_mv_src_misaligned = (w_dec_move_size != 2'b00) && w_ea_adr[0];
+    // Execute sequencer. Retire starts the read of a memory EA operand (MOVE's source,
+    // or the ALU family's operand) -- or, for a MOVE with a register/immediate source,
+    // the destination write. When the read completes:
+    //   MOVE to a register, and ALU forms with a register result or none (CMP, CMPI,
+    //   TST): the result is written back and the instruction ends;
+    //   MOVE to memory: the destination EA is formed then -- after the source's
+    //   (An)+/-(An) update, as on the 68000 -- and its write started;
+    //   ALU read-modify-write forms: the result is written back to the address just
+    //   read (r_xadr), whatever (An)+/-(An) did to An.
+    // A word or long operand at an odd address is an address error instead of a bus
+    // cycle; /BERR on either transfer is a bus error (via w_opu_err).
+    assign w_src_misaligned    = (w_ea_size != 2'b00) && w_ea_adr[0];
     assign w_mv_dst_misaligned = (w_dec_move_size != 2'b00) && w_dst_ea_adr[0];
-    assign w_xs_start     = r_retire && w_mv_seq;
+    assign w_xs_start     = r_retire && (w_mv_seq || w_ae_seq);
     assign w_xs_rd_done   = (r_xs == X_SRC) && w_opu_done;
     assign w_xs_wr_done   = (r_xs == X_DST) && w_opu_done;
-    assign w_xs_rd_start  = w_xs_start && w_ea_is_memory && !w_mv_src_misaligned;
-    assign w_xs_wr_start  = ((w_xs_start && !w_ea_is_memory) || (w_xs_rd_done && !w_mv_dst_reg)) &&
-                            !w_mv_dst_misaligned;
-    assign w_xs_done      = (w_xs_rd_done && w_mv_dst_reg) || w_xs_wr_done;
-    assign w_opaddr_err   = (w_xs_start && w_ea_is_memory && w_mv_src_misaligned) ||
-                            (((w_xs_start && !w_ea_is_memory) || (w_xs_rd_done && !w_mv_dst_reg)) &&
+    assign w_xs_rd_start  = w_xs_start && w_ea_is_memory && !w_src_misaligned;
+    assign w_xs_wr_start  = (w_mv && ((w_xs_start && !w_ea_is_memory) || (w_xs_rd_done && !w_mv_dst_reg)) &&
+                             !w_mv_dst_misaligned) ||
+                            (w_xs_rd_done && w_ae_wb);
+    assign w_xs_done      = (w_xs_rd_done && (w_mv ? w_mv_dst_reg : !w_ae_wb)) || w_xs_wr_done;
+    assign w_opaddr_err   = (w_xs_start && w_ea_is_memory && w_src_misaligned) ||
+                            (w_mv && ((w_xs_start && !w_ea_is_memory) || (w_xs_rd_done && !w_mv_dst_reg)) &&
                              w_mv_dst_misaligned);
     assign w_opaddr_rd    = w_xs_start && w_ea_is_memory;
     assign w_opaddr_adr   = w_opaddr_rd ? w_ea_adr : w_dst_ea_adr;
@@ -821,8 +850,10 @@ module mot_68000
             r_xs       <= X_IDLE;
             r_xdata    <= 32'd0;
             r_xs_trace <= 1'b0;
+            r_xadr     <= 32'd0;
         end else begin
             if (w_xs_start) r_xs_trace <= w_sr_t;
+            if (w_xs_rd_start) r_xadr <= w_ea_adr;
             if (w_xs_wr_start) r_xdata <= w_mv_value;
             case (r_xs)
                 X_IDLE: if (w_xs_rd_start)      r_xs <= X_SRC;
@@ -834,6 +865,64 @@ module mot_68000
             endcase
         end
     end : EXECUTE_SEQUENCER
+
+    // ALU family with any EA (memory-operand slice 2). The EA field (opcode[5:0]) is
+    // the source for <ea>,Dn / <ea>,An and the destination -- read, and for all but
+    // CMPI/TST written back -- for Dn,<ea>, #<data>,<ea>, ADDQ/SUBQ, and the unary
+    // ops. Register-direct forms keep their original paths (w_exec_alu_dn etc.);
+    // this path adds An sources, #<data> operands, and memory EAs. EAs the 68000
+    // doesn't allow are illegal instructions.
+    assign w_ae_r   = (w_dec_is_add || w_dec_is_sub || w_dec_is_and || w_dec_is_or || w_dec_is_cmp) &&
+                      !w_dec_opmode[2];
+    assign w_ae_a   = w_dec_is_adda || w_dec_is_suba || w_dec_is_cmpa;
+    assign w_ae_mdn = ((w_dec_is_add || w_dec_is_sub || w_dec_is_and || w_dec_is_or) && w_dec_opmode[2]) ||
+                      w_dec_is_eor;
+    assign w_ae_imm = w_dec_is_addi || w_dec_is_subi || w_dec_is_andi || w_dec_is_ori ||
+                      w_dec_is_eori || w_dec_is_cmpi;
+    assign w_ae_q   = w_dec_is_addq || w_dec_is_subq;
+    assign w_ae_un  = w_dec_is_neg || w_dec_is_negx || w_dec_is_not || w_dec_is_clr;
+    assign w_ae_tst = w_dec_is_tst;
+    assign w_ae     = w_ae_r || w_ae_a || w_ae_mdn || w_ae_imm || w_ae_q || w_ae_un || w_ae_tst;
+    assign w_ae_cmp = (w_ae_r && w_dec_is_cmp) || w_dec_is_cmpa || w_dec_is_cmpi || w_ae_tst;
+    assign w_ae_illegal = w_ae &&
+        (w_ea_illegal ||
+         (w_ae_r && w_ea_is_an_direct && ((w_ea_size == 2'b00) || w_dec_is_and || w_dec_is_or)) ||
+         ((w_ae_mdn || w_ae_imm || w_ae_q || w_ae_un || w_ae_tst) &&
+          (w_ea_pc_rel || w_ea_is_immediate)) ||
+         ((w_ae_imm || w_ae_un || w_ae_tst) && w_ea_is_an_direct) ||
+         (w_ae_q && w_ea_is_an_direct && (w_ea_size == 2'b00)));
+    assign w_ae_ok  = w_ae && !w_ae_illegal;
+    assign w_ae_old = ((w_ae_r || w_dec_is_eor || w_ae_q || w_ae_un || w_ae_tst) && w_ea_is_dn_direct) ||
+                      (w_ae_a && (w_ea_is_dn_direct || w_ea_is_an_direct)) ||
+                      (w_ae_q && w_ea_is_an_direct);
+    assign w_ae_now = r_retire && w_ae_ok && !w_ea_is_memory && !w_ae_old;
+    assign w_ae_seq = w_ae_ok && w_ea_is_memory;
+    assign w_ae_wb  = w_ae_seq && (w_ae_mdn || (w_ae_imm && !w_dec_is_cmpi) || w_ae_q || w_ae_un);
+    assign w_ae_exec   = w_ae_now || (w_xs_rd_done && w_ae_seq);
+    assign w_ae_wr_reg = w_ae_exec && !w_ae_cmp && (!w_ea_is_memory || w_ae_r || w_ae_a);
+    assign w_ae_flags  = w_ae_exec && !(w_dec_is_adda || w_dec_is_suba);
+    assign w_ae_ea_val = w_ea_is_dn_direct ? w_sel_d_ea
+                       : w_ea_is_an_direct ? w_sel_a_ea
+                       : w_ea_is_immediate ? w_imm_val : w_opu_rdat;
+    assign w_ae_ea_sx  = w_dec_opmode[2] ? w_ae_ea_val : {{16{w_ae_ea_val[15]}}, w_ae_ea_val[15:0]};
+
+    // Operand size of the EA field, and the EA's own extension words: for the
+    // #<data>,<ea> instructions they follow the data (one word, two for .L).
+    assign w_ea_size = w_mv   ? w_dec_move_size
+                     : w_ae_a ? (w_dec_opmode[2] ? 2'b10 : 2'b01)
+                     : w_ae   ? w_dec_opmode[1:0] : 2'b01;
+    assign w_imm_val = (w_ea_size == 2'b00) ? {24'd0, w_fc_ext1[7:0]}
+                     : (w_ea_size == 2'b01) ? {16'd0, w_fc_ext1}
+                                            : {w_fc_ext1, w_fc_ext2};
+    assign w_ea_ext1 = !w_ae_imm ? w_fc_ext1 : (w_ea_size == 2'b10) ? w_fc_ext3 : w_fc_ext2;
+    assign w_ea_ext2 = !w_ae_imm ? w_fc_ext2 : (w_ea_size == 2'b10) ? w_fc_ext4 : w_fc_ext3;
+
+    // ANDI/ORI/EORI #<data>,CCR (not privileged).
+    assign w_dec_is_imm_ccr = w_dec_is_ori_ccr || w_dec_is_andi_ccr || w_dec_is_eori_ccr;
+    assign w_exec_imm_ccr   = r_retire && w_dec_is_imm_ccr;
+    assign w_imm_ccr_wdat   = w_dec_is_andi_ccr ? (w_sr_ccr & w_fc_ext1[7:0])
+                            : w_dec_is_ori_ccr  ? (w_sr_ccr | w_fc_ext1[7:0])
+                                                : (w_sr_ccr ^ w_fc_ext1[7:0]);
 
     // The stack unit and the operand unit share the arbiter's second client port;
     // they never run at the same time.
@@ -850,7 +939,7 @@ module mot_68000
     assign w_src_an_next = w_ea_predec ? w_ea_adr : w_ea_adr + w_ea_adjust;
     assign w_dst_an_next = w_dst_ea_predec ? w_dst_ea_adr : w_dst_ea_adr + w_dst_ea_adjust;
     assign w_src_an_step = (w_exec_chk_mem || w_xs_rd_start) && (w_ea_predec || w_ea_postinc);
-    assign w_dst_an_step = w_xs_wr_start && (w_dst_ea_predec || w_dst_ea_postinc);
+    assign w_dst_an_step = w_xs_wr_start && w_mv && (w_dst_ea_predec || w_dst_ea_postinc);
 
     // The destination EA's extension words follow the source EA's.
     assign w_dst_ext1 = (w_ea_num_ext_words == 2'd0) ? w_fc_ext1
@@ -898,7 +987,7 @@ module mot_68000
         w_move_data = w_moveq_value;
         if (w_dec_is_swap) begin
             w_move_data = w_sel_d_ea;
-        end else if (w_exec_move_reg || w_exec_movea_reg || w_xs_wr_done) begin
+        end else if (w_exec_move_reg || w_exec_movea_reg || (w_xs_wr_done && w_mv)) begin
             w_move_data = w_mv_value;
         end
     end : MOVE_DATA_MUX
@@ -926,7 +1015,64 @@ module mot_68000
         w_alu_affects_x  = 1'b0;
         w_alu_sticky_z   = 1'b0;
 
-        if (w_exec_addq_d || w_exec_subq_d) begin
+        if (w_ae_exec) begin
+            // ALU family with an An, #<data> or memory EA (see w_ae_* above). a is the
+            // destination operand, b the source; unary ops and TST use b.
+            w_alu_size       = w_ea_size;
+            w_alu_writes_reg = w_ae_wr_reg;
+            if (w_ae_r) begin
+                w_alu_a         = w_sel_d_reg9;
+                w_alu_b         = w_ae_ea_val;
+                w_alu_affects_x = w_dec_is_add || w_dec_is_sub;
+                if      (w_dec_is_add) w_alu_op = ALU_OP_ADD;
+                else if (w_dec_is_sub) w_alu_op = ALU_OP_SUB;
+                else if (w_dec_is_and) w_alu_op = ALU_OP_AND;
+                else if (w_dec_is_or ) w_alu_op = ALU_OP_OR;
+                else                   w_alu_op = ALU_OP_CMP;
+            end else if (w_ae_a) begin
+                w_alu_size = 2'b10;
+                w_alu_a    = w_sel_a_reg9;
+                w_alu_b    = w_ae_ea_sx;
+                if      (w_dec_is_adda) w_alu_op = ALU_OP_ADD;
+                else if (w_dec_is_suba) w_alu_op = ALU_OP_SUB;
+                else                    w_alu_op = ALU_OP_CMP;
+            end else if (w_ae_mdn) begin
+                w_alu_a         = w_ae_ea_val;
+                w_alu_b         = w_sel_d_reg9;
+                w_alu_affects_x = w_dec_is_add || w_dec_is_sub;
+                if      (w_dec_is_add) w_alu_op = ALU_OP_ADD;
+                else if (w_dec_is_sub) w_alu_op = ALU_OP_SUB;
+                else if (w_dec_is_and) w_alu_op = ALU_OP_AND;
+                else if (w_dec_is_or ) w_alu_op = ALU_OP_OR;
+                else                   w_alu_op = ALU_OP_EOR;
+            end else if (w_ae_imm) begin
+                w_alu_a         = w_ae_ea_val;
+                w_alu_b         = w_imm_val;
+                w_alu_affects_x = w_dec_is_addi || w_dec_is_subi;
+                if      (w_dec_is_addi) w_alu_op = ALU_OP_ADD;
+                else if (w_dec_is_subi) w_alu_op = ALU_OP_SUB;
+                else if (w_dec_is_andi) w_alu_op = ALU_OP_AND;
+                else if (w_dec_is_ori ) w_alu_op = ALU_OP_OR;
+                else if (w_dec_is_eori) w_alu_op = ALU_OP_EOR;
+                else                    w_alu_op = ALU_OP_CMP;
+            end else if (w_ae_q) begin
+                w_alu_a         = w_ae_ea_val;
+                w_alu_b         = w_quick_data;
+                w_alu_affects_x = 1'b1;
+                w_alu_op        = w_dec_is_subq ? ALU_OP_SUB : ALU_OP_ADD;
+            end else begin                      // NEG/NEGX/NOT/CLR/TST
+                w_alu_a         = w_ae_ea_val;
+                w_alu_b         = w_ae_ea_val;
+                w_alu_affects_x = w_dec_is_neg || w_dec_is_negx;
+                w_alu_sticky_z  = w_dec_is_negx;
+                if      (w_dec_is_neg ) w_alu_op = ALU_OP_NEG;
+                else if (w_dec_is_negx) w_alu_op = ALU_OP_NEGX;
+                else if (w_dec_is_not ) w_alu_op = ALU_OP_NOT;
+                else if (w_dec_is_clr ) w_alu_op = ALU_OP_CLR;
+                else                    w_alu_op = ALU_OP_TST;
+            end
+        end
+        else if (w_exec_addq_d || w_exec_subq_d) begin
             w_alu_op         = w_exec_subq_d ? ALU_OP_SUB : ALU_OP_ADD;
             w_alu_writes_reg = 1'b1;
             w_alu_affects_x  = 1'b1;
@@ -1032,6 +1178,17 @@ module mot_68000
         if (w_stack_done && !r_stack_is_chk) begin
             w_rf_wr_a7 = 1'b1;
             w_rf_wdat = w_stack_sp;
+        end
+        else if (w_ae_wr_reg) begin
+            // ALU family result: Dn/An named by opcode[11:9] for <ea>,Dn / <ea>,An,
+            // else the Dn EA itself (#<data>,Dn).
+            w_rf_wdat = w_alu_wdat;
+            if (w_ae_a) begin
+                if (w_dec_reg9 == 3'b111) w_rf_wr_a7 = 1'b1;
+                else                      w_rf_wr_a  = 7'b000_0001 << w_dec_reg9;
+            end
+            else if (w_ae_r) w_rf_wr_d = 8'b0000_0001 << w_dec_reg9;
+            else             w_rf_wr_d = 8'b0000_0001 << w_dec_ea_reg;
         end
         else if (w_src_an_step) begin
             // Source (An)+/-(An) (CHK, MOVE)
@@ -1164,14 +1321,17 @@ module mot_68000
                         w_exec_addx_d || w_exec_subx_d || w_exec_negx_d || w_exec_ext_d ||
                         w_exec_shift_d || w_exec_bit_d || w_exec_tas_d ||
                         (w_exec_alu_an && w_dec_is_cmpa) ||
-                        w_exec_move_reg || w_exec_move_to_ccr || w_xs_wr_done;
+                        w_exec_move_reg || w_exec_move_to_ccr || (w_xs_wr_done && w_mv) ||
+                        w_ae_flags || w_exec_imm_ccr;
 
     always_comb begin : CCR_WDATA_MUX
         if (w_stack_restore_ccr)
             w_ccr_wdat = w_stack_ccr;
         else if (w_exec_move_to_ccr)
             w_ccr_wdat = w_sel_d_ea[7:0];
-        else if (w_exec_addq_d || w_exec_subq_d || w_exec_clr_d || w_exec_neg_d ||
+        else if (w_exec_imm_ccr)
+            w_ccr_wdat = w_imm_ccr_wdat;
+        else if (w_ae_flags || w_exec_addq_d || w_exec_subq_d || w_exec_clr_d || w_exec_neg_d ||
                  w_exec_not_d  || w_exec_tst_d  || w_exec_alu_dn || w_exec_eor_dn ||
                  w_exec_alu_an || w_exec_addx_d || w_exec_subx_d || w_exec_negx_d ||
                  w_exec_ext_d)
@@ -1253,14 +1413,14 @@ module mot_68000
     assign w_double_fault = w_stack_err && r_stack_fatal;
     assign w_exc_buserr   = w_fc_err || (w_stack_err && !r_stack_fatal) || w_opu_err;
     // w_exc_chk carries its own timing (retire, or its operand read completing).
-    assign w_exc_trigger  = (r_retire && (w_dec_is_illegal_instr || w_dec_illegal || w_mv_illegal ||
+    assign w_exc_trigger  = (r_retire && (w_dec_is_illegal_instr || w_dec_illegal || w_mv_illegal || w_ae_illegal ||
                                           w_exc_priv || w_dec_is_trap || (w_dec_is_trapv && w_sr_v) ||
                                           w_exc_addr_err)) ||
                             w_exc_chk || w_opaddr_err || w_exc_buserr || w_take_trace || w_take_int;
     assign w_exc_group0   = w_exc_buserr || w_opaddr_err || (r_retire && w_exc_addr_err);
     assign w_exc_pc_is_cur = w_exc_buserr || w_take_trace || w_take_int ||
                              (r_retire && (w_dec_is_illegal_instr || w_dec_illegal || w_mv_illegal ||
-                                           w_exc_priv));
+                                           w_ae_illegal || w_exc_priv));
     // Group-0 status word: {R/W (1=read), I/N (1=not an instruction), FC2-FC0}.
     assign w_exc_status   = w_exc_buserr
                             ? {11'd0, w_fault_rd, (w_stack_err && w_stack_proc_exc), w_fault_fc}
@@ -1773,9 +1933,7 @@ module mot_68000
         //----------------------------------------------//-------------------------------
         .i_ea_mode          ( w_dec_ea_mode          ), // [3] Single-EA mode field
         .i_ea_reg           ( w_dec_ea_reg           ), // [3] Single-EA register field
-        .i_size             ( w_mv ? w_dec_move_size : 2'b01 ), // [2] Operand size: MOVE's,
-                                                         //     else word (CHK; no other
-                                                         //     executed form depends on it)
+        .i_size             ( w_ea_size              ), // [2] Operand size (see w_ea_size)
         //----------------------------------------------//-------------------------------
         // Register file / PC                           // Size & Descriptions
         //----------------------------------------------//-------------------------------
@@ -1788,8 +1946,8 @@ module mot_68000
         //----------------------------------------------//-------------------------------
         // Extension words (from fetch sequencer)       // Size & Descriptions
         //----------------------------------------------//-------------------------------
-        .i_ext1             ( w_fc_ext1                 ), // [16] First extension word
-        .i_ext2             ( w_fc_ext2                 ), // [16] Second extension word
+        .i_ext1             ( w_ea_ext1              ), // [16] EA's first extension word
+        .i_ext2             ( w_ea_ext2              ), // [16] EA's second extension word
         //----------------------------------------------//-------------------------------
         // Operand location                             // Size & Descriptions
         //----------------------------------------------//-------------------------------
@@ -1843,9 +2001,9 @@ module mot_68000
         .i_rst_n            ( i_rst_n                ),
         .i_start            ( w_xs_rd_start || w_xs_wr_start ),
         .i_wr               ( w_xs_wr_start          ),
-        .i_size             ( w_dec_move_size        ),
-        .i_adr              ( w_xs_rd_start ? w_ea_adr : w_dst_ea_adr ),
-        .i_wdat             ( w_mv_value             ),
+        .i_size             ( w_ea_size              ),
+        .i_adr              ( w_xs_rd_start ? w_ea_adr : w_mv ? w_dst_ea_adr : r_xadr ),
+        .i_wdat             ( w_mv ? w_mv_value : w_alu_result ),
         .i_program          ( w_xs_rd_start && w_ea_pc_rel ),
         .o_bus_req          ( w_opu_bus_req          ),
         .o_bus_wr           ( w_opu_bus_wr           ),

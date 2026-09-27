@@ -68,6 +68,7 @@ wherever the image doesn't reach, so a runaway program traps. Anything at or abo
 | `branch.s` | All Bcc conditions taken and not taken, BRA, DBcc, JMP/JSR modes, BSR/RTS nesting |
 | `sr.s` | MOVE to CCR/SR, MOVE from SR, ANDI/ORI/EORI to SR, MOVE USP, user mode, privilege violations |
 | `exc.s` | TRAP #2-#15, TRAPV, CHK (all source forms), ILLEGAL and Line A/F, address and bus errors, trace |
+| `alu_mem.s` | ALU family with An/#<data>/memory operands: <ea>,Dn, ADDA/SUBA/CMPA, Dn,<ea> read-modify-write, ADDI/SUBI/ANDI/ORI/EORI/CMPI (to 5 words), ADDQ/SUBQ, NEG/NEGX/NOT/CLR/TST on memory, ANDI/ORI/EORI to CCR, illegal EAs, address/bus errors, trace |
 | `move_mem.s` | MOVE/MOVEA with immediate and memory operands: every mode, byte lanes and long word order, (An)+/-(An) including A7's byte step and `MOVE (An)+,(An)+`, 3-5 word instructions, memory-to-memory copies, flags, address/bus errors, illegal forms, trace |
 
 Every body runs on its own as a directed test. The functional test is all of them
@@ -76,8 +77,10 @@ memory, with two wait clocks on every cycle (`+WAITS=2`), and with another bus
 master taking the bus every 300 bus states (`+ARB=300`).
 
 The suite only covers what the core executes today: register-direct operations,
-MOVE/MOVEA in every addressing mode, control flow, the SR, and exceptions. The
-memory-operand forms of the ALU and the other instructions don't execute yet. When
+MOVE/MOVEA and the ALU family in every addressing mode, the immediate
+instructions, control flow, the SR, and exceptions. The memory forms of shifts, bit
+operations, Scc/TAS, and MOVEM and the other remaining instructions don't execute
+yet. When
 they land, their tests go here, and a third-party 68000 functional test becomes
 practical.
 
