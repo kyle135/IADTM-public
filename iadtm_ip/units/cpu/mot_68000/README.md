@@ -46,17 +46,15 @@ that uses them keeps running with wrong results.
 | Instruction | What's missing |
 | --- | --- |
 | MOVEP | Everything |
-| MULU, MULS, DIVU, DIVS | Everything, including the zero-divide trap (vector 5) |
 | ADDX, SUBX, CMPM | The memory forms `-(Ay),-(Ax)` and `(Ay)+,(Ax)+` (register ADDX/SUBX work) |
 | ABCD, SBCD, NBCD | Everything |
 | STOP, RESET | Everything, including their privilege violation in user mode. RESET's `/RESET` output also needs a pin the core doesn't have |
 
 Suggested order, each slice reusing the operand unit and execute sequencer. Slices 4
-(MOVE to/from SR/CCR with memory/`#<data>`, Scc/TAS on memory) and 5 (PEA,
-LINK/UNLK, MOVEM) are done:
-1. MULU/MULS/DIVU/DIVS (a multi-cycle datapath).
-2. ADDX/SUBX/CMPM memory forms and the BCD instructions.
-3. STOP and RESET.
+(MOVE to/from SR/CCR with memory/`#<data>`, Scc/TAS on memory), 5 (PEA, LINK/UNLK,
+MOVEM) and 6 (MULU/MULS/DIVU/DIVS) are done:
+1. ADDX/SUBX/CMPM memory forms and the BCD instructions.
+2. STOP and RESET.
 
 After that, adopt a third-party 68000 functional test (Gate 10's deferred item).
 
@@ -546,6 +544,26 @@ Slice 5 covers PEA, LINK/UNLK and MOVEM:
 
 The 68000's extra read cycle after a MOVEM load isn't modelled (a Gate 16 quirk).
 Verified by `sw/tests/stack_mem.s`; 13 injected RTL faults are each caught.
+
+Slice 6 covers MULU/MULS/DIVU/DIVS through a new `mot_68000_muldiv.sv`:
+- Multiply takes one cycle.
+- Divide is a 16-step restoring division on magnitudes with signs fixed up
+  afterwards: the quotient truncates toward zero, and the remainder takes the
+  dividend's sign.
+- A quotient too large in magnitude is caught before the loop, and a signed
+  quotient beyond -32768..32767 at the end. Either way Dn is left unchanged, V is
+  set, N/Z are kept and C is cleared.
+- A zero divisor traps to vector 5 as a group-2 exception (the next PC is
+  stacked), with C cleared in the stacked SR.
+- The sequencer waits in a new `X_MD` state, and sources can be Dn, `#<data>` or
+  memory.
+
+Instruction timing is not the 68000's (up to 70 cycles for MULU, up to 158 for
+DIVS); that's Gate 13. Verified by `hvl/mot_68000_muldiv_tb.sv` (80,310 checks
+against a reference built from SystemVerilog's own `/` and `%`, covering edge
+cases and 80,000 random operand pairs, plus cycle counts) and
+`sw/tests/muldiv.s`, whose expected values come from a Python model of the
+Programmer's Reference Manual rules. 9 injected RTL faults are each caught.
 
 Still to come: MOVEP;
 MULU/MULS/DIVU/DIVS; ADDX/SUBX/CMPM memory forms; MOVE to/from SR/CCR memory forms;
@@ -1281,7 +1299,8 @@ after `git commit`.
 
 | Rev | Date | Commit | Summary | Resolved Issues |
 | --- | ---- | ------ | ------- | --------------- |
-| 1.12 | 2026-09-27 | _pending_ | **Memory operands, slice 5: PEA, LINK/UNLK, MOVEM.** PEA/LINK push a long to SP−4 (LINK: An ← SP−4 via register port B, then SP += d; LINK A7 pushes the decremented SP). UNLK pops at An (An ← popped, SP ← An+4). MOVEM loops one transfer per mask bit in a new `X_MM` sequencer state using the previously tied-off `mot_68000_movem_unit.sv`: reversed mask and decreasing addresses for `-(An)`, word loads sign-extend, `-(An)`/`(An)+` update An once at the end (port B), so a stored An is its original value and a loaded An is overwritten. The mask is the first extension word, and the EA's words follow it. Length unit counts PEA/LINK/MOVEM words. Illegal MOVEM/PEA EAs trap. New `sw/tests/stack_mem.s`; 13 RTL mutations each caught. | _none_ |
+| 1.13 | 2026-09-27 | _pending_ | **Memory operands, slice 6: MULU/MULS/DIVU/DIVS.** New `mot_68000_muldiv.sv`: one-cycle 16×16 multiply; 16-step restoring divide on magnitudes with sign fix-up (quotient toward zero, remainder takes the dividend's sign); magnitude overflow caught before the loop, signed-range overflow at the end (Dn unchanged, V set, N/Z kept, C clear). Zero divisor traps to vector 5 (group 2; C cleared in the stacked SR). Sequencer `X_MD` state; sources Dn, `#<data>` or memory. New `hvl/mot_68000_muldiv_tb.sv` (80,310 checks against a SystemVerilog-arithmetic reference, in `iverilog_gate7_unit_all`) and `sw/tests/muldiv.s` (expected values from a Python model); 9 RTL mutations each caught. | _none_ |
+| 1.12 | 2026-09-27 | `748d712c` | **Memory operands, slice 5: PEA, LINK/UNLK, MOVEM.** PEA/LINK push a long to SP−4 (LINK: An ← SP−4 via register port B, then SP += d; LINK A7 pushes the decremented SP). UNLK pops at An (An ← popped, SP ← An+4). MOVEM loops one transfer per mask bit in a new `X_MM` sequencer state using the previously tied-off `mot_68000_movem_unit.sv`: reversed mask and decreasing addresses for `-(An)`, word loads sign-extend, `-(An)`/`(An)+` update An once at the end (port B), so a stored An is its original value and a loaded An is overwritten. The mask is the first extension word, and the EA's words follow it. Length unit counts PEA/LINK/MOVEM words. Illegal MOVEM/PEA EAs trap. New `sw/tests/stack_mem.s`; 13 RTL mutations each caught. | _none_ |
 | 1.11 | 2026-09-27 | `2aa77817` | **Memory operands, slice 4: MOVE to/from SR/CCR, Scc and TAS on memory.** MOVE to CCR/SR from memory or `#<data>`, MOVE from SR to memory, Scc and TAS on memory (`w_sx_*`). MOVE from SR, Scc and TAS read their EA before writing it; MOVE to SR stays privileged; TAS takes its flags from the byte read, as two ordinary bus cycles. Length unit counts their EA words. `TO_USER`/`CHECK_SYS` moved into the harness. New `sw/tests/sr_scc_mem.s`; 8 RTL mutations each caught. | _none_ |
 | 1.10 | 2026-09-27 | `240f13a5` | **Memory operands, slice 3: memory shifts and bit operations.** ASx/LSx/ROx/ROXx `<ea>` on memory (word, by one) and BTST/BCHG/BCLR/BSET on memory, dynamic and static (byte, bit number modulo 8), plus BTST PC-relative and BTST Dn,#<data>. Shift/bit descriptor (`w_sm`, `w_bo`, `w_sb_*`) feeds the shift and bit units from the value read; read-modify-write through the execute sequencer (BTST read-only). Static forms' EA extension words follow the bit number (shifted EA-unit inputs; length unit counts both). Disallowed EAs are illegal instructions. Program bench: `$0000`-`$6FFF` read-only (writes answer /BERR). New `sw/tests/shift_bit_mem.s`; 9 RTL mutations each caught. Full `make regression` passes. | _none_ |
 | 1.9 | 2026-09-27 | `1168bdc0` | **Memory operands, slice 2: the ALU family with any EA, and the immediate instructions.** ADD/SUB/AND/OR/CMP <ea>,Dn and ADDA/SUBA/CMPA from An/#<data>/memory; ADD/SUB/AND/OR/EOR Dn,<ea>; ADDI/SUBI/ANDI/ORI/EORI/CMPI on Dn or memory; ADDQ/SUBQ, NEG/NEGX/NOT/CLR, TST on memory; ANDI/ORI/EORI to CCR. One operand descriptor (`w_ae_*`) drives the ALU; memory EAs reuse the execute sequencer as read (compare/TST) or read-modify-write to the latched read address (`r_xadr`). Immediates' EA extension words follow the data (shifted EA-unit inputs; length unit counts data + EA words). EAs the 68000 disallows are illegal instructions. New `sw/tests/alu_mem.s`; 12 RTL mutations each caught. Full `make regression` passes. | _none_ |

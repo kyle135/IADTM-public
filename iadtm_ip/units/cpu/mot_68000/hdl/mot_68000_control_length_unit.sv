@@ -50,7 +50,7 @@ module mot_68000_control_length_unit
     input  wire [1:0]  i_ea_size,             // Their operand size
     input  wire        i_is_dyn_bitop,        // BTST/BCHG/BCLR/BSET Dn,<ea>
     input  wire        i_is_shift_mem,        // ASx/LSx/ROx/ROXx <ea> (memory form)
-    input  wire        i_is_ea_word,          // MOVE to/from SR/CCR: a word EA
+    input  wire        i_is_ea_word,          // MOVE to/from SR/CCR, MUL/DIV: a word EA
     input  wire        i_is_ea_byte,          // Scc, TAS: a byte EA
     input  wire        i_is_pea,              // PEA <ea>
     input  wire        i_is_link,             // LINK An,#d16

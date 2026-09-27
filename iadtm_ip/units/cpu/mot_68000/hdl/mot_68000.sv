@@ -116,7 +116,7 @@ module mot_68000
     logic [31:0] w_mv_value;                    // The value being moved, whatever its source
     logic        w_src_misaligned;              // Word/long EA operand at an odd address
     logic        w_mv_dst_misaligned;           // Word/long destination at an odd address
-    typedef enum logic [1:0] {X_IDLE, X_SRC, X_DST, X_MM} xs_t;
+    typedef enum logic [2:0] {X_IDLE, X_SRC, X_DST, X_MM, X_MD} xs_t;
     xs_t         r_xs;                          // Execute sequencer: reading source / writing destination
     logic [31:0] r_xdata;                       // Value being written
     logic        r_xs_trace;                    // The sequenced instruction began with T=1
@@ -219,6 +219,15 @@ module mot_68000
     logic [31:0] r_mm_adr;                      // Next transfer's address
     logic [31:0] r_mm_last;                     // In-flight transfer's address
     logic [ 3:0] r_mm_cur;                      // In-flight transfer's register {is_a, num}
+    // MULU/MULS/DIVU/DIVS (slice 6)
+    logic        w_md, w_md_div, w_md_illegal, w_md_ok, w_md_seq;
+    logic [15:0] w_md_src;                      // Source word: #<data>, Dn, or memory
+    logic        w_md_ready;                    // Source known this cycle
+    logic        w_md_zdiv;                     // Divide by zero: vector 5
+    logic        w_md_start;
+    logic        w_md_busy, w_md_done, w_md_ovf, w_md_n, w_md_z;
+    logic [31:0] w_md_result;
+    logic        w_md_fin;                      // Result valid (X_MD and the unit done)
     logic        w_exec_imm_ccr;                // ANDI/ORI/EORI #<data>,CCR
     logic        w_dec_is_imm_ccr;
     logic [ 7:0] w_imm_ccr_wdat;
@@ -880,16 +889,16 @@ module mot_68000
     // cycle; /BERR on either transfer is a bus error (via w_opu_err).
     assign w_src_misaligned    = (w_ea_size != 2'b00) && w_ea_adr[0];
     assign w_mv_dst_misaligned = (w_dec_move_size != 2'b00) && w_dst_ea_adr[0];
-    assign w_xs_gen       = r_retire && (w_mv_seq || w_ae_seq || w_sb_seq || w_sx_seq);
-    assign w_xs_start     = w_xs_gen || w_stk_push || w_ul_pop || w_mm_go;
+    assign w_xs_gen       = r_retire && (w_mv_seq || w_ae_seq || w_sb_seq || w_sx_seq || w_md_seq);
+    assign w_xs_start     = w_xs_gen || w_stk_push || w_ul_pop || w_mm_go || (r_retire && w_md_ok);
     assign w_xs_rd_done   = (r_xs == X_SRC) && w_opu_done;
     assign w_xs_wr_done   = (r_xs == X_DST) && w_opu_done;
     assign w_xs_rd_start  = w_xs_gen && w_ea_is_memory && !w_src_misaligned;
     assign w_xs_wr_start  = (w_mv && ((w_xs_gen && !w_ea_is_memory) || (w_xs_rd_done && !w_mv_dst_reg)) &&
                              !w_mv_dst_misaligned) ||
                             (w_xs_rd_done && (w_ae_wb || w_sb_wb || w_sx_wb));
-    assign w_xs_done      = (w_xs_rd_done && (w_mv ? w_mv_dst_reg : !(w_ae_wb || w_sb_wb || w_sx_wb))) ||
-                            w_xs_wr_done || w_mm_done;
+    assign w_xs_done      = (w_xs_rd_done && !w_md && (w_mv ? w_mv_dst_reg : !(w_ae_wb || w_sb_wb || w_sx_wb))) ||
+                            w_xs_wr_done || w_mm_done || w_md_fin;
     assign w_op_rd_start  = w_xs_rd_start || w_ul_rd_start;
     assign w_op_wr_start  = w_xs_wr_start || w_stk_wr_start;
     assign w_opaddr_err   = (w_xs_gen && w_ea_is_memory && w_src_misaligned) ||
@@ -925,10 +934,12 @@ module mot_68000
                 X_IDLE: if (w_op_rd_start)      r_xs <= X_SRC;
                         else if (w_op_wr_start) r_xs <= X_DST;
                         else if (w_mm_first)    r_xs <= X_MM;
+                        else if (w_md_start)    r_xs <= X_MD;
                 X_SRC:  if (w_opu_err)          r_xs <= X_IDLE;
-                        else if (w_opu_done)    r_xs <= w_xs_wr_start ? X_DST : X_IDLE;
+                        else if (w_opu_done)    r_xs <= w_xs_wr_start ? X_DST : w_md_start ? X_MD : X_IDLE;
                 X_DST:  if (w_opu_err || w_opu_done) r_xs <= X_IDLE;
                 X_MM:   if (w_opu_err || w_mm_done)  r_xs <= X_IDLE;
+                X_MD:   if (w_md_done)               r_xs <= X_IDLE;
                 default: r_xs <= X_IDLE;
             endcase
         end
@@ -981,6 +992,7 @@ module mot_68000
                      : w_sm   ? 2'b01
                      : w_bo   ? 2'b00
                      : w_sx   ? ((w_sx_scc || w_sx_tas) ? 2'b00 : 2'b01)
+                     : w_md   ? 2'b01
                      : w_ae_a ? (w_dec_opmode[2] ? 2'b10 : 2'b01)
                      : w_ae   ? w_dec_opmode[1:0] : 2'b01;
     assign w_imm_val = (w_ea_size == 2'b00) ? {24'd0, w_fc_ext1[7:0]}
@@ -1081,6 +1093,24 @@ module mot_68000
                         : (w_movem_reg_num == 3'd7) ? w_reg_a7 : w_reg_a[w_movem_reg_num];
     assign w_mm_ldval   = (w_mm_size == 2'b10) ? w_opu_rdat : {{16{w_opu_rdat[15]}}, w_opu_rdat[15:0]};
     assign w_mm_an_final = w_ea_predec ? r_mm_last : r_mm_last + w_mm_step;
+
+    // MULU/MULS/DIVU/DIVS <ea>,Dn (slice 6): word source (Dn, #<data> or memory, read
+    // first through the sequencer), result in Dn -- the 32-bit product, or
+    // {remainder, quotient}. mot_68000_muldiv takes one cycle to multiply and 16 to
+    // divide (X_MD waits for it). A zero divisor traps to vector 5 instead (the next
+    // instruction's PC is stacked, and C is cleared first); on divide overflow Dn is
+    // left unchanged and V is set.
+    assign w_md         = w_dec_is_mulu || w_dec_is_muls || w_dec_is_divu || w_dec_is_divs;
+    assign w_md_div     = w_dec_is_divu || w_dec_is_divs;
+    assign w_md_illegal = w_md && (w_ea_illegal || w_ea_is_an_direct);
+    assign w_md_ok      = w_md && !w_md_illegal;
+    assign w_md_seq     = w_md_ok && w_ea_is_memory;
+    assign w_md_src     = w_ea_is_immediate ? w_imm_val[15:0]
+                        : w_ea_is_dn_direct ? w_sel_d_ea[15:0] : w_opu_rdat[15:0];
+    assign w_md_ready   = (r_retire && w_md_ok && !w_ea_is_memory) || (w_xs_rd_done && w_md_seq);
+    assign w_md_zdiv    = w_md_ready && w_md_div && (w_md_src == 16'd0);
+    assign w_md_start   = w_md_ready && !w_md_zdiv;
+    assign w_md_fin     = (r_xs == X_MD) && w_md_done;
 
     // ANDI/ORI/EORI #<data>,CCR (not privileged).
     assign w_dec_is_imm_ccr = w_dec_is_ori_ccr || w_dec_is_andi_ccr || w_dec_is_eori_ccr;
@@ -1361,6 +1391,11 @@ module mot_68000
             if (w_dec_ea_reg == 3'b111) w_rf_wr_a7 = 1'b1;
             else                        w_rf_wr_a  = 7'b000_0001 << w_dec_ea_reg;
         end
+        else if (w_md_fin && !w_md_ovf) begin
+            // MULU/MULS/DIVU/DIVS: Dn <- product or {remainder, quotient}
+            w_rf_wdat = w_md_result;
+            w_rf_wr_d = 8'b0000_0001 << w_dec_reg9;
+        end
         else if (w_mm_wb) begin
             // MOVEM load: the register of the transfer just completed
             w_rf_wdat = w_mm_ldval;
@@ -1528,7 +1563,7 @@ module mot_68000
                         (w_exec_alu_an && w_dec_is_cmpa) ||
                         w_exec_move_reg || w_exec_move_to_ccr || (w_xs_wr_done && w_mv) ||
                         w_ae_flags || w_exec_imm_ccr || w_sb_exec ||
-                        (w_sx_exec && (w_sx_mtccr || w_sx_tas));
+                        (w_sx_exec && (w_sx_mtccr || w_sx_tas)) || w_md_fin;
 
     always_comb begin : CCR_WDATA_MUX
         if (w_stack_restore_ccr)
@@ -1537,6 +1572,10 @@ module mot_68000
             w_ccr_wdat = w_sel_d_ea[7:0];
         else if (w_exec_imm_ccr)
             w_ccr_wdat = w_imm_ccr_wdat;
+        else if (w_md_fin)
+            // N/Z from the product/quotient (kept on divide overflow), V = overflow, C = 0
+            w_ccr_wdat = {3'b000, w_sr_x, w_md_ovf ? w_sr_n : w_md_n, w_md_ovf ? w_sr_z : w_md_z,
+                          w_md_ovf, 1'b0};
         else if (w_sx_exec && w_sx_mtccr)
             w_ccr_wdat = w_sx_val[7:0];
         else if (w_ae_flags || w_exec_addq_d || w_exec_subq_d || w_exec_clr_d || w_exec_neg_d ||
@@ -1622,15 +1661,15 @@ module mot_68000
     assign w_exc_buserr   = w_fc_err || (w_stack_err && !r_stack_fatal) || w_opu_err;
     // w_exc_chk carries its own timing (retire, or its operand read completing).
     assign w_exc_trigger  = (r_retire && (w_dec_is_illegal_instr || w_dec_illegal || w_mv_illegal || w_ae_illegal || w_sb_illegal ||
-                                          w_sx_illegal || w_pe_illegal || w_mm_illegal ||
+                                          w_sx_illegal || w_pe_illegal || w_mm_illegal || w_md_illegal ||
                                           w_exc_priv || w_dec_is_trap || (w_dec_is_trapv && w_sr_v) ||
                                           w_exc_addr_err)) ||
-                            w_exc_chk || w_opaddr_err || w_exc_buserr || w_take_trace || w_take_int;
+                            w_exc_chk || w_md_zdiv || w_opaddr_err || w_exc_buserr || w_take_trace || w_take_int;
     assign w_exc_group0   = w_exc_buserr || w_opaddr_err || (r_retire && w_exc_addr_err);
     assign w_exc_pc_is_cur = w_exc_buserr || w_take_trace || w_take_int ||
                              (r_retire && (w_dec_is_illegal_instr || w_dec_illegal || w_mv_illegal ||
                                            w_ae_illegal || w_sb_illegal || w_sx_illegal ||
-                                           w_pe_illegal || w_mm_illegal || w_exc_priv));
+                                           w_pe_illegal || w_mm_illegal || w_md_illegal || w_exc_priv));
     // Group-0 status word: {R/W (1=read), I/N (1=not an instruction), FC2-FC0}.
     assign w_exc_status   = w_exc_buserr
                             ? {11'd0, w_fault_rd, (w_stack_err && w_stack_proc_exc), w_fault_fc}
@@ -1644,8 +1683,9 @@ module mot_68000
     // The SR as it stands when exception processing begins: w_sr, except that CHK
     // updates N first. Gated by !w_exc_buserr since a bus error can arrive on the
     // same cycle a CHK happens to be retiring.
-    assign w_exc_old_sr   = (w_exc_chk && !w_exc_buserr)
-                            ? {w_sr[15:4], w_chk_dn[15], w_sr[2:0]} : w_sr;
+    assign w_exc_old_sr   = (w_exc_chk && !w_exc_buserr)  ? {w_sr[15:4], w_chk_dn[15], w_sr[2:0]}
+                          : (w_md_zdiv && !w_exc_buserr) ? {w_sr[15:1], 1'b0}   // DIVx: C cleared
+                                                         : w_sr;
     // Bus error and trace are checked before the decode-based sources: those decode
     // flags stay asserted after their instruction retires, so they must only win on
     // their own retire cycle. w_dec_is_trapv doesn't re-check w_sr_v: decoder flags
@@ -1655,6 +1695,7 @@ module mot_68000
                           : w_take_trace        ? 8'd9
                           : (w_exc_addr_err || w_opaddr_err) ? 8'd3
                           : w_exc_chk           ? 8'd6
+                          : w_md_zdiv           ? 8'd5
                           : w_exc_priv          ? 8'd8
                           : w_dec_is_trap        ? (8'd32 + {4'd0, w_dec_disp8[3:0]})
                           : w_dec_is_trapv       ? 8'd7
@@ -2206,6 +2247,21 @@ module mot_68000
         .o_adjust           ( w_dst_ea_adjust        ),
         .o_num_ext_words    (                        ),
         .o_illegal          ( w_dst_ea_illegal       ));
+
+    mot_68000_muldiv
+    u_muldiv
+    (   .i_clk              ( i_clk                  ),
+        .i_rst_n            ( i_rst_n                ),
+        .i_start            ( w_md_start             ),
+        .i_op               ( {w_md_div, w_dec_is_muls || w_dec_is_divs} ),
+        .i_src              ( w_md_src               ),
+        .i_dst              ( w_sel_d_reg9           ),
+        .o_busy             ( w_md_busy              ),
+        .o_done             ( w_md_done              ),
+        .o_result           ( w_md_result            ),
+        .o_overflow         ( w_md_ovf               ),
+        .o_n                ( w_md_n                 ),
+        .o_z                ( w_md_z                 ));
 
     mot_68000_operand_unit
     u_operand_unit
