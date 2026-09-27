@@ -41,27 +41,12 @@ now executes. Gate 11 closed synthesis: the RTL is lint-clean, and it meets a
 16.67 MHz CPU clock both on OSU018 standard cells and on the ML505's XC5VLX50T (see
 [Synthesis Results](#synthesis-results)). A third-party test, Ted Fried's MCL68
 opcode test, now runs clean in the regression, which completes Gate 10's deferred
-item. `make regression` passes and gates every change (see
+item (see [Current State](#current-state) for what it found and its errata).
+`make regression` passes and gates every change (see
 [Verification](#verification)). The narrative under [Current State](#current-state)
 is the history of how each piece landed; this section is the to-do list.
 
-### 1. Instruction set
-
-Every decoded instruction executes; none retires as a silent no-op any more. The
-last of the memory-operand slices were 4 (MOVE to/from SR/CCR with
-memory/`#<data>`, Scc/TAS on memory), 5 (PEA, LINK/UNLK, MOVEM), 6
-(MULU/MULS/DIVU/DIVS), 7 (ADDX/SUBX/CMPM memory forms, ABCD/SBCD/NBCD), 8 (STOP,
-RESET) and 9 (MOVEP).
-
-Besides our own directed tests, every instruction is checked by a third-party
-program, Ted Fried's MCL68 opcode test. It exercises every opcode, addressing mode
-and flag, runs clean in `make regression`, and found two core bugs (see
-[Current State](#current-state)). Its checks come from the EASy68K simulator, so
-23 words that encode EASy68K rather than the 68000 are corrected by documented
-errata. Instruction-level vectors from a cycle-exact reference (for example the
-MAME-generated SingleStepTests suite) are Gate 17.
-
-### 2. Exception-model gaps (left from Gate 8)
+### 1. Exception-model gaps (left from Gate 8)
 
 - Address error for odd Bcc/BSR/DBcc targets and for odd RTS/RTR/RTE return
   addresses (only JMP/JSR targets and data operands are checked).
@@ -69,7 +54,7 @@ MAME-generated SingleStepTests suite) are Gate 17.
   an illegal instruction.
 - Tracing TRAP/TRAPV/CHK themselves isn't modelled.
 
-### 3. Bus model: to confirm, and not modelled (Gate 9)
+### 2. Bus model: to confirm, and not modelled (Gate 9)
 
 - **Confirm against the MC68000 User's Manual:**
   - the `/VMA`-to-`E` alignment rule, and so the 9-18 clock M6800 cycle range;
@@ -83,7 +68,7 @@ MAME-generated SingleStepTests suite) are Gate 17.
   - synchronizers for truly asynchronous inputs (these belong in the board
     wrapper).
 
-### 4. Synthesis follow-ons (after Gate 11)
+### 3. Synthesis follow-ons (after Gate 11)
 
 - **OSU018 results are pre-layout.** No placement, routing or parasitics, and the
   I/O paths have no external delay budgeted; the board wrapper (Gate 12) sets
@@ -92,7 +77,7 @@ MAME-generated SingleStepTests suite) are Gate 17.
   OSU018 gate-level netlist pass the software regression; XST's own netlist
   (`netgen` + `simprims`) hasn't been simulated.
 
-### 5. Later gates
+### 4. Later gates
 
 - **Gate 12, system bring-up:** the core in a 68000-style memory map running real
   programs.
@@ -102,10 +87,11 @@ MAME-generated SingleStepTests suite) are Gate 17.
 - **Gate 15:** multi-cause exception priority; exact stacked PC and address-error
   access address (both approximations now); address error from an odd SSP
   during exception stacking.
-- **Gates 16-18:** silicon quirks, golden-reference vectors, and real software on
-  a board.
+- **Gates 16-18:** silicon quirks, golden-reference vectors (instruction-level
+  tests from a cycle-exact model, such as the MAME-generated SingleStepTests
+  suite), and real software on a board.
 
-### 6. Tooling notes
+### 5. Tooling notes
 
 - **Icarus 11 workarounds:** revisit them on a newer Icarus. See the
   memory-operand slice 1 notes and the `hvl/mot_68000_bus_tb.sv` task comment.
