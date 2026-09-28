@@ -95,7 +95,7 @@ cycle while the CPU drives `/RESET` low fails the run.
 | `bit.s` | BTST/BSET/BCLR/BCHG (dynamic and static), Scc, TAS |
 | `branch.s` | All Bcc conditions taken and not taken, BRA, DBcc, JMP/JSR modes, BSR/RTS nesting |
 | `sr.s` | MOVE to CCR/SR, MOVE from SR, ANDI/ORI/EORI to SR, MOVE USP, user mode, privilege violations |
-| `exc.s` | TRAP #2-#15, TRAPV, CHK (all source forms), ILLEGAL and Line A/F, address and bus errors, trace |
+| `exc.s` | TRAP #2-#15, TRAPV, CHK (all source forms), ILLEGAL and Line A/F, address errors (odd JMP target, CHK operand, branch target, return address), bus errors, CHK with an illegal source, trace, traced traps (TRAP, TRAPV, CHK, divide by zero) |
 | `alu_mem.s` | ALU family with An/#<data>/memory operands: <ea>,Dn, ADDA/SUBA/CMPA, Dn,<ea> read-modify-write, ADDI/SUBI/ANDI/ORI/EORI/CMPI (to 5 words), ADDQ/SUBQ, NEG/NEGX/NOT/CLR/TST on memory, ANDI/ORI/EORI to CCR, illegal EAs, address/bus errors, trace |
 | `shift_bit_mem.s` | Memory shifts/rotates (word, by one) and BTST/BCHG/BCLR/BSET on memory and #<data> (static and dynamic, modulo 8), PC-relative BTST, static forms' EA words after the bit number, illegal EAs, address error |
 | `sr_scc_mem.s` | MOVE to CCR/SR from memory and #<data>, MOVE from SR to memory, Scc and TAS on memory, user-mode privilege rules, illegal EAs, address errors |

@@ -459,6 +459,11 @@ module mot_68000
     logic        r_stack_trace;                 // In-flight stack op's instruction began with T=1
     logic        w_take_trace;                  // Take the trace exception (vector 9) now
     logic        w_take_int;                    // Take an interrupt now
+    logic        w_next_pc_odd;                 // The next fetch would be from an odd address
+    logic        r_pc_odd;                      // ...seen at the deferred boundary
+    logic        w_take_adr_err;                // Take that address error now (vector 3)
+    logic        w_chk_illegal;                 // CHK with An or a reserved-mode source
+    logic        w_exc_trap_traced;             // A traced trap: trace follows its entry
     logic        w_exec_stop;                   // Retire STOP (supervisor only)
     logic        w_stop_enter;                  // STOP's boundary: stop instead of fetching
     logic        r_stop_bnd;                    // STOP's boundary was deferred a cycle
@@ -700,17 +705,26 @@ module mot_68000
     // just read) is not a boundary either; the exception entry that follows ends it.
     // A sequenced instruction (MOVE with a memory operand) ends when its last bus
     // transfer does (w_xs_done), not at retire.
+    // An odd next PC -- a Bcc/BRA/BSR/DBcc target, a PC pulled by RTS/RTR/RTE, or an
+    // exception vector -- can't be fetched: the prefetch there is an address error.
+    // It is taken at the deferred boundary (ahead of trace and interrupts, group 0),
+    // once SP and SR have settled (e.g. RTS has popped, RTE has restored SR), with the
+    // odd PC as both the access address and the stacked PC. BSR has pushed its return
+    // address by then. JMP/JSR catch an odd target at retire instead (w_exc_addr_err).
     assign w_boundary       = ((r_retire && !w_xs_start) || w_stack_done || w_xs_done) &&
                               !w_stack_start;
     assign w_trace_arm_now  = (r_retire && !w_stack_start && !w_xs_start) ? w_sr_t
                             : (w_stack_done && !w_stack_start) ? r_stack_trace
                             : w_xs_done                        ? r_xs_trace : 1'b0;
-    assign w_boundary_defer = w_trace_arm_now || w_int_request;
-    assign w_take_trace     = r_boundary_hold && r_trace_armed;
-    assign w_take_int       = (r_boundary_hold && !r_trace_armed && w_int_pending) ||
+    assign w_next_pc_odd    = w_next_fetch_pc[0];
+    assign w_boundary_defer = w_trace_arm_now || w_int_request || w_next_pc_odd;
+    assign w_take_adr_err   = r_boundary_hold && r_pc_odd;
+    assign w_take_trace     = r_boundary_hold && r_trace_armed && !r_pc_odd;
+    assign w_take_int       = (r_boundary_hold && !r_trace_armed && !r_pc_odd && w_int_pending) ||
                               (r_stopped && w_int_pending);
     assign w_fetch_start    = ((w_boundary && !w_boundary_defer) ||
-                               (r_boundary_hold && !w_take_trace && !w_take_int)) && !w_stop_enter;
+                               (r_boundary_hold && !w_take_trace && !w_take_int && !w_take_adr_err)) &&
+                              !w_stop_enter;
 
     // STOP loads SR from its immediate word at retire (supervisor only; see
     // w_exc_priv), and then, at its boundary, stops instead of fetching the next
@@ -772,14 +786,19 @@ module mot_68000
             r_boundary_hold <= 1'b0;
             r_trace_armed   <= 1'b0;
             r_stack_trace   <= 1'b0;
+            r_pc_odd        <= 1'b0;
         end else begin
             r_boundary_hold <= w_boundary && w_boundary_defer;
+            r_pc_odd        <= w_boundary && w_next_pc_odd;
             if (w_boundary)
                 r_trace_armed <= w_trace_arm_now;
             // A BSR/JSR/RTS/RTR/RTE that began with T=1 is traced once its stack
-            // op completes. Exception/interrupt entry and the reset load are not.
+            // op completes. Exception/interrupt entry and the reset load are not --
+            // except the entry of a trap a traced instruction raised (TRAP, TRAPV,
+            // CHK, divide by zero): its trace follows the entry, before the handler's
+            // first instruction, as on the 68000.
             if (w_stack_start)
-                r_stack_trace <= w_sr_t && !w_exc_trigger && !w_boot_trigger;
+                r_stack_trace <= w_sr_t && (!w_exc_trigger || w_exc_trap_traced) && !w_boot_trigger;
             else if (w_stack_done)
                 r_stack_trace <= 1'b0;
         end
@@ -1855,6 +1874,15 @@ module mot_68000
                              (w_stack_done && r_stack_is_chk));
     assign w_exc_chk      = w_chk_eval && ((w_chk_dn < 16'sd0) || (w_chk_dn > w_chk_bound));
     assign w_dec_is_imm_sr = w_dec_is_ori_sr || w_dec_is_andi_sr || w_dec_is_eori_sr;
+    // CHK takes a data-mode source: An direct, or a reserved mode, is an illegal
+    // instruction (vector 4, stacking CHK's own address).
+    assign w_chk_illegal  = w_dec_is_chk && (w_ea_is_an_direct || w_ea_illegal);
+    // A group-2 trap raised by the instruction itself (not a fault, trace or interrupt
+    // arriving at the same time).
+    assign w_exc_trap_traced = ((r_retire && (w_dec_is_trap || (w_dec_is_trapv && w_sr_v))) ||
+                                w_exc_chk || w_md_zdiv) &&
+                               !w_exc_buserr && !w_opaddr_err && !w_take_trace && !w_take_int &&
+                               !w_take_adr_err;
     assign w_exc_priv     = !w_sr_s && (w_dec_is_move_to_sr || w_dec_is_move_usp || w_dec_is_rte ||
                                         w_dec_is_imm_sr || w_dec_is_stop || w_dec_is_reset);
     assign w_exc_addr_err = (w_dec_is_jmp && w_ea_is_memory && !w_ea_predec && !w_ea_postinc &&
@@ -1871,23 +1899,29 @@ module mot_68000
     // w_exc_chk carries its own timing (retire, or its operand read completing).
     assign w_exc_trigger  = (r_retire && (w_dec_is_illegal_instr || w_dec_illegal || w_mv_illegal || w_ae_illegal || w_sb_illegal ||
                                           w_sx_illegal || w_pe_illegal || w_mm_illegal || w_md_illegal ||
+                                          w_chk_illegal ||
                                           w_exc_priv || w_dec_is_trap || (w_dec_is_trapv && w_sr_v) ||
                                           w_exc_addr_err)) ||
-                            w_exc_chk || w_md_zdiv || w_opaddr_err || w_exc_buserr || w_take_trace || w_take_int;
-    assign w_exc_group0   = w_exc_buserr || w_opaddr_err || (r_retire && w_exc_addr_err);
-    assign w_exc_pc_is_cur = w_exc_buserr || w_take_trace || w_take_int ||
+                            w_exc_chk || w_md_zdiv || w_opaddr_err || w_exc_buserr || w_take_trace || w_take_int ||
+                            w_take_adr_err;
+    assign w_exc_group0   = w_exc_buserr || w_opaddr_err || (r_retire && w_exc_addr_err) || w_take_adr_err;
+    assign w_exc_pc_is_cur = w_exc_buserr || w_take_trace || w_take_int || w_take_adr_err ||
                              (r_retire && (w_dec_is_illegal_instr || w_dec_illegal || w_mv_illegal ||
                                            w_ae_illegal || w_sb_illegal || w_sx_illegal ||
-                                           w_pe_illegal || w_mm_illegal || w_md_illegal || w_exc_priv));
+                                           w_pe_illegal || w_mm_illegal || w_md_illegal || w_chk_illegal ||
+                                           w_exc_priv));
     // Group-0 status word: {R/W (1=read), I/N (1=not an instruction), FC2-FC0}.
     assign w_exc_status   = w_exc_buserr
                             ? {11'd0, w_fault_rd, (w_stack_err && w_stack_proc_exc), w_fault_fc}
+                            : w_take_adr_err                     // A prefetch: program read
+                            ? {11'd0, 1'b1, 1'b0, w_sr_s, 2'b10}
                             : w_opaddr_err
                             ? {11'd0, w_opaddr_rd, 1'b0, w_sr_s,
                                (w_opaddr_rd && w_ea_pc_rel) ? 2'b10 : 2'b01}
                             : {11'd0, 1'b1, 1'b0, w_sr_s,
                                (w_dec_is_chk && !w_ea_pc_rel) ? 2'b01 : 2'b10};
     assign w_exc_access   = w_exc_buserr ? {8'd0, w_fault_adr}
+                          : w_take_adr_err ? w_pc
                           : w_opaddr_err ? w_opaddr_adr : w_ea_adr;
     // The SR as it stands when exception processing begins: w_sr, except that CHK
     // updates N first. Gated by !w_exc_buserr since a bus error can arrive on the
@@ -1901,6 +1935,7 @@ module mot_68000
     // are mutually exclusive per opcode, so reaching it means TRAPV's own term fired.
     // Interrupt entry ignores this mux (the vector comes from the IACK cycle).
     assign w_exc_vector  = w_exc_buserr         ? 8'd2
+                          : w_take_adr_err      ? 8'd3
                           : w_take_trace        ? 8'd9
                           : (w_exc_addr_err || w_opaddr_err) ? 8'd3
                           : w_exc_chk           ? 8'd6

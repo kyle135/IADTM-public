@@ -1,7 +1,12 @@
 ;---------------------------------------------------------------------------------------
 ; exc: TRAP #2-#15, TRAPV, CHK (every source form, both bounds, N flag), ILLEGAL and
-; Line A/F, address error (odd JMP target, odd CHK operand), bus error (data and
-; fetch), and trace. TRAP #0/#1 are the harness's pass/fail. Test ids $08xx.
+; Line A/F, address error (odd JMP target, odd CHK operand, odd branch target, odd
+; return address), CHK with an illegal source, bus error (data and fetch), trace,
+; and traced traps. TRAP #0/#1 are the harness's pass/fail. Test ids $08xx.
+;
+; An address error's long frame, once the handler has dropped it, sits at -14(A7):
+; status word -14, access address -12, IR -8, SR -6, PC -4. A short frame's SR and
+; PC are at -6 and -4.
 ;---------------------------------------------------------------------------------------
 exc_tests:
         TEST    $0800                   ; TRAP #2-#15: vectors 34-47, RTE to the next instruction
@@ -147,3 +152,145 @@ exc_tests:
         and.l   d1,d0
         CHECK_L d0,$2700
         NO_EXC
+
+        TEST    $0809                   ; address error: an odd branch target faults when
+        EXPECT_EXC 3,.ob1               ; fetched -- BRA.S, taken Bcc.W, DBcc, BSR
+.ob1a:  dc.w    $6001                   ; BRA.S *+3
+        TEST_FAIL
+.ob1:   CHECK_TAKEN
+        move.l  (-12,a7),d0             ; access address: the odd target
+        CHECK_L d0,.ob1a+3
+        move.l  (-4,a7),d0              ; stacked PC: the odd target
+        CHECK_L d0,.ob1a+3
+        move.w  (-14,a7),d0             ; status: read, instruction, supervisor program
+        CHECK_W d0,$0016
+        move.w  (-8,a7),d0              ; IR: the branch
+        CHECK_W d0,$6001
+        NO_EXC
+        SETCCR  $00
+        dc.w    $6700,$0003             ; BEQ.W *+5, not taken: no fault
+        CHECK_NOT_TAKEN
+        EXPECT_EXC 3,.ob2
+        SETCCR  $04
+.ob2a:  dc.w    $6700,$0003             ; BEQ.W *+5, taken
+        TEST_FAIL
+.ob2:   CHECK_TAKEN
+        move.l  (-12,a7),d0
+        CHECK_L d0,.ob2a+5
+        moveq   #1,d0
+        EXPECT_EXC 3,.ob3
+.ob3a:  dc.w    $51c8,$0003             ; DBF D0,*+5: D0 1 -> 0, taken
+        TEST_FAIL
+.ob3:   CHECK_TAKEN
+        move.l  (-12,a7),d0
+        CHECK_L d0,.ob3a+5
+        EXPECT_EXC 3,.ob4
+.ob4a:  dc.w    $6101                   ; BSR.S *+3: the return address is pushed first
+        TEST_FAIL
+.ob4:   CHECK_TAKEN
+        move.l  (-12,a7),d0
+        CHECK_L d0,.ob4a+3
+        move.l  (a7)+,d0                ; the pushed return address
+        CHECK_L d0,.ob4a+2
+        CHECK_A a7,STACK_TOP
+
+        TEST    $080a                   ; address error: an odd return address (RTS, RTR, RTE)
+        pea     ($00001235).l
+        EXPECT_EXC 3,.or1
+        rts
+        TEST_FAIL
+.or1:   CHECK_TAKEN
+        move.l  (-12,a7),d0             ; access address and stacked PC: the pulled PC
+        CHECK_L d0,$00001235
+        move.l  (-4,a7),d0
+        CHECK_L d0,$00001235
+        CHECK_A a7,STACK_TOP            ; RTS had popped it
+        pea     ($00001237).l
+        move.w  #$0015,-(a7)            ; RTR: CCR $15, then the odd PC
+        EXPECT_EXC 3,.or2
+        rtr
+        TEST_FAIL
+.or2:   CHECK_TAKEN
+        move.w  (-6,a7),d0              ; stacked SR: the CCR RTR restored
+        moveq   #$1f,d1
+        and.l   d1,d0
+        CHECK_L d0,$15
+        CHECK_A a7,STACK_TOP
+        pea     ($00001239).l
+        move.w  #$0000,-(a7)            ; RTE to user mode, odd PC
+        EXPECT_EXC 3,.or3
+        rte
+        TEST_FAIL
+.or3:   CHECK_TAKEN
+        move.w  (-6,a7),d0              ; stacked SR: the restored user-mode SR
+        CHECK_W d0,$0000
+        move.w  (-14,a7),d0             ; status: user program (FC 010) read
+        CHECK_W d0,$0012
+        CHECK_SYS $00002000             ; entry: supervisor again, mask 0 from the RTE
+        CHECK_A a7,STACK_TOP
+        move.w  #$2700,sr
+
+        TEST    $080b                   ; CHK with an An or reserved-mode source: illegal
+        EXPECT_EXC 4,.ci1
+.ci1a:  dc.w    $4189                   ; CHK.W A1,D0
+        TEST_FAIL
+.ci1:   CHECK_TAKEN
+        move.l  (-4,a7),d0              ; stacked PC: the CHK itself
+        CHECK_L d0,.ci1a
+        EXPECT_EXC 4,.ci2
+.ci2a:  dc.w    $41bd                   ; CHK.W (mode 7, register 5),D0
+        TEST_FAIL
+.ci2:   CHECK_TAKEN
+        move.l  (-4,a7),d0
+        CHECK_L d0,.ci2a
+
+; A traced trap: the trap is taken, then the trace, before the trap handler's first
+; instruction. The trace reaches the handler (vector 9); its frame's PC is the trap's
+; handler stub and its SR the trap's entry SR. The trap's own frame is left below it.
+TRACED_TRAP macro ; trap vector, instruction, the label after it
+        EXPECT_EXC 9,.tt\@
+        LDI     $0000a700,d2
+        move.w  d2,sr                   ; T set: the next instruction is traced
+        \2
+\3:     TEST_FAIL
+.tt\@:  CHECK_TAKEN
+        move.l  (-4,a7),d2              ; trace frame PC: the trap's handler stub
+        CHECK_L d2,exc_stubs+(\1-2)*6
+        move.w  (-6,a7),d2              ; trace frame SR: S set, T clear
+        LDI     $0000ff00,d3
+        and.l   d3,d2
+        CHECK_L d2,$2700
+        move.l  (2,a7),d2               ; the trap's frame: the PC after the instruction
+        CHECK_L d2,\3
+        move.w  (a7),d2                 ; ...and T set in its SR
+        LDI     $0000ff00,d3
+        and.l   d3,d2
+        CHECK_L d2,$a700
+        addq.l  #6,a7                   ; drop the trap's frame
+        move.w  #$2700,sr
+        CHECK_A a7,STACK_TOP
+        endm
+
+        TEST    $080c                   ; traced TRAP, TRAPV, CHK (register and memory), DIVU #0
+        TRACED_TRAP 37,<trap #5>,.tr1
+        LDI     $0000a702,d2            ; TRAPV needs V: set it with T
+        EXPECT_EXC 9,.tv
+        move.w  d2,sr
+        trapv
+.tv1:   TEST_FAIL
+.tv:    CHECK_TAKEN
+        move.l  (-4,a7),d2
+        CHECK_L d2,exc_stubs+(7-2)*6
+        move.l  (2,a7),d2
+        CHECK_L d2,.tv1
+        addq.l  #6,a7
+        move.w  #$2700,sr
+        moveq   #-1,d0
+        moveq   #5,d1
+        TRACED_TRAP 6,<chk d1,d0>,.tr2
+        lea     (SCRATCH).l,a0
+        move.w  #5,(a0)
+        moveq   #9,d0
+        TRACED_TRAP 6,<chk (a0),d0>,.tr3
+        moveq   #7,d0
+        TRACED_TRAP 5,<divu #0,d0>,.tr4
