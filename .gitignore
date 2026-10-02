@@ -11,6 +11,9 @@ qmegawiz_errors_log.txt
 *~MERGE_HEAD
 *.orig
 *.rej
+__pycache__/
+*.pyc
+*.kicad_prl
 
 # iVerilog / VVP simulator artifacts
 *.vvp

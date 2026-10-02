@@ -1,0 +1,39 @@
+#VRML V2.0 utf8
+# Same Sky MD-60S simplified mechanical model.
+# Dimensions and datum follow MD-S drawing dated 2024-09-12.
+
+Transform {
+  children [
+    Transform {
+      translation 0 0.590551 2.519685
+      children Shape {
+        appearance Appearance {
+          material Material { diffuseColor 0.07 0.07 0.07 }
+        }
+        geometry Box { size 5.511811 4.881890 5.039370 }
+      }
+    }
+    Transform {
+      translation 0 -1.929134 2.559055
+      children Shape {
+        appearance Appearance {
+          material Material {
+            diffuseColor 0.70 0.70 0.70
+            specularColor 0.85 0.85 0.85
+            shininess 0.65
+          }
+        }
+        geometry Cylinder { radius 1.574803 height 0.157480 }
+      }
+    }
+    Transform {
+      translation 0 -2.015748 2.559055
+      children Shape {
+        appearance Appearance {
+          material Material { diffuseColor 0.015 0.015 0.015 }
+        }
+        geometry Cylinder { radius 1.338583 height 0.078740 }
+      }
+    }
+  ]
+}

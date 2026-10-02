@@ -60,7 +60,7 @@ The figures above are from the 2026-08-05 full fit after the second SDRAM contro
 
 The active hardware model is the bare core board plus stock modules connected
 through a passive power carrier. The separate KiCad project under
-[`../boards/cyclone_iv_ep4cgx150_io_board/`](../boards/cyclone_iv_ep4cgx150_io_board/README.md)
+[`../../boards/cyclone_iv_ep4cgx150_io_board/`](../../boards/cyclone_iv_ep4cgx150_io_board/README.md)
 is experimental and is not the carrier described by this FPGA image.
 
 ## Project Status

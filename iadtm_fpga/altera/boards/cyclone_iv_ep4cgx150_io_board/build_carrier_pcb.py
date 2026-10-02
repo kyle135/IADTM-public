@@ -1,0 +1,473 @@
+#!/usr/bin/env python3
+"""Generate the mechanically constrained EP4CGX150 passive carrier PCB."""
+import os
+import re
+import subprocess
+
+import pcbnew
+
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+PROJECT = "iadtm_io_board"
+BOARD_W = 67.1
+BOARD_H = 84.1
+HEADER_SPACING = 61.0
+PMOD_VGA_HEADER_SPACING = 9 * 2.54
+MM = pcbnew.FromMM
+TO_MM = pcbnew.ToMM
+FOOTPRINT_ROOT = "/usr/share/kicad/footprints"
+
+
+def footprint_path(library):
+    if library == "iolib":
+        return os.path.join(HERE, "iolib.pretty")
+    return os.path.join(FOOTPRINT_ROOT, f"{library}.pretty")
+
+
+def export_netlist():
+    path = "/tmp/iadtm_carrier.net"
+    subprocess.run(
+        ["kicad-cli", "sch", "export", "netlist", "-o", path, os.path.join(HERE, f"{PROJECT}.kicad_sch")],
+        check=True,
+    )
+    return path
+
+
+def parse_netlist(path):
+    text = open(path, encoding="utf-8").read()
+    components = []
+    for block in text.split("(comp (ref ")[1:]:
+        reference = block[1:block.index('"', 1)]
+        footprint = re.search(r'\(footprint "([^"]+)"\)', block)
+        value = re.search(r'\(value "([^"]*)"\)', block)
+        components.append((reference, footprint.group(1), value.group(1)))
+    nets = []
+    for block in text.split("(net (code")[1:]:
+        name = re.search(r'\(name "([^"]+)"\)', block)
+        nodes = re.findall(r'\(node \(ref "([^"]+)"\) \(pin "([^"]+)"\)', block)
+        if name:
+            nets.append((name.group(1), nodes))
+    return components, nets
+
+
+def add_segment(board, start, end, layer, width=0.15):
+    segment = pcbnew.PCB_SHAPE(board)
+    segment.SetShape(pcbnew.SHAPE_T_SEGMENT)
+    segment.SetStart(pcbnew.VECTOR2I(MM(start[0]), MM(start[1])))
+    segment.SetEnd(pcbnew.VECTOR2I(MM(end[0]), MM(end[1])))
+    segment.SetLayer(layer)
+    segment.SetWidth(MM(width))
+    board.Add(segment)
+
+
+def add_outline(board):
+    points = [(0, 0), (BOARD_W, 0), (BOARD_W, BOARD_H), (0, BOARD_H), (0, 0)]
+    for start, end in zip(points, points[1:]):
+        add_segment(board, start, end, pcbnew.Edge_Cuts)
+
+
+def add_text(board, text, position, layer=pcbnew.F_SilkS, size=1.0, angle=0, mirrored=False):
+    item = pcbnew.PCB_TEXT(board)
+    item.SetText(text)
+    item.SetPosition(pcbnew.VECTOR2I(MM(position[0]), MM(position[1])))
+    item.SetLayer(layer)
+    item.SetTextSize(pcbnew.VECTOR2I(MM(size), MM(size)))
+    item.SetTextThickness(MM(0.15))
+    item.SetTextAngle(pcbnew.EDA_ANGLE(angle, pcbnew.DEGREES_T))
+    item.SetMirrored(mirrored)
+    board.Add(item)
+
+
+def add_track(board, start, end, net, layer, width=0.25):
+    track = pcbnew.PCB_TRACK(board)
+    track.SetStart(pcbnew.VECTOR2I(MM(start[0]), MM(start[1])))
+    track.SetEnd(pcbnew.VECTOR2I(MM(end[0]), MM(end[1])))
+    track.SetWidth(MM(width))
+    track.SetLayer(layer)
+    track.SetNet(net)
+    board.Add(track)
+
+
+def add_path(board, points, net, layer, width=0.25):
+    for start, end in zip(points, points[1:]):
+        add_track(board, start, end, net, layer, width)
+
+
+def add_via(board, position, net, diameter=0.6, drill=0.3):
+    via = pcbnew.PCB_VIA(board)
+    via.SetPosition(pcbnew.VECTOR2I(MM(position[0]), MM(position[1])))
+    via.SetWidth(MM(diameter))
+    via.SetDrill(MM(drill))
+    via.SetViaType(pcbnew.VIATYPE_THROUGH)
+    via.SetNet(net)
+    board.Add(via)
+
+
+def point(item):
+    position = item.GetPosition()
+    return TO_MM(position.x), TO_MM(position.y)
+
+
+def add_plane(board, layer, net, name):
+    zone = pcbnew.ZONE(board)
+    zone.SetLayer(layer)
+    zone.SetNet(net)
+    zone.SetZoneName(name)
+    zone.SetPadConnection(pcbnew.ZONE_CONNECTION_FULL)
+    outline = pcbnew.SHAPE_LINE_CHAIN()
+    for x, y in ((0.3, 0.3), (BOARD_W - 0.3, 0.3), (BOARD_W - 0.3, BOARD_H - 0.3), (0.3, BOARD_H - 0.3)):
+        outline.Append(pcbnew.VECTOR2I(MM(x), MM(y)))
+    outline.SetClosed(True)
+    zone.Outline().AddOutline(outline)
+    board.Add(zone)
+
+
+def route_signals(board, footprints):
+    pads_by_net = {}
+    for footprint in footprints.values():
+        for item in footprint.Pads():
+            if item.GetNetCode():
+                pads_by_net.setdefault(item.GetNetCode(), []).append((footprint.GetReference(), item))
+
+    routed = 0
+    for items in pads_by_net.values():
+        if len(items) != 2:
+            continue
+        core_item = next(((reference, item) for reference, item in items if reference in ("CN1", "CN2")), None)
+        if core_item is None:
+            continue
+        target_item = next(entry for entry in items if entry != core_item)
+        core_ref, core_pad = core_item
+        target_ref, target_pad = target_item
+        core_pin = int(core_pad.GetNumber())
+        core_x, core_y = point(core_pad)
+        target_x, target_y = point(target_pad)
+        offset_y = core_y + 1.27
+
+        if target_ref == "CN6" and core_pin == 19:
+            add_path(
+                board,
+                [(core_x, core_y), (66.3, core_y), (66.3, 24.27), (target_x, 24.27), (target_x, target_y)],
+                core_pad.GetNet(),
+                pcbnew.F_Cu,
+            )
+        elif target_ref == "CN6":
+            via = (target_x, 8.0)
+            add_track(board, (target_x, target_y), via, core_pad.GetNet(), pcbnew.F_Cu)
+            add_via(board, via, core_pad.GetNet())
+            add_path(
+                board,
+                [(core_x, core_y), (66.3, core_y), (66.3, 29.35), (target_x, 29.35), via],
+                core_pad.GetNet(),
+                pcbnew.B_Cu,
+            )
+        elif target_ref == "CN8" and core_pin % 2:
+            lane_x = 59.2 + 0.65 * ((core_pin - 39) // 2)
+            via = (lane_x, target_y)
+            add_path(
+                board,
+                [(core_x, core_y), (core_x, core_y + 1.27), (lane_x, core_y + 1.27), via],
+                core_pad.GetNet(),
+                pcbnew.B_Cu,
+            )
+            add_via(board, via, core_pad.GetNet())
+            add_track(board, via, (target_x, target_y), core_pad.GetNet(), pcbnew.F_Cu)
+        elif target_ref == "CN8" and core_pin == 48:
+            add_path(
+                board,
+                [
+                    (core_x, core_y),
+                    (core_x, core_y + 1.27),
+                    (66.5, core_y + 1.27),
+                    (66.5, 67.45),
+                    (51.2, 67.45),
+                    (51.2, target_y),
+                    (target_x, target_y),
+                ],
+                core_pad.GetNet(),
+                pcbnew.F_Cu,
+                0.2,
+            )
+        elif target_ref == "CN8":
+            via = (51.0, target_y)
+            add_track(board, via, (target_x, target_y), core_pad.GetNet(), pcbnew.F_Cu)
+            add_via(board, via, core_pad.GetNet())
+            add_path(
+                board,
+                [
+                    (core_x, core_y),
+                    (core_x, core_y + 1.27),
+                    (66.5, core_y + 1.27),
+                    (66.5, 67.45),
+                    (51.0, 67.45),
+                    via,
+                ],
+                core_pad.GetNet(),
+                pcbnew.B_Cu,
+                0.2,
+            )
+        elif core_ref == "CN1" and core_pin % 2 and target_ref != "CN4":
+            add_path(board, [(core_x, core_y), (target_x, target_y)], core_pad.GetNet(), pcbnew.F_Cu)
+        elif core_ref == "CN1" and core_pin % 2:
+            bend = (target_x + 2.2, core_y - 1.27)
+            add_path(
+                board,
+                [(core_x, core_y), (core_x, core_y - 1.27), bend, (target_x, target_y)],
+                core_pad.GetNet(),
+                pcbnew.F_Cu,
+            )
+        elif core_ref == "CN1":
+            via = (target_x + 2.2, offset_y)
+            add_path(board, [(target_x, target_y), via], core_pad.GetNet(), pcbnew.F_Cu)
+            add_via(board, via, core_pad.GetNet())
+            add_path(board, [(core_x, core_y), (core_x, offset_y), via], core_pad.GetNet(), pcbnew.B_Cu)
+        elif core_pin % 2:
+            bend = (target_x - 2.2, offset_y)
+            add_path(
+                board,
+                [(core_x, core_y), (core_x, offset_y), bend, (target_x, target_y)],
+                core_pad.GetNet(),
+                pcbnew.F_Cu,
+            )
+        else:
+            via = (target_x - 2.2, target_y)
+            add_path(board, [(target_x, target_y), via], core_pad.GetNet(), pcbnew.F_Cu)
+            add_via(board, via, core_pad.GetNet())
+            add_path(board, [via, (core_x, core_y)], core_pad.GetNet(), pcbnew.B_Cu)
+        routed += 1
+    return routed
+
+
+def fanout_power_pad(board, item, reference):
+    x, y = point(item)
+    direction = 1 if x < BOARD_W / 2 else -1
+    y_offset = 0 if reference in ("CN3", "CN4") else 0.9
+    via = (x + direction * 1.8, y + y_offset)
+    add_path(board, [(x, y), via], item.GetNet(), pcbnew.F_Cu, 0.5)
+    add_via(board, via, item.GetNet())
+
+
+def route_power(board, footprints):
+    gnd = board.FindNet("GND")
+    rail = board.FindNet("+3V3")
+    vin = board.FindNet("VIN")
+    sw = board.FindNet("SW_3V3")
+    bst = board.FindNet("BST_3V3")
+
+    for reference in ("CN3", "CN4", "CN5", "CN6", "CN7", "CN8"):
+        for item in footprints[reference].Pads():
+            if item.GetNetCode() in (gnd.GetNetCode(), rail.GetNetCode()):
+                fanout_power_pad(board, item, reference)
+
+    u1 = footprints["U1"]
+    c1 = footprints["C1"]
+    c2 = footprints["C2"]
+    l1 = footprints["L1"]
+    c3 = footprints["C3"]
+    c4 = footprints["C4"]
+
+    sw_neck = (36.0, point(pad(u1, 5))[1])
+    add_path(board, [point(pad(u1, 5)), sw_neck], sw, pcbnew.F_Cu, 0.4)
+    add_path(board, [sw_neck, point(pad(l1, 1))], sw, pcbnew.F_Cu, 1.0)
+    add_path(board, [point(pad(c2, 2)), sw_neck], sw, pcbnew.F_Cu, 0.4)
+    add_path(board, [point(pad(u1, 6)), point(pad(c2, 1))], bst, pcbnew.F_Cu, 0.25)
+
+    output_bus = [(46.0, 72.5), (46.0, 78.5)]
+    add_path(board, [point(pad(l1, 2)), (46.0, 76.0)], rail, pcbnew.F_Cu, 1.0)
+    add_path(board, output_bus, rail, pcbnew.F_Cu, 1.0)
+    add_path(board, [point(pad(c3, 1)), output_bus[0]], rail, pcbnew.F_Cu, 1.0)
+    add_path(board, [point(pad(c4, 1)), output_bus[1]], rail, pcbnew.F_Cu, 1.0)
+    add_via(board, (45.2, 76.8), rail, 0.8, 0.4)
+    add_path(board, [point(pad(l1, 2)), (45.2, 76.8)], rail, pcbnew.F_Cu, 0.8)
+    add_path(board, [point(pad(u1, 1)), (30.5, 75.05)], rail, pcbnew.F_Cu, 0.25)
+    add_via(board, (30.5, 75.05), rail)
+
+    gnd_escape = (point(pad(u1, 4))[0], 78.0)
+    add_path(board, [point(pad(u1, 4)), gnd_escape], gnd, pcbnew.F_Cu, 0.4)
+    add_path(board, [gnd_escape, point(pad(c1, 2))], gnd, pcbnew.F_Cu, 0.8)
+    add_via(board, (36.0, 79.5), gnd, 0.8, 0.4)
+    add_path(board, [point(pad(c1, 2)), (36.0, 79.5)], gnd, pcbnew.F_Cu, 0.8)
+    for capacitor in (c3, c4):
+        x, y = point(pad(capacitor, 2))
+        add_path(board, [(x, y), (x + 1.5, y)], gnd, pcbnew.F_Cu, 0.8)
+        add_via(board, (x + 1.5, y), gnd, 0.8, 0.4)
+
+    bus_y = 82.2
+    left = point(pad(footprints["CN1"], 64))
+    right = point(pad(footprints["CN2"], 63))
+    add_path(board, [(left[0], bus_y), (right[0], bus_y)], vin, pcbnew.F_Cu, 0.8)
+    for reference in ("CN1", "CN2"):
+        for pin_number in (63, 64):
+            header_pad = point(pad(footprints[reference], pin_number))
+            add_path(board, [header_pad, (header_pad[0], bus_y)], vin, pcbnew.F_Cu, 0.8)
+    add_path(board, [point(pad(c1, 1)), (point(pad(c1, 1))[0], bus_y)], vin, pcbnew.F_Cu, 0.8)
+    add_path(board, [point(pad(u1, 3)), point(pad(c1, 1))], vin, pcbnew.F_Cu, 0.8)
+    add_path(board, [point(pad(u1, 2)), point(pad(u1, 3))], vin, pcbnew.F_Cu, 0.5)
+    tp1 = point(pad(footprints["TP1"], 1))
+    add_path(board, [tp1, (tp1[0], bus_y)], vin, pcbnew.F_Cu, 0.8)
+
+    add_plane(board, pcbnew.In1_Cu, gnd, "GND_PLANE")
+    add_plane(board, pcbnew.In2_Cu, rail, "3V3_PLANE")
+
+
+def pad(footprint, number):
+    return next(item for item in footprint.Pads() if item.GetNumber() == str(number))
+
+
+def move_pad_to(footprint, number, target):
+    position = pad(footprint, number).GetPosition()
+    footprint.Move(pcbnew.VECTOR2I(MM(target[0]) - position.x, MM(target[1]) - position.y))
+
+
+def load_footprints(board, components):
+    footprints = {}
+    for reference, identifier, value in components:
+        library, name = identifier.split(":", 1)
+        footprint = pcbnew.FootprintLoad(footprint_path(library), name)
+        if footprint is None:
+            raise FileNotFoundError(identifier)
+        footprint.SetFPID(pcbnew.LIB_ID(library, name))
+        footprint.SetReference(reference)
+        footprint.SetValue(value)
+        board.Add(footprint)
+        footprints[reference] = footprint
+    return footprints
+
+
+def assign_nets(board, footprints, nets):
+    assigned = 0
+    for name, nodes in nets:
+        net = pcbnew.NETINFO_ITEM(board, name)
+        board.Add(net)
+        for reference, pin_number in nodes:
+            target = next((item for item in footprints[reference].Pads() if item.GetNumber() == pin_number), None)
+            if target is None:
+                raise ValueError(f"{reference} has no pad {pin_number}")
+            target.SetNet(net)
+            assigned += 1
+    return assigned
+
+
+def place_bottom_header(footprint, pin1):
+    footprint.SetPosition(pcbnew.VECTOR2I(MM(20), MM(20)))
+    footprint.SetOrientationDegrees(0)
+    footprint.Flip(footprint.GetPosition(), False)
+    move_pad_to(footprint, 1, pin1)
+
+
+def place_top_by_pin1(footprint, pin1, angle=0):
+    footprint.SetPosition(pcbnew.VECTOR2I(MM(20), MM(20)))
+    footprint.SetOrientationDegrees(angle)
+    move_pad_to(footprint, 1, pin1)
+
+
+def place_footprints(footprints):
+    row_1_y = (BOARD_H - 31 * 2.54) / 2
+    left_center = (BOARD_W - HEADER_SPACING) / 2
+    right_center = left_center + HEADER_SPACING
+
+    place_bottom_header(footprints["CN1"], (left_center + 1.27, row_1_y))
+    place_bottom_header(footprints["CN2"], (right_center + 1.27, row_1_y))
+
+    row_y = lambda pin_number: row_1_y + ((pin_number - 1) // 2) * 2.54
+    place_top_by_pin1(footprints["CN3"], (9.0, row_y(5)))
+    place_top_by_pin1(footprints["CN4"], (12.0, row_y(47)))
+    place_top_by_pin1(footprints["CN5"], (59.0, row_y(5)))
+    place_top_by_pin1(footprints["CN6"], (39.5, 5.3), angle=90)
+    vga_j2_y = row_y(27)
+    place_top_by_pin1(footprints["CN7"], (59.0, vga_j2_y))
+    place_top_by_pin1(footprints["CN8"], (59.0, vga_j2_y + PMOD_VGA_HEADER_SPACING))
+
+    positions = {
+        "U1": (33.5, 76.0),
+        "C1": (33.5, 79.5),
+        "C2": (37.0, 75.5),
+        "L1": (42.0, 76.0),
+        "C3": (48.0, 72.5),
+        "C4": (48.0, 78.5),
+        "TP1": (23.0, 68.0),
+        "TP2": (33.5, 68.0),
+        "TP3": (44.0, 68.0),
+    }
+    for reference, position in positions.items():
+        footprints[reference].SetPosition(pcbnew.VECTOR2I(MM(position[0]), MM(position[1])))
+    footprints["C2"].SetOrientationDegrees(270)
+    for footprint in footprints.values():
+        footprint.Reference().SetVisible(False)
+
+
+def configure_board(board):
+    board.SetCopperLayerCount(4)
+    settings = board.GetDesignSettings()
+    settings.m_MinClearance = MM(0.2)
+    settings.m_TrackMinWidth = MM(0.2)
+    settings.m_ViasMinSize = MM(0.6)
+    settings.m_MinThroughDrill = MM(0.3)
+
+
+def validate_placement(footprints, assigned):
+    if assigned == 0:
+        raise ValueError("no schematic nets were assigned")
+    centers = []
+    for reference in ("CN1", "CN2"):
+        p1 = pad(footprints[reference], 1).GetPosition()
+        p2 = pad(footprints[reference], 2).GetPosition()
+        centers.append((TO_MM(p1.x + p2.x) / 2, TO_MM(p1.y + p2.y) / 2))
+        if not footprints[reference].IsFlipped():
+            raise ValueError(f"{reference} must be bottom-mounted")
+    spacing = abs(centers[1][0] - centers[0][0])
+    if abs(spacing - HEADER_SPACING) > 0.01:
+        raise ValueError(f"header spacing is {spacing:.3f} mm")
+    for reference in ("CN3", "CN4", "CN5", "CN6", "CN7", "CN8", "U1", "L1"):
+        if footprints[reference].IsFlipped():
+            raise ValueError(f"{reference} must be top-mounted")
+    _, uart_y = point(pad(footprints["CN6"], 1))
+    if uart_y > 6.0:
+        raise ValueError(f"CN6 UART socket is not at the top board edge: y={uart_y:.3f} mm")
+    vga_j2 = point(pad(footprints["CN7"], 1))
+    vga_j3 = point(pad(footprints["CN8"], 1))
+    if abs(vga_j2[0] - vga_j3[0]) > 0.01:
+        raise ValueError("CN7/CN8 VGA socket pin-1 columns are not aligned")
+    vga_spacing = abs(vga_j3[1] - vga_j2[1])
+    if abs(vga_spacing - PMOD_VGA_HEADER_SPACING) > 0.01:
+        raise ValueError(f"CN7/CN8 VGA spacing is {vga_spacing:.3f} mm")
+    for reference in ("CN3", "CN4", "CN5", "CN6", "CN7", "CN8"):
+        box = footprints[reference].GetBoundingBox(False, False)
+        if box.GetLeft() < 0 or box.GetTop() < 0 or box.GetRight() > MM(BOARD_W) or box.GetBottom() > MM(BOARD_H):
+            raise ValueError(f"{reference} extends beyond the carrier outline")
+
+
+def main():
+    components, nets = parse_netlist(export_netlist())
+    board = pcbnew.NewBoard(os.path.join(HERE, f"{PROJECT}.kicad_pcb"))
+    configure_board(board)
+    add_outline(board)
+    footprints = load_footprints(board, components)
+    assigned = assign_nets(board, footprints, nets)
+    place_footprints(footprints)
+    validate_placement(footprints, assigned)
+    routed = route_signals(board, footprints)
+    route_power(board, footprints)
+    add_text(board, "IADTM EP4CGX150 MODULE CARRIER", (18.0, 1.2), size=1.1)
+    add_text(board, "CN3 TANG SDRAM RAM", (24.0, 28.0), size=0.9)
+    add_text(board, "CN4 microSD", (24.0, 57.0), size=0.9)
+    add_text(board, "CN5 SF3", (43.0, 7.0), size=0.9)
+    add_text(board, "CN6 USB UART OUT ^", (36.0, 8.5), size=0.8)
+    add_text(board, "CN7 VGA J2", (43.0, 45.0), size=0.8)
+    add_text(board, "CN8 VGA J3", (35.0, 61.5), size=0.8)
+    add_text(board, "VIN", (23.0, 64.5), size=0.8)
+    add_text(board, "3V3", (33.5, 64.5), size=0.8)
+    add_text(board, "GND", (44.0, 64.5), size=0.8)
+    add_text(board, "CN1 / J4", (7.5, 42.0), layer=pcbnew.B_SilkS, size=0.9, angle=90, mirrored=True)
+    add_text(board, "CN2 / J5", (59.6, 42.0), layer=pcbnew.B_SilkS, size=0.9, angle=90, mirrored=True)
+    add_text(board, "VERIFY PIN 1 + 61 mm SPACING BEFORE FAB", (17.0, 82.8), size=0.8)
+    pcbnew.ZONE_FILLER(board).Fill(board.Zones())
+    pcbnew.SaveBoard(os.path.join(HERE, f"{PROJECT}.kicad_pcb"), board)
+    print(
+        f"generated {BOARD_W} x {BOARD_H} mm carrier: {len(footprints)} footprints, "
+        f"{len(nets)} nets, {assigned} pads assigned, {routed} signal nets routed"
+    )
+
+
+if __name__ == "__main__":
+    main()
