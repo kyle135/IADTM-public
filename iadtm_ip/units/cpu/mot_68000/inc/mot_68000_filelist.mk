@@ -56,6 +56,7 @@ ALL_VERILOG_HDL_FILES += \
 	$(MOT_68000_HDL_DIRECTORY)/mot_68000_control_length_unit.sv \
 	$(MOT_68000_HDL_DIRECTORY)/mot_68000_fetch_controller.sv \
 	$(MOT_68000_HDL_DIRECTORY)/mot_68000_instruction_prefix.sv \
+	$(MOT_68000_HDL_DIRECTORY)/mot_68000_prefetch_queue.sv \
 	$(MOT_68000_HDL_DIRECTORY)/mot_68000.sv
 
 #------------------------------------------------------------------------------

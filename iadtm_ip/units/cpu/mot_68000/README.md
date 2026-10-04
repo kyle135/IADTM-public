@@ -64,19 +64,36 @@ is the history of how each piece landed; this section is the to-do list.
 ### 2. Synthesis follow-ons (after Gate 11)
 
 - **OSU018 results are pre-layout.** No placement, routing or parasitics, and the
-  I/O paths have no external delay budgeted; the board wrapper (Gate 12) sets
-  real I/O timing.
+  I/O paths have no external delay budgeted; a physical board wrapper (Gate 18)
+  sets real I/O timing.
 - **The ML505 netlist isn't simulated.** sv2v's Verilog (what XST reads) and the
   OSU018 gate-level netlist pass the software regression; XST's own netlist
   (`netgen` + `simprims`) hasn't been simulated.
 
 ### 3. Later gates
 
-- **Gate 12, system bring-up:** the core in a 68000-style memory map running real
-  programs.
 - **Gate 13, cycle-accurate timing:** instruction cycle counts aren't 68000-exact
-  today.
-- **Gate 14:** prefetch-queue fidelity.
+  today. In progress: `doc/mc68000_timing_tables.md` (datasheet reference) and
+  `hvl/mot_68000_timing_tb.sv`/`sw/system/timing.s` (`make iverilog_timing_all`,
+  a measurement harness) are checked in. Tracing found the ~8-clock floor seen
+  for most register-direct instructions is ~4 clocks of bus-read time (already
+  correct) plus ~4 clocks of fixed fetch-controller overhead that depends on
+  Gate 14's prefetch overlap to remove. The part that didn't need that — shift/
+  rotate timing scaling with count (`6+2n`/`8+2n`) — is now implemented via a
+  new `X_SHF` execute-sequencer stall state; `make regression` still passes.
+  Remaining: the fetch-controller-overhead/Gate-14 dependency itself, BCD/
+  immediate timing re-check, EOR/MULU/MULS/DIVU/DIVS, and every addressing mode
+  beyond register-direct/immediate. One dead end worth recording: removing
+  `mot_68000_bus_arbiter.sv`'s `r_done_val` done-routing register (to save a
+  cycle on every bus transaction) exposed a one-cycle ownership-handoff race
+  caught by `hvl/mot_68000_bus_arbiter_tb.sv`; reverted. That register is
+  load-bearing, not redundant latency — see the Gate 14 design plan below for
+  why this matters for that gate's flush logic too.
+- **Gate 14:** prefetch-queue fidelity. Step 1 (queue plumbing, fetch-ahead
+  disabled) complete. Step 2 (fetch-ahead for the straight-line case) is
+  functionally complete and regression-clean, but does not yet deliver its own
+  timing-improvement success criterion — see the Gate 14 design plan below for
+  why, and for the remaining staged steps.
 - **Gate 15:** multi-cause exception priority (e.g. a trace owed by an instruction
   whose next fetch is an odd address is dropped in favour of the address error);
   exact stacked PC and address-error access address (both approximations now);
@@ -110,6 +127,145 @@ is the history of how each piece landed; this section is the to-do list.
   - Yosys treats `'z` as don't-care unless `tribuf` runs before `synth`, and
     0.30's delay-driven ABC script doesn't buffer or size gates
     (`syn/mot_68000_osu018.abc` adds both).
+
+### 5. Gate 14 design plan (prefetch-queue fidelity) — step 1 complete
+
+Gate 13's timing work ([Later gates](#3-later-gates) above) pinned the
+remaining ~4-CPU-clock fetch-controller floor on one architectural fact:
+`mot_68000.sv` never starts a fetch speculatively. `w_fetch_start` is driven
+only off `w_boundary`/`r_boundary_hold`, both of which fire only after the
+current instruction has fully retired (or its stack op/sequenced execute has
+completed) — see the "Bus-backed fetch/retire/PC sequencing" design comment
+above `w_retire_redirect` in `hdl/mot_68000.sv`. Every later gate (Gate 7's
+branch/DBcc resolution, Gate 8's exception/interrupt entry, Gate 9's bus
+fidelity, Gate 15's future stack-frame work) currently leans on "at most one
+fetch is ever in flight, and it is never discarded" being true. Closing Gate
+14 means deliberately breaking that invariant, so this is being planned as a
+separate, staged effort rather than folded into Gate 13's remaining items.
+
+**Queue structure.** Add a real two-word prefetch queue (the classic IRC/IRD
+pair) ahead of the existing fetch controller/sequencer, holding already-bus-
+read opcode (and, where relevant, first extension) words that haven't been
+consumed by decode/execute yet. Queue slots hold *captured* data, not a
+pointer back into memory — this is what gives the self-modifying-code hazard
+its documented behaviour for free: a later write to the queued word's memory
+address cannot retroactively change a copy already sitting in the queue, since
+the queue never re-reads it.
+
+**Fetch-ahead trigger.** Once there is a free queue slot and no flush is
+pending, launch the *next sequential* fetch using the current best-guess PC
+without waiting for the in-flight instruction's retire to resolve — this is
+the actual overlap that removes the floor. First implementation slice should
+restrict this to the straight-line (non-branching, non-boundary-deferred)
+case only, leaving Bcc/DBcc/JMP/JSR/RTS/RTR/RTE/trap/interrupt/STOP/RESET on
+the existing non-speculative path initially, then extend once the
+straight-line case is regression-clean.
+
+**Flush points.** Every existing redirect source needs to invalidate anything
+queued or in flight and restart the fetch stream at the new PC:
+`w_retire_redirect` (taken Bcc/BRA/BSR/JMP/DBcc), `w_take_adr_err` (odd next
+PC), `w_take_trace`, `w_take_int`, `w_stop_enter`/STOP wake, `w_boot_trigger`,
+`w_exc_trigger` (every exception entry), and `w_stack_done`'s RTS/RTR/RTE
+popped PC. If the stale fetch is mid-bus-cycle (not just queued) when the
+flush fires, the bus cycle must still be allowed to run to completion — the
+68000 doesn't abort an asynchronous bus cycle in flight — with its result
+simply discarded rather than queued. This matches the datasheet's documented
+extra bus-cycle cost for taken branches/jumps (the discarded prefetch is why
+a taken branch costs more than falling through).
+
+**Re-measurement, not re-assumption.** Every Gate 13 number this unlocks
+(the register-direct floor, and anything after it) must be re-measured
+against `hvl/mot_68000_timing_tb.sv` once overlap lands, not assumed from the
+arithmetic difference — an early Gate 13 experiment (making
+`mot_68000_bus_arbiter.sv`'s done-routing combinational to save a cycle)
+looked like a pure latency win on paper but exposed a real ownership-handoff
+race that only `hvl/mot_68000_bus_arbiter_tb.sv`'s dedicated unit bench
+caught, not hand arithmetic — reverted; see [Later gates](#3-later-gates)
+above.
+
+**New coverage needed** (the gate's own success criteria): directed tests for
+prefetch-visible timing (an instruction after a taken branch costs the
+documented extra cycles; one after a fall-through does not) and the
+self-modifying-code hazard specifically (write to the next instruction's
+opcode bytes, confirm the already-queued copy — not the modified memory — is
+what executes), plus a dedicated flush-point unit bench analogous to
+`hvl/mot_68000_bus_arbiter_tb.sv`'s ownership-handoff coverage, given how
+easily handoff/ownership edge cases hide from casual inspection.
+
+**Staging plan**, each step gated by `make regression` before the next:
+1. **Done.** Added `hdl/mot_68000_prefetch_queue.sv`, instantiated between
+   `u_fetch_controller`'s raw commit outputs (renamed `w_fetch_commit_*`) and
+   the existing `w_fc_*` wires every other consumer already reads, with
+   `i_pop` tied to `i_push_valid` and `i_flush` tied low. Its first revision
+   re-registered the head (mirroring `mot_68000_instruction_prefix`'s own
+   commit-register pattern one level too far downstream) and added a genuine
+   extra pipeline cycle on *every* instruction — caught by
+   `make iverilog_timing_all` (every count was off by exactly +1), not by
+   `make regression`'s functional checks, which don't verify cycle-for-cycle
+   timing. Fixed by making the queue a pure continuous-assign pass-through for
+   this step (`o_err` especially: it is mutually exclusive with `i_push_valid`
+   per `mot_68000_instruction_prefix`'s own `if (i_err) ... else if (i_valid)`
+   structure, so it must never be gated behind the push-valid branch or it gets
+   silently dropped — this exact bug broke the bus-error-during-fetch case in
+   `hvl/mot_68000_exception_tb.sv`). Real two-slot buffering/backpressure is
+   deferred to step 2+, once pop is actually decoupled from push and can be
+   verified against dedicated tests rather than assumed. Verified via a clean
+   `make regression` and `make iverilog_timing_all` showing numbers identical
+   to the pre-queue baseline.
+2. **Functionally done, timing goal not yet met.** Added the early decode tap
+   (`u_decoder_early`, fed by the raw `w_fc_opcode` rather than the
+   retire-timed `w_ir_opcode`) and `w_fa_eligible`, which restricts
+   fetch-ahead to register-direct/immediate moveq/nop/exg-dd/move/movea and
+   excludes anything that can still need the bus itself after commit
+   (memory-operand, stack-op, SR-modifying, trap/branch opcodes). `w_fa_launch`
+   fires at commit (`w_fetch_pulse`, one cycle before today's retire-gated
+   trigger) and `w_fa_match` re-derives the real answer from the existing,
+   unmodified `w_next_fetch_pc` once normal decode/boundary logic resolves, so
+   a wrong/overly-permissive `w_fa_eligible` can only waste a speculative
+   fetch, never corrupt execution. One real bug was caught this step, by
+   `make regression`, not by inspection: `u_fetch_controller`'s `i_pc` was
+   still wired to the retire-timed `w_pc_wdat`, so a speculative launch fired
+   using the *current*, not-yet-retired instruction's own fetch address — the
+   fetch controller re-fetched and re-executed the in-flight instruction a
+   second time (observed as `EXG D2,D3` swapping its registers twice, undoing
+   itself before `MOVEA.L D3,A2` could read the swapped value). Fixed by
+   adding `w_fc_target_pc = w_fa_launch ? w_fc_next_pc : w_pc_wdat` and routing
+   `i_pc` through it instead. `make regression` (all four sub-targets,
+   including `mcl68`) is clean with the fix in place.
+
+   **`make iverilog_timing_all` shows no improvement, though.** 40 of 43
+   register-direct checks still measure the same fixed 8-CPU-clock floor as
+   the pre-Gate-14 baseline. Traced with `` `ifdef DEBUG_TRACE ``
+   instrumentation in `hvl/mot_68000_timing_tb.sv`: `w_fa_eligible` can only be
+   known once the current instruction's opcode is itself valid
+   (`w_fetch_pulse`/`w_fc_valid`) — there is no earlier hook, since
+   `w_fcraw_valid` (the prefetch queue's raw input) fires at the same cycle in
+   today's pass-through queue. `r_retire` is registered exactly one cycle
+   after that same event, and `u_fetch_controller`'s own `i_start -> o_bus_req`
+   is also one cycle of registered latency — so the speculative fetch's bus
+   request lands on exactly the cycle retire would have fired anyway. The
+   trigger genuinely moves one cycle earlier than the old retire-gated path,
+   but that is a constant shift applied uniformly to every instruction's
+   retire time, so it cancels out of the retire-to-retire delta the harness
+   measures rather than shrinking it. For register-direct instructions there
+   is no modelled execute window between commit and retire to hide a fetch
+   inside — closing the gap to the datasheet's 4-clock figure needs the fetch
+   controller's own internal pipeline to genuinely overlap two fetches (start
+   instruction i+1's bus transaction before instruction i's own post-bus
+   decode/control-length staging finishes), not merely an earlier top-level
+   trigger. That is a materially bigger change to
+   `hdl/mot_68000_fetch_controller.sv`'s internal state machine than this step
+   scoped, and is being left as explicit follow-up work rather than folded in
+   here under time pressure.
+3. Add flush handling for taken Bcc/BRA/BSR/JMP (the most common redirect
+   sources), with dedicated directed tests before extending further.
+4. Add flush handling for DBcc, RTS/RTR/RTE, and STOP/RESET.
+5. Add flush handling for trace/interrupt/exception entry (Group 0-2), the
+   highest-risk category given Gate 8/15's exception-priority interactions.
+6. Add the self-modifying-code directed test and confirm the queue's
+   captured-data semantics hold it correctly.
+7. Re-run the full Gate 13 timing harness and update its expected values/
+   README once overlap is complete, rather than before.
 
 ## Current State
 
@@ -739,7 +895,7 @@ order they should be tackled.
 | Exceptions / interrupts | Gate 8 complete. `mot_68000_stack_unit.sv` sequences reset (SSP/PC from vectors 0/1), short-frame entry (SR, PC), the 14-byte long frame for bus/address error (status, access address, IR, SR, PC), and interrupt entry with an IACK cycle (vector from `/DTACK` data, autovector on `/VPA`, spurious on `/BERR`); RTE reuses the `OP_RTR` pull. Traps: illegal/Line A/Line F (4/10/11), privilege (8, including RTE and ANDI/ORI/EORI to SR), TRAP #n (32+n), TRAPV (7), CHK with every source form (6), odd JMP/JSR target or CHK operand address (3), fetch/stack bus error (2), trace (9). A bus error during group-0 stacking or the reset load is a double bus fault (halt, Gate 9). Interrupts: 7 levels with per-level masking, the autovector IACK E-synchronised, level 7 edge-triggered and non-maskable, trace ahead of interrupt at a boundary. | Address error from an odd SSP while stacking; multi-cause priority and exact stacked-PC fidelity (Gate 15). | Met: directed tests verify stack frames (short and long), vector fetch, IACK vector/autovector/spurious, and interrupt masking per level. |
 | Bus fidelity | Gate 9 complete. `mot_68000_bus_cycle_unit.sv`: S0-S7 read/write cycles, whole-clock wait states, `/UDS`/`/LDS` byte lanes, `/BERR` termination, `/BERR`+`/HALT` rerun, `/HALT` between cycles, M6800 cycles with `/VMA` synchronised to `E` (9-18 clocks). `mot_68000_bus_grant.sv`: three-wire arbitration with bus release after our cycle. Double-bus-fault halt at the top level. Inputs are sampled directly (synchronous bus logic assumed). | Confirm the `/VMA`-to-`E` alignment rule, `/BG` negation timing and E's reset phase against the MC68000 user's manual; `/BERR` during an M6800 wait; TAS's indivisible read-modify-write cycle (memory TAS runs as two ordinary cycles); floating the address bus between cycles; synchronizers for asynchronous sources (board wrapper). | Met: state-by-state traces for read, write, wait states, byte lanes, `/BERR`, rerun, IACK, M6800 and arbitration match the datasheet state tables (`mot_68000_bus_cycle_tb.sv`, `mot_68000_bus_grant_tb.sv`), and the whole CPU runs correctly under arbitration, `/HALT` and rerun (`mot_68000_bus_tb.sv`). |
 | Verification | Gate 10 complete. `make regression` runs every Icarus bench, the EA bench, the `sw/` software regression and Verilator in one target. `sw/` assembles self-checking 68000 programs with vasm and runs them on `hvl/mot_68000_program_tb.sv` (pass/fail read from the trap vector fetched): 17 directed tests plus a functional test (all of them in one program) run with zero waits, wait states, and bus-arbitration noise; the bench's I/O window supplies timed interrupts and monitors `/RESET`. The third-party MCL68 opcode test runs clean (Verilator build of the bench, 23 documented errata). | Golden-reference instruction vectors (Gate 17). | Met: one `make` target runs the full suite green; it gates every later change. |
-| Synthesis | Gate 11 complete. `make gate11`: zero-warning Verilator `-Wall` lint; sv2v conversion; Yosys mapped to OSU018 with OpenSTA; ISE 14.7 implementation on the ML505's XC5VLX50T; and the software regression on both sv2v's output and the OSU018 gate-level netlist. Both targets meet a 30 ns `i_clk` (16.67 MHz CPU clock). | Place and route for OSU018; I/O timing once the board wrapper exists (Gate 12). | Met: zero lint warnings; mapped netlists meet timing at the target CPU clock; area and timing documented under [Synthesis Results](#synthesis-results). |
+| Synthesis | Gate 11 complete. `make gate11`: zero-warning Verilator `-Wall` lint; sv2v conversion; Yosys mapped to OSU018 with OpenSTA; ISE 14.7 implementation on the ML505's XC5VLX50T; and the software regression on both sv2v's output and the OSU018 gate-level netlist. Both targets meet a 30 ns `i_clk` (16.67 MHz CPU clock). | Place and route for OSU018; I/O timing once a physical board wrapper exists (Gate 18). | Met: zero lint warnings; mapped netlists meet timing at the target CPU clock; area and timing documented under [Synthesis Results](#synthesis-results). |
 
 ### Staged Design Gates
 
@@ -778,9 +934,28 @@ gap between "passes directed tests" and "indistinguishable from real silicon."
 
 ### In-Progress Gates
 
-No roadmap gate is in progress. Gate 11 (synthesis closure) is done, and Gate 10's
-deferred third-party functional test (MCL68) now runs clean. Next is Gate 12 (system
-bring-up); see [Remaining Work](#remaining-work) for the smaller open items.
+No roadmap gate is complete yet for Gate 13 onward. Gate 11 (synthesis closure)
+is done, Gate 10's deferred third-party functional test (MCL68) runs clean,
+and Gate 12 (system bring-up) is complete: `make iverilog_system_all` assembles
+`sw/system/monitor.s` and runs it on `hvl/mot_68000_system_tb.sv`'s ROM/RAM/UART
+memory map, booting from the reset vector (SSP/PC loaded from vectors 0/1, Gate 8),
+printing a banner over a memory-mapped UART, and halting with `STOP`.
+
+Gate 13 (cycle-accurate timing) is now in progress: the datasheet reference
+(`doc/mc68000_timing_tables.md`) and a measurement harness
+(`hvl/mot_68000_timing_tb.sv`, `sw/system/timing.s`, `make iverilog_timing_all`)
+are checked in and running. Tracing the harness pinned the fixed ~8-clock
+floor seen for most register-direct instructions to ~4 clocks of structural
+fetch-controller overhead that depends on Gate 14's prefetch overlap to
+remove, plus a tractable part that doesn't: register-direct shift/rotate
+timing, which the RTL now scales correctly with shift count (2 extra CPU
+clocks per position, matching the datasheet's `6+2n`/`8+2n` formula) via a
+new `X_SHF` stall state in `hdl/mot_68000.sv`'s execute sequencer, the same
+mechanism already used to stall `RESET`. `make regression` passes unchanged.
+See the Gate 13 entry under [Gate Definitions](#gate-definitions) for the
+full writeup, including a measurement-harness attribution nuance worth
+knowing about before reading its raw pass/fail output. See
+[Remaining Work](#remaining-work) for the smaller open items.
 
 Gates 0 through 11 are complete in the checked-in regression. See the Gate 7
 entry under [Gate Definitions](#gate-definitions) below for what "complete"
@@ -809,7 +984,7 @@ this document.
 
 ### Roadmap Ladder
 
-- Gate 12: system bring-up.
+- Gate 12: system bring-up. **Complete.**
 - Gate 13: cycle-accurate timing.
 - Gate 14: prefetch-queue fidelity.
 - Gate 15: exception priority and stack-frame fidelity.
@@ -1317,7 +1492,16 @@ Define Gate 12 as the system bring-up gate: integrate the core into a
 68000-style memory map and run real test programs, following the staged
 bring-up pattern used elsewhere in the repo. Success criteria: a smoke program
 reaches its pass point with reset-vector, PC-progress, and bus-side-effect
-checks — the entry point for a future board-level ladder.
+checks — the entry point for a future board-level ladder. **Complete.**
+`hvl/mot_68000_system_tb.sv` implements a real (not the sw/ directed-test
+harness's TRAP #0/#1) memory map: a read-only ROM window, writable RAM, and a
+memory-mapped UART, with any other access answering `/BERR`. `sw/system/monitor.s`
+is a standalone image (its own vector table) that boots from reset, prints a
+banner one character at a time by polling the UART's status register, and halts
+with `STOP`; the bench captures every byte written to the UART and checks it
+against the expected banner. `make iverilog_system_all` assembles it with vasm
+and runs it. Not part of `regression` (a bring-up demonstration, not a new-RTL
+correctness check), the same way the Gate 11 synthesis targets stand apart from it.
 
 Define Gate 13 as the cycle-accurate-timing gate: replace "eventually
 finishes and asserts /DTACK-terminated" execution with the exact bus-cycle
@@ -1328,6 +1512,87 @@ insertion of `/DTACK` wait states and the read-modify-write cycle's internal
 hold time. Success criteria: a per-instruction cycle-count table, checked
 against the datasheet, matches simulation for every implemented opcode across
 every addressing mode it supports.
+
+**In progress.** The datasheet ground truth is now checked in:
+`doc/mc68000_timing_tables.md` transcribes Tables 8-1 through 8-14 of the
+*MC68000 8-/16-/32-Bit Microprocessors User's Manual* (Motorola Rev. 8, 1993),
+sourced from bitsavers.org and extracted with `pdftotext -layout`, with OCR
+artifacts called out. The measurement harness also landed:
+`hvl/mot_68000_timing_tb.sv` runs a fixed, known instruction sequence
+(`sw/system/timing.s`) on an always-zero-wait-state memory, measures the real
+retire-to-retire bus-state count for every retired instruction (halved, since
+this core's `i_clk` is twice the modeled CPU clock), and compares it against
+the datasheet value for 43 register-direct/immediate-operand cases (the
+subset with no effective-address-time bookkeeping, so the least ambiguous to
+check first). `make iverilog_timing_all` runs it; like `iverilog_system_all`
+it is a diagnosis tool, not part of `regression`, since it is expected to fail
+until the RTL work below lands.
+
+The first run of that harness shows the gap Gate 13 has to close: before any
+RTL work, almost every one of those 43 instructions actually took a fixed 8
+CPU clocks (16 bus states) to retire — `ADDQ.L #n,Dn` (8) and `ADD.L Dn,Dn`
+(8) happened to match the datasheet by coincidence, and the two `DBcc` cases
+landed within a few clocks of the real 10/14, but the other ~40 cases
+(`NOP`=4, `MOVE.W Dn,Dn`=4, `EXG`=6, `CLR.L Dn`=6, `ASL.W #3,Dn`=12, `Bcc`
+taken=10, etc.) were all measured at 8 regardless of what the datasheet says
+they should cost.
+
+Tracing the bus-cycle unit and fetch controller cycle-by-cycle (an
+`` `ifdef DEBUG_TRACE `` block in `hvl/mot_68000_timing_tb.sv`, built with
+`-DDEBUG_TRACE`) pinned down where that fixed 8-clock floor actually comes
+from: the zero-wait bus read itself is already exactly correct (8 bus
+states = 4 CPU clocks, matching the datasheet unit-for-unit), but there is
+roughly another 4 CPU clocks of fixed overhead around every fetch — about
+1.5 clocks between `i_start` and the bus cycle actually starting, and about
+2.5 clocks between the bus cycle finishing and the fetch controller's
+peek-decode/control-length/commit staging (Gate 7/9's `o_valid`) actually
+landing. That overhead is structural to the current (non-overlapped)
+fetch/execute pipeline — the core explicitly does not prefetch the next
+instruction speculatively while the current one executes — and closing it
+for the *simplest* instructions (the ones whose datasheet time is already at
+or below today's floor) requires real instruction-prefetch overlap, which is
+this project's own Gate 14, not something that can be bolted onto Gate 13
+without restructuring code that every currently-passing gate already depends
+on. That is being treated as an explicit, accepted Gate 13 → Gate 14
+dependency rather than something to rush: this round of RTL work deliberately
+stayed inside the part of the gap that does *not* require touching the
+fetch-controller pipeline.
+
+That tractable part is register-direct shift/rotate timing: the datasheet
+specifies `6+2n` clocks (word/byte) or `8+2n` (long) for `ASn/LSn/ROn/ROXn
+Dx,Dy` and `ASn/LSn/ROn/ROXn #n,Dy`, i.e. real hardware spends 2 extra clocks
+per shift/rotate position, because the 68000's shifter is serial, not a
+single-cycle barrel shifter. The RTL previously retired every register-direct
+shift/rotate in the same fixed time regardless of count — functionally
+correct, but not cycle-accurate. `hdl/mot_68000.sv`'s execute sequencer
+(`r_xs`) gained a new `X_SHF` state, built the same way the existing `X_RST`
+state already stalls for `RESET`'s 124 clocks: on a register-direct
+shift/rotate retire with a nonzero count, `r_shift_cnt` loads
+`4 * w_shift_count` (i_clk periods) and `w_xs_start`/`w_xs_done` hold off the
+next fetch until it counts down, adding exactly 2 CPU clocks of stall per
+shift/rotate position. The register write-back and flags (`w_exec_shift_d` in
+`RF_WRITE_PORT_A`) are unaffected — they still happen combinationally in the
+same cycle as retire, as before; only the next instruction's fetch is
+deferred. (One measurement nuance worth noting: because the stall defers the
+*next* fetch rather than delaying the shifting instruction's own retire
+pulse, the timing harness's simple retire-to-retire-delta convention
+attributes the extra cycles to whatever instruction follows the shift in
+program order, not the shift itself — confirmed by tracing `ASL.W #3,D0`,
+where the next instruction's measured time rose from 8 to 14, exactly the
+expected +6. This is a harness/attribution artifact, not an RTL bug, and
+applies to any instruction whose post-retire sequencing defers the next
+fetch — not something introduced by this change.) `make regression` passes
+unchanged after this RTL work, including the Verilator shift/rotate execution
+checks.
+
+Also still open: the ~4-clock fixed fetch-controller overhead described
+above (deferred to Gate 14, see above), the first instruction's own measured
+time includes post-reset vector-fetch overhead (not itself checked against
+Table 8-14's separate 132-clock RESET figure), EOR/MULU/MULS/DIVU/DIVS were
+deliberately left out of this first slice (see the doc for why), BCD
+(`ABCD`/`SBCD`/`NBCD`) and immediate (`ADDI`/`SUBI`) timing haven't been
+re-examined since the fetch-controller floor was found, and no addressing
+mode beyond register-direct/immediate has been measured at all yet.
 
 Define Gate 14 as the prefetch-queue-fidelity gate: model the 68000's
 two-word instruction prefetch pipeline and its visible effects — the
@@ -1518,7 +1783,8 @@ after `git commit`.
 
 | Rev | Date | Commit | Summary | Resolved Issues |
 | --- | ---- | ------ | ------- | --------------- |
-| 1.19 | 2026-09-28 | `73ec2085` | **Gate 8 exception-model gaps closed.** An odd next PC (taken Bcc/BRA/DBcc/BSR target, PC pulled by RTS/RTR/RTE, or an exception vector) is an address error, taken at the deferred instruction boundary with SP/SR settled (BSR's push done, RTE's SR restored), ahead of trace and interrupts; the long frame's access address and PC are the odd PC, status program read. CHK with an An or reserved-mode source is an illegal instruction (vector 4). A trap raised by a traced instruction (TRAP, TRAPV, CHK, divide by zero) is followed by the trace before the handler's first instruction. New `exc.s` cases `$0809`-`$080c`; 9 of 10 RTL mutations caught (the tenth equivalent). Remaining Work's Gate 8 section removed. | _none_ |
+| 1.20 | 2026-10-04 | _pending_ | **Gate 14 steps 1-2: prefetch queue plumbing + fetch-ahead for the straight-line case.** Added `hdl/mot_68000_prefetch_queue.sv` as a continuous-assign pass-through ahead of the existing `w_fc_*` consumers (step 1). Added an early decode tap (`u_decoder_early`, fed by the raw `w_fc_opcode`) and `w_fa_eligible`/`w_fa_launch`/`w_fa_match` to launch a speculative fetch at commit for register-direct/immediate moveq/nop/exg-dd/move/movea sequences (step 2); a mismatch simply flushes and re-fetches normally. Fixed a real bug caught by `make regression` (not inspection): `u_fetch_controller`'s `i_pc` was still wired to the retire-timed `w_pc_wdat`, causing a speculative launch to re-fetch/re-execute the in-flight instruction a second time (`w_fc_target_pc` mux added). `make regression` (all four sub-targets, incl. `mcl68`) is clean. **`make iverilog_timing_all` shows no improvement** for straight-line sequences yet (still the pre-Gate-14 8-CPU-clock floor) — traced to an architectural limit (the earliest possible launch trigger lands on the same absolute cycle retire would anyway); closing that gap needs the fetch controller's own internal pipeline to overlap two fetches, left as explicit follow-up rather than folded into this step. | _none_ |
+| 1.19 | 2026-09-28 | `fea461c0` | **Gate 8 exception-model gaps closed.** An odd next PC (taken Bcc/BRA/DBcc/BSR target, PC pulled by RTS/RTR/RTE, or an exception vector) is an address error, taken at the deferred instruction boundary with SP/SR settled (BSR's push done, RTE's SR restored), ahead of trace and interrupts; the long frame's access address and PC are the odd PC, status program read. CHK with an An or reserved-mode source is an illegal instruction (vector 4). A trap raised by a traced instruction (TRAP, TRAPV, CHK, divide by zero) is followed by the trace before the handler's first instruction. New `exc.s` cases `$0809`-`$080c`; 9 of 10 RTL mutations caught (the tenth equivalent). Remaining Work's Gate 8 section removed. | _none_ |
 | 1.18 | 2026-09-27 | `12c4f06b` | **Third-party functional test: MCL68 (Gate 10's deferred item).** Ted Fried's MCL68 opcode test (MIT) under `sw/third_party/mcl68/`: source, EASy68K S-record and listing as published (commit `59e8c7e7`, SHA-256 recorded), 23 verified errata for checks that encode EASy68K rather than the 68000 (8 SR reserved-bit, 15 words for 12 invalid-BCD ABCD/SBCD checks; `bcd_models.py` reproduces MCL68's BCD constants with EASy68K's arithmetic and computes the Musashi values). Runs clean in `make regression` on a Verilator build of the program bench (50 M bus states, about 25 s). Bench: `+RAM_TOP` (1 MB, mirrored), `+ROM_TOP`, `+PASS_PC`, a branch-to-itself failure detector, `+STUCK_CONTINUE`; `mkhex.py --srec`; `run_regression.py --mcl68-only/--no-mcl68/--mcl68-sim`, failures named by MCL68 source line. **Two core bugs fixed:** PC-relative MOVE source based on the instruction's last word (wrong when the destination has extension words; `move_mem.s` `$0911`), and ROL/ROR C for a zero register count (should clear) and for multiples of the size (`shift.s` `$040c`). 6 of 7 injected faults caught by MCL68. Gate 11 re-run after the fixes: OSU018 +16.6 ns, 31,784 cells; ML505 met (28.928 ns), 10,373 LUTs; sv2v's Verilog also passes MCL68. Stale third-party-test notes updated; `iadtm_ip/README.md` catalog line brought up to date (Timing Closed on the ML505). | _none_ |
 | 1.17 | 2026-09-27 | `8a301f6a` | **Gate 11 complete: synthesis closure.** Zero-warning `verilator -Wall` lint (from 71): asynchronous reset for the register file/PC/SR/IR, sized BCD constants, dead registers removed, `w_unused` sinks, every peek-instance port named, four inline waivers. `make gate11`: sv2v conversion; Yosys 0.30 to OSU018 (`tribuf` + `TBUFX1` map, ABC with buffering/sizing) and OpenSTA at a 30 ns `i_clk` (16.67 MHz CPU clock): +16.9 ns slack, 1.17 mm²; ISE 14.7 on the ML505's XC5VLX50T-1: met (29.863 ns), 10,328 LUTs; the software regression on sv2v's Verilog and on the OSU018 gate-level netlist (20/20 each). Shift unit's ROX count modulo 9/17/33 rewritten as conditional subtraction (XST accepts `%` only by a power of 2). `run_regression.py --design/--gate-level`; program bench `+CLK_HALF` and `PROGRAM_TB_NO_PEEK`. | _none_ |
 | 1.16 | 2026-09-27 | `dd40c170` | **Memory operands, slice 9: MOVEP; every instruction now executes.** MOVEP.W/.L between Dx and every other byte from Ay+d16, one byte-lane cycle per byte in a new `X_MP` sequencer state (any address; the bytes between untouched). A load merges each byte into Dx as it arrives (.W keeps Dx[31:16]); flags unaffected. The address is formed at the top level (the EA field reads as An-direct), and the length unit now counts the displacement word. New `sw/tests/movep.s`; 11 RTL mutations each caught. | _none_ |

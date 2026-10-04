@@ -187,6 +187,7 @@ Development markers: ✅ implementation tracked as complete; 🚧 in progress;
 
 ### Peripheral / Wishbone
 - ✅ peripheral
+  - ❌ [can] Not started
   - ✅ [i2c](units/peripheral/i2c/README.md)
   - ✅ [sdram](units/peripheral/sdram/README.md)
   - ✅ [spi](units/peripheral/spi/README.md)

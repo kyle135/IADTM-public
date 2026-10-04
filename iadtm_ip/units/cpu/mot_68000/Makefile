@@ -20,7 +20,7 @@ VERILOG_INCLUDE   := $(call uniq,$(ALL_VERILOG_INCLUDE))
 VERILOG_HDL_FILES := $(call uniq,$(ALL_VERILOG_HDL_FILES))
 VERILOG_HVL_FILES := $(call uniq,$(ALL_VERILOG_HVL_FILES))
 
-.PHONY: help clean regression sw_regression iverilog_syntax_hdl iverilog_null_compile iverilog_all iverilog_ea_all iverilog_bus_cycle_all iverilog_bus_grant_all iverilog_stack_all iverilog_gate7_all iverilog_exception_all iverilog_interrupt_all iverilog_operand_all iverilog_bus_all iverilog_muldiv_all iverilog_bcd_all iverilog_fetch_all iverilog_arbiter_all iverilog_condition_all iverilog_branch_all iverilog_control_length_all iverilog_gate7_unit_all iverilog_fetch_controller_all iverilog_instruction_prefix_all verilator_compile_for_simulation verilator_all xilinx_all questa_all \
+.PHONY: help clean regression sw_regression iverilog_syntax_hdl iverilog_null_compile iverilog_all iverilog_ea_all iverilog_bus_cycle_all iverilog_bus_grant_all iverilog_stack_all iverilog_gate7_all iverilog_exception_all iverilog_interrupt_all iverilog_operand_all iverilog_bus_all iverilog_muldiv_all iverilog_bcd_all iverilog_fetch_all iverilog_arbiter_all iverilog_condition_all iverilog_branch_all iverilog_control_length_all iverilog_gate7_unit_all iverilog_fetch_controller_all iverilog_instruction_prefix_all iverilog_system_all iverilog_timing_all verilator_compile_for_simulation verilator_all xilinx_all questa_all \
 	gate11 gate11_lint gate11_sv2v gate11_sim_sv2v gate11_osu018 gate11_sim_osu018 gate11_ml505
 
 help:
@@ -48,6 +48,8 @@ help:
 	@echo "  iverilog_gate7_unit_all          - Run the focused Gate 7 unit regressions"
 	@echo "  iverilog_fetch_controller_all    - Compile + run fetch-controller integration"
 	@echo "  iverilog_instruction_prefix_all  - Compile + run prefix commit test"
+	@echo "  iverilog_system_all              - Gate 12: assemble + run the system bring-up monitor"
+	@echo "  iverilog_timing_all               - Gate 13: assemble + run the cycle-accurate-timing probe"
 	@echo "  sw_regression                     - Assemble and run the sw/ test programs (directed + functional)"
 	@echo "  regression                        - The full suite: every Icarus bench, the EA bench, sw/, and Verilator"
 	@echo "  verilator_compile_for_simulation  - Compile mot_68000_tb with Verilator (shared tools.mk recipe)"
@@ -120,6 +122,33 @@ iverilog_fetch_controller_all:
 iverilog_instruction_prefix_all:
 	$(IVERILOG) -g2012 -Wall $(addprefix -I,$(VERILOG_INCLUDE)) -s mot_68000_instruction_prefix_tb -o mot_68000_instruction_prefix_tb.vvp $(VERILOG_HDL_FILES) $(MOT_68000_HVL_DIRECTORY)/mot_68000_instruction_prefix_tb.sv
 	$(VVP) -n mot_68000_instruction_prefix_tb.vvp
+#------------------------------------------------------------------------------
+# Gate 12: system bring-up. A real (not directed-test-harness) program, assembled with
+# vasm and run on hvl/mot_68000_system_tb.sv's ROM/RAM/UART memory map. Not part of
+# `regression`: it is a bring-up demonstration, not a correctness check of new RTL.
+#------------------------------------------------------------------------------
+GATE12_OUT  := sw/system/out
+GATE12_VASM ?= $(firstword $(wildcard sw/bin/vasmm68k_mot) sw/tools/vasm/vasmm68k_mot)
+iverilog_system_all:
+	@mkdir -p $(GATE12_OUT)
+	$(GATE12_VASM) -Fbin -m68000 -no-opt -o $(GATE12_OUT)/monitor.bin sw/system/monitor.s
+	python3 sw/mkhex.py $(GATE12_OUT)/monitor.bin $(GATE12_OUT)/monitor.hex
+	$(IVERILOG) -g2012 -Wall $(addprefix -I,$(VERILOG_INCLUDE)) -s mot_68000_system_tb -o mot_68000_system_tb.vvp $(VERILOG_HDL_FILES) $(MOT_68000_HVL_DIRECTORY)/mot_68000_system_tb.sv
+	$(VVP) -n mot_68000_system_tb.vvp +HEX=$(GATE12_OUT)/monitor.hex
+
+# Gate 13: cycle-accurate-timing probe (first slice). Measures real retire-to-retire bus
+# cycles for a fixed, known register-direct/immediate instruction sequence and compares
+# against doc/mc68000_timing_tables.md. A diagnosis tool, not a correctness gate (see that
+# doc and hvl/mot_68000_timing_tb.sv for scope/caveats); not part of `regression`.
+GATE13_OUT  := sw/system/out
+GATE13_VASM ?= $(firstword $(wildcard sw/bin/vasmm68k_mot) sw/tools/vasm/vasmm68k_mot)
+iverilog_timing_all:
+	@mkdir -p $(GATE13_OUT)
+	$(GATE13_VASM) -Fbin -m68000 -no-opt -o $(GATE13_OUT)/timing.bin sw/system/timing.s
+	python3 sw/mkhex.py $(GATE13_OUT)/timing.bin $(GATE13_OUT)/timing.hex
+	$(IVERILOG) -g2012 -Wall $(addprefix -I,$(VERILOG_INCLUDE)) -s mot_68000_timing_tb -o mot_68000_timing_tb.vvp $(VERILOG_HDL_FILES) $(MOT_68000_HVL_DIRECTORY)/mot_68000_timing_tb.sv
+	$(VVP) -n mot_68000_timing_tb.vvp +HEX=$(GATE13_OUT)/timing.hex
+
 # Gate 10: the regression floor. One target, every check; it gates every later change.
 sw_regression:
 	$(MAKE) -C $(IADTM_IP_DIRECTORY)/units/$(IP_NAME)/$(UNIT_NAME)/sw regression

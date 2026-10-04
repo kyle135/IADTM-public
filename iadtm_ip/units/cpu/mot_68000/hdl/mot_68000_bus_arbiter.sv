@@ -136,6 +136,14 @@ module mot_68000_bus_arbiter
     // original bug) meant a real bus error never signaled completion at all,
     // deadlocking the requesting client -- undetected until Gate 8's bus-error
     // exception trigger finally exercised a genuine /BERR through this arbiter.
+    //
+    // Tried routing this combinationally off w_bus_done/r_owner_* instead (to save
+    // the extra cycle for Gate 13 cycle-accurate timing): that exposes a 1-cycle
+    // race in the ownership handoff (a new owner's grant decision landing on the
+    // very edge the previous owner's r_owner_val clears sees the old, not-yet-
+    // cleared value, so neither client owns the bus that cycle) -- caught by
+    // mot_68000_bus_arbiter_tb.sv's back-to-back stack-then-fetch ownership test.
+    // This register is load-bearing, not redundant; see doc/mc68000_timing_tables.md.
     assign o_fetch_done = r_done_val & !r_done_stack;
     assign o_stack_done = r_done_val & r_done_stack;
     // Assign read data to both fetch and stack outputs //-----------------------------
