@@ -33,14 +33,12 @@ Here are the specs from a 1999 Video Game Buyer's Guide:
 
 ## Current State
 
-Gates 0 (external interface), 1 (architectural state), 2 (fetch/decode),
-3 (emulation-mode baseline), and 4 (native mode and variable widths) are
-complete. `rico_5a22` boots from the reset vector, executes the 6502
-instruction set plus the 65C02 additions in emulation mode, and with `XCE`
-enters native mode, where `REP`/`SEP` select 8- or 16-bit accumulator and
-index registers. The 65C816-only addressing modes and instructions, native
-interrupt frames and vectors, hardware interrupts, and cycle-exact bus timing
-are not implemented.
+Gates 0 through 6 and the interrupt half of Gate 7 (7A) are complete.
+`rico_5a22` boots from the reset vector and runs the full 65C816 instruction
+set in emulation and native mode, with 8/16-bit M/X widths, every addressing
+mode, block moves, and interrupts: /NMI, /IRQ, /ABORT, BRK, COP, and WAI, with
+the emulation and native frames and vectors. Cycle-exact bus timing against the
+WDC cycle tables (Gate 7B) is the remaining core work.
 
 ### Implemented and build-proven
 
@@ -48,7 +46,7 @@ are not implemented.
   (24-bit address, 8-bit data, RWB, VDA/VPA, VPB, MLB, M/X, E, BE, RDY,
   /IRQ, /NMI, /ABORT). Instantiates `ricoh_5a22_core`; BE low stalls the core
   (the interface has separate read/write data buses, so nothing is tri-stated
-  yet). /IRQ, /NMI, and /ABORT are not sampled until Gate 7. Lints clean under
+  yet). /IRQ, /NMI, and /ABORT are wired to the core. Lints clean under
   `verilator -Wall`.
 - `hdl/ricoh_5a22_register_file.sv` — Gate 1 architectural-state storage:
   16-bit C (B:A), X, Y, S, D; 8-bit DBR, PBR, P; 16-bit PC; and the hidden
@@ -75,7 +73,7 @@ are not implemented.
   operand pair, carry-in, and decimal setting, and 16-bit operation on random
   vectors, against an independently written reference (about 2.9 million
   checks, passing).
-- `hdl/ricoh_5a22_core.sv` — Gate 3/4 execution core. A multi-state control FSM
+- `hdl/ricoh_5a22_core.sv` — Gate 3-7A execution core. A multi-state control FSM
   with one bus access per cycle (reset-vector fetch, opcode/operand fetch,
   effective-address generation, indirect pointer reads, read/execute/write,
   stack push/pull, RTS/RTI, BRK vector) around the register file, instruction
@@ -86,8 +84,7 @@ are not implemented.
   operations; 16-bit RMW writes the high byte first, as the hardware does, and
   16-bit direct-page data wraps within bank 0. SEP/PLP/RTI/XCE that set X=1
   zero the index high bytes, entering emulation forces M=X=1 and S high to
-  `$01`, and REP cannot clear M/X while E=1. BRK/RTI use the emulation-mode
-  stack frame and vector in both modes until Gate 7.
+  `$01`, and REP cannot clear M/X while E=1.
   Gate 5 adds the 65C816 addressing modes: absolute long and long,X (24-bit
   effective addresses that carry into the bank byte), `[dp]`, `[dp],Y` (24-bit
   pointers, wrapping within the page in emulation mode with D[7:0]=0 and
@@ -99,11 +96,24 @@ are not implemented.
   (16-bit pushes, high byte first), `PHB`/`PHK`/`PLB`, `TCS`/`TSC`, `TXY`/`TYX`,
   `XBA` (N/Z from the new low byte), `WDM` (two-byte NOP), and `STP` (halts until
   reset). `MVN`/`MVP` move one byte per pass and re-fetch the instruction until
-  C wraps to `$FFFF`, so an interrupt between passes can resume the move once
-  Gate 7 lands; they set DBR to the destination bank, move X/Y by one (8-bit
+  C wraps to `$FFFF`, so an interrupt between passes resumes the move; they
+  set DBR to the destination bank, move X/Y by one (8-bit
   wrap when X=1), and decrement C.
-  `COP` and `WAI` are decoded for their correct length and then executed as
-  NOPs until Gate 7, because both depend on interrupt sampling and frames.
+  Gate 7A adds interrupts. /NMI is edge-triggered (a falling edge is latched
+  until taken) and /IRQ is level-sensitive and masked by P.I; both are checked at
+  each instruction boundary, NMI first. BRK, COP, and the hardware interrupts push
+  PCH, PCL, and P (emulation) or PBR, PCH, PCL, and P (native), set I, clear D,
+  clear PBR, and fetch the vector from bank 0 with VPB asserted: native COP
+  `$FFE4`, BRK `$FFE6`, ABORT `$FFE8`, NMI `$FFEA`, IRQ `$FFEE`; emulation COP
+  `$FFF4`, ABORT `$FFF8`, NMI `$FFFA`, IRQ/BRK `$FFFE`. In emulation mode the
+  pushed B bit is 1 for BRK/COP and 0 for IRQ/NMI/ABORT. RTI pulls the frame for
+  the current mode. `WAI` stops until /IRQ or /NMI is active: with I=1 it then
+  continues, otherwise the interrupt is taken. /ABORT, honored in any
+  instruction cycle, restores PC, S, and P to their start-of-instruction values,
+  suppresses the instruction's register results, and takes the ABORT vector
+  with the instruction address on the stack so an RTI retries it; bus writes
+  already issued are not undone. RDY is an input only, so the WAI/RDY
+  interaction (the part driving RDY low) is not modeled.
 - `hvl/ricoh_5a22_regression_tb.sv` with `sw/run_regression.py` — instruction-level
   regression on eight banks of flat memory (`make regression`). It reuses the
   `mos_6502` directed suite (`sw/ricoh_test_defs.py`; the NMOS-only
@@ -112,19 +122,21 @@ are not implemented.
   native-mode, 65816-addressing, and 65816-instruction tests (16-bit arithmetic
   with BCD, RMW, stack, indexed, indirect, long, stack-relative, relocated
   direct page, long jumps, block moves; each 16-bit result is checked byte by
-  byte). 241 checks pass, and the
+  byte). 283 checks pass, and the
   bench fails any run that touches a bank beyond what the test declares
-  (`+BANKS`, default 1).
+  (`+BANKS`, default 1). Interrupt tests drive the lines from the bench:
+  writes to `$00DF00` (/IRQ level), `$00DF01` (/NMI pulse), `$00DF02`/`$00DF03`
+  (delayed /IRQ//NMI), and `+ABORT_ADDR` (a one-shot /ABORT on the first data
+  read of an address).
 
 ### Still missing
 
-- Cycle-exact bus timing: the core spends more cycles per instruction than the
-  WDC cycle tables, so the VDA/VPA qualifiers are right per access type but not
-  per datasheet cycle.
-- Hardware interrupts (/IRQ, /NMI, /ABORT), COP, and WAI.
-- Native-mode BRK/RTI frames (PBR pushed) and the native vector table.
-- Interrupting and resuming `MVN`/`MVP` between passes (needs Gate 7).
-- The extra direct-page cycle when D[7:0] is non-zero (cycle fidelity, Gate 7).
+- Cycle-exact bus timing (Gate 7B): the core spends more cycles per
+  instruction than the WDC cycle tables, so the VDA/VPA qualifiers are right per
+  access type but not per datasheet cycle. This includes the extra
+  direct-page cycle when D[7:0] is non-zero and the interrupt-sampling cycle
+  (an interrupt is checked only at the opcode fetch, and a /NMI edge that
+  arrives during that fetch is taken one instruction later).
 - All SNES-specific integration (clock divider, DMA/HDMA, H/V timers,
   multiply/divide, joypad auto-read).
 - Synthesis results.
@@ -136,13 +148,13 @@ order they should be tackled.
 
 | Area | Current State | Next Work | Success Criteria |
 |---|---|---|---|
-| External interface | Top-level with full 65C816 pin set driven by the core; IRQ/NMI/ABORT not yet sampled. | Keep the port contract stable. | Interface unchanged through Gate 8. |
+| External interface | Top-level with the full 65C816 pin set driven by the core; /IRQ, /NMI, /ABORT sampled; RDY and BE stall the core. | Keep the port contract stable. | Interface unchanged through Gate 8. |
 | Architectural state | Done (Gate 1): register file with M/X and E width forcing. | None. | Registers reset to documented 65C816 values (E=M=X=1, D=0, DBR=PBR=0, S=$01FF); width behavior follows M/X. |
 | Fetch/decode | Done (Gate 2): IR plus a 256-entry decoder; all 256 opcodes defined. | None. | Decoder emits mode/class/width fields for all 256 opcodes, checked against the WDC opcode matrix. |
-| Execution control | Emulation-mode and native-mode (XCE, REP/SEP, 8/16-bit data) FSM done (Gates 3-4). | Native interrupt frames (Gate 7). | Directed regressions pass in both modes. |
-| ISA coverage | Full 65C816 set except COP and WAI (Gate 7); 8/16-bit data; all addressing modes; block moves. | COP and WAI with interrupt entry. | Per-gate directed tests pass; 65816 functional test ROM runs clean. |
-| Interrupts / bus fidelity | None. | Dual vector tables, VPB/VDA/VPA cycle-type accuracy, RDY/WAI, ABORT. | Vector fetches assert VPB; cycle qualifiers match datasheet cycle-by-cycle tables for sampled opcodes. |
-| Verification | Directed regression (241 checks, 8 banks, both modes) plus unit benches for the register file, decoder, and ALU; Klaus 6502 functional test. | 65816 functional ROM flow. | Regression suite green in CI-style `make` target; functional ROM reaches its pass PC. |
+| Execution control | Emulation and native FSM with interrupt entry, frames, vectors, and RTI (Gates 3-7A). | Cycle-exact sequencing (Gate 7B). | Directed regressions pass in both modes. |
+| ISA coverage | Full 65C816 instruction set; 8/16-bit data; all addressing modes; block moves. | None. | Per-gate directed tests pass; 65816 functional test ROM runs clean. |
+| Interrupts / bus fidelity | /NMI, /IRQ, /ABORT, BRK, COP, WAI with both frame formats and VPB on vector fetches (Gate 7A). | VDA/VPA cycle-type accuracy against the datasheet cycle tables (Gate 7B). | Vector fetches assert VPB; cycle qualifiers match datasheet cycle-by-cycle tables for sampled opcodes. |
+| Verification | Directed regression (283 checks, 8 banks, both modes) plus unit benches for the register file, decoder, and ALU; Klaus 6502 functional test. | 65816 functional ROM flow. | Regression suite green in CI-style `make` target; functional ROM reaches its pass PC. |
 | Synthesis | None. | Lint + synthesis flow matching the repo standard (Verilator lint, then mapped synthesis). | Zero lint warnings; mapped netlist meets timing at ≥3.58 MHz-equivalent CPU clock. |
 | SNES integration | None. | Clock divider, math registers, H/V timers, joypad auto-read, then DMA/HDMA. | Register-level directed tests pass; DMA arbitration provably stalls the core via RDY/BE. |
 
@@ -155,7 +167,8 @@ order they should be tackled.
 - Gate 4: native mode and variable-width datapath (XCE, REP/SEP, 8/16-bit ALU).
 - Gate 5: 65816 addressing modes (long, stack-relative, relocatable direct page, long jumps, BRL).
 - Gate 6: 65816-only instructions (PEA/PEI/PER, PHB/PHK/PLB, XBA, TCS/TSC, TXY/TYX, MVN/MVP, STP, WDM).
-- Gate 7: interrupts, vectors, and bus-status fidelity (VPB/VDA/VPA, RDY, ABORT).
+- Gate 7A: interrupts and vectors (/NMI, /IRQ, /ABORT, BRK, COP, WAI, native and emulation frames).
+- Gate 7B: cycle-exact bus timing and VDA/VPA/VPB status per datasheet cycle.
 - Gate 8: verification baseline (directed regression + 65816 functional ROM).
 - Gate 9: synthesis closure (lint-clean, mapped, timing met).
 - Gate 10: 5A22 SNES integration (clocking, math, timers, joypad auto-read).
@@ -197,11 +210,17 @@ order they should be tackled.
   and the Klaus 6502 functional test still reaches `$3469`; a scratch-copy
   mutation that breaks block moves, `PHK`, `XBA`, and `STP` fails 21 of them;
   lint-clean under `verilator -Wall`). `COP`, `WAI`, and interrupt-resumable
-  block moves move to Gate 7 with the interrupt work. **Complete.**
+  block moves moved to Gate 7A with the interrupt work. **Complete.**
+- Gate 7A: interrupts and vectors (`hdl/ricoh_5a22_core.sv`: /NMI, /IRQ, /ABORT,
+  BRK, COP, WAI, native and emulation frames, native RTI, resumable MVN/MVP;
+  `make regression` passes 283/283 with 42 interrupt checks added, and the Klaus
+  6502 functional test still reaches `$3469`; scratch-copy mutations of the
+  frame B bit, abort S restore, IRQ masking, native RTI, and the NMI vector fail
+  the new checks; lint-clean under `verilator -Wall`). **Complete.**
 
 ### Roadmap Ladder
 
-- Gate 7: interrupts, vectors, and bus-status fidelity.
+- Gate 7B: cycle-exact bus timing.
 - Gate 8: verification baseline.
 - Gate 9: synthesis closure.
 - Gate 10: 5A22 SNES integration.
@@ -251,24 +270,30 @@ register base with the D≠0 extra-cycle penalty), and program-counter-relative
 long (BRL). Because D needs a way to be loaded, TCD/TDC/PHD/PLD land here, and
 so do the long jumps JML/JSL/RTL (24-bit targets). Success criteria: directed
 tests cover each mode's effective address and bank-crossing behavior; cycle
-counts, including the D≠0 penalty, are checked at Gate 7.
+counts, including the D≠0 penalty, are checked at Gate 7B.
 
 Define Gate 6 as the instruction-completion gate: the remaining 65816-only
 instructions — PEA/PEI/PER, PHB/PHK/PLB, TCS/TSC, TXY/TYX, XBA, MVN/MVP block
 moves, STP, and WDM. COP, WAI, and the interrupt-resume behavior of MVN/MVP
-depend on interrupt sampling and stack frames, so they land with Gate 7.
+depend on interrupt sampling and stack frames, so they land with Gate 7A.
 Success criteria: directed per-mnemonic tests pass; MVN/MVP move the right
 bytes, leave X, Y, C, and DBR as the datasheet specifies, and wrap 8-bit
 index offsets.
 
-Define Gate 7 as the interrupt/bus-fidelity gate: dual vector tables (native
-$FFE4-$FFEF, emulation $FFF4-$FFFF), correct stack frames per mode (PBR pushed
-in native mode only), VPB asserted during vector fetches, VDA/VPA emitted
-per-cycle to datasheet cycle tables, RDY wait-states and the WAI/RDY
-interaction, and ABORT terminating an in-flight instruction without
-architectural side effects. It also completes COP, WAI, and the interrupted-
-and-resumed MVN/MVP deferred from Gate 6. Success criteria: interrupt-entry/exit directed
-tests in both modes; sampled opcodes' VDA/VPA traces match the datasheet.
+Define Gate 7A as the interrupt gate: /NMI (falling edge), /IRQ (level, masked
+by P.I), /ABORT, BRK, and COP, each with the correct stack frame per mode (PBR
+pushed in native mode only; B set for BRK/COP in emulation) and vector (native
+$FFE4-$FFEF, emulation $FFF4-$FFFF) with VPB asserted on the vector fetch;
+native-mode RTI; WAI; /ABORT terminating an in-flight instruction without
+architectural side effects; and MVN/MVP interrupted between bytes and resumed.
+Success criteria: interrupt entry/exit directed tests in both modes, WAI with
+I set and clear, and an interrupted block move that still copies every byte.
+
+Define Gate 7B as the bus-fidelity gate: VDA/VPA/VPB/MLB emitted per cycle to
+the WDC cycle tables (including the D≠0 penalty, page-cross and branch-taken
+cycles, and the interrupt-sampling cycle), RDY wait states, and the WAI/RDY
+interaction. Success criteria: sampled opcodes' cycle counts and VDA/VPA traces
+match the datasheet.
 
 Define Gate 8 as the verification-baseline gate: the harness becomes the
 project's regression floor — a `sw/` directed-test flow patterned on

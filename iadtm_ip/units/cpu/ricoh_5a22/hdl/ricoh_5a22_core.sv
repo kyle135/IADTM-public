@@ -10,12 +10,21 @@
 //      REP/SEP select 8- or 16-bit accumulator and index registers: immediates,
 //      loads/stores, read-modify-write, and PHA/PHX/PHY/PLA/PLX/PLY become two-byte
 //      operations (16-bit RMW writes the high byte first, as the hardware does).
-//      Gate 5 adds the 65C816 addressing modes (24-bit absolute long and long,X;
+//      Gate 5 added the 65C816 addressing modes (24-bit absolute long and long,X;
 //      [dp] and [dp],Y; sr,S and (sr,S),Y), a relocatable direct page (D loaded by
-//      TCD/PLD, stored by TDC/PHD), BRL, and the long jumps JML/JSL/RTL.
+//      TCD/PLD, stored by TDC/PHD), BRL, and the long jumps JML/JSL/RTL; Gate 6 the
+//      remaining 65C816-only instructions (PEA/PEI/PER, PHB/PHK/PLB, TCS/TSC,
+//      TXY/TYX, XBA, MVN/MVP, STP, WDM).
+//      Gate 7A adds interrupts: /NMI (falling edge), /IRQ (level, masked by P.I),
+//      BRK/COP, and /ABORT, each with the emulation (3-byte) or native (4-byte, PBR
+//      first) frame and the matching vector; RTI pulls the native frame; WAI waits for
+//      an interrupt line; MVN/MVP can be interrupted between bytes and resume. A taken
+//      interrupt always clears PBR and sets I/clears D. /ABORT restores PC, S, and P to
+//      their instruction-start values and discards the instruction's register results;
+//      bus writes already issued are not undone.
 //      Integrates the register file, instruction register, decoder, and ALU under a
 //      multi-state control FSM with one bus access per bus cycle. Not yet
-//      cycle-exact against the WDC cycle tables (Gate 7).
+//      cycle-exact against the WDC cycle tables (Gate 7B).
 //
 //      Opcodes that need later-gate behavior are decoded for their correct length
 //      and then executed as NOPs until their gate lands:
@@ -33,6 +42,9 @@ module ricoh_5a22_core
     input  wire          i_clk,                 // CPU bus clock
     input  wire          i_rst_n,                // Active-low asynchronous reset
     input  wire          i_ready,               // Bus cycle may complete (RDY & BE)
+    input  wire          i_irq_n,               // [/IRQ] Level-sensitive, masked by P.I
+    input  wire          i_nmi_n,               // [/NMI] Falling-edge sensitive
+    input  wire          i_abort_n,             // [/ABORT] Aborts the instruction in progress
     //------------------------------------------//---------------------------------------
     // Bus                                      // Descriptions
     //------------------------------------------//---------------------------------------
@@ -74,6 +86,7 @@ module ricoh_5a22_core
     localparam logic [4:0] S_MV_RD  = 5'd18;    // Block move: read source byte
     localparam logic [4:0] S_MV_WR  = 5'd19;    // Block move: write destination byte, update registers
     localparam logic [4:0] S_STOP   = 5'd20;    // STP: halted until reset
+    localparam logic [4:0] S_WAIT   = 5'd21;    // WAI: waiting for an interrupt line
 
     localparam logic [2:0] DST_NONE = 3'd0;     // No register result
     localparam logic [2:0] DST_C    = 3'd1;     // Accumulator
@@ -84,7 +97,12 @@ module ricoh_5a22_core
     localparam logic [2:0] DST_D    = 3'd6;     // Direct-page register
     localparam logic [2:0] DST_DBR  = 3'd7;     // Data bank register
 
-    localparam logic [23:0] VEC_BRK = 24'h00FFFE; // Emulation-mode BRK/IRQ vector
+    // Interrupt vector kinds
+    localparam logic [2:0] VK_COP   = 3'd0;
+    localparam logic [2:0] VK_BRK   = 3'd1;
+    localparam logic [2:0] VK_ABORT = 3'd2;
+    localparam logic [2:0] VK_NMI   = 3'd3;
+    localparam logic [2:0] VK_IRQ   = 3'd4;
 
     //-----------------------------------------------------------------------------------
     // Local nets
@@ -97,6 +115,13 @@ module ricoh_5a22_core
     logic [7:0]  r_tmpb;                        // Bank byte of a 24-bit pointer
     logic [15:0] r_data;                        // Data read from memory or stack
     logic [15:0] r_wr;                          // ALU result held for the write cycle
+    logic        r_hw;                          // Interrupt frame/vector sequence in progress
+    logic [2:0]  r_vk;                          // Vector kind of a hardware interrupt
+    logic [15:0] r_ipc;                         // Address of the instruction in progress
+    logic [15:0] r_s0;                          // S at the start of the instruction
+    logic [7:0]  r_p0;                          // P at the start of the instruction
+    logic        r_nmi_q;                       // Previous /NMI sample
+    logic        r_nmi_pend;                    // NMI edge latched, not yet taken
 
     // Register file connections
     logic [1:0]  we_c, we_x, we_y, we_s, we_d, we_pc;
@@ -121,7 +146,6 @@ module ricoh_5a22_core
     logic        dec_rd, dec_wr, dec_rmw, dec_br, dec_jmp, dec_call, dec_ret, dec_trap;
     logic        dec_push, dec_pull, dec_dp;
     logic [2:0]  w_nopr;                        // Operand bytes to fetch
-    logic        w_unimpl;                      // Executes as a NOP at this gate
     logic [4:0]  w_disp;                        // State after operands are fetched
 
     // ALU
@@ -161,6 +185,19 @@ module ricoh_5a22_core
     logic [23:0] w_ea_hi;                       // Address of the high byte of a 16-bit datum
     logic        w_dp_direct;                   // dp, dp,X, dp,Y, sr,S: high byte wraps within bank 0
     logic        w_wr_hi;                       // Current write cycle carries the high byte
+    logic        w_abort_ok;                    // State in which /ABORT is honored
+    logic        w_abort_take;                  // Abort the instruction in progress this cycle
+    logic        w_hw_take;                     // NMI/IRQ taken at this instruction boundary
+    logic        w_preempt;                     // This cycle starts an interrupt frame
+    logic        w_int_seq;                     // The push sequence is an interrupt frame
+    logic        w_wake;                        // WAI: an interrupt line is active
+    logic [2:0]  w_step;                        // Frame step: 0 PBR, 1 PCH, 2 PCL, 3 P
+    logic [7:0]  w_p_push;                      // P as pushed by an interrupt frame
+    logic [7:0]  w_int_data;                    // Interrupt frame byte for the current step
+    logic [2:0]  w_vk;                          // Vector kind in use
+    logic [15:0] w_vec;                         // Vector address (bank 0)
+    logic        w_ret_last;                    // Final pull of RTS/RTL/RTI
+    logic        w_ret_hi_save;                 // RTL/native RTI latches the PC high byte
     logic        w_unused;
 
     //-----------------------------------------------------------------------------------
@@ -178,17 +215,10 @@ module ricoh_5a22_core
     assign w_s_dec      = reg_e ? {8'h01, reg_s[7:0] - 8'h01} : (reg_s - 16'd1);
     assign w_pull_mask  = reg_e ? 8'h30 : 8'h00;                  // M/X read as 1 in emulation mode
 
-    always_comb begin : UNIMPLEMENTED
-        case (dec_mn)
-            MN_COP, MN_WAI: w_unimpl = 1'b1;               // Need interrupt entry (Gate 7)
-            default:        w_unimpl = 1'b0;
-        endcase
-    end : UNIMPLEMENTED
-
     always_comb begin : DISPATCH
-        if (w_unimpl)                  w_disp = S_FETCH;
-        else if (dec_mn == MN_PEI)     w_disp = S_EA;
+        if (dec_mn == MN_PEI)          w_disp = S_EA;
         else if (dec_mn == MN_STP)     w_disp = S_STOP;
+        else if (dec_mn == MN_WAI)     w_disp = S_WAIT;
         else if (dec_mn == MN_MVN || dec_mn == MN_MVP) w_disp = S_MV_RD;
         else if (dec_trap)             w_disp = S_PUSH;
         else if (dec_push)             w_disp = S_PUSH;
@@ -369,38 +399,90 @@ module ricoh_5a22_core
     assign w_fl_mask = {x_fmask[3], x_fmask[2], 4'b0000, x_fmask[1], x_fmask[0]};
 
     //-----------------------------------------------------------------------------------
+    //-----------------------------------------------------------------------------------
+    // Continuous assignments and combinational logic: interrupts
+    //-----------------------------------------------------------------------------------
+    // /ABORT is honored in every instruction cycle except the interrupt sequences themselves.
+    always_comb begin : ABORT_WINDOW
+        case (r_state)
+            S_FETCH, S_OPR, S_EA, S_PTR_LO, S_PTR_HI, S_PTR_BK, S_EA2, S_RD, S_EXEC, S_WR,
+            S_PUSH, S_PULL, S_RET, S_MV_RD, S_MV_WR: w_abort_ok = 1'b1;
+            default:                                  w_abort_ok = 1'b0;
+        endcase
+    end : ABORT_WINDOW
+
+    assign w_int_seq    = r_hw || dec_trap;
+    assign w_abort_take = !i_abort_n && i_ready && w_abort_ok && !(r_state == S_PUSH && w_int_seq);
+    assign w_hw_take    = i_ready && (r_state == S_FETCH) && !w_abort_take
+                       && (r_nmi_pend || (!i_irq_n && !reg_p[2]));
+    assign w_preempt    = w_abort_take || w_hw_take;
+    assign w_wake       = r_nmi_pend || !i_irq_n;
+
+    // Frame order is PBR, PCH, PCL, P; emulation mode omits PBR.
+    assign w_step     = reg_e ? ({1'b0, r_cnt} + 3'd1) : {1'b0, r_cnt};
+    assign w_p_push   = reg_e ? {reg_p[7:6], 1'b1, !r_hw, reg_p[3:0]} : reg_p;   // B=1 only for BRK/COP
+    assign w_int_data = (w_step == 3'd0) ? reg_pbr
+                      : (w_step == 3'd1) ? reg_pc[15:8]
+                      : (w_step == 3'd2) ? reg_pc[7:0] : w_p_push;
+
+    assign w_vk = r_hw ? r_vk : ((dec_mn == MN_COP) ? VK_COP : VK_BRK);
+
+    always_comb begin : VECTOR_ADDRESS
+        case (w_vk)
+            VK_COP:   w_vec = reg_e ? 16'hFFF4 : 16'hFFE4;
+            VK_BRK:   w_vec = reg_e ? 16'hFFFE : 16'hFFE6;
+            VK_ABORT: w_vec = reg_e ? 16'hFFF8 : 16'hFFE8;
+            VK_NMI:   w_vec = reg_e ? 16'hFFFA : 16'hFFEA;
+            default:  w_vec = reg_e ? 16'hFFFE : 16'hFFEE;   // IRQ
+        endcase
+    end : VECTOR_ADDRESS
+
+    // RTS/RTL pull the return address; RTI pulls P first and, in native mode, PBR last.
+    assign w_ret_last    = (dec_mn == MN_RTL || (dec_mn == MN_RTI && !reg_e)) ? (r_cnt == 2'd3)
+                                                                              : (r_cnt == 2'd2);
+    assign w_ret_hi_save = (r_cnt == 2'd2) && (dec_mn == MN_RTL || (dec_mn == MN_RTI && !reg_e));
+
+    //-----------------------------------------------------------------------------------
     // Continuous assignments and combinational logic: stack and store data
     //-----------------------------------------------------------------------------------
     always_comb begin : PUSH_DATA
-        case (dec_mn)
-            MN_PHA:  w_push_data = (w_wide && r_cnt == 2'd0) ? reg_c[15:8] : reg_c[7:0];
-            MN_PHX:  w_push_data = (w_wide && r_cnt == 2'd0) ? reg_x[15:8] : reg_x[7:0];
-            MN_PHY:  w_push_data = (w_wide && r_cnt == 2'd0) ? reg_y[15:8] : reg_y[7:0];
-            MN_PHP:  w_push_data = reg_p;
-            MN_PHD:  w_push_data = (r_cnt == 2'd0) ? reg_d[15:8] : reg_d[7:0];
-            MN_PHB:  w_push_data = reg_dbr;
-            MN_PHK:  w_push_data = reg_pbr;
-            MN_PEA:  w_push_data = (r_cnt == 2'd0) ? r_opr[15:8] : r_opr[7:0];
-            MN_PER:  w_push_data = (r_cnt == 2'd0) ? w_per_ea[15:8] : w_per_ea[7:0];
-            MN_PEI:  w_push_data = (r_cnt == 2'd0) ? r_data[15:8] : r_data[7:0];
-            MN_JSR:  w_push_data = (r_cnt == 2'd0) ? w_pc_m1[15:8] : w_pc_m1[7:0];
-            MN_JSL:  w_push_data = (r_cnt == 2'd0) ? reg_pbr
-                                 : (r_cnt == 2'd1) ? w_pc_m1[15:8] : w_pc_m1[7:0];
-            default: w_push_data = (r_cnt == 2'd0) ? reg_pc[15:8]
-                                 : (r_cnt == 2'd1) ? reg_pc[7:0] : reg_p;   // BRK
-        endcase
+        if (w_int_seq) begin
+            w_push_data = w_int_data;
+        end
+        else begin
+            case (dec_mn)
+                MN_PHA:  w_push_data = (w_wide && r_cnt == 2'd0) ? reg_c[15:8] : reg_c[7:0];
+                MN_PHX:  w_push_data = (w_wide && r_cnt == 2'd0) ? reg_x[15:8] : reg_x[7:0];
+                MN_PHY:  w_push_data = (w_wide && r_cnt == 2'd0) ? reg_y[15:8] : reg_y[7:0];
+                MN_PHP:  w_push_data = reg_p;
+                MN_PHD:  w_push_data = (r_cnt == 2'd0) ? reg_d[15:8] : reg_d[7:0];
+                MN_PHB:  w_push_data = reg_dbr;
+                MN_PHK:  w_push_data = reg_pbr;
+                MN_PEA:  w_push_data = (r_cnt == 2'd0) ? r_opr[15:8] : r_opr[7:0];
+                MN_PER:  w_push_data = (r_cnt == 2'd0) ? w_per_ea[15:8] : w_per_ea[7:0];
+                MN_PEI:  w_push_data = (r_cnt == 2'd0) ? r_data[15:8] : r_data[7:0];
+                MN_JSR:  w_push_data = (r_cnt == 2'd0) ? w_pc_m1[15:8] : w_pc_m1[7:0];
+                MN_JSL:  w_push_data = (r_cnt == 2'd0) ? reg_pbr
+                                     : (r_cnt == 2'd1) ? w_pc_m1[15:8] : w_pc_m1[7:0];
+                default: w_push_data = 8'h00;
+            endcase
+        end
     end : PUSH_DATA
 
     always_comb begin : PUSH_LAST
-        case (dec_mn)
-            MN_JSR:  w_push_last = (r_cnt == 2'd1);
-            MN_BRK:  w_push_last = (r_cnt == 2'd2);
-            MN_JSL:  w_push_last = (r_cnt == 2'd2);
-            MN_PHD:  w_push_last = (r_cnt == 2'd1);
-            MN_PEA, MN_PER, MN_PEI: w_push_last = (r_cnt == 2'd1);
-            MN_PHA, MN_PHX, MN_PHY: w_push_last = !w_wide || (r_cnt == 2'd1);
-            default: w_push_last = 1'b1;
-        endcase
+        if (w_int_seq) begin
+            w_push_last = (w_step == 3'd3);
+        end
+        else begin
+            case (dec_mn)
+                MN_JSR:  w_push_last = (r_cnt == 2'd1);
+                MN_JSL:  w_push_last = (r_cnt == 2'd2);
+                MN_PHD:  w_push_last = (r_cnt == 2'd1);
+                MN_PEA, MN_PER, MN_PEI: w_push_last = (r_cnt == 2'd1);
+                MN_PHA, MN_PHX, MN_PHY: w_push_last = !w_wide || (r_cnt == 2'd1);
+                default: w_push_last = 1'b1;
+            endcase
+        end
     end : PUSH_LAST
 
     // 16-bit data goes low byte first, except RMW which writes the high byte first.
@@ -466,8 +548,8 @@ module ricoh_5a22_core
                 o_vda     = 1'b1;
             end
             S_PULL, S_RET: begin o_adr = {8'h00, w_s_inc}; o_vda = 1'b1; end
-            S_VEC_LO: begin o_adr = VEC_BRK;        o_vda = 1'b1; o_vp_n = 1'b0; end
-            S_VEC_HI: begin o_adr = VEC_BRK + 24'd1; o_vda = 1'b1; o_vp_n = 1'b0; end
+            S_VEC_LO: begin o_adr = {8'h00, w_vec};          o_vda = 1'b1; o_vp_n = 1'b0; end
+            S_VEC_HI: begin o_adr = {8'h00, w_vec + 16'd1};  o_vda = 1'b1; o_vp_n = 1'b0; end
             default: ;
         endcase
         o_e  = reg_e;
@@ -498,7 +580,21 @@ module ricoh_5a22_core
         pbr_in = 8'h00;
         p_in   = reg_p;
         e_in   = reg_e;
-        if (i_ready) begin
+        if (w_abort_take) begin
+            // No register of the aborted instruction changes; PC, S, and P go back to their start values.
+            if (r_state != S_FETCH) begin
+                we_pc = 2'b11;
+                pc_in = r_ipc;
+                we_s  = 2'b11;
+                s_in  = r_s0;
+                we_p  = 1'b1;
+                p_in  = r_p0;
+            end
+        end
+        else if (w_hw_take) begin
+            // PC stays on the instruction that was about to be fetched.
+        end
+        else if (i_ready) begin
             case (r_state)
                 S_RST_HI: begin
                     we_pc = 2'b11;
@@ -507,19 +603,21 @@ module ricoh_5a22_core
                 S_FETCH, S_OPR: we_pc = 2'b11;
                 S_PUSH: begin
                     we_s = 2'b11;
-                    if (w_push_last && dec_mn == MN_JSR) begin
+                    if (w_push_last && !w_int_seq && dec_mn == MN_JSR) begin
                         we_pc = 2'b11;
                         pc_in = (dec_am == AM_ABSIX) ? r_tmp : r_opr[15:0];
                     end
-                    if (w_push_last && dec_mn == MN_JSL) begin
+                    if (w_push_last && !w_int_seq && dec_mn == MN_JSL) begin
                         we_pc  = 2'b11;
                         pc_in  = r_opr[15:0];
                         we_pbr = 1'b1;
                         pbr_in = r_opr[23:16];
                     end
-                    if (w_push_last && dec_mn == MN_BRK) begin
-                        we_p = 1'b1;
-                        p_in = (reg_p | 8'h04) & ~8'h08;     // Set I, clear D
+                    if (w_push_last && w_int_seq) begin
+                        we_p   = 1'b1;
+                        p_in   = (reg_p | 8'h04) & ~8'h08;   // Set I, clear D
+                        we_pbr = 1'b1;
+                        pbr_in = 8'h00;                      // Vectors live in bank 0
                     end
                 end
                 S_PULL: begin
@@ -539,15 +637,24 @@ module ricoh_5a22_core
                             y_in = 16'h0000;
                         end
                     end
-                    if (r_cnt == 2'd2 && dec_mn != MN_RTL) begin
+                    if (w_ret_last) begin
                         we_pc = 2'b11;
-                        pc_in = {i_dat, r_tmp[7:0]} + ((dec_mn == MN_RTS) ? 16'd1 : 16'd0);
-                    end
-                    if (r_cnt == 2'd3) begin                // RTL: PBR is pulled last
-                        we_pc  = 2'b11;
-                        pc_in  = r_tmp + 16'd1;
-                        we_pbr = 1'b1;
-                        pbr_in = i_dat;
+                        if (dec_mn == MN_RTS) begin
+                            pc_in = {i_dat, r_tmp[7:0]} + 16'd1;
+                        end
+                        else if (dec_mn == MN_RTL) begin
+                            pc_in  = r_tmp + 16'd1;
+                            we_pbr = 1'b1;
+                            pbr_in = i_dat;
+                        end
+                        else if (!reg_e) begin              // Native RTI: PBR is pulled last
+                            pc_in  = r_tmp;
+                            we_pbr = 1'b1;
+                            pbr_in = i_dat;
+                        end
+                        else begin
+                            pc_in = {i_dat, r_tmp[7:0]};
+                        end
                     end
                 end
                 S_MV_WR: begin
@@ -651,6 +758,11 @@ module ricoh_5a22_core
             r_tmpb  <= 8'h00;
             r_data  <= 16'h0000;
             r_wr    <= 16'h0000;
+            r_hw    <= 1'b0;
+            r_vk    <= VK_IRQ;
+            r_ipc   <= 16'h0000;
+            r_s0    <= 16'h0000;
+            r_p0    <= 8'h00;
         end
         else if (i_ready) begin
             case (r_state)
@@ -662,6 +774,9 @@ module ricoh_5a22_core
                 S_RST_HI: r_state <= S_FETCH;
                 S_FETCH: begin
                     r_opr   <= 24'h000000;
+                    r_ipc   <= reg_pc;
+                    r_s0    <= reg_s;
+                    r_p0    <= reg_p;
                     r_cnt   <= (dec_mn == MN_RTS || dec_mn == MN_RTL) ? 2'd1 : 2'd0;
                     r_state <= (w_nopr != 3'd0) ? S_OPR : w_disp;
                 end
@@ -729,7 +844,7 @@ module ricoh_5a22_core
                 S_PUSH: begin
                     if (w_push_last) begin
                         r_cnt   <= 2'd0;
-                        r_state <= (dec_mn == MN_BRK) ? S_VEC_LO : S_FETCH;
+                        r_state <= w_int_seq ? S_VEC_LO : S_FETCH;
                     end
                     else begin
                         r_cnt <= r_cnt + 2'd1;
@@ -748,8 +863,8 @@ module ricoh_5a22_core
                 end
                 S_RET: begin
                     if (r_cnt == 2'd1) r_tmp[7:0]  <= i_dat;
-                    if (r_cnt == 2'd2 && dec_mn == MN_RTL) r_tmp[15:8] <= i_dat;
-                    if (r_cnt == ((dec_mn == MN_RTL) ? 2'd3 : 2'd2)) begin
+                    if (w_ret_hi_save) r_tmp[15:8] <= i_dat;
+                    if (w_ret_last) begin
                         r_cnt   <= 2'd0;
                         r_state <= S_FETCH;
                     end
@@ -767,11 +882,34 @@ module ricoh_5a22_core
                 end
                 S_MV_WR:  r_state <= S_FETCH;
                 S_STOP:   r_state <= S_STOP;
-                S_VEC_HI: r_state <= S_FETCH;
+                S_WAIT:   if (w_wake) r_state <= S_FETCH;
+                S_VEC_HI: begin
+                    r_hw    <= 1'b0;
+                    r_state <= S_FETCH;
+                end
                 default:  r_state <= S_FETCH;
             endcase
+            if (w_preempt) begin                     // Start an interrupt frame instead of this cycle's step
+                r_state <= S_PUSH;
+                r_cnt   <= 2'd0;
+                r_hw    <= 1'b1;
+                r_vk    <= w_abort_take ? VK_ABORT : (r_nmi_pend ? VK_NMI : VK_IRQ);
+            end
         end
     end : CORE_STATE
+
+    // /NMI is edge-triggered: a falling edge latches a request until it is taken.
+    always_ff @(posedge i_clk, negedge i_rst_n) begin : NMI_EDGE
+        if (!i_rst_n) begin
+            r_nmi_q    <= 1'b1;
+            r_nmi_pend <= 1'b0;
+        end
+        else begin
+            r_nmi_q <= i_nmi_n;
+            if (r_nmi_q && !i_nmi_n)       r_nmi_pend <= 1'b1;
+            else if (w_hw_take)            r_nmi_pend <= 1'b0;
+        end
+    end : NMI_EDGE
 
     //-----------------------------------------------------------------------------------
     // Module instances
@@ -798,7 +936,7 @@ module ricoh_5a22_core
     ricoh_5a22_instruction_register u_instruction_register (
         .i_clk      (i_clk),
         .i_rst_n    (i_rst_n),
-        .i_load     (r_state == S_FETCH && i_ready),
+        .i_load     (r_state == S_FETCH && i_ready && !w_preempt),
         .i_data     (i_dat),
         .o_opcode   (r_ir),
         .o_ir_valid (w_ir_valid)

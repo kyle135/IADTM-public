@@ -23,7 +23,7 @@ from pathlib import Path
 
 SW_DIR = Path(__file__).resolve().parent
 sys.path.insert(0, str(SW_DIR))
-from ricoh_test_defs import BANKS, TESTS, MemBlock  # noqa: E402
+from ricoh_test_defs import ARGS, BANKS, TESTS, MemBlock  # noqa: E402
 
 TB_NAME = "ricoh_5a22_regression_tb"
 OUT_DIR = Path(os.environ.get("RICOH_5A22_OUT", f"/tmp/ricoh_5a22_{TB_NAME}"))
@@ -70,6 +70,7 @@ def run_test(test, verbose: bool, trace: bool = False) -> bool:
         cmd = [str(SIM_BIN), f"+ROM_HEX={hex_path}", f"+CHECK_ADDR={test.check_addr:06X}",
                f"+CHECK_VAL={test.check_val:02X}", f"+CYCLES={test.cycle_budget}",
                f"+BANKS={BANKS.get(test.name, 1)}", f"+TEST_NAME={test.name}"]
+        cmd += ARGS.get(test.name, [])
         if trace:
             cmd.append("+TRACE")
         try:

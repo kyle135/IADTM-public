@@ -49,6 +49,9 @@ ENTRY = 0xFFFC
 # Test name -> banks the program may touch (default 1: emulation tests never leave bank 0).
 BANKS: dict[str, int] = {}
 
+# Test name -> extra simulator plusargs (for example an abort trigger address).
+ARGS: dict[str, list[str]] = {}
+
 
 def prog(*chunks: bytes) -> list[MemBlock]:
     return [MemBlock(ENTRY, bytes(b"".join(chunks)))]
@@ -216,7 +219,7 @@ SEP20, SEP10 = bytes([0xE2, 0x20]), bytes([0xE2, 0x10])
 
 
 def multi(name: str, description: str, blocks: list[MemBlock], checks: dict[int, int],
-          budget: int = 300, banks: int = 1) -> list[TestCase]:
+          budget: int = 300, banks: int = 1, args: list[str] | None = None) -> list[TestCase]:
     """One TestCase per checked byte, so 16-bit results can be verified byte by byte.
 
     `banks` is how many 64 KiB banks the program may touch; the bench fails any access beyond.
@@ -228,12 +231,15 @@ def multi(name: str, description: str, blocks: list[MemBlock], checks: dict[int,
     ]
     for t in cases:
         BANKS[t.name] = banks
+        if args:
+            ARGS[t.name] = args
     return cases
 
 
 def native(name: str, description: str, body: bytes, checks: dict[int, int],
-           extra: list[MemBlock] | None = None, banks: int = 1) -> list[TestCase]:
-    return multi(name, description, prog(NAT, body) + (extra or []), checks, banks=banks)
+           extra: list[MemBlock] | None = None, banks: int = 1,
+           args: list[str] | None = None) -> list[TestCase]:
+    return multi(name, description, prog(NAT, body) + (extra or []), checks, banks=banks, args=args)
 
 
 NATIVE: list[TestCase] = [
@@ -354,8 +360,9 @@ STA_F0 = bytes([0x8D, 0xF0, 0x00])
 
 
 def emu(name: str, description: str, body: bytes, checks: dict[int, int],
-        extra: list[MemBlock] | None = None, banks: int = 1) -> list[TestCase]:
-    return multi(name, description, prog(body) + (extra or []), checks, banks=banks)
+        extra: list[MemBlock] | None = None, banks: int = 1,
+        args: list[str] | None = None) -> list[TestCase]:
+    return multi(name, description, prog(body) + (extra or []), checks, banks=banks, args=args)
 
 
 LONG: list[TestCase] = [
@@ -516,3 +523,106 @@ INSTR: list[TestCase] = [
 ]
 
 TESTS += INSTR
+
+# ---------------------------------------------------------------------------
+# Gate 7A: interrupts, BRK/COP, ABORT, WAI, native frames
+# ---------------------------------------------------------------------------
+IRQ_ON = bytes([0xA9, 0x01, 0x8D, 0x00, 0xDF])     # LDA #1; STA $DF00  (assert /IRQ)
+IRQ_OFF = bytes([0xA9, 0x00, 0x8D, 0x00, 0xDF])    # LDA #0; STA $DF00  (release /IRQ)
+NMI_PULSE = bytes([0xA9, 0x01, 0x8D, 0x01, 0xDF])  # LDA #1; STA $DF01  (pulse /NMI)
+# Handler prefix: save the stacked P (byte 1 of the frame) to $F2, then restore it.
+SAVE_P = bytes([0x68, 0x8D, 0xF2, 0x00, 0x48])
+
+
+def vec(addr: int, target: int) -> MemBlock:
+    return MemBlock(addr, bytes([target & 0xFF, target >> 8]))
+
+
+MVN_DATA = bytes(range(1, 33))
+
+INTR: list[TestCase] = [
+    *emu("irq_emulation", "/IRQ is taken with I=0, pushes B=0, and RTI resumes",
+         bytes([0x58]) + IRQ_ON + bytes([0xA9, 0x55, 0x8D, 0xF1, 0x00]),
+         {0xF0: 0x77, 0xF1: 0x55, 0xF2: 0x20},
+         extra=[vec(0xFFFE, 0x0300),
+                MemBlock(0x0300, SAVE_P + bytes([0xA9, 0x77, 0x85, 0xF0]) + IRQ_OFF + bytes([0x40]))]),
+    *emu("irq_masked_by_i", "/IRQ is ignored while P.I=1",
+         IRQ_ON + bytes([0xA9, 0x55, 0x8D, 0xF1, 0x00]),
+         {0xF0: 0xEA, 0xF1: 0x55},
+         extra=[vec(0xFFFE, 0x0300),
+                MemBlock(0x0300, bytes([0xA9, 0x77, 0x85, 0xF0, 0x40]))]),
+    *emu("nmi_emulation", "/NMI is taken even with I=1",
+         NMI_PULSE + bytes([0xEA, 0xEA, 0xEA, 0xA9, 0x55, 0x8D, 0xF1, 0x00]),
+         {0xF0: 0x88, 0xF1: 0x55},
+         extra=[vec(0xFFFA, 0x0310), MemBlock(0x0310, bytes([0xA9, 0x88, 0x85, 0xF0, 0x40]))]),
+    *emu("nmi_edge_once", "A held-low /NMI is one edge, taken once",
+         bytes([0xA9, 0x00, 0x85, 0xF0]) + NMI_PULSE + bytes([0xEA, 0xEA, 0xEA, 0xEA, 0xEA, 0xEA]),
+         {0xF0: 0x01},
+         extra=[vec(0xFFFA, 0x0310), MemBlock(0x0310, bytes([0xE6, 0xF0, 0x40]))]),
+    *native("nmi_native", "Native /NMI uses the native vector",
+            NMI_PULSE + bytes([0xEA, 0xEA, 0xEA, 0xA9, 0x55, 0x8D, 0xF1, 0x00]),
+            {0xF0: 0x88, 0xF1: 0x55},
+            extra=[vec(0xFFEA, 0x0310), MemBlock(0x0310, bytes([0xA9, 0x88, 0x85, 0xF0, 0x40]))]),
+    *native("irq_native", "Native /IRQ pushes P unmodified and uses the native vector",
+            bytes([0x58]) + IRQ_ON + bytes([0xA9, 0x55, 0x8D, 0xF1, 0x00]),
+            {0xF0: 0x77, 0xF1: 0x55, 0xF2: 0x31},
+            extra=[vec(0xFFEE, 0x0340),
+                   MemBlock(0x0340, SAVE_P + bytes([0xA9, 0x77, 0x85, 0xF0]) + IRQ_OFF + bytes([0x40]))]),
+    *emu("cop_emulation", "COP uses the emulation COP vector and pushes B=1",
+         bytes([0x02, 0x00, 0xA9, 0x55, 0x8D, 0xF1, 0x00]),
+         {0xF0: 0x99, 0xF1: 0x55, 0xF2: 0x34},
+         extra=[vec(0xFFF4, 0x0330),
+                MemBlock(0x0330, SAVE_P + bytes([0xA9, 0x99, 0x85, 0xF0, 0x40]))]),
+    *native("cop_native", "COP uses the native COP vector",
+            bytes([0x02, 0x00, 0xA9, 0x55, 0x8D, 0xF1, 0x00]),
+            {0xF0: 0x66, 0xF1: 0x55},
+            extra=[vec(0xFFE4, 0x0330), MemBlock(0x0330, bytes([0xA9, 0x66, 0x85, 0xF0, 0x40]))]),
+    *multi("brk_native_frame", "Native BRK pushes PBR, PC, P; vectors to bank 0; RTI restores PBR",
+           prog(NAT, bytes([0x5C, 0x00, 0x01, 0x02]))
+           + [MemBlock(0x020100, bytes([0x00, 0xEA, 0xA9, 0x55, 0x8D, 0xF1, 0x00])),
+              vec(0xFFE6, 0x0320),
+              MemBlock(0x0320, SAVE_P + bytes([0xA3, 0x04, 0x8D, 0xF3, 0x00, 0xA9, 0x77, 0x85, 0xF0, 0x40]))],
+           {0xF0: 0x77, 0xF1: 0x55, 0xF2: 0x35, 0xF3: 0x02}, banks=3),
+    *emu("wai_masked_continues", "WAI wakes on /IRQ and continues without a vector when I=1",
+         bytes([0xA9, 0x0A, 0x8D, 0x02, 0xDF, 0xCB, 0xA9, 0x55, 0x8D, 0xF1, 0x00]),
+         {0xF0: 0xEA, 0xF1: 0x55},
+         extra=[vec(0xFFFE, 0x0300), MemBlock(0x0300, bytes([0xA9, 0x77, 0x85, 0xF0, 0x40]))]),
+    *emu("wai_irq_taken", "WAI wakes on /IRQ and takes the vector when I=0",
+         bytes([0x58, 0xA9, 0x0A, 0x8D, 0x02, 0xDF, 0xCB, 0xA9, 0x55, 0x8D, 0xF1, 0x00]),
+         {0xF0: 0x77, 0xF1: 0x55},
+         extra=[vec(0xFFFE, 0x0300), MemBlock(0x0300, bytes([0xA9, 0x77, 0x85, 0xF0]) + IRQ_OFF
+                                              + bytes([0x40]))]),
+    *emu("wai_nmi", "WAI wakes on /NMI regardless of I",
+         bytes([0xA9, 0x0A, 0x8D, 0x03, 0xDF, 0xCB, 0xA9, 0x55, 0x8D, 0xF1, 0x00]),
+         {0xF0: 0x88, 0xF1: 0x55},
+         extra=[vec(0xFFFA, 0x0310), MemBlock(0x0310, bytes([0xA9, 0x88, 0x85, 0xF0, 0x40]))]),
+    *native("mvn_irq_resume", "An interrupt between MVN passes resumes the move (handler saves A, which holds the count)",
+            REP30 + SEP20 + bytes([0x64, 0xF4, 0x64, 0xF8, 0xA9, 0x28, 0x8D, 0x02, 0xDF]) + REP20
+            + bytes([0xA2, 0x00, 0x01, 0xA0, 0x00, 0x02, 0xA9, 0x1F, 0x00, 0x58, 0x54, 0x02, 0x01]),
+            {0x020200: 0x01, 0x02020F: 0x10, 0x02021F: 0x20, 0x020220: 0xEA, 0xF4: 0x01, 0xF8: 0x01},
+            extra=[MemBlock(0x010100, MVN_DATA), vec(0xFFEE, 0x0340),
+                   MemBlock(0x0340, bytes([0xE2, 0x20, 0x48, 0xE0, 0x00, 0x01, 0xF0, 0x07, 0xE0, 0x20, 0x01,
+                                           0xF0, 0x02, 0xE6, 0xF8, 0xE6, 0xF4])
+                            # MVN left DBR at the destination bank, so release /IRQ with a long store.
+                            + bytes([0xA9, 0x00, 0x8F, 0x00, 0xDF, 0x00, 0x68, 0x40]))],
+            banks=3),
+    *emu("abort_restores_a", "/ABORT leaves A unchanged, stacks the instruction address, and RTI retries it",
+         bytes([0xA9, 0x11, 0xAD, 0x00, 0x03, 0x85, 0xF3]),
+         {0xF0: 0x11, 0xF1: 0x02, 0xF2: 0x80, 0xF3: 0x99},
+         extra=[MemBlock(0x0300, bytes([0x99])), vec(0xFFF8, 0x0350),
+                MemBlock(0x0350, bytes([0x85, 0xF0, 0xA3, 0x02, 0x85, 0xF1, 0xA3, 0x03, 0x85, 0xF2, 0x40]))],
+         args=["+ABORT_ADDR=000300"]),
+    *emu("abort_restores_s", "/ABORT during PLA leaves S unchanged so the retry pulls the right byte",
+         bytes([0xA9, 0x77, 0x48, 0xA9, 0x00, 0x68, 0x85, 0xF1]),
+         {0xF0: 0xFB, 0xF1: 0x77},
+         extra=[vec(0xFFF8, 0x0350), MemBlock(0x0350, bytes([0xBA, 0x86, 0xF0, 0x40]))],
+         args=["+ABORT_ADDR=0001FF"]),
+    *emu("abort_restores_s_rts", "/ABORT in the second RTS pull puts S back before the frame is pushed",
+         bytes([0x20, 0x00, 0x02, 0xA9, 0x55, 0x85, 0xF1]),
+         {0xF0: 0xFA, 0xF1: 0x55},
+         extra=[MemBlock(0x0200, bytes([0x60])), vec(0xFFF8, 0x0350),
+                MemBlock(0x0350, bytes([0xBA, 0x86, 0xF0, 0x40]))],
+         args=["+ABORT_ADDR=0001FF"]),
+]
+
+TESTS += INTR

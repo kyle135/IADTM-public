@@ -17,6 +17,13 @@
 //        +CHECK_VAL=<hex>   Expected byte at CHECK_ADDR (required)
 //        +CYCLES=<n>        Cycle budget before the check (default 200)
 //        +BANKS=<n>         Banks the program may touch, 1-8 (default 1)
+//        +ABORT_ADDR=<hex>  Pulse /ABORT once, during the first data read of this address
+//
+//      Memory-mapped stimulus (writes with VDA=1):
+//        $00DF00  bit 0 = 1 asserts /IRQ, 0 releases it
+//        $00DF01  any value pulses /NMI low for three cycles
+//        $00DF02  value N asserts /IRQ after N cycles
+//        $00DF03  value N pulses /NMI after N cycles
 //        +TEST_NAME=<str>   Label for the result line
 //        +DUMP              Write a VCD
 //        +TRACE             Print one line per bus cycle
@@ -60,14 +67,60 @@ module ricoh_5a22_regression_tb;
     int          last_fetch;
     int          same_fetch;
 
+    logic        irq_n, nmi_n, abort_n;
+    int          irq_dly, nmi_dly, nmi_hold;
+    bit          abort_armed;
+    int          abort_addr;
+
     rico_5a22 dut (
         .i_clk(clk), .i_rst_n(rst_n), .i_be(1'b1), .i_rdy(1'b1),
-        .i_irq_n(1'b1), .i_nmi_n(1'b1), .i_abort_n(1'b1),
+        .i_irq_n(irq_n), .i_nmi_n(nmi_n), .i_abort_n(abort_n),
         .i_dat(dat_i), .o_dat(dat_o), .o_adr(adr_o), .o_rd_wr_n(rwb),
         .o_vda(vda), .o_vpa(vpa), .o_vp_n(vpb), .o_ml_n(mlb), .o_mx(mx), .o_e(e)
     );
 
     assign dat_i = mem[adr_o[18:0]];
+
+    // One-shot abort on the first data read of +ABORT_ADDR.
+    wire abort_hit = abort_armed && vda && !vpa && rwb && (int'(adr_o) == abort_addr);
+    assign abort_n = !abort_hit;
+
+    always @(posedge clk) begin
+        if (!rst_n) begin
+            irq_n    <= 1'b1;
+            nmi_n    <= 1'b1;
+            irq_dly  <= 0;
+            nmi_dly  <= 0;
+            nmi_hold <= 0;
+        end
+        else begin
+            if (abort_hit) abort_armed <= 1'b0;
+            if (irq_dly > 0) begin
+                irq_dly <= irq_dly - 1;
+                if (irq_dly == 1) irq_n <= 1'b0;
+            end
+            if (nmi_dly > 0) begin
+                nmi_dly <= nmi_dly - 1;
+                if (nmi_dly == 1) begin
+                    nmi_n    <= 1'b0;
+                    nmi_hold <= 3;
+                end
+            end
+            if (nmi_hold > 0) begin
+                nmi_hold <= nmi_hold - 1;
+                if (nmi_hold == 1) nmi_n <= 1'b1;
+            end
+            if (!rwb && vda) begin
+                case (adr_o)
+                    24'h00DF00: irq_n <= !dat_o[0];
+                    24'h00DF01: begin nmi_n <= 1'b0; nmi_hold <= 3; end
+                    24'h00DF02: irq_dly <= int'(dat_o);
+                    24'h00DF03: nmi_dly <= int'(dat_o);
+                    default: ;
+                endcase
+            end
+        end
+    end
 
     always @(posedge clk) begin
         if (!rwb) mem[adr_o[18:0]] <= dat_o;
@@ -106,6 +159,7 @@ module ricoh_5a22_regression_tb;
         if (!$value$plusargs("CHECK_VAL=%h", check_val)) check_val = 0;
         if (!$value$plusargs("CYCLES=%d", max_cycles)) max_cycles = 200;
         if (!$value$plusargs("BANKS=%d", banks)) banks = 1;
+        abort_armed = $value$plusargs("ABORT_ADDR=%h", abort_addr);
         if (!$value$plusargs("TEST_NAME=%s", test_name)) test_name = "unnamed";
 
         for (int i = 0; i < MEM_BANKS * 65536; i++) mem[i] = 8'hEA;   // Untouched memory reads as NOP

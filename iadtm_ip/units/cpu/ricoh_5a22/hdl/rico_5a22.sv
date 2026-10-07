@@ -60,16 +60,12 @@ module rico_5a22
     // Local nets
     //-----------------------------------------------------------------------------------
     logic w_ready;                              // Bus cycles complete only with RDY and BE high
-    logic w_unused;                             // Sink for not-yet-consumed inputs
 
     //-----------------------------------------------------------------------------------
     // Continuous assignments and combinational logic
     //-----------------------------------------------------------------------------------
     // BE low stalls the core rather than tri-stating (separate read/write data buses).
     assign w_ready  = i_rdy & i_be;
-
-    // IRQ/NMI/ABORT are sampled from Gate 7; the core is fixed at A=24, D=8.
-    assign w_unused = &{1'b0, i_irq_n, i_nmi_n, i_abort_n};
 
     //-----------------------------------------------------------------------------------
     // Module instances
@@ -78,6 +74,9 @@ module rico_5a22
         .i_clk     (i_clk),
         .i_rst_n   (i_rst_n),
         .i_ready   (w_ready),
+        .i_irq_n   (i_irq_n),
+        .i_nmi_n   (i_nmi_n),
+        .i_abort_n (i_abort_n),
         .i_dat     (i_dat),
         .o_dat     (o_dat),
         .o_adr     (o_adr),
