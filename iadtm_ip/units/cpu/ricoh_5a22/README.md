@@ -258,7 +258,7 @@ reaches its pass PC with reset-vector, PC-progress, and bus-side-effect checks
 
 | Date | Commit | Area | Summary |
 |------|--------|------|---------|
-| 2026-07-21 | — | Scaffold | Created the top-level external-interface skeleton (`hdl/rico_5a22.sv`) and this gate-ladder design plan. |
-| 2026-07-22 | — | Gate 1 | Implemented `ricoh_5a22_register_file.sv` (C/X/Y/S/D/DBR/PBR/PC/P/E storage with M/X- and E-based width forcing) and its directed testbench; both lint clean under `verilator -Wall`. |
-| 2026-07-23 | — | Gate 2 | Implemented the instruction register and the full 256-opcode 65C816 decoder (`ricoh_5a22_decoder.sv`, `inc/ricoh_5a22_defs.svh`) with a directed testbench covering every opcode, lengths in all M/X combinations, and flag invariants; both lint clean under `verilator -Wall`. |
-| 2026-07-24 | — | Gate 3 | Added the emulation-mode execution core (`ricoh_5a22_core.sv`), the 8/16-bit ALU with BCD (`ricoh_5a22_alu.sv`, exhaustive 8-bit bench), the regression bench and runners (`sw/run_regression.py`, `sw/run_klaus.py`), and wired the core into `rico_5a22`. 93 directed tests and the Klaus 6502 functional test pass. |
+| 2026-07-21 | `6cd8d8e7` | Scaffold | Created the top-level external-interface skeleton (`hdl/rico_5a22.sv`) and this gate-ladder design plan. |
+| 2026-10-07 | `2cccf53d` | Gate 1 | Implemented `ricoh_5a22_register_file.sv` (C/X/Y/S/D/DBR/PBR/PC/P/E storage with M/X- and E-based width forcing) and its directed testbench; both lint clean under `verilator -Wall`. |
+| 2026-10-07 | `2cccf53d` | Gate 2 | Implemented the instruction register and the full 256-opcode 65C816 decoder (`ricoh_5a22_decoder.sv`, `inc/ricoh_5a22_defs.svh`) with a directed testbench covering every opcode, lengths in all M/X combinations, and flag invariants; both lint clean under `verilator -Wall`. |
+| 2026-10-07 | `2cccf53d` | Gate 3 | Added the emulation-mode execution core (`ricoh_5a22_core.sv`), the 8/16-bit ALU with BCD (`ricoh_5a22_alu.sv`, exhaustive 8-bit bench), the regression bench and runners (`sw/run_regression.py`, `sw/run_klaus.py`), and wired the core into `rico_5a22`. 93 directed tests and the Klaus 6502 functional test pass. |
