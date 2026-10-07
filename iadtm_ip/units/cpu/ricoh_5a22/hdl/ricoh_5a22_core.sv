@@ -71,6 +71,9 @@ module ricoh_5a22_core
     localparam logic [4:0] S_VEC_LO = 5'd15;    // Interrupt vector low byte
     localparam logic [4:0] S_VEC_HI = 5'd16;    // Interrupt vector high byte
     localparam logic [4:0] S_PTR_BK = 5'd17;    // Indirect pointer bank byte (24-bit pointers)
+    localparam logic [4:0] S_MV_RD  = 5'd18;    // Block move: read source byte
+    localparam logic [4:0] S_MV_WR  = 5'd19;    // Block move: write destination byte, update registers
+    localparam logic [4:0] S_STOP   = 5'd20;    // STP: halted until reset
 
     localparam logic [2:0] DST_NONE = 3'd0;     // No register result
     localparam logic [2:0] DST_C    = 3'd1;     // Accumulator
@@ -79,6 +82,7 @@ module ricoh_5a22_core
     localparam logic [2:0] DST_S    = 3'd4;     // Stack pointer
     localparam logic [2:0] DST_MEM  = 3'd5;     // Memory (via S_WR)
     localparam logic [2:0] DST_D    = 3'd6;     // Direct-page register
+    localparam logic [2:0] DST_DBR  = 3'd7;     // Data bank register
 
     localparam logic [23:0] VEC_BRK = 24'h00FFFE; // Emulation-mode BRK/IRQ vector
 
@@ -133,6 +137,7 @@ module ricoh_5a22_core
     logic        x_p_we;
     logic [7:0]  x_p_val;
     logic        x_xce;                         // Exchange carry and emulation flags
+    logic        x_xba;                         // Exchange the accumulator bytes
     logic        x_branch;
     logic        x_brl;                         // BRL: 16-bit relative branch
     logic        x_jump;
@@ -147,6 +152,7 @@ module ricoh_5a22_core
     logic [23:0] w_ea_next, w_ea2, w_ptr_hi_adr, w_ptr_bk_adr;
     logic        w_ea_indirect, w_ptr_dp, w_ptr3, w_is_store;
     logic [15:0] w_pc_inc, w_pc_m1, w_s_inc, w_s_dec;
+    logic [15:0] w_per_ea;                      // PER: next-instruction address plus the 16-bit offset
     logic [7:0]  w_pull_mask;
     logic [7:0]  w_push_data;
     logic        w_push_last;
@@ -167,28 +173,23 @@ module ricoh_5a22_core
     assign w_is_store   = dec_wr && !dec_rmw;
     assign w_pc_inc     = reg_pc + 16'd1;
     assign w_pc_m1      = reg_pc - 16'd1;
+    assign w_per_ea     = reg_pc + r_opr[15:0];
     assign w_s_inc      = reg_e ? {8'h01, reg_s[7:0] + 8'h01} : (reg_s + 16'd1);
     assign w_s_dec      = reg_e ? {8'h01, reg_s[7:0] - 8'h01} : (reg_s - 16'd1);
     assign w_pull_mask  = reg_e ? 8'h30 : 8'h00;                  // M/X read as 1 in emulation mode
 
     always_comb begin : UNIMPLEMENTED
         case (dec_mn)
-            MN_COP, MN_MVN, MN_MVP, MN_PEA, MN_PEI, MN_PER, MN_PHB, MN_PHK, MN_PLB, MN_STP,
-            MN_TCS, MN_TSC, MN_TXY, MN_TYX, MN_WAI, MN_WDM, MN_XBA:
-                w_unimpl = 1'b1;
-            default: begin
-                case (dec_am)
-                    AM_STK_ABS, AM_STK_RELL, AM_BM, AM_STK_DPI:
-                        w_unimpl = 1'b1;
-                    default:
-                        w_unimpl = 1'b0;
-                endcase
-            end
+            MN_COP, MN_WAI: w_unimpl = 1'b1;               // Need interrupt entry (Gate 7)
+            default:        w_unimpl = 1'b0;
         endcase
     end : UNIMPLEMENTED
 
     always_comb begin : DISPATCH
         if (w_unimpl)                  w_disp = S_FETCH;
+        else if (dec_mn == MN_PEI)     w_disp = S_EA;
+        else if (dec_mn == MN_STP)     w_disp = S_STOP;
+        else if (dec_mn == MN_MVN || dec_mn == MN_MVP) w_disp = S_MV_RD;
         else if (dec_trap)             w_disp = S_PUSH;
         else if (dec_push)             w_disp = S_PUSH;
         else if (dec_pull)             w_disp = S_PULL;
@@ -229,6 +230,7 @@ module ricoh_5a22_core
             AM_ABSLX:  w_ea_next = r_opr + {8'h00, reg_x};
             AM_SR:     w_ea_next = {8'h00, reg_s + {8'h00, r_opr[7:0]}};
             AM_SRIY:   w_ea_next = {8'h00, reg_s + {8'h00, r_opr[7:0]}};
+            AM_STK_DPI: w_ea_next = {8'h00, w_dp_ea};
             default:   w_ea_next = {reg_dbr, r_opr[15:0]};
         endcase
     end : EA_NEXT
@@ -280,6 +282,7 @@ module ricoh_5a22_core
         x_p_we   = 1'b0;
         x_p_val  = reg_p;
         x_xce    = 1'b0;
+        x_xba    = 1'b0;
         x_branch = 1'b0;
         x_brl    = 1'b0;
         x_jump   = 1'b0;
@@ -314,6 +317,17 @@ module ricoh_5a22_core
             MN_TYA: begin x_b = reg_y; x_dest = DST_C; x_fmask = 4'b1010; end
             MN_TSX: begin x_b = reg_s; x_dest = DST_X; x_fmask = 4'b1010; end
             MN_TXS: begin x_b = reg_x; x_dest = DST_S; end
+            MN_TCS: begin x_b = reg_c; x_dest = DST_S; end
+            MN_TSC: begin x_b = reg_s; x_dest = DST_C; x_fmask = 4'b1010; end
+            MN_TXY: begin x_b = reg_x; x_dest = DST_Y; x_fmask = 4'b1010; end
+            MN_TYX: begin x_b = reg_y; x_dest = DST_X; x_fmask = 4'b1010; end
+            MN_XBA: begin
+                x_b     = {reg_c[7:0], reg_c[15:8]};
+                x_dest  = DST_C;
+                x_xba   = 1'b1;
+                x_fmask = 4'b1010;                          // N/Z from the new low byte
+            end
+            MN_PLB: begin x_dest = DST_DBR; x_fmask = 4'b1010; end
             MN_TCD: begin x_b = reg_c; x_dest = DST_D; x_fmask = 4'b1010; end
             MN_TDC: begin x_b = reg_d; x_dest = DST_C; x_fmask = 4'b1010; end
             MN_PLD: begin x_dest = DST_D; x_fmask = 4'b1010; end
@@ -364,6 +378,11 @@ module ricoh_5a22_core
             MN_PHY:  w_push_data = (w_wide && r_cnt == 2'd0) ? reg_y[15:8] : reg_y[7:0];
             MN_PHP:  w_push_data = reg_p;
             MN_PHD:  w_push_data = (r_cnt == 2'd0) ? reg_d[15:8] : reg_d[7:0];
+            MN_PHB:  w_push_data = reg_dbr;
+            MN_PHK:  w_push_data = reg_pbr;
+            MN_PEA:  w_push_data = (r_cnt == 2'd0) ? r_opr[15:8] : r_opr[7:0];
+            MN_PER:  w_push_data = (r_cnt == 2'd0) ? w_per_ea[15:8] : w_per_ea[7:0];
+            MN_PEI:  w_push_data = (r_cnt == 2'd0) ? r_data[15:8] : r_data[7:0];
             MN_JSR:  w_push_data = (r_cnt == 2'd0) ? w_pc_m1[15:8] : w_pc_m1[7:0];
             MN_JSL:  w_push_data = (r_cnt == 2'd0) ? reg_pbr
                                  : (r_cnt == 2'd1) ? w_pc_m1[15:8] : w_pc_m1[7:0];
@@ -378,6 +397,7 @@ module ricoh_5a22_core
             MN_BRK:  w_push_last = (r_cnt == 2'd2);
             MN_JSL:  w_push_last = (r_cnt == 2'd2);
             MN_PHD:  w_push_last = (r_cnt == 2'd1);
+            MN_PEA, MN_PER, MN_PEI: w_push_last = (r_cnt == 2'd1);
             MN_PHA, MN_PHX, MN_PHY: w_push_last = !w_wide || (r_cnt == 2'd1);
             default: w_push_last = 1'b1;
         endcase
@@ -396,7 +416,7 @@ module ricoh_5a22_core
 
     // dp, dp,X, dp,Y and sr,S address bank 0; the high byte of a 16-bit datum wraps within it.
     assign w_dp_direct = (dec_am == AM_DP) || (dec_am == AM_DPX) || (dec_am == AM_DPY)
-                      || (dec_am == AM_SR);
+                      || (dec_am == AM_SR) || (dec_am == AM_STK_DPI);
     assign w_ea_hi     = w_dp_direct ? {r_ea[23:16], r_ea[15:0] + 16'h0001} : (r_ea + 24'd1);
     assign w_wr_hi     = w_wide && (dec_rmw ? (r_cnt == 2'd0) : (r_cnt == 2'd1));
     assign w_wr_data   = w_wr_hi ? w_st_val[15:8] : w_st_val[7:0];
@@ -420,6 +440,13 @@ module ricoh_5a22_core
             S_PTR_LO: begin o_adr = r_ea;         o_vda = 1'b1; end
             S_PTR_HI: begin o_adr = w_ptr_hi_adr; o_vda = 1'b1; end
             S_PTR_BK: begin o_adr = w_ptr_bk_adr; o_vda = 1'b1; end
+            S_MV_RD:  begin o_adr = {r_opr[15:8], reg_x}; o_vda = 1'b1; end
+            S_MV_WR:  begin
+                o_adr     = {r_opr[7:0], reg_y};
+                o_dat     = r_data[7:0];
+                o_rd_wr_n = 1'b0;
+                o_vda     = 1'b1;
+            end
             S_RD: begin
                 o_adr  = (r_cnt == 2'd1) ? w_ea_hi : r_ea;
                 o_vda  = 1'b1;
@@ -523,13 +550,34 @@ module ricoh_5a22_core
                         pbr_in = i_dat;
                     end
                 end
+                S_MV_WR: begin
+                    // The instruction re-fetches until C wraps to $FFFF; each pass moves one byte.
+                    we_dbr = 1'b1;
+                    dbr_in = r_opr[7:0];
+                    we_x   = w_idx8 ? 2'b01 : 2'b11;
+                    we_y   = w_idx8 ? 2'b01 : 2'b11;
+                    x_in   = (dec_mn == MN_MVN) ? reg_x + 16'd1 : reg_x - 16'd1;
+                    y_in   = (dec_mn == MN_MVN) ? reg_y + 16'd1 : reg_y - 16'd1;
+                    we_c   = 2'b11;
+                    c_in   = reg_c - 16'd1;
+                    if (reg_c != 16'h0000) begin
+                        we_pc = 2'b11;
+                        pc_in = reg_pc - 16'd3;
+                    end
+                end
                 S_VEC_HI: begin
                     we_pc = 2'b11;
                     pc_in = {i_dat, r_tmp[7:0]};
                 end
                 S_EXEC: begin
                     case (x_dest)
-                        DST_C:   we_c = w_wide ? 2'b11 : 2'b01;
+                        DST_C: begin
+                            we_c = w_wide ? 2'b11 : 2'b01;
+                            if (x_xba) begin
+                                we_c = 2'b11;
+                                c_in = {reg_c[7:0], reg_c[15:8]};
+                            end
+                        end
                         DST_X:   we_x = w_wide ? 2'b11 : 2'b01;
                         DST_Y:   we_y = w_wide ? 2'b11 : 2'b01;
                         DST_S: begin
@@ -539,6 +587,10 @@ module ricoh_5a22_core
                         DST_D: begin
                             we_d = 2'b11;
                             d_in = alu_y;
+                        end
+                        DST_DBR: begin
+                            we_dbr = 1'b1;
+                            dbr_in = alu_y[7:0];
                         end
                         default: ;
                     endcase
@@ -663,7 +715,7 @@ module ricoh_5a22_core
                 end
                 S_EXEC: begin
                     r_wr    <= alu_y;
-                    r_state <= (x_dest == DST_MEM) ? S_WR : S_FETCH;
+                    r_state <= (dec_mn == MN_PEI) ? S_PUSH : ((x_dest == DST_MEM) ? S_WR : S_FETCH);
                 end
                 S_WR: begin
                     if (w_wide && r_cnt == 2'd0) begin
@@ -709,6 +761,12 @@ module ricoh_5a22_core
                     r_tmp[7:0] <= i_dat;
                     r_state    <= S_VEC_HI;
                 end
+                S_MV_RD: begin
+                    r_data[7:0] <= i_dat;
+                    r_state     <= S_MV_WR;
+                end
+                S_MV_WR:  r_state <= S_FETCH;
+                S_STOP:   r_state <= S_STOP;
                 S_VEC_HI: r_state <= S_FETCH;
                 default:  r_state <= S_FETCH;
             endcase
