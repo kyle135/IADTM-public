@@ -5,21 +5,23 @@
 //  File:        ricoh_5a22_core.sv
 //  Module:      ricoh_5a22_core
 //  Description:
-//      Gate 3 65C816 core running in emulation mode (E=1): the 6502 instruction
-//      set plus the 65C02 additions (BRA, PHX/PHY/PLX/PLY, STZ, TRB/TSB, INC/DEC A,
-//      BIT #, (dp), JMP (abs,X), JSR (abs,X)). Integrates the register file,
-//      instruction register, decoder, and ALU under a multi-state control FSM
-//      with one bus access per bus cycle. Not yet cycle-exact against the WDC
-//      cycle tables (Gate 7).
+//      Gate 4 65C816 core. Runs the 6502 instruction set plus the 65C02 additions
+//      in emulation mode (E=1), and enters native mode with XCE. In native mode
+//      REP/SEP select 8- or 16-bit accumulator and index registers: immediates,
+//      loads/stores, read-modify-write, and PHA/PHX/PHY/PLA/PLX/PLY become two-byte
+//      operations (16-bit RMW writes the high byte first, as the hardware does).
+//      Integrates the register file, instruction register, decoder, and ALU under a
+//      multi-state control FSM with one bus access per bus cycle. Not yet
+//      cycle-exact against the WDC cycle tables (Gate 7).
 //
-//      Opcodes that need native-mode or 65C816-only behavior are decoded for
-//      their correct length and then executed as NOPs until their gate lands:
+//      Opcodes that need later-gate behavior are decoded for their correct length
+//      and then executed as NOPs until their gate lands:
 //        long/stack-relative/[dp] modes, BRL, COP, JML/JSL/RTL, MVN/MVP,
-//        PEA/PEI/PER, PHB/PHD/PHK/PLB/PLD, REP/SEP, STP/WAI/WDM, TCD/TCS/TDC/TSC,
-//        TXY/TYX, XBA, XCE.
-//      IRQ/NMI/ABORT are not sampled yet (Gate 7).
+//        PEA/PEI/PER, PHB/PHD/PHK/PLB/PLD, STP/WAI/WDM, TCD/TCS/TDC/TSC, TXY/TYX, XBA.
+//      BRK/RTI use the emulation-mode stack frame and vector in both modes until
+//      Gate 7. IRQ/NMI/ABORT are not sampled yet (Gate 7).
 //
-//  Date:        2026-07-24
+//  Date:        2026-10-07
 //---------------------------------------------------------------------------------------
 `default_nettype none
 module ricoh_5a22_core
@@ -125,6 +127,7 @@ module ricoh_5a22_core
     logic [3:0]  x_fmask;                       // {N, V, Z, C} commit mask
     logic        x_p_we;
     logic [7:0]  x_p_val;
+    logic        x_xce;                         // Exchange carry and emulation flags
     logic        x_branch;
     logic        x_jump;
     logic [15:0] w_operand;
@@ -142,6 +145,10 @@ module ricoh_5a22_core
     logic [7:0]  w_push_data;
     logic        w_push_last;
     logic [7:0]  w_wr_data;
+    logic [15:0] w_st_val;                      // Value written by the current store/RMW
+    logic [23:0] w_ea_hi;                       // Address of the high byte of a 16-bit datum
+    logic        w_dp_direct;                   // dp, dp,X, dp,Y: high byte wraps within bank 0
+    logic        w_wr_hi;                       // Current write cycle carries the high byte
     logic        w_unused;
 
     //-----------------------------------------------------------------------------------
@@ -161,8 +168,8 @@ module ricoh_5a22_core
     always_comb begin : UNIMPLEMENTED
         case (dec_mn)
             MN_BRL, MN_COP, MN_JML, MN_JSL, MN_MVN, MN_MVP, MN_PEA, MN_PEI, MN_PER, MN_PHB,
-            MN_PHD, MN_PHK, MN_PLB, MN_PLD, MN_REP, MN_RTL, MN_SEP, MN_STP, MN_TCD, MN_TCS,
-            MN_TDC, MN_TSC, MN_TXY, MN_TYX, MN_WAI, MN_WDM, MN_XBA, MN_XCE:
+            MN_PHD, MN_PHK, MN_PLB, MN_PLD, MN_RTL, MN_STP, MN_TCD, MN_TCS,
+            MN_TDC, MN_TSC, MN_TXY, MN_TYX, MN_WAI, MN_WDM, MN_XBA:
                 w_unimpl = 1'b1;
             default: begin
                 case (dec_am)
@@ -246,6 +253,7 @@ module ricoh_5a22_core
         x_fmask  = 4'b0000;
         x_p_we   = 1'b0;
         x_p_val  = reg_p;
+        x_xce    = 1'b0;
         x_branch = 1'b0;
         x_jump   = 1'b0;
         case (dec_mn)
@@ -290,6 +298,13 @@ module ricoh_5a22_core
             MN_CLD: begin x_p_we = 1'b1; x_p_val = reg_p & ~8'h08; end
             MN_SED: begin x_p_we = 1'b1; x_p_val = reg_p |  8'h08; end
             MN_CLV: begin x_p_we = 1'b1; x_p_val = reg_p & ~8'h40; end
+            MN_REP: begin x_p_we = 1'b1; x_p_val = (reg_p & ~r_opr[7:0]) | w_pull_mask; end
+            MN_SEP: begin x_p_we = 1'b1; x_p_val = reg_p | r_opr[7:0]; end
+            MN_XCE: begin
+                x_p_we  = 1'b1;
+                x_xce   = 1'b1;
+                x_p_val = {reg_p[7:6], reg_p[5] | reg_p[0], reg_p[4] | reg_p[0], reg_p[3:1], reg_e};
+            end
             MN_BPL: x_branch = !reg_p[7];
             MN_BMI: x_branch =  reg_p[7];
             MN_BVC: x_branch = !reg_p[6];
@@ -312,9 +327,9 @@ module ricoh_5a22_core
     //-----------------------------------------------------------------------------------
     always_comb begin : PUSH_DATA
         case (dec_mn)
-            MN_PHA:  w_push_data = reg_c[7:0];
-            MN_PHX:  w_push_data = reg_x[7:0];
-            MN_PHY:  w_push_data = reg_y[7:0];
+            MN_PHA:  w_push_data = (w_wide && r_cnt == 2'd0) ? reg_c[15:8] : reg_c[7:0];
+            MN_PHX:  w_push_data = (w_wide && r_cnt == 2'd0) ? reg_x[15:8] : reg_x[7:0];
+            MN_PHY:  w_push_data = (w_wide && r_cnt == 2'd0) ? reg_y[15:8] : reg_y[7:0];
             MN_PHP:  w_push_data = reg_p;
             MN_JSR:  w_push_data = (r_cnt == 2'd0) ? w_pc_m1[15:8] : w_pc_m1[7:0];
             default: w_push_data = (r_cnt == 2'd0) ? reg_pc[15:8]
@@ -326,19 +341,26 @@ module ricoh_5a22_core
         case (dec_mn)
             MN_JSR:  w_push_last = (r_cnt == 2'd1);
             MN_BRK:  w_push_last = (r_cnt == 2'd2);
+            MN_PHA, MN_PHX, MN_PHY: w_push_last = !w_wide || (r_cnt == 2'd1);
             default: w_push_last = 1'b1;
         endcase
     end : PUSH_LAST
 
+    // 16-bit data goes low byte first, except RMW which writes the high byte first.
     always_comb begin : STORE_DATA
         case (dec_mn)
-            MN_STA:  w_wr_data = reg_c[7:0];
-            MN_STX:  w_wr_data = reg_x[7:0];
-            MN_STY:  w_wr_data = reg_y[7:0];
-            MN_STZ:  w_wr_data = 8'h00;
-            default: w_wr_data = r_wr[7:0];
+            MN_STA:  w_st_val = reg_c;
+            MN_STX:  w_st_val = reg_x;
+            MN_STY:  w_st_val = reg_y;
+            MN_STZ:  w_st_val = 16'h0000;
+            default: w_st_val = r_wr;
         endcase
     end : STORE_DATA
+
+    assign w_dp_direct = (dec_am == AM_DP) || (dec_am == AM_DPX) || (dec_am == AM_DPY);
+    assign w_ea_hi     = w_dp_direct ? {r_ea[23:16], r_ea[15:0] + 16'h0001} : (r_ea + 24'd1);
+    assign w_wr_hi     = w_wide && (dec_rmw ? (r_cnt == 2'd0) : (r_cnt == 2'd1));
+    assign w_wr_data   = w_wr_hi ? w_st_val[15:8] : w_st_val[7:0];
 
     //-----------------------------------------------------------------------------------
     // Combinational logic: bus outputs
@@ -359,12 +381,12 @@ module ricoh_5a22_core
             S_PTR_LO: begin o_adr = r_ea;         o_vda = 1'b1; end
             S_PTR_HI: begin o_adr = w_ptr_hi_adr; o_vda = 1'b1; end
             S_RD: begin
-                o_adr  = r_ea;
+                o_adr  = (r_cnt == 2'd1) ? w_ea_hi : r_ea;
                 o_vda  = 1'b1;
                 o_ml_n = !dec_rmw;
             end
             S_WR: begin
-                o_adr     = r_ea;
+                o_adr     = w_wr_hi ? w_ea_hi : r_ea;
                 o_dat     = w_wr_data;
                 o_rd_wr_n = 1'b0;
                 o_vda     = 1'b1;
@@ -437,6 +459,12 @@ module ricoh_5a22_core
                     if (r_cnt == 2'd0) begin
                         we_p = 1'b1;
                         p_in = i_dat | w_pull_mask;
+                        if (p_in[4]) begin                  // X=1 zeroes the index high bytes
+                            we_x = 2'b10;
+                            x_in = 16'h0000;
+                            we_y = 2'b10;
+                            y_in = 16'h0000;
+                        end
                     end
                     if (r_cnt == 2'd2) begin
                         we_pc = 2'b11;
@@ -461,10 +489,24 @@ module ricoh_5a22_core
                     if (x_p_we) begin
                         we_p = 1'b1;
                         p_in = x_p_val;
+                        if (x_p_val[4]) begin               // X=1 zeroes the index high bytes
+                            we_x = 2'b10;
+                            x_in = 16'h0000;
+                            we_y = 2'b10;
+                            y_in = 16'h0000;
+                        end
                     end
                     else if (x_fmask != 4'b0000) begin
                         we_p = 1'b1;
                         p_in = (reg_p & ~w_fl_mask) | (w_fl_bits & w_fl_mask);
+                    end
+                    if (x_xce) begin
+                        we_e = 1'b1;
+                        e_in = reg_p[0];
+                        if (reg_p[0]) begin                 // Entering emulation: S high byte becomes $01
+                            we_s = 2'b10;
+                            s_in = 16'h0100;
+                        end
                     end
                     if (x_branch) begin
                         we_pc = 2'b11;
@@ -537,14 +579,29 @@ module ricoh_5a22_core
                     r_state <= w_is_store ? S_WR : S_RD;
                 end
                 S_RD: begin
-                    r_data  <= {8'h00, i_dat};
-                    r_state <= S_EXEC;
+                    if (r_cnt == 2'd0) r_data      <= {8'h00, i_dat};
+                    else               r_data[15:8] <= i_dat;
+                    if (w_wide && r_cnt == 2'd0) begin
+                        r_cnt <= 2'd1;
+                    end
+                    else begin
+                        r_cnt   <= 2'd0;
+                        r_state <= S_EXEC;
+                    end
                 end
                 S_EXEC: begin
                     r_wr    <= alu_y;
                     r_state <= (x_dest == DST_MEM) ? S_WR : S_FETCH;
                 end
-                S_WR:     r_state <= S_FETCH;
+                S_WR: begin
+                    if (w_wide && r_cnt == 2'd0) begin
+                        r_cnt <= 2'd1;
+                    end
+                    else begin
+                        r_cnt   <= 2'd0;
+                        r_state <= S_FETCH;
+                    end
+                end
                 S_PUSH: begin
                     if (w_push_last) begin
                         r_cnt   <= 2'd0;
@@ -555,8 +612,15 @@ module ricoh_5a22_core
                     end
                 end
                 S_PULL: begin
-                    r_data  <= {8'h00, i_dat};
-                    r_state <= S_EXEC;
+                    if (r_cnt == 2'd0) r_data      <= {8'h00, i_dat};
+                    else               r_data[15:8] <= i_dat;
+                    if (w_wide && r_cnt == 2'd0) begin
+                        r_cnt <= 2'd1;
+                    end
+                    else begin
+                        r_cnt   <= 2'd0;
+                        r_state <= S_EXEC;
+                    end
                 end
                 S_RET: begin
                     if (r_cnt == 2'd1) r_tmp[7:0] <= i_dat;
@@ -645,8 +709,8 @@ module ricoh_5a22_core
         .o_c    (alu_c)
     );
 
-    // Fields not consumed until later gates (24-bit operands: Gate 5; 16-bit RMW: Gate 4).
-    assign w_unused = &{1'b0, w_ir_valid, dec_opb, dec_br, dec_dp, dec_rd, r_opr[23:16], r_wr[15:8]};
+    // Fields not consumed until later gates (24-bit operands: Gate 5).
+    assign w_unused = &{1'b0, w_ir_valid, dec_opb, dec_br, dec_dp, dec_rd, r_opr[23:16]};
 
 endmodule : ricoh_5a22_core
 `default_nettype wire
