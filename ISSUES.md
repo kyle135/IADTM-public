@@ -56,9 +56,8 @@ resolution in the affected README revision history or the repository changelog.
 | `VER-007` | Verification | AXI BRAM | Specify and test same-word read-while-write behavior. | [Unit README](iadtm_ip/units/axim/axim_bram/README.md) |
 | `BUG-003` | Bug | AXI SPI | Separate shift and sample edges for strict SPI mode-0 interoperability. | [Unit README](iadtm_ip/units/axim/axim_spi/README.md) |
 | `BUG-004` | Bug | AXI SPI | Reject out-of-range `CS_SEL` values instead of allowing index wrap, and return `SLVERR`. | [Unit README](iadtm_ip/units/axim/axim_spi/README.md) |
-| `FEAT-002` | Feature | AXI SRAM | Decide the strobe-interface versus AXI contract and replace the pass-through stub with a wait-state-aware registered SRAM controller. | [Unit README](iadtm_ip/units/axim/axim_sram/README.md) |
-| `VER-008` | Verification | AXI SRAM | Extend the SRAM-model regression for wait states, read/write turnaround, and the final controller contract. | [Unit README](iadtm_ip/units/axim/axim_sram/README.md) |
-| `VER-009` | Verification | AXI UART | Audit top-level connectivity and extend the existing TX test to RX, 5–8 data bits, parity modes, and stop-bit settings. | [Unit README](iadtm_ip/units/axim/axim_uart/README.md) |
+| `FEAT-002` | Feature | AXI SRAM | Decide the strobe-interface versus AXI contract for `axim_sram` (the wait-state-aware registered controller is now implemented behind the existing strobe interface). | [Unit README](iadtm_ip/units/axim/axim_sram/README.md) |
+| `VER-009` | Verification | AXI UART | Extend the now-working AXI register regression to 5–8 data bits, parity modes, and stop-bit settings on TX; RX remains fixed-baud 8N1 by design (`uart_receiver`, the configurable RX path, never exposes its assembled byte). | [Unit README](iadtm_ip/units/axim/axim_uart/README.md) |
 | `BUG-005` | Bug | Handshake synchronizer | Reset the returned-ack synchronizer stages explicitly and prove deterministic recovery when either clock domain resets. | [Unit README](iadtm_ip/units/basic_synchronous_logic/synchronizer/hand_shake_synchronizer/README.md) |
 | `FEAT-003` | Feature | Four-core MIPS32 | Add per-core interrupt control and inter-processor interrupt registers. | [Unit README](iadtm_ip/units/cpu/mips32_1x4/README.md) |
 | `BUG-006` | Bug | DisplayPort | Replace the approximate line encoder with compliant DisplayPort 8b/10b coding. | [Unit README](iadtm_ip/units/display/display_port/README.md) |
@@ -70,6 +69,7 @@ resolution in the affected README revision history or the repository changelog.
 | `VER-016` | Verification | DVI | Verify the VIRTEX5/OSERDES2 serializer path against a Xilinx SIMPRIM gate-level simulation or real hardware before trusting it - written from the primitive's functional model with no application note or reference design available to cross-check the MASTER/SLAVE cascade wiring against. | [Unit README](iadtm_ip/units/display/dvi/README.md) |
 | `VER-012` | Verification | Ethernet MAC | Test FCS-enabled TX/RX, CRC errors, frame-size boundaries, inter-packet gap, and sustained AXI-Stream backpressure. | [Unit README](iadtm_ip/units/ethernet/README.md) |
 | `BUG-008` | Bug | ECC memory | Add a safe scrubber CDC scheme or enforce the same-clock requirement structurally when `SCRUB_ENABLE=1`. | [Unit README](iadtm_ip/units/memory/ecc_memory/README.md) |
+| `BUG-009` | Bug | APB SD card | `sd_sdio_core`'s `resp_type=3` ("R48+busy", e.g. CMD7/CMD12/CMD38) is not distinguished from plain R48 — the FSM only waits on DAT0 busy (`ST_DAT_WACK`) for a data command, never for a response-only busy command. | [Unit README](iadtm_ip/units/apb/apb_sdcard/README.md) |
 | `VER-013` | Verification | Wishbone generic master | Exercise AXI write address and data arrival in W-first and AW-first orders. | [Unit README](iadtm_ip/units/wishbone/wishbone_generic_master/README.md) |
 
 ## P2 — Planned Capability and Implementation Quality
@@ -78,6 +78,7 @@ resolution in the affected README revision history or the repository changelog.
 |----|----------|------|-----------|--------|
 | `VER-014` | Verification | AHB package/interface | Add a standalone lint/elaboration target for a simulator with UVM support. | [Unit README](iadtm_ip/units/ahb/README.md) |
 | `FEAT-006` | Feature | APB | Add an optional top-level decoder/crossbar for routing one master to multiple slaves. | [Unit README](iadtm_ip/units/apb/README.md) |
+| `FEAT-034` | Feature | APB SDRAM | Implement the `sdram_256m16_controller` and `sdram_512m16_controller` engines; `SD_256M16`/`SD_512M16` currently reference modules that do not exist under `peripheral/sdram/hdl/`. | [Unit README](iadtm_ip/units/apb/apb_sdram/README.md) |
 | `FEAT-007` | Feature | Avalon-MM traffic generator | Implement the currently tied-off performance counters. | [Unit README](iadtm_ip/units/avalon/avalon_memory_mapped_traffic_generator/README.md) |
 | `FEAT-008` | Feature | Avalon-MM traffic generator | Define and document supported `cfg_transaction` encoding values. | [Unit README](iadtm_ip/units/avalon/avalon_memory_mapped_traffic_generator/README.md) |
 | `HW-010` | Hardware | AXI BRAM | Add vendor BRAM inference paths and device place-and-route/timing targets. | [Unit README](iadtm_ip/units/axim/axim_bram/README.md) |

@@ -63,7 +63,28 @@ module apb_sdram_tb;
     initial sdclk = 1'b0;
     always #5 sdclk = ~sdclk;
 
-    assign sd_dq = 16'hzzzz;
+    //-------------------------------------------------------------------------------
+    // Minimal DQ bus model: captures the word the controller drives during a
+    // write command pulse (CS#/CAS#/WE# all asserted) and replays it on the
+    // bus for a few cycles after any read command pulse (CS#/CAS# asserted,
+    // WE# released), long enough to cover the controller's CAS-latency
+    // sampling cycle. Not a timing-accurate SDRAM part - just enough to close
+    // the write/read loop for an APB-level regression.
+    //-------------------------------------------------------------------------------
+    logic [15:0] tb_mem;
+    logic [3:0]  tb_rd_hold;
+    always @(negedge pclk) begin
+        if (sd_ras_n && !sd_cs_n && !sd_cas_n && !sd_we_n) begin
+            tb_mem <= sd_dq;
+        end
+        else if (sd_ras_n && !sd_cs_n && !sd_cas_n && sd_we_n) begin
+            tb_rd_hold <= 4'd6;
+        end
+        else if (tb_rd_hold != 0) begin
+            tb_rd_hold <= tb_rd_hold - 4'd1;
+        end
+    end
+    assign sd_dq = (tb_rd_hold != 0) ? tb_mem : 16'bz;
 
     task automatic apb_write(input logic [A-1:0] a, input logic [D-1:0] d, input logic [(D/8)-1:0] st = '1);
         begin
@@ -112,7 +133,26 @@ module apb_sdram_tb;
         end
     endtask
 
+    // Poll STATUS.cmd_pending until clear. Also drains any stale pending
+    // command left over from an earlier register-smoke write, since the
+    // controller cannot clear cmd_pending until it reaches IDLE post-init.
+    task automatic wait_cmd_idle;
+        logic [D-1:0] status;
+        int to;
+        begin
+            to = 20000;
+            apb_read(ADDR_STATUS, status);
+            while (status[3] === 1'b1 && to > 0) begin
+                repeat (8) @(posedge pclk);
+                apb_read(ADDR_STATUS, status);
+                to = to - 1;
+            end
+            if (to == 0) $fatal(1, "wait_cmd_idle TIMEOUT");
+        end
+    endtask
+
     logic [D-1:0] rd;
+    logic         cdc_test_done = 1'b0;
     initial begin
         presetn = 1'b0;
         paddr = '0;
@@ -162,9 +202,156 @@ module apb_sdram_tb;
         apb_write(8'h2C, 32'h0);
         check_bit("PSLVERR invalid addr", pslverr, 1'b1);
 
+        // ------------------------------------------------------------------
+        // Protocol-level regression: a real WRITE then READ command through
+        // the APB register file, backed by the minimal DQ bus model above.
+        // ------------------------------------------------------------------
+        $display("--- Protocol: WRITE then READ through the SDRAM command interface ---");
+        wait_cmd_idle;                                 // drain the smoke test's stale pending command + controller init
+
+        apb_write(ADDR_ADDR,  32'h0000_0005);
+        apb_write(ADDR_WDATA, 32'h0000_BEEF);
+        apb_write(ADDR_WSTRB, 32'h0000_0003);
+        apb_write(ADDR_CTRL,  32'h0000_0003);          // write=1, start=1
+        wait_cmd_idle;
+
+        apb_write(ADDR_CTRL,  32'h0000_0001);          // write=0 (read), start=1
+        wait_cmd_idle;
+
+        apb_read(ADDR_STATUS, rd); check_bit("PROTO_rsp_valid", rd[2], 1'b1);
+        apb_read(ADDR_RDATA, rd);  check_eq ("PROTO_rdata_readback", rd[15:0], 32'h0000_BEEF);
+
+        wait (cdc_test_done === 1'b1);
+
         $display("[apb_sdram_tb] pass=%0d fail=%0d", pass_count, fail_count);
         if (fail_count != 0) $fatal(1, "apb_sdram_tb FAILED");
         $finish;
+    end
+
+    //-------------------------------------------------------------------------------
+    // CDC regression: a second DUT with SD_ASYNC=1, running its SDRAM controller on
+    // a separate, non-integer-ratio clock domain, proving the toggle-handshake CDC
+    // carries a write+read command round trip across the crossing correctly.
+    //-------------------------------------------------------------------------------
+    logic               pclk_b, presetn_b, sdclk_b;
+    logic [A-1:0]       paddr_b;
+    logic [2:0]         pprot_b;
+    logic [O-1:0]       pselx_b;
+    logic               penable_b, pwrite_b;
+    logic [D-1:0]       pwdata_b;
+    logic [(D/8)-1:0]   pstrb_b;
+    logic               pready_b;
+    logic [D-1:0]       prdata_b;
+    logic               pslverr_b;
+
+    wire                sd_clk_b, sd_cke_b, sd_cs_n_b, sd_ras_n_b, sd_cas_n_b, sd_we_n_b;
+    wire                sd_ldqm_b, sd_udqm_b;
+    wire [1:0]          sd_bs_b;
+    wire [11:0]         sd_a_b;
+    tri  [15:0]         sd_dq_b;
+
+    apb_sdram #(.D(D), .A(A), .O(O), .I(I), .SD_ASYNC(1'b1)) dut_async (
+        .i_pclk(pclk_b), .i_presetn(presetn_b),
+        .i_paddr(paddr_b), .i_pprot(pprot_b), .i_pselx(pselx_b),
+        .i_penable(penable_b), .i_pwrite(pwrite_b), .i_pwdata(pwdata_b), .i_pstrb(pstrb_b),
+        .o_pready(pready_b), .o_prdata(prdata_b), .o_pslverr(pslverr_b),
+        .i_sdclk(sdclk_b), .o_sd_clk(sd_clk_b), .o_sd_cke(sd_cke_b), .o_sd_cs_n(sd_cs_n_b),
+        .o_sd_ras_n(sd_ras_n_b), .o_sd_cas_n(sd_cas_n_b), .o_sd_we_n(sd_we_n_b),
+        .o_sd_ldqm(sd_ldqm_b), .o_sd_udqm(sd_udqm_b), .o_sd_bs(sd_bs_b), .o_sd_a(sd_a_b),
+        .io_sd_dq(sd_dq_b)
+    );
+
+    initial pclk_b = 1'b0;
+    always #5 pclk_b = ~pclk_b;     // same 100 MHz APB clock as the sync DUT
+
+    initial sdclk_b = 1'b0;
+    always #3 sdclk_b = ~sdclk_b;   // ~167 MHz controller clock, deliberately async to pclk_b
+
+    // Same minimal DQ bus model as the sync DUT, on the sdclk_b domain.
+    logic [15:0] tb_mem_b;
+    logic [3:0]  tb_rd_hold_b;
+    always @(negedge sdclk_b) begin
+        if (sd_ras_n_b && !sd_cs_n_b && !sd_cas_n_b && !sd_we_n_b) begin
+            tb_mem_b <= sd_dq_b;
+        end
+        else if (sd_ras_n_b && !sd_cs_n_b && !sd_cas_n_b && sd_we_n_b) begin
+            tb_rd_hold_b <= 4'd6;
+        end
+        else if (tb_rd_hold_b != 0) begin
+            tb_rd_hold_b <= tb_rd_hold_b - 4'd1;
+        end
+    end
+    assign sd_dq_b = (tb_rd_hold_b != 0) ? tb_mem_b : 16'bz;
+
+    task automatic apb_write_b(input logic [A-1:0] a, input logic [D-1:0] d, input logic [(D/8)-1:0] st = '1);
+        begin
+            @(posedge pclk_b);
+            paddr_b <= a; pwdata_b <= d; pstrb_b <= st; pwrite_b <= 1'b1; pselx_b <= (O'(1) << I); penable_b <= 1'b0;
+            @(posedge pclk_b);
+            penable_b <= 1'b1;
+            @(posedge pclk_b);
+            penable_b <= 1'b0; pselx_b <= '0; pwrite_b <= 1'b0; pstrb_b <= '0;
+        end
+    endtask
+
+    task automatic apb_read_b(input logic [A-1:0] a, output logic [D-1:0] d);
+        begin
+            @(posedge pclk_b);
+            paddr_b <= a; pwrite_b <= 1'b0; pselx_b <= (O'(1) << I); penable_b <= 1'b0;
+            @(posedge pclk_b);
+            penable_b <= 1'b1;
+            @(posedge pclk_b);
+            d = prdata_b;
+            penable_b <= 1'b0; pselx_b <= '0;
+        end
+    endtask
+
+    task automatic wait_cmd_idle_b;
+        logic [D-1:0] status;
+        int to;
+        begin
+            to = 20000;
+            apb_read_b(ADDR_STATUS, status);
+            while (status[3] === 1'b1 && to > 0) begin
+                repeat (8) @(posedge pclk_b);
+                apb_read_b(ADDR_STATUS, status);
+                to = to - 1;
+            end
+            if (to == 0) $fatal(1, "wait_cmd_idle_b TIMEOUT");
+        end
+    endtask
+
+    logic [D-1:0] rd_b;
+    initial begin
+        presetn_b = 1'b0;
+        paddr_b = '0;
+        pprot_b = '0;
+        pselx_b = '0;
+        penable_b = 1'b0;
+        pwrite_b = 1'b0;
+        pwdata_b = '0;
+        pstrb_b = '0;
+
+        repeat (5) @(posedge pclk_b);
+        presetn_b = 1'b1;
+        repeat (2) @(posedge pclk_b);
+
+        $display("--- CDC (SD_ASYNC=1): WRITE then READ across the toggle-handshake crossing ---");
+        wait_cmd_idle_b;
+
+        apb_write_b(ADDR_ADDR,  32'h0000_0009);
+        apb_write_b(ADDR_WDATA, 32'h0000_CAFE);
+        apb_write_b(ADDR_WSTRB, 32'h0000_0003);
+        apb_write_b(ADDR_CTRL,  32'h0000_0003);        // write=1, start=1
+        wait_cmd_idle_b;
+
+        apb_write_b(ADDR_CTRL,  32'h0000_0001);        // write=0 (read), start=1
+        wait_cmd_idle_b;
+
+        apb_read_b(ADDR_STATUS, rd_b); check_bit("CDC_rsp_valid", rd_b[2], 1'b1);
+        apb_read_b(ADDR_RDATA, rd_b);  check_eq ("CDC_rdata_readback", rd_b[15:0], 32'h0000_CAFE);
+
+        cdc_test_done = 1'b1;
     end
 
     initial begin

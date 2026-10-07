@@ -67,7 +67,7 @@ mips32_1x2
 ddr_arb ◄──── pcie_endpoint (AXI-Stream TLP — black-boxed)
 
 axim_uart (UART1) ◄──── AXI4-MM stub (fabric TBD)
-axim_sram ◄──────────── strobe-based safe-output implementation (fabric TBD)
+axim_sram ◄──────── registered strobe-interface controller (fabric TBD; done_o unconnected pending Phase 3)
 ```
 
 ### Deferred / Black-boxed IPs
@@ -169,7 +169,7 @@ Hierarchy cell count (including submodules):
 | `periph_top` | 1,380 | |
 | `ddr_arb` | 999 | DDR2 arbitration |
 | `axim_uart_timing_generator` | 4,556 | Baud rate gen (dominant) |
-| `axim_sram` | 19 | Safe-output/pass-through implementation |
+| `axim_sram` | 19 (stale—predates the registered FSM; pending re-synthesis) | Registered IDLE/ACCESS strobe controller |
 | `ahb_direct_mapped_cache` | 2 | **Blackboxed** |
 | `ddr2_controller` | 1 | **Blackboxed** |
 | `pcie_endpoint` | 1 | **Blackboxed** |

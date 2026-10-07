@@ -7,9 +7,19 @@
 
 ## Overview
 
-AXI4 Memory-Mapped to UART bridge. A full UART implementation broken into sub-modules:
-top-level register file, transmitter, receiver, parallel-to-serial and serial-to-parallel
-converters, and a baud-rate timing generator.
+AXI4 Memory-Mapped slave register file + UART (TX/RX) composition. `axim_uart.sv` is the
+only HDL module in this unit; it directly instantiates shared `peripheral/uart` sub-IP
+(`uart_timing_generator`, `uart_transmitter`, `uart_rx_simple`) rather than unit-local
+`axim_uart_*` sub-modules (those described in earlier revisions of this README never
+existed in `hdl/` and have been removed from this document).
+
+**2026-10-07 rework:** the AXI4 slave register logic did not exist at all — the AW/W/B
+and AR/R channel ports were declared but completely undriven, so any real AXI master
+connected to this unit would hang forever. `axim_uart.sv` now implements a complete,
+working AXI4 single-beat register-slave FSM (see register map below). The RX path also
+previously used the (non-functional — never exposes a parallel data output) shared
+`uart_receiver` module; it has been replaced with `uart_rx_simple` (fixed 9600 baud 8N1),
+the same workaround already proven by the sibling `apb_uart` unit.
 
 ---
 
@@ -17,67 +27,63 @@ converters, and a baud-rate timing generator.
 
 | File | Module | Status | Notes |
 |------|--------|--------|-------|
-| `hdl/axim_uart.sv` | `axim_uart` | **Present** | Top-level; includes AXI4 slave + UART subsystem |
-| `hdl/axim_uart_registers.sv` | `axim_uart_registers` | **Present** | AXI register bank and UART control/status registers |
-| `hdl/axim_uart_transmitter.sv` | `axim_uart_transmitter` | **Present** | Implements UART TX state machine |
-| `hdl/axim_uart_receiver.sv` | `axim_uart_receiver` | **Present** | Implements UART RX with oversampling |
-| `hdl/axim_uart_parallel_to_serial.sv` | `axim_uart_parallel_to_serial` | **Present** | Converts parallel data to serial bitstream |
-| `hdl/axim_uart_serial_to_parallel.sv` | `axim_uart_serial_to_parallel` | **Present** | Converts serial bitstream to parallel data |
-| `hdl/axim_uart_timing_generator.sv` | `axim_uart_timing_generator` | **Present** | Generates baud-rate tick from system clock |
+| `hdl/axim_uart.sv` | `axim_uart` | **Present, reworked** | Top-level AXI4 slave register file + TX/RX composition |
+| `hdl/axim_uart_registers.sv` | n/a | **Unused, broken** | Uninstantiated copy-paste of an unrelated ADC/DAC register block (wrong port directions, undeclared signals); excluded from the build filelist. Left untouched — already tracked as a known issue in [iadtm_asic/README.md](../../../../iadtm_asic/README.md). Do not use as a reference. |
 
 ---
 
-## Sub-Module Descriptions
+## Register Map (AXI4, single-beat only)
 
-### `axim_uart_timing_generator`
+`AWLEN`/`ARLEN` must be `0` (single beat); `AW` is assumed to arrive before `W`. Addresses
+outside the map below decode as `SLVERR` with no register side effect.
 
-| Parameter | Default | Description |
-|-----------|---------|-------------|
-| `CLK_FREQ` | 100_000_000 | System clock frequency in Hz |
+| Offset | Name | Access | Description |
+|--------|------|--------|-------------|
+| `0x00` | `TXDATA` | RW | Byte to transmit. Writing (with `r_tx_busy`==0) latches the byte and triggers a transmission. Reads return the last byte written. |
+| `0x04` | `BAUD` | RW | TX baud rate, bits `[15:0]` (bps). **TX only** — RX is fixed at 9600 bps regardless of this register. |
+| `0x08` | `CTRL` | RW | `[0]` oversampling_mode (TX only, 0=16×, 1=13×); `[1]` stop_count (TX only, 0=1 stop bit, 1=2 stop bits); `[3:2]` data_count (TX only); `[9]` write 1 to clear RX overrun (self-clearing, no stored value) |
+| `0x0C` | `STATUS` | R | `[0]` rx_valid; `[1]` clk_en (UART timing generator enabled); `[2]` rx_overrun; `[3]` tx_ready (`~tx_busy`) |
+| `0x10` | `RXDATA` | R | Last received byte. Reading clears `rx_valid`. |
 
-| Port | Direction | Description |
-|------|-----------|-------------|
-| `clk` | input | System clock |
-| `rst_n` | input | Active-low reset |
-| `baud_rate[15:0]` | input | Baud rate selection |
-| `oversampling_mode` | input | `0`=16× oversampling, `1`=13× oversampling |
-| Baud tick outputs | output | Clocking pulses for TX and RX |
+---
 
-### `axim_uart_transmitter` / `axim_uart_receiver`
+## Behavior
 
-| Parameter | Default | Description |
-|-----------|---------|-------------|
-| `CLK_FREQ` | 100_000_000 | System clock frequency |
-| `D` | 8 | Data bus width |
-
-Configurable: baud rate, oversampling mode, stop bit count, data bit count (5–8 bits).
-
-### `axim_uart_parallel_to_serial`
-
-| Parameter | Default | Description |
-|-----------|---------|-------------|
-| `D` | 8 | Data width |
-
-Ready/valid handshake on the parallel side; serial output bit.
-
-### `axim_uart_serial_to_parallel`
-
-| Parameter | Default | Description |
-|-----------|---------|-------------|
-| `D` | 8 | Data width |
-| `C` | `$clog2(D)` | Bit counter width |
+- **TX:** driven by `uart_timing_generator` + `uart_transmitter` (shared `peripheral/uart`
+  IP); baud rate, oversampling, stop-bit count, and data-bit count (5–8 bits) are all
+  configurable via `BAUD`/`CTRL`.
+- **RX:** driven by `uart_rx_simple` (shared `peripheral/uart` IP) — **fixed 9600 baud,
+  8N1 only**. This is a deliberate, documented limitation (see `axim_uart.sv`'s header
+  comment): `uart_receiver`, the configurable RX sub-IP, never exposes its assembled byte
+  and cannot source a real `RXDATA` register.
+- Back-to-back RX bytes without an intervening `RXDATA` read set `STATUS.rx_overrun`
+  (cleared via `CTRL[9]`); the newer byte overwrites the stale one in `RXDATA`.
 
 ---
 
 ## Verification
 
-`hvl/axim_uart_tb.sv` is a directed, self-checking transmitter regression. It programs
-the AXI register bank and checks an 8-N-1 serial frame. Receiver and alternate framing
-configurations still require coverage.
+`hvl/axim_uart_tb.sv` drives the DUT exclusively through its AXI4 slave port (as a real
+AXI master would), using local poll-loop-based single-beat `axi_write`/`axi_read` helper
+tasks. Covers: reset defaults, `BAUD`/`CTRL` write-readback, a TXDATA-triggered
+transmission (busy/ready status and end-to-end completion), RX capture and
+read-clears-valid, RX overrun set/clear, and `SLVERR` on an out-of-range address.
+Bit-exact 8N1 TX framing is verified independently by the shared
+`peripheral/uart/hvl/uart_transmitter_tb.sv` and is not re-verified bit-by-bit here.
+
+No simulation toolchain is available in this environment; the regression has not been
+run. Recommend running the appropriate simulation `make` target in this unit's directory
+before merging.
 
 ---
 
 ## Known Issues / TODO
 
-- Audit `axim_uart.sv` top-level instantiation connections for correctness.
-- Extend the regression to cover RX, data widths 5–8, parity modes, and stop-bit configuration.
+- RX is fixed at 9600 baud / 8N1 only; full 16550-style compatibility (variable RX baud,
+  parity, 5–7 data bits) is out of scope for this unit as currently implemented. The
+  banked/DLAB register map sketched in `inc/axim_uart_registers.vh` / `hvl/axim_uart.rdl`
+  was never wired up and was deliberately not adopted — this unit instead mirrors the
+  simpler, already-proven flat register map used by the sibling `apb_uart` unit.
+- `axim_uart_registers.sv` remains unused/broken and untouched (see HDL Files table).
+- Regression has not been run against a real simulator in this environment; please
+  confirm before merging.

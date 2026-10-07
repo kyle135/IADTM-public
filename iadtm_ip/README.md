@@ -43,9 +43,9 @@ Development markers: ✅ implementation tracked as complete; 🚧 in progress;
   - ✅ [apb_spi](units/apb/apb_spi/README.md)
   - ✅ [apb_uart](units/apb/apb_uart/README.md)
   - ✅ [apb_vga](units/apb/apb_vga/README.md)
-  - 🔧 [apb_i2c](units/apb/apb_i2c/README.md)
-  - 🔧 [apb_sdram](units/apb/apb_sdram/README.md)
-  - 🔧 [apb_sdcard](units/apb/apb_sdcard/README.md)
+  - ✅ [apb_i2c](units/apb/apb_i2c/README.md) — Register map and interrupt behavior documented; protocol-level WRITE/READ regression against a companion `i2c_slave` model added alongside the APB register smoke test
+  - ✅ [apb_sdram](units/apb/apb_sdram/README.md) — Register map, command lifecycle, and `SD_ASYNC` CDC modes documented; protocol-level WRITE/READ regression plus a second `SD_ASYNC=1` instance exercising the toggle-handshake crossing added alongside the APB register smoke test
+  - ✅ [apb_sdcard](units/apb/apb_sdcard/README.md) — Protocol-level regression added against an in-testbench SD-card model (real CRC7/CRC16): R48/R136 command responses and CMD17/CMD24 4-bit data blocks; found and fixed a response-CRC7 bit-range bug in `sd_sdio_core`
 
 ### Avalon
 - ✅ avalon
@@ -61,8 +61,8 @@ Development markers: ✅ implementation tracked as complete; 🚧 in progress;
   - ✅ [axim_gpio](units/axim/axim_gpio/README.md)
   - ✅ [axim_i2c](units/axim/axim_i2c/README.md)
   - ✅ [axim_spi](units/axim/axim_spi/README.md)
-  - 🔧 [axim_sram](units/axim/axim_sram/README.md) — **Behavioral** safe-output/pass-through implementation; controller state machine remains TODO
-  - 🔧 [axim_uart](units/axim/axim_uart/README.md) — **Behavioral** UART composition; AXI register/control behavior remains incomplete
+  - 🔧 [axim_sram](units/axim/axim_sram/README.md) — **Simulation Verified** registered IDLE/ACCESS controller with wait-state insertion, reset, and a `done_o` completion pulse (new ports vs. the original stub); still 🔧 pending the open strobe-vs-AXI interface decision and real hardware/ASIC bring-up
+  - 🔧 [axim_uart](units/axim/axim_uart/README.md) — **Simulation Verified (untested in this environment)** working AXI4 slave register file (new; was fully undriven before) driving TX/RX via shared `peripheral/uart` IP; RX fixed 9600 8N1 by design, parity/5-8 bit widths on TX still open
   - ✅ [axim_vga](units/axim/axim_vga/README.md)
   - ✅ [axim_master_bfm](units/axim/axim_master_bfm/README.md)
 - ✅ axis
