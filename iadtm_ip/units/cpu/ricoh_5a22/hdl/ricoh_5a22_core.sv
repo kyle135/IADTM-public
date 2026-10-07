@@ -1,0 +1,652 @@
+//---------------------------------------------------------------------------------------
+//  Copyright (c) 2026 It's All Digital to Me
+//  Company:     It's All Digital to Me
+//  Author:      Kyle D. Gilsdorf (Kyle.Gilsdorf@asu.edu)
+//  File:        ricoh_5a22_core.sv
+//  Module:      ricoh_5a22_core
+//  Description:
+//      Gate 3 65C816 core running in emulation mode (E=1): the 6502 instruction
+//      set plus the 65C02 additions (BRA, PHX/PHY/PLX/PLY, STZ, TRB/TSB, INC/DEC A,
+//      BIT #, (dp), JMP (abs,X), JSR (abs,X)). Integrates the register file,
+//      instruction register, decoder, and ALU under a multi-state control FSM
+//      with one bus access per bus cycle. Not yet cycle-exact against the WDC
+//      cycle tables (Gate 7).
+//
+//      Opcodes that need native-mode or 65C816-only behavior are decoded for
+//      their correct length and then executed as NOPs until their gate lands:
+//        long/stack-relative/[dp] modes, BRL, COP, JML/JSL/RTL, MVN/MVP,
+//        PEA/PEI/PER, PHB/PHD/PHK/PLB/PLD, REP/SEP, STP/WAI/WDM, TCD/TCS/TDC/TSC,
+//        TXY/TYX, XBA, XCE.
+//      IRQ/NMI/ABORT are not sampled yet (Gate 7).
+//
+//  Date:        2026-07-24
+//---------------------------------------------------------------------------------------
+`default_nettype none
+module ricoh_5a22_core
+(   //------------------------------------------//---------------------------------------
+    // Clocks and resets                        // Descriptions
+    //------------------------------------------//---------------------------------------
+    input  wire          i_clk,                 // CPU bus clock
+    input  wire          i_rst_n,                // Active-low asynchronous reset
+    input  wire          i_ready,               // Bus cycle may complete (RDY & BE)
+    //------------------------------------------//---------------------------------------
+    // Bus                                      // Descriptions
+    //------------------------------------------//---------------------------------------
+    input  wire  [7:0]   i_dat,                 // Read data
+    output logic [7:0]   o_dat,                 // Write data
+    output logic [23:0]  o_adr,                 // Bank:offset address
+    output logic         o_rd_wr_n,             // Read (1) / write (0)
+    output logic         o_vda,                 // Valid data address
+    output logic         o_vpa,                 // Valid program address
+    output logic         o_vp_n,                // Vector pull (active low)
+    output logic         o_ml_n,                // Memory lock (active low)
+    output logic         o_mx,                  // M (clock low) / X (clock high) status
+    output logic         o_e                    // Emulation-mode status
+);
+
+    //-----------------------------------------------------------------------------------
+    //  Local parameters
+    //-----------------------------------------------------------------------------------
+`include "ricoh_5a22_defs.svh"
+
+    localparam logic [4:0] S_IDLE   = 5'd0;     // Post-reset idle
+    localparam logic [4:0] S_RST_LO = 5'd1;     // Read reset vector low byte
+    localparam logic [4:0] S_RST_HI = 5'd2;     // Read reset vector high byte
+    localparam logic [4:0] S_FETCH  = 5'd3;     // Opcode fetch
+    localparam logic [4:0] S_OPR    = 5'd4;     // Operand byte fetch
+    localparam logic [4:0] S_EA     = 5'd5;     // Effective-address generation
+    localparam logic [4:0] S_PTR_LO = 5'd6;     // Indirect pointer low byte
+    localparam logic [4:0] S_PTR_HI = 5'd7;     // Indirect pointer high byte
+    localparam logic [4:0] S_EA2    = 5'd8;     // Effective address from pointer
+    localparam logic [4:0] S_RD     = 5'd9;     // Data read
+    localparam logic [4:0] S_EXEC   = 5'd10;    // ALU / register / PC update
+    localparam logic [4:0] S_WR     = 5'd11;    // Data write
+    localparam logic [4:0] S_PUSH   = 5'd12;    // Stack push (sequenced by r_cnt)
+    localparam logic [4:0] S_PULL   = 5'd13;    // Single stack pull
+    localparam logic [4:0] S_RET    = 5'd14;    // RTS / RTI stack pulls (sequenced by r_cnt)
+    localparam logic [4:0] S_VEC_LO = 5'd15;    // Interrupt vector low byte
+    localparam logic [4:0] S_VEC_HI = 5'd16;    // Interrupt vector high byte
+
+    localparam logic [2:0] DST_NONE = 3'd0;     // No register result
+    localparam logic [2:0] DST_C    = 3'd1;     // Accumulator
+    localparam logic [2:0] DST_X    = 3'd2;     // X register
+    localparam logic [2:0] DST_Y    = 3'd3;     // Y register
+    localparam logic [2:0] DST_S    = 3'd4;     // Stack pointer
+    localparam logic [2:0] DST_MEM  = 3'd5;     // Memory (via S_WR)
+
+    localparam logic [23:0] VEC_BRK = 24'h00FFFE; // Emulation-mode BRK/IRQ vector
+
+    //-----------------------------------------------------------------------------------
+    // Local nets
+    //-----------------------------------------------------------------------------------
+    logic [4:0]  r_state;                       // FSM state
+    logic [1:0]  r_cnt;                         // Operand / stack sequence counter
+    logic [23:0] r_opr;                         // Fetched operand bytes (little endian)
+    logic [23:0] r_ea;                          // Effective (or pointer) address
+    logic [15:0] r_tmp;                         // Pointer / vector scratch
+    logic [15:0] r_data;                        // Data read from memory or stack
+    logic [15:0] r_wr;                          // ALU result held for the write cycle
+
+    // Register file connections
+    logic [1:0]  we_c, we_x, we_y, we_s, we_d, we_pc;
+    logic        we_dbr, we_pbr, we_p, we_e;
+    logic [15:0] c_in, x_in, y_in, s_in, d_in, pc_in;
+    logic [7:0]  dbr_in, pbr_in, p_in;
+    logic        e_in;
+    logic [15:0] reg_c, reg_x, reg_y, reg_s, reg_d, reg_pc;
+    logic [7:0]  reg_dbr, reg_pbr, reg_p;
+    logic        reg_e;
+
+    // Instruction register and decoder
+    logic [7:0]  r_ir;
+    logic        w_ir_valid;
+    logic [7:0]  w_dec_opcode;
+    logic        w_acc8, w_idx8;
+    logic [6:0]  dec_mn;
+    logic [4:0]  dec_am;
+    logic [2:0]  dec_wsel;
+    logic [1:0]  dec_opb;
+    logic [2:0]  dec_len;
+    logic        dec_rd, dec_wr, dec_rmw, dec_br, dec_jmp, dec_call, dec_ret, dec_trap;
+    logic        dec_push, dec_pull, dec_dp;
+    logic [2:0]  w_nopr;                        // Operand bytes to fetch
+    logic        w_unimpl;                      // Executes as a NOP at this gate
+    logic [4:0]  w_disp;                        // State after operands are fetched
+
+    // ALU
+    logic [3:0]  x_alu_op;
+    logic [15:0] x_a, x_b;
+    logic [15:0] alu_y;
+    logic        alu_n, alu_v, alu_z, alu_c;
+    logic        w_wide;
+
+    // Execute decode
+    logic [2:0]  x_dest;
+    logic [3:0]  x_fmask;                       // {N, V, Z, C} commit mask
+    logic        x_p_we;
+    logic [7:0]  x_p_val;
+    logic        x_branch;
+    logic        x_jump;
+    logic [15:0] w_operand;
+    logic        w_is_imm;
+    logic [7:0]  w_fl_bits;
+    logic [7:0]  w_fl_mask;
+
+    // Address generation
+    logic        w_dp_wrap;
+    logic [15:0] w_dp_ea, w_dpx_ea, w_dpy_ea;
+    logic [23:0] w_ea_next, w_ea2, w_ptr_hi_adr;
+    logic        w_ea_indirect, w_ptr_dp, w_is_store;
+    logic [15:0] w_pc_inc, w_pc_m1, w_s_inc, w_s_dec;
+    logic [7:0]  w_pull_mask;
+    logic [7:0]  w_push_data;
+    logic        w_push_last;
+    logic [7:0]  w_wr_data;
+    logic        w_unused;
+
+    //-----------------------------------------------------------------------------------
+    // Continuous assignments and combinational logic: decode support
+    //-----------------------------------------------------------------------------------
+    assign w_acc8       = reg_e | reg_p[5];
+    assign w_idx8       = reg_e | reg_p[4];
+    assign w_dec_opcode = (r_state == S_FETCH) ? i_dat : r_ir;   // Decode the byte arriving on the bus
+    assign w_nopr       = dec_len - 3'd1;
+    assign w_is_store   = dec_wr && !dec_rmw;
+    assign w_pc_inc     = reg_pc + 16'd1;
+    assign w_pc_m1      = reg_pc - 16'd1;
+    assign w_s_inc      = reg_e ? {8'h01, reg_s[7:0] + 8'h01} : (reg_s + 16'd1);
+    assign w_s_dec      = reg_e ? {8'h01, reg_s[7:0] - 8'h01} : (reg_s - 16'd1);
+    assign w_pull_mask  = reg_e ? 8'h30 : 8'h00;                  // M/X read as 1 in emulation mode
+
+    always_comb begin : UNIMPLEMENTED
+        case (dec_mn)
+            MN_BRL, MN_COP, MN_JML, MN_JSL, MN_MVN, MN_MVP, MN_PEA, MN_PEI, MN_PER, MN_PHB,
+            MN_PHD, MN_PHK, MN_PLB, MN_PLD, MN_REP, MN_RTL, MN_SEP, MN_STP, MN_TCD, MN_TCS,
+            MN_TDC, MN_TSC, MN_TXY, MN_TYX, MN_WAI, MN_WDM, MN_XBA, MN_XCE:
+                w_unimpl = 1'b1;
+            default: begin
+                case (dec_am)
+                    AM_RELL, AM_STK_ABS, AM_STK_RELL, AM_ABSIL, AM_BM, AM_DPIL, AM_DPILY,
+                    AM_ABSL, AM_ABSLX, AM_SR, AM_SRIY, AM_STK_DPI:
+                        w_unimpl = 1'b1;
+                    default:
+                        w_unimpl = 1'b0;
+                endcase
+            end
+        endcase
+    end : UNIMPLEMENTED
+
+    always_comb begin : DISPATCH
+        if (w_unimpl)                  w_disp = S_FETCH;
+        else if (dec_trap)             w_disp = S_PUSH;
+        else if (dec_push)             w_disp = S_PUSH;
+        else if (dec_pull)             w_disp = S_PULL;
+        else if (dec_ret)              w_disp = S_RET;
+        else if (dec_call)             w_disp = (dec_am == AM_ABSIX) ? S_EA : S_PUSH;
+        else if (dec_jmp)              w_disp = (dec_am == AM_ABS)   ? S_EXEC : S_EA;
+        else if (dec_am[4])            w_disp = S_EA;
+        else                           w_disp = S_EXEC;
+    end : DISPATCH
+
+    //-----------------------------------------------------------------------------------
+    // Continuous assignments and combinational logic: address generation
+    //-----------------------------------------------------------------------------------
+    assign w_dp_wrap = reg_e && (reg_d[7:0] == 8'h00);            // Page-wrapped direct page
+    assign w_dp_ea   = reg_d + {8'h00, r_opr[7:0]};
+    assign w_dpx_ea  = w_dp_wrap ? {reg_d[15:8], r_opr[7:0] + reg_x[7:0]}
+                                 : (reg_d + {8'h00, r_opr[7:0]} + reg_x);
+    assign w_dpy_ea  = w_dp_wrap ? {reg_d[15:8], r_opr[7:0] + reg_y[7:0]}
+                                 : (reg_d + {8'h00, r_opr[7:0]} + reg_y);
+
+    always_comb begin : EA_NEXT
+        case (dec_am)
+            AM_DP:     w_ea_next = {8'h00, w_dp_ea};
+            AM_DPX:    w_ea_next = {8'h00, w_dpx_ea};
+            AM_DPY:    w_ea_next = {8'h00, w_dpy_ea};
+            AM_DPI:    w_ea_next = {8'h00, w_dp_ea};
+            AM_DPIY:   w_ea_next = {8'h00, w_dp_ea};
+            AM_DPIX:   w_ea_next = {8'h00, w_dpx_ea};
+            AM_ABS:    w_ea_next = {reg_dbr, r_opr[15:0]};
+            AM_ABSX:   w_ea_next = {reg_dbr, r_opr[15:0]} + {8'h00, reg_x};
+            AM_ABSY:   w_ea_next = {reg_dbr, r_opr[15:0]} + {8'h00, reg_y};
+            AM_ABSI:   w_ea_next = {8'h00, r_opr[15:0]};
+            AM_ABSIX:  w_ea_next = {reg_pbr, r_opr[15:0] + reg_x};
+            default:   w_ea_next = {reg_dbr, r_opr[15:0]};
+        endcase
+    end : EA_NEXT
+
+    assign w_ea_indirect = (dec_am == AM_DPI) || (dec_am == AM_DPIX) || (dec_am == AM_DPIY)
+                        || (dec_am == AM_ABSI) || (dec_am == AM_ABSIX);
+    assign w_ea2         = (dec_am == AM_DPIY) ? ({reg_dbr, r_tmp} + {8'h00, reg_y})
+                                               : {reg_dbr, r_tmp};
+    assign w_ptr_dp      = (dec_am == AM_DPI) || (dec_am == AM_DPIX) || (dec_am == AM_DPIY);
+    assign w_ptr_hi_adr  = (w_ptr_dp && w_dp_wrap) ? {r_ea[23:8], r_ea[7:0] + 8'h01}
+                                                   : {r_ea[23:16], r_ea[15:0] + 16'h0001};
+
+    //-----------------------------------------------------------------------------------
+    // Continuous assignments and combinational logic: execute decode
+    //-----------------------------------------------------------------------------------
+    assign w_is_imm  = (dec_am == AM_IMM_M) || (dec_am == AM_IMM_X) || (dec_am == AM_IMM_8);
+    assign w_operand = (dec_am == AM_ACC) ? reg_c : (w_is_imm ? r_opr[15:0] : r_data);
+
+    always_comb begin : OPERAND_WIDTH
+        case (dec_wsel)
+            W_M:     w_wide = !w_acc8;
+            W_X:     w_wide = !w_idx8;
+            W_16:    w_wide = 1'b1;
+            default: w_wide = 1'b0;
+        endcase
+    end : OPERAND_WIDTH
+
+    always_comb begin : EXEC_DECODE
+        x_alu_op = ALU_PASS;
+        x_a      = reg_c;
+        x_b      = w_operand;
+        x_dest   = DST_NONE;
+        x_fmask  = 4'b0000;
+        x_p_we   = 1'b0;
+        x_p_val  = reg_p;
+        x_branch = 1'b0;
+        x_jump   = 1'b0;
+        case (dec_mn)
+            MN_ADC: begin x_alu_op = ALU_ADC; x_dest = DST_C; x_fmask = 4'b1111; end
+            MN_SBC: begin x_alu_op = ALU_SBC; x_dest = DST_C; x_fmask = 4'b1111; end
+            MN_AND: begin x_alu_op = ALU_AND; x_dest = DST_C; x_fmask = 4'b1010; end
+            MN_ORA: begin x_alu_op = ALU_ORA; x_dest = DST_C; x_fmask = 4'b1010; end
+            MN_EOR: begin x_alu_op = ALU_EOR; x_dest = DST_C; x_fmask = 4'b1010; end
+            MN_CMP: begin x_alu_op = ALU_CMP; x_fmask = 4'b1011; end
+            MN_CPX: begin x_alu_op = ALU_CMP; x_a = reg_x; x_fmask = 4'b1011; end
+            MN_CPY: begin x_alu_op = ALU_CMP; x_a = reg_y; x_fmask = 4'b1011; end
+            MN_BIT: begin x_alu_op = ALU_BIT; x_fmask = w_is_imm ? 4'b0010 : 4'b1110; end
+            MN_LDA: begin x_dest = DST_C; x_fmask = 4'b1010; end
+            MN_LDX: begin x_dest = DST_X; x_fmask = 4'b1010; end
+            MN_LDY: begin x_dest = DST_Y; x_fmask = 4'b1010; end
+            MN_ASL: begin x_alu_op = ALU_ASL; x_dest = (dec_am == AM_ACC) ? DST_C : DST_MEM; x_fmask = 4'b1011; end
+            MN_LSR: begin x_alu_op = ALU_LSR; x_dest = (dec_am == AM_ACC) ? DST_C : DST_MEM; x_fmask = 4'b1011; end
+            MN_ROL: begin x_alu_op = ALU_ROL; x_dest = (dec_am == AM_ACC) ? DST_C : DST_MEM; x_fmask = 4'b1011; end
+            MN_ROR: begin x_alu_op = ALU_ROR; x_dest = (dec_am == AM_ACC) ? DST_C : DST_MEM; x_fmask = 4'b1011; end
+            MN_INC: begin x_alu_op = ALU_INC; x_dest = (dec_am == AM_ACC) ? DST_C : DST_MEM; x_fmask = 4'b1010; end
+            MN_DEC: begin x_alu_op = ALU_DEC; x_dest = (dec_am == AM_ACC) ? DST_C : DST_MEM; x_fmask = 4'b1010; end
+            MN_TSB: begin x_alu_op = ALU_TSB; x_dest = DST_MEM; x_fmask = 4'b0010; end
+            MN_TRB: begin x_alu_op = ALU_TRB; x_dest = DST_MEM; x_fmask = 4'b0010; end
+            MN_INX: begin x_alu_op = ALU_INC; x_b = reg_x; x_dest = DST_X; x_fmask = 4'b1010; end
+            MN_INY: begin x_alu_op = ALU_INC; x_b = reg_y; x_dest = DST_Y; x_fmask = 4'b1010; end
+            MN_DEX: begin x_alu_op = ALU_DEC; x_b = reg_x; x_dest = DST_X; x_fmask = 4'b1010; end
+            MN_DEY: begin x_alu_op = ALU_DEC; x_b = reg_y; x_dest = DST_Y; x_fmask = 4'b1010; end
+            MN_TAX: begin x_b = reg_c; x_dest = DST_X; x_fmask = 4'b1010; end
+            MN_TAY: begin x_b = reg_c; x_dest = DST_Y; x_fmask = 4'b1010; end
+            MN_TXA: begin x_b = reg_x; x_dest = DST_C; x_fmask = 4'b1010; end
+            MN_TYA: begin x_b = reg_y; x_dest = DST_C; x_fmask = 4'b1010; end
+            MN_TSX: begin x_b = reg_s; x_dest = DST_X; x_fmask = 4'b1010; end
+            MN_TXS: begin x_b = reg_x; x_dest = DST_S; end
+            MN_PLA: begin x_dest = DST_C; x_fmask = 4'b1010; end
+            MN_PLX: begin x_dest = DST_X; x_fmask = 4'b1010; end
+            MN_PLY: begin x_dest = DST_Y; x_fmask = 4'b1010; end
+            MN_PLP: begin x_p_we = 1'b1; x_p_val = r_data[7:0] | w_pull_mask; end
+            MN_CLC: begin x_p_we = 1'b1; x_p_val = reg_p & ~8'h01; end
+            MN_SEC: begin x_p_we = 1'b1; x_p_val = reg_p |  8'h01; end
+            MN_CLI: begin x_p_we = 1'b1; x_p_val = reg_p & ~8'h04; end
+            MN_SEI: begin x_p_we = 1'b1; x_p_val = reg_p |  8'h04; end
+            MN_CLD: begin x_p_we = 1'b1; x_p_val = reg_p & ~8'h08; end
+            MN_SED: begin x_p_we = 1'b1; x_p_val = reg_p |  8'h08; end
+            MN_CLV: begin x_p_we = 1'b1; x_p_val = reg_p & ~8'h40; end
+            MN_BPL: x_branch = !reg_p[7];
+            MN_BMI: x_branch =  reg_p[7];
+            MN_BVC: x_branch = !reg_p[6];
+            MN_BVS: x_branch =  reg_p[6];
+            MN_BCC: x_branch = !reg_p[0];
+            MN_BCS: x_branch =  reg_p[0];
+            MN_BNE: x_branch = !reg_p[1];
+            MN_BEQ: x_branch =  reg_p[1];
+            MN_BRA: x_branch = 1'b1;
+            MN_JMP: x_jump   = 1'b1;
+            default: ;
+        endcase
+    end : EXEC_DECODE
+
+    assign w_fl_bits = {alu_n, alu_v, 4'b0000, alu_z, alu_c};
+    assign w_fl_mask = {x_fmask[3], x_fmask[2], 4'b0000, x_fmask[1], x_fmask[0]};
+
+    //-----------------------------------------------------------------------------------
+    // Continuous assignments and combinational logic: stack and store data
+    //-----------------------------------------------------------------------------------
+    always_comb begin : PUSH_DATA
+        case (dec_mn)
+            MN_PHA:  w_push_data = reg_c[7:0];
+            MN_PHX:  w_push_data = reg_x[7:0];
+            MN_PHY:  w_push_data = reg_y[7:0];
+            MN_PHP:  w_push_data = reg_p;
+            MN_JSR:  w_push_data = (r_cnt == 2'd0) ? w_pc_m1[15:8] : w_pc_m1[7:0];
+            default: w_push_data = (r_cnt == 2'd0) ? reg_pc[15:8]
+                                 : (r_cnt == 2'd1) ? reg_pc[7:0] : reg_p;   // BRK
+        endcase
+    end : PUSH_DATA
+
+    always_comb begin : PUSH_LAST
+        case (dec_mn)
+            MN_JSR:  w_push_last = (r_cnt == 2'd1);
+            MN_BRK:  w_push_last = (r_cnt == 2'd2);
+            default: w_push_last = 1'b1;
+        endcase
+    end : PUSH_LAST
+
+    always_comb begin : STORE_DATA
+        case (dec_mn)
+            MN_STA:  w_wr_data = reg_c[7:0];
+            MN_STX:  w_wr_data = reg_x[7:0];
+            MN_STY:  w_wr_data = reg_y[7:0];
+            MN_STZ:  w_wr_data = 8'h00;
+            default: w_wr_data = r_wr[7:0];
+        endcase
+    end : STORE_DATA
+
+    //-----------------------------------------------------------------------------------
+    // Combinational logic: bus outputs
+    //-----------------------------------------------------------------------------------
+    always_comb begin : BUS_OUT
+        o_adr     = {reg_pbr, reg_pc};
+        o_dat     = 8'h00;
+        o_rd_wr_n = 1'b1;
+        o_vda     = 1'b0;
+        o_vpa     = 1'b0;
+        o_vp_n    = 1'b1;
+        o_ml_n    = 1'b1;
+        case (r_state)
+            S_RST_LO: begin o_adr = 24'h00FFFC; o_vda = 1'b1; o_vp_n = 1'b0; end
+            S_RST_HI: begin o_adr = 24'h00FFFD; o_vda = 1'b1; o_vp_n = 1'b0; end
+            S_FETCH:  begin o_vda = 1'b1; o_vpa = 1'b1; end
+            S_OPR:    begin o_vpa = 1'b1; end
+            S_PTR_LO: begin o_adr = r_ea;         o_vda = 1'b1; end
+            S_PTR_HI: begin o_adr = w_ptr_hi_adr; o_vda = 1'b1; end
+            S_RD: begin
+                o_adr  = r_ea;
+                o_vda  = 1'b1;
+                o_ml_n = !dec_rmw;
+            end
+            S_WR: begin
+                o_adr     = r_ea;
+                o_dat     = w_wr_data;
+                o_rd_wr_n = 1'b0;
+                o_vda     = 1'b1;
+                o_ml_n    = !dec_rmw;
+            end
+            S_PUSH: begin
+                o_adr     = {8'h00, reg_s};
+                o_dat     = w_push_data;
+                o_rd_wr_n = 1'b0;
+                o_vda     = 1'b1;
+            end
+            S_PULL, S_RET: begin o_adr = {8'h00, w_s_inc}; o_vda = 1'b1; end
+            S_VEC_LO: begin o_adr = VEC_BRK;        o_vda = 1'b1; o_vp_n = 1'b0; end
+            S_VEC_HI: begin o_adr = VEC_BRK + 24'd1; o_vda = 1'b1; o_vp_n = 1'b0; end
+            default: ;
+        endcase
+        o_e  = reg_e;
+        o_mx = i_clk ? reg_p[4] : reg_p[5];
+    end : BUS_OUT
+
+    //-----------------------------------------------------------------------------------
+    // Combinational logic: register-file write requests
+    //-----------------------------------------------------------------------------------
+    always_comb begin : REG_WRITE
+        we_c   = 2'b00;
+        we_x   = 2'b00;
+        we_y   = 2'b00;
+        we_s   = 2'b00;
+        we_d   = 2'b00;
+        we_pc  = 2'b00;
+        we_dbr = 1'b0;
+        we_pbr = 1'b0;
+        we_p   = 1'b0;
+        we_e   = 1'b0;
+        c_in   = alu_y;
+        x_in   = alu_y;
+        y_in   = alu_y;
+        s_in   = w_s_dec;
+        d_in   = 16'h0000;
+        pc_in  = w_pc_inc;
+        dbr_in = 8'h00;
+        pbr_in = 8'h00;
+        p_in   = reg_p;
+        e_in   = reg_e;
+        if (i_ready) begin
+            case (r_state)
+                S_RST_HI: begin
+                    we_pc = 2'b11;
+                    pc_in = {i_dat, r_tmp[7:0]};
+                end
+                S_FETCH, S_OPR: we_pc = 2'b11;
+                S_PUSH: begin
+                    we_s = 2'b11;
+                    if (w_push_last && dec_mn == MN_JSR) begin
+                        we_pc = 2'b11;
+                        pc_in = (dec_am == AM_ABSIX) ? r_tmp : r_opr[15:0];
+                    end
+                    if (w_push_last && dec_mn == MN_BRK) begin
+                        we_p = 1'b1;
+                        p_in = (reg_p | 8'h04) & ~8'h08;     // Set I, clear D
+                    end
+                end
+                S_PULL: begin
+                    we_s = 2'b11;
+                    s_in = w_s_inc;
+                end
+                S_RET: begin
+                    we_s = 2'b11;
+                    s_in = w_s_inc;
+                    if (r_cnt == 2'd0) begin
+                        we_p = 1'b1;
+                        p_in = i_dat | w_pull_mask;
+                    end
+                    if (r_cnt == 2'd2) begin
+                        we_pc = 2'b11;
+                        pc_in = {i_dat, r_tmp[7:0]} + ((dec_mn == MN_RTS) ? 16'd1 : 16'd0);
+                    end
+                end
+                S_VEC_HI: begin
+                    we_pc = 2'b11;
+                    pc_in = {i_dat, r_tmp[7:0]};
+                end
+                S_EXEC: begin
+                    case (x_dest)
+                        DST_C:   we_c = w_wide ? 2'b11 : 2'b01;
+                        DST_X:   we_x = w_wide ? 2'b11 : 2'b01;
+                        DST_Y:   we_y = w_wide ? 2'b11 : 2'b01;
+                        DST_S: begin
+                            we_s = 2'b11;
+                            s_in = alu_y;
+                        end
+                        default: ;
+                    endcase
+                    if (x_p_we) begin
+                        we_p = 1'b1;
+                        p_in = x_p_val;
+                    end
+                    else if (x_fmask != 4'b0000) begin
+                        we_p = 1'b1;
+                        p_in = (reg_p & ~w_fl_mask) | (w_fl_bits & w_fl_mask);
+                    end
+                    if (x_branch) begin
+                        we_pc = 2'b11;
+                        pc_in = reg_pc + {{8{r_opr[7]}}, r_opr[7:0]};
+                    end
+                    if (x_jump) begin
+                        we_pc = 2'b11;
+                        pc_in = (dec_am == AM_ABS) ? r_opr[15:0] : r_tmp;
+                    end
+                end
+                default: ;
+            endcase
+        end
+    end : REG_WRITE
+
+    //-----------------------------------------------------------------------------------
+    // Sequential logic: FSM and scratch registers
+    //-----------------------------------------------------------------------------------
+    always_ff @(posedge i_clk, negedge i_rst_n) begin : CORE_STATE
+        if (!i_rst_n) begin
+            r_state <= S_IDLE;
+            r_cnt   <= 2'd0;
+            r_opr   <= 24'h000000;
+            r_ea    <= 24'h000000;
+            r_tmp   <= 16'h0000;
+            r_data  <= 16'h0000;
+            r_wr    <= 16'h0000;
+        end
+        else if (i_ready) begin
+            case (r_state)
+                S_IDLE:   r_state <= S_RST_LO;
+                S_RST_LO: begin
+                    r_tmp[7:0] <= i_dat;
+                    r_state    <= S_RST_HI;
+                end
+                S_RST_HI: r_state <= S_FETCH;
+                S_FETCH: begin
+                    r_opr   <= 24'h000000;
+                    r_cnt   <= (dec_mn == MN_RTS) ? 2'd1 : 2'd0;
+                    r_state <= (w_nopr != 3'd0) ? S_OPR : w_disp;
+                end
+                S_OPR: begin
+                    case (r_cnt)
+                        2'd0:    r_opr[7:0]   <= i_dat;
+                        2'd1:    r_opr[15:8]  <= i_dat;
+                        default: r_opr[23:16] <= i_dat;
+                    endcase
+                    if ({1'b0, r_cnt} + 3'd1 == w_nopr) begin
+                        r_cnt   <= 2'd0;
+                        r_state <= w_disp;
+                    end
+                    else begin
+                        r_cnt <= r_cnt + 2'd1;
+                    end
+                end
+                S_EA: begin
+                    r_ea    <= w_ea_next;
+                    r_state <= w_ea_indirect ? S_PTR_LO : (w_is_store ? S_WR : S_RD);
+                end
+                S_PTR_LO: begin
+                    r_tmp[7:0] <= i_dat;
+                    r_state    <= S_PTR_HI;
+                end
+                S_PTR_HI: begin
+                    r_tmp[15:8] <= i_dat;
+                    r_state     <= dec_jmp ? S_EXEC : (dec_call ? S_PUSH : S_EA2);
+                end
+                S_EA2: begin
+                    r_ea    <= w_ea2;
+                    r_state <= w_is_store ? S_WR : S_RD;
+                end
+                S_RD: begin
+                    r_data  <= {8'h00, i_dat};
+                    r_state <= S_EXEC;
+                end
+                S_EXEC: begin
+                    r_wr    <= alu_y;
+                    r_state <= (x_dest == DST_MEM) ? S_WR : S_FETCH;
+                end
+                S_WR:     r_state <= S_FETCH;
+                S_PUSH: begin
+                    if (w_push_last) begin
+                        r_cnt   <= 2'd0;
+                        r_state <= (dec_mn == MN_BRK) ? S_VEC_LO : S_FETCH;
+                    end
+                    else begin
+                        r_cnt <= r_cnt + 2'd1;
+                    end
+                end
+                S_PULL: begin
+                    r_data  <= {8'h00, i_dat};
+                    r_state <= S_EXEC;
+                end
+                S_RET: begin
+                    if (r_cnt == 2'd1) r_tmp[7:0] <= i_dat;
+                    if (r_cnt == 2'd2) begin
+                        r_cnt   <= 2'd0;
+                        r_state <= S_FETCH;
+                    end
+                    else begin
+                        r_cnt <= r_cnt + 2'd1;
+                    end
+                end
+                S_VEC_LO: begin
+                    r_tmp[7:0] <= i_dat;
+                    r_state    <= S_VEC_HI;
+                end
+                S_VEC_HI: r_state <= S_FETCH;
+                default:  r_state <= S_FETCH;
+            endcase
+        end
+    end : CORE_STATE
+
+    //-----------------------------------------------------------------------------------
+    // Module instances
+    //-----------------------------------------------------------------------------------
+    ricoh_5a22_register_file u_register_file (
+        .i_clk    (i_clk),    .i_rst_n  (i_rst_n),
+        .i_we_c   (we_c),     .i_c      (c_in),
+        .i_we_x   (we_x),     .i_x      (x_in),
+        .i_we_y   (we_y),     .i_y      (y_in),
+        .i_we_s   (we_s),     .i_s      (s_in),
+        .i_we_d   (we_d),     .i_d      (d_in),
+        .i_we_dbr (we_dbr),   .i_dbr    (dbr_in),
+        .i_we_pbr (we_pbr),   .i_pbr    (pbr_in),
+        .i_we_pc  (we_pc),    .i_pc     (pc_in),
+        .i_we_p   (we_p),     .i_p      (p_in),
+        .i_we_e   (we_e),     .i_e      (e_in),
+        .o_c      (reg_c),    .o_x      (reg_x),
+        .o_y      (reg_y),    .o_s      (reg_s),
+        .o_d      (reg_d),    .o_dbr    (reg_dbr),
+        .o_pbr    (reg_pbr),  .o_pc     (reg_pc),
+        .o_p      (reg_p),    .o_e      (reg_e)
+    );
+
+    ricoh_5a22_instruction_register u_instruction_register (
+        .i_clk      (i_clk),
+        .i_rst_n    (i_rst_n),
+        .i_load     (r_state == S_FETCH && i_ready),
+        .i_data     (i_dat),
+        .o_opcode   (r_ir),
+        .o_ir_valid (w_ir_valid)
+    );
+
+    ricoh_5a22_decoder u_decoder (
+        .i_opcode    (w_dec_opcode),
+        .i_acc8      (w_acc8),
+        .i_idx8      (w_idx8),
+        .o_mnemonic  (dec_mn),
+        .o_addr_mode (dec_am),
+        .o_width_sel (dec_wsel),
+        .o_op_bytes  (dec_opb),
+        .o_len       (dec_len),
+        .o_mem_read  (dec_rd),
+        .o_mem_write (dec_wr),
+        .o_rmw       (dec_rmw),
+        .o_branch    (dec_br),
+        .o_jump      (dec_jmp),
+        .o_call      (dec_call),
+        .o_return    (dec_ret),
+        .o_trap      (dec_trap),
+        .o_push      (dec_push),
+        .o_pull      (dec_pull),
+        .o_uses_dp   (dec_dp)
+    );
+
+    ricoh_5a22_alu u_alu (
+        .i_op   (x_alu_op),
+        .i_a    (x_a),
+        .i_b    (x_b),
+        .i_c    (reg_p[0]),
+        .i_d    (reg_p[3]),
+        .i_wide (w_wide),
+        .o_y    (alu_y),
+        .o_n    (alu_n),
+        .o_v    (alu_v),
+        .o_z    (alu_z),
+        .o_c    (alu_c)
+    );
+
+    // Fields not consumed until later gates (24-bit operands: Gate 5; 16-bit RMW: Gate 4).
+    assign w_unused = &{1'b0, w_ir_valid, dec_opb, dec_br, dec_dp, dec_rd, r_opr[23:16], r_wr[15:8]};
+
+endmodule : ricoh_5a22_core
+`default_nettype wire

@@ -33,25 +33,73 @@ Here are the specs from a 1999 Video Game Buyer's Guide:
 
 ## Current State
 
-The 5A22 path is at the very start of its ladder: the top-level external
-interface exists as a lint-clean skeleton; no datapath sub-modules are
-implemented yet.
+Gates 0 (external interface), 1 (architectural state), 2 (fetch/decode), and
+3 (emulation-mode baseline) are complete. `rico_5a22` now boots from the
+reset vector and executes the 6502 instruction set plus the 65C02 additions in
+emulation mode (E=1). Native mode, the 65C816-only instructions and addressing
+modes, hardware interrupts, and cycle-exact bus timing are not implemented.
 
 ### Implemented and build-proven
 
 - `hdl/rico_5a22.sv` — top-level with the full 65C816 external interface
   (24-bit address, 8-bit data, RWB, VDA/VPA, VPB, MLB, M/X, E, BE, RDY,
-  /IRQ, /NMI, /ABORT), outputs held in the correct post-reset idle state.
-  Lints clean under `verilator -Wall`.
+  /IRQ, /NMI, /ABORT). Instantiates `ricoh_5a22_core`; BE low stalls the core
+  (the interface has separate read/write data buses, so nothing is tri-stated
+  yet). /IRQ, /NMI, and /ABORT are not sampled until Gate 7. Lints clean under
+  `verilator -Wall`.
+- `hdl/ricoh_5a22_register_file.sv` — Gate 1 architectural-state storage:
+  16-bit C (B:A), X, Y, S, D; 8-bit DBR, PBR, P; 16-bit PC; and the hidden
+  E emulation flag. Byte-granular write strobes support 8-bit (M/X=1) and
+  16-bit (M/X=0) writes and the B/A byte swap used by XBA. Models the
+  65C816 width-forcing rules: X/Y high bytes held at `$00` while X=1, and
+  S's high byte held at `$01` while E=1. Verified by
+  `hvl/ricoh_5a22_register_file_tb.sv` (reset values, width forcing, and an
+  XBA-style byte swap); lints clean under `verilator -Wall`.
+- `hdl/ricoh_5a22_instruction_register.sv` and `hdl/ricoh_5a22_decoder.sv` —
+  Gate 2 front end. The decoder is combinational and defines all 256 opcodes,
+  emitting mnemonic ID, addressing mode, operand-width select (M/X/8/16),
+  operand bytes, instruction length for the current M/X widths, and cycle-shape
+  flags (memory read/write/RMW, branch, jump, call, return, trap, push, pull,
+  direct-page use). Encodings live in `inc/ricoh_5a22_defs.svh`. Per-opcode
+  base cycle counts are not decoded here; they belong to the Gate 3/7 control
+  sequencing. `hvl/ricoh_5a22_decoder_tb.sv` checks every opcode against the
+  WDC opcode matrix, lengths in all four M/X combinations, flag spot checks,
+  structural invariants, and the IR-to-decoder path; lints clean under
+  `verilator -Wall`.
+- `hdl/ricoh_5a22_alu.sv` — combinational 8/16-bit ALU (ADC/SBC with binary
+  and BCD decimal modes, logic, shifts/rotates, INC/DEC, CMP, BIT, TSB/TRB).
+  `hvl/ricoh_5a22_alu_tb.sv` checks 8-bit operation exhaustively over every
+  operand pair, carry-in, and decimal setting, and 16-bit operation on random
+  vectors, against an independently written reference (about 2.9 million
+  checks, passing).
+- `hdl/ricoh_5a22_core.sv` — Gate 3 execution core. A multi-state control FSM
+  with one bus access per cycle (reset-vector fetch, opcode/operand fetch,
+  effective-address generation, indirect pointer reads, read/execute/write,
+  stack push/pull, RTS/RTI, BRK vector) around the register file, instruction
+  register, decoder, and ALU. Direct-page accesses add D and wrap within the
+  page when E=1 and D[7:0]=0. BRK sets I and clears D. Opcodes that need
+  later-gate behavior are decoded for their correct length and then executed
+  as NOPs: long, stack-relative, and `[dp]` modes, BRL, COP, JML/JSL/RTL,
+  MVN/MVP, PEA/PEI/PER, PHB/PHD/PHK/PLB/PLD, REP/SEP, STP/WAI/WDM,
+  TCD/TCS/TDC/TSC, TXY/TYX, XBA, and XCE.
+- `hvl/ricoh_5a22_regression_tb.sv` with `sw/run_regression.py` — instruction-level
+  regression on a flat bank-0 memory (`make regression`). It reuses the
+  `mos_6502` directed suite (`sw/ricoh_test_defs.py`; the NMOS-only
+  `jmp_ind_page_wrap` is dropped and four BRK-pushed-status tests are rebased to
+  the 65C816 reset stack pointer `$01FF`) and adds 65C02 and emulation-mode
+  tests. 93 tests pass, and the bench fails any run that leaves bank 0.
 
 ### Still missing
 
-- All architectural state, fetch/decode, control FSM, ALU, and bus sequencing.
+- Cycle-exact bus timing: the core spends more cycles per instruction than the
+  WDC cycle tables, so the VDA/VPA qualifiers are right per access type but not
+  per datasheet cycle.
+- Hardware interrupts (/IRQ, /NMI, /ABORT), COP, WAI, and STP.
 - All 65C816 native-mode behavior (16-bit datapath, new addressing modes,
   new instructions, native vector table).
 - All SNES-specific integration (clock divider, DMA/HDMA, H/V timers,
   multiply/divide, joypad auto-read).
-- Verification harness, regression suite, and synthesis results.
+- Synthesis results.
 
 ## Design Work Spec
 
@@ -60,13 +108,13 @@ order they should be tackled.
 
 | Area | Current State | Next Work | Success Criteria |
 |---|---|---|---|
-| External interface | Top-level skeleton with full 65C816 pin set; outputs tied to post-reset idle. | Keep the port contract stable while sub-modules replace the tie-offs. | Interface unchanged through Gate 8; every tie-off replaced by a driven signal. |
-| Architectural state | None. | Register file (16-bit A/X/Y/S/D, DBR/PBR banks), PC, and P/E status per the 65C816 programmer's model. | Registers reset to documented 65C816 values (E=M=X=1, D=0, DBR=PBR=0, S=$01xx); width behavior follows M/X. |
-| Fetch/decode | None. | Instruction register plus a 256-entry decoder covering all 65C816 opcodes (no illegal gaps — all 256 are defined). | Decoder emits mode/class/width fields for all 256 opcodes; spot-checked against the WDC datasheet tables. |
-| Execution control | None. | Moore control FSM executing the 6502-compatible subset in emulation mode first, then native-mode sequencing. | Emulation-mode directed regression passes; then native-mode sequences pass their directed gates. |
-| ISA coverage | None. | Variable-width ALU, 65816 addressing modes, 65816-only instructions, block moves. | Per-gate directed tests pass; 65816 functional test ROM runs clean. |
+| External interface | Top-level with full 65C816 pin set driven by the core; IRQ/NMI/ABORT not yet sampled. | Keep the port contract stable. | Interface unchanged through Gate 8. |
+| Architectural state | Done (Gate 1): register file with M/X and E width forcing. | None. | Registers reset to documented 65C816 values (E=M=X=1, D=0, DBR=PBR=0, S=$01FF); width behavior follows M/X. |
+| Fetch/decode | Done (Gate 2): IR plus a 256-entry decoder; all 256 opcodes defined. | None. | Decoder emits mode/class/width fields for all 256 opcodes, checked against the WDC opcode matrix. |
+| Execution control | Emulation-mode FSM done (Gate 3). | Native-mode sequencing. | Emulation-mode directed regression passes; then native-mode sequences pass their directed gates. |
+| ISA coverage | 6502 + 65C02 set in emulation mode; ALU is already 16-bit capable. | 65816 addressing modes, 65816-only instructions, block moves, 16-bit data cycles. | Per-gate directed tests pass; 65816 functional test ROM runs clean. |
 | Interrupts / bus fidelity | None. | Dual vector tables, VPB/VDA/VPA cycle-type accuracy, RDY/WAI, ABORT. | Vector fetches assert VPB; cycle qualifiers match datasheet cycle-by-cycle tables for sampled opcodes. |
-| Verification | None. | Directed regression harness patterned on `mos_6502/sw/` plus a 65816 functional ROM flow. | Regression suite green in CI-style `make` target; functional ROM reaches its pass PC. |
+| Verification | Directed emulation-mode regression (93 tests) plus unit benches for the register file, decoder, and ALU. | 65816 functional ROM flow and native-mode tests. | Regression suite green in CI-style `make` target; functional ROM reaches its pass PC. |
 | Synthesis | None. | Lint + synthesis flow matching the repo standard (Verilator lint, then mapped synthesis). | Zero lint warnings; mapped netlist meets timing at ≥3.58 MHz-equivalent CPU clock. |
 | SNES integration | None. | Clock divider, math registers, H/V timers, joypad auto-read, then DMA/HDMA. | Register-level directed tests pass; DMA arbitration provably stalls the core via RDY/BE. |
 
@@ -91,12 +139,21 @@ order they should be tackled.
 - Gate 0: external interface and top-level skeleton (`hdl/rico_5a22.sv`,
   lint-clean under `verilator -Wall`, outputs in post-reset idle state).
   **Complete.**
+- Gate 1: architectural state (`hdl/ricoh_5a22_register_file.sv`, directed
+  testbench `hvl/ricoh_5a22_register_file_tb.sv` passing, lint-clean under
+  `verilator -Wall`). **Complete.**
+- Gate 2: fetch/decode front end (`hdl/ricoh_5a22_instruction_register.sv`,
+  `hdl/ricoh_5a22_decoder.sv`, directed testbench
+  `hvl/ricoh_5a22_decoder_tb.sv` passing, lint-clean under `verilator -Wall`).
+  **Complete.**
+- Gate 3: emulation-mode baseline (`hdl/ricoh_5a22_core.sv`,
+  `hdl/ricoh_5a22_alu.sv`; `make regression` passes 93/93 and the ALU bench
+  passes; the Klaus Dormann `6502_functional_test.bin` reaches its success trap
+  at `$3469` after about 112.6 million cycles via `sw/run_klaus.py`; lint-clean
+  under `verilator -Wall`). **Complete.**
 
 ### Roadmap Ladder
 
-- Gate 1: architectural state.
-- Gate 2: fetch/decode front end.
-- Gate 3: emulation-mode baseline.
 - Gate 4: native mode and variable-width datapath.
 - Gate 5: 65816 addressing modes.
 - Gate 6: 65816-only instructions.
@@ -202,3 +259,6 @@ reaches its pass PC with reset-vector, PC-progress, and bus-side-effect checks
 | Date | Commit | Area | Summary |
 |------|--------|------|---------|
 | 2026-07-21 | — | Scaffold | Created the top-level external-interface skeleton (`hdl/rico_5a22.sv`) and this gate-ladder design plan. |
+| 2026-07-22 | — | Gate 1 | Implemented `ricoh_5a22_register_file.sv` (C/X/Y/S/D/DBR/PBR/PC/P/E storage with M/X- and E-based width forcing) and its directed testbench; both lint clean under `verilator -Wall`. |
+| 2026-07-23 | — | Gate 2 | Implemented the instruction register and the full 256-opcode 65C816 decoder (`ricoh_5a22_decoder.sv`, `inc/ricoh_5a22_defs.svh`) with a directed testbench covering every opcode, lengths in all M/X combinations, and flag invariants; both lint clean under `verilator -Wall`. |
+| 2026-07-24 | — | Gate 3 | Added the emulation-mode execution core (`ricoh_5a22_core.sv`), the 8/16-bit ALU with BCD (`ricoh_5a22_alu.sv`, exhaustive 8-bit bench), the regression bench and runners (`sw/run_regression.py`, `sw/run_klaus.py`), and wired the core into `rico_5a22`. 93 directed tests and the Klaus 6502 functional test pass. |
