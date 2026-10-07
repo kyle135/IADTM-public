@@ -15,6 +15,7 @@ Requires Verilator. The bench is built by build_tb.sh into /tmp.
 from __future__ import annotations
 
 import argparse
+import os
 import subprocess
 import sys
 import tempfile
@@ -22,10 +23,10 @@ from pathlib import Path
 
 SW_DIR = Path(__file__).resolve().parent
 sys.path.insert(0, str(SW_DIR))
-from ricoh_test_defs import TESTS, MemBlock  # noqa: E402
+from ricoh_test_defs import BANKS, TESTS, MemBlock  # noqa: E402
 
 TB_NAME = "ricoh_5a22_regression_tb"
-OUT_DIR = Path("/tmp") / f"ricoh_5a22_{TB_NAME}"
+OUT_DIR = Path(os.environ.get("RICOH_5A22_OUT", f"/tmp/ricoh_5a22_{TB_NAME}"))
 SIM_BIN = OUT_DIR / "obj_dir" / "sim"
 
 LEGACY_ENTRY = 0xFFFC
@@ -38,17 +39,17 @@ def write_hex(path: Path, blocks: list[MemBlock]) -> None:
     """Write a sparse $readmemh image; code at 0xFFFC moves to 0x8000 behind a reset vector."""
     cells: dict[int, int] = {}
     for block in blocks:
-        base = block.start & 0xFFFF
+        base = block.start & 0xFFFFFF
         dest = RELOCATED_ENTRY if base == LEGACY_ENTRY else base
         for off, byte in enumerate(block.data):
-            cells[(dest + off) & 0xFFFF] = byte
+            cells[(dest + off) & 0xFFFFFF] = byte
     cells[RESET_VECTOR] = RELOCATED_ENTRY & 0xFF
     cells[RESET_VECTOR + 1] = RELOCATED_ENTRY >> 8
     with path.open("w", encoding="ascii") as fh:
         prev = None
         for addr in sorted(cells):
             if prev is None or addr != prev + 1:
-                fh.write(f"@{addr:04X}\n")
+                fh.write(f"@{addr:06X}\n")
             fh.write(f"{cells[addr]:02X}\n")
             prev = addr
 
@@ -66,9 +67,9 @@ def run_test(test, verbose: bool, trace: bool = False) -> bool:
     with tempfile.TemporaryDirectory() as tmp:
         hex_path = Path(tmp) / "rom.hex"
         write_hex(hex_path, test.blocks)
-        cmd = [str(SIM_BIN), f"+ROM_HEX={hex_path}", f"+CHECK_ADDR={test.check_addr:04X}",
+        cmd = [str(SIM_BIN), f"+ROM_HEX={hex_path}", f"+CHECK_ADDR={test.check_addr:06X}",
                f"+CHECK_VAL={test.check_val:02X}", f"+CYCLES={test.cycle_budget}",
-               f"+TEST_NAME={test.name}"]
+               f"+BANKS={BANKS.get(test.name, 1)}", f"+TEST_NAME={test.name}"]
         if trace:
             cmd.append("+TRACE")
         try:

@@ -46,6 +46,9 @@ INHERITED: list[TestCase] = [_adapt(t) for t in _mos.TESTS if t.name not in NMOS
 
 ENTRY = 0xFFFC
 
+# Test name -> banks the program may touch (default 1: emulation tests never leave bank 0).
+BANKS: dict[str, int] = {}
+
 
 def prog(*chunks: bytes) -> list[MemBlock]:
     return [MemBlock(ENTRY, bytes(b"".join(chunks)))]
@@ -213,18 +216,24 @@ SEP20, SEP10 = bytes([0xE2, 0x20]), bytes([0xE2, 0x10])
 
 
 def multi(name: str, description: str, blocks: list[MemBlock], checks: dict[int, int],
-          budget: int = 300) -> list[TestCase]:
-    """One TestCase per checked byte, so 16-bit results can be verified byte by byte."""
-    return [
+          budget: int = 300, banks: int = 1) -> list[TestCase]:
+    """One TestCase per checked byte, so 16-bit results can be verified byte by byte.
+
+    `banks` is how many 64 KiB banks the program may touch; the bench fails any access beyond.
+    """
+    cases = [
         TestCase(name=f"{name}_{addr:04x}", description=description, blocks=blocks,
                  check_addr=addr, check_val=val, cycle_budget=budget)
         for addr, val in checks.items()
     ]
+    for t in cases:
+        BANKS[t.name] = banks
+    return cases
 
 
 def native(name: str, description: str, body: bytes, checks: dict[int, int],
-           extra: list[MemBlock] | None = None) -> list[TestCase]:
-    return multi(name, description, prog(NAT, body) + (extra or []), checks)
+           extra: list[MemBlock] | None = None, banks: int = 1) -> list[TestCase]:
+    return multi(name, description, prog(NAT, body) + (extra or []), checks, banks=banks)
 
 
 NATIVE: list[TestCase] = [
@@ -335,3 +344,93 @@ NATIVE: list[TestCase] = [
 ]
 
 TESTS += NATIVE
+
+# ---------------------------------------------------------------------------
+# Gate 5: 65816 addressing modes, relocatable direct page, BRL, long jumps
+# ---------------------------------------------------------------------------
+# Emulation mode: the 65816 addressing modes work with E=1 too.
+PTR_023000 = bytes([0xA9, 0x00, 0x85, 0xE0, 0xA9, 0x30, 0x85, 0xE1, 0xA9, 0x02, 0x85, 0xE2])
+STA_F0 = bytes([0x8D, 0xF0, 0x00])
+
+
+def emu(name: str, description: str, body: bytes, checks: dict[int, int],
+        extra: list[MemBlock] | None = None, banks: int = 1) -> list[TestCase]:
+    return multi(name, description, prog(body) + (extra or []), checks, banks=banks)
+
+
+LONG: list[TestCase] = [
+    *emu("long_lda", "LDA long reads from another bank",
+         bytes([0xAF, 0x45, 0x23, 0x01]) + STA_F0, {0xF0: 0x7B},
+         extra=[MemBlock(0x012345, bytes([0x7B]))], banks=2),
+    *emu("long_x_lda", "LDA long,X",
+         bytes([0xA2, 0x02, 0xBF, 0x45, 0x23, 0x01]) + STA_F0, {0xF0: 0x6C},
+         extra=[MemBlock(0x012347, bytes([0x6C]))], banks=2),
+    *emu("long_sta", "STA long writes to another bank",
+         bytes([0xA9, 0x5A, 0x8F, 0x00, 0x20, 0x02]), {0x022000: 0x5A}, banks=3),
+    *native("long_x_bank_carry", "LDA long,X carries into the bank byte",
+            REP10 + bytes([0xA2, 0x00, 0x01, 0xBF, 0x00, 0xFF, 0x01]) + STA_F0, {0xF0: 0x3E},
+            extra=[MemBlock(0x020000, bytes([0x3E]))], banks=3),
+    *native("long_16bit_bank_cross", "A 16-bit long datum continues into the next bank",
+            REP20 + bytes([0xAF, 0xFF, 0xFF, 0x01]) + STA_F0, {0xF0: 0x34, 0xF1: 0x12},
+            extra=[MemBlock(0x01FFFF, bytes([0x34])), MemBlock(0x020000, bytes([0x12]))], banks=3),
+    *emu("dpl_lda", "LDA [dp] through a 24-bit pointer",
+         PTR_023000 + bytes([0xA7, 0xE0]) + STA_F0, {0xF0: 0x4B},
+         extra=[MemBlock(0x023000, bytes([0x4B]))], banks=3),
+    *emu("dpl_y_lda", "LDA [dp],Y",
+         PTR_023000 + bytes([0xA0, 0x03, 0xB7, 0xE0]) + STA_F0, {0xF0: 0x9A},
+         extra=[MemBlock(0x023003, bytes([0x9A]))], banks=3),
+    *emu("dpl_sta", "STA [dp]",
+         PTR_023000 + bytes([0xA9, 0x77, 0x87, 0xE0]), {0x023000: 0x77}, banks=3),
+    *emu("dpl_ptr_page_wrap_emu", "[dp] pointer bytes wrap within the page in emulation mode",
+         bytes([0xA9, 0x00, 0x85, 0xFE, 0xA9, 0x30, 0x85, 0xFF, 0xA9, 0x02, 0x85, 0x00,
+                0xA7, 0xFE]) + STA_F0, {0xF0: 0x21},
+         extra=[MemBlock(0x023000, bytes([0x21]))], banks=3),
+    *native("dpl_ptr_native_no_wrap", "[dp] pointer bytes continue past the page in native mode",
+            bytes([0xA9, 0x00, 0x85, 0xFE, 0xA9, 0x30, 0x85, 0xFF, 0xA9, 0x02, 0x8D, 0x00, 0x01,
+                   0xA7, 0xFE]) + STA_F0, {0xF0: 0x21},
+            extra=[MemBlock(0x023000, bytes([0x21]))], banks=3),
+    *emu("sr_lda", "LDA sr,S",
+         bytes([0xA9, 0xAB, 0x48, 0xA9, 0x00, 0xA3, 0x01]) + STA_F0, {0xF0: 0xAB}),
+    *emu("sr_sta", "STA sr,S",
+         bytes([0xA9, 0x11, 0x48, 0xA9, 0x33, 0x83, 0x01, 0x68]) + STA_F0, {0xF0: 0x33}),
+    *emu("sr_indirect_y", "LDA (sr,S),Y",
+         bytes([0xA9, 0x30, 0x48, 0xA9, 0x00, 0x48, 0xA0, 0x02, 0xB3, 0x01]) + STA_F0, {0xF0: 0x6E},
+         extra=[MemBlock(0x3002, bytes([0x6E]))]),
+    *native("sr_16bit", "LDA sr,S with a 16-bit accumulator",
+            REP30 + bytes([0xA9, 0x34, 0x12, 0x48, 0xA9, 0x00, 0x00, 0xA3, 0x01]) + STA_F0,
+            {0xF0: 0x34, 0xF1: 0x12}),
+    *emu("jml_long", "JML long changes the program bank",
+         bytes([0x5C, 0x00, 0x01, 0x02]), {0xF0: 0x44},
+         extra=[MemBlock(0x020100, bytes([0xA9, 0x44]) + STA_F0)], banks=3),
+    *emu("jsl_rtl", "JSL pushes the bank and RTL restores it",
+         bytes([0xA9, 0x10, 0x22, 0x00, 0x02, 0x02]) + STA_F0, {0xF0: 0x55},
+         extra=[MemBlock(0x020200, bytes([0xA9, 0x55, 0x6B]))], banks=3),
+    *emu("jml_indirect_long", "JML [abs] loads a 24-bit target from bank 0",
+         bytes([0xDC, 0x34, 0x12]), {0xF0: 0x66},
+         extra=[MemBlock(0x1234, bytes([0x00, 0x03, 0x02])),
+                MemBlock(0x020300, bytes([0xA9, 0x66]) + STA_F0)], banks=3),
+    *emu("brl_forward", "BRL skips forward",
+         bytes([0xA9, 0x11, 0x82, 0x03, 0x00, 0xA9, 0x22, 0xEA]) + STA_F0, {0xF0: 0x11}),
+    *emu("brl_backward", "BRL with a negative 16-bit offset",
+         bytes([0x82, 0x05, 0x00, 0xA9, 0x77]) + STA_F0 + bytes([0x82, 0xF8, 0xFF]), {0xF0: 0x77}),
+    *native("tcd_tdc", "TCD/TDC move 16 bits",
+            REP20 + bytes([0xA9, 0x34, 0x12, 0x5B, 0xA9, 0x00, 0x00, 0x7B]) + STA_F0,
+            {0xF0: 0x34, 0xF1: 0x12}),
+    *native("reloc_dp_write", "Direct-page writes follow D",
+            REP20 + bytes([0xA9, 0x00, 0x02, 0x5B]) + SEP20 + bytes([0xA9, 0x5A, 0x85, 0x10]),
+            {0x0210: 0x5A}),
+    *native("reloc_dp_read", "Direct-page reads follow D",
+            REP20 + bytes([0xA9, 0x00, 0x02, 0x5B]) + SEP20
+            + bytes([0xA9, 0x5A, 0x85, 0x10, 0xA9, 0x00, 0xA5, 0x10]) + STA_F0, {0xF0: 0x5A}),
+    *native("reloc_dp_emu_no_wrap", "D with a non-zero low byte disables page wrap in emulation mode",
+            REP20 + bytes([0xA9, 0x80, 0x02, 0x5B, 0x38, 0xFB, 0xA9, 0x6D, 0x85, 0xFF]),
+            {0x037F: 0x6D}),
+    *native("reloc_dp_indexed", "dp,X adds D and X without wrapping in native mode",
+            REP20 + bytes([0xA9, 0x00, 0x01, 0x5B]) + SEP20 + bytes([0xA2, 0x0F, 0xB5, 0xF8]) + STA_F0,
+            {0xF0: 0x9D}, extra=[MemBlock(0x0207, bytes([0x9D]))]),
+    *native("phd_pld", "PHD/PLD move D through the stack",
+            REP20 + bytes([0xA9, 0x34, 0x12, 0x5B, 0x0B, 0xA9, 0x00, 0x00, 0x5B, 0x2B, 0x7B]) + STA_F0,
+            {0xF0: 0x34, 0xF1: 0x12}),
+]
+
+TESTS += LONG

@@ -17,6 +17,7 @@ trap at $3469.
 from __future__ import annotations
 
 import argparse
+import os
 import subprocess
 import sys
 import tempfile
@@ -24,7 +25,7 @@ from pathlib import Path
 
 SW_DIR = Path(__file__).resolve().parent
 TB_NAME = "ricoh_5a22_regression_tb"
-OUT_DIR = Path("/tmp") / f"ricoh_5a22_{TB_NAME}"
+OUT_DIR = Path(os.environ.get("RICOH_5A22_OUT", f"/tmp/ricoh_5a22_{TB_NAME}"))
 SIM_BIN = OUT_DIR / "obj_dir" / "sim"
 
 

@@ -6,15 +6,17 @@
 //  Module:      ricoh_5a22_regression_tb
 //  Description:
 //      Instruction-level regression bench for the 5A22 core. Loads a sparse hex
-//      ROM into a flat 64 KiB bank-0 memory, runs for a cycle budget, then checks
-//      one memory byte. Also fails the run if any program/data access leaves
-//      bank 0 (emulation mode never leaves it). Driven by sw/run_regression.py.
+//      ROM into eight banks of flat memory, runs for a cycle budget, then checks
+//      one memory byte. Fails the run if any program/data access reaches a bank at
+//      or above +BANKS (default 1: emulation-mode programs never leave bank 0).
+//      Driven by sw/run_regression.py.
 //
 //      Plusargs:
 //        +ROM_HEX=<path>    Sparse hex ROM image (required)
-//        +CHECK_ADDR=<hex>  Address to inspect after the run (required)
+//        +CHECK_ADDR=<hex>  24-bit address to inspect after the run (required)
 //        +CHECK_VAL=<hex>   Expected byte at CHECK_ADDR (required)
 //        +CYCLES=<n>        Cycle budget before the check (default 200)
+//        +BANKS=<n>         Banks the program may touch, 1-8 (default 1)
 //        +TEST_NAME=<str>   Label for the result line
 //        +DUMP              Write a VCD
 //        +TRACE             Print one line per bus cycle
@@ -32,6 +34,7 @@ module ricoh_5a22_regression_tb;
     // The 6502 suite budgets are per 6502 cycle; this core takes more bus cycles
     // per instruction than the NMOS part (see Gate 7 for cycle-exact timing).
     localparam int CYCLE_SCALE = 4;
+    localparam int MEM_BANKS   = 8;
 
     logic        clk;
     logic        rst_n;
@@ -40,11 +43,12 @@ module ricoh_5a22_regression_tb;
     logic [23:0] adr_o;
     logic        rwb, vda, vpa, vpb, mlb, mx, e;
 
-    logic [7:0]  mem [0:65535];
+    logic [7:0]  mem [0:MEM_BANKS*65536-1];
     int          cycle_count;
     int          max_cycles;
     int          check_addr;
     int          check_val;
+    int          banks;
     int          bank_violations;
     string       rom_hex;
     string       test_name;
@@ -63,11 +67,11 @@ module ricoh_5a22_regression_tb;
         .o_vda(vda), .o_vpa(vpa), .o_vp_n(vpb), .o_ml_n(mlb), .o_mx(mx), .o_e(e)
     );
 
-    assign dat_i = mem[adr_o[15:0]];
+    assign dat_i = mem[adr_o[18:0]];
 
     always @(posedge clk) begin
-        if (!rwb) mem[adr_o[15:0]] <= dat_o;
-        if (rst_n && (vda || vpa) && adr_o[23:16] != 8'h00) bank_violations <= bank_violations + 1;
+        if (!rwb) mem[adr_o[18:0]] <= dat_o;
+        if (rst_n && (vda || vpa) && int'(adr_o[23:16]) >= banks) bank_violations <= bank_violations + 1;
         if (trace && rst_n)
             $display("TRACE st=%0d adr=%06h %s dat_i=%02h dat_o=%02h pc=%04h c=%04h x=%04h y=%04h s=%04h p=%02h",
                      dut.u_core.r_state, adr_o, rwb ? "R" : "W", dat_i, dat_o, dut.u_core.reg_pc,
@@ -101,9 +105,10 @@ module ricoh_5a22_regression_tb;
         if (!$value$plusargs("CHECK_ADDR=%h", check_addr)) check_addr = 0;
         if (!$value$plusargs("CHECK_VAL=%h", check_val)) check_val = 0;
         if (!$value$plusargs("CYCLES=%d", max_cycles)) max_cycles = 200;
+        if (!$value$plusargs("BANKS=%d", banks)) banks = 1;
         if (!$value$plusargs("TEST_NAME=%s", test_name)) test_name = "unnamed";
 
-        for (int i = 0; i < 65536; i++) mem[i] = 8'hEA;   // Untouched memory reads as NOP
+        for (int i = 0; i < MEM_BANKS * 65536; i++) mem[i] = 8'hEA;   // Untouched memory reads as NOP
         trace = $test$plusargs("TRACE");
         $readmemh(rom_hex, mem);
         if ($test$plusargs("DUMP")) begin
@@ -125,7 +130,7 @@ module ricoh_5a22_regression_tb;
         #1;
 
         if (bank_violations != 0)
-            $display("[FAIL] %s: %0d accesses left bank 0", test_name, bank_violations);
+            $display("[FAIL] %s: %0d accesses reached bank %0d or above", test_name, bank_violations, banks);
         else if (use_pass_pc) begin
             if (trapped && trap_pc == pass_pc)
                 $display("[PASS] %s (trap at %04h after %0d cycles)", test_name, trap_pc, cycle_count);
@@ -135,11 +140,11 @@ module ricoh_5a22_regression_tb;
                 $display("[FAIL] %s: no trap within %0d cycles (pc=%04h)", test_name, cycle_count,
                          dut.u_core.reg_pc);
         end
-        else if (mem[check_addr[15:0]] === check_val[7:0])
+        else if (mem[check_addr[18:0]] === check_val[7:0])
             $display("[PASS] %s", test_name);
         else
-            $display("[FAIL] %s: mem[%04h]=%02h expected %02h", test_name,
-                     check_addr[15:0], mem[check_addr[15:0]], check_val[7:0]);
+            $display("[FAIL] %s: mem[%06h]=%02h expected %02h", test_name,
+                     check_addr[23:0], mem[check_addr[18:0]], check_val[7:0]);
         $finish;
     end
 
