@@ -86,11 +86,7 @@ resolution in the affected README revision history or the repository changelog.
 | `HW-013` | Hardware | HDMI | Replace pseudo-serial output with a vendor/technology-specific 10:1 serializer. | [Unit README](iadtm_ip/units/display/hdmi/README.md) |
 | `FEAT-033` | Feature | DVI | Add a PLL/DCM/MMCM to generate clk_5x (left to board integration today), and integrate dvi_tx into a board's fpga_top.sv (e.g. ml505's Gate 7). No HDCP or data-island (audio/InfoFrame) support - DVI-D video only. | [Unit README](iadtm_ip/units/display/dvi/README.md) |
 | `HW-014` | Hardware | Asynchronous FIFO | Add a vendor place-and-route timing result beyond the current netlist-level baseline. | [Unit README](iadtm_ip/units/fifo/fifo_asynchronous/README.md) |
-| `FEAT-018` | Feature | BRAM-to-FIFO | Add a configurable transfer start address. | [Unit README](iadtm_ip/units/memory/bram_to_fifo/README.md) |
-| `FEAT-019` | Feature | BRAM-to-FIFO | Replace the compile-time transfer length with a run-time length register. | [Unit README](iadtm_ip/units/memory/bram_to_fifo/README.md) |
 | `VER-015` | Verification | Wishbone | Add Wishbone B4 protocol-checker assertions to the shared interface. | [Unit README](iadtm_ip/units/wishbone/README.md) |
-| `FEAT-021` | Feature | Wishbone generic master | Add a transaction FIFO and multi-outstanding pipelined mode. | [Unit README](iadtm_ip/units/wishbone/wishbone_generic_master/README.md) |
-| `FEAT-022` | Feature | Wishbone generic master | Add a bounded `MAX_RETRIES` policy. | [Unit README](iadtm_ip/units/wishbone/wishbone_generic_master/README.md) |
 
 ## P3 — Optional and Long-Term Work
 

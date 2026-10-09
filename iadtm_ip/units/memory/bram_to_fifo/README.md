@@ -5,10 +5,10 @@
 > **Repository tracker:** Task status, category, and priority are maintained in the
 > [central issue index](../../../../ISSUES.md).
 
-Reads all **N** entries from a synchronous BRAM (1-cycle read latency)
-and writes them sequentially into a FIFO. The transfer is initiated by
-holding `arm` high and runs autonomously until all N words have been
-written. The BRAM and FIFO are *external* to this module — `bram_to_fifo`
+Reads a run-time number of entries (`length`) from a synchronous BRAM (1-cycle
+read latency), starting at a run-time `start_addr`, and writes them sequentially
+into a FIFO. The transfer is initiated by holding `arm` high and runs autonomously
+until all words have been written. The BRAM and FIFO are *external* to this module — `bram_to_fifo`
 is the FSM glue that drives `bram_ena` / `bram_addr` on one side and
 `fifo_wena` / `fifo_wdat` on the other, with `fifo_full` backpressure
 absorbed by stalling the BRAM read pipeline without dropping data.
@@ -50,11 +50,16 @@ has no memory-mapped registers and no `rdl/*.rdl` source.
 write port (`fifo_wena` / `fifo_wdat` gated by `fifo_full`). The FSM
 issues a PREFETCH read to fill the 1-cycle BRAM read pipeline, then
 streams at line rate — issuing the next address while consuming the
-previous data — until all `N` words have been written. When the FIFO
+previous data — until all `length` words have been written. When the FIFO
 backpressures (`fifo_full`), `bram_ena` deasserts so the BRAM holds its
 last `bram_rdata` value; when `fifo_full` clears, the held word is
 written and streaming resumes with zero loss. Total transfer takes
-**N + 2** cycles (1 PREFETCH + N STREAM/LAST_WRITE + 1 DONE).
+**length + 2** cycles (1 PREFETCH + length STREAM/LAST_WRITE + 1 DONE).
+
+`start_addr` and `length` are sampled on the clock edge that leaves `IDLE`
+(the first edge with `arm` high and `length != 0`), so they may change once
+the transfer is under way. A `length` of 0 never starts a transfer. Addresses
+wrap at the top of the `A`-bit address space.
 
 ```
                 XILINX BRAM                      bram_to_fifo                  FIFO
@@ -91,7 +96,7 @@ written and streaming resumes with zero loss. Total transfer takes
 | `D`       | `int` | 32      | Data bus width in bits             |
 | `A`       | `int` | 32      | Address bus width in bits          |
 | `B`       | `int` | 4       | Byte-enable bus width in bits      |
-| `N`       | `int` | 4096    | Number of BRAM entries to transfer |
+| `LW`      | `int` | 16      | Width of `length` in bits; the longest transfer is `2**LW - 1` words |
 
 ---
 
@@ -112,6 +117,10 @@ See [`iadtm_ip/doc/CODING_STANDARDS.md`](../../../doc/CODING_STANDARDS.md).
 | Port  | Dir | Width | Description |
 |-------|-----|-------|-------------|
 | `arm` | in  | 1     | Start / continue transfer (level-sensitive). Must be held high for the duration of the transfer; deasserting aborts the operation and returns the FSM to `IDLE`. |
+| `start_addr` | in | A | First BRAM word to read. Sampled when the transfer starts. |
+| `length` | in | LW | Number of words to transfer. Sampled when the transfer starts; `0` never starts a transfer. |
+| `busy` | out | 1 | High from `PREFETCH` through `LAST_WRITE`. |
+| `done` | out | 1 | One-cycle pulse when the last word is written. |
 
 ### 4.3 BRAM Interface
 
@@ -140,12 +149,13 @@ See [`iadtm_ip/doc/CODING_STANDARDS.md`](../../../doc/CODING_STANDARDS.md).
 ```mermaid
 stateDiagram-v2
     [*] --> IDLE
-    IDLE --> PREFETCH : arm
-    PREFETCH --> STREAM : arm held
+    IDLE --> PREFETCH : arm & length != 0
+    PREFETCH --> STREAM : arm held & length > 1
+    PREFETCH --> LAST_WRITE : arm held & length == 1
     PREFETCH --> IDLE : ~arm
-    STREAM --> STREAM : ~fifo_full & addr < N-1
+    STREAM --> STREAM : ~fifo_full & reads left
     STREAM --> STREAM : fifo_full (stall)
-    STREAM --> LAST_WRITE : ~fifo_full & addr == N-1
+    STREAM --> LAST_WRITE : ~fifo_full & last read issued
     STREAM --> IDLE : ~arm
     LAST_WRITE --> DONE : ~fifo_full (final word written)
     LAST_WRITE --> LAST_WRITE : fifo_full (stall)
@@ -156,8 +166,8 @@ stateDiagram-v2
 
 | State        | Purpose                                                                                                                                 |
 |--------------|-----------------------------------------------------------------------------------------------------------------------------------------|
-| `IDLE`       | All outputs deasserted. Waits for `arm` to go high.                                                                                     |
-| `PREFETCH`   | Issues the first BRAM read (`bram_ena=1`, `bram_addr=0`). No FIFO write — `bram_rdata` is stale. Fills the read pipeline.               |
+| `IDLE`       | All outputs deasserted. Waits for `arm` to go high with a non-zero `length`; `start_addr` and `length` are loaded each clock here.        |
+| `PREFETCH`   | Issues the first BRAM read (`bram_ena=1`, `bram_addr=start_addr`). No FIFO write — `bram_rdata` is stale. Fills the read pipeline. A one-word transfer goes straight to `LAST_WRITE`. |
 | `STREAM`     | Steady-state. `bram_rdata` now holds valid data from the previous cycle's read — write it to FIFO and issue the next read simultaneously.|
 | `LAST_WRITE` | The final BRAM read result is on `bram_rdata`. Write it to the FIFO. No new BRAM reads are issued.                                      |
 | `DONE`       | Transfer complete. Returns unconditionally to `IDLE`.                                                                                   |
@@ -184,21 +194,22 @@ sequenceDiagram
     FSM->>FIFO: wena=1, wdat=data[1]
     FSM->>BRAM: ena=1, addr=2
     Note over FSM: ... continues ...
-    Note over FSM: STREAM (addr == N-1)
-    BRAM-->>FSM: rdata = data[N-2]
-    FSM->>FIFO: wena=1, wdat=data[N-2]
-    FSM->>BRAM: ena=1, addr=N-1
+    Note over FSM: STREAM (last read)
+    BRAM-->>FSM: rdata = data[L-2]
+    FSM->>FIFO: wena=1, wdat=data[L-2]
+    FSM->>BRAM: ena=1, addr=start+L-1
     Note over FSM: LAST_WRITE
-    BRAM-->>FSM: rdata = data[N-1]
-    FSM->>FIFO: wena=1, wdat=data[N-1]
+    BRAM-->>FSM: rdata = data[L-1]
+    FSM->>FIFO: wena=1, wdat=data[L-1]
     Note over FSM: DONE → IDLE
 ```
 
 **Throughput:** After the 1-cycle PREFETCH latency, data is transferred
-at 1 word/cycle (line rate). Total transfer takes **N + 2** clock cycles
-(1 PREFETCH + N STREAM/LAST_WRITE + 1 DONE).
+at 1 word/cycle (line rate). Total transfer takes **length + 2** clock cycles
+(1 PREFETCH + length STREAM/LAST_WRITE + 1 DONE); `busy` is high for
+**length + 1** of them. The diagrams above use `start_addr = 0`, `length = L`.
 
-Cycle-accurate trace, N=4, no backpressure:
+Cycle-accurate trace, `length = 4`, no backpressure:
 
 | Cycle | `state_r`  | `bram_ena` | `bram_addr` | `bram_rdata` | `fifo_wena` | `fifo_wdat` | `addr_r` (next) |
 |-------|------------|------------|-------------|--------------|-------------|-------------|------------------|
@@ -256,8 +267,8 @@ zero data loss.
 `rst_n` is an active-low asynchronous reset. On `rst_n = 0` the FSM
 returns to `IDLE`, all outputs are deasserted (`bram_ena = 0`,
 `bram_wena = 0`, `fifo_wena = 0`), and the address counter is cleared.
-Once `rst_n` deasserts and `arm` goes high, the next transfer starts
-from BRAM address `0`.
+Once `rst_n` deasserts and `arm` goes high with a non-zero `length`, the next
+transfer starts from BRAM address `start_addr`.
 
 ---
 
@@ -267,17 +278,32 @@ from BRAM address `0`.
 
 | File | Status | Description |
 |------|--------|-------------|
-| `hvl/bram_to_fifo_tb.sv` | **Complete** | Directed testbench with model BRAM + model FIFO; covers golden-path and backpressure |
+| `hvl/bram_to_fifo_tb.sv` | **Complete** | Self-checking testbench with model BRAM + model FIFO (1415 checks); covers golden path, backpressure, abort, status outputs and the run-time start address and length |
 
 ### 7.2 Test Cases
 
 | Test  | Scenario                                                                                          |
 |-------|---------------------------------------------------------------------------------------------------|
-| T1    | Golden path: `N = 4` BRAM, no backpressure — verify the cycle-accurate trace from §6.2 word-for-word |
-| T2    | `arm` deasserted mid-stream — FSM aborts to `IDLE` cleanly                                         |
-| T3    | `fifo_full` asserts in STREAM — held word is written when backpressure clears, no data lost        |
-| T4    | `fifo_full` asserts in LAST_WRITE — final word still delivered after stall                         |
-| T5    | Back-to-back transfers: `arm` re-asserted right after `DONE` — second transfer starts cleanly      |
+| 1     | Golden path: `length = 16`, no backpressure — order and data checked word-for-word                  |
+| 2     | `fifo_full` asserts mid-transfer — held word is written when backpressure clears, no data lost      |
+| 3     | `arm` deasserted mid-stream — FSM aborts to `IDLE`; a re-armed transfer is complete                |
+| 4     | `bram_wdata` and `bram_wena` stay zero                                                             |
+| 5     | Back-to-back transfers with different data                                                          |
+| 6     | `fifo_full` pulsed after every word (worst-case stalling)                                           |
+| 7     | `busy` high throughout, `done` pulses exactly once                                                  |
+| 8     | Non-zero `start_addr`                                                                               |
+| 9     | Length sweep 1–256 words with varied start: data, one BRAM read per word, `busy` for `length + 1` cycles |
+| 10    | `length = 0` never starts (no `busy`, `done`, reads or writes); raising `length` with `arm` held starts it |
+| 11    | `start_addr` / `length` changed after the transfer began are ignored                                |
+| 12    | Address wrap at the top of the address space, including a 256-word transfer from address 100       |
+| 13    | Random `fifo_full` backpressure with odd start (21) and length (19)                                 |
+| 14    | Abort mid-transfer, then re-arm with a different start and length                                   |
+| 15    | Back-to-back transfers with different start and length                                              |
+
+The bench had never compiled under Icarus before this revision (`break` statements and a
+three-argument `$timeformat`); both are fixed. Eight RTL mutants (last-word handling, zero
+length, length off by one, ignored start address, early termination, stall advancing the address,
+last-read count, address wrap) are all caught.
 
 ### 7.3 How to Run
 
@@ -313,13 +339,6 @@ deliverables are saved under that run's `final/` directory.
 
 No known functional issues. Optional enhancements parked for later:
 
-- **Configurable start address.** Today the FSM always reads from
-      BRAM address `0` to `N-1`. A `START_ADDR` parameter (or an input
-      port for runtime control) would let the integrator stream
-      arbitrary windows of a larger BRAM.
-- **Streaming length register.** Replace the compile-time `N`
-      parameter with a runtime input so a single instance can serve
-      transfers of varying length.
 - **Byte-enable passthrough.** `bram_wena` is held at zero today
       (the bridge is read-only). If a future use case wants to write
       into the BRAM from the FIFO side, this is the port to wire up.
@@ -333,3 +352,4 @@ No known functional issues. Optional enhancements parked for later:
 | 2026-02-25 | GitHub Copilot | Initial cleanup pass on a draft FSM bridge: 6 bugs cleared. | • Wrong data source on the FIFO write port<br>• Incorrect pipeline latency<br>• Backpressure data loss on `fifo_full`<br>• Latch inferred in the state register<br>• Undriven `bram_wdata` port<br>• Width mismatch on the address counter |
 | 2026-05-18 | Kyle Gilsdorf  | README restructured to README_STANDARD §1–§11 form and synthesis behavior documented. | • Non-conforming doc layout<br>• Missing synthesis documentation |
 | 2026-08-05 | GitHub Copilot | Synthesis documentation updated to describe the current LibreLane flow and outputs. | • Obsolete synthesis-flow instructions |
+| 2026-10-09 | Kyle Gilsdorf  | Added run-time `start_addr` and `length` inputs (the `N` parameter is replaced by `LW`); a one-word transfer no longer reads past the end. Bench repaired for Icarus and extended to 15 tests. | • FEAT-018: configurable transfer start address<br>• FEAT-019: run-time transfer length |

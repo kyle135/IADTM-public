@@ -150,7 +150,7 @@ The per-unit catalog (status, testbench, tests, description) now lives in the IP
 
 1. ~~**Implement `wishbone/wishbone_generic_master` RTL body**~~ — ✅ done in Rev 0.21. Wishbone B4 pipelined master with AXI4-Lite slave request interface; 4-state FSM, auto-retry on `rty_i`, `err_i` → SLVERR. TB exercises 8 directed scenarios with a programmable WB slave model.
 2. **CPU exception infrastructure** — Status/Cause/EPC architectural semantics, exception vector dispatch, ERET; unblocks TLB-miss handling, SYSCALL/BREAK, and timer interrupts (see `cpu/mips32_1/README.md` Known Issues).
-3. **Multi-outstanding mode for `wishbone_generic_master`** — current implementation is single-outstanding; pipelined throughput is limited. Add a small transaction-ID FIFO between REQ and RSP states so STB can launch while WAIT is pending.
+3. ~~**Multi-outstanding mode for `wishbone_generic_master`**~~ — ✅ done in Rev 0.31. A request FIFO (`REQ_DEPTH`) and up to `MAX_OUTSTANDING` requests in flight, with an optional `MAX_RETRIES` bound on `rty_i` retries.
 
 ---
 
