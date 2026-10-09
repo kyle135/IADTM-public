@@ -13,8 +13,6 @@ AXIS_TO_AXIM_DMA_HVL_DIRECTORY    := $(abspath $(IADTM_IP_DIRECTORY)/units/axis/
 # the bare HDL otherwise so we don't drag in their UVM-skeleton testbenches
 # or stub HVL files that don't compile standalone — see fifo_asynchronous).
 include $(abspath $(IADTM_IP_DIRECTORY)/units/axis/axis_to_fifo/inc/axis_to_fifo_filelist.mk)
-include $(abspath $(IADTM_IP_DIRECTORY)/units/fifo/fifo_to_axim/inc/fifo_to_axim_filelist.mk)
-include $(abspath $(IADTM_IP_DIRECTORY)/units/axim/axim_bram/inc/axim_bram_filelist.mk)
 
 # fifo_asynchronous + its raw deps — inlined.
 AXIS_TO_AXIM_DMA_DEPS_DIR := $(abspath $(IADTM_IP_DIRECTORY)/units)
@@ -33,6 +31,7 @@ export ALL_VERILOG_INCLUDE   += $(AXIS_TO_AXIM_DMA_HDL_INCLUDE)
 #----------------------------------------------------------------------------------------
 # Specify Verilog Files
 export ALL_VERILOG_HDL_FILES += \
+	$(AXIS_TO_AXIM_DMA_HDL_DIRECTORY)/axis_dma_write_engine.sv \
 	$(AXIS_TO_AXIM_DMA_HDL_DIRECTORY)/axis_to_axim_dma.sv
 
 export ALL_VERILOG_HVL_FILES += \

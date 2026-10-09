@@ -45,11 +45,11 @@ clean:
 	-rm -rf xsim.dir
 
 # Simulate
-# iverilog_all: .iverilog.simulate.timestamp
+iverilog_all: .iverilog.simulate.timestamp
 xilinx_all: .xilinx.simulate.timestamp
 questa_all: .questa.simulate.timestamp
 
 # # Synthesize
 # synthesize_design: clean_global
 
-.PHONY: clean xilinx_all
+.PHONY: clean iverilog_all xilinx_all questa_all
