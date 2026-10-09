@@ -16,9 +16,6 @@ The SDRAM boot monitor (small BIOS/OS layer) is now managed as source code in th
   - Host helper for UART monitor commands (`R`, `W`, `J`, `L`).
 - `out/`
   - Generated outputs (`boot_rom_ahb.sv`, stage word dump files).
-- `nes_tools/`
-  - `nes_nrom_to_svh.py` converter for mapper-0 iNES ROMs.
-  - Generates PRG include data for RTL and a ROM manifest file.
 
 ## Regeneration
 

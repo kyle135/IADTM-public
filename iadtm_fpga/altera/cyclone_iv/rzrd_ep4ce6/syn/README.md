@@ -59,24 +59,11 @@ introduced by these NES scaffold modules.
 
 ## ROM Manifest
 
-NES mapper-0 ROM conversion emits a build manifest at:
-
-- `sw/out/nes_rom_manifest.txt`
-
-Generate it with:
-
-```bash
-make nes_rom NES_ROM=/absolute/path/to/rom.nes
-```
-
-For end-to-end ROM validation and compile checks:
-
-```bash
-make nes_ci NES_ROM=/absolute/path/to/rom.nes
-```
-
-The manifest records mapper/bank metadata, PRG SHA-256, and vector addresses
-used by the embedded PRG image.
+The local `nes_rom` and `nes_ci` Makefile targets and the
+`sw/nes_tools/nes_nrom_to_svh.py` converter they called were removed (the
+converter is not present in this tree). ROM conversion and manifest
+generation now live in the
+[shared NES target](../../../../xilinx/cmod_a7_xc7a35t/nes/README.md).
 
 Current visual phase-1 path uses `hdl/nes_vga_bg_test.sv` (wired in
 `nes_fpga_top.sv`) to generate a deterministic VGA background pattern while PPU
@@ -88,15 +75,8 @@ Known-good baseline run is documented in:
 
 ## Frozen Legal Baseline
 
-This repository now includes a self-authored public-domain mapper-0 smoke ROM:
+This repository includes a self-authored public-domain mapper-0 smoke ROM:
 
 - `syn/public_domain_smoke.nes`
 
-To regenerate the embedded PRG include and manifest from that ROM:
-
-```bash
-make nes_ci NES_ROM=syn/public_domain_smoke.nes
-```
-
-This keeps the committed NES baseline redistributable while preserving a
-repeatable Quartus map/fit/asm/sta validation path.
+It is kept as a redistributable input for the shared NES ROM flow.

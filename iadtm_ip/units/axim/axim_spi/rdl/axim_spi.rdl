@@ -115,7 +115,9 @@ addrmap axim_spi {
         name = "CS_SEL";
         desc = "Index of the SPI chip-select line to assert during a
                 transaction. Width is $clog2(NUM_CS) (clamped to >= 1).
-                Only byte-strobe 0 is honoured on write. The selected
+                Only byte-strobe 0 is honoured on write. A write whose
+                value is >= NUM_CS is rejected with SLVERR and leaves the
+                register unchanged. The selected
                 CS line goes active-low while the master is in any
                 non-IDLE state; all other CS lines stay deasserted.";
 

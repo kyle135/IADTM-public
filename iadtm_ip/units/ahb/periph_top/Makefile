@@ -44,8 +44,9 @@ clean:
 	-rm -rf xsim.dir
 	-rm -f *.so
 
+iverilog_all: .iverilog.simulate.timestamp
 xilinx_all: .xilinx.simulate.timestamp
 questa_all: .questa.simulate.timestamp
 
 
-.PHONY: clean xilinx_all synthesize_design
+.PHONY: clean iverilog_all xilinx_all questa_all synthesize_design

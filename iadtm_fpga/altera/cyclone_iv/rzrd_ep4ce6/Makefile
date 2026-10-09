@@ -53,15 +53,10 @@ CABLE       ?= USB-Blaster [5-2]
 SOF_FILE    := $(PROJECT_DIR)/output_files/$(PROJECT).sof
 
 PROJECT_FILE := $(PROJECT_DIR)/$(PROJECT).qpf
-NES_ROM ?=
-NES_ROM_GEN := sw/nes_tools/nes_nrom_to_svh.py
-NES_ROM_OUT := hdl/nes_prg_rom_data.svh
-NES_ROM_MANIFEST := sw/out/nes_rom_manifest.txt
 
 .PHONY: all build synth fit asm sta bit program sim quartus_sim clean help \
 	quartus_all quartus_smoke \
-	verilator_lint verilator_compile verilator_sim verilator_vcd verilator_all verilator_smoke \
-	nes_rom nes_ci
+	verilator_lint verilator_compile verilator_sim verilator_vcd verilator_all verilator_smoke
 
 all: quartus_all
 
@@ -141,28 +136,6 @@ verilator_all: .verilator.simulate.timestamp
 
 verilator_smoke: verilator_lint verilator_sim
 
-nes_rom:
-	@if [[ -z "$(NES_ROM)" ]]; then \
-		echo "ERROR: set NES_ROM=/path/to/rom.nes"; \
-		exit 2; \
-	fi
-	python3 $(NES_ROM_GEN) "$(NES_ROM)" \
-		--output "$(NES_ROM_OUT)" \
-		--manifest "$(NES_ROM_MANIFEST)"
-
-nes_ci: nes_rom
-	@grep -q '^mapper=0$$' "$(NES_ROM_MANIFEST)" || { echo "ERROR: manifest mapper is not 0"; exit 2; }
-	@grep -q '^reset_vector=0x' "$(NES_ROM_MANIFEST)" || { echo "ERROR: manifest missing reset vector"; exit 2; }
-	$(QUARTUS_MAP) --read_settings_files=on --write_settings_files=off \
-	    $(PROJECT_DIR)/$(PROJECT) -c $(PROJECT)
-	$(QUARTUS_FIT) --read_settings_files=off --write_settings_files=off \
-	    $(PROJECT_DIR)/$(PROJECT) -c $(PROJECT)
-	$(QUARTUS_ASM) --read_settings_files=off --write_settings_files=off \
-	    $(PROJECT_DIR)/$(PROJECT) -c $(PROJECT)
-	$(QUARTUS_STA) $(PROJECT_DIR)/$(PROJECT) -c $(PROJECT)
-	@echo "NES CI summary:"
-	@grep -E '^(source_file|mapper|prg_banks|chr_banks|prg_sha256|nmi_vector|reset_vector|irq_vector)=' "$(NES_ROM_MANIFEST)"
-
 clean:
 	rm -rf $(PROJECT_DIR)/db
 	rm -rf $(PROJECT_DIR)/incremental_db
@@ -190,8 +163,6 @@ help:
 	  '  make verilator_sim    - compile and run Verilator simulation' \
 	  '  make verilator_vcd    - run Verilator simulation and dump VCD (top_tb.vcd)' \
 	  '  make verilator_smoke  - lint then compile+run simulation' \
-	  '  make nes_rom NES_ROM=/path/to/rom.nes - generate hdl/nes_prg_rom_data.svh and sw/out/nes_rom_manifest.txt' \
-	  '  make nes_ci NES_ROM=/path/to/rom.nes - nes_rom + quartus map/fit/asm/sta + manifest checks' \
 	  '  make clean            - remove Quartus and Verilator artifacts' \
 	  '' \
 	  'Variables:' \

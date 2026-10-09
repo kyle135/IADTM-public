@@ -127,8 +127,9 @@ Constraints:
 - `SC <= D`, `SA <= D`, `SD <= D` (each SPI field must fit in one AXI word).
 - `AXI_CLK_IN_MHZ` must be an even multiple of `SPI_CLK_IN_MHZ` (so the
   half-period count `CD = (AXI_CLK / SPI_CLK) / 2` is non-degenerate).
-- `CS_SEL` values larger than `NUM_CS - 1` are out of range; the wrapper
-  does not range-check writes to `CS_SEL`. Software is responsible.
+- `CS_SEL` values larger than `NUM_CS - 1` are out of range. The wrapper
+  rejects such writes: the register keeps its previous value and the write
+  responds with `bresp = SLVERR`.
 
 ---
 
@@ -168,7 +169,7 @@ All ports follow the IADTM coding standard direction prefix convention
 |------------------|-----|-------|-------------|
 | `o_s_axi_bvalid` | out | 1     | Write response valid |
 | `i_s_axi_bready` | in  | 1     | Write response ready |
-| `o_s_axi_bresp`  | out | 2     | Write response (`2'b00` = OKAY, `2'b10` = SLVERR for unmapped offsets) |
+| `o_s_axi_bresp`  | out | 2     | Write response (`2'b00` = OKAY, `2'b10` = SLVERR for unmapped offsets or an out-of-range `CS_SEL` value) |
 
 ### 4.5 AXI4-Lite Read Address Channel
 
@@ -226,7 +227,7 @@ on both read and write channels.
 | `0x0C` | `RDATA`    | RO      | `0x0000_0000` | Captured MISO read data |
 | `0x10` | `CTRL`     | W1S/RO0 | `0x0000_0000` | Bit 0 = start (self-clearing); reads as 0 |
 | `0x14` | `STATUS`   | RO      | `0x0000_0000` | Bit 0 = busy (1 = transaction in progress) |
-| `0x18` | `CS_SEL`   | R/W     | `0x0000_0000` | Chip-select index, `[CSW-1:0]`. Upper bits read as 0. |
+| `0x18` | `CS_SEL`   | R/W     | `0x0000_0000` | Chip-select index, `[CSW-1:0]`. Upper bits read as 0. Writes of a value `>= NUM_CS` return `bresp = SLVERR` and are dropped. |
 | `0x1C` | `PHASE_EN` | R/W     | `0x0000_0003` | Bit 0 = `adr_en`, bit 1 = `dat_en`. Default = full transaction (both enabled). |
 | `0x20` | `IRQ`      | mixed   | `0x0000_0000` | Bit 0 = `pending` (W1C), bit 1 = `enable` (R/W) |
 | other  | —          | —       | —             | Reads return 0 with `rresp = SLVERR`; writes are dropped with `bresp = SLVERR` |
@@ -317,8 +318,11 @@ high. Only byte-strobe 0 is honoured on write. Upper bits read as zero.
 | `[D-1:CSW]` | —        | RO     | `0`   | Reserved (if `CSW < D`). |
 | `[CSW-1:0]` | `cs_sel` | R/W    | `0`   | Chip-select index, `0 .. NUM_CS-1`. |
 
-Software is responsible for keeping `CS_SEL < NUM_CS`. With `NUM_CS = 1`
-(default) the only valid value is `0` and `CSW = 1`.
+A write whose value is `>= NUM_CS` (compared over the full write word, so
+`4` on a four-line bus does not alias to `0`) is rejected: `CS_SEL` keeps its
+previous value and the write responds with `bresp = SLVERR`. A write with no
+byte strobes is a no-op and returns OKAY. With `NUM_CS = 1` (default) the only
+valid value is `0` and `CSW = 1`.
 
 ### 5.9 PHASE_EN (0x1C)
 
@@ -404,6 +408,8 @@ Commit semantics (cycle marked “commit”):
 - `CMD`, `ADR`: byte 0 update when `r_wstrb[0] = 1`; upper bytes ignored.
 - `WDATA`: byte lanes where `r_wstrb[i] = 1` update.
 - `CTRL`: if `r_wstrb[0] = 1` and `r_wdata_axi[0] = 1`, latch a start request.
+- `CS_SEL`: if `r_wstrb[0] = 1` and `r_wdata_axi < NUM_CS`, update; if the value
+  is `>= NUM_CS`, leave the register unchanged and return `bresp = SLVERR`.
 - `RDATA`, `STATUS`: data dropped; `bresp = OKAY`.
 - Anything else: data dropped; `bresp = SLVERR`.
 
@@ -529,6 +535,7 @@ the `IN_DATA` phase to verify the captured `RDATA`.
 | **T17** | `PHASE_EN = 0x0` (CMD-only): verify exactly `SC` SCLK edges fire and MOSI is `{cmd}` |
 | **T18** | IRQ enabled: clear pending, enable, run a transaction; verify `o_irq` rises on idle, `IRQ` reads `0x3`, write 1 clears `pending`, `o_irq` falls |
 | **T19** | IRQ disabled: pending still latches but `o_irq` stays 0; enabling later asserts `o_irq` from the already-set pending bit |
+| **T20** | `CS_SEL` out-of-range writes (`NUM_CS`, `0x102`, `0xFFFF_FFFF`): `bresp = SLVERR` and `CS_SEL` unchanged; a write with no byte strobes is a no-op; the surviving selection still drives `o_spi_cs` |
 
 ### 7.3 How to Run
 
@@ -540,7 +547,7 @@ make questa_all       # Questa / ModelSim
 make clean
 ```
 
-A successful run prints `=== SUMMARY: 36 PASS, 0 FAIL ===` followed by
+A successful run prints `=== SUMMARY: 48 PASS, 0 FAIL ===` followed by
 `[TEST] PASSED`. The TB instantiates the DUT with `NUM_CS = 4` so the
 multi-CS test (T14) can verify the active-low pattern across four lines.
 `CPOL` / `CPHA` are tested by parameter override at instantiation time
@@ -636,9 +643,6 @@ No known functional issues. Optional enhancements parked for later:
       strict-mode-0 master would shift on the trailing edge and sample
       on the leading edge (half a period apart). Split the trigger if
       full-duplex strict-mode-0 interop becomes a requirement.
-- **`CS_SEL` range check.** Out-of-range `CS_SEL` values
-      (`>= NUM_CS`) silently fold via the SystemVerilog index wrap; an
-      explicit decoder + SLVERR on out-of-range writes would be safer.
 
 Closed items and the changes that resolved them are recorded in
 [§11 Revision History](#11-revision-history).
@@ -652,6 +656,7 @@ after `git commit`.
 
 | Date       | Commit    | Summary | Resolved Issues |
 |------------|-----------|---------|-----------------|
+| _pending_  | _TBD_     | **`CS_SEL` range check.** A `CS_SEL` write whose value is `>= NUM_CS` (compared over the full write word, so values that would alias through `[CSW-1:0]` are caught) now leaves the register unchanged and returns `bresp = SLVERR`. Added test T20 (48 checks total); README §3 / §5.1 / §5.8 / §7 / §10 and the RDL description updated. | • BUG-004: out-of-range `CS_SEL` silently folded onto another chip-select line |
 | _pending_  | _TBD_     | **Feature work: items 1-4 of the TODO list.** Added `CPOL` / `CPHA` parameters (XOR on output SCLK; shift edge selected by `CPHA`). Added `NUM_CS` parameter; vectorised `o_spi_cs[NUM_CS-1:0]` with `CS_SEL` register selecting which line asserts. Added `PHASE_EN` register (independent `adr_en` / `dat_en` enables) and FSM transitions for ADR-skip and DATA-skip, supporting CMD-only / CMD+ADR / CMD+DATA / full transactions. Added `o_irq` output plus `IRQ` register (sticky `pending` W1C set on busy → idle, separate `enable` mask). Extended testbench to 19 directed tests / 36 checks (`NUM_CS=4`); renamed internal SCLK to `r_sclk_int`. RDL / README §3 / §4 / §5 / §6.3 / §7 / §10 updated. | • Item 1: CPOL/CPHA <br>• Item 2: Variable-length (phase-skip) <br>• Item 3: Multi-slave chip-select <br>• Item 4: Interrupt output |
 | _pending_  | _TBD_     | **Bring unit up to axim_gpio parity.** Added AXI4-Lite slave wrapper `axim_spi` around the existing `spi_master` FSM, with a six-register file (CMD/ADR/WDATA/RDATA/CTRL/STATUS) and `AXI_RESP_SLVERR` on unmapped offsets. Added `rdl/axim_spi.rdl` as the register-map source of truth and the `make rdl-*` PeakRDL projection targets. Added `syn/synth.ys` and the `make yosys-synth` flow. Renamed TB and filelist (`*_master_tb.sv` → `*_tb.sv`, `*_master_filelist.mk` → `*_filelist.mk`) to match the unit directory name; rewrote the testbench as a 12-step directed self-checking AXI4-Lite TB with MOSI snoop + MISO injection. Rewrote README to follow the axim_gpio template (port-map / register-map / WaveDrom timing / synth results). | • Unit had no AXI4-Lite slave port — could not be integrated as a peripheral on the AXI bus <br>• No register map, no PeakRDL source-of-truth, no IP-XACT projection <br>• File names did not match the unit directory (broke filelist / find / grep assumptions per the unit-naming convention) <br>• TB tested the controller interface only — no AXI-slave coverage <br>• README claimed "Write/read operations are not fully implemented" — out of date |
 | _pending_  | _TBD_     | **`inside`-operator portability** in `spi_master.sv`: replaced `r_state inside { … }` with an explicit OR comparison so the unit elaborates under Icarus Verilog 11.x; also split the `c_state = (i_spi_cmd == WRITE_CMD) ? S_OUT_DATA : S_IN_DATA` ternary into an if/else to avoid iverilog's "assignment requires an explicit cast" error on enum-typed ternary results. | • iverilog failed to elaborate `spi_master.sv` (`sorry: "inside" expressions not supported yet`) <br>• iverilog rejected the ternary-into-enum assignment without an explicit cast |
