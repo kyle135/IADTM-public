@@ -1,14 +1,25 @@
-`timescale 1ns / 1ns
+//---------------------------------------------------------------------------------------
+//  Copyright (c) 2026 It's All Digital to Me
+//  Company:     It's All Digital to Me
+//  Author:      Kyle D. Gilsdorf (Kyle.Gilsdorf@asu.edu)
+//  File:        wishbone_arbiter.sv
+//  Module:      arbiter (deprecated)
+//  Description:
+//      Compatibility wrapper for the original `arbiter` module and its port names. The
+//      logic lives in wishbone_address_decoder; new code should instantiate that module.
+//---------------------------------------------------------------------------------------
+`default_nettype none
+module arbiter
+(   //------------------------------------------//---------------------------------------
+    // Legacy ports                             // Descriptions
+    //------------------------------------------//---------------------------------------
+    input  wire  [31:0] memoryAddress_i,        // Wishbone address
+    output wire  [ 1:0] chipEnable_o            // Bank chip enable
+);
 
-module arbiter(memoryAddress_i, chipEnable_o);
-	 input wire [31:00] memoryAddress_i;
-	 output reg [01:00] chipEnable_o;
-	 
-	 always@*
-		casez(memoryAddress_i)
-			32'h0???????: chipEnable_o = 2'b01;
-			32'h8???????: chipEnable_o = 2'b10;
-			default     : chipEnable_o = 2'b00;
-	   endcase
-	
-endmodule
+    wishbone_address_decoder u_decoder
+    (   .i_adr     ( memoryAddress_i ),
+        .o_chip_en ( chipEnable_o    ));
+
+endmodule : arbiter
+`default_nettype wire

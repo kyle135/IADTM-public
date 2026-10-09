@@ -51,7 +51,6 @@ resolution in the affected README revision history or the repository changelog.
 | `VER-003` | Verification | Basys 2 | Re-run the retained ISE 14.7 builds for all three console images and refresh utilization and timing evidence. | [Basys 2 README](iadtm_fpga/xilinx/basys2_xc3s250e/README.md) |
 | `VER-004` | Verification | Cyclone IV GX150 | Verify the 20 MHz expansion-SDRAM refresh interval against `T_REFI = 7800 ns`. | [GX150 README](iadtm_fpga/altera/cyclone_iv_ep4cgx150/README.md) |
 | `VER-006` | Verification | Avalon-MM traffic generator | Re-run and document the directed regression, then cover every transaction mode and backpressure case. | [Unit README](iadtm_ip/units/avalon/avalon_memory_mapped_traffic_generator/README.md) |
-| `VER-007` | Verification | AXI BRAM | Specify and test same-word read-while-write behavior. | [Unit README](iadtm_ip/units/axim/axim_bram/README.md) |
 | `BUG-003` | Bug | AXI SPI | Separate shift and sample edges for strict SPI mode-0 interoperability. | [Unit README](iadtm_ip/units/axim/axim_spi/README.md) |
 | `FEAT-002` | Feature | AXI SRAM | Decide the strobe-interface versus AXI contract for `axim_sram` (the wait-state-aware registered controller is now implemented behind the existing strobe interface). | [Unit README](iadtm_ip/units/axim/axim_sram/README.md) |
 | `VER-009` | Verification | AXI UART | Extend the now-working AXI register regression to 5–8 data bits, parity modes, and stop-bit settings on TX; RX remains fixed-baud 8N1 by design (`uart_receiver`, the configurable RX path, never exposes its assembled byte). | [Unit README](iadtm_ip/units/axim/axim_uart/README.md) |
@@ -65,7 +64,6 @@ resolution in the affected README revision history or the repository changelog.
 | `VER-016` | Verification | DVI | Verify the VIRTEX5/OSERDES2 serializer path against a Xilinx SIMPRIM gate-level simulation or real hardware before trusting it - written from the primitive's functional model with no application note or reference design available to cross-check the MASTER/SLAVE cascade wiring against. | [Unit README](iadtm_ip/units/display/dvi/README.md) |
 | `VER-012` | Verification | Ethernet MAC | Test FCS-enabled TX/RX, CRC errors, frame-size boundaries, inter-packet gap, and sustained AXI-Stream backpressure. | [Unit README](iadtm_ip/units/ethernet/README.md) |
 | `BUG-008` | Bug | ECC memory | Add a safe scrubber CDC scheme or enforce the same-clock requirement structurally when `SCRUB_ENABLE=1`. | [Unit README](iadtm_ip/units/memory/ecc_memory/README.md) |
-| `BUG-009` | Bug | APB SD card | `sd_sdio_core`'s `resp_type=3` ("R48+busy", e.g. CMD7/CMD12/CMD38) is not distinguished from plain R48 — the FSM only waits on DAT0 busy (`ST_DAT_WACK`) for a data command, never for a response-only busy command. | [Unit README](iadtm_ip/units/apb/apb_sdcard/README.md) |
 | `VER-013` | Verification | Wishbone generic master | Exercise AXI write address and data arrival in W-first and AW-first orders. | [Unit README](iadtm_ip/units/wishbone/wishbone_generic_master/README.md) |
 
 ## P2 — Planned Capability and Implementation Quality
@@ -96,7 +94,6 @@ resolution in the affected README revision history or the repository changelog.
 | `FEAT-018` | Feature | BRAM-to-FIFO | Add a configurable transfer start address. | [Unit README](iadtm_ip/units/memory/bram_to_fifo/README.md) |
 | `FEAT-019` | Feature | BRAM-to-FIFO | Replace the compile-time transfer length with a run-time length register. | [Unit README](iadtm_ip/units/memory/bram_to_fifo/README.md) |
 | `VER-015` | Verification | Wishbone | Add Wishbone B4 protocol-checker assertions to the shared interface. | [Unit README](iadtm_ip/units/wishbone/README.md) |
-| `FEAT-020` | Feature | Wishbone decoder | Rename `arbiter` identifiers to `wishbone_address_decoder` while preserving compatibility. | [Unit README](iadtm_ip/units/wishbone/wishbone_arbiter/README.md) |
 | `FEAT-021` | Feature | Wishbone generic master | Add a transaction FIFO and multi-outstanding pipelined mode. | [Unit README](iadtm_ip/units/wishbone/wishbone_generic_master/README.md) |
 | `FEAT-022` | Feature | Wishbone generic master | Add a bounded `MAX_RETRIES` policy. | [Unit README](iadtm_ip/units/wishbone/wishbone_generic_master/README.md) |
 

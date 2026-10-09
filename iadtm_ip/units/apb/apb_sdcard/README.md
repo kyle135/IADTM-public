@@ -45,6 +45,9 @@ ACMD6[4-bit] → CMD16[512] → CMD17/CMD24 …).
   poll `STATUS.busy`; on done read 128 words from `DATA` (pointer auto-reset on start).
 - **Write block:** `CTRL.buf_ptr_reset`, write 128 words to `DATA`; `CMD`={CMD24, R48,
   data_present=1, data_write=1}, `CTRL.start`; poll `busy`/`dat0_busy`.
+- **R1b commands (CMD7/CMD12/CMD38):** set `resp_type=3`. After the response the core waits
+  for the card to release DAT0 and only then completes, so `STATUS.busy` and
+  `STATUS.dat0_busy` stay set for the whole card-busy period.
 
 ## CRC
 
@@ -59,14 +62,17 @@ the command indices used by the regression get a canned response) that frames re
 (CMD8) and R136 (CMD2, CID) responses with correctly-computed CRC7, and plays both sides of
 a 4-bit-mode 512-byte block transfer (CMD24 write / CMD17 read) with per-lane CRC16,
 including the card's CRC-status token and a DAT0 busy hold that exercises `ST_DAT_WACK`.
-This is the first simulation exercising of `sd_sdio_core`'s CRC7/CRC16 logic and it found a
-real bug (now fixed): the R2/48-bit branches of the response CRC7 recompute in
-`ST_RESP_CHK` had their bit ranges swapped, so `cmd_crc_err` would misfire on real
-responses. Wrapper/core lint is included in the APB Verilator gate.
+For R1b commands (CMD7/12/38) the model holds DAT0 low after the response; the bench checks
+that the core stays busy (`STATUS.busy`, `STATUS.dat0_busy`) until the release, that an R1b
+with no card busy still completes, and that the same command issued as plain R48 does not
+wait. `make iverilog_all` passes (46 checks). Wrapper/core lint is included in the APB
+Verilator gate.
 
-> Note: this regression has been reviewed by careful manual trace-through of the RTL/FSM
-> timing, but has **not** been run through an actual simulator in this environment (no
-> toolchain available). Run `make iverilog_all` in this unit before relying on it.
+The first real simulation of this bench found two bugs, both fixed: the R2/48-bit branches
+of the response CRC7 recompute in `ST_RESP_CHK` had their bit ranges swapped (spurious
+`cmd_crc_err`), and the command start bit was driven at `i_start` instead of on an SD_CLK
+fall, so it lasted two clocks whenever the start landed while SD_CLK was low and the card
+decoded a shifted frame.
 
 ## Lint
 
@@ -78,9 +84,8 @@ responses. Wrapper/core lint is included in the APB Verilator gate.
 Known first-cut limitations to validate before relying on it:
 - R3/OCR has no real CRC per the SD spec — firmware should ignore `cmd_crc_err` for that
   response. (R2's CRC7 is now exercised and validated by the protocol regression above.)
-- `resp_type=3` ("R48+busy", e.g. CMD7/CMD12/CMD38) is not distinguished from plain R48 by
-  `sd_sdio_core` — the core does not wait on DAT0 busy for a response-only command, only
-  for a data command's `ST_DAT_WACK`. See `ISSUES.md`.
+- Busy waits (R1b and the write-programming `ST_DAT_WACK`) have no timeout: a card that
+  holds DAT0 low keeps `STATUS.busy` set until the core is reset.
 - Single 512-byte block per command (multi-block CMD18/25 = firmware loop for now).
 - The block buffer is an async-read register array (moves to M9K when validated).
 - Write CRC-status token is sampled minimally (fixed warm-up count, value not decoded);
@@ -92,3 +97,4 @@ Known first-cut limitations to validate before relying on it:
 |------------|-----------|--------|
 | 2026-07-23 | (pending) | Initial apb_sdcard + sd_sdio_core (4-bit SDIO, slot 7); APB register smoke test. Fixed SD_CLK divider stall on CLKDIV lowering (`==` → `>=`). |
 | 2026-10-07 | (pending) | Added a protocol-level SD-card model + regression (R48/R136 responses, CMD17/CMD24 data blocks). Fixed a response-CRC7 bug: the R2/48-bit branches in `ST_RESP_CHK` had swapped bit ranges, causing spurious `cmd_crc_err`. |
+| 2026-10-09 | (pending) | **BUG-009:** `resp_type=3` (R1b: CMD7/12/38) now waits in a new `ST_RESP_BUSY` state for the card to release DAT0 before completing (8-clock warm-up, then DAT0 high); `STATUS.dat0_busy` covers it. Fixed the command start bit being driven at `i_start` rather than on an SD_CLK fall (two-clock start bit, shifted frame at the card). Bench: card model holds DAT0 after CMD7/12/38, fixed the model's DAT idle level before a read block, and the regression now runs under Icarus (46 checks). |

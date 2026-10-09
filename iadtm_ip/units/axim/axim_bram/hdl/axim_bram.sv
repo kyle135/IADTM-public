@@ -13,6 +13,12 @@
 //      read). Addresses outside the window return AXI_RESP_SLVERR on both the
 //      write and read channels and do not modify or sample memory.
 //
+//      Same-word read-while-write: the BRAM samples a read one clock after the AR
+//      handshake and commits a write one clock after the AW/W handshake, with
+//      read-first semantics. A read whose AR handshake lands on the same clock as
+//      the AW/W handshake, or earlier, returns the old word; one accepted a clock
+//      or more later returns the new word.
+//
 //  Date:        2026-05-15
 //---------------------------------------------------------------------------------------
 `default_nettype none
@@ -213,6 +219,7 @@ module axim_bram
                 //-----------------------------------------//------------------------------
                 .D                  ( 8                  ), // Lane data width in bits
                 .N                  ( DEPTH              ), // Number of words
+                .A                  ( AW                 ), // Word-address width (full window)
                 .REGISTERED         ( 1                  ), // Registered read port
                 .RESET_RDAT         ( 0                  ), // No reset on lane o_rdat (BRAM-style)
                 .MEM_INIT_FILE      ( ""                 )) // No preloaded contents

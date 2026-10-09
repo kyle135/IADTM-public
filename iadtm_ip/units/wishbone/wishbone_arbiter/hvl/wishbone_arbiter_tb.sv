@@ -4,15 +4,16 @@
 // Engineer:    Kyle D. Gilsdorf (Kyle.Gilsdorf@asu.edu)
 // File:        wishbone_arbiter_tb.sv
 // Module:      wishbone_arbiter_tb
-// Description: Directed testbench for the `arbiter` module (wishbone_arbiter.sv).
+// Description: Directed testbench for `wishbone_address_decoder` and its legacy `arbiter`
+//              wrapper (wishbone_arbiter.sv); both must give identical results.
 //
 // DUT behaviour (combinational):
-//   memoryAddress_i[31:0] → chipEnable_o[1:0]
+//   i_adr[31:0] → o_chip_en[1:0]   (legacy ports: memoryAddress_i → chipEnable_o)
 //
 //   casez:
-//     32'h0???_????  → chipEnable_o = 2'b01   (bit 31 = 0)
-//     32'h8???_????  → chipEnable_o = 2'b10   (bit 31 = 1, bit 30..28 = 000 → msb nibble = 8)
-//     default        → chipEnable_o = 2'b00
+//     32'h0???_????  → 2'b01   (bit 31 = 0)
+//     32'h8???_????  → 2'b10   (bit 31 = 1, bit 30..28 = 000 → msb nibble = 8)
+//     default        → 2'b00
 //
 // The casez patterns match on the high byte:
 //   32'h0???????: bit 31 = 0
@@ -23,6 +24,7 @@
 //   T2: Representative addresses in the 0x8xxx_xxxx bank → 2'b10
 //   T3: Addresses in other banks (e.g. 0x4000_0000, 0xFFFF_FFFF) → 2'b00
 //   T4: Boundary addresses (0x0000_0000, 0x0FFF_FFFF, 0x8000_0000, 0x8FFF_FFFF)
+//   T5: Every high nibble with all-zero and all-one low bits
 //---------------------------------------------------------------------------------------
 `default_nettype none
 `timescale 1ns/1ps
@@ -32,15 +34,21 @@ module wishbone_arbiter_tb;
     //-----------------------------------------------------------------------------------
     // DUT I/O
     //-----------------------------------------------------------------------------------
-    reg  [31:0] memoryAddress_i;
-    wire [ 1:0] chipEnable_o;
+    reg  [31:0] adr;
+    wire [ 1:0] chip_en;           // wishbone_address_decoder
+    wire [ 1:0] legacy_chip_en;    // arbiter (compatibility wrapper)
 
     //-----------------------------------------------------------------------------------
-    // DUT
+    // DUTs
     //-----------------------------------------------------------------------------------
-    arbiter u_dut (
-        .memoryAddress_i (memoryAddress_i),
-        .chipEnable_o    (chipEnable_o   )
+    wishbone_address_decoder u_dut (
+        .i_adr     (adr    ),
+        .o_chip_en (chip_en)
+    );
+
+    arbiter u_legacy (
+        .memoryAddress_i (adr           ),
+        .chipEnable_o    (legacy_chip_en)
     );
 
     //-----------------------------------------------------------------------------------
@@ -66,9 +74,10 @@ module wishbone_arbiter_tb;
     endtask
 
     task automatic apply(input logic [31:0] addr, input logic [1:0] exp, input string lbl);
-        memoryAddress_i = addr;
+        adr = addr;
         #1ns;  // combinational settle
-        check(lbl, addr, exp, chipEnable_o);
+        check(lbl, addr, exp, chip_en);
+        check({lbl, "_legacy"}, addr, exp, legacy_chip_en);
     endtask
 
     //-----------------------------------------------------------------------------------
@@ -117,6 +126,17 @@ module wishbone_arbiter_tb;
         apply(32'h0FFF_FFFF, 2'b01, "T4_bank0_last");
         apply(32'h8000_0000, 2'b10, "T4_bank8_first");
         apply(32'h8FFF_FFFF, 2'b10, "T4_bank8_last");
+
+        //----------------------------------------------------------------------
+        // T5: Every high nibble, low 28 bits all zero and all one
+        //----------------------------------------------------------------------
+        $display("--- T5: all high nibbles ---");
+        for (int n = 0; n < 16; n++) begin
+            apply({n[3:0], 28'h000_0000}, (n == 0) ? 2'b01 : (n == 8) ? 2'b10 : 2'b00,
+                  $sformatf("T5_nib%0h_lo0", n));
+            apply({n[3:0], 28'hFFF_FFFF}, (n == 0) ? 2'b01 : (n == 8) ? 2'b10 : 2'b00,
+                  $sformatf("T5_nib%0h_lo1", n));
+        end
 
         //----------------------------------------------------------------------
         // Summary

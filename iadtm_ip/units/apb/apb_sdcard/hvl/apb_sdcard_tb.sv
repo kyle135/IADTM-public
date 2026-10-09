@@ -3,8 +3,9 @@
 //  Section 1 exercises the APB register interface (reset, write/read-back, buffer window,
 //  a no-response command) without any card attached. Section 2 attaches a minimal SD-card
 //  protocol model (below) that frames real R48/R136 responses (with correctly-computed
-//  CRC7) and plays both sides of a 4-bit-mode data block transfer (with CRC16), to
-//  exercise command/response framing and the data engine end to end.
+//  CRC7) and plays both sides of a 4-bit-mode data block transfer (with CRC16). The card
+//  also holds DAT0 low after R1b commands (CMD7/12/38) so the core's busy wait is
+//  checked. Together these exercise command/response framing and the data engine.
 //---------------------------------------------------------------------------------------
 `default_nettype none
 `timescale 1ns/1ps
@@ -77,6 +78,9 @@ module apb_sdcard_tb;
     logic card_cmd_oe = 1'b0, card_cmd_drv = 1'b1;
     logic card_dat_oe = 1'b0;
     logic [3:0] card_dat_drv = 4'hF;
+    logic card_busy = 1'b0;          // card is holding DAT0 low after an R1b command
+    int   card_busy_clks = 0;        // SD_CLKs the card holds DAT0 low after CMD7/12/38
+    logic card_resp_busy;
     assign sd_cmd = card_cmd_oe ? card_cmd_drv : 1'bz;
     assign sd_dat = card_dat_oe ? card_dat_drv : 4'bzzzz;
 
@@ -156,9 +160,14 @@ module apb_sdcard_tb;
 
             card_do_data  = 1'b0;
             card_do_write = 1'b0;
+            card_resp_busy = 1'b0;
             card_resp_content = 32'h0000_0000;
             unique case (card_cmd_index)
                 6'd8:  card_resp_content = card_cmd_arg;   // SEND_IF_COND: echo pattern/voltage
+                6'd7, 6'd12, 6'd38: begin                  // R1b: busy follows the response
+                    card_resp_content = 32'h0000_0700;
+                    card_resp_busy    = 1'b1;
+                end
                 6'd24: begin card_do_data = 1'b1; card_do_write = 1'b1; end  // WRITE_BLOCK
                 6'd17: begin card_do_data = 1'b1; card_do_write = 1'b0; end  // READ_BLOCK
                 default: ;
@@ -190,6 +199,15 @@ module apb_sdcard_tb;
             end
             @(negedge sd_clk);
             card_cmd_oe = 1'b0;
+
+            if (card_resp_busy && card_busy_clks > 0) begin
+                card_dat_drv = 4'hE;                      // DAT0 low = busy
+                card_dat_oe  = 1'b1;
+                card_busy    = 1'b1;
+                repeat (card_busy_clks) @(negedge sd_clk);
+                card_dat_oe  = 1'b0;                      // released: pull-ups take DAT0 high
+                card_busy    = 1'b0;
+            end
 
             if (card_do_data && card_do_write) begin
                 // WRITE_BLOCK: receive 512 bytes (1024 nibbles, 4-bit mode) + per-lane CRC16.
@@ -236,6 +254,7 @@ module apb_sdcard_tb;
                 raddr = 0; rcnt = 0; racc = card_mem[0];
 
                 repeat (3) @(negedge sd_clk);
+                card_dat_drv = 4'hF;                      // idle high until the start bit
                 card_dat_oe = 1'b1;
                 @(negedge sd_clk); card_dat_drv = 4'h0;   // start bit
 
@@ -304,6 +323,30 @@ module apb_sdcard_tb;
             apb_write(ADDR_CMD, {22'd0, data_write, data_present, resp_type, index});
             apb_write(ADDR_CTRL, 32'h0000_0007);   // clk_en + bus_width4 + start
             wait_cmd_idle();
+        end
+    endtask
+
+    // R1b command: the card holds DAT0 low for `clks` SD_CLKs after the response. The core
+    // must report busy/dat0_busy for the whole hold and finish only after the release.
+    task automatic r1b_cmd(input logic [5:0] index, input int clks);
+        logic [D-1:0] s;
+        begin
+            card_busy_clks = clks;
+            apb_write(ADDR_ARG, 32'h0001_0000);
+            apb_write(ADDR_CMD, {22'd0, 1'b0, 1'b0, 2'd3, index});
+            apb_write(ADDR_CTRL, 32'h0000_0007);   // clk_en + bus_width4 + start
+            wait (card_busy === 1'b1);
+            repeat (10) @(posedge sd_clk);
+            apb_read(ADDR_STATUS, s);
+            check($sformatf("CMD%0d busy while DAT0 held", index),      s[0], 1'b1);
+            check($sformatf("CMD%0d dat0_busy while DAT0 held", index), s[4], 1'b1);
+            wait_cmd_idle();
+            check($sformatf("CMD%0d done only after DAT0 release", index), {31'd0, card_busy}, 32'd0);
+            apb_read(ADDR_STATUS, s);
+            check($sformatf("CMD%0d cmd_crc_err", index), s[1], 1'b0);
+            check($sformatf("CMD%0d cmd_timeout", index), s[2], 1'b0);
+            check($sformatf("CMD%0d dat0_busy cleared", index), s[4], 1'b0);
+            apb_write(ADDR_IRQ, 32'h0000_0001);
         end
     endtask
 
@@ -422,6 +465,36 @@ module apb_sdcard_tb;
             end
             check("CMD17 readback matches pattern", 32'(mismatches), 32'd0);
         end
+        apb_write(ADDR_IRQ, 32'h0000_0001);
+
+        //-----------------------------------------------------------------------
+        // R1b (resp_type = 3): CMD7 / CMD12 / CMD38 hold DAT0 low after the response.
+        //-----------------------------------------------------------------------
+        r1b_cmd(6'd7,  64);
+        r1b_cmd(6'd12, 40);
+        r1b_cmd(6'd38, 120);
+        begin
+            logic [6:0]  exp_crc;
+            logic [47:0] exp_frame;
+            exp_crc   = resp_crc7_48(6'd38, 32'h0000_0700);
+            exp_frame = {1'b0, 1'b0, 6'd38, 32'h0000_0700, exp_crc, 1'b1};
+            apb_read(ADDR_RESP0, rd); check("CMD38 RESP0", rd, exp_frame[31:0]);
+            apb_read(ADDR_RESP1, rd); check("CMD38 RESP1", rd, {16'd0, exp_frame[47:32]});
+        end
+
+        // R1b when the card is not busy: the core still completes.
+        card_busy_clks = 0;
+        issue_cmd(32'h0001_0000, 6'd7, 2'd3, 1'b0, 1'b0);
+        apb_read(ADDR_STATUS, rd);
+        check("CMD7 idle-card cmd_timeout", rd[2], 1'b0);
+        check("CMD7 idle-card cmd_crc_err", rd[1], 1'b0);
+        apb_write(ADDR_IRQ, 32'h0000_0001);
+
+        // Control: asking for a plain R48 (resp_type = 1) does not wait for the busy.
+        card_busy_clks = 64;
+        issue_cmd(32'h0001_0000, 6'd7, 2'd1, 1'b0, 1'b0);
+        check("CMD7 as R48 completes while card busy", {31'd0, card_busy}, 32'd1);
+        wait (card_busy === 1'b0);
         apb_write(ADDR_IRQ, 32'h0000_0001);
 
         $display("[apb_sdcard_tb] pass=%0d fail=%0d", pass_count, fail_count);
