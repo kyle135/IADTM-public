@@ -79,6 +79,7 @@ below are defined in `harness_head.inc`):
 | `$F00006` | `IRQ1_LEVEL` | W | |
 | `$F00008` | `RESET_LEN` | R | Bus states `/RESET` was low during the last RESET instruction |
 | `$F0000A` | `RESET_COUNT` | R | RESET instruction pulses so far |
+| `$F00010` | `MARK` | W | With `+MARKS=<file>`, logs the bus-state count at the start of the write cycle |
 
 `/IPL` carries the higher of the raised levels. Interrupts are autovectored (vector
 24 + level), and acknowledging a level withdraws the requests at that level. A bus
@@ -112,6 +113,38 @@ memory, with two wait clocks on every cycle (`+WAITS=2`), and with another bus
 master taking the bus every 300 bus states (`+ARB=300`).
 
 The suite covers every 68000 instruction, each through its own directed tests.
+
+## System programs (Gate 12)
+
+`system/` holds two programs for `hdl/mot_68000_system.sv` (a ROM, RAM and I/O
+system; see the unit README): `sys_smoke.s` and `sys_primes.s`, each with a `.expect`
+file of the console text the bench checks and `sys_head.inc` (vectors, equates, the
+common stubs). `make system` here assembles them into `out/sys_*.hex`; the unit's
+`make gate12` runs them on `hvl/mot_68000_system_tb.sv` (`+ROM`, `+NAME`, `+EXPECT`,
+`+MAX_CYCLES`, `+VERBOSE`).
+
+## Cycle timing (Gate 13)
+
+`cycle_table.py` is the datasheet model: every case is a body of assembly (one execution
+of the instruction under test) and the clocks the MC68000 User's Manual gives for it.
+`timing_regression.py` (the unit's `make gate13`) assembles the cases in batches, runs each
+batch on the program bench with `+COMMITS=<file>` (every instruction's retire, with its
+address) and reads one instruction's time as the gap between the third and the fourth of
+four back-to-back copies. Branches and jumps land past a run of NOPs so that the destination
+really has to be fetched.
+
+```bash
+python3 timing_regression.py                 # every case, exact match required
+python3 timing_regression.py -k move.w -v    # cases whose name contains 'move.w', every result
+python3 timing_regression.py --natural       # only fail on cases slower than the datasheet
+python3 timing_regression.py --no-compile    # reuse out/timing/ptb.vvp
+python3 timing_regression.py --list          # the cases and their clocks
+```
+
+`timing_known.txt` lists the cases that exceed the datasheet and by how much; a listed case
+fails if its excess changes. Other bench options: `+BUSTRACE` prints every bus cycle as it
+starts (the state count, function code, direction and address), and `+WAITS=<n>` adds wait
+clocks to every cycle.
 
 ## Third-party test: MCL68
 

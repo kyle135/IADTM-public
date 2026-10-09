@@ -54,7 +54,8 @@ module mot_68000_tb;
 
     mot_68000 #(
         .A (A),
-        .D (D)
+        .D (D),
+        .READ_AHEAD (0)                 // This bench writes each instruction just ahead of the fetch
     ) dut (
         .i_clk       ( clk       ),
         .i_rst_n     ( rst_n     ),

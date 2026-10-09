@@ -20,6 +20,8 @@
 //   $F00004 W  request 1 delay      $F00006 W  request 1 level
 //   $F00008 R  bus states /RESET was low during the last RESET instruction
 //   $F0000A R  number of RESET instruction pulses so far
+//   $F00010 W  timing mark: +MARKS=<file> logs the bus-state count at the start of the
+//              write cycle (sw/timing_regression.py)
 // /IPL carries the higher raised level; interrupts are autovectored (/VPA on the
 // acknowledge cycle), and acknowledging a level withdraws the requests at it. A bus
 // cycle while the CPU drives /RESET low fails the run.
@@ -72,6 +74,7 @@ module mot_68000_program_tb;
     logic [15:0] mem [0:MEM_WORDS-1];
 
     string       hex_file;
+    string       marks_file;
     string       test_name;
     int          max_cycles;
     int          waits;
@@ -106,11 +109,11 @@ module mot_68000_program_tb;
     assign w_mapped = ({1'b0, w_badr} < ram_top);
     assign w_rom    = (w_badr < rom_top);
     assign w_iack   = !as_n && (fc == 3'b111);
-    assign w_io     = (w_badr[23:4] == 20'hF0000) && (fc != 3'b111);
+    assign w_io     = (w_badr[23:5] == 19'h78000) && (fc != 3'b111);
     assign berr_n   = !(!as_n && !w_iack && !w_io && (!w_mapped || (w_rom && !rd_wr_n)));
     assign dtack_n  = !(!as_n && !w_iack && berr_n && (as_states >= 2 + 2*waits));
     assign vpa_n    = !w_iack;                  // Autovectored interrupts
-    assign w_io_rdat = (adr[3:1] == 3'd4) ? rst_len : (adr[3:1] == 3'd5) ? rst_count : 16'h0000;
+    assign w_io_rdat = (adr[4:1] == 4'd4) ? rst_len : (adr[4:1] == 4'd5) ? rst_count : 16'h0000;
     assign dat = (!as_n && rd_wr_n && !w_iack && (w_mapped || w_io))
                ? (w_io ? w_io_rdat : mem[adr[19:1]]) : 16'hzzzz;
 
@@ -128,7 +131,7 @@ module mot_68000_program_tb;
             if (irq1_armed && irq1_cnt != 16'd0) irq1_cnt <= irq1_cnt - 16'd1;
             if (w_iack && (w_lvl0 == adr[3:1])) irq0_armed <= 1'b0;
             if (w_iack && (w_lvl1 == adr[3:1])) irq1_armed <= 1'b0;
-            if (!as_n && !rd_wr_n && w_io && (!uds_n || !lds_n)) begin
+            if (!as_n && !rd_wr_n && w_io && !adr[4] && (!uds_n || !lds_n)) begin
                 case (adr[3:1])
                     3'd0: irq0_delay <= dat;
                     3'd1: begin
@@ -266,6 +269,31 @@ module mot_68000_program_tb;
     end
 `endif
 
+    // +BUSTRACE: every bus cycle as it starts (the state count, FC, R/W, address).
+    logic bus_trace;
+    always @(posedge clk) begin
+        if (bus_trace && rst_n && !as_n && !r_as_prev)
+            $display("  %0d: bus FC=%b %s $%h", cycles, fc, rd_wr_n ? "R" : "W", w_badr);
+    end
+
+    // +MARKS=<file>: a write to the mark register ($F00010) logs the state count at the
+    // start of its bus cycle, one per line (sw/timing_regression.py measures with these).
+    integer marks_fd;
+    always @(posedge clk) begin
+        if (marks_fd != 0 && rst_n && !as_n && !r_as_prev && !rd_wr_n && w_io && adr[4:1] == 4'd8) begin
+            $fwrite(marks_fd, "%0d\n", cycles);
+            $fflush(marks_fd);
+        end
+    end
+
+    // +COMMITS=<file>: each instruction as it starts (the state count at its retire, and
+    // the address of its opcode). An instruction's time is the gap to the next one's.
+    integer commits_fd;
+    always @(posedge clk) begin
+        if (commits_fd != 0 && rst_n && dut.r_retire)
+            $fwrite(commits_fd, "%0d %0d\n", cycles, dut.w_fc_next_pc - 32'd2 * {29'd0, dut.w_fc_instruction_words});
+    end
+
     // Optional bus-arbitration noise: another master takes the bus for 40 bus states.
     initial begin
         br_n = 1'b1;
@@ -289,6 +317,11 @@ module mot_68000_program_tb;
         if (!$value$plusargs("WAITS=%d", waits)) waits = 0;
         if (!$value$plusargs("ARB=%d", arb_period)) arb_period = 0;
         trace = $test$plusargs("TRACE");
+        bus_trace = $test$plusargs("BUSTRACE");
+        marks_fd = 0;
+        if ($value$plusargs("MARKS=%s", marks_file)) marks_fd = $fopen(marks_file, "w");
+        commits_fd = 0;
+        if ($value$plusargs("COMMITS=%s", marks_file)) commits_fd = $fopen(marks_file, "w");
         if (!$value$plusargs("ROM_TOP=%h", rom_top)) rom_top = 24'h007000;
         if (!$value$plusargs("RAM_TOP=%h", ram_top)) ram_top = 25'h0020000;
         pass_pc_en = $value$plusargs("PASS_PC=%h", pass_pc);

@@ -12,7 +12,7 @@ VASM          := $(if $(wildcard bin/vasmm68k_mot),bin/vasmm68k_mot,$(VASM_BUILT
 VASM_URL      ?= http://sun.hasenbraten.de/vasm/release/vasm.tar.gz
 VASM_EXPECTED ?= vasm 2.0f
 
-.PHONY: all tools regression directed functional clean distclean
+.PHONY: all tools regression directed functional system clean distclean
 
 all: regression
 
@@ -38,6 +38,16 @@ directed: $(VASM)
 
 functional: $(VASM)
 	$(PYTHON) run_regression.py --vasm $(VASM) --functional-only
+
+# Gate 12: the system programs (system/*.s, built for the system map of
+# hdl/mot_68000_system.sv) as $readmemh images in out/.
+SYSTEM_PROGRAMS := sys_smoke sys_primes
+system: $(addprefix out/,$(addsuffix .hex,$(SYSTEM_PROGRAMS)))
+
+out/%.hex: system/%.s system/sys_head.inc mkhex.py $(VASM)
+	@mkdir -p out
+	$(VASM) -Fbin -m68000 -no-opt -quiet -I system -L out/$*.lst -o out/$*.bin $<
+	$(PYTHON) mkhex.py out/$*.bin $@
 
 clean:
 	rm -rf out __pycache__

@@ -46,6 +46,9 @@ module mot_68000_fetch_controller_tb;
         .i_clk ( clk ),
         .i_rst_n ( rst_n ),
         .i_start ( start ),
+        .i_start_arm ( 1'b1 ),          // Armed from the start: a prefix is delivered as soon as it is whole
+        .i_arm ( 1'b0 ),
+        .i_gate ( 1'b1 ),
         .i_pc ( pc ),
         .o_bus_req ( bus_req ),
         .o_bus_adr ( fetch_adr ),

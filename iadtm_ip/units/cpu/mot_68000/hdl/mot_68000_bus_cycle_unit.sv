@@ -43,6 +43,13 @@
 //      unit floats the bus (o_float). /DTACK, /BERR, /VPA and /HALT are sampled
 //      directly, i.e. the external bus logic is assumed synchronous to the CPU clock.
 //
+//      Back-to-back cycles (Gate 13): a request is also accepted in S7 of a cycle that is
+//      ending (o_ready), and the next cycle then starts in the very next state, so
+//      consecutive transfers cost exactly four clocks each. o_done_now/o_err_now/
+//      o_vpa_now are the completion strobes during S7 itself, one state ahead of the
+//      registered o_done/o_err/o_vpa pulses; the read data (o_rdat) is already valid
+//      in S7.
+//
 //  Date:        2026-09-03
 //---------------------------------------------------------------------------------------
 `default_nettype none
@@ -79,9 +86,13 @@ module mot_68000_bus_cycle_unit
     // Result                                   // Descriptions
     //------------------------------------------//---------------------------------------
     output logic         o_busy,               // A request is held or in progress
+    output logic         o_ready,              // A request is accepted now (idle, or S7 of a cycle that ends)
     output logic         o_done,               // One-cycle completion pulse
     output logic         o_err,                // Completion was caused by /BERR
     output logic         o_vpa,                // IACK completion was caused by /VPA (autovector)
+    output logic         o_done_now,           // Completion strobe during S7 (a state before o_done)
+    output logic         o_err_now,            // ...ended in /BERR
+    output logic         o_vpa_now,            // ...was an IACK answered by /VPA
     output logic [D-1:0] o_rdat,               // Captured read data (both lanes)
     //------------------------------------------//---------------------------------------
     // Bus drive                                // Descriptions
@@ -98,6 +109,7 @@ module mot_68000_bus_cycle_unit
     output logic         o_e,                  // M6800 enable (CLK/10)
     output logic         o_clk,                // Derived CPU clock (high in even states)
     output logic         o_cycle_act,          // A bus cycle is in progress (S0-S7)
+    output wire          o_wait,               // A wait clock: /DTACK not yet received, or an M6800 wait for E
     output logic         o_float               // Bus released: rerun wait or halted
 );
 
@@ -121,12 +133,24 @@ module mot_68000_bus_cycle_unit
     logic         r_rerun;                      // This cycle is ending in a rerun
     logic         r_iack_vpa;                   // This IACK was answered by /VPA
     logic         r_done, r_done_err, r_done_vpa;
+    logic         r_sw;                         // This cycle has taken a wait clock (SW then S4 again)
     logic         r_clk;                        // 1 = current state is a CLK-high half
     logic [  4:0] r_e_cnt;                      // Current state's position in the E period
     logic [  4:0] w_e_nxt;
     logic         w_can_start;
     logic         w_vma_ok;
     logic         w_as, w_ds;
+    logic         w_s7_end;                     // S7 of a cycle that completes (not a rerun)
+    logic         w_take;                       // A request is accepted this state
+    logic         w_next_now;                   // ...in S7, and the next cycle starts at once
+
+    assign w_s7_end    = (r_state == S7) && !r_rerun;
+    assign o_ready     = !r_pend || w_s7_end;
+    assign w_take      = i_req && o_ready;
+    assign w_next_now  = w_take && w_s7_end && !i_hold && i_halt_n;
+    assign o_done_now  = w_s7_end;
+    assign o_err_now   = w_s7_end && r_err;
+    assign o_vpa_now   = w_s7_end && r_iack_vpa;
 
     assign w_e_nxt     = (r_e_cnt == E_PERIOD - 5'd1) ? 5'd0 : r_e_cnt + 5'd1;
     // A cycle starts on the next CLK rising edge, i.e. from a CLK-low state.
@@ -154,6 +178,7 @@ module mot_68000_bus_cycle_unit
     assign o_e         = (r_e_cnt >= E_RISE);
     assign o_clk       = r_clk;
     assign o_cycle_act = (r_state != IDLE) && (r_state != RERUN);
+    assign o_wait      = (r_state == SW) || ((r_state == S4) && r_sw) || (r_state == M_SYNC) || (r_state == M_VMA);
     assign o_float     = (r_state == RERUN) || ((r_state == IDLE) && !i_halt_n);
 
     always_ff @(posedge i_clk or negedge i_rst_n) begin : BUS_CYCLE
@@ -170,6 +195,7 @@ module mot_68000_bus_cycle_unit
             r_err      <= 1'b0;
             r_rerun    <= 1'b0;
             r_iack_vpa <= 1'b0;
+            r_sw       <= 1'b0;
             r_done     <= 1'b0;
             r_done_err <= 1'b0;
             r_done_vpa <= 1'b0;
@@ -182,7 +208,7 @@ module mot_68000_bus_cycle_unit
             r_done     <= 1'b0;
             r_done_err <= 1'b0;
             r_done_vpa <= 1'b0;
-            if (i_req && !r_pend) begin
+            if (w_take) begin
                 r_pend <= 1'b1;
                 r_wr   <= i_wr;
                 r_byte <= i_byte;
@@ -194,10 +220,14 @@ module mot_68000_bus_cycle_unit
                 IDLE: if (r_pend && w_can_start) begin
                     r_state  <= S0;
                     r_fc_drv <= r_fc;
+                end else if (w_take && w_can_start) begin   // accepted in a CLK-low state: starts at once
+                    r_state  <= S0;
+                    r_fc_drv <= i_fc;
                 end
                 S0: begin
                     r_state   <= S1;
                     r_adr_drv <= r_adr;
+                    r_sw      <= 1'b0;
                 end
                 S1: r_state <= S2;
                 S2: r_state <= S3;
@@ -214,6 +244,7 @@ module mot_68000_bus_cycle_unit
                         r_state    <= w_vma_ok ? M_VMA : M_SYNC;
                     end else begin
                         r_state <= SW;
+                        r_sw    <= 1'b1;
                     end
                 end
                 SW: r_state <= S4;
@@ -231,8 +262,10 @@ module mot_68000_bus_cycle_unit
                     if (r_rerun) begin
                         r_state <= RERUN;
                     end else begin
-                        r_state    <= IDLE;
-                        r_pend     <= 1'b0;
+                        // A request accepted this state starts the next cycle at once.
+                        r_state    <= w_next_now ? S0 : IDLE;
+                        if (w_next_now) r_fc_drv <= i_fc;
+                        if (!w_take) r_pend <= 1'b0;
                         r_done     <= 1'b1;
                         r_done_err <= r_err;
                         r_done_vpa <= r_iack_vpa;
