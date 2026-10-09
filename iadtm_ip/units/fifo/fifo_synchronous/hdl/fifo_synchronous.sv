@@ -79,14 +79,19 @@ module fifo_synchronous
     simple_dual_port_memory
     #(  .D              ( D              ),
         .N              ( N              ),
+        .A              ( A              ),
         .REGISTERED     ( REGISTERED     ))
     u_simple_dual_port_memory
     (   .i_clk          ( i_clk          ),
+        .i_rst_n        ( i_rst_n        ),
         .i_wadr         ( wptr[A-1:0]    ),
         .i_wena         ( i_wena & ~o_full ),
+        .i_wstrb        ( {((D+7)/8){1'b1}} ),
         .i_wdat         ( i_wdat         ),
         .i_radr         ( rptr[A-1:0]    ),
         .i_rena         ( i_rena & ~o_empty ),
+        .i_rstrb        ( {((D+7)/8){1'b1}} ),
+        .i_einj_mask    ( {D{1'b0}}      ),
         .o_rdat         ( o_rdat         ));
 
 endmodule : fifo_synchronous

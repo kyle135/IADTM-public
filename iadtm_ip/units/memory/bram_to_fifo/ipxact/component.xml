@@ -9,7 +9,7 @@
   its parameters; integrators connect the BRAM and FIFO signal-level
   ports themselves.
 
-    parameters  -> D, A, B, LW (defaults match the SV declaration).
+    parameters  -> D, A, B, LW, BIDIR (defaults match the SV declaration).
     fileSets    -> HDL source.
 
   No <memoryMaps> (no internal storage), no <busInterfaces>
@@ -75,6 +75,11 @@
       <ipxact:name>LW</ipxact:name>
       <ipxact:displayName>Length register width</ipxact:displayName>
       <ipxact:value>16</ipxact:value>
+    </ipxact:parameter>
+    <ipxact:parameter parameterId="BIDIR" type="int">
+      <ipxact:name>BIDIR</ipxact:name>
+      <ipxact:displayName>1 = also transfer FIFO to BRAM</ipxact:displayName>
+      <ipxact:value>0</ipxact:value>
     </ipxact:parameter>
   </ipxact:parameters>
 

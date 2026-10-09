@@ -11,7 +11,8 @@
                    downstream EDA tool can use this to emit base/limit
                    constants when this unit is wrapped behind a bus
                    interface (see axim_bram for an example wrapper).
-    parameters  -> D, N, SYNC_READ (defaults match the SV declaration).
+    parameters  -> D, N, A, REGISTERED, RESET_RDAT, DW, DR, READ_STRB, INJECT_PORT
+                   (defaults match the SV declaration).
     fileSets    -> HDL source for the instantiated module.
 
   There is no <busInterfaces> section because the unit's I/O is
@@ -92,10 +93,35 @@
       <ipxact:displayName>Word depth</ipxact:displayName>
       <ipxact:value>1024</ipxact:value>
     </ipxact:parameter>
-    <ipxact:parameter parameterId="SYNC_READ" type="bit">
-      <ipxact:name>SYNC_READ</ipxact:name>
+    <ipxact:parameter parameterId="REGISTERED" type="bit">
+      <ipxact:name>REGISTERED</ipxact:name>
       <ipxact:displayName>1 = registered read; 0 = combinational read</ipxact:displayName>
       <ipxact:value>1</ipxact:value>
+    </ipxact:parameter>
+    <ipxact:parameter parameterId="RESET_RDAT" type="bit">
+      <ipxact:name>RESET_RDAT</ipxact:name>
+      <ipxact:displayName>1 = i_rst_n clears the read register</ipxact:displayName>
+      <ipxact:value>0</ipxact:value>
+    </ipxact:parameter>
+    <ipxact:parameter parameterId="DW" type="int">
+      <ipxact:name>DW</ipxact:name>
+      <ipxact:displayName>Write data width (default D)</ipxact:displayName>
+      <ipxact:value>32</ipxact:value>
+    </ipxact:parameter>
+    <ipxact:parameter parameterId="DR" type="int">
+      <ipxact:name>DR</ipxact:name>
+      <ipxact:displayName>Read data width (default D)</ipxact:displayName>
+      <ipxact:value>32</ipxact:value>
+    </ipxact:parameter>
+    <ipxact:parameter parameterId="READ_STRB" type="bit">
+      <ipxact:name>READ_STRB</ipxact:name>
+      <ipxact:displayName>1 = i_rstrb read byte enables</ipxact:displayName>
+      <ipxact:value>0</ipxact:value>
+    </ipxact:parameter>
+    <ipxact:parameter parameterId="INJECT_PORT" type="bit">
+      <ipxact:name>INJECT_PORT</ipxact:name>
+      <ipxact:displayName>1 = i_einj_mask error injection on the read data</ipxact:displayName>
+      <ipxact:value>0</ipxact:value>
     </ipxact:parameter>
   </ipxact:parameters>
 

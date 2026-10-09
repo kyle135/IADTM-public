@@ -96,10 +96,6 @@ resolution in the affected README revision history or the repository changelog.
 | `FEAT-025` | Feature | AXI Stream DMA | Add an optional memory-to-stream/read-back mode. | [Unit README](iadtm_ip/units/axis/axis_to_axim_dma/README.md) |
 | `FEAT-026` | Feature | Four-core MIPS32 | Add per-core performance counters. | [Unit README](iadtm_ip/units/cpu/mips32_1x4/README.md) |
 | `HW-017` | Hardware | Four-core MIPS32 | Add a JTAG debug interface. | [Unit README](iadtm_ip/units/cpu/mips32_1x4/README.md) |
-| `FEAT-027` | Feature | BRAM-to-FIFO | Add byte-enable/write-side passthrough if bidirectional operation is required. | [Unit README](iadtm_ip/units/memory/bram_to_fifo/README.md) |
-| `FEAT-028` | Feature | ECC memory | Add stronger multi-symbol codes and optionally separate data/codeword storage. | [Unit README](iadtm_ip/units/memory/ecc_memory/README.md) |
-| `FEAT-029` | Feature | Simple dual-port memory | Add read byte enables, asymmetric port widths, and a production error-injection port. | [Unit README](iadtm_ip/units/memory/simple_dual_port_memory/README.md) |
-| `FEAT-030` | Feature | True dual-port memory | Add a CDC-FIFO companion, asymmetric port widths, and WRITE_FIRST/NO_CHANGE modes. | [Unit README](iadtm_ip/units/memory/true_dual_port_memory/README.md) |
 | `FEAT-031` | Feature | Wishbone | Implement a separate priority or round-robin multi-master arbiter if one is required. | [Unit README](iadtm_ip/units/wishbone/wishbone_arbiter/README.md) |
 | `FEAT-032` | Feature | Wishbone generic master | Expose optional `lock_o`, `tga_o`, and `tgc_o` tags. | [Unit README](iadtm_ip/units/wishbone/wishbone_generic_master/README.md) |
 

@@ -5,16 +5,20 @@
 > **Repository tracker:** Task status, category, and priority are maintained in the
 > [central issue index](../../../../ISSUES.md).
 
-Symmetric true dual-port memory. Two independent ports — A and B — each
+True dual-port memory. Two independent ports — A and B — each
 with its own clock, sync reset, address, chip-enable, write-enable,
 byte-strobes, write-data, and read-data. **Either port can read OR
 write any address** on its own clock edge; the two ports operate in
-parallel and can target the same or different addresses. Read-during-
-write semantics are **READ_FIRST** (the read register receives the
-PREVIOUS value of `mem[adr]` when a write commits on the same edge).
+parallel and can target the same or different addresses. The two ports can
+be different widths (`DA` / `DB`), and each port's read-during-write
+behaviour is selectable (`READ_MODE_A` / `READ_MODE_B`: **READ_FIRST** by
+default — the read register receives the
+PREVIOUS value of `mem[adr]` when a write commits on the same edge —
+**WRITE_FIRST** or **NO_CHANGE**).
 Concurrent same-address writes from both ports are a hardware collision
 and the resulting stored value is undefined — the integrator must
-prevent this.
+prevent this. A companion CDC FIFO, `tdp_cdc_fifo`, builds an asynchronous
+FIFO directly on this RAM.
 
 The coding style infers Xilinx BRAM (`RAMB18E1`/`RAMB36E1`) and Intel
 M20K/M10K primitives in true-dual-port mode. The installed Sky130 OpenRAM
@@ -40,6 +44,9 @@ incorrect.
    - 6.3 [Simultaneous A / B Access Rules](#63-simultaneous-a--b-access-rules)
    - 6.4 [Reset](#64-reset)
    - 6.5 [Memory Pre-Load (`MEM_INIT_FILE`)](#65-memory-pre-load-mem_init_file)
+   - 6.6 [Read-During-Write Modes (`READ_MODE_A` / `READ_MODE_B`)](#66-read-during-write-modes-read_mode_a--read_mode_b)
+   - 6.7 [Asymmetric Port Widths (`DA` / `DB`)](#67-asymmetric-port-widths-da--db)
+   - 6.8 [CDC FIFO Companion (`tdp_cdc_fifo`)](#68-cdc-fifo-companion-tdp_cdc_fifo)
 7. [Verification](#7-verification)
    - 7.1 [Files](#71-files)
    - 7.2 [Test Cases](#72-test-cases)
@@ -123,7 +130,8 @@ flowchart LR
 
 | File | Module | Status |
 |------|--------|--------|
-| `hdl/true_dual_port_memory.sv` | `true_dual_port_memory` | **Complete** — symmetric Port A / Port B with READ_FIRST, byte-strobes, optional sync reset, optional `$readmemh` preload |
+| `hdl/true_dual_port_memory.sv` | `true_dual_port_memory` | **Complete** — Port A / Port B with selectable read-during-write mode, optional asymmetric widths, byte-strobes, optional sync reset, optional `$readmemh` preload |
+| `hdl/tdp_cdc_fifo.sv` | `tdp_cdc_fifo` | **Complete** — asynchronous FIFO (Gray pointers, two-flop synchronizers) on this RAM, with independent write and read widths |
 
 ---
 
@@ -131,16 +139,25 @@ flowchart LR
 
 | Parameter         | Type      | Default | Description |
 |-------------------|-----------|---------|-------------|
-| `D`               | `int`     | 32      | Data bus width in bits. Must be a multiple of 8 when any bit of `i_awstrb` / `i_bwstrb` is ever de-asserted. |
-| `N`               | `int`     | 1024    | Number of words in the RAM |
+| `D`               | `int`     | 32      | Data bus width in bits (default for both `DA` and `DB`). Must be a multiple of 8 when any bit of `i_awstrb` / `i_bwstrb` is ever de-asserted. |
+| `N`               | `int`     | 1024    | Number of port-A words in the RAM |
+| `A`               | `int`     | 10      | Port A address width (`i_aadr`); 10 matches the default `N = 1024` |
+| `REGISTERED`      | `bit`     | `1`     | `1` = registered (1-cycle) read; `0` = combinational read (behavioural model only; `READ_MODE_x` has no effect) |
 | `RESET_RDAT`      | `bit`     | `0`     | `1` = `i_arst_n` / `i_brst_n` synchronously clear `o_ardat` / `o_brdat`. `0` = no reset-port effect; both `i_arst_n` and `i_brst_n` ignored |
-| `MEM_INIT_FILE`   | untyped   | `""`    | Non-empty string ⇒ `$readmemh(MEM_INIT_FILE, mem)` runs at elaboration. Empty ⇒ zero-init in simulation only |
+| `MEM_INIT_FILE`   | untyped   | `""`    | Non-empty string ⇒ `$readmemh(MEM_INIT_FILE, mem)` runs at elaboration. Empty ⇒ zero-init in simulation only. With asymmetric widths the hex words are the narrow storage words |
+| `DA`              | `int`     | `D`     | Port A data width in bits |
+| `DB`              | `int`     | `D`     | Port B data width in bits. `DA` and `DB` must be integer multiples of one another |
+| `AB`              | `int`     | `A` (`DA = DB`), otherwise `$clog2(N*DA/DB)` | Port B address width (`i_badr`) |
+| `READ_MODE_A`     | `int`     | `0`     | Port A read-during-write: `0` READ_FIRST, `1` WRITE_FIRST, `2` NO_CHANGE |
+| `READ_MODE_B`     | `int`     | `0`     | Port B read-during-write: `0` READ_FIRST, `1` WRITE_FIRST, `2` NO_CHANGE |
 
 Derived constants:
 
 | Constant | Formula     | Description                              |
 |----------|-------------|------------------------------------------|
-| `B`      | `(D + 7)/8` | Byte-enable width (`i_awstrb` / `i_bwstrb` width) |
+| `B`      | `(DA + 7)/8`| Port A byte-enable width (`i_awstrb`); port B uses `(DB + 7)/8` |
+| `DM`     | `min(DA, DB)`| Storage word width (the narrower port) |
+| `NM`     | `N * DA / DM`| Storage words in the array |
 
 ---
 
@@ -158,9 +175,9 @@ See [`iadtm_ip/doc/CODING_STANDARDS.md`](../../../doc/CODING_STANDARDS.md).
 | `i_aadr`   | in  | `[$clog2(N)-1:0]` | Port A address |
 | `i_aena`   | in  | 1                 | Port A chip-enable. Gates both read and write — when low, `o_ardat` holds and no write commits. |
 | `i_awena`  | in  | 1                 | Port A write-enable (effective only when `i_aena = 1`). |
-| `i_awstrb` | in  | `[B-1:0]`         | Port A per-byte write strobes. Bit `b` set ⇒ `mem[i_aadr][b*8 +: 8]` updates from `i_awdat[b*8 +: 8]`. Tie all-ones for a whole-word write. |
-| `i_awdat`  | in  | `[D-1:0]`         | Port A write data bus |
-| `o_ardat`  | out | `[D-1:0]`         | Port A read data bus (registered; **READ_FIRST** — returns the OLD value of `mem[i_aadr]` even when written on the same edge) |
+| `i_awstrb` | in  | `[(DA+7)/8-1:0]`  | Port A per-byte write strobes. Bit `b` set ⇒ `mem[i_aadr][b*8 +: 8]` updates from `i_awdat[b*8 +: 8]`. Tie all-ones for a whole-word write. |
+| `i_awdat`  | in  | `[DA-1:0]`        | Port A write data bus |
+| `o_ardat`  | out | `[DA-1:0]`        | Port A read data bus (registered; READ_FIRST by default — returns the OLD value of `mem[i_aadr]` even when written on the same edge; see `READ_MODE_A`) |
 
 ### 4.2 Port B
 
@@ -168,12 +185,12 @@ See [`iadtm_ip/doc/CODING_STANDARDS.md`](../../../doc/CODING_STANDARDS.md).
 |------------|-----|-------------------|----------------|
 | `i_bclk`   | in  | 1                 | Port B clock   |
 | `i_brst_n`  | in  | 1                 | Port B active-low synchronous reset of `o_brdat`. Only effective when `RESET_RDAT = 1`; tie high if unused. |
-| `i_badr`   | in  | `[$clog2(N)-1:0]` | Port B address |
+| `i_badr`   | in  | `[AB-1:0]`        | Port B address |
 | `i_bena`   | in  | 1                 | Port B chip-enable. Gates both read and write. |
 | `i_bwena`  | in  | 1                 | Port B write-enable (effective only when `i_bena = 1`). |
-| `i_bwstrb` | in  | `[B-1:0]`         | Port B per-byte write strobes. |
-| `i_bwdat`  | in  | `[D-1:0]`         | Port B write data bus |
-| `o_brdat`  | out | `[D-1:0]`         | Port B read data bus (registered; **READ_FIRST**) |
+| `i_bwstrb` | in  | `[(DB+7)/8-1:0]`  | Port B per-byte write strobes. |
+| `i_bwdat`  | in  | `[DB-1:0]`        | Port B write data bus |
+| `o_brdat`  | out | `[DB-1:0]`        | Port B read data bus (registered; READ_FIRST by default; see `READ_MODE_B`) |
 
 ---
 
@@ -202,7 +219,8 @@ contents, *then* the write commits. This is the BRAM
 `always @(posedge clk) begin o_rdat <= mem[adr]; mem[adr] <= wdat; end`
 construct produces naturally (both updates are NBAs scheduled at the
 end of the time slot; the right-hand sides are sampled in the active
-region).
+region). This is the default (`READ_MODE_A` / `READ_MODE_B = 0`); §6.6
+describes WRITE_FIRST and NO_CHANGE.
 
 ```mermaid
 sequenceDiagram
@@ -253,6 +271,84 @@ on the shared `mem` array before any clock edge. Path is resolved
 relative to the simulator's CWD; pass `"hvl/init.hex"` etc. for
 portability.
 
+### 6.6 Read-During-Write Modes (`READ_MODE_A` / `READ_MODE_B`)
+
+With a registered read (`REGISTERED = 1`) each port has its own read-during-write mode, selected
+by `READ_MODE_A` / `READ_MODE_B`. It governs what the read register receives on an edge where
+the **same port** writes (`i_xena = 1`, `i_xwena = 1` and at least one strobe set) while it
+reads; a cycle with `i_xwena = 1` and all strobes low is a plain read.
+
+| Value | Mode | Read register on a same-port write | Read register without a write |
+|-------|------|-------------------------------------|-------------------------------|
+| `0`   | READ_FIRST (default) | The OLD `mem[adr]` | `mem[adr]` |
+| `1`   | WRITE_FIRST | The word as stored: strobed bytes show `i_xwdat`, the other bytes the old contents | `mem[adr]` |
+| `2`   | NO_CHANGE | Unchanged (holds its previous value) | `mem[adr]` |
+
+The write itself is identical in all modes. A reset (`RESET_RDAT = 1`, `i_xrst_n = 0`) clears the
+read register and suppresses the write of that cycle in every mode. With `REGISTERED = 0` the read is
+combinational and the mode has no effect. A write on one port and a read of the same address on
+the other port is a cross-clock race in every mode (see §6.3). The vendor-primitive paths
+(`ALTERA_DUAL_PORT_RAM`, `XILINX_DUAL_PORT_RAM`) implement READ_FIRST only.
+
+### 6.7 Asymmetric Port Widths (`DA` / `DB`)
+
+Port A is `DA` bits wide and port B `DB` bits wide (both default to `D`, so existing
+instantiations are unchanged). `DA` and `DB` must be integer multiples of one another. The array
+is stored in words of the narrower width `DM`; the wider port covers `DA / DM` (or `DB / DM`)
+consecutive storage words, the **lowest storage word in the least significant bits** (the Xilinx
+BRAM layout). Equivalently the memory is one bit string with the port-A word `a` at bit `a * DA`
+and the port-B word `b` at bit `b * DB`. `N` counts port-A words; port B has `N * DA / DB` words and
+`i_badr` is `AB` bits wide.
+
+| `DA` | `DB` | Port B words (`N = 1024`) | `AB` | Example |
+|------|------|---------------------------|------|---------|
+| 32   | 8    | 4096                      | 12   | A writes `0x44332211` to word 3; B reads `0x11`, `0x22`, `0x33`, `0x44` at addresses 12 to 15 |
+| 8    | 32   | 256                       | 8    | A writes bytes to words 8 to 11; B reads one word at address 2 = `{b11, b10, b9, b8}` |
+| 9    | 36   | 256                       | 8    | non-byte widths: one whole-word strobe (`i_xwstrb[0]`) per write |
+
+When the storage word is a multiple of 8 bits `i_awstrb` / `i_bwstrb` have one bit per byte of the
+port word; for other widths the strobe is whole-word and only bit 0 is used. The two ports must not
+write overlapping bits in the same instant (§6.3 applies to the overlapping bit ranges). The
+vendor-primitive paths implement the symmetric configuration only.
+
+### 6.8 CDC FIFO Companion (`tdp_cdc_fifo`)
+
+`hdl/tdp_cdc_fifo.sv` is an asynchronous FIFO built directly on this RAM: port A is the write side
+(`i_wclk`), port B the read side (`i_rclk`). Around the RAM it holds only two Gray-coded pointers, a
+two-flop synchronizer per direction and the full / empty comparison, so it needs no other unit
+(`fifo_asynchronous` reaches the same behaviour through separate counter, Gray-code and synchronizer
+units and adds watermark outputs). It also supports different write and read widths.
+
+| Parameter | Default | Description |
+|-----------|---------|-------------|
+| `DW`      | 32      | Write data width in bits |
+| `DR`      | `DW`    | Read data width in bits (an integer multiple or divisor of `DW`) |
+| `N`       | 16      | Depth in write words (power of two, at least 2); capacity `N * DW` bits |
+
+| Port | Dir | Width | Description |
+|------|-----|-------|-------------|
+| `i_wclk`, `i_wrst_n` | in | 1 | Write clock and asynchronous active-low reset of the write domain |
+| `i_wena` | in | 1 | Write enable (ignored while `o_full`) |
+| `i_wdat` | in | `[DW-1:0]` | Write data |
+| `o_full` | out | 1 | Another write word does not fit |
+| `i_rclk`, `i_rrst_n` | in | 1 | Read clock and asynchronous active-low reset of the read domain |
+| `i_rena` | in | 1 | Read enable (ignored while `o_empty`) |
+| `o_rdat` | out | `[DR-1:0]` | Read data, valid the clock after an accepted `i_rena` |
+| `o_empty` | out | 1 | Fewer than one read word stored |
+
+The FIFO is a bit stream: a write appends `DW` bits and a read takes the next `DR` bits, the lowest
+storage word first (a 32-bit word written to a `DR = 8` FIFO reads back as its four bytes, least
+significant byte first; four bytes written to a `DR = 32` FIFO read back as one word with the first byte
+in the least significant bits). Each domain counts its own words (`N` write words, `N*DW/DR` read
+words, one wrap bit); the pointers cross as Gray code through two flops, are decoded in the other
+domain and scaled to storage-word units, and the occupancy is their difference modulo twice the
+capacity. `o_full` = occupancy + one write word > capacity; `o_empty` = occupancy < one read word.
+Each side sees the other side's pointer a few clocks late, so the flags are conservative: `o_full`
+may stay high for a few clocks after a read frees space and `o_empty` for a few clocks after a write,
+but data is never overwritten or read before it is written. With nothing read, exactly `N` write
+words are accepted. Assert `i_wrst_n` and `i_rrst_n` together while both clocks run and release them
+together; the FIFO is then empty.
+
 ---
 
 ## 7. Verification
@@ -261,7 +357,7 @@ portability.
 
 | File | Status | Description |
 |------|--------|-------------|
-| `hvl/true_dual_port_memory_tb.sv` | **Complete** | Directed self-checking testbench; three DUT instances, exercises both ports together |
+| `hvl/true_dual_port_memory_tb.sv` | **Complete** | Directed self-checking testbench; three DUT instances, exercises both ports together, plus `tdp_env` (eight read-mode / width configurations against a flat-bit reference model) and `tdp_fifo_env` (six `tdp_cdc_fifo` configurations against a bit-stream scoreboard) |
 | `hvl/true_dual_port_memory_init.hex` | **Complete** | 4-line preload file used by T9 |
 
 ### 7.2 Test Cases
@@ -278,7 +374,47 @@ portability.
 | T8    | `RESET_RDAT = 1` — pulse `i_arst_n = 0` then `i_brst_n = 0`; verify both read registers clear to zero while memory contents are intact |
 | T9    | `MEM_INIT_FILE` — read addresses 0..3 on Port A and Port B; verify both see `0xAAAAAAAA` / `0xBBBBBBBB` / `0xCCCCCCCC` / `0xDDDDDDDD` |
 
-Test summary on the last run: **33 PASS, 0 FAIL**.
+Test summary on the last run: **225832 PASS, 0 FAIL** (T1–T9 plus the environments below).
+
+`tdp_env` drives random traffic on both ports (each port inside its own half of the bit space, so
+no cross-port write collisions) and compares both read registers every clock against a reference
+model that stores the array as one flat bit string: READ_FIRST, WRITE_FIRST (strobed bytes merged
+over the old word) and NO_CHANGE (hold on a write), byte or whole-word strobes, `RESET_RDAT` pulses
+(a reset cycle writes nothing) and the combinational read. Each environment also runs directed layout
+checks (port A writes, port B reads the same bits through its own width, and the other way round).
+
+| Env | `DA` / `DB` | `REGISTERED` | `RESET_RDAT` | `READ_MODE_A` / `_B` |
+|-----|-------------|--------------|--------------|----------------------|
+| t0  | 32 / 32     | 1            | 0            | 0 / 1 |
+| t1  | 32 / 32     | 1            | 0            | 2 / 0 |
+| t2  | 32 / 8      | 1            | 0            | 1 / 2 |
+| t3  | 8 / 32      | 1            | 0            | 2 / 1 |
+| t4  | 16 / 64     | 0            | 0            | 0 / 0 (no effect) |
+| t5  | 9 / 36 (non-byte) | 1      | 1            | 1 / 1 |
+| t6  | 8 / 8       | 1            | 1            | 1 / 2 |
+| t7  | 64 / 16     | 1            | 0            | 1 / 0 |
+
+`tdp_fifo_env` runs `tdp_cdc_fifo` on asynchronous clocks against a bit-stream scoreboard (the
+expected words are rebuilt from the storage words written, lowest first). Per configuration:
+empty and not full after reset; with no reads exactly `N` write words are accepted, `o_full` holds
+and further writes are refused; the drain returns every word in order and ends empty and not full;
+random traffic at 60/60, 90/25, 25/90, alternating bursts and 100/100 compares every word read,
+never reads an empty FIFO, conserves the stored words, and checks that `o_rdat` does not change on a
+read refused while the FIFO is empty; a reset in the middle of traffic leaves the
+FIFO empty and later data exact.
+
+| Env | `DW` / `DR` | `N` | Write / read clock |
+|-----|-------------|-----|--------------------|
+| f0  | 32 / 32     | 16  | 100 / 71 MHz |
+| f1  | 32 / 32     | 16  | 71 / 100 MHz |
+| f2  | 32 / 8      | 16  | 100 / 270 MHz |
+| f3  | 8 / 32      | 32  | 270 / 100 MHz |
+| f4  | 16 / 64     | 16  | 100 / 143 MHz |
+| f5  | 64 / 16     | 8   | 100 / 97 MHz |
+
+18 single-line RTL mutants of the memory and 14 of the FIFO (flag thresholds one word early or late,
+flags never asserted, writes or reads ignoring full / empty, Gray decode, pointers never crossing,
+pointer scaling, read address width, RAM enables, read-mode and width logic) are all caught.
 
 ### 7.3 How to Run
 
@@ -353,19 +489,13 @@ A + Port B byte-write path. Sky130hd has no native SRAM macro, so the
 
 No known functional issues. Optional enhancements parked for later:
 
-- **CDC FIFO companion module.** `fifo_asynchronous` already uses
-      this RAM as write-A / read-B; a thinner standalone wrapper
-      (gray-coded pointers + two-flop synchronisers) for callers that
-      want the FIFO behaviour without the rest of the
-      `fifo_asynchronous` plumbing is a natural follow-up.
-- **Asymmetric port widths.** Xilinx BRAMs support narrow-write /
-      wide-read or vice versa per port (`WRITE_WIDTH_A` /
-      `READ_WIDTH_B` etc.). A pair of parameters per port would let the
-      synthesiser pick that mode.
-- **WRITE_FIRST / NO_CHANGE alternative read modes.** READ_FIRST is
-      a single deterministic choice today. A `READ_MODE_A` /
-      `READ_MODE_B` parameter per port could expose the other two
-      Xilinx-style modes for callers that want them.
+- **Vendor-primitive paths.** `ALTERA_DUAL_PORT_RAM` and `XILINX_DUAL_PORT_RAM` map the
+      symmetric READ_FIRST configuration only; asymmetric widths and the other read modes
+      belong to the inferred-memory model (an `altsyncram` mapping of `DA` / `DB` and of
+      WRITE_FIRST would be a natural extension; NO_CHANGE has no `altsyncram` equivalent).
+- **`tdp_cdc_fifo` extras.** No almost-full / almost-empty watermarks or occupancy outputs, and
+      no first-word-fall-through read; use `fifo_asynchronous` when those are needed. The two
+      domain resets must be applied together.
 
 ---
 
@@ -380,3 +510,4 @@ No known functional issues. Optional enhancements parked for later:
 | 2026-05-18 | Kyle Gilsdorf  | README restructured to README_STANDARD §1–§11 form; added §9.1/§9.2/§9.2 ORFS-preserve-memories synthesis flow. | • Non-conforming doc layout<br>• Missing ORFS / Yosys synthesis results |
 | 2026-05-18 | Kyle Gilsdorf  | First feature pass: added `i_wstrb`, `RESET_RDAT` + `i_rrst_n`, `MEM_INIT_FILE`. Trimmed Port A/B prose to match the then-dual-clock simple-dual-port HDL. | • [closed] Byte-enable write port<br>• [closed] Initial-contents support<br>• [closed] Reconcile architectural prose vs HDL (partial — see next entry) |
 | 2026-05-18 | Kyle Gilsdorf  | **Upgrade to a real symmetric true dual-port.** Port A and Port B are now independent R/W ports — each with its own clock, sync reset, address, chip-enable, write-enable, byte-strobes, write-data, and read-data. READ_FIRST read-during-write semantics. Dropped `SYNC_READ` (true dual-port is always registered). Updated [`fifo_asynchronous`](../../fifo/fifo_asynchronous/hdl/fifo_asynchronous.sv) to wire its write-side onto Port A and its read-side onto Port B (`o_ardat` left unused, `i_bwena` tied 0); the FIFO TB was updated to drop the now-removed `SYNC_READ` parameter. TB rewritten end-to-end (33 PASS) — every test exercises both ports concurrently, including a direct READ_FIRST proof on Port A and symmetric byte-strobe coverage on both ports. | • [closed] **True symmetric dual-port upgrade** — the module name now matches the behaviour |
+| 2026-10-09 | Kyle Gilsdorf  | **Read modes, asymmetric widths and CDC FIFO companion.** New parameters `DA`, `DB`, `AB` (asymmetric port widths on the inferred memory, lowest storage word in the least significant bits) and `READ_MODE_A` / `READ_MODE_B` (READ_FIRST, WRITE_FIRST, NO_CHANGE); defaults leave existing instantiations unchanged. New [`tdp_cdc_fifo`](hdl/tdp_cdc_fifo.sv) asynchronous FIFO (Gray pointers, two-flop synchronizers, different write / read widths) built on this RAM. A reset cycle suppresses the write in the asymmetric path as it does in the symmetric one. Testbench extended with `tdp_env` and `tdp_fifo_env` (225832 PASS, 18 memory + 14 FIFO RTL mutants caught). | • [closed] **CDC-FIFO companion**<br>• [closed] **Asymmetric port widths**<br>• [closed] **WRITE_FIRST / NO_CHANGE modes** |

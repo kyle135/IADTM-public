@@ -13,6 +13,10 @@ is the FSM glue that drives `bram_ena` / `bram_addr` on one side and
 `fifo_wena` / `fifo_wdat` on the other, with `fifo_full` backpressure
 absorbed by stalling the BRAM read pipeline without dropping data.
 
+With `BIDIR = 1` the bridge also runs the other way: a transfer started with
+`write_mode` high pops `length` words from a FIFO and writes them into the BRAM with
+byte enables (`wr_strb`). `BIDIR = 0` (the default) keeps the unit read-only.
+
 ---
 
 ## Table of Contents
@@ -25,11 +29,13 @@ absorbed by stalling the BRAM read pipeline without dropping data.
    - 4.2 [Control](#42-control)
    - 4.3 [BRAM Interface](#43-bram-interface)
    - 4.4 [FIFO Write Interface](#44-fifo-write-interface)
+   - 4.5 [FIFO Read Interface (BIDIR)](#45-fifo-read-interface-bidir)
 6. [Protocol Behavior](#6-protocol-behavior)
    - 6.1 [State Machine](#61-state-machine)
    - 6.2 [Normal Transfer (no backpressure)](#62-normal-transfer-no-backpressure)
    - 6.3 [Backpressure (fifo_full stall)](#63-backpressure-fifo_full-stall)
    - 6.4 [Reset](#64-reset)
+   - 6.5 [FIFO to BRAM Transfer (BIDIR)](#65-fifo-to-bram-transfer-bidir)
 7. [Verification](#7-verification)
    - 7.1 [Files](#71-files)
    - 7.2 [Test Cases](#72-test-cases)
@@ -85,7 +91,7 @@ wrap at the top of the `A`-bit address space.
 
 | File | Module | Status |
 |------|--------|--------|
-| `hdl/bram_to_fifo.sv` | `bram_to_fifo` | **Complete** — 5-state FSM (IDLE → PREFETCH → STREAM → LAST_WRITE → DONE) with backpressure-safe stall |
+| `hdl/bram_to_fifo.sv` | `bram_to_fifo` | **Complete** — 5-state FSM (IDLE → PREFETCH → STREAM → LAST_WRITE → DONE) with backpressure-safe stall; optional `S_WRITE` state for FIFO → BRAM transfers (`BIDIR = 1`) |
 
 ---
 
@@ -97,6 +103,7 @@ wrap at the top of the `A`-bit address space.
 | `A`       | `int` | 32      | Address bus width in bits          |
 | `B`       | `int` | 4       | Byte-enable bus width in bits      |
 | `LW`      | `int` | 16      | Width of `length` in bits; the longest transfer is `2**LW - 1` words |
+| `BIDIR`   | `int` | 0       | `1` = FIFO → BRAM transfers are available (`write_mode`, `wr_strb`, FIFO read interface). `0` = read-only unit; the new inputs are ignored and `fifo_rena` stays low |
 
 ---
 
@@ -119,8 +126,10 @@ See [`iadtm_ip/doc/CODING_STANDARDS.md`](../../../doc/CODING_STANDARDS.md).
 | `arm` | in  | 1     | Start / continue transfer (level-sensitive). Must be held high for the duration of the transfer; deasserting aborts the operation and returns the FSM to `IDLE`. |
 | `start_addr` | in | A | First BRAM word to read. Sampled when the transfer starts. |
 | `length` | in | LW | Number of words to transfer. Sampled when the transfer starts; `0` never starts a transfer. |
-| `busy` | out | 1 | High from `PREFETCH` through `LAST_WRITE`. |
-| `done` | out | 1 | One-cycle pulse when the last word is written. |
+| `write_mode` | in | 1 | `BIDIR = 1`: `1` = FIFO → BRAM transfer, `0` = BRAM → FIFO. Sampled when the transfer starts. Ignored when `BIDIR = 0`. |
+| `wr_strb` | in | B | `BIDIR = 1`: byte enables applied to every BRAM write of a FIFO → BRAM transfer. Sampled when the transfer starts. |
+| `busy` | out | 1 | High from `PREFETCH` (or the first `WRITE` clock) through `LAST_WRITE` (or the last write). |
+| `done` | out | 1 | One-cycle pulse when the last word is written (to the FIFO or to the BRAM). |
 
 ### 4.3 BRAM Interface
 
@@ -128,9 +137,9 @@ See [`iadtm_ip/doc/CODING_STANDARDS.md`](../../../doc/CODING_STANDARDS.md).
 |--------------|-----|-------|--------------------------------------------------------------|
 | `bram_addr`  | out | A     | BRAM address                                                 |
 | `bram_rdata` | in  | D     | BRAM read data (valid 1 cycle after `bram_ena` is asserted)  |
-| `bram_wdata` | out | D     | BRAM write data (permanently tied to zero — unused)          |
-| `bram_ena`   | out | 1     | BRAM chip-enable                                             |
-| `bram_wena`  | out | B     | BRAM byte write-enable (permanently zero — read-only)        |
+| `bram_wdata` | out | D     | BRAM write data. The popped FIFO word during a FIFO → BRAM write, zero otherwise (always zero when `BIDIR = 0`) |
+| `bram_ena`   | out | 1     | BRAM chip-enable (read or write)                              |
+| `bram_wena`  | out | B     | BRAM byte write-enable. `wr_strb` during a FIFO → BRAM write, zero otherwise (always zero when `BIDIR = 0`) |
 
 ### 4.4 FIFO Write Interface
 
@@ -139,6 +148,17 @@ See [`iadtm_ip/doc/CODING_STANDARDS.md`](../../../doc/CODING_STANDARDS.md).
 | `fifo_wena` | out | 1     | FIFO write enable              |
 | `fifo_wdat` | out | D     | FIFO write data                |
 | `fifo_full` | in  | 1     | FIFO full flag (backpressure)  |
+
+### 4.5 FIFO Read Interface (BIDIR)
+
+Used by FIFO → BRAM transfers only (`BIDIR = 1`). With `BIDIR = 0`, tie `fifo_rdata` to
+anything and `fifo_empty` high; `fifo_rena` stays low.
+
+| Port         | Dir | Width | Description                                                    |
+|--------------|-----|-------|----------------------------------------------------------------|
+| `fifo_rena`  | out | 1     | FIFO read enable (pop one word)                                |
+| `fifo_rdata` | in  | D     | FIFO read data, valid the clock after `fifo_rena` (registered-read FIFO such as `fifo_asynchronous`) |
+| `fifo_empty` | in  | 1     | FIFO empty flag; `fifo_rena` is only asserted while it is low   |
 
 ---
 
@@ -270,6 +290,53 @@ returns to `IDLE`, all outputs are deasserted (`bram_ena = 0`,
 Once `rst_n` deasserts and `arm` goes high with a non-zero `length`, the next
 transfer starts from BRAM address `start_addr`.
 
+### 6.5 FIFO to BRAM Transfer (BIDIR)
+
+With `BIDIR = 1` and `write_mode = 1` when the transfer starts (`arm` high, `length != 0`), the
+FSM enters `WRITE` instead of `PREFETCH`:
+
+```mermaid
+stateDiagram-v2
+    IDLE --> WRITE : arm & length != 0 & write_mode
+    WRITE --> WRITE : pop while the FIFO has data, write the word that arrived
+    WRITE --> DONE : last word written
+    WRITE --> IDLE : ~arm (abort)
+    DONE --> IDLE
+```
+
+Every clock in `WRITE`:
+
+1. If words are still due and `fifo_empty` is low, `fifo_rena` pops one word.
+2. The word arrives on `fifo_rdata` the following clock and is written to the BRAM in that
+   clock: `bram_ena = 1`, `bram_wena = wr_strb`, `bram_wdata = fifo_rdata`, `bram_addr` = the
+   running address (starting at `start_addr`, incrementing per word, wrapping at the top of
+   the address space).
+
+The BRAM accepts a write every clock, so there is no BRAM-side stall: the transfer runs at one
+word per clock while the FIFO has data and simply waits (`busy` stays high, nothing is
+written) while it is empty. A transfer of `length` words with the FIFO never empty takes
+`length + 2` clocks, `busy` is high for `length + 1` of them, exactly as for a read transfer, and
+exactly `length` words are popped, however many the FIFO holds.
+
+| Cycle | state  | `fifo_rena` | `fifo_rdata` | `bram_ena` | `bram_wena` | `bram_addr` |
+|-------|--------|-------------|--------------|------------|-------------|-------------|
+| 0     | IDLE   | 0           | —            | 0          | 0           | —           |
+| 1     | WRITE  | 1 (word 0)  | —            | 0          | 0           | —           |
+| 2     | WRITE  | 1 (word 1)  | word 0       | 1          | `wr_strb`   | start       |
+| 3     | WRITE  | 1 (word 2)  | word 1       | 1          | `wr_strb`   | start + 1   |
+| 4     | WRITE  | 1 (word 3)  | word 2       | 1          | `wr_strb`   | start + 2   |
+| 5     | WRITE  | 0           | word 3       | 1          | `wr_strb`   | start + 3   |
+| 6     | DONE   | 0           | —            | 0          | 0           | —           |
+
+(`length = 4`, FIFO never empty.) Deasserting `arm` aborts: the unit returns to `IDLE` at the
+next clock without writing the word that has just arrived, so at most one word popped from the
+FIFO is dropped. `start_addr`, `length`, `write_mode` and `wr_strb` are sampled when the transfer
+starts and ignored afterwards. The FIFO must be a registered-read FIFO (data one clock after
+`fifo_rena`) whose `fifo_empty` reflects every earlier pop on the next clock, as in
+`fifo_asynchronous`.
+
+In BRAM → FIFO mode on a `BIDIR = 1` build `bram_wena`, `bram_wdata` and `fifo_rena` stay zero.
+
 ---
 
 ## 7. Verification
@@ -278,7 +345,7 @@ transfer starts from BRAM address `start_addr`.
 
 | File | Status | Description |
 |------|--------|-------------|
-| `hvl/bram_to_fifo_tb.sv` | **Complete** | Self-checking testbench with model BRAM + model FIFO (1415 checks); covers golden path, backpressure, abort, status outputs and the run-time start address and length |
+| `hvl/bram_to_fifo_tb.sv` | **Complete** | Self-checking testbench with model BRAM + model FIFO (1636 checks); covers golden path, backpressure, abort, status outputs, the run-time start address and length, and the `BIDIR = 1` FIFO → BRAM mode (`b2f_bidir_env`) |
 
 ### 7.2 Test Cases
 
@@ -300,10 +367,33 @@ transfer starts from BRAM address `start_addr`.
 | 14    | Abort mid-transfer, then re-arm with a different start and length                                   |
 | 15    | Back-to-back transfers with different start and length                                              |
 
+`b2f_bidir_env` instantiates a `BIDIR = 1` build with a registered-read FIFO source (random
+availability), a byte-enable BRAM model and a scoreboard that matches every word popped from the
+FIFO with every BRAM write (address, data, byte enables):
+
+| Test | Scenario |
+|------|----------|
+| W1   | FIFO → BRAM, 16 words, no stalls: `busy` for `length + 1` clocks, one pop and one write per word, `done` once |
+| W2   | Byte-enable masks `0x0`, `0x1`, `0x2`, `0x3`, `0x5`, `0x7`, `0x8`, `0xA`, `0xE`, `0xF`: only the strobed bytes change |
+| W3   | Random FIFO availability (30% and 60%), start 240 wrapping past the top of the memory |
+| W4   | Length sweep 1 to 300 words |
+| W5   | Zero length never starts; raising `length` with `arm` held starts the transfer |
+| W6   | Start, length, mode and byte enables changed after the start are ignored |
+| W7   | Abort mid-transfer (at most one popped word lost), then re-arm |
+| W8   | FIFO runs empty mid-transfer: the unit waits, then resumes without loss or an empty-FIFO pop |
+| W9   | BRAM → FIFO on the `BIDIR` build: data correct, no BRAM writes, no FIFO pops |
+| W10  | Round trip: FIFO → BRAM then BRAM → FIFO returns the words written |
+| W11  | Back-to-back write and read transfers |
+| W12  | The FIFO holds more words than `length`: exactly `length` words popped, the next transfer continues with the next words |
+
 The bench had never compiled under Icarus before this revision (`break` statements and a
 three-argument `$timeformat`); both are fixed. Eight RTL mutants (last-word handling, zero
 length, length off by one, ignored start address, early termination, stall advancing the address,
 last-read count, address wrap) are all caught.
+
+The write mode adds 16 RTL mutants (strobes forced, live or unsampled; popping an empty FIFO or
+beyond the length; fetch and write counts off by one; address not advancing; abort ignored; data
+zeroed; mode never entered; data never valid; write without data; start address; zero length), all caught.
 
 ### 7.3 How to Run
 
@@ -339,9 +429,11 @@ deliverables are saved under that run's `final/` directory.
 
 No known functional issues. Optional enhancements parked for later:
 
-- **Byte-enable passthrough.** `bram_wena` is held at zero today
-      (the bridge is read-only). If a future use case wants to write
-      into the BRAM from the FIFO side, this is the port to wire up.
+- **Dropped word on abort.** Aborting a FIFO → BRAM transfer discards the word already
+      popped but not yet written (at most one). A FIFO with a peek or undo-pop port would
+      allow a lossless abort.
+- **Look-ahead FIFOs.** The FIFO read side assumes a registered-read FIFO (data one clock
+      after `fifo_rena`).
 
 ---
 
@@ -353,3 +445,4 @@ No known functional issues. Optional enhancements parked for later:
 | 2026-05-18 | Kyle Gilsdorf  | README restructured to README_STANDARD §1–§11 form and synthesis behavior documented. | • Non-conforming doc layout<br>• Missing synthesis documentation |
 | 2026-08-05 | GitHub Copilot | Synthesis documentation updated to describe the current LibreLane flow and outputs. | • Obsolete synthesis-flow instructions |
 | 2026-10-09 | Kyle Gilsdorf  | Added run-time `start_addr` and `length` inputs (the `N` parameter is replaced by `LW`); a one-word transfer no longer reads past the end. Bench repaired for Icarus and extended to 15 tests. | • FEAT-018: configurable transfer start address<br>• FEAT-019: run-time transfer length |
+| 2026-10-09 | Kyle D. Gilsdorf | Added the optional FIFO → BRAM transfer (`BIDIR = 1`): `write_mode` and `wr_strb` inputs, the FIFO read interface (`fifo_rena`, `fifo_rdata`, `fifo_empty`) and a `WRITE` state that pops `length` words and writes them with byte enables at one word per clock. `bram_wena` / `bram_wdata` carry the write when enabled and stay zero otherwise. New bench environment (`b2f_bidir_env`, 12 tests, 221 checks) and 16 write-mode mutants. | • FEAT-027: byte-enable / write-side passthrough |

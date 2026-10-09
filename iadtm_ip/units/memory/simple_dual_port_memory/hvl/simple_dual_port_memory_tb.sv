@@ -18,7 +18,285 @@
 //   T7: Byte-enable write merges only the strobed lanes (i_wstrb < all-ones).
 //   T8: RESET_RDAT=1, i_rst_n=0 clears o_rdat to zero synchronously.
 //   T9: MEM_INIT_FILE preloads memory contents at elaboration.
+//
+// sdp_env (eight configurations, random traffic against a flat-bit reference model plus
+// directed layout checks) covers the optional features:
+//   e0: D=32 registered, READ_STRB + INJECT_PORT        e1: D=32 combinational read, both
+//   e2: DW=32 / DR=8   (narrow read)                    e3: DW=8  / DR=32 (wide read)
+//   e4: DW=32 / DR=16  combinational read               e5: DW=16 / DR=64, RESET_RDAT
+//   e6: DW=9  / DR=36  (non-byte widths)                e7: DW=64 / DR=8   combinational read
+//   Checked every clock: registered / combinational read data against the model (read-first on
+//   a same-address read and write), asymmetric layout (lowest narrow word in the LSBs), write and
+//   read byte enables, error-injection mask (stored data unchanged), RESET_RDAT, and the
+//   read-enable hold.
 //-----------------------------------------------------------------------------
+`timescale 1ns/1ps
+
+module sdp_env
+#(  parameter integer ID          = 0,
+    parameter integer N           = 32,
+    parameter integer DW          = 32,
+    parameter integer DR          = 32,
+    parameter integer REGISTERED  = 1,
+    parameter integer RESET_RDAT  = 0,
+    parameter integer READ_STRB   = 0,
+    parameter integer INJECT_PORT = 0,
+    parameter integer CYCLES      = 6000
+)  (
+    output reg     done,
+    output integer pass_count,
+    output integer fail_count
+);
+
+    localparam integer A    = $clog2(N);
+    localparam integer NR   = (N * DW) / DR;
+    localparam integer AR   = (DW == DR) ? A : $clog2(NR);
+    localparam integer B    = (DW + 7) / 8;
+    localparam integer RB   = (DR + 7) / 8;
+    localparam integer DM   = (DW < DR) ? DW : DR;
+    localparam integer BYTEWISE = ((DM % 8) == 0) ? 1 : 0;
+
+    reg              clk   = 1'b0;
+    reg              rst_n = 1'b1;
+    reg  [A-1:0]     wadr  = '0;
+    reg              wena  = 1'b0;
+    reg  [B-1:0]     wstrb = {B{1'b1}};
+    reg  [DW-1:0]    wdat  = '0;
+    reg  [AR-1:0]    radr  = '0;
+    reg              rena  = 1'b0;
+    reg  [RB-1:0]    rstrb = {RB{1'b1}};
+    reg  [DR-1:0]    einj  = '0;
+    wire [DR-1:0]    rdat;
+
+    always #5 clk = ~clk;
+
+    simple_dual_port_memory
+    #(  .N(N), .A(A), .DW(DW), .DR(DR), .REGISTERED(REGISTERED), .RESET_RDAT(RESET_RDAT),
+        .READ_STRB(READ_STRB), .INJECT_PORT(INJECT_PORT))
+    u_dut
+    (   .i_clk(clk), .i_rst_n(rst_n),
+        .i_wadr(wadr), .i_wena(wena), .i_wstrb(wstrb), .i_wdat(wdat),
+        .i_radr(radr), .i_rena(rena), .i_rstrb(rstrb), .i_einj_mask(einj),
+        .o_rdat(rdat));
+
+    task automatic check(input string lbl, input bit cond);
+        if (cond) begin
+            pass_count = pass_count + 1;
+        end else begin
+            fail_count = fail_count + 1;
+            $display("[FAIL] sdp env%0d: %s @%t", ID, lbl, $realtime);
+        end
+    endtask
+
+    //-----------------------------------------------------------------------------------
+    // Reference model: one flat bit array. The write word sits at bit wadr*DW, the read
+    // word at bit radr*DR, bit 0 first (so the lowest narrow word is the LSBs).
+    //-----------------------------------------------------------------------------------
+    reg          ref_flat [0:N*DW-1];
+    reg [DR-1:0] exp_rdat = {DR{1'bx}};
+
+    function automatic [DR-1:0] ref_read(input integer a);
+        integer i;
+        begin
+            for (i = 0; i < DR; i = i + 1) ref_read[i] = ref_flat[a * DR + i];
+        end
+    endfunction
+
+    function automatic [DR-1:0] shape_m(input [DR-1:0] d, input [RB-1:0] st, input [DR-1:0] inj);
+        reg [DR-1:0] x;
+        integer i;
+        begin
+            x = d;
+            if (INJECT_PORT != 0) x = x ^ inj;
+            if (READ_STRB != 0)
+                for (i = 0; i < DR; i = i + 1)
+                    if (!st[i / 8]) x[i] = 1'b0;
+            shape_m = x;
+        end
+    endfunction
+
+    task automatic ref_write(input integer a, input [B-1:0] st, input [DW-1:0] d);
+        integer b, i;
+        begin
+            if (BYTEWISE != 0) begin
+                for (b = 0; b < B; b = b + 1)
+                    if (st[b])
+                        for (i = 0; i < 8; i = i + 1)
+                            ref_flat[a * DW + b * 8 + i] = d[b * 8 + i];
+            end else if (st[0]) begin
+                for (i = 0; i < DW; i = i + 1) ref_flat[a * DW + i] = d[i];
+            end
+        end
+    endtask
+
+    integer cmp_n = 0;
+
+    always @(posedge clk) begin : MODEL
+        if (REGISTERED != 0) begin
+            if (RESET_RDAT != 0 && !rst_n)  exp_rdat = {DR{1'b0}};
+            else if (rena)                  exp_rdat = shape_m(ref_read(radr), rstrb, einj);
+        end
+        if (wena) ref_write(wadr, wstrb, wdat);
+        #1;
+        if (cmp_n > 1) begin
+            if (REGISTERED != 0) begin
+                if (rdat !== exp_rdat) begin
+                    fail_count = fail_count + 1;
+                    if (fail_count < 6) $display("[FAIL] sdp env%0d: o_rdat=%h expected %h @%t", ID, rdat, exp_rdat, $realtime);
+                end else pass_count = pass_count + 1;
+            end else begin
+                if (rdat !== shape_m(ref_read(radr), rstrb, einj)) begin
+                    fail_count = fail_count + 1;
+                    if (fail_count < 6) $display("[FAIL] sdp env%0d: comb o_rdat=%h expected %h @%t", ID, rdat,
+                                                 shape_m(ref_read(radr), rstrb, einj), $realtime);
+                end else pass_count = pass_count + 1;
+            end
+        end
+        cmp_n = cmp_n + 1;
+    end
+
+    //-----------------------------------------------------------------------------------
+    // Random driver (negedge)
+    //-----------------------------------------------------------------------------------
+    bit rand_en = 1'b0;
+
+    always @(negedge clk) begin : DRIVER
+        if (rand_en) begin
+            wena  = ($urandom_range(0, 99) < 50);
+            wadr  = $urandom_range(0, N - 1);
+            wdat  = {$urandom, $urandom};
+            wstrb = (($urandom_range(0, 3) != 0) && (BYTEWISE != 0)) ? {B{1'b1}} : $urandom;
+            rena  = ($urandom_range(0, 99) < 70);
+            radr  = $urandom_range(0, NR - 1);
+            rstrb = $urandom;
+            einj  = ($urandom_range(0, 1) != 0) ? (DR'(1) << $urandom_range(0, DR - 1)) : {$urandom, $urandom};
+            if (RESET_RDAT != 0) rst_n = ($urandom_range(0, 99) >= 6);
+        end
+    end
+
+    //-----------------------------------------------------------------------------------
+    // Directed layout checks
+    //-----------------------------------------------------------------------------------
+    task automatic dwrite(input integer a, input [DW-1:0] d);
+        begin
+            @(negedge clk);
+            wadr = a; wdat = d; wstrb = {B{1'b1}}; wena = 1'b1;
+            @(negedge clk);
+            wena = 1'b0;
+        end
+    endtask
+
+    task automatic dread(input integer a, input [RB-1:0] st, input [DR-1:0] inj, output [DR-1:0] q);
+        begin
+            @(negedge clk);
+            radr = a; rena = 1'b1; rstrb = st; einj = inj;
+            if (REGISTERED != 0) begin @(posedge clk); #2; end
+            else #2;
+            q = rdat;
+            @(negedge clk);
+            rena = 1'b0; rstrb = {RB{1'b1}}; einj = {DR{1'b0}};
+        end
+    endtask
+
+    reg [DR-1:0] q;
+    reg [DW-1:0] word;
+    reg [DR-1:0] piece;
+    integer      k, ratio, bad;
+
+    initial begin : SUITE
+        done = 1'b0;
+        pass_count = 0;
+        fail_count = 0;
+        for (k = 0; k < N * DW; k = k + 1) ref_flat[k] = 1'b0;
+        repeat (4) @(posedge clk);
+
+        // Layout: the lowest narrow word is the least significant part of the wide word
+        if (DW > DR) begin
+            ratio = DW / DR;
+            word  = {$urandom, $urandom};
+            dwrite(3, word);
+            bad = 0;
+            for (k = 0; k < ratio; k = k + 1) begin
+                dread(3 * ratio + k, {RB{1'b1}}, {DR{1'b0}}, q);
+                piece = word >> (k * DR);
+                if (q !== piece) bad = bad + 1;
+            end
+            check("wide write read back as narrow words, lowest address in the LSBs", bad == 0);
+        end else if (DW < DR) begin
+            ratio = DR / DW;
+            begin : ASSEMBLE
+                reg [DR-1:0] expv;
+                reg [DW-1:0] w [0:63];
+                for (k = 0; k < ratio; k = k + 1) begin
+                    w[k] = {$urandom, $urandom};
+                    dwrite(2 * ratio + k, w[k]);
+                end
+                expv = 0;
+                for (k = 0; k < ratio; k = k + 1) expv = expv | (DR'(w[k]) << (k * DW));
+                dread(2, {RB{1'b1}}, {DR{1'b0}}, q);
+                check("narrow writes read back as one wide word, lowest address in the LSBs", q === expv);
+            end
+        end else begin
+            word = {$urandom, $urandom};
+            dwrite(5, word);
+            dread(5, {RB{1'b1}}, {DR{1'b0}}, q);
+            check("whole word write and read", q === word);
+        end
+
+        // Read byte enables: a disabled byte reads zero, the array is untouched
+        if (READ_STRB != 0) begin
+            dread(0, {RB{1'b1}}, {DR{1'b0}}, q);
+            begin : RS
+                reg [DR-1:0] full;
+                reg [DR-1:0] expv;
+                reg [RB-1:0] st;
+                integer i;
+                full = q;
+                st   = {RB{1'b1}};
+                st[0] = 1'b0;
+                dread(0, st, {DR{1'b0}}, q);
+                expv = full;
+                for (i = 0; i < DR; i = i + 1) if (i / 8 == 0) expv[i] = 1'b0;
+                check("byte 0 disabled reads zero, the other bytes unchanged", q === expv);
+                dread(0, {RB{1'b0}}, {DR{1'b0}}, q);
+                check("all bytes disabled read zero", q === {DR{1'b0}});
+                dread(0, {RB{1'b1}}, {DR{1'b0}}, q);
+                check("the stored data is unchanged by a masked read", q === full);
+            end
+        end
+
+        // Error injection: XOR on the read, the array is untouched
+        if (INJECT_PORT != 0) begin
+            begin : INJ
+                reg [DR-1:0] full;
+                reg [DR-1:0] m;
+                dread(0, {RB{1'b1}}, {DR{1'b0}}, q);
+                full = q;
+                m = {DR{1'b0}};
+                m[DR - 1] = 1'b1;
+                m[0] = 1'b1;
+                dread(0, {RB{1'b1}}, m, q);
+                check("injection mask flips the masked bits", q === (full ^ m));
+                dread(0, {RB{1'b1}}, {DR{1'b0}}, q);
+                check("the stored data is unchanged by an injected read", q === full);
+            end
+        end
+
+        // Random traffic
+        rand_en = 1'b1;
+        repeat (CYCLES) @(posedge clk);
+        rand_en = 1'b0;
+        @(negedge clk);
+        wena = 1'b0;
+        rena = 1'b0;
+        repeat (4) @(posedge clk);
+        $display("sdp env%0d (DW=%0d DR=%0d REG=%0d RST=%0d RSTRB=%0d INJ=%0d): %0d PASS, %0d FAIL",
+                 ID, DW, DR, REGISTERED, RESET_RDAT, READ_STRB, INJECT_PORT, pass_count, fail_count);
+        done = 1'b1;
+    end
+
+endmodule : sdp_env
+
 module simple_dual_port_memory_tb;
 
     localparam integer D  = 32;
@@ -70,6 +348,8 @@ module simple_dual_port_memory_tb;
         .i_wdat  ( i_wdat_c ),
         .i_radr  ( i_radr_c ),
         .i_rena  ( 1'b0     ),
+        .i_rstrb ( {B{1'b1}}),
+        .i_einj_mask( {D{1'b0}} ),
         .o_rdat  ( o_rdat_c )
     );
 
@@ -84,6 +364,8 @@ module simple_dual_port_memory_tb;
         .i_wdat  ( i_wdat ),
         .i_radr  ( i_radr ),
         .i_rena  ( i_rena ),
+        .i_rstrb ( {B{1'b1}}),
+        .i_einj_mask( {D{1'b0}} ),
         .o_rdat  ( o_rdat )
     );
 
@@ -98,6 +380,8 @@ module simple_dual_port_memory_tb;
         .i_wdat  ( i_wdat_r ),
         .i_radr  ( i_radr_r ),
         .i_rena  ( i_rena_r ),
+        .i_rstrb ( {B{1'b1}}),
+        .i_einj_mask( {D{1'b0}} ),
         .o_rdat  ( o_rdat_r )
     );
 
@@ -113,16 +397,41 @@ module simple_dual_port_memory_tb;
         .i_wdat  ( {D{1'b0}}),
         .i_radr  ( i_radr_i ),
         .i_rena  ( i_rena_i ),
+        .i_rstrb ( {B{1'b1}}),
+        .i_einj_mask( {D{1'b0}} ),
         .o_rdat  ( o_rdat_i )
     );
 
     integer pass_count = 0;
     integer fail_count = 0;
 
+    wire [7:0] env_d;
+    integer ep0, ef0, ep1, ef1, ep2, ef2, ep3, ef3, ep4, ef4, ep5, ef5, ep6, ef6, ep7, ef7;
+    wire env_done = &env_d;
+    wire [31:0] env_pass = ep0 + ep1 + ep2 + ep3 + ep4 + ep5 + ep6 + ep7;
+    wire [31:0] env_fail = ef0 + ef1 + ef2 + ef3 + ef4 + ef5 + ef6 + ef7;
+
+    sdp_env #(.ID(0), .DW(32), .DR(32), .REGISTERED(1), .READ_STRB(1), .INJECT_PORT(1))
+        u_e0 (.done(env_d[0]), .pass_count(ep0), .fail_count(ef0));
+    sdp_env #(.ID(1), .DW(32), .DR(32), .REGISTERED(0), .READ_STRB(1), .INJECT_PORT(1))
+        u_e1 (.done(env_d[1]), .pass_count(ep1), .fail_count(ef1));
+    sdp_env #(.ID(2), .DW(32), .DR(8),  .REGISTERED(1), .READ_STRB(1), .INJECT_PORT(1))
+        u_e2 (.done(env_d[2]), .pass_count(ep2), .fail_count(ef2));
+    sdp_env #(.ID(3), .DW(8),  .DR(32), .REGISTERED(1), .READ_STRB(1), .INJECT_PORT(1))
+        u_e3 (.done(env_d[3]), .pass_count(ep3), .fail_count(ef3));
+    sdp_env #(.ID(4), .DW(32), .DR(16), .REGISTERED(0), .READ_STRB(0), .INJECT_PORT(1))
+        u_e4 (.done(env_d[4]), .pass_count(ep4), .fail_count(ef4));
+    sdp_env #(.ID(5), .DW(16), .DR(64), .REGISTERED(1), .RESET_RDAT(1), .READ_STRB(1), .INJECT_PORT(0))
+        u_e5 (.done(env_d[5]), .pass_count(ep5), .fail_count(ef5));
+    sdp_env #(.ID(6), .DW(9),  .DR(36), .REGISTERED(1), .READ_STRB(1), .INJECT_PORT(1))
+        u_e6 (.done(env_d[6]), .pass_count(ep6), .fail_count(ef6));
+    sdp_env #(.ID(7), .DW(64), .DR(8),  .REGISTERED(0), .READ_STRB(1), .INJECT_PORT(0), .N(16))
+        u_e7 (.done(env_d[7]), .pass_count(ep7), .fail_count(ef7));
+
     initial forever #5 clk = ~clk;
 
     initial begin
-        repeat(500) @(posedge clk);
+        repeat(200000) @(posedge clk);
         $display("[TIMEOUT] @%0t", $realtime);
         $finish;
     end
@@ -312,6 +621,9 @@ module simple_dual_port_memory_tb;
             check_eq(9, o_rdat_i, 32'h11111111 * (j + 1));
         end
 
+        wait (env_done === 1'b1);
+        pass_count = pass_count + env_pass;
+        fail_count = fail_count + env_fail;
         $display("=== SUMMARY: %0d PASS, %0d FAIL ===", pass_count, fail_count);
         if (fail_count == 0) $display("[TEST] PASSED");
         else                 $display("[TEST] FAILED");

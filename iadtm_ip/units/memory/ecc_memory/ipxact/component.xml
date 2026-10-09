@@ -3,15 +3,18 @@
   IP-XACT (IEEE 1685-2022) component for ecc_memory.
 
   Primitive ECC-protected dual-clock memory. The user-visible width is
-  N bits but the underlying storage is C = N + P + 1 bits per word
-  (Hamming + overall parity for SECDED). The memoryMap below uses the
-  *user-visible* N-bit width — that is what an integrator wires up via
-  the wdata / rdata ports. The internal C-bit codeword width is an
+  N bits but the underlying storage is C bits per word: C = N + P + 1
+  (Hamming + overall parity for SECDED, CODE = 0) or C = (ceil(N/SYM) +
+  2*RS_T) * SYM (Reed-Solomon symbol code, CODE = 1). The memoryMap below
+  uses the *user-visible* N-bit width — that is what an integrator wires
+  up via the wdata / rdata ports. The internal C-bit codeword width is an
   implementation detail.
 
     memoryMaps  -> a single addressBlock (usage="memory") for the user-
                    facing N x D-word window.
-    parameters  -> N, D (defaults match the SV declaration; A is derived).
+    parameters  -> N, D, SYNC_STATUS, INJECT_PORT, SCRUB_ENABLE, CODE, SYM,
+                   RS_T, SPLIT_STORAGE (defaults match the SV declaration;
+                   A is derived).
     fileSets    -> HDL source.
 -->
 <ipxact:component
@@ -94,6 +97,26 @@
     <ipxact:parameter parameterId="SCRUB_ENABLE" type="bit">
       <ipxact:name>SCRUB_ENABLE</ipxact:name>
       <ipxact:displayName>1 = idle-time background read-modify-write scrubber (single-clock)</ipxact:displayName>
+      <ipxact:value>0</ipxact:value>
+    </ipxact:parameter>
+    <ipxact:parameter parameterId="CODE" type="int">
+      <ipxact:name>CODE</ipxact:name>
+      <ipxact:displayName>0 = Hamming SECDED, 1 = Reed-Solomon symbol code</ipxact:displayName>
+      <ipxact:value>0</ipxact:value>
+    </ipxact:parameter>
+    <ipxact:parameter parameterId="SYM" type="int">
+      <ipxact:name>SYM</ipxact:name>
+      <ipxact:displayName>CODE=1: symbol width in bits (3..8)</ipxact:displayName>
+      <ipxact:value>4</ipxact:value>
+    </ipxact:parameter>
+    <ipxact:parameter parameterId="RS_T" type="int">
+      <ipxact:name>RS_T</ipxact:name>
+      <ipxact:displayName>CODE=1: wrong symbols corrected per word (1 or 2)</ipxact:displayName>
+      <ipxact:value>1</ipxact:value>
+    </ipxact:parameter>
+    <ipxact:parameter parameterId="SPLIT_STORAGE" type="bit">
+      <ipxact:name>SPLIT_STORAGE</ipxact:name>
+      <ipxact:displayName>1 = data part and check part in two separate arrays</ipxact:displayName>
       <ipxact:value>0</ipxact:value>
     </ipxact:parameter>
   </ipxact:parameters>

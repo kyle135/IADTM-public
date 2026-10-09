@@ -241,6 +241,8 @@ module axim_bram
                 //-----------------------------------------//------------------------------
                 .i_radr             ( r_rd_addr          ), // [I][AW]  Read word index
                 .i_rena             ( 1'b1               ), // [I][1]   Always read
+                .i_rstrb            ( 1'b1               ), // [I][1]   Read byte enable (READ_STRB=0: unused)
+                .i_einj_mask        ( 8'd0               ), // [I][8]   Error injection mask (INJECT_PORT=0: unused)
                 .o_rdat             ( w_bram_rd_data[gb*8 +: 8] ));// [O][8] Lane read data
         end : GEN_BYTE_LANE
     endgenerate

@@ -166,6 +166,8 @@ module tg16_system
         //-----------------------------------------//------------------------------------
         .i_radr               ( o_phy_adr       ), // [13] Read Address
         .i_rena               ( 1'b1            ), // [ 1] Read Enable (Active High)
+        .i_rstrb              ( 1'b1            ), // [ 1] Read byte enable (READ_STRB=0: unused)
+        .i_einj_mask          ( 8'd0            ), // [ 8] Error injection mask (INJECT_PORT=0: unused)
         .o_rdat               ( w_boot_rom_rdat ));// [ 8] Read Data
 
     simple_dual_port_memory
@@ -192,6 +194,8 @@ module tg16_system
         .i_wdat               ( w_dat_bus      ), // [ 8] Write Data
         .i_radr               ( o_phy_adr       ), // [13] Read Address
         .i_rena               ( 1'b1            ), // [ 1] Read Enable (Active High)
+        .i_rstrb              ( 1'b1            ), // [ 1] Read byte enable (READ_STRB=0: unused)
+        .i_einj_mask          ( 8'd0            ), // [ 8] Error injection mask (INJECT_PORT=0: unused)
         .o_rdat               ( w_work_ram_rdat ));// [ 8] Read Data
 
     generate
@@ -223,6 +227,8 @@ module tg16_system
                 //  -------------------------------//------------------------------------
                 .i_radr       ( o_phy_adr       ), // [21] Read Address
                 .i_rena       ( 1'b1            ), // [ 1] Read Enable (Active High)
+                .i_rstrb      ( 1'b1            ), // [ 1] Read byte enable (READ_STRB=0: unused)
+                .i_einj_mask  ( 8'd0            ), // [ 8] Error injection mask (INJECT_PORT=0: unused)
                 .o_rdat       ( w_cart_rom_rdat ));// [ 8] Read Data
         end
         else begin : GEN_CART_ROM_UNUSED

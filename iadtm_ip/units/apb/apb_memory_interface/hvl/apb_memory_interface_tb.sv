@@ -103,6 +103,8 @@ module apb_memory_interface_tb
         .i_wdat        ( mem_wdat                ),
         .i_radr        ( mem_addr                ),
         .i_rena        ( mem_rena                ),
+        .i_rstrb       ( {(D+7)/8{1'b1}}         ),
+        .i_einj_mask   ( {D{1'b0}}               ),
         .o_rdat        ( mem_rdat                ));
 
     //-------------------------------------------------------------------------
