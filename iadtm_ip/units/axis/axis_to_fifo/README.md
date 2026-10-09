@@ -115,4 +115,4 @@ Result: 252 PASS, 0 FAIL. The bench was also run against the original design (an
 
 | Date | Commit | Author | Description |
 |------|--------|--------|-------------|
-| 2026-10-09 | _pending_ | Kyle D. Gilsdorf | Add optional `TLAST`, `TKEEP`, `TID` sidebands (FEAT-009). Replace the `axis_buffer` front end with a one-entry holding register: the old design dropped a word when `fifo_full` rose with a word in flight. Rewrite the testbench with four configurations and an in-order scoreboard. |
+| 2026-10-09 | `64784105` | Kyle D. Gilsdorf | Add optional `TLAST`, `TKEEP`, `TID` sidebands (FEAT-009). Replace the `axis_buffer` front end with a one-entry holding register: the old design dropped a word when `fifo_full` rose with a word in flight. Rewrite the testbench with four configurations and an in-order scoreboard. |
