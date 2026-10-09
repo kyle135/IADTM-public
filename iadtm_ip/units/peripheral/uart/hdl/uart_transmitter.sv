@@ -16,6 +16,10 @@
 //    2. Added `o_busy` (= state_r != IDLE) so apb_uart can expose TX-ready and
 //       throttle back-to-back writes.
 //  Everything else is unchanged from the baseline.
+//
+//  Parity: the PARITY state existed but was never entered. With parity_en=1 a parity
+//  bit now follows the last data bit (parity_odd=0: even parity, 1: odd parity) over
+//  the data bits actually sent (5..8). Both inputs are latched when the frame starts.
 //---------------------------------------------------------------------------------------
 `default_nettype none
 module uart_transmitter
@@ -36,6 +40,8 @@ module uart_transmitter
     input  wire [ 15:0] baud_rate,          // Baud rate
     input  wire         stop_count,         // Stop bit count
     input  wire [  1:0] data_count,         // Data bit count
+    input  wire         parity_en,          // 1 = send a parity bit after the data bits
+    input  wire         parity_odd,         // Parity sense: 0 = even, 1 = odd
     input  wire         transmit,           // Start trigger (single-cycle pulse is OK)
     input  wire [D-1:0] parallel_in,        // Parallel input data
     input  wire         parallel_in_valid,  // Parallel input data valid
@@ -71,6 +77,11 @@ module uart_transmitter
     state_t     state_r;                            // Current state
     reg  [2:0]  data_count_r;                       // Data bit counter (counts down from 4+data_count)
     reg         stop_count_r;                       // Stop bit counter
+    reg         r_parity_en_l;                      // parity_en latched at frame start
+    reg         r_parity_bit;                       // Parity bit value for the current frame
+    wire [3:0]  w_nbits      = {2'b00, data_count} + 4'd5;       // Data bits sent (5..8)
+    wire [3:0]  w_unsent     = 4'(D) - w_nbits;                  // Data bits not sent
+    wire [D-1:0] w_data_mask = {D{1'b1}} >> w_unsent;            // Selects the bits actually sent
     reg  [4:0]  r_bit_tick_count;                   // Oversample tick counter for bit-period pacing
     wire        parallel_in_ready;                  // Parallel input data ready
     wire        serial_out;
@@ -120,13 +131,15 @@ module uart_transmitter
             DATA: begin
                 TxD         = serial_out;
                 enable_posi = enable_tx;  // Shift P2S on each baud clock
-                if (enable_tx & (data_count_r == 3'd0))
-                    state_c = STOP;
+                if (enable_tx & (data_count_r == 3'd0)) begin
+                    if (r_parity_en_l) state_c = PARITY;
+                    else               state_c = STOP;
+                end
                 else
                     state_c = DATA;
             end
             PARITY: begin
-                TxD         = serial_out;
+                TxD         = r_parity_bit;
                 enable_posi = 1'b0;
                 if (enable_tx)
                     state_c = STOP;
@@ -158,6 +171,8 @@ module uart_transmitter
             tx_clk_r <= 1'b0;
             data_count_r <= 3'b0;
             stop_count_r <= 1'b0;
+            r_parity_en_l <= 1'b0;
+            r_parity_bit  <= 1'b0;
             r_bit_tick_count <= 5'd0;
             state_r <= IDLE;
 
@@ -180,6 +195,8 @@ module uart_transmitter
                 // count-down value (4..7) so that 0 signals last bit sent.
                 data_count_r <= {1'b0, data_count} + 3'd4;
                 stop_count_r <= stop_count;
+                r_parity_en_l <= parity_en;
+                r_parity_bit  <= parity_odd ^ (^(parallel_in & w_data_mask));
             end else if (state_r == DATA && enable_tx) begin
                 data_count_r <= data_count_r - 3'd1;
             end else if (state_r == STOP && enable_tx) begin

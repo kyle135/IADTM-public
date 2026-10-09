@@ -140,7 +140,9 @@ module tmds_encoder
         end
     endfunction
 
-    always @(*) w_qm = step1_encode(data);
+    // always_comb (not always @(*)) so w_qm is also evaluated at time 0; with always @(*) an
+    // input held at its initial value (e.g. black, data = 8'h00) never triggers it in Icarus.
+    always_comb w_qm = step1_encode(data);
 
     //-----------------------------------------------------------------------------------
     // Sequential logic

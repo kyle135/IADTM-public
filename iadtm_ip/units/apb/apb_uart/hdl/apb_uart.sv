@@ -307,6 +307,8 @@ module apb_uart
         .baud_rate         ( r_baud_rate        ), // [16] baud rate divisor (UART clock = pclk/(baud+1))
         .stop_count        ( r_stop_count       ), // [ 1] 0=1 stop bit, 1=2 stop bits
         .data_count        ( r_data_count       ), // [ 2] 00=5 bits, 01=6 bits, 10=7 bits, 11=8 bits
+        .parity_en         ( 1'b0               ), // [ 1] no parity bit (not exposed in this register map)
+        .parity_odd        ( 1'b0               ), // [ 1] unused with parity_en = 0
         //-----------------------------------------//------------------------------------
         // UART Transmitter Signals                // Size & Descriptions
         //-----------------------------------------//------------------------------------

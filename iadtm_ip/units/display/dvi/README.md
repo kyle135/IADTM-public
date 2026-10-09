@@ -12,11 +12,10 @@ Hardware-capable single-link DVI-D transmitter: video timing generator (reuses
 running-disparity (DC-balance) tracking, and a real 10:1 parallel-to-serial
 path per channel plus the fixed clock-channel training pattern.
 
-This exists alongside `display/hdmi`, which is a behavioral prototype only -
-its own README lists two gaps ("Add persistent running-disparity/DC-balance
-correction to the TMDS encoder", "Replace the pseudo-serial bit output with
-vendor or technology-specific 10:1 serialization") that this unit closes.
-`hdmi` was left as-is rather than modified in place.
+This exists alongside `display/hdmi`, which reuses this unit's `tmds_encoder` for its three
+channels (its filelist pulls in that one file) so the DC-balance gap its README once listed
+is closed there too. `hdmi` remains a behavioral DVI-mode prototype (pseudo-serial output,
+no data islands); this unit supplies the real 10:1 serializer.
 
 **Maturity:** **TMDS encoding and the GENERIC serializer path are simulation-
 verified (see Verification below) and confirmed to synthesize with 0 XST
@@ -56,10 +55,8 @@ timing, passed to `vga_syn_counters`; default 640x480@60), `TECHNOLOGY`
 
 Per DVI 1.0 table 3-2, only TMDS channel 0 (Blue) carries HSYNC/VSYNC as its
 control-period control bits; channels 1 (Green) and 2 (Red) carry fixed
-`0,0`. `dvi_tx` assigns this correctly. (`display/hdmi`'s existing stub feeds
-`h_sync`/`v_sync` into all three channels identically - not spec-correct,
-though harmless for basic single-link DVI since only channel 0's control bits
-are ever interpreted by a receiver.)
+`0,0`. `dvi_tx` assigns this correctly, and `display/hdmi` now uses the same assignment
+(it previously fed `h_sync`/`v_sync` into all three channels, swapped).
 
 ### Encoding Stages
 

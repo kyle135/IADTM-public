@@ -8,9 +8,10 @@
 ## Overview
 
 Behavioral HDMI/DVI-style video transmitter prototype. The RTL contains video
-timing counters, control-token generation, and a simplified TMDS data encoder.
-It is not a standards-compliant transmitter because running-disparity
-correction and the physical 10:1 serializer are not implemented.
+timing counters, three TMDS channel encoders (transition minimisation plus a persistent
+running-disparity DC-balance count, DVI 1.0 section 3.2.2), and control-token generation
+on blanking. It is not a full HDMI transmitter: there are no data islands or guard bands
+and the physical 10:1 serializer is a stub.
 
 **Maturity:** **Behavioral**
 
@@ -20,7 +21,19 @@ correction and the physical 10:1 serializer are not implemented.
 
 | File | Module | Status |
 |------|--------|--------|
-| `hdl/hdmi.sv` | `hdmi` | Behavioral TMDS/video prototype |
+| `hdl/hdmi.sv` | `hdmi` | Behavioral video transmitter (DVI mode) |
+| `../dvi/hdl/tmds_encoder.sv` | `tmds_encoder` | Shared single-channel TMDS encoder owned by `display/dvi` (pulled in by this unit's filelist) |
+
+### TMDS encoder
+
+`tmds_encoder` implements the DVI 1.0 algorithm for one channel. `de` high encodes `data`
+(XOR/XNOR transition minimisation, then conditional inversion against the running disparity
+`r_cnt`); `de` low sends the control token selected by `{c1, c0}` and clears `r_cnt`. `tmds`
+is registered (one clock of latency); bit 0 is transmitted first.
+
+In `hdmi`, the three channels follow the DVI assignment: blue carries `{VSYNC, HSYNC}` on
+`{c1, c0}`, green carries CTL0/CTL1 and red CTL2/CTL3 (both 0 in DVI mode). The TMDS outputs
+lag the pixel inputs by one pixel clock.
 
 ---
 
@@ -47,14 +60,25 @@ An HDMI 1.x transmitter producing TMDS-encoded differential signal pairs. Expect
 
 ## Verification
 
-No unit-local testbench is present. The RTL also depends on
-`display/vga/hdl/vga_syn_counters.sv`.
+Run with `make iverilog_all` from this directory. `hvl/hdmi_tb.sv` is a self-checking
+plain-SystemVerilog bench (52 checks); it also compiles
+`display/vga/hdl/vga_syn_counters.sv` through the VGA filelist and `display/dvi/hdl/tmds_encoder.sv`.
+`hvl/hdmi_hvl_pkg.sv` remains an unused UVM skeleton.
+
+| Part | Checks |
+|------|--------|
+| A. Published tokens | The four control tokens, 0x00 (0x100, 0x3FF, 0x100), 0xFF (0x200, 0x0FF), 0x55 and 0xAA, and the cleared running disparity after a control period |
+| B. Properties | For every data token: decode round trip, no alias of a control token, at most 4 transitions in the data byte, `r_cnt` equals the transmitted-stream disparity |
+| C. DC balance | 200-clock runs of 0x00 and 0xFF, alternating 0x80/0x7F, a ramp, all 65536 byte pairs and 60000 random bytes with random blanking gaps: stream disparity stays within +/-10 (8 observed), and every token matches an integer reference model of the DVI algorithm |
+| D. `hdmi` | A 32 x 13 clock frame (16 x 6 active) run for 4 frames: every clock all three channels equal the reference model, blue carries the HSYNC/VSYNC control tokens, green and red carry CTL 0, pixel data round-trips, per-channel disparity bounded, active/HSYNC/VSYNC totals match the programmed timing, serial outputs follow bit 0 and the clock pair follows `clk_pixel` |
+
+Mutation checks (nine encoder and four `hdmi` mutants) are all caught by the bench.
 
 ---
 
 ## Known Issues / TODO
 
-- Add persistent running-disparity/DC-balance correction to the TMDS encoder.
+- Add HDMI data islands (audio, infoframes), video guard bands and the video-data preamble;
+  the present output is DVI-style.
 - Replace the pseudo-serial bit output with vendor or technology-specific 10:1 serialization.
-- Write a directed testbench for timing, control tokens, and encoded data.
 - Decide on target HDMI version (1.4 for 4K@30Hz or 2.0 for 4K@60Hz).

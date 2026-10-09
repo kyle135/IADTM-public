@@ -15,6 +15,7 @@ ALL_VERILOG_INCLUDE += $(DISPLAY_PORT_INCLUDE)
 #----------------------------------------------------------------------------------------
 # Specify Verilog HDL Files
 ALL_VERILOG_HDL_FILES += \
+	$(DISPLAY_PORT_HDL_DIRECTORY)/dp_8b10b_encoder.sv \
 	$(DISPLAY_PORT_HDL_DIRECTORY)/display_port.sv
 #----------------------------------------------------------------------------------------
 # Specify Verilog HVL Files

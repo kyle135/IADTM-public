@@ -11,7 +11,7 @@ command/address/data, optionally selects a chip-select and phase mask,
 writes a single start bit, polls a busy flag (or services an interrupt),
 and reads back the captured MISO data. The SPI clock is derived from the
 AXI clock by integer division (`AXI_CLK_IN_MHZ / SPI_CLK_IN_MHZ`).
-Clock polarity (`CPOL`), shift-edge phase (`CPHA`), and the chip-select
+Clock polarity (`CPOL`), sample-edge phase (`CPHA`), and the chip-select
 vector width (`NUM_CS`) are compile-time parameters.
 
 Shared core architecture:
@@ -118,7 +118,7 @@ write (`0x01`) or read (`0x05`) data-phase direction.
 | `A`              | `32`    | AXI address width in bits |
 | `D`              | `32`    | AXI data    width in bits |
 | `CPOL`           | `0`     | SCLK idle polarity. `0` = SCLK idles low; `1` = SCLK idles high. Implemented as an XOR on the output line. |
-| `CPHA`           | `0`     | Shift / sample edge selector. `0` = shift/sample on the trailing edge of internal SCLK; `1` = on the leading edge. See [§6.3](#63-spi-transaction-sequence). |
+| `CPHA`           | `0`     | Sample-edge selector. `0` = MISO sampled on the leading edge, MOSI changes on the trailing edge; `1` = MOSI launched on the leading edge, MISO sampled on the trailing edge. See [§6.3](#63-spi-transaction-sequence). |
 | `NUM_CS`         | `1`     | Width of the `o_spi_cs` vector. The bit indexed by `CS_SEL` is asserted (active-low) during a transaction; all other bits stay high. |
 | `CSW`            | _derived_ | `(NUM_CS > 1) ? $clog2(NUM_CS) : 1` — width of the `CS_SEL` field. Derived from `NUM_CS`; do not override. |
 
@@ -480,13 +480,20 @@ and `0` during IN_DATA — useful for 3-wire half-duplex pads.
 **CPOL / CPHA.** The internal SCLK divider always idles low and toggles
 every `CD = (AXI_CLK / SPI_CLK) / 2` AXI cycles. `o_spi_sclk` is the
 internal SCLK XOR'd with `CPOL`, so the externally visible line idles
-low for `CPOL=0` and high for `CPOL=1`. `CPHA` selects which half-period
-edge of the internal SCLK is used as the shift / sample point: `CPHA=0`
-uses the trailing edge (same behavior as the original mode-0-style
-master); `CPHA=1` uses the leading edge. Both MOSI shift and MISO sample
-move together — there is no half-period offset between them, which suits
-the half-duplex `o_spi_dir` usage model. Slaves expecting strict
-opposite-edge shift/sample timing may need a different driver.
+low for `CPOL=0` and high for `CPOL=1`. The *leading* edge is the first
+toggle away from idle and the *trailing* edge the toggle back, whatever
+`CPOL` is. Shifting and sampling are on opposite edges, half a period apart:
+
+| `CPHA` | MOSI changes (launch) | MOSI sampled by slave | MISO sampled by master |
+|--------|-----------------------|-----------------------|------------------------|
+| `0`    | trailing edge (first bit is on the line before the first leading edge) | leading edge | leading edge |
+| `1`    | leading edge          | trailing edge         | trailing edge |
+
+With `CPHA=1`, CS and MOSI are held for one more half period after the last
+trailing edge before CS is released, so the slave's last sample has hold time.
+The four modes are checked against strict-timing slave models in the
+`spi_master` testbench (see
+[`peripheral/spi`](../../peripheral/spi/README.md)).
 
 ### 6.4 Reset
 
@@ -550,9 +557,10 @@ make clean
 A successful run prints `=== SUMMARY: 48 PASS, 0 FAIL ===` followed by
 `[TEST] PASSED`. The TB instantiates the DUT with `NUM_CS = 4` so the
 multi-CS test (T14) can verify the active-low pattern across four lines.
-`CPOL` / `CPHA` are tested by parameter override at instantiation time
-rather than at runtime; the default-parameter TB exercises `CPOL=0,
-CPHA=0`.
+`CPOL` / `CPHA` are parameters, so this TB (default `CPOL=0`, `CPHA=0`)
+exercises mode 0 only; the MISO model launches each bit on the trailing edge.
+All four SPI modes are covered with strict-timing slaves in the
+`spi_master` testbench.
 
 ---
 
@@ -638,11 +646,6 @@ No known functional issues. Optional enhancements parked for later:
       target that runs `nextpnr-ice40` + `icetime` after `yosys-synth`,
       and a `make pnr-xilinx` target that drives Vivado for an `xc7` STA
       report.
-- **Strict SPI-mode-0 timing.** The current `CPHA=0` master shifts
-      MOSI and samples MISO on the same edge of internal SCLK. A
-      strict-mode-0 master would shift on the trailing edge and sample
-      on the leading edge (half a period apart). Split the trigger if
-      full-duplex strict-mode-0 interop becomes a requirement.
 
 Closed items and the changes that resolved them are recorded in
 [§11 Revision History](#11-revision-history).
@@ -656,6 +659,7 @@ after `git commit`.
 
 | Date       | Commit    | Summary | Resolved Issues |
 |------------|-----------|---------|-----------------|
+| 2026-10-09 | _pending_ | **Separate SPI shift and sample edges.** `spi_master` now shifts MOSI on the trailing edge and samples MISO on the leading edge for `CPHA=0`; for `CPHA=1` it launches MOSI on the leading edge, samples MISO on the trailing edge, and holds CS/MOSI a half period after the last bit. This also fixes `CPHA=1`, which previously lost the first MOSI bit. The MISO helper in `axim_spi_tb` launches on the trailing edge; the new four-mode strict-timing check is in the `spi_master` bench. | • BUG-003: shift and sample on the same edge (no strict mode-0 interoperability) |
 | 2026-10-09 | `f5073308` | **`CS_SEL` range check.** A `CS_SEL` write whose value is `>= NUM_CS` (compared over the full write word, so values that would alias through `[CSW-1:0]` are caught) now leaves the register unchanged and returns `bresp = SLVERR`. Added test T20 (48 checks total); README §3 / §5.1 / §5.8 / §7 / §10 and the RDL description updated. | • BUG-004: out-of-range `CS_SEL` silently folded onto another chip-select line |
 | _pending_  | _TBD_     | **Feature work: items 1-4 of the TODO list.** Added `CPOL` / `CPHA` parameters (XOR on output SCLK; shift edge selected by `CPHA`). Added `NUM_CS` parameter; vectorised `o_spi_cs[NUM_CS-1:0]` with `CS_SEL` register selecting which line asserts. Added `PHASE_EN` register (independent `adr_en` / `dat_en` enables) and FSM transitions for ADR-skip and DATA-skip, supporting CMD-only / CMD+ADR / CMD+DATA / full transactions. Added `o_irq` output plus `IRQ` register (sticky `pending` W1C set on busy → idle, separate `enable` mask). Extended testbench to 19 directed tests / 36 checks (`NUM_CS=4`); renamed internal SCLK to `r_sclk_int`. RDL / README §3 / §4 / §5 / §6.3 / §7 / §10 updated. | • Item 1: CPOL/CPHA <br>• Item 2: Variable-length (phase-skip) <br>• Item 3: Multi-slave chip-select <br>• Item 4: Interrupt output |
 | _pending_  | _TBD_     | **Bring unit up to axim_gpio parity.** Added AXI4-Lite slave wrapper `axim_spi` around the existing `spi_master` FSM, with a six-register file (CMD/ADR/WDATA/RDATA/CTRL/STATUS) and `AXI_RESP_SLVERR` on unmapped offsets. Added `rdl/axim_spi.rdl` as the register-map source of truth and the `make rdl-*` PeakRDL projection targets. Added `syn/synth.ys` and the `make yosys-synth` flow. Renamed TB and filelist (`*_master_tb.sv` → `*_tb.sv`, `*_master_filelist.mk` → `*_filelist.mk`) to match the unit directory name; rewrote the testbench as a 12-step directed self-checking AXI4-Lite TB with MOSI snoop + MISO injection. Rewrote README to follow the axim_gpio template (port-map / register-map / WaveDrom timing / synth results). | • Unit had no AXI4-Lite slave port — could not be integrated as a peripheral on the AXI bus <br>• No register map, no PeakRDL source-of-truth, no IP-XACT projection <br>• File names did not match the unit directory (broke filelist / find / grep assumptions per the unit-naming convention) <br>• TB tested the controller interface only — no AXI-slave coverage <br>• README claimed "Write/read operations are not fully implemented" — out of date |

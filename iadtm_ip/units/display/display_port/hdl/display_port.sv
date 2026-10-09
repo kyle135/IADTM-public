@@ -1,5 +1,17 @@
-
-
+//---------------------------------------------------------------------------------------
+//  Copyright (c) 2025 It's All Digital to Me
+//  Company:     It's All Digital to Me
+//  Author:      Kyle D. Gilsdorf (Kyle.Gilsdorf@asu.edu)
+//  File:        display_port.sv
+//  Module:      display_port
+//  Description:
+//      Behavioral DisplayPort link prototype: HPD synchronisation, a simplified
+//      link-training sequence, per-lane 8b/10b symbol generation, lane mapping and an
+//      AUX-channel idle stub. Symbols are produced by dp_8b10b_encoder (standard
+//      Widmer-Franaszek 8b/10b with per-lane running disparity). Scrambling, the exact
+//      TPS2/TPS3 sequences, AUX transactions and the physical serialiser are not
+//      implemented.
+//---------------------------------------------------------------------------------------
 `default_nettype none
 module display_port
 #(  //------------------------------------------//-----------------------------
@@ -50,11 +62,12 @@ module display_port
     //-----------------------------------------------------------------------------------
     // Local Parameters
     //-----------------------------------------------------------------------------------
-    // 8b/10b K-codes used in DP idle pattern and link training
-    localparam logic [9:0] K28_5_POS = 10'b0101111100; // K28.5+ (comma)
-    localparam logic [9:0] K28_5_NEG = 10'b1010000011; // K28.5- (comma)
-    localparam logic [9:0] BS        = 10'b0011111010; // BS (blanking start)
-    localparam logic [9:0] BE        = 10'b0011111000; // BE (blanking end)
+    // Characters sent on the main link (byte = {y[2:0], x[4:0]} for Kx.y / Dx.y)
+    localparam logic [7:0] CH_K28_5 = 8'hBC;   // K28.5: comma; also the blanking-start (BS) symbol
+    localparam logic [7:0] CH_K27_7 = 8'hFB;   // K27.7: blanking-end (BE) symbol
+    localparam logic [7:0] CH_D10_2 = 8'h4A;   // D10.2: training pattern 1 (alternating 0101...)
+    // K28.5 with running disparity RD- (abcdei fghj = 0011111010, sent a first), used at reset
+    localparam logic [9:0] SYM_K28_5_RDN = 10'b0101111100;
 
     // Link training states
     typedef enum logic [2:0] {
@@ -74,12 +87,15 @@ module display_port
     logic [19:0] train_timer;       // Link-training timeout counter
     logic        aux_oe;            // AUX output-enable (1 = drive, 0 = tristate)
     logic        aux_tx;            // AUX transmit data
-    logic [9:0]  symbol;            // Temporary symbol for active-video encoding
-    logic        rd_next;           // Temporary running-disparity update
 
-    // Per-lane 10-bit encoded symbols (behavioral, pre-serialiser)
-    logic [9:0]  lane_sym [0:3];    // 10-bit encoded symbols for lanes 0-3
-    logic        lane_bit [0:3];    // Current serialised bit (LSB of running shift reg)
+    // Per-lane 8b/10b encoder I/O and the registered 10-bit symbols (pre-serialiser)
+    logic [7:0]  lane_data [0:3];   // Character to encode on each lane
+    logic        lane_k    [0:3];   // 1 = control character
+    logic [9:0]  enc_sym   [0:3];   // Encoder output symbols
+    logic        enc_rd    [0:3];   // Encoder output running disparity
+    logic [9:0]  lane_sym  [0:3];   // 10-bit encoded symbols for lanes 0-3 ({j..a}, a sent first)
+    logic        lane_bit  [0:3];   // Current serialised bit (LSB of the symbol)
+    logic        rd        [0:3];   // Running disparity per lane (0 = RD-, 1 = RD+)
 
     //-----------------------------------------------------------------------------------
     // HPD Synchroniser (2-stage)
@@ -92,32 +108,6 @@ module display_port
         if (!rst_n) hpd_r <= 1'b0;
         else       hpd_r <= &hpd_sync; // assert only when all 8 stages agree
     end
-
-    //-----------------------------------------------------------------------------------
-    // 8b/10b Encode Task (behavioral, simplified DP 1.1 / DVI subset)
-    //   Returns a 10-bit encoded symbol and an updated running disparity.
-    //-----------------------------------------------------------------------------------
-    task automatic encode_8b10b (
-        input  logic [7:0] d,
-        input  logic       rd,
-        output logic [9:0] sym,
-        output logic       rd_out
-    );
-        logic [5:0] sx;   // 5b/6b intermediate
-        logic [3:0] tx;   // 3b/4b intermediate
-        integer ones;
-        // Simplified: count ones and choose polarity so running disparity converges
-        sx = {1'b0, d[4:0]};
-        tx = {1'b0, d[7:5]};
-        ones = $countones({sx, tx});
-        if ((!rd && ones >= 5) || (rd && ones <= 5)) begin
-            sym = {~d[7], ~d[6], ~d[5], ~d[4], ~d[3], ~d[2], ~d[1], ~d[0], 2'b01};
-            rd_out = ~rd;
-        end else begin
-            sym = {d[7], d[6], d[5], d[4], d[3], d[2], d[1], d[0], 2'b10};
-            rd_out = rd;
-        end
-    endtask
 
     //-----------------------------------------------------------------------------------
     // Link Training State Machine
@@ -155,59 +145,75 @@ module display_port
     end
 
     //-----------------------------------------------------------------------------------
-    // Symbol Generation per Lane (behavioral)
-    //   During link training: send training pattern (comma characters)
-    //   During active video: encode pixel data with 8b/10b
-    //   During blanking:     send BS/BE + fill words
+    // Character selection per lane
+    //   Idle / TPS2 (simplified): K28.5 on every lane
+    //   TPS1:                     D10.2 on every lane
+    //   Active video:             R -> lane 0, G -> lane 1, B -> lane 2, 0 -> lane 3
+    //   Blanking:                 BS (K28.5), or BE (K27.7) while a sync is asserted
     //-----------------------------------------------------------------------------------
-    logic rd [0:3]; // Running disparity per lane
+    always_comb begin : CHAR_SELECT
+        for (int i = 0; i < 4; i++) begin
+            lane_data[i] = CH_K28_5;
+            lane_k[i]    = 1'b1;
+        end
+        case (link_state)
+            S_CLOCK_RECOVERY: begin
+                for (int i = 0; i < 4; i++) begin
+                    lane_data[i] = CH_D10_2;
+                    lane_k[i]    = 1'b0;
+                end
+            end
+            S_VIDEO_STREAM: begin
+                if (de) begin
+                    lane_data[0] = pixel_data[23:16];
+                    lane_data[1] = pixel_data[15:8];
+                    lane_data[2] = pixel_data[7:0];
+                    lane_data[3] = 8'h00;
+                    for (int i = 0; i < 4; i++) lane_k[i] = 1'b0;
+                end
+                else begin
+                    for (int i = 0; i < 4; i++)
+                        lane_data[i] = (hsync || vsync) ? CH_K27_7 : CH_K28_5;
+                end
+            end
+            default: ;
+        endcase
+    end : CHAR_SELECT
+
+    //-----------------------------------------------------------------------------------
+    // 8b/10b encoders (one per lane, running disparity carried in rd[])
+    //-----------------------------------------------------------------------------------
+    generate
+        genvar g;
+        for (g = 0; g < 4; g++) begin : LANE_ENC
+            // o_k_err is not used: only legal control characters (K28.5, K27.7) are ever requested
+            /* verilator lint_off PINCONNECTEMPTY */
+            dp_8b10b_encoder u_enc
+            (   .i_data  ( lane_data[g] ),
+                .i_k     ( lane_k[g]    ),
+                .i_rd    ( rd[g]        ),
+                .o_sym   ( enc_sym[g]   ),
+                .o_rd    ( enc_rd[g]    ),
+                .o_k_err (              ));
+            /* verilator lint_on PINCONNECTEMPTY */
+        end : LANE_ENC
+    endgenerate
+
+    //-----------------------------------------------------------------------------------
+    // Symbol register per lane. Reset leaves K28.5 (RD-) as the last symbol sent, so the
+    // next symbol starts at RD+.
+    //-----------------------------------------------------------------------------------
     always_ff @(posedge clk or negedge rst_n) begin : SYMBOL_GEN
         if (!rst_n) begin
             for (int i = 0; i < 4; i++) begin
-                lane_sym[i] <= K28_5_POS;
-                rd[i]       <= 1'b0;
+                lane_sym[i] <= SYM_K28_5_RDN;
+                rd[i]       <= 1'b1;
             end
         end else begin
-            case (link_state)
-                S_CLOCK_RECOVERY: begin
-                    // TPS1: alternate K28.5 on all lanes
-                    for (int i = 0; i < 4; i++)
-                        lane_sym[i] <= rd[i] ? K28_5_NEG : K28_5_POS;
-                end
-                S_CHANNEL_EQ: begin
-                    // TPS2: use same comma pattern (simplified)
-                    for (int i = 0; i < 4; i++)
-                        lane_sym[i] <= rd[i] ? K28_5_NEG : K28_5_POS;
-                end
-                S_VIDEO_STREAM: begin
-                    if (de) begin
-                        // Active video: encode RGB across lanes (simplified: R→L0, G→L1, B→L2, 0→L3)
-                        encode_8b10b(pixel_data[23:16], rd[0], symbol, rd_next);
-                        lane_sym[0] <= symbol;
-                        rd[0] <= rd_next;
-
-                        encode_8b10b(pixel_data[15:8],  rd[1], symbol, rd_next);
-                        lane_sym[1] <= symbol;
-                        rd[1] <= rd_next;
-
-                        encode_8b10b(pixel_data[7:0],   rd[2], symbol, rd_next);
-                        lane_sym[2] <= symbol;
-                        rd[2] <= rd_next;
-
-                        encode_8b10b(8'h00,              rd[3], symbol, rd_next);
-                        lane_sym[3] <= symbol;
-                        rd[3] <= rd_next;
-                    end else begin
-                        // Blanking: fill with BS/BE / idle
-                        for (int i = 0; i < 4; i++)
-                            lane_sym[i] <= (hsync || vsync) ? BE : BS;
-                    end
-                end
-                default: begin
-                    for (int i = 0; i < 4; i++)
-                        lane_sym[i] <= K28_5_POS;
-                end
-            endcase
+            for (int i = 0; i < 4; i++) begin
+                lane_sym[i] <= enc_sym[i];
+                rd[i]       <= enc_rd[i];
+            end
         end
     end : SYMBOL_GEN
 
@@ -216,7 +222,6 @@ module display_port
     // In real implementation replace with OSERDESE2 / ALTLVDS_TX primitives.
     //-----------------------------------------------------------------------------------
     generate
-        genvar g;
         for (g = 0; g < 4; g++) begin : LANE_SERIAL
             assign lane_bit[g] = lane_sym[g][0];
         end

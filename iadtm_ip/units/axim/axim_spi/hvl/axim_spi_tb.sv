@@ -285,13 +285,14 @@ module axim_spi_tb;
     endtask
 
     //-----------------------------------------------------------------------------------
-    // Background: drive MISO MSB-first during the data phase of a READ, after a
-    // caller-specified number of SPI_SCLK posedges of prologue (cmd+adr edges).
+    // Background: drive MISO MSB-first during the data phase of a READ. The mode-0 slave
+    // launches each bit on a trailing (falling) SCLK edge, starting with the edge that
+    // ends the prologue (cmd+adr edges); the master samples it on the next leading edge.
     //-----------------------------------------------------------------------------------
     task automatic inject_miso_after(input int prologue_edges, input logic [SD-1:0] miso_val);
         repeat(prologue_edges) @(posedge spi_sclk);
         for (int i = SD-1; i >= 0; i--) begin
-            @(posedge spi_sclk);
+            @(negedge spi_sclk);
             spi_miso = miso_val[i];
         end
     endtask

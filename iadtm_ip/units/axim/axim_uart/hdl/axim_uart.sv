@@ -89,7 +89,9 @@ module axim_uart
     //   0x04 BAUD   [15:0] RW  TX baud rate divisor (RX is fixed 9600 8N1, see below)
     //   0x08 CTRL   [   0] RW  oversampling_mode (TX only)
     //               [   1] RW  stop_count (TX only; 0=1 stop bit, 1=2 stop bits)
-    //               [ 3:2] RW  data_count (TX only; 2'b11 = 8 data bits)
+    //               [ 3:2] RW  data_count (TX only; 00=5 .. 11=8 data bits)
+    //               [   4] RW  parity_en (TX only; 1 = send a parity bit after the data bits)
+    //               [   5] RW  parity_odd (TX only; 0 = even parity, 1 = odd parity)
     //               [   9] W   write 1 to clear RX overrun (self-clearing)
     //   0x0C STATUS [   0] R   rx_valid  - a received byte is waiting
     //               [   1] R   clk_en    - UART timing generator enabled
@@ -133,6 +135,8 @@ module axim_uart
     reg  [15:0]   r_baud_rate;           // TX baud rate divisor
     reg           r_stop_count;          // 0=1 stop bit, 1=2 stop bits
     reg  [ 1:0]   r_data_count;          // 00=5 bits .. 11=8 bits
+    reg           r_parity_en;           // 1 = TX sends a parity bit
+    reg           r_parity_odd;          // 0 = even parity, 1 = odd parity
 
     reg  [ 7:0]   r_tx_data;             // byte to transmit
     reg           r_tx_pending;          // staged trigger, fires one cycle after the write
@@ -175,6 +179,8 @@ module axim_uart
             r_baud_rate         <= 16'd9600;
             r_stop_count        <= 1'b0;
             r_data_count        <= 2'b11;
+            r_parity_en         <= 1'b0;
+            r_parity_odd        <= 1'b0;
 
             r_tx_data        <= 8'h00;
             r_tx_pending     <= 1'b0;
@@ -245,6 +251,8 @@ module axim_uart
                                     r_oversampling_mode <= s_axim_wdata[0];
                                     r_stop_count        <= s_axim_wdata[1];
                                     r_data_count        <= s_axim_wdata[3:2];
+                                    r_parity_en         <= s_axim_wdata[4];
+                                    r_parity_odd        <= s_axim_wdata[5];
                                 end
                                 if (s_axim_wstrb[1] && s_axim_wdata[9])
                                     r_rx_overrun <= 1'b0;
@@ -288,7 +296,7 @@ module axim_uart
                             s_axim_rresp <= RESP_OKAY;
                         end
                         ADDR_CTRL: begin
-                            s_axim_rdata <= {{(AXD-4){1'b0}}, r_data_count, r_stop_count, r_oversampling_mode};
+                            s_axim_rdata <= {{(AXD-6){1'b0}}, r_parity_odd, r_parity_en, r_data_count, r_stop_count, r_oversampling_mode};
                             s_axim_rresp <= RESP_OKAY;
                         end
                         ADDR_STATUS: begin
@@ -362,6 +370,8 @@ module axim_uart
         .baud_rate          ( r_baud_rate        ), // [I][16] Baud rate
         .stop_count         ( r_stop_count       ), // [I][1] Stop bit count
         .data_count         ( r_data_count       ), // [I][2] Data bit count
+        .parity_en          ( r_parity_en        ), // [I][1] Send a parity bit
+        .parity_odd         ( r_parity_odd       ), // [I][1] Parity sense (0 even, 1 odd)
         .transmit           ( r_tx_go            ), // [I][1] Transmit signal
         .parallel_in        ( r_tx_data          ), // [I][8] Byte to transmit
         .parallel_in_valid  ( r_tx_go            ), // [I][1] Parallel input data valid

@@ -14,10 +14,12 @@
 //
 //              SPI clock is derived from i_clk by integer division
 //              (AXI_CLK/SPI_CLK). Output shift register transmits MSB first;
-//              MISO is captured MSB first. CPOL/CPHA select clock polarity
-//              and shift/sample edge; o_spi_cs is a NUM_CS-wide vector with
-//              the bit selected by i_spi_cs_sel asserted (active-low) during
-//              a transaction.
+//              MISO is captured MSB first. CPOL sets the idle level and CPHA the
+//              sample edge: with CPHA=0 MISO is sampled on the leading edge and
+//              MOSI changes on the trailing edge; with CPHA=1 MOSI is launched on
+//              the leading edge and MISO is sampled on the trailing edge. o_spi_cs
+//              is a NUM_CS-wide vector with the bit selected by i_spi_cs_sel
+//              asserted (active-low) during a transaction.
 //
 //              Active-low asynchronous reset.
 //
@@ -34,7 +36,7 @@ module spi_master
     parameter int SA             =   8, // Address field width in bits
     parameter int SD             =  32, // Data    field width in bits
     parameter int CPOL           =   0, // SCLK idle polarity (0 = idle low, 1 = idle high)
-    parameter int CPHA           =   0, // Shift edge (0 = trailing of internal SCLK, 1 = leading)
+    parameter int CPHA           =   0, // Sample edge (0 = leading, 1 = trailing of internal SCLK)
     parameter int NUM_CS         =   1, // Number of chip-select lines
     parameter int CSW            = (NUM_CS > 1) ? $clog2(NUM_CS) : 1 // CS-select width
 )  (//----------------------------------//---------------------------------------------
@@ -96,14 +98,18 @@ module spi_master
     logic [$clog2(SA)-1:0]    r_adr_cnt;            // Address bit counter
     logic [$clog2(SD)-1:0]    r_dat_cnt;            // Data bit counter
     logic                     r_sclk_int;           // Internal SCLK (always idle-low)
+    logic                     r_mosi_q;             // CPHA=1 MOSI launch register (updates on the leading edge)
 
-    // Shift / sample trigger - the cycle right before an internal-SCLK toggle.
-    //   shift_pt_late  fires the cycle before internal SCLK falls (1 -> 0)
-    //   shift_pt_early fires the cycle before internal SCLK rises (0 -> 1)
-    // CPHA=0 uses _late (current default behavior); CPHA=1 uses _early.
-    wire shift_pt_late  = ( r_sclk_int) && (r_clk_cnt == ($clog2(CD))'(CD - 1));
-    wire shift_pt_early = (!r_sclk_int) && (r_clk_cnt == ($clog2(CD))'(CD - 1));
-    wire shift_pt       = CPHA_BIT ? shift_pt_early : shift_pt_late;
+    // Edge points - the cycle right before an internal-SCLK toggle.
+    //   lead_pt  fires the cycle before internal SCLK rises (leading edge)
+    //   trail_pt fires the cycle before internal SCLK falls (trailing edge)
+    // Bit counters and the shift register always advance on the trailing edge; the
+    // MISO sample edge is the leading edge for CPHA=0 and the trailing edge for
+    // CPHA=1, so data is never sampled on the edge the slave launches it.
+    wire lead_pt   = (!r_sclk_int) && (r_clk_cnt == ($clog2(CD))'(CD - 1));
+    wire trail_pt  = ( r_sclk_int) && (r_clk_cnt == ($clog2(CD))'(CD - 1));
+    wire shift_pt  = trail_pt;
+    wire sample_pt = CPHA_BIT ? trail_pt : lead_pt;
 
     // CPOL XOR on the output SCLK: with CPOL=0 the line idles low; CPOL=1 idles high.
     assign o_spi_sclk = r_sclk_int ^ CPOL_BIT;
@@ -138,7 +144,7 @@ module spi_master
             S_OUT_COMMAND: begin
                 o_spi_cs[i_spi_cs_sel] = 1'b0;
                 o_spi_dir              = 1'b1;
-                o_spi_mosi             = r_out_sr[SC-1];
+                o_spi_mosi             = CPHA_BIT ? r_mosi_q : r_out_sr[SC-1];
                 if ((r_cmd_cnt == ($clog2(SC))'(SC - 1)) && shift_pt) begin
                     if (i_spi_adr_en) begin
                         c_state = S_OUT_ADDRESS;
@@ -155,7 +161,7 @@ module spi_master
             S_OUT_ADDRESS: begin
                 o_spi_cs[i_spi_cs_sel] = 1'b0;
                 o_spi_dir              = 1'b1;
-                o_spi_mosi             = r_out_sr[SA-1];
+                o_spi_mosi             = CPHA_BIT ? r_mosi_q : r_out_sr[SA-1];
                 if ((r_adr_cnt == ($clog2(SA))'(SA - 1)) && shift_pt) begin
                     if (i_spi_dat_en) begin
                         if (i_spi_cmd == WRITE_CMD) c_state = S_OUT_DATA;
@@ -169,19 +175,26 @@ module spi_master
             S_OUT_DATA: begin
                 o_spi_cs[i_spi_cs_sel] = 1'b0;
                 o_spi_dir              = 1'b1;
-                o_spi_mosi             = r_out_sr[SD-1];
+                o_spi_mosi             = CPHA_BIT ? r_mosi_q : r_out_sr[SD-1];
                 if ((r_dat_cnt == ($clog2(SD))'(SD - 1)) && shift_pt)
                     c_state = S_STOP;
             end
             S_IN_DATA: begin
                 o_spi_cs[i_spi_cs_sel] = 1'b0;
                 o_spi_dir              = 1'b0;   // Slave drives MISO; master MOSI is idle
+                if (CPHA_BIT) o_spi_mosi = r_mosi_q;   // keep the last bit stable through its sample edge
                 if ((r_dat_cnt == ($clog2(SD))'(SD - 1)) && shift_pt)
                     c_state = S_STOP;
             end
             S_STOP: begin
-                // All CS lines stay deasserted (default); return to IDLE next cycle
-                c_state = S_IDLE;
+                if (CPHA_BIT) begin
+                    // The last bit is sampled on the trailing edge, so hold CS and MOSI
+                    // for another half period before releasing them.
+                    o_spi_cs[i_spi_cs_sel] = 1'b0;
+                    o_spi_mosi             = r_mosi_q;
+                    if (r_clk_cnt == ($clog2(CD))'(CD - 1)) c_state = S_IDLE;
+                end
+                else c_state = S_IDLE;
             end
             default: c_state = S_IDLE;
         endcase
@@ -193,6 +206,7 @@ module spi_master
     always_ff @(posedge i_clk, negedge i_rst_n) begin : SEQ_LOGIC
         if (!i_rst_n) begin
             r_sclk_int <= 1'b0;
+            r_mosi_q   <= 1'b0;
             o_spi_dati <= '0;
             r_state    <= S_IDLE;
             r_out_sr   <= '0;
@@ -219,6 +233,11 @@ module spi_master
                     r_clk_cnt <= r_clk_cnt + 1'b1;
                 end
             end
+            else if (r_state == S_STOP) begin
+                // CPHA=1 counts a half period here (CS/MOSI hold); SCLK stays idle.
+                r_sclk_int <= 1'b0;
+                r_clk_cnt  <= (CPHA_BIT && (r_clk_cnt != ($clog2(CD))'(CD - 1))) ? r_clk_cnt + 1'b1 : '0;
+            end
             else begin
                 r_clk_cnt  <= '0;
                 r_sclk_int <= 1'b0;
@@ -235,10 +254,12 @@ module spi_master
                 {S_OUT_COMMAND, S_START}: begin : SETUP_FOR_COMMAND
                     r_cmd_cnt <= '0;
                     r_out_sr  <= SD'(i_spi_cmd);
+                    r_mosi_q  <= 1'b0;
                 end : SETUP_FOR_COMMAND
 
                 // Shift command SR left and advance bit counter on every shift edge
                 {S_OUT_COMMAND, S_OUT_COMMAND}: begin : TRANSMITTING_COMMAND
+                    if (CPHA_BIT && lead_pt) r_mosi_q <= r_out_sr[SC-1];
                     if (shift_pt) begin
                         r_cmd_cnt <= r_cmd_cnt + 1'b1;
                         r_out_sr  <= r_out_sr << 1;
@@ -255,6 +276,7 @@ module spi_master
 
                 // Shift address SR left and advance bit counter on every shift edge
                 {S_OUT_ADDRESS, S_OUT_ADDRESS}: begin : TRANSMITTING_ADDRESS
+                    if (CPHA_BIT && lead_pt) r_mosi_q <= r_out_sr[SA-1];
                     if (shift_pt) begin
                         r_adr_cnt <= r_adr_cnt + 1'b1;
                         r_out_sr  <= r_out_sr << 1;
@@ -279,6 +301,7 @@ module spi_master
 
                 // Shift write data SR left and advance bit counter on every shift edge
                 {S_OUT_DATA, S_OUT_DATA}: begin : TRANSMITTING_DATA
+                    if (CPHA_BIT && lead_pt) r_mosi_q <= r_out_sr[SD-1];
                     if (shift_pt) begin
                         r_dat_cnt <= r_dat_cnt + 1'b1;
                         r_out_sr  <= r_out_sr << 1;
@@ -302,19 +325,18 @@ module spi_master
                     end
                 end : SETUP_FOR_READ_FROM_CMD
 
-                // Capture MISO on each shift edge, MSB first (bits 0..SD-2)
+                // Sample MISO MSB first on the sample edge (leading for CPHA=0, trailing
+                // for CPHA=1); the bit counter advances on the trailing edge.
                 {S_IN_DATA, S_IN_DATA}: begin : RECEIVING_DATA
-                    if (shift_pt) begin
-                        r_dat_cnt  <= r_dat_cnt + 1'b1;
-                        o_spi_dati <= {o_spi_dati[SD-2:0], i_spi_miso};
-                    end
+                    if (sample_pt) o_spi_dati <= {o_spi_dati[SD-2:0], i_spi_miso};
+                    if (shift_pt)  r_dat_cnt  <= r_dat_cnt + 1'b1;
                 end : RECEIVING_DATA
 
-                // Capture the final MISO bit (bit SD-1) on the IN_DATA->STOP edge.
-                // The IN_DATA->IN_DATA case does not fire on this cycle because
-                // c_state == S_STOP, so this case is required to avoid losing it.
+                // CPHA=1 samples on the trailing edge, which is also the edge that leaves
+                // IN_DATA, so the last bit is captured here. With CPHA=0 the last bit
+                // was already sampled on the preceding leading edge.
                 {S_STOP, S_IN_DATA}: begin : CAPTURE_LAST_READ_BIT
-                    if (shift_pt)
+                    if (CPHA_BIT && shift_pt)
                         o_spi_dati <= {o_spi_dati[SD-2:0], i_spi_miso};
                 end : CAPTURE_LAST_READ_BIT
 

@@ -30,6 +30,12 @@
 //          RXDATA read set STATUS.rx_overrun; writing CTRL[9]=1 clears it.
 //     T07  SLVERR: writing/reading an out-of-range register address returns
 //          RESP_SLVERR with no register side effect.
+//     T08  CTRL parity bits (CTRL[5:4]) write-then-readback.
+//     T09  TX framing matrix: every combination of 5-8 data bits, 1 or 2 stop
+//          bits, and no/even/odd parity. A bit-level monitor on TxD samples each
+//          bit at mid-bit and checks start, data (LSB first), parity, stop, and
+//          the total frame length (from the transmitter's busy falling edge).
+//     T10  TX framing in the 13x oversampling mode (different bit period).
 //
 //   Method:
 //     Local AXI4 single-beat helper tasks (axi_write/axi_read) drive the
@@ -39,10 +45,8 @@
 //     delay follows every `@(posedge clk)` before any DUT-driven signal is
 //     sampled, avoiding the classic same-edge NBA/read race.
 //
-//     Bit-level UART framing (start/data/stop bit timing) is already
-//     verified independently by uart_transmitter_tb.sv and is not
-//     re-verified bit-by-bit here; this TB's job is the new AXI register
-//     layer plus basic end-to-end sanity (TxD does fall, RxD is captured).
+//     Bit-level UART framing is checked here by a monitor on TxD (T09/T10); the
+//     shared uart_transmitter_tb.sv checks the bare transmitter independently.
 // =============================================================================
 `default_nettype none
 `timescale 1ns / 1ps
@@ -73,6 +77,7 @@ module axim_uart_tb;
     localparam [AXR-1:0] RESP_SLVERR = 2'b10;
 
     localparam int RX_CLKS_PER_BIT = CLK_FREQ / 9_600;   // matches uart_rx_simple's fixed divider
+    localparam int TX_BAUD         = 10_000;             // BAUD register value used for the TX tests
 
     // -------------------------------------------------------------------------
     // DUT ports
@@ -181,10 +186,10 @@ module axim_uart_tb;
     // =========================================================================
     // AXI4 single-beat helper tasks.
     //
-    // These use poll loops on the DUT's handshake outputs (not fixed cycle
-    // counts), so they are robust to the exact internal FSM latency. Every
-    // `@(posedge clk)` is followed by `#1` before any DUT-driven signal is
-    // read, avoiding a same-edge NBA/read race against the DUT's always_ff.
+    // Handshakes are detected AT the clock edge (before the DUT's non-blocking
+    // updates land), which is where the DUT samples them; the DUT drops its
+    // ready/valid on that same edge, so sampling 1 ns after the edge would miss
+    // the handshake and hang. Stimulus changes 1 ns after the edge.
     // =========================================================================
     task automatic axi_write(input [AXA-1:0] a_addr, input [AXD-1:0] a_data,
                               input [AXB-1:0] a_strb, output [AXR-1:0] o_bresp);
@@ -198,19 +203,17 @@ module axim_uart_tb;
             wvalid  = 1'b1;
             bready  = 1'b0;
 
-            do begin @(posedge clk); #1; end while (!(awvalid && awready));
-            awvalid = 1'b0;
+            do @(posedge clk); while (!(awvalid && awready));
+            #1 awvalid = 1'b0;
 
-            do begin @(posedge clk); #1; end while (!(wvalid && wready));
-            wvalid = 1'b0;
+            do @(posedge clk); while (!(wvalid && wready));
+            #1 wvalid = 1'b0;
             wlast  = 1'b0;
             bready = 1'b1;
 
-            do begin @(posedge clk); #1; end while (!(bvalid && bready));
+            do @(posedge clk); while (!(bvalid && bready));
             o_bresp = bresp;
-
-            @(posedge clk); #1;
-            bready = 1'b0;
+            #1 bready = 1'b0;
         end
     endtask
 
@@ -221,15 +224,13 @@ module axim_uart_tb;
             arvalid = 1'b1;
             rready  = 1'b1;
 
-            do begin @(posedge clk); #1; end while (!(arvalid && arready));
-            arvalid = 1'b0;
+            do @(posedge clk); while (!(arvalid && arready));
+            #1 arvalid = 1'b0;
 
-            do begin @(posedge clk); #1; end while (!(rvalid && rready));
+            do @(posedge clk); while (!(rvalid && rready));
             o_rdata = rdata;
             o_rresp = rresp;
-
-            @(posedge clk); #1;
-            rready = 1'b0;
+            #1 rready = 1'b0;
         end
     endtask
 
@@ -261,6 +262,95 @@ module axim_uart_tb;
     endtask
 
     // =========================================================================
+    // TX frame monitor. Armed by the test, it triggers on the start bit (falling
+    // edge of TxD) and samples every bit at mid-bit, so it decodes the frame the
+    // way a receiver would.
+    // =========================================================================
+    int          cyc = 0;
+    always @(posedge clk) cyc <= cyc + 1;
+
+    // End of frame = the transmitter FSM returning to idle (the line is high for the
+    // stop bits, so the end of the last stop bit cannot be seen on TxD itself).
+    int          busy_fall_cyc = 0;
+    always @(negedge u_DUT.w_tx_busy) busy_fall_cyc = cyc;
+
+    logic        mon_arm = 1'b0, mon_done = 1'b0, mon_par_en = 1'b0;
+    int          mon_bit_clks = 96, mon_nbits = 8, mon_stops = 1, mon_t0 = 0;
+    logic [7:0]  mon_data = '0;
+    logic        mon_start = 1'b1, mon_par = 1'b0, mon_stop_ok = 1'b0;
+
+    always @(negedge TxD) begin
+        if (mon_arm) begin
+            mon_arm     = 1'b0;
+            mon_done    = 1'b0;
+            mon_stop_ok = 1'b1;
+            mon_data    = '0;
+            mon_t0      = cyc;
+            repeat (mon_bit_clks / 2) @(posedge clk);
+            mon_start = TxD;
+            for (int i = 0; i < mon_nbits; i++) begin
+                repeat (mon_bit_clks) @(posedge clk);
+                mon_data[i] = TxD;
+            end
+            if (mon_par_en) begin
+                repeat (mon_bit_clks) @(posedge clk);
+                mon_par = TxD;
+            end
+            for (int s = 0; s < mon_stops; s++) begin
+                repeat (mon_bit_clks) @(posedge clk);
+                if (TxD !== 1'b1) mon_stop_ok = 1'b0;
+            end
+            mon_done = 1'b1;
+        end
+    end
+
+    // Send one byte with the given line format and check the whole frame. The bit
+    // period is derived the way the timing generator does it (integer-divided tick
+    // period, 2 x half-period, times the oversample factor).
+    task automatic tx_frame_test(input string what, input [7:0] data, input int nbits,
+                                  input logic par_en, input logic par_odd,
+                                  input int stops, input logic osr13);
+        logic [7:0]  mask, exp_data;
+        logic        exp_par;
+        logic [AXD-1:0] st;
+        logic [AXR-1:0] rr, wr;
+        int          osr, bp, bit_clks, exp_clks, t_ready;
+        begin
+            osr      = osr13 ? 13 : 16;
+            bp       = CLK_FREQ / (osr * TX_BAUD);
+            bit_clks = osr * 2 * (bp >> 1);
+            mask     = 8'hFF >> (8 - nbits);
+            exp_data = data & mask;
+            exp_par  = par_odd ^ (^exp_data);
+
+            axi_write(ADDR_CTRL, {26'd0, par_odd, par_en, 2'(nbits - 5), (stops == 2), osr13}, 4'b0001, wr);
+            repeat (100) @(posedge clk);          // timing-generator divider settles after a config change
+
+            mon_bit_clks = bit_clks;
+            mon_nbits    = nbits;
+            mon_par_en   = par_en;
+            mon_stops    = stops;
+            mon_done     = 1'b0;
+            mon_arm      = 1'b1;
+            axi_write(ADDR_TXDATA, {24'd0, data}, 4'b0001, wr);
+            wait (mon_done);
+
+            check_eq(9, {what, " start bit"}, mon_start, 1'b0);
+            check_eq(9, {what, " data"},      mon_data & mask, exp_data);
+            if (par_en) check_eq(9, {what, " parity"}, mon_par, exp_par);
+            check_eq(9, {what, " stop bit(s)"}, mon_stop_ok, 1'b1);
+
+            // tx_ready returns once the transmitter has finished the frame (incl. every stop bit)
+            do axi_read(ADDR_STATUS, st, rr); while (!st[3]);
+            t_ready  = busy_fall_cyc - mon_t0;
+            exp_clks = (1 + nbits + (par_en ? 1 : 0) + stops) * bit_clks;
+            check_eq(9, {what, " frame length within a quarter bit"},
+                     (t_ready >= exp_clks - bit_clks / 4) && (t_ready <= exp_clks + bit_clks / 4), 1'b1);
+            check_eq(9, {what, " idle-high after frame"}, TxD, 1'b1);
+        end
+    endtask
+
+    // =========================================================================
     // Main stimulus
     // =========================================================================
     logic [AXD-1:0] rdval;
@@ -268,7 +358,7 @@ module axim_uart_tb;
     logic [AXR-1:0] wrval;
 
     initial begin
-        $timeformat(-9, 3, " ns");
+        $timeformat(-9, 3, " ns", 0);
         $dumpfile("axim_uart_tb.vcd");
         $dumpvars(0, axim_uart_tb);
         $dumpon;
@@ -361,6 +451,28 @@ module axim_uart_tb;
         check_eq(7, "Out-of-range write resp == SLVERR", wrval, RESP_SLVERR);
         axi_read(ADDR_BOGUS, rdval, rrval);
         check_eq(7, "Out-of-range read resp == SLVERR", rrval, RESP_SLVERR);
+
+        // --- T08: CTRL parity bits readback ---------------------------------------
+        axi_write(ADDR_CTRL, 32'h0000_0030, 4'b0001, wrval);   // parity_odd=1, parity_en=1
+        axi_read(ADDR_CTRL, rdval, rrval);
+        check_eq(8, "CTRL parity bits readback", rdval[5:0], 6'h30);
+        axi_write(ADDR_CTRL, 32'h0000_0010, 4'b0001, wrval);   // parity_odd=0, parity_en=1
+        axi_read(ADDR_CTRL, rdval, rrval);
+        check_eq(8, "CTRL parity_en alone readback", rdval[5:0], 6'h10);
+
+        // --- T09: TX framing matrix (5-8 data bits x 1/2 stop bits x none/even/odd) --
+        for (int nb = 5; nb <= 8; nb++) begin
+            for (int sb = 1; sb <= 2; sb++) begin
+                for (int pm = 0; pm < 3; pm++) begin   // 0 none, 1 even, 2 odd
+                    tx_frame_test($sformatf("%0db/%0ds/%s", nb, sb, (pm == 0) ? "N" : (pm == 1) ? "E" : "O"),
+                                  8'hA5 ^ 8'(nb * 37 + sb * 11 + pm * 5), nb, (pm != 0), (pm == 2), sb, 1'b0);
+                end
+            end
+        end
+
+        // --- T10: TX framing in 13x oversampling mode -------------------------------
+        tx_frame_test("13x 8b/1s/N", 8'h5A, 8, 1'b0, 1'b0, 1, 1'b1);
+        tx_frame_test("13x 7b/2s/O", 8'h2D, 7, 1'b1, 1'b1, 2, 1'b1);
 
         // --- Summary ------------------------------------------------------------
         if (fail_count == 0)

@@ -4,15 +4,19 @@
 // Engineer:    Kyle D. Gilsdorf (Kyle.Gilsdorf@asu.edu)
 // File:        hdmi.sv
 // Module:      hdmi
-// Description: HDMI transmitter — TMDS encoder + 10:1 serialiser stub.
-//              The TMDS encoding logic is implemented behaviorally (suitable
-//              for simulation and technology-independent synthesis).
+// Description: HDMI/DVI transmitter — three TMDS channel encoders + 10:1 serialiser stub.
+//              Each channel uses tmds_encoder from display/dvi (DVI 1.0 section 3.2.2,
+//              transition minimisation plus a persistent running-disparity DC-balance
+//              count; the unit's filelist pulls that single file in).
+//              Blue carries {VSYNC, HSYNC} in the control tokens; green and red send the
+//              CTL0-CTL3 = 0 control token (DVI mode: no data islands or guard bands).
 //              The 10:1 serialiser is a technology stub — replace with
 //              vendor OSERDESE2 / ALTLVDS_TX primitives for real hardware.
 //
 //              Supports: 640x480@60 Hz, 1280x720@60 Hz (parameterizable).
+//              The TMDS outputs lag the pixel inputs by one pixel clock (encoder register).
 //
-// References:  DVI 1.0 specification, section 3.3 — TMDS encoding algorithm
+// References:  DVI 1.0 specification, section 3.2.2 — TMDS encoding algorithm
 //---------------------------------------------------------------------------------------
 `default_nettype none
 module hdmi
@@ -59,69 +63,27 @@ module hdmi
         .V_ACTIVE(V_ACTIVE), .V_FP(V_FP), .V_SYNC(V_SYNC), .V_BP(V_BP),
         .H_POL(1'b0), .V_POL(1'b0)
     ) u_counters (
-        .clk(clk_pixel), .rst_n(rst_n),
-        .h_count(h_count), .v_count(v_count),
-        .h_sync(h_sync),   .v_sync(v_sync),
-        .h_blank(h_blank), .v_blank(v_blank),
-        .active_video(active_video)
+        .i_clk(clk_pixel), .i_rst_n(rst_n),
+        .o_h_count(h_count), .o_v_count(v_count),
+        .o_h_sync(h_sync),   .o_v_sync(v_sync),
+        .o_h_blank(h_blank), .o_v_blank(v_blank),
+        .o_active_video(active_video)
     );
 
     //-----------------------------------------------------------------------------------
-    // TMDS encode function (DVI 1.0 s3.3)
-    //   in  : 8-bit pixel data
-    //   c0,c1: control bits (used during blanking)
-    //   de   : data enable (= active_video)
-    //   out : 10-bit TMDS word
-    //-----------------------------------------------------------------------------------
-    function automatic [9:0] tmds_encode;
-        input [7:0] data_in;
-        input       c0, c1, de;
-        // Persistent DC bias tracking is not supported in a pure function;
-        // this returns only the XOR-encoded token without bias correction
-        // (sufficient for simulation connectivity checks).
-        reg [8:0] q_m;
-        reg [9:0] q_out;
-        integer ones_data;
-        integer i;
-        begin
-            if (!de) begin
-                // Control period: send one of four control tokens
-                case ({c1, c0})
-                    2'b00: q_out = 10'b1101010100;
-                    2'b01: q_out = 10'b0010101011;
-                    2'b10: q_out = 10'b0101010100;
-                    2'b11: q_out = 10'b1010101011;
-                endcase
-            end else begin
-                // Data period — XOR encode
-                ones_data = 0;
-                for (i = 0; i < 8; i = i + 1)
-                    ones_data = ones_data + data_in[i];
-                q_m[0] = data_in[0];
-                if (ones_data > 4 || (ones_data == 4 && !data_in[0])) begin
-                    for (i = 1; i < 8; i = i + 1)
-                        q_m[i] = ~(q_m[i-1] ^ data_in[i]);
-                    q_m[8] = 1'b0;
-                end else begin
-                    for (i = 1; i < 8; i = i + 1)
-                        q_m[i] = q_m[i-1] ^ data_in[i];
-                    q_m[8] = 1'b1;
-                end
-                // No DC bias correction in this stub
-                q_out = {~q_m[8], q_m[8], q_m[7:0]};
-            end
-            tmds_encode = q_out;
-        end
-    endfunction
-
-    //-----------------------------------------------------------------------------------
-    // Encode all three channels
+    // Encode all three channels (DVI: blue = channel 0, green = channel 1, red = channel 2)
     //-----------------------------------------------------------------------------------
     wire [9:0] tmds_red, tmds_green, tmds_blue;
 
-    assign tmds_red   = tmds_encode(active_video ? red_i   : 8'h0, v_sync, h_sync, active_video);
-    assign tmds_green = tmds_encode(active_video ? green_i : 8'h0, v_sync, h_sync, active_video);
-    assign tmds_blue  = tmds_encode(active_video ? blue_i  : 8'h0, v_sync, h_sync, active_video);
+    tmds_encoder u_enc_blue  (.clk(clk_pixel), .rst_n(rst_n), .data(blue_i),
+                              .c0(h_sync), .c1(v_sync), .de(active_video),
+                              .tmds(tmds_blue));
+    tmds_encoder u_enc_green (.clk(clk_pixel), .rst_n(rst_n), .data(green_i),
+                              .c0(1'b0),   .c1(1'b0),   .de(active_video),
+                              .tmds(tmds_green));
+    tmds_encoder u_enc_red   (.clk(clk_pixel), .rst_n(rst_n), .data(red_i),
+                              .c0(1'b0),   .c1(1'b0),   .de(active_video),
+                              .tmds(tmds_red));
 
     //-----------------------------------------------------------------------------------
     // 10:1 Serialiser — STUB (replace with OSERDESE2 / ALTLVDS_TX for synthesis)
