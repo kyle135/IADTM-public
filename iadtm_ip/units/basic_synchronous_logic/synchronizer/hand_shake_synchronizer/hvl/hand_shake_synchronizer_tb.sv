@@ -22,8 +22,15 @@
 //       dst_dat matches in dest domain.
 //   T2: Data integrity — send 0xDEAD_BEEF, check dst_dat exactly.
 //   T3: Second transfer — after src_rdy re-asserts, send a new packet.
-//   T4: Reset during transfer — assert dst_rst_n mid-flight, verify dst_ack
-//       stays low and dst_dat clears.
+//   T4: Destination reset during transfer -- dst_ack and dst_dat clear, then the
+//       request still held by the source is delivered again, once.
+//   T5: Source reset with the acknowledge still returning -- src_rdy stays low
+//       until the destination's echo has drained, then a new packet is delivered
+//       once and intact.
+//   T6: Both domains reset mid-flight -- everything clears, nothing is X, and the
+//       next packet is delivered once and intact.
+//   T7: Source reset while the request has not reached the destination -- the
+//       request is dropped, never delivered.
 //---------------------------------------------------------------------------------------
 `default_nettype none
 `timescale 1ns/1ps
@@ -74,6 +81,16 @@ module hand_shake_synchronizer_tb;
         .dst_ack  (dst_ack ),
         .dst_dat  (dst_dat )
     );
+
+    //-----------------------------------------------------------------------------------
+    // dst_ack rising edges seen (one per delivered packet)
+    //-----------------------------------------------------------------------------------
+    int ack_pulses = 0;
+    reg ack_q      = 1'b0;
+    always @(posedge dst_clk) begin
+        ack_q <= dst_ack;
+        if (dst_ack && !ack_q) ack_pulses <= ack_pulses + 1;
+    end
 
     //-----------------------------------------------------------------------------------
     // Scorecard
@@ -131,12 +148,11 @@ module hand_shake_synchronizer_tb;
 
         // --- poll dst domain for dst_ack ---
         timed_out = 1'b1;
-        for (wait_cnt = 0; wait_cnt < MAX_WAIT_DST; wait_cnt++) begin
+        wait_cnt  = 0;
+        while (timed_out && wait_cnt < MAX_WAIT_DST) begin
             @(posedge dst_clk); #1ps;
-            if (dst_ack) begin
-                timed_out = 1'b0;
-                break;
-            end
+            if (dst_ack) timed_out = 1'b0;
+            wait_cnt++;
         end
     endtask
 
@@ -145,13 +161,33 @@ module hand_shake_synchronizer_tb;
     task automatic wait_src_rdy(output logic timed_out);
         int cnt;
         timed_out = 1'b1;
-        for (cnt = 0; cnt < MAX_WAIT_SRC; cnt++) begin
+        cnt       = 0;
+        while (timed_out && cnt < MAX_WAIT_SRC) begin
             @(posedge src_clk); #1ps;
-            if (u_dut.src_rdy) begin
-                timed_out = 1'b0;
-                break;
-            end
+            if (u_dut.src_rdy) timed_out = 1'b0;
+            cnt++;
         end
+    endtask
+
+    // 1 when no output (or src_rdy) is X or Z
+    function automatic logic no_x();
+        return (^{dst_ack, dst_dat, u_dut.src_rdy}) !== 1'bx;
+    endfunction
+
+    // Wait for src_rdy, send one packet, and check it arrives once and intact.
+    task automatic send_checked(input [N-1:0] data, input string lbl);
+        logic timed_out;
+        int   pulses_start;
+        wait_src_rdy(timed_out);
+        check({lbl, "_src_rdy"}, 1'b0, timed_out);
+        pulses_start = ack_pulses;
+        send_and_wait(data, lbl, timed_out);
+        check({lbl, "_ack"}, 1'b0, timed_out);
+        check_data({lbl, "_dat"}, data, dst_dat);
+        wait_src_rdy(timed_out);
+        check({lbl, "_handshake_done"}, 1'b0, timed_out);
+        dst_cycles(8);
+        check({lbl, "_delivered_once"}, 1'b1, (ack_pulses - pulses_start) == 1);
     endtask
 
     //-----------------------------------------------------------------------------------
@@ -159,6 +195,8 @@ module hand_shake_synchronizer_tb;
     //-----------------------------------------------------------------------------------
     initial begin
         logic timed_out;
+        int   wait_cnt;
+        int   ack_before;
 
         $dumpfile("hand_shake_synchronizer.vcd");
         $dumpvars(0, hand_shake_synchronizer_tb);
@@ -174,6 +212,7 @@ module hand_shake_synchronizer_tb;
         // Confirm no spurious ack after reset
         dst_cycles(2);
         check("no_ack_after_reset", 1'b0, dst_ack);
+        check("no_x_after_reset", 1'b1, no_x());
 
         //----------------------------------------------------------------------
         // T1: Basic transfer — send 0xA5A5_A5A5
@@ -247,10 +286,13 @@ module hand_shake_synchronizer_tb;
         end
 
         //----------------------------------------------------------------------
-        // T4: Reset during in-flight transfer
+        // T4: Destination reset during an in-flight transfer
+        //     The source still holds the request, so it is delivered again.
         //----------------------------------------------------------------------
         $display("--- T4: dst reset during transfer ---");
-        // Start a new transfer
+        wait_src_rdy(timed_out);
+        check("T4_prev_handshake_done", 1'b0, timed_out);
+        ack_before = ack_pulses;
         @(posedge src_clk); #1ps;
         src_dat = 32'h1234_5678;
         src_req = 1'b1;
@@ -263,8 +305,102 @@ module hand_shake_synchronizer_tb;
         dst_rst_n = 1'b0;
         @(posedge dst_clk); #1ps;
         check("T4_ack_cleared_by_reset", 1'b0, dst_ack);
-        // Release reset
+        check_data("T4_dat_cleared_by_reset", '0, dst_dat);
+        dst_cycles(2);
         dst_rst_n = 1'b1;
+
+        // The request is still pending in the source, so it must come back.
+        timed_out = 1'b1;
+        wait_cnt  = 0;
+        while (timed_out && wait_cnt < MAX_WAIT_DST) begin
+            @(posedge dst_clk); #1ps;
+            if (dst_ack) timed_out = 1'b0;
+            wait_cnt++;
+        end
+        check("T4_redelivered", 1'b0, timed_out);
+        check_data("T4_redelivered_dat", 32'h1234_5678, dst_dat);
+        wait_src_rdy(timed_out);
+        check("T4_handshake_done", 1'b0, timed_out);
+        dst_cycles(4);
+        check("T4_ack_deasserts", 1'b0, dst_ack);
+        check("T4_delivered_once", 1'b1, (ack_pulses - ack_before) == 1);
+        check("T4_no_x", 1'b1, no_x());
+
+        //----------------------------------------------------------------------
+        // T5: Source reset while the acknowledge is still returning
+        //     src_rdy must stay low until the destination echo has drained, and
+        //     the next packet must then be delivered once and intact.
+        //----------------------------------------------------------------------
+        $display("--- T5: src reset while ack returning ---");
+        ack_before = ack_pulses;
+        send_and_wait(32'h5A5A_0001, "T5", timed_out);
+        check("T5_first_ack", 1'b0, timed_out);
+        @(posedge src_clk); #1ps;
+        src_rst_n = 1'b0;
+        src_cycles(3);
+        src_rst_n = 1'b1;
+        #1ps;
+        check("T5_not_ready_right_after_reset", 1'b0, u_dut.src_rdy);
+        wait_src_rdy(timed_out);
+        check("T5_src_rdy_returns", 1'b0, timed_out);
+        dst_cycles(4);
+        check("T5_ack_low", 1'b0, dst_ack);
+        check("T5_no_x", 1'b1, no_x());
+        check("T5_first_delivered_once", 1'b1, (ack_pulses - ack_before) == 1);
+        send_checked(32'h5A5A_0002, "T5_next");
+
+        //----------------------------------------------------------------------
+        // T6: Both domains reset mid-flight
+        //----------------------------------------------------------------------
+        $display("--- T6: both domains reset mid-flight ---");
+        ack_before = ack_pulses;
+        @(posedge src_clk); #1ps;
+        src_dat = 32'hFEED_0006;
+        src_req = 1'b1;
+        @(posedge src_clk); #1ps;
+        src_req = 1'b0;
+        src_dat = '0;
+        dst_cycles(2);
+        src_rst_n = 1'b0;
+        dst_rst_n = 1'b0;
+        src_cycles(3);
+        check("T6_ack_cleared", 1'b0, dst_ack);
+        check_data("T6_dat_cleared", '0, dst_dat);
+        src_rst_n = 1'b1;
+        dst_rst_n = 1'b1;
+        #1ps;
+        check("T6_not_ready_right_after_reset", 1'b0, u_dut.src_rdy);
+        wait_src_rdy(timed_out);
+        check("T6_src_rdy_returns", 1'b0, timed_out);
+        dst_cycles(8);
+        check("T6_no_ack", 1'b0, dst_ack);
+        check("T6_request_dropped", 1'b1, ack_pulses == ack_before);
+        check("T6_no_x", 1'b1, no_x());
+        send_checked(32'hFEED_0007, "T6_next");
+
+        //----------------------------------------------------------------------
+        // T7: Source reset before the request reaches the destination
+        //     The reset lands 1 ps after src_val_r is set, so the destination
+        //     never samples it and the request is dropped.
+        //----------------------------------------------------------------------
+        $display("--- T7: src reset drops an undelivered request ---");
+        ack_before = ack_pulses;
+        @(posedge src_clk); #1ps;
+        src_dat = 32'hDEAD_0007;
+        src_req = 1'b1;
+        @(posedge src_clk); #1ps;
+        src_req = 1'b0;
+        src_dat = '0;
+        src_rst_n = 1'b0;
+        src_cycles(3);
+        src_rst_n = 1'b1;
+        wait_src_rdy(timed_out);
+        check("T7_src_rdy_returns", 1'b0, timed_out);
+        dst_cycles(8);
+        check("T7_no_ack", 1'b0, dst_ack);
+        check("T7_request_dropped", 1'b1, ack_pulses == ack_before);
+        check("T7_no_x", 1'b1, no_x());
+        send_checked(32'hBEEF_0007, "T7_next");
 
         //----------------------------------------------------------------------
         // Summary

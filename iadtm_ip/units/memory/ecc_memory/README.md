@@ -5,18 +5,32 @@
 > **Repository tracker:** Task status, category, and priority are maintained in the
 > [central issue index](../../../../ISSUES.md).
 
-Dual-clock, dual-port memory with **SECDED** (Single Error Correction,
-Double Error Detection) ECC using a parameterised Hamming code. Stores
-`N`-bit data words protected by `P` Hamming parity bits plus one overall
-parity bit, giving a total codeword width of `C = N + P + 1`. `P` is the
-smallest integer satisfying `2^P >= N + P + 1`.
+Dual-clock, dual-port memory with error-correcting-code protection. Two
+codes are selectable at elaboration time:
 
-> Single-bit errors anywhere in the codeword are silently corrected; the
-> decoder raises `sec=1` to flag that a correction happened. Double-bit
-> errors are detected (`ded=1`) but cannot be corrected.
+- **Hamming SECDED** (`CODE = 0`, default) — Single Error Correction,
+  Double Error Detection with a parameterised Hamming code. Stores
+  `N`-bit data words protected by `P` Hamming parity bits plus one overall
+  parity bit, giving a total codeword width of `C = N + P + 1`. `P` is the
+  smallest integer satisfying `2^P >= N + P + 1`.
+- **Reed-Solomon symbol code** (`CODE = 1`) — the data word is split into
+  `SYM`-bit symbols and `2 * RS_T` check symbols are appended, so up to
+  `RS_T` (1 or 2) wrong symbols per word are corrected. A burst that stays
+  inside one symbol (two symbols with `RS_T = 2`) is corrected, where SECDED
+  would only detect it.
+
+> Hamming: single-bit errors anywhere in the codeword are silently
+> corrected; the decoder raises `sec=1` to flag that a correction happened.
+> Double-bit errors are detected (`ded=1`) but cannot be corrected.
+> Reed-Solomon: `sec=1` flags that at least one symbol was corrected,
+> `ded=1` that the error pattern was detected as uncorrectable.
 
 **Optional features (all default off — no extra logic when off):**
 
+- **`SPLIT_STORAGE`** — keep the data part and the check part of each
+  codeword in two separate arrays addressed in parallel, so the data
+  array can map onto its own (narrower or vendor) RAM and the check bits
+  onto another.
 - **`SYNC_STATUS`** — register `rdata` / `sec` / `ded` on `rclk` for one
   extra cycle of latency in exchange for cleaner setup-time at the
   integrator.
@@ -52,6 +66,8 @@ smallest integer satisfying `2^P >= N + P + 1`.
    - 6.5 [Error Injection (`INJECT_PORT`)](#65-error-injection-inject_port)
    - 6.6 [Latched Status Outputs (`SYNC_STATUS`)](#66-latched-status-outputs-sync_status)
    - 6.7 [Background Scrubber (`SCRUB_ENABLE`)](#67-background-scrubber-scrub_enable)
+   - 6.8 [Reed-Solomon Symbol Code (`CODE = 1`)](#68-reed-solomon-symbol-code-code--1)
+   - 6.9 [Split Storage (`SPLIT_STORAGE`)](#69-split-storage-split_storage)
 7. [Verification](#7-verification)
    - 7.1 [Files](#71-files)
    - 7.2 [Test Cases](#72-test-cases)
@@ -59,6 +75,7 @@ smallest integer satisfying `2^P >= N + P + 1`.
 9. [Synthesis Results (Yosys)](#9-synthesis-results-yosys)
    - 9.1 [Flow](#91-flow)
    - 9.2 [Legacy Mapped Synthesis (sky130hd)](#92-legacy-mapped-synthesis-sky130hd)
+   - 9.3 [Code and Storage Options (generic Yosys)](#93-code-and-storage-options-generic-yosys)
 10. [Known Issues / TODO](#10-known-issues--todo)
 11. [Revision History](#11-revision-history)
 
@@ -69,11 +86,13 @@ has no memory-mapped registers and no `rdl/*.rdl` source.
 
 ## 1. Overview
 
-`ecc_memory` is a primitive SECDED-protected RAM with independent write
-and read clocks. The encoder runs combinationally on `wdata` and stores
-the resulting `C`-bit codeword in `mem[]` on the rising edge of `wclk`.
-The read path registers the codeword on `rclk`, then a combinational
-decoder produces `rdata` and the `sec` / `ded` status outputs.
+`ecc_memory` is a primitive ECC-protected RAM (SECDED Hamming or
+Reed-Solomon) with independent write and read clocks. The encoder runs
+combinationally on `wdata` and stores the resulting `C`-bit codeword in
+`mem[]` (or, with `SPLIT_STORAGE`, its data and check parts in two arrays)
+on the rising edge of `wclk`. The read path registers the codeword on
+`rclk`, then a combinational decoder produces `rdata` and the `sec` /
+`ded` status outputs.
 
 For Sky130 LibreLane builds, the default `N=8`, `D=1024` geometry stores
 each 13-bit SECDED codeword across two
@@ -107,13 +126,24 @@ The codeword width depends on `N`:
 | `C`      | N + P + 1                | 13  | 22   | 39   | 72   | Total codeword width (stored in RAM)       |
 | `CW`     | 2^P                      | 16  | 32   | 64   | 128  | Padded width (safe syndrome indexing)      |
 
+With `CODE = 1` the codeword is `C = (K + 2*RS_T) * SYM` bits with
+`K = ceil(N / SYM)` data symbols; `K + 2*RS_T` must not exceed `2^SYM - 1`:
+
+| `N` | `SYM` | `RS_T` | `K` | check symbols | `C` | Overhead vs. data |
+|-----|-------|--------|-----|---------------|-----|-------------------|
+| 16  | 4     | 1      | 4   | 2             | 24  | +50 %             |
+| 16  | 4     | 2      | 4   | 4             | 32  | +100 %            |
+| 32  | 8     | 1      | 4   | 2             | 48  | +50 %             |
+| 32  | 8     | 2      | 4   | 4             | 64  | +100 %            |
+| 8   | 3     | 2      | 3   | 4             | 21  | longest code of GF(8) (7 symbols) |
+
 ---
 
 ## 2. HDL Files
 
 | File | Module | Status |
 |------|--------|--------|
-| `hdl/ecc_memory.sv` | `ecc_memory` | **Complete** — parameterised SECDED encoder + dual-clock memory + decoder, plus optional `SYNC_STATUS` flop stage, `INJECT_PORT` mask, and `SCRUB_ENABLE` background read-modify-write scrubber |
+| `hdl/ecc_memory.sv` | `ecc_memory` | **Complete** — parameterised SECDED (Hamming) or Reed-Solomon encoder + dual-clock memory (joint or split data / check storage) + decoder, plus optional `SYNC_STATUS` flop stage, `INJECT_PORT` mask, and `SCRUB_ENABLE` background read-modify-write scrubber |
 
 ---
 
@@ -127,6 +157,19 @@ The codeword width depends on `N`:
 | `SYNC_STATUS`  | `bit` | `0`         | `1` ⇒ extra `rclk` flop stage on `rdata` / `sec` / `ded`                    |
 | `INJECT_PORT`  | `bit` | `0`         | `1` ⇒ wire `i_inject_mask` XOR into the decoder path                        |
 | `SCRUB_ENABLE` | `bit` | `0`         | `1` ⇒ idle-time read-modify-write scrubber active (requires `wclk == rclk`) |
+| `CODE`         | `int` | `0`         | `0` ⇒ Hamming SECDED; `1` ⇒ Reed-Solomon symbol code                       |
+| `SYM`          | `int` | `4`         | `CODE=1`: symbol width in bits, 3 to 8 (field GF(2^`SYM`))                  |
+| `RS_T`         | `int` | `1`         | `CODE=1`: wrong symbols corrected per word, 1 or 2 (`2*RS_T` check symbols) |
+| `SPLIT_STORAGE`| `bit` | `0`         | `1` ⇒ data part and check part stored in two arrays (`mem_d`, `mem_c`)      |
+
+Derived constants:
+
+| Constant | `CODE = 0`        | `CODE = 1`                    | Description                          |
+|----------|-------------------|-------------------------------|--------------------------------------|
+| `C`      | `N + P + 1`       | `(K + 2*RS_T) * SYM`          | Codeword width (also the width of `i_inject_mask`) |
+| `CD`     | `N`               | `K * SYM`                     | Data-part bits of the codeword       |
+| `CC`     | `P + 1`           | `2 * RS_T * SYM`              | Check-part bits of the codeword      |
+| `K`      | —                 | `ceil(N / SYM)`               | Data symbols                         |
 
 Constraints:
 
@@ -134,6 +177,13 @@ Constraints:
 - `D` must be a power of 2 for clean `$clog2` derivation of `A`.
 - `SCRUB_ENABLE=1` requires `wclk == rclk`; behaviour with independent
   clocks is undefined.
+- `CODE = 1` requires `3 <= SYM <= 8`, `RS_T` of 1 or 2 and
+  `ceil(N / SYM) + 2*RS_T <= 2^SYM - 1`; other values raise an
+  elaboration `$error`. When `N` is not a multiple of `SYM` the unused top
+  bits of the last data symbol are stored as zeros (shortened code).
+- `SPLIT_STORAGE = 1` bypasses the Sky130 hard-macro path (`SKY130_SRAM`);
+  the Sky130 macro is only used for `CODE = 0`, `N = 8`, `D = 1024`,
+  joint storage.
 
 ---
 
@@ -166,8 +216,8 @@ See [`iadtm_ip/doc/CODING_STANDARDS.md`](../../../doc/CODING_STANDARDS.md).
 
 | Port  | Dir | Width | Description                                        |
 |-------|-----|-------|----------------------------------------------------|
-| `sec` | out | 1     | Single Error Corrected — `rdata` is valid          |
-| `ded` | out | 1     | Double Error Detected — `rdata` is corrupt         |
+| `sec` | out | 1     | Single Error Corrected — `rdata` is valid (`CODE=1`: at least one symbol, up to `RS_T`, was corrected) |
+| `ded` | out | 1     | Double Error Detected — `rdata` is corrupt (`CODE=1`: the error pattern was detected as uncorrectable) |
 
 When `SYNC_STATUS=1` both `sec` and `ded` are registered along with `rdata`.
 
@@ -267,7 +317,9 @@ controller can:
   ⇒ `sec=1`, no data impact.
 
 The XOR is purely in the read path — `mem[]` is unchanged. A subsequent
-read with `i_inject_mask = 0` will return clean data.
+read with `i_inject_mask = 0` will return clean data. With `CODE = 1` the
+mask is applied per symbol (bits `[i*SYM +: SYM]` corrupt symbol `i`); see
+§6.8.
 
 When `INJECT_PORT=0` the port is tied off internally and the XOR is
 optimised away.
@@ -319,6 +371,92 @@ stateDiagram-v2
     WRITEBK --> IDLE : if sec ⇒ writeback;\nscrub_addr++
 ```
 
+### 6.8 Reed-Solomon Symbol Code (`CODE = 1`)
+
+**Field and code.** Symbols are elements of GF(2^`SYM`) built on the primitive
+polynomial below (`a` is a root of it). The code is the systematic Reed-Solomon
+code with generator polynomial `g(x) = (x + a^1)(x + a^2) ... (x + a^R)`, `R = 2 * RS_T`
+check symbols, codeword length `n = K + R` symbols and minimum distance `R + 1`.
+
+| `SYM` | Primitive polynomial | `SYM` | Primitive polynomial |
+|-------|----------------------|-------|----------------------|
+| 3     | `x^3 + x + 1`        | 6     | `x^6 + x + 1`        |
+| 4     | `x^4 + x + 1`        | 7     | `x^7 + x^3 + 1`      |
+| 5     | `x^5 + x^2 + 1`      | 8     | `x^8 + x^4 + x^3 + x^2 + 1` |
+
+**Codeword layout.** Symbol position `i` occupies codeword bits `[i*SYM +: SYM]`:
+
+| Positions       | Contents |
+|-----------------|----------|
+| `0 .. R-1`      | Check symbols: the remainder of `d(x) * x^R` modulo `g(x)` |
+| `R .. R+K-1`    | Data symbols; data symbol `j` is `wdata[j*SYM +: SYM]` (pad bits of the last symbol are zero) |
+
+As a reference, `N = 16`, `SYM = 4`, `RS_T = 2` stores the data word `16'h0001`
+(data symbol 0 = 1) with check symbols `{13, 12, 8, 7}` (`g(x) = x^4 + a^13 x^3 + a^6 x^2 + a^3 x + a^10`).
+
+**Decoder.** The `R` syndromes `S_j = c(a^j)` are formed first. All zero means no error.
+
+| `RS_T` | Correction |
+|--------|------------|
+| 1      | One wrong symbol at position `p` with value `e`: `S2 / S1 = a^p` and `e = S1 / a^p`. A quotient that is not a position inside the codeword is reported as `ded`. |
+| 2      | The determinant `S1*S3 + S2^2` distinguishes the cases. Non-zero: two wrong symbols; the error locator `1 + L1*x + L2*x^2` is solved by Cramer's rule, its roots are found by Chien search over the `n` positions, and the two error values come from the 2x2 linear system in `S1`, `S2`. Zero: the single-error solution above. Whenever a correction is applied the corrected word must have all-zero syndromes, otherwise the word is reported as `ded`. |
+
+`sec = 1` when at least one symbol was corrected, `ded = 1` when the pattern was detected as
+uncorrectable; the two are never set together. When `N` is not a multiple of `SYM` the pad bits
+are known zeros: a word whose corrected pad bits are non-zero cannot have been written by the
+encoder and is also reported as `ded` (this makes the code a shortened code and raises the
+detection rate).
+
+| Wrong symbols in the word | Result |
+|---------------------------|--------|
+| 0                         | `sec = 0`, `ded = 0` |
+| 1 to `RS_T`               | Corrected, `sec = 1`, `rdata` exact |
+| more than `RS_T`          | Up to `R = 2*RS_T` wrong symbols never read back silently (minimum distance `R + 1`: such a pattern is never a codeword, so `sec` or `ded` is always set). Usually `ded`; a fraction aliases onto a neighbouring codeword and is miscorrected (`sec = 1`, wrong data). Beyond `R` wrong symbols the pattern may itself be a codeword and go unnoticed |
+
+The measured behaviour for random patterns of `RS_T + 1` wrong symbols (testbench, see §7.2):
+
+| `N` / `SYM` / `RS_T` | `n` symbols | Patterns | Detected (`ded`) | Miscorrected |
+|----------------------|-------------|----------|------------------|--------------|
+| 16 / 4 / 1           | 6           | 360      | 258 (72 %)       | 102          |
+| 8 / 8 / 1            | 3           | 72       | 70 (97 %)        | 2            |
+| 8 / 5 / 1            | 4 (shortened) | 144    | 144 (100 %)      | 0            |
+| 16 / 4 / 2           | 8           | 192      | 183 (95 %)       | 9            |
+| 8 / 3 / 2            | 7           | 192      | 174 (91 %)       | 18           |
+| 32 / 8 / 2           | 8           | 192      | 192 (100 %)      | 0            |
+
+The share of detected patterns grows as the codeword uses a smaller part of the field
+(`n` much less than `2^SYM - 1`); use a wider `SYM` when detection of larger bursts matters.
+
+**Bursts.** A burst of consecutive wrong bits touches at most `ceil((len - 1) / SYM) + 1`
+symbols. `RS_T = 1` therefore corrects every burst inside one symbol (all of the `SYM`-bit
+symbol-aligned bursts); `RS_T = 2` corrects every burst of up to `SYM + 1` bits at any bit
+offset. The same patterns defeat Hamming SECDED, which only detects two flipped bits.
+
+**Cost.** The decoder is a combinational network of `GF(2^SYM)` multipliers (shift-and-add)
+and small tables for `a^k` and `1/x`; `RS_T = 2` is considerably larger and slower than
+`RS_T = 1` and than Hamming. Set `SYNC_STATUS = 1` to register the decoder outputs when timing
+requires it. The inject mask is symbol-aligned like any other codeword bit pattern: bits
+`[i*SYM +: SYM]` of `i_inject_mask` corrupt symbol `i`.
+
+### 6.9 Split Storage (`SPLIT_STORAGE`)
+
+With `SPLIT_STORAGE = 0` each word is one `C`-bit entry in `mem[0:D-1]`. With
+`SPLIT_STORAGE = 1` the codeword is divided into a **data part** (`CD` bits) and a **check
+part** (`CC` bits) held in two arrays, `gen_split_storage.mem_d[0:D-1]` and
+`gen_split_storage.mem_c[0:D-1]`, written and read with the same address in the same cycle.
+Functionally nothing changes; the benefit is physical: the data array can be a plain
+`N`-bit (or `K*SYM`-bit) RAM, the check array a much narrower one, and each can be mapped to
+a different vendor primitive or macro.
+
+| Code | Data part | Check part |
+|------|-----------|------------|
+| Hamming (`CODE = 0`) | The `N` data positions in order, i.e. `wdata` exactly | `{p_{P-1} ... p_1 p_0, overall parity}` (`P + 1` bits) |
+| Reed-Solomon (`CODE = 1`) | The `K` data symbols (`wdata` plus zero pad bits) | The `2*RS_T` check symbols |
+
+A read concatenates the two arrays back into the codeword before the (optional) inject XOR
+and the decoder, so error injection, correction and the scrubber behave identically in both
+modes. The Sky130 hard-macro path is not used when splitting.
+
 ---
 
 ## 7. Verification
@@ -327,7 +465,7 @@ stateDiagram-v2
 
 | File | Status | Description |
 |------|--------|-------------|
-| `hvl/ecc_memory_tb.sv` | **Complete** | Directed self-checking testbench with two clocks (100 MHz `wclk`, ~71 MHz `rclk`), four DUT instances (default, `INJECT_PORT=1`, `SYNC_STATUS=1`, `SCRUB_ENABLE=1` single-clock), a shadow memory model, and direct fault injection via hierarchical access |
+| `hvl/ecc_memory_tb.sv` | **Complete** | Directed self-checking testbench with two clocks (100 MHz `wclk`, ~71 MHz `rclk`), four DUT instances (default, `INJECT_PORT=1`, `SYNC_STATUS=1`, `SCRUB_ENABLE=1` single-clock), a shadow memory model, and direct fault injection via hierarchical access; plus the `ecc_env` module instantiated for fourteen Hamming / Reed-Solomon / split-storage / scrubber configurations |
 
 ### 7.2 Test Cases
 
@@ -345,7 +483,53 @@ stateDiagram-v2
 | T10   | `SYNC_STATUS=1`                    | Verify `rdata` / `sec` / `ded` settle one extra `rclk` cycle later than the default DUT                                             |
 | T11   | `SCRUB_ENABLE=1` (single-clock)    | Seed a clean word, hierarchically flip one bit in the stored codeword, hold the user idle for `4 × SD × 4` cycles, then verify the scrubber repaired the storage |
 
-Test summary on the last run: **886 PASS, 0 FAIL**.
+Test summary on the last run: **29412 PASS, 0 FAIL** (886 from T1–T11 plus 28526 from the
+`ecc_env` configurations below).
+
+`ecc_env` runs one `ecc_memory` per configuration on its own clocks (`wclk` 100 MHz, `rclk` ~71 MHz;
+the scrubber configurations use one clock) with random data, `INJECT_PORT = 1` and a model of the stored
+data. Every configuration checks:
+
+- **Known answer** (Reed-Solomon, `SYM` of 3 to 8): the check symbols stored for the data
+  word `1` equal the values of an independent reference implementation of the generator polynomial.
+- **Storage layout**: the data part of the (joint or split) storage equals the written word, pad bits zero.
+- Fill and full read-back without errors (`sec = ded = 0`).
+- **Every single-bit error** (Hamming) or **every single-symbol error with every non-zero value at every
+  position** (Reed-Solomon): `sec = 1`, `ded = 0`, `rdata` exact.
+- **Every double-bit error** (Hamming): `ded = 1`, `sec = 0`.
+- `RS_T = 2`: every pair of wrong symbols (all values for `SYM` of 3 or 4, random values otherwise) is
+  corrected, and every burst of 2 to `SYM + 1` bits at every offset is corrected.
+- More than `RS_T` wrong symbols (random positions and values): never silent (`sec` or `ded`), and when
+  a correction is claimed the re-encoded result must be a codeword within `RS_T` symbols of the
+  received word (the claimed data is written to a scratch address and its stored codeword compared).
+- Faults placed in the stored arrays (not through the inject port) and removed again: corrected
+  (`sec = 1`) or detected (`ded = 1`), and the word reads clean afterwards.
+- `rrst` clears the read register (`rdata = 0`, `sec = ded = 0`).
+- Scrubber configurations: every correctable fault is repaired by idle-time write-back, the number of
+  `o_scrub_correct` pulses equals the number of faulty words, and an uncorrectable Hamming word is left
+  untouched.
+
+| Env | Code | `N` | `SYM` | `RS_T` | `SPLIT_STORAGE` | `SYNC_STATUS` | Scrubber |
+|-----|------|-----|-------|--------|-----------------|---------------|----------|
+| e0  | Hamming | 8  | — | — | 1 | 0 | no |
+| e1  | Hamming | 16 | — | — | 1 | 1 | no |
+| e2  | RS | 16 | 4 | 1 | 0 | 0 | no |
+| e3  | RS | 16 | 4 | 2 | 0 | 0 | no |
+| e4  | RS | 32 | 8 | 2 | 1 | 0 | no |
+| e5  | RS | 8  | 5 | 1 | 1 | 1 | no |
+| e6  | RS | 8  | 3 | 2 | 0 | 0 | no (`n = 7`, the longest code of GF(8)) |
+| e7  | RS | 24 | 6 | 2 | 1 | 0 | no |
+| e8  | RS | 8  | 8 | 1 | 0 | 0 | no (`K = 1`) |
+| e9  | RS | 10 | 4 | 2 | 0 | 1 | no (`N` not a multiple of `SYM`) |
+| e10 | RS | 14 | 7 | 2 | 0 | 0 | no |
+| s0  | RS | 8  | 4 | 1 | 0 | 0 | yes |
+| s1  | RS | 8  | 5 | 2 | 1 | 0 | yes |
+| s2  | Hamming | 8 | — | — | 1 | 0 | yes |
+
+40 single-line RTL mutants (primitive polynomials, generator roots, encoder feedback and taps, field
+multiply and inverse, syndrome and locator arithmetic, Chien search, error values, corrected-word and
+shortened-code checks, status and data selection, split-storage mapping, scrubber write-back, Hamming
+correction and parity, inject port) are all caught.
 
 ### 7.3 How to Run
 
@@ -425,22 +609,46 @@ muxes (~30–40 extra cells at `N=8 / D=1024`).
 Sky130hd has no native SRAM macro, so the `$mem_v2` stays unmapped;
 an OpenRAM macro would supply the µm² area.
 
+### 9.3 Code and Storage Options (generic Yosys)
+
+The default configuration (`CODE = 0`, joint storage) is unchanged by the Reed-Solomon and
+split-storage options: a generic Yosys run (`read_verilog -sv; synth -flatten; stat`, memory
+mapped to flops) gives the same 28,941 cells for `N = 8`, `D = 1024` before and after this
+change, so the sky130hd numbers above still describe it (the ORFS flow was not re-run). With
+`SPLIT_STORAGE = 1` the same run gives 28,940 cells: the storage bits are the same, only the
+arrays are separated.
+
+To compare the code logic alone, the table below uses a two-word memory (`D = 2`), so the
+storage contributes only a few dozen flops and the count is dominated by the encoder and
+decoder. Same generic Yosys run.
+
+| Configuration (`D = 2`)                          | Codeword `C` | Cells |
+|--------------------------------------------------|--------------|-------|
+| Hamming SECDED, `N = 16`                         | 22           | 422   |
+| Hamming SECDED, `N = 16`, `SPLIT_STORAGE = 1`    | 22           | 422   |
+| Hamming SECDED, `N = 32`                         | 39           | 821   |
+| Reed-Solomon, `N = 16`, `SYM = 4`, `RS_T = 1`    | 24           | 511   |
+| Reed-Solomon, `N = 16`, `SYM = 4`, `RS_T = 2`    | 32           | 2,583 |
+| Reed-Solomon, `N = 16`, `SYM = 4`, `RS_T = 2`, `SPLIT_STORAGE = 1` | 32 | 2,583 |
+| Reed-Solomon, `N = 32`, `SYM = 8`, `RS_T = 1`    | 48           | 1,132 |
+| Reed-Solomon, `N = 32`, `SYM = 8`, `RS_T = 2`    | 64           | 7,778 |
+
+`RS_T = 1` costs about as much as the Hamming decoder; `RS_T = 2` is five to seven times larger and
+should normally be used with `SYNC_STATUS = 1`.
+
 ---
 
 ## 10. Known Issues / TODO
 
 No known functional issues. Optional enhancements parked for later:
 
-- **Multi-symbol codes.** SECDED is single-bit correct, double-bit
-      detect — fine for soft errors, weak against burst errors. A
-      future variant could use a Reed-Solomon symbol code that
-      corrects up to `t`-symbol errors at the cost of a much larger
-      decoder.
-- **Asymmetric data / codeword storage.** Today the entire
-      codeword (data + parity) is stored side-by-side in one wide
-      `$mem_v2`. Splitting data and parity into two narrower memories
-      lets each map onto separate vendor BRAM primitives — sometimes
-      cheaper depending on the target PDK.
+- **Reed-Solomon scope.** `RS_T` is limited to 1 and 2, the decoder is combinational
+      (large for `RS_T = 2`, set `SYNC_STATUS = 1` for timing), there is no erasure decoding and
+      no interleaving; a pattern of more than `RS_T` wrong symbols may be miscorrected. A
+      pipelined or iterative (Berlekamp-Massey) decoder would lift the `RS_T` limit.
+- **Vendor-RAM mapping of the split arrays.** `SPLIT_STORAGE = 1` keeps `mem_d` / `mem_c` as
+      inferred arrays; only the joint `N = 8`, `D = 1024` Hamming configuration maps onto the
+      Sky130 hard macros (`SKY130_SRAM`).
 - **Scrubber CDC.** Today `SCRUB_ENABLE=1` requires `wclk == rclk`.
       A dual-clock variant with proper write-back synchronisers
       (gray-coded scrub_addr, full-handshake commit) is a natural
@@ -455,3 +663,4 @@ No known functional issues. Optional enhancements parked for later:
 | 2026-02-25 | GitHub Copilot | Complete rewrite of an earlier draft: converted pseudocode/notes into synthesisable parameterised RTL with a working SECDED encoder, dual-clock memory, decoder, and `sec` / `ded` status outputs. | • Declared module name didn't match `endmodule` line<br>• Body was uncompilable pseudocode<br>• No memory array instantiated<br>• Hardcoded for N=8<br>• `rdata` output was a wire and never driven<br>• No `sec` / `ded` outputs existed<br>• `bram_wdata` referenced without declaration |
 | 2026-05-18 | Kyle Gilsdorf  | First standardisation pass. Added Makefile, `inc/ecc_memory_filelist.mk`, `syn/synth.ys`, `ipxact/component.xml`. Rewrote README to README_STANDARD §1–§11 form with §9.1/§9.2/§9.2 synthesis results (1× `$mem_v2`, 13,312 stored bits, 82 combinational cells in sky130hd). Reformulated `calc_parity_bits` in Verilog-2001 style so yosys's native frontend accepts it as a constant function (orfs_synth path); behaviour unchanged. | • Missing Makefile + filelist<br>• Missing `syn/synth.ys`<br>• Missing IP-XACT<br>• Non-conforming README layout<br>• SV `return` / empty-loop syntax rejected by yosys's constant-function evaluator |
 | 2026-05-18 | Kyle Gilsdorf  | Closed all three §10 TODOs. Added the **`SYNC_STATUS`** parameter (extra `rclk` flop stage on `rdata` / `sec` / `ded`), the **`INJECT_PORT`** parameter + `i_inject_mask` port (XOR'd into the decoder path between memory and corrector), and the **`SCRUB_ENABLE`** parameter (single-clock idle-time read-modify-write scrubber with `o_scrub_busy` / `o_scrub_addr` / `o_scrub_correct` telemetry outputs). New tests T9 (inject), T10 (latched outputs), T11 (scrubber refresh) all PASS; fixed a pre-existing T8 stress-test bug where post-clear ref_mem checks tripped on residue from T1–T7 (now only addresses T8 actually wrote are verified). Total: **886 PASS, 0 FAIL**. Standalone synth: 89 cells (was 82), 0 FFs, 1 `$mem_v2` (13,312 bits) — all three optional features default off so the standalone numbers reflect only the new effective-port mux fabric. | • [closed] **Latched ECC-status outputs** — `SYNC_STATUS` parameter<br>• [closed] **Error-injection port for production diagnostics** — `INJECT_PORT` + `i_inject_mask`<br>• [closed] **Scrubbing counter** — `SCRUB_ENABLE` + `o_scrub_*` telemetry<br>• [closed] Pre-existing T8 stress-test ref/DUT-memory mismatch |
+| 2026-10-09 | Kyle Gilsdorf  | **Reed-Solomon symbol code and split storage.** New parameters `CODE` (0 = Hamming SECDED, the default; 1 = Reed-Solomon), `SYM`, `RS_T` (one or two wrong symbols corrected per word, so a burst inside a symbol, or inside two symbols with `RS_T = 2`, is corrected) and `SPLIT_STORAGE` (data part and check part in separate arrays). The default configuration, the port list and the stored codeword layout are unchanged (28,941 cells in a generic Yosys run before and after). Reed-Solomon uses a systematic encoder over GF(2^`SYM`) and a combinational syndrome decoder (Cramer's rule, Chien search, corrected-word check, shortened-code pad check). Testbench extended with `ecc_env` (fourteen configurations: independent known-answer check symbols, every single-symbol / single-bit and every double-bit or symbol-pair error, bursts, more-than-`RS_T` errors with a re-encode check of claimed corrections, faults in the stored arrays, scrubber write-back; 40 RTL mutants caught), **29412 PASS, 0 FAIL**. | • [closed] **Multi-symbol codes**<br>• [closed] **Asymmetric data / codeword storage** |

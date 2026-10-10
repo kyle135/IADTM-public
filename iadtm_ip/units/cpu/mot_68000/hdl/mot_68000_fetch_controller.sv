@@ -15,6 +15,13 @@
 //      extension word exists. Once the full prefix is read, it is committed atomically
 //      and reported as opcode, extension words, instruction length, and next PC.
 //
+//      Gate 13: assembly can start before the engine wants the instruction (a start
+//      pulse restarts it from any state). The finished prefix is held until the engine
+//      has armed it (i_arm, or i_start_arm with the start) and i_gate allows delivery, and
+//      only then is it committed; a bus error is held and delivered the same way, so an
+//      assembly the engine abandons never raises one. o_asm_v/o_asm_pc say what is being
+//      assembled, so the engine can tell whether an early start was for the right PC.
+//
 //  Date:        2026-09-06
 //---------------------------------------------------------------------------------------
 `default_nettype none
@@ -23,9 +30,17 @@ module mot_68000_fetch_controller
     input  wire        i_clk,
     input  wire        i_rst_n,
     input  wire        i_start,
+    input  wire        i_start_arm,
+    input  wire        i_arm,
+    input  wire        i_gate,
     input  wire [31:0] i_pc,
     output wire        o_bus_req,
     output wire [23:0] o_bus_adr,
+    output wire        o_cancel,
+    output wire        o_asm_v,
+    output wire [31:0] o_asm_pc,
+    output wire        o_flow,
+    output wire [23:0] o_flow_end,
     input  wire        i_bus_done,
     input  wire        i_bus_err,
     input  wire [15:0] i_bus_rdat,
@@ -101,6 +116,7 @@ module mot_68000_fetch_controller
     wire       w_peek_is_mulu, w_peek_is_muls, w_peek_is_divu, w_peek_is_divs;
     wire       w_peek_is_nbcd;
     wire       w_peek_is_stop;
+    wire       w_peek_is_rts, w_peek_is_rtr, w_peek_is_rte;
     wire       w_peek_is_movep;
     wire       w_peek_is_ea_imm;
     wire [1:0] w_peek_ea_size;
@@ -201,10 +217,10 @@ module mot_68000_fetch_controller
         .o_is_move_usp      ( ),
         .o_is_reset         ( ),
         .o_is_nop           ( ),
-        .o_is_rte           ( ),
-        .o_is_rts           ( ),
+        .o_is_rte           ( w_peek_is_rte     ),
+        .o_is_rts           ( w_peek_is_rts     ),
         .o_is_trapv         ( ),
-        .o_is_rtr           ( ),
+        .o_is_rtr           ( w_peek_is_rtr     ),
         .o_is_moveq         ( ),
         .o_moveq_data       ( ),
         .o_illegal          ( )
@@ -328,6 +344,7 @@ module mot_68000_fetch_controller
         .i_ext_words_valid   ( o_opcode_valid     ),
         .o_bus_req           ( o_bus_req           ),
         .o_bus_adr          ( o_bus_adr          ),
+        .o_cancel            ( o_cancel            ),
         .i_bus_done          ( i_bus_done          ),
         .i_bus_err         ( i_bus_err         ),
         .i_bus_rdat         ( i_bus_rdat         ),
@@ -345,11 +362,64 @@ module mot_68000_fetch_controller
     );
 
     assign o_length_illegal = w_length_illegal;
+
+    // An assembled prefix (or its bus error) waits here until armed and the gate opens.
+    logic        r_asm_v, r_arm, r_rdy, r_rdy_err;
+    logic [31:0] r_asm_pc;
+    logic        w_have, w_have_err, w_deliver;
+
+    assign o_asm_v     = r_asm_v;
+    assign o_asm_pc    = r_asm_pc;
+    assign w_have      = w_fetch_valid || r_rdy;
+
+    // A flow-change instruction (a branch, jump, call or return) is being or has been
+    // assembled: nothing after it in sequence is worth reading until the engine has
+    // started the fetch at its destination. Held from the opcode's arrival to the next start.
+    logic r_op_seen;
+    always_ff @(posedge i_clk or negedge i_rst_n) begin : OPCODE_SEEN
+        if (!i_rst_n)               r_op_seen <= 1'b0;
+        else if (i_start)           r_op_seen <= 1'b0;
+        else if (o_opcode_valid)    r_op_seen <= 1'b1;
+    end : OPCODE_SEEN
+    assign o_flow_end  = r_asm_pc[23:0] + {20'd0, w_ext_words + 3'd1, 1'b0};
+    assign o_flow      = (r_op_seen || o_opcode_valid) &&
+                         (w_peek_is_bra || w_peek_is_bsr || w_peek_is_bcc || w_peek_is_dbcc ||
+                          w_peek_is_jmp || w_peek_is_jsr || w_peek_is_rts || w_peek_is_rtr ||
+                          w_peek_is_rte);
+    assign w_have_err  = w_fetch_err || r_rdy_err;
+    assign w_deliver   = (w_have || w_have_err) && (r_arm || i_arm) && i_gate && !i_start;
+
+    always_ff @(posedge i_clk or negedge i_rst_n) begin : DELIVERY
+        if (!i_rst_n) begin
+            r_asm_v   <= 1'b0;
+            r_arm     <= 1'b0;
+            r_rdy     <= 1'b0;
+            r_rdy_err <= 1'b0;
+            r_asm_pc  <= 32'd0;
+        end else if (i_start) begin
+            r_asm_v   <= 1'b1;
+            r_arm     <= i_start_arm;
+            r_rdy     <= 1'b0;
+            r_rdy_err <= 1'b0;
+            r_asm_pc  <= i_pc;
+        end else begin
+            if (i_arm)         r_arm     <= 1'b1;
+            if (w_fetch_valid) r_rdy     <= 1'b1;
+            if (w_fetch_err)   r_rdy_err <= 1'b1;
+            if (w_deliver) begin
+                r_asm_v   <= 1'b0;
+                r_arm     <= 1'b0;
+                r_rdy     <= 1'b0;
+                r_rdy_err <= 1'b0;
+            end
+        end
+    end : DELIVERY
+
     mot_68000_instruction_prefix u_prefix (
         .i_clk               ( i_clk                    ),
         .i_rst_n             ( i_rst_n                  ),
-        .i_valid             ( w_fetch_valid            ),
-        .i_err             ( w_fetch_err             ),
+        .i_valid             ( w_deliver && w_have      ),
+        .i_err             ( w_deliver && w_have_err   ),
         .i_opcode            ( w_fetch_opcode            ),
         .i_ext1              ( w_fetch_ext1              ),
         .i_ext2              ( w_fetch_ext2              ),

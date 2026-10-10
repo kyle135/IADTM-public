@@ -11,7 +11,8 @@
 //        - command TX: frames the 48-bit command (start/dir/index/arg), computes CRC7,
 //          shifts it out MSB-first on CMD;
 //        - response RX: waits for the CMD start bit (with timeout), shifts in a 48-bit
-//          (R1/R3/R6/R7) or 136-bit (R2) response and checks CRC7;
+//          (R1/R3/R6/R7) or 136-bit (R2) response and checks CRC7; resp_type 3 (R1b,
+//          CMD7/12/38) then waits for the card to release DAT0 before completing;
 //        - data engine: one 512-byte block per transfer over DAT[3:0] (4-bit) or DAT0
 //          (1-bit), generating/checking CRC16 per active lane, plus the write CRC-status
 //          token. Payload lives in a 128x32 buffer shared with the register file.
@@ -25,8 +26,8 @@
 //      each nibble and the high nibble of each byte precedes the low nibble. Bytes map to
 //      the 32-bit buffer big-endian (byte 0 -> bits[31:24]).
 //
-//  Verification status: lint-clean (verilator). NOT yet simulated against an SD card
-//      model or brought up on hardware -- treat CRC/timing as first-cut until validated.
+//  Verification status: lint-clean (verilator). Simulated against the apb_sdcard_tb card
+//      model (CRC7/CRC16, R1b busy); NOT yet brought up on hardware.
 //
 //  Date:        2026-07-23
 //---------------------------------------------------------------------------------------
@@ -103,6 +104,7 @@ module sd_sdio_core
         ST_RESP_WAIT,                           // Wait for response start bit from card
         ST_RESP_RX,                             // Response bits shifted in
         ST_RESP_CHK,                            // Response CRC7 check
+        ST_RESP_BUSY,                           // R1b: wait for card to release DAT0 (busy)
         ST_DAT_RWAIT,                           // Wait for data start bit from card
         ST_DAT_READ,                            // Data read from card 
         ST_DAT_RCRC,                            // Data CRC16 check  
@@ -204,7 +206,7 @@ module sd_sdio_core
     assign o_cmd_crc_err = r_cmd_crc_err;
     assign o_cmd_timeout = r_cmd_timeout;
     assign o_dat_crc_err = r_dat_crc_err;
-    assign o_dat0_busy   = (r_state == ST_DAT_WACK) & ~i_dat_in[0];
+    assign o_dat0_busy   = ((r_state == ST_DAT_WACK) | (r_state == ST_RESP_BUSY)) & ~i_dat_in[0];
     assign o_buf_rdata   = r_buf[i_buf_addr];
 
     assign w_tick = (r_clk_cnt >= i_clk_div);   // >= so lowering CLKDIV can't stall the counter
@@ -213,17 +215,19 @@ module sd_sdio_core
     assign w_elem_last = i_bus_width4 ? 13'(N_ELEM_4 - 1) : 13'(N_ELEM_1 - 1);
 
     
+    // BUG-FIX: these two branches were previously swapped (R2 used the 48-bit
+    // range and vice versa), which made cmd_crc_err spurious for real content.
     always @*
         if (r_resp_type_l == 2'd2) begin
-            for (li = 47; li >= 8; li = li - 1) begin
-                if (li == 47) v_c7 = crc7_step(7'd0, r_resp_sh[li[7:0]]);
-                else          v_c7 = crc7_step(v_c7, r_resp_sh[li[7:0]]);
-            end
-        end
-        else begin
             for (li = 127; li >= 8; li = li - 1) begin
                 if (li == 127) v_c7 = crc7_step(7'd0, r_resp_sh[li[7:0]]);
                 else           v_c7 = crc7_step(v_c7, r_resp_sh[li[7:0]]);
+            end
+        end
+        else begin
+            for (li = 47; li >= 8; li = li - 1) begin
+                if (li == 47) v_c7 = crc7_step(7'd0, r_resp_sh[li[7:0]]);
+                else          v_c7 = crc7_step(v_c7, r_resp_sh[li[7:0]]);
             end
         end
 
@@ -297,7 +301,7 @@ module sd_sdio_core
                         r_dat_crc_err    <= 1'b0;
                         r_bit            <= 8'd47;
                         r_cmd_oe         <= 1'b1;
-                        r_cmd_out        <= 1'b0;   // start bit driven now
+                        r_cmd_out        <= 1'b1;   // start bit goes out on the first SD_CLK fall
                         r_state          <= ST_CMD_TX;
                     end
                 end
@@ -357,10 +361,29 @@ module sd_sdio_core
 
                     r_cmd_crc_err <= (v_c7 != r_resp_sh[7:1]);
                     r_timeout     <= RESP_TO;
-                    if (r_data_present_l)
+                    if (r_resp_type_l == 2'd3) begin
+                        r_wack  <= 3'd0;
+                        r_state <= ST_RESP_BUSY;
+                    end
+                    else if (r_data_present_l)
                         r_state <= state_t'(r_data_write_l ? ST_DAT_WSETUP : ST_DAT_RWAIT);
                     else
                         r_state <= ST_DONE;
+                end
+                //-----------------------------------------------------------------------
+                // R1b: the card may hold DAT0 low after the response (CMD7/12/38)
+                //-----------------------------------------------------------------------
+                ST_RESP_BUSY: begin
+                    r_dat_oe <= 1'b0;
+                    if (w_rise) begin
+                        if (r_wack != 3'd7) r_wack <= r_wack + 3'd1;   // busy can start a few clocks late
+                        else if (i_dat_in[0]) begin
+                            if (r_data_present_l)
+                                r_state <= state_t'(r_data_write_l ? ST_DAT_WSETUP : ST_DAT_RWAIT);
+                            else
+                                r_state <= ST_DONE;
+                        end
+                    end
                 end
                 //-----------------------------------------------------------------------
                 // DATA READ

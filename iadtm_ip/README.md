@@ -43,15 +43,15 @@ Development markers: ✅ implementation tracked as complete; 🚧 in progress;
   - ✅ [apb_spi](units/apb/apb_spi/README.md)
   - ✅ [apb_uart](units/apb/apb_uart/README.md)
   - ✅ [apb_vga](units/apb/apb_vga/README.md)
-  - 🔧 [apb_i2c](units/apb/apb_i2c/README.md)
-  - 🔧 [apb_sdram](units/apb/apb_sdram/README.md)
-  - 🔧 [apb_sdcard](units/apb/apb_sdcard/README.md)
+  - ✅ [apb_i2c](units/apb/apb_i2c/README.md) — Register map and interrupt behavior documented; protocol-level WRITE/READ regression against a companion `i2c_slave` model added alongside the APB register smoke test
+  - ✅ [apb_sdram](units/apb/apb_sdram/README.md) — Register map, command lifecycle, and `SD_ASYNC` CDC modes documented; protocol-level WRITE/READ regression plus a second `SD_ASYNC=1` instance exercising the toggle-handshake crossing added alongside the APB register smoke test
+  - ✅ [apb_sdcard](units/apb/apb_sdcard/README.md) — Protocol-level regression added against an in-testbench SD-card model (real CRC7/CRC16): R48/R136 command responses and CMD17/CMD24 4-bit data blocks; found and fixed a response-CRC7 bit-range bug in `sd_sdio_core`
 
 ### Avalon
 - ✅ avalon
   - ✅ [avalon_memory_mapped](units/avalon/avalon_memory_mapped/README.md)
   - ✅ [avalon_stream](units/avalon/avalon_stream/README.md)
-  - 🔧 [avalon_memory_mapped_traffic_generator](units/avalon/avalon_memory_mapped_traffic_generator/README.md) — **Behavioral**; performance-counter outputs are currently tied off
+  - 🔧 [avalon_memory_mapped_traffic_generator](units/avalon/avalon_memory_mapped_traffic_generator/README.md) — **Behavioral**; performance counters and the `cfg_transaction` encoding are implemented and tested, burst-control departures from Avalon-MM are tracked as `BUG-010`
 
 ### AXI / AXI-Stream
 - ✅ axim
@@ -61,8 +61,8 @@ Development markers: ✅ implementation tracked as complete; 🚧 in progress;
   - ✅ [axim_gpio](units/axim/axim_gpio/README.md)
   - ✅ [axim_i2c](units/axim/axim_i2c/README.md)
   - ✅ [axim_spi](units/axim/axim_spi/README.md)
-  - 🔧 [axim_sram](units/axim/axim_sram/README.md) — **Behavioral** safe-output/pass-through implementation; controller state machine remains TODO
-  - 🔧 [axim_uart](units/axim/axim_uart/README.md) — **Behavioral** UART composition; AXI register/control behavior remains incomplete
+  - 🔧 [axim_sram](units/axim/axim_sram/README.md) — **Simulation Verified** registered IDLE/ACCESS controller with wait-state insertion, reset, and a `done_o` completion pulse (new ports vs. the original stub); still 🔧 pending the open strobe-vs-AXI interface decision and real hardware/ASIC bring-up
+  - 🔧 [axim_uart](units/axim/axim_uart/README.md) — **Simulation Verified (untested in this environment)** working AXI4 slave register file (new; was fully undriven before) driving TX/RX via shared `peripheral/uart` IP; RX fixed 9600 8N1 by design, parity/5-8 bit widths on TX still open
   - ✅ [axim_vga](units/axim/axim_vga/README.md)
   - ✅ [axim_master_bfm](units/axim/axim_master_bfm/README.md)
 - ✅ axis
@@ -116,7 +116,7 @@ Development markers: ✅ implementation tracked as complete; 🚧 in progress;
     - ✅ [sw](units/cpu/mos_6502/sw/README.md)
   - ✅ [zil_z80](units/cpu/zil_z80/README.md)
   - 🔧 [mot_68000](units/cpu/mot_68000/README.md) — **Timing Closed** on the ML505's XC5VLX50T-1 (ISE 14.7) at a 16.67 MHz CPU clock; Gates 0-11 complete, passing under Icarus and Verilator. Every 68000 instruction executes in every addressing mode, checked by a vasm-assembled self-checking suite (`make regression`) and by the third-party MCL68 opcode test (23 documented EASy68K errata). The core includes the full exception and interrupt model (Gate 8: vector-table reset, long bus/address-error frames, 7-level interrupts with IACK/autovector/spurious, trace, user/supervisor) and bus fidelity at half-clock resolution (Gate 9: S0-S7 cycles with wait states and byte lanes, /BERR+/HALT rerun, M6800 E/VMA, /BR-/BG-/BGACK arbitration, double bus fault). Gate 11: zero-warning Verilator lint; OSU018 standard cells meet timing pre-layout, and the gate-level netlist passes the software regression. Next: Gate 12 system bring-up; see the unit README's Remaining Work.
-  - ❌ [ricoh_5a22](units/cpu/ricoh_5a22/README.md)
+  - 🚧 [ricoh_5a22](units/cpu/ricoh_5a22/README.md) — **Simulation Verified** 65C816-based SNES CPU core; Gates 0-6 and 7A complete (register file, 256-opcode decoder, ALU, emulation-mode and native-mode execution with 8/16-bit M/X widths, all 65816 addressing modes, relocatable direct page, long jumps, block moves, the full 65816 instruction set, and /NMI, /IRQ, /ABORT, BRK, COP, and WAI with emulation and native frames). Passes a 283-check directed regression and the Klaus Dormann 6502 functional test; cycle-exact timing (Gate 7B) and verification, synthesis, and SNES integration (Gates 8-12, through DMA/HDMA) remain (`FEAT-035`).
   - ✅ [huc_6280](units/cpu/huc_6280/README.md) (core complete; board-level PC Engine integration pending)
 - ✅ crypto
   - ✅ [crc](units/crypto/crc/README.md)
@@ -128,8 +128,8 @@ Development markers: ✅ implementation tracked as complete; 🚧 in progress;
 - ✅ display
   - ✅ [seven_segment](units/display/seven_segment/README.md)
   - ✅ [vga](units/display/vga/README.md)
-  - 🔧 [hdmi](units/display/hdmi/README.md) — **Behavioral** video/TMDS prototype; no compliant serializer or DC-balance implementation
-  - 🔧 [display_port](units/display/display_port/README.md) — **Behavioral** link prototype; AUX and physical link training remain incomplete
+  - 🔧 [hdmi](units/display/hdmi/README.md) — **Behavioral** video/TMDS prototype (DVI mode, persistent DC-balance via the `dvi` TMDS encoder, self-checking bench); pseudo-serial output and no data islands
+  - 🔧 [display_port](units/display/display_port/README.md) — **Behavioral** link prototype with standard 8b/10b lane encoding and a self-checking bench; AUX, scrambling, and physical link training remain incomplete
   - ✅ [dvi](units/display/dvi/README.md) — **Synthesized**; real TMDS encoder (DC-balance/running-disparity) plus a 10:1 serializer, passing simulation regression and clean under XST. Not the right unit for boards (e.g. ml505) whose DVI connector is fed by a Chrontel CH7301C rather than raw TMDS - that driver is board-local (chip-specific, not reusable IP): see `iadtm_fpga/xilinx/ml505_xc5vlx50t/ip/ch7301c`
 - ✅ dsp
   - ✅ [dds](units/dsp/dds/README.md)

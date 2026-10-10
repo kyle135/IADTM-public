@@ -7,9 +7,11 @@
 
 Single-clock simple dual-port RAM. One write-only port and one read-only
 port share the same clock (`i_clk`). Supports per-byte write strobes
-(`i_wstrb`), registered or combinational read output (`SYNC_READ`),
+(`i_wstrb`), registered or combinational read output (`REGISTERED`),
 optional synchronous reset of the read register (`RESET_RDAT` + `i_rst_n`),
-and `$readmemh`-based memory pre-loading (`MEM_INIT_FILE`). The memory
+`$readmemh`-based memory pre-loading (`MEM_INIT_FILE`), asymmetric write and
+read widths (`DW` / `DR`), read byte enables (`READ_STRB` + `i_rstrb`) and a
+production error-injection mask on the read data (`INJECT_PORT` + `i_einj_mask`). The memory
 array is inferred as Block RAM (BRAM) on Xilinx / Intel FPGAs and as a
 single `$mem_v2` cell in both the generic Yosys and legacy mapped synthesis
 flows (see §9). This is **not** a true dual-port RAM — each port serves a
@@ -31,6 +33,9 @@ single function so there is no read-during-write hazard to manage.
    - 6.2 [Read Protocol](#62-read-protocol)
    - 6.3 [Reset](#63-reset)
    - 6.4 [Memory Pre-Load (`MEM_INIT_FILE`)](#64-memory-pre-load-mem_init_file)
+   - 6.5 [Asymmetric Port Widths (`DW` / `DR`)](#65-asymmetric-port-widths-dw--dr)
+   - 6.6 [Read Byte Enables (`READ_STRB`)](#66-read-byte-enables-read_strb)
+   - 6.7 [Error Injection (`INJECT_PORT`)](#67-error-injection-inject_port)
 7. [Verification](#7-verification)
    - 7.1 [Files](#71-files)
    - 7.2 [Test Cases](#72-test-cases)
@@ -67,14 +72,20 @@ Key features:
 - **Per-byte write strobes** (`i_wstrb[(D+7)/8-1:0]`) let a caller merge
   a byte-level update without a read-modify-write. Tie all-ones for a
   whole-word write (no behavioural change vs. the strobe-less form).
-- **`SYNC_READ` parameter** picks between registered (1-cycle latency,
+- **`REGISTERED` parameter** picks between registered (1-cycle latency,
   default) and combinational read.
 - **`RESET_RDAT` + `i_rst_n`** optionally clears the `o_rdat` hold
   register on a synchronous reset. Default off (no extra mux, BRAM-style
-  read port). Only effective when `SYNC_READ = 1`.
+  read port). Only effective when `REGISTERED = 1`.
 - **`MEM_INIT_FILE`** runs `$readmemh` at elaboration when set,
   preloading the array from a hex file. Default empty (sim-only
   zero-init under `// synthesis translate_off`).
+- **`DW` / `DR`** make the write and read ports different widths (default
+  both `D`); see [§6.5](#65-asymmetric-port-widths-dw--dr).
+- **`READ_STRB` + `i_rstrb`** read byte enables; see
+  [§6.6](#66-read-byte-enables-read_strb).
+- **`INJECT_PORT` + `i_einj_mask`** error injection on the read data; see
+  [§6.7](#67-error-injection-inject_port).
 
 ```mermaid
 flowchart LR
@@ -112,17 +123,26 @@ flowchart LR
 
 | Parameter         | Type      | Default | Description |
 |-------------------|-----------|---------|-------------|
-| `D`               | `int`     | 32      | Data bus width in bits. Must be a multiple of 8 when any bit of `i_wstrb` is ever de-asserted (i.e. sub-word writes are used). |
-| `N`               | `int`     | 1024    | Number of words in the RAM |
-| `SYNC_READ`       | `bit`     | `1`     | `1` = registered read (1-cycle latency); `0` = combinational read |
-| `RESET_RDAT`      | `bit`     | `0`     | `1` = `i_rst_n` synchronously clears `o_rdat` to 0 (`SYNC_READ = 1` only). `0` = no read-port reset (BRAM-style — `i_rst_n` ignored) |
-| `MEM_INIT_FILE`   | untyped   | `""`    | Non-empty string ⇒ `$readmemh(MEM_INIT_FILE, mem)` runs at elaboration. Empty ⇒ array is zero-initialised in simulation only (uninitialised on real silicon, matching vendor BRAM behaviour). |
+| `D`               | `int`     | 32      | Data bus width in bits (default for both `DW` and `DR`). Must be a multiple of 8 when any bit of `i_wstrb` is ever de-asserted (i.e. sub-word writes are used). |
+| `N`               | `int`     | 1024    | Number of write words in the RAM |
+| `A`               | `int`     | 10      | Write address width (`i_wadr`); 10 matches the default `N = 1024` |
+| `REGISTERED`      | `bit`     | `1`     | `1` = registered read (1-cycle latency); `0` = combinational read |
+| `RESET_RDAT`      | `bit`     | `0`     | `1` = `i_rst_n` synchronously clears `o_rdat` to 0 (`REGISTERED = 1` only). `0` = no read-port reset (BRAM-style — `i_rst_n` ignored) |
+| `MEM_INIT_FILE`   | untyped   | `""`    | Non-empty string ⇒ `$readmemh(MEM_INIT_FILE, mem)` runs at elaboration. Empty ⇒ array is zero-initialised in simulation only (uninitialised on real silicon, matching vendor BRAM behaviour). With asymmetric widths the hex words are the narrow storage words. |
+| `DW`              | `int`     | `D`     | Write data width in bits |
+| `DR`              | `int`     | `D`     | Read data width in bits. `DW` and `DR` must be integer multiples of one another |
+| `AR`              | `int`     | `A` (`DW = DR`), otherwise `$clog2(N*DW/DR)` | Read address width (`i_radr`) |
+| `READ_STRB`       | `bit`     | `0`     | `1` = `i_rstrb` read byte enables are applied to `o_rdat` |
+| `INJECT_PORT`     | `bit`     | `0`     | `1` = `i_einj_mask` is XORed into the data read from the array |
 
 Derived constants:
 
 | Constant | Formula     | Description                                    |
 |----------|-------------|------------------------------------------------|
-| `B`      | `(D + 7)/8` | Byte-enable width (`i_wstrb` width)            |
+| `B`      | `(DW + 7)/8`| Write byte-enable width (`i_wstrb` width)       |
+| `RB`     | `(DR + 7)/8`| Read byte-enable width (`i_rstrb` width)        |
+| `DM`     | `min(DW, DR)`| Storage word width (the narrower port)         |
+| `NM`     | `N * DW / DM`| Storage words in the array                     |
 
 ---
 
@@ -143,18 +163,20 @@ All ports follow the IADTM coding-standard direction prefix convention
 
 | Port      | Dir | Width             | Description    |
 |-----------|-----|-------------------|----------------|
-| `i_wadr`  | in  | `[$clog2(N)-1:0]` | Write address  |
+| `i_wadr`  | in  | `[A-1:0]`         | Write address  |
 | `i_wena`  | in  | 1                 | Write enable (master gate over the whole-word write) |
 | `i_wstrb` | in  | `[B-1:0]`         | Per-byte write strobes. Bit `b` set ⇒ `mem[i_wadr][b*8 +: 8]` updates from `i_wdat[b*8 +: 8]`. Tie all-ones for a whole-word write. |
-| `i_wdat`  | in  | `[D-1:0]`         | Write data bus |
+| `i_wdat`  | in  | `[DW-1:0]`        | Write data bus |
 
 ### 4.3 Read Interface
 
 | Port     | Dir | Width             | Description                                                        |
 |----------|-----|-------------------|--------------------------------------------------------------------|
-| `i_radr` | in  | `[$clog2(N)-1:0]` | Read address                                                       |
-| `i_rena` | in  | 1                 | Read enable (gates output register update when `SYNC_READ=1`)      |
-| `o_rdat` | out | `[D-1:0]`         | Read data (`SYNC_READ=1`: registered 1-cycle; `SYNC_READ=0`: comb) |
+| `i_radr` | in  | `[AR-1:0]`        | Read address                                                       |
+| `i_rena` | in  | 1                 | Read enable (gates output register update when `REGISTERED=1`)     |
+| `i_rstrb`| in  | `[RB-1:0]`        | Per-byte read enables (`READ_STRB = 1`): a byte whose bit is low reads as zero. Ignored (tie high) when `READ_STRB = 0` |
+| `i_einj_mask` | in | `[DR-1:0]`     | Error-injection mask (`INJECT_PORT = 1`): XORed into the data read from the array. Ignored (tie low) when `INJECT_PORT = 0` |
+| `o_rdat` | out | `[DR-1:0]`        | Read data (`REGISTERED=1`: registered 1-cycle; `REGISTERED=0`: comb) |
 
 ---
 
@@ -255,6 +277,49 @@ array is zero-initialised in simulation only (under `// synthesis
 translate_off`); on real silicon it powers up to whatever the BRAM
 primitive's default is.
 
+### 6.5 Asymmetric Port Widths (`DW` / `DR`)
+
+The write port is `DW` bits wide and the read port `DR` bits wide (both default to `D`, so an
+existing instantiation is unchanged). `DW` and `DR` must be integer multiples of one another.
+The array is stored in words of the narrower width `DM = min(DW, DR)`; the wider port covers
+`DW / DM` (or `DR / DM`) consecutive storage words, the **lowest storage word in the least
+significant bits** (the Xilinx BRAM layout). Equivalently the memory is one bit string with the
+write word `wadr` at bit `wadr * DW` and the read word `radr` at bit `radr * DR`.
+
+`N` counts write words, so the read side has `N * DW / DR` words and `i_radr` is `AR` bits wide
+(`AR = $clog2(N * DW / DR)` unless overridden):
+
+| `DW` | `DR` | Write words | Read words | `AR` (for `N = 1024`) | Example |
+|------|------|-------------|------------|-----------------------|---------|
+| 32   | 8    | 1024        | 4096       | 12                    | writing `0x44332211` to word 3 reads back `0x11`, `0x22`, `0x33`, `0x44` at read addresses 12 to 15 |
+| 8    | 32   | 1024        | 256        | 8                     | bytes written to words 8, 9, 10, 11 read back as one word at read address 2: `{b11, b10, b9, b8}` |
+| 16   | 64   | 1024        | 256        | 8                     | four 16-bit words per 64-bit read |
+
+Byte strobes: when the storage word `DM` is a multiple of 8, `i_wstrb` has one bit per byte of the
+write word and a write updates only the strobed bytes; for other widths (for example 9 and 36
+bit words) the strobe is whole-word and only `i_wstrb[0]` is used. A write and a read of
+overlapping words in the same clock returns the old data (read-before-write), as for equal widths.
+The `SKY130_SRAM` hard-macro mapping applies to the default 32-bit geometry only.
+
+### 6.6 Read Byte Enables (`READ_STRB`)
+
+With `READ_STRB = 1` the `i_rstrb` bits select which bytes of the read word are returned: byte
+`b` of `o_rdat` (bits `b*8 +: 8`) is the array data when `i_rstrb[b] = 1` and **zero** when it is
+0, for both registered and combinational read. With `READ_STRB = 0` the port is ignored (tie it
+high) and the full word is returned. The array is never modified by a read. A partial last byte
+(`DR` not a multiple of 8) follows its own enable bit.
+
+### 6.7 Error Injection (`INJECT_PORT`)
+
+With `INJECT_PORT = 1` the mask `i_einj_mask` is XORed into the data read from the array, ahead
+of the byte enables and the output register: `o_rdat <= (mem ^ i_einj_mask)`, then masked by
+`i_rstrb`. A bit set in the mask flips that bit of this read only; the stored data is unchanged,
+so the next read with the mask at zero is clean. Because the byte enables apply last, a disabled
+byte reads zero even when the mask hits it. Use it for self-test of ECC and error-handling logic
+(the unit has no ECC of its own; see [`ecc_memory`](../ecc_memory/README.md), whose
+`INJECT_PORT` flips codeword bits the same way). With `INJECT_PORT = 0` the port is ignored (tie
+it low) and the XOR is optimised away.
+
 ---
 
 ## 7. Verification
@@ -263,24 +328,47 @@ primitive's default is.
 
 | File | Status | Description |
 |------|--------|-------------|
-| `hvl/simple_dual_port_memory_tb.sv` | **Complete** | Directed self-checking testbench; four DUT instances exercising all parameter combinations |
+| `hvl/simple_dual_port_memory_tb.sv` | **Complete** | Directed self-checking testbench; four DUT instances exercising all parameter combinations, plus `sdp_env` (eight configurations of the optional features against a flat-bit reference model) |
 | `hvl/simple_dual_port_memory_init.hex` | **Complete** | 4-line preload file used by T9 (`MEM_INIT_FILE` verification) |
 
 ### 7.2 Test Cases
 
 | Test  | DUT                                               | Description |
 |-------|---------------------------------------------------|-------------|
-| T1    | `SYNC_READ=1`                                     | Write 8 entries; read each back; verify value |
-| T2    | `SYNC_READ=1`                                     | Overwrite 3 entries; verify new values |
-| T3    | `SYNC_READ=1`                                     | Assert `i_rena=0`; verify `o_rdat` holds previous value |
-| T4    | `SYNC_READ=1`                                     | Single write at `0x100`, single read back |
-| T5    | `SYNC_READ=0`                                     | Write then read combinationally — `o_rdat` valid without a clock edge |
-| T6    | `SYNC_READ=0`                                     | Switch `i_radr` between two written addresses; verify output changes immediately |
-| T7    | `SYNC_READ=1`                                     | Pre-load `0xAABB_CCDD` at `0x300`; merge `0x0011_2233` with `i_wstrb=4'b0101`; verify final value `0xAA11_CC33` (bytes 1 and 3 untouched) |
-| T8    | `SYNC_READ=1, RESET_RDAT=1`                       | Load `0xCAFE_F00D`; pulse `i_rst_n=0` for one cycle; verify `o_rdat` → `0x0` |
-| T9    | `SYNC_READ=1, MEM_INIT_FILE="hvl/...init.hex"`     | Read addresses 0..3; verify each returns the value from the hex file (`0x11111111`, `0x22222222`, `0x33333333`, `0x44444444`) |
+| T1    | `REGISTERED=1`                                     | Write 8 entries; read each back; verify value |
+| T2    | `REGISTERED=1`                                     | Overwrite 3 entries; verify new values |
+| T3    | `REGISTERED=1`                                     | Assert `i_rena=0`; verify `o_rdat` holds previous value |
+| T4    | `REGISTERED=1`                                     | Single write at `0x100`, single read back |
+| T5    | `REGISTERED=0`                                     | Write then read combinationally — `o_rdat` valid without a clock edge |
+| T6    | `REGISTERED=0`                                     | Switch `i_radr` between two written addresses; verify output changes immediately |
+| T7    | `REGISTERED=1`                                     | Pre-load `0xAABB_CCDD` at `0x300`; merge `0x0011_2233` with `i_wstrb=4'b0101`; verify final value `0xAA11_CC33` (bytes 1 and 3 untouched) |
+| T8    | `REGISTERED=1, RESET_RDAT=1`                       | Load `0xCAFE_F00D`; pulse `i_rst_n=0` for one cycle; verify `o_rdat` → `0x0` |
+| T9    | `REGISTERED=1, MEM_INIT_FILE="hvl/...init.hex"`     | Read addresses 0..3; verify each returns the value from the hex file (`0x11111111`, `0x22222222`, `0x33333333`, `0x44444444`) |
 
-Test summary on the last run: **24 PASS, 0 FAIL**.
+Test summary on the last run: **48305 PASS, 0 FAIL** (T1–T9 plus `sdp_env`).
+
+`sdp_env` runs random read/write traffic (write enable 50%, read enable 70%, random byte
+strobes, read enables and injection masks, random `i_rst_n` pulses where `RESET_RDAT = 1`)
+against a reference model that stores the array as one flat bit string, and compares `o_rdat`
+every clock (registered: read-before-write on a same-address read and write; combinational:
+after every write). Each environment also runs directed layout checks (lowest storage word in
+the LSBs, masked and injected reads leave the array unchanged).
+
+| Env | `DW` / `DR` | `REGISTERED` | `RESET_RDAT` | `READ_STRB` | `INJECT_PORT` |
+|-----|-------------|--------------|--------------|-------------|---------------|
+| e0  | 32 / 32     | 1            | 0            | 1           | 1             |
+| e1  | 32 / 32     | 0            | 0            | 1           | 1             |
+| e2  | 32 / 8      | 1            | 0            | 1           | 1             |
+| e3  | 8 / 32      | 1            | 0            | 1           | 1             |
+| e4  | 32 / 16     | 0            | 0            | 0           | 1             |
+| e5  | 16 / 64     | 1            | 1            | 1           | 0             |
+| e6  | 9 / 36 (non-byte) | 1      | 0            | 1           | 1             |
+| e7  | 64 / 8      | 0            | 0            | 1           | 0             |
+
+Fifteen single-line RTL mutants (injection removed, read strobes ignored, inverted or removed,
+wide read or write assembled MSB first, asymmetric strobes ignored, read or write address not
+scaled, non-byte strobe ignored, reset ignored, read enable ignored, symmetric byte write
+reversed, read address one bit short, injection dropped on the combinational read) are all caught.
 
 ### 7.3 How to Run
 
@@ -355,20 +443,10 @@ replaced by an OpenRAM-generated macro of the requested geometry.
 
 No known functional issues. Optional enhancements parked for later:
 
-- **Read-port byte enables.** Mirror `i_wstrb` on the read side as
-      `i_rstrb` so a caller can pull only the bytes it needs (saves
-      switching power on wide read ports). Today the read port always
-      drives the full `D`-bit `o_rdat`.
-- **Asymmetric port widths.** Today both ports are `D` bits wide;
-      Xilinx BRAMs (and many ASIC SRAMs) support narrow-write / wide-read
-      or vice-versa via the primitive's `WRITE_MODE`. A
-      `WRITE_WIDTH` / `READ_WIDTH` pair of parameters would let the
-      synthesiser pick that mode.
-- **Error-injection port for production diagnostics.** Add a
-      compile-time `INJECT_PORT` gate that XORs a one-hot mask into
-      `o_rdat` between the memory and the output register — useful for
-      self-test sequences without a wclk-side wrapper. Mirrors the
-      similar TODO in [`ecc_memory`](../ecc_memory/README.md).
+- **Vendor mapping of asymmetric widths.** The inferred array maps onto the BRAM
+      primitives' asymmetric modes in common FPGA tools; the `SKY130_SRAM` hard-macro
+      mapping covers only the default symmetric 32-bit geometry, and
+      `READ_STRB` / `INJECT_PORT` builds use the inferred array.
 
 ---
 
@@ -382,3 +460,4 @@ No known functional issues. Optional enhancements parked for later:
 | 2026-05-08 | GitHub Copilot | Testbench extended with `u_dut_comb` (`SYNC_READ=0`) instance and tests T5/T6 (combinational read, immediate address switch). | • Coverage gap on `SYNC_READ=0` |
 | 2026-05-18 | Kyle Gilsdorf  | README restructured to README_STANDARD §1–§11 form; added §9.1/§9.2/§9.2 ORFS-preserve-memories synthesis flow and memory-block accounting. | • Non-conforming doc layout<br>• Missing ORFS / Yosys synthesis results |
 | 2026-05-18 | Kyle Gilsdorf  | Closed all three §10 enhancements: added per-byte write strobes (`i_wstrb`), optional synchronous reset of `o_rdat` (`RESET_RDAT` + `i_rst_n`), and `$readmemh` preload (`MEM_INIT_FILE`). Extended testbench from 6 → 24 directed PASS cases (T7 byte-enable, T8 RESET_RDAT, T9 MEM_INIT_FILE). axim_bram lane instantiations updated to pass the new ports; foundry-realistic FF / area unchanged because byte-strobe is tied all-ones inside the per-lane wrapper. | • [closed] Byte-enable write port — `i_wstrb`<br>• [closed] Optional reset on `o_rdat` — `RESET_RDAT` + `i_rst_n`<br>• [closed] Initial-contents support — `MEM_INIT_FILE` |
+| 2026-10-09 | Kyle D. Gilsdorf | Added asymmetric port widths (`DW` / `DR`, `AR`: lowest storage word in the LSBs, byte strobes per byte or whole-word for non-byte widths), read byte enables (`READ_STRB` + `i_rstrb`: a disabled byte reads zero) and a production error-injection mask on the read data (`INJECT_PORT` + `i_einj_mask`: XOR on the read only, before the byte enables and the output register). Defaults leave an existing instantiation unchanged; every instantiation in the repository now ties the two new inputs. `SYNC_READ` in this README and the IP-XACT is now `REGISTERED` (the HDL name). `fifo_synchronous` now connects the write strobe, the reset and the address width it had left open (writes were silently dropped). New `sdp_env` bench (eight configurations, flat-bit reference model) and 15 mutants. | • FEAT-029: read byte enables, asymmetric port widths and a production error-injection port |

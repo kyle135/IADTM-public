@@ -15,6 +15,12 @@
 //      (arbitration hold, /HALT, the M6800 E/VMA pins, the derived CPU clock, and the
 //      data-bus and float enables) pass straight through to and from the cycle engine.
 //
+//      Gate 13: requests are granted whenever the cycle engine is ready, including in S7
+//      of the cycle that is ending, so back-to-back transfers have no gap. A stack
+//      request is a one-state pulse that is held here until it is granted; the fetch
+//      client holds its own request until o_fetch_grant. Completion is routed in S7
+//      itself (a state earlier than the cycle engine's registered pulse).
+//
 //  Date:        2026-09-03
 //---------------------------------------------------------------------------------------
 `default_nettype none
@@ -38,6 +44,7 @@ module mot_68000_bus_arbiter
     input  wire [D-1:0]  i_fetch_wdat,          // Fetch write data
     input  wire [  2:0]  i_fetch_fc,            // Fetch function code
     output logic         o_fetch_busy,          // Fetch busy signal
+    output logic         o_fetch_grant,         // Fetch request accepted this state
     output logic         o_fetch_done,          // Fetch done signal
     output logic         o_fetch_err,           // Fetch error signal
     output logic [D-1:0] o_fetch_rdat,          // Fetch read data
@@ -82,6 +89,7 @@ module mot_68000_bus_arbiter
     output logic         o_e,                   // M6800 enable (CLK/10)
     output logic         o_clk,                 // Derived CPU clock
     output logic         o_cycle_act,           // A bus cycle is in progress
+    output logic         o_wait,                // A wait clock is running
     output logic         o_float                // Bus released (rerun wait / halted)
 );
 
@@ -89,42 +97,56 @@ module mot_68000_bus_arbiter
     //-----------------------------------------------------------------------------------
     // Internal Signals
     //-----------------------------------------------------------------------------------
-    logic         r_owner_val;                  // Owner valid flag
-    logic         r_owner_stack;                // Owner is stack
-    logic         r_done_val;                   // Done valid flag
-    logic         r_done_stack;                 // Done is stack
-    logic         r_done_err;                   // Done with error
-    logic         r_done_vpa;                   // Done by /VPA (IACK autovector)
+    logic         r_owner_val;                  // A granted cycle is in flight
+    logic         r_owner_stack;                // ...and its owner is the stack client
     logic         w_bus_req;                    // Bus request flag
     logic         w_bus_wr;                     // Bus write flag
     logic         w_bus_byte;                   // Bus byte-transfer flag
     logic [A-1:0] w_bus_adr;                    // Bus address
     logic [D-1:0] w_bus_wdat;                   // Bus write data
     logic [  2:0] w_bus_fc;                     // Bus function code
-    logic         w_bus_busy;                   // Bus busy flag
-    logic         w_bus_done;                   // Bus done flag
-    logic         w_bus_err;                    // Bus error flag
-    logic         w_bus_vpa;                    // Bus IACK ended in /VPA
+    logic         w_bus_ready;                  // The cycle engine accepts a request now
+    logic         w_bus_done;                   // Cycle completes (strobe in S7)
+    logic         w_bus_err;                    // ...with /BERR
+    logic         w_bus_vpa;                    // ...an IACK answered by /VPA
     logic [D-1:0] w_bus_rdat;                   // Bus read data
     logic [A-1:0] r_cyc_adr;                    // In-flight cycle's byte address
     logic         r_cyc_wr;                     // In-flight cycle's direction
     logic [  2:0] r_cyc_fc;                     // In-flight cycle's function code
+    logic         r_dp_v;                       // A stack request is held, not yet granted
+    logic         r_dp_wr;
+    logic         r_dp_byte;
+    logic [A-1:0] r_dp_adr;
+    logic [D-1:0] r_dp_wdat;
+    logic [  2:0] r_dp_fc;
+    logic         w_d_v;                        // Stack request pending (held or live)
+    logic         w_d_wr;
+    logic         w_d_byte;
+    logic [A-1:0] w_d_adr;
+    logic [D-1:0] w_d_wdat;
+    logic [  2:0] w_d_fc;
+    logic         w_grant_d;                    // Stack request granted this state
+    logic         w_grant_f;                    // Fetch request granted this state
 
     //-----------------------------------------------------------------------------------
     // Continuous Assignments and Combinational Logic
     //-----------------------------------------------------------------------------------
-    assign w_bus_req = !r_owner_val &&              // If there is no current owner
-                       !w_bus_busy &&               // And the bus is not busy
-                       (i_stack_req || i_fetch_req);// And there is a stack or fetch request
-    assign w_bus_wr = i_stack_req ? i_stack_wr :    // If stack request, use stack write
-                                    i_fetch_wr;     // Otherwise use fetch write
-    assign w_bus_byte = i_stack_req && i_stack_byte;// Fetches are always whole words
-    assign w_bus_adr = i_stack_req ? i_stack_adr :  // If stack request, use stack address
-                                     i_fetch_adr;   // Otherwise use fetch address
-    assign w_bus_wdat = i_stack_req ? i_stack_wdat :// If stack request, use stack write data
-                                      i_fetch_wdat; // Otherwise use fetch write data
-    assign w_bus_fc   = i_stack_req ? i_stack_fc :  // If stack request, use stack function code
-                                      i_fetch_fc;   // Otherwise use fetch function code
+    // A stack request that can't be granted at once is held; it beats a fetch.
+    assign w_d_v      = r_dp_v || i_stack_req;
+    assign w_d_wr     = r_dp_v ? r_dp_wr   : i_stack_wr;
+    assign w_d_byte   = r_dp_v ? r_dp_byte : i_stack_byte;
+    assign w_d_adr    = r_dp_v ? r_dp_adr  : i_stack_adr;
+    assign w_d_wdat   = r_dp_v ? r_dp_wdat : i_stack_wdat;
+    assign w_d_fc     = r_dp_v ? r_dp_fc   : i_stack_fc;
+    assign w_grant_d  = w_bus_ready && w_d_v;
+    assign w_grant_f  = w_bus_ready && !w_d_v && i_fetch_req;
+    assign w_bus_req  = w_grant_d || w_grant_f;
+    assign w_bus_wr   = w_grant_d ? w_d_wr   : i_fetch_wr;
+    assign w_bus_byte = w_grant_d && w_d_byte;      // Fetches are always whole words
+    assign w_bus_adr  = w_grant_d ? w_d_adr  : i_fetch_adr;
+    assign w_bus_wdat = w_grant_d ? w_d_wdat : i_fetch_wdat;
+    assign w_bus_fc   = w_grant_d ? w_d_fc   : i_fetch_fc;
+    assign o_fetch_grant = w_grant_f;
     // Assign output signals using owner/done       //-----------------------------
     assign o_fetch_busy = r_owner_val & !r_owner_stack; // If the owner is valid and not stack, fetch is busy;
     assign o_stack_busy = r_owner_val & r_owner_stack;  // If the owner is valid and stack, stack is busy
@@ -136,35 +158,29 @@ module mot_68000_bus_arbiter
     // original bug) meant a real bus error never signaled completion at all,
     // deadlocking the requesting client -- undetected until Gate 8's bus-error
     // exception trigger finally exercised a genuine /BERR through this arbiter.
-    //
-    // Tried routing this combinationally off w_bus_done/r_owner_* instead (to save
-    // the extra cycle for Gate 13 cycle-accurate timing): that exposes a 1-cycle
-    // race in the ownership handoff (a new owner's grant decision landing on the
-    // very edge the previous owner's r_owner_val clears sees the old, not-yet-
-    // cleared value, so neither client owns the bus that cycle) -- caught by
-    // mot_68000_bus_arbiter_tb.sv's back-to-back stack-then-fetch ownership test.
-    // This register is load-bearing, not redundant; see doc/mc68000_timing_tables.md.
-    assign o_fetch_done = r_done_val & !r_done_stack;
-    assign o_stack_done = r_done_val & r_done_stack;
+    assign o_fetch_done = w_bus_done & r_owner_val & !r_owner_stack;
+    assign o_stack_done = w_bus_done & r_owner_val & r_owner_stack;
     // Assign read data to both fetch and stack outputs //-----------------------------
-    assign o_fetch_err = r_done_val & r_done_err & !r_done_stack;
-    assign o_stack_err = r_done_val & r_done_err & r_done_stack;
-    assign o_stack_vpa = r_done_val & r_done_vpa & r_done_stack;
+    assign o_fetch_err = w_bus_done & w_bus_err & r_owner_val & !r_owner_stack;
+    assign o_stack_err = w_bus_done & w_bus_err & r_owner_val & r_owner_stack;
+    assign o_stack_vpa = w_bus_done & w_bus_vpa & r_owner_val & r_owner_stack;
     assign o_fetch_rdat = w_bus_rdat;
     assign o_stack_rdat = w_bus_rdat;
 
     //-----------------------------------------------------------------------------------
     // Sequential Logic
     //-----------------------------------------------------------------------------------
-    // Owner and Done Registers Management
+    // Owner and held-request registers
     always_ff @(posedge i_clk or negedge i_rst_n) begin : OWNER
-        if (!i_rst_n) begin                             // Asynchronous reset: clear all owner and done registers
-            r_owner_val <= 1'b0;                        // Clear the owner valid register
-            r_owner_stack <= 1'b0;                      // Clear the owner stack register
-            r_done_val  <= 1'b0;                        // Clear the done valid register
-            r_done_stack  <= 1'b0;                      // Clear the done stack register
-            r_done_err  <= 1'b0;                        // Clear the done error register
-            r_done_vpa  <= 1'b0;
+        if (!i_rst_n) begin                             // Asynchronous reset: clear all owner registers
+            r_owner_val <= 1'b0;
+            r_owner_stack <= 1'b0;
+            r_dp_v      <= 1'b0;
+            r_dp_wr     <= 1'b0;
+            r_dp_byte   <= 1'b0;
+            r_dp_adr    <= '0;
+            r_dp_wdat   <= '0;
+            r_dp_fc     <= 3'b000;
             r_cyc_adr   <= '0;
             r_cyc_wr    <= 1'b0;
             r_cyc_fc    <= 3'b000;
@@ -172,27 +188,29 @@ module mot_68000_bus_arbiter
             o_fault_rd  <= 1'b0;
             o_fault_fc  <= 3'b000;
         end else begin
-            r_done_val <= w_bus_done;                   // Update the done valid register with the bus done signal
-
-            if (w_bus_done) begin                       // If the bus cycle is done, update the done stack and error registers accordingly
-                r_done_stack <= r_owner_stack;          // Update the done stack with the current stack request
-                r_done_err <= w_bus_err;                // Update the done error register with the bus error signal
-                r_done_vpa <= w_bus_vpa;
-                if (w_bus_err) begin                    // Capture the faulting cycle for the group-0 frame
-                    o_fault_adr <= r_cyc_adr;
-                    o_fault_rd  <= !r_cyc_wr;
-                    o_fault_fc  <= r_cyc_fc;
-                end
-            end                                         //
-            if (!r_owner_val && w_bus_req) begin        // If the bus request is received and no owner
-                r_owner_val <= 1'b1;                    // Grant ownership to the requester
-                r_owner_stack <= i_stack_req;           // Update the owner stack with the current stack request
+            if (w_bus_done && w_bus_err) begin          // Capture the faulting cycle for the group-0 frame
+                o_fault_adr <= r_cyc_adr;
+                o_fault_rd  <= !r_cyc_wr;
+                o_fault_fc  <= r_cyc_fc;
+            end
+            if (i_stack_req && !w_grant_d) begin        // Hold a stack request until it is granted
+                r_dp_v    <= 1'b1;
+                r_dp_wr   <= i_stack_wr;
+                r_dp_byte <= i_stack_byte;
+                r_dp_adr  <= i_stack_adr;
+                r_dp_wdat <= i_stack_wdat;
+                r_dp_fc   <= i_stack_fc;
+            end else if (w_grant_d) begin
+                r_dp_v    <= 1'b0;
+            end
+            if (w_bus_req) begin                        // A new cycle is granted (maybe in S7 of the old one)
+                r_owner_val   <= 1'b1;
+                r_owner_stack <= w_grant_d;
                 r_cyc_adr <= w_bus_adr;
                 r_cyc_wr  <= w_bus_wr;
                 r_cyc_fc  <= w_bus_fc;
-            end                                         //
-            else if (r_owner_val && w_bus_done) begin   // If the current owner has completed the bus cycle
-                r_owner_val <= 1'b0;                    // Release ownership
+            end else if (w_bus_done) begin              // The cycle ended and nothing follows
+                r_owner_val <= 1'b0;
             end
         end
     end : OWNER
@@ -200,6 +218,7 @@ module mot_68000_bus_arbiter
     //-----------------------------------------------------------------------------------
     // Module Instantiation
     //-----------------------------------------------------------------------------------
+    /* verilator lint_off PINCONNECTEMPTY */
     mot_68000_bus_cycle_unit
     #(  //-----------------------------//------------------------------------------------
         // Parameters                  // Descriptions
@@ -227,10 +246,14 @@ module mot_68000_bus_arbiter
         .i_vpa_n    ( i_vpa_n        ), // [ 1] Valid peripheral address (active low)
         .i_halt_n   ( i_halt_n       ), // [ 1] Halt (active low)
         .t_dat      ( t_dat          ), // [32] Transfer data bus
-        .o_busy     ( w_bus_busy     ), // [ 1] Busy signal
-        .o_done     ( w_bus_done     ), // [ 1] Transfer complete signal (Done signal)
-        .o_err      ( w_bus_err      ), // [ 1] Error signal
-        .o_vpa      ( w_bus_vpa      ), // [ 1] IACK ended in /VPA
+        .o_busy     (                ), // [ 1] Busy signal (unused: o_ready gates grants)
+        .o_ready    ( w_bus_ready    ), // [ 1] A request is accepted now
+        .o_done     (                ), // [ 1] Registered done pulse (unused: o_done_now)
+        .o_err      (                ), // [ 1] Registered error pulse (unused)
+        .o_vpa      (                ), // [ 1] Registered /VPA pulse (unused)
+        .o_done_now ( w_bus_done     ), // [ 1] Transfer complete strobe (S7)
+        .o_err_now  ( w_bus_err      ), // [ 1] Error signal
+        .o_vpa_now  ( w_bus_vpa      ), // [ 1] IACK ended in /VPA
         .o_rdat     ( w_bus_rdat     ), // [32] Read data bus
         .o_as_n     ( o_as_n         ), // [ 1] Address strobe (active low)
         .o_rd_wr_n  ( o_rd_wr_n      ), // [ 1] Read/Write control (active low for read)
@@ -244,7 +267,9 @@ module mot_68000_bus_arbiter
         .o_e        ( o_e            ), // [ 1] M6800 enable
         .o_clk      ( o_clk          ), // [ 1] Derived CPU clock
         .o_cycle_act( o_cycle_act    ), // [ 1] Bus cycle in progress
+        .o_wait     ( o_wait         ), // [ 1] A wait clock is running
         .o_float    ( o_float        ));// [ 1] Bus released
+    /* verilator lint_on PINCONNECTEMPTY */
 
 endmodule : mot_68000_bus_arbiter
 `default_nettype wire

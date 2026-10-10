@@ -9,12 +9,15 @@
 
 A parameterised **Wishbone B4 pipelined** master bridged from an
 **AXI4-Lite slave** request interface. Surrounding logic issues
-transactions over AXI-Lite (AW/W/B and AR/R channels); this module
-translates each transaction into a single-outstanding Wishbone B4
-pipelined cycle on its south-side master port.
+transactions over AXI-Lite (AW/W/B and AR/R channels); this module queues
+them in a request FIFO and translates them into Wishbone B4 pipelined
+cycles on its south-side master port. Up to `MAX_OUTSTANDING` requests are
+kept in flight and their responses are returned in order on B and R.
 
-The master auto-retries the cycle on `rty_i` (no retry limit) and maps
-`err_i` to AXI `BRESP`/`RRESP` = `SLVERR`. `ack_i` returns `OKAY`.
+`ack_i` returns `OKAY`. `rty_i` re-issues the request, without limit by
+default or at most `MAX_RETRIES` times; `err_i`, or an exhausted retry
+budget, returns `SLVERR`. With the default parameters the unit behaves as the
+original single-outstanding, unlimited-retry master.
 
 ---
 
@@ -25,6 +28,9 @@ The master auto-retries the cycle on `rty_i` (no retry limit) and maps
 | `D` | 32 | Data bus width (8, 16, 32, or 64). |
 | `A` | 32 | Address bus width. |
 | `B` | `D/8` | Byte-select / `wstrb` / `sel_o` width. |
+| `REQ_DEPTH` | 1 | Request FIFO entries. Also the depth of each of the B and R response queues. |
+| `MAX_OUTSTANDING` | 1 | Wishbone requests kept in flight. Clamped to `REQ_DEPTH`; `1` is single-outstanding. |
+| `MAX_RETRIES` | 0 | Re-issues allowed after `rty_i` before the request completes with `SLVERR`. `0` retries without limit. |
 
 ---
 
@@ -40,9 +46,11 @@ The master auto-retries the cycle on `rty_i` (no retry limit) and maps
 | AR | `s_axi_arvalid`, `s_axi_arready`, `s_axi_araddr[A-1:0]`, `s_axi_arprot[2:0]` | in/out/in/in | Read address |
 | R  | `s_axi_rvalid`, `s_axi_rready`, `s_axi_rdata[D-1:0]`, `s_axi_rresp[1:0]` | out/in/out/out | Read data + response |
 
-AW and W are accepted independently — the FSM waits until both are
-captured before launching a write cycle. Writes take priority over reads
-when both AW+W and AR are pending in the same cycle.
+AW and W are accepted independently, each into a one-entry holding register,
+and become one write request once both have arrived. Writes take priority over
+reads when both are ready in the same cycle. Each channel accepts a new beat in
+the same cycle its holding register drains, so back-to-back requests are not
+slowed by the intake.
 
 ### Wishbone B4 pipelined master (south / fabric side)
 
@@ -54,74 +62,68 @@ when both AW+W and AR are pending in the same cycle.
 | `dat_i` | `D` | in  | Read data |
 | `we_o`  | 1 | out | Write-enable (1=write, 0=read) |
 | `sel_o` | `B` | out | Byte select. Reads drive all-ones. |
-| `stb_o` | 1 | out | Strobe — pulse held until `!stall_i` |
-| `cyc_o` | 1 | out | Cycle in progress (REQ + WAIT phases) |
+| `stb_o` | 1 | out | Strobe — held until `!stall_i` |
+| `cyc_o` | 1 | out | Cycle in progress; drops for one clock after `err_i` / `rty_i` |
 | `lock_o` | 1 | out | Tied 0 (no exclusive access yet) |
 | `tga_o` | 3 | out | Address tag, tied 0 |
 | `tgc_o` | 3 | out | Cycle tag, tied 0 |
-| `ack_i` | 1 | in | Transaction completed normally |
-| `err_i` | 1 | in | Transaction completed with error |
-| `rty_i` | 1 | in | Slave requests retry |
+| `ack_i` | 1 | in | Request completed normally |
+| `err_i` | 1 | in | Request completed with error; terminates the cycle |
+| `rty_i` | 1 | in | Slave requests retry; terminates the cycle |
 | `stall_i` | 1 | in | Slave back-pressure on STB |
 
 ---
 
-## FSM
+## Architecture
 
 ```
-                 +-------+
-                 | IDLE  |<------------------------+
-                 +-------+                         |
-              AW+W present       AR present        |
-                  |               (no AW+W)        |
-                  v                                |
-              +-------+                            |
-       +----->| REQ   |  drives stb_o=1, cyc_o=1   |
-       |      +-------+  waits for !stall_i        |
-       |          |                                |
-       |   stall_i deasserts                       |
-       |          |                                |
-       |   wb_resp same cycle ----> RSP            |
-       |          |                                |
-       |          v                                |
-       |      +-------+                            |
-       |      | WAIT  |  cyc_o=1, stb_o=0          |
-       |      +-------+  waits for ack/err/rty     |
-       |          |                                |
-       | rty_i ---+--> back to REQ (auto-retry)    |
-       |          |                                |
-       |   ack_i / err_i                           |
-       |          v                                |
-       |      +-------+                            |
-       |      | RSP   |  drives B-valid (writes)   |
-       |      +-------+  or R-valid (reads)        |
-       |          |                                |
-       +----------+--------------------------------+
-                       bready/rready accepted
+ AW/W holding regs ──┐
+                     ├──► request FIFO ──► issue (STB) ──► Wishbone slave
+ AR holding reg    ──┘    REQ_DEPTH          up to MAX_OUTSTANDING in flight
+                              ▲                          │ ack / err / rty
+                              │ oldest entry answered    ▼
+                              └────────────── response handling ──► B FIFO ──► AXI B
+                                                                 └─► R FIFO ──► AXI R
 ```
 
-States:
-
-| State | `cyc_o` | `stb_o` | Purpose |
-|-------|---------|---------|---------|
-| `S_IDLE` | 0 | 0 | Accepting AXI-Lite AW/W or AR |
-| `S_REQ`  | 1 | 1 | Presenting transaction; held while `stall_i` |
-| `S_WAIT` | 1 | 0 | Transaction accepted; awaiting `ack/err/rty` |
-| `S_RSP`  | 0 | 0 | Driving AXI-Lite B or R until requester accepts |
+- **Request FIFO.** An entry is written when an AXI request is accepted and
+  freed when its Wishbone response arrives. Three pointers walk it: write, the
+  oldest unanswered entry (head), and the next entry to issue.
+- **Issue.** `stb_o` is presented for the next unissued entry whenever fewer than
+  `MAX_OUTSTANDING` requests are in flight; it depends only on registered state, so
+  it never reacts combinationally to `ack_i`, `err_i`, `rty_i` or `stall_i`. A request
+  is in flight from the clock it is accepted (`stb_o & !stall_i`) until it is answered.
+- **Responses** arrive in order for the head entry. A response in the clock a
+  request is accepted answers that request (a combinational slave). Write results go
+  to the B queue and read results to the R queue.
+- **Response credits.** A request enters the FIFO only if its channel has a free
+  response slot (`REQ_DEPTH` per channel counting queued requests plus responses the
+  AXI master has not yet taken), so a stalled `bready` / `rready` can never drop a
+  response; it just stops new requests of that type.
+- **Ordering.** Wishbone requests are issued in the order they were accepted. B
+  responses come back in write order and R responses in read order. AXI-Lite has
+  independent B and R channels, so no ordering between a read and a write response
+  is implied.
 
 ---
 
 ## Behaviour
 
-- **Single-outstanding.** v1.0 issues exactly one Wishbone transaction at a
-  time. The pipelined `stall_i` protocol is still used so the master is
-  compatible with B4 pipelined slaves, but no second STB is launched
-  while a response is pending.
-- **Auto-retry on `rty_i`.** No retry limit; the master will spin
-  indefinitely if a slave keeps replying `rty_i`. Acceptable for unit
-  testing — wire a watchdog at the requester for production use.
+- **Single-outstanding by default.** With `MAX_OUTSTANDING = 1` exactly one Wishbone
+  request is in flight at a time, as in v2.0. A larger `MAX_OUTSTANDING` with a
+  matching `REQ_DEPTH` issues the next STB while earlier requests are still waiting
+  for `ack_i`.
+- **`err_i` and `rty_i` terminate the cycle.** `cyc_o` drops for one clock, the
+  requests behind the failed one are abandoned and re-issued afterwards, and the
+  slave must not answer those younger requests (Wishbone B4 cycle termination).
+- **`rty_i` retries the request.** It is re-issued after the idle clock, at most
+  `MAX_RETRIES` times when that is non-zero. The next `rty_i` after that completes
+  the request with `SLVERR`, so a request is attempted at most `MAX_RETRIES + 1` times;
+  a write that gave up was never acknowledged. The retry count restarts for every
+  request. With `MAX_RETRIES = 0` the master retries indefinitely (wire a watchdog at the
+  requester for production use).
 - **Error propagation.** `err_i` -> `SLVERR` on the matching AXI-Lite
-  response channel.
+  response channel. Read data is captured from `dat_i` for `ack_i` and `err_i`.
 - **Reads drive `sel_o = {B{1'b1}}`.** Writes pass `wstrb` straight
   through to `sel_o`.
 - **Tags.** `lock_o`, `tga_o`, `tgc_o` are tied 0. Wire them out as
@@ -133,29 +135,58 @@ States:
 
 | File | What it does |
 |------|--------------|
-| `hvl/wishbone_generic_master_tb.sv` | Self-checking directed TB with 8 tests. Includes a programmable Wishbone B4 slave model (stall cycles, response delay, ack/err/rty selection, rty-then-ack toggle). |
+| `hvl/wishbone_generic_master_tb.sv` | Self-checking bench (546 checks). `wgm_env` pairs one DUT configuration with a pipelined Wishbone B4 slave model (stall cycles, response latency, combinational ack, per-word `err_i` / `rty_i` faults, word memory, B4 protocol checks) and AXI-Lite drivers; the top level runs eight configurations in turn. |
 
-Test summary:
+The slave model checks, on every clock, that `STB_O` is held while stalled, that `CYC_O`
+drops the clock after `err_i` / `rty_i`, and that request signals are never X.
+
+| Configuration (`REQ_DEPTH` / `MAX_OUTSTANDING` / `MAX_RETRIES`) | Suite |
+|------|-------|
+| 1 / 1 / 0 (defaults) | 0: original tests plus byte strobes, combinational ack, 20 retries then ack, concurrent write and read, queued burst |
+| 8 / 4 / 0, 3 / 3 / 0, 4 / 1 / 0, 2 / 8 / 0 (limit clamped) | 1: pipelined traffic |
+| 4 / 2 / 3, 2 / 1 / 1, 3 / 3 / 2 | 2: bounded retries |
+
+Suite 0 (the original single-outstanding tests T1-T8, then T9-T13):
 
 | # | Scenario | Expected |
 |---|----------|----------|
 | T1 | AXI write, zero-latency `ack_i` | BRESP=OKAY; slave latches addr/wdata/wstrb |
-| T2 | AXI read, zero-latency `ack_i`, slave returns `DEAD_BEEF` | RRESP=OKAY; RDATA=DEAD_BEEF |
+| T2 | AXI read, slave returns `DEAD_BEEF` | RRESP=OKAY; RDATA=DEAD_BEEF |
 | T3 | Write with 3-cycle `stall_i` | Master holds STB; BRESP=OKAY |
-| T4 | Read with 4-cycle deferred ack | RDATA latched after WAIT; RRESP=OKAY |
-| T5 | Write where slave returns `err_i` | BRESP=SLVERR |
-| T6 | Write where slave returns `rty_i` once, then `ack_i` | Master auto-retries; BRESP=OKAY |
+| T4 | Read with 4-cycle response latency | RDATA latched after the delay; RRESP=OKAY |
+| T5 | Write where slave returns `err_i` | BRESP=SLVERR; write not executed |
+| T6 | Write where slave returns `rty_i` once, then `ack_i` | Two attempts, one execution; BRESP=OKAY |
 | T7 | Back-to-back write then read | Both complete in order; correct data |
 | T8 | Read at high address | `last_addr` reflects `0xFFFFFFFC` |
+| T9 | Write with partial `wstrb` | `sel_o` carries the strobes; only those bytes change |
+| T10 | Combinational ack in the accept clock | Write and read complete |
+| T11 | 20 `rty_i` then `ack_i`, `MAX_RETRIES = 0` | OKAY after 21 attempts |
+| T12 | Write and read issued together | Both OKAY; one request in flight |
+| T13 | 8 writes and 8 reads queued | Responses, data, memory and order scored |
+
+Suite 1 (pipelined): P1 basic write and read; P2 / P3 write and read bursts of 16 at latency
+4 (in-flight depth reaches the limit, burst faster than serial); P4 mixed reads and writes with
+stall and latency; P5 `err_i` in the middle of a burst; P6 `rty_i` in the middle of a burst
+(younger requests re-issued, each access executed exactly once); P7 B/R back-pressure for 60
+clocks (the slave never sees more than `REQ_DEPTH` writes or reads before the release); P8 three
+random rounds. Every burst is scored for responses against the fault map, read data, execution
+count, final memory and per-channel execution order.
+
+Suite 2 (`MAX_RETRIES` boundaries): R1 `MAX_RETRIES` rty then ack is OKAY after `MAX_RETRIES + 1`
+attempts; R2 one more rty gives `SLVERR`, the write is not executed and memory is unchanged; R3 a read
+that always retries gives up; R4 the budget is fresh after a give-up; R5 two back-to-back requests each
+get the full budget; R6 a give-up ahead of younger pipelined reads; R7 three random rounds with
+retry counts around the limit.
+
+Eighteen RTL mutants (pipelining limit, retry budget off by one / never reset / ignored / applied to
+the unlimited mode, abandoned requests not re-issued, `err_i` not terminating the cycle, response
+credits removed, lost read data, ignored combinational ack, ignored strobes, give-up answered OKAY,
+swapped B/R, no idle clock, head not advancing, unclamped limit, read priority) are all caught.
 
 ---
 
 ## Known Issues / TODO
 
-- Multi-outstanding pipelined mode (issue STB while WAIT pending) —
-      requires a small transaction-ID FIFO between REQ and RSP.
-- Optional retry limit (`MAX_RETRIES` parameter) to bound liveness
-      in the face of a stuck slave.
 - Coverage: drive AW/W in different orders (W-first, AW-first) in
       the TB.
 - Wire `lock_o`/`tga_o`/`tgc_o` out through optional parameters
@@ -175,3 +206,4 @@ Kyle D. Gilsdorf (Kyle.Gilsdorf@asu.edu)
 |---------|------------|-----------|--------|-------------------------------------------------------------------------------------------------------------------------------------------------------------|
 | v1.0    | 2018-XX-XX | (pre-vc)  | KDG    | Initial 44-line port-list-only stub. README described Wishbone B3 with no testbench.                                                                        |
 | v2.0    | 2026-05-14 | `25bc523` | KDG    | Full B4 pipelined master implementation with AXI4-Lite slave request interface; 4-state FSM; auto-retry on `rty_i`; `err_i` -> SLVERR. TB rewritten with WB slave model + 8 directed tests. README rewritten. |
+| v3.0    | 2026-10-09 | `add455a3` | KDG    | Request FIFO and multi-outstanding pipelined mode (`REQ_DEPTH`, `MAX_OUTSTANDING`); bounded retry policy (`MAX_RETRIES`); `cyc_o` now drops for a clock after `err_i` / `rty_i`. Bench rewritten around a pipelined slave model (546 checks over eight configurations). FEAT-021, FEAT-022. |

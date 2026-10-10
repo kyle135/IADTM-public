@@ -82,7 +82,7 @@ module mot_68000_interrupt_tb;
     assign dat = (!as_n && rd_wr_n) ? ((fc == 3'b111) ? {8'h00, iack_vector} : mem[adr[15:1]])
                                     : 16'hzzzz;
 
-    mot_68000 dut (
+    mot_68000 #(.READ_AHEAD (0)) dut (        // Writes each instruction just ahead of the fetch
         .i_clk        ( clk        ),
         .i_rst_n      ( rst_n      ),
         .o_as_n       ( as_n       ),

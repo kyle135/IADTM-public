@@ -178,6 +178,8 @@ module apb_memory
         // Read port: shares the APB address with the write port.
         .i_radr       ( paddr        ), // [I][$clog2(N)] Read Address
         .i_rena       ( prden        ), // [I][1] Read Enable
+        .i_rstrb      ( {B{1'b1}}    ), // [I][B] Read byte enables (READ_STRB = 0: unused)
+        .i_einj_mask  ( {D{1'b0}}    ), // [I][D] Error injection mask (INJECT_PORT = 0: unused)
         .o_rdat       ( prdata       ));// [O][D] Read Data
 
 endmodule : apb_memory

@@ -61,8 +61,13 @@ graph TD
 ### AHB Pipeline
 
 - **Address phase:** `HSEL`, `HADDR`, `HWRITE`, `HTRANS` sampled and registered.
+  Only `HTRANS[1] = 1` (NONSEQ/SEQ) with `HSEL = 1` is a transfer; IDLE and BUSY
+  cycles are ignored (no write commit, no read side effect, `HRDATA = 0`).
 - **Data phase:** `HWDATA` valid; registered address/write used to commit.
-- `HREADY = 1` always (single-cycle register access, no wait states).
+- `HREADY` stays high for writes and for ignored cycles. A read inserts one wait
+  state (`HREADY = 0` for one cycle); the master holds the transfer until `HREADY`
+  returns high, then samples `HRDATA`.
+- `HADDR[31:16]` is not decoded; the window is selected by `HSEL`.
 
 ### Ports (partial — see source for full list)
 
@@ -76,7 +81,7 @@ graph TD
 | `HWRITE` | input | Write enable |
 | `HWDATA[31:0]` | input | Write data |
 | `HRDATA[31:0]` | output | Read data |
-| `HREADY` | output | Transfer ready (tied high) |
+| `HREADY` | output | Transfer ready (low for one cycle on each selected read) |
 | `HRESP` | output | Error response |
 
 ---
@@ -85,10 +90,22 @@ graph TD
 
 | File | Status |
 |------|--------|
-| `hvl/periph_top_tb.sv` | **Directed, self-checking** — reset, GPIO, UART, timer, and IDLE/NONSEQ transfer coverage |
+| `hvl/periph_top_tb.sv` | **Directed, self-checking** — reset, GPIO, UART, timer, SEQ/BUSY/IDLE/deselected transfers, reserved-window and block-boundary addresses |
+
+| Test | Coverage |
+|------|----------|
+| T1–T6 | Reset, GPIO write/read-back and `GPIO_DATA_IN`, `UART_DIV`, timer interrupt, timer disable and frozen count |
+| T7 | SEQ transfers are accepted like NONSEQ (write and read) |
+| T8 | BUSY, IDLE, and `HSEL = 0` writes to every register change nothing; a NONSEQ write right after is accepted |
+| T9 | BUSY, IDLE, and `HSEL = 0` reads return 0 with no wait state and do not consume a received UART byte |
+| T10 | Reserved window (`0x00C0`–`0xFFFC`): writes ignored, reads return 0 |
+| T11 | Unmapped words and block edges (`0x003C`/`0x0040`, `0x007C`/`0x0080`, `0x00BC`/`0x00C0`) do not alias; `GPIO_DATA_IN` is read-only |
+| T12 | `HADDR[31:16]` ignored, so full `0x1000_xxxx` addresses reach the same registers |
+
+Run with `make iverilog_all` from this directory; a pass ends with `[TEST] PASSED`.
 
 ---
 
 ## Known Issues / TODO
 
-- Extend the directed regression with `HTRANS=BUSY` and reserved/boundary-address cases.
+No known functional issues.

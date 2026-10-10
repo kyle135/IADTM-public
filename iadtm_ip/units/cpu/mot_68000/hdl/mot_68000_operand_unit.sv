@@ -14,6 +14,14 @@
 //      68000 raises before any bus cycle -- so this unit assumes it is given a legal
 //      address. A bus error on either cycle ends the operation with o_err.
 //
+//      Gate 13: the unit is Mealy so that consecutive bus cycles are back to back. A
+//      start is requested from the bus in the very state it is accepted; a long's low
+//      word is requested in the state its high word completes; and a start arriving in
+//      the state the previous operation completes (o_done, a strobe in the bus cycle's
+//      S7, with the read data o_rdat valid in that same state) is accepted at once, so
+//      a read-modify-write or a MOVE reads and writes with no idle clock between. A bus
+//      error is still reported one state later (registered o_err).
+//
 //  Date:        2026-09-27
 //---------------------------------------------------------------------------------------
 `default_nettype none
@@ -48,30 +56,46 @@ module mot_68000_operand_unit
     // Result                                   // Descriptions
     //------------------------------------------//---------------------------------------
     output logic        o_busy,                 // Operation in progress
+    output logic        o_last,                 // The final bus cycle of the operation is requested or running
     output logic        o_done,                 // One-cycle successful completion
     output logic        o_err,                  // One-cycle bus-error completion
     output logic [31:0] o_rdat                  // Read operand, zero-extended
 );
 
-    typedef enum logic [2:0] {IDLE, HI_REQ, HI_WAIT, LO_REQ, LO_WAIT} state_t;
+    typedef enum logic [1:0] {IDLE, HI_WAIT, LO_WAIT} state_t;
     state_t      r_state;
     logic        r_wr;
     logic [ 1:0] r_size;
     logic [31:0] r_adr;
-    logic [31:0] r_wdat;
+    logic [15:0] r_wdat;                        // Low word of the write data (the high word goes out at the accept)
     logic        r_program;
     logic [15:0] r_hi;                          // High word of a long read
+    logic [31:0] r_rdat;                        // Last operand read
+    logic        r_err;                         // Registered error pulse
+    logic        w_fin;                         // The last bus cycle of the operation ends (S7)
+    logic        w_hi_fin;                      // A long's high word ends: its low word follows
+    logic        w_accept;                      // A new operation is accepted this state
+    logic [31:0] w_rdat_now;                    // The operand being completed, zero-extended
+
+    assign w_fin         = (r_state == LO_WAIT) && i_bus_done;
+    assign w_hi_fin      = (r_state == HI_WAIT) && i_bus_done && !i_bus_err;
+    assign w_accept      = i_start && ((r_state == IDLE) || (w_fin && !i_bus_err));
+    assign w_rdat_now    = (r_size == 2'b00) ? {24'd0, r_adr[0] ? i_bus_rdat[7:0] : i_bus_rdat[15:8]}
+                         : (r_size == 2'b01) ? {16'd0, i_bus_rdat} : {r_hi, i_bus_rdat};
 
     assign o_busy        = (r_state != IDLE);
-    assign o_bus_req     = (r_state == HI_REQ) || (r_state == LO_REQ);
-    assign o_bus_wr      = r_wr;
-    assign o_bus_byte    = (r_size == 2'b00);
-    assign o_bus_program = r_program;
+    assign o_last        = (r_state == LO_WAIT);
+    assign o_bus_req     = w_accept || w_hi_fin;
+    assign o_bus_wr      = w_accept ? i_wr : r_wr;
+    assign o_bus_byte    = w_accept ? (i_size == 2'b00) : (r_size == 2'b00);
+    assign o_bus_program = w_accept ? i_program : r_program;
     // A long's first cycle is its high word at the address, the second its low word.
-    assign o_bus_adr     = ((r_state == LO_REQ) || (r_state == LO_WAIT)) && (r_size == 2'b10)
-                         ? r_adr[23:0] + 24'd2 : r_adr[23:0];
-    assign o_bus_wdat    = ((r_state == HI_REQ) || (r_state == HI_WAIT)) ? r_wdat[31:16]
-                                                                         : r_wdat[15:0];
+    assign o_bus_adr     = w_accept ? i_adr[23:0] : r_adr[23:0] + 24'd2;
+    assign o_bus_wdat    = w_accept ? ((i_size == 2'b10) ? i_wdat[31:16] : i_wdat[15:0])
+                                    : r_wdat;
+    assign o_done        = w_fin && !i_bus_err;
+    assign o_err         = r_err;
+    assign o_rdat        = w_fin ? w_rdat_now : r_rdat;
 
     always_ff @(posedge i_clk or negedge i_rst_n) begin : OPERAND_FSM
         if (!i_rst_n) begin
@@ -79,44 +103,32 @@ module mot_68000_operand_unit
             r_wr      <= 1'b0;
             r_size    <= 2'b01;
             r_adr     <= 32'd0;
-            r_wdat    <= 32'd0;
+            r_wdat    <= 16'd0;
             r_program <= 1'b0;
             r_hi      <= 16'd0;
-            o_done    <= 1'b0;
-            o_err     <= 1'b0;
-            o_rdat    <= 32'd0;
+            r_rdat    <= 32'd0;
+            r_err     <= 1'b0;
         end else begin
-            o_done <= 1'b0;
-            o_err  <= 1'b0;
+            r_err <= 1'b0;
+            if (w_accept) begin
+                r_wr      <= i_wr;
+                r_size    <= i_size;
+                r_adr     <= i_adr;
+                r_wdat    <= i_wdat[15:0];
+                r_program <= i_program;
+                r_state   <= (i_size == 2'b10) ? HI_WAIT : LO_WAIT;
+            end
             case (r_state)
-                IDLE: if (i_start) begin
-                    r_wr      <= i_wr;
-                    r_size    <= i_size;
-                    r_adr     <= i_adr;
-                    r_wdat    <= i_wdat;
-                    r_program <= i_program;
-                    r_state   <= (i_size == 2'b10) ? HI_REQ : LO_REQ;
-                end
-                HI_REQ: r_state <= HI_WAIT;
                 HI_WAIT: if (i_bus_done) begin
-                    if (i_bus_err) begin o_err <= 1'b1; r_state <= IDLE; end
-                    else begin r_hi <= i_bus_rdat; r_state <= LO_REQ; end
+                    if (i_bus_err) begin r_err <= 1'b1; r_state <= IDLE; end
+                    else begin r_hi <= i_bus_rdat; r_state <= LO_WAIT; end
                 end
-                LO_REQ: r_state <= LO_WAIT;
                 LO_WAIT: if (i_bus_done) begin
-                    if (i_bus_err) begin
-                        o_err <= 1'b1;
-                    end else begin
-                        o_done <= 1'b1;
-                        case (r_size)
-                            2'b00:   o_rdat <= {24'd0, r_adr[0] ? i_bus_rdat[7:0] : i_bus_rdat[15:8]};
-                            2'b01:   o_rdat <= {16'd0, i_bus_rdat};
-                            default: o_rdat <= {r_hi, i_bus_rdat};
-                        endcase
-                    end
-                    r_state <= IDLE;
+                    if (i_bus_err) r_err <= 1'b1;
+                    else           r_rdat <= w_rdat_now;
+                    if (!w_accept) r_state <= IDLE;
                 end
-                default: r_state <= IDLE;
+                default: ;
             endcase
         end
     end : OPERAND_FSM

@@ -4,16 +4,18 @@
 
   Symmetric true dual-port storage cell. Each port has its own clock
   (i_aclk / i_bclk), sync reset, address, chip-enable, write-enable,
-  byte-strobes, write-data, and read-data. READ_FIRST read-during-write
-  semantics. No bus interface, no register file. The IP-XACT below is
-  minimal:
+  byte-strobes, write-data, and read-data. Read-during-write is selected
+  per port (READ_FIRST, WRITE_FIRST or NO_CHANGE) and the two ports may
+  have different widths (DA / DB). No bus interface, no register file.
+  The IP-XACT below is minimal:
 
     memoryMaps  -> a single addressBlock (usage="memory") describing the
-                   N x D-bit storage as it appears to either port.
-    parameters  -> D, N, RESET_RDAT (defaults match the SV declaration).
-                   MEM_INIT_FILE is omitted (string type not portable
-                   across IP-XACT tooling).
-    fileSets    -> HDL source.
+                   N x D-bit storage as it appears to port A.
+    parameters  -> D, N, RESET_RDAT, DA, DB, READ_MODE_A, READ_MODE_B
+                   (defaults match the SV declaration). MEM_INIT_FILE is
+                   omitted (string type not portable across IP-XACT
+                   tooling).
+    fileSets    -> HDL source, including the tdp_cdc_fifo companion.
 
   No <busInterfaces> — signal-level Port A / Port B interfaces.
   Cross-clock-domain race semantics are the integrator's responsibility.
@@ -71,6 +73,10 @@
         <ipxact:name>../hdl/true_dual_port_memory.sv</ipxact:name>
         <ipxact:fileType>systemVerilogSource</ipxact:fileType>
       </ipxact:file>
+      <ipxact:file>
+        <ipxact:name>../hdl/tdp_cdc_fifo.sv</ipxact:name>
+        <ipxact:fileType>systemVerilogSource</ipxact:fileType>
+      </ipxact:file>
     </ipxact:fileSet>
   </ipxact:fileSets>
 
@@ -88,6 +94,26 @@
     <ipxact:parameter parameterId="RESET_RDAT" type="bit">
       <ipxact:name>RESET_RDAT</ipxact:name>
       <ipxact:displayName>1 = i_arst_n/i_brst_n synchronously clear o_ardat/o_brdat</ipxact:displayName>
+      <ipxact:value>0</ipxact:value>
+    </ipxact:parameter>
+    <ipxact:parameter parameterId="DA" type="int">
+      <ipxact:name>DA</ipxact:name>
+      <ipxact:displayName>Port A data width in bits (default D; DA and DB must be integer multiples)</ipxact:displayName>
+      <ipxact:value>32</ipxact:value>
+    </ipxact:parameter>
+    <ipxact:parameter parameterId="DB" type="int">
+      <ipxact:name>DB</ipxact:name>
+      <ipxact:displayName>Port B data width in bits (default D)</ipxact:displayName>
+      <ipxact:value>32</ipxact:value>
+    </ipxact:parameter>
+    <ipxact:parameter parameterId="READ_MODE_A" type="int">
+      <ipxact:name>READ_MODE_A</ipxact:name>
+      <ipxact:displayName>Port A read-during-write: 0 READ_FIRST, 1 WRITE_FIRST, 2 NO_CHANGE</ipxact:displayName>
+      <ipxact:value>0</ipxact:value>
+    </ipxact:parameter>
+    <ipxact:parameter parameterId="READ_MODE_B" type="int">
+      <ipxact:name>READ_MODE_B</ipxact:name>
+      <ipxact:displayName>Port B read-during-write: 0 READ_FIRST, 1 WRITE_FIRST, 2 NO_CHANGE</ipxact:displayName>
       <ipxact:value>0</ipxact:value>
     </ipxact:parameter>
   </ipxact:parameters>

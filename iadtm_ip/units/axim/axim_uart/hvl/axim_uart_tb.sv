@@ -2,31 +2,51 @@
 // Copyright (c) 2025 It's All Digital to Me
 // File:    axim_uart_tb.sv
 // Module:  axim_uart_tb
-// Purpose: Self-checking directed testbench for the axim_uart TRANSMITTER path.
+// Purpose: Self-checking directed testbench for the axim_uart TOP-LEVEL unit
+//          (AXI4 register file + TX/RX UART composition).
 //
-//   Scope:  axim_uart_transmitter (instantiated directly, bypassing the broken
-//           AXI register file and the incomplete axim_uart top-level).
+//   REWORK (2026-10-07): the previous version of this file instantiated a
+//   module named `axim_uart_transmitter`, which does not exist anywhere in
+//   the repository (the real shared IP is `uart_transmitter`), so this TB
+//   could never have compiled. It also only ever exercised the bare
+//   transmitter sub-IP directly, bypassing the AXI register file entirely
+//   (which, at the time, did not exist). Now that `axim_uart.sv` implements
+//   a real AXI4 slave register file (see its own header comment for the
+//   register map), this TB drives the DUT exclusively through its AXI4
+//   slave port, as a real AXI master would.
 //
 //   What is tested:
-//     T00  TxD idle-high before first transmission.
-//     T01  Byte 0x55 (alternating bits): UART 8N1 framing verified on TxD.
-//     T02  Byte 0xAA (alternating bits, complement of T01).
-//     T03  Byte 0x00 (all zeros).
-//     T04  Byte 0xFF (all ones).
-//     T05  Byte 0xA5 (walking-ones mix).
+//     T01  Reset state: STATUS reads tx_ready=1, rx_valid=0, rx_overrun=0.
+//     T02  BAUD register write-then-readback.
+//     T03  CTRL register write-then-readback (oversampling/stop/data count).
+//     T04  TXDATA write triggers a transmission: STATUS.tx_ready drops while
+//          busy, TxD falls (start bit) shortly after, and tx_ready returns
+//          once the (independently-verified, see uart_transmitter_tb) frame
+//          completes.
+//     T05  RX: drive RxD with a manually bit-banged 8N1 frame at the fixed
+//          9600 baud rate uart_rx_simple uses, confirm STATUS.rx_valid sets,
+//          RXDATA reads the correct byte, and reading RXDATA clears rx_valid.
+//     T06  RX overrun: two back-to-back RX bytes without an intervening
+//          RXDATA read set STATUS.rx_overrun; writing CTRL[9]=1 clears it.
+//     T07  SLVERR: writing/reading an out-of-range register address returns
+//          RESP_SLVERR with no register side effect.
+//     T08  CTRL parity bits (CTRL[5:4]) write-then-readback.
+//     T09  TX framing matrix: every combination of 5-8 data bits, 1 or 2 stop
+//          bits, and no/even/odd parity. A bit-level monitor on TxD samples each
+//          bit at mid-bit and checks start, data (LSB first), parity, stop, and
+//          the total frame length (from the transmitter's busy falling edge).
+//     T10  TX framing in the 13x oversampling mode (different bit period).
 //
 //   Method:
-//     The TB drives tx_clk manually (no axim_uart_timing_generator used),
-//     so the baud rate is simulation-speed chosen.  After loading each byte
-//     the TB samples TxD at the midpoint of every bit period and compares
-//     against the expected 8N1 frame:
-//       [start=0, D0, D1, D2, D3, D4, D5, D6, D7, stop=1]  (LSB first).
+//     Local AXI4 single-beat helper tasks (axi_write/axi_read) drive the
+//     DUT's AXI4 slave port using poll loops on the handshake signals
+//     (awready/wready/bvalid, arready/rvalid) rather than fixed cycle counts,
+//     so the tasks are robust to the DUT's internal FSM latency. A #1 settle
+//     delay follows every `@(posedge clk)` before any DUT-driven signal is
+//     sampled, avoiding the classic same-edge NBA/read race.
 //
-//   Known deferred RTL work:
-//     - axim_uart_registers.sv is a broken copy-paste; the AXI register path
-//       is not instantiated in axim_uart.sv.
-//     - axim_uart_receiver.sv does not expose a parallel data output, so an
-//       RX loopback test is deferred.
+//     Bit-level UART framing is checked here by a monitor on TxD (T09/T10); the
+//     shared uart_transmitter_tb.sv checks the bare transmitter independently.
 // =============================================================================
 `default_nettype none
 `timescale 1ns / 1ps
@@ -34,60 +54,125 @@
 module axim_uart_tb;
 
     // -------------------------------------------------------------------------
-    // Simulation parameters
+    // Simulation / DUT parameters
     // -------------------------------------------------------------------------
-    parameter int CLK_HALF  = 5;     // 100 MHz system clock (10 ns period)
-    parameter int BAUD_HALF = 1000;  // 500 kbaud: baud period = 2 us (fast sim)
-    parameter int D         = 8;
+    localparam int CLK_HALF  = 5;            // 100 MHz system clock (10 ns period)
+    localparam int CLK_FREQ  = 1_000_000;    // 1 MHz fed to the DUT -> fast RX/TX bit periods in sim
+    localparam int AXA = 32;
+    localparam int AXL =  8;
+    localparam int AXS =  3;
+    localparam int AXT =  2;
+    localparam int AXD = 32;
+    localparam int AXB = AXD/8;
+    localparam int AXR =  2;
+
+    localparam [5:0] ADDR_TXDATA = 6'h00;
+    localparam [5:0] ADDR_BAUD   = 6'h04;
+    localparam [5:0] ADDR_CTRL   = 6'h08;
+    localparam [5:0] ADDR_STATUS = 6'h0C;
+    localparam [5:0] ADDR_RXDATA = 6'h10;
+    localparam [5:0] ADDR_BOGUS  = 6'h3F;   // not decoded -> SLVERR
+
+    localparam [AXR-1:0] RESP_OKAY   = 2'b00;
+    localparam [AXR-1:0] RESP_SLVERR = 2'b10;
+
+    localparam int RX_CLKS_PER_BIT = CLK_FREQ / 9_600;   // matches uart_rx_simple's fixed divider
+    localparam int TX_BAUD         = 10_000;             // BAUD register value used for the TX tests
 
     // -------------------------------------------------------------------------
     // DUT ports
     // -------------------------------------------------------------------------
-    logic        clk;
-    logic        rst_n;
-    logic        oversampling_mode = 1'b0;
-    logic [15:0] baud_rate         = 16'd115200;   // informational only
-    logic        stop_count        = 1'b0;          // 1 stop bit
-    logic [1:0]  data_count        = 2'b11;         // 8 data bits
-    logic        transmit          = 1'b0;
-    logic [7:0]  parallel_in       = 8'h00;
-    logic        parallel_in_valid = 1'b0;
-    logic        tx_clk;
-    wire         TxD;
+    logic             clk;
+    logic             rst_n;
+
+    logic [AXA-1:0]   awaddr;
+    logic [AXL-1:0]   awlen  = '0;
+    logic [AXS-1:0]   awsize = '0;
+    logic [AXT-1:0]   awburst = '0;
+    logic             awvalid;
+    wire              awready;
+
+    logic [AXD-1:0]   wdata;
+    logic [AXB-1:0]   wstrb;
+    logic             wlast;
+    logic             wvalid;
+    wire              wready;
+
+    wire [AXR-1:0]    bresp;
+    wire              bvalid;
+    logic             bready;
+
+    logic [AXA-1:0]   araddr;
+    logic [AXL-1:0]   arlen  = '0;
+    logic [AXS-1:0]   arsize = '0;
+    logic [AXT-1:0]   arburst = '0;
+    logic             arvalid;
+    wire              arready;
+
+    wire [AXD-1:0]    rdata;
+    wire [AXR-1:0]    rresp;
+    wire              rvalid;
+    wire              rlast;
+    logic             rready;
+
+    wire              TxD;
+    logic             RxD = 1'b1;   // idle-high (mark)
 
     // -------------------------------------------------------------------------
     // Test counters
     // -------------------------------------------------------------------------
     int fail_count = 0;
+    int pass_count = 0;
 
     // -------------------------------------------------------------------------
     // DUT instantiation
     // -------------------------------------------------------------------------
-    axim_uart_transmitter
-    #( .CLK_FREQ ( 100_000_000 ),
-       .D        ( D           ))
+    axim_uart
+    #( .CLK_FREQ ( CLK_FREQ ),
+       .AXA      ( AXA      ),
+       .AXL      ( AXL      ),
+       .AXS      ( AXS      ),
+       .AXT      ( AXT      ),
+       .AXD      ( AXD      ),
+       .AXB      ( AXB      ),
+       .AXR      ( AXR      ))
     u_DUT (
-        .clk               ( clk               ),
-        .rst_n              ( rst_n              ),
-        .oversampling_mode ( oversampling_mode ),
-        .baud_rate         ( baud_rate         ),
-        .stop_count        ( stop_count        ),
-        .data_count        ( data_count        ),
-        .transmit          ( transmit          ),
-        .parallel_in       ( parallel_in       ),
-        .parallel_in_valid ( parallel_in_valid ),
-        .tx_clk            ( tx_clk            ),
-        .TxD               ( TxD               )
+        .s_axim_clk      ( clk      ),
+        .s_axim_rst_n    ( rst_n    ),
+        .s_axim_awaddr   ( awaddr   ),
+        .s_axim_awlen    ( awlen    ),
+        .s_axim_awsize   ( awsize   ),
+        .s_axim_awburst  ( awburst  ),
+        .s_axim_awvalid  ( awvalid  ),
+        .s_axim_awready  ( awready  ),
+        .s_axim_wdata    ( wdata    ),
+        .s_axim_wstrb    ( wstrb    ),
+        .s_axim_wlast    ( wlast    ),
+        .s_axim_wvalid   ( wvalid   ),
+        .s_axim_wready   ( wready   ),
+        .s_axim_bresp    ( bresp    ),
+        .s_axim_bvalid   ( bvalid   ),
+        .s_axim_bready   ( bready   ),
+        .s_axim_araddr   ( araddr   ),
+        .s_axim_arlen    ( arlen    ),
+        .s_axim_arsize   ( arsize   ),
+        .s_axim_arburst  ( arburst  ),
+        .s_axim_arvalid  ( arvalid  ),
+        .s_axim_arready  ( arready  ),
+        .s_axim_rdata    ( rdata    ),
+        .s_axim_rresp    ( rresp    ),
+        .s_axim_rvalid   ( rvalid   ),
+        .s_axim_rlast    ( rlast    ),
+        .s_axim_rready   ( rready   ),
+        .TxD             ( TxD      ),
+        .RxD             ( RxD      )
     );
 
     // -------------------------------------------------------------------------
     // Clock generation
     // -------------------------------------------------------------------------
-    initial clk    = 1'b1;
-    always  #(CLK_HALF)  clk    = ~clk;
-
-    initial tx_clk = 1'b0;
-    always  #(BAUD_HALF) tx_clk = ~tx_clk;
+    initial clk = 1'b1;
+    always  #(CLK_HALF) clk = ~clk;
 
     // -------------------------------------------------------------------------
     // Timeout
@@ -99,102 +184,301 @@ module axim_uart_tb;
     end
 
     // =========================================================================
-    // Task: send_and_check
-    //   Load one byte, then sample TxD at mid-bit for all 10 bit slots of an
-    //   8N1 frame (start + D[7:0] LSB-first + stop) and verify against expected.
+    // AXI4 single-beat helper tasks.
     //
-    //   Timing (t=0 at the tx_clk posedge used as sync anchor):
-    //     t = BAUD_HALF            : mid start-bit  (TxD must be 0)
-    //     t = BAUD_HALF + 2*k*BAUD_HALF : mid data-bit k  (k = 1..8)
-    //     t = BAUD_HALF + 18*BAUD_HALF  : mid stop-bit  (TxD must be 1)
+    // Handshakes are detected AT the clock edge (before the DUT's non-blocking
+    // updates land), which is where the DUT samples them; the DUT drops its
+    // ready/valid on that same edge, so sampling 1 ns after the edge would miss
+    // the handshake and hang. Stimulus changes 1 ns after the edge.
     // =========================================================================
-    task automatic send_and_check(input [7:0] byte_val, input int tnum);
-        automatic logic [9:0] expected;
-        automatic logic       sampled;
-        automatic int         errs = 0;
+    task automatic axi_write(input [AXA-1:0] a_addr, input [AXD-1:0] a_data,
+                              input [AXB-1:0] a_strb, output [AXR-1:0] o_bresp);
+        begin
+            @(posedge clk); #1;
+            awaddr  = a_addr;
+            awvalid = 1'b1;
+            wdata   = a_data;
+            wstrb   = a_strb;
+            wlast   = 1'b1;
+            wvalid  = 1'b1;
+            bready  = 1'b0;
 
-        // Build expected frame: expected[0]=start, expected[1..8]=D[0..7], expected[9]=stop
-        expected[0] = 1'b0;
-        for (int d = 0; d < 8; d++) expected[d+1] = byte_val[d];
-        expected[9] = 1'b1;
+            do @(posedge clk); while (!(awvalid && awready));
+            #1 awvalid = 1'b0;
 
-        // Synchronise byte load to posedge tx_clk so the start bit spans one
-        // full baud period before the next tx_clk posedge fires enable_tx
-        @(posedge tx_clk);
-        repeat(2) @(posedge clk);    // Pipeline settle margin
+            do @(posedge clk); while (!(wvalid && wready));
+            #1 wvalid = 1'b0;
+            wlast  = 1'b0;
+            bready = 1'b1;
 
-        parallel_in       <= byte_val;
-        parallel_in_valid <= 1'b1;
-        @(posedge clk);
-        parallel_in_valid <= 1'b0;
+            do @(posedge clk); while (!(bvalid && bready));
+            o_bresp = bresp;
+            #1 bready = 1'b0;
+        end
+    endtask
 
-        // Sample all 10 bit slots
-        for (int b = 0; b < 10; b++) begin
-            if (b == 0)
-                #(BAUD_HALF);        // Mid start-bit = BAUD_HALF after sync
-            else
-                #(2 * BAUD_HALF);    // One full baud period per subsequent bit
+    task automatic axi_read(input [AXA-1:0] a_addr, output [AXD-1:0] o_rdata, output [AXR-1:0] o_rresp);
+        begin
+            @(posedge clk); #1;
+            araddr  = a_addr;
+            arvalid = 1'b1;
+            rready  = 1'b1;
 
-            sampled = TxD;
+            do @(posedge clk); while (!(arvalid && arready));
+            #1 arvalid = 1'b0;
 
-            if (sampled !== expected[b]) begin
-                case (b)
-                    0:       $display("[T%0d][FAIL] byte=0x%02h  start-bit=%b expected=0",
-                                      tnum, byte_val, sampled);
-                    9:       $display("[T%0d][FAIL] byte=0x%02h  stop-bit=%b  expected=1",
-                                      tnum, byte_val, sampled);
-                    default: $display("[T%0d][FAIL] byte=0x%02h  D[%0d]=%b expected=%b",
-                                      tnum, byte_val, b-1, sampled, expected[b]);
-                endcase
-                errs++;
+            do @(posedge clk); while (!(rvalid && rready));
+            o_rdata = rdata;
+            o_rresp = rresp;
+            #1 rready = 1'b0;
+        end
+    endtask
+
+    // Drive one manually-framed 8N1 byte onto RxD at uart_rx_simple's fixed
+    // 9600 baud (RX_CLKS_PER_BIT system clocks per bit, LSB first).
+    task automatic send_rx_byte(input [7:0] a_byte);
+        begin
+            RxD = 1'b0;                                   // start bit
+            repeat (RX_CLKS_PER_BIT) @(posedge clk);
+            for (int b = 0; b < 8; b++) begin
+                RxD = a_byte[b];
+                repeat (RX_CLKS_PER_BIT) @(posedge clk);
+            end
+            RxD = 1'b1;                                   // stop bit
+            repeat (RX_CLKS_PER_BIT) @(posedge clk);
+        end
+    endtask
+
+    task automatic check_eq(input int tnum, input string what, input logic [63:0] got, input logic [63:0] exp);
+        begin
+            if (got !== exp) begin
+                $display("[T%0d][FAIL] %s: got=0x%0h expected=0x%0h", tnum, what, got, exp);
                 fail_count++;
+            end else begin
+                $display("[T%0d][PASS] %s: 0x%0h", tnum, what, got);
+                pass_count++;
             end
         end
+    endtask
 
-        if (errs == 0)
-            $display("[T%0d][PASS] byte=0x%02h  10-bit frame PASS", tnum, byte_val);
+    // =========================================================================
+    // TX frame monitor. Armed by the test, it triggers on the start bit (falling
+    // edge of TxD) and samples every bit at mid-bit, so it decodes the frame the
+    // way a receiver would.
+    // =========================================================================
+    int          cyc = 0;
+    always @(posedge clk) cyc <= cyc + 1;
 
-        // Settle before next byte (pass remainder of stop bit + NULL + IDLE)
-        #(BAUD_HALF);
-        repeat(4) @(posedge clk);
+    // End of frame = the transmitter FSM returning to idle (the line is high for the
+    // stop bits, so the end of the last stop bit cannot be seen on TxD itself).
+    int          busy_fall_cyc = 0;
+    always @(negedge u_DUT.w_tx_busy) busy_fall_cyc = cyc;
+
+    logic        mon_arm = 1'b0, mon_done = 1'b0, mon_par_en = 1'b0;
+    int          mon_bit_clks = 96, mon_nbits = 8, mon_stops = 1, mon_t0 = 0;
+    logic [7:0]  mon_data = '0;
+    logic        mon_start = 1'b1, mon_par = 1'b0, mon_stop_ok = 1'b0;
+
+    always @(negedge TxD) begin
+        if (mon_arm) begin
+            mon_arm     = 1'b0;
+            mon_done    = 1'b0;
+            mon_stop_ok = 1'b1;
+            mon_data    = '0;
+            mon_t0      = cyc;
+            repeat (mon_bit_clks / 2) @(posedge clk);
+            mon_start = TxD;
+            for (int i = 0; i < mon_nbits; i++) begin
+                repeat (mon_bit_clks) @(posedge clk);
+                mon_data[i] = TxD;
+            end
+            if (mon_par_en) begin
+                repeat (mon_bit_clks) @(posedge clk);
+                mon_par = TxD;
+            end
+            for (int s = 0; s < mon_stops; s++) begin
+                repeat (mon_bit_clks) @(posedge clk);
+                if (TxD !== 1'b1) mon_stop_ok = 1'b0;
+            end
+            mon_done = 1'b1;
+        end
+    end
+
+    // Send one byte with the given line format and check the whole frame. The bit
+    // period is derived the way the timing generator does it (integer-divided tick
+    // period, 2 x half-period, times the oversample factor).
+    task automatic tx_frame_test(input string what, input [7:0] data, input int nbits,
+                                  input logic par_en, input logic par_odd,
+                                  input int stops, input logic osr13);
+        logic [7:0]  mask, exp_data;
+        logic        exp_par;
+        logic [AXD-1:0] st;
+        logic [AXR-1:0] rr, wr;
+        int          osr, bp, bit_clks, exp_clks, t_ready;
+        begin
+            osr      = osr13 ? 13 : 16;
+            bp       = CLK_FREQ / (osr * TX_BAUD);
+            bit_clks = osr * 2 * (bp >> 1);
+            mask     = 8'hFF >> (8 - nbits);
+            exp_data = data & mask;
+            exp_par  = par_odd ^ (^exp_data);
+
+            axi_write(ADDR_CTRL, {26'd0, par_odd, par_en, 2'(nbits - 5), (stops == 2), osr13}, 4'b0001, wr);
+            repeat (100) @(posedge clk);          // timing-generator divider settles after a config change
+
+            mon_bit_clks = bit_clks;
+            mon_nbits    = nbits;
+            mon_par_en   = par_en;
+            mon_stops    = stops;
+            mon_done     = 1'b0;
+            mon_arm      = 1'b1;
+            axi_write(ADDR_TXDATA, {24'd0, data}, 4'b0001, wr);
+            wait (mon_done);
+
+            check_eq(9, {what, " start bit"}, mon_start, 1'b0);
+            check_eq(9, {what, " data"},      mon_data & mask, exp_data);
+            if (par_en) check_eq(9, {what, " parity"}, mon_par, exp_par);
+            check_eq(9, {what, " stop bit(s)"}, mon_stop_ok, 1'b1);
+
+            // tx_ready returns once the transmitter has finished the frame (incl. every stop bit)
+            do axi_read(ADDR_STATUS, st, rr); while (!st[3]);
+            t_ready  = busy_fall_cyc - mon_t0;
+            exp_clks = (1 + nbits + (par_en ? 1 : 0) + stops) * bit_clks;
+            check_eq(9, {what, " frame length within a quarter bit"},
+                     (t_ready >= exp_clks - bit_clks / 4) && (t_ready <= exp_clks + bit_clks / 4), 1'b1);
+            check_eq(9, {what, " idle-high after frame"}, TxD, 1'b1);
+        end
     endtask
 
     // =========================================================================
     // Main stimulus
     // =========================================================================
+    logic [AXD-1:0] rdval;
+    logic [AXR-1:0] rrval;
+    logic [AXR-1:0] wrval;
+
     initial begin
-        $timeformat(-9, 3, " ns");
+        $timeformat(-9, 3, " ns", 0);
         $dumpfile("axim_uart_tb.vcd");
         $dumpvars(0, axim_uart_tb);
         $dumpon;
 
-        rst_n    = 1'b0;
-        transmit = 1'b0;
-        repeat(10) @(posedge clk);
-        rst_n    = 1'b1;
-        repeat(5)  @(posedge clk);
+        rst_n   = 1'b0;
+        awaddr  = '0; awvalid = 1'b0;
+        wdata   = '0; wstrb = '0; wlast = 1'b0; wvalid = 1'b0;
+        bready  = 1'b0;
+        araddr  = '0; arvalid = 1'b0;
+        rready  = 1'b0;
+        RxD     = 1'b1;
+        repeat (10) @(posedge clk);
+        rst_n = 1'b1;
+        repeat (5) @(posedge clk);
 
-        // T00 – idle-high check
-        transmit = 1'b1;
-        @(posedge clk);
-        if (TxD !== 1'b1) begin
-            $display("[T00][FAIL] TxD not MARK (high) in IDLE: got %b", TxD);
-            fail_count++;
-        end else
-            $display("[T00][PASS] TxD is MARK (high) in IDLE.");
+        // --- T01: reset state ---------------------------------------------
+        axi_read(ADDR_STATUS, rdval, rrval);
+        check_eq(1, "STATUS resp", rrval, RESP_OKAY);
+        check_eq(1, "STATUS after reset (tx_ready=1,rx_valid=0,rx_overrun=0)", rdval[3:0], 4'b1000);
 
-        // T01–T05 – directed byte tests
-        send_and_check(8'h55, 1);   // 0101_0101 alternating
-        send_and_check(8'hAA, 2);   // 1010_1010 complement
-        send_and_check(8'h00, 3);   // all zeros
-        send_and_check(8'hFF, 4);   // all ones
-        send_and_check(8'hA5, 5);   // 1010_0101 mixed
+        // --- T02: BAUD register write/readback -----------------------------
+        axi_write(ADDR_BAUD, 32'h0000_4800, 4'b0011, wrval);   // 16'h4800 = 18432 bps
+        check_eq(2, "BAUD write resp", wrval, RESP_OKAY);
+        axi_read(ADDR_BAUD, rdval, rrval);
+        check_eq(2, "BAUD readback", rdval[15:0], 16'h4800);
 
-        // Summary
+        // Restore a BAUD fast enough to keep the TX test's frame short in sim.
+        axi_write(ADDR_BAUD, 32'h0000_2710, 4'b0011, wrval);   // 16'h2710 = 10000 bps
+        check_eq(2, "BAUD restore resp", wrval, RESP_OKAY);
+
+        // --- T03: CTRL register write/readback ------------------------------
+        // oversampling_mode=1, stop_count=1, data_count=2'b11
+        axi_write(ADDR_CTRL, 32'h0000_000F, 4'b0001, wrval);
+        check_eq(3, "CTRL write resp", wrval, RESP_OKAY);
+        axi_read(ADDR_CTRL, rdval, rrval);
+        check_eq(3, "CTRL readback", rdval[3:0], 4'hF);
+
+        // Put CTRL back to 8N1 / 16x oversampling for the rest of the test.
+        axi_write(ADDR_CTRL, 32'h0000_000C, 4'b0001, wrval);
+        check_eq(3, "CTRL restore resp", wrval, RESP_OKAY);
+
+        // --- T04: TXDATA write triggers a transmission -----------------------
+        axi_read(ADDR_STATUS, rdval, rrval);
+        check_eq(4, "STATUS tx_ready before TX", rdval[3], 1'b1);
+
+        axi_write(ADDR_TXDATA, 32'h0000_00A5, 4'b0001, wrval);
+        check_eq(4, "TXDATA write resp", wrval, RESP_OKAY);
+
+        // The wrapper latches busy immediately on the write; confirm that,
+        // then let the frame run to completion and confirm tx_ready returns
+        // and TxD is back to idle-high (if the transmitter never actually
+        // started, r_tx_busy would latch forever and this would correctly
+        // fail/timeout rather than false-pass). Precise mid-frame TxD sampling
+        // is intentionally not attempted here -- see uart_transmitter_tb.sv
+        // for bit-exact 8N1 framing verification of the shared sub-IP.
+        repeat (2) @(posedge clk);
+        axi_read(ADDR_STATUS, rdval, rrval);
+        check_eq(4, "STATUS tx_busy during TX", rdval[3], 1'b0);
+
+        // Wait generously for the (independently-verified) frame to finish,
+        // then confirm tx_ready returns and TxD is back to idle-high.
+        repeat (2000) @(posedge clk);
+        axi_read(ADDR_STATUS, rdval, rrval);
+        check_eq(4, "STATUS tx_ready after TX", rdval[3], 1'b1);
+        check_eq(4, "TxD idle-high after TX", TxD, 1'b1);
+
+        // --- T05: RX capture + read-clears-valid -----------------------------
+        send_rx_byte(8'h3C);
+        axi_read(ADDR_STATUS, rdval, rrval);
+        check_eq(5, "STATUS rx_valid after RX", rdval[0], 1'b1);
+        axi_read(ADDR_RXDATA, rdval, rrval);
+        check_eq(5, "RXDATA value", rdval[7:0], 8'h3C);
+        axi_read(ADDR_STATUS, rdval, rrval);
+        check_eq(5, "STATUS rx_valid clears after RXDATA read", rdval[0], 1'b0);
+
+        // --- T06: RX overrun --------------------------------------------------
+        send_rx_byte(8'h11);
+        send_rx_byte(8'h22);   // arrives before T06's first byte is read -> overrun
+        axi_read(ADDR_STATUS, rdval, rrval);
+        check_eq(6, "STATUS rx_overrun set", rdval[2], 1'b1);
+        // Clear the overrun flag (CTRL[9], upper byte strobe) without disturbing
+        // the lower CTRL byte (oversampling/stop/data count).
+        axi_write(ADDR_CTRL, 32'h0000_0200, 4'b0010, wrval);
+        axi_read(ADDR_STATUS, rdval, rrval);
+        check_eq(6, "STATUS rx_overrun cleared", rdval[2], 1'b0);
+        axi_read(ADDR_RXDATA, rdval, rrval);   // drain the pending byte for cleanliness
+
+        // --- T07: SLVERR on out-of-range address -------------------------------
+        axi_write(ADDR_BOGUS, 32'hDEAD_BEEF, 4'b1111, wrval);
+        check_eq(7, "Out-of-range write resp == SLVERR", wrval, RESP_SLVERR);
+        axi_read(ADDR_BOGUS, rdval, rrval);
+        check_eq(7, "Out-of-range read resp == SLVERR", rrval, RESP_SLVERR);
+
+        // --- T08: CTRL parity bits readback ---------------------------------------
+        axi_write(ADDR_CTRL, 32'h0000_0030, 4'b0001, wrval);   // parity_odd=1, parity_en=1
+        axi_read(ADDR_CTRL, rdval, rrval);
+        check_eq(8, "CTRL parity bits readback", rdval[5:0], 6'h30);
+        axi_write(ADDR_CTRL, 32'h0000_0010, 4'b0001, wrval);   // parity_odd=0, parity_en=1
+        axi_read(ADDR_CTRL, rdval, rrval);
+        check_eq(8, "CTRL parity_en alone readback", rdval[5:0], 6'h10);
+
+        // --- T09: TX framing matrix (5-8 data bits x 1/2 stop bits x none/even/odd) --
+        for (int nb = 5; nb <= 8; nb++) begin
+            for (int sb = 1; sb <= 2; sb++) begin
+                for (int pm = 0; pm < 3; pm++) begin   // 0 none, 1 even, 2 odd
+                    tx_frame_test($sformatf("%0db/%0ds/%s", nb, sb, (pm == 0) ? "N" : (pm == 1) ? "E" : "O"),
+                                  8'hA5 ^ 8'(nb * 37 + sb * 11 + pm * 5), nb, (pm != 0), (pm == 2), sb, 1'b0);
+                end
+            end
+        end
+
+        // --- T10: TX framing in 13x oversampling mode -------------------------------
+        tx_frame_test("13x 8b/1s/N", 8'h5A, 8, 1'b0, 1'b0, 1, 1'b1);
+        tx_frame_test("13x 7b/2s/O", 8'h2D, 7, 1'b1, 1'b1, 2, 1'b1);
+
+        // --- Summary ------------------------------------------------------------
         if (fail_count == 0)
-            $display("[TEST][PASS] All tests passed.");
+            $display("[TEST][PASS] All %0d checks passed.", pass_count);
         else
-            $display("[TEST][FAIL] %0d failure(s).", fail_count);
+            $display("[TEST][FAIL] %0d failure(s) (%0d passed).", fail_count, pass_count);
 
         $finish;
     end

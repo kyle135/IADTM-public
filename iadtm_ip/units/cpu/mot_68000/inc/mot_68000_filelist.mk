@@ -51,13 +51,15 @@ ALL_VERILOG_HDL_FILES += \
 	$(MOT_68000_HDL_DIRECTORY)/mot_68000_stack_unit.sv \
 	$(MOT_68000_HDL_DIRECTORY)/mot_68000_operand_unit.sv \
 	$(MOT_68000_HDL_DIRECTORY)/mot_68000_muldiv.sv \
+	$(MOT_68000_HDL_DIRECTORY)/mot_68000_cycle_table.sv \
 	$(MOT_68000_HDL_DIRECTORY)/mot_68000_bcd.sv \
 	$(MOT_68000_HDL_DIRECTORY)/mot_68000_fetch_sequencer.sv \
+	$(MOT_68000_HDL_DIRECTORY)/mot_68000_prefetch.sv \
 	$(MOT_68000_HDL_DIRECTORY)/mot_68000_control_length_unit.sv \
 	$(MOT_68000_HDL_DIRECTORY)/mot_68000_fetch_controller.sv \
 	$(MOT_68000_HDL_DIRECTORY)/mot_68000_instruction_prefix.sv \
-	$(MOT_68000_HDL_DIRECTORY)/mot_68000_prefetch_queue.sv \
-	$(MOT_68000_HDL_DIRECTORY)/mot_68000.sv
+	$(MOT_68000_HDL_DIRECTORY)/mot_68000.sv \
+	$(MOT_68000_HDL_DIRECTORY)/mot_68000_system.sv
 
 #------------------------------------------------------------------------------
 # Verilog HVL files

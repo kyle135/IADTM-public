@@ -12,7 +12,8 @@ I/O board (J4/CONN A), APB peripheral **slot 7** (`0x1000_01C0`).
 - Physical engine: `hdl/sd_sdio_core.sv` — clock divider, command TX with CRC7, response
   RX (48-/136-bit) with CRC7 check, and the 4-bit DAT block engine with per-lane CRC16.
 - APB wrapper: `hdl/apb_sdcard.sv` — register file + tri-state pad ownership.
-- Testbench: `hvl/apb_sdcard_tb.sv` — APB register smoke test (no SD-card model).
+- Testbench: `hvl/apb_sdcard_tb.sv` — APB register smoke test plus a protocol-level
+  regression against a minimal in-testbench SD-card model (real CRC7/CRC16).
 
 The hardware is a **firmware-driven** command/data engine: it frames one command (and an
 optional 512-byte block) per `CTRL.start` pulse and handles all bit-level CRC/framing.
@@ -44,6 +45,9 @@ ACMD6[4-bit] → CMD16[512] → CMD17/CMD24 …).
   poll `STATUS.busy`; on done read 128 words from `DATA` (pointer auto-reset on start).
 - **Write block:** `CTRL.buf_ptr_reset`, write 128 words to `DATA`; `CMD`={CMD24, R48,
   data_present=1, data_write=1}, `CTRL.start`; poll `busy`/`dat0_busy`.
+- **R1b commands (CMD7/CMD12/CMD38):** set `resp_type=3`. After the response the core waits
+  for the card to release DAT0 and only then completes, so `STATUS.busy` and
+  `STATUS.dat0_busy` stay set for the whole card-busy period.
 
 ## CRC
 
@@ -52,8 +56,23 @@ ACMD6[4-bit] → CMD16[512] → CMD17/CMD24 …).
 
 ## Verification status
 
-**Smoke-test + lint clean.** APB register smoke test exists (`hvl/apb_sdcard_tb.sv`) and
-the wrapper/core lint is included in the APB Verilator gate.
+**Smoke-test + protocol regression + lint clean.** `hvl/apb_sdcard_tb.sv` exercises the APB
+register interface, then attaches a minimal SD-card protocol model (not a full card — only
+the command indices used by the regression get a canned response) that frames real R48
+(CMD8) and R136 (CMD2, CID) responses with correctly-computed CRC7, and plays both sides of
+a 4-bit-mode 512-byte block transfer (CMD24 write / CMD17 read) with per-lane CRC16,
+including the card's CRC-status token and a DAT0 busy hold that exercises `ST_DAT_WACK`.
+For R1b commands (CMD7/12/38) the model holds DAT0 low after the response; the bench checks
+that the core stays busy (`STATUS.busy`, `STATUS.dat0_busy`) until the release, that an R1b
+with no card busy still completes, and that the same command issued as plain R48 does not
+wait. `make iverilog_all` passes (46 checks). Wrapper/core lint is included in the APB
+Verilator gate.
+
+The first real simulation of this bench found two bugs, both fixed: the R2/48-bit branches
+of the response CRC7 recompute in `ST_RESP_CHK` had their bit ranges swapped (spurious
+`cmd_crc_err`), and the command start bit was driven at `i_start` instead of on an SD_CLK
+fall, so it lasted two clocks whenever the start landed while SD_CLK was low and the card
+decoded a shifted frame.
 
 ## Lint
 
@@ -63,14 +82,19 @@ the wrapper/core lint is included in the APB Verilator gate.
   `verilator --lint-only -Wall -Wno-DECLFILENAME --top-module apb_sdcard ...`
 
 Known first-cut limitations to validate before relying on it:
-- R2 (CMD2/9/10) content-CRC boundary and R3/OCR (no CRC) — firmware should ignore
-  `cmd_crc_err` for those responses.
+- R3/OCR has no real CRC per the SD spec — firmware should ignore `cmd_crc_err` for that
+  response. (R2's CRC7 is now exercised and validated by the protocol regression above.)
+- Busy waits (R1b and the write-programming `ST_DAT_WACK`) have no timeout: a card that
+  holds DAT0 low keeps `STATUS.busy` set until the core is reset.
 - Single 512-byte block per command (multi-block CMD18/25 = firmware loop for now).
 - The block buffer is an async-read register array (moves to M9K when validated).
-- Write CRC-status token is sampled minimally; real cards' timing needs a scope/sim check.
+- Write CRC-status token is sampled minimally (fixed warm-up count, value not decoded);
+  real cards' timing needs a scope/sim check.
 
 ## Revision History
 
 | Date       | Commit    | Change |
 |------------|-----------|--------|
 | 2026-07-23 | (pending) | Initial apb_sdcard + sd_sdio_core (4-bit SDIO, slot 7); APB register smoke test. Fixed SD_CLK divider stall on CLKDIV lowering (`==` → `>=`). |
+| 2026-10-07 | (pending) | Added a protocol-level SD-card model + regression (R48/R136 responses, CMD17/CMD24 data blocks). Fixed a response-CRC7 bug: the R2/48-bit branches in `ST_RESP_CHK` had swapped bit ranges, causing spurious `cmd_crc_err`. |
+| 2026-10-09 | `5eaa0e51` | **BUG-009:** `resp_type=3` (R1b: CMD7/12/38) now waits in a new `ST_RESP_BUSY` state for the card to release DAT0 before completing (8-clock warm-up, then DAT0 high); `STATUS.dat0_busy` covers it. Fixed the command start bit being driven at `i_start` rather than on an SD_CLK fall (two-clock start bit, shifted frame at the card). Bench: card model holds DAT0 after CMD7/12/38, fixed the model's DAT idle level before a read block, and the regression now runs under Icarus (46 checks). |

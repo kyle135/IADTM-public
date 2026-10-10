@@ -3,7 +3,20 @@
 // Included inside the module body of avalon_memory_mapped_traffic_generator.sv.
 // Defines the transaction-type enum and the ENABLE constant used by the FSM.
 
-// Transaction type encoding (matches cfg_transaction[2:0] input)
+// Transaction type encoding. These are the values of cfg_transaction[2:0], sampled while
+// the generator is idle and again after every burst, with cfg_enable = 1:
+//
+//   3'd0  DO_NOTHING              no traffic
+//   3'd1  READ_CONTINUOUSLY       read bursts back to back
+//   3'd2  WRITE_CONTINUOUSLY      write bursts back to back
+//   3'd3  WRITE_READ_CONTINUOUSLY alternate write burst, read burst, write burst, ...
+//                                 starting with a write
+//   3'd4  MEMORY_TEST             same traffic as 3'd3; there is no read-back compare yet
+//   3'd5..3'd7                    reserved: treated like DO_NOTHING (no traffic)
+//
+// A burst that is already running always completes. A different cfg_transaction value
+// then ends the current mode and is picked up from idle; cfg_enable = 0 returns the
+// generator to idle after the current burst.
 typedef enum logic [2:0] {
     TRANSACTION_DO_NOTHING              = 3'd0,
     TRANSACTION_READ_CONTINUOUSLY       = 3'd1,

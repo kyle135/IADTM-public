@@ -15,6 +15,7 @@ ALL_VERILOG_INCLUDE += $(WISHBONE_ARBITER_INCLUDE)
 #----------------------------------------------------------------------------------------
 # Specify Verilog HDL Files
 ALL_VERILOG_HDL_FILES += \
+	$(WISHBONE_ARBITER_HDL_DIRECTORY)/wishbone_address_decoder.sv \
 	$(WISHBONE_ARBITER_HDL_DIRECTORY)/wishbone_arbiter.sv
 #----------------------------------------------------------------------------------------
 # Specify Verilog HVL Files

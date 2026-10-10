@@ -153,17 +153,19 @@ module apb_spi_tb;
         logic [31:0] rd;
         logic err;
         int timeout;
+        logic idle;
         begin
             timeout = 0;
-            while (timeout < 3000) begin
+            idle    = 1'b0;
+            while (!idle && timeout < 3000) begin
                 apb_read(ADDR_STATUS, rd, err);
-                if (!err && (rd[0] == 1'b0)) begin
-                    return;
-                end
-                timeout++;
+                if (!err && (rd[0] == 1'b0)) idle = 1'b1;
+                else                         timeout++;
             end
-            $display("[FAIL] timeout waiting for STATUS.busy to clear");
-            fail_count++;
+            if (!idle) begin
+                $display("[FAIL] timeout waiting for STATUS.busy to clear");
+                fail_count++;
+            end
         end
     endtask
 

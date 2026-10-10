@@ -21,6 +21,12 @@
 //   T6: Write unmapped offset -> bresp = SLVERR, original location untouched
 //   T7: Write near-top-of-window word; verify round-trip (boundary check)
 //   T8: Sequential burst of WORDS back-to-back writes then reads at 0x0100
+//   T9: No aliasing across the window (words 1024 apart hold distinct data)
+//   T10: Read AR on the same clock as the AW/W handshake -> old word (read-first)
+//   T11: Read AR one clock after the AW/W handshake -> new word
+//   T12: Read AR one clock before the AW/W handshake -> old word
+//   T13: Same-clock collision with a partial strobe -> old word, then merged word
+//   T14: Concurrent read of a different word is unaffected by the write
 //---------------------------------------------------------------------------------------
 `default_nettype none
 `timescale 1ns/1ps
@@ -179,6 +185,53 @@ module axim_bram_tb;
     endtask
 
     //-----------------------------------------------------------------------------------
+    // Concurrent write + read. The AR handshake lands ar_lag clocks after the AW/W
+    // handshake (negative = before it); 0 puts both on the same clock edge.
+    //-----------------------------------------------------------------------------------
+    task axi_write_read;
+        input [A-1:0]   waddr;
+        input [D-1:0]   wdata;
+        input [D/8-1:0] wstrb;
+        input [A-1:0]   raddr;
+        input integer   ar_lag;
+        integer w_delay, r_delay;
+        begin
+            w_delay = (ar_lag < 0) ? -ar_lag : 0;
+            r_delay = (ar_lag > 0) ?  ar_lag : 0;
+            @(posedge clk);
+            fork
+                begin : WR_SIDE
+                    repeat (w_delay) @(posedge clk);
+                    s_axi_awaddr  <= waddr;
+                    s_axi_awvalid <= 1'b1;
+                    s_axi_wdata   <= wdata;
+                    s_axi_wstrb   <= wstrb;
+                    s_axi_wvalid  <= 1'b1;
+                    @(posedge clk);
+                    while (!(s_axi_awready && s_axi_wready)) @(posedge clk);
+                    s_axi_awvalid <= 1'b0;
+                    s_axi_wvalid  <= 1'b0;
+                    @(posedge clk);
+                    while (!s_axi_bvalid) @(posedge clk);
+                    write_resp = s_axi_bresp;
+                end
+                begin : RD_SIDE
+                    repeat (r_delay) @(posedge clk);
+                    s_axi_araddr  <= raddr;
+                    s_axi_arvalid <= 1'b1;
+                    @(posedge clk);
+                    while (!s_axi_arready) @(posedge clk);
+                    s_axi_arvalid <= 1'b0;
+                    @(posedge clk);
+                    while (!s_axi_rvalid) @(posedge clk);
+                    read_data = s_axi_rdata;
+                    read_resp = s_axi_rresp;
+                end
+            join
+        end
+    endtask
+
+    //-----------------------------------------------------------------------------------
     // Check helper
     //-----------------------------------------------------------------------------------
     task check_eq;
@@ -289,6 +342,73 @@ module axim_bram_tb;
         check_eq("T8_word1", rd_buf[1], wr_buf[1]);
         check_eq("T8_word2", rd_buf[2], wr_buf[2]);
         check_eq("T8_word3", rd_buf[3], wr_buf[3]);
+
+        // ------------------------------------------------------------------
+        // T9: No aliasing - words 1024 apart (and 3072 below the top) are distinct
+        // ------------------------------------------------------------------
+        $display("--- T9: No aliasing across the window ---");
+        axi_write(32'h0000_0040, 32'h0000_0040, 4'b1111);   // word 16
+        axi_write(32'h0000_1040, 32'h1040_1040, 4'b1111);   // word 1040 = 16 + 1024
+        axi_write(32'h0000_0FFC, 32'h0FFC_0FFC, 4'b1111);   // word 1023 = top - 3072
+        axi_read (32'h0000_0040);
+        check_eq("T9_word16",     read_data, 32'h0000_0040);
+        axi_read (32'h0000_1040);
+        check_eq("T9_word1040",   read_data, 32'h1040_1040);
+        axi_read (ADDR_TOP);
+        check_eq("T9_top_intact", read_data, 32'h1234_5678);
+
+        // ------------------------------------------------------------------
+        // T10: AR on the same clock as the AW/W handshake. The read samples the word on
+        // the clock the write commits, so it returns the OLD word (read-first).
+        // ------------------------------------------------------------------
+        $display("--- T10: Same-clock read/write collision ---");
+        axi_write(32'h0000_0200, 32'h1111_1111, 4'b1111);
+        axi_write_read(32'h0000_0200, 32'h2222_2222, 4'b1111, 32'h0000_0200, 0);
+        check_eq("T10_bresp",     {30'b0, write_resp}, 32'h0000_0000);
+        check_eq("T10_rresp",     {30'b0, read_resp},  32'h0000_0000);
+        check_eq("T10_rd_old",    read_data,           32'h1111_1111);
+        axi_read (32'h0000_0200);
+        check_eq("T10_after_new", read_data,           32'h2222_2222);
+
+        // ------------------------------------------------------------------
+        // T11: AR one clock after the AW/W handshake -> the write is visible.
+        // ------------------------------------------------------------------
+        $display("--- T11: Read one clock after the write ---");
+        axi_write(32'h0000_0204, 32'h3333_3333, 4'b1111);
+        axi_write_read(32'h0000_0204, 32'h4444_4444, 4'b1111, 32'h0000_0204, 1);
+        check_eq("T11_rd_new",    read_data,           32'h4444_4444);
+
+        // ------------------------------------------------------------------
+        // T12: AR one clock before the AW/W handshake -> old word.
+        // ------------------------------------------------------------------
+        $display("--- T12: Read one clock before the write ---");
+        axi_write(32'h0000_0208, 32'h5555_5555, 4'b1111);
+        axi_write_read(32'h0000_0208, 32'h6666_6666, 4'b1111, 32'h0000_0208, -1);
+        check_eq("T12_rd_old",    read_data,           32'h5555_5555);
+        axi_read (32'h0000_0208);
+        check_eq("T12_after_new", read_data,           32'h6666_6666);
+
+        // ------------------------------------------------------------------
+        // T13: Same-clock collision with a partial strobe: the read sees the whole old
+        // word, and the merged word afterwards.
+        // ------------------------------------------------------------------
+        $display("--- T13: Same-clock collision, partial strobe ---");
+        axi_write(32'h0000_020C, 32'hAABB_CCDD, 4'b1111);
+        axi_write_read(32'h0000_020C, 32'h0000_0011, 4'b0001, 32'h0000_020C, 0);
+        check_eq("T13_rd_old",    read_data,           32'hAABB_CCDD);
+        axi_read (32'h0000_020C);
+        check_eq("T13_after_merge", read_data,         32'hAABB_CC11);
+
+        // ------------------------------------------------------------------
+        // T14: A concurrent read of a different word is unaffected by the write.
+        // ------------------------------------------------------------------
+        $display("--- T14: Concurrent read of another word ---");
+        axi_write(32'h0000_0210, 32'h7777_7777, 4'b1111);
+        axi_write(32'h0000_0214, 32'h8888_8888, 4'b1111);
+        axi_write_read(32'h0000_0210, 32'h9999_9999, 4'b1111, 32'h0000_0214, 0);
+        check_eq("T14_other_word", read_data,          32'h8888_8888);
+        axi_read (32'h0000_0210);
+        check_eq("T14_write_ok",   read_data,          32'h9999_9999);
 
         // ------------------------------------------------------------------
         // Summary

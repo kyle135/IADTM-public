@@ -20,8 +20,9 @@ VERILOG_INCLUDE   := $(call uniq,$(ALL_VERILOG_INCLUDE))
 VERILOG_HDL_FILES := $(call uniq,$(ALL_VERILOG_HDL_FILES))
 VERILOG_HVL_FILES := $(call uniq,$(ALL_VERILOG_HVL_FILES))
 
-.PHONY: help clean regression sw_regression iverilog_syntax_hdl iverilog_null_compile iverilog_all iverilog_ea_all iverilog_bus_cycle_all iverilog_bus_grant_all iverilog_stack_all iverilog_gate7_all iverilog_exception_all iverilog_interrupt_all iverilog_operand_all iverilog_bus_all iverilog_muldiv_all iverilog_bcd_all iverilog_fetch_all iverilog_arbiter_all iverilog_condition_all iverilog_branch_all iverilog_control_length_all iverilog_gate7_unit_all iverilog_fetch_controller_all iverilog_instruction_prefix_all iverilog_system_all iverilog_timing_all verilator_compile_for_simulation verilator_all xilinx_all questa_all \
-	gate11 gate11_lint gate11_sv2v gate11_sim_sv2v gate11_osu018 gate11_sim_osu018 gate11_ml505
+.PHONY: help clean regression sw_regression iverilog_syntax_hdl iverilog_null_compile iverilog_all iverilog_ea_all iverilog_bus_cycle_all iverilog_bus_grant_all iverilog_stack_all iverilog_gate7_all iverilog_exception_all iverilog_interrupt_all iverilog_operand_all iverilog_bus_all iverilog_muldiv_all iverilog_bcd_all iverilog_fetch_all iverilog_arbiter_all iverilog_condition_all iverilog_branch_all iverilog_control_length_all iverilog_gate7_unit_all iverilog_fetch_controller_all iverilog_instruction_prefix_all verilator_compile_for_simulation verilator_all xilinx_all questa_all \
+	gate11 gate11_lint gate11_sv2v gate11_sim_sv2v gate11_osu018 gate11_sim_osu018 gate11_ml505 \
+	gate12 gate12_sw gate13
 
 help:
 	@echo "Targets:"
@@ -62,6 +63,8 @@ help:
 	@echo "  gate11_osu018                     - Yosys mapped to OSU018 + OpenSTA at the 30 ns i_clk"
 	@echo "  gate11_sim_osu018                 - sw/ regression on the OSU018 gate-level netlist"
 	@echo "  gate11_ml505                      - ISE 14.7 implementation + timing on the ML505's XC5VLX50T"
+	@echo "  gate12                            - Gate 12: system bring-up (ROM/RAM/I-O map) with the smoke and primes programs"
+	@echo "  gate13                            - Gate 13: instruction cycle counts vs the datasheet table (sw/timing_regression.py)"
 	@echo "  clean                             - Remove generated build artifacts"
 
 iverilog_syntax_hdl: .iverilog.lint.timestamp
@@ -152,7 +155,7 @@ iverilog_timing_all:
 # Gate 10: the regression floor. One target, every check; it gates every later change.
 sw_regression:
 	$(MAKE) -C $(IADTM_IP_DIRECTORY)/units/$(IP_NAME)/$(UNIT_NAME)/sw regression
-regression: iverilog_gate7_unit_all iverilog_ea_all sw_regression verilator_all
+regression: iverilog_gate7_unit_all iverilog_ea_all sw_regression gate12 gate13 verilator_all
 	@echo "[mot_68000] regression PASS"
 verilator_compile_for_simulation: .verilator.compile.timestamp
 verilator_all: .verilator.simulate.timestamp
@@ -239,6 +242,26 @@ gate11_ml505: $(GATE11_V)
 	@grep -A3 '^Slice Logic Utilization' $(GATE11_ML505)/mot_68000_map.mrp || true
 	@grep -E 'Timing summary|Timing errors|Score|Minimum period|Maximum frequency' $(GATE11_ML505)/mot_68000.twr
 	@grep -q 'Timing errors: 0' $(GATE11_ML505)/mot_68000.twr
+
+#------------------------------------------------------------------------------
+# Gate 12: system bring-up. The core in a 68000-style memory map (ROM, RAM, I/O, a /BERR
+# watchdog, autovectored interrupts) running the sw/system programs; see the README.
+#------------------------------------------------------------------------------
+gate12_sw:
+	$(MAKE) -C $(IADTM_IP_DIRECTORY)/units/$(IP_NAME)/$(UNIT_NAME)/sw system
+
+gate12: gate12_sw
+	$(IVERILOG) -g2012 -Wall $(addprefix -I,$(VERILOG_INCLUDE)) -s mot_68000_system_tb -o mot_68000_system_tb.vvp $(VERILOG_HDL_FILES) $(MOT_68000_HVL_DIRECTORY)/mot_68000_system_tb.sv
+	$(VVP) -n mot_68000_system_tb.vvp +ROM=sw/out/sys_smoke.hex +NAME=smoke +EXPECT=sw/system/sys_smoke.expect
+	$(VVP) -n mot_68000_system_tb.vvp +ROM=sw/out/sys_primes.hex +NAME=primes +EXPECT=sw/system/sys_primes.expect
+
+#------------------------------------------------------------------------------
+# Gate 13: cycle-accurate timing. sw/timing_regression.py runs every case of the
+# datasheet table (sw/cycle_table.py) on the program bench and compares the measured
+# instruction time with it; sw/timing_known.txt lists the documented exceptions.
+#------------------------------------------------------------------------------
+gate13:
+	cd sw && python3 timing_regression.py --summary
 
 clean:
 	-rm -f .*.timestamp

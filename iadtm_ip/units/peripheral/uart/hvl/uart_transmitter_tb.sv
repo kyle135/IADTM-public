@@ -50,6 +50,7 @@ module uart_transmitter_tb;
         .clk(clk), .rst_n(rst_n),
         .oversampling_mode(oversampling_mode), .baud_rate(baud_rate),
         .stop_count(stop_count), .data_count(data_count),
+        .parity_en(1'b0), .parity_odd(1'b0),
         .transmit(transmit), .parallel_in(parallel_in),
         .parallel_in_valid(parallel_in_valid), .tx_clk(tx_clk),
         .TxD(TxD), .o_busy(o_busy)

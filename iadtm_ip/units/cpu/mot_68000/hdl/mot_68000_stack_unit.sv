@@ -137,12 +137,39 @@ module mot_68000_stack_unit
 
     assign w_sp_plus_2    = r_sp + 32'd2;
     assign w_ret_lo_sp    = r_sp + (r_op == OP_RTR ? 32'd4 : 32'd2);
-    assign w_push_adr     = r_sp + {28'd0, r_push_idx, 1'b0};
     assign w_vec_byte_adr = {14'd0, r_vector, 2'b00};
     assign w_iack_adr     = {20'hFFFFF, r_int_level, 1'b1};
     assign w_entry        = (i_op == OP_EXCEPTION) || (i_op == OP_EXCEPTION_LONG) ||
                             (i_op == OP_INTERRUPT);
     assign w_long         = (i_op == OP_EXCEPTION_LONG);
+
+    // Gate 13: back-to-back cycles. When a cycle completes (the strobe comes in S7 of the
+    // cycle) and another follows, its request is made in that very state, so the cycle
+    // engine takes it at once and starts it with no idle clock. w_nreq is the request
+    // state the completing wait state leads to, w_cs the state whose command is driven.
+    logic [ 4:0] w_nreq, w_cs;
+    logic        w_chain;
+    logic [ 2:0] w_idx;
+    always_comb begin : NEXT_REQUEST
+        case (r_state)
+            CALL_HI_WAIT:     w_nreq = CALL_LO_REQ;
+            RET_HI_WAIT:      w_nreq = RET_LO_REQ;
+            RTR_CCR_WAIT:     w_nreq = RTR_PC_HI_REQ;
+            RTR_PC_HI_WAIT:   w_nreq = RET_LO_REQ;
+            IACK_WAIT:        w_nreq = PUSH_REQ;
+            PUSH_WAIT:        w_nreq = (r_push_idx == r_push_last) ? VEC_HI_REQ : PUSH_REQ;
+            VEC_HI_WAIT:      w_nreq = VEC_LO_REQ;
+            BOOT_SSP_HI_WAIT: w_nreq = BOOT_SSP_LO_REQ;
+            BOOT_SSP_LO_WAIT: w_nreq = BOOT_PC_HI_REQ;
+            BOOT_PC_HI_WAIT:  w_nreq = BOOT_PC_LO_REQ;
+            default:          w_nreq = IDLE;
+        endcase
+    end : NEXT_REQUEST
+    assign w_chain = (w_nreq != IDLE) && i_bus_done && (!i_bus_err || (r_state == IACK_WAIT));
+    assign w_cs    = w_chain ? w_nreq : r_state;
+    assign w_idx   = (w_chain && (r_state == PUSH_WAIT) && (w_nreq == PUSH_REQ)) ? r_push_idx + 3'd1
+                                                                                  : r_push_idx;
+    assign w_push_adr = r_sp + {28'd0, w_idx, 1'b0};
 
     always_comb begin : BUS_COMMAND
         o_bus_req   = 1'b0;
@@ -150,7 +177,7 @@ module mot_68000_stack_unit
         o_bus_adr   = r_sp[23:0];
         o_bus_wdat  = 16'h0000;
         o_bus_space = SPACE_DATA;
-        case (r_state)
+        case (w_cs)
             CALL_HI_REQ: begin
                 o_bus_req  = 1'b1;
                 o_bus_wr   = 1'b1;
@@ -166,7 +193,7 @@ module mot_68000_stack_unit
             RET_HI_REQ, RTR_CCR_REQ, RTR_PC_HI_REQ: begin
                 o_bus_req  = 1'b1;
                 o_bus_adr  = r_sp[23:0];
-                if (r_state == RTR_PC_HI_REQ)
+                if (w_cs == RTR_PC_HI_REQ)
                     o_bus_adr = w_sp_plus_2[23:0];
             end
             RET_LO_REQ: begin
@@ -182,7 +209,7 @@ module mot_68000_stack_unit
                 o_bus_req  = 1'b1;
                 o_bus_wr   = 1'b1;
                 o_bus_adr  = w_push_adr[23:0];
-                o_bus_wdat = r_frame[r_push_idx];
+                o_bus_wdat = r_frame[w_idx];
             end
             VEC_HI_REQ: begin
                 o_bus_req  = 1'b1;
@@ -200,7 +227,7 @@ module mot_68000_stack_unit
             BOOT_SSP_HI_REQ, BOOT_SSP_LO_REQ, BOOT_PC_HI_REQ, BOOT_PC_LO_REQ: begin
                 o_bus_req   = 1'b1;
                 o_bus_space = SPACE_PROGRAM;
-                case (r_state)
+                case (w_cs)
                     BOOT_SSP_HI_REQ: o_bus_adr = 24'h000000;
                     BOOT_SSP_LO_REQ: o_bus_adr = 24'h000002;
                     BOOT_PC_HI_REQ:  o_bus_adr = 24'h000004;
@@ -262,7 +289,7 @@ module mot_68000_stack_unit
                 CALL_HI_REQ: r_state <= CALL_HI_WAIT;
                 CALL_HI_WAIT: if (i_bus_done) begin
                     if (i_bus_err) begin o_err <= 1'b1; r_state <= IDLE; end
-                    else              r_state <= CALL_LO_REQ;
+                    else              r_state <= CALL_LO_WAIT;
                 end
                 CALL_LO_REQ: r_state <= CALL_LO_WAIT;
                 CALL_LO_WAIT: if (i_bus_done) begin
@@ -276,17 +303,17 @@ module mot_68000_stack_unit
                 RET_HI_REQ: r_state <= RET_HI_WAIT;
                 RET_HI_WAIT: if (i_bus_done) begin
                     if (i_bus_err) begin o_err <= 1'b1; r_state <= IDLE; end
-                    else begin r_first_word <= i_bus_rdat; r_state <= RET_LO_REQ; end
+                    else begin r_first_word <= i_bus_rdat; r_state <= RET_LO_WAIT; end
                 end
                 RTR_CCR_REQ: r_state <= RTR_CCR_WAIT;
                 RTR_CCR_WAIT: if (i_bus_done) begin
                     if (i_bus_err) begin o_err <= 1'b1; r_state <= IDLE; end
-                    else begin r_ccr_word <= i_bus_rdat; r_state <= RTR_PC_HI_REQ; end
+                    else begin r_ccr_word <= i_bus_rdat; r_state <= RTR_PC_HI_WAIT; end
                 end
                 RTR_PC_HI_REQ: r_state <= RTR_PC_HI_WAIT;
                 RTR_PC_HI_WAIT: if (i_bus_done) begin
                     if (i_bus_err) begin o_err <= 1'b1; r_state <= IDLE; end
-                    else begin r_first_word <= i_bus_rdat; r_state <= RET_LO_REQ; end
+                    else begin r_first_word <= i_bus_rdat; r_state <= RET_LO_WAIT; end
                 end
                 RET_LO_REQ: r_state <= RET_LO_WAIT;
                 RET_LO_WAIT: if (i_bus_done) begin
@@ -312,18 +339,18 @@ module mot_68000_stack_unit
                     r_vector <= i_bus_err ? VEC_SPURIOUS
                               : i_bus_vpa ? VEC_SPURIOUS + {5'd0, r_int_level}
                                           : i_bus_rdat[7:0];
-                    r_state  <= PUSH_REQ;
+                    r_state  <= PUSH_WAIT;
                 end
                 PUSH_REQ: r_state <= PUSH_WAIT;
                 PUSH_WAIT: if (i_bus_done) begin
                     if (i_bus_err) begin o_err <= 1'b1; r_state <= IDLE; end
-                    else if (r_push_idx == r_push_last) r_state <= VEC_HI_REQ;
-                    else begin r_push_idx <= r_push_idx + 3'd1; r_state <= PUSH_REQ; end
+                    else if (r_push_idx == r_push_last) r_state <= VEC_HI_WAIT;
+                    else begin r_push_idx <= r_push_idx + 3'd1; r_state <= PUSH_WAIT; end
                 end
                 VEC_HI_REQ: r_state <= VEC_HI_WAIT;
                 VEC_HI_WAIT: if (i_bus_done) begin
                     if (i_bus_err) begin o_err <= 1'b1; r_state <= IDLE; end
-                    else begin r_first_word <= i_bus_rdat; r_state <= VEC_LO_REQ; end
+                    else begin r_first_word <= i_bus_rdat; r_state <= VEC_LO_WAIT; end
                 end
                 VEC_LO_REQ: r_state <= VEC_LO_WAIT;
                 VEC_LO_WAIT: if (i_bus_done) begin
@@ -347,17 +374,17 @@ module mot_68000_stack_unit
                 BOOT_SSP_HI_REQ: r_state <= BOOT_SSP_HI_WAIT;
                 BOOT_SSP_HI_WAIT: if (i_bus_done) begin
                     if (i_bus_err) begin o_err <= 1'b1; r_state <= IDLE; end
-                    else begin r_first_word <= i_bus_rdat; r_state <= BOOT_SSP_LO_REQ; end
+                    else begin r_first_word <= i_bus_rdat; r_state <= BOOT_SSP_LO_WAIT; end
                 end
                 BOOT_SSP_LO_REQ: r_state <= BOOT_SSP_LO_WAIT;
                 BOOT_SSP_LO_WAIT: if (i_bus_done) begin
                     if (i_bus_err) begin o_err <= 1'b1; r_state <= IDLE; end
-                    else begin r_sp <= {r_first_word, i_bus_rdat}; r_state <= BOOT_PC_HI_REQ; end
+                    else begin r_sp <= {r_first_word, i_bus_rdat}; r_state <= BOOT_PC_HI_WAIT; end
                 end
                 BOOT_PC_HI_REQ: r_state <= BOOT_PC_HI_WAIT;
                 BOOT_PC_HI_WAIT: if (i_bus_done) begin
                     if (i_bus_err) begin o_err <= 1'b1; r_state <= IDLE; end
-                    else begin r_first_word <= i_bus_rdat; r_state <= BOOT_PC_LO_REQ; end
+                    else begin r_first_word <= i_bus_rdat; r_state <= BOOT_PC_LO_WAIT; end
                 end
                 BOOT_PC_LO_REQ: r_state <= BOOT_PC_LO_WAIT;
                 BOOT_PC_LO_WAIT: if (i_bus_done) begin

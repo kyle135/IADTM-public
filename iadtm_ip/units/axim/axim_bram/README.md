@@ -32,7 +32,8 @@ the bytes the master selected.
 6. [Protocol Behavior](#6-protocol-behavior)
    - 6.1 [Write Protocol](#61-write-protocol)
    - 6.2 [Read Protocol](#62-read-protocol)
-   - 6.3 [Reset](#63-reset)
+   - 6.3 [Same-Word Read-While-Write](#63-same-word-read-while-write)
+   - 6.4 [Reset](#64-reset)
 7. [Verification](#7-verification)
    - 7.1 [Files](#71-files)
    - 7.2 [Test Cases](#72-test-cases)
@@ -267,7 +268,26 @@ Semantics:
 - In-range address: `o_s_axi_rdata = mem[r_rd_addr]`, `rresp = OKAY`.
 - Out-of-range address: `o_s_axi_rdata = 0`, `rresp = SLVERR`.
 
-### 6.3 Reset
+### 6.3 Same-Word Read-While-Write
+
+AXI4-Lite defines no ordering between the read and write channels, so a master that
+needs to see a write must wait for its `B` response before issuing the read. When a
+read and a write to the same word do overlap, the result is deterministic and
+**read-first**. A write commits to the BRAM on the clock after the AW/W handshake
+completes; a read samples the BRAM on the clock after its AR handshake.
+
+| AR handshake relative to the AW/W handshake | Read returns |
+|---------------------------------------------|--------------|
+| 1 or more clocks before                     | old word |
+| same clock                                  | old word (both land on the same BRAM clock edge) |
+| 1 or more clocks after                      | new word |
+
+With a partial strobe the read returns the whole old word and the merged word is
+visible to later reads. A concurrent read of a different word is unaffected. Vendor
+block-RAM mapping must preserve read-first for same-address collisions (or add a
+bypass); see [§10](#10-known-issues--todo).
+
+### 6.4 Reset
 
 `i_rst_n` is **active-low asynchronous**. Sensitivity is
 `@(posedge i_clk, negedge i_rst_n)` per
@@ -300,6 +320,12 @@ not assume any particular initial value.
 | **T6** | Write out-of-range offset (`0x4000`); verify `bresp = SLVERR` and an in-range location is untouched |
 | **T7** | Boundary write at top-of-window (`(DEPTH-1) * (D/8)`); verify round-trip |
 | **T8** | Sequential 4-word region at `0x0100`: write all, read all, verify all four match |
+| **T9** | No aliasing: words 1024 apart (`0x0040`/`0x1040`) and `0x0FFC` vs the top word hold distinct data |
+| **T10** | AR on the same clock as the AW/W handshake: read returns the old word, then the new word on a later read |
+| **T11** | AR one clock after the AW/W handshake: read returns the new word |
+| **T12** | AR one clock before the AW/W handshake: read returns the old word |
+| **T13** | Same-clock collision with `wstrb = 4'b0001`: read returns the old word; a later read returns the merged word |
+| **T14** | Concurrent read of a different word is unaffected by the write |
 
 ### 7.3 How to Run
 
@@ -311,7 +337,7 @@ make questa_all       # Questa / ModelSim
 make clean
 ```
 
-A successful run prints `=== SUMMARY: 16 PASS, 0 FAIL ===` followed by
+A successful run prints `=== SUMMARY: 30 PASS, 0 FAIL ===` followed by
 `[TEST] PASSED`.
 
 ---
@@ -415,16 +441,13 @@ No known functional issues. Optional enhancements parked for later:
 
 - **Vendor BRAM mapping.** Add a vendor-specific synth path that infers
   `RAMB36E1` (Xilinx) or `SB_RAM40_4K` (iCE40) so implementation-time area
-  and timing reports reflect realistic device usage.
+  and timing reports reflect realistic device usage. The mapping must keep
+  read-first behavior on same-address collisions (see
+  [§6.3](#63-same-word-read-while-write)).
 - **Place-and-route timing in the flow.** Add a `make pnr-ice40`
       target that runs `nextpnr-ice40` + `icetime` after `yosys-synth`,
       and a `make pnr-xilinx` target that drives Vivado for an `xc7` STA
       report.
-- **Read-while-write hazard documentation.** A read to the same word
-      mid-write returns the *old* value (the BRAM is configured for
-      "read-first" semantics by virtue of the read register being clocked
-      from the cycle-before write address). Document the expected behavior
-      and add a directed TB case.
 
 Closed items and the changes that resolved them are recorded in
 [§11 Revision History](#11-revision-history).
@@ -438,6 +461,7 @@ after `git commit`.
 
 | Date       | Commit    | Summary | Resolved Issues |
 |------------|-----------|---------|-----------------|
+| 2026-10-09 | `5eaa0e51` | **Same-word read-while-write.** Specified the read-first behavior (README §6.3) and added tests T10–T14 covering a same-clock collision, AR one clock after and before the AW/W handshake, a partial-strobe collision, and a concurrent read of another word. Fixed the per-lane memories being instantiated with the default 10-bit address width, which truncated the 12-bit word index so words 1024 apart aliased; added `.A(AW)` and test T9. 30 checks. | • VER-007: read-while-write behavior unspecified and untested <br>• Words 1024 apart shared storage (window effectively 1,024 words) |
 | _pending_  | _TBD_     | **Full axim_gpio/axim_spi parity rewrite.** Rewrote `hdl/axim_bram.sv` as an AXI4-Lite slave (dropped AXI4 burst signals — `awlen`/`awsize`/`awburst`/`wlast`/`rlast`) with coding-standard conformance per [`CODING_STANDARDS.md`](../../../doc/CODING_STANDARDS.md): `i_`/`o_` port prefixes, `r_`/`c_`/`w_` internal-signal prefixes, named `WRITE_PATH`/`READ_PATH`/`BRAM_WRITE_DECODE`/`GEN_BYTE_LANE` blocks, async-reset sensitivity, `always_ff`/`always_comb`. Byte-strobe support gained by replacing the single `simple_dual_port_memory` instance with `D/8` per-byte-lane instances. Full `A`-bit address decode with `AXI_RESP_SLVERR` on out-of-range reads/writes. Rewrote `hvl/axim_bram_tb.sv` as a directed self-checking AXI4-Lite TB (16 checks / 8 tests). Added `rdl/axim_bram.rdl` (SystemRDL `mem`), `syn/synth.ys` + `make yosys-synth` flow, `ipxact/component.xml` sketch with `usage="memory"`. Updated `Makefile` with `rdl-header`/`rdl-html`/`rdl-ipxact`/`yosys-synth` targets. Rewrote README to follow the axim_gpio template. | • Unit was AXI4-burst nominally but README claimed AXI4-Lite — interface contract was inconsistent <br>• Reset state machine used an 8-cycle hold counter that didn't actually gate handshake outputs per UG1037 <br>• Single-BRAM-instance design ignored partial byte strobes (any non-zero `wstrb` wrote the entire word) <br>• No SLVERR on out-of-range offsets — accesses past the window aliased silently <br>• Internal signal naming used `_r`/`_c` suffixes instead of `r_`/`c_` prefixes <br>• Port names lacked direction prefixes; clocks/resets named `s_axim_clk`/`s_axim_rst_n` instead of `i_clk`/`i_rst_n` <br>• No `rdl/`, `syn/`, `ipxact/` infrastructure; Makefile lacked PeakRDL / Yosys targets <br>• Testbench used AXI4-burst tasks (`awlen`, `wlast`) that no longer match the AXI4-Lite slave interface |
 | 2025-07-15 | _initial_ | Initial `axim_bram.sv` AXI4-burst-to-BRAM bridge with a directed `axim_bram_tb.sv` testbench. | _n/a_ |
 

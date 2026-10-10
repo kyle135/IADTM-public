@@ -1,0 +1,18 @@
+# Documented deviations of sw/timing_regression.py from the datasheet: `case name | extra clocks`.
+# Each is exact: the regression fails if one of these changes (better or worse), so the list can't rot.
+# They all have the same cause. The core times an instruction from the commit of its prefix to the
+# commit of the next one, and fetches a destination it has no early way to know (a jump through a
+# register, a return popped from the stack) only once the instruction has retired; the datasheet's
+# figure for these leaves no room for that latency. A destination known from the instruction itself
+# is fetched while the previous instruction runs or the return address is pushed, and costs nothing.
+bsr.w + rts | 1
+jmp (An) | 2
+jsr (An) | 2
+jmp abs.L | 2
+jsr abs.L | 2
+rtr | 3
+rte | 3
+# A three-word instruction (DIVx abs.L) after a one-word one: only two words are read ahead, so the
+# third is fetched while the short instruction runs, and that takes a little longer than it does.
+divu abs.L | 2
+divs abs.L | 2

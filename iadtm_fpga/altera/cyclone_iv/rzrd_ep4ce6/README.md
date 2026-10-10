@@ -87,10 +87,9 @@ These are device capacities, not utilization results for the current image.
   SDRAM directly from that input. Several RTL comments and module parameters
   still say 25 MHz. Reconcile those values before claiming hardware timing.
 - The P2 Rev A mapping is not verified against the specific physical unit.
-- The Makefile still exposes `nes_rom` and `nes_ci`, but its local
-  `sw/nes_tools/nes_nrom_to_svh.py` generator is absent. Use the maintained
-  [shared NES target](../../xilinx/basys2_xc3s250e/nes/README.md) until that
-  helper is restored or the targets are removed.
+- The local `nes_rom` and `nes_ci` Makefile targets were removed because their
+  `sw/nes_tools/nes_nrom_to_svh.py` generator does not exist. The maintained NES
+  ROM flow is the [shared NES target](../../../xilinx/cmod_a7_xc7a35t/nes/README.md).
 - Quartus and Verilator results described here were not re-run during the
   documentation normalization.
 

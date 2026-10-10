@@ -37,6 +37,9 @@
 //   T17:  PHASE_EN: skip both (CMD-only); verify MOSI is just {cmd} (8 bits).
 //   T18:  IRQ enabled: pending sets on busy->idle; o_irq=1; W1C clears; o_irq=0.
 //   T19:  IRQ disabled: pending still sets, but o_irq stays 0 until enable=1.
+//   T20:  CS_SEL out-of-range write (value >= NUM_CS, incl. aliasing values and
+//         set upper bits): bresp=SLVERR, CS_SEL unchanged, o_spi_cs still follows
+//         the previous selection.
 //---------------------------------------------------------------------------------------
 `default_nettype none
 `timescale 1ns/1ps
@@ -282,13 +285,14 @@ module axim_spi_tb;
     endtask
 
     //-----------------------------------------------------------------------------------
-    // Background: drive MISO MSB-first during the data phase of a READ, after a
-    // caller-specified number of SPI_SCLK posedges of prologue (cmd+adr edges).
+    // Background: drive MISO MSB-first during the data phase of a READ. The mode-0 slave
+    // launches each bit on a trailing (falling) SCLK edge, starting with the edge that
+    // ends the prologue (cmd+adr edges); the master samples it on the next leading edge.
     //-----------------------------------------------------------------------------------
     task automatic inject_miso_after(input int prologue_edges, input logic [SD-1:0] miso_val);
         repeat(prologue_edges) @(posedge spi_sclk);
         for (int i = SD-1; i >= 0; i--) begin
-            @(posedge spi_sclk);
+            @(negedge spi_sclk);
             spi_miso = miso_val[i];
         end
     endtask
@@ -548,6 +552,40 @@ module axim_spi_tb;
         axi_write(ADDR_IRQ, 32'h0000_0002, 4'b0001);  // pending=0(no-op), enable=1
         @(posedge clk);
         check_eq("T19_irq_high_on_enable", {31'h0, irq}, 32'h0000_0001);
+
+        // ------------------------------------------------------------------
+        // T20: CS_SEL out-of-range write -> SLVERR; register unchanged.
+        // NUM_CS=4, so 0..3 are valid; 4 would alias to 0 if only [CSW-1:0] were checked.
+        // ------------------------------------------------------------------
+        $display("--- T20: CS_SEL out-of-range write ---");
+        axi_write(ADDR_CS_SEL, NUM_CS - 1, 4'b0001);                // highest valid index
+        check_eq("T20_valid_bresp", {30'b0, write_resp}, 32'h0000_0000);
+        axi_read (ADDR_CS_SEL);
+        check_eq("T20_valid_rb",    read_data,           NUM_CS - 1);
+        axi_write(ADDR_CS_SEL, NUM_CS, 4'b0001);                    // first invalid index
+        check_eq("T20_eq_ncs_bresp", {30'b0, write_resp}, 32'h0000_0002);
+        axi_read (ADDR_CS_SEL);
+        check_eq("T20_eq_ncs_rb",    read_data,           NUM_CS - 1);
+        axi_write(ADDR_CS_SEL, 32'h0000_0102, 4'b1111);             // low bits valid, upper bits set
+        check_eq("T20_upper_bresp", {30'b0, write_resp}, 32'h0000_0002);
+        axi_read (ADDR_CS_SEL);
+        check_eq("T20_upper_rb",    read_data,           NUM_CS - 1);
+        axi_write(ADDR_CS_SEL, 32'hFFFF_FFFF, 4'b1111);
+        check_eq("T20_all_ones_bresp", {30'b0, write_resp}, 32'h0000_0002);
+        axi_read (ADDR_CS_SEL);
+        check_eq("T20_all_ones_rb",    read_data,           NUM_CS - 1);
+        axi_write(ADDR_CS_SEL, 32'h0000_0007, 4'b0000);             // no byte strobes: no write
+        check_eq("T20_nostrobe_bresp", {30'b0, write_resp}, 32'h0000_0000);
+        axi_read (ADDR_CS_SEL);
+        check_eq("T20_nostrobe_rb",    read_data,           NUM_CS - 1);
+        // The surviving selection still drives the chip-select vector.
+        cs_observed = '1;
+        axi_write(ADDR_CTRL, 32'h0000_0001, 4'b0001);
+        wait_for_idle;
+        check_eq("T20_cs_active_pattern", {28'h0, cs_observed}, 32'h0000_0007);
+        axi_write(ADDR_CS_SEL, 32'h0000_0000, 4'b0001);
+        axi_read (ADDR_CS_SEL);
+        check_eq("T20_restore_rb", read_data, 32'h0000_0000);
 
         // ------------------------------------------------------------------
         // Summary

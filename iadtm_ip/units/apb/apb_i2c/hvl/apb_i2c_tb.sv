@@ -58,6 +58,77 @@ module apb_i2c_tb;
     pullup pu_scl(scl);
     pullup pu_sda(sda);
 
+    //-------------------------------------------------------------------------------
+    // Protocol-level companion slave sharing the open-drain bus. Lets the
+    // directed regression exercise a full address/data/ACK exchange end to
+    // end, instead of only the APB register smoke path.
+    //-------------------------------------------------------------------------------
+    localparam logic [6:0] SLAVE_ADDR = 7'h55;
+
+    wire        slv_scl_oen;
+    wire        slv_sda_oen;
+    wire        slv_rx_valid;
+    wire [7:0]  slv_rx_data;
+    wire        slv_tx_pop;
+    wire        slv_addr_match;
+    assign scl = slv_scl_oen ? 1'bz : 1'b0;
+    assign sda = slv_sda_oen ? 1'bz : 1'b0;
+
+    // Byte source for the slave's READ direction (master issues a read).
+    reg  [7:0]  slv_tx_buf [0:7];
+    integer     slv_tx_rd_idx;
+    wire [7:0]  slv_tx_head = slv_tx_buf[slv_tx_rd_idx];
+    initial begin
+        slv_tx_buf[0] = 8'h11;
+        slv_tx_buf[1] = 8'h22;
+        slv_tx_buf[2] = 8'h33;
+        slv_tx_buf[3] = 8'h44;
+        slv_tx_buf[4] = 8'h55;
+        slv_tx_buf[5] = 8'h66;
+        slv_tx_buf[6] = 8'h77;
+        slv_tx_buf[7] = 8'h88;
+    end
+    always @(posedge pclk) begin
+        if (!presetn)          slv_tx_rd_idx <= 0;
+        else if (slv_tx_pop)   slv_tx_rd_idx <= slv_tx_rd_idx + 1;
+    end
+
+    i2c_slave
+    u_slave
+    (   .i_clk         ( pclk            ),
+        .i_rst_n       ( presetn         ),
+        .i_dev_addr    ( SLAVE_ADDR      ),
+        .i_gen_call_en ( 1'b0            ),
+        .i_scl         ( scl             ),
+        .i_sda         ( sda             ),
+        .o_scl_oen     ( slv_scl_oen     ),
+        .o_sda_oen     ( slv_sda_oen     ),
+        .o_rx_valid    ( slv_rx_valid    ),
+        .o_rx_data     ( slv_rx_data     ),
+        .o_tx_pop      ( slv_tx_pop      ),
+        .i_tx_data     ( slv_tx_head     ),
+        .i_stall       ( 1'b0            ),
+        .o_addr_match  ( slv_addr_match  ),
+        .o_gen_call    ( /* unused */    ));
+
+    // Capture every byte the slave receives (master WRITE direction).
+    reg  [7:0]  slv_capture [0:7];
+    integer     slv_capture_cnt;
+    reg         slv_addr_match_sticky;
+    always @(posedge pclk) begin
+        if (!presetn) begin
+            slv_capture_cnt       <= 0;
+            slv_addr_match_sticky <= 1'b0;
+        end
+        else begin
+            if (slv_rx_valid) begin
+                slv_capture[slv_capture_cnt] <= slv_rx_data;
+                slv_capture_cnt              <= slv_capture_cnt + 1;
+            end
+            if (slv_addr_match) slv_addr_match_sticky <= 1'b1;
+        end
+    end
+
     task automatic apb_write(input logic [A-1:0] a, input logic [D-1:0] d, input logic [(D/8)-1:0] st = '1);
         begin
             @(posedge pclk);
@@ -105,7 +176,24 @@ module apb_i2c_tb;
         end
     endtask
 
+    // Poll STATUS.busy until clear (with a timeout so a stuck bus fails fast).
+    task automatic wait_for_idle;
+        logic [D-1:0] status;
+        int to;
+        begin
+            to = 20000;
+            apb_read(ADDR_STATUS, status);
+            while (status[0] === 1'b1 && to > 0) begin
+                @(posedge pclk);
+                apb_read(ADDR_STATUS, status);
+                to = to - 1;
+            end
+            if (to == 0) $fatal(1, "wait_for_idle TIMEOUT");
+        end
+    endtask
+
     logic [D-1:0] rd;
+    int           slv_wr_baseline;
     initial begin
         presetn = 1'b0;
         paddr = '0;
@@ -152,10 +240,16 @@ module apb_i2c_tb;
         apb_write(ADDR_IRQ, 32'h0000_0002);
         apb_read (ADDR_IRQ, rd);      check_bit("IRQ enable", rd[1], 1'b1);
 
-        // Start request is consumed by the core and should self-clear.
+        // Start request is consumed by the core and should self-clear. Point
+        // DEV_ADDR at an address the companion slave does not answer first,
+        // so this degenerate start (stale LEN=0x1203, empty FIFOs) runs out
+        // against a floating bus instead of racing the real slave model.
+        apb_write(ADDR_DEV_ADDR, 32'h0000_007F);
         apb_write(ADDR_CTRL, 32'h0000_0001);
         repeat (4) @(posedge pclk);
         apb_read (ADDR_CTRL, rd);     check_bit("CTRL start self-clear", rd[0], 1'b0);
+        wait_for_idle;
+        apb_write(ADDR_DEV_ADDR, 32'h0000_0055);       // restore for the checks below
 
         // Out-of-range DEV_ADDR should assert APB slave error.
         apb_write(ADDR_DEV_ADDR, 32'h0000_0400);
@@ -165,6 +259,48 @@ module apb_i2c_tb;
         // Invalid address access should assert APB slave error.
         apb_read (ADDR_INVALID, rd);
         check_bit("PSLVERR on invalid read", pslverr, 1'b1);
+
+        // ------------------------------------------------------------------
+        // Protocol-level regression: drive a real START/ADDR/DATA/ACK/STOP
+        // exchange against the companion i2c_slave model sharing the bus,
+        // end to end through the APB register file.
+        // ------------------------------------------------------------------
+        $display("--- Protocol: WRITE 2 bytes to slave 0x55 ---");
+        apb_write(ADDR_CTRL, 32'h0000_0002);           // clear TX/RX FIFOs and counters
+        apb_write(ADDR_DEV_ADDR, 32'h0000_0055);       // SLAVE_ADDR
+        apb_write(ADDR_WDATA, 32'h0000_00DE, 4'b0001);
+        apb_write(ADDR_WDATA, 32'h0000_00AD, 4'b0001);
+        apb_write(ADDR_LEN, 32'h0000_0002);            // tx_len=2, rx_len=0
+        apb_write(ADDR_IRQ, 32'h0000_0001);            // clear any stale pending
+        slv_wr_baseline = slv_capture_cnt;
+        apb_write(ADDR_CTRL, 32'h0000_0001);           // start
+        wait_for_idle;
+
+        apb_read(ADDR_STATUS, rd);
+        check_bit("PROTO_WR_addr_ack",   rd[1], 1'b0);
+        check_bit("PROTO_WR_data_ack",   rd[2], 1'b0);
+        check_bit("PROTO_WR_bus_err",    rd[3], 1'b0);
+        check_eq ("PROTO_WR_slave_bytes", slv_capture_cnt - slv_wr_baseline, 32'd2);
+        check_eq ("PROTO_WR_byte0", {24'b0, slv_capture[slv_wr_baseline]},   32'h0000_00DE);
+        check_eq ("PROTO_WR_byte1", {24'b0, slv_capture[slv_wr_baseline+1]}, 32'h0000_00AD);
+        check_bit("PROTO_WR_addr_match", slv_addr_match_sticky, 1'b1);
+
+        apb_read(ADDR_IRQ, rd);
+        check_bit("PROTO_WR_irq_pending", rd[0], 1'b1);
+        apb_write(ADDR_IRQ, 32'h0000_0001);            // W1C clear
+
+        $display("--- Protocol: READ 2 bytes from slave 0x55 ---");
+        apb_write(ADDR_CTRL, 32'h0000_0002);           // clear TX/RX FIFOs and counters
+        apb_write(ADDR_LEN, 32'h0000_0200);            // tx_len=0, rx_len=2
+        apb_write(ADDR_CTRL, 32'h0000_0001);           // start
+        wait_for_idle;
+
+        apb_read(ADDR_STATUS, rd);
+        check_bit("PROTO_RD_addr_ack", rd[1], 1'b0);
+        check_eq ("PROTO_RD_rx_count", rd[28:24], 32'd2);
+
+        apb_read(ADDR_RDATA, rd); check_eq("PROTO_RD_byte0", rd[7:0], 32'h0000_0011);
+        apb_read(ADDR_RDATA, rd); check_eq("PROTO_RD_byte1", rd[7:0], 32'h0000_0022);
 
         $display("[apb_i2c_tb] pass=%0d fail=%0d", pass_count, fail_count);
         if (fail_count != 0) $fatal(1, "apb_i2c_tb FAILED");

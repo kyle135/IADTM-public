@@ -553,6 +553,7 @@ module asic_top
         //-----------------------------------------//------------------------------------
         .clk_i                  ( w_ui_clk                   ), // [I][1]          SoC clock
         .clk_o                  ( w_sram_clk_o               ), // [O][1]          Clock mirror (unused)
+        .rst_n_i                ( w_cpu_rst_n                ), // [I][1]          Active-low reset (2-FF sync)
         //-----------------------------------------//------------------------------------
         // SRAM physical pins                      // Direction, width, description
         //-----------------------------------------//------------------------------------
@@ -573,7 +574,8 @@ module asic_top
         .we_i                   ( w_sram_we_i                ), // [I][1]          Write enable stub
         .data_i                 ( w_sram_data_i              ), // [I][DATA_WIDTH] Write data stub
         .go_i                   ( w_sram_go_i                ), // [I][1]          Strobe stub
-        .data_o                 ( w_sram_data_o              )); // [O][DATA_WIDTH] Read data stub
+        .data_o                 ( w_sram_data_o              ), // [O][DATA_WIDTH] Read data stub
+        .done_o                 (                            )); // [O][1]          Access-complete pulse (unconnected, Phase 3 TODO)
 
     //-----------------------------------------------------------------------------------
     // UART1 — AXI4-MM UART (fabric stub — TODO Phase 3: connect to AXI-MM crossbar)

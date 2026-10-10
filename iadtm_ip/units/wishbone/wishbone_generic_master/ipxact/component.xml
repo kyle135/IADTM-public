@@ -28,7 +28,7 @@
   <ipxact:vendor>iadtm.org</ipxact:vendor>
   <ipxact:library>wishbone</ipxact:library>
   <ipxact:name>wishbone_generic_master</ipxact:name>
-  <ipxact:version>2.0</ipxact:version>
+  <ipxact:version>3.0</ipxact:version>
 
   <!-- ============================================================== -->
   <!-- 2. Bus interfaces                                              -->
@@ -395,6 +395,24 @@
       <ipxact:displayName>Byte-select width</ipxact:displayName>
       <ipxact:description>Byte-select / wstrb / sel_o width (defaults to D/8).</ipxact:description>
       <ipxact:value>4</ipxact:value>
+    </ipxact:parameter>
+    <ipxact:parameter parameterId="REQ_DEPTH" type="int">
+      <ipxact:name>REQ_DEPTH</ipxact:name>
+      <ipxact:displayName>Request FIFO depth</ipxact:displayName>
+      <ipxact:description>Request FIFO entries; also the depth of each B and R response queue.</ipxact:description>
+      <ipxact:value>1</ipxact:value>
+    </ipxact:parameter>
+    <ipxact:parameter parameterId="MAX_OUTSTANDING" type="int">
+      <ipxact:name>MAX_OUTSTANDING</ipxact:name>
+      <ipxact:displayName>Maximum outstanding requests</ipxact:displayName>
+      <ipxact:description>Wishbone requests kept in flight (clamped to REQ_DEPTH); 1 is single-outstanding.</ipxact:description>
+      <ipxact:value>1</ipxact:value>
+    </ipxact:parameter>
+    <ipxact:parameter parameterId="MAX_RETRIES" type="int">
+      <ipxact:name>MAX_RETRIES</ipxact:name>
+      <ipxact:displayName>Maximum retries</ipxact:displayName>
+      <ipxact:description>Re-issues after rty_i before the request completes with SLVERR; 0 retries without limit.</ipxact:description>
+      <ipxact:value>0</ipxact:value>
     </ipxact:parameter>
   </ipxact:parameters>
 

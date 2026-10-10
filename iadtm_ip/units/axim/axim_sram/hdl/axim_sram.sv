@@ -1,7 +1,8 @@
 // Company:    It's All Digital To Me
 // Module:     axim_sram
-// NOTE: Original design was authored in VHDL (library IEEE). Body replaced with
-//       SystemVerilog stub. See endmodule comment for details.
+// NOTE: Original design was authored in VHDL (library IEEE). Body replaced with a
+//       registered SystemVerilog SRAM controller (see state machine below). Despite
+//       the historical unit name, this is a strobe/go_i interface, not AXI.
 `default_nettype none
 
 module axim_sram
@@ -12,6 +13,7 @@ module axim_sram
     // Clock and Reset(s)                           //
     //----------------------------------------------//------------------------
     output wire                  clk_o,             //
+    input  wire                  rst_n_i,           // Active-low async reset (new; was absent from the original stub)
     //----------------------------------------------//-------------------------------
     //
     //----------------------------------------------//-------------------------------
@@ -24,7 +26,7 @@ module axim_sram
     output wire                  lower_byte_en_o,   //
     output wire                  upper_byte_en_o,   //
     inout  wire [DATA_WIDTH-1:0] data_io,           //
-    input  wire                  wait_i,            //
+    input  wire                  wait_i,            // Externally asserted to hold the access open an extra cycle
     //----------------------------------------------//----------------------------------
     //
     //----------------------------------------------//---------------------------------------
@@ -33,28 +35,64 @@ module axim_sram
     input  wire                  we_i,                //
     input  wire [DATA_WIDTH-1:0] data_i,              //
     output wire [DATA_WIDTH-1:0] data_o,             //
-    input  wire                  go_i                // When ready to use, set to 1 for one cycle (max 90 ns) then bring down.  
-    //                                              // when go_i is high it will read or write otherwise it will be idle.
+    input  wire                  go_i,               // Pulse for one cycle to start a transaction; ignored while busy.
+    output wire                  done_o              // New; pulses for one cycle when data_o/write is valid.
 );
 
+    // Registered controller: on go_i (only accepted from IDLE), latch the request and
+    // drive chip/address/enables for the access; wait_i can hold the access open for
+    // extra cycles (emulating slow external SRAM / wait-state insertion). done_o pulses
+    // on the final access cycle (wait_i low), the same cycle data_o is valid for a read.
+    typedef enum logic [1:0] { S_IDLE, S_ACCESS } state_t;
+    state_t r_state;
 
-// NOTE: Original design body was written in VHDL and has been replaced with a
-//       SystemVerilog stub. The VHDL described a state-machine-based SRAM controller
-//       (read/write every ~100 ns with go_i strobe). A full SV re-implementation is a
-//       future TODO.
+    logic [ADDR_WIDTH-1:0] r_addr;
+    logic                  r_we;
+    logic [DATA_WIDTH-1:0] r_wdata;
+    logic [DATA_WIDTH-1:0] r_rdata;
 
-    // Pass-through stub — drives safe defaults until the state machine is implemented.
+    wire w_accessing = (r_state == S_ACCESS);
+    wire w_last_cycle = w_accessing & ~wait_i;
+
+    always_ff @(posedge clk_i or negedge rst_n_i) begin
+        if (!rst_n_i) begin
+            r_state <= S_IDLE;
+            r_addr  <= '0;
+            r_we    <= 1'b0;
+            r_wdata <= '0;
+            r_rdata <= '0;
+        end else begin
+            unique case (r_state)
+                S_IDLE: begin
+                    if (go_i) begin
+                        r_addr  <= addr_i;
+                        r_we    <= we_i;
+                        r_wdata <= data_i;
+                        r_state <= S_ACCESS;
+                    end
+                end
+                S_ACCESS: begin
+                    if (!r_we) r_rdata <= data_io;   // keep sampling; last sample (w_last_cycle) is the valid one
+                    if (w_last_cycle) r_state <= S_IDLE;
+                end
+                default: r_state <= S_IDLE;
+            endcase
+        end
+    end
+
     assign clk_o             = clk_i;
-    assign addr_o            = addr_i;
-    assign addr_valid_o      = go_i;
+    assign addr_o            = r_addr;
+    assign addr_valid_o      = w_accessing;
     assign cntl_reg_enable_o = 1'b0;
-    assign chip_enable_o     = go_i;
-    assign output_enable_o   = go_i & ~we_i;
-    assign write_en_o        = go_i &  we_i;
-    assign lower_byte_en_o   = go_i;
-    assign upper_byte_en_o   = go_i;
-    assign data_o            = we_i ? {DATA_WIDTH{1'b0}} : data_io;
-    assign data_io           = we_i ? data_i : {DATA_WIDTH{1'bz}};
+    assign chip_enable_o     = w_accessing;
+    assign output_enable_o   = w_accessing & ~r_we;
+    assign write_en_o        = w_accessing &  r_we;
+    assign lower_byte_en_o   = w_accessing;
+    assign upper_byte_en_o   = w_accessing;
+    assign data_o             = r_rdata;
+    assign data_io            = (w_accessing & r_we) ? r_wdata : {DATA_WIDTH{1'bz}};
+    assign done_o             = w_last_cycle;
 
 endmodule : axim_sram
 `default_nettype wire
+

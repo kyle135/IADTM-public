@@ -73,7 +73,7 @@ module mot_68000_exception_tb;
     assign berr_n = (as_n || (adr != POISON_ADR[23:1])) ? 1'b1 : 1'b0;
     assign dat = (!as_n && rd_wr_n) ? mem[adr[15:1]] : 16'hzzzz;
 
-    mot_68000 dut (
+    mot_68000 #(.READ_AHEAD (0)) dut (        // Writes each instruction just ahead of the fetch
         .i_clk        ( clk        ),
         .i_rst_n      ( rst_n      ),
         .o_as_n       ( as_n       ),

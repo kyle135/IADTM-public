@@ -3,103 +3,321 @@
 // Engineer:    Kyle D. Gilsdorf (Kyle.Gilsdorf@asu.edu)
 // File:        avalon_memory_mapped_traffic_generator_tb.sv
 // Module:      avalon_memory_mapped_traffic_generator_tb
-// Description: Directed testbench for avalon_memory_mapped_traffic_generator.
+// Description: Self-checking testbench for avalon_memory_mapped_traffic_generator and its
+//              performance_counter.
 //
-// NOTE: The DUT includes rtl_common.vh which defines
-//       traffic_generator_transaction_type_t.  That enum is internal to the
-//       DUT state machine; the testbench only drives/monitors the port-level
-//       signals, so the header is not needed here.
+// Part 1 - performance_counter (`pc_env`, five clock/epoch configurations run in
+//   parallel: 100 MHz/100 MHz with the default 10000-cycle epoch, 500 MHz signal clock,
+//   40 MHz signal clock slower than the timer, odd EPOCH_LIMIT = 7, minimum EPOCH_LIMIT = 2):
+//   P1: Counters are zero in reset and until the first epoch completes.
+//   P2: signal_count equals the events seen, every clock (scoreboard); wraps modulo 2**32.
+//   P3: signal_average equals the events counted between epoch boundaries, every clock
+//       (scoreboard fed by the counter's epoch tick).
+//   P4: Epoch timing: first boundary after reset and every following one at
+//       EPOCH_LIMIT timer clocks, within one signal clock of CDC jitter.
+//   P5: Rates: one event per clock and one per four clocks give the expected average;
+//       a quiet epoch gives zero.
+//   P6: Reset mid-run clears both outputs at once and restarts the epoch timer.
 //
-// Test Plan:
-//   T1: Reset – no read/write asserted while cfg_enable=0.
-//   T2: Read-only transactions – cfg_transaction selects reads; verify
-//       avalon_mm_read pulses, avalon_mm_write stays low.
-//   T3: Write-only transactions – cfg_transaction selects writes; verify
-//       avalon_mm_write pulses, avalon_mm_read stays low.
-//   T4: Burst count – cfg_burst_count controls avalon_mm_burstcount.
-//   T5: Disable – de-assert cfg_enable and confirm no new transactions.
-//   T6: Statistics – after several reads/writes avalon_sts_reads_count
-//       and avalon_sts_writes_count are non-zero.
+// Part 2 - traffic generator with epochLimit = 500 at a 250 MHz Avalon clock:
+//   T1: Reset: outputs idle and known, statistics zero.
+//   T2: Every cfg_transaction value 0..7: 0 idle; 1 reads only; 2 writes only;
+//       3 and 4 alternate write, read, write, read ...; 5..7 reserved, no traffic.
+//   T2b: cfg_transaction changed while enabled: the running burst completes, then the
+//       new mode (read, write, idle) takes over.
+//   T3: Write burst shape for burst counts 2, 4, 8, 16: burstcount, byteenable, address
+//       and data of each beat; burst restarts at beat 0.
+//   T4: Write burst shape with 50% waitrequest, and signals held while waitrequest is high.
+//   T5: Read command shape (address, burstcount, byteenable, never together with a write).
+//   T6: Statistics: counts equal accepted commands every clock; averages equal events per
+//       epoch; a write-only epoch gives a zero read average; idle freezes the counts and
+//       clears the averages.
+//   T7: Disable returns the generator to idle.
+//   T8: Reset mid-traffic clears the statistics and traffic resumes.
+//   Observed behavior outside the supported configurations (cfg_burst_count 0 and 1) is
+//   printed as [INFO] and not checked.
 //---------------------------------------------------------------------------------------
 `default_nettype none
 `timescale 1ns/1ps
 
+//---------------------------------------------------------------------------------------
+// performance_counter environment
+//---------------------------------------------------------------------------------------
+module pc_env
+#(  parameter integer ID          = 0,
+    parameter integer EPOCH_LIMIT = 10000,
+    parameter real    SIG_NS      = 10.0,
+    parameter real    TMR_NS      = 10.0,
+    parameter integer EPOCHS      = 3         // epochs per phase
+)  (
+    output reg     done,
+    output integer pass_count,
+    output integer fail_count
+);
+
+    reg  sig_clk = 1'b0;
+    reg  tmr_clk = 1'b0;
+    reg  rst     = 1'b1;
+    reg  ev      = 1'b0;
+    wire [31:0] cnt;
+    wire [31:0] avg;
+
+    always #(SIG_NS / 2.0) sig_clk = ~sig_clk;
+    always #(TMR_NS / 2.0) tmr_clk = ~tmr_clk;
+
+    performance_counter #(.EPOCH_LIMIT(EPOCH_LIMIT)) u_dut
+    (   .signal_clk    ( sig_clk ),
+        .signal_rst    ( rst     ),
+        .signal_event  ( ev      ),
+        .signal_count  ( cnt     ),
+        .signal_average( avg     ),
+        .timer_clk     ( tmr_clk ));
+
+    task automatic check(input string lbl, input bit cond);
+        if (cond) begin
+            pass_count = pass_count + 1;
+        end else begin
+            fail_count = fail_count + 1;
+            $display("[FAIL] pc%0d: %s @%t", ID, lbl, $realtime);
+        end
+    endtask
+
+    //-----------------------------------------------------------------------------------
+    // Event source
+    //-----------------------------------------------------------------------------------
+    integer ev_mode = 0;       // 0 off, 1 every clock, 2 every 4th clock, 3 random, 4 N pulses
+    integer ev_pct  = 30;
+    integer ev_left = 0;
+    integer ph4     = 0;
+
+    always @(posedge sig_clk) begin : SOURCE
+        ph4 = ph4 + 1;
+        case (ev_mode)
+            1:       ev <= 1'b1;
+            2:       ev <= ((ph4 % 4) == 0);
+            3:       ev <= ($urandom_range(0, 99) < ev_pct);
+            4:       begin
+                         if (ev_left > 0) begin ev <= 1'b1; ev_left = ev_left - 1; end
+                         else             ev <= 1'b0;
+                     end
+            default: ev <= 1'b0;
+        endcase
+    end
+
+    //-----------------------------------------------------------------------------------
+    // Scoreboard: exact count and per-epoch average, epoch timing
+    //-----------------------------------------------------------------------------------
+    reg  [31:0] exp_cnt = 32'd0;
+    reg  [31:0] exp_avg = 32'd0;
+    reg  [31:0] ep_ev   = 32'd0;
+    integer     ticks, bad_cnt, bad_avg, bad_gap, bad_first;
+    bit         have_tick;
+    realtime    t_rel, last_tick_t, dt;
+
+    always @(posedge sig_clk) begin : SCOREBOARD
+        if (rst) begin
+            exp_cnt   = 32'd0;
+            exp_avg   = 32'd0;
+            ep_ev     = 32'd0;
+            have_tick = 1'b0;
+        end else begin
+            if (cnt !== exp_cnt) begin
+                bad_cnt = bad_cnt + 1;
+                if (bad_cnt < 4) $display("[FAIL] pc%0d: count %0d expected %0d @%t", ID, cnt, exp_cnt, $realtime);
+            end
+            if (avg !== exp_avg) begin
+                bad_avg = bad_avg + 1;
+                if (bad_avg < 4) $display("[FAIL] pc%0d: average %0d expected %0d @%t", ID, avg, exp_avg, $realtime);
+            end
+            exp_cnt = exp_cnt + {31'd0, ev};
+            if (u_dut.w_epoch_tick === 1'b1) begin
+                exp_avg = ep_ev + {31'd0, ev};
+                ep_ev   = 32'd0;
+                ticks   = ticks + 1;
+                if (have_tick) begin
+                    dt = $realtime - last_tick_t;
+                    if (dt > EPOCH_LIMIT * TMR_NS + SIG_NS + 0.01 || dt < EPOCH_LIMIT * TMR_NS - SIG_NS - 0.01) begin
+                        bad_gap = bad_gap + 1;
+                        if (bad_gap < 4) $display("[FAIL] pc%0d: epoch gap %f ns expected %f ns @%t", ID, dt, EPOCH_LIMIT * TMR_NS, $realtime);
+                    end
+                end else begin
+                    dt = $realtime - t_rel;
+                    if (dt < EPOCH_LIMIT * TMR_NS || dt > (EPOCH_LIMIT + 4) * TMR_NS + 4.0 * SIG_NS) begin
+                        bad_first = bad_first + 1;
+                        $display("[FAIL] pc%0d: first epoch %f ns after reset, expected about %f ns @%t", ID, dt, EPOCH_LIMIT * TMR_NS, $realtime);
+                    end
+                end
+                last_tick_t = $realtime;
+                have_tick   = 1'b1;
+            end else begin
+                ep_ev = ep_ev + {31'd0, ev};
+            end
+        end
+    end
+
+    //-----------------------------------------------------------------------------------
+    // Test sequence
+    //-----------------------------------------------------------------------------------
+    realtime epoch_ns;
+    real     epoch_sig;
+    integer  t0, g;
+
+    task automatic after_tick();            // wait for an epoch boundary, plus two clocks
+        begin
+            t0 = ticks;
+            g  = 0;
+            while (ticks == t0 && g < 3 * (EPOCH_LIMIT * 2 + 100)) begin @(posedge sig_clk); g = g + 1; end
+            check("epoch boundary arrives", ticks != t0);
+            repeat (2) @(posedge sig_clk);
+        end
+    endtask
+
+    task automatic release_reset();
+        begin
+            @(negedge sig_clk);
+            rst   = 1'b0;
+            t_rel = $realtime;
+        end
+    endtask
+
+    initial begin : SUITE
+        done = 1'b0;
+        pass_count = 0;
+        fail_count = 0;
+        ticks = 0; bad_cnt = 0; bad_avg = 0; bad_gap = 0; bad_first = 0;
+        have_tick = 1'b0;
+        epoch_ns  = EPOCH_LIMIT * TMR_NS;
+        epoch_sig = epoch_ns / SIG_NS;
+
+        //-- P1: reset ---------------------------------------------------------------
+        #(5 * SIG_NS);
+        check("count is zero in reset",   cnt === 32'd0);
+        check("average is zero in reset", avg === 32'd0);
+        release_reset();
+        #(2.5 * epoch_ns + 4 * TMR_NS + 4 * SIG_NS);
+        check("count stays zero without events",   cnt === 32'd0);
+        check("average stays zero without events", avg === 32'd0);
+        check("epochs run after reset", ticks >= 2);
+
+        //-- P5: rates -----------------------------------------------------------------
+        ev_mode = 1;
+        after_tick(); after_tick(); after_tick();
+        check("one event per clock: average = clocks per epoch",
+              (avg + 2.0 >= epoch_sig) && (avg <= epoch_sig + 2.0));
+        ev_mode = 2;
+        after_tick(); after_tick(); after_tick();
+        check("one event per 4 clocks: average = a quarter of the clocks per epoch",
+              (avg + 2.0 >= epoch_sig / 4.0) && (avg <= epoch_sig / 4.0 + 2.0));
+        ev_mode = 0;
+        after_tick(); after_tick(); after_tick();
+        check("quiet epoch: average is zero", avg === 32'd0);
+        check("count keeps its value when events stop", cnt === exp_cnt);
+
+        //-- P2/P3: random events -------------------------------------------------------
+        ev_mode = 3; ev_pct = 30;
+        #(EPOCHS * epoch_ns);
+        ev_pct = 90;
+        #(EPOCHS * epoch_ns);
+        ev_pct = 3;
+        #(EPOCHS * epoch_ns);
+        ev_mode = 0;
+        after_tick(); after_tick();
+
+        //-- P6: reset mid-run --------------------------------------------------------
+        ev_mode = 3; ev_pct = 50;
+        #(1.3 * epoch_ns);
+        rst = 1'b1;
+        #1;
+        check("count cleared by reset",   cnt === 32'd0);
+        check("average cleared by reset", avg === 32'd0);
+        #(3 * SIG_NS);
+        release_reset();
+        t0 = ticks;
+        #(2.5 * epoch_ns + 4 * TMR_NS + 4 * SIG_NS);
+        check("epoch timer restarted after reset", ticks >= t0 + 2);
+
+        //-- Wrap ---------------------------------------------------------------------
+        ev_mode = 0;
+        #(4 * SIG_NS);
+        @(negedge sig_clk);
+        force u_dut.r_count = 32'hFFFF_FFF0;
+        #0.01;
+        release u_dut.r_count;
+        exp_cnt = 32'hFFFF_FFF0;
+        ev_left = 40;
+        ev_mode = 4;
+        #(60 * SIG_NS);
+        ev_mode = 0;
+        #(4 * SIG_NS);
+        check("count wraps modulo 2**32", cnt === 32'h0000_0018);
+
+        //-- Totals -------------------------------------------------------------------
+        check("signal_count matched the events every clock",       bad_cnt == 0);
+        check("signal_average matched the epoch totals every clock", bad_avg == 0);
+        check("epoch period within one signal clock",              bad_gap == 0);
+        check("first epoch after reset on time",                   bad_first == 0);
+        $display("pc%0d (EPOCH_LIMIT=%0d, signal %0.1f ns, timer %0.1f ns): %0d epochs, %0d PASS, %0d FAIL",
+                 ID, EPOCH_LIMIT, SIG_NS, TMR_NS, ticks, pass_count, fail_count);
+        done = 1'b1;
+    end
+
+endmodule : pc_env
+
+
+//---------------------------------------------------------------------------------------
+// Traffic generator test bench
+//---------------------------------------------------------------------------------------
 module avalon_memory_mapped_traffic_generator_tb;
 
-    //-----------------------------------------------------------------------------------
-    // Parameters matching DUT defaults
-    //-----------------------------------------------------------------------------------
-    localparam int DW             = 512;
-    localparam int AW             = 32;
-    localparam int MAX_BURST      = 128;
-    localparam int BURST_CNT_BITS = $clog2(MAX_BURST);
+    localparam integer DW        = 512;
+    localparam integer AW        = 32;
+    localparam integer MAX_BURST = 128;
+    localparam integer BCW       = $clog2(MAX_BURST);
+    localparam integer EPOCH     = 500;           // epochLimit override (timer clocks)
+    localparam real    AV_NS     = 4.0;           // Avalon clock period
+    localparam real    TM_NS     = 10.0;          // timer clock period
+    localparam real    EPOCH_AV  = EPOCH * TM_NS / AV_NS;   // Avalon clocks per epoch
 
-    // cfg_transaction encodings (from DUT state machine)
-    localparam bit [2:0] TXN_READ  = 3'd1;
-    localparam bit [2:0] TXN_WRITE = 3'd2;
-    localparam bit [2:0] TXN_BOTH  = 3'd3;
-
-    //-----------------------------------------------------------------------------------
-    // DUT I/O
-    //-----------------------------------------------------------------------------------
-    // Clocks
-    bit   clk_10ns      = 1'b0;   // statistics clock  (100 MHz)
-    bit   avalon_clk    = 1'b0;   // core clock        (100 MHz)
-
-    // Configuration
-    bit         cfg_enable      = 1'b0;
-    bit [2:0]   cfg_transaction = TXN_READ;
-    bit [7:0]   cfg_burst_count = 8'd1;
-
-    // Avalon MM slave model signals (driven by testbench to simulate slave)
-    bit                    avalon_rst          = 1'b1;
-    bit                    avalon_mm_waitrequest   = 1'b0;
-    bit [DW-1:0]           avalon_mm_readdata      = '0;
-    bit                    avalon_mm_readdatavalid = 1'b0;
-
-    // DUT outputs
-    wire [BURST_CNT_BITS-1:0] avalon_mm_burstcount;
-    wire [DW-1:0]             avalon_mm_writedata;
-    wire [AW-1:0]             avalon_mm_address;
-    wire                      avalon_mm_write;
-    wire                      avalon_mm_read;
-    wire [(DW/8)-1:0]         avalon_mm_byteenable;
-    wire                      avalon_mm_debugaccess;
-    wire [31:0]               avalon_sts_reads_count;
-    wire [31:0]               avalon_sts_reads_average;
-    wire [31:0]               avalon_sts_writes_count;
-    wire [31:0]               avalon_sts_writes_average;
+    localparam [2:0] TXN_IDLE       = 3'd0;
+    localparam [2:0] TXN_READ       = 3'd1;
+    localparam [2:0] TXN_WRITE      = 3'd2;
+    localparam [2:0] TXN_WRITE_READ = 3'd3;
+    localparam [2:0] TXN_MEMORY     = 3'd4;
 
     //-----------------------------------------------------------------------------------
-    // Scorecard
+    // DUT
     //-----------------------------------------------------------------------------------
-    int pass_count = 0;
-    int fail_count = 0;
+    reg                    clk_10ns   = 1'b0;
+    reg                    avalon_clk = 1'b0;
+    reg                    cfg_enable = 1'b0;
+    reg  [2:0]             cfg_transaction = 3'd0;
+    reg  [7:0]             cfg_burst_count = 8'd4;
+    reg                    avalon_rst = 1'b1;
+    reg                    avalon_mm_waitrequest   = 1'b0;
+    reg  [DW-1:0]          avalon_mm_readdata      = '0;
+    reg                    avalon_mm_readdatavalid = 1'b0;
+    wire [BCW-1:0]         avalon_mm_burstcount;
+    wire [DW-1:0]          avalon_mm_writedata;
+    wire [AW-1:0]          avalon_mm_address;
+    wire                   avalon_mm_write;
+    wire                   avalon_mm_read;
+    wire [(DW/8)-1:0]      avalon_mm_byteenable;
+    wire                   avalon_mm_debugaccess;
+    wire [31:0]            avalon_sts_reads_count;
+    wire [31:0]            avalon_sts_reads_average;
+    wire [31:0]            avalon_sts_writes_count;
+    wire [31:0]            avalon_sts_writes_average;
 
-    //-----------------------------------------------------------------------------------
-    // Clocks – 10 ns (100 MHz)
-    //-----------------------------------------------------------------------------------
-    initial forever #5ns clk_10ns   = ~clk_10ns;
-    initial forever #5ns avalon_clk = ~avalon_clk;
+    always #(TM_NS / 2.0) clk_10ns   = ~clk_10ns;
+    always #(AV_NS / 2.0) avalon_clk = ~avalon_clk;
 
-    //-----------------------------------------------------------------------------------
-    // Timeout guard
-    //-----------------------------------------------------------------------------------
-    initial begin : TIMEOUT
-        #50us;
-        $display("[TIMEOUT] Test timed out at %t", $realtime);
-        $finish;
-    end : TIMEOUT
-
-    //-----------------------------------------------------------------------------------
-    // DUT instance
-    //-----------------------------------------------------------------------------------
     avalon_memory_mapped_traffic_generator
     #(  .dataWidth     ( DW        ),
         .addressWidth  ( AW        ),
-        .maxBurstCount ( MAX_BURST ))
+        .maxBurstCount ( MAX_BURST ),
+        .epochLimit    ( EPOCH     ))
     u_dut
-    (   .clock_10ns                ( clk_10ns               ),
+    (   .clock_10ns                ( clk_10ns                ),
         .cfg_enable                ( cfg_enable              ),
         .cfg_transaction           ( cfg_transaction         ),
         .cfg_burst_count           ( cfg_burst_count         ),
@@ -121,130 +339,506 @@ module avalon_memory_mapped_traffic_generator_tb;
         .avalon_sts_writes_average ( avalon_sts_writes_average));
 
     //-----------------------------------------------------------------------------------
-    // Simple slave model: accept reads immediately with incremental data
+    // Scorecard
     //-----------------------------------------------------------------------------------
-    always_ff @(posedge avalon_clk) begin
+    integer pass_count = 0;
+    integer fail_count = 0;
+    string  cur_tag    = "init";
+    bit     stim_done  = 1'b0;
+
+    task automatic check(input string lbl, input bit cond);
+        if (cond) begin
+            pass_count = pass_count + 1;
+        end else begin
+            fail_count = fail_count + 1;
+            $display("[FAIL] %s: %s @%t", cur_tag, lbl, $realtime);
+        end
+    endtask
+
+    //-----------------------------------------------------------------------------------
+    // Avalon slave: waitrequest pattern, one readdatavalid per accepted read command
+    //-----------------------------------------------------------------------------------
+    integer wait_pct = 0;
+
+    always @(posedge avalon_clk) begin : SLAVE
+        avalon_mm_waitrequest   <= ($urandom_range(0, 99) < wait_pct);
         avalon_mm_readdatavalid <= avalon_mm_read & ~avalon_mm_waitrequest;
         if (avalon_mm_read & ~avalon_mm_waitrequest)
-            avalon_mm_readdata  <= DW'($urandom());
+            avalon_mm_readdata  <= {16{$urandom}};
     end
 
     //-----------------------------------------------------------------------------------
-    // Tasks
+    // Monitors and statistics scoreboard
     //-----------------------------------------------------------------------------------
-    task automatic check_bit(input string lbl, input bit got, input bit exp);
-        if (got !== exp) begin
-            $display("[FAIL] %s : got=%0b exp=%0b @%t", lbl, got, exp, $realtime);
-            fail_count++;
+    integer     rd_ev = 0;               // accepted read commands
+    integer     wr_ev = 0;               // accepted write beats
+    integer     viol_rw = 0;             // read and write together
+    integer     viol_hold = 0;           // write signals changed while waitrequest was high
+    integer     bad_rdcnt = 0, bad_wrcnt = 0, bad_rdavg = 0, bad_wravg = 0;
+    integer     rd_ticks = 0, wr_ticks = 0;
+    reg  [31:0] rd_ep = 32'd0, wr_ep = 32'd0, exp_rdavg = 32'd0, exp_wravg = 32'd0;
+    reg  [31:0] rd_total = 32'd0, wr_total = 32'd0;
+    reg                  p_write = 1'b0, p_wait = 1'b0;
+    reg                  p_read  = 1'b0;
+    reg  [AW-1:0]        p_raddr = '0;
+    integer              viol_rhold = 0;      // read signals changed while waitrequest was high (info only)
+    reg  [AW-1:0]        p_addr  = '0;
+    reg  [DW-1:0]        p_data  = '0;
+    reg  [BCW-1:0]       p_bc    = '0;
+    reg  [(DW/8)-1:0]    p_be    = '0;
+    bit                  hold_en = 1'b0;
+
+    always @(posedge avalon_clk or posedge avalon_rst) begin : STATS_SB
+        if (avalon_rst) begin
+            rd_total = 32'd0; wr_total = 32'd0;
+            rd_ep = 32'd0; wr_ep = 32'd0; exp_rdavg = 32'd0; exp_wravg = 32'd0;
+            p_write = 1'b0; p_wait = 1'b0;
         end else begin
-            $display("[PASS] %s @%t", lbl, $realtime);
-            pass_count++;
+            // Compare first: the DUT outputs reflect events up to the previous clock
+            if (avalon_sts_reads_count    !== rd_total)   bad_rdcnt = bad_rdcnt + 1;
+            if (avalon_sts_writes_count   !== wr_total)   bad_wrcnt = bad_wrcnt + 1;
+            if (avalon_sts_reads_average  !== exp_rdavg)  bad_rdavg = bad_rdavg + 1;
+            if (avalon_sts_writes_average !== exp_wravg)  bad_wravg = bad_wravg + 1;
+            if (avalon_mm_read === 1'b1 && avalon_mm_write === 1'b1) viol_rw = viol_rw + 1;
+            // Write signals must hold while waitrequest is high
+            if (hold_en && p_write && p_wait) begin
+                if (avalon_mm_write !== 1'b1 || avalon_mm_address !== p_addr || avalon_mm_writedata !== p_data ||
+                    avalon_mm_burstcount !== p_bc || avalon_mm_byteenable !== p_be)
+                    viol_hold = viol_hold + 1;
+            end
+            // Read signals while waitrequest is high (observed only, see the README)
+            if (p_read && p_wait) begin
+                if (avalon_mm_read !== 1'b1 || avalon_mm_address !== p_raddr) viol_rhold = viol_rhold + 1;
+            end
+            p_read  = avalon_mm_read;
+            p_raddr = avalon_mm_address;
+            p_write = avalon_mm_write;
+            p_wait  = avalon_mm_waitrequest;
+            p_addr  = avalon_mm_address;
+            p_data  = avalon_mm_writedata;
+            p_bc    = avalon_mm_burstcount;
+            p_be    = avalon_mm_byteenable;
+            // Events as the DUT defines them: command or beat accepted
+            if (avalon_mm_read === 1'b1 && !avalon_mm_waitrequest) begin
+                rd_ev    = rd_ev + 1;
+                rd_total = rd_total + 32'd1;
+            end
+            if (avalon_mm_write === 1'b1 && !avalon_mm_waitrequest) begin
+                wr_ev    = wr_ev + 1;
+                wr_total = wr_total + 32'd1;
+            end
+            // Epoch averages, boundaries taken from the counters
+            if (u_dut.performance_counter_reads.w_epoch_tick === 1'b1) begin
+                exp_rdavg = rd_ep + ((avalon_mm_read  === 1'b1 && !avalon_mm_waitrequest) ? 32'd1 : 32'd0);
+                rd_ep     = 32'd0;
+                rd_ticks  = rd_ticks + 1;
+            end else if (avalon_mm_read === 1'b1 && !avalon_mm_waitrequest) begin
+                rd_ep = rd_ep + 32'd1;
+            end
+            if (u_dut.performance_counter_writes.w_epoch_tick === 1'b1) begin
+                exp_wravg = wr_ep + ((avalon_mm_write === 1'b1 && !avalon_mm_waitrequest) ? 32'd1 : 32'd0);
+                wr_ep     = 32'd0;
+                wr_ticks  = wr_ticks + 1;
+            end else if (avalon_mm_write === 1'b1 && !avalon_mm_waitrequest) begin
+                wr_ep = wr_ep + 32'd1;
+            end
+        end
+    end
+
+    // Transaction phases: a read or write run, separated by idle clocks or a change of type
+    reg  [1:0]  rec_seq [0:31];
+    integer     rec_n    = 0;
+    reg  [1:0]  rec_prev = 2'd0;
+    bit         rec_en   = 1'b0;
+
+    always @(posedge avalon_clk) begin : PHASE
+        reg [1:0] cur;
+        cur = (avalon_mm_write === 1'b1) ? 2'd2 : ((avalon_mm_read === 1'b1) ? 2'd1 : 2'd0);
+        if (rec_en && cur != 2'd0 && cur != rec_prev) begin
+            if (rec_n < 32) rec_seq[rec_n] = cur;
+            rec_n = rec_n + 1;
+        end
+        rec_prev = cur;
+    end
+
+    // Accepted write beats and read commands
+    reg  [AW-1:0]   wb_addr [0:255];
+    reg  [6:0]      wb_data [0:255];
+    reg  [BCW-1:0]  wb_bc   [0:255];
+    integer         wb_n    = 0;
+    integer         wb_bad_be = 0;
+    bit             wb_en   = 1'b0;
+    integer         rb_n    = 0;
+    integer         rb_bad  = 0;
+    bit             rb_en   = 1'b0;
+
+    always @(posedge avalon_clk) begin : BEATS
+        if (wb_en && avalon_mm_write === 1'b1 && !avalon_mm_waitrequest) begin
+            if (wb_n < 256) begin
+                wb_addr[wb_n] = avalon_mm_address;
+                wb_data[wb_n] = avalon_mm_writedata[6:0];
+                wb_bc[wb_n]   = avalon_mm_burstcount;
+            end
+            if (avalon_mm_byteenable !== {(DW/8){1'b1}}) wb_bad_be = wb_bad_be + 1;
+            wb_n = wb_n + 1;
+        end
+        if (rb_en && avalon_mm_read === 1'b1 && !avalon_mm_waitrequest) begin
+            if (avalon_mm_address !== '0 || avalon_mm_burstcount !== BCW'(cfg_burst_count) ||
+                avalon_mm_byteenable !== {(DW/8){1'b1}} || avalon_mm_write !== 1'b0)
+                rb_bad = rb_bad + 1;
+            rb_n = rb_n + 1;
+        end
+    end
+
+    //-----------------------------------------------------------------------------------
+    // Stimulus helpers (configuration changes on a clock edge through NBAs)
+    //-----------------------------------------------------------------------------------
+    task automatic gen_start(input [2:0] v, input [7:0] bc);
+        begin
+            @(posedge avalon_clk);
+            cfg_transaction <= v;
+            cfg_burst_count <= bc;
+            cfg_enable      <= 1'b1;
         end
     endtask
 
-    task automatic check_nonzero(input string lbl, input [31:0] val);
-        if (val == '0) begin
-            $display("[FAIL] %s : expected non-zero, got 0 @%t", lbl, $realtime);
-            fail_count++;
-        end else begin
-            $display("[PASS] %s = %0d @%t", lbl, val, $realtime);
-            pass_count++;
+    task automatic gen_stop();
+        integer q, g;
+        begin
+            @(posedge avalon_clk);
+            cfg_enable <= 1'b0;
+            q = 0;
+            g = 0;
+            while (q < 8 && g < 3000) begin
+                @(posedge avalon_clk);
+                if (avalon_mm_read === 1'b1 || avalon_mm_write === 1'b1) q = 0;
+                else                                                      q = q + 1;
+                g = g + 1;
+            end
+            check("generator idle after disable", q >= 8);
         end
     endtask
 
-    task automatic wait_cycles(input int n);
-        repeat(n) @(posedge avalon_clk);
+    task automatic idle_outputs_ok(input string lbl);
+        begin
+            check($sformatf("%s: read low", lbl),        avalon_mm_read  === 1'b0);
+            check($sformatf("%s: write low", lbl),       avalon_mm_write === 1'b0);
+            check($sformatf("%s: address zero", lbl),    avalon_mm_address === '0);
+            check($sformatf("%s: burstcount zero", lbl), avalon_mm_burstcount === '0);
+            check($sformatf("%s: byteenable zero", lbl), avalon_mm_byteenable === '0);
+            check($sformatf("%s: writedata zero", lbl),  avalon_mm_writedata === '0);
+        end
+    endtask
+
+    task automatic wait_epochs(input integer n);
+        begin
+            repeat (n) begin
+                @(posedge avalon_clk);
+                repeat (EPOCH_AV) @(posedge avalon_clk);
+            end
+        end
+    endtask
+
+    // Wait for the next write-statistics epoch boundary, plus two clocks
+    task automatic after_wr_tick();
+        integer t0, g;
+        begin
+            t0 = wr_ticks;
+            g  = 0;
+            while (wr_ticks == t0 && g < 4000) begin @(posedge avalon_clk); g = g + 1; end
+            check("epoch boundary arrives", wr_ticks != t0);
+            repeat (3) @(posedge avalon_clk);
+        end
+    endtask
+
+    task automatic encoding_test(input [2:0] v);
+        integer d_rd, d_wr, rd0, wr0, i;
+        bit     alt_ok, same_w, same_r;
+        begin
+            cur_tag = $sformatf("T2 cfg_transaction=%0d", v);
+            rec_n = 0; rec_prev = 2'd0; rec_en = 1'b1;
+            rd0 = rd_ev; wr0 = wr_ev;
+            gen_start(v, 8'd4);
+            repeat (400) @(posedge avalon_clk);
+            rec_en = 1'b0;
+            d_rd = rd_ev - rd0;
+            d_wr = wr_ev - wr0;
+            alt_ok = (rec_n >= 4);
+            same_w = (rec_n >= 3);
+            same_r = (rec_n >= 3);
+            for (i = 0; i < 32 && i < rec_n; i = i + 1) begin
+                if (rec_seq[i] != ((i % 2 == 0) ? 2'd2 : 2'd1)) alt_ok = 1'b0;
+                if (rec_seq[i] != 2'd2) same_w = 1'b0;
+                if (rec_seq[i] != 2'd1) same_r = 1'b0;
+            end
+            case (v)
+                TXN_READ: begin
+                    check("reads issued", d_rd > 0);
+                    check("no writes", d_wr == 0);
+                    check("only read bursts", same_r);
+                end
+                TXN_WRITE: begin
+                    check("writes issued", d_wr > 0);
+                    check("no reads", d_rd == 0);
+                    check("only write bursts", same_w);
+                end
+                TXN_WRITE_READ, TXN_MEMORY: begin
+                    check("writes and reads issued", d_wr > 0 && d_rd > 0);
+                    check("alternates write, read, write, read", alt_ok);
+                end
+                default: begin
+                    check("no reads", d_rd == 0);
+                    check("no writes", d_wr == 0);
+                    check("no transaction phases", rec_n == 0);
+                end
+            endcase
+            gen_stop();
+        end
+    endtask
+
+    task automatic write_shape_test(input [7:0] bc, input integer pct);
+        integer k, bad_addr, bad_data, bad_bc;
+        begin
+            cur_tag = $sformatf("T%0d write burst bc=%0d wait=%0d%%", (pct == 0) ? 3 : 4, bc, pct);
+            wait_pct = pct;
+            wb_n = 0; wb_bad_be = 0; wb_en = 1'b1;
+            gen_start(TXN_WRITE, bc);
+            repeat (bc * 12 * ((pct == 0) ? 1 : 3)) @(posedge avalon_clk);
+            wb_en = 1'b0;
+            bad_addr = 0; bad_data = 0; bad_bc = 0;
+            for (k = 0; k < wb_n && k < 256; k = k + 1) begin
+                if (wb_addr[k] !== (k % bc)) bad_addr = bad_addr + 1;
+                if (wb_data[k] !== (k % bc)) bad_data = bad_data + 1;
+                if (wb_bc[k]   !== bc)       bad_bc   = bad_bc + 1;
+            end
+            check("several bursts issued", wb_n >= 2 * bc);
+            check("beat addresses restart at 0 in every burst", bad_addr == 0);
+            check("beat data carries the beat index", bad_data == 0);
+            check("burstcount equals cfg_burst_count", bad_bc == 0);
+            check("byteenable all ones", wb_bad_be == 0);
+            gen_stop();
+            wait_pct = 0;
+        end
     endtask
 
     //-----------------------------------------------------------------------------------
     // Stimulus
     //-----------------------------------------------------------------------------------
+    integer sv_rdc, sv_wrc, i, n_cmd, n_beats;
+    integer rd_first, wr_first;
+
     initial begin : STIMULUS
-        $timeformat(-9, 3, " ns");
-        $dumpfile("avalon_memory_mapped_traffic_generator.vcd");
-        $dumpvars(0, avalon_memory_mapped_traffic_generator_tb);
+        $timeformat(-9, 3, " ns", 12);
 
-        // ------------------------------------------------------------------
-        // T1: Reset – no transactions while cfg_enable=0
-        // ------------------------------------------------------------------
-        $display("--- T1: Reset, cfg_enable=0 ---");
-        avalon_rst   = 1'b1;
-        cfg_enable   = 1'b0;
-        wait_cycles(5);
-        check_bit("T1_write_lo", avalon_mm_write, 1'b0);
-        check_bit("T1_read_lo",  avalon_mm_read,  1'b0);
+        //-- T1: reset ------------------------------------------------------------------
+        cur_tag = "T1 reset";
+        avalon_rst = 1'b1;
+        repeat (6) @(posedge avalon_clk);
+        idle_outputs_ok("in reset");
+        check("statistics zero in reset", avalon_sts_reads_count === 0 && avalon_sts_writes_count === 0 &&
+                                          avalon_sts_reads_average === 0 && avalon_sts_writes_average === 0);
+        @(negedge avalon_clk);
         avalon_rst = 1'b0;
-        wait_cycles(2);
+        repeat (10) @(posedge avalon_clk);
+        idle_outputs_ok("idle");
+        check("no X on the Avalon outputs", (^{avalon_mm_read, avalon_mm_write, avalon_mm_address,
+                                                 avalon_mm_burstcount, avalon_mm_byteenable}) !== 1'bx);
+        check("debugaccess low", avalon_mm_debugaccess === 1'b0);
 
-        // ------------------------------------------------------------------
-        // T2: Read-only transactions
-        // ------------------------------------------------------------------
-        $display("--- T2: Read-only (cfg_transaction=READ) ---");
-        cfg_transaction = TXN_READ;
-        cfg_burst_count = 8'd1;
-        cfg_enable      = 1'b1;
-        wait_cycles(20);
-        // At least one read should have fired
-        check_nonzero("T2_reads_count", avalon_sts_reads_count);
-        cfg_enable = 1'b0;
-        wait_cycles(3);
+        //-- T2: every cfg_transaction value ------------------------------------------
+        for (i = 0; i < 8; i = i + 1) encoding_test(i[2:0]);
 
-        // ------------------------------------------------------------------
-        // T3: Write-only transactions
-        // ------------------------------------------------------------------
-        $display("--- T3: Write-only (cfg_transaction=WRITE) ---");
-        cfg_transaction = TXN_WRITE;
-        cfg_burst_count = 8'd1;
-        cfg_enable      = 1'b1;
-        wait_cycles(20);
-        check_nonzero("T3_writes_count", avalon_sts_writes_count);
-        cfg_enable = 1'b0;
-        wait_cycles(3);
+        //-- T2b: change cfg_transaction while enabled ------------------------------------
+        cur_tag = "T2b change while enabled";
+        gen_start(TXN_READ, 8'd4);
+        repeat (100) @(posedge avalon_clk);
+        @(posedge avalon_clk);
+        cfg_transaction <= TXN_WRITE;
+        repeat (30) @(posedge avalon_clk);          // the running burst completes
+        rd_first = rd_ev; wr_first = wr_ev;
+        repeat (200) @(posedge avalon_clk);
+        check("writes after switching to write", wr_ev > wr_first);
+        check("no reads after switching to write", rd_ev == rd_first);
+        @(posedge avalon_clk);
+        cfg_transaction <= TXN_IDLE;
+        repeat (30) @(posedge avalon_clk);
+        rd_first = rd_ev; wr_first = wr_ev;
+        repeat (100) @(posedge avalon_clk);
+        check("no traffic after switching to 0", rd_ev == rd_first && wr_ev == wr_first);
+        @(posedge avalon_clk);
+        cfg_transaction <= TXN_READ;
+        repeat (100) @(posedge avalon_clk);
+        check("reads after switching back to read", rd_ev > rd_first);
+        check("no writes after switching back to read", wr_ev == wr_first);
+        gen_stop();
 
-        // ------------------------------------------------------------------
-        // T4: Burst count propagates to output
-        // ------------------------------------------------------------------
-        $display("--- T4: Burst count = 4 ---");
-        cfg_transaction = TXN_WRITE;
-        cfg_burst_count = 8'd4;
-        cfg_enable      = 1'b1;
-        // Wait until write is asserted then sample burstcount
-        @(posedge avalon_clk iff avalon_mm_write === 1'b1);
-        if (avalon_mm_burstcount !== BURST_CNT_BITS'(4)) begin
-            $display("[FAIL] T4_burstcount : got=%0d exp=4 @%t",
-                     avalon_mm_burstcount, $realtime);
-            fail_count++;
-        end else begin
-            $display("[PASS] T4_burstcount=4 @%t", $realtime);
-            pass_count++;
+        //-- T3 / T4: write burst shape --------------------------------------------------
+        hold_en = 1'b0;
+        write_shape_test(8'd2, 0);
+        write_shape_test(8'd4, 0);
+        write_shape_test(8'd8, 0);
+        write_shape_test(8'd16, 0);
+        hold_en = 1'b1;
+        viol_hold = 0;
+        write_shape_test(8'd4, 50);
+        write_shape_test(8'd8, 50);
+        write_shape_test(8'd3, 80);
+        cur_tag = "T4 hold";
+        check("write signals held while waitrequest is high", viol_hold == 0);
+        hold_en = 1'b0;
+
+        //-- T5: read command shape ----------------------------------------------------
+        cur_tag = "T5 read command";
+        rb_n = 0; rb_bad = 0; rb_en = 1'b1;
+        gen_start(TXN_READ, 8'd4);
+        repeat (300) @(posedge avalon_clk);
+        rb_en = 1'b0;
+        check("read commands issued", rb_n >= 4);
+        check("read address 0, burstcount, byteenable, no write", rb_bad == 0);
+        gen_stop();
+        gen_start(TXN_READ, 8'd8);
+        rb_n = 0; rb_bad = 0; rb_en = 1'b1;
+        repeat (300) @(posedge avalon_clk);
+        rb_en = 1'b0;
+        check("read commands issued (burst 8)", rb_n >= 4);
+        check("read command shape (burst 8)", rb_bad == 0);
+        gen_stop();
+
+        //-- T6: statistics ------------------------------------------------------------
+        cur_tag = "T6 statistics";
+        gen_start(TXN_WRITE, 8'd8);
+        wait_epochs(3);
+        after_wr_tick();
+        check("write average is non-zero in steady traffic", avalon_sts_writes_average != 0);
+        check("write average below one event per clock", avalon_sts_writes_average <= EPOCH_AV + 2.0);
+        check("write average at least half the clock count", avalon_sts_writes_average >= EPOCH_AV / 2.0);
+        check("read average is zero in a write-only epoch", avalon_sts_reads_average == 0);
+        gen_stop();
+        wait_epochs(3);
+        sv_rdc = avalon_sts_reads_count;
+        sv_wrc = avalon_sts_writes_count;
+        wait_epochs(2);
+        check("counts frozen while idle", avalon_sts_reads_count == sv_rdc && avalon_sts_writes_count == sv_wrc);
+        check("averages clear after a quiet epoch", avalon_sts_reads_average == 0 && avalon_sts_writes_average == 0);
+        gen_start(TXN_WRITE_READ, 8'd4);
+        wait_epochs(4);
+        check("read average non-zero with write/read traffic", avalon_sts_reads_average != 0);
+        check("write average non-zero with write/read traffic", avalon_sts_writes_average != 0);
+        gen_stop();
+        check("counts increased", avalon_sts_reads_count > sv_rdc && avalon_sts_writes_count > sv_wrc);
+
+        //-- Waitrequest: statistics count accepted beats only ---------------------------
+        cur_tag = "T6 statistics with waitrequest";
+        wait_pct = 60;
+        gen_start(TXN_WRITE, 8'd8);
+        wait_epochs(3);
+        gen_stop();
+        wait_pct = 0;
+
+        //-- T7: disable ---------------------------------------------------------------
+        cur_tag = "T7 disable";
+        gen_start(TXN_WRITE_READ, 8'd4);
+        repeat (50) @(posedge avalon_clk);
+        gen_stop();
+        idle_outputs_ok("after disable");
+        repeat (100) @(posedge avalon_clk);
+        idle_outputs_ok("stays idle");
+
+        //-- T8: reset mid-traffic -------------------------------------------------------
+        cur_tag = "T8 reset mid-traffic";
+        wr_first = wr_ev;
+        gen_start(TXN_WRITE, 8'd4);
+        wait_epochs(2);
+        check("traffic before reset", wr_ev > wr_first);
+        #1;
+        avalon_rst = 1'b1;
+        #1;
+        check("statistics cleared by reset", avalon_sts_reads_count === 0 && avalon_sts_writes_count === 0 &&
+                                              avalon_sts_reads_average === 0 && avalon_sts_writes_average === 0);
+        repeat (4) @(posedge avalon_clk);
+        idle_outputs_ok("in reset");
+        @(negedge avalon_clk);
+        avalon_rst = 1'b0;
+        wr_first = wr_ev;
+        repeat (40) @(posedge avalon_clk);
+        check("traffic resumes after reset", wr_ev > wr_first);
+        wait_epochs(2);
+        check("statistics count again after reset", avalon_sts_writes_count != 0);
+        gen_stop();
+
+        //-- Outside the supported range: observed behavior, not checked ---------------
+        cur_tag = "info";
+        for (i = 0; i < 2; i = i + 1) begin
+            wr_first = wr_ev;
+            gen_start(TXN_WRITE, i[7:0]);
+            repeat (400) @(posedge avalon_clk);
+            n_beats = wr_ev - wr_first;
+            $display("[INFO] cfg_burst_count=%0d (write): %0d beats accepted in 400 clocks", i, n_beats);
+            gen_stop();
         end
-        cfg_enable = 1'b0;
-        wait_cycles(3);
+        for (i = 0; i < 2; i = i + 1) begin
+            rd_first = rd_ev;
+            gen_start(TXN_READ, (i == 0) ? 8'd4 : 8'd8);
+            repeat (300) @(posedge avalon_clk);
+            $display("[INFO] cfg_burst_count=%0d (read): %0d commands accepted in 300 clocks", (i == 0) ? 4 : 8, rd_ev - rd_first);
+            gen_stop();
+        end
+        wait_pct = 50;
+        viol_rhold = 0;
+        rd_first = rd_ev;
+        gen_start(TXN_READ, 8'd4);
+        repeat (400) @(posedge avalon_clk);
+        $display("[INFO] read with 50%% waitrequest: %0d commands accepted in 400 clocks, read signals changed %0d times while waitrequest was high",
+                 rd_ev - rd_first, viol_rhold);
+        gen_stop();
+        wait_pct = 0;
 
-        // ------------------------------------------------------------------
-        // T5: Disable stops new transactions
-        // ------------------------------------------------------------------
-        $display("--- T5: Disable ---");
-        cfg_enable = 1'b0;
-        wait_cycles(10);
-        check_bit("T5_write_idle", avalon_mm_write, 1'b0);
-        check_bit("T5_read_idle",  avalon_mm_read,  1'b0);
+        //-- Totals --------------------------------------------------------------------
+        cur_tag = "totals";
+        check("reads and writes never together", viol_rw == 0);
+        check("read count matched accepted commands every clock",   bad_rdcnt == 0);
+        check("write count matched accepted beats every clock",     bad_wrcnt == 0);
+        check("read average matched events per epoch every clock",  bad_rdavg == 0);
+        check("write average matched events per epoch every clock", bad_wravg == 0);
+        check("epochs observed on both counters", rd_ticks > 20 && wr_ticks > 20);
+        check("count matches TB event count at the end",
+              avalon_sts_writes_count == wr_total && avalon_sts_reads_count == rd_total);
+        stim_done = 1'b1;
+    end
 
-        // ------------------------------------------------------------------
-        // T6: Statistics non-zero after activity
-        // ------------------------------------------------------------------
-        $display("--- T6: Statistics ---");
-        check_nonzero("T6_reads_count",  avalon_sts_reads_count);
-        check_nonzero("T6_writes_count", avalon_sts_writes_count);
+    //-----------------------------------------------------------------------------------
+    // Counter environments (run in parallel with the stimulus)
+    //-----------------------------------------------------------------------------------
+    wire d0, d1, d2, d3, d4;
+    integer pp0, pf0, pp1, pf1, pp2, pf2, pp3, pf3, pp4, pf4;
 
-        // ------------------------------------------------------------------
-        // Summary
-        // ------------------------------------------------------------------
-        $display("=== SUMMARY: %0d PASS, %0d FAIL ===", pass_count, fail_count);
-        if (fail_count == 0) $display("[TEST] PASSED");
-        else                 $display("[TEST] FAILED");
+    pc_env #(.ID(0), .EPOCH_LIMIT(10000), .SIG_NS(10.0), .TMR_NS(10.0), .EPOCHS(2))
+        u_pc0 (.done(d0), .pass_count(pp0), .fail_count(pf0));
+    pc_env #(.ID(1), .EPOCH_LIMIT(50),    .SIG_NS(2.0),  .TMR_NS(10.0), .EPOCHS(40))
+        u_pc1 (.done(d1), .pass_count(pp1), .fail_count(pf1));
+    pc_env #(.ID(2), .EPOCH_LIMIT(100),   .SIG_NS(25.0), .TMR_NS(10.0), .EPOCHS(40))
+        u_pc2 (.done(d2), .pass_count(pp2), .fail_count(pf2));
+    pc_env #(.ID(3), .EPOCH_LIMIT(7),     .SIG_NS(3.7),  .TMR_NS(10.0), .EPOCHS(100))
+        u_pc3 (.done(d3), .pass_count(pp3), .fail_count(pf3));
+    pc_env #(.ID(4), .EPOCH_LIMIT(2),     .SIG_NS(4.0),  .TMR_NS(10.0), .EPOCHS(200))
+        u_pc4 (.done(d4), .pass_count(pp4), .fail_count(pf4));
+
+    initial begin : FINISH
+        wait (stim_done === 1'b1 && d0 === 1'b1 && d1 === 1'b1 && d2 === 1'b1 && d3 === 1'b1 && d4 === 1'b1);
+        #100;
+        $display("SUMMARY: generator %0d PASS, %0d FAIL; counters %0d PASS, %0d FAIL",
+                 pass_count, fail_count, pp0 + pp1 + pp2 + pp3 + pp4, pf0 + pf1 + pf2 + pf3 + pf4);
+        if (fail_count + pf0 + pf1 + pf2 + pf3 + pf4 == 0) $display("[TEST] PASSED");
+        else                                                $display("[TEST] FAILED");
         $finish;
-    end : STIMULUS
+    end
+
+    initial begin : WATCHDOG
+        #20_000_000;
+        $display("[FAIL] watchdog: simulation did not finish");
+        $display("[TEST] FAILED");
+        $finish;
+    end
 
 endmodule : avalon_memory_mapped_traffic_generator_tb
 `default_nettype wire

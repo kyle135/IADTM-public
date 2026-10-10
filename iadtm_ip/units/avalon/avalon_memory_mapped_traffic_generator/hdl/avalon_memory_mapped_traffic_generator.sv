@@ -6,7 +6,8 @@ module avalon_memory_mapped_traffic_generator
     //---------------------------------------------------------------//---------------------------------------------
     parameter int dataWidth     = 512,                               //
     parameter int addressWidth  =  32,                               //
-    parameter int maxBurstCount = 128                                // The DDR controller has a burst limit of 128 (this can be changed)
+    parameter int maxBurstCount = 128,                               // The DDR controller has a burst limit of 128 (this can be changed)
+    parameter int epochLimit    = 10000                              // Statistics epoch in clock_10ns cycles (10000 = 100 us at 100 MHz)
 )  (//---------------------------------------------------------------//---------------------------------------------
     //                                                               // Description(s)
     //---------------------------------------------------------------//---------------------------------------------
@@ -295,7 +296,7 @@ module avalon_memory_mapped_traffic_generator
 
 
     performance_counter #(
-        .EPOCH_LIMIT                    (10000)
+        .EPOCH_LIMIT                    (epochLimit)
     )
     performance_counter_reads
     (   //----------------------------------------------//-------------------------------------------------------------
@@ -314,7 +315,7 @@ module avalon_memory_mapped_traffic_generator
     );
 
     performance_counter #(
-        .EPOCH_LIMIT                    (10000)
+        .EPOCH_LIMIT                    (epochLimit)
     ) performance_counter_writes    (
         //----------------------------------------------//-------------------------------------------------------------
         //                                                //

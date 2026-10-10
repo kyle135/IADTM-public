@@ -4,80 +4,83 @@
 // Company:      It's All Digital To Me
 // Engineer:     Kyle D. Gilsdorf (Kyle.Gilsdorf@asu.edu)
 // File:         wishbone_generic_master_tb.sv
-// Description:  Directed testbench for `wishbone_generic_master`. Drives
-//               AXI-Lite write/read transactions into the master and models
-//               a small Wishbone B4 pipelined slave that responds with
-//               configurable stall / ack / err / rty behavior.
+// Description:  Self-checking testbench for `wishbone_generic_master`. Each
+//               `wgm_env` holds one DUT configuration (REQ_DEPTH,
+//               MAX_OUTSTANDING, MAX_RETRIES), a pipelined Wishbone B4 slave
+//               model (stall, response latency, per-word err / rty faults,
+//               word memory) and AXI-Lite drivers; the top level runs the
+//               configurations one after another.
 //
-// Test plan:
-//   T1: AXI write -> WB write with zero-latency ack.    (single beat)
-//   T2: AXI read  -> WB read  with zero-latency ack.    (returns DEAD_BEEF)
-//   T3: AXI write delayed by slave stall_i.             (stall 3 cycles)
-//   T4: AXI read delayed by slave deferred ack.         (ack 4 cycles late)
-//   T5: AXI write where slave returns err_i.            (expect SLVERR)
-//   T6: AXI write where slave returns rty_i once.       (expect auto-retry)
-//   T7: Back-to-back: write then read interleaved AW/AR (verify ordering)
-//   T8: Read with non-trivial address; verify addr_o routed correctly.
+// Suites:
+//   0 (defaults, single outstanding): T1-T8 original directed tests, combinational
+//     ack, unlimited retry (20 rty then ack), concurrent write+read, queued burst.
+//   1 (pipelined): burst timing and in-flight depth, mixed concurrent traffic,
+//     slave stall and latency, err and rty in the middle of a burst (younger
+//     requests are re-issued), AXI B/R back-pressure with response credits, and a
+//     random scoreboard run.
+//   2 (MAX_RETRIES > 0): retry budget boundaries (MAX_RETRIES rty then ack is OKAY,
+//     one more rty is SLVERR), budget reset after give-up and between requests,
+//     a give-up ahead of younger pipelined requests, and a random scoreboard run.
 //-----------------------------------------------------------------------------
 `default_nettype none
 `timescale 1ns/1ps
 
-module wishbone_generic_master_tb;
+//-----------------------------------------------------------------------------
+// One DUT configuration with its slave model, drivers and suite
+//-----------------------------------------------------------------------------
+module wgm_env
+#(  parameter int ID              = 0,
+    parameter int REQ_DEPTH       = 1,
+    parameter int MAX_OUTSTANDING = 1,
+    parameter int MAX_RETRIES     = 0,
+    parameter int SUITE           = 0
+)  (
+    input  wire    clk_i,
+    input  wire    go,
+    output reg     done,
+    output integer pass_count,
+    output integer fail_count
+);
 
-    //-----------------------------------------------------------------------
-    // Parameters
-    //-----------------------------------------------------------------------
-    localparam int D = 32;
-    localparam int A = 32;
-    localparam int B = D / 8;
+    localparam int D       = 32;
+    localparam int A       = 32;
+    localparam int B       = D / 8;
+    localparam int MAXOPS  = 128;
+    localparam int OUT_EFF = (MAX_OUTSTANDING < 1) ? 1 :
+                             (MAX_OUTSTANDING > REQ_DEPTH) ? REQ_DEPTH : MAX_OUTSTANDING;
+    localparam logic [1:0] OKAY   = 2'b00;
+    localparam logic [1:0] SLVERR = 2'b10;
 
-    //-----------------------------------------------------------------------
-    // Clock / Reset
-    //-----------------------------------------------------------------------
-    bit clk_i = 1'b0;
-    bit rst_i = 1'b1;
-    initial forever #5ns clk_i = ~clk_i;
+    //-------------------------------------------------------------------------
+    // Signals
+    //-------------------------------------------------------------------------
+    reg           rst_i = 1'b1;
+    reg           s_axi_awvalid = 1'b0;  wire s_axi_awready;
+    reg  [A-1:0]  s_axi_awaddr  = '0;    reg [2:0] s_axi_awprot = 3'b000;
+    reg           s_axi_wvalid  = 1'b0;  wire s_axi_wready;
+    reg  [D-1:0]  s_axi_wdata   = '0;    reg [B-1:0] s_axi_wstrb = '0;
+    wire          s_axi_bvalid;          reg s_axi_bready = 1'b0;
+    wire [1:0]    s_axi_bresp;
+    reg           s_axi_arvalid = 1'b0;  wire s_axi_arready;
+    reg  [A-1:0]  s_axi_araddr  = '0;    reg [2:0] s_axi_arprot = 3'b000;
+    wire          s_axi_rvalid;          reg s_axi_rready = 1'b0;
+    wire [D-1:0]  s_axi_rdata;           wire [1:0] s_axi_rresp;
 
-    //-----------------------------------------------------------------------
-    // AXI-Lite (driven by TB)
-    //-----------------------------------------------------------------------
-    bit          s_axi_awvalid; logic       s_axi_awready;
-    bit  [A-1:0] s_axi_awaddr;  bit  [2:0]  s_axi_awprot;
-    bit          s_axi_wvalid;  logic       s_axi_wready;
-    bit  [D-1:0] s_axi_wdata;   bit  [B-1:0] s_axi_wstrb;
-    logic        s_axi_bvalid;  bit         s_axi_bready;
-    logic [1:0]  s_axi_bresp;
-    bit          s_axi_arvalid; logic       s_axi_arready;
-    bit  [A-1:0] s_axi_araddr;  bit  [2:0]  s_axi_arprot;
-    logic        s_axi_rvalid;  bit         s_axi_rready;
-    logic [D-1:0] s_axi_rdata;  logic [1:0] s_axi_rresp;
+    wire [A-1:0]  addr_o;
+    wire [D-1:0]  dat_o;
+    wire          we_o;
+    wire [B-1:0]  sel_o;
+    wire          stb_o, cyc_o, lock_o;
+    wire [2:0]    tga_o, tgc_o;
+    wire [D-1:0]  dat_i;
+    wire          ack_i, err_i, rty_i, stall_i;
 
-    //-----------------------------------------------------------------------
-    // Wishbone (between DUT and slave model)
-    //-----------------------------------------------------------------------
-    logic [A-1:0] addr_o;
-    logic [D-1:0] dat_o;
-    logic         we_o;
-    logic [B-1:0] sel_o;
-    logic         stb_o;
-    logic         cyc_o;
-    logic         lock_o;
-    logic [2:0]   tga_o, tgc_o;
-    logic [D-1:0] dat_i;
-    logic         ack_i;
-    logic         err_i;
-    logic         rty_i;
-    logic         stall_i;
-
-    //-----------------------------------------------------------------------
-    // DUT
-    //-----------------------------------------------------------------------
     wishbone_generic_master
-    #(.D(D), .A(A), .B(B))
+    #(.D(D), .A(A), .B(B), .REQ_DEPTH(REQ_DEPTH),
+      .MAX_OUTSTANDING(MAX_OUTSTANDING), .MAX_RETRIES(MAX_RETRIES))
     u_dut (
         .clk_i        (clk_i),
         .rst_i        (rst_i),
-        // AXI-Lite slave
         .s_axi_awvalid(s_axi_awvalid), .s_axi_awready(s_axi_awready),
         .s_axi_awaddr (s_axi_awaddr),  .s_axi_awprot (s_axi_awprot),
         .s_axi_wvalid (s_axi_wvalid),  .s_axi_wready (s_axi_wready),
@@ -88,7 +91,6 @@ module wishbone_generic_master_tb;
         .s_axi_araddr (s_axi_araddr),  .s_axi_arprot (s_axi_arprot),
         .s_axi_rvalid (s_axi_rvalid),  .s_axi_rready (s_axi_rready),
         .s_axi_rdata  (s_axi_rdata),   .s_axi_rresp  (s_axi_rresp),
-        // Wishbone master
         .addr_o(addr_o), .dat_o(dat_o), .dat_i(dat_i),
         .we_o(we_o),     .sel_o(sel_o),
         .stb_o(stb_o),   .cyc_o(cyc_o),
@@ -97,280 +99,865 @@ module wishbone_generic_master_tb;
         .stall_i(stall_i)
     );
 
-    //-----------------------------------------------------------------------
-    // Wishbone B4 slave model — programmable response
-    //-----------------------------------------------------------------------
-    // Knobs: stall_cycles (cycles to hold stall_i before accepting STB),
-    //        rsp_delay    (cycles after STB accepted before driving ack/err/rty),
-    //        rsp_type     (0=ack, 1=err, 2=rty),
-    //        rty_then_ack (1 = first response is rty, then ack on retry),
-    //        read_data    (data to return on a read ack).
-    int          stall_cycles  = 0;
-    int          rsp_delay     = 0;
-    int          rsp_type      = 0;     // 0 ack, 1 err, 2 rty
-    bit          rty_then_ack  = 1'b0;
-    bit [D-1:0]  read_data     = 32'h0;
-    bit [A-1:0]  last_addr     = '0;
-    bit [D-1:0]  last_wdata    = '0;
-    bit [B-1:0]  last_wstrb    = '0;
-    bit          last_we       = 1'b0;
-
-    int          stall_left;
-    int          delay_left;
-    bit          waiting_rsp;
-    bit          retried_once;
-
-    always_ff @(posedge clk_i) begin
-        if (rst_i) begin
-            stall_left   <= 0;
-            delay_left   <= 0;
-            waiting_rsp  <= 1'b0;
-            retried_once <= 1'b0;
-            ack_i        <= 1'b0;
-            err_i        <= 1'b0;
-            rty_i        <= 1'b0;
-            stall_i      <= 1'b0;
-            dat_i        <= '0;
-        end else begin
-            // Default: clear response strobes
-            ack_i <= 1'b0;
-            err_i <= 1'b0;
-            rty_i <= 1'b0;
-
-            // Drive stall based on configured `stall_cycles` at the start of
-            // each new cycle (cyc_o rising)
-            if (cyc_o & stb_o & !waiting_rsp) begin
-                if (stall_left > 0) begin
-                    stall_i    <= 1'b1;
-                    stall_left <= stall_left - 1;
-                end else begin
-                    stall_i    <= 1'b0;
-                    // Latch transaction
-                    last_addr  <= addr_o;
-                    last_wdata <= dat_o;
-                    last_wstrb <= sel_o;
-                    last_we    <= we_o;
-                    waiting_rsp<= 1'b1;
-                    delay_left <= rsp_delay;
-                end
-            end
-
-            // After STB accepted, count down rsp_delay then drive response
-            if (waiting_rsp) begin
-                if (delay_left > 0) begin
-                    delay_left <= delay_left - 1;
-                end else begin
-                    // Decide response type with rty-then-ack support
-                    if (rty_then_ack & ~retried_once) begin
-                        rty_i        <= 1'b1;
-                        retried_once <= 1'b1;
-                        // Re-arm to accept the master's retry
-                        stall_left   <= stall_cycles;
-                    end else begin
-                        case (rsp_type)
-                            0: ack_i <= 1'b1;
-                            1: err_i <= 1'b1;
-                            2: rty_i <= 1'b1;
-                            default: ack_i <= 1'b1;
-                        endcase
-                        if (rsp_type == 0 & ~last_we) dat_i <= read_data;
-                        retried_once <= 1'b0;
-                    end
-                    waiting_rsp <= 1'b0;
-                end
-            end
-
-            if (~cyc_o) stall_i <= 1'b0;
-        end
-    end
-
-    //-----------------------------------------------------------------------
+    //-------------------------------------------------------------------------
     // Scoreboard
-    //-----------------------------------------------------------------------
-    int pass_count = 0;
-    int fail_count = 0;
-
+    //-------------------------------------------------------------------------
     task automatic check(input string lbl, input bit cond);
         if (cond) begin
-            $display("[PASS] %s @%t", lbl, $realtime);
-            pass_count++;
+            pass_count = pass_count + 1;
         end else begin
-            $display("[FAIL] %s @%t", lbl, $realtime);
-            fail_count++;
+            fail_count = fail_count + 1;
+            $display("[FAIL] env%0d %s @%t", ID, lbl, $realtime);
         end
     endtask
 
-    //-----------------------------------------------------------------------
-    // AXI-Lite driver tasks
-    //-----------------------------------------------------------------------
-    task automatic axi_write(input bit [A-1:0] addr,
-                             input bit [D-1:0] data,
-                             input bit [B-1:0] strb,
-                             output bit [1:0]  bresp);
-        // Issue AW
-        s_axi_awaddr  <= addr;
-        s_axi_awprot  <= 3'b000;
-        s_axi_awvalid <= 1'b1;
-        s_axi_wdata   <= data;
-        s_axi_wstrb   <= strb;
-        s_axi_wvalid  <= 1'b1;
+    //-------------------------------------------------------------------------
+    // Wishbone B4 pipelined slave model
+    //   stall_cycles : cycles stall_i is held high for each request before it is accepted
+    //   rsp_lat      : clocks from accept to response (1 = next clock, 0 = same clock,
+    //                  combinational ack when nothing else is pending and no fault is set)
+    //   f_kind[w]    : fault on word w = addr[11:2]: 0 none, 1 err_i, 2 rty_i f_n[w] times
+    // Writes execute when acknowledged. err_i / rty_i terminate the cycle and drop
+    // every younger request still pending in the slave.
+    //-------------------------------------------------------------------------
+    int  stall_cycles = 0;
+    int  rsp_lat      = 1;
+
+    reg  [D-1:0] mem      [0:1023];
+    reg  [D-1:0] exp_mem  [0:1023];
+    reg  [1:0]   f_kind   [0:1023];
+    int          f_n      [0:1023];
+    int          f_left   [0:1023];
+    int          acc_cnt  [0:1023];
+    int          exec_cnt [0:1023];
+    reg          ex_we    [0:1023];
+    reg  [A-1:0] ex_addr  [0:1023];
+    reg  [D-1:0] ex_data  [0:1023];
+    int          ex_n;
+    int          exec_w_total, exec_r_total;
+    int          max_inflight;
+    int          x_cnt;
+    int          cyc_viol;                  // CYC_O high the clock after err_i / rty_i
+    int          stb_viol;                  // STB_O withdrawn while stalled
+    reg          term_prev = 1'b0;
+    reg          hold_prev = 1'b0;
+    int          cyc_n;
+
+    reg  [A-1:0] last_addr;
+    reg  [D-1:0] last_wdata;
+    reg  [B-1:0] last_wstrb;
+    reg          last_we;
+
+    reg          ack_r = 1'b0, err_r = 1'b0, rty_r = 1'b0;
+    reg  [D-1:0] dat_r = '0;
+
+    reg  [A-1:0] pq_addr [0:63];
+    reg          pq_we   [0:63];
+    reg  [D-1:0] pq_wd   [0:63];
+    reg  [B-1:0] pq_ws   [0:63];
+    int          pq_due  [0:63];
+    int          pq_head, pq_tail, pq_n;
+    int          pq_cnt     = 0;
+    int          stall_left = 0;
+
+    function automatic int widx(input [A-1:0] a);
+        widx = (a >> 2) & 1023;
+    endfunction
+
+    assign stall_i = stb_o & (stall_left != 0);
+
+    wire         comb_ok = (rsp_lat == 0) && stb_o && cyc_o && !stall_i && (pq_cnt == 0) &&
+                           (f_kind[widx(addr_o)] == 2'd0);
+    wire         ack_c   = comb_ok;
+    wire [D-1:0] dat_c   = we_o ? '0 : mem[widx(addr_o)];
+
+    assign ack_i = ack_r | ack_c;
+    assign err_i = err_r;
+    assign rty_i = rty_r;
+    assign dat_i = ack_c ? dat_c : dat_r;
+
+    task automatic slv_exec(input [A-1:0] a, input we, input [D-1:0] wd, input [B-1:0] ws);
+        int i;
+        i = widx(a);
+        exec_cnt[i] = exec_cnt[i] + 1;
+        if (we) begin
+            for (int b = 0; b < B; b++)
+                if (ws[b]) mem[i][8*b +: 8] = wd[8*b +: 8];
+            exec_w_total = exec_w_total + 1;
+        end else begin
+            exec_r_total = exec_r_total + 1;
+        end
+        if (ex_n < 1024) begin
+            ex_we[ex_n]   = we;
+            ex_addr[ex_n] = a;
+            ex_data[ex_n] = we ? wd : mem[i];
+            ex_n          = ex_n + 1;
+        end
+    endtask
+
+    always @(posedge clk_i) begin : SLAVE
+        bit term_now;
+        int i;
+        int stall_n;
+        if (rst_i) begin
+            ack_r      <= 1'b0;
+            err_r      <= 1'b0;
+            rty_r      <= 1'b0;
+            dat_r      <= '0;
+            pq_head    = 0;
+            pq_tail    = 0;
+            pq_n       = 0;
+            pq_cnt     <= 0;
+            stall_left <= stall_cycles;
+            term_prev  = 1'b0;
+            hold_prev  = 1'b0;
+        end else begin
+            ack_r <= 1'b0;
+            err_r <= 1'b0;
+            rty_r <= 1'b0;
+            term_now = err_i | rty_i;
+            if (term_prev && cyc_o)                    cyc_viol = cyc_viol + 1;
+            if (hold_prev && !stb_o && !term_prev)     stb_viol = stb_viol + 1;
+            term_prev = term_now;
+            hold_prev = stb_o && stall_i;
+            if (stb_o && cyc_o && ((^{addr_o, dat_o, we_o, sel_o}) === 1'bx)) x_cnt = x_cnt + 1;
+            // Accept a request
+            if (stb_o && cyc_o && !stall_i && !term_now) begin
+                i = widx(addr_o);
+                acc_cnt[i] = acc_cnt[i] + 1;
+                last_addr  = addr_o;
+                last_wdata = dat_o;
+                last_wstrb = sel_o;
+                last_we    = we_o;
+                if (comb_ok) begin
+                    slv_exec(addr_o, we_o, dat_o, sel_o);
+                end else begin
+                    pq_addr[pq_tail] = addr_o;
+                    pq_we[pq_tail]   = we_o;
+                    pq_wd[pq_tail]   = dat_o;
+                    pq_ws[pq_tail]   = sel_o;
+                    pq_due[pq_tail]  = cyc_n + ((rsp_lat > 1) ? rsp_lat - 1 : 0);
+                    pq_tail = (pq_tail + 1) % 64;
+                    pq_n    = pq_n + 1;
+                    if (pq_n > max_inflight) max_inflight = pq_n;
+                end
+            end
+            // Respond to the oldest pending request
+            if (pq_n > 0 && pq_due[pq_head] <= cyc_n && !term_now) begin
+                i = widx(pq_addr[pq_head]);
+                if (f_kind[i] == 2'd1) begin
+                    err_r   <= 1'b1;
+                    pq_head = 0;  pq_tail = 0;  pq_n = 0;
+                end else if (f_kind[i] == 2'd2 && f_left[i] > 0) begin
+                    f_left[i] = f_left[i] - 1;
+                    rty_r   <= 1'b1;
+                    pq_head = 0;  pq_tail = 0;  pq_n = 0;
+                end else begin
+                    slv_exec(pq_addr[pq_head], pq_we[pq_head], pq_wd[pq_head], pq_ws[pq_head]);
+                    ack_r   <= 1'b1;
+                    dat_r   <= pq_we[pq_head] ? '0 : mem[i];
+                    pq_head = (pq_head + 1) % 64;
+                    pq_n    = pq_n - 1;
+                end
+            end
+            pq_cnt <= pq_n;
+            if (stb_o && stall_i) stall_n = stall_left - 1;
+            else                  stall_n = stall_cycles;
+            stall_left <= stall_n;
+            cyc_n = cyc_n + 1;
+        end
+    end : SLAVE
+
+    //-------------------------------------------------------------------------
+    // Slave / model helpers
+    //-------------------------------------------------------------------------
+    function automatic bit [1:0] exp_resp(input [A-1:0] a);
+        int i;
+        i = widx(a);
+        if (f_kind[i] == 2'd1)
+            exp_resp = SLVERR;
+        else if (f_kind[i] == 2'd2)
+            exp_resp = (MAX_RETRIES == 0 || f_n[i] <= MAX_RETRIES) ? OKAY : SLVERR;
+        else
+            exp_resp = OKAY;
+    endfunction
+
+    task automatic init_mem(input [D-1:0] pat);
+        for (int i = 0; i < 1024; i++) begin
+            mem[i]     = pat + i;
+            exp_mem[i] = pat + i;
+        end
+    endtask
+
+    task automatic set_mem(input [A-1:0] a, input [D-1:0] d);
+        mem[widx(a)]     = d;
+        exp_mem[widx(a)] = d;
+    endtask
+
+    task automatic set_fault(input [A-1:0] a, input int kind, input int n);
+        f_kind[widx(a)] = kind[1:0];
+        f_n[widx(a)]    = n;
+        f_left[widx(a)] = n;
+    endtask
+
+    task automatic clear_faults();
+        for (int i = 0; i < 1024; i++) begin
+            f_kind[i] = 2'd0;
+            f_n[i]    = 0;
+            f_left[i] = 0;
+        end
+    endtask
+
+    task automatic clear_stats();
+        for (int i = 0; i < 1024; i++) begin
+            acc_cnt[i]  = 0;
+            exec_cnt[i] = 0;
+        end
+        ex_n = 0;  exec_w_total = 0;  exec_r_total = 0;  max_inflight = 0;
+    endtask
+
+    task automatic slave_defaults();
+        stall_cycles = 0;
+        rsp_lat      = 1;
+        clear_faults();
+    endtask
+
+    task automatic reset_dut();
+        rst_i = 1'b1;
+        repeat (4) @(posedge clk_i);
+        rst_i = 1'b0;
+        repeat (2) @(posedge clk_i);
+    endtask
+
+    //-------------------------------------------------------------------------
+    // Blocking AXI-Lite driver tasks (one transaction at a time)
+    //-------------------------------------------------------------------------
+    task automatic axi_write(input [A-1:0] addr, input [D-1:0] data, input [B-1:0] strb,
+                             output [1:0] bresp);
+        int g;
+        reg aw_d, w_d;
+        s_axi_awaddr  <= addr;  s_axi_awvalid <= 1'b1;
+        s_axi_wdata   <= data;  s_axi_wstrb   <= strb;  s_axi_wvalid <= 1'b1;
         s_axi_bready  <= 1'b1;
-        // Wait for AW handshake
-        do @(posedge clk_i); while (!s_axi_awready);
-        s_axi_awvalid <= 1'b0;
-        // Wait for W handshake (may have completed in same cycle as AW)
-        while (s_axi_wvalid && !s_axi_wready) @(posedge clk_i);
-        s_axi_wvalid  <= 1'b0;
-        // Wait for B
-        while (!s_axi_bvalid) @(posedge clk_i);
+        aw_d = 1'b0;  w_d = 1'b0;  g = 0;
+        while (!(aw_d && w_d) && g < 20000) begin
+            @(posedge clk_i);
+            g = g + 1;
+            if (!aw_d && s_axi_awready) begin aw_d = 1'b1; s_axi_awvalid <= 1'b0; end
+            if (!w_d  && s_axi_wready)  begin w_d  = 1'b1; s_axi_wvalid  <= 1'b0; end
+        end
+        g = 0;
+        do begin
+            @(posedge clk_i);
+            g = g + 1;
+        end while (!s_axi_bvalid && g < 20000);
         bresp = s_axi_bresp;
-        @(posedge clk_i);
+        s_axi_bready <= 1'b0;
+        check("axi_write completed", g < 20000);
+    endtask
+
+    task automatic axi_read(input [A-1:0] addr, output [D-1:0] data, output [1:0] rresp);
+        int g;
+        s_axi_araddr  <= addr;  s_axi_arvalid <= 1'b1;  s_axi_rready <= 1'b1;
+        g = 0;
+        do begin
+            @(posedge clk_i);
+            g = g + 1;
+        end while (!s_axi_arready && g < 20000);
+        s_axi_arvalid <= 1'b0;
+        g = 0;
+        do begin
+            @(posedge clk_i);
+            g = g + 1;
+        end while (!s_axi_rvalid && g < 20000);
+        data  = s_axi_rdata;
+        rresp = s_axi_rresp;
+        s_axi_rready <= 1'b0;
+        check("axi_read completed", g < 20000);
+    endtask
+
+    //-------------------------------------------------------------------------
+    // Concurrent burst driver: AW+W, AR, B and R each run as their own process
+    //-------------------------------------------------------------------------
+    reg              op_we    [0:MAXOPS-1];
+    reg  [A-1:0]     op_addr  [0:MAXOPS-1];
+    reg  [D-1:0]     op_data  [0:MAXOPS-1];
+    reg  [B-1:0]     op_strb  [0:MAXOPS-1];
+    int              wr_idx   [0:MAXOPS-1];
+    int              rd_idx   [0:MAXOPS-1];
+    reg  [1:0]       got_resp [0:MAXOPS-1];
+    reg  [D-1:0]     got_rdata[0:MAXOPS-1];
+    int              n_ops, n_wr, n_rd;
+    int              w_gap, r_gap, b_gap, rr_gap, hold_first;
+    int              drv_timeouts;
+
+    task automatic new_burst();
+        n_ops = 0;  n_wr = 0;  n_rd = 0;
+        w_gap = 0;  r_gap = 0;  b_gap = 0;  rr_gap = 0;  hold_first = 0;
+    endtask
+
+    task automatic add_op(input bit we, input [A-1:0] a, input [D-1:0] d, input [B-1:0] s);
+        op_we[n_ops]   = we;
+        op_addr[n_ops] = a;
+        op_data[n_ops] = d;
+        op_strb[n_ops] = s;
+        n_ops = n_ops + 1;
+    endtask
+
+    task automatic split_ops();
+        n_wr = 0;  n_rd = 0;
+        for (int i = 0; i < n_ops; i++) begin
+            if (op_we[i]) begin wr_idx[n_wr] = i;  n_wr = n_wr + 1; end
+            else          begin rd_idx[n_rd] = i;  n_rd = n_rd + 1; end
+        end
+    endtask
+
+    task automatic wr_drive();
+        int i, k, g;
+        reg aw_d, w_d;
+        for (k = 0; k < n_wr; k = k + 1) begin
+            i = wr_idx[k];
+            s_axi_awaddr  <= op_addr[i];  s_axi_awvalid <= 1'b1;
+            s_axi_wdata   <= op_data[i];  s_axi_wstrb   <= op_strb[i];  s_axi_wvalid <= 1'b1;
+            aw_d = 1'b0;  w_d = 1'b0;  g = 0;
+            while (!(aw_d && w_d) && g < 20000) begin
+                @(posedge clk_i);
+                g = g + 1;
+                if (!aw_d && s_axi_awready) begin aw_d = 1'b1; s_axi_awvalid <= 1'b0; end
+                if (!w_d  && s_axi_wready)  begin w_d  = 1'b1; s_axi_wvalid  <= 1'b0; end
+            end
+            if (g >= 20000) drv_timeouts = drv_timeouts + 1;
+            if (w_gap > 0) repeat (w_gap) @(posedge clk_i);
+        end
+    endtask
+
+    task automatic rd_drive();
+        int i, k, g;
+        for (k = 0; k < n_rd; k = k + 1) begin
+            i = rd_idx[k];
+            s_axi_araddr <= op_addr[i];  s_axi_arvalid <= 1'b1;
+            g = 0;
+            do begin
+                @(posedge clk_i);
+                g = g + 1;
+            end while (!s_axi_arready && g < 20000);
+            s_axi_arvalid <= 1'b0;
+            if (g >= 20000) drv_timeouts = drv_timeouts + 1;
+            if (r_gap > 0) repeat (r_gap) @(posedge clk_i);
+        end
+    endtask
+
+    task automatic b_collect();
+        int k, g;
+        s_axi_bready <= 1'b0;
+        if (hold_first > 0) repeat (hold_first) @(posedge clk_i);
+        for (k = 0; k < n_wr; k = k + 1) begin
+            if (b_gap > 0) repeat (b_gap) @(posedge clk_i);
+            s_axi_bready <= 1'b1;
+            g = 0;
+            do begin
+                @(posedge clk_i);
+                g = g + 1;
+            end while (!s_axi_bvalid && g < 20000);
+            got_resp[wr_idx[k]] = s_axi_bresp;
+            if (g >= 20000) drv_timeouts = drv_timeouts + 1;
+            if (b_gap > 0) s_axi_bready <= 1'b0;
+        end
         s_axi_bready <= 1'b0;
     endtask
 
-    task automatic axi_read(input  bit [A-1:0] addr,
-                            output bit [D-1:0] data,
-                            output bit [1:0]   rresp);
-        s_axi_araddr  <= addr;
-        s_axi_arprot  <= 3'b000;
-        s_axi_arvalid <= 1'b1;
-        s_axi_rready  <= 1'b1;
-        do @(posedge clk_i); while (!s_axi_arready);
-        s_axi_arvalid <= 1'b0;
-        while (!s_axi_rvalid) @(posedge clk_i);
-        data  = s_axi_rdata;
-        rresp = s_axi_rresp;
-        @(posedge clk_i);
+    task automatic r_collect();
+        int k, g;
+        s_axi_rready <= 1'b0;
+        if (hold_first > 0) repeat (hold_first) @(posedge clk_i);
+        for (k = 0; k < n_rd; k = k + 1) begin
+            if (rr_gap > 0) repeat (rr_gap) @(posedge clk_i);
+            s_axi_rready <= 1'b1;
+            g = 0;
+            do begin
+                @(posedge clk_i);
+                g = g + 1;
+            end while (!s_axi_rvalid && g < 20000);
+            got_resp[rd_idx[k]]  = s_axi_rresp;
+            got_rdata[rd_idx[k]] = s_axi_rdata;
+            if (g >= 20000) drv_timeouts = drv_timeouts + 1;
+            if (rr_gap > 0) s_axi_rready <= 1'b0;
+        end
         s_axi_rready <= 1'b0;
     endtask
 
-    //-----------------------------------------------------------------------
-    // Helper: reset slave knobs to defaults
-    //-----------------------------------------------------------------------
-    task automatic slave_reset_knobs;
-        stall_cycles = 0;
-        rsp_delay    = 0;
-        rsp_type     = 0;
-        rty_then_ack = 1'b0;
-        read_data    = 32'h0;
+    task automatic run_burst();
+        split_ops();
+        fork
+            wr_drive();
+            rd_drive();
+            b_collect();
+            r_collect();
+        join
+        repeat (3) @(posedge clk_i);
     endtask
 
-    //-----------------------------------------------------------------------
-    // Timeout
-    //-----------------------------------------------------------------------
-    initial begin : TIMEOUT
-        #50us;
-        $display("[TIMEOUT] @%t", $realtime);
-        $finish;
-    end : TIMEOUT
+    // Compare responses, read data, execution counts, final memory and per-channel
+    // execution order of the last burst against the fault map.
+    task automatic score_burst(input string tag);
+        int i, w, ei, wk, rk;
+        int bad_resp, bad_data, bad_exec, bad_mem, bad_ord;
+        reg [1:0] er;
+        bad_resp = 0;  bad_data = 0;  bad_exec = 0;  bad_mem = 0;  bad_ord = 0;
+        for (i = 0; i < n_ops; i = i + 1) begin
+            w  = widx(op_addr[i]);
+            er = exp_resp(op_addr[i]);
+            if (got_resp[i] !== er) bad_resp = bad_resp + 1;
+            if (!op_we[i] && er == OKAY && got_rdata[i] !== exp_mem[w]) bad_data = bad_data + 1;
+            if (exec_cnt[w] != ((er == OKAY) ? 1 : 0)) bad_exec = bad_exec + 1;
+        end
+        for (i = 0; i < n_ops; i = i + 1) begin
+            if (op_we[i] && exp_resp(op_addr[i]) == OKAY) begin
+                w = widx(op_addr[i]);
+                for (int b = 0; b < B; b++)
+                    if (op_strb[i][b]) exp_mem[w][8*b +: 8] = op_data[i][8*b +: 8];
+            end
+        end
+        for (w = 0; w < 1024; w = w + 1)
+            if (mem[w] !== exp_mem[w]) bad_mem = bad_mem + 1;
+        wk = 0;  rk = 0;
+        for (ei = 0; ei < ex_n; ei = ei + 1) begin
+            if (ex_we[ei]) begin
+                while (wk < n_wr && exp_resp(op_addr[wr_idx[wk]]) != OKAY) wk = wk + 1;
+                if (wk >= n_wr || ex_addr[ei] !== op_addr[wr_idx[wk]]) bad_ord = bad_ord + 1;
+                wk = wk + 1;
+            end else begin
+                while (rk < n_rd && exp_resp(op_addr[rd_idx[rk]]) != OKAY) rk = rk + 1;
+                if (rk >= n_rd || ex_addr[ei] !== op_addr[rd_idx[rk]]) bad_ord = bad_ord + 1;
+                rk = rk + 1;
+            end
+        end
+        check({tag, ": no driver timeouts"},                 drv_timeouts == 0);
+        check({tag, ": responses match the fault map"},      bad_resp == 0);
+        check({tag, ": read data"},                          bad_data == 0);
+        check({tag, ": each access executed once or never"}, bad_exec == 0);
+        check({tag, ": memory matches the model"},           bad_mem  == 0);
+        check({tag, ": per-channel order preserved"},        bad_ord  == 0);
+        check({tag, ": in flight never above the limit"},    max_inflight <= OUT_EFF);
+    endtask
 
-    //-----------------------------------------------------------------------
-    // Stimulus
-    //-----------------------------------------------------------------------
-    bit [D-1:0] rdata;
-    bit [1:0]   rresp;
+    function automatic [A-1:0] addr_w(input int k);  addr_w = 32'h0000_0400 + 4 * k;  endfunction
+    function automatic [A-1:0] addr_r(input int k);  addr_r = 32'h0000_0800 + 4 * k;  endfunction
+    function automatic [A-1:0] addr_x(input int k);  addr_x = 32'h0000_0C00 + 4 * k;  endfunction
 
-    initial begin : STIMULUS
-        $timeformat(-9, 3, " ns");
-        $dumpfile("wishbone_generic_master.vcd");
-        $dumpvars(0, wishbone_generic_master_tb);
+    //-------------------------------------------------------------------------
+    // Suite 0: defaults (single outstanding, unlimited retry)
+    //-------------------------------------------------------------------------
+    task automatic suite0();
+        reg [1:0]  bresp, rresp;
+        reg [D-1:0] rdata;
+        reg [1:0]  b2, r2;
+        reg [D-1:0] d2;
+        slave_defaults();  init_mem(32'h1000_0000);  clear_stats();
 
-        // Defaults
-        s_axi_awvalid = 0; s_axi_wvalid = 0; s_axi_arvalid = 0;
-        s_axi_bready  = 0; s_axi_rready = 0;
-        slave_reset_knobs();
-
-        // Reset
-        rst_i = 1'b1;
-        repeat (5) @(posedge clk_i);
-        rst_i = 1'b0;
-        repeat (2) @(posedge clk_i);
-
-        // T1: simple write, zero-latency ack
-        $display("--- T1: Write, zero-latency ack ---");
-        axi_write(32'h1000_0000, 32'hCAFE_BABE, 4'hF, rresp);
-        check("T1 BRESP=OKAY",         rresp == 2'b00);
+        // T1: simple write, zero-latency-style ack
+        axi_write(32'h1000_0000, 32'hCAFE_BABE, 4'hF, bresp);
+        check("T1 BRESP=OKAY",           bresp == OKAY);
         check("T1 last_addr=0x10000000", last_addr  == 32'h1000_0000);
         check("T1 last_wdata=CAFE_BABE", last_wdata == 32'hCAFE_BABE);
         check("T1 last_we=1",            last_we    == 1'b1);
         check("T1 last_wstrb=0xF",       last_wstrb == 4'hF);
 
         // T2: simple read
-        $display("--- T2: Read, zero-latency ack ---");
-        read_data = 32'hDEAD_BEEF;
+        set_mem(32'h2000_0000, 32'hDEAD_BEEF);
         axi_read(32'h2000_0000, rdata, rresp);
-        check("T2 RRESP=OKAY",        rresp == 2'b00);
-        check("T2 RDATA=DEAD_BEEF",   rdata == 32'hDEAD_BEEF);
+        check("T2 RRESP=OKAY",           rresp == OKAY);
+        check("T2 RDATA=DEAD_BEEF",      rdata == 32'hDEAD_BEEF);
         check("T2 last_addr=0x20000000", last_addr == 32'h2000_0000);
         check("T2 last_we=0",            last_we   == 1'b0);
 
-        // T3: write delayed by stall_i
-        $display("--- T3: Write with 3-cycle stall ---");
+        // T3: write held off by stall_i
         stall_cycles = 3;
-        axi_write(32'h3000_0000, 32'h1234_5678, 4'hF, rresp);
-        check("T3 BRESP=OKAY", rresp == 2'b00);
-        check("T3 last_wdata=12345678", last_wdata == 32'h1234_5678);
+        axi_write(32'h3000_0000, 32'h1234_5678, 4'hF, bresp);
+        check("T3 BRESP=OKAY",           bresp == OKAY);
+        check("T3 last_wdata=12345678",  last_wdata == 32'h1234_5678);
         stall_cycles = 0;
 
         // T4: read with deferred ack
-        $display("--- T4: Read with 4-cycle response delay ---");
-        rsp_delay = 4;
-        read_data = 32'hAA55_AA55;
+        rsp_lat = 4;
+        set_mem(32'h4000_0000, 32'hAA55_AA55);
         axi_read(32'h4000_0000, rdata, rresp);
-        check("T4 RDATA=AA55_AA55", rdata == 32'hAA55_AA55);
-        check("T4 RRESP=OKAY",      rresp == 2'b00);
-        rsp_delay = 0;
+        check("T4 RDATA=AA55_AA55",      rdata == 32'hAA55_AA55);
+        check("T4 RRESP=OKAY",           rresp == OKAY);
+        rsp_lat = 1;
 
         // T5: slave returns err_i
-        $display("--- T5: Write with err_i ---");
-        rsp_type = 1;
-        axi_write(32'h5000_0000, 32'h0000_DEAD, 4'hF, rresp);
-        check("T5 BRESP=SLVERR", rresp == 2'b10);
-        rsp_type = 0;
+        clear_stats();
+        set_fault(32'h5000_0000, 1, 0);
+        axi_write(32'h5000_0000, 32'h0000_DEAD, 4'hF, bresp);
+        check("T5 BRESP=SLVERR",         bresp == SLVERR);
+        check("T5 write not executed",   exec_cnt[widx(32'h5000_0000)] == 0);
+        clear_faults();
 
         // T6: slave returns rty once, then ack
-        $display("--- T6: Write with rty_i then ack ---");
-        rty_then_ack = 1'b1;
-        axi_write(32'h6000_0000, 32'h6666_6666, 4'hF, rresp);
-        check("T6 BRESP=OKAY after retry", rresp == 2'b00);
+        clear_stats();
+        set_fault(32'h6000_0000, 2, 1);
+        axi_write(32'h6000_0000, 32'h6666_6666, 4'hF, bresp);
+        check("T6 BRESP=OKAY after retry", bresp == OKAY);
         check("T6 last_wdata=66666666",    last_wdata == 32'h6666_6666);
-        rty_then_ack = 1'b0;
+        check("T6 two attempts, one execution",
+              acc_cnt[widx(32'h6000_0000)] == 2 && exec_cnt[widx(32'h6000_0000)] == 1);
+        clear_faults();
 
         // T7: write then read back-to-back
-        $display("--- T7: Back-to-back write then read ---");
-        axi_write(32'h7000_0000, 32'h7777_7777, 4'hF, rresp);
-        check("T7 write BRESP=OKAY", rresp == 2'b00);
-        read_data = 32'h7777_AAAA;
+        axi_write(32'h7000_0000, 32'h7777_7777, 4'hF, bresp);
+        check("T7 write BRESP=OKAY",     bresp == OKAY);
+        set_mem(32'h7000_0004, 32'h7777_AAAA);
         axi_read(32'h7000_0004, rdata, rresp);
-        check("T7 read RRESP=OKAY",  rresp == 2'b00);
-        check("T7 read RDATA",       rdata == 32'h7777_AAAA);
-        check("T7 read addr",        last_addr == 32'h7000_0004);
+        check("T7 read RRESP=OKAY",      rresp == OKAY);
+        check("T7 read RDATA",           rdata == 32'h7777_AAAA);
+        check("T7 read addr",            last_addr == 32'h7000_0004);
 
         // T8: non-trivial address routed
-        $display("--- T8: Read at high address ---");
-        read_data = 32'h8888_9999;
+        set_mem(32'hFFFF_FFFC, 32'h8888_9999);
         axi_read(32'hFFFF_FFFC, rdata, rresp);
         check("T8 last_addr=0xFFFFFFFC", last_addr == 32'hFFFF_FFFC);
         check("T8 RDATA",                rdata == 32'h8888_9999);
 
-        // Summary
-        $display("=== SUMMARY: %0d PASS, %0d FAIL ===", pass_count, fail_count);
-        if (fail_count == 0) $display("[wishbone_generic_master_tb] SIMULATION PASS");
+        // T9: byte strobes
+        set_mem(32'h0000_0100, 32'hFFFF_FFFF);
+        axi_write(32'h0000_0100, 32'h1122_3344, 4'b0101, bresp);
+        check("T9 sel_o carries wstrb",  last_wstrb == 4'b0101);
+        check("T9 only strobed bytes written", mem[widx(32'h0000_0100)] === 32'hFF22_FF44);
+
+        // T10: combinational ack in the accept cycle
+        rsp_lat = 0;
+        axi_write(32'h0000_0104, 32'hC0DE_0001, 4'hF, bresp);
+        check("T10 comb ack write OKAY", bresp == OKAY);
+        check("T10 comb ack write data", mem[widx(32'h0000_0104)] === 32'hC0DE_0001);
+        set_mem(32'h0000_0108, 32'hC0DE_0002);
+        axi_read(32'h0000_0108, rdata, rresp);
+        check("T10 comb ack read OKAY",  rresp == OKAY);
+        check("T10 comb ack read data",  rdata == 32'hC0DE_0002);
+        rsp_lat = 1;
+
+        // T11: unlimited retry (20 rty, then ack)
+        clear_stats();
+        set_fault(32'h0000_010C, 2, 20);
+        axi_write(32'h0000_010C, 32'hAB12_CD34, 4'hF, bresp);
+        check("T11 BRESP=OKAY after 20 retries", bresp == OKAY);
+        check("T11 21 attempts, one execution",
+              acc_cnt[widx(32'h0000_010C)] == 21 && exec_cnt[widx(32'h0000_010C)] == 1);
+        clear_faults();
+
+        // T12: write and read issued together, one request in flight at a time
+        clear_stats();
+        set_mem(addr_r(0), 32'h5151_5151);
+        fork
+            axi_write(addr_w(0), 32'h4242_4242, 4'hF, b2);
+            axi_read(addr_r(0), d2, r2);
+        join
+        check("T12 write OKAY",  b2 == OKAY);
+        check("T12 read OKAY",   r2 == OKAY);
+        check("T12 read data",   d2 == 32'h5151_5151);
+        check("T12 write data",  mem[widx(addr_w(0))] === 32'h4242_4242);
+        check("T12 at most one in flight", max_inflight <= 1);
+
+        // T13: queued burst of 8 writes and 8 reads
+        init_mem(32'h3000_0000);  clear_stats();  new_burst();
+        for (int k = 0; k < 8; k++) add_op(1'b1, addr_w(k), 32'hB000_0000 + k * 32'h111, 4'hF);
+        for (int k = 0; k < 8; k++) add_op(1'b0, addr_r(k), 32'h0, 4'h0);
+        run_burst();
+        score_burst("T13 burst");
+    endtask
+
+    //-------------------------------------------------------------------------
+    // Suite 1: pipelined traffic
+    //-------------------------------------------------------------------------
+    task automatic suite1();
+        reg [1:0]   bresp, rresp;
+        reg [D-1:0] rdata;
+        int         t0, dur, w_at, r_at;
+
+        slave_defaults();  init_mem(32'h1000_0000);  clear_stats();
+
+        // P1: basic write then read
+        axi_write(addr_x(0), 32'hCAFE_F00D, 4'hF, bresp);
+        check("P1 write OKAY", bresp == OKAY);
+        check("P1 write data", mem[widx(addr_x(0))] === 32'hCAFE_F00D);
+        axi_read(addr_x(0), rdata, rresp);
+        check("P1 read OKAY",  rresp == OKAY);
+        check("P1 read data",  rdata === 32'hCAFE_F00D);
+
+        // P2: write burst, latency 4 (pipelining visible)
+        rsp_lat = 4;  init_mem(32'h2000_0000);  clear_stats();  new_burst();
+        for (int k = 0; k < 16; k++) add_op(1'b1, addr_w(k), 32'hD000_0000 + k * 32'h0101_0101, 4'hF);
+        t0 = cyc_n;
+        run_burst();
+        dur = cyc_n - t0;
+        score_burst("P2 write burst");
+        check("P2 in-flight depth reached the limit", max_inflight == OUT_EFF);
+        if (OUT_EFF >= 2) check("P2 pipelined burst faster than serial", dur < 16 * 4);
+
+        // P3: read burst, latency 4
+        init_mem(32'h3000_0000);  clear_stats();  new_burst();
+        for (int k = 0; k < 16; k++) add_op(1'b0, addr_r(k), 32'h0, 4'h0);
+        t0 = cyc_n;
+        run_burst();
+        dur = cyc_n - t0;
+        score_burst("P3 read burst");
+        check("P3 in-flight depth reached the limit", max_inflight == OUT_EFF);
+        if (OUT_EFF >= 2) check("P3 pipelined burst faster than serial", dur < 16 * 4);
+
+        // P4: mixed concurrent reads and writes with stall and latency
+        stall_cycles = 2;  rsp_lat = 3;  init_mem(32'h4000_0000);  clear_stats();  new_burst();
+        w_gap = 1;  r_gap = 2;
+        for (int k = 0; k < 12; k++) begin
+            add_op(1'b1, addr_w(k), 32'hE000_0000 + k * 32'h0003_0005, (k % 3 == 0) ? 4'b0011 : 4'hF);
+            add_op(1'b0, addr_r(k), 32'h0, 4'h0);
+        end
+        run_burst();
+        score_burst("P4 mixed traffic");
+
+        // P5: err_i in the middle of a burst (younger requests re-issued)
+        stall_cycles = 0;  rsp_lat = 3;  clear_faults();  init_mem(32'h5000_0000);  clear_stats();
+        new_burst();
+        for (int k = 0; k < 12; k++) begin
+            add_op(1'b1, addr_w(k), 32'hF000_0000 + k * 32'h0000_0F0F, 4'hF);
+            add_op(1'b0, addr_r(k), 32'h0, 4'h0);
+        end
+        set_fault(addr_w(5), 1, 0);
+        set_fault(addr_r(7), 1, 0);
+        run_burst();
+        score_burst("P5 err in burst");
+        check("P5 err write returned SLVERR", got_resp[10] == SLVERR);
+        check("P5 err read returned SLVERR",  got_resp[15] == SLVERR);
+
+        // P6: rty_i in the middle of a burst
+        clear_faults();  init_mem(32'h6000_0000);  clear_stats();
+        set_fault(addr_w(3), 2, 2);
+        set_fault(addr_w(9), 2, 1);
+        set_fault(addr_r(2), 2, 3);
+        set_fault(addr_r(10), 2, 1);
+        run_burst();
+        score_burst("P6 rty in burst");
+        check("P6 all responses OKAY", (got_resp[6] == OKAY) && (got_resp[18] == OKAY) &&
+                                       (got_resp[5] == OKAY) && (got_resp[21] == OKAY));
+
+        // P7: AXI B/R back-pressure; credits bound what the slave sees
+        clear_faults();  rsp_lat = 2;  init_mem(32'h7000_0000);  clear_stats();  new_burst();
+        hold_first = 60;
+        for (int k = 0; k < 12; k++) begin
+            add_op(1'b1, addr_w(k), 32'h7A00_0000 + k, 4'hF);
+            add_op(1'b0, addr_r(k), 32'h0, 4'h0);
+        end
+        fork
+            run_burst();
+            begin
+                repeat (hold_first - 3) @(posedge clk_i);
+                w_at = exec_w_total;
+                r_at = exec_r_total;
+            end
+        join
+        score_burst("P7 back-pressure");
+        check("P7 writes in the slave before release within credit", w_at <= REQ_DEPTH);
+        check("P7 reads in the slave before release within credit",  r_at <= REQ_DEPTH);
+
+        // P8: random rounds with random faults, latency, stall and AXI gaps
+        for (int rnd = 0; rnd < 3; rnd++) begin
+            clear_faults();  init_mem(32'h8000_0000 + rnd * 32'h0100_0000);  clear_stats();  new_burst();
+            stall_cycles = $urandom_range(0, 2);
+            rsp_lat      = $urandom_range(1, 5);
+            w_gap        = $urandom_range(0, 2);
+            r_gap        = $urandom_range(0, 2);
+            b_gap        = $urandom_range(0, 2);
+            rr_gap       = $urandom_range(0, 2);
+            for (int k = 0; k < 24; k++) begin
+                add_op(1'b1, addr_w(k), $urandom(), 4'($urandom_range(1, 15)));
+                add_op(1'b0, addr_r(k), 32'h0, 4'h0);
+                case ($urandom_range(0, 7))
+                    0:       set_fault(addr_w(k), 1, 0);
+                    1:       set_fault(addr_w(k), 2, $urandom_range(1, 3));
+                    2:       set_fault(addr_r(k), 1, 0);
+                    3:       set_fault(addr_r(k), 2, $urandom_range(1, 3));
+                    default: ;
+                endcase
+            end
+            run_burst();
+            score_burst($sformatf("P8 random round %0d", rnd));
+        end
+    endtask
+
+    //-------------------------------------------------------------------------
+    // Suite 2: bounded retry policy (MAX_RETRIES > 0)
+    //-------------------------------------------------------------------------
+    task automatic suite2();
+        reg [1:0]   bresp, rresp;
+        reg [D-1:0] rdata;
+        slave_defaults();  init_mem(32'h1000_0000);  clear_stats();
+
+        // R1: MAX_RETRIES rty responses then ack is still OKAY
+        set_fault(addr_x(1), 2, MAX_RETRIES);
+        axi_write(addr_x(1), 32'hAAAA_0001, 4'hF, bresp);
+        check("R1 BRESP=OKAY at the retry limit", bresp == OKAY);
+        check("R1 MAX_RETRIES+1 attempts",        acc_cnt[widx(addr_x(1))] == MAX_RETRIES + 1);
+        check("R1 executed once",                 exec_cnt[widx(addr_x(1))] == 1);
+        check("R1 data written",                  mem[widx(addr_x(1))] === 32'hAAAA_0001);
+
+        // R2: one more rty gives up with SLVERR and the write never executes
+        set_mem(addr_x(2), 32'h0BAD_0BAD);
+        set_fault(addr_x(2), 2, MAX_RETRIES + 1);
+        axi_write(addr_x(2), 32'hAAAA_0002, 4'hF, bresp);
+        check("R2 BRESP=SLVERR past the limit",   bresp == SLVERR);
+        check("R2 MAX_RETRIES+1 attempts only",   acc_cnt[widx(addr_x(2))] == MAX_RETRIES + 1);
+        check("R2 write not executed",            exec_cnt[widx(addr_x(2))] == 0);
+        check("R2 memory unchanged",              mem[widx(addr_x(2))] === 32'h0BAD_0BAD);
+
+        // R3: a read that always retries gives up
+        set_mem(addr_x(3), 32'h3333_3333);
+        set_fault(addr_x(3), 2, 100000);
+        axi_read(addr_x(3), rdata, rresp);
+        check("R3 RRESP=SLVERR",                  rresp == SLVERR);
+        check("R3 MAX_RETRIES+1 attempts only",   acc_cnt[widx(addr_x(3))] == MAX_RETRIES + 1);
+
+        // R4: retry budget is fresh after a give-up
+        set_fault(addr_x(4), 2, MAX_RETRIES);
+        axi_write(addr_x(4), 32'hAAAA_0004, 4'hF, bresp);
+        check("R4 BRESP=OKAY after an earlier give-up", bresp == OKAY);
+        check("R4 MAX_RETRIES+1 attempts",        acc_cnt[widx(addr_x(4))] == MAX_RETRIES + 1);
+
+        // R5: two back-to-back requests each use the full budget
+        set_fault(addr_x(5), 2, MAX_RETRIES);
+        set_fault(addr_x(6), 2, MAX_RETRIES);
+        axi_write(addr_x(5), 32'hAAAA_0005, 4'hF, bresp);
+        check("R5 first BRESP=OKAY",              bresp == OKAY);
+        axi_write(addr_x(6), 32'hAAAA_0006, 4'hF, bresp);
+        check("R5 second BRESP=OKAY",             bresp == OKAY);
+        check("R5 second used MAX_RETRIES+1 attempts", acc_cnt[widx(addr_x(6))] == MAX_RETRIES + 1);
+
+        // R6: a give-up ahead of younger requests (they are re-issued, not lost)
+        clear_faults();  init_mem(32'h6000_0000);  clear_stats();  rsp_lat = 3;
+        new_burst();
+        add_op(1'b1, addr_w(0), 32'h6A6A_6A6A, 4'hF);
+        add_op(1'b0, addr_r(0), 32'h0, 4'h0);
+        add_op(1'b0, addr_r(1), 32'h0, 4'h0);
+        set_fault(addr_w(0), 2, 100000);
+        run_burst();
+        score_burst("R6 give-up ahead of younger reads");
+        check("R6 give-up response is SLVERR",    got_resp[0] == SLVERR);
+        check("R6 younger reads OKAY",            (got_resp[1] == OKAY) && (got_resp[2] == OKAY));
+
+        // R7: random rounds with rty counts around the limit and some errors
+        for (int rnd = 0; rnd < 3; rnd++) begin
+            clear_faults();  init_mem(32'h7000_0000 + rnd * 32'h0100_0000);  clear_stats();  new_burst();
+            stall_cycles = $urandom_range(0, 2);
+            rsp_lat      = $urandom_range(1, 4);
+            w_gap        = $urandom_range(0, 2);
+            r_gap        = $urandom_range(0, 2);
+            for (int k = 0; k < 20; k++) begin
+                add_op(1'b1, addr_w(k), $urandom(), 4'hF);
+                add_op(1'b0, addr_r(k), 32'h0, 4'h0);
+                case ($urandom_range(0, 5))
+                    0:       set_fault(addr_w(k), 2, $urandom_range(1, MAX_RETRIES + 2));
+                    1:       set_fault(addr_r(k), 2, $urandom_range(1, MAX_RETRIES + 2));
+                    2:       set_fault(addr_w(k), 1, 0);
+                    default: ;
+                endcase
+            end
+            run_burst();
+            score_burst($sformatf("R7 random round %0d", rnd));
+        end
+    endtask
+
+    //-------------------------------------------------------------------------
+    // Run the suite when started
+    //-------------------------------------------------------------------------
+    initial begin : RUN
+        done         = 1'b0;
+        pass_count   = 0;
+        fail_count   = 0;
+        drv_timeouts = 0;
+        x_cnt        = 0;
+        cyc_viol     = 0;
+        stb_viol     = 0;
+        cyc_n        = 0;
+        ex_n         = 0;
+        exec_w_total = 0;
+        exec_r_total = 0;
+        max_inflight = 0;
+        pq_head = 0;  pq_tail = 0;  pq_n = 0;
+        clear_faults();
+        clear_stats();
+        new_burst();
+        wait (go);
+        @(posedge clk_i);
+        reset_dut();
+        case (SUITE)
+            0:       suite0();
+            1:       suite1();
+            default: suite2();
+        endcase
+        check("no X on Wishbone request signals", x_cnt == 0);
+        check("CYC_O drops for a clock after err_i / rty_i", cyc_viol == 0);
+        check("STB_O held until accepted", stb_viol == 0);
+        $display("[env%0d] REQ_DEPTH=%0d MAX_OUTSTANDING=%0d MAX_RETRIES=%0d suite %0d: %0d passed, %0d failed",
+                 ID, REQ_DEPTH, MAX_OUTSTANDING, MAX_RETRIES, SUITE, pass_count, fail_count);
+        done = 1'b1;
+    end : RUN
+
+endmodule : wgm_env
+
+//-----------------------------------------------------------------------------
+// Top level: run each configuration in turn
+//-----------------------------------------------------------------------------
+module wishbone_generic_master_tb;
+
+    bit clk_i = 1'b0;
+    initial forever #5ns clk_i = ~clk_i;
+
+    reg  go0 = 0, go1 = 0, go2 = 0, go3 = 0, go4 = 0, go5 = 0, go6 = 0, go7 = 0;
+    wire dn0, dn1, dn2, dn3, dn4, dn5, dn6, dn7;
+    integer p0, p1, p2, p3, p4, p5, p6, p7;
+    integer f0, f1, f2, f3, f4, f5, f6, f7;
+
+    wgm_env #(.ID(0), .REQ_DEPTH(1), .MAX_OUTSTANDING(1), .MAX_RETRIES(0), .SUITE(0))
+        e0 (.clk_i(clk_i), .go(go0), .done(dn0), .pass_count(p0), .fail_count(f0));
+    wgm_env #(.ID(1), .REQ_DEPTH(8), .MAX_OUTSTANDING(4), .MAX_RETRIES(0), .SUITE(1))
+        e1 (.clk_i(clk_i), .go(go1), .done(dn1), .pass_count(p1), .fail_count(f1));
+    wgm_env #(.ID(2), .REQ_DEPTH(3), .MAX_OUTSTANDING(3), .MAX_RETRIES(0), .SUITE(1))
+        e2 (.clk_i(clk_i), .go(go2), .done(dn2), .pass_count(p2), .fail_count(f2));
+    wgm_env #(.ID(3), .REQ_DEPTH(4), .MAX_OUTSTANDING(1), .MAX_RETRIES(0), .SUITE(1))
+        e3 (.clk_i(clk_i), .go(go3), .done(dn3), .pass_count(p3), .fail_count(f3));
+    wgm_env #(.ID(4), .REQ_DEPTH(4), .MAX_OUTSTANDING(2), .MAX_RETRIES(3), .SUITE(2))
+        e4 (.clk_i(clk_i), .go(go4), .done(dn4), .pass_count(p4), .fail_count(f4));
+    wgm_env #(.ID(5), .REQ_DEPTH(2), .MAX_OUTSTANDING(1), .MAX_RETRIES(1), .SUITE(2))
+        e5 (.clk_i(clk_i), .go(go5), .done(dn5), .pass_count(p5), .fail_count(f5));
+    wgm_env #(.ID(6), .REQ_DEPTH(3), .MAX_OUTSTANDING(3), .MAX_RETRIES(2), .SUITE(2))
+        e6 (.clk_i(clk_i), .go(go6), .done(dn6), .pass_count(p6), .fail_count(f6));
+    // MAX_OUTSTANDING above REQ_DEPTH is clamped
+    wgm_env #(.ID(7), .REQ_DEPTH(2), .MAX_OUTSTANDING(8), .MAX_RETRIES(0), .SUITE(1))
+        e7 (.clk_i(clk_i), .go(go7), .done(dn7), .pass_count(p7), .fail_count(f7));
+
+    initial begin : TIMEOUT
+        #40ms;
+        $display("[TIMEOUT] @%t", $realtime);
+        $display("[wishbone_generic_master_tb] SIMULATION FAIL");
+        $finish;
+    end : TIMEOUT
+
+    initial begin : MAIN
+        integer pass_total, fail_total;
+        $timeformat(-9, 3, " ns", 12);
+        go0 = 1;  wait (dn0);
+        go1 = 1;  wait (dn1);
+        go2 = 1;  wait (dn2);
+        go3 = 1;  wait (dn3);
+        go4 = 1;  wait (dn4);
+        go5 = 1;  wait (dn5);
+        go6 = 1;  wait (dn6);
+        go7 = 1;  wait (dn7);
+        pass_total = p0 + p1 + p2 + p3 + p4 + p5 + p6 + p7;
+        fail_total = f0 + f1 + f2 + f3 + f4 + f5 + f6 + f7;
+        $display("=== SUMMARY: %0d PASS, %0d FAIL ===", pass_total, fail_total);
+        if (fail_total == 0) $display("[wishbone_generic_master_tb] SIMULATION PASS");
         else                 $display("[wishbone_generic_master_tb] SIMULATION FAIL");
         $finish;
-    end : STIMULUS
+    end : MAIN
 
 endmodule : wishbone_generic_master_tb
 `default_nettype wire
-
-//-----------------------------------------------------------------------------
-// Revision History
-//   v1.0  2020-XX-XX  (pre-vc) KDG  Initial 4-test stability checker against
-//                                   the empty RTL stub.
-//   v2.0  2026-05-14  25bc523  KDG  Rewritten for the implemented master:
-//                                   AXI-Lite driver tasks, programmable WB B4
-//                                   slave model (stall/ack-delay/err/rty),
-//                                   8 directed tests covering write, read,
-//                                   stall, deferred ack, err -> SLVERR, and
-//                                   rty -> auto-retry.
-//-----------------------------------------------------------------------------

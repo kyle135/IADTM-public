@@ -21,7 +21,8 @@
 //      The write datapath captures the AW and W channels independently
 //      and commits the access once both have been received; the read
 //      datapath returns data the cycle after the AR handshake. Unmapped
-//      offsets return AXI_RESP_SLVERR on read and write.
+//      offsets return AXI_RESP_SLVERR on read and write, as does a CS_SEL
+//      write whose value is not a valid chip-select index (>= NUM_CS).
 //
 //      Clock polarity (CPOL) and phase (CPHA) are compile-time
 //      parameters on the embedded master; the wrapper itself is
@@ -223,7 +224,11 @@ module axim_spi
                             r_start_request <= 1'b1;
                     end
                     ADDR_CS_SEL: begin
-                        if (r_wstrb[0]) r_cs_sel <= r_wdata_axi[CSW-1:0];
+                        // Reject an index with no chip-select line: register unchanged, SLVERR.
+                        if (r_wstrb[0]) begin
+                            if (r_wdata_axi < NUM_CS) r_cs_sel      <= r_wdata_axi[CSW-1:0];
+                            else                      o_s_axi_bresp <= AXI_RESP_SLVERR;
+                        end
                     end
                     ADDR_PHASE_EN: begin
                         if (r_wstrb[0]) begin

@@ -72,9 +72,17 @@ module hand_shake_synchronizer
     //        |     <:<---.  |     <:<--.     |
     //        '------'    |  '------'   |     |
     // src_clk -----------'-------------'     |
-    always_ff @(posedge src_clk) begin : DST_TO_SRC_VALID_SYNC
-        src_dst_val_r1 <= dst_val_r2;
-        src_dst_val_r2 <= src_dst_val_r1;    
+    always_ff @(posedge src_clk, negedge src_rst_n) begin : DST_TO_SRC_VALID_SYNC
+        if (!src_rst_n) begin
+            // An acknowledge may still be in flight, so src_rdy stays low until the
+            // destination's echo has been seen low through both stages.
+            src_dst_val_r1 <= 1'b1;
+            src_dst_val_r2 <= 1'b1;
+        end
+        else begin
+            src_dst_val_r1 <= dst_val_r2;
+            src_dst_val_r2 <= src_dst_val_r1;
+        end
     end : DST_TO_SRC_VALID_SYNC
 
     always_ff @(posedge dst_clk, negedge dst_rst_n) begin : SRC_TO_DST_VALID_SYNC
