@@ -4,7 +4,9 @@
 // Description: Simulation/reference framebuffer for a raster-driven 2C02 pixel path.
 //              PPU pixels are written at their native 256x240 coordinates. A separate
 //              reader can inspect the completed frame without coupling the pixel
-//              producer to a display timing model.
+//              producer to a display timing model. The read is registered, so
+//              o_read_rgb follows i_read_x / i_read_y by one clock and the pixel
+//              store maps to block RAM.
 //--------------------------------------------------------------------------------------
 `default_nettype none
 
@@ -26,13 +28,20 @@ module nes_2c02_framebuffer #(
 );
 
     localparam integer PIXEL_COUNT = WIDTH * HEIGHT;
+    localparam integer INDEX_WIDTH = $clog2(PIXEL_COUNT);
     logic [23:0] r_pixels [0:PIXEL_COUNT-1];
+    logic [23:0] r_read_rgb;
+    logic        r_read_in_range;
+    logic        w_write_enable;
     integer write_index;
     integer read_index;
 
     always_comb begin
+        w_write_enable = i_rst_n && i_pixel_valid &&
+                         (i_pixel_x < WIDTH) && (i_pixel_y < HEIGHT);
+        write_index = i_pixel_y * WIDTH + i_pixel_x;
         read_index = (i_read_y < HEIGHT) ? (i_read_y * WIDTH + i_read_x) : 0;
-        o_read_rgb = (i_read_x < WIDTH) ? r_pixels[read_index] : 24'h000000;
+        o_read_rgb = r_read_in_range ? r_read_rgb : 24'h000000;
     end
 
     always_ff @(posedge i_clk) begin
@@ -41,13 +50,18 @@ module nes_2c02_framebuffer #(
         end else begin
             if (i_frame_start)
                 o_frame_ready <= 1'b0;
-            if (i_pixel_valid && (i_pixel_x < WIDTH) && (i_pixel_y < HEIGHT)) begin
-                write_index = i_pixel_y * WIDTH + i_pixel_x;
-                r_pixels[write_index] <= i_pixel_rgb;
-                if ((i_pixel_x == WIDTH - 1) && (i_pixel_y == HEIGHT - 1))
-                    o_frame_ready <= 1'b1;
-            end
+            if (w_write_enable && (i_pixel_x == WIDTH - 1) && (i_pixel_y == HEIGHT - 1))
+                o_frame_ready <= 1'b1;
         end
+    end
+
+    // Neither the pixel store nor its read register is reset, so the tools map
+    // the store to block RAM.
+    always_ff @(posedge i_clk) begin
+        if (w_write_enable)
+            r_pixels[write_index[INDEX_WIDTH-1:0]] <= i_pixel_rgb;
+        r_read_rgb <= r_pixels[read_index[INDEX_WIDTH-1:0]];
+        r_read_in_range <= (i_read_x < WIDTH);
     end
 
 endmodule

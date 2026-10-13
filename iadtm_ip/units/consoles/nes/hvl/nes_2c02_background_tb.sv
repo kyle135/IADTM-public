@@ -5,9 +5,12 @@ module nes_2c02_background_tb;
     logic clk;
     logic rst_n;
     logic ppu_tick;
-    logic [8:0] dot;
-    logic [8:0] scanline;
-    logic visible;
+    wire [8:0] dot;
+    wire [8:0] scanline;
+    wire visible;
+    logic [8:0] dot_d1, dot_d2;
+    logic [8:0] scanline_d1, scanline_d2;
+    logic [17:0] chr_address_d1;
     logic [7:0] ppu_ctrl;
     logic [7:0] ppu_mask;
     logic [7:0] scroll_x;
@@ -29,6 +32,17 @@ module nes_2c02_background_tb;
     wire sprite0_hit;
     wire sprite_overflow;
 
+    // The renderer reads its memories synchronously and prepares each scanline's
+    // sprites during the scanline before, so it is exercised on a free-running
+    // raster rather than at forced positions.
+    /* verilator lint_off PINMISSING */
+    nes_2c02_timing timing (
+        .i_clk(clk), .i_rst_n(rst_n), .i_ppu_tick(ppu_tick),
+        .i_rendering_enabled(1'b0), .i_pattern_table_high(1'b0),
+        .o_dot(dot), .o_scanline(scanline), .o_visible(visible)
+    );
+    /* verilator lint_on PINMISSING */
+
     nes_2c02_background #(.CHR_STORAGE_BANKS(4)) dut (
         .i_clk(clk), .i_rst_n(rst_n), .i_ppu_tick(ppu_tick),
         .i_dot(dot), .i_scanline(scanline), .i_visible(visible),
@@ -47,6 +61,15 @@ module nes_2c02_background_tb;
     initial clk = 1'b0;
     always #5 clk = ~clk;
 
+    // The outputs are two clocks behind the raster position.
+    always_ff @(posedge clk) begin
+        dot_d1 <= dot;
+        dot_d2 <= dot_d1;
+        scanline_d1 <= scanline;
+        scanline_d2 <= scanline_d1;
+        chr_address_d1 <= dut.w_chr_address;
+    end
+
     task automatic check(input logic condition, input string message);
         if (!condition)
             $fatal(1, "FAIL [%0s] x=%0d y=%0d rgb=%06h", message,
@@ -58,10 +81,22 @@ module nes_2c02_background_tb;
       #1;
     endtask
 
+    // Wait until the outputs are those of the given raster position.
+    task automatic goto_output(input logic [8:0] at_scanline, input logic [8:0] at_dot);
+        do @(negedge clk);
+        while (!((scanline_d2 == at_scanline) && (dot_d2 == at_dot)));
+    endtask
+
+    // Let the current scene reach the sprites of the next frame: they are
+    // prepared one scanline ahead, starting on the pre-render line.
+    task automatic next_frame;
+        do @(negedge clk);
+        while (!((scanline == 9'd260) && (dot == 9'd0)));
+    endtask
+
     initial begin
         rst_n = 1'b0;
         ppu_tick = 1'b0;
-        dot = 0; scanline = 0; visible = 0;
         ppu_ctrl = 0; ppu_mask = 8'h0A;
         scroll_x = 0; scroll_y = 0;
         mirror_mode = 0; mapper1_active = 1; chr_4k_mode = 1;
@@ -69,7 +104,9 @@ module nes_2c02_background_tb;
         mapper3_chr_bank = 0; mapper3_active = 0;
         ppu_dat_wr = 0; ppu_adr = 0; ppu_dat_out = 0;
         repeat (2) @(posedge clk);
+        @(negedge clk);
         rst_n = 1'b1;
+        ppu_tick = 1'b1;
 
         dut.r_nametable[0] = 8'd1;
         dut.r_nametable[11'h1C0] = 8'h00;
@@ -80,18 +117,16 @@ module nes_2c02_background_tb;
         dut.r_oam[1] = 8'h00;
         dut.r_oam[2] = 8'h00;
         dut.r_oam[3] = 8'h00;
-        dot = 9'd1;
-        scanline = 9'd0;
-        visible = 1'b1;
-        ppu_tick = 1'b1;
-        #1;
+        next_frame();
+        goto_output(9'd0, 9'd1);
         check(pixel_valid && pixel_x == 0 && pixel_y == 0,
               "native raster emits pixel zero");
         check(pixel_rgb == 24'hFFFFFF, "CHR and palette produce native RGB");
 
           dut.r_palette[1] = 6'h21;
           ppu_mask = 8'h0B;
-          #1;
+          next_frame();
+          goto_output(9'd0, 9'd1);
           check(pixel_rgb == 24'hFFFFFF,
               "PPUMASK grayscale reduces the palette index to its base color");
 
@@ -103,46 +138,39 @@ module nes_2c02_background_tb;
           dut.r_oam[2] = 8'h00;
           dut.r_oam[3] = 8'h00;
           ppu_mask = 8'h1E;
-          scanline = 9'd1;
-          dot = 9'd1;
-          #1;
+          next_frame();
+          goto_output(9'd1, 9'd1);
         check(pixel_rgb == 24'h3FBFFF && sprite0_hit,
               "native sprite pixel and sprite-0 hit compose correctly");
+          goto_output(9'd1, 9'd20);
+        check(sprite0_hit, "sprite-0 hit remains set after the overlap dot");
+          goto_output(9'd261, 9'd2);
+        check(!sprite0_hit, "sprite-0 hit clears at pre-render dot 1");
 
           // PPUMASK left-edge bits independently gate background and sprites.
           dut.r_palette[1] = 6'h20;
           ppu_mask = 8'h18;
-          #1;
+          goto_output(9'd1, 9'd1);
         check(pixel_rgb == 24'hFFFFFF && !dut.w_sprite0_hit_event,
               "both layers are clipped in the left eight pixels");
           ppu_mask = 8'h1A;
-          #1;
+          goto_output(9'd1, 9'd1);
         check(pixel_rgb == 24'hFFFFFF && !dut.w_sprite0_hit_event,
               "background-left enable does not enable sprites");
           ppu_mask = 8'h1C;
-          #1;
+          goto_output(9'd1, 9'd1);
         check(pixel_rgb == 24'h3FBFFF && !dut.w_sprite0_hit_event,
               "sprite-left enable does not expose clipped background");
           ppu_mask = 8'h1E;
-          #1;
+          goto_output(9'd1, 9'd1);
         check(dut.w_sprite0_hit_event, "both left-edge enables permit sprite-0 hit");
-          clock_pixel();
-          dot = 9'd20;
-          #1;
-        check(sprite0_hit, "sprite-0 hit remains set after the overlap dot");
-          scanline = 9'd261;
-          dot = 9'd1;
-          clock_pixel();
-        check(!sprite0_hit, "sprite-0 hit clears at pre-render dot 1");
-          scanline = 9'd1;
-          dot = 9'd256;
-          #1;
+          goto_output(9'd1, 9'd256);
         check(!dut.w_sprite0_hit_event, "sprite-0 hit is excluded at x=255");
           dut.r_oam[3] = 8'd8;
           dut.r_nametable[1] = 8'd1;
-          dot = 9'd9;
           ppu_mask = 8'h18;
-          #1;
+          next_frame();
+          goto_output(9'd1, 9'd9);
         check(dut.w_sprite0_hit_event,
               "left-edge mask no longer applies at x=8");
 
@@ -156,20 +184,18 @@ module nes_2c02_background_tb;
               "$3F10 palette write aliases universal background $3F00");
           dut.r_palette[0] = 8'h21;
           ppu_mask = 8'h01;
-          dot = 9'd20;
-          scanline = 9'd20;
-          #1;
+          goto_output(9'd20, 9'd20);
         check(pixel_rgb == 24'hFFFFFF,
               "grayscale masks palette index low bits against reference palette");
           dut.r_palette[0] = 8'h20;
           ppu_mask = 8'h20;
-          #1;
+          goto_output(9'd20, 9'd20);
         check(pixel_rgb == 24'hFFBFBF, "red emphasis reference output");
           ppu_mask = 8'h40;
-          #1;
+          goto_output(9'd20, 9'd20);
         check(pixel_rgb == 24'hBFFFBF, "green emphasis reference output");
           ppu_mask = 8'h80;
-          #1;
+          goto_output(9'd20, 9'd20);
         check(pixel_rgb == 24'hBFBFFF, "blue emphasis reference output");
 
           // CNROM bank switching: the same tile must read from the selected 8 KB CHR bank.
@@ -177,18 +203,16 @@ module nes_2c02_background_tb;
           mapper1_active = 1'b0;
           mapper3_active = 1'b1;
           mapper3_chr_bank = 5'd0;
-        dot = 9'd1;
         dut.r_palette[1] = 6'h21;
         dut.r_chr[17'h00010] = 8'hC0;
         dut.r_chr[17'h02010] = 8'h00;
-          scanline = 9'd0;
-          #1;
-        check(dut.w_chr_address == 17'h00010 && dut.w_pattern_low == 8'hC0 &&
+          goto_output(9'd0, 9'd1);
+        check(chr_address_d1 == 18'h00010 && dut.w_pattern_low == 8'hC0 &&
               pixel_rgb == 24'h3FBFFF,
               "CNROM bank zero supplies the background pattern");
           mapper3_chr_bank = 5'd1;
-          #1;
-        check(dut.w_chr_address == 18'h02010 && dut.w_pattern_low == 8'h00 &&
+          goto_output(9'd0, 9'd1);
+        check(chr_address_d1 == 18'h02010 && dut.w_pattern_low == 8'h00 &&
               pixel_rgb == 24'hFFFFFF,
               "CNROM bank one supplies the background pattern");
 
