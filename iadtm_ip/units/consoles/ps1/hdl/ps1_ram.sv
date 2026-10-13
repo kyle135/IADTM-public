@@ -32,27 +32,35 @@ module ps1_ram
 
     localparam int WORDS = 524288;
 
-    logic [31:0] r_mem [0:WORDS-1];
-    wire         w_access = i_sel && (i_we || i_re);
+    // One byte-wide memory per lane: the form both Quartus and Vivado map to
+    // block RAM with per-byte write enables.
+    logic [7:0]  r_mem0 [0:WORDS-1];
+    logic [7:0]  r_mem1 [0:WORDS-1];
+    logic [7:0]  r_mem2 [0:WORDS-1];
+    logic [7:0]  r_mem3 [0:WORDS-1];
+    wire         w_access   = i_sel && (i_we || i_re);
     wire [18:0]  w_word_adr = i_adr[20:2];
+    // Reset only qualifies the access: nothing is written or read while it is
+    // asserted.
+    wire         w_write    = i_rst_n && w_access && i_we;
+    wire         w_read     = i_rst_n && w_access && i_re;
 
     always_ff @(posedge i_clk or negedge i_rst_n) begin
-        if (!i_rst_n) begin
-            o_rdat <= 32'd0;
-            o_ack  <= 1'b0;
-        end else begin
-            o_ack <= w_access;
+        if (!i_rst_n) o_ack <= 1'b0;
+        else          o_ack <= w_access;
+    end
 
-            if (w_access && i_we) begin
-                if (i_byte_en[0]) r_mem[w_word_adr][7:0]   <= i_wdat[7:0];
-                if (i_byte_en[1]) r_mem[w_word_adr][15:8]  <= i_wdat[15:8];
-                if (i_byte_en[2]) r_mem[w_word_adr][23:16] <= i_wdat[23:16];
-                if (i_byte_en[3]) r_mem[w_word_adr][31:24] <= i_wdat[31:24];
-            end
+    // Neither the memories nor the read register are reset, so they map to
+    // block RAM.
+    always_ff @(posedge i_clk) begin
+        if (w_write && i_byte_en[0]) r_mem0[w_word_adr] <= i_wdat[7:0];
+        if (w_write && i_byte_en[1]) r_mem1[w_word_adr] <= i_wdat[15:8];
+        if (w_write && i_byte_en[2]) r_mem2[w_word_adr] <= i_wdat[23:16];
+        if (w_write && i_byte_en[3]) r_mem3[w_word_adr] <= i_wdat[31:24];
 
-            if (w_access && i_re) begin
-                o_rdat <= r_mem[w_word_adr];
-            end
+        if (w_read) begin
+            o_rdat <= {r_mem3[w_word_adr], r_mem2[w_word_adr],
+                       r_mem1[w_word_adr], r_mem0[w_word_adr]};
         end
     end
 

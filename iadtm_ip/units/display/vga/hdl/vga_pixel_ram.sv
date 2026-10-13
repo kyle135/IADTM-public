@@ -28,7 +28,7 @@ module vga_pixel_ram
     // Clocks and resets                        // Descriptions
     //------------------------------------------//---------------------------------------
     input  wire              i_clk,             // Clock
-    input  wire              i_rst_n,            // Active-low asynchronous reset
+    input  wire              i_rst_n,            // Active-low reset (blocks writes)
     //------------------------------------------//---------------------------------------
     // Write port (CPU / DMA side)              // Descriptions
     //------------------------------------------//---------------------------------------
@@ -59,18 +59,17 @@ module vga_pixel_ram
     //-----------------------------------------------------------------------------------
     // Sequential logic
     //-----------------------------------------------------------------------------------
-    always_ff @(posedge i_clk, negedge i_rst_n) begin : WRITE_PORT
-        if (!i_rst_n) begin
-            // Memory cleared on reset (optional; some tools infer to 0 anyway)
-        end
-        else if (i_wr_en) begin
+    // Neither the memory nor its read register is reset, so the array maps to
+    // block RAM. Reset only qualifies the write enable: nothing is written
+    // while it is asserted.
+    always_ff @(posedge i_clk) begin : WRITE_PORT
+        if (i_rst_n && i_wr_en) begin
             r_mem[i_wr_addr] <= i_wr_data;
         end
     end : WRITE_PORT
 
-    always_ff @(posedge i_clk, negedge i_rst_n) begin : READ_PORT
-        if (!i_rst_n) o_rd_data <= '0;
-        else         o_rd_data <= r_mem[i_rd_addr];
+    always_ff @(posedge i_clk) begin : READ_PORT
+        o_rd_data <= r_mem[i_rd_addr];
     end : READ_PORT
 
 endmodule : vga_pixel_ram

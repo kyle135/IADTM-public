@@ -96,11 +96,10 @@ module axim_vga
         end
     endfunction
 
+    // Register read data. Framebuffer words come from the shadow RAM instead.
     function automatic [AXD-1:0] f_read_data;
         input [AXA-1:0] addr;
-        reg [AXA-1:0] fb_off;
         begin
-            fb_off = addr - ADDR_FB_BASE;
             if (addr == ADDR_ID)
                 f_read_data = AXD'(32'h5647_4158);
             else if (addr == ADDR_STATUS)
@@ -110,8 +109,6 @@ module axim_vga
                 f_read_data = AXD'({30'd0, r_ctl_bg_force, r_ctl_fb_wr_en});
             else if (addr == ADDR_BGCOLOR)
                 f_read_data = AXD'({2'b00, r_bg_color});
-            else if ((addr >= ADDR_FB_BASE) && (fb_off[AXA-1:2] < FB_WORDS))
-                f_read_data = AXD'({2'b00, r_fb_shadow[fb_off[FB_ADDR_W+1:2]]});
             else
                 f_read_data = '0;
         end
@@ -143,6 +140,10 @@ module axim_vga
     reg                 r_wr_error;
     // 
     reg [29:0]              r_fb_shadow [0:FB_WORDS-1]; //-------------------------------
+    // Read data: registers, or the shadow RAM's registered read port
+    reg [AXD-1:0]           r_reg_rdata;
+    reg [29:0]              r_fb_shadow_rdata;
+    reg                     r_rd_fb_sel;
     // VGA controller outputs (registered)              //
     wire [9:0]              w_core_vga_r;               //
     wire [9:0]              w_core_vga_g;               //
@@ -157,6 +158,12 @@ module axim_vga
     //
     wire [AXA-1:0] w_wr_fb_off;
     wire [AXA-1:0] w_rd_fb_off;
+    // Read beat being loaded this cycle
+    wire           w_rd_load;
+    wire [AXA-1:0] w_rd_load_addr;
+    wire [AXA-1:0] w_rd_load_fb_off;
+    wire           w_rd_load_fb_hit;
+    wire           w_fb_shadow_wr;
     //
     wire w_wr_fb_hit;
     wire w_rd_fb_hit;
@@ -182,6 +189,17 @@ module axim_vga
     assign w_rd_fb_hit = (r_rd_addr >= ADDR_FB_BASE) && (w_rd_fb_off[AXA-1:2] < FB_WORDS);
     assign w_wr_reg_hit = (r_wr_addr == ADDR_CONTROL) || (r_wr_addr == ADDR_BGCOLOR);
     assign w_wr_addr_ok = w_wr_fb_hit || w_wr_reg_hit;
+    // A read beat is loaded when a read address is accepted, or when a beat is
+    // taken and more remain. Its address selects register data or the shadow RAM.
+    assign w_rd_load = (s_axim_arvalid && s_axim_arready) ||
+                       (w_rd_hs && r_rd_active && (r_rd_beats_left != 0));
+    assign w_rd_load_addr = (s_axim_arvalid && s_axim_arready) ? s_axim_araddr :
+                            ((r_rd_burst == 2'b01 || r_rd_burst == 2'b10) ?
+                             (r_rd_addr + w_rd_step) : r_rd_addr);
+    assign w_rd_load_fb_off = w_rd_load_addr - ADDR_FB_BASE;
+    assign w_rd_load_fb_hit = (w_rd_load_addr >= ADDR_FB_BASE) &&
+                              (w_rd_load_fb_off[AXA-1:2] < FB_WORDS);
+    assign w_fb_shadow_wr = w_wr_hs && w_wr_fb_hit && s_axim_wstrb[0] && r_ctl_fb_wr_en;
     // Output pixel data is either from the framebuffer (core VGA controller outputs) or the forced background color, based on control register settings
     assign o_vga_r = r_ctl_bg_force ? r_bg_color[29:20] : w_core_vga_r;
     assign o_vga_g = r_ctl_bg_force ? r_bg_color[19:10] : w_core_vga_g;
@@ -191,6 +209,7 @@ module axim_vga
         s_axim_awready = (!r_wr_active) && (!s_axim_bvalid);
         s_axim_wready  = r_wr_active;
         s_axim_arready = (!r_rd_active) && (!s_axim_rvalid);
+        s_axim_rdata   = r_rd_fb_sel ? AXD'({2'b00, r_fb_shadow_rdata}) : r_reg_rdata;
     end
 
     //-----------------------------------------------------------------------------------
@@ -210,7 +229,8 @@ module axim_vga
             r_rd_beats_left  <= '0;
             r_rd_size        <= '0;
             r_rd_burst       <= '0;
-            s_axim_rdata     <= '0;
+            r_reg_rdata      <= '0;
+            r_rd_fb_sel      <= 1'b0;
             s_axim_rresp     <= '0;
             s_axim_rvalid    <= 1'b0;
             s_axim_rlast     <= 1'b0;
@@ -239,7 +259,6 @@ module axim_vga
                     r_fb_wr_en   <= 1'b1;
                     r_fb_wr_addr <= w_wr_fb_off[FB_ADDR_W+1:2];
                     r_fb_wr_data <= s_axim_wdata[29:0];
-                    r_fb_shadow[w_wr_fb_off[FB_ADDR_W+1:2]] <= s_axim_wdata[29:0];
                     r_last_fb_wr_addr <= w_wr_fb_off[FB_ADDR_W+1:2];
                 end else if (r_wr_addr == ADDR_CONTROL) begin
                     if (s_axim_wstrb[0]) r_ctl_fb_wr_en <= s_axim_wdata[0];
@@ -274,7 +293,6 @@ module axim_vga
                 s_axim_rvalid    <= 1'b1;
                 s_axim_rlast     <= (s_axim_arlen == 0);
                 s_axim_rresp     <= (s_axim_arburst == 2'b10 || s_axim_arburst == 2'b01) ? 2'b00 : 2'b10;
-                s_axim_rdata     <= f_read_data(s_axim_araddr);
             end else if (w_rd_hs && r_rd_active) begin
                 if (r_rd_beats_left == 0) begin
                     r_rd_active   <= 1'b0;
@@ -286,11 +304,26 @@ module axim_vga
                         r_rd_addr <= r_rd_addr + w_rd_step;
 
                     s_axim_rlast <= (r_rd_beats_left == 1);
-                    s_axim_rdata <= f_read_data((r_rd_burst == 2'b01 || r_rd_burst == 2'b10) ?
-                                                 (r_rd_addr + w_rd_step) : r_rd_addr);
                 end
             end
+
+            if (w_rd_load) begin
+                r_reg_rdata <= f_read_data(w_rd_load_addr);
+                r_rd_fb_sel <= w_rd_load_fb_hit;
+            end
         end
+    end
+
+    // Shadow framebuffer. Neither the memory nor its read register is reset, so
+    // the array maps to block RAM.
+    always @(posedge s_axim_clk) begin
+        if (w_fb_shadow_wr)
+            r_fb_shadow[w_wr_fb_off[FB_ADDR_W+1:2]] <= s_axim_wdata[29:0];
+    end
+
+    always @(posedge s_axim_clk) begin
+        if (w_rd_load)
+            r_fb_shadow_rdata <= r_fb_shadow[w_rd_load_fb_off[FB_ADDR_W+1:2]];
     end
 
     //-----------------------------------------------------------------------------------
@@ -302,8 +335,8 @@ module axim_vga
         //---------------------------------//--------------------------------------------
         .H_ACTIVE       ( H_ACTIVE      ), // Active horizontal pixels (visible area)
         .V_ACTIVE       ( V_ACTIVE      ), // Active vertical pixels (visible area)
-        .MAX_WIDTH      ( MAX_WIDTH     ), // Maximum horizontal resolution supported by framebuffer
-        .MAX_HEIGHT     ( MAX_HEIGHT    ), // Maximum vertical resolution supported by framebuffer
+        .MAX_W          ( MAX_WIDTH     ), // Maximum horizontal resolution supported by framebuffer
+        .MAX_H          ( MAX_HEIGHT    ), // Maximum vertical resolution supported by framebuffer
         .USE_FRAMEBUFFER( 1'b1          )) // In a more advanced implementation, you could make USE_FRAMEBUFFER a parameter that enables or disables the internal
     u_vga_controller                       //--------------------------------------------
     (   //---------------------------------//--------------------------------------------
