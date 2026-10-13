@@ -360,3 +360,4 @@ The latest result is 7,380 cells, 302 flip-flops, 225,837 um2 cell area,
 | 2026-08-02 | `56848feb` | Gate 10 | Added lint, mapped synthesis, and 7.16 MHz timing closure. |
 | 2026-08-02 | `87cd4299` | Gate 11 | Added the interval timer, PSG, GPIO, translated wrapper decode, and unit/instruction-level peripheral coverage. |
 | 2026-08-02 | `87cd4299` | Gate 12 | Added wrapper-level PC Engine-style ROM/work-RAM bring-up with reset-vector, PC-progress, and bus-side-effect checks. |
+| 2026-10-13 | `37f72ad5` | FPGA synthesis | `huc_6280_psg.sv`: the LFO temporaries (`lfo_sample`, `lfo_delta`, `effective_frequency`) get defaults at the top of the period `always_comb`. Assigned only inside the LFO branch they inferred latches, which Quartus rejects. They are read only where they are assigned, so behaviour is unchanged; `gate3_smoke` and `gate3_regression` pass, and the unit completes `xilinx_synth` and `altera_synth`. |

@@ -1470,6 +1470,7 @@ hash after `git commit`.
 
 | Rev | Date | Commit | Summary | Resolved Issues |
 |-----|------------|------------|---------|-----------------|
+| 0.3 | 2026-10-13 | `407431e6` | **Filelist carries `math_common_pkg.sv`.** `inc/mips32_1x2_filelist.mk` now lists `units/math/hdl/math_common_pkg.sv`, which `boot_rom_ahb.sv` imports for `clog2`; without it the unit did not elaborate from its own filelist. No RTL change. | _none_ |
 | 0.2 | 2026-08-05 | `60dc5087` | Added controlled secondary release, dual-core interrupt coverage, architectural SC result writeback, cross-core LL reservation invalidation, `SYNC` ordering, and the verified EP4CGX150 CDC contract. | OI-R2, OI-R5, OI-V1 |
 | 0.1 | 2026-06-16 | `6d463fa3` | **Documentation update for the mips32_1x2 CPU complex README.** Reformatted to the CPU README standard; folded the flat §1–§18 layout into the canonical §1–§13 scheme (planning content moved to §10, risks to §11 OI-R items), added the mandatory §1 status line, §9 synthesis skeleton, and identity/footer frame. | _n/a_ |
 

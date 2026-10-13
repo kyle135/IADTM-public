@@ -31,3 +31,12 @@ make iverilog_all
 ```
 
 Smoke test: `hvl/axim_vga_tb.sv`.
+
+## Known Issues / TODO
+
+- **Default memory size.** At the defaults (640x480, 30-bit pixels) the framebuffer in
+  `vga_pixel_ram` and the AXI readback copy in `axim_vga` are 9.2 Mbit each, 600 RAMB36 in
+  total. That is more than any installed 7-series part holds, so `make xilinx_synth` targets
+  the `xcu50`; Quartus does not check memory capacity during synthesis, but the EP4CE6 has
+  270 Kbit. Smaller `MAX_WIDTH` / `MAX_HEIGHT`, dropping the readback copy, or external memory
+  would bring it within reach of the usual targets.

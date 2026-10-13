@@ -7,5 +7,5 @@ Saturation and resize helper for signed fixed-point values.
 
 ## Status
 
-- HDL source present under hdl/
+- No HDL source yet: `hdl/` is empty, so the synthesis flows skip this unit
 - No HVL testbench yet (see NO_HVL.md)

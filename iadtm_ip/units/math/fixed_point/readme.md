@@ -444,3 +444,4 @@ Creative Commons Attribution 4.0 International — Kyle D. Gilsdorf
 | 16 | `fixed_point_multiply.sv` | Missing file header documentation | Added comprehensive header | 2026-06-11 | `b623189c` |
 | 17 | `fixed_point_shift_rotate.sv` | `.TOP("RTL")` hardcoded — wrapper's `TOP` parameter ignored | Changed to `.TOP(TOP)` | 2026-05-08 | `addaad13` |
 | 18 | `fixed_point_shift_rotate.sv` | Missing file header documentation | Added comprehensive header | 2026-05-08 | `addaad13` |
+| 19 | `inc/fixed_point_filelist.mk`, `count_leading/inc/count_leading_filelist.mk`, `divide/inc/divide_hdl_filelist.mk`, `shift_rotate/inc/shift_rotate_filelist.mk` | `math_common_pkg.sv`, imported for `clog2` since `8ae22b1f`, was in no filelist, so the units did not elaborate from their own filelists | Added `units/math/hdl/math_common_pkg.sv` to each filelist whose HDL imports it | 2026-10-13 | `407431e6` |

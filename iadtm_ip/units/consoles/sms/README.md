@@ -554,3 +554,4 @@ than a production-accurate console core.
 | 2026-07-04 | 74ebd525 | Status | Wired sprite overflow/collision status from the renderer into the VDP status register path and kept SMS synthesis passing. |
 | 2026-07-04 | 74ebd525 | Sprite Accuracy | Expanded sprite fetch/collision logic from slot0-only behavior toward multi-sprite, non-zero-pixel-based collision detection while preserving `make synth` closure. |
 | 2026-07-04 | 7494fa8d | Fit Closure | Reworked SMS VRAM implementation and trimmed sprite-path complexity so `make bit` succeeds on EP4CE6 with Quartus fit and assembler passing. |
+| 2026-10-13 | 37f72ad5 | Syntax Fix | Removed stray text (`plea`) left after the `w_mix` assignment in `sms_psg.sv` by `d9470bef`. It was a syntax error in every tool; `make sim` passes again, and the unit completes `xilinx_synth` and `altera_synth`. |

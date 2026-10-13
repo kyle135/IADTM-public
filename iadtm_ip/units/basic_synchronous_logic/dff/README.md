@@ -27,4 +27,9 @@ high and active-low reset, synchronous and asynchronous reset, and normal captur
 
 ## Known Issues / TODO
 
-No unit-specific open item is recorded. See the repository issue index for shared work.
+- **`dff` clashes with a Quartus primitive.** Quartus ignores a module named `dff` because the
+  name clashes with its `DFF` primitive, so the wrapper cannot be synthesized or instantiated
+  in a Quartus project. `make altera_synth` therefore synthesizes `behavioral_dff` and
+  `structural_dff`; `make xilinx_synth` synthesizes the wrapper.
+
+See the repository issue index for status and shared work.

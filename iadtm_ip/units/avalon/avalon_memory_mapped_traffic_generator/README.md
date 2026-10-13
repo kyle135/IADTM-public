@@ -197,4 +197,5 @@ Tracked as `BUG-010` and `VER-006` in the issue index. Observed with the bench's
 
 | Date | Commit | Author | Description |
 |------|--------|--------|-------------|
+| 2026-10-13 | `37f72ad5` | Kyle D. Gilsdorf | Assign `avalon_mm_byteenable` and `avalon_mm_debugaccess` in every state of the control `always_comb`. `STATE_READ_BURST`, `STATE_WRITE_REQUEST` and `STATE_WRITE_BURST` left one or both unassigned, which infers latches that Quartus rejects. Each gets the value its latch held (the state is only reached from a state that drives it), so behaviour is unchanged. The unit completes `xilinx_synth` and `altera_synth`. |
 | 2026-10-09 | `64784105` | Kyle D. Gilsdorf | Implement `performance_counter` (FEAT-007): running event count and last-epoch rate with a toggle-synchronized epoch boundary, and add the `epochLimit` parameter. Define and document the `cfg_transaction` encoding (FEAT-008): values 0-4 supported, 5-7 reserved. Replace the testbench, which did not compile, with a self-checking bench (counter environments, every encoding, write burst shape and back-pressure, statistics scoreboards). Record the burst-control findings as `BUG-010`. |

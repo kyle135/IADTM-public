@@ -15,3 +15,11 @@ Current content:
   `parity_en` / `parity_odd`)
 - `hdl/uart_receiver.sv`
 - `inc/uart_filelist.mk`
+
+## Known Issues / TODO
+
+- **`uart_receiver` sample enables.** `rx_clk_r` is clocked by `rx_clk` and holds 1 after the
+  first edge, so `clk_positive_edge_detect`, and with it `enable_rx`, is never asserted again.
+  Until `37f72ad5` the register was loaded from `rx_clk` itself, which Vivado rejects; it now
+  loads the constant it always sampled, so behaviour is unchanged. The receive sampling needs a
+  redesign.
