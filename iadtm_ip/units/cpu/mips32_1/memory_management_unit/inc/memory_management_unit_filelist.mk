@@ -27,6 +27,8 @@ MEMORY_MANAGEMENT_UNIT_HVL_DIRECTORY := $(abspath $(MEMORY_MANAGEMENT_UNIT_DIREC
 
 #----------------------------------------------------------------------------------------
 # Specify Verilog HDL Files
+# This unit's HDL imports math_common_pkg::clog2.
+ALL_VERILOG_HDL_FILES += $(IADTM_IP_DIRECTORY)/units/math/hdl/math_common_pkg.sv
 ALL_VERILOG_HDL_FILES += \
 	$(MIPS32_1_DIRECTORY)/coprocessor_0/hdl/tlb.sv \
 	$(MEMORY_MANAGEMENT_UNIT_HDL_DIRECTORY)/memory_management_unit.sv

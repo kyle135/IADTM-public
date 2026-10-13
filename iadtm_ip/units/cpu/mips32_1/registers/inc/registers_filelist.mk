@@ -30,6 +30,8 @@ ALL_C_FILES +=
 ALL_VERILOG_INCLUDE += $(REGISTERS_INCLUDE)
 #----------------------------------------------------------------------------------------
 # Specify Verilog HDL Files
+# This unit's HDL imports math_common_pkg::clog2.
+ALL_VERILOG_HDL_FILES += $(IADTM_IP_DIRECTORY)/units/math/hdl/math_common_pkg.sv
 ALL_VERILOG_HDL_FILES += \
 	$(REGISTERS_HDL_DIRECTORY)/registers.sv
 #----------------------------------------------------------------------------------------

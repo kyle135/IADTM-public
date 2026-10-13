@@ -24,6 +24,8 @@ ALL_VERILOG_INCLUDE += $(MIPS32_1X2_INCLUDE)
 
 #----------------------------------------------------------------------------------------
 # Specify Verilog HDL Files
+# This unit's HDL imports math_common_pkg::clog2.
+ALL_VERILOG_HDL_FILES += $(IADTM_IP_DIRECTORY)/units/math/hdl/math_common_pkg.sv
 ALL_VERILOG_HDL_FILES += \
 	$(MIPS32_1X2_HDL_DIRECTORY)/ahb_decoder.sv \
 	$(MIPS32_1X2_HDL_DIRECTORY)/boot_rom_ahb.sv \

@@ -65,6 +65,8 @@ include $(MIPS32_1_DIRECTORY)/coprocessor_1/inc/coprocessor_1_filelist.mk
 include $(IADTM_IP_DIRECTORY)/units/math/floating_point/inc/floating_point_arithmetic_filelist.mk
 #----------------------------------------------------------------------------------------
 # Specify Verilog HDL Files
+# This unit's HDL imports math_common_pkg::clog2.
+ALL_VERILOG_HDL_FILES += $(IADTM_IP_DIRECTORY)/units/math/hdl/math_common_pkg.sv
 ALL_VERILOG_HDL_FILES += \
 	$(MIPS32_1_HDL_DIRECTORY)/mips32_1_hdl_pkg.sv \
 	$(MIPS32_1_HDL_DIRECTORY)/mips32_1.sv

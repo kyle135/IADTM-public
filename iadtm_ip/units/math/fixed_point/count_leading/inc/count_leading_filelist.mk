@@ -34,6 +34,8 @@ ALL_VERILOG_INCLUDE += \
 #----------------------------------------------------------------------------------------
 # Specify Verilog RTL Files
 #----------------------------------------------------------------------------------------
+# This unit's HDL imports math_common_pkg::clog2.
+ALL_VERILOG_HDL_FILES += $(IADTM_IP_DIRECTORY)/units/math/hdl/math_common_pkg.sv
 ALL_VERILOG_HDL_FILES += \
     $(COUNTLEADING_HDL_DIRECTORY)/count_leading_ones.sv \
     $(COUNTLEADING_HDL_DIRECTORY)/count_leading_zeros.sv

@@ -27,6 +27,8 @@ include $(IADTM_IP_DIRECTORY)/units/math/fixed_point/inc/fixed_point_filelist.mk
 ALL_VERILOG_INCLUDE += $(FP_ADD_SUB_INC_DIRECTORY)
 #------------------------------------------------------------------------------
 # HDL Files
+# This unit's HDL imports math_common_pkg::clog2.
+ALL_VERILOG_HDL_FILES += $(IADTM_IP_DIRECTORY)/units/math/hdl/math_common_pkg.sv
 ALL_VERILOG_HDL_FILES += \
     $(FP_ADD_SUB_HDL_DIRECTORY)/floating_point_add_subtract.sv
 #------------------------------------------------------------------------------

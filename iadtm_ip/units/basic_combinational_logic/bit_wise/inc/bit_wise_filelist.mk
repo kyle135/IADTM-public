@@ -50,6 +50,7 @@ ALL_VERILOG_HDL_FILES += \
     $(BIT_WISE_HDL_DIRECTORY)/behavioral_bit_wise_xor_shifted.sv \
     $(BIT_WISE_HDL_DIRECTORY)/bit_wise_and.sv \
     $(BIT_WISE_HDL_DIRECTORY)/bit_wise_nand.sv \
+    $(BIT_WISE_HDL_DIRECTORY)/bit_wise_shift_mux.sv \
     $(BIT_WISE_HDL_DIRECTORY)/data_flow_bit_wise_and.sv \
     $(BIT_WISE_HDL_DIRECTORY)/data_flow_bit_wise_nand.sv \
     $(BIT_WISE_HDL_DIRECTORY)/data_flow_bit_wise_nor.sv \

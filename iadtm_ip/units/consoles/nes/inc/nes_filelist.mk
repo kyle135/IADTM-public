@@ -51,6 +51,7 @@ ALL_VERILOG_HDL_FILES += \
 	$(NES_HDL_DIRECTORY)/nes_2c02_timing.sv \
 	$(NES_HDL_DIRECTORY)/nes_2c02_framebuffer.sv \
 	$(NES_HDL_DIRECTORY)/nes_2c02_background.sv \
+	$(NES_HDL_DIRECTORY)/nes_2c02_sprite_eval.sv \
 	$(NES_HDL_DIRECTORY)/nes_2c02_reference.sv \
 	$(NES_HDL_DIRECTORY)/nes_mapper1.sv \
 	$(NES_HDL_DIRECTORY)/nes_mapper3.sv \

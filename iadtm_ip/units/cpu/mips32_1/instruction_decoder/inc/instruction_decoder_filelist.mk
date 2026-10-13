@@ -32,6 +32,8 @@ ALL_VERILOG_INCLUDE += \
 	$(INSTRUCTION_DECODER_HVL_DIRECTORY)/test/src
 #----------------------------------------------------------------------------------------
 # Specify Verilog HDL Files
+# This unit's HDL imports math_common_pkg::clog2.
+ALL_VERILOG_HDL_FILES += $(IADTM_IP_DIRECTORY)/units/math/hdl/math_common_pkg.sv
 ALL_VERILOG_HDL_FILES += \
 	$(IADTM_IP_DIRECTORY)/units/cpu/mips32_1/hdl/mips32_1_hdl_pkg.sv \
 	$(INSTRUCTION_DECODER_HDL_DIRECTORY)/instruction_decoder.sv
