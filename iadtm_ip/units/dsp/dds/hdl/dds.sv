@@ -83,14 +83,14 @@ module non_commensurate_sample_mapper
     parameter uint32_t A_SCX   = 10,                      // Last X Samples for the last part of the current chip
     parameter uint32_t A_SCY   =  6,                      // First Y Samples for the beginning part of the next chip
     // Waveforms                                          //---------------------------------------
-    parameter string psin_fname = "inc/psin.vh",          // + SIN File Name
-    parameter string nsin_fname = "inc/nsin.vh",          // - SIN File Name
-    parameter string pcos_fname = "inc/pcos.vh",          // + COS File Name
-    parameter string ncos_fname = "inc/ncos.vh",          // - COS File Name
-    parameter string psin_pcos_fname = "inc/psin_pcos.vh",// + SIN + COS File Name
-    parameter string psin_ncos_fname = "inc/psin_ncos.vh",// + SIN - COS File Name
-    parameter string nsin_pcos_fname = "inc/nsin_pcos.vh",// - SIN + COS File Name
-    parameter string nsin_ncos_fname = "inc/nsin_ncos.vh" // - SIN - COS File Name    
+    parameter        psin_fname = "inc/psin.vh",          // + SIN File Name
+    parameter        nsin_fname = "inc/nsin.vh",          // - SIN File Name
+    parameter        pcos_fname = "inc/pcos.vh",          // + COS File Name
+    parameter        ncos_fname = "inc/ncos.vh",          // - COS File Name
+    parameter        psin_pcos_fname = "inc/psin_pcos.vh",// + SIN + COS File Name
+    parameter        psin_ncos_fname = "inc/psin_ncos.vh",// + SIN - COS File Name
+    parameter        nsin_pcos_fname = "inc/nsin_pcos.vh",// - SIN + COS File Name
+    parameter        nsin_ncos_fname = "inc/nsin_ncos.vh" // - SIN - COS File Name    
 )  (//----------------------------------------------------//---------------------------------------
     // AXI-Stream Core                                    // Descriptions
     //----------------------------------------------------//---------------------------------------
@@ -157,7 +157,7 @@ module non_commensurate_sample_mapper
     // Syncnronous Logic
     //---------------------------------------------------------------------------------------------
     genvar i;
-    generate for (i = 0; i < J_S; i = i + 1) begin
+    generate for (i = 0; i < J_S; i = i + 1) begin : FC_PHASE
         always @* axis_fc_phase_r[i] = axis_fc_phase_w[i];
     end
     endgenerate

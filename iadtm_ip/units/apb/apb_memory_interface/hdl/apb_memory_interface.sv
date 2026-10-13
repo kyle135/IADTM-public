@@ -110,8 +110,9 @@ module apb_memory_interface
     // mem_rena is asserted during writes as well so mem_rdat is valid for
     // the read-modify-write merge.
     //-------------------------------------------------------------------------
+    genvar i;
     generate
-        for (genvar i = 0; i < B; i++) begin : g_byte_strobe
+        for (i = 0; i < B; i++) begin : g_byte_strobe
             assign mem_wdat[i*BYTE_W +: BYTE_W] = pstrb[i]
                 ? pwdata[i*BYTE_W +: BYTE_W]
                 : mem_rdat[i*BYTE_W +: BYTE_W];

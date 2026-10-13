@@ -56,6 +56,9 @@ package apb_hdl_pkg;
         APB_INSTRUCTION = 1'b1      //
     } apb_data_instruction_t;       //
 
+    // Quartus Prime Standard has no support for unions. Only the verification
+    // environment uses this type, so Quartus synthesis does not see it.
+`ifndef ALTERA_RESERVED_QIS
     typedef union packed {              //
         logic [2:0]  protection;        //
         struct packed {                 //
@@ -64,6 +67,7 @@ package apb_hdl_pkg;
             apb_privileged_access_t p;  // [0] Normal or privileged
         } apb_protection_s;             //
     } apb_protection_t;
+`endif
 
     // PSTRB — Write byte-enable strobe (APB4, §2.4)
     //   One bit per byte lane of PWDATA.  Only drives meaning during a write

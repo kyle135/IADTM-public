@@ -59,10 +59,10 @@ module apb_memory
     // Parameters and typedefs
     //-------------------------------------------------------------------------
     typedef enum reg [1:0] {
-        APB_IDLE  = 'd0,                        // Idle state: no transfer in progresS
-        APB_READ  = 'd1,                        // Read state: read transfer in progress
-        APB_WRITE = 'd2,                        // Write state: write transfer in progress
-        APB_ERROR = 'd3                         // Error state: transfer failed 
+        APB_IDLE  = 2'd0,                       // Idle state: no transfer in progresS
+        APB_READ  = 2'd1,                       // Read state: read transfer in progress
+        APB_WRITE = 2'd2,                       // Write state: write transfer in progress
+        APB_ERROR = 2'd3                        // Error state: transfer failed 
     } apb_slave_state_t;
 
     //-------------------------------------------------------------------------

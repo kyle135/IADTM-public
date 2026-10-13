@@ -123,6 +123,11 @@ module huc_6280_psg (
     endfunction
 
     always_comb begin
+        // The LFO temporaries are only read where they are assigned below; the
+        // defaults keep them from inferring latches.
+        lfo_sample          = 0;
+        lfo_delta           = 0;
+        effective_frequency = 0;
         for (period_index = 0; period_index < 6; period_index = period_index + 1)
             w_period[period_index] = (r_frequency[period_index] == 12'd0) ?
                                      20'd4096 : {8'd0, r_frequency[period_index]};

@@ -155,6 +155,7 @@ module avalon_memory_mapped_traffic_generator
             avalon_mm_address     = base_address + (cur_burst_count * word_size_in_bytes);
             avalon_mm_write       = FALSE;                                       //
             avalon_mm_read        = TRUE;                                        //
+            avalon_mm_byteenable  = {$bits (avalon_mm_byteenable) {1'b1}};       // Held from STATE_READ_REQUEST
             avalon_mm_debugaccess = 1'b0;                                        //
             // State-Machine Control                                             //---------------------------------
             if        ((avalon_mm_readdatavalid == TRUE) && (cur_burst_count != cfg_burst_count - 1)) begin : READ_BURST_DONE
@@ -197,6 +198,7 @@ module avalon_memory_mapped_traffic_generator
             avalon_mm_write        = TRUE;                                                //
             avalon_mm_read        = FALSE;                                            //
             avalon_mm_byteenable=  {$bits (avalon_mm_byteenable) {1'b1}};        //
+            avalon_mm_debugaccess = 1'b0;                                       // Never asserted by any state
             // State-Machine Control                                                //---------------------------------
             if        ((avalon_mm_waitrequest == FALSE) && (cfg_burst_count == 0)){nxt_transaction, nxt_state} = {cur_transaction, STATE_WAIT           };
             else if    ((avalon_mm_waitrequest == FALSE) && (cfg_burst_count >  0)){nxt_transaction, nxt_state} = {cur_transaction, STATE_WRITE_BURST   };
@@ -211,6 +213,8 @@ module avalon_memory_mapped_traffic_generator
             avalon_mm_address    = base_address + (cur_burst_count);                //
             avalon_mm_write        = TRUE;                                                //
             avalon_mm_read        = FALSE;                                            //
+            avalon_mm_byteenable=  {$bits (avalon_mm_byteenable) {1'b1}};        // Held from STATE_WRITE_REQUEST
+            avalon_mm_debugaccess = 1'b0;                                       // Never asserted by any state
             // State-Machine Control                                                //---------------------------------
             if        ((avalon_mm_waitrequest == FALSE) && (cur_burst_count != cfg_burst_count - 1   ))    {nxt_transaction, nxt_state} = {cur_transaction, STATE_WRITE_BURST};    //
             else if    ((avalon_mm_waitrequest == FALSE) && (cur_burst_count == cfg_burst_count - 1   ))    {nxt_transaction, nxt_state} = {cur_transaction, STATE_WAIT       };

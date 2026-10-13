@@ -50,7 +50,6 @@ module tg16_sprite_renderer
     //-----------------------------------------------------------------------------------
     // Internal Signals
     //-----------------------------------------------------------------------------------
-    integer s;                                  // Slot Index
     integer opaque_hits;                        // Number of Opaque Sprites Hit at This Column
     integer width;                              // Current Slot's Sprite Width
     logic [9:0] rel_x;                           // Relative X Position within the Sprite
@@ -76,7 +75,7 @@ module tg16_sprite_renderer
         sample = 4'h0;
 
         if (i_enable) begin
-            for (s = 0; s < SLOT_COUNT; s = s + 1) begin
+            for (int s = 0; s < SLOT_COUNT; s = s + 1) begin
                 if (i_slot_valid[s]) begin
                     width = i_slot_wide[s] ? 16 : 8;
 

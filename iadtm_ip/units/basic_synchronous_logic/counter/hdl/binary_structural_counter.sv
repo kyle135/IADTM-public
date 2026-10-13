@@ -42,8 +42,9 @@ module structural_counter
     endgenerate
 
     // Instantiate one T flip-flop per bit
+    genvar j;
     generate
-        for (genvar j = 0; j < WIDTH; j = j + 1) begin : TFF_STAGE
+        for (j = 0; j < WIDTH; j = j + 1) begin : TFF_STAGE
             behavioural_toggle_flip_flop u_tff (
                 .clock  (clk          ),
                 .reset  (rst_n_b       ),  // T-FF uses active-high reset

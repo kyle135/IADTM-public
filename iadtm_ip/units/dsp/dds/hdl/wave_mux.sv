@@ -63,14 +63,14 @@ module wave_mux
     parameter int    A_PAS   = 2**A_PAW,          // Number of Phase Accumulator Steps
     parameter int    A_LAW   = 12,                // Phase LUT index width in bits
     parameter int    A_LAS   = 2**A_LAW,          // Number of LUT Accumulaor Steps
-    parameter string psin_fname      = "inc/psin.vh",
-    parameter string nsin_fname      = "inc/nsin.vh",
-    parameter string pcos_fname      = "inc/pcos.vh",
-    parameter string ncos_fname      = "inc/ncos.vh",
-    parameter string psin_pcos_fname = "inc/psin_pcos.vh",
-    parameter string psin_ncos_fname = "inc/psin_ncos.vh",
-    parameter string nsin_pcos_fname = "inc/nsin_pcos.vh",
-    parameter string nsin_ncos_fname = "inc/nsin_ncos.vh"
+    parameter        psin_fname      = "inc/psin.vh",
+    parameter        nsin_fname      = "inc/nsin.vh",
+    parameter        pcos_fname      = "inc/pcos.vh",
+    parameter        ncos_fname      = "inc/ncos.vh",
+    parameter        psin_pcos_fname = "inc/psin_pcos.vh",
+    parameter        psin_ncos_fname = "inc/psin_ncos.vh",
+    parameter        nsin_pcos_fname = "inc/nsin_pcos.vh",
+    parameter        nsin_ncos_fname = "inc/nsin_ncos.vh"
 )  (//--------------------------------------------//-----------------------------------------------
     // Global Signals                             // Descriptions
     //--------------------------------------------//-----------------------------------------------
@@ -217,7 +217,7 @@ module wave_mux
     end
 
     genvar a;
-    generate for(a = 0; a < J_S; a = a + 1) begin
+    generate for(a = 0; a < J_S; a = a + 1) begin : WAVE_CHANGE
         always_ff @(posedge axis_fc_clk) begin
             if (a  > 0) wave_change_r[a] <= (axis_fc_phase     [4'(  a-4'd1)][A_LAW-1] & ~axis_fc_phase[a][A_LAW-1]);
             // We need to remember that last phase index from the previous clock cycle.
@@ -261,7 +261,7 @@ module wave_mux
     // wave_count_c[15] |   4    |   4    |    4   |   4    |    4   |   4    |   4    |   4    |
     //
     genvar b;
-    generate for(b = 0; b < J_S; b = b + 1) begin
+    generate for(b = 0; b < J_S; b = b + 1) begin : WAVE_COUNT
         always @* begin
             if      (b == 0) wave_count_c[b] = wave_change_r[0];
             else if (b  > 0) wave_count_c[b] = wave_change_r[b] + wave_count_c[4'(b-4'd1)];
@@ -299,7 +299,7 @@ module wave_mux
     end
 
     genvar c;
-    generate for(c = 0; c < J_S; c = c + 1) begin
+    generate for(c = 0; c < J_S; c = c + 1) begin : WAVE_SELECT
         always @(posedge axis_fc_clk) begin
             // 04/09/2025 @ 10:23AM — reverted: >= is correct for chip boundary at G_WpC waves
             if ((current_wave_count_r + wave_count_r[c]) >= G_WpC) begin

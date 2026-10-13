@@ -29,17 +29,17 @@ module ahb_direct_mapped_cache
 )  (//--------------------------------------//-------------------------------------------
     // Globals Signals                      // Descriptions
     //--------------------------------------//-------------------------------------------
-    input  logic         i_clk,
-    input  logic         i_rst_n,
+    input  wire          i_clk,
+    input  wire          i_rst_n,
     //----------------------------------------------------------------------
     // AHB-Lite slave port  (upstream master → cache)
     //----------------------------------------------------------------------
-    input  logic         i_s_HSEL,
-    input  logic [  1:0] i_s_HTRANS,
-    input  logic         s_HWRITE,
-    input  logic [  2:0] s_HSIZE,
-    input  logic [A-1:0] s_HADDR,
-    input  logic [D-1:0] s_HWDATA,
+    input  wire          i_s_HSEL,
+    input  wire  [  1:0] i_s_HTRANS,
+    input  wire          s_HWRITE,
+    input  wire  [  2:0] s_HSIZE,
+    input  wire  [A-1:0] s_HADDR,
+    input  wire  [D-1:0] s_HWDATA,
     output logic [D-1:0] s_HRDATA,
     output logic         s_HREADY,
 
@@ -52,8 +52,8 @@ module ahb_direct_mapped_cache
     output logic [  2:0] m_HSIZE,
     output logic [A-1:0] m_HADDR,
     output logic [D-1:0] m_HWDATA,
-    input  logic [D-1:0] m_HRDATA,
-    input  logic         m_HREADY
+    input  wire  [D-1:0] m_HRDATA,
+    input  wire          m_HREADY
 );
     //-----------------------------------------------------------------------------------
     // Type Definitions

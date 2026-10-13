@@ -45,7 +45,7 @@ module mot_68000_system
     parameter integer RAM_WAITS    = 0,         // ...on a RAM cycle
     parameter integer IO_WAITS     = 1,         // ...on an I/O cycle
     parameter integer BERR_CLOCKS  = 32,        // CPU clocks without /DTACK before /BERR
-    parameter string  ROM_FILE     = ""        // $readmemh image of 16-bit words ("" = none)
+    parameter         ROM_FILE     = ""        // $readmemh image of 16-bit words ("" = none)
 )  (//------------------------------------------//---------------------------------------
     // Clock and reset                          // Descriptions
     //------------------------------------------//---------------------------------------

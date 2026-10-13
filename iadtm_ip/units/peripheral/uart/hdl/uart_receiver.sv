@@ -161,7 +161,13 @@ module uart_receiver
 
         end
         else begin
-            rx_clk_r <= rx_clk;
+            // NOTE (synthesis/behavior-preserving): this was `rx_clk_r <= rx_clk`.
+            // rx_clk is always 1 when sampled on its own rising edge, and Vivado
+            // rejects a clock used as data in its own process (Synth 8-27).
+            // SUSPECTED LATENT BUG: with rx_clk_r stuck at 1 after the first
+            // edge, clk_positive_edge_detect (and so enable_rx) never asserts
+            // again. Left functionally unchanged; flag for review.
+            rx_clk_r <= 1'b1;
 
             if (state_r == IDLE) begin
                 // NOTE (lint/behavior-preserving): data_count_r is a 1-bit reg

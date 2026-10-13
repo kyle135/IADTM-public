@@ -48,7 +48,7 @@
 `default_nettype none
 module ps1
 #(
-    parameter string BIOS_FILE = ""
+    parameter BIOS_FILE = ""
 )
 (   //----------------------------------//-----------------------------------------------
     // Global signals                   // Descriptions

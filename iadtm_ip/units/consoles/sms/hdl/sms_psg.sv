@@ -272,7 +272,7 @@ module sms_psg
     wire [3:0] w_vn = r_noise_out  ? (4'hF - r_noise_att): 4'h0; // Volume for the noise channel
 
     // 6-bit sum: max = 4 × 15 = 60
-    wire [5:0] w_mix = {2'b0, w_v0} + {2'b0, w_v1} + {2'b0, w_v2} + {2'b0, w_vn};plea
+    wire [5:0] w_mix = {2'b0, w_v0} + {2'b0, w_v1} + {2'b0, w_v2} + {2'b0, w_vn};
 
     always_ff @(posedge i_clk, negedge i_rst_n) begin : PWM_CTR
         if (!i_rst_n) r_pwm_cnt <= 6'd0;
