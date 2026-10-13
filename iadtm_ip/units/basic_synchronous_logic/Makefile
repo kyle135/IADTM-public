@@ -24,6 +24,9 @@ TOP_NAME                := basic_synchronous_logic
 # wrapper exists). Also correct the HDL filelist variable name (the BSL filelist
 # exports basic_synchronous_logic_verilog_hdl_files, not BASICSYNCHRONOUSLOGIC_*).
 LIBRELANE_TOP                := dff
+# Quartus ignores a module named `dff` (it clashes with its DFF primitive),
+# so the Altera flow synthesizes the two implementations directly.
+ALTERA_SYNTH_TOP             := behavioral_dff structural_dff
 include $(IADTM_IP_DIRECTORY)/inc/tools.mk
 include $(IADTM_IP_DIRECTORY)/units/$(IP_NAME)/inc/$(IP_NAME)_filelist.mk
 

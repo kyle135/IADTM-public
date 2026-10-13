@@ -5,6 +5,9 @@ IADTM_IP_DIRECTORY      := $(abspath $(THIS_MAKEFILE_DIRECTORY)/../../..)
 IP_NAME    := basic_synchronous_logic
 UNIT_NAME  := dff
 TOP_NAME   := dff
+# Quartus ignores a module named `dff` (it clashes with its DFF primitive),
+# so the Altera flow synthesizes the two implementations directly.
+ALTERA_SYNTH_TOP := behavioral_dff structural_dff
 LIBRELANE_DIE_AREA := 0 0 100 100
 include $(abspath $(IADTM_IP_DIRECTORY)/inc/tools.mk)
 include $(abspath $(IADTM_IP_DIRECTORY)/units/$(IP_NAME)/$(UNIT_NAME)/inc/$(UNIT_NAME)_filelist.mk)

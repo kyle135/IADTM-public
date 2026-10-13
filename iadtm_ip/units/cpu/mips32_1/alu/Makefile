@@ -15,6 +15,7 @@ IADTM_IP_DIRECTORY := $(abspath $(THIS_MAKEFILE_DIRECTORY)/../../../..)
 IP_NAME := cpu
 UNIT_NAME := mips32_1
 TOP_NAME := alu
+FPGA_SYNTH_TOP := $(TOP_NAME)
 # Heavy SV use — use slang frontend for LibreLane synthesis.
 #----------------------------------------------------------------------------------------
 # Include dependencies

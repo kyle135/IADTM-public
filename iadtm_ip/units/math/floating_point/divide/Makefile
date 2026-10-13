@@ -6,6 +6,7 @@ IP_NAME    := math
 UNIT_NAME  := floating_point
 SUB_NAME   := divide
 TOP_NAME   := floating_point_divide
+FPGA_SYNTH_TOP := $(TOP_NAME)
 include $(abspath $(IADTM_IP_DIRECTORY)/inc/tools.mk)
 include $(abspath $(IADTM_IP_DIRECTORY)/units/$(IP_NAME)/$(UNIT_NAME)/$(SUB_NAME)/inc/$(SUB_NAME)_filelist.mk)
 TOPS              := $(TOP_NAME)

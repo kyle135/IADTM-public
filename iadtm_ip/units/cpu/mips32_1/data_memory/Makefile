@@ -19,6 +19,7 @@ IADTM_IP_DIRECTORY := $(abspath $(THIS_MAKEFILE_DIRECTORY)/../../../..)
 IP_NAME := cpu
 UNIT_NAME := mips32_1
 TOP_NAME := data_memory
+FPGA_SYNTH_TOP := $(TOP_NAME)
 #------------------------------------------------------------------------------
 # Include dependencies
 include $(abspath $(IADTM_IP_DIRECTORY)/inc/tools.mk)

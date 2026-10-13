@@ -9,6 +9,7 @@
 # Per-flow scratch dirs (clean_global in inc/tools.mk wipes these).
 **/.questa*
 **/.xilinx*
+**/.altera*
 **/.vivado*
 **/.vitis*
 **/.xvlog*

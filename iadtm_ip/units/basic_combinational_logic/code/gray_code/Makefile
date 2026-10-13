@@ -14,6 +14,7 @@ IADTM_VIP_DIRECTORY     := $(abspath $(IADTM_IP_DIRECTORY)/../iadtm_vip)
 IP_NAME                 := basic_combinational_logic
 UNIT_NAME               := gray_code
 TOP_NAME                := gray_code
+FPGA_SYNTH_TOP          := gray_code_encode gray_code_decode
 # Include dependencies
 include $(abspath $(IADTM_IP_DIRECTORY)/inc/tools.mk)
 include $(abspath $(IADTM_IP_DIRECTORY)/units/basic_combinational_logic/code/gray_code/inc/gray_code_filelist.mk)

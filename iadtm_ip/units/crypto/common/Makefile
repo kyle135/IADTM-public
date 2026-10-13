@@ -21,6 +21,7 @@ IADTM_VIP_DIRECTORY     := $(abspath $(IADTM_IP_DIRECTORY)/../iadtm_vip)
 IP_NAME                 := crypto
 UNIT_NAME               := common
 TOP_NAME                := common
+FPGA_SYNTH_TOP          := ch maj ror
 TOPS                    := $(TOP_NAME)
 # Global directives
 GLS_ENABLE              := 0

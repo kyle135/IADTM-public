@@ -305,6 +305,7 @@ C_FILES           ?= $(ALL_C_FILES)
         iverilog_compile_for_simulation iverilog_command_line_simulation \
 	iverilog_all questa_all xilinx_all vcs_all vcs_gui synthesize_design \
 		librelane_inputs librelane_prepare librelane_synth librelane clean_librelane \
+		xilinx_synth altera_synth fpga_synth clean_fpga_synth \
 		verilator_uvm_smoke layout \
         rdl-regblock rdl-header rdl-html rdl-ipxact rdl-all rdl-clean
 
@@ -312,7 +313,7 @@ C_FILES           ?= $(ALL_C_FILES)
 # Recipes
 #----------------------------------------------------------------------------------------
 ip_clean_global : clean
-	@rm -rf .questa* .xilinx* .vivado* .vitis* .xvlog* .xelab* .xsim* .iverilog* .verilator* .vcs* .yosys* *.log *.timestamp
+	@rm -rf .questa* .xilinx* .altera* .vivado* .vitis* .xvlog* .xelab* .xsim* .iverilog* .verilator* .vcs* .yosys* *.log *.timestamp
 	@rm -rf $(IP_NAME)_$(UNIT_NAME)_work
 	@rm -rf obj_dir*
 	@rm -rf csrc *.daidir *.simv *.simv.daidir ucli.key vc_hdrs.h novas.* verdiLog DVEfiles modelsim.ini .sv_lib_dpi.flag dpi.so
@@ -405,6 +406,102 @@ librelane: librelane_inputs
 
 clean_librelane:
 	@rm -rf $(LIBRELANE_PREP_DIR) runs
+
+#----------------------------------------------------------------------------------------
+# FPGA synthesis (Xilinx Vivado, Altera Quartus)
+# Synthesis only, no place-and-route: it shows that a unit's top elaborates and
+# maps on each vendor's front end.  The top and the HDL selection are shared
+# with the LibreLane flow; a unit Makefile can override any FPGA_SYNTH_*,
+# XILINX_SYNTH_* or ALTERA_SYNTH_* variable.
+#----------------------------------------------------------------------------------------
+FPGA_SYNTH_TOP          ?= $(LIBRELANE_TOP)
+FPGA_SYNTH_DEFINES      ?= SYNTHESIS
+# Both tools compile in list order, so packages go first as in the VCS flow.
+FPGA_SYNTH_HDL_FILES     = $(call vcs_pkg_first,$(LIBRELANE_HDL_FILES))
+# The unit directory comes first: $readmemh data files are named relative to
+# it, as the simulation flows run there.
+FPGA_SYNTH_INCLUDE_DIRS  = $(CURDIR) $(LIBRELANE_INCLUDE_DIRS)
+# Virtual-memory cap per run, in KiB (empty disables it).  A memory that
+# cannot be mapped to block RAM is expanded to registers, and a large one
+# would otherwise exhaust the host instead of failing.
+FPGA_SYNTH_MEMORY_KB    ?= 12000000
+FPGA_SYNTH_MEMORY_LIMIT  = $(if $(strip $(FPGA_SYNTH_MEMORY_KB)),ulimit -v $(FPGA_SYNTH_MEMORY_KB) &&)
+
+# The Vivado release named by XILINX_VERSION is preferred; any Vivado on PATH
+# is the fallback.
+XILINX_SYNTH_VIVADO     ?= $(firstword $(wildcard $(XILINX_VIVADO_BIN)/vivado) $(shell which vivado 2>/dev/null))
+XILINX_SYNTH_PART       ?= xc7a35tcpg236-1
+XILINX_SYNTH_DEFINES    ?= $(FPGA_SYNTH_DEFINES) XILINX_VIVADO
+XILINX_SYNTH_TOP        ?= $(FPGA_SYNTH_TOP)
+XILINX_SYNTH_SCRIPT     ?= $(IADTM_IP_DIRECTORY)/tools/run_xilinx_synth.tcl
+XILINX_SYNTH_DIR        ?= .xilinx_synth
+
+ALTERA_HOME             ?= /NAS/tools/altera/18.0
+ALTERA_SYNTH_QUARTUS_SH ?= $(firstword $(wildcard $(ALTERA_HOME)/quartus/bin/quartus_sh) $(shell which quartus_sh 2>/dev/null))
+ALTERA_SYNTH_FAMILY     ?= Cyclone IV E
+ALTERA_SYNTH_DEVICE     ?= EP4CE6E22C8
+# ALTERA_DUAL_PORT_RAM selects the altsyncram path of true_dual_port_memory, as
+# the Quartus board projects do.
+ALTERA_SYNTH_DEFINES    ?= $(FPGA_SYNTH_DEFINES) ALTERA_DUAL_PORT_RAM
+ALTERA_SYNTH_TOP        ?= $(FPGA_SYNTH_TOP)
+ALTERA_SYNTH_SCRIPT     ?= $(IADTM_IP_DIRECTORY)/tools/run_altera_synth.tcl
+ALTERA_SYNTH_DIR        ?= .altera_synth
+
+# A unit with no HDL (a stub) has nothing to synthesize and is skipped; a unit
+# with HDL but no top is a configuration error.
+define check_fpga_synth_inputs
+	@if [ -z "$(strip $(FPGA_SYNTH_HDL_FILES))" ]; then \
+		echo "[$(1)] SKIP: no HDL sources, nothing to synthesize"; \
+	elif [ -z "$(strip $(2))" ]; then \
+		echo "[$(1)] ERROR: no top module. Set FPGA_SYNTH_TOP." 1>&2; \
+		exit 1; \
+	fi
+endef
+
+xilinx_synth:
+	$(call check_fpga_synth_inputs,xilinx_synth,$(XILINX_SYNTH_TOP))
+	@test -x "$(XILINX_SYNTH_VIVADO)" || { \
+		echo "[xilinx_synth] ERROR: Vivado not found. Set XILINX_SYNTH_VIVADO." 1>&2; \
+		exit 1; \
+	}
+	@failed=; for top in $(if $(strip $(FPGA_SYNTH_HDL_FILES)),$(XILINX_SYNTH_TOP)); do \
+		mkdir -p $(XILINX_SYNTH_DIR)/$$top; \
+		printf '%s\n' $(FPGA_SYNTH_HDL_FILES) > $(XILINX_SYNTH_DIR)/$$top/sources.f; \
+		printf '%s\n' $(FPGA_SYNTH_INCLUDE_DIRS) > $(XILINX_SYNTH_DIR)/$$top/includes.f; \
+		echo "[xilinx_synth] $$top ($(XILINX_SYNTH_PART))"; \
+		( $(FPGA_SYNTH_MEMORY_LIMIT) cd $(XILINX_SYNTH_DIR)/$$top && $(XILINX_SYNTH_VIVADO) \
+			-mode batch \
+			-nojournal \
+			-notrace \
+			-log $$top.log \
+			-source $(XILINX_SYNTH_SCRIPT) \
+			-tclargs $$top $(XILINX_SYNTH_PART) sources.f includes.f $(XILINX_SYNTH_DEFINES) ) \
+			|| failed="$$failed $$top"; \
+	done; \
+	if [ -n "$$failed" ]; then echo "[xilinx_synth] FAILED:$$failed" 1>&2; exit 1; fi
+
+altera_synth:
+	$(call check_fpga_synth_inputs,altera_synth,$(ALTERA_SYNTH_TOP))
+	@test -x "$(ALTERA_SYNTH_QUARTUS_SH)" || { \
+		echo "[altera_synth] ERROR: Quartus not found. Set ALTERA_HOME or ALTERA_SYNTH_QUARTUS_SH." 1>&2; \
+		exit 1; \
+	}
+	@failed=; for top in $(if $(strip $(FPGA_SYNTH_HDL_FILES)),$(ALTERA_SYNTH_TOP)); do \
+		mkdir -p $(ALTERA_SYNTH_DIR)/$$top; \
+		printf '%s\n' $(FPGA_SYNTH_HDL_FILES) > $(ALTERA_SYNTH_DIR)/$$top/sources.f; \
+		printf '%s\n' $(FPGA_SYNTH_INCLUDE_DIRS) > $(ALTERA_SYNTH_DIR)/$$top/includes.f; \
+		echo "[altera_synth] $$top ($(ALTERA_SYNTH_DEVICE))"; \
+		( $(FPGA_SYNTH_MEMORY_LIMIT) cd $(ALTERA_SYNTH_DIR)/$$top && $(ALTERA_SYNTH_QUARTUS_SH) \
+			-t $(ALTERA_SYNTH_SCRIPT) \
+			$$top "$(ALTERA_SYNTH_FAMILY)" $(ALTERA_SYNTH_DEVICE) sources.f includes.f $(ALTERA_SYNTH_DEFINES) ) \
+			|| failed="$$failed $$top"; \
+	done; \
+	if [ -n "$$failed" ]; then echo "[altera_synth] FAILED:$$failed" 1>&2; exit 1; fi
+
+fpga_synth: xilinx_synth altera_synth
+
+clean_fpga_synth:
+	@rm -rf $(XILINX_SYNTH_DIR) $(ALTERA_SYNTH_DIR)
 
 
 #----------------------------------------------------------------------------------------

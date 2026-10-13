@@ -10,6 +10,7 @@ IADTM_IP_DIRECTORY := $(abspath $(MAKEFILE_DIRECTORY)/../../..)
 IP_NAME      := cpu
 UNIT_NAME    := aor3000
 TOP_NAME     := aoR3000
+FPGA_SYNTH_TOP := $(TOP_NAME)
 LIBRELANE_CLOCK_PORT := clk
 
 include $(abspath $(IADTM_IP_DIRECTORY)/inc/tools.mk)

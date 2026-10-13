@@ -16,6 +16,7 @@ UNIT_NAME                      := dds
 # — the file's header comment documents the intended rename but the module
 # itself hasn't been renamed yet. Use the actual declared name as the top.
 TOP_NAME                       := non_commensurate_sample_mapper
+FPGA_SYNTH_TOP                 := $(TOP_NAME)
 TOPS                           := $(TOP_NAME)
 # phase_accumulator.sv uses unpacked-array ports (output reg [A_LAW-1:0]
 # axis_fc_phase[J_S-1:0]), which Yosys's native read_verilog -sv frontend

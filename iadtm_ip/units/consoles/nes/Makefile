@@ -10,6 +10,8 @@ IADTM_IP_DIRECTORY := $(abspath $(MAKEFILE_DIRECTORY)/../../..)
 IP_NAME   := consoles
 UNIT_NAME := nes
 TOP_NAME  := nes
+FPGA_SYNTH_TOP := nes_2c02_reference nes_joypad nes_mapper1 nes_mapper3 nes_mapper4 \
+    nes_mapper7 nes_ppu_regs nes_vga_bg_test
 VERILATOR_USE_UVM := 0
 
 include $(abspath $(IADTM_IP_DIRECTORY)/inc/tools.mk)

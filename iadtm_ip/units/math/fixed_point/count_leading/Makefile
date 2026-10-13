@@ -9,6 +9,7 @@ SUB_NAME   := count_leading
 # name retains the "_zeros_" infix for historical reasons). DUT is the
 # count_leading_zeros wrapper inside the TB.
 TOP_NAME   := count_leading
+FPGA_SYNTH_TOP := count_leading_ones count_leading_zeros
 include $(abspath $(IADTM_IP_DIRECTORY)/inc/tools.mk)
 include $(abspath $(IADTM_IP_DIRECTORY)/units/$(IP_NAME)/$(UNIT_NAME)/$(SUB_NAME)/inc/$(SUB_NAME)_filelist.mk)
 TOPS              := $(TOP_NAME)

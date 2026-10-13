@@ -4,6 +4,7 @@ THIS_MAKEFILE_DIRECTORY := $(dir $(THIS_MAKEFILE))
 IADTM_IP_DIRECTORY := $(abspath $(THIS_MAKEFILE_DIRECTORY)/../../..)
 IP_NAME := cpu
 UNIT_NAME := ricoh_5a22
+FPGA_SYNTH_TOP := rico_5a22
 # The regression bench is plusarg-driven (make regression), so it is not a TOPS entry.
 TOPS := ricoh_5a22_register_file ricoh_5a22_decoder ricoh_5a22_alu
 

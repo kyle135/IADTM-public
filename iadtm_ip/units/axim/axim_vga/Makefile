@@ -14,6 +14,10 @@ IADTM_IP_DIRECTORY      := $(abspath $(THIS_MAKEFILE_DIRECTORY)/../../..)
 IP_NAME    := axim
 UNIT_NAME  := axim_vga
 TOP_NAME   := axim_vga
+# The 640x480 framebuffer and its readback copy need 600 RAMB36 at the
+# defaults, and Vivado checks block RAM capacity during synthesis: the
+# xc7a35t has 50. The xcu50 is the smallest installed part with enough.
+XILINX_SYNTH_PART := xcu50-fsvh2104-2-e
 #----------------------------------------------------------------------------------------
 # Include dependencies
 include $(abspath $(IADTM_IP_DIRECTORY)/inc/tools.mk)

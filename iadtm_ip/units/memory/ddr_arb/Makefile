@@ -7,6 +7,8 @@ IADTM_IP_DIRECTORY      := $(abspath $(THIS_MAKEFILE_DIRECTORY)/../../..)
 include $(IADTM_IP_DIRECTORY)/inc/tools.mk
 include $(THIS_MAKEFILE_DIRECTORY)/inc/ddr_arb_filelist.mk
 
+FPGA_SYNTH_TOP := ddr_arb
+
 DUT   := $(DDR_ARB_HDL_DIRECTORY)/ddr_arb.sv
 TB    := $(DDR_ARB_HVL_DIRECTORY)/ddr_arb_tb.sv
 BUILD := build/ddr_arb_tb

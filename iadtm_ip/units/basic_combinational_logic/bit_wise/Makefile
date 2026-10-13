@@ -20,6 +20,17 @@ IADTM_IP_DIRECTORY      := $(abspath $(THIS_MAKEFILE_DIRECTORY)/../../..)
 IP_NAME                 := basic_combinational_logic
 UNIT_NAME               := bit_wise
 TOP_NAME                := bit_wise
+FPGA_SYNTH_TOP          := bit_wise_and bit_wise_nand behavioral_bit_wise_nor \
+    behavioral_bit_wise_not behavioral_bit_wise_or \
+    behavioral_bit_wise_shift_right behavioral_bit_wise_xnor \
+    behavioral_bit_wise_xnor_shifted behavioral_bit_wise_xor \
+    behavioral_bit_wise_xor_shifted data_flow_bit_wise_nor \
+    data_flow_bit_wise_not data_flow_bit_wise_or \
+    data_flow_bit_wise_shift_left data_flow_bit_wise_shift_right \
+    data_flow_bit_wise_xnor data_flow_bit_wise_xor structural_bit_wise_nor \
+    structural_bit_wise_not structural_bit_wise_or \
+    structural_bit_wise_shift_left structural_bit_wise_shift_right \
+    structural_bit_wise_xnor structural_bit_wise_xor
 include $(IADTM_IP_DIRECTORY)/inc/tools.mk
 include $(IADTM_IP_DIRECTORY)/units/$(IP_NAME)/$(UNIT_NAME)/inc/bit_wise_filelist.mk
 

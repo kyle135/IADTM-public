@@ -13,6 +13,9 @@ IADTM_IP_DIRECTORY	    := $(abspath $(THIS_MAKEFILE_DIRECTORY)/../../..)
 IP_NAME                 := basic_combinational_logic
 UNIT_NAME               := unary
 TOP_NAME                := unary
+FPGA_SYNTH_TOP          := behavioral_unary_and behavioral_unary_nand behavioral_unary_nor \
+    behavioral_unary_nxor behavioral_unary_or behavioral_unary_xnor \
+    behavioral_unary_xor
 include $(IADTM_IP_DIRECTORY)/inc/tools.mk
 include $(IADTM_IP_DIRECTORY)/units/$(IP_NAME)/$(UNIT_NAME)/inc/$(UNIT_NAME)_filelist.mk
 

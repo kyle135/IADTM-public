@@ -14,6 +14,11 @@ include $(IADTM_IP_DIRECTORY)/units/cpu/aor3000/inc/aor3000_filelist.mk
 VERILOG_INCLUDE   := $(call uniq,$(ALL_VERILOG_INCLUDE))
 VERILOG_HDL_FILES := $(call uniq,$(ALL_VERILOG_HDL_FILES))
 PS1_HDL_FILES     := $(sort $(wildcard $(PS1_DIRECTORY)/hdl/*.sv))
+FPGA_SYNTH_TOP       := ps1
+# The 2 MB main RAM needs 512 RAMB36, and Vivado checks block RAM capacity
+# during synthesis: the xc7a35t has 50, the xcku035 has 540.
+XILINX_SYNTH_PART    := xcku035-fbva676-1-c
+FPGA_SYNTH_HDL_FILES := $(VERILOG_HDL_FILES) $(PS1_HDL_FILES)
 CPU_TB_NAME       := ps1_cpu_tb
 CPU_TB_FILE       := $(PS1_DIRECTORY)/hvl/$(CPU_TB_NAME).sv
 CPU_DUT_FILE      := $(PS1_DIRECTORY)/hdl/ps1_cpu.sv
