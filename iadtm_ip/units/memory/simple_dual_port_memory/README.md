@@ -60,12 +60,13 @@ sharing a single clock. The internal array is declared as
 primitive — Xilinx `RAMB18E1`/`RAMB36E1` in simple-dual-port mode,
 Intel M20K/M10K, or an OpenRAM-generated macro for ASIC flows.
 
-For Sky130 LibreLane builds, the default `D=32`, `N=1024`,
-`REGISTERED=1`, `RESET_RDAT=0`, `MEM_INIT_FILE=""` geometry is implemented with four
+For Sky130 LibreLane builds, the unit Makefile sets the `SKY130_SRAM` define, which makes
+`IMPLEMENTATION = "SKY130_SRAM"` the default. The default `D=32`, `N=1024`,
+`REGISTERED=1`, `RESET_RDAT=0`, `MEM_INIT_FILE=""` geometry is then implemented with four
 `sky130_sram_1kbyte_1rw1r_32x256_8` hard macros. The build requires all
-four cells to survive synthesis and fails otherwise. Other parameterizations
-retain the portable inferred-memory implementation and are not guaranteed to
-use a hard ASIC RAM macro.
+four cells to survive synthesis and fails otherwise. Without the define the default is
+`"RTL"` (portable inferred memory), and a macro-incompatible parameterization that
+selects `"SKY130_SRAM"` is an elaboration `$error`.
 
 Key features:
 
@@ -134,6 +135,7 @@ flowchart LR
 | `AR`              | `int`     | `A` (`DW = DR`), otherwise `$clog2(N*DW/DR)` | Read address width (`i_radr`) |
 | `READ_STRB`       | `bit`     | `0`     | `1` = `i_rstrb` read byte enables are applied to `o_rdat` |
 | `INJECT_PORT`     | `bit`     | `0`     | `1` = `i_einj_mask` is XORed into the data read from the array |
+| `IMPLEMENTATION`  | untyped   | `"RTL"`, or `"SKY130_SRAM"` when the `SKY130_SRAM` define is set | `"RTL"` = inferred memory. `"ALTERA"` = `altsyncram` `DUAL_PORT` (needs `DW = DR = D`, `D` a multiple of 8; byte strobes map to `byteena_a`). `"XILINX"` = `RAMB16_S9_S9` with port A writing and port B reading (needs `DW = DR = 9`, `A <= 11`; only `i_wstrb[0]` is used). Both vendor paths need `REGISTERED = 1`, `RESET_RDAT = 0`, empty `MEM_INIT_FILE`, `READ_STRB = 0`, `INJECT_PORT = 0`, and return the old word on a same-address read during write. `"SKY130_SRAM"` = four `sky130_sram_1kbyte_1rw1r_32x256_8` OpenRAM macros; requires `DW = DR = 32`, `N = 1024`, `A = 10`, `REGISTERED = 1`, `RESET_RDAT = 0`, empty `MEM_INIT_FILE`, `READ_STRB = 0`, `INJECT_PORT = 0`. Any other value or configuration is an elaboration `$error` |
 
 Derived constants:
 
@@ -299,7 +301,7 @@ Byte strobes: when the storage word `DM` is a multiple of 8, `i_wstrb` has one b
 write word and a write updates only the strobed bytes; for other widths (for example 9 and 36
 bit words) the strobe is whole-word and only `i_wstrb[0]` is used. A write and a read of
 overlapping words in the same clock returns the old data (read-before-write), as for equal widths.
-The `SKY130_SRAM` hard-macro mapping applies to the default 32-bit geometry only.
+The `IMPLEMENTATION = "SKY130_SRAM"` hard-macro mapping applies to the default 32-bit geometry only.
 
 ### 6.6 Read Byte Enables (`READ_STRB`)
 

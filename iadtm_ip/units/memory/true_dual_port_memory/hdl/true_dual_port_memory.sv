@@ -45,9 +45,18 @@
 //                          port B has N*DA/DB words and an AB-bit address. The MEM_INIT_FILE
 //                          words are the narrow storage words.
 //     - READ_MODE_A/B    : read-during-write mode per port (see above).
-//   The vendor-primitive paths (ALTERA_DUAL_PORT_RAM, XILINX_DUAL_PORT_RAM) implement the
-//   symmetric READ_FIRST configuration only; DA/DB and READ_MODE_x belong to the behavioural
-//   (inferred-memory) model.
+//     - IMPLEMENTATION   : "RTL" (default) = inferred memory.
+//                          "ALTERA"  = altsyncram BIDIR_DUAL_PORT; "XILINX" = RAMB16_S9_S9.
+//                          Both vendor primitives implement symmetric READ_FIRST only (ALTERA
+//                          needs DA=DB=D; XILINX needs DA=DB=9, A<=11) and ignore the byte
+//                          strobes, MEM_INIT_FILE and (ALTERA) RESET_RDAT.
+//                          "SKY130_SRAM" = four OpenRAM sky130_sram_1kbyte_1rw1r_32x256_8
+//                          macros. The macros have one RW and one read-only port, so port B
+//                          cannot write and port A reads nothing on a write cycle. Requires
+//                          DA=DB=32, N=1024, A=10, REGISTERED=1, RESET_RDAT=0, no
+//                          MEM_INIT_FILE, READ_MODE_A=2 (NO_CHANGE).
+//                          The default becomes "ALTERA" / "XILINX" when the legacy define
+//                          ALTERA_DUAL_PORT_RAM / XILINX_DUAL_PORT_RAM is set.
 //---------------------------------------------------------------------------------------
 module true_dual_port_memory
 #(  //----------------------------------//--------------------------------------------------
@@ -63,7 +72,16 @@ module true_dual_port_memory
     parameter int       DB            = D,     // Port B data width in bits
     parameter int       AB            = (DA == DB) ? A : $clog2((N * DA) / DB), // Port B address width
     parameter int       READ_MODE_A   = 0,     // Port A read-during-write: 0 READ_FIRST, 1 WRITE_FIRST, 2 NO_CHANGE
-    parameter int       READ_MODE_B   = 0      // Port B read-during-write: 0 READ_FIRST, 1 WRITE_FIRST, 2 NO_CHANGE
+    parameter int       READ_MODE_B   = 0,     // Port B read-during-write: 0 READ_FIRST, 1 WRITE_FIRST, 2 NO_CHANGE
+    // IMPLEMENTATION: "RTL" | "ALTERA" | "XILINX" | "SKY130_SRAM"; untyped to keep OpenROAD's slang/sv2v frontend happy.
+    // The legacy ALTERA_DUAL_PORT_RAM / XILINX_DUAL_PORT_RAM defines still select the default.
+`ifdef ALTERA_DUAL_PORT_RAM
+    parameter           IMPLEMENTATION = "ALTERA"
+`elsif XILINX_DUAL_PORT_RAM
+    parameter           IMPLEMENTATION = "XILINX"
+`else
+    parameter           IMPLEMENTATION = "RTL"
+`endif
 )  (//----------------------------------//--------------------------------------------------
     // Port A                           // Descriptions
     //----------------------------------//--------------------------------------------------
@@ -115,83 +133,6 @@ module true_dual_port_memory
     // Memory initialisation
     //-------------------------------------------------------------------------------------
 
-
-`ifdef ALTERA_DUAL_PORT_RAM
-    altsyncram
-    #(  //-------------------------------------//----------------------------------------
-        // Parameters                          // Descriptions
-        //-------------------------------------//----------------------------------------
-        .operation_mode ( "BIDIR_DUAL_PORT" ), // True dual-port RAM with independent read/write on each port
-        .width_a        ( D                 ), // Port A data width in bits
-        .widthad_a      ( A                 ), // Port A address width in bits
-        .numwords_a     ( N                 ), // Number of words in Port A
-        .width_b        ( D                 ), // Port B data width in bits
-        .widthad_b      ( A                 ), // Port B address width in bits
-        .numwords_b     ( N                 ), // Number of words in Port B
-        .read_during_write_mode_port_a ( "OLD_DATA" ), // READ_FIRST on port A
-        .read_during_write_mode_port_b ( "OLD_DATA" ), // READ_FIRST on port B
-        .outdata_aclr_a ( "NONE"           ), // Keep output reset in HDL, not via primitive async clear
-        .outdata_aclr_b ( "NONE"           ), // Keep output reset in HDL, not via primitive async clear
-        .outdata_reg_a  ( REGISTERED ? "CLOCK0" : "UNREGISTERED" ), // Port A registered output uses CLOCK0 in Quartus
-        .outdata_reg_b  ( REGISTERED ? "CLOCK1" : "UNREGISTERED" )) // Port B registered output uses CLOCK1 in Quartus
-    ram_inst                                   //----------------------------------------
-    (   //-------------------------------------//----------------------------------------
-        // Port A                              // Direction, Size & Descriptions
-        //-------------------------------------//----------------------------------------
-        .clock0         ( i_aclk            ), // [I][1] Port A clock
-        .address_a      ( i_aadr            ), // [I][A] Port A address
-        .wren_a         ( i_aena & i_awena  ), // [I][1] Port A write enable (qualified by port enable)
-        .data_a         ( i_awdat           ), // [I][D] Port A write data
-        .q_a            ( o_ardat           ), // [O][D] Port A read data
-        .aclr0          ( 1'b0              ), // [I][1] Port A asynchronous clear (not used; read data reset is handled in HDL)
-        .byteena_a      ( 1'b1              ), // [I][1] Port A byte enable (always enabled)
-        .rden_a         ( i_aena            ), // [I][1] Port A read enable
-        //-------------------------------------//----------------------------------------
-        // Port B                              // Direction, Size & Descriptions
-        //-------------------------------------//----------------------------------------
-        .clock1         ( i_bclk            ), // [I][1] Port B clock
-        .address_b      ( i_badr            ), // [I][A] Port B address
-        .wren_b         ( i_bena & i_bwena  ), // [I][1] Port B write enable (qualified by port enable)
-        .data_b         ( i_bwdat           ), // [I][D] Port B write data
-        .q_b            ( o_brdat           ), // [O][D] Port B read data
-        .aclr1          ( 1'b0              ), // [I][1] Port B asynchronous clear (not used; read data reset is handled in HDL)
-        .byteena_b      ( 1'b1              ), // [I][1] Port B byte enable (always enabled)
-        .rden_b         ( i_bena            ));// [I][1] Port B read enable
-
-`elsif XILINX_DUAL_PORT_RAM
-    wire [7:0] w_xilinx_ardat;
-    wire [7:0] w_xilinx_brdat;
-    wire       w_xilinx_aparity;
-    wire       w_xilinx_bparity;
-
-    assign o_ardat = {w_xilinx_aparity, w_xilinx_ardat};
-    assign o_brdat = {w_xilinx_bparity, w_xilinx_brdat};
-
-    RAMB16_S9_S9
-    #(  .WRITE_MODE_A ( "READ_FIRST" ),
-        .WRITE_MODE_B ( "READ_FIRST" ))
-    ram_inst
-    (   .CLKA         ( i_aclk                    ),
-        .ENA          ( i_aena                    ),
-        .SSRA         ( RESET_RDAT && !i_arst_n    ),
-        .WEA          ( i_awena && i_awstrb[0]    ),
-        .ADDRA        ( {{(11-A){1'b0}}, i_aadr}  ),
-        .DIA          ( i_awdat[7:0]              ),
-        .DIPA         ( i_awdat[8]                ),
-        .DOA          ( w_xilinx_ardat            ),
-        .DOPA         ( w_xilinx_aparity          ),
-        .CLKB         ( i_bclk                    ),
-        .ENB          ( i_bena                    ),
-        .SSRB         ( RESET_RDAT && !i_brst_n    ),
-        .WEB          ( i_bwena && i_bwstrb[0]    ),
-        .ADDRB        ( {{(11-A){1'b0}}, i_badr}  ),
-        .DIB          ( i_bwdat[7:0]              ),
-        .DIPB         ( i_bwdat[8]                ),
-        .DOB          ( w_xilinx_brdat            ),
-        .DOPB         ( w_xilinx_bparity          ));
-`else
-    // Default behavioral model (for simulation)
-
     // Memory initialization removed for synthesis compatibility.
     initial begin
         if (MEM_INIT_FILE != "") begin
@@ -223,8 +164,9 @@ module true_dual_port_memory
     // RESET_RDAT, REGISTERED, READ_MODE_x, DA and DB are compile-time parameters;
     // synthesis constant-folds both branches and eliminates dead logic.
     //-------------------------------------------------------------------------------------
+    genvar gi;
     generate
-        if (DA == DB) begin : gen_symmetric
+        if (IMPLEMENTATION == "RTL" && DA == DB) begin : gen_symmetric
             //-- Both ports are DA = DB wide: one array word per port word -----------------
             if (REGISTERED) begin : gen_registered_read
                 reg [DA-1:0] w_ta;      // port A WRITE_FIRST scratch
@@ -307,7 +249,7 @@ module true_dual_port_memory
                 end
                 always_comb o_brdat = mem[i_badr];
             end
-        end else begin : gen_asymmetric
+        end else if (IMPLEMENTATION == "RTL") begin : gen_asymmetric
             //-- Different port widths: a port word covers RA / RB storage words, lowest ----
             //-- storage word in the least significant bits ----------------------------------
             reg [DA-1:0] w_ra;          // port A read word (assembled)
@@ -396,10 +338,148 @@ module true_dual_port_memory
                 always_comb o_ardat = w_ra;
                 always_comb o_brdat = w_rb;
             end
+        end else if (IMPLEMENTATION == "ALTERA") begin : gen_altera
+            if (DA == D && DB == D && READ_MODE_A == 0 && READ_MODE_B == 0) begin : gen_primitive
+                altsyncram
+                #(  //-------------------------------------//----------------------------------------
+                    // Parameters                          // Descriptions
+                    //-------------------------------------//----------------------------------------
+                    .operation_mode ( "BIDIR_DUAL_PORT" ), // True dual-port RAM with independent read/write on each port
+                    .width_a        ( D                 ), // Port A data width in bits
+                    .widthad_a      ( A                 ), // Port A address width in bits
+                    .numwords_a     ( N                 ), // Number of words in Port A
+                    .width_b        ( D                 ), // Port B data width in bits
+                    .widthad_b      ( A                 ), // Port B address width in bits
+                    .numwords_b     ( N                 ), // Number of words in Port B
+                    .read_during_write_mode_port_a ( "OLD_DATA" ), // READ_FIRST on port A
+                    .read_during_write_mode_port_b ( "OLD_DATA" ), // READ_FIRST on port B
+                    .outdata_aclr_a ( "NONE"           ), // Keep output reset in HDL, not via primitive async clear
+                    .outdata_aclr_b ( "NONE"           ), // Keep output reset in HDL, not via primitive async clear
+                    .outdata_reg_a  ( REGISTERED ? "CLOCK0" : "UNREGISTERED" ), // Port A registered output uses CLOCK0 in Quartus
+                    .outdata_reg_b  ( REGISTERED ? "CLOCK1" : "UNREGISTERED" )) // Port B registered output uses CLOCK1 in Quartus
+                ram_inst                                   //----------------------------------------
+                (   //-------------------------------------//----------------------------------------
+                    // Port A                              // Direction, Size & Descriptions
+                    //-------------------------------------//----------------------------------------
+                    .clock0         ( i_aclk            ), // [I][1] Port A clock
+                    .address_a      ( i_aadr            ), // [I][A] Port A address
+                    .wren_a         ( i_aena & i_awena  ), // [I][1] Port A write enable (qualified by port enable)
+                    .data_a         ( i_awdat           ), // [I][D] Port A write data
+                    .q_a            ( o_ardat           ), // [O][D] Port A read data
+                    .aclr0          ( 1'b0              ), // [I][1] Port A asynchronous clear (not used; read data reset is handled in HDL)
+                    .byteena_a      ( 1'b1              ), // [I][1] Port A byte enable (always enabled)
+                    .rden_a         ( i_aena            ), // [I][1] Port A read enable
+                    //-------------------------------------//----------------------------------------
+                    // Port B                              // Direction, Size & Descriptions
+                    //-------------------------------------//----------------------------------------
+                    .clock1         ( i_bclk            ), // [I][1] Port B clock
+                    .address_b      ( i_badr            ), // [I][A] Port B address
+                    .wren_b         ( i_bena & i_bwena  ), // [I][1] Port B write enable (qualified by port enable)
+                    .data_b         ( i_bwdat           ), // [I][D] Port B write data
+                    .q_b            ( o_brdat           ), // [O][D] Port B read data
+                    .aclr1          ( 1'b0              ), // [I][1] Port B asynchronous clear (not used; read data reset is handled in HDL)
+                    .byteena_b      ( 1'b1              ), // [I][1] Port B byte enable (always enabled)
+                    .rden_b         ( i_bena            ));// [I][1] Port B read enable
+            end else begin : gen_bad_cfg
+                initial $error("true_dual_port_memory: ALTERA needs DA=DB=D and READ_MODE_A=READ_MODE_B=0");
+            end
+        end else if (IMPLEMENTATION == "XILINX") begin : gen_xilinx
+            if (DA == 9 && DB == 9 && A <= 11 && READ_MODE_A == 0 && READ_MODE_B == 0) begin : gen_primitive
+                wire [7:0] w_xilinx_ardat;
+                wire [7:0] w_xilinx_brdat;
+                wire       w_xilinx_aparity;
+                wire       w_xilinx_bparity;
+
+                assign o_ardat = {w_xilinx_aparity, w_xilinx_ardat};
+                assign o_brdat = {w_xilinx_bparity, w_xilinx_brdat};
+
+                RAMB16_S9_S9
+                #(  .WRITE_MODE_A ( "READ_FIRST" ),
+                    .WRITE_MODE_B ( "READ_FIRST" ))
+                ram_inst
+                (   .CLKA         ( i_aclk                    ),
+                    .ENA          ( i_aena                    ),
+                    .SSRA         ( RESET_RDAT && !i_arst_n    ),
+                    .WEA          ( i_awena && i_awstrb[0]    ),
+                    .ADDRA        ( {{(11-A){1'b0}}, i_aadr}  ),
+                    .DIA          ( i_awdat[7:0]              ),
+                    .DIPA         ( i_awdat[8]                ),
+                    .DOA          ( w_xilinx_ardat            ),
+                    .DOPA         ( w_xilinx_aparity          ),
+                    .CLKB         ( i_bclk                    ),
+                    .ENB          ( i_bena                    ),
+                    .SSRB         ( RESET_RDAT && !i_brst_n    ),
+                    .WEB          ( i_bwena && i_bwstrb[0]    ),
+                    .ADDRB        ( {{(11-A){1'b0}}, i_badr}  ),
+                    .DIB          ( i_bwdat[7:0]              ),
+                    .DIPB         ( i_bwdat[8]                ),
+                    .DOB          ( w_xilinx_brdat            ),
+                    .DOPB         ( w_xilinx_bparity          ));
+            end else begin : gen_bad_cfg
+                initial $error("true_dual_port_memory: XILINX needs DA=DB=9, A<=11 and READ_MODE_A=READ_MODE_B=0");
+            end
+        end else if (IMPLEMENTATION == "SKY130_SRAM") begin : gen_sky130_sram
+            //-- Four 256-word banks: port A -> macro RW port, port B -> macro read-only port --
+            if (DA == 32 && DB == 32 && N == 1024 && A == 10 && REGISTERED && !RESET_RDAT &&
+                MEM_INIT_FILE == "" && READ_MODE_A == 2) begin : gen_macro
+                wire [3:0]  w_abank_sel = 4'b0001 << i_aadr[9:8];
+                wire [3:0]  w_bbank_sel = 4'b0001 << i_badr[9:8];
+                wire        w_awr       = i_awena && (|i_awstrb);   // port A write with a strobe
+                wire        w_ard       = i_aena && !w_awr;         // port A read cycle
+                wire [31:0] w_adat [0:3];                           // macro port-0 read data per bank
+                wire [31:0] w_bdat [0:3];                           // macro port-1 read data per bank
+                reg  [1:0]  r_abank;                                // bank of the last port A read
+                reg  [1:0]  r_bbank;                                // bank of the last port B read
+                reg         r_ahold;                                // 1: o_ardat shows r_adat, not the macro
+                reg         r_bhold;                                // 1: o_brdat shows r_bdat, not the macro
+                reg  [31:0] r_adat;
+                reg  [31:0] r_bdat;
+
+                always_comb o_ardat = r_ahold ? r_adat : w_adat[r_abank];
+                always_comb o_brdat = r_bhold ? r_bdat : w_bdat[r_bbank];
+
+                // The macro output is only valid the cycle after a read, so hold the word otherwise.
+                always @(posedge i_aclk) begin
+                    r_adat  <= o_ardat;
+                    r_ahold <= !w_ard;
+                    if (w_ard)
+                        r_abank <= i_aadr[9:8];
+                end
+                always @(posedge i_bclk) begin
+                    r_bdat  <= o_brdat;
+                    r_bhold <= !i_bena;
+                    if (i_bena)
+                        r_bbank <= i_badr[9:8];
+                end
+
+                // synthesis translate_off
+                always @(posedge i_bclk) begin
+                    if (i_bena && i_bwena && (|i_bwstrb))
+                        $error("true_dual_port_memory: SKY130_SRAM port B is read-only, write dropped");
+                end
+                // synthesis translate_on
+
+                for (gi = 0; gi < 4; gi = gi + 1) begin : gen_bank
+                    sky130_sram_1kbyte_1rw1r_32x256_8 u_ram (
+                        .clk0   ( i_aclk                        ),
+                        .csb0   ( !(i_aena && w_abank_sel[gi])  ),
+                        .web0   ( !w_awr                        ),
+                        .wmask0 ( i_awstrb                      ),
+                        .addr0  ( i_aadr[7:0]                   ),
+                        .din0   ( i_awdat                       ),
+                        .dout0  ( w_adat[gi]                    ),
+                        .clk1   ( i_bclk                        ),
+                        .csb1   ( !(i_bena && w_bbank_sel[gi])  ),
+                        .addr1  ( i_badr[7:0]                   ),
+                        .dout1  ( w_bdat[gi]                    ));
+                end
+            end else begin : gen_bad_cfg
+                initial $error("true_dual_port_memory: SKY130_SRAM needs DA=DB=32, N=1024, A=10, REGISTERED=1, RESET_RDAT=0, empty MEM_INIT_FILE, READ_MODE_A=2");
+            end
+        end else begin : gen_bad_implementation
+            initial $error("true_dual_port_memory: unknown IMPLEMENTATION \"%s\" (RTL, ALTERA, XILINX or SKY130_SRAM)", IMPLEMENTATION);
         end
     endgenerate
-
-`endif
 
 endmodule : true_dual_port_memory
 `default_nettype wire

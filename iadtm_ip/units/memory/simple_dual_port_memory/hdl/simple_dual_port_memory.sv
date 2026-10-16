@@ -32,6 +32,18 @@
 //                        data is not changed, so a later read without the mask is clean.
 //                        Meant for self-test of ECC and error-handling logic in
 //                        production builds.
+//     - IMPLEMENTATION : "RTL" = inferred memory.
+//                        "ALTERA"  = altsyncram DUAL_PORT; needs DW=DR=D (a multiple of 8).
+//                        "XILINX"  = RAMB16_S9_S9 (port A writes, port B reads); needs DW=DR=9,
+//                        A<=11 and uses only i_wstrb[0].
+//                        Both vendor paths need REGISTERED=1, RESET_RDAT=0, no MEM_INIT_FILE,
+//                        READ_STRB=0 and INJECT_PORT=0, and read old data on a same-address
+//                        write.
+//                        "SKY130_SRAM" = four OpenRAM sky130_sram_1kbyte_1rw1r_32x256_8
+//                        macros. The macro path needs DW=DR=32, N=1024, A=10, REGISTERED=1,
+//                        RESET_RDAT=0, no MEM_INIT_FILE, READ_STRB=0 and INJECT_PORT=0.
+//                        The default is "SKY130_SRAM" when the SKY130_SRAM define is set,
+//                        else "RTL".
 //---------------------------------------------------------------------------------------
 module simple_dual_port_memory
 #(  //----------------------------------//--------------------------------------------------
@@ -47,7 +59,13 @@ module simple_dual_port_memory
     parameter int       DR            = D,     // Read data width in bits
     parameter int       AR            = (DW == DR) ? A : $clog2((N * DW) / DR), // Read address width
     parameter bit       READ_STRB     = 0,     // 1: i_rstrb read byte enables
-    parameter bit       INJECT_PORT   = 0      // 1: i_einj_mask XORed into the read data
+    parameter bit       INJECT_PORT   = 0,     // 1: i_einj_mask XORed into the read data
+    // IMPLEMENTATION: "RTL" | "ALTERA" | "XILINX" | "SKY130_SRAM"; untyped to keep OpenROAD's slang/sv2v frontend happy.
+`ifdef SKY130_SRAM
+    parameter           IMPLEMENTATION = "SKY130_SRAM"
+`else
+    parameter           IMPLEMENTATION = "RTL"
+`endif
 )  (//----------------------------------//--------------------------------------------------
     // Global Signals                   // Descriptions
     //----------------------------------//--------------------------------------------------
@@ -99,9 +117,8 @@ module simple_dual_port_memory
     endfunction
 
     generate
-`ifdef SKY130_SRAM
-        if (DW == 32 && DR == 32 && N == 1024 && REGISTERED && !RESET_RDAT && MEM_INIT_FILE == "" &&
-            !READ_STRB && !INJECT_PORT) begin : gen_sky130_sram
+        if (IMPLEMENTATION == "SKY130_SRAM" && DW == 32 && DR == 32 && N == 1024 && A == 10 && REGISTERED &&
+            !RESET_RDAT && MEM_INIT_FILE == "" && !READ_STRB && !INJECT_PORT) begin : gen_sky130_sram
             wire [31:0] bank_rdat [0:3];
             wire [3:0]  read_bank_select  = 4'b0001 << i_radr[9:8];
             wire [3:0]  write_bank_select = 4'b0001 << i_wadr[9:8];
@@ -134,10 +151,7 @@ module simple_dual_port_memory
                     .dout1  (bank_rdat[bank])
                 );
             end
-        end else begin : gen_inferred_memory
-`else
-        if (1) begin : gen_inferred_memory
-`endif
+        end else if (IMPLEMENTATION == "RTL") begin : gen_inferred_memory
             // MEM_INIT_FILE == "" initializes only simulation, not synthesized storage.
             initial begin
                 if (MEM_INIT_FILE != "") begin
@@ -205,6 +219,70 @@ module simple_dual_port_memory
                     o_rdat = shape(w_rd_raw, i_rstrb, i_einj_mask);
                 end
             end
+        end else if (IMPLEMENTATION == "ALTERA") begin : gen_altera
+            if (DW == D && DR == D && D % 8 == 0 && REGISTERED && !RESET_RDAT &&
+                MEM_INIT_FILE == "" && !READ_STRB && !INJECT_PORT) begin : gen_primitive
+                altsyncram
+                #(  .operation_mode                      ( "DUAL_PORT"    ), // Simple dual port: port A writes, port B reads
+                    .width_a                             ( D              ), // Write data width in bits
+                    .widthad_a                           ( A              ), // Write address width in bits
+                    .numwords_a                          ( N              ), // Number of write words
+                    .width_byteena_a                     ( D / 8          ), // One write strobe per byte
+                    .width_b                             ( D              ), // Read data width in bits
+                    .widthad_b                           ( A              ), // Read address width in bits
+                    .numwords_b                          ( N              ), // Number of read words
+                    .address_reg_b                       ( "CLOCK0"       ), // Read address registered on the single clock
+                    .outdata_reg_b                       ( "UNREGISTERED" ), // Address register gives the 1-cycle read latency
+                    .read_during_write_mode_mixed_ports  ( "OLD_DATA"     )) // Same-address read returns the old data
+                ram_inst
+                (   .clock0         ( i_clk   ),
+                    .address_a      ( i_wadr  ),
+                    .wren_a         ( i_wena  ),
+                    .byteena_a      ( i_wstrb ),
+                    .data_a         ( i_wdat  ),
+                    .address_b      ( i_radr  ),
+                    .rden_b         ( i_rena  ),
+                    .q_b            ( o_rdat  ));
+            end else begin : gen_bad_cfg
+                initial $error("simple_dual_port_memory: ALTERA needs DW=DR=D (multiple of 8), REGISTERED=1, RESET_RDAT=0, empty MEM_INIT_FILE, READ_STRB=0, INJECT_PORT=0");
+            end
+        end else if (IMPLEMENTATION == "XILINX") begin : gen_xilinx
+            if (DW == 9 && DR == 9 && A <= 11 && REGISTERED && !RESET_RDAT &&
+                MEM_INIT_FILE == "" && !READ_STRB && !INJECT_PORT) begin : gen_primitive
+                wire [7:0] w_xilinx_rdat;
+                wire       w_xilinx_parity;
+
+                assign o_rdat = {w_xilinx_parity, w_xilinx_rdat};
+
+                RAMB16_S9_S9
+                #(  .WRITE_MODE_A ( "READ_FIRST" ),
+                    .WRITE_MODE_B ( "READ_FIRST" ))
+                ram_inst
+                (   .CLKA         ( i_clk                      ),
+                    .ENA          ( i_wena                     ),
+                    .SSRA         ( 1'b0                       ),
+                    .WEA          ( i_wena && i_wstrb[0]       ),
+                    .ADDRA        ( {{(11-A){1'b0}}, i_wadr}   ),
+                    .DIA          ( i_wdat[7:0]                ),
+                    .DIPA         ( i_wdat[8]                  ),
+                    .DOA          (                            ),
+                    .DOPA         (                            ),
+                    .CLKB         ( i_clk                      ),
+                    .ENB          ( i_rena                     ),
+                    .SSRB         ( 1'b0                       ),
+                    .WEB          ( 1'b0                       ),
+                    .ADDRB        ( {{(11-A){1'b0}}, i_radr}   ),
+                    .DIB          ( 8'h00                      ),
+                    .DIPB         ( 1'b0                       ),
+                    .DOB          ( w_xilinx_rdat              ),
+                    .DOPB         ( w_xilinx_parity            ));
+            end else begin : gen_bad_cfg
+                initial $error("simple_dual_port_memory: XILINX needs DW=DR=9, A<=11, REGISTERED=1, RESET_RDAT=0, empty MEM_INIT_FILE, READ_STRB=0, INJECT_PORT=0");
+            end
+        end else if (IMPLEMENTATION == "SKY130_SRAM") begin : gen_bad_cfg
+            initial $error("simple_dual_port_memory: SKY130_SRAM needs DW=DR=32, N=1024, A=10, REGISTERED=1, RESET_RDAT=0, empty MEM_INIT_FILE, READ_STRB=0, INJECT_PORT=0");
+        end else begin : gen_bad_implementation
+            initial $error("simple_dual_port_memory: unknown IMPLEMENTATION \"%s\" (RTL, ALTERA, XILINX or SKY130_SRAM)", IMPLEMENTATION);
         end
     endgenerate
 

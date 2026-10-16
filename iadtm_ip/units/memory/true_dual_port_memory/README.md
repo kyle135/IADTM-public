@@ -23,10 +23,10 @@ FIFO directly on this RAM.
 The coding style infers Xilinx BRAM (`RAMB18E1`/`RAMB36E1`) and Intel
 M20K/M10K primitives in true-dual-port mode. The installed Sky130 OpenRAM
 macros provide one read/write port plus one read-only port, so they cannot
-preserve this unit's two-write-port contract. LibreLane therefore leaves this
-unit on the inferred-memory path until a compatible `2rw` hard macro is
-available; mapping it to the installed `1rw1r` macros would be functionally
-incorrect.
+preserve this unit's two-write-port contract. `IMPLEMENTATION = "SKY130_SRAM"`
+still maps the unit onto them with port B restricted to reads (see §3); the
+default `"RTL"` keeps the full contract, and LibreLane stays on the
+inferred-memory path.
 
 ---
 
@@ -150,6 +150,7 @@ flowchart LR
 | `AB`              | `int`     | `A` (`DA = DB`), otherwise `$clog2(N*DA/DB)` | Port B address width (`i_badr`) |
 | `READ_MODE_A`     | `int`     | `0`     | Port A read-during-write: `0` READ_FIRST, `1` WRITE_FIRST, `2` NO_CHANGE |
 | `READ_MODE_B`     | `int`     | `0`     | Port B read-during-write: `0` READ_FIRST, `1` WRITE_FIRST, `2` NO_CHANGE |
+| `IMPLEMENTATION`  | untyped   | `"RTL"` | `"RTL"` = inferred memory. `"ALTERA"` = `altsyncram` `BIDIR_DUAL_PORT` (needs `DA = DB = D`, READ_FIRST). `"XILINX"` = `RAMB16_S9_S9` (needs `DA = DB = 9`, `A <= 11`, READ_FIRST). Both vendor paths ignore the byte strobes and `MEM_INIT_FILE`, and `ALTERA` also ignores `RESET_RDAT`. The legacy defines `ALTERA_DUAL_PORT_RAM` / `XILINX_DUAL_PORT_RAM` still change the default to `"ALTERA"` / `"XILINX"`. `"SKY130_SRAM"` = four `sky130_sram_1kbyte_1rw1r_32x256_8` OpenRAM macros: port A on the macro RW port, port B on the read-only port, so **port B cannot write** and port A does not read on a write cycle. Requires `DA = DB = 32`, `N = 1024`, `A = 10`, `REGISTERED = 1`, `RESET_RDAT = 0`, empty `MEM_INIT_FILE`, `READ_MODE_A = 2`; any other value of `IMPLEMENTATION` or configuration is an elaboration `$error` |
 
 Derived constants:
 
@@ -288,7 +289,7 @@ The write itself is identical in all modes. A reset (`RESET_RDAT = 1`, `i_xrst_n
 read register and suppresses the write of that cycle in every mode. With `REGISTERED = 0` the read is
 combinational and the mode has no effect. A write on one port and a read of the same address on
 the other port is a cross-clock race in every mode (see §6.3). The vendor-primitive paths
-(`ALTERA_DUAL_PORT_RAM`, `XILINX_DUAL_PORT_RAM`) implement READ_FIRST only.
+(`IMPLEMENTATION = "ALTERA"` / `"XILINX"`) implement READ_FIRST only.
 
 ### 6.7 Asymmetric Port Widths (`DA` / `DB`)
 
@@ -489,7 +490,7 @@ A + Port B byte-write path. Sky130hd has no native SRAM macro, so the
 
 No known functional issues. Optional enhancements parked for later:
 
-- **Vendor-primitive paths.** `ALTERA_DUAL_PORT_RAM` and `XILINX_DUAL_PORT_RAM` map the
+- **Vendor-primitive paths.** `IMPLEMENTATION = "ALTERA"` and `"XILINX"` map the
       symmetric READ_FIRST configuration only; asymmetric widths and the other read modes
       belong to the inferred-memory model (an `altsyncram` mapping of `DA` / `DB` and of
       WRITE_FIRST would be a natural extension; NO_CHANGE has no `altsyncram` equivalent).
