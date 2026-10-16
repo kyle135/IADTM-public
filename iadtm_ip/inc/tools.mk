@@ -305,7 +305,7 @@ C_FILES           ?= $(ALL_C_FILES)
         iverilog_compile_for_simulation iverilog_command_line_simulation \
 	iverilog_all questa_all xilinx_all vcs_all vcs_gui synthesize_design \
 		librelane_inputs librelane_prepare librelane_synth librelane clean_librelane \
-		xilinx_synth altera_synth fpga_synth clean_fpga_synth \
+		xilinx_synth xilinx_ise_synth altera_synth fpga_synth clean_fpga_synth \
 		verilator_uvm_smoke layout \
         rdl-regblock rdl-header rdl-html rdl-ipxact rdl-all rdl-clean
 
@@ -436,10 +436,21 @@ XILINX_SYNTH_TOP        ?= $(FPGA_SYNTH_TOP)
 XILINX_SYNTH_SCRIPT     ?= $(IADTM_IP_DIRECTORY)/tools/run_xilinx_synth.tcl
 XILINX_SYNTH_DIR        ?= .xilinx_synth
 
+# Virtex-5 (the ML505's XC5VLX50T) is ISE-only, so xilinx_ise_synth runs sv2v
+# then XST as the ml505_xc5vlx50t board flow does; xilinx_synth stays on Vivado.
+XILINX_ISE_HOME         ?= $(XILINX_HOME)/14.7/ISE_DS/ISE
+XILINX_ISE_BIN          ?= $(XILINX_ISE_HOME)/bin/lin64
+XILINX_ISE_LICENSE      ?= $(XILINX_HOME)/14.7/xilinx_ise.lic
+XILINX_ISE_SYNTH_SV2V   ?= $(firstword $(wildcard /NAS/tools/sv2v/bin/sv2v) $(SV2V))
+XILINX_ISE_SYNTH_PART   ?= xc5vlx50t-1-ff1136
+XILINX_ISE_SYNTH_DEFINES ?= $(FPGA_SYNTH_DEFINES) XILINX_ISE
+XILINX_ISE_SYNTH_TOP    ?= $(FPGA_SYNTH_TOP)
+XILINX_ISE_SYNTH_DIR    ?= .xilinx_ise_synth
+
 ALTERA_HOME             ?= /NAS/tools/altera/18.0
 ALTERA_SYNTH_QUARTUS_SH ?= $(firstword $(wildcard $(ALTERA_HOME)/quartus/bin/quartus_sh) $(shell which quartus_sh 2>/dev/null))
-ALTERA_SYNTH_FAMILY     ?= Cyclone IV E
-ALTERA_SYNTH_DEVICE     ?= EP4CE6E22C8
+ALTERA_SYNTH_FAMILY     ?= Cyclone IV GX
+ALTERA_SYNTH_DEVICE     ?= EP4CGX75CF23I7
 # ALTERA_DUAL_PORT_RAM selects the altsyncram path of true_dual_port_memory, as
 # the Quartus board projects do.
 ALTERA_SYNTH_DEFINES    ?= $(FPGA_SYNTH_DEFINES) ALTERA_DUAL_PORT_RAM
@@ -480,6 +491,29 @@ xilinx_synth:
 	done; \
 	if [ -n "$$failed" ]; then echo "[xilinx_synth] FAILED:$$failed" 1>&2; exit 1; fi
 
+xilinx_ise_synth:
+	$(call check_fpga_synth_inputs,xilinx_ise_synth,$(XILINX_ISE_SYNTH_TOP))
+	@test -x "$(XILINX_ISE_SYNTH_SV2V)" || { \
+		echo "[xilinx_ise_synth] ERROR: sv2v not found. Set XILINX_ISE_SYNTH_SV2V." 1>&2; \
+		exit 1; \
+	}
+	@test -x "$(XILINX_ISE_BIN)/xst" || { \
+		echo "[xilinx_ise_synth] ERROR: ISE not found. Set XILINX_ISE_HOME." 1>&2; \
+		exit 1; \
+	}
+	@failed=; for top in $(if $(strip $(FPGA_SYNTH_HDL_FILES)),$(XILINX_ISE_SYNTH_TOP)); do \
+		mkdir -p $(XILINX_ISE_SYNTH_DIR)/$$top; \
+		echo "[xilinx_ise_synth] $$top ($(XILINX_ISE_SYNTH_PART))"; \
+		( $(FPGA_SYNTH_MEMORY_LIMIT) cd $(XILINX_ISE_SYNTH_DIR)/$$top \
+			&& $(XILINX_ISE_SYNTH_SV2V) $(addprefix -D ,$(XILINX_ISE_SYNTH_DEFINES)) $(addprefix -I ,$(wildcard $(FPGA_SYNTH_INCLUDE_DIRS))) --top $$top -w $$top.v $(FPGA_SYNTH_HDL_FILES) \
+			&& sed -i 's/function automatic /function /g' $$top.v \
+			&& printf 'verilog work "%s.v"\n' $$top > $$top.prj \
+			&& printf 'run\n-ifn %s.prj\n-ifmt mixed\n-ofn %s.ngc\n-ofmt NGC\n-p %s\n-top %s\n-opt_mode Speed\n-opt_level 1\n-iobuf YES\n-keep_hierarchy No\n' $$top $$top $(XILINX_ISE_SYNTH_PART) $$top > $$top.xst \
+			&& env -u LD_LIBRARY_PATH XILINX=$(XILINX_ISE_HOME) $(if $(wildcard $(XILINX_ISE_LICENSE)),LM_LICENSE_FILE=$(XILINX_ISE_LICENSE):$$LM_LICENSE_FILE) $(XILINX_ISE_BIN)/xst -ifn $$top.xst -ofn $$top.syr ) \
+			|| failed="$$failed $$top"; \
+	done; \
+	if [ -n "$$failed" ]; then echo "[xilinx_ise_synth] FAILED:$$failed" 1>&2; exit 1; fi
+
 altera_synth:
 	$(call check_fpga_synth_inputs,altera_synth,$(ALTERA_SYNTH_TOP))
 	@test -x "$(ALTERA_SYNTH_QUARTUS_SH)" || { \
@@ -501,7 +535,7 @@ altera_synth:
 fpga_synth: xilinx_synth altera_synth
 
 clean_fpga_synth:
-	@rm -rf $(XILINX_SYNTH_DIR) $(ALTERA_SYNTH_DIR)
+	@rm -rf $(XILINX_SYNTH_DIR) $(XILINX_ISE_SYNTH_DIR) $(ALTERA_SYNTH_DIR)
 
 
 #----------------------------------------------------------------------------------------
