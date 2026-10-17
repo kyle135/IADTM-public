@@ -1,5 +1,14 @@
 # huc_6280 — HuC6280 (PC Engine / TurboGrafx-16 CPU)
 
+![HuC6280 — Top-Level Block Diagram](doc/huc_6280_top_level.svg)
+
+*Current RTL hierarchy: the owned CPU core feeds an eight-MPR MMU and a shared
+peripheral/read-data path for the timer, PSG, GPIO, and external bus. Core-internal
+decode, execution, and interrupt sequencing are inline logic, not separate modules.
+The PSG is omitted in `XILINX_ISE` builds. Source:
+[`doc/huc_6280_top_level.svg`](doc/huc_6280_top_level.svg); top-level RTL:
+[`hdl/huc6280.sv`](hdl/huc6280.sv).*
+
 > **Repository tracker:** Task status, category, and priority are maintained in the
 > [central issue index](../../../../ISSUES.md).
 

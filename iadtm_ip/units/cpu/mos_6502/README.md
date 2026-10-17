@@ -1,22 +1,21 @@
 # mos_6502 — MOS 6502 8-bit CPU
 
+![MOS 6502 8-bit CPU — Top-Level Block Diagram](doc/mos_6502_top_level.svg)
+
+*Top-level block diagram of the `mos_6502` core: the Moore-FSM control unit sequences the
+fetch/decode front-end (program counter, instruction register, decoder, interrupt/vector
+logic) and the execute datapath (ALU, address unit, branch resolver, operand latch, status
+register) over the top-level operand path, with the register file holding architectural
+state and the bus interface mastering the external bus. Vector sequencing is part of the
+control FSM and bus interface, not a separate module. Source:
+[`doc/mos_6502_top_level.svg`](doc/mos_6502_top_level.svg).*
+
 > **Repository tracker:** Task status, category, and priority are maintained in the
 > [central issue index](../../../../ISSUES.md).
 
 **Company:** It's All Digital To Me
 **Engineer:** Kyle D. Gilsdorf
 **License:** [Creative Commons Attribution 4.0 International](https://creativecommons.org/licenses/by/4.0/)
-
----
-
-![MOS 6502 8-bit CPU — Top-Level Block Diagram](doc/mos_6502_top_level.png)
-
-*Top-level block diagram of the `mos_6502` core: the Moore-FSM control unit sequences the
-fetch/decode front-end (program counter, instruction register, decoder, interrupt/vector
-logic) and the execute datapath (ALU, address unit, branch resolver, operand latch, status
-register) over the top-level operand path, with the register file holding architectural
-state and the bus interface/controller mastering the external bus. Source:
-[`doc/mos_6502_top_level.svg`](doc/mos_6502_top_level.svg).*
 
 ---
 

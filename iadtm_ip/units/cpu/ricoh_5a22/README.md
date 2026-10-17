@@ -1,5 +1,14 @@
 # ricoh_5a22 — Ricoh 5A22 (SNES S-CPU)
 
+![Ricoh 5A22 — Top-Level Block Diagram](doc/ricoh_5a22_top_level.svg)
+
+*Current RTL hierarchy: `rico_5a22` wraps the owned 65C816-compatible core, with
+inline sequencing/address generation and separate register, instruction, decoder,
+and ALU modules. BE and RDY stall the core rather than tri-stating its outputs.
+The dashed SNES integration group is planned, not instantiated. Source:
+[`doc/ricoh_5a22_top_level.svg`](doc/ricoh_5a22_top_level.svg); top-level RTL:
+[`hdl/rico_5a22.sv`](hdl/rico_5a22.sv).*
+
 > **Repository tracker:** Task status, category, and priority are maintained in the
 > [central issue index](../../../../ISSUES.md).
 

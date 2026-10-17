@@ -1,0 +1,73 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1440" height="900" viewBox="0 0 1440 900" font-family="'Segoe UI', 'Helvetica Neue', Arial, sans-serif">
+  <title>Ricoh 5A22 current top-level RTL block diagram</title>
+  <desc>The rico_5a22 wrapper contains a 65C816-compatible core with inline sequencing and address logic plus register file, instruction register, decoder and ALU modules. RDY and BE gate progress. SNES-specific integration is planned, not implemented.</desc>
+  <defs>
+    <marker id="arrow" markerWidth="10" markerHeight="10" refX="8" refY="5" orient="auto-start-reverse" markerUnits="userSpaceOnUse"><path d="M0 1 L9 5 L0 9 Z" fill="#334155"/></marker>
+    <style>
+      .box { rx:10; stroke-width:1.8; }
+      .label { font-size:18px; font-weight:700; fill:#0f172a; text-anchor:middle; }
+      .sub { font-size:14px; fill:#475569; text-anchor:middle; }
+      .port { font-size:14px; fill:#1e293b; font-family:Consolas,monospace; }
+      .wire { fill:none; stroke:#334155; stroke-width:2; marker-end:url(#arrow); }
+      .both { marker-start:url(#arrow); }
+    </style>
+  </defs>
+  <rect width="1440" height="900" fill="#f8fafc"/>
+  <text x="720" y="42" class="label" font-size="28">Ricoh 5A22 - Top-Level Block Diagram</text>
+  <text x="720" y="69" class="sub">rico_5a22.sv | 65C816-compatible core | 8/16-bit execution | 24-bit address / 8-bit external data</text>
+  <rect x="255" y="105" width="900" height="575" rx="16" fill="white" stroke="#0f172a" stroke-width="2.5"/>
+  <text x="705" y="133" class="label">rico_5a22 - external-interface wrapper</text>
+  <text x="30" y="180" class="port">i_clk / i_rst_n</text>
+  <path class="wire" d="M205 176 H285"/>
+  <text x="30" y="239" class="port">i_rdy / i_be</text>
+  <path class="wire" d="M205 235 H285"/>
+  <text x="30" y="351" class="port">i_irq_n / i_nmi_n</text>
+  <text x="30" y="378" class="port">i_abort_n</text>
+  <path class="wire" d="M205 365 H325"/>
+  <rect x="285" y="210" width="840" height="52" class="box" fill="#fff7ed" stroke="#f97316"/>
+  <text x="705" y="233" class="label">w_ready = i_rdy &amp; i_be</text>
+  <text x="705" y="253" class="sub">Stall on BE low; no address / data / RWB tri-state in this wrapper</text>
+  <path class="wire" d="M705 262 V285"/>
+  <rect x="305" y="285" width="800" height="365" rx="12" fill="#f8fafc" stroke="#64748b" stroke-width="1.8"/>
+  <text x="705" y="313" class="label">ricoh_5a22_core</text>
+  <rect x="325" y="333" width="760" height="85" class="box" fill="#fff7ed" stroke="#f97316"/>
+  <text x="705" y="360" class="label">Inline FSM / address generation / bus and interrupt sequencing</text>
+  <text x="705" y="385" class="sub">fetch, operands, stack, vectors, block moves, emulation / native mode</text>
+  <text x="705" y="406" class="sub">8/16-bit M/X widths; not yet WDC cycle-exact</text>
+  <rect x="325" y="455" width="230" height="77" class="box" fill="#fff7ed" stroke="#f97316"/>
+  <text x="440" y="482" class="label">instruction_register</text>
+  <text x="440" y="509" class="sub">8-bit opcode latch</text>
+  <rect x="590" y="455" width="230" height="77" class="box" fill="#fff7ed" stroke="#f97316"/>
+  <text x="705" y="482" class="label">decoder</text>
+  <text x="705" y="509" class="sub">256 opcodes / width metadata</text>
+  <rect x="855" y="455" width="230" height="77" class="box" fill="#eff6ff" stroke="#3b82f6"/>
+  <text x="970" y="482" class="label">alu</text>
+  <text x="970" y="509" class="sub">8/16-bit result and flags</text>
+  <path class="wire" d="M555 493 H590"/>
+  <path class="wire both" d="M440 418 V455"/>
+  <path class="wire" d="M705 455 V418"/>
+  <path class="wire both" d="M970 418 V455"/>
+  <rect x="325" y="565" width="760" height="62" class="box" fill="#f0fdf4" stroke="#22c55e"/>
+  <text x="705" y="590" class="label">ricoh_5a22_register_file</text>
+  <text x="705" y="614" class="sub">C (B:A), X, Y, S, D, PC [15:0] | DBR, PBR, P [7:0] | E emulation flag</text>
+  <path class="wire both" d="M970 532 V565"/>
+  <path class="wire both" d="M325 596 H315 V438 H560 V418"/>
+  <text x="705" y="644" class="sub">Short internal module names above use the ricoh_5a22_ prefix.</text>
+  <path class="wire" d="M1180 348 H1085"/>
+  <text x="1190" y="353" class="port">i_dat[7:0]</text>
+  <path class="wire" d="M1085 375 H1180"/>
+  <text x="1190" y="380" class="port">o_dat[7:0]</text>
+  <path class="wire" d="M1085 402 H1180"/>
+  <text x="1190" y="407" class="port">o_adr[23:0]</text>
+  <text x="1210" y="470" class="port">BUS STATUS</text>
+  <text x="1190" y="499" class="port">o_rd_wr_n</text>
+  <text x="1190" y="526" class="port">o_vda / o_vpa</text>
+  <text x="1190" y="553" class="port">o_vp_n / o_ml_n</text>
+  <text x="1190" y="580" class="port">o_mx / o_e</text>
+  <path class="wire" d="M1105 620 H1175 V592"/>
+  <rect x="305" y="720" width="800" height="83" rx="10" fill="#f1f5f9" stroke="#94a3b8" stroke-width="1.8" stroke-dasharray="7 5"/>
+  <text x="705" y="749" class="label">Planned SNES integration - NOT INSTANTIATED</text>
+  <text x="705" y="777" class="sub">master-clock divider | DMA / HDMA | H/V IRQ timing | math registers | joypad auto-read</text>
+  <text x="720" y="843" class="sub">Orange: control / decode | Blue: execution datapath | Green: architectural state | Dashed gray: future work</text>
+  <text x="720" y="870" class="sub">Conceptual grouped connections, not cycle timing. Clock/reset fan-out and individual register strobes are omitted.</text>
+</svg>

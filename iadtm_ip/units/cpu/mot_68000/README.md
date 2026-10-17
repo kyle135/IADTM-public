@@ -1,5 +1,15 @@
 # mot_68000 — Motorola 68000 (16/32-bit CISC CPU)
 
+![Motorola 68000 — Top-Level Block Diagram](doc/mot_68000_top_level.svg)
+
+*Current RTL grouped by function: fetch/read-ahead, decode and effective-address
+generation, execution, architectural state, and the shared asynchronous bus.
+Execution/exception sequencing is inline top-level logic; labeled groups may contain
+multiple modules. The implemented ALU datapath is 32 bits, distinct from the original
+chip's internal organization. Source:
+[`doc/mot_68000_top_level.svg`](doc/mot_68000_top_level.svg); top-level RTL:
+[`hdl/mot_68000.sv`](hdl/mot_68000.sv).*
+
 > **Repository tracker:** Task status, category, and priority are maintained in the
 > [central issue index](../../../../ISSUES.md).
 

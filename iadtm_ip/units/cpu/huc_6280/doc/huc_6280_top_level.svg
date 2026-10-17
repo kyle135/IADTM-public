@@ -1,0 +1,89 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1440" height="900" viewBox="0 0 1440 900" font-family="'Segoe UI', 'Helvetica Neue', Arial, sans-serif">
+  <title>HuC6280 top-level RTL block diagram</title>
+  <desc>The huc6280 wrapper integrates an owned CPU core, eight-register MMU, timer, PSG and GPIO. A shared physical bus and read-data mux connect the core to peripherals and external memory. The PSG is excluded in XILINX_ISE builds.</desc>
+  <defs>
+    <marker id="arrow" markerWidth="10" markerHeight="10" refX="8" refY="5" orient="auto-start-reverse" markerUnits="userSpaceOnUse"><path d="M0 1 L9 5 L0 9 Z" fill="#334155"/></marker>
+    <style>
+      .box { rx:10; stroke-width:1.8; }
+      .label { font-size:18px; font-weight:700; fill:#0f172a; text-anchor:middle; }
+      .sub { font-size:14px; fill:#475569; text-anchor:middle; }
+      .port { font-size:14px; fill:#1e293b; font-family:Consolas,monospace; }
+      .wire { fill:none; stroke:#334155; stroke-width:2; marker-end:url(#arrow); }
+      .both { marker-start:url(#arrow); }
+    </style>
+  </defs>
+  <rect width="1440" height="900" fill="#f8fafc"/>
+  <text x="720" y="42" class="label" font-size="28">HuC6280 - Top-Level Block Diagram</text>
+  <text x="720" y="69" class="sub">huc6280.sv | 8-bit CPU | 16-bit logical / 21-bit physical address | integrated peripherals</text>
+  <rect x="255" y="105" width="900" height="690" rx="16" fill="white" stroke="#0f172a" stroke-width="2.5"/>
+  <text x="705" y="133" class="label">huc6280 - wrapper and bus glue</text>
+
+  <text x="30" y="180" class="port">i_clk / i_rst_n</text>
+  <text x="30" y="207" class="port">i_rdy</text>
+  <path class="wire" d="M205 194 H285"/>
+  <text x="30" y="270" class="port">i_irq1_n</text>
+  <text x="30" y="295" class="port">i_irq2_n / i_nmi_n</text>
+  <path class="wire" d="M205 286 H285"/>
+
+  <rect x="285" y="160" width="480" height="300" class="box" fill="#f8fafc" stroke="#64748b"/>
+  <text x="525" y="190" class="label">huc_6280_core</text>
+  <rect x="305" y="210" width="440" height="85" class="box" fill="#fff7ed" stroke="#f97316"/>
+  <text x="525" y="238" class="label">Inline control / execution logic</text>
+  <text x="525" y="260" class="sub">decode, ALU, address generation, interrupts</text>
+  <text x="525" y="281" class="sub">CMOS / HuC operations, block transfers, speed flag</text>
+  <rect x="305" y="325" width="205" height="105" class="box" fill="#fff7ed" stroke="#f97316"/>
+  <text x="407" y="359" class="label">huc_6280_inst</text>
+  <text x="407" y="385" class="sub">opcode register</text>
+  <rect x="535" y="325" width="210" height="105" class="box" fill="#f0fdf4" stroke="#22c55e"/>
+  <text x="640" y="359" class="label">huc_6280_regs</text>
+  <text x="640" y="385" class="sub">A / X / Y / S / P / PC</text>
+  <text x="640" y="408" class="sub">includes T flag</text>
+  <path class="wire both" d="M407 295 V325"/>
+  <path class="wire both" d="M640 295 V325"/>
+
+  <rect x="825" y="160" width="300" height="160" class="box" fill="#eff6ff" stroke="#3b82f6"/>
+  <text x="975" y="193" class="label">huc_6280_mmu</text>
+  <text x="975" y="221" class="sub">8 x 8-bit MPRs (TAM / TMA)</text>
+  <text x="975" y="248" class="sub">8 KB pages into 2 MB physical space</text>
+  <text x="975" y="277" class="sub">RAM / VDC / VCE chip selects</text>
+  <path class="wire both" d="M765 240 H825"/>
+  <text x="795" y="228" class="sub">MPR</text>
+  <path class="wire" d="M765 302 H795 V300 H825"/>
+  <text x="795" y="344" class="sub">addr[15:0]</text>
+  <path class="wire" d="M1125 235 H1180"/>
+  <text x="1190" y="226" class="port">o_adr[20:0]</text>
+  <text x="1190" y="254" class="port">o_cer_n / o_ce7_n</text>
+  <text x="1190" y="280" class="port">o_cek_n</text>
+
+  <rect x="285" y="500" width="840" height="55" rx="8" fill="#475569"/>
+  <text x="705" y="523" fill="white" text-anchor="middle" font-size="16" font-weight="700">PHYSICAL ADDRESS DECODE / WRITE DATA / READ-DATA MUX</text>
+  <text x="705" y="545" fill="white" text-anchor="middle" font-size="13">internal selects suppress external RD / WR; external data bus is tri-stated except on writes</text>
+  <path class="wire both" d="M525 460 V500"/>
+  <path class="wire" d="M975 320 V500"/>
+  <path class="wire both" d="M1125 528 H1180"/>
+  <text x="1190" y="513" class="port">t_dat[7:0]</text>
+  <text x="1190" y="541" class="port">o_rd_n / o_wr_n</text>
+
+  <rect x="285" y="595" width="250" height="125" class="box" fill="#fff7ed" stroke="#f97316"/>
+  <text x="410" y="628" class="label">huc_6280_timer</text>
+  <text x="410" y="655" class="sub">prescaler / interval counter</text>
+  <text x="410" y="681" class="sub">TIQ to core; IRQ acknowledge</text>
+  <text x="410" y="704" class="sub">read / write registers</text>
+  <rect x="580" y="595" width="250" height="125" class="box" fill="#eff6ff" stroke="#3b82f6"/>
+  <text x="705" y="628" class="label">huc_6280_psg</text>
+  <text x="705" y="655" class="sub">6-channel wavetable / DDA</text>
+  <text x="705" y="681" class="sub">10-bit unsigned audio mix</text>
+  <text x="705" y="704" class="sub">excluded under XILINX_ISE</text>
+  <rect x="875" y="595" width="250" height="125" class="box" fill="#faf5ff" stroke="#a855f7"/>
+  <text x="1000" y="628" class="label">huc_6280_gpio</text>
+  <text x="1000" y="655" class="sub">8-bit input / output port</text>
+  <text x="1000" y="681" class="sub">i_gpi[7:0] / o_gpo[7:0]</text>
+  <path class="wire both" d="M410 555 V595"/>
+  <path class="wire both" d="M705 555 V595"/>
+  <path class="wire both" d="M1000 555 V595"/>
+  <path class="wire" d="M705 720 V755 H1180"/>
+  <text x="1190" y="760" class="port">o_audio[9:0]</text>
+  <text x="705" y="778" class="sub">o_sync / o_hsm from core; o_clk_n = ~i_clk; i_eat is currently unused</text>
+  <text x="720" y="836" class="sub">Orange: control / timer | Blue: address / audio datapath | Green: architectural state | Purple: I/O</text>
+  <text x="720" y="863" class="sub">Conceptual grouped connections, not cycle timing. Clock/reset fan-out and the timer IRQ return path are omitted.</text>
+</svg>

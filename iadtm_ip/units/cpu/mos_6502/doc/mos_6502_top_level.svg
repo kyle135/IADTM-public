@@ -1,4 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="1440" height="760" viewBox="0 0 1440 760" font-family="'Segoe UI', 'Helvetica Neue', Arial, sans-serif">
+  <title>MOS 6502 top-level RTL block diagram</title>
+  <desc>Control FSM, fetch/decode, execution and architectural-state modules connected to the external bus. Vector sequencing belongs to the control FSM and bus interface.</desc>
   <defs>
     <marker id="ar" markerWidth="10" markerHeight="10" refX="7.5" refY="5" orient="auto" markerUnits="userSpaceOnUse">
       <path d="M0,0.5 L9,5 L0,9.5 z" fill="#334155"/>
@@ -38,10 +40,10 @@
   <g class="port" text-anchor="start">
     <text x="30" y="172">i_clk</text>
     <text x="30" y="188">i_rst_n</text>
-    <text x="30" y="204">i_phi1</text>
+    <text x="30" y="204">i_phi1 (unused)</text>
     <text x="30" y="220">i_m2_ext</text>
     <text x="30" y="236">i_ready_n</text>
-    <text x="30" y="252">i_so_n</text>
+    <text x="30" y="252">i_so_n (status logic)</text>
   </g>
   <text x="120" y="292" class="grp">INTERRUPTS</text>
   <g class="port" text-anchor="start">
@@ -52,10 +54,8 @@
   <g class="data" marker-end="url(#ar)">
     <path d="M112 168 H285"/>
     <path d="M112 184 H285"/>
-    <path d="M112 200 H285"/>
     <path d="M112 216 H285"/>
     <path d="M112 232 H285"/>
-    <path d="M112 248 H285"/>
   </g>
   <!-- into interrupt_unit -->
   <g class="data" marker-end="url(#ar)">
@@ -65,7 +65,7 @@
 
   <!-- ================= CONTROL UNIT (top plane) ================= -->
   <rect class="blk" x="285" y="150" width="825" height="96" fill="#fff7ed" stroke="#f97316"/>
-  <text x="697" y="182" class="t1" font-size="15">mos_6502_control_unit  —  Moore FSM (23 states)</text>
+  <text x="697" y="182" class="t1" font-size="15">mos_6502_control_unit  —  Moore FSM</text>
   <text x="697" y="205" class="sub" font-size="11">one bus transaction per cycle · S_FETCH → S_DECODE → S_OP_LO/HI → S_EXECUTE_0 → S_WRITEBACK · JSR / RTS / BRK / RTI sequences</text>
   <text x="697" y="224" class="sub" font-size="11">drives register write-enables · PC load / increment · bus R/W &amp; SYNC · WAIT hold (i_ready_n → o_phi2_stopped)</text>
 
@@ -75,7 +75,8 @@
   <text x="337" y="333" class="sub">IRQ level · NMI edge</text>
 
   <rect class="blk" x="405" y="282" width="105" height="72" fill="#eff6ff" stroke="#3b82f6"/>
-  <text x="457" y="314" class="t1" font-size="12">program_counter</text>
+  <text x="457" y="307" class="t1">program_</text>
+  <text x="457" y="321" class="t1">counter</text>
   <text x="457" y="333" class="sub">16-bit PC · rst $FFFC</text>
 
   <rect class="blk" x="525" y="282" width="105" height="72" fill="#fff7ed" stroke="#f97316"/>
@@ -87,10 +88,10 @@
   <text x="697" y="314" class="t1">decoder</text>
   <text x="697" y="333" class="sub">256-entry ISA map</text>
 
-  <rect class="blk" x="765" y="282" width="105" height="72" fill="#fff7ed" stroke="#f97316"/>
-  <text x="817" y="308" class="t1" font-size="11.5">vector_</text>
-  <text x="817" y="324" class="t1" font-size="11.5">sequencer</text>
-  <text x="817" y="342" class="sub">RST/IRQ/NMI/BRK</text>
+  <rect class="blk" x="765" y="282" width="105" height="72" fill="#fff7ed" stroke="#f97316" stroke-dasharray="4 3"/>
+  <text x="817" y="308" class="t1" font-size="11.5">vector routing</text>
+  <text x="817" y="324" class="sub">control + bus logic</text>
+  <text x="817" y="342" class="sub">not a separate module</text>
 
   <!-- ================= INTERNAL DATA / OPERAND PATH (spine) ================= -->
   <rect x="285" y="384" width="585" height="24" rx="6" fill="#475569"/>
@@ -132,8 +133,8 @@
   <text x="1000" y="304" class="t1" font-size="13.5">bus_interface</text>
   <text x="1000" y="324" class="sub">read / write + control-pin mux</text>
   <line x1="910" y1="338" x2="1090" y2="338" stroke="#e9d5ff" stroke-width="1.2"/>
-  <text x="1000" y="362" class="t1" font-size="13.5">bus_controller</text>
-  <text x="1000" y="382" class="sub">bus-transaction sequencing</text>
+  <text x="1000" y="362" class="t1" font-size="13.5">address / data selection</text>
+  <text x="1000" y="382" class="sub">inside bus_interface (no controller module)</text>
   <line x1="910" y1="396" x2="1090" y2="396" stroke="#e9d5ff" stroke-width="1.2"/>
   <text x="1000" y="422" class="sub">drives o_dat / o_adr</text>
   <text x="1000" y="440" class="sub">latches i_dat (1-cycle read latency)</text>
@@ -224,5 +225,5 @@
     <text x="1114" y="650">control / enable</text>
   </g>
 
-  <text x="720" y="708" text-anchor="middle" font-size="11.5" fill="#94a3b8">Behavioural, synthesisable core: each sub-module is a separate SystemVerilog file wired by named nets in mos_6502.sv. One bus transaction per clock; 2–7 cycles per instruction. Widths fixed at A = 16, D = 8.</text>
+  <text x="720" y="708" text-anchor="middle" font-size="11.5" fill="#64748b">Conceptual data/control paths; clock/reset distribution omitted. i_phi1 is unused; i_so_n feeds status logic. Default widths: A = 16, D = 8.</text>
 </svg>

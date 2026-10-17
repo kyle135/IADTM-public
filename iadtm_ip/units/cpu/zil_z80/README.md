@@ -1,19 +1,17 @@
 # z80 — Z80-Compatible CPU
 
+![Z80-Compatible CPU — Top-Level Block Diagram](doc/z80_top_level.svg)
+
+*Top-level block diagram of the `z80` core: the control FSM sequences the decode, ALU, PC,
+writeback, and register-file datapath blocks, while the bus interface masters the external
+Z80 bus. Source: [`doc/z80_top_level.svg`](doc/z80_top_level.svg).*
+
 > **Repository tracker:** Task status, category, and priority are maintained in the
 > [central issue index](../../../../ISSUES.md).
 
 **Company:** It's All Digital To Me
 **Engineer:** Kyle D. Gilsdorf
 **License:** [Creative Commons Attribution 4.0 International](https://creativecommons.org/licenses/by/4.0/)
-
----
-
-![Z80-Compatible CPU — Top-Level Block Diagram](doc/z80_top_level.png)
-
-*Top-level block diagram of the `z80` core: the control FSM sequences the decode, ALU, PC,
-writeback, and register-file datapath blocks, while the bus interface masters the external
-Z80 bus. Source: [`doc/z80_top_level.svg`](doc/z80_top_level.svg).*
 
 ---
 

@@ -1,0 +1,86 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1600" height="1000" viewBox="0 0 1600 1000" font-family="'Segoe UI', 'Helvetica Neue', Arial, sans-serif">
+  <title>Motorola 68000 top-level RTL block diagram</title>
+  <desc>The mot_68000 implementation groups instruction fetch and read-ahead, decode, effective-address generation, 32-bit execution helpers, architectural state and operand/stack transfers under inline sequencing. Fetch and data requests share the bus arbiter; bus grant handles external ownership.</desc>
+  <defs>
+    <marker id="arrow" markerWidth="10" markerHeight="10" refX="8" refY="5" orient="auto-start-reverse" markerUnits="userSpaceOnUse"><path d="M0 1 L9 5 L0 9 Z" fill="#334155"/></marker>
+    <style>
+      .box { rx:10; stroke-width:1.8; }
+      .label { font-size:18px; font-weight:700; fill:#0f172a; text-anchor:middle; }
+      .sub { font-size:14px; fill:#475569; text-anchor:middle; }
+      .port { font-size:14px; fill:#1e293b; font-family:Consolas,monospace; }
+      .wire { fill:none; stroke:#334155; stroke-width:2; marker-end:url(#arrow); }
+      .both { marker-start:url(#arrow); }
+    </style>
+  </defs>
+  <rect width="1600" height="1000" fill="#f8fafc"/>
+  <text x="800" y="42" class="label" font-size="28">Motorola 68000 - Top-Level Block Diagram</text>
+  <text x="800" y="69" class="sub">mot_68000.sv | 32-bit architectural state and implemented ALU | 24-bit address space / 16-bit external data</text>
+  <rect x="230" y="105" width="1110" height="785" rx="16" fill="white" stroke="#0f172a" stroke-width="2.5"/>
+  <text x="785" y="134" class="label">mot_68000 - top-level integration and inline sequencing</text>
+  <text x="20" y="186" class="port">i_clk / i_rst_n</text>
+  <text x="20" y="213" class="port">i_ipl_n[2:0]</text>
+  <path class="wire" d="M195 198 H260"/>
+  <rect x="260" y="160" width="1050" height="85" class="box" fill="#fff7ed" stroke="#f97316"/>
+  <text x="785" y="190" class="label">Inline execution / exception / interrupt control and writeback selection</text>
+  <text x="785" y="216" class="sub">reset vectors, instruction retirement, stack frames, bus faults, STOP / RESET | cycle_table timing helper</text>
+  <text x="785" y="236" class="sub">i_clk = 2 x CPU clock; o_clk = i_clk / 2</text>
+
+  <rect x="260" y="280" width="310" height="140" class="box" fill="#fff7ed" stroke="#f97316"/>
+  <text x="415" y="312" class="label">Fetch / read-ahead</text>
+  <text x="415" y="340" class="sub">prefetch - bus request front end</text>
+  <text x="415" y="365" class="sub">fetch_controller - opcode / extensions</text>
+  <text x="415" y="390" class="sub">prefetch_queue - instruction queue</text>
+  <rect x="605" y="280" width="310" height="140" class="box" fill="#fff7ed" stroke="#f97316"/>
+  <text x="760" y="312" class="label">Decode / address generation</text>
+  <text x="760" y="340" class="sub">instruction_register / decoder</text>
+  <text x="760" y="365" class="sub">ea_unit - source / destination</text>
+  <text x="760" y="390" class="sub">register, immediate, memory modes</text>
+  <path class="wire" d="M570 350 H605"/>
+  <path class="wire" d="M415 245 V280"/>
+  <path class="wire both" d="M760 245 V280"/>
+  <rect x="950" y="280" width="360" height="140" class="box" fill="#eff6ff" stroke="#3b82f6"/>
+  <text x="1130" y="312" class="label">Execution helpers</text>
+  <text x="1130" y="340" class="sub">alu (32-bit), shift_unit, bit_unit</text>
+  <text x="1130" y="365" class="sub">muldiv, bcd, move_unit, movem_unit</text>
+  <text x="1130" y="390" class="sub">condition_unit / branch_unit</text>
+  <path class="wire" d="M915 350 H950"/>
+  <path class="wire both" d="M1130 245 V280"/>
+
+  <rect x="260" y="460" width="1050" height="90" class="box" fill="#f0fdf4" stroke="#22c55e"/>
+  <text x="785" y="491" class="label">Architectural state - register_file / program_counter / status_register</text>
+  <text x="785" y="520" class="sub">D0-D7 and A0-A6 [31:0] | banked USP / SSP (A7) | PC [31:0] | SR / CCR</text>
+  <path class="wire both" d="M760 420 V460"/>
+  <path class="wire both" d="M1130 420 V460"/>
+  <path class="wire both" d="M415 420 V460"/>
+
+  <rect x="260" y="590" width="450" height="110" class="box" fill="#eff6ff" stroke="#3b82f6"/>
+  <text x="485" y="623" class="label">Operand / stack transfers</text>
+  <text x="485" y="651" class="sub">operand_unit - byte / word / long transfers</text>
+  <text x="485" y="677" class="sub">stack_unit - exception / return frames</text>
+  <path class="wire both" d="M485 550 V590"/>
+  <rect x="780" y="590" width="530" height="110" class="box" fill="#faf5ff" stroke="#a855f7"/>
+  <text x="1045" y="623" class="label">bus_arbiter - shared external bus engine</text>
+  <text x="1045" y="651" class="sub">fetch vs. data/stack requests | S0-S7 / DTACK waits</text>
+  <text x="1045" y="677" class="sub">bus errors / HALT rerun | M6800 VPA / VMA / E</text>
+  <path class="wire both" d="M710 645 H780"/>
+  <path class="wire both" d="M260 350 H245 V570 H1045 V590"/>
+  <text x="650" y="566" class="sub">instruction fetch request / response</text>
+  <rect x="780" y="750" width="530" height="85" class="box" fill="#faf5ff" stroke="#a855f7"/>
+  <text x="1045" y="780" class="label">bus_grant + top-level output gating</text>
+  <text x="1045" y="807" class="sub">BR / BGACK ownership | o_bg_n | o_bus_oe_n</text>
+  <path class="wire both" d="M1045 700 V750"/>
+  <text x="20" y="775" class="port">i_br_n / i_bgack_n</text>
+  <path class="wire" d="M195 771 H780"/>
+  <path class="wire both" d="M1310 642 H1380"/>
+  <text x="1390" y="577" class="port">o_adr[23:1]</text>
+  <text x="1390" y="604" class="port">t_dat[15:0]</text>
+  <text x="1390" y="631" class="port">o_as_n / o_rd_wr_n</text>
+  <text x="1390" y="658" class="port">o_uds_n / o_lds_n</text>
+  <text x="1390" y="685" class="port">o_fc[2:0]</text>
+  <text x="1390" y="724" class="port">i_dtack_n / i_berr_n</text>
+  <text x="1390" y="751" class="port">t_halt_n / i_vpa_n</text>
+  <text x="1390" y="778" class="port">o_e / o_vma_n</text>
+  <text x="785" y="865" class="sub">o_rst_n drives external RESET only; pad/board logic uses o_bus_oe_n to float address and control outputs.</text>
+  <text x="800" y="934" class="sub">Orange: control / fetch / decode | Blue: execution and transfers | Green: state | Purple: bus / ownership</text>
+  <text x="800" y="961" class="sub">Grouped conceptual paths; module names use the mot_68000_ prefix. Clock/reset fan-out and individual strobes are omitted.</text>
+</svg>

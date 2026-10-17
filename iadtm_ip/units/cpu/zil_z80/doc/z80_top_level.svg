@@ -1,4 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="1300" height="810" viewBox="0 0 1300 810" font-family="'Segoe UI', 'Helvetica Neue', Arial, sans-serif">
+  <title>Z80 top-level RTL block diagram</title>
+  <desc>Control, instruction decode, ALU, PC control, writeback, register file and external Z80 bus interface. Default address and data widths are 16 and 8 bits.</desc>
   <defs>
     <marker id="ar" markerWidth="10" markerHeight="10" refX="7.5" refY="5" orient="auto" markerUnits="userSpaceOnUse">
       <path d="M0,0.5 L9,5 L0,9.5 z" fill="#334155"/>
@@ -31,7 +33,7 @@
 
   <!-- title -->
   <text x="650" y="44" text-anchor="middle" font-size="27" font-weight="800" fill="#0f172a">Z80-Compatible CPU — Top-Level Block Diagram</text>
-  <text x="650" y="70" text-anchor="middle" font-size="13.5" fill="#64748b">iadtm_ip/units/cpu/z80 · multi-cycle FSM microarchitecture · module z80 (z80.sv)</text>
+  <text x="650" y="70" text-anchor="middle" font-size="13.5" fill="#64748b">iadtm_ip/units/cpu/zil_z80 · multi-cycle FSM microarchitecture · module z80 (z80.sv)</text>
 
   <!-- chip boundary -->
   <rect x="255" y="95" width="790" height="635" rx="16" fill="#ffffff" stroke="#0f172a" stroke-width="2.5"/>
@@ -165,7 +167,7 @@
   <text x="545" y="520" class="lbl">z80_register_file  ·  architectural state</text>
   <text x="545" y="544" class="sub">A  F  B  C  D  E  H  L      ·      I   R      ·      SP   PC      ·      IFF1  IFF2  IM</text>
   <text x="545" y="566" class="sub">IX / IY index registers  ·  (IX+d) / (IY+d) addressing</text>
-  <text x="545" y="586" class="sub">all state resets to $0000  ·  reset / boot vector = $0000</text>
+  <text x="545" y="586" class="sub">SP resets to $FFFF  ·  PC / reset entry = $0000</text>
 
   <!-- register file <-> spine -->
   <path class="data" marker-end="url(#ar)" marker-start="url(#arS)" d="M545 490 V456"/>
