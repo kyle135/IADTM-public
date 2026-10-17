@@ -34,35 +34,62 @@ timing (per-state timing, WAIT insertion, RFSH strobes), and bus arbitration pro
 
 ## Table of Contents
 
-1. [Overview](#1-overview)
-2. [Programmer's Model](#2-programmers-model)
-   - 2.1 [Architectural Registers](#21-architectural-registers)
-   - 2.2 [Status / Flags Register](#22-status--flags-register)
-   - 2.3 [Memory Model & Address Space](#23-memory-model--address-space)
-3. [Architecture](#3-architecture)
-   - 3.1 [Pipeline / Datapath](#31-pipeline--datapath)
-   - 3.2 [Submodule Hierarchy](#32-submodule-hierarchy)
-   - 3.3 [T-State Bus Timing](#33-t-state-bus-timing)
-4. [Module / File Reference](#4-module--file-reference)
-5. [Parameters](#5-parameters)
-6. [External Interface](#6-external-interface)
-   - 6.1 [Clocks and Resets](#61-clocks-and-resets)
-   - 6.2 [Z80 Bus and Control](#62-z80-bus-and-control)
-7. [Instruction Set Coverage](#7-instruction-set-coverage)
-   - 7.1 [Instruction Families](#71-instruction-families)
-   - 7.2 [Per-Mnemonic Detail](#72-per-mnemonic-detail)
-   - 7.3 [Decoded But Not Tested](#73-decoded-but-not-tested)
-   - 7.4 [Notes](#74-notes)
-8. [Verification](#8-verification)
-   - 8.1 [Files / Components](#81-files--components)
-   - 8.2 [Test Cases / Workloads](#82-test-cases--workloads)
-   - 8.3 [How to Run](#83-how-to-run)
-9. [Synthesis Results](#9-synthesis-results)
-   - 9.1 [Flow](#91-flow)
-   - 9.2 [Mapped Synthesis (sky130hd)](#92-mapped-synthesis-sky130hd)
-   - 9.3 [Die Layout Visualization (Place & Route)](#93-die-layout-visualization-place--route)
-10. [Open Items](#10-open-items)
-11. [Revision History](#11-revision-history)
+- [z80 — Z80-Compatible CPU](#z80--z80-compatible-cpu)
+  - [Table of Contents](#table-of-contents)
+  - [1. Overview](#1-overview)
+  - [2. Programmer's Model](#2-programmers-model)
+    - [2.1 Architectural Registers](#21-architectural-registers)
+    - [2.2 Status / Flags Register](#22-status--flags-register)
+    - [2.3 Memory Model \& Address Space](#23-memory-model--address-space)
+  - [3. Architecture](#3-architecture)
+    - [3.1 Pipeline / Datapath](#31-pipeline--datapath)
+    - [3.2 Submodule Hierarchy](#32-submodule-hierarchy)
+    - [3.3 T-State Bus Timing](#33-t-state-bus-timing)
+      - [T-State Counts Per FSM State](#t-state-counts-per-fsm-state)
+      - [WAIT Signal Insertion](#wait-signal-insertion)
+      - [Refresh (RFSH) Strobe and R-Register Increment](#refresh-rfsh-strobe-and-r-register-increment)
+      - [Interrupt Interception and Timing](#interrupt-interception-and-timing)
+      - [Control/Writeback Data Muxing](#controlwriteback-data-muxing)
+  - [4. Module / File Reference](#4-module--file-reference)
+      - [`z80.sv`](#z80sv)
+      - [`z80_instruction_decode.sv`](#z80_instruction_decodesv)
+      - [`z80_alu.sv`](#z80_alusv)
+      - [`z80_pc_control.sv`](#z80_pc_controlsv)
+      - [`z80_register_file.sv`](#z80_register_filesv)
+      - [`z80_writeback_unit.sv`](#z80_writeback_unitsv)
+  - [5. Parameters](#5-parameters)
+  - [6. External Interface](#6-external-interface)
+    - [6.1 Clocks and Resets](#61-clocks-and-resets)
+    - [6.2 Z80 Bus and Control](#62-z80-bus-and-control)
+  - [7. Instruction Set Coverage](#7-instruction-set-coverage)
+    - [7.1 Instruction Families](#71-instruction-families)
+    - [7.2 Per-Mnemonic Detail](#72-per-mnemonic-detail)
+      - [Control](#control)
+      - [Load / Store](#load--store)
+      - [8-bit Arithmetic and Logic](#8-bit-arithmetic-and-logic)
+      - [16-bit Arithmetic](#16-bit-arithmetic)
+      - [Jumps and Branches](#jumps-and-branches)
+      - [Stack and Subroutine](#stack-and-subroutine)
+      - [CB Prefix — Rotate and Shift](#cb-prefix--rotate-and-shift)
+      - [CB Prefix — Bit Operations](#cb-prefix--bit-operations)
+    - [7.3 Decoded But Not Tested](#73-decoded-but-not-tested)
+    - [7.4 Notes](#74-notes)
+  - [8. Verification](#8-verification)
+    - [8.1 Files / Components](#81-files--components)
+    - [8.2 Test Cases / Workloads](#82-test-cases--workloads)
+    - [8.3 How to Run](#83-how-to-run)
+      - [Software Tools Installation](#software-tools-installation)
+  - [9. Synthesis Results](#9-synthesis-results)
+    - [9.1 Flow](#91-flow)
+    - [9.2 Mapped Synthesis (sky130hd)](#92-mapped-synthesis-sky130hd)
+    - [9.3 Pre-layout Register-to-Register Timing](#93-pre-layout-register-to-register-timing)
+    - [9.4 Die Layout Visualization (Place \& Route)](#94-die-layout-visualization-place--route)
+  - [10. Open Items](#10-open-items)
+  - [Design Gates](#design-gates)
+    - [Staged Design Gates](#staged-design-gates)
+    - [Completed Gates](#completed-gates)
+    - [Roadmap Ladder](#roadmap-ladder)
+  - [11. Revision History](#11-revision-history)
 - [Design Gates](#design-gates)
 
 ---
@@ -766,86 +793,49 @@ Expected pass marker:
 
 ### 9.1 Flow
 
-The `z80` core is characterized with a hand-rolled yosys (slang front-end) synthesis flow
-plus OpenSTA ideal-clock static timing analysis, using the ORFS sky130hd platform. Measured
-on **2026-06-15** with ORFS tools rooted at `/NAS/tools/openroad`; liberty file
-`sky130_fd_sc_hd__tt_025C_1v80.lib` (corner `tt_025C_1v80`).
-
-From `iadtm_ip/units/cpu/zil_z80`:
-
-```bash
-ORFS_ROOT=/NAS/tools/openroad
-source "$ORFS_ROOT/env.sh"
-LIB=$(ls "$ORFS_ROOT/flow/platforms/sky130hd/lib/"*tt_*.lib | head -1)
-YOSYS_BIN="$ORFS_ROOT/tools/install/yosys/bin/yosys"
-OPENSTA_BIN="$ORFS_ROOT/tools/install/OpenROAD/bin/sta"
-
-"$YOSYS_BIN" -q \
-  -p "plugin -i slang" \
-  -p "read_slang --top z80 --single-unit -j $(nproc) hdl/z80_pkg.sv hdl/z80_instruction_decode.sv hdl/z80_control_unit.sv hdl/z80_bus_interface.sv hdl/z80_alu.sv hdl/z80_pc_control.sv hdl/z80_register_file.sv hdl/z80_writeback_unit.sv hdl/z80.sv" \
-  -p "hierarchy -check -top z80" \
-  -p "synth -top z80 -flatten" \
-  -p "dfflibmap -liberty $LIB" \
-  -p "opt" \
-  -p "abc -fast -liberty $LIB" \
-  -p "opt_clean" \
-  -p "stat -liberty $LIB" \
-  -p "write_verilog z80_orfs_netlist.v" \
-  -l z80_orfs_synth.log
-
-cat > z80_sta_openroad.tcl <<EOF
-read_liberty $LIB
-read_verilog z80_orfs_netlist.v
-link_design z80
-create_clock -name core_clk -period 10 [get_ports i_clk]
-report_worst_slack -max
-report_worst_slack -min
-report_tns
-report_checks -path_delay max -group_path_count 3 -fields {slew cap input_pins fanout} -digits 4
-exit
-EOF
-
-"$OPENSTA_BIN" z80_sta_openroad.tcl > z80_sta_openroad.log 2>&1
-```
-
-Notes:
-- This is synthesis + ideal-clock STA only (no placement/routing parasitics).
-- The frequency figure in [§9.2](#92-mapped-synthesis-sky130hd) is an optimistic pre-layout
-  estimate.
+The `z80` core is synthesized with LibreLane for the `sky130hd` platform. The results below
+are from the run generated on **2026-10-17**. The synthesis report and final metrics are under
+`runs/z80_native/06-yosys-synthesis/` and `runs/z80_native/final/`.
 
 ### 9.2 Mapped Synthesis (sky130hd)
 
-From the final post-`abc -liberty` stat block of `z80_orfs_synth.log` plus the OpenSTA
-ideal-clock run. STA rows are included because STA was actually run (OpenSTA, 10 ns clock).
+From the final LibreLane synthesis statistics and metrics. `z80_pnr.log` is from an older
+placement run (2026-07-22), so its placement instance and area figures do not describe this
+synthesis run.
 
-| Metric | Value |
-|--------|-------|
-| `Platform` | `sky130hd` |
-| `Liberty corner` | `sky130_fd_sc_hd__tt_025C_1v80.lib` (`tt_025C_1v80`) |
-| `Total cells` | N/A — design flattened to combinational logic (see note below) |
-| `Chip / cell area (µm²)` | `9096.224` (synthesized cell area) |
-| `Sequential area (µm² / %)` | `3479.5872` (`38.25%`) |
-| `sky130_fd_sc_hd__dfrtp_*` (async-reset posedge DFF) | N/A — no FFs remain after optimization |
-| `sky130_fd_sc_hd__dfxtp_*` (plain posedge DFF) | N/A — no FFs remain after optimization |
-| `Total FFs` | N/A — all optimized away during `opt_clean` |
-| `Setup WNS @ 10.0 ns` | `+6.5802 ns` (MET) |
-| `Hold WNS` | `+0.44 ns` (MET) |
-| `Fmax estimate` | `292.41 MHz` (from setup slack; critical-path delay `3.4198 ns`) |
+| Metric | Value | Source |
+|--------|-------|--------|
+| `Platform` | `sky130hd` | [`config.json`](runs/z80_native/06-yosys-synthesis/config.json) |
+| `Liberty corner` | `sky130_fd_sc_hd__tt_025C_1v80.lib` (`tt_025C_1v80`) | [`config.json`](runs/z80_native/06-yosys-synthesis/config.json) |
+| `Total cells` | 4550 | [`metrics.csv`](runs/z80_native/final/metrics.csv), [`stat.rpt`](runs/z80_native/06-yosys-synthesis/reports/stat.rpt) |
+| `Chip / cell area (µm²)` | `45427.3184` (mapped synthesis area) | [`metrics.csv`](runs/z80_native/final/metrics.csv), [`stat.rpt`](runs/z80_native/06-yosys-synthesis/reports/stat.rpt) |
+| `Sequential area (µm² / %)` | `6332.3232` (`13.94%`) | [`stat.rpt`](runs/z80_native/06-yosys-synthesis/reports/stat.rpt) |
+| `sky130_fd_sc_hd__dfrtp_*` (async-reset posedge DFF) | 223 (`dfrtp_2`) | [`stat.rpt`](runs/z80_native/06-yosys-synthesis/reports/stat.rpt) |
+| `sky130_fd_sc_hd__dfxtp_*` (plain posedge DFF) | 0 | [`stat.rpt`](runs/z80_native/06-yosys-synthesis/reports/stat.rpt) |
+| `sky130_fd_sc_hd__dfstp_*` (async-set posedge DFF) | 18 (`dfstp_2`) | [`stat.rpt`](runs/z80_native/06-yosys-synthesis/reports/stat.rpt) |
+| `Total FFs` | 241 (sum of the three cell counts above) | [`stat.rpt`](runs/z80_native/06-yosys-synthesis/reports/stat.rpt) |
 
-**Synthesis Flow Note.** The synthesis command uses `synth -flatten` which flattens the
-entire design to a combinational netlist with no cell instances (confirmed by post-ABC stat
-output: `"num_cells": 0`, `"num_cells_by_type": {}`). All register-file and FSM state logic is
-reduced to continuous assignments during `opt` → `abc` → `opt_clean` phases. The area figures
-(`9096.224 µm²` and `3479.5872 µm²`) were captured from an earlier characterization run; they
-reflect the pre-flattening design structure. Individual FF cell-type counts cannot be extracted
-from the current flow; the investigation and accepted limitation are recorded in
-[§11 Revision History](#11-revision-history).
+### 9.3 Pre-layout Register-to-Register Timing
 
-The sequential-area figure (`3479.5872 µm²`, 38.25% of the `9096.224 µm²` total) would indicate
-that registers and FSM state dominated pre-flattening; this aligns with an 8-bit CPU with a
-multi-register architectural state.
+The post-run hook runs OpenSTA after `make librelane_synth` or `make librelane`. Results below
+are from the mapped synthesis netlist, using the clock period and exact Liberty path from the
+LibreLane run configuration. Re-run manually with `make z80_sta`; the Tcl is
+[tools/z80_sta.tcl](tools/z80_sta.tcl), and the report is
+[doc/z80_sta.rpt](doc/z80_sta.rpt).
 
-### 9.3 Die Layout Visualization (Place & Route)
+This is a pre-layout register-to-register estimate only: it has no placement or routing
+parasitics, clock uncertainty, or input/output delay constraints, and is not signoff timing.
+
+| Metric | Value | Source |
+|--------|-------|--------|
+| Configured clock period | 10.0 ns | [`resolved.json`](runs/z80_native/resolved.json) |
+| Worst setup slack @ 10 ns | +1.7941 ns (MET) | [`z80_sta.rpt`](doc/z80_sta.rpt) |
+| Worst hold slack | +0.4593 ns (MET) | [`z80_sta.rpt`](doc/z80_sta.rpt) |
+| Minimum clock period (ideal-clock estimate) | 8.21 ns | [`z80_sta.rpt`](doc/z80_sta.rpt) |
+| Maximum frequency estimate | 121.86 MHz | [`z80_sta.rpt`](doc/z80_sta.rpt) |
+| Setup TNS | 0.0000 ns | [`z80_sta.rpt`](doc/z80_sta.rpt) |
+
+### 9.4 Die Layout Visualization (Place & Route)
 
 This section now uses a generated image from the physical DEF rather than an ASCII diagram.
 
@@ -853,8 +843,10 @@ This section now uses a generated image from the physical DEF rather than an ASC
 - Renderer: [tools/render_layout_from_def.py](tools/render_layout_from_def.py)
 - Output image: [doc/z80_layout_panel.png](doc/z80_layout_panel.png)
 
-The shared Make target runs LibreLane. The renderer consumes a generated DEF and produces the
-checked-in PNG independently of the implementation flow that created the DEF.
+The full `make librelane` target runs the renderer automatically after a flow attempt when a
+placed DEF is available, consuming it and refreshing the checked-in PNG. This includes cases
+where a later physical-design stage fails after placement. Synthesis-only runs do not produce a
+placed DEF and do not regenerate the visualization.
 
 ![z80 layout panel](doc/z80_layout_panel.png)
 

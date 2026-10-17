@@ -355,6 +355,11 @@ LIBRELANE_TOP ?= $(UNIT_NAME)
 LIBRELANE_CLOCK_PORT ?= clk
 LIBRELANE_CLOCK_PERIOD ?= 10
 LIBRELANE_SDC_FILE ?=
+# Optional unit-specific timing/report command after synthesis or the full flow.
+LIBRELANE_POST_RUN_COMMAND ?=
+# Optional visualization command after the full physical flow.
+LIBRELANE_POST_FULL_COMMAND ?=
+LIBRELANE_RENDER_PYTHON ?= $(shell for python in "$(HOME)/.venv/bin/python" "/NAS/users/$(USER)/.venv/bin/python" "$$(command -v python3)"; do if [ -x "$$python" ] && "$$python" -c 'import PIL' >/dev/null 2>&1; then printf '%s' "$$python"; exit 0; fi; done; printf python3)
 LIBRELANE_HDL_FILES = $(strip $(foreach f,$(VERILOG_HDL_FILES),$(if $(findstring /hvl/,$(f)),,$(if $(filter %_hvl_pkg.sv %_tb.sv,$(f)),,$(f)))))
 LIBRELANE_INCLUDE_DIRS = $(strip $(foreach inc,$(VERILOG_INCLUDE),$(if $(findstring /hvl/,$(inc)),,$(if $(filter %/hvl,$(inc)),,$(inc)))))
 LIBRELANE_PREP_DIR ?= .librelane_prep
@@ -362,7 +367,7 @@ LIBRELANE_SOURCE_LIST := $(LIBRELANE_PREP_DIR)/sources.f
 LIBRELANE_INCLUDE_LIST := $(LIBRELANE_PREP_DIR)/includes.f
 
 define run_librelane
-	@$(LIBRELANE_PYTHON) $(LIBRELANE_RUNNER) \
+	$(LIBRELANE_PYTHON) $(LIBRELANE_RUNNER) \
 		--design-dir "$(CURDIR)" \
 		--top "$(1)" \
 		--source-list "$(LIBRELANE_SOURCE_LIST)" \
@@ -396,13 +401,19 @@ librelane_inputs:
 	@printf '%s\n' $(LIBRELANE_INCLUDE_DIRS) > $(LIBRELANE_INCLUDE_LIST)
 
 librelane_prepare: librelane_inputs
-	$(foreach top,$(LIBRELANE_TOP),$(call run_librelane,$(top),--prepare-only))
+	@$(foreach top,$(LIBRELANE_TOP),$(call run_librelane,$(top),--prepare-only))
 
 librelane_synth: librelane_inputs
-	$(foreach top,$(LIBRELANE_TOP),$(call run_librelane,$(top),--to Yosys.Synthesis))
+	@$(foreach top,$(LIBRELANE_TOP),$(call run_librelane,$(top),--to Yosys.Synthesis))
+	$(if $(strip $(LIBRELANE_POST_RUN_COMMAND)),@$(LIBRELANE_POST_RUN_COMMAND))
 
 librelane: librelane_inputs
-	$(foreach top,$(LIBRELANE_TOP),$(call run_librelane,$(top),))
+	@status=0; post_status=0; result=0; \
+	$(foreach top,$(LIBRELANE_TOP),$(call run_librelane,$(top),) || { result=$$?; if [ $$status -eq 0 ]; then status=$$result; fi; }; ) \
+	$(if $(strip $(LIBRELANE_POST_RUN_COMMAND)),$(LIBRELANE_POST_RUN_COMMAND) || { result=$$?; if [ $$status -eq 0 ]; then status=$$result; fi; }; ) \
+	$(if $(strip $(LIBRELANE_POST_FULL_COMMAND)),$(LIBRELANE_POST_FULL_COMMAND) || post_status=$$?; ) \
+	if [ $$status -ne 0 ]; then exit $$status; fi; \
+	exit $$post_status
 
 clean_librelane:
 	@rm -rf $(LIBRELANE_PREP_DIR) runs

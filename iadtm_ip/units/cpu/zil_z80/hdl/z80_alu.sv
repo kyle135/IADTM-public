@@ -50,6 +50,11 @@ module z80_alu
     // Contiuous Assignments and Combinational Logic
     //-----------------------------------------------------------------------------------
     always @* begin
+        v_sum = 9'h000;
+        v_sub = 9'h000;
+        v_sum_16 = 17'h00000;
+        v_sub_16 = 17'h00000;
+
         o_result = i_a;
         o_result_16 = 16'h0000;
         o_flags = i_f;

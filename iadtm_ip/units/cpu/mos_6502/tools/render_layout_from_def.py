@@ -26,9 +26,17 @@ def parse_args() -> argparse.Namespace:
 
 
 def find_def_path(run_dir: Path) -> Path:
-    candidates = sorted(run_dir.glob("2-*/mos_6502.def"))
+    final_def = run_dir / "final" / "def" / "mos_6502.def"
+    if final_def.is_file():
+        return final_def
+
+    candidates = sorted(run_dir.glob("**/mos_6502.def"))
     if not candidates:
         raise FileNotFoundError(f"No placement DEF found under {run_dir}")
+
+    detailed_placement = [p for p in candidates if "detailedplacement" in str(p.parent)]
+    if detailed_placement:
+        return detailed_placement[-1]
 
     preferred = [p for p in candidates if "gpl-lowutl" in str(p.parent.name)]
     return preferred[0] if preferred else candidates[0]
