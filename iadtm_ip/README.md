@@ -119,10 +119,28 @@ Development markers: ✅ implementation tracked as complete; 🚧 in progress;
   - 🚧 [ricoh_5a22](units/cpu/ricoh_5a22/README.md) — **Simulation Verified** 65C816-based SNES CPU core; Gates 0-6 and 7A complete (register file, 256-opcode decoder, ALU, emulation-mode and native-mode execution with 8/16-bit M/X widths, all 65816 addressing modes, relocatable direct page, long jumps, block moves, the full 65816 instruction set, and /NMI, /IRQ, /ABORT, BRK, COP, and WAI with emulation and native frames). Passes a 283-check directed regression and the Klaus Dormann 6502 functional test; cycle-exact timing (Gate 7B) and verification, synthesis, and SNES integration (Gates 8-12, through DMA/HDMA) remain (`FEAT-035`).
   - ✅ [huc_6280](units/cpu/huc_6280/README.md) (core complete; board-level PC Engine integration pending)
 - ✅ crypto
+  - akw1 (NIST AES Key Wrap/Unwrap)
   - ✅ [crc](units/crypto/crc/README.md)
-  - ✅ [sha256_hmac](units/crypto/sha256_hmac/README.md)
+  - FIPS 46 (DES)
+  - FIPS 46-3 (Triple DES)
+  - FIPS 180‑4 (Secure Hash Standard) specifies seven SHA‑2 algorithms
+    - SHA‑224 (224‑bit digest)
+    - SHA‑256 (256‑bit digest)
+    - SHA‑384 (384‑bit digest)
+    - SHA‑512 (512‑bit digest)
+    - SHA‑512/224 (224‑bit digest from SHA‑512)
+    - SHA‑512/256 (256‑bit digest from SHA‑512)
+  - FIPS 202 (SHA-3 Standard)
+    - SHA3‑224
+    - SHA3‑256
+    - SHA3‑384
+    - SHA3‑512
+  - ✅ [sha_256_hmac](units/crypto/sha256_hmac/README.md)
   - ✅ [common](units/crypto/common/README.md)
   - ❌ ecc_math_engine
+  - ❌ aes_gcm1
+  - ❌ aes_gcm2
+  - ❌ aes_gcm3
 
 ### Display / DSP / Ethernet
 - ✅ display
@@ -150,8 +168,8 @@ Development markers: ✅ implementation tracked as complete; 🚧 in progress;
     - ✅ [add](units/math/fixed_point/add/readme.md)
     - ✅ [compare](units/math/fixed_point/compare/readme.md)
     - ✅ [cordic](units/math/fixed_point/cordic/README.md)
-      - ✅ `cordic_stage`
-      - ✅ `cordic_rotate`
+      - ✅ `cordic_stage` - Single-Stage rotation
+      - ✅ `cordic_rotate` - Multi-Stage rotation
     - ✅ [count_leading](units/math/fixed_point/count_leading/readme.md)
     - ✅ [divide](units/math/fixed_point/divide/readme.md)
     - ✅ [exponentiate](units/math/fixed_point/exponentiate/readme.md)
