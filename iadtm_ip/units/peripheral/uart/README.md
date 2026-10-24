@@ -31,7 +31,7 @@ so both directions share a baud rate and frame format.
 make verilator_all
 ```
 
-Builds and runs both benches under Verilator (`make iverilog_all` runs them under Icarus):
+Builds and runs the unit's three benches under Verilator:
 
 - `hvl/uart_transmitter_tb.sv` — framing and payload of a transmitted frame (9 checks).
 - `hvl/uart_receiver_tb.sv` — the receiver on a real `uart_timing_generator`, fed frames
@@ -40,6 +40,8 @@ Builds and runs both benches under Verilator (`make iverilog_all` runs them unde
   1/2 stop bits at 16×; a 13× subset; framing and parity errors; a sub-half-bit glitch; a
   break (one framing-error frame, then recovery); back-to-back frames; a transmitter
   +2.5 % / −3.1 % off the receiver's rate; and loopback from `uart_transmitter`.
+- `hvl/uart_serial_to_parallel_tb.sv` — byte assembly and the ready/valid handshake of
+  `uart_serial_to_parallel`.
 
 ## Known Issues / TODO
 

@@ -11,7 +11,7 @@
 //              w_oversample_div ticks (16 in mode 0). The TB drives tx_clk,
 //              starts a frame, samples TxD at mid-bit for 10 bit periods
 //              (start + 8 data LSB-first + stop) and checks the framing and
-//              payload. Runs under Verilator (`make verilator_all`) or Icarus.
+//              payload. Runs under Verilator (`make verilator_all`).
 //---------------------------------------------------------------------------------------
 `default_nettype none
 `timescale 1ns/1ps

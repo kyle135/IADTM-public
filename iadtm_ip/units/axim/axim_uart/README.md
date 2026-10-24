@@ -81,7 +81,7 @@ checks start, data (LSB first), parity, stop bit(s), and the frame length (from 
 transmitter's busy falling edge) for every combination of 5–8 data bits, 1 or 2 stop bits,
 and no/even/odd parity (24 frames), plus two frames in the 13× oversampling mode.
 
-Run `make verilator_all` (or `make iverilog_all`) in this directory (200 checks). The
+Run `make verilator_all` in this directory (200 checks). The
 shared `peripheral/uart` benches check the bare transmitter and receiver separately.
 
 ---

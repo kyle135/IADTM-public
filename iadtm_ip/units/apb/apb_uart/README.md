@@ -37,5 +37,4 @@ make verilator_all
 
 `apb_uart_tb` checks register readback, TX start, the SLVERR response, and RX at
 a non-default BAUD, with 7 data bits, at 13x, with a framing error, and with an
-overrun (15 checks). `make iverilog_all` stops in `hvl/apb_uart_hvl_pkg.sv`, a UVM
-package Icarus cannot parse.
+overrun (15 checks).

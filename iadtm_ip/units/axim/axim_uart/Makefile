@@ -29,8 +29,8 @@ TOPS               := $(TOP_NAME)
 C_FILES            := $(sort $(ALL_C_FILES))
 VERILOG_INCLUDE    := $(sort $(ALL_VERILOG_INCLUDE))
 VERILOG_HDL_FILES  := $(sort $(ALL_VERILOG_HDL_FILES))
-# axim_uart_tb drives the DUT with its own tasks; the shared AXI master BFM is not used
-# (and does not compile under Icarus).
+# axim_uart_tb drives the DUT with its own tasks, so the shared AXI master BFM is
+# left out of the build.
 VERILOG_HVL_FILES  := $(filter-out %/axim_master_bfm.sv,$(sort $(ALL_VERILOG_HVL_FILES)))
 
 clean:
@@ -49,7 +49,6 @@ clean:
 
 questa_all: .questa.simulate.timestamp
 xilinx_all: .xilinx.simulate.timestamp
-iverilog_all: .iverilog.simulate.timestamp
 verilator_all: .verilator.simulate.timestamp
 
-.PHONY: clean questa_all xilinx_all iverilog_all verilator_all
+.PHONY: clean questa_all xilinx_all verilator_all
