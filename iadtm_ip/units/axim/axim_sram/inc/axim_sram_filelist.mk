@@ -14,6 +14,7 @@ export ALL_VERILOG_INCLUDE   += $(AXIM_SRAM_HDL_INCLUDE)
 #-------------------------------------------------------------------------------
 # Specify Verilog Files
 export ALL_VERILOG_HDL_FILES += \
+        $(AXIM_SRAM_HDL_DIRECTORY)/sram_controller.sv \
         $(AXIM_SRAM_HDL_DIRECTORY)/axim_sram.sv
 
 export ALL_VERILOG_HVL_FILES += \

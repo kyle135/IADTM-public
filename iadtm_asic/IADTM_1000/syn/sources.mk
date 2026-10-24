@@ -103,6 +103,7 @@ UART_HDL := \
     $(IADTM_IP)/units/peripheral/uart/hdl/uart_transmitter.sv
 
 MEMORY_HDL := \
+    $(IADTM_IP)/units/axim/axim_sram/hdl/sram_controller.sv \
     $(IADTM_IP)/units/axim/axim_sram/hdl/axim_sram.sv \
     $(IADTM_IP)/units/memory/ddr_arb/hdl/ddr_arb.sv
 

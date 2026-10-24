@@ -7,20 +7,23 @@
 
 ## Overview
 
-External SRAM pin-interface controller. The former mixed-language body has been
-replaced with a registered SystemVerilog state machine that drives a strobe (`go_i`)
-interface with wait-state insertion (`wait_i`) and a completion pulse (`done_o`).
-Despite the historical unit name, the current module does not implement AXI channels.
+AXI4-Lite slave for a 16-bit asynchronous external SRAM with byte enables. It follows
+the other `axim_*` slaves (`axim_bram`, `axim_gpio`): `i_s_axi_*` / `o_s_axi_*` ports,
+AW and W captured independently, SLVERR outside the window. Each AXI beat is carried out
+as one or more accesses by `sram_controller`, the registered strobe-interface controller
+that used to be this unit's whole body and can still be used on its own.
 
-**Maturity:** **Simulation Verified** (directed regression; no hardware/ASIC bring-up yet)
+**Maturity:** **Simulation Verified** (self-checking regression under Icarus Verilog 11.0;
+Vivado and Quartus synthesis; no hardware or ASIC bring-up yet)
 
 ---
 
 ## HDL Files
 
-| File | Module | Status | Notes |
-|------|--------|--------|-------|
-| `hdl/axim_sram.sv` | `axim_sram` | Registered 2-state (IDLE/ACCESS) controller | `rst_n_i`/`done_o` are new relative to the original stub; see Known Issues |
+| File | Module | Status |
+|------|--------|--------|
+| `hdl/axim_sram.sv` | `axim_sram` | AXI4-Lite slave |
+| `hdl/sram_controller.sv` | `sram_controller` | Registered IDLE/ACCESS SRAM controller, strobe interface |
 
 ---
 
@@ -30,61 +33,147 @@ Despite the historical unit name, the current module does not implement AXI chan
 
 | Parameter | Default | Description |
 |-----------|---------|-------------|
-| `ADDR_WIDTH` | 26 | SRAM address bus width |
-| `DATA_WIDTH` | 16 | SRAM data bus width (16-bit SRAM typical) |
+| `A` | 32 | AXI address width |
+| `D` | 32 | AXI data width: 16, 32 or 64 |
+| `ADDR_WIDTH` | 26 | SRAM address width (16-bit words); the window is 2**(`ADDR_WIDTH`+1) bytes |
 
 ### Ports
 
 | Port | Direction | Description |
 |------|-----------|-------------|
-| `clk_o` | output | Clock output to SRAM |
-| `rst_n_i` | input | Active-low asynchronous reset (new) |
-| `addr_i`, `data_i`, `data_o` | mixed | Fabric-side address and data |
-| `we_i`, `go_i`, `wait_i` | input | Fabric-side write, request, and wait controls |
-| `done_o` | output | One-cycle pulse when the access completes; `data_o` is valid that same cycle for a read (new) |
-| `addr_o`, `data_io` | output/inout | External SRAM address and bidirectional data |
-| `output_enable_o`, `write_en_o`, `chip_enable_o` | output | External SRAM controls |
-| `lower_byte_en_o`, `upper_byte_en_o` | output | Byte enables |
+| `i_clk`, `i_rst_n` | input | Clock; active-low asynchronous reset |
+| `i_s_axi_aw*`, `i_s_axi_w*`, `o_s_axi_b*`, `i_s_axi_ar*`, `o_s_axi_r*` | mixed | AXI4-Lite slave, same names as `axim_bram` (no `AWPROT`/`ARPROT`) |
+| `addr_o`, `data_io[15:0]` | output / inout | SRAM word address and data |
+| `chip_enable_o`, `output_enable_o`, `write_en_o`, `lower_byte_en_o`, `upper_byte_en_o` | output | SRAM controls, **active high** |
+| `addr_valid_o` | output | High during an access |
+| `wait_i` | input | High holds the current SRAM access open one more clock |
+| `clk_o` | output | Clock mirror |
+| `cntl_reg_enable_o` | output | Unused, tied low |
 
 ### Behavior
 
-- **IDLE:** all enables low. A one-cycle `go_i` pulse latches `addr_i`/`we_i`/`data_i` and
-  moves to `ACCESS`; `go_i` is ignored while an access is already in progress.
-- **ACCESS:** `chip_enable_o`/`addr_valid_o` assert, `output_enable_o` or `write_en_o`
-  assert per the latched direction, byte enables assert, and (for a write) `data_io` is
-  driven with the latched write data. The access is held open for as many cycles as
-  `wait_i` is sampled high; `done_o` pulses (and `data_o` is valid, for a read) the
-  cycle `wait_i` is sampled low, then the FSM returns to `IDLE`.
-- **Reset (`rst_n_i`):** async, forces `IDLE` and clears all latched state.
+- **Address map.** The window starts at address 0. Byte address *b* is SRAM word *b*/2,
+  the lower byte (`data_io[7:0]`) for even *b*. A D-bit beat covers D/16 SRAM words; the
+  low address bits within a beat are ignored.
+- **Writes.** AW and W are captured independently; the write starts when both are held.
+  Its D/16 halves are written lowest first, each half's two `WSTRB` bits driving the byte
+  enables. A half with both strobes low is not accessed, so a beat with no strobes makes
+  no SRAM access. B is raised when the last half has been written.
+- **Reads.** The read starts when AR is held, reads all D/16 halves, and raises R.
+- **One of each at a time.** `AWREADY`, `WREADY` and `ARREADY` drop when their channel is
+  captured and rise again after the B or R handshake, so the master can present the
+  next request while a response is pending; it waits until then. When a write and a read
+  are both waiting the write goes first. A direction that has just finished cannot start
+  again until its response is accepted, so the other direction always goes next and
+  neither is held off.
+- **Outside the window** (byte address at or beyond 2**(`ADDR_WIDTH`+1)): SLVERR, `RDATA` = 0,
+  no SRAM access, memory unchanged.
+- **Latency** without wait states: the response rises 2 × D/16 + 2 clocks after the last
+  address or data handshake (6 clocks for D = 32); each wait-state clock adds one.
+- **Reset** clears the captured requests and any response, and ends an access in
+  progress (chip enable low, data bus released).
+
+---
+
+## Module: `sram_controller`
+
+### Parameters
+
+| Parameter | Default | Description |
+|-----------|---------|-------------|
+| `ADDR_WIDTH` | 26 | SRAM word address width |
+| `DATA_WIDTH` | 16 | SRAM data width; the byte enables cover `[7:0]` and `[15:8]` |
+
+### Ports
+
+| Port | Direction | Description |
+|------|-----------|-------------|
+| `clk_i`, `rst_n_i` | input | Clock; active-low asynchronous reset |
+| `addr_i`, `we_i`, `data_i`, `be_i[1:0]` | input | Request: word address, write, write data, write byte enables (`be_i[0]` lower byte) |
+| `go_i` | input | One-clock request, accepted while idle; ignored during an access |
+| `data_o` | output | Read data, valid from the clock `done_o` is high until the next read completes |
+| `done_o` | output | One-clock pulse in the clock after an access |
+| SRAM pins | | As `axim_sram`, plus `clk_o` and `cntl_reg_enable_o` |
+
+### Behavior
+
+```
+clock          0      1       2       3       4
+go_i           1      0       1       0       0
+cur. state     IDLE   ACCESS  IDLE    ACCESS  IDLE
+wait_i         -      0       -       0       -
+chip_enable_o  0      1       0       1       0
+done_o         0      0       1       0       1
+data_o         old    old     read 1  read 1  read 2
+```
+
+- `go_i` latches the request. The access lasts one clock, plus one for each clock
+  `wait_i` is sampled high; address, controls and write data hold for all of it.
+  `output_enable_o` (read) or `write_en_o` (write) is high with chip enable; a write
+  drives `data_io` and enables the bytes selected by `be_i`, a read enables both bytes.
+- A read samples `data_io` on the access's last clock. `done_o` pulses in the next clock,
+  with `data_o` already holding the word.
+- The controller is idle again in the clock `done_o` is high and accepts the next
+  `go_i` then, so accesses can follow every two clocks; chip enable is low for at least
+  one clock between accesses.
 
 ---
 
 ## Verification
 
-`hvl/axim_sram_tb.sv` is a directed, self-checking regression covering reset, read and
-write cycles with and without inserted wait states, `done_o` timing, `go_i` being
-ignored mid-access, sequential back-to-back accesses, and address/clock pass-through.
+`hvl/axim_sram_tb.sv`, run with `make iverilog_all`: 233 checks (119 for
+`sram_controller`, 38 for each of three `axim_sram` widths) plus per-clock monitors.
 
-> Note: verified by manual cycle-by-cycle trace-through of the RTL/FSM timing in this
-> environment (no simulator available). Run `make iverilog_all` in this unit to confirm
-> before relying on it.
+- **`sram_controller`**, directed, clock by clock: reset; reads and writes with and
+  without wait states; every byte-enable pair; `done_o` the clock after the access with
+  `data_o` valid; the word sampled is the one on the bus in the last clock; `go_i` in
+  the `done_o` clock starts the next access at once; `go_i` during an access ignored;
+  reads enable both bytes; clock mirror.
+- **`axim_sram`** with D = 32, 16 and 64 against a 1024-word SRAM model with byte enables
+  and random `wait_i`, a byte-wide reference memory, and monitors for: B and R held with
+  their payload until accepted; no response without an accepted request; never output
+  and write enable together; nothing enabled without chip enable; address, controls and
+  write data unchanged during an access; the data bus driven during writes. Tests:
+  every `WSTRB` pattern (with one SRAM access per strobed half, none otherwise); AW
+  before W and W before AW; late B and R acceptance; the window's last word and
+  addresses beyond it (SLVERR, no access, memory unchanged); unaligned addresses; a
+  writer and a reader running at once (the read latency stays bounded); a second
+  write, with its W arriving while the first write is running, and a second read
+  presented while the first response is held back; 2000 to 3000 random operations
+  with wait states, random strobes, channel order and delays, with the SRAM access
+  count checked; reset during an access stalled by `wait_i`.
+
+The bench was run against 26 single-change RTL mutants of the two modules (handshakes,
+response holding, window decode, half and byte-lane mapping, strobe skipping, wait
+states, read sampling, `done_o` timing); every one is caught. It passes with eight other
+random seeds. The previous controller fails it: its `data_o` was loaded at the end of
+the access, a clock after `done_o`, so a read without wait states returned the previous
+word.
+
+### Synthesis
+
+| Tool | Part | Result |
+|------|------|--------|
+| Vivado 2024.2 (`make xilinx_synth`) | `xc7a35tcpg236-1` | 87 LUTs, 205 registers, no latches |
+| Quartus 18.0 (`make altera_synth`) | Cyclone IV GX | 247 LEs, 205 registers |
+| Yosys 0.30 generic (`synth -noabc`), `ADDR_WIDTH = 18` | — | 595 cells (`sram_controller` 71) |
 
 ---
 
 ## Known Issues / TODO
 
-- Decide whether this unit should be renamed to match its strobe interface or expanded
-  into a real AXI slave — still open, not resolved by this change.
-- `rst_n_i` and `done_o` are new ports relative to the original stub/VHDL contract;
-  `iadtm_asic/IADTM_1000/hdl/asic_top.sv`'s instantiation was updated to wire `rst_n_i`
-  to the existing CPU-domain reset (`done_o` is left unconnected, Phase 3 TODO). Any
-  other integrators of this unit will need the same update.
-- The Yosys cell-count estimate in `iadtm_asic/README.md` (`axim_sram` = 19 cells) predates
-  this change and is now stale pending re-synthesis.
+- `iadtm_asic/IADTM_1000` has no `LB#`/`UB#` pins, so there a write with only one strobe
+  of a half set also overwrites the other byte of that SRAM word. Its AXI side is tied
+  off until the Phase-3 fabric exists.
+- Pin timing is one clock per access: the address and the write enable assert on the
+  same clock edge (an SRAM that needs address setup before `WE#` falls needs an added
+  setup clock), and a read must have its data on the bus by the end of the access clock.
+  `wait_i` lengthens the access, and with it the write pulse and the read time.
+- One request in flight; no bursts (AXI4-Lite).
 
 ## Revision History
 
 | Date       | Commit    | Change |
 |------------|-----------|--------|
+| 2026-10-24 | _pending_ | Resolve FEAT-002: `axim_sram` is now an AXI4-Lite slave in the `axim_bram` style, built on the former controller body, which moves to `sram_controller`. The controller gains write byte enables (`be_i`), and `done_o` now rises the clock after the access, when `data_o` holds the read word; before, `data_o` was loaded at the end of the access, a clock after `done_o`, so a read without wait states returned the previous word. The bench is rewritten and run (233 checks; the earlier one had only been traced by hand). `iadtm_asic` instantiates the AXI4-Lite ports, tied off until Phase 3. |
 | 2026-10-07 | (pending) | Replaced the combinational pass-through stub with a registered IDLE/ACCESS controller: added `rst_n_i` and `done_o`, wait-state insertion via `wait_i`, and go_i-busy rejection. Extended the regression for wait states, reset, and sequential accesses. |
-

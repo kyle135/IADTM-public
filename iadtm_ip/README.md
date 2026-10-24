@@ -61,7 +61,7 @@ Development markers: ✅ implementation tracked as complete; 🚧 in progress;
   - ✅ [axim_gpio](units/axim/axim_gpio/README.md)
   - ✅ [axim_i2c](units/axim/axim_i2c/README.md)
   - ✅ [axim_spi](units/axim/axim_spi/README.md)
-  - 🔧 [axim_sram](units/axim/axim_sram/README.md) — **Simulation Verified** registered IDLE/ACCESS controller with wait-state insertion, reset, and a `done_o` completion pulse (new ports vs. the original stub); still 🔧 pending the open strobe-vs-AXI interface decision and real hardware/ASIC bring-up
+  - 🔧 [axim_sram](units/axim/axim_sram/README.md) — **Simulation Verified** AXI4-Lite slave (D = 16/32/64, byte strobes, SLVERR outside the window) for a 16-bit external SRAM, on the `sram_controller` strobe core with wait-state insertion; still 🔧 pending hardware/ASIC bring-up
   - 🔧 [axim_uart](units/axim/axim_uart/README.md) — **Simulation Verified (untested in this environment)** working AXI4 slave register file (new; was fully undriven before) driving TX/RX via shared `peripheral/uart` IP; RX fixed 9600 8N1 by design, parity/5-8 bit widths on TX still open
   - ✅ [axim_vga](units/axim/axim_vga/README.md)
   - ✅ [axim_master_bfm](units/axim/axim_master_bfm/README.md)

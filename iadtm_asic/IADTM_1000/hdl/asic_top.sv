@@ -13,7 +13,7 @@
 //        - DDR2 arbiter, CPU I-bus + D-bus + PCIe DMA (ddr_arb)
 //        - PCIe Gen1/2 x4 endpoint (pcie_endpoint — permanently black-boxed)
 //        - Peripheral subsystem: GPIO + UART0 + Timer0 (periph_top)
-//        - Off-chip SRAM controller (axim_sram)
+//        - Off-chip SRAM controller (axim_sram — AXI4-Lite slave, fabric stub, Phase 3)
 //        - UART1 AXI4-MM UART (axim_uart — fabric stub, Phase 3)
 //      2-FF reset synchronizer bridges board async reset into the DDR2 ui_clk domain.
 //
@@ -274,23 +274,40 @@ module asic_top
     assign w_axim_uart1_rready  = 1'b0;
 
     //-----------------------------------------------------------------------------------
-    // SRAM controller fabric-side stubs — TODO Phase 3: connect to AXI-MM crossbar
+    // SRAM AXI4-Lite stub wires — TODO Phase 3: connect to AXI-MM crossbar
     //-----------------------------------------------------------------------------------
-    wire [SRAM_ADDRESS_WIDTH-1:0] w_sram_addr_i;
-    wire                          w_sram_we_i;
-    wire [SRAM_DATA_WIDTH   -1:0] w_sram_data_i;
-    wire                          w_sram_go_i;
-    wire [SRAM_DATA_WIDTH   -1:0] w_sram_data_o;
+    wire [AXA-1:0] w_axi_sram_awaddr;
+    wire           w_axi_sram_awvalid;
+    wire           w_axi_sram_awready;
+    wire [   31:0] w_axi_sram_wdata;
+    wire [    3:0] w_axi_sram_wstrb;
+    wire           w_axi_sram_wvalid;
+    wire           w_axi_sram_wready;
+    wire [AXR-1:0] w_axi_sram_bresp;
+    wire           w_axi_sram_bvalid;
+    wire           w_axi_sram_bready;
+    wire [AXA-1:0] w_axi_sram_araddr;
+    wire           w_axi_sram_arvalid;
+    wire           w_axi_sram_arready;
+    wire [   31:0] w_axi_sram_rdata;
+    wire [AXR-1:0] w_axi_sram_rresp;
+    wire           w_axi_sram_rvalid;
+    wire           w_axi_sram_rready;
     wire                          w_sram_addr_valid;
     wire                          w_sram_cntl_reg_en;
     wire                          w_sram_clk_o;
     wire                          w_sram_lbe;
     wire                          w_sram_ube;
 
-    assign w_sram_addr_i = '0;
-    assign w_sram_we_i   = 1'b0;
-    assign w_sram_data_i = '0;
-    assign w_sram_go_i   = 1'b0;
+    assign w_axi_sram_awaddr  = '0;
+    assign w_axi_sram_awvalid = 1'b0;
+    assign w_axi_sram_wdata   = '0;
+    assign w_axi_sram_wstrb   = '0;
+    assign w_axi_sram_wvalid  = 1'b0;
+    assign w_axi_sram_bready  = 1'b0;
+    assign w_axi_sram_araddr  = '0;
+    assign w_axi_sram_arvalid = 1'b0;
+    assign w_axi_sram_rready  = 1'b0;
 
     //===================================================================================
     // Module Instances
@@ -539,43 +556,55 @@ module asic_top
     );
 
     //-----------------------------------------------------------------------------------
-    // Off-chip SRAM interface controller
+    // Off-chip SRAM: AXI4-Lite slave (16-bit SRAM; SRAM_DATA_WIDTH must be 16)
     //-----------------------------------------------------------------------------------
     axim_sram
     #(  //-----------------------------------------//------------------------------------
         // Parameters                              // Descriptions
         //-----------------------------------------//------------------------------------
-        .ADDR_WIDTH             ( SRAM_ADDRESS_WIDTH         ), // SRAM address bus width
-        .DATA_WIDTH             ( SRAM_DATA_WIDTH            )) // SRAM data bus width
+        .A                      ( AXA                        ), // AXI address width
+        .D                      ( 32                         ), // AXI data width
+        .ADDR_WIDTH             ( SRAM_ADDRESS_WIDTH         )) // SRAM address bus width
     u_axim_sram_0
     (   //-----------------------------------------//------------------------------------
-        // Clock                                   // Direction, width, description
+        // Clock and reset                         // Direction, width, description
         //-----------------------------------------//------------------------------------
-        .clk_i                  ( w_ui_clk                   ), // [I][1]          SoC clock
-        .clk_o                  ( w_sram_clk_o               ), // [O][1]          Clock mirror (unused)
-        .rst_n_i                ( w_cpu_rst_n                ), // [I][1]          Active-low reset (2-FF sync)
+        .i_clk                  ( w_ui_clk                   ), // [I][1]          SoC clock
+        .i_rst_n                ( w_cpu_rst_n                ), // [I][1]          Active-low reset (2-FF sync)
+        //-----------------------------------------//------------------------------------
+        // AXI4-Lite slave (TODO Phase 3: crossbar) // Direction, width, description
+        //-----------------------------------------//------------------------------------
+        .i_s_axi_awvalid        ( w_axi_sram_awvalid         ), // [I][1]
+        .o_s_axi_awready        ( w_axi_sram_awready         ), // [O][1]
+        .i_s_axi_awaddr         ( w_axi_sram_awaddr          ), // [I][AXA]
+        .i_s_axi_wvalid         ( w_axi_sram_wvalid          ), // [I][1]
+        .o_s_axi_wready         ( w_axi_sram_wready          ), // [O][1]
+        .i_s_axi_wdata          ( w_axi_sram_wdata           ), // [I][32]
+        .i_s_axi_wstrb          ( w_axi_sram_wstrb           ), // [I][4]
+        .o_s_axi_bvalid         ( w_axi_sram_bvalid          ), // [O][1]
+        .i_s_axi_bready         ( w_axi_sram_bready          ), // [I][1]
+        .o_s_axi_bresp          ( w_axi_sram_bresp           ), // [O][2]
+        .i_s_axi_arvalid        ( w_axi_sram_arvalid         ), // [I][1]
+        .o_s_axi_arready        ( w_axi_sram_arready         ), // [O][1]
+        .i_s_axi_araddr         ( w_axi_sram_araddr          ), // [I][AXA]
+        .o_s_axi_rvalid         ( w_axi_sram_rvalid          ), // [O][1]
+        .i_s_axi_rready         ( w_axi_sram_rready          ), // [I][1]
+        .o_s_axi_rdata          ( w_axi_sram_rdata           ), // [O][32]
+        .o_s_axi_rresp          ( w_axi_sram_rresp           ), // [O][2]
         //-----------------------------------------//------------------------------------
         // SRAM physical pins                      // Direction, width, description
         //-----------------------------------------//------------------------------------
+        .clk_o                  ( w_sram_clk_o               ), // [O][1]          Clock mirror (unused)
         .addr_o                 ( o_sram_address             ), // [O][ADDR_WIDTH] Address bus
-        .data_io                ( t_sram_io                  ), // [IO][DATA_WIDTH] Bidirectional data
+        .data_io                ( t_sram_io                  ), // [IO][16]        Bidirectional data
         .output_enable_o        ( o_sram_oe                  ), // [O][1]          Output enable
         .write_en_o             ( o_sram_we                  ), // [O][1]          Write enable
         .chip_enable_o          ( o_sram_ce                  ), // [O][1]          Chip enable
         .addr_valid_o           ( w_sram_addr_valid          ), // [O][1]          Address valid (unused)
         .cntl_reg_enable_o      ( w_sram_cntl_reg_en         ), // [O][1]          Ctrl reg enable (unused)
-        .lower_byte_en_o        ( w_sram_lbe                 ), // [O][1]          Lower byte enable (unused)
-        .upper_byte_en_o        ( w_sram_ube                 ), // [O][1]          Upper byte enable (unused)
-        //-----------------------------------------//------------------------------------
-        // Fabric-side stubs (TODO Phase 3: AXI)   // Direction, width, description
-        //-----------------------------------------//------------------------------------
-        .wait_i                 ( 1'b0                       ), // [I][1]          No wait states
-        .addr_i                 ( w_sram_addr_i              ), // [I][ADDR_WIDTH] Address stub
-        .we_i                   ( w_sram_we_i                ), // [I][1]          Write enable stub
-        .data_i                 ( w_sram_data_i              ), // [I][DATA_WIDTH] Write data stub
-        .go_i                   ( w_sram_go_i                ), // [I][1]          Strobe stub
-        .data_o                 ( w_sram_data_o              ), // [O][DATA_WIDTH] Read data stub
-        .done_o                 (                            )); // [O][1]          Access-complete pulse (unconnected, Phase 3 TODO)
+        .lower_byte_en_o        ( w_sram_lbe                 ), // [O][1]          Lower byte enable (no pin)
+        .upper_byte_en_o        ( w_sram_ube                 ), // [O][1]          Upper byte enable (no pin)
+        .wait_i                 ( 1'b0                       )); // [I][1]          No wait states
 
     //-----------------------------------------------------------------------------------
     // UART1 — AXI4-MM UART (fabric stub — TODO Phase 3: connect to AXI-MM crossbar)
