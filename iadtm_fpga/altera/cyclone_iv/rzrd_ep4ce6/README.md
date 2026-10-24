@@ -14,7 +14,7 @@ Verilator smoke test, SDRAM adapter, APB peripherals, and boot-ROM software.
 | Field | Value |
 | --- | --- |
 | **Status** | Active RTL and simulation target; physical-board verification remains incomplete |
-| **Maturity** | **Synthesized** (Quartus 18.0, 2026-10-24); the directed boot simulation fails and 50 MHz setup timing is not met — see [Recorded Results](#recorded-results) |
+| **Maturity** | **Synthesized** (Quartus 18.0, 2026-10-24), timing met; the directed simulation boots to the monitor sign-on, but console input does not work yet (`BUG-016`) — see [Recorded Results](#recorded-results) |
 | **Project path** | `iadtm_fpga/altera/cyclone_iv/rzrd_ep4ce6/` |
 | **Board** | RZRD Cyclone IV starter board V3.0 |
 | **FPGA** | Intel/Altera Cyclone IV E `EP4CE6E22C8N`; Quartus device `EP4CE6E22C8` |
@@ -72,7 +72,8 @@ These are device capacities, not utilization results for the current image.
 - Seven-segment display showing the live 6502 address bus
 - Four debug LEDs for heartbeat, opcode fetch, wait-state, and peripheral access
 - Directed Verilator boot smoke: reset-vector fetch, opcode-fetch LED, EhBASIC
-  UART sign-on, then a PS/2 cold start
+  UART sign-on, then a PS/2 cold-start attempt checked against the EhBASIC
+  "Memory size" prompt (not reached yet, `BUG-016`)
 
 ### Present but not active in the current image
 
@@ -84,12 +85,13 @@ These are device capacities, not utilization results for the current image.
 
 ### Verification items
 
-- The SDC constrains the board input at 50 MHz and `fpga_top` drives the CPU and
-  SDRAM directly from that input. `adacc61f` removed the divide-by-two CPU
-  clock, but the design still assumes it: the boot ROM and low RAM read ports
-  were clocked at twice the CPU rate so their registered reads looked
-  combinational to the core, and `CLK_HZ` and several comments still say
-  25 MHz. The image does not boot in simulation (see below).
+- Console input does not work (`BUG-016`). The AHB-to-APB bridge reports
+  `HREADY` high while idle, so the CPU finishes every peripheral access in its
+  first cycle: writes are posted correctly, but each read returns the previous
+  APB transaction's data. The monitor's `ACIAin` therefore sees phantom keys and
+  restarts at `RES_vec`, reprinting the sign-on. Separately, the monitor
+  compares the PS/2 byte against ASCII `C`/`W`, but `apb_ps2` delivers raw
+  scan codes (`C` is `$21`).
 - The P2 Rev A mapping is not verified against the specific physical unit.
 - The local `nes_rom` and `nes_ci` Makefile targets were removed because their
   `sw/nes_tools/nes_nrom_to_svh.py` generator does not exist. The maintained NES
@@ -97,28 +99,40 @@ These are device capacities, not utilization results for the current image.
 
 ### Recorded Results
 
-Re-run on 2026-10-24 with Quartus Prime 18.0.0 Build 614 Standard Edition and
-Verilator 5.048 (g++, C++20). Before these runs the flows needed path and shell
-fixes: the Makefile and QSF were one directory short after the move to
-`cyclone_iv/`, the Verilator source list still named `cyclone_iv_ep4ce6/`, the
-QSF lacked `math_common_pkg.sv`, the recipes used `pipefail` under `/bin/sh`,
-`clang++` was hard-coded, and the bench probed `dut.w_cpu_clk`, which
-`adacc61f` removed.
+Re-run on 2026-10-24 after the `BUG-001` fix, with Quartus Prime 18.0.0 Build
+614 Standard Edition and Verilator 5.048 (g++, C++20).
 
 | Flow | Result |
 | --- | --- |
-| `make bit`: Analysis & Synthesis | Passes; 0 errors, 79 warnings |
-| `make bit`: Fitter | Passes; 2,126 / 6,272 LEs (34 %), 570 registers, 139,264 / 276,480 memory bits (50 %), 86 / 92 pins, 0 PLLs |
+| `make bit`: Analysis & Synthesis | Passes; 0 errors, 76 warnings |
+| `make bit`: Fitter | Passes; 2,178 / 6,272 LEs (35 %), 613 registers, 139,264 / 276,480 memory bits (50 %), 86 / 92 pins, 0 PLLs |
 | `make bit`: Assembler | Passes; writes `syn/fpga_top.sof` |
-| `make bit`: Timing Analyzer | **Setup fails at 50 MHz.** Slow 85 °C: WNS −5.859 ns, TNS −176.505 ns, Fmax 38.67 MHz. Slow 0 °C: WNS −4.163 ns. Hold, recovery, removal, and pulse width pass in every corner. The worst paths run from `mos_6502_control_unit` state registers to `mos_6502_register_file` P and X. |
-| `make verilator_lint` | 0 errors, 239 warnings (mostly `GENUNNAMED`, `UNUSEDPARAM`, `UNUSEDSIGNAL`, `EOFNEWLINE`, `PINCONNECTEMPTY`, `SYNCASYNCNET`) |
-| `make verilator_sim` | **Fails.** `EhBASIC boot timed out: FFFC=1 FFFD=1 LED_FETCH=1 UART_TX=0` after 500,000 cycles. The CPU loads PC `$2828` instead of the `$E828` reset vector, because the high byte arrives as `$28`, the byte at `$FFFC`; each registered ROM read returns one CPU cycle late. The core then runs from empty SDRAM near `$0Dxx` and never writes the UART. |
+| `make bit`: Timing Analyzer | **Passes in every corner** (`clk_50` 50 MHz, generated `cpu_clk` 25 MHz). Slow 85 °C setup slack: `cpu_clk` +1.945 ns, `clk_50` +3.058 ns; slow 0 °C: +3.118 ns, +3.974 ns. Hold, recovery, removal, and pulse width pass. Both worst paths are the half-cycle crossings between the clocks: boot-ROM output to the 6502 P register (`clk_50` to `cpu_clk`), and the 6502 opcode register to the boot-ROM address register (`cpu_clk` to `clk_50`). |
+| `make verilator_lint` | 0 errors, 238 warnings (mostly `GENUNNAMED`, `UNUSEDPARAM`, `UNUSEDSIGNAL`, `EOFNEWLINE`, `PINCONNECTEMPTY`, `SYNCASYNCNET`) |
+| `make verilator_sim` | **Boot passes:** `PASS: CPU boot smoke complete (fetch, LED, UART signon)`; the monitor prints `IADTM EhBASIC [C]old/[W]arm ?` on the UART. The PS/2 cold start is not reached: `INFO: EhBASIC cold start not reached: no "Memory size" prompt (UART_TX=40025)`. The sign-on repeats for the whole 80 ms run (`BUG-016`). |
+
+An earlier run the same day (`VER-002`) failed in three stacked ways, all fixed
+under `BUG-001`:
+
+- `adacc61f` had removed the divide-by-two CPU clock, so the 50 MHz design
+  missed setup (WNS −5.859 ns, Fmax 38.67 MHz) and every boot-ROM read reached
+  the core one CPU cycle late: the CPU loaded PC `$2828` instead of its reset
+  vector. `r_cpu_clk_div` and the `cpu_clk` generated clock are restored.
+- `sdram_ram_adapter` latched the access direction on the first stalled cycle,
+  but `mos_6502` masks its write strobe while `i_ready_n` stalls it, so every
+  SDRAM store became a read. The adapter now starts each access as a read and,
+  if the CPU is writing in the release cycle, posts the write.
+- `ehbasic_rom.hex` had not been rebuilt since the peripheral window moved from
+  `$BE00` to `$1000` (`6abbdde0`), so the monitor wrote its sign-on to SDRAM at
+  `$BE80`. The source could not produce a valid image either: the `$8E`-byte
+  monitor overran `$FF80-$FFF9` into the vectors. The monitor now starts at
+  `$FF00` and the image is rebuilt with `make -C sw rom`.
 
 ## Current Architecture
 
 ```mermaid
 flowchart LR
-    CLK[50 MHz clock and reset] --> CPU[MOS 6502]
+    CLK[50 MHz clock, /2 CPU clock, and reset] --> CPU[MOS 6502]
     CPU --> DECODE[16-bit address decode]
     DECODE --> LRAM[Low block RAM<br/>$0000-$02FF]
     DECODE --> SDRAM[SDRAM adapter and controller<br/>$0300-$BFFF except APB window]
@@ -132,8 +146,19 @@ flowchart LR
 ```
 
 The peripheral window overlays the SDRAM address range and takes priority.
-Low RAM and boot ROM are local FPGA memories. SDRAM and APB transactions insert
-wait states until the selected target completes.
+Low RAM and boot ROM are local FPGA memories.
+
+The CPU, SDRAM controller, APB bridge, peripherals, and seven-segment driver run
+on `w_cpu_clk`, 25 MHz divided from the 50 MHz input (`cpu_clk` in
+[`syn/fpga_top.sdc`](syn/fpga_top.sdc)). The boot ROM and the low-RAM read port
+stay on the 50 MHz clock, so their registered reads settle by mid-cycle and look
+combinational to the core, which consumes read data in the same cycle.
+
+SDRAM accesses stall the CPU until the controller responds. Because the core
+hides its write strobe while stalled, each SDRAM access starts as a read, and a
+write is posted after the CPU is released. APB accesses finish in their first
+cycle: writes are posted, but reads return the previous APB transaction's data
+(`BUG-016`).
 
 ## Address Map
 
@@ -199,7 +224,9 @@ PASS: CPU boot smoke complete (fetch, LED, UART signon)
 PASS: EhBASIC simulation complete
 ```
 
-The current image does not reach these lines; see
+Between those lines the bench reports whether the PS/2 cold start reached the
+EhBASIC "Memory size" prompt. With the current image it prints an `INFO: EhBASIC
+cold start not reached` line instead (`BUG-016`); see
 [Recorded Results](#recorded-results).
 
 ### Quartus build
@@ -245,13 +272,19 @@ make CABLE="USB-Blaster [X-Y]" program
 
 ## Boot ROM Software
 
-The default ROM is [`sw/ehbasic/ehbasic_rom.hex`](sw/ehbasic/ehbasic_rom.hex).
-Regenerate the source-managed image from the software directory:
+The default ROM is [`sw/ehbasic/ehbasic_rom.hex`](sw/ehbasic/ehbasic_rom.hex),
+one byte per line with line 0 at `$C000`. Rebuild it, and its binary twin
+`ehbasic_rom.bin`, from [`sw/ehbasic/iadtm_mon.asm`](sw/ehbasic/iadtm_mon.asm)
+(which includes `basic_ca65.asm`) with the cc65 assembler and linker:
 
 ```bash
 cd sw
-make gen
+make rom
 ```
+
+[`sw/ehbasic/iadtm.cfg`](sw/ehbasic/iadtm.cfg) places EhBASIC at `$C000-$FEFF`,
+the monitor at `$FF00-$FFF9`, and the vectors at `$FFFA-$FFFF`. Rebuild the image
+after changing the monitor's memory map: the RTL loads only this file.
 
 See [`sw/README.md`](sw/README.md) for the EhBASIC/monitor flow and
 [`sw/sdram_os/README.md`](sw/sdram_os/README.md) for the SDRAM monitor tools.

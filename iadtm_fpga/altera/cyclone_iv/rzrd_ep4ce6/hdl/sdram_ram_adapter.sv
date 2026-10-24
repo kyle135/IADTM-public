@@ -28,6 +28,13 @@
 //          the stall - it never drops or duplicates the command.
 //        - o_ready is asserted for exactly one cycle when the response arrives,
 //          releasing the CPU; the captured read byte is valid in that same cycle.
+//        - mos_6502 masks its write strobe while i_ready_n stalls it, so i_rd_wr_n
+//          reads 1 for every stalled cycle, writes included. The direction is
+//          only valid in the release cycle. Every access therefore starts as a
+//          read; if the CPU turns out to be writing in the release cycle, the
+//          adapter latches the byte and posts the write while the CPU moves on.
+//          The next SDRAM access stalls until that write completes. The extra
+//          read is harmless on SDRAM.
 //        - Before SDRAM init completes the controller withholds o_cmd_ready, so an
 //          early access simply stalls the CPU until the RAM is ready - no special
 //          boot gating is required.
@@ -46,7 +53,7 @@ module sdram_ram_adapter
     // 6502 bus side                            // Descriptions
     //------------------------------------------//---------------------------------------
     input  wire        i_sel,                   // High when the CPU access targets the SDRAM window
-    input  wire        i_rd_wr_n,               // 1 = read, 0 = write
+    input  wire        i_rd_wr_n,               // 1 = read, 0 = write (valid only while o_ready is high)
     input  wire [15:0] i_adr,                   // CPU byte address (held stable while stalled)
     input  wire [ 7:0] i_wdata,                 // CPU write data
     output wire [ 7:0] o_rdata,                 // Read data to CPU (valid in the o_ready cycle)
@@ -69,7 +76,7 @@ module sdram_ram_adapter
     typedef enum logic [1:0] {
         S_IDLE = 2'd0,  // Wait for a CPU access to the SDRAM window
         S_REQ  = 2'd1,  // Command issued; wait for the controller response
-        S_DONE = 2'd2   // Release the CPU for exactly one cycle
+        S_DONE = 2'd2   // Release the CPU for exactly one cycle; sample its direction
     } state_t;
 
     //-----------------------------------------------------------------------------------
@@ -77,7 +84,7 @@ module sdram_ram_adapter
     //-----------------------------------------------------------------------------------
     state_t      r_state;                       // Adapter FSM state
     logic [15:0] r_adr;                         // Latched byte address (bit 0 selects the lane)
-    logic        r_write;                       // Latched direction (1 = write)
+    logic        r_write;                       // Command in flight is a posted write
     logic [ 7:0] r_wdata;                       // Latched write byte
     logic [ 7:0] r_rdata;                       // Captured read byte to present to the CPU
 
@@ -107,29 +114,38 @@ module sdram_ram_adapter
         else begin
             unique case (r_state)
                 S_IDLE: begin
-                    // CPU holds the bus stable while stalled, so latch on the
-                    // first cycle the window is selected and issue one command.
+                    // The CPU holds its address while stalled, but i_rd_wr_n
+                    // reads 1 until it is released, so start every access as a read.
                     if (i_sel) begin
                         r_adr   <= i_adr;
-                        r_write <= ~i_rd_wr_n;
-                        r_wdata <= i_wdata;
+                        r_write <= 1'b0;
                         r_state <= S_REQ;
                     end
                 end
 
                 S_REQ: begin
                     // o_cmd_valid stays asserted here until the controller responds.
+                    // A posted write completes without releasing the CPU again.
                     if (i_rsp_valid) begin
-                        r_rdata <= r_adr[0] ? i_rsp_rdata[15:8]
-                                            : i_rsp_rdata[7:0];
-                        r_state <= S_DONE;
+                        if (!r_write)
+                            r_rdata <= r_adr[0] ? i_rsp_rdata[15:8]
+                                                : i_rsp_rdata[7:0];
+                        r_state <= r_write ? S_IDLE : S_DONE;
                     end
                 end
 
                 S_DONE: begin
-                    // One ready cycle; the controller is back in IDLE with
-                    // o_cmd_valid now low, so the command cannot be re-accepted.
-                    r_state <= S_IDLE;
+                    // One ready cycle. The CPU is released, so i_rd_wr_n and
+                    // i_wdata are valid: post a write to the same address, or
+                    // return to IDLE after a read.
+                    if (!i_rd_wr_n) begin
+                        r_write <= 1'b1;
+                        r_wdata <= i_wdata;
+                        r_state <= S_REQ;
+                    end
+                    else begin
+                        r_state <= S_IDLE;
+                    end
                 end
 
                 default: r_state <= S_IDLE;

@@ -242,6 +242,8 @@ module top_tb;
     logic seen_uart_rx_valid;
     logic seen_cpu_ps2_uart_echo_5a;
     logic seen_cpu_ps2_data_read;
+    logic seen_memory_size_prompt;
+    logic [8*11-1:0] uart_tx_tail;      // last 11 bytes the CPU wrote to UART TXDATA
     int unsigned cpu_uart_tx_write_count;
 
     task automatic ps2_send_bit(input logic b);
@@ -307,7 +309,7 @@ module top_tb;
         int c;
         begin
             for (c = 0; c < timeout_cycles; c = c + 1) begin
-                @(posedge dut.i_clk);
+                @(posedge dut.w_cpu_clk);
                 if (dut.u_apb_peripherals.u_apb_uart.r_rx_valid)
                     break;
             end
@@ -321,12 +323,12 @@ module top_tb;
 
             // Emulate software consuming RXDATA so the next frame is not counted as overrun-only behavior.
             force dut.u_apb_peripherals.u_apb_uart.r_rx_valid = 1'b0;
-            @(posedge dut.i_clk);
+            @(posedge dut.w_cpu_clk);
             release dut.u_apb_peripherals.u_apb_uart.r_rx_valid;
         end
     endtask
 
-    always_ff @(posedge dut.i_clk or negedge rst_n) begin : SMOKE_MONITOR
+    always_ff @(posedge dut.w_cpu_clk or negedge rst_n) begin : SMOKE_MONITOR
         if (!rst_n) begin
             seen_vec_fffc  <= 1'b0;
             seen_vec_fffd  <= 1'b0;
@@ -339,6 +341,8 @@ module top_tb;
             seen_uart_rx_valid <= 1'b0;
             seen_cpu_ps2_uart_echo_5a <= 1'b0;
             seen_cpu_ps2_data_read <= 1'b0;
+            seen_memory_size_prompt <= 1'b0;
+            uart_tx_tail <= '0;
             cpu_uart_tx_write_count <= 0;
         end
         else begin
@@ -353,8 +357,15 @@ module top_tb;
                 seen_apb_write_1080 <= 1'b1;
 
                 if (!dut.w_cpu_rd_wr_n && dut.w_periph_sel
-                 && (dut.w_cpu_adr == 16'h1080))
+                 && (dut.w_cpu_adr == 16'h1080)) begin
                      cpu_uart_tx_write_count <= cpu_uart_tx_write_count + 1;
+                     uart_tx_tail <= {uart_tx_tail[8*10-1:0], dut.w_cpu_dat_o};
+                end
+
+                // EhBASIC cold start (LAB_COLD) opens with this prompt; the
+                // monitor sign-on never contains it.
+                if (uart_tx_tail == "Memory size")
+                     seen_memory_size_prompt <= 1'b1;
 
                 if (!dut.w_cpu_rd_wr_n && dut.w_periph_sel
                  && (dut.w_cpu_adr == 16'h1080)
@@ -399,7 +410,7 @@ module top_tb;
         @(posedge ehbasic_preload_done);
         repeat (8) @(posedge clk);
         rst_n = 1'b1;
-        repeat (16) @(posedge dut.i_clk);
+        repeat (16) @(posedge dut.w_cpu_clk);
 
         begin : WAIT_SMOKE
             integer k;
@@ -408,7 +419,7 @@ module top_tb;
             // EhBASIC monitor copies ~28 words from SDRAM before first UART write.
             // Each SDRAM word takes ~10 CPU clocks; budget 500k cycles.
             for (k = 0; k < 500000; k = k + 1) begin
-                @(posedge dut.i_clk);
+                @(posedge dut.w_cpu_clk);
                 if (seen_vec_fffc && seen_vec_fffd && seen_led_fetch_low
                  && cpu_uart_tx_write_count >= 1) begin
                     $display("PASS: CPU boot smoke complete (fetch, LED, UART signon)");
@@ -428,19 +439,22 @@ module top_tb;
             end
 
             // Send 'C' for Cold start via PS/2 so EhBASIC initializes
-            // PS/2 scan code for 'C' (make code $21)
+            // PS/2 scan code for 'C' (make code $21). The monitor compares the
+            // byte against ASCII 'C'/'W' and peripheral reads return the
+            // previous APB transaction's data, so this does not yet reach the
+            // cold start (BUG-016).
             ps2_send_byte(8'h21, 1'b0, 1'b0);
-            repeat (5000) @(posedge dut.i_clk);
+            repeat (5000) @(posedge dut.w_cpu_clk);
 
-            // Wait for EhBASIC to output "Ready" after cold start
+            // Wait for the EhBASIC cold-start "Memory size" prompt. Counting
+            // UART writes is not enough: the 31-byte monitor sign-on repeats
+            // whenever the monitor reads a key other than C or W.
             begin : WAIT_READY
                 integer m;
                 done = 1'b0;
                 for (m = 0; m < 2000000; m = m + 1) begin
-                    @(posedge dut.i_clk);
-                    // EhBASIC prints "Ready\r\n" after cold start — expect at
-                    // least 20 UART writes total (signon + cold start banner)
-                    if (cpu_uart_tx_write_count >= 20) begin
+                    @(posedge dut.w_cpu_clk);
+                    if (seen_memory_size_prompt) begin
                         done = 1'b1;
                         break;
                     end
@@ -448,7 +462,7 @@ module top_tb;
                 if (done)
                     $display("PASS: EhBASIC cold start complete (UART_TX=%0d)", cpu_uart_tx_write_count);
                 else
-                    $display("INFO: EhBASIC cold start partial (UART_TX=%0d) - continuing", cpu_uart_tx_write_count);
+                    $display("INFO: EhBASIC cold start not reached: no \"Memory size\" prompt (UART_TX=%0d) - continuing", cpu_uart_tx_write_count);
             end
 
             $display("PASS: EhBASIC simulation complete");

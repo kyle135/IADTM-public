@@ -7,8 +7,8 @@
 ;    $0100-$01FF  stack
 ;    $0200-$02FF  EhBASIC page-2 vectors (VEC_IN, VEC_OUT, etc.)
 ;    $0300-$BFFF  user BASIC RAM  (Ram_base=$0300, Ram_top=$C000)
-;    $C000-$FF7F  EhBASIC ROM
-;    $FF80-$FFFF  this platform monitor code + 6502 vectors
+;    $C000-$FEFF  EhBASIC ROM
+;    $FF00-$FFFF  this platform monitor code + 6502 vectors
 ;
 ;  MMIO:
 ;    $1040  APB PS/2 DATA   (read clears rx_valid)
@@ -26,7 +26,7 @@ IRQ_vec = VEC_SV+2      ; IRQ code vector (in page 2 RAM)
 NMI_vec = IRQ_vec+$0A   ; NMI code vector
 
         .segment "MONITOR"
-        .org    $FF80
+        .org    $FF00
 
 ; MMIO addresses
 PS2_DATA        = $1040
@@ -36,8 +36,11 @@ UART_TXDATA     = $1080
 UART_STATUS     = $108C
 UART_RXDATA     = $1090
 
-        ; remove .org — linker places MONITOR segment at $FF80
-        ; .org    $FF80
+        ; Keep the .org above: basic_ca65.asm leaves ca65 in absolute mode
+        ; (.org $C000), so without it this code would be assembled for the
+        ; address after EhBASIC while ld65 places it at the MONITOR start.
+        ; The monitor is $8E bytes, so MONITOR in iadtm.cfg starts at $FF00
+        ; ($FF80 leaves only $7A bytes below the vectors).
 
 ; ---------------------------------------------------------------------------
 ;  RESET entry point

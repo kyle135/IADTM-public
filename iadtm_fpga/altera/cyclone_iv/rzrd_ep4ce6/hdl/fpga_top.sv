@@ -37,11 +37,14 @@
 //      SDRAM range and wins the decode, matching the software memory map exactly.
 //
 //      Bus timing:
-//        - CPU runs on i_clk = i_clk / 2 (25 MHz).
+//        - CPU runs on w_cpu_clk = i_clk / 2 (25 MHz). The SDRAM controller,
+//          APB bridge, peripherals and seven-segment driver share that clock.
 //        - Low RAM and ROM read ports are clocked at i_clk (50 MHz, 2x) so a
 //          registered block-RAM read presents as same-cycle data to the core,
 //          which consumes i_dat combinationally. Low-RAM writes commit on
-//          i_clk (one clean write per CPU cycle) via the RAM's second port.
+//          w_cpu_clk (one clean write per CPU cycle) via the RAM's second port.
+//          Clocking the whole design at i_clk instead returns every ROM/RAM
+//          read one CPU cycle late and the core never fetches its reset vector.
 //        - SDRAM and peripheral (APB) accesses are multi-cycle: w_cpu_ready /
 //          i_ready_n stalls the core until the SDRAM adapter (resp. the APB
 //          bridge) reports completion. WAITSTATE_EN must be 1 for SDRAM RAM to
@@ -156,13 +159,15 @@ module fpga_top
     // Internal signals
     //-----------------------------------------------------------------------------------
     // Clock / reset generation         //-----------------------------------------------
+    reg         r_cpu_clk_div = 1'b0;   // 50 MHz board clock divided to 25 MHz CPU clock
     reg  [1:0]  r_rst_n_sync  = 2'b00;  // Reset synchroniser in the CPU clock domain
     reg  [24:0] r_heartbeat   = 25'd0;  // 25 MHz / 2^25 -> ~0.75 Hz visible blink on LED0
     // CPU core interface               //-----------------------------------------------
+    wire        w_cpu_clk;              // CPU clock (25 MHz, i_clk / 2)
     /* verilator lint_off SYNCASYNCNET */
-    // Deliberate reset-synchroniser pattern: w_rst_n is the synchronised reset
+    // Deliberate reset-synchroniser pattern: w_cpu_rst_n is the synchronised reset
     // used as an async reset by the always_ff blocks and also read synchronously.
-    wire        w_rst_n;             // CPU reset (active-low, synchronised to i_clk)
+    wire        w_cpu_rst_n;            // CPU reset (active-low, synchronised to w_cpu_clk)
     /* verilator lint_on SYNCASYNCNET */
     // 6502 core bus                    //-----------------------------------------------
     wire [ 7:0] w_cpu_dat_i;            // read data to core
@@ -216,8 +221,9 @@ module fpga_top
     //-----------------------------------------------------------------------------------
     // Continuous assignments and combinational logic
     //-----------------------------------------------------------------------------------
-    assign w_rst_n =  r_rst_n_sync;
-    
+    assign w_cpu_clk   = r_cpu_clk_div;
+    assign w_cpu_rst_n = r_rst_n_sync[1];
+
     // Region decode off the 6502 address bus. The peripheral window overlays the
     // SDRAM range and takes priority, so w_sdram_sel explicitly excludes it.
     assign w_ram_sel    = (w_cpu_adr < 16'h0300);        // $0000-$02FF  low block RAM
@@ -276,17 +282,22 @@ module fpga_top
     //-----------------------------------------------------------------------------------
     // Sequential logic
     //-----------------------------------------------------------------------------------
+    // 50 MHz board clock divided to 25 MHz CPU clock (syn/fpga_top.sdc: cpu_clk).
+    always_ff @(posedge i_clk or negedge i_rst_n) begin : CPU_CLK_DIVIDER
+        if (!i_rst_n) r_cpu_clk_div <= 1'b0;
+        else          r_cpu_clk_div <= ~r_cpu_clk_div;
+    end : CPU_CLK_DIVIDER
 
     // Reset synchroniser in the CPU clock domain.
-    always_ff @(posedge i_clk or negedge i_rst_n) begin : RESET_SYNCHRONIZER
+    always_ff @(posedge w_cpu_clk or negedge i_rst_n) begin : RESET_SYNCHRONIZER
         if (!i_rst_n) r_rst_n_sync <= 2'b00;
-        else         r_rst_n_sync <= {r_rst_n_sync[0], 1'b1};
+        else          r_rst_n_sync <= {r_rst_n_sync[0], 1'b1};
     end : RESET_SYNCHRONIZER
 
     // 25 MHz / 2^25 -> ~0.75 Hz visible blink on LED0.
-    always_ff @(posedge i_clk or negedge w_rst_n) begin : HEARTBEAT_COUNTER
-        if (!w_rst_n) r_heartbeat <= 25'd0;
-        else             r_heartbeat <= r_heartbeat + 25'd1;
+    always_ff @(posedge w_cpu_clk or negedge w_cpu_rst_n) begin : HEARTBEAT_COUNTER
+        if (!w_cpu_rst_n) r_heartbeat <= 25'd0;
+        else              r_heartbeat <= r_heartbeat + 25'd1;
     end : HEARTBEAT_COUNTER
 
     //-----------------------------------------------------------------------------------
@@ -302,8 +313,8 @@ module fpga_top
     (   //-----------------------------------------//------------------------------------
         // Global Signals                          // Size & Descriptions  
         //-----------------------------------------//------------------------------------
-        .i_clk           ( i_clk            ), // [ 1] Clock signal (25 MHz)
-        .i_rst_n          ( w_rst_n           ), // [ 1] Active-low reset
+        .i_clk           ( w_cpu_clk            ), // [ 1] Clock signal (25 MHz)
+        .i_rst_n         ( w_cpu_rst_n          ), // [ 1] Active-low reset
         //-----------------------------------------//------------------------------------
         // CPU bus interface                       // Size & Descriptions
         //-----------------------------------------//------------------------------------
@@ -338,7 +349,7 @@ module fpga_top
         .i_adr           ( w_cpu_adr[ROM_AW-1:0]), // [13] Address bus (CPU address)
         .o_dat           ( w_rom_rdata          ));// [ 8] Read data to the CPU
 
-    // On-chip RAM ($0000-$3FFF): port A = CPU read @ i_clk (2x), port B = CPU write @ CPU clk.
+    // On-chip RAM ($0000-$02FF): port A = CPU read @ i_clk (2x), port B = CPU write @ w_cpu_clk.
     true_dual_port_memory
     #(  //-----------------------------------------//------------------------------------
         // Parameters                              // Descriptions
@@ -360,7 +371,7 @@ module fpga_top
         //-----------------------------------------//------------------------------------
         // Port B - write (CPU clock)              // Size & Descriptions
         //-----------------------------------------//------------------------------------
-        .i_bclk          ( i_clk            ), // [ 1] Clock signal (same as CPU clock)
+        .i_bclk          ( w_cpu_clk            ), // [ 1] Clock signal (same as CPU clock)
         .i_brst_n         ( 1'b1                 ), // [ 1] Active-low reset (unused)
         .i_badr          ( w_cpu_adr[RAM_AW-1:0]), // [13] Address bus (CPU address)
         .i_bena          ( w_ram_sel &             // [ 1] Enable on port B when CPU accesses RAM
@@ -379,8 +390,8 @@ module fpga_top
     (   //-----------------------------------------//------------------------------------
         // Global signals                          // Size & Descriptions
         //-----------------------------------------//------------------------------------
-        .i_clk           ( i_clk            ), // [ 1] CPU/controller clock (25 MHz)
-        .i_rst_n          ( w_rst_n           ), // [ 1] Active-low reset
+        .i_clk           ( w_cpu_clk            ), // [ 1] CPU/controller clock (25 MHz)
+        .i_rst_n         ( w_cpu_rst_n          ), // [ 1] Active-low reset
         //-----------------------------------------//------------------------------------
         // 6502 bus side                           // Size & Descriptions
         //-----------------------------------------//------------------------------------
@@ -405,13 +416,13 @@ module fpga_top
     #(  //-----------------------------------------//------------------------------------
         // Parameters                              // Descriptions
         //-----------------------------------------//------------------------------------
-        .CLK_HZ          ( 25_000_000           )) // Controller clock (matches i_clk)
+        .CLK_HZ          ( 25_000_000           )) // Controller clock (matches w_cpu_clk)
     u_sdram_ctrl                                   //------------------------------------
     (   //-----------------------------------------//------------------------------------
         // Global signals                          // Size & Descriptions
         //-----------------------------------------//------------------------------------
-        .i_clk           ( i_clk            ), // [ 1] Controller clock (25 MHz)
-        .i_rst_n          ( w_rst_n           ), // [ 1] Active-low reset
+        .i_clk           ( w_cpu_clk            ), // [ 1] Controller clock (25 MHz)
+        .i_rst_n         ( w_cpu_rst_n          ), // [ 1] Active-low reset
         //-----------------------------------------//------------------------------------
         // Command / response interface            // Size & Descriptions
         //-----------------------------------------//------------------------------------
@@ -451,8 +462,8 @@ module fpga_top
     (   //-----------------------------------------//------------------------------------
         // Global Signals                          // Size & Descriptions
         //-----------------------------------------//------------------------------------
-        .clk            ( i_clk             ), // [ 1] Clock signal (same as CPU clock)
-        .rst_n           ( w_rst_n            ), // [ 1] Active-low reset (same as CPU reset)
+        .clk            ( w_cpu_clk             ), // [ 1] Clock signal (same as CPU clock)
+        .rst_n          ( w_cpu_rst_n           ), // [ 1] Active-low reset (same as CPU reset)
         //-----------------------------------------//------------------------------------
         // AHB interface                           // Size & Descriptions
         //-----------------------------------------//------------------------------------
@@ -481,8 +492,8 @@ module fpga_top
     (   //-----------------------------------------//------------------------------------
         //Global Signals                           // Size & Descriptions
         //-----------------------------------------//------------------------------------
-        .i_clk          ( i_clk             ), // [ 1] Clock signal
-        .i_rst_n         ( w_rst_n            ), // [ 1] Active-low reset
+        .i_clk          ( w_cpu_clk             ), // [ 1] Clock signal (25 MHz)
+        .i_rst_n        ( w_cpu_rst_n           ), // [ 1] Active-low reset
         //-----------------------------------------//------------------------------------
         // APB interface                           // Size & Descriptions
         //-----------------------------------------//------------------------------------
@@ -536,8 +547,8 @@ module fpga_top
     (   //-----------------------------------------//------------------------------------
         //Global Signals                           // Size & Descriptions
         //-----------------------------------------//------------------------------------
-        .clk            ( i_clk             ), // [ 1] Input clock
-        .rst_n           ( w_rst_n            ), // [ 1] Active-low reset
+        .clk            ( w_cpu_clk             ), // [ 1] Input clock (25 MHz)
+        .rst_n          ( w_cpu_rst_n           ), // [ 1] Active-low reset
         //-----------------------------------------//------------------------------------
         // User I/O                                // Size & Descriptions
         //-----------------------------------------//------------------------------------

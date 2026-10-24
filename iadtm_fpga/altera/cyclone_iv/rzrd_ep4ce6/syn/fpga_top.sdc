@@ -3,6 +3,11 @@
 # Target the top-level input port with get_ports.
 create_clock -name clk_50 -period 20.000 [get_ports i_clk]
 
+# CPU clock: fpga_top divides clk_50 by two in r_cpu_clk_div (25 MHz). The 6502,
+# SDRAM controller, APB bridge, and peripherals run on it; the boot ROM and the
+# low-RAM read port stay on clk_50, so their reads must settle in half a CPU cycle.
+create_generated_clock -name cpu_clk -source [get_ports {i_clk}] -divide_by 2 [get_keepers {r_cpu_clk_div}]
+
 # --- Derived clocks ---------------------------------------------------------
 # Auto-generate constrained clocks for every PLL output in the design. Call
 # this AFTER all create_clock statements, so the PLL reference clocks exist.
