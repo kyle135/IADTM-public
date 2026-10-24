@@ -1,9 +1,11 @@
+SHELL       := /bin/bash
 PROJECT     := fpga_top
 PROJECT_DIR := syn
 
 THIS_MAKEFILE           := $(word $(words $(MAKEFILE_LIST)),$(MAKEFILE_LIST))
 THIS_MAKEFILE_DIRECTORY := $(dir $(THIS_MAKEFILE))
-IADTM_ROOT              := $(abspath $(THIS_MAKEFILE_DIRECTORY)/../../..)
+BOARD_DIRECTORY         := $(abspath $(THIS_MAKEFILE_DIRECTORY))
+IADTM_ROOT              := $(abspath $(THIS_MAKEFILE_DIRECTORY)/../../../..)
 IADTM_IP_DIRECTORY      := $(abspath $(IADTM_ROOT)/iadtm_ip)
 IADTM_FPGA_DIRECTORY    := $(abspath $(IADTM_ROOT)/iadtm_fpga)
 
@@ -16,7 +18,7 @@ QUARTUS     ?= $(QUARTUS_BIN)
 verilator_pkg_first = $(filter %_pkg.sv,$(1)) $(filter-out %_pkg.sv,$(1))
 
 FPGA_VERILATOR_SRCS := $(shell find \
-	$(IADTM_FPGA_DIRECTORY)/altera/cyclone_iv_ep4ce6/hdl \
+	$(BOARD_DIRECTORY)/hdl \
 	$(IADTM_IP_DIRECTORY)/units/ahb \
 	$(IADTM_IP_DIRECTORY)/units/apb \
 	$(IADTM_IP_DIRECTORY)/units/axim \
@@ -27,7 +29,7 @@ FPGA_VERILATOR_SRCS := $(shell find \
 	$(IADTM_IP_DIRECTORY)/units/peripheral \
 	$(IADTM_IP_DIRECTORY)/units/memory \
 	-type f -path '*/hdl/*.sv' | sort; \
-	echo $(IADTM_FPGA_DIRECTORY)/altera/cyclone_iv_ep4ce6/hvl/fpga_top_tb.sv)
+	echo $(BOARD_DIRECTORY)/hvl/fpga_top_tb.sv)
 FPGA_VERILATOR_HDL_SRCS := $(filter-out %/hvl/%,$(FPGA_VERILATOR_SRCS))
 FPGA_VERILATOR_HVL_SRCS := $(filter %/hvl/%,$(FPGA_VERILATOR_SRCS))
 
@@ -36,8 +38,11 @@ VERILOG_HDL_FILES := $(call verilator_pkg_first,$(FPGA_VERILATOR_HDL_SRCS))
 VERILOG_HVL_FILES := $(call verilator_pkg_first,$(FPGA_VERILATOR_HVL_SRCS))
 VERILOG_INCLUDE   := $(sort $(dir $(VERILOG_HDL_FILES) $(VERILOG_HVL_FILES)))
 
+VERILATOR_CXX      ?= $(if $(shell command -v clang++ 2>/dev/null),clang++,g++)
+VERILATOR_COMPILER := $(if $(findstring clang,$(VERILATOR_CXX)),clang,gcc)
+
 VERILATOR_BIN     := $(VERILATOR)
-VERILATOR         := env CXX=clang++ LINK=clang++ CXXFLAGS=-std=c++20 $(VERILATOR_BIN) --compiler clang -MAKEFLAGS 'CXX=clang++ LINK=clang++ CXXFLAGS=-std=c++20'
+VERILATOR         := env CXX=$(VERILATOR_CXX) LINK=$(VERILATOR_CXX) CXXFLAGS=-std=c++20 $(VERILATOR_BIN) --compiler $(VERILATOR_COMPILER) -MAKEFLAGS 'CXX=$(VERILATOR_CXX) LINK=$(VERILATOR_CXX) CXXFLAGS=-std=c++20'
 VERILATOR_CFLAGS  := -std=c++20
 VERILATOR_UVM_INC :=
 VERILATOR_UVM_PKG :=
@@ -50,7 +55,7 @@ QUARTUS_PGM := $(QUARTUS)/quartus_pgm
 QUARTUS_EDA := $(QUARTUS)/quartus_eda
 
 CABLE       ?= USB-Blaster [5-2]
-SOF_FILE    := $(PROJECT_DIR)/output_files/$(PROJECT).sof
+SOF_FILE    := $(PROJECT_DIR)/$(PROJECT).sof
 
 PROJECT_FILE := $(PROJECT_DIR)/$(PROJECT).qpf
 
@@ -142,7 +147,9 @@ clean:
 	rm -rf $(PROJECT_DIR)/output_files
 	rm -f  $(PROJECT_DIR)/*.rpt
 	rm -f  $(PROJECT_DIR)/*.smsg
-	rm -f  *.log *.timestamp
+	rm -f  $(PROJECT_DIR)/*.summary
+	rm -f  $(PROJECT_DIR)/*.sof $(PROJECT_DIR)/*.jdi $(PROJECT_DIR)/*.pin $(PROJECT_DIR)/*.sld
+	rm -f  *.log *.timestamp .*.timestamp
 	rm -rf obj_dir obj_dir_*
 	rm -f  V*_tb V*_tb.exe
 

@@ -1,7 +1,7 @@
 # RZRD Cyclone IV EP4CE6 Platform
 
 > **Repository tracker:** Task status, category, and priority are maintained in the
-> [central issue index](../../../ISSUES.md).
+> [central issue index](../../../../ISSUES.md).
 
 Board support and current MOS 6502/EhBASIC system image for the RZRD Cyclone IV
 starter board. The directory contains the board top level, Quartus constraints,
@@ -14,8 +14,8 @@ Verilator smoke test, SDRAM adapter, APB peripherals, and boot-ROM software.
 | Field | Value |
 | --- | --- |
 | **Status** | Active RTL and simulation target; physical-board verification remains incomplete |
-| **Maturity** | **Simulation Verified**; current-board timing and peripheral validation remain open |
-| **Project path** | `iadtm_fpga/altera/rzrd_altera_cyclone_iv/` |
+| **Maturity** | **Synthesized** (Quartus 18.0, 2026-10-24); the directed boot simulation fails and 50 MHz setup timing is not met — see [Recorded Results](#recorded-results) |
+| **Project path** | `iadtm_fpga/altera/cyclone_iv/rzrd_ep4ce6/` |
 | **Board** | RZRD Cyclone IV starter board V3.0 |
 | **FPGA** | Intel/Altera Cyclone IV E `EP4CE6E22C8N`; Quartus device `EP4CE6E22C8` |
 | **Package / speed** | 144-pin EQFP (`E22`), speed grade -8 |
@@ -71,7 +71,8 @@ These are device capacities, not utilization results for the current image.
 - APB VGA, PS/2, UART, and two I2C controllers
 - Seven-segment display showing the live 6502 address bus
 - Four debug LEDs for heartbeat, opcode fetch, wait-state, and peripheral access
-- Directed Verilator checks for SDRAM arbitration and byte-lane behavior
+- Directed Verilator boot smoke: reset-vector fetch, opcode-fetch LED, EhBASIC
+  UART sign-on, then a PS/2 cold start
 
 ### Present but not active in the current image
 
@@ -84,14 +85,34 @@ These are device capacities, not utilization results for the current image.
 ### Verification items
 
 - The SDC constrains the board input at 50 MHz and `fpga_top` drives the CPU and
-  SDRAM directly from that input. Several RTL comments and module parameters
-  still say 25 MHz. Reconcile those values before claiming hardware timing.
+  SDRAM directly from that input. `adacc61f` removed the divide-by-two CPU
+  clock, but the design still assumes it: the boot ROM and low RAM read ports
+  were clocked at twice the CPU rate so their registered reads looked
+  combinational to the core, and `CLK_HZ` and several comments still say
+  25 MHz. The image does not boot in simulation (see below).
 - The P2 Rev A mapping is not verified against the specific physical unit.
 - The local `nes_rom` and `nes_ci` Makefile targets were removed because their
   `sw/nes_tools/nes_nrom_to_svh.py` generator does not exist. The maintained NES
   ROM flow is the [shared NES target](../../../xilinx/cmod_a7_xc7a35t/nes/README.md).
-- Quartus and Verilator results described here were not re-run during the
-  documentation normalization.
+
+### Recorded Results
+
+Re-run on 2026-10-24 with Quartus Prime 18.0.0 Build 614 Standard Edition and
+Verilator 5.048 (g++, C++20). Before these runs the flows needed path and shell
+fixes: the Makefile and QSF were one directory short after the move to
+`cyclone_iv/`, the Verilator source list still named `cyclone_iv_ep4ce6/`, the
+QSF lacked `math_common_pkg.sv`, the recipes used `pipefail` under `/bin/sh`,
+`clang++` was hard-coded, and the bench probed `dut.w_cpu_clk`, which
+`adacc61f` removed.
+
+| Flow | Result |
+| --- | --- |
+| `make bit`: Analysis & Synthesis | Passes; 0 errors, 79 warnings |
+| `make bit`: Fitter | Passes; 2,126 / 6,272 LEs (34 %), 570 registers, 139,264 / 276,480 memory bits (50 %), 86 / 92 pins, 0 PLLs |
+| `make bit`: Assembler | Passes; writes `syn/fpga_top.sof` |
+| `make bit`: Timing Analyzer | **Setup fails at 50 MHz.** Slow 85 °C: WNS −5.859 ns, TNS −176.505 ns, Fmax 38.67 MHz. Slow 0 °C: WNS −4.163 ns. Hold, recovery, removal, and pulse width pass in every corner. The worst paths run from `mos_6502_control_unit` state registers to `mos_6502_register_file` P and X. |
+| `make verilator_lint` | 0 errors, 239 warnings (mostly `GENUNNAMED`, `UNUSEDPARAM`, `UNUSEDSIGNAL`, `EOFNEWLINE`, `PINCONNECTEMPTY`, `SYNCASYNCNET`) |
+| `make verilator_sim` | **Fails.** `EhBASIC boot timed out: FFFC=1 FFFD=1 LED_FETCH=1 UART_TX=0` after 500,000 cycles. The CPU loads PC `$2828` instead of the `$E828` reset vector, because the high byte arrives as `$28`, the byte at `$FFFC`; each registered ROM read returns one CPU cycle late. The core then runs from empty SDRAM near `$0Dxx` and never writes the UART. |
 
 ## Current Architecture
 
@@ -161,7 +182,7 @@ The SDRAM is not an APB peripheral. It is the flat user-RAM window driven by
 Run commands from this directory:
 
 ```bash
-cd iadtm_fpga/altera/rzrd_altera_cyclone_iv
+cd iadtm_fpga/altera/cyclone_iv/rzrd_ep4ce6
 ```
 
 ### Simulation smoke test
@@ -170,12 +191,16 @@ cd iadtm_fpga/altera/rzrd_altera_cyclone_iv
 make verilator_smoke
 ```
 
-This runs lint, compiles the Verilator model, and executes the directed SDRAM
-tests. The expected tail includes byte- and halfword-lane checks followed by:
+This runs lint, compiles the Verilator model, and runs the directed boot smoke
+test against the bench's SDRAM model. A passing run ends with:
 
 ```text
-All directed SDRAM arbitration/HSIZE tests passed.
+PASS: CPU boot smoke complete (fetch, LED, UART signon)
+PASS: EhBASIC simulation complete
 ```
+
+The current image does not reach these lines; see
+[Recorded Results](#recorded-results).
 
 ### Quartus build
 
@@ -184,7 +209,8 @@ make bit
 ```
 
 `make bit` runs analysis and synthesis, fitter, assembler, and TimeQuest timing
-analysis. Individual stages are also available:
+analysis, and writes the image and reports to `syn/` (`syn/fpga_top.sof`).
+Individual stages are also available:
 
 | Target | Purpose |
 | --- | --- |
@@ -245,12 +271,13 @@ See [`sw/README.md`](sw/README.md) for the EhBASIC/monitor flow and
 
 ### Verilator host compiler errors
 
-The Makefile selects clang and C++20 for generated-model compilation. Verify
-that `clang++` and Verilator are available, then rebuild cleanly:
+The Makefile compiles the generated model as C++20 with `clang++` when it is on
+`PATH` and with `g++` otherwise. Select a compiler explicitly with
+`VERILATOR_CXX`, then rebuild cleanly:
 
 ```bash
 make clean
-make verilator_smoke
+make VERILATOR_CXX=g++ verilator_smoke
 ```
 
 ### USB-Blaster not detected

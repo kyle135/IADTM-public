@@ -307,7 +307,7 @@ module top_tb;
         int c;
         begin
             for (c = 0; c < timeout_cycles; c = c + 1) begin
-                @(posedge dut.w_cpu_clk);
+                @(posedge dut.i_clk);
                 if (dut.u_apb_peripherals.u_apb_uart.r_rx_valid)
                     break;
             end
@@ -321,12 +321,12 @@ module top_tb;
 
             // Emulate software consuming RXDATA so the next frame is not counted as overrun-only behavior.
             force dut.u_apb_peripherals.u_apb_uart.r_rx_valid = 1'b0;
-            @(posedge dut.w_cpu_clk);
+            @(posedge dut.i_clk);
             release dut.u_apb_peripherals.u_apb_uart.r_rx_valid;
         end
     endtask
 
-    always_ff @(posedge dut.w_cpu_clk or negedge rst_n) begin : SMOKE_MONITOR
+    always_ff @(posedge dut.i_clk or negedge rst_n) begin : SMOKE_MONITOR
         if (!rst_n) begin
             seen_vec_fffc  <= 1'b0;
             seen_vec_fffd  <= 1'b0;
@@ -399,7 +399,7 @@ module top_tb;
         @(posedge ehbasic_preload_done);
         repeat (8) @(posedge clk);
         rst_n = 1'b1;
-        repeat (16) @(posedge dut.w_cpu_clk);
+        repeat (16) @(posedge dut.i_clk);
 
         begin : WAIT_SMOKE
             integer k;
@@ -408,7 +408,7 @@ module top_tb;
             // EhBASIC monitor copies ~28 words from SDRAM before first UART write.
             // Each SDRAM word takes ~10 CPU clocks; budget 500k cycles.
             for (k = 0; k < 500000; k = k + 1) begin
-                @(posedge dut.w_cpu_clk);
+                @(posedge dut.i_clk);
                 if (seen_vec_fffc && seen_vec_fffd && seen_led_fetch_low
                  && cpu_uart_tx_write_count >= 1) begin
                     $display("PASS: CPU boot smoke complete (fetch, LED, UART signon)");
@@ -430,14 +430,14 @@ module top_tb;
             // Send 'C' for Cold start via PS/2 so EhBASIC initializes
             // PS/2 scan code for 'C' (make code $21)
             ps2_send_byte(8'h21, 1'b0, 1'b0);
-            repeat (5000) @(posedge dut.w_cpu_clk);
+            repeat (5000) @(posedge dut.i_clk);
 
             // Wait for EhBASIC to output "Ready" after cold start
             begin : WAIT_READY
                 integer m;
                 done = 1'b0;
                 for (m = 0; m < 2000000; m = m + 1) begin
-                    @(posedge dut.w_cpu_clk);
+                    @(posedge dut.i_clk);
                     // EhBASIC prints "Ready\r\n" after cold start — expect at
                     // least 20 UART writes total (signon + cold start banner)
                     if (cpu_uart_tx_write_count >= 20) begin
