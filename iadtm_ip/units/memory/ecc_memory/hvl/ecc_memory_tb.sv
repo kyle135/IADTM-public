@@ -20,6 +20,8 @@
 //   Test 9 — Error injection through i_inject_mask (INJECT_PORT=1)
 //   Test 10 — SYNC_STATUS latency
 //   Test 11 — Scrubber refresh of a single-bit error
+//   Test 12 — Scrubber against user traffic (write-back pre-emption, writes to the scrubbed
+//             word, reads during scrubbing, rdata hold)
 //
 // ecc_env (fourteen configurations of the CODE / SYM / RS_T / SPLIT_STORAGE options, each with
 // its own clocks, random data and a model of the stored data):
@@ -29,7 +31,8 @@
 //   e6  RS SYM=3 T=2  N=8  (longest codeword, n=7)  e7  RS SYM=6 T=2  N=24 split
 //   e8  RS SYM=8 T=1  N=8  (K=1)                    e9  RS SYM=4 T=2  N=10 (padded), SYNC_STATUS
 //   e10 RS SYM=7 T=2  N=14
-//   s0..s2  scrubber with RS SYM=4 T=1, RS SYM=5 T=2 split, Hamming split
+//   s0..s2  scrubber with RS SYM=4 T=1, RS SYM=5 T=2 split, Hamming split, on independent
+//           clocks, idle-time repair then random user traffic against fresh faults
 // Per configuration: known-answer check symbols from an independent reference, data part
 // of the split arrays, fill + read-back, every single-bit / single-symbol error (all values),
 // every double-bit error (Hamming) or every symbol pair (RS T=2), bursts of SYM+1 bits across a
@@ -104,7 +107,7 @@ module ecc_env
 
     reg              wclk   = 1'b0;
     reg              rclk_g = 1'b0;
-    wire             rclk   = SCRUB ? wclk : rclk_g;
+    wire             rclk   = rclk_g;               // independent of wclk, scrubber included
     reg              wrst   = 1'b1;
     reg              rrst   = 1'b1;
     reg  [A-1:0]     wadr   = {A{1'b0}};
@@ -175,10 +178,17 @@ module ecc_env
     integer     det_cnt;      // more-than-T patterns flagged ded
     integer     mis_cnt;      // more-than-T patterns miscorrected (sec)
     integer     corr_count;   // scrubber write-back pulses
+    integer     preempt_cnt;  // scrubber write-backs pre-empted by a user write
     integer     ntest;        // checks in the current phase
+    reg         pend [0:D-1]; // fault injected, not yet repaired or overwritten
 
-    always @(posedge rclk) begin
-        if (scrub_corr === 1'b1) corr_count = corr_count + 1;
+    always @(posedge wclk) begin
+        if (scrub_corr === 1'b1) begin
+            corr_count = corr_count + 1;
+            pend[scrub_addr] = 1'b0;
+        end
+        if (u_dut.scrub_check_r === 1'b1 && u_dut.scrub_sec === 1'b1 && wena === 1'b1 && wrst === 1'b0)
+            preempt_cnt = preempt_cnt + 1;
     end
 
     task nextrnd;
@@ -634,6 +644,61 @@ module ecc_env
         end
     endtask
 
+    task phase_scrub_traffic;                     // user traffic while the scrubber repairs faults
+        integer i;
+        integer a;
+        reg [31:0] r;
+        reg [31:0] v;
+        begin
+            for (a = 0; a < D; a = a + 1) pend[a] = 1'b0;
+            preempt_cnt = 0;
+            for (i = 0; i < D * 64; i = i + 1) begin
+                nextrnd(r);
+                a = r[15:8] % D;
+                case (r[1:0])
+                    2'd0: if (pend[a] == 1'b0) begin    // a new correctable fault
+                        rand_fault(CAP);
+                        cor_a = a;
+                        -> cor_ev;
+                        #1;
+                        pend[a] = 1'b1;
+                    end
+                    2'd1: begin
+                        nextrnd(v);
+                        wr(a, v[N-1:0]);
+                        pend[a] = 1'b0;
+                    end
+                    2'd2: begin                         // a pending fault reads back corrected
+                        rd(a);
+                        smp({C{1'b0}});
+                        ntest = ntest + 1;
+                        if (rdata === refm[a] && ded === 1'b0) pass_count = pass_count + 1;
+                        else begin
+                            fail_count = fail_count + 1;
+                            if (fail_count <= 12)
+                                $display("[ecc_env %0d][FAIL] tag 16: traffic read of %0d: rdata=%h(exp %h) ded=%b @%0t",
+                                         ID, a, rdata, refm[a], ded, $realtime);
+                        end
+                    end
+                    default: repeat (r[5:4]) @(posedge wclk);
+                endcase
+            end
+            // Idle: every fault is repaired and no user write was lost or redirected.
+            repeat (D * 12) @(posedge wclk);
+            for (a = 0; a < D; a = a + 1) begin
+                rd(a);
+                smp({C{1'b0}});
+                chk(refm[a], 1'b0, 1'b0, 1'b1, 17);
+            end
+            ntest = ntest + 1;
+            if (preempt_cnt > 0) pass_count = pass_count + 1;
+            else begin
+                fail_count = fail_count + 1;
+                $display("[ecc_env %0d][FAIL] tag 18: traffic never pre-empted a scrubber write-back", ID);
+            end
+        end
+    endtask
+
     //-----------------------------------------------------------------------------
     // Main
     //-----------------------------------------------------------------------------
@@ -644,6 +709,7 @@ module ecc_env
         det_cnt    = 0;
         mis_cnt    = 0;
         corr_count = 0;
+        preempt_cnt = 0;
         ntest      = 0;
         seed       = 32'h1234 + ID * 977;
         repeat (6) @(posedge wclk);
@@ -656,6 +722,7 @@ module ecc_env
 
         if (SCRUB != 0) begin
             phase_scrub;
+            phase_scrub_traffic;
         end else begin
             if (KAT_OK != 0) phase_kat;
             phase_fill;
@@ -961,6 +1028,35 @@ module ecc_memory_tb;
             fail_count++;
             $display("[TEST %0d][FAIL] addr=0x%04x: got=0x%02x exp=0x%02x %s at %t",
                      test_number, addr, actual, expected, context_msg, $realtime());
+        end
+    endtask
+
+    // u_scrub user-port helpers: drive 1 ns after a wclk edge, sampled on the next edge.
+    task automatic scrub_user_write(input bit [SA-1:0] a, input bit [N-1:0] d);
+        scrub_wadr = a; scrub_wdata = d; scrub_wena = 1'b1;
+        @(posedge wclk); #1;
+        scrub_wena = 1'b0;
+    endtask
+
+    task automatic scrub_user_read(input bit [SA-1:0] a);
+        scrub_radr = a; scrub_rena = 1'b1;
+        @(posedge wclk); #1;
+        scrub_rena = 1'b0;
+    endtask
+
+    // Return 1 ns into the CHECK cycle in which u_scrub would write back a corrected `a`,
+    // so stimulus applied next is sampled on that write-back edge.
+    task automatic scrub_wait_writeback(input bit [SA-1:0] a);
+        int guard;
+        guard = 0;
+        @(posedge wclk); #1;
+        while (!(u_scrub.scrub_check_r && u_scrub.scrub_addr_r == a && u_scrub.scrub_sec) && guard < 1000) begin
+            @(posedge wclk); #1;
+            guard++;
+        end
+        if (guard >= 1000) begin
+            fail_count++;
+            $display("[TEST %0d][FAIL] scrubber never reached the write-back of addr %0d", test_number, a);
         end
     endtask
 
@@ -1322,6 +1418,71 @@ module ecc_memory_tb;
         @(posedge wclk);
         check_data("(scrubbed)", SA'(0), scrub_rdata, N'(8'hC3));
         check_ecc("(scrubbed)", scrub_sec, 1'b0, scrub_ded, 1'b0);
+
+        //=================================================================================
+        // TEST 12 — Scrubber against user traffic (u_scrub, single clock). A user write in
+        // the write-back cycle takes the port and the scrubber retries; a user write to the
+        // word being scrubbed is not overwritten by the stale correction; user reads neither
+        // disturb the scrubber nor see rdata change while the user is idle.
+        //=================================================================================
+        test_number = 12;
+        $display("\n[TEST 12] Scrubber against user traffic");
+        begin
+            bit [N-1:0] sref [0:SD-1];
+            int         nbad;
+
+            @(posedge wclk); #1;
+            for (int a = 0; a < SD; a++) begin
+                sref[a] = N'(8'h30 + a);
+                scrub_user_write(SA'(a), sref[a]);
+            end
+
+            // 12a: user write to another word in the write-back cycle
+            u_scrub.mem[2][5] = ~u_scrub.mem[2][5];
+            scrub_wait_writeback(SA'(2));
+            scrub_wadr = SA'(1); scrub_wdata = N'(8'hA5); scrub_wena = 1'b1;
+            #1;
+            check_data("(12a write-back held off: {o_scrub_correct, o_scrub_busy})", A'(2),
+                       N'({scrub_correct, scrub_busy}), N'(2'b01));
+            @(posedge wclk); #1;
+            scrub_wena = 1'b0;
+            sref[1] = N'(8'hA5);
+            check_data("(12a scrubber retries the same word)", A'(u_scrub.scrub_addr_r), A'(u_scrub.scrub_addr_r), A'(2));
+
+            // 12b: user write to the word being scrubbed in the write-back cycle
+            u_scrub.mem[3][6] = ~u_scrub.mem[3][6];
+            scrub_wait_writeback(SA'(3));
+            scrub_user_write(SA'(3), N'(8'h5C));
+            sref[3] = N'(8'h5C);
+            repeat (4 * SD * 4) @(posedge wclk);
+            #1;
+            for (int a = 0; a < SD; a++) begin
+                scrub_user_read(SA'(a));
+                check_data("(12a/12b after scrubbing)", A'(a), scrub_rdata, sref[a]);
+                check_ecc("(12a/12b after scrubbing)", scrub_sec, 1'b0, scrub_ded, 1'b0);
+            end
+
+            // 12c: user reads every cycle while the scrubber repairs another word, then rdata
+            // holds while the user is idle and the scrubber repairs a third
+            u_scrub.mem[0][3] = ~u_scrub.mem[0][3];
+            scrub_radr = SA'(3); scrub_rena = 1'b1;
+            nbad = 0;
+            repeat (4 * SD * 4) begin
+                @(posedge wclk); #1;
+                if (scrub_rdata !== sref[3] || scrub_sec !== 1'b0) nbad++;
+            end
+            scrub_rena = 1'b0;
+            check_data("(12c reads during scrubbing: mismatches)", A'(3), N'(nbad), N'(0));
+            u_scrub.mem[1][7] = ~u_scrub.mem[1][7];
+            repeat (4 * SD * 4) @(posedge wclk);
+            #1;
+            check_data("(12c rdata holds while idle)", A'(3), scrub_rdata, sref[3]);
+            for (int a = 0; a < SD; a++) begin
+                scrub_user_read(SA'(a));
+                check_data("(12c after scrubbing)", A'(a), scrub_rdata, sref[a]);
+                check_ecc("(12c after scrubbing)", scrub_sec, 1'b0, scrub_ded, 1'b0);
+            end
+        end
 
         //=================================================================================
         // ecc_env configurations (Hamming split storage, Reed-Solomon, scrubber)

@@ -39,11 +39,12 @@ codes are selectable at elaboration time:
   between the memory and the decoder. Useful for self-test sequences
   that exercise the single- and double-bit error paths without
   hierarchical pokes at `mem[]`.
-- **`SCRUB_ENABLE`** — enable a single-clock idle-time background
-  read-modify-write scrubber. When the user is idle (`rena=0 && wena=0`)
-  on any cycle, the scrubber walks `scrub_addr` through the memory,
-  reads each codeword, and — when the decoder flags `sec` — writes the
-  corrected codeword back. Requires `wclk == rclk`.
+- **`SCRUB_ENABLE`** — enable an idle-time background read-modify-write
+  scrubber on the write clock. On cycles without a user write (`wena=0`)
+  the scrubber walks `scrub_addr` through the memory, reads each codeword
+  through the write-side port, and — when its own decoder flags a
+  correctable error — writes the corrected codeword back. It never uses
+  the read port, so `wclk` and `rclk` may be independent.
 
 ---
 
@@ -57,7 +58,7 @@ codes are selectable at elaboration time:
    - 4.2 [Read Interface (`rclk` domain)](#42-read-interface-rclk-domain)
    - 4.3 [ECC Status (`rclk` domain)](#43-ecc-status-rclk-domain)
    - 4.4 [Inject Port (`rclk` domain, `INJECT_PORT=1` only)](#44-inject-port-rclk-domain-inject_port1-only)
-   - 4.5 [Scrubber Telemetry (`rclk` domain, `SCRUB_ENABLE=1` only)](#45-scrubber-telemetry-rclk-domain-scrub_enable1-only)
+   - 4.5 [Scrubber Telemetry (`wclk` domain, `SCRUB_ENABLE=1` only)](#45-scrubber-telemetry-wclk-domain-scrub_enable1-only)
 6. [Protocol Behavior](#6-protocol-behavior)
    - 6.1 [Hamming SECDED Code Layout](#61-hamming-secded-code-layout)
    - 6.2 [Write Protocol](#62-write-protocol)
@@ -111,10 +112,10 @@ flowchart LR
         REG -->|"+ optional i_inject_mask XOR"| DEC[DECODER]
         DEC --> RD["rdata / sec / ded\n(optional SYNC_STATUS flop)"]
     end
-    subgraph "Optional: Idle Scrubber (SCRUB_ENABLE=1)"
-        SCRUB["scrub_addr counter"] -.muxes onto.-> REG
-        DEC -.corrected codeword.-> SCRUB_WB["scrubber writeback"]
-        SCRUB_WB -.muxes onto.-> MEM
+    subgraph "Optional: Idle Scrubber (SCRUB_ENABLE=1, wclk)"
+        MEM -.scrub read, write-side port.-> SDEC["scrub decoder + re-encoder"]
+        SDEC -.corrected codeword.-> SCRUB_WB["scrubber write-back"]
+        SCRUB_WB -.muxes onto write port.-> MEM
     end
 ```
 
@@ -156,7 +157,7 @@ With `CODE = 1` the codeword is `C = (K + 2*RS_T) * SYM` bits with
 | `A`            | `int` | `$clog2(D)` | Address width in bits (derived)                                             |
 | `SYNC_STATUS`  | `bit` | `0`         | `1` ⇒ extra `rclk` flop stage on `rdata` / `sec` / `ded`                    |
 | `INJECT_PORT`  | `bit` | `0`         | `1` ⇒ wire `i_inject_mask` XOR into the decoder path                        |
-| `SCRUB_ENABLE` | `bit` | `0`         | `1` ⇒ idle-time read-modify-write scrubber active (requires `wclk == rclk`) |
+| `SCRUB_ENABLE` | `bit` | `0`         | `1` ⇒ idle-time read-modify-write scrubber active (`wclk` domain)          |
 | `CODE`         | `int` | `0`         | `0` ⇒ Hamming SECDED; `1` ⇒ Reed-Solomon symbol code                       |
 | `SYM`          | `int` | `4`         | `CODE=1`: symbol width in bits, 3 to 8 (field GF(2^`SYM`))                  |
 | `RS_T`         | `int` | `1`         | `CODE=1`: wrong symbols corrected per word, 1 or 2 (`2*RS_T` check symbols) |
@@ -175,8 +176,8 @@ Constraints:
 
 - `N >= 1`. Default `N = 8` is the common byte-protected case.
 - `D` must be a power of 2 for clean `$clog2` derivation of `A`.
-- `SCRUB_ENABLE=1` requires `wclk == rclk`; behaviour with independent
-  clocks is undefined.
+- `SCRUB_ENABLE=1` needs `wrst` asserted once before use; it resets the
+  scrubber (§6.7). `wclk` and `rclk` may be independent.
 - `CODE = 1` requires `3 <= SYM <= 8`, `RS_T` of 1 or 2 and
   `ceil(N / SYM) + 2*RS_T <= 2^SYM - 1`; other values raise an
   elaboration `$error`. When `N` is not a multiple of `SYM` the unused top
@@ -197,7 +198,7 @@ See [`iadtm_ip/doc/CODING_STANDARDS.md`](../../../doc/CODING_STANDARDS.md).
 | Port    | Dir | Width | Description                              |
 |---------|-----|-------|------------------------------------------|
 | `wclk`  | in  | 1     | Write clock                              |
-| `wrst`  | in  | 1     | Write reset (active-high, gates writes)  |
+| `wrst`  | in  | 1     | Write reset (active-high, gates writes, resets the scrubber) |
 | `wadr`  | in  | A     | Write address                            |
 | `wena`  | in  | 1     | Write enable                             |
 | `wdata` | in  | N     | Write data (unprotected — encoder runs combinationally on this) |
@@ -227,13 +228,13 @@ When `SYNC_STATUS=1` both `sec` and `ded` are registered along with `rdata`.
 |-----------------|-----|-------|--------------------------------------------------------------------------|
 | `i_inject_mask` | in  | C     | XOR'd into the codeword between `read_cw` and the decoder. Tie to 0 when not in use; when `INJECT_PORT=0` the port is unused and yosys optimises the XOR away. |
 
-### 4.5 Scrubber Telemetry (`rclk` domain, `SCRUB_ENABLE=1` only)
+### 4.5 Scrubber Telemetry (`wclk` domain, `SCRUB_ENABLE=1` only)
 
 | Port              | Dir | Width | Description                                                       |
 |-------------------|-----|-------|-------------------------------------------------------------------|
-| `o_scrub_busy`    | out | 1     | High while the scrubber FSM is mid-iteration (not user-idle).      |
+| `o_scrub_busy`    | out | 1     | High while the scrubber checks the word it has just read (CHECK state). |
 | `o_scrub_addr`    | out | A     | Current scrub address.                                            |
-| `o_scrub_correct` | out | 1     | Pulses high for one `rclk` cycle when the scrubber writes back a corrected codeword. Counts of this signal give a single-error-rate metric. |
+| `o_scrub_correct` | out | 1     | Pulses high for one `wclk` cycle when the scrubber writes back a corrected codeword. Counts of this signal give a single-error-rate metric. |
 
 When `SCRUB_ENABLE=0` these outputs read 0 and the FSM is removed by
 yosys's dead-code elimination.
@@ -280,8 +281,8 @@ Syndrome interpretation:
 | posedge     | 0      | 0      | —      | —       | No write                                |
 | posedge     | 1      | x      | x      | x       | Write gated off                         |
 
-When `SCRUB_ENABLE=1` and the user is idle, the scrubber can also drive
-the write port — see §6.7.
+When `SCRUB_ENABLE=1`, the scrubber also reads and writes through the
+write-side port on cycles without a user write — see §6.7.
 
 ### 6.3 Read Protocol
 
@@ -336,39 +337,53 @@ read latency. The flop stage is dead code (and stripped by yosys) when
 
 ### 6.7 Background Scrubber (`SCRUB_ENABLE`)
 
-The scrubber is a 3-state FSM on `rclk` that walks `scrub_addr`
-through every memory location. On each `rclk` edge where the user is
-idle (`rena = 0` and `wena = 0`):
+The scrubber is a two-state FSM on `wclk` that walks `scrub_addr` through
+every memory location. It reads through the write-side port of the
+storage, decodes with its own decoder, and writes back through the same
+port, so it never crosses into the `rclk` domain and never uses the read
+port: `wclk` and `rclk` may be independent, and user reads are neither
+delayed nor redirected (`rdata` holds while the user is idle). `wrst`
+resets it.
 
-1. **IDLE → WAIT** — the scrubber sets `effective_rena = 1` and
-   `effective_radr = scrub_addr`, capturing `mem[scrub_addr]` into
-   `read_cw` on this edge.
-2. **WAIT → WRITEBK** — the decoder produces `decoded_data` /
-   `decoded_sec` combinationally from the captured codeword.
-3. **WRITEBK → IDLE** — if `decoded_sec=1`, the scrubber re-encodes
-   `decoded_data` and writes the corrected codeword back to
-   `mem[scrub_addr]` via the write port (`effective_wena = 1`,
-   `effective_wadr = scrub_addr`, `effective_wdat = scrub_enc_cw`).
-   `o_scrub_correct` pulses high for this cycle. `scrub_addr` then
-   advances.
+1. **READ → CHECK** — on a `wclk` edge without a user write
+   (`wena = 0`), the scrubber reads `mem[scrub_addr]` into its own
+   codeword register.
+2. **CHECK → READ** — the scrubber decodes that codeword:
+   - clean, or uncorrectable (`ded`): `scrub_addr` advances and nothing
+     is written;
+   - correctable, no user write on the next edge: the re-encoded
+     corrected codeword is written back to `mem[scrub_addr]` on that
+     edge, `o_scrub_correct` pulses, and `scrub_addr` advances;
+   - correctable, user write on the next edge: the user write takes the
+     port, nothing is written back, and the scrubber reads the same
+     address again.
 
-If the user becomes active during a scrub iteration, the scrubber waits
-for the next idle cycle to advance. Memory pressure is therefore lowest
-when the user is active and highest during long idle periods.
+The scrub read and the write-back are on consecutive edges and neither
+shares an edge with a user write, so a correction is always computed from
+the current contents and a user write is never lost or overwritten by a
+stale correction. A faulty word whose every write-back edge carries a
+user write (for example a write on every other cycle in step with the
+scrubber) is repaired at the first gap.
 
-**Single-clock requirement.** The scrubber drives both the read port
-(in `rclk`) and the write port (in `wclk`). With `wclk ≠ rclk` the
-write-back is across a clock-domain boundary without any synchronisers
-— behaviour is undefined. Tie `wclk` and `rclk` together when
-`SCRUB_ENABLE=1`.
+**Reads during a write-back.** A write-back is an ordinary write on the
+`wclk` port. A user read of the same address at the same moment is a
+read-during-write collision, exactly as with a user write; on devices
+whose dual-clock block RAM returns undefined data on a collision, that
+one read can be wrong. Write-backs only happen for words that already
+hold a correctable error.
+
+**Reset.** Assert `wrst` once before use. It resets the state flop and
+the address counter; a scrubber that powered up in CHECK could write back
+an undefined codeword register.
 
 ```mermaid
 stateDiagram-v2
-    [*] --> IDLE
-    IDLE --> WAIT : user_idle (drive scrub read)
-    IDLE --> IDLE : user busy
-    WAIT --> WRITEBK : (decoder settles)
-    WRITEBK --> IDLE : if sec ⇒ writeback;\nscrub_addr++
+    [*] --> READ
+    READ --> READ : user write
+    READ --> CHECK : no user write (read mem[scrub_addr])
+    CHECK --> READ : clean or ded (scrub_addr++)
+    CHECK --> READ : sec, no user write (write back, scrub_addr++)
+    CHECK --> READ : sec, user write (retry scrub_addr)
 ```
 
 ### 6.8 Reed-Solomon Symbol Code (`CODE = 1`)
@@ -465,7 +480,7 @@ modes. The Sky130 hard-macro path is not used when splitting.
 
 | File | Status | Description |
 |------|--------|-------------|
-| `hvl/ecc_memory_tb.sv` | **Complete** | Directed self-checking testbench with two clocks (100 MHz `wclk`, ~71 MHz `rclk`), four DUT instances (default, `INJECT_PORT=1`, `SYNC_STATUS=1`, `SCRUB_ENABLE=1` single-clock), a shadow memory model, and direct fault injection via hierarchical access; plus the `ecc_env` module instantiated for fourteen Hamming / Reed-Solomon / split-storage / scrubber configurations |
+| `hvl/ecc_memory_tb.sv` | **Complete** | Directed self-checking testbench with two clocks (100 MHz `wclk`, ~71 MHz `rclk`), four DUT instances (default, `INJECT_PORT=1`, `SYNC_STATUS=1`, `SCRUB_ENABLE=1` single-clock), a shadow memory model, and direct fault injection via hierarchical access; plus the `ecc_env` module instantiated for fourteen Hamming / Reed-Solomon / split-storage / scrubber configurations, all on independent clocks |
 
 ### 7.2 Test Cases
 
@@ -482,12 +497,15 @@ modes. The Sky130 hard-macro path is not used when splitting.
 | T9    | `INJECT_PORT=1`                    | Drive `i_inject_mask` with a one-hot bit pattern and verify `sec=1` + corrected data                                                |
 | T10   | `SYNC_STATUS=1`                    | Verify `rdata` / `sec` / `ded` settle one extra `rclk` cycle later than the default DUT                                             |
 | T11   | `SCRUB_ENABLE=1` (single-clock)    | Seed a clean word, hierarchically flip one bit in the stored codeword, hold the user idle for `4 × SD × 4` cycles, then verify the scrubber repaired the storage |
+| T12   | `SCRUB_ENABLE=1` (single-clock)    | Scrubber against user traffic, each case aimed at the write-back cycle of a faulty word: a user write elsewhere holds the write-back off (`o_scrub_correct = 0`) and the scrubber retries the same address; a user write to the faulty word is not overwritten; reads on every cycle while the scrubber repairs another word see no change, and `rdata` holds while the user is idle; every word reads back clean afterwards |
 
-Test summary on the last run: **29412 PASS, 0 FAIL** (886 from T1–T11 plus 28526 from the
-`ecc_env` configurations below).
+Test summary on the last run (Icarus Verilog 11.0): **29638 PASS, 0 FAIL** (906 from T1–T12 plus
+28732 from the `ecc_env` configurations below). Under Vivado 2024.2 xsim, T1–T12 and the Hamming
+configurations pass; the Reed-Solomon configurations fail there, as they already did before the
+scrubber change (`VER-020`).
 
-`ecc_env` runs one `ecc_memory` per configuration on its own clocks (`wclk` 100 MHz, `rclk` ~71 MHz;
-the scrubber configurations use one clock) with random data, `INJECT_PORT = 1` and a model of the stored
+`ecc_env` runs one `ecc_memory` per configuration on its own clocks (`wclk` 100 MHz, `rclk` ~71 MHz,
+the scrubber configurations included) with random data, `INJECT_PORT = 1` and a model of the stored
 data. Every configuration checks:
 
 - **Known answer** (Reed-Solomon, `SYM` of 3 to 8): the check symbols stored for the data
@@ -507,7 +525,10 @@ data. Every configuration checks:
 - `rrst` clears the read register (`rdata = 0`, `sec = ded = 0`).
 - Scrubber configurations: every correctable fault is repaired by idle-time write-back, the number of
   `o_scrub_correct` pulses equals the number of faulty words, and an uncorrectable Hamming word is left
-  untouched.
+  untouched. Then `64 × D` random steps of user writes, checked reads (corrected data, never `ded`),
+  idle gaps and fresh correctable faults while the scrubber runs, followed by an idle period after
+  which every word must read back its model value with `sec = 0`; the phase fails unless at least one
+  write-back was pre-empted by a user write.
 
 | Env | Code | `N` | `SYM` | `RS_T` | `SPLIT_STORAGE` | `SYNC_STATUS` | Scrubber |
 |-----|------|-----|-------|--------|-----------------|---------------|----------|
@@ -529,7 +550,10 @@ data. Every configuration checks:
 40 single-line RTL mutants (primitive polynomials, generator roots, encoder feedback and taps, field
 multiply and inverse, syndrome and locator arithmetic, Chien search, error values, corrected-word and
 shortened-code checks, status and data selection, split-storage mapping, scrubber write-back, Hamming
-correction and parity, inject port) are all caught.
+correction and parity, inject port) are all caught, as are three scrubber mutants: a write-back
+that is not pre-empted by a user write (T12 and every scrubber configuration fail), a pre-empted
+write-back that is dropped instead of retried (T12 fails), and a scrub read on a user-write cycle
+(T12 and every scrubber configuration fail).
 
 ### 7.3 How to Run
 
@@ -602,9 +626,9 @@ pre-feature baseline reflects the always-present `effective_*` muxes
 between user signals and the scrubber/inject paths — these collapse to
 wires under optimisation when their gating parameters are 0, but yosys
 keeps a few residual cells. Enabling `SYNC_STATUS=1` adds N+2 flops on
-the output stage; `SCRUB_ENABLE=1` adds the scrub-state FF, an A-bit
-scrub-address counter, a C-bit re-encoder, and the effective-port
-muxes (~30–40 extra cells at `N=8 / D=1024`).
+the output stage; `SCRUB_ENABLE=1` adds the scrubber's own decoder and
+re-encoder, a C-bit codeword register on `wclk`, the state flop and an
+A-bit address counter (§9.3).
 
 Sky130hd has no native SRAM macro, so the `$mem_v2` stays unmapped;
 an OpenRAM macro would supply the µm² area.
@@ -636,6 +660,18 @@ decoder. Same generic Yosys run.
 `RS_T = 1` costs about as much as the Hamming decoder; `RS_T = 2` is five to seven times larger and
 should normally be used with `SYNC_STATUS = 1`.
 
+`SCRUB_ENABLE = 1` gives the scrubber its own decoder and re-encoder on the write clock, so its cost
+grows with the decoder. Same generic run, `D = 2`, Yosys 0.30:
+
+| Configuration (`D = 2`, `SCRUB_ENABLE = 1`)      | Before (shared read-path decoder) | Write-clock scrubber |
+|--------------------------------------------------|-----------------------------------|----------------------|
+| Hamming SECDED, `N = 16`                         | 530                               | 855                  |
+| Reed-Solomon, `N = 16`, `SYM = 4`, `RS_T = 1`    | 599                               | 1,016                |
+| Reed-Solomon, `N = 16`, `SYM = 4`, `RS_T = 2`    | 2,756                             | 5,139                |
+
+With `SCRUB_ENABLE = 0` the scrubber logic is removed and the counts above are unchanged within one or
+two cells (28,941 for the default `N = 8`, `D = 1024`; 28,940 before).
+
 ---
 
 ## 10. Known Issues / TODO
@@ -653,10 +689,10 @@ No known functional issues. Optional enhancements parked for later:
       Cyclone IV block RAM cannot do, so Quartus builds it from registers: 13,325 at the default
       `N = 8`, `D = 1024`, against the EP4CE6's 6,272 logic elements. `make altera_synth`
       therefore targets the EP4CE115. A registered-read option would let it use M9K blocks.
-- **Scrubber CDC.** Today `SCRUB_ENABLE=1` requires `wclk == rclk`.
-      A dual-clock variant with proper write-back synchronisers
-      (gray-coded scrub_addr, full-handshake commit) is a natural
-      follow-up.
+- **Sky130 macro scrub path not simulated.** With `SKY130_SRAM` and `SCRUB_ENABLE = 1` the
+      scrubber reads through port 0 of `sky130_sram_1kbyte_1rw1r_8x1024_8` (`web0` high). The
+      macro's behavioural model is not installed on the verification host, so this path is
+      lint-checked only.
 
 ---
 
@@ -669,3 +705,4 @@ No known functional issues. Optional enhancements parked for later:
 | 2026-05-18 | Kyle Gilsdorf  | Closed all three §10 TODOs. Added the **`SYNC_STATUS`** parameter (extra `rclk` flop stage on `rdata` / `sec` / `ded`), the **`INJECT_PORT`** parameter + `i_inject_mask` port (XOR'd into the decoder path between memory and corrector), and the **`SCRUB_ENABLE`** parameter (single-clock idle-time read-modify-write scrubber with `o_scrub_busy` / `o_scrub_addr` / `o_scrub_correct` telemetry outputs). New tests T9 (inject), T10 (latched outputs), T11 (scrubber refresh) all PASS; fixed a pre-existing T8 stress-test bug where post-clear ref_mem checks tripped on residue from T1–T7 (now only addresses T8 actually wrote are verified). Total: **886 PASS, 0 FAIL**. Standalone synth: 89 cells (was 82), 0 FFs, 1 `$mem_v2` (13,312 bits) — all three optional features default off so the standalone numbers reflect only the new effective-port mux fabric. | • [closed] **Latched ECC-status outputs** — `SYNC_STATUS` parameter<br>• [closed] **Error-injection port for production diagnostics** — `INJECT_PORT` + `i_inject_mask`<br>• [closed] **Scrubbing counter** — `SCRUB_ENABLE` + `o_scrub_*` telemetry<br>• [closed] Pre-existing T8 stress-test ref/DUT-memory mismatch |
 | 2026-10-09 | Kyle Gilsdorf  | **Reed-Solomon symbol code and split storage.** New parameters `CODE` (0 = Hamming SECDED, the default; 1 = Reed-Solomon), `SYM`, `RS_T` (one or two wrong symbols corrected per word, so a burst inside a symbol, or inside two symbols with `RS_T = 2`, is corrected) and `SPLIT_STORAGE` (data part and check part in separate arrays). The default configuration, the port list and the stored codeword layout are unchanged (28,941 cells in a generic Yosys run before and after). Reed-Solomon uses a systematic encoder over GF(2^`SYM`) and a combinational syndrome decoder (Cramer's rule, Chien search, corrected-word check, shortened-code pad check). Testbench extended with `ecc_env` (fourteen configurations: independent known-answer check symbols, every single-symbol / single-bit and every double-bit or symbol-pair error, bursts, more-than-`RS_T` errors with a re-encode check of claimed corrections, faults in the stored arrays, scrubber write-back; 40 RTL mutants caught), **29412 PASS, 0 FAIL**. | • [closed] **Multi-symbol codes**<br>• [closed] **Asymmetric data / codeword storage** |
 | 2026-10-13 | Kyle Gilsdorf  | **Altera synthesis targets the EP4CE115.** The unit completes the shared `xilinx_synth` / `altera_synth` targets (`e235f1f6`). The codeword memory is read asynchronously, which Cyclone IV block RAM cannot do, so Quartus builds it from 13,325 registers (23,294 logic elements) at the default `N = 8`, `D = 1024`; the Makefile sets `ALTERA_SYNTH_DEVICE` to the EP4CE115 because the EP4CE6 has 6,272 logic elements. Vivado maps the same configuration to half a block RAM tile on the `xc7a35t`. No RTL change. | _none_ |
+| 2026-10-24 | Kyle Gilsdorf  | **Scrubber moved to the write clock (`BUG-008`).** The scrubber now reads, decodes and writes back entirely on `wclk` through the write-side port, with its own decoder and re-encoder, so `SCRUB_ENABLE = 1` no longer requires `wclk == rclk` and never uses the read port; `o_scrub_*` are in the `wclk` domain and `wrst` resets the scrubber. The old single-clock scrubber also corrupted data whenever the user was active mid-iteration: a user write in the write-back cycle was dropped, a user read in the wait cycle made it write that word's corrected data into the scrubbed address, and a user write to the scrubbed address was overwritten by the stale correction. Now a user write always takes the port and a pre-empted write-back is retried. The Hamming encoder and decoder became functions shared by both paths. New T12 and a dual-clock traffic phase in the scrubber `ecc_env` configurations; three scrubber mutants caught. **29638 PASS, 0 FAIL** (Icarus). Generic Yosys: default 28,941 cells (28,940 before); the scrubber costs its own decoder (§9.3). | • [closed] **Scrubber CDC** (`BUG-008`)<br>• [closed] Scrubber lost or redirected user data when the user was active during a scrub iteration |

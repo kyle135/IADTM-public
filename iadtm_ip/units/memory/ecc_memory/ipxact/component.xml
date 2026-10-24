@@ -96,7 +96,7 @@
     </ipxact:parameter>
     <ipxact:parameter parameterId="SCRUB_ENABLE" type="bit">
       <ipxact:name>SCRUB_ENABLE</ipxact:name>
-      <ipxact:displayName>1 = idle-time background read-modify-write scrubber (single-clock)</ipxact:displayName>
+      <ipxact:displayName>1 = idle-time background read-modify-write scrubber (write clock domain)</ipxact:displayName>
       <ipxact:value>0</ipxact:value>
     </ipxact:parameter>
     <ipxact:parameter parameterId="CODE" type="int">

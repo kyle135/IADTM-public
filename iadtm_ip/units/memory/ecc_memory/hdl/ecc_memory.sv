@@ -63,12 +63,13 @@
 //   INJECT_PORT   : 1 = wire `i_inject_mask` into the decoder path so an external controller can
 //                   XOR a one-hot (or arbitrary) bit pattern into the codeword between the memory
 //                   and the decoder. Useful for self-test of single- and double-bit error paths.
-//   SCRUB_ENABLE  : 1 = enable a single-clock background read-modify-write scrubber. When the
-//                   user is idle (`rena=0 && wena=0`) on any cycle, the scrubber walks `scrub_addr`
-//                   through the memory, reads each codeword, and — when the decoder flags
-//                   `sec` — writes the corrected codeword back to refresh single-bit-flipped
-//                   storage. Requires `wclk == rclk` (the scrubber drives both ports on the read
-//                   clock); behaviour with independent clocks is undefined.
+//   SCRUB_ENABLE  : 1 = enable a background read-modify-write scrubber on the write clock. On
+//                   cycles without a user write (`wena=0`) the scrubber walks `scrub_addr`
+//                   through the memory, reads each codeword through the write-side port, and —
+//                   when its own decoder flags a correctable error — writes the corrected codeword
+//                   back. Everything it does is in the wclk domain and it never uses the read
+//                   port, so wclk and rclk may be independent. A user write always takes the port;
+//                   a write-back it pre-empts is retried by reading the address again.
 //   SPLIT_STORAGE : 1 = store the data part and the check part of every codeword in two separate
 //                   arrays (mem_d, CD bits wide; mem_c, CC bits wide) that are addressed in
 //                   parallel, instead of one C-bit array. Lets the data array map onto its own
@@ -95,7 +96,7 @@ module ecc_memory
     parameter int A             = $clog2(D), // Address width in bits (derived)
     parameter bit SYNC_STATUS   = 0,     // 1 = extra rclk flop stage on rdata / sec / ded
     parameter bit INJECT_PORT   = 0,     // 1 = wire i_inject_mask XOR into the decoder path
-    parameter bit SCRUB_ENABLE  = 0,     // 1 = idle-time read-modify-write scrubber (single-clock)
+    parameter bit SCRUB_ENABLE  = 0,     // 1 = idle-time read-modify-write scrubber (wclk domain)
     parameter int CODE          = 0,     // 0 = Hamming SECDED, 1 = Reed-Solomon symbol code
     parameter int SYM           = 4,     // CODE=1: symbol width in bits (3..8)
     parameter int RS_T          = 1,     // CODE=1: correctable wrong symbols per word (1 or 2)
@@ -104,7 +105,7 @@ module ecc_memory
     // Write Interface                  // Descriptions
     //----------------------------------//----------------------------------------------
     input  wire         wclk,           // Write clock
-    input  wire         wrst,           // Write reset (active-high, gates writes)
+    input  wire         wrst,           // Write reset (active-high, gates writes, resets the scrubber)
     input  wire [A-1:0] wadr,           // Write address
     input  wire         wena,           // Write enable
     input  wire [N-1:0] wdata,          // Write data (unprotected)
@@ -126,11 +127,11 @@ module ecc_memory
     //----------------------------------//----------------------------------------------
     input  wire [calc_codeword_width(N, CODE, SYM, RS_T)-1:0] i_inject_mask, // XOR'd into codeword between mem and decoder
     //----------------------------------//----------------------------------------------
-    // Optional scrubber telemetry      // Only meaningful when SCRUB_ENABLE = 1
+    // Optional scrubber telemetry      // Write clock domain; only meaningful when SCRUB_ENABLE = 1
     //----------------------------------//----------------------------------------------
-    output wire         o_scrub_busy,   // 1 when scrubber is mid-iteration (not user-idle)
+    output wire         o_scrub_busy,   // 1 while the scrubber checks the word it has just read
     output wire [A-1:0] o_scrub_addr,   // Current scrub address
-    output wire         o_scrub_correct // Pulses 1 for one rclk cycle when scrubber writes back a corrected codeword
+    output wire         o_scrub_correct // Pulses 1 for one wclk cycle when scrubber writes back a corrected codeword
 );
 
     //=================================================================================
@@ -517,6 +518,83 @@ module ecc_memory
     endfunction
 
     //=================================================================================
+    // Hamming SECDED encoder and decoder (CODE = 0). Functions, so the user read path and the
+    // scrubber share one definition. HC is the Hamming codeword width (C when CODE = 0); the
+    // decoder pads to HW = 2^P bits so the syndrome always indexes a valid bit.
+    //=================================================================================
+    localparam int HC = N + P + 1;
+    localparam int HW = 1 << P;
+
+    function [HC-1:0] ham_encode;
+        input [N-1:0] d;
+        integer didx;
+        integer pos;
+        integer i;
+        begin
+            ham_encode = {HC{1'b0}};
+            didx = 0;
+            for (pos = 1; pos < HC; pos = pos + 1) begin
+                if ((pos & (pos - 1)) != 0) begin
+                    ham_encode[pos] = d[didx];
+                    didx            = didx + 1;
+                end
+            end
+            for (i = 0; i < P; i = i + 1) begin
+                for (pos = 1; pos < HC; pos = pos + 1) begin
+                    if ((((pos >> i) & 1) != 0) && (pos != (1 << i)))
+                        ham_encode[1 << i] = ham_encode[1 << i] ^ ham_encode[pos];
+                end
+            end
+            ham_encode[0] = ^ham_encode;
+        end
+    endfunction
+
+    // Returns {ded, sec, data[N-1:0]}.
+    function [N+1:0] ham_decode;
+        input [HC-1:0] cw;
+        reg [P-1:0]  syndrome;
+        reg          overall_parity;
+        reg [HW-1:0] corrected_cw;
+        integer i;
+        integer pos;
+        integer didx;
+        begin
+            // Step 1 — syndrome
+            for (i = 0; i < P; i = i + 1) begin
+                syndrome[i] = 1'b0;
+                for (pos = 1; pos < HC; pos = pos + 1) begin
+                    if (((pos >> i) & 1) != 0)
+                        syndrome[i] = syndrome[i] ^ cw[pos];
+                end
+            end
+            overall_parity = ^cw;
+
+            // Step 2 — error classification and correction
+            corrected_cw = {{(HW - HC){1'b0}}, cw};
+            ham_decode   = {(N + 2){1'b0}};
+            if (syndrome != {P{1'b0}} && overall_parity == 1'b1) begin
+                corrected_cw[syndrome] = ~corrected_cw[syndrome];
+                ham_decode[N] = 1'b1;
+            end
+            else if (syndrome != {P{1'b0}} && overall_parity == 1'b0) begin
+                ham_decode[N+1] = 1'b1;
+            end
+            else if (syndrome == {P{1'b0}} && overall_parity == 1'b1) begin
+                ham_decode[N] = 1'b1;
+            end
+
+            // Step 3 — extract data bits
+            didx = 0;
+            for (pos = 1; pos < HC; pos = pos + 1) begin
+                if ((pos & (pos - 1)) != 0) begin
+                    ham_decode[didx] = corrected_cw[pos];
+                    didx             = didx + 1;
+                end
+            end
+        end
+    endfunction
+
+    //=================================================================================
     // Memory array — stores ecc-protected codewords (joint form)
     //=================================================================================
     reg [C-1:0] mem [0:DJ-1];
@@ -525,19 +603,26 @@ module ecc_memory
     // Encoder / decoder interface signals (driven by the code-specific blocks below)
     //=================================================================================
     reg [C-1:0] enc_cw;
-    reg [C-1:0] scrub_enc_cw;     // re-encoded scrubber data (separate to avoid loops in always_comb)
 
     //=================================================================================
-    // Effective port multiplexers (user vs. scrubber)
+    // Scrubber datapath (wclk domain, SCRUB_ENABLE = 1): the codeword read through the
+    // write-side port, its decode, and the re-encoded corrected codeword.
     //=================================================================================
-    wire         effective_rena;
-    wire [A-1:0] effective_radr;
+    reg [C-1:0] scrub_cw;
+    reg [N-1:0] scrub_data;
+    reg         scrub_sec;
+    reg [C-1:0] scrub_enc_cw;
+
+    //=================================================================================
+    // Write-side port multiplexers (user write vs. scrub read / write-back)
+    //=================================================================================
     wire         effective_wena;
-    wire [A-1:0] effective_wadr;
+    wire [A-1:0] effective_wadr;  // write-side port address: user write, scrub read or write-back
     wire [C-1:0] effective_wdat;
+    wire         scrub_rd;        // scrubber reads mem[scrub_addr] through the write-side port
 
     //=================================================================================
-    // READ PORT — register the raw codeword (using muxed address / enable)
+    // READ PORT — register the raw codeword
     //=================================================================================
     reg [C-1:0] read_cw;
 
@@ -557,99 +642,28 @@ module ecc_memory
     generate
         if (CODE == 0) begin : gen_hamming
             //=========================================================================
-            // HAMMING SECDED
+            // HAMMING SECDED (ham_encode / ham_decode)
             //=========================================================================
-            localparam int CW = (1 << P);               // Padded width (guarantees safe syndrome indexing)
+            reg [N+1:0] ham_res;
+            reg [N+1:0] ham_scrub_res;
 
-            reg [P-1:0]  syndrome;
-            reg          overall_parity;
-            reg [CW-1:0] corrected_cw;        // zero-padded to CW so syndrome index is always valid
-
-            // ENCODER — map N-bit data to C-bit codeword
             always @* begin : encoder
-                integer didx_enc;
-                integer pos_enc;
-                integer i_enc;
-
-                enc_cw = {C{1'b0}};
-                didx_enc = 0;
-                for (pos_enc = 1; pos_enc < C; pos_enc = pos_enc + 1) begin
-                    if ((pos_enc & (pos_enc - 1)) != 0) begin
-                        enc_cw[pos_enc] = wdata[didx_enc];
-                        didx_enc        = didx_enc + 1;
-                    end
-                end
-                for (i_enc = 0; i_enc < P; i_enc = i_enc + 1) begin
-                    for (pos_enc = 1; pos_enc < C; pos_enc = pos_enc + 1) begin
-                        if (((pos_enc >> i_enc) & 1) && (pos_enc != (1 << i_enc)))
-                            enc_cw[1 << i_enc] = enc_cw[1 << i_enc] ^ enc_cw[pos_enc];
-                    end
-                end
-                enc_cw[0] = ^enc_cw;
+                enc_cw = ham_encode(wdata);
             end
 
-            // DECODER — syndrome computation, correction, and data extraction
             always @* begin : decoder
-                integer i_dec;
-                integer pos_dec;
-                integer didx_dec;
-
-                // Step 1 — syndrome
-                for (i_dec = 0; i_dec < P; i_dec = i_dec + 1) begin
-                    syndrome[i_dec] = 1'b0;
-                    for (pos_dec = 1; pos_dec < C; pos_dec = pos_dec + 1) begin
-                        if ((pos_dec >> i_dec) & 1)
-                            syndrome[i_dec] = syndrome[i_dec] ^ decoder_input[pos_dec];
-                    end
-                end
-                overall_parity = ^decoder_input;
-
-                // Step 2 — error classification and correction
-                corrected_cw = {{(CW - C){1'b0}}, decoder_input};
-                decoded_sec = 1'b0;
-                decoded_ded = 1'b0;
-                if (syndrome != {P{1'b0}} && overall_parity == 1'b1) begin
-                    corrected_cw[syndrome] = ~corrected_cw[syndrome];
-                    decoded_sec = 1'b1;
-                end
-                else if (syndrome != {P{1'b0}} && overall_parity == 1'b0) begin
-                    decoded_ded = 1'b1;
-                end
-                else if (syndrome == {P{1'b0}} && overall_parity == 1'b1) begin
-                    decoded_sec = 1'b1;
-                end
-
-                // Step 3 — extract data bits
-                decoded_data = {N{1'b0}};
-                didx_dec = 0;
-                for (pos_dec = 1; pos_dec < C; pos_dec = pos_dec + 1) begin
-                    if ((pos_dec & (pos_dec - 1)) != 0) begin
-                        decoded_data[didx_dec] = corrected_cw[pos_dec];
-                        didx_dec               = didx_dec + 1;
-                    end
-                end
+                ham_res      = ham_decode(decoder_input);
+                decoded_data = ham_res[N-1:0];
+                decoded_sec  = ham_res[N];
+                decoded_ded  = ham_res[N+1];
             end
 
-            // Re-encode the corrected data for the scrub write-back
-            always @* begin : scrub_encoder
-                integer didx_e;
-                integer pos_e;
-                integer i_e;
-                scrub_enc_cw = {C{1'b0}};
-                didx_e = 0;
-                for (pos_e = 1; pos_e < C; pos_e = pos_e + 1) begin
-                    if ((pos_e & (pos_e - 1)) != 0) begin
-                        scrub_enc_cw[pos_e] = decoded_data[didx_e];
-                        didx_e              = didx_e + 1;
-                    end
-                end
-                for (i_e = 0; i_e < P; i_e = i_e + 1) begin
-                    for (pos_e = 1; pos_e < C; pos_e = pos_e + 1) begin
-                        if (((pos_e >> i_e) & 1) && (pos_e != (1 << i_e)))
-                            scrub_enc_cw[1 << i_e] = scrub_enc_cw[1 << i_e] ^ scrub_enc_cw[pos_e];
-                    end
-                end
-                scrub_enc_cw[0] = ^scrub_enc_cw;
+            // Scrubber: decode the word it read and re-encode the corrected data
+            always @* begin : scrub_decoder
+                ham_scrub_res = ham_decode(scrub_cw);
+                scrub_data    = ham_scrub_res[N-1:0];
+                scrub_sec     = ham_scrub_res[N];
+                scrub_enc_cw  = ham_encode(scrub_data);
             end
         end else begin : gen_rs
             //=========================================================================
@@ -658,6 +672,7 @@ module ecc_memory
             reg [K*SYM-1:0]  dpad_w;
             reg [K*SYM-1:0]  dpad_s;
             reg [NS*SYM+1:0] rs_res;
+            reg [NS*SYM+1:0] rs_scrub_res;
 
             always @* begin : rs_encoder
                 dpad_w         = {K*SYM{1'b0}};
@@ -665,9 +680,13 @@ module ecc_memory
                 enc_cw         = rs_encode(dpad_w);
             end
 
-            always @* begin : rs_scrub_encoder
+            // Scrubber: decode the word it read and re-encode the corrected data
+            always @* begin : rs_scrub_decoder
+                rs_scrub_res   = rs_decode(scrub_cw);
+                scrub_data     = rs_scrub_res[CC +: N];
+                scrub_sec      = rs_scrub_res[NS*SYM];
                 dpad_s         = {K*SYM{1'b0}};
-                dpad_s[N-1:0]  = decoded_data;
+                dpad_s[N-1:0]  = scrub_data;
                 scrub_enc_cw   = rs_encode(dpad_s);
             end
 
@@ -704,62 +723,57 @@ module ecc_memory
     assign ded   = SYNC_STATUS ? ded_r   : decoded_ded;
 
     //=================================================================================
-    // OPTIONAL SCRUB_ENABLE — single-clock idle-time read-modify-write scrubber.
+    // OPTIONAL SCRUB_ENABLE — idle-time read-modify-write scrubber on the write clock.
     //
-    // FSM phases (advances on each rclk when user is idle):
-    //   IDLE     : wait for user to be idle, then issue a scrub read at scrub_addr.
-    //   WAIT     : let the decoder settle on the captured read_cw.
-    //   WRITEBK  : if `decoded_sec`, write the corrected codeword back to mem[scrub_addr].
-    //              `o_scrub_correct` pulses high for this cycle so external trackers can
-    //              count corrections. Then advance scrub_addr.
-    //
-    // The scrubber muxes onto the EXISTING read / write ports — there's no extra port for
-    // the scrub flow. When SCRUB_ENABLE=0, the effective_* signals pass user signals straight
-    // through.
+    // The scrubber reads, checks and writes back through the write-side port, so it never
+    // crosses into the rclk domain and never uses the user read port: wclk and rclk may be
+    // independent. A user write always takes the port.
+    //   READ  : on a cycle without a user write, read mem[scrub_addr] into scrub_cw.
+    //   CHECK : decode scrub_cw. A clean or uncorrectable word: advance scrub_addr. A
+    //           correctable word: write the re-encoded codeword back (`o_scrub_correct`
+    //           pulses) and advance, unless the user writes in this cycle. Then the user write
+    //           takes the port and the scrubber reads the same address again, so a stale
+    //           correction never overwrites newer user data: the read and the write-back are
+    //           on consecutive edges, and neither shares an edge with a user write.
     //=================================================================================
     reg [A-1:0] scrub_addr_r;
-    reg [1:0]   scrub_state_r;
-    localparam logic [1:0] SCRUB_IDLE    = 2'd0;
-    localparam logic [1:0] SCRUB_WAIT    = 2'd1;
-    localparam logic [1:0] SCRUB_WRITEBK = 2'd2;
+    reg         scrub_check_r;              // 0 = READ, 1 = CHECK
 
-    wire user_idle = ~rena & ~wena & ~wrst;
+    wire user_wr         = ~wrst & wena;
+    wire scrub_writeback = SCRUB_ENABLE & ~wrst & scrub_check_r & scrub_sec & ~wena;
 
-    always @(posedge rclk) begin
-        if (rrst) begin
+    assign scrub_rd      = SCRUB_ENABLE & ~wrst & ~scrub_check_r & ~wena;
+
+    always @(posedge wclk) begin
+        if (wrst) begin
             scrub_addr_r  <= {A{1'b0}};
-            scrub_state_r <= SCRUB_IDLE;
+            scrub_check_r <= 1'b0;
         end else if (SCRUB_ENABLE) begin
-            case (scrub_state_r)
-                SCRUB_IDLE:    if (user_idle) scrub_state_r <= SCRUB_WAIT;
-                SCRUB_WAIT:    scrub_state_r <= SCRUB_WRITEBK;
-                SCRUB_WRITEBK: begin
-                    scrub_addr_r  <= scrub_addr_r + {{(A-1){1'b0}}, 1'b1};
-                    scrub_state_r <= SCRUB_IDLE;
-                end
-                default:       scrub_state_r <= SCRUB_IDLE;
-            endcase
+            if (!scrub_check_r) begin
+                if (!wena) scrub_check_r <= 1'b1;
+            end else begin
+                scrub_check_r <= 1'b0;
+                if (!(scrub_sec && wena))       // a pre-empted write-back reads the address again
+                    scrub_addr_r <= scrub_addr_r + {{(A-1){1'b0}}, 1'b1};
+            end
         end
     end
 
-    wire scrub_issue_read = SCRUB_ENABLE & (scrub_state_r == SCRUB_IDLE) & user_idle;
-    wire scrub_writeback  = SCRUB_ENABLE & (scrub_state_r == SCRUB_WRITEBK) & decoded_sec;
-
-    //--- Effective port multiplexers --------------------------------------------------
-    assign effective_rena = rena | scrub_issue_read;
-    assign effective_radr = scrub_issue_read ? scrub_addr_r : radr;
-    assign effective_wena = (!wrst && wena) | scrub_writeback;
-    assign effective_wadr = scrub_writeback ? scrub_addr_r : wadr;
+    //--- Write-side port multiplexers ---------------------------------------------------
+    assign effective_wena = user_wr | scrub_writeback;
+    assign effective_wadr = (scrub_rd | scrub_writeback) ? scrub_addr_r : wadr;
     assign effective_wdat = scrub_writeback ? scrub_enc_cw : enc_cw;
 
     //--- Telemetry --------------------------------------------------------------------
-    assign o_scrub_busy    = SCRUB_ENABLE & (scrub_state_r != SCRUB_IDLE);
-    assign o_scrub_addr    = scrub_addr_r;
+    assign o_scrub_busy    = SCRUB_ENABLE & scrub_check_r;
+    assign o_scrub_addr    = SCRUB_ENABLE ? scrub_addr_r : {A{1'b0}};
     assign o_scrub_correct = scrub_writeback;
 
     //=================================================================================
     // STORAGE — use hard Sky130 SRAMs for the default ASIC geometry.
     // Other parameterizations and simulation retain the inferred array.
+    // The write-side port (wclk) writes and, for the scrubber, reads; the read port (rclk)
+    // serves only the user. Scrub reads and writes never share a cycle.
     //=================================================================================
     generate
         if (SPLIT_STORAGE) begin : gen_split_storage
@@ -770,8 +784,8 @@ module ecc_memory
             always @(posedge rclk) begin
                 if (rrst)
                     read_cw <= {C{1'b0}};
-                else if (effective_rena)
-                    read_cw <= cw_join(mem_d[effective_radr], mem_c[effective_radr]);
+                else if (rena)
+                    read_cw <= cw_join(mem_d[radr], mem_c[radr]);
             end
 
             always @(posedge wclk) begin
@@ -779,29 +793,33 @@ module ecc_memory
                     mem_d[effective_wadr] <= cw_dpart(effective_wdat);
                     mem_c[effective_wadr] <= cw_cpart(effective_wdat);
                 end
+                if (scrub_rd)
+                    scrub_cw <= cw_join(mem_d[effective_wadr], mem_c[effective_wadr]);
             end
         end
 `ifdef SKY130_SRAM
         else if (CODE == 0 && N == 8 && D == 1024) begin : gen_sky130_sram
             wire [15:0] macro_wdat = effective_wdat;
             wire [15:0] macro_rdat;
+            wire [15:0] macro_sdat;
 
             always @* begin
-                read_cw = rrst ? {C{1'b0}} : macro_rdat[C-1:0];
+                read_cw  = rrst ? {C{1'b0}} : macro_rdat[C-1:0];
+                scrub_cw = macro_sdat[C-1:0];
             end
 
             for (genvar slice = 0; slice < 2; slice = slice + 1) begin : gen_slice
                 sky130_sram_1kbyte_1rw1r_8x1024_8 ram (
                     .clk0   (wclk),
-                    .csb0   (!effective_wena),
-                    .web0   (1'b0),
+                    .csb0   (!(effective_wena | scrub_rd)),
+                    .web0   (!effective_wena),
                     .wmask0 (1'b1),
                     .addr0  (effective_wadr),
                     .din0   (macro_wdat[slice*8 +: 8]),
-                    .dout0  (),
+                    .dout0  (macro_sdat[slice*8 +: 8]),
                     .clk1   (rclk),
-                    .csb1   (!effective_rena),
-                    .addr1  (effective_radr),
+                    .csb1   (!rena),
+                    .addr1  (radr),
                     .dout1  (macro_rdat[slice*8 +: 8])
                 );
             end
@@ -811,13 +829,15 @@ module ecc_memory
             always @(posedge rclk) begin
                 if (rrst)
                     read_cw <= {C{1'b0}};
-                else if (effective_rena)
-                    read_cw <= mem[effective_radr];
+                else if (rena)
+                    read_cw <= mem[radr];
             end
 
             always @(posedge wclk) begin
                 if (effective_wena)
                     mem[effective_wadr] <= effective_wdat;
+                if (scrub_rd)
+                    scrub_cw <= mem[effective_wadr];
             end
         end
     endgenerate
