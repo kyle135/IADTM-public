@@ -13,9 +13,9 @@ controllers with a burst limit of 128). It issues read bursts, write bursts, or 
 turn, and reports how many reads and writes the slave accepted.
 
 **Maturity:** **Behavioral, characterized.** The transaction generator and the
-performance counters are implemented and covered by a self-checking testbench. The burst
-control has known departures from the Avalon-MM protocol (see
-[Known Issues](#known-issues--todo)); use `cfg_burst_count` from 2 to 127.
+performance counters are implemented and covered by a self-checking testbench, which
+checks the Avalon-MM master rules every clock against a bursting memory slave with
+`waitrequest` back-pressure, read latency and gaps between read beats.
 
 ---
 
@@ -35,7 +35,7 @@ control has known departures from the Avalon-MM protocol (see
 |-----------|---------|-------------|
 | `dataWidth` | 512 | Data bus width in bits |
 | `addressWidth` | 32 | Address bus width in bits |
-| `maxBurstCount` | 128 | Maximum burst length (matches DDR controller limit); `avalon_mm_burstcount` is `$clog2(maxBurstCount)` bits wide |
+| `maxBurstCount` | 128 | Maximum burst length, a power of two (matches DDR controller limit); `avalon_mm_burstcount` is `$clog2(maxBurstCount) + 1` bits wide, so it carries 1 to `maxBurstCount` |
 | `epochLimit` | 10000 | Statistics epoch in `clock_10ns` cycles (10000 = 100 us at 100 MHz) |
 
 | Port group | Description |
@@ -72,20 +72,30 @@ with `cfg_enable = 1`. The encoding is defined in `inc/rtl_common.vh`.
 
 ## Burst Behavior
 
-`cfg_burst_count` is the number of beats in a burst and is driven on
-`avalon_mm_burstcount`. **Use 2 to 127.**
+`cfg_burst_count` is the number of beats in a burst. It is sampled when a burst starts
+and driven on `avalon_mm_burstcount` for the whole burst. 0 is taken as 1 and values above
+`maxBurstCount` as `maxBurstCount`, so `burstcount` is always 1 to `maxBurstCount`
+(1 to 128 by default).
 
 | Item | Write burst | Read burst |
 |------|-------------|------------|
-| Command | `avalon_mm_write` high, beats accepted when `waitrequest` is low | `avalon_mm_read` high until the first `readdatavalid` |
-| Beats / commands | `cfg_burst_count` beats | 2 commands per burst with a one-clock-latency slave, whatever `cfg_burst_count` is |
-| `avalon_mm_address` | `base_address + beat index` (byte step of 1 per beat) | 0 (`base_address + count * bytes per word`; the count restarts every burst) |
-| `avalon_mm_writedata` | Low 7 bits = beat index, repeated across the word | 0 |
+| Command | `avalon_mm_write` high until `cfg_burst_count` beats are accepted (a beat is accepted when `waitrequest` is low) | `avalon_mm_read` high until the one command is accepted, then low while the `cfg_burst_count` beats return on `readdatavalid` |
+| Next burst | After one idle clock | After the last beat has returned and one idle clock; one read burst is outstanding at a time |
+| `avalon_mm_address` | `base_address`, held for every beat | `base_address` |
+| `avalon_mm_burstcount` | Burst length, held for every beat | Burst length |
+| `avalon_mm_writedata` | Beat index (`$clog2(maxBurstCount) + 1` bits) repeated across the word | 0 |
 | `avalon_mm_byteenable` | All ones | All ones |
-| `avalon_mm_burstcount` | `cfg_burst_count` | `cfg_burst_count` |
 
-One idle clock separates consecutive bursts. The write signals are held while
-`waitrequest` is high.
+While `waitrequest` is high every output holds its value. Address and burstcount are
+held for every beat of a write burst, so the generator suits slaves that sample them on the
+first beat only and slaves that expect them constant (`constantBurstBehavior`). The address
+is the byte address of the burst's first word; the slave steps through the words that
+follow, so a write burst and the read burst after it cover the same words. `readdata` is
+not used.
+
+Without back-pressure a write burst takes `cfg_burst_count + 1` clocks and a read burst
+`cfg_burst_count + L + 1` clocks, where `L` is the slave's read latency (clocks from the
+accepted command to the first beat).
 
 `base_address` is 0 (to be made programmable later).
 
@@ -93,9 +103,9 @@ One idle clock separates consecutive bursts. The write signals are held while
 
 ## Performance Counters
 
-Each of reads and writes has a `performance_counter`. An **event** is a clock in which
-the command or beat was accepted: `avalon_mm_read && !avalon_mm_waitrequest` for reads,
-`avalon_mm_write && !avalon_mm_waitrequest` for writes.
+Each of reads and writes has a `performance_counter`. An **event** is one data word: a
+read beat returned (`avalon_mm_readdatavalid`) or a write beat accepted
+(`avalon_mm_write && !avalon_mm_waitrequest`).
 
 | Output | Meaning |
 |--------|---------|
@@ -135,9 +145,9 @@ at any time, and reports the last epoch's rate in `signal_average`.
 
 ## Verification
 
-`hvl/avalon_memory_mapped_traffic_generator_tb.sv`: self-checking, 149 generator
-checks and 140 counter checks plus cycle-by-cycle scoreboards; run with
-`make iverilog_all`.
+`hvl/avalon_memory_mapped_traffic_generator_tb.sv`: self-checking, 296 generator
+checks and 140 counter checks plus cycle-by-cycle scoreboards and a protocol monitor; run
+with `make iverilog_all` (passes under Icarus Verilog 11.0).
 
 **`performance_counter`** (`pc_env`, five clock/epoch configurations in parallel:
 100 MHz signal and timer with the default 10000-cycle epoch, 500 MHz signal clock,
@@ -153,43 +163,44 @@ checks and 140 counter checks plus cycle-by-cycle scoreboards; run with
 | P5 | One event per clock and one per four clocks give the expected average; a quiet epoch gives 0 |
 | P6 | Reset mid-run clears both outputs at once and restarts the epoch timer |
 
-**Traffic generator** (`epochLimit = 500`, 250 MHz Avalon clock):
+**Traffic generator** (`epochLimit = 500`, 250 MHz Avalon clock). The slave is a memory
+that takes burst writes, queues burst read commands and returns their beats in order after
+a set read latency, with random `waitrequest` and random gaps between read beats. A
+protocol monitor checks every clock: read and write never together; a command held off by
+`waitrequest` does not change; `burstcount` 1 to 128 and a word-aligned address whenever
+read or write is high; within a write burst, address and `burstcount` constant, data =
+beat index, and no read; one read command per burst, and no command until all its beats
+have returned; `debugaccess` low.
 
 | Test | Description |
 |------|-------------|
 | T1 | Reset: outputs idle and known, statistics 0 |
 | T2 | Each `cfg_transaction` value 0-7: 0 idle, 1 reads only, 2 writes only, 3 and 4 alternate write/read, 5-7 no traffic |
 | T2b | `cfg_transaction` changed while enabled: the running burst completes, then the new mode (read, write, idle) takes over |
-| T3 | Write burst shape for `cfg_burst_count` 2, 4, 8, 16: `burstcount`, `byteenable`, address and data of every beat |
-| T4 | Write burst shape with 50% and 80% `waitrequest`, signals held while `waitrequest` is high |
-| T5 | Read command shape: address, `burstcount`, `byteenable`, never together with a write |
-| T6 | Counts equal accepted commands every clock; averages equal events per epoch every clock; write-only epoch gives a 0 read average; idle freezes the counts and clears the averages |
-| T7 | Disable returns the generator to idle |
-| T8 | Reset mid-traffic clears the statistics and traffic resumes |
+| T3 | Write bursts for `cfg_burst_count` 1, 2, 3, 4, 8, 16, 127, 128, and 0, 129, 255 (taken as 1, 128, 128): `burstcount`, address and `byteenable` of every beat, beats per burst, one burst every `cfg_burst_count + 1` clocks |
+| T4 | Write bursts with 50%, 60% and 80% `waitrequest` |
+| T5 | Read bursts for `cfg_burst_count` 1, 2, 4, 8, 16, 127, 128, and 0, 200 (taken as 1, 128), read latency 1 to 7: one command per burst, `burstcount` beats returned, one burst every `cfg_burst_count + L + 1` clocks |
+| T6 | Read bursts with 20% to 80% `waitrequest` and up to 50% gaps between beats |
+| T9 | Write/read and memory-test traffic of 1, 4, 16 and 128 beats, with and without back-pressure: every read beat returns the data that the write burst before it stored |
+| T10 | `cfg_burst_count` changed every clock during write/read traffic: each burst keeps the length it started with |
+| Statistics | Counts equal accepted write beats and returned read beats every clock; averages equal events per epoch every clock; a write-only or read-only epoch gives a 0 average on the other counter; idle freezes the counts and clears the averages |
+| T7 | Disable returns the generator to idle; disabled and re-enabled during a read burst, the burst completes first |
+| T8 | Reset mid-traffic clears the statistics and traffic resumes, also during a read burst |
 
-Behavior outside the supported range is printed as `[INFO]` and not checked (see below).
-The bench was run against 13 single-line RTL mutants of `performance_counter` and 17 of the
-generator (encodings, burst fields, event qualifiers, counter wiring and clocks); every
-behavior-changing mutant is caught. The previous bench did not compile under Icarus.
+The bench was run against 13 single-line RTL mutants of `performance_counter` and 25 of the
+generator (burst length limits and latch, last-beat detection, read and write handshakes,
+address, data, `byteenable`, `debugaccess`, mode sequencing, event qualifiers); every
+behavior-changing mutant is caught. The one survivor changes `byteenable` while `read` is
+low, which no slave samples.
 
 ---
 
 ## Known Issues / TODO
 
-Tracked as `BUG-010` and `VER-006` in the issue index. Observed with the bench's slave
-(one `readdatavalid` clock after each accepted read command):
-
-- `cfg_burst_count = 1` makes a write burst of 128 beats (the 7-bit beat counter must wrap
-  before it equals `cfg_burst_count - 1`); `0` makes a single beat with `burstcount = 0`.
-  Values above 127 do not fit `avalon_mm_burstcount`.
-- `avalon_mm_read` stays high while read data returns (a new command every clock) and the
-  read burst ends at the first `readdatavalid`: 199 commands per 300 clocks for both
-  `cfg_burst_count = 4` and `8`. A slave with a longer read latency sees more commands.
-- With 50% `waitrequest` on a read, the read address changed while `waitrequest` was high
-  39 times in 400 clocks.
-- Write beats step the address by one byte, reads use the word size.
-- `TRANSACTION_MEMORY_TEST` has no read-back compare.
-- `base_address` is fixed at 0.
+- `TRANSACTION_MEMORY_TEST` has no read-back compare: `readdata` is not used.
+- `base_address` is fixed at 0, so every burst covers the same words.
+- One read burst is outstanding at a time; issuing the next command before the data
+  returns (pipelined reads) would hide the read latency.
 
 ---
 
@@ -197,5 +208,6 @@ Tracked as `BUG-010` and `VER-006` in the issue index. Observed with the bench's
 
 | Date | Commit | Author | Description |
 |------|--------|--------|-------------|
+| 2026-10-24 | _pending_ | Kyle D. Gilsdorf | Fix the burst control (BUG-010). `avalon_mm_burstcount` is `$clog2(maxBurstCount) + 1` bits wide (8 by default), so a 128-beat burst fits. `cfg_burst_count` is limited to 1..`maxBurstCount` (0 is taken as 1) and latched when a burst starts. A write burst used to run 128 beats for `cfg_burst_count = 1` and drove `burstcount = 0` for 0; now it ends after `burstcount` accepted beats. A read burst issues one command, holds it while `waitrequest` is high, and waits for `burstcount` `readdatavalid` beats; it used to keep `read` high (a new command every clock), end at the first beat, and change its address under `waitrequest`. Reads and writes both present the burst's first-word byte address on every beat; writes used to step it by one byte per beat. The read counter now counts returned beats rather than accepted commands, so both counters count data words. The `cfg_transaction` cast is gone, so the unit builds under Icarus Verilog 11.0 and the plain Yosys frontend. The bench's slave now models burst reads, `waitrequest`, read latency and beat gaps, and a protocol monitor checks every clock; added read back-pressure, a read-data check, burst-length limits and mid-burst `cfg_burst_count` changes (VER-006). 296 + 140 checks pass; the previous RTL fails 123 of them. `xilinx_synth` and `altera_synth` complete with no latches. |
 | 2026-10-13 | `37f72ad5` | Kyle D. Gilsdorf | Assign `avalon_mm_byteenable` and `avalon_mm_debugaccess` in every state of the control `always_comb`. `STATE_READ_BURST`, `STATE_WRITE_REQUEST` and `STATE_WRITE_BURST` left one or both unassigned, which infers latches that Quartus rejects. Each gets the value its latch held (the state is only reached from a state that drives it), so behaviour is unchanged. The unit completes `xilinx_synth` and `altera_synth`. |
 | 2026-10-09 | `64784105` | Kyle D. Gilsdorf | Implement `performance_counter` (FEAT-007): running event count and last-epoch rate with a toggle-synchronized epoch boundary, and add the `epochLimit` parameter. Define and document the `cfg_transaction` encoding (FEAT-008): values 0-4 supported, 5-7 reserved. Replace the testbench, which did not compile, with a self-checking bench (counter environments, every encoding, write burst shape and back-pressure, statistics scoreboards). Record the burst-control findings as `BUG-010`. |

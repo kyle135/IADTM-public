@@ -5,7 +5,6 @@ IADTM_IP_DIRECTORY      := $(abspath $(THIS_MAKEFILE_DIRECTORY)/../../..)
 IP_NAME    := avalon
 UNIT_NAME  := avalon_memory_mapped_traffic_generator
 TOP_NAME   := avalon_memory_mapped_traffic_generator
-# SV cast  `traffic_generator_transaction_type_t'(cfg_transaction)` requires slang.
 include $(abspath $(IADTM_IP_DIRECTORY)/inc/tools.mk)
 include $(abspath $(IADTM_IP_DIRECTORY)/units/$(IP_NAME)/$(UNIT_NAME)/inc/$(UNIT_NAME)_filelist.mk)
 TOPS              := $(TOP_NAME)

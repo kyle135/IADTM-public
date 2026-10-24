@@ -19,23 +19,36 @@
 //       a quiet epoch gives zero.
 //   P6: Reset mid-run clears both outputs at once and restarts the epoch timer.
 //
-// Part 2 - traffic generator with epochLimit = 500 at a 250 MHz Avalon clock:
+// Part 2 - traffic generator with epochLimit = 500 at a 250 MHz Avalon clock, against a
+//   memory slave that takes burst writes, queues burst read commands and returns their
+//   beats after a set latency with random gaps, with random waitrequest. A protocol
+//   monitor checks every clock: read and write never together; a command held off by
+//   waitrequest does not change; burstcount 1..128 and a word-aligned address whenever
+//   read or write is high; within a write burst, address and burstcount constant, data =
+//   beat index, and no read; one read command per burst, and no command until all its
+//   beats have returned.
 //   T1: Reset: outputs idle and known, statistics zero.
 //   T2: Every cfg_transaction value 0..7: 0 idle; 1 reads only; 2 writes only;
 //       3 and 4 alternate write, read, write, read ...; 5..7 reserved, no traffic.
 //   T2b: cfg_transaction changed while enabled: the running burst completes, then the
 //       new mode (read, write, idle) takes over.
-//   T3: Write burst shape for burst counts 2, 4, 8, 16: burstcount, byteenable, address
-//       and data of each beat; burst restarts at beat 0.
-//   T4: Write burst shape with 50% waitrequest, and signals held while waitrequest is high.
-//   T5: Read command shape (address, burstcount, byteenable, never together with a write).
-//   T6: Statistics: counts equal accepted commands every clock; averages equal events per
-//       epoch; a write-only epoch gives a zero read average; idle freezes the counts and
-//       clears the averages.
-//   T7: Disable returns the generator to idle.
-//   T8: Reset mid-traffic clears the statistics and traffic resumes.
-//   Observed behavior outside the supported configurations (cfg_burst_count 0 and 1) is
-//   printed as [INFO] and not checked.
+//   T3: Write bursts for cfg_burst_count 1, 2, 3, 4, 8, 16, 127, 128, and 0 (taken as 1),
+//       129 and 255 (taken as 128): burstcount, address, byteenable of every beat, beats
+//       per burst, one burst every cfg_burst_count + 1 clocks.
+//   T4: Write bursts with 50%, 60% and 80% waitrequest.
+//   T5: Read bursts for cfg_burst_count 1, 2, 4, 8, 16, 127, 128, 0 and 200, read latency
+//       1 to 7: one command per burst, burstcount beats returned, one burst every
+//       cfg_burst_count + latency + 1 clocks.
+//   T6: Read bursts with 20% to 80% waitrequest and up to 50% gaps between beats.
+//   T9: Write/read and memory-test traffic: every read beat returns the data that the
+//       write burst before it stored (1, 4, 16 and 128 beats, with back-pressure and gaps).
+//   T10: cfg_burst_count changed during bursts: each burst keeps the length it started with.
+//   Statistics: counts equal accepted write beats and returned read beats every clock;
+//       averages equal events per epoch; a write-only or read-only epoch gives a zero
+//       average on the other counter; idle freezes the counts and clears the averages.
+//   T7: Disable returns the generator to idle; disabled and re-enabled during a read
+//       burst, the burst completes first.
+//   T8: Reset mid-traffic clears the statistics and traffic resumes, also during a read burst.
 //---------------------------------------------------------------------------------------
 `default_nettype none
 `timescale 1ns/1ps
@@ -272,11 +285,14 @@ module avalon_memory_mapped_traffic_generator_tb;
     localparam integer DW        = 512;
     localparam integer AW        = 32;
     localparam integer MAX_BURST = 128;
-    localparam integer BCW       = $clog2(MAX_BURST);
+    localparam integer BCW       = $clog2(MAX_BURST) + 1;   // burstcount width: 1..MAX_BURST
+    localparam integer WORD_B    = DW / 8;                  // bytes per word
+    localparam integer MEM_WORDS = 256;                     // slave memory, in words
     localparam integer EPOCH     = 500;           // epochLimit override (timer clocks)
     localparam real    AV_NS     = 4.0;           // Avalon clock period
     localparam real    TM_NS     = 10.0;          // timer clock period
     localparam real    EPOCH_AV  = EPOCH * TM_NS / AV_NS;   // Avalon clocks per epoch
+    localparam [DW-1:0] SENTINEL = {(DW / 32) {32'hDEAD_BEEF}};   // slave memory before a write
 
     localparam [2:0] TXN_IDLE       = 3'd0;
     localparam [2:0] TXN_READ       = 3'd1;
@@ -355,91 +371,239 @@ module avalon_memory_mapped_traffic_generator_tb;
         end
     endtask
 
-    //-----------------------------------------------------------------------------------
-    // Avalon slave: waitrequest pattern, one readdatavalid per accepted read command
-    //-----------------------------------------------------------------------------------
-    integer wait_pct = 0;
+    // Data of write beat k: the beat index repeated across the word
+    function automatic [DW-1:0] beat_pattern(input integer k);
+        reg [BCW-1:0] b;
+        begin
+            b            = k;
+            beat_pattern = {(DW / BCW) {b}};
+        end
+    endfunction
 
-    always @(posedge avalon_clk) begin : SLAVE
-        avalon_mm_waitrequest   <= ($urandom_range(0, 99) < wait_pct);
-        avalon_mm_readdatavalid <= avalon_mm_read & ~avalon_mm_waitrequest;
-        if (avalon_mm_read & ~avalon_mm_waitrequest)
-            avalon_mm_readdata  <= {16{$urandom}};
+    // Burst length the generator uses for a cfg_burst_count value
+    function automatic integer eff_len(input integer bc);
+        eff_len = (bc == 0) ? 1 : ((bc > MAX_BURST) ? MAX_BURST : bc);
+    endfunction
+
+    //-----------------------------------------------------------------------------------
+    // Avalon slave: a memory with burst writes and burst reads.
+    //   wait_pct  percentage of clocks with waitrequest high
+    //   rd_lat    clocks from an accepted read command to its first beat (>= 1)
+    //   gap_pct   percentage of clocks without a beat while read data is returning
+    // The slave queues read commands and returns burstcount beats for each, in order.
+    //-----------------------------------------------------------------------------------
+    integer      wait_pct = 0;
+    integer      rd_lat   = 1;
+    integer      gap_pct  = 0;
+    reg [DW-1:0] mem [0:MEM_WORDS-1];
+    integer      s_cyc     = 0;
+    integer      s_wr_left = 0, s_wr_word = 0;        // write burst being stored
+    integer      s_rd_left = 0, s_rd_word = 0;        // read burst being returned
+    reg [AW-1:0] rq_addr [0:15];                      // accepted read commands
+    integer      rq_len  [0:15];
+    integer      rq_cyc  [0:15];
+    integer      rq_wp = 0, rq_rp = 0;
+
+    task automatic mem_fill();
+        integer k;
+        for (k = 0; k < MEM_WORDS; k = k + 1) mem[k] = SENTINEL;
+    endtask
+
+    always @(posedge avalon_clk or posedge avalon_rst) begin : SLAVE
+        if (avalon_rst) begin
+            s_wr_left = 0;
+            s_rd_left = 0;
+            rq_wp     = 0;
+            rq_rp     = 0;
+            avalon_mm_readdatavalid <= 1'b0;
+            avalon_mm_waitrequest   <= 1'b0;
+        end else begin
+            s_cyc = s_cyc + 1;
+            if (avalon_mm_write === 1'b1 && !avalon_mm_waitrequest) begin
+                if (s_wr_left <= 0) begin
+                    s_wr_left = avalon_mm_burstcount;
+                    s_wr_word = avalon_mm_address / WORD_B;
+                end
+                mem[s_wr_word % MEM_WORDS] = avalon_mm_writedata;
+                s_wr_word = s_wr_word + 1;
+                s_wr_left = s_wr_left - 1;
+            end
+            if (avalon_mm_read === 1'b1 && !avalon_mm_waitrequest) begin
+                rq_addr[rq_wp % 16] = avalon_mm_address;
+                rq_len [rq_wp % 16] = avalon_mm_burstcount;
+                rq_cyc [rq_wp % 16] = s_cyc;
+                rq_wp = rq_wp + 1;
+            end
+            if (s_rd_left == 0 && rq_rp != rq_wp && s_cyc - rq_cyc[rq_rp % 16] >= rd_lat - 1) begin
+                s_rd_left = rq_len[rq_rp % 16];
+                s_rd_word = rq_addr[rq_rp % 16] / WORD_B;
+                rq_rp     = rq_rp + 1;
+            end
+            if (s_rd_left > 0 && $urandom_range(0, 99) >= gap_pct) begin
+                avalon_mm_readdatavalid <= 1'b1;
+                avalon_mm_readdata      <= mem[s_rd_word % MEM_WORDS];
+                s_rd_word = s_rd_word + 1;
+                s_rd_left = s_rd_left - 1;
+            end else begin
+                avalon_mm_readdatavalid <= 1'b0;
+            end
+            avalon_mm_waitrequest <= ($urandom_range(0, 99) < wait_pct);
+        end
     end
 
     //-----------------------------------------------------------------------------------
-    // Monitors and statistics scoreboard
+    // Protocol monitor: Avalon-MM master rules and the generator's burst structure.
+    // Burst and beat counts for the tests are kept here too, so they are updated in
+    // the same process as the burst tracking.
     //-----------------------------------------------------------------------------------
-    integer     rd_ev = 0;               // accepted read commands
-    integer     wr_ev = 0;               // accepted write beats
-    integer     viol_rw = 0;             // read and write together
-    integer     viol_hold = 0;           // write signals changed while waitrequest was high
-    integer     bad_rdcnt = 0, bad_wrcnt = 0, bad_rdavg = 0, bad_wravg = 0;
-    integer     rd_ticks = 0, wr_ticks = 0;
-    reg  [31:0] rd_ep = 32'd0, wr_ep = 32'd0, exp_rdavg = 32'd0, exp_wravg = 32'd0;
-    reg  [31:0] rd_total = 32'd0, wr_total = 32'd0;
-    reg                  p_write = 1'b0, p_wait = 1'b0;
-    reg                  p_read  = 1'b0;
-    reg  [AW-1:0]        p_raddr = '0;
-    integer              viol_rhold = 0;      // read signals changed while waitrequest was high (info only)
-    reg  [AW-1:0]        p_addr  = '0;
-    reg  [DW-1:0]        p_data  = '0;
-    reg  [BCW-1:0]       p_bc    = '0;
-    reg  [(DW/8)-1:0]    p_be    = '0;
-    bit                  hold_en = 1'b0;
+    integer      viol_rw     = 0;     // read and write together
+    integer      viol_hold   = 0;     // command changed while waitrequest was high
+    integer      viol_bc     = 0;     // burstcount outside 1..MAX_BURST with read or write high
+    integer      viol_align  = 0;     // address not word aligned
+    integer      viol_wburst = 0;     // address or burstcount changed within a write burst, or a read during one
+    integer      viol_wdata  = 0;     // write beat data is not the beat index
+    integer      viol_rburst = 0;     // read or write while read beats were outstanding
+    integer      viol_rdv    = 0;     // readdatavalid with no beat outstanding
+    integer      viol_rdata  = 0;     // read beat differs from what the write burst stored
+    integer      viol_debug  = 0;     // debugaccess high
+    integer      m_wr_left = 0, m_wr_bc = 0, m_wr_beat = 0;
+    reg [AW-1:0] m_wr_addr = '0;
+    integer      m_rd_out  = 0, m_rd_beat = 0;
+    integer      cnt_wr_bursts = 0, cnt_wr_beats = 0, cnt_rd_cmds = 0, cnt_rd_beats = 0;
+    integer      rd_checked  = 0;     // read beats compared with the write pattern
+    bit          rd_check_en = 1'b0;
+    bit          shape_en    = 1'b0;  // check each beat and command against exp_bc
+    integer      exp_bc      = 0;
+    integer      shape_bad   = 0;
+    reg                  p_cmd = 1'b0, p_read = 1'b0, p_write = 1'b0, p_wait = 1'b0;
+    reg  [AW-1:0]        p_addr = '0;
+    reg  [DW-1:0]        p_data = '0;
+    reg  [BCW-1:0]       p_bc   = '0;
+    reg  [(DW/8)-1:0]    p_be   = '0;
 
-    always @(posedge avalon_clk or posedge avalon_rst) begin : STATS_SB
+    function automatic integer viol_total();
+        viol_total = viol_rw + viol_hold + viol_bc + viol_align + viol_wburst + viol_wdata +
+                     viol_rburst + viol_rdv + viol_rdata + viol_debug;
+    endfunction
+
+    always @(posedge avalon_clk or posedge avalon_rst) begin : PROTOCOL
         if (avalon_rst) begin
-            rd_total = 32'd0; wr_total = 32'd0;
-            rd_ep = 32'd0; wr_ep = 32'd0; exp_rdavg = 32'd0; exp_wravg = 32'd0;
-            p_write = 1'b0; p_wait = 1'b0;
+            m_wr_left = 0;
+            m_rd_out  = 0;
+            m_rd_beat = 0;
+            p_cmd     = 1'b0;
         end else begin
-            // Compare first: the DUT outputs reflect events up to the previous clock
-            if (avalon_sts_reads_count    !== rd_total)   bad_rdcnt = bad_rdcnt + 1;
-            if (avalon_sts_writes_count   !== wr_total)   bad_wrcnt = bad_wrcnt + 1;
-            if (avalon_sts_reads_average  !== exp_rdavg)  bad_rdavg = bad_rdavg + 1;
-            if (avalon_sts_writes_average !== exp_wravg)  bad_wravg = bad_wravg + 1;
             if (avalon_mm_read === 1'b1 && avalon_mm_write === 1'b1) viol_rw = viol_rw + 1;
-            // Write signals must hold while waitrequest is high
-            if (hold_en && p_write && p_wait) begin
-                if (avalon_mm_write !== 1'b1 || avalon_mm_address !== p_addr || avalon_mm_writedata !== p_data ||
-                    avalon_mm_burstcount !== p_bc || avalon_mm_byteenable !== p_be)
+            if (avalon_mm_debugaccess !== 1'b0)                      viol_debug = viol_debug + 1;
+            // A command held off by waitrequest must not change
+            if (p_cmd && p_wait) begin
+                if (avalon_mm_read !== p_read || avalon_mm_write !== p_write || avalon_mm_address !== p_addr ||
+                    avalon_mm_burstcount !== p_bc || avalon_mm_byteenable !== p_be ||
+                    (p_write && avalon_mm_writedata !== p_data))
                     viol_hold = viol_hold + 1;
             end
-            // Read signals while waitrequest is high (observed only, see the README)
-            if (p_read && p_wait) begin
-                if (avalon_mm_read !== 1'b1 || avalon_mm_address !== p_raddr) viol_rhold = viol_rhold + 1;
+            if (avalon_mm_read === 1'b1 || avalon_mm_write === 1'b1) begin
+                if (avalon_mm_burstcount < 1 || avalon_mm_burstcount > MAX_BURST) viol_bc = viol_bc + 1;
+                if (avalon_mm_address % WORD_B != 0)                               viol_align = viol_align + 1;
+                if (m_rd_out > 0)                                                  viol_rburst = viol_rburst + 1;
             end
+            if (avalon_mm_read === 1'b1 && m_wr_left > 0) viol_wburst = viol_wburst + 1;
+            // Write beats: address and burstcount constant within the burst, data = beat index
+            if (avalon_mm_write === 1'b1 && !avalon_mm_waitrequest) begin
+                if (m_wr_left <= 0) begin
+                    m_wr_left     = (avalon_mm_burstcount > 0) ? avalon_mm_burstcount : 1;
+                    m_wr_bc       = avalon_mm_burstcount;
+                    m_wr_addr     = avalon_mm_address;
+                    m_wr_beat     = 0;
+                    cnt_wr_bursts = cnt_wr_bursts + 1;
+                end else if (avalon_mm_address !== m_wr_addr || avalon_mm_burstcount !== m_wr_bc) begin
+                    viol_wburst = viol_wburst + 1;
+                end
+                if (avalon_mm_writedata !== beat_pattern(m_wr_beat)) viol_wdata = viol_wdata + 1;
+                if (shape_en && (avalon_mm_burstcount !== exp_bc || avalon_mm_address !== '0 ||
+                                 avalon_mm_byteenable !== {(DW/8){1'b1}}))
+                    shape_bad = shape_bad + 1;
+                m_wr_beat    = m_wr_beat + 1;
+                m_wr_left    = m_wr_left - 1;
+                cnt_wr_beats = cnt_wr_beats + 1;
+            end
+            // Read beats belong to the command before; one command per burst
+            if (avalon_mm_readdatavalid === 1'b1) begin
+                if (m_rd_out == 0) begin
+                    viol_rdv = viol_rdv + 1;
+                end else begin
+                    if (rd_check_en) begin
+                        if (avalon_mm_readdata !== beat_pattern(m_rd_beat)) viol_rdata = viol_rdata + 1;
+                        rd_checked = rd_checked + 1;
+                    end
+                    m_rd_beat    = m_rd_beat + 1;
+                    m_rd_out     = m_rd_out - 1;
+                    cnt_rd_beats = cnt_rd_beats + 1;
+                end
+            end
+            if (avalon_mm_read === 1'b1 && !avalon_mm_waitrequest) begin
+                if (shape_en && (avalon_mm_burstcount !== exp_bc || avalon_mm_address !== '0 ||
+                                 avalon_mm_byteenable !== {(DW/8){1'b1}} || avalon_mm_write !== 1'b0))
+                    shape_bad = shape_bad + 1;
+                m_rd_out    = m_rd_out + avalon_mm_burstcount;
+                m_rd_beat   = 0;
+                cnt_rd_cmds = cnt_rd_cmds + 1;
+            end
+            p_cmd   = (avalon_mm_read === 1'b1 || avalon_mm_write === 1'b1);
             p_read  = avalon_mm_read;
-            p_raddr = avalon_mm_address;
             p_write = avalon_mm_write;
             p_wait  = avalon_mm_waitrequest;
             p_addr  = avalon_mm_address;
             p_data  = avalon_mm_writedata;
             p_bc    = avalon_mm_burstcount;
             p_be    = avalon_mm_byteenable;
-            // Events as the DUT defines them: command or beat accepted
-            if (avalon_mm_read === 1'b1 && !avalon_mm_waitrequest) begin
+        end
+    end
+
+    //-----------------------------------------------------------------------------------
+    // Statistics scoreboard: a read event is a returned beat, a write event an accepted beat
+    //-----------------------------------------------------------------------------------
+    integer     rd_ev = 0;               // returned read beats
+    integer     wr_ev = 0;               // accepted write beats
+    integer     bad_rdcnt = 0, bad_wrcnt = 0, bad_rdavg = 0, bad_wravg = 0;
+    integer     rd_ticks = 0, wr_ticks = 0;
+    reg  [31:0] rd_ep = 32'd0, wr_ep = 32'd0, exp_rdavg = 32'd0, exp_wravg = 32'd0;
+    reg  [31:0] rd_total = 32'd0, wr_total = 32'd0;
+    bit         rd_hit, wr_hit;
+
+    always @(posedge avalon_clk or posedge avalon_rst) begin : STATS_SB
+        if (avalon_rst) begin
+            rd_total = 32'd0; wr_total = 32'd0;
+            rd_ep = 32'd0; wr_ep = 32'd0; exp_rdavg = 32'd0; exp_wravg = 32'd0;
+        end else begin
+            // Compare first: the DUT outputs reflect events up to the previous clock
+            if (avalon_sts_reads_count    !== rd_total)   bad_rdcnt = bad_rdcnt + 1;
+            if (avalon_sts_writes_count   !== wr_total)   bad_wrcnt = bad_wrcnt + 1;
+            if (avalon_sts_reads_average  !== exp_rdavg)  bad_rdavg = bad_rdavg + 1;
+            if (avalon_sts_writes_average !== exp_wravg)  bad_wravg = bad_wravg + 1;
+            rd_hit = (avalon_mm_readdatavalid === 1'b1);
+            wr_hit = (avalon_mm_write === 1'b1 && !avalon_mm_waitrequest);
+            if (rd_hit) begin
                 rd_ev    = rd_ev + 1;
                 rd_total = rd_total + 32'd1;
             end
-            if (avalon_mm_write === 1'b1 && !avalon_mm_waitrequest) begin
+            if (wr_hit) begin
                 wr_ev    = wr_ev + 1;
                 wr_total = wr_total + 32'd1;
             end
             // Epoch averages, boundaries taken from the counters
             if (u_dut.performance_counter_reads.w_epoch_tick === 1'b1) begin
-                exp_rdavg = rd_ep + ((avalon_mm_read  === 1'b1 && !avalon_mm_waitrequest) ? 32'd1 : 32'd0);
+                exp_rdavg = rd_ep + (rd_hit ? 32'd1 : 32'd0);
                 rd_ep     = 32'd0;
                 rd_ticks  = rd_ticks + 1;
-            end else if (avalon_mm_read === 1'b1 && !avalon_mm_waitrequest) begin
+            end else if (rd_hit) begin
                 rd_ep = rd_ep + 32'd1;
             end
             if (u_dut.performance_counter_writes.w_epoch_tick === 1'b1) begin
-                exp_wravg = wr_ep + ((avalon_mm_write === 1'b1 && !avalon_mm_waitrequest) ? 32'd1 : 32'd0);
+                exp_wravg = wr_ep + (wr_hit ? 32'd1 : 32'd0);
                 wr_ep     = 32'd0;
                 wr_ticks  = wr_ticks + 1;
-            end else if (avalon_mm_write === 1'b1 && !avalon_mm_waitrequest) begin
+            end else if (wr_hit) begin
                 wr_ep = wr_ep + 32'd1;
             end
         end
@@ -461,35 +625,6 @@ module avalon_memory_mapped_traffic_generator_tb;
         rec_prev = cur;
     end
 
-    // Accepted write beats and read commands
-    reg  [AW-1:0]   wb_addr [0:255];
-    reg  [6:0]      wb_data [0:255];
-    reg  [BCW-1:0]  wb_bc   [0:255];
-    integer         wb_n    = 0;
-    integer         wb_bad_be = 0;
-    bit             wb_en   = 1'b0;
-    integer         rb_n    = 0;
-    integer         rb_bad  = 0;
-    bit             rb_en   = 1'b0;
-
-    always @(posedge avalon_clk) begin : BEATS
-        if (wb_en && avalon_mm_write === 1'b1 && !avalon_mm_waitrequest) begin
-            if (wb_n < 256) begin
-                wb_addr[wb_n] = avalon_mm_address;
-                wb_data[wb_n] = avalon_mm_writedata[6:0];
-                wb_bc[wb_n]   = avalon_mm_burstcount;
-            end
-            if (avalon_mm_byteenable !== {(DW/8){1'b1}}) wb_bad_be = wb_bad_be + 1;
-            wb_n = wb_n + 1;
-        end
-        if (rb_en && avalon_mm_read === 1'b1 && !avalon_mm_waitrequest) begin
-            if (avalon_mm_address !== '0 || avalon_mm_burstcount !== BCW'(cfg_burst_count) ||
-                avalon_mm_byteenable !== {(DW/8){1'b1}} || avalon_mm_write !== 1'b0)
-                rb_bad = rb_bad + 1;
-            rb_n = rb_n + 1;
-        end
-    end
-
     //-----------------------------------------------------------------------------------
     // Stimulus helpers (configuration changes on a clock edge through NBAs)
     //-----------------------------------------------------------------------------------
@@ -502,6 +637,7 @@ module avalon_memory_mapped_traffic_generator_tb;
         end
     endtask
 
+    // Disable and wait until no command is presented and no read beat is outstanding
     task automatic gen_stop();
         integer q, g;
         begin
@@ -509,10 +645,10 @@ module avalon_memory_mapped_traffic_generator_tb;
             cfg_enable <= 1'b0;
             q = 0;
             g = 0;
-            while (q < 8 && g < 3000) begin
+            while (q < 8 && g < 5000) begin
                 @(posedge avalon_clk);
-                if (avalon_mm_read === 1'b1 || avalon_mm_write === 1'b1) q = 0;
-                else                                                      q = q + 1;
+                if (avalon_mm_read === 1'b1 || avalon_mm_write === 1'b1 || m_rd_out != 0) q = 0;
+                else                                                                      q = q + 1;
                 g = g + 1;
             end
             check("generator idle after disable", q >= 8);
@@ -550,6 +686,23 @@ module avalon_memory_mapped_traffic_generator_tb;
             repeat (3) @(posedge avalon_clk);
         end
     endtask
+
+    // Wait for the next read-statistics epoch boundary, plus two clocks
+    task automatic after_rd_tick();
+        integer t0, g;
+        begin
+            t0 = rd_ticks;
+            g  = 0;
+            while (rd_ticks == t0 && g < 4000) begin @(posedge avalon_clk); g = g + 1; end
+            check("epoch boundary arrives", rd_ticks != t0);
+            repeat (3) @(posedge avalon_clk);
+        end
+    endtask
+
+    // Clocks for a few bursts of `period` clocks when `stall` percent of clocks are lost
+    function automatic integer window(input integer bursts, input integer period, input integer stall);
+        window = (bursts * period * 100) / (100 - stall) + 40;
+    endfunction
 
     task automatic encoding_test(input [2:0] v);
         integer d_rd, d_wr, rd0, wr0, i;
@@ -596,39 +749,103 @@ module avalon_memory_mapped_traffic_generator_tb;
         end
     endtask
 
+    // Write bursts with cfg_burst_count = bc and pct % waitrequest
     task automatic write_shape_test(input [7:0] bc, input integer pct);
-        integer k, bad_addr, bad_data, bad_bc;
+        integer len, win, per, b0, n0, v0, bursts, beats;
         begin
+            len = eff_len(bc);
+            per = len + 1;                          // beats plus the idle clock
             cur_tag = $sformatf("T%0d write burst bc=%0d wait=%0d%%", (pct == 0) ? 3 : 4, bc, pct);
             wait_pct = pct;
-            wb_n = 0; wb_bad_be = 0; wb_en = 1'b1;
+            exp_bc   = len;
+            win      = (pct == 0) ? 4 * per + 8 : window(5, per, pct);
+            v0 = viol_total(); b0 = cnt_wr_bursts; n0 = cnt_wr_beats;
+            shape_bad = 0; shape_en = 1'b1;
             gen_start(TXN_WRITE, bc);
-            repeat (bc * 12 * ((pct == 0) ? 1 : 3)) @(posedge avalon_clk);
-            wb_en = 1'b0;
-            bad_addr = 0; bad_data = 0; bad_bc = 0;
-            for (k = 0; k < wb_n && k < 256; k = k + 1) begin
-                if (wb_addr[k] !== (k % bc)) bad_addr = bad_addr + 1;
-                if (wb_data[k] !== (k % bc)) bad_data = bad_data + 1;
-                if (wb_bc[k]   !== bc)       bad_bc   = bad_bc + 1;
-            end
-            check("several bursts issued", wb_n >= 2 * bc);
-            check("beat addresses restart at 0 in every burst", bad_addr == 0);
-            check("beat data carries the beat index", bad_data == 0);
-            check("burstcount equals cfg_burst_count", bad_bc == 0);
-            check("byteenable all ones", wb_bad_be == 0);
+            repeat (win) @(posedge avalon_clk);
+            shape_en = 1'b0;
+            bursts = cnt_wr_bursts - b0;
+            beats  = cnt_wr_beats  - n0;
+            check("several bursts issued", bursts >= 3);
+            check($sformatf("burstcount = %0d, address 0, byteenable all ones on every beat", len), shape_bad == 0);
+            check("burstcount beats per burst, address and burstcount constant, data = beat index",
+                  viol_total() == v0 && beats >= (bursts - 1) * len && beats <= bursts * len);
+            if (pct == 0)
+                check($sformatf("one burst every %0d clocks", per), bursts >= win / per - 1 && bursts <= win / per + 1);
             gen_stop();
             wait_pct = 0;
+        end
+    endtask
+
+    // Read bursts with cfg_burst_count = bc, read latency lat, pct % waitrequest, gap % beat gaps
+    task automatic read_shape_test(input [7:0] bc, input integer lat, input integer pct, input integer gap);
+        integer len, win, per, c0, n0, v0, cmds_win, cmds, beats;
+        begin
+            len = eff_len(bc);
+            per = len + lat + 1;                    // command, latency, beats, idle clock
+            cur_tag = $sformatf("T%0d read burst bc=%0d latency=%0d wait=%0d%% gap=%0d%%",
+                                (pct == 0 && gap == 0) ? 5 : 6, bc, lat, pct, gap);
+            wait_pct = pct;
+            rd_lat   = lat;
+            gap_pct  = gap;
+            exp_bc   = len;
+            win      = (pct == 0 && gap == 0) ? 4 * per + 8 : window(5, per, (pct > gap) ? pct : gap);
+            v0 = viol_total(); c0 = cnt_rd_cmds; n0 = cnt_rd_beats;
+            shape_bad = 0; shape_en = 1'b1;
+            gen_start(TXN_READ, bc);
+            repeat (win) @(posedge avalon_clk);
+            cmds_win = cnt_rd_cmds - c0;
+            gen_stop();
+            shape_en = 1'b0;
+            cmds  = cnt_rd_cmds  - c0;
+            beats = cnt_rd_beats - n0;
+            check("several bursts issued", cmds_win >= 3);
+            check($sformatf("one command per burst: burstcount = %0d, address 0, byteenable all ones", len), shape_bad == 0);
+            check("every command returned burstcount beats before the next command",
+                  viol_total() == v0 && beats == cmds * len);
+            if (pct == 0 && gap == 0)
+                check($sformatf("one burst every %0d clocks", per), cmds_win >= win / per - 1 && cmds_win <= win / per + 1);
+            wait_pct = 0;
+            rd_lat   = 1;
+            gap_pct  = 0;
+        end
+    endtask
+
+    // Write/read traffic: every read beat must return what the write burst before it stored
+    task automatic read_data_test(input [2:0] v, input [7:0] bc, input integer lat, input integer pct, input integer gap);
+        integer len, win, n0, r0, v0;
+        begin
+            len = eff_len(bc);
+            cur_tag = $sformatf("T9 read data mode=%0d bc=%0d latency=%0d wait=%0d%% gap=%0d%%", v, bc, lat, pct, gap);
+            mem_fill();
+            wait_pct = pct;
+            rd_lat   = lat;
+            gap_pct  = gap;
+            win      = window(5, 2 * len + lat + 3, (pct > gap) ? pct : gap);
+            v0 = viol_total(); r0 = viol_rdata; n0 = rd_checked;
+            rd_check_en = 1'b1;
+            gen_start(v, bc);
+            repeat (win) @(posedge avalon_clk);
+            gen_stop();
+            rd_check_en = 1'b0;
+            check("read beats compared", rd_checked - n0 >= 3 * len);
+            check("every read beat returns the data its write burst stored", viol_rdata == r0);
+            check("protocol", viol_total() == v0);
+            wait_pct = 0;
+            rd_lat   = 1;
+            gap_pct  = 0;
         end
     endtask
 
     //-----------------------------------------------------------------------------------
     // Stimulus
     //-----------------------------------------------------------------------------------
-    integer sv_rdc, sv_wrc, i, n_cmd, n_beats;
+    integer sv_rdc, sv_wrc, i, v0, c0, n0;
     integer rd_first, wr_first;
 
     initial begin : STIMULUS
         $timeformat(-9, 3, " ns", 12);
+        mem_fill();
 
         //-- T1: reset ------------------------------------------------------------------
         cur_tag = "T1 reset";
@@ -672,37 +889,65 @@ module avalon_memory_mapped_traffic_generator_tb;
         check("no writes after switching back to read", wr_ev == wr_first);
         gen_stop();
 
-        //-- T3 / T4: write burst shape --------------------------------------------------
-        hold_en = 1'b0;
-        write_shape_test(8'd2, 0);
-        write_shape_test(8'd4, 0);
-        write_shape_test(8'd8, 0);
-        write_shape_test(8'd16, 0);
-        hold_en = 1'b1;
-        viol_hold = 0;
-        write_shape_test(8'd4, 50);
-        write_shape_test(8'd8, 50);
-        write_shape_test(8'd3, 80);
-        cur_tag = "T4 hold";
-        check("write signals held while waitrequest is high", viol_hold == 0);
-        hold_en = 1'b0;
+        //-- T3 / T4: write burst shape, cfg_burst_count limits, back-pressure ------------
+        write_shape_test(8'd1,   0);
+        write_shape_test(8'd2,   0);
+        write_shape_test(8'd3,   0);
+        write_shape_test(8'd4,   0);
+        write_shape_test(8'd8,   0);
+        write_shape_test(8'd16,  0);
+        write_shape_test(8'd127, 0);
+        write_shape_test(8'd128, 0);
+        write_shape_test(8'd0,   0);                // taken as 1
+        write_shape_test(8'd129, 0);                // taken as 128
+        write_shape_test(8'd255, 0);                // taken as 128
+        write_shape_test(8'd4,   50);
+        write_shape_test(8'd8,   50);
+        write_shape_test(8'd3,   80);
+        write_shape_test(8'd1,   60);
+        write_shape_test(8'd128, 50);
 
-        //-- T5: read command shape ----------------------------------------------------
-        cur_tag = "T5 read command";
-        rb_n = 0; rb_bad = 0; rb_en = 1'b1;
-        gen_start(TXN_READ, 8'd4);
-        repeat (300) @(posedge avalon_clk);
-        rb_en = 1'b0;
-        check("read commands issued", rb_n >= 4);
-        check("read address 0, burstcount, byteenable, no write", rb_bad == 0);
+        //-- T5 / T6: read burst shape, latency, back-pressure, beat gaps ---------------
+        read_shape_test(8'd1,   1, 0, 0);
+        read_shape_test(8'd2,   1, 0, 0);
+        read_shape_test(8'd4,   1, 0, 0);
+        read_shape_test(8'd8,   3, 0, 0);
+        read_shape_test(8'd16,  7, 0, 0);
+        read_shape_test(8'd127, 2, 0, 0);
+        read_shape_test(8'd128, 1, 0, 0);
+        read_shape_test(8'd0,   1, 0, 0);           // taken as 1
+        read_shape_test(8'd200, 1, 0, 0);           // taken as 128
+        read_shape_test(8'd4,   1, 50, 0);
+        read_shape_test(8'd8,   4, 50, 30);
+        read_shape_test(8'd3,   2, 80, 50);
+        read_shape_test(8'd1,   3, 60, 0);
+        read_shape_test(8'd128, 5, 30, 30);
+        read_shape_test(8'd255, 2, 20, 20);         // taken as 128
+
+        //-- T9: read data after write --------------------------------------------------
+        read_data_test(TXN_WRITE_READ, 8'd4,   1, 0,  0);
+        read_data_test(TXN_WRITE_READ, 8'd16,  3, 40, 30);
+        read_data_test(TXN_MEMORY,     8'd128, 5, 30, 30);
+        read_data_test(TXN_MEMORY,     8'd1,   2, 50, 0);
+
+        //-- T10: cfg_burst_count changed during a burst ---------------------------------
+        cur_tag = "T10 cfg_burst_count changed during a burst";
+        v0 = viol_total(); c0 = cnt_rd_cmds; n0 = cnt_wr_bursts;
+        wait_pct = 30;
+        gap_pct  = 20;
+        rd_lat   = 2;
+        gen_start(TXN_WRITE_READ, 8'd16);
+        for (i = 0; i < 1500; i = i + 1) begin      // a new value every clock
+            @(posedge avalon_clk);
+            cfg_burst_count <= $urandom_range(1, 24);
+        end
         gen_stop();
-        gen_start(TXN_READ, 8'd8);
-        rb_n = 0; rb_bad = 0; rb_en = 1'b1;
-        repeat (300) @(posedge avalon_clk);
-        rb_en = 1'b0;
-        check("read commands issued (burst 8)", rb_n >= 4);
-        check("read command shape (burst 8)", rb_bad == 0);
-        gen_stop();
+        wait_pct = 0;
+        gap_pct  = 0;
+        rd_lat   = 1;
+        check("write and read bursts issued", cnt_rd_cmds - c0 >= 20 && cnt_wr_bursts - n0 >= 20);
+        check("bursts keep the burstcount they started with", viol_total() == v0);
+        idle_outputs_ok("idle afterwards");
 
         //-- T6: statistics ------------------------------------------------------------
         cur_tag = "T6 statistics";
@@ -713,6 +958,13 @@ module avalon_memory_mapped_traffic_generator_tb;
         check("write average below one event per clock", avalon_sts_writes_average <= EPOCH_AV + 2.0);
         check("write average at least half the clock count", avalon_sts_writes_average >= EPOCH_AV / 2.0);
         check("read average is zero in a write-only epoch", avalon_sts_reads_average == 0);
+        gen_stop();
+        gen_start(TXN_READ, 8'd8);
+        wait_epochs(3);
+        after_rd_tick();
+        check("read average counts beats: at least half the clock count", avalon_sts_reads_average >= EPOCH_AV / 2.0);
+        check("read average below one event per clock", avalon_sts_reads_average <= EPOCH_AV + 2.0);
+        check("write average is zero in a read-only epoch", avalon_sts_writes_average == 0);
         gen_stop();
         wait_epochs(3);
         sv_rdc = avalon_sts_reads_count;
@@ -727,13 +979,17 @@ module avalon_memory_mapped_traffic_generator_tb;
         gen_stop();
         check("counts increased", avalon_sts_reads_count > sv_rdc && avalon_sts_writes_count > sv_wrc);
 
-        //-- Waitrequest: statistics count accepted beats only ---------------------------
+        //-- Waitrequest and beat gaps: statistics count accepted and returned beats only --
         cur_tag = "T6 statistics with waitrequest";
         wait_pct = 60;
-        gen_start(TXN_WRITE, 8'd8);
+        gap_pct  = 40;
+        rd_lat   = 3;
+        gen_start(TXN_WRITE_READ, 8'd8);
         wait_epochs(3);
         gen_stop();
         wait_pct = 0;
+        gap_pct  = 0;
+        rd_lat   = 1;
 
         //-- T7: disable ---------------------------------------------------------------
         cur_tag = "T7 disable";
@@ -743,6 +999,23 @@ module avalon_memory_mapped_traffic_generator_tb;
         idle_outputs_ok("after disable");
         repeat (100) @(posedge avalon_clk);
         idle_outputs_ok("stays idle");
+        // Disable and re-enable while a read burst is returning: the burst completes first
+        cur_tag = "T7 disable during a read burst";
+        v0 = viol_total(); c0 = cnt_rd_cmds; n0 = cnt_rd_beats;
+        rd_lat = 6;
+        gen_start(TXN_READ, 8'd16);
+        for (i = 0; i < 6; i = i + 1) begin
+            while (avalon_mm_read !== 1'b1 || avalon_mm_waitrequest !== 1'b0) @(posedge avalon_clk);
+            @(posedge avalon_clk);
+            cfg_enable <= 1'b0;
+            repeat (i + 1) @(posedge avalon_clk);
+            cfg_enable <= 1'b1;
+        end
+        gen_stop();
+        rd_lat = 1;
+        check("no command until the burst has returned", viol_total() == v0);
+        check("every command returned 16 beats", cnt_rd_beats - n0 == (cnt_rd_cmds - c0) * 16);
+        idle_outputs_ok("after disable during a read burst");
 
         //-- T8: reset mid-traffic -------------------------------------------------------
         cur_tag = "T8 reset mid-traffic";
@@ -765,44 +1038,46 @@ module avalon_memory_mapped_traffic_generator_tb;
         wait_epochs(2);
         check("statistics count again after reset", avalon_sts_writes_count != 0);
         gen_stop();
-
-        //-- Outside the supported range: observed behavior, not checked ---------------
-        cur_tag = "info";
-        for (i = 0; i < 2; i = i + 1) begin
-            wr_first = wr_ev;
-            gen_start(TXN_WRITE, i[7:0]);
-            repeat (400) @(posedge avalon_clk);
-            n_beats = wr_ev - wr_first;
-            $display("[INFO] cfg_burst_count=%0d (write): %0d beats accepted in 400 clocks", i, n_beats);
-            gen_stop();
-        end
-        for (i = 0; i < 2; i = i + 1) begin
-            rd_first = rd_ev;
-            gen_start(TXN_READ, (i == 0) ? 8'd4 : 8'd8);
-            repeat (300) @(posedge avalon_clk);
-            $display("[INFO] cfg_burst_count=%0d (read): %0d commands accepted in 300 clocks", (i == 0) ? 4 : 8, rd_ev - rd_first);
-            gen_stop();
-        end
-        wait_pct = 50;
-        viol_rhold = 0;
+        // Reset while a read burst is returning (the slave is reset with the generator)
+        cur_tag = "T8 reset during a read burst";
+        v0 = viol_total();
+        rd_lat = 4;
+        gen_start(TXN_READ, 8'd64);
+        repeat (40) @(posedge avalon_clk);
+        @(negedge avalon_clk);
+        avalon_rst = 1'b1;
+        repeat (3) @(posedge avalon_clk);
+        idle_outputs_ok("in reset");
+        @(negedge avalon_clk);
+        avalon_rst = 1'b0;
         rd_first = rd_ev;
-        gen_start(TXN_READ, 8'd4);
-        repeat (400) @(posedge avalon_clk);
-        $display("[INFO] read with 50%% waitrequest: %0d commands accepted in 400 clocks, read signals changed %0d times while waitrequest was high",
-                 rd_ev - rd_first, viol_rhold);
+        repeat (300) @(posedge avalon_clk);
+        check("reads resume after reset", rd_ev > rd_first);
         gen_stop();
-        wait_pct = 0;
+        rd_lat = 1;
+        check("protocol across the reset", viol_total() == v0);
 
         //-- Totals --------------------------------------------------------------------
         cur_tag = "totals";
         check("reads and writes never together", viol_rw == 0);
-        check("read count matched accepted commands every clock",   bad_rdcnt == 0);
+        check("commands held while waitrequest is high", viol_hold == 0);
+        check("burstcount within 1..maxBurstCount", viol_bc == 0);
+        check("addresses word aligned", viol_align == 0);
+        check("write bursts: address and burstcount constant, no read inside", viol_wburst == 0);
+        check("write data is the beat index", viol_wdata == 0);
+        check("no command while read beats are outstanding", viol_rburst == 0);
+        check("no readdatavalid without an outstanding beat", viol_rdv == 0);
+        check("read data matched the written data", viol_rdata == 0);
+        check("debugaccess never asserted", viol_debug == 0);
+        check("read count matched returned beats every clock",      bad_rdcnt == 0);
         check("write count matched accepted beats every clock",     bad_wrcnt == 0);
         check("read average matched events per epoch every clock",  bad_rdavg == 0);
         check("write average matched events per epoch every clock", bad_wravg == 0);
         check("epochs observed on both counters", rd_ticks > 20 && wr_ticks > 20);
         check("count matches TB event count at the end",
               avalon_sts_writes_count == wr_total && avalon_sts_reads_count == rd_total);
+        $display("generator: %0d write bursts (%0d beats), %0d read bursts (%0d beats), %0d read beats data-checked",
+                 cnt_wr_bursts, cnt_wr_beats, cnt_rd_cmds, cnt_rd_beats, rd_checked);
         stim_done = 1'b1;
     end
 

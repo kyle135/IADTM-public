@@ -51,7 +51,7 @@ Development markers: ✅ implementation tracked as complete; 🚧 in progress;
 - ✅ avalon
   - ✅ [avalon_memory_mapped](units/avalon/avalon_memory_mapped/README.md)
   - ✅ [avalon_stream](units/avalon/avalon_stream/README.md)
-  - 🔧 [avalon_memory_mapped_traffic_generator](units/avalon/avalon_memory_mapped_traffic_generator/README.md) — **Behavioral**; performance counters and the `cfg_transaction` encoding are implemented and tested, burst-control departures from Avalon-MM are tracked as `BUG-010`
+  - 🔧 [avalon_memory_mapped_traffic_generator](units/avalon/avalon_memory_mapped_traffic_generator/README.md) — **Behavioral**; Avalon-MM read and write bursts of 1-128 beats, performance counters and the `cfg_transaction` encoding are implemented and tested against a bursting slave with back-pressure; no read-back compare yet
 
 ### AXI / AXI-Stream
 - ✅ axim

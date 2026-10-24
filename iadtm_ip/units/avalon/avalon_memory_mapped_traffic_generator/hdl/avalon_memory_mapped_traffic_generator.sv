@@ -17,7 +17,7 @@ module avalon_memory_mapped_traffic_generator
     //---------------------------------------------------------------//---------------------------------------------
     input  wire                             cfg_enable,              //
     input  wire  [                2:0]      cfg_transaction,         //
-    input  wire  [                7:0]      cfg_burst_count,         //
+    input  wire  [                7:0]      cfg_burst_count,         // Beats per burst, 1..maxBurstCount: 0 is taken as 1, larger values as maxBurstCount
     //---------------------------------------------------------------//---------------------------------------------
     //                                                               // Description(s)
     //---------------------------------------------------------------//---------------------------------------------
@@ -26,9 +26,9 @@ module avalon_memory_mapped_traffic_generator
     input  wire                             avalon_mm_waitrequest,   //
     input  wire [            dataWidth-1:0] avalon_mm_readdata,      //
     input  wire                             avalon_mm_readdatavalid, //
-    output reg  [$clog2(maxBurstCount)-1:0] avalon_mm_burstcount,    // Used by bursting masters to indicate the number of transfers in each burst.
+    output reg  [  $clog2(maxBurstCount):0] avalon_mm_burstcount,    // Beats in the burst; $clog2(maxBurstCount) + 1 bits carry 1..maxBurstCount
     output reg  [            dataWidth-1:0] avalon_mm_writedata,     //
-    output reg  [         addressWidth-1:0] avalon_mm_address,       //
+    output reg  [         addressWidth-1:0] avalon_mm_address,       // Byte address of the burst's first word, held for the whole burst
     output reg                              avalon_mm_write,         //
     output reg                              avalon_mm_read,          //
     output reg  [        (dataWidth/8)-1:0] avalon_mm_byteenable,    //
@@ -50,31 +50,41 @@ module avalon_memory_mapped_traffic_generator
 
     ///////////////////////////////////////////////////////////////////////////////////////////////////////////////////
     // Parameters, Type Definition, etc..                               ///////////////////////////////////////////////
+    localparam int burstCountWidth = $clog2(maxBurstCount) + 1;         // Avalon-MM: n bits carry bursts of up to 2**(n-1) beats
+    localparam int patternRepeat   = (dataWidth + burstCountWidth - 1) / burstCountWidth;
+
     typedef enum {                                                      //
         STATE_IDLE,                                                     //
-        STATE_READ_REQUEST,                                             //
-        STATE_READ_BURST,                                               //
-        STATE_WRITE_REQUEST,                                            //
-        STATE_WRITE_BURST,                                              //
-        STATE_WAIT                                                      //
+        STATE_READ_REQUEST,                                             // Read command presented until accepted
+        STATE_READ_BURST,                                               // Read command accepted, data returning
+        STATE_WRITE_REQUEST,                                            // First write beat presented until accepted
+        STATE_WRITE_BURST,                                              // Remaining write beats
+        STATE_WAIT                                                      // One idle clock between bursts
     } traffic_generator_state_t;                                        //
 
     ///////////////////////////////////////////////////////////////////////////////////////////////////////////////////
     // Variable Declaration                                             ///////////////////////////////////////////////
-    wire   [31:0]                         word_size_in_bytes;           //
     traffic_generator_state_t             nxt_state;                    // Combinational
     traffic_generator_state_t             cur_state;                    // Synchronous
     traffic_generator_transaction_type_t  nxt_transaction;              // Combinational
     traffic_generator_transaction_type_t  cur_transaction;              // Synchronous
-    reg    [$clog2(maxBurstCount)-1:0]    cur_burst_count;              // Synchronous
+    wire   [burstCountWidth-1:0]          cfg_burst_length;             // cfg_burst_count limited to 1..maxBurstCount
+    reg    [burstCountWidth-1:0]          cur_burst_length;             // Synchronous: beats in this burst, latched when it starts
+    reg    [burstCountWidth-1:0]          cur_beat_count;               // Synchronous: beats written or returned so far in this burst
+    wire                                  last_beat;                    // cur_beat_count is the final beat of the burst
+    wire   [patternRepeat*burstCountWidth-1:0] beat_pattern;            // Beat index repeated across the data word
     wire   [addressWidth-1:0]             base_address;                 //
     //                                                                  ///////////////////////////////////////////////
 
 
     ///////////////////////////////////////////////////////////////////////////////////////////////////////////////////
     // Combinational Logic                                                          //
-    assign base_address            = {addressWidth {1'b0}};                         // We can make this programmable later
-    assign word_size_in_bytes    = dataWidth / 8;
+    assign base_address     = {addressWidth {1'b0}};                                // We can make this programmable later
+    assign cfg_burst_length = (    cfg_burst_count  == 8'd0         ) ? burstCountWidth'(1)             :
+                              (32'(cfg_burst_count) >  maxBurstCount) ? burstCountWidth'(maxBurstCount) :
+                                                                        burstCountWidth'(cfg_burst_count);
+    assign last_beat        = (cur_beat_count == cur_burst_length - 1'b1);
+    assign beat_pattern     = {patternRepeat {cur_beat_count}};
 
     always_comb case (cur_state)
         STATE_IDLE: begin : STATE_IDLE_BLOCK                                        ///////////////////////////////////
@@ -87,7 +97,7 @@ module avalon_memory_mapped_traffic_generator
             avalon_mm_byteenable  = {$bits (avalon_mm_byteenable) {1'b0}};          //
             avalon_mm_debugaccess = 1'b0;                                           //
             // State-Machine Control                                                //---------------------------------
-            case ({cfg_enable, traffic_generator_transaction_type_t'(cfg_transaction)})
+            case ({cfg_enable, cfg_transaction})
                 {ENABLE, TRANSACTION_READ_CONTINUOUSLY      } : {nxt_transaction, nxt_state} = {TRANSACTION_READ_CONTINUOUSLY,  STATE_READ_REQUEST};
                 {ENABLE, TRANSACTION_WRITE_CONTINUOUSLY     } : {nxt_transaction, nxt_state} = {TRANSACTION_WRITE_CONTINUOUSLY, STATE_WRITE_REQUEST};
                 {ENABLE, TRANSACTION_WRITE_READ_CONTINUOUSLY} : {nxt_transaction, nxt_state} = {TRANSACTION_WRITE_CONTINUOUSLY, STATE_WRITE_REQUEST};
@@ -97,129 +107,85 @@ module avalon_memory_mapped_traffic_generator
         end : STATE_IDLE_BLOCK                                                       ///////////////////////////////////
 
 
-    // Avalon Memory Mapped Burst Read (2 transfers: 1st transfer is 4 reads, 2nd transfer 2 reads)
-    //---------------.---------.---------.---------.---------.---------.---------.---------.---------.---------.----
-    //               :____     :____     :____     :____     :____     :____     :____     :____     :____     :____
-    // clk          _:|||||____:|||||____:|||||____:|||||____:|||||____:|||||____:|||||____:|||||____:|||||____:||||
-    //               :         :         :         :         :         :         :         :         :         :
-    //               :         :         :         :         :         :         :         :         :         :
-    // rst          _:_________:_________:_________:_________:_________:_________:_________:_________:_________:____
-    //               :         :         :         :         :         :         :         :         :         :
-    //               : ________:         :_________:         :         :         :         :         :         :
-    // read         _:/||||||||:\________:|||||||||:\________:_________:_________:_________:_________:_________:____
-    //               :         :         :         :         :         :         :         :         :         :
-    //               :         :         :         :         :         :         :         :         :         :
-    // write        _:_________:_________:_________:_________:_________:_________:_________:_________:_________:____
-    //               :         :         :         :         :         :         :         :         :         :
-    //               : ________:         : ________:         : ________:_________:_________:_________:_________:____
-    // waitrequest  _:/||||||||:\________:/||||||||:\________:/XXXXXXXX:XXXXXXXXX:XXXXXXXXX:XXXXXXXXX:XXXXXXXXX:XXXX
-    //               :         :         :         :         :         :         :         :         :         :
-    //               : _______ : _______ : _______ : _______ : _______ : _______ : _______ : _______ : _______ : ___
-    // address      >:< Addr0 >:< Addr0 >:< Addr1 >:< Addr1 >:<XXXXXXX>:<XXXXXXX>:<XXXXXXX>:<XXXXXXX>:<XXXXXXX>:<XXX
-    //               :         :         :         :         :         :         :         :         :         :
-    //               :         :         :         : ________:_________:         : ________:_________:_________:____
-    // readdatavalid_:_________:_________:_________:/||||||||||||||||||:\________:/||||||||:|||||||||:|||||||||:||||
-    //               :         :         :         :         :         :         :         :         :         :
-    //               : _______ : _______ : _______ : _______ : _______ : _______ : _______ : _______ : _______ : ___
-    // readdata     >:<XXXXXXX>:<XXXXXXX>:<XXXXXXX>:<DAT 0.0>:<DAT 0.1>:<XXXXXXX>:<DAT 0.2>:<DAT 0.3>:<DAT 1.0>:<DAT
-    //               :         :         :         :         :         :         :         :         :         :
-    //---------------'---------'---------'---------'---------'---------'---------'---------'---------'---------'----
+    // Avalon Memory Mapped Burst Read (cfg_burst_count = 4): the slave holds off the command for one clock and
+    // returns the data two clocks after accepting it, with a one-clock gap. One command per burst; the next
+    // burst starts after the last beat has returned.
+    //---------------------------------------------------------------------------------------------------------------
+    //   clock            0       1       2       3       4       5       6       7       8       9
+    //   cur_state        IDLE    RD_REQ  RD_REQ  RD_BRST RD_BRST RD_BRST RD_BRST RD_BRST RD_BRST WAIT
+    //   read             0       1       1       0       0       0       0       0       0       0
+    //   waitrequest      -       1       0       -       -       -       -       -       -       -
+    //   address          0       A       A       A       A       A       A       A       A       0
+    //   burstcount       0       4       4       4       4       4       4       4       4       0
+    //   readdatavalid    0       0       0       0       1       1       0       1       1       0
+    //   cur_beat_count   0       0       0       0       0       1       2       2       3       0
+    //---------------------------------------------------------------------------------------------------------------
         STATE_READ_REQUEST: begin : READ_REQUEST_STATE_BLOCK
             // Avalon Memory-Mapped Interface Control                            ///////////////////////////////////
-            avalon_mm_burstcount  = cfg_burst_count;                             // We only need to drive this until accepted by waitrequest going low. We just keep it here becase, "hey why not".
+            avalon_mm_burstcount  = cur_burst_length;                            // Held until the command is accepted
             avalon_mm_writedata   = {dataWidth {1'b0}};                          // We are not writing. So no..
-            avalon_mm_address     = base_address + (cur_burst_count * word_size_in_bytes);
+            avalon_mm_address     = base_address;                                // Held until the command is accepted
             avalon_mm_write       = FALSE;                                       //
             avalon_mm_read        = TRUE;                                        //
             avalon_mm_byteenable  = {$bits (avalon_mm_byteenable) {1'b1}};       //
             avalon_mm_debugaccess = 1'b0;                                        //
             // State-Machine Control                                             //---------------------------------
-            if        ((avalon_mm_waitrequest == FALSE) &&     //
-                      (cfg_burst_count == 0)) begin : READ_ONE_BLOCK
-                {nxt_transaction, nxt_state} = {TRANSACTION_READ_CONTINUOUSLY, STATE_WAIT};
-            end : READ_ONE_BLOCK                                                 //
-            else if    ((avalon_mm_waitrequest    == FALSE) &&                   //
-                      (cfg_burst_count            >  0   )) begin : READ_MORE_THAN_ONE
-                {nxt_transaction, nxt_state} = {TRANSACTION_READ_CONTINUOUSLY, STATE_READ_BURST};
-            end : READ_MORE_THAN_ONE                                             //
+            if (avalon_mm_waitrequest == FALSE) begin : READ_ACCEPTED            // One command carries the whole burst
+                {nxt_transaction, nxt_state} = {cur_transaction, STATE_READ_BURST};
+            end : READ_ACCEPTED                                                  //
             else begin                                                           //
-                {nxt_transaction, nxt_state} = {TRANSACTION_READ_CONTINUOUSLY, STATE_READ_REQUEST};
+                {nxt_transaction, nxt_state} = {cur_transaction, STATE_READ_REQUEST};
             end                                                                  //
         end    : READ_REQUEST_STATE_BLOCK                                        ///////////////////////////////////
 
-        // !KYLE! This can be spead up by ignoring the readdatavalid. Now, how much will that really improve things?
+        // One burst is outstanding at a time. Issuing the next command before the data returns (pipelined
+        // reads) would hide the read latency.
         STATE_READ_BURST: begin : READ_BURST_STATE_BLOCK                         ///////////////////////////////////
             // Avalon Memory-Mapped Interface Control                            //---------------------------------
-            avalon_mm_burstcount  = cfg_burst_count;                             // We only need to drive this until accepted by waitrequest going low. We just keep it here becase, "hey why not".
+            avalon_mm_burstcount  = cur_burst_length;                            // Held for the burst; ignored while read is low
             avalon_mm_writedata   = {dataWidth {1'b0}};                          // We are not writing. So no..
-            avalon_mm_address     = base_address + (cur_burst_count * word_size_in_bytes);
+            avalon_mm_address     = base_address;                                // Held for the burst; ignored while read is low
             avalon_mm_write       = FALSE;                                       //
-            avalon_mm_read        = TRUE;                                        //
+            avalon_mm_read        = FALSE;                                       // The command was accepted; wait for the data
             avalon_mm_byteenable  = {$bits (avalon_mm_byteenable) {1'b1}};       // Held from STATE_READ_REQUEST
             avalon_mm_debugaccess = 1'b0;                                        //
             // State-Machine Control                                             //---------------------------------
-            if        ((avalon_mm_readdatavalid == TRUE) && (cur_burst_count != cfg_burst_count - 1)) begin : READ_BURST_DONE
-                {nxt_transaction, nxt_state} = {TRANSACTION_READ_CONTINUOUSLY, STATE_WAIT};
+            if ((avalon_mm_readdatavalid == TRUE) && last_beat) begin : READ_BURST_DONE
+                {nxt_transaction, nxt_state} = {cur_transaction, STATE_WAIT};
             end : READ_BURST_DONE                                                //
-            else if    ((avalon_mm_readdatavalid == TRUE) && (cur_burst_count != cfg_burst_count - 1   )) begin : READ_BURST_NOT_DONE
-                {nxt_transaction, nxt_state} = {TRANSACTION_READ_CONTINUOUSLY, STATE_READ_BURST};
-            end : READ_BURST_NOT_DONE                                            //
             else begin                                                           //
-                {nxt_transaction, nxt_state} = {TRANSACTION_READ_CONTINUOUSLY, STATE_READ_BURST};
+                {nxt_transaction, nxt_state} = {cur_transaction, STATE_READ_BURST};
             end                                                                  //
         end : READ_BURST_STATE_BLOCK                                             ///////////////////////////////////
 
-        // Avalon Memory Mapped Burst Write (3 transfers)
-        //--------------.---------.---------.---------.---------.---------.---------.---------.---------.---------.----
-        //                |____     |____     |____     |____     :____     |____     |____     |____     |____     |____
-        // clk         _||||||____||||||____||||||____||||||____:|||||____||||||____||||||____||||||____||||||____|||||
-        //              |         |         |         |         |         |         |         |         |         |
-        // rst         _|_________|_________|_________|_________|_________|_________|_________|_________|_________|____
-        //              |         |         |         |         |         |         |         |         |         |
-        // read        _|_________|_________|_________|_________|_________|_________|_________|_________|_________|____
-        //              | ________|_________|_________|         | ________|         |         |         |         |
-        // write       _|/        |         |         |\________|/        |\________|_________|_________|_________|____
-        //              | ________|         |         |         |         |         |         |         |         |
-        // waitrequest X|/|||||||||\________|_________|XXXXXXXXX|\________|XXXXXXXXX|XXXXXXXXX|XXXXXXXXX|XXXXXXXXX|XXXX
-        //              |         |         |         |         |         |         |         |         |         |
-        // address     X|< 0010h >|< 0010h >|<XXXXXXX>|<XXXXXXX>|<XXXXXXX>|<XXXXXXX>|<XXXXXXX>|<XXXXXXX>|<XXXXXXX>|<XXX
-        //              |         |         |         |         |         |         |         |         |         |
-        // burstcount  X|<   03h >|<   03h >|<XXXXXXX>|<XXXXXXX>|<XXXXXXX>|<XXXXXXX>|<XXXXXXX>|<XXXXXXX>|<XXXXXXX>|<XXX
-        //              |         |         |         |         |         |         |         |         |         |
-        // byteenable  X|< BE  0 >|< BE  1 >|< BE  1 >|<XXXXXXX>|< BE  2 >|<XXXXXXX>|<XXXXXXX>|<XXXXXXX>|<XXXXXXX>|<XXX
-        //              |         |         |         |         |         |         |         |         |         |
-        // writedata   X|< DAT 0 >|< DAT 0 >|< DAT 1 >|<XXXXXXX>|< DAT 2 >|<XXXXXXX>|<XXXXXXX>|<XXXXXXX>|<XXXXXXX>|<XXX
-        //--------------'---------'---------'---------'---------'---------'---------'---------'---------'---------'----
-        STATE_WRITE_REQUEST: begin : STATE_WRITE_REQUEST_BLOCK                        ///////////////////////////////////
-            // Avalon Memory-Mapped Interface Control                                //---------------------------------
-            avalon_mm_burstcount= cfg_burst_count;                                    // We only need to drive this until accepted by waitrequest going low. We just keep it here becase, "hey why not".
-            avalon_mm_writedata    = {64 {cur_burst_count}};                        // We are not writing. So no..
-            avalon_mm_address    = base_address + (cur_burst_count);                //
-            avalon_mm_write        = TRUE;                                                //
-            avalon_mm_read        = FALSE;                                            //
-            avalon_mm_byteenable=  {$bits (avalon_mm_byteenable) {1'b1}};        //
-            avalon_mm_debugaccess = 1'b0;                                       // Never asserted by any state
-            // State-Machine Control                                                //---------------------------------
-            if        ((avalon_mm_waitrequest == FALSE) && (cfg_burst_count == 0)){nxt_transaction, nxt_state} = {cur_transaction, STATE_WAIT           };
-            else if    ((avalon_mm_waitrequest == FALSE) && (cfg_burst_count >  0)){nxt_transaction, nxt_state} = {cur_transaction, STATE_WRITE_BURST   };
-            else                                                                    {nxt_transaction, nxt_state} = {cur_transaction, STATE_WRITE_REQUEST   };
-        end : STATE_WRITE_REQUEST_BLOCK                                                ///////////////////////////////////
-
-
-        STATE_WRITE_BURST: begin : STATE_WRITE_BURST_BLOCK                            ///////////////////////////////////
-            // Avalon Memory-Mapped Interface Control                                //---------------------------------
-            avalon_mm_burstcount= cfg_burst_count;                                    // We only need to drive this until accepted by waitrequest going low. We just keep it here becase, "hey why not".
-            avalon_mm_writedata    = {64 {cur_burst_count}};                        // We are not writing. So no..
-            avalon_mm_address    = base_address + (cur_burst_count);                //
-            avalon_mm_write        = TRUE;                                                //
-            avalon_mm_read        = FALSE;                                            //
-            avalon_mm_byteenable=  {$bits (avalon_mm_byteenable) {1'b1}};        // Held from STATE_WRITE_REQUEST
-            avalon_mm_debugaccess = 1'b0;                                       // Never asserted by any state
-            // State-Machine Control                                                //---------------------------------
-            if        ((avalon_mm_waitrequest == FALSE) && (cur_burst_count != cfg_burst_count - 1   ))    {nxt_transaction, nxt_state} = {cur_transaction, STATE_WRITE_BURST};    //
-            else if    ((avalon_mm_waitrequest == FALSE) && (cur_burst_count == cfg_burst_count - 1   ))    {nxt_transaction, nxt_state} = {cur_transaction, STATE_WAIT       };
-            else                                                                                        {nxt_transaction, nxt_state} = {cur_transaction, STATE_WRITE_BURST};
-        end : STATE_WRITE_BURST_BLOCK                                                ///////////////////////////////////
+    // Avalon Memory Mapped Burst Write (cfg_burst_count = 3): the slave holds off the second beat for one clock.
+    // Address and burstcount are held for every beat, so slaves that sample them only on the first beat and
+    // slaves that expect them constant both work.
+    //---------------------------------------------------------------------------------------------------------------
+    //   clock            0       1       2       3       4       5
+    //   cur_state        IDLE    WR_REQ  WR_BRST WR_BRST WR_BRST WAIT
+    //   write            0       1       1       1       1       0
+    //   waitrequest      -       0       1       0       0       -
+    //   address          0       A       A       A       A       0
+    //   burstcount       0       3       3       3       3       0
+    //   writedata        0       D0      D1      D1      D2      0
+    //   cur_beat_count   0       0       1       1       2       0
+    //---------------------------------------------------------------------------------------------------------------
+        STATE_WRITE_REQUEST,
+        STATE_WRITE_BURST: begin : STATE_WRITE_BLOCK                            ///////////////////////////////////
+            // Avalon Memory-Mapped Interface Control                            //---------------------------------
+            avalon_mm_burstcount  = cur_burst_length;                            // Held for every beat
+            avalon_mm_writedata   = beat_pattern[dataWidth-1:0];                 // Beat index, repeated across the word
+            avalon_mm_address     = base_address;                                // Held for every beat
+            avalon_mm_write       = TRUE;                                        //
+            avalon_mm_read        = FALSE;                                       //
+            avalon_mm_byteenable  = {$bits (avalon_mm_byteenable) {1'b1}};       //
+            avalon_mm_debugaccess = 1'b0;                                        // Never asserted by any state
+            // State-Machine Control                                             //---------------------------------
+            if      ((avalon_mm_waitrequest == FALSE) && last_beat) {nxt_transaction, nxt_state} = {cur_transaction, STATE_WAIT       };
+            else if  (avalon_mm_waitrequest == FALSE)               {nxt_transaction, nxt_state} = {cur_transaction, STATE_WRITE_BURST};
+            else                                                    {nxt_transaction, nxt_state} = {cur_transaction, cur_state        };
+        end : STATE_WRITE_BLOCK                                                  ///////////////////////////////////
 
 
         STATE_WAIT: begin : STATE_WAIT_BLOCK                                        ///////////////////////////////////
@@ -273,29 +239,37 @@ module avalon_memory_mapped_traffic_generator
         else                cur_transaction    <= nxt_transaction;
     end
 
-    always_ff @ (posedge avalon_clk, posedge avalon_rst) begin : BURST_COUNT_PROGRESS_TRACKER
+    // cfg_burst_count is sampled once per burst, so a change mid-burst takes effect at the next one
+    always_ff @ (posedge avalon_clk, posedge avalon_rst) begin : BURST_LENGTH_LATCH
+        if      (avalon_rst == TRUE) begin : RESET_BLOCK
+            cur_burst_length <= burstCountWidth'(1);
+        end : RESET_BLOCK
+        else if (((cur_state == STATE_IDLE         ) || (cur_state == STATE_WAIT         )) &&
+                 ((nxt_state == STATE_READ_REQUEST ) || (nxt_state == STATE_WRITE_REQUEST))) begin : BURST_START_BLOCK
+            cur_burst_length <= cfg_burst_length;
+        end : BURST_START_BLOCK
+    end : BURST_LENGTH_LATCH
+
+    always_ff @ (posedge avalon_clk, posedge avalon_rst) begin : BEAT_COUNT_PROGRESS_TRACKER
         if            (avalon_rst                == TRUE                   ) begin : RESET_BLOCK
-            cur_burst_count    <= 'd0;
+            cur_beat_count <= '0;
         end : RESET_BLOCK
         else if        (nxt_state                    == STATE_IDLE           ) begin : DO_NOTHING_BLOCK
-            cur_burst_count <= 0;
+            cur_beat_count <= '0;
         end : DO_NOTHING_BLOCK
         else if        (nxt_state                    == STATE_WAIT           ) begin : DO_NOTHING_AGAIN_BLOCK
-            cur_burst_count <= 0;
+            cur_beat_count <= '0;
         end : DO_NOTHING_AGAIN_BLOCK
-        else if (((cur_state                    == STATE_READ_REQUEST   ) ||
-                    (cur_state                    == STATE_READ_BURST       )) &&
-                    (avalon_mm_read            == TRUE                   )   &&
-                    (avalon_mm_readdatavalid    == TRUE                   )) begin : READ_BURST_IN_PROGRESS_BLOCK
-            cur_burst_count <= cur_burst_count + 1;
+        else if (    (cur_state                    == STATE_READ_BURST       ) &&
+                     (avalon_mm_readdatavalid      == TRUE                   )) begin : READ_BURST_IN_PROGRESS_BLOCK
+            cur_beat_count <= cur_beat_count + 1'b1;
         end : READ_BURST_IN_PROGRESS_BLOCK
         else if (((cur_state                    == STATE_WRITE_REQUEST   ) ||
                     (cur_state                    == STATE_WRITE_BURST   )) &&
-                    (avalon_mm_waitrequest        == FALSE               )    &&
-                    (avalon_mm_write            == TRUE                   )) begin : WRITE_BURST_IN_PROGRESS_BLOCK
-            cur_burst_count    <= cur_burst_count + 1;
+                    (avalon_mm_waitrequest        == FALSE               )) begin : WRITE_BURST_IN_PROGRESS_BLOCK
+            cur_beat_count <= cur_beat_count + 1'b1;
         end : WRITE_BURST_IN_PROGRESS_BLOCK
-    end : BURST_COUNT_PROGRESS_TRACKER
+    end : BEAT_COUNT_PROGRESS_TRACKER
     //
 
 
@@ -308,8 +282,7 @@ module avalon_memory_mapped_traffic_generator
         //----------------------------------------------//-------------------------------------------------------------
         .signal_clk      ( avalon_clk               ),    // [I][ 1]
         .signal_rst      ( avalon_rst               ),    // [I][ 1]
-        .signal_event    ( avalon_mm_read && ~avalon_mm_waitrequest), // [I][ 1]
-                         
+        .signal_event    ( avalon_mm_readdatavalid  ),    // [I][ 1] One count per returned read beat
         .signal_count    ( avalon_sts_reads_count   ),    // [O][32]
         .signal_average  ( avalon_sts_reads_average   ),    // [O][32]
         //----------------------------------------------//-------------------------------------------------------------
@@ -326,7 +299,7 @@ module avalon_memory_mapped_traffic_generator
         //----------------------------------------------//-------------------------------------------------------------
         .signal_clk        (avalon_clk               ),    // [I][ 1]
         .signal_rst        (avalon_rst               ),    // [I][ 1]
-        .signal_event    (avalon_mm_write &&            // [O][ 1]
+        .signal_event    (avalon_mm_write &&            // [I][ 1] One count per accepted write beat
                          ~avalon_mm_waitrequest       ),
         .signal_count    (avalon_sts_writes_count   ),    // [O][32]
         .signal_average    (avalon_sts_writes_average   ),    // [O][32]
