@@ -14,6 +14,10 @@ IADTM_IP_DIRECTORY := $(abspath $(THIS_MAKEFILE_DIRECTORY)/../../..)
 IP_NAME := axim
 UNIT_NAME := axim_uart
 TOP_NAME := axim_uart
+# axim_uart_tb uses neither UVM nor DPI, and hvl/c_model/uart.c is a placeholder
+# that stops the build with #error, so the Verilator build links neither.
+VERILATOR_USE_UVM    := 0
+VERILATOR_EXTRA_SRCS :=
 
 #------------------------------------------------------------------------------
 # Include necessary files
@@ -40,10 +44,12 @@ clean:
 	-rm -f *.jou
 	-rm -f modelsim.ini
 	-rm -rf xsim.dir
+	-rm -rf obj_dir_*
 
 
 questa_all: .questa.simulate.timestamp
 xilinx_all: .xilinx.simulate.timestamp
 iverilog_all: .iverilog.simulate.timestamp
+verilator_all: .verilator.simulate.timestamp
 
-.PHONY: clean questa_all xilinx_all iverilog_all
+.PHONY: clean questa_all xilinx_all iverilog_all verilator_all

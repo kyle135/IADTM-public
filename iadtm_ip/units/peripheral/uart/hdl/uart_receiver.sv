@@ -1,44 +1,83 @@
-
+//---------------------------------------------------------------------------------------
+//  Copyright (c) 2026 It's All Digital to Me
+//  Company:     It's All Digital to Me
+//  Author:      Kyle D. Gilsdorf (Kyle.Gilsdorf@asu.edu)
+//  File:        uart_receiver.sv
+//  Module:      uart_receiver
+//  Description:
+//      UART receiver: 5-8 data bits (LSB first), optional even/odd parity, one
+//      or more stop bits. The counterpart of uart_transmitter, configured by the
+//      same oversampling_mode/data_count/parity inputs.
+//
+//      Everything runs on clk. rx_clk, the oversample clock from
+//      uart_timing_generator, is sampled on clk like uart_transmitter samples
+//      tx_clk, and each rising edge is one oversample tick: 16 ticks per bit,
+//      or 13 with oversampling_mode = 1. RxD is asynchronous, so it passes
+//      through a two-flop synchroniser and is then sampled once per tick.
+//
+//      Sampling:
+//        - IDLE: a tick that sees RxD low after a tick that saw it high is a
+//          start-bit edge, so a line held low (break, or a framing error) does
+//          not retrigger until it returns high.
+//        - START: half a bit later (8 ticks at 16x, 6 at 13x) RxD is sampled
+//          again; if it is high the edge was a glitch and the FSM returns to
+//          IDLE. That sample point is the centre of the start bit, and every
+//          later bit is sampled one full bit period after the previous one.
+//        - DATA, PARITY, STOP: one sample per bit at its centre.
+//        - The frame ends at the centre of the first stop bit, so the receiver
+//          is ready for the next start bit half a bit early. Like a 16550 it
+//          checks only the first stop bit, so stop_count is not used here.
+//
+//      parallel_out_valid pulses for one clk cycle per frame, including frames
+//      with an error. o_frame_error (first stop bit low) and o_parity_error
+//      describe that frame; they update together with parallel_out and hold
+//      until the next frame. Data bits sit in parallel_out[nbits-1:0] and the
+//      bits above them read 0.
+//
+//      History: the earlier receiver was clocked by rx_clk itself and so could
+//      not detect rx_clk edges; it also never exposed the assembled byte
+//      (BUG-011). Its capture/RTS/CTS handshake is dropped.
+//
+//  Date:        2026-10-24
+//---------------------------------------------------------------------------------------
 `default_nettype none
 module uart_receiver
 #(  //--------------------------------------//-------------------------------------------
     // Parameters                           // Descriptions
     //--------------------------------------//-------------------------------------------
-    parameter CLK_FREQ = 100_000_000,       // Clock frequency in hertz
-    parameter int D = 8                     // Width of the data bus
+    parameter CLK_FREQ = 100_000_000,       // Clock frequency in hertz (rate comes from rx_clk)
+    parameter int D = 8                     // Width of the data bus (at least 8)
 )  (//--------------------------------------//-------------------------------------------
     // Global Signals                       // Descriptions
     //--------------------------------------//-------------------------------------------
-    input  wire       clk,                  // Clock Signal
-    input  wire       rst_n,                 // Reset (Active-Low)
+    input  wire          clk,               // Clock Signal
+    input  wire          rst_n,             // Reset (Active-Low)
     //--------------------------------------//-------------------------------------------
-    // Configuration and Status Signals     // Descriptions
+    // Configuration Signals                // Descriptions
     //--------------------------------------//-------------------------------------------
-    input  wire        oversampling_mode,   // Oversampling mode
-    input  wire [15:0] baud_rate,           // Baud rate
-    input  wire        stop_count,          // Stop bit count
-    input  wire [ 1:0] data_count,          // Data bit count
-    input  wire        capture,              // Capture signal
-    input  wire        rx_clk,                // Receive clock signal
+    input  wire          oversampling_mode, // Oversampling mode (0: 16x, 1: 13x)
+    input  wire [15:0]   baud_rate,         // Baud rate (unused: rx_clk already carries it)
+    input  wire          stop_count,        // Stop bit count (unused: only the first is checked)
+    input  wire [ 1:0]   data_count,        // Data bit count (00=5, 01=6, 10=7, 11=8)
+    input  wire          parity_en,         // 1 = a parity bit follows the data bits
+    input  wire          parity_odd,        // Parity sense: 0 = even, 1 = odd
+    input  wire          rx_clk,            // Oversample clock from uart_timing_generator
     //--------------------------------------//-------------------------------------------
     // External uart Signals                // Descriptions
     //--------------------------------------//-------------------------------------------
-    input  wire RTS,                        // Request to Send
-    output reg  CTS,                        // Clear to Send
-    input  wire RxD                         // Serial Receive Data
+    input  wire          RxD,               // Serial Receive Data (asynchronous)
+    //--------------------------------------//-------------------------------------------
+    // Received Data                        // Descriptions
+    //--------------------------------------//-------------------------------------------
+    output reg  [D-1:0]  parallel_out,      // Received data bits, right-aligned
+    output reg           parallel_out_valid,// One-cycle pulse per received frame
+    output reg           o_frame_error,     // Frame in parallel_out had a low stop bit
+    output reg           o_parity_error     // Frame in parallel_out had a parity mismatch
 );
-
-    //-----------------------------------------------------------------------------------
-    // Local Parameters
-    //-----------------------------------------------------------------------------------
-
 
     //-----------------------------------------------------------------------------------
     // Type definitions
     //-----------------------------------------------------------------------------------
-    // The state machine for the uart receiver requires a start state for the start-bit 
-    // and a data state for receiving the data along with a stop state for terminating
-    // the transfer.
     //                                P
     // ________ S D D D D D D D D D D A S S _______________ S . . .
     // ////////|T|A|A|A|A|A|A|A|A|A|A|R|T|T|///////////////|T|.|.|.
@@ -46,178 +85,133 @@ module uart_receiver
     // ////////|R|A|A|A|A|A|A|A|A|A|A|T|P|P|///////////////|R|.|.|.
     // ////////|T|0|1|2|3|4|5|6|7|7|8|Y|0|1|///////////////|T|.|.|.
     // '-'-'-'-'-'-'-'-'-'-'-'-'-'-'-'-'-'-'-'-'-'-'-'-'-'-'-'-'-'-
-    typedef enum int {
-        IDLE,                   // Idle state
-        START,                  // Start bit state
-        DATA,                   // Data bit state
-        PARITY,                 // Parity bit state
-        STOP                    // Stop bit state
+    typedef enum logic [2:0] {
+        IDLE,                   // Wait for a start-bit edge
+        START,                  // Confirm the start bit at its centre
+        DATA,                   // Sample the data bits
+        PARITY,                 // Sample the parity bit
+        STOP                    // Sample the first stop bit and deliver the frame
     } state_t;
 
     //-----------------------------------------------------------------------------------
     // Local Nets
     //-----------------------------------------------------------------------------------
-    wire        parallel_out_ready;                 // Parallel output ready signal
-    wire        parallel_out_valid;                 // Parallel output valid signal
-    wire [D-1:0] parallel_out;                      // Parallel output data
-    wire        w_unused_inputs;                    // Sink for unused config/handshake nets
-    wire        clk_positive_edge_detect;           // Receive clock edge detect signal
-    wire        clk_negative_edge_detect;           // Receive clock edge detect signal
-    wire        enable_rx;                          // Enable receive
-    wire        enable_sipo;                        // Enable Serial to Parallel conversion
-    state_t     state_c;                            // Current state
-    state_t     state_r;                            // Next state
-    reg  [2:0]  data_count_r;                       // Data bit counter
-    reg         stop_count_r;                       // Stop bit counter
-    reg         rx_clk_r;                           // Registered Receive clock 
-    wire        serial_in_ready;                    // Serial input ready signal
+    state_t     state_r;                            // Current state
+    reg         rx_clk_r;                           // rx_clk sampled on clk (edge detect)
+    reg         rxd_meta;                           // RxD synchroniser, first stage
+    reg         rxd_sync;                           // RxD synchroniser, second stage
+    reg         rxd_tick_r;                         // RxD as seen at the previous tick
+    reg  [3:0]  tick_count_r;                       // Ticks since the last sample point
+    reg  [2:0]  bit_index_r;                        // Data bit being received
+    reg  [2:0]  last_bit_r;                         // Index of the last data bit (4..7)
+    reg         parity_en_r;                        // parity_en latched at frame start
+    reg         parity_odd_r;                       // parity_odd latched at frame start
+    reg         parity_r;                           // XOR of the data bits received so far
+    reg         parity_error_r;                     // Parity mismatch seen in this frame
+    reg  [D-1:0] shift_r;                           // Data bits received so far
+    wire        tick;                               // One oversample tick
+    wire [3:0]  last_tick;                          // Ticks per bit minus one: 15 or 12
+    wire [3:0]  ticks_to_centre;                    // Half a bit: 8 or 6
+    wire        bit_centre;                         // This tick is a sample point (not START)
+    wire        w_unused_inputs;                    // Sink for unused config inputs
 
     //-----------------------------------------------------------------------------------
-    // Combinational Logic and Contiunous Assignments
+    // Combinational Logic and Continuous Assignments
     //-----------------------------------------------------------------------------------
-    assign clk_positive_edge_detect = rx_clk & ~rx_clk_r; // Rising edge detect
-    assign clk_negative_edge_detect = ~rx_clk & rx_clk_r; // Falling edge detect
-
-    // This receiver does not expose the assembled byte, so keep the back end
-    // holding completed data and sink its outputs here.
-    assign parallel_out_ready = 1'b0;
-    assign w_unused_inputs    = &{1'b0, oversampling_mode, baud_rate,
-                                  parallel_out_valid, parallel_out};
-    assign enable_rx = clk_positive_edge_detect & capture & RTS & serial_in_ready;
-    assign enable_sipo = clk_negative_edge_detect & capture & RTS & serial_in_ready & (state_r == DATA);
-
-    always @* begin
-        CTS = 1'b0;
-        state_c = state_r;
-
-        case (state_r)
-            IDLE: begin
-                if (enable_rx) begin
-                    CTS = 1'b1;
-                    state_c = START;
-                end
-                else begin
-                    state_c = IDLE;
-                end
-            end
-            // The uart data transmission line is normally held at a high voltage level 
-            // when it’s not transmitting data. To start the transfer of data, the 
-            // transmitting uart pulls the transmission line from high to low for one (1)
-            // clock cycle. When the receiving uart detects the high to low voltage 
-            // transition, it begins reading the bits in the data frame at the frequency 
-            // of the baud rate.                
-            START: begin
-            
-                if (enable_rx) begin
-                    state_c = DATA;
-                end
-                else begin
-                    state_c = START;
-                end
-            end
-            // The data frame contains the actual data being transferred. It can be five
-            // (5) bits up to eight (8) bits long if a parity bit is used. If no parity 
-            // bit is used, the data frame can be nine (9) bits long. In most cases, the
-            // data is sent with the least significant bit first.
-            DATA: begin
-                if (enable_rx & (data_count_r == 0)) begin
-                    state_c = STOP;
-                end
-                else begin
-                    state_c = DATA;
-                end
-            end
-            // Parity describes the evenness or oddness of a number. The parity bit is 
-            // a way for the receiving uart to tell if any data has changed during 
-            // transmission. Bits can be changed by electromagnetic radiation, mismatched
-            // baud rates, or long-distance data transfers.
-            PARITY: begin
-                state_c = STOP;
-            end
-            // To signal the end of the data packet, the sending uart drives the data 
-            // transmission line from a low voltage to a high voltage for one (1) to two
-            // (2) bit(s) duration.
-            STOP: begin
-                if (enable_rx & (stop_count_r == 0)) begin
-                    state_c = IDLE;
-                end
-                else begin
-                    state_c = STOP;
-                end
-            end
-            default: state_c = IDLE;
-        endcase
-    end
+    assign tick            = rx_clk & ~rx_clk_r;    // Rising edge of the oversample clock
+    assign last_tick       = oversampling_mode ? 4'd12 : 4'd15;
+    assign ticks_to_centre = oversampling_mode ? 4'd6  : 4'd8;
+    assign bit_centre      = tick & (tick_count_r == last_tick);
+    assign w_unused_inputs = &{1'b0, baud_rate, stop_count};
 
     //-----------------------------------------------------------------------------------
     // Sequential Logic
     //-----------------------------------------------------------------------------------
-    always@(posedge rx_clk, negedge rst_n)
+    always @(posedge clk, negedge rst_n)
         if (~rst_n) begin
-            rx_clk_r <= 1'b0;
-            data_count_r <= 1'b0;
-            stop_count_r <= 1'b0;
-            state_r <= IDLE;
-
+            rx_clk_r           <= 1'b0;
+            rxd_meta           <= 1'b1;
+            rxd_sync           <= 1'b1;
+            rxd_tick_r         <= 1'b0;             // see the line idle before a start edge
+            tick_count_r       <= 4'd0;
+            bit_index_r        <= 3'd0;
+            last_bit_r         <= 3'd7;
+            parity_en_r        <= 1'b0;
+            parity_odd_r       <= 1'b0;
+            parity_r           <= 1'b0;
+            parity_error_r     <= 1'b0;
+            shift_r            <= '0;
+            parallel_out       <= '0;
+            parallel_out_valid <= 1'b0;
+            o_frame_error      <= 1'b0;
+            o_parity_error     <= 1'b0;
+            state_r            <= IDLE;
         end
         else begin
-            // NOTE (synthesis/behavior-preserving): this was `rx_clk_r <= rx_clk`.
-            // rx_clk is always 1 when sampled on its own rising edge, and Vivado
-            // rejects a clock used as data in its own process (Synth 8-27).
-            // SUSPECTED LATENT BUG: with rx_clk_r stuck at 1 after the first
-            // edge, clk_positive_edge_detect (and so enable_rx) never asserts
-            // again. Left functionally unchanged; flag for review.
-            rx_clk_r <= 1'b1;
+            rx_clk_r           <= rx_clk;
+            rxd_meta           <= RxD;
+            rxd_sync           <= rxd_meta;
+            parallel_out_valid <= 1'b0;
 
-            if (state_r == IDLE) begin
-                // NOTE (lint/behavior-preserving): data_count_r is a 1-bit reg
-                // while data_count is 2 bits, so only the LSB is retained. This
-                // matches the pre-existing (truncating) behavior; the explicit
-                // bit-select just makes the truncation visible to Verilator.
-                // SUSPECTED LATENT BUG: a data-bit counter almost certainly needs
-                // to be wider (cf. the 3-bit data_count_r in uart_transmitter).
-                // Left functionally unchanged per instructions; flag for review.
-                data_count_r <= data_count[0];
-                stop_count_r <= stop_count;
-            end else if (state_r == DATA) begin
-                data_count_r <= 1'(data_count - 2'd1); // truncate to 1-bit LSB (behavior preserved)
-            end else if (state_r == STOP) begin
-                stop_count_r <= 1'(stop_count - 1'b1); // truncate to 1-bit LSB (behavior preserved)
-            end
+            if (tick)
+                rxd_tick_r <= rxd_sync;
 
-            state_r <= state_c;
+            // Tick counter: counts oversample ticks between sample points.
+            if (state_r == IDLE)
+                tick_count_r <= 4'd0;
+            else if (tick)
+                tick_count_r <= bit_centre ? 4'd0 : tick_count_r + 4'd1;
+
+            case (state_r)
+                IDLE: begin
+                    if (tick & rxd_tick_r & ~rxd_sync) begin
+                        // Latch the frame format so a mid-frame write cannot split it.
+                        last_bit_r     <= {1'b0, data_count} + 3'd4;
+                        parity_en_r    <= parity_en;
+                        parity_odd_r   <= parity_odd;
+                        parity_r       <= 1'b0;
+                        parity_error_r <= 1'b0;
+                        bit_index_r    <= 3'd0;
+                        shift_r        <= '0;
+                        state_r        <= START;
+                    end
+                end
+                // The detecting tick is up to one tick after the falling edge, so
+                // ticks_to_centre more ticks lands on the centre of the start bit.
+                START: begin
+                    if (tick && (tick_count_r == (ticks_to_centre - 4'd1))) begin
+                        tick_count_r <= 4'd0;
+                        state_r      <= rxd_sync ? IDLE : DATA;   // high again: glitch
+                    end
+                end
+                DATA: begin
+                    if (bit_centre) begin
+                        shift_r[bit_index_r] <= rxd_sync;
+                        parity_r             <= parity_r ^ rxd_sync;
+                        bit_index_r          <= bit_index_r + 3'd1;
+                        if (bit_index_r == last_bit_r)
+                            state_r <= parity_en_r ? PARITY : STOP;
+                    end
+                end
+                // Even parity: data bits plus parity bit hold an even number of ones.
+                PARITY: begin
+                    if (bit_centre) begin
+                        parity_error_r <= (parity_r ^ rxd_sync) != parity_odd_r;
+                        state_r        <= STOP;
+                    end
+                end
+                STOP: begin
+                    if (bit_centre) begin
+                        parallel_out       <= shift_r;
+                        parallel_out_valid <= 1'b1;
+                        o_frame_error      <= ~rxd_sync;
+                        o_parity_error     <= parity_error_r;
+                        state_r            <= IDLE;
+                    end
+                end
+                default: state_r <= IDLE;
+            endcase
         end
-
-
-    //-----------------------------------------------------------------------------------
-    // Module Instances
-    //-----------------------------------------------------------------------------------    
-    uart_serial_to_parallel
-    #(  //-----------------------------------------//------------------------------------
-        // Parameters                              // Descriptions
-        //-----------------------------------------//------------------------------------
-        .D                  ( 8                 )) // Width of the data bus
-    u_AXIM_UART_SerialToParallel                   //------------------------------------
-    (   //-----------------------------------------//------------------------------------
-        // Global Signals                          // Direction, Size & Descriptions
-        //-----------------------------------------//------------------------------------
-        .clk                ( clk               ), // [I][1] Clock signal
-        .rst_n               ( rst_n              ), // [I][1] Active low reset
-        //-----------------------------------------//------------------------------------
-        // Data to be serialized                   // Direction, Size & Descriptions
-        //-----------------------------------------//------------------------------------
-        .serial_in_ready    ( serial_in_ready   ), // [O][1] Ready for serial data
-        .serial_in_valid    ( enable_sipo       ), // [I][1] Serial data is valid
-        .serial_in          ( RxD               ), // [I][1] Serial data
-        //-----------------------------------------//------------------------------------
-        // Serialized Data                         // Direction, Size & Descriptions
-        //-----------------------------------------//------------------------------------
-        .parallel_out_ready ( parallel_out_ready), // [I][1] Parallel data is ready
-        .parallel_out_valid ( parallel_out_valid), // [O][1] Parallel data is valid
-        .parallel_out       ( parallel_out      ));// [O][D] Parallel data
-
-
 
 endmodule : uart_receiver
 `default_nettype wire
-

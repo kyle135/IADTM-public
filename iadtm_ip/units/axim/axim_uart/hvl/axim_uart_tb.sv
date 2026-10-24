@@ -23,9 +23,10 @@
 //          busy, TxD falls (start bit) shortly after, and tx_ready returns
 //          once the (independently-verified, see uart_transmitter_tb) frame
 //          completes.
-//     T05  RX: drive RxD with a manually bit-banged 8N1 frame at the fixed
-//          9600 baud rate uart_rx_simple uses, confirm STATUS.rx_valid sets,
-//          RXDATA reads the correct byte, and reading RXDATA clears rx_valid.
+//     T05  RX: drive RxD with a manually bit-banged 8N1 frame at the BAUD
+//          register's rate (the timing generator's bit period), confirm
+//          STATUS.rx_valid sets, RXDATA reads the correct byte, and reading
+//          RXDATA clears rx_valid.
 //     T06  RX overrun: two back-to-back RX bytes without an intervening
 //          RXDATA read set STATUS.rx_overrun; writing CTRL[9]=1 clears it.
 //     T07  SLVERR: writing/reading an out-of-range register address returns
@@ -36,6 +37,10 @@
 //          bit at mid-bit and checks start, data (LSB first), parity, stop, and
 //          the total frame length (from the transmitter's busy falling edge).
 //     T10  TX framing in the 13x oversampling mode (different bit period).
+//     T11  RX framing matrix: 5-8 data bits x none/even/odd parity at 16x,
+//          plus 13x frames; RX follows BAUD and CTRL like TX.
+//     T12  RX error frames (low stop bit, wrong parity) are dropped, and the
+//          next clean frame is received.
 //
 //   Method:
 //     Local AXI4 single-beat helper tasks (axi_write/axi_read) drive the
@@ -76,7 +81,6 @@ module axim_uart_tb;
     localparam [AXR-1:0] RESP_OKAY   = 2'b00;
     localparam [AXR-1:0] RESP_SLVERR = 2'b10;
 
-    localparam int RX_CLKS_PER_BIT = CLK_FREQ / 9_600;   // matches uart_rx_simple's fixed divider
     localparam int TX_BAUD         = 10_000;             // BAUD register value used for the TX tests
 
     // -------------------------------------------------------------------------
@@ -234,18 +238,58 @@ module axim_uart_tb;
         end
     endtask
 
-    // Drive one manually-framed 8N1 byte onto RxD at uart_rx_simple's fixed
-    // 9600 baud (RX_CLKS_PER_BIT system clocks per bit, LSB first).
-    task automatic send_rx_byte(input [7:0] a_byte);
+    // The receiver's bit period in system clocks, derived as the timing
+    // generator does it (integer tick period, 2 x half-period, times the
+    // oversample factor).
+    function automatic int gen_bit_clks(input int baud, input logic osr13);
+        int osr, bp;
+        osr          = osr13 ? 13 : 16;
+        bp           = CLK_FREQ / (osr * baud);
+        gen_bit_clks = osr * 2 * (bp >> 1);
+    endfunction
+
+    // Drive one frame onto RxD, LSB first: start, nbits data, optional parity
+    // (pmode 0 none, 1 even, 2 odd; bad_par inverts it), one stop bit at stop_lvl.
+    task automatic send_rx_frame(input [7:0] a_byte, input int nbits, input int pmode,
+                                 input logic bad_par, input logic stop_lvl, input int bclks);
+        logic par;
         begin
+            par = ((pmode == 2) ? 1'b1 : 1'b0) ^ (^(a_byte & (8'hFF >> (8 - nbits)))) ^ bad_par;
             RxD = 1'b0;                                   // start bit
-            repeat (RX_CLKS_PER_BIT) @(posedge clk);
-            for (int b = 0; b < 8; b++) begin
+            repeat (bclks) @(posedge clk);
+            for (int b = 0; b < nbits; b++) begin
                 RxD = a_byte[b];
-                repeat (RX_CLKS_PER_BIT) @(posedge clk);
+                repeat (bclks) @(posedge clk);
             end
-            RxD = 1'b1;                                   // stop bit
-            repeat (RX_CLKS_PER_BIT) @(posedge clk);
+            if (pmode != 0) begin
+                RxD = par;                                // parity bit
+                repeat (bclks) @(posedge clk);
+            end
+            RxD = stop_lvl;                               // stop bit
+            repeat (bclks) @(posedge clk);
+            RxD = 1'b1;
+            repeat (bclks) @(posedge clk);
+        end
+    endtask
+
+    // One 8N1 byte at the BAUD rate the RX tests run at (TX_BAUD, 16x).
+    task automatic send_rx_byte(input [7:0] a_byte);
+        send_rx_frame(a_byte, 8, 0, 1'b0, 1'b1, gen_bit_clks(TX_BAUD, 1'b0));
+    endtask
+
+    // Send one clean frame in the given format and check that RXDATA gets it.
+    task automatic rx_frame_test(input string what, input [7:0] data, input int nbits,
+                                 input int pmode, input logic osr13);
+        logic [AXD-1:0] st, rd;
+        logic [AXR-1:0] rr, wr;
+        begin
+            axi_write(ADDR_CTRL, {26'd0, (pmode == 2), (pmode != 0), 2'(nbits - 5), 1'b0, osr13}, 4'b0001, wr);
+            repeat (100) @(posedge clk);          // timing-generator divider settles after a config change
+            send_rx_frame(data, nbits, pmode, 1'b0, 1'b1, gen_bit_clks(TX_BAUD, osr13));
+            axi_read(ADDR_STATUS, st, rr);
+            check_eq(11, {what, " rx_valid"}, st[0], 1'b1);
+            axi_read(ADDR_RXDATA, rd, rr);
+            check_eq(11, {what, " RXDATA"}, rd[7:0], data & (8'hFF >> (8 - nbits)));
         end
     endtask
 
@@ -473,6 +517,27 @@ module axim_uart_tb;
         // --- T10: TX framing in 13x oversampling mode -------------------------------
         tx_frame_test("13x 8b/1s/N", 8'h5A, 8, 1'b0, 1'b0, 1, 1'b1);
         tx_frame_test("13x 7b/2s/O", 8'h2D, 7, 1'b1, 1'b1, 2, 1'b1);
+
+        // --- T11: RX framing matrix (5-8 data bits x none/even/odd, 16x and 13x) ----
+        for (int nb = 5; nb <= 8; nb++)
+            for (int pm = 0; pm < 3; pm++)
+                rx_frame_test($sformatf("RX %0db/%s", nb, (pm == 0) ? "N" : (pm == 1) ? "E" : "O"),
+                              8'h96 ^ 8'(nb * 29 + pm * 7), nb, pm, 1'b0);
+        rx_frame_test("RX 13x 8b/N", 8'hC5, 8, 0, 1'b1);
+        rx_frame_test("RX 13x 7b/O", 8'h3A, 7, 2, 1'b1);
+
+        // --- T12: RX error frames are dropped -----------------------------------------
+        axi_write(ADDR_CTRL, 32'h0000_001C, 4'b0001, wrval);   // 16x, 8 data bits, even parity
+        repeat (100) @(posedge clk);
+        send_rx_frame(8'h81, 8, 1, 1'b1, 1'b1, gen_bit_clks(TX_BAUD, 1'b0));   // wrong parity
+        axi_read(ADDR_STATUS, rdval, rrval);
+        check_eq(12, "parity-error frame dropped", rdval[0], 1'b0);
+        send_rx_frame(8'h42, 8, 1, 1'b0, 1'b0, gen_bit_clks(TX_BAUD, 1'b0));   // low stop bit
+        axi_read(ADDR_STATUS, rdval, rrval);
+        check_eq(12, "framing-error frame dropped", rdval[0], 1'b0);
+        send_rx_frame(8'h24, 8, 1, 1'b0, 1'b1, gen_bit_clks(TX_BAUD, 1'b0));
+        axi_read(ADDR_RXDATA, rdval, rrval);
+        check_eq(12, "clean frame after errors", rdval[7:0], 8'h24);
 
         // --- Summary ------------------------------------------------------------
         if (fail_count == 0)

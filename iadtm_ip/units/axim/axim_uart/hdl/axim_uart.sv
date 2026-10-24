@@ -86,12 +86,12 @@ module axim_uart
     //
     //   0x00 TXDATA [ 7:0] RW  write: byte to transmit (also triggers TX if idle);
     //                          read: last byte written
-    //   0x04 BAUD   [15:0] RW  TX baud rate divisor (RX is fixed 9600 8N1, see below)
-    //   0x08 CTRL   [   0] RW  oversampling_mode (TX only)
-    //               [   1] RW  stop_count (TX only; 0=1 stop bit, 1=2 stop bits)
-    //               [ 3:2] RW  data_count (TX only; 00=5 .. 11=8 data bits)
-    //               [   4] RW  parity_en (TX only; 1 = send a parity bit after the data bits)
-    //               [   5] RW  parity_odd (TX only; 0 = even parity, 1 = odd parity)
+    //   0x04 BAUD   [15:0] RW  baud rate in bits per second (TX and RX)
+    //   0x08 CTRL   [   0] RW  oversampling_mode (0 = 16x, 1 = 13x)
+    //               [   1] RW  stop_count (0=1 stop bit, 1=2; RX checks only the first)
+    //               [ 3:2] RW  data_count (00=5 .. 11=8 data bits)
+    //               [   4] RW  parity_en (1 = a parity bit follows the data bits)
+    //               [   5] RW  parity_odd (0 = even parity, 1 = odd parity)
     //               [   9] W   write 1 to clear RX overrun (self-clearing)
     //   0x0C STATUS [   0] R   rx_valid  - a received byte is waiting
     //               [   1] R   clk_en    - UART timing generator enabled
@@ -103,10 +103,10 @@ module axim_uart
     // or AR/R exchange is in flight at a time; AW is assumed to arrive before W.
     // Out-of-range addresses decode as SLVERR with no register side effect.
     //
-    // RX uses `uart_rx_simple` (fixed baud, 8N1) rather than `uart_receiver`,
-    // because `uart_receiver` never exposes its assembled byte (see its own
-    // header comment), so it cannot source a real RXDATA register. This is the
-    // same workaround already proven in `apb_uart`.
+    // RX uses `uart_receiver` on the same timing generator as TX, so BAUD and
+    // CTRL apply to both directions (it was `uart_rx_simple` at a fixed 9600
+    // 8N1 until BUG-011 was fixed). There are no RX error status bits, so a frame
+    // with a low stop bit or a parity mismatch is dropped and never reaches RXDATA.
     //-----------------------------------------------------------------------------------
     localparam logic [5:0] ADDR_TXDATA = 6'h00;
     localparam logic [5:0] ADDR_BAUD   = 6'h04;
@@ -149,11 +149,13 @@ module axim_uart
     reg           r_rx_overrun;          // a byte arrived before the previous one was read
 
     wire          w_tx_clk;              // transmitter clock (from timing generator)
-    wire          w_rx_clk;              // receiver clock (from timing generator, unused by uart_rx_simple)
+    wire          w_rx_clk;              // receiver clock (from timing generator)
     wire          w_clk_en;              // UART timing generator clock enable
     wire          w_tx_busy;             // transmitter FSM busy (state != IDLE)
-    wire [ 7:0]   w_rx_data;             // received byte from uart_rx_simple
-    wire          w_rx_valid;            // received-byte-valid pulse from uart_rx_simple
+    wire [ 7:0]   w_rx_data;             // received data bits from uart_receiver
+    wire          w_rx_valid;            // received-frame pulse from uart_receiver
+    wire          w_rx_frame_error;      // that frame's stop bit was low
+    wire          w_rx_parity_error;     // that frame's parity bit was wrong
 
     //-----------------------------------------------------------------------------------
     // Sequential logic
@@ -208,8 +210,8 @@ module axim_uart
                     r_tx_busy <= 1'b0;
             end
 
-            // ---- RX capture ----
-            if (w_rx_valid) begin
+            // ---- RX capture (frames with an error are dropped) ----
+            if (w_rx_valid && !w_rx_frame_error && !w_rx_parity_error) begin
                 if (r_rx_valid)
                     r_rx_overrun <= 1'b1;
                 r_rx_data  <= w_rx_data;
@@ -348,7 +350,7 @@ module axim_uart
         // Timing Strobes and clocks               // Direction, Size & Descriptions
         //-----------------------------------------//------------------------------------
         .tx_clk             ( w_tx_clk          ), // [O][1] Transmit clock signal
-        .rx_clk             ( w_rx_clk          ), // [O][1] Receive clock signal (unused; uart_rx_simple free-runs)
+        .rx_clk             ( w_rx_clk          ), // [O][1] Receive clock signal
         .clk_en             ( w_clk_en          ));// [O][1] Clock enable signal
 
     uart_transmitter
@@ -382,24 +384,36 @@ module axim_uart
         .TxD                ( TxD                ), // [O][1] Serial Transmit Data
         .o_busy             ( w_tx_busy          ));// [O][1] Transmitter FSM busy (state != IDLE)
 
-    uart_rx_simple
-    #(  //-----------------------------------------//------------------------------------
-        // Parameters                              // Descriptions
-        //-----------------------------------------//------------------------------------
-        .CLK_FREQ           ( CLK_FREQ          ), // Clock frequency in Hz
-        .BAUD               ( 9_600             )) // Fixed RX baud rate (bps)
-    u_AXIM_UART_RxSimple                           //------------------------------------
-    (   //-----------------------------------------//------------------------------------
-        // Global Signals                          // Direction, Size & Descriptions
-        //-----------------------------------------//------------------------------------
-        .i_clk              ( s_axim_clk        ), // [I][1] Clock signal
-        .i_rst_n            ( s_axim_rst_n      ), // [I][1] Active-low reset
-        //-----------------------------------------//------------------------------------
-        // External uart Signals                   // Direction, Size & Descriptions
-        //-----------------------------------------//------------------------------------
-        .i_rxd              ( RxD               ), // [I][1] Serial Receive Data
-        .o_data             ( w_rx_data         ), // [O][8] Received byte
-        .o_valid            ( w_rx_valid        ));// [O][1] Received-byte-valid pulse
+    uart_receiver
+    #(  //------------------------------------------//-----------------------------------
+        // Parameters                               // Descriptions
+        //------------------------------------------//-----------------------------------
+        .CLK_FREQ           ( CLK_FREQ           ), // Clock frequency in hertz
+        .D                  ( 8                  )) // Width of the data bus
+    u_AXIM_UART_Receiver                            //-----------------------------------
+    (   //------------------------------------------//-----------------------------------
+        // Global Signals                           //  Direction, Size & Descriptions
+        //------------------------------------------//-----------------------------------
+        .clk                ( s_axim_clk         ), // [I][1] Clock Signal
+        .rst_n              ( s_axim_rst_n       ), // [I][1] Reset (Active-Low)
+        //------------------------------------------//-----------------------------------
+        // Configuration Signals                    // Direction, Size & Descriptions
+        //------------------------------------------//-----------------------------------
+        .oversampling_mode  ( r_oversampling_mode), // [I][1] Oversampling mode
+        .baud_rate          ( r_baud_rate        ), // [I][16] Baud rate
+        .stop_count         ( r_stop_count       ), // [I][1] Stop bit count (RX checks the first)
+        .data_count         ( r_data_count       ), // [I][2] Data bit count
+        .parity_en          ( r_parity_en        ), // [I][1] Expect a parity bit
+        .parity_odd         ( r_parity_odd       ), // [I][1] Parity sense (0 even, 1 odd)
+        .rx_clk             ( w_rx_clk           ), // [I][1] Receive clock
+        //------------------------------------------//-----------------------------------
+        // External uart Signals                    // Direction, Size & Descriptions
+        //------------------------------------------//-----------------------------------
+        .RxD                ( RxD                ), // [I][1] Serial Receive Data
+        .parallel_out       ( w_rx_data          ), // [O][8] Received data bits
+        .parallel_out_valid ( w_rx_valid         ), // [O][1] One-cycle pulse per frame
+        .o_frame_error      ( w_rx_frame_error   ), // [O][1] Frame's stop bit was low
+        .o_parity_error     ( w_rx_parity_error  ));// [O][1] Frame's parity bit was wrong
 
 endmodule : axim_uart
 `default_nettype wire

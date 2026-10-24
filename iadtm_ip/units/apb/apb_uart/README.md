@@ -6,11 +6,36 @@
 APB wrapper for the generic UART protocol engine.
 
 - Wrapper: `hdl/apb_uart.sv`
-- Shared core: `iadtm_ip/units/peripheral/uart/hdl/*.sv`
-- Testbench: `hvl/apb_uart_tb.sv`
+- Shared core: `iadtm_ip/units/peripheral/uart/hdl/*.sv` (`uart_timing_generator`,
+  `uart_transmitter`, `uart_receiver`)
+- Testbench: `hvl/apb_uart_tb.sv` (directed, self-checking)
+
+TX and RX share one `uart_timing_generator`, so BAUD and CTRL apply to both
+directions. Parity is not exposed: both directions run without a parity bit.
 
 Register map:
-- `0x00` TXDATA (`[7:0]`)
-- `0x04` BAUD (`[15:0]`)
-- `0x08` CTRL (`[0]=oversampling_mode, [1]=stop_count, [3:2]=data_count, [8]=tx_start`)
-- `0x0C` STATUS (`[0]=reserved, [1]=clk_en pulse indicator`)
+
+| Offset | Register | Access | Fields |
+| --- | --- | --- | --- |
+| `0x00` | TXDATA | RW | `[7:0]` write: byte to transmit (ignored while TX is busy); read: last byte written |
+| `0x04` | BAUD | RW | `[15:0]` baud rate in bits per second (reset 9600) |
+| `0x08` | CTRL | RW | `[0]` oversampling (0 = 16x, 1 = 13x); `[1]` stop bits (0 = 1, 1 = 2; RX checks only the first); `[3:2]` data bits (`00` = 5 … `11` = 8, reset 8); `[9]` write 1 to clear RX overrun |
+| `0x0C` | STATUS | R | `[0]` rx_valid; `[1]` clk_en (timing-generator tick); `[2]` rx_overrun; `[3]` tx_ready |
+| `0x10` | RXDATA | R | `[7:0]` last received data bits, right-aligned; reading clears rx_valid |
+
+A received frame whose stop bit is low is dropped. A frame that arrives while
+rx_valid is still set overwrites RXDATA and sets rx_overrun.
+
+The baud rate is only as accurate as `uart_timing_generator`'s integer tick period
+(`BUG-017`): at a 25 MHz APB clock, 9600 baud runs 0.47 % fast.
+
+## Verification
+
+```bash
+make verilator_all
+```
+
+`apb_uart_tb` checks register readback, TX start, the SLVERR response, and RX at
+a non-default BAUD, with 7 data bits, at 13x, with a framing error, and with an
+overrun (15 checks). `make iverilog_all` stops in `hvl/apb_uart_hvl_pkg.sv`, a UVM
+package Icarus cannot parse.

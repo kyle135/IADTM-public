@@ -47,10 +47,12 @@ clean:
 	-rm -f *.pb
 	-rm -f *.wdb
 	-rm -rf xsim.dir
-	-rm -f *.timestamp
+	-rm -f *.timestamp .*.timestamp
+	-rm -rf obj_dir_*
 
 iverilog_all: .iverilog.simulate.timestamp
 xilinx_all: .xilinx.simulate.timestamp
 questa_all: .questa.simulate.timestamp
+verilator_all: .verilator.simulate.timestamp
 
-.PHONY: clean iverilog_all xilinx_all questa_all
+.PHONY: clean iverilog_all xilinx_all questa_all verilator_all

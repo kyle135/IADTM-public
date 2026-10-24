@@ -5,14 +5,13 @@
 // File:        uart_transmitter_tb.sv
 // Module:      uart_transmitter_tb
 // Description: Directed, self-checking testbench for the uart_transmitter core
-//              (the cleanly observable half of the peripheral/uart component
-//              library; uart_receiver does not expose received data on a port).
+//              (hvl/uart_receiver_tb.sv covers the receiver).
 //
 //              tx_clk is the module's oversample tick; one bit period is
 //              w_oversample_div ticks (16 in mode 0). The TB drives tx_clk,
 //              starts a frame, samples TxD at mid-bit for 10 bit periods
 //              (start + 8 data LSB-first + stop) and checks the framing and
-//              payload. Runs under Icarus Verilog (`make iverilog_all`).
+//              payload. Runs under Verilator (`make verilator_all`) or Icarus.
 //---------------------------------------------------------------------------------------
 `default_nettype none
 `timescale 1ns/1ps

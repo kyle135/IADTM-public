@@ -16,7 +16,10 @@
 //       write (so software polling right after a write sees BUSY, not READY).
 //    3. The free-running TX heartbeat is gated behind TX_HEARTBEAT (default 0).
 //    4. Dropped the CTRL bit-8 self-trigger (TXDATA write is the trigger now).
-//  RX is unchanged (uart_rx_simple @ fixed 9600; rx_valid clears on RXDATA read).
+//  REWORK (2026-10-24) - RX uses uart_receiver on the same timing generator as
+//  TX, so BAUD and CTRL (oversampling, data bits) apply to both directions; it
+//  was uart_rx_simple at a fixed 9600 8N1 (BUG-011). Frames with a low stop bit
+//  are dropped; rx_valid clears on an RXDATA read.
 //
 //  STATUS register ($0C) bit map (read):
 //      [0] rx_valid   - a received byte is waiting   (UART_RXRDY = $01)
@@ -65,7 +68,7 @@ module apb_uart
     //  Local parameters
     //-----------------------------------------------------------------------------------
     localparam logic [A-1:0] ADDR_TXDATA = 'h00;// Transmit data register (write to send)
-    localparam logic [A-1:0] ADDR_BAUD   = 'h04;// Baud rate divisor register (UART clock = pclk/(baud+1))
+    localparam logic [A-1:0] ADDR_BAUD   = 'h04;// Baud rate register (bits per second, TX and RX)
     localparam logic [A-1:0] ADDR_CTRL   = 'h08;// Control register (oversampling, stop bits, data bits, RX overrun clear)
     localparam logic [A-1:0] ADDR_STATUS = 'h0C;// Status register (RX ready, RX overrun, TX ready)
     localparam logic [A-1:0] ADDR_RXDATA = 'h10;// Receive data register (read to get received byte)
@@ -74,8 +77,8 @@ module apb_uart
     // Local nets
     //-----------------------------------------------------------------------------------
     // Register storage                         //---------------------------------------
-    logic        r_oversampling_mode;           // 0=16x oversampling, 1=8x oversampling
-    logic [15:0] r_baud_rate;                   // baud rate divisor (UART clock = pclk/(baud+1))
+    logic        r_oversampling_mode;           // 0=16x oversampling, 1=13x oversampling
+    logic [15:0] r_baud_rate;                   // baud rate in bits per second (TX and RX)
     logic        r_stop_count;                  // 0=1 stop bit, 1=2 stop bits
     logic [ 1:0] r_data_count;                  // 00=5 bits, 01=6 bits, 10=7 bits, 11=8 bits
     logic [ 7:0] r_tx_data;                     // stage: data registered, fire trigger next cycle
@@ -100,10 +103,9 @@ module apb_uart
     // Sink unused APB input bits               //---------------------------------------
     logic        w_unused_pprot;                // APB protection type is unused (XOR of all bits should be 0)
     logic        w_unused_inputs;               // APB upper address, upper write-data, upper byte strobes are unused (AND of all bits should be 0)
-    logic        w_uart_capture;                // UART capture signal (not used, tied to 0)
-    logic        w_uart_rts;                    // UART RTS signal (not used, tied to 0)
-    logic [7:0]  w_rx_data;                     // received byte from the simple RX module
-    logic        w_rx_valid;                    // RX data valid from the simple RX module
+    logic [7:0]  w_rx_data;                     // received byte from uart_receiver
+    logic        w_rx_valid;                    // received-frame pulse from uart_receiver
+    logic        w_rx_frame_error;              // that frame's stop bit was low
 
     //-----------------------------------------------------------------------------------
     // Continuous assignments and combinational logic
@@ -123,9 +125,6 @@ module apb_uart
     assign w_unused_pprot  = ^i_pprot;
     // Sink unused APB input bits (upper address, upper write-data, upper byte strobes).
     assign w_unused_inputs = &{1'b0, i_paddr[7:6], i_pwdata[31:16], i_pstrb[3:2]};
-
-    assign w_uart_capture = 1'b0;
-    assign w_uart_rts     = 1'b0;
 
     always_comb begin : APB_READ_MUX
         o_pready  = 1'b1;
@@ -217,8 +216,8 @@ module apb_uart
                 end
             end
 
-            // ---- RX capture ----
-            if (w_rx_valid) begin
+            // ---- RX capture (frames with a low stop bit are dropped) ----
+            if (w_rx_valid && !w_rx_frame_error) begin
                 if (r_rx_valid)
                     r_rx_overrun <= 1'b1;
                 r_rx_data  <= w_rx_data;
@@ -243,11 +242,11 @@ module apb_uart
 
                     ADDR_BAUD[5:0]: begin
                         if (i_pstrb[0] || i_pstrb[1])           // allow writes to either byte of the 16-bit baud rate register
-                            r_baud_rate <= i_pwdata[15:0];      // update the baud rate divisor (UART clock = pclk/(baud+1))
+                            r_baud_rate <= i_pwdata[15:0];      // update the baud rate (bits per second)
                     end
                     ADDR_CTRL[5:0]: begin                       // 
                         if (i_pstrb[0]) begin                   // If the lower byte is written, update the control bits.
-                            r_oversampling_mode <= i_pwdata[0]; // Set oversampling mode (0=16x, 1=8x)
+                            r_oversampling_mode <= i_pwdata[0]; // Set oversampling mode (0=16x, 1=13x)
                             r_stop_count        <= i_pwdata[1]; // Set stop bit count (0=1 stop bit, 1=2 stop bits)
                             r_data_count        <= i_pwdata[3:2];// Set data bit count (00=5 bits, 01=6 bits, 10=7 bits, 11=8 bits)
                             if (i_pwdata[9])                    // If CTRL[9] is set, clear the RX overrun flag.
@@ -279,8 +278,8 @@ module apb_uart
         //-----------------------------------------//------------------------------------
         // UART Timing Generator Signals           // Size & Descriptions
         //-----------------------------------------//------------------------------------
-        .baud_rate         ( r_baud_rate        ), // [16] baud rate divisor (UART clock = pclk/(baud+1))
-        .oversampling_mode ( r_oversampling_mode), // [ 1] 0=16x oversampling, 1=8x oversampling
+        .baud_rate         ( r_baud_rate        ), // [16] baud rate (bits per second)
+        .oversampling_mode ( r_oversampling_mode), // [ 1] 0=16x oversampling, 1=13x oversampling
         //-----------------------------------------//------------------------------------
         // UART Timing Generator Outputs           // Size & Descriptions
         //-----------------------------------------//------------------------------------
@@ -303,8 +302,8 @@ module apb_uart
         //-----------------------------------------//------------------------------------
         // UART Configuratio Signals               // Size & Descriptions
         //-----------------------------------------//------------------------------------
-        .oversampling_mode ( r_oversampling_mode), // [ 1] 0=16x oversampling, 1=8x oversampling
-        .baud_rate         ( r_baud_rate        ), // [16] baud rate divisor (UART clock = pclk/(baud+1))
+        .oversampling_mode ( r_oversampling_mode), // [ 1] 0=16x oversampling, 1=13x oversampling
+        .baud_rate         ( r_baud_rate        ), // [16] baud rate (bits per second)
         .stop_count        ( r_stop_count       ), // [ 1] 0=1 stop bit, 1=2 stop bits
         .data_count        ( r_data_count       ), // [ 2] 00=5 bits, 01=6 bits, 10=7 bits, 11=8 bits
         .parity_en         ( 1'b0               ), // [ 1] no parity bit (not exposed in this register map)
@@ -327,44 +326,30 @@ module apb_uart
         .D                 ( 8                  )) // Data width (bits)
     u_uart_receiver                                //------------------------------------
     (   //-----------------------------------------//------------------------------------
-        // Globals Signals                         // Size & Descriptions      
+        // Globals Signals                         // Size & Descriptions
         //-----------------------------------------//------------------------------------
         .clk               ( i_pclk             ), // [ 1] APB clock
-        .rst_n              ( i_presetn          ), // [ 1] APB active-low asynchronous reset
+        .rst_n             ( i_presetn          ), // [ 1] APB active-low asynchronous reset
         //-----------------------------------------//------------------------------------
         // UART Configuration Signals              // Size & Descriptions
         //-----------------------------------------//------------------------------------
-        .oversampling_mode ( r_oversampling_mode), // [ 1] 0=16x oversampling, 1=8x oversampling
-        .baud_rate         ( r_baud_rate        ), // [16] baud rate divisor (UART clock = pclk/(baud+1))
-        .stop_count        ( r_stop_count       ), // [ 1] 0=1 stop bit, 1=2 stop bits
+        .oversampling_mode ( r_oversampling_mode), // [ 1] 0=16x oversampling, 1=13x oversampling
+        .baud_rate         ( r_baud_rate        ), // [16] baud rate (bits per second)
+        .stop_count        ( r_stop_count       ), // [ 1] 0=1 stop bit, 1=2 stop bits (RX checks the first)
         .data_count        ( r_data_count       ), // [ 2] 00=5 bits, 01=6 bits, 10=7 bits, 11=8 bits
-        .capture           ( w_uart_capture     ), // [ 1] capture signal (not used, tied to 0)
+        .parity_en         ( 1'b0               ), // [ 1] no parity bit (not exposed in this register map)
+        .parity_odd        ( 1'b0               ), // [ 1] unused with parity_en = 0
         //-----------------------------------------//------------------------------------
         // UART Receiver Signals                   // Size & Descriptions
         //-----------------------------------------//------------------------------------
         .rx_clk            ( w_rx_clk           ), // [ 1] receiver clock (from timing generator)
-        .RTS               ( w_uart_rts         ), // [ 1] RTS signal (not used, tied to 0)
-        .CTS               (                    ), // [ 1] CTS signal (not used, left unconnected)
-        .RxD               ( i_rxd              ));// [ 1] UART receive data
-
-    uart_rx_simple
-    #(  //-----------------------------------------//------------------------------------
-        // Parameters                              // Descriptions
-        //-----------------------------------------//------------------------------------    
-        .CLK_FREQ          ( CLK_FREQ           ), // APB clock frequency (Hz)
-        .BAUD              ( 9_600              )) // UART baud rate (bps)
-    u_uart_rx_simple
-    (   //-----------------------------------------//------------------------------------
-        // Globals Signals                         // Size & Descriptions      
-        //-----------------------------------------//------------------------------------
-        .i_clk             ( i_pclk             ), // [ 1] APB clock
-        .i_rst_n            ( i_presetn          ), // [ 1] APB active-low asynchronous reset
-        //-----------------------------------------//------------------------------------
-        // UART Receiver Signals                   // Size & Descriptions
-        //-----------------------------------------//------------------------------------
-        .i_rxd             ( i_rxd              ), // [ 1] UART receive data
-        .o_data            ( w_rx_data          ), // [ 8] parallel data output (received byte)
-        .o_valid           ( w_rx_valid         ));// [ 1] parallel data output valid (single-cycle pulse)
+        .RxD               ( i_rxd              ), // [ 1] UART receive data
+        .parallel_out      ( w_rx_data          ), // [ 8] received data bits (right-aligned)
+        .parallel_out_valid( w_rx_valid         ), // [ 1] one-cycle pulse per received frame
+        .o_frame_error     ( w_rx_frame_error   ), // [ 1] frame's stop bit was low
+        /* verilator lint_off PINCONNECTEMPTY */
+        .o_parity_error    (                    ));// [ 1] unused with parity_en = 0
+        /* verilator lint_on PINCONNECTEMPTY */
 
 endmodule : apb_uart
 `default_nettype wire
