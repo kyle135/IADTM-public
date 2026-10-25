@@ -188,7 +188,7 @@ module sdram_512m16_controller #(
             r_ref_req  <= 1'b0;
         end
         else begin
-            if (r_refi_cnt == REFI_W'(C_REFI)) begin
+            if (r_refi_cnt == REFI_W'(C_REFI - 1)) begin   // period = C_REFI clocks, never above T_REFI_NS
                 r_refi_cnt <= '0;
                 r_ref_req  <= 1'b1;
             end

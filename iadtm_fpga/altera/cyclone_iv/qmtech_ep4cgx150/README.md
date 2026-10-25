@@ -385,14 +385,14 @@ multiplier once the per-command CDC/APB overhead is amortized over 8 words inste
 
 ### Prerequisites
 
-Tool discovery is shared through [`../../inc/tools.mk`](../../inc/tools.mk).
+Tool discovery is shared through [`../../../inc/tools.mk`](../../../inc/tools.mk).
 Set `ALTERA_HOME`, `QUARTUS_BIN`, or `QUARTUS` for the local Quartus 18.0
 installation when it is not found automatically.
 
 ### Full Build (Synthesis → Fit → Asm → STA)
 
 ```bash
-cd altera/cyclone_iv_ep4cgx150
+cd iadtm_fpga/altera/cyclone_iv/qmtech_ep4cgx150
 make clean
 make bit
 ```
@@ -406,6 +406,34 @@ make fit            # Place & Route (quartus_fit)
 make asm            # Assembler (quartus_asm) → generates .sof
 make sta            # Static Timing Analysis (quartus_sta)
 ```
+
+### SDRAM Refresh Check
+
+```bash
+make sdram_refresh_check
+```
+
+Simulates each SDRAM controller with Verilator at the clock the board runs it at, under
+back-to-back random reads and writes, and timestamps every AUTO REFRESH after init
+([`hvl/sdram_refresh_tb.sv`](hvl/sdram_refresh_tb.sv)). A row is refreshed once per
+8,192 refreshes (4,096 for the HY57V641620 engine), so the bench fails if any 8,192
+consecutive refreshes span more than the parts' 64 ms. Both 256 Mbit parts need 8,192
+refreshes per 64 ms (7,812.5 ns on average); SDRAM #1 is a Winbond W9825G6KH-6.
+
+Results on 2026-10-24 (Verilator 5.048):
+
+| Controller | Used for | Clock | Average interval | Longest 8,192-refresh span | Longest gap |
+|------------|----------|-------|------------------|----------------------------|-------------|
+| `sdram_256m16_controller` | SDRAM #1 (core board) | 20 MHz | 7,800 ns | 63,897.8 µs | 8,050 ns |
+| `sdram_512m16_controller` | SDRAM #2 (`apb_sdram`, slot 6) | 50 MHz | 7,800 ns | 63,897.7 µs | 7,900 ns |
+| `sdram_hy57v641620_controller` | board copy of the engine | 20 MHz | 15,600 ns | 63,897.8 µs (4,096) | 15,850 ns |
+
+The refresh timer is free running and the FSM serves a request within a few clocks, so the
+average interval is exactly `T_REFI_NS` and an access that delays one refresh shortens the
+next gap. Before 2026-10-24 the timer wrapped after `C_REFI + 1` clocks: 7,850 ns at 20 MHz
+and 7,820 ns at 50 MHz, so 8,192 refreshes took 64.31 ms and 64.06 ms. The HY57V641620
+engine's default `T_REFI_NS = 15_625` equals that part's limit, so it has no margin of its
+own: it passes at 20 MHz with 102 µs to spare per window but only 20 µs at 50 MHz.
 
 ### Programming
 ```bash
@@ -430,6 +458,7 @@ Resolve board power, `nCONFIG`/`nSTATUS`/`CONF_DONE`, `nCE`, and MSEL state befo
 | File | Purpose |
 |------|---------|
 | `hdl/fpga_top.sv` | Top-level wrapper (clock, reset, SDRAM arbiter, I/O) |
+| `hvl/sdram_refresh_tb.sv` | SDRAM refresh-interval bench (`make sdram_refresh_check`) |
 | `ip/sys_pll.v` | ALTPLL megafunction (20 MHz generator: ×2÷5) |
 | `syn/fpga_top.sdc` | Timing constraints (clocks, multi-cycle paths, false paths) |
 | `syn/fpga_top.qsf` | Quartus project settings |
@@ -441,6 +470,7 @@ Resolve board power, `nCONFIG`/`nSTATUS`/`CONF_DONE`, `nCE`, and MSEL state befo
 - `syn/output_files/` — Report and compile output
 - `syn/fpga_top.sof` — SRAM bitstream (4.8 MB, regenerated each build)
 - `syn/*.rpt` — Reports (MAP, FIT, ASM, STA)
+- `obj_refresh_*/`, `sdram_refresh.log` — `make sdram_refresh_check` output
 
 ---
 
@@ -472,7 +502,6 @@ Resolved and benign-by-design items, with rationale, remain in the
 
 2. **Memory:**
    - Optional: also map SDRAM #2 into the CPU memory arbiter as contiguous main RAM
-   - Verify SDRAM refresh timing at 20 MHz (T_REFI = 7800 ns)
    - Validate `apb_sdcard` against a physical microSD (CRC/timing, R2/R3 cases, multi-block)
    - Burst SDRAM support — Gates 1–5 in the **SDRAM Burst Support** section above
 
@@ -816,3 +845,4 @@ committed (the tracked prepare-commit-msg hook auto-applies only the area tag, n
 | 2026-07-24 | `b0c6f30c` | Added a **Module Wiring & Power Map** section (before Revision History): an ASCII connector map of what docks on which J4/J5 pins, a power-routing table + Rail A/B/C flow diagram answering where power comes from (core-board DC input → on-board regulators for FPGA/SDRAM #1; VIN pins 63–64 → carrier 3V3 buck for the modules; CP2102 self-powered over USB), the hard-rules callouts (no module power from FPGA pins, don't load the 3V3 end-rail, CP2102 +5V do-not-insert), and a per-module wiring summary table | Kyle D. Gilsdorf |
 | 2026-07-24 | `b0c6f30c` | Added a to-scale carrier-board layout drawing (`doc/carrier_board_layout.svg`, SVG) — top view with CN1/CN2 mating J4/J5, every module socket placed at its true header pin range, power rails, and the VIN→3V3 buck + distribution bus — and embedded it in the **Carrier Board** section. Geometry is to scale (67.1 × 84.1 mm, 2.54 mm pitch); power routing, mounting holes, and module-body depths are indicative pending fab | Kyle D. Gilsdorf |
 | 2026-07-24 | `71d2cb8d` | Added a top-level **`fpga_top` block diagram** (`doc/fpga_top_diagram.svg` + rasterized `.png`) generated from the RTL — quad-core `mips32_1x4` (i_/d_ AHB-Lite), boot ROM, SDRAM #1 sequencer + `sdram_256m16_controller`, AHB→APB bridge, and the `apb_peripherals` cluster (slots 0/2/3/6/7) fanning out to the external devices, with `sys_pll` clock domains (20 MHz / 50 MHz CDC) color-coded — and embedded the PNG at the top of the README | Kyle D. Gilsdorf |
+| 2026-10-24 | (pending) | **SDRAM refresh interval verified (`VER-004`).** The refresh timer in `sdram_256m16_controller`, `sdram_512m16_controller` and the board copy of `sdram_hy57v641620_controller` wrapped after `C_REFI + 1` clocks, so the average interval was 7,850 ns for SDRAM #1 at 20 MHz and 7,820 ns for SDRAM #2 at 50 MHz, over the 7,812.5 ns that 8,192 refreshes per 64 ms allow; it now wraps after `C_REFI` clocks (7,800 ns). Added `hvl/sdram_refresh_tb.sv` and `make sdram_refresh_check`, which fails the old timer and passes the new one under back-to-back traffic. Fixed the Makefile's `tools.mk`, boot-ROM and OpenOCD paths, which were one directory short after the move to `cyclone_iv/`. | Kyle D. Gilsdorf |

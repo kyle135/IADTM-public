@@ -4,3 +4,5 @@ syn/incremental_db/
 syn/*.rpt
 syn/*.summary
 syn/*.smsg
+obj_refresh_*
+sdram_refresh.log

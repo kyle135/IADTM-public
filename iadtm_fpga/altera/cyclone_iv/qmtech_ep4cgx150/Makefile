@@ -2,13 +2,13 @@ PROJECT     := fpga_top
 PROJECT_DIR := syn
 
 SW_DIR      := sw
-BOOT_ROM_DST := ../../../iadtm_ip/units/cpu/mips32_1x4/hdl/boot_rom.hex
+BOOT_ROM_DST := ../../../../iadtm_ip/units/cpu/mips32_1x4/hdl/boot_rom.hex
 BOOT_ROM_SRC ?= $(SW_DIR)/program.hex
 ROM_PROGRAM  ?= main
 
 THIS_MAKEFILE           := $(word $(words $(MAKEFILE_LIST)),$(MAKEFILE_LIST))
 THIS_MAKEFILE_DIRECTORY := $(dir $(THIS_MAKEFILE))
-include $(abspath $(THIS_MAKEFILE_DIRECTORY)/../../inc/tools.mk)
+include $(abspath $(THIS_MAKEFILE_DIRECTORY)/../../../inc/tools.mk)
 
 QUARTUS     ?= $(QUARTUS_BIN)
 
@@ -25,7 +25,7 @@ QUARTUS_EDA := $(QUARTUS)/quartus_eda
 # USB topology changes across reconnects; callers may still override this value.
 EP4CGX150_USB_PATH ?= $(shell jtagconfig 2>/dev/null | awk '/USB-Blaster/ { sub(/^.*\[/, ""); sub(/\].*$$/, ""); print; exit }')
 EP4CGX150_ID       := 0x028040dd
-OPENOCD_PATH       := ../../inc/openocd-usb-path
+OPENOCD_PATH       := ../../../inc/openocd-usb-path
 EP4CGX150_SVF      ?= $(PROJECT_DIR)/output_files/$(PROJECT).svf
 
 SOF_CANDIDATES := $(PROJECT_DIR)/output_files/$(PROJECT).sof $(PROJECT_DIR)/$(PROJECT).sof
@@ -38,7 +38,7 @@ CABLE       ?= USB-Blaster [$(EP4CGX150_USB_PATH)]
 
 PROJECT_FILE := $(PROJECT_DIR)/$(PROJECT).qpf
 
-.PHONY: all build synth fit asm sta bit program sim quartus_sim clean help bootrom_sync quartus_check_ep4cgx150 ocd_check_ep4cgx150 program_openocd
+.PHONY: all build synth fit asm sta bit program sim quartus_sim clean help bootrom_sync quartus_check_ep4cgx150 ocd_check_ep4cgx150 program_openocd sdram_refresh_check
 
 all: bit
 
@@ -131,7 +131,28 @@ quartus_sim: bit
 	    $(PROJECT_DIR)/$(PROJECT) -c $(PROJECT) \
 	    --simulation --tool=modelsim --format=verilog
 
+# ----------------------------------------------------------------------
+# SDRAM refresh-interval check (Verilator): each controller at the clock the
+# board runs it at, under back-to-back random traffic. Fields: ENGINE CLK_HZ
+# REF_ROWS module (see hvl/sdram_refresh_tb.sv).
+# ----------------------------------------------------------------------
+REFRESH_CONFIGS := 0:20000000:8192:sdram_256m16_controller \
+                   1:50000000:8192:sdram_512m16_controller \
+                   2:20000000:4096:sdram_hy57v641620_controller
+
+sdram_refresh_check:
+	@rm -f sdram_refresh.log
+	@set -e; for cfg in $(REFRESH_CONFIGS); do \
+		e=$${cfg%%:*}; rest=$${cfg#*:}; hz=$${rest%%:*}; rest=$${rest#*:}; rows=$${rest%%:*}; mod=$${rest#*:}; \
+		$(VERILATOR) --binary --timing -Wno-fatal -Wno-lint -Wno-style -sv \
+		    --top-module sdram_refresh_tb -GENGINE=$$e -GCLK_HZ=$$hz -GREF_ROWS=$$rows \
+		    --Mdir obj_refresh_$$e -o sim hdl/$$mod.sv hvl/sdram_refresh_tb.sv > obj_refresh_$$e.log 2>&1 \
+		    || { cat obj_refresh_$$e.log; exit 1; }; \
+		./obj_refresh_$$e/sim | tee -a sdram_refresh.log | grep '^\[sdram_refresh_tb\]'; \
+	done
+
 clean:
+	rm -rf obj_refresh_* sdram_refresh.log
 	rm -rf $(PROJECT_DIR)/db
 	rm -rf $(PROJECT_DIR)/incremental_db
 	rm -rf $(PROJECT_DIR)/output_files
@@ -151,6 +172,7 @@ help:
 	  '  make program_openocd - program .svf over OpenOCD (debug/fallback path)' \
 		  '  make sim    - generate Quartus simulation files for Questa/ModelSim' \
 		  '  make quartus_sim - alias of sim' \
+	  '  make sdram_refresh_check - simulate the SDRAM refresh interval of each controller' \
 	  '  make clean  - remove Quartus-generated build artifacts' \
 	  '' \
 	  'Variables:' \
