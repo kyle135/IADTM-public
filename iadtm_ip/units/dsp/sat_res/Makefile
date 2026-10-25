@@ -4,10 +4,19 @@ THIS_MAKEFILE_DIRECTORY := $(dir $(THIS_MAKEFILE))
 IADTM_IP_DIRECTORY := $(abspath $(THIS_MAKEFILE_DIRECTORY)/../../..)
 IP_NAME := dsp
 UNIT_NAME := sat_res
-TOPS :=
-
-include $(IADTM_IP_DIRECTORY)/inc/tools.mk
-
-clean: clean_global
-
-.PHONY: clean
+TOP_NAME := sat_res
+LIBRELANE_TOP := $(TOP_NAME)
+include $(abspath $(IADTM_IP_DIRECTORY)/inc/tools.mk)
+include $(abspath $(IADTM_IP_DIRECTORY)/units/dsp/sat_res/inc/sat_res_filelist.mk)
+TOPS := $(TOP_NAME)
+VERILOG_INCLUDE := $(sort $(ALL_VERILOG_INCLUDE))
+VERILOG_HDL_FILES := $(sort $(ALL_VERILOG_HDL_FILES))
+VERILOG_HVL_FILES := $(sort $(ALL_VERILOG_HVL_FILES))
+clean:
+	-rm -rf obj_dir_*
+	-rm -f *.vcd *.vcd.fst *.jou *.log *.pb *.wdb *.timestamp
+	-rm -rf xsim.dir work
+verilator_all: .verilator.simulate.timestamp
+xilinx_all: .xilinx.simulate.timestamp
+questa_all: .questa.simulate.timestamp
+.PHONY: clean verilator_all xilinx_all questa_all

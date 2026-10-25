@@ -91,7 +91,6 @@ resolution in the affected README revision history or the repository changelog.
 | `HW-018` | Hardware | ECC memory | The codeword memory is read asynchronously, which Cyclone IV block RAM cannot do: Quartus builds it from 13,325 registers (23,294 logic elements) at the default `N = 8`, `D = 1024`, so `make altera_synth` targets the EP4CE115 instead of the EP4CE6. Add a registered-read option. | [Unit README](iadtm_ip/units/memory/ecc_memory/README.md) |
 | `HW-019` | Hardware | AXI VGA | At its defaults (640x480, 30-bit pixels) the framebuffer and its AXI readback copy need 18.4 Mbit of block RAM (600 RAMB36), more than any installed 7-series part holds and far more than the EP4CE6; `make xilinx_synth` targets the `xcu50`. Choose between smaller defaults, dropping the readback copy, and external memory. | [Unit README](iadtm_ip/units/axim/axim_vga/README.md) |
 | `HW-020` | Hardware | PlayStation | `ps1_ram` holds the 2 MB main RAM on-chip (16.8 Mbit, 512 RAMB36), so `make xilinx_synth` targets the `xcku035`. Move main RAM behind a board-level memory interface. | [Unit README](iadtm_ip/units/consoles/ps1/README.md) |
-| `FEAT-036` | Feature | Saturate/resize | Implement `dsp/sat_res`: its `hdl/` directory is empty, so the synthesis flows skip the unit. | [Unit README](iadtm_ip/units/dsp/sat_res/README.md) |
 
 ## P3 — Optional and Long-Term Work
 

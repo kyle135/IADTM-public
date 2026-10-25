@@ -152,6 +152,7 @@ Development markers: ✅ implementation tracked as complete; 🚧 in progress;
 - ✅ dsp
   - ✅ [dds](units/dsp/dds/README.md)
   - ✅ [phase_generator](units/dsp/phase_generator/README.md)
+  - ✅ [sat_res](units/dsp/sat_res/README.md) — **Simulation Verified** signed resize with saturation and an overflow flag, as a module and as includable functions
 - ✅ [ethernet](units/ethernet/README.md)
 
 ### FIFO / Graphics / Math / Memory
