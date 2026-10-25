@@ -125,11 +125,11 @@ module ahb_direct_mapped_cache #(
     parameter int A = 32,                       // Address width in bits
     parameter int D = 32                        // Data width in bits
 )(
-    input  logic         clk,
-    input  logic         rst_n,
+    input  logic         i_clk,
+    input  logic         i_rst_n,
     // AHB-Lite slave port (CPU → cache)
-    input  logic         s_HSEL,
-    input  logic [  1:0] s_HTRANS,
+    input  logic         i_s_HSEL,
+    input  logic [  1:0] i_s_HTRANS,
     input  logic         s_HWRITE,
     input  logic [  2:0] s_HSIZE,
     input  logic [A-1:0] s_HADDR,

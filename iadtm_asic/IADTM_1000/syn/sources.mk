@@ -5,6 +5,7 @@
 # into the ASIC build.
 
 PACKAGE_HDL := \
+    $(IADTM_IP)/units/math/hdl/math_common_pkg.sv \
     $(IADTM_IP)/units/cpu/mips32_1/hdl/mips32_1_hdl_pkg.sv \
     $(IADTM_IP)/units/cpu/mips32_1/alu/hdl/alu_hdl_pkg.sv \
     $(IADTM_IP)/units/cpu/mips32_1/coprocessor_0/hdl/coprocessor_0_hdl_pkg.sv \

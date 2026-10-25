@@ -110,8 +110,8 @@ coverage; add Yosys synthesis infrastructure.
 | `IADTM_1000/hdl/asic_top.sv` | ✅ | Full SoC top — all 7 sub-modules instantiated |
 | `IADTM_1000/syn/blackbox_stubs.sv` | ✅ | Yosys black-box declarations for DDR2 controller, PCIe endpoint, AHB cache |
 | `IADTM_1000/syn/asic_top.ys` | ✅ | Yosys synthesis script (read sources, hierarchy check, synth, stat, write_json) |
-| `IADTM_1000/Makefile` | ✅ | `check-sources`, `check`, `synthesize_design`, `clean`, and `help` targets |
-| `IADTM_1000/syn/sources.mk` | ✅ | Explicit 88-file hierarchy manifest; no recursive source discovery |
+| `IADTM_1000/Makefile` | ✅ | `check-sources`, `check` (Verilator 5 lint-only elaboration), `check-iverilog`, `synthesize_design`, `clean`, and `help` targets |
+| `IADTM_1000/syn/sources.mk` | ✅ | Explicit 90-file hierarchy manifest; no recursive source discovery |
 
 **Historical Synthesis Results (Yosys 0.63):**
 
