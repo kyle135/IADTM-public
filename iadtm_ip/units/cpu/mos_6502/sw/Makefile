@@ -2,28 +2,40 @@ PYTHON   ?= python3
 OUT_DIR  ?= out
 HEX_OUT  ?= $(OUT_DIR)/test_rom.hex
 BIN_OUT  ?= $(OUT_DIR)/test_rom.bin
-REG_BIN  ?= /tmp/mos6502_regression_tb.out
-KLAUS_BIN ?= /tmp/mos6502_klaus_tb.out
-ALU_BIN  ?= /tmp/mos6502_alu_tb.out
-TWOA03_BIN ?= /tmp/mos6502_2a03_decimal_tb.out
-IR_BIN   ?= /tmp/mos6502_ir_tb.out
-ADDR_BIN ?= /tmp/mos6502_addr_tb.out
-BUS_BIN  ?= /tmp/mos6502_bus_tb.out
-CTRL_BIN ?= /tmp/mos6502_ctrl_tb.out
-INT_BIN  ?= /tmp/mos6502_integration_tb.out
-CYCLE_BIN ?= /tmp/mos6502_bus_cycle_tb.out
+
+# Verilator builds each bench into the directory of its executable (obj_dir_*
+# here, which git ignores); the executable takes the benches' plusargs directly.
+VERILATOR      ?= $(firstword $(wildcard /NAS/tools/verilator/5.048/bin/verilator) $(shell which verilator 2>/dev/null))
+VERILATOR_JOBS ?= $(shell nproc 2>/dev/null || echo 4)
 
 THIS_DIR  := $(dir $(abspath $(lastword $(MAKEFILE_LIST))))
+REG_BIN    ?= $(THIS_DIR)obj_dir_regression/Vmos_6502_regression_tb
+KLAUS_BIN  ?= $(THIS_DIR)obj_dir_klaus/Vmos_6502_klaus_tb
+ALU_BIN    ?= $(THIS_DIR)obj_dir_alu/Vmos_6502_alu_tb
+TWOA03_BIN ?= $(THIS_DIR)obj_dir_2a03_decimal/Vmos_6502_2a03_decimal_tb
+IR_BIN     ?= $(THIS_DIR)obj_dir_ir/Vmos_6502_instruction_register_tb
+ADDR_BIN   ?= $(THIS_DIR)obj_dir_addr/Vmos_6502_address_unit_tb
+BUS_BIN    ?= $(THIS_DIR)obj_dir_bus/Vmos_6502_bus_interface_tb
+CTRL_BIN   ?= $(THIS_DIR)obj_dir_ctrl/Vmos_6502_control_unit_tb
+INT_BIN    ?= $(THIS_DIR)obj_dir_integration/Vmos_6502_integration_tb
+CYCLE_BIN  ?= $(THIS_DIR)obj_dir_bus_cycle/Vmos_6502_bus_cycle_tb
+
 MATH_HDL  := $(abspath $(THIS_DIR)../../../math/fixed_point)
+MATH_PKG  := $(abspath $(THIS_DIR)../../../math/hdl/math_common_pkg.sv)
 CPU_HDL   := $(abspath $(THIS_DIR)../hdl)
 CPU_HVL   := $(abspath $(THIS_DIR)../hvl)
 
 # Math sub-blocks required by mos_6502_alu.sv
 MATH_HDL_FILES := \
+	$(MATH_PKG) \
 	$(MATH_HDL)/add/hdl/*.sv \
 	$(MATH_HDL)/shift_rotate/hdl/*.sv \
 	$(MATH_HDL)/hdl/fixed_point_add_subtract.sv \
 	$(MATH_HDL)/hdl/fixed_point_shift_rotate.sv
+
+# $(call vl_build,<top module>,<executable>,<sources>)
+vl_build = $(VERILATOR) --binary --timing -sv -Wno-fatal -j $(VERILATOR_JOBS) \
+	--top-module $(1) --Mdir $(dir $(2)) -o $(notdir $(2)) $(3)
 
 .PHONY: all rom regression_compile regression klaus_compile klaus_test alu_test_compile alu_test \
 	twoa03_decimal_test_compile twoa03_decimal_test \
@@ -37,7 +49,8 @@ rom:
 	$(PYTHON) build_test_rom.py --hex-out $(HEX_OUT) --bin-out $(BIN_OUT)
 
 regression_compile:
-	iverilog -g2012 \
+	$(call vl_build,mos_6502_regression_tb,$(REG_BIN),\
+	  $(MATH_PKG) \
 	  $(MATH_HDL)/add/hdl/*.sv \
 	  $(MATH_HDL)/compare/hdl/*.sv \
 	  $(MATH_HDL)/shift_rotate/hdl/*.sv \
@@ -45,14 +58,14 @@ regression_compile:
 	  $(MATH_HDL)/hdl/fixed_point_compare.sv \
 	  $(MATH_HDL)/hdl/fixed_point_shift_rotate.sv \
 	  $(CPU_HDL)/*.sv \
-	  $(CPU_HVL)/mos_6502_regression_tb.sv \
-	  -o $(REG_BIN)
+	  $(CPU_HVL)/mos_6502_regression_tb.sv)
 
 regression: regression_compile
 	$(PYTHON) run_regression.py
 
 klaus_compile:
-	iverilog -g2012 \
+	$(call vl_build,mos_6502_klaus_tb,$(KLAUS_BIN),\
+	  $(MATH_PKG) \
 	  $(MATH_HDL)/add/hdl/*.sv \
 	  $(MATH_HDL)/compare/hdl/*.sv \
 	  $(MATH_HDL)/shift_rotate/hdl/*.sv \
@@ -60,92 +73,80 @@ klaus_compile:
 	  $(MATH_HDL)/hdl/fixed_point_compare.sv \
 	  $(MATH_HDL)/hdl/fixed_point_shift_rotate.sv \
 	  $(CPU_HDL)/*.sv \
-	  $(CPU_HVL)/mos_6502_klaus_tb.sv \
-	  -o $(KLAUS_BIN)
+	  $(CPU_HVL)/mos_6502_klaus_tb.sv)
 
 klaus_test: klaus_compile
 	@echo "Usage: $(PYTHON) run_klaus.py --rom-bin /path/to/6502_functional_test.bin"
 
 alu_test_compile:
-	iverilog -g2012 \
+	$(call vl_build,mos_6502_alu_tb,$(ALU_BIN),\
 	  $(MATH_HDL_FILES) \
 	  $(CPU_HDL)/mos_6502_alu.sv \
-	  $(CPU_HVL)/mos_6502_alu_tb.sv \
-	  -o $(ALU_BIN)
+	  $(CPU_HVL)/mos_6502_alu_tb.sv)
 
 alu_test: alu_test_compile
-	vvp $(ALU_BIN)
+	$(ALU_BIN)
 
 twoa03_decimal_test_compile:
-	iverilog -g2012 \
-	  -s mos_6502_2a03_decimal_tb \
+	$(call vl_build,mos_6502_2a03_decimal_tb,$(TWOA03_BIN),\
 	  $(MATH_HDL_FILES) \
 	  $(CPU_HDL)/*.sv \
-	  $(CPU_HVL)/mos_6502_2a03_decimal_tb.sv \
-	  -o $(TWOA03_BIN)
+	  $(CPU_HVL)/mos_6502_2a03_decimal_tb.sv)
 
 twoa03_decimal_test: twoa03_decimal_test_compile
-	vvp $(TWOA03_BIN)
+	$(TWOA03_BIN)
 
 ir_test_compile:
-	iverilog -g2012 \
+	$(call vl_build,mos_6502_instruction_register_tb,$(IR_BIN),\
 	  $(CPU_HDL)/mos_6502_instruction_register.sv \
-	  $(CPU_HVL)/mos_6502_instruction_register_tb.sv \
-	  -o $(IR_BIN)
+	  $(CPU_HVL)/mos_6502_instruction_register_tb.sv)
 
 ir_test: ir_test_compile
-	vvp $(IR_BIN)
+	$(IR_BIN)
 
 addr_test_compile:
-	iverilog -g2012 \
+	$(call vl_build,mos_6502_address_unit_tb,$(ADDR_BIN),\
 	  $(CPU_HDL)/mos_6502_address_unit.sv \
-	  $(CPU_HVL)/mos_6502_address_unit_tb.sv \
-	  -o $(ADDR_BIN)
+	  $(CPU_HVL)/mos_6502_address_unit_tb.sv)
 
 addr_test: addr_test_compile
-	vvp $(ADDR_BIN)
+	$(ADDR_BIN)
 
 bus_test_compile:
-	iverilog -g2012 \
+	$(call vl_build,mos_6502_bus_interface_tb,$(BUS_BIN),\
 	  $(CPU_HDL)/mos_6502_bus_interface.sv \
-	  $(CPU_HVL)/mos_6502_bus_interface_tb.sv \
-	  -o $(BUS_BIN)
+	  $(CPU_HVL)/mos_6502_bus_interface_tb.sv)
 
 bus_test: bus_test_compile
-	vvp $(BUS_BIN)
+	$(BUS_BIN)
 
 control_test_compile:
-	iverilog -g2012 \
+	$(call vl_build,mos_6502_control_unit_tb,$(CTRL_BIN),\
 	  $(CPU_HDL)/mos_6502_control_unit.sv \
-	  $(CPU_HVL)/mos_6502_control_unit_tb.sv \
-	  -o $(CTRL_BIN)
+	  $(CPU_HVL)/mos_6502_control_unit_tb.sv)
 
 control_test: control_test_compile
-	vvp $(CTRL_BIN)
+	$(CTRL_BIN)
 
 integration_test_compile:
-	iverilog -g2012 \
-	  -s mos_6502_integration_tb \
+	$(call vl_build,mos_6502_integration_tb,$(INT_BIN),\
 	  $(MATH_HDL_FILES) \
 	  $(CPU_HDL)/*.sv \
-	  $(CPU_HVL)/mos_6502_integration_tb.sv \
-	  -o $(INT_BIN)
+	  $(CPU_HVL)/mos_6502_integration_tb.sv)
 
 integration_test: integration_test_compile
-	vvp $(INT_BIN)
+	$(INT_BIN)
 
 bus_cycle_test_compile:
-	iverilog -g2012 \
-	  -s mos_6502_bus_cycle_tb \
+	$(call vl_build,mos_6502_bus_cycle_tb,$(CYCLE_BIN),\
 	  $(MATH_HDL_FILES) \
 	  $(CPU_HDL)/*.sv \
-	  $(CPU_HVL)/mos_6502_bus_cycle_tb.sv \
-	  -o $(CYCLE_BIN)
+	  $(CPU_HVL)/mos_6502_bus_cycle_tb.sv)
 
 bus_cycle_test: bus_cycle_test_compile
-	vvp $(CYCLE_BIN)
+	$(CYCLE_BIN)
 
 baseline_unit_tests: alu_test ir_test addr_test bus_test control_test
 
 clean:
-	rm -rf $(OUT_DIR)
+	rm -rf $(OUT_DIR) $(THIS_DIR)obj_dir_*

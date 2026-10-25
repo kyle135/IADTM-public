@@ -22,7 +22,7 @@ VERILOG_INCLUDE   := $(call uniq,$(ALL_VERILOG_INCLUDE))
 VERILOG_HDL_FILES := $(call uniq,$(ALL_VERILOG_HDL_FILES))
 VERILOG_HVL_FILES := $(call uniq,$(ALL_VERILOG_HVL_FILES))
 
-.PHONY: help clean compile_sw iverilog_syntax_hdl iverilog_null_compile iverilog_all verilator_compile_for_simulation verilator_all xilinx_all questa_all mos6502_sta
+.PHONY: help clean compile_sw verilator_lint verilator_compile_for_simulation verilator_all xilinx_all questa_all mos6502_sta
 
 OPENSTA ?= /NAS/tools/openroad/tools/install/OpenROAD/bin/sta
 MOS6502_STA_LIB ?= $(shell $(LIBRELANE_PYTHON) -c 'import json; print(json.load(open("runs/mos_6502_native/resolved.json"))["LIB"]["*_tt_025C_1v80"][0])')
@@ -31,10 +31,7 @@ MOS6502_STA_CLOCK_PERIOD ?= $(LIBRELANE_CLOCK_PERIOD)
 help:
 	@echo "Targets:"
 	@echo "  compile_sw                        - Build ROM/software artifacts in sw/"
-	@echo "  iverilog_syntax_hdl               - HDL-only syntax check (shared tools.mk recipe)"
-	@echo "  iverilog_null_compile             - Alias for HDL-only syntax check"
-	@echo "  iverilog_compile_for_simulation   - Compile mos_6502_tb with Icarus (shared tools.mk recipe)"
-	@echo "  iverilog_all                      - Compile + run mos_6502_tb (shared tools.mk recipe)"
+	@echo "  verilator_lint                    - Verilator lint of the design and mos_6502_tb (shared tools.mk recipe)"
 	@echo "  verilator_compile_for_simulation  - Compile mos_6502_tb with Verilator (shared tools.mk recipe)"
 	@echo "  verilator_all                     - Compile + run mos_6502_tb with Verilator (shared tools.mk recipe)"
 	@echo "  librelane_synth                   - LibreLane synthesis (shared tools.mk recipe)"
@@ -45,9 +42,7 @@ help:
 compile_sw:
 	$(MAKE) -C sw rom
 
-iverilog_syntax_hdl: .iverilog.lint.timestamp
-iverilog_null_compile: iverilog_syntax_hdl
-iverilog_all: .iverilog.simulate.timestamp
+verilator_lint: .verilator.lint.timestamp
 verilator_compile_for_simulation: .verilator.compile.timestamp
 verilator_all: .verilator.simulate.timestamp
 xilinx_all: .xilinx.simulate.timestamp
@@ -61,7 +56,7 @@ clean:
 	-rm -rf work
 	-rm -f $(TOP_NAME)_tb
 	-rm -f *.vcd
-	-rm -f *.vvp
+	-rm -rf obj_dir_*
 	-rm -f *.vcd.fst
 	-rm -f *.jou
 	-rm -f *.log

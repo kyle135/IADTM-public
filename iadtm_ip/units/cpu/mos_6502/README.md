@@ -231,7 +231,7 @@ is a separate module connected by named wires in the top-level `mos_6502.sv`; no
 is used.
 
 **Tool compatibility.**
-- Language: SystemVerilog (IEEE 1800-2012), compiled with `iverilog -g2012`.
+- Language: SystemVerilog (IEEE 1800-2012), simulated with Verilator 5.048 (`--binary --timing`).
 - `always_comb` with certain sensitivity-list patterns causes hangs in Icarus Verilog;
   `always @*` is used instead throughout.
 - Synthesisable in standard FPGA flows (Quartus, Vivado): no latches, no simulation-only
@@ -635,6 +635,14 @@ This section separates:
 The 6502 has 56 official mnemonics. Opcodes are 8 bits giving 256 possible encodings; many are
 unofficial "illegal" opcodes not covered here (see [OI-R9](#10-open-items)).
 
+Validation run summary (2026-10-25, Verilator 5.048):
+- `make -C sw regression`: **74/74 passing**.
+- `make verilator_all`: `[mos_6502_tb] SMOKE TEST PASS`.
+- `make -C sw alu_test`: 592,896 checks pass; `twoa03_decimal_test`, `integration_test`,
+  `bus_cycle_test`, `ir_test`, `addr_test`, `bus_test`, `control_test`: PASS.
+- The Klaus-Dormann harness builds (`make -C sw klaus_compile`); it was not run, because it
+  needs the external functional-test ROM.
+
 Validation run summary (2026-07-02):
 - `python3 sw/run_regression.py`: the directed suite ran to completion and finished at **74/74 passing** ✓
 - `make iverilog_all`: compiles and starts simulation, but did not complete in a bounded run (appears to hang in the default TB flow).
@@ -844,7 +852,7 @@ See [§10 Open Items](#10-open-items) for tracked incomplete work.
 ## 8. Verification
 
 The core is verified by a directed software-image flow: Python-built sparse ROM images run
-against an Icarus-Verilog testbench, with a Klaus-Dormann functional-ROM harness available for
+against a testbench built with Verilator, with a Klaus-Dormann functional-ROM harness available for
 long-form ISA coverage.
 
 ### 8.1 Files / Components
@@ -853,27 +861,27 @@ long-form ISA coverage.
 |------|--------|-------------|
 | `hvl/mos_6502_regression_tb.sv` | **Complete** | Directed-regression testbench; fills 64 KB with `$EA` (NOP), loads hex, holds reset, runs, and prints `[PASS]`/`[FAIL]`. |
 | `hvl/mos_6502_klaus_tb.sv` | **Complete** | Klaus-Dormann functional-ROM testbench (requires external ROM). |
-| `hvl/mos_6502_tb.sv` | **Complete** | Default top-level testbench (`make iverilog_all` flow). |
+| `hvl/mos_6502_tb.sv` | **Complete** | Default top-level testbench (`make verilator_all` flow). |
 | `hvl/mos_6502_integration_tb.sv` | **Complete** | Integration-level testbench. |
 | `hvl/mos_6502_alu_tb.sv` | **Complete** | ALU unit testbench. |
 | `hvl/mos_6502_address_unit_tb.sv` | **Complete** | Address-unit testbench. |
 | `hvl/mos_6502_bus_interface_tb.sv` | **Complete** | Bus-interface testbench. |
 | `hvl/mos_6502_control_unit_tb.sv` | **Complete** | Control-unit (FSM) testbench. |
 | `hvl/mos_6502_instruction_register_tb.sv` | **Complete** | Instruction-register testbench. |
-| `sw/run_regression.py` | **Complete** | Python directed-regression runner (compiles RTL, builds ROMs, runs `vvp`). |
+| `sw/run_regression.py` | **Complete** | Python directed-regression runner (compiles RTL, builds ROMs, runs the Verilator executable). |
 | `sw/run_klaus.py` | **Complete** | Klaus-Dormann functional-ROM runner (needs `--rom-bin`). |
 | `sw/test_defs.py` | **Complete** | Directed test inventory — **74 defined tests**. |
 | `sw/build_test_rom.py` | **Complete** | Sparse hex ROM image builder. |
 
 **Prerequisites:**
-- [Icarus Verilog](https://github.com/steveicarus/iverilog) ≥ 11 (`iverilog`, `vvp`)
+- [Verilator](https://verilator.org) 5.x with `--timing` (the flow uses 5.048 from `/NAS/tools` when present)
 - Python ≥ 3.9
 
 **How the harness works:**
 1. **Python runner** (`run_regression.py`) calls `make regression_compile` to rebuild
-   `/tmp/mos6502_regression_tb.out` from all RTL sources.
+   `sw/obj_dir_regression/Vmos_6502_regression_tb` from all RTL sources.
 2. For each `TestCase` in `test_defs.py` it writes a sparse hex ROM image to a temp directory.
-3. It launches `vvp` with four required plusargs:
+3. It runs that executable with four required plusargs:
    - `+ROM_HEX=<path>` — the sparse hex image
    - `+CHECK_ADDR=<HHHH>` — address to inspect after the run
    - `+CHECK_VAL=<HH>` — expected byte value
@@ -885,7 +893,7 @@ long-form ISA coverage.
 ALU inputs/outputs, and bus signals:
 
 ```bash
-vvp /tmp/mos6502_regression_tb.out \
+sw/obj_dir_regression/Vmos_6502_regression_tb \
     +ROM_HEX=/tmp/test.hex \
     +CHECK_ADDR=0200 +CHECK_VAL=42 +CYCLES=100 \
     +TRACE
@@ -972,7 +980,7 @@ Install the MOS 6502 verification/build toolchain used by this flow.
 ```bash
 # Ubuntu / Debian
 sudo apt-get update
-sudo apt-get install -y make python3 iverilog
+sudo apt-get install -y make python3 verilator   # needs Verilator 5.x for --timing
 ```
 
 Software build/regression scripts for this CPU are in `sw/`:
@@ -988,12 +996,12 @@ Check tool availability:
 ```bash
 make --version
 python3 --version
-iverilog -V
+verilator --version
 ```
 
 ```bash
 cd iadtm_ip/units/cpu/mos_6502
-make iverilog_all     # Icarus Verilog directed/HVL flow
+make verilator_all    # Verilator directed/HVL flow
 make clean
 
 # Directed regression runner (from the sw/ dir):

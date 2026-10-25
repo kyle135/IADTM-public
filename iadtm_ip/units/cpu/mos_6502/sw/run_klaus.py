@@ -16,8 +16,9 @@ import subprocess
 import tempfile
 from pathlib import Path
 
-SIM_BIN_DEFAULT = Path("/tmp/mos6502_klaus_tb.out")
 SW_DIR = Path(__file__).resolve().parent
+# Verilator executable built by `make klaus_compile` (KLAUS_BIN in the Makefile).
+SIM_BIN_DEFAULT = SW_DIR / "obj_dir_klaus" / "Vmos_6502_klaus_tb"
 
 
 def write_sparse_hex_with_trampoline(
@@ -121,7 +122,7 @@ def main() -> int:
         )
 
         cmd = [
-            "vvp", str(args.sim_bin),
+            str(args.sim_bin),
             f"+ROM_HEX={hex_path}",
             f"+PASS_PC={args.pass_pc:04X}",
             f"+CYCLES={args.cycles}",

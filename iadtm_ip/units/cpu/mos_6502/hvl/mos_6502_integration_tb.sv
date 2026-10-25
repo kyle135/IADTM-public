@@ -97,7 +97,9 @@ module mos_6502_integration_tb;
         #20;
         rst_n = 1'b1;
 
-        while (cycle_count < MAX_CYCLES) begin
+        // $finish need not stop this block at once (Verilator runs on), so the
+        // loop also ends on done and the timeout report is skipped once it is set.
+        while ((cycle_count < MAX_CYCLES) && !done) begin
             @(posedge clk);
             cycle_count = cycle_count + 1;
             #1;
@@ -125,12 +127,14 @@ module mos_6502_integration_tb;
             end
         end
 
-        fails = fails + 1;
-        $display("FAIL: timeout after %0d cycles (milestone=%0d, adr=%04h a=%02h)",
-                 MAX_CYCLES, milestone, adr_o, dut.w_reg_a_q);
-        $display("[FAIL] mos_6502_integration_tb: %0d failures", fails);
-        done = 1;
-        $finish(1);
+        if (!done) begin
+            fails = fails + 1;
+            $display("FAIL: timeout after %0d cycles (milestone=%0d, adr=%04h a=%02h)",
+                     MAX_CYCLES, milestone, adr_o, dut.w_reg_a_q);
+            $display("[FAIL] mos_6502_integration_tb: %0d failures", fails);
+            done = 1;
+            $finish(1);
+        end
     end
 
     // Independent watchdog so simulation cannot hang silently if clock edges stall.

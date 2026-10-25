@@ -113,13 +113,16 @@ module mos_6502_2a03_decimal_tb;
             $display("FAIL D flag: pushed P=%02h expected bit 3 set", mem[16'h00F2]);
         end
 
+        // $finish need not stop this block at once (Verilator runs it to the
+        // end), so the two outcomes must not both print.
         if (fails == 0) begin
             $display("[PASS] mos_6502_2a03_decimal_tb");
             $finish(0);
         end
-
-        $display("[FAIL] mos_6502_2a03_decimal_tb: %0d failures", fails);
-        $finish(1);
+        else begin
+            $display("[FAIL] mos_6502_2a03_decimal_tb: %0d failures", fails);
+            $finish(1);
+        end
     end
 
 endmodule

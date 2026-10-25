@@ -27,8 +27,9 @@ from test_defs import TESTS, MemBlock
 # ---------------------------------------------------------------------------
 # Paths
 # ---------------------------------------------------------------------------
-SIM_BIN = Path("/tmp/mos6502_regression_tb.out")
 SW_DIR = Path(__file__).resolve().parent
+# Verilator executable built by `make regression_compile` (REG_BIN in the Makefile).
+SIM_BIN = SW_DIR / "obj_dir_regression" / "Vmos_6502_regression_tb"
 
 
 # ---------------------------------------------------------------------------
@@ -93,7 +94,7 @@ def run_test(test, sim_bin: Path, hex_path: Path,
     write_hex(hex_path, test.blocks, reset_vector, brk_vector)
 
     cmd = [
-        "vvp", str(sim_bin),
+        str(sim_bin),
         f"+ROM_HEX={hex_path}",
         f"+CHECK_ADDR={test.check_addr:04X}",
         f"+CHECK_VAL={test.check_val:02X}",

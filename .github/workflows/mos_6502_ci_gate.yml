@@ -23,7 +23,9 @@ jobs:
       - name: Install dependencies
         run: |
           sudo apt-get update
-          sudo apt-get install -y iverilog
+          sudo apt-get install -y verilator
 
-      - name: Run MOS 6502 iVerilog gate
-        run: make -C iadtm_ip/units/cpu/mos_6502 iverilog_all
+      - name: Run MOS 6502 Verilator gate
+        run: |
+          make -C iadtm_ip/units/cpu/mos_6502 verilator_all
+          make -C iadtm_ip/units/cpu/mos_6502/sw regression
