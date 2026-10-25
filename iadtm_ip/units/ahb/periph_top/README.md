@@ -102,7 +102,7 @@ graph TD
 | T11 | Unmapped words and block edges (`0x003C`/`0x0040`, `0x007C`/`0x0080`, `0x00BC`/`0x00C0`) do not alias; `GPIO_DATA_IN` is read-only |
 | T12 | `HADDR[31:16]` ignored, so full `0x1000_xxxx` addresses reach the same registers |
 
-Run with `make iverilog_all` from this directory; a pass ends with `[TEST] PASSED`.
+Run with `make verilator_all` from this directory; a pass ends with `[TEST] PASSED`.
 
 ---
 

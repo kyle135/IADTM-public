@@ -92,10 +92,7 @@ small units in this repo use instead of `NO_HVL.md`-style omission.
   DDR) and checked against the source word in order (bit 0 first).
   **Result: 50/50 words bit-exact.**
 
-Run either with iverilog directly, e.g.:
-```bash
-iverilog -g2012 -o tb.vvp hvl/tmds_encoder_tb.sv hdl/tmds_encoder.sv && vvp tb.vvp
-```
+Run both with `make verilator_all` from this directory.
 
 Both a standalone `tmds_encoder`/`dvi_serializer` build and the full
 `dvi_tx` top level (with `TECHNOLOGY="GENERIC"`, the default) were also run

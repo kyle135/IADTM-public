@@ -65,7 +65,7 @@ including the card's CRC-status token and a DAT0 busy hold that exercises `ST_DA
 For R1b commands (CMD7/12/38) the model holds DAT0 low after the response; the bench checks
 that the core stays busy (`STATUS.busy`, `STATUS.dat0_busy`) until the release, that an R1b
 with no card busy still completes, and that the same command issued as plain R48 does not
-wait. `make iverilog_all` passes (46 checks). Wrapper/core lint is included in the APB
+wait. `make verilator_all` passes (46 checks). Wrapper/core lint is included in the APB
 Verilator gate.
 
 The first real simulation of this bench found two bugs, both fixed: the R2/48-bit branches

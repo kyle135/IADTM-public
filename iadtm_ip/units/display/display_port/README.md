@@ -55,7 +55,7 @@ starts at RD+.
 
 ## Verification
 
-Run with `make iverilog_all` from this directory.
+Run with `make verilator_all` from this directory.
 
 | Part | Checks |
 |------|--------|

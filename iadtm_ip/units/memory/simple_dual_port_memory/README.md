@@ -264,7 +264,7 @@ When `MEM_INIT_FILE` is non-empty, the module runs `$readmemh` at
 elaboration, populating the array from the hex file. The path is
 resolved relative to the simulator's current working directory; pass an
 absolute path or a directory-prefixed relative path (e.g.
-`"hvl/init.hex"`) for portability across `iverilog`, `xsim`, and
+`"hvl/init.hex"`) for portability across `verilator`, `xsim`, and
 `vsim`. The hex file must contain one word (D-bit value, MSB-first) per
 line, addressed starting at index 0.
 
@@ -376,7 +376,7 @@ reversed, read address one bit short, injection dropped on the combinational rea
 
 ```bash
 cd iadtm_ip/units/memory/simple_dual_port_memory
-make iverilog_all      # icarus + vvp
+make verilator_all     # Verilator
 make xilinx_all        # xvlog + xelab + xsim
 make questa_all        # vlib + vlog + vsim
 ```

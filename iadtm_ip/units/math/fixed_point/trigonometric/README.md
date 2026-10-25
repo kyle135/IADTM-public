@@ -86,5 +86,5 @@ Tangent checks use reliability gating near poles:
 
 ```bash
 cd iadtm_ip/units/math/fixed_point/trigonometric
-make iverilog_all
+make verilator_all
 ```

@@ -38,6 +38,7 @@ VERILOG_HVL_FILES       := $(sort $(ALL_VERILOG_HVL_FILES))
 #----------------------------------------------------------------------------------------
 # Clean
 clean:
+	-rm -rf obj_dir_*
 	-rm -f $(TOP_NAME)_tb
 	-rm -f *.vcd
 	-rm -f *.vcd.fst
@@ -48,9 +49,9 @@ clean:
 	-rm -rf xsim.dir
 
 # Simulate
-iverilog_all: .iverilog.simulate.timestamp
+verilator_all: .verilator.simulate.timestamp
 xilinx_all: .xilinx.simulate.timestamp
 questa_all: .questa.simulate.timestamp
 
 # Synthesize
-.PHONY: clean iverilog_all xilinx_all synthesize_design
+.PHONY: clean verilator_all xilinx_all synthesize_design

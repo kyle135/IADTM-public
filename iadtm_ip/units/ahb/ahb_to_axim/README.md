@@ -133,7 +133,7 @@ all READYs default to low.
 
 ```bash
 cd iadtm_ip/units/ahb/ahb_to_axim
-make iverilog_all   # icarus
+make verilator_all  # Verilator
 make questa_all     # Questa
 make xilinx_all     # Vivado xsim
 ```

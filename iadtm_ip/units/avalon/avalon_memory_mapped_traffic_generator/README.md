@@ -147,7 +147,7 @@ at any time, and reports the last epoch's rate in `signal_average`.
 
 `hvl/avalon_memory_mapped_traffic_generator_tb.sv`: self-checking, 296 generator
 checks and 140 counter checks plus cycle-by-cycle scoreboards and a protocol monitor; run
-with `make iverilog_all` (passes under Icarus Verilog 11.0).
+with `make verilator_all` (passes under Verilator 5.048).
 
 **`performance_counter`** (`pc_env`, five clock/epoch configurations in parallel:
 100 MHz signal and timer with the default 10000-cycle epoch, 500 MHz signal clock,

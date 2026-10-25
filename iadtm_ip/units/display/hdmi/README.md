@@ -60,7 +60,7 @@ An HDMI 1.x transmitter producing TMDS-encoded differential signal pairs. Expect
 
 ## Verification
 
-Run with `make iverilog_all` from this directory. `hvl/hdmi_tb.sv` is a self-checking
+Run with `make verilator_all` from this directory. `hvl/hdmi_tb.sv` is a self-checking
 plain-SystemVerilog bench (52 checks); it also compiles
 `display/vga/hdl/vga_syn_counters.sv` through the VGA filelist and `display/dvi/hdl/tmds_encoder.sv`.
 `hvl/hdmi_hvl_pkg.sv` remains an unused UVM skeleton.

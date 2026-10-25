@@ -53,5 +53,5 @@ No unit-specific open item is recorded. See the repository issue index for share
 ```bash
 cd iadtm_ip/units/crypto/common
 make clean
-make iverilog_all
+make verilator_all
 ```

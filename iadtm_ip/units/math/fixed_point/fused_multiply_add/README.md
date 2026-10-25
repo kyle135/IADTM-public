@@ -89,7 +89,7 @@ overflow, and 2,000 randomized vectors against independently widened reference r
 
 ```bash
 cd iadtm_ip/units/math/fixed_point/fused_multiply_add
-make iverilog_all
+make verilator_all
 ```
 
 ---

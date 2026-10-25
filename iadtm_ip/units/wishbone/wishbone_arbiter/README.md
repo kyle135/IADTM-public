@@ -41,7 +41,7 @@ by position) keep working with identical behavior. New code should use
 
 `hvl/wishbone_arbiter_tb.sv` is a directed, self-checking regression that drives both the
 decoder and the legacy `arbiter` wrapper with the same vectors: both banks, unmapped
-addresses, all range boundaries, and every high nibble. Run `make iverilog_all`.
+addresses, all range boundaries, and every high nibble. Run `make verilator_all`.
 
 ## Known Issues / TODO
 

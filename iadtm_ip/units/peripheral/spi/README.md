@@ -30,4 +30,4 @@ command-only), and `spi_mode_harness`, a strict-timing slave for each of the fou
 `CD=15` and `CD=2`. The slave drives MISO valid only in a window around its sample edge
 and checks MOSI and CS setup/hold, so shifting or sampling on the wrong edge fails. It runs
 write, read, command-only, command+address, command+data, and read-without-address
-transactions in each mode. Run `make iverilog_all`.
+transactions in each mode. Run `make verilator_all`.

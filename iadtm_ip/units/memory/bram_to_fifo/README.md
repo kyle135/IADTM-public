@@ -399,7 +399,7 @@ zeroed; mode never entered; data never valid; write without data; start address;
 
 ```bash
 cd iadtm_ip/units/memory/bram_to_fifo
-make iverilog_all      # icarus + vvp
+make verilator_all     # Verilator
 make xilinx_all        # xvlog + xelab + xsim
 make questa_all        # vlib + vlog + vsim
 ```

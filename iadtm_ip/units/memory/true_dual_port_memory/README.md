@@ -421,7 +421,7 @@ pointer scaling, read address width, RAM enables, read-mode and width logic) are
 
 ```bash
 cd iadtm_ip/units/memory/true_dual_port_memory
-make iverilog_all      # icarus + vvp
+make verilator_all     # Verilator
 make xilinx_all        # xvlog + xelab + xsim
 make questa_all        # vlib + vlog + vsim
 ```

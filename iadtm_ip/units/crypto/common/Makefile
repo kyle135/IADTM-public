@@ -56,13 +56,14 @@ VHDL_HVL_FILES          := $(call uniq,$(ALL_VHDL_HVL_FILES))
 # Recipes
 #----------------------------------------------------------------------------------------
 clean:
-	-rm -f *.vcd *.vvp *.vcd.fst *.jou *.log *.pb *.wdb *.timestamp
+	-rm -rf obj_dir_*
+	-rm -f *.vcd *.vcd.fst *.jou *.log *.pb *.wdb *.timestamp
 	-rm -rf xsim.dir work
 
-iverilog_all: .iverilog.simulate.timestamp
+verilator_all: .verilator.simulate.timestamp
 
 xilinx_all: .xilinx.simulate.timestamp
 questa_all: .questa.simulate.timestamp
 
-.PHONY: clean iverilog_all xilinx_all questa_all
+.PHONY: clean verilator_all xilinx_all questa_all
 

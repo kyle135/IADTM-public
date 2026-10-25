@@ -34,6 +34,7 @@ VERILOG_HVL_FILES := $(call uniq, $(ALL_VERILOG_HVL_FILES))
 # Recipes
 #------------------------------------------------------------------------------
 clean:
+	-rm -rf obj_dir_*
 	-rm -f .*.timestamp
 	-rm -rf work
 	-rm -f *.vcd
@@ -44,9 +45,9 @@ clean:
 	-rm -rf xsim.dir
 	-rm -f *.so
 
-iverilog_all: .iverilog.simulate.timestamp
+verilator_all: .verilator.simulate.timestamp
 xilinx_all: .xilinx.simulate.timestamp
 questa_all: .questa.simulate.timestamp
 
 
-.PHONY: clean iverilog_all xilinx_all questa_all synthesize_design
+.PHONY: clean verilator_all xilinx_all questa_all synthesize_design

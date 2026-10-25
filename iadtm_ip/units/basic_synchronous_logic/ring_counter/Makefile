@@ -14,9 +14,10 @@ VERILOG_INCLUDE := $(sort $(ALL_VERILOG_INCLUDE))
 VERILOG_HDL_FILES := $(sort $(ALL_VERILOG_HDL_FILES))
 VERILOG_HVL_FILES := $(sort $(ALL_VERILOG_HVL_FILES))
 clean:
-	-rm -f *.vcd *.vvp *.vcd.fst *.jou *.log *.pb *.wdb *.timestamp
+	-rm -rf obj_dir_*
+	-rm -f *.vcd *.vcd.fst *.jou *.log *.pb *.wdb *.timestamp
 	-rm -rf xsim.dir work
-iverilog_all: .iverilog.simulate.timestamp
+verilator_all: .verilator.simulate.timestamp
 xilinx_all: .xilinx.simulate.timestamp
 questa_all: .questa.simulate.timestamp
-.PHONY: clean iverilog_all xilinx_all questa_all
+.PHONY: clean verilator_all xilinx_all questa_all

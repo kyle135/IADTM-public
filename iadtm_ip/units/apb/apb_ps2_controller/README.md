@@ -55,5 +55,5 @@ apb_ps2_controller/
 From this directory:
 
 ```bash
-make iverilog_all
+make verilator_all
 ```

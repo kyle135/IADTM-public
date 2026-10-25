@@ -38,15 +38,15 @@ VERILOG_HVL_FILES := $(call uniq, $(ALL_VERILOG_HVL_FILES))
 # Recipes
 #
 # Protocol core: real RTL plus a directed self-checking testbench
-# (hvl/spi_master_tb.sv). `make iverilog_all` runs the TB; `make synthesize_design`
+# (hvl/spi_master_tb.sv). `make verilator_all` runs the TB; `make synthesize_design`
 # / `make librelane_synth` (inc/tools.mk) run synthesis. The core is also exercised
 # through the apb_spi / axim_spi wrappers.
 #------------------------------------------------------------------------------
 clean:
+	-rm -rf obj_dir_*
 	-rm -f .*.timestamp
 	-rm -rf work
 	-rm -f *.vcd
-	-rm -f *.vvp
 	-rm -f *.jou
 	-rm -f *.log
 	-rm -f *.pb
@@ -54,6 +54,6 @@ clean:
 	-rm -rf xsim.dir
 	-rm -f *.so
 
-iverilog_all: .iverilog.simulate.timestamp
+verilator_all: .verilator.simulate.timestamp
 
-.PHONY: clean iverilog_all synthesize_design
+.PHONY: clean verilator_all synthesize_design

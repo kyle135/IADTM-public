@@ -62,7 +62,7 @@ gain compensation and both outer-quadrant corrections.
 
 ```bash
 cd iadtm_ip/units/math/fixed_point/cordic
-make iverilog_all
+make verilator_all
 ```
 
 ## Fundamental CORDIC Operations
