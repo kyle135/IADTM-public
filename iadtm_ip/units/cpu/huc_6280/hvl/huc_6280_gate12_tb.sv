@@ -87,9 +87,12 @@ module huc_6280_gate12_tb;
                     $fatal(1, "system GPIO side effect failed");
                 $display("[PASS] huc_6280_gate12_tb");
                 $finish;
+                // $finish need not stop this block at once (Verilator runs on), so leave the loop.
+                break;
             end
         end
-        $fatal(1, "Gate 12 timeout at physical address %05h", physical_address);
+        if (cycle_count == 800)
+            $fatal(1, "Gate 12 timeout at physical address %05h", physical_address);
     end
 endmodule : huc_6280_gate12_tb
 `default_nettype wire

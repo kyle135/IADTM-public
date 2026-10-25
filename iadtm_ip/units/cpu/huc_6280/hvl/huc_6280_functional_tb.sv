@@ -60,10 +60,13 @@ module huc_6280_functional_tb;
                     $fatal(1, "functional side-effect check failed");
                 $display("[PASS] huc_6280_functional_tb");
                 $finish;
+                // $finish need not stop this block at once (Verilator runs on), so leave the loop.
+                break;
             end
         end
 
-        $fatal(1, "functional ROM timeout: pc=%04h fail=%02h", address, memory[16'h02FF]);
+        if (pass_hits != 8)
+            $fatal(1, "functional ROM timeout: pc=%04h fail=%02h", address, memory[16'h02FF]);
     end
 endmodule : huc_6280_functional_tb
 `default_nettype wire

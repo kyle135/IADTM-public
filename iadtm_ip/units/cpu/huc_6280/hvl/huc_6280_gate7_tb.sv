@@ -127,9 +127,12 @@ module huc_6280_gate7_tb;
                     $fatal(1, "chip-select decode was not observed");
                 $display("[PASS] huc_6280_gate7_tb");
                 $finish;
+                // $finish need not stop this block at once (Verilator runs on), so leave the loop.
+                break;
             end
         end
-        $fatal(1, "Gate 7 timeout at physical address %05h", physical_address);
+        if (cycle_count == 1200)
+            $fatal(1, "Gate 7 timeout at physical address %05h", physical_address);
     end
 endmodule : huc_6280_gate7_tb
 `default_nettype wire

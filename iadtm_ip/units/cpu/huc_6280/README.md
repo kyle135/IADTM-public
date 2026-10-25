@@ -297,15 +297,15 @@ prior run reached the `$3469` pass loop after 127,283,467 core cycles.
 
 #### Software Tools Installation
 
-The current flow requires GNU Make, Python 3, Icarus Verilog (`iverilog` and
-`vvp`), Verilator, Yosys, OpenSTA (`sta`), and the OSU018 standard-cell library
+The current flow requires GNU Make, Python 3, Verilator 5.x (every gate bench is
+built with it), Yosys, OpenSTA (`sta`), and the OSU018 standard-cell library
 provided by Qflow. No target cross compiler is required; the directed software
 flow emits ROM images with Python.
 
 ```bash
 # Ubuntu / Debian
 sudo apt-get update
-sudo apt-get install -y make python3 iverilog verilator yosys opensta qflow
+sudo apt-get install -y make python3 verilator yosys opensta qflow
 ```
 
 The shared build prefers Verilator 5.052 from `/NAS/tools` when available. If a
@@ -330,8 +330,6 @@ Check tool and library availability:
 ```bash
 make --version
 python3 --version
-iverilog -V
-vvp -V
 verilator --version
 yosys -V
 sta -version

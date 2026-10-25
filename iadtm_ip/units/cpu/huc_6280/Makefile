@@ -24,41 +24,59 @@ VERILOG_HVL_FILES := $(call uniq,$(ALL_VERILOG_HVL_FILES))
 
 MOS_HDL  := ../mos_6502/hdl
 
+# Each gate bench is built with Verilator into obj_dir_<bench>/ (git ignores
+# obj_dir_*) and run directly, with the same plusargs as before.
+# $(call vl_build,<top module>,<sources>)
+vl_build = $(VERILATOR) --binary --timing -sv -Wno-fatal -j $(VERILATOR_BUILD_JOBS) \
+	--top-module $(1) --Mdir obj_dir_$(1) -o V$(1) $(2)
+vl_bin   = ./obj_dir_$(1)/V$(1)
+
 help:
 	@echo "Targets: gate1 gate2 gate3 gate4 gate5 gate6 gate7 gate8 gate9 gate10 gate11 gate12"
 	@echo "         gate3_check gate3_smoke gate3_regression gate3_klaus_compile gates"
 
 gate1:
-	iverilog -g2012 -s huc_6280_regs_tb -o /tmp/huc_6280_regs_tb.vvp \
-		hdl/huc_6280_regs.sv hvl/huc_6280_regs_tb.sv
-	vvp /tmp/huc_6280_regs_tb.vvp
+	$(call vl_build,huc_6280_regs_tb,\
+		hdl/huc_6280_regs.sv \
+		hvl/huc_6280_regs_tb.sv)
+	$(call vl_bin,huc_6280_regs_tb)
 
 gate2:
-	iverilog -g2012 -s huc_6280_decode_tb -o /tmp/huc_6280_decode_tb.vvp \
-		$(MOS_HDL)/mos_6502_decoder.sv hdl/huc_6280_decoder.sv \
-		hvl/huc_6280_decode_tb.sv
-	vvp /tmp/huc_6280_decode_tb.vvp
+	$(call vl_build,huc_6280_decode_tb,\
+		$(MOS_HDL)/mos_6502_decoder.sv \
+		hdl/huc_6280_decoder.sv \
+		hvl/huc_6280_decode_tb.sv)
+	$(call vl_bin,huc_6280_decode_tb)
 
 gate3_check:
-	iverilog -g2012 -s huc6280 -o /tmp/huc6280_gate3.vvp \
-		hdl/huc_6280_regs.sv hdl/huc_6280_inst.sv hdl/huc_6280_core.sv \
-		hdl/huc_6280_mmu.sv hdl/huc_6280_timer.sv hdl/huc_6280_psg.sv \
-		hdl/huc_6280_gpio.sv hdl/huc6280.sv
+	$(VERILATOR) --lint-only -sv -Wno-fatal --top-module huc6280 \
+		hdl/huc_6280_regs.sv \
+		hdl/huc_6280_inst.sv \
+		hdl/huc_6280_core.sv \
+		hdl/huc_6280_mmu.sv \
+		hdl/huc_6280_timer.sv \
+		hdl/huc_6280_psg.sv \
+		hdl/huc_6280_gpio.sv \
+		hdl/huc6280.sv
 
 gate3_smoke:
-	iverilog -g2012 -s huc6280_baseline_tb -o /tmp/huc6280_baseline_tb.vvp \
-		hdl/huc_6280_regs.sv hdl/huc_6280_inst.sv hdl/huc_6280_core.sv \
-		hvl/huc6280_baseline_tb.sv
-	vvp /tmp/huc6280_baseline_tb.vvp
+	$(call vl_build,huc6280_baseline_tb,\
+		hdl/huc_6280_regs.sv \
+		hdl/huc_6280_inst.sv \
+		hdl/huc_6280_core.sv \
+		hvl/huc6280_baseline_tb.sv)
+	$(call vl_bin,huc6280_baseline_tb)
 
 gate3_regression_compile:
-	iverilog -g2012 -s huc_6280_regression_tb -o /tmp/huc6280_regression_tb.out \
-		hdl/huc_6280_regs.sv hdl/huc_6280_inst.sv hdl/huc_6280_core.sv \
-		hvl/huc_6280_regression_tb.sv
+	$(call vl_build,huc_6280_regression_tb,\
+		hdl/huc_6280_regs.sv \
+		hdl/huc_6280_inst.sv \
+		hdl/huc_6280_core.sv \
+		hvl/huc_6280_regression_tb.sv)
 
 gate3_regression: gate3_regression_compile
 	python3 ../mos_6502/sw/run_regression.py --no-compile \
-		--sim-bin /tmp/huc6280_regression_tb.out \
+		--sim-bin obj_dir_huc_6280_regression_tb/Vhuc_6280_regression_tb \
 		--reset-vector 0xFFFE \
 		--brk-vector 0xFFF6 \
 		--exclude jmp_ind_page_wrap
@@ -66,52 +84,68 @@ gate3_regression: gate3_regression_compile
 gate3: gate3_check gate3_smoke gate3_regression
 
 gate3_klaus_compile:
-	iverilog -g2012 -s huc_6280_klaus_tb -o /tmp/huc6280_klaus_tb.out \
-		hdl/huc_6280_regs.sv hdl/huc_6280_inst.sv hdl/huc_6280_core.sv \
-		hvl/huc_6280_klaus_tb.sv
+	$(call vl_build,huc_6280_klaus_tb,\
+		hdl/huc_6280_regs.sv \
+		hdl/huc_6280_inst.sv \
+		hdl/huc_6280_core.sv \
+		hvl/huc_6280_klaus_tb.sv)
 
 gate4:
-	iverilog -g2012 -s huc_6280_gate4_tb -o /tmp/huc6280_gate4_tb.out \
-		hdl/huc_6280_regs.sv hdl/huc_6280_inst.sv hdl/huc_6280_core.sv \
-		hvl/huc_6280_gate4_tb.sv
-	vvp /tmp/huc6280_gate4_tb.out
+	$(call vl_build,huc_6280_gate4_tb,\
+		hdl/huc_6280_regs.sv \
+		hdl/huc_6280_inst.sv \
+		hdl/huc_6280_core.sv \
+		hvl/huc_6280_gate4_tb.sv)
+	$(call vl_bin,huc_6280_gate4_tb)
 
 gate5:
-	iverilog -g2012 -s huc_6280_gate5_tb -o /tmp/huc6280_gate5_tb.out \
-		hdl/huc_6280_regs.sv hdl/huc_6280_inst.sv hdl/huc_6280_core.sv \
-		hvl/huc_6280_gate5_tb.sv
-	vvp /tmp/huc6280_gate5_tb.out
+	$(call vl_build,huc_6280_gate5_tb,\
+		hdl/huc_6280_regs.sv \
+		hdl/huc_6280_inst.sv \
+		hdl/huc_6280_core.sv \
+		hvl/huc_6280_gate5_tb.sv)
+	$(call vl_bin,huc_6280_gate5_tb)
 
 gate6:
-	iverilog -g2012 -s huc_6280_gate6_tb -o /tmp/huc6280_gate6_tb.out \
-		hdl/huc_6280_regs.sv hdl/huc_6280_inst.sv hdl/huc_6280_core.sv \
-		hvl/huc_6280_gate6_tb.sv
-	vvp /tmp/huc6280_gate6_tb.out
+	$(call vl_build,huc_6280_gate6_tb,\
+		hdl/huc_6280_regs.sv \
+		hdl/huc_6280_inst.sv \
+		hdl/huc_6280_core.sv \
+		hvl/huc_6280_gate6_tb.sv)
+	$(call vl_bin,huc_6280_gate6_tb)
 
 gate7_mmu:
-	iverilog -g2012 -s huc_6280_mmu_tb -o /tmp/huc6280_mmu_tb.out \
-		hdl/huc_6280_mmu.sv hvl/huc_6280_mmu_tb.sv
-	vvp /tmp/huc6280_mmu_tb.out
+	$(call vl_build,huc_6280_mmu_tb,\
+		hdl/huc_6280_mmu.sv \
+		hvl/huc_6280_mmu_tb.sv)
+	$(call vl_bin,huc_6280_mmu_tb)
 
 gate7_integration:
-	iverilog -g2012 -s huc_6280_gate7_tb -o /tmp/huc6280_gate7_tb.out \
-		hdl/huc_6280_regs.sv hdl/huc_6280_inst.sv hdl/huc_6280_core.sv \
-		hdl/huc_6280_mmu.sv hvl/huc_6280_gate7_tb.sv
-	vvp /tmp/huc6280_gate7_tb.out
+	$(call vl_build,huc_6280_gate7_tb,\
+		hdl/huc_6280_regs.sv \
+		hdl/huc_6280_inst.sv \
+		hdl/huc_6280_core.sv \
+		hdl/huc_6280_mmu.sv \
+		hvl/huc_6280_gate7_tb.sv)
+	$(call vl_bin,huc_6280_gate7_tb)
 
 gate7: gate7_mmu gate7_integration
 
 gate8:
-	iverilog -g2012 -s huc_6280_gate8_tb -o /tmp/huc6280_gate8_tb.out \
-		hdl/huc_6280_regs.sv hdl/huc_6280_inst.sv hdl/huc_6280_core.sv \
-		hvl/huc_6280_gate8_tb.sv
-	vvp /tmp/huc6280_gate8_tb.out
+	$(call vl_build,huc_6280_gate8_tb,\
+		hdl/huc_6280_regs.sv \
+		hdl/huc_6280_inst.sv \
+		hdl/huc_6280_core.sv \
+		hvl/huc_6280_gate8_tb.sv)
+	$(call vl_bin,huc_6280_gate8_tb)
 
 gate9_functional:
-	iverilog -g2012 -s huc_6280_functional_tb -o /tmp/huc6280_functional_tb.out \
-		hdl/huc_6280_regs.sv hdl/huc_6280_inst.sv hdl/huc_6280_core.sv \
-		hvl/huc_6280_functional_tb.sv
-	vvp /tmp/huc6280_functional_tb.out
+	$(call vl_build,huc_6280_functional_tb,\
+		hdl/huc_6280_regs.sv \
+		hdl/huc_6280_inst.sv \
+		hdl/huc_6280_core.sv \
+		hvl/huc_6280_functional_tb.sv)
+	$(call vl_bin,huc_6280_functional_tb)
 
 gate9: gate3_regression gate9_functional
 
@@ -139,36 +173,49 @@ gate10_sta: gate10_synth
 gate10: gate10_lint gate10_sta
 
 gate11_timer:
-	iverilog -g2012 -s huc_6280_timer_tb -o /tmp/huc6280_timer_tb.out \
-		hdl/huc_6280_timer.sv hvl/huc_6280_timer_tb.sv
-	vvp /tmp/huc6280_timer_tb.out
+	$(call vl_build,huc_6280_timer_tb,\
+		hdl/huc_6280_timer.sv \
+		hvl/huc_6280_timer_tb.sv)
+	$(call vl_bin,huc_6280_timer_tb)
 
 gate11_peripherals:
-	iverilog -g2012 -s huc_6280_peripherals_tb -o /tmp/huc6280_peripherals_tb.out \
-		hdl/huc_6280_gpio.sv hdl/huc_6280_psg.sv \
-		hvl/huc_6280_peripherals_tb.sv
-	vvp /tmp/huc6280_peripherals_tb.out
+	$(call vl_build,huc_6280_peripherals_tb,\
+		hdl/huc_6280_gpio.sv \
+		hdl/huc_6280_psg.sv \
+		hvl/huc_6280_peripherals_tb.sv)
+	$(call vl_bin,huc_6280_peripherals_tb)
 
 gate11_integration:
-	iverilog -g2012 -s huc_6280_gate11_tb -o /tmp/huc6280_gate11_tb.out \
-		hdl/huc_6280_regs.sv hdl/huc_6280_inst.sv hdl/huc_6280_core.sv \
-		hdl/huc_6280_mmu.sv hdl/huc_6280_timer.sv hdl/huc_6280_psg.sv \
-		hdl/huc_6280_gpio.sv hvl/huc_6280_gate11_tb.sv
-	vvp /tmp/huc6280_gate11_tb.out
+	$(call vl_build,huc_6280_gate11_tb,\
+		hdl/huc_6280_regs.sv \
+		hdl/huc_6280_inst.sv \
+		hdl/huc_6280_core.sv \
+		hdl/huc_6280_mmu.sv \
+		hdl/huc_6280_timer.sv \
+		hdl/huc_6280_psg.sv \
+		hdl/huc_6280_gpio.sv \
+		hvl/huc_6280_gate11_tb.sv)
+	$(call vl_bin,huc_6280_gate11_tb)
 
 gate11: gate11_timer gate11_peripherals gate11_integration
 
 gate12:
-	iverilog -g2012 -s huc_6280_gate12_tb -o /tmp/huc6280_gate12_tb.out \
-		hdl/huc_6280_regs.sv hdl/huc_6280_inst.sv hdl/huc_6280_core.sv \
-		hdl/huc_6280_mmu.sv hdl/huc_6280_timer.sv hdl/huc_6280_psg.sv \
-		hdl/huc_6280_gpio.sv hdl/huc6280.sv hvl/huc_6280_gate12_tb.sv
-	vvp /tmp/huc6280_gate12_tb.out
+	$(call vl_build,huc_6280_gate12_tb,\
+		hdl/huc_6280_regs.sv \
+		hdl/huc_6280_inst.sv \
+		hdl/huc_6280_core.sv \
+		hdl/huc_6280_mmu.sv \
+		hdl/huc_6280_timer.sv \
+		hdl/huc_6280_psg.sv \
+		hdl/huc_6280_gpio.sv \
+		hdl/huc6280.sv \
+		hvl/huc_6280_gate12_tb.sv)
+	$(call vl_bin,huc_6280_gate12_tb)
 
 gates: gate1 gate2 gate3 gate4 gate5 gate6 gate7 gate8 gate9 gate10 gate11 gate12
 
 clean:
-	-rm -f *.vvp
+	-rm -rf obj_dir_*
 	-rm -f $(TOP_NAME)_sta_netlist.v $(TOP_NAME)_gate10_sta.log
 	-rm -f $(TOP_NAME)_gate10_sta.tcl .history_sta
 

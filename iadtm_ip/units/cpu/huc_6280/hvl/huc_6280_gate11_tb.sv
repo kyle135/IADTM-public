@@ -152,9 +152,12 @@ module huc_6280_gate11_tb;
                     $fatal(1, "timer TIQ acknowledge failed");
                 $display("[PASS] huc_6280_gate11_tb");
                 $finish;
+                // $finish need not stop this block at once (Verilator runs on), so leave the loop.
+                break;
             end
         end
-        $fatal(1, "Gate 11 timeout at logical=%04h physical=%05h", logical_address,
+        if (cycle_count == 500)
+            $fatal(1, "Gate 11 timeout at logical=%04h physical=%05h", logical_address,
                physical_address);
     end
 endmodule : huc_6280_gate11_tb
