@@ -16,7 +16,7 @@ include $(abspath $(FPGA_IADTM_ROOT)/iadtm_ip/inc/tools.mk)
 #----------------------------------------------------------------------------------------
 OPENSOURCE_HOME       := /NAS/tools/opensource
 OPENROAD_HOME         := /NAS/tools/openroad
-VERILATOR_HOME        := /NAS/tools/verilator/5.048
+VERILATOR_HOME        := /NAS/tools/verilator/5.052
 SV2V_HOME             := /NAS/tools/sv2v
 SURFER_HOME           := /NAS/tools/surfer
 

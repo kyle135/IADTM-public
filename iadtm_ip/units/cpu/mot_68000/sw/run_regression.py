@@ -115,7 +115,7 @@ def assemble(name: str, bodies: list[str]) -> Path | None:
 
 def find_verilator() -> str | None:
     """$VERILATOR (exported by the unit Makefile), else the repo's install, else PATH."""
-    for candidate in (os.environ.get("VERILATOR"), "/NAS/tools/verilator/5.048/bin/verilator"):
+    for candidate in (os.environ.get("VERILATOR"), "/NAS/tools/verilator/5.052/bin/verilator"):
         if candidate and Path(candidate).exists():
             return candidate
     return shutil.which("verilator")

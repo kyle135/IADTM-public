@@ -308,12 +308,12 @@ sudo apt-get update
 sudo apt-get install -y make python3 iverilog verilator yosys opensta qflow
 ```
 
-The shared build prefers Verilator 5.048 from `/NAS/tools` when available. If a
+The shared build prefers Verilator 5.052 from `/NAS/tools` when available. If a
 vendor or locally built tool is outside the default shell `PATH`, export its
 location before running Make:
 
 ```bash
-export VERILATOR_HOME=/NAS/tools/verilator/5.048
+export VERILATOR_HOME=/NAS/tools/verilator/5.052
 export PATH="${VERILATOR_HOME}/bin:${PATH}"
 ```
 

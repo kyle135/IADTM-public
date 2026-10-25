@@ -196,7 +196,7 @@ export VVP      := $(shell which vvp     2>/dev/null)
 #----------------------------------------------------------------------------------------
 # Verilator Tools
 #----------------------------------------------------------------------------------------
-VERILATOR_HOME ?= /NAS/tools/verilator/5.048
+VERILATOR_HOME ?= /NAS/tools/verilator/5.052
 SV2V_HOME      ?= /NAS/tools/sv2v-linux
 SURFER_HOME    ?= /NAS/tools/surfer
 
