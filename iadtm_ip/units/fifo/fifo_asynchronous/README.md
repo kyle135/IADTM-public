@@ -328,7 +328,7 @@ occupancy levels, and full / empty conditions.
 
 ```bash
 cd iadtm_ip/units/fifo/fifo_asynchronous
-make iverilog_all      # icarus + vvp (uses the basic TB)
+make verilator_all     # fails: TOP_NAME names fifo_asynchronous_uvm_tb, which does not exist
 make xilinx_all        # xvlog + xelab + xsim (UVM)
 make questa_all        # vlib + vlog + vsim (UVM)
 ```

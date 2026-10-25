@@ -31,16 +31,17 @@ VERILOG_HVL_FILES := $(sort $(ALL_VERILOG_HVL_FILES))
 # Clean target
 #------------------------------------------------------------------------------------------
 clean:
+	-rm -rf obj_dir_*
 	-rm -f $(TOP_NAME)_tb
-	-rm -f *.vcd *.vvp *.vcd.fst *.jou *.log *.pb *.wdb
+	-rm -f *.vcd *.vcd.fst *.jou *.log *.pb *.wdb
 	-rm -rf xsim.dir
 	-rm -f *.timestamp
 
 #------------------------------------------------------------------------------------------
 # Simulation targets
 #------------------------------------------------------------------------------------------
-iverilog_all: .iverilog.simulate.timestamp
+verilator_all: .verilator.simulate.timestamp
 xilinx_all:   .xilinx.simulate.timestamp
 questa_all:   .questa.simulate.timestamp
 
-.PHONY: clean iverilog_all xilinx_all questa_all
+.PHONY: clean verilator_all xilinx_all questa_all

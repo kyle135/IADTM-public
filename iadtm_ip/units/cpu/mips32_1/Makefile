@@ -96,7 +96,6 @@ program.hex: compile_c_code
 	@true
 
 # Simulate
-iverilog_all: .iverilog.simulate.timestamp
 xilinx_all: .xilinx.simulate.timestamp
 questa_all: .questa.simulate.timestamp
 
@@ -156,4 +155,4 @@ questa_assert_smoke: .questa.comp_sv.timestamp
 
 # Synthesize
 
-.PHONY: clean compile_c_code program.hex iverilog_all xilinx_all questa_all questa_assert_smoke vcs_opcode_sweep vcs_assert_smoke verilator_compile_for_simulation verilator_all verilator_os_smoke verilator_assert_smoke verilator_core_lint synthesize_design
+.PHONY: clean compile_c_code program.hex verilator_all xilinx_all questa_all questa_assert_smoke vcs_opcode_sweep vcs_assert_smoke verilator_compile_for_simulation verilator_os_smoke verilator_assert_smoke verilator_core_lint synthesize_design

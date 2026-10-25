@@ -27,7 +27,7 @@ Framebuffer reads are supported from the `0x1000+` aperture.
 Run:
 
 ```bash
-make iverilog_all
+make verilator_all
 ```
 
 Smoke test: `hvl/apb_vga_tb.sv`.

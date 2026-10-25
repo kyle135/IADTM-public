@@ -61,7 +61,7 @@ Any other address returns `PSLVERR` on access.
 - CDC regression: a second DUT instance with `SD_ASYNC=1` runs its SDRAM controller on a
   separate, non-integer-ratio clock domain and repeats the WRITE/READ round trip,
   exercising the toggle-handshake crossing in both directions.
-- Fast local sim: `cd iadtm_ip/units/apb/apb_sdram && make iverilog_all`.
+- Fast local sim: `cd iadtm_ip/units/apb/apb_sdram && make verilator_all`.
 
 ## Lint
 

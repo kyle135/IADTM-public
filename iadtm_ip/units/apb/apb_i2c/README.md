@@ -49,7 +49,7 @@ servicing the interrupt to determine the outcome of the completed transaction.
   `RDATA` match what the slave model transmitted). This exercises the real
   START/ADDR/DATA/ACK/STOP sequence end to end through the APB register file, not just
   the register plumbing.
-- Fast local sim: `cd iadtm_ip/units/apb/apb_i2c && make iverilog_all`.
+- Fast local sim: `cd iadtm_ip/units/apb/apb_i2c && make verilator_all`.
 
 ## Lint
 
