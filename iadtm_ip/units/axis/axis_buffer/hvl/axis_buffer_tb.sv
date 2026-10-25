@@ -69,6 +69,17 @@ module axis_buffer_tb;
     );
 
     //-----------------------------------------------------------------------------------
+    // Clocking block: every wait is on cb, and the DUT's outputs are read as sampled
+    // just before each rising edge (#1step). Reading them straight after
+    // @(posedge axis_clk) raced the DUT's own update at that edge, and simulators
+    // resolve that race differently.
+    //-----------------------------------------------------------------------------------
+    clocking cb @(posedge axis_clk);
+        default input #1step;
+        input axis_in_ready, axis_out_valid, axis_out_data;
+    endclocking
+
+    //-----------------------------------------------------------------------------------
     // Helper tasks
     //-----------------------------------------------------------------------------------
     task check_eq;
@@ -93,8 +104,8 @@ module axis_buffer_tb;
         begin
             axis_in_data  <= data;
             axis_in_valid <= 1'b1;
-            @(posedge axis_clk);
-            while (!axis_in_ready) @(posedge axis_clk);
+            @(cb);
+            while (!cb.axis_in_ready) @(cb);
             axis_in_valid <= 1'b0;
             axis_in_data  <= {D{1'b0}};
         end
@@ -104,9 +115,9 @@ module axis_buffer_tb;
     task recv;
         output [D-1:0] rd;
         begin
-            @(posedge axis_clk);
-            while (!axis_out_valid) @(posedge axis_clk);
-            rd = axis_out_data;
+            @(cb);
+            while (!cb.axis_out_valid) @(cb);
+            rd = cb.axis_out_data;
         end
     endtask
 
@@ -123,9 +134,9 @@ module axis_buffer_tb;
         axis_rst_n      = 1'b0;
         axis_in_valid  = 1'b0;
         axis_out_ready = 1'b1;
-        repeat(10) @(posedge axis_clk);
+        repeat(10) @(cb);
         axis_rst_n = 1'b1;
-        repeat(2) @(posedge axis_clk);
+        repeat(2) @(cb);
 
         // ------------------------------------------------------------------
         // T1: Single beat, no back-pressure
@@ -133,10 +144,10 @@ module axis_buffer_tb;
         $display("--- T1: Single beat ---");
         axis_out_ready = 1'b1;
         send(32'hA5A5_1234);
-        @(posedge axis_clk);
-        while (!axis_out_valid) @(posedge axis_clk);
-        check_eq("T1", axis_out_data, 32'hA5A5_1234);
-        @(posedge axis_clk);
+        @(cb);
+        while (!cb.axis_out_valid) @(cb);
+        check_eq("T1", cb.axis_out_data, 32'hA5A5_1234);
+        @(cb);
 
         // ------------------------------------------------------------------
         // T2: Back-pressure — buffer holds data, releases when ready
@@ -146,14 +157,14 @@ module axis_buffer_tb;
         send(32'hDEAD_BEEF);
         // Data is now buffered internally; verify in_ready is LOW
         // (DUT blocks further writes when store_valid=1 and out_ready=0)
-        @(posedge axis_clk);
-        repeat(4) @(posedge axis_clk);
+        @(cb);
+        repeat(4) @(cb);
         // Release and verify data comes through correctly
         axis_out_ready = 1'b1;
-        @(posedge axis_clk);
-        while (!axis_out_valid) @(posedge axis_clk);
-        check_eq("T2_data", axis_out_data, 32'hDEAD_BEEF);
-        @(posedge axis_clk);
+        @(cb);
+        while (!cb.axis_out_valid) @(cb);
+        check_eq("T2_data", cb.axis_out_data, 32'hDEAD_BEEF);
+        @(cb);
 
         // ------------------------------------------------------------------
         // T3: Burst of 8 beats, tready always asserted
@@ -162,10 +173,10 @@ module axis_buffer_tb;
         axis_out_ready = 1'b1;
         for (i = 0; i < 8; i = i + 1) begin
             send(32'hC0DE_0000 | i);
-            @(posedge axis_clk);
-            while (!axis_out_valid) @(posedge axis_clk);
-            check_eq("T3", axis_out_data, 32'hC0DE_0000 | i);
-            @(posedge axis_clk);
+            @(cb);
+            while (!cb.axis_out_valid) @(cb);
+            check_eq("T3", cb.axis_out_data, 32'hC0DE_0000 | i);
+            @(cb);
         end
 
         // ------------------------------------------------------------------
@@ -175,12 +186,12 @@ module axis_buffer_tb;
         for (i = 0; i < 4; i = i + 1) begin
             axis_out_ready = 1'b0;
             send(32'hBEEF_0000 | i);
-            repeat(2) @(posedge axis_clk);
+            repeat(2) @(cb);
             axis_out_ready = 1'b1;
-            @(posedge axis_clk);
-            while (!axis_out_valid) @(posedge axis_clk);
-            check_eq("T4", axis_out_data, 32'hBEEF_0000 | i);
-            @(posedge axis_clk);
+            @(cb);
+            while (!cb.axis_out_valid) @(cb);
+            check_eq("T4", cb.axis_out_data, 32'hBEEF_0000 | i);
+            @(cb);
         end
 
         // ------------------------------------------------------------------

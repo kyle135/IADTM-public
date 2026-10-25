@@ -310,7 +310,7 @@ the values shown in [§5](#5-register-map). When `SYNC_INPUT = 1` the two-stage
 
 ```bash
 cd iadtm_ip/units/axim/axim_gpio
-make iverilog_all     # Icarus Verilog
+make verilator_all    # Verilator
 make xilinx_all       # Vivado xsim
 make questa_all       # Questa / ModelSim
 make clean

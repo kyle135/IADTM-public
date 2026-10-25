@@ -142,6 +142,18 @@ module axim_bram_tb;
         .o_s_axi_rresp     ( s_axi_rresp   ));
 
     //-----------------------------------------------------------------------------------
+    // Clocking block: the tasks wait on cb and read the DUT's outputs as sampled just
+    // before each rising edge (#1step), so handshakes resolve the same way in any
+    // simulator. Reading them straight after @(cb) raced the DUT's own update
+    // at that edge; under Verilator the write task missed the one-cycle BVALID and hung.
+    //-----------------------------------------------------------------------------------
+    clocking cb @(posedge clk);
+        default input #1step;
+        input s_axi_awready, s_axi_wready, s_axi_bvalid, s_axi_bresp,
+              s_axi_arready, s_axi_rvalid, s_axi_rdata, s_axi_rresp;
+    endclocking
+
+    //-----------------------------------------------------------------------------------
     // AXI4-Lite write task
     //-----------------------------------------------------------------------------------
     task axi_write;
@@ -149,19 +161,19 @@ module axim_bram_tb;
         input [D-1:0]   data;
         input [D/8-1:0] strb;
         begin
-            @(posedge clk);
+            @(cb);
             s_axi_awaddr  <= addr;
             s_axi_awvalid <= 1'b1;
             s_axi_wdata   <= data;
             s_axi_wstrb   <= strb;
             s_axi_wvalid  <= 1'b1;
-            @(posedge clk);
-            while (!(s_axi_awready && s_axi_wready)) @(posedge clk);
+            @(cb);
+            while (!(cb.s_axi_awready && cb.s_axi_wready)) @(cb);
             s_axi_awvalid <= 1'b0;
             s_axi_wvalid  <= 1'b0;
-            @(posedge clk);
-            while (!s_axi_bvalid) @(posedge clk);
-            write_resp = s_axi_bresp;
+            @(cb);
+            while (!cb.s_axi_bvalid) @(cb);
+            write_resp = cb.s_axi_bresp;
         end
     endtask
 
@@ -171,16 +183,16 @@ module axim_bram_tb;
     task axi_read;
         input [A-1:0] addr;
         begin
-            @(posedge clk);
+            @(cb);
             s_axi_araddr  <= addr;
             s_axi_arvalid <= 1'b1;
-            @(posedge clk);
-            while (!s_axi_arready) @(posedge clk);
+            @(cb);
+            while (!cb.s_axi_arready) @(cb);
             s_axi_arvalid <= 1'b0;
-            @(posedge clk);
-            while (!s_axi_rvalid) @(posedge clk);
-            read_data = s_axi_rdata;
-            read_resp = s_axi_rresp;
+            @(cb);
+            while (!cb.s_axi_rvalid) @(cb);
+            read_data = cb.s_axi_rdata;
+            read_resp = cb.s_axi_rresp;
         end
     endtask
 
@@ -198,34 +210,34 @@ module axim_bram_tb;
         begin
             w_delay = (ar_lag < 0) ? -ar_lag : 0;
             r_delay = (ar_lag > 0) ?  ar_lag : 0;
-            @(posedge clk);
+            @(cb);
             fork
                 begin : WR_SIDE
-                    repeat (w_delay) @(posedge clk);
+                    repeat (w_delay) @(cb);
                     s_axi_awaddr  <= waddr;
                     s_axi_awvalid <= 1'b1;
                     s_axi_wdata   <= wdata;
                     s_axi_wstrb   <= wstrb;
                     s_axi_wvalid  <= 1'b1;
-                    @(posedge clk);
-                    while (!(s_axi_awready && s_axi_wready)) @(posedge clk);
+                    @(cb);
+                    while (!(cb.s_axi_awready && cb.s_axi_wready)) @(cb);
                     s_axi_awvalid <= 1'b0;
                     s_axi_wvalid  <= 1'b0;
-                    @(posedge clk);
-                    while (!s_axi_bvalid) @(posedge clk);
-                    write_resp = s_axi_bresp;
+                    @(cb);
+                    while (!cb.s_axi_bvalid) @(cb);
+                    write_resp = cb.s_axi_bresp;
                 end
                 begin : RD_SIDE
-                    repeat (r_delay) @(posedge clk);
+                    repeat (r_delay) @(cb);
                     s_axi_araddr  <= raddr;
                     s_axi_arvalid <= 1'b1;
-                    @(posedge clk);
-                    while (!s_axi_arready) @(posedge clk);
+                    @(cb);
+                    while (!cb.s_axi_arready) @(cb);
                     s_axi_arvalid <= 1'b0;
-                    @(posedge clk);
-                    while (!s_axi_rvalid) @(posedge clk);
-                    read_data = s_axi_rdata;
-                    read_resp = s_axi_rresp;
+                    @(cb);
+                    while (!cb.s_axi_rvalid) @(cb);
+                    read_data = cb.s_axi_rdata;
+                    read_resp = cb.s_axi_rresp;
                 end
             join
         end
@@ -262,9 +274,9 @@ module axim_bram_tb;
         // ------------------------------------------------------------------
         $display("--- T1: Reset ---");
         rst_n = 1'b0;
-        repeat(5) @(posedge clk);
+        repeat(5) @(cb);
         rst_n = 1'b1;
-        @(posedge clk);
+        @(cb);
         $display("[INFO] Out of reset @%0t", $realtime);
 
         // ------------------------------------------------------------------

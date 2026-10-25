@@ -548,7 +548,7 @@ the `IN_DATA` phase to verify the captured `RDATA`.
 
 ```bash
 cd iadtm_ip/units/axim/axim_spi
-make iverilog_all     # Icarus Verilog
+make verilator_all    # Verilator
 make xilinx_all       # Vivado xsim
 make questa_all       # Questa / ModelSim
 make clean

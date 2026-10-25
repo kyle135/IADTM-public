@@ -331,7 +331,7 @@ not assume any particular initial value.
 
 ```bash
 cd iadtm_ip/units/axim/axim_bram
-make iverilog_all     # Icarus Verilog
+make verilator_all    # Verilator
 make xilinx_all       # Vivado xsim
 make questa_all       # Questa / ModelSim
 make clean

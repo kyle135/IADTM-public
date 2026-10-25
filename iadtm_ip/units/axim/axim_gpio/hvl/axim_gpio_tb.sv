@@ -186,6 +186,20 @@ module axim_gpio_tb;
         .o_gpio_oe         ( nb_gpio_oe       ));
 
     //-----------------------------------------------------------------------------------
+    // Clocking block: every wait is on cb, and the DUT's outputs are read as sampled
+    // just before each rising edge (#1step). Reading them straight after
+    // @(posedge clk) raced the DUT's own update at that edge, and simulators
+    // resolve that race differently.
+    //-----------------------------------------------------------------------------------
+    clocking cb @(posedge clk);
+        default input #1step;
+        input s_axi_awready, s_axi_wready, s_axi_bvalid, s_axi_bresp,
+              s_axi_arready, s_axi_rvalid, s_axi_rdata, s_axi_rresp,
+              gpio_out, gpio_oe, nb_s_axi_arready, nb_s_axi_rvalid,
+              nb_s_axi_rdata, nb_s_axi_rresp, nb_gpio_out, nb_gpio_oe;
+    endclocking
+
+    //-----------------------------------------------------------------------------------
     // AXI4-Lite write task
     //   Presents AW and W simultaneously; waits for both ready handshakes then
     //   waits for the write-response beat.
@@ -196,21 +210,21 @@ module axim_gpio_tb;
         input [D/8-1:0] strb;
         begin
             // Drive AW and W on the next rising edge
-            @(posedge clk);
+            @(cb);
             s_axi_awaddr  <= addr;
             s_axi_awvalid <= 1'b1;
             s_axi_wdata   <= data;
             s_axi_wstrb   <= strb;
             s_axi_wvalid  <= 1'b1;
             // Wait for BOTH awready and wready (may take multiple cycles)
-            @(posedge clk);
-            while (!(s_axi_awready && s_axi_wready)) @(posedge clk);
+            @(cb);
+            while (!(cb.s_axi_awready && cb.s_axi_wready)) @(cb);
             s_axi_awvalid <= 1'b0;
             s_axi_wvalid  <= 1'b0;
             // Wait for write response
-            @(posedge clk);
-            while (!s_axi_bvalid) @(posedge clk);
-            write_resp = s_axi_bresp;
+            @(cb);
+            while (!cb.s_axi_bvalid) @(cb);
+            write_resp = cb.s_axi_bresp;
         end
     endtask
 
@@ -221,16 +235,16 @@ module axim_gpio_tb;
     task axi_read;
         input [A-1:0] addr;
         begin
-            @(posedge clk);
+            @(cb);
             s_axi_araddr  <= addr;
             s_axi_arvalid <= 1'b1;
-            @(posedge clk);
-            while (!s_axi_arready) @(posedge clk);
+            @(cb);
+            while (!cb.s_axi_arready) @(cb);
             s_axi_arvalid <= 1'b0;
-            @(posedge clk);
-            while (!s_axi_rvalid) @(posedge clk);
-            read_data = s_axi_rdata;
-            read_resp = s_axi_rresp;
+            @(cb);
+            while (!cb.s_axi_rvalid) @(cb);
+            read_data = cb.s_axi_rdata;
+            read_resp = cb.s_axi_rresp;
         end
     endtask
 
@@ -240,16 +254,16 @@ module axim_gpio_tb;
     task nb_axi_read;
         input [A-1:0] addr;
         begin
-            @(posedge clk);
+            @(cb);
             nb_s_axi_araddr  <= addr;
             nb_s_axi_arvalid <= 1'b1;
-            @(posedge clk);
-            while (!nb_s_axi_arready) @(posedge clk);
+            @(cb);
+            while (!cb.nb_s_axi_arready) @(cb);
             nb_s_axi_arvalid <= 1'b0;
-            @(posedge clk);
-            while (!nb_s_axi_rvalid) @(posedge clk);
-            read_data = nb_s_axi_rdata;
-            read_resp = nb_s_axi_rresp;
+            @(cb);
+            while (!cb.nb_s_axi_rvalid) @(cb);
+            read_data = cb.nb_s_axi_rdata;
+            read_resp = cb.nb_s_axi_rresp;
         end
     endtask
 
@@ -284,9 +298,9 @@ module axim_gpio_tb;
         // ------------------------------------------------------------------
         $display("--- T1: Reset ---");
         rst_n = 1'b0;
-        repeat(5) @(posedge clk);
+        repeat(5) @(cb);
         rst_n = 1'b1;
-        @(posedge clk);
+        @(cb);
         $display("[INFO] Out of reset @%0t", $realtime);
 
         // ------------------------------------------------------------------
@@ -302,23 +316,23 @@ module axim_gpio_tb;
         // ------------------------------------------------------------------
         $display("--- T3: OUTPUT_ENABLE -> gpio_oe ---");
         axi_write(ADDR_OUTPUT_ENABLE, 32'h0000_00FF, 4'b1111);
-        @(posedge clk);
-        check_eq("T3_gpio_oe", {24'b0, gpio_oe}, 32'h0000_00FF);
+        @(cb);
+        check_eq("T3_gpio_oe", {24'b0, cb.gpio_oe}, 32'h0000_00FF);
 
         // ------------------------------------------------------------------
         // T4: gpio_out reflects OUTPUT_DATA
         // ------------------------------------------------------------------
         $display("--- T4: gpio_out reflects OUTPUT_DATA ---");
         axi_write(ADDR_OUTPUT_DATA, 32'h0000_005A, 4'b1111);
-        @(posedge clk);
-        check_eq("T4_gpio_out", {24'b0, gpio_out}, 32'h0000_005A);
+        @(cb);
+        check_eq("T4_gpio_out", {24'b0, cb.gpio_out}, 32'h0000_005A);
 
         // ------------------------------------------------------------------
         // T5: INPUT_DATA reads gpio_in (with 2-cycle synchronizer latency)
         // ------------------------------------------------------------------
         $display("--- T5: INPUT_DATA captures gpio_in ---");
         gpio_in = 8'hC3;
-        repeat(3) @(posedge clk);   // Allow 2-FF synchronizer to settle
+        repeat(3) @(cb);   // Allow 2-FF synchronizer to settle
         axi_read(ADDR_INPUT_DATA);
         check_eq("T5_input_data", read_data & 32'h0000_00FF, 32'h0000_00C3);
 
@@ -389,7 +403,7 @@ module axim_gpio_tb;
         // ------------------------------------------------------------------
         $display("--- T12: SYNC_INPUT=0 bypass DUT ---");
         nb_gpio_in = 8'h96;
-        @(posedge clk);                  // No synchronizer to settle through
+        @(cb);                  // No synchronizer to settle through
         nb_axi_read(ADDR_INPUT_DATA);
         check_eq("T12_bypass_input", read_data & 32'h0000_00FF, 32'h0000_0096);
 

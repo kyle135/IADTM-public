@@ -37,6 +37,19 @@ module axim_vga_tb;
 
     always #5 clk = ~clk;
 
+    //-----------------------------------------------------------------------------------
+    // Clocking block: every wait is on cb, and the DUT's outputs are read as sampled
+    // just before each rising edge (#1step). Reading them straight after
+    // @(posedge clk) raced the DUT's own update at that edge, and simulators
+    // resolve that race differently.
+    //-----------------------------------------------------------------------------------
+    clocking cb @(posedge clk);
+        default input #1step;
+        input awready, wready, bresp, bvalid,
+              arready, rdata, rresp, rvalid,
+              rlast;
+    endclocking
+
     task automatic axi_write_single(input [AXA-1:0] addr, input [AXD-1:0] data);
     begin
         awaddr  = addr;
@@ -44,23 +57,23 @@ module axim_vga_tb;
         awsize  = 3'd2;
         awburst = 2'b01;
         awvalid = 1'b1;
-        while (!awready) @(posedge clk);
-        @(posedge clk);
+        while (!cb.awready) @(cb);
+        @(cb);
         awvalid = 1'b0;
 
         wdata  = data;
         wstrb  = '1;
         wlast  = 1'b1;
         wvalid = 1'b1;
-        while (!wready) @(posedge clk);
-        @(posedge clk);
+        while (!cb.wready) @(cb);
+        @(cb);
         wvalid = 1'b0;
 
         bready = 1'b1;
-        while (!bvalid) @(posedge clk);
-        if (bresp == 2'b00) pass_count = pass_count + 1;
+        while (!cb.bvalid) @(cb);
+        if (cb.bresp == 2'b00) pass_count = pass_count + 1;
         else fail_count = fail_count + 1;
-        @(posedge clk);
+        @(cb);
         bready = 1'b0;
     end
     endtask
@@ -72,15 +85,15 @@ module axim_vga_tb;
         arsize  = 3'd2;
         arburst = 2'b01;
         arvalid = 1'b1;
-        while (!arready) @(posedge clk);
-        @(posedge clk);
+        while (!cb.arready) @(cb);
+        @(cb);
         arvalid = 1'b0;
 
         rready = 1'b1;
-        while (!rvalid) @(posedge clk);
-        if ((rresp == 2'b00) && (rdata == exp_data) && rlast) pass_count = pass_count + 1;
+        while (!cb.rvalid) @(cb);
+        if ((cb.rresp == 2'b00) && (cb.rdata == exp_data) && cb.rlast) pass_count = pass_count + 1;
         else fail_count = fail_count + 1;
-        @(posedge clk);
+        @(cb);
         rready = 1'b0;
     end
     endtask
@@ -163,9 +176,9 @@ module axim_vga_tb;
         pass_count = 0;
         fail_count = 0;
 
-        repeat (5) @(posedge clk);
+        repeat (5) @(cb);
         rst_n = 1'b1;
-        repeat (2) @(posedge clk);
+        repeat (2) @(cb);
 
         axi_write_single(32'h0000_1000, 32'h00AA_5511);
         axi_read_single(32'h0000_1000, 32'h00AA_5511);

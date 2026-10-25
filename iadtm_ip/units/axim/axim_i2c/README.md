@@ -553,7 +553,7 @@ caller-specified byte onto SDA during a read.
 
 ```bash
 cd iadtm_ip/units/axim/axim_i2c
-make iverilog_all     # Icarus Verilog
+make verilator_all    # Verilator
 make xilinx_all       # Vivado xsim
 make questa_all       # Questa / ModelSim
 make clean

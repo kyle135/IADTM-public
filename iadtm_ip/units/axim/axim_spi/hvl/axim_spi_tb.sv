@@ -211,6 +211,20 @@ module axim_spi_tb;
         .o_irq             ( irq           ));
 
     //-----------------------------------------------------------------------------------
+    // Clocking block: every wait is on cb, and the DUT's outputs are read as sampled
+    // just before each rising edge (#1step). Reading them straight after
+    // @(posedge clk) raced the DUT's own update at that edge, and simulators
+    // resolve that race differently.
+    //-----------------------------------------------------------------------------------
+    clocking cb @(posedge clk);
+        default input #1step;
+        input s_axi_awready, s_axi_wready, s_axi_bvalid, s_axi_bresp,
+              s_axi_arready, s_axi_rvalid, s_axi_rdata, s_axi_rresp,
+              spi_cs, spi_sclk, spi_mosi, spi_dir,
+              irq;
+    endclocking
+
+    //-----------------------------------------------------------------------------------
     // AXI4-Lite write task
     //-----------------------------------------------------------------------------------
     task axi_write;
@@ -218,19 +232,19 @@ module axim_spi_tb;
         input [D-1:0]   data;
         input [D/8-1:0] strb;
         begin
-            @(posedge clk);
+            @(cb);
             s_axi_awaddr  <= addr;
             s_axi_awvalid <= 1'b1;
             s_axi_wdata   <= data;
             s_axi_wstrb   <= strb;
             s_axi_wvalid  <= 1'b1;
-            @(posedge clk);
-            while (!(s_axi_awready && s_axi_wready)) @(posedge clk);
+            @(cb);
+            while (!(cb.s_axi_awready && cb.s_axi_wready)) @(cb);
             s_axi_awvalid <= 1'b0;
             s_axi_wvalid  <= 1'b0;
-            @(posedge clk);
-            while (!s_axi_bvalid) @(posedge clk);
-            write_resp = s_axi_bresp;
+            @(cb);
+            while (!cb.s_axi_bvalid) @(cb);
+            write_resp = cb.s_axi_bresp;
         end
     endtask
 
@@ -240,16 +254,16 @@ module axim_spi_tb;
     task axi_read;
         input [A-1:0] addr;
         begin
-            @(posedge clk);
+            @(cb);
             s_axi_araddr  <= addr;
             s_axi_arvalid <= 1'b1;
-            @(posedge clk);
-            while (!s_axi_arready) @(posedge clk);
+            @(cb);
+            while (!cb.s_axi_arready) @(cb);
             s_axi_arvalid <= 1'b0;
-            @(posedge clk);
-            while (!s_axi_rvalid) @(posedge clk);
-            read_data = s_axi_rdata;
-            read_resp = s_axi_rresp;
+            @(cb);
+            while (!cb.s_axi_rvalid) @(cb);
+            read_data = cb.s_axi_rdata;
+            read_resp = cb.s_axi_rresp;
         end
     endtask
 
@@ -278,7 +292,7 @@ module axim_spi_tb;
         begin
             axi_read(ADDR_STATUS);
             while (read_data[0] === 1'b1) begin
-                repeat(8) @(posedge clk);
+                repeat(8) @(cb);
                 axi_read(ADDR_STATUS);
             end
         end
@@ -310,9 +324,9 @@ module axim_spi_tb;
         // ------------------------------------------------------------------
         $display("--- T1: Reset ---");
         rst_n = 1'b0;
-        repeat(20) @(posedge clk);
+        repeat(20) @(cb);
         rst_n = 1'b1;
-        @(posedge clk);
+        @(cb);
         $display("[INFO] Out of reset @%0t", $realtime);
         axi_read(ADDR_STATUS);
         check_eq("T1_status_idle", read_data, 32'h0000_0000);
@@ -459,8 +473,8 @@ module axim_spi_tb;
         // While busy, cs_observed should have captured 4'b1011 (CS[2] low, others high)
         check_eq("T14_cs_active_pattern", {28'h0, cs_observed}, 32'h0000_000B);
         // After idle, all CS lines are deasserted
-        @(posedge clk);
-        check_eq("T14_cs_idle_pattern",   {28'h0, spi_cs},      32'h0000_000F);
+        @(cb);
+        check_eq("T14_cs_idle_pattern",   {28'h0, cb.spi_cs},      32'h0000_000F);
         // Restore CS_SEL=0 for subsequent tests
         axi_write(ADDR_CS_SEL, 32'h0000_0000, 4'b0001);
 
@@ -517,22 +531,22 @@ module axim_spi_tb;
         // Enable the interrupt
         axi_write(ADDR_IRQ, 32'h0000_0002, 4'b0001);  // pending=0, enable=1
         // After the W1C+enable above the master is idle (no pending edge yet)
-        repeat(4) @(posedge clk);
-        check_eq("T18_irq_low_pre", {31'h0, irq}, 32'h0000_0000);
+        repeat(4) @(cb);
+        check_eq("T18_irq_low_pre", {31'h0, cb.irq}, 32'h0000_0000);
         // Run a transaction and check that o_irq rises at IDLE
         axi_write(ADDR_CMD,   {24'h0, WRITE_CMD}, 4'b0001);
         axi_write(ADDR_WDATA, 32'hBEEF_CAFE,      4'b1111);
         axi_write(ADDR_CTRL,  32'h0000_0001,      4'b0001);
         wait_for_idle;
-        repeat(2) @(posedge clk);
-        check_eq("T18_irq_high_after", {31'h0, irq}, 32'h0000_0001);
+        repeat(2) @(cb);
+        check_eq("T18_irq_high_after", {31'h0, cb.irq}, 32'h0000_0001);
         // Verify IRQ register reads back pending=1, enable=1
         axi_read(ADDR_IRQ);
         check_eq("T18_irq_reg", read_data, 32'h0000_0003);
         // Clear pending via W1C
         axi_write(ADDR_IRQ, 32'h0000_0001, 4'b0001);  // write 1 to clear
-        @(posedge clk);
-        check_eq("T18_irq_low_after_clear", {31'h0, irq}, 32'h0000_0000);
+        @(cb);
+        check_eq("T18_irq_low_after_clear", {31'h0, cb.irq}, 32'h0000_0000);
 
         // ------------------------------------------------------------------
         // T19: IRQ disabled -- pending still sets, but o_irq stays 0 until enabled.
@@ -544,14 +558,14 @@ module axim_spi_tb;
         axi_write(ADDR_WDATA, 32'h1357_9BDF,      4'b1111);
         axi_write(ADDR_CTRL,  32'h0000_0001,      4'b0001);
         wait_for_idle;
-        repeat(2) @(posedge clk);
-        check_eq("T19_irq_low_disabled", {31'h0, irq}, 32'h0000_0000);
+        repeat(2) @(cb);
+        check_eq("T19_irq_low_disabled", {31'h0, cb.irq}, 32'h0000_0000);
         axi_read(ADDR_IRQ);
         check_eq("T19_irq_pending_set",  read_data, 32'h0000_0001);
         // Enable now -- IRQ should immediately assert because pending is sticky
         axi_write(ADDR_IRQ, 32'h0000_0002, 4'b0001);  // pending=0(no-op), enable=1
-        @(posedge clk);
-        check_eq("T19_irq_high_on_enable", {31'h0, irq}, 32'h0000_0001);
+        @(cb);
+        check_eq("T19_irq_high_on_enable", {31'h0, cb.irq}, 32'h0000_0001);
 
         // ------------------------------------------------------------------
         // T20: CS_SEL out-of-range write -> SLVERR; register unchanged.

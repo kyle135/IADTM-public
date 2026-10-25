@@ -96,6 +96,17 @@ module crc_tb;
         .crc_valid  ( crc_valid  ));
 
     //-----------------------------------------------------------------------------------
+    // Clocking block: every wait is on cb, and the DUT's outputs are read as sampled
+    // just before each rising edge (#1step). Reading them straight after
+    // @(posedge clk) raced the DUT's own update at that edge, and simulators
+    // resolve that race differently.
+    //-----------------------------------------------------------------------------------
+    clocking cb @(posedge clk);
+        default input #1step;
+        input crc_out, crc_valid;
+    endclocking
+
+    //-----------------------------------------------------------------------------------
     // Helper – feed a byte array and wait for crc_valid
     //-----------------------------------------------------------------------------------
     task automatic feed_message(
@@ -104,23 +115,23 @@ module crc_tb;
     );
         automatic int n = bytes.size();
         // Reset accumulator
-        @(posedge clk);
+        @(cb);
         init = 1'b1;
-        @(posedge clk);
+        @(cb);
         init = 1'b0;
         // Clock in each byte
         for (int i = 0; i < n; i++) begin
-            @(posedge clk);
+            @(cb);
             data_in    <= DW'(bytes[i]);
             data_valid <= 1'b1;
             data_last  <= (i == n-1) ? 1'b1 : 1'b0;
         end
-        @(posedge clk);
+        @(cb);
         data_valid <= 1'b0;
         data_last  <= 1'b0;
         // Wait for valid
-        @(posedge clk iff crc_valid === 1'b1);
-        result = crc_out;
+        @(cb iff cb.crc_valid === 1'b1);
+        result = cb.crc_out;
     endtask
 
     task automatic check_crc(input string lbl, input [CW-1:0] got, input [CW-1:0] exp);
@@ -143,7 +154,7 @@ module crc_tb;
 
         // Release reset
         rst_n = 1'b0;
-        repeat(4) @(posedge clk);
+        repeat(4) @(cb);
         rst_n = 1'b1;
         $display("[INFO] Out of reset @%t", $realtime);
 
@@ -163,33 +174,33 @@ module crc_tb;
         $display("--- T2: init pulse mid-stream ---");
         begin
             // Start feeding "123456789" but interrupt after 3 bytes
-            @(posedge clk);
-            init = 1'b1; @(posedge clk); init = 1'b0;
+            @(cb);
+            init = 1'b1; @(cb); init = 1'b0;
             for (int i = 0; i < 3; i++) begin
-                @(posedge clk);
+                @(cb);
                 data_in    <= DW'(msg[i]);
                 data_valid <= 1'b1;
                 data_last  <= 1'b0;
             end
-            @(posedge clk);
+            @(cb);
             data_valid <= 1'b0;
             // Assert init to flush mid-stream
-            @(posedge clk);
-            init = 1'b1; @(posedge clk); init = 1'b0;
+            @(cb);
+            init = 1'b1; @(cb); init = 1'b0;
             // Now feed full message – result must equal T1
             begin
                 automatic logic [CW-1:0] result;
                 for (int i = 0; i < MSG_LEN; i++) begin
-                    @(posedge clk);
+                    @(cb);
                     data_in    <= DW'(msg[i]);
                     data_valid <= 1'b1;
                     data_last  <= (i == MSG_LEN-1) ? 1'b1 : 1'b0;
                 end
-                @(posedge clk);
+                @(cb);
                 data_valid <= 1'b0;
                 data_last  <= 1'b0;
-                @(posedge clk iff crc_valid === 1'b1);
-                result = crc_out;
+                @(cb iff cb.crc_valid === 1'b1);
+                result = cb.crc_out;
                 check_crc("T2_crc32_after_init", result, EXP_CRC32_123456789);
             end
         end
@@ -224,21 +235,21 @@ module crc_tb;
         begin
             automatic int valid_delay = 0;
             // Reset
-            @(posedge clk); init = 1'b1; @(posedge clk); init = 1'b0;
+            @(cb); init = 1'b1; @(cb); init = 1'b0;
             // Feed single byte
-            @(posedge clk);
+            @(cb);
             data_in    <= DW'(msg[0]);
             data_valid <= 1'b1;
             data_last  <= 1'b1;
-            @(posedge clk);
+            @(cb);
             data_valid <= 1'b0;
             data_last  <= 1'b0;
             // Count cycles until crc_valid
-            @(posedge clk);  valid_delay++;
-            if (crc_valid !== 1'b1) begin
-                @(posedge clk); valid_delay++;
+            @(cb);  valid_delay++;
+            if (cb.crc_valid !== 1'b1) begin
+                @(cb); valid_delay++;
             end
-            if (crc_valid !== 1'b1 || valid_delay > 2) begin
+            if (cb.crc_valid !== 1'b1 || valid_delay > 2) begin
                 $display("[FAIL] T5_valid_timing : delay=%0d (expected 1) @%t",
                          valid_delay, $realtime);
                 fail_count++;

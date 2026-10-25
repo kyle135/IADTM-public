@@ -469,6 +469,25 @@ module axim_i2c_tb;
     end
 
     //-----------------------------------------------------------------------------------
+    // Clocking block: every wait is on cb, and the DUT's outputs are read as sampled
+    // just before each rising edge (#1step). Reading them straight after
+    // @(posedge clk) raced the DUT's own update at that edge, and simulators
+    // resolve that race differently.
+    //-----------------------------------------------------------------------------------
+    clocking cb @(posedge clk);
+        default input #1step;
+        input s_axi_awready, s_axi_wready, s_axi_bvalid, s_axi_bresp,
+              s_axi_arready, s_axi_rvalid, s_axi_rdata, s_axi_rresp,
+              s_axis_tx_tready, m_axis_rx_tvalid, m_axis_rx_tdata, irq,
+              fm_done, fm_bus_err, fm_arb_lost, fm_addr_ack,
+              fm_data_ack, fm_tx_pop, fm_rx_push, fm_rx_data,
+              fm_scl_oen, fm_sda_oen, slv_scl_oen, slv_sda_oen,
+              slv_rx_valid, slv_rx_data, slv_tx_pop, slv_addr_match,
+              gc_sda_oen, gc_rx_valid, gc_rx_data, gc_addr_match,
+              gc_gen_call;
+    endclocking
+
+    //-----------------------------------------------------------------------------------
     // AXI4-Lite write / read tasks
     //-----------------------------------------------------------------------------------
     task axi_write;
@@ -476,35 +495,35 @@ module axim_i2c_tb;
         input [D-1:0]   data;
         input [D/8-1:0] strb;
         begin
-            @(posedge clk);
+            @(cb);
             s_axi_awaddr  <= addr;
             s_axi_awvalid <= 1'b1;
             s_axi_wdata   <= data;
             s_axi_wstrb   <= strb;
             s_axi_wvalid  <= 1'b1;
-            @(posedge clk);
-            while (!(s_axi_awready && s_axi_wready)) @(posedge clk);
+            @(cb);
+            while (!(cb.s_axi_awready && cb.s_axi_wready)) @(cb);
             s_axi_awvalid <= 1'b0;
             s_axi_wvalid  <= 1'b0;
-            @(posedge clk);
-            while (!s_axi_bvalid) @(posedge clk);
-            write_resp = s_axi_bresp;
+            @(cb);
+            while (!cb.s_axi_bvalid) @(cb);
+            write_resp = cb.s_axi_bresp;
         end
     endtask
 
     task axi_read;
         input [A-1:0] addr;
         begin
-            @(posedge clk);
+            @(cb);
             s_axi_araddr  <= addr;
             s_axi_arvalid <= 1'b1;
-            @(posedge clk);
-            while (!s_axi_arready) @(posedge clk);
+            @(cb);
+            while (!cb.s_axi_arready) @(cb);
             s_axi_arvalid <= 1'b0;
-            @(posedge clk);
-            while (!s_axi_rvalid) @(posedge clk);
-            read_data = s_axi_rdata;
-            read_resp = s_axi_rresp;
+            @(cb);
+            while (!cb.s_axi_rvalid) @(cb);
+            read_data = cb.s_axi_rdata;
+            read_resp = cb.s_axi_rresp;
         end
     endtask
 
@@ -532,11 +551,11 @@ module axim_i2c_tb;
     task axis_tx_push;
         input [7:0] data;
         begin
-            @(posedge clk);
+            @(cb);
             s_axis_tx_tdata  <= data;
             s_axis_tx_tvalid <= 1'b1;
-            @(posedge clk);
-            while (!s_axis_tx_tready) @(posedge clk);
+            @(cb);
+            while (!cb.s_axis_tx_tready) @(cb);
             s_axis_tx_tvalid <= 1'b0;
         end
     endtask
@@ -544,11 +563,11 @@ module axim_i2c_tb;
     task axis_rx_pop;
         output [7:0] data;
         begin
-            @(posedge clk);
+            @(cb);
             m_axis_rx_tready <= 1'b1;
-            while (!m_axis_rx_tvalid) @(posedge clk);
-            data = m_axis_rx_tdata;
-            @(posedge clk);
+            while (!cb.m_axis_rx_tvalid) @(cb);
+            data = cb.m_axis_rx_tdata;
+            @(cb);
             m_axis_rx_tready <= 1'b0;
         end
     endtask
@@ -562,7 +581,7 @@ module axim_i2c_tb;
             to = 100000;
             axi_read(ADDR_STATUS);
             while (read_data[0] === 1'b1 && to > 0) begin
-                repeat(64) @(posedge clk);
+                repeat(64) @(cb);
                 axi_read(ADDR_STATUS);
                 to = to - 1;
             end
@@ -744,7 +763,7 @@ module axim_i2c_tb;
         begin
             wait (scl === 1'b0);
             slave_drive_scl = 1'b1;
-            repeat(axi_cycles) @(posedge clk);
+            repeat(axi_cycles) @(cb);
             slave_drive_scl = 1'b0;
         end
     endtask
@@ -762,9 +781,9 @@ module axim_i2c_tb;
         // ------------------------------------------------------------------
         $display("--- T1: Reset ---");
         rst_n = 1'b0;
-        repeat(8) @(posedge clk);
+        repeat(8) @(cb);
         rst_n = 1'b1;
-        @(posedge clk);
+        @(cb);
         axi_read(ADDR_STATUS);
         check_eq("T1_status",    read_data, 32'h0000_0000);
         check_eq("T1_scl_idle",  {31'b0, scl}, 32'h0000_0001);
@@ -1004,11 +1023,11 @@ module axim_i2c_tb;
                 wait_for_idle;
             end
         join
-        repeat(4) @(posedge clk);
-        check_eq("T17_irq_high", {31'b0, irq}, 32'h0000_0001);
+        repeat(4) @(cb);
+        check_eq("T17_irq_high", {31'b0, cb.irq}, 32'h0000_0001);
         axi_write(ADDR_IRQ, 32'h0000_0001, 4'b0001);   // W1C clear
-        @(posedge clk);
-        check_eq("T17_irq_low_after_clear", {31'b0, irq}, 32'h0000_0000);
+        @(cb);
+        check_eq("T17_irq_low_after_clear", {31'b0, cb.irq}, 32'h0000_0000);
 
         // ------------------------------------------------------------------
         // T18: Arbitration-lost detection - SDA pinned low while the master
@@ -1024,7 +1043,7 @@ module axim_i2c_tb;
         axi_write(ADDR_WDATA,    32'h0000_005A, 4'b0001);
         axi_write(ADDR_CTRL,     32'h0000_0001, 4'b0001);   // start
         // Arb-loss aborts within the first few SCL ticks; allow margin.
-        repeat(200) @(posedge clk);
+        repeat(200) @(cb);
         axi_read(ADDR_STATUS);
         check_eq("T18_arb_lost_set", {31'b0, read_data[4]}, 32'h0000_0001);
         check_eq("T18_busy_cleared", {31'b0, read_data[0]}, 32'h0000_0000);
@@ -1041,7 +1060,7 @@ module axim_i2c_tb;
           pre_scl = scl_rise_count;
           axi_write(ADDR_CTRL, 32'h0000_0004, 4'b0001);  // recover
           wait_for_idle;
-          repeat(4) @(posedge clk);
+          repeat(4) @(cb);
           // The recovery sequence drives 9 SCL pulses + 1 more rising edge as
           // part of the STOP (SCL_HI). Accept either 9 or 10 depending on STOP
           // timing - check we got at least 9.
@@ -1066,16 +1085,16 @@ module axim_i2c_tb;
             fm_rx_len     = 8'd0;
             fm_tx_head    = 8'hA5;
             fm_edge_state = 0;
-            @(posedge clk);
+            @(cb);
             fm_start = 1'b1;
-            @(posedge clk);
+            @(cb);
             fm_start = 1'b0;
             // Wait for the first full SCL period to be measured (or time out).
             begin : T20_WAIT
                 integer fm_to;
                 fm_to = 4000;
                 while (fm_edge_state != 3 && fm_to > 0) begin
-                    @(posedge clk);
+                    @(cb);
                     fm_to = fm_to - 1;
                 end
             end : T20_WAIT
@@ -1099,8 +1118,8 @@ module axim_i2c_tb;
             begin : T20_DONE_WAIT
                 integer fm_to2;
                 fm_to2 = 5000;
-                while (!fm_done && fm_to2 > 0) begin
-                    @(posedge clk);
+                while (!cb.fm_done && fm_to2 > 0) begin
+                    @(cb);
                     fm_to2 = fm_to2 - 1;
                 end
             end : T20_DONE_WAIT
@@ -1127,7 +1146,7 @@ module axim_i2c_tb;
             begin
                 axi_write(ADDR_CTRL, 32'h0000_0001, 4'b0001);  // start
                 // STRETCH_TO defaults to 1024 AXI clocks; allow margin.
-                repeat(3000) @(posedge clk);
+                repeat(3000) @(cb);
             end
         join
         axi_read(ADDR_STATUS);
@@ -1161,12 +1180,12 @@ module axim_i2c_tb;
                 // (MSB of 0xA0). After the master detects arb-loss it will
                 // release SDA/SCL; we hold long enough for the detection to fire.
                 slave_drive_sda = 1'b1;
-                repeat(80) @(posedge clk);
+                repeat(80) @(cb);
                 slave_drive_sda = 1'b0;
             end
             begin
                 axi_write(ADDR_CTRL, 32'h0000_0001, 4'b0001);  // start
-                repeat(400) @(posedge clk);
+                repeat(400) @(cb);
             end
         join
         axi_read(ADDR_STATUS);
@@ -1320,9 +1339,9 @@ module axim_i2c_tb;
         fm_tx_len   = 8'd1;
         fm_rx_len   = 8'd0;
         fm_tx_head  = 8'h99;
-        @(posedge clk);
+        @(cb);
         fm_start    = 1'b1;
-        @(posedge clk);
+        @(cb);
         fm_start    = 1'b0;
         // Allow the transaction to complete (one byte at SCL_DIV_LOW=8 / HIGH=4
         // ~= 12 cycles per bit, 9 bits/byte, two bytes, plus start/stop padding).
@@ -1331,16 +1350,16 @@ module axim_i2c_tb;
         // yet in the active region, so an immediate sample would still
         // see the stale fm_done=1 from the previous transaction and exit
         // the loop before this one even starts.
-        @(posedge clk);
+        @(cb);
         begin : T28_WAIT
             integer t28_to;
             t28_to = 8000;
-            while (!fm_done && t28_to > 0) begin
-                @(posedge clk);
+            while (!cb.fm_done && t28_to > 0) begin
+                @(cb);
                 t28_to = t28_to - 1;
             end
         end : T28_WAIT
-        repeat(20) @(posedge clk);
+        repeat(20) @(cb);
         check_eq("T28_slv_captured_1", slv_capture_cnt, 32'h0000_0001);
         check_eq("T28_slv_data",       {24'b0, slv_capture[0]}, 32'h0000_0099);
         check_eq("T28_slv_addr_match", {31'b0, slv_addr_match_sticky}, 32'h0000_0001);
@@ -1361,24 +1380,24 @@ module axim_i2c_tb;
         fm_dev_addr = 10'h055;
         fm_tx_len   = 8'd0;
         fm_rx_len   = 8'd1;
-        @(posedge clk);
+        @(cb);
         fm_start    = 1'b1;
-        @(posedge clk);
+        @(cb);
         fm_start    = 1'b0;
-        @(posedge clk);  // settling cycle so fm_done's NBA fall is visible (see T28 comment)
+        @(cb);  // settling cycle so fm_done's NBA fall is visible (see T28 comment)
         begin : T29_WAIT
             integer t29_to;
             t29_to = 8000;
-            while (!fm_done && t29_to > 0) begin
-                @(posedge clk);
+            while (!cb.fm_done && t29_to > 0) begin
+                @(cb);
                 t29_to = t29_to - 1;
             end
         end : T29_WAIT
-        repeat(20) @(posedge clk);
+        repeat(20) @(cb);
         check_eq("T29_fm_rx_count",  fm_rx_capture_cnt,                32'h0000_0001);
         check_eq("T29_fm_rx_data",   {24'b0, fm_rx_capture[0]},        32'h0000_006E);
         check_eq("T29_slv_tx_idx",   slv_tx_rd_idx,                    32'h0000_0001);
-        check_eq("T29_fm_addr_ack",  {31'b0, fm_addr_ack},             32'h0000_0000);  // 0=ACK
+        check_eq("T29_fm_addr_ack",  {31'b0, cb.fm_addr_ack},             32'h0000_0000);  // 0=ACK
 
         // ------------------------------------------------------------------
         // T30: Slave read direction (multi-byte). FM master reads 3 bytes
@@ -1396,27 +1415,27 @@ module axim_i2c_tb;
         // (slv_tx_rd_idx clears only on rst_n, so force via a brief reset of
         // just the index path: easier just to drive a quick rst_n pulse.)
         rst_n = 1'b0;
-        repeat(2) @(posedge clk);
+        repeat(2) @(cb);
         rst_n = 1'b1;
-        repeat(4) @(posedge clk);
+        repeat(4) @(cb);
         fm_addr10   = 1'b0;
         fm_dev_addr = 10'h055;
         fm_tx_len   = 8'd0;
         fm_rx_len   = 8'd3;
-        @(posedge clk);
+        @(cb);
         fm_start    = 1'b1;
-        @(posedge clk);
+        @(cb);
         fm_start    = 1'b0;
-        @(posedge clk);  // settling cycle so fm_done's NBA fall is visible (see T28 comment)
+        @(cb);  // settling cycle so fm_done's NBA fall is visible (see T28 comment)
         begin : T30_WAIT
             integer t30_to;
             t30_to = 20000;
-            while (!fm_done && t30_to > 0) begin
-                @(posedge clk);
+            while (!cb.fm_done && t30_to > 0) begin
+                @(cb);
                 t30_to = t30_to - 1;
             end
         end : T30_WAIT
-        repeat(20) @(posedge clk);
+        repeat(20) @(cb);
         check_eq("T30_fm_rx_count",  fm_rx_capture_cnt,                32'h0000_0003);
         check_eq("T30_fm_rx_b0",     {24'b0, fm_rx_capture[0]},        32'h0000_00F0);
         check_eq("T30_fm_rx_b1",     {24'b0, fm_rx_capture[1]},        32'h0000_000D);
@@ -1437,25 +1456,25 @@ module axim_i2c_tb;
         fm_tx_len   = 8'd1;
         fm_rx_len   = 8'd0;
         fm_tx_head  = 8'h77;
-        @(posedge clk);
+        @(cb);
         fm_start    = 1'b1;
-        @(posedge clk);
+        @(cb);
         fm_start    = 1'b0;
-        @(posedge clk);  // settling cycle so fm_done's NBA fall is visible (see T28 comment)
+        @(cb);  // settling cycle so fm_done's NBA fall is visible (see T28 comment)
         begin : T31_WAIT
             integer t31_to;
             t31_to = 8000;
-            while (!fm_done && t31_to > 0) begin
-                @(posedge clk);
+            while (!cb.fm_done && t31_to > 0) begin
+                @(cb);
                 t31_to = t31_to - 1;
             end
         end : T31_WAIT
-        repeat(20) @(posedge clk);
+        repeat(20) @(cb);
         check_eq("T31_gc_captured_1",  gc_capture_cnt,                   32'h0000_0001);
         check_eq("T31_gc_rx_data",     {24'b0, gc_capture[0]},           32'h0000_0077);
         check_eq("T31_gc_flag",        {31'b0, gc_gen_call_sticky},      32'h0000_0001);
         check_eq("T31_slv_silent",     slv_capture_cnt,                  32'h0000_0000);
-        check_eq("T31_fm_addr_ack",    {31'b0, fm_addr_ack},             32'h0000_0000);  // 0=ACK
+        check_eq("T31_fm_addr_ack",    {31'b0, cb.fm_addr_ack},             32'h0000_0000);  // 0=ACK
 
         // ------------------------------------------------------------------
         // T32: Slave-side clock-stretching. Pre-assert slv_stall; the slave
@@ -1472,32 +1491,32 @@ module axim_i2c_tb;
         fm_tx_len   = 8'd1;
         fm_rx_len   = 8'd0;
         fm_tx_head  = 8'h88;
-        @(posedge clk);
+        @(cb);
         fm_start    = 1'b1;
-        @(posedge clk);
+        @(cb);
         fm_start    = 1'b0;
         // Wait long enough for the address byte + ACK to complete and the
         // slave to enter S_STALL (~9 SCL cycles * 12 AXI clk = ~110 cycles).
-        repeat(200) @(posedge clk);
+        repeat(200) @(cb);
         // Slave should be stretching SCL low and the master should NOT have
         // finished yet (it's paused mid-transaction).
         check_eq("T32_scl_low_stalled", {31'b0, fm_scl},                  32'h0000_0000);
-        check_eq("T32_not_done_yet",    {31'b0, fm_done},                 32'h0000_0000);
+        check_eq("T32_not_done_yet",    {31'b0, cb.fm_done},                 32'h0000_0000);
         // Release the stall and let the transaction complete.
         slv_stall = 1'b0;
-        @(posedge clk);  // settling cycle so fm_done's NBA fall is visible (see T28 comment)
+        @(cb);  // settling cycle so fm_done's NBA fall is visible (see T28 comment)
         begin : T32_WAIT
             integer t32_to;
             t32_to = 8000;
-            while (!fm_done && t32_to > 0) begin
-                @(posedge clk);
+            while (!cb.fm_done && t32_to > 0) begin
+                @(cb);
                 t32_to = t32_to - 1;
             end
         end : T32_WAIT
-        repeat(20) @(posedge clk);
+        repeat(20) @(cb);
         check_eq("T32_slv_captured_1",  slv_capture_cnt,                  32'h0000_0001);
         check_eq("T32_slv_data",        {24'b0, slv_capture[0]},          32'h0000_0088);
-        check_eq("T32_done_after",      {31'b0, fm_done},                 32'h0000_0001);
+        check_eq("T32_done_after",      {31'b0, cb.fm_done},                 32'h0000_0001);
 
         // ------------------------------------------------------------------
         // T33: SLV register R/W round-trip via the main AXI port.
@@ -1544,7 +1563,7 @@ module axim_i2c_tb;
             t34_to = 8000;
             axi_read(ADDR_SLV_STATUS);
             while ((read_data[2] === 1'b0) && t34_to > 0) begin
-                repeat(8) @(posedge clk);
+                repeat(8) @(cb);
                 axi_read(ADDR_SLV_STATUS);
                 t34_to = t34_to - 1;
             end
@@ -1588,7 +1607,7 @@ module axim_i2c_tb;
             t36_to = 8000;
             axi_read(ADDR_SLV_STATUS);
             while ((read_data[2] === 1'b0) && t36_to > 0) begin
-                repeat(8) @(posedge clk);
+                repeat(8) @(cb);
                 axi_read(ADDR_SLV_STATUS);
                 t36_to = t36_to - 1;
             end
@@ -1612,7 +1631,7 @@ module axim_i2c_tb;
         axi_write(ADDR_CTRL,     32'h0000_0001, 4'b0001);   // start master
         // Wait long enough for the address phase to complete and the slave
         // to enter S_STALL after the ADDR ACK; master should still be busy.
-        repeat(300) @(posedge clk);
+        repeat(300) @(cb);
         axi_read (ADDR_STATUS);
         check_eq("T37_master_still_busy",  read_data & 32'h1, 32'h0000_0001);
         // Drop stall and let the byte arrive (then the auto-stall on
@@ -1623,7 +1642,7 @@ module axim_i2c_tb;
             t37_to = 8000;
             axi_read(ADDR_SLV_STATUS);
             while ((read_data[2] === 1'b0) && t37_to > 0) begin
-                repeat(8) @(posedge clk);
+                repeat(8) @(cb);
                 axi_read(ADDR_SLV_STATUS);
                 t37_to = t37_to - 1;
             end
