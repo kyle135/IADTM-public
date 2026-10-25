@@ -14,9 +14,9 @@ VERILOG_INCLUDE   := $(sort $(ALL_VERILOG_INCLUDE))
 VERILOG_HDL_FILES := $(sort $(ALL_VERILOG_HDL_FILES))
 VERILOG_HVL_FILES := $(sort $(ALL_VERILOG_HVL_FILES))
 clean:
-	-rm -f $(TOP_NAME)_tb *.vcd *.vvp *.vcd.fst *.jou *.log *.pb *.wdb *.timestamp
+	-rm -f $(TOP_NAME)_tb *.vcd *.vcd.fst *.jou *.log *.pb *.wdb *.timestamp
 	-rm -rf xsim.dir
-iverilog_all: .iverilog.simulate.timestamp
+verilator_all: .verilator.simulate.timestamp
 xilinx_all:   .xilinx.simulate.timestamp
 questa_all:   .questa.simulate.timestamp
 
@@ -34,12 +34,13 @@ SIM_HDL_FILES := \
 	$(abspath $(THIS_MAKEFILE_DIRECTORY)/hdl/parallel_prefix_compare.sv)
 
 SIM_TB_FILE := $(abspath $(THIS_MAKEFILE_DIRECTORY)/hvl/compare_sim_tb.sv)
-SIM_VVP     := compare_sim_tb.vvp
+SIM_BIN     := obj_dir_compare_sim_tb/Vcompare_sim_tb
 
-sim: $(SIM_VVP)
-	$(VVP) -n $(SIM_VVP)
+sim: $(SIM_BIN)
+	./$(SIM_BIN)
 
-$(SIM_VVP): $(SIM_HDL_FILES) $(SIM_TB_FILE)
-	$(IVERILOG) -g2012 -Wall -s compare_sim_tb -o $@ $(SIM_HDL_FILES) $(SIM_TB_FILE)
+$(SIM_BIN): $(SIM_HDL_FILES) $(SIM_TB_FILE)
+	$(VERILATOR) --binary --timing -sv -Wno-fatal -j $(VERILATOR_BUILD_JOBS) --top-module compare_sim_tb \
+		--Mdir $(dir $@) -o $(notdir $@) $(SIM_HDL_FILES) $(SIM_TB_FILE)
 
-.PHONY: clean iverilog_all xilinx_all questa_all sim
+.PHONY: clean verilator_all xilinx_all questa_all sim

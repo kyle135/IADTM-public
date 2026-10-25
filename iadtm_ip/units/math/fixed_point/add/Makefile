@@ -16,7 +16,7 @@ VERILOG_HVL_FILES := $(sort $(ALL_VERILOG_HVL_FILES))
 clean:
 	-rm -f $(TOP_NAME)_tb
 	-rm -f *.vcd
-	-rm -f *.vvp
+	-rm -rf obj_dir_*
 	-rm -f *.vcd.fst
 	-rm -f *.jou
 	-rm -f *.log
@@ -24,13 +24,13 @@ clean:
 	-rm -f *.wdb
 	-rm -rf xsim.dir
 	-rm -f *.timestamp
-iverilog_all: .iverilog.simulate.timestamp
+verilator_all: .verilator.simulate.timestamp
 xilinx_all:   .xilinx.simulate.timestamp
 questa_all:   .questa.simulate.timestamp
 
 #------------------------------------------------------------------------------
 # Standalone (non-UVM) simulation — no external library dependencies.
-# Compiles all 7 adder HDL files plus the simple testbench and runs vvp.
+# Builds the adder HDL files plus the simple testbench with Verilator and runs it.
 #------------------------------------------------------------------------------
 SIM_HDL_FILES := \
 	$(abspath $(THIS_MAKEFILE_DIRECTORY)/hdl/half_add.sv) \
@@ -47,12 +47,13 @@ SIM_HDL_FILES := \
 	$(abspath $(THIS_MAKEFILE_DIRECTORY)/hdl/brent_kung_add.sv)
 
 SIM_TB_FILE  := $(abspath $(THIS_MAKEFILE_DIRECTORY)/hvl/add_sim_tb.sv)
-SIM_VVP      := add_sim_tb.vvp
+SIM_BIN      := obj_dir_add_sim_tb/Vadd_sim_tb
 
-sim: $(SIM_VVP)
-	$(VVP) -n $(SIM_VVP)
+sim: $(SIM_BIN)
+	./$(SIM_BIN)
 
-$(SIM_VVP): $(SIM_HDL_FILES) $(SIM_TB_FILE)
-	$(IVERILOG) -g2012 -Wall -s add_sim_tb -o $@ $(SIM_HDL_FILES) $(SIM_TB_FILE)
+$(SIM_BIN): $(SIM_HDL_FILES) $(SIM_TB_FILE)
+	$(VERILATOR) --binary --timing -sv -Wno-fatal -j $(VERILATOR_BUILD_JOBS) --top-module add_sim_tb \
+		--Mdir $(dir $@) -o $(notdir $@) $(SIM_HDL_FILES) $(SIM_TB_FILE)
 
-.PHONY: clean iverilog_all xilinx_all questa_all sim
+.PHONY: clean verilator_all xilinx_all questa_all sim
