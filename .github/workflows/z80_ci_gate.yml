@@ -4,12 +4,12 @@ on:
   workflow_dispatch:
   push:
     paths:
-      - 'iadtm_ip/units/cpu/z80/**'
+      - 'iadtm_ip/units/cpu/zil_z80/**'
       - 'iadtm_ip/inc/tools.mk'
       - '.github/workflows/z80_ci_gate.yml'
   pull_request:
     paths:
-      - 'iadtm_ip/units/cpu/z80/**'
+      - 'iadtm_ip/units/cpu/zil_z80/**'
       - 'iadtm_ip/inc/tools.mk'
       - '.github/workflows/z80_ci_gate.yml'
 
@@ -23,7 +23,9 @@ jobs:
       - name: Install dependencies
         run: |
           sudo apt-get update
-          sudo apt-get install -y iverilog sdcc
+          sudo apt-get install -y verilator sdcc
 
       - name: Run Z80 software CI gate
-        run: make -C iadtm_ip/units/cpu/z80 sw_ci_gate
+        run: |
+          make -C iadtm_ip/units/cpu/zil_z80 verilator_all
+          make -C iadtm_ip/units/cpu/zil_z80 sw_ci_gate

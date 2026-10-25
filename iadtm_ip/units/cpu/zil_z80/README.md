@@ -114,12 +114,11 @@ interface are detailed in [§2](#2-programmers-model), [§7](#7-instruction-set-
 [§6](#6-external-interface) respectively.
 
 The core is verified by a directed HVL testbench (`hvl/z80_tb.sv`) plus a bare-metal C
-software-image regression. All directed Icarus regression tests pass, the software CI gate
-passes, and all software workloads (including `main` and `halt_test`) now reach HALT successfully.
-Memory loading is fully functional with robust `$sscanf` parsing to handle both Verilator and
-icarus Verilog.
+software-image regression, both run under Verilator. The directed tests pass, the software CI
+gate passes, and all software workloads (including `main` and `halt_test`) reach HALT.
+Memory loading uses robust `$sscanf` parsing.
 
-**Last verification result (2026-07-02):** iverilog_all PASS (20/20); sw_ci_gate PASS (3/3); Verilator PASS (halt_test, main); Memory loading PASS (65536/65536 lines)
+**Last verification result (2026-10-25, Verilator 5.048):** `verilator_all` PASS (20 directed checks, 0 failures); `sw_ci_gate` PASS (3/3); `sw_regression` PASS (4/4).
 
 ---
 
@@ -439,6 +438,10 @@ This section separates:
   execute/writeback plumbing.
 - **Tested**: exercised by automated tests that currently pass in this workspace.
 
+Validation run summary (2026-10-25, Verilator 5.048):
+- `make verilator_all`: **PASS** (directed HVL tests in `hvl/z80_tb.sv`, 20 PASS lines)
+- `make sw_ci_gate`: **PASS** (3/3); `make sw_regression`: **PASS** (4/4)
+
 Validation run summary (2026-07-02):
 - `make iverilog_all`: **PASS** (directed HVL tests in `hvl/z80_tb.sv`, 19 test programs)
 - `make sw_ci_gate`: **PASS** (`cb_rotates_shifts`, `alu_16bit`, `ld_nn_hl_roundtrip`)
@@ -637,7 +640,7 @@ yet targeted by any automated test (`Tested: Indirect` or `Tested: No`).
 ## 8. Verification
 
 The Z80 verification flow is split between directed HVL regression (`hvl/z80_tb.sv`, run
-under Icarus Verilog) and a bare-metal C software-image regression that builds program
+under Verilator) and a bare-metal C software-image regression that builds program
 images and runs them through the same testbench. There is no UVM environment.
 
 [`../NO_HVL.md`](../NO_HVL.md) is **stale** for `z80`: that note explicitly records that `z80` now
@@ -663,8 +666,8 @@ is the unit-contract checker (`../../../tools/check_unit_contract.sh`), not `NO_
 | `sw/src/cb_bit_ops.c`      | Scaffold | CB-prefix bit manipulation (BIT/RES/SET) on all bit positions. |
 | `sw/src/subroutines.c`     | Scaffold | CALL/RET/RST subroutine execution with nested calls. |
 
-**Toolchain / prerequisites.** [Icarus Verilog](https://github.com/steveicarus/iverilog)
-≥ 11 (`iverilog`, `vvp`); Python ≥ 3.9. The software harness additionally requires `sdcc`,
+**Toolchain / prerequisites.** [Verilator](https://verilator.org) 5.x with `--timing`
+(the flow uses 5.048 from `/NAS/tools` when present); Python ≥ 3.9. The software harness additionally requires `sdcc`,
 `sdasz80`, `makebin`, and `python3`.
 
 The `sw/` folder provides a bare-metal Z80 C build flow to generate software images that
@@ -697,7 +700,7 @@ columns).
 **Current Harness Status.**
 
 - Directed HVL regression: 20/20 tests passing (19 directed HVL programs + BUSRQ/BUSAK test).
-- `make iverilog_all` passes.
+- `make verilator_all` passes.
 - `make sw_ci_gate` passes for all configured software workloads (`cb_rotates_shifts`,
   `alu_16bit`, `ld_nn_hl_roundtrip`).
 - **Memory loading:** Fully functional. Testbench `$sscanf` parsing now uses robust multi-strategy approach (strict format + fallback hex extraction) to handle both Verilator and icarus Verilog. All 65536 memory lines now load correctly (verified). See OI-I1 (rev 0.9) for implementation details.
@@ -720,7 +723,7 @@ Install the Z80 software compiler/simulation chain used by this flow.
 ```bash
 # Ubuntu / Debian
 sudo apt-get update
-sudo apt-get install -y make python3 iverilog sdcc
+sudo apt-get install -y make python3 verilator sdcc   # needs Verilator 5.x for --timing
 ```
 
 Software build scripts for this CPU are in `sw/`:
@@ -736,7 +739,7 @@ Check tool availability:
 ```bash
 make --version
 python3 --version
-iverilog -V
+verilator --version
 sdcc --version
 sdasz80 --help
 makebin --help
@@ -744,10 +747,10 @@ makebin --help
 
 ```bash
 cd iadtm_ip/units/cpu/zil_z80
-make iverilog_all     # Icarus Verilog directed HVL regression
+make verilator_all    # Verilator directed HVL regression
 make sw_all           # build C software images
 make sw_ci_gate       # software CI gate (cb_rotates_shifts, alu_16bit, ld_nn_hl_roundtrip)
-bash sw/tools/run_sw_regression.sh   # full software-image regression matrix
+make sw_regression    # software-image regression (sw/tools/run_sw_regression.sh)
 make clean
 ```
 
@@ -766,7 +769,7 @@ make sw_all_images    # build all software images
 To run the testbench directly against a software image with plusargs (after `make sw_all`):
 
 ```bash
-iverilog -g2012 -o z80_tb.vvp \
+verilator --binary --timing -sv -Wno-fatal --top-module z80_tb --Mdir obj_dir_z80_sw -o Vz80_tb \
   hdl/z80_pkg.sv \
   hdl/z80_instruction_decode.sv \
   hdl/z80_control_unit.sv \
@@ -778,7 +781,7 @@ iverilog -g2012 -o z80_tb.vvp \
   hdl/z80.sv \
   hvl/z80_tb.sv
 
-vvp z80_tb.vvp +USE_SW_IMAGE +SW_MEM_INIT=sw/out/z80_main_mem_init.svh
+obj_dir_z80_sw/Vz80_tb +USE_SW_IMAGE +SW_MEM_INIT=sw/out/z80_main_mem_init.svh
 ```
 
 Expected pass marker:
