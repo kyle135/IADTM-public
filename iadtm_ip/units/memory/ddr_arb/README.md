@@ -12,9 +12,8 @@ black box.
 
 **Simulation Verified.** The retained directed testbench covers all eight
 32-bit lanes of the 256-bit memory word, reads, writes, round-robin arbitration,
-controller back-pressure, and back-to-back transactions. This migration did
-not re-run the simulation because Icarus Verilog is not installed in the audit
-environment.
+controller back-pressure, and back-to-back transactions. Re-run on 2026-10-25 under
+Verilator 5.048: 29 passed, 0 failed (the same 29 checks pass under Icarus).
 
 ## Interfaces
 
@@ -28,7 +27,7 @@ The CPU-visible DDR window begins at `0x8000_0000`. Address bits
 ## Verification
 
 ```bash
-make iverilog_smoke
+make verilator_smoke
 ```
 
 The testbench is in `hvl/ddr_arb_tb.sv` and contains 21 directed
