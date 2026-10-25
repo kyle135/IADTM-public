@@ -37,6 +37,7 @@ Development markers: ✅ implementation tracked as complete; 🚧 in progress;
 
 ### APB
 - ✅ [apb](units/apb/README.md)
+  - ✅ [apb_decoder](units/apb/apb_decoder/README.md) — **Simulation Verified** parameterized one-master, N-slave APB decoder (base/mask windows, board-compatible default map, SLVERR for unmapped addresses)
   - ✅ [apb_memory](units/apb/apb_memory/README.md)
   - ✅ [apb_memory_interface](units/apb/apb_memory_interface/README.md)
   - ✅ [apb_ps2_controller](units/apb/apb_ps2_controller/README.md)

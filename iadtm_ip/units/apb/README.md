@@ -7,9 +7,9 @@
 
 ## Overview
 
-Top-level APB (Advanced Peripheral Bus) library. Provides shared HDL and HVL packages plus
-eight sub-units: `apb_i2c`, `apb_memory`, `apb_memory_interface`, `apb_ps2_controller`, `apb_sdram`,
-`apb_spi`, `apb_uart`, and `apb_vga`. Several of these wrappers (`apb_i2c`, `apb_spi`, `apb_uart`,
+Top-level APB (Advanced Peripheral Bus) library. Provides shared HDL and HVL packages, the
+`apb_decoder` that routes one master to N slaves, and the sub-units `apb_i2c`, `apb_memory`,
+`apb_memory_interface`, `apb_ps2_controller`, `apb_sdram`, `apb_spi`, `apb_uart`, and `apb_vga`. Several of these wrappers (`apb_i2c`, `apb_spi`, `apb_uart`,
 `apb_sdram`) put an APB register front-end on a shared protocol core from `units/peripheral/`, and
 `apb_vga` reuses the `units/display/vga` core. Each sub-unit has its own `README.md`; see those for
 per-unit detail.
@@ -26,6 +26,7 @@ apb/
 │   ├── apb_hvl_pkg.sv          — Shared APB UVM/HVL package
 │   └── interface/src/
 │       └── apb_interface.sv    — APB SystemVerilog interface
+├── apb_decoder/                — Parameterized one-master, N-slave APB address decoder
 ├── apb_i2c/                    — APB register-mapped I²C master (wraps peripheral/i2c)
 ├── apb_memory/                 — APB slave memory sub-unit
 ├── apb_memory_interface/       — APB memory interface sub-unit
@@ -55,6 +56,7 @@ apb/
 | Shared HDL package | Present |
 | Shared HVL package | Present |
 | APB interface | Present |
+| `apb_decoder` | Functional; self-checking TB (seven configurations) |
 | `apb_i2c` sub-unit | RTL complete; no TB yet (`NO_HVL.md`) |
 | `apb_memory` sub-unit | Functional; full UVM environment |
 | `apb_memory_interface` sub-unit | Functional; UVM TB |
@@ -68,4 +70,4 @@ apb/
 
 ## Known Issues / TODO
 
-- Consider adding a top-level APB decoder/crossbar module to route to multiple slaves.
+- The boards' `apb_peripherals.sv` and `apb_io_decoder` still decode by hand; they could use `apb_decoder`.

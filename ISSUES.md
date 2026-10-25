@@ -69,7 +69,6 @@ resolution in the affected README revision history or the repository changelog.
 | ID | Category | Area | Open work | Source |
 |----|----------|------|-----------|--------|
 | `VER-014` | Verification | AHB package/interface | Add a standalone lint/elaboration target for a simulator with UVM support. | [Unit README](iadtm_ip/units/ahb/README.md) |
-| `FEAT-006` | Feature | APB | Add an optional top-level decoder/crossbar for routing one master to multiple slaves. | [Unit README](iadtm_ip/units/apb/README.md) |
 | `FEAT-034` | Feature | APB SDRAM | Implement the `sdram_256m16_controller` and `sdram_512m16_controller` engines; `SD_256M16`/`SD_512M16` currently reference modules that do not exist under `peripheral/sdram/hdl/`. | [Unit README](iadtm_ip/units/apb/apb_sdram/README.md) |
 | `FEAT-035` | Feature | Ricoh 5A22 | Implement Gates 7B-12 of the 65C816-based 5A22 core (cycle-exact bus timing against the WDC cycle tables, 65816 functional-ROM verification, synthesis closure, and SNES integration including DMA/HDMA); Gates 0-7A (interface, register file, fetch/decode, emulation-mode execution, native mode and 8/16-bit widths, 65816 addressing modes, the full 65816 instruction set, and interrupts with both frame formats) are complete. | [Unit README](iadtm_ip/units/cpu/ricoh_5a22/README.md) |
 | `HW-010` | Hardware | AXI BRAM | Add vendor BRAM inference paths and device place-and-route/timing targets. | [Unit README](iadtm_ip/units/axim/axim_bram/README.md) |
