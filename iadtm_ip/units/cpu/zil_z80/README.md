@@ -118,7 +118,7 @@ software-image regression, both run under Verilator. The directed tests pass, th
 gate passes, and all software workloads (including `main` and `halt_test`) reach HALT.
 Memory loading uses robust `$sscanf` parsing.
 
-**Last verification result (2026-10-25, Verilator 5.048):** `verilator_all` PASS (20 directed checks, 0 failures); `sw_ci_gate` PASS (3/3); `sw_regression` PASS (4/4).
+**Last verification result (2026-10-25, Verilator 5.048 and 5.052):** `verilator_all` PASS (20 directed checks, 0 failures); `sw_ci_gate` PASS (3/3); `sw_regression` PASS (4/4).
 
 ---
 
@@ -438,7 +438,7 @@ This section separates:
   execute/writeback plumbing.
 - **Tested**: exercised by automated tests that currently pass in this workspace.
 
-Validation run summary (2026-10-25, Verilator 5.048):
+Validation run summary (2026-10-25, Verilator 5.048 and 5.052):
 - `make verilator_all`: **PASS** (directed HVL tests in `hvl/z80_tb.sv`, 20 PASS lines)
 - `make sw_ci_gate`: **PASS** (3/3); `make sw_regression`: **PASS** (4/4)
 
@@ -667,7 +667,7 @@ is the unit-contract checker (`../../../tools/check_unit_contract.sh`), not `NO_
 | `sw/src/subroutines.c`     | Scaffold | CALL/RET/RST subroutine execution with nested calls. |
 
 **Toolchain / prerequisites.** [Verilator](https://verilator.org) 5.x with `--timing`
-(the flow uses 5.048 from `/NAS/tools` when present); Python ≥ 3.9. The software harness additionally requires `sdcc`,
+(the flow uses 5.052 from `/NAS/tools` when present); Python ≥ 3.9. The software harness additionally requires `sdcc`,
 `sdasz80`, `makebin`, and `python3`.
 
 The `sw/` folder provides a bare-metal Z80 C build flow to generate software images that

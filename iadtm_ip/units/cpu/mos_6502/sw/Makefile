@@ -5,7 +5,7 @@ BIN_OUT  ?= $(OUT_DIR)/test_rom.bin
 
 # Verilator builds each bench into the directory of its executable (obj_dir_*
 # here, which git ignores); the executable takes the benches' plusargs directly.
-VERILATOR      ?= $(firstword $(wildcard /NAS/tools/verilator/5.048/bin/verilator) $(shell which verilator 2>/dev/null))
+VERILATOR      ?= $(firstword $(wildcard /NAS/tools/verilator/5.052/bin/verilator) $(shell which verilator 2>/dev/null))
 VERILATOR_JOBS ?= $(shell nproc 2>/dev/null || echo 4)
 
 THIS_DIR  := $(dir $(abspath $(lastword $(MAKEFILE_LIST))))

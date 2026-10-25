@@ -231,7 +231,7 @@ is a separate module connected by named wires in the top-level `mos_6502.sv`; no
 is used.
 
 **Tool compatibility.**
-- Language: SystemVerilog (IEEE 1800-2012), simulated with Verilator 5.048 (`--binary --timing`).
+- Language: SystemVerilog (IEEE 1800-2012), simulated with Verilator 5.052 (`--binary --timing`).
 - `always_comb` with certain sensitivity-list patterns causes hangs in Icarus Verilog;
   `always @*` is used instead throughout.
 - Synthesisable in standard FPGA flows (Quartus, Vivado): no latches, no simulation-only
@@ -635,7 +635,7 @@ This section separates:
 The 6502 has 56 official mnemonics. Opcodes are 8 bits giving 256 possible encodings; many are
 unofficial "illegal" opcodes not covered here (see [OI-R9](#10-open-items)).
 
-Validation run summary (2026-10-25, Verilator 5.048):
+Validation run summary (2026-10-25, Verilator 5.048 and 5.052):
 - `make -C sw regression`: **74/74 passing**.
 - `make verilator_all`: `[mos_6502_tb] SMOKE TEST PASS`.
 - `make -C sw alu_test`: 592,896 checks pass; `twoa03_decimal_test`, `integration_test`,
@@ -874,7 +874,7 @@ long-form ISA coverage.
 | `sw/build_test_rom.py` | **Complete** | Sparse hex ROM image builder. |
 
 **Prerequisites:**
-- [Verilator](https://verilator.org) 5.x with `--timing` (the flow uses 5.048 from `/NAS/tools` when present)
+- [Verilator](https://verilator.org) 5.x with `--timing` (the flow uses 5.052 from `/NAS/tools` when present)
 - Python ≥ 3.9
 
 **How the harness works:**

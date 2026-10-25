@@ -4,7 +4,7 @@ set -euo pipefail
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 SW_DIR="$ROOT_DIR/sw"
 # Verilator builds the bench into OBJ_DIR; the executable takes the same plusargs.
-VERILATOR="${VERILATOR:-$(command -v /NAS/tools/verilator/5.048/bin/verilator || command -v verilator)}"
+VERILATOR="${VERILATOR:-$(command -v /NAS/tools/verilator/5.052/bin/verilator || command -v verilator)}"
 OBJ_DIR="$ROOT_DIR/obj_dir_z80_sw"
 TB_BIN="$OBJ_DIR/Vz80_tb"
 
