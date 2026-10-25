@@ -135,18 +135,24 @@ slowed by the intake.
 
 | File | What it does |
 |------|--------------|
-| `hvl/wishbone_generic_master_tb.sv` | Self-checking bench (546 checks). `wgm_env` pairs one DUT configuration with a pipelined Wishbone B4 slave model (stall cycles, response latency, combinational ack, per-word `err_i` / `rty_i` faults, word memory, B4 protocol checks) and AXI-Lite drivers; the top level runs eight configurations in turn. |
+| `hvl/wishbone_generic_master_tb.sv` | Self-checking bench (831 checks). `wgm_env` pairs one DUT configuration with a pipelined Wishbone B4 slave model (stall cycles, response latency, combinational ack, per-word `err_i` / `rty_i` faults, word memory, B4 protocol checks) and AXI-Lite drivers; the top level runs eight configurations in turn. |
 
 The slave model checks, on every clock, that `STB_O` is held while stalled, that `CYC_O`
 drops the clock after `err_i` / `rty_i`, and that request signals are never X.
 
+The burst driver can present a write's address and data together (the default) or drive the
+AW and W channels as independent processes: each starts after its own delay, waits a random
+number of clocks after every handshake, or lags each beat a fixed number of clocks behind the
+other channel's handshake of the same write. A monitor records, for every write, whether AW
+or W handshook first or both in the same clock.
+
 | Configuration (`REQ_DEPTH` / `MAX_OUTSTANDING` / `MAX_RETRIES`) | Suite |
 |------|-------|
-| 1 / 1 / 0 (defaults) | 0: original tests plus byte strobes, combinational ack, 20 retries then ack, concurrent write and read, queued burst |
+| 1 / 1 / 0 (defaults) | 0: original tests plus byte strobes, combinational ack, 20 retries then ack, concurrent write and read, queued burst, AW and W apart |
 | 8 / 4 / 0, 3 / 3 / 0, 4 / 1 / 0, 2 / 8 / 0 (limit clamped) | 1: pipelined traffic |
 | 4 / 2 / 3, 2 / 1 / 1, 3 / 3 / 2 | 2: bounded retries |
 
-Suite 0 (the original single-outstanding tests T1-T8, then T9-T13):
+Suite 0 (the original single-outstanding tests T1-T8, then T9-T14):
 
 | # | Scenario | Expected |
 |---|----------|----------|
@@ -163,32 +169,39 @@ Suite 0 (the original single-outstanding tests T1-T8, then T9-T13):
 | T11 | 20 `rty_i` then `ack_i`, `MAX_RETRIES = 0` | OKAY after 21 attempts |
 | T12 | Write and read issued together | Both OKAY; one request in flight |
 | T13 | 8 writes and 8 reads queued | Responses, data, memory and order scored |
+| T14 | 6 writes and 2 reads with AW and W apart: every W 2 clocks after its AW; every AW 2 clocks after its W; AW held off 25 clocks; random interleaving | Burst scored as T13; every write AW first, every write W first, first write W first |
 
 Suite 1 (pipelined): P1 basic write and read; P2 / P3 write and read bursts of 16 at latency
 4 (in-flight depth reaches the limit, burst faster than serial); P4 mixed reads and writes with
 stall and latency; P5 `err_i` in the middle of a burst; P6 `rty_i` in the middle of a burst
 (younger requests re-issued, each access executed exactly once); P7 B/R back-pressure for 60
 clocks (the slave never sees more than `REQ_DEPTH` writes or reads before the release); P8 three
-random rounds. Every burst is scored for responses against the fault map, read data, execution
+random rounds; P9 12 writes and 12 reads with AW and W apart under stall and latency (every W 3
+clocks after its AW, every AW 3 clocks after its W, then W or AW falling behind by random gaps;
+every write arrives in the intended order in the first two); P10 three random rounds with
+independent AW / W timing. Every burst is scored for responses against the fault map, read data, execution
 count, final memory and per-channel execution order.
 
 Suite 2 (`MAX_RETRIES` boundaries): R1 `MAX_RETRIES` rty then ack is OKAY after `MAX_RETRIES + 1`
 attempts; R2 one more rty gives `SLVERR`, the write is not executed and memory is unchanged; R3 a read
 that always retries gives up; R4 the budget is fresh after a give-up; R5 two back-to-back requests each
 get the full budget; R6 a give-up ahead of younger pipelined reads; R7 three random rounds with
-retry counts around the limit.
+retry counts around the limit; R8 two random rounds with independent AW / W timing.
 
 Eighteen RTL mutants (pipelining limit, retry budget off by one / never reset / ignored / applied to
 the unlimited mode, abandoned requests not re-issued, `err_i` not terminating the cycle, response
 credits removed, lost read data, ignored combinational ack, ignored strobes, give-up answered OKAY,
 swapped B/R, no idle clock, head not advancing, unclamped limit, read priority) are all caught.
+Four write-pairing mutants were run against the bench before and after the AW / W ordering
+tests: pushing a write as soon as W appears on the bus (pairing the held address with stale data)
+and as soon as AW appears (stale address) pass the earlier bench and fail the current one (P9
+first, then the simulation deadlocks; 121 checks in T14, P9, P10 and R8); taking the address or the
+data from the live bus instead of the holding register fail both.
 
 ---
 
 ## Known Issues / TODO
 
-- Coverage: drive AW/W in different orders (W-first, AW-first) in
-      the TB.
 - Wire `lock_o`/`tga_o`/`tgc_o` out through optional parameters
       once a peer that consumes them lands.
 
@@ -207,3 +220,4 @@ Kyle D. Gilsdorf (Kyle.Gilsdorf@asu.edu)
 | v1.0    | 2018-XX-XX | (pre-vc)  | KDG    | Initial 44-line port-list-only stub. README described Wishbone B3 with no testbench.                                                                        |
 | v2.0    | 2026-05-14 | `25bc523` | KDG    | Full B4 pipelined master implementation with AXI4-Lite slave request interface; 4-state FSM; auto-retry on `rty_i`; `err_i` -> SLVERR. TB rewritten with WB slave model + 8 directed tests. README rewritten. |
 | v3.0    | 2026-10-09 | `add455a3` | KDG    | Request FIFO and multi-outstanding pipelined mode (`REQ_DEPTH`, `MAX_OUTSTANDING`); bounded retry policy (`MAX_RETRIES`); `cyc_o` now drops for a clock after `err_i` / `rty_i`. Bench rewritten around a pipelined slave model (546 checks over eight configurations). FEAT-021, FEAT-022. |
+| v3.1    | 2026-10-24 | (pending) | KDG    | Bench: AW and W can arrive apart (independent channel processes with start delays, random gaps or a fixed per-write lag) and an arrival-order monitor; new T14, P9, P10 and R8 (831 checks). Two write-pairing mutants that the earlier bench missed are caught. VER-013. |

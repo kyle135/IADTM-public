@@ -13,14 +13,17 @@
 //
 // Suites:
 //   0 (defaults, single outstanding): T1-T8 original directed tests, combinational
-//     ack, unlimited retry (20 rty then ack), concurrent write+read, queued burst.
+//     ack, unlimited retry (20 rty then ack), concurrent write+read, queued burst,
+//     write address and data arriving apart (AW first, W first, random interleaving).
 //   1 (pipelined): burst timing and in-flight depth, mixed concurrent traffic,
 //     slave stall and latency, err and rty in the middle of a burst (younger
-//     requests are re-issued), AXI B/R back-pressure with response credits, and a
-//     random scoreboard run.
+//     requests are re-issued), AXI B/R back-pressure with response credits, AW and W
+//     arriving apart with either channel running ahead, and random scoreboard runs
+//     with paired and with independent AW / W timing.
 //   2 (MAX_RETRIES > 0): retry budget boundaries (MAX_RETRIES rty then ack is OKAY,
 //     one more rty is SLVERR), budget reset after give-up and between requests,
-//     a give-up ahead of younger pipelined requests, and a random scoreboard run.
+//     a give-up ahead of younger pipelined requests, and random scoreboard runs with
+//     paired and with independent AW / W timing.
 //-----------------------------------------------------------------------------
 `default_nettype none
 `timescale 1ns/1ps
@@ -308,12 +311,32 @@ module wgm_env
         end
     endtask
 
+    //-------------------------------------------------------------------------
+    // AW / W arrival-order coverage: each write is counted once, at the second of its
+    // two handshakes, as AW first, W first, or both in the same clock.
+    //-------------------------------------------------------------------------
+    int aw_hs, w_hs, cov_aw_first, cov_w_first, cov_same;
+
+    always @(posedge clk_i) begin : AW_W_ORDER
+        reg a, w;
+        a = s_axi_awvalid & s_axi_awready;
+        w = s_axi_wvalid  & s_axi_wready;
+        if (a && w && aw_hs == w_hs) cov_same = cov_same + 1;
+        else begin
+            if (a && w_hs > aw_hs) cov_w_first  = cov_w_first + 1;
+            if (w && aw_hs > w_hs) cov_aw_first = cov_aw_first + 1;
+        end
+        if (a) aw_hs = aw_hs + 1;
+        if (w) w_hs  = w_hs + 1;
+    end : AW_W_ORDER
+
     task automatic clear_stats();
         for (int i = 0; i < 1024; i++) begin
             acc_cnt[i]  = 0;
             exec_cnt[i] = 0;
         end
         ex_n = 0;  exec_w_total = 0;  exec_r_total = 0;  max_inflight = 0;
+        aw_hs = 0;  w_hs = 0;  cov_aw_first = 0;  cov_w_first = 0;  cov_same = 0;
     endtask
 
     task automatic slave_defaults();
@@ -389,11 +412,18 @@ module wgm_env
     reg  [D-1:0]     got_rdata[0:MAXOPS-1];
     int              n_ops, n_wr, n_rd;
     int              w_gap, r_gap, b_gap, rr_gap, hold_first;
+    int              wr_split;                   // 1: AW and W driven by independent processes
+    int              aw_delay, wd_delay;         // wr_split: clocks before each channel starts
+    int              aw_gap_max, wd_gap_max;     // wr_split: random 0..max clocks after each beat
+    int              aw_lag, wd_lag;             // wr_split: present each beat this many clocks after
+                                                 // the other channel's handshake of the same write
     int              drv_timeouts;
 
     task automatic new_burst();
         n_ops = 0;  n_wr = 0;  n_rd = 0;
         w_gap = 0;  r_gap = 0;  b_gap = 0;  rr_gap = 0;  hold_first = 0;
+        wr_split = 0;  aw_delay = 0;  wd_delay = 0;  aw_gap_max = 0;  wd_gap_max = 0;
+        aw_lag = 0;  wd_lag = 0;
     endtask
 
     task automatic add_op(input bit we, input [A-1:0] a, input [D-1:0] d, input [B-1:0] s);
@@ -415,19 +445,72 @@ module wgm_env
     task automatic wr_drive();
         int i, k, g;
         reg aw_d, w_d;
+        if (wr_split != 0) begin
+            fork
+                aw_drive();
+                wd_drive();
+            join
+        end else begin
+            for (k = 0; k < n_wr; k = k + 1) begin
+                i = wr_idx[k];
+                s_axi_awaddr  <= op_addr[i];  s_axi_awvalid <= 1'b1;
+                s_axi_wdata   <= op_data[i];  s_axi_wstrb   <= op_strb[i];  s_axi_wvalid <= 1'b1;
+                aw_d = 1'b0;  w_d = 1'b0;  g = 0;
+                while (!(aw_d && w_d) && g < 20000) begin
+                    @(posedge clk_i);
+                    g = g + 1;
+                    if (!aw_d && s_axi_awready) begin aw_d = 1'b1; s_axi_awvalid <= 1'b0; end
+                    if (!w_d  && s_axi_wready)  begin w_d  = 1'b1; s_axi_wvalid  <= 1'b0; end
+                end
+                if (g >= 20000) drv_timeouts = drv_timeouts + 1;
+                if (w_gap > 0) repeat (w_gap) @(posedge clk_i);
+            end
+        end
+    endtask
+
+    // wr_split: the AW and W channels run as independent processes. Each starts after its
+    // own delay and waits a random 0..*_gap_max clocks after every handshake, so either
+    // channel can run several writes ahead of the other. With *_lag > 0 every beat of that
+    // channel waits for the other channel's handshake of the same write, then lags it.
+    task automatic aw_drive();
+        int k, g, base;
+        base = w_hs;
+        if (aw_delay > 0) repeat (aw_delay) @(posedge clk_i);
         for (k = 0; k < n_wr; k = k + 1) begin
-            i = wr_idx[k];
-            s_axi_awaddr  <= op_addr[i];  s_axi_awvalid <= 1'b1;
-            s_axi_wdata   <= op_data[i];  s_axi_wstrb   <= op_strb[i];  s_axi_wvalid <= 1'b1;
-            aw_d = 1'b0;  w_d = 1'b0;  g = 0;
-            while (!(aw_d && w_d) && g < 20000) begin
+            if (aw_lag > 0) begin
+                wait (w_hs > base + k);
+                repeat (aw_lag) @(posedge clk_i);
+            end
+            s_axi_awaddr <= op_addr[wr_idx[k]];  s_axi_awvalid <= 1'b1;
+            g = 0;
+            do begin
                 @(posedge clk_i);
                 g = g + 1;
-                if (!aw_d && s_axi_awready) begin aw_d = 1'b1; s_axi_awvalid <= 1'b0; end
-                if (!w_d  && s_axi_wready)  begin w_d  = 1'b1; s_axi_wvalid  <= 1'b0; end
-            end
+            end while (!s_axi_awready && g < 20000);
+            s_axi_awvalid <= 1'b0;
             if (g >= 20000) drv_timeouts = drv_timeouts + 1;
-            if (w_gap > 0) repeat (w_gap) @(posedge clk_i);
+            if (aw_gap_max > 0) repeat ($urandom_range(0, aw_gap_max)) @(posedge clk_i);
+        end
+    endtask
+
+    task automatic wd_drive();
+        int k, g, base;
+        base = aw_hs;
+        if (wd_delay > 0) repeat (wd_delay) @(posedge clk_i);
+        for (k = 0; k < n_wr; k = k + 1) begin
+            if (wd_lag > 0) begin
+                wait (aw_hs > base + k);
+                repeat (wd_lag) @(posedge clk_i);
+            end
+            s_axi_wdata <= op_data[wr_idx[k]];  s_axi_wstrb <= op_strb[wr_idx[k]];  s_axi_wvalid <= 1'b1;
+            g = 0;
+            do begin
+                @(posedge clk_i);
+                g = g + 1;
+            end while (!s_axi_wready && g < 20000);
+            s_axi_wvalid <= 1'b0;
+            if (g >= 20000) drv_timeouts = drv_timeouts + 1;
+            if (wd_gap_max > 0) repeat ($urandom_range(0, wd_gap_max)) @(posedge clk_i);
         end
     endtask
 
@@ -664,6 +747,25 @@ module wgm_env
         for (int k = 0; k < 8; k++) add_op(1'b0, addr_r(k), 32'h0, 4'h0);
         run_burst();
         score_burst("T13 burst");
+
+        // T14: write address and data arriving apart
+        for (int c = 0; c < 4; c++) begin
+            init_mem(32'h3100_0000 + c * 32'h0100_0000);  clear_stats();  new_burst();
+            wr_split = 1;
+            case (c)
+                0:       wd_lag   = 2;                              // every W 2 clocks after its AW
+                1:       aw_lag   = 2;                              // every AW 2 clocks after its W
+                2:       aw_delay = 25;                             // W first, AW held off 25 clocks
+                default: begin aw_gap_max = 3;  wd_gap_max = 3; end // random interleaving
+            endcase
+            for (int k = 0; k < 6; k++) add_op(1'b1, addr_w(k), 32'h5100_0000 + c * 32'h100 + k, 4'hF);
+            for (int k = 0; k < 2; k++) add_op(1'b0, addr_r(k), 32'h0, 4'h0);
+            run_burst();
+            score_burst($sformatf("T14 AW/W apart, case %0d", c));
+            if (c == 0) check("T14 case 0 every write AW first", cov_aw_first == 6);
+            if (c == 1) check("T14 case 1 every write W first",  cov_w_first  == 6);
+            if (c == 2) check("T14 case 2 first write W first",  cov_w_first  >= 1);
+        end
     endtask
 
     //-------------------------------------------------------------------------
@@ -781,6 +883,57 @@ module wgm_env
             run_burst();
             score_burst($sformatf("P8 random round %0d", rnd));
         end
+
+        // P9: write address and data arriving apart, with stall and latency
+        for (int c = 0; c < 4; c++) begin
+            clear_faults();  stall_cycles = 1;  rsp_lat = 3;
+            init_mem(32'h9000_0000 + c * 32'h0100_0000);  clear_stats();  new_burst();
+            wr_split = 1;
+            case (c)
+                0:       wd_lag = 3;                                // every W 3 clocks after its AW
+                1:       aw_lag = 3;                                // every AW 3 clocks after its W
+                2:       begin wd_delay = 2;  wd_gap_max = 4; end   // W keeps falling behind
+                default: begin aw_delay = 2;  aw_gap_max = 4; end   // AW keeps falling behind
+            endcase
+            for (int k = 0; k < 12; k++) begin
+                add_op(1'b1, addr_w(k), 32'h9A00_0000 + c * 32'h100 + k, 4'hF);
+                add_op(1'b0, addr_r(k), 32'h0, 4'h0);
+            end
+            run_burst();
+            score_burst($sformatf("P9 AW/W apart, case %0d", c));
+            if (c == 0) check("P9 case 0 every write AW first", cov_aw_first == 12);
+            if (c == 1) check("P9 case 1 every write W first",  cov_w_first  == 12);
+            if (c == 2) check("P9 case 2 writes with AW first", cov_aw_first >= 1);
+            if (c == 3) check("P9 case 3 writes with W first",  cov_w_first  >= 1);
+        end
+
+        // P10: random rounds with independent AW / W timing, faults, latency and stall
+        for (int rnd = 0; rnd < 3; rnd++) begin
+            clear_faults();  init_mem(32'hA000_0000 + rnd * 32'h0100_0000);  clear_stats();  new_burst();
+            stall_cycles = $urandom_range(0, 2);
+            rsp_lat      = $urandom_range(1, 5);
+            r_gap        = $urandom_range(0, 2);
+            b_gap        = $urandom_range(0, 2);
+            rr_gap       = $urandom_range(0, 2);
+            wr_split     = 1;
+            aw_delay     = $urandom_range(0, 6);
+            wd_delay     = $urandom_range(0, 6);
+            aw_gap_max   = $urandom_range(0, 3);
+            wd_gap_max   = $urandom_range(0, 3);
+            for (int k = 0; k < 24; k++) begin
+                add_op(1'b1, addr_w(k), $urandom(), 4'($urandom_range(1, 15)));
+                add_op(1'b0, addr_r(k), 32'h0, 4'h0);
+                case ($urandom_range(0, 7))
+                    0:       set_fault(addr_w(k), 1, 0);
+                    1:       set_fault(addr_w(k), 2, $urandom_range(1, 3));
+                    2:       set_fault(addr_r(k), 1, 0);
+                    3:       set_fault(addr_r(k), 2, $urandom_range(1, 3));
+                    default: ;
+                endcase
+            end
+            run_burst();
+            score_burst($sformatf("P10 split random round %0d", rnd));
+        end
     endtask
 
     //-------------------------------------------------------------------------
@@ -861,6 +1014,31 @@ module wgm_env
             end
             run_burst();
             score_burst($sformatf("R7 random round %0d", rnd));
+        end
+
+        // R8: random rounds with independent AW / W timing and rty counts around the limit
+        for (int rnd = 0; rnd < 2; rnd++) begin
+            clear_faults();  init_mem(32'hB000_0000 + rnd * 32'h0100_0000);  clear_stats();  new_burst();
+            stall_cycles = $urandom_range(0, 2);
+            rsp_lat      = $urandom_range(1, 4);
+            r_gap        = $urandom_range(0, 2);
+            wr_split     = 1;
+            aw_delay     = $urandom_range(0, 6);
+            wd_delay     = $urandom_range(0, 6);
+            aw_gap_max   = $urandom_range(0, 3);
+            wd_gap_max   = $urandom_range(0, 3);
+            for (int k = 0; k < 20; k++) begin
+                add_op(1'b1, addr_w(k), $urandom(), 4'hF);
+                add_op(1'b0, addr_r(k), 32'h0, 4'h0);
+                case ($urandom_range(0, 5))
+                    0:       set_fault(addr_w(k), 2, $urandom_range(1, MAX_RETRIES + 2));
+                    1:       set_fault(addr_r(k), 2, $urandom_range(1, MAX_RETRIES + 2));
+                    2:       set_fault(addr_w(k), 1, 0);
+                    default: ;
+                endcase
+            end
+            run_burst();
+            score_burst($sformatf("R8 split random round %0d", rnd));
         end
     endtask
 
