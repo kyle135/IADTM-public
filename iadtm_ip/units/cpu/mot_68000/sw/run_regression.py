@@ -6,9 +6,9 @@ directed test, and the functional test is all of them assembled into one program
 and run to a single pass point -- with no wait states, with wait states, and under
 bus-arbitration noise. Then the third-party MCL68 opcode test
 (third_party/mcl68/README.md) runs to its pass point, with the errata in
-third_party/mcl68/errata.txt applied to the image. MCL68 is about 50 million bus
-states, so it runs on a Verilator build of the same program bench (about 25 s;
-Icarus 11 takes about half an hour) unless --mcl68-sim icarus.
+third_party/mcl68/errata.txt applied to the image (about 50 million bus states,
+about 25 s). Everything runs on one Verilator build of the program bench, except
+--gate-level, which simulates a synthesized netlist on Icarus.
 
 Usage
 -----
@@ -17,9 +17,8 @@ Usage
     python3 run_regression.py --directed-only
     python3 run_regression.py --functional-only
     python3 run_regression.py --trace alu       # print every retired instruction
-    python3 run_regression.py --no-compile      # reuse out/program_tb.vvp
+    python3 run_regression.py --no-compile      # reuse the last build
     python3 run_regression.py --mcl68-only      # the third-party test only
-    python3 run_regression.py --mcl68-only --mcl68-sim icarus
     python3 run_regression.py --design ../syn/out/mot_68000_sv2v.v      # another design
     python3 run_regression.py --gate-level smoke \
         --design ../syn/out/mot_68000_osu018.v /usr/share/qflow/tech/osu018/osu018_stdcells.v
@@ -27,7 +26,8 @@ Usage
 --design simulates the given files instead of hdl/*.sv -- a converted or synthesized
 mot_68000 (Gate 11) -- with the bench's peeks into the RTL hierarchy compiled out.
 --gate-level also honours the cells' specify delays (so flops have a clock-to-Q
-delay and zero-delay races can't happen) and slows i_clk to a 40 ns period.
+delay and zero-delay races can't happen) and slows i_clk to a 40 ns period. That is
+the one run left on Icarus (iverilog -gspecify): Verilator ignores specify timing.
 """
 
 from __future__ import annotations
@@ -50,8 +50,9 @@ TESTS_DIR = SW_DIR / "tests"
 VASM_CANDIDATES = [SW_DIR / "bin" / "vasmm68k_mot", SW_DIR / "tools" / "vasm" / "vasmm68k_mot"]
 VASM = next((p for p in VASM_CANDIDATES if p.exists()), VASM_CANDIDATES[0])
 TB = UNIT_DIR / "hvl" / "mot_68000_program_tb.sv"
-SIM = OUT_DIR / "program_tb.vvp"
-VL_DIR = OUT_DIR / "verilator"
+SIM = OUT_DIR / "program_tb_gate.vvp"          # Icarus build, --gate-level only
+VL_DIR = OUT_DIR / "verilator"                  # Verilator build, everything else
+SIM_CMD: list[str] = []                         # how simulate() runs the bench
 
 # The third-party MCL68 opcode test: all 16 MB mapped (1 MB mirrored; it uses
 # $F0100), no read-only window (its stack is below $400), and pass at ALL_DONE.
@@ -74,15 +75,14 @@ def run(cmd: list[str], **kwargs) -> subprocess.CompletedProcess:
 
 
 def compile_bench(design: list[Path] | None, gate_level: bool) -> bool:
+    """Build the program bench: a gate-level netlist on Icarus (it honours the cells'
+    specify delays), anything else on Verilator."""
     OUT_DIR.mkdir(exist_ok=True)
-    if design:
-        hdl = [str(p) for p in design]
-        flags = ["-DPROGRAM_TB_NO_PEEK"] + (["-gspecify"] if gate_level else [])
-    else:
-        hdl = sorted(str(p) for p in (UNIT_DIR / "hdl").glob("*.sv"))
-        flags = []
-    result = run(["iverilog", "-g2012", *flags, "-s", "mot_68000_program_tb", "-o", str(SIM),
-                  *hdl, str(TB)])
+    if not gate_level:
+        return compile_verilator(design) is not None
+    hdl = [str(p) for p in design]
+    result = run(["iverilog", "-g2012", "-DPROGRAM_TB_NO_PEEK", "-gspecify",
+                  "-s", "mot_68000_program_tb", "-o", str(SIM), *hdl, str(TB)])
     if result.returncode != 0:
         print("ERROR: program bench compile failed")
         print(result.stdout + result.stderr)
@@ -122,10 +122,10 @@ def find_verilator() -> str | None:
 
 
 def compile_verilator(design: list[Path] | None) -> Path | None:
-    """The program bench as a Verilator binary (for MCL68's long run)."""
+    """The program bench as a Verilator binary."""
     verilator = find_verilator()
     if verilator is None:
-        print("ERROR: Verilator not found (set $VERILATOR, or use --mcl68-sim icarus)")
+        print("ERROR: Verilator not found (set $VERILATOR)")
         return None
     hdl = [str(p) for p in design] if design else sorted(str(p) for p in (UNIT_DIR / "hdl").glob("*.sv"))
     result = run([verilator, "--binary", "--timing", "-O3", "-Wno-fatal", "-Wno-lint", "-Wno-style",
@@ -178,7 +178,7 @@ def mcl68_where(address: int) -> str:
 
 def simulate(name: str, hex_image: Path, plusargs: list[str], verbose: bool,
              timeout: int = 300, sim: list[str] | None = None) -> bool:
-    cmd = [*(sim or ["vvp", "-n", str(SIM)]), f"+HEX={hex_image}", f"+TEST_NAME={name}", *plusargs]
+    cmd = [*(sim or SIM_CMD), f"+HEX={hex_image}", f"+TEST_NAME={name}", *plusargs]
     try:
         result = run(cmd, timeout=timeout)
     except subprocess.TimeoutExpired:
@@ -210,8 +210,6 @@ def main() -> int:
     parser.add_argument("--functional-only", action="store_true")
     parser.add_argument("--mcl68-only", action="store_true", help="the third-party MCL68 test only")
     parser.add_argument("--no-mcl68", action="store_true", help="skip the third-party MCL68 test")
-    parser.add_argument("--mcl68-sim", choices=("verilator", "icarus"), default="verilator",
-                        help="simulator for MCL68 (default: verilator)")
     parser.add_argument("--no-compile", action="store_true")
     parser.add_argument("--trace", action="store_true", help="print every retired instruction")
     parser.add_argument("--verbose", "-v", action="store_true")
@@ -224,9 +222,10 @@ def main() -> int:
     if args.gate_level and not args.design:
         parser.error("--gate-level needs --design")
 
-    global SIM
+    global VL_DIR, SIM_CMD
     if args.design:
-        SIM = OUT_DIR / ("program_tb_gate.vvp" if args.gate_level else "program_tb_design.vvp")
+        VL_DIR = OUT_DIR / "verilator_design"       # keep the hdl/ build intact
+    SIM_CMD = ["vvp", "-n", str(SIM)] if args.gate_level else [str(VL_DIR / "program_tb")]
 
     global VASM
     if args.vasm:
@@ -267,17 +266,11 @@ def main() -> int:
         if args.gate_level:
             print("Third-party test (MCL68): skipped at gate level (50 million bus states)")
         else:
-            print(f"Third-party test (MCL68, third_party/mcl68) on {args.mcl68_sim}")
+            print("Third-party test (MCL68, third_party/mcl68)")
             hex_image = build_mcl68()
-            if args.mcl68_sim == "verilator":
-                binary = compile_verilator(args.design)
-                results["mcl68"] = (hex_image is not None and binary is not None and
-                                    simulate("mcl68", hex_image, MCL68_PLUSARGS + extra, args.verbose,
-                                             600, [str(binary)]))
-            else:
-                results["mcl68"] = hex_image is not None and simulate("mcl68", hex_image,
-                                                                      MCL68_PLUSARGS + extra,
-                                                                      args.verbose, 3600)
+            results["mcl68"] = hex_image is not None and simulate("mcl68", hex_image,
+                                                                  MCL68_PLUSARGS + extra,
+                                                                  args.verbose, 600)
 
     failed = [name for name, ok in results.items() if not ok]
     print(f"\n{len(results) - len(failed)}/{len(results)} passed"

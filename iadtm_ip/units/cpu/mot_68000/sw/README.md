@@ -6,8 +6,8 @@ floor). Each program is assembled with vasm and run on
 
 ## Running
 
-From the unit directory, the whole suite (every Icarus bench, the EA bench, this
-software regression, and Verilator):
+From the unit directory, the whole suite on Verilator (every unit bench, the EA bench,
+this software regression, Gates 12 and 13, and `mot_68000_tb`):
 
 ```bash
 make regression
@@ -137,7 +137,7 @@ really has to be fetched.
 python3 timing_regression.py                 # every case, exact match required
 python3 timing_regression.py -k move.w -v    # cases whose name contains 'move.w', every result
 python3 timing_regression.py --natural       # only fail on cases slower than the datasheet
-python3 timing_regression.py --no-compile    # reuse out/timing/ptb.vvp
+python3 timing_regression.py --no-compile    # reuse out/timing/verilator/ptb
 python3 timing_regression.py --list          # the cases and their clocks
 ```
 

@@ -20,39 +20,44 @@ VERILOG_INCLUDE   := $(call uniq,$(ALL_VERILOG_INCLUDE))
 VERILOG_HDL_FILES := $(call uniq,$(ALL_VERILOG_HDL_FILES))
 VERILOG_HVL_FILES := $(call uniq,$(ALL_VERILOG_HVL_FILES))
 
-.PHONY: help clean regression sw_regression iverilog_syntax_hdl iverilog_null_compile iverilog_all iverilog_ea_all iverilog_bus_cycle_all iverilog_bus_grant_all iverilog_stack_all iverilog_gate7_all iverilog_exception_all iverilog_interrupt_all iverilog_operand_all iverilog_bus_all iverilog_muldiv_all iverilog_bcd_all iverilog_fetch_all iverilog_arbiter_all iverilog_condition_all iverilog_branch_all iverilog_control_length_all iverilog_gate7_unit_all iverilog_fetch_controller_all iverilog_instruction_prefix_all verilator_compile_for_simulation verilator_all xilinx_all questa_all \
+# Each directed bench is built with Verilator into obj_dir_<bench>/ (git ignores
+# obj_dir_*) and run directly with the same plusargs as before.
+# $(call vl_build,<top module>,<bench source>)   $(call vl_run,<top module>) <plusargs>
+vl_build = $(VERILATOR) --binary --timing -sv -Wno-fatal -j $(VERILATOR_BUILD_JOBS) \
+	$(addprefix -I,$(VERILOG_INCLUDE)) --top-module $(1) --Mdir obj_dir_$(1) -o V$(1) \
+	$(VERILOG_HDL_FILES) $(2)
+vl_run   = ./obj_dir_$(1)/V$(1)
+
+.PHONY: help clean regression sw_regression verilator_lint verilator_all verilator_ea_all verilator_bus_cycle_all verilator_bus_grant_all verilator_stack_all verilator_gate7_all verilator_exception_all verilator_interrupt_all verilator_operand_all verilator_bus_all verilator_muldiv_all verilator_bcd_all verilator_fetch_all verilator_arbiter_all verilator_condition_all verilator_branch_all verilator_control_length_all verilator_gate7_unit_all verilator_fetch_controller_all verilator_instruction_prefix_all verilator_compile_for_simulation  xilinx_all questa_all \
 	gate11 gate11_lint gate11_sv2v gate11_sim_sv2v gate11_osu018 gate11_sim_osu018 gate11_ml505 \
 	gate12 gate12_sw gate13
 
 help:
 	@echo "Targets:"
-	@echo "  iverilog_syntax_hdl               - HDL-only syntax check (shared tools.mk recipe)"
-	@echo "  iverilog_null_compile             - Alias for HDL-only syntax check"
-	@echo "  iverilog_compile_for_simulation   - Compile mot_68000_tb with Icarus (shared tools.mk recipe)"
-	@echo "  iverilog_all                      - Compile + run mot_68000_tb (shared tools.mk recipe)"
-	@echo "  iverilog_ea_all                   - Compile + run mot_68000_ea_tb with Icarus"
-	@echo "  iverilog_bus_cycle_all            - Compile + run the Gate 9 bus-state trace test"
-	@echo "  iverilog_bus_grant_all            - Compile + run the /BR-/BG-/BGACK arbitration test"
-	@echo "  iverilog_stack_all                - Compile + run the Gate 7 stack-sequencer test"
-	@echo "  iverilog_gate7_all                - Compile + run integrated Gate 7 call/return test"
-	@echo "  iverilog_exception_all            - Compile + run integrated Gate 8 exception-entry test"
-	@echo "  iverilog_interrupt_all            - Compile + run integrated Gate 8 interrupt/trace test"
-	@echo "  iverilog_operand_all              - Compile + run SR-immediate and CHK operand-form test"
-	@echo "  iverilog_bus_all                  - Compile + run the Gate 9 system bus test"
-	@echo "  iverilog_muldiv_all               - Compile + run the MUL/DIV unit test (random vs. reference)"
-	@echo "  iverilog_bcd_all                  - Compile + run the exhaustive BCD unit test"
-	@echo "  iverilog_fetch_all                - Compile + run bus-backed fetch test"
-	@echo "  iverilog_arbiter_all              - Compile + run shared bus-arbiter test"
-	@echo "  iverilog_condition_all            - Compile + run condition-code test"
-	@echo "  iverilog_branch_all               - Compile + run branch-target test"
-	@echo "  iverilog_control_length_all      - Compile + run Gate 7 length test"
-	@echo "  iverilog_gate7_unit_all          - Run the focused Gate 7 unit regressions"
-	@echo "  iverilog_fetch_controller_all    - Compile + run fetch-controller integration"
-	@echo "  iverilog_instruction_prefix_all  - Compile + run prefix commit test"
-	@echo "  iverilog_system_all              - Gate 12: assemble + run the system bring-up monitor"
-	@echo "  iverilog_timing_all               - Gate 13: assemble + run the cycle-accurate-timing probe"
+	@echo "  verilator_lint                    - Verilator lint of the design and mot_68000_tb (shared tools.mk recipe)"
+	@echo "  verilator_ea_all                  - Compile + run mot_68000_ea_tb with Verilator"
+	@echo "  verilator_bus_cycle_all           - Compile + run the Gate 9 bus-state trace test"
+	@echo "  verilator_bus_grant_all           - Compile + run the /BR-/BG-/BGACK arbitration test"
+	@echo "  verilator_stack_all               - Compile + run the Gate 7 stack-sequencer test"
+	@echo "  verilator_gate7_all               - Compile + run integrated Gate 7 call/return test"
+	@echo "  verilator_exception_all           - Compile + run integrated Gate 8 exception-entry test"
+	@echo "  verilator_interrupt_all           - Compile + run integrated Gate 8 interrupt/trace test"
+	@echo "  verilator_operand_all             - Compile + run SR-immediate and CHK operand-form test"
+	@echo "  verilator_bus_all                 - Compile + run the Gate 9 system bus test"
+	@echo "  verilator_muldiv_all              - Compile + run the MUL/DIV unit test (random vs. reference)"
+	@echo "  verilator_bcd_all                 - Compile + run the exhaustive BCD unit test"
+	@echo "  verilator_fetch_all               - Compile + run bus-backed fetch test"
+	@echo "  verilator_arbiter_all             - Compile + run shared bus-arbiter test"
+	@echo "  verilator_condition_all           - Compile + run condition-code test"
+	@echo "  verilator_branch_all              - Compile + run branch-target test"
+	@echo "  verilator_control_length_all      - Compile + run Gate 7 length test"
+	@echo "  verilator_gate7_unit_all          - Run the focused Gate 7 unit regressions"
+	@echo "  verilator_fetch_controller_all    - Compile + run fetch-controller integration"
+	@echo "  verilator_instruction_prefix_all  - Compile + run prefix commit test"
+	@echo "  verilator_system_all              - Gate 12: assemble + run the system bring-up monitor"
+	@echo "  verilator_timing_all              - Gate 13: assemble + run the cycle-accurate-timing probe"
 	@echo "  sw_regression                     - Assemble and run the sw/ test programs (directed + functional)"
-	@echo "  regression                        - The full suite: every Icarus bench, the EA bench, sw/, and Verilator"
+	@echo "  regression                        - The full suite: the Gate 7 unit benches, the EA bench, sw/, gate12, gate13 and mot_68000_tb"
 	@echo "  verilator_compile_for_simulation  - Compile mot_68000_tb with Verilator (shared tools.mk recipe)"
 	@echo "  verilator_all                     - Compile + run mot_68000_tb with Verilator (shared tools.mk recipe)"
 	@echo "  xilinx_all                        - Xilinx xsim target (shared tools.mk recipe)"
@@ -67,64 +72,62 @@ help:
 	@echo "  gate13                            - Gate 13: instruction cycle counts vs the datasheet table (sw/timing_regression.py)"
 	@echo "  clean                             - Remove generated build artifacts"
 
-iverilog_syntax_hdl: .iverilog.lint.timestamp
-iverilog_null_compile: iverilog_syntax_hdl
-iverilog_all: .iverilog.simulate.timestamp
-iverilog_ea_all:
-	$(IVERILOG) -g2012 -Wall $(addprefix -I,$(VERILOG_INCLUDE)) -s mot_68000_ea_tb -o mot_68000_ea_tb.vvp $(VERILOG_HDL_FILES) $(MOT_68000_HVL_DIRECTORY)/mot_68000_ea_tb.sv
-	$(VVP) -n mot_68000_ea_tb.vvp
-iverilog_bus_cycle_all:
-	$(IVERILOG) -g2012 -Wall $(addprefix -I,$(VERILOG_INCLUDE)) -s mot_68000_bus_cycle_tb -o mot_68000_bus_cycle_tb.vvp $(VERILOG_HDL_FILES) $(MOT_68000_HVL_DIRECTORY)/mot_68000_bus_cycle_tb.sv
-	$(VVP) -n mot_68000_bus_cycle_tb.vvp
-iverilog_bus_grant_all:
-	$(IVERILOG) -g2012 -Wall $(addprefix -I,$(VERILOG_INCLUDE)) -s mot_68000_bus_grant_tb -o mot_68000_bus_grant_tb.vvp $(VERILOG_HDL_FILES) $(MOT_68000_HVL_DIRECTORY)/mot_68000_bus_grant_tb.sv
-	$(VVP) -n mot_68000_bus_grant_tb.vvp
-iverilog_stack_all:
-	$(IVERILOG) -g2012 -Wall $(addprefix -I,$(VERILOG_INCLUDE)) -s mot_68000_stack_tb -o mot_68000_stack_tb.vvp $(VERILOG_HDL_FILES) $(MOT_68000_HVL_DIRECTORY)/mot_68000_stack_tb.sv
-	$(VVP) -n mot_68000_stack_tb.vvp
-iverilog_gate7_all:
-	$(IVERILOG) -g2012 -Wall $(addprefix -I,$(VERILOG_INCLUDE)) -s mot_68000_gate7_tb -o mot_68000_gate7_tb.vvp $(VERILOG_HDL_FILES) $(MOT_68000_HVL_DIRECTORY)/mot_68000_gate7_tb.sv
-	$(VVP) -n mot_68000_gate7_tb.vvp
-iverilog_exception_all:
-	$(IVERILOG) -g2012 -Wall $(addprefix -I,$(VERILOG_INCLUDE)) -s mot_68000_exception_tb -o mot_68000_exception_tb.vvp $(VERILOG_HDL_FILES) $(MOT_68000_HVL_DIRECTORY)/mot_68000_exception_tb.sv
-	$(VVP) -n mot_68000_exception_tb.vvp
-iverilog_interrupt_all:
-	$(IVERILOG) -g2012 -Wall $(addprefix -I,$(VERILOG_INCLUDE)) -s mot_68000_interrupt_tb -o mot_68000_interrupt_tb.vvp $(VERILOG_HDL_FILES) $(MOT_68000_HVL_DIRECTORY)/mot_68000_interrupt_tb.sv
-	$(VVP) -n mot_68000_interrupt_tb.vvp
-iverilog_operand_all:
-	$(IVERILOG) -g2012 -Wall $(addprefix -I,$(VERILOG_INCLUDE)) -s mot_68000_operand_tb -o mot_68000_operand_tb.vvp $(VERILOG_HDL_FILES) $(MOT_68000_HVL_DIRECTORY)/mot_68000_operand_tb.sv
-	$(VVP) -n mot_68000_operand_tb.vvp
-iverilog_bus_all:
-	$(IVERILOG) -g2012 -Wall $(addprefix -I,$(VERILOG_INCLUDE)) -s mot_68000_bus_tb -o mot_68000_bus_tb.vvp $(VERILOG_HDL_FILES) $(MOT_68000_HVL_DIRECTORY)/mot_68000_bus_tb.sv
-	$(VVP) -n mot_68000_bus_tb.vvp
-iverilog_muldiv_all:
-	$(IVERILOG) -g2012 -Wall $(addprefix -I,$(VERILOG_INCLUDE)) -s mot_68000_muldiv_tb -o mot_68000_muldiv_tb.vvp $(VERILOG_HDL_FILES) $(MOT_68000_HVL_DIRECTORY)/mot_68000_muldiv_tb.sv
-	$(VVP) -n mot_68000_muldiv_tb.vvp
-iverilog_bcd_all:
-	$(IVERILOG) -g2012 -Wall $(addprefix -I,$(VERILOG_INCLUDE)) -s mot_68000_bcd_tb -o mot_68000_bcd_tb.vvp $(VERILOG_HDL_FILES) $(MOT_68000_HVL_DIRECTORY)/mot_68000_bcd_tb.sv
-	$(VVP) -n mot_68000_bcd_tb.vvp
-iverilog_fetch_all:
-	$(IVERILOG) -g2012 -Wall $(addprefix -I,$(VERILOG_INCLUDE)) -s mot_68000_fetch_tb -o mot_68000_fetch_tb.vvp $(VERILOG_HDL_FILES) $(MOT_68000_HVL_DIRECTORY)/mot_68000_fetch_tb.sv
-	$(VVP) -n mot_68000_fetch_tb.vvp
-iverilog_arbiter_all:
-	$(IVERILOG) -g2012 -Wall $(addprefix -I,$(VERILOG_INCLUDE)) -s mot_68000_bus_arbiter_tb -o mot_68000_bus_arbiter_tb.vvp $(VERILOG_HDL_FILES) $(MOT_68000_HVL_DIRECTORY)/mot_68000_bus_arbiter_tb.sv
-	$(VVP) -n mot_68000_bus_arbiter_tb.vvp
-iverilog_condition_all:
-	$(IVERILOG) -g2012 -Wall $(addprefix -I,$(VERILOG_INCLUDE)) -s mot_68000_condition_tb -o mot_68000_condition_tb.vvp $(VERILOG_HDL_FILES) $(MOT_68000_HVL_DIRECTORY)/mot_68000_condition_tb.sv
-	$(VVP) -n mot_68000_condition_tb.vvp
-iverilog_branch_all:
-	$(IVERILOG) -g2012 -Wall $(addprefix -I,$(VERILOG_INCLUDE)) -s mot_68000_branch_tb -o mot_68000_branch_tb.vvp $(VERILOG_HDL_FILES) $(MOT_68000_HVL_DIRECTORY)/mot_68000_branch_tb.sv
-	$(VVP) -n mot_68000_branch_tb.vvp
-iverilog_control_length_all:
-	$(IVERILOG) -g2012 -Wall $(addprefix -I,$(VERILOG_INCLUDE)) -s mot_68000_control_length_tb -o mot_68000_control_length_tb.vvp $(VERILOG_HDL_FILES) $(MOT_68000_HVL_DIRECTORY)/mot_68000_control_length_tb.sv
-	$(VVP) -n mot_68000_control_length_tb.vvp
-iverilog_gate7_unit_all: iverilog_all iverilog_condition_all iverilog_branch_all iverilog_control_length_all iverilog_bus_cycle_all iverilog_bus_grant_all iverilog_arbiter_all iverilog_stack_all iverilog_fetch_all iverilog_gate7_all iverilog_exception_all iverilog_interrupt_all iverilog_operand_all iverilog_bus_all iverilog_muldiv_all iverilog_bcd_all iverilog_fetch_controller_all iverilog_instruction_prefix_all
-iverilog_fetch_controller_all:
-	$(IVERILOG) -g2012 -Wall $(addprefix -I,$(VERILOG_INCLUDE)) -s mot_68000_fetch_controller_tb -o mot_68000_fetch_controller_tb.vvp $(VERILOG_HDL_FILES) $(MOT_68000_HVL_DIRECTORY)/mot_68000_fetch_controller_tb.sv
-	$(VVP) -n mot_68000_fetch_controller_tb.vvp
-iverilog_instruction_prefix_all:
-	$(IVERILOG) -g2012 -Wall $(addprefix -I,$(VERILOG_INCLUDE)) -s mot_68000_instruction_prefix_tb -o mot_68000_instruction_prefix_tb.vvp $(VERILOG_HDL_FILES) $(MOT_68000_HVL_DIRECTORY)/mot_68000_instruction_prefix_tb.sv
-	$(VVP) -n mot_68000_instruction_prefix_tb.vvp
+verilator_lint: .verilator.lint.timestamp
+verilator_ea_all:
+	$(call vl_build,mot_68000_ea_tb,$(MOT_68000_HVL_DIRECTORY)/mot_68000_ea_tb.sv)
+	$(call vl_run,mot_68000_ea_tb)
+verilator_bus_cycle_all:
+	$(call vl_build,mot_68000_bus_cycle_tb,$(MOT_68000_HVL_DIRECTORY)/mot_68000_bus_cycle_tb.sv)
+	$(call vl_run,mot_68000_bus_cycle_tb)
+verilator_bus_grant_all:
+	$(call vl_build,mot_68000_bus_grant_tb,$(MOT_68000_HVL_DIRECTORY)/mot_68000_bus_grant_tb.sv)
+	$(call vl_run,mot_68000_bus_grant_tb)
+verilator_stack_all:
+	$(call vl_build,mot_68000_stack_tb,$(MOT_68000_HVL_DIRECTORY)/mot_68000_stack_tb.sv)
+	$(call vl_run,mot_68000_stack_tb)
+verilator_gate7_all:
+	$(call vl_build,mot_68000_gate7_tb,$(MOT_68000_HVL_DIRECTORY)/mot_68000_gate7_tb.sv)
+	$(call vl_run,mot_68000_gate7_tb)
+verilator_exception_all:
+	$(call vl_build,mot_68000_exception_tb,$(MOT_68000_HVL_DIRECTORY)/mot_68000_exception_tb.sv)
+	$(call vl_run,mot_68000_exception_tb)
+verilator_interrupt_all:
+	$(call vl_build,mot_68000_interrupt_tb,$(MOT_68000_HVL_DIRECTORY)/mot_68000_interrupt_tb.sv)
+	$(call vl_run,mot_68000_interrupt_tb)
+verilator_operand_all:
+	$(call vl_build,mot_68000_operand_tb,$(MOT_68000_HVL_DIRECTORY)/mot_68000_operand_tb.sv)
+	$(call vl_run,mot_68000_operand_tb)
+verilator_bus_all:
+	$(call vl_build,mot_68000_bus_tb,$(MOT_68000_HVL_DIRECTORY)/mot_68000_bus_tb.sv)
+	$(call vl_run,mot_68000_bus_tb)
+verilator_muldiv_all:
+	$(call vl_build,mot_68000_muldiv_tb,$(MOT_68000_HVL_DIRECTORY)/mot_68000_muldiv_tb.sv)
+	$(call vl_run,mot_68000_muldiv_tb)
+verilator_bcd_all:
+	$(call vl_build,mot_68000_bcd_tb,$(MOT_68000_HVL_DIRECTORY)/mot_68000_bcd_tb.sv)
+	$(call vl_run,mot_68000_bcd_tb)
+verilator_fetch_all:
+	$(call vl_build,mot_68000_fetch_tb,$(MOT_68000_HVL_DIRECTORY)/mot_68000_fetch_tb.sv)
+	$(call vl_run,mot_68000_fetch_tb)
+verilator_arbiter_all:
+	$(call vl_build,mot_68000_bus_arbiter_tb,$(MOT_68000_HVL_DIRECTORY)/mot_68000_bus_arbiter_tb.sv)
+	$(call vl_run,mot_68000_bus_arbiter_tb)
+verilator_condition_all:
+	$(call vl_build,mot_68000_condition_tb,$(MOT_68000_HVL_DIRECTORY)/mot_68000_condition_tb.sv)
+	$(call vl_run,mot_68000_condition_tb)
+verilator_branch_all:
+	$(call vl_build,mot_68000_branch_tb,$(MOT_68000_HVL_DIRECTORY)/mot_68000_branch_tb.sv)
+	$(call vl_run,mot_68000_branch_tb)
+verilator_control_length_all:
+	$(call vl_build,mot_68000_control_length_tb,$(MOT_68000_HVL_DIRECTORY)/mot_68000_control_length_tb.sv)
+	$(call vl_run,mot_68000_control_length_tb)
+verilator_gate7_unit_all: verilator_all verilator_condition_all verilator_branch_all verilator_control_length_all verilator_bus_cycle_all verilator_bus_grant_all verilator_arbiter_all verilator_stack_all verilator_fetch_all verilator_gate7_all verilator_exception_all verilator_interrupt_all verilator_operand_all verilator_bus_all verilator_muldiv_all verilator_bcd_all verilator_fetch_controller_all verilator_instruction_prefix_all
+verilator_fetch_controller_all:
+	$(call vl_build,mot_68000_fetch_controller_tb,$(MOT_68000_HVL_DIRECTORY)/mot_68000_fetch_controller_tb.sv)
+	$(call vl_run,mot_68000_fetch_controller_tb)
+verilator_instruction_prefix_all:
+	$(call vl_build,mot_68000_instruction_prefix_tb,$(MOT_68000_HVL_DIRECTORY)/mot_68000_instruction_prefix_tb.sv)
+	$(call vl_run,mot_68000_instruction_prefix_tb)
 #------------------------------------------------------------------------------
 # Gate 12: system bring-up. A real (not directed-test-harness) program, assembled with
 # vasm and run on hvl/mot_68000_system_tb.sv's ROM/RAM/UART memory map. Not part of
@@ -132,12 +135,12 @@ iverilog_instruction_prefix_all:
 #------------------------------------------------------------------------------
 GATE12_OUT  := sw/system/out
 GATE12_VASM ?= $(firstword $(wildcard sw/bin/vasmm68k_mot) sw/tools/vasm/vasmm68k_mot)
-iverilog_system_all:
+verilator_system_all:
 	@mkdir -p $(GATE12_OUT)
 	$(GATE12_VASM) -Fbin -m68000 -no-opt -o $(GATE12_OUT)/monitor.bin sw/system/monitor.s
 	python3 sw/mkhex.py $(GATE12_OUT)/monitor.bin $(GATE12_OUT)/monitor.hex
-	$(IVERILOG) -g2012 -Wall $(addprefix -I,$(VERILOG_INCLUDE)) -s mot_68000_system_tb -o mot_68000_system_tb.vvp $(VERILOG_HDL_FILES) $(MOT_68000_HVL_DIRECTORY)/mot_68000_system_tb.sv
-	$(VVP) -n mot_68000_system_tb.vvp +HEX=$(GATE12_OUT)/monitor.hex
+	$(call vl_build,mot_68000_system_tb,$(MOT_68000_HVL_DIRECTORY)/mot_68000_system_tb.sv)
+	$(call vl_run,mot_68000_system_tb) +HEX=$(GATE12_OUT)/monitor.hex
 
 # Gate 13: cycle-accurate-timing probe (first slice). Measures real retire-to-retire bus
 # cycles for a fixed, known register-direct/immediate instruction sequence and compares
@@ -145,17 +148,17 @@ iverilog_system_all:
 # doc and hvl/mot_68000_timing_tb.sv for scope/caveats); not part of `regression`.
 GATE13_OUT  := sw/system/out
 GATE13_VASM ?= $(firstword $(wildcard sw/bin/vasmm68k_mot) sw/tools/vasm/vasmm68k_mot)
-iverilog_timing_all:
+verilator_timing_all:
 	@mkdir -p $(GATE13_OUT)
 	$(GATE13_VASM) -Fbin -m68000 -no-opt -o $(GATE13_OUT)/timing.bin sw/system/timing.s
 	python3 sw/mkhex.py $(GATE13_OUT)/timing.bin $(GATE13_OUT)/timing.hex
-	$(IVERILOG) -g2012 -Wall $(addprefix -I,$(VERILOG_INCLUDE)) -s mot_68000_timing_tb -o mot_68000_timing_tb.vvp $(VERILOG_HDL_FILES) $(MOT_68000_HVL_DIRECTORY)/mot_68000_timing_tb.sv
-	$(VVP) -n mot_68000_timing_tb.vvp +HEX=$(GATE13_OUT)/timing.hex
+	$(call vl_build,mot_68000_timing_tb,$(MOT_68000_HVL_DIRECTORY)/mot_68000_timing_tb.sv)
+	$(call vl_run,mot_68000_timing_tb) +HEX=$(GATE13_OUT)/timing.hex
 
 # Gate 10: the regression floor. One target, every check; it gates every later change.
 sw_regression:
 	$(MAKE) -C $(IADTM_IP_DIRECTORY)/units/$(IP_NAME)/$(UNIT_NAME)/sw regression
-regression: iverilog_gate7_unit_all iverilog_ea_all sw_regression gate12 gate13 verilator_all
+regression: verilator_gate7_unit_all verilator_ea_all sw_regression gate12 gate13 verilator_all
 	@echo "[mot_68000] regression PASS"
 verilator_compile_for_simulation: .verilator.compile.timestamp
 verilator_all: .verilator.simulate.timestamp
@@ -251,9 +254,9 @@ gate12_sw:
 	$(MAKE) -C $(IADTM_IP_DIRECTORY)/units/$(IP_NAME)/$(UNIT_NAME)/sw system
 
 gate12: gate12_sw
-	$(IVERILOG) -g2012 -Wall $(addprefix -I,$(VERILOG_INCLUDE)) -s mot_68000_system_tb -o mot_68000_system_tb.vvp $(VERILOG_HDL_FILES) $(MOT_68000_HVL_DIRECTORY)/mot_68000_system_tb.sv
-	$(VVP) -n mot_68000_system_tb.vvp +ROM=sw/out/sys_smoke.hex +NAME=smoke +EXPECT=sw/system/sys_smoke.expect
-	$(VVP) -n mot_68000_system_tb.vvp +ROM=sw/out/sys_primes.hex +NAME=primes +EXPECT=sw/system/sys_primes.expect
+	$(call vl_build,mot_68000_system_tb,$(MOT_68000_HVL_DIRECTORY)/mot_68000_system_tb.sv)
+	$(call vl_run,mot_68000_system_tb) +ROM=sw/out/sys_smoke.hex +NAME=smoke +EXPECT=sw/system/sys_smoke.expect
+	$(call vl_run,mot_68000_system_tb) +ROM=sw/out/sys_primes.hex +NAME=primes +EXPECT=sw/system/sys_primes.expect
 
 #------------------------------------------------------------------------------
 # Gate 13: cycle-accurate timing. sw/timing_regression.py runs every case of the
@@ -269,7 +272,7 @@ clean:
 	-rm -rf work
 	-rm -f $(TOP_NAME)_tb
 	-rm -f *.vcd
-	-rm -f *.vvp
+	-rm -rf obj_dir_*
 	-rm -f *.vcd.fst
 	-rm -f *.jou
 	-rm -f *.log

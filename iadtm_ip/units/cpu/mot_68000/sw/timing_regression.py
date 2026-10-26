@@ -5,7 +5,7 @@ datasheet (Gate 13). See cycle_table.py for the cases and how each is measured.
     python3 timing_regression.py                 # every case, exact match required
     python3 timing_regression.py --natural       # only report cases slower than the datasheet
     python3 timing_regression.py -k move.w       # cases whose name contains 'move.w'
-    python3 timing_regression.py --no-compile    # reuse out/timing/ptb.vvp
+    python3 timing_regression.py --no-compile    # reuse out/timing/verilator/ptb
 
 The program bench must support +MARKS=<file> (a write to $F00010 logs the bus-state
 count at the start of the write cycle).
@@ -21,13 +21,15 @@ from pathlib import Path
 
 import cycle_table as ct
 import mkhex
+from run_regression import find_verilator
 
 SW_DIR = Path(__file__).resolve().parent
 UNIT_DIR = SW_DIR.parent
 OUT_DIR = SW_DIR / "out" / "timing"
 VASM = SW_DIR / "bin" / "vasmm68k_mot"
 BENCH_SRC = UNIT_DIR / "hvl" / "mot_68000_program_tb.sv"
-VVP = OUT_DIR / "ptb.vvp"
+VL_DIR = OUT_DIR / "verilator"
+PTB = VL_DIR / "ptb"                    # Verilator build of the program bench
 PER_PROGRAM = 110          # cases per program (the code must stay below $7000)
 KNOWN_FILE = SW_DIR / "timing_known.txt"
 
@@ -50,8 +52,14 @@ def run(cmd: list[str], **kw) -> subprocess.CompletedProcess:
 
 def compile_bench() -> bool:
     OUT_DIR.mkdir(parents=True, exist_ok=True)
+    verilator = find_verilator()
+    if verilator is None:
+        print("ERROR: Verilator not found (set $VERILATOR)")
+        return False
     hdl = sorted(str(p) for p in (UNIT_DIR / "hdl").glob("*.sv"))
-    r = run(["iverilog", "-g2012", "-s", "mot_68000_program_tb", "-o", str(VVP), *hdl, str(BENCH_SRC)])
+    r = run([verilator, "--binary", "--timing", "-O3", "-Wno-fatal", "-Wno-lint", "-Wno-style",
+             "--top-module", "mot_68000_program_tb", "-Mdir", str(VL_DIR), "-o", "ptb", "-j", "8",
+             *hdl, str(BENCH_SRC)])
     if r.returncode != 0:
         print(r.stdout + r.stderr)
         return False
@@ -95,7 +103,7 @@ def measure_batch(name: str, cases: list[ct.Case]) -> list[int] | None:
     hex_image.write_text(mkhex.bin_to_hex(binary.read_bytes()), encoding="ascii")
     commits = OUT_DIR / f"{name}.commits"
     commits.write_text("")
-    r = run(["vvp", "-n", str(VVP), f"+HEX={hex_image}", f"+TEST_NAME={name}", f"+COMMITS={commits}",
+    r = run([str(PTB), f"+HEX={hex_image}", f"+TEST_NAME={name}", f"+COMMITS={commits}",
              "+MAX_CYCLES=3000000"], timeout=600)
     result = [l for l in (r.stdout + r.stderr).splitlines() if l.startswith(("[PASS]", "[FAIL]"))]
     if not result or not result[0].startswith("[PASS]"):

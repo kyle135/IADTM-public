@@ -288,11 +288,14 @@ module mot_68000_program_tb;
 
     // +COMMITS=<file>: each instruction as it starts (the state count at its retire, and
     // the address of its opcode). An instruction's time is the gap to the next one's.
+    // It peeks into the RTL, so like the other peeks it is compiled out for a netlist.
     integer commits_fd;
+`ifndef PROGRAM_TB_NO_PEEK
     always @(posedge clk) begin
         if (commits_fd != 0 && rst_n && dut.r_retire)
             $fwrite(commits_fd, "%0d %0d\n", cycles, dut.w_fc_next_pc - 32'd2 * {29'd0, dut.w_fc_instruction_words});
     end
+`endif
 
     // Optional bus-arbitration noise: another master takes the bus for 40 bus states.
     initial begin

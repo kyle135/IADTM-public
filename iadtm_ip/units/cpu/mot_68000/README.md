@@ -40,6 +40,15 @@ three-wire bus arbitration, and a built-in M6800 synchronous peripheral bus.
 
 ## Remaining Work
 
+**The core hangs at `HEAD` (found 2026-10-26).** Since the Gate 14 merge (`6e86a911`,
+2026-10-10, bringing in `be2ec082`; `407431e6` then added the missing
+`mot_68000_prefetch_queue.sv` to the filelist) every full-core bench stops with the PC
+stuck at `$000008`: `mot_68000_tb`, `mot_68000_gate7_tb`, the exception, interrupt,
+operand and bus benches, and every `sw/` program. Verilator and Icarus agree. At
+`55ffaa28`, before the merge, the whole `make regression` passes. The unit benches
+(condition, branch, control length, bus cycle, bus grant, arbiter, stack, fetch,
+MUL/DIV, BCD, fetch controller, instruction prefix, EA) still pass.
+
 **Where things stand.** Gates 0-11 are complete. Gates 4-6 (data movement,
 arithmetic, logic/shift/bit) were first closed for register-direct operands. Their
 memory-operand forms, and the instructions that didn't execute at all, were
@@ -108,16 +117,16 @@ is the history of how each piece landed; this section is the to-do list.
 
 ### 4. Tooling notes
 
-- **Icarus 11 workarounds:** revisit them on a newer Icarus. See the
-  memory-operand slice 1 notes and the `hvl/mot_68000_bus_tb.sv` task comment.
+- **Simulators:** every bench, the `sw/` regression, Gates 12 and 13, and
+  `gate11_sim_sv2v` run on Verilator 5.052 (`make regression` takes about 4 CPU
+  minutes). Only `gate11_sim_osu018`, the gate-level OSU018 netlist run
+  (`sw/run_regression.py --gate-level`), uses Icarus: Verilator ignores the cells'
+  `specify` delays.
+- **Icarus 11 workarounds still in the RTL**, from when Icarus ran every bench (see
+  the memory-operand slice 1 notes and the `hvl/mot_68000_bus_tb.sv` task comment):
   - the EA unit's decode block is `always @*`;
   - the `(An)+`/`-(An)` arithmetic lives in continuous assigns;
   - one bench task avoids a `for (int i ...)` loop.
-  - MCL68's 50-million-bus-state run takes about half an hour on Icarus 11 (it
-    passes, one bus state from Verilator's count), so it runs on a Verilator build
-    of the program bench (about 25 s). Two Icarus triage runs with
-    `+STUCK_CONTINUE`, which rewrites the bench's memory mid-run, crashed with an
-    internal `vvp` assertion.
 - **vasm:** `sw/bin/vasmm68k_mot` is checked in; see `sw/bin/VASM_LICENSE.txt`
   before distributing the repository beyond its current private use.
 - **Synthesis front ends (Gate 11):** keep the RTL within what all of these accept.
@@ -574,7 +583,7 @@ byte-sized MOVE, ALU and bit instructions (memory-operand slices 1-3). The addre
 than floating.
 
 Gate 10 (verification baseline) is complete. `make regression` is the regression
-floor: every Icarus bench, the EA bench, the software regression, and Verilator,
+floor: every unit bench, the EA bench, the software regression, and `mot_68000_tb`,
 green in one target and exiting non-zero on any failure. The new `sw/` flow (see
 [sw/README.md](sw/README.md)) assembles self-checking 68000 programs with vasm 2.0f,
 checked in as `sw/bin/vasmm68k_mot` with its licence notice. Its licence only
@@ -898,7 +907,7 @@ order they should be tackled.
 | ISA coverage | `mot_68000_movem_unit.sv`/`mot_68000_move_unit.sv` (Gate 4), `mot_68000_alu.sv` (Gate 5), `mot_68000_shift_unit.sv`/`mot_68000_bit_unit.sv` (Gate 6), and `mot_68000_condition_unit.sv` (Gate 7) implement leaf datapaths for MOVEM ordering, MOVE/SWAP flags, ADD/SUB/CMP/ADDX/SUBX/AND/OR/EOR/NOT/NEG/NEGX/CLR/TST, ASx/LSx/ROx/ROXx, BTST/BCHG/BCLR/BSET/TAS, and all 16 condition codes. Gate 4 now executes every register-only data-movement form (MOVEQ, SWAP, register-direct MOVE/MOVEA, all three EXG forms, and the Dn-direct MOVE SR/MOVE to CCR/MOVE to SR plus MOVE USP) plus memory-address-only LEA forms through the top-level register-file, USP, EA and SR/CCR write paths, and Gate 5 executes the register-direct ALU forms (ADD/SUB/AND/OR/CMP `<ea>,Dn`, EOR `Dn,<ea>`, NOT/NEG/NEGX/CLR/TST Dn, ADDQ/SUBQ on Dn or An, ADDA/SUBA/CMPA, ADDX/SUBX `Dy,Dx`, and EXT), and Gate 6 executes the register-direct shifts/rotates, dynamic `Dn,Dn` bit ops, `Scc Dn` and `TAS Dn`; all other decoded instructions remain inert. | Memory-operand slices 1-9 made every decoded instruction execute: MOVE/MOVEA, the ALU family and immediates, memory shifts and bit operations, MOVE to/from SR/CCR and Scc/TAS on memory, PEA/LINK/UNLK/MOVEM, MULU/MULS/DIVU/DIVS, ADDX/SUBX/CMPM memory forms and ABCD/SBCD/NBCD, STOP and RESET, and MOVEP. The third-party MCL68 opcode test runs clean (23 documented EASy68K errata). Next, golden-reference instruction vectors (Gate 17). | Met: per-gate directed tests pass, and the MCL68 functional test program runs clean. |
 | Exceptions / interrupts | Gate 8 complete. `mot_68000_stack_unit.sv` sequences reset (SSP/PC from vectors 0/1), short-frame entry (SR, PC), the 14-byte long frame for bus/address error (status, access address, IR, SR, PC), and interrupt entry with an IACK cycle (vector from `/DTACK` data, autovector on `/VPA`, spurious on `/BERR`); RTE reuses the `OP_RTR` pull. Traps: illegal/Line A/Line F (4/10/11), privilege (8, including RTE and ANDI/ORI/EORI to SR), TRAP #n (32+n), TRAPV (7), CHK with every source form (6), odd JMP/JSR target or CHK operand address (3), fetch/stack bus error (2), trace (9). A bus error during group-0 stacking or the reset load is a double bus fault (halt, Gate 9). Interrupts: 7 levels with per-level masking, the autovector IACK E-synchronised, level 7 edge-triggered and non-maskable, trace ahead of interrupt at a boundary. | Address error from an odd SSP while stacking; multi-cause priority and exact stacked-PC fidelity (Gate 15). | Met: directed tests verify stack frames (short and long), vector fetch, IACK vector/autovector/spurious, and interrupt masking per level. |
 | Bus fidelity | Gate 9 complete. `mot_68000_bus_cycle_unit.sv`: S0-S7 read/write cycles, whole-clock wait states, `/UDS`/`/LDS` byte lanes, `/BERR` termination, `/BERR`+`/HALT` rerun, `/HALT` between cycles, M6800 cycles with `/VMA` synchronised to `E` (9-18 clocks). `mot_68000_bus_grant.sv`: three-wire arbitration with bus release after our cycle. Double-bus-fault halt at the top level. Inputs are sampled directly (synchronous bus logic assumed). | Confirm the `/VMA`-to-`E` alignment rule, `/BG` negation timing and E's reset phase against the MC68000 user's manual; `/BERR` during an M6800 wait; TAS's indivisible read-modify-write cycle (memory TAS runs as two ordinary cycles); floating the address bus between cycles; synchronizers for asynchronous sources (board wrapper). | Met: state-by-state traces for read, write, wait states, byte lanes, `/BERR`, rerun, IACK, M6800 and arbitration match the datasheet state tables (`mot_68000_bus_cycle_tb.sv`, `mot_68000_bus_grant_tb.sv`), and the whole CPU runs correctly under arbitration, `/HALT` and rerun (`mot_68000_bus_tb.sv`). |
-| Verification | Gate 10 complete. `make regression` runs every Icarus bench, the EA bench, the `sw/` software regression and Verilator in one target. `sw/` assembles self-checking 68000 programs with vasm and runs them on `hvl/mot_68000_program_tb.sv` (pass/fail read from the trap vector fetched): 17 directed tests plus a functional test (all of them in one program) run with zero waits, wait states, and bus-arbitration noise; the bench's I/O window supplies timed interrupts and monitors `/RESET`. The third-party MCL68 opcode test runs clean (Verilator build of the bench, 23 documented errata). | Golden-reference instruction vectors (Gate 17). | Met: one `make` target runs the full suite green; it gates every later change. |
+| Verification | Gate 10 complete. `make regression` runs every unit bench, the EA bench, the `sw/` software regression and `mot_68000_tb` in one target (Verilator). `sw/` assembles self-checking 68000 programs with vasm and runs them on `hvl/mot_68000_program_tb.sv` (pass/fail read from the trap vector fetched): 17 directed tests plus a functional test (all of them in one program) run with zero waits, wait states, and bus-arbitration noise; the bench's I/O window supplies timed interrupts and monitors `/RESET`. The third-party MCL68 opcode test runs clean (Verilator build of the bench, 23 documented errata). | Golden-reference instruction vectors (Gate 17). | Met: one `make` target runs the full suite green; it gates every later change. |
 | Synthesis | Gate 11 complete. `make gate11`: zero-warning Verilator `-Wall` lint; sv2v conversion; Yosys mapped to OSU018 with OpenSTA; ISE 14.7 implementation on the ML505's XC5VLX50T; and the software regression on both sv2v's output and the OSU018 gate-level netlist. Both targets meet a 30 ns `i_clk` (16.67 MHz CPU clock). | Place and route for OSU018; I/O timing once the board wrapper exists (Gate 12). | Met: zero lint warnings; mapped netlists meet timing at the target CPU clock; area and timing documented under [Synthesis Results](#synthesis-results). |
 | System bring-up | Gate 12 complete. `hdl/mot_68000_system.sv` wraps the core in a 68000-style system: ROM `$000000`-`$00FFFF` (writes answer through the `/BERR` watchdog), RAM `$100000`-`$10FFFF`, and an I/O window at `$F00000` (console, GPIO, a timer with a level-5 autovectored interrupt, an external level-2 request, a result register), per-region `/DTACK` wait states, a 32-clock `/BERR` watchdog, and `/VPA` autovector for interrupt acknowledge. `hvl/mot_68000_system_tb.sv` checks the reset-vector reads, the first fetch at the reset PC, PC progress to `STOP`, console text, RAM contents, the GPIO byte lane, the `/BERR` and IACK counts and the pass code. Two programs in `sw/system/` run on it: `sys_smoke` (every kind of access, an interrupt, a bus error) and `sys_primes` (sieve; prints the primes). `make gate12`. | A board wrapper with real I/O timing and constraints (the pad-level work in `iadtm_fpga/`). | Met: both programs reach their pass code with every check (reset vector, PC progress, bus side effects) green. |
 | Cycle timing | Gate 13 complete, with documented exceptions. Every instruction takes the clocks the MC68000 User's Manual (section 8) gives for its form: `hdl/mot_68000_cycle_table.sv` is the table (EA times, MOVE source plus destination, shifts by count, MOVEM by register count, BCHG/BCLR/BSET by bit, MULx and DIVx from the operands through `mot_68000_muldiv.sv`'s J. Cwik cycle counts, DBcc/Bcc/Scc by outcome, and the exception times), and a timing governor in `mot_68000.sv` holds the next instruction until the current one has run its table time. The bus cycles themselves run back to back (`mot_68000_bus_cycle_unit.sv`, `_arbiter`, `_operand_unit`, `_stack_unit`, `_prefetch`, `_fetch_sequencer` request the next cycle in the state the last one ends). `make gate13` measures 1,606 cases. | Nine cases exceed the table by 1-3 clocks (`sw/timing_known.txt`, see [Cycle Timing (Gate 13)](#cycle-timing-gate-13)); cycle cases for exceptions, interrupts, STOP and RESET; Gate 14 (prefetch-queue fidelity); synthesis of the changed RTL (see Remaining Work). | Met except as listed: 1,597 of 1,606 cases equal the datasheet exactly; the other nine are pinned to their measured excess. |
@@ -1448,7 +1457,7 @@ project's regression floor — a `sw/` directed-test flow patterned on
 `mos_6502/sw/` plus a 68000 functional-test program run to a pass point.
 Success criteria: one `make` target runs the full suite green; this suite then
 gates every later change. **Complete.** `make regression` (unit directory) runs
-every Icarus bench, the EA bench, `sw/`'s software regression and Verilator. The
+every unit bench, the EA bench, `sw/`'s software regression and `mot_68000_tb`. The
 `sw/` flow has these parts:
 - vasm 2.0f, checked in under `sw/bin/` with its licence notice, or rebuilt from
   source by `make -C sw tools`;
@@ -1520,7 +1529,7 @@ retire-to-retire bus-state count for every retired instruction (halved, since
 this core's `i_clk` is twice the modeled CPU clock), and compares it against
 the datasheet value for 43 register-direct/immediate-operand cases (the
 subset with no effective-address-time bookkeeping, so the least ambiguous to
-check first). `make iverilog_timing_all` runs it; like `iverilog_system_all`
+check first). `make verilator_timing_all` runs it; like `verilator_system_all`
 it is a diagnosis tool, not part of `regression`, since it is expected to fail
 until the RTL work below lands.
 
@@ -1794,19 +1803,20 @@ destination is known from the instruction itself.
 
 ## Verification
 
-The checked-in regression suite is already passing in the project workspace:
-`mot_68000_vvp.log` and `mot_68000_verilator_sim.log` both report a PASS for the
-`mot_68000_tb` flow, covering the Gate 3-7 register-level and program-control
+Everything here runs on Verilator 5.052 (`make regression`) except the gate-level
+netlist run (`make gate11_sim_osu018`, Icarus). At `HEAD` the full-core benches hang
+(see [Remaining Work](#remaining-work)); at `55ffaa28` the whole suite passes. The
+`mot_68000_tb` flow (`make verilator_all`) covers the Gate 3-7 register-level and program-control
 checks (MOVE/MOVEA, SWAP, EXG, LEA, ADDQ/SUBQ, ALU, ADDX/SUBX/NEGX, EXT,
 shifts/rotates, bit ops, Scc, TAS, Bcc/BRA/BNE/BEQ, DBcc, and JMP) — all driven
 through the real bus-backed fetch pipeline against a unified word-addressed
-memory image, not an injected fetch interface. Gate 7's focused Icarus targets
+memory image, not an injected fetch interface. Gate 7's focused targets
 (condition evaluation, branch targets, control lengths, bus cycles,
 arbitration, stack sequencing, opcode/extension fetching, fetch-controller
 handshake, and atomic instruction-prefix commit) and the integrated
 `hvl/mot_68000_gate7_tb.sv` (BSR/JSR/RTS/RTR/JMP and illegal-branch
 fall-through, also real-bus-backed) are grouped by `make
-iverilog_gate7_unit_all`; `make iverilog_all` runs the full top-level suite
+verilator_gate7_unit_all`; `make verilator_all` runs the full top-level suite
 alongside the dedicated EA-only regression `mot_68000_ea_tb.sv`. Gate 8 added a directed `EXCEPTION`-op case to `hvl/mot_68000_stack_tb.sv`
 (checked against real bus cycles for the exact push addresses/values and
 vector-fetch address) plus a new integration regression,

@@ -54,11 +54,11 @@ then names the source line and label from the listing, for example
 each such branch into NOPs, carries on, and fails at the end with the count, so
 one run lists every failing check.
 
-It runs on a Verilator build of the bench (about 25 s). Icarus 11 passes it too, with
-a bus-state count one away from Verilator's (reset alignment), but takes about half
-an hour. Two Icarus triage runs with `+STUCK_CONTINUE`, which rewrites the bench's
-memory mid-run, crashed with an internal `vvp` assertion. `--mcl68-sim icarus` uses
-Icarus anyway.
+It runs on a Verilator build of the bench (about 25 s), like the rest of the
+regression. When Icarus 11 still ran it, it passed too, with a bus-state count one
+away from Verilator's (reset alignment), but took about half an hour, and two triage
+runs with `+STUCK_CONTINUE`, which rewrites the bench's memory mid-run, crashed with
+an internal `vvp` assertion.
 
 ## Errata
 
