@@ -13,7 +13,7 @@ AW and W captured independently, SLVERR outside the window. Each AXI beat is car
 as one or more accesses by `sram_controller`, the registered strobe-interface controller
 that used to be this unit's whole body and can still be used on its own.
 
-**Maturity:** **Simulation Verified** (self-checking regression under Icarus Verilog 11.0;
+**Maturity:** **Simulation Verified** (self-checking regression under Verilator 5.052;
 Vivado and Quartus synthesis; no hardware or ASIC bring-up yet)
 
 ---
@@ -121,7 +121,7 @@ data_o         old    old     read 1  read 1  read 2
 
 ## Verification
 
-`hvl/axim_sram_tb.sv`, run with `make iverilog_all`: 233 checks (119 for
+`hvl/axim_sram_tb.sv`, run with `make verilator_all`: 233 checks (119 for
 `sram_controller`, 38 for each of three `axim_sram` widths) plus per-clock monitors.
 
 - **`sram_controller`**, directed, clock by clock: reset; reads and writes with and

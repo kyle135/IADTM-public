@@ -80,6 +80,9 @@ module core_env
     // SRAM model: drives the bus while the controller reads
     reg  [DW-1:0]    sram_rdata = 16'hCAFE;
     assign data_io = (chip_enable_o && output_enable_o && !write_en_o) ? sram_rdata : {DW{1'bz}};
+    // Released-bus check at module scope: Verilator evaluates `=== 'z` on a tri-state net
+    // correctly here, but not inside a task, where it always reads false.
+    wire             data_io_released = (data_io === {DW{1'bz}});
 
     always #5 clk = ~clk;
 
@@ -123,7 +126,7 @@ module core_env
     task automatic idle_ok(input string lbl);
         check($sformatf("%s: idle (no enables)", lbl),
               {chip_enable_o, addr_valid_o, output_enable_o, write_en_o, lower_byte_en_o, upper_byte_en_o} === 6'b0);
-        check($sformatf("%s: bus released", lbl), data_io === sram_rdata || data_io === {DW{1'bz}});
+        check($sformatf("%s: bus released", lbl), data_io === sram_rdata || data_io_released);
     endtask
 
     task automatic access_ok(input string lbl, input bit w, input [AW-1:0] a, input [1:0] lanes);
