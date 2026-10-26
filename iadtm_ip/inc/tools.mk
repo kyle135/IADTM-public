@@ -732,7 +732,9 @@ iverilog_compile_for_simulation: .iverilog.compile.timestamp
 iverilog_command_line_simulation: .iverilog.simulate.timestamp
 
 # Treat these log signatures as smoke failures even when simulator exits 0.
-VERILATOR_UVM_SMOKE_FAIL_REGEX ?= UVM_FATAL|\[PH_TIMEOUT\]|RUNPHSTIME|SIMULATION FAIL
+# The UVM error/fatal terms match only a non-zero count in the end-of-test report
+# ("UVM_ERROR : 1460"), never the "UVM_FATAL :    0" line every clean run prints.
+VERILATOR_UVM_SMOKE_FAIL_REGEX ?= ^UVM_(ERROR|FATAL) +: *[1-9]|\[PH_TIMEOUT\]|RUNPHSTIME|SIMULATION FAIL
 
 #----------------------------------------------------------------------------------------
 # Verilator (https://www.veripool.org/verilator/)
