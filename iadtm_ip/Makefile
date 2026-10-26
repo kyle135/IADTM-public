@@ -18,7 +18,7 @@ help:
 	@echo "  clean              - Remove build artifacts"
 	@echo "  xilinx_all         - Xilinx Vivado simulation"
 	@echo "  questa_all         - QuestaSim simulation"
-	@echo "  iverilog_all       - iVerilog simulation"
+	@echo "  verilator_all      - Verilator simulation (the unit testbenches)"
 	@echo "  librelane_prepare  - Elaborate HDL and generate LibreLane config"
 	@echo "  librelane_synth    - Run through LibreLane synthesis"
 	@echo "  librelane          - Run the full LibreLane ASIC flow"
