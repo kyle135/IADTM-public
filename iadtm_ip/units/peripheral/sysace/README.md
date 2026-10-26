@@ -1,7 +1,7 @@
 # sysace
 
 > **Repository tracker:** Task status, category, and priority are maintained in the
-> [central issue index](../../../ISSUES.md).
+> [central issue index](../../../../ISSUES.md).
 
 Xilinx SystemACE CompactFlash controller MPU-interface driver, used by the
 ML505 board's Gate 5.

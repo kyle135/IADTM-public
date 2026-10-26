@@ -1,7 +1,7 @@
 # debounce
 
 > **Repository tracker:** Task status, category, and priority are maintained in the
-> [central issue index](../../../ISSUES.md).
+> [central issue index](../../../../ISSUES.md).
 
 Synchronizer + saturating-counter debounce filter for a single asynchronous board
 input (push-button, switch, etc.).

@@ -1075,15 +1075,15 @@ Final run metrics from the LibreLane synthesis report and final metrics:
 
 | Metric | Value | Source |
 |--------|-------|--------|
-| Platform | sky130hd | [`config.json`](runs/mos_6502_native/06-yosys-synthesis/config.json) |
-| Liberty corner | sky130_fd_sc_hd__tt_025C_1v80.lib (tt_025C_1v80) | [`config.json`](runs/mos_6502_native/06-yosys-synthesis/config.json) |
-| Total cells | 2068 | [`metrics.csv`](runs/mos_6502_native/final/metrics.csv), [`stat.rpt`](runs/mos_6502_native/06-yosys-synthesis/reports/stat.rpt) |
-| Chip / cell area (µm²) | 21055.193600 | [`metrics.csv`](runs/mos_6502_native/final/metrics.csv), [`stat.rpt`](runs/mos_6502_native/06-yosys-synthesis/reports/stat.rpt) |
-| Sequential area (µm² / %) | 3938.777600 (18.71%) | [`stat.rpt`](runs/mos_6502_native/06-yosys-synthesis/reports/stat.rpt) |
-| sky130_fd_sc_hd__dfrtp_* (async-reset posedge DFF) | 112 (`dfrtp_2`) | [`stat.rpt`](runs/mos_6502_native/06-yosys-synthesis/reports/stat.rpt) |
-| sky130_fd_sc_hd__dfxtp_* (plain posedge DFF) | 32 (`dfxtp_2`) | [`stat.rpt`](runs/mos_6502_native/06-yosys-synthesis/reports/stat.rpt) |
-| sky130_fd_sc_hd__dfstp_* (async-set posedge DFF) | 12 (`dfstp_2`) | [`stat.rpt`](runs/mos_6502_native/06-yosys-synthesis/reports/stat.rpt) |
-| Total FFs | 156 (sum of the three cell counts above) | [`stat.rpt`](runs/mos_6502_native/06-yosys-synthesis/reports/stat.rpt) |
+| Platform | sky130hd | `runs/mos_6502_native/06-yosys-synthesis/config.json` |
+| Liberty corner | sky130_fd_sc_hd__tt_025C_1v80.lib (tt_025C_1v80) | `runs/mos_6502_native/06-yosys-synthesis/config.json` |
+| Total cells | 2068 | `runs/mos_6502_native/final/metrics.csv`, `runs/mos_6502_native/06-yosys-synthesis/reports/stat.rpt` |
+| Chip / cell area (µm²) | 21055.193600 | `runs/mos_6502_native/final/metrics.csv`, `runs/mos_6502_native/06-yosys-synthesis/reports/stat.rpt` |
+| Sequential area (µm² / %) | 3938.777600 (18.71%) | `runs/mos_6502_native/06-yosys-synthesis/reports/stat.rpt` |
+| sky130_fd_sc_hd__dfrtp_* (async-reset posedge DFF) | 112 (`dfrtp_2`) | `runs/mos_6502_native/06-yosys-synthesis/reports/stat.rpt` |
+| sky130_fd_sc_hd__dfxtp_* (plain posedge DFF) | 32 (`dfxtp_2`) | `runs/mos_6502_native/06-yosys-synthesis/reports/stat.rpt` |
+| sky130_fd_sc_hd__dfstp_* (async-set posedge DFF) | 12 (`dfstp_2`) | `runs/mos_6502_native/06-yosys-synthesis/reports/stat.rpt` |
+| Total FFs | 156 (sum of the three cell counts above) | `runs/mos_6502_native/06-yosys-synthesis/reports/stat.rpt` |
 
 ### 9.2 Pre-layout Register-to-Register Timing
 
@@ -1100,7 +1100,7 @@ establish system-level timing or signoff frequency.
 
 | Metric | Value | Source |
 |--------|-------|--------|
-| Configured clock period | 10.0 ns | [`resolved.json`](runs/mos_6502_native/resolved.json) |
+| Configured clock period | 10.0 ns | `runs/mos_6502_native/resolved.json` |
 | Worst setup slack @ 10 ns | +2.8951 ns (MET) | [`mos_6502_sta.rpt`](doc/mos_6502_sta.rpt) |
 | Worst hold slack | +0.3984 ns (MET) | [`mos_6502_sta.rpt`](doc/mos_6502_sta.rpt) |
 | Minimum clock period (ideal-clock estimate) | 7.10 ns | [`mos_6502_sta.rpt`](doc/mos_6502_sta.rpt) |

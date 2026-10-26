@@ -20,14 +20,14 @@ The terms used in this document have distinct meanings:
 
 ## Directory Map
 
-- [`altera/cyclone_iv_ep4cgx75/`](altera/cyclone_iv_ep4cgx75/README.md) —
+- [`altera/cyclone_iv/a-e4gx75/`](altera/cyclone_iv/a-e4gx75/README.md) —
   Cyclone IV GX EP4CGX75 PCIe board
-- [`altera/cyclone_iv_ep4cgx150/`](altera/cyclone_iv_ep4cgx150/README.md) —
+- [`altera/cyclone_iv/qmtech_ep4cgx150/`](altera/cyclone_iv/qmtech_ep4cgx150/README.md) —
   Cyclone IV GX EP4CGX150 QMTECH core board
-- [`altera/rzrd_altera_cyclone_iv/`](altera/rzrd_altera_cyclone_iv/README.md) —
+- [`altera/cyclone_iv/rzrd_ep4ce6/`](altera/cyclone_iv/rzrd_ep4ce6/README.md) —
   Cyclone IV E EP4CE6 RZRD development board
-- [`altera/boards/`](altera/boards/README.md) — KiCad carrier-board projects
-- [`xilinx/basys2_xc3s250e/`](xilinx/basys2_xc3s250e/README.md) — Spartan-3E
+- [`altera/boards/`](altera/boards/) — KiCad carrier-board projects
+- [`xilinx/basys2_xc3s100e/`](xilinx/basys2_xc3s100e/README.md) — Spartan-3E
   XC3S250E Basys 2 compact I/O demo
 - [`xilinx/cmod_a7_xc7a35t/`](xilinx/cmod_a7_xc7a35t/README.md) — Artix-7
   Cmod A7 console migration target
@@ -38,10 +38,10 @@ The terms used in this document have distinct meanings:
 
 | Lifecycle | Maturity | Board | FPGA | Primary toolchain | Project directory |
 | --- | --- | --- | --- | --- | --- |
-| Active | **Timing Closed** | A-E4GX V3.0 PCIe x4 board | Cyclone IV GX `EP4CGX75CF23I7N` | Quartus Prime 18.0 | [`altera/cyclone_iv_ep4cgx75/`](altera/cyclone_iv_ep4cgx75/README.md) |
-| Active / bring-up | **Timing Closed** | QMTECH core board | Cyclone IV GX `EP4CGX150DF27I7` | Quartus Prime 18.0 | [`altera/cyclone_iv_ep4cgx150/`](altera/cyclone_iv_ep4cgx150/README.md) |
-| Active | **Simulation Verified** | RZRD Cyclone IV board V3.0 | Cyclone IV E `EP4CE6E22C8N` | Quartus Prime 18.0 | [`altera/rzrd_altera_cyclone_iv/`](altera/rzrd_altera_cyclone_iv/README.md) |
-| Maintained | **Timing Closed** | Digilent Basys 2 | Spartan-3E `XC3S250E-4CPG132` | Xilinx ISE 14.7 | [`xilinx/basys2_xc3s250e/`](xilinx/basys2_xc3s250e/README.md) |
+| Active | **Timing Closed** | A-E4GX V3.0 PCIe x4 board | Cyclone IV GX `EP4CGX75CF23I7N` | Quartus Prime 18.0 | [`altera/cyclone_iv/a-e4gx75/`](altera/cyclone_iv/a-e4gx75/README.md) |
+| Active / bring-up | **Timing Closed** | QMTECH core board | Cyclone IV GX `EP4CGX150DF27I7` | Quartus Prime 18.0 | [`altera/cyclone_iv/qmtech_ep4cgx150/`](altera/cyclone_iv/qmtech_ep4cgx150/README.md) |
+| Active | **Simulation Verified** | RZRD Cyclone IV board V3.0 | Cyclone IV E `EP4CE6E22C8N` | Quartus Prime 18.0 | [`altera/cyclone_iv/rzrd_ep4ce6/`](altera/cyclone_iv/rzrd_ep4ce6/README.md) |
+| Maintained | **Timing Closed** | Digilent Basys 2 | Spartan-3E `XC3S250E-4CPG132` | Xilinx ISE 14.7 | [`xilinx/basys2_xc3s100e/`](xilinx/basys2_xc3s100e/README.md) |
 | Active migration | **TG16 Timing Flow** | Digilent Cmod A7-35T | Artix-7 `XC7A35T-1CPG236C` | Vivado | [`xilinx/cmod_a7_xc7a35t/`](xilinx/cmod_a7_xc7a35t/README.md) |
 | New | **Stub** | Xilinx/AMD ML505 | Virtex-5 `XC5VLX50T-1FFG1136` | Xilinx ISE 14.7 | [`xilinx/ml505_xc5vlx50t/`](xilinx/ml505_xc5vlx50t/README.md) |
 
@@ -74,7 +74,7 @@ can be compared without mixing chip resources with board peripherals.
   board/cable/power-side JTAG-chain issue during Linux bring-up.
 - **Maturity:** **Timing Closed**; hardware verification is still blocked by
   the JTAG-chain issue.
-- **Project:** [`altera/cyclone_iv_ep4cgx75/`](altera/cyclone_iv_ep4cgx75/README.md)
+- **Project:** [`altera/cyclone_iv/a-e4gx75/`](altera/cyclone_iv/a-e4gx75/README.md)
 - **FPGA:** `EP4CGX75CF23I7N`, 484-ball FBGA, industrial temperature grade,
   speed grade -7
 - **Clock sources:** 25 MHz DDR2 reference, 27 MHz GXB/calibration reference,
@@ -93,7 +93,7 @@ can be compared without mixing chip resources with board peripherals.
   Serial for configuration flash
 - **Project image:** Dual-core MIPS32 SoC, PCIe Gen1 x4 endpoint, DDR2
   controller, UART, status LEDs, and BAR0 loopback test path
-- **Hardware documents:** [`doc/Schematics/`](altera/cyclone_iv_ep4cgx75/doc/Schematics/)
+- **Hardware documents:** [`doc/Schematics/`](altera/cyclone_iv/a-e4gx75/doc/Schematics/)
 
 ### QMTECH Core Board — Cyclone IV GX EP4CGX150
 
@@ -102,7 +102,7 @@ can be compared without mixing chip resources with board peripherals.
   `CONF_DONE` remains low.
 - **Maturity:** **Timing Closed**; the failed configuration attempt does not
   qualify as Hardware Verified.
-- **Project:** [`altera/cyclone_iv_ep4cgx150/`](altera/cyclone_iv_ep4cgx150/README.md)
+- **Project:** [`altera/cyclone_iv/qmtech_ep4cgx150/`](altera/cyclone_iv/qmtech_ep4cgx150/README.md)
 - **FPGA:** `EP4CGX150DF27I7`, 672-pin FBGA, industrial temperature grade,
   speed grade -7
 - **Clock sources:** 50 MHz oscillator; the current PLL produces 100, 50, and
@@ -122,7 +122,7 @@ can be compared without mixing chip resources with board peripherals.
 - **Project image:** Quad-core MIPS32 Release 1 SoC with CP1, TLB, boot ROM,
   APB peripherals, 32 MB main SDRAM, and a 64 MB Tang SDRAM module
 - **Hardware documents:** Board manuals are in
-  [`doc/`](altera/cyclone_iv_ep4cgx150/doc/)
+  [`doc/`](altera/cyclone_iv/qmtech_ep4cgx150/doc/)
 
 ### RZRD Board V3.0 — Cyclone IV E EP4CE6
 
@@ -131,7 +131,7 @@ can be compared without mixing chip resources with board peripherals.
   repository's complete MIPS32 configuration.
 - **Maturity:** **Simulation Verified**; current-board timing and peripheral
   validation remain open.
-- **Project:** [`altera/rzrd_altera_cyclone_iv/`](altera/rzrd_altera_cyclone_iv/README.md)
+- **Project:** [`altera/cyclone_iv/rzrd_ep4ce6/`](altera/cyclone_iv/rzrd_ep4ce6/README.md)
 - **FPGA:** `EP4CE6E22C8N`; Quartus device name `EP4CE6E22C8`; 144-pin EQFP,
   speed grade -8
 - **Clock sources:** 50 MHz oscillator
@@ -151,9 +151,9 @@ can be compared without mixing chip resources with board peripherals.
   `.pof` for nonvolatile configuration
 - **Project images:** MOS 6502/EhBASIC platform plus shared SMS, NES, and TG16
   source trees described under [Shared Console Targets](#shared-console-targets)
-- **Hardware documents:** [Board manual](altera/rzrd_altera_cyclone_iv/doc/dev_board_manual.pdf),
-  [P2 module notes](altera/rzrd_altera_cyclone_iv/doc/P2_VGA_SD_Module_Pinout.md),
-  and [Quartus assignments](altera/rzrd_altera_cyclone_iv/syn/fpga_top.qsf)
+- **Hardware documents:** [Board manual](altera/cyclone_iv/rzrd_ep4ce6/doc/dev_board_manual.pdf),
+  [P2 module notes](altera/cyclone_iv/rzrd_ep4ce6/doc/P2_VGA_SD_Module_Pinout.md),
+  and [Quartus assignments](altera/cyclone_iv/rzrd_ep4ce6/syn/fpga_top.qsf)
 
 ### Digilent Basys 2 — Spartan-3E XC3S250E
 
@@ -162,7 +162,7 @@ can be compared without mixing chip resources with board peripherals.
   fit this device with the current console implementations.
 - **Maturity:** **Timing Closed** for `io_demo`; console migration is in
   progress on the Cmod A7.
-- **Project:** [`xilinx/basys2_xc3s250e/`](xilinx/basys2_xc3s250e/README.md)
+- **Project:** [`xilinx/basys2_xc3s100e/`](xilinx/basys2_xc3s100e/README.md)
 - **FPGA:** `XC3S250E-4CPG132`, 132-pin CPBGA, speed grade -4
 - **Clock sources:** Board-selectable 25, 50, or 100 MHz oscillator; current
   constraints use 50 MHz
@@ -177,8 +177,8 @@ can be compared without mixing chip resources with board peripherals.
 - **Programming:** On-board USB programming interface; generated image is
   `<target>/build/basys2.bit`
 - **Project image:** 6502/APB/VGA/7-segment `io_demo`
-- **Hardware documents:** [Shared UCF constraints](xilinx/basys2_xc3s250e/basys2.ucf)
-  and [platform README](xilinx/basys2_xc3s250e/README.md)
+- **Hardware documents:** [Shared UCF constraints](xilinx/basys2_xc3s100e/basys2.ucf)
+  and [platform README](xilinx/basys2_xc3s100e/README.md)
 
 ### Digilent Cmod A7-35T — Artix-7 XC7A35T
 
@@ -220,7 +220,7 @@ make TARGET=tg16 bit
 Run a retained EP4CE6 Quartus build from the target directory:
 
 ```bash
-cd xilinx/basys2_xc3s250e/sms
+cd xilinx/basys2_xc3s100e/sms
 make bit
 ```
 
@@ -228,7 +228,7 @@ make bit
 
 | Carrier project | Intended host | Current repository status |
 | --- | --- | --- |
-| [`cyclone_iv_ep4ce6_io_board`](altera/boards/cyclone_iv_ep4ce6_io_board/README.md) | Compact EP4CE6 core module | KiCad schematic passes ERC; generated PCB is unrouted and mechanical dimensions require physical verification |
+| [`cyclone_iv_ep4ce6_io_board`](altera/cyclone_iv/sfydosh_ep4ce6/io_board/README.md) | Compact EP4CE6 core module | KiCad schematic passes ERC; generated PCB is unrouted and mechanical dimensions require physical verification |
 | [`cyclone_iv_ep4cgx150_io_board`](altera/boards/cyclone_iv_ep4cgx150_io_board/README.md) | QMTECH EP4CGX150 J4/J5 | Experimental daughterboard schematic and PCB foundation; routing and several component/mechanical choices remain open |
 
 These PCB projects are separate from the FPGA platform projects. Their local

@@ -1,7 +1,7 @@
 # zbt_sram_controller
 
 > **Repository tracker:** Task status, category, and priority are maintained in the
-> [central issue index](../../../ISSUES.md).
+> [central issue index](../../../../ISSUES.md).
 
 Generic synchronous ZBT/NoBL SRAM controller plus a walking-address/data-pattern
 BIST, used by the ML505 board's Gate 3.

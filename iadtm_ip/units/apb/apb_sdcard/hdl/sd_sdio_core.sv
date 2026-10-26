@@ -215,21 +215,23 @@ module sd_sdio_core
     assign w_elem_last = i_bus_width4 ? 13'(N_ELEM_4 - 1) : 13'(N_ELEM_1 - 1);
 
     
-    // BUG-FIX: these two branches were previously swapped (R2 used the 48-bit
-    // range and vice versa), which made cmd_crc_err spurious for real content.
-    always @*
-        if (r_resp_type_l == 2'd2) begin
-            for (li = 127; li >= 8; li = li - 1) begin
-                if (li == 127) v_c7 = crc7_step(7'd0, r_resp_sh[li[7:0]]);
-                else           v_c7 = crc7_step(v_c7, r_resp_sh[li[7:0]]);
-            end
+    // CRC7 of the received response, from bit 127 (R2) or bit 47 (48-bit responses)
+    // down to bit 8. BUG-FIX: these two ranges were previously swapped (R2 used the
+    // 48-bit range and vice versa), which made cmd_crc_err spurious for real content.
+    // A function with its own loop variable and accumulator: the block it replaces
+    // shared li with the FSM and read v_c7 back, which Verilator reported as a
+    // multi-driven variable and a combinational loop.
+    function automatic logic [6:0] resp_crc7(input logic [135:0] sh, input logic is_r2);
+        logic [6:0] c;
+        begin
+            c = 7'd0;
+            for (int b = 127; b >= 8; b--)
+                if (is_r2 || b <= 47) c = crc7_step(c, sh[b]);
+            resp_crc7 = c;
         end
-        else begin
-            for (li = 47; li >= 8; li = li - 1) begin
-                if (li == 47) v_c7 = crc7_step(7'd0, r_resp_sh[li[7:0]]);
-                else          v_c7 = crc7_step(v_c7, r_resp_sh[li[7:0]]);
-            end
-        end
+    endfunction
+
+    assign v_c7 = resp_crc7(r_resp_sh, r_resp_type_l == 2'd2);
 
 
     //-----------------------------------------------------------------------------------

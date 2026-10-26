@@ -1,7 +1,7 @@
 # A-E4GX V3.0 Cyclone IV GX Platform
 
 > **Repository tracker:** Task status, category, and priority are maintained in the
-> [central issue index](../../../ISSUES.md).
+> [central issue index](../../../../ISSUES.md).
 
 This directory targets the A-E4GX V3.0 PCI Express development board fitted
 with an Intel/Altera Cyclone IV GX EP4CGX75. The current RTL combines a
@@ -155,7 +155,7 @@ before extending software beyond the first mapped window.
 
 ## Build and Program
 
-Tool paths are inherited from [`../../inc/tools.mk`](../../inc/tools.mk).
+Tool paths are inherited from [`../../../inc/tools.mk`](../../../inc/tools.mk).
 
 ```bash
 cd altera/cyclone_iv_ep4cgx75

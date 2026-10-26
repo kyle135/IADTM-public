@@ -17,7 +17,7 @@ The Quartus hardware target is the RZRD Altera Cyclone IV board
 `trozodejamon/ep4ce6CoreBoard` repository is the third-party pinout source, not
 the board's product name.
 The P2 mapping is Rev A and remains unverified against this specific unit; see
-[`P2_VGA_SD_Module_Pinout.md`](../../../altera/rzrd_altera_cyclone_iv/doc/P2_VGA_SD_Module_Pinout.md) before
+[`P2_VGA_SD_Module_Pinout.md`](../../../../iadtm_fpga/altera/cyclone_iv/rzrd_ep4ce6/doc/P2_VGA_SD_Module_Pinout.md) before
 first power-up. The top drives the module's RGB565 ladder; the microSD pins are
 wired for SPI and parked idle until a HuCard loader is integrated.
 

@@ -1,7 +1,7 @@
 # aor3000 - aoR3000 MIPS I Core
 
 This unit packages the upstream aoR3000 core as an IADTM CPU IP block. The
-imported RTL remains unmodified under `rtl/`; its original BSD license is
+imported RTL remains unmodified under `hdl/`; its original BSD license is
 preserved in [LICENSE](LICENSE).
 
 ## Current Status

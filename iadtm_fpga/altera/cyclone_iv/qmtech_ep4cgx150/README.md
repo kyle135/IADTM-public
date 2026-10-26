@@ -1,7 +1,7 @@
 # QMTECH Cyclone IV GX EP4CGX150 Platform
 
 > **Repository tracker:** Task status, category, and priority are maintained in the
-> [central issue index](../../../ISSUES.md).
+> [central issue index](../../../../ISSUES.md).
 
 This directory targets the QMTECH Cyclone IV GX core board fitted with an
 `EP4CGX150DF27I7`. The current image is a quad-core MIPS32 Release 1 SoC with

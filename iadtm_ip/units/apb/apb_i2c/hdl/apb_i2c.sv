@@ -63,7 +63,10 @@ module apb_i2c
             bit_depth = bit_depth >> 1;
     endfunction
 
-    localparam integer FIFO_W = clogb2(FIFO_DEPTH);
+    // clogb2(n) is the number of bits that hold the value n, so a FIFO_DEPTH-entry
+    // buffer is indexed with clogb2(FIFO_DEPTH - 1) bits and the pointers wrap at
+    // FIFO_DEPTH; the count, 0..FIFO_DEPTH, takes one bit more.
+    localparam integer FIFO_W = (FIFO_DEPTH > 1) ? clogb2(FIFO_DEPTH - 1) : 1;
     localparam integer FIFO_C = FIFO_W + 1;
 
     localparam logic [A-1:0] ADDR_DEV_ADDR = 'h00;
@@ -128,6 +131,7 @@ module apb_i2c
     logic              w_rx_full;                   // RX FIFO full flag    
     logic              w_rx_empty;                  // RX FIFO empty flag
     logic [7:0]        w_tx_head;                   // Head of TX FIFO (for I2C master)
+    logic [7:0]        w_rx_head;                   // Head of RX FIFO (for APB RDATA reads)
     // FIFO push/pop control signals                //-----------------------------------
     logic              w_tx_apb_push;               // Push to TX FIFO from APB write
     logic              w_tx_core_pop;               // Pop from TX FIFO for I2C master
@@ -162,6 +166,7 @@ module apb_i2c
     assign w_rx_empty = (r_rx_count == '0);
 
     assign w_tx_head = r_tx_buf[r_tx_rptr];
+    assign w_rx_head = r_rx_buf[r_rx_rptr];
 
     assign w_tx_apb_push = w_apb_write_en && (i_paddr == ADDR_WDATA) && i_pstrb[0] && !w_tx_full;
     assign w_tx_core_pop = w_tx_pop && !w_tx_empty;
@@ -181,20 +186,11 @@ module apb_i2c
     assign w_unused_pprot = ^i_pprot;
     assign w_unused_pstrb = ^i_pstrb[(D/8)-1:1]; // only pstrb[0] gates the WDATA push
 
-    // Explicit sensitivity list instead of always_comb/@(*): XST 14.7 tries
-    // to auto-expand a wildcard sensitivity list and errors on "unexpected
-    // r_rx_buf event" because r_rx_buf is a memory array (Verilog-2001 only
-    // allows scalars/vectors in a sensitivity list, not memories) read below
-    // via a variable index. Listing every actual scalar/vector dependency
-    // by hand - and leaving r_rx_buf out, same as any Verilog-2001 design
-    // reading a memory combinationally - avoids the auto-expansion entirely.
-    always @(w_selected or w_access_phase or w_addr_valid or w_addr_oor or
-             i_pwrite or i_paddr or r_dev_addr or r_tx_last or w_rx_empty or
-             r_rx_rptr or r_start_request or r_recover_request or w_busy or
-             w_i2c_addr_ack or w_i2c_data_ack or w_i2c_bus_err or w_tx_full or
-             w_tx_empty or w_rx_full or w_i2c_arb_lost or r_tx_count or
-             r_rx_count or r_irq_pending or r_irq_enable or r_tx_len or
-             r_rx_len or r_addr10) begin : APB_READ_MUX
+    // The RX FIFO head is read into w_rx_head (as w_tx_head is for TX), so the read
+    // mux holds no memory array and @(*) expands to plain signals. XST 14.7 rejects
+    // a wildcard list over a memory read ("unexpected r_rx_buf event"), which is
+    // why this block used to list its inputs by hand.
+    always @(*) begin : APB_READ_MUX
         o_pready  = 1'b1;
         o_prdata  = '0;
         o_pslverr = 1'b0;
@@ -215,7 +211,7 @@ module apb_i2c
 
                     ADDR_RDATA: begin
                         if (!w_rx_empty)
-                            o_prdata[7:0] = r_rx_buf[r_rx_rptr];
+                            o_prdata[7:0] = w_rx_head;
                     end
 
                     ADDR_CTRL: begin

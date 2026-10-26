@@ -188,8 +188,8 @@ Development markers: ✅ implementation tracked as complete; 🚧 in progress;
       - ✅ `cotangent`
       - ✅ `angle_reduction`
       - ✅ `undefined_detector`
-      - ✅ [cos_wave](units/math/fixed_point/cos_wave/README.md)
-      - ✅ [sin_wave](units/math/fixed_point/trigoometric/sin_wave/README.md)
+      - ✅ [cos_wave](units/math/fixed_point/trigonometric/cos_wave/README.md)
+      - ✅ [sin_wave](units/math/fixed_point/trigonometric/sin_wave/README.md)
   - ✅ [floating_point](units/math/floating_point/README.md)
     - ✅ [add_subtract](units/math/floating_point/add_subtract/README.md)
     - ✅ [compare](units/math/floating_point/compare/README.md)

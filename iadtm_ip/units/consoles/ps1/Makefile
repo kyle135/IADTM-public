@@ -9,11 +9,10 @@ PS1_DIRECTORY      := $(abspath $(MAKEFILE_DIRECTORY))
 IADTM_IP_DIRECTORY := $(abspath $(MAKEFILE_DIRECTORY)/../../..)
 
 include $(IADTM_IP_DIRECTORY)/inc/tools.mk
-include $(IADTM_IP_DIRECTORY)/units/cpu/aor3000/inc/aor3000_filelist.mk
+include $(PS1_DIRECTORY)/inc/ps1_filelist.mk
 
 VERILOG_INCLUDE   := $(call uniq,$(ALL_VERILOG_INCLUDE))
 VERILOG_HDL_FILES := $(call uniq,$(ALL_VERILOG_HDL_FILES))
-PS1_HDL_FILES     := $(sort $(wildcard $(PS1_DIRECTORY)/hdl/*.sv))
 FPGA_SYNTH_TOP       := ps1
 # The 2 MB main RAM needs 512 RAMB36, and Vivado checks block RAM capacity
 # during synthesis: the xc7a35t has 50, the xcku035 has 540.

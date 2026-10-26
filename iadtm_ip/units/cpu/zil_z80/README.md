@@ -643,9 +643,9 @@ The Z80 verification flow is split between directed HVL regression (`hvl/z80_tb.
 under Verilator) and a bare-metal C software-image regression that builds program
 images and runs them through the same testbench. There is no UVM environment.
 
-[`../NO_HVL.md`](../NO_HVL.md) is **stale** for `z80`: that note explicitly records that `z80` now
-has an HVL smoke testbench at `hvl/z80_tb.sv`, and that the live source of HVL-coverage truth
-is the unit-contract checker (`../../../tools/check_unit_contract.sh`), not `NO_HVL.md`.
+There is no `NO_HVL.md` for `z80` (the stale note was removed in `318a46ae`): the unit has an
+HVL smoke testbench at `hvl/z80_tb.sv`, and the unit-contract checker
+(`../../../tools/check_unit_contract.sh`) is the record of HVL coverage.
 
 ### 8.1 Files / Components
 
@@ -806,15 +806,15 @@ synthesis run.
 
 | Metric | Value | Source |
 |--------|-------|--------|
-| `Platform` | `sky130hd` | [`config.json`](runs/z80_native/06-yosys-synthesis/config.json) |
-| `Liberty corner` | `sky130_fd_sc_hd__tt_025C_1v80.lib` (`tt_025C_1v80`) | [`config.json`](runs/z80_native/06-yosys-synthesis/config.json) |
-| `Total cells` | 4550 | [`metrics.csv`](runs/z80_native/final/metrics.csv), [`stat.rpt`](runs/z80_native/06-yosys-synthesis/reports/stat.rpt) |
-| `Chip / cell area (µm²)` | `45427.3184` (mapped synthesis area) | [`metrics.csv`](runs/z80_native/final/metrics.csv), [`stat.rpt`](runs/z80_native/06-yosys-synthesis/reports/stat.rpt) |
-| `Sequential area (µm² / %)` | `6332.3232` (`13.94%`) | [`stat.rpt`](runs/z80_native/06-yosys-synthesis/reports/stat.rpt) |
-| `sky130_fd_sc_hd__dfrtp_*` (async-reset posedge DFF) | 223 (`dfrtp_2`) | [`stat.rpt`](runs/z80_native/06-yosys-synthesis/reports/stat.rpt) |
-| `sky130_fd_sc_hd__dfxtp_*` (plain posedge DFF) | 0 | [`stat.rpt`](runs/z80_native/06-yosys-synthesis/reports/stat.rpt) |
-| `sky130_fd_sc_hd__dfstp_*` (async-set posedge DFF) | 18 (`dfstp_2`) | [`stat.rpt`](runs/z80_native/06-yosys-synthesis/reports/stat.rpt) |
-| `Total FFs` | 241 (sum of the three cell counts above) | [`stat.rpt`](runs/z80_native/06-yosys-synthesis/reports/stat.rpt) |
+| `Platform` | `sky130hd` | `runs/z80_native/06-yosys-synthesis/config.json` |
+| `Liberty corner` | `sky130_fd_sc_hd__tt_025C_1v80.lib` (`tt_025C_1v80`) | `runs/z80_native/06-yosys-synthesis/config.json` |
+| `Total cells` | 4550 | `runs/z80_native/final/metrics.csv`, `runs/z80_native/06-yosys-synthesis/reports/stat.rpt` |
+| `Chip / cell area (µm²)` | `45427.3184` (mapped synthesis area) | `runs/z80_native/final/metrics.csv`, `runs/z80_native/06-yosys-synthesis/reports/stat.rpt` |
+| `Sequential area (µm² / %)` | `6332.3232` (`13.94%`) | `runs/z80_native/06-yosys-synthesis/reports/stat.rpt` |
+| `sky130_fd_sc_hd__dfrtp_*` (async-reset posedge DFF) | 223 (`dfrtp_2`) | `runs/z80_native/06-yosys-synthesis/reports/stat.rpt` |
+| `sky130_fd_sc_hd__dfxtp_*` (plain posedge DFF) | 0 | `runs/z80_native/06-yosys-synthesis/reports/stat.rpt` |
+| `sky130_fd_sc_hd__dfstp_*` (async-set posedge DFF) | 18 (`dfstp_2`) | `runs/z80_native/06-yosys-synthesis/reports/stat.rpt` |
+| `Total FFs` | 241 (sum of the three cell counts above) | `runs/z80_native/06-yosys-synthesis/reports/stat.rpt` |
 
 ### 9.3 Pre-layout Register-to-Register Timing
 
@@ -829,7 +829,7 @@ parasitics, clock uncertainty, or input/output delay constraints, and is not sig
 
 | Metric | Value | Source |
 |--------|-------|--------|
-| Configured clock period | 10.0 ns | [`resolved.json`](runs/z80_native/resolved.json) |
+| Configured clock period | 10.0 ns | `runs/z80_native/resolved.json` |
 | Worst setup slack @ 10 ns | +1.7941 ns (MET) | [`z80_sta.rpt`](doc/z80_sta.rpt) |
 | Worst hold slack | +0.4593 ns (MET) | [`z80_sta.rpt`](doc/z80_sta.rpt) |
 | Minimum clock period (ideal-clock estimate) | 8.21 ns | [`z80_sta.rpt`](doc/z80_sta.rpt) |

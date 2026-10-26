@@ -23,7 +23,7 @@ The Quartus hardware target is the RZRD Altera Cyclone IV board
 `trozodejamon/ep4ce6CoreBoard` repository is the third-party pinout source, not
 the board's product name.
 The P2 mapping is Rev A and remains unverified against this specific unit; see
-[`P2_VGA_SD_Module_Pinout.md`](../../../altera/rzrd_altera_cyclone_iv/doc/P2_VGA_SD_Module_Pinout.md) before
+[`P2_VGA_SD_Module_Pinout.md`](../../../../iadtm_fpga/altera/cyclone_iv/rzrd_ep4ce6/doc/P2_VGA_SD_Module_Pinout.md) before
 first power-up.
 
 The Basys 2 wrapper is built from the parent directory with
@@ -31,7 +31,7 @@ The Basys 2 wrapper is built from the parent directory with
 Verilator flows.
 
 The board's expansion-header pinout (previously kept here) now lives in
-[`cyclone_iv_ep4ce6_io_board/header_pinout.md`](../../../altera/boards/cyclone_iv_ep4ce6_io_board/header_pinout.md),
+[`sfydosh_ep4ce6/io_board/header_pinout.md`](../../../../iadtm_fpga/altera/cyclone_iv/sfydosh_ep4ce6/io_board/header_pinout.md),
 which also has a KiCad daughterboard design (VGA + SD card) built from it.
 
 ## Basys 2 Implementation Results
