@@ -25,7 +25,8 @@ C_INCLUDE         := $(call uniq, $(ALL_C_INCLUDE))
 C_FILES           := $(call uniq, $(ALL_C_FILES))
 VERILOG_INCLUDE   := $(call uniq, $(ALL_VERILOG_INCLUDE))
 VERILOG_HDL_FILES := $(call uniq, $(ALL_VERILOG_HDL_FILES))
-VERILOG_HVL_FILES := $(call uniq, $(ALL_VERILOG_HVL_FILES))
+# The bench lives here rather than in the filelist, which mips32_1x2 also includes.
+VERILOG_HVL_FILES := $(call uniq, $(ALL_VERILOG_HVL_FILES) $(abspath hvl/ahb_direct_mapped_cache_tb.sv))
 
 #------------------------------------------------------------------------------
 # Recipes
@@ -40,9 +41,11 @@ clean:
 	-rm -f *.wdb
 	-rm -rf xsim.dir
 	-rm -f *.so
+	-rm -rf obj_dir_*
 
+verilator_all: .verilator.simulate.timestamp
 xilinx_all: .xilinx.simulate.timestamp
 questa_all: .questa.simulate.timestamp
 
 
-.PHONY: clean xilinx_all synthesize_design
+.PHONY: clean verilator_all xilinx_all synthesize_design

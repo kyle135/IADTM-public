@@ -69,19 +69,15 @@ These cases are enough to validate the main state transitions in the wrapper and
 
 ## Verification
 
-Run the smoke testbench with Icarus Verilog:
+Run the smoke testbench with Verilator:
 
 ```bash
 cd iadtm_ip/units/ahb/ahb_direct_mapped_cache
-iverilog -g2012 -o /tmp/ahb_direct_mapped_cache_tb.vvp \
-  hvl/ahb_direct_mapped_cache_tb.sv \
-  hdl/ahb_direct_mapped_cache.sv \
-  ../../cache/direct_mapped_cache_controller/packages/direct_mapped_cache_controller_pkg.sv \
-  ../../cache/direct_mapped_cache_controller/hdl/direct_mapped_cache_controller.sv
-vvp /tmp/ahb_direct_mapped_cache_tb.vvp
+make verilator_all
 ```
 
-Expected result: the testbench should print `SIMULATION PASS` and exit successfully.
+Expected result: the testbench prints `SIMULATION PASS` (Verilator 5.052, 2026-10-26); any failed
+check prints `SIMULATION FAIL` with the reason.
 
 ## Current limitations
 
