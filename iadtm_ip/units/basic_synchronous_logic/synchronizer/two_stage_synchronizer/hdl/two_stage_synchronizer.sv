@@ -23,6 +23,9 @@ module two_stage_synchronizer
     (* altera_attribute = "-name SYNCHRONIZER_IDENTIFICATION FORCED_IF_ASYNCHRONOUS; -name PRESERVE_REGISTER ON; -name DONT_MERGE_REGISTER ON" *)
     reg [N-1:0] din_r1;   // Stage 1 capture (async domain boundary)
 
+    // ASYNC_REG on both stages: Vivado then keeps them together and does not replicate
+    // or retime stage 2, which would leave a chain it no longer sees as a synchronizer.
+    (* async_reg = "true" *)
     (* altera_attribute = "-name PRESERVE_REGISTER ON; -name DONT_MERGE_REGISTER ON" *)
     reg [N-1:0] din_r2;   // Stage 2 (feeds downstream logic)
 

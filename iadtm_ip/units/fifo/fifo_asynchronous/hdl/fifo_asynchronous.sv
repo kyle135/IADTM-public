@@ -6,7 +6,10 @@
 //   pass pointers between the write and read clock domains.
 //
 //   Architecture:
-//     counter -> gray_code_encode -> two_stage_synchronizer -> gray_code_decode
+//     counter -> gray_code_encode -> register -> two_stage_synchronizer -> gray_code_decode
+//   The Gray pointer is registered in its own domain before it crosses, so the
+//   synchronizer never sees the encoder's glitches; the other domain sees a pointer
+//   move one source clock later, so full and empty clear one clock later.
 //
 //   Full  is computed in the write-clock domain using the synchronized read pointer.
 //   Empty is computed in the read-clock  domain using the synchronized write pointer.
@@ -50,13 +53,15 @@ module fifo_asynchronous
     //-----------------------------------------------------------------------------------
     // Write-domain signals
     wire [P-1:0] dwptr;                 // Write pointer, binary (wclk domain)
-    wire [P-1:0] gwptr;                 // Write pointer, Gray   (wclk domain)
+    wire [P-1:0] gwptr;                 // Write pointer, Gray   (wclk domain, combinational)
+    reg  [P-1:0] r_gwptr;               // Write pointer, Gray   (wclk domain, registered: crosses to rclk)
     wire [P-1:0] rclk_gwptr;            // Write pointer, Gray   (synchronized to rclk)
     wire [P-1:0] rclk_dwptr;            // Write pointer, binary (decoded in rclk domain)
 
     // Read-domain signals
     wire [P-1:0] drptr;                 // Read pointer, binary  (rclk domain)
-    wire [P-1:0] grptr;                 // Read pointer, Gray    (rclk domain)
+    wire [P-1:0] grptr;                 // Read pointer, Gray    (rclk domain, combinational)
+    reg  [P-1:0] r_grptr;               // Read pointer, Gray    (rclk domain, registered: crosses to wclk)
     wire [P-1:0] wclk_grptr;            // Read pointer, Gray    (synchronized to wclk)
     wire [P-1:0] wclk_drptr;            // Read pointer, binary  (decoded in wclk domain)
 
@@ -95,10 +100,18 @@ module fifo_asynchronous
     (   .i_dptr         ( dwptr          ),
         .o_gptr         ( gwptr          ));
 
+    // The Gray pointer crosses from a register, not from the encoder: while the binary
+    // pointer steps over several bits the XOR outputs can glitch, and the synchronizer
+    // could capture a value that is neither the old pointer nor the new one.
+    always_ff @(posedge i_wclk or negedge i_wrst_n) begin : GWPTR_REG
+        if (!i_wrst_n) r_gwptr <= '0;
+        else           r_gwptr <= gwptr;
+    end : GWPTR_REG
+
     two_stage_synchronizer
     #(  .N              ( P              ))
     u_sync_gwptr_to_rclk
-    (   .i_sdat         ( gwptr          ),
+    (   .i_sdat         ( r_gwptr        ),
         .i_dclk         ( i_rclk         ),
         .i_drst_n       ( i_rrst_n       ),
         .o_ddat         ( rclk_gwptr     ));
@@ -126,10 +139,16 @@ module fifo_asynchronous
     (   .i_dptr         ( drptr          ),
         .o_gptr         ( grptr          ));
 
+    // Registered for the same reason as r_gwptr
+    always_ff @(posedge i_rclk or negedge i_rrst_n) begin : GRPTR_REG
+        if (!i_rrst_n) r_grptr <= '0;
+        else           r_grptr <= grptr;
+    end : GRPTR_REG
+
     two_stage_synchronizer
     #(  .N              ( P              ))
     u_sync_grptr_to_wclk
-    (   .i_sdat         ( grptr          ),
+    (   .i_sdat         ( r_grptr        ),
         .i_dclk         ( i_wclk         ),
         .i_drst_n       ( i_wrst_n       ),
         .o_ddat         ( wclk_grptr     ));

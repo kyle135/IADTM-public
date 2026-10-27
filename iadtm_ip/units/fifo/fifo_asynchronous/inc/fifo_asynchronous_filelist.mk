@@ -29,5 +29,5 @@ export ALL_VERILOG_HDL_FILES   += \
 export ALL_VERILOG_HVL_FILES   += \
 	$(FIFO_ASYNCHRONOUS_HVL_DIRECTORY)/fifo_asynchronous_hvl_pkg.sv \
 	$(FIFO_ASYNCHRONOUS_HVL_DIRECTORY)/interface/src/fifo_asynchronous_interface.sv \
-	$(FIFO_ASYNCHRONOUS_HVL_DIRECTORY)/fifo_asynchronous_tb_basic.sv \
-	$(FIFO_ASYNCHRONOUS_HVL_DIRECTORY)/fifo_asynchronous_tb.sv
+	$(FIFO_ASYNCHRONOUS_HVL_DIRECTORY)/fifo_asynchronous_tb.sv \
+	$(FIFO_ASYNCHRONOUS_HVL_DIRECTORY)/fifo_asynchronous_uvm_tb.sv

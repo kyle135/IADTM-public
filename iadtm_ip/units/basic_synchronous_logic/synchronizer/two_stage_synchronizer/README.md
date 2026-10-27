@@ -8,7 +8,11 @@
 ## Overview
 
 Parameterizable two-stage destination-domain synchronizer with an active-low asynchronous
-reset. Vendor attributes identify and preserve the CDC stages for Intel and Xilinx tools.
+reset. Vendor attributes identify and preserve the CDC stages for Intel and Xilinx tools:
+both stages carry `ASYNC_REG` (since 2026-10-27; before, only stage 1 did, and Vivado's
+`phys_opt_design` could replicate a stage-2 flop, which `report_cdc` then flags as unknown
+CDC circuitry), and for Quartus stage 1 is a forced synchronizer
+(`SYNCHRONIZER_IDENTIFICATION FORCED_IF_ASYNCHRONOUS`) and both stages are preserved.
 
 ## Interface
 
@@ -31,6 +35,11 @@ source list.
 For `N > 1`, independent bit synchronization does not guarantee a coherent bus value when
 multiple bits change together. Use Gray encoding for counters or a handshake/FIFO for
 coherent multi-bit transfers.
+
+Drive `i_sdat` from a register in the source domain. Combinational logic in front of
+stage 1, such as a Gray encoder fed by a binary counter, can glitch while its inputs
+change, and stage 1 can capture the glitch; Vivado reports this as CDC-10
+(`fifo_asynchronous` had it until 2026-10-27).
 
 ## Known Issues / TODO
 

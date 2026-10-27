@@ -36,7 +36,7 @@ so the FIFO doesn't flop-explode the entire array.
    - 6.5 [Reset](#65-reset)
 7. [Verification](#7-verification)
    - 7.1 [Files](#71-files)
-   - 7.2 [Test Phases](#72-test-phases)
+   - 7.2 [UVM Test Phases](#72-uvm-test-phases)
    - 7.3 [How to Run](#73-how-to-run)
 9. [Synthesis Results (Yosys)](#9-synthesis-results-yosys)
    - 9.1 [Flow](#91-flow)
@@ -61,6 +61,9 @@ read domain). Internally the unit owns:
   `drptr`),
 - one `gray_code_encode` per direction (turns the binary pointer into
   a gray-coded pointer that's safe to synchronise),
+- one register per direction (`r_gwptr` / `r_grptr`) that holds the Gray
+  pointer in its own clock domain; this register, not the encoder, feeds
+  the synchroniser,
 - two `two_stage_synchronizer` blocks (write→read of `gwptr`,
   read→write of `grptr`),
 - two `gray_code_decode` blocks that turn each synchronised gray
@@ -89,11 +92,11 @@ graph LR
     end
 
     subgraph "CDC: Write → Read"
-        GCE_W -->|gwptr| SYNC_WR["two_stage_synchronizer<br/>(rclk_gwptr)"] --> GCD_RW
+        GCE_W --> REG_W["register<br/>(r_gwptr)"] -->|r_gwptr| SYNC_WR["two_stage_synchronizer<br/>(rclk_gwptr)"] --> GCD_RW
     end
 
     subgraph "CDC: Read → Write"
-        GCE_R -->|grptr| SYNC_RW["two_stage_synchronizer<br/>(wclk_grptr)"] --> GCD_WR
+        GCE_R --> REG_R["register<br/>(r_grptr)"] -->|r_grptr| SYNC_RW["two_stage_synchronizer<br/>(wclk_grptr)"] --> GCD_WR
     end
 
     style MEM fill:#f9f,stroke:#333
@@ -197,10 +200,18 @@ accounts for this pipeline delay.
 ### 6.3 Pointer Synchronisation (Gray Code + CDC)
 
 Each side maintains a `P`-bit binary counter (`dwptr` / `drptr`). The
-counter feeds a `gray_code_encode` block whose output (`gwptr` /
-`grptr`) is what crosses the clock boundary. Gray code guarantees only
-one bit changes per counter increment, preventing
-metastability-induced corruption in the synchroniser flops.
+counter feeds a `gray_code_encode` block, and its output is registered
+in the same clock domain (`r_gwptr` / `r_grptr`); that register is what
+crosses the clock boundary. Gray code guarantees only one bit changes
+per counter increment, so the synchroniser captures either the old or
+the new pointer. The register matters: the encoder is combinational, and
+while the binary counter steps over several bits (`0111` → `1000`) its
+XOR outputs can glitch, so a synchroniser fed straight from the encoder
+could capture a value that is neither pointer. Vivado reports that
+structure as CDC-10 (combinational logic before a synchroniser); before
+2026-10-27 the FIFO had it. The register delays each pointer by one
+source clock, so the other domain sees a write or read, and full or
+empty clears, one clock later than without it.
 
 The bundled `two_stage_synchronizer` instances include an active-low
 asynchronous reset so the synchroniser flip-flops initialise to a
@@ -218,7 +229,7 @@ sequenceDiagram
     participant FLAG as Full/Empty Logic
 
     WC->>GE: Binary pointer (dwptr)
-    GE->>SYNC: Gray pointer (gwptr)
+    GE->>SYNC: Gray pointer, registered in the source domain (r_gwptr)
     Note over SYNC: 2 flip-flop stages<br/>on destination clock
     SYNC->>GD: Synchronised gray ptr
     GD->>FLAG: Decoded binary ptr
@@ -257,13 +268,29 @@ deasserted and at least 2 cycles of each clock have elapsed.
 
 ### 7.1 Files
 
-| File | Status | Description |
-|------|--------|-------------|
-| `hvl/asynchronous_fifo_tb.sv` | **Complete** | UVM testbench top — instantiates DUT + interface, starts the UVM test |
-| `hvl/asynchronous_fifohdl_pkg.sv` | **Complete** | UVM package — pulls in agents, sequencer, driver, monitor, scoreboard, test |
-| `hvl/Interface/src/asynchronous_fifo_interface.sv` | **Complete** | SystemVerilog interface bundling the DUT pins |
-| `hvl/asynchronous_fifo_tb_basic.sv` | Backup | Original non-UVM directed TB (kept for quick smoke checks) |
-| `hvl/fifo_asynchronous_tb.sv` | **Complete** | Directed self-checking smoke TB (compiles under iverilog) |
+| File | Description |
+|------|-------------|
+| `hvl/fifo_asynchronous_tb.sv` | Self-checking bench, the `verilator_all` top (module `fifo_asynchronous_tb`) |
+| `hvl/fifo_asynchronous_uvm_tb.sv` | UVM testbench top (module `fifo_asynchronous_uvm_tb`): instantiates the DUT and interface and starts the UVM test |
+| `hvl/fifo_asynchronous_hvl_pkg.sv` | UVM package: agents, sequencer, driver, monitor, scoreboard, test |
+| `hvl/interface/src/fifo_asynchronous_interface.sv` | SystemVerilog interface bundling the DUT pins |
+
+**Self-checking bench.** Six environments run side by side, each with its own depth,
+width and pair of unrelated clocks: N = 16 with equal clocks 3 ns apart; N = 4 with a
+writer 5.7 times faster than the reader; N = 8 with the reverse; N = 32 with 10.00 ns
+and 10.13 ns clocks, so the edges drift through each other; the default N = 1024,
+D = 32; and N = 2. A writer and a reader drive on falling edges and sample 1 ns later,
+so no process reads a signal on the edge that changes it. Every write carries a unique
+value and every read is checked, in order, against a scoreboard queue. On every clock
+the flags are checked in the direction the design must guarantee, against the true
+occupancy: `o_full` low only below N entries, `o_empty` low only with an entry to read,
+`o_almost_full` low only below `WL`, `o_almost_empty` low only above `RL`; once both
+domains are quiet, every flag must equal its exact value. Phases: reset; fill with no
+reads, the writer still asking after `o_full` rises (exactly N writes accepted); drain;
+random traffic at four rate mixes; a reset of both domains while the FIFO holds data;
+final drain. 192 checks, about 26,000 reads checked. It was run against 6 single-change
+RTL mutants (the full compare, the full and almost-full thresholds, almost-empty, and
+the write and read gating), and catches each one.
 
 The UVM TB uses a dual-agent architecture: a `WriteAgent` drives /
 monitors `i_wclk`-domain transactions and a `ReadAgent` does the same
@@ -313,7 +340,7 @@ graph TD
     style DUT fill:#ffd,stroke:#333
 ```
 
-### 7.2 Test Phases
+### 7.2 UVM Test Phases
 
 | Phase       | Description |
 |-------------|-------------|
@@ -328,9 +355,10 @@ occupancy levels, and full / empty conditions.
 
 ```bash
 cd iadtm_ip/units/fifo/fifo_asynchronous
-make verilator_all     # fails: TOP_NAME names fifo_asynchronous_uvm_tb, which does not exist
-make xilinx_all        # xvlog + xelab + xsim (UVM)
-make questa_all        # vlib + vlog + vsim (UVM)
+make verilator_all                          # self-checking bench (fifo_asynchronous_tb)
+make verilator_all TOPS=fifo_asynchronous_uvm  # UVM environment (not run since the 2026-10-27 changes)
+make xilinx_all        # xvlog + xelab + xsim
+make questa_all        # vlib + vlog + vsim
 ```
 
 ---
@@ -390,15 +418,62 @@ clock domains: the write-pointer counter and its gray-encoded shadow
 bits each in `i_rclk`), plus the two-stage synchroniser flops
 (2 × 11-bit per direction × 2 directions ≈ 44 of the 66). XOR / mux
 fabric in the gray encode/decode and full/empty comparators
-contributes the rest of the 215-cell footprint.
+contributes the rest of the 215-cell footprint. These numbers predate the
+registered Gray pointers (2026-10-27), which add 22 flops (2 × 11 bits).
+
+### 9.3 Vendor Place and Route
+
+Run with `make xilinx_impl` (Vivado) and `make altera_impl` (Quartus): the
+shared `iadtm_ip/inc/tools.mk` targets synthesize, place and route the unit
+with the constraints in `syn/fifo_asynchronous.xdc` and
+`syn/fifo_asynchronous.sdc`, and write the timing, clock-domain-crossing and
+utilization reports with a one-file summary to `.xilinx_impl/` and
+`.altera_impl/`. Default parameters (`D = 32`, `N = 1024`); I/O are placed by
+the tools and not timed, so the results cover the register-to-register paths.
+
+The constraints define the two clocks as unrelated, bound each pointer
+crossing to one period of the faster clock (with no hold relationship), and
+limit the skew across each Gray pointer bus to the same period, so the
+destination cannot see bits from two pointer values that differ in more than
+one bit.
+
+| | Vivado 2024.2 | Quartus Prime 18.0 Standard |
+|-|---------------|-----------------------------|
+| Device | Artix-7 `xc7a35tcpg236-1` | Cyclone IV GX `EP4CGX75CF23I7` |
+| Constraint: write / read clock | 225 MHz / 200 MHz | 150 MHz / 125 MHz |
+| Result | All constraints met | All constraints met, every corner |
+| Write clock (`i_wclk`) | WNS +0.248 ns (about 238 MHz) | Fmax 182.7 MHz (slow, 100 °C) |
+| Read clock (`i_rclk`) | WNS +0.559 ns (about 225 MHz) | Fmax 203.8 MHz (slow, 100 °C) |
+| Pointer crossings, write → read / read → write | slack +3.128 / +3.212 ns | slack +5.084 / +5.014 ns (slow, 100 °C) |
+| Pointer bus skew (limit) | 0.925 / 0.926 ns (4.444 ns) | 0.931 / 1.001 ns (6.667 ns) |
+| Clock-domain crossings | `report_cdc`: only CDC-6, *multi-bit synchronized with ASYNC_REG*, once per pointer bus (expected for a Gray bus) | `report_metastability`: 22 synchronizer chains, all 2 registers, design MTBF above 1 billion years |
+| Resources | 88 LUTs, 121 registers, 1 RAMB36 | 126 LEs, 88 registers, 32,768 memory bits (M9K) |
+
+The write clock's worst path runs from the synchronized read pointer
+(`u_sync_grptr_to_wclk` stage 2) through the Gray decode and the full-flag
+compare to the block RAM's write enable: about 3.9 ns on the Artix-7, two
+thirds of it routing. At 250 MHz the write clock fails by 0.35 ns.
+
+Before the 2026-10-27 changes Vivado reported CDC-10 (*combinational logic
+detected before a synchronizer*, Critical) on every pointer bit, because the
+Gray encoder fed the synchronizers directly; with the pointers registered and
+ASYNC_REG on only the first synchronizer stage, `phys_opt_design` replicated a
+second-stage flop and reported CDC-1 (*unknown CDC circuitry*, Critical).
+Both are gone.
 
 ---
 
 ## 10. Known Issues / TODO
 
-- **No vendor place-and-route timing yet.** The documented §9.2 numbers
-  are ORFS netlist-level results only; a device-specific implementation
-  report would still be useful.
+- The write clock's critical path is the full flag into the block RAM write
+  enable (§9.3); a registered, decoded copy of the synchronized read pointer
+  would shorten it at the cost of one more clock of full-flag latency.
+- The board projects (`a-e4gx75`, `qmtech_ep4cgx150`) compile this unit's own
+  `hdl/counter.sv` and `hdl/two_stage_synchronizer.sv`, while the `iadtm_ip`
+  flows use the shared `counter` and `two_stage_synchronizer` units; the two
+  synchronizer copies carry the same attributes and should be kept in step.
+- The UVM environment (`fifo_asynchronous_uvm_tb`) has not been run since the
+  2026-10-27 changes.
 
 Writes and reads are already gated internally with `~o_full` and `~o_empty`,
 respectively. Both pointer synchronizers use their destination-domain reset,
@@ -417,3 +492,4 @@ so synchronized pointers return deterministically to zero.
 | 2026-05-18 | Kyle Gilsdorf  | Set `ORFS_PRESERVE_MEMORIES := 1` in the unit's Makefile so the wrapped TDPRAM stays as a single `$mem_v2` cell in §9.2 instead of expanding to ~33,000 discrete flops. Confirmed `make librelane_synth` now reports **215 cells, 66 FFs, 1 `$mem_v2` (32,768 bits)**. | • §9.2 reported a flop-exploded synth result instead of the actual BRAM footprint |
 | 2026-05-18 | Kyle Gilsdorf  | README restructured to README_STANDARD §1–§11 form with this Revision History. Added §6.3 (Pointer Synchronisation), §6.4 (Full/Empty), §9.2 placeholder, and explicit §10 follow-ups (generic synth flow, internal full/empty gates, synchroniser reset gap). Trimmed the duplicated Design Note about counter direction (the counter now increments after the 2026-05-18 fix above). | • README didn't conform to README_STANDARD §1–§11<br>• Missing Revision History<br>• Stale `SYNC_READ` line in §3<br>• Outdated "counter decrements" note |
 | 2026-10-09 | Kyle Gilsdorf  | **Pass the address width to the storage memory.** `fifo_asynchronous` instantiated `true_dual_port_memory` without `.A(A)`, so the memory kept its default 10-bit address while the pointers were `$clog2(N)` bits wide. For `N > 1024` the upper pointer bits were dropped and words more than 1024 entries apart aliased. Found while adding a deep-FIFO test to `axis_to_axim_dma`; `N <= 1024` is unaffected. | • FIFO depths above 1024 corrupted data once more than 1024 words were buffered |
+| 2026-10-27 | Kyle Gilsdorf  | **Vendor place and route (HW-014); registered Gray pointers.** Vivado's `report_cdc` flagged CDC-10 (combinational logic before a synchronizer, Critical) on every pointer bit: the Gray encoder, which can glitch while the binary pointer steps over several bits, fed the synchronizers directly. Each Gray pointer is now registered in its own domain (`r_gwptr`, `r_grptr`) before it crosses, so full and empty clear one source clock later. Both synchronizer stages carry ASYNC_REG (here and in the shared `two_stage_synchronizer`), so placement does not replicate stage 2. New XDC and SDC constraints, and `make xilinx_impl` / `make altera_impl`: both tools meet timing (§9.3). A new self-checking bench (`hvl/fifo_asynchronous_tb.sv`, six configurations, 192 checks) replaces `hvl/fifo_asynchronous_tb_basic.sv`, which defined the same module as the UVM top; that top is renamed `fifo_asynchronous_uvm_tb`, the name the Makefile already used, so `make verilator_all` runs again. | HW-014 |

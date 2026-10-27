@@ -1,0 +1,131 @@
+#----------------------------------------------------------------------------------------
+# Synthesize, place and route one iadtm_ip top with Vivado (non-project) and report its
+# timing.
+#
+# vivado -mode batch -source run_xilinx_impl.tcl -tclargs \
+#     <top> <part> <sources.f> <includes.f> <constraints.xdc> [define ...]
+#
+# The constraints file defines the clocks and any clock-domain-crossing constraints.
+# I/O buffers are inserted and the I/O are placed by the tool; I/O timing is not
+# constrained, so the reports cover the register-to-register paths. Reports are
+# written to the current directory:
+#   <top>_timing_summary.rpt   report_timing_summary (setup, hold, pulse width)
+#   <top>_clock_interaction.rpt, <top>_cdc.rpt (report_cdc -details), <top>_bus_skew.rpt
+#   <top>_utilization.rpt, <top>_methodology.rpt
+#   <top>_impl_summary.txt     worst setup and hold slack per clock pair, and Fmax
+#                              per clock from its worst intra-clock setup path
+#----------------------------------------------------------------------------------------
+proc read_path_list {path} {
+    set handle [open $path r]
+    set paths {}
+    foreach line [split [read $handle] "\n"] {
+        set line [string trim $line]
+        if {$line ne ""} {
+            lappend paths $line
+        }
+    }
+    close $handle
+    return $paths
+}
+
+if {[llength $argv] < 5} {
+    error "usage: run_xilinx_impl.tcl <top> <part> <sources.f> <includes.f> <constraints.xdc> \[define ...\]"
+}
+lassign $argv top part source_list include_list xdc
+set defines [lrange $argv 5 end]
+
+set sources [read_path_list $source_list]
+if {![llength $sources]} {
+    error "HDL source list is empty: $source_list"
+}
+foreach source $sources {
+    if {![file isfile $source]} {
+        error "missing HDL source: $source"
+    }
+    if {[string tolower [file extension $source]] in {.vh .svh}} {
+        continue
+    }
+    read_verilog -sv $source
+}
+if {![file isfile $xdc]} {
+    error "missing constraints file: $xdc"
+}
+read_xdc $xdc
+
+set includes {}
+foreach include [read_path_list $include_list] {
+    if {[file isdirectory $include]} {
+        lappend includes $include
+    }
+}
+
+set_msg_config -id {Synth 8-4445} -new_severity ERROR
+
+set command [list synth_design -top $top -part $part]
+if {[llength $includes]} {
+    lappend command -include_dirs $includes
+}
+foreach define $defines {
+    lappend command -verilog_define $define
+}
+{*}$command
+
+opt_design
+place_design
+phys_opt_design
+route_design
+
+report_timing_summary -max_paths 10 -report_unconstrained -file ${top}_timing_summary.rpt
+report_clock_interaction -file ${top}_clock_interaction.rpt
+report_cdc -details -file ${top}_cdc.rpt
+report_bus_skew -file ${top}_bus_skew.rpt
+report_utilization -file ${top}_utilization.rpt
+report_methodology -file ${top}_methodology.rpt
+
+#----------------------------------------------------------------------------------------
+# Summary: worst setup and hold slack per clock pair, Fmax from intra-clock setup paths
+#----------------------------------------------------------------------------------------
+# Slack of a path, or n/a: a -datapath_only crossing has no hold check
+proc path_slack {path} {
+    if {![llength $path]} {
+        return "     n/a"
+    }
+    set slack [get_property SLACK $path]
+    if {$slack eq ""} {
+        return "     n/a"
+    }
+    return [format "%8.3f" $slack]
+}
+
+set summary [open ${top}_impl_summary.txt w]
+puts $summary "top $top  part $part  constraints [file tail $xdc]"
+foreach from [get_clocks] {
+    foreach to [get_clocks] {
+        set setup [get_timing_paths -from $from -to $to -setup -max_paths 1 -nworst 1]
+        set hold  [get_timing_paths -from $from -to $to -hold  -max_paths 1 -nworst 1]
+        if {![llength $setup]} {
+            continue
+        }
+        set line [format "%-8s -> %-8s  setup WNS %s ns  hold WHS %s ns" \
+                      [get_property NAME $from] [get_property NAME $to] \
+                      [path_slack $setup] [path_slack $hold]]
+        if {$from eq $to} {
+            set period [get_property PERIOD $from]
+            set fmax   [expr {1000.0 / ($period - [get_property SLACK $setup])}]
+            append line [format "  period %.3f ns  Fmax %.1f MHz" $period $fmax]
+        }
+        puts $summary $line
+    }
+}
+puts $summary [format "design   setup WNS %s ns  hold WHS %s ns" \
+                   [path_slack [get_timing_paths -setup -max_paths 1 -nworst 1]] \
+                   [path_slack [get_timing_paths -hold  -max_paths 1 -nworst 1]]]
+close $summary
+
+set handle [open ${top}_impl_summary.txt]
+foreach line [split [read $handle] "\n"] {
+    if {$line ne ""} {
+        puts "\[xilinx_impl\] $line"
+    }
+}
+close $handle

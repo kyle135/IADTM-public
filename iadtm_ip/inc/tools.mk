@@ -306,6 +306,7 @@ C_FILES           ?= $(ALL_C_FILES)
 	iverilog_all questa_all xilinx_all vcs_all vcs_gui synthesize_design \
 		librelane_inputs librelane_prepare librelane_synth librelane clean_librelane \
 		xilinx_synth xilinx_ise_synth altera_synth fpga_synth clean_fpga_synth \
+		xilinx_impl altera_impl fpga_impl clean_fpga_impl \
 		verilator_uvm_smoke layout \
         rdl-regblock rdl-header rdl-html rdl-ipxact rdl-all rdl-clean
 
@@ -547,6 +548,82 @@ fpga_synth: xilinx_synth altera_synth
 
 clean_fpga_synth:
 	@rm -rf $(XILINX_SYNTH_DIR) $(XILINX_ISE_SYNTH_DIR) $(ALTERA_SYNTH_DIR)
+
+#----------------------------------------------------------------------------------------
+# FPGA place-and-route with timing (Xilinx Vivado, Altera Quartus)
+# For a unit that provides constraints: XILINX_IMPL_XDC and ALTERA_IMPL_SDC name the
+# files, which define the clocks and any clock-domain-crossing constraints.  The top,
+# HDL, defines, part and device follow the synthesis targets above.  I/O are placed by
+# the tools and not timed, so the reports cover register-to-register paths; each run
+# leaves <top>_impl_summary.txt (slack per clock pair, Fmax per clock) beside the
+# vendor reports in XILINX_IMPL_DIR / ALTERA_IMPL_DIR.
+#----------------------------------------------------------------------------------------
+XILINX_IMPL_XDC         ?=
+XILINX_IMPL_PART        ?= $(XILINX_SYNTH_PART)
+XILINX_IMPL_TOP         ?= $(XILINX_SYNTH_TOP)
+XILINX_IMPL_SCRIPT      ?= $(IADTM_IP_DIRECTORY)/tools/run_xilinx_impl.tcl
+XILINX_IMPL_DIR         ?= .xilinx_impl
+
+ALTERA_IMPL_SDC         ?=
+ALTERA_IMPL_FAMILY      ?= $(ALTERA_SYNTH_FAMILY)
+ALTERA_IMPL_DEVICE      ?= $(ALTERA_SYNTH_DEVICE)
+ALTERA_IMPL_TOP         ?= $(ALTERA_SYNTH_TOP)
+ALTERA_IMPL_SCRIPT      ?= $(IADTM_IP_DIRECTORY)/tools/run_altera_impl.tcl
+ALTERA_IMPL_STA_SCRIPT  ?= $(IADTM_IP_DIRECTORY)/tools/run_altera_sta.tcl
+ALTERA_IMPL_QUARTUS_STA ?= $(dir $(ALTERA_SYNTH_QUARTUS_SH))quartus_sta
+ALTERA_IMPL_DIR         ?= .altera_impl
+
+xilinx_impl:
+	$(call check_fpga_synth_inputs,xilinx_impl,$(XILINX_IMPL_TOP))
+	@test -n "$(strip $(XILINX_IMPL_XDC))" || { \
+		echo "[xilinx_impl] ERROR: no constraints. Set XILINX_IMPL_XDC." 1>&2; \
+		exit 1; \
+	}
+	@test -x "$(XILINX_SYNTH_VIVADO)" || { \
+		echo "[xilinx_impl] ERROR: Vivado not found. Set XILINX_SYNTH_VIVADO." 1>&2; \
+		exit 1; \
+	}
+	@if [ -n "$(strip $(FPGA_SYNTH_HDL_FILES))" ]; then \
+		mkdir -p $(XILINX_IMPL_DIR)/$(XILINX_IMPL_TOP); \
+		printf '%s\n' $(FPGA_SYNTH_HDL_FILES) > $(XILINX_IMPL_DIR)/$(XILINX_IMPL_TOP)/sources.f; \
+		printf '%s\n' $(FPGA_SYNTH_INCLUDE_DIRS) > $(XILINX_IMPL_DIR)/$(XILINX_IMPL_TOP)/includes.f; \
+		echo "[xilinx_impl] $(XILINX_IMPL_TOP) ($(XILINX_IMPL_PART), $(notdir $(XILINX_IMPL_XDC)))"; \
+		( $(FPGA_SYNTH_MEMORY_LIMIT) cd $(XILINX_IMPL_DIR)/$(XILINX_IMPL_TOP) && $(XILINX_SYNTH_VIVADO) \
+			-mode batch \
+			-nojournal \
+			-notrace \
+			-log $(XILINX_IMPL_TOP).log \
+			-source $(XILINX_IMPL_SCRIPT) \
+			-tclargs $(XILINX_IMPL_TOP) $(XILINX_IMPL_PART) sources.f includes.f \
+				$(abspath $(XILINX_IMPL_XDC)) $(XILINX_SYNTH_DEFINES) ); \
+	fi
+
+altera_impl:
+	$(call check_fpga_synth_inputs,altera_impl,$(ALTERA_IMPL_TOP))
+	@test -n "$(strip $(ALTERA_IMPL_SDC))" || { \
+		echo "[altera_impl] ERROR: no constraints. Set ALTERA_IMPL_SDC." 1>&2; \
+		exit 1; \
+	}
+	@test -x "$(ALTERA_SYNTH_QUARTUS_SH)" -a -x "$(ALTERA_IMPL_QUARTUS_STA)" || { \
+		echo "[altera_impl] ERROR: Quartus not found. Set ALTERA_HOME or ALTERA_SYNTH_QUARTUS_SH." 1>&2; \
+		exit 1; \
+	}
+	@if [ -n "$(strip $(FPGA_SYNTH_HDL_FILES))" ]; then \
+		mkdir -p $(ALTERA_IMPL_DIR)/$(ALTERA_IMPL_TOP); \
+		printf '%s\n' $(FPGA_SYNTH_HDL_FILES) > $(ALTERA_IMPL_DIR)/$(ALTERA_IMPL_TOP)/sources.f; \
+		printf '%s\n' $(FPGA_SYNTH_INCLUDE_DIRS) > $(ALTERA_IMPL_DIR)/$(ALTERA_IMPL_TOP)/includes.f; \
+		echo "[altera_impl] $(ALTERA_IMPL_TOP) ($(ALTERA_IMPL_DEVICE), $(notdir $(ALTERA_IMPL_SDC)))"; \
+		( $(FPGA_SYNTH_MEMORY_LIMIT) cd $(ALTERA_IMPL_DIR)/$(ALTERA_IMPL_TOP) && \
+			$(ALTERA_SYNTH_QUARTUS_SH) -t $(ALTERA_IMPL_SCRIPT) \
+				$(ALTERA_IMPL_TOP) "$(ALTERA_IMPL_FAMILY)" $(ALTERA_IMPL_DEVICE) sources.f includes.f \
+				$(abspath $(ALTERA_IMPL_SDC)) $(ALTERA_SYNTH_DEFINES) && \
+			$(ALTERA_IMPL_QUARTUS_STA) -t $(ALTERA_IMPL_STA_SCRIPT) $(ALTERA_IMPL_TOP) ); \
+	fi
+
+fpga_impl: xilinx_impl altera_impl
+
+clean_fpga_impl:
+	@rm -rf $(XILINX_IMPL_DIR) $(ALTERA_IMPL_DIR)
 
 
 #----------------------------------------------------------------------------------------

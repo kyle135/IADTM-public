@@ -35,6 +35,8 @@ module two_stage_synchronizer
     // Stage 2 (output flop) must also be preserved so Quartus keeps a
     // dedicated flop between the synchronizer capture stage and downstream
     // logic.  Without this, retiming can eliminate the pipeline register.
+    // Xilinx/Vivado: ASYNC_REG on stage 2 as well, so it is not replicated or retimed.
+    (* async_reg = "true" *)
     (* altera_attribute = "-name PRESERVE_REGISTER ON; -name DONT_MERGE_REGISTER ON" *)
     reg [N-1:0] o_ddat_r2;
 
