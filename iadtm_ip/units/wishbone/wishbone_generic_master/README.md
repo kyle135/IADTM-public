@@ -137,6 +137,14 @@ slowed by the intake.
 |------|--------------|
 | `hvl/wishbone_generic_master_tb.sv` | Self-checking bench (831 checks). `wgm_env` pairs one DUT configuration with a pipelined Wishbone B4 slave model (stall cycles, response latency, combinational ack, per-word `err_i` / `rty_i` faults, word memory, B4 protocol checks) and AXI-Lite drivers; the top level runs eight configurations in turn. |
 
+Run with `make verilator_all` (Verilator 5.052: 831 PASS, 0 FAIL). The drivers read the DUT
+through a clocking block (`cb`, `#1step` input skew), so every check sees the value from just
+before the clock edge. The burst drivers also write each AXI signal at most once per time step:
+a beat that ends on the clock where the next beat starts leaves VALID or READY high. Verilator
+5.052 keeps the first of two `<=` writes to one signal from a loop in the same time step, not the
+last ([verilator#8346](https://github.com/verilator/verilator/issues/8346)). Under the old
+"drop VALID, then raise it" drivers, every write and read after the first in T13 timed out.
+
 The slave model checks, on every clock, that `STB_O` is held while stalled, that `CYC_O`
 drops the clock after `err_i` / `rty_i`, and that request signals are never X.
 
@@ -221,3 +229,4 @@ Kyle D. Gilsdorf (Kyle.Gilsdorf@asu.edu)
 | v2.0    | 2026-05-14 | `25bc523` | KDG    | Full B4 pipelined master implementation with AXI4-Lite slave request interface; 4-state FSM; auto-retry on `rty_i`; `err_i` -> SLVERR. TB rewritten with WB slave model + 8 directed tests. README rewritten. |
 | v3.0    | 2026-10-09 | `add455a3` | KDG    | Request FIFO and multi-outstanding pipelined mode (`REQ_DEPTH`, `MAX_OUTSTANDING`); bounded retry policy (`MAX_RETRIES`); `cyc_o` now drops for a clock after `err_i` / `rty_i`. Bench rewritten around a pipelined slave model (546 checks over eight configurations). FEAT-021, FEAT-022. |
 | v3.1    | 2026-10-24 | (pending) | KDG    | Bench: AW and W can arrive apart (independent channel processes with start delays, random gaps or a fixed per-write lag) and an arrival-order monitor; new T14, P9, P10 and R8 (831 checks). Two write-pairing mutants that the earlier bench missed are caught. VER-013. |
+| v3.2    | 2026-10-26 | (pending) | KDG    | Bench moved from Icarus to Verilator 5.052 (`make verilator_all`): DUT outputs read through a clocking block, and the burst drivers write each AXI signal at most once per time step (verilator#8346). 831 PASS, 0 FAIL, the same as under Icarus. |

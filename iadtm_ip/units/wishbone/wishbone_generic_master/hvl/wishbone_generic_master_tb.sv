@@ -345,11 +345,26 @@ module wgm_env
         clear_faults();
     endtask
 
+    //-----------------------------------------------------------------------------------
+    // Clocking block: every wait below is on cb, and the DUT's outputs are read as
+    // sampled just before each rising edge (#1step). Reading them straight after
+    // @(posedge clk_i) raced the DUT's own update at that edge, and simulators
+    // resolve that race differently.
+    //-----------------------------------------------------------------------------------
+    clocking cb @(posedge clk_i);
+        default input #1step;
+        input s_axi_awready, s_axi_wready, s_axi_bvalid, s_axi_bresp,
+              s_axi_arready, s_axi_rvalid, s_axi_rdata, s_axi_rresp,
+              addr_o, dat_o, we_o, sel_o,
+              stb_o, cyc_o, lock_o, tga_o,
+              tgc_o;
+    endclocking
+
     task automatic reset_dut();
         rst_i = 1'b1;
-        repeat (4) @(posedge clk_i);
+        repeat (4) @(cb);
         rst_i = 1'b0;
-        repeat (2) @(posedge clk_i);
+        repeat (2) @(cb);
     endtask
 
     //-------------------------------------------------------------------------
@@ -364,17 +379,17 @@ module wgm_env
         s_axi_bready  <= 1'b1;
         aw_d = 1'b0;  w_d = 1'b0;  g = 0;
         while (!(aw_d && w_d) && g < 20000) begin
-            @(posedge clk_i);
+            @(cb);
             g = g + 1;
-            if (!aw_d && s_axi_awready) begin aw_d = 1'b1; s_axi_awvalid <= 1'b0; end
-            if (!w_d  && s_axi_wready)  begin w_d  = 1'b1; s_axi_wvalid  <= 1'b0; end
+            if (!aw_d && cb.s_axi_awready) begin aw_d = 1'b1; s_axi_awvalid <= 1'b0; end
+            if (!w_d  && cb.s_axi_wready)  begin w_d  = 1'b1; s_axi_wvalid  <= 1'b0; end
         end
         g = 0;
         do begin
-            @(posedge clk_i);
+            @(cb);
             g = g + 1;
-        end while (!s_axi_bvalid && g < 20000);
-        bresp = s_axi_bresp;
+        end while (!cb.s_axi_bvalid && g < 20000);
+        bresp = cb.s_axi_bresp;
         s_axi_bready <= 1'b0;
         check("axi_write completed", g < 20000);
     endtask
@@ -384,17 +399,17 @@ module wgm_env
         s_axi_araddr  <= addr;  s_axi_arvalid <= 1'b1;  s_axi_rready <= 1'b1;
         g = 0;
         do begin
-            @(posedge clk_i);
+            @(cb);
             g = g + 1;
-        end while (!s_axi_arready && g < 20000);
+        end while (!cb.s_axi_arready && g < 20000);
         s_axi_arvalid <= 1'b0;
         g = 0;
         do begin
-            @(posedge clk_i);
+            @(cb);
             g = g + 1;
-        end while (!s_axi_rvalid && g < 20000);
-        data  = s_axi_rdata;
-        rresp = s_axi_rresp;
+        end while (!cb.s_axi_rvalid && g < 20000);
+        data  = cb.s_axi_rdata;
+        rresp = cb.s_axi_rresp;
         s_axi_rready <= 1'b0;
         check("axi_read completed", g < 20000);
     endtask
@@ -442,6 +457,10 @@ module wgm_env
         end
     endtask
 
+    // The burst tasks give each signal at most one <= per time step. A beat that ends on a
+    // clock where the next beat starts leaves VALID (or READY) high instead of dropping it
+    // and raising it again: Verilator 5.052 keeps the first of two such writes from one
+    // loop, not the last (verilator#8346), so the next beat would lose a clock of VALID.
     task automatic wr_drive();
         int i, k, g;
         reg aw_d, w_d;
@@ -457,13 +476,19 @@ module wgm_env
                 s_axi_wdata   <= op_data[i];  s_axi_wstrb   <= op_strb[i];  s_axi_wvalid <= 1'b1;
                 aw_d = 1'b0;  w_d = 1'b0;  g = 0;
                 while (!(aw_d && w_d) && g < 20000) begin
-                    @(posedge clk_i);
+                    @(cb);
                     g = g + 1;
-                    if (!aw_d && s_axi_awready) begin aw_d = 1'b1; s_axi_awvalid <= 1'b0; end
-                    if (!w_d  && s_axi_wready)  begin w_d  = 1'b1; s_axi_wvalid  <= 1'b0; end
+                    if (!aw_d && cb.s_axi_awready) aw_d = 1'b1;
+                    if (!w_d  && cb.s_axi_wready)  w_d  = 1'b1;
+                    // Drop a channel's VALID once it has handshaken while the other still waits
+                    if (aw_d && !w_d) s_axi_awvalid <= 1'b0;
+                    if (w_d && !aw_d) s_axi_wvalid  <= 1'b0;
                 end
                 if (g >= 20000) drv_timeouts = drv_timeouts + 1;
-                if (w_gap > 0) repeat (w_gap) @(posedge clk_i);
+                if (w_gap > 0 || k + 1 >= n_wr) begin
+                    s_axi_awvalid <= 1'b0;  s_axi_wvalid <= 1'b0;
+                end
+                if (w_gap > 0) repeat (w_gap) @(cb);
             end
         end
     endtask
@@ -473,44 +498,46 @@ module wgm_env
     // channel can run several writes ahead of the other. With *_lag > 0 every beat of that
     // channel waits for the other channel's handshake of the same write, then lags it.
     task automatic aw_drive();
-        int k, g, base;
+        int k, g, base, gap;
         base = w_hs;
-        if (aw_delay > 0) repeat (aw_delay) @(posedge clk_i);
+        if (aw_delay > 0) repeat (aw_delay) @(cb);
         for (k = 0; k < n_wr; k = k + 1) begin
             if (aw_lag > 0) begin
                 wait (w_hs > base + k);
-                repeat (aw_lag) @(posedge clk_i);
+                repeat (aw_lag) @(cb);
             end
             s_axi_awaddr <= op_addr[wr_idx[k]];  s_axi_awvalid <= 1'b1;
             g = 0;
             do begin
-                @(posedge clk_i);
+                @(cb);
                 g = g + 1;
-            end while (!s_axi_awready && g < 20000);
-            s_axi_awvalid <= 1'b0;
+            end while (!cb.s_axi_awready && g < 20000);
+            gap = (aw_gap_max > 0) ? $urandom_range(0, aw_gap_max) : 0;
+            if (gap > 0 || aw_lag > 0 || k + 1 >= n_wr) s_axi_awvalid <= 1'b0;
             if (g >= 20000) drv_timeouts = drv_timeouts + 1;
-            if (aw_gap_max > 0) repeat ($urandom_range(0, aw_gap_max)) @(posedge clk_i);
+            if (gap > 0) repeat (gap) @(cb);
         end
     endtask
 
     task automatic wd_drive();
-        int k, g, base;
+        int k, g, base, gap;
         base = aw_hs;
-        if (wd_delay > 0) repeat (wd_delay) @(posedge clk_i);
+        if (wd_delay > 0) repeat (wd_delay) @(cb);
         for (k = 0; k < n_wr; k = k + 1) begin
             if (wd_lag > 0) begin
                 wait (aw_hs > base + k);
-                repeat (wd_lag) @(posedge clk_i);
+                repeat (wd_lag) @(cb);
             end
             s_axi_wdata <= op_data[wr_idx[k]];  s_axi_wstrb <= op_strb[wr_idx[k]];  s_axi_wvalid <= 1'b1;
             g = 0;
             do begin
-                @(posedge clk_i);
+                @(cb);
                 g = g + 1;
-            end while (!s_axi_wready && g < 20000);
-            s_axi_wvalid <= 1'b0;
+            end while (!cb.s_axi_wready && g < 20000);
+            gap = (wd_gap_max > 0) ? $urandom_range(0, wd_gap_max) : 0;
+            if (gap > 0 || wd_lag > 0 || k + 1 >= n_wr) s_axi_wvalid <= 1'b0;
             if (g >= 20000) drv_timeouts = drv_timeouts + 1;
-            if (wd_gap_max > 0) repeat ($urandom_range(0, wd_gap_max)) @(posedge clk_i);
+            if (gap > 0) repeat (gap) @(cb);
         end
     endtask
 
@@ -521,28 +548,28 @@ module wgm_env
             s_axi_araddr <= op_addr[i];  s_axi_arvalid <= 1'b1;
             g = 0;
             do begin
-                @(posedge clk_i);
+                @(cb);
                 g = g + 1;
-            end while (!s_axi_arready && g < 20000);
-            s_axi_arvalid <= 1'b0;
+            end while (!cb.s_axi_arready && g < 20000);
+            if (r_gap > 0 || k + 1 >= n_rd) s_axi_arvalid <= 1'b0;
             if (g >= 20000) drv_timeouts = drv_timeouts + 1;
-            if (r_gap > 0) repeat (r_gap) @(posedge clk_i);
+            if (r_gap > 0) repeat (r_gap) @(cb);
         end
     endtask
 
     task automatic b_collect();
         int k, g;
-        s_axi_bready <= 1'b0;
-        if (hold_first > 0) repeat (hold_first) @(posedge clk_i);
+        if (hold_first > 0 || b_gap > 0) s_axi_bready <= 1'b0;
+        if (hold_first > 0) repeat (hold_first) @(cb);
         for (k = 0; k < n_wr; k = k + 1) begin
-            if (b_gap > 0) repeat (b_gap) @(posedge clk_i);
+            if (b_gap > 0) repeat (b_gap) @(cb);
             s_axi_bready <= 1'b1;
             g = 0;
             do begin
-                @(posedge clk_i);
+                @(cb);
                 g = g + 1;
-            end while (!s_axi_bvalid && g < 20000);
-            got_resp[wr_idx[k]] = s_axi_bresp;
+            end while (!cb.s_axi_bvalid && g < 20000);
+            got_resp[wr_idx[k]] = cb.s_axi_bresp;
             if (g >= 20000) drv_timeouts = drv_timeouts + 1;
             if (b_gap > 0) s_axi_bready <= 1'b0;
         end
@@ -551,18 +578,18 @@ module wgm_env
 
     task automatic r_collect();
         int k, g;
-        s_axi_rready <= 1'b0;
-        if (hold_first > 0) repeat (hold_first) @(posedge clk_i);
+        if (hold_first > 0 || rr_gap > 0) s_axi_rready <= 1'b0;
+        if (hold_first > 0) repeat (hold_first) @(cb);
         for (k = 0; k < n_rd; k = k + 1) begin
-            if (rr_gap > 0) repeat (rr_gap) @(posedge clk_i);
+            if (rr_gap > 0) repeat (rr_gap) @(cb);
             s_axi_rready <= 1'b1;
             g = 0;
             do begin
-                @(posedge clk_i);
+                @(cb);
                 g = g + 1;
-            end while (!s_axi_rvalid && g < 20000);
-            got_resp[rd_idx[k]]  = s_axi_rresp;
-            got_rdata[rd_idx[k]] = s_axi_rdata;
+            end while (!cb.s_axi_rvalid && g < 20000);
+            got_resp[rd_idx[k]]  = cb.s_axi_rresp;
+            got_rdata[rd_idx[k]] = cb.s_axi_rdata;
             if (g >= 20000) drv_timeouts = drv_timeouts + 1;
             if (rr_gap > 0) s_axi_rready <= 1'b0;
         end
@@ -577,7 +604,7 @@ module wgm_env
             b_collect();
             r_collect();
         join
-        repeat (3) @(posedge clk_i);
+        repeat (3) @(cb);
     endtask
 
     // Compare responses, read data, execution counts, final memory and per-channel
@@ -851,7 +878,7 @@ module wgm_env
         fork
             run_burst();
             begin
-                repeat (hold_first - 3) @(posedge clk_i);
+                repeat (hold_first - 3) @(cb);
                 w_at = exec_w_total;
                 r_at = exec_r_total;
             end
@@ -1063,7 +1090,7 @@ module wgm_env
         clear_stats();
         new_burst();
         wait (go);
-        @(posedge clk_i);
+        @(cb);
         reset_dut();
         case (SUITE)
             0:       suite0();
