@@ -50,7 +50,7 @@ Use this structure in each top-level CPU README:
 
 ## Notes
 
-- Keep installation steps specific to the CPU flow (for example Vivado vs Icarus vs SDCC).
+- Keep installation steps specific to the CPU flow (for example Vivado vs Verilator vs SDCC).
 - Keep installation steps specific to the CPU's software compiler chain and runtime tooling.
 - Keep commands copy/paste ready.
 - If multiple host OSes are supported, include one primary path and clearly label alternatives.

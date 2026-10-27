@@ -286,7 +286,7 @@ Standard make targets to list:
 
 ```bash
 cd iadtm_ip/units/<group>/<unit>
-make iverilog_all     # Icarus Verilog
+make verilator_all    # Verilator (iadtm_ip/inc/tools.mk picks the version)
 make xilinx_all       # Vivado xsim
 make questa_all       # Questa / ModelSim
 make clean

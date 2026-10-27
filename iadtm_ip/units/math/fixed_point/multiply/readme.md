@@ -40,20 +40,19 @@ multiply #(
 
 ## Compile Status
 
-The architecture set compiles with iverilog:
+The architecture set lints clean of errors with Verilator (5.052, 2026-10-26):
 
 ```bash
 cd iadtm_ip/units/math/fixed_point/multiply
-iverilog -g2012 -Wall -s multiply hdl/*.sv -o /tmp/multiply_all.vvp
+verilator --lint-only -Wall -Wno-fatal --top-module multiply hdl/*.sv
 ```
 
-Integration wrapper compiles as well:
+Integration wrapper lints as well:
 
 ```bash
 cd iadtm_ip/units/math/fixed_point
-iverilog -g2012 -Wall -s fixed_point_multiply \
-  hdl/fixed_point_multiply.sv multiply/hdl/*.sv \
-  -o /tmp/fixed_point_multiply.vvp
+verilator --lint-only -Wall -Wno-fatal --top-module fixed_point_multiply \
+  hdl/fixed_point_multiply.sv multiply/hdl/*.sv
 ```
 
 ## Historical Synthesis Status

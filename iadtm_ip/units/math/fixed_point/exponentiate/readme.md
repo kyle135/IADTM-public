@@ -49,5 +49,7 @@ The directed test covers ordinary powers, exponent zero, zero base, signed odd a
 
 ```bash
 cd iadtm_ip/units/math/fixed_point/exponentiate
-make iverilog_all
+make verilator_all
 ```
+
+It prints `SIMULATION PASS` (Verilator 5.052, 2026-10-26).

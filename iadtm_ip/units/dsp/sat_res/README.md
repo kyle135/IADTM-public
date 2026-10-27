@@ -18,8 +18,8 @@ the value against signed limits, which a synthesis tool once got wrong: Synplify
 the cast limits as unsigned, so negative values railed to +full-scale. The functions
 contain no data-dependent signed comparisons.
 
-**Maturity:** **Simulation Verified** (self-checking regression under Verilator 5.048 and
-Icarus Verilog 11.0; Vivado and Quartus synthesis)
+**Maturity:** **Simulation Verified** (self-checking regression under Verilator 5.052 and
+5.048, and Icarus Verilog 11.0; Vivado and Quartus synthesis)
 
 ---
 
