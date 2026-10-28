@@ -533,15 +533,17 @@ set_instance_assignment -name IO_STANDARD "3.3-V LVTTL" -to T_SD_CARD_DAT[3]
 # CONN B (freed by removing HyperRAM) hosts the J5 peripherals. Assigned so far:
 #
 #--- Pmod SF3 (Digilent 410-341): 32 MB / 256 Mbit QSPI NOR flash (bank 4) -----
-#    12-pin 2x6 Pmod on CONN B pins 5-16 (J1.1 at pin 5, top row = odd pins). Single-bit SPI
-#    (DQ2/DQ3 held high as WP#/HOLD#). VCC (J1.6/12) + GND (J1.5/11) land on balls 13-16 ->
+#    12-pin 2x6 Pmod on CONN B pins 5-16 (J1.1 at pin 5, top row = odd pins). Single-lane SPI
+#    (DQ2/DQ3 driven high as WP#/HOLD#) or quad I/O (DQ0-DQ3 bidirectional). Weak pull-ups
+#    hold a lane high while neither side drives it (the read turnaround, and after CS
+#    rises). VCC (J1.6/12) + GND (J1.5/11) land on balls 13-16 ->
 #    go to the CARRIER's 3V3/GND, NOT FPGA I/O. J1.9/J1.10 = NC.
 #      pin 5  (AF24) <- O_FLASH_CS_N  = SF3 J1.1 ~CS
 #      pin 7  (AC21) <- T_FLASH_IO[0] = SF3 J1.2 DQ0 (MOSI)
 #      pin 9  (AE23) <- T_FLASH_IO[1] = SF3 J1.3 DQ1 (MISO)
 #      pin 11 (AE22) <- O_FLASH_CLK   = SF3 J1.4 SCK
-#      pin 6  (AF25) <- T_FLASH_IO[3] = SF3 J1.7 DQ3 (HOLD#, held high)
-#      pin 8  (AD21) <- T_FLASH_IO[2] = SF3 J1.8 DQ2 (WP#,  held high)
+#      pin 6  (AF25) <- T_FLASH_IO[3] = SF3 J1.7 DQ3 (HOLD#, high in single-lane phases)
+#      pin 8  (AD21) <- T_FLASH_IO[2] = SF3 J1.8 DQ2 (WP#,  high in single-lane phases)
 #      pins 13/15 (AD20/AF20)=J1.5 GND/J1.6 VCC ; 14/16 (AE21/AF21)=J1.11 GND/J1.12 VCC -> carrier
 #      pins 10/12 (AF23/AF22)=J1.9/J1.10 NC (unused)
 set_location_assignment PIN_AF24 -to O_FLASH_CS_N
@@ -556,6 +558,10 @@ set_instance_assignment -name IO_STANDARD "3.3-V LVTTL" -to T_FLASH_IO[0]
 set_instance_assignment -name IO_STANDARD "3.3-V LVTTL" -to T_FLASH_IO[1]
 set_instance_assignment -name IO_STANDARD "3.3-V LVTTL" -to T_FLASH_IO[2]
 set_instance_assignment -name IO_STANDARD "3.3-V LVTTL" -to T_FLASH_IO[3]
+set_instance_assignment -name WEAK_PULL_UP_RESISTOR ON -to T_FLASH_IO[0]
+set_instance_assignment -name WEAK_PULL_UP_RESISTOR ON -to T_FLASH_IO[1]
+set_instance_assignment -name WEAK_PULL_UP_RESISTOR ON -to T_FLASH_IO[2]
+set_instance_assignment -name WEAK_PULL_UP_RESISTOR ON -to T_FLASH_IO[3]
 
 #--- CP2102 USB-to-TTL serial module (Silicon Labs CP2102; "STC"-type) ------------ (bank 4)
 #    5-pin single-row module [3V3, TXD, RXD, GND, +5V] plugged DIRECTLY onto J5, along ONE

@@ -49,8 +49,9 @@ module apb_peripherals
     //------------------------------------------//---------------------------------------
     output wire            o_flash_cs_n,        // SPI-NOR chip select (active-low)
     output wire            o_flash_sclk,        // SPI-NOR serial clock
-    output wire            o_flash_mosi,        // SPI-NOR DQ0 (MOSI)
-    input  wire            i_flash_miso,        // SPI-NOR DQ1 (MISO)
+    output wire [3:0]      o_flash_io,          // SPI-NOR DQ0..DQ3 out (DQ0 = MOSI)
+    output wire [3:0]      o_flash_io_oe,       // SPI-NOR DQ0..DQ3 output enables
+    input  wire [3:0]      i_flash_io,          // SPI-NOR DQ0..DQ3 in (DQ1 = MISO)
     //------------------------------------------//---------------------------------------
     // 12-bit VGA                               // Descriptions
     //------------------------------------------//---------------------------------------
@@ -210,9 +211,12 @@ module apb_peripherals
         .i_rxd          ( i_uart_rxd        ));
 
     // Slot 3 (0x1000_00C0) = apb_spi_nor: an APB SPI master (apb_spi) driving the Pmod SF3
-    // QSPI NOR flash in single-bit SPI mode (BIOS / stage-0 firmware store). SC=8 command,
-    // SA=32 (4-byte address -> full 32 MB), SD=32; SPI mode 0; 5 MHz SCLK = PCLK/4 (the
-    // spi_master divider needs SCLK <= PCLK/4 so its half-period counter is >= 1 bit wide).
+    // QSPI NOR flash (BIOS / stage-0 firmware store). SC=8 command, SA=32 (4-byte address
+    // -> full 32 MB), SD=32; SPI mode 0; 5 MHz SCLK = PCLK/4 (the spi_master divider needs
+    // SCLK <= PCLK/4 so its half-period counter is >= 1 bit wide). Single-lane SPI out of
+    // reset; the QSPI register (0x24) selects 1-1-4 / 1-4-4 reads, dummy clocks and a
+    // held-CS burst. All four DQ lanes have output enables (DQ2/DQ3 = WP#/HOLD# driven high
+    // except in quad phases).
     apb_spi
     #(  //-------------------------------------//----------------------------------------
         // Parameters                          // Descriptions
@@ -247,9 +251,12 @@ module apb_peripherals
         .o_pslverr      ( w_s_pslverr[3]    ),
         .o_spi_cs       ( o_flash_cs_n      ), // [1] active-low CS
         .o_spi_sclk     ( o_flash_sclk      ),
-        .o_spi_mosi     ( o_flash_mosi      ),
-        .i_spi_miso     ( i_flash_miso      ),
+        .o_spi_mosi     (                   ), // = o_flash_io[0]
+        .i_spi_miso     ( i_flash_io[1]     ), // DQ1 = MISO in single-lane reads
         .o_spi_dir      (                   ), // full-duplex flash; unused
+        .o_spi_io       ( o_flash_io        ), // [4] DQ0..DQ3 out
+        .o_spi_io_oe    ( o_flash_io_oe     ), // [4] DQ0..DQ3 output enables
+        .i_spi_io       ( i_flash_io        ), // [4] DQ0..DQ3 in
         .o_irq          (                   ));// stage-0 polls STATUS.busy; IRQ unused
 
     // Slot 6 (0x1000_0180) = SDRAM #2 (J4 TANG SDRAM V1.1, 64 MB: dual 256Mbit x16 dies, single CS0, no CKE) as an

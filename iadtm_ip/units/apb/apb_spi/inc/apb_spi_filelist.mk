@@ -33,4 +33,5 @@ ALL_VERILOG_HDL_FILES += \
 # Verilog HVL files
 #------------------------------------------------------------------------------
 ALL_VERILOG_HVL_FILES += \
-	$(APB_SPI_HVL_DIRECTORY)/apb_spi_tb.sv
+	$(APB_SPI_HVL_DIRECTORY)/apb_spi_tb.sv \
+	$(SPI_DIRECTORY)/hvl/spi_nor_model.sv

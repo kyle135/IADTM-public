@@ -26,7 +26,8 @@ include $(abspath $(IADTM_IP_DIRECTORY)/units/$(IP_NAME)/$(UNIT_NAME)/inc/$(UNIT
 # The core testbench lives in this unit only (added here, not in the shared
 # spi_filelist.mk, so the apb_spi / axim_spi wrappers that include that filelist
 # pull in the core RTL without dragging in spi_master_tb).
-ALL_VERILOG_HVL_FILES += $(abspath $(THIS_MAKEFILE_DIRECTORY)/hvl/spi_master_tb.sv)
+ALL_VERILOG_HVL_FILES += $(abspath $(THIS_MAKEFILE_DIRECTORY)/hvl/spi_master_tb.sv) \
+                         $(abspath $(THIS_MAKEFILE_DIRECTORY)/hvl/spi_nor_model.sv)
 TOPS              := $(TOP_NAME)
 C_INCLUDE         := $(call uniq, $(ALL_C_INCLUDE))
 C_FILES           := $(call uniq, $(ALL_C_FILES))

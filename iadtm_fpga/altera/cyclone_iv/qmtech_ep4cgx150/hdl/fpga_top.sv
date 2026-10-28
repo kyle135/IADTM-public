@@ -33,7 +33,8 @@
 //        microSD "disk"  - Digilent Pmod MicroSD (J4); apb_sdcard 4-bit SDIO at slot 7.
 //        SPI-NOR flash   - Digilent Pmod SF3 (32 MB / 256 Mbit QSPI), J5/CONN B; firmware
 //                          store (stage-1 loader + Linux kernel/DTB), read via apb_spi_nor
-//                          = apb_spi master at slot 3 (single-bit SPI mode; SC=8/SA=32/SD=32).
+//                          = apb_spi master at slot 3 (SC=8/SA=32/SD=32; single-lane SPI
+//                          out of reset, 1-1-4 / 1-4-4 quad reads via its QSPI register).
 //
 //      Boot flow (first-stage bootloader model):
 //        1. Reset -> 0xBFC0_0000 (kseg1). Fetch from the boot ROM (stage-0, in block RAM,
@@ -43,7 +44,7 @@
 //        3. Jump to the image in SDRAM #1 (kseg0 @ 0x8000_0000, cached).
 //        4. Linux enables MMU/TLB and mounts the ext4 rootfs on the microSD (apb_sdcard).
 //        NOTE: apb_spi_nor is implemented at slot 3 (apb_peripherals) -- an APB SPI master
-//        (apb_spi) driving the Pmod SF3 NOR in single-bit SPI mode.
+//        (apb_spi) driving the Pmod SF3 NOR, single-lane or quad I/O.
 //
 //      APB peripheral window (64-byte slots, d_ port, HADDR[31:16]==0x1000, PADDR[8:6]=slot):
 //          0x1000_0000 .. 0x1000_003F   apb_vga (12-bit RGB)   (slot 0)
@@ -77,7 +78,7 @@
 //        - New IP: 12-bit VGA. apb_sdcard (disk, 4-bit SDIO) at slot 7
 //          and apb_sdram (SDRAM #2, 64 MB dual-particle) at slot 6 are both implemented and wired.
 //          apb_spi_nor (BIOS) drives the Pmod SF3 flash pins (assigned on J5/CONN B) via
-//          an apb_spi master at slot 3 (single-bit SPI mode).
+//          an apb_spi master at slot 3 (single-lane or quad I/O).
 //        - Provisioned-but-unpopulated footprints (7-seg, buzzer, IR) tied off.
 //        - fpga_top.qsf I/O-board pin locations (blocked on the J4/J5 map).
 //        - top_tb.sv (multi-core variant).
@@ -273,8 +274,8 @@ module fpga_top
     wire        w_periph_irq;                       // microSD (apb_sdcard) IRQ
     wire        w_flash_cs_n;                       // SPI-NOR (apb_spi_nor) chip select
     wire        w_flash_sclk;                       // SPI-NOR serial clock
-    wire        w_flash_mosi;                       // SPI-NOR DQ0 (MOSI)
-    wire        w_flash_miso;                       // SPI-NOR DQ1 (MISO)
+    wire [ 3:0] w_flash_io;                         // SPI-NOR DQ0..DQ3 out (DQ0 = MOSI)
+    wire [ 3:0] w_flash_io_oe;                      // SPI-NOR DQ0..DQ3 output enables
 
     //-----------------------------------------------------------------------------------
     // Continuous assignments and combinational logic
@@ -324,16 +325,18 @@ module fpga_top
     assign O_LEDS[3] = ~w_periph_hsel;
     // Provisioned footprints: safe tie-offs until their IP exists (see TODO).
     assign O_BEEP = 1'b0;
-    // SPI-NOR flash (Pmod SF3, J5/CONN B): driven by apb_spi_nor (apb_peripherals slot 3)
-    // in single-bit SPI mode. DQ0 = MOSI (driven), DQ1 = MISO (input); DQ2/DQ3 = WP#/HOLD#
-    // held deasserted (high) so those functions never trigger.
+    // SPI-NOR flash (Pmod SF3, J5/CONN B): driven by apb_spi_nor (apb_peripherals slot 3).
+    // Each DQ lane is a tristate with the core's output enable. In single-lane phases
+    // DQ0 = MOSI (driven), DQ1 = MISO (input) and DQ2/DQ3 = WP#/HOLD# driven high, so
+    // those functions never trigger; quad phases drive or release all four.
     assign O_FLASH_CS_N  = w_flash_cs_n;  // active-low chip select
     assign O_FLASH_CLK   = w_flash_sclk;  // serial clock
-    assign T_FLASH_IO[0] = w_flash_mosi;  // DQ0 = MOSI (driven)
-    assign T_FLASH_IO[1] = 1'bz;          // DQ1 = MISO (input)
-    assign T_FLASH_IO[2] = 1'b1;          // DQ2 = WP#   (deasserted)
-    assign T_FLASH_IO[3] = 1'b1;          // DQ3 = HOLD# (deasserted)
-    assign w_flash_miso  = T_FLASH_IO[1]; // capture MISO
+    genvar g_dq;
+    generate
+        for (g_dq = 0; g_dq < 4; g_dq = g_dq + 1) begin : G_FLASH_DQ
+            assign T_FLASH_IO[g_dq] = w_flash_io_oe[g_dq] ? w_flash_io[g_dq] : 1'bz;
+        end
+    endgenerate
     // CONN A power/ground balls (Tang VIN/GND, SD-card VCC/GND) are no longer driven --
     // the power carrier supplies them from its 3V3/GND rails; the balls are left unused.
     assign O_UART_GND = 1'b0;             // CP2102 module GND reference (CONN B pin 23) -> drive low
@@ -666,8 +669,9 @@ module fpga_top
         //-------------------------------------//---------------------------------------
         .o_flash_cs_n    ( w_flash_cs_n     ), // [ 1] chip select (active-low)
         .o_flash_sclk    ( w_flash_sclk     ), // [ 1] serial clock
-        .o_flash_mosi    ( w_flash_mosi     ), // [ 1] DQ0 (MOSI)
-        .i_flash_miso    ( w_flash_miso     ), // [ 1] DQ1 (MISO)
+        .o_flash_io      ( w_flash_io       ), // [ 4] DQ0..DQ3 out
+        .o_flash_io_oe   ( w_flash_io_oe    ), // [ 4] DQ0..DQ3 output enables
+        .i_flash_io      ( T_FLASH_IO       ), // [ 4] DQ0..DQ3 in
         //-------------------------------------//---------------------------------------
         // 12-bit VGA                          // Size & Descriptions
         //-------------------------------------//---------------------------------------

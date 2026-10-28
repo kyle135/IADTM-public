@@ -352,6 +352,17 @@ module axim_spi
         .o_spi_mosi     ( o_spi_mosi     ),
         .i_spi_miso     ( i_spi_miso     ),
         .o_spi_dir      ( o_spi_dir      ),
+        // Single-lane only: the quad I/O, dummy-clock and CS-hold options are off
+        /* verilator lint_off PINCONNECTEMPTY */
+        .o_spi_io       (                ),
+        .o_spi_io_oe    (                ),
+        .o_spi_held     (                ),
+        /* verilator lint_on PINCONNECTEMPTY */
+        .i_spi_io       ( 4'b0000        ),
+        .i_spi_adr_quad ( 1'b0           ),
+        .i_spi_dat_quad ( 1'b0           ),
+        .i_spi_dummy    ( 5'd0           ),
+        .i_spi_cs_hold  ( 1'b0           ),
         .i_clk          ( i_clk          ),
         .i_rst_n         ( i_rst_n         ),
         .i_spi_start    ( w_spi_start    ),

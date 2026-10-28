@@ -7,7 +7,15 @@
 //  Description:
 //      APB slave register-mapped SPI master wrapper around `spi_master`.
 //
-//  Date:        2026-06-03
+//      QSPI (0x24) selects spi_master's quad I/O options for flash reads: ADR_QUAD [0]
+//      (address on IO0..IO3), DAT_QUAD [1] (read data on IO0..IO3), CS_HOLD [2] (keep CS
+//      asserted after the transaction; a start while it is held clocks one more data
+//      word; clearing it releases CS) and DUMMY [7:3] (dummy clocks between address and
+//      data). STATUS [1] is high while CS is held. All QSPI fields reset to 0, which is
+//      the single-lane behavior. Connect the flash's IO0..IO3 to o_spi_io / o_spi_io_oe /
+//      i_spi_io (o_spi_mosi and i_spi_miso remain for single-lane slaves).
+//
+//  Date:        2026-06-03 (revised 2026-10-27)
 //---------------------------------------------------------------------------------------
 `default_nettype none
 module apb_spi
@@ -53,6 +61,9 @@ module apb_spi
     output wire                  o_spi_mosi,    // SPI master out slave in
     input  wire                  i_spi_miso,    // SPI master in slave out
     output wire                  o_spi_dir,     // SPI direction (1=master out, 0=master in)
+    output wire [3:0]            o_spi_io,      // SPI I/O lanes IO0..IO3 out (IO0 = MOSI)
+    output wire [3:0]            o_spi_io_oe,   // SPI I/O lane output enables
+    input  wire [3:0]            i_spi_io,      // SPI I/O lanes IO0..IO3 in
     //------------------------------------------//---------------------------------------
     // Interrupt                                // Descriptions
     //------------------------------------------//---------------------------------------
@@ -70,6 +81,7 @@ module apb_spi
     localparam logic [A-1:0] ADDR_CS_SEL   = 'h18;  // SPI chip select register address
     localparam logic [A-1:0] ADDR_PHASE_EN = 'h1C;  // SPI address/data phase enable register address
     localparam logic [A-1:0] ADDR_IRQ      = 'h20;  // SPI interrupt register address
+    localparam logic [A-1:0] ADDR_QSPI     = 'h24;  // SPI quad I/O / dummy / CS-hold register address
 
     //-----------------------------------------------------------------------------------
     // Local nets
@@ -85,6 +97,10 @@ module apb_spi
     logic           r_irq_pending;              // SPI interrupt pending register
     logic           r_busy_prev;                // SPI busy previous state register
     logic           r_start_request;            // SPI start request register
+    logic           r_adr_quad;                 // SPI quad address register
+    logic           r_dat_quad;                 // SPI quad read data register
+    logic           r_cs_hold;                  // SPI chip select hold register
+    logic [    4:0] r_dummy;                    // SPI dummy clock count register
     // APB interface signals                    //---------------------------------------
     logic           w_selected;                 // APB slave selected
     logic           w_access_phase;             // APB access phase
@@ -94,6 +110,7 @@ module apb_spi
     // SPI interface signals                    //---------------------------------------
     logic           w_spi_done;                 // SPI done signal
     logic [ SD-1:0] w_spi_dati;                 // SPI data input
+    logic           w_spi_held;                 // SPI chip select held
     logic           w_spi_start;                // SPI start signal
     // Miscellaneous signals                    //---------------------------------------
     logic           w_unused_pprot;             // Unused APB protection signals
@@ -114,7 +131,8 @@ module apb_spi
                           (i_paddr == ADDR_STATUS)   ||
                           (i_paddr == ADDR_CS_SEL)   ||
                           (i_paddr == ADDR_PHASE_EN) ||
-                          (i_paddr == ADDR_IRQ);
+                          (i_paddr == ADDR_IRQ)      ||
+                          (i_paddr == ADDR_QSPI);
 
     assign w_spi_start = r_start_request & w_spi_done;
     assign o_irq = r_irq_pending & r_irq_enable;
@@ -148,6 +166,7 @@ module apb_spi
                     end
                     ADDR_STATUS: begin
                         o_prdata[0] = ~w_spi_done;
+                        o_prdata[1] = w_spi_held;
                     end
                     ADDR_CS_SEL: begin
                         o_prdata[CSW-1:0] = r_cs_sel;
@@ -159,6 +178,12 @@ module apb_spi
                     ADDR_IRQ: begin
                         o_prdata[0] = r_irq_pending;
                         o_prdata[1] = r_irq_enable;
+                    end
+                    ADDR_QSPI: begin
+                        o_prdata[0]   = r_adr_quad;
+                        o_prdata[1]   = r_dat_quad;
+                        o_prdata[2]   = r_cs_hold;
+                        o_prdata[7:3] = r_dummy;
                     end
                     default: begin
                     end
@@ -182,6 +207,10 @@ module apb_spi
             r_irq_pending   <= 1'b0;
             r_busy_prev     <= 1'b0;
             r_start_request <= 1'b0;
+            r_adr_quad      <= 1'b0;
+            r_dat_quad      <= 1'b0;
+            r_cs_hold       <= 1'b0;
+            r_dummy         <= '0;
         end
         else begin
             if (r_start_request && !w_spi_done)
@@ -231,6 +260,15 @@ module apb_spi
                         end
                     end
 
+                    ADDR_QSPI: begin
+                        if (i_pstrb[0]) begin
+                            r_adr_quad <= i_pwdata[0];
+                            r_dat_quad <= i_pwdata[1];
+                            r_cs_hold  <= i_pwdata[2];
+                            r_dummy    <= i_pwdata[7:3];
+                        end
+                    end
+
                     default: begin
                     end
                 endcase
@@ -275,6 +313,9 @@ module apb_spi
         //                                  // Size & Descriptions
         //----------------------------------//-------------------------------------------
         .o_spi_dir      ( o_spi_dir      ), // [  1] SPI direction (1=master out, 0=master in)
+        .o_spi_io       ( o_spi_io       ), // [  4] SPI I/O lanes out
+        .o_spi_io_oe    ( o_spi_io_oe    ), // [  4] SPI I/O lane output enables
+        .i_spi_io       ( i_spi_io       ), // [  4] SPI I/O lanes in
         .i_spi_start    ( w_spi_start    ), // [  1] SPI start signal
         .o_spi_done     ( w_spi_done     ), // [  1] SPI done signal
         .i_spi_dato     ( r_wdata        ), // [ SD] SPI data output
@@ -283,7 +324,12 @@ module apb_spi
         .i_spi_adr      ( r_adr          ), // [ SA] SPI address
         .i_spi_cs_sel   ( r_cs_sel       ), // [CSW] SPI chip select
         .i_spi_adr_en   ( r_adr_en       ), // [  1] SPI address phase enable
-        .i_spi_dat_en   ( r_dat_en       ));// [  1] SPI data phase enable
+        .i_spi_dat_en   ( r_dat_en       ), // [  1] SPI data phase enable
+        .i_spi_adr_quad ( r_adr_quad     ), // [  1] SPI quad address
+        .i_spi_dat_quad ( r_dat_quad     ), // [  1] SPI quad read data
+        .i_spi_dummy    ( r_dummy        ), // [  5] SPI dummy clocks
+        .i_spi_cs_hold  ( r_cs_hold      ), // [  1] SPI chip select hold
+        .o_spi_held     ( w_spi_held     ));// [  1] SPI chip select held
 
 endmodule : apb_spi
 `default_nettype wire

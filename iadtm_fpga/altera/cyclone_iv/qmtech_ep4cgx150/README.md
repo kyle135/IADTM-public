@@ -162,7 +162,8 @@ Today SDRAM #2 is reached only as an APB register window (slot 6), **not** yet a
   as a register window via `apb_sdram` at **slot 6**. The **TANG SDRAM V1.1** module uses a **single CS0** and **no CKE** (tied on-module), addressed as dual 256 Mbit ×16 dies (13 row / 9 col / 2 bank + a die-select bit = 64 MB), 143 MHz. Driven by `apb_sdram` → **`sdram_512m16_controller`** (COL=10, A9 = die-select; ported from [LicheeTang25k_SDRAM](https://github.com/ZiyangYE/LicheeTang25k_SDRAM)), which addresses the **full 64 MB**. The controller runs at **50 MHz** (sys_pll c1) via a toggle-handshake **CDC** in `apb_sdram`; the APB register file stays at 20 MHz
 - **SPI-NOR (firmware):** Digilent **Pmod SF3** (32 MB QSPI NOR) on **J5/CONN B** — holds the
   stage-1 loader + Linux kernel/DTB; read by stage-0 via **`apb_spi_nor`** (`apb_spi` master,
-  **slot 3**, single-bit SPI). Implemented
+  **slot 3**; single-lane SPI out of reset, 1-1-4 / 1-4-4 quad reads and held-CS bursts
+  through its QSPI register). Implemented
 - **microSD (rootfs):** **iCESugar Pmod-SDCARD** (J4/CONN A) via `apb_sdcard` (4-bit SDIO, slot 7) —
   ext4 root filesystem (implemented; not yet card-validated)
 
@@ -182,8 +183,8 @@ Today SDRAM #2 is reached only as an APB register window (slot 6), **not** yet a
 3. Jump to the image in SDRAM #1 (kseg0 `0x8000_0000`, cached).
 4. **Linux** enables MMU/TLB and mounts the ext4 **rootfs on the microSD** (`apb_sdcard`).
 
-> `apb_spi_nor` is implemented at **slot 3** (an `apb_spi` master driving the SF3 NOR in
-> single-bit SPI mode), so step 2 needs no window widening. NOR = firmware/kernel store,
+> `apb_spi_nor` is implemented at **slot 3** (an `apb_spi` master driving the SF3 NOR,
+> single-lane or quad I/O), so step 2 needs no window widening. NOR = firmware/kernel store,
 > SD = rootfs (the standard MIPS-Linux split).
 
 ### Peripheral Address Map
@@ -196,7 +197,7 @@ All peripherals on the **d_** port at window 0x1000_0000–0x1000_01FF (**512 by
 | 0x1000_0000–0x1000_003F | apb_vga (12-bit RGB) | 0 | 64B | Implemented |
 | 0x1000_0040–0x1000_007F | *reserved* | 1 | 64B | Free (returns PSLVERR) |
 | 0x1000_0080–0x1000_00BF | apb_uart (CP2102 USB-TTL) | 2 | 64B | Implemented |
-| 0x1000_00C0–0x1000_00FF | apb_spi_nor (Pmod SF3 NOR, BIOS) | 3 | 64B | Implemented (`apb_spi` master, single-bit SPI) |
+| 0x1000_00C0–0x1000_00FF | apb_spi_nor (Pmod SF3 NOR, BIOS) | 3 | 64B | Implemented (`apb_spi` master, single-lane or quad I/O) |
 | 0x1000_0100–0x1000_013F | *reserved* | 4 | 64B | Free (returns PSLVERR) |
 | 0x1000_0140–0x1000_017F | *reserved* | 5 | 64B | Free (returns PSLVERR) |
 | 0x1000_0180–0x1000_01BF | apb_sdram (SDRAM #2 window) | 6 | 64B | Implemented (`sdram_512m16_controller`, full 64 MB) |
@@ -204,8 +205,9 @@ All peripherals on the **d_** port at window 0x1000_0000–0x1000_01FF (**512 by
 
 Slots **1, 4, 5** are reserved (no peripheral); the cluster terminates them so a stray
 access returns `PSLVERR` instead of hanging the bus. **`apb_spi_nor` occupies slot 3** — an `apb_spi` master driving
-the Pmod SF3 NOR (J5/CONN B) in single-bit SPI mode (SC=8, SA=32 → 4-byte address for the
-full 32 MB, SD=32, SPI mode 0, 5 MHz SCLK = PCLK/4). It reads the firmware/kernel for boot.
+the Pmod SF3 NOR (J5/CONN B) (SC=8, SA=32 → 4-byte address for the full 32 MB, SD=32, SPI
+mode 0, 5 MHz SCLK = PCLK/4), single-lane out of reset and quad I/O through its QSPI
+register (see the SPI-NOR flash section below). It reads the firmware/kernel for boot.
 
 ---
 
@@ -256,8 +258,27 @@ an APB peripheral. Pin/electrical planning details continue in the I/O Daughterb
 ### SPI-NOR flash (BIOS) — Digilent Pmod SF3  *(slot 3)*
 - 32 MB / 256 Mbit QSPI NOR (Micron N25Q256A), 3.3 V. A **12-pin 2×6 Pmod** on **CONN B pins
   5–16** (J1.1 → pin 5, top row = odd pins). Driven by **`apb_spi_nor`** = an `apb_spi` master
-  at **slot 3**, **single-bit SPI** (DQ0=MOSI J1.2, DQ1=MISO J1.3; DQ2/DQ3 = WP#/HOLD# held
-  high). SC=8, SA=32 (4-byte address), SD=32, SPI mode 0, 5 MHz SCLK. QSPI is a future speed-up.
+  at **slot 3**: SC=8, SA=32 (4-byte address), SD=32, SPI mode 0, 5 MHz SCLK.
+- **DQ0–DQ3** (J1.2, J1.3, J1.8, J1.7) are each a tristate driven by the core's lane output
+  enables, with the FPGA's weak pull-ups on (QSF), so a lane neither side drives stays high.
+  Out of reset the path is single-lane SPI: DQ0 = MOSI, DQ1 = MISO, and DQ2/DQ3 = WP#/HOLD#
+  driven high. The QSPI register (`0x1000_00E4`, [`apb_spi` README](../../../../iadtm_ip/units/apb/apb_spi/README.md))
+  selects 1-1-4 and 1-4-4 reads, dummy clocks and a held-CS burst. The core releases the
+  lanes for the last dummy clock of a quad read and drives them again a cycle after CS
+  rises.
+- **Quad read for stage-0:** write QSPI with ADR_QUAD and DAT_QUAD (1-4-4) or DAT_QUAD alone
+  (1-1-4), CS_HOLD, and DUMMY; write CMD, ADR and PHASE_EN = 3. Then for each word write
+  CTRL = 1, poll STATUS until busy is 0, and read RDATA (first byte in `[31:24]`). Clear
+  CS_HOLD at the end. Take the command code and its dummy-clock count from the N25Q256A
+  datasheet's command set and dummy-cycle configuration: the controller does not decode
+  opcodes, and this repository has not checked those values against the part.
+- **Read rate at 5 MHz SCLK**, counting SCLK clocks only (software polling adds to each
+  word):
+
+  | Read mode | Clocks | 4 KB |
+  |-----------|--------|------|
+  | Single-lane, one 32-bit word per transaction | 72 per word | ≈ 14.7 ms |
+  | Held 1-4-4 burst with 10 dummy clocks | 26 + 8 per word | ≈ 1.6 ms |
 - **VCC (J1.6/J1.12) + GND (J1.5/J1.11)** land on balls 13–16 → go to the **carrier 3V3/GND**,
   not FPGA I/O (flash VCC is a supplied input; can't come from a pin). J1.9/J1.10 = NC.
 - **FPGA I/O pins: 6** (CS, CLK, DQ0–DQ3). **Header pins consumed: 12** (full 2×6).
@@ -494,8 +515,6 @@ Resolved and benign-by-design items, with rationale, remain in the
 ## Future Work
 
 1. **Peripheral Implementations:**
-   - apb_spi_nor quad (QSPI) mode — currently single-bit SPI (slot 3); drive IO0–3 for
-     ~4× faster kernel reads if boot time matters
    - Provisioned footprints (beep, IR) — `fpga_top` ports exist but the pins are
      unassigned; assign/wire them when those peripherals are added (held safe meanwhile by
      `RESERVE_ALL_UNUSED_PINS`)
@@ -723,8 +742,8 @@ pin-compatible with MiSTer SDRAM V3.0 — pins 29–32 differ; this map is for t
 |--:|:--|:--|:--:|:--|:--|--:|:--|:--|:--:|:--|:--|
 | 1 |  | 3V3 |  | 3V3 | 3.3 V supply | 2 |  | 3V3 |  | 3V3 | 3.3 V supply |
 | 3 |  | 3V3 |  | 3V3 | 3.3 V supply | 4 |  | 3V3 |  | 3V3 | 3.3 V supply |
-| 5 | J1.1 | AF24 | 4 | O_FLASH_CS_N | SF3 ~CS (chip select) | 6 | J1.7 | AF25 | 4 | T_FLASH_IO3 | SF3 DQ3 / HOLD# (held high) |
-| 7 | J1.2 | AC21 | 4 | T_FLASH_IO0 | SF3 DQ0 / MOSI | 8 | J1.8 | AD21 | 4 | T_FLASH_IO2 | SF3 DQ2 / WP# (held high) |
+| 5 | J1.1 | AF24 | 4 | O_FLASH_CS_N | SF3 ~CS (chip select) | 6 | J1.7 | AF25 | 4 | T_FLASH_IO3 | SF3 DQ3 / HOLD# (high in single-lane phases) |
+| 7 | J1.2 | AC21 | 4 | T_FLASH_IO0 | SF3 DQ0 / MOSI | 8 | J1.8 | AD21 | 4 | T_FLASH_IO2 | SF3 DQ2 / WP# (high in single-lane phases) |
 | 9 | J1.3 | AE23 | 4 | T_FLASH_IO1 | SF3 DQ1 / MISO | 10 | J1.9 | AF23 | 4 |  | SF3 NC (unused) |
 | 11 | J1.4 | AE22 | 4 | O_FLASH_CLK | SF3 SCK (clock) | 12 | J1.10 | AF22 | 4 |  | SF3 NC (unused) |
 | 13 | J1.5 | AD20 | 4 | (SF3 GND) | SF3 GND → carrier GND (not FPGA I/O) | 14 | J1.11 | AE21 | 4 | (SF3 GND) | SF3 GND → carrier GND (not FPGA I/O) |
@@ -846,3 +865,4 @@ committed (the tracked prepare-commit-msg hook auto-applies only the area tag, n
 | 2026-07-24 | `b0c6f30c` | Added a to-scale carrier-board layout drawing (`doc/carrier_board_layout.svg`, SVG) — top view with CN1/CN2 mating J4/J5, every module socket placed at its true header pin range, power rails, and the VIN→3V3 buck + distribution bus — and embedded it in the **Carrier Board** section. Geometry is to scale (67.1 × 84.1 mm, 2.54 mm pitch); power routing, mounting holes, and module-body depths are indicative pending fab | Kyle D. Gilsdorf |
 | 2026-07-24 | `71d2cb8d` | Added a top-level **`fpga_top` block diagram** (`doc/fpga_top_diagram.svg` + rasterized `.png`) generated from the RTL — quad-core `mips32_1x4` (i_/d_ AHB-Lite), boot ROM, SDRAM #1 sequencer + `sdram_256m16_controller`, AHB→APB bridge, and the `apb_peripherals` cluster (slots 0/2/3/6/7) fanning out to the external devices, with `sys_pll` clock domains (20 MHz / 50 MHz CDC) color-coded — and embedded the PNG at the top of the README | Kyle D. Gilsdorf |
 | 2026-10-24 | (pending) | **SDRAM refresh interval verified (`VER-004`).** The refresh timer in `sdram_256m16_controller`, `sdram_512m16_controller` and the board copy of `sdram_hy57v641620_controller` wrapped after `C_REFI + 1` clocks, so the average interval was 7,850 ns for SDRAM #1 at 20 MHz and 7,820 ns for SDRAM #2 at 50 MHz, over the 7,812.5 ns that 8,192 refreshes per 64 ms allow; it now wraps after `C_REFI` clocks (7,800 ns). Added `hvl/sdram_refresh_tb.sv` and `make sdram_refresh_check`, which fails the old timer and passes the new one under back-to-back traffic. Fixed the Makefile's `tools.mk`, boot-ROM and OpenOCD paths, which were one directory short after the move to `cyclone_iv/`. | Kyle D. Gilsdorf |
+| 2026-10-27 | (pending) | **Quad-I/O SPI NOR path (`FEAT-011`).** `apb_spi_nor` (slot 3) now drives all four SF3 DQ lanes through per-lane tristates in `fpga_top` (weak pull-ups on in the QSF). Out of reset it is single-lane SPI as before. Its QSPI register (`0x1000_00E4`) selects 1-1-4 and 1-4-4 reads, 0-31 dummy clocks and a held-CS burst, in which each start reads one more word: a held 1-4-4 burst reads 4 KB in about 1.6 ms of SCLK time at 5 MHz, against 14.7 ms one word at a time. See the SPI-NOR flash section for the stage-0 sequence. Verified with a pin-level flash model in `spi_master_tb` and `apb_spi_tb`. Quartus cannot build the project in place (`BUG-020`); a scratch copy with the source paths resolved and `math_common_pkg.sv` added meets timing at every corner (worst setup +3.822 ns Slow 1200mV 100C, hold +0.166 ns; 96,488 LEs, 64%). Removed the QSPI item from Future Work. | Kyle D. Gilsdorf |

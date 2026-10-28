@@ -1,3 +1,11 @@
+//---------------------------------------------------------------------------------------
+// apb_spi_tb: register checks on a two-chip-select apb_spi, then a second apb_spi with
+// the Cyclone IV GX150 board's flash parameters (PCLK:SCLK = 4, SA = 32) reading
+// spi_nor_model (peripheral/spi/hvl) through APB the way stage-0 software would: a
+// single-lane read, a held 1-4-4 burst, a 1-1-4 read, and a single-lane command after
+// quad reads. The model checks contention, undriven lanes, W#/HOLD#, mode bits and
+// setup/hold.
+//---------------------------------------------------------------------------------------
 `default_nettype none
 `timescale 1ns/1ps
 
@@ -16,6 +24,7 @@ module apb_spi_tb;
     localparam logic [A-1:0] ADDR_CS_SEL   = 'h18;
     localparam logic [A-1:0] ADDR_PHASE_EN = 'h1C;
     localparam logic [A-1:0] ADDR_IRQ      = 'h20;
+    localparam logic [A-1:0] ADDR_QSPI     = 'h24;
 
     logic pclk;
     logic presetn;
@@ -37,6 +46,22 @@ module apb_spi_tb;
     logic               spi_miso;
     logic               spi_dir;
     logic               irq;
+
+    // Second DUT: the board's flash configuration, with spi_nor_model on its lanes
+    int                 tgt = 0;                // APB target of the tasks: 0 = u_dut, 1 = u_nor
+    logic [O-1:0]       pselx_nor;
+    logic               pready_nor;
+    logic [D-1:0]       prdata_nor;
+    logic               pslverr_nor;
+    wire                nor_cs_n, nor_sclk;
+    wire  [3:0]         m_io, m_oe, f_io, f_oe, lane_in;
+    logic [7:0]         cfg_cmd = '0;
+    logic [2:0]         cfg_adr_lanes = '0, cfg_dat_lanes = '0;
+    logic [4:0]         cfg_dummy = '0;
+    int                 n_cs, n_rise, n_viol;
+    wire  [7:0]         rx_cmd;
+    wire  [31:0]        rx_adr;
+    wire  [127:0]       rx_wdata;
 
     int pass_count = 0;
     int fail_count = 0;
@@ -67,8 +92,66 @@ module apb_spi_tb;
         .o_spi_mosi(spi_mosi),
         .i_spi_miso(spi_miso),
         .o_spi_dir (spi_dir),
+        .o_spi_io   (),
+        .o_spi_io_oe(),
+        .i_spi_io   ({2'b00, spi_miso, 1'b0}),
         .o_irq     (irq)
     );
+
+    apb_spi #(
+        .PCLK_IN_MHZ    (20),
+        .SPI_CLK_IN_MHZ (5),
+        .SC             (8),
+        .SA             (32),
+        .SD             (32),
+        .D              (D),
+        .A              (A),
+        .O              (O),
+        .I              (0),
+        .NUM_CS         (1)
+    ) u_nor (
+        .i_pclk    (pclk),
+        .i_presetn (presetn),
+        .i_paddr   (paddr),
+        .i_pprot   (pprot),
+        .i_pselx   (pselx_nor),
+        .i_penable (penable),
+        .i_pwrite  (pwrite),
+        .i_pwdata  (pwdata),
+        .i_pstrb   (pstrb),
+        .o_pready  (pready_nor),
+        .o_prdata  (prdata_nor),
+        .o_pslverr (pslverr_nor),
+        .o_spi_cs  (nor_cs_n),
+        .o_spi_sclk(nor_sclk),
+        .o_spi_mosi(),
+        .i_spi_miso(lane_in[1]),
+        .o_spi_dir (),
+        .o_spi_io   (m_io),
+        .o_spi_io_oe(m_oe),
+        .i_spi_io   (lane_in),
+        .o_irq     ()
+    );
+
+    assign lane_in = (f_oe & f_io) | (~f_oe & m_oe & m_io);
+
+    // PCLK 10 ns, SCLK = PCLK / 4: half period 20 ns
+    spi_nor_model #(.HALF(20.0), .TDIS(3.0)) u_flash (
+        .sclk(nor_sclk), .cs_n(nor_cs_n), .m_io(m_io), .m_oe(m_oe), .f_io(f_io), .f_oe(f_oe),
+        .cfg_cmd(cfg_cmd), .cfg_adr_lanes(cfg_adr_lanes), .cfg_dat_lanes(cfg_dat_lanes),
+        .cfg_dummy(cfg_dummy), .cfg_write(1'b0),
+        .n_cs(n_cs), .n_rise(n_rise), .rx_cmd(rx_cmd), .rx_adr(rx_adr), .rx_wdata(rx_wdata),
+        .n_viol(n_viol)
+    );
+
+    // Same byte stream as spi_nor_model::mem_byte
+    function automatic logic [7:0] mem_byte(input logic [31:0] a);
+        return (a[7:0] * 8'd37) ^ a[15:8] ^ {a[18:16], 5'b10101} ^ 8'h3C;
+    endfunction
+
+    function automatic logic [31:0] mem_word(input logic [31:0] a);
+        return {mem_byte(a), mem_byte(a + 1), mem_byte(a + 2), mem_byte(a + 3)};
+    endfunction
 
     initial pclk = 1'b0;
     always #5ns pclk = ~pclk;
@@ -98,6 +181,7 @@ module apb_spi_tb;
             paddr   = '0;
             pprot   = '0;
             pselx   = '0;
+            pselx_nor = '0;
             penable = 1'b0;
             pwrite  = 1'b0;
             pwdata  = '0;
@@ -109,7 +193,8 @@ module apb_spi_tb;
         begin
             @(negedge pclk);
             paddr   = addr;
-            pselx   = 'b1;
+            pselx   = (tgt == 0) ? 'b1 : 'b0;
+            pselx_nor = (tgt == 1) ? 'b1 : 'b0;
             pwrite  = 1'b1;
             penable = 1'b0;
             pwdata  = data;
@@ -120,7 +205,7 @@ module apb_spi_tb;
             penable = 1'b1;
 
             @(posedge pclk);
-            err = pslverr;
+            err = (tgt == 0) ? pslverr : pslverr_nor;
             @(negedge pclk);
             apb_idle();
         end
@@ -130,7 +215,8 @@ module apb_spi_tb;
         begin
             @(negedge pclk);
             paddr   = addr;
-            pselx   = 'b1;
+            pselx   = (tgt == 0) ? 'b1 : 'b0;
+            pselx_nor = (tgt == 1) ? 'b1 : 'b0;
             pwrite  = 1'b0;
             penable = 1'b0;
             pwdata  = '0;
@@ -141,8 +227,8 @@ module apb_spi_tb;
             penable = 1'b1;
 
             @(posedge pclk);
-            data = prdata;
-            err  = pslverr;
+            data = (tgt == 0) ? prdata : prdata_nor;
+            err  = (tgt == 0) ? pslverr : pslverr_nor;
 
             @(negedge pclk);
             apb_idle();
@@ -167,6 +253,77 @@ module apb_spi_tb;
                 fail_count++;
             end
         end
+    endtask
+
+    //-----------------------------------------------------------------------------------
+    // Flash reads through APB on u_nor
+    //-----------------------------------------------------------------------------------
+    task automatic nor_word(input string lbl, input logic [31:0] exp);
+        logic [31:0] rd;
+        logic err;
+        apb_write(ADDR_CTRL, 32'h0000_0001, 4'hF, err);
+        wait_not_busy();
+        apb_read(ADDR_RDATA, rd, err);
+        check_equal(lbl, exp, rd);
+    endtask
+
+    task automatic nor_reads;
+        logic [31:0] rd;
+        logic        err;
+        int          n_cs0;
+        logic [31:0] a;
+        tgt = 1;
+
+        // Single-lane read (1-1-1, no dummy clocks)
+        a = 32'h00AB_CDE1;
+        cfg_cmd = 8'h13; cfg_adr_lanes = 3'd1; cfg_dat_lanes = 3'd1; cfg_dummy = 5'd0;
+        n_cs0 = n_cs;
+        apb_write(ADDR_CMD, 32'h0000_0013, 4'hF, err);
+        apb_write(ADDR_ADR, a, 4'hF, err);
+        apb_write(ADDR_PHASE_EN, 32'h0000_0003, 4'hF, err);
+        nor_word("NOR 1-1-1 read", mem_word(a));
+        check_bit("NOR 1-1-1: one CS assertion", 1'b1, n_cs == n_cs0 + 1);
+        check_equal("NOR 1-1-1: clocks", 32'd72, 32'(n_rise));
+
+        // Held 1-4-4 burst of 8 words: QSPI = DUMMY 10, CS_HOLD, DAT_QUAD, ADR_QUAD
+        a = 32'h0012_3455;
+        cfg_cmd = 8'hEC; cfg_adr_lanes = 3'd4; cfg_dat_lanes = 3'd4; cfg_dummy = 5'd10;
+        n_cs0 = n_cs;
+        apb_write(ADDR_QSPI, (32'd10 << 3) | 32'h7, 4'hF, err);
+        check_bit("QSPI write no pslverr", 1'b0, err);
+        apb_write(ADDR_CMD, 32'h0000_00EC, 4'hF, err);
+        apb_write(ADDR_ADR, a, 4'hF, err);
+        for (int w = 0; w < 8; w++) begin
+            nor_word($sformatf("NOR 1-4-4 burst word %0d", w), mem_word(a + 32'(4 * w)));
+            apb_read(ADDR_STATUS, rd, err);
+            check_equal($sformatf("NOR 1-4-4 burst word %0d: STATUS CS held", w), 32'h0000_0002, rd);
+        end
+        apb_write(ADDR_QSPI, (32'd10 << 3) | 32'h3, 4'hF, err);   // clear CS_HOLD
+        apb_read(ADDR_STATUS, rd, err);
+        check_equal("NOR 1-4-4 burst: STATUS after release", 32'h0000_0000, rd);
+        check_bit("NOR 1-4-4 burst: CS released", 1'b1, nor_cs_n);
+        check_bit("NOR 1-4-4 burst: one CS assertion", 1'b1, n_cs == n_cs0 + 1);
+        check_equal("NOR 1-4-4 burst: clocks", 32'(8 + 8 + 10 + 8 * 8), 32'(n_rise));
+        check_equal("NOR 1-4-4 burst: address", a, rx_adr);
+
+        // 1-1-4 read, one word
+        a = 32'h01FF_FFFC;
+        cfg_cmd = 8'h6C; cfg_adr_lanes = 3'd1; cfg_dat_lanes = 3'd4; cfg_dummy = 5'd8;
+        apb_write(ADDR_QSPI, (32'd8 << 3) | 32'h2, 4'hF, err);
+        apb_write(ADDR_CMD, 32'h0000_006C, 4'hF, err);
+        apb_write(ADDR_ADR, a, 4'hF, err);
+        nor_word("NOR 1-1-4 read", mem_word(a));
+        check_equal("NOR 1-1-4: clocks", 32'(8 + 32 + 8 + 8), 32'(n_rise));
+
+        // Single-lane command + data after the quad reads (address phase skipped)
+        cfg_cmd = 8'h05; cfg_adr_lanes = 3'd0; cfg_dat_lanes = 3'd1; cfg_dummy = 5'd0;
+        apb_write(ADDR_QSPI, 32'h0000_0000, 4'hF, err);
+        apb_write(ADDR_CMD, 32'h0000_0005, 4'hF, err);
+        apb_write(ADDR_PHASE_EN, 32'h0000_0002, 4'hF, err);
+        nor_word("NOR 1-0-1 read after quad", mem_word(32'h0));
+        check_equal("NOR 1-0-1: clocks", 32'd40, 32'(n_rise));
+
+        tgt = 0;
     endtask
 
     initial begin
@@ -227,6 +384,23 @@ module apb_spi_tb;
         apb_write(8'h7C, 32'hCAFE_BABE, 4'hF, err);
         check_bit("invalid write pslverr", 1'b1, err);
 
+        // QSPI register: resets to 0 (single lane), fields read back, byte 0 only
+        apb_read(ADDR_QSPI, rd, err);
+        check_bit("QSPI no pslverr", 1'b0, err);
+        check_equal("QSPI reset value", 32'h0000_0000, rd);
+        apb_write(ADDR_QSPI, 32'hFFFF_FFFB, 4'hF, err);
+        apb_read(ADDR_QSPI, rd, err);
+        check_equal("QSPI readback (DUMMY=31, DAT_QUAD, ADR_QUAD)", 32'h0000_00FB, rd);
+        apb_write(ADDR_QSPI, 32'h0000_0000, 4'b1110, err);
+        apb_read(ADDR_QSPI, rd, err);
+        check_equal("QSPI ignores bytes 1-3", 32'h0000_00FB, rd);
+        apb_write(ADDR_QSPI, 32'h0000_0000, 4'hF, err);
+        apb_read(ADDR_STATUS, rd, err);
+        check_equal("STATUS idle, CS not held", 32'h0000_0000, rd);
+
+        nor_reads();
+
+        check_bit("flash model: no violations", 1'b1, n_viol == 0);
         $display("[SUMMARY] apb_spi_tb: %0d passed, %0d failed", pass_count, fail_count);
         if (fail_count > 0)
             $finish(1);
