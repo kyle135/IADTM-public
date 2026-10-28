@@ -83,7 +83,6 @@ resolution in the affected README revision history or the repository changelog.
 | `FEAT-013` | Feature | Cyclone IV GX150 | Complete the documented burst-SDRAM design gates. | [GX150 README](iadtm_fpga/altera/cyclone_iv/qmtech_ep4cgx150/README.md) |
 | `FEAT-014` | Feature | Cyclone IV GX150 | Infer M9K blocks for cache and ROM structures currently implemented in logic. | [GX150 README](iadtm_fpga/altera/cyclone_iv/qmtech_ep4cgx150/README.md) |
 | `FEAT-015` | Feature | Four-core MIPS32 | Add per-core L1 data caches, a shared L2, and hardware coherency. | [Unit README](iadtm_ip/units/cpu/mips32_1x4/README.md) |
-| `FEAT-016` | Feature | SHA-256 | Add HMAC key normalization and inner/outer padded hashing. | [Unit README](iadtm_ip/units/crypto/sha256_hmac/README.md) |
 | `FEAT-017` | Feature | DisplayPort | Implement AUX transactions, DPCD exchange, and sink-driven training feedback. | [Unit README](iadtm_ip/units/display/display_port/README.md) |
 | `HW-012` | Hardware | DisplayPort | Replace pseudo-serial lane outputs with a physical transceiver interface. | [Unit README](iadtm_ip/units/display/display_port/README.md) |
 | `HW-013` | Hardware | HDMI | Replace pseudo-serial output with a vendor/technology-specific 10:1 serializer. | [Unit README](iadtm_ip/units/display/hdmi/README.md) |
@@ -94,6 +93,7 @@ resolution in the affected README revision history or the repository changelog.
 | `HW-018` | Hardware | ECC memory | The codeword memory is read asynchronously, which Cyclone IV block RAM cannot do: Quartus builds it from 13,325 registers (23,294 logic elements) at the default `N = 8`, `D = 1024`, so `make altera_synth` targets the EP4CE115 instead of the EP4CE6. Add a registered-read option. | [Unit README](iadtm_ip/units/memory/ecc_memory/README.md) |
 | `HW-019` | Hardware | AXI VGA | At its defaults (640x480, 30-bit pixels) the framebuffer and its AXI readback copy need 18.4 Mbit of block RAM (600 RAMB36), more than any installed 7-series part holds and far more than the EP4CE6; `make xilinx_synth` targets the `xcu50`. Choose between smaller defaults, dropping the readback copy, and external memory. | [Unit README](iadtm_ip/units/axim/axim_vga/README.md) |
 | `HW-020` | Hardware | PlayStation | `ps1_ram` holds the 2 MB main RAM on-chip (16.8 Mbit, 512 RAMB36), so `make xilinx_synth` targets the `xcku035`. Move main RAM behind a board-level memory interface. | [Unit README](iadtm_ip/units/consoles/ps1/README.md) |
+| `HW-022` | Hardware | SHA-256 | `sha256_hmac` runs all 64 rounds of a compression in one combinational path, so it closes at 2.45 MHz on an Artix-7 (641 logic levels, out-of-context place and route) and needs 22,303 LUTs, more than the default `xc7a35t` holds. Make the compression iterative, one round per cycle (about 65 cycles per block), behind the same stream interface. | [Unit README](iadtm_ip/units/crypto/sha256_hmac/README.md) |
 
 ## P3 — Optional and Long-Term Work
 

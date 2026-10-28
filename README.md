@@ -171,7 +171,7 @@ to the primary file or maintained target to modify.
 | Feature | Primary File(s) / Location | Dependency | Status |
 |---------|---------------------------|------------|--------|
 | **Ethernet MAC RX path** | `iadtm_ip/units/ethernet/hdl/ethernet_mac.sv` (L180–250) | Phase 2 complete; PHY link up | ❌ |
-| **SHA-256/HMAC top-level wiring** | `iadtm_ip/units/crypto/units/sha256_hmac/hdl/sha256_hmac.sv` | Submodules present; need port connections | ❌ |
+| ~~**SHA-256/HMAC top-level wiring**~~ | `iadtm_ip/units/crypto/sha256_hmac/hdl/sha256_hmac.sv` | ✅ done in Rev 0.51: streaming SHA-256 / HMAC-SHA-256 engine | ✅ |
 | **CRC-32 engine** | `iadtm_ip/units/crypto/units/crc/hdl/crc.sv` | Standalone; unblock Ethernet FCS first | ❌ |
 | **ECC math engine** (NIST P-256 field arithmetic) | `iadtm_ip/units/crypto/units/ecc_math_engine/hdl/` | SHA-256 complete first | ❌ |
 | **VGA pixel RAM body** | `iadtm_ip/units/display/vga/hdl/vga_pixel_ram.sv` (L35–56) | dual-port BRAM instantiation | ❌ |

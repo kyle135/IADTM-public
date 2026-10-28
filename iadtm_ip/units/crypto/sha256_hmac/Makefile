@@ -1,64 +1,25 @@
-#----------------------------------------------------------------------------------------
-#
-# Engineer:     Kyle D. Gilsdorf
-# Unit Name:    GPSTransmitter
-# Description:
-# Dependencies:
-#----------------------------------------------------------------------------------------
-# Define System Variables
-#----------------------------------------------------------------------------------------
-SHELL					:= /usr/bin/bash
-WHOAMI					:= $(shell whoami)
-HOST_TYPE				:= $(shell arch)
-#----------------------------------------------------------------------------------------
-# Find our top-level paths
-#----------------------------------------------------------------------------------------
-THIS_MAKEFILE           := $(word $(words $(MAKEFILE_LIST)),$(MAKEFILE_LIST))
+SHELL := /bin/bash
+THIS_MAKEFILE := $(word $(words $(MAKEFILE_LIST)),$(MAKEFILE_LIST))
 THIS_MAKEFILE_DIRECTORY := $(dir $(THIS_MAKEFILE))
-IADTM_IP_DIRECTORY      := $(abspath $(THIS_MAKEFILE_DIRECTORY)/../../..)
-# What is it we are testing/building?
-IP_NAME                 := crypto
-UNIT_NAME               := sha256_hmac
-TOP_NAME                := sha256_hmac
-TOPS                    := $(TOP_NAME)
-# sha256_hmac_k.sv uses unpacked-array ports (output wire [N-1:0] K[R]),
-# which Yosys's native read_verilog -sv frontend can't parse. Slang accepts
-# them, so use the shared slang preprocessing step.
-# Global directives
-GLS_ENABLE              := 0
-ENABLE_C_MODEL          := 0
-# Bring in all of our dependencies
-include $(IADTM_IP_DIRECTORY)/inc/tools.mk
-include $(IADTM_IP_DIRECTORY)/units/$(IP_NAME)/$(UNIT_NAME)/inc/$(IP_NAME)_$(UNIT_NAME)_filelist.mk
-
-#--------------------------------------------------------------------------------------------------
-# HDL/HVL ingredients
-#--------------------------------------------------------------------------------------------------
-VERILOG_HDL_INCLUDE     := $(call uniq,$(ALL_VERILOG_HDL_INCLUDE))
-VERILOG_HVL_INCLUDE     := $(call uniq,$(ALL_VERILOG_HVL_INCLUDE))
-
-VERILOG_HDL_FILES       := $(call uniq,$(ALL_VERILOG_HDL_FILES))
-VERILOG_HVL_FILES       := $(call uniq,$(ALL_VERILOG_HVL_FILES))
-
-VHDL_HDL_FILES          := $(call uniq,$(ALL_VDHL_HDL_FILES))
-VHDL_HVL_FILES          := $(call uniq,$(ALL_VHDL_HVL_FILES))
-
-#--------------------------------------------------------------------------------------------------
-# Test Parameters
-#--------------------------------------------------------------------------------------------------
-
-#--------------------------------------------------------------------------------------------------
-# C-Model ingredients
-#--------------------------------------------------------------------------------------------------
-
-
-#----------------------------------------------------------------------------------------
-# Recipes
-#----------------------------------------------------------------------------------------
-clean: clean_global
-
+IADTM_IP_DIRECTORY := $(abspath $(THIS_MAKEFILE_DIRECTORY)/../../..)
+IP_NAME := crypto
+UNIT_NAME := sha256_hmac
+TOP_NAME := sha256_hmac
+LIBRELANE_TOP := $(TOP_NAME)
+# sha256_hmac_k.sv uses unpacked-array ports (output wire [N-1:0] K[R]), which Yosys's
+# native read_verilog -sv frontend can't parse; the shared LibreLane step uses slang.
+include $(abspath $(IADTM_IP_DIRECTORY)/inc/tools.mk)
+include $(abspath $(IADTM_IP_DIRECTORY)/units/crypto/sha256_hmac/inc/crypto_sha256_hmac_filelist.mk)
+TOPS := $(TOP_NAME)
+VERILOG_INCLUDE := $(sort $(ALL_VERILOG_INCLUDE))
+VERILOG_HDL_FILES := $(sort $(ALL_VERILOG_HDL_FILES))
+# The crypto/common filelist also brings in that unit's own bench
+VERILOG_HVL_FILES := $(filter-out %/common_tb.sv,$(sort $(ALL_VERILOG_HVL_FILES)))
+clean:
+	-rm -rf obj_dir_*
+	-rm -f *.vcd *.vcd.fst *.jou *.log *.pb *.wdb *.timestamp
+	-rm -rf xsim.dir work
+verilator_all: .verilator.simulate.timestamp
 xilinx_all: .xilinx.simulate.timestamp
 questa_all: .questa.simulate.timestamp
-
-.PHONY: clean xilinx_all
-
+.PHONY: clean verilator_all xilinx_all questa_all
