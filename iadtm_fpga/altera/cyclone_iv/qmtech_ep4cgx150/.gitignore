@@ -6,3 +6,5 @@ syn/*.summary
 syn/*.smsg
 obj_refresh_*
 sdram_refresh.log
+obj_hvl_check*
+hvl_check.log

@@ -12,6 +12,11 @@ APB-connected SDRAM controller: an APB register front-end wrapping the
 full register map and now has a synthesis-ready Makefile (`LIBRELANE_TOP := apb_sdram`,
 pulling in the `peripheral/sdram` filelist) plus a unit-level APB smoke testbench.
 
+With `SD_256M16` or `SD_512M16` (the Cyclone IV GX150 board's engines), `BURST_LEN` = 2, 4
+or 8 moves up to that many words per command in one SDRAM burst; `BURST_LEN = 1`, the
+default and the only value the single-word HY57V641620 engine takes, is the single-word
+register file exactly.
+
 ## Register Map
 
 Byte offsets in the APB address window (`D` = 32):
@@ -19,12 +24,12 @@ Byte offsets in the APB address window (`D` = 32):
 | Off | Name | Bits | Description |
 |-----|------|------|-------------|
 | 0x00 | ID | [31:0] RO | Fixed `0x5344_524D` ("SDRM") identification value. |
-| 0x04 | STATUS | [0] init_done, [1] busy, [2] rsp_valid, [3] cmd_pending | Read-only. `init_done`/`busy` are the controller's live status, synchronized into the APB clock domain when `SD_ASYNC=1`. `rsp_valid` latches on command completion and self-clears on the next read of `STATUS` or `RDATA`. |
-| 0x08 | CTRL | [0] start (W1, self-clear via `cmd_pending`), [1] write(1)/read(0) | Writing bit 0 launches a transaction using the current `ADDR`/`WDATA`/`WSTRB` contents; ignored while a command is already pending. Bit 1 selects the transaction direction and is latched on the same write as the start pulse. |
+| 0x04 | STATUS | [0] init_done, [1] busy, [2] rsp_valid, [3] cmd_pending; `BURST_LEN` > 1: [4] WBUF_FULL, [5] RBUF_EMPTY, [11:8] WCOUNT, [15:12] RLEFT | Read-only. `init_done`/`busy` are the controller's live status, synchronized into the APB clock domain when `SD_ASYNC=1`. `rsp_valid` latches on command completion and self-clears on the next read of `STATUS` or `RDATA`; a completion in the same cycle as that read stays set. WCOUNT is the number of words written to `WDATA` since the last start (WBUF_FULL when it reaches `BURST_LEN`); RLEFT is the number of words of the last read burst not yet read from `RDATA` (RBUF_EMPTY at 0). |
+| 0x08 | CTRL | [0] start (W1, self-clear via `cmd_pending`), [1] write(1)/read(0); `BURST_LEN` > 1: [3:2] LEN_LOG2 | Writing bit 0 launches a transaction using the current `ADDR`/`WDATA`/`WSTRB` contents; ignored while a command is already pending. Bit 1 selects the transaction direction and LEN_LOG2 the length, 2^LEN_LOG2 words (stored clamped to `log2(BURST_LEN)`); both are latched on the same write as the start pulse. |
 | 0x0C | ADDR | [24:0] R/W | SDRAM halfword address (24-bit used by the 32 MB parts; full 25 bits used by the 64 MB dual-die part). Any nonzero byte strobe updates it. |
-| 0x10 | WDATA | [15:0] R/W | Write data for the next write command. |
-| 0x14 | WSTRB | [1:0] R/W | Byte enables for the next write command; update is gated on `i_pstrb[0]`. |
-| 0x18 | RDATA | [15:0] RO | Data returned by the last completed read command. |
+| 0x10 | WDATA | [15:0] R/W | Write data. Each write pushes a word into a buffer of the last `BURST_LEN` words; a write command of L words writes the last L pushed, oldest first, to `ADDR`, `ADDR`+1, ... Reads back the newest word. With L = 1 this is the single write-data register. |
+| 0x14 | WSTRB | [1:0] R/W | Byte enables for the next write command (every word of a burst); update is gated on `i_pstrb[0]`. |
+| 0x18 | RDATA | [15:0] RO | Data of the last completed read: each read returns the next word of the burst, and the last word repeats once all are read. With L = 1 it is the single read-data register. |
 
 Any other address returns `PSLVERR` on access.
 
@@ -39,15 +44,29 @@ Any other address returns `PSLVERR` on access.
    completion; for reads, `RDATA` holds the returned word at that point.
 4. A second `start` write is ignored while `cmd_pending` is still set.
 
+A burst (`BURST_LEN` > 1): write `ADDR`, `WSTRB` and the L words to `WDATA`, then `CTRL`
+= `LEN_LOG2 << 2 | 3`; or write `ADDR` and `CTRL` = `LEN_LOG2 << 2 | 1`, wait for completion
+and read `RDATA` L times. The SDRAM burst covers the `BURST_LEN`-aligned block of words that
+holds `ADDR`, starting at `ADDR` and wrapping within the block, so keep `ADDR` a multiple of
+L for L consecutive words.
+
 ### Clock-Domain Modes (`SD_ASYNC`)
 
 - `SD_ASYNC=0` (default): the controller shares `i_pclk` with the APB register file;
   `i_sdclk` is unused.
 - `SD_ASYNC=1`: the controller runs on `i_sdclk` (its own clock domain, e.g. a slower
   board-level SDRAM clock). A toggle-handshake crossing carries the start request into
-  the controller domain and the completion/read-data back into the APB domain; `ADDR`/
-  `WDATA`/`WSTRB` are multi-cycle-path payloads that must stay stable across the crossing
-  (guaranteed here because they only change via APB writes gated by `cmd_pending`).
+  the controller domain and the completion/read-data back into the APB domain. `ADDR`,
+  the `WDATA` buffer, `WSTRB` and `CTRL` are multi-cycle-path payloads: the controller
+  reads write beats from the APB-domain buffer, and read beats collect in the controller
+  domain and are copied into `RDATA`'s buffer on completion. They must stay stable from
+  the start to the completion, so do not write `ADDR`, `WDATA`, `WSTRB` or `CTRL` while
+  `cmd_pending` is set (the register writes themselves are not blocked).
+
+In the single-clock mode the command is not reissued in its completion cycle (when
+`cmd_pending` has not cleared yet): the HY57V641620 engine is ready again in that cycle and
+used to take every command twice, and the second completion could retire the next
+command before it ran.
 
 ## Verification
 
@@ -61,7 +80,13 @@ Any other address returns `PSLVERR` on access.
 - CDC regression: a second DUT instance with `SD_ASYNC=1` runs its SDRAM controller on a
   separate, non-integer-ratio clock domain and repeats the WRITE/READ round trip,
   exercising the toggle-handshake crossing in both directions.
-- Fast local sim: `cd iadtm_ip/units/apb/apb_sdram && make verilator_all`.
+- Fast local sim: `cd iadtm_ip/units/apb/apb_sdram && make verilator_all` (18 checks).
+- Bursts are verified with the board engines in the Cyclone IV GX150 board benches
+  (`hvl/apb_sdram_cdc_tb.sv`, `make hvl_check` in
+  [`qmtech_ep4cgx150`](../../../../iadtm_fpga/altera/cyclone_iv/qmtech_ep4cgx150/README.md)),
+  against a behavioral SDRAM with protocol and timing checks: the asynchronous 20/50 MHz
+  configuration at `BURST_LEN` 8 and 1, the single-clock one at 8, and the 256m16 engine
+  at 4.
 
 ## Lint
 
@@ -74,4 +99,5 @@ Any other address returns `PSLVERR` on access.
 
 - The `SD_256M16`/`SD_512M16` engine options instantiate `sdram_256m16_controller` /
   `sdram_512m16_controller`, which do not yet exist under `peripheral/sdram/hdl/`; only
-  the default HY57V641620 engine is currently buildable.
+  the default HY57V641620 engine is currently buildable here (the GX150 board compiles its
+  own copies). Bursts need those engines.

@@ -79,7 +79,6 @@ resolution in the affected README revision history or the repository changelog.
 | `HW-010` | Hardware | AXI BRAM | Add vendor BRAM inference paths and device place-and-route/timing targets. | [Unit README](iadtm_ip/units/axim/axim_bram/README.md) |
 | `HW-011` | Hardware | AXI SPI | Add iCE40 and Xilinx place-and-route/timing targets to the unit flow. | [Unit README](iadtm_ip/units/axim/axim_spi/README.md) |
 | `FEAT-012` | Feature | Cyclone IV GX150 | Map expansion SDRAM into the contiguous CPU main-memory range. | [GX150 README](iadtm_fpga/altera/cyclone_iv/qmtech_ep4cgx150/README.md) |
-| `FEAT-013` | Feature | Cyclone IV GX150 | Complete the documented burst-SDRAM design gates. | [GX150 README](iadtm_fpga/altera/cyclone_iv/qmtech_ep4cgx150/README.md) |
 | `FEAT-014` | Feature | Cyclone IV GX150 | Infer M9K blocks for cache and ROM structures currently implemented in logic. | [GX150 README](iadtm_fpga/altera/cyclone_iv/qmtech_ep4cgx150/README.md) |
 | `FEAT-015` | Feature | Four-core MIPS32 | Add per-core L1 data caches, a shared L2, and hardware coherency. | [Unit README](iadtm_ip/units/cpu/mips32_1x4/README.md) |
 | `FEAT-017` | Feature | DisplayPort | Implement AUX transactions, DPCD exchange, and sink-driven training feedback. | [Unit README](iadtm_ip/units/display/display_port/README.md) |

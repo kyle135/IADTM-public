@@ -14,7 +14,8 @@
 //        2 = sdram_hy57v641620_controller (board copy of the engine, 4096 refreshes)
 //
 //      A random command is offered on every cycle the controller is ready, so a refresh
-//      request usually waits for an access to finish. Every AUTO REFRESH after init is
+//      request usually waits for an access to finish. BURST_LEN (engines 0 and 1) makes
+//      every access a burst of that length, with a random number of words in it. Every AUTO REFRESH after init is
 //      timestamped. A row is refreshed once every REF_ROWS refreshes, so the check is that
 //      refresh k and refresh k + REF_ROWS are never more than WINDOW_NS apart (64 ms for
 //      every supported part). The bench also reports the average and longest interval.
@@ -32,10 +33,12 @@ module sdram_refresh_tb;
     parameter int  REF_ROWS  = 8192;        // refreshes per full row cycle of the part
     parameter real WINDOW_NS = 64.0e6;      // the part's refresh period (64 ms)
     parameter int  EXTRA     = 64;          // refreshes recorded past the first window
+    parameter int  BURST_LEN = 1;           // controller burst length (engines 0 and 1)
 
     localparam real PERIOD_NS = 1.0e9 / CLK_HZ;
     localparam int  NREF      = REF_ROWS + EXTRA;
     localparam int  ADDR_W    = (ENGINE == 1) ? 25 : 24;
+    localparam int  LEN_W     = (BURST_LEN > 1) ? $clog2(BURST_LEN) : 1;
 
     //--------------------------------------//-------------------------------------------
     // Clock, reset, controller interface   //
@@ -47,6 +50,7 @@ module sdram_refresh_tb;
     reg  [ADDR_W-1:0] cmd_addr  = '0;
     reg  [15:0]       cmd_wdata = '0;
     reg  [ 1:0]       cmd_wstrb = 2'b11;
+    reg  [LEN_W-1:0]  cmd_len   = '0;
     wire              cmd_ready;
     wire              rsp_valid;
     wire [15:0]       rsp_rdata;
@@ -61,19 +65,21 @@ module sdram_refresh_tb;
 
     generate
         if (ENGINE == 0) begin : g_dut
-            sdram_256m16_controller #(.CLK_HZ(CLK_HZ)) u_dut (
+            sdram_256m16_controller #(.CLK_HZ(CLK_HZ), .BURST_LEN(BURST_LEN)) u_dut (
                 .i_clk(clk), .i_rst_n(rst_n),
                 .i_cmd_valid(cmd_valid), .i_cmd_write(cmd_write), .i_cmd_addr(cmd_addr),
-                .i_cmd_wdata(cmd_wdata), .i_cmd_wstrb(cmd_wstrb), .o_cmd_ready(cmd_ready),
+                .i_cmd_wdata(cmd_wdata), .i_cmd_wstrb(cmd_wstrb), .i_cmd_len(cmd_len),
+                .o_cmd_ready(cmd_ready), .o_wr_beat(), .o_rd_valid(), .o_rd_beat(), .o_rd_data(),
                 .o_rsp_valid(rsp_valid), .o_rsp_rdata(rsp_rdata), .o_init_done(init_done), .o_busy(busy),
                 .o_sd_clk(sd_clk), .o_sd_cke(sd_cke), .o_sd_cs_n(sd_cs_n), .o_sd_ras_n(sd_ras_n),
                 .o_sd_cas_n(sd_cas_n), .o_sd_we_n(sd_we_n), .o_sd_ldqm(sd_ldqm), .o_sd_udqm(sd_udqm),
                 .o_sd_bs(sd_bs), .o_sd_a(sd_a), .t_sd_dq(sd_dq));
         end else if (ENGINE == 1) begin : g_dut
-            sdram_512m16_controller #(.CLK_HZ(CLK_HZ)) u_dut (
+            sdram_512m16_controller #(.CLK_HZ(CLK_HZ), .BURST_LEN(BURST_LEN)) u_dut (
                 .i_clk(clk), .i_rst_n(rst_n),
                 .i_cmd_valid(cmd_valid), .i_cmd_write(cmd_write), .i_cmd_addr(cmd_addr),
-                .i_cmd_wdata(cmd_wdata), .i_cmd_wstrb(cmd_wstrb), .o_cmd_ready(cmd_ready),
+                .i_cmd_wdata(cmd_wdata), .i_cmd_wstrb(cmd_wstrb), .i_cmd_len(cmd_len),
+                .o_cmd_ready(cmd_ready), .o_wr_beat(), .o_rd_valid(), .o_rd_beat(), .o_rd_data(),
                 .o_rsp_valid(rsp_valid), .o_rsp_rdata(rsp_rdata), .o_init_done(init_done), .o_busy(busy),
                 .o_sd_clk(sd_clk), .o_sd_cke(sd_cke), .o_sd_cs_n(sd_cs_n), .o_sd_ras_n(sd_ras_n),
                 .o_sd_cas_n(sd_cas_n), .o_sd_we_n(sd_we_n), .o_sd_ldqm(sd_ldqm), .o_sd_udqm(sd_udqm),
@@ -105,6 +111,7 @@ module sdram_refresh_tb;
             cmd_addr  <= $random(seed);
             cmd_wdata <= $random(seed);
             cmd_wstrb <= 2'b11;
+            cmd_len   <= LEN_W'($random(seed));
         end
     end
 
@@ -151,7 +158,8 @@ module sdram_refresh_tb;
             if (gap > worst_gap) worst_gap = gap;
         end
 
-        $display("[sdram_refresh_tb] ENGINE=%0d CLK=%0d Hz: %0d refreshes, %0d accesses", ENGINE, CLK_HZ, NREF, naccess);
+        $display("[sdram_refresh_tb] ENGINE=%0d CLK=%0d Hz BURST_LEN=%0d: %0d refreshes, %0d accesses",
+                 ENGINE, CLK_HZ, BURST_LEN, NREF, naccess);
         $display("[sdram_refresh_tb]   average interval %0.1f ns (limit %0.1f ns), longest %0.1f ns",
                  (t_ref[NREF - 1] - t_ref[0]) / (NREF - 1), WINDOW_NS / REF_ROWS, worst_gap);
         $display("[sdram_refresh_tb]   longest span of %0d refreshes %0.1f us (limit %0.1f us), %0d spans over",

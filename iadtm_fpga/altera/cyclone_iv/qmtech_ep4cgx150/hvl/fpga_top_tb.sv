@@ -7,25 +7,25 @@
 //  and stimulus, reports individual [PASS]/[FAIL] lines, and raises o_done/o_fail -- none
 //  of them call $finish (this harness owns run termination and the global timeout).
 //
-//  Checkers instantiated here (always compiled, no external sim libraries required):
-//    * sdram_512m16_controller_tb -- SDRAM #2 controller (TANG SDRAM V1.1, 64 MB dual-die):
-//        JEDEC init, read data return, A9 die-select / A10 auto-precharge addressing.
-//    * apb_sdram_cdc_tb            -- apb_sdram in SD_ASYNC mode: 20 MHz APB <-> 50 MHz
-//        controller toggle-handshake CDC (init status, write, read across the crossing).
+//  Checkers instantiated here (always compiled, no external sim libraries required), all
+//  against sdram_model (protocol and timing checks, data memory):
+//    * sdram_512m16_controller_tb -- the SDRAM controllers at their own clock rate: the
+//        SDRAM #2 engine (512m16, 50 MHz) at BURST_LEN 1, 2, 4 and 8 and at CAS latency 3,
+//        and the SDRAM #1 engine (256m16, 20 MHz) at BURST_LEN 1 and 8. JEDEC init,
+//        addressing (A9 die-select, A10 auto-precharge), burst data and order, random traffic.
+//    * apb_sdram_cdc_tb            -- apb_sdram: SD_ASYNC 20 MHz APB <-> 50 MHz controller
+//        (the SDRAM #2 configuration) at BURST_LEN 8 and 1, single-clock at BURST_LEN 8, and
+//        the 256m16 engine at BURST_LEN 4. Init status, write and read across the crossing,
+//        push / burst / pop through the register interface, random commands.
 //
 //  Related verification NOT run here (separate benches, run from their own directories):
 //    * iadtm_ip/units/apb/apb_sdcard/hvl/apb_sdcard_tb.sv -- SDIO 4-bit card core unit TB.
+//    * hvl/sdram_refresh_tb.sv -- refresh interval under traffic (`make sdram_refresh_check`).
 //
 //  The full-SoC smoke instantiation of fpga_top is gated behind `FPGA_TOP_SMOKE because it
 //  contains an ALTPLL that requires the Altera simulation libraries (altera_mf) to elaborate;
-//  plain `iverilog -g2012` of this file (no define) runs the self-contained checkers only:
-//
-//    iverilog -g2012 -o /tmp/fts \
-//      iadtm_fpga/altera/cyclone_iv_ep4cgx150/hdl/sdram_512m16_controller.sv \
-//      iadtm_ip/units/apb/apb_sdram/hdl/apb_sdram.sv \
-//      iadtm_fpga/altera/cyclone_iv_ep4cgx150/hvl/sdram_512m16_controller_tb.sv \
-//      iadtm_fpga/altera/cyclone_iv_ep4cgx150/hvl/apb_sdram_cdc_tb.sv \
-//      iadtm_fpga/altera/cyclone_iv_ep4cgx150/hvl/fpga_top_tb.sv && /tmp/fts
+//  without the define this file runs the self-contained checkers only, under Verilator:
+//  `make hvl_check` in the board directory.
 //---------------------------------------------------------------------------------------
 `timescale 1ns/1ps
 module fpga_top_tb;
@@ -33,25 +33,52 @@ module fpga_top_tb;
   // ----------------------------------------------------------------------------
   // Board-level self-checking testbenches (no external sim libraries required).
   // ----------------------------------------------------------------------------
-  wire ctrl_done, ctrl_fail;
-  wire cdc_done,  cdc_fail;
+  localparam int NC = 11;
+  wire [NC-1:0] done, fail;
 
-  sdram_512m16_controller_tb u_ctrl (.o_done(ctrl_done), .o_fail(ctrl_fail));
-  apb_sdram_cdc_tb           u_cdc  (.o_done(cdc_done),  .o_fail(cdc_fail));
+  // SDRAM #2 engine, 50 MHz: BURST_LEN 1, 2, 4, 8 (CL2) and 8 (CL3)
+  sdram_512m16_controller_tb #(.ENGINE(1), .BURST_LEN(1), .CLK_HZ(50_000_000), .SEED(1)) u_ctrl_512_bl1 (.o_done(done[0]), .o_fail(fail[0]));
+  sdram_512m16_controller_tb #(.ENGINE(1), .BURST_LEN(2), .CLK_HZ(50_000_000), .SEED(2)) u_ctrl_512_bl2 (.o_done(done[1]), .o_fail(fail[1]));
+  sdram_512m16_controller_tb #(.ENGINE(1), .BURST_LEN(4), .CLK_HZ(50_000_000), .SEED(3)) u_ctrl_512_bl4 (.o_done(done[2]), .o_fail(fail[2]));
+  sdram_512m16_controller_tb #(.ENGINE(1), .BURST_LEN(8), .CLK_HZ(50_000_000), .SEED(4)) u_ctrl_512_bl8 (.o_done(done[3]), .o_fail(fail[3]));
+  sdram_512m16_controller_tb #(.ENGINE(1), .BURST_LEN(8), .CLK_HZ(50_000_000), .CAS_LAT(3), .SEED(5)) u_ctrl_512_bl8_cl3 (.o_done(done[4]), .o_fail(fail[4]));
+  // SDRAM #1 engine, 20 MHz: BURST_LEN 1 (as fpga_top uses it) and 8
+  sdram_512m16_controller_tb #(.ENGINE(0), .BURST_LEN(1), .CLK_HZ(20_000_000), .SEED(6)) u_ctrl_256_bl1 (.o_done(done[5]), .o_fail(fail[5]));
+  sdram_512m16_controller_tb #(.ENGINE(0), .BURST_LEN(8), .CLK_HZ(20_000_000), .SEED(7)) u_ctrl_256_bl8 (.o_done(done[6]), .o_fail(fail[6]));
+  // apb_sdram: the SDRAM #2 configuration (async 20/50 MHz, BURST_LEN 8), BURST_LEN 1,
+  // single-clock, and the 256m16 engine
+  apb_sdram_cdc_tb #(.SD_ASYNC(1'b1), .BURST_LEN(8), .SEED(11)) u_cdc_bl8 (.o_done(done[7]), .o_fail(fail[7]));
+  apb_sdram_cdc_tb #(.SD_ASYNC(1'b1), .BURST_LEN(1), .SEED(12)) u_cdc_bl1 (.o_done(done[8]), .o_fail(fail[8]));
+  apb_sdram_cdc_tb #(.SD_ASYNC(1'b0), .BURST_LEN(8), .PCLK_NS(20.0), .SEED(13)) u_sync_bl8 (.o_done(done[9]), .o_fail(fail[9]));
+  apb_sdram_cdc_tb #(.SD_ASYNC(1'b0), .BURST_LEN(4), .SD_256M16(1'b1), .PCLK_NS(50.0), .SEED(14)) u_sync_256_bl4 (.o_done(done[10]), .o_fail(fail[10]));
+
+  string name [NC] = '{
+    "sdram_512m16_controller_tb 512m16 BL1",
+    "sdram_512m16_controller_tb 512m16 BL2",
+    "sdram_512m16_controller_tb 512m16 BL4",
+    "sdram_512m16_controller_tb 512m16 BL8",
+    "sdram_512m16_controller_tb 512m16 BL8 CL3",
+    "sdram_512m16_controller_tb 256m16 BL1",
+    "sdram_512m16_controller_tb 256m16 BL8",
+    "apb_sdram_cdc_tb async BL8 (SDRAM #2)",
+    "apb_sdram_cdc_tb async BL1",
+    "apb_sdram_cdc_tb sync BL8",
+    "apb_sdram_cdc_tb sync 256m16 BL4"
+  };
 
   // ----------------------------------------------------------------------------
   // Orchestration: wait for every checker to finish, then summarize once.
   // ----------------------------------------------------------------------------
   initial begin : orchestrator
-    wait (ctrl_done && cdc_done);
+    wait (&done);
     #1;
     $display("========================================================");
     $display("  EP4CGX150 verification suite summary");
     $display("--------------------------------------------------------");
-    $display("  sdram_512m16_controller_tb : %s", ctrl_fail ? "FAIL" : "PASS");
-    $display("  apb_sdram_cdc_tb           : %s", cdc_fail  ? "FAIL" : "PASS");
+    for (int i = 0; i < NC; i++)
+      $display("  %-42s : %s", name[i], fail[i] ? "FAIL" : "PASS");
     $display("--------------------------------------------------------");
-    if (ctrl_fail || cdc_fail)
+    if (|fail)
       $display("  RESULT: FAIL");
     else
       $display("  RESULT: PASS");
@@ -61,9 +88,8 @@ module fpga_top_tb;
 
   // Global watchdog: no single checker should take anywhere near this long.
   initial begin : watchdog
-    #5_000_000;
-    $display("[fpga_top_tb] TIMEOUT -- a checker never asserted o_done (ctrl_done=%b cdc_done=%b)",
-             ctrl_done, cdc_done);
+    #50_000_000;
+    $display("[fpga_top_tb] TIMEOUT -- a checker never asserted o_done (done=%b)", done);
     $display("  RESULT: FAIL");
     $finish;
   end

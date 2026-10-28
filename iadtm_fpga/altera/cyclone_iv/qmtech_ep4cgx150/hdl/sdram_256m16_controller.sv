@@ -30,6 +30,19 @@
 //        - o_sd_clk is the inverted controller clock (180 deg); fine at the
 //          board's 20 MHz, see header note in the HY57V file for faster clocks.
 //
+//      Bursts (BURST_LEN = 2, 4 or 8): the mode register programs that burst length
+//      (sequential, A[2:0] = log2(BURST_LEN)), and every access is one burst of BURST_LEN
+//      beats with AUTO-PRECHARGE. i_cmd_len (beats - 1) sets how many of them carry data:
+//      write beats past it are masked (both DQM high) and read beats past it are not
+//      returned. Beats stream one per clock. Write beat 0 is taken from i_cmd_wdata when the
+//      command is accepted, and beat k from i_cmd_wdata in the cycle o_wr_beat = k during
+//      the burst; read beat k comes out on o_rd_valid / o_rd_beat / o_rd_data. i_cmd_wstrb
+//      applies to every beat. A burst covers the BURST_LEN-aligned block of columns that
+//      holds i_cmd_addr, starting at i_cmd_addr and wrapping within the block (the SDRAM's
+//      sequential burst order). BURST_LEN = 1 is the single-halfword controller exactly;
+//      o_rd_valid then pulses with the one read beat, before o_rsp_valid. A burst fits in
+//      one tREFI, so refresh still runs only between commands.
+//
 //      NOTE on maintenance: this shares an identical FSM with the HY57V controller.
 //      If you would rather not maintain two copies, both can be reduced to thin
 //      wrappers over one generic sdram_sdr_controller engine -- say the word.
@@ -55,7 +68,9 @@ module sdram_256m16_controller #(
     parameter int unsigned T_REFI_NS  = 7_800,      // avg refresh interval (64ms / 8192)
     parameter int unsigned T_MRD_CYC  = 2,          // LOAD-MODE -> next command [clocks]
     parameter int unsigned CAS_LAT    = 2,          // CAS latency (mode register), 2 or 3
-    parameter int unsigned RD_CAP_CYC = 1           // extra read-capture delay over CAS_LAT
+    parameter int unsigned RD_CAP_CYC = 1,          // extra read-capture delay over CAS_LAT
+    parameter int unsigned BURST_LEN  = 1,          // beats per access: 1, 2, 4 or 8
+    parameter int unsigned LEN_BITS   = (BURST_LEN > 1) ? $clog2(BURST_LEN) : 1
 ) (
     //---------------------------------//------------------------------------------------
     // Clock and reset                 // Description
@@ -70,14 +85,19 @@ module sdram_256m16_controller #(
     input  wire                       i_cmd_write,  // 1 = write, 0 = read
     input  wire [23:0]                i_cmd_addr,   // halfword address {bank,row,col}
     input  wire [15:0]                i_cmd_wdata,  // write data
-    input  wire [ 1:0]                i_cmd_wstrb,  // byte write-enables (1 = write that byte)
+    input  wire [ 1:0]                i_cmd_wstrb,  // byte write-enables (1 = write that byte), every beat
+    input  wire [LEN_BITS-1:0]        i_cmd_len,    // beats with data - 1 (0 when BURST_LEN = 1)
     output wire                       o_cmd_ready,  // can accept a command this cycle
+    output wire [LEN_BITS-1:0]        o_wr_beat,    // write beat taken from i_cmd_wdata this cycle (0 outside a burst)
 
     //---------------------------------//------------------------------------------------
     // Response interface (out)        // Description
     //---------------------------------//------------------------------------------------
     output reg                        o_rsp_valid,  // response valid (1-cycle pulse)
-    output reg  [15:0]                o_rsp_rdata,  // read data, valid on o_rsp_valid
+    output reg  [15:0]                o_rsp_rdata,  // read data (beat 0), valid on o_rsp_valid
+    output reg                        o_rd_valid,   // read beat valid (one pulse per beat with data)
+    output reg  [LEN_BITS-1:0]        o_rd_beat,    // index of that beat
+    output reg  [15:0]                o_rd_data,    // data of that beat
     output reg                        o_init_done,  // init sequence complete
     output wire                       o_busy,       // a command is in flight
 
@@ -118,7 +138,10 @@ module sdram_256m16_controller #(
     localparam int unsigned WAIT_W       = $clog2(C_PU + 1);
     localparam int unsigned REFI_W       = $clog2(C_REFI + 1);
 
-    localparam logic [SA_BITS-1:0] MODE_REG = SA_BITS'(CAS_LAT << 4);
+    // Mode register: CAS latency in A[6:4]; burst length code log2(BURST_LEN) in A[2:0]
+    // (sequential, A3 = 0; A9 = 0, so writes burst too)
+    localparam int unsigned        BL_CODE  = $clog2(BURST_LEN);
+    localparam logic [SA_BITS-1:0] MODE_REG = SA_BITS'((CAS_LAT << 4) | BL_CODE);
 
     localparam logic [3:0] CMD_NOP     = 4'b0111;
     localparam logic [3:0] CMD_ACTIVE  = 4'b0011;
@@ -133,7 +156,8 @@ module sdram_256m16_controller #(
     //-----------------------------------------------------------------------------------
     typedef enum logic [3:0] {
         ST_PU, ST_PRE_ALL, ST_INIT_REF, ST_MRS,
-        ST_IDLE, ST_REF, ST_ACT, ST_READ_WAIT, ST_RECOVER
+        ST_IDLE, ST_REF, ST_ACT, ST_READ_WAIT, ST_RECOVER,
+        ST_WR_STREAM, ST_RD_STREAM          // write / read beats 1..BURST_LEN-1 of a burst
     } state_t;
 
     state_t                 r_state;
@@ -151,6 +175,8 @@ module sdram_256m16_controller #(
     logic [COL_BITS-1:0]    r_hold_col;
     logic [DATA_BITS-1:0]   r_hold_wdata;
     logic [1:0]             r_hold_wstrb;
+    logic [LEN_BITS-1:0]    r_hold_len;         // beats with data - 1
+    logic [LEN_BITS-1:0]    r_beat;             // beat of the burst in progress
 
     logic                   r_dq_oe;
     logic [DATA_BITS-1:0]   r_dq_out;
@@ -161,6 +187,7 @@ module sdram_256m16_controller #(
     //-----------------------------------------------------------------------------------
     assign o_cmd_ready = o_init_done & ~r_cmd_pending;
     assign o_busy      = r_cmd_pending;
+    assign o_wr_beat   = (r_state == ST_WR_STREAM) ? r_beat : '0;
 
     wire w_accept = o_cmd_ready & i_cmd_valid;
 
@@ -206,6 +233,7 @@ module sdram_256m16_controller #(
             r_hold_col    <= '0;
             r_hold_wdata  <= '0;
             r_hold_wstrb  <= 2'b00;
+            r_hold_len    <= '0;
         end
         else begin
             if (w_accept) begin
@@ -216,6 +244,7 @@ module sdram_256m16_controller #(
                 r_hold_col    <= w_req_col;
                 r_hold_wdata  <= i_cmd_wdata;
                 r_hold_wstrb  <= i_cmd_wstrb;
+                r_hold_len    <= i_cmd_len;
             end
             if (o_rsp_valid) r_cmd_pending <= 1'b0;
         end
@@ -235,6 +264,10 @@ module sdram_256m16_controller #(
             o_init_done <= 1'b0;
             o_rsp_valid <= 1'b0;
             o_rsp_rdata <= '0;
+            o_rd_valid  <= 1'b0;
+            o_rd_beat   <= '0;
+            o_rd_data   <= '0;
+            r_beat      <= '0;
             r_dq_oe     <= 1'b0;
             r_dq_out    <= '0;
             r_dq_in     <= '0;
@@ -245,6 +278,7 @@ module sdram_256m16_controller #(
             o_sd_ldqm   <= 1'b0;
             o_sd_udqm   <= 1'b0;
             o_rsp_valid <= 1'b0;
+            o_rd_valid  <= 1'b0;
             r_dq_oe     <= 1'b0;
             r_dq_in     <= t_sd_dq;
 
@@ -320,8 +354,14 @@ module sdram_256m16_controller #(
                             r_dq_out  <= r_hold_wdata;
                             o_sd_ldqm <= ~r_hold_wstrb[0];
                             o_sd_udqm <= ~r_hold_wstrb[1];
-                            r_wait    <= WAIT_W'(C_WR + C_RP - 1);
-                            r_state   <= ST_RECOVER;
+                            if (BURST_LEN == 1) begin
+                                r_wait  <= WAIT_W'(C_WR + C_RP - 1);
+                                r_state <= ST_RECOVER;
+                            end
+                            else begin
+                                r_beat  <= LEN_BITS'(1);
+                                r_state <= ST_WR_STREAM;
+                            end
                         end
                         else begin
                             r_cmd   <= CMD_READ;
@@ -329,10 +369,44 @@ module sdram_256m16_controller #(
                             r_state <= ST_READ_WAIT;
                         end
                     end
+                    ST_WR_STREAM: begin
+                        // Beat r_beat: data from i_cmd_wdata (o_wr_beat = r_beat); beats
+                        // past r_hold_len are masked
+                        r_dq_oe   <= 1'b1;
+                        r_dq_out  <= i_cmd_wdata;
+                        o_sd_ldqm <= (r_beat > r_hold_len) | ~r_hold_wstrb[0];
+                        o_sd_udqm <= (r_beat > r_hold_len) | ~r_hold_wstrb[1];
+                        r_beat    <= r_beat + 1'b1;
+                        if (r_beat == LEN_BITS'(BURST_LEN - 1)) begin
+                            r_wait  <= WAIT_W'(C_WR + C_RP - 1);   // tWR from the last beat
+                            r_state <= ST_RECOVER;
+                        end
+                    end
                     ST_READ_WAIT: begin
                         o_rsp_rdata <= r_dq_in;
-                        r_wait      <= WAIT_W'(C_RP - 1);
-                        r_state     <= ST_RECOVER;
+                        o_rd_valid  <= 1'b1;                   // beat 0
+                        o_rd_beat   <= '0;
+                        o_rd_data   <= r_dq_in;
+                        if (BURST_LEN == 1) begin
+                            r_wait  <= WAIT_W'(C_RP - 1);
+                            r_state <= ST_RECOVER;
+                        end
+                        else begin
+                            r_beat  <= LEN_BITS'(1);
+                            r_state <= ST_RD_STREAM;
+                        end
+                    end
+                    ST_RD_STREAM: begin
+                        // Beat r_beat, one clock after the one before; returned if it is
+                        // within r_hold_len
+                        o_rd_valid <= (r_beat <= r_hold_len);
+                        o_rd_beat  <= r_beat;
+                        o_rd_data  <= r_dq_in;
+                        r_beat     <= r_beat + 1'b1;
+                        if (r_beat == LEN_BITS'(BURST_LEN - 1)) begin
+                            r_wait  <= WAIT_W'(C_RP - 1);
+                            r_state <= ST_RECOVER;
+                        end
                     end
                     ST_RECOVER: begin
                         o_rsp_valid <= 1'b1;

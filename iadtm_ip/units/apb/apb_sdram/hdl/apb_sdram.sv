@@ -11,20 +11,42 @@
 //        SD_256M16  -> 256 Mbit 16x16 (32 MB,   A[12:0], 24-bit addr)
 //        SD_512M16  -> 512 Mbit 16x16 dual-die (64 MB,   A[12:0], 25-bit addr;
 //                      Sipeed TANG SDRAM V1.1 -- A9 = die-select)
-//      All share the same command/response interface. Single 16-bit word access via regs.
-//      SD_ASYNC=1 runs the controller on a separate clock (i_sdclk) via a toggle-handshake
-//      CDC while the APB register file stays on i_pclk; SD_ASYNC=0 = single clock (i_pclk).
+//      All share the same command/response interface. SD_ASYNC=1 runs the controller on a
+//      separate clock (i_sdclk) via a toggle-handshake CDC while the APB register file stays
+//      on i_pclk; SD_ASYNC=0 = single clock (i_pclk).
+//
+//      BURST_LEN (1, 2, 4 or 8; SD_256M16 / SD_512M16 only, the HY57V641620 engine is
+//      single-word) is the SDRAM burst length. A command moves 2^CTRL.LEN_LOG2 words
+//      (LEN_LOG2 <= log2(BURST_LEN)) in one burst:
+//        - WDATA keeps the last BURST_LEN words written; a write burst of L words writes
+//          the last L of them, oldest first, to ADDR, ADDR+1, ... (WSTRB applies to each).
+//        - A read burst of L words fills RDATA: each RDATA read returns the next word,
+//          and the last word repeats once all L are read.
+//        - The SDRAM burst covers the BURST_LEN-aligned block of words holding ADDR,
+//          starting at ADDR and wrapping within the block, so keep ADDR a multiple of L
+//          for L consecutive words.
+//      With L = 1 both behave as single registers (the last WDATA write is the one
+//      written; RDATA repeats), so single-word software works unchanged. With BURST_LEN = 1
+//      the register file is exactly the single-word one (no LEN_LOG2 or burst STATUS bits).
+//      The CDC carries the word buffers as multicycle payload, like ADDR and WSTRB: do not
+//      write ADDR, WDATA, WSTRB or CTRL while cmd_pending.
 //
 //      Register map (offset from APB slot base):
 //        0x00 ID      [RO] 0x5344_524D ("SDRM")
-//        0x04 STATUS  [RO] bit0=init_done, bit1=busy, bit2=rsp_valid, bit3=cmd_pending
-//        0x08 CTRL    [RW] bit0=start pulse, bit1=write(1)/read(0)
+//        0x04 STATUS  [RO] bit0=init_done, bit1=busy, bit2=rsp_valid, bit3=cmd_pending;
+//                          BURST_LEN > 1: bit4=WBUF_FULL (BURST_LEN words written since
+//                          the last start), bit5=RBUF_EMPTY (every word of the last read
+//                          burst read), bits[11:8]=WCOUNT (words written since the last
+//                          start), bits[15:12]=RLEFT (words of the last read not yet read)
+//        0x08 CTRL    [RW] bit0=start pulse, bit1=write(1)/read(0);
+//                          BURST_LEN > 1: bits[3:2]=LEN_LOG2 (burst of 2^LEN_LOG2 words,
+//                          stored clamped to log2(BURST_LEN))
 //        0x0C ADDR    [RW] bits[24:0] SDRAM halfword address (24-bit used by 32 MB parts)
-//        0x10 WDATA   [RW] bits[15:0] write data
+//        0x10 WDATA   [RW] bits[15:0] write data (pushes a word; reads the newest)
 //        0x14 WSTRB   [RW] bits[1:0] byte enables
-//        0x18 RDATA   [RO] last read data
+//        0x18 RDATA   [RO] read data (next word of the last read burst)
 //
-//  Date:        2026-06-03
+//  Date:        2026-06-03 (bursts 2026-10-27)
 //---------------------------------------------------------------------------------------
 `default_nettype none
 module apb_sdram
@@ -39,6 +61,7 @@ module apb_sdram
     parameter bit     SD_256M16    = 1'b0,          // 1 = 256 Mbit 16x16 (32 MB, A[12:0], 24-bit addr)
     parameter bit     SD_512M16    = 1'b0,          // 1 = 512 Mbit 16x16 dual-die (64 MB, 25-bit addr; TANG SDRAM V1.1)
     parameter bit     SD_ASYNC     = 1'b0,          // 1 = run the SDRAM controller on i_sdclk (own clock domain) via a CDC
+    parameter integer BURST_LEN    = 1,             // words per SDRAM burst: 1, 2, 4 or 8 (SD_256M16 / SD_512M16 only)
     parameter integer SD_ADR_B = (SD_256M16 || SD_512M16)
                                         ? 13 :      // HY57V641620 
                                           12        // sd_a width (default = 12)
@@ -90,17 +113,27 @@ module apb_sdram
 
     localparam logic [31:0] REG_ID       = 32'h5344_524D;
 
+    // Burst geometry. The HY57V641620 engine is single-word, so it always gets BL = 1.
+    localparam integer BL   = (SD_256M16 || SD_512M16) ? BURST_LEN : 1;
+    localparam integer LMAX = $clog2(BL);                   // largest CTRL.LEN_LOG2
+    localparam integer LLW  = (BL > 1) ? $clog2(BL) : 1;    // beat index width
+    localparam integer CNTW = $clog2(BL + 1);               // word count width (0..BL)
+    localparam logic [1:0] LMAX_V = 2'(LMAX);
+
     //-----------------------------------------------------------------------------------
     // Internal Signals
     //-----------------------------------------------------------------------------------
     // Command/response registers (APB domain)      //-----------------------------------
     logic        r_cmd_write;                       // 1=write, 0=read
     logic [24:0] r_cmd_addr;                        // halfword address; 25-bit for 64 MB, low 24 used for 32 MB
-    logic [15:0] r_cmd_wdata;                       // write data
+    logic [15:0] r_wbuf [BL];                       // last BL words written to WDATA, newest in [BL-1]
+    logic [CNTW-1:0] r_wcount;                      // words written to WDATA since the last start (saturates at BL)
+    logic [1:0]  r_len_log2;                        // CTRL.LEN_LOG2: a command moves 2^r_len_log2 words
     logic [1:0]  r_cmd_wstrb;                       // write strobes (byte enables)
     logic        r_cmd_pending;                     // 1=command pending (start accepted, not yet completed); cleared on completion
     // Response registers (APB domain)              //-----------------------------------
-    logic [15:0] r_last_rdata;                      // last read data (valid at r_rsp_valid)
+    logic [15:0] r_rbuf [BL];                       // words of the last read; RDATA reads [0]
+    logic [CNTW-1:0] r_rleft;                       // words of the last read burst not yet read from RDATA
     logic        r_rsp_valid;                       // 1=read response valid (cleared on next read of STATUS or RDATA)
     // APB access decoding (APB domain)             //-----------------------------------
     logic        w_selected;                        // 1=APB slave selected (i_pselx[I])
@@ -114,6 +147,14 @@ module apb_sdram
     logic [15:0] w_sdram_rsp_rdata;                 // read data from controller (valid at w_sdram_rsp_valid)
     logic        w_sdram_init_done;                 // 1=controller has completed initialization (in i_pclk domain)
     logic        w_sdram_busy;                      // 1=controller is busy (in i_pclk domain)
+    wire [LLW-1:0] w_sdram_wr_beat;                 // write beat the controller takes from w_cmd_wdata
+    wire         w_sdram_rd_valid;                  // read beat valid (controller domain)
+    wire [LLW-1:0] w_sdram_rd_beat;                 // index of that beat
+    wire [15:0]  w_sdram_rd_data;                   // data of that beat
+    wire [LLW-1:0] w_cmd_len;                       // words - 1 of the command
+    wire [LLW-1:0] w_wbase;                         // r_wbuf index of write beat 0 (BL - words)
+    wire [15:0]  w_cmd_wdata;                       // write data of the beat the controller takes
+    logic [15:0] r_rbuf_sd [BL];                    // read beats, controller domain
     // Unused APB signals (APB domain)              //-----------------------------------
     logic        w_unused_pprot;                    // 1=unused i_pprot is non-zero (error)
     logic        w_unused_pwdata;                   // Upper APB write-data bits are unused by this register map
@@ -149,6 +190,14 @@ module apb_sdram
                           (i_paddr == ADDR_WSTRB) ||
                           (i_paddr == ADDR_RDATA);
 
+    // CTRL.LEN_LOG2 as stored: the written value, at most log2(BL)
+    function automatic logic [1:0] clamp_len(input logic [1:0] v);
+        for (int i = 0; i <= LMAX; i++)
+            if (v == 2'(i)) return v;
+        return LMAX_V;
+    endfunction
+    wire [1:0] w_len_clamped = clamp_len(i_pwdata[3:2]);
+
     assign w_unused_pprot  = ^i_pprot;
     assign w_unused_pwdata = ^i_pwdata[D-1:25];
 
@@ -172,10 +221,17 @@ module apb_sdram
                         o_prdata[1] = w_busy_p;
                         o_prdata[2] = r_rsp_valid;
                         o_prdata[3] = r_cmd_pending;
+                        if (BL > 1) begin
+                            o_prdata[4]     = (r_wcount == CNTW'(BL));   // WBUF_FULL
+                            o_prdata[5]     = (r_rleft == '0);           // RBUF_EMPTY
+                            o_prdata[11:8]  = 4'(r_wcount);              // WCOUNT
+                            o_prdata[15:12] = 4'(r_rleft);               // RLEFT
+                        end
                     end
 
                     ADDR_CTRL: begin
-                        o_prdata[1] = r_cmd_write;
+                        o_prdata[1]   = r_cmd_write;
+                        o_prdata[3:2] = r_len_log2;
                     end
 
                     ADDR_ADDR: begin
@@ -183,7 +239,7 @@ module apb_sdram
                     end
 
                     ADDR_WDATA: begin
-                        o_prdata[15:0] = r_cmd_wdata;
+                        o_prdata[15:0] = r_wbuf[BL-1];
                     end
 
                     ADDR_WSTRB: begin
@@ -191,7 +247,7 @@ module apb_sdram
                     end
 
                     ADDR_RDATA: begin
-                        o_prdata[15:0] = r_last_rdata;
+                        o_prdata[15:0] = r_rbuf[0];
                     end
 
                     default: begin
@@ -205,32 +261,64 @@ module apb_sdram
         if (!i_presetn) begin
             r_cmd_write   <= 1'b0;
             r_cmd_addr    <= 25'd0;
-            r_cmd_wdata   <= 16'd0;
             r_cmd_wstrb   <= 2'b11;
             r_cmd_pending <= 1'b0;
-            r_last_rdata  <= 16'd0;
             r_rsp_valid   <= 1'b0;
+            r_len_log2    <= 2'd0;
+            r_wcount      <= '0;
+            r_rleft       <= '0;
+            for (int k = 0; k < BL; k++) begin
+                r_wbuf[k] <= 16'd0;
+                r_rbuf[k] <= 16'd0;
+            end
         end
         else begin
             // Command lifetime: set pending on an accepted start, clear on completion
             // (w_cmd_done); w_start_ok already gates on ~r_cmd_pending so they can't
             // collide. Works identically for the sync and async (CDC) paths.
-            if (w_start_ok) r_cmd_pending <= 1'b1;
+            if (w_start_ok) begin
+                r_cmd_pending <= 1'b1;
+                r_wcount      <= '0;
+            end
+
+            // A STATUS or RDATA read clears rsp_valid. It comes before the completion
+            // below, so a completion in the same cycle (which that read did not see) wins.
+            if (w_read_en && (i_paddr == ADDR_STATUS || i_paddr == ADDR_RDATA))
+                r_rsp_valid <= 1'b0;
+
+            // RDATA read: step to the next word of the last read burst; the last stays
+            if (w_read_en && (i_paddr == ADDR_RDATA)) begin
+                if (r_rleft != '0 && r_rleft != CNTW'(1))       // more than one word left
+                    for (int k = 0; k < BL - 1; k++) r_rbuf[k] <= r_rbuf[k + 1];
+                if (r_rleft != '0) r_rleft <= r_rleft - 1'b1;
+            end
+
             if (w_cmd_done) begin
                 r_cmd_pending <= 1'b0;
                 r_rsp_valid   <= 1'b1;
-                r_last_rdata  <= w_done_rdata;
+                if (BL == 1) begin
+                    r_rbuf[0] <= w_done_rdata;              // every completion, as without bursts
+                end
+                else if (!r_cmd_write) begin
+                    for (int k = 0; k < BL; k++) r_rbuf[k] <= r_rbuf_sd[k];
+                    r_rleft <= CNTW'(1) << r_len_log2;
+                end
             end
-
-            if (w_read_en && (i_paddr == ADDR_STATUS || i_paddr == ADDR_RDATA))
-                r_rsp_valid <= 1'b0;
 
             if (w_write_en) begin
                 unique case (i_paddr)
                     // CTRL.start is handled via w_start_ok above; here just latch write dir.
-                    ADDR_CTRL:  if (i_pstrb[0]) r_cmd_write <= i_pwdata[1];
+                    ADDR_CTRL:  if (i_pstrb[0]) begin
+                                    r_cmd_write <= i_pwdata[1];
+                                    r_len_log2  <= w_len_clamped;
+                                end
                     ADDR_ADDR:  if (|i_pstrb)   r_cmd_addr  <= i_pwdata[24:0];
-                    ADDR_WDATA: if (i_pstrb[0] || i_pstrb[1]) r_cmd_wdata <= i_pwdata[15:0];
+                    // WDATA pushes a word: the buffer keeps the last BL written
+                    ADDR_WDATA: if (i_pstrb[0] || i_pstrb[1]) begin
+                                    for (int k = 0; k < BL - 1; k++) r_wbuf[k] <= r_wbuf[k + 1];
+                                    r_wbuf[BL-1] <= i_pwdata[15:0];
+                                    if (r_wcount != CNTW'(BL)) r_wcount <= r_wcount + 1'b1;
+                                end
                     ADDR_WSTRB: if (i_pstrb[0]) r_cmd_wstrb <= i_pwdata[1:0];
                     default: ;
                 endcase
@@ -248,7 +336,10 @@ module apb_sdram
     if (!SD_ASYNC) begin : g_cdc_sync
         assign w_ctrl_clk       = i_pclk;
         assign w_ctrl_rst_n      = i_presetn;
-        assign w_ctrl_cmd_valid = r_cmd_pending & w_sdram_cmd_ready; // issue while pending
+        // Issue while pending, but not in the completion cycle: r_cmd_pending clears at
+        // its end, and an engine that is ready again in that cycle (the HY57V641620 one
+        // is) would take the same command a second time.
+        assign w_ctrl_cmd_valid = r_cmd_pending & w_sdram_cmd_ready & ~w_sdram_rsp_valid;
         assign w_cmd_done       = w_sdram_rsp_valid;
         assign w_done_rdata     = w_sdram_rsp_rdata;
         assign w_init_done_p    = w_sdram_init_done;
@@ -307,6 +398,25 @@ module apb_sdram
     end
     endgenerate
 
+    //-----------------------------------------------------------------------------------
+    // Burst payload. Write beat k of an L-word burst is the k-th oldest of the last L words
+    // written, r_wbuf[BL - L + k] (indices modulo BL); read beats land in r_rbuf_sd in the
+    // controller domain and are copied into r_rbuf on completion. Both cross as multicycle
+    // payload: stable from the start to the completion.
+    //-----------------------------------------------------------------------------------
+    assign w_cmd_len   = LLW'((32'd1 << r_len_log2) - 32'd1);
+    assign w_wbase     = LLW'(BL) - LLW'(32'd1 << r_len_log2);
+    assign w_cmd_wdata = r_wbuf[LLW'(w_wbase + w_sdram_wr_beat)];
+
+    always_ff @(posedge w_ctrl_clk or negedge w_ctrl_rst_n) begin : READ_BEATS
+        if (!w_ctrl_rst_n) begin
+            for (int k = 0; k < BL; k++) r_rbuf_sd[k] <= 16'd0;
+        end
+        else if (w_sdram_rd_valid) begin
+            r_rbuf_sd[w_sdram_rd_beat] <= w_sdram_rd_data;
+        end
+    end : READ_BEATS
+
     // Controller engine: all three variants share the same cmd/rsp interface; they differ
     // only in o_sd_a width, command-address width (24 vs 25), and DQ port name. Clock,
     // reset, and cmd-valid come from the CDC generate above (i_pclk or i_sdclk domain).
@@ -316,7 +426,8 @@ module apb_sdram
         #(  //---------------------------------//----------------------------------------
             // Parameters                      // Size & Descriptions
             //---------------------------------//----------------------------------------
-            .CLK_HZ     ( CLK_HZ            )) // Frequency of i_sdclk (for timing calculations)
+            .CLK_HZ     ( CLK_HZ            ), // Frequency of i_sdclk (for timing calculations)
+            .BURST_LEN  ( BL                )) // SDRAM burst length (words per access)
         u_sdram_ctrl                           //----------------------------------------
         (   //---------------------------------//----------------------------------------
             // Global Signals                  // Size & Descriptions
@@ -329,11 +440,16 @@ module apb_sdram
             .i_cmd_valid( w_ctrl_cmd_valid  ), // [ 1] Command valid (start pulse accepted, in controller domain)
             .i_cmd_write( r_cmd_write       ), // [ 1] Command write (1) / read (0)
             .i_cmd_addr ( r_cmd_addr[24:0]  ), // [25] Command address (halfword address; 25-bit for 64 MB, low 24 used for 32 MB)
-            .i_cmd_wdata( r_cmd_wdata       ), // [16] Command write data
+            .i_cmd_wdata( w_cmd_wdata       ), // [16] Command write data (beat o_wr_beat)
             .i_cmd_wstrb( r_cmd_wstrb       ), // [ 2] Command write strobes (byte enables)
+            .i_cmd_len  ( w_cmd_len         ), // [LLW] Words - 1
             .o_cmd_ready( w_sdram_cmd_ready ), // [ 1] Command ready (controller ready to accept a command)
+            .o_wr_beat  ( w_sdram_wr_beat   ), // [LLW] Write beat taken from i_cmd_wdata
             .o_rsp_valid( w_sdram_rsp_valid ), // [ 1] Response valid (controller has a valid response)
             .o_rsp_rdata( w_sdram_rsp_rdata ), // [16] Response read data (valid at o_rsp_valid)
+            .o_rd_valid ( w_sdram_rd_valid  ), // [ 1] Read beat valid
+            .o_rd_beat  ( w_sdram_rd_beat   ), // [LLW] Read beat index
+            .o_rd_data  ( w_sdram_rd_data   ), // [16] Read beat data
             //---------------------------------//----------------------------------------
             // Status Interface                // Size & Descriptions
             //---------------------------------//----------------------------------------
@@ -359,7 +475,8 @@ module apb_sdram
         #(  //---------------------------------//----------------------------------------
             // Parameters                      // Size & Descriptions
             //---------------------------------//----------------------------------------
-            .CLK_HZ     ( CLK_HZ            )) // Frequency of i_sdclk (for timing calculations)
+            .CLK_HZ     ( CLK_HZ            ), // Frequency of i_sdclk (for timing calculations)
+            .BURST_LEN  ( BL                )) // SDRAM burst length (words per access)
         u_sdram_ctrl                           //----------------------------------------
         (   //---------------------------------//----------------------------------------
             // Global Signals                  // Size & Descriptions
@@ -372,11 +489,16 @@ module apb_sdram
             .i_cmd_valid( w_ctrl_cmd_valid  ), // [ 1] Command valid (start pulse accepted, in controller domain)
             .i_cmd_write( r_cmd_write       ), // [ 1] Command write (1) / read (0)
             .i_cmd_addr ( r_cmd_addr[23:0]  ), // [24] Command address (halfword address; 25-bit for 64 MB, low 24 used for 32 MB)
-            .i_cmd_wdata( r_cmd_wdata       ), // [16] Command write data
+            .i_cmd_wdata( w_cmd_wdata       ), // [16] Command write data (beat o_wr_beat)
             .i_cmd_wstrb( r_cmd_wstrb       ), // [ 2] Command write strobes (byte enables)
+            .i_cmd_len  ( w_cmd_len         ), // [LLW] Words - 1
             .o_cmd_ready( w_sdram_cmd_ready ), // [ 1] Command ready (controller ready to accept a command)
+            .o_wr_beat  ( w_sdram_wr_beat   ), // [LLW] Write beat taken from i_cmd_wdata
             .o_rsp_valid( w_sdram_rsp_valid ), // [ 1] Response valid (controller has a valid response)
             .o_rsp_rdata( w_sdram_rsp_rdata ), // [16] Response read data (valid at o_rsp_valid)
+            .o_rd_valid ( w_sdram_rd_valid  ), // [ 1] Read beat valid
+            .o_rd_beat  ( w_sdram_rd_beat   ), // [LLW] Read beat index
+            .o_rd_data  ( w_sdram_rd_data   ), // [16] Read beat data
             //---------------------------------//----------------------------------------
             // Status Interface                // Size & Descriptions
             //---------------------------------//----------------------------------------
@@ -398,6 +520,12 @@ module apb_sdram
             .t_sd_dq   ( io_sd_dq           ));// [16] SDRAM data bus (bidirectional, 16-bit)
     end
     else begin : g_ctrl
+        // Single-word engine (BL = 1): no beat streams, and no length input
+        wire w_unused_cmd_len = ^w_cmd_len;
+        assign w_sdram_wr_beat  = '0;
+        assign w_sdram_rd_valid = 1'b0;
+        assign w_sdram_rd_beat  = '0;
+        assign w_sdram_rd_data  = 16'd0;
         sdram_hy57v641620_controller
         #(  //---------------------------------//----------------------------------------
             // Parameters                      // Size & Descriptions
@@ -415,7 +543,7 @@ module apb_sdram
             .i_cmd_valid( w_ctrl_cmd_valid  ), // [ 1] Command valid (start pulse accepted, in controller domain)
             .i_cmd_write( r_cmd_write       ), // [ 1] Command write (1) / read (0)
             .i_cmd_addr ( r_cmd_addr[23:0]  ), // [24] Command address (halfword address; 25-bit for 64 MB, low 24 used for 32 MB)
-            .i_cmd_wdata( r_cmd_wdata       ), // [16] Command write data
+            .i_cmd_wdata( w_cmd_wdata       ), // [16] Command write data
             .i_cmd_wstrb( r_cmd_wstrb       ), // [ 2] Command write strobes (byte enables)
             .o_cmd_ready( w_sdram_cmd_ready ), // [ 1] Command ready (controller ready to accept a command)
             .o_rsp_valid( w_sdram_rsp_valid ), // [ 1] Response valid (controller has a valid response)

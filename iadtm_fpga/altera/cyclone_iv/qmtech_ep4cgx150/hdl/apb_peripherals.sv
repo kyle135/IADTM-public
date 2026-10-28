@@ -272,7 +272,8 @@ module apb_peripherals
         .O              ( 8                 ), // APB slave-select width
         .I              ( 6                 ), // Slave index (slot 6)
         .SD_512M16      ( 1'b1              ), // 512 Mbit dual-die engine (TANG SDRAM V1.1, 64 MB)
-        .SD_ASYNC       ( 1'b1              )) // run the controller on i_sdclk (50 MHz) with a CDC
+        .SD_ASYNC       ( 1'b1              ), // run the controller on i_sdclk (50 MHz) with a CDC
+        .BURST_LEN      ( 8                 )) // SDRAM bursts of up to 8 words (CTRL.LEN_LOG2)
     u_apb_sdram                                //----------------------------------------
     (   //-------------------------------------//----------------------------------------
         // Global signals                      // Size & Descriptions

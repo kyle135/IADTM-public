@@ -136,6 +136,9 @@ module apb_sdram_tb;
     // Poll STATUS.cmd_pending until clear. Also drains any stale pending
     // command left over from an earlier register-smoke write, since the
     // controller cannot clear cmd_pending until it reaches IDLE post-init.
+    // Polls STATUS until cmd_pending clears. rsp_valid is read-to-clear, so the
+    // STATUS that showed the completion is kept in idle_status for the caller.
+    logic [D-1:0] idle_status;
     task automatic wait_cmd_idle;
         logic [D-1:0] status;
         int to;
@@ -148,6 +151,7 @@ module apb_sdram_tb;
                 to = to - 1;
             end
             if (to == 0) $fatal(1, "wait_cmd_idle TIMEOUT");
+            idle_status = status;
         end
     endtask
 
@@ -218,7 +222,7 @@ module apb_sdram_tb;
         apb_write(ADDR_CTRL,  32'h0000_0001);          // write=0 (read), start=1
         wait_cmd_idle;
 
-        apb_read(ADDR_STATUS, rd); check_bit("PROTO_rsp_valid", rd[2], 1'b1);
+        check_bit("PROTO_rsp_valid", idle_status[2], 1'b1);
         apb_read(ADDR_RDATA, rd);  check_eq ("PROTO_rdata_readback", rd[15:0], 32'h0000_BEEF);
 
         wait (cdc_test_done === 1'b1);
@@ -306,6 +310,7 @@ module apb_sdram_tb;
         end
     endtask
 
+    logic [D-1:0] idle_status_b;                      // STATUS that showed the completion
     task automatic wait_cmd_idle_b;
         logic [D-1:0] status;
         int to;
@@ -318,6 +323,7 @@ module apb_sdram_tb;
                 to = to - 1;
             end
             if (to == 0) $fatal(1, "wait_cmd_idle_b TIMEOUT");
+            idle_status_b = status;
         end
     endtask
 
@@ -348,7 +354,7 @@ module apb_sdram_tb;
         apb_write_b(ADDR_CTRL,  32'h0000_0001);        // write=0 (read), start=1
         wait_cmd_idle_b;
 
-        apb_read_b(ADDR_STATUS, rd_b); check_bit("CDC_rsp_valid", rd_b[2], 1'b1);
+        check_bit("CDC_rsp_valid", idle_status_b[2], 1'b1);
         apb_read_b(ADDR_RDATA, rd_b);  check_eq ("CDC_rdata_readback", rd_b[15:0], 32'h0000_CAFE);
 
         cdc_test_done = 1'b1;

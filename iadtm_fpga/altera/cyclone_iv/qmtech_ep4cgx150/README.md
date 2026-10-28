@@ -200,7 +200,7 @@ All peripherals on the **d_** port at window 0x1000_0000–0x1000_01FF (**512 by
 | 0x1000_00C0–0x1000_00FF | apb_spi_nor (Pmod SF3 NOR, BIOS) | 3 | 64B | Implemented (`apb_spi` master, single-lane or quad I/O) |
 | 0x1000_0100–0x1000_013F | *reserved* | 4 | 64B | Free (returns PSLVERR) |
 | 0x1000_0140–0x1000_017F | *reserved* | 5 | 64B | Free (returns PSLVERR) |
-| 0x1000_0180–0x1000_01BF | apb_sdram (SDRAM #2 window) | 6 | 64B | Implemented (`sdram_512m16_controller`, full 64 MB) |
+| 0x1000_0180–0x1000_01BF | apb_sdram (SDRAM #2 window) | 6 | 64B | Implemented (`sdram_512m16_controller`, full 64 MB, bursts of up to 8 words) |
 | 0x1000_01C0–0x1000_01FF | apb_sdcard (disk) | 7 | 64B | Implemented |
 
 Slots **1, 4, 5** are reserved (no peripheral); the cluster terminates them so a stray
@@ -345,41 +345,66 @@ match the measured J4↔J5 center-to-center. Sockets tall enough to clear both m
 
 ---
 
-## SDRAM Burst Support (planned)
+## SDRAM Burst Support
 
-Both SDR controllers (`sdram_256m16_controller`, `sdram_512m16_controller`) are **single-halfword**
-today: every 16-bit access pays a full `ACTIVE` (tRCD) + `READ`/`WRITE` + `PRECHARGE` (tRP) cycle
-(mode register **BL=1**, `A10=1` auto-precharge on every column command — see
-`sdram_512m16_controller.sv:123` and `:318`). This section is the staged plan to add burst
-transfers and amortize that per-access overhead.
+Both SDR controllers (`sdram_256m16_controller`, `sdram_512m16_controller`) take a
+`BURST_LEN` parameter (1, 2, 4 or 8). `BURST_LEN=1`, the default and what `fpga_top` uses for
+SDRAM #1, is the single-halfword controller exactly: every access pays `ACTIVE` (tRCD) +
+`READ`/`WRITE` with auto-precharge (`A10=1`) + tRP. SDRAM #2 (`apb_sdram`, slot 6) runs with
+`BURST_LEN=8`.
 
-**Approach:** a fixed, programmable `BURST_LEN ∈ {1,2,4,8}` (SDRAM hardware burst, sequential,
-auto-precharge). `BURST_LEN=1` is the default and reduces to today's behavior **exactly** — a
-zero-risk default. A single burst always fits inside one `tREFI`, so the existing "refresh only
-in `ST_IDLE`" rule (`sdram_512m16_controller.sv:293`) is unaffected. The data path is
-**beat-streamed** (one word/clock in/out); the `apb_sdram` wrapper exposes it via small
-**WFIFO/RFIFO** ports plus a `LEN` field rather than widening `WDATA`/`RDATA` into a 128-bit port.
+**Design:** SDRAM hardware bursts. The mode register programs `BL = BURST_LEN` (sequential,
+`A[2:0]=log2(BURST_LEN)`), and every access is one burst with auto-precharge. `i_cmd_len`
+(words - 1) sets how many beats carry data: write beats past it are masked with DQM, and
+read beats past it are not returned. Beats stream one per clock (`ST_WR_STREAM` /
+`ST_RD_STREAM`): the controller takes write beat k from `i_cmd_wdata` while `o_wr_beat = k`,
+and returns read beat k on `o_rd_valid` / `o_rd_beat` / `o_rd_data`. A burst covers the
+`BURST_LEN`-aligned block of columns that holds the address, starting at the address and
+wrapping within the block (the SDRAM's sequential order), so an `L`-word access should start
+on a multiple of `L`. A burst fits in one `tREFI`, so refresh still runs only between
+commands; `make sdram_refresh_check` covers both engines with 8-word bursts (longest refresh
+gap 8.35 us at 20 MHz, every 8192-refresh span inside 64 ms).
 
 **Design gates** (completed gates stay listed and marked Complete; open items map to gates):
 
 | Gate | Deliverable | Status |
 |--|--|--|
-| 1 | `BURST_LEN` param + mode-register BL code (`A[2:0]=log2(BURST_LEN)`) + beat-streamed FSM (`ST_RD_STREAM`/`ST_WR_STREAM`, beat counter) in the controller; **BL=1 ≡ today** | Planned |
-| 2 | `apb_sdram` WFIFO push / RFIFO pop registers + `CTRL.LEN` field; register map is additive (offsets `0x00–0x18` unchanged) | Planned |
-| 3 | Block-MCP CDC — reuse the existing req/ack toggle handshake (`apb_sdram.sv:233-282`) with the FIFO buffer as the crossed payload (no async-FIFO gray pointers) | Planned |
-| 4 | Burst checks in `hvl/` — `sdram_512m16_controller_tb` with `BURST_LEN=8` + incrementing-DQ pattern; `apb_sdram_cdc_tb` push-8 → burst → pop-8 across the 20↔50 MHz CDC | Planned |
+| 1 | `BURST_LEN` param + mode-register BL code (`A[2:0]=log2(BURST_LEN)`) + beat-streamed FSM (`ST_RD_STREAM`/`ST_WR_STREAM`, beat counter) in both controllers, with `i_cmd_len`, `o_wr_beat` and `o_rd_valid`/`o_rd_beat`/`o_rd_data`; **BL=1 ≡ the single-halfword controller** | Complete |
+| 2 | `apb_sdram` `BURST_LEN`: `WDATA` pushes into a buffer of the last `BURST_LEN` words, `RDATA` steps through the last read burst, `CTRL.LEN_LOG2`, and STATUS `WBUF_FULL` / `RBUF_EMPTY` / `WCOUNT` / `RLEFT`; the register map is additive (offsets `0x00–0x18` unchanged, and `BURST_LEN=1` is the single-word register file exactly) | Complete |
+| 3 | Block-MCP CDC: the existing req/ack toggle handshake (`apb_sdram.sv`) with the word buffers as the crossed multicycle payload. Write beats are read from the APB-domain buffer by beat index; read beats are collected in the controller domain and copied on completion; no async-FIFO gray pointers | Complete |
+| 4 | Burst checks in `hvl/` against a behavioral SDRAM with protocol and timing checks (`hvl/sdram_model.sv`): `sdram_512m16_controller_tb` with `BURST_LEN=8` and an incrementing-DQ burst (also BL 1/2/4, CAS 3, and the 256m16 engine); `apb_sdram_cdc_tb` push-8 → burst → pop-8 across the 20↔50 MHz CDC (also single-clock, BL=1 and the 256m16 engine). `make hvl_check` | Complete |
 | 5 *(opt.)* | Async-FIFO streaming / DMA descriptor engine for continuous back-pressured transfer | Deferred |
 
-**Bandwidth** (50 MHz controller clock, CAS 2, approximate, derived from the FSM cycle counts):
-single-word today ≈ **~6 SDRAM-clocks/word**; `BL=8` ≈ `ACTIVE(1)+READ(1)+CAS(2)+8 beats+tRP(1)`
-≈ **~13 clocks / 8 words ≈ 1.6 clk/word** — roughly **4×** at the DRAM pins, and a larger
-multiplier once the per-command CDC/APB overhead is amortized over 8 words instead of 1.
+**Bandwidth** at the DRAM, measured in simulation at 50 MHz and CAS 2 (clocks from one
+accepted command to the next, back to back):
 
-**Register-map delta (Gate 2)** — additive to the `apb_sdram` map:
-- `0x08 CTRL` — add a `LEN_LOG2` field (0..3 → BL 1/2/4/8); bit0 start / bit1 write unchanged.
-- `0x10 WDATA` — becomes the **WFIFO push** port (write N words before start).
-- `0x18 RDATA` — becomes the **RFIFO pop** port (read N words after done).
-- `0x04 STATUS` — add `wfifo_full`, `rfifo_empty`, `beat_count`.
+| Access | Read | Write |
+|---|---|---|
+| One word, `BURST_LEN=1` | 8 clocks | 6 clocks |
+| 8-word burst (`BURST_LEN=8`) | 15 clocks (≈1.9 per word, 4.3×) | 13 clocks (≈1.6 per word, 3.7×) |
+| One word with `BURST_LEN=8` | 15 clocks | 13 clocks |
+
+A single word with `BURST_LEN=8` costs a whole burst at the pins, but through the 20 MHz APB
+and the CDC the per-command register writes, crossing and polling dominate, and a burst pays
+them once per 8 words instead of once per word.
+
+**Register map (Gate 2)**, additive to the `apb_sdram` map when `BURST_LEN > 1`:
+- `0x04 STATUS` — bit4 `WBUF_FULL` (`BURST_LEN` words written since the last start), bit5
+  `RBUF_EMPTY` (every word of the last read burst read), bits[11:8] `WCOUNT`, bits[15:12]
+  `RLEFT` (words of the last read not yet read).
+- `0x08 CTRL` — bits[3:2] `LEN_LOG2` (0..3 → 1/2/4/8 words, stored clamped to
+  `log2(BURST_LEN)`); bit0 start / bit1 write unchanged.
+- `0x10 WDATA` — push: keeps the last `BURST_LEN` words written; a write of `L` words writes
+  the last `L` pushed, oldest first, to `ADDR`, `ADDR+1`, ... (`WSTRB` applies to each).
+  Reads back the newest word.
+- `0x18 RDATA` — each read returns the next word of the last read burst; the last word
+  repeats once all are read.
+
+With `L = 1` both behave as the old single registers (the last `WDATA` write is the one
+written, `RDATA` repeats), so single-word software runs unchanged. A burst write is `ADDR`,
+`WSTRB`, `L` × `WDATA`, `CTRL = LEN_LOG2 << 2 | 3`, then poll `STATUS.cmd_pending`; a burst
+read is `ADDR`, `CTRL = LEN_LOG2 << 2 | 1`, poll, then `L` × `RDATA`. Do not write `ADDR`,
+`WDATA`, `WSTRB` or `CTRL` while `cmd_pending`: they are the crossing's payload.
 
 ---
 
@@ -522,7 +547,7 @@ Resolved and benign-by-design items, with rationale, remain in the
 2. **Memory:**
    - Optional: also map SDRAM #2 into the CPU memory arbiter as contiguous main RAM
    - Validate `apb_sdcard` against a physical microSD (CRC/timing, R2/R3 cases, multi-block)
-   - Burst SDRAM support — Gates 1–5 in the **SDRAM Burst Support** section above
+   - Optional: SDRAM streaming / DMA engine — Gate 5 in the **SDRAM Burst Support** section above
 
 3. **Timing Optimization (optional):**
    - Restore 25 MHz if the CP0 read path is pipelined in RTL
@@ -866,3 +891,4 @@ committed (the tracked prepare-commit-msg hook auto-applies only the area tag, n
 | 2026-07-24 | `71d2cb8d` | Added a top-level **`fpga_top` block diagram** (`doc/fpga_top_diagram.svg` + rasterized `.png`) generated from the RTL — quad-core `mips32_1x4` (i_/d_ AHB-Lite), boot ROM, SDRAM #1 sequencer + `sdram_256m16_controller`, AHB→APB bridge, and the `apb_peripherals` cluster (slots 0/2/3/6/7) fanning out to the external devices, with `sys_pll` clock domains (20 MHz / 50 MHz CDC) color-coded — and embedded the PNG at the top of the README | Kyle D. Gilsdorf |
 | 2026-10-24 | (pending) | **SDRAM refresh interval verified (`VER-004`).** The refresh timer in `sdram_256m16_controller`, `sdram_512m16_controller` and the board copy of `sdram_hy57v641620_controller` wrapped after `C_REFI + 1` clocks, so the average interval was 7,850 ns for SDRAM #1 at 20 MHz and 7,820 ns for SDRAM #2 at 50 MHz, over the 7,812.5 ns that 8,192 refreshes per 64 ms allow; it now wraps after `C_REFI` clocks (7,800 ns). Added `hvl/sdram_refresh_tb.sv` and `make sdram_refresh_check`, which fails the old timer and passes the new one under back-to-back traffic. Fixed the Makefile's `tools.mk`, boot-ROM and OpenOCD paths, which were one directory short after the move to `cyclone_iv/`. | Kyle D. Gilsdorf |
 | 2026-10-27 | (pending) | **Quad-I/O SPI NOR path (`FEAT-011`).** `apb_spi_nor` (slot 3) now drives all four SF3 DQ lanes through per-lane tristates in `fpga_top` (weak pull-ups on in the QSF). Out of reset it is single-lane SPI as before. Its QSPI register (`0x1000_00E4`) selects 1-1-4 and 1-4-4 reads, 0-31 dummy clocks and a held-CS burst, in which each start reads one more word: a held 1-4-4 burst reads 4 KB in about 1.6 ms of SCLK time at 5 MHz, against 14.7 ms one word at a time. See the SPI-NOR flash section for the stage-0 sequence. Verified with a pin-level flash model in `spi_master_tb` and `apb_spi_tb`. Quartus cannot build the project in place (`BUG-020`); a scratch copy with the source paths resolved and `math_common_pkg.sv` added meets timing at every corner (worst setup +3.822 ns Slow 1200mV 100C, hold +0.166 ns; 96,488 LEs, 64%). Removed the QSPI item from Future Work. | Kyle D. Gilsdorf |
+| 2026-10-27 | (pending) | **Burst SDRAM, Gates 1-4 Complete (`FEAT-013`).** Both SDR controllers take `BURST_LEN` (SDRAM #1 stays at 1), and `apb_sdram` exposes bursts of up to 8 words on SDRAM #2 (WDATA push / RDATA pop, `CTRL.LEN_LOG2`, burst STATUS fields; see **SDRAM Burst Support**). New `hvl/sdram_model.sv` (behavioral SDRAM with protocol and timing checks) backs the rewritten `sdram_512m16_controller_tb` and `apb_sdram_cdc_tb`; `fpga_top_tb` runs 11 configurations under Verilator (`make hvl_check`, 165 checks), and `make sdram_refresh_check` adds 8-word bursts. A scratch copy of the Quartus project (the in-place build is `BUG-020`) meets timing at every corner (worst setup +4.742 ns, hold +0.166 ns), but in that netlist the AHB-to-APB bridge's PENABLE is stuck at 0 and every APB slave's register file is removed. So the board build does not yet contain the APB peripheral logic, the new burst buffers included. | Kyle D. Gilsdorf |

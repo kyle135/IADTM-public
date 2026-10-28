@@ -38,7 +38,7 @@ CABLE       ?= USB-Blaster [$(EP4CGX150_USB_PATH)]
 
 PROJECT_FILE := $(PROJECT_DIR)/$(PROJECT).qpf
 
-.PHONY: all build synth fit asm sta bit program sim quartus_sim clean help bootrom_sync quartus_check_ep4cgx150 ocd_check_ep4cgx150 program_openocd sdram_refresh_check
+.PHONY: all build synth fit asm sta bit program sim quartus_sim clean help bootrom_sync quartus_check_ep4cgx150 ocd_check_ep4cgx150 program_openocd sdram_refresh_check hvl_check
 
 all: bit
 
@@ -133,25 +133,48 @@ quartus_sim: bit
 
 # ----------------------------------------------------------------------
 # SDRAM refresh-interval check (Verilator): each controller at the clock the
-# board runs it at, under back-to-back random traffic. Fields: ENGINE CLK_HZ
-# REF_ROWS module (see hvl/sdram_refresh_tb.sv).
+# board runs it at, under back-to-back random traffic, and the two burst-capable
+# engines again with 8-word bursts. Fields: ENGINE CLK_HZ REF_ROWS BURST_LEN module
+# (see hvl/sdram_refresh_tb.sv).
 # ----------------------------------------------------------------------
-REFRESH_CONFIGS := 0:20000000:8192:sdram_256m16_controller \
-                   1:50000000:8192:sdram_512m16_controller \
-                   2:20000000:4096:sdram_hy57v641620_controller
+REFRESH_CONFIGS := 0:20000000:8192:1:sdram_256m16_controller \
+                   1:50000000:8192:1:sdram_512m16_controller \
+                   2:20000000:4096:1:sdram_hy57v641620_controller \
+                   0:20000000:8192:8:sdram_256m16_controller \
+                   1:50000000:8192:8:sdram_512m16_controller
 
 sdram_refresh_check:
 	@rm -f sdram_refresh.log
 	@set -e; for cfg in $(REFRESH_CONFIGS); do \
-		e=$${cfg%%:*}; rest=$${cfg#*:}; hz=$${rest%%:*}; rest=$${rest#*:}; rows=$${rest%%:*}; mod=$${rest#*:}; \
+		e=$${cfg%%:*}; rest=$${cfg#*:}; hz=$${rest%%:*}; rest=$${rest#*:}; rows=$${rest%%:*}; rest=$${rest#*:}; \
+		bl=$${rest%%:*}; mod=$${rest#*:}; \
 		$(VERILATOR) --binary --timing -Wno-fatal -Wno-lint -Wno-style -sv \
-		    --top-module sdram_refresh_tb -GENGINE=$$e -GCLK_HZ=$$hz -GREF_ROWS=$$rows \
-		    --Mdir obj_refresh_$$e -o sim hdl/$$mod.sv hvl/sdram_refresh_tb.sv > obj_refresh_$$e.log 2>&1 \
-		    || { cat obj_refresh_$$e.log; exit 1; }; \
-		./obj_refresh_$$e/sim | tee -a sdram_refresh.log | grep '^\[sdram_refresh_tb\]'; \
+		    --top-module sdram_refresh_tb -GENGINE=$$e -GCLK_HZ=$$hz -GREF_ROWS=$$rows -GBURST_LEN=$$bl \
+		    --Mdir obj_refresh_$${e}_bl$$bl -o sim hdl/$$mod.sv hvl/sdram_refresh_tb.sv > obj_refresh_$${e}_bl$$bl.log 2>&1 \
+		    || { cat obj_refresh_$${e}_bl$$bl.log; exit 1; }; \
+		./obj_refresh_$${e}_bl$$bl/sim | tee -a sdram_refresh.log | grep '^\[sdram_refresh_tb\]'; \
 	done
 
+# ----------------------------------------------------------------------
+# Board verification suite (Verilator): hvl/fpga_top_tb.sv runs the SDRAM controller
+# and apb_sdram checkers against hvl/sdram_model.sv (see the harness header).
+# ----------------------------------------------------------------------
+HVL_CHECK_SRCS := hdl/sdram_256m16_controller.sv hdl/sdram_512m16_controller.sv \
+                  hdl/sdram_hy57v641620_controller.sv \
+                  ../../../../iadtm_ip/units/apb/apb_sdram/hdl/apb_sdram.sv \
+                  hvl/sdram_model.sv hvl/sdram_512m16_controller_tb.sv hvl/apb_sdram_cdc_tb.sv \
+                  hvl/fpga_top_tb.sv
+
+hvl_check:
+	@rm -f hvl_check.log
+	$(VERILATOR) --binary --timing -Wno-fatal -Wno-lint -Wno-style -sv \
+	    --top-module fpga_top_tb --Mdir obj_hvl_check -o sim $(HVL_CHECK_SRCS) > obj_hvl_check.log 2>&1 \
+	    || { cat obj_hvl_check.log; exit 1; }
+	./obj_hvl_check/sim | tee hvl_check.log | grep -E '^\[FAIL\]|^\[VIOL\]|^  '
+	@grep -q 'RESULT: PASS' hvl_check.log
+
 clean:
+	rm -rf obj_hvl_check obj_hvl_check.log hvl_check.log
 	rm -rf obj_refresh_* sdram_refresh.log
 	rm -rf $(PROJECT_DIR)/db
 	rm -rf $(PROJECT_DIR)/incremental_db
@@ -173,6 +196,7 @@ help:
 		  '  make sim    - generate Quartus simulation files for Questa/ModelSim' \
 		  '  make quartus_sim - alias of sim' \
 	  '  make sdram_refresh_check - simulate the SDRAM refresh interval of each controller' \
+	  '  make hvl_check - run the SDRAM controller and apb_sdram checkers (Verilator)' \
 	  '  make clean  - remove Quartus-generated build artifacts' \
 	  '' \
 	  'Variables:' \

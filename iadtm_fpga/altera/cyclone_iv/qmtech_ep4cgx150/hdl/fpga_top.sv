@@ -727,9 +727,16 @@ module fpga_top
         .i_cmd_addr      ( r_sdram_cmd_addr ), // [24] Halfword-aligned SDRAM address (A0=0 for word, A0=1 for upper half)
         .i_cmd_wdata     ( r_sdram_cmd_wdata), // [16] Write data (for write commands)
         .i_cmd_wstrb     ( r_sdram_cmd_wstrb), // [ 2] Write strobe (for write commands; bit 0 = lower half, bit 1 = upper half)
+        .i_cmd_len       ( 1'b0             ), // [ 1] One word per access (BURST_LEN = 1)
         .o_cmd_ready     ( w_sdram_cmd_ready), // [ 1] Command ready / accept (1 cycle)
         .o_rsp_valid     ( w_sdram_rsp_valid), // [ 1] Response valid strobe (1 cycle)
         .o_rsp_rdata     ( w_sdram_rsp_rdata), // [16] Read data (for read commands)
+        /* verilator lint_off PINCONNECTEMPTY */
+        .o_wr_beat       (                  ), // [ 1] Burst beat streams: unused at BURST_LEN = 1
+        .o_rd_valid      (                  ), // [ 1]
+        .o_rd_beat       (                  ), // [ 1]
+        .o_rd_data       (                  ), // [16]
+        /* verilator lint_on PINCONNECTEMPTY */
         .o_init_done     ( w_sdram_init_done), // [ 1] Initialization done (controller ready)
         .o_busy          ( w_sdram_busy     ), // [ 1] Busy flag (controller is processing a command)
         //-------------------------------------//---------------------------------------
