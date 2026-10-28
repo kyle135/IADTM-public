@@ -499,8 +499,10 @@ modes. The Sky130 hard-macro path is not used when splitting.
 | T11   | `SCRUB_ENABLE=1` (single-clock)    | Seed a clean word, hierarchically flip one bit in the stored codeword, hold the user idle for `4 × SD × 4` cycles, then verify the scrubber repaired the storage |
 | T12   | `SCRUB_ENABLE=1` (single-clock)    | Scrubber against user traffic, each case aimed at the write-back cycle of a faulty word: a user write elsewhere holds the write-back off (`o_scrub_correct = 0`) and the scrubber retries the same address; a user write to the faulty word is not overwritten; reads on every cycle while the scrubber repairs another word see no change, and `rdata` holds while the user is idle; every word reads back clean afterwards |
 
-Test summary on the last run (Icarus Verilog 11.0): **29638 PASS, 0 FAIL** (906 from T1–T12 plus
-28732 from the `ecc_env` configurations below). Under Vivado 2024.2 xsim, T1–T12 and the Hamming
+Test summary on the last run (Verilator 5.052, 2026-10-27): **29633 PASS, 0 FAIL** (904 from
+T1–T12 plus 28729 from the `ecc_env` configurations below). Icarus Verilog 11.0 ran 29638 checks
+with 0 FAIL; the random patterns differ between the two simulators, so the beyond-T counts and
+the checks that depend on them differ by a few. Under Vivado 2024.2 xsim, T1–T12 and the Hamming
 configurations pass; the Reed-Solomon configurations fail there, as they already did before the
 scrubber change (`VER-020`).
 
@@ -559,7 +561,7 @@ write-back that is dropped instead of retried (T12 fails), and a scrub read on a
 
 ```bash
 cd iadtm_ip/units/memory/ecc_memory
-make iverilog_all      # icarus + vvp
+make verilator_all     # Verilator; C++ built at -O0 (see the Makefile)
 make xilinx_all        # xvlog + xelab + xsim
 make questa_all        # vlib + vlog + vsim
 ```
@@ -706,3 +708,4 @@ No known functional issues. Optional enhancements parked for later:
 | 2026-10-09 | Kyle Gilsdorf  | **Reed-Solomon symbol code and split storage.** New parameters `CODE` (0 = Hamming SECDED, the default; 1 = Reed-Solomon), `SYM`, `RS_T` (one or two wrong symbols corrected per word, so a burst inside a symbol, or inside two symbols with `RS_T = 2`, is corrected) and `SPLIT_STORAGE` (data part and check part in separate arrays). The default configuration, the port list and the stored codeword layout are unchanged (28,941 cells in a generic Yosys run before and after). Reed-Solomon uses a systematic encoder over GF(2^`SYM`) and a combinational syndrome decoder (Cramer's rule, Chien search, corrected-word check, shortened-code pad check). Testbench extended with `ecc_env` (fourteen configurations: independent known-answer check symbols, every single-symbol / single-bit and every double-bit or symbol-pair error, bursts, more-than-`RS_T` errors with a re-encode check of claimed corrections, faults in the stored arrays, scrubber write-back; 40 RTL mutants caught), **29412 PASS, 0 FAIL**. | • [closed] **Multi-symbol codes**<br>• [closed] **Asymmetric data / codeword storage** |
 | 2026-10-13 | Kyle Gilsdorf  | **Altera synthesis targets the EP4CE115.** The unit completes the shared `xilinx_synth` / `altera_synth` targets (`e235f1f6`). The codeword memory is read asynchronously, which Cyclone IV block RAM cannot do, so Quartus builds it from 13,325 registers (23,294 logic elements) at the default `N = 8`, `D = 1024`; the Makefile sets `ALTERA_SYNTH_DEVICE` to the EP4CE115 because the EP4CE6 has 6,272 logic elements. Vivado maps the same configuration to half a block RAM tile on the `xc7a35t`. No RTL change. | _none_ |
 | 2026-10-24 | Kyle Gilsdorf  | **Scrubber moved to the write clock (`BUG-008`).** The scrubber now reads, decodes and writes back entirely on `wclk` through the write-side port, with its own decoder and re-encoder, so `SCRUB_ENABLE = 1` no longer requires `wclk == rclk` and never uses the read port; `o_scrub_*` are in the `wclk` domain and `wrst` resets the scrubber. The old single-clock scrubber also corrupted data whenever the user was active mid-iteration: a user write in the write-back cycle was dropped, a user read in the wait cycle made it write that word's corrected data into the scrubbed address, and a user write to the scrubbed address was overwritten by the stale correction. Now a user write always takes the port and a pre-empted write-back is retried. The Hamming encoder and decoder became functions shared by both paths. New T12 and a dual-clock traffic phase in the scrubber `ecc_env` configurations; three scrubber mutants caught. **29638 PASS, 0 FAIL** (Icarus). Generic Yosys: default 28,941 cells (28,940 before); the scrubber costs its own decoder (§9.3). | • [closed] **Scrubber CDC** (`BUG-008`)<br>• [closed] Scrubber lost or redirected user data when the user was active during a scrub iteration |
+| 2026-10-27 | Kyle Gilsdorf  | **Moved from Icarus to Verilator 5.052** (`make verilator_all`): 29633 PASS, 0 FAIL. The Makefile builds without UVM and compiles the generated C++ at `-O0`: at the default `-Os`, g++ did not finish the file holding the Reed-Solomon decode in three hours. |

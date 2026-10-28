@@ -21,6 +21,11 @@ ALTERA_SYNTH_DEVICE     := EP4CE115F29C7
 TOP_NAME                := ecc_memory
 # Memory unit: keep the inferred storage as $mem_v2 in §9.3 instead of
 # expanding every bit to a discrete flop.
+# Directed bench, no UVM. -O0: at the default -Os, g++ did not finish one generated
+# file (the Reed-Solomon decode of the RS configurations) in three hours; at -O0 the
+# whole build takes seconds and the bench still runs in under a second.
+VERILATOR_USE_UVM       := 0
+VERILATOR_CFLAGS        := -O0
 # Include dependencies
 include $(abspath $(IADTM_IP_DIRECTORY)/inc/tools.mk)
 include $(abspath $(IADTM_IP_DIRECTORY)/units/$(IP_NAME)/$(TOP_NAME)/inc/$(TOP_NAME)_filelist.mk)
@@ -46,6 +51,7 @@ VERILOG_HVL_FILES       := $(sort $(ALL_VERILOG_HVL_FILES))
 #----------------------------------------------------------------------------------------
 # Clean
 clean:
+	-rm -rf obj_dir_*
 	-rm -f $(TOP_NAME)_tb
 	-rm -f *.vcd
 	-rm -f *.vcd.fst
@@ -57,9 +63,9 @@ clean:
 	-rm -f *.timestamp
 
 # Simulate
-iverilog_all: .iverilog.simulate.timestamp
+verilator_all: .verilator.simulate.timestamp
 xilinx_all: .xilinx.simulate.timestamp
 questa_all: .questa.simulate.timestamp
 
 # Synthesize
-.PHONY: clean iverilog_all xilinx_all questa_all synthesize_design
+.PHONY: clean verilator_all xilinx_all questa_all synthesize_design
