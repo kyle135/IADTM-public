@@ -11,7 +11,7 @@
 //              slave SDA). The slave detects START/STOP, matches its address,
 //              ACKs, sinks written bytes, and sources read bytes MSB-first.
 //              Tests: a 2-byte write, a 2-byte read, and an unaddressed-slave
-//              NACK. Runs under Icarus Verilog (`make iverilog_all`).
+//              NACK. Runs under Verilator (`make verilator_all`).
 //---------------------------------------------------------------------------------------
 `default_nettype none
 `timescale 1ns/1ps

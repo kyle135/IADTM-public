@@ -74,8 +74,8 @@ export VSIM := $(QUESTA_HOME_BIN)/vsim$(QUESTA_EXE)
 # Windows file APIs accept either, and forward slashes survive Make/shell
 # expansion intact. Backslashes (e.g. \\wsl.localhost\Ubuntu\home\...) are
 # eaten by the shell as escape sequences before the .exe ever sees them.
-# On non-WSL hosts, to_win is the identity so the Linux Xilinx/iverilog/
-# verilator flows stay unaffected.
+# On non-WSL hosts, to_win is the identity so the Linux Xilinx and Verilator
+# flows stay unaffected.
 WSLPATH := $(shell command -v wslpath 2>/dev/null)
 ifeq ($(WSLPATH),)
 to_win = $(1)
@@ -188,12 +188,6 @@ VCS_ORDERED_HDL_FILES = $(call vcs_pkg_first,$(VERILOG_HDL_FILES))
 VCS_ORDERED_HVL_FILES = $(call vcs_pkg_first,$(VERILOG_HVL_FILES))
 
 #----------------------------------------------------------------------------------------
-# Icarus Verilog Tools
-#----------------------------------------------------------------------------------------
-export IVERILOG := $(shell which iverilog 2>/dev/null)
-export VVP      := $(shell which vvp     2>/dev/null)
-
-#----------------------------------------------------------------------------------------
 # Verilator Tools
 #----------------------------------------------------------------------------------------
 VERILATOR_HOME ?= /NAS/tools/verilator/5.052
@@ -302,8 +296,7 @@ C_FILES           ?= $(ALL_C_FILES)
 #----------------------------------------------------------------------------------------
 .PHONY: clean clean_global display_tools display_directories display_files \
         display_design_information open_waveforms \
-        iverilog_compile_for_simulation iverilog_command_line_simulation \
-	iverilog_all questa_all xilinx_all vcs_all vcs_gui synthesize_design \
+	verilator_all questa_all xilinx_all vcs_all vcs_gui synthesize_design \
 		librelane_inputs librelane_prepare librelane_synth librelane clean_librelane \
 		xilinx_synth xilinx_ise_synth altera_synth fpga_synth clean_fpga_synth \
 		xilinx_impl altera_impl fpga_impl clean_fpga_impl \
@@ -321,8 +314,6 @@ ip_clean_global : clean
 	@rm -rf .librelane_prep
 
 ip_display_tools : ip_clean_global
-	@echo "[iVerilog]            $(IVERILOG)"
-	@echo "[VVP]                 $(VVP)"
 	@echo "[Verilator]           $(VERILATOR)"
 	@echo "[LibreLane]           $(LIBRELANE_CMD)"
 	@echo "[LibreLane PDK Root]  $(LIBRELANE_PDK_ROOT)"
@@ -755,58 +746,6 @@ clean_fpga_impl:
 # just `make vcs_all` after including tools.mk without local plumbing.
 vcs_all: .vcs.simulate.timestamp
 vcs_gui: .vcs.gui_simulate.timestamp
-
-#----------------------------------------------------------------------------------------
-# iVerilog simulator (https://iverilog.icarus.com/)
-#----------------------------------------------------------------------------------------
-.iverilog.compile.timestamp: display_design_information
-	$(foreach top, $(TOPS), \
-		set -o pipefail; \
-		$(IVERILOG) \
-			-g2012 \
-			-Wall \
-			$(addprefix -I,$(VERILOG_INCLUDE)) \
-			-DYEAR=$(YEAR) \
-			-DMONTH=$(MONTH) \
-			-DDAY=$(DAY) \
-			-DHOUR=$(HOUR) \
-			-DMINUTE=$(MINUTE) \
-			-DSECOND=$(SECOND) \
-			-s $(top)_tb \
-			-o $(top)_tb.vvp \
-			$(VERILOG_HDL_FILES) \
-			$(VERILOG_HVL_FILES) \
-			| tee $(top)_iverilog.log; \
-	)
-	touch $@
-
-.iverilog.simulate.timestamp: .iverilog.compile.timestamp
-	$(foreach top, $(TOPS), \
-		set -o pipefail; \
-		$(VVP) \
-			-n \
-			$(top)_tb.vvp \
-			| tee $(top)_vvp.log; \
-	)
-	touch $@
-
-.iverilog.lint.timestamp: display_design_information
-	$(foreach top, $(TOPS), \
-		$(IVERILOG) \
-			-g2012 \
-			-Wall \
-			-t null \
-			$(addprefix -I,$(VERILOG_INCLUDE)) \
-			-s $(top)_tb \
-			$(VERILOG_HDL_FILES) \
-			$(VERILOG_HVL_FILES) \
-			| tee $(top)_iverilog_lint.log; \
-	)
-	touch $@
-
-# Legacy aliases
-iverilog_compile_for_simulation: .iverilog.compile.timestamp
-iverilog_command_line_simulation: .iverilog.simulate.timestamp
 
 # Treat these log signatures as smoke failures even when simulator exits 0.
 # The UVM error/fatal terms match only a non-zero count in the end-of-test report

@@ -18,7 +18,7 @@
 //              window around its sample edge (inverted outside it), and checks MOSI and CS
 //              setup/hold, so a master that samples or shifts on the wrong edge fails.
 //
-//              Runs under Icarus Verilog (`make iverilog_all`).
+//              Runs under Verilator (`make verilator_all`).
 //---------------------------------------------------------------------------------------
 `default_nettype none
 `timescale 1ns/1ps
