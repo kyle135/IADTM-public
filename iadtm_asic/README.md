@@ -1,675 +1,368 @@
-# IADTM — ASIC Development Tracking
+# IADTM_1000 — Feature Roadmap and Development Tracker
 
-This file is the single source of truth for ASIC-specific development across the
-`iadtm_asic/` subtree. It is updated after each milestone and reflects the current
-implementation state of the **IADTM_1000** ASIC target.
+**Revision:** 0.2  
+**Updated:** October 29, 2026  
+**CPU target:** Four 32-bit MIPS cores  
+**Planning target:** SKY130 ASIC, with simulation and FPGA prototyping as verification platforms
 
-Planning state: ✅ Done &nbsp;|&nbsp; 🔧 In Progress &nbsp;|&nbsp; ❌ Not Started &nbsp;|&nbsp; ⚠️ Blocked
+This document defines the features to pursue, their proposed implementation order, and the evidence needed to close each item. It consolidates the ASIC development tracker and the SoC feature inventory into one roadmap.
 
-Maturity uses the repository-wide evidence ladder: **Stub**, **Behavioral**,
-**Simulation Verified**, **Synthesized**, **Timing Closed**, and **Hardware
-Verified**.
+The four-core MIPS target and removal of the standalone NPU are established decisions. Priorities below are a proposed development sequence; they do not establish an approved first-silicon feature set or imply that listed features are already implemented. Current RTL, build logs, and timing reports were not available for this revision. Historical implementation claims are recorded separately in Section 7.
 
-| Acronym	    | Meaning                           |
-| ----------- | --------------------------------- |
-| MCU	        | Microcontroller Unit              |
-| FPU	        | Floating-Point Unit               |
-| DSP	        | Digital Signal Processing         |
-| SIMD	      | Single Instruction, Multiple Data |
-| NPU	        | Neural Processing Unit            |
-| TCM	        | Tightly-Coupled Memory            |
-| ECC	        | Error-Correcting Code             |
-| MPU	        | Memory Protection Unit            |
-| DMA	        | Direct Memory Access              |
-| ADC         | Analog-to-Digital                 |
-| DAC         | Digital-to-Analog Converter       |
-| PWM	        | Pulse-Width Modulation            |
-| PHY	        | Physical-layer transceiver        |
-| TSN	        | Time-Sensitive Networking         |
-| HSM	        | Hardware Security Module          |
-| PSA	        | Platform Security Architecture    |
-| SIL         | Safety Integrity Level            |
-| ASIL	      |  Automotive SIL                   |
+## 1. Target and priorities
 
----
+### 1.1. Architecture baseline
 
-- 1. Compute
-  - 1.1. High-end core: Arm Cortex-M7, M55, or M85 running at about 400 MHz to 1 GHz. A few parts are RISC-V instead.
-  - 1.2. Dual or heterogeneous cores: for example an M7 paired with an M4 or M33. One core handles real-time control and the other runs the application or connectivity stack.
-  - 1.3. Double-precision FPU and DSP/SIMD extensions. The M55 and M85 add Helium (MVE, the M-Vector Extension), which is 128-bit vector processing.
-- 1.4. On-chip NPU for edge AI: Arm Ethos-U55/U65, ST Neural-ART, or a vendor's own design. These deliver roughly 0.1 to 1+ TOPS (trillions of operations per second).
-# Flagship SoC Microcontroller — Compute and Hardware Accelerators
+| Area | Baseline |
+| --- | --- |
+| CPU | Four 32-bit MIPS cores. Exact ISA revision, ABI, privilege model, and endianness must be frozen. |
+| Execution model | Multicore workload partitioning with explicit boot, synchronization, interrupt, and shared-memory behavior. SMP versus AMP remains open. |
+| Arithmetic | Single- and double-precision floating-point capability remains a design objective. Per-core FPUs versus a shared accelerator remains open. |
+| Accelerators | Common control, DMA, completion, error, and software interfaces. Arithmetic, DSP, cryptography, and graphics are distinct feature families. |
+| Process and cells | Existing planning baseline: `sky130A` and `sky130_fd_sc_hd`. Pin the PDK, cell-library, and tool versions before relying on physical results. |
+| Memories | Boot ROM and SRAM for initial bring-up; TCM, caches, ECC, and external memory added against explicit budgets. OpenRAM SRAM and LiteDRAM DDR2 are candidates from the prior plan. |
+| Frequency and capacity | TBD from implementation evidence. The earlier 400 MHz–1 GHz range, 1–4 MB SRAM, and 2–8 MB embedded flash are unallocated ambitions, not accepted requirements. |
+| Physical interfaces | Every enabled interface needs a defined controller, PHY or pad solution, clocking, pin allocation, and verification plan. |
+| Excluded architecture items | Arm Cortex cores, Arm Helium/MVE, Arm TrustZone-M, and a standalone NPU. MIPS-compatible protection and general vector/matrix arithmetic remain in scope. |
 
-**Revision:** 0.1 — working feature specification  
-**Date:** October 28, 2026  
-**CPU baseline:** Four 32-bit MIPS cores
+### 1.2. Proposed priority levels
 
-This document combines the initial feature inventory with the proposed accelerator expansion. The four-core MIPS CPU choice is confirmed. Accelerator capabilities are design candidates; their implementation priority, capacities, performance, and resource budgets require allocation before implementation.
-
-The standalone NPU item has been removed. Hardware Accelerators is now Section 1.4, formerly Section 1.5. General-purpose matrix and vector arithmetic remains part of the math accelerator family.
-
-References are linked beside the relevant features. Standards, algorithm papers, interface specifications, implementation guidance, and certification schemes are identified separately. Some publisher links provide a public description while the full specification requires purchase or membership. A linked document is a reference, not a claim of implemented compliance. Freeze the applicable edition, profile, amendments, and errata for each implemented block.
-
-## 1. Compute
-
-### 1.1. Four-core 32-bit MIPS CPU complex
-
-- Four CPU cores implementing a selected 32-bit MIPS ISA revision.
-- Specify the exact ISA revision, ABI, endianness, privilege model, exceptions, and interrupt behavior.
-- Define private and shared caches, local memories, and the shared-memory architecture.
-- Specify reset, boot, secondary-core startup, debug, and per-core interrupt routing.
-- Establish CPU and interconnect clock targets against the selected FPGA or ASIC technology. The original 400 MHz–1 GHz planning range is not a validated implementation frequency.
-
-### 1.2. Multicore execution and workload partitioning
-
-- Support a defined execution model: symmetric multiprocessing, asymmetric multiprocessing, or an explicitly supported combination.
-- Allow workload partitioning among real-time control, application processing, communications, and accelerator management.
-- Define interprocessor interrupts, mailboxes, atomic synchronization, and memory-ordering rules.
-- Specify core-to-core cache coherency or the required software cache-maintenance protocol.
-- Define shared-resource arbitration and interrupt affinity for time-sensitive workloads.
-- CPU role assignments are software configuration choices until the application architecture is frozen.
-
-### 1.3. CPU floating-point, DSP, and SIMD capability
-
-- Retain double-precision floating-point capability as a design objective; specify whether it is provided by per-core FPUs, a shared accelerator, or both.
-- Specify single- and double-precision operations, rounding modes, exception behavior, and context-switch requirements.
-- Select DSP/SIMD extensions compatible with the chosen MIPS implementation. Define lane widths, packed arithmetic, saturation, and multiply-accumulate behavior.
-- Specify the distinction between CPU instructions and memory-mapped accelerator operations.
-- Arm Helium/MVE is not part of this MIPS CPU definition.
-
-**Arithmetic standard:** [IEEE 754-2019 — Floating-Point Arithmetic](https://standards.ieee.org/ieee/754/6210/). State the supported conformance profile; any reduced-precision or flush-to-zero modes need explicit semantics.
-
-### 1.4. Hardware Accelerators
-
-#### 1.4.1. CORDIC, scalar, vector, and matrix math
-
-##### 1.4.1.1. CORDIC engine
-
-- Circular, linear, and hyperbolic coordinate modes, with rotation and vectoring operations.
-- Circular rotation for sine/cosine generation; circular vectoring for magnitude and phase/atan2.
-- Extended function support for multiply/divide, sinh/cosh, logarithm, exponential, and square root where the selected mode and range-reduction scheme support them.
-- Programmable iteration count and documented precision/latency tradeoffs.
-- Explicit angle representation, fixed-point Q format, input range, convergence limits, quadrant handling, and gain compensation.
-- Document zero-vector behavior, overflow, rounding, and saturation.
-- Use shift/add/subtract iterations; specify any additional scaling hardware separately.
-
-**Algorithm references, not formal standards:** [Volder, 1959 — The CORDIC Trigonometric Computing Technique](https://doi.org/10.1109/TEC.1959.5222693); [Walther, 1971 — A Unified Algorithm for Elementary Functions](https://doi.org/10.1145/1478786.1478840).
-
-##### 1.4.1.2. Floating-point and fixed-point arithmetic
-
-- Floating-point add, subtract, multiply, divide, square root, reciprocal, and fused multiply-add.
-- Specify supported formats from binary16, binary32, and binary64; allocate throughput separately for each format.
-- Define NaN, infinity, signed-zero, subnormal, exception, and rounding behavior.
-- For approximate reciprocal or square root, state the error bound and any refinement steps.
-- Fixed-point arithmetic with configurable binary-point position, widened intermediates, rounding, saturation, and overflow reporting.
-
-**Standard:** [IEEE 754-2019](https://standards.ieee.org/ieee/754/6210/). Fixed-point Q formats require a project-defined numerical contract, including whether the sign bit is counted in the integer width.
-
-##### 1.4.1.3. Vector and matrix/MAC engine
-
-- Real and complex multiply-accumulate, dot product, magnitude-squared, vector sum, minimum/maximum, and indexed minimum/maximum.
-- Matrix multiplication, matrix-vector multiplication, and transpose.
-- Tiled execution for matrices larger than local memory; programmable dimensions, strides, and leading dimensions.
-- Explicit real/complex data layouts and conjugation controls.
-- Define supported integer and floating-point formats, accumulator width, reduction order, and conversion behavior.
-- Candidate compact formats include INT8, INT16, FP16, and BF16. Their inclusion, packing, scaling, and accumulation rules are separate design choices; they do not define an accelerator interface standard.
-- Support general numerical workloads such as beamforming and the matrix operations used by estimation and control algorithms.
-- Allow all four MIPS cores to submit work through the common accelerator interface.
-
-#### 1.4.2. Filtering, DSP, transforms, and channel coding
-
-##### 1.4.2.1. FIR and IIR filters
-
-- FIR implementations: direct, transposed, symmetric, and polyphase forms as appropriate to the resource/throughput target.
-- Programmable coefficients, tap count, data width, coefficient width, and output scaling.
-- Cascaded biquad IIR sections with explicitly defined state precision and overflow behavior.
-- Independent multichannel history/state storage.
-- Active and pending coefficient banks, with atomic changes at a selected sample or frame boundary.
-- Defined reset, state initialization, flush, and stream-discontinuity behavior.
-
-**Reference classification:** FIR/IIR structures are algorithm families. Their numerical behavior and programming interfaces are project-defined unless a specific application standard imposes requirements.
-
-##### 1.4.2.2. Decimation, interpolation, and resampling
-
-- CIC decimator/interpolator with programmable rate, stage count, and differential delay within supported limits.
-- Explicit CIC gain, internal bit growth, truncation, and output scaling; compensation FIR where required by the passband specification.
-- Half-band and rational polyphase conversion.
-- Farrow fractional-delay processing for timing-offset correction and fractional-rate conversion.
-- Define filter state across rate changes, coefficient changes, stalls, and frame boundaries.
-
-**Algorithm reference:** [Hogenauer, 1981 — An Economical Class of Digital Filters for Decimation and Interpolation](https://doi.org/10.1109/TASSP.1981.1163535).
-
-##### 1.4.2.3. NCO/DDS and complex mixing
-
-- Programmable phase accumulator, phase increment, initial phase, and phase offset.
-- Sine/cosine generation using a lookup table, CORDIC, or another explicitly characterized method.
-- Phase-continuous frequency changes and synchronized multichannel updates.
-- Real-to-complex and complex-to-complex mixing for digital downconversion/upconversion.
-- Specify phase truncation, amplitude precision, output rounding, and spectral-performance targets.
-
-##### 1.4.2.4. FFT/IFFT and DCT/IDCT
-
-- Configurable FFT/IFFT lengths and supported radix configurations.
-- Streaming or iterative execution, with documented buffering and backpressure behavior.
-- Windowing, twiddle-factor precision, scaling schedules, and optional block-floating-point operation.
-- Natural or permuted output order, with an explicit permutation definition.
-- Overflow reporting and documented transform normalization.
-- 8×8 DCT/IDCT support for JPEG processing, with specified coefficient precision and reconstruction accuracy.
-
-**Algorithm reference:** [Cooley and Tukey, 1965 — An Algorithm for the Machine Calculation of Complex Fourier Series](https://doi.org/10.1090/S0025-5718-1965-0178586-1).
-
-**Application standard for JPEG DCT usage:** [ITU-T T.81 / ISO/IEC 10918-1](https://www.itu.int/rec/T-REC-T.81). This defines JPEG coding processes; it is not a general FFT accelerator standard.
-
-##### 1.4.2.5. Adaptive filtering and estimation
-
-- LMS/NLMS coefficient updates with programmable step size, normalization, and update cadence.
-- Define coefficient precision, convergence-related bounds, and state storage.
-- Matrix primitives supporting RLS and Kalman-filter workloads.
-- Specify whether complete algorithms or only selected arithmetic kernels execute in hardware.
-- Include numerical-stability and reference-model requirements for any implemented matrix factorization or solve operation.
-
-##### 1.4.2.6. CRC and FEC engines
-
-| Engine | Proposed capability | Standard or reference |
+| Priority | Meaning | Development objective |
 | --- | --- | --- |
-| CRC-16 / CRC-32 | Programmable polynomial, initial value, reflection, final XOR, and byte ordering | [IEEE 802.3 Ethernet standards](https://www.ieee802.org/3/) for Ethernet CRC-32/FCS. Select an explicit profile for every CRC-16 variant. |
-| Convolutional codec | Encoder and Viterbi decoder; selectable supported puncturing and soft-input precision | [CCSDS 131.0-B — TM Synchronization and Channel Coding](https://ccsds.org/publications/sls/) |
-| Reed–Solomon codec | Encoder/decoder; explicit field polynomial, symbol basis, block size, and interleaving | [CCSDS 131.0-B](https://ccsds.org/publications/sls/) for selected space-link profiles |
-| LDPC codec | Encoder and iterative decoder; explicit code family, block sizes, rates, and iteration limits | [CCSDS 131.0-B](https://ccsds.org/publications/sls/); [3GPP TS 38.212](https://portal.3gpp.org/desktopmodules/Specifications/SpecificationDetails.aspx?specificationId=3214) for selected 5G NR profiles |
-| Turbo codec | Encoder and iterative decoder; explicit interleaver, code rate, termination, and iteration limits | [CCSDS 131.0-B](https://ccsds.org/publications/sls/) for selected space-link profiles |
-| Polar codec — conditional on 5G scope | Explicit supported control-channel profiles and block sizes | [3GPP TS 38.212 — NR Multiplexing and Channel Coding](https://portal.3gpp.org/desktopmodules/Specifications/SpecificationDetails.aspx?specificationId=3214) |
+| **P0 — Foundation** | Required to establish a reproducible platform | Boot four cores from local memory, exercise basic peripherals, and validate bus, reset, interrupt, and memory behavior. |
+| **P1 — Core feature set** | Next features to develop and size | Add data movement, external memory, arithmetic/DSP, communications, security, and reliability. Select the first-silicon subset after resource estimates. |
+| **P2 — Expansion** | Retained candidates | Add only after a workload, capacity, performance target, and implementation cost are defined. |
 
-- Keep convolutional/Viterbi, LDPC, and turbo as distinct entries. “Viterbi LDPC” and “Viterbi Turbo” are not the intended engine names.
-- Specify whether throughput is measured in coded bits or information bits, and include decoder-iteration assumptions.
-- Define error flags, early termination, failed-decoding behavior, and output-valid qualification.
-- Freeze exact CCSDS and 3GPP editions and profiles. The linked CCSDS catalogue supplies active publications; its listed TM coding issue at document preparation is 131.0-B-6.
+Priority is independent of implementation status. A P0 item may already exist; a P2 item may have reusable RTL. Confirm both from the repository.
 
-#### 1.4.3. Cryptography and security engines
+### 1.3. Feature list at a glance
 
-##### 1.4.3.1. Symmetric encryption and authentication
-
-- AES with 128-, 192-, and 256-bit keys, with per-mode key-size restrictions documented.
-- Descriptor-based operation, scatter/gather input/output, and partial-block handling appropriate to each mode.
-- Explicit IV/nonce, counter, tweak, associated-data, and authentication-tag interfaces.
-- Protected intermediate state and context switching.
-- Authenticated-decryption output remains unavailable to consumers until authentication succeeds, using an explicit staging or access-control mechanism.
-
-| Function | Standards link | Scope |
+| Family | Features to pursue first | Expansion candidates |
 | --- | --- | --- |
-| AES primitive | [FIPS 197](https://csrc.nist.gov/pubs/fips/197/final) | AES block cipher |
-| CTR and CBC | [NIST SP 800-38A](https://csrc.nist.gov/pubs/sp/800/38/a/final) | Confidentiality modes |
-| CMAC | [NIST SP 800-38B](https://csrc.nist.gov/pubs/sp/800/38/b/upd1/final) | Message authentication |
-| CCM | [NIST SP 800-38C](https://csrc.nist.gov/pubs/sp/800/38/c/upd1/final) | Authenticated encryption |
-| GCM / GMAC | [NIST SP 800-38D](https://csrc.nist.gov/pubs/sp/800/38/d/final) | Authenticated encryption / authentication |
-| XTS-AES | [NIST SP 800-38E](https://csrc.nist.gov/pubs/sp/800/38/e/final); [IEEE 1619-2025](https://standards.ieee.org/ieee/1619/11552/) | Storage confidentiality; freeze the applicable edition for conformance |
-| Key Wrap | [NIST SP 800-38F](https://csrc.nist.gov/pubs/sp/800/38/f/final) | Key wrapping |
-| ChaCha20–Poly1305 | [RFC 8439](https://www.rfc-editor.org/rfc/rfc8439) | Stream cipher and authenticated-encryption construction |
+| Compute | Four MIPS cores, boot, interrupts, interprocessor communication, synchronization, debug | CPU DSP/SIMD extensions, per-core FPUs, lockstep configuration |
+| Memory | Boot ROM, SRAM/TCM, address map, cache policy, ECC/parity, external flash, DDR2 | Octal/Hex-SPI XIP, HyperRAM, inline memory encryption |
+| Interconnect | Bus arbitration, register ABI, DMA, multicore job queues, streaming, fault recovery | Additional bus configurations and protected traffic classes as required |
+| Peripherals | GPIO, UART, timers, SPI, I2C, Gigabit Ethernet MAC, CAN-FD | USB, SD/eMMC, I3C, I2S/SAI, CAN-XL, TSN/PTP, PCIe/SFP |
+| Math | Floating-point arithmetic, fixed-point arithmetic, CORDIC, vector/MAC, matrix operations | Additional formats, advanced CORDIC functions, matrix solvers |
+| DSP | FIR/IIR, rate conversion, NCO/mixer, FFT/IFFT, CRC | Adaptive filters, FEC, application-specific processing chains |
+| Security | AES-GCM/CTR, SHA-256/HMAC, entropy/DRBG, key manager, secure boot/update | Additional algorithms, public-key/PQ acceleration, protocol offload, attestation |
+| Graphics/media | Capability and bandwidth planning | Sprite/2D engine, display, ISP, image/video/space-data codecs |
+| Reliability and ASIC delivery | Watchdogs, fault reporting, CDC/RDC, memory tests, synthesis, timing, physical verification | Safety architecture, certification, advanced tamper resistance |
 
-##### 1.4.3.2. Hashing, HMAC, and key derivation
+## 2. Tracking and closure rules
 
-- SHA-2 and SHA-3 hash engines; SHAKE extendable-output functions.
-- Streaming updates, incremental hashing, protected context save/restore, and finalization commands.
-- HMAC and supported key-derivation constructions.
-- Specify digest variants, output lengths, message-length limits, padding behavior, and byte ordering.
+Feature IDs are stable references for issues, RTL, tests, software, and reports. Keep an ID when a heading moves. Split a large feature into child work items when implementation starts.
 
-| Function | Standard or specification |
+| Field | Allowed values or required content |
 | --- | --- |
-| SHA-2 | [FIPS 180-4 — Secure Hash Standard](https://csrc.nist.gov/pubs/fips/180-4/upd1/final) |
-| SHA-3 and SHAKE | [FIPS 202](https://csrc.nist.gov/pubs/fips/202/final) |
-| HMAC | [FIPS 198-1](https://csrc.nist.gov/pubs/fips/198-1/final) |
-| KDF using pseudorandom functions | [NIST SP 800-108 Rev. 1, updated edition](https://csrc.nist.gov/pubs/sp/800/108/r1/upd1/final) |
-| HKDF | [RFC 5869](https://www.rfc-editor.org/rfc/rfc5869) |
+| State | **Unassessed**, **Not started**, **In progress**, **Blocked**, **Done** |
+| Maturity | **Unassessed**, **Stub**, **Behavioral**, **Simulation Verified**, **Synthesized**, **Timing Closed**, **Hardware Verified** |
+| Owner | Named implementation owner; initially unassigned |
+| Configuration | Repository revision, target, parameters, enabled features, tools, and applicable standard/profile |
+| Acceptance | The feature-specific condition below plus the common evidence requirements |
+| Evidence | Issue/commit, test report, synthesis/timing report, or hardware measurement |
 
-**Revision tracking:** NIST proposes moving the HMAC specification to [SP 800-224](https://csrc.nist.gov/pubs/sp/800/224/ipd), whose linked publication is a draft. Select the final applicable reference when the security profile is frozen.
+**Initial state:** All feature IDs in this revision are **Unassessed**, with maturity **Unassessed** and owner **Unassigned**, unless an evidence-backed record is subsequently attached. An unchecked item means “not closed,” not “no implementation exists.” Historical claims in Section 7 do not automatically change these states.
 
-##### 1.4.3.3. Public-key accelerator
+For each milestone, define the maturity needed for closure. Simulation closure requires passing functional and integration acceptance tests; ASIC closure additionally requires the applicable mapped-synthesis, timing, physical, and test evidence. Hardware Verified must name the platform: FPGA verification does not establish ASIC silicon verification. A higher implementation stage does not excuse missing functional verification.
 
-- Montgomery modular multiplication and modular exponentiation for RSA workloads.
-- Elliptic-curve point multiplication and required finite-field operations.
-- Specify supported key sizes, curves, signature formats, validation checks, and scratch-memory requirements.
-- Candidate capabilities: RSA, ECDSA, ECDH, X25519, and Ed25519, each with a separate capability declaration.
+Every implemented block must have:
 
-**Standards/specifications:** [FIPS 186-5 — Digital Signature Standard](https://csrc.nist.gov/pubs/fips/186-5/final); [RFC 8017 — PKCS #1 / RSA](https://www.rfc-editor.org/rfc/rfc8017); [NIST SP 800-186 — Elliptic Curve Domain Parameters](https://csrc.nist.gov/pubs/sp/800/186/final); [NIST SP 800-56A Rev. 3 — Discrete-Logarithm Key Establishment](https://csrc.nist.gov/pubs/sp/800/56/a/r3/final); [RFC 7748 — X25519/X448](https://www.rfc-editor.org/rfc/rfc7748); [RFC 8032 — EdDSA](https://www.rfc-editor.org/rfc/rfc8032).
+- A frozen interface and capability specification, including numeric limits, reset behavior, error handling, and unsupported operations.
+- Functional tests, boundary cases, backpressure/contention tests where applicable, and reset/fault recovery tests.
+- Software support and a reproducible usage example when software controls the block.
+- Measured latency, sustained throughput, clock, area/resources, and memory bandwidth for the selected configuration.
+- An evidence record tied to the tested revision. Certification and standards conformance require separate evidence.
 
-##### 1.4.3.4. TRNG and DRBG
+## 3. Foundation and core features
 
-- Hardware entropy source with startup and continuous health tests.
-- Conditioning, entropy accounting, startup-ready status, and explicit health-failure reporting.
-- DRBG seeded and reseeded from the entropy subsystem, with protected internal state.
-- Define reseed policy, request limits, power-state transitions, and failure handling.
+The acceptance column defines the observable result required to close functional development. Physical implementation requirements apply in addition. Unspecified numeric limits are closed through Section 5 before a feature is committed to a milestone.
 
-**Standards/evaluation references:** [NIST SP 800-90B — Entropy Sources](https://csrc.nist.gov/pubs/sp/800/90/b/final); [NIST SP 800-90A Rev. 1 — DRBGs](https://csrc.nist.gov/pubs/sp/800/90/a/r1/final); [BSI AIS 31 — Physical Random Number Generator Evaluation](https://www.bsi.bund.de/SharedDocs/Downloads/DE/BSI/Zertifizierung/Interpretationen/AIS_31_pdf.pdf?__blob=publicationFile). A [BSI-authored AIS 20/31 overview hosted by NIST](https://csrc.nist.gov/Presentations/2023/overview-of-ais-2031) provides supplementary background. Select the exact BSI functionality class and edition if that evaluation is required.
+### 3.1. CPU complex
 
-##### 1.4.3.5. Post-quantum and hash-based signature acceleration
+| ID | Priority | Feature | Functional acceptance |
+| --- | --- | --- | --- |
+| CPU-01 | P0 | Four-core MIPS CPU complex | Four distinct core IDs execute independent programs concurrently; all instruction/data masters operate correctly under contention. Confirm the actual hierarchy rather than inferring core count from `mips32_1x2`. |
+| CPU-02 | P0 | ISA, ABI, and privilege contract | Select ISA revision/subset, ABI, endianness, exceptions, privilege behavior, atomics, and toolchain; architectural tests and compiled firmware match that contract. |
+| CPU-03 | P0 | Reset, boot, and secondary-core startup | Reset reaches valid boot storage; one core initializes shared resources and releases other cores through a documented sequence; reset and exception paths pass tests. |
+| CPU-04 | P0 | Interrupts and interprocessor communication | External interrupts, per-core routing/masking, mailboxes, and interprocessor interrupts pass delivery, acknowledgement, simultaneous-event, and priority tests. |
+| CPU-05 | P0 | Multicore synchronization | The selected AMP/SMP model works with documented barriers, ownership rules, and ISA-supported atomics or hardware locks; shared-queue stress tests show no lost updates. |
+| CPU-06 | P1 | Per-core debug and execution visibility | Selected halt/resume, register access, breakpoint, and trace/counter functions work per core without unintended effects on other cores; production access policy is defined. |
 
-- ML-KEM key encapsulation and decapsulation.
-- ML-DSA signature generation and verification.
-- SLH-DSA hash-based signatures.
-- LMS/HSS support for selected boot or firmware-authentication workflows.
-- Specify parameter sets, signing versus verification support, scratch space, latency, and error handling.
-- For stateful signing, define persistent signing-state management and protection against state reuse.
+### 3.2. Memory subsystem
 
-**Standards/specifications:** [FIPS 203 — ML-KEM](https://csrc.nist.gov/pubs/fips/203/final); [FIPS 204 — ML-DSA](https://csrc.nist.gov/pubs/fips/204/final); [FIPS 205 — SLH-DSA](https://csrc.nist.gov/pubs/fips/205/final); [NIST SP 800-208 — Stateful Hash-Based Signatures](https://csrc.nist.gov/pubs/sp/800/208/final); [RFC 8554 — LMS/HSS](https://www.rfc-editor.org/rfc/rfc8554).
+| ID | Priority | Feature | Functional acceptance |
+| --- | --- | --- | --- |
+| MEM-01 | P0 | Boot ROM | ROM size, image format, contents, and address decoding are fixed; reset fetch and exception-handler access are demonstrated. The legacy 64 KiB window is provisional. |
+| MEM-02 | P0 | On-chip SRAM and local/TCM memory | Memory capacities, banking, ports, and placement are allocated; byte writes, simultaneous access, initialization, and access latency are verified. Only claim zero-wait TCM for demonstrated conditions. |
+| MEM-03 | P0 | Address map and access protection | CPU-visible addresses, bus/physical addresses, aliases, permissions, and DMA reachability are documented; boundary and forbidden-access tests pass. |
+| MEM-04 | P1 | L1 instruction/data caches | Cache geometry, policies, maintenance operations, and shared-memory behavior are specified; self-modifying-code, multicore, and DMA tests pass using hardware coherency or the selected software protocol. |
+| MEM-05 | P1 | External boot/data flash | Selected device and SPI mode support initialization, identification, read, program, erase, busy/error handling, and protected ranges; boot loading and interrupted-update recovery are tested. |
+| MEM-06 | P1 | DDR2 external memory | Select controller and compatible PHY/I/O implementation; initialization, refresh, supported timings, read/write integrity, and multi-master traffic pass. A controller stub does not close this item. |
+| MEM-07 | P1 | SRAM/TCM/cache integrity protection | A memory-by-memory coverage table selects parity/ECC, correction and detection behavior, scrubbing where needed, and fault routing; injected faults produce the specified result. |
 
-##### 1.4.3.6. Root of trust and key manager
+Start P0 bring-up from ROM and local SRAM so DDR availability does not block execution tests. This is a proposed development sequence, not a decision to remove external memory.
 
-- Secure boot and authenticated firmware update.
-- OTP/eFuse provisioning, optional PUF-based key derivation, protected key storage, and key ladders.
-- Protected key slots with algorithm, operation, lifecycle, and requester permissions.
-- Debug authorization/lock, anti-rollback state, and controlled recovery.
-- Key zeroization and defined behavior across reset, fault, and power transitions.
-- Access control covering CPU cores and DMA requesters.
+### 3.3. Interconnect and accelerator interface
 
-| Reference | Role in the design |
-| --- | --- |
-| [NIST SP 800-193](https://csrc.nist.gov/pubs/sp/800/193/final) | Firmware protection, detection, and recovery guidance |
-| [TCG DICE](https://www.trustedcomputinggroup.org/work-groups/dice) | Device identity and attestation architecture references |
-| [TCG TPM specifications](https://www.trustedcomputinggroup.org/work-groups/tpm); [ISO/IEC 11889-1:2015](https://committee.iso.org/cms/live/live/en/sites/isoorg/contents/data/standard/06/65/66510.html) | TPM architecture and commands if TPM compatibility is selected; use the applicable parts of the library |
-| [FIPS 140-3](https://csrc.nist.gov/pubs/fips/140-3/final) | Cryptographic-module security and validation requirements |
-| [ISO/IEC 15408 family — ISO catalogue](https://www.iso.org/ics/35.030/x/) | Common Criteria evaluation framework |
-| [PSA Certified](https://www.psacertified.org/getting-certified/) | Candidate security evaluation scheme |
+| ID | Priority | Feature | Functional acceptance |
+| --- | --- | --- | --- |
+| FAB-01 | P0 | Bus topology, arbitration, and bridges | Inventory existing AHB/AXI connections; freeze protocols and widths; simultaneous CPU/peripheral traffic passes ordering, response, stall, address-error, and fairness tests. |
+| FAB-02 | P0 | Common register ABI | Consistent 32-bit identification, capabilities, control, status, interrupt, and error registers; endianness, strobes, atomicity, and access permissions are specified and tested. |
+| FAB-03 | P1 | DMA engine | Descriptor chains and scatter/gather operate within fixed alignment, address-width, burst, and length limits; protection, partial transfers, errors, and cancellation are verified. |
+| FAB-04 | P1 | Multicore accelerator submission | All four cores submit jobs using ownership and job IDs; arbitration, queue-full behavior, completion routing, and concurrency limits pass stress tests. |
+| FAB-05 | P1 | Streaming and scratchpads | Ready/valid behavior, framing, data layout, local storage, and accelerator-to-accelerator connections are defined; stalls do not lose or duplicate data. |
+| FAB-06 | P0 | Memory ordering and ownership contract | Define CPU/cache/DMA ownership, barriers, descriptor visibility, and ordering of data, completions, and interrupts; implement the applicable tests as each master is integrated. |
+| FAB-07 | P1 | Timeout, abort, and reset recovery | Fault records identify job, cause, and address when available; outstanding transfers drain or terminate safely; software can distinguish success, cancellation, and failure and recover. |
 
-Algorithm acceleration, root-of-trust functionality, TPM compatibility, and certification are separate deliverables. Define the desired certification boundary and level explicitly.
+### 3.4. Peripherals and connectivity
 
-##### 1.4.3.7. Inline memory encryption
+| ID | Priority | Feature | Functional acceptance |
+| --- | --- | --- | --- |
+| IO-01 | P0 | GPIO, UART console, and basic timers | A four-core bring-up program exercises GPIO, transmits/receives UART data, and receives timer interrupts; pin direction, reset states, and errors are tested. |
+| IO-02 | P1 | SPI controller and transaction support | Selected instance/chip-select counts, word lengths, clock rates, and CPOL/CPHA modes work; multi-transaction sequencing and DMA/FIFO behavior are tested where supported. |
+| IO-03 | P1 | I2C controller | Selected rates and controller/target roles pass addressing, NACK, clock-stretching, arbitration where supported, timeout, and stuck-bus recovery tests. |
+| IO-04 | P1 | Gigabit Ethernet MAC and packet DMA | Freeze the MAC-to-PHY interface and external/integrated PHY plan; TX/RX, FCS, filtering, buffering, drops, interrupts, and DMA ownership pass tests at allocated packet sizes and throughput. |
+| IO-05 | P1 | CAN-FD controller | Selected arbitration/data rates, filters, FIFOs, error counters, and bus-off recovery pass protocol tests; transceiver and pin requirements are defined. |
+| IO-06 | P1 | Capture/compare and PWM timers | Channels, counter width, clock resolution, capture accuracy, update boundaries, and safe output states are specified and verified. Sub-nanosecond edge placement is not assumed. |
 
-- Candidate AES-XTS or AES-CTR encryption on the external-memory path.
-- Define protected address ranges, address-to-tweak/counter mapping, key domains, partial writes, and reset behavior.
-- For CTR, define counter uniqueness across writes under a key; an address-only counter reused for changing plaintext is insufficient.
-- Specify integrity and replay protection separately if required.
-- Reference [SP 800-38A for CTR](https://csrc.nist.gov/pubs/sp/800/38/a/final) and [SP 800-38E for XTS](https://csrc.nist.gov/pubs/sp/800/38/e/final). These confidentiality modes alone do not provide authenticated memory or replay protection.
+Instance counts, FIFO depths, pins, and bandwidth are TBD. Do not duplicate interface ownership: SPI flash uses IO-02; camera/display protocol work is tracked under media expansion.
 
-##### 1.4.3.8. Protocol offload
+### 3.5. Arithmetic accelerators
 
-| Protocol/function | Reference |
-| --- | --- |
-| MACsec | [IEEE 802.1AE](https://1.ieee802.org/security/802-1ae/) |
-| IPsec ESP | [RFC 4303](https://www.rfc-editor.org/rfc/rfc4303) |
-| TLS 1.3 | [RFC 8446](https://www.rfc-editor.org/rfc/rfc8446) |
-| 5G security integration; selected SNOW 3G, ZUC, and AES suites | [3GPP TS 33.501](https://portal.3gpp.org/desktopmodules/Specifications/SpecificationDetails.aspx?specificationId=3169), including its referenced algorithm specifications |
+| ID | Priority | Feature | Functional acceptance |
+| --- | --- | --- | --- |
+| MATH-01 | P1 | Floating-point arithmetic | Implement the selected binary32/binary64 add, subtract, multiply, divide, square-root, and fused multiply-add set; specify rounding, exceptions, NaNs, infinities, signed zero, and subnormals; reference-model tests pass. |
+| MATH-02 | P1 | Fixed-point arithmetic | Q formats, signedness, widened intermediates, conversion, rounding, saturation, and overflow reporting are fixed and match bit-exact tests. |
+| MATH-03 | P1 | CORDIC | Initial target: circular rotation/vectoring for sine/cosine, magnitude, and atan2; range reduction, quadrants, gain compensation, iterations, and zero-vector behavior meet measured error bounds. |
+| MATH-04 | P1 | Vector and complex MAC | Dot product, real/complex MAC, magnitude-squared, sum, min/max, and indexed min/max match defined layouts, conjugation, accumulator width, reduction order, and saturation rules. |
+| MATH-05 | P1 | Matrix arithmetic | Matrix multiply, matrix-vector multiply, and transpose support allocated dimensions, strides, leading dimensions, and tiled execution; results and memory boundaries pass tests. |
 
-- Specify hardware/software responsibility for parsing, encryption, authentication, sequence numbers, replay windows, and session management.
-- State whether TLS support covers record protection, handshake acceleration, or both.
-- Define “line rate” for explicit interfaces, packet sizes, concurrency, and cipher suites.
+**Numerical contract:** Freeze input/coefficient/accumulator formats, output scaling, latency, throughput, and tolerances for each operation. Approximate reciprocal/square root, FP16, BF16, and INT8/INT16 packing are separate capabilities. IEEE 754 is the floating-point reference; fixed-point conventions are project-defined. Shared arithmetic does not establish support for CPU floating-point instructions.
 
-##### 1.4.3.9. Side-channel and fault hardening
+### 3.6. DSP accelerators
 
-- Candidate measures: masking, operation shuffling, secret-independent execution where applicable, fault detection, and protected error response.
-- Define the attack model, protected operations, entropy requirements, and verification methods.
-- Use [ISO/IEC 17825:2024](https://webstore.iec.ch/en/publication/91140) as a non-invasive attack-testing reference where applicable.
-- Map hardening requirements to the selected FIPS 140-3 or Common Criteria evaluation target. These schemes do not universally mandate every listed countermeasure.
+| ID | Priority | Feature | Functional acceptance |
+| --- | --- | --- | --- |
+| DSP-01 | P1 | FIR filters | Selected direct/transposed/symmetric/polyphase forms, tap limits, coefficient precision, and channels pass impulse, frequency-response, overflow, backpressure, and bank-switch tests. |
+| DSP-02 | P1 | IIR filters | Cascaded biquads use defined state precision, scaling, initialization, and overflow behavior; response and numerical-stability tests pass for supported coefficients. |
+| DSP-03 | P1 | Decimation, interpolation, and resampling | Selected CIC, compensation FIR, half-band, rational polyphase, and Farrow paths meet rate, gain, bit-growth, and error limits; rate changes and stream discontinuities are tested. |
+| DSP-04 | P1 | NCO/DDS and complex mixer | Phase accumulator, increment, offset, waveform precision, and multichannel updates meet frequency, phase-continuity, and spectral targets. |
+| DSP-05 | P1 | FFT/IFFT | Supported lengths, radix, data order, twiddle precision, normalization, scaling/block-floating modes, and buffering are frozen; numerical and stalled-stream tests pass. |
+| DSP-06 | P1 | Programmable CRC | Every supported CRC-16/CRC-32 profile specifies polynomial, initialization, reflection, final XOR, and byte order; standard vectors and fragmented-stream tests pass. |
 
-#### 1.4.4. SPRITE_ENGINE, display, imaging, and compression
+FIR/IIR state, coefficients, history, and channel ownership must remain defined across stalls, reset, flush, and sample/frame-boundary updates.
 
-##### 1.4.4.1. Sprite engine and 2D graphics
+### 3.7. Security
 
-- Sprite descriptors: position, size, source address, stride, pixel format, priority, transparency, and clipping.
-- BitBLT, fills, line and rectangle drawing, raster operations, alpha blending, scaling, and rotation.
-- Pixel-format conversion including ARGB8888, RGB565, and explicitly defined YCbCr/YUV layouts.
-- Command lists and defined behavior for overlapping source and destination regions.
-- Specify straight versus premultiplied alpha, blending arithmetic, rounding, and color-space assumptions.
+| ID | Priority | Feature | Functional acceptance |
+| --- | --- | --- | --- |
+| SEC-01 | P1 | AES and authenticated encryption | Initial proposal: AES-128/256 with CTR and GCM; known-answer, partial-block, associated-data, and tag-failure tests pass. Authenticated plaintext is withheld until verification succeeds; nonce/counter ownership and reuse prevention are specified. |
+| SEC-02 | P1 | Hashing, HMAC, and key derivation | Initial proposal: SHA-256, HMAC-SHA-256, and selected HKDF use; incremental state, padding, lengths, byte order, protected contexts, and published test vectors are verified. |
+| SEC-03 | P1 | Entropy source and DRBG | Choose a physical entropy source and conditioning/DRBG construction; startup, health tests, reseed, readiness, failure, and power transitions are defined. Entropy claims require physical characterization; pseudorandom RTL alone is insufficient. |
+| SEC-04 | P1 | Key manager and requester isolation | Key slots, usage permissions, lifecycle state, core/DMA identities, zeroization, and fault/reset behavior are specified; unauthorized access and operation requests fail as designed. |
+| SEC-05 | P1 | Secure boot, authenticated update, and recovery | Freeze root-key provisioning, immutable verification path, chosen signature scheme, anti-rollback storage, recovery, and interrupted-update behavior; valid/invalid image tests pass. Public-key verification may initially run in software. |
+| SEC-06 | P1 | Debug and security lifecycle control | Provisioning, development, deployed, and recovery states define debug and secret access; prohibited transitions and access attempts are tested. |
 
-**Algorithm reference:** [Porter and Duff, 1984 — Compositing Digital Images](https://doi.org/10.1145/964965.808606).
+OTP/eFuse, PUF, persistent rollback state, and entropy hardware each need an actual technology solution. Security mechanisms must protect all relevant masters, including DMA. Algorithm support, security hardening, and certification are separate deliverables.
 
-**Optional software API:** [Khronos OpenVG 1.1 specification](https://registry.khronos.org/OpenVG/specs/openvg-1.1.pdf). API support requires a software/driver implementation in addition to hardware primitives.
+### 3.8. Reliability and observability
 
-##### 1.4.4.2. Display controller and compositor
+| ID | Priority | Feature | Functional acceptance |
+| --- | --- | --- | --- |
+| REL-01 | P0 | Clock/reset architecture and CDC/RDC | Clock and reset domains, synchronizers, reset release, and reset dependencies are documented; structural checks and cross-domain/reset tests pass. |
+| REL-02 | P1 | Watchdogs and fault reporting | Watchdog scope/timeouts, reset causes, bus and memory faults, counters, and interrupt escalation are verified with injected failures. |
+| REL-03 | P1 | Performance and diagnostic counters | Active/stall cycles, transferred bytes, queue occupancy, errors, and job timestamps are observable with defined widths, rollover, and snapshot behavior; secret-state access is restricted. |
+| REL-04 | P1 | Clock gating and low-power sequencing | Enabled gating and power transitions preserve required state, respect DMA/interconnect activity, and recover cleanly; power intent and measurements identify supported modes. |
 
-- Multilayer overlay with per-layer position, format, alpha, scaling, and priority.
-- Gamma correction, color-space conversion, and timing generation.
-- Atomic layer and timing updates at defined frame boundaries.
-- Double/triple buffering, completion fences, tearing prevention, and underrun reporting.
-- Specify the number of simultaneously active outputs and shared memory-bandwidth requirements.
+### 3.9. Software, verification, and ASIC implementation
 
-| Candidate output | Specification/reference | Required implementation decisions |
+| ID | Priority | Feature | Acceptance |
+| --- | --- | --- | --- |
+| SW-01 | P0 | Toolchain and board-support package | Reproducible compiler/linker setup, startup code, linker map, per-core stacks, console, interrupts, and multicore smoke firmware work on the selected target. |
+| SW-02 | P1 | Peripheral and accelerator drivers | Capability discovery, initialization, submission, completion, cancellation, and error handling are implemented; a four-core application exercises shared resources. |
+| VER-01 | P0 | Reproducible RTL regression | Pin revision, sources, parameters, tool versions, and seeds; lint/elaboration and CPU/bus/reset/interrupt smoke tests pass with logs and an explicit exclusions list. |
+| VER-02 | P1 | Feature and system verification | Reference models, standard vectors, malformed inputs, contention, backpressure, reset-during-transfer, and recovery tests cover the selected features; required coverage goals are met. |
+| ASIC-01 | P0 | Reproducible synthesis baseline | Re-run the exact selected hierarchy and manifest; record enabled blocks, black boxes, constraints, mapped/generic status, tool/PDK versions, warnings, and reproducible counts. |
+| ASIC-02 | P0 | Technology and macro feasibility | Select the flow/version and confirm available cell, SRAM, ROM, pad, clock, and required PHY solutions; estimate area, pins, clocks, and power before committing the feature subset. |
+| ASIC-03 | P1 | ASIC replacements and macro integration | Replace or explicitly exclude FPGA-specific IP; integrate required functional, physical, timing, and verification views. No enabled first-silicon function may depend on an unresolved stub. |
+| ASIC-04 | P1 | Physical implementation and signoff | Floorplan, power grid, placement, clock tree, and routing complete; setup/hold and electrical constraints pass across selected corners; DRC, LVS, antenna, and power-integrity checks meet project/foundry acceptance criteria. |
+| ASIC-05 | P1 | Manufacturing test and memory BIST | Select scan/test-access and memory-test strategy, coverage targets, and repair policy if needed; generated test collateral and fault/memory tests meet those targets. |
+| ASIC-06 | P1 | Gate-level and hardware validation | Selected post-synthesis/post-route tests, SDF scenarios, boot tests, and hardware measurements pass; record FPGA and ASIC evidence separately. |
+
+ASIC-02 runs alongside RTL development. Required macro views and boundary timing must be part of integration; top-level synthesis success alone does not establish usable memory or PHY IP. See the [OpenLane macro integration guidance](https://openlane2.readthedocs.io/en/latest/usage/using_macros.html) and [physical signoff overview](https://openlane2.readthedocs.io/en/dev/getting_started/newcomers/index.html). The exact production flow remains a project decision.
+
+## 4. Expansion backlog — P2
+
+These candidates preserve the broader feature inventory. They are not required for P0 bring-up. Promote an item only after selecting a use case, limits, verification target, owner, and budget. Each row starts Unassessed; split independent algorithms or interfaces into child IDs before implementation.
+
+| ID | Candidate | Scope to resolve before promotion |
 | --- | --- | --- |
-| MIPI DSI | [MIPI DSI](https://www.mipi.org/specifications/dsi); [DSI-2](https://www.mipi.org/specifications/dsi-2) if selected | Protocol generation, command/video modes, PHY, lanes, and link rate |
-| HDMI 2.1 capability target | [HDMI specification access](https://www.hdmi.org/spec/index); [HDMI Forum version/access FAQ](https://hdmiforum.org/about/faq/) | Exact licensed revision, supported features, PHY, link rates, color formats, and audio scope |
-| DisplayPort 2.1 capability target | [VESA DisplayPort specification information](https://www.displayport.org/faq/) | Exact 2.1-family revision, lanes, link rates, training, and PHY |
-| eDP | [VESA standards](https://vesa.org/standards-specifications/); [eDP 1.5 publication](https://vesa.org/featured-articles/vesa-publishes-embedded-displayport-standard-version-1-5/) | Revision, panel features, lanes, and link rate |
-| LVDS panel output | TIA-644 electrical signaling; [TI technical reference](https://edgeworker.ti.com/lit/pdf/slaa592) | Panel serialization, bit mapping, clocking, voltage levels, and connector |
+| EXT-CPU-01 | Per-core FPU and MIPS DSP/SIMD instructions | ISA compatibility, software ABI/context switching, lane widths, packed/saturating operations, and per-core versus shared execution cost. |
+| EXT-MEM-01 | Octal/Hex-SPI, XIP, and HyperRAM | Device/protocol selection, boot behavior, cache interaction, timing, I/O, and capacity. Embedded flash requires an available macro/process option. |
+| EXT-MEM-02 | Inline memory encryption | XTS/CTR selection, address-to-tweak/counter mapping, partial writes, reboots, key domains, and separate integrity/replay requirements. Changing plaintext must not reuse a CTR keystream. |
+| EXT-IO-01 | USB 2.0 High-Speed and USB-C PD | Host/device/dual-role scope, protocol controller, PHY, connectors, power controller, software, and compliance plan. PD is a separate function. |
+| EXT-IO-02 | SD/eMMC, I3C, and I2S/SAI | Separate profiles, instance counts, transfer rates, DMA/FIFOs, pads, and drivers for each selected interface. |
+| EXT-IO-03 | PTP, TSN, CAN-XL, and 10BASE-T1S | Select exact standards/profiles, timestamp accuracy, scheduling features, traffic classes, and PHY/transceiver solutions. |
+| EXT-IO-04 | PCIe and SFP interfaces | Protocol, controller, SerDes/PHY, clocking, pads, package, and licensed/available IP. Retain as deferred until a compatible implementation is identified. |
+| EXT-MATH-01 | Additional math operations and formats | Linear/hyperbolic CORDIC, multiply/divide, sinh/cosh, log/exp/sqrt, reciprocal/refinement, FP16/BF16, and packed INT8/INT16; freeze ranges, accuracy, accumulation, and conversions. |
+| EXT-DSP-01 | Adaptive filtering and estimation | LMS/NLMS, RLS/Kalman primitives, factorization/solves; distinguish complete algorithms from kernels and define convergence/stability limits. |
+| EXT-DSP-02 | FEC codecs | Separate convolutional/Viterbi, Reed–Solomon, LDPC, turbo, and conditional 5G polar items; select code profiles, encode/decode direction, rates, block sizes, iterations, soft precision, and failure behavior. |
+| EXT-SEC-01 | Additional symmetric/hash capabilities | AES-192, CBC/CMAC/CCM/GMAC/XTS/key wrap, ChaCha20–Poly1305, additional SHA-2 variants, SHA-3/SHAKE, and KDFs; select independently and define key/mode restrictions. |
+| EXT-SEC-02 | Public-key acceleration | Montgomery arithmetic, RSA, ECDSA/ECDH, X25519, and Ed25519; choose key sizes, curves, validation, encodings, memory, and signing/verification needs. |
+| EXT-SEC-03 | Post-quantum and hash-based signatures | ML-KEM, ML-DSA, SLH-DSA, and LMS/HSS; select parameter sets and direction. Stateful signing requires persistent state protection against reuse. |
+| EXT-SEC-04 | Protocol offload | MACsec, IPsec ESP, TLS 1.3, and conditional 5G suites; specify parsing, crypto, sequence/replay state, session handling, software split, and measured packet throughput. |
+| EXT-SEC-05 | Attestation, TPM compatibility, and hardening | DICE/TPM scope, PUF/key ladders, masking, fault/tamper detection, and evaluation goals; define threat model and measurable acceptance. Required product security controls must be promoted before release. |
+| EXT-GFX-01 | Sprite and 2D graphics engine | Sprite descriptors, priority, clipping, BitBLT, fills, line/rectangle operations, blending, scaling/rotation, pixel formats, overlap behavior, and optional OpenVG software support. |
+| EXT-GFX-02 | Display controller and compositor | Layers, timing, gamma/color conversion, atomic updates, buffering/fences, tearing/underrun behavior, simultaneous outputs, and bandwidth. Select DSI/DSI-2, HDMI, DisplayPort/eDP, parallel LCD, or LVDS with a PHY and panel mapping. |
+| EXT-GFX-03 | Camera input, ISP, and HDR | CSI-2 PHY/lanes, dimensions/frame rate, demosaic, white balance, shading/denoise, statistics, RGB/YCbCr conversion, chroma/range handling, HDR tone mapping, and metadata. |
+| EXT-GFX-04 | Still-image codecs | JPEG including 8×8 DCT/IDCT, JFIF/Exif, JPEG 2000, JPEG-LS, and JPEG XS; select encode/decode, profile, bit depth, dimensions, scratch memory, and malformed-stream handling. |
+| EXT-GFX-05 | Video codecs | H.264/AVC, H.265/HEVC, H.266/VVC, and AV1 are separate choices; freeze encode/decode, profile/level, resolution, rate, reference frames, latency, and bandwidth. |
+| EXT-GFX-06 | Space image/data compression | CCSDS 121 lossless data, 122 wavelet image, and 123 multispectral/hyperspectral compression; select direction, sample format, dimensions, operating modes, and framing. |
+| EXT-ANA-01 | Analog and precision-control functions | ADCs, DACs, comparators, op-amps, sigma-delta filter inputs, clock/voltage monitors, and finer PWM timing; select analog IP, references, pads, rates, resolution, calibration, and characterization. |
+| EXT-REL-01 | Lockstep and safety architecture | Core pairing, fault comparison, diagnostics, coverage, safe states, watchdog independence, and product safety goals; ordinary four-core operation does not establish lockstep capability. |
+| EXT-CERT-01 | Security and functional-safety evaluation | Define whether FIPS 140-3, Common Criteria, PSA Certified, SESIP, IEC 61508, or ISO 26262 applies; select boundary/level and required evidence. No certification is claimed. |
 
-The HDMI 2.1 and DisplayPort 2.1 labels are retained as capability targets from the feature list, not assertions that those are the latest published revisions. LVDS electrical signaling does not itself define the panel pixel mapping.
+## 5. Decisions that unblock implementation
 
-##### 1.4.4.3. Color-space and HDR processing
+All decisions below are open unless resolved by repository evidence. Record the decision, owner, date, affected feature IDs, and rationale.
 
-- RGB ↔ YCbCr conversion with programmable matrix coefficients and explicit signal ranges.
-- Tone mapping, transfer functions, and defined internal precision.
-- Specify chroma siting, subsampling, rounding, clipping, and metadata handling.
+| ID | Decision | Required output | Needed before |
+| --- | --- | --- | --- |
+| DEC-01 | CPU implementation and execution model | Actual four-core hierarchy; ISA/ABI/endian/privilege profile; AMP/SMP choice; boot and synchronization contract | G1 CPU closure |
+| DEC-02 | CPU and bus address semantics | Reset/exception vectors; virtual-versus-physical mapping; ROM, SRAM, peripheral, DDR, debug, and accelerator windows; DMA address width | G1 map freeze |
+| DEC-03 | Local and external memory | ROM/SRAM/TCM/cache capacities, banks, ECC/parity, ownership/coherency, flash device, DDR controller/PHY | G1 local-memory closure; G2 external-memory integration |
+| DEC-04 | Numeric capabilities | FPU placement, supported formats/operations, fixed-point conventions, rounding, error limits, and context behavior | G2 math/DSP implementation |
+| DEC-05 | Accelerator interface | Bus protocol, register map, descriptors, job ownership, queues, streaming, scratchpad budgets, cancellation, and fault ABI | G2 accelerator integration |
+| DEC-06 | External interfaces | Instance counts, I/O rates, PHY/transceiver sources, pads, package pins, clocks, and voltage domains | Peripheral allocation and floorplan |
+| DEC-07 | Security architecture | Root keys, provisioning, persistent state, entropy source, boot signature, update/recovery, isolation, and lifecycle | Security feature integration |
+| DEC-08 | Technology and flow | Exact PDK/tool versions, OpenLane versus LibreLane choice, macro deliverables, signoff corners, and manufacturing access | Reliable area/timing estimates |
+| DEC-09 | Performance and resource budgets | CPU clocks, area, power, SRAM, pins, sustained throughput, worst-case latency, and representative workloads | Feature commitment and G3 scope freeze |
+| DEC-10 | First-silicon feature subset | Explicit included/excluded IDs, owners, dependencies, acceptance targets, and schedule | G3 full-chip closure |
 
-**Standards:** [ITU-R BT.601](https://www.itu.int/rec/r-rec-bt.601/), [BT.709](https://www.itu.int/rec/R-REC-BT.709), and [BT.2020](https://www.itu.int/rec/R-REC-BT.2020); [SMPTE ST 2084:2014 — PQ](https://pub.smpte.org/latest/st2084/st2084-2014.pdf); [ITU-R BT.2100 — HDR, including HLG and PQ](https://www.itu.int/rec/R-REC-BT.2100).
+## 6. Proposed execution sequence
 
-##### 1.4.4.4. Camera input and ISP
-
-- Raw-sensor input through [MIPI CSI-2](https://www.mipi.org/specifications/csi-2), with the selected PHY, lane configuration, data types, and virtual-channel limits specified.
-- Demosaic, white balance, lens-shading correction, denoise, and tone mapping.
-- Statistics collection for auto-exposure and white balance; define the split between hardware statistics and software control loops.
-- Frame/line metadata, error reporting, and synchronized processing-parameter updates.
-- Define the supported sensor formats, image dimensions, frame rate, and pipeline latency.
-
-CSI-2 specifies the input transport. The internal ISP algorithm pipeline requires its own specification.
-
-##### 1.4.4.5. Still-image codecs
-
-| Codec/container | Proposed scope | Standard/specification |
+| Gate | Work | Exit evidence |
 | --- | --- | --- |
-| Baseline JPEG | Color conversion, chroma subsampling, 8×8 DCT, quantization, zig-zag ordering, and Huffman coding; corresponding decode path | [ITU-T T.81 / ISO/IEC 10918-1](https://www.itu.int/rec/T-REC-T.81) |
-| JFIF | JPEG interchange wrapper support | [ITU-T T.871 / ISO/IEC 10918-5](https://www.itu.int/rec/T-REC-T.871) |
-| Exif | Metadata parsing/generation with a defined hardware/software split | [CIPA DC-008 — Exif specifications](https://www.cipa.jp/e/std/std-sec.html) |
-| JPEG 2000 | Reversible 5/3 and irreversible 9/7 wavelet paths, with supported EBCOT coding profiles | [ITU-T T.800 / ISO/IEC 15444-1](https://www.itu.int/rec/T-REC-T.800) |
-| JPEG-LS | Lossless and near-lossless coding | [ITU-T T.87 / ISO/IEC 14495-1](https://www.itu.int/rec/T-REC-T.87) |
-| JPEG XS | Low-latency image/video compression with explicit profile and operating point | [ISO/IEC 21122 family — JPEG committee overview](https://jpeg.org/jpegxs/) |
+| **G0 — Reconcile the baseline** | Inventory actual RTL and black boxes; confirm four-core hierarchy; reproduce compilation/synthesis; resolve recorded UART errors; start technology/macro feasibility | Revision-tagged inventory, compile log, synthesis report, tool/PDK manifest, and initial feature-state updates |
+| **G1 — Bootable four-core platform** | Complete P0 functional work: ROM/SRAM, map, bus, reset, interrupts, synchronization, GPIO/UART/timers, and firmware | Four-core smoke and contention tests pass from local memory; address and reset behavior are documented |
+| **G2 — Data movement and representative accelerators** | Add DMA, job queues, streaming, selected external memory/peripherals, and arithmetic/DSP blocks; integrate security and reliability requirements for the selected target | At least one multicore application exercises CPU → DMA → accelerator → memory → completion, including faults and recovery; performance/resource reports guide feature selection |
+| **G3 — First-silicon closure** | Freeze selected IDs; complete their functional coverage, software, macro integration, DFT, physical implementation, timing, and signoff | Every included feature meets its closure target; all required reports exist; unresolved stubs are excluded or implemented; exceptions are documented and approved |
+| **G4 — Hardware validation and expansion** | Execute platform-specific bring-up/characterization, then promote selected P2 items using measured budgets | Hardware evidence per included feature; prioritized expansion work tied to demonstrated demand |
 
-- Define encode and decode capability separately for every codec.
-- Specify supported profiles, component count, bit depths, chroma formats, maximum dimensions, and working memory.
-- Specify throughput and latency for explicit image sizes and operating modes.
-- Provide malformed-bitstream detection, bounded memory accesses, and defined failure behavior.
+Physical feasibility, synthesis, and early floorplanning proceed alongside G1/G2. Gate-level and hardware validation are staged: pre-silicon tests support G3, while measured ASIC validation occurs in G4. A successful milestone does not imply that every P1 or P2 feature is present.
 
-##### 1.4.4.6. Video codecs
+### Next work package
 
-- Candidate acceleration for motion estimation/compensation, prediction, transforms, quantization, and entropy coding.
-- H.264/AVC, H.265/HEVC, H.266/VVC, and AV1 are separate codec choices with independent encode/decode resource budgets.
-- Specify profile, level/tier where applicable, resolution, frame rate, bit depth, chroma format, reference-frame limits, and latency.
+- [ ] **NEXT-01:** Inspect `asic_top.sv`, `mips32_1x2`, and the source manifest; record actual core count and enabled masters. Map to CPU-01 and VER-01.
+- [ ] **NEXT-02:** Trace reset instruction fetch, address translation/decoding, and exception paths. Publish a CPU/bus address map. Map to CPU-03 and MEM-03.
+- [ ] **NEXT-03:** Re-run elaboration and synthesis at one named revision; record all black boxes and current UART failures. Map to VER-01 and ASIC-01.
+- [ ] **NEXT-04:** Allocate ROM/SRAM/TCM and confirm available memory, pad, and clock views. Map to MEM-01, MEM-02, and ASIC-02.
+- [ ] **NEXT-05:** Freeze the P0 firmware test and four-core pass criteria; assign owners and update states from evidence. Map to SW-01 and CPU-01 through CPU-05.
 
-**Standards/specifications:** [ITU-T H.264 / ISO/IEC 14496-10](https://www.itu.int/rec/T-REC-H.264); [ITU-T H.265 / ISO/IEC 23008-2](https://www.itu.int/rec/T-REC-H.265); [ITU-T H.266 / ISO/IEC 23090-3](https://www.itu.int/rec/T-REC-H.266); [AOMedia AV1 specification access](https://aomedia.org/specifications/av1/).
+## 7. Implementation evidence carried forward
 
-##### 1.4.4.7. Space image/data compression
+This section records statements from the supplied tracker. It is an audit starting point, not a new verification result. Evidence references and source revisions were not included in the attachment.
 
-| Function | Reference |
+| Prior statement | Treatment in this roadmap | Required follow-up |
+| --- | --- | --- |
+| CPU table lists “2× MIPS32 5-stage core + AHB arbiters” under `mips32_1x2` | Conflicts with the confirmed four-core target; present implementation is unverified | Inspect module parameters, instantiations, and bus master counts |
+| Phase 1 elaboration completed with zero `vlog` errors | Historical compile claim retained | Recover the log/revision or reproduce it |
+| Phase 2 full SoC top and Yosys flow completed | Historical integration/synthesis claim retained | Re-run the current manifest and enumerate included/excluded features |
+| Generic `synth -noabc` count: 285,422 hierarchy cells for `asic_top` | Historical, unmapped count; unsuitable as an ASIC area estimate | Preserve original configuration/report and obtain mapped area for the current hierarchy |
+| Repaired manifest passed structural validation but was not re-synthesized | Explicit evidence gap | Run synthesis after manifest repair |
+| Phase 3 FPGA-IP replacement in progress | Progress reported; per-block coverage absent | Inventory replacements, owners, blockers, and tests |
+| Physical-flow integration and ASIC UVM regression not started | Prior planning state only | Inspect current flow and test directories before assigning present state |
+| DDR remains black-boxed; LiteDRAM DDR2 proposed | Controller/PHY integration remains unverified | Resolve MEM-06 and ASIC-03 with actual implementation evidence |
+| PCIe/SFP SerDes black-boxed because no compatible IP was identified in the plan | Deferred dependency; not a universal statement about SKY130 technology | Resolve protocol, PHY/IP, pads, and package before promotion |
+
+### 7.1. Legacy address entries — provisional
+
+| Region | Address recorded in the source | Size | Required clarification |
+| --- | --- | --- | --- |
+| Boot ROM | `0x1FC0_0000` | 64 KiB | Determine whether this is the bus/physical window and how reset PC reaches it |
+| Peripherals | `0x1000_0000` | 64 KiB | Confirm decode, access permissions, CPU aliases, and future register-space needs |
+| DDR2 | `0x8000_0000` | 256 MiB | Source calls this CPU-visible; determine translation and actual bus/physical decode |
+
+Do not treat this table as a finalized bus map. As a documented MIPS implementation example, Microchip's PIC32MZ starts at virtual `0xBFC0_0000`, corresponding to physical `0x1FC0_0000`; see [processor initialization](https://developerhelp.microchip.com/xwiki/bin/view/products/mcu-mpu/32bit-mcu/PIC32/mz-arch-cpu-overview/exception-mechanism/processor-initialization/). The custom core's actual behavior must be verified rather than assumed from that example.
+
+### 7.2. Repository locations reported by the source
+
+| Purpose | Reported location |
 | --- | --- |
-| Lossless source-data compression | [CCSDS 121.0-B-3 — Lossless Data Compression](https://ccsds.org/Pubs/121x0b3.pdf) |
-| Wavelet image compression | [CCSDS 122.0-B-2 — Image Data Compression](https://public.ccsds.org/Pubs/122x0b2.pdf) |
-| Multispectral/hyperspectral lossless and near-lossless compression | [CCSDS 123.0-B-2](https://public.ccsds.org/Pubs/123x0b2.pdf) |
-
-- Specify sample widths, signedness, dimensions, spectral bands, compression modes, and packet/file framing.
-- State whether encoder, decoder, or both are implemented.
-- Include applicable corrigenda from the [CCSDS active-publications catalogue](https://ccsds.org/publications/allpubs/), which also provides alternate access to the listed documents.
-
-#### 1.5. Common accelerator interface
-
-##### 1.5.1. CPU control and multicore submission
-
-- Consistent 32-bit memory-mapped registers for identification, capabilities, control, status, interrupts, and errors.
-- Protected command submission with job identifiers, ownership tracking, and completion routing to the requesting core.
-- Define arbitration, queue-full behavior, command ordering, and allowed concurrency.
-- Specify register endianness, byte strobes, atomicity, and access permissions.
-- Select the interconnect protocol separately; the MIPS ISA does not determine the peripheral-bus protocol.
-
-##### 1.5.2. DMA and memory consistency
-
-- Descriptor chains, scatter/gather buffers, explicit alignment rules, and bounded transfer lengths.
-- Declare DMA address width independently of CPU word width, with a defined software representation and addressability model.
-- Address-range protection and requester identification for every DMA access.
-- Hardware coherency or an explicit software cache-maintenance protocol covering descriptors and data.
-- Define memory barriers and buffer ownership transitions before submission and after completion.
-- Document ordering between data writes, completion records, and interrupts.
-
-##### 1.5.3. Streaming, scratchpads, and resource sharing
-
-- Ready/valid flow control, frame boundaries, end-of-packet indicators, and backpressure behavior.
-- Direct accelerator-to-accelerator paths where selected, with explicit buffering and format compatibility.
-- Local scratchpad capacity, banking, arbitration, and buffering requirements.
-- Define simultaneous CPU, DMA, and streaming access behavior.
-- Document bandwidth allocation, maximum burst sizes, and contention limits for time-sensitive traffic.
-
-##### 1.5.4. Fault handling and recovery
-
-- Timeout, cancellation, and abort behavior with defined safe boundaries.
-- Fault capture containing job ID, error class, address where appropriate, and completion status.
-- Reset handling that accounts for outstanding reads/writes and partial outputs.
-- Explicit recovery and resubmission rules; completion must distinguish success, cancellation, and failure.
-
-The register ABI, descriptor format, streaming contract, and recovery semantics are project specifications. If an industry bus protocol is selected, add its exact revision and compliance requirements here.
-
-#### 1.6. Performance, diagnostics, power, and verification
-
-##### 1.6.1. Performance contract
-
-- State latency and sustained throughput for every supported precision and operating mode.
-- Include clock rate, lane count, problem size, memory placement, and contention assumptions.
-- Report memory-bandwidth requirements alongside compute throughput.
-- Define worst-case or bounded service latency for real-time use cases where required.
-- Separate FPGA resource/timing estimates from ASIC area, power, and frequency targets.
-
-##### 1.6.2. Diagnostics and observability
-
-- Counters for active cycles, stalls, transferred bytes, queue occupancy, and errors.
-- Per-job timestamps and completion/error records.
-- Trace or debug-dump access to selected non-secret internal state, controlled by permissions and lifecycle state.
-- Define counter widths, rollover behavior, and atomic snapshot semantics.
-
-##### 1.6.3. Clock, reset, and memory protection
-
-- Clock gating and defined low-power entry/exit behavior.
-- Independent reset with a documented relationship to interconnect and DMA reset.
-- SRAM parity/ECC requirements and correctable/uncorrectable error handling.
-- Clock-domain crossing and reset-domain crossing requirements.
-
-##### 1.6.4. Verification and software support
-
-- Reference models for arithmetic, transforms, filtering, codecs, and cryptographic functions.
-- Bit-exact comparison where the numerical contract requires it; bounded-error comparison where approximation is specified.
-- Standard test vectors, boundary cases, malformed-command tests, and applicable codec conformance vectors.
-- Multicore contention, cache/DMA ownership, backpressure, reset-during-transfer, and recovery scenarios.
-- C driver/API definitions for initialization, capability discovery, submission, completion, cancellation, and error reporting.
-- A per-block capability table connecting implemented operations to supported standard editions and profiles.
-
-## Implementation decisions to resolve
-
-| Decision | Required output |
-| --- | --- |
-| FPGA prototype or ASIC target | Technology, device/process, clocks, power envelope, and resource budget |
-| MIPS implementation | ISA revision, ABI, endianness, FPU/DSP choices, and toolchain |
-| Multicore memory model | Cache topology, coherency, synchronization, and memory protection |
-| Accelerator selection | Required first implementation, optional configurations, and deferred candidates |
-| Numerical formats | Data, coefficient, accumulator, and conversion rules per operation |
-| Interfaces and local storage | Interconnect protocol, DMA address width, streaming formats, and scratchpad sizes |
-| Standards baseline | Edition, profile, amendments, errata, and conformance evidence per implemented feature |
-| Performance acceptance | Representative workloads, sustained throughput, latency, bandwidth, and verification criteria |
-
-  
-
-1.2. Memory
-- Large on-chip memory: 1 to 4 MB of SRAM and 2 to 8 MB of flash. Some recent parts drop internal flash entirely and - execute from external flash.
-- TCM: zero-wait-state instruction and data RAM, so time-critical code runs with fixed timing.
-- L1 instruction and data caches.
-- ECC on flash and SRAM.
-- External memory interfaces: Octo- or Hex-SPI with execute-in-place (XIP) and on-the-fly decryption, plus SDRAM or HyperRAM controllers.
-
-1. Connectivity
-- Gigabit Ethernet, often with TSN and IEEE 1588 (precision time protocol) support.
-- USB 2.0 High-Speed with an integrated PHY. Some parts add USB-C Power Delivery.
-- Multiple CAN-FD controllers. Newer automotive-oriented parts add CAN-XL or 10BASE-T1S single-pair Ethernet.
-- SD/eMMC, MIPI CSI-2 camera input, and MIPI DSI or parallel LCD display output.
-- Many UARTs, SPIs, I2Cs, I3C, and I2S/SAI audio ports.
-
-1. Analog and control
-- Several 12- to 16-bit ADCs at multiple MSPS, plus DACs, comparators, and op-amps.
-- High-resolution timers with sub-nanosecond PWM edge placement, which matters for digital power conversion and motor - control.
-- Sigma-delta filter inputs for isolated current sensing.
-
-1. Security
-- Arm TrustZone-M, which splits the chip into secure and non-secure worlds.
-- Secure boot with an immutable root of trust, plus anti-rollback protection.
-- Crypto accelerators (AES, SHA, public-key) and a true random number generator.
-- Side-channel and tamper resistance, sometimes an on-die HSM.
-- Certifications such as PSA Certified Level 2/3 or SESIP (Security Evaluation Standard for IoT Platforms).
-
-1. Safety and reliability
-- Lockstep core option, ECC everywhere, MPU, and watchdogs.
-- Clock and voltage monitors, and built-in self-test (BIST).
-- Compliance packages for IEC 61508 (SIL 2/3) and ISO 26262 (ASIL B/D).
----
-
-## Target Device — IADTM_1000
-
-| Attribute | Value |
-|-----------|-------|
-| Process node | SkyWater **sky130A** (open PDK) |
-| Standard cell library | `sky130_fd_sc_hd` (high-density) |
-| SRAM macros | OpenRAM sky130 (Phase 3) |
-| Synthesis | **Yosys** (generic `synth` → sky130 mapping) |
-| Place & Route | **OpenROAD / OpenLane** |
-| SerDes (PCIe, SFP) | Black-boxed — sky130 has no SerDes IP |
-| DDR controller | **liteDRAM** DDR2 (Phase 3 replacement for MIG) |
-| Current maturity | **Synthesized** — historical Yosys result; the repaired manifest has passed structural validation but was not re-synthesized in the current environment |
-
----
-
-## SoC Architecture
-
-### CPU Complex
-
-| Block | Module | Location |
-|-------|--------|----------|
-| 2× MIPS32 5-stage core + AHB arbiters | `mips32_1x2` | `iadtm_ip/units/cpu/mips32_1x2/` |
-| Peripheral subsystem (GPIO, UART0, Timer0) | `periph_top` | `iadtm_ip/units/ahb/periph_top/` |
-| UART1 (AXI4-MM slave) | `axim_uart` | `iadtm_ip/units/axim/axim_uart/` |
-| SRAM interface controller | `axim_sram` | `iadtm_ip/units/axim/axim_sram/` |
-| DDR2 arbiter (I-bus + D-bus + PCIe DMA) | `ddr_arb` | `iadtm_ip/units/memory/ddr_arb/` |
-
-### Memory Map
-
-| Region | Base Address | Size | Notes |
-|--------|-------------|------|-------|
-| Boot ROM | `0x1FC0_0000` | 64 KiB | Internal reset-vector window |
-| Peripherals | `0x1000_0000` | 64 KiB | `periph_top` |
-| DDR2 | `0x8000_0000` | 256 MiB | CPU-visible window; controller remains black-boxed |
-
-### Bus Topology
-
-
-### Deferred / Black-boxed IPs
-
-| IP | Reason | Plan |
-|----|--------|------|
-
----
-
-## Phase Plan
-
-### Phase 1 — RTL Baseline Fix ✅
-
-**Goal:** Fix all compile-blocking bugs in the original `Top.sv` stub so the design
-elaborates cleanly.
-
-**Changes made:**
-
-| File | Change |
-|------|--------|
-
-
-**Verification:** `vlog` elaboration passes with 0 errors from `iadtm_asic/`.
-
----
-
-### Phase 2 — Full SoC Top + Yosys Flow ✅
-
-**Goal:** Rename `top.sv` → `asic_top.sv`; expand to match both FPGA top-levels in IP
-coverage; add Yosys synthesis infrastructure.
-
-**Deliverables:**
-
-| File | Status | Description |
-|------|--------|-------------|
-
-
-**Resource Estimates — Generic Synthesis (`synth -noabc`, no PDK mapping):**
-
-| Metric | Count |
-|--------|------:|
-
-
-Combinational cell breakdown:
-
-| Cell | Count |
-|------|------:|
-
-
-Hierarchy cell count (including submodules):
-
-| Block | Cells (incl. sub) | Notes |
-|-------|------------------:|-------|
-| `asic_top` (entire flat) | 285,422 |
-
-
-**Yosys 0.63 Compatibility Fixes Applied to `iadtm_ip/`:**
-
-| File | Fix |
-|------|-----|
-
-
-**Blackboxed Modules (Yosys 0.63 Limitations):**
-
-| Module | Reason |
-|--------|--------|
-
-**Synthesis Exclusions:**
-
-
-**Port interface (top-level pins):**
-
----
-
-### Phase 3 — RTL Hardening (FPGA IP Replacement) 🔧
-
-
-### Phase 4 — LibreLane Integration ❌
-
----
-
-### Phase 5 — ASIC HVL / UVM Regression ❌
-
-**Goal:** Adapt the existing `iadtm_ip` UVM regression infrastructure to target `asic_top`.
-
-| Deliverable | Description |
-|------------|-------------|
-| `IADTM_1000/hvl/` | ASIC-specific testbench top, VIPs for DDR2 and PCIe black-box BFMs |
-| `IADTM_1000/Makefile` target `sim` | Runs QuestaSim / Verilator UVM regression |
-| Gate-level sim | Post-synthesis netlist simulation with SDF back-annotation |
-
----
-
-## Directory Structure
-
-```
-iadtm_asic/
-├── README.md                        ← this file
-├── Discrete/                        ← discrete / stand-alone ASIC experiments
-└── IADTM_1000/
-    ├── doc/
-    │   └── CHIP_DESIGN_REV0.vsdx    ← block diagram (Visio)
-    ├── hdl/
-    │   └── asic_top.sv              ← SoC top-level (Phase 2)
-    ├── syn/                         ← Yosys synthesis scripts (Phase 2)
-    │   ├── blackbox_stubs.sv
-    │   ├── sources.mk               ← explicit hierarchy source manifest
-    │   └── asic_top.ys
-    ├── pnr/                         ← OpenLane P&R config (Phase 4)
-    ├── hvl/                         ← ASIC-specific HVL testbenches (Phase 5)
-    └── Makefile                     ← top-level build entry point (Phase 2)
-```
-
----
-
-## Build Quick Reference
+| ASIC top | `iadtm_asic/IADTM_1000/hdl/asic_top.sv` |
+| CPU complex | `iadtm_ip/units/cpu/mips32_1x2/` |
+| GPIO/UART0/Timer0 subsystem | `iadtm_ip/units/ahb/periph_top/` |
+| AXI UART1 | `iadtm_ip/units/axim/axim_uart/` |
+| SRAM interface controller | `iadtm_ip/units/axim/axim_sram/` |
+| DDR arbiter | `iadtm_ip/units/memory/ddr_arb/` |
+| Synthesis manifest/script/stubs | `iadtm_asic/IADTM_1000/syn/sources.mk`, `asic_top.ys`, `blackbox_stubs.sv` |
+| Physical design | `iadtm_asic/IADTM_1000/pnr/` |
+| ASIC testbench | `iadtm_asic/IADTM_1000/hvl/` |
+| Build entry point | `iadtm_asic/IADTM_1000/Makefile` |
+| Existing diagram | `iadtm_asic/IADTM_1000/doc/CHIP_DESIGN_REV0.vsdx` |
+| Standalone experiments | `iadtm_asic/Discrete/` |
+
+**Recorded issue:** `iadtm_ip/units/axim/axim_uart/hdl/axim_uart_registers.sv` was reported to contain undeclared `DAY`/`MONTH`/`YEAR`/`HOUR`/`MINUTE`/`SECOND` names and missing AXI bindings including `axim_arready` and `axim_rresp`. Verify the current file and track any remaining defect under G0. No current owner was identified.
+
+Build targets reported by the prior tracker, **not executed or revalidated for this revision**:
 
 ```bash
-# (Phase 2+) Yosys generic synthesis
 cd iadtm_asic/IADTM_1000
 make synthesize_design
-
-# (Phase 4+) OpenLane full hardening pass
 make harden
-
-# Clean all generated outputs
 make clean
 ```
 
----
+`harden` was associated with future physical-flow work; confirm the selected flow and Makefile implementation before relying on it. `clean` removes generated outputs.
 
-## Known Issues / Pre-existing Bugs
+## 8. Standards and reference register
 
-| File | Issue | Owner |
-|------|-------|-------|
-| `iadtm_ip/units/axim/axim_uart/hdl/axim_uart_registers.sv` | Undeclared `DAY`/`MONTH`/`YEAR`/`HOUR`/`MINUTE`/`SECOND` variables; missing AXI port bindings (`axim_arready`, `axim_rresp`, etc.) | Pre-existing — tracked in top-level `README.md` |
+Links identify relevant standards, specifications, algorithms, or implementation guidance. They are not conformance claims. Freeze the edition, profile, amendments, errata, test vectors, and applicable licensing/access terms when a feature is promoted. The references carried forward from the source have not undergone a complete edition or link audit; no “latest edition” claim is made.
+
+| Applies to | References | Use |
+| --- | --- | --- |
+| MATH-01 | [IEEE 754-2019](https://standards.ieee.org/ieee/754/6210/) | Floating-point behavior; document the supported profile and deviations |
+| MATH-03, EXT-MATH-01 | [Volder CORDIC](https://doi.org/10.1109/TEC.1959.5222693), [Walther unified algorithm](https://doi.org/10.1145/1478786.1478840) | Algorithm references, not interface standards |
+| DSP-03, DSP-05 | [Hogenauer CIC](https://doi.org/10.1109/TASSP.1981.1163535), [Cooley–Tukey FFT](https://doi.org/10.1090/S0025-5718-1965-0178586-1) | Algorithm references |
+| IO-04, DSP-06 | [IEEE 802.3](https://www.ieee802.org/3/) | Ethernet MAC/FCS and selected interface/profile requirements |
+| EXT-DSP-02 | [CCSDS SLS publications](https://ccsds.org/publications/sls/), [3GPP TS 38.212](https://portal.3gpp.org/desktopmodules/Specifications/SpecificationDetails.aspx?specificationId=3214) | Selected TM coding or 5G channel-coding profiles |
+| SEC-01 | [FIPS 197](https://csrc.nist.gov/pubs/fips/197/final), [SP 800-38A](https://csrc.nist.gov/pubs/sp/800/38/a/final), [SP 800-38D](https://csrc.nist.gov/pubs/sp/800/38/d/final) | AES, CTR, and GCM/GMAC |
+| SEC-02 | [FIPS 180-4](https://csrc.nist.gov/pubs/fips/180-4/upd1/final), [HMAC reference](https://csrc.nist.gov/pubs/fips/198-1/final), [RFC 5869](https://www.rfc-editor.org/rfc/rfc5869) | SHA-2, HMAC, HKDF; confirm the applicable HMAC publication at profile freeze |
+| SEC-03 | [SP 800-90B](https://csrc.nist.gov/pubs/sp/800/90/b/final), [SP 800-90A Rev. 1](https://csrc.nist.gov/pubs/sp/800/90/a/r1/final), [BSI AIS 20/31 overview](https://csrc.nist.gov/Presentations/2023/overview-of-ais-2031) | Entropy-source and DRBG requirements; optional evaluation background |
+| SEC-05 | [SP 800-193](https://csrc.nist.gov/pubs/sp/800/193/final) | Firmware resilience guidance |
+| EXT-MEM-02, EXT-SEC-01 | [SP 800-38B](https://csrc.nist.gov/pubs/sp/800/38/b/upd1/final), [38C](https://csrc.nist.gov/pubs/sp/800/38/c/upd1/final), [38E](https://csrc.nist.gov/pubs/sp/800/38/e/final), [38F](https://csrc.nist.gov/pubs/sp/800/38/f/final), [IEEE 1619](https://standards.ieee.org/ieee/1619/11552/) | CMAC, CCM, XTS, and key wrapping; confidentiality does not by itself establish memory integrity/replay protection |
+| EXT-SEC-01 | [RFC 8439](https://www.rfc-editor.org/rfc/rfc8439), [FIPS 202](https://csrc.nist.gov/pubs/fips/202/final), [SP 800-108](https://csrc.nist.gov/pubs/sp/800/108/r1/upd1/final) | ChaCha20–Poly1305, SHA-3/SHAKE, and PRF-based KDFs |
+| EXT-SEC-02 | [FIPS 186-5](https://csrc.nist.gov/pubs/fips/186-5/final), [RFC 8017](https://www.rfc-editor.org/rfc/rfc8017), [SP 800-186](https://csrc.nist.gov/pubs/sp/800/186/final), [SP 800-56A](https://csrc.nist.gov/pubs/sp/800/56/a/r3/final), [RFC 7748](https://www.rfc-editor.org/rfc/rfc7748), [RFC 8032](https://www.rfc-editor.org/rfc/rfc8032) | RSA, elliptic-curve signatures/key establishment, X25519/X448, and EdDSA |
+| EXT-SEC-03 | [FIPS 203](https://csrc.nist.gov/pubs/fips/203/final), [FIPS 204](https://csrc.nist.gov/pubs/fips/204/final), [FIPS 205](https://csrc.nist.gov/pubs/fips/205/final), [SP 800-208](https://csrc.nist.gov/pubs/sp/800/208/final), [RFC 8554](https://www.rfc-editor.org/rfc/rfc8554) | ML-KEM, ML-DSA, SLH-DSA, and stateful hash-based signatures |
+| EXT-SEC-04 | [IEEE 802.1AE](https://1.ieee802.org/security/802-1ae/), [RFC 4303](https://www.rfc-editor.org/rfc/rfc4303), [RFC 8446](https://www.rfc-editor.org/rfc/rfc8446), [3GPP TS 33.501](https://portal.3gpp.org/desktopmodules/Specifications/SpecificationDetails.aspx?specificationId=3169) | MACsec, ESP, TLS 1.3, and selected 5G security profiles |
+| EXT-SEC-05 | [TCG DICE](https://www.trustedcomputinggroup.org/work-groups/dice), [TCG TPM](https://www.trustedcomputinggroup.org/work-groups/tpm), [ISO/IEC 17825](https://webstore.iec.ch/en/publication/91140) | Attestation/TPM architecture and non-invasive attack testing |
+| EXT-GFX-01 | [Porter–Duff compositing](https://doi.org/10.1145/964965.808606), [OpenVG 1.1](https://registry.khronos.org/OpenVG/specs/openvg-1.1.pdf) | Compositing algorithm and optional software API |
+| EXT-GFX-02 | [MIPI DSI](https://www.mipi.org/specifications/dsi), [DSI-2](https://www.mipi.org/specifications/dsi-2), [HDMI](https://www.hdmi.org/spec/index), [DisplayPort](https://www.displayport.org/faq/), [VESA standards](https://vesa.org/standards-specifications/), [TI LVDS panel reference](https://edgeworker.ti.com/lit/pdf/slaa592) | Select exact display protocol, revision, PHY, and pixel mapping; prior HDMI 2.1/DisplayPort 2.1 labels were candidate targets |
+| EXT-GFX-03 | [MIPI CSI-2](https://www.mipi.org/specifications/csi-2), [BT.601](https://www.itu.int/rec/r-rec-bt.601/), [BT.709](https://www.itu.int/rec/R-REC-BT.709), [BT.2020](https://www.itu.int/rec/R-REC-BT.2020), [BT.2100](https://www.itu.int/rec/R-REC-BT.2100), [ST 2084](https://pub.smpte.org/latest/st2084/st2084-2014.pdf) | Camera transport, colorimetry, and HDR transfer functions |
+| EXT-GFX-04 | [T.81 JPEG](https://www.itu.int/rec/T-REC-T.81), [T.871 JFIF](https://www.itu.int/rec/T-REC-T.871), [CIPA Exif](https://www.cipa.jp/e/std/std-sec.html), [T.800 JPEG 2000](https://www.itu.int/rec/T-REC-T.800), [T.87 JPEG-LS](https://www.itu.int/rec/T-REC-T.87), [JPEG XS](https://jpeg.org/jpegxs/) | Codec/interchange references; select encode/decode profiles separately |
+| EXT-GFX-05 | [H.264](https://www.itu.int/rec/T-REC-H.264), [H.265](https://www.itu.int/rec/T-REC-H.265), [H.266](https://www.itu.int/rec/T-REC-H.266), [AV1](https://aomedia.org/specifications/av1/) | Video codec specifications |
+| EXT-GFX-06 | [CCSDS 121.0-B-3](https://ccsds.org/Pubs/121x0b3.pdf), [122.0-B-2](https://public.ccsds.org/Pubs/122x0b2.pdf), [123.0-B-2](https://public.ccsds.org/Pubs/123x0b2.pdf), [active catalogue](https://ccsds.org/publications/allpubs/) | Space compression profiles; check applicable issues and corrigenda |
+| EXT-CERT-01 | [FIPS 140-3](https://csrc.nist.gov/pubs/fips/140-3/final), [ISO security catalogue](https://www.iso.org/ics/35.030/x/), [PSA Certified](https://www.psacertified.org/getting-certified/) | Candidate security evaluation schemes; add exact SESIP/safety references if selected |
+| ASIC-02 through ASIC-04 | [SKY130 documentation](https://skywater-pdk.readthedocs.io/en/main/), [macro integration](https://openlane2.readthedocs.io/en/latest/usage/using_macros.html), [physical flow/signoff](https://openlane2.readthedocs.io/en/dev/getting_started/newcomers/index.html) | Implementation guidance; pin actual process/flow releases and project signoff rules |
+
+Project-defined interfaces still need specifications: register ABI, DMA descriptors, streaming formats, fixed-point conventions, error records, and recovery. Add exact bus, CAN, USB, storage, timing, and safety references when those profiles are selected.
+
+## 9. Acronyms
+
+| Acronym | Meaning |
+| --- | --- |
+| ABI / ISA | Application Binary Interface / Instruction Set Architecture |
+| AMP / SMP | Asymmetric / Symmetric Multiprocessing |
+| CDC / RDC | Clock-Domain Crossing / Reset-Domain Crossing |
+| DMA / TCM | Direct Memory Access / Tightly Coupled Memory |
+| ECC / MPU | Error-Correcting Code / Memory Protection Unit |
+| FPU / DSP / SIMD | Floating-Point Unit / Digital Signal Processing / Single Instruction, Multiple Data |
+| PHY / PDK | Physical-Layer Transceiver / Process Design Kit |
+| ADC / DAC / PWM | Analog-to-Digital Converter / Digital-to-Analog Converter / Pulse-Width Modulation |
+| DFT / BIST | Design for Test / Built-In Self-Test |
+| DRC / LVS / STA | Design Rule Checking / Layout Versus Schematic / Static Timing Analysis |
+| TRNG / DRBG | True Random Number Generator / Deterministic Random Bit Generator |
+| TSN / PTP | Time-Sensitive Networking / Precision Time Protocol |
+| SIL / ASIL | Safety Integrity Level / Automotive Safety Integrity Level |
+
