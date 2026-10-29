@@ -50,6 +50,7 @@ module simple_dual_port_memory
     // Parameters                       // Descriptions
     //----------------------------------//--------------------------------------------------
     parameter int       D             = 32,    // Data bus width in bits (multiple of 8 when using i_wstrb < all-ones)
+    parameter int       B             = 8,     // Bits in a Byte
     parameter int       N             = 1024,  // Number of elements in the RAM (write words)
     parameter int       A             = 10,    // Write address width; 10 matches the default N=1024
     parameter bit       REGISTERED    = 1,     // 1: registered (1-cycle) read; 0: combinational read
@@ -66,40 +67,43 @@ module simple_dual_port_memory
 `else
     parameter           IMPLEMENTATION = "RTL"
 `endif
-)  (//----------------------------------//--------------------------------------------------
-    // Global Signals                   // Descriptions
-    //----------------------------------//--------------------------------------------------
-    input  wire                     i_clk,      // Clock
-    input  wire                     i_rst_n,     // Active-low synchronous reset; only effective when RESET_RDAT=1 && REGISTERED=1
-    //----------------------------------//--------------------------------------------------
-    // Write Interface                  // Descriptions
-    //----------------------------------//--------------------------------------------------
-    input  wire [A-1:0]             i_wadr,     // Write address
-    input  wire                     i_wena,     // Write enable
-    input  wire [(DW+7)/8-1:0]      i_wstrb,    // Per-byte write strobes (assert all-ones for whole-word write)
-    input  wire [DW-1:0]            i_wdat,     // Write data bus
-    //----------------------------------//--------------------------------------------------
-    // Read Interface                   // Descriptions
-    //----------------------------------//--------------------------------------------------
-    input  wire [AR-1:0]            i_radr,     // Read address
-    input  wire                     i_rena,     // Read enable (gates output register when REGISTERED=1)
-    input  wire [(DR+7)/8-1:0]      i_rstrb,    // Per-byte read enables (READ_STRB=1; ignored otherwise)
-    input  wire [DR-1:0]            i_einj_mask,// Error-injection mask XORed into the read data (INJECT_PORT=1; ignored otherwise)
-    output reg  [DR-1:0]            o_rdat      // Read data bus
+)  (//-------------------------------------//--------------------------------------------
+    // Global Signals                      // Descriptions
+    //-------------------------------------//--------------------------------------------
+    input  wire                i_clk,      // Clock
+    input  wire                i_rst_n,    // Active-low synchronous reset; only effective when RESET_RDAT=1 && REGISTERED=1
+    //-------------------------------------//--------------------------------------------
+    // Write Interface                     // Descriptions
+    //-------------------------------------//--------------------------------------------------
+    input  wire [A-1:0]        i_wadr,     // Write address
+    input  wire                i_wena,     // Write enable
+    input  wire [(DW+7)/B-1:0] i_wstrb,    // Per-byte write strobes (assert all-ones for whole-word write)
+    input  wire [DW-1:0]       i_wdat,     // Write data bus
+    //-------------------------------------//--------------------------------------------
+    // Read Interface                      // Descriptions
+    //-------------------------------------//--------------------------------------------
+    input  wire [AR-1:0]       i_radr,     // Read address
+    input  wire                i_rena,     // Read enable (gates output register when REGISTERED=1)
+    input  wire [(DR+7)/B-1:0] i_rstrb,    // Per-byte read enables (READ_STRB=1; ignored otherwise)
+    input  wire [DR-1:0]       i_einj_mask,// Error-injection mask XORed into the read data (INJECT_PORT=1; ignored otherwise)
+    output reg  [DR-1:0]       o_rdat      // Read data bus
 );
 
-    localparam int B  = (DW + 7) / 8;                 // Write byte-enable width
-    localparam int RB = (DR + 7) / 8;                 // Read byte-enable width
+
+    //-------------------------------------------------------------------------------------
+    // Local Parameters
+    //-------------------------------------------------------------------------------------
+    localparam int B  = (DW + 7) / B;                 // Write byte-enable width
+    localparam int RB = (DR + 7) / B;                 // Read byte-enable width
     localparam int DM = (DW < DR) ? DW : DR;          // Storage word width (the narrower port)
     localparam int RW = DW / DM;                      // Storage words per write word
     localparam int RR = DR / DM;                      // Storage words per read word
     localparam int NM = N * RW;                       // Storage words
 
-    //-------------------------------------------------------------------------------------
-    // Memory array
-    //-------------------------------------------------------------------------------------
-    (* ram_style = "block" *) reg [DM-1:0] mem [0:NM-1];
 
+    //-------------------------------------------------------------------------------------
+    // Functions and Tasks
+    //-------------------------------------------------------------------------------------
     // Read-data shaping: error injection first, then the byte enables, so a disabled byte
     // always reads zero.
     function automatic [DR-1:0] shape(input [DR-1:0] d, input [RB-1:0] st, input [DR-1:0] inj);
@@ -110,12 +114,20 @@ module simple_dual_port_memory
             if (INJECT_PORT) x = x ^ inj;
             if (READ_STRB) begin
                 for (i = 0; i < DR; i = i + 1)
-                    if (!st[i / 8]) x[i] = 1'b0;
+                    if (!st[i / B]) x[i] = 1'b0;
             end
             shape = x;
         end
     endfunction
 
+    //-------------------------------------------------------------------------------------
+    // Internals Signals
+    //-------------------------------------------------------------------------------------
+    (* ram_style = "block" *) reg [DM-1:0] mem [0:NM-1];
+
+    //-------------------------------------------------------------------------------------
+    // Module Instances and RTL Implementation
+    //-------------------------------------------------------------------------------------
     generate
         if (IMPLEMENTATION == "SKY130_SRAM" && DW == 32 && DR == 32 && N == 1024 && A == 10 && REGISTERED &&
             !RESET_RDAT && MEM_INIT_FILE == "" && !READ_STRB && !INJECT_PORT) begin : gen_sky130_sram
@@ -137,18 +149,29 @@ module simple_dual_port_memory
             end
 
             for (genvar bank = 0; bank < 4; bank = bank + 1) begin : gen_bank
-                sky130_sram_1kbyte_1rw1r_32x256_8 ram (
-                    .clk0   (i_clk),
-                    .csb0   (!(i_wena && write_bank_select[bank])),
-                    .web0   (1'b0),
-                    .wmask0 (i_wstrb),
-                    .addr0  (i_wadr[7:0]),
-                    .din0   (i_wdat),
-                    .dout0  (),
-                    .clk1   (i_clk),
-                    .csb1   (i_rena ? !read_bank_select[bank] : read_bank != bank),
-                    .addr1  (i_rena ? i_radr[7:0] : read_addr),
-                    .dout1  (bank_rdat[bank])
+                sky130_sram_1kbyte_1rw1r_32x256_8 ram 
+                (   //--------------------------------------//---------------------------
+                    // Port 0: Write                        // Size & Descriptions
+                    //--------------------------------------//---------------------------
+                    .clk0   (i_clk                       ), // [1] Clock input for write port
+                    .csb0   (!(i_wena &&                    // [1] Active low chip select for write port
+                               write_bank_select[bank])),   // [1] Active low chip select for write port
+                    .web0   (1'b0                        ), // [1] Write enable for write port (active low)
+                    .wmask0 (i_wstrb                     ), // [4] Write mask for write port
+                    .addr0  (i_wadr[7:0]                 ), // [8] Address for write port
+                    .din0   (i_wdat                      ), // [D] Data input for write port
+                    .dout0  (                            ), // [D] Data output for write port    
+                    //--------------------------------------//---------------------------
+                    // Port 1: Read                         // Size & Descriptions
+                    //--------------------------------------//---------------------------
+                    .clk1   (i_clk                       ), // [1] Clock input for read port
+                    .csb1   (i_rena ?                       // [1] Active low chip select for read port
+                                !read_bank_select[bank] :   // If not reading, chip select is inactive
+                                 read_bank != bank       ), // If reading, only the selected bank is active
+                    .addr1  (i_rena ?                       // [8] Address for read port
+                                i_radr[7:0] :               // If not reading, use the stored read address
+                                read_addr),                 // Use the stored read address if not actively reading
+                    .dout1  (bank_rdat[bank])               // [D] Data output for read port
                 );
             end
         end else if (IMPLEMENTATION == "RTL") begin : gen_inferred_memory
@@ -177,7 +200,7 @@ module simple_dual_port_memory
                         if (i_wena) begin
                         for (int b = 0; b < B; b = b + 1) begin
                             if (i_wstrb[b])
-                                mem[i_wadr][b*8 +: 8] <= i_wdat[b*8 +: 8];
+                                mem[i_wadr][b*B +: B] <= i_wdat[b*B +: B];
                         end
                         end
                     end
@@ -220,29 +243,42 @@ module simple_dual_port_memory
                 end
             end
         end else if (IMPLEMENTATION == "ALTERA") begin : gen_altera
-            if (DW == D && DR == D && D % 8 == 0 && REGISTERED && !RESET_RDAT &&
+            if (DW == D && DR == D && D % B == 0 && REGISTERED && !RESET_RDAT &&
                 MEM_INIT_FILE == "" && !READ_STRB && !INJECT_PORT) begin : gen_primitive
                 altsyncram
-                #(  .operation_mode                      ( "DUAL_PORT"    ), // Simple dual port: port A writes, port B reads
-                    .width_a                             ( D              ), // Write data width in bits
-                    .widthad_a                           ( A              ), // Write address width in bits
-                    .numwords_a                          ( N              ), // Number of write words
-                    .width_byteena_a                     ( D / 8          ), // One write strobe per byte
-                    .width_b                             ( D              ), // Read data width in bits
-                    .widthad_b                           ( A              ), // Read address width in bits
-                    .numwords_b                          ( N              ), // Number of read words
-                    .address_reg_b                       ( "CLOCK0"       ), // Read address registered on the single clock
-                    .outdata_reg_b                       ( "UNREGISTERED" ), // Address register gives the 1-cycle read latency
-                    .read_during_write_mode_mixed_ports  ( "OLD_DATA"     )) // Same-address read returns the old data
-                ram_inst
-                (   .clock0         ( i_clk   ),
-                    .address_a      ( i_wadr  ),
-                    .wren_a         ( i_wena  ),
-                    .byteena_a      ( i_wstrb ),
-                    .data_a         ( i_wdat  ),
-                    .address_b      ( i_radr  ),
-                    .rden_b         ( i_rena  ),
-                    .q_b            ( o_rdat  ));
+                #(  //----------------------------------//-------------------------------
+                    // Parameters                       // Descriptions
+                    //----------------------------------//--------------------------------
+                    .operation_mode ( "DUAL_PORT"    ), // Simple dual port: port A writes, port B reads
+                    .width_a        ( D              ), // Write data width in bits
+                    .widthad_a      ( A              ), // Write address width in bits
+                    .numwords_a     ( N              ), // Number of write words
+                    .width_byteena_a( D / B          ), // One write strobe per byte
+                    .width_b        ( D              ), // Read data width in bits
+                    .widthad_b      ( A              ), // Read address width in bits
+                    .numwords_b     ( N              ), // Number of read words
+                    .address_reg_b  ( "CLOCK0"       ), // Read address registered on the single clock
+                    .outdata_reg_b  ( "UNREGISTERED" ), // Address register gives the 1-cycle read latency
+                    .read_during_write_mode_mixed_ports  
+                                    ( "OLD_DATA"     )) // Same-address read returns the old data
+                ram_inst                                //-------------------------------
+                (   //----------------------------------//-------------------------------
+                    // Global Signals                   // Size & Descriptions
+                    //----------------------------------//-------------------------------
+                    .clock0         ( i_clk          ), // [1] Clock input
+                    //----------------------------------//-------------------------------
+                    // Port A (Write Port)              // Size & Descriptions
+                    //----------------------------------//-------------------------------
+                    .address_a      ( i_wadr         ), // [A] Address
+                    .wren_a         ( i_wena         ), // [1] Write Enable
+                    .byteena_a      ( i_wstrb        ), // [D/8] Byte Strobe
+                    .data_a         ( i_wdat         ), // [D-1] Write data
+                    //----------------------------------//-------------------------------
+                    // Port B (Read Port)               // Size & Descriptions
+                    //----------------------------------//-------------------------------
+                    .address_b      ( i_radr         ), // [A] Address
+                    .rden_b         ( i_rena         ), // [1] Read Enable
+                    .q_b            ( o_rdat         )); // [D-1] Read data
             end else begin : gen_bad_cfg
                 initial $error("simple_dual_port_memory: ALTERA needs DW=DR=D (multiple of 8), REGISTERED=1, RESET_RDAT=0, empty MEM_INIT_FILE, READ_STRB=0, INJECT_PORT=0");
             end
@@ -255,27 +291,36 @@ module simple_dual_port_memory
                 assign o_rdat = {w_xilinx_parity, w_xilinx_rdat};
 
                 RAMB16_S9_S9
-                #(  .WRITE_MODE_A ( "READ_FIRST" ),
-                    .WRITE_MODE_B ( "READ_FIRST" ))
-                ram_inst
-                (   .CLKA         ( i_clk                      ),
-                    .ENA          ( i_wena                     ),
-                    .SSRA         ( 1'b0                       ),
-                    .WEA          ( i_wena && i_wstrb[0]       ),
-                    .ADDRA        ( {{(11-A){1'b0}}, i_wadr}   ),
-                    .DIA          ( i_wdat[7:0]                ),
-                    .DIPA         ( i_wdat[8]                  ),
-                    .DOA          (                            ),
-                    .DOPA         (                            ),
-                    .CLKB         ( i_clk                      ),
-                    .ENB          ( i_rena                     ),
-                    .SSRB         ( 1'b0                       ),
-                    .WEB          ( 1'b0                       ),
-                    .ADDRB        ( {{(11-A){1'b0}}, i_radr}   ),
-                    .DIB          ( 8'h00                      ),
-                    .DIPB         ( 1'b0                       ),
-                    .DOB          ( w_xilinx_rdat              ),
-                    .DOPB         ( w_xilinx_parity            ));
+                #(  //-----------------------------------------//------------------------
+                    // Parameters                              // Descriptions
+                    //-----------------------------------------//------------------------
+                    .WRITE_MODE_A ( "READ_FIRST"            ), // Write mode for port A
+                    .WRITE_MODE_B ( "READ_FIRST"            )) // Write mode for port B
+                ram_inst                                       //------------------------
+                (   //-----------------------------------------//------------------------
+                    // Port A (Write Port)                     // Size & Descriptions
+                    //-----------------------------------------//------------------------
+                    .CLKA         ( i_clk                   ), // [1] Clock input
+                    .ENA          ( i_wena                  ), // [1] Enable for port A
+                    .SSRA         ( 1'b0                    ), // [1] Synchronous set/reset for port A
+                    .WEA          ( i_wena && i_wstrb[0]    ), // [1] Write enable for port A
+                    .ADDRA        ( {{(11-A){1'b0}}, i_wadr}), // [1] Address for port A
+                    .DIA          ( i_wdat[7:0]             ), // [1] Data input for port A
+                    .DIPA         ( i_wdat[8]               ), // [1] Parity input for port A
+                    .DOA          (                         ), // [1] Data output for port A
+                    .DOPA         (                         ), // [1] Parity output for port A
+                    //-----------------------------------------//------------------------
+                    // Port B (Read Port)                      // Size & Descriptions
+                    //-----------------------------------------//---------------------
+                    .CLKB         ( i_clk                   ), // [1] Clock input for port B
+                    .ENB          ( i_rena                  ), // [1] Enable for port B
+                    .SSRB         ( 1'b0                    ), // Synchronous set/reset for port B
+                    .WEB          ( 1'b0                    ), // [1] Write enable for port B
+                    .ADDRB        ( {{(11-A){1'b0}}, i_radr}), // [1] Address for port B
+                    .DIB          ( 8'h00                   ), // [1] Data input for port B
+                    .DIPB         ( 1'b0                    ), // [1] Parity input for port B
+                    .DOB          ( w_xilinx_rdat           ), // [1] Data output for port B
+                    .DOPB         ( w_xilinx_parity         ));// [1] Parity output for port B
             end else begin : gen_bad_cfg
                 initial $error("simple_dual_port_memory: XILINX needs DW=DR=9, A<=11, REGISTERED=1, RESET_RDAT=0, empty MEM_INIT_FILE, READ_STRB=0, INJECT_PORT=0");
             end
