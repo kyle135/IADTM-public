@@ -775,7 +775,10 @@ VERILATOR_UVM_SMOKE_FAIL_REGEX ?= ^UVM_(ERROR|FATAL) +: *[1-9]|\[PH_TIMEOUT\]|RU
 	)
 	touch $@
 
+# Both recipes run every top, then fail if any of them failed, naming them; the
+# timestamp is touched only when all of them succeeded.
 .verilator.compile.timestamp: display_design_information
+	failed=; \
 	$(foreach top, $(TOPS), \
 		set -o pipefail; \
 		$(VERILATOR) \
@@ -803,16 +806,19 @@ VERILATOR_UVM_SMOKE_FAIL_REGEX ?= ^UVM_(ERROR|FATAL) +: *[1-9]|\[PH_TIMEOUT\]|RU
 			$(VERILOG_HDL_FILES) \
 			$(VERILOG_HVL_FILES) \
 			$(VERILATOR_EXTRA_SRCS) \
-			2>&1 | tee $(top)_verilator_compile.log; \
-	)
+			2>&1 | tee $(top)_verilator_compile.log || failed="$$failed $(top)"; \
+	) \
+	if [ -n "$$failed" ]; then echo "[verilator] build failed:$$failed" 1>&2; exit 1; fi
 	touch $@
 
 .verilator.simulate.timestamp: .verilator.compile.timestamp
+	failed=; \
 	$(foreach top, $(TOPS), \
 		set -o pipefail; \
 		./obj_dir_$(top)/V$(top)_tb \
-			| tee $(top)_verilator_sim.log; \
-	)
+			| tee $(top)_verilator_sim.log || failed="$$failed $(top)"; \
+	) \
+	if [ -n "$$failed" ]; then echo "[verilator] simulation failed:$$failed" 1>&2; exit 1; fi
 	touch $@
 
 .verilator.uvm_smoke.timestamp: .verilator.compile.timestamp
