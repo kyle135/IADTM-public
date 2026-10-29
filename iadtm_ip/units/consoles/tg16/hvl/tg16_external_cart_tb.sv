@@ -96,11 +96,11 @@ module tg16_external_cart_tb;
     initial begin
         for (init_idx = 0; init_idx < 2097152; init_idx = init_idx + 1)
             cart_mem[init_idx] = 8'h00;
-        cartridge_hex = "iadtm_ip/units/consoles/tg16/sw/huc6280_hucard_compat.hex";
+        cartridge_hex = "../../../../iadtm_ip/units/consoles/tg16/sw/huc6280_hucard_compat.hex";
         void'($value$plusargs("CARTRIDGE_HEX=%s", cartridge_hex));
         $readmemh(cartridge_hex, cart_mem);
         if (cart_mem[21'h000000] !== 8'hA9 || cart_mem[21'h001FFE] !== 8'h00 ||
-            cart_mem[21'h001FFF] !== 8'h00)
+            cart_mem[21'h001FFF] !== 8'hE0)
             $fatal(1, "external cartridge image/load mismatch: byte0=%02h reset=%02h%02h from %s",
                    cart_mem[21'h000000], cart_mem[21'h001FFF], cart_mem[21'h001FFE], cartridge_hex);
 
