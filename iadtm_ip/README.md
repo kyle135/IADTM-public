@@ -1,217 +1,632 @@
 # IADTM IP Library
 
-> **Repository tracker:** Task status, category, and priority are maintained in the
-> [central issue index](../ISSUES.md).
+> **Repository tracker:** Task status, category, and priority are maintained in the [central issue index](../ISSUES.md).
 
 This repository contains reusable RTL and verification components for the IADTM IP library.
+
+**Catalog update:** October 30, 2026. The inventory below adds IP placeholders for the four-core MIPS IADTM_1000 roadmap, including its expansion candidates. Existing unit links and reported evidence are retained from the supplied catalog; no RTL, regressions, or physical results were revalidated for this document update.
+
+## Catalog Conventions
+
+* **Existing catalog entries** retain their original repository links, development markers, and maturity notes.
+* **⬜ Placeholder** identifies a documentation slot for required functionality. It does not assert that RTL or a directory exists, or that an existing implementation is absent. Check for reuse before creating a new unit.
+* Placeholder names are proposed snake_case names. One slot may be implemented by extending an existing unit, combining several slots, importing IP, or selecting a technology macro.
+* **P0** = platform foundation; **P1** = core feature candidate; **P2** = expansion candidate. These are proposed roadmap priorities; the issue index remains authoritative for assigned work.
+* IDs such as `CPU-01` and `EXT-GFX-01` refer to the IADTM_1000 feature roadmap. Alternatives and P2 entries are conditional on the selected configuration; the inventory does not require every option in the first chip.
+* All new slots start with **maturity: Unassessed**, **implementation state: Unassessed**, **owner: TBD**, **issue: TBD**, and **evidence: TBD**. Existing explicit labels are preserved separately.
+* Each RTL inventory row gives a proposed path **relative to `units/`**. For example, `dsp/fir_filter` reserves `units/dsp/fir_filter/README.md`; these proposed paths are intentionally not hyperlinks.
+* Technology dependencies and non-RTL deliverables have their own inventories. PHYs, analog macros, external transceivers, software, and certification are not treated as synthesizable RTL.
 
 ## Unit Maturity Summary
 
 Maturity records the highest evidence demonstrated for a unit:
 
-| Level | Required evidence |
-|---|---|
-| **Stub** | Interface or safe-output placeholder only |
-| **Behavioral** | Intended behavior exists, but no passing directed regression is recorded |
-| **Simulation Verified** | A repeatable directed or constrained-random regression passes |
-| **Synthesized** | The maintained sources complete synthesis for a named target/tool |
-| **Timing Closed** | Place-and-route and static timing pass documented constraints |
-| **Hardware Verified** | Successful operation is recorded on the named physical target |
-| **Unassessed** | Repository evidence has not yet been classified |
+| Level                   | Required evidence                                                        |
+| ----------------------- | ------------------------------------------------------------------------ |
+| **Stub**                | An actual interface or safe-output RTL placeholder exists                |
+| **Behavioral**          | Intended behavior exists, but no passing directed regression is recorded |
+| **Simulation Verified** | A repeatable directed or constrained-random regression passes            |
+| **Synthesized**         | The maintained sources complete synthesis for a named target/tool        |
+| **Timing Closed**       | Place-and-route and static timing pass documented constraints            |
+| **Hardware Verified**   | Successful operation is recorded on the named physical target            |
+| **Unassessed**          | Repository evidence has not yet been classified                          |
 
-Catalog entries with an explicit maturity label use this evidence ladder.
-Entries without one are **Unassessed**; the legacy symbols below describe
-development planning only and must not be interpreted as verification evidence.
+A documentation placeholder alone has maturity **Unassessed**, not Stub. Entries without an explicit maturity label are Unassessed. Legacy planning markers do not establish verification evidence: ✅ implementation tracked as complete; 🚧 in progress; 🔧 partial; ❌ not started. The source also uses 🧪 for a regression-backed entry; its explicit maturity label governs the evidence claim.
 
-Development markers: ✅ implementation tracked as complete; 🚧 in progress;
-🔧 partial; ❌ not started.
-
-## Units
+## Existing and Previously Tracked Units
 
 ### AHB
-- ✅ [ahb](units/ahb/README.md)
-  - ✅ [ahb_arbiter](units/ahb/ahb_arbiter/README.md)
-  - ✅ [ahb_to_axim](units/ahb/ahb_to_axim/README.md) — AHB-Lite slave to AXI4-Lite master bridge; directed regression now passes with 13/13 checks under Verilator 5.052, including word/byte/halfword writes, reads, and back-to-back transactions
-  - ✅ [periph_top](units/ahb/periph_top/README.md)
-  - 🔧 [ahb_direct_mapped_cache](units/ahb/ahb_direct_mapped_cache/README.md) (AHB-Lite wrapper around a direct-mapped write-back cache; smoke TB now covers hit, miss, dirty-line eviction, delayed-memory timing, reset recovery, busy-cycle protocol behavior, and follow-on transaction handling)
+
+* ✅ [ahb](units/ahb/README.md)
+
+  * ✅ [ahb_arbiter](units/ahb/ahb_arbiter/README.md)
+  * ✅ [ahb_to_axim](units/ahb/ahb_to_axim/README.md) — AHB-Lite slave to AXI4-Lite master bridge; directed regression now passes with 13/13 checks under Verilator 5.052, including word/byte/halfword writes, reads, and back-to-back transactions
+  * ✅ [periph_top](units/ahb/periph_top/README.md)
+  * 🔧 [ahb_direct_mapped_cache](units/ahb/ahb_direct_mapped_cache/README.md) (AHB-Lite wrapper around a direct-mapped write-back cache; smoke TB now covers hit, miss, dirty-line eviction, delayed-memory timing, reset recovery, busy-cycle protocol behavior, and follow-on transaction handling)
 
 ### APB
-- ✅ [apb](units/apb/README.md)
-  - ✅ [apb_decoder](units/apb/apb_decoder/README.md) — **Simulation Verified** parameterized one-master, N-slave APB decoder (base/mask windows, board-compatible default map, SLVERR for unmapped addresses)
-  - ✅ [apb_memory](units/apb/apb_memory/README.md)
-  - ✅ [apb_memory_interface](units/apb/apb_memory_interface/README.md)
-  - ✅ [apb_ps2_controller](units/apb/apb_ps2_controller/README.md)
-  - ✅ [apb_spi](units/apb/apb_spi/README.md)
-  - ✅ [apb_uart](units/apb/apb_uart/README.md)
-  - ✅ [apb_vga](units/apb/apb_vga/README.md)
-  - ✅ [apb_i2c](units/apb/apb_i2c/README.md) — Register map and interrupt behavior documented; protocol-level WRITE/READ regression against a companion `i2c_slave` model added alongside the APB register smoke test
-  - ✅ [apb_sdram](units/apb/apb_sdram/README.md) — Register map, command lifecycle, and `SD_ASYNC` CDC modes documented; protocol-level WRITE/READ regression plus a second `SD_ASYNC=1` instance exercising the toggle-handshake crossing added alongside the APB register smoke test
-  - ✅ [apb_sdcard](units/apb/apb_sdcard/README.md) — Protocol-level regression added against an in-testbench SD-card model (real CRC7/CRC16): R48/R136 command responses and CMD17/CMD24 4-bit data blocks; found and fixed a response-CRC7 bit-range bug in `sd_sdio_core`
+
+* ✅ [apb](units/apb/README.md)
+
+  * ✅ [apb_decoder](units/apb/apb_decoder/README.md) — **Simulation Verified** parameterized one-master, N-slave APB decoder (base/mask windows, board-compatible default map, SLVERR for unmapped addresses)
+  * ✅ [apb_memory](units/apb/apb_memory/README.md)
+  * ✅ [apb_memory_interface](units/apb/apb_memory_interface/README.md)
+  * ✅ [apb_ps2_controller](units/apb/apb_ps2_controller/README.md)
+  * ✅ [apb_spi](units/apb/apb_spi/README.md)
+  * ✅ [apb_uart](units/apb/apb_uart/README.md)
+  * ✅ [apb_vga](units/apb/apb_vga/README.md)
+  * ✅ [apb_i2c](units/apb/apb_i2c/README.md) — Register map and interrupt behavior documented; protocol-level WRITE/READ regression against a companion `i2c_slave` model added alongside the APB register smoke test
+  * ✅ [apb_sdram](units/apb/apb_sdram/README.md) — Register map, command lifecycle, and `SD_ASYNC` CDC modes documented; protocol-level WRITE/READ regression plus a second `SD_ASYNC=1` instance exercising the toggle-handshake crossing added alongside the APB register smoke test
+  * ✅ [apb_sdcard](units/apb/apb_sdcard/README.md) — Protocol-level regression added against an in-testbench SD-card model (real CRC7/CRC16): R48/R136 command responses and CMD17/CMD24 4-bit data blocks; found and fixed a response-CRC7 bit-range bug in `sd_sdio_core`
 
 ### Avalon
-- ✅ avalon
-  - ✅ [avalon_memory_mapped](units/avalon/avalon_memory_mapped/README.md)
-  - ✅ [avalon_stream](units/avalon/avalon_stream/README.md)
-  - 🔧 [avalon_memory_mapped_traffic_generator](units/avalon/avalon_memory_mapped_traffic_generator/README.md) — **Behavioral**; Avalon-MM read and write bursts of 1-128 beats, performance counters and the `cfg_transaction` encoding are implemented and tested against a bursting slave with back-pressure; no read-back compare yet
+
+* ✅ avalon
+
+  * ✅ [avalon_memory_mapped](units/avalon/avalon_memory_mapped/README.md)
+  * ✅ [avalon_stream](units/avalon/avalon_stream/README.md)
+  * 🔧 [avalon_memory_mapped_traffic_generator](units/avalon/avalon_memory_mapped_traffic_generator/README.md) — **Behavioral**; Avalon-MM read and write bursts of 1-128 beats, performance counters and the `cfg_transaction` encoding are implemented and tested against a bursting slave with back-pressure; no read-back compare yet
 
 ### AXI / AXI-Stream
-- ✅ axim
-  - ✅ [axim_axis_dma](units/axim/axim_axis_dma/README.md)
-  - ✅ [axim_bram](units/axim/axim_bram/README.md)
-  - ✅ [axim_fifo](units/axim/axim_fifo/README.md)
-  - ✅ [axim_gpio](units/axim/axim_gpio/README.md)
-  - ✅ [axim_i2c](units/axim/axim_i2c/README.md)
-  - ✅ [axim_spi](units/axim/axim_spi/README.md)
-  - 🔧 [axim_sram](units/axim/axim_sram/README.md) — **Simulation Verified** AXI4-Lite slave (D = 16/32/64, byte strobes, SLVERR outside the window) for a 16-bit external SRAM, on the `sram_controller` strobe core with wait-state insertion; still 🔧 pending hardware/ASIC bring-up
-  - 🔧 [axim_uart](units/axim/axim_uart/README.md) — **Simulation Verified (untested in this environment)** working AXI4 slave register file (new; was fully undriven before) driving TX/RX via shared `peripheral/uart` IP; RX fixed 9600 8N1 by design, parity/5-8 bit widths on TX still open
-  - ✅ [axim_vga](units/axim/axim_vga/README.md)
-  - ✅ [axim_master_bfm](units/axim/axim_master_bfm/README.md)
-- ✅ axis
-  - ✅ [axis_buffer](units/axis/axis_buffer/README.md)
-  - ✅ [axis_to_axim_dma](units/axis/axis_to_axim_dma/README.md)
-  - ✅ [axis_to_fifo](units/axis/axis_to_fifo/README.md)
+
+* ✅ axim
+
+  * ✅ [axim_axis_dma](units/axim/axim_axis_dma/README.md)
+  * ✅ [axim_bram](units/axim/axim_bram/README.md)
+  * ✅ [axim_fifo](units/axim/axim_fifo/README.md)
+  * ✅ [axim_gpio](units/axim/axim_gpio/README.md)
+  * ✅ [axim_i2c](units/axim/axim_i2c/README.md)
+  * ✅ [axim_spi](units/axim/axim_spi/README.md)
+  * 🔧 [axim_sram](units/axim/axim_sram/README.md) — **Simulation Verified** AXI4-Lite slave (D = 16/32/64, byte strobes, SLVERR outside the window) for a 16-bit external SRAM, on the `sram_controller` strobe core with wait-state insertion; still 🔧 pending hardware/ASIC bring-up
+  * 🔧 [axim_uart](units/axim/axim_uart/README.md) — **Simulation Verified (untested in this environment)** working AXI4 slave register file (new; was fully undriven before) driving TX/RX via shared `peripheral/uart` IP; RX fixed 9600 8N1 by design, parity/5-8 bit widths on TX still open
+  * ✅ [axim_vga](units/axim/axim_vga/README.md)
+  * ✅ [axim_master_bfm](units/axim/axim_master_bfm/README.md)
+* ✅ axis
+
+  * ✅ [axis_buffer](units/axis/axis_buffer/README.md)
+  * ✅ [axis_to_axim_dma](units/axis/axis_to_axim_dma/README.md)
+  * ✅ [axis_to_fifo](units/axis/axis_to_fifo/README.md)
 
 ### Basic Logic
-- ✅ [basic_combinational_logic](units/basic_combinational_logic/README.md)
-  - ✅ [bit_wise](units/basic_combinational_logic/bit_wise/README.md)
-  - ✅ [gray_code](units/basic_combinational_logic/code/gray_code/README.md)
-  - ✅ [decoder](units/basic_combinational_logic/decoder/README.md)
-  - ✅ [encoder](units/basic_combinational_logic/encoder/README.md)
-  - ✅ [logical](units/basic_combinational_logic/logical/README.md)
-  - ✅ [parallel_in_serial_out](units/basic_combinational_logic/parallel_in_serial_out/README.md)
-  - ✅ [serial_in_parallel_out](units/basic_combinational_logic/serial_in_parallel_out/README.md)
-  - ✅ [unary](units/basic_combinational_logic/unary/README.md)
-- ✅ basic_synchronous_logic
-  - ✅ [clock_divider](units/basic_synchronous_logic/clock_divider/README.md)
-  - ✅ [counter](units/basic_synchronous_logic/counter/README.md)
-  - ✅ [dff](units/basic_synchronous_logic/dff/README.md)
-  - ✅ [edge_detect](units/basic_synchronous_logic/edge_detect/README.md)
-  - ✅ [even_counter](units/basic_synchronous_logic/even_counter/README.md)
-  - ✅ [odd_counter](units/basic_synchronous_logic/odd_counter/README.md)
-  - ✅ [ring_counter](units/basic_synchronous_logic/ring_counter/README.md)
-  - ✅ [shift_register](units/basic_synchronous_logic/shift_register/README.md)
-  - ✅ synchronizer
-    - ✅ [hand_shake_synchronizer](units/basic_synchronous_logic/synchronizer/hand_shake_synchronizer/README.md)
-    - ✅ [two_stage_synchronizer](units/basic_synchronous_logic/synchronizer/two_stage_synchronizer/README.md)
-  - ✅ [toggle_dff](units/basic_synchronous_logic/toggle_dff/README.md)
+
+* ✅ [basic_combinational_logic](units/basic_combinational_logic/README.md)
+
+  * ✅ [bit_wise](units/basic_combinational_logic/bit_wise/README.md)
+  * ✅ [gray_code](units/basic_combinational_logic/code/gray_code/README.md)
+  * ✅ [decoder](units/basic_combinational_logic/decoder/README.md)
+  * ✅ [encoder](units/basic_combinational_logic/encoder/README.md)
+  * ✅ [logical](units/basic_combinational_logic/logical/README.md)
+  * ✅ [parallel_in_serial_out](units/basic_combinational_logic/parallel_in_serial_out/README.md)
+  * ✅ [serial_in_parallel_out](units/basic_combinational_logic/serial_in_parallel_out/README.md)
+  * ✅ [unary](units/basic_combinational_logic/unary/README.md)
+* ✅ basic_synchronous_logic
+
+  * ✅ [clock_divider](units/basic_synchronous_logic/clock_divider/README.md)
+  * ✅ [counter](units/basic_synchronous_logic/counter/README.md)
+  * ✅ [dff](units/basic_synchronous_logic/dff/README.md)
+  * ✅ [edge_detect](units/basic_synchronous_logic/edge_detect/README.md)
+  * ✅ [even_counter](units/basic_synchronous_logic/even_counter/README.md)
+  * ✅ [odd_counter](units/basic_synchronous_logic/odd_counter/README.md)
+  * ✅ [ring_counter](units/basic_synchronous_logic/ring_counter/README.md)
+  * ✅ [shift_register](units/basic_synchronous_logic/shift_register/README.md)
+  * ✅ synchronizer
+
+    * ✅ [hand_shake_synchronizer](units/basic_synchronous_logic/synchronizer/hand_shake_synchronizer/README.md)
+    * ✅ [two_stage_synchronizer](units/basic_synchronous_logic/synchronizer/two_stage_synchronizer/README.md)
+  * ✅ [toggle_dff](units/basic_synchronous_logic/toggle_dff/README.md)
 
 ### Cache / CPU / Crypto
-- ✅ [cache](units/cache/README.md)
-  - ✅ [direct_mapped_cache_controller](units/cache/direct_mapped_cache_controller/README.md)
-- ✅ cpu
-  - ✅ [mips32_1](units/cpu/mips32_1/README.md)
-    - ✅ [alu](units/cpu/mips32_1/alu/README.md)
-    - ✅ [coprocessor_0](units/cpu/mips32_1/coprocessor_0/README.md)
-    - ✅ [coprocessor_1](units/cpu/mips32_1/coprocessor_1/README.md)
-    - ✅ [data_memory](units/cpu/mips32_1/data_memory/README.md)
-    - ✅ [instruction_decoder](units/cpu/mips32_1/instruction_decoder/README.md)
-    - ✅ [instruction_memory](units/cpu/mips32_1/instruction_memory/README.md)
-    - ✅ [memory_management_unit](units/cpu/mips32_1/memory_management_unit/README.md)
-    - ✅ [program_counter](units/cpu/mips32_1/program_counter/README.md)
-    - ✅ [registers](units/cpu/mips32_1/registers/README.md)
-    - ✅ [sw](units/cpu/mips32_1/sw/README.md)
-  - 🔧 [mips32_1x1](units/cpu/mips32_1x1/README.md)
-  - 🚧 [mips32_1x2](units/cpu/mips32_1x2/README.md)
-  - 🚧 [mips32_1x4](units/cpu/mips32_1x4/README.md)
-  - ✅ [mos_6502](units/cpu/mos_6502/README.md)
-    - ✅ [sw](units/cpu/mos_6502/sw/README.md)
-  - ✅ [zil_z80](units/cpu/zil_z80/README.md)
-  - 🔧 [mot_68000](units/cpu/mot_68000/README.md) — **Timing Closed** on the ML505's XC5VLX50T-1 (ISE 14.7) at a 16.67 MHz CPU clock; Gates 0-11 complete, passing under Icarus and Verilator. Every 68000 instruction executes in every addressing mode, checked by a vasm-assembled self-checking suite (`make regression`) and by the third-party MCL68 opcode test (23 documented EASy68K errata). The core includes the full exception and interrupt model (Gate 8: vector-table reset, long bus/address-error frames, 7-level interrupts with IACK/autovector/spurious, trace, user/supervisor) and bus fidelity at half-clock resolution (Gate 9: S0-S7 cycles with wait states and byte lanes, /BERR+/HALT rerun, M6800 E/VMA, /BR-/BG-/BGACK arbitration, double bus fault). Gate 11: zero-warning Verilator lint; OSU018 standard cells meet timing pre-layout, and the gate-level netlist passes the software regression. Next: Gate 12 system bring-up; see the unit README's Remaining Work.
-  - 🚧 [ricoh_5a22](units/cpu/ricoh_5a22/README.md) — **Simulation Verified** 65C816-based SNES CPU core; Gates 0-6 and 7A complete (register file, 256-opcode decoder, ALU, emulation-mode and native-mode execution with 8/16-bit M/X widths, all 65816 addressing modes, relocatable direct page, long jumps, block moves, the full 65816 instruction set, and /NMI, /IRQ, /ABORT, BRK, COP, and WAI with emulation and native frames). Passes a 283-check directed regression and the Klaus Dormann 6502 functional test; cycle-exact timing (Gate 7B) and verification, synthesis, and SNES integration (Gates 8-12, through DMA/HDMA) remain (`FEAT-035`).
-  - ✅ [huc_6280](units/cpu/huc_6280/README.md) (core complete; board-level PC Engine integration pending)
-- ✅ crypto
-  - akw1 (NIST AES Key Wrap/Unwrap)
-  - ✅ [crc](units/crypto/crc/README.md)
-  - FIPS 46 (DES)
-  - FIPS 46-3 (Triple DES)
-  - FIPS 180‑4 (Secure Hash Standard) specifies seven SHA‑2 algorithms
-    - SHA‑224 (224‑bit digest)
-    - SHA‑256 (256‑bit digest)
-    - SHA‑384 (384‑bit digest)
-    - SHA‑512 (512‑bit digest)
-    - SHA‑512/224 (224‑bit digest from SHA‑512)
-    - SHA‑512/256 (256‑bit digest from SHA‑512)
-  - FIPS 202 (SHA-3 Standard)
-    - SHA3‑224
-    - SHA3‑256
-    - SHA3‑384
-    - SHA3‑512
-  - ✅ [sha_256_hmac](units/crypto/sha256_hmac/README.md)
-  - ✅ [common](units/crypto/common/README.md)
-  - ❌ ecc_math_engine
-  - ❌ aes_gcm1
-  - ❌ aes_gcm2
-  - ❌ aes_gcm3
+
+* ✅ [cache](units/cache/README.md)
+
+  * ✅ [direct_mapped_cache_controller](units/cache/direct_mapped_cache_controller/README.md)
+* ✅ cpu
+
+  * ✅ [mips32_1](units/cpu/mips32_1/README.md)
+
+    * ✅ [alu](units/cpu/mips32_1/alu/README.md)
+    * ✅ [coprocessor_0](units/cpu/mips32_1/coprocessor_0/README.md)
+    * ✅ [coprocessor_1](units/cpu/mips32_1/coprocessor_1/README.md)
+    * ✅ [data_memory](units/cpu/mips32_1/data_memory/README.md)
+    * ✅ [instruction_decoder](units/cpu/mips32_1/instruction_decoder/README.md)
+    * ✅ [instruction_memory](units/cpu/mips32_1/instruction_memory/README.md)
+    * ✅ [memory_management_unit](units/cpu/mips32_1/memory_management_unit/README.md)
+    * ✅ [program_counter](units/cpu/mips32_1/program_counter/README.md)
+    * ✅ [registers](units/cpu/mips32_1/registers/README.md)
+    * ✅ [sw](units/cpu/mips32_1/sw/README.md)
+  * 🔧 [mips32_1x1](units/cpu/mips32_1x1/README.md)
+  * 🚧 [mips32_1x2](units/cpu/mips32_1x2/README.md)
+  * 🚧 [mips32_1x4](units/cpu/mips32_1x4/README.md)
+  * ✅ [mos_6502](units/cpu/mos_6502/README.md)
+
+    * ✅ [sw](units/cpu/mos_6502/sw/README.md)
+  * ✅ [zil_z80](units/cpu/zil_z80/README.md)
+  * 🔧 [mot_68000](units/cpu/mot_68000/README.md) — **Timing Closed** on the ML505's XC5VLX50T-1 (ISE 14.7) at a 16.67 MHz CPU clock; Gates 0-11 complete, passing under Icarus and Verilator. Every 68000 instruction executes in every addressing mode, checked by a vasm-assembled self-checking suite (`make regression`) and by the third-party MCL68 opcode test (23 documented EASy68K errata). The core includes the full exception and interrupt model (Gate 8: vector-table reset, long bus/address-error frames, 7-level interrupts with IACK/autovector/spurious, trace, user/supervisor) and bus fidelity at half-clock resolution (Gate 9: S0-S7 cycles with wait states and byte lanes, /BERR+/HALT rerun, M6800 E/VMA, /BR-/BG-/BGACK arbitration, double bus fault). Gate 11: zero-warning Verilator lint; OSU018 standard cells meet timing pre-layout, and the gate-level netlist passes the software regression. Next: Gate 12 system bring-up; see the unit README's Remaining Work.
+  * 🚧 [ricoh_5a22](units/cpu/ricoh_5a22/README.md) — **Simulation Verified** 65C816-based SNES CPU core; Gates 0-6 and 7A complete (register file, 256-opcode decoder, ALU, emulation-mode and native-mode execution with 8/16-bit M/X widths, all 65816 addressing modes, relocatable direct page, long jumps, block moves, the full 65816 instruction set, and /NMI, /IRQ, /ABORT, BRK, COP, and WAI with emulation and native frames). Passes a 283-check directed regression and the Klaus Dormann 6502 functional test; cycle-exact timing (Gate 7B) and verification, synthesis, and SNES integration (Gates 8-12, through DMA/HDMA) remain (`FEAT-035`).
+  * ✅ [huc_6280](units/cpu/huc_6280/README.md) (core complete; board-level PC Engine integration pending)
+* ✅ crypto
+
+  * ✅ [crc](units/crypto/crc/README.md)
+  * ✅ [sha_256_hmac](units/crypto/sha256_hmac/README.md)
+  * ✅ [common](units/crypto/common/README.md)
 
 ### Display / DSP / Ethernet
-- ✅ display
-  - ✅ [seven_segment](units/display/seven_segment/README.md)
-  - ✅ [vga](units/display/vga/README.md)
-  - 🔧 [hdmi](units/display/hdmi/README.md) — **Behavioral** video/TMDS prototype (DVI mode, persistent DC-balance via the `dvi` TMDS encoder, self-checking bench); pseudo-serial output and no data islands
-  - 🔧 [display_port](units/display/display_port/README.md) — **Behavioral** link prototype with standard 8b/10b lane encoding and a self-checking bench; AUX, scrambling, and physical link training remain incomplete
-  - ✅ [dvi](units/display/dvi/README.md) — **Synthesized**; real TMDS encoder (DC-balance/running-disparity) plus a 10:1 serializer, passing simulation regression and clean under XST. Not the right unit for boards (e.g. ml505) whose DVI connector is fed by a Chrontel CH7301C rather than raw TMDS - that driver is board-local (chip-specific, not reusable IP): see `iadtm_fpga/xilinx/ml505_xc5vlx50t/ip/ch7301c`
-- ✅ dsp
-  - ✅ [dds](units/dsp/dds/README.md)
-  - ✅ [phase_generator](units/dsp/phase_generator/README.md)
-  - ✅ [sat_res](units/dsp/sat_res/README.md) — **Simulation Verified** signed resize with saturation and an overflow flag, as a module and as includable functions
-- ✅ [ethernet](units/ethernet/README.md)
+
+* ✅ display
+
+  * ✅ [seven_segment](units/display/seven_segment/README.md)
+  * ✅ [vga](units/display/vga/README.md)
+  * 🔧 [hdmi](units/display/hdmi/README.md) — **Behavioral** video/TMDS prototype (DVI mode, persistent DC-balance via the `dvi` TMDS encoder, self-checking bench); pseudo-serial output and no data islands
+  * 🔧 [display_port](units/display/display_port/README.md) — **Behavioral** link prototype with standard 8b/10b lane encoding and a self-checking bench; AUX, scrambling, and physical link training remain incomplete
+  * ✅ [dvi](units/display/dvi/README.md) — **Synthesized**; real TMDS encoder (DC-balance/running-disparity) plus a 10:1 serializer, passing simulation regression and clean under XST. Not the right unit for boards (e.g. ml505) whose DVI connector is fed by a Chrontel CH7301C rather than raw TMDS - that driver is board-local (chip-specific, not reusable IP): see `iadtm_fpga/xilinx/ml505_xc5vlx50t/ip/ch7301c`
+* ✅ dsp
+
+  * ✅ [dds](units/dsp/dds/README.md)
+  * ✅ [phase_generator](units/dsp/phase_generator/README.md)
+  * ✅ [sat_res](units/dsp/sat_res/README.md) — **Simulation Verified** signed resize
+* ✅ [ethernet](units/ethernet/README.md)
 
 ### FIFO / Graphics / Math / Memory
-- ✅ fifo
-  - ✅ [fifo_asynchronous](units/fifo/fifo_asynchronous/README.md)
-  - ✅ [fifo_synchronous](units/fifo/fifo_synchronous/README.md)
-  - ✅ [fifo_to_axim](units/fifo/fifo_to_axim/README.md)
-  - ✅ [fifo_to_axis](units/fifo/fifo_to_axis/README.md)
-  - ✅ [fifo_to_bram](units/fifo/fifo_to_bram/README.md)
-- ❌ graphics
-  - ❌ [sprite_engine](units/graphics/sprite_engine/README.md) — **Stub**
-- ✅ math
-  - ✅ [fixed_point](units/math/fixed_point/readme.md)
-    - ✅ [add](units/math/fixed_point/add/readme.md)
-    - ✅ [compare](units/math/fixed_point/compare/readme.md)
-    - ✅ [cordic](units/math/fixed_point/cordic/README.md)
-      - ✅ `cordic_stage` - Single-Stage rotation
-      - ✅ `cordic_rotate` - Multi-Stage rotation
-    - ✅ [count_leading](units/math/fixed_point/count_leading/readme.md)
-    - ✅ [divide](units/math/fixed_point/divide/readme.md)
-    - ✅ [exponentiate](units/math/fixed_point/exponentiate/readme.md)
-    - ✅ [fused_multiply_add](units/math/fixed_point/fused_multiply_add/README.md)
-    - ✅ [multiply](units/math/fixed_point/multiply/readme.md)
-    - ✅ [shift_rotate](units/math/fixed_point/shift_rotate/readme.md)
-    - ✅ [square_root](units/math/fixed_point/square_root/README.md)
-    - ✅ [trigonometric](units/math/fixed_point/trigonometric/README.md)
-      - ✅ `sine`
-      - ✅ `cosine`
-      - ✅ `tangent`
-      - ✅ `cosecant`
-      - ✅ `secant`
-      - ✅ `cotangent`
-      - ✅ `angle_reduction`
-      - ✅ `undefined_detector`
-      - ✅ [cos_wave](units/math/fixed_point/trigonometric/cos_wave/README.md)
-      - ✅ [sin_wave](units/math/fixed_point/trigonometric/sin_wave/README.md)
-  - ✅ [floating_point](units/math/floating_point/README.md)
-    - ✅ [add_subtract](units/math/floating_point/add_subtract/README.md)
-    - ✅ [compare](units/math/floating_point/compare/README.md)
-    - ✅ [divide](units/math/floating_point/divide/README.md)
-    - ✅ [multiply](units/math/floating_point/multiply/README.md)
-  - ✅ vector
-    - ✅ [vector_rotation](units/math/vector/vector_rotation/README.md)
-    - ✅ [vectoring](units/math/vector/vectoring/README.md)
-- ✅ memory
-  - 🧪 [ddr_arb](units/memory/ddr_arb/README.md) — **Simulation Verified** by a 21-test directed regression
-  - ✅ [bram_to_fifo](units/memory/bram_to_fifo/README.md)
-  - ✅ [ecc_memory](units/memory/ecc_memory/README.md)
-  - ✅ [simple_dual_port_memory](units/memory/simple_dual_port_memory/README.md)
-  - ✅ [true_dual_port_memory](units/memory/true_dual_port_memory/README.md)
+
+* ✅ fifo
+
+  * ✅ [fifo_asynchronous](units/fifo/fifo_asynchronous/README.md)
+  * ✅ [fifo_synchronous](units/fifo/fifo_synchronous/README.md)
+  * ✅ [fifo_to_axim](units/fifo/fifo_to_axim/README.md)
+  * ✅ [fifo_to_axis](units/fifo/fifo_to_axis/README.md)
+  * ✅ [fifo_to_bram](units/fifo/fifo_to_bram/README.md)
+* ❌ graphics
+
+  * ❌ [sprite_engine](units/graphics/sprite_engine/README.md) — **Stub**
+* ✅ math
+
+  * ✅ [fixed_point](units/math/fixed_point/readme.md)
+
+    * ✅ [add](units/math/fixed_point/add/readme.md)
+    * ✅ [compare](units/math/fixed_point/compare/readme.md)
+    * ✅ [cordic](units/math/fixed_point/cordic/README.md)
+
+      * ✅ `cordic_stage` - Single-Stage rotation
+      * ✅ `cordic_rotate` - Multi-Stage rotation
+    * ✅ [count_leading](units/math/fixed_point/count_leading/readme.md)
+    * ✅ [divide](units/math/fixed_point/divide/readme.md)
+    * ✅ [exponentiate](units/math/fixed_point/exponentiate/readme.md)
+    * ✅ [fused_multiply_add](units/math/fixed_point/fused_multiply_add/README.md)
+    * ✅ [multiply](units/math/fixed_point/multiply/readme.md)
+    * ✅ [shift_rotate](units/math/fixed_point/shift_rotate/readme.md)
+    * ✅ [square_root](units/math/fixed_point/square_root/README.md)
+    * ✅ [trigonometric](units/math/fixed_point/trigonometric/README.md)
+
+      * ✅ `sine`
+      * ✅ `cosine`
+      * ✅ `tangent`
+      * ✅ `cosecant`
+      * ✅ `secant`
+      * ✅ `cotangent`
+      * ✅ `angle_reduction`
+      * ✅ `undefined_detector`
+      * ✅ [cos_wave](units/math/fixed_point/trigonometric/cos_wave/README.md)
+      * ✅ [sin_wave](units/math/fixed_point/trigonometric/sin_wave/README.md)
+  * ✅ [floating_point](units/math/floating_point/README.md)
+
+    * ✅ [add_subtract](units/math/floating_point/add_subtract/README.md)
+    * ✅ [compare](units/math/floating_point/compare/README.md)
+    * ✅ [divide](units/math/floating_point/divide/README.md)
+    * ✅ [multiply](units/math/floating_point/multiply/README.md)
+  * ✅ vector
+
+    * ✅ [vector_rotation](units/math/vector/vector_rotation/README.md)
+    * ✅ [vectoring](units/math/vector/vectoring/README.md)
+* ✅ memory
+
+  * 🧪 [ddr_arb](units/memory/ddr_arb/README.md) — **Simulation Verified** by a 21-test directed regression
+  * ✅ [bram_to_fifo](units/memory/bram_to_fifo/README.md)
+  * ✅ [ecc_memory](units/memory/ecc_memory/README.md)
+  * ✅ [simple_dual_port_memory](units/memory/simple_dual_port_memory/README.md)
+  * ✅ [true_dual_port_memory](units/memory/true_dual_port_memory/README.md)
 
 ### Peripheral / Wishbone
-- ✅ peripheral
-  - ❌ [can] Not started
-  - ✅ [i2c](units/peripheral/i2c/README.md)
-  - ✅ [sdram](units/peripheral/sdram/README.md)
-  - ✅ [spi](units/peripheral/spi/README.md)
-  - ✅ [uart](units/peripheral/uart/README.md)
-- ✅ [wishbone](units/wishbone/README.md)
-  - ✅ [wishbone_arbiter](units/wishbone/wishbone_arbiter/README.md)
-  - ✅ [wishbone_generic_master](units/wishbone/wishbone_generic_master/README.md)
+
+* ✅ peripheral
+
+  * ✅ [i2c](units/peripheral/i2c/README.md)
+  * ✅ [sdram](units/peripheral/sdram/README.md)
+  * ✅ [spi](units/peripheral/spi/README.md)
+  * ✅ [uart](units/peripheral/uart/README.md)
+* ✅ [wishbone](units/wishbone/README.md)
+
+  * ✅ [wishbone_arbiter](units/wishbone/wishbone_arbiter/README.md)
+  * ✅ [wishbone_generic_master](units/wishbone/wishbone_generic_master/README.md)
+
+## RTL and Integration Placeholders
+
+Every row below is **⬜ Placeholder**. The role column identifies the intended function and reuse/dependency boundaries. Proposed paths are relative to `units/`; final interfaces, directories, and module names require repository review.
+
+The following **❌ not-started planning markers** are carried forward from the source at the feature-group level. Their newly decomposed unit slots remain Unassessed until reconciled with repository evidence:
+
+* **DSP:** FIR/IIR, rate conversion, NCO/mixer, FFT/IFFT, adaptive filters, FEC, and application-specific processing chains.
+* **Connectivity/peripherals:** Gigabit Ethernet MAC, GPIO, timers, USB, TSN/PTP, PCIe/SFP, CAN-XL, CAN-FD, and I3C.
+* **Crypto:** `ecc_math_engine`, `aes_gcm1`, `aes_gcm2`, and `aes_gcm3`.
+
+The source also marked DSP CRC ❌ while listing `crypto/crc` ✅. Preserve that distinction as an open integration task: inspect the existing core's capabilities before closing the `crc_stream` wrapper slot. Existing `axim_gpio` and `periph_top` likewise provide reuse candidates for the broadly marked GPIO/timer tasks. SD/eMMC had no usable planning marker in the source and remains Unassessed.
+
+### Bus Fabric and Register Interfaces
+
+Reuse the existing AHB arbiter/bridge, APB decoder, AXI wrappers, and Wishbone/Avalon units where appropriate. Select the required protocols and bridges; protocol adapters are not interchangeable merely because their widths match.
+
+| Proposed unit path                | Priority | Function / dependencies                                                                                                   | Roadmap IDs     |
+| --------------------------------- | -------- | ------------------------------------------------------------------------------------------------------------------------- | --------------- |
+| `ahb/ahb_decoder`                 | P0       | CPU instruction/data address decode, default error response, and configurable slave windows.                              | FAB-01, MEM-03  |
+| `ahb/ahb_to_apb`                  | P1       | AHB-to-APB bridge if the selected peripheral topology requires it; define supported protocol versions.                    | FAB-01          |
+| `axim/axim_interconnect`          | P0       | AXI master arbitration, routing, response IDs, ordering, and backpressure for the selected AXI profile.                   | FAB-01          |
+| `axim/axim_to_apb`                | P1       | AXI-to-APB bridge if required; separate full-AXI and AXI-Lite capabilities.                                               | FAB-01          |
+| `axim/axim_register_slice`        | P1       | Protocol-preserving buffering/timing isolation; optional width conversion specified separately.                           | FAB-01, ASIC-04 |
+| `apb/apb_register_bank`           | P0       | Common CSR access, identification, capabilities, byte enables, interrupt status, and errors; adapt to chosen control bus. | FAB-02          |
+| `interconnect/address_protection` | P0       | Region permissions and requester identity for CPU/DMA masters; integrate with the selected MPU/MMU policy.                | MEM-03, SEC-04  |
+| `interconnect/memory_ordering`    | P0       | Outstanding-transaction and barrier/completion ordering support for the selected memory-consistency model.                | FAB-06, CPU-05  |
+| `interconnect/bus_timeout`        | P1       | Timeout/error capture and safe termination or recovery for stalled transactions.                                          | FAB-07, REL-02  |
+
+### Multicore CPU Support
+
+Reuse `cpu/mips32_1` and its existing CP0/CP1/MMU units. Both `mips32_1x2` and `mips32_1x4` are already tracked; inspect their actual hierarchy before selecting the four-core integration target. Do not infer core count or floating-point capability from a module name.
+
+| Proposed unit path         | Priority | Function / dependencies                                                                                     | Roadmap IDs         |
+| -------------------------- | -------- | ----------------------------------------------------------------------------------------------------------- | ------------------- |
+| `cpu/cluster_control`      | P0       | Four-core IDs, reset/hold/release, boot addresses, startup handshakes, and per-core status.                 | CPU-01, CPU-03      |
+| `cpu/interrupt_controller` | P0       | Interrupt routing, priorities, masks, acknowledgements, and per-core pending state.                         | CPU-04              |
+| `cpu/ipi_mailbox`          | P0       | Interprocessor interrupt/mailbox channels and ownership-safe message exchange.                              | CPU-04, CPU-05      |
+| `cpu/hardware_semaphore`   | P0       | Shared lock/atomic synchronization support if required by the chosen ISA and execution model.               | CPU-02, CPU-05      |
+| `cpu/debug_controller`     | P1       | Per-core debug transport, halt/resume, register access, breakpoints, and selected trace support.            | CPU-06, SEC-06      |
+| `cpu/fpu_integration`      | P2       | CP1/per-core or shared-FPU instruction integration, exception state, arbitration, and context save/restore. | EXT-CPU-01, MATH-01 |
+| `cpu/dsp_simd`             | P2       | Selected MIPS-compatible packed arithmetic, saturation, MAC operations, and vector lane controls.           | EXT-CPU-01          |
+| `cpu/lockstep_monitor`     | P2       | Optional core pairing, comparison, divergence detection, and fault escalation.                              | EXT-REL-01          |
+
+### Clock, Reset, Reliability, and Diagnostics
+
+Reuse the existing synchronizers, counters, edge detectors, and FIFO CDC primitives. Select reset behavior for every domain and for outstanding bus/DMA traffic.
+
+| Proposed unit path                                              | Priority | Function / dependencies                                                                                | Roadmap IDs     |
+| --------------------------------------------------------------- | -------- | ------------------------------------------------------------------------------------------------------ | --------------- |
+| `system/clock_reset_controller`                                 | P0       | Clock-source selection, domain resets, reset-cause capture, and controlled reset sequencing.           | REL-01          |
+| `basic_synchronous_logic/synchronizer/reset_synchronizer`       | P0       | Per-domain reset assertion/release implementation and reset-domain crossing contract.                  | REL-01          |
+| `basic_synchronous_logic/synchronizer/pulse_event_synchronizer` | P0       | Loss-controlled pulse/event transfer; select handshake/toggle/counter method for required event rates. | REL-01, CPU-04  |
+| `system/clock_gating_wrapper`                                   | P1       | Technology-aware clock gating with test bypass and safe enable behavior.                               | REL-04, ASIC-03 |
+| `system/watchdog`                                               | P1       | Configurable watchdog, service protocol, timeout escalation, and reset-cause reporting.                | REL-02          |
+| `system/fault_manager`                                          | P1       | Central capture/interrupt routing for bus, memory, accelerator, clock, and security faults.            | REL-02, FAB-07  |
+| `system/performance_counters`                                   | P1       | Activity/stall/byte/queue/error counters, timestamps, rollover, and atomic snapshots.                  | REL-03          |
+| `system/power_manager`                                          | P1       | Quiesce, low-power entry/exit, retention policy, and DMA/interconnect coordination.                    | REL-04          |
+| `system/safety_supervisor`                                      | P2       | Selected safe-state outputs, fault escalation, diagnostic scheduling, and independent supervision.     | EXT-REL-01      |
+
+### Memory and Cache
+
+Reuse `ecc_memory`, dual-port memories, `ddr_arb`, the SRAM interface, and the direct-mapped cache/controller. SDRAM support does not establish DDR2 capability. Hardware coherency is an alternative to a documented software-maintained scheme.
+
+| Proposed unit path             | Priority | Function / dependencies                                                                                                        | Roadmap IDs              |
+| ------------------------------ | -------- | ------------------------------------------------------------------------------------------------------------------------------ | ------------------------ |
+| `memory/boot_rom`              | P0       | Boot-image storage, initialization format, reset-vector window, and exception-code access.                                     | MEM-01, CPU-03           |
+| `memory/onchip_sram`           | P0       | Allocated SRAM banks, byte enables, arbitration, initialization, and implementation abstraction.                               | MEM-02                   |
+| `memory/tcm_controller`        | P0       | Local instruction/data memory access, address windows, ownership, and bounded latency.                                         | MEM-02, MEM-03           |
+| `memory/sram_macro_wrapper`    | P0       | Functional and technology views for selected SRAM macros; ECC/parity and test-port adaptation.                                 | MEM-02, ASIC-02, ASIC-03 |
+| `cache/instruction_cache`      | P1       | Selected instruction-cache configuration and CPU integration using reusable cache components.                                  | MEM-04                   |
+| `cache/data_cache`             | P1       | Selected data-cache configuration, write policy, evictions, byte writes, and CPU integration.                                  | MEM-04                   |
+| `cache/cache_maintenance`      | P1       | Flush/invalidate/clean controls and completion ordering for CPU, DMA, and executable-memory updates.                           | MEM-04, FAB-06           |
+| `cache/coherency_controller`   | P1       | Conditional hardware coherency/snoop function if software maintenance is not the selected approach.                            | MEM-04, FAB-06           |
+| `memory/memory_scrubber`       | P1       | Background ECC checking/correction, arbitration, rate control, and error reporting; reuse `ecc_memory`.                        | MEM-07                   |
+| `memory/memory_fault_injector` | P1       | Controlled parity/ECC fault injection and diagnostic access with production restrictions.                                      | MEM-07, VER-02           |
+| `memory/ddr2_controller`       | P1       | DDR2 initialization, refresh, commands, scheduling, and compatible PHY interface; assess LiteDRAM integration.                 | MEM-06, ASIC-03          |
+| `memory/hyperram_controller`   | P2       | Selected HyperRAM device/protocol, timing, bursts, refresh interaction, and I/O interface.                                     | EXT-MEM-01               |
+| `memory/memory_encryption`     | P2       | Inline range/key selection, XTS/CTR handling, partial writes, reset state, and separately specified integrity/replay controls. | EXT-MEM-02               |
+
+### DMA and Common Accelerator Infrastructure
+
+Reuse `axim_axis_dma`, `axis_to_axim_dma`, AXI/FIFO bridges, `axis_buffer`, and existing FIFOs. The slots below supply common control and integration; they do not require a separate copy of every DMA datapath.
+
+| Proposed unit path                  | Priority | Function / dependencies                                                                                 | Roadmap IDs    |
+| ----------------------------------- | -------- | ------------------------------------------------------------------------------------------------------- | -------------- |
+| `accelerator/accelerator_csr`       | P0       | Shared register ABI, capability discovery, control, status, and error interface for accelerators.       | FAB-02         |
+| `accelerator/dma_descriptor_engine` | P1       | Descriptor fetch, validation, scatter/gather traversal, address/length limits, and transfer accounting. | FAB-03         |
+| `accelerator/command_queue`         | P1       | Per-core or shared submission queues, job IDs, ownership, full handling, and command validation.        | FAB-04         |
+| `accelerator/job_scheduler`         | P1       | Dispatch/arbitration across requesters and engines with documented concurrency and fairness.            | FAB-04         |
+| `accelerator/completion_queue`      | P1       | Ordered completion/error records, requester routing, fences, and interrupt moderation.                  | FAB-04, FAB-06 |
+| `accelerator/stream_router`         | P1       | Selected accelerator-to-accelerator routes, framing, format compatibility, and backpressure.            | FAB-05         |
+| `accelerator/scratchpad_controller` | P1       | Local bank allocation, CPU/DMA/engine arbitration, buffering, and access protection.                    | FAB-05         |
+| `accelerator/recovery_controller`   | P1       | Timeout, cancel, abort, reset, partial-output handling, and safe resubmission state.                    | FAB-07         |
+
+### Arithmetic, Vector, and Matrix Engines
+
+Reuse existing floating-point add/subtract, compare, divide, and multiply; fixed-point arithmetic; CORDIC; trigonometric functions; and vector rotation/vectoring. Supported precision, rounding, exceptions, accumulation, and error bounds remain explicit capability fields.
+
+| Proposed unit path                       | Priority | Function / dependencies                                                                                               | Roadmap IDs          |
+| ---------------------------------------- | -------- | --------------------------------------------------------------------------------------------------------------------- | -------------------- |
+| `math/floating_point/square_root`        | P1       | Floating-point square root for selected binary32/binary64 formats and rounding/exception profile.                     | MATH-01              |
+| `math/floating_point/fused_multiply_add` | P1       | Fused floating-point MAC with documented rounding; distinct from the existing fixed-point FMA.                        | MATH-01              |
+| `math/floating_point/format_convert`     | P1       | Integer/fixed/floating conversions, narrowing/widening, rounding, saturation, and exception flags.                    | MATH-01, MATH-02     |
+| `math/floating_point/fp_control`         | P1       | Shared rounding/exception control, special-value handling, and result/status interface.                               | MATH-01              |
+| `math/floating_point/reciprocal`         | P2       | Reciprocal/reciprocal-square-root approximation and optional refinement with explicit error limits.                   | EXT-MATH-01          |
+| `math/floating_point/compact_formats`    | P2       | Selected FP16/BF16 packing, conversion, arithmetic, and accumulation behavior.                                        | EXT-MATH-01          |
+| `math/fixed_point/format_convert`        | P1       | Q-format conversion, widened intermediates, rounding, saturation, and overflow reporting; reuse `sat_res`.            | MATH-02              |
+| `math/fixed_point/cordic_engine`         | P1       | Job/stream wrapper for circular rotation/vectoring, range reduction, quadrant handling, gain, and iteration controls. | MATH-03              |
+| `math/fixed_point/cordic_extended`       | P2       | Linear/hyperbolic modes and selected log/exp/sqrt/sinh/cosh/multiply/divide functions.                                | EXT-MATH-01          |
+| `math/vector/vector_mac`                 | P1       | Real/complex MAC and dot products; layouts, conjugation, accumulator width, and packed-format options.                | MATH-04, EXT-MATH-01 |
+| `math/vector/vector_reduce`              | P1       | Sum, magnitude-squared, min/max, and indexed min/max with a defined reduction order.                                  | MATH-04              |
+| `math/matrix/matrix_engine`              | P1       | Tiled matrix multiply, matrix-vector multiply, and transpose with dimensions/strides and scratchpad management.       | MATH-05              |
+| `math/matrix/matrix_solver`              | P2       | Selected factorization, triangular solve, and numerical primitives for estimation/control algorithms.                 | EXT-DSP-01           |
+
+### DSP and Signal Processing
+
+Reuse `dds`, `phase_generator`, `sat_res`, arithmetic units, and the common streaming fabric. Keep CRC ownership in `crypto/crc`; the DSP path needs a compatible wrapper rather than a second CRC implementation.
+
+| Proposed unit path        | Priority | Function / dependencies                                                                                 | Roadmap IDs        |
+| ------------------------- | -------- | ------------------------------------------------------------------------------------------------------- | ------------------ |
+| `dsp/fir_filter`          | P1       | Selected direct/transposed/symmetric/polyphase FIR forms, channel state, tap limits, and scaling.       | DSP-01             |
+| `dsp/iir_biquad`          | P1       | Cascaded biquad filtering with coefficient/state precision, initialization, and overflow rules.         | DSP-02             |
+| `dsp/coefficient_bank`    | P1       | Active/pending coefficient storage, atomic updates, channel ownership, and sample/frame boundaries.     | DSP-01, DSP-02     |
+| `dsp/cic_filter`          | P1       | CIC decimation/interpolation, rate/stage/delay controls, bit growth, and gain compensation.             | DSP-03             |
+| `dsp/polyphase_resampler` | P1       | Half-band and rational polyphase conversion; reuse FIR and coefficient/state storage.                   | DSP-03             |
+| `dsp/farrow_resampler`    | P1       | Fractional-delay/rate conversion with explicit interpolation precision and state continuity.            | DSP-03             |
+| `dsp/nco_mixer`           | P1       | Phase-continuous NCO/DDS control and real/complex mixing using existing phase and waveform IP.          | DSP-04             |
+| `dsp/fft_ifft`            | P1       | Selected FFT lengths/radices, ordering, twiddles, scaling, normalization, and stream buffering.         | DSP-05             |
+| `dsp/window_function`     | P1       | Window coefficient storage/generation and sample multiplication for selected transform workloads.       | DSP-05             |
+| `crypto/crc_stream`       | P1       | Streaming/configuration wrapper around `crypto/crc` for selected CRC-16/CRC-32 profiles and byte order. | DSP-06             |
+| `dsp/adaptive_filter`     | P2       | LMS/NLMS coefficient updates, normalization, cadence, state, and convergence bounds.                    | EXT-DSP-01         |
+| `dsp/estimation_engine`   | P2       | Selected RLS/Kalman kernels or complete algorithms using matrix/vector IP; scope TBD.                   | EXT-DSP-01         |
+| `dsp/processing_chain`    | P2       | Application-specific composition, state/flush control, and format/rate adaptation using common engines. | FAB-05, EXT-DSP-01 |
+
+### Forward Error Correction
+
+Each codec slot has separate encoder/decoder capability flags; a selected product may require only one direction. Record exact code/profile, dimensions, symbol representation, soft-input precision, and throughput basis.
+
+| Proposed unit path          | Priority | Function / dependencies                                                                             | Roadmap IDs |
+| --------------------------- | -------- | --------------------------------------------------------------------------------------------------- | ----------- |
+| `fec/convolutional_encoder` | P2       | Selected convolutional codes, termination, and puncturing.                                          | EXT-DSP-02  |
+| `fec/viterbi_decoder`       | P2       | Branch/path metrics, traceback, soft decisions, depuncturing, and failure/status outputs.           | EXT-DSP-02  |
+| `fec/reed_solomon_codec`    | P2       | Selected field/basis/polynomial, codeword lengths, interleaving, and encode/decode functions.       | EXT-DSP-02  |
+| `fec/ldpc_codec`            | P2       | Selected code matrices/rates, encode/decode functions, iterative scheduling, and stopping criteria. | EXT-DSP-02  |
+| `fec/turbo_codec`           | P2       | Selected constituent codes, interleaver, termination, iterations, and encode/decode functions.      | EXT-DSP-02  |
+| `fec/polar_codec`           | P2       | Conditional 5G control-channel profiles, rate matching, and selected encode/decode functions.       | EXT-DSP-02  |
+
+### Cryptographic Arithmetic and Algorithms
+
+Reuse `sha_256_hmac`, `crypto/common`, and `crypto/crc`. `akw1` is retained as an unassessed legacy name for key-wrap capability. The source tracked `ecc_math_engine`, `aes_gcm1`, `aes_gcm2`, and `aes_gcm3` as ❌ not started; keep those names in the issue index until their roles are reconciled with the slots below. The three GCM names do not establish a requirement for three separate engines.
+
+The source's DES/FIPS 46 and Triple-DES/FIPS 46-3 entries are retained as **legacy inventory, scope TBD**, outside the proposed IADTM_1000 feature set. SHA-2 variant candidates remain SHA-224, SHA-256, SHA-384, SHA-512, SHA-512/224, and SHA-512/256; SHA-3 variants and SHAKE are covered by the Keccak slot.
+
+| Proposed unit path          | Priority | Function / dependencies                                                                                      | Roadmap IDs            |
+| --------------------------- | -------- | ------------------------------------------------------------------------------------------------------------ | ---------------------- |
+| `crypto/aes_core`           | P1       | AES primitive with selected key sizes, key expansion, and encrypt/decrypt capabilities; AES-192 is optional. | SEC-01, EXT-SEC-01     |
+| `crypto/aes_ctr`            | P1       | Counter-mode control, partial blocks, byte ordering, and counter-exhaustion handling.                        | SEC-01                 |
+| `crypto/ghash`              | P1       | GCM authentication arithmetic, associated-data handling, length processing, and tag generation.              | SEC-01                 |
+| `crypto/aes_gcm`            | P1       | Integrated AES-GCM control, nonce/tag interfaces, authentication failure, and protected output release.      | SEC-01                 |
+| `crypto/aes_block_modes`    | P2       | Selected CBC/CMAC/CCM/GMAC mode controllers reusing AES/GHASH; independent capability flags.                 | EXT-SEC-01             |
+| `crypto/aes_xts`            | P2       | XTS tweak/data-unit handling and selected storage integration.                                               | EXT-SEC-01, EXT-MEM-02 |
+| `crypto/aes_key_wrap`       | P2       | Selected AES key-wrap/unwrap functions; reconcile with legacy `akw1`.                                        | EXT-SEC-01             |
+| `crypto/sha2`               | P2       | Additional SHA-2 variants and streaming contexts; extend/reuse the existing SHA-256 implementation.          | EXT-SEC-01             |
+| `crypto/keccak`             | P2       | SHA3-224/256/384/512 and selected SHAKE functions, output lengths, and context handling.                     | EXT-SEC-01             |
+| `crypto/hmac_kdf`           | P1       | Incremental HMAC and selected HKDF/PRF-based KDF control using existing hash IP.                             | SEC-02, EXT-SEC-01     |
+| `crypto/chacha20_poly1305`  | P2       | Selected ChaCha20–Poly1305 authenticated-encryption functions and context interfaces.                        | EXT-SEC-01             |
+| `crypto/modular_arithmetic` | P2       | Montgomery multiplication, modular reduction/exponentiation, and scratch storage.                            | EXT-SEC-02             |
+| `crypto/ecc_math_engine`    | P2       | Elliptic-curve finite-field and point operations; field widths, curves, and validation rules TBD.            | EXT-SEC-02             |
+| `crypto/public_key_engine`  | P2       | Selected RSA/ECDSA/ECDH/X25519/Ed25519 operations over shared arithmetic with explicit encodings.            | EXT-SEC-02             |
+| `crypto/ml_kem`             | P2       | Selected parameter sets, encapsulation/decapsulation, polynomial arithmetic, and memory scheduling.          | EXT-SEC-03             |
+| `crypto/ml_dsa`             | P2       | Selected signing/verification, sampling, polynomial arithmetic, and scratch storage.                         | EXT-SEC-03             |
+| `crypto/slh_dsa`            | P2       | Selected hash-based signature operations and parameter sets.                                                 | EXT-SEC-03             |
+| `crypto/lms_hss`            | P2       | Selected verification/signing; stateful signing requires protected persistent state and reuse prevention.    | EXT-SEC-03             |
+
+### Entropy, Keys, Secure Boot, and Lifecycle
+
+Security control must cover CPU and DMA requesters. Physical entropy, provisioning storage, PUF, and rollback storage depend on selected technology; a digital interface alone does not establish those capabilities.
+
+| Proposed unit path                    | Priority | Function / dependencies                                                                                                     | Roadmap IDs    |
+| ------------------------------------- | -------- | --------------------------------------------------------------------------------------------------------------------------- | -------------- |
+| `crypto/entropy_health_test`          | P1       | Startup/continuous health checks, readiness, alarms, and failed-source isolation.                                           | SEC-03         |
+| `crypto/entropy_conditioner`          | P1       | Selected conditioning function and entropy accounting interface.                                                            | SEC-03         |
+| `crypto/drbg`                         | P1       | Selected DRBG construction, seeding/reseeding, request limits, protected state, and failure handling.                       | SEC-03         |
+| `security/key_manager`                | P1       | Key slots, ownership/usage policy, secure context storage, zeroization, and reset/power behavior.                           | SEC-04         |
+| `security/secure_boot_controller`     | P1       | Immutable boot-policy interface, image authentication sequencing, root-key access, and boot release.                        | SEC-05         |
+| `security/firmware_update_controller` | P1       | Image staging, authentication, update commit, interruption recovery, and protected storage access.                          | SEC-05, MEM-05 |
+| `security/anti_rollback_controller`   | P1       | Protected persistent version state, atomic updates, and rollback rejection.                                                 | SEC-05         |
+| `security/lifecycle_controller`       | P1       | Provisioning/development/deployed/recovery states and authorized transitions.                                               | SEC-06         |
+| `security/debug_authorization`        | P1       | Lifecycle-controlled debug access, authorization, and lock enforcement.                                                     | SEC-06, CPU-06 |
+| `security/tamper_fault_controller`    | P2       | Selected tamper/fault sensors, response, secret-state handling, and event reporting.                                        | EXT-SEC-05     |
+| `security/crypto_hardening`           | P2       | Selected masking/randomization, secret-independent control, redundancy, and fault checks integrated into protected engines. | EXT-SEC-05     |
+| `security/device_attestation`         | P2       | Selected DICE/device-identity derivation, measurement, attestation, and optional key ladders.                               | EXT-SEC-05     |
+| `security/tpm_interface`              | P2       | Conditional TPM-compatible command/state/storage boundary with an explicit hardware/software split.                         | EXT-SEC-05     |
+
+### Ethernet, Network Security, PCIe, and Serial Links
+
+The linked Ethernet category is retained, but the supplied catalog marks the Gigabit MAC as not started. External PHY/transceiver choices are tracked separately. SFP identifies a module interface/form factor; select its carried protocol before implementation.
+
+| Proposed unit path           | Priority | Function / dependencies                                                                              | Roadmap IDs   |
+| ---------------------------- | -------- | ---------------------------------------------------------------------------------------------------- | ------------- |
+| `ethernet/gigabit_mac`       | P1       | Ethernet TX/RX, FCS, filtering, frame/error handling, and selected MAC-to-PHY interface.             | IO-04         |
+| `ethernet/packet_dma`        | P1       | Packet buffers/descriptors, ownership, drops, completions, and interrupts; reuse common DMA engines. | IO-04, FAB-03 |
+| `ethernet/mdio_controller`   | P1       | PHY management access, initialization/status support, and selected management protocol.              | IO-04         |
+| `ethernet/ptp_timestamp`     | P2       | RX/TX event timestamps, time counter, adjustment, and defined accuracy boundary.                     | EXT-IO-03     |
+| `ethernet/tsn_scheduler`     | P2       | Selected traffic scheduling/shaping, queueing, gate control, and timestamp integration.              | EXT-IO-03     |
+| `ethernet/tenbase_t1s_mac`   | P2       | Selected 10BASE-T1S MAC/coordination functions and PHY interface.                                    | EXT-IO-03     |
+| `ethernet/macsec`            | P2       | Selected MACsec framing, security associations, packet numbers, replay checks, and AES integration.  | EXT-SEC-04    |
+| `security/ipsec_esp`         | P2       | Selected ESP packet processing, security-association context, replay checks, and crypto offload.     | EXT-SEC-04    |
+| `security/tls13_record`      | P2       | Selected TLS record protection; handshake responsibility and software/session split remain explicit. | EXT-SEC-04    |
+| `security/cellular_security` | P2       | Conditional 5G AES/SNOW 3G/ZUC suite support and selected protocol integration.                      | EXT-SEC-04    |
+| `pcie/pcie_endpoint`         | P2       | Endpoint protocol/controller, configuration space, BARs, DMA/interrupts, and PHY integration.        | EXT-IO-04     |
+| `network/sfp_link`           | P2       | Selected SFP-carried protocol, link management, coding/framing, and SerDes interface.                | EXT-IO-04     |
+
+### Peripheral Controllers
+
+Reuse existing GPIO/UART/timer functionality in `periph_top`, `axim_gpio`, and the APB/AXI wrappers. Reuse `peripheral/spi`, `peripheral/i2c`, `peripheral/uart`, `apb_sdcard`, and its reported `sd_sdio_core`. The existing I2C link has been relabeled `i2c`; I2S/SAI is a separate placeholder.
+
+| Proposed unit path                | Priority | Function / dependencies                                                                                         | Roadmap IDs   |
+| --------------------------------- | -------- | --------------------------------------------------------------------------------------------------------------- | ------------- |
+| `peripheral/gpio`                 | P0       | Reusable GPIO pin control, readback, reset state, optional events, and wrapper integration.                     | IO-01         |
+| `peripheral/timer`                | P0       | Basic timebase/timers, compare, interrupt, and software-visible counters.                                       | IO-01         |
+| `peripheral/capture_compare_pwm`  | P1       | Capture channels, compare/PWM outputs, synchronized updates, and safe output states.                            | IO-06         |
+| `peripheral/spi_manager`          | P1       | Multi-transaction sequencing, chip selects, command/data queues, and DMA/FIFO integration.                      | IO-02         |
+| `peripheral/spi_flash_controller` | P1       | Device identification, read/program/erase, busy/error handling, protected ranges, and boot loading.             | MEM-05, IO-02 |
+| `peripheral/xspi_controller`      | P2       | Selected octal/hex-width external-memory protocol and XIP, timing, caches, and optional decryption integration. | EXT-MEM-01    |
+| `peripheral/can_fd`               | P1       | CAN-FD protocol engine, filtering, FIFOs, bit timing, error confinement, and recovery.                          | IO-05         |
+| `peripheral/can_xl`               | P2       | Selected CAN-XL protocol and controller/transceiver interface.                                                  | EXT-IO-03     |
+| `peripheral/usb2_controller`      | P2       | Selected USB 2.0 host/device roles, endpoints, buffering, DMA, and PHY interface.                               | EXT-IO-01     |
+| `peripheral/usb_pd_controller`    | P2       | Selected USB-C Power Delivery policy/protocol split and external power-management interface.                    | EXT-IO-01     |
+| `peripheral/sd_emmc_controller`   | P2       | Reuse SD-card logic; allocate SD/SDIO/eMMC capabilities, command/data modes, rates, and DMA separately.         | EXT-IO-02     |
+| `peripheral/i3c`                  | P2       | Selected I3C roles/rates, dynamic addressing, in-band interrupts, and legacy-I2C interaction.                   | EXT-IO-02     |
+| `peripheral/i2s_sai`              | P2       | Audio framing, channels/slots, word widths, clocking, FIFO/DMA, and selected serial formats.                    | EXT-IO-02     |
+
+### Graphics, Display, and Imaging
+
+Extend the existing `graphics/sprite_engine` **Stub**, VGA/DVI units, and HDMI/DisplayPort prototypes where suitable. Their recorded maturity does not establish the full display-output feature set. Codec metadata and sensor-control loops may be implemented in software.
+
+| Proposed unit path             | Priority | Function / dependencies                                                                                   | Roadmap IDs            |
+| ------------------------------ | -------- | --------------------------------------------------------------------------------------------------------- | ---------------------- |
+| `graphics/blit_engine`         | P2       | BitBLT, fills, raster operations, clipping, and defined overlapping source/destination behavior.          | EXT-GFX-01             |
+| `graphics/raster_engine`       | P2       | Selected line/rectangle drawing, command processing, and pixel addressing.                                | EXT-GFX-01             |
+| `graphics/blend_engine`        | P2       | Alpha/transparency composition, straight/premultiplied conventions, rounding, and priority.               | EXT-GFX-01             |
+| `graphics/scale_rotate`        | P2       | Selected scaling/rotation, interpolation, border handling, and bandwidth limits.                          | EXT-GFX-01             |
+| `graphics/pixel_format`        | P2       | ARGB/RGB565/selected YCbCr packing, conversion, stride, and endian handling.                              | EXT-GFX-01, EXT-GFX-02 |
+| `display/display_controller`   | P2       | Output timing, framebuffer fetch, blanking, synchronized updates, and underrun reporting.                 | EXT-GFX-02             |
+| `display/compositor`           | P2       | Multilayer composition, scaling, priority, double/triple buffering, fences, and atomic frame changes.     | EXT-GFX-02             |
+| `display/color_pipeline`       | P2       | Gamma/color-space conversion, signal ranges, chroma handling, rounding, and clipping.                     | EXT-GFX-02, EXT-GFX-03 |
+| `display/mipi_dsi`             | P2       | Selected DSI/DSI-2 command/video modes, packetization, lanes, and PHY interface.                          | EXT-GFX-02             |
+| `display/edp_controller`       | P2       | Selected eDP link/panel features and connection to the DisplayPort/PHY implementation.                    | EXT-GFX-02             |
+| `display/display_link_control` | P2       | Complete selected HDMI/DisplayPort link functions and optional LVDS/parallel-panel serialization/mapping. | EXT-GFX-02             |
+| `imaging/mipi_csi2_rx`         | P2       | Selected camera transport, virtual channels/data types, packet checking, lanes, and PHY interface.        | EXT-GFX-03             |
+| `imaging/isp_pipeline`         | P2       | Demosaic, white balance, lens shading, denoise, line/frame storage, and parameter updates.                | EXT-GFX-03             |
+| `imaging/isp_statistics`       | P2       | Exposure/white-balance statistics and metadata for software control loops.                                | EXT-GFX-03             |
+| `imaging/hdr_tone_map`         | P2       | Selected HDR transfer functions, tone mapping, internal precision, and metadata handling.                 | EXT-GFX-03             |
+
+### Image, Video, and Space-Data Compression
+
+Each codec slot must independently declare encode/decode support, profiles, dimensions, bit depth, throughput, working memory, and malformed-stream handling. Share arithmetic and transform primitives where useful; separate software wrappers from codec hardware.
+
+| Proposed unit path             | Priority | Function / dependencies                                                                              | Roadmap IDs |
+| ------------------------------ | -------- | ---------------------------------------------------------------------------------------------------- | ----------- |
+| `compression/dct_idct`         | P2       | Selected 8×8 DCT/IDCT precision, normalization, and reconstruction bounds.                           | EXT-GFX-04  |
+| `compression/jpeg_codec`       | P2       | Baseline JPEG transform, quantization, scan ordering, entropy coding, and selected decode path.      | EXT-GFX-04  |
+| `compression/image_metadata`   | P2       | JFIF/Exif parsing/generation and metadata boundary; hardware/software allocation TBD.                | EXT-GFX-04  |
+| `compression/jpeg2000_codec`   | P2       | Selected reversible 5/3 and irreversible 9/7 wavelet paths, EBCOT, and supported profiles.           | EXT-GFX-04  |
+| `compression/jpeg_ls_codec`    | P2       | Selected lossless and near-lossless JPEG-LS coding.                                                  | EXT-GFX-04  |
+| `compression/jpeg_xs_codec`    | P2       | Selected JPEG XS profile, operating point, low-latency buffering, and coding direction.              | EXT-GFX-04  |
+| `compression/video_primitives` | P2       | Shared prediction, motion estimation/compensation, transforms, quantization, and entropy primitives. | EXT-GFX-05  |
+| `compression/h264_codec`       | P2       | Selected AVC encode/decode, profile/level, reference frames, and stream handling.                    | EXT-GFX-05  |
+| `compression/h265_codec`       | P2       | Selected HEVC encode/decode, profile/tier/level, and stream handling.                                | EXT-GFX-05  |
+| `compression/h266_codec`       | P2       | Selected VVC encode/decode, profile/tier/level, and stream handling.                                 | EXT-GFX-05  |
+| `compression/av1_codec`        | P2       | Selected AV1 encode/decode, profile/level, and stream handling.                                      | EXT-GFX-05  |
+| `compression/ccsds_121`        | P2       | Selected CCSDS lossless source-data compression/decompression and sample/framing interface.          | EXT-GFX-06  |
+| `compression/ccsds_122`        | P2       | Selected CCSDS wavelet image compression/decompression and image framing.                            | EXT-GFX-06  |
+| `compression/ccsds_123`        | P2       | Selected multispectral/hyperspectral lossless/near-lossless coding and band/sample organization.     | EXT-GFX-06  |
+
+### Analog and Precision-Control Interfaces
+
+These are digital control/data-interface slots. Actual ADC/DAC/comparator/op-amp/reference/monitor functions need a characterized analog macro or an external device.
+
+| Proposed unit path             | Priority | Function / dependencies                                                                                   | Roadmap IDs        |
+| ------------------------------ | -------- | --------------------------------------------------------------------------------------------------------- | ------------------ |
+| `analog/adc_interface`         | P2       | ADC configuration, triggering, sample capture, channel tagging, calibration hooks, and stream/DMA output. | EXT-ANA-01         |
+| `analog/dac_interface`         | P2       | DAC data/configuration, synchronized update, calibration hooks, and safe output handling.                 | EXT-ANA-01         |
+| `analog/comparator_interface`  | P2       | Comparator status, synchronization, event capture, and threshold/configuration interface if supported.    | EXT-ANA-01         |
+| `analog/opamp_control`         | P2       | Configuration/calibration controls for the selected programmable analog front end.                        | EXT-ANA-01         |
+| `analog/sigma_delta_filter`    | P2       | Digital filtering/decimation of external sigma-delta streams with defined rate, precision, and latency.   | EXT-ANA-01         |
+| `analog/clock_voltage_monitor` | P2       | Digital interface and alarms for selected clock/voltage-monitor hardware.                                 | EXT-ANA-01, REL-02 |
+| `analog/precision_pwm_timing`  | P2       | Optional fine-edge timing/calibration interface; resolution requires a selected physical implementation.  | EXT-ANA-01, IO-06  |
+
+### Test Access and Manufacturing Test
+
+Test features depend on the chosen manufacturing flow and security lifecycle. Scan insertion and test-pattern generation also require tool collateral; an RTL controller alone is insufficient.
+
+| Proposed unit path  | Priority | Function / dependencies                                                                        | Roadmap IDs             |
+| ------------------- | -------- | ---------------------------------------------------------------------------------------------- | ----------------------- |
+| `test/jtag_tap`     | P1       | Selected test/debug access protocol, instructions, security policy, and boundary access.       | ASIC-05, CPU-06, SEC-06 |
+| `test/scan_control` | P1       | Scan/test-mode controls, clock/reset bypass, chain integration, and lifecycle restrictions.    | ASIC-05                 |
+| `test/memory_bist`  | P1       | SRAM/TCM/cache test sequencing, coverage, failure reporting, and repair interface if selected. | ASIC-05, MEM-07         |
+| `test/logic_bist`   | P2       | Optional logic self-test strategy, signatures, fault coverage, and safe execution boundaries.  | EXT-REL-01              |
+
+## Technology IP and External Dependencies
+
+Every row is **⬜ Placeholder** with **supplier/device: TBD**, **version: TBD**, **integration owner: TBD**, and **evidence: TBD**. These slots do not claim that a matching macro is available in SKY130. Select integrated versus external implementation before freezing package pins or timing.
+
+For integrated hard IP, retain the required functional model, physical abstract/layout, timing/power views, verification views, and integration constraints for the selected flow. For external devices, retain the selected part, electrical interface, timing, initialization, and board requirements.
+
+| IP / dependency slot       | Priority | Implementation choice and required integration                                                                                  | Roadmap IDs               |
+| -------------------------- | -------- | ------------------------------------------------------------------------------------------------------------------------------- | ------------------------- |
+| `sram_macro`               | P0       | Select SRAM compiler/macro, capacities, ports, corners, test controls, and wrapper views; OpenRAM remains a candidate.          | MEM-02, ASIC-02, ASIC-03  |
+| `boot_rom_implementation`  | P0       | Select synthesized ROM or available ROM macro; document image generation and immutable contents.                                | MEM-01, ASIC-02, SEC-05   |
+| `io_pad_ring`              | P0       | Pads, voltage domains, reset defaults, drive/slew, ESD, package connectivity, and test access.                                  | ASIC-02, ASIC-03, ASIC-04 |
+| `clock_source_pll`         | P0       | External clock or selected PLL/clock macro, buffers, test bypass, jitter, and domain requirements.                              | REL-01, ASIC-02, ASIC-04  |
+| `ddr2_phy`                 | P1       | Compatible DDR2 PHY, pads, clocking, timing/calibration, and controller boundary.                                               | MEM-06, ASIC-03           |
+| `nonvolatile_provisioning` | P1       | OTP/eFuse or other selected protected persistent storage for root keys, lifecycle, and rollback state.                          | SEC-04, SEC-05, SEC-06    |
+| `entropy_source`           | P1       | Physical entropy source, sampling, characterization, health-test interface, and operating conditions.                           | SEC-03                    |
+| `puf_macro`                | P2       | Optional PUF source, enrollment/helper-data policy, reconstruction, and lifecycle interface.                                    | EXT-SEC-05                |
+| `ethernet_phy`             | P1       | External or integrated PHY for selected Ethernet link; MAC interface, management, clocks, and board constraints.                | IO-04, EXT-IO-03          |
+| `can_transceiver`          | P1       | Compatible external/integrated transceiver and electrical interface; CAN-FD/XL capabilities selected separately.                | IO-05, EXT-IO-03          |
+| `usb_hs_phy`               | P2       | USB High-Speed PHY and digital controller interface; clock/reset and electrical requirements.                                   | EXT-IO-01                 |
+| `usb_pd_power_interface`   | P2       | USB-C attach/PD physical interface and external power-switch/protection controls.                                               | EXT-IO-01                 |
+| `mipi_phy`                 | P2       | Selected CSI-2/DSI-compatible PHY type, direction, lanes, rates, and electrical integration.                                    | EXT-GFX-02, EXT-GFX-03    |
+| `display_phy`              | P2       | Selected HDMI, DisplayPort/eDP, or LVDS transmit implementation; serializers, clocks, and pads.                                 | EXT-GFX-02                |
+| `pcie_sfp_serdes`          | P2       | Protocol-compatible SerDes/PHY solution, reference clocks, calibration, package, and licensed IP if required.                   | EXT-IO-04                 |
+| `analog_macros`            | P2       | ADC/DAC, comparators, op-amps, references, monitors, and optional fine-delay elements; characterized devices or external parts. | EXT-ANA-01                |
+
+## Verification, Software, and Delivery Placeholders
+
+These entries are supporting deliverables, not synthesizable units. All are **⬜ Placeholder** for ownership/scope until reconciled with existing collateral. Proposed repository locations are shown explicitly and may be replaced by the established repository layout.
+
+| Proposed artifact / location        | Priority | Required content                                                                                                             | Roadmap IDs                                                                                                         |
+| ----------------------------------- | -------- | ---------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------- |
+| `doc/cpu_architecture.md`           | P0       | ISA/subset, ABI, endianness, privilege, exceptions, atomics, boot, and supported compiler options.                           | CPU-02, CPU-03, CPU-05                                                                                              |
+| `doc/soc_address_map.md`            | P0       | CPU virtual/bus/physical windows, reset aliases, permissions, DMA reachability, and peripheral map.                          | MEM-03, FAB-01                                                                                                      |
+| `doc/memory_consistency.md`         | P0       | Cache maintenance/coherency choice, barriers, descriptors, data ownership, and completion ordering.                          | MEM-04, FAB-06                                                                                                      |
+| `doc/accelerator_interface.md`      | P0       | Register ABI, descriptor/job format, formats, queues, errors, cancellation, and capability discovery.                        | FAB-02, FAB-03, FAB-04, FAB-05, FAB-07                                                                              |
+| `hvl/cpu_architecture/`             | P0       | Instruction/exception/privilege tests and reference comparisons for the selected MIPS profile.                               | CPU-01, CPU-02, VER-01                                                                                              |
+| `hvl/soc_multicore/`                | P0       | Four-core boot, shared-memory/atomic stress, interrupts, bus arbitration, and basic-peripheral tests.                        | CPU-01, CPU-03, CPU-04, CPU-05, IO-01, VER-01                                                                       |
+| `hvl/bus_vip/`                      | P0       | Reuse the existing AXI master BFM; add selected AHB/APB/AXI/stream monitors, scoreboards, and protocol assertions.           | FAB-01, FAB-05, VER-01, VER-02                                                                                      |
+| `hvl/memory_models/`                | P1       | SRAM/ROM/flash/DDR2 and selected expansion-memory models with stalls, errors, and initialization behavior.                   | MEM-01, MEM-02, MEM-05, MEM-06, VER-02                                                                              |
+| `hvl/peripheral_models/`            | P1       | Reuse I2C/SD test models; add selected SPI/UART/CAN/Ethernet and expansion-interface partners.                               | IO-02, IO-03, IO-04, IO-05, EXT-IO-01, EXT-IO-02, VER-02                                                            |
+| `hvl/reference_models/`             | P1       | Numeric/codec/crypto references, standard vectors, tolerances, malformed commands, and profile-specific cases.               | MATH-01, MATH-02, MATH-03, MATH-04, MATH-05, DSP-01, DSP-02, DSP-03, DSP-04, DSP-05, DSP-06, SEC-01, SEC-02, VER-02 |
+| `hvl/fault_recovery/`               | P1       | Reset during traffic, DMA abort, cache ownership, ECC injection, entropy failure, lifecycle access, and recovery tests.      | FAB-06, FAB-07, MEM-07, SEC-03, SEC-04, SEC-05, SEC-06, REL-01, REL-02, VER-02                                      |
+| `hvl/cdc_rdc/`                      | P0       | CDC/RDC constraints, assertions, reset-domain inventory, and crossing tests/checks.                                          | REL-01, VER-01                                                                                                      |
+| `sw/bsp/`                           | P0       | Reuse existing CPU software; startup/linker files, per-core stacks, interrupts, console, boot, and toolchain setup.          | SW-01, CPU-02, IO-01                                                                                                |
+| `sw/drivers/`                       | P1       | Peripheral/accelerator discovery, initialization, submission, completion, cancellation, errors, and cache maintenance.       | SW-02, FAB-04, FAB-06                                                                                               |
+| `sw/examples/`                      | P1       | Four-core DMA/accelerator examples, measurements, secure-update/recovery flows, and selected media APIs.                     | SW-02, SEC-05, EXT-GFX-01                                                                                           |
+| `syn/`                              | P0       | Exact manifests/configurations, synthesis scripts, exclusions/black boxes, tool versions, and mapped reports.                | ASIC-01, VER-01                                                                                                     |
+| `pnr/`                              | P1       | Selected flow configuration, macro views, clocks/constraints, floorplan, power intent, corners, and physical/timing reports. | ASIC-02, ASIC-03, ASIC-04                                                                                           |
+| `test/manufacturing/`               | P1       | Scan insertion/test patterns, memory test/repair plan, access policy, and fault-coverage targets/reports.                    | ASIC-05                                                                                                             |
+| `hvl/gate_level/`                   | P1       | Selected netlist/SDF tests, boot/reset scenarios, timing assumptions, and reproducible reports.                              | ASIC-06                                                                                                             |
+| `test/hardware/`                    | P1       | Platform-specific bring-up, characterization, performance/power measurements, and separate FPGA/ASIC evidence.               | ASIC-06, REL-03, REL-04                                                                                             |
+| `doc/security_safety_evaluation.md` | P2       | Selected threat/safety goals, certification scheme/boundary, required controls, and evidence plan; no certification claim.   | EXT-CERT-01, EXT-SEC-05, EXT-REL-01                                                                                 |
+
+## Placeholder Completion Template
+
+Use this template in each promoted unit's README or linked issue. Do not mark a documentation slot Stub until an actual RTL interface exists. Link reusable dependencies to their canonical units and avoid duplicating status in this catalog and the issue index.
+
+```markdown
+# <unit_name>
+
+- Roadmap IDs: <IDs>
+- Priority / inclusion: <P0 | P1 | P2; required or conditional>
+- Issue: TBD
+- Owner: TBD
+- Implementation state: Unassessed
+- Maturity: Unassessed
+- Implementation source: <reuse | extend | new RTL | imported IP | technology macro>
+- Proposed location: units/<category>/<unit_name>/
+- Top module / package: TBD
+- Dependencies and reuse: TBD
+- Standard / edition / profile, if applicable: TBD
+- Interfaces / bus protocol / register map: TBD
+- Clock / reset / power domains: TBD
+- Parameters / capacities / numerical formats: TBD
+- Ordering / backpressure / error / recovery behavior: TBD
+- Software / driver ownership: TBD
+- Throughput / latency / area / power targets: TBD
+- Verification model / tests / acceptance criteria: TBD
+- Evidence revision / tool / target / report: TBD
+- Physical views / PHY / pads / licenses, if applicable: TBD
+```
+
+## Integration Notes
+
+* **Four-core baseline:** select and verify the actual MIPS cluster hierarchy; retain other CPU families as reusable library content.
+* **Shared building blocks:** reuse CRC, DDS/phase generation, saturation, FIFOs, bus adapters, DMA, and arithmetic before adding parallel implementations.
+* **I2C versus audio:** `units/peripheral/i2c/` remains I2C. I2S/SAI has its own proposed unit.
+* **Crypto naming:** reconcile `akw1`, `ecc_math_engine`, and the three legacy GCM names with the selected capability/architecture before creating new directories.
+* **Physical dependencies:** controller RTL does not establish PHY, SRAM-macro, analog, pad, entropy-source, or persistent-storage availability.
+* **Scope:** no Arm-specific CPU/Helium/TrustZone-M or standalone NPU has been added. General matrix/vector arithmetic remains included.
+* **Document-only update:** these are catalog placeholders and proposed paths. No RTL stubs, unit directories, issue entries, or build manifests were created by this update.
