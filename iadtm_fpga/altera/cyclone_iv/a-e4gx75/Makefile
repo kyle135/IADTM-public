@@ -3,7 +3,7 @@ PROJECT_DIR := syn
 
 THIS_MAKEFILE           := $(word $(words $(MAKEFILE_LIST)),$(MAKEFILE_LIST))
 THIS_MAKEFILE_DIRECTORY := $(dir $(THIS_MAKEFILE))
-include $(abspath $(THIS_MAKEFILE_DIRECTORY)/../../inc/tools.mk)
+include $(abspath $(THIS_MAKEFILE_DIRECTORY)/../../../inc/tools.mk)
 
 QUARTUS     ?= $(QUARTUS_BIN)
 

@@ -65,8 +65,9 @@ is experimental and is not the carrier described by this FPGA image.
 
 ## Project Status
 
-- **Build:** The documented 2026-08-05 full fit completes and all reported
-  TimeQuest corners meet setup and hold timing.
+- **Build:** `make bit` completes in place (Quartus 18.0, 2026-10-30) and
+  every TimeQuest corner meets setup and hold timing; see **Timing Closure
+  Results**. The APB peripherals are absent from the netlist (`BUG-023`).
 - **CPU and memory:** The RTL contains four MIPS32 cores, 32 MB of on-board
   SDRAM, a 16 KiB boot ROM and a 64 MB Tang SDRAM APB path.
 - **Peripherals:** VGA, CP2102 UART, Pmod SF3 SPI NOR, Tang SDRAM and microSD
@@ -416,13 +417,17 @@ read is `ADDR`, `CTRL = LEN_LOG2 << 2 | 1`, poll, then `L` × `RDATA`. Do not wr
 - FPU multi-cycle paths: 25 setup / 24 hold
 - CP0 false paths: N/A (read path is legitimate at 20 MHz)
 
-**Timing Analysis (post-fit):**
+**Timing Analysis (post-fit; in-place `make bit`, 2026-10-30, Quartus Prime 18.0.0 Build 614):**
 
 | Corner | Setup Slack | Hold Slack | TNS | Status |
 | --- | --- | --- | --- | --- |
-| **Slow 1200mV 100C** (worst setup) | +4.248 ns | +0.395 ns | 0.000 | PASS |
-| Slow 1200mV -40C | +9.018 ns | +0.325 ns | 0.000 | PASS |
-| Fast 1200mV -40C | +17.845 ns | +0.166 ns | 0.000 | PASS |
+| **Slow 1200mV 100C** (worst setup) | +3.131 ns | +0.395 ns | 0.000 | PASS |
+| Slow 1200mV -40C | +8.385 ns | +0.326 ns | 0.000 | PASS |
+| Fast 1200mV -40C | +18.037 ns | +0.167 ns | 0.000 | PASS |
+
+The worst setup path is on the 20 MHz CPU clock (PLL `clk[2]`); the 50 MHz
+SDRAM #2 clock (`clk[1]`) has at least +15.741 ns. The fit uses 96,578 LEs
+(64 %), 29,396 registers, 76 9-bit multipliers and 118 of 426 pins.
 
 **All timing constraints met with positive margin at worst corner.**
 
@@ -523,6 +528,11 @@ Resolve board power, `nCONFIG`/`nSTATUS`/`CONF_DONE`, `nCE`, and MSEL state befo
 
 ## Known Issues & Limitations
 
+- No APB peripheral is reachable in the synthesized design: Quartus removes
+  every APB slave's register file because the AHB-to-APB bridge never leaves
+  idle (its select from the CPU data port is never true in the netlist), so the
+  console UART, SPI NOR, SDRAM #2, VGA and microSD are absent from the build.
+  Tracked as `BUG-023`.
 - The latest physical-board programming attempt leaves `CONF_DONE` low even
   though JTAG detects the device and starts the SOF transfer.
 - The stage-0 image in the boot ROM cannot run: the linker places
@@ -900,4 +910,5 @@ committed (the tracked prepare-commit-msg hook auto-applies only the area tag, n
 | 2026-10-24 | (pending) | **SDRAM refresh interval verified (`VER-004`).** The refresh timer in `sdram_256m16_controller`, `sdram_512m16_controller` and the board copy of `sdram_hy57v641620_controller` wrapped after `C_REFI + 1` clocks, so the average interval was 7,850 ns for SDRAM #1 at 20 MHz and 7,820 ns for SDRAM #2 at 50 MHz, over the 7,812.5 ns that 8,192 refreshes per 64 ms allow; it now wraps after `C_REFI` clocks (7,800 ns). Added `hvl/sdram_refresh_tb.sv` and `make sdram_refresh_check`, which fails the old timer and passes the new one under back-to-back traffic. Fixed the Makefile's `tools.mk`, boot-ROM and OpenOCD paths, which were one directory short after the move to `cyclone_iv/`. | Kyle D. Gilsdorf |
 | 2026-10-27 | (pending) | **Quad-I/O SPI NOR path (`FEAT-011`).** `apb_spi_nor` (slot 3) now drives all four SF3 DQ lanes through per-lane tristates in `fpga_top` (weak pull-ups on in the QSF). Out of reset it is single-lane SPI as before. Its QSPI register (`0x1000_00E4`) selects 1-1-4 and 1-4-4 reads, 0-31 dummy clocks and a held-CS burst, in which each start reads one more word: a held 1-4-4 burst reads 4 KB in about 1.6 ms of SCLK time at 5 MHz, against 14.7 ms one word at a time. See the SPI-NOR flash section for the stage-0 sequence. Verified with a pin-level flash model in `spi_master_tb` and `apb_spi_tb`. Quartus cannot build the project in place (`BUG-020`); a scratch copy with the source paths resolved and `math_common_pkg.sv` added meets timing at every corner (worst setup +3.822 ns Slow 1200mV 100C, hold +0.166 ns; 96,488 LEs, 64%). Removed the QSPI item from Future Work. | Kyle D. Gilsdorf |
 | 2026-10-27 | (pending) | **Burst SDRAM, Gates 1-4 Complete (`FEAT-013`).** Both SDR controllers take `BURST_LEN` (SDRAM #1 stays at 1), and `apb_sdram` exposes bursts of up to 8 words on SDRAM #2 (WDATA push / RDATA pop, `CTRL.LEN_LOG2`, burst STATUS fields; see **SDRAM Burst Support**). New `hvl/sdram_model.sv` (behavioral SDRAM with protocol and timing checks) backs the rewritten `sdram_512m16_controller_tb` and `apb_sdram_cdc_tb`; `fpga_top_tb` runs 11 configurations under Verilator (`make hvl_check`, 165 checks), and `make sdram_refresh_check` adds 8-word bursts. A scratch copy of the Quartus project (the in-place build is `BUG-020`) meets timing at every corner (worst setup +4.742 ns, hold +0.166 ns), but in that netlist the AHB-to-APB bridge's PENABLE is stuck at 0 and every APB slave's register file is removed. So the board build does not yet contain the APB peripheral logic, the new burst buffers included. | Kyle D. Gilsdorf |
+| 2026-10-30 | (pending) | **Quartus project builds in place (`BUG-020`).** The QSF source paths were one directory short after the move to `cyclone_iv/` (`0db70fdc`), so 161 of the 168 file entries were missing; they now point at `../../../../../iadtm_ip/`. The QSF also gains `math_common_pkg.sv`, which 25 of its sources import, and `fpga_top`'s boot-ROM `HEX_FILE`, which Quartus resolves from `syn/`, gains the same missing `../`. `make bit` now completes: 96,578 LEs (64 %), every corner meets timing (worst setup +3.131 ns Slow 1200mV 100C, hold +0.167 ns Fast 1200mV -40C), and the boot ROM loads its 124-word image. The in-place netlist reproduces `BUG-023` (`u_d_bridge|r_penable` stuck at GND). Updated **Timing Closure Results**. | Kyle D. Gilsdorf |
 | 2026-10-30 | (pending) | **Boot ROM in M9K (`FEAT-014`).** `boot_rom_ahb` registered the word address with an asynchronous reset and read the array combinationally from it, which Quartus 18.0 does not map to block RAM, so the boot ROM was built in logic (365 LUTs and 10 registers, with the 124-word image folded into them). It now reads the array at the address-phase clock edge into a register with no reset, which Quartus infers as an M9K ROM (`altsyncram`). `fpga_top` sizes it to the documented 16 KB (`DEPTH_WORDS = 4096`, 16 M9K blocks; the module default of 16 K words would take 64), and the instruction-port decode now selects all of 0x1FC0_0000-0x1FC0_3FFF (`HADDR[31:14]`), where `HADDR[31:12]` selected only the first 4 KB. Scratch fit, against a scratch baseline that reproduces the in-place `BUG-020` build exactly: 96,578 to 96,078 LEs, 0 to 16 of 720 M9Ks (131,072 bits), 29,396 to 29,386 registers; every corner still meets timing (worst setup +3.961 ns Slow 1200mV 100C, hold +0.167 ns Fast 1200mV -40C) and the fitter and TimeQuest report no new warnings. New `make boot_rom_check` in `mips32_1x4` checks the ROM against a reference model at 4 K and 16 K words, on a tracked 600-word fixture and on the stage-0 image, and catches 11 of 11 mutants; the old RTL passes it except while reset is asserted, where it returned word 0 (no master samples `HRDATA` then). No cache structure was left in logic: `icache_4kb` has been a passthrough since `892b1355`, and `ahb_direct_mapped_cache`, listed in the QSF, is used only by `mips32_1x2`; a block-RAM I-cache moves to `FEAT-015`. Found on the way: `BUG-025` (the stage-0 image cannot run from the ROM) and `HW-023` (the microSD block buffer is built from registers). | Kyle D. Gilsdorf |

@@ -588,7 +588,7 @@ module fpga_top
         // Parameters                          // Descriptions
         //-------------------------------------//----------------------------------------
         .DEPTH_WORDS     ( 4096             ), // 16 KB = 4 K x 32-bit words (16 M9K blocks)
-        .HEX_FILE        ("../../../../iadtm_ip/units/cpu/mips32_1x4/hdl/boot_rom.hex"))
+        .HEX_FILE        ("../../../../../iadtm_ip/units/cpu/mips32_1x4/hdl/boot_rom.hex"))
     u_boot_rom                                 //----------------------------------------
     (   //-------------------------------------//----------------------------------------
         // Global signals                      // Size & Descriptions
