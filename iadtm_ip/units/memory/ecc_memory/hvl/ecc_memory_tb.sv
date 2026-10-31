@@ -603,6 +603,12 @@ module ecc_env
             chk({N{1'b0}}, 1'b0, 1'b0, 1'b1, 13);
             rrst = 1'b0;
             @(negedge rclk);
+            @(negedge rclk);
+            if (SYNC != 0) @(negedge rclk);
+            chk({N{1'b0}}, 1'b0, 1'b0, 1'b1, 18);   // still clear until the next read
+            rd(0);
+            smp({C{1'b0}});
+            chk(refm[0], 1'b0, 1'b0, 1'b1, 19);
         end
     endtask
 
@@ -1136,17 +1142,24 @@ module ecc_memory_tb;
         $display("\n[TEST 2] Reset clears read register");
         begin
             // Read a known non-zero location
+            mem_write(A'(0), N'('hA5));
             mem_read(A'(0));
-            // Now assert read reset
+            check_data("(before rrst)", A'(0), rdata, ref_mem[0]);
+            // rrst clears the read register: rdata = 0 and the zero codeword decodes clean
             @(posedge rclk);
+            #1;
             rrst = 1'b1;
             @(posedge rclk);
-            @(posedge rclk);
-            // rdata should be zero after reset (internal read_cw is cleared)
-            // Note: sec/ded are combinational on read_cw, so they reflect the zeroed codeword
-            $display("[TEST 2][INFO] After rrst=1: rdata=0x%02x at %t", rdata, $realtime());
+            #1;
+            check_data("(rrst clears the read register)", A'(0), rdata, {N{1'b0}});
+            check_ecc("(rrst)", sec, 1'b0, ded, 1'b0);
+            // After rrst, rdata stays 0 until the next read
             rrst = 1'b0;
-            @(posedge rclk);
+            repeat (3) @(posedge rclk);
+            #1;
+            check_data("(still clear after rrst, no read)", A'(0), rdata, {N{1'b0}});
+            mem_read(A'(0));
+            check_data("(read after rrst)", A'(0), rdata, ref_mem[0]);
         end
 
         //=================================================================================

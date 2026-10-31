@@ -13,11 +13,6 @@ IADTM_VIP_DIRECTORY       := $(abspath $(IADTM_IP_DIRECTORY)/../iadtm_vip)
 # Design variables
 IP_NAME                 := memory
 UNIT_NAME               := ecc_memory
-# The codeword memory is read asynchronously, which Cyclone IV block RAM cannot
-# do, so Quartus builds it from registers: 13,325 at the default N=8, D=1024,
-# against the EP4CE6's 6,272 logic elements.
-ALTERA_SYNTH_FAMILY     := Cyclone IV E
-ALTERA_SYNTH_DEVICE     := EP4CE115F29C7
 TOP_NAME                := ecc_memory
 # Memory unit: keep the inferred storage as $mem_v2 in §9.3 instead of
 # expanding every bit to a discrete flop.

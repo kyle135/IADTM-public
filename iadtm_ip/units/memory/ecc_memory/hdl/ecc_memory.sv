@@ -85,6 +85,11 @@
 //   6. No ecc status outputs (sec/ded) existed.
 //   7. bram_wdata unreferenced; check_word/data/codeword/syndrome undeclared.
 //
+// Changes (2026-10-31, HW-018):
+//   rrst cleared the read register itself, and block RAM has no synchronous clear on its read
+//   register, so Quartus built the memory from registers. The read register now has no reset;
+//   rrst sets rd_clr, which reads the codeword as 0 until the next read, as rrst did before.
+//
 //-------------------------------------------------------------------------------------------------
 `default_nettype none
 module ecc_memory
@@ -623,8 +628,18 @@ module ecc_memory
 
     //=================================================================================
     // READ PORT — register the raw codeword
+    // The inferred arrays read into a register without reset, which block RAM can hold;
+    // rrst sets rd_clr instead, and read_cw reads 0 until the next read clears it.
     //=================================================================================
     reg [C-1:0] read_cw;
+    reg         rd_clr;
+
+    always @(posedge rclk) begin
+        if (rrst)
+            rd_clr <= 1'b1;
+        else if (rena)
+            rd_clr <= 1'b0;
+    end
 
     //=================================================================================
     // OPTIONAL INJECT — XOR the i_inject_mask into the codeword before the decoder.
@@ -780,12 +795,18 @@ module ecc_memory
             // Data part and check part in two arrays addressed in parallel.
             reg [CD-1:0] mem_d [0:DS-1];
             reg [CC-1:0] mem_c [0:DS-1];
+            reg [CD-1:0] mem_d_q;
+            reg [CC-1:0] mem_c_q;
 
             always @(posedge rclk) begin
-                if (rrst)
-                    read_cw <= {C{1'b0}};
-                else if (rena)
-                    read_cw <= cw_join(mem_d[radr], mem_c[radr]);
+                if (rena) begin
+                    mem_d_q <= mem_d[radr];
+                    mem_c_q <= mem_c[radr];
+                end
+            end
+
+            always @* begin
+                read_cw = rd_clr ? {C{1'b0}} : cw_join(mem_d_q, mem_c_q);
             end
 
             always @(posedge wclk) begin
@@ -802,6 +823,7 @@ module ecc_memory
             wire [15:0] macro_wdat = effective_wdat;
             wire [15:0] macro_rdat;
             wire [15:0] macro_sdat;
+            wire        unused_rd_clr = rd_clr;     // the macro read path is masked by rrst itself
 
             always @* begin
                 read_cw  = rrst ? {C{1'b0}} : macro_rdat[C-1:0];
@@ -826,11 +848,15 @@ module ecc_memory
         end
 `endif
         else begin : gen_inferred_memory
+            reg [C-1:0] mem_q;
+
             always @(posedge rclk) begin
-                if (rrst)
-                    read_cw <= {C{1'b0}};
-                else if (rena)
-                    read_cw <= mem[radr];
+                if (rena)
+                    mem_q <= mem[radr];
+            end
+
+            always @* begin
+                read_cw = rd_clr ? {C{1'b0}} : mem_q;
             end
 
             always @(posedge wclk) begin

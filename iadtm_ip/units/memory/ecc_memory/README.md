@@ -77,6 +77,7 @@ codes are selectable at elaboration time:
    - 9.1 [Flow](#91-flow)
    - 9.2 [Legacy Mapped Synthesis (sky130hd)](#92-legacy-mapped-synthesis-sky130hd)
    - 9.3 [Code and Storage Options (generic Yosys)](#93-code-and-storage-options-generic-yosys)
+   - 9.4 [FPGA Block RAM (Quartus, Vivado)](#94-fpga-block-ram-quartus-vivado)
 10. [Known Issues / TODO](#10-known-issues--todo)
 11. [Revision History](#11-revision-history)
 
@@ -93,7 +94,8 @@ combinationally on `wdata` and stores the resulting `C`-bit codeword in
 `mem[]` (or, with `SPLIT_STORAGE`, its data and check parts in two arrays)
 on the rising edge of `wclk`. The read path registers the codeword on
 `rclk`, then a combinational decoder produces `rdata` and the `sec` /
-`ded` status outputs.
+`ded` status outputs. The read register has no reset, so Quartus and
+Vivado place it in block RAM (§9.4); `rrst` masks it instead (§6.4).
 
 For Sky130 LibreLane builds, the default `N=8`, `D=1024` geometry stores
 each 13-bit SECDED codeword across two
@@ -298,12 +300,19 @@ combinational from the registered codeword:
 With `SYNC_STATUS=1`, add one extra `rclk` cycle of latency before
 `rdata` / `sec` / `ded` settle.
 
+In FPGA block RAM, a read of the address that `wclk` is writing at the
+same moment returns undefined data, as for any dual-clock block RAM.
+
 ### 6.4 Reset
 
 `wrst` and `rrst` are independent active-high resets, each in its own
 clock domain. `wrst` masks writes (memory contents are preserved across
-reset). `rrst` clears the registered codeword and (when `SYNC_STATUS=1`)
-the output flops. Memory contents are not reset by either signal.
+reset). `rrst` clears the read path and (when `SYNC_STATUS=1`) the output
+flops: from the `rclk` edge that samples it until the next read, the
+codeword reads as zero (`rdata = 0`, `sec = ded = 0`). The read register
+itself has no reset, because block RAM cannot clear its read register
+synchronously; `rrst` sets a flag that masks it, and the next read clears
+the flag. Memory contents are not reset by either signal.
 
 ### 6.5 Error Injection (`INJECT_PORT`)
 
@@ -487,7 +496,7 @@ modes. The Sky130 hard-macro path is not used when splitting.
 | Test  | DUT                                | Scenario                                                                                                                            |
 |-------|------------------------------------|-------------------------------------------------------------------------------------------------------------------------------------|
 | T1    | default                            | Basic write / read-back, no injected errors — `sec = ded = 0`                                                                       |
-| T2    | default                            | Assert `rrst` mid-read — read register clears                                                                                       |
+| T2    | default                            | `rrst` after a read clears `rdata` / `sec` / `ded`; they stay clear with `rena` low after `rrst` falls, and the next read returns the word |
 | T3    | default                            | Sequential writes followed by sequential read-back of the same addresses                                                            |
 | T4    | default                            | Random write pattern, then full sweep read-back — verify byte-for-byte                                                              |
 | T5    | default                            | Inject a single-bit error directly into `mem[]` — expect `sec=1`, `rdata` corrected                                                 |
@@ -499,10 +508,10 @@ modes. The Sky130 hard-macro path is not used when splitting.
 | T11   | `SCRUB_ENABLE=1` (single-clock)    | Seed a clean word, hierarchically flip one bit in the stored codeword, hold the user idle for `4 × SD × 4` cycles, then verify the scrubber repaired the storage |
 | T12   | `SCRUB_ENABLE=1` (single-clock)    | Scrubber against user traffic, each case aimed at the write-back cycle of a faulty word: a user write elsewhere holds the write-back off (`o_scrub_correct = 0`) and the scrubber retries the same address; a user write to the faulty word is not overwritten; reads on every cycle while the scrubber repairs another word see no change, and `rdata` holds while the user is idle; every word reads back clean afterwards |
 
-Test summary on the last run (Verilator 5.052, 2026-10-27): **29633 PASS, 0 FAIL** (904 from
-T1–T12 plus 28729 from the `ecc_env` configurations below). Icarus Verilog 11.0 ran 29638 checks
-with 0 FAIL; the random patterns differ between the two simulators, so the beyond-T counts and
-the checks that depend on them differ by a few. Under Vivado 2024.2 xsim, T1–T12 and the Hamming
+Test summary on the last run (Verilator 5.052, 2026-10-31): **29660 PASS, 0 FAIL** (909 from
+T1–T12 plus 28751 from the `ecc_env` configurations below). Before the `rrst` checks were added,
+Icarus Verilog 11.0 ran 29638 checks with 0 FAIL; the random patterns differ between the two
+simulators, so the beyond-T counts and the checks that depend on them differ by a few. Under Vivado 2024.2 xsim, T1–T12 and the Hamming
 configurations pass; the Reed-Solomon configurations fail there, as they already did before the
 scrubber change (`VER-020`).
 
@@ -524,7 +533,8 @@ data. Every configuration checks:
   received word (the claimed data is written to a scratch address and its stored codeword compared).
 - Faults placed in the stored arrays (not through the inject port) and removed again: corrected
   (`sec = 1`) or detected (`ded = 1`), and the word reads clean afterwards.
-- `rrst` clears the read register (`rdata = 0`, `sec = ded = 0`).
+- `rrst` clears the read register (`rdata = 0`, `sec = ded = 0`), which stays clear after `rrst` falls
+  until the next read, and that read returns the stored word.
 - Scrubber configurations: every correctable fault is repaired by idle-time write-back, the number of
   `o_scrub_correct` pulses equals the number of faulty words, and an uncorrectable Hamming word is left
   untouched. Then `64 × D` random steps of user writes, checked reads (corrected data, never `ded`),
@@ -555,7 +565,9 @@ shortened-code checks, status and data selection, split-storage mapping, scrubbe
 correction and parity, inject port) are all caught, as are three scrubber mutants: a write-back
 that is not pre-empted by a user write (T12 and every scrubber configuration fail), a pre-empted
 write-back that is dropped instead of retried (T12 fails), and a scrub read on a user-write cycle
-(T12 and every scrubber configuration fail).
+(T12 and every scrubber configuration fail). Two read-reset mutants are caught too: `rrst` that
+does not mask the read register (21 checks fail), and a mask that lifts on the first cycle after
+`rrst` instead of at the next read (12 fail: T2 and every configuration without the scrubber).
 
 ### 7.3 How to Run
 
@@ -674,6 +686,27 @@ grows with the decoder. Same generic run, `D = 2`, Yosys 0.30:
 With `SCRUB_ENABLE = 0` the scrubber logic is removed and the counts above are unchanged within one or
 two cells (28,941 for the default `N = 8`, `D = 1024`; 28,940 before).
 
+The `rrst` flag that lets the read register sit in block RAM (`HW-018`, §9.4) adds 15 cells to the
+default configuration in the same Yosys 0.30 run: 28,955, against 28,940 before it.
+
+### 9.4 FPGA Block RAM (Quartus, Vivado)
+
+`make altera_synth` (Quartus 18.0, the shared EP4CGX75 default) and `make xilinx_synth`
+(Vivado 2024.2, `xc7a35t`) at the default `N = 8`, `D = 1024`:
+
+| Tool | Before `HW-018` | After |
+|------|-----------------|-------|
+| Quartus, Cyclone IV | 23,296 logic elements, 13,325 registers, no RAM | 60 logic elements, 1 register, one 1024 × 13 simple-dual-port RAM (13,312 bits) |
+| Vivado, Artix-7 | 22 LUTs, 0 registers, 0.5 block RAM tile | 26 LUTs, 1 register, 0.5 block RAM tile |
+
+Before `HW-018`, `rrst` cleared the read register itself. Block RAM has no synchronous clear on
+its read register, so Quartus reported the memory as uninferred "due to asynchronous read logic"
+and built it from registers, and the Makefile pointed `altera_synth` at the EP4CE115. Synthesis
+for the EP4CE6 gives the same result (60 of its 6,272 logic elements). `SPLIT_STORAGE = 1`, the Reed-Solomon
+code (`N = 16`, `SYM = 4`, `RS_T = 1`) and `SYNC_STATUS = 1` map to block RAM as well. With
+`SCRUB_ENABLE = 1`, Quartus serves the scrubber's `wclk` read from a second copy of the RAM
+(26,624 bits in all) rather than building one true-dual-port RAM.
+
 ---
 
 ## 10. Known Issues / TODO
@@ -687,10 +720,6 @@ No known functional issues. Optional enhancements parked for later:
 - **Vendor-RAM mapping of the split arrays.** `SPLIT_STORAGE = 1` keeps `mem_d` / `mem_c` as
       inferred arrays; only the joint `N = 8`, `D = 1024` Hamming configuration maps onto the
       Sky130 hard macros (`SKY130_SRAM`).
-- **Asynchronous read on Cyclone IV.** The codeword memory is read combinationally, which
-      Cyclone IV block RAM cannot do, so Quartus builds it from registers: 13,325 at the default
-      `N = 8`, `D = 1024`, against the EP4CE6's 6,272 logic elements. `make altera_synth`
-      therefore targets the EP4CE115. A registered-read option would let it use M9K blocks.
 - **Sky130 macro scrub path not simulated.** With `SKY130_SRAM` and `SCRUB_ENABLE = 1` the
       scrubber reads through port 0 of `sky130_sram_1kbyte_1rw1r_8x1024_8` (`web0` high). The
       macro's behavioural model is not installed on the verification host, so this path is
@@ -709,3 +738,4 @@ No known functional issues. Optional enhancements parked for later:
 | 2026-10-13 | Kyle Gilsdorf  | **Altera synthesis targets the EP4CE115.** The unit completes the shared `xilinx_synth` / `altera_synth` targets (`e235f1f6`). The codeword memory is read asynchronously, which Cyclone IV block RAM cannot do, so Quartus builds it from 13,325 registers (23,294 logic elements) at the default `N = 8`, `D = 1024`; the Makefile sets `ALTERA_SYNTH_DEVICE` to the EP4CE115 because the EP4CE6 has 6,272 logic elements. Vivado maps the same configuration to half a block RAM tile on the `xc7a35t`. No RTL change. | _none_ |
 | 2026-10-24 | Kyle Gilsdorf  | **Scrubber moved to the write clock (`BUG-008`).** The scrubber now reads, decodes and writes back entirely on `wclk` through the write-side port, with its own decoder and re-encoder, so `SCRUB_ENABLE = 1` no longer requires `wclk == rclk` and never uses the read port; `o_scrub_*` are in the `wclk` domain and `wrst` resets the scrubber. The old single-clock scrubber also corrupted data whenever the user was active mid-iteration: a user write in the write-back cycle was dropped, a user read in the wait cycle made it write that word's corrected data into the scrubbed address, and a user write to the scrubbed address was overwritten by the stale correction. Now a user write always takes the port and a pre-empted write-back is retried. The Hamming encoder and decoder became functions shared by both paths. New T12 and a dual-clock traffic phase in the scrubber `ecc_env` configurations; three scrubber mutants caught. **29638 PASS, 0 FAIL** (Icarus). Generic Yosys: default 28,941 cells (28,940 before); the scrubber costs its own decoder (§9.3). | • [closed] **Scrubber CDC** (`BUG-008`)<br>• [closed] Scrubber lost or redirected user data when the user was active during a scrub iteration |
 | 2026-10-27 | Kyle Gilsdorf  | **Moved from Icarus to Verilator 5.052** (`make verilator_all`): 29633 PASS, 0 FAIL. The Makefile builds without UVM and compiles the generated C++ at `-O0`: at the default `-Os`, g++ did not finish the file holding the Reed-Solomon decode in three hours. |
+| 2026-10-31 | Kyle Gilsdorf  | **The codeword memory maps to block RAM on Cyclone IV (`HW-018`).** The read was already registered; `rrst` clearing that register was what kept Quartus from inferring M9K. The read register has no reset now, and `rrst` sets a flag that reads the codeword as zero until the next read, so `rrst` behaves as before. Quartus 18.0: 60 logic elements, 1 register and 13,312 RAM bits, against 23,296 logic elements and 13,325 registers; Vivado still uses half a block RAM tile (26 LUTs, 1 register; 22 and 0 before). The Makefile no longer overrides the Altera device. T2 now checks `rrst` instead of printing `rdata`, and every configuration without the scrubber checks that the cleared read holds until the next read: **29660 PASS, 0 FAIL** (Verilator 5.052). | • [closed] **Asynchronous read on Cyclone IV** (`HW-018`) |
