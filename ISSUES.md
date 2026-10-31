@@ -50,7 +50,6 @@ resolution in the affected README revision history or the repository changelog.
 | `HW-007` | Hardware | Cyclone IV GX150 carrier | Measure header VIN capacity and J4/J5 mechanical fit, and confirm the fitted EPCS density before carrier fabrication or Active Serial deployment. | [GX150 README](iadtm_fpga/altera/cyclone_iv/qmtech_ep4cgx150/README.md) |
 | `HW-008` | Hardware | RZRD EP4CE6 | Verify the P2 Rev A mapping and current-image peripherals on the physical board. | [RZRD README](iadtm_fpga/altera/cyclone_iv/rzrd_ep4ce6/README.md) |
 | `HW-009` | Hardware | Basys 2 | Perform a current physical-board smoke run for the SMS, NES, and TG16 images. | [Basys 2 README](iadtm_fpga/xilinx/basys2_xc3s100e/README.md) |
-| `VER-003` | Verification | Basys 2 | Re-run the retained ISE 14.7 builds for all three console images and refresh utilization and timing evidence. | [Basys 2 README](iadtm_fpga/xilinx/basys2_xc3s100e/README.md) |
 | `FEAT-003` | Feature | Four-core MIPS32 | Add per-core interrupt control and inter-processor interrupt registers. | [Unit README](iadtm_ip/units/cpu/mips32_1x4/README.md) |
 | `FEAT-004` | Feature | DisplayPort | Select the target DP revision and define the required link-training scope. | [Unit README](iadtm_ip/units/display/display_port/README.md) |
 | `VER-010` | Verification | DisplayPort | Implement the HVL package (the self-checking directed testbench is in place). | [Unit README](iadtm_ip/units/display/display_port/README.md) |

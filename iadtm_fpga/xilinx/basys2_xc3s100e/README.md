@@ -1,46 +1,47 @@
-# Digilent Basys 2 XC3S250E Platform
+# Digilent Basys 2 XC3S100E Platform
 
 > **Repository tracker:** Task status, category, and priority are maintained in the
 > [central issue index](../../../ISSUES.md).
 
-Xilinx ISE board support for the compact Basys2 I/O demo.
+Xilinx ISE board support for the Basys 2. The attached board's FPGA is an
+`XC3S100E` (`djtgcfg` reads JTAG IDCODE `0x01c10093`; an XC3S250E reads
+`0x01c1a093`), so the only supported image is the `blink` bring-up design.
 
 ## Platform Summary
 
 | Field | Value |
 | --- | --- |
-| **Status** | `io_demo` bitstream completes synthesis, place-and-route, timing, and bitstream generation |
-| **Maturity** | **Timing Closed** for `io_demo`; console images are not supported on this target |
-| **Project path** | `iadtm_fpga/xilinx/basys2_xc3s250e/` |
+| **Status** | `blink` completes synthesis, place-and-route, timing, and bitstream generation |
+| **Maturity** | **Timing Closed** for `blink`; the console images and `io_demo` do not fit this device |
+| **Project path** | `iadtm_fpga/xilinx/basys2_xc3s100e/` |
 | **Board** | Digilent Basys 2 |
-| **FPGA** | Xilinx Spartan-3E `XC3S250E-4CPG132` |
+| **FPGA** | Xilinx Spartan-3E `XC3S100E-4CPG132` |
 | **Package / speed** | 132-pin CPBGA, speed grade -4 |
 | **Toolchain** | Xilinx ISE 14.7 plus pinned `sv2v` 0.0.13 |
-| **Clock source** | Board-selectable 25, 50, or 100 MHz; current UCF constrains 50 MHz |
-| **On-board memory** | No external working memory used by these images; targets use FPGA block RAM |
-| **Configuration storage** | Xilinx Platform Flash |
+| **Clock source** | Board-selectable 25, 50, or 100 MHz; current UCFs constrain 50 MHz |
+| **On-board memory** | No external working memory |
+| **Configuration storage** | Xilinx Platform Flash (`XCF02S`, scan-chain index 1) |
 | **Power** | USB or the board's external power input |
 | **User I/O** | Eight switches, eight LEDs, four buttons, and four-digit seven-segment display |
 | **Interfaces** | 8-bit VGA, PS/2, USB programming/data, and four six-pin expansion headers |
 | **Expansion** | Four 6-pin connectors |
-| **Programming** | On-board USB/JTAG interface; generated image is `<target>/build/basys2.bit` |
-| **Current image** | `io_demo`: 6502 + BRAM boot ROM + APB 7-segment/PS2/VGA peripherals |
+| **Programming** | `make program`: Digilent `djtgcfg` over the on-board USB/JTAG interface; image is `<target>/build/basys2.bit` |
+| **Current image** | `blink`: free-running counter on the LEDs, `btn[3]` reset |
 
 ## FPGA Resources
 
-These are XC3S250E device capacities. The console results formerly retained in
-this README are historical measurements and are not supported current builds.
+These are XC3S100E device capacities.
 
 | Resource | Capacity |
 | --- | ---: |
-| Equivalent logic cells | 5,508 |
-| Slices | 2,448 |
-| Four-input LUTs | 4,896 |
-| Slice flip-flops | 4,896 |
-| RAMB16 blocks | 12 (216 Kbit total) |
-| 18×18 multipliers | 12 |
-| Digital clock managers | 4 |
-| Bonded user I/O in CP132 package | 92 |
+| Equivalent logic cells | 2,160 |
+| Slices | 960 |
+| Four-input LUTs | 1,920 |
+| Slice flip-flops | 1,920 |
+| RAMB16 blocks | 4 (72 Kbit total) |
+| 18×18 multipliers | 4 |
+| Digital clock managers | 2 |
+| Bonded user I/O in CP132 package | 83 |
 
 ## Board Hardware
 
@@ -55,53 +56,67 @@ this README are historical measurements and are not supported current builds.
 | Expansion | Four 6-pin headers |
 | Power | USB or external supply |
 
-The current console wrapper uses the 50 MHz clock, all four buttons, all eight
-switches, all eight LEDs, and the VGA output defined in
-[`basys2.ucf`](basys2.ucf). The seven-segment display, PS/2 port, and expansion
-headers are board resources but are not part of the shared console pin contract.
-
 ## Project Status
 
-The Basys2 target is now limited to `io_demo`. The previous SMS, NES, and TG16
-images consumed most or all of this device's slices, LUTs, or block RAM and are
-not part of the supported Basys2 build matrix. The console migration target is
-[`../cmod_a7_xc7a35t/`](../cmod_a7_xc7a35t/), where a TG16 Vivado flow currently
-exists and NES/SMS wrappers remain to be added.
+The Makefile builds only `blink`. The SMS, NES, TG16, and `io_demo` targets
+were sized for an XC3S250E and are left commented out in the
+[`Makefile`](Makefile) in case an XC3S250E board is used later. The console
+migration target is [`../cmod_a7_xc7a35t/`](../cmod_a7_xc7a35t/README.md),
+where a TG16 Vivado flow exists and NES/SMS wrappers remain to be added.
 
 ### Project Images
 
-| Target | CPU | Board result | Detailed documentation |
+| Target | Top | Board result | Constraints |
 | --- | --- | --- | --- |
-| I/O demo | MOS 6502-compatible `mos_6502` | Bitstream and timing pass | This README |
-
-The target directories retain historical Quartus projects and simulation
-collateral. The only supported parent Makefile target here is `io_demo`.
+| `blink` | `blink_top` | Bitstream and timing pass | [`basys2_blink.ucf`](basys2_blink.ucf) |
+| `io_demo` (disabled) | `fpga_top` | Does not fit: its retained XC3S250E result is 1,950 slices; this device has 960 | [`basys2.ucf`](basys2.ucf) |
 
 ## Implementation Results
 
-The following values are copied from the target-local ISE implementation
-reports documented in each target README.
+Re-run on 2026-10-31 from `8bd0f7e7` with `make TARGET=blink bit`.
 
-| Target | Occupied slices | LUTs | RAMB16 | Bonded I/O | Timing result |
-| --- | ---: | ---: | ---: | ---: | --- |
-| `io_demo` | 1,950 / 2,448 (79%) | 3,465 / 4,896 (70%) | 1 / 12 (8%) | 61 / 92 (66%) | 67.42 MHz maximum; timing closed |
+| Target | Occupied slices | LUTs | Flip-flops | RAMB16 | Bonded I/O | Timing result |
+| --- | ---: | ---: | ---: | ---: | ---: | --- |
+| `blink` | 13 / 960 (1%) | 26 / 1,920 (1%) | 26 / 1,920 (1%) | 0 / 4 | 13 / 83 (15%) | 4.551 ns (219.7 MHz) against 20 ns; all constraints met |
 
-The `io_demo` image uses one RAMB16 for its boot ROM. The VGA framebuffer is
-disabled; the VGA path uses the compact passthrough/background-color mode.
+### Console images on ISE 14.7 (`VER-003`)
 
-## Shared Pin Contract
+The Makefile no longer has the console targets, and the target directories
+moved to the Cmod A7 tree in `25e40b63`. To refresh the retained results, the
+console flow was rebuilt outside the repository from a `git archive` of
+`8bd0f7e7` and run on both parts:
 
-The Basys2 `io_demo` exposes `fpga_top` ports and uses
-[`basys2.ucf`](basys2.ucf):
+- Flow: `sv2v` 0.0.13 (`-D SYNTHESIS -D XILINX_ISE`, plus
+  `-D XILINX_DUAL_PORT_RAM` for TG16), XST with the
+  [`basys2.xst`](basys2.xst) options, then NGDBuild, MAP, PAR, and TRCE.
+- Constraints: the console UCF from `1285ceea^` (the `clk_50mhz` pin set, 50 MHz
+  period), without its `CONFIG PART` line.
+- Wrappers: `basys2_top.sv` from
+  [`../cmod_a7_xc7a35t/sms/hdl/`](../cmod_a7_xc7a35t/sms/hdl/basys2_top.sv) and
+  [`../cmod_a7_xc7a35t/nes/hdl/`](../cmod_a7_xc7a35t/nes/hdl/basys2_top.sv); the
+  TG16 wrapper, deleted in `25e40b63`, from `25e40b63^`.
+- Cores: the current `iadtm_ip/units/consoles/` sources and their CPU and
+  memory units.
 
-- 50 MHz input clock
-- Four controller/reset buttons
-- Eight debug or controller switches
-- Eight status LEDs
-- 3:3:2 RGB VGA plus HSync and VSync
+| Image | XC3S250E (part of the retained results) | XC3S100E (this board) |
+| --- | --- | --- |
+| SMS | Passes. 2,031 / 2,448 slices (82%), 3,711 / 4,896 LUTs (75%), 12 / 12 RAMB16, 31 / 92 I/O; 7.455 ns (134.1 MHz) against 20 ns, all constraints met. Matches the retained result. | MAP stops (`Pack:18`, `Pack:2310`): 1,906 / 960 slices (198%), 3,711 / 1,920 LUTs (193%), 12 / 4 RAMB16 (300%). |
+| NES | XST stops before mapping. `nes_cart` reads its 8 KB `r_prg_ram` inside `always @(*)` (`Xst:902`). With that read moved to a continuous assign, `nes_ppu_regs` stops the same way on `r_oam_mem` and on a loop bound that is not static (`Xst:2634`). | Same. The retained result, 1,225 slices, already exceeds 960. |
+| TG16 | XST stops before mapping. Its Spartan-3E Verilog parser rejects `$clog2` in parameter expressions and `localparam` inside generate loops, found in `simple_dual_port_memory` and `true_dual_port_memory` (since `b39ce413`) and in `tg16_line_buffer`. | Same. The retained result, 2,083 slices, already exceeds 960. |
 
-Buttons, switches, LEDs, seven-segment, VGA, PS/2, and PMOD diagnostics are
-described by the current `io_demo` top-level implementation.
+No console image can be built for this board. NES and TG16 would also need
+these RTL changes before ISE 14.7 could build them for an XC3S250E. Neither
+maintained ISE flow (`blink` here and the ML505) reads those modules, and the
+memory units do not configure the unit-level `xilinx_ise_synth` target.
+
+## Pin Constraints
+
+- [`basys2_blink.ucf`](basys2_blink.ucf) (`blink`): 50 MHz clock `i_clk`, four
+  buttons, and eight LEDs.
+- [`basys2.ucf`](basys2.ucf) (`io_demo`, disabled): adds the switches,
+  seven-segment display, PS/2, four PMOD headers, and 3:3:2 VGA.
+
+Both carry `CONFIG PART = XC3S100E-4CPG132`.
 
 ## Build
 
@@ -115,16 +130,12 @@ SystemVerilog -> sv2v -> XST -> NGDBuild -> MAP -> PAR -> TRCE -> BitGen
 Run from this directory:
 
 ```bash
-cd iadtm_fpga/xilinx/basys2_xc3s250e
+cd iadtm_fpga/xilinx/basys2_xc3s100e
 make tool-check
-make TARGET=io_demo bit
+make TARGET=blink bit
 ```
 
-Generated images are written to:
-
-```text
-`io_demo/build/basys2.bit`
-```
+The generated image is written to `blink/build/basys2.bit`.
 
 ### Build targets
 
@@ -134,39 +145,27 @@ Generated images are written to:
 | `make TARGET=<target> synth` | Run conversion and XST synthesis |
 | `make TARGET=<target> bit` | Run the complete implementation and bitstream flow |
 | `make TARGET=<target> timing` | Re-run TRCE on the routed design |
+| `make TARGET=<target> program` | Build if needed, then program the FPGA over JTAG with `djtgcfg` |
 | `make TARGET=<target> clean` | Remove the selected target's generated build directory |
-| `make TARGET=io_demo bit` | Complete supported Basys2 build |
 
-Override tool locations without editing the Makefile:
-
-```bash
-make SV2V=/path/to/sv2v ISE_ROOT=/path/to/ISE TARGET=sms bit
-```
-
-The build intentionally requires `sv2v` version 0.0.13 for reproducible
-Verilog conversion.
+Tool locations come from [`../../inc/tools.mk`](../../inc/tools.mk)
+(`SV2V_HOME`, `XILINX_ISE_HOME`). The build requires `sv2v` version 0.0.13 for
+reproducible Verilog conversion.
 
 ## Programming
 
-Use the Basys 2 USB programming interface with Xilinx iMPACT or Digilent Adept.
-Select `io_demo/build/basys2.bit` for the FPGA.
+`make program` downloads `<target>/build/basys2.bit` to scan-chain index 0 (the
+FPGA) with Digilent's `djtgcfg`. It runs in a Docker container built from
+`/NAS/tools/digilent/adept` (`make adept-image`), because Xilinx iMPACT cannot
+drive the Basys 2's Digilent USB/JTAG interface on this host and the Adept
+packages need a newer glibc than the host has. BitGen uses
+`-g StartupClk:JtagClk`, which JTAG programming requires.
 
-[`program.cmd`](program.cmd) is an iMPACT batch template, but its relative
+[`program.cmd`](program.cmd) is a retained iMPACT batch template; its relative
 `build/basys2.bit` path must be adjusted for the selected target before use.
-Do not assume it points to the most recently built image.
 
-## Current Hardware Implementation
+## Revision History
 
-- **IO_DEMO:**
-
-| Resource | Utilization         |
-| -------- | ------------------- |
-| RAMB16   | 1 / 12              |
-| Slices   | 1,950 / 2,448 (79%) |
-| LUTs     | 3,465 / 4,896 (70%) |
-| I/O      | 61 / 92 (66%)       |
-
-- Timing: 0 errors
-- Maximum frequency: 67.42 MHz
-- DRC: 0 errors
-
+| Date | Commit | Change | Author |
+| --- | --- | --- | --- |
+| 2026-10-31 | _pending_ | Closed `VER-003`. Re-ran the console images on ISE 14.7 for the XC3S250E and the XC3S100E: SMS reproduces its retained XC3S250E result and overfills the XC3S100E; NES and TG16 no longer pass XST. Re-ran `blink`. Updated this README to the XC3S100E and `blink`. | Kyle D. Gilsdorf |

@@ -28,7 +28,7 @@ The terms used in this document have distinct meanings:
   Cyclone IV E EP4CE6 RZRD development board
 - [`altera/boards/`](altera/boards/) — KiCad carrier-board projects
 - [`xilinx/basys2_xc3s100e/`](xilinx/basys2_xc3s100e/README.md) — Spartan-3E
-  XC3S250E Basys 2 compact I/O demo
+  XC3S100E Basys 2 bring-up (`blink`)
 - [`xilinx/cmod_a7_xc7a35t/`](xilinx/cmod_a7_xc7a35t/README.md) — Artix-7
   Cmod A7 console migration target
 - [`inc/`](inc/) — shared toolchain discovery, helper scripts, and Make
@@ -41,7 +41,7 @@ The terms used in this document have distinct meanings:
 | Active | **Timing Closed** | A-E4GX V3.0 PCIe x4 board | Cyclone IV GX `EP4CGX75CF23I7N` | Quartus Prime 18.0 | [`altera/cyclone_iv/a-e4gx75/`](altera/cyclone_iv/a-e4gx75/README.md) |
 | Active / bring-up | **Timing Closed** | QMTECH core board | Cyclone IV GX `EP4CGX150DF27I7` | Quartus Prime 18.0 | [`altera/cyclone_iv/qmtech_ep4cgx150/`](altera/cyclone_iv/qmtech_ep4cgx150/README.md) |
 | Active | **Simulation Verified** | RZRD Cyclone IV board V3.0 | Cyclone IV E `EP4CE6E22C8N` | Quartus Prime 18.0 | [`altera/cyclone_iv/rzrd_ep4ce6/`](altera/cyclone_iv/rzrd_ep4ce6/README.md) |
-| Maintained | **Timing Closed** | Digilent Basys 2 | Spartan-3E `XC3S250E-4CPG132` | Xilinx ISE 14.7 | [`xilinx/basys2_xc3s100e/`](xilinx/basys2_xc3s100e/README.md) |
+| Maintained | **Timing Closed** | Digilent Basys 2 | Spartan-3E `XC3S100E-4CPG132` | Xilinx ISE 14.7 | [`xilinx/basys2_xc3s100e/`](xilinx/basys2_xc3s100e/README.md) |
 | Active migration | **TG16 Timing Flow** | Digilent Cmod A7-35T | Artix-7 `XC7A35T-1CPG236C` | Vivado | [`xilinx/cmod_a7_xc7a35t/`](xilinx/cmod_a7_xc7a35t/README.md) |
 | New | **Stub** | Xilinx/AMD ML505 | Virtex-5 `XC5VLX50T-1FFG1136` | Xilinx ISE 14.7 | [`xilinx/ml505_xc5vlx50t/`](xilinx/ml505_xc5vlx50t/README.md) |
 
@@ -155,18 +155,19 @@ can be compared without mixing chip resources with board peripherals.
   [P2 module notes](altera/cyclone_iv/rzrd_ep4ce6/doc/P2_VGA_SD_Module_Pinout.md),
   and [Quartus assignments](altera/cyclone_iv/rzrd_ep4ce6/syn/fpga_top.qsf)
 
-### Digilent Basys 2 — Spartan-3E XC3S250E
+### Digilent Basys 2 — Spartan-3E XC3S100E
 
-- **Status:** The supported `io_demo` image completes synthesis,
-  place-and-route, timing, and bitstream generation. SMS, NES, and TG16 do not
-  fit this device with the current console implementations.
-- **Maturity:** **Timing Closed** for `io_demo`; console migration is in
+- **Status:** The board's FPGA is an XC3S100E (JTAG IDCODE `0x01c10093`). The
+  supported `blink` bring-up image completes synthesis, place-and-route,
+  timing, and bitstream generation. SMS, NES, TG16, and `io_demo` do not fit
+  this device.
+- **Maturity:** **Timing Closed** for `blink`; console migration is in
   progress on the Cmod A7.
 - **Project:** [`xilinx/basys2_xc3s100e/`](xilinx/basys2_xc3s100e/README.md)
-- **FPGA:** `XC3S250E-4CPG132`, 132-pin CPBGA, speed grade -4
+- **FPGA:** `XC3S100E-4CPG132`, 132-pin CPBGA, speed grade -4
 - **Clock sources:** Board-selectable 25, 50, or 100 MHz oscillator; current
   constraints use 50 MHz
-- **On-board memory:** FPGA block RAM only for the current targets
+- **On-board memory:** No external working memory
 - **Configuration storage:** Xilinx Platform Flash
 - **Power:** USB or the board's external power input
 - **User I/O:** Eight LEDs, eight slide switches, four push-buttons, and a
@@ -174,10 +175,10 @@ can be compared without mixing chip resources with board peripherals.
 - **Interfaces:** 8-bit VGA, PS/2, USB programming/data interface, and four
   six-pin expansion headers
 - **Expansion:** Four 6-pin connectors
-- **Programming:** On-board USB programming interface; generated image is
-  `<target>/build/basys2.bit`
-- **Project image:** 6502/APB/VGA/7-segment `io_demo`
-- **Hardware documents:** [Shared UCF constraints](xilinx/basys2_xc3s100e/basys2.ucf)
+- **Programming:** `make program` (Digilent `djtgcfg` over the on-board USB/JTAG
+  interface); generated image is `<target>/build/basys2.bit`
+- **Project image:** `blink` LED counter
+- **Hardware documents:** [`blink` UCF constraints](xilinx/basys2_xc3s100e/basys2_blink.ucf)
   and [platform README](xilinx/basys2_xc3s100e/README.md)
 
 ### Digilent Cmod A7-35T — Artix-7 XC7A35T
@@ -199,15 +200,17 @@ the target-specific pins and clocking:
 
 | Target | CPU | Basys 2 status | Cmod A7 status |
 | --- | --- | --- | --- |
-| Sega Master System | Zilog Z80-compatible `zil_z80` | Not supported; too large for current console wrapper | Not yet ported |
-| Nintendo Entertainment System | MOS 6502-compatible `mos_6502` | Not supported; too large for current console wrapper | Not yet ported |
-| TurboGrafx-16 / PC Engine | Hudson Soft HuC6280-compatible `huc_6280` | Not supported; too large for current console wrapper | Vivado target present |
+| Sega Master System | Zilog Z80-compatible `zil_z80` | Not supported; overfills the XC3S100E | Not yet ported |
+| Nintendo Entertainment System | MOS 6502-compatible `mos_6502` | Not supported; overfills the XC3S100E and no longer passes XST 14.7 | Not yet ported |
+| TurboGrafx-16 / PC Engine | Hudson Soft HuC6280-compatible `huc_6280` | Not supported; overfills the XC3S100E and no longer passes XST 14.7 | Vivado target present |
 
+The 2026-10-31 ISE 14.7 results behind the Basys 2 column are in the
+[Basys 2 README](xilinx/basys2_xc3s100e/README.md#console-images-on-ise-147-ver-003).
 Build the supported Basys2 image from the parent directory:
 
 ```bash
-cd xilinx/basys2_xc3s250e
-make TARGET=io_demo bit
+cd xilinx/basys2_xc3s100e
+make TARGET=blink bit
 ```
 
 Build the current Cmod A7 console target:
@@ -220,7 +223,7 @@ make TARGET=tg16 bit
 Run a retained EP4CE6 Quartus build from the target directory:
 
 ```bash
-cd xilinx/basys2_xc3s100e/sms
+cd xilinx/cmod_a7_xc7a35t/sms
 make bit
 ```
 
