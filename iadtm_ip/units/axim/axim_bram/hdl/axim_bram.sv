@@ -19,6 +19,12 @@
 //      the AW/W handshake, or earlier, returns the old word; one accepted a clock
 //      or more later returns the new word.
 //
+//      Vendor block RAM: Vivado maps each inferred byte lane to a RAMB36E1 whose
+//      write port is READ_FIRST, which keeps that behavior. Quartus infers the
+//      lane's read-enabled port as a dual-clock RAM whose read-during-write is
+//      undefined, so Quartus builds use the altsyncram lane with OLD_DATA
+//      (IMPLEMENTATION = "ALTERA", the default under ALTERA_DUAL_PORT_RAM).
+//
 //  Date:        2026-05-15
 //---------------------------------------------------------------------------------------
 `default_nettype none
@@ -28,7 +34,14 @@ module axim_bram
     //------------------------------------------//---------------------------------------
     parameter integer      A     = 32,          // AXI address width in bits
     parameter integer      D     = 32,          // AXI data width in bits
-    parameter integer      DEPTH = 4096         // BRAM word depth (D-bit words)
+    parameter integer      DEPTH = 4096,        // BRAM word depth (D-bit words)
+    // IMPLEMENTATION: byte-lane memory, "RTL" (inferred) or "ALTERA" (altsyncram); see
+    // simple_dual_port_memory. The ALTERA_DUAL_PORT_RAM define selects "ALTERA" as default.
+`ifdef ALTERA_DUAL_PORT_RAM
+    parameter              IMPLEMENTATION = "ALTERA"
+`else
+    parameter              IMPLEMENTATION = "RTL"
+`endif
 )  (//------------------------------------------//---------------------------------------
     // Clocks and resets                        // Descriptions
     //------------------------------------------//---------------------------------------
@@ -222,7 +235,8 @@ module axim_bram
                 .A                  ( AW                 ), // Word-address width (full window)
                 .REGISTERED         ( 1                  ), // Registered read port
                 .RESET_RDAT         ( 0                  ), // No reset on lane o_rdat (BRAM-style)
-                .MEM_INIT_FILE      ( ""                 )) // No preloaded contents
+                .MEM_INIT_FILE      ( ""                 ), // No preloaded contents
+                .IMPLEMENTATION     ( IMPLEMENTATION     )) // Inferred or vendor primitive
             u_lane                                          //------------------------------
             (   //-----------------------------------------//------------------------------
                 // Global signals                          // Direction, width, description

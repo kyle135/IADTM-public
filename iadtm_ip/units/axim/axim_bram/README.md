@@ -41,6 +41,8 @@ the bytes the master selected.
 8. [Memory-Map Generation (PeakRDL)](#8-memory-map-generation-peakrdl)
 9. [Synthesis Results (Yosys)](#9-synthesis-results-yosys)
    - 9.1 [Flow](#91-flow)
+   - 9.2 [Legacy Mapped Synthesis (sky130hd)](#92-legacy-mapped-synthesis-sky130hd)
+   - 9.3 [Vendor Place and Route](#93-vendor-place-and-route)
 10. [Known Issues / TODO](#10-known-issues--todo)
 11. [Revision History](#11-revision-history)
 - [Appendix: Recommended VS Code Extensions for This README](#appendix-recommended-vs-code-extensions-for-this-readme)
@@ -84,6 +86,7 @@ Depends on
 | `A`       | `32`   | AXI address width in bits |
 | `D`       | `32`   | AXI data width in bits |
 | `DEPTH`   | `4096` | Number of words in the BRAM (each word is `D` bits) |
+| `IMPLEMENTATION` | `"RTL"`, or `"ALTERA"` when the `ALTERA_DUAL_PORT_RAM` define is set | Byte-lane memory, passed to each `simple_dual_port_memory`: `"RTL"` = inferred array, `"ALTERA"` = `altsyncram` that returns the old word on a same-address read during write. Quartus builds need `"ALTERA"` to keep [§6.3](#63-same-word-read-while-write); see [§9.3](#93-vendor-place-and-route) |
 
 Constraints:
 
@@ -283,9 +286,9 @@ completes; a read samples the BRAM on the clock after its AR handshake.
 | 1 or more clocks after                      | new word |
 
 With a partial strobe the read returns the whole old word and the merged word is
-visible to later reads. A concurrent read of a different word is unaffected. Vendor
-block-RAM mapping must preserve read-first for same-address collisions (or add a
-bypass); see [§10](#10-known-issues--todo).
+visible to later reads. A concurrent read of a different word is unaffected. Both
+vendor block-RAM mappings keep this, Quartus only with the `altsyncram` lane; see
+[§9.3](#93-vendor-place-and-route).
 
 ### 6.4 Reset
 
@@ -433,21 +436,64 @@ defaults. The 124 `df*` FFs are just the AXI handshake and control state.
 The four `$mem_v2` cells preserve the SDPRAM storage without exploding it into
 discrete flops.
 
+### 9.3 Vendor Place and Route
+
+Run with `make xilinx_impl` (Vivado) and `make altera_impl` (Quartus): the
+shared `iadtm_ip/inc/tools.mk` targets synthesize, place and route the unit
+with the single-clock constraints in `syn/axim_bram.xdc` and
+`syn/axim_bram.sdc`, and write the timing and utilization reports with a
+one-file summary to `.xilinx_impl/` and `.altera_impl/`. `make xilinx_synth`
+and `make altera_synth` run synthesis only. Default parameters (`A = 32`,
+`D = 32`, `DEPTH = 4096`); I/O are placed by the tools and not timed, so the
+results cover the register-to-register paths. The top has 148 ports, more than
+the 106 user I/O of the flow's default `xc7a35tcpg236-1`, so the Makefile
+places the same die in its 324-ball package.
+
+| | Vivado 2024.2 | Quartus Prime 18.0 Standard |
+|-|---------------|-----------------------------|
+| Device | Artix-7 `xc7a35tcsg324-1` | Cyclone IV GX `EP4CGX75CF23I7` |
+| Byte-lane memory | Inferred (`IMPLEMENTATION = "RTL"`) | `altsyncram` (`IMPLEMENTATION = "ALTERA"`, from `ALTERA_DUAL_PORT_RAM`) |
+| Block RAM per lane | 1 RAMB36E1 (4K × 9), write port A `READ_FIRST` | 4 M9K, single-clock simple dual port, mixed-port read-during-write `OLD_DATA` |
+| Constraint | 200 MHz | 150 MHz |
+| Result | All constraints met | All constraints met, every corner |
+| Clock (`i_clk`) | WNS +0.691 ns (Fmax 232.1 MHz), WHS +0.057 ns | Fmax 198.7 MHz (slow, 100 °C), setup slack +1.634 ns; hold slack +0.120 ns (fast, −40 °C) |
+| Resources | 40 LUTs, 122 registers, 4 RAMB36 | 132 LEs, 122 registers, 131,072 memory bits (16 M9K) |
+
+Both mappings keep the read-first result of
+[§6.3](#63-same-word-read-while-write). Vivado puts each lane's write port in
+`READ_FIRST` on the same clock as its read port, where UG473 guarantees the
+read port the old data. Quartus does not do this for the inferred lane: the
+lane's read register has a clock enable (`i_rena`, tied high only in this
+module), so Quartus builds a dual-clock RAM (warning 276027,
+`ADDRESS_REG_B = CLOCK1`) with mixed-port read-during-write `DONT_CARE`, and
+a same-address collision would read undefined data. With
+`ALTERA_DUAL_PORT_RAM` defined, as in the shared `altera_synth` and
+`altera_impl` targets and the Quartus board projects, the lanes are
+`altsyncram` instances with `OLD_DATA` instead. `hvl/axim_bram_tb.sv` passes
+all 30 checks, T10 and T13 included, with those lanes on Quartus's
+`altsyncram` model (Vivado xsim, since Verilator rejects a combinational loop
+in `altera_mf.v`):
+
+```bash
+xvlog /NAS/tools/altera/18.0/quartus/eda/sim_lib/altera_mf.v
+xvlog -sv -d ALTERA_DUAL_PORT_RAM hdl/axim_bram.sv \
+    ../../memory/simple_dual_port_memory/hdl/simple_dual_port_memory.sv hvl/axim_bram_tb.sv
+xelab --timescale 1ns/1ps axim_bram_tb -s axim_bram_altera && xsim axim_bram_altera -R
+```
+
+On both devices the worst path runs from the latched write address
+(`r_waddr`) through the out-of-range compare to a lane's write enable: 3.87 ns
+on the Artix-7, three LUT levels and 79 % routing. Computing the out-of-range
+flag at the AW handshake would take the 32-bit compare off that path.
+
+iCE40 (`SB_RAM40_4K`) is not covered: the repository has no nextpnr flow and
+no iCE40 board.
+
 ---
 
 ## 10. Known Issues / TODO
 
-No known functional issues. Optional enhancements parked for later:
-
-- **Vendor BRAM mapping.** Add a vendor-specific synth path that infers
-  `RAMB36E1` (Xilinx) or `SB_RAM40_4K` (iCE40) so implementation-time area
-  and timing reports reflect realistic device usage. The mapping must keep
-  read-first behavior on same-address collisions (see
-  [§6.3](#63-same-word-read-while-write)).
-- **Place-and-route timing in the flow.** Add a `make pnr-ice40`
-      target that runs `nextpnr-ice40` + `icetime` after `yosys-synth`,
-      and a `make pnr-xilinx` target that drives Vivado for an `xc7` STA
-      report.
+No known functional issues.
 
 Closed items and the changes that resolved them are recorded in
 [§11 Revision History](#11-revision-history).
@@ -461,6 +507,7 @@ after `git commit`.
 
 | Date       | Commit    | Summary | Resolved Issues |
 |------------|-----------|---------|-----------------|
+| 2026-10-31 | _pending_ | **Vendor block RAM and place and route (HW-010).** New `syn/axim_bram.xdc` and `syn/axim_bram.sdc` (one clock) wire the unit into the shared `make xilinx_impl` / `altera_impl` targets, with place and route on the `xc7a35tcsg324-1` for its 148 ports; both tools meet timing (§9.3). Vivado maps each inferred lane to a `READ_FIRST` RAMB36E1. Quartus mapped it to a dual-clock RAM with undefined same-address read-during-write, so a new `IMPLEMENTATION` parameter, `"ALTERA"` by default under `ALTERA_DUAL_PORT_RAM`, selects the `simple_dual_port_memory` `altsyncram` lane with `OLD_DATA`. That lane had never been through Quartus: two fixes in `simple_dual_port_memory` (genvar declared outside the `for`, `rdcontrol_reg_b = "CLOCK0"`). The bench passes 30 of 30 under Verilator and, with the `altsyncram` model, under xsim. | • HW-010: no vendor block-RAM mapping or place-and-route timing <br>• Quartus lanes did not keep read-first on a same-address collision |
 | 2026-10-09 | `5eaa0e51` | **Same-word read-while-write.** Specified the read-first behavior (README §6.3) and added tests T10–T14 covering a same-clock collision, AR one clock after and before the AW/W handshake, a partial-strobe collision, and a concurrent read of another word. Fixed the per-lane memories being instantiated with the default 10-bit address width, which truncated the 12-bit word index so words 1024 apart aliased; added `.A(AW)` and test T9. 30 checks. | • VER-007: read-while-write behavior unspecified and untested <br>• Words 1024 apart shared storage (window effectively 1,024 words) |
 | _pending_  | _TBD_     | **Full axim_gpio/axim_spi parity rewrite.** Rewrote `hdl/axim_bram.sv` as an AXI4-Lite slave (dropped AXI4 burst signals — `awlen`/`awsize`/`awburst`/`wlast`/`rlast`) with coding-standard conformance per [`CODING_STANDARDS.md`](../../../doc/CODING_STANDARDS.md): `i_`/`o_` port prefixes, `r_`/`c_`/`w_` internal-signal prefixes, named `WRITE_PATH`/`READ_PATH`/`BRAM_WRITE_DECODE`/`GEN_BYTE_LANE` blocks, async-reset sensitivity, `always_ff`/`always_comb`. Byte-strobe support gained by replacing the single `simple_dual_port_memory` instance with `D/8` per-byte-lane instances. Full `A`-bit address decode with `AXI_RESP_SLVERR` on out-of-range reads/writes. Rewrote `hvl/axim_bram_tb.sv` as a directed self-checking AXI4-Lite TB (16 checks / 8 tests). Added `rdl/axim_bram.rdl` (SystemRDL `mem`), `syn/synth.ys` + `make yosys-synth` flow, `ipxact/component.xml` sketch with `usage="memory"`. Updated `Makefile` with `rdl-header`/`rdl-html`/`rdl-ipxact`/`yosys-synth` targets. Rewrote README to follow the axim_gpio template. | • Unit was AXI4-burst nominally but README claimed AXI4-Lite — interface contract was inconsistent <br>• Reset state machine used an 8-cycle hold counter that didn't actually gate handshake outputs per UG1037 <br>• Single-BRAM-instance design ignored partial byte strobes (any non-zero `wstrb` wrote the entire word) <br>• No SLVERR on out-of-range offsets — accesses past the window aliased silently <br>• Internal signal naming used `_r`/`_c` suffixes instead of `r_`/`c_` prefixes <br>• Port names lacked direction prefixes; clocks/resets named `s_axim_clk`/`s_axim_rst_n` instead of `i_clk`/`i_rst_n` <br>• No `rdl/`, `syn/`, `ipxact/` infrastructure; Makefile lacked PeakRDL / Yosys targets <br>• Testbench used AXI4-burst tasks (`awlen`, `wlast`) that no longer match the AXI4-Lite slave interface |
 | 2025-07-15 | _initial_ | Initial `axim_bram.sv` AXI4-burst-to-BRAM bridge with a directed `axim_bram_tb.sv` testbench. | _n/a_ |

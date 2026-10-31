@@ -136,6 +136,7 @@ module simple_dual_port_memory
             wire [3:0]  write_bank_select = 4'b0001 << i_wadr[9:8];
             reg  [1:0]  read_bank;
             reg  [7:0]  read_addr;
+            genvar      bank;                       // Quartus 18 rejects a genvar declared in the for
 
             always @(posedge i_clk) begin
                 if (i_rena) begin
@@ -148,7 +149,7 @@ module simple_dual_port_memory
                 o_rdat = bank_rdat[read_bank];
             end
 
-            for (genvar bank = 0; bank < 4; bank = bank + 1) begin : gen_bank
+            for (bank = 0; bank < 4; bank = bank + 1) begin : gen_bank
                 sky130_sram_1kbyte_1rw1r_32x256_8 ram 
                 (   //--------------------------------------//---------------------------
                     // Port 0: Write                        // Size & Descriptions
@@ -258,6 +259,7 @@ module simple_dual_port_memory
                     .widthad_b      ( A              ), // Read address width in bits
                     .numwords_b     ( N              ), // Number of read words
                     .address_reg_b  ( "CLOCK0"       ), // Read address registered on the single clock
+                    .rdcontrol_reg_b( "CLOCK0"       ), // rden_b too (the CLOCK1 default needs clock1)
                     .outdata_reg_b  ( "UNREGISTERED" ), // Address register gives the 1-cycle read latency
                     .read_during_write_mode_mixed_ports  
                                     ( "OLD_DATA"     )) // Same-address read returns the old data

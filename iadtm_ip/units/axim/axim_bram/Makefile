@@ -25,6 +25,12 @@ SYN_SRC_SV_DEPS := $(abspath $(IADTM_IP_DIRECTORY)/units/memory/simple_dual_port
 # Memory window unit: peakrdl-regblock has nothing to generate, so drop it
 # from rdl-all (and don't invoke rdl-regblock directly).
 RDL_REGBLOCK_ENABLE := 0
+# Constraints for the vendor place-and-route targets (make xilinx_impl / altera_impl)
+XILINX_IMPL_XDC := $(THIS_MAKEFILE_DIRECTORY)syn/axim_bram.xdc
+ALTERA_IMPL_SDC := $(THIS_MAKEFILE_DIRECTORY)syn/axim_bram.sdc
+# The top has 148 ports and the default xc7a35tcpg236 package 106 user I/O, so
+# place and route uses the same die in the 324-ball package (210 user I/O).
+XILINX_IMPL_PART := xc7a35tcsg324-1
 # Keep the SDPRAM as a $mem_v2 cell during legacy synthesis instead of letting
 # `synth -flatten` explode every bit into a discrete FF. Without this, the
 # §9.3 table reports ~131k flip-flops that are really the storage array.
