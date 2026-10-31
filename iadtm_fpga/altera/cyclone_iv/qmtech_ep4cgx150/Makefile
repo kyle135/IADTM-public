@@ -134,23 +134,25 @@ quartus_sim: bit
 # ----------------------------------------------------------------------
 # SDRAM refresh-interval check (Verilator): each controller at the clock the
 # board runs it at, under back-to-back random traffic, and the two burst-capable
-# engines again with 8-word bursts. Fields: ENGINE CLK_HZ REF_ROWS BURST_LEN module
-# (see hvl/sdram_refresh_tb.sv).
+# engines again with 8-word bursts. Fields: ENGINE CLK_HZ REF_ROWS BURST_LEN source
+# (see hvl/sdram_refresh_tb.sv). The burst-capable engines are the shared
+# iadtm_ip/units/peripheral/sdram ones; the HY57V641620 engine is the board's copy.
 # ----------------------------------------------------------------------
-REFRESH_CONFIGS := 0:20000000:8192:1:sdram_256m16_controller \
-                   1:50000000:8192:1:sdram_512m16_controller \
-                   2:20000000:4096:1:sdram_hy57v641620_controller \
-                   0:20000000:8192:8:sdram_256m16_controller \
-                   1:50000000:8192:8:sdram_512m16_controller
+SDRAM_IP_HDL    := ../../../../iadtm_ip/units/peripheral/sdram/hdl
+REFRESH_CONFIGS := 0:20000000:8192:1:$(SDRAM_IP_HDL)/sdram_256m16_controller.sv \
+                   1:50000000:8192:1:$(SDRAM_IP_HDL)/sdram_512m16_controller.sv \
+                   2:20000000:4096:1:hdl/sdram_hy57v641620_controller.sv \
+                   0:20000000:8192:8:$(SDRAM_IP_HDL)/sdram_256m16_controller.sv \
+                   1:50000000:8192:8:$(SDRAM_IP_HDL)/sdram_512m16_controller.sv
 
 sdram_refresh_check:
 	@rm -f sdram_refresh.log
 	@set -e; for cfg in $(REFRESH_CONFIGS); do \
 		e=$${cfg%%:*}; rest=$${cfg#*:}; hz=$${rest%%:*}; rest=$${rest#*:}; rows=$${rest%%:*}; rest=$${rest#*:}; \
-		bl=$${rest%%:*}; mod=$${rest#*:}; \
+		bl=$${rest%%:*}; src=$${rest#*:}; \
 		$(VERILATOR) --binary --timing -Wno-fatal -Wno-lint -Wno-style -sv \
 		    --top-module sdram_refresh_tb -GENGINE=$$e -GCLK_HZ=$$hz -GREF_ROWS=$$rows -GBURST_LEN=$$bl \
-		    --Mdir obj_refresh_$${e}_bl$$bl -o sim hdl/$$mod.sv hvl/sdram_refresh_tb.sv > obj_refresh_$${e}_bl$$bl.log 2>&1 \
+		    --Mdir obj_refresh_$${e}_bl$$bl -o sim $$src hvl/sdram_refresh_tb.sv > obj_refresh_$${e}_bl$$bl.log 2>&1 \
 		    || { cat obj_refresh_$${e}_bl$$bl.log; exit 1; }; \
 		./obj_refresh_$${e}_bl$$bl/sim | tee -a sdram_refresh.log | grep '^\[sdram_refresh_tb\]'; \
 	done
@@ -159,7 +161,7 @@ sdram_refresh_check:
 # Board verification suite (Verilator): hvl/fpga_top_tb.sv runs the SDRAM controller
 # and apb_sdram checkers against hvl/sdram_model.sv (see the harness header).
 # ----------------------------------------------------------------------
-HVL_CHECK_SRCS := hdl/sdram_256m16_controller.sv hdl/sdram_512m16_controller.sv \
+HVL_CHECK_SRCS := $(SDRAM_IP_HDL)/sdram_256m16_controller.sv $(SDRAM_IP_HDL)/sdram_512m16_controller.sv \
                   hdl/sdram_hy57v641620_controller.sv \
                   ../../../../iadtm_ip/units/apb/apb_sdram/hdl/apb_sdram.sv \
                   hvl/sdram_model.sv hvl/sdram_512m16_controller_tb.sv hvl/apb_sdram_cdc_tb.sv \

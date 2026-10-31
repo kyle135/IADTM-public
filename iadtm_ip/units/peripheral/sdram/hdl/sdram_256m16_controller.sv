@@ -8,27 +8,28 @@
 //  Source:      AliExpress Cyclone IV GX core board, sch Rev 1.0 / 2010-06
 //
 //  Description:
-//      Single-clock SDR SDRAM controller for the core board's 256 Mbit SDR part
-//      on FPGA bank 6. Logically identical to sdram_hy57v641620_controller; only
-//      the device geometry and refresh interval differ (this is the 256 Mbit
-//      re-parameterization of the same controller engine).
+//      Single-clock SDR SDRAM controller for a 256 Mbit x16 SDR part, written for the
+//      core board's SDRAM #1 on FPGA bank 6. It is the 256 Mbit re-parameterization of
+//      the GX150 board's copy of sdram_hy57v641620_controller
+//      (iadtm_fpga/altera/cyclone_iv/qmtech_ep4cgx150/hdl/), with bursts added; the
+//      sdram_hy57v641620_controller in this unit is a different, minimal engine.
 //
 //      Device organisation (256 Mbit, 16M x 16):
 //        Banks .......... 4   (BS[1:0])          Rows ... 8192 (A[12:0])
 //        Columns ........ 512 (A[8:0])           DQ ..... 16 bit
 //        Refresh ........ 8192 cycles / 64 ms -> tREFI ~= 7.8 us
 //
-//      Operation, interface, and clocking are IDENTICAL to
-//      sdram_hy57v641620_controller -- see that file's header for the full
-//      protocol description. Summary:
-//        - JEDEC init -> periodic AUTO REFRESH -> single-halfword READ/WRITE with
+//      Operation:
+//        - JEDEC init (stable-clock wait, PRECHARGE ALL, 8x AUTO REFRESH, LOAD MODE)
+//          -> periodic AUTO REFRESH -> single-halfword READ/WRITE with
 //          AUTO-PRECHARGE (A10=1), burst length 1, byte masking from i_cmd_wstrb.
 //        - Command accepted on (o_cmd_ready & i_cmd_valid) into a 1-deep holding
 //          register; o_rsp_valid pulses once on completion (read OR write).
 //        - i_cmd_addr is a 16-bit-word (halfword) address {bank,row,col} =
 //          addr[23:22], addr[21:9], addr[8:0]. (Full 24-bit = 16M halfwords.)
 //        - o_sd_clk is the inverted controller clock (180 deg); fine at the
-//          board's 20 MHz, see header note in the HY57V file for faster clocks.
+//          board's 20 MHz. For a faster clock, forward a PLL phase-shifted clock
+//          or a DDIO primitive instead and constrain it in the .sdc.
 //
 //      Bursts (BURST_LEN = 2, 4 or 8): the mode register programs that burst length
 //      (sequential, A[2:0] = log2(BURST_LEN)), and every access is one burst of BURST_LEN
@@ -43,9 +44,9 @@
 //      o_rd_valid then pulses with the one read beat, before o_rsp_valid. A burst fits in
 //      one tREFI, so refresh still runs only between commands.
 //
-//      NOTE on maintenance: this shares an identical FSM with the HY57V controller.
-//      If you would rather not maintain two copies, both can be reduced to thin
-//      wrappers over one generic sdram_sdr_controller engine -- say the word.
+//      NOTE on maintenance: sdram_512m16_controller is this FSM with COL_BITS = 10 and a
+//      25-bit command address; change both together (or reduce both to thin wrappers
+//      over one generic SDR engine).
 //
 //  Date:        2026-06-04
 //---------------------------------------------------------------------------------------

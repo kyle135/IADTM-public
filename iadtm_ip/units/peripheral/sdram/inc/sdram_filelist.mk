@@ -15,4 +15,6 @@ ALL_VERILOG_INCLUDE += \
 #----------------------------------------------------------------------------------------
 # Specify Verilog HDL Files
 ALL_VERILOG_HDL_FILES += \
-	$(SDRAM_HDL_DIRECTORY)/sdram_hy57v641620_controller.sv
+	$(SDRAM_HDL_DIRECTORY)/sdram_hy57v641620_controller.sv \
+	$(SDRAM_HDL_DIRECTORY)/sdram_256m16_controller.sv \
+	$(SDRAM_HDL_DIRECTORY)/sdram_512m16_controller.sv

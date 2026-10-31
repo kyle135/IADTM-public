@@ -31,8 +31,8 @@ VERILOG_HVL_FILES := $(call uniq, $(ALL_VERILOG_HVL_FILES))
 #------------------------------------------------------------------------------
 # Recipes
 #
-# APB register front-end wrapping the peripheral/sdram HY57V641620 controller.
-# Includes a unit-level APB smoke testbench.
+# APB register front-end wrapping a peripheral/sdram controller engine (HY57V641620,
+# 256m16 or 512m16). Includes a unit-level APB testbench.
 #------------------------------------------------------------------------------
 clean:
 	-rm -rf obj_dir_*

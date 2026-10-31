@@ -7,10 +7,12 @@
 
 ## Overview
 
-APB-connected SDRAM controller: an APB register front-end wrapping the
-`peripheral/sdram` HY57V641620 SDR SDRAM controller core. The RTL is complete with a
-full register map and now has a synthesis-ready Makefile (`LIBRELANE_TOP := apb_sdram`,
-pulling in the `peripheral/sdram` filelist) plus a unit-level APB smoke testbench.
+APB-connected SDRAM controller: an APB register front-end wrapping one of the
+[`peripheral/sdram`](../../peripheral/sdram/README.md) SDR SDRAM controller engines,
+chosen by parameter: `sdram_hy57v641620_controller` (default), `sdram_256m16_controller`
+(`SD_256M16`) or `sdram_512m16_controller` (`SD_512M16`). The RTL is complete with a
+full register map and has a synthesis-ready Makefile (`LIBRELANE_TOP := apb_sdram`,
+pulling in the `peripheral/sdram` filelist) plus a unit-level APB testbench.
 
 With `SD_256M16` or `SD_512M16` (the Cyclone IV GX150 board's engines), `BURST_LEN` = 2, 4
 or 8 moves up to that many words per command in one SDRAM burst; `BURST_LEN = 1`, the
@@ -80,8 +82,12 @@ command before it ran.
 - CDC regression: a second DUT instance with `SD_ASYNC=1` runs its SDRAM controller on a
   separate, non-integer-ratio clock domain and repeats the WRITE/READ round trip,
   exercising the toggle-handshake crossing in both directions.
-- Fast local sim: `cd iadtm_ip/units/apb/apb_sdram && make verilator_all` (18 checks).
-- Bursts are verified with the board engines in the Cyclone IV GX150 board benches
+- Engine regression: one more single-clock DUT per burst-capable engine (`SD_256M16`,
+  `SD_512M16`), on the same APB bus at slave indices `I`+1 and `I`+2, repeats the
+  WRITE/READ round trip. The DQ model also records the address on the bus, which checks
+  that `ADDR` bit 24 reaches the 512m16 engine and not the 256m16 one.
+- Fast local sim: `cd iadtm_ip/units/apb/apb_sdram && make verilator_all` (24 checks).
+- Bursts are verified with the `peripheral/sdram` engines in the Cyclone IV GX150 board benches
   (`hvl/apb_sdram_cdc_tb.sv`, `make hvl_check` in
   [`qmtech_ep4cgx150`](../../../../iadtm_fpga/altera/cyclone_iv/qmtech_ep4cgx150/README.md)),
   against a behavioral SDRAM with protocol and timing checks: the asynchronous 20/50 MHz
@@ -94,10 +100,12 @@ command before it ran.
 	`cd iadtm_ip && make apb-lint`
 - Wrapper-focused command used by the gate:
 	`verilator --lint-only -Wall -Wno-DECLFILENAME --top-module apb_sdram ...`
+- The gate also lints `SD_256M16` (`BURST_LEN` 4) and `SD_512M16` (`BURST_LEN` 8,
+  `SD_ASYNC=1`) with `-Wno-SYNCASYNCNET`: those engines reset synchronously from the
+  wrapper's reset, which the APB register file and the `SD_ASYNC` reset synchronizer
+  flop asynchronously.
 
 ## Known Issues / TODO
 
-- The `SD_256M16`/`SD_512M16` engine options instantiate `sdram_256m16_controller` /
-  `sdram_512m16_controller`, which do not yet exist under `peripheral/sdram/hdl/`; only
-  the default HY57V641620 engine is currently buildable here (the GX150 board compiles its
-  own copies). Bursts need those engines.
+- None open. The `SD_256M16`/`SD_512M16` engines moved from the GX150 board into
+  `peripheral/sdram/hdl/` (`FEAT-034`), so all three configurations build in this unit.

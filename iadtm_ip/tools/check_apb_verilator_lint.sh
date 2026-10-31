@@ -41,6 +41,31 @@ verilator --lint-only -Wall -Wno-DECLFILENAME \
     iadtm_ip/units/peripheral/sdram/hdl/sdram_hy57v641620_controller.sv \
     iadtm_ip/units/apb/apb_sdram/hdl/apb_sdram.sv
 
+for engine in sdram_256m16_controller sdram_512m16_controller; do
+    for burst_len in 1 8; do
+        echo "[apb-lint] Linting peripheral ${engine} (BURST_LEN=${burst_len})"
+        verilator --lint-only -Wall -Wno-DECLFILENAME \
+            --top-module "${engine}" -GBURST_LEN="${burst_len}" \
+            -Iiadtm_ip/units/peripheral/sdram/inc \
+            "iadtm_ip/units/peripheral/sdram/hdl/${engine}.sv"
+    done
+done
+
+# The 256m16/512m16 engines reset synchronously from the wrapper's reset, which the APB
+# register file (and the SD_ASYNC reset synchronizer) flop asynchronously: SYNCASYNCNET.
+for config in "-GSD_256M16=1'b1 -GBURST_LEN=4" "-GSD_512M16=1'b1 -GBURST_LEN=8 -GSD_ASYNC=1'b1"; do
+    echo "[apb-lint] Linting apb_sdram (${config})"
+    # shellcheck disable=SC2086
+    verilator --lint-only -Wall -Wno-DECLFILENAME -Wno-SYNCASYNCNET \
+        --top-module apb_sdram ${config} \
+        -Iiadtm_ip/units/apb/apb_sdram/inc \
+        -Iiadtm_ip/units/peripheral/sdram/inc \
+        iadtm_ip/units/apb/hdl/apb_hdl_pkg.sv \
+        iadtm_ip/units/peripheral/sdram/hdl/sdram_256m16_controller.sv \
+        iadtm_ip/units/peripheral/sdram/hdl/sdram_512m16_controller.sv \
+        iadtm_ip/units/apb/apb_sdram/hdl/apb_sdram.sv
+done
+
 echo "[apb-lint] Linting apb_sdcard"
 verilator --lint-only -Wall -Wno-DECLFILENAME \
     --top-module apb_sdcard \

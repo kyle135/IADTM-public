@@ -1,6 +1,8 @@
 //---------------------------------------------------------------------------------------
 //  apb_sdram_tb.sv - APB register smoke test for apb_sdram.
-//  Exercises reset defaults, APB register read/write plumbing, and APB error behavior.
+//  Exercises reset defaults, APB register read/write plumbing, and APB error behavior,
+//  then a WRITE/READ round trip through each engine: HY57V641620 (single-clock and
+//  SD_ASYNC=1), SD_256M16 and SD_512M16.
 //---------------------------------------------------------------------------------------
 `default_nettype none
 `timescale 1ns/1ps
@@ -86,10 +88,66 @@ module apb_sdram_tb;
     end
     assign sd_dq = (tb_rd_hold != 0) ? tb_mem : 16'bz;
 
+    //-------------------------------------------------------------------------------
+    // Engine regression: one DUT per burst-capable engine (SD_256M16, SD_512M16), on the
+    // same APB bus as dut at slave index I+1+g, each with the minimal DQ bus model above.
+    // The model also records {bank, row} at ACTIVE and the column at WRITE, so the check
+    // covers the 24-bit (256m16) and 25-bit (512m16) command address.
+    //-------------------------------------------------------------------------------
+    localparam int NE = 2;                                  // g = 0: SD_256M16, 1: SD_512M16
+    logic [D-1:0] prdata_e  [NE];
+    logic         pready_e  [NE];
+    logic         pslverr_e [NE];
+    logic [24:0]  wr_addr_e [NE];                           // halfword address of the last WRITE
+    for (genvar g = 0; g < NE; g++) begin : g_eng
+        localparam int COL_BITS = (g == 1) ? 10 : 9;
+        wire         e_clk, e_cke, e_cs_n, e_ras_n, e_cas_n, e_we_n, e_ldqm, e_udqm;
+        wire  [1:0]  e_bs;
+        wire  [12:0] e_a;
+        tri   [15:0] e_dq;
+        logic [15:0] e_mem;
+        logic [3:0]  e_rd_hold;
+        logic [14:0] e_act;                                 // {bank, row} of the last ACTIVE
+        logic [24:0] e_wr_addr;
+
+        apb_sdram #(.D(D), .A(A), .O(O), .I(I + 1 + g), .SD_ASYNC(1'b0),
+                    .SD_256M16(g == 0), .SD_512M16(g == 1)) u_dut (
+            .i_pclk(pclk), .i_presetn(presetn),
+            .i_paddr(paddr), .i_pprot(pprot), .i_pselx(pselx),
+            .i_penable(penable), .i_pwrite(pwrite), .i_pwdata(pwdata), .i_pstrb(pstrb),
+            .o_pready(pready_e[g]), .o_prdata(prdata_e[g]), .o_pslverr(pslverr_e[g]),
+            .i_sdclk(sdclk), .o_sd_clk(e_clk), .o_sd_cke(e_cke), .o_sd_cs_n(e_cs_n),
+            .o_sd_ras_n(e_ras_n), .o_sd_cas_n(e_cas_n), .o_sd_we_n(e_we_n),
+            .o_sd_ldqm(e_ldqm), .o_sd_udqm(e_udqm), .o_sd_bs(e_bs), .o_sd_a(e_a),
+            .io_sd_dq(e_dq)
+        );
+
+        always @(negedge pclk) begin
+            if (!e_cs_n && !e_ras_n && e_cas_n && e_we_n) begin
+                e_act <= {e_bs, e_a};
+            end
+            if (e_ras_n && !e_cs_n && !e_cas_n && !e_we_n) begin
+                e_mem     <= e_dq;
+                e_wr_addr <= 25'({e_act, e_a[COL_BITS-1:0]});
+            end
+            else if (e_ras_n && !e_cs_n && !e_cas_n && e_we_n) begin
+                e_rd_hold <= 4'd6;
+            end
+            else if (e_rd_hold != 0) begin
+                e_rd_hold <= e_rd_hold - 4'd1;
+            end
+        end
+        assign e_dq         = (e_rd_hold != 0) ? e_mem : 16'bz;
+        assign wr_addr_e[g] = e_wr_addr;
+    end : g_eng
+
+    // APB slave the tasks below address: I (dut) or I+1+g (g_eng[g].u_dut)
+    int unsigned sel = I;
+
     task automatic apb_write(input logic [A-1:0] a, input logic [D-1:0] d, input logic [(D/8)-1:0] st = '1);
         begin
             @(posedge pclk);
-            paddr <= a; pwdata <= d; pstrb <= st; pwrite <= 1'b1; pselx <= (O'(1) << I); penable <= 1'b0;
+            paddr <= a; pwdata <= d; pstrb <= st; pwrite <= 1'b1; pselx <= (O'(1) << sel); penable <= 1'b0;
             @(posedge pclk);
             penable <= 1'b1;
             @(posedge pclk);
@@ -100,11 +158,11 @@ module apb_sdram_tb;
     task automatic apb_read(input logic [A-1:0] a, output logic [D-1:0] d);
         begin
             @(posedge pclk);
-            paddr <= a; pwrite <= 1'b0; pselx <= (O'(1) << I); penable <= 1'b0;
+            paddr <= a; pwrite <= 1'b0; pselx <= (O'(1) << sel); penable <= 1'b0;
             @(posedge pclk);
             penable <= 1'b1;
             @(posedge pclk);
-            d = prdata;
+            d = (sel == I) ? prdata : prdata_e[sel - I - 1];
             penable <= 1'b0; pselx <= '0;
         end
     endtask
@@ -157,6 +215,12 @@ module apb_sdram_tb;
 
     logic [D-1:0] rd;
     logic         cdc_test_done = 1'b0;
+
+    // Per engine (g_eng[g]): name, write data, and the halfword address the engine should
+    // put on the bus for ADDR = 0x01C3_5A55 (24 bits for 256m16, 25 for 512m16)
+    string        eng_name  [NE] = '{"SD_256M16", "SD_512M16"};
+    logic [15:0]  eng_wdata [NE] = '{16'h2561, 16'h5121};
+    logic [31:0]  eng_addr  [NE] = '{32'h00C3_5A55, 32'h01C3_5A55};
     initial begin
         presetn = 1'b0;
         paddr = '0;
@@ -224,6 +288,27 @@ module apb_sdram_tb;
 
         check_bit("PROTO_rsp_valid", idle_status[2], 1'b1);
         apb_read(ADDR_RDATA, rd);  check_eq ("PROTO_rdata_readback", rd[15:0], 32'h0000_BEEF);
+
+        // ------------------------------------------------------------------
+        // Engine regression: WRITE then READ through g_eng[0] (SD_256M16) and
+        // g_eng[1] (SD_512M16). ADDR bit 24 reaches only the 512m16 engine.
+        // ------------------------------------------------------------------
+        foreach (eng_name[g]) begin
+            sel = I + 1 + g;
+            $display("--- Engine (%s): WRITE then READ ---", eng_name[g]);
+            apb_write(ADDR_ADDR,  32'h01C3_5A55);
+            apb_write(ADDR_WDATA, 32'(eng_wdata[g]));
+            apb_write(ADDR_WSTRB, 32'h0000_0003);
+            apb_write(ADDR_CTRL,  32'h0000_0003);      // write=1, start=1 (deferred past init)
+            wait_cmd_idle;
+            check_eq({eng_name[g], "_write_addr"}, 32'(wr_addr_e[g]), eng_addr[g]);
+
+            apb_write(ADDR_CTRL,  32'h0000_0001);      // write=0 (read), start=1
+            wait_cmd_idle;
+            check_bit({eng_name[g], "_rsp_valid"}, idle_status[2], 1'b1);
+            apb_read(ADDR_RDATA, rd);  check_eq({eng_name[g], "_rdata_readback"}, rd[15:0], 32'(eng_wdata[g]));
+        end
+        sel = I;
 
         wait (cdc_test_done === 1'b1);
 

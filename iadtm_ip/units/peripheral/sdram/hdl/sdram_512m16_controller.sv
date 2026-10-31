@@ -26,8 +26,8 @@
 //      The ONLY differences from sdram_256m16_controller are COL_BITS (9 -> 10) and the
 //      command-address width (24 -> 25 bits = 32M halfwords = 64 MB). The JEDEC init,
 //      AUTO-REFRESH, and single-halfword READ/WRITE-with-AUTO-PRECHARGE (A10=1, burst 1,
-//      byte mask from i_cmd_wstrb) protocol is IDENTICAL -- see sdram_256m16_controller /
-//      sdram_hy57v641620_controller for the full protocol description.
+//      byte mask from i_cmd_wstrb) protocol is IDENTICAL -- see sdram_256m16_controller
+//      for the full protocol description.
 //
 //      i_cmd_addr is a 16-bit-word (halfword) address {bank,row,col} =
 //        addr[24:23], addr[22:10], addr[9:0].  (Full 25-bit = 32M halfwords = 64 MB.)
@@ -45,8 +45,10 @@
 //      o_rd_valid then pulses with the one read beat, before o_rsp_valid. A burst fits in
 //      one tREFI, so refresh still runs only between commands.
 //
-//  Verification status: lint-clean; the dual-die A9-select mapping is per the reference and
-//      the module pinout, not yet validated on hardware.
+//  Verification status: lint-clean, and checked in simulation against the GX150 board's
+//      behavioral SDRAM (make hvl_check in iadtm_fpga/altera/cyclone_iv/qmtech_ep4cgx150);
+//      the dual-die A9-select mapping is per the reference and the module pinout, not yet
+//      validated on hardware.
 //
 //  Date:        2026-07-23
 //---------------------------------------------------------------------------------------
