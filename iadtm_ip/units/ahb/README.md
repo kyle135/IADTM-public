@@ -19,12 +19,13 @@ decoder). Each sub-unit has its own README.
 
 ```
 ahb/
-├── Makefile                     — Shared-source inspection entry point
+├── Makefile                     — Shared-source checks and the Verilator lint target
 ├── inc/ahb_filelist.mk          — Shared HDL/HVL source manifest
 ├── hdl/
 │   └── ahb_hdl_pkg.sv           — Shared AHB-Lite type definitions and constants
 ├── hvl/
 │   ├── ahb_hvl_pkg.sv           — Shared AHB UVM/HVL package
+│   ├── ahb_lint_top.sv          — Lint/elaboration top (not in the filelist)
 │   └── interface/src/
 │       └── ahb_interface.sv     — AHB-Lite SystemVerilog clocking-block interface
 ├── ahb_arbiter/                 — AHB multi-master arbiter (has README)
@@ -49,6 +50,22 @@ Verify the shared source manifest without invoking a simulator:
 make -C iadtm_ip/units/ahb check-sources
 ```
 
+Lint and elaborate the packages and interface on their own, against UVM:
+
+```bash
+make -C iadtm_ip/units/ahb verilator_lint
+```
+
+This runs Verilator (`VERILATOR_HOME`, 5.052 by default) with `--lint-only --Wall` over
+`uvm_pkg.sv` from `UVM_SRC`, the shared sources, and `hvl/ahb_lint_top.sv`, and writes
+`ahb_lint_top_verilator_lint.log`. Any warning fails the target; only `TIMESCALEMOD` is
+off, because no package in the repository carries a `` `timescale``. The top imports both
+packages, assigns the `ahb_hdl_pkg` encodings to the interface signals, which catches a width
+mismatch between the two, instantiates `ahb_interface` at its default widths and with
+`D = 64`, takes `master` and `slave` modport handles, and passes `virtual ahb_interface`
+through `uvm_config_db`. It takes about 3 s. Verilator 5.052 rejects a modport virtual
+interface as a `uvm_config_db` type parameter, so only the full interface goes through it.
+
 ---
 
 ## Sub-Units
@@ -64,5 +81,6 @@ make -C iadtm_ip/units/ahb check-sources
 
 ## Known Issues / TODO
 
-- Add a standalone package/interface lint target when a simulator with UVM support is
-  available in CI. Functional regressions remain owned by the child units.
+No unit-specific open item is recorded. Functional regressions remain owned by the child
+units. CI does not run `verilator_lint`: the sanity workflow installs Ubuntu's Verilator
+package, and `UVM_SRC` in `tools.mk` defaults to an absolute NAS path.
