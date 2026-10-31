@@ -37,7 +37,7 @@ J4/J5 through the passive power carrier documented below.
 | **Registers** | 151,755 (19% utilized: 29,391 registers) |
 | **18 x 18 multipliers** | 360, equivalent to 720 9-bit elements (11% utilized: 76 9-bit elements) |
 | **PLLs** | 8 (13% utilized: 1 used) |
-| **M9K memory blocks** | 720; 6,635,520 bits total (0 inferred in the current fit) |
+| **M9K memory blocks** | 720; 6,635,520 bits total (16 used, 131,072 bits, by the 16 KB boot ROM) |
 | **Package** | FBGA 672 |
 
 The figures above are from the 2026-08-05 full fit after the second SDRAM controller and
@@ -105,8 +105,9 @@ is experimental and is not the carrier described by this FPGA image.
 ## CPU / Coprocessor Architecture
 
 > **Note:** `fpga_top` instantiates the **quad-core** `mips32_1x4` (NUM_CORES=4) — four of
-> the `mips32_1` cores described below, each with a 4 KB I-cache, behind shared AHB
-> arbiters (priority CPU0 > CPU1 > CPU2 > CPU3). The per-core microarchitecture follows.
+> the `mips32_1` cores described below, behind shared AHB arbiters (priority CPU0 > CPU1 >
+> CPU2 > CPU3). Each core's `icache_4kb` is a passthrough with no storage, so there is no
+> instruction cache yet (`FEAT-015`). The per-core microarchitecture follows.
 
 **Core:** mips32_1 (MIPS32 Release 1 compatible)
 - **Pipeline:** 5-stage (IF/ID/EX/MEM/WB)
@@ -524,6 +525,11 @@ Resolve board power, `nCONFIG`/`nSTATUS`/`CONF_DONE`, `nCE`, and MSEL state befo
 
 - The latest physical-board programming attempt leaves `CONF_DONE` low even
   though JTAG detects the device and starts the SOF transfer.
+- The stage-0 image in the boot ROM cannot run: the linker places
+  `.note.gnu.build-id` at the reset vector (words 0-8; `_start` is at 0x30), the
+  image is linked at 0x0 and `_start` loads `$sp` and `$t9` relative to an unset
+  `$gp`, and its `.rodata` and `.got` are read by loads, which the data port never
+  routes to the boot ROM. Tracked as `BUG-025`.
 - The microSD controller is implemented but has not been validated with a
   physical card.
 - The 64 MB expansion SDRAM is currently accessed through APB slot 6; mapping
@@ -548,10 +554,12 @@ Resolved and benign-by-design items, with rationale, remain in the
    - Optional: also map SDRAM #2 into the CPU memory arbiter as contiguous main RAM
    - Validate `apb_sdcard` against a physical microSD (CRC/timing, R2/R3 cases, multi-block)
    - Optional: SDRAM streaming / DMA engine — Gate 5 in the **SDRAM Burst Support** section above
+   - Per-core instruction caches in M9K (`icache_4kb` is a passthrough today; `FEAT-015`)
+   - Move the microSD block buffer (`sd_sdio_core`, read asynchronously, so built from
+     registers) into M9K (`HW-023`)
 
 3. **Timing Optimization (optional):**
    - Restore 25 MHz if the CP0 read path is pipelined in RTL
-  - Infer M9K RAMs for cache and ROM structures currently implemented in logic
 
 4. **Debug Features:**
    - JTAG UART (`altera_avalon_jtag_uart` / virtual-JTAG) — serial console over the USB-Blaster
@@ -892,3 +900,4 @@ committed (the tracked prepare-commit-msg hook auto-applies only the area tag, n
 | 2026-10-24 | (pending) | **SDRAM refresh interval verified (`VER-004`).** The refresh timer in `sdram_256m16_controller`, `sdram_512m16_controller` and the board copy of `sdram_hy57v641620_controller` wrapped after `C_REFI + 1` clocks, so the average interval was 7,850 ns for SDRAM #1 at 20 MHz and 7,820 ns for SDRAM #2 at 50 MHz, over the 7,812.5 ns that 8,192 refreshes per 64 ms allow; it now wraps after `C_REFI` clocks (7,800 ns). Added `hvl/sdram_refresh_tb.sv` and `make sdram_refresh_check`, which fails the old timer and passes the new one under back-to-back traffic. Fixed the Makefile's `tools.mk`, boot-ROM and OpenOCD paths, which were one directory short after the move to `cyclone_iv/`. | Kyle D. Gilsdorf |
 | 2026-10-27 | (pending) | **Quad-I/O SPI NOR path (`FEAT-011`).** `apb_spi_nor` (slot 3) now drives all four SF3 DQ lanes through per-lane tristates in `fpga_top` (weak pull-ups on in the QSF). Out of reset it is single-lane SPI as before. Its QSPI register (`0x1000_00E4`) selects 1-1-4 and 1-4-4 reads, 0-31 dummy clocks and a held-CS burst, in which each start reads one more word: a held 1-4-4 burst reads 4 KB in about 1.6 ms of SCLK time at 5 MHz, against 14.7 ms one word at a time. See the SPI-NOR flash section for the stage-0 sequence. Verified with a pin-level flash model in `spi_master_tb` and `apb_spi_tb`. Quartus cannot build the project in place (`BUG-020`); a scratch copy with the source paths resolved and `math_common_pkg.sv` added meets timing at every corner (worst setup +3.822 ns Slow 1200mV 100C, hold +0.166 ns; 96,488 LEs, 64%). Removed the QSPI item from Future Work. | Kyle D. Gilsdorf |
 | 2026-10-27 | (pending) | **Burst SDRAM, Gates 1-4 Complete (`FEAT-013`).** Both SDR controllers take `BURST_LEN` (SDRAM #1 stays at 1), and `apb_sdram` exposes bursts of up to 8 words on SDRAM #2 (WDATA push / RDATA pop, `CTRL.LEN_LOG2`, burst STATUS fields; see **SDRAM Burst Support**). New `hvl/sdram_model.sv` (behavioral SDRAM with protocol and timing checks) backs the rewritten `sdram_512m16_controller_tb` and `apb_sdram_cdc_tb`; `fpga_top_tb` runs 11 configurations under Verilator (`make hvl_check`, 165 checks), and `make sdram_refresh_check` adds 8-word bursts. A scratch copy of the Quartus project (the in-place build is `BUG-020`) meets timing at every corner (worst setup +4.742 ns, hold +0.166 ns), but in that netlist the AHB-to-APB bridge's PENABLE is stuck at 0 and every APB slave's register file is removed. So the board build does not yet contain the APB peripheral logic, the new burst buffers included. | Kyle D. Gilsdorf |
+| 2026-10-30 | (pending) | **Boot ROM in M9K (`FEAT-014`).** `boot_rom_ahb` registered the word address with an asynchronous reset and read the array combinationally from it, which Quartus 18.0 does not map to block RAM, so the boot ROM was built in logic (365 LUTs and 10 registers, with the 124-word image folded into them). It now reads the array at the address-phase clock edge into a register with no reset, which Quartus infers as an M9K ROM (`altsyncram`). `fpga_top` sizes it to the documented 16 KB (`DEPTH_WORDS = 4096`, 16 M9K blocks; the module default of 16 K words would take 64), and the instruction-port decode now selects all of 0x1FC0_0000-0x1FC0_3FFF (`HADDR[31:14]`), where `HADDR[31:12]` selected only the first 4 KB. Scratch fit, against a scratch baseline that reproduces the in-place `BUG-020` build exactly: 96,578 to 96,078 LEs, 0 to 16 of 720 M9Ks (131,072 bits), 29,396 to 29,386 registers; every corner still meets timing (worst setup +3.961 ns Slow 1200mV 100C, hold +0.167 ns Fast 1200mV -40C) and the fitter and TimeQuest report no new warnings. New `make boot_rom_check` in `mips32_1x4` checks the ROM against a reference model at 4 K and 16 K words, on a tracked 600-word fixture and on the stage-0 image, and catches 11 of 11 mutants; the old RTL passes it except while reset is asserted, where it returned word 0 (no master samples `HRDATA` then). No cache structure was left in logic: `icache_4kb` has been a passthrough since `892b1355`, and `ahb_direct_mapped_cache`, listed in the QSF, is used only by `mips32_1x2`; a block-RAM I-cache moves to `FEAT-015`. Found on the way: `BUG-025` (the stage-0 image cannot run from the ROM) and `HW-023` (the microSD block buffer is built from registers). | Kyle D. Gilsdorf |

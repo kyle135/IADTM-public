@@ -1,16 +1,22 @@
 `timescale 1ns / 1ps
 //============================================================================
 // Module:  boot_rom_ahb
-// Description: Read-only AHB-Lite slave serving the 64 KB MIPS32 Boot ROM.
+// Description: Read-only AHB-Lite slave serving the MIPS32 Boot ROM
+//              (DEPTH_WORDS x 32 bits; 64 KB by default).
 //
 // The ROM is loaded at simulation time (and FPGA BRAM init) from HEX_FILE
 // using $readmemh.  Unspecified words default to 32'h0000_0000 (NOP).
 //
 // AHB protocol:
-//   Address phase (cycle N) : HSEL & HTRANS[1] — word address registered.
-//   Data phase    (cycle N+1): HRDATA valid (combinational from registered addr).
+//   Address phase (cycle N) : HSEL & HTRANS[1] — word read at the clock edge.
+//   Data phase    (cycle N+1): HRDATA valid (registered read data).
 //   HREADY = 1 always (single-cycle response; no wait states).
 //   HWRITE is ignored — writes are silently discarded.
+//
+// The read is synchronous and its register has no reset, so the array maps
+// to block RAM (M9K on Cyclone IV). Quartus 18.0 builds the ROM in logic
+// if the read register is reset or if the array is read combinationally
+// from a registered address. HRDATA is undefined until the first read.
 //
 // MIPS32 reset vector 0xBFC0_0000 (kseg1) → physical 0x1FC0_0000.
 // The upstream AHB decoder must map BOOT_BASE = 32'h1FC0_0000 to this slave.
@@ -30,7 +36,7 @@ module boot_rom_ahb
     // Global Signals                // Descriptions
     //-------------------------------//------------------------------------------------
     input  wire         clk,         // System clock
-    input  wire         rst_n,        // Active-low asynchronous reset
+    input  wire         rst_n,        // Active-low asynchronous reset (unused; see the read register)
     //-------------------------------//------------------------------------------------
     // AHB-Lite Slave Port           // Descriptions
     //-------------------------------//------------------------------------------------
@@ -56,24 +62,20 @@ module boot_rom_ahb
     end
 
     //=========================================================================
-    // AHB Address-Phase Pipeline
+    // AHB Address-Phase Read
     //=========================================================================
-    // Register the word address at the end of the address phase so that
-    // HRDATA is available (combinationally) in the subsequent data phase.
+    // Read the addressed word at the end of the address phase so that HRDATA
+    // holds it through the subsequent data phase. The register keeps its
+    // value between transfers and is not reset (see the header).
     //-------------------------------------------------------------------------
-    reg [AWIDTH-1:0] addr_r;
+    reg [D-1:0] rdata_r;
 
-    always @(posedge clk or negedge rst_n) begin
-        if (!rst_n)
-            addr_r <= '0;
-        else if (HSEL && HTRANS[1])
-            addr_r <= HADDR[AWIDTH+1:2];   // word index = byte_addr >> 2
+    always @(posedge clk) begin
+        if (HSEL && HTRANS[1])
+            rdata_r <= rom[HADDR[AWIDTH+1:2]];   // word index = byte_addr >> 2
     end
 
-    //=========================================================================
-    // Read Data Mux (combinational from registered address)
-    //=========================================================================
-    assign HRDATA = rom[addr_r];
+    assign HRDATA = rdata_r;
 
     //=========================================================================
     // HREADY — always asserted (single-cycle response, no wait states)

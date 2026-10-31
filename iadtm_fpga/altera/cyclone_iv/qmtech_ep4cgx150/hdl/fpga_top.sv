@@ -11,7 +11,7 @@
 //  Description:
 //      Top-level wrapper for the quad-core MIPS32 (4× mips32_1x4) SoC on the EP4CGX150 GX
 //      core board with the custom I/O daughterboard. Multi-core variant with per-core
-//      4KB I-caches and shared AHB arbiters. All cores share dual SDR SDRAM (core board
+//      I-cache stubs and shared AHB arbiters. All cores share dual SDR SDRAM (core board
 //      + J4 daughterboard), 12-bit VGA, a UART (CP2102 USB-TTL module), and SPI-NOR (BIOS)
 //      + microSD (disk) memory tier.
 //
@@ -21,7 +21,7 @@
 //          0x1FC0_0000 .. 0x1FC0_3FFF   boot ROM  (16 KB, M9K)  reset vector; stage-0 loader
 //
 //      Memory / storage tiers:
-//        Block RAM (M9K) - boot ROM @ 0x1FC0_0000 + per-core 4KB I-caches (fastest).
+//        Block RAM (M9K) - boot ROM @ 0x1FC0_0000 (16 KB, 16 M9K blocks; fastest).
 //        SDR SDRAM #1    - 256 Mbit (16M x 16), core board bank 6; CPU main memory (arbiter).
 //        SDR SDRAM #2    - Sipeed Tang PMOD 64 MB dual-particle (2x 256Mbit x16, 143 MHz),
 //                          J4; APB register window at slot 6. TANG SDRAM V1.1 = dual 256Mbit x16 dies,
@@ -63,7 +63,7 @@
 //          (12-bit VGA, UART via CP2102 USB-TTL module, SPI-NOR + microSD).
 //        - Reset synchronizer + LED[0] heartbeat real. All CPUs run from the PLL-derived 20 MHz
 //          clock (50 MHz input × 2 ÷ 5).
-//        - Multi-core (4×) architecture with per-core 4KB I-caches and shared AHB arbiters
+//        - Multi-core (4×) architecture with per-core I-cache stubs and shared AHB arbiters
 //          (priority: CPU0 > CPU1 > CPU2 > CPU3 for deterministic boot).
 //        - SDRAM arbiter updated to handle 4-core contention (still i_ priority over d_).
 //        - >>PORT-MAP RECONCILIATION<<: the apb_peripherals / sdram / new-IP instances
@@ -286,7 +286,7 @@ module fpga_top
     assign w_rst_n_25mhz = r_rst_n_sr_25mhz[31];    // Synchronized reset, 20 MHz domain
     //
     assign w_periph_hsel   = w_cpu_d_HSEL & (w_cpu_d_HADDR[31:16] == 16'h1000);
-    assign w_i_bootrom_sel = w_cpu_i_HSEL & (w_cpu_i_HADDR[31:12] == 20'h1FC00);
+    assign w_i_bootrom_sel = w_cpu_i_HSEL & (w_cpu_i_HADDR[31:14] == 18'h07F00); // 16 KB: 0x1FC0_0000-0x1FC0_3FFF
     assign w_i_sdram_req   = w_cpu_i_HSEL & w_cpu_i_HTRANS[1] & ~w_i_bootrom_sel;
     assign w_d_sdram_req   = w_cpu_d_HSEL & w_cpu_d_HTRANS[1] & ~w_periph_hsel;
     // HRDATA muxes: instruction port can see either boot ROM or SDRAM data; data port 
@@ -587,6 +587,7 @@ module fpga_top
     #(  //-------------------------------------//----------------------------------------
         // Parameters                          // Descriptions
         //-------------------------------------//----------------------------------------
+        .DEPTH_WORDS     ( 4096             ), // 16 KB = 4 K x 32-bit words (16 M9K blocks)
         .HEX_FILE        ("../../../../iadtm_ip/units/cpu/mips32_1x4/hdl/boot_rom.hex"))
     u_boot_rom                                 //----------------------------------------
     (   //-------------------------------------//----------------------------------------

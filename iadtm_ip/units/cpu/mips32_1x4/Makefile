@@ -35,15 +35,41 @@ verilator_lint: .verilator.lint.timestamp
 sim: verilator_all
 
 #----------------------------------------------------------------------------------------
+# Boot ROM check (Verilator): hvl/boot_rom_ahb_tb.sv reads each image through
+# boot_rom_ahb at the GX150 depth (4 K words) and at the module default (16 K words).
+# The tracked fixture (600 distinct words) always runs; the stage-0 image, which the
+# GX150 board's `make bootrom_sync` writes to hdl/boot_rom.hex (untracked), runs when
+# it exists.
+#----------------------------------------------------------------------------------------
+BOOT_ROM_DEPTHS ?= 4096 16384
+BOOT_ROM_IMAGES ?= $(MIPS32_1X4_HVL_DIRECTORY)/boot_rom_ahb_tb.hex \
+                   $(wildcard $(MIPS32_1X4_HDL_DIRECTORY)/boot_rom.hex)
+
+boot_rom_check:
+	@rm -f boot_rom_check.log
+	@set -e; for img in $(BOOT_ROM_IMAGES); do for d in $(BOOT_ROM_DEPTHS); do \
+		obj=obj_dir_boot_rom_$$(basename $$img .hex)_$$d; \
+		$(VERILATOR) --binary --timing -Wno-fatal -Wno-lint -Wno-style -sv \
+		    --top-module boot_rom_ahb_tb -GDEPTH_WORDS=$$d -GHEX_FILE="\"$$img\"" \
+		    --Mdir $$obj -o sim \
+		    $(MIPS32_1X4_HDL_DIRECTORY)/boot_rom_ahb.sv $(MIPS32_1X4_HVL_DIRECTORY)/boot_rom_ahb_tb.sv \
+		    > $$obj.log 2>&1 || { cat $$obj.log; exit 1; }; \
+		echo "[boot_rom_check] $$(basename $$img)"; \
+		./$$obj/sim | tee -a boot_rom_check.log | grep -E '^\[boot_rom_ahb_tb\]|^\[FAIL\]'; \
+	done; done
+	@test "$$(grep -c 'RESULT: PASS' boot_rom_check.log)" -eq $$(( $(words $(BOOT_ROM_IMAGES)) * $(words $(BOOT_ROM_DEPTHS)) ))
+
+#----------------------------------------------------------------------------------------
 # Help target
 #----------------------------------------------------------------------------------------
 help:
 	@echo "mips32_1x4 Makefile targets:"
 	@echo "  clean           - Remove generated files"
 	@echo "  sim             - Run simulation (VCS/Verilator)"
+	@echo "  boot_rom_check  - Check boot_rom_ahb against a reference model (Verilator)"
 	@echo "  librelane_synth - Synthesize with LibreLane"
 	@echo "  librelane       - Run the full LibreLane ASIC flow"
 	@echo "  verilator_lint  - Run Verilator linting"
 	@echo "  help            - Show this help message"
 
-.PHONY: clean sim verilator_compile_for_simulation verilator_all verilator_lint help
+.PHONY: clean sim verilator_compile_for_simulation verilator_all verilator_lint boot_rom_check help
