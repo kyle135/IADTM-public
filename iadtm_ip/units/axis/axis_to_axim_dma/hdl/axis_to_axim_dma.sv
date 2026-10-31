@@ -16,6 +16,13 @@
 //      TLAST before the final beat terminates the burst early (the rest of the AXI burst
 //      is sent with write strobes cleared). m_axim_write_beats and m_axim_write_tlast
 //      report the outcome. See axis_dma_write_engine for the details.
+//
+//      USE_READ = 1 adds a memory-to-stream (read-back) path: axis_dma_read_engine reads
+//      AXI4 INCR bursts (AR/R) into a second asynchronous FIFO, and axis_dma_stream_out
+//      sends the words on the AXI-Stream master (m_axis_*, own clock domain). With
+//      USE_TLAST = 1, m_axim_read_tlast marks the final beat of a burst with TLAST. The
+//      write and read paths are independent and may run at the same time. With
+//      USE_READ = 0 the read outputs are held idle and the read inputs are ignored.
 //  Date:        2025-07-15
 //---------------------------------------------------------------------------------------
 `default_nettype none
@@ -37,7 +44,10 @@ module axis_to_axim_dma
     // Asynchronous FIFO Parameters             //---------------------------------------
     parameter integer      AXSAMPLE = 8192,     // Number of samples in chirp
     // TLAST handling                           //---------------------------------------
-    parameter integer      USE_TLAST = 0        // 1 = TLAST-aware completion and early termination
+    parameter integer      USE_TLAST = 0,       // 1 = TLAST-aware completion and early termination
+    // Read-back path                           //---------------------------------------
+    parameter integer      USE_READ  = 0,       // 1 = add the memory-to-stream path
+    parameter integer      RDSAMPLE  = 2**(AXL+1) // Read-back FIFO depth in stream words
 )  (//------------------------------------------//---------------------------------------
     // AXI Stream Interface                     // Descriptions
     //------------------------------------------//---------------------------------------
@@ -47,6 +57,15 @@ module axis_to_axim_dma
     input  wire           s_axis_tlast,         // AXI Stream last beat of a packet (USE_TLAST)
     input  wire           s_axis_tvalid,        // AXI Stream valid signal
     output wire           s_axis_tready,        // AXI Stream ready signal
+    //------------------------------------------//-----------------------------------------
+    // AXI Stream Master Interface (USE_READ)   // Descriptions
+    //------------------------------------------//-----------------------------------------
+    input  wire           m_axis_clk,           // AXI Stream master clock
+    input  wire           m_axis_rst_n,         // AXI Stream master reset (active-low)
+    output wire [AXD-1:0] m_axis_tdata,         // AXI Stream master data
+    output wire           m_axis_tlast,         // AXI Stream master last beat (USE_TLAST)
+    output wire           m_axis_tvalid,        // AXI Stream master valid
+    input  wire           m_axis_tready,        // AXI Stream master ready
     //------------------------------------------//-----------------------------------------
     // AXI Memory Mapped Interface              // Descriptions
     //------------------------------------------//-----------------------------------------
@@ -61,6 +80,12 @@ module axis_to_axim_dma
     output wire           m_axim_write_done,    // DMA Idle; rising edge marks completion
     output wire [AXL:0]   m_axim_write_beats,   // DMA Data beats transferred by the last burst
     output wire           m_axim_write_tlast,   // DMA Last burst ended on a TLAST beat
+    input  wire [   31:0] m_axim_read_addr,     // DMA Base address for read operations (USE_READ)
+    input  wire           m_axim_read_start,    // DMA Start read operation signal
+    input  wire [AXL-1:0] m_axim_read_length,   // DMA Length of read burst in beats minus one
+    input  wire           m_axim_read_tlast,    // DMA End the packet with this burst (USE_TLAST)
+    output wire           m_axim_read_busy,     // DMA Read operation in progress signal
+    output wire           m_axim_read_done,     // DMA Read idle; rising edge marks completion
     // AXI Write Address Channel                //-----------------------------------------
     output wire [AXA-1:0] m_axim_awaddr,        // AXI Memory Mapped Write address
     output wire [AXL-1:0] m_axim_awlen,         // AXI Memory Mapped Write burst length
@@ -77,7 +102,20 @@ module axis_to_axim_dma
     // AXI Write Response Channel               //-----------------------------------------
     input  wire [AXR-1:0] m_axim_bresp,         // AXI Memory Mapped Write response
     input  wire           m_axim_bvalid,        // AXI Memory Mapped Write response valid
-    output wire           m_axim_bready         // AXI Memory Mapped Ready for write response
+    output wire           m_axim_bready,        // AXI Memory Mapped Ready for write response
+    // AXI Read Address Channel (USE_READ)      //-----------------------------------------
+    output wire [AXA-1:0] m_axim_araddr,        // AXI Memory Mapped Read address
+    output wire [AXL-1:0] m_axim_arlen,         // AXI Memory Mapped Read burst length
+    output wire [AXS-1:0] m_axim_arsize,        // AXI Memory Mapped Read burst size
+    output wire [AXT-1:0] m_axim_arburst,       // AXI Memory Mapped Read burst type
+    output wire           m_axim_arvalid,       // AXI Memory Mapped Read address is valid
+    input  wire           m_axim_arready,       // AXI Memory Mapped Ready for read address
+    // AXI Read Data Channel (USE_READ)         //-----------------------------------------
+    input  wire [AXD-1:0] m_axim_rdata,         // AXI Memory Mapped Read data
+    input  wire [AXR-1:0] m_axim_rresp,         // AXI Memory Mapped Read response
+    input  wire           m_axim_rlast,         // AXI Memory Mapped Last read in burst
+    input  wire           m_axim_rvalid,        // AXI Memory Mapped Read data is valid
+    output wire           m_axim_rready         // AXI Memory Mapped Ready for read data
 );
 
     //-----------------------------------------------------------------------------------
@@ -219,6 +257,149 @@ module axis_to_axim_dma
         .m_axim_bresp       ( m_axim_bresp      ), // [I][R] AXI Memory Mapped Write response
         .m_axim_bvalid      ( m_axim_bvalid     ), // [I][1] AXI Memory Mapped Write response valid
         .m_axim_bready      ( m_axim_bready     ));// [O][1] AXI Memory Mapped Ready for write response
+
+    //-----------------------------------------------------------------------------------
+    // Read-back path: AXI4 read bursts -> asynchronous FIFO -> AXI-Stream master
+    //-----------------------------------------------------------------------------------
+    generate
+        if (USE_READ != 0) begin : G_READ
+            wire             rd_fifo_wena;        // Read FIFO write enable (AXI side)
+            wire [AXD-1:0]   rd_fifo_wdata;       // Read FIFO write data
+            wire             rd_fifo_wlast;       // Read FIFO write TLAST
+            wire             rd_fifo_full;        // Read FIFO full (AXI side)
+            wire             rd_fifo_rena;        // Read FIFO read enable (stream side)
+            wire [FW-1:0]    rd_fifo_rdat;        // Read FIFO read data (registered)
+            wire             rd_fifo_empty;       // Read FIFO empty (stream side)
+            wire [FW-1:0]    rd_fifo_wword;       // Read FIFO write word: {tlast, tdata} with USE_TLAST
+            wire             rd_fifo_rlast;       // TLAST flag of the read FIFO read word
+
+            if (USE_TLAST != 0) begin : G_RD_TLAST
+                assign rd_fifo_wword = {rd_fifo_wlast, rd_fifo_wdata};
+                assign rd_fifo_rlast = rd_fifo_rdat[FW-1];
+            end else begin : G_RD_NO_TLAST
+                assign rd_fifo_wword = rd_fifo_wdata;
+                assign rd_fifo_rlast = 1'b0;
+                wire unused_rd_wlast = &{1'b0, rd_fifo_wlast};
+            end
+
+            axis_dma_read_engine
+            #(  //---------------------------------//------------------------------------
+                // Parameters                      // Descriptions
+                //---------------------------------//------------------------------------
+                .AXA            ( AXA           ), // Address bus width in bits
+                .AXL            ( AXL           ), // Burst length bus width in bits
+                .AXS            ( AXS           ), // Burst size bus width in bits
+                .AXT            ( AXT           ), // Burst type bus width in bits
+                .AXD            ( AXD           ), // Data bus width in bits
+                .AXR            ( AXR           ), // Response bus width in bits
+                .USE_TLAST      ( USE_TLAST     )) // Mark the final beat of a packet
+            u_AXIS_DMA_Read_Engine                 //------------------------------------
+            (   //---------------------------------//------------------------------------
+                // Global Signals                  // Direction, size and descriptions
+                //---------------------------------//------------------------------------
+                .clk            ( m_axim_clk    ), // [I][1] AXI Memory Mapped clock
+                .rst_n          ( m_axim_rst_n  ), // [I][1] AXI Memory Mapped reset
+                //---------------------------------//------------------------------------
+                // FIFO Write Interface            // Direction, size and descriptions
+                //---------------------------------//------------------------------------
+                .fifo_wena      ( rd_fifo_wena  ), // [O][1] FIFO Write enable
+                .fifo_wdata     ( rd_fifo_wdata ), // [O][D] FIFO Write data
+                .fifo_wlast     ( rd_fifo_wlast ), // [O][1] FIFO Write TLAST
+                .fifo_full      ( rd_fifo_full  ), // [I][1] FIFO full signal
+                //---------------------------------//------------------------------------
+                // DMA Control                     // Direction, size and descriptions
+                //---------------------------------//------------------------------------
+                .read_addr      ( AXA'(m_axim_read_addr) ), // [I][A] Base address
+                .read_start     ( m_axim_read_start  ), // [I][1] Start
+                .read_length    ( m_axim_read_length ), // [I][L] Length (beats - 1)
+                .read_tlast     ( m_axim_read_tlast  ), // [I][1] End the packet
+                .read_busy      ( m_axim_read_busy   ), // [O][1] Busy
+                .read_done      ( m_axim_read_done   ), // [O][1] Done
+                //---------------------------------//------------------------------------
+                // AXI Memory Mapped Interface     // Direction, size and descriptions
+                //---------------------------------//------------------------------------
+                .m_axim_araddr  ( m_axim_araddr ), // [O][A] AXI Memory Mapped Read address
+                .m_axim_arlen   ( m_axim_arlen  ), // [O][L] AXI Memory Mapped Read burst length
+                .m_axim_arsize  ( m_axim_arsize ), // [O][S] AXI Memory Mapped Read burst size
+                .m_axim_arburst ( m_axim_arburst), // [O][T] AXI Memory Mapped Read burst type
+                .m_axim_arvalid ( m_axim_arvalid), // [O][1] AXI Memory Mapped Read address is valid
+                .m_axim_arready ( m_axim_arready), // [I][1] AXI Memory Mapped Ready for read address
+                .m_axim_rdata   ( m_axim_rdata  ), // [I][D] AXI Memory Mapped Read data
+                .m_axim_rresp   ( m_axim_rresp  ), // [I][R] AXI Memory Mapped Read response
+                .m_axim_rlast   ( m_axim_rlast  ), // [I][1] AXI Memory Mapped Last read in burst
+                .m_axim_rvalid  ( m_axim_rvalid ), // [I][1] AXI Memory Mapped Read data is valid
+                .m_axim_rready  ( m_axim_rready ));// [O][1] AXI Memory Mapped Ready for read data
+
+            fifo_asynchronous
+            #(  //---------------------------------//------------------------------------
+                // Parameters                      // Descriptions
+                //---------------------------------//------------------------------------
+                .D              ( FW            ), // FIFO data bus width in bits
+                .N              ( RDSAMPLE      )) // FIFO depth in elements
+            u_rd_fifo_asynchronous                 //------------------------------------
+            (   //---------------------------------//------------------------------------
+                // FIFO Write Interface            // Direction, size and descriptions
+                //---------------------------------//------------------------------------
+                .i_wclk         ( m_axim_clk    ),
+                .i_wrst_n       ( m_axim_rst_n  ),
+                .i_wena         ( rd_fifo_wena  ),
+                .i_wdat         ( rd_fifo_wword ),
+                .o_full         ( rd_fifo_full  ),
+                .o_almost_full  (               ),
+                //---------------------------------//------------------------------------
+                // FIFO Read Interface             // Direction, size and descriptions
+                //---------------------------------//------------------------------------
+                .i_rclk         ( m_axis_clk    ),
+                .i_rrst_n       ( m_axis_rst_n  ),
+                .i_rena         ( rd_fifo_rena  ),
+                .o_rdat         ( rd_fifo_rdat  ),
+                .o_empty        ( rd_fifo_empty ),
+                .o_almost_empty (               ));
+
+            axis_dma_stream_out
+            #(  //---------------------------------//------------------------------------
+                // Parameters                      // Descriptions
+                //---------------------------------//------------------------------------
+                .AXD            ( AXD           ), // Data bus width in bits
+                .USE_TLAST      ( USE_TLAST     )) // Pass TLAST to the stream
+            u_AXIS_DMA_Stream_Out                  //------------------------------------
+            (   //---------------------------------//------------------------------------
+                // Global Signals                  // Direction, size and descriptions
+                //---------------------------------//------------------------------------
+                .clk            ( m_axis_clk    ), // [I][1] AXI Stream master clock
+                .rst_n          ( m_axis_rst_n  ), // [I][1] AXI Stream master reset
+                //---------------------------------//------------------------------------
+                // FIFO Read Interface             // Direction, size and descriptions
+                //---------------------------------//------------------------------------
+                .fifo_rena      ( rd_fifo_rena  ), // [O][1] FIFO Read enable
+                .fifo_rdata     ( rd_fifo_rdat[AXD-1:0] ), // [I][D] FIFO Read data
+                .fifo_rlast     ( rd_fifo_rlast ), // [I][1] FIFO TLAST
+                .fifo_empty     ( rd_fifo_empty ), // [I][1] FIFO empty signal
+                //---------------------------------//------------------------------------
+                // AXI Stream Master Interface     // Direction, size and descriptions
+                //---------------------------------//------------------------------------
+                .m_axis_tdata   ( m_axis_tdata  ), // [O][D] AXI Stream master data
+                .m_axis_tlast   ( m_axis_tlast  ), // [O][1] AXI Stream master last
+                .m_axis_tvalid  ( m_axis_tvalid ), // [O][1] AXI Stream master valid
+                .m_axis_tready  ( m_axis_tready ));// [I][1] AXI Stream master ready
+        end else begin : G_NO_READ
+            assign m_axis_tdata     = '0;
+            assign m_axis_tlast     = 1'b0;
+            assign m_axis_tvalid    = 1'b0;
+            assign m_axim_read_busy = 1'b0;
+            assign m_axim_read_done = 1'b1;
+            assign m_axim_araddr    = '0;
+            assign m_axim_arlen     = '0;
+            assign m_axim_arsize    = '0;
+            assign m_axim_arburst   = '0;
+            assign m_axim_arvalid   = 1'b0;
+            assign m_axim_rready    = 1'b0;
+            wire unused_read = &{1'b0, m_axis_clk, m_axis_rst_n, m_axis_tready,
+                                 m_axim_read_addr, m_axim_read_start, m_axim_read_length,
+                                 m_axim_read_tlast, m_axim_arready, m_axim_rdata,
+                                 m_axim_rresp, m_axim_rlast, m_axim_rvalid};
+        end
+    endgenerate
 
 endmodule : axis_to_axim_dma
 `default_nettype wire

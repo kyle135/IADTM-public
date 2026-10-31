@@ -15,6 +15,11 @@ With `USE_TLAST = 1` the DMA is packet-aware: a burst ends when `TLAST` arrives.
 on the final beat completes the burst normally; `TLAST` earlier terminates it early, and
 the burst status reports how many data beats were moved.
 
+With `USE_READ = 1` the DMA is bidirectional: a second path reads INCR bursts from memory
+through the AXI4 read channels (AR/R), buffers them in a second asynchronous FIFO, and
+sends them on an AXI-Stream master (`m_axis_*`, own clock domain). The write and read paths
+are independent and may run at the same time.
+
 ---
 
 ## HDL Files
@@ -23,9 +28,11 @@ the burst status reports how many data beats were moved.
 |------|--------|--------|
 | `hdl/axis_to_axim_dma.sv` | `axis_to_axim_dma` | **Complete** (top level) |
 | `hdl/axis_dma_write_engine.sv` | `axis_dma_write_engine` | **Complete** (AXI4 write-burst engine) |
+| `hdl/axis_dma_read_engine.sv` | `axis_dma_read_engine` | **Complete** (AXI4 read-burst engine, `USE_READ`) |
+| `hdl/axis_dma_stream_out.sv` | `axis_dma_stream_out` | **Complete** (AXI-Stream master for a registered-read FIFO, `USE_READ`) |
 
 Instantiated units: `axis_to_fifo` (stream front end), `fifo_asynchronous` (clock-domain
-crossing and buffering).
+crossing and buffering; a second instance carries the read-back path when `USE_READ = 1`).
 
 ---
 
@@ -35,7 +42,7 @@ crossing and buffering).
 
 | Parameter | Default | Description |
 |-----------|---------|-------------|
-| `AXI` | 1 | AXI ID width (not used; write-only master with a single ID) |
+| `AXI` | 1 | AXI ID width (not used; master with a single ID) |
 | `AXA` | 32 | AXI address width |
 | `AXL` | 8 | Burst length width (a burst has up to `2**AXL` beats) |
 | `AXS` | 3 | Burst size width |
@@ -46,7 +53,9 @@ crossing and buffering).
 | `AXB` | `AXD/8` | Byte strobe width |
 | `AXR` | 2 | Response width |
 | `AXSAMPLE` | 8192 | FIFO depth in stream words |
-| `USE_TLAST` | 0 | 1 = `TLAST`-aware completion and early termination |
+| `USE_TLAST` | 0 | 1 = `TLAST`-aware completion and early termination; on the read-back path, `TLAST` output |
+| `USE_READ` | 0 | 1 = add the memory-to-stream (read-back) path |
+| `RDSAMPLE` | `2**(AXL+1)` | Read-back FIFO depth in stream words (a power of two; two maximum-length bursts by default) |
 
 ### Ports
 
@@ -65,9 +74,23 @@ crossing and buffering).
 | `m_axim_write_beats[AXL:0]` | output | Data beats moved by the last burst (excludes padding beats) |
 | `m_axim_write_tlast` | output | The last burst ended on a `TLAST` beat |
 | `m_axim_aw*`, `m_axim_w*`, `m_axim_b*` | mixed | AXI4 write channels (INCR, full-width size, all-ones strobes for data) |
+| `m_axis_clk`, `m_axis_rst_n` | input | Read-back stream clock and active-low reset (`USE_READ = 1`) |
+| `m_axis_tdata`, `m_axis_tvalid` | output | Read-back stream data and valid |
+| `m_axis_tlast` | output | Last beat of a packet (`USE_TLAST = 1`; low otherwise) |
+| `m_axis_tready` | input | Read-back stream ready |
+| `m_axim_read_addr[31:0]` | input | Read burst base address (byte address, aligned to the data width) |
+| `m_axim_read_start` | input | Start a read burst; sampled while the read path is idle, ignored while busy |
+| `m_axim_read_length[AXL-1:0]` | input | Read burst length in beats minus one (`ARLEN`) |
+| `m_axim_read_tlast` | input | Sampled with the start: end the packet with this burst (`USE_TLAST = 1`) |
+| `m_axim_read_busy` | output | High from an accepted read start until the last beat is in the read FIFO |
+| `m_axim_read_done` | output | Read idle level (complement of read busy); its rising edge marks completion |
+| `m_axim_ar*`, `m_axim_r*` | mixed | AXI4 read channels (INCR, full-width size) |
 
 `m_axim_write_beats` and `m_axim_write_tlast` are valid while `m_axim_write_done` is high
 and clear when the next burst starts.
+
+With `USE_READ = 0` the read outputs are held idle (`m_axim_read_done` high; `ARVALID`,
+`RREADY` and `m_axis_tvalid` low) and the read inputs are ignored, so they may be tied off.
 
 ### Operation
 
@@ -99,6 +122,35 @@ packet length as the sum of `write_beats` over the bursts up to the one that rep
 `write_tlast = 1`. With `USE_TLAST = 0`, `s_axis_tlast` is ignored and every burst moves
 `length + 1` words.
 
+### Read-back operation (`USE_READ = 1`)
+
+1. Software sets `m_axim_read_addr`, `m_axim_read_length` and `m_axim_read_tlast` and
+   pulses `m_axim_read_start`.
+2. The read engine raises `ARVALID` at once and holds it until `ARREADY`. Each R beat goes
+   into the read FIFO. `RREADY` is high while the FIFO has room, so a slow stream consumer
+   stalls the R channel instead of losing a beat. The engine counts beats and ends the
+   burst on beat `ARLEN`; it does not depend on `RLAST`.
+3. `m_axim_read_done` rises when the last beat is in the read FIFO. The stream may still be
+   sending the burst, so the next read can start while the previous one drains.
+4. The stream side sends each word once it reaches its clock domain. `TDATA` and `TLAST`
+   hold until `TREADY`, no output depends combinationally on `TREADY`, and with the
+   consumer ready the stream runs at one beat per clock.
+
+With `USE_TLAST = 1`, `m_axim_read_tlast = 1` puts `TLAST` on the final beat of the burst.
+A packet that spans several bursts sets it on the last burst only. With `USE_TLAST = 0`,
+`m_axis_tlast` stays low and the FIFO does not carry the flag.
+
+- The paths share only the AXI clock and reset, and both may be busy at once. AXI does not
+  order reads against writes, so to read back data the DMA wrote, start the read after
+  `m_axim_write_done` rises (the write response has arrived).
+- Neither path splits bursts. Software keeps each burst within a 4 KB page, as AXI
+  requires.
+- While the read FIFO is full, `RREADY` back-pressure holds the R channel and the slave.
+  `RDSAMPLE` sets how much data can be in flight before that happens; the default holds two
+  maximum-length bursts.
+- As on the write path, assert both resets of the read FIFO together (`m_axim_rst_n` and
+  `m_axis_rst_n`); a reset flushes any words not yet sent.
+
 ---
 
 ## Architecture
@@ -113,11 +165,26 @@ flowchart LR
     CTL["start / addr / length"] --> ENG
     ENG -- "busy / done / beats / tlast" --> CTL
     ENG -- "AW / W / B" --> MEM["AXI4 slave"]
+    MEM -- "R" --> RENG["axis_dma_read_engine\n(USE_READ)"]
+    RENG -- "AR" --> MEM
+    RCTL["read start / addr / length / tlast"] --> RENG
+    RENG -- "read busy / done" --> RCTL
+    RENG -- "wena / wdata / wlast" --> RFIFO["fifo_asynchronous\n(read-back CDC, {tlast,tdata})"]
+    RFIFO -- "rdata / rlast / empty" --> SO["axis_dma_stream_out"]
+    SO -- "rena" --> RFIFO
+    SO -- "tdata / tlast / tvalid" --> Sink["AXI-Stream\nconsumer"]
+    Sink -- "tready" --> SO
 ```
 
-The engine fetches from the FIFO with a registered read (data one clock after `rena`),
-holds one word at a time, and keeps fetching while the previous beat is accepted so a
-burst runs at one beat per clock when the slave is ready.
+The write engine fetches from the FIFO with a registered read (data one clock after
+`rena`), holds one word at a time, and keeps fetching while the previous beat is accepted
+so a burst runs at one beat per clock when the slave is ready.
+
+The stream output stage works the same way on the read-back FIFO: the word in the FIFO's
+read register is the stream beat, `TVALID` marks it as not yet accepted, and the next word
+is fetched in the cycle the current one is accepted. (`fifo_to_axis` is not used here
+because it treats the FIFO's read data as valid while the FIFO is not empty, which a FIFO
+with a registered read does not provide.)
 
 ---
 
@@ -125,23 +192,31 @@ burst runs at one beat per clock when the slave is ready.
 
 | File | Status | Notes |
 |------|--------|-------|
-| `hvl/axis_to_axim_dma_tb.sv` | **Complete** | Self-checking, 6 configurations, strict AXI4 write slave with protocol monitors; 4949 PASS, 0 FAIL |
+| `hvl/axis_to_axim_dma_tb.sv` | **Complete** | Self-checking, 6 configurations, strict AXI4 write and read slaves and an AXI-Stream sink with protocol monitors; 7357 PASS, 0 FAIL (`make verilator_all`, Verilator 5.052) |
 
 `dma_env` pairs a DUT configuration with a random stream source (100 MHz stream clock,
 250 MHz AXI clock), a strict AXI4 write slave, a sentinel-filled memory model, and a
 software model of what each burst must consume. The slave checks that `AWVALID` and
 `WVALID` payloads are stable until accepted, `WLAST` is only on beat `AWLEN`, exactly
 `AWLEN + 1` beats follow each address, strobes are all-ones or zero, and each burst gets
-one response. Every test ends with a memory image compare.
+one response. Every test ends with a memory image compare. The bench scrambles the
+address, length and `TLAST` request inputs after each start pulse, so the DMA must latch
+them.
 
-| Environment | `USE_TLAST` | FIFO | `AWREADY` | `WREADY` |
-|-------------|-------------|------|-----------|----------|
-| env0 | 0 | 64 | only after `AWVALID` (strict) | 100% |
-| env1 | 1 | 64 | only after `AWVALID` (strict) | 100% |
-| env2 | 1 | 16 | random | 50% |
-| env3 | 0 | 16 | always | 70% |
-| env4 | 1 | 2048 | always | 100% |
-| env5 | 0 | 2048 | only after `AWVALID` (strict) | 100% |
+For the read-back path, a strict AXI4 read slave serves the same memory with random
+`RVALID` gaps and checks that the `AR` payload is stable until accepted, that the burst is
+INCR, full-width and aligned, and that it stays within a 4 KB page. An AXI-Stream sink on a
+third clock (about 143 MHz) drives random `TREADY`, checks that `TVALID`, `TDATA` and
+`TLAST` hold until accepted, and compares every beat (data and `TLAST`) with the model.
+
+| Environment | `USE_TLAST` | FIFO | `AWREADY` / `ARREADY` | `WREADY` / `RVALID` / `TREADY` | `USE_READ` | Read FIFO |
+|-------------|-------------|------|-----------------------|--------------------------------|------------|-----------|
+| env0 | 0 | 64 | only after `VALID` (strict) | 100% | 0 | - |
+| env1 | 1 | 64 | only after `VALID` (strict) | 100% | 1 | 512 |
+| env2 | 1 | 16 | random | 50% | 1 | 16 |
+| env3 | 0 | 16 | always | 70% | 1 | 16 |
+| env4 | 1 | 2048 | always | 100% | 1 | 2048 |
+| env5 | 0 | 2048 | only after `VALID` (strict) | 100% | 0 | - |
 
 | Test | Description |
 |------|-------------|
@@ -156,20 +231,42 @@ one response. Every test ends with a memory image compare.
 | **T9** | (deep FIFO) 1500 words buffered, drained in 256-beat bursts |
 | **T10** | Reset mid-burst (no data and partial burst): idle, AXI quiet, FIFO flushed, next burst exact |
 
+| Test | Description |
+|------|-------------|
+| **R0** | (`USE_READ = 0`) A read start is ignored; `AR`/`R` and the stream master stay quiet |
+| **R1** | Round trip: write a stream with the DMA, read it back as one 32-beat burst (the stream returns the source's words) and as four bursts forming one packet (`TLAST` only on the last beat) |
+| **R2** | Single-beat reads (`ARLEN = 0`) at random addresses |
+| **R3** | One 256-beat read; at full rate, one beat per clock on `R` and on the stream |
+| **R4** | 40 reads with random lengths, addresses and `TLAST` requests, random `RVALID` gaps and `TREADY` |
+| **R5** | Read start while busy is ignored |
+| **R6** | Slow sink (10% `TREADY`), slow slave (10% `RVALID`), and a mix; `TVALID` does not wait for `TREADY` |
+| **R7** | Write and read bursts at the same time, to separate regions |
+| **R8** | (small FIFO) Read FIFO full: `RREADY` back-pressure, the FIFO takes its depth, nothing lost |
+| **R9** | (deep FIFO) 1500 words buffered in the read FIFO, then drained |
+| **R10** | Reset mid-read: idle, `AR`/`R` and stream quiet, read FIFO flushed, next read exact |
+
 22 single-line RTL mutants of the engine were run against the bench; every mutant that
 changes behavior at the top level is caught (one mutant, removing the `USE_TLAST` gate on
 the engine's `fifo_rlast`, is equivalent here because the top level ties `fifo_rlast` low
 when `USE_TLAST = 0`).
 
+25 single-point mutants of the read-back path (15 in `axis_dma_read_engine`, 6 in
+`axis_dma_stream_out`, 4 in the top-level read wiring and tie-offs), plus two write-engine
+mutants that pass `write_addr` and `write_length` through instead of latching them, were
+run against the bench. All are caught except two that do not change behavior: writing the
+FIFO on `RVALID` without `RREADY` (the FIFO already ignores writes while full) and removing
+the `TVALID` gate on `TLAST` (`TLAST` is not meaningful while `TVALID` is low).
+
 ---
 
 ## Known Issues / TODO
 
-- The AXI response (`BRESP`) is not interpreted; the burst completes on any response and
-  errors are not reported.
-- Write-only. Add an optional memory-to-stream/read-back mode if bidirectional DMA is
-  required.
-- `TKEEP` is not used: partial last beats are written as full words.
+- The AXI responses (`BRESP`, `RRESP`) are not interpreted; a burst completes on any
+  response and errors are not reported.
+- One burst in flight per direction: the next start waits for the previous burst's write
+  response, or for the last beat of the previous read.
+- `TKEEP` is not used: partial last beats are written as full words, and the read-back
+  stream has no `TKEEP`.
 
 ---
 
@@ -177,4 +274,5 @@ when `USE_TLAST = 0`).
 
 | Date | Commit | Author | Description |
 |------|--------|--------|-------------|
+| 2026-10-30 | _pending_ | Kyle D. Gilsdorf | Add the optional memory-to-stream (read-back) path (FEAT-025): `USE_READ`, `RDSAMPLE`, an AXI-Stream master (`m_axis_*`, own clock), read control (`m_axim_read_*`) and the AXI4 read channels. New `axis_dma_read_engine` (AR/R into a second `fifo_asynchronous`, `RREADY` back-pressure while it is full) and `axis_dma_stream_out` (stream master for a FIFO with a registered read; `fifo_to_axis` assumes look-ahead data). With `USE_TLAST = 1`, `m_axim_read_tlast` ends a packet on a burst's final beat. `USE_READ = 0` holds the read outputs idle. Bench: AXI4 read slave and AXI-Stream sink with protocol monitors, tests R0-R10, control inputs scrambled after each start; 25 read-path mutants run. |
 | 2026-10-09 | `64784105` | Kyle D. Gilsdorf | Add optional `TLAST`-aware completion and early termination (FEAT-010): `USE_TLAST`, `s_axis_tlast`, `m_axim_write_beats`, `m_axim_write_tlast`. Replace the `fifo_to_axim` back end with `axis_dma_write_engine` (the previous path required `AWREADY` before raising `AWVALID`, which deadlocks against an AXI slave that waits for `AWVALID`, and assumed a look-ahead FIFO). Pick up the `axis_to_fifo` data-loss fix. Pass the FIFO address width to its memory (`fifo_asynchronous` aliased addresses above 1024 words). Enable `iverilog_all` and rewrite the testbench with a strict AXI slave, memory model, protocol monitors and watchdog. |

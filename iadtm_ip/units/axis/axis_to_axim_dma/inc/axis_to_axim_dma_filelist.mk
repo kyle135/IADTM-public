@@ -32,6 +32,8 @@ export ALL_VERILOG_INCLUDE   += $(AXIS_TO_AXIM_DMA_HDL_INCLUDE)
 # Specify Verilog Files
 export ALL_VERILOG_HDL_FILES += \
 	$(AXIS_TO_AXIM_DMA_HDL_DIRECTORY)/axis_dma_write_engine.sv \
+	$(AXIS_TO_AXIM_DMA_HDL_DIRECTORY)/axis_dma_read_engine.sv \
+	$(AXIS_TO_AXIM_DMA_HDL_DIRECTORY)/axis_dma_stream_out.sv \
 	$(AXIS_TO_AXIM_DMA_HDL_DIRECTORY)/axis_to_axim_dma.sv
 
 export ALL_VERILOG_HVL_FILES += \

@@ -12,15 +12,21 @@
 //                  one response per burst; write data may precede the address handshake,
 //                - a memory model (sentinel-filled) compared with the expected image,
 //                - a software model of what each burst must consume from the stream
-//                  (stops at TLAST when USE_TLAST = 1) and the status it must report.
+//                  (stops at TLAST when USE_TLAST = 1) and the status it must report,
+//                - for the read-back path (USE_READ = 1): a strict AXI4 read slave (AR/R)
+//                  serving the same memory, with AR payload-stability, size/burst/alignment
+//                  and 4 KB page checks, random RVALID gaps; and an AXI-Stream sink on a
+//                  third clock (~143 MHz) with random TREADY that checks TVALID/TDATA/TLAST
+//                  are stable until accepted and compares every beat with the model.
 //
-// Configurations (run in turn):
-//   env0: USE_TLAST=0, FIFO 64,   AWREADY only after AWVALID (strict), W always ready
-//   env1: USE_TLAST=1, FIFO 64,   AWREADY only after AWVALID (strict), W always ready
-//   env2: USE_TLAST=1, FIFO 16,   random AWREADY, 50% WREADY, FIFO-full backpressure
-//   env3: USE_TLAST=0, FIFO 16,   AWREADY always high, 70% WREADY, FIFO-full backpressure
-//   env4: USE_TLAST=1, FIFO 2048, deep FIFO (more than 1024 words buffered)
-//   env5: USE_TLAST=0, FIFO 2048, deep FIFO
+// Configurations (run in turn; the read side uses the write side's AREADY mode, and its
+// RVALID and TREADY probabilities default to the WREADY probability):
+//   env0: USE_TLAST=0, FIFO 64,   AWREADY only after AWVALID (strict), W always ready, no read path
+//   env1: USE_TLAST=1, FIFO 64,   AWREADY only after AWVALID (strict), W always ready, read FIFO 512
+//   env2: USE_TLAST=1, FIFO 16,   random AWREADY, 50% WREADY, FIFO-full backpressure, read FIFO 16
+//   env3: USE_TLAST=0, FIFO 16,   AWREADY always high, 70% WREADY, FIFO-full backpressure, read FIFO 16
+//   env4: USE_TLAST=1, FIFO 2048, deep FIFO (more than 1024 words buffered), read FIFO 2048
+//   env5: USE_TLAST=0, FIFO 2048, deep FIFO, no read path
 //
 // Tests (per configuration):
 //   T1:  4 bursts of 8 beats, packets aligned to bursts (legacy usage).
@@ -35,6 +41,20 @@
 //   T9:  (deep FIFO) 1500 words buffered, then drained in 256-beat bursts.
 //   T10: Reset mid-burst: idle, AXI quiet, FIFO flushed, next burst exact.
 //   Every test ends with a memory image compare against the model.
+//
+// Read-back tests (USE_READ = 1; R0 when USE_READ = 0):
+//   R0:  Read path absent: a read start is ignored, AR/R and the stream master stay quiet.
+//   R1:  Round trip: write a stream with the DMA, read it back as one burst and as four
+//        bursts forming one packet (TLAST only on the last beat).
+//   R2:  Single-beat reads (ARLEN = 0) at random addresses.
+//   R3:  One 256-beat read; at full rate, one beat per clock on R and on the stream.
+//   R4:  Random lengths, addresses and TLAST requests, random RVALID gaps and TREADY.
+//   R5:  Read start while busy is ignored.
+//   R6:  Slow sink (10% TREADY), slow slave (10% RVALID), and a mix.
+//   R7:  Write and read bursts at the same time, to separate regions.
+//   R8:  (small FIFO) Read FIFO full: RREADY back-pressure, nothing lost.
+//   R9:  (deep FIFO) 1500 words buffered in the read FIFO, then drained.
+//   R10: Reset mid-read: idle, AXI read and stream quiet, read FIFO flushed, next read exact.
 //---------------------------------------------------------------------------------------
 `default_nettype none
 `timescale 1ns/1ps
@@ -45,10 +65,13 @@ module dma_env
     parameter integer AXSAMPLE    = 64,
     parameter integer AW_MODE     = 1,      // 0 always ready, 1 ready after valid, 2 random
     parameter integer W_READY_PCT = 100,    // default WREADY probability
-    parameter integer EXTRA       = 0       // 1: small-FIFO back-pressure, 2: deep FIFO
+    parameter integer EXTRA       = 0,      // 1: small-FIFO back-pressure, 2: deep FIFO
+    parameter integer USE_READ    = 0,      // 1: read-back path present
+    parameter integer RDSAMPLE    = 512     // read-back FIFO depth
 )  (
     input  wire    s_clk,
     input  wire    m_clk,
+    input  wire    rs_clk,
     input  wire    go,
     output reg     done,
     output integer pass_count,
@@ -92,9 +115,32 @@ module dma_env
     wire [AXB-1:0]   wstrb;
     reg              bvalid   = 1'b0;
     wire             bready;
+    // Read-back path
+    reg              rs_rst_n  = 1'b0;
+    wire [AXD-1:0]   rs_tdata;
+    wire             rs_tlast;
+    wire             rs_tvalid;
+    reg              rs_tready = 1'b0;
+    reg  [31:0]      rd_addr   = '0;
+    reg              rd_start  = 1'b0;
+    reg  [AXL-1:0]   rd_len    = '0;
+    reg              rd_tl     = 1'b0;
+    wire             rd_busy;
+    wire             rd_done;
+    wire [AXA-1:0]   araddr;
+    wire [AXL-1:0]   arlen;
+    wire [2:0]       arsize;
+    wire [1:0]       arburst;
+    wire             arvalid;
+    reg              arready   = 1'b0;
+    reg  [AXD-1:0]   rdata     = '0;
+    reg              rlast     = 1'b0;
+    reg              rvalid    = 1'b0;
+    wire             rready;
 
     axis_to_axim_dma
-    #(  .AXD(AXD), .AXA(AXA), .AXL(AXL), .AXSAMPLE(AXSAMPLE), .USE_TLAST(USE_TLAST))
+    #(  .AXD(AXD), .AXA(AXA), .AXL(AXL), .AXSAMPLE(AXSAMPLE), .USE_TLAST(USE_TLAST),
+        .USE_READ(USE_READ), .RDSAMPLE(RDSAMPLE))
     u_dut
     (   .s_axis_clk         ( s_clk     ),
         .s_axis_rst_n       ( s_rst_n   ),
@@ -102,6 +148,12 @@ module dma_env
         .s_axis_tlast       ( s_tlast   ),
         .s_axis_tvalid      ( s_tvalid  ),
         .s_axis_tready      ( s_tready  ),
+        .m_axis_clk         ( rs_clk    ),
+        .m_axis_rst_n       ( rs_rst_n  ),
+        .m_axis_tdata       ( rs_tdata  ),
+        .m_axis_tlast       ( rs_tlast  ),
+        .m_axis_tvalid      ( rs_tvalid ),
+        .m_axis_tready      ( rs_tready ),
         .m_axim_clk         ( m_clk     ),
         .m_axim_rst_n       ( m_rst_n   ),
         .m_axim_write_addr  ( w_addr    ),
@@ -111,6 +163,12 @@ module dma_env
         .m_axim_write_done  ( dma_done  ),
         .m_axim_write_beats ( beats     ),
         .m_axim_write_tlast ( tlast_st  ),
+        .m_axim_read_addr   ( rd_addr   ),
+        .m_axim_read_start  ( rd_start  ),
+        .m_axim_read_length ( rd_len    ),
+        .m_axim_read_tlast  ( rd_tl     ),
+        .m_axim_read_busy   ( rd_busy   ),
+        .m_axim_read_done   ( rd_done   ),
         .m_axim_awaddr      ( awaddr    ),
         .m_axim_awlen       ( awlen     ),
         .m_axim_awsize      ( awsize    ),
@@ -124,7 +182,18 @@ module dma_env
         .m_axim_wstrb       ( wstrb     ),
         .m_axim_bresp       ( 2'b00     ),
         .m_axim_bvalid      ( bvalid    ),
-        .m_axim_bready      ( bready    ));
+        .m_axim_bready      ( bready    ),
+        .m_axim_araddr      ( araddr    ),
+        .m_axim_arlen       ( arlen     ),
+        .m_axim_arsize      ( arsize    ),
+        .m_axim_arburst     ( arburst   ),
+        .m_axim_arvalid     ( arvalid   ),
+        .m_axim_arready     ( arready   ),
+        .m_axim_rdata       ( rdata     ),
+        .m_axim_rresp       ( 2'b00     ),
+        .m_axim_rlast       ( rlast     ),
+        .m_axim_rvalid      ( rvalid    ),
+        .m_axim_rready      ( rready    ));
 
     //-----------------------------------------------------------------------------------
     // Scoreboard helpers
@@ -289,6 +358,137 @@ module dma_env
     end
 
     //-----------------------------------------------------------------------------------
+    // AXI4 read slave (m_clk domain), serving the same memory
+    //-----------------------------------------------------------------------------------
+    reg  [39:0]    arq [$];              // {araddr, arlen} accepted and not yet served
+    integer        r_valid_pct;
+    integer        ar_cnt, r_cnt, rburst_cnt, r_stall;
+    integer        viol_ar, viol_4k;
+    integer        rk;                   // beat of the oldest burst offered next
+    reg            ar_pv, ar_pr;
+    reg  [AXA-1:0] ar_pa;
+    reg  [AXL-1:0] ar_pl;
+
+    always @(posedge m_clk or negedge m_rst_n) begin : RSLAVE
+        reg [39:0] ar0;
+        integer    laddr, pend;
+        if (!m_rst_n) begin
+            arready <= 1'b0;
+            rvalid  <= 1'b0;
+            rlast   <= 1'b0;
+            arq.delete();
+            rk = 0;
+            ar_pv = 1'b0;  ar_pr = 1'b0;
+        end else begin
+            if ((^{arvalid, rready}) === 1'bx) viol_misc = viol_misc + 1;
+            // Payload stable until accepted
+            if (ar_pv && !ar_pr) begin
+                if (arvalid !== 1'b1 || araddr !== ar_pa || arlen !== ar_pl) viol_ar = viol_ar + 1;
+            end
+            ar_pv = arvalid;  ar_pr = arready;  ar_pa = araddr;  ar_pl = arlen;
+
+            // Address channel
+            if (arvalid && arready) begin
+                arq.push_back({araddr, arlen});
+                ar_cnt = ar_cnt + 1;
+                if (arsize !== 3'd3 || arburst !== 2'b01 || araddr[2:0] !== 3'd0) viol_misc = viol_misc + 1;
+                pend = araddr[11:0] + (arlen + 1) * 8;
+                if (pend > 4096) viol_4k = viol_4k + 1;
+            end
+            // Data channel: a beat stays offered until it is accepted
+            if (rvalid && rready) begin
+                r_cnt = r_cnt + 1;
+                if (rlast) begin
+                    ar0 = arq.pop_front();
+                    rk  = 0;
+                    rburst_cnt = rburst_cnt + 1;
+                end else begin
+                    rk = rk + 1;
+                end
+            end
+            if (rvalid && !rready) r_stall = r_stall + 1;
+            if (!rvalid || rready) begin
+                if (arq.size() > 0 && ($urandom_range(0, 99) < r_valid_pct)) begin
+                    ar0   = arq[0];
+                    laddr = (ar0[39:8] >> 3) + rk;
+                    rvalid <= 1'b1;
+                    rlast  <= (rk == ar0[AXL-1:0]);
+                    if (laddr < MEMW) begin
+                        rdata <= mem[laddr];
+                    end else begin
+                        rdata <= 'x;
+                        viol_misc = viol_misc + 1;
+                    end
+                end else begin
+                    rvalid <= 1'b0;
+                end
+            end
+            // Ready generation
+            case (AW_MODE)
+                0:       arready <= 1'b1;
+                1:       arready <= arvalid && !arready;
+                default: arready <= ($urandom_range(0, 99) < 50);
+            endcase
+        end
+    end
+
+    //-----------------------------------------------------------------------------------
+    // AXI-Stream sink for the read-back path (rs_clk domain)
+    //-----------------------------------------------------------------------------------
+    reg  [64:0]    exp_rq [$];           // {tlast, tdata} the stream must deliver, in order
+    integer        sink_pct;
+    reg            sink_en;
+    integer        rs_cnt, rs_bad, rs_extra, viol_axis;
+    integer        rs_wait;              // cycles TVALID waited for TREADY
+    integer        rs_cyc, rs_first, rs_last;
+    reg            rs_mark;              // record the cycle of the next accepted beat
+    reg            sk_pv, sk_pr, sk_pl;
+    reg  [AXD-1:0] sk_pd;
+
+    always @(posedge rs_clk or negedge rs_rst_n) begin : SINK
+        reg [64:0] e;
+        if (!rs_rst_n) begin
+            rs_tready <= 1'b0;
+            sk_pv = 1'b0;  sk_pr = 1'b0;
+        end else begin
+            rs_cyc = rs_cyc + 1;
+            if ((^{rs_tvalid, rs_tlast}) === 1'bx) viol_misc = viol_misc + 1;
+            // Payload stable until accepted
+            if (sk_pv && !sk_pr) begin
+                if (rs_tvalid !== 1'b1 || rs_tdata !== sk_pd || rs_tlast !== sk_pl)
+                    viol_axis = viol_axis + 1;
+            end
+            sk_pv = rs_tvalid;  sk_pr = rs_tready;  sk_pd = rs_tdata;  sk_pl = rs_tlast;
+            if (rs_tvalid && !rs_tready) rs_wait = rs_wait + 1;
+
+            if (rs_tvalid && rs_tready) begin
+                rs_cnt = rs_cnt + 1;
+                if (rs_mark) begin
+                    rs_first = rs_cyc;
+                    rs_mark  = 1'b0;
+                end
+                rs_last = rs_cyc;
+                if (exp_rq.size() == 0) begin
+                    rs_extra = rs_extra + 1;
+                end else begin
+                    e = exp_rq.pop_front();
+                    if (rs_tdata !== e[63:0] || rs_tlast !== e[64]) begin
+                        rs_bad = rs_bad + 1;
+                        if (rs_bad <= 4)
+                            $display("[INFO] env%0d %s: stream beat %h/%0b, expected %h/%0b @%t",
+                                     ID, cur_tag, rs_tdata, rs_tlast, e[63:0], e[64], $realtime);
+                    end
+                end
+            end
+            rs_tready <= sink_en && ($urandom_range(0, 99) < sink_pct);
+        end
+    end
+
+    // Write and read bursts in flight in the same cycle (R7)
+    integer both_busy;
+    always @(posedge m_clk) if (busy === 1'b1 && rd_busy === 1'b1) both_busy = both_busy + 1;
+
+    //-----------------------------------------------------------------------------------
     // Model and control
     //-----------------------------------------------------------------------------------
     integer sp;                          // stream words the model has consumed
@@ -336,17 +536,23 @@ module dma_env
         end
     endtask
 
+    // Reset every domain; read beats still expected on the stream are dropped with the
+    // read FIFO.
     task automatic do_reset();
         begin
-            s_rst_n <= 1'b0;
-            m_rst_n <= 1'b0;
+            s_rst_n  <= 1'b0;
+            m_rst_n  <= 1'b0;
+            rs_rst_n <= 1'b0;
             repeat (8) @(posedge m_clk);
-            s_rst_n <= 1'b1;
-            m_rst_n <= 1'b1;
+            exp_rq.delete();
+            s_rst_n  <= 1'b1;
+            m_rst_n  <= 1'b1;
+            rs_rst_n <= 1'b1;
             repeat (8) @(posedge m_clk);
         end
     endtask
 
+    // The control inputs are scrambled after the start pulse: the DMA must latch them.
     task automatic start_only(input [31:0] addr, input [AXL-1:0] len);
         begin
             @(posedge m_clk);
@@ -355,6 +561,8 @@ module dma_env
             w_start <= 1'b1;
             @(posedge m_clk);
             w_start <= 1'b0;
+            w_addr  <= $urandom;
+            w_len   <= $urandom;
         end
     endtask
 
@@ -424,11 +632,103 @@ module dma_env
         rnd64 = {$urandom, $urandom};
     endfunction
 
+    // Beats one read burst must deliver on the stream: memory as the slave will serve it
+    task automatic model_read(input [31:0] addr, input [AXL-1:0] len, input bit tl);
+        integer i;
+        begin
+            for (i = 0; i <= len; i = i + 1)
+                exp_rq.push_back({(USE_TLAST != 0) && tl && (i == len), mem[(addr >> 3) + i]});
+        end
+    endtask
+
+    task automatic rd_start_only(input [31:0] addr, input [AXL-1:0] len, input bit tl);
+        begin
+            @(posedge m_clk);
+            rd_addr  <= addr;
+            rd_len   <= len;
+            rd_tl    <= tl;
+            rd_start <= 1'b1;
+            @(posedge m_clk);
+            rd_start <= 1'b0;
+            rd_addr  <= $urandom;
+            rd_len   <= $urandom;
+            rd_tl    <= $urandom_range(0, 1);
+        end
+    endtask
+
+    // One read burst: model it (mdl = 0: the caller has queued the expected beats), run
+    // it, and check the AXI side. read_done covers the AXI burst only, so the stream may
+    // still be sending it on return. dup = 1 pulses start again while busy (ignored).
+    integer last_rd_cycles;              // m_clk cycles the last read was busy
+
+    task automatic dma_read(input [31:0] addr, input [AXL-1:0] len, input bit tl,
+                            input bit dup, input bit mdl);
+        integer g, ar0, rb0, rc0;
+        begin
+            if (!abort) begin
+                g = 0;
+                while (!rd_done && g < TMO) begin @(posedge m_clk); g = g + 1; end
+                ar0 = ar_cnt;
+                rb0 = rburst_cnt;
+                rc0 = r_cnt;
+                if (mdl) model_read(addr, len, tl);
+                rd_start_only(addr, len, tl);
+                g = 0;
+                while (!rd_busy && g < 10) begin @(posedge m_clk); g = g + 1; end
+                check("read busy after start", rd_busy);
+                check("read done low while busy", rd_done === 1'b0);
+                if (dup) begin
+                    @(posedge m_clk);
+                    rd_addr  <= addr + 32'h800;
+                    rd_len   <= len + 1'b1;
+                    rd_start <= 1'b1;
+                    @(posedge m_clk);
+                    rd_start <= 1'b0;
+                end
+                g = 0;
+                while (rd_busy && g < TMO) begin @(posedge m_clk); g = g + 1; end
+                last_rd_cycles = g;
+                if (rd_busy) begin
+                    check("read burst completes (timeout)", 1'b0);
+                    abort = 1'b1;
+                    do_reset();
+                end else begin
+                    check("read done flag high after burst", rd_done);
+                    check("one AR per start", ar_cnt == ar0 + 1);
+                    check("one R burst per start", rburst_cnt == rb0 + 1);
+                    check("R beats per burst", r_cnt == rc0 + len + 1);
+                end
+            end
+        end
+    endtask
+
+    task automatic read_drain(input integer tmo);
+        integer g;
+        begin
+            g = 0;
+            while (exp_rq.size() > 0 && g < tmo) begin @(posedge m_clk); g = g + 1; end
+            check("stream delivered every read beat", exp_rq.size() == 0);
+            repeat (16) @(posedge m_clk);
+        end
+    endtask
+
+    task automatic end_read();
+        begin
+            check("stream data and TLAST match memory", rs_bad == 0);
+            check("no stream beat without a read", rs_extra == 0);
+            check("stream payload stable until accepted", viol_axis == 0);
+            check("no AR protocol violation", viol_ar == 0);
+            check("reads stay within a 4 KB page", viol_4k == 0);
+            check("no unknown or malformed signals", viol_misc == 0);
+        end
+    endtask
+
     //-----------------------------------------------------------------------------------
     // Test sequence
     //-----------------------------------------------------------------------------------
     integer i, j, nb, addr_i, rem, want, pk;
     integer pk_len [0:11];
+    integer rc0, rs0, rst0, g0;
 
     initial begin : SUITE
         done = 1'b0;
@@ -441,6 +741,12 @@ module dma_env
         st_n = 0; st_sent = 0; st_en = 1'b0; st_valid_pct = 100;
         w_ready_pct = W_READY_PCT;
         sp = 0; exp_beats = 0; exp_tlast = 1'b0; abort = 1'b0;
+        ar_cnt = 0; r_cnt = 0; rburst_cnt = 0; r_stall = 0; viol_ar = 0; viol_4k = 0;
+        r_valid_pct = W_READY_PCT; rk = 0;
+        rs_cnt = 0; rs_bad = 0; rs_extra = 0; viol_axis = 0; rs_wait = 0;
+        rs_cyc = 0; rs_first = 0; rs_last = 0; rs_mark = 1'b0;
+        sink_en = 1'b1; sink_pct = W_READY_PCT;
+        both_busy = 0; last_rd_cycles = 0;
         init_mem();
         wait (go === 1'b1);
         do_reset();
@@ -607,13 +913,170 @@ module dma_env
         dma_burst(32'h6240, 8'd7, 1'b0);
         end_test();
 
+        //== Read-back path ===============================================================
+        if (USE_READ == 0) begin
+            //-- R0: read path absent ----------------------------------------------------
+            cur_tag = "R0";
+            rd_start_only(32'h0000, 8'd7, 1'b1);
+            repeat (40) @(posedge m_clk);
+            check("read idle without USE_READ", rd_done === 1'b1 && rd_busy === 1'b0);
+            check("AXI read channels quiet without USE_READ",
+                  arvalid === 1'b0 && rready === 1'b0 && ar_cnt == 0);
+            check("stream master quiet without USE_READ",
+                  rs_tvalid === 1'b0 && rs_tlast === 1'b0 && rs_cnt == 0);
+        end else begin
+            //-- R1: round trip: write a stream, read it back ---------------------------
+            cur_tag = "R1";
+            st_reset(); sp = 0;
+            for (i = 0; i < 32; i = i + 1) st_add(rnd64(), (i % 8) == 7);
+            st_en = 1'b1;
+            for (i = 0; i < 4; i = i + 1) dma_burst(32'h7000 + i * 64, 8'd7, 1'b0);
+            end_test();
+            // One 32-beat burst, one packet: the stream must return the source's words
+            for (i = 0; i < 32; i = i + 1)
+                exp_rq.push_back({(USE_TLAST != 0) && (i == 31), st_data[i]});
+            dma_read(32'h7000, 8'd31, 1'b1, 1'b0, 1'b0);
+            read_drain(TMO);
+            // Four 8-beat bursts forming one packet: TLAST only on the last beat
+            for (i = 0; i < 4; i = i + 1) dma_read(32'h7000 + i * 64, 8'd7, i == 3, 1'b0, 1'b1);
+            read_drain(TMO);
+            end_read();
+
+            //-- R2: single-beat reads ---------------------------------------------------
+            cur_tag = "R2";
+            for (i = 0; i < 8; i = i + 1)
+                dma_read($urandom_range(0, MEMW - 1) * 8, 8'd0, 1'b1, 1'b0, 1'b1);
+            read_drain(TMO);
+            end_read();
+
+            //-- R3: one 256-beat read ---------------------------------------------------
+            cur_tag = "R3";
+            rs_mark = 1'b1;
+            dma_read(32'h6000, 8'd255, 1'b1, 1'b0, 1'b1);
+            read_drain(TMO);
+            end_read();
+            if (W_READY_PCT == 100 && RDSAMPLE >= 256) begin
+                check("AXI read burst at one beat per clock", last_rd_cycles <= 256 + 6);
+                check("stream at one beat per clock", rs_last - rs_first == 255);
+            end
+
+            //-- R4: random reads, gaps and back-pressure -------------------------------
+            cur_tag = "R4";
+            r_valid_pct = 60; sink_pct = 60;
+            for (i = 0; i < 40; i = i + 1) begin
+                want   = $urandom_range(0, 31);
+                addr_i = $urandom_range(0, 7) * 4096 + $urandom_range(0, 511 - want) * 8;
+                dma_read(addr_i, want[AXL-1:0], $urandom_range(0, 1) == 1, 1'b0, 1'b1);
+            end
+            read_drain(TMO);
+            end_read();
+            r_valid_pct = W_READY_PCT; sink_pct = W_READY_PCT;
+
+            //-- R5: start while busy ----------------------------------------------------
+            cur_tag = "R5";
+            r_valid_pct = 30;
+            dma_read(32'h0100, 8'd15, 1'b1, 1'b1, 1'b1);
+            dma_read(32'h0200, 8'd3,  1'b0, 1'b1, 1'b1);
+            read_drain(TMO);
+            end_read();
+            r_valid_pct = W_READY_PCT;
+
+            //-- R6: slow sink, slow slave, and a mix ------------------------------------
+            cur_tag = "R6";
+            g0 = rs_wait;
+            for (j = 0; j < 3; j = j + 1) begin
+                case (j)
+                    0: begin sink_pct = 10;  r_valid_pct = 100; end
+                    1: begin sink_pct = 100; r_valid_pct = 10;  end
+                    default: begin sink_pct = 30; r_valid_pct = 40; end
+                endcase
+                dma_read(32'h0400 + j * 256, 8'd31, 1'b1, 1'b0, 1'b1);
+                dma_read(32'h0480 + j * 256, 8'd15, 1'b0, 1'b0, 1'b1);
+                read_drain(TMO);
+            end
+            end_read();
+            check("TVALID raised without waiting for TREADY", rs_wait > g0);
+            sink_pct = W_READY_PCT; r_valid_pct = W_READY_PCT;
+
+            //-- R7: write and read at the same time -------------------------------------
+            cur_tag = "R7";
+            st_reset(); sp = 0;
+            for (i = 0; i < 64; i = i + 1) st_add(rnd64(), (i % 8) == 7);
+            st_en = 1'b1; st_valid_pct = 70; r_valid_pct = 70; sink_pct = 70;
+            g0 = both_busy;
+            fork
+                for (int b = 0; b < 8; b = b + 1) dma_burst(32'h3800 + b * 64, 8'd7, 1'b0);
+                for (int c = 0; c < 8; c = c + 1) dma_read(32'h0000 + c * 128, 8'd15, c[0], 1'b0, 1'b1);
+            join
+            read_drain(TMO);
+            end_test();
+            end_read();
+            check("write and read bursts overlapped", both_busy > g0);
+            st_valid_pct = 100; r_valid_pct = W_READY_PCT; sink_pct = W_READY_PCT;
+
+            //-- R8: read FIFO full, R channel back-pressure -----------------------------
+            if (EXTRA == 1) begin
+                cur_tag = "R8";
+                sink_en = 1'b0; r_valid_pct = 100;
+                repeat (8) @(posedge m_clk);
+                rc0 = r_cnt; rst0 = r_stall; rs0 = rs_cnt;
+                model_read(32'h0C00, 8'd63, 1'b1);
+                rd_start_only(32'h0C00, 8'd63, 1'b1);
+                repeat (400) @(posedge m_clk);
+                check("read stalls while the read FIFO is full", rd_busy === 1'b1 && r_stall > rst0);
+                check("read FIFO accepted about its depth",
+                      r_cnt - rc0 >= RDSAMPLE && r_cnt - rc0 <= RDSAMPLE + 2);
+                check("nothing sent while TREADY is low", rs_cnt == rs0);
+                sink_en = 1'b1;
+                g0 = 0;
+                while (rd_busy && g0 < TMO) begin @(posedge m_clk); g0 = g0 + 1; end
+                check("stalled read completes once the stream drains", rd_done === 1'b1 && r_cnt - rc0 == 64);
+                read_drain(TMO);
+                end_read();
+                r_valid_pct = W_READY_PCT;
+            end
+
+            //-- R9: deep read FIFO ------------------------------------------------------
+            if (EXTRA == 2) begin
+                cur_tag = "R9";
+                sink_en = 1'b0;
+                repeat (8) @(posedge m_clk);
+                rs0 = rs_cnt;
+                for (i = 0; i < 5; i = i + 1) dma_read(32'h0000 + i * 2048, 8'd255, 1'b0, 1'b0, 1'b1);
+                dma_read(32'h2800, 8'd219, 1'b1, 1'b0, 1'b1);
+                check("1500 words buffered in the read FIFO", rs_cnt == rs0 && exp_rq.size() == 1500);
+                sink_en = 1'b1;
+                read_drain(TMO);
+                end_read();
+            end
+
+            //-- R10: reset mid-read -----------------------------------------------------
+            cur_tag = "R10";
+            sink_en = 1'b0; r_valid_pct = 30;
+            repeat (8) @(posedge m_clk);
+            rc0 = r_cnt;
+            rd_start_only(32'h1000, 8'd63, 1'b1);
+            repeat (60) @(posedge m_clk);
+            check("read busy mid-burst", rd_busy === 1'b1 && r_cnt > rc0 && r_cnt - rc0 < 64);
+            do_reset();
+            check("read idle after reset", rd_done === 1'b1 && rd_busy === 1'b0);
+            check("AXI read quiet after reset", arvalid === 1'b0 && rready === 1'b0 && rvalid === 1'b0);
+            check("stream quiet after reset", rs_tvalid === 1'b0);
+            sink_en = 1'b1; r_valid_pct = W_READY_PCT;
+            dma_read(32'h1400, 8'd15, 1'b1, 1'b0, 1'b1);
+            dma_read(32'h1480, 8'd15, 1'b1, 1'b0, 1'b1);
+            read_drain(TMO);
+            end_read();
+        end
+
         //-- Totals ---------------------------------------------------------------------
         cur_tag = "totals";
         check("every burst got one response", b_cnt == burst_cnt);
         check("no test aborted on timeout", !abort);
         check("W beat count matches AW lengths", w_cnt >= burst_cnt);
-        $display("env%0d (USE_TLAST=%0d, FIFO=%0d, AW_MODE=%0d): %0d bursts, %0d W beats, %0d PASS, %0d FAIL",
-                 ID, USE_TLAST, AXSAMPLE, AW_MODE, burst_cnt, w_cnt, pass_count, fail_count);
+        $display("env%0d (USE_TLAST=%0d, FIFO=%0d, AW_MODE=%0d, USE_READ=%0d, read FIFO=%0d): %0d bursts, %0d W beats, %0d reads, %0d R beats, %0d stream beats, %0d PASS, %0d FAIL",
+                 ID, USE_TLAST, AXSAMPLE, AW_MODE, USE_READ, RDSAMPLE, burst_cnt, w_cnt,
+                 rburst_cnt, r_cnt, rs_cnt, pass_count, fail_count);
         done = 1'b1;
     end
 
@@ -622,26 +1085,34 @@ endmodule : dma_env
 
 module axis_to_axim_dma_tb;
 
-    reg s_clk = 1'b0;
-    reg m_clk = 1'b0;
-    always #5  s_clk = ~s_clk;           // 100 MHz stream clock
-    always #2  m_clk = ~m_clk;           // 250 MHz AXI clock
+    reg s_clk  = 1'b0;
+    reg m_clk  = 1'b0;
+    reg rs_clk = 1'b0;
+    always #5   s_clk  = ~s_clk;         // 100 MHz stream clock
+    always #2   m_clk  = ~m_clk;         // 250 MHz AXI clock
+    always #3.5 rs_clk = ~rs_clk;        // ~143 MHz read-back stream clock
 
     wire done0, done1, done2, done3, done4, done5;
     integer p0, f0, p1, f1, p2, f2, p3, f3, p4, f4, p5, f5;
 
-    dma_env #(.ID(0), .USE_TLAST(0), .AXSAMPLE(64),   .AW_MODE(1), .W_READY_PCT(100), .EXTRA(0))
-        u_env0 (.s_clk(s_clk), .m_clk(m_clk), .go(1'b1),  .done(done0), .pass_count(p0), .fail_count(f0));
-    dma_env #(.ID(1), .USE_TLAST(1), .AXSAMPLE(64),   .AW_MODE(1), .W_READY_PCT(100), .EXTRA(0))
-        u_env1 (.s_clk(s_clk), .m_clk(m_clk), .go(done0), .done(done1), .pass_count(p1), .fail_count(f1));
-    dma_env #(.ID(2), .USE_TLAST(1), .AXSAMPLE(16),   .AW_MODE(2), .W_READY_PCT(50),  .EXTRA(1))
-        u_env2 (.s_clk(s_clk), .m_clk(m_clk), .go(done1), .done(done2), .pass_count(p2), .fail_count(f2));
-    dma_env #(.ID(3), .USE_TLAST(0), .AXSAMPLE(16),   .AW_MODE(0), .W_READY_PCT(70),  .EXTRA(1))
-        u_env3 (.s_clk(s_clk), .m_clk(m_clk), .go(done2), .done(done3), .pass_count(p3), .fail_count(f3));
-    dma_env #(.ID(4), .USE_TLAST(1), .AXSAMPLE(2048), .AW_MODE(0), .W_READY_PCT(100), .EXTRA(2))
-        u_env4 (.s_clk(s_clk), .m_clk(m_clk), .go(done3), .done(done4), .pass_count(p4), .fail_count(f4));
-    dma_env #(.ID(5), .USE_TLAST(0), .AXSAMPLE(2048), .AW_MODE(1), .W_READY_PCT(100), .EXTRA(2))
-        u_env5 (.s_clk(s_clk), .m_clk(m_clk), .go(done4), .done(done5), .pass_count(p5), .fail_count(f5));
+    dma_env #(.ID(0), .USE_TLAST(0), .AXSAMPLE(64),   .AW_MODE(1), .W_READY_PCT(100), .EXTRA(0),
+              .USE_READ(0))
+        u_env0 (.s_clk(s_clk), .m_clk(m_clk), .rs_clk(rs_clk), .go(1'b1),  .done(done0), .pass_count(p0), .fail_count(f0));
+    dma_env #(.ID(1), .USE_TLAST(1), .AXSAMPLE(64),   .AW_MODE(1), .W_READY_PCT(100), .EXTRA(0),
+              .USE_READ(1), .RDSAMPLE(512))
+        u_env1 (.s_clk(s_clk), .m_clk(m_clk), .rs_clk(rs_clk), .go(done0), .done(done1), .pass_count(p1), .fail_count(f1));
+    dma_env #(.ID(2), .USE_TLAST(1), .AXSAMPLE(16),   .AW_MODE(2), .W_READY_PCT(50),  .EXTRA(1),
+              .USE_READ(1), .RDSAMPLE(16))
+        u_env2 (.s_clk(s_clk), .m_clk(m_clk), .rs_clk(rs_clk), .go(done1), .done(done2), .pass_count(p2), .fail_count(f2));
+    dma_env #(.ID(3), .USE_TLAST(0), .AXSAMPLE(16),   .AW_MODE(0), .W_READY_PCT(70),  .EXTRA(1),
+              .USE_READ(1), .RDSAMPLE(16))
+        u_env3 (.s_clk(s_clk), .m_clk(m_clk), .rs_clk(rs_clk), .go(done2), .done(done3), .pass_count(p3), .fail_count(f3));
+    dma_env #(.ID(4), .USE_TLAST(1), .AXSAMPLE(2048), .AW_MODE(0), .W_READY_PCT(100), .EXTRA(2),
+              .USE_READ(1), .RDSAMPLE(2048))
+        u_env4 (.s_clk(s_clk), .m_clk(m_clk), .rs_clk(rs_clk), .go(done3), .done(done4), .pass_count(p4), .fail_count(f4));
+    dma_env #(.ID(5), .USE_TLAST(0), .AXSAMPLE(2048), .AW_MODE(1), .W_READY_PCT(100), .EXTRA(2),
+              .USE_READ(0))
+        u_env5 (.s_clk(s_clk), .m_clk(m_clk), .rs_clk(rs_clk), .go(done4), .done(done5), .pass_count(p5), .fail_count(f5));
 
     initial begin : FINISH
         wait (done5 === 1'b1);
