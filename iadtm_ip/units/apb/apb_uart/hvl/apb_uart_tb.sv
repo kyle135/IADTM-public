@@ -11,7 +11,9 @@ module apb_uart_tb;
     localparam logic [A-1:0] ADDR_CTRL   = 'h08;
     localparam logic [A-1:0] ADDR_STATUS = 'h0C;
     localparam logic [A-1:0] ADDR_RXDATA = 'h10;
-    localparam int           CLK_FREQ    = 1_000_000;
+    // The DUT's nominal clock: BAUD 100000 is 160 pclk per bit, a rate that
+    // needs more than 16 bits of BAUD.
+    localparam int           CLK_FREQ    = 16_000_000;
 
     logic pclk;
     logic presetn;
@@ -91,7 +93,8 @@ module apb_uart_tb;
         end
     endtask
 
-    task automatic apb_write(input logic [A-1:0] addr, input logic [D-1:0] data);
+    task automatic apb_write(input logic [A-1:0] addr, input logic [D-1:0] data,
+                             input logic [(D/8)-1:0] strb = {(D/8){1'b1}});
         begin
             @(negedge pclk);
             paddr   = addr;
@@ -99,7 +102,7 @@ module apb_uart_tb;
             pwrite  = 1'b1;
             penable = 1'b0;
             pwdata  = data;
-            pstrb   = {(D/8){1'b1}};
+            pstrb   = strb;
 
             @(posedge pclk);
             @(negedge pclk);
@@ -173,9 +176,16 @@ module apb_uart_tb;
 
         check_bit("txd idle high", 1'b1, txd);
 
-        apb_write(ADDR_BAUD, 32'd9600);
+        apb_write(ADDR_BAUD, 32'd115200);                 // a 16-bit BAUD stored 49664
         apb_read(ADDR_BAUD, rd);
-        check_equal("baud readback", 32'd9600, rd);
+        check_equal("baud readback above 16 bits", 32'd115200, rd);
+        apb_write(ADDR_BAUD, 32'hA5A5_2580, 4'b0011);     // PSTRB writes only its byte lanes
+        apb_read(ADDR_BAUD, rd);
+        check_equal("baud bytes 0-1 alone keep bytes 2-3", 32'h0001_2580, rd);
+        apb_write(ADDR_BAUD, 32'hFFFF_FFFF, 4'b1000);
+        apb_read(ADDR_BAUD, rd);
+        check_equal("baud byte 3 alone", 32'hFF01_2580, rd);
+        apb_write(ADDR_BAUD, 32'd115200);
 
         apb_write(ADDR_TXDATA, 32'h0000_00A5);
         apb_read(ADDR_TXDATA, rd);
@@ -203,15 +213,15 @@ module apb_uart_tb;
             wait_cycles++;
         end while (!rd[3] && (wait_cycles < 5000));
 
-        apb_write(ADDR_BAUD, 32'd6250);                   // 160 pclk per bit
+        apb_write(ADDR_BAUD, 32'd100_000);                // 160 pclk per bit; a 16-bit BAUD stored 34464
         apb_write(ADDR_CTRL, 32'h0000_000C);              // 16x, 1 stop bit, 8 data bits
         repeat (100) @(posedge pclk);                     // generator switches to the new rate
-        bclks = rx_bit_clocks(6250);
+        bclks = rx_bit_clocks(100_000);
         send_rx(8'hA7, 8, bclks, 1'b1);
         apb_read(ADDR_STATUS, rd);
-        check_bit("rx 6250 baud: rx_valid set", 1'b1, rd[0]);
+        check_bit("rx 100000 baud: rx_valid set", 1'b1, rd[0]);
         apb_read(ADDR_RXDATA, rd);
-        check_equal("rx 6250 baud: RXDATA", 32'h0000_00A7, rd);
+        check_equal("rx 100000 baud: RXDATA", 32'h0000_00A7, rd);
         apb_read(ADDR_STATUS, rd);
         check_bit("rx: RXDATA read clears rx_valid", 1'b0, rd[0]);
 
@@ -241,6 +251,27 @@ module apb_uart_tb;
         apb_write(ADDR_CTRL, 32'h0000_020C);              // CTRL[9] clears the overrun
         apb_read(ADDR_STATUS, rd);
         check_bit("rx overrun cleared", 1'b0, rd[2]);
+
+        // ---- TX: a data bit lasts CLK_FREQ / BAUD clocks at BAUD 100000 ------------
+        // 0xA5 sends data bit 0 high and bit 1 low, so bit 0 is one high pulse. (The
+        // start bit is not timed: it begins on the write, not on a tick.)
+        apb_write(ADDR_TXDATA, 32'h0000_00A5);
+        wait_cycles = 0;
+        while ((txd !== 1'b0) && (wait_cycles < 2000)) begin   // start bit
+            @(posedge pclk);
+            wait_cycles++;
+        end
+        wait_cycles = 0;
+        while ((txd !== 1'b1) && (wait_cycles < 2000)) begin   // data bit 0
+            @(posedge pclk);
+            wait_cycles++;
+        end
+        wait_cycles = 0;
+        while ((txd !== 1'b0) && (wait_cycles < 2000)) begin   // data bit 1
+            @(posedge pclk);
+            wait_cycles++;
+        end
+        check_equal("tx 100000 baud: data bit length in pclk", 32'(bclks), 32'(wait_cycles));
 
         $display("[SUMMARY] apb_uart_tb: %0d passed, %0d failed", pass_count, fail_count);
         if (fail_count > 0)

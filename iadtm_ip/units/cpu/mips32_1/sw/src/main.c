@@ -19,8 +19,8 @@ static inline void mmio_write32(uintptr_t addr, uint32_t value) {
     *(volatile uint32_t *)addr = value;
 }
 
-static void uart_set_baud(uint16_t baud) {
-    mmio_write32(UART_BASE_ADDR + UART_BAUD_OFF, (uint32_t)baud);
+static void uart_set_baud(uint32_t baud) {
+    mmio_write32(UART_BASE_ADDR + UART_BAUD_OFF, baud);
 }
 
 static void uart_putc(char c) {

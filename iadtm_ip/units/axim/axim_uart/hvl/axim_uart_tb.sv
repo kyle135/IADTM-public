@@ -17,7 +17,8 @@
 //
 //   What is tested:
 //     T01  Reset state: STATUS reads tx_ready=1, rx_valid=0, rx_overrun=0.
-//     T02  BAUD register write-then-readback.
+//     T02  BAUD register write-then-readback of a rate above 65535, and byte
+//          writes that change only their own byte lanes.
 //     T03  CTRL register write-then-readback (oversampling/stop/data count).
 //     T04  TXDATA write triggers a transmission: STATUS.tx_ready drops while
 //          busy, TxD falls (start bit) shortly after, and tx_ready returns
@@ -62,7 +63,7 @@ module axim_uart_tb;
     // Simulation / DUT parameters
     // -------------------------------------------------------------------------
     localparam int CLK_HALF  = 5;            // 100 MHz system clock (10 ns period)
-    localparam int CLK_FREQ  = 1_000_000;    // 1 MHz fed to the DUT -> fast RX/TX bit periods in sim
+    localparam int CLK_FREQ  = 16_000_000;   // Nominal 16 MHz fed to the DUT -> fast RX/TX bit periods in sim
     localparam int AXA = 32;
     localparam int AXL =  8;
     localparam int AXS =  3;
@@ -81,7 +82,8 @@ module axim_uart_tb;
     localparam [AXR-1:0] RESP_OKAY   = 2'b00;
     localparam [AXR-1:0] RESP_SLVERR = 2'b10;
 
-    localparam int TX_BAUD         = 10_000;             // BAUD register value used for the TX tests
+    localparam int TX_BAUD         = 160_000;            // BAUD register value used for the TX tests: 100 clocks
+                                                         // per bit, a rate that needs more than 16 bits of BAUD
 
     // -------------------------------------------------------------------------
     // DUT ports
@@ -419,13 +421,19 @@ module axim_uart_tb;
                  {rdval[3:2], rdval[0]}, 3'b100);
 
         // --- T02: BAUD register write/readback -----------------------------
-        axi_write(ADDR_BAUD, 32'h0000_4800, 4'b0011, wrval);   // 16'h4800 = 18432 bps
+        axi_write(ADDR_BAUD, 32'd115_200, 4'b1111, wrval);     // a 16-bit BAUD stored 49664
         check_eq(2, "BAUD write resp", wrval, RESP_OKAY);
         axi_read(ADDR_BAUD, rdval, rrval);
-        check_eq(2, "BAUD readback", rdval[15:0], 16'h4800);
+        check_eq(2, "BAUD readback above 16 bits", rdval, 32'd115_200);
+        axi_write(ADDR_BAUD, 32'hA5A5_4800, 4'b0011, wrval);   // WSTRB writes only its byte lanes
+        axi_read(ADDR_BAUD, rdval, rrval);
+        check_eq(2, "BAUD bytes 0-1 alone keep bytes 2-3", rdval, 32'h0001_4800);
+        axi_write(ADDR_BAUD, 32'hFFFF_FFFF, 4'b1000, wrval);
+        axi_read(ADDR_BAUD, rdval, rrval);
+        check_eq(2, "BAUD byte 3 alone", rdval, 32'hFF01_4800);
 
         // Restore a BAUD fast enough to keep the TX test's frame short in sim.
-        axi_write(ADDR_BAUD, 32'h0000_2710, 4'b0011, wrval);   // 16'h2710 = 10000 bps
+        axi_write(ADDR_BAUD, TX_BAUD, 4'b1111, wrval);
         check_eq(2, "BAUD restore resp", wrval, RESP_OKAY);
 
         // --- T03: CTRL register write/readback ------------------------------

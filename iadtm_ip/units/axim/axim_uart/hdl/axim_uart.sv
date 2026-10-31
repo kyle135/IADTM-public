@@ -86,7 +86,8 @@ module axim_uart
     //
     //   0x00 TXDATA [ 7:0] RW  write: byte to transmit (also triggers TX if idle);
     //                          read: last byte written
-    //   0x04 BAUD   [15:0] RW  baud rate in bits per second (TX and RX)
+    //   0x04 BAUD   [31:0] RW  baud rate in bits per second (TX and RX); each WSTRB
+    //                          bit writes its own byte (FEAT-037: it was [15:0])
     //   0x08 CTRL   [   0] RW  oversampling_mode (0 = 16x, 1 = 13x)
     //               [   1] RW  stop_count (0=1 stop bit, 1=2; RX checks only the first)
     //               [ 3:2] RW  data_count (00=5 .. 11=8 data bits)
@@ -132,7 +133,7 @@ module axim_uart
     reg  [5:0]    r_raddr;
 
     reg           r_oversampling_mode;   // 0=16x oversampling, 1=8x oversampling
-    reg  [15:0]   r_baud_rate;           // TX baud rate divisor
+    reg  [31:0]   r_baud_rate;           // baud rate in bits per second (TX and RX)
     reg           r_stop_count;          // 0=1 stop bit, 1=2 stop bits
     reg  [ 1:0]   r_data_count;          // 00=5 bits .. 11=8 bits
     reg           r_parity_en;           // 1 = TX sends a parity bit
@@ -178,7 +179,7 @@ module axim_uart
             r_raddr        <= 6'h0;
 
             r_oversampling_mode <= 1'b0;
-            r_baud_rate         <= 16'd9600;
+            r_baud_rate         <= 32'd9600;
             r_stop_count        <= 1'b0;
             r_data_count        <= 2'b11;
             r_parity_en         <= 1'b0;
@@ -245,8 +246,10 @@ module axim_uart
                                 end
                             end
                             ADDR_BAUD: begin
-                                if (s_axim_wstrb[0] || s_axim_wstrb[1])
-                                    r_baud_rate <= s_axim_wdata[15:0];
+                                if (s_axim_wstrb[0]) r_baud_rate[ 7: 0] <= s_axim_wdata[ 7: 0];
+                                if (s_axim_wstrb[1]) r_baud_rate[15: 8] <= s_axim_wdata[15: 8];
+                                if (s_axim_wstrb[2]) r_baud_rate[23:16] <= s_axim_wdata[23:16];
+                                if (s_axim_wstrb[3]) r_baud_rate[31:24] <= s_axim_wdata[31:24];
                             end
                             ADDR_CTRL: begin
                                 if (s_axim_wstrb[0]) begin
@@ -294,7 +297,7 @@ module axim_uart
                             s_axim_rresp <= RESP_OKAY;
                         end
                         ADDR_BAUD: begin
-                            s_axim_rdata <= {{(AXD-16){1'b0}}, r_baud_rate};
+                            s_axim_rdata <= {{(AXD-32){1'b0}}, r_baud_rate};
                             s_axim_rresp <= RESP_OKAY;
                         end
                         ADDR_CTRL: begin
@@ -344,7 +347,7 @@ module axim_uart
         //-----------------------------------------//------------------------------------
         // Configuration Signals                   // Direction, Size & Descriptions
         //-----------------------------------------//------------------------------------
-        .baud_rate          ( r_baud_rate       ), // [I][16] Baud rate for uart communication
+        .baud_rate          ( r_baud_rate       ), // [I][32] Baud rate for uart communication
         .oversampling_mode  ( r_oversampling_mode), // [I][1] Oversampling mode (0: 16x, 1: 13x)
         //-----------------------------------------//------------------------------------
         // Timing Strobes and clocks               // Direction, Size & Descriptions
@@ -369,7 +372,7 @@ module axim_uart
         // Configuration and Status Signals         // Direction, Size & Descriptions
         //------------------------------------------//-----------------------------------
         .oversampling_mode  ( r_oversampling_mode), // [I][1] Oversampling mode
-        .baud_rate          ( r_baud_rate        ), // [I][16] Baud rate
+        .baud_rate          ( r_baud_rate        ), // [I][32] Baud rate
         .stop_count         ( r_stop_count       ), // [I][1] Stop bit count
         .data_count         ( r_data_count       ), // [I][2] Data bit count
         .parity_en          ( r_parity_en        ), // [I][1] Send a parity bit
@@ -400,7 +403,7 @@ module axim_uart
         // Configuration Signals                    // Direction, Size & Descriptions
         //------------------------------------------//-----------------------------------
         .oversampling_mode  ( r_oversampling_mode), // [I][1] Oversampling mode
-        .baud_rate          ( r_baud_rate        ), // [I][16] Baud rate
+        .baud_rate          ( r_baud_rate        ), // [I][32] Baud rate
         .stop_count         ( r_stop_count       ), // [I][1] Stop bit count (RX checks the first)
         .data_count         ( r_data_count       ), // [I][2] Data bit count
         .parity_en          ( r_parity_en        ), // [I][1] Expect a parity bit

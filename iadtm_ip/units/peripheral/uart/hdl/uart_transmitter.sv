@@ -37,7 +37,7 @@ module uart_transmitter
     // Configuration and Status Signals     // Descriptions
     //--------------------------------------//-------------------------------------------
     input  wire         oversampling_mode,  // Oversampling mode
-    input  wire [ 15:0] baud_rate,          // Baud rate
+    input  wire [ 31:0] baud_rate,          // Baud rate
     input  wire         stop_count,         // Stop bit count
     input  wire [  1:0] data_count,         // Data bit count
     input  wire         parity_en,          // 1 = send a parity bit after the data bits

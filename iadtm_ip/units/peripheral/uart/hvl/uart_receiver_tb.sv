@@ -46,7 +46,7 @@ module uart_receiver_tb;
     logic        clk = 1'b0;
     logic        rst_n;
     logic        oversampling_mode;
-    logic [15:0] baud_rate;
+    logic [31:0] baud_rate;
     logic        stop_count;
     logic [ 1:0] data_count;
     logic        parity_en;
@@ -242,7 +242,7 @@ module uart_receiver_tb;
 
         rst_n             = 1'b0;
         oversampling_mode = 1'b0;
-        baud_rate         = 16'(BAUD);
+        baud_rate         = 32'(BAUD);
         stop_count        = 1'b0;
         data_count        = 2'b11;
         parity_en         = 1'b0;

@@ -23,7 +23,7 @@ module uart_transmitter_tb;
     logic         clk = 1'b0;
     logic         rst_n;
     logic         oversampling_mode;
-    logic [15:0]  baud_rate;
+    logic [31:0]  baud_rate;
     logic         stop_count;
     logic [1:0]   data_count;
     logic         transmit;
@@ -93,7 +93,7 @@ module uart_transmitter_tb;
     initial begin
         rst_n = 1'b0; transmit = 1'b0; parallel_in = '0; parallel_in_valid = 1'b0;
         oversampling_mode = 1'b0;          // 16x
-        baud_rate = 16'd1; stop_count = 1'b0; data_count = 2'd3;  // 8 data, 1 stop
+        baud_rate = 32'd1; stop_count = 1'b0; data_count = 2'd3;  // 8 data, 1 stop
         repeat (6) @(negedge clk);
 
         // T1 - idle line + not busy

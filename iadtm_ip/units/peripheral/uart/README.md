@@ -8,12 +8,12 @@ Unit path: `iadtm_ip/units/peripheral/uart`
 Reusable protocol-level UART components (bus-protocol agnostic wrappers consume these files).
 
 Current content:
-- `hdl/uart_timing_generator.sv` — turns `baud_rate` and `oversampling_mode` into the
-  `tx_clk`/`rx_clk` oversample clocks (16 or 13 ticks per bit). A phase accumulator sets
-  the rate, so the average baud rate is exact and every tick period is
-  `CLK_FREQ / (oversample × baud)` rounded down or up: a frame is never more than one
-  clock off. A new rate applies on the next clock. The tick rate tops out at one tick
-  every two clocks, and `baud_rate` 0 stops the clocks.
+- `hdl/uart_timing_generator.sv` — turns `baud_rate` (32 bits, bits per second) and
+  `oversampling_mode` into the `tx_clk`/`rx_clk` oversample clocks (16 or 13 ticks per
+  bit). A phase accumulator sets the rate, so the average baud rate is exact and every
+  tick period is `CLK_FREQ / (oversample × baud)` rounded down or up: a frame is never
+  more than one clock off. A new rate applies on the next clock. The tick rate tops out
+  at one tick every two clocks, and `baud_rate` 0 stops the clocks.
 - `hdl/uart_transmitter.sv` (5–8 data bits, 1 or 2 stop bits, optional even/odd parity via
   `parity_en` / `parity_odd`)
 - `hdl/uart_receiver.sv` — the matching receiver: 5–8 data bits, optional even/odd parity,
@@ -38,11 +38,13 @@ make verilator_all
 Builds and runs the unit's four benches under Verilator:
 
 - `hvl/uart_timing_generator_tb.sv` — five generators side by side (1, 20, 25, 50 and
-  100 MHz) at six baud rates from 1200 to 65535, 16× and 13× (144 checks): every tick
+  100 MHz) at ten baud rates from 1200 to 2^27, 16× and 13× (207 checks): every tick
   period rounds the ideal one, ten bits are within one clock of `10 × CLK_FREQ / baud`,
   rates above the limit give a tick every two clocks, `baud_rate` 0 stops the clocks,
-  and `clk_en` marks every clock edge. The generator that `BUG-017` describes fails
-  86 of these checks.
+  and `clk_en` marks every clock edge. 115200, 921600, 3000000 and 2^27 need more than
+  16 bits; at 2^27 the 16× step is 2^32, which a 32-bit step would wrap to 0. The
+  generator that `BUG-017` describes fails 90 checks, and the 16-bit one before
+  `FEAT-037` fails 22.
 - `hvl/uart_transmitter_tb.sv` — framing and payload of a transmitted frame (9 checks).
 - `hvl/uart_receiver_tb.sv` — the receiver on a real `uart_timing_generator`, fed frames
   bit-banged at random phases against the oversample ticks (238 checks): no frame while
@@ -55,5 +57,6 @@ Builds and runs the unit's four benches under Verilator:
 
 ## Known Issues / TODO
 
-- `baud_rate` is 16 bits, so 115200 cannot be set; widening it and the `BAUD` registers
-  of `apb_uart` and `axim_uart` is `FEAT-037` in the repository issue index.
+- `uart_transmitter` starts the start bit on the `transmit` pulse, not on a tick, so the
+  start bit lasts 15 to 16 ticks while every other bit lasts 16 (`BUG-031` in the
+  repository issue index).

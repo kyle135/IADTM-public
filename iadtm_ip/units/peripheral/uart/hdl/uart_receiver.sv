@@ -56,7 +56,7 @@ module uart_receiver
     // Configuration Signals                // Descriptions
     //--------------------------------------//-------------------------------------------
     input  wire          oversampling_mode, // Oversampling mode (0: 16x, 1: 13x)
-    input  wire [15:0]   baud_rate,         // Baud rate (unused: rx_clk already carries it)
+    input  wire [31:0]   baud_rate,         // Baud rate (unused: rx_clk already carries it)
     input  wire          stop_count,        // Stop bit count (unused: only the first is checked)
     input  wire [ 1:0]   data_count,        // Data bit count (00=5, 01=6, 10=7, 11=8)
     input  wire          parity_en,         // 1 = a parity bit follows the data bits

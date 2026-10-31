@@ -12,11 +12,14 @@
 //              uart_transmitter and uart_receiver do, and times one 10-bit
 //              frame's worth of ticks.
 //
-//              T01  Six baud rates x 16x/13x: every tick period is
+//              T01  Ten baud rates x 16x/13x: every tick period is
 //                   CLK_FREQ / (oversample x baud) rounded down or up, and ten
 //                   bits take 10 x CLK_FREQ / baud clocks within one clock
 //                   (BUG-017: the old generator ran up to 8.5 % fast). A rate
 //                   above one toggle per clock gives a tick every two clocks.
+//                   Four rates need more than 16 bits of baud_rate (FEAT-037);
+//                   at 2^27 baud the 16x step is 2^32, which a 32-bit step
+//                   would wrap to 0.
 //              T02  baud_rate 0 stops the clocks; a real rate restarts them.
 //              T03  tx_clk equals rx_clk, and clk_en is high exactly in the
 //                   clock after each of their edges, throughout.
@@ -31,21 +34,22 @@ module uart_timing_generator_tb;
 
     localparam int NGEN  = 5;
     localparam int NBITS = 10;                // Bits timed per case: one 8N1 frame
-    localparam int NBAUD = 6;
+    localparam int NBAUD = 10;
     // 1 MHz makes the fast rates hit the limit; the GX150 runs its UART from
     // 20 MHz, the GX75, RZRD and SFYDOSH boards from 25 MHz, and the ML505 from
     // 100 MHz (the module default); 50 MHz is a common board oscillator.
-    // Ascending, so the last one needs the most clocks per case. baud_rate is
-    // 16 bits, so 65535 is the fastest rate.
+    // Ascending, so the last one needs the most clocks per case. 65535 was the
+    // fastest rate while baud_rate was 16 bits.
     localparam int FREQ  [NGEN]  = '{1_000_000, 20_000_000, 25_000_000, 50_000_000, 100_000_000};
-    localparam int BAUDS [NBAUD] = '{1200, 9600, 19200, 38400, 57600, 65535};
+    localparam int BAUDS [NBAUD] = '{1200, 9600, 19200, 38400, 57600, 65535,
+                                     115_200, 921_600, 3_000_000, 134_217_728};
 
     //-----------------------------------------------------------------------------------
     // Stimulus and monitor nets
     //-----------------------------------------------------------------------------------
     logic        clk = 1'b0;
     logic        rst_n;
-    logic [15:0] baud_rate;
+    logic [31:0] baud_rate;
     logic        oversampling_mode;
     logic        arm;                         // Monitors time the next span ticks
     int          span;                        // Tick periods to time: oversample x NBITS
@@ -174,12 +178,13 @@ module uart_timing_generator_tb;
         osr = osr13 ? 13 : 16;
         @(negedge clk);
         arm               = 1'b0;
-        baud_rate         = 16'(baud);
+        baud_rate         = 32'(baud);
         oversampling_mode = osr13;
         span              = osr * NBITS;
         repeat (4) @(negedge clk);                // the new step registers one clock later
         arm   = 1'b1;
-        limit = (2 * (FREQ[NGEN-1] / baud) + 2) * (NBITS + 1) + 100;
+        // A rate at the limit still takes two clocks per tick.
+        limit = (2 * (FREQ[NGEN-1] / baud) + 2 * osr) * (NBITS + 1) + 100;
         fork
             wait (&done_v);
             repeat (limit) @(negedge clk);
@@ -188,7 +193,7 @@ module uart_timing_generator_tb;
         @(negedge clk);                           // let the monitors' outputs settle
         check($sformatf("%0d baud, %0dx: every generator ticked %0d times", baud, osr, span + 1),
               &done_v);
-        row = $sformatf("%6d baud %0dx  rate error %%:", baud, osr);
+        row = $sformatf("%9d baud %0dx  rate error %%:", baud, osr);
         for (int g = 0; g < NGEN; g++) begin
             if (done_v[g]) check_rate(g, baud, osr, err);
             else           err = "   none";
@@ -213,7 +218,7 @@ module uart_timing_generator_tb;
         end
 
         rst_n             = 1'b0;
-        baud_rate         = 16'd9600;
+        baud_rate         = 32'd9600;
         oversampling_mode = 1'b0;
         arm               = 1'b0;
         span              = 0;
@@ -231,7 +236,7 @@ module uart_timing_generator_tb;
         // --- T02: baud_rate 0 -------------------------------------------------------
         fails_before = fail_count;
         @(negedge clk);
-        baud_rate = 16'd0;
+        baud_rate = 32'd0;
         repeat (4) @(negedge clk);
         snap    = rx_clk_v;
         stopped = 1'b1;

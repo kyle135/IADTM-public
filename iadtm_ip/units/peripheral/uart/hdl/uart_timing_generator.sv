@@ -27,7 +27,11 @@
 //      FSM, because XST cannot divide by a runtime value; the accumulator
 //      needs no divider.
 //
-//  Date:        2026-10-30
+//      History (FEAT-037): baud_rate was 16 bits, so 65535 was the fastest
+//      rate and 115200 could not be set. It is 32 bits, and the step is
+//      computed in 37 bits so that no rate wraps to a slow one.
+//
+//  Date:        2026-10-31
 //---------------------------------------------------------------------------------------
 `default_nettype none
 module uart_timing_generator
@@ -43,7 +47,7 @@ module uart_timing_generator
     //--------------------------------------//---------------------------------
     // Configuration Signals                // Descriptions
     //--------------------------------------//---------------------------------
-    input wire [15:0] baud_rate,            // Baud rate for uart communication
+    input wire [31:0] baud_rate,            // Baud rate in bits per second
     input wire        oversampling_mode,    // Oversampling mode (0: 16x, 1: 13x)
     //--------------------------------------//---------------------------------
     // Timing Strobes and clocks            // Descriptions
@@ -70,7 +74,7 @@ module uart_timing_generator
     //-------------------------------------------------------------------------
     // Local Nets
     //-------------------------------------------------------------------------
-    wire [31:0]    w_step_req;               // 2 x baud_rate x oversample factor
+    wire [36:0]    w_step_req;               // 2 x baud_rate x oversample factor
     wire [AW-1:0]  w_step;                   // w_step_req, at most one toggle per clock
     wire           w_wrap;                   // Accumulator reaches CLK_FREQ: toggle
 
@@ -81,8 +85,8 @@ module uart_timing_generator
     //-------------------------------------------------------------------------
     // Continuous Assignments and Combinational Logic
     //-------------------------------------------------------------------------
-    assign w_step_req = {16'd0, baud_rate} * (oversampling_mode ? 32'd26 : 32'd32);
-    assign w_step     = (w_step_req > FREQ) ? FREQ[AW-1:0] : w_step_req[AW-1:0];
+    assign w_step_req = {5'd0, baud_rate} * (oversampling_mode ? 37'd26 : 37'd32);
+    assign w_step     = (w_step_req > {5'd0, FREQ}) ? FREQ[AW-1:0] : w_step_req[AW-1:0];
     // r_acc + r_step >= CLK_FREQ, compared without the add.
     assign w_wrap     = (r_acc >= r_gap);
 

@@ -20,6 +20,9 @@
 //  TX, so BAUD and CTRL (oversampling, data bits) apply to both directions; it
 //  was uart_rx_simple at a fixed 9600 8N1 (BUG-011). Frames with a low stop bit
 //  are dropped; rx_valid clears on an RXDATA read.
+//  REWORK (2026-10-31) - BAUD is 32 bits (FEAT-037); at 16 bits 65535 was the
+//  fastest rate. Each PSTRB bit writes its own byte of BAUD; a write to either
+//  low byte used to load both.
 //
 //  STATUS register ($0C) bit map (read):
 //      [0] rx_valid   - a received byte is waiting   (UART_RXRDY = $01)
@@ -78,7 +81,7 @@ module apb_uart
     //-----------------------------------------------------------------------------------
     // Register storage                         //---------------------------------------
     logic        r_oversampling_mode;           // 0=16x oversampling, 1=13x oversampling
-    logic [15:0] r_baud_rate;                   // baud rate in bits per second (TX and RX)
+    logic [31:0] r_baud_rate;                   // baud rate in bits per second (TX and RX)
     logic        r_stop_count;                  // 0=1 stop bit, 1=2 stop bits
     logic [ 1:0] r_data_count;                  // 00=5 bits, 01=6 bits, 10=7 bits, 11=8 bits
     logic [ 7:0] r_tx_data;                     // stage: data registered, fire trigger next cycle
@@ -102,7 +105,7 @@ module apb_uart
     logic        w_tx_busy;                     // transmitter FSM busy (state != IDLE)
     // Sink unused APB input bits               //---------------------------------------
     logic        w_unused_pprot;                // APB protection type is unused (XOR of all bits should be 0)
-    logic        w_unused_inputs;               // APB upper address, upper write-data, upper byte strobes are unused (AND of all bits should be 0)
+    logic        w_unused_inputs;               // APB upper address is unused (AND of all bits should be 0)
     logic [7:0]  w_rx_data;                     // received byte from uart_receiver
     logic        w_rx_valid;                    // received-frame pulse from uart_receiver
     logic        w_rx_frame_error;              // that frame's stop bit was low
@@ -123,8 +126,8 @@ module apb_uart
                           (w_reg_addr == ADDR_RXDATA[5:0]);
 
     assign w_unused_pprot  = ^i_pprot;
-    // Sink unused APB input bits (upper address, upper write-data, upper byte strobes).
-    assign w_unused_inputs = &{1'b0, i_paddr[7:6], i_pwdata[31:16], i_pstrb[3:2]};
+    // Sink unused APB input bits (upper address).
+    assign w_unused_inputs = &{1'b0, i_paddr[7:6]};
 
     always_comb begin : APB_READ_MUX
         o_pready  = 1'b1;
@@ -142,7 +145,7 @@ module apb_uart
                     end
 
                     ADDR_BAUD[5:0]: begin
-                        o_prdata[15:0] = r_baud_rate;
+                        o_prdata[31:0] = r_baud_rate;
                     end
 
                     ADDR_CTRL[5:0]: begin
@@ -175,7 +178,7 @@ module apb_uart
     always_ff @(posedge i_pclk or negedge i_presetn) begin : REGS
         if (!i_presetn) begin
             r_oversampling_mode <= 1'b0;
-            r_baud_rate         <= 16'd9600;
+            r_baud_rate         <= 32'd9600;
             r_stop_count        <= 1'b0;
             r_data_count        <= 2'b11;
             r_tx_data           <= 8'h00;
@@ -240,9 +243,11 @@ module apb_uart
                         end
                     end
 
-                    ADDR_BAUD[5:0]: begin
-                        if (i_pstrb[0] || i_pstrb[1])           // allow writes to either byte of the 16-bit baud rate register
-                            r_baud_rate <= i_pwdata[15:0];      // update the baud rate (bits per second)
+                    ADDR_BAUD[5:0]: begin                       // each strobed byte lane updates its byte of the baud rate (bits per second)
+                        if (i_pstrb[0]) r_baud_rate[ 7: 0] <= i_pwdata[ 7: 0];
+                        if (i_pstrb[1]) r_baud_rate[15: 8] <= i_pwdata[15: 8];
+                        if (i_pstrb[2]) r_baud_rate[23:16] <= i_pwdata[23:16];
+                        if (i_pstrb[3]) r_baud_rate[31:24] <= i_pwdata[31:24];
                     end
                     ADDR_CTRL[5:0]: begin                       // 
                         if (i_pstrb[0]) begin                   // If the lower byte is written, update the control bits.
@@ -278,7 +283,7 @@ module apb_uart
         //-----------------------------------------//------------------------------------
         // UART Timing Generator Signals           // Size & Descriptions
         //-----------------------------------------//------------------------------------
-        .baud_rate         ( r_baud_rate        ), // [16] baud rate (bits per second)
+        .baud_rate         ( r_baud_rate        ), // [32] baud rate (bits per second)
         .oversampling_mode ( r_oversampling_mode), // [ 1] 0=16x oversampling, 1=13x oversampling
         //-----------------------------------------//------------------------------------
         // UART Timing Generator Outputs           // Size & Descriptions
@@ -303,7 +308,7 @@ module apb_uart
         // UART Configuratio Signals               // Size & Descriptions
         //-----------------------------------------//------------------------------------
         .oversampling_mode ( r_oversampling_mode), // [ 1] 0=16x oversampling, 1=13x oversampling
-        .baud_rate         ( r_baud_rate        ), // [16] baud rate (bits per second)
+        .baud_rate         ( r_baud_rate        ), // [32] baud rate (bits per second)
         .stop_count        ( r_stop_count       ), // [ 1] 0=1 stop bit, 1=2 stop bits
         .data_count        ( r_data_count       ), // [ 2] 00=5 bits, 01=6 bits, 10=7 bits, 11=8 bits
         .parity_en         ( 1'b0               ), // [ 1] no parity bit (not exposed in this register map)
@@ -334,7 +339,7 @@ module apb_uart
         // UART Configuration Signals              // Size & Descriptions
         //-----------------------------------------//------------------------------------
         .oversampling_mode ( r_oversampling_mode), // [ 1] 0=16x oversampling, 1=13x oversampling
-        .baud_rate         ( r_baud_rate        ), // [16] baud rate (bits per second)
+        .baud_rate         ( r_baud_rate        ), // [32] baud rate (bits per second)
         .stop_count        ( r_stop_count       ), // [ 1] 0=1 stop bit, 1=2 stop bits (RX checks the first)
         .data_count        ( r_data_count       ), // [ 2] 00=5 bits, 01=6 bits, 10=7 bits, 11=8 bits
         .parity_en         ( 1'b0               ), // [ 1] no parity bit (not exposed in this register map)
