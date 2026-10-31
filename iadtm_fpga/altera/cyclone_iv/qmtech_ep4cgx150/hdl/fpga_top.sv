@@ -560,7 +560,7 @@ module fpga_top
     (   //-------------------------------------//----------------------------------------
         // Global Inputs                       // Size & Descriptions
         //-------------------------------------//----------------------------------------
-	    .areset          ( I_RST_N          ), // [ 1] PLL reset (active-high)
+	    .areset          ( ~I_RST_N         ), // [ 1] PLL reset (active-high): KEY0 pressed (I_RST_N low)
 	    .inclk0          ( I_CLK            ), // [ 1] PLL input clock (50 MHz from the board oscillator)
         //-------------------------------------//----------------------------------------
         // Global Outputs                      // Size & Descriptions

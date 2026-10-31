@@ -62,9 +62,10 @@
 //          access is to the boot ROM, SDRAM #1 or the APB window;
 //        - sdram_model reports no protocol or timing violation.
 //
-//      fpga_top drives the ALTPLL's active-high areset straight from I_RST_N (BUG-027),
-//      so the design runs only while I_RST_N is low; the bench holds it low after
-//      power-up. The APB data the bridge forwards is reported, not checked (BUG-023).
+//      The bench holds KEY0 (I_RST_N) down for KEY0_HOLD_NS from power-up, longer than
+//      the PLL model takes to lock, and checks that the PLL stays unlocked while it is
+//      held and is locked at the end of the run. The APB data the bridge forwards is
+//      reported, not checked (BUG-023).
 //
 //  Date:        2026-10-31
 //---------------------------------------------------------------------------------------
@@ -85,12 +86,13 @@ module stage0_boot_tb
     localparam logic [31:0] RESULT_DONE = 32'h01FE_0004;
     localparam logic [31:0] DONE_MAGIC  = 32'h600D_F00D;
     localparam int          PARKED_US   = 50;   // run time when core 0 is not connected
+    localparam int          KEY0_HOLD_NS = 2000; // KEY0 held from power-up (PLL model locks in 1 us)
 
     //-----------------------------------------------------------------------------------
     // fpga_top and its board models
     //-----------------------------------------------------------------------------------
     logic I_CLK   = 1'b0;
-    logic I_RST_N = 1'b1;
+    logic I_RST_N = 1'b0;                   // KEY0 pressed
 
     wire [3:0]  O_LEDS;
     wire        O_SD_CLK, O_SD_CKE, O_SD_CS_N, O_SD_RAS_N, O_SD_CAS_N, O_SD_WE_N;
@@ -492,7 +494,9 @@ module stage0_boot_tb
         $display("[stage0_boot_tb] mode=%s cores=%b image=%s main=%08h park=%08h",
                  mode, cores, HEX_FILE, main_addr, park_addr);
 
-        #500 I_RST_N = 1'b0;                // see the header: I_RST_N low releases the PLL
+        #(KEY0_HOLD_NS - 2);
+        if (u_dut.w_pll_locked) fail("PLL locked while KEY0 is held (I_RST_N low)");
+        I_RST_N = 1'b1;                     // release KEY0
         fork
             begin
                 if (mode == "bfm") begin
@@ -514,6 +518,7 @@ module stage0_boot_tb
         if (mode == "bfm")
             $display("[stage0_boot_tb] bfm: i_: %0d line refills, %0d SDRAM fetches; d_: %0d boot ROM reads, %0d SDRAM writes, %0d SDRAM reads (%0d above the ROM); image %0d words\n[stage0_boot_tb] bfm: %0d SDRAM reads did not return the bytes last written (reported only, BUG-029)",
                      n_bfm_lines, n_bfm_i_sdram, n_bfm_rom, n_bfm_sdram_wr, n_bfm_sdram_rd, n_bfm_above, img_words, n_bfm_stale);
+        if (!u_dut.w_pll_locked) fail("PLL not locked after KEY0 was released");
         if (first_fetch_seen != cores) fail($sformatf("connected cores %b, cores that fetched %b", cores, first_fetch_seen));
         for (int k = 1; k < 4; k++)
             if (cores[k] && last_ex_pc[k] != park_addr && last_ex_pc[k] != park_addr + 32'd4)
