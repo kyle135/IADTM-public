@@ -10,6 +10,7 @@
 Two-bank Wishbone address decoder, `wishbone_address_decoder` (historically named
 `arbiter`). It is not a multi-master Wishbone arbiter: it decodes the high address nibble
 and emits a two-bit chip enable. The unit directory keeps the name `wishbone_arbiter`.
+The multi-master arbiter is [`wishbone_bus_arbiter`](../wishbone_bus_arbiter/README.md).
 
 ## HDL Files
 
@@ -45,5 +46,5 @@ addresses, all range boundaries, and every high nibble. Run `make verilator_all`
 
 ## Known Issues / TODO
 
-- Implement a separate priority or round-robin unit if true multi-master Wishbone
-  arbitration is required.
+None open. Multi-master arbitration (round-robin or fixed priority) is the separate
+[`wishbone_bus_arbiter`](../wishbone_bus_arbiter/README.md) unit.

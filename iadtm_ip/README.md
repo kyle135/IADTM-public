@@ -236,6 +236,7 @@ A documentation placeholder alone has maturity **Unassessed**, not Stub. Entries
 * ✅ [wishbone](units/wishbone/README.md)
 
   * ✅ [wishbone_arbiter](units/wishbone/wishbone_arbiter/README.md)
+  * ✅ [wishbone_bus_arbiter](units/wishbone/wishbone_bus_arbiter/README.md) — **Simulation Verified** N-master Wishbone B4 shared-bus arbiter (round-robin or fixed priority; the owner keeps the bus while its `CYC_O` is high)
   * ✅ [wishbone_generic_master](units/wishbone/wishbone_generic_master/README.md)
 
 ## RTL and Integration Placeholders

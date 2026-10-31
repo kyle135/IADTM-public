@@ -19,6 +19,11 @@ default or at most `MAX_RETRIES` times; `err_i`, or an exhausted retry
 budget, returns `SLVERR`. With the default parameters the unit behaves as the
 original single-outstanding, unlimited-retry master.
 
+The Wishbone `LOCK_O`, `TGA_O` and `TGC_O` outputs are optional and tied to 0 by
+default: a requester-side `req_lock_i` holds the bus across requests (for an atomic
+read-modify-write through [`wishbone_bus_arbiter`](../wishbone_bus_arbiter/README.md)),
+`TGA_O` can carry each request's AXI `AxPROT`, and `TGC_O` a per-cycle tag.
+
 ---
 
 ## Parameters
@@ -31,6 +36,9 @@ original single-outstanding, unlimited-retry master.
 | `REQ_DEPTH` | 1 | Request FIFO entries. Also the depth of each of the B and R response queues. |
 | `MAX_OUTSTANDING` | 1 | Wishbone requests kept in flight. Clamped to `REQ_DEPTH`; `1` is single-outstanding. |
 | `MAX_RETRIES` | 0 | Re-issues allowed after `rty_i` before the request completes with `SLVERR`. `0` retries without limit. |
+| `USE_LOCK` | 0 | 1: `req_lock_i` holds `cyc_o` and drives `lock_o`. 0: `lock_o` = 0 and `req_lock_i` is ignored. |
+| `USE_TGA` | 0 | 1: `tga_o` carries the `AxPROT` of the request on the bus. 0: `tga_o` = 0. |
+| `USE_TGC` | 0 | 1: `tgc_o` carries `req_tgc_i`, held for the whole cycle. 0: `tgc_o` = 0 and `req_tgc_i` is ignored. |
 
 ---
 
@@ -45,6 +53,15 @@ original single-outstanding, unlimited-retry master.
 | B  | `s_axi_bvalid`, `s_axi_bready`, `s_axi_bresp[1:0]` | out/in/out | Write response |
 | AR | `s_axi_arvalid`, `s_axi_arready`, `s_axi_araddr[A-1:0]`, `s_axi_arprot[2:0]` | in/out/in/in | Read address |
 | R  | `s_axi_rvalid`, `s_axi_rready`, `s_axi_rdata[D-1:0]`, `s_axi_rresp[1:0]` | out/in/out/out | Read data + response |
+
+### Requester sideband
+
+| Signal | Width | Direction | Notes |
+|--------|-------|-----------|-------|
+| `req_lock_i` | 1 | in | `USE_LOCK`: hold the bus while high (see [Tags and lock](#tags-and-lock)) |
+| `req_tgc_i` | 3 | in | `USE_TGC`: cycle tag of the next cycle |
+
+Tie both to 0 when the matching parameter is 0.
 
 AW and W are accepted independently, each into a one-entry holding register,
 and become one write request once both have arrived. Writes take priority over
@@ -63,10 +80,10 @@ slowed by the intake.
 | `we_o`  | 1 | out | Write-enable (1=write, 0=read) |
 | `sel_o` | `B` | out | Byte select. Reads drive all-ones. |
 | `stb_o` | 1 | out | Strobe — held until `!stall_i` |
-| `cyc_o` | 1 | out | Cycle in progress; drops for one clock after `err_i` / `rty_i` |
-| `lock_o` | 1 | out | Tied 0 (no exclusive access yet) |
-| `tga_o` | 3 | out | Address tag, tied 0 |
-| `tgc_o` | 3 | out | Cycle tag, tied 0 |
+| `cyc_o` | 1 | out | Cycle in progress; drops for one clock after `err_i` / `rty_i`; held by a lock |
+| `lock_o` | 1 | out | `USE_LOCK`: registered `req_lock_i`, low with `cyc_o`; else 0 |
+| `tga_o` | 3 | out | Address tag: `USE_TGA`: request's `AxPROT`; else 0 |
+| `tgc_o` | 3 | out | Cycle tag: `USE_TGC`: `req_tgc_i` for the cycle; else 0 |
 | `ack_i` | 1 | in | Request completed normally |
 | `err_i` | 1 | in | Request completed with error; terminates the cycle |
 | `rty_i` | 1 | in | Slave requests retry; terminates the cycle |
@@ -126,8 +143,34 @@ slowed by the intake.
   response channel. Read data is captured from `dat_i` for `ack_i` and `err_i`.
 - **Reads drive `sel_o = {B{1'b1}}`.** Writes pass `wstrb` straight
   through to `sel_o`.
-- **Tags.** `lock_o`, `tga_o`, `tgc_o` are tied 0. Wire them out as
-  parameters if a peer needs them.
+- **Tags.** `lock_o`, `tga_o` and `tgc_o` are 0 unless their parameter is set; see
+  below.
+
+---
+
+## Tags and lock
+
+Each is off by default, and off means the output is 0 and its input is ignored.
+
+- **`USE_LOCK`.** `req_lock_i` is registered. One clock after it rises, `cyc_o` and
+  `lock_o` go high even with nothing queued, and `cyc_o` stays high between requests
+  until one clock after `req_lock_i` falls (and every request in flight is answered).
+  An arbiter that keeps the grant for the length of `CYC_O`, such as
+  [`wishbone_bus_arbiter`](../wishbone_bus_arbiter/README.md), then lets no other master
+  in, so a requester can make a read-modify-write atomic: raise `req_lock_i` no later
+  than the AXI handshake of the read, and lower it after the write's B response. The
+  read's `STB_O` comes at least one clock after `lock_o`. `err_i` and `rty_i` still end
+  the cycle (`cyc_o` and `lock_o` drop for one clock), and an arbiter may hand the bus
+  to another master in that clock, so a locked sequence is only atomic if none of its
+  requests is answered with `err_i` or `rty_i`. Keeping `req_lock_i` high keeps the bus.
+- **`USE_TGA`.** `tga_o` is the `AxPROT` that came with the request on `addr_o`
+  (`s_axi_awprot` for writes, `s_axi_arprot` for reads: bit 0 privileged, bit 1
+  non-secure, bit 2 instruction). It travels through the request FIFO, so a re-issued
+  request keeps it.
+- **`USE_TGC`.** `req_tgc_i` is sampled every clock while `cyc_o` is low. The value from
+  the clock before `cyc_o` rises is on `tgc_o` for the whole cycle. Requests that share a
+  cycle share its tag, so change `req_tgc_i` only between cycles (after the responses of
+  the requests before it); a cycle reopened after `err_i` / `rty_i` takes a new sample.
 
 ---
 
@@ -135,9 +178,9 @@ slowed by the intake.
 
 | File | What it does |
 |------|--------------|
-| `hvl/wishbone_generic_master_tb.sv` | Self-checking bench (831 checks). `wgm_env` pairs one DUT configuration with a pipelined Wishbone B4 slave model (stall cycles, response latency, combinational ack, per-word `err_i` / `rty_i` faults, word memory, B4 protocol checks) and AXI-Lite drivers; the top level runs eight configurations in turn. |
+| `hvl/wishbone_generic_master_tb.sv` | Self-checking bench (1177 checks). `wgm_env` pairs one DUT configuration with a pipelined Wishbone B4 slave model (stall cycles, response latency, combinational ack, per-word `err_i` / `rty_i` faults, word memory, B4 protocol checks), AXI-Lite drivers and a lock and tag monitor; the top level runs eleven configurations in turn. |
 
-Run with `make verilator_all` (Verilator 5.052: 831 PASS, 0 FAIL). The drivers read the DUT
+Run with `make verilator_all` (Verilator 5.052: 1177 PASS, 0 FAIL). The drivers read the DUT
 through a clocking block (`cb`, `#1step` input skew), so every check sees the value from just
 before the clock edge. The burst drivers also write each AXI signal at most once per time step:
 a beat that ends on the clock where the next beat starts leaves VALID or READY high. Verilator
@@ -147,6 +190,13 @@ last ([verilator#8346](https://github.com/verilator/verilator/issues/8346)). Und
 
 The slave model checks, on every clock, that `STB_O` is held while stalled, that `CYC_O`
 drops the clock after `err_i` / `rty_i`, and that request signals are never X.
+
+The lock and tag monitor checks, in every configuration, that a disabled tag stays 0 while
+`req_lock_i`, `req_tgc_i` and `AxPROT` change at random (the drivers give every request a
+random `AxPROT`), that `lock_o` is only high inside a cycle, that `cyc_o` is only high with
+nothing to do while `lock_o` is, that `tga_o` on every accepted request is that request's
+`AxPROT`, and that `tgc_o` is the `req_tgc_i` of the clock before `cyc_o` rose and does not
+change inside a cycle.
 
 The burst driver can present a write's address and data together (the default) or drive the
 AW and W channels as independent processes: each starts after its own delay, waits a random
@@ -159,6 +209,7 @@ or W handshook first or both in the same clock.
 | 1 / 1 / 0 (defaults) | 0: original tests plus byte strobes, combinational ack, 20 retries then ack, concurrent write and read, queued burst, AW and W apart |
 | 8 / 4 / 0, 3 / 3 / 0, 4 / 1 / 0, 2 / 8 / 0 (limit clamped) | 1: pipelined traffic |
 | 4 / 2 / 3, 2 / 1 / 1, 3 / 3 / 2 | 2: bounded retries |
+| 4 / 2 / 0 and 1 / 1 / 0 with `USE_LOCK`, `USE_TGA`, `USE_TGC`; 3 / 3 / 3 with `USE_LOCK` only | 3: lock and tags |
 
 Suite 0 (the original single-outstanding tests T1-T8, then T9-T14):
 
@@ -196,6 +247,23 @@ that always retries gives up; R4 the budget is fresh after a give-up; R5 two bac
 get the full budget; R6 a give-up ahead of younger pipelined reads; R7 three random rounds with
 retry counts around the limit; R8 two random rounds with independent AW / W timing.
 
+Suite 3 (lock and tags): L1 `req_lock_i` while idle raises `lock_o` and `cyc_o` exactly one clock
+later with no `stb_o`, holds them, and drops them one clock after release; L2 a locked
+read-modify-write keeps `cyc_o` and `lock_o` up from before the read to after the write (one
+cycle); L3 and L4 two `rty_i` or two `err_i` inside a lock drop `cyc_o` and `lock_o` for exactly one
+clock each; L5 two locked pipelined bursts with random faults, stall and latency, where `cyc_o`
+and `lock_o` drop only after a termination; G1 every `AxPROT` value on writes and reads reaches
+`tga_o`; G2 random `AxPROT` in a burst with AW and W apart and faults (re-issued requests keep
+their tag); C1 `tgc_o` carries `req_tgc_i`; C2 a tag changed inside a locked cycle waits for the
+next cycle; C3 `req_tgc_i` changing every clock during a burst. In the configuration without
+`USE_TGA` / `USE_TGC`, G1 and G2 expect `tga_o` = 0 and C1-C3 are skipped.
+
+Ten lock and tag mutants are caught: `cyc_o` not held by the lock, `lock_o` not dropped with
+`cyc_o` after a termination, `lock_o` combinational from `req_lock_i`, `req_lock_i` or `req_tgc_i`
+acting with the parameter off, `tga_o` not gated by `USE_TGA`, reads tagged with `AWPROT`, `tga_o`
+taken from the oldest unanswered request instead of the one on the bus, `tgc_o` following
+`req_tgc_i` inside a cycle, and `tgc_o` sampled one clock late.
+
 Eighteen RTL mutants (pipelining limit, retry budget off by one / never reset / ignored / applied to
 the unlimited mode, abandoned requests not re-issued, `err_i` not terminating the cycle, response
 credits removed, lost read data, ignored combinational ack, ignored strobes, give-up answered OKAY,
@@ -210,8 +278,9 @@ data from the live bus instead of the holding register fail both.
 
 ## Known Issues / TODO
 
-- Wire `lock_o`/`tga_o`/`tgc_o` out through optional parameters
-      once a peer that consumes them lands.
+- A locked sequence is not atomic if one of its requests is answered with `err_i` or
+  `rty_i`: the cycle ends for one clock and an arbiter may hand the bus over. The
+  requester is not told when that happens.
 
 ---
 
@@ -230,3 +299,4 @@ Kyle D. Gilsdorf (Kyle.Gilsdorf@asu.edu)
 | v3.0    | 2026-10-09 | `add455a3` | KDG    | Request FIFO and multi-outstanding pipelined mode (`REQ_DEPTH`, `MAX_OUTSTANDING`); bounded retry policy (`MAX_RETRIES`); `cyc_o` now drops for a clock after `err_i` / `rty_i`. Bench rewritten around a pipelined slave model (546 checks over eight configurations). FEAT-021, FEAT-022. |
 | v3.1    | 2026-10-24 | (pending) | KDG    | Bench: AW and W can arrive apart (independent channel processes with start delays, random gaps or a fixed per-write lag) and an arrival-order monitor; new T14, P9, P10 and R8 (831 checks). Two write-pairing mutants that the earlier bench missed are caught. VER-013. |
 | v3.2    | 2026-10-26 | (pending) | KDG    | Bench moved from Icarus to Verilator 5.052 (`make verilator_all`): DUT outputs read through a clocking block, and the burst drivers write each AXI signal at most once per time step (verilator#8346). 831 PASS, 0 FAIL, the same as under Icarus. |
+| v3.3    | 2026-10-30 | (pending) | KDG    | Optional Wishbone tags, all off by default: `USE_LOCK` (`req_lock_i`, registered, holds `cyc_o` and drives `lock_o`), `USE_TGA` (`tga_o` = the request's `AxPROT`, carried through the request FIFO) and `USE_TGC` (`tgc_o` = `req_tgc_i` sampled before `cyc_o` rises, held for the cycle). New ports `req_lock_i`, `req_tgc_i`. Bench: suite 3 and three configurations, a lock and tag monitor in every configuration, random `AxPROT` on every request (1177 checks). FEAT-032. |

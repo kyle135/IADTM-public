@@ -17,6 +17,15 @@
 //               Defaults (REQ_DEPTH=1, MAX_OUTSTANDING=1, MAX_RETRIES=0) keep
 //               the original single-outstanding, unlimited-retry behavior.
 //
+//               Optional Wishbone tags, each off (tied 0) by default:
+//                 USE_LOCK  req_lock_i, registered, holds CYC_O and drives
+//                           LOCK_O, so an arbiter keeps the bus across
+//                           requests (for example a read-modify-write).
+//                 USE_TGA   TGA_O carries the AXI AxPROT of the request on
+//                           the bus (AWPROT for writes, ARPROT for reads).
+//                 USE_TGC   TGC_O carries req_tgc_i as sampled in the clock
+//                           before CYC_O rises, held for the whole cycle.
+//
 //               Wishbone cycle rules: `err_i` and `rty_i` terminate the cycle,
 //               so CYC_O drops for one clock and every request behind the
 //               failed one is re-issued afterwards. The slave must not respond
@@ -32,7 +41,10 @@ module wishbone_generic_master
     parameter integer B = D/8,                // Byte-select width
     parameter integer REQ_DEPTH       = 1,    // Request FIFO entries (and B/R response entries)
     parameter integer MAX_OUTSTANDING = 1,    // Requests in flight on Wishbone (clamped to REQ_DEPTH)
-    parameter integer MAX_RETRIES     = 0     // Re-issues after rty_i before SLVERR (0 = unlimited)
+    parameter integer MAX_RETRIES     = 0,    // Re-issues after rty_i before SLVERR (0 = unlimited)
+    parameter integer USE_LOCK        = 0,    // 1: req_lock_i holds CYC_O and drives LOCK_O
+    parameter integer USE_TGA         = 0,    // 1: TGA_O carries the request's AxPROT
+    parameter integer USE_TGC         = 0     // 1: TGC_O carries req_tgc_i for the whole cycle
 )  (//---------------------------------------//------------------------------
     // Global Signals                         //
     //----------------------------------------//------------------------------
@@ -68,6 +80,12 @@ module wishbone_generic_master
     output wire [1:0]     s_axi_rresp,
 
     //----------------------------------------------
+    // Requester sideband (ignored unless enabled)
+    //----------------------------------------------
+    input  wire           req_lock_i,         // USE_LOCK: hold the bus while high
+    input  wire [2:0]     req_tgc_i,          // USE_TGC: cycle tag of the next cycle
+
+    //----------------------------------------------
     // Wishbone B4 pipelined master
     //----------------------------------------------
     output wire [A-1:0]   addr_o,
@@ -77,9 +95,9 @@ module wishbone_generic_master
     output wire [B-1:0]   sel_o,
     output wire           stb_o,
     output wire           cyc_o,
-    output wire           lock_o,
-    output wire [2:0]     tga_o,              // address tag (tied 0)
-    output wire [2:0]     tgc_o,              // cycle tag   (tied 0)
+    output wire           lock_o,             // USE_LOCK, else tied 0
+    output wire [2:0]     tga_o,              // address tag: USE_TGA, else tied 0
+    output wire [2:0]     tgc_o,              // cycle tag:   USE_TGC, else tied 0
     input  wire           ack_i,
     input  wire           err_i,
     input  wire           rty_i,
@@ -116,6 +134,7 @@ module wishbone_generic_master
     // AXI capture (one holding register per request channel)
     logic             aw_v_r, w_v_r, ar_v_r;
     logic [A-1:0]     aw_addr_r, ar_addr_r;
+    logic [2:0]       aw_prot_r, ar_prot_r;
     logic [D-1:0]     w_data_r;
     logic [B-1:0]     w_strb_r;
 
@@ -124,6 +143,7 @@ module wishbone_generic_master
     logic [A-1:0]     q_addr  [0:REQ_DEPTH-1];
     logic [D-1:0]     q_wdata [0:REQ_DEPTH-1];
     logic [B-1:0]     q_wstrb [0:REQ_DEPTH-1];
+    logic [2:0]       q_prot  [0:REQ_DEPTH-1];
     logic [IW-1:0]    wr_ptr;       // next free entry
     logic [IW-1:0]    hd_ptr;       // oldest unanswered entry
     logic [IW-1:0]    is_ptr;       // next entry to present on Wishbone
@@ -133,6 +153,8 @@ module wishbone_generic_master
     logic [RW-1:0]    retry_cnt_r;  // retries already spent on the oldest entry
     logic [CW-1:0]    n_wr_out;     // write entries queued or waiting for B
     logic [CW-1:0]    n_rd_out;     // read entries queued or waiting for R
+    logic             lock_r;       // registered req_lock_i (USE_LOCK)
+    logic [2:0]       tgc_r;        // cycle tag of the open cycle (USE_TGC)
 
     // Response FIFOs
     logic [1:0]       b_q      [0:REQ_DEPTH-1];
@@ -167,6 +189,7 @@ module wishbone_generic_master
             if (aw_take) begin
                 aw_v_r    <= 1'b1;
                 aw_addr_r <= s_axi_awaddr;
+                aw_prot_r <= s_axi_awprot;
             end else if (wr_ok) begin
                 aw_v_r    <= 1'b0;
             end
@@ -180,6 +203,7 @@ module wishbone_generic_master
             if (ar_take) begin
                 ar_v_r    <= 1'b1;
                 ar_addr_r <= s_axi_araddr;
+                ar_prot_r <= s_axi_arprot;
             end else if (rd_ok) begin
                 ar_v_r    <= 1'b0;
             end
@@ -192,24 +216,38 @@ module wishbone_generic_master
             q_addr[wr_ptr]  <= wr_ok ? aw_addr_r : ar_addr_r;
             q_wdata[wr_ptr] <= wr_ok ? w_data_r  : '0;
             q_wstrb[wr_ptr] <= wr_ok ? w_strb_r  : '0;
+            q_prot[wr_ptr]  <= wr_ok ? aw_prot_r : ar_prot_r;
         end
     end
 
     //-------------------------------------------------------------------------
     // Wishbone issue
     //-------------------------------------------------------------------------
+    // A held lock keeps CYC_O up between requests; err_i / rty_i still end the cycle.
     wire iss_avail = (q_cnt != if_cnt);                         // queued but not yet issued
     assign stb_o   = ~flush_r & iss_avail & (if_cnt != CW'(OUT_LIM));
-    assign cyc_o   = ~flush_r & ((if_cnt != CW'(0)) | stb_o);
+    assign cyc_o   = ~flush_r & ((if_cnt != CW'(0)) | stb_o | lock_r);
 
     assign addr_o  = iss_avail ? q_addr[is_ptr]  : '0;
     assign dat_o   = iss_avail ? q_wdata[is_ptr] : '0;
     assign we_o    = iss_avail & q_we[is_ptr];
     // For reads, byte-strobe defaults to all-ones (full-width read).
     assign sel_o   = ~iss_avail ? '0 : (q_we[is_ptr] ? q_wstrb[is_ptr] : {B{1'b1}});
-    assign lock_o  = 1'b0;
-    assign tga_o   = 3'b000;
-    assign tgc_o   = 3'b000;
+    assign lock_o  = ~flush_r & lock_r;
+    assign tga_o   = (USE_TGA != 0 && iss_avail) ? q_prot[is_ptr] : 3'b000;
+    assign tgc_o   = (USE_TGC != 0) ? tgc_r : 3'b000;
+
+    // The cycle tag is sampled while CYC_O is low, so the value from the clock before
+    // CYC_O rises is held until the cycle ends.
+    always_ff @(posedge clk_i) begin : TAGS
+        if (rst_i) begin
+            lock_r <= 1'b0;
+            tgc_r  <= 3'b000;
+        end else begin
+            lock_r <= (USE_LOCK != 0) & req_lock_i;
+            if (!cyc_o) tgc_r <= req_tgc_i;
+        end
+    end
 
     //-------------------------------------------------------------------------
     // Wishbone response handling. Responses arrive in order for the oldest
@@ -321,4 +359,8 @@ endmodule : wishbone_generic_master
 //                                   MAX_OUTSTANDING); bounded retry policy
 //                                   (MAX_RETRIES). Defaults keep v2.0
 //                                   behavior.
+//   v3.3  2026-10-30  (pending) KDG Optional LOCK_O (USE_LOCK, req_lock_i
+//                                   holds CYC_O), TGA_O = AxPROT (USE_TGA)
+//                                   and TGC_O = req_tgc_i per cycle
+//                                   (USE_TGC). Defaults keep the tags at 0.
 //-----------------------------------------------------------------------------

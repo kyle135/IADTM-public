@@ -6,10 +6,10 @@
 // File:         wishbone_generic_master_tb.sv
 // Description:  Self-checking testbench for `wishbone_generic_master`. Each
 //               `wgm_env` holds one DUT configuration (REQ_DEPTH,
-//               MAX_OUTSTANDING, MAX_RETRIES), a pipelined Wishbone B4 slave
-//               model (stall, response latency, per-word err / rty faults,
-//               word memory) and AXI-Lite drivers; the top level runs the
-//               configurations one after another.
+//               MAX_OUTSTANDING, MAX_RETRIES, USE_LOCK / USE_TGA / USE_TGC),
+//               a pipelined Wishbone B4 slave model (stall, response latency,
+//               per-word err / rty faults, word memory) and AXI-Lite drivers;
+//               the top level runs the configurations one after another.
 //
 // Suites:
 //   0 (defaults, single outstanding): T1-T8 original directed tests, combinational
@@ -24,6 +24,14 @@
 //     one more rty is SLVERR), budget reset after give-up and between requests,
 //     a give-up ahead of younger pipelined requests, and random scoreboard runs with
 //     paired and with independent AW / W timing.
+//   3 (USE_LOCK, optionally USE_TGA / USE_TGC): LOCK_O and a held CYC_O while idle, a
+//     locked read-modify-write, err and rty inside a lock (CYC_O and LOCK_O drop for
+//     one clock per termination), a locked pipelined burst with faults, TGA_O = AxPROT
+//     for every prot value and across re-issued requests, and TGC_O sampled before
+//     CYC_O rises and held through a locked cycle.
+//   Every configuration: a disabled tag stays 0 while req_lock_i, req_tgc_i and AxPROT
+//   change at random, LOCK_O is only high inside a cycle, and CYC_O is only high with
+//   nothing to do while LOCK_O is.
 //-----------------------------------------------------------------------------
 `default_nettype none
 `timescale 1ns/1ps
@@ -36,6 +44,9 @@ module wgm_env
     parameter int REQ_DEPTH       = 1,
     parameter int MAX_OUTSTANDING = 1,
     parameter int MAX_RETRIES     = 0,
+    parameter int USE_LOCK        = 0,
+    parameter int USE_TGA         = 0,
+    parameter int USE_TGC         = 0,
     parameter int SUITE           = 0
 )  (
     input  wire    clk_i,
@@ -68,6 +79,7 @@ module wgm_env
     reg  [A-1:0]  s_axi_araddr  = '0;    reg [2:0] s_axi_arprot = 3'b000;
     wire          s_axi_rvalid;          reg s_axi_rready = 1'b0;
     wire [D-1:0]  s_axi_rdata;           wire [1:0] s_axi_rresp;
+    reg           req_lock_i    = 1'b0;  reg [2:0] req_tgc_i = 3'b000;
 
     wire [A-1:0]  addr_o;
     wire [D-1:0]  dat_o;
@@ -80,7 +92,8 @@ module wgm_env
 
     wishbone_generic_master
     #(.D(D), .A(A), .B(B), .REQ_DEPTH(REQ_DEPTH),
-      .MAX_OUTSTANDING(MAX_OUTSTANDING), .MAX_RETRIES(MAX_RETRIES))
+      .MAX_OUTSTANDING(MAX_OUTSTANDING), .MAX_RETRIES(MAX_RETRIES),
+      .USE_LOCK(USE_LOCK), .USE_TGA(USE_TGA), .USE_TGC(USE_TGC))
     u_dut (
         .clk_i        (clk_i),
         .rst_i        (rst_i),
@@ -94,6 +107,7 @@ module wgm_env
         .s_axi_araddr (s_axi_araddr),  .s_axi_arprot (s_axi_arprot),
         .s_axi_rvalid (s_axi_rvalid),  .s_axi_rready (s_axi_rready),
         .s_axi_rdata  (s_axi_rdata),   .s_axi_rresp  (s_axi_rresp),
+        .req_lock_i   (req_lock_i),    .req_tgc_i    (req_tgc_i),
         .addr_o(addr_o), .dat_o(dat_o), .dat_i(dat_i),
         .we_o(we_o),     .sel_o(sel_o),
         .stb_o(stb_o),   .cyc_o(cyc_o),
@@ -150,6 +164,10 @@ module wgm_env
     reg  [D-1:0] last_wdata;
     reg  [B-1:0] last_wstrb;
     reg          last_we;
+    reg  [2:0]   last_tga, last_tgc;
+    reg  [2:0]   exp_prot [0:1023];         // AxPROT of the last request queued for each word
+    bit  [7:0]   tga_seen;                  // TGA_O values seen on accepted requests
+    int          tga_viol;                  // TGA_O wrong on an accepted request, or not 0 when disabled
 
     reg          ack_r = 1'b0, err_r = 1'b0, rty_r = 1'b0;
     reg  [D-1:0] dat_r = '0;
@@ -232,6 +250,10 @@ module wgm_env
                 last_wdata = dat_o;
                 last_wstrb = sel_o;
                 last_we    = we_o;
+                last_tga   = tga_o;
+                last_tgc   = tgc_o;
+                tga_seen[tga_o] = 1'b1;
+                if (tga_o !== ((USE_TGA != 0) ? exp_prot[i] : 3'b000)) tga_viol = tga_viol + 1;
                 if (comb_ok) begin
                     slv_exec(addr_o, we_o, dat_o, sel_o);
                 end else begin
@@ -330,6 +352,47 @@ module wgm_env
         if (w) w_hs  = w_hs + 1;
     end : AW_W_ORDER
 
+    //-------------------------------------------------------------------------
+    // Lock and tag monitor. lock_win (set through <= by the suite) marks a span in which
+    // req_lock_i has been high for at least two clocks: CYC_O and LOCK_O may only drop
+    // there for one clock after each err_i / rty_i (term_cnt).
+    //-------------------------------------------------------------------------
+    int  lock_viol;                         // LOCK_O when disabled or outside a cycle
+    int  tgc_viol;                          // TGC_O not sampled before CYC_O rose, changed
+                                            // inside a cycle, or not 0 when disabled
+    int  idle_viol;                         // CYC_O high with nothing to do and no LOCK_O
+    int  cyc_starts;
+    int  lock_gap, lock_low, term_cnt;
+    reg  lock_win    = 1'b0;
+    reg  cyc_prev    = 1'b0;
+    reg  [2:0] tgc_prev    = 3'b000;
+    reg  [2:0] tgc_in_prev = 3'b000;
+
+    always @(posedge clk_i) begin : TAG_MON
+        if (!rst_i) begin
+            if (lock_o && (USE_LOCK == 0 || !cyc_o))                  lock_viol = lock_viol + 1;
+            if (USE_TGA == 0 && tga_o !== 3'b000)                     tga_viol  = tga_viol + 1;
+            if (USE_TGC == 0 && tgc_o !== 3'b000)                     tgc_viol  = tgc_viol + 1;
+            if (USE_TGC != 0 && cyc_o && !cyc_prev && tgc_o !== tgc_in_prev) tgc_viol = tgc_viol + 1;
+            if (cyc_o && cyc_prev && tgc_o !== tgc_prev)              tgc_viol  = tgc_viol + 1;
+            if (cyc_o && !lock_o && !stb_o && pq_cnt == 0 && !ack_r && !err_r && !rty_r)
+                idle_viol = idle_viol + 1;
+            if (cyc_o && !cyc_prev)    cyc_starts = cyc_starts + 1;
+            if (lock_win && !cyc_o)    lock_gap   = lock_gap + 1;
+            if (lock_win && !lock_o)   lock_low   = lock_low + 1;
+            if (lock_win && (err_i | rty_i)) term_cnt = term_cnt + 1;
+        end
+        cyc_prev    = cyc_o;
+        tgc_prev    = tgc_o;
+        tgc_in_prev = req_tgc_i;
+    end : TAG_MON
+
+    // A disabled feature's inputs change at random every clock; they must have no effect.
+    always @(posedge clk_i) begin : IGNORED_INPUTS
+        if (USE_LOCK == 0) req_lock_i <= 1'($urandom_range(0, 1));
+        if (USE_TGC  == 0) req_tgc_i  <= 3'($urandom_range(0, 7));
+    end : IGNORED_INPUTS
+
     task automatic clear_stats();
         for (int i = 0; i < 1024; i++) begin
             acc_cnt[i]  = 0;
@@ -337,6 +400,7 @@ module wgm_env
         end
         ex_n = 0;  exec_w_total = 0;  exec_r_total = 0;  max_inflight = 0;
         aw_hs = 0;  w_hs = 0;  cov_aw_first = 0;  cov_w_first = 0;  cov_same = 0;
+        tga_seen = '0;  lock_gap = 0;  lock_low = 0;  term_cnt = 0;  cyc_starts = 0;
     endtask
 
     task automatic slave_defaults();
@@ -368,12 +432,21 @@ module wgm_env
     endtask
 
     //-------------------------------------------------------------------------
-    // Blocking AXI-Lite driver tasks (one transaction at a time)
+    // Blocking AXI-Lite driver tasks (one transaction at a time). AxPROT is prot_sel,
+    // or random when prot_sel is negative, and is recorded for the TGA_O check.
     //-------------------------------------------------------------------------
+    int prot_sel = -1;
+
+    function automatic [2:0] pick_prot(input [A-1:0] addr);
+        pick_prot = (prot_sel < 0) ? 3'($urandom_range(0, 7)) : 3'(prot_sel);
+        exp_prot[widx(addr)] = pick_prot;
+    endfunction
+
     task automatic axi_write(input [A-1:0] addr, input [D-1:0] data, input [B-1:0] strb,
                              output [1:0] bresp);
         int g;
         reg aw_d, w_d;
+        s_axi_awprot  <= pick_prot(addr);
         s_axi_awaddr  <= addr;  s_axi_awvalid <= 1'b1;
         s_axi_wdata   <= data;  s_axi_wstrb   <= strb;  s_axi_wvalid <= 1'b1;
         s_axi_bready  <= 1'b1;
@@ -396,6 +469,7 @@ module wgm_env
 
     task automatic axi_read(input [A-1:0] addr, output [D-1:0] data, output [1:0] rresp);
         int g;
+        s_axi_arprot  <= pick_prot(addr);
         s_axi_araddr  <= addr;  s_axi_arvalid <= 1'b1;  s_axi_rready <= 1'b1;
         g = 0;
         do begin
@@ -421,6 +495,7 @@ module wgm_env
     reg  [A-1:0]     op_addr  [0:MAXOPS-1];
     reg  [D-1:0]     op_data  [0:MAXOPS-1];
     reg  [B-1:0]     op_strb  [0:MAXOPS-1];
+    reg  [2:0]       op_prot  [0:MAXOPS-1];
     int              wr_idx   [0:MAXOPS-1];
     int              rd_idx   [0:MAXOPS-1];
     reg  [1:0]       got_resp [0:MAXOPS-1];
@@ -446,6 +521,7 @@ module wgm_env
         op_addr[n_ops] = a;
         op_data[n_ops] = d;
         op_strb[n_ops] = s;
+        op_prot[n_ops] = pick_prot(a);
         n_ops = n_ops + 1;
     endtask
 
@@ -472,7 +548,7 @@ module wgm_env
         end else begin
             for (k = 0; k < n_wr; k = k + 1) begin
                 i = wr_idx[k];
-                s_axi_awaddr  <= op_addr[i];  s_axi_awvalid <= 1'b1;
+                s_axi_awaddr  <= op_addr[i];  s_axi_awprot <= op_prot[i];  s_axi_awvalid <= 1'b1;
                 s_axi_wdata   <= op_data[i];  s_axi_wstrb   <= op_strb[i];  s_axi_wvalid <= 1'b1;
                 aw_d = 1'b0;  w_d = 1'b0;  g = 0;
                 while (!(aw_d && w_d) && g < 20000) begin
@@ -506,7 +582,7 @@ module wgm_env
                 wait (w_hs > base + k);
                 repeat (aw_lag) @(cb);
             end
-            s_axi_awaddr <= op_addr[wr_idx[k]];  s_axi_awvalid <= 1'b1;
+            s_axi_awaddr <= op_addr[wr_idx[k]];  s_axi_awprot <= op_prot[wr_idx[k]];  s_axi_awvalid <= 1'b1;
             g = 0;
             do begin
                 @(cb);
@@ -545,7 +621,7 @@ module wgm_env
         int i, k, g;
         for (k = 0; k < n_rd; k = k + 1) begin
             i = rd_idx[k];
-            s_axi_araddr <= op_addr[i];  s_axi_arvalid <= 1'b1;
+            s_axi_araddr <= op_addr[i];  s_axi_arprot <= op_prot[i];  s_axi_arvalid <= 1'b1;
             g = 0;
             do begin
                 @(cb);
@@ -1070,6 +1146,189 @@ module wgm_env
     endtask
 
     //-------------------------------------------------------------------------
+    // Suite 3: LOCK_O, TGA_O and TGC_O (USE_LOCK = 1; TGA / TGC checked when enabled)
+    //-------------------------------------------------------------------------
+    task automatic lock_on();
+        req_lock_i <= 1'b1;
+        repeat (2) @(cb);
+        lock_win   <= 1'b1;
+    endtask
+
+    task automatic lock_off();
+        lock_win   <= 1'b0;
+        req_lock_i <= 1'b0;
+        repeat (2) @(cb);
+    endtask
+
+    task automatic random_faults(input int k);
+        case ($urandom_range(0, 7))
+            0:       set_fault(addr_w(k), 1, 0);
+            1:       set_fault(addr_w(k), 2, $urandom_range(1, 3));
+            2:       set_fault(addr_r(k), 1, 0);
+            3:       set_fault(addr_r(k), 2, $urandom_range(1, 3));
+            default: ;
+        endcase
+    endtask
+
+    task automatic suite3();
+        reg [1:0]   bresp, rresp;
+        reg [D-1:0] rdata;
+        bit         tgc_run;
+        slave_defaults();  init_mem(32'h1000_0000);  clear_stats();
+
+        // L1: req_lock_i while idle raises CYC_O and LOCK_O one clock later, with no STB_O
+        req_lock_i <= 1'b1;
+        @(cb);
+        check("L1 LOCK_O not up in the clock req_lock_i rises", cb.lock_o == 1'b0 && cb.cyc_o == 1'b0);
+        @(cb);
+        check("L1 LOCK_O and CYC_O up one clock later", cb.lock_o == 1'b1 && cb.cyc_o == 1'b1);
+        check("L1 no STB_O while only locked",          cb.stb_o == 1'b0);
+        repeat (5) @(cb);
+        check("L1 bus held while locked and idle",      cb.lock_o == 1'b1 && cb.cyc_o == 1'b1);
+        req_lock_i <= 1'b0;
+        @(cb);
+        @(cb);
+        check("L1 CYC_O and LOCK_O drop one clock after release", cb.lock_o == 1'b0 && cb.cyc_o == 1'b0);
+        check("L1 slave saw no request",                exec_w_total == 0 && exec_r_total == 0);
+
+        // L2: locked read-modify-write; CYC_O and LOCK_O stay up between the two requests
+        clear_stats();
+        set_mem(addr_x(0), 32'h0000_0041);
+        lock_on();
+        axi_read(addr_x(0), rdata, rresp);
+        repeat (3) @(cb);                             // requester "modifies" for a few clocks
+        axi_write(addr_x(0), rdata + 1, 4'hF, bresp);
+        lock_off();
+        check("L2 read OKAY",                     rresp == OKAY);
+        check("L2 write OKAY",                    bresp == OKAY);
+        check("L2 value incremented",             mem[widx(addr_x(0))] === 32'h0000_0042);
+        check("L2 CYC_O never dropped in the lock",  lock_gap == 0);
+        check("L2 LOCK_O never dropped in the lock", lock_low == 0);
+        check("L2 one cycle for both requests",   cyc_starts == 1);
+
+        // L3: rty_i inside a lock ends the cycle for one clock per rty, then the lock resumes
+        clear_stats();
+        set_mem(addr_x(1), 32'h0000_0100);
+        set_fault(addr_x(1), 2, 2);
+        lock_on();
+        axi_read(addr_x(1), rdata, rresp);
+        axi_write(addr_x(1), rdata + 1, 4'hF, bresp);
+        lock_off();
+        check("L3 read OKAY after two rty",       rresp == OKAY && rdata === 32'h0000_0100);
+        check("L3 write OKAY",                    bresp == OKAY);
+        check("L3 value incremented",             mem[widx(addr_x(1))] === 32'h0000_0101);
+        check("L3 two terminations",              term_cnt == 2);
+        check("L3 CYC_O dropped one clock per rty",  lock_gap == term_cnt);
+        check("L3 LOCK_O dropped one clock per rty", lock_low == term_cnt);
+        clear_faults();
+
+        // L4: err_i inside a lock
+        clear_stats();
+        set_mem(addr_x(2), 32'h0BAD_0BAD);
+        set_fault(addr_x(2), 1, 0);
+        lock_on();
+        axi_read(addr_x(2), rdata, rresp);
+        axi_write(addr_x(2), 32'h1234_5678, 4'hF, bresp);
+        lock_off();
+        check("L4 read SLVERR",                   rresp == SLVERR);
+        check("L4 write SLVERR",                  bresp == SLVERR);
+        check("L4 write not executed",            mem[widx(addr_x(2))] === 32'h0BAD_0BAD);
+        check("L4 CYC_O dropped one clock per err",  term_cnt == 2 && lock_gap == term_cnt);
+        check("L4 LOCK_O dropped one clock per err", lock_low == term_cnt);
+        clear_faults();
+
+        // L5: locked pipelined burst with random faults, stall and latency
+        for (int rnd = 0; rnd < 2; rnd++) begin
+            clear_faults();  stall_cycles = rnd;  rsp_lat = 3;
+            init_mem(32'h5000_0000 + rnd * 32'h0100_0000);  clear_stats();  new_burst();
+            for (int k = 0; k < 12; k++) begin
+                add_op(1'b1, addr_w(k), $urandom(), 4'($urandom_range(1, 15)));
+                add_op(1'b0, addr_r(k), 32'h0, 4'h0);
+                random_faults(k);
+            end
+            lock_on();
+            run_burst();
+            lock_off();
+            score_burst($sformatf("L5 locked burst %0d", rnd));
+            check($sformatf("L5 round %0d CYC_O drops only after a termination", rnd),  lock_gap == term_cnt);
+            check($sformatf("L5 round %0d LOCK_O drops only after a termination", rnd), lock_low == term_cnt);
+        end
+
+        // G1: every AxPROT value on writes and reads reaches TGA_O (0 when USE_TGA = 0)
+        slave_defaults();  init_mem(32'h6000_0000);  clear_stats();
+        for (int p = 0; p < 8; p++) begin
+            prot_sel = p;
+            axi_write(addr_x(16 + p), 32'h6000_0000 + p, 4'hF, bresp);
+            check($sformatf("G1 write prot %0d: TGA_O", p), last_tga == ((USE_TGA != 0) ? 3'(p) : 3'b000));
+            axi_read(addr_x(16 + p), rdata, rresp);
+            check($sformatf("G1 read prot %0d: TGA_O", p),  last_tga == ((USE_TGA != 0) ? 3'(p) : 3'b000));
+        end
+        prot_sel = -1;
+        check("G1 every TGA_O value seen", tga_seen == ((USE_TGA != 0) ? 8'hFF : 8'h01));
+
+        // G2: random AxPROT per request in an unlocked burst with AW / W apart and faults:
+        // re-issued requests keep their tag (checked on every accept)
+        clear_faults();  stall_cycles = 1;  rsp_lat = 2;
+        init_mem(32'h6100_0000);  clear_stats();  new_burst();
+        wr_split = 1;  aw_gap_max = 2;  wd_gap_max = 2;
+        for (int k = 0; k < 16; k++) begin
+            add_op(1'b1, addr_w(k), $urandom(), 4'hF);
+            add_op(1'b0, addr_r(k), 32'h0, 4'h0);
+            random_faults(k);
+        end
+        run_burst();
+        score_burst("G2 burst with random AxPROT");
+
+        // C1-C3: cycle tag (USE_TGC only; otherwise req_tgc_i is driven at random above)
+        if (USE_TGC != 0) begin
+            slave_defaults();  init_mem(32'h7000_0000);  clear_stats();
+
+            // C1: TGC_O carries req_tgc_i on a single request
+            req_tgc_i <= 3'b011;
+            @(cb);
+            axi_write(addr_x(32), 32'h7000_0001, 4'hF, bresp);
+            check("C1 TGC_O = req_tgc_i", last_tgc == 3'b011);
+
+            // C2: inside a locked cycle TGC_O keeps the value sampled when it opened
+            req_tgc_i <= 3'b110;
+            @(cb);
+            lock_on();
+            axi_write(addr_x(33), 32'h7000_0002, 4'hF, bresp);
+            check("C2 first request carries the cycle's tag", last_tgc == 3'b110);
+            req_tgc_i <= 3'b001;
+            @(cb);
+            axi_read(addr_x(33), rdata, rresp);
+            check("C2 tag unchanged inside the cycle",        last_tgc == 3'b110);
+            lock_off();
+            axi_write(addr_x(34), 32'h7000_0003, 4'hF, bresp);
+            check("C2 next cycle carries the new tag",        last_tgc == 3'b001);
+
+            // C3: req_tgc_i changes every clock during a burst; each cycle takes the value from
+            // the clock before it opens and holds it (checked by the monitor)
+            clear_faults();  rsp_lat = 2;  init_mem(32'h7100_0000);  clear_stats();  new_burst();
+            w_gap = 2;  r_gap = 3;
+            for (int k = 0; k < 16; k++) begin
+                add_op(1'b1, addr_w(k), $urandom(), 4'hF);
+                add_op(1'b0, addr_r(k), 32'h0, 4'h0);
+                random_faults(k);
+            end
+            tgc_run = 1'b1;
+            fork
+                begin
+                    run_burst();
+                    tgc_run = 1'b0;
+                end
+                while (tgc_run) begin
+                    req_tgc_i <= 3'($urandom_range(0, 7));
+                    @(cb);
+                end
+            join
+            score_burst("C3 burst with req_tgc_i changing every clock");
+            check("C3 many cycles opened", cyc_starts >= 8);
+        end
+    endtask
+
+    //-------------------------------------------------------------------------
     // Run the suite when started
     //-------------------------------------------------------------------------
     initial begin : RUN
@@ -1085,7 +1344,12 @@ module wgm_env
         exec_w_total = 0;
         exec_r_total = 0;
         max_inflight = 0;
+        tga_viol     = 0;
+        lock_viol    = 0;
+        tgc_viol     = 0;
+        idle_viol    = 0;
         pq_head = 0;  pq_tail = 0;  pq_n = 0;
+        for (int i = 0; i < 1024; i++) exp_prot[i] = 3'b000;
         clear_faults();
         clear_stats();
         new_burst();
@@ -1095,13 +1359,19 @@ module wgm_env
         case (SUITE)
             0:       suite0();
             1:       suite1();
-            default: suite2();
+            2:       suite2();
+            default: suite3();
         endcase
         check("no X on Wishbone request signals", x_cnt == 0);
         check("CYC_O drops for a clock after err_i / rty_i", cyc_viol == 0);
         check("STB_O held until accepted", stb_viol == 0);
-        $display("[env%0d] REQ_DEPTH=%0d MAX_OUTSTANDING=%0d MAX_RETRIES=%0d suite %0d: %0d passed, %0d failed",
-                 ID, REQ_DEPTH, MAX_OUTSTANDING, MAX_RETRIES, SUITE, pass_count, fail_count);
+        check("LOCK_O only when enabled and inside a cycle", lock_viol == 0);
+        check("TGA_O is the request's AxPROT, or 0 when disabled", tga_viol == 0);
+        check("TGC_O sampled before CYC_O rises and held, or 0 when disabled", tgc_viol == 0);
+        check("CYC_O high with nothing to do only under LOCK_O", idle_viol == 0);
+        $display("[env%0d] REQ_DEPTH=%0d MAX_OUTSTANDING=%0d MAX_RETRIES=%0d LOCK/TGA/TGC=%0d%0d%0d suite %0d: %0d passed, %0d failed",
+                 ID, REQ_DEPTH, MAX_OUTSTANDING, MAX_RETRIES, USE_LOCK, USE_TGA, USE_TGC, SUITE,
+                 pass_count, fail_count);
         done = 1'b1;
     end : RUN
 
@@ -1116,9 +1386,10 @@ module wishbone_generic_master_tb;
     initial forever #5ns clk_i = ~clk_i;
 
     reg  go0 = 0, go1 = 0, go2 = 0, go3 = 0, go4 = 0, go5 = 0, go6 = 0, go7 = 0;
-    wire dn0, dn1, dn2, dn3, dn4, dn5, dn6, dn7;
-    integer p0, p1, p2, p3, p4, p5, p6, p7;
-    integer f0, f1, f2, f3, f4, f5, f6, f7;
+    reg  go8 = 0, go9 = 0, go10 = 0;
+    wire dn0, dn1, dn2, dn3, dn4, dn5, dn6, dn7, dn8, dn9, dn10;
+    integer p0, p1, p2, p3, p4, p5, p6, p7, p8, p9, p10;
+    integer f0, f1, f2, f3, f4, f5, f6, f7, f8, f9, f10;
 
     wgm_env #(.ID(0), .REQ_DEPTH(1), .MAX_OUTSTANDING(1), .MAX_RETRIES(0), .SUITE(0))
         e0 (.clk_i(clk_i), .go(go0), .done(dn0), .pass_count(p0), .fail_count(f0));
@@ -1137,6 +1408,16 @@ module wishbone_generic_master_tb;
     // MAX_OUTSTANDING above REQ_DEPTH is clamped
     wgm_env #(.ID(7), .REQ_DEPTH(2), .MAX_OUTSTANDING(8), .MAX_RETRIES(0), .SUITE(1))
         e7 (.clk_i(clk_i), .go(go7), .done(dn7), .pass_count(p7), .fail_count(f7));
+    // Lock and tags
+    wgm_env #(.ID(8), .REQ_DEPTH(4), .MAX_OUTSTANDING(2), .MAX_RETRIES(0),
+              .USE_LOCK(1), .USE_TGA(1), .USE_TGC(1), .SUITE(3))
+        e8 (.clk_i(clk_i), .go(go8), .done(dn8), .pass_count(p8), .fail_count(f8));
+    wgm_env #(.ID(9), .REQ_DEPTH(1), .MAX_OUTSTANDING(1), .MAX_RETRIES(0),
+              .USE_LOCK(1), .USE_TGA(1), .USE_TGC(1), .SUITE(3))
+        e9 (.clk_i(clk_i), .go(go9), .done(dn9), .pass_count(p9), .fail_count(f9));
+    wgm_env #(.ID(10), .REQ_DEPTH(3), .MAX_OUTSTANDING(3), .MAX_RETRIES(3),
+              .USE_LOCK(1), .USE_TGA(0), .USE_TGC(0), .SUITE(3))
+        e10 (.clk_i(clk_i), .go(go10), .done(dn10), .pass_count(p10), .fail_count(f10));
 
     initial begin : TIMEOUT
         #40ms;
@@ -1156,8 +1437,11 @@ module wishbone_generic_master_tb;
         go5 = 1;  wait (dn5);
         go6 = 1;  wait (dn6);
         go7 = 1;  wait (dn7);
-        pass_total = p0 + p1 + p2 + p3 + p4 + p5 + p6 + p7;
-        fail_total = f0 + f1 + f2 + f3 + f4 + f5 + f6 + f7;
+        go8 = 1;  wait (dn8);
+        go9 = 1;  wait (dn9);
+        go10 = 1; wait (dn10);
+        pass_total = p0 + p1 + p2 + p3 + p4 + p5 + p6 + p7 + p8 + p9 + p10;
+        fail_total = f0 + f1 + f2 + f3 + f4 + f5 + f6 + f7 + f8 + f9 + f10;
         $display("=== SUMMARY: %0d PASS, %0d FAIL ===", pass_total, fail_total);
         if (fail_total == 0) $display("[wishbone_generic_master_tb] SIMULATION PASS");
         else                 $display("[wishbone_generic_master_tb] SIMULATION FAIL");

@@ -8,10 +8,12 @@
 ## Overview
 
 Top-level Wishbone library. Provides a shared SystemVerilog interface (`WishBone_if`)
-used by the Wishbone sub-units. Two sub-units are present: `wishbone_arbiter` (the
+used by the Wishbone sub-units. Three sub-units are present: `wishbone_arbiter` (the
 `wishbone_address_decoder` address-space chip-select decoder, with a legacy `arbiter`
-wrapper) and `wishbone_generic_master` (a full Wishbone B4
-pipelined master with an AXI4-Lite slave request interface — real RTL, not a stub).
+wrapper), `wishbone_bus_arbiter` (an N-master shared-bus arbiter, round-robin or fixed
+priority), and `wishbone_generic_master` (a full Wishbone B4
+pipelined master with an AXI4-Lite slave request interface and optional `LOCK_O`,
+`TGA_O` and `TGC_O`).
 
 ---
 
@@ -26,6 +28,7 @@ wishbone/
 │   └── interfaces/
 │       └── wish_bone_interface.sv   — Shared WishBone_if interface definition
 ├── wishbone_arbiter/                — Address-based chip-select decoder: `wishbone_address_decoder` + legacy `arbiter` wrapper (has README + TB)
+├── wishbone_bus_arbiter/            — N-master shared-bus arbiter, round-robin or fixed priority (has README + TB)
 └── wishbone_generic_master/         — Wishbone B4 pipelined master, AXI4-Lite slave request IF (has README + TB)
 ```
 
