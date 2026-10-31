@@ -5,7 +5,7 @@
 #   - yosys  >= 0.9
 #
 # Invoke (from the unit directory):
-#   sv2v hdl/spi_master.sv hdl/axim_spi.sv -w syn/axim_spi.v
+#   sv2v ../../peripheral/spi/hdl/spi_master.sv hdl/axim_spi.sv -w syn/axim_spi.v
 #   yosys -p "script syn/synth.ys"
 
 read_verilog syn/axim_spi.v

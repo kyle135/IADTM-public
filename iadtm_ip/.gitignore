@@ -10,6 +10,7 @@
 **/.questa*
 **/.xilinx*
 **/.altera*
+**/.ice40*
 **/.vivado*
 **/.vitis*
 **/.xvlog*

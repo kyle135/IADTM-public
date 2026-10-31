@@ -299,7 +299,7 @@ C_FILES           ?= $(ALL_C_FILES)
 	verilator_all questa_all xilinx_all vcs_all vcs_gui synthesize_design \
 		librelane_inputs librelane_prepare librelane_synth librelane clean_librelane \
 		xilinx_synth xilinx_ise_synth altera_synth fpga_synth clean_fpga_synth \
-		xilinx_impl altera_impl fpga_impl clean_fpga_impl \
+		xilinx_impl altera_impl ice40_impl fpga_impl clean_fpga_impl \
 		verilator_uvm_smoke layout \
         rdl-regblock rdl-header rdl-html rdl-ipxact rdl-all rdl-clean
 
@@ -307,7 +307,7 @@ C_FILES           ?= $(ALL_C_FILES)
 # Recipes
 #----------------------------------------------------------------------------------------
 ip_clean_global : clean
-	@rm -rf .questa* .xilinx* .altera* .vivado* .vitis* .xvlog* .xelab* .xsim* .iverilog* .verilator* .vcs* .yosys* *.log *.timestamp
+	@rm -rf .questa* .xilinx* .altera* .ice40* .vivado* .vitis* .xvlog* .xelab* .xsim* .iverilog* .verilator* .vcs* .yosys* *.log *.timestamp
 	@rm -rf $(IP_NAME)_$(UNIT_NAME)_work
 	@rm -rf obj_dir*
 	@rm -rf csrc *.daidir *.simv *.simv.daidir ucli.key vc_hdrs.h novas.* verdiLog DVEfiles modelsim.ini .sv_lib_dpi.flag dpi.so
@@ -541,13 +541,14 @@ clean_fpga_synth:
 	@rm -rf $(XILINX_SYNTH_DIR) $(XILINX_ISE_SYNTH_DIR) $(ALTERA_SYNTH_DIR)
 
 #----------------------------------------------------------------------------------------
-# FPGA place-and-route with timing (Xilinx Vivado, Altera Quartus)
-# For a unit that provides constraints: XILINX_IMPL_XDC and ALTERA_IMPL_SDC name the
-# files, which define the clocks and any clock-domain-crossing constraints.  The top,
-# HDL, defines, part and device follow the synthesis targets above.  I/O are placed by
-# the tools and not timed, so the reports cover register-to-register paths; each run
-# leaves <top>_impl_summary.txt (slack per clock pair, Fmax per clock) beside the
-# vendor reports in XILINX_IMPL_DIR / ALTERA_IMPL_DIR.
+# FPGA place-and-route with timing (Xilinx Vivado, Altera Quartus, Lattice iCE40)
+# For a unit that provides constraints: XILINX_IMPL_XDC, ALTERA_IMPL_SDC and
+# ICE40_IMPL_PCF name the files, which define the clocks and any clock-domain-crossing
+# constraints.  The top, HDL, defines, part and device follow the synthesis targets
+# above.  I/O are placed by the tools and not timed, so the reports cover
+# register-to-register paths; each run leaves <top>_impl_summary.txt (slack per clock
+# pair, Fmax per clock) beside the tool reports in XILINX_IMPL_DIR / ALTERA_IMPL_DIR /
+# ICE40_IMPL_DIR.
 #----------------------------------------------------------------------------------------
 XILINX_IMPL_XDC         ?=
 XILINX_IMPL_PART        ?= $(XILINX_SYNTH_PART)
@@ -563,6 +564,23 @@ ALTERA_IMPL_SCRIPT      ?= $(IADTM_IP_DIRECTORY)/tools/run_altera_impl.tcl
 ALTERA_IMPL_STA_SCRIPT  ?= $(IADTM_IP_DIRECTORY)/tools/run_altera_sta.tcl
 ALTERA_IMPL_QUARTUS_STA ?= $(dir $(ALTERA_SYNTH_QUARTUS_SH))quartus_sta
 ALTERA_IMPL_DIR         ?= .altera_impl
+
+# iCE40 converts the SystemVerilog with sv2v, as xilinx_ise_synth does, then runs Yosys
+# (synth_ice40), nextpnr-ice40 and icetime from PATH (the Ubuntu nextpnr-ice40 and
+# fpga-icestorm packages).  The PCF sets each clock's target with
+# set_frequency <net> <MHz>.  The default device is the largest HX part in its largest
+# package (7,680 logic cells, 206 user I/O).
+ICE40_SV2V              ?= $(firstword $(wildcard /NAS/tools/sv2v/bin/sv2v) $(SV2V))
+ICE40_YOSYS             ?= $(shell which yosys 2>/dev/null)
+ICE40_NEXTPNR           ?= $(shell which nextpnr-ice40 2>/dev/null)
+ICE40_ICETIME           ?= $(shell which icetime 2>/dev/null)
+ICE40_IMPL_PCF          ?=
+ICE40_IMPL_DEVICE       ?= hx8k
+ICE40_IMPL_PACKAGE      ?= ct256
+ICE40_IMPL_DEFINES      ?= $(FPGA_SYNTH_DEFINES) LATTICE_ICE40
+ICE40_IMPL_TOP          ?= $(FPGA_SYNTH_TOP)
+ICE40_IMPL_SCRIPT       ?= $(IADTM_IP_DIRECTORY)/tools/run_ice40_impl.sh
+ICE40_IMPL_DIR          ?= .ice40_impl
 
 xilinx_impl:
 	$(call check_fpga_synth_inputs,xilinx_impl,$(XILINX_IMPL_TOP))
@@ -611,10 +629,31 @@ altera_impl:
 			$(ALTERA_IMPL_QUARTUS_STA) -t $(ALTERA_IMPL_STA_SCRIPT) $(ALTERA_IMPL_TOP) ); \
 	fi
 
+ice40_impl:
+	$(call check_fpga_synth_inputs,ice40_impl,$(ICE40_IMPL_TOP))
+	@test -n "$(strip $(ICE40_IMPL_PCF))" || { \
+		echo "[ice40_impl] ERROR: no constraints. Set ICE40_IMPL_PCF." 1>&2; \
+		exit 1; \
+	}
+	@test -x "$(ICE40_SV2V)" -a -x "$(ICE40_YOSYS)" -a -x "$(ICE40_NEXTPNR)" -a -x "$(ICE40_ICETIME)" || { \
+		echo "[ice40_impl] ERROR: sv2v, Yosys, nextpnr-ice40 or icetime not found. Set ICE40_SV2V, ICE40_YOSYS, ICE40_NEXTPNR or ICE40_ICETIME." 1>&2; \
+		exit 1; \
+	}
+	@if [ -n "$(strip $(FPGA_SYNTH_HDL_FILES))" ]; then \
+		mkdir -p $(ICE40_IMPL_DIR)/$(ICE40_IMPL_TOP); \
+		printf '%s\n' $(FPGA_SYNTH_HDL_FILES) > $(ICE40_IMPL_DIR)/$(ICE40_IMPL_TOP)/sources.f; \
+		printf '%s\n' $(FPGA_SYNTH_INCLUDE_DIRS) > $(ICE40_IMPL_DIR)/$(ICE40_IMPL_TOP)/includes.f; \
+		echo "[ice40_impl] $(ICE40_IMPL_TOP) ($(ICE40_IMPL_DEVICE)-$(ICE40_IMPL_PACKAGE), $(notdir $(ICE40_IMPL_PCF)))"; \
+		( $(FPGA_SYNTH_MEMORY_LIMIT) cd $(ICE40_IMPL_DIR)/$(ICE40_IMPL_TOP) && \
+			bash $(ICE40_IMPL_SCRIPT) $(ICE40_SV2V) $(ICE40_YOSYS) $(ICE40_NEXTPNR) $(ICE40_ICETIME) \
+				$(ICE40_IMPL_TOP) $(ICE40_IMPL_DEVICE) $(ICE40_IMPL_PACKAGE) sources.f includes.f \
+				$(abspath $(ICE40_IMPL_PCF)) $(ICE40_IMPL_DEFINES) ); \
+	fi
+
 fpga_impl: xilinx_impl altera_impl
 
 clean_fpga_impl:
-	@rm -rf $(XILINX_IMPL_DIR) $(ALTERA_IMPL_DIR)
+	@rm -rf $(XILINX_IMPL_DIR) $(ALTERA_IMPL_DIR) $(ICE40_IMPL_DIR)
 
 
 #----------------------------------------------------------------------------------------

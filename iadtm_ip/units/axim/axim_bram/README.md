@@ -486,8 +486,8 @@ On both devices the worst path runs from the latched write address
 on the Artix-7, three LUT levels and 79 % routing. Computing the out-of-range
 flag at the AW handshake would take the 32-bit compare off that path.
 
-iCE40 (`SB_RAM40_4K`) is not covered: the repository has no nextpnr flow and
-no iCE40 board.
+iCE40 (`SB_RAM40_4K`) is not covered: the unit has no PCF for the shared
+`make ice40_impl` target, and the repository has no iCE40 board.
 
 ---
 

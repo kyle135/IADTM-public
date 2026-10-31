@@ -58,6 +58,8 @@ Shared core architecture:
 8. [Register-Map Generation (PeakRDL)](#8-register-map-generation-peakrdl)
 9. [Synthesis Results (Yosys)](#9-synthesis-results-yosys)
    - 9.1 [Flow](#91-flow)
+   - 9.2 [Legacy Mapped Synthesis (sky130hd)](#92-legacy-mapped-synthesis-sky130hd)
+   - 9.3 [FPGA Place and Route](#93-fpga-place-and-route)
 10. [Known Issues / TODO](#10-known-issues--todo)
 11. [Revision History](#11-revision-history)
 - [Appendix: Recommended VS Code Extensions for This README](#appendix-recommended-vs-code-extensions-for-this-readme)
@@ -590,14 +592,15 @@ Quick gate-level sanity check using the open-source [Yosys](https://github.com/Y
 flow. These are **not vendor place-and-route results** — they are
 technology-independent cell counts intended to catch unintended latches /
 inferred memories and to serve as a regression baseline. Not a sign-off
-resource estimate.
+resource estimate. FPGA place-and-route results are in
+[§9.3](#93-fpga-place-and-route).
 
 ### 9.1 Flow
 
 This section records the legacy mapped sky130hd synthesis baseline for this
 unit.
 
-`hdl/spi_master.sv` and `hdl/axim_spi.sv` are converted to plain
+`../../peripheral/spi/hdl/spi_master.sv` and `hdl/axim_spi.sv` are converted to plain
 Verilog with [`sv2v`](https://github.com/zachjs/sv2v), then driven through
 Yosys with the script in [`syn/synth.ys`](syn/synth.ys). Reproduce locally:
 
@@ -636,16 +639,56 @@ Sequential area is ~60% of the chip — the shift register, transfer counter,
 and CSR state. The 5 `dfstp_2` (reset-to-1) flops are the AXI handshake
 outputs called out in the mapped netlist.
 
+### 9.3 FPGA Place and Route
+
+Run with `make xilinx_impl` (Vivado) and `make ice40_impl` (Lattice iCE40):
+the shared `iadtm_ip/inc/tools.mk` targets synthesize, place and route the
+unit with the single-clock constraints in `syn/axim_spi.xdc` and
+`syn/axim_spi.pcf`, and write the timing and utilization reports with a
+one-file summary to `.xilinx_impl/` and `.ice40_impl/`. `ice40_impl` converts
+the sources with sv2v, then runs Yosys `synth_ice40`, nextpnr-ice40
+(timing-driven, with its own timing analysis) and icetime (an independent
+analysis of the routed `.asc`, register to register); `make xilinx_synth`
+runs Vivado synthesis only. Default parameters (`AXI_CLK_IN_MHZ = 300`,
+`SPI_CLK_IN_MHZ = 10`, `NUM_CS = 1`); I/O are placed by the tools and not
+timed, so the results cover the register-to-register paths. The top has 154
+ports, more than the 106 user I/O of the flow's default `xc7a35tcpg236-1`, so
+the Makefile places the same die in its 324-ball package; the iCE40 target is
+the HX8K in the CT256 package (206 user I/O).
+
+| | Vivado 2024.2 | Yosys 0.30, nextpnr-ice40 0.1, icetime (IceStorm 2022-01-02) |
+|-|---------------|--------------------------------------------------------------|
+| Device | Artix-7 `xc7a35tcsg324-1` | iCE40 `hx8k`, `ct256` package |
+| Constraint | 300 MHz (the default `AXI_CLK_IN_MHZ`) | 80 MHz |
+| Result | **Not met** | Met |
+| Clock (`i_clk`) | WNS −1.756 ns (Fmax 196.5 MHz), WHS +0.164 ns | nextpnr Fmax 87.7 MHz; icetime 11.43 ns (87.5 MHz) |
+| Resources | 250 LUTs, 252 registers | 504 of 7,680 logic cells (333 LUT4, 40 carry, 254 flip-flops), 6 of 8 global buffers |
+
+The Artix-7 does not reach the default 300 MHz (`HW-024`). Its worst path runs
+inside `spi_master`, from the half-period counter `r_clk_cnt` through the
+edge-point decode and the next-state logic to the load of the output shift
+register `r_out_sr`: five LUT levels, 78 % routing, with fanouts of 17 and 55
+on the way. Constrained at 200 MHz instead, Vivado meets timing with WNS
++0.005 ns (Fmax 200.2 MHz), so the unit runs at about 200 MHz on this part.
+Integrations set `AXI_CLK_IN_MHZ` to their own clock, which only changes the
+divider's terminal count.
+
+On the HX8K the worst path is the `CS_SEL` range check
+(`r_wdata_axi < NUM_CS`, [§5.8](#58-cs_sel-0x18)), which Yosys builds as a
+32-bit carry chain into the enable of `r_cs_sel`, although with `NUM_CS = 1` it
+is a zero test of the write word. nextpnr promotes the clock, the reset and
+four clock enables (the three AXI channel captures and the SCLK edge point) to
+global buffers. Both analyses agree, at 86-88 MHz in a sweep of 75, 80 and
+85 MHz targets, so the PCF asks for 80 MHz.
+
 ---
 
 ## 10. Known Issues / TODO
 
-No known functional issues. Optional enhancements parked for later:
-
-- **Place-and-route timing in the flow.** Add a `make pnr-ice40`
-      target that runs `nextpnr-ice40` + `icetime` after `yosys-synth`,
-      and a `make pnr-xilinx` target that drives Vivado for an `xc7` STA
-      report.
+No known functional issues. The unit does not close timing at the default
+`AXI_CLK_IN_MHZ = 300` on an Artix-7 `-1` part (Fmax 196.5 MHz,
+[§9.3](#93-fpga-place-and-route)); this is tracked as `HW-024` in the
+[central issue index](../../../../ISSUES.md).
 
 Closed items and the changes that resolved them are recorded in
 [§11 Revision History](#11-revision-history).
@@ -659,6 +702,7 @@ after `git commit`.
 
 | Date       | Commit    | Summary | Resolved Issues |
 |------------|-----------|---------|-----------------|
+| 2026-10-31 | _pending_ | **FPGA place and route (HW-011).** New `syn/axim_spi.xdc` (300 MHz, the default `AXI_CLK_IN_MHZ`) and `syn/axim_spi.pcf` (80 MHz) wire the unit into the shared `make xilinx_impl` and the new `make ice40_impl` (sv2v, Yosys `synth_ice40`, nextpnr-ice40, icetime) targets; Vivado places on the `xc7a35tcsg324-1` for the 154 ports, nextpnr on the iCE40 HX8K-CT256. The HX8K meets 80 MHz (Fmax 87.7 MHz, 504 logic cells). The Artix-7 misses 300 MHz (Fmax 196.5 MHz, path `r_clk_cnt` → `r_out_sr` in `spi_master`) and meets 200 MHz by 0.005 ns; `HW-024` opened (§9.3). §9.1 names `spi_master.sv` at its `peripheral/spi` path. | • HW-011: no iCE40 or Xilinx place-and-route/timing targets |
 | 2026-10-09 | `21f6302d` | **Separate SPI shift and sample edges.** `spi_master` now shifts MOSI on the trailing edge and samples MISO on the leading edge for `CPHA=0`; for `CPHA=1` it launches MOSI on the leading edge, samples MISO on the trailing edge, and holds CS/MOSI a half period after the last bit. This also fixes `CPHA=1`, which previously lost the first MOSI bit. The MISO helper in `axim_spi_tb` launches on the trailing edge; the new four-mode strict-timing check is in the `spi_master` bench. | • BUG-003: shift and sample on the same edge (no strict mode-0 interoperability) |
 | 2026-10-09 | `f5073308` | **`CS_SEL` range check.** A `CS_SEL` write whose value is `>= NUM_CS` (compared over the full write word, so values that would alias through `[CSW-1:0]` are caught) now leaves the register unchanged and returns `bresp = SLVERR`. Added test T20 (48 checks total); README §3 / §5.1 / §5.8 / §7 / §10 and the RDL description updated. | • BUG-004: out-of-range `CS_SEL` silently folded onto another chip-select line |
 | _pending_  | _TBD_     | **Feature work: items 1-4 of the TODO list.** Added `CPOL` / `CPHA` parameters (XOR on output SCLK; shift edge selected by `CPHA`). Added `NUM_CS` parameter; vectorised `o_spi_cs[NUM_CS-1:0]` with `CS_SEL` register selecting which line asserts. Added `PHASE_EN` register (independent `adr_en` / `dat_en` enables) and FSM transitions for ADR-skip and DATA-skip, supporting CMD-only / CMD+ADR / CMD+DATA / full transactions. Added `o_irq` output plus `IRQ` register (sticky `pending` W1C set on busy → idle, separate `enable` mask). Extended testbench to 19 directed tests / 36 checks (`NUM_CS=4`); renamed internal SCLK to `r_sclk_int`. RDL / README §3 / §4 / §5 / §6.3 / §7 / §10 updated. | • Item 1: CPOL/CPHA <br>• Item 2: Variable-length (phase-skip) <br>• Item 3: Multi-slave chip-select <br>• Item 4: Interrupt output |
