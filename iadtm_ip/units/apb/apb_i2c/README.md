@@ -60,14 +60,15 @@ servicing the interrupt to determine the outcome of the completed transaction.
 
 ## Known Issues / TODO
 
-- The protocol-level WRITE and READ checks fail (9 of 28 checks under Verilator 5.052: the
-  slave reports no address or data ACK and the bytes do not arrive); they already failed
-  under Icarus before the unit moved to Verilator (`5e97b990`). Tracked as `VER-021` in
-  [ISSUES.md](../../../../ISSUES.md).
+- The `i2c_master` core does not stop after a NACK, so a transaction to an absent device
+  still runs to the end: a read pushes `LEN.rx_len` bytes of `0xFF` into the RX FIFO and
+  `STATUS.rx_count` counts them. `STATUS.addr_ack` reports the NACK; check it before
+  reading `RDATA`. Tracked as `BUG-030` in [ISSUES.md](../../../../ISSUES.md).
 
 ## Revision History
 
 | Date | Commit | Change |
 |------|--------|--------|
 | 2026-10-25 | _pending_ | The FIFO pointers were `clogb2(FIFO_DEPTH)` bits wide, the bits that hold the value 16 (5), not the 4 that index 16 entries, so they counted to 31: in simulation the 17th to 32nd byte through either FIFO since reset was written outside the buffer and lost. They are now `clogb2(FIFO_DEPTH - 1)` bits and wrap at `FIFO_DEPTH`; the counts are 5 bits and fill `STATUS[20:16]` and `[28:24]` exactly. The RX FIFO head is read into `w_rx_head` and the read mux is `always @(*)`, replacing the hand-written sensitivity list that kept a memory read out of XST 14.7's wildcard expansion (XST still synthesizes it). The APB lint gate is clean under Verilator 4.038, 5.048 and 5.052 (BUG-013); the bench results are unchanged. |
+| 2026-10-31 | _pending_ | **VER-021:** the protocol-level checks failed because of the bench, not the RTL. The register smoke test writes `ADDR_CFG = 1` to check its readback and never cleared it, so the WRITE and READ tests ran in 10-bit mode: the first address byte was the prefix `{11110, A9, A8, 0}` = `0xF0`, which the 7-bit `i2c_slave` at `0x55` does not match, so it NACKed and stayed off the bus. That accounts for all 9 failures, under Verilator 5.052 and under Icarus before it. The bench now writes `ADDR_CFG = 0` before the protocol tests: 28 of 28 pass. The RTL is unchanged. |
 

@@ -267,6 +267,7 @@ module apb_i2c_tb;
         // ------------------------------------------------------------------
         $display("--- Protocol: WRITE 2 bytes to slave 0x55 ---");
         apb_write(ADDR_CTRL, 32'h0000_0002);           // clear TX/RX FIFOs and counters
+        apb_write(ADDR_ADDR_CFG, 32'h0000_0000);       // 7-bit addressing (the smoke test above left it 10-bit)
         apb_write(ADDR_DEV_ADDR, 32'h0000_0055);       // SLAVE_ADDR
         apb_write(ADDR_WDATA, 32'h0000_00DE, 4'b0001);
         apb_write(ADDR_WDATA, 32'h0000_00AD, 4'b0001);
