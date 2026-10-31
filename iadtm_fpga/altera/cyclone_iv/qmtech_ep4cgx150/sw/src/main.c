@@ -1,8 +1,9 @@
 #include <stdint.h>
 
-// APB peripheral window: 0x1000_0000, 64-byte slots (HADDR[8:6]).
-// UART is slot 3 => 0x1000_00C0.
-#define UART_BASE_ADDR   ((uintptr_t)0x100000C0u)
+// APB peripheral window: physical 0x1000_0000, 64-byte slots (HADDR[8:6]), used
+// through kseg1 (0xB000_0000, unmapped and uncached); a kuseg address would need a
+// TLB entry. UART is slot 2 => 0xB000_0080.
+#define UART_BASE_ADDR   ((uintptr_t)0xB0000080u)
 #define UART_TXDATA_OFF  ((uintptr_t)0x00u)
 #define UART_BAUD_OFF    ((uintptr_t)0x04u)
 #define UART_STATUS_OFF  ((uintptr_t)0x0Cu)
@@ -51,7 +52,7 @@ int main(void) {
     uart_set_baud(9600u);
 
     uart_puts("\nIADTM MIPS32 stage1 ready\n");
-    uart_puts("UART @ 0x100000C0 (TXDATA=0x00 STATUS=0x0C RXDATA=0x10)\n");
+    uart_puts("UART @ 0x10000080 (TXDATA=0x00 STATUS=0x0C RXDATA=0x10)\n");
     uart_puts("Type to echo:\n");
 
     while (1) {

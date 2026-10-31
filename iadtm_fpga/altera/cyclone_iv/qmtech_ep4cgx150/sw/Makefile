@@ -24,9 +24,14 @@ OBJDUMP  := $(CROSS_PREFIX)objdump
 READELF  := $(CROSS_PREFIX)readelf
 PYTHON   := python3
 
-CFLAGS   := -march=mips32r2 -mabi=32 -ffreestanding -fno-builtin -O2 -Wall -Wextra
-ASFLAGS  := -march=mips32r2 -mabi=32 -ffreestanding
-LDFLAGS  := -nostdlib -Wl,-T,$(LDSCRIPT) -Wl,-Map,$(OUT_DIR)/$(PROGRAM).map
+# mips32_1 is little-endian (data_memory byte lanes), so build -EL with any prefix.
+# The image runs from the boot ROM with nothing setting $gp: no PIC/abicalls, no
+# gp-relative small data. See linker.ld for the memory layout.
+ARCHFLAGS := -EL -march=mips32r2 -mabi=32 -mno-abicalls -fno-pic -G0
+CFLAGS   := $(ARCHFLAGS) -ffreestanding -fno-builtin -O2 -Wall -Wextra
+ASFLAGS  := $(ARCHFLAGS) -ffreestanding
+LDFLAGS  := -nostdlib -Wl,-T,$(LDSCRIPT) -Wl,-Map,$(OUT_DIR)/$(PROGRAM).map \
+            -Wl,--build-id=none -Wl,--orphan-handling=error
 
 ELF      := $(OUT_DIR)/$(PROGRAM).elf
 BIN      := $(OUT_DIR)/$(PROGRAM).bin
@@ -66,10 +71,10 @@ toolcheck:
 $(OUT_DIR):
 	@mkdir -p $(OUT_DIR)
 
-$(OUT_DIR)/crt0.o: $(STARTUP) | $(OUT_DIR)
+$(OUT_DIR)/crt0.o: $(STARTUP) Makefile | $(OUT_DIR)
 	$(CC) $(ASFLAGS) -c $< -o $@
 
-$(OUT_DIR)/$(PROGRAM).o: $(SRC_C) | $(OUT_DIR)
+$(OUT_DIR)/$(PROGRAM).o: $(SRC_C) Makefile | $(OUT_DIR)
 	$(CC) $(CFLAGS) -c $< -o $@
 
 $(ELF): $(OUT_DIR)/crt0.o $(OUT_DIR)/$(PROGRAM).o $(LDSCRIPT)
@@ -79,7 +84,7 @@ $(BIN): $(ELF)
 	$(OBJCOPY) -O binary $< $@
 
 $(HEX): $(BIN) $(TOOLS_DIR)/bin_to_word_hex.py
-	$(PYTHON) $(TOOLS_DIR)/bin_to_word_hex.py $(BIN) $@
+	$(PYTHON) $(TOOLS_DIR)/bin_to_word_hex.py --endian little $(BIN) $@
 
 disasm: $(ELF)
 	$(OBJDUMP) -d $(ELF) | sed -n '1,200p'

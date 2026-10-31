@@ -37,7 +37,7 @@ J4/J5 through the passive power carrier documented below.
 | **Registers** | 151,755 (19% utilized: 29,391 registers) |
 | **18 x 18 multipliers** | 360, equivalent to 720 9-bit elements (11% utilized: 76 9-bit elements) |
 | **PLLs** | 8 (13% utilized: 1 used) |
-| **M9K memory blocks** | 720; 6,635,520 bits total (16 used, 131,072 bits, by the 16 KB boot ROM) |
+| **M9K memory blocks** | 720; 6,635,520 bits total (16 used, 131,072 bits, by the 16 KB boot ROM; its data-port copy (`BUG-025`) makes it 262,144 bits in Analysis & Synthesis, not yet fitted) |
 | **Package** | FBGA 672 |
 
 The figures above are from the 2026-08-05 full fit after the second SDRAM controller and
@@ -157,7 +157,9 @@ Today SDRAM #2 is reached only as an APB register window (slot 6), **not** yet a
 
 **Memory / storage tiers:**
 - **Boot ROM:** 16 KB in M9K block RAM — the **first-stage bootloader** (stage-0), baked into
-  the bitstream (loaded from EPCS at power-on)
+  the bitstream (loaded from EPCS at power-on). There are two copies of the same image, one
+  per CPU port: the instruction port fetches stage-0, the data port reads its `.rodata` and
+  the `.data` image
 - **SDRAM #1:** 256 Mbit (16M × 16-bit) SDR on the core board (bank 6) — main memory; the
   kernel is loaded here and run cached via kseg0 (`0x8000_0000`)
 - **SDRAM #2:** Sipeed Tang PMOD **64 MB** dual-particle (2× 256 Mbit ×16, 143 MHz), J4/CONN A — APB-mapped
@@ -188,6 +190,13 @@ Today SDRAM #2 is reached only as an APB register window (slot 6), **not** yet a
 > `apb_spi_nor` is implemented at **slot 3** (an `apb_spi` master driving the SF3 NOR,
 > single-lane or quad I/O), so step 2 needs no window widening. NOR = firmware/kernel store,
 > SD = rootfs (the standard MIPS-Linux split).
+
+**Stage-0 image** ([`sw/`](sw/README.md); `make bit` rebuilds it and copies it into the
+boot ROM): linked at `0xBFC0_0000`, little-endian like the core, without PIC or
+`$gp`-relative data. All four cores reset into it; `crt0.S` reads `EBase.CPUNum`, parks
+cores 1-3 and gives core 0 a stack, `.data` and `.bss` in the top 64 KB of SDRAM #1
+(`0xA1FF_0000`, kseg1). The BEV exception vectors (`0xBFC0_0200`, `_0380`, `_0400`) are
+spin loops. Peripherals are reached through kseg1 (`0xB000_0000` + window offset).
 
 ### Peripheral Address Map
 
@@ -488,6 +497,32 @@ and 7,820 ns at 50 MHz, so 8,192 refreshes took 64.31 ms and 64.06 ms. The HY57V
 engine's default `T_REFI_NS = 15_625` equals that part's limit, so it has no margin of its
 own: it passes at 20 MHz with 102 µs to spare per window but only 20 µs at 50 MHz.
 
+### Stage-0 Boot Check
+
+```bash
+make stage0_boot_check        # boot ROM decode on both CPU ports
+make stage0_boot_check_cpu    # boot the cores from the stage-0 image (fails until BUG-028)
+```
+
+[`hvl/stage0_boot_tb.sv`](hvl/stage0_boot_tb.sv) builds `fpga_top` under Verilator from the
+QSF's source list, with [`hvl/sys_pll_model.sv`](hvl/sys_pll_model.sv) in place of the
+ALTPLL and `hvl/sdram_model.sv` on SDRAM #1, and loads the stage-0 image into both boot ROM
+copies. `stage0_boot_check` holds the cores off the buses and drives the CPU-side
+instruction and data nets with bus-functional models of `instruction_memory` and
+`data_memory`: ROM line refills and SDRAM fetches on the instruction port, and ROM reads of
+every size mixed with SDRAM writes and reads (some just above the ROM window) on the data
+port. Every ROM read must return the image word and every other read the SDRAM sequencer's
+read register. On 2026-10-31 (Verilator 5.052): 243 line refills, 57 SDRAM fetches, 228
+data-port ROM reads, 192 SDRAM writes and 180 SDRAM reads, PASS; six mutants of the new
+decode are all caught.
+
+`stage0_boot_check_cpu` boots the cores instead (core 0 alone, core 1 alone, and
+`sw/src/bootrom_dport_test.c` on core 0), checking every fetched word against the image,
+that core 0 reaches its first UART access and that core 1 parks. Single cores run with the
+instruction arbiter forced to park on them (`BUG-026`). It fails at `crt0`'s first line
+refill on `BUG-028`; past that, core 0's SDRAM accesses also need `BUG-026` (CPU stores
+write 0) and `BUG-029`.
+
 ### Programming
 ```bash
 # List available JTAG cables
@@ -513,6 +548,8 @@ Resolve board power, `nCONFIG`/`nSTATUS`/`CONF_DONE`, `nCE`, and MSEL state befo
 | `hdl/fpga_top.sv` | Top-level wrapper (clock, reset, SDRAM arbiter, I/O) |
 | `iadtm_ip/units/peripheral/sdram/hdl/sdram_256m16_controller.sv`, `sdram_512m16_controller.sv` | SDRAM #1 and SDRAM #2 controller engines (shared IP; the board's `hdl/` keeps its own `sdram_hy57v641620_controller.sv`) |
 | `hvl/sdram_refresh_tb.sv` | SDRAM refresh-interval bench (`make sdram_refresh_check`) |
+| `hvl/stage0_boot_tb.sv`, `hvl/sys_pll_model.sv` | `fpga_top` boot bench and its ALTPLL stand-in (`make stage0_boot_check`) |
+| `sw/` | Stage-0 boot ROM image (`sw/src/main.c`, `sw/startup/crt0.S`, `sw/linker.ld`) and the bench's `sw/src/bootrom_dport_test.c` |
 | `ip/sys_pll.v` | ALTPLL megafunction (20 MHz generator: ×2÷5) |
 | `syn/fpga_top.sdc` | Timing constraints (clocks, multi-cycle paths, false paths) |
 | `syn/fpga_top.qsf` | Quartus project settings |
@@ -525,6 +562,8 @@ Resolve board power, `nCONFIG`/`nSTATUS`/`CONF_DONE`, `nCE`, and MSEL state befo
 - `syn/fpga_top.sof` — SRAM bitstream (4.8 MB, regenerated each build)
 - `syn/*.rpt` — Reports (MAP, FIT, ASM, STA)
 - `obj_refresh_*/`, `sdram_refresh.log` — `make sdram_refresh_check` output
+- `obj_stage0_boot/`, `obj_stage0_boot.log`, `stage0_boot_check.log` — `make stage0_boot_check` output
+- `sw/out/`, `sw/program.hex` — stage-0 build output
 
 ---
 
@@ -537,11 +576,14 @@ Resolve board power, `nCONFIG`/`nSTATUS`/`CONF_DONE`, `nCE`, and MSEL state befo
   Tracked as `BUG-023`.
 - The latest physical-board programming attempt leaves `CONF_DONE` low even
   though JTAG detects the device and starts the SOF transfer.
-- The stage-0 image in the boot ROM cannot run: the linker places
-  `.note.gnu.build-id` at the reset vector (words 0-8; `_start` is at 0x30), the
-  image is linked at 0x0 and `_start` loads `$sp` and `$t9` relative to an unset
-  `$gp`, and its `.rodata` and `.got` are read by loads, which the data port never
-  routes to the boot ROM. Tracked as `BUG-025`.
+- Stage-0 cannot run on the cores yet. `mips32_1`'s AHB ports leave line-refill
+  address phases unaccepted and drive write data and sample read data a cycle late
+  for the board glue (`BUG-026`), and the core repeats or loses the GPR write of
+  the instruction before a line refill (`BUG-028`). See **Stage-0 Boot Check**.
+- The PLL is held in reset unless KEY0 is pressed: `sys_pll`'s active-high
+  `areset` is driven straight from the active-low `I_RST_N`. Tracked as `BUG-027`.
+- The SDRAM #1 sequencer repeats each CPU transfer and completes the next one with
+  the repeat, so a read can return the previous read's word. Tracked as `BUG-029`.
 - The microSD controller is implemented but has not been validated with a
   physical card.
 - The 64 MB expansion SDRAM is currently accessed through APB slot 6; mapping
@@ -915,3 +957,4 @@ committed (the tracked prepare-commit-msg hook auto-applies only the area tag, n
 | 2026-10-30 | (pending) | **Quartus project builds in place (`BUG-020`).** The QSF source paths were one directory short after the move to `cyclone_iv/` (`0db70fdc`), so 161 of the 168 file entries were missing; they now point at `../../../../../iadtm_ip/`. The QSF also gains `math_common_pkg.sv`, which 25 of its sources import, and `fpga_top`'s boot-ROM `HEX_FILE`, which Quartus resolves from `syn/`, gains the same missing `../`. `make bit` now completes: 96,578 LEs (64 %), every corner meets timing (worst setup +3.131 ns Slow 1200mV 100C, hold +0.167 ns Fast 1200mV -40C), and the boot ROM loads its 124-word image. The in-place netlist reproduces `BUG-023` (`u_d_bridge|r_penable` stuck at GND). Updated **Timing Closure Results**. | Kyle D. Gilsdorf |
 | 2026-10-30 | (pending) | **Boot ROM in M9K (`FEAT-014`).** `boot_rom_ahb` registered the word address with an asynchronous reset and read the array combinationally from it, which Quartus 18.0 does not map to block RAM, so the boot ROM was built in logic (365 LUTs and 10 registers, with the 124-word image folded into them). It now reads the array at the address-phase clock edge into a register with no reset, which Quartus infers as an M9K ROM (`altsyncram`). `fpga_top` sizes it to the documented 16 KB (`DEPTH_WORDS = 4096`, 16 M9K blocks; the module default of 16 K words would take 64), and the instruction-port decode now selects all of 0x1FC0_0000-0x1FC0_3FFF (`HADDR[31:14]`), where `HADDR[31:12]` selected only the first 4 KB. Scratch fit, against a scratch baseline that reproduces the in-place `BUG-020` build exactly: 96,578 to 96,078 LEs, 0 to 16 of 720 M9Ks (131,072 bits), 29,396 to 29,386 registers; every corner still meets timing (worst setup +3.961 ns Slow 1200mV 100C, hold +0.167 ns Fast 1200mV -40C) and the fitter and TimeQuest report no new warnings. New `make boot_rom_check` in `mips32_1x4` checks the ROM against a reference model at 4 K and 16 K words, on a tracked 600-word fixture and on the stage-0 image, and catches 11 of 11 mutants; the old RTL passes it except while reset is asserted, where it returned word 0 (no master samples `HRDATA` then). No cache structure was left in logic: `icache_4kb` has been a passthrough since `892b1355`, and `ahb_direct_mapped_cache`, listed in the QSF, is used only by `mips32_1x2`; a block-RAM I-cache moves to `FEAT-015`. Found on the way: `BUG-025` (the stage-0 image cannot run from the ROM) and `HW-023` (the microSD block buffer is built from registers). | Kyle D. Gilsdorf |
 | 2026-10-31 | (pending) | **SDRAM engines moved to shared IP (`FEAT-034`).** `sdram_256m16_controller.sv` and `sdram_512m16_controller.sv` moved from `hdl/` to `iadtm_ip/units/peripheral/sdram/hdl/`, where `apb_sdram`'s `SD_256M16`/`SD_512M16` options already expected them, with header fixes only (they no longer point readers at the unit's different, minimal `sdram_hy57v641620_controller`). The QSF, `make hvl_check` and `make sdram_refresh_check` now read them from there; the board keeps its own `hdl/sdram_hy57v641620_controller.sv`. Rerun on Verilator 5.052: `hvl_check` 11 / 11 PASS and `sdram_refresh_check` 5 / 5 PASS, output identical to the runs before the move. | Kyle D. Gilsdorf |
+| 2026-10-31 | (pending) | **Stage-0 image built for the boot ROM, ROM decoded on both CPU ports (`BUG-025`).** `sw/` now links at `0xBFC0_0000` with the build-id note discarded, builds `-EL -mno-abicalls -fno-pic -G0` (the core is little-endian and nothing sets `$gp`) and writes little-endian hex words; `crt0.S` parks cores 1-3, sets up core 0's stack, `.data` and `.bss` in the top 64 KB of SDRAM #1 and reserves the BEV vectors; `main.c` uses the UART at slot 2 through kseg1. See **Stage-0 image** under the memory map and [`sw/README.md`](sw/README.md). `fpga_top` adds `u_boot_rom_data`, a second copy of the 16 KB ROM on the data port, and both ports' ROM read data selects are registered at the accepted address phase, because `mips32_1` samples `HRDATA` after the arbiter has dropped `HSEL`: the live select had fed SDRAM data to every instruction fetch from the ROM. New `BOOT_ROM_HEX` parameter for both copies. `make bootrom_sync` now always rebuilds the image. New `make stage0_boot_check` (see **Stage-0 Boot Check**): PASS, six of six decode mutants caught. Scratch Analysis & Synthesis against the same project with the previous `fpga_top`: both copies infer `altsyncram`; 131,072 to 262,144 memory bits, 108,146 to 108,112 LEs, 29,386 to 29,388 registers; not fitted. Booting the cores found `BUG-026`, `BUG-027`, `BUG-028` and `BUG-029` (see **Known Issues**). | Kyle D. Gilsdorf |

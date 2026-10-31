@@ -21,7 +21,9 @@
 //          0x1FC0_0000 .. 0x1FC0_3FFF   boot ROM  (16 KB, M9K)  reset vector; stage-0 loader
 //
 //      Memory / storage tiers:
-//        Block RAM (M9K) - boot ROM @ 0x1FC0_0000 (16 KB, 16 M9K blocks; fastest).
+//        Block RAM (M9K) - boot ROM @ 0x1FC0_0000 (16 KB; fastest). One 16-M9K copy per
+//                          CPU port: the i_ port fetches stage-0, the d_ port reads its
+//                          .rodata and .data image (32 M9K blocks in all).
 //        SDR SDRAM #1    - 256 Mbit (16M x 16), core board bank 6; CPU main memory (arbiter).
 //        SDR SDRAM #2    - Sipeed Tang PMOD 64 MB dual-particle (2x 256Mbit x16, 143 MHz),
 //                          J4; APB register window at slot 6. TANG SDRAM V1.1 = dual 256Mbit x16 dies,
@@ -92,7 +94,8 @@ module fpga_top
     // Parameters                           // Descriptions
     //--------------------------------------//-------------------------------------------
     parameter SYS_CLK_HZ = 50_000_000,      // System clock frequency in Hz (from the on-board oscillator)
-    parameter CPU_CLK_HZ = 20_000_000       // CPU clock frequency in Hz (PLL-derived: 50 MHz × 2 ÷ 5 = 20 MHz for all 4 cores)
+    parameter CPU_CLK_HZ = 20_000_000,      // CPU clock frequency in Hz (PLL-derived: 50 MHz × 2 ÷ 5 = 20 MHz for all 4 cores)
+    parameter BOOT_ROM_HEX = "../../../../../iadtm_ip/units/cpu/mips32_1x4/hdl/boot_rom.hex" // Stage-0 image for both boot ROM ports ($readmemh; relative to syn/ for Quartus)
 )  (//--------------------------------------//-------------------------------------------
     // Clocks and reset                     // DescriptionS
     //--------------------------------------//-------------------------------------------
@@ -202,6 +205,10 @@ module fpga_top
     wire        w_cpu_rst_n;                         // CPU reset (asynchronous, active-high)
     wire        w_periph_hsel;                      // Peripheral window select
     wire        w_i_bootrom_sel;                    // Instruction boot ROM select
+    reg         r_i_bootrom_dphase = 1'b0;          // Last accepted i_ address phase was a boot ROM fetch
+    wire        w_d_bootrom_sel;                    // Data boot ROM select
+    wire [31:0] w_d_bootrom_HRDATA;                 // Data boot ROM read data
+    reg         r_d_bootrom_dphase = 1'b0;          // Last accepted d_ address phase was a boot ROM read
     wire        w_i_sdram_req;                      // Instruction port SDRAM request
     wire        w_d_sdram_req;                      // Data port SDRAM request
     wire        w_i_HREADY;                         // Instruction port ready
@@ -287,17 +294,21 @@ module fpga_top
     //
     assign w_periph_hsel   = w_cpu_d_HSEL & (w_cpu_d_HADDR[31:16] == 16'h1000);
     assign w_i_bootrom_sel = w_cpu_i_HSEL & (w_cpu_i_HADDR[31:14] == 18'h07F00); // 16 KB: 0x1FC0_0000-0x1FC0_3FFF
+    assign w_d_bootrom_sel = w_cpu_d_HSEL & (w_cpu_d_HADDR[31:14] == 18'h07F00); // same window on the d_ port
     assign w_i_sdram_req   = w_cpu_i_HSEL & w_cpu_i_HTRANS[1] & ~w_i_bootrom_sel;
-    assign w_d_sdram_req   = w_cpu_d_HSEL & w_cpu_d_HTRANS[1] & ~w_periph_hsel;
+    assign w_d_sdram_req   = w_cpu_d_HSEL & w_cpu_d_HTRANS[1] & ~w_periph_hsel & ~w_d_bootrom_sel;
     // HRDATA muxes: instruction port can see either boot ROM or SDRAM data; data port 
     // can see either peripheral bridge or SDRAM data. The winning port(s) for the SDRAM
     // access windows will see the SDRAM data and have their HREADY delayed until the 
     // SDRAM transaction completes, while the losing port(s) will see the peripheral 
     // bridge data (which is typically safe to return immediately since peripherals 
     // should be designed to respond within a single cycle, but if they don't then the 
-    // CPU will just have to wait until they do).
-    assign w_i_HRDATA_mux  = w_i_bootrom_sel ? w_cpu_i_HRDATA : r_sdram_i_rdata;
-    assign w_d_HRDATA_mux  = w_periph_hsel   ? w_bridge_HRDATA : r_sdram_d_rdata;
+    // CPU will just have to wait until they do). Boot ROM reads are selected by
+    // r_i_bootrom_dphase / r_d_bootrom_dphase, not by the live address: see
+    // BOOTROM_DPHASE.
+    assign w_i_HRDATA_mux  = r_i_bootrom_dphase ? w_cpu_i_HRDATA : r_sdram_i_rdata;
+    assign w_d_HRDATA_mux  = r_d_bootrom_dphase ? w_d_bootrom_HRDATA
+                           : w_periph_hsel      ? w_bridge_HRDATA : r_sdram_d_rdata;
     // SDRAM access windows: when a request is valid and the SDRAM is idle, the 
     // corresponding port wins access to the SDRAM. If both ports request access 
     // simultaneously, the instruction port wins (to prioritize fetches and reduce 
@@ -355,6 +366,24 @@ module fpga_top
     always_ff @(posedge w_clk_25mhz)
         if (!w_pll_locked) r_rst_n_sr_25mhz <= 32'd0;
         else               r_rst_n_sr_25mhz <= {r_rst_n_sr_25mhz[30:0], 1'b1};
+
+    // Boot ROM read data selects. mips32_1 samples HRDATA in a data-phase state that
+    // drives HTRANS = IDLE (one cycle after the address phase on the i_ port; two on
+    // the d_ port, which also drives HADDR = 0), so the arbiter drops HSEL and the
+    // select cannot come from the live address. Each port's select is registered when
+    // an address phase is accepted and held until the next one; each ROM copy holds
+    // the word it read until its next selected address phase.
+    always_ff @(posedge w_clk_25mhz) begin : BOOTROM_DPHASE
+        if (!w_rst_n_25mhz) begin
+            r_i_bootrom_dphase <= 1'b0;
+            r_d_bootrom_dphase <= 1'b0;
+        end else begin
+            if (w_cpu_i_HSEL && w_cpu_i_HTRANS[1] && w_i_HREADY)
+                r_i_bootrom_dphase <= w_i_bootrom_sel;
+            if (w_cpu_d_HSEL && w_cpu_d_HTRANS[1] && w_d_HREADY)
+                r_d_bootrom_dphase <= w_d_bootrom_sel;
+        end
+    end : BOOTROM_DPHASE
 
 
     // Shared i_/d_ to SDRAM sequencer: HSIZE-aware byte/halfword/word transfers.
@@ -588,7 +617,7 @@ module fpga_top
         // Parameters                          // Descriptions
         //-------------------------------------//----------------------------------------
         .DEPTH_WORDS     ( 4096             ), // 16 KB = 4 K x 32-bit words (16 M9K blocks)
-        .HEX_FILE        ("../../../../../iadtm_ip/units/cpu/mips32_1x4/hdl/boot_rom.hex"))
+        .HEX_FILE        ( BOOT_ROM_HEX     )) // Stage-0 image
     u_boot_rom                                 //----------------------------------------
     (   //-------------------------------------//----------------------------------------
         // Global signals                      // Size & Descriptions
@@ -605,6 +634,33 @@ module fpga_top
         .HADDR           ( w_cpu_i_HADDR    ), // [32] Address from CPU i_ port
         .HWDATA          ( w_cpu_i_HWDATA   ), // [32] Write data (ignored by ROM)
         .HRDATA          ( w_cpu_i_HRDATA   ), // [32] Read data to CPU i_ port
+        .HREADY          (                  ));// [ 1] Always-ready output (unused)
+
+    // Second copy of the boot ROM on the data port, for stage-0's .rodata and .data
+    // image. A copy keeps boot_rom_ahb single-ported (its other users are unchanged)
+    // at the cost of 16 more M9K blocks; both copies load the same BOOT_ROM_HEX.
+    boot_rom_ahb                               //----------------------------------------
+    #(  //-------------------------------------//----------------------------------------
+        // Parameters                          // Descriptions
+        //-------------------------------------//----------------------------------------
+        .DEPTH_WORDS     ( 4096             ), // 16 KB = 4 K x 32-bit words (16 M9K blocks)
+        .HEX_FILE        ( BOOT_ROM_HEX     )) // Stage-0 image
+    u_boot_rom_data                            //----------------------------------------
+    (   //-------------------------------------//----------------------------------------
+        // Global signals                      // Size & Descriptions
+        //-------------------------------------//----------------------------------------
+        .clk             ( w_clk_25mhz      ), // [ 1] Clock
+        .rst_n            ( w_rst_n_25mhz    ), // [ 1] Active-low reset
+        //-------------------------------------//----------------------------------------
+        // AHB slave interface                 // Size & Descriptions
+        //-------------------------------------//----------------------------------------
+        .HSEL            ( w_d_bootrom_sel  ), // [ 1] Boot ROM select (d_ port)
+        .HWRITE          ( w_cpu_d_HWRITE   ), // [ 1] Write enable (ignored by ROM)
+        .HTRANS          ( w_cpu_d_HTRANS   ), // [ 2] Transfer type
+        .HSIZE           ( w_cpu_d_HSIZE    ), // [ 3] Transfer size
+        .HADDR           ( w_cpu_d_HADDR    ), // [32] Address from CPU d_ port
+        .HWDATA          ( w_cpu_d_HWDATA   ), // [32] Write data (ignored by ROM)
+        .HRDATA          ( w_d_bootrom_HRDATA), // [32] Read data to the d_ port HRDATA mux
         .HREADY          (                  ));// [ 1] Always-ready output (unused)
 
     ahb_to_apb_bridge                          //----------------------------------------

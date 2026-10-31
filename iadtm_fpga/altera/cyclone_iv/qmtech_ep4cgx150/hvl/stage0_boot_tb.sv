@@ -1,0 +1,545 @@
+//---------------------------------------------------------------------------------------
+//  Copyright (c) 2026 It's All Digital to Me
+//  Company:     It's All Digital to Me
+//  Author:      Kyle D. Gilsdorf (Kyle.Gilsdorf@asu.edu)
+//  File:        stage0_boot_tb.sv
+//  Module:      stage0_boot_tb
+//
+//  Description:
+//      Boots fpga_top from reset with a software image in both boot ROM copies. For the
+//      simulator, hvl/sys_pll_model.sv replaces the ALTPLL and hvl/sdram_model.sv is on
+//      the SDRAM #1 pins. Modes:
+//
+//        +MODE=bfm                  No core on the buses: bus-functional models drive
+//                                   fpga_top's CPU-side i_ and d_ nets with
+//                                   instruction_memory's and data_memory's timing, as a
+//                                   parking arbiter presents it (HSEL = HTRANS[1]), and
+//                                   check fpga_top's boot ROM decode on both ports:
+//                                   on i_, random line refills from the ROM and single
+//                                   SDRAM fetches (address phase held until HREADY, as
+//                                   BUG-026 needs); on d_, random ROM reads of every
+//                                   size interleaved with SDRAM writes and reads,
+//                                   including reads just above the 16 KB ROM window.
+//                                   ROM reads must return the image word; other reads
+//                                   must return the SDRAM sequencer's read register
+//                                   (r_sdram_i_rdata / r_sdram_d_rdata). Whether
+//                                   that holds the bytes written is reported, not
+//                                   checked: the sequencer repeats each transfer and
+//                                   completes the next one with the repeat (BUG-029).
+//                                   `make stage0_boot_check` runs this mode.
+//        +MODE=stage0 +CORES=1      sw/src/main.c, the image the board build puts in
+//                                   the ROM. Passes when core 0 runs main up to its
+//                                   first UART accesses: a write of 9600 to BAUD
+//                                   (0x1000_0084), then a read of STATUS (0x1000_008C).
+//        +MODE=stage0 +CORES=2      the same image on core 1 alone. Passes when core 1
+//                                   reaches park and stays there.
+//        +MODE=dport_test +CORES=1  sw/src/bootrom_dport_test.c on core 0. Passes when
+//                                   it stores an error count of 0 and then DONE_MAGIC
+//                                   at 0x01FE_0000 / 0x01FE_0004.
+//
+//      The three CPU runs (STAGE0_CPU_RUNS in the Makefile) fail until mips32_1 keeps
+//      the GPR write of the instruction before a line refill intact (BUG-028); past
+//      that, core 0's SDRAM accesses also need BUG-026 (stores write 0) and BUG-029.
+//
+//      +CORES is a hex mask of the cores connected to the buses. The others are held
+//      off both arbiters (their HTRANS forced to IDLE) and not checked. mips32_1's
+//      instruction_memory leaves each refill beat's address phase after one cycle
+//      whether or not HREADY accepted it, and ahb_4_to_1_arbiter only grants a cycle
+//      after a request, so beats 1-3 of every line return beat 0's word, and with
+//      several cores fetching each core takes the others' words (BUG-026). When one
+//      core is connected the bench therefore parks the instruction arbiter on it
+//      (grant and active forced), as a parking arbiter would; +CORES=f runs without
+//      that and fails until BUG-026 is fixed.
+//
+//      Checks, for the connected cores:
+//        - each core's first instruction fetch is the reset vector 0x1FC0_0000, and
+//          every instruction word it captures is the image word for that address;
+//        - no core takes an exception;
+//        - cores 1-3 never fetch at or above 0x1FC0_0100 (crt0 parks them at +PARK,
+//          below that), never start a data-port transfer, and end executing park;
+//        - core 0 executes +MAIN; every data-port read it completes returns the image
+//          word (boot ROM window) or the bytes last written there (SDRAM #1); every
+//          access is to the boot ROM, SDRAM #1 or the APB window;
+//        - sdram_model reports no protocol or timing violation.
+//
+//      fpga_top drives the ALTPLL's active-high areset straight from I_RST_N (BUG-027),
+//      so the design runs only while I_RST_N is low; the bench holds it low after
+//      power-up. The APB data the bridge forwards is reported, not checked (BUG-023).
+//
+//  Date:        2026-10-31
+//---------------------------------------------------------------------------------------
+`timescale 1ns/1ps
+`default_nettype none
+module stage0_boot_tb
+#(  //--------------------------------------//-------------------------------------------
+    // Parameters                           // Descriptions
+    //--------------------------------------//-------------------------------------------
+    parameter string HEX_FILE = "boot_rom.hex" // image for fpga_top's boot ROMs and the bench model
+);
+    localparam int          ROM_WORDS   = 4096;
+    localparam logic [31:0] ROM_BASE    = 32'h1FC0_0000;
+    localparam logic [31:0] PARK_LIMIT  = 32'h1FC0_0100;
+    localparam logic [31:0] UART_BAUD   = 32'h1000_0084;
+    localparam logic [31:0] UART_STATUS = 32'h1000_008C;
+    localparam logic [31:0] RESULT_ERR  = 32'h01FE_0000;
+    localparam logic [31:0] RESULT_DONE = 32'h01FE_0004;
+    localparam logic [31:0] DONE_MAGIC  = 32'h600D_F00D;
+    localparam int          PARKED_US   = 50;   // run time when core 0 is not connected
+
+    //-----------------------------------------------------------------------------------
+    // fpga_top and its board models
+    //-----------------------------------------------------------------------------------
+    logic I_CLK   = 1'b0;
+    logic I_RST_N = 1'b1;
+
+    wire [3:0]  O_LEDS;
+    wire        O_SD_CLK, O_SD_CKE, O_SD_CS_N, O_SD_RAS_N, O_SD_CAS_N, O_SD_WE_N;
+    wire        O_SD_LDQM, O_SD_UDQM;
+    wire [1:0]  O_SD_BS;
+    wire [12:0] O_SD_A;
+    wire [15:0] T_SD_DQ;
+    wire        O_VGA_HSYNC, O_VGA_VSYNC;
+    wire [3:0]  O_VGA_R, O_VGA_G, O_VGA_B;
+    wire        O_UART_TXD, O_UART_GND;
+    wire        O_FLASH_CS_N, O_FLASH_CLK;
+    wire [3:0]  T_FLASH_IO;
+    wire        O_SD_CARD_CLK;
+    wire        T_SD_CARD_CMD;
+    wire [3:0]  T_SD_CARD_DAT;
+    wire        O_SD2_CLK, O_SD2_CS_N, O_SD2_RAS_N, O_SD2_CAS_N, O_SD2_WE_N;
+    wire        O_SD2_LDQM, O_SD2_UDQM;
+    wire [1:0]  O_SD2_BS;
+    wire [12:0] O_SD2_A;
+    wire [15:0] T_SD2_DQ;
+    wire        O_BEEP;
+
+    pullup (T_SD_CARD_CMD);
+    for (genvar g = 0; g < 4; g++) begin : G_PULLUPS
+        pullup (T_FLASH_IO[g]);
+        pullup (T_SD_CARD_DAT[g]);
+    end
+
+    always #10 I_CLK = ~I_CLK;              // 50 MHz board oscillator
+
+    fpga_top #(.BOOT_ROM_HEX(HEX_FILE)) u_dut (
+        .I_CLK(I_CLK), .I_RST_N(I_RST_N), .O_LEDS(O_LEDS), .I_CKEY(4'hF),
+        .O_SD_CLK(O_SD_CLK), .O_SD_CKE(O_SD_CKE), .O_SD_CS_N(O_SD_CS_N),
+        .O_SD_RAS_N(O_SD_RAS_N), .O_SD_CAS_N(O_SD_CAS_N), .O_SD_WE_N(O_SD_WE_N),
+        .O_SD_LDQM(O_SD_LDQM), .O_SD_UDQM(O_SD_UDQM), .O_SD_BS(O_SD_BS), .O_SD_A(O_SD_A),
+        .T_SD_DQ(T_SD_DQ),
+        .O_VGA_HSYNC(O_VGA_HSYNC), .O_VGA_VSYNC(O_VGA_VSYNC),
+        .O_VGA_R(O_VGA_R), .O_VGA_G(O_VGA_G), .O_VGA_B(O_VGA_B),
+        .O_UART_TXD(O_UART_TXD), .I_UART_RXD(1'b1), .O_UART_GND(O_UART_GND),
+        .O_FLASH_CS_N(O_FLASH_CS_N), .O_FLASH_CLK(O_FLASH_CLK), .T_FLASH_IO(T_FLASH_IO),
+        .O_SD_CARD_CLK(O_SD_CARD_CLK), .T_SD_CARD_CMD(T_SD_CARD_CMD), .T_SD_CARD_DAT(T_SD_CARD_DAT),
+        .O_SD2_CLK(O_SD2_CLK), .O_SD2_CS_N(O_SD2_CS_N), .O_SD2_RAS_N(O_SD2_RAS_N),
+        .O_SD2_CAS_N(O_SD2_CAS_N), .O_SD2_WE_N(O_SD2_WE_N), .O_SD2_LDQM(O_SD2_LDQM),
+        .O_SD2_UDQM(O_SD2_UDQM), .O_SD2_BS(O_SD2_BS), .O_SD2_A(O_SD2_A), .T_SD2_DQ(T_SD2_DQ),
+        .O_BEEP(O_BEEP), .I_IR(1'b1));
+
+    // SDRAM #1: 256 Mbit x16 (13 row, 9 column, 4 banks) at the controller's pins.
+    wire [15:0] m_dq;
+    wire        m_oe;
+    int         n_viol, n_act, n_read, n_write, n_ref, n_wbeat;
+    sdram_model #(.COL_BITS(9), .NAME("sdram1")) u_sdram1 (
+        .clk(O_SD_CLK), .cke(O_SD_CKE), .cs_n(O_SD_CS_N), .ras_n(O_SD_RAS_N),
+        .cas_n(O_SD_CAS_N), .we_n(O_SD_WE_N), .ldqm(O_SD_LDQM), .udqm(O_SD_UDQM),
+        .ba(O_SD_BS), .a(O_SD_A), .dq_in(T_SD_DQ), .ctl_oe(u_dut.u_sdram_controller.r_dq_oe),
+        .dq_out(m_dq), .dq_oe(m_oe), .n_viol(n_viol), .n_act(n_act), .n_read(n_read),
+        .n_write(n_write), .n_ref(n_ref), .n_wbeat(n_wbeat));
+    assign T_SD_DQ = m_oe ? m_dq : 16'hzzzz;
+
+    //-----------------------------------------------------------------------------------
+    // Run options and the image model
+    //-----------------------------------------------------------------------------------
+    wire clk = u_dut.w_clk_25mhz;           // CPU clock
+
+    string       mode = "stage0";
+    logic [3:0]  cores = 4'b0001;
+    logic [31:0] main_addr, park_addr;
+    int          timeout_us = 2000;
+    logic [31:0] img [0:ROM_WORDS-1];
+    logic [7:0]  sdram_shadow [logic [31:0]];  // SDRAM #1 bytes written, by physical address
+
+    int n_fail = 0;
+    function automatic void fail(input string msg);
+        n_fail++;
+        if (n_fail <= 20) $display("[FAIL] %0d ns: %s", $time, msg);
+    endfunction
+
+    initial begin
+        void'($value$plusargs("MODE=%s", mode));
+        void'($value$plusargs("CORES=%h", cores));
+        void'($value$plusargs("TIMEOUT_US=%d", timeout_us));
+        if (!$value$plusargs("MAIN=%h", main_addr)) $fatal(1, "+MAIN=<hex address of main> is required");
+        if (!$value$plusargs("PARK=%h", park_addr)) $fatal(1, "+PARK=<hex address of park> is required");
+        if ((park_addr & 32'h1FFF_FFFF) >= PARK_LIMIT)
+            $fatal(1, "park (%08h) is not below the bench's parked-range limit %08h", park_addr, PARK_LIMIT);
+        if (mode == "bfm") cores = 4'b0000;
+        else if (cores == 4'b0000) $fatal(1, "+CORES selects no core");
+        for (int i = 0; i < ROM_WORDS; i++) img[i] = 32'h0;
+        $readmemh(HEX_FILE, img);
+    end
+
+    // Hold the cores outside +CORES off both arbiters, and with one core connected park
+    // the instruction arbiter on it (BUG-026; see the header).
+    initial begin
+        #1;
+        if ($onehot(cores)) begin
+            force u_dut.u_cpu.u_i_arbiter.active = 1'b1;
+            case (cores)
+                4'b0001: force u_dut.u_cpu.u_i_arbiter.grant = 2'd0;
+                4'b0010: force u_dut.u_cpu.u_i_arbiter.grant = 2'd1;
+                4'b0100: force u_dut.u_cpu.u_i_arbiter.grant = 2'd2;
+                default: force u_dut.u_cpu.u_i_arbiter.grant = 2'd3;
+            endcase
+        end
+        if (!cores[1]) begin force u_dut.u_cpu.w_ic_HTRANS[1] = 2'b00; force u_dut.u_cpu.w_cpu_d_HTRANS[1] = 2'b00; end
+        if (!cores[2]) begin force u_dut.u_cpu.w_ic_HTRANS[2] = 2'b00; force u_dut.u_cpu.w_cpu_d_HTRANS[2] = 2'b00; end
+        if (!cores[3]) begin force u_dut.u_cpu.w_ic_HTRANS[3] = 2'b00; force u_dut.u_cpu.w_cpu_d_HTRANS[3] = 2'b00; end
+        if (!cores[0]) begin force u_dut.u_cpu.w_ic_HTRANS[0] = 2'b00; force u_dut.u_cpu.w_cpu_d_HTRANS[0] = 2'b00; end
+    end
+
+    //-----------------------------------------------------------------------------------
+    // Instruction fetches (16-byte lines) and execution, per connected core
+    //-----------------------------------------------------------------------------------
+    logic [3:0]  first_fetch_seen = '0;
+    logic        main_reached     = 1'b0;
+    logic [31:0] last_ex_pc [4];
+    int          n_beats [4] = '{0, 0, 0, 0};
+
+    for (genvar k = 0; k < 4; k++) begin : G_CORE
+        wire [31:0] haddr  = u_dut.u_cpu.w_cpu_i_HADDR[k];
+        wire        htrans = u_dut.u_cpu.w_cpu_i_HTRANS[k][1];
+        wire        hready = u_dut.u_cpu.w_cpu_i_HREADY[k];
+        wire        d_req  = u_dut.u_cpu.w_cpu_d_HTRANS[k][1];
+        wire [31:0] ex_pc  = u_dut.u_cpu.CPU_CORES[k].u_cpu.ex_pc;
+        wire        exc    = u_dut.u_cpu.CPU_CORES[k].u_cpu.exception_taken;
+        wire [4:0]  exc_cd = u_dut.u_cpu.CPU_CORES[k].u_cpu.exc_code;
+        wire [31:0] exc_va = u_dut.u_cpu.CPU_CORES[k].u_cpu.exc_bad_vaddr;
+        wire [31:0] exc_to = u_dut.u_cpu.CPU_CORES[k].u_cpu.exception_vector;
+        // instruction_memory line refill: a beat is captured in S_DATA with HREADY high
+        wire        beat   = (u_dut.u_cpu.CPU_CORES[k].u_cpu.u_instruction_memory.state_r == 2'b10) && hready;
+        wire [31:0] beat_a = u_dut.u_cpu.CPU_CORES[k].u_cpu.u_instruction_memory.refill_addr_c;
+        wire [31:0] beat_d = u_dut.u_cpu.w_cpu_i_HRDATA[k];
+        always @(posedge clk) if (u_dut.w_rst_n_25mhz && cores[k]) begin
+            last_ex_pc[k] <= ex_pc;
+            if (htrans && hready) begin
+                if (!first_fetch_seen[k]) begin
+                    first_fetch_seen[k] <= 1'b1;
+                    if (haddr !== ROM_BASE)
+                        fail($sformatf("core %0d: first fetch %08h, not the reset vector %08h", k, haddr, ROM_BASE));
+                end
+                if (k != 0 && (haddr < ROM_BASE || haddr >= PARK_LIMIT))
+                    fail($sformatf("core %0d: fetched %08h, outside the parked range", k, haddr));
+            end
+            if (beat) begin
+                n_beats[k]++;
+                if (beat_a[31:14] != ROM_BASE[31:14])
+                    fail($sformatf("core %0d: instruction refill from %08h, outside the boot ROM", k, beat_a));
+                else if (beat_d !== img[beat_a[13:2]])
+                    fail($sformatf("core %0d: instruction refill %08h returned %08h, image has %08h",
+                                   k, beat_a, beat_d, img[beat_a[13:2]]));
+            end
+            if (exc)
+                fail($sformatf("core %0d: exception at EX PC %08h: ExcCode %0d, BadVAddr %08h, vector %08h",
+                               k, ex_pc, exc_cd, exc_va, exc_to));
+            if (k == 0 && ex_pc == main_addr)
+                main_reached <= 1'b1;
+            if (k != 0 && d_req)
+                fail($sformatf("core %0d: started a data-port transfer at %08h", k, u_dut.u_cpu.w_cpu_d_HADDR[k]));
+        end
+    end
+
+    //-----------------------------------------------------------------------------------
+    // Core 0 data port: record each accepted address phase and check its data phase
+    //-----------------------------------------------------------------------------------
+    wire [31:0] d_haddr  = u_dut.u_cpu.w_cpu_d_HADDR[0];
+    wire        d_htrans = u_dut.u_cpu.w_cpu_d_HTRANS[0][1];
+    wire        d_hwrite = u_dut.u_cpu.w_cpu_d_HWRITE[0];
+    wire [2:0]  d_hsize  = u_dut.u_cpu.w_cpu_d_HSIZE[0];
+    wire [31:0] d_hwdata = u_dut.u_cpu.w_cpu_d_HWDATA[0];
+    wire [31:0] d_hrdata = u_dut.u_cpu.w_cpu_d_HRDATA[0];
+    wire        d_hready = u_dut.u_cpu.w_cpu_d_HREADY[0];
+    wire        d_done   = (u_dut.u_cpu.CPU_CORES[0].u_cpu.u_data_memory.state_r == 2'b10) && d_hready;
+
+    logic [31:0] xa;                        // accepted transfer: address, write, size
+    logic        xw;
+    logic [2:0]  xs;
+    int n_rom_rd = 0, n_sdram_rd = 0, n_sdram_wr = 0, n_apb = 0, n_status_rd = 0;
+    logic baud_written = 1'b0, status_read = 1'b0, apb_order_ok = 1'b1;
+    logic [31:0] result_err = 32'hFFFF_FFFF;
+    logic        done_written = 1'b0;
+
+    function automatic logic [3:0] lanes(input logic [31:0] a, input logic [2:0] s);
+        case (s)
+            3'b000:  return 4'b0001 << a[1:0];
+            3'b001:  return a[1] ? 4'b1100 : 4'b0011;
+            default: return 4'b1111;
+        endcase
+    endfunction
+
+    always @(posedge clk) if (u_dut.w_rst_n_25mhz && cores[0]) begin
+        if (d_done) begin
+            logic [31:0] wa;
+            logic [3:0]  ln;
+            wa = {xa[31:2], 2'b00};
+            ln = lanes(xa, xs);
+            if (xa[31:14] == ROM_BASE[31:14]) begin
+                if (xw) fail($sformatf("write to the boot ROM at %08h", xa));
+                else begin
+                    n_rom_rd++;
+                    if (d_hrdata !== img[xa[13:2]])
+                        fail($sformatf("boot ROM read %08h returned %08h, image has %08h", xa, d_hrdata, img[xa[13:2]]));
+                end
+            end else if (xa < 32'h0200_0000) begin
+                for (int b = 0; b < 4; b++) if (ln[b]) begin
+                    if (xw)
+                        sdram_shadow[wa + b] = d_hwdata[8*b +: 8];
+                    else if (sdram_shadow.exists(wa + b) && d_hrdata[8*b +: 8] !== sdram_shadow[wa + b])
+                        fail($sformatf("SDRAM read %08h byte %0d returned %02h, last written %02h",
+                                       xa, b, d_hrdata[8*b +: 8], sdram_shadow[wa + b]));
+                end
+                if (xw) n_sdram_wr++; else n_sdram_rd++;
+                if (xw && xa == RESULT_ERR)  result_err <= d_hwdata;
+                if (xw && xa == RESULT_DONE && d_hwdata == DONE_MAGIC) done_written <= 1'b1;
+            end else if (xa[31:16] == 16'h1000) begin
+                n_apb++;
+                if (!baud_written) begin
+                    if (xw && xa == UART_BAUD && d_hwdata[15:0] == 16'd9600) baud_written <= 1'b1;
+                    else apb_order_ok <= 1'b0;
+                end else if (!status_read) begin
+                    if (!xw && xa == UART_STATUS) status_read <= 1'b1;
+                    else apb_order_ok <= 1'b0;
+                end
+                if (!xw && xa == UART_STATUS) n_status_rd++;
+            end else
+                fail($sformatf("data access to %08h, outside the boot ROM, SDRAM #1 and APB", xa));
+        end
+        if (d_htrans && d_hready) begin
+            xa <= d_haddr;
+            xw <= d_hwrite;
+            xs <= d_hsize;
+        end
+    end
+
+    //-----------------------------------------------------------------------------------
+    // Bus-functional mode: drive fpga_top's CPU-side nets (all cores held off)
+    //-----------------------------------------------------------------------------------
+    logic        bd_hsel = 1'b0, bd_hwrite = 1'b0;
+    logic [1:0]  bd_htrans = 2'b00;
+    logic [2:0]  bd_hsize = 3'b010;
+    logic [31:0] bd_haddr = '0, bd_hwdata = '0;
+    logic        bi_hsel = 1'b0;
+    logic [1:0]  bi_htrans = 2'b00;
+    logic [31:0] bi_haddr = '0;
+    int          img_words = 0;             // image length: last non-zero word + 1
+    int n_bfm_lines = 0, n_bfm_i_sdram = 0, n_bfm_rom = 0, n_bfm_sdram_rd = 0, n_bfm_sdram_wr = 0;
+    int n_bfm_above = 0, n_bfm_stale = 0;
+    logic [31:0] bd_sdram_rdata;            // r_sdram_d_rdata when the read completed
+
+    initial begin
+        #1;
+        if (mode == "bfm") begin
+            force u_dut.w_cpu_d_HSEL   = bd_hsel;
+            force u_dut.w_cpu_d_HTRANS = bd_htrans;
+            force u_dut.w_cpu_d_HADDR  = bd_haddr;
+            force u_dut.w_cpu_d_HWRITE = bd_hwrite;
+            force u_dut.w_cpu_d_HSIZE  = bd_hsize;
+            force u_dut.w_cpu_d_HWDATA = bd_hwdata;
+            force u_dut.w_cpu_i_HSEL   = bi_hsel;
+            force u_dut.w_cpu_i_HTRANS = bi_htrans;
+            force u_dut.w_cpu_i_HADDR  = bi_haddr;
+            force u_dut.w_cpu_i_HWRITE = 1'b0;
+            force u_dut.w_cpu_i_HSIZE  = 3'b010;
+        end
+    end
+
+    // Outputs change at the negative edge; HREADY and HRDATA are read 1 ns later, in the
+    // same cycle, and that cycle's rising edge completes the phase if HREADY is high.
+    task automatic wait_d_hready();
+        #1; while (!u_dut.w_d_HREADY) begin @(negedge clk); #1; end
+    endtask
+
+    // One data_memory transfer: address phase held until HREADY, one S_ADDR cycle
+    // (HTRANS IDLE, HADDR 0), then S_DATA until HREADY. Write data is driven from the
+    // address phase on, not only in S_DATA as data_memory does, because fpga_top's
+    // SDRAM sequencer latches HWDATA with the address (BUG-026); the boot ROM decode
+    // does not use HWDATA, and this way SDRAM reads can be checked against the writes.
+    task automatic d_xfer(input logic [31:0] a, input logic w, input logic [2:0] sz,
+                          input logic [31:0] wd, output logic [31:0] rd);
+        @(negedge clk);
+        bd_hsel = 1'b1; bd_htrans = 2'b10; bd_haddr = a; bd_hwrite = w; bd_hsize = sz;
+        bd_hwdata = w ? wd : '0;
+        wait_d_hready();
+        @(negedge clk);
+        bd_hsel = 1'b0; bd_htrans = 2'b00; bd_haddr = '0; bd_hwrite = 1'b0; bd_hsize = 3'b010;
+        @(negedge clk);
+        wait_d_hready();
+        rd = u_dut.w_d_HRDATA;
+        bd_sdram_rdata = u_dut.r_sdram_d_rdata;
+        @(negedge clk);                     // data_memory's accept hold-off cycle
+        bd_hwdata = '0;
+    endtask
+
+    // One instruction_memory line refill: line base for one cycle, then per beat one
+    // address-phase cycle (not held) and S_DATA (HTRANS IDLE) until HREADY.
+    task automatic i_line(input logic [31:0] base);
+        @(negedge clk);
+        bi_hsel = 1'b1; bi_htrans = 2'b10; bi_haddr = base;
+        for (int b = 0; b < 4; b++) begin
+            @(negedge clk);
+            bi_hsel = 1'b1; bi_htrans = (b == 0) ? 2'b10 : 2'b11; bi_haddr = base + 32'(4 * b);
+            @(negedge clk);
+            bi_hsel = 1'b0; bi_htrans = 2'b00;
+            #1; while (!u_dut.w_i_HREADY) begin @(negedge clk); #1; end
+            if (u_dut.w_i_HRDATA_mux !== img[bi_haddr[13:2]])
+                fail($sformatf("bfm i_: refill %08h returned %08h, image has %08h",
+                               bi_haddr, u_dut.w_i_HRDATA_mux, img[bi_haddr[13:2]]));
+        end
+        @(negedge clk);
+        bi_haddr = '0;
+        n_bfm_lines++;
+    endtask
+
+    // One instruction fetch from SDRAM with the address phase held until HREADY.
+    task automatic i_sdram(input logic [31:0] a);
+        @(negedge clk);
+        bi_hsel = 1'b1; bi_htrans = 2'b10; bi_haddr = a;
+        #1; while (!u_dut.w_i_HREADY) begin @(negedge clk); #1; end
+        @(negedge clk);
+        bi_hsel = 1'b0; bi_htrans = 2'b00;
+        #1; while (!u_dut.w_i_HREADY) begin @(negedge clk); #1; end
+        if (u_dut.w_i_HRDATA_mux !== u_dut.r_sdram_i_rdata)
+            fail($sformatf("bfm i_: SDRAM fetch %08h returned %08h, not the SDRAM read register %08h",
+                           a, u_dut.w_i_HRDATA_mux, u_dut.r_sdram_i_rdata));
+        @(negedge clk);
+        bi_haddr = '0;
+        n_bfm_i_sdram++;
+    endtask
+
+    task automatic run_bfm();
+        logic [7:0] shadow [logic [31:0]];
+        for (int i = 0; i < ROM_WORDS; i++) if (img[i] != 0) img_words = i + 1;
+        if (img_words < 16) $fatal(1, "image %s has %0d words", HEX_FILE, img_words);
+        fork
+            for (int n = 0; n < 300; n++)
+                if ($urandom_range(4) == 0) i_sdram(RESULT_ERR + 32'($urandom_range(63) * 4));
+                else                        i_line(ROM_BASE + 32'($urandom_range(img_words / 4 - 1) * 16));
+            for (int n = 0; n < 600; n++) begin
+                logic [31:0] a, wd, rd;
+                logic [2:0]  sz;
+                logic [3:0]  ln;
+                int          kind;
+                kind = $urandom_range(9);
+                sz   = 3'($urandom_range(2));
+                if (kind < 4)       a = ROM_BASE + 32'($urandom_range(img_words - 1) * 4);
+                else if (kind == 9) a = ROM_BASE + 32'h4000 + 32'($urandom_range(63) * 4);
+                else                a = RESULT_ERR + 32'($urandom_range(63) * 4);
+                a  = a + ((sz == 3'b000) ? 32'($urandom_range(3)) : (sz == 3'b001) ? 32'($urandom_range(1) * 2) : 32'd0);
+                ln = lanes(a, sz);
+                wd = $urandom;
+                if (kind < 4) begin
+                    d_xfer(a, 1'b0, sz, '0, rd);
+                    n_bfm_rom++;
+                    if (rd !== img[a[13:2]])
+                        fail($sformatf("bfm d_: boot ROM read %08h returned %08h, image has %08h", a, rd, img[a[13:2]]));
+                end else if (kind < 7) begin
+                    d_xfer(a, 1'b1, sz, wd, rd);
+                    n_bfm_sdram_wr++;
+                    for (int b = 0; b < 4; b++) if (ln[b]) shadow[{a[31:2], 2'b00} + b] = wd[8*b +: 8];
+                end else begin
+                    logic stale;
+                    d_xfer(a, 1'b0, sz, '0, rd);
+                    n_bfm_sdram_rd++;
+                    if (rd !== bd_sdram_rdata)
+                        fail($sformatf("bfm d_: SDRAM read %08h returned %08h, not the SDRAM read register %08h",
+                                       a, rd, bd_sdram_rdata));
+                    if (kind == 9) n_bfm_above++;
+                    stale = 1'b0;
+                    for (int b = 0; b < 4; b++)
+                        if (ln[b] && shadow.exists({a[31:2], 2'b00} + b) && rd[8*b +: 8] !== shadow[{a[31:2], 2'b00} + b])
+                            stale = 1'b1;
+                    if (stale) n_bfm_stale++;
+                end
+            end
+        join
+    endtask
+
+    // +TRACE=<n>: print core 0's EX-stage PC and GPR writes for its first n cycles
+    int trace_n = 0, trace_cyc = 0;
+    initial void'($value$plusargs("TRACE=%d", trace_n));
+    always @(posedge clk) if (u_dut.w_rst_n_25mhz && trace_cyc < trace_n) begin
+        trace_cyc++;
+        $display("[TRACE] %0d ns: EX %08h%s%s", $time, u_dut.u_cpu.CPU_CORES[0].u_cpu.ex_pc,
+                 u_dut.u_cpu.CPU_CORES[0].u_cpu.ex_stall ? " stall" : "",
+                 u_dut.u_cpu.CPU_CORES[0].u_cpu.wb_c_val
+                   ? $sformatf("  r%0d <= %08h", u_dut.u_cpu.CPU_CORES[0].u_cpu.wb_c_adr,
+                               u_dut.u_cpu.CPU_CORES[0].u_cpu.wb_c_dat) : "");
+    end
+
+    // APB writes the bridge forwards (reported only; BUG-023)
+    always @(posedge clk)
+        if (u_dut.w_apb_psel && u_dut.w_apb_penable && u_dut.w_apb_pwrite && u_dut.w_apb_pready)
+            $display("[INFO] %0d ns: APB write PADDR=%08h PWDATA=%08h", $time,
+                     u_dut.w_apb_paddr, u_dut.w_apb_pwdata);
+
+    //-----------------------------------------------------------------------------------
+    // Run
+    //-----------------------------------------------------------------------------------
+    initial begin
+        #2;
+        $display("[stage0_boot_tb] mode=%s cores=%b image=%s main=%08h park=%08h",
+                 mode, cores, HEX_FILE, main_addr, park_addr);
+
+        #500 I_RST_N = 1'b0;                // see the header: I_RST_N low releases the PLL
+        fork
+            begin
+                if (mode == "bfm") begin
+                    wait (u_dut.w_rst_n_25mhz);
+                    run_bfm();
+                end
+                else if (!cores[0])             #(PARKED_US * 1000);
+                else if (mode == "dport_test")  wait (done_written);
+                else                            wait (status_read);
+                repeat (200) @(posedge clk);
+            end
+            begin
+                #(timeout_us * 1000);
+                fail($sformatf("timeout after %0d us", timeout_us));
+            end
+        join_any
+        disable fork;
+
+        if (mode == "bfm")
+            $display("[stage0_boot_tb] bfm: i_: %0d line refills, %0d SDRAM fetches; d_: %0d boot ROM reads, %0d SDRAM writes, %0d SDRAM reads (%0d above the ROM); image %0d words\n[stage0_boot_tb] bfm: %0d SDRAM reads did not return the bytes last written (reported only, BUG-029)",
+                     n_bfm_lines, n_bfm_i_sdram, n_bfm_rom, n_bfm_sdram_wr, n_bfm_sdram_rd, n_bfm_above, img_words, n_bfm_stale);
+        if (first_fetch_seen != cores) fail($sformatf("connected cores %b, cores that fetched %b", cores, first_fetch_seen));
+        for (int k = 1; k < 4; k++)
+            if (cores[k] && last_ex_pc[k] != park_addr && last_ex_pc[k] != park_addr + 32'd4)
+                fail($sformatf("core %0d: executing %08h at the end, not park", k, last_ex_pc[k]));
+        if (n_viol != 0) fail($sformatf("sdram_model: %0d protocol/timing violations", n_viol));
+        if (cores[0]) begin
+            if (!main_reached) fail("core 0 never executed main");
+            if (n_rom_rd == 0) fail("no data-port read of the boot ROM");
+            if (mode == "dport_test") begin
+                if (!done_written)      fail("DONE_MAGIC never written");
+                if (result_err !== 0)   fail($sformatf("bootrom_dport_test reported %0d errors", result_err));
+            end else begin
+                if (!baud_written)      fail("no write of 9600 to UART BAUD (0x1000_0084)");
+                if (!status_read)       fail("no read of UART STATUS (0x1000_008C)");
+                if (!apb_order_ok)      fail("the first APB accesses are not BAUD write, STATUS read");
+            end
+            $display("[stage0_boot_tb] core 0 data port: %0d boot ROM reads, %0d SDRAM reads, %0d SDRAM writes, %0d APB (%0d STATUS reads)",
+                     n_rom_rd, n_sdram_rd, n_sdram_wr, n_apb, n_status_rd);
+        end
+        $display("[stage0_boot_tb] instruction words captured per core: %0d %0d %0d %0d",
+                 n_beats[0], n_beats[1], n_beats[2], n_beats[3]);
+        $display("[stage0_boot_tb] sdram1: %0d ACT, %0d RD, %0d WR, %0d REF, %0d violations",
+                 n_act, n_read, n_write, n_ref, n_viol);
+        $display("[stage0_boot_tb] RESULT: %s (%s, cores=%b, %0d failures, %0d ns)",
+                 n_fail == 0 ? "PASS" : "FAIL", mode, cores, n_fail, $time);
+        $finish;
+    end
+endmodule : stage0_boot_tb
+`default_nettype wire

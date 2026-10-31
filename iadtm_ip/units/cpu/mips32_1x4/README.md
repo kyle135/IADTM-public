@@ -197,6 +197,12 @@ cache structure is implemented in logic (`icache_4kb` is a passthrough).
    SDRAM fetches contend in the 4-to-1 instruction arbiter
    - *Future:* A per-core I-cache in block RAM (`FEAT-015`)
 
+4. **Instruction Fetch Returns Wrong Words** (`BUG-026`) — `mips32_1`'s refill beats do not
+   wait for `HREADY`, and `ahb_4_to_1_arbiter` grants a cycle after a request, drops the grant
+   after each transfer and hands every master the shared `HRDATA`. Beats 1-3 of each 16-byte
+   line return beat 0's word even with one core, and with four cores fetching every core
+   takes the same words. Shown in the GX150 board's `make stage0_boot_check_cpu` (`+CORES=f`).
+
 ### Future Enhancements
 
 - Per-core L1 I-cache in block RAM (`icache_4kb` is a passthrough today)

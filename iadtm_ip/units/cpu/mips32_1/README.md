@@ -1231,7 +1231,28 @@ Interpretation:
 All known gaps are tracked here. Items are removed when closed and the closure is recorded in
 [§11 Revision History](#11-revision-history).
 
-No high-severity open items are currently tracked for `mips32_1`.
+### HIGH — GPR Write Before a Line Refill Is Repeated or Lost
+
+**ID:** `BUG-028` ([ISSUES.md](../../../../ISSUES.md))  **Scope:** `hdl/mips32_1.sv`, `instruction_memory/`
+
+While `instruction_memory` refills the next 16-byte line, the GPR write of the instruction
+before it is repeated every cycle, each time on its own result (`addiu t0, t0, 1432` at the
+end of a line is applied ten times), in `mips32_1x4` on the GX150 board with every fetched
+word checked against the image. With `mips32_1_os_smoke_tb`'s memory timing the same write is
+dropped instead. Dependent pairs such as `la` cross line boundaries in any program, so compiled
+code cannot run reliably. Reproduce with `make stage0_boot_check_cpu` in
+`iadtm_fpga/altera/cyclone_iv/qmtech_ep4cgx150` (`+TRACE=<cycles>` prints core 0's EX PC and
+GPR writes).
+
+### HIGH — AHB-Lite Phase Timing on Both Master Ports
+
+**ID:** `BUG-026` ([ISSUES.md](../../../../ISSUES.md))  **Scope:** `instruction_memory/`, `data_memory/`
+
+The instruction port leaves each refill beat's address phase after one cycle whether or not
+`HREADY` accepted it. The data port holds its address until `HREADY`, but drives `HWDATA` and
+samples `HRDATA` two cycles after the address phase, with `HTRANS` IDLE and `HADDR` 0. Standard
+AHB-Lite slaves and interconnect (`ahb_4_to_1_arbiter`, `ahb_to_apb_bridge`, the GX150 SDRAM
+sequencer) miss the unaccepted beats and take write data a cycle or two early.
 
 ### LOW — Predictor WB Retire-ID Alignment Needs Full Regression Signoff
 

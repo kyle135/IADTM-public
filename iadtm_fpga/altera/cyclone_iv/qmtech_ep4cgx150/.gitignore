@@ -1,4 +1,5 @@
 sw/out/
+sw/program.hex
 syn/db/
 syn/incremental_db/
 syn/*.rpt
@@ -8,3 +9,5 @@ obj_refresh_*
 sdram_refresh.log
 obj_hvl_check*
 hvl_check.log
+obj_stage0_boot*
+stage0_boot_check.log

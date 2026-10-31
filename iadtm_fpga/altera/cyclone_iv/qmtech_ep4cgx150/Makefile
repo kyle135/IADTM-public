@@ -38,17 +38,19 @@ CABLE       ?= USB-Blaster [$(EP4CGX150_USB_PATH)]
 
 PROJECT_FILE := $(PROJECT_DIR)/$(PROJECT).qpf
 
-.PHONY: all build synth fit asm sta bit program sim quartus_sim clean help bootrom_sync quartus_check_ep4cgx150 ocd_check_ep4cgx150 program_openocd sdram_refresh_check hvl_check
+.PHONY: all build synth fit asm sta bit program sim quartus_sim clean help bootrom_sync quartus_check_ep4cgx150 ocd_check_ep4cgx150 program_openocd sdram_refresh_check hvl_check stage0_boot_check stage0_boot_check_cpu
 
 all: bit
 
 build: bit
 
+# The default image is rebuilt every time (make is incremental), so a stale
+# sw/program.hex never reaches the bitstream; an overridden BOOT_ROM_SRC is copied as is.
 bootrom_sync:
-	@if [ ! -f "$(BOOT_ROM_SRC)" ]; then \
-		echo "[bootrom] missing $(BOOT_ROM_SRC), building software image"; \
-		$(MAKE) -C $(SW_DIR) all PROGRAM=$(ROM_PROGRAM); \
-	fi
+ifeq ($(BOOT_ROM_SRC),$(SW_DIR)/program.hex)
+	@$(MAKE) -C $(SW_DIR) all PROGRAM=$(ROM_PROGRAM)
+endif
+	@test -f "$(BOOT_ROM_SRC)" || { echo "[bootrom] missing $(BOOT_ROM_SRC)"; exit 1; }
 	@cp -f "$(BOOT_ROM_SRC)" "$(BOOT_ROM_DST)"
 	@echo "[bootrom] synced $(BOOT_ROM_SRC) -> $(BOOT_ROM_DST)"
 
@@ -175,7 +177,46 @@ hvl_check:
 	./obj_hvl_check/sim | tee hvl_check.log | grep -E '^\[FAIL\]|^\[VIOL\]|^  '
 	@grep -q 'RESULT: PASS' hvl_check.log
 
+# ----------------------------------------------------------------------
+# Stage-0 boot check (Verilator): hvl/stage0_boot_tb.sv runs fpga_top, built from the
+# Quartus project's source list, with hvl/sys_pll_model.sv for the ALTPLL and
+# hvl/sdram_model.sv on SDRAM #1 (see the bench header). stage0_boot_check drives the
+# CPU-side buses with bus-functional models and checks the boot ROM decode on both
+# ports. stage0_boot_check_cpu boots the cores instead: the stage-0 image on core 0 and
+# on core 1, and sw/src/bootrom_dport_test.c on core 0; it fails until BUG-028 is fixed.
+# Run fields: PROGRAM:MODE:CORES.
+# ----------------------------------------------------------------------
+STAGE0_OBJ      := obj_stage0_boot
+STAGE0_RUNS     := main:bfm:0
+STAGE0_CPU_RUNS := main:stage0:1 main:stage0:2 bootrom_dport_test:dport_test:1
+STAGE0_RTL_SRCS := $(addprefix $(PROJECT_DIR)/,$(shell tr -d '\r' < $(PROJECT_DIR)/$(PROJECT).qsf | \
+                   awk '$$3 ~ /^(SYSTEM)?VERILOG_FILE$$/ {print $$4}'))
+
+stage0_boot_check:
+	@rm -f stage0_boot_check.log
+	@for prog in $(sort $(foreach r,$(STAGE0_RUNS),$(word 1,$(subst :, ,$(r))))); do \
+		$(MAKE) --no-print-directory -C $(SW_DIR) PROGRAM=$$prog out/$$prog.hex > /dev/null || exit 1; \
+	done
+	$(VERILATOR) --binary --timing -Wno-fatal -Wno-lint -Wno-style -sv +define+ALTERA_DUAL_PORT_RAM=1 \
+	    --top-module stage0_boot_tb -GHEX_FILE='"$(abspath $(STAGE0_OBJ))/boot_rom.hex"' \
+	    --Mdir $(STAGE0_OBJ) -o sim $(STAGE0_RTL_SRCS) hvl/sys_pll_model.sv hvl/sdram_model.sv \
+	    hvl/stage0_boot_tb.sv > $(STAGE0_OBJ).log 2>&1 || { cat $(STAGE0_OBJ).log; exit 1; }
+	@set -e; for run in $(STAGE0_RUNS); do \
+		prog=$${run%%:*}; rest=$${run#*:}; mode=$${rest%%:*}; cores=$${rest#*:}; \
+		elf=$(SW_DIR)/out/$$prog.elf; \
+		cp -f $(SW_DIR)/out/$$prog.hex $(STAGE0_OBJ)/boot_rom.hex; \
+		main=$$(readelf -s $$elf | awk '$$8 == "main" {print $$2}'); \
+		park=$$(readelf -s $$elf | awk '$$8 == "park" {print $$2}'); \
+		./$(STAGE0_OBJ)/sim +MODE=$$mode +CORES=$$cores +MAIN=$$main +PARK=$$park | tee -a stage0_boot_check.log \
+		    | grep -E '^\[stage0_boot_tb\]|^\[FAIL\]'; \
+	done
+	@test "$$(grep -c 'RESULT: PASS' stage0_boot_check.log)" -eq $(words $(STAGE0_RUNS))
+
+stage0_boot_check_cpu: STAGE0_RUNS = $(STAGE0_CPU_RUNS)
+stage0_boot_check_cpu: stage0_boot_check
+
 clean:
+	rm -rf $(STAGE0_OBJ) $(STAGE0_OBJ).log stage0_boot_check.log
 	rm -rf obj_hvl_check obj_hvl_check.log hvl_check.log
 	rm -rf obj_refresh_* sdram_refresh.log
 	rm -rf $(PROJECT_DIR)/db
@@ -199,6 +240,8 @@ help:
 		  '  make quartus_sim - alias of sim' \
 	  '  make sdram_refresh_check - simulate the SDRAM refresh interval of each controller' \
 	  '  make hvl_check - run the SDRAM controller and apb_sdram checkers (Verilator)' \
+	  '  make stage0_boot_check - check the boot ROM decode on both CPU ports (Verilator)' \
+	  '  make stage0_boot_check_cpu - boot the cores from the stage-0 image (fails: BUG-028)' \
 	  '  make clean  - remove Quartus-generated build artifacts' \
 	  '' \
 	  'Variables:' \
