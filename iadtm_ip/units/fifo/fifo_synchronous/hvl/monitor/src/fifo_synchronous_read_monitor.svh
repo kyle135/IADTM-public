@@ -43,28 +43,26 @@ class fifo_synchronous_read_monitor extends uvm_monitor;
 
     virtual task monitor();
         fifo_synchronous_read_sequence_item item;
-        bit read_pending;
+        bit accepted;
 
         // Wait for reset deassertion
         @(posedge intf.rst_n);
 
-        read_pending = 1'b0;
-
         forever begin
             @(posedge intf.clk);
-            #1; // Allow NBA to settle
+            // The read the DUT accepts at this edge: rena and empty as it samples them. The
+            // driver changes rena 1 ns after the edge, so sampling here, not at #1 alongside
+            // the driver, does not depend on which process a simulator runs first.
+            accepted = intf.rst_n && intf.rena && !intf.empty;
+            #1; // Registered read: o_rdat holds the accepted word after the edge
 
-            // Capture rdat from the previous cycle's read request
-            if (read_pending) begin
+            if (accepted) begin
                 item = fifo_synchronous_read_sequence_item::type_id::create("item");
                 item.rdat = intf.rdat;
                 `uvm_info("fifo_synchronous_read_monitor",
                     $sformatf("Read captured: rdat=0x%08h", item.rdat), UVM_HIGH)
                 rd_ap.write(item);
             end
-
-            // Check for a new valid read request this cycle
-            read_pending = intf.rst_n && intf.rena && !intf.empty;
         end
     endtask : monitor
 

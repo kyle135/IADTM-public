@@ -6,7 +6,7 @@
 // Description: Shared interface for the SynchronousFIFO DUT. Carries write
 //              and read signals in a single clock domain.
 //-----------------------------------------------------------------------------
-interface synchronous_fifo_interface;
+interface fifo_synchronous_interface;
 
     parameter int AXD = 32;
 
@@ -56,4 +56,4 @@ interface synchronous_fifo_interface;
         rena = 1'b0;
     endtask : reset_read_inputs
 
-endinterface : synchronous_fifo_interface
+endinterface : fifo_synchronous_interface

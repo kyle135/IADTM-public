@@ -27,6 +27,9 @@ class fifo_synchronous_directed_write_sequence extends uvm_sequence #(fifo_synch
     typedef fifo_synchronous_directed_write_sequence this_type_t;
     `uvm_object_utils(fifo_synchronous_directed_write_sequence)
 
+    localparam int NUM_WALKING  = 32;                // walking-one patterns
+    localparam int NUM_PATTERNS = 8 + NUM_WALKING;   // items body() sends
+
     int num_items = 0;
 
     function new(string name = "fifo_synchronous_directed_write_sequence");
@@ -54,7 +57,7 @@ class fifo_synchronous_directed_write_sequence extends uvm_sequence #(fifo_synch
         send(32'hDEAD_BEEF);   // Arbitrary pattern
 
         // ── Walking ones ────────────────────────────────────────
-        for (int i = 0; i < 32; i++)
+        for (int i = 0; i < NUM_WALKING; i++)
             send(32'h0000_0001 << i);
 
     endtask : body
@@ -129,14 +132,18 @@ class fifo_synchronous_backpressure_read_sequence extends uvm_sequence #(fifo_sy
         super.new(name);
     endfunction : new
 
+    // num_reads counts reads, not items: about one item in five is an idle clock (rena = 0),
+    // and stopping after num_reads items left the writer stalled on a full FIFO.
     virtual task body();
         fifo_synchronous_read_sequence_item item;
-        repeat (num_reads) begin
+        int reads = 0;
+        while (reads < num_reads) begin
             item = fifo_synchronous_read_sequence_item::type_id::create("item");
             start_item(item);
             if (!item.randomize())
                 `uvm_error("fifo_synchronous_backpressure_read_sequence", "Randomisation failed")
             finish_item(item);
+            if (item.rena) reads++;
         end
     endtask : body
 

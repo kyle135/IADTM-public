@@ -64,12 +64,19 @@ class fifo_synchronous_test extends uvm_test;
         //---------------------------------------------------------------------
         `uvm_info(get_name(), "Phase 1: Directed Write Sequence...", UVM_LOW)
         directed_wr_seq = fifo_synchronous_directed_write_sequence::type_id::create("directed_wr_seq");
-        directed_wr_seq.start(env.wr_agt.sqr);
-
-        `uvm_info(get_name(), $sformatf("Phase 1: Reading %0d items (always-ready)...", directed_wr_seq.num_items), UVM_LOW)
         rd_seq = fifo_synchronous_read_sequence::type_id::create("rd_seq_1");
-        rd_seq.num_reads = directed_wr_seq.num_items;
-        rd_seq.start(env.rd_agt.sqr);
+        rd_seq.num_reads = fifo_synchronous_directed_write_sequence::NUM_PATTERNS;
+
+        // The directed patterns outnumber the FIFO's 16 entries, so the reads run alongside the
+        // writes; starting them 200 ns in lets the writer fill the FIFO and stall on full first.
+        `uvm_info(get_name(), $sformatf("Phase 1: Reading %0d items (always-ready) alongside...", rd_seq.num_reads), UVM_LOW)
+        fork
+            directed_wr_seq.start(env.wr_agt.sqr);
+            begin
+                #200;
+                rd_seq.start(env.rd_agt.sqr);
+            end
+        join
 
         // Allow pipeline to drain
         #500;
