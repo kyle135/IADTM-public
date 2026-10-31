@@ -55,4 +55,5 @@ Builds and runs the unit's four benches under Verilator:
 
 ## Known Issues / TODO
 
-No unit-specific open item is recorded. See the repository issue index for shared work.
+- `baud_rate` is 16 bits, so 115200 cannot be set; widening it and the `BAUD` registers
+  of `apb_uart` and `axim_uart` is `FEAT-037` in the repository issue index.

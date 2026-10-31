@@ -60,7 +60,7 @@ outside the map below decode as `SLVERR` with no register side effect.
   or a parity mismatch is dropped and never reaches `RXDATA`.
 - `uart_timing_generator` keeps the average baud rate exact, with each bit within one
   clock of `CLK_FREQ / BAUD`. `BAUD` is 16 bits wide, so 65535 is the fastest rate it can
-  set; 115200 cannot be set.
+  set; 115200 cannot be set (`FEAT-037`).
 - Back-to-back RX bytes without an intervening `RXDATA` read set `STATUS.rx_overrun`
   (cleared via `CTRL[9]`); the newer byte overwrites the stale one in `RXDATA`.
 

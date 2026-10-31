@@ -28,7 +28,7 @@ rx_valid is still set overwrites RXDATA and sets rx_overrun.
 
 `uart_timing_generator` keeps the average baud rate exact, with each bit within one
 clock of `CLK_FREQ / BAUD`. BAUD is 16 bits wide, so 65535 is the fastest rate it can
-set; 115200 cannot be set.
+set; 115200 cannot be set (`FEAT-037`).
 
 ## Verification
 
