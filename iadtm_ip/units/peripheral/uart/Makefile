@@ -24,15 +24,16 @@ include $(abspath $(IADTM_IP_DIRECTORY)/inc/tools.mk)
 include $(abspath $(IADTM_IP_DIRECTORY)/units/$(IP_NAME)/$(UNIT_NAME)/inc/$(UNIT_NAME)_filelist.mk)
 #------------------------------------------------------------------------------
 # HDL/HVL ingredients
-# Directed self-checking testbenches for the transmitter, the receiver, and the
-# serial-to-parallel converter. They are added here rather than in the shared
-# uart_filelist.mk so the apb_uart / axim_uart wrappers that include that
-# filelist pull in the core RTL without dragging in the testbenches.
-# `make verilator_all` builds and runs all three.
+# Directed self-checking testbenches for the timing generator, the transmitter,
+# the receiver, and the serial-to-parallel converter. They are added here rather
+# than in the shared uart_filelist.mk so the apb_uart / axim_uart wrappers that
+# include that filelist pull in the core RTL without dragging in the testbenches.
+# `make verilator_all` builds and runs all four.
+ALL_VERILOG_HVL_FILES += $(abspath $(THIS_MAKEFILE_DIRECTORY)/hvl/uart_timing_generator_tb.sv)
 ALL_VERILOG_HVL_FILES += $(abspath $(THIS_MAKEFILE_DIRECTORY)/hvl/uart_transmitter_tb.sv)
 ALL_VERILOG_HVL_FILES += $(abspath $(THIS_MAKEFILE_DIRECTORY)/hvl/uart_receiver_tb.sv)
 ALL_VERILOG_HVL_FILES += $(abspath $(THIS_MAKEFILE_DIRECTORY)/hvl/uart_serial_to_parallel_tb.sv)
-TOPS              := uart_transmitter uart_receiver uart_serial_to_parallel
+TOPS              := uart_timing_generator uart_transmitter uart_receiver uart_serial_to_parallel
 C_INCLUDE         := $(call uniq, $(ALL_C_INCLUDE))
 C_FILES           := $(call uniq, $(ALL_C_FILES))
 VERILOG_INCLUDE   := $(call uniq, $(ALL_VERILOG_INCLUDE))

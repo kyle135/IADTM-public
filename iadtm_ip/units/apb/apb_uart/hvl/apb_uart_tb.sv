@@ -133,13 +133,10 @@ module apb_uart_tb;
         end
     endtask
 
-    // The receiver's bit period in pclk cycles, derived as uart_timing_generator
-    // does it (integer tick period, 2 x half-period, times the oversample factor).
-    function automatic int rx_bit_clocks(input int baud, input logic osr13);
-        int osr, bp;
-        osr           = osr13 ? 13 : 16;
-        bp            = CLK_FREQ / (osr * baud);
-        rx_bit_clocks = osr * 2 * (bp >> 1);
+    // The receiver's bit period in pclk cycles: uart_timing_generator's average
+    // rate is exact, so a bit is CLK_FREQ / baud clocks at 16x and 13x alike.
+    function automatic int rx_bit_clocks(input int baud);
+        rx_bit_clocks = (CLK_FREQ + baud / 2) / baud;
     endfunction
 
     // Bit-bang one frame onto rxd: start, nbits data LSB first, one stop bit.
@@ -206,10 +203,10 @@ module apb_uart_tb;
             wait_cycles++;
         end while (!rd[3] && (wait_cycles < 5000));
 
-        apb_write(ADDR_BAUD, 32'd6250);                   // 160 pclk per bit at 16x
+        apb_write(ADDR_BAUD, 32'd6250);                   // 160 pclk per bit
         apb_write(ADDR_CTRL, 32'h0000_000C);              // 16x, 1 stop bit, 8 data bits
-        repeat (100) @(posedge pclk);                     // generator recomputes its period
-        bclks = rx_bit_clocks(6250, 1'b0);
+        repeat (100) @(posedge pclk);                     // generator switches to the new rate
+        bclks = rx_bit_clocks(6250);
         send_rx(8'hA7, 8, bclks, 1'b1);
         apb_read(ADDR_STATUS, rd);
         check_bit("rx 6250 baud: rx_valid set", 1'b1, rd[0]);
@@ -225,14 +222,12 @@ module apb_uart_tb;
 
         apb_write(ADDR_CTRL, 32'h0000_000D);              // 13x, 8 data bits
         repeat (100) @(posedge pclk);
-        bclks = rx_bit_clocks(6250, 1'b1);
         send_rx(8'h3C, 8, bclks, 1'b1);
         apb_read(ADDR_RXDATA, rd);
         check_equal("rx 13x oversampling: RXDATA", 32'h0000_003C, rd);
 
         apb_write(ADDR_CTRL, 32'h0000_000C);              // back to 16x
         repeat (100) @(posedge pclk);
-        bclks = rx_bit_clocks(6250, 1'b0);
         send_rx(8'hF0, 8, bclks, 1'b0);                   // low stop bit
         apb_read(ADDR_STATUS, rd);
         check_bit("rx framing error: frame dropped", 1'b0, rd[0]);

@@ -44,7 +44,7 @@ outside the map below decode as `SLVERR` with no register side effect.
 | `0x00` | `TXDATA` | RW | Byte to transmit. Writing (with `r_tx_busy`==0) latches the byte and triggers a transmission. Reads return the last byte written. |
 | `0x04` | `BAUD` | RW | Baud rate, bits `[15:0]` (bps), for TX and RX. |
 | `0x08` | `CTRL` | RW | `[0]` oversampling_mode (0=16×, 1=13×); `[1]` stop_count (0=1 stop bit, 1=2 stop bits; RX checks only the first); `[3:2]` data_count (`00`=5 … `11`=8 data bits); `[4]` parity_en (1 = a parity bit follows the data bits); `[5]` parity_odd (0 = even, 1 = odd); `[9]` write 1 to clear RX overrun (self-clearing, no stored value). All fields apply to TX and RX. |
-| `0x0C` | `STATUS` | R | `[0]` rx_valid; `[1]` clk_en (UART timing generator enabled); `[2]` rx_overrun; `[3]` tx_ready (`~tx_busy`) |
+| `0x0C` | `STATUS` | R | `[0]` rx_valid; `[1]` clk_en (timing-generator tick strobe); `[2]` rx_overrun; `[3]` tx_ready (`~tx_busy`) |
 | `0x10` | `RXDATA` | R | Last received data bits, right-aligned (bits above `data_count` read 0). Reading clears `rx_valid`. |
 
 ---
@@ -58,8 +58,9 @@ outside the map below decode as `SLVERR` with no register side effect.
 - **RX:** driven by `uart_receiver` on the same timing generator, configured by the same
   `BAUD`/`CTRL` fields. There are no RX error status bits, so a frame with a low stop bit
   or a parity mismatch is dropped and never reaches `RXDATA`.
-- The baud rate is only as accurate as `uart_timing_generator`'s integer tick period
-  (`BUG-017`).
+- `uart_timing_generator` keeps the average baud rate exact, with each bit within one
+  clock of `CLK_FREQ / BAUD`. `BAUD` is 16 bits wide, so 65535 is the fastest rate it can
+  set; 115200 cannot be set.
 - Back-to-back RX bytes without an intervening `RXDATA` read set `STATUS.rx_overrun`
   (cleared via `CTRL[9]`); the newer byte overwrites the stale one in `RXDATA`.
 

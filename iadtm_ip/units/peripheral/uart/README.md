@@ -9,7 +9,11 @@ Reusable protocol-level UART components (bus-protocol agnostic wrappers consume 
 
 Current content:
 - `hdl/uart_timing_generator.sv` — turns `baud_rate` and `oversampling_mode` into the
-  `tx_clk`/`rx_clk` oversample clocks (16 or 13 ticks per bit)
+  `tx_clk`/`rx_clk` oversample clocks (16 or 13 ticks per bit). A phase accumulator sets
+  the rate, so the average baud rate is exact and every tick period is
+  `CLK_FREQ / (oversample × baud)` rounded down or up: a frame is never more than one
+  clock off. A new rate applies on the next clock. The tick rate tops out at one tick
+  every two clocks, and `baud_rate` 0 stops the clocks.
 - `hdl/uart_transmitter.sv` (5–8 data bits, 1 or 2 stop bits, optional even/odd parity via
   `parity_en` / `parity_odd`)
 - `hdl/uart_receiver.sv` — the matching receiver: 5–8 data bits, optional even/odd parity,
@@ -31,8 +35,14 @@ so both directions share a baud rate and frame format.
 make verilator_all
 ```
 
-Builds and runs the unit's three benches under Verilator:
+Builds and runs the unit's four benches under Verilator:
 
+- `hvl/uart_timing_generator_tb.sv` — five generators side by side (1, 20, 25, 50 and
+  100 MHz) at six baud rates from 1200 to 65535, 16× and 13× (144 checks): every tick
+  period rounds the ideal one, ten bits are within one clock of `10 × CLK_FREQ / baud`,
+  rates above the limit give a tick every two clocks, `baud_rate` 0 stops the clocks,
+  and `clk_en` marks every clock edge. The generator that `BUG-017` describes fails
+  86 of these checks.
 - `hvl/uart_transmitter_tb.sv` — framing and payload of a transmitted frame (9 checks).
 - `hvl/uart_receiver_tb.sv` — the receiver on a real `uart_timing_generator`, fed frames
   bit-banged at random phases against the oversample ticks (238 checks): no frame while
@@ -45,7 +55,4 @@ Builds and runs the unit's three benches under Verilator:
 
 ## Known Issues / TODO
 
-- **Baud-rate accuracy (`BUG-017`).** `uart_timing_generator` truncates
-  `CLK_FREQ / (oversample × baud)` to an integer and then rounds the tick period down to an
-  even number of clocks, so the rate runs fast: at 25 MHz, 9600 baud is +0.47 %, but
-  57600 is +4.3 % and 115200 is +13 %. Both directions inherit the error.
+No unit-specific open item is recorded. See the repository issue index for shared work.

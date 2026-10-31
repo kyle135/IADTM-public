@@ -9,9 +9,9 @@
 //              The receiver runs from a real uart_timing_generator, as in
 //              apb_uart and axim_uart. The bench bit-bangs frames onto RxD on
 //              the falling clock edge, starting each one at a random phase
-//              against the oversample ticks, and uses the generator's actual
-//              bit period (integer tick period, 2 x half-period, times the
-//              oversample factor). A monitor checks every parallel_out_valid
+//              against the oversample ticks, at the generator's bit period of
+//              CLK_FREQ / BAUD = 160 clocks (at 13x the ticks are 12 or 13
+//              clocks apart). A monitor checks every parallel_out_valid
 //              pulse, in order, against the expected frames, and each test
 //              checks the frame count, so missing and extra frames both fail.
 //
@@ -38,6 +38,7 @@ module uart_receiver_tb;
     localparam int CLK_FREQ = 1_600_000;      // Nominal frequency given to the generator
     localparam int BAUD     = 10_000;         // 16x: 10-clock tick, 160 clocks per bit
     localparam int MAX_EXP  = 512;            // Expected-frame list depth
+    localparam int BCLKS    = (CLK_FREQ + BAUD / 2) / BAUD;   // Bit period in clocks, 16x and 13x
 
     //-----------------------------------------------------------------------------------
     // DUT and stimulus nets
@@ -162,14 +163,6 @@ module uart_receiver_tb;
         data_mask = 8'hFF >> (8 - nbits);
     endfunction
 
-    // The receiver's real bit period in clocks, derived as the generator does it.
-    function automatic int bit_clocks(input logic osr13);
-        int osr, bp;
-        osr        = osr13 ? 13 : 16;
-        bp         = CLK_FREQ / (osr * BAUD);
-        bit_clocks = osr * 2 * (bp >> 1);
-    endfunction
-
     task automatic expect_frame(input logic [7:0] data, input logic fe, input logic pe);
         exp_data[exp_n] = data;
         exp_fe[exp_n]   = fe;
@@ -209,7 +202,7 @@ module uart_receiver_tb;
         stop_count        = (stops == 2);
         if (oversampling_mode !== osr13) begin
             oversampling_mode = osr13;
-            repeat (100) @(negedge clk);      // generator recomputes its tick period
+            repeat (100) @(negedge clk);      // generator switches to the new tick rate
         end
     endtask
 
@@ -239,15 +232,13 @@ module uart_receiver_tb;
     //-----------------------------------------------------------------------------------
     initial begin
         logic [7:0] patterns [0:4];
-        int         bc16, bc13, fails_before;
+        int         fails_before;
 
         $dumpfile("uart_receiver_tb.vcd");
         $dumpvars(0, uart_receiver_tb);
 
         patterns[0] = 8'h00; patterns[1] = 8'hFF; patterns[2] = 8'h5A;
         patterns[3] = 8'hA5; patterns[4] = 8'h3C;
-        bc16 = bit_clocks(1'b0);
-        bc13 = bit_clocks(1'b1);
 
         rst_n             = 1'b0;
         oversampling_mode = 1'b0;
@@ -265,11 +256,11 @@ module uart_receiver_tb;
         rxd_drv = 1'b0;
         repeat (4) @(negedge clk);
         rst_n = 1'b1;
-        repeat (100) @(negedge clk);              // generator divides for BAUD
-        hold_line(1'b0, 25 * bc16);
-        settle("T01 line low through reset", bc16);
-        send_good(8'hC3, 8, 0, 1, bc16);
-        settle("T01 first frame after idle", bc16);
+        repeat (100) @(negedge clk);              // generator starts ticking at BAUD
+        hold_line(1'b0, 25 * BCLKS);
+        settle("T01 line low through reset", BCLKS);
+        send_good(8'hC3, 8, 0, 1, BCLKS);
+        settle("T01 first frame after idle", BCLKS);
         $display("[%s] T01 no frame while the line is low from reset",
                  (fail_count == fails_before) ? "PASS" : "FAIL");
 
@@ -280,10 +271,10 @@ module uart_receiver_tb;
                 for (int sb = 1; sb <= 2; sb++) begin
                     set_format(nb, pm, sb, 1'b0);
                     for (int p = 0; p < 5; p++)
-                        send_good(patterns[p], nb, pm, sb, bc16);
-                    send_good(8'($urandom_range(255, 0)), nb, pm, sb, bc16);
+                        send_good(patterns[p], nb, pm, sb, BCLKS);
+                    send_good(8'($urandom_range(255, 0)), nb, pm, sb, BCLKS);
                 end
-        settle("T02 16x format matrix", bc16);
+        settle("T02 16x format matrix", BCLKS);
         $display("[%s] T02 16x format matrix (%0d frames)",
                  (fail_count == fails_before) ? "PASS" : "FAIL", 4 * 3 * 2 * 6);
 
@@ -294,20 +285,20 @@ module uart_receiver_tb;
                 for (int sb = 1; sb <= 2; sb++) begin
                     set_format(nb, pm, sb, 1'b1);
                     for (int p = 1; p < 5; p++)
-                        send_good(patterns[p], nb, pm, sb, bc13);
+                        send_good(patterns[p], nb, pm, sb, BCLKS);
                 end
-        settle("T03 13x oversampling", bc13);
+        settle("T03 13x oversampling", BCLKS);
         $display("[%s] T03 13x oversampling (%0d frames, %0d clocks per bit)",
-                 (fail_count == fails_before) ? "PASS" : "FAIL", 2 * 2 * 2 * 4, bc13);
+                 (fail_count == fails_before) ? "PASS" : "FAIL", 2 * 2 * 2 * 4, BCLKS);
 
         // --- T04: framing error -----------------------------------------------------
         fails_before = fail_count;
         set_format(8, 0, 1, 1'b0);
         expect_frame(8'h96, 1'b1, 1'b0);
-        random_gap(bc16);
-        drive_frame(8'h96, 8, 0, 1, bc16, 1'b1, 1'b0);
-        send_good(8'h69, 8, 0, 1, bc16);
-        settle("T04 framing error", bc16);
+        random_gap(BCLKS);
+        drive_frame(8'h96, 8, 0, 1, BCLKS, 1'b1, 1'b0);
+        send_good(8'h69, 8, 0, 1, BCLKS);
+        settle("T04 framing error", BCLKS);
         $display("[%s] T04 framing error flagged, next frame clean",
                  (fail_count == fails_before) ? "PASS" : "FAIL");
 
@@ -315,63 +306,63 @@ module uart_receiver_tb;
         fails_before = fail_count;
         set_format(8, 1, 1, 1'b0);
         expect_frame(8'h81, 1'b0, 1'b1);
-        random_gap(bc16);
-        drive_frame(8'h81, 8, 1, 1, bc16, 1'b0, 1'b1);
+        random_gap(BCLKS);
+        drive_frame(8'h81, 8, 1, 1, BCLKS, 1'b0, 1'b1);
         set_format(7, 2, 1, 1'b0);
         expect_frame(8'h55, 1'b0, 1'b1);
-        random_gap(bc16);
-        drive_frame(8'h55, 7, 2, 1, bc16, 1'b0, 1'b1);
-        send_good(8'h2A, 7, 2, 1, bc16);
-        settle("T05 parity error", bc16);
+        random_gap(BCLKS);
+        drive_frame(8'h55, 7, 2, 1, BCLKS, 1'b0, 1'b1);
+        send_good(8'h2A, 7, 2, 1, BCLKS);
+        settle("T05 parity error", BCLKS);
         $display("[%s] T05 parity error flagged, data delivered",
                  (fail_count == fails_before) ? "PASS" : "FAIL");
 
         // --- T06: glitch shorter than half a bit ------------------------------------
         fails_before = fail_count;
         set_format(8, 0, 1, 1'b0);
-        random_gap(bc16);
-        hold_line(1'b0, (3 * bc16) / 16);         // three ticks low
-        hold_line(1'b1, 2 * bc16);
-        random_gap(bc16);
-        hold_line(1'b0, bc16 / 4);                // a quarter bit low
-        settle("T06 glitch", bc16);
-        send_good(8'hE7, 8, 0, 1, bc16);
-        settle("T06 frame after glitch", bc16);
+        random_gap(BCLKS);
+        hold_line(1'b0, (3 * BCLKS) / 16);         // three ticks low
+        hold_line(1'b1, 2 * BCLKS);
+        random_gap(BCLKS);
+        hold_line(1'b0, BCLKS / 4);                // a quarter bit low
+        settle("T06 glitch", BCLKS);
+        send_good(8'hE7, 8, 0, 1, BCLKS);
+        settle("T06 frame after glitch", BCLKS);
         $display("[%s] T06 glitch rejected", (fail_count == fails_before) ? "PASS" : "FAIL");
 
         // --- T07: break ---------------------------------------------------------------
         fails_before = fail_count;
         expect_frame(8'h00, 1'b1, 1'b0);
-        random_gap(bc16);
-        hold_line(1'b0, 30 * bc16);
-        settle("T07 break", bc16);
-        send_good(8'h7E, 8, 0, 1, bc16);
-        settle("T07 recovery after break", bc16);
+        random_gap(BCLKS);
+        hold_line(1'b0, 30 * BCLKS);
+        settle("T07 break", BCLKS);
+        send_good(8'h7E, 8, 0, 1, BCLKS);
+        settle("T07 recovery after break", BCLKS);
         $display("[%s] T07 break gives one framing-error frame",
                  (fail_count == fails_before) ? "PASS" : "FAIL");
 
         // --- T08: back-to-back frames -------------------------------------------------
         fails_before = fail_count;
-        random_gap(bc16);
+        random_gap(BCLKS);
         for (int i = 0; i < 8; i++) begin
             logic [7:0] d;
             d = 8'(8'h11 * (i + 1));
             expect_frame(d, 1'b0, 1'b0);
-            drive_frame(d, 8, 0, 1, bc16, 1'b0, 1'b0);
+            drive_frame(d, 8, 0, 1, BCLKS, 1'b0, 1'b0);
         end
-        settle("T08 back-to-back", bc16);
+        settle("T08 back-to-back", BCLKS);
         $display("[%s] T08 eight back-to-back frames", (fail_count == fails_before) ? "PASS" : "FAIL");
 
         // --- T09: bit-rate mismatch ---------------------------------------------------
         fails_before = fail_count;
         foreach (patterns[p]) begin
-            send_good(patterns[p], 8, 0, 1, (bc16 * 1025) / 1000);
-            send_good(patterns[p], 8, 0, 1, (bc16 * 969) / 1000);
+            send_good(patterns[p], 8, 0, 1, (BCLKS * 1025) / 1000);
+            send_good(patterns[p], 8, 0, 1, (BCLKS * 969) / 1000);
         end
         set_format(8, 1, 1, 1'b0);
-        send_good(8'hB2, 8, 1, 1, (bc16 * 1025) / 1000);
-        send_good(8'hB2, 8, 1, 1, (bc16 * 969) / 1000);
-        settle("T09 bit-rate mismatch", bc16);
+        send_good(8'hB2, 8, 1, 1, (BCLKS * 1025) / 1000);
+        send_good(8'hB2, 8, 1, 1, (BCLKS * 969) / 1000);
+        settle("T09 bit-rate mismatch", BCLKS);
         $display("[%s] T09 +2.5 %% / -3.1 %% bit-rate mismatch", (fail_count == fails_before) ? "PASS" : "FAIL");
 
         // --- T10: loopback from uart_transmitter ----------------------------------------
@@ -394,10 +385,10 @@ module uart_receiver_tb;
                 transmit = 1'b0;
                 wait (tx_busy);
                 wait (!tx_busy);
-                repeat (osr ? bc13 : bc16) @(negedge clk);
+                repeat (BCLKS) @(negedge clk);
             end
         end
-        hold_line(1'b1, 2 * bc16);
+        hold_line(1'b1, 2 * BCLKS);
         check("T10 loopback: frame count", got_n == exp_n);
         loopback = 1'b0;
         $display("[%s] T10 loopback from uart_transmitter (20 frames)",

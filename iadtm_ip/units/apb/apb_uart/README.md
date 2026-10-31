@@ -26,8 +26,9 @@ Register map:
 A received frame whose stop bit is low is dropped. A frame that arrives while
 rx_valid is still set overwrites RXDATA and sets rx_overrun.
 
-The baud rate is only as accurate as `uart_timing_generator`'s integer tick period
-(`BUG-017`): at a 25 MHz APB clock, 9600 baud runs 0.47 % fast.
+`uart_timing_generator` keeps the average baud rate exact, with each bit within one
+clock of `CLK_FREQ / BAUD`. BAUD is 16 bits wide, so 65535 is the fastest rate it can
+set; 115200 cannot be set.
 
 ## Verification
 

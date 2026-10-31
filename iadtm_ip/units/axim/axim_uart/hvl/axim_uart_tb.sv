@@ -238,14 +238,10 @@ module axim_uart_tb;
         end
     endtask
 
-    // The receiver's bit period in system clocks, derived as the timing
-    // generator does it (integer tick period, 2 x half-period, times the
-    // oversample factor).
-    function automatic int gen_bit_clks(input int baud, input logic osr13);
-        int osr, bp;
-        osr          = osr13 ? 13 : 16;
-        bp           = CLK_FREQ / (osr * baud);
-        gen_bit_clks = osr * 2 * (bp >> 1);
+    // The bit period in system clocks: the timing generator's average rate is
+    // exact, so a bit is CLK_FREQ / baud clocks at 16x and 13x alike.
+    function automatic int gen_bit_clks(input int baud);
+        gen_bit_clks = (CLK_FREQ + baud / 2) / baud;
     endfunction
 
     // Drive one frame onto RxD, LSB first: start, nbits data, optional parity
@@ -274,7 +270,7 @@ module axim_uart_tb;
 
     // One 8N1 byte at the BAUD rate the RX tests run at (TX_BAUD, 16x).
     task automatic send_rx_byte(input [7:0] a_byte);
-        send_rx_frame(a_byte, 8, 0, 1'b0, 1'b1, gen_bit_clks(TX_BAUD, 1'b0));
+        send_rx_frame(a_byte, 8, 0, 1'b0, 1'b1, gen_bit_clks(TX_BAUD));
     endtask
 
     // Send one clean frame in the given format and check that RXDATA gets it.
@@ -284,8 +280,8 @@ module axim_uart_tb;
         logic [AXR-1:0] rr, wr;
         begin
             axi_write(ADDR_CTRL, {26'd0, (pmode == 2), (pmode != 0), 2'(nbits - 5), 1'b0, osr13}, 4'b0001, wr);
-            repeat (100) @(posedge clk);          // timing-generator divider settles after a config change
-            send_rx_frame(data, nbits, pmode, 1'b0, 1'b1, gen_bit_clks(TX_BAUD, osr13));
+            repeat (100) @(posedge clk);          // timing generator switches to the new rate
+            send_rx_frame(data, nbits, pmode, 1'b0, 1'b1, gen_bit_clks(TX_BAUD));
             axi_read(ADDR_STATUS, st, rr);
             check_eq(11, {what, " rx_valid"}, st[0], 1'b1);
             axi_read(ADDR_RXDATA, rd, rr);
@@ -319,7 +315,7 @@ module axim_uart_tb;
     always @(negedge u_DUT.w_tx_busy) busy_fall_cyc = cyc;
 
     logic        mon_arm = 1'b0, mon_done = 1'b0, mon_par_en = 1'b0;
-    int          mon_bit_clks = 96, mon_nbits = 8, mon_stops = 1, mon_t0 = 0;
+    int          mon_bit_clks = 100, mon_nbits = 8, mon_stops = 1, mon_t0 = 0;
     logic [7:0]  mon_data = '0;
     logic        mon_start = 1'b1, mon_par = 1'b0, mon_stop_ok = 1'b0;
 
@@ -349,8 +345,7 @@ module axim_uart_tb;
     end
 
     // Send one byte with the given line format and check the whole frame. The bit
-    // period is derived the way the timing generator does it (integer-divided tick
-    // period, 2 x half-period, times the oversample factor).
+    // period is CLK_FREQ / TX_BAUD clocks (gen_bit_clks) at either oversampling rate.
     task automatic tx_frame_test(input string what, input [7:0] data, input int nbits,
                                   input logic par_en, input logic par_odd,
                                   input int stops, input logic osr13);
@@ -358,17 +353,15 @@ module axim_uart_tb;
         logic        exp_par;
         logic [AXD-1:0] st;
         logic [AXR-1:0] rr, wr;
-        int          osr, bp, bit_clks, exp_clks, t_ready;
+        int          bit_clks, exp_clks, t_ready;
         begin
-            osr      = osr13 ? 13 : 16;
-            bp       = CLK_FREQ / (osr * TX_BAUD);
-            bit_clks = osr * 2 * (bp >> 1);
+            bit_clks = gen_bit_clks(TX_BAUD);
             mask     = 8'hFF >> (8 - nbits);
             exp_data = data & mask;
             exp_par  = par_odd ^ (^exp_data);
 
             axi_write(ADDR_CTRL, {26'd0, par_odd, par_en, 2'(nbits - 5), (stops == 2), osr13}, 4'b0001, wr);
-            repeat (100) @(posedge clk);          // timing-generator divider settles after a config change
+            repeat (100) @(posedge clk);          // timing generator switches to the new rate
 
             mon_bit_clks = bit_clks;
             mon_nbits    = nbits;
@@ -421,7 +414,9 @@ module axim_uart_tb;
         // --- T01: reset state ---------------------------------------------
         axi_read(ADDR_STATUS, rdval, rrval);
         check_eq(1, "STATUS resp", rrval, RESP_OKAY);
-        check_eq(1, "STATUS after reset (tx_ready=1,rx_valid=0,rx_overrun=0)", rdval[3:0], 4'b1000);
+        // Bit 1 (clk_en) is the free-running tick strobe, so any one read of it is arbitrary.
+        check_eq(1, "STATUS after reset (tx_ready=1,rx_valid=0,rx_overrun=0)",
+                 {rdval[3:2], rdval[0]}, 3'b100);
 
         // --- T02: BAUD register write/readback -----------------------------
         axi_write(ADDR_BAUD, 32'h0000_4800, 4'b0011, wrval);   // 16'h4800 = 18432 bps
@@ -529,13 +524,13 @@ module axim_uart_tb;
         // --- T12: RX error frames are dropped -----------------------------------------
         axi_write(ADDR_CTRL, 32'h0000_001C, 4'b0001, wrval);   // 16x, 8 data bits, even parity
         repeat (100) @(posedge clk);
-        send_rx_frame(8'h81, 8, 1, 1'b1, 1'b1, gen_bit_clks(TX_BAUD, 1'b0));   // wrong parity
+        send_rx_frame(8'h81, 8, 1, 1'b1, 1'b1, gen_bit_clks(TX_BAUD));   // wrong parity
         axi_read(ADDR_STATUS, rdval, rrval);
         check_eq(12, "parity-error frame dropped", rdval[0], 1'b0);
-        send_rx_frame(8'h42, 8, 1, 1'b0, 1'b0, gen_bit_clks(TX_BAUD, 1'b0));   // low stop bit
+        send_rx_frame(8'h42, 8, 1, 1'b0, 1'b0, gen_bit_clks(TX_BAUD));   // low stop bit
         axi_read(ADDR_STATUS, rdval, rrval);
         check_eq(12, "framing-error frame dropped", rdval[0], 1'b0);
-        send_rx_frame(8'h24, 8, 1, 1'b0, 1'b1, gen_bit_clks(TX_BAUD, 1'b0));
+        send_rx_frame(8'h24, 8, 1, 1'b0, 1'b1, gen_bit_clks(TX_BAUD));
         axi_read(ADDR_RXDATA, rdval, rrval);
         check_eq(12, "clean frame after errors", rdval[7:0], 8'h24);
 
