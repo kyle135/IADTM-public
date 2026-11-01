@@ -77,7 +77,7 @@ module nes_2c02_background #(
     logic [2:0]  w_fine_y;
     logic [1:0]  w_nametable_page;
     logic [11:0] w_nametable_address;
-    logic [10:0] w_attribute_address;
+    logic [11:0] w_attribute_address;
     // Clock 2: nametable data and pattern address
     logic [7:0]  r_tile;
     logic [7:0]  r_attribute;
@@ -307,7 +307,7 @@ module nes_2c02_background #(
         w_nametable_page = {i_ppu_ctrl[1] ^ (w_coarse_y >= 5'd30),
                              i_ppu_ctrl[0] ^ (w_coarse_x[4] != 1'b0)};
         w_nametable_address = {f_page(w_nametable_page), w_coarse_y[4:0], w_coarse_x[4:0]};
-        w_attribute_address = {f_page(w_nametable_page), 3'b111,
+        w_attribute_address = {f_page(w_nametable_page), 4'b1111,
                                w_coarse_y[4:2], w_coarse_x[4:2]};
     end
 
@@ -367,7 +367,8 @@ module nes_2c02_background #(
                     w_sprite_palette = {r_slot_attribute[slot][1:0], w_sprite_bits};
                 end
                 if ((slot == 0) && r_slot_sprite0 && (w_sprite_bits != 2'b00) &&
-                    w_bg_visible && w_bg_opaque && (r2_dot != 9'd256))
+                    r2_visible && (r2_dot <= 9'd255) &&
+                    w_bg_visible && w_bg_opaque)
                     w_sprite0_hit_event = 1'b1;
             end
         end

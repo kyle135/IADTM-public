@@ -109,7 +109,7 @@ module nes_2c02_background_tb;
         ppu_tick = 1'b1;
 
         dut.r_nametable[0] = 8'd1;
-        dut.r_nametable[11'h1C0] = 8'h00;
+        dut.r_nametable[12'h3C0] = 8'h00;
         dut.r_chr[17'h00010] = 8'h80;
         dut.r_chr[17'h00011] = 8'hC0;
         dut.r_palette[0] = 6'h20;
@@ -121,6 +121,8 @@ module nes_2c02_background_tb;
         goto_output(9'd0, 9'd1);
         check(pixel_valid && pixel_x == 0 && pixel_y == 0,
               "native raster emits pixel zero");
+          check(dut.w_attribute_address == 12'h3C0,
+            "attribute fetch starts at 0x3C0 within the nametable page");
         check(pixel_rgb == 24'hFFFFFF, "CHR and palette produce native RGB");
 
           dut.r_palette[1] = 6'h21;
@@ -173,6 +175,43 @@ module nes_2c02_background_tb;
           goto_output(9'd1, 9'd9);
         check(dut.w_sprite0_hit_event,
               "left-edge mask no longer applies at x=8");
+
+              // Opaque sprite/background overlap must not set the hit beyond x=254.
+              dut.r_oam[0] = 8'd0;
+              dut.r_oam[1] = 8'd0;
+              dut.r_oam[3] = 8'd255;
+              dut.r_nametable[0] = 8'd1;
+              dut.r_nametable[12'h3C0] = 8'h00;
+              for (int row = 0; row < 8; row++) begin
+              dut.r_chr[17'h00000 + row] = 8'hFF;
+              dut.r_chr[17'h00008 + row] = 8'h00;
+              dut.r_chr[17'h00010 + row] = 8'hFF;
+              dut.r_chr[17'h00018 + row] = 8'h00;
+              end
+              ppu_mask = 8'h1E;
+              next_frame();
+                for (int test_dot = 256; test_dot <= 263; test_dot++) begin
+              goto_output(9'd1, test_dot[8:0]);
+                  check(dut.r2_visible == (test_dot == 256),
+                    "right-edge visibility ends after dot 256");
+                  check(dut.w_bg_opaque, "right-edge test has opaque background");
+                  check(dut.w_sprite_bits != 2'b00, "right-edge test has opaque sprite");
+              check(!dut.w_sprite0_hit_event && !sprite0_hit,
+                "sprite-0 hit is suppressed after visible dot 255");
+              end
+
+              // A sprite on scanline 240 overlaps opaque background but is not visible.
+              dut.r_oam[0] = 8'd239;
+              dut.r_oam[3] = 8'd0;
+              dut.r_nametable[12'h3C0] = 8'd1;
+              dut.r_nametable[12'h3F8] = 8'h00;
+              goto_output(9'd240, 9'd1);
+              check(!dut.r2_visible && dut.w_bg_opaque &&
+                (dut.w_sprite_bits != 2'b00),
+                "vblank-line test has opaque overlapping layers");
+              check(!dut.w_sprite0_hit_event && !sprite0_hit,
+                "sprite-0 hit is suppressed on non-visible scanlines");
+                  dut.r_nametable[12'h3C0] = 8'h00;
 
           // Palette aliases and the reference 2C02 output transform.
           ppu_adr = 14'h3F10;
