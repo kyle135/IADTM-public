@@ -53,7 +53,9 @@ done
 
 # The 256m16/512m16 engines reset synchronously from the wrapper's reset, which the APB
 # register file (and the SD_ASYNC reset synchronizer) flop asynchronously: SYNCASYNCNET.
-for config in "-GSD_256M16=1'b1 -GBURST_LEN=4" "-GSD_512M16=1'b1 -GBURST_LEN=8 -GSD_ASYNC=1'b1"; do
+for config in "-GSD_256M16=1'b1 -GBURST_LEN=4" "-GSD_512M16=1'b1 -GBURST_LEN=8 -GSD_ASYNC=1'b1" \
+              "-GSD_512M16=1'b1 -GBURST_LEN=8 -GSD_ASYNC=1'b1 -GMEM_PORT=1'b1" \
+              "-GSD_256M16=1'b1 -GBURST_LEN=1 -GMEM_PORT=1'b1"; do
     echo "[apb-lint] Linting apb_sdram (${config})"
     # shellcheck disable=SC2086
     verilator --lint-only -Wall -Wno-DECLFILENAME -Wno-SYNCASYNCNET \

@@ -31,6 +31,16 @@
 //      The CDC carries the word buffers as multicycle payload, like ADDR and WSTRB: do not
 //      write ADDR, WDATA, WSTRB or CTRL while cmd_pending.
 //
+//      MEM_PORT = 1 adds a second way to the same engine: a halfword command port in the
+//      i_pclk domain for a CPU memory path, with the controller's command/response shape
+//      (i_mem_valid taken while o_mem_ready, one o_mem_done pulse with o_mem_rdata for a read).
+//      A memory command is one halfword (burst length 1) with byte strobes. The engine runs
+//      one command at a time: a CTRL.start accepted while a memory command is in the engine
+//      is held until it ends (cmd_pending covers the wait), and a memory command waits for an
+//      APB command already accepted, so neither can starve the other for long. The APB
+//      registers (RDATA, STATUS.rsp_valid, the burst buffers) never see a memory command.
+//      MEM_PORT = 0 is the register-only behaviour exactly; tie the memory inputs low.
+//
 //      Register map (offset from APB slot base):
 //        0x00 ID      [RO] 0x5344_524D ("SDRM")
 //        0x04 STATUS  [RO] bit0=init_done, bit1=busy, bit2=rsp_valid, bit3=cmd_pending;
@@ -62,6 +72,7 @@ module apb_sdram
     parameter bit     SD_512M16    = 1'b0,          // 1 = 512 Mbit 16x16 dual-die (64 MB, 25-bit addr; TANG SDRAM V1.1)
     parameter bit     SD_ASYNC     = 1'b0,          // 1 = run the SDRAM controller on i_sdclk (own clock domain) via a CDC
     parameter integer BURST_LEN    = 1,             // words per SDRAM burst: 1, 2, 4 or 8 (SD_256M16 / SD_512M16 only)
+    parameter bit     MEM_PORT     = 1'b0,          // 1 = halfword memory command port (i_mem_* / o_mem_*) shares the engine
     parameter integer SD_ADR_B = (SD_256M16 || SD_512M16)
                                         ? 13 :      // HY57V641620 
                                           12        // sd_a width (default = 12)
@@ -83,6 +94,17 @@ module apb_sdram
     output logic               o_pready,            // APB ready (always 1)
     output logic [      D-1:0] o_prdata,            // APB read data
     output logic               o_pslverr,           // APB slave error (1 = invalid address)
+    //----------------------------------------------//-----------------------------------
+    // Memory Port (MEM_PORT = 1; tie inputs low)   //  Descriptons
+    //----------------------------------------------//-----------------------------------
+    input  wire                i_mem_valid,         // Memory command strobe (taken while o_mem_ready)
+    output wire                o_mem_ready,         // Memory port idle: takes a command
+    input  wire                i_mem_write,         // 1 = write, 0 = read
+    input  wire [        24:0] i_mem_addr,          // SDRAM halfword address (24 bits used by 32 MB parts)
+    input  wire [        15:0] i_mem_wdata,         // Write data
+    input  wire [         1:0] i_mem_wstrb,         // Byte enables for a write
+    output wire                o_mem_done,          // 1-cycle pulse: the command is complete
+    output wire [        15:0] o_mem_rdata,         // Read data, valid at o_mem_done
     //----------------------------------------------//-----------------------------------
     // SDRAM Controller Interface                   // Descriptons
     //----------------------------------------------//-----------------------------------
@@ -169,6 +191,17 @@ module apb_sdram
     wire         w_init_done_p;                     // controller o_init_done, in the i_pclk domain
     wire         w_busy_p;                          // controller o_busy,      in the i_pclk domain
     wire         w_start_ok;                        // accepted CTRL.start pulse (i_pclk)
+    // Engine sharing between the APB registers and the memory port (g_mem / g_nomem below)
+    wire         w_sel_mem;                         // 1 = the command in the engine is the memory port's
+    wire         w_launch;                          // 1-cycle (i_pclk): hand the selected command to the engine
+    wire         w_eng_busy;                        // a command is in the engine (i_pclk)
+    wire         w_apb_done;                        // w_cmd_done for a command from the APB registers
+    wire         w_c_write;                         // engine command: write (1) / read (0)
+    wire  [24:0] w_c_addr;                          // engine command: halfword address
+    wire  [1:0]  w_c_wstrb;                         // engine command: byte enables
+    wire  [15:0] w_c_mem_wdata;                     // memory port write data (0 without MEM_PORT)
+    wire         w_unused_mem;                      // memory inputs are unused without MEM_PORT
+    wire         w_unused_share;                    // w_launch, w_eng_busy and w_c_addr[24] are not used in every configuration
 
     //-----------------------------------------------------------------------------------
     // Continuous Assignments and Combinational Logic
@@ -200,6 +233,7 @@ module apb_sdram
 
     assign w_unused_pprot  = ^i_pprot;
     assign w_unused_pwdata = ^i_pwdata[D-1:25];
+    assign w_unused_share  = ^{w_launch, w_eng_busy, w_c_addr[24]}; // each is used by one CDC mode or engine only
 
     always_comb begin : APB_READ_MUX
         o_pready  = 1'b1;
@@ -274,7 +308,7 @@ module apb_sdram
         end
         else begin
             // Command lifetime: set pending on an accepted start, clear on completion
-            // (w_cmd_done); w_start_ok already gates on ~r_cmd_pending so they can't
+            // (w_apb_done); w_start_ok already gates on ~r_cmd_pending so they can't
             // collide. Works identically for the sync and async (CDC) paths.
             if (w_start_ok) begin
                 r_cmd_pending <= 1'b1;
@@ -293,7 +327,7 @@ module apb_sdram
                 if (r_rleft != '0) r_rleft <= r_rleft - 1'b1;
             end
 
-            if (w_cmd_done) begin
+            if (w_apb_done) begin
                 r_cmd_pending <= 1'b0;
                 r_rsp_valid   <= 1'b1;
                 if (BL == 1) begin
@@ -336,10 +370,10 @@ module apb_sdram
     if (!SD_ASYNC) begin : g_cdc_sync
         assign w_ctrl_clk       = i_pclk;
         assign w_ctrl_rst_n      = i_presetn;
-        // Issue while pending, but not in the completion cycle: r_cmd_pending clears at
-        // its end, and an engine that is ready again in that cycle (the HY57V641620 one
-        // is) would take the same command a second time.
-        assign w_ctrl_cmd_valid = r_cmd_pending & w_sdram_cmd_ready & ~w_sdram_rsp_valid;
+        // Issue while a command is in the engine, but not in the completion cycle: the
+        // engine is released at its end, and an engine that is ready again in that cycle
+        // (the HY57V641620 one is) would take the same command a second time.
+        assign w_ctrl_cmd_valid = w_eng_busy & w_sdram_cmd_ready & ~w_sdram_rsp_valid;
         assign w_cmd_done       = w_sdram_rsp_valid;
         assign w_done_rdata     = w_sdram_rsp_rdata;
         assign w_init_done_p    = w_sdram_init_done;
@@ -353,11 +387,11 @@ module apb_sdram
             if (!i_presetn) r_srst <= 2'b00; else r_srst <= {r_srst[0], 1'b1};
         wire w_sdrst_n = r_srst[1];
 
-        // APB -> SD: toggle a request bit on each accepted start.
+        // APB -> SD: toggle a request bit on each command handed to the engine.
         logic r_req_tgl;
         always_ff @(posedge i_pclk or negedge i_presetn)
             if (!i_presetn)      r_req_tgl <= 1'b0;
-            else if (w_start_ok) r_req_tgl <= ~r_req_tgl;
+            else if (w_launch)   r_req_tgl <= ~r_req_tgl;
         logic [2:0] r_req_sync;
         always_ff @(posedge i_sdclk or negedge w_sdrst_n)
             if (!w_sdrst_n) r_req_sync <= 3'b000; else r_req_sync <= {r_req_sync[1:0], r_req_tgl};
@@ -404,9 +438,113 @@ module apb_sdram
     // controller domain and are copied into r_rbuf on completion. Both cross as multicycle
     // payload: stable from the start to the completion.
     //-----------------------------------------------------------------------------------
-    assign w_cmd_len   = LLW'((32'd1 << r_len_log2) - 32'd1);
+    assign w_cmd_len   = w_sel_mem ? '0 : LLW'((32'd1 << r_len_log2) - 32'd1);
     assign w_wbase     = LLW'(BL) - LLW'(32'd1 << r_len_log2);
-    assign w_cmd_wdata = r_wbuf[LLW'(w_wbase + w_sdram_wr_beat)];
+    assign w_cmd_wdata = w_sel_mem ? w_c_mem_wdata : r_wbuf[LLW'(w_wbase + w_sdram_wr_beat)];
+
+    //-----------------------------------------------------------------------------------
+    // Engine sharing. MEM_PORT = 0: the APB registers are the only user (w_launch is the
+    // accepted start, the engine is busy while the command is pending). MEM_PORT = 1: the
+    // memory port holds one halfword command; an arbiter hands the engine to an accepted
+    // APB command first, else to the memory command. The payload select r_sel changes a
+    // cycle before w_launch (r_arm), so the engine's payload (a multicycle path across the
+    // CDC) is stable from the launch to the completion.
+    //-----------------------------------------------------------------------------------
+    generate
+    if (MEM_PORT) begin : g_mem
+        logic        r_busy;                        // the port holds a command, strobe to done pulse
+        logic        r_req;                         // memory command waiting for the engine
+        logic        r_wr;                          // memory command: write (1) / read (0)
+        logic [24:0] r_adr;                         // memory command: halfword address
+        logic [15:0] r_wdat;                        // memory command: write data
+        logic [1:0]  r_wstb;                        // memory command: byte enables
+        logic        r_sel;                         // engine payload select: 1 = memory command
+        logic        r_apb_wait;                    // APB command accepted, not yet in the engine
+        logic        r_arm;                         // payload selected: launch next cycle
+        logic        r_eng;                         // a command is in the engine
+        logic        r_done;                        // o_mem_done
+        logic [15:0] r_rdat;                        // o_mem_rdata
+
+        always_ff @(posedge i_pclk or negedge i_presetn) begin : MEM_ARB
+            if (!i_presetn) begin
+                r_busy     <= 1'b0;
+                r_req      <= 1'b0;
+                r_wr       <= 1'b0;
+                r_adr      <= 25'd0;
+                r_wdat     <= 16'd0;
+                r_wstb     <= 2'b11;
+                r_sel      <= 1'b0;
+                r_apb_wait <= 1'b0;
+                r_arm      <= 1'b0;
+                r_eng      <= 1'b0;
+                r_done     <= 1'b0;
+                r_rdat     <= 16'd0;
+            end
+            else begin
+                r_done <= 1'b0;
+                if (w_start_ok) r_apb_wait <= 1'b1;
+                if (i_mem_valid && !r_busy) begin
+                    r_busy <= 1'b1;
+                    r_req  <= 1'b1;
+                    r_wr   <= i_mem_write;
+                    r_adr  <= i_mem_addr;
+                    r_wdat <= i_mem_wdata;
+                    r_wstb <= i_mem_wstrb;
+                end
+                if (!r_eng && !r_arm) begin
+                    if (r_apb_wait) begin
+                        r_sel      <= 1'b0;
+                        r_arm      <= 1'b1;
+                        r_apb_wait <= 1'b0;
+                    end
+                    else if (r_req) begin
+                        r_sel <= 1'b1;
+                        r_arm <= 1'b1;
+                        r_req <= 1'b0;
+                    end
+                end
+                if (r_arm) begin
+                    r_arm <= 1'b0;
+                    r_eng <= 1'b1;
+                end
+                if (w_cmd_done) begin
+                    r_eng <= 1'b0;
+                    if (r_sel) begin
+                        r_busy <= 1'b0;
+                        r_done <= 1'b1;
+                        r_rdat <= w_done_rdata;
+                    end
+                end
+            end
+        end : MEM_ARB
+
+        assign w_sel_mem     = r_sel;
+        assign w_launch      = r_arm;
+        assign w_eng_busy    = r_eng;
+        assign w_c_write     = r_sel ? r_wr   : r_cmd_write;
+        assign w_c_addr      = r_sel ? r_adr  : r_cmd_addr;
+        assign w_c_wstrb     = r_sel ? r_wstb : r_cmd_wstrb;
+        assign w_c_mem_wdata = r_wdat;
+        assign o_mem_ready   = ~r_busy;
+        assign o_mem_done    = r_done;
+        assign o_mem_rdata   = r_rdat;
+        assign w_unused_mem  = 1'b0;
+    end
+    else begin : g_nomem
+        assign w_sel_mem     = 1'b0;
+        assign w_launch      = w_start_ok;
+        assign w_eng_busy    = r_cmd_pending;
+        assign w_c_write     = r_cmd_write;
+        assign w_c_addr      = r_cmd_addr;
+        assign w_c_wstrb     = r_cmd_wstrb;
+        assign w_c_mem_wdata = 16'd0;
+        assign o_mem_ready   = 1'b0;
+        assign o_mem_done    = 1'b0;
+        assign o_mem_rdata   = 16'd0;
+        assign w_unused_mem  = ^{i_mem_valid, i_mem_write, i_mem_addr, i_mem_wdata, i_mem_wstrb};
+    end
+    endgenerate
+    assign w_apb_done = w_cmd_done & ~w_sel_mem;
 
     always_ff @(posedge w_ctrl_clk or negedge w_ctrl_rst_n) begin : READ_BEATS
         if (!w_ctrl_rst_n) begin
@@ -438,10 +576,10 @@ module apb_sdram
             // Command/Response Interface      // Size & Descriptions
             //---------------------------------//----------------------------------------
             .i_cmd_valid( w_ctrl_cmd_valid  ), // [ 1] Command valid (start pulse accepted, in controller domain)
-            .i_cmd_write( r_cmd_write       ), // [ 1] Command write (1) / read (0)
-            .i_cmd_addr ( r_cmd_addr[24:0]  ), // [25] Command address (halfword address; 25-bit for 64 MB, low 24 used for 32 MB)
+            .i_cmd_write( w_c_write         ), // [ 1] Command write (1) / read (0)
+            .i_cmd_addr ( w_c_addr[24:0]    ), // [25] Command address (halfword address; 25-bit for 64 MB, low 24 used for 32 MB)
             .i_cmd_wdata( w_cmd_wdata       ), // [16] Command write data (beat o_wr_beat)
-            .i_cmd_wstrb( r_cmd_wstrb       ), // [ 2] Command write strobes (byte enables)
+            .i_cmd_wstrb( w_c_wstrb         ), // [ 2] Command write strobes (byte enables)
             .i_cmd_len  ( w_cmd_len         ), // [LLW] Words - 1
             .o_cmd_ready( w_sdram_cmd_ready ), // [ 1] Command ready (controller ready to accept a command)
             .o_wr_beat  ( w_sdram_wr_beat   ), // [LLW] Write beat taken from i_cmd_wdata
@@ -487,10 +625,10 @@ module apb_sdram
             // Command/Response Interface      // Size & Descriptions
             //---------------------------------//----------------------------------------
             .i_cmd_valid( w_ctrl_cmd_valid  ), // [ 1] Command valid (start pulse accepted, in controller domain)
-            .i_cmd_write( r_cmd_write       ), // [ 1] Command write (1) / read (0)
-            .i_cmd_addr ( r_cmd_addr[23:0]  ), // [24] Command address (halfword address; 25-bit for 64 MB, low 24 used for 32 MB)
+            .i_cmd_write( w_c_write         ), // [ 1] Command write (1) / read (0)
+            .i_cmd_addr ( w_c_addr[23:0]    ), // [24] Command address (halfword address; 25-bit for 64 MB, low 24 used for 32 MB)
             .i_cmd_wdata( w_cmd_wdata       ), // [16] Command write data (beat o_wr_beat)
-            .i_cmd_wstrb( r_cmd_wstrb       ), // [ 2] Command write strobes (byte enables)
+            .i_cmd_wstrb( w_c_wstrb         ), // [ 2] Command write strobes (byte enables)
             .i_cmd_len  ( w_cmd_len         ), // [LLW] Words - 1
             .o_cmd_ready( w_sdram_cmd_ready ), // [ 1] Command ready (controller ready to accept a command)
             .o_wr_beat  ( w_sdram_wr_beat   ), // [LLW] Write beat taken from i_cmd_wdata
@@ -541,10 +679,10 @@ module apb_sdram
             // Command/Response Interface      // Size & Descriptions
             //---------------------------------//----------------------------------------
             .i_cmd_valid( w_ctrl_cmd_valid  ), // [ 1] Command valid (start pulse accepted, in controller domain)
-            .i_cmd_write( r_cmd_write       ), // [ 1] Command write (1) / read (0)
-            .i_cmd_addr ( r_cmd_addr[23:0]  ), // [24] Command address (halfword address; 25-bit for 64 MB, low 24 used for 32 MB)
+            .i_cmd_write( w_c_write         ), // [ 1] Command write (1) / read (0)
+            .i_cmd_addr ( w_c_addr[23:0]    ), // [24] Command address (halfword address; 25-bit for 64 MB, low 24 used for 32 MB)
             .i_cmd_wdata( w_cmd_wdata       ), // [16] Command write data
-            .i_cmd_wstrb( r_cmd_wstrb       ), // [ 2] Command write strobes (byte enables)
+            .i_cmd_wstrb( w_c_wstrb         ), // [ 2] Command write strobes (byte enables)
             .o_cmd_ready( w_sdram_cmd_ready ), // [ 1] Command ready (controller ready to accept a command)
             .o_rsp_valid( w_sdram_rsp_valid ), // [ 1] Response valid (controller has a valid response)
             .o_rsp_rdata( w_sdram_rsp_rdata ), // [16] Response read data (valid at o_rsp_valid)

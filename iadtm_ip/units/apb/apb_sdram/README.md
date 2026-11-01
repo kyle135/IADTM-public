@@ -19,6 +19,10 @@ or 8 moves up to that many words per command in one SDRAM burst; `BURST_LEN = 1`
 default and the only value the single-word HY57V641620 engine takes, is the single-word
 register file exactly.
 
+`MEM_PORT = 1` adds a halfword command port for a CPU main-memory path that shares the engine
+with the registers (the GX150 board maps SDRAM #2 into the CPU address space with it); see
+Memory Port below. `MEM_PORT = 0`, the default, is the register file alone.
+
 ## Register Map
 
 Byte offsets in the APB address window (`D` = 32):
@@ -70,6 +74,38 @@ In the single-clock mode the command is not reissued in its completion cycle (wh
 used to take every command twice, and the second completion could retire the next
 command before it ran.
 
+### Memory Port (`MEM_PORT = 1`)
+
+A second requester for the same engine, in the `i_pclk` domain, with the engine's own
+command/response shape. One command is one halfword (burst length 1) with byte strobes:
+
+| Pin | Dir | Description |
+|-----|-----|-------------|
+| `i_mem_valid` | in | Command strobe; taken in a cycle where `o_mem_ready` is high. |
+| `o_mem_ready` | out | The port holds no command (it is high again in the cycle of the done pulse). |
+| `i_mem_write` | in | 1 = write, 0 = read. |
+| `i_mem_addr[24:0]` | in | Halfword address (24 bits used by the 32 MB parts). |
+| `i_mem_wdata[15:0]`, `i_mem_wstrb[1:0]` | in | Write data and byte enables. |
+| `o_mem_done` | out | One-cycle pulse when the command is complete. |
+| `o_mem_rdata[15:0]` | out | The word a read returned, valid at `o_mem_done` and held after it. |
+
+The port latches the command when it takes it, so the inputs need not be held. With
+`SD_ASYNC = 1` it crosses to the controller clock on the same toggle handshake as a register
+command (latency of a few clocks of each domain on top of the SDRAM access).
+
+The engine runs one command at a time, so a small arbiter in the `i_pclk` domain decides who is
+next whenever it is idle: a `CTRL.start` that was accepted but has not run goes first, else the
+memory command. A `CTRL.start` accepted while a memory command is in the engine sets
+`cmd_pending` as always and runs when that command ends; a memory command waits for an APB
+command that is in the engine or accepted. A memory command never touches `RDATA`, the burst
+buffers or `STATUS.rsp_valid`, and `cmd_pending` stays clear for it, so firmware can poll the
+registers while the CPU runs from this memory; the one visible effect is the wait before an
+accepted start runs. The payload select changes a clock before a command is handed to the
+engine, so the payload that crosses the CDC is stable from the launch to the completion.
+
+With `MEM_PORT = 0` the memory inputs are ignored and `o_mem_ready`, `o_mem_done` and
+`o_mem_rdata` are 0 (tie the inputs low).
+
 ## Verification
 
 - HVL regression: `hvl/apb_sdram_tb.sv`. Covers reset defaults, APB register read/write
@@ -92,7 +128,12 @@ command before it ran.
   [`qmtech_ep4cgx150`](../../../../iadtm_fpga/altera/cyclone_iv/qmtech_ep4cgx150/README.md)),
   against a behavioral SDRAM with protocol and timing checks: the asynchronous 20/50 MHz
   configuration at `BURST_LEN` 8 and 1, the single-clock one at 8, and the 256m16 engine
-  at 4.
+  at 4. The memory port runs there too, in the asynchronous configuration at 8 and 1 and the
+  single-clock one at 8: a write and read, byte strobes, the register file reading what the
+  port wrote, no change to `RDATA` words pending from a register read or to `STATUS`,
+  random memory commands, and memory commands beside register commands issued at random
+  relative times from two threads in separate address ranges (neither lost, all data right).
+  The `apb_sdram_tb` instances here leave `MEM_PORT` at 0 and still pass their 24 checks.
 
 ## Lint
 

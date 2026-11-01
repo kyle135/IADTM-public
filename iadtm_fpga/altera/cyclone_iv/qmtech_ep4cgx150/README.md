@@ -137,24 +137,34 @@ is experimental and is not the carrier described by this FPGA image.
 | Address Range | Contents | Notes |
 |---|---|---|
 | `0x0000_0000–0x01FF_FFFF` | SDRAM #1 (32 MB) | core board bank 6; CPU main memory (arbiter path) |
+| `0x0200_0000–0x05FF_FFFF` | SDRAM #2 (64 MB) | J4 Tang PMOD; CPU main memory, contiguous with SDRAM #1 (`apb_sdram` memory port) |
 | `0x1000_0000–0x1000_01FF` | APB peripheral window | 8 × 64 B slots (`PADDR[8:6]`), see table below |
 | `0x1FC0_0000–0x1FC0_3FFF` | boot ROM (16 KB) | M9K block RAM; reset vector, **stage-0 loader** |
+
+Decode in `fpga_top` (`SDRAM_ARB`): a data or instruction access that is neither the boot
+ROM nor the APB window goes to SDRAM #2 when `A[31:27]` = 0 and `A[26] ^ A[25]` (the 64 MB
+at `0x0200_0000`; its halfword address is `{A[26], A[24:1]}`), and to SDRAM #1 otherwise,
+as before: SDRAM #1 uses `A[24:1]`, so other addresses, such as `0x0600_0000`, still wrap
+into its 32 MB. There is no bus error for them (the cores' AHB ports have no `HRESP`).
 
 MIPS aliases: cached via kseg0 (`0x8000_0000`), uncached via kseg1 (`0xA000_0000`) — the
 classic R3000 coherence path (MIPS-I has no `CACHE` instruction). The reset vector is
 `0xBFC0_0000` (kseg1 → phys `0x1FC0_0000`).
 
-**Planned contiguous layout (target).** Once SDRAM #2 is mapped into the CPU arbiter (see
-Future Work), main memory becomes contiguous from `0x0` so Linux sees a single bank:
+**Contiguous layout.** SDRAM #2 follows SDRAM #1 in the CPU address space, so a Linux kernel
+sees one main-memory span from `0x0`:
 
 ```
 0x0000_0000 – 0x01FF_FFFF   SDRAM #1 (32 MB, core board)          kernel + low mem
-0x0200_0000 – 0x05FF_FFFF   SDRAM #2 (64 MB, J4 dual-particle)    contiguous main RAM (target)
+0x0200_0000 – 0x05FF_FFFF   SDRAM #2 (64 MB, J4 dual-particle)    contiguous main RAM
 0x1000_0000 – 0x1000_01FF   APB peripheral window (8 slots)
 0x1FC0_0000 – ...           boot ROM (block RAM)
 ```
 
-Today SDRAM #2 is reached only as an APB register window (slot 6), **not** yet at `0x0200_0000`.
+SDRAM #2 is also still an APB register window (slot 6) on the same controller; the two paths
+share it (see **SDRAM #2 as main memory**). Its pins are reached only through that
+controller, so a CPU access to `0x0200_0000` first waits for the controller's 200 us
+power-up initialization, as the register window does.
 
 **Memory / storage tiers:**
 - **Boot ROM:** 16 KB in M9K block RAM — the **first-stage bootloader** (stage-0), baked into
@@ -163,8 +173,7 @@ Today SDRAM #2 is reached only as an APB register window (slot 6), **not** yet a
   the `.data` image
 - **SDRAM #1:** 256 Mbit (16M × 16-bit) SDR on the core board (bank 6) — main memory; the
   kernel is loaded here and run cached via kseg0 (`0x8000_0000`)
-- **SDRAM #2:** Sipeed Tang PMOD **64 MB** dual-particle (2× 256 Mbit ×16, 143 MHz), J4/CONN A — APB-mapped
-  as a register window via `apb_sdram` at **slot 6**. The **TANG SDRAM V1.1** module uses a **single CS0** and **no CKE** (tied on-module), addressed as dual 256 Mbit ×16 dies (13 row / 9 col / 2 bank + a die-select bit = 64 MB), 143 MHz. Driven by `apb_sdram` → **`sdram_512m16_controller`** (COL=10, A9 = die-select; ported from [LicheeTang25k_SDRAM](https://github.com/ZiyangYE/LicheeTang25k_SDRAM)), which addresses the **full 64 MB**. The controller runs at **50 MHz** (sys_pll c1) via a toggle-handshake **CDC** in `apb_sdram`; the APB register file stays at 20 MHz
+- **SDRAM #2:** Sipeed Tang PMOD **64 MB** dual-particle (2× 256 Mbit ×16, 143 MHz), J4/CONN A — CPU main memory at `0x0200_0000` (through `apb_sdram`'s memory port) and an APB register window via `apb_sdram` at **slot 6**. The **TANG SDRAM V1.1** module uses a **single CS0** and **no CKE** (tied on-module), addressed as dual 256 Mbit ×16 dies (13 row / 9 col / 2 bank + a die-select bit = 64 MB), 143 MHz. Driven by `apb_sdram` → **`sdram_512m16_controller`** (COL=10, A9 = die-select; ported from [LicheeTang25k_SDRAM](https://github.com/ZiyangYE/LicheeTang25k_SDRAM)), which addresses the **full 64 MB**. The controller runs at **50 MHz** (sys_pll c1) via a toggle-handshake **CDC** in `apb_sdram`; the APB register file and the CPU memory port stay at 20 MHz
 - **SPI-NOR (firmware):** Digilent **Pmod SF3** (32 MB QSPI NOR) on **J5/CONN B** — holds the
   stage-1 loader + Linux kernel/DTB; read by stage-0 via **`apb_spi_nor`** (`apb_spi` master,
   **slot 3**; single-lane SPI out of reset, 1-1-4 / 1-4-4 quad reads and held-CS bursts
@@ -507,7 +516,7 @@ make stage0_boot_check_cpu    # boot the cores from the stage-0 image (fails unt
 
 [`hvl/stage0_boot_tb.sv`](hvl/stage0_boot_tb.sv) builds `fpga_top` under Verilator from the
 QSF's source list, with [`hvl/sys_pll_model.sv`](hvl/sys_pll_model.sv) in place of the
-ALTPLL and `hvl/sdram_model.sv` on SDRAM #1, and loads the stage-0 image into both boot ROM
+ALTPLL and `hvl/sdram_model.sv` on SDRAM #1 and SDRAM #2, and loads the stage-0 image into both boot ROM
 copies. `stage0_boot_check` holds the cores off the buses and drives the CPU-side
 instruction and data nets with bus-functional models of `instruction_memory` and
 `data_memory`: ROM line refills and SDRAM fetches on the instruction port, and ROM reads of
@@ -516,6 +525,15 @@ port. Every ROM read must return the image word and every other read the SDRAM s
 read register. On 2026-10-31 (Verilator 5.052): 243 line refills, 57 SDRAM fetches, 228
 data-port ROM reads, 192 SDRAM writes and 180 SDRAM reads, PASS; six mutants of the new
 decode are all caught.
+
+The same run then checks SDRAM #2 as main memory (`FEAT-012`): data-port writes and reads
+of every size and instruction fetches at the edges of each region (`0x01FF_FFFC`,
+`0x0200_0000`, `0x03FF_FFFC`, `0x0400_0000`, `0x05FF_FFFC`, `0x0600_0000`, ...) and at random,
+against the two models' memories (a write must change exactly its bytes, in the model its
+address selects; a read must return the model's bytes), and that traffic to one SDRAM leaves
+the other's memory alone. Transfers are spaced so the sequencer is idle before each (`BUG-029`).
+On 2026-11-01: 31 data-port writes/reads and 10 fetches in SDRAM #2, PASS; 19 mutants of the
+decode, command steering, response mux and `apb_sdram` arbiter/payload mux are all caught.
 
 `stage0_boot_check_cpu` boots the cores instead (core 0 alone, core 1 alone, and
 `sw/src/bootrom_dport_test.c` on core 0), checking every fetched word against the image,
@@ -585,8 +603,9 @@ Resolve board power, `nCONFIG`/`nSTATUS`/`CONF_DONE`, `nCE`, and MSEL state befo
   the repeat, so a read can return the previous read's word. Tracked as `BUG-029`.
 - The microSD controller is implemented but has not been validated with a
   physical card.
-- The 64 MB expansion SDRAM is currently accessed through APB slot 6; mapping
-  it into the contiguous CPU main-memory range remains future work.
+- SDRAM #2 (`0x0200_0000`) is reached with two halfword commands over the 20/50 MHz
+  CDC per word, so it is slower than SDRAM #1; it has not been run on hardware, and
+  `BUG-026` and `BUG-029` apply to it as to SDRAM #1.
 - Header VIN capacity, J4/J5 mechanical spacing and the fitted EPCS density
   require physical verification before carrier fabrication or Active Serial
   deployment.
@@ -604,7 +623,8 @@ Resolved and benign-by-design items, with rationale, remain in the
      `RESERVE_ALL_UNUSED_PINS`)
 
 2. **Memory:**
-   - Optional: also map SDRAM #2 into the CPU memory arbiter as contiguous main RAM
+   - SDRAM #2 speed: one 2-beat burst command per CPU word instead of two halfword
+     commands, and burst line fills once the caches exist
    - Validate `apb_sdcard` against a physical microSD (CRC/timing, R2/R3 cases, multi-block)
    - Optional: SDRAM streaming / DMA engine — Gate 5 in the **SDRAM Burst Support** section above
    - Per-core instruction caches in M9K (`icache_4kb` is a passthrough today; `FEAT-015`)
@@ -746,7 +766,7 @@ Local regulators from **VIN** (raw); treat the header's 3V3 as reference/pull-up
 #### 7. Downstream RTL / QSF implications
 
 New / changed vs the rzrd bring-up SoC:
-- `sdram_512m16_controller` (ported from [LicheeTang25k_SDRAM](https://github.com/ZiyangYE/LicheeTang25k_SDRAM)) drives the full 64 MB. Memory-map decode `0x0200_0000–0x05FF_FFFF` when promoted to contiguous main RAM (currently an APB register window).
+- `sdram_512m16_controller` (ported from [LicheeTang25k_SDRAM](https://github.com/ZiyangYE/LicheeTang25k_SDRAM)) drives the full 64 MB. Memory-map decode `0x0200_0000–0x05FF_FFFF` makes it contiguous main RAM (also still an APB register window).
 - 12-bit VGA peripheral (widen from 3-bit).
 - `apb_uart` served by a CP2102 USB-TTL module (slot 2) — CONN B pins 17–25, data on AC19/AE18.
 - `apb_sdram` (SDRAM #2, slot 6) + `apb_sdcard` (disk, slot 7) + `apb_spi_nor` (BIOS, slot 3

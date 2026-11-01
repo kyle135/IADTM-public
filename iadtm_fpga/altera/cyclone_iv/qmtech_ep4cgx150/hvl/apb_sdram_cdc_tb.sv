@@ -17,6 +17,14 @@
 //      written, RDATA repeats, no LEN_LOG2 or burst STATUS bits).
 //    Random commands of every length (aligned, and some starting mid-block, which wrap
 //      within the BURST_LEN block) with random byte strobes, against a shadow memory.
+//  MEM_PORT = 1 adds the halfword memory port (the CPU main-memory path of FEAT-012), on the
+//  same engine, in the same clock mode:
+//    A write and a read through the port, byte strobes (01, 10, 11), and random commands with
+//      random strobes against the shadow memory.
+//    The register file does not see a memory command: RDATA words still pending from an APB
+//      read burst, and STATUS (cmd_pending, rsp_valid), are as they were.
+//    Memory commands and APB commands issued at random relative times from two threads, in
+//      separate address ranges: both complete, with the right data, and neither is lost.
 //  sdram_model checks every SDRAM command's protocol and timing throughout.
 //
 //  Checker-module form: own clocks/reset/stimulus, sets o_done/o_fail, no $finish.
@@ -27,6 +35,7 @@ module apb_sdram_cdc_tb
 #(  parameter bit  SD_ASYNC  = 1'b1,        // 1 = controller on its own 50 MHz clock
     parameter int  BURST_LEN = 8,           // apb_sdram BURST_LEN
     parameter bit  SD_256M16 = 1'b0,        // 1 = 256m16 engine, 0 = 512m16 engine
+    parameter bit  MEM_PORT  = 1'b0,        // 1 = apb_sdram's halfword memory port, and its checks
     parameter real PCLK_NS   = 50.0,        // APB clock period
     parameter real SDCLK_NS  = 20.0,        // controller clock period (SD_ASYNC = 1)
     parameter int  N_OPS     = 120,         // random commands
@@ -51,13 +60,24 @@ module apb_sdram_cdc_tb
 
     assign io_sd_dq = m_oe ? m_dq : 16'bz;
 
+    // Memory port (idle unless MEM_PORT)
+    logic        mem_valid = 1'b0, mem_write = 1'b0;
+    logic [24:0] mem_addr  = 25'd0;
+    logic [15:0] mem_wdata = 16'd0;
+    logic [1:0]  mem_wstrb = 2'b00;
+    wire         mem_ready, mem_done;
+    wire  [15:0] mem_rdata;
+
     apb_sdram #(.CLK_HZ(CLK_HZ), .D(32), .A(8), .O(8), .I(7),
                 .SD_512M16(!SD_256M16), .SD_256M16(SD_256M16), .SD_ASYNC(SD_ASYNC),
-                .BURST_LEN(BURST_LEN)) dut (
+                .BURST_LEN(BURST_LEN), .MEM_PORT(MEM_PORT)) dut (
         .i_pclk(pclk), .i_presetn(presetn), .i_sdclk(SD_ASYNC ? sdclk : pclk),
         .i_paddr(paddr), .i_pprot(pprot), .i_pselx(pselx), .i_penable(penable),
         .i_pwrite(pwrite), .i_pwdata(pwdata), .i_pstrb(pstrb),
         .o_pready(pready), .o_prdata(prdata), .o_pslverr(pslverr),
+        .i_mem_valid(mem_valid), .o_mem_ready(mem_ready), .i_mem_write(mem_write),
+        .i_mem_addr(mem_addr), .i_mem_wdata(mem_wdata), .i_mem_wstrb(mem_wstrb),
+        .o_mem_done(mem_done), .o_mem_rdata(mem_rdata),
         .o_sd_clk(o_sd_clk),.o_sd_cke(o_sd_cke),.o_sd_cs_n(o_sd_cs_n),.o_sd_ras_n(o_sd_ras_n),
         .o_sd_cas_n(o_sd_cas_n),.o_sd_we_n(o_sd_we_n),.o_sd_ldqm(o_sd_ldqm),.o_sd_udqm(o_sd_udqm),
         .o_sd_bs(o_sd_bs),.o_sd_a(o_sd_a),.io_sd_dq(io_sd_dq));
@@ -150,13 +170,46 @@ module apb_sdram_cdc_tb
         end
     endtask
 
+    // One memory-port command: strobe it once the port is idle, then wait for the done pulse.
+    // A write also updates the shadow memory.
+    task automatic mem_cmd(input bit wr, input longint unsigned a, input logic [15:0] d,
+                           input logic [1:0] s, output logic [15:0] rd, output bit done_ok);
+        int t;
+        @(posedge pclk);
+        while (!mem_ready) @(posedge pclk);
+        mem_valid <= 1'b1; mem_write <= wr; mem_addr <= 25'(a); mem_wdata <= d; mem_wstrb <= s;
+        @(posedge pclk);
+        mem_valid <= 1'b0;
+        t = 0;
+        do begin @(posedge pclk); t++; end while (!mem_done && t < 5000);
+        done_ok = mem_done;
+        rd      = mem_rdata;
+        if (wr) begin
+            logic [15:0] e;
+            e = exp_word(a);
+            if (s[0]) e[7:0]  = d[7:0];
+            if (s[1]) e[15:8] = d[15:8];
+            shadow[a] = e;
+        end
+    endtask
+
+    // Read one halfword through the memory port; 1 if it completed and matches the shadow
+    task automatic mem_read_ok(input longint unsigned a, output bit ok);
+        logic [15:0] r;
+        bit          dn;
+        mem_cmd(1'b0, a, 16'h0, 2'b00, r, dn);
+        ok = dn && (r === exp_word(a));
+        if (!ok) $display("[INFO] %s: memory read %h: %h (done %b), expected %h", tag, a, r, dn, exp_word(a));
+    endtask
+
     logic [31:0] v, st; int t;
     logic [15:0] w [8];
     bit ok, all_ok;
     initial begin
         longint unsigned a;
         int bad;
-        tag = $sformatf("apb_sdram %s %0dm16 BL%0d", SD_ASYNC ? "async 20/50 MHz" : "sync", SD_256M16 ? 256 : 512, BURST_LEN);
+        tag = $sformatf("apb_sdram %s %0dm16 BL%0d%s", SD_ASYNC ? "async 20/50 MHz" : "sync", SD_256M16 ? 256 : 512, BURST_LEN,
+                        MEM_PORT ? " +mem" : "");
         void'($urandom(SEED));
         paddr=0; pselx=0; penable=0; pwrite=0; pwdata=0;
         repeat(4) @(posedge pclk); presetn <= 1'b1;
@@ -255,6 +308,117 @@ module apb_sdram_cdc_tb
             end
         end
         chk($sformatf("%0d random commands of every length: read data", N_OPS), bad == 0);
+
+        if (MEM_PORT) begin : mem_tests
+            logic [15:0] mr, mw [8];
+            bit          md, mok;
+            int          bad_m, bad_a;
+
+            // One halfword write and read back through the port
+            mem_cmd(1'b1, 64'h0000_2468, 16'h1234, 2'b11, mr, md);
+            chk("memory write completes (done pulse)", md);
+            mem_read_ok(64'h0000_2468, mok);
+            chk("memory read returns the word written", mok);
+            // The same word through the registers
+            apb_wr(ADDR, 32'h0000_2468);
+            run(1'b0, 0, st);
+            apb_rd(RDATA, v);
+            chk("the register file reads the word the port wrote", v[15:0] == 16'h1234);
+            // Byte strobes
+            mem_cmd(1'b1, 64'h0000_2468, 16'hABCD, 2'b01, mr, md);
+            mem_read_ok(64'h0000_2468, mok);
+            chk("strobe 01 writes the low byte only (0x12CD)", mok && exp_word(64'h2468) == 16'h12CD);
+            mem_cmd(1'b1, 64'h0000_2468, 16'h5600, 2'b10, mr, md);
+            mem_read_ok(64'h0000_2468, mok);
+            chk("strobe 10 writes the high byte only (0x56CD)", mok && exp_word(64'h2468) == 16'h56CD);
+            // A memory write leaves its neighbours alone
+            mem_read_ok(64'h0000_2467, mok);
+            chk("the halfword below is untouched", mok);
+            mem_read_ok(64'h0000_2469, mok);
+            chk("the halfword above is untouched", mok);
+
+            // The register file does not see a memory command: RDATA words still pending and
+            // STATUS are as they were
+            a = 64'h0001_0000;
+            for (int k = 0; k < 8; k++) mw[k] = 16'hC000 + 16'(k * 16'h0101);
+            for (int k = 0; k < 8; k++) w[k] = mw[k];
+            burst_write(a, LMAX, 2'b11, w, st);
+            apb_wr(ADDR, 32'(a));
+            run(1'b0, LMAX, st);
+            apb_rd(STATUS, v);                               // clears rsp_valid
+            for (int k = 0; k < 6; k++) mem_cmd(1'b1, 64'h0002_0000 + 64'(k), 16'(16'hD000 + k), 2'b11, mr, md);
+            for (int k = 0; k < 6; k++) begin
+                mem_read_ok(64'h0002_0000 + 64'(k), mok);
+                if (!mok) bad_m++;
+            end
+            apb_rd(STATUS, v);
+            chk("STATUS after memory commands: cmd_pending and rsp_valid clear", !v[3] && !v[2]);
+            if (BURST_LEN > 1)
+                chk("STATUS after memory commands: RLEFT unchanged", v[15:12] == 4'(BURST_LEN));
+            mok = 1'b1;
+            for (int k = 0; k < BURST_LEN; k++) begin
+                apb_rd(RDATA, v);
+                if (v[15:0] !== mw[k]) mok = 1'b0;
+            end
+            chk("RDATA words pending from the APB read are intact", mok);
+            chk("the memory reads in between returned the words written", bad_m == 0);
+
+            // Random memory commands, random strobes
+            bad_m = 0;
+            for (int i = 0; i < N_OPS; i++) begin
+                a = longint'({$urandom, $urandom}) & ((longint'(1) << ADDR_W) - 1);
+                if ($urandom_range(0, 1) == 1) a = a & 64'hFFF;
+                if ($urandom_range(0, 1) == 1) mem_cmd(1'b1, a, 16'($urandom), 2'($urandom_range(1, 3)), mr, md);
+                else begin
+                    mem_read_ok(a, mok);
+                    if (!mok) bad_m++;
+                end
+            end
+            chk($sformatf("%0d random memory commands: read data", N_OPS), bad_m == 0);
+
+            // Memory commands (range 0x800-0xFFF) and APB commands (range 0x000-0x7FF) from two
+            // threads at random relative times: neither is lost and both read back correctly
+            bad_m = 0; bad_a = 0;
+            fork
+                begin : mem_thread
+                    for (int i = 0; i < N_OPS; i++) begin
+                        longint unsigned ba;
+                        logic [15:0]     r;
+                        bit              d1, k1;
+                        ba = 64'h0800 | longint'($urandom_range(0, 'h7FF));
+                        repeat ($urandom_range(0, 3)) @(posedge pclk);
+                        if ($urandom_range(0, 1) == 1) begin
+                            mem_cmd(1'b1, ba, 16'($urandom), 2'($urandom_range(1, 3)), r, d1);
+                            if (!d1) bad_m++;
+                        end
+                        else begin
+                            mem_read_ok(ba, k1);
+                            if (!k1) bad_m++;
+                        end
+                    end
+                end
+                begin : apb_thread
+                    for (int i = 0; i < N_OPS / 3; i++) begin
+                        int              g;
+                        longint unsigned aa;
+                        bit              k2;
+                        logic [15:0]     ww [8];
+                        g  = $urandom_range(0, LMAX);
+                        aa = longint'($urandom_range(0, 'h7FF)) & ~longint'((1 << g) - 1);
+                        if ($urandom_range(0, 1) == 1) begin
+                            for (int k = 0; k < 8; k++) ww[k] = 16'($urandom);
+                            burst_write(aa, g, 2'($urandom_range(1, 3)), ww, st);
+                        end
+                        else begin
+                            burst_read(aa, g, k2);
+                            if (!k2) bad_a++;
+                        end
+                    end
+                end
+            join
+            chk($sformatf("%0d memory commands beside %0d APB commands: memory data", N_OPS, N_OPS / 3), bad_m == 0);
+            chk($sformatf("%0d memory commands beside %0d APB commands: APB data", N_OPS, N_OPS / 3), bad_a == 0);
+        end
         chk($sformatf("sdram_model: no protocol or timing violations (%0d ACT, %0d RD, %0d WR, %0d REF)",
                       n_act, n_read, n_write, n_ref), n_viol == 0);
         $display("[INFO] %s: %0d checks, %0d failed", tag, n_pass + n_fail, n_fail);

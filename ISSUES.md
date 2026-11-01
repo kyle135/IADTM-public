@@ -72,7 +72,6 @@ resolution in the affected README revision history or the repository changelog.
 | ID | Category | Area | Open work | Source |
 |----|----------|------|-----------|--------|
 | `FEAT-035` | Feature | Ricoh 5A22 | Implement Gates 7B-12 of the 65C816-based 5A22 core (cycle-exact bus timing against the WDC cycle tables, 65816 functional-ROM verification, synthesis closure, and SNES integration including DMA/HDMA); Gates 0-7A (interface, register file, fetch/decode, emulation-mode execution, native mode and 8/16-bit widths, 65816 addressing modes, the full 65816 instruction set, and interrupts with both frame formats) are complete. | [Unit README](iadtm_ip/units/cpu/ricoh_5a22/README.md) |
-| `FEAT-012` | Feature | Cyclone IV GX150 | Map expansion SDRAM into the contiguous CPU main-memory range. | [GX150 README](iadtm_fpga/altera/cyclone_iv/qmtech_ep4cgx150/README.md) |
 | `FEAT-015` | Feature | Four-core MIPS32 | Add per-core L1 instruction caches in block RAM (`icache_4kb` is a passthrough: its logic-built predecessor overflowed the EP4CGX150 and was removed in `892b1355`), L1 data caches, a shared L2, and hardware coherency. | [Unit README](iadtm_ip/units/cpu/mips32_1x4/README.md) |
 | `HW-012` | Hardware | DisplayPort | Replace pseudo-serial lane outputs with a physical transceiver interface. | [Unit README](iadtm_ip/units/display/display_port/README.md) |
 | `HW-013` | Hardware | HDMI | Replace pseudo-serial output with a vendor/technology-specific 10:1 serializer. | [Unit README](iadtm_ip/units/display/hdmi/README.md) |

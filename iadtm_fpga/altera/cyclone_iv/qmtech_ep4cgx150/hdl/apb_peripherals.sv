@@ -13,6 +13,9 @@
 //      PSLVERR (terminated below so a stray access can never hang the bus).
 //      SDRAM #1 (core-board bank 6, main memory) is NOT APB-mapped -- the dedicated
 //      sdram_256m16_controller in fpga_top drives it on the CPU instruction/data path.
+//      SDRAM #2 is also CPU main memory (0x0200_0000-0x05FF_FFFF): apb_sdram's memory port
+//      (o_sd2_mem_*) carries fpga_top's halfword commands to the same controller as the
+//      slot-6 register window.
 //
 //  Date:        2026-06-03
 //---------------------------------------------------------------------------------------
@@ -80,6 +83,17 @@ module apb_peripherals
     output wire [1:0]      o_sd2_bs,            // SDRAM #2 BA[1:0]
     output wire [12:0]     o_sd2_a,             // SDRAM #2 A[12:0]
     inout  wire [15:0]     io_sd2_dq,           // SDRAM #2 DQ[15:0]
+    //------------------------------------------//---------------------------------------
+    // SDRAM #2 memory port (CPU main memory)   // Descriptions
+    //------------------------------------------//---------------------------------------
+    input  wire            i_sd2_mem_valid,     // Halfword command strobe (taken while o_sd2_mem_ready)
+    output wire            o_sd2_mem_ready,     // Memory port idle
+    input  wire            i_sd2_mem_write,     // 1 = write, 0 = read
+    input  wire [24:0]     i_sd2_mem_addr,      // SDRAM #2 halfword address
+    input  wire [15:0]     i_sd2_mem_wdata,     // Write data
+    input  wire [1:0]      i_sd2_mem_wstrb,     // Byte enables for a write
+    output wire            o_sd2_mem_done,      // 1-cycle pulse: command complete
+    output wire [15:0]     o_sd2_mem_rdata,     // Read data, valid at o_sd2_mem_done
     //------------------------------------------//---------------------------------------
     // Interrupts                               // Descriptions
     //------------------------------------------//---------------------------------------
@@ -273,7 +287,8 @@ module apb_peripherals
         .I              ( 6                 ), // Slave index (slot 6)
         .SD_512M16      ( 1'b1              ), // 512 Mbit dual-die engine (TANG SDRAM V1.1, 64 MB)
         .SD_ASYNC       ( 1'b1              ), // run the controller on i_sdclk (50 MHz) with a CDC
-        .BURST_LEN      ( 8                 )) // SDRAM bursts of up to 8 words (CTRL.LEN_LOG2)
+        .BURST_LEN      ( 8                 ), // SDRAM bursts of up to 8 words (CTRL.LEN_LOG2)
+        .MEM_PORT       ( 1'b1              )) // halfword memory port: SDRAM #2 as CPU main memory (FEAT-012)
     u_apb_sdram                                //----------------------------------------
     (   //-------------------------------------//----------------------------------------
         // Global signals                      // Size & Descriptions
@@ -294,6 +309,17 @@ module apb_peripherals
         .o_pready       ( w_s_pready[6]     ), // [ 1] APB ready
         .o_prdata       ( w_s_prdata[6]     ), // [ D] APB read data
         .o_pslverr      ( w_s_pslverr[6]    ), // [ 1] APB slave error
+        //-------------------------------------//----------------------------------------
+        // Memory port (CPU main memory)       // Size & Descriptions
+        //-------------------------------------//----------------------------------------
+        .i_mem_valid    ( i_sd2_mem_valid   ), // [ 1] Halfword command strobe
+        .o_mem_ready    ( o_sd2_mem_ready   ), // [ 1] Port idle
+        .i_mem_write    ( i_sd2_mem_write   ), // [ 1] Write (1) / read (0)
+        .i_mem_addr     ( i_sd2_mem_addr    ), // [25] Halfword address
+        .i_mem_wdata    ( i_sd2_mem_wdata   ), // [16] Write data
+        .i_mem_wstrb    ( i_sd2_mem_wstrb   ), // [ 2] Byte enables
+        .o_mem_done     ( o_sd2_mem_done    ), // [ 1] Command complete (pulse)
+        .o_mem_rdata    ( o_sd2_mem_rdata   ), // [16] Read data
         //-------------------------------------//----------------------------------------
         // SDRAM #2 pins (J4 Tang PMOD)        // Size & Descriptions
         //-------------------------------------//----------------------------------------

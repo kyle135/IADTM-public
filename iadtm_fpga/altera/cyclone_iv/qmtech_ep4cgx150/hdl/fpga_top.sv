@@ -17,6 +17,9 @@
 //
 //      Physical memory map (MIPS: kseg0 cached @ 0x8000_0000, kseg1 uncached @ 0xA000_0000):
 //          0x0000_0000 .. 0x01FF_FFFF   SDRAM #1  (32 MB, core board bank 6)  main memory
+//          0x0200_0000 .. 0x05FF_FFFF   SDRAM #2  (64 MB, J4 Tang PMOD)       main memory, contiguous with #1
+//        (any other address that is not the boot ROM or the APB window reaches SDRAM #1 and
+//         wraps at its 32 MB, as before)
 //          0x1000_0000 .. 0x1000_01FF   APB peripheral window (8 x 64 B slots; see below)
 //          0x1FC0_0000 .. 0x1FC0_3FFF   boot ROM  (16 KB, M9K)  reset vector; stage-0 loader
 //
@@ -26,7 +29,9 @@
 //                          .rodata and .data image (32 M9K blocks in all).
 //        SDR SDRAM #1    - 256 Mbit (16M x 16), core board bank 6; CPU main memory (arbiter).
 //        SDR SDRAM #2    - Sipeed Tang PMOD 64 MB dual-particle (2x 256Mbit x16, 143 MHz),
-//                          J4; APB register window at slot 6. TANG SDRAM V1.1 = dual 256Mbit x16 dies,
+//                          J4; CPU main memory at 0x0200_0000 (apb_sdram's halfword memory
+//                          port, driven by the same sequencer as SDRAM #1) and an APB register
+//                          window at slot 6. TANG SDRAM V1.1 = dual 256Mbit x16 dies,
 //                          single CS0, no CKE (tied on-module); 13 row/9 col/2 bank + a
 //                          die-select bit = 64 MB. sdram_512m16_controller (COL=10, A9=die-select)
 //                          drives the full 64 MB (ported from LicheeTang25k_SDRAM). The
@@ -246,14 +251,21 @@ module fpga_top
     wire [31:0] w_d_HRDATA;                         // CPU Data HRDATA
     wire        w_d_HREADY;                         // CPU Data HREADY
     // SDRAM controller interface signals           //-----------------------------------
-    wire        w_sdram_cmd_ready;                  // SDRAM command ready
-    wire        w_sdram_rsp_valid;                  // SDRAM response valid
-    wire [15:0] w_sdram_rsp_rdata;                  // SDRAM response read data
+    wire        w_sdram_cmd_ready;                  // Command ready, from the target of the current transaction
+    wire        w_sdram_rsp_valid;                  // Response valid, from that target
+    wire [15:0] w_sdram_rsp_rdata;                  // Response read data, from that target
+    wire        w_sdram1_cmd_ready;                 // SDRAM #1 controller: command ready
+    wire        w_sdram1_rsp_valid;                 // SDRAM #1 controller: response valid
+    wire [15:0] w_sdram1_rsp_rdata;                 // SDRAM #1 controller: response read data
+    wire        w_sdram2_cmd_ready;                 // SDRAM #2 memory port: command ready
+    wire        w_sdram2_rsp_valid;                 // SDRAM #2 memory port: command done
+    wire [15:0] w_sdram2_rsp_rdata;                 // SDRAM #2 memory port: read data
     wire        w_sdram_init_done;                  // SDRAM initialization done
     wire        w_sdram_busy;                       // SDRAM busy with a command (can't accept new commands)
     reg         r_sdram_cmd_valid = 1'b0;           // SDRAM command valid
     reg         r_sdram_cmd_write = 1'b0;           // SDRAM command write (vs. read)
-    reg  [23:0] r_sdram_cmd_addr  = 24'd0;          // SDRAM command address (halfword indexed for 16-bit data bus)
+    reg  [24:0] r_sdram_cmd_addr  = 25'd0;          // SDRAM command address (halfword indexed for 16-bit data bus; SDRAM #1 uses [23:0])
+    reg         r_sdram_sel2       = 1'b0;          // Target of the current transaction: SDRAM #2 (vs. SDRAM #1)
     reg  [15:0] r_sdram_cmd_wdata = 16'd0;          // SDRAM command write data (halfword)
     reg  [1:0]  r_sdram_cmd_wstrb = 2'b11;          // SDRAM command write strobe (which byte lanes are valid in r_sdram_cmd_wdata; for writes only)
     reg         r_sdram_owner_is_i = 1'b0;          // Flag to track whether the current SDRAM transaction is from the i_ port (vs. d_ port)
@@ -261,8 +273,8 @@ module fpga_top
     reg  [ 2:0] r_sdram_xact_hsize = 3'b010;        // Word Size Access
     reg  [31:0] r_sdram_xact_addr  = 32'd0;         // Full 32-bit address
     reg  [31:0] r_sdram_xact_wdata = 32'd0;         // Full 32-bit write data 
-    reg  [23:0] r_sdram_cmd0_addr  = 24'd0;         // Halfword address for the 1st SDRAM command
-    reg  [23:0] r_sdram_cmd1_addr  = 24'd0;         // Halfword address for the 2nd SDRAM command
+    reg  [24:0] r_sdram_cmd0_addr  = 25'd0;         // Halfword address for the 1st SDRAM command
+    reg  [24:0] r_sdram_cmd1_addr  = 25'd0;         // Halfword address for the 2nd SDRAM command
     reg  [15:0] r_sdram_cmd0_wdata = 16'd0;         // Write data for the 1st SDRAM command
     reg  [15:0] r_sdram_cmd1_wdata = 16'd0;         // Write data for the 2nd SDRAM command
     reg  [ 1:0] r_sdram_cmd0_wstrb = 2'b11;         // Write strobe for the 1st SDRAM command
@@ -297,6 +309,14 @@ module fpga_top
     assign w_d_bootrom_sel = w_cpu_d_HSEL & (w_cpu_d_HADDR[31:14] == 18'h07F00); // same window on the d_ port
     assign w_i_sdram_req   = w_cpu_i_HSEL & w_cpu_i_HTRANS[1] & ~w_i_bootrom_sel;
     assign w_d_sdram_req   = w_cpu_d_HSEL & w_cpu_d_HTRANS[1] & ~w_periph_hsel & ~w_d_bootrom_sel;
+    // Which SDRAM serves a non-ROM, non-peripheral access is decided at the start of a
+    // transaction (SDRAM_ARB): SDRAM #2 owns 0x0200_0000-0x05FF_FFFF (the 64 MB just above
+    // SDRAM #1; A[31:27] = 0 and A[26:25] = 01 or 10); every other address goes to SDRAM #1
+    // as before, wrapping at its 32 MB.
+    // The sequencer's command interface to its target (SDRAM #1 controller or SDRAM #2 memory port)
+    assign w_sdram_cmd_ready = r_sdram_sel2 ? w_sdram2_cmd_ready : w_sdram1_cmd_ready;
+    assign w_sdram_rsp_valid = r_sdram_sel2 ? w_sdram2_rsp_valid : w_sdram1_rsp_valid;
+    assign w_sdram_rsp_rdata = r_sdram_sel2 ? w_sdram2_rsp_rdata : w_sdram1_rsp_rdata;
     // HRDATA muxes: instruction port can see either boot ROM or SDRAM data; data port 
     // can see either peripheral bridge or SDRAM data. The winning port(s) for the SDRAM
     // access windows will see the SDRAM data and have their HREADY delayed until the 
@@ -394,7 +414,8 @@ module fpga_top
             r_sdram_state      <= ST_SDRAM_IDLE;    // Reset to the idle state, where we wait for a request from either port.
             r_sdram_cmd_valid  <= 1'b0;             // Default to no command being valid.
             r_sdram_cmd_write  <= 1'b0;             // Default to read (vs. write) commands.
-            r_sdram_cmd_addr   <= 24'd0;            // Command address defaults to 0 (halfword indexed for 16-bit data bus).
+            r_sdram_cmd_addr   <= 25'd0;            // Command address defaults to 0 (halfword indexed for 16-bit data bus).
+            r_sdram_sel2       <= 1'b0;             // Default to SDRAM #1 as the target.
             r_sdram_cmd_wdata  <= 16'd0;            // Command write data defaults to 0.
             r_sdram_cmd_wstrb  <= 2'b11;            // Default to all byte lanes valid for writes (ignored for reads).
             r_sdram_owner_is_i <= 1'b0;             // Default to the i_ port as the owner (arbitrary, since there's no transaction yet).
@@ -402,8 +423,8 @@ module fpga_top
             r_sdram_xact_hsize <= 3'b010;           // Default to word (4-byte) accesses
             r_sdram_xact_addr  <= 32'd0;            // Address defaults to 0.
             r_sdram_xact_wdata <= 32'd0;            // Write data defaults to 0.
-            r_sdram_cmd0_addr  <= 24'd0;            // Default the 1st command address to 0.
-            r_sdram_cmd1_addr  <= 24'd0;            // Default the 2nd command address to 0.
+            r_sdram_cmd0_addr  <= 25'd0;            // Default the 1st command address to 0.
+            r_sdram_cmd1_addr  <= 25'd0;            // Default the 2nd command address to 0.
             r_sdram_cmd0_wdata <= 16'd0;            // Default the 1st command write data to 0.
             r_sdram_cmd1_wdata <= 16'd0;            // Default the 2nd command write data to 0.
             r_sdram_cmd0_wstrb <= 2'b11;            // Default the 1st command write strobe to all byte lanes valid.
@@ -428,7 +449,9 @@ module fpga_top
                         logic [31:0] v_addr;
                         logic [31:0] v_wdata;
                         logic [2:0]  v_hsize;
-                        logic [23:0] v_word_base_half;
+                        logic        v_sel2;
+                        logic [24:0] v_half;
+                        logic [24:0] v_word_base_half;
                         logic [1:0]  v_byte_lane;
                         logic [7:0]  v_byte_data;
 
@@ -444,16 +467,21 @@ module fpga_top
                         v_addr           = w_i_win ? w_cpu_i_HADDR  : w_cpu_d_HADDR;
                         v_wdata          = w_i_win ? w_cpu_i_HWDATA : w_cpu_d_HWDATA;
                         v_hsize          = w_i_win ? w_cpu_i_HSIZE  : w_cpu_d_HSIZE;
-                        v_word_base_half = {v_addr[24:2], 1'b0};
+                        // SDRAM #2 (0x0200_0000-0x05FF_FFFF): byte offset {A[26], A[24:0]}, 64 MB.
+                        // SDRAM #1: A[24:0], 32 MB (the halfword address's top bit stays 0).
+                        v_sel2           = (v_addr[31:27] == 5'd0) & (v_addr[26] ^ v_addr[25]);
+                        v_half           = {v_sel2 & v_addr[26], v_addr[24:1]};
+                        v_word_base_half = {v_sel2 & v_addr[26], v_addr[24:2], 1'b0};
                         v_byte_lane      = v_addr[1:0];
                         v_byte_data      = v_wdata[(8*v_byte_lane) +: 8];
+                        r_sdram_sel2     <= v_sel2;
 
                         // Defaults for 32-bit word transfer (2x16-bit SDRAM commands).
                         r_sdram_cmd0_addr  <= v_word_base_half;
                         r_sdram_cmd0_wdata <= v_wdata[15:0];
                         r_sdram_cmd0_wstrb <= 2'b11;
                         r_sdram_cmd0_upper <= 1'b0;
-                        r_sdram_cmd1_addr  <= v_word_base_half + 24'd1;
+                        r_sdram_cmd1_addr  <= v_word_base_half + 25'd1;
                         r_sdram_cmd1_wdata <= v_wdata[31:16];
                         r_sdram_cmd1_wstrb <= 2'b11;
                         r_sdram_cmd1_upper <= 1'b1;
@@ -462,7 +490,7 @@ module fpga_top
                         unique case (v_hsize)
                             3'b000: begin
                                 // Byte access -> one SDRAM halfword command w/ lane strobes.
-                                r_sdram_cmd0_addr  <= v_addr[24:1];
+                                r_sdram_cmd0_addr  <= v_half;
                                 r_sdram_cmd0_wstrb <= v_addr[0] ? 2'b10 : 2'b01;
                                 r_sdram_cmd0_wdata <= v_addr[0] ? {v_byte_data, 8'h00}
                                                                : {8'h00, v_byte_data};
@@ -472,7 +500,7 @@ module fpga_top
                             end
                             3'b001: begin
                                 // Halfword access -> one SDRAM halfword command.
-                                r_sdram_cmd0_addr  <= v_addr[24:1];
+                                r_sdram_cmd0_addr  <= v_half;
                                 r_sdram_cmd0_wdata <= v_addr[1] ? v_wdata[31:16] : v_wdata[15:0];
                                 r_sdram_cmd0_wstrb <= 2'b11;
                                 r_sdram_cmd0_upper <= v_addr[1];
@@ -758,6 +786,17 @@ module fpga_top
         .o_sd2_a         ( O_SD2_A          ), // [13] A[12:0]
         .io_sd2_dq       ( T_SD2_DQ         ), // [16] DQ[15:0]
         //-------------------------------------//---------------------------------------
+        // SDRAM #2 memory port (CPU main mem) // Size & Descriptions
+        //-------------------------------------//---------------------------------------
+        .i_sd2_mem_valid ( r_sdram_cmd_valid & r_sdram_sel2 ), // [ 1] halfword command strobe (SDRAM_ARB)
+        .o_sd2_mem_ready ( w_sdram2_cmd_ready ), // [ 1] port idle
+        .i_sd2_mem_write ( r_sdram_cmd_write ), // [ 1] write (1) / read (0)
+        .i_sd2_mem_addr  ( r_sdram_cmd_addr ), // [25] halfword address
+        .i_sd2_mem_wdata ( r_sdram_cmd_wdata), // [16] write data
+        .i_sd2_mem_wstrb ( r_sdram_cmd_wstrb), // [ 2] byte enables
+        .o_sd2_mem_done  ( w_sdram2_rsp_valid), // [ 1] command complete (pulse)
+        .o_sd2_mem_rdata ( w_sdram2_rsp_rdata), // [16] read data
+        //-------------------------------------//---------------------------------------
         // Interrupts                          // Size & Descriptions
         //-------------------------------------//---------------------------------------
         .o_irq           ( w_periph_irq     ));// [ 1] microSD (apb_sdcard) IRQ
@@ -779,15 +818,15 @@ module fpga_top
         //-------------------------------------//---------------------------------------
         // Command interface                   // Size & Descriptions
         //-------------------------------------//---------------------------------------
-        .i_cmd_valid     ( r_sdram_cmd_valid), // [ 1] Command valid strobe (1 cycle)
+        .i_cmd_valid     ( r_sdram_cmd_valid & ~r_sdram_sel2), // [ 1] Command valid strobe (1 cycle), SDRAM #1 transactions only
         .i_cmd_write     ( r_sdram_cmd_write), // [ 1] Command type: 1=write, 0=read
-        .i_cmd_addr      ( r_sdram_cmd_addr ), // [24] Halfword-aligned SDRAM address (A0=0 for word, A0=1 for upper half)
+        .i_cmd_addr      ( r_sdram_cmd_addr[23:0]), // [24] Halfword-aligned SDRAM address (A0=0 for word, A0=1 for upper half)
         .i_cmd_wdata     ( r_sdram_cmd_wdata), // [16] Write data (for write commands)
         .i_cmd_wstrb     ( r_sdram_cmd_wstrb), // [ 2] Write strobe (for write commands; bit 0 = lower half, bit 1 = upper half)
         .i_cmd_len       ( 1'b0             ), // [ 1] One word per access (BURST_LEN = 1)
-        .o_cmd_ready     ( w_sdram_cmd_ready), // [ 1] Command ready / accept (1 cycle)
-        .o_rsp_valid     ( w_sdram_rsp_valid), // [ 1] Response valid strobe (1 cycle)
-        .o_rsp_rdata     ( w_sdram_rsp_rdata), // [16] Read data (for read commands)
+        .o_cmd_ready     ( w_sdram1_cmd_ready), // [ 1] Command ready / accept (1 cycle)
+        .o_rsp_valid     ( w_sdram1_rsp_valid), // [ 1] Response valid strobe (1 cycle)
+        .o_rsp_rdata     ( w_sdram1_rsp_rdata), // [16] Read data (for read commands)
         /* verilator lint_off PINCONNECTEMPTY */
         .o_wr_beat       (                  ), // [ 1] Burst beat streams: unused at BURST_LEN = 1
         .o_rd_valid      (                  ), // [ 1]
@@ -811,9 +850,11 @@ module fpga_top
         .o_sd_a          ( O_SD_A           ), // [13] SDRAM address bus (A0-A12)
         .t_sd_dq         ( T_SD_DQ          ));// [16] SDRAM data bus (DQ0-DQ15, bidirectional)
 
-    // SDRAM #2 (Sipeed Tang PMOD on J4/CONN A) is APB-mapped: apb_peripherals slot 6
-    // (u_apb_sdram -> sdram_512m16_controller, 64 MB) drives the O_SD2_*/T_SD2_DQ pins, so no dedicated
-    // controller is instantiated here. CKE is tied high on the Pmod (no FPGA pin).
+    // SDRAM #2 (Sipeed Tang PMOD on J4/CONN A): apb_peripherals slot 6 (u_apb_sdram ->
+    // sdram_512m16_controller, 64 MB) drives the O_SD2_*/T_SD2_DQ pins, so no dedicated
+    // controller is instantiated here. It is both an APB register window and, through
+    // apb_sdram's memory port (the i_sd2_mem_* pins above), CPU main memory at 0x0200_0000.
+    // CKE is tied high on the Pmod (no FPGA pin).
 
 endmodule : fpga_top
 `default_nettype wire

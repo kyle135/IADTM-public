@@ -33,7 +33,7 @@ module fpga_top_tb;
   // ----------------------------------------------------------------------------
   // Board-level self-checking testbenches (no external sim libraries required).
   // ----------------------------------------------------------------------------
-  localparam int NC = 11;
+  localparam int NC = 14;
   wire [NC-1:0] done, fail;
 
   // SDRAM #2 engine, 50 MHz: BURST_LEN 1, 2, 4, 8 (CL2) and 8 (CL3)
@@ -51,6 +51,11 @@ module fpga_top_tb;
   apb_sdram_cdc_tb #(.SD_ASYNC(1'b1), .BURST_LEN(1), .SEED(12)) u_cdc_bl1 (.o_done(done[8]), .o_fail(fail[8]));
   apb_sdram_cdc_tb #(.SD_ASYNC(1'b0), .BURST_LEN(8), .PCLK_NS(20.0), .SEED(13)) u_sync_bl8 (.o_done(done[9]), .o_fail(fail[9]));
   apb_sdram_cdc_tb #(.SD_ASYNC(1'b0), .BURST_LEN(4), .SD_256M16(1'b1), .PCLK_NS(50.0), .SEED(14)) u_sync_256_bl4 (.o_done(done[10]), .o_fail(fail[10]));
+  // The same with the halfword memory port (the CPU main-memory path of SDRAM #2): the board
+  // configuration, BURST_LEN 1, and single-clock
+  apb_sdram_cdc_tb #(.SD_ASYNC(1'b1), .BURST_LEN(8), .MEM_PORT(1'b1), .SEED(21)) u_mem_cdc_bl8 (.o_done(done[11]), .o_fail(fail[11]));
+  apb_sdram_cdc_tb #(.SD_ASYNC(1'b1), .BURST_LEN(1), .MEM_PORT(1'b1), .SEED(22)) u_mem_cdc_bl1 (.o_done(done[12]), .o_fail(fail[12]));
+  apb_sdram_cdc_tb #(.SD_ASYNC(1'b0), .BURST_LEN(8), .MEM_PORT(1'b1), .PCLK_NS(20.0), .SEED(23)) u_mem_sync_bl8 (.o_done(done[13]), .o_fail(fail[13]));
 
   string name [NC] = '{
     "sdram_512m16_controller_tb 512m16 BL1",
@@ -63,7 +68,10 @@ module fpga_top_tb;
     "apb_sdram_cdc_tb async BL8 (SDRAM #2)",
     "apb_sdram_cdc_tb async BL1",
     "apb_sdram_cdc_tb sync BL8",
-    "apb_sdram_cdc_tb sync 256m16 BL4"
+    "apb_sdram_cdc_tb sync 256m16 BL4",
+    "apb_sdram_cdc_tb async BL8 + memory port",
+    "apb_sdram_cdc_tb async BL1 + memory port",
+    "apb_sdram_cdc_tb sync BL8 + memory port"
   };
 
   // ----------------------------------------------------------------------------

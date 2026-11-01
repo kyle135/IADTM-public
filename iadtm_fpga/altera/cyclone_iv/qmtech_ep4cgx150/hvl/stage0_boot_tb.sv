@@ -151,6 +151,22 @@ module stage0_boot_tb
         .n_write(n_write), .n_ref(n_ref), .n_wbeat(n_wbeat));
     assign T_SD_DQ = m_oe ? m_dq : 16'hzzzz;
 
+    // SDRAM #2: the Tang module, 512 Mbit x16 (13 row, 10 column with the die select, 4
+    // banks), at apb_sdram's controller pins. The module ties CKE high from power-up.
+    logic       sd2_cke = 1'b0;
+    initial #1 sd2_cke = 1'b1;
+    wire [15:0] m2_dq;
+    wire        m2_oe;
+    int         n_viol2, n_act2, n_read2, n_write2, n_ref2, n_wbeat2;
+    sdram_model #(.COL_BITS(10), .NAME("sdram2")) u_sdram2 (
+        .clk(O_SD2_CLK), .cke(sd2_cke), .cs_n(O_SD2_CS_N), .ras_n(O_SD2_RAS_N),
+        .cas_n(O_SD2_CAS_N), .we_n(O_SD2_WE_N), .ldqm(O_SD2_LDQM), .udqm(O_SD2_UDQM),
+        .ba(O_SD2_BS), .a(O_SD2_A), .dq_in(T_SD2_DQ),
+        .ctl_oe(u_dut.u_apb_peripherals.u_apb_sdram.g_ctrl.u_sdram_ctrl.r_dq_oe),
+        .dq_out(m2_dq), .dq_oe(m2_oe), .n_viol(n_viol2), .n_act(n_act2), .n_read(n_read2),
+        .n_write(n_write2), .n_ref(n_ref2), .n_wbeat(n_wbeat2));
+    assign T_SD2_DQ = m2_oe ? m2_dq : 16'hzzzz;
+
     //-----------------------------------------------------------------------------------
     // Run options and the image model
     //-----------------------------------------------------------------------------------
@@ -159,7 +175,7 @@ module stage0_boot_tb
     string       mode = "stage0";
     logic [3:0]  cores = 4'b0001;
     logic [31:0] main_addr, park_addr;
-    int          timeout_us = 2000;
+    int          timeout_us = 6000;
     logic [31:0] img [0:ROM_WORDS-1];
     logic [7:0]  sdram_shadow [logic [31:0]];  // SDRAM #1 bytes written, by physical address
 
@@ -294,7 +310,7 @@ module stage0_boot_tb
                     if (d_hrdata !== img[xa[13:2]])
                         fail($sformatf("boot ROM read %08h returned %08h, image has %08h", xa, d_hrdata, img[xa[13:2]]));
                 end
-            end else if (xa < 32'h0200_0000) begin
+            end else if (xa < 32'h0600_0000) begin     // SDRAM #1 and SDRAM #2, contiguous
                 for (int b = 0; b < 4; b++) if (ln[b]) begin
                     if (xw)
                         sdram_shadow[wa + b] = d_hwdata[8*b +: 8];
@@ -316,7 +332,7 @@ module stage0_boot_tb
                 end
                 if (!xw && xa == UART_STATUS) n_status_rd++;
             end else
-                fail($sformatf("data access to %08h, outside the boot ROM, SDRAM #1 and APB", xa));
+                fail($sformatf("data access to %08h, outside the boot ROM, SDRAM #1, SDRAM #2 and APB", xa));
         end
         if (d_htrans && d_hready) begin
             xa <= d_haddr;
@@ -468,6 +484,118 @@ module stage0_boot_tb
         join
     endtask
 
+    //-----------------------------------------------------------------------------------
+    // SDRAM #2 as main memory (FEAT-012), in bus-functional mode. Transfers are spaced so
+    // that the sequencer is idle before each one (it repeats a transfer, BUG-029), and the
+    // two SDRAM models' memories are the reference: a write must change exactly the bytes
+    // it writes, in the model its address selects, and a read must return that model's
+    // bytes. The map: 0x0000_0000-0x01FF_FFFF SDRAM #1, 0x0200_0000-0x05FF_FFFF SDRAM #2,
+    // any other address SDRAM #1 again (it wraps at 32 MB).
+    //-----------------------------------------------------------------------------------
+    localparam int SD2_IDLE_CLKS = 240;     // 12 us at 20 MHz: any repeat has finished
+    int n_sd2_wr = 0, n_sd2_rd = 0, n_sd2_i = 0, n_sd1_wr = 0;
+
+    function automatic bit is_sdram2(input logic [31:0] a);
+        return (a[31:27] == 5'd0) && (a[26] ^ a[25]);
+    endfunction
+
+    // The word holding address a, as the model of the SDRAM that address selects holds it
+    function automatic logic [31:0] model_word(input logic [31:0] a);
+        longint unsigned hw;
+        if (is_sdram2(a)) begin
+            hw = {a[26], a[24:2], 1'b0};
+            return {u_sdram2.rd_word(hw + 1), u_sdram2.rd_word(hw)};
+        end
+        hw = {1'b0, a[24:2], 1'b0};
+        return {u_sdram1.rd_word(hw + 1), u_sdram1.rd_word(hw)};
+    endfunction
+
+    task automatic sd_xfer(input logic [31:0] a, input logic w, input logic [2:0] sz, input logic [31:0] wd);
+        logic [31:0] rd, pre, post;
+        logic [3:0]  ln;
+        pre    = model_word(a);
+        ln     = lanes(a, sz);
+        d_xfer(a, w, sz, wd, rd);
+        repeat (SD2_IDLE_CLKS) @(negedge clk);
+        post   = model_word(a);
+        for (int b = 0; b < 4; b++) begin
+            if (w) begin
+                if (post[8*b +: 8] !== (ln[b] ? wd[8*b +: 8] : pre[8*b +: 8]))
+                    fail($sformatf("bfm d_: write %08h size %0d byte %0d: model has %02h, expected %02h",
+                                   a, sz, b, post[8*b +: 8], ln[b] ? wd[8*b +: 8] : pre[8*b +: 8]));
+            end else begin
+                if (ln[b] && rd[8*b +: 8] !== pre[8*b +: 8])
+                    fail($sformatf("bfm d_: read %08h size %0d byte %0d returned %02h, model has %02h",
+                                   a, sz, b, rd[8*b +: 8], pre[8*b +: 8]));
+                if (post[8*b +: 8] !== pre[8*b +: 8])
+                    fail($sformatf("bfm d_: read %08h changed the model's byte %0d", a, b));
+            end
+        end
+        if (w) begin
+            if (is_sdram2(a)) n_sd2_wr++; else n_sd1_wr++;
+        end else if (is_sdram2(a)) n_sd2_rd++;
+    endtask
+
+    // One instruction-port fetch (a word read); the word it returns is checked against the model
+    task automatic sd_ifetch(input logic [31:0] a);
+        i_sdram(a);
+        repeat (SD2_IDLE_CLKS) @(negedge clk);
+        if (u_dut.r_sdram_i_rdata !== model_word(a))
+            fail($sformatf("bfm i_: fetch %08h returned %08h, model has %08h", a, u_dut.r_sdram_i_rdata, model_word(a)));
+        if (is_sdram2(a)) n_sd2_i++;
+    endtask
+
+    task automatic run_bfm_sdram2();
+        logic [31:0] bounds [14] = '{32'h01FF_FFFC, 32'h0200_0000, 32'h0200_0004, 32'h01FF_FFF8,
+                                     32'h03FF_FFFC, 32'h0400_0000, 32'h05FF_FFFC, 32'h0600_0000,
+                                     32'h0600_0004, 32'h0000_0000, 32'h0800_0000, 32'h0A00_0000,
+                                     32'h0200_0001, 32'h05FF_FFFE};
+        logic [2:0]  bsz [14]    = '{3'd2, 3'd2, 3'd2, 3'd2, 3'd2, 3'd2, 3'd2, 3'd2,
+                                     3'd2, 3'd2, 3'd2, 3'd2, 3'd0, 3'd1};
+        logic [31:0] wrote [24];
+        logic [31:0] a;
+        logic [2:0]  sz;
+        int          n1, n2;
+
+        // The edges of each region, a word each, then the same addresses read back
+        for (int i = 0; i < 14; i++)
+            sd_xfer(bounds[i], 1'b1, bsz[i], 32'hA5A5_0000 + 32'(i) * 32'h0101_0101);
+        for (int i = 0; i < 14; i++)
+            sd_xfer(bounds[i], 1'b0, bsz[i], '0);
+
+        // Random writes and reads in SDRAM #2 leave SDRAM #1's memory alone
+        n1 = u_sdram1.mem.num();
+        n2 = u_sdram2.mem.num();
+        for (int i = 0; i < 24; i++) begin
+            sz = 3'($urandom_range(2));
+            a  = (32'h0200_0000 + 32'($urandom_range(32'h03FF_FFFF))) & ~((32'd1 << sz) - 32'd1);
+            wrote[i] = a;
+            sd_xfer(a, 1'b1, sz, $urandom);
+        end
+        if (u_sdram1.mem.num() != n1) fail("writes to SDRAM #2 changed SDRAM #1's memory");
+        if (u_sdram2.mem.num() <= n2) fail("writes to SDRAM #2 did not reach its memory");
+        for (int i = 0; i < 24; i++) begin
+            sz = 3'($urandom_range(2));
+            sd_xfer(wrote[i] & ~((32'd1 << sz) - 32'd1), 1'b0, sz, '0);
+        end
+
+        // Random writes in SDRAM #1 leave SDRAM #2's memory alone
+        n2 = u_sdram2.mem.num();
+        n1 = u_sdram1.mem.num();
+        for (int i = 0; i < 12; i++) begin
+            sz = 3'($urandom_range(2));
+            a  = 32'($urandom_range(32'h01FF_FFFF)) & ~((32'd1 << sz) - 32'd1);
+            sd_xfer(a, 1'b1, sz, $urandom);
+        end
+        if (u_sdram2.mem.num() != n2) fail("writes to SDRAM #1 changed SDRAM #2's memory");
+        if (u_sdram1.mem.num() <= n1) fail("writes to SDRAM #1 did not reach its memory");
+
+        // Instruction fetches from SDRAM #2, of words the data port wrote
+        for (int i = 0; i < 8; i++) sd_ifetch(wrote[i] & 32'hFFFF_FFFC);
+        sd_ifetch(32'h0200_0000);
+        sd_ifetch(32'h05FF_FFFC);
+    endtask
+
     // +TRACE=<n>: print core 0's EX-stage PC and GPR writes for its first n cycles
     int trace_n = 0, trace_cyc = 0;
     initial void'($value$plusargs("TRACE=%d", trace_n));
@@ -502,6 +630,7 @@ module stage0_boot_tb
                 if (mode == "bfm") begin
                     wait (u_dut.w_rst_n_25mhz);
                     run_bfm();
+                    run_bfm_sdram2();
                 end
                 else if (!cores[0])             #(PARKED_US * 1000);
                 else if (mode == "dport_test")  wait (done_written);
@@ -524,6 +653,13 @@ module stage0_boot_tb
             if (cores[k] && last_ex_pc[k] != park_addr && last_ex_pc[k] != park_addr + 32'd4)
                 fail($sformatf("core %0d: executing %08h at the end, not park", k, last_ex_pc[k]));
         if (n_viol != 0) fail($sformatf("sdram_model: %0d protocol/timing violations", n_viol));
+        if (n_viol2 != 0) fail($sformatf("sdram_model (SDRAM #2): %0d protocol/timing violations", n_viol2));
+        if (mode == "bfm") begin
+            if (n_sd2_wr == 0 || n_sd2_rd == 0 || n_sd2_i == 0) fail("no SDRAM #2 traffic in the bus-functional run");
+            if (n_act2 == 0 || n_read2 == 0 || n_write2 == 0)   fail("SDRAM #2's pins saw no ACTIVE, READ and WRITE");
+            $display("[stage0_boot_tb] bfm: SDRAM #2 (0x0200_0000-0x05FF_FFFF): d_: %0d writes, %0d reads, i_: %0d fetches checked against the models; %0d writes to SDRAM #1",
+                     n_sd2_wr, n_sd2_rd, n_sd2_i, n_sd1_wr);
+        end
         if (cores[0]) begin
             if (!main_reached) fail("core 0 never executed main");
             if (n_rom_rd == 0) fail("no data-port read of the boot ROM");
@@ -542,6 +678,8 @@ module stage0_boot_tb
                  n_beats[0], n_beats[1], n_beats[2], n_beats[3]);
         $display("[stage0_boot_tb] sdram1: %0d ACT, %0d RD, %0d WR, %0d REF, %0d violations",
                  n_act, n_read, n_write, n_ref, n_viol);
+        $display("[stage0_boot_tb] sdram2: %0d ACT, %0d RD, %0d WR, %0d REF, %0d violations",
+                 n_act2, n_read2, n_write2, n_ref2, n_viol2);
         $display("[stage0_boot_tb] RESULT: %s (%s, cores=%b, %0d failures, %0d ns)",
                  n_fail == 0 ? "PASS" : "FAIL", mode, cores, n_fail, $time);
         $finish;
