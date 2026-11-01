@@ -247,10 +247,11 @@ VERILATOR_DEFINES ?= -DUVM_NO_DPI
 # Example: make VERILATOR_CFLAGS='-O0 -g' .verilator.uvm_smoke.timestamp
 VERILATOR_CFLAGS ?=
 
-# Number of compile jobs used by Verilator-generated builds.
-# Default uses all local cores; batch runners may override this to avoid
-# nested over-parallelization when running multiple units concurrently.
-VERILATOR_BUILD_JOBS ?= $(shell nproc 2>/dev/null || echo 4)
+# Number of compile jobs used by Verilator-generated builds. Each takes up to
+# about 2 GB: one per core (24) let a single build, beside other sessions'
+# builds, exhaust WSL's 31 GB on 2026-10-25 and 2026-11-01. Override per
+# invocation when the machine is otherwise idle; batch runners set it per unit.
+VERILATOR_BUILD_JOBS ?= 4
 
 # Optional extra C/C++ files to compile/link into Verilator binaries.
 # UVM DPI backends are simulator-vendor specific; keep this empty unless
