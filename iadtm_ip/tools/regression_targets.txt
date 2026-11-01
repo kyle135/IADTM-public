@@ -21,6 +21,7 @@ iadtm_ip/units/cpu/huc_6280                 gate11
 iadtm_ip/units/cpu/huc_6280                 gate12
 iadtm_ip/units/cpu/mips32_1                 verilator_os_smoke
 iadtm_ip/units/cpu/mips32_1                 verilator_assert_smoke
+iadtm_ip/units/cpu/mips32_1                 verilator_refill_check
 iadtm_ip/units/cpu/mips32_1/coprocessor_0   verilator_interrupt_all
 iadtm_ip/units/cpu/mips32_1x2               verilator_decoder_all
 iadtm_ip/units/cpu/mips32_1x4               boot_rom_check

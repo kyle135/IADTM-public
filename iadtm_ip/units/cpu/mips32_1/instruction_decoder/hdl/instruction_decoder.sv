@@ -61,12 +61,19 @@ module instruction_decoder
     //-----------------------------------------------------------------------------------
     logic [OpCodeSiz-1:0] if_op;
     logic [FunctionCodeSiz-1:0] if_func;
+    logic [D-1:0] if_word;              // if_instruction, or a NOP when it is not valid
 
     //-----------------------------------------------------------------------------------
     // Continuous Assignments and Combinational Logic
     //-----------------------------------------------------------------------------------
-    assign if_op    = if_instruction[OpCodeLoc + OpCodeSiz - 1:OpCodeLoc];
-    assign if_func  = if_instruction[FunctionCodeLoc + FunctionCodeSiz - 1:FunctionCodeLoc];
+    // A bubble decodes as a NOP (sll $0,$0,0): no register write, jump, branch or memory
+    // access. instruction_memory keeps its last word on if_instruction while
+    // if_instruction_valid is low (a line refill), and RD, EX and the PC logic act on the
+    // decoded fields without checking the valid bit, so the stale word would otherwise
+    // execute again on every cycle of the refill (BUG-028).
+    assign if_word  = if_instruction_valid ? if_instruction : {D{1'b0}};
+    assign if_op    = if_word[OpCodeLoc + OpCodeSiz - 1:OpCodeLoc];
+    assign if_func  = if_word[FunctionCodeLoc + FunctionCodeSiz - 1:FunctionCodeLoc];
     assign if_flush = rd_flush;
     assign if_stall = rd_stall;
 
@@ -227,24 +234,24 @@ module instruction_decoder
                 id_branch           <= 1'b0;
             end else if (!rd_stall) begin
                 // Normal operation, transfer inputs to outputs.
-                id_instruction <= if_instruction;
+                id_instruction <= if_word;
                 id_instruction_valid <= if_instruction_valid;
-                id_immediate <= if_instruction[ImmediateLoc + ImmediateSiz - 1:ImmediateLoc];
-                id_a_adr <= if_instruction[A_Loc + A_Siz - 1:A_Loc];
-                id_b_adr <= if_instruction[B_Loc + B_Siz - 1:B_Loc];
+                id_immediate <= if_word[ImmediateLoc + ImmediateSiz - 1:ImmediateLoc];
+                id_a_adr <= if_word[A_Loc + A_Siz - 1:A_Loc];
+                id_b_adr <= if_word[B_Loc + B_Siz - 1:B_Loc];
                 // RegDst mux: R-type writes to rd [15:11]; I-type writes to rt [20:16]; JAL writes to $ra
                 case (if_op)
-                    SPECIAL, SPECIAL2: id_c_adr <= if_instruction[C_Loc + C_Siz - 1:C_Loc];  // rd field
+                    SPECIAL, SPECIAL2: id_c_adr <= if_word[C_Loc + C_Siz - 1:C_Loc];  // rd field
                     JAL:               id_c_adr <= 5'd31;                   // $ra
-                    default:           id_c_adr <= if_instruction[B_Loc + B_Siz - 1:B_Loc];  // rt field (I-type)
+                    default:           id_c_adr <= if_word[B_Loc + B_Siz - 1:B_Loc];  // rt field (I-type)
                 endcase
                 id_program_counter   <= if_program_counter;
-                id_zero <= if_instruction == 32'b0 ? 1'b1 : 1'b0;
+                id_zero <= if_word == 32'b0 ? 1'b1 : 1'b0;
                 id_jump <= (if_op == J) ||
                            (if_op == JAL) ||
                            ((if_op == SPECIAL) && (if_func == JR)) ||
                            ((if_op == SPECIAL) && (if_func == JALR)) ? 1'b1 : 1'b0;
-                id_target <= if_instruction[TargetLoc + TargetSiz - 1:TargetLoc];
+                id_target <= if_word[TargetLoc + TargetSiz - 1:TargetLoc];
                 id_branch <= (if_op == BEQ)   ||
                              (if_op == BNE)   ||
                              (if_op == BLEZ)  ||

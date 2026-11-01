@@ -1095,6 +1095,14 @@ make verilator_os_smoke
 make verilator_os_smoke OS_SMOKE_ROM=/absolute/path/to/rom.hex
 ```
 
+Directed instruction-line refill check (Verilator, no UVM): three cores with 0, 1 and 3
+instruction wait states, GPR writes on both sides of line boundaries, exactly one GPR write per
+instruction (18 checks):
+
+```bash
+make verilator_refill_check
+```
+
 ```bash
 cd iadtm_ip/units/cpu/mips32_1
 make compile_c_code      # delegates to sw/Makefile and refreshes sw/program.hex
@@ -1231,18 +1239,27 @@ Interpretation:
 All known gaps are tracked here. Items are removed when closed and the closure is recorded in
 [§11 Revision History](#11-revision-history).
 
-### HIGH — GPR Write Before a Line Refill Is Repeated or Lost
+### HIGH — Taken Branch Into the Current Instruction Line Is Lost
 
-**ID:** `BUG-028` ([ISSUES.md](../../../../ISSUES.md))  **Scope:** `hdl/mips32_1.sv`, `instruction_memory/`
+**ID:** `BUG-032` ([ISSUES.md](../../../../ISSUES.md))  **Scope:** `hdl/mips32_1.sv` (branch delay-slot control), `instruction_memory/`
 
-While `instruction_memory` refills the next 16-byte line, the GPR write of the instruction
-before it is repeated every cycle, each time on its own result (`addiu t0, t0, 1432` at the
-end of a line is applied ten times), in `mips32_1x4` on the GX150 board with every fetched
-word checked against the image. With `mips32_1_os_smoke_tb`'s memory timing the same write is
-dropped instead. Dependent pairs such as `la` cross line boundaries in any program, so compiled
-code cannot run reliably. Reproduce with `make stage0_boot_check_cpu` in
-`iadtm_fpga/altera/cyclone_iv/qmtech_ep4cgx150` (`+TRACE=<cycles>` prints core 0's EX PC and
-GPR writes).
+A taken branch or jump whose target is already in `instruction_memory`'s line buffer does not
+take effect: a counted loop (`bne` at 0x18 back to 0x10, all in one line) runs once and falls
+through. The PC is redirected while the branch is in RD, the target is a line hit and is
+delivered on the next cycle, and the delay-slot FSM's one-cycle flush (`DS_FLUSH`, a cycle after
+the delay slot leaves RD) then squashes IF/ID, which by then hold the target, while the
+instruction after the delay slot is moving from RD into EX. The flush timing fits a target that
+is fetched over AHB, not a line hit. On the GX150 (`make stage0_boot_check_cpu`) core 1 does not
+park and core 0 takes address exceptions in `main`.
+
+### HIGH — UVM Bench Does Not Build Under Verilator 5.052
+
+**ID:** `VER-024` ([ISSUES.md](../../../../ISSUES.md))  **Scope:** `hvl/mips32_1_tb.sv`
+
+`make verilator_all` stops at elaboration: Verilator rejects the `uvm_config_db` virtual
+interface handles at `hvl/mips32_1_tb.sv` lines 476-482 ("requires a compatible interface type,
+parameters, and modport"), the mismatch `shift_rotate_tb` had under `VER-019`. The directed
+benches (`verilator_refill_check`, `verilator_os_smoke`, `verilator_assert_smoke`) still run.
 
 ### HIGH — AHB-Lite Phase Timing on Both Master Ports
 
@@ -1343,6 +1360,7 @@ after `git commit`.
 
 | Rev | Date | Commit | Summary | Resolved Issues |
 | --- | ---- | ------ | ------- | --------------- |
+| 6.9 | 2026-11-01 | _pending_ | **Closed BUG-028 (GPR write around a line refill).** Two faults let instructions run twice around refills. While `instruction_memory` refills, it lowers `instructionValid` but keeps its last word on `instruction`; `instruction_decoder` passed that word on, and RD, EX and the PC logic act on the decoded fields without checking the valid bit, so the instruction before the refill executed again on every refill cycle, each time on its own result (`addiu t0, t0, 1432` added 1432 ten times). The decoder now decodes a bubble as a NOP. Separately, the refill delivered its requested word from `HRDATA` at the last beat while `pc_hold` kept the PC on it, so the line hit on the next cycle delivered it again; the line hit now delivers it once (one cycle later per refill), and `flush_pending_r`/`req_word_idx_r` are gone. Stores repeated too: `mips32_1_os_smoke_tb`'s firmware printed `OOOSSS\n\n\n` instead of `OS\n`. With this fix it prints each character twice, from the instruction port's duplicated first address phase (`BUG-026`), and exactly `OS\n` together with the `BUG-026` fix; the bench still checks only for 3 or more bytes. New `hvl/mips32_1_refill_tb.sv` (`make verilator_refill_check`) runs three cores with 0, 1 and 3 instruction wait states over GPR writes on both sides of line boundaries: 18 PASS (HEAD: 0 of 18). Found while fixing it and opened: `BUG-032` (a taken branch into the current line is lost) and `VER-024` (the UVM bench does not build). | • BUG-028 |
 | 6.7 | 2026-10-13 | `e235f1f6`, `407431e6` | **Filelists carry `math_common_pkg.sv`; FPGA synthesis tops.** `inc/mips32_1_filelist.mk` and the `alu`, `instruction_decoder`, `memory_management_unit` and `registers` filelists now list `units/math/hdl/math_common_pkg.sv`, which their HDL has imported for `clog2` since `8ae22b1f`; without it the units did not elaborate from their own filelists. The nine sub-block Makefiles set `FPGA_SYNTH_TOP` to their own top (the unit name is `mips32_1` in each) for the shared `xilinx_synth` / `altera_synth` targets. No RTL change. | _none_ |
 | 6.6 | _pending_ | _pending_ | **OI-V5 advanced (retire provenance instrumentation, safe baseline retained).** Added `wb_retire_id`/`wb_retire_valid` fields to sequence items and monitor WB event stamping to support future retire-accurate alignment work. A direct predictor ID-binding experiment regressed WB checks and was reverted; strict scoreboard mode remains clean on both regressions with the prior predictor alignment model. | _none_ |
 | 6.5 | _pending_ | _pending_ | **Closed OI-V4 (strict WB scoreboard compare).** Predictor now pre-aligns WB-expected events on actual retire observations, and scoreboard WB compare path is strict pairwise (`strict=1`) with warm-up/resync removed. Revalidated both regressions clean: full (`1151/1151 PASS`) and opcode sweep (`277/277 PASS`) with `WRITEBACK Fail=0` and `queue_empty=0`. Added new low-severity follow-up OI-V5 for remaining predictor-side content-match/startup-fallback heuristic debt. | • OI-V4 |

@@ -83,7 +83,6 @@ module instruction_memory
     //-----------------------------------------------------------------------------------
     // Pipeline registers
     //-----------------------------------------------------------------------------------
-    logic         flush_pending_r;     // Flush arrived while fetch in-flight
     logic         instr_valid_r;       // Registered instruction-valid
     logic [D-1:0] instr_r;             // Hold register for fetched instruction
 
@@ -94,7 +93,6 @@ module instruction_memory
 
     // Refill tracking for sequential beat issue/capture.
     logic [1:0]   beat_idx_r;          // Current refill beat [0..3]
-    logic [1:0]   req_word_idx_r;      // Requested word offset captured at miss start
 
     //-----------------------------------------------------------------------------------
     // Combinational: should we start a new fetch?
@@ -154,21 +152,18 @@ module instruction_memory
     //-----------------------------------------------------------------------------------
     always_ff @(posedge i_clk or negedge i_rst_n) begin : p_capture
         if (~i_rst_n) begin
-            flush_pending_r <= 1'b0;
             line_valid_r    <= 1'b0;
             line_base_r     <= {A{1'b0}};
             beat_idx_r      <= 2'b00;
-            req_word_idx_r  <= 2'b00;
             line_data_r[0]  <= {D{1'b0}};
             line_data_r[1]  <= {D{1'b0}};
             line_data_r[2]  <= {D{1'b0}};
             line_data_r[3]  <= {D{1'b0}};
         end
         else begin
-            // Miss start: capture requested line base + word index, begin refill at beat 0.
+            // Miss start: capture the requested line base, begin refill at beat 0.
             if (state_r == S_IDLE && fetch_request_c && !line_hit_c) begin
                 line_base_r    <= pc_line_c;
-                req_word_idx_r <= pc_widx_c;
                 beat_idx_r     <= 2'b00;
                 line_valid_r   <= 1'b0;
             end
@@ -177,20 +172,13 @@ module instruction_memory
             if (state_r == S_DATA && HREADY) begin
                 line_data_r[beat_idx_r] <= HRDATA;
                 if (beat_idx_r == 2'd3) begin
-                    // Refill complete. Data remains usable even if flush occurred; flush only
-                    // suppresses immediate pipeline delivery.
+                    // Refill complete; the next cycle's line hit delivers the word
                     line_valid_r <= 1'b1;
                 end
                 else begin
                     beat_idx_r <= beat_idx_r + 2'd1;
                 end
             end
-
-            // Track flush arriving during in-flight fetch
-            if (Flush && (state_r == S_ADDR || state_r == S_DATA))
-                flush_pending_r <= 1'b1;
-            else if (state_r == S_IDLE)
-                flush_pending_r <= 1'b0;
         end
     end : p_capture
 
@@ -240,9 +228,10 @@ module instruction_memory
     //-----------------------------------------------------------------------------------
     // instruction capture and hold register
     //-----------------------------------------------------------------------------------
-    // When a fetch completes (S_DATA + HREADY), latch HRDATA into instr_r.
+    // A line hit latches the word into instr_r; a refill delivers its requested word that
+    // way too, on the cycle after the last beat.
     // When the pipeline is stalled, hold the previous instruction.
-    // When the pipeline is flushed (or flush was pending during fetch), invalidate.
+    // When the pipeline is flushed, invalidate.
     //-----------------------------------------------------------------------------------
     always_ff @(posedge i_clk or negedge i_rst_n) begin : p_instr_hold
         if (~i_rst_n) begin
@@ -255,20 +244,13 @@ module instruction_memory
             instr_r       <= {D{1'b0}};
         end
         else if (fetch_request_c && line_hit_c && state_r == S_IDLE) begin
-            // Hit in local line buffer: deliver in one cycle without AHB traffic.
+            // Hit in local line buffer: deliver in one cycle without AHB traffic. After a
+            // refill this delivers the requested word: pc_hold keeps the PC on it until the
+            // refill is done, so delivering it from HRDATA at the last beat as well sent it
+            // down the pipeline twice (BUG-028). A flush during the refill moves the PC, so
+            // this hit (or a new refill) is for the new PC.
             instr_r       <= line_data_r[pc_widx_c];
             instr_valid_r <= 1'b1;
-        end
-        else if (state_r == S_DATA && HREADY && beat_idx_r == 2'd3) begin
-            // Refill completes: return requested word from captured line.
-            if (~flush_pending_r) begin
-                instr_r <= (req_word_idx_r == beat_idx_r) ? HRDATA : line_data_r[req_word_idx_r];
-                instr_valid_r <= 1'b1;
-            end
-            else begin
-                instr_r       <= {D{1'b0}};
-                instr_valid_r <= 1'b0;
-            end
         end
         else if (~Stall) begin
             // Not stalled and no new fetch completing — clear valid
