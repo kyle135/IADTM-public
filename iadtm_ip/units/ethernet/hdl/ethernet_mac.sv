@@ -3,9 +3,22 @@
 // Engineer:    Kyle D. Gilsdorf (Kyle.Gilsdorf@asu.edu)
 // File:        ethernet_mac.sv
 // Module:      ethernet_mac
-// Description: Behavioral Ethernet MAC (IEEE 802.3) - iverilog compatible.
+// Description: Ethernet MAC (IEEE 802.3) datapath, GMII to AXI-Stream.
 //
+//              TX: an AXI-Stream frame (the source supplies at least 60 bytes for a
+//              legal frame; the MAC does not pad) goes out as 7 preamble bytes, the
+//              SFD, the payload and, with CRC_EN, the 4-byte FCS, then at least
+//              IFG_BYTES idle cycles. axis_tx_tready is high only while the payload is
+//              sent, and the source must keep tvalid high until tlast.
 //
+//              RX: after the preamble and SFD, the bytes of a frame go through an
+//              RX_FIFO_DEPTH-entry FIFO to an AXI-Stream master; tlast marks the last
+//              byte and axis_rx_tuser, on that beat, marks a bad frame. With CRC_EN the
+//              FCS is checked and stripped, and a frame shorter than 64 or longer than
+//              1518 bytes (FCS included) is bad; without it, frame bytes pass through
+//              unchecked. A GMII receive error marks the frame bad, and so does a full
+//              FIFO: GMII cannot pause, so under sustained backpressure a frame arrives
+//              marked bad (cut short) or is dropped whole, never corrupted unmarked.
 //
 // Standard Ethernet frame
 // ┌──────────────────────────────┬───────────────┬────────────────────────────────────────────────┐
@@ -27,7 +40,8 @@ module ethernet_mac
     // Parameters                     // Descriptions
     //--------------------------------//-------------------------------------------------
     parameter integer GMII   = 1,     // Enable GMII interface
-    parameter integer CRC_EN = 1      // Enable CRC calculation
+    parameter integer CRC_EN = 1,     // Enable the FCS: TX appends it, RX checks and strips it
+    parameter integer RX_FIFO_DEPTH = 64 // RX FIFO entries (a power of 2, at least 4)
 )  (//--------------------------------//-------------------------------------------------
     // Global Signals                 // Descriptions
     //--------------------------------//-------------------------------------------------
@@ -51,10 +65,11 @@ module ethernet_mac
     input  wire       axis_tx_tvalid, // AXI-Stream transmit valid
     output wire       axis_tx_tready, // AXI-Stream transmit ready
     input  wire       axis_tx_tlast,  // AXI-Stream transmit last
-    output reg  [7:0] axis_rx_tdata,  // AXI-Stream receive data
-    output reg        axis_rx_tvalid, // AXI-Stream receive valid
+    output wire [7:0] axis_rx_tdata,  // AXI-Stream receive data
+    output wire       axis_rx_tvalid, // AXI-Stream receive valid
     input  wire       axis_rx_tready, // AXI-Stream receive ready
-    output reg        axis_rx_tlast   // AXI-Stream receive last
+    output wire       axis_rx_tlast,  // AXI-Stream receive last
+    output wire       axis_rx_tuser   // AXI-Stream receive bad frame (valid with tlast)
 );
 
     //-----------------------------------------------------------------------------------
@@ -65,6 +80,11 @@ module ethernet_mac
     localparam [7:0]  SFD         = 8'hD5;       // Start frame delimiter byte
     localparam integer IFG_BYTES  = 12;          // Inter-frame gap in bytes
     localparam [31:0] CRC32_POLY  = 32'hEDB88320;// CRC-32 polynomial used for Ethernet CRC calculation
+    localparam [31:0] CRC32_RESIDUE = 32'hDEBB20E3; // CRC register after a frame and its correct FCS
+    localparam integer FCS_LEN    = (CRC_EN != 0) ? 4 : 0; // RX bytes held back as a possible FCS
+    localparam integer RX_MIN_LEN = 64;          // Shortest legal frame, FCS included (CRC_EN)
+    localparam integer RX_MAX_LEN = 1518;        // Longest legal untagged frame, FCS included (CRC_EN)
+    localparam integer RX_AW      = $clog2(RX_FIFO_DEPTH); // RX FIFO address width
 
     //-----------------------------------------------------------------------------------
     // Type Definitions
@@ -78,13 +98,12 @@ module ethernet_mac
         TX_IFG      = 3'd5                      // Inter-frame gap
     } tx_state_t;
 
-    typedef enum logic [2:0] {                  // Receive state machine states
-        RX_IDLE     = 3'd0,                     // Idle state
-        RX_PREAMBLE = 3'd1,                     // Receiving preamble
-        RX_PAYLOAD  = 3'd2,                     // Receiving payload
-        RX_DROP     = 3'd3                      // Dropping frame due to error
+    typedef enum logic [1:0] {                  // Receive state machine states
+        RX_IDLE     = 2'd0,                     // Idle state
+        RX_PREAMBLE = 2'd1,                     // Receiving preamble
+        RX_PAYLOAD  = 2'd2                      // Receiving the frame (DA through FCS)
     } rx_state_t;
-    
+
     //-----------------------------------------------------------------------------------
     // Internal Signals
     //-----------------------------------------------------------------------------------
@@ -97,11 +116,30 @@ module ethernet_mac
     reg [31:0] crc_tx_next;             // Next value of the transmit CRC
     // RX (Receive) Internal Signals    //------------------------------------
     rx_state_t rx_state;                // Receive state machine current state
-    reg [31:0] rx_crc;                  // Receive CRC register
-    reg        rx_last_pending;         // Indicates if the last byte of the frame is pending
+    reg [31:0] rx_crc;                  // Receive CRC register, over every frame byte
     reg [31:0] crc_rx_next;             // Next value of the receive CRC
+    reg [7:0]  rx_dly [0:3];            // Last FCS_LEN bytes, held until more arrive
+    reg [2:0]  rx_dly_n;                // Bytes in rx_dly
+    reg [7:0]  rx_hold;                 // Newest frame byte past rx_dly: tlast if no other follows
+    reg        rx_hold_v;               // rx_hold holds a byte
+    reg        rx_err;                  // Frame bad so far: GMII receive error or FIFO full
+    reg [10:0] rx_len;                  // Frame bytes after the SFD, saturating at 2047
+    wire [7:0] rx_emerge;               // Byte leaving rx_dly (or gmii_rxd, without the FCS)
+    wire       rx_emerge_v;             // rx_emerge is valid this cycle
+    wire       rx_bad;                  // Frame ending now is bad
+    // RX FIFO: {tuser, tlast, tdata}   //------------------------------------
+    reg [9:0]       rx_fifo [0:RX_FIFO_DEPTH-1];
+    reg [RX_AW:0]   rx_wr_ptr;          // Write pointer, one wrap bit
+    reg [RX_AW:0]   rx_rd_ptr;          // Read pointer, one wrap bit
+    wire [RX_AW:0]  rx_count = rx_wr_ptr - rx_rd_ptr;
+    reg             rx_push;            // Write {rx_push_user, rx_push_last, rx_push_data}
+    wire [RX_AW:0]  rx_used  = rx_count + (RX_AW+1)'(rx_push); // entries, push in flight included
+    wire            rx_data_room = (rx_used < (RX_AW+1)'(RX_FIFO_DEPTH - 1)); // keeps a slot for tlast
+    wire            rx_end_room  = (rx_used < (RX_AW+1)'(RX_FIFO_DEPTH));
+    reg             rx_push_last, rx_push_user;
+    reg [7:0]       rx_push_data;
     // Loop Variables                   //--------------------------------
-    integer    crc_i;                   // Loop variable for CRC calculation 
+    integer    crc_i;                   // Loop variable for CRC calculation
     // MDIO (Management Data Input/Output) Internal Signals   //--------------------------------
     reg [5:0] mdc_div;                  // MDC clock divider
     reg       mdio_oe;                  // MDIO output enable
@@ -135,6 +173,19 @@ module ethernet_mac
     assign axis_tx_tready = (tx_state == TX_PAYLOAD);
     // MDIO Tri-state Assignment
     assign mdio = mdio_oe ? mdio_out : 1'bz;                  // Tri-state MDIO line based on output enable
+
+    // A received frame byte leaves the FCS delay line once FCS_LEN newer bytes are in it,
+    // so the FCS is never forwarded
+    assign rx_emerge   = (FCS_LEN == 0) ? gmii_rxd : rx_dly[0];
+    assign rx_emerge_v = (rx_state == RX_PAYLOAD) && gmii_rx_dv &&
+                         ((FCS_LEN == 0) || (rx_dly_n == 3'(FCS_LEN)));
+    assign rx_bad      = rx_err ||
+                         (CRC_EN != 0 && (rx_crc != CRC32_RESIDUE ||
+                                          rx_len < 11'(RX_MIN_LEN) || rx_len > 11'(RX_MAX_LEN)));
+
+    // RX AXI-Stream master: the FIFO head
+    assign axis_rx_tvalid = (rx_count != '0);
+    assign {axis_rx_tuser, axis_rx_tlast, axis_rx_tdata} = rx_fifo[rx_rd_ptr[RX_AW-1:0]];
 
     //-----------------------------------------------------------------------------------
     // Sequential Logic
@@ -178,13 +229,15 @@ module ethernet_mac
                         if (axis_tx_tlast) begin                    // Last byte of the payload, move to FCS or IFG
                             tx_state <= CRC_EN ? TX_FCS : TX_IFG;   // Move to FCS if CRC is enabled, otherwise move to IFG
                             fcs_byte_cnt <= 2'd0;                   // Reset FCS byte counter for FCS transmission
+                            ifg_cnt      <= 5'd0;                   // Reset the IFG counter for a frame without FCS
                         end                                         //
                     end else begin                                  // No valid payload byte, move to IFG
                         gmii_tx_en <= 1'b0;                         // Disable GMII transmit enable
                         tx_state   <= TX_IFG;                       // Move to Inter-Frame Gap (IFG) state
+                        ifg_cnt    <= 5'd0;                         // Reset Inter-Frame Gap (IFG) counter
                     end                                             //
                 end                                                 //
-                TX_FCS: begin                                       // Transmitting Frame Check Sequence (FCS) 
+                TX_FCS: begin                                       // Transmitting Frame Check Sequence (FCS)
                     case (fcs_byte_cnt)                             // Select which byte of the FCS to transmit
                         2'd0: gmii_txd <= ~tx_crc[7:0];             // Transmit least significant byte of FCS
                         2'd1: gmii_txd <= ~tx_crc[15:8];            // Transmit second byte of FCS
@@ -192,11 +245,10 @@ module ethernet_mac
                         2'd3: gmii_txd <= ~tx_crc[31:24];           // Transmit most significant byte of FCS
                     endcase                                         //
                     fcs_byte_cnt <= fcs_byte_cnt + 1'b1;            // Increment FCS byte counter
-                    if (fcs_byte_cnt == 2'd3) begin                 // Last byte of FCS transmitted, move to IFG
-                        gmii_tx_en <= 1'b0;                         // Disable GMII transmit enable after last FCS byte
-                        tx_state   <= TX_IFG;                       // Move to Inter-Frame Gap (IFG) state after transmitting FCS
+                    if (fcs_byte_cnt == 2'd3) begin                 // Last FCS byte goes out with tx_en still high;
+                        tx_state   <= TX_IFG;                       // TX_IFG drops tx_en on the next cycle
                         ifg_cnt    <= 5'd0;                         // Reset Inter-Frame Gap (IFG) counter
-                    end                                             // 
+                    end                                             //
                 end                                                 //
                 TX_IFG: begin                                       // Inter-Frame Gap (IFG) state
                     gmii_tx_en <= 1'b0;                             // Disable GMII transmit enable during IFG
@@ -209,58 +261,106 @@ module ethernet_mac
         end
     end
 
+    //-----------------------------------------------------------------------------------
+    // RX framing: preamble and SFD, FCS delay line, the held byte, and the push into the
+    // FIFO. A byte is pushed once the next one shows it is not the last; when rx_dv
+    // falls, the held byte is pushed with tlast and the frame's tuser. Data pushes stop
+    // one entry short of full, so a frame that has a byte in the FIFO can always be
+    // ended; a frame that never got one in is dropped whole.
+    //-----------------------------------------------------------------------------------
     always @(posedge clk or negedge rst_n) begin
         if (!rst_n) begin
-            rx_state        <= RX_IDLE;                     // Reset receive state to IDLE on reset
-            axis_rx_tdata   <= 8'h00;                       // Reset AXI-Stream receive data on reset
-            axis_rx_tvalid  <= 1'b0;                        // Reset AXI-Stream receive valid signal on reset
-            axis_rx_tlast   <= 1'b0;                        // Reset AXI-Stream receive last signal on reset
-            rx_crc          <= 32'hFFFFFFFF;                // Reset receive CRC on reset
-            rx_last_pending <= 1'b0;                        // Reset receive last pending flag on reset
-        end else begin                                      // Normal operation, handle receive states
-            axis_rx_tvalid <= 1'b0;                         // Clear AXI-Stream receive valid signal at the beginning of each clock cycle
-            axis_rx_tlast  <= 1'b0;                         // Clear AXI-Stream receive last signal at the beginning of each clock cycle
-            case (rx_state)                                 // Handle different receive states
-                RX_IDLE: begin                              // IDLE state, waiting for preamble
-                    if (gmii_rx_dv &&                       // If receive data is valid
-                        gmii_rxd == PREAMBLE) begin         // and we detect start of preamble
-                        rx_state <= RX_PREAMBLE;            // Move to PREAMBLE state upon detecting preamble
-                        rx_crc   <= 32'hFFFFFFFF;           // Initialize CRC for new frame      
-                    end
-                end                                         //
-                RX_PREAMBLE: begin                          // PREAMBLE state, waiting for start of frame delimiter (SFD)
-                    if (!gmii_rx_dv)                        // If receive data is not valid, return to IDLE state
-                        rx_state <= RX_IDLE;                // Return to IDLE state if receive data is not valid
-                    else if (gmii_rxd == SFD)               // If start of frame delimiter (SFD) is detected, move to PAYLOAD state
-                        rx_state <= RX_PAYLOAD;             // Move to PAYLOAD state to start receiving frame data
-                end                                         // End of PREAMBLE state handling
-                RX_PAYLOAD: begin                           // PAYLOAD state, handling the reception of frame data
-                    if (!gmii_rx_dv) begin                  // If receive data is not valid, handle end of frame
-                        if (axis_rx_tready) begin           // If AXI-Stream receive interface is ready, update valid and last signals
-                            axis_rx_tvalid <= 1'b0;         // Clear valid signal as no more data is available
-                            axis_rx_tlast  <= 1'b1;         // Indicate last transfer of the frame
-                        end
+            rx_state     <= RX_IDLE;
+            rx_crc       <= 32'hFFFFFFFF;
+            rx_dly_n     <= 3'd0;
+            rx_hold      <= 8'h00;
+            rx_hold_v    <= 1'b0;
+            rx_err       <= 1'b0;
+            rx_len       <= 11'd0;
+            rx_push      <= 1'b0;
+            rx_push_last <= 1'b0;
+            rx_push_user <= 1'b0;
+            rx_push_data <= 8'h00;
+            for (int i = 0; i < 4; i++) rx_dly[i] <= 8'h00;
+        end else begin
+            rx_push <= 1'b0;
+            case (rx_state)
+                RX_IDLE: begin                              // Waiting for the preamble
+                    if (gmii_rx_dv && gmii_rxd == PREAMBLE)
+                        rx_state <= RX_PREAMBLE;
+                end
+                RX_PREAMBLE: begin                          // Waiting for the SFD
+                    if (!gmii_rx_dv)
                         rx_state <= RX_IDLE;
-                    end else if (gmii_rx_er) begin
-                        rx_state <= RX_DROP;
-                    end else begin
-                        if (axis_rx_tready) begin
-                            axis_rx_tdata  <= gmii_rxd;
-                            axis_rx_tvalid <= 1'b1;
-                            if (CRC_EN)
-                                rx_crc <= crc_rx_next;
-                        end
+                    else if (gmii_rxd == SFD) begin
+                        rx_state  <= RX_PAYLOAD;
+                        rx_crc    <= 32'hFFFFFFFF;
+                        rx_dly_n  <= 3'd0;
+                        rx_hold_v <= 1'b0;
+                        rx_err    <= 1'b0;
+                        rx_len    <= 11'd0;
                     end
                 end
-                RX_DROP: begin
-                    if (!gmii_rx_dv) rx_state <= RX_IDLE;
+                RX_PAYLOAD: begin
+                    if (gmii_rx_dv) begin                   // A frame byte
+                        rx_crc <= crc_rx_next;
+                        if (rx_len != 11'h7FF) rx_len <= rx_len + 1'b1;
+                        if (gmii_rx_er) rx_err <= 1'b1;
+                        if (FCS_LEN != 0) begin             // Shift it into the FCS delay line
+                            if (rx_dly_n == 3'(FCS_LEN)) begin
+                                for (int i = 0; i < 3; i++) rx_dly[i] <= rx_dly[i+1];
+                                rx_dly[3] <= gmii_rxd;      // FCS_LEN is 4 here
+                            end else begin
+                                rx_dly[rx_dly_n[1:0]] <= gmii_rxd;
+                                rx_dly_n <= rx_dly_n + 1'b1;
+                            end
+                        end
+                        if (rx_emerge_v) begin              // A frame byte past the FCS
+                            if (rx_hold_v) begin            // The held one is not the last
+                                if (rx_data_room) begin
+                                    rx_push      <= 1'b1;
+                                    rx_push_last <= 1'b0;
+                                    rx_push_user <= 1'b0;
+                                    rx_push_data <= rx_hold;
+                                end else
+                                    rx_err <= 1'b1;         // FIFO full: byte lost, frame bad
+                            end
+                            rx_hold   <= rx_emerge;
+                            rx_hold_v <= 1'b1;
+                        end
+                    end else begin                          // End of frame
+                        if (rx_hold_v && rx_end_room) begin
+                            rx_push      <= 1'b1;
+                            rx_push_last <= 1'b1;
+                            rx_push_user <= rx_bad;
+                            rx_push_data <= rx_hold;
+                        end
+                        rx_hold_v <= 1'b0;
+                        rx_state  <= RX_IDLE;
+                    end
                 end
                 default: rx_state <= RX_IDLE;
             endcase
         end
     end
 
+    //-----------------------------------------------------------------------------------
+    // RX FIFO. The push is registered, so rx_data_room and rx_end_room look one cycle
+    // ahead: they count a push still in flight as written.
+    //-----------------------------------------------------------------------------------
+    always @(posedge clk) begin
+        if (rx_push) rx_fifo[rx_wr_ptr[RX_AW-1:0]] <= {rx_push_user, rx_push_last, rx_push_data};
+    end
 
+    always @(posedge clk or negedge rst_n) begin
+        if (!rst_n) begin
+            rx_wr_ptr <= '0;
+            rx_rd_ptr <= '0;
+        end else begin
+            if (rx_push)                          rx_wr_ptr <= rx_wr_ptr + 1'b1;
+            if (axis_rx_tvalid && axis_rx_tready) rx_rd_ptr <= rx_rd_ptr + 1'b1;
+        end
+    end
 
     always @(posedge clk or negedge rst_n) begin
         if (!rst_n) begin
