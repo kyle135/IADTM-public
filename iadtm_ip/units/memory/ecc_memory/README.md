@@ -511,9 +511,10 @@ modes. The Sky130 hard-macro path is not used when splitting.
 Test summary on the last run (Verilator 5.052, 2026-10-31): **29660 PASS, 0 FAIL** (909 from
 T1–T12 plus 28751 from the `ecc_env` configurations below). Before the `rrst` checks were added,
 Icarus Verilog 11.0 ran 29638 checks with 0 FAIL; the random patterns differ between the two
-simulators, so the beyond-T counts and the checks that depend on them differ by a few. Under Vivado 2024.2 xsim, T1–T12 and the Hamming
-configurations pass; the Reed-Solomon configurations fail there, as they already did before the
-scrubber change (`VER-020`).
+simulators, so the beyond-T counts and the checks that depend on them differ by a few. Under Vivado
+2024.2 xsim (`make xilinx_all`, 2026-11-01): **29679 PASS, 0 FAIL**, again with its own random
+patterns. Until `VER-020` every Reed-Solomon configuration failed there (27528 checks), because
+xsim miscompiled the syndrome loop (§10).
 
 `ecc_env` runs one `ecc_memory` per configuration on its own clocks (`wclk` 100 MHz, `rclk` ~71 MHz,
 the scrubber configurations included) with random data, `INJECT_PORT = 1` and a model of the stored
@@ -574,7 +575,7 @@ does not mask the read register (21 checks fail), and a mask that lifts on the f
 ```bash
 cd iadtm_ip/units/memory/ecc_memory
 make verilator_all     # Verilator; C++ built at -O0 (see the Makefile)
-make xilinx_all        # xvlog + xelab + xsim
+make xilinx_all        # xvlog + xelab + xsim, from the Vivado that xilinx_synth uses
 make questa_all        # vlib + vlog + vsim
 ```
 
@@ -724,6 +725,14 @@ No known functional issues. Optional enhancements parked for later:
       scrubber reads through port 0 of `sky130_sram_1kbyte_1rw1r_8x1024_8` (`web0` high). The
       macro's behavioural model is not installed on the verification host, so this path is
       lint-checked only.
+- **Vivado xsim call-argument miscompile (tool, worked around).** Vivado 2024.2 xsim returns X
+      for a function call whose arguments are a variable-index part-select and another function
+      call, such as `gf_mul(cw[pos*SYM +: SYM], gf_alpha(e))`, in functions and `always` blocks
+      alike; `automatic` does not help. With a constant index, or a plain variable in place of
+      the inner call, the result is right. `rs_syn` therefore passes the symbol and the power
+      of alpha through variables. Vivado synthesis is not affected: its netlist of the
+      original loop matched a reference model on 4004 vectors. Keep new GF code out of this
+      form.
 
 ---
 
@@ -739,3 +748,4 @@ No known functional issues. Optional enhancements parked for later:
 | 2026-10-24 | Kyle Gilsdorf  | **Scrubber moved to the write clock (`BUG-008`).** The scrubber now reads, decodes and writes back entirely on `wclk` through the write-side port, with its own decoder and re-encoder, so `SCRUB_ENABLE = 1` no longer requires `wclk == rclk` and never uses the read port; `o_scrub_*` are in the `wclk` domain and `wrst` resets the scrubber. The old single-clock scrubber also corrupted data whenever the user was active mid-iteration: a user write in the write-back cycle was dropped, a user read in the wait cycle made it write that word's corrected data into the scrubbed address, and a user write to the scrubbed address was overwritten by the stale correction. Now a user write always takes the port and a pre-empted write-back is retried. The Hamming encoder and decoder became functions shared by both paths. New T12 and a dual-clock traffic phase in the scrubber `ecc_env` configurations; three scrubber mutants caught. **29638 PASS, 0 FAIL** (Icarus). Generic Yosys: default 28,941 cells (28,940 before); the scrubber costs its own decoder (§9.3). | • [closed] **Scrubber CDC** (`BUG-008`)<br>• [closed] Scrubber lost or redirected user data when the user was active during a scrub iteration |
 | 2026-10-27 | Kyle Gilsdorf  | **Moved from Icarus to Verilator 5.052** (`make verilator_all`): 29633 PASS, 0 FAIL. The Makefile builds without UVM and compiles the generated C++ at `-O0`: at the default `-Os`, g++ did not finish the file holding the Reed-Solomon decode in three hours. |
 | 2026-10-31 | Kyle Gilsdorf  | **The codeword memory maps to block RAM on Cyclone IV (`HW-018`).** The read was already registered; `rrst` clearing that register was what kept Quartus from inferring M9K. The read register has no reset now, and `rrst` sets a flag that reads the codeword as zero until the next read, so `rrst` behaves as before. Quartus 18.0: 60 logic elements, 1 register and 13,312 RAM bits, against 23,296 logic elements and 13,325 registers; Vivado still uses half a block RAM tile (26 LUTs, 1 register; 22 and 0 before). The Makefile no longer overrides the Altera device. T2 now checks `rrst` instead of printing `rdata`, and every configuration without the scrubber checks that the cleared read holds until the next read: **29660 PASS, 0 FAIL** (Verilator 5.052). | • [closed] **Asynchronous read on Cyclone IV** (`HW-018`) |
+| 2026-11-01 | Kyle Gilsdorf  | **Reed-Solomon configurations pass under Vivado xsim (`VER-020`).** xsim 2024.2 miscompiled the syndrome loop: a call whose arguments are a variable-index part-select and another function call, `gf_mul(cw[pos*SYM +: SYM], gf_alpha((j * pos) % NF))`, came back X, so the syndromes were wrong, injected errors read back with `sec = 0` and all 27528 Reed-Solomon checks failed. `rs_syn` now passes the symbol and the power of alpha through variables, with no change in behavior. The RTL was legal: Vivado synthesis of the original loop matched a reference model on 4004 vectors at gate level. `make xilinx_all` has a recipe now (xvlog, xelab and xsim beside the Vivado `xilinx_synth` uses, passing on the bench's summary line). xsim: 29679 PASS, 0 FAIL; Verilator 5.052: 29660 PASS, 0 FAIL. | `VER-020` |

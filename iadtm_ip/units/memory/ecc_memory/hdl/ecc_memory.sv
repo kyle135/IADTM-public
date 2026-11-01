@@ -330,18 +330,26 @@ module ecc_memory
     endfunction
 
     // Syndromes S_1 .. S_4 packed S_1 in the low symbol (S_3 / S_4 are zero when R = 2).
+    // The symbol and the power of alpha go through variables: Vivado 2024.2 xsim returns X
+    // for a call whose arguments are a variable-index part-select and another function call,
+    // as in gf_mul(cw[pos*SYM +: SYM], gf_alpha(...)) (VER-020).
     function [4*SYM-1:0] rs_syn;
         input [NS*SYM-1:0] cw;
         integer j;
         integer pos;
+        reg [SYM-1:0]   sym;
+        reg [SYM-1:0]   apow;
         reg [SYM-1:0]   acc;
         reg [4*SYM-1:0] res;
         begin
             res = {4*SYM{1'b0}};
             for (j = 1; j <= R; j = j + 1) begin
                 acc = {SYM{1'b0}};
-                for (pos = 0; pos < NS; pos = pos + 1)
-                    acc = acc ^ gf_mul(cw[pos*SYM +: SYM], gf_alpha((j * pos) % NF));
+                for (pos = 0; pos < NS; pos = pos + 1) begin
+                    sym  = cw[pos*SYM +: SYM];
+                    apow = gf_alpha((j * pos) % NF);
+                    acc  = acc ^ gf_mul(sym, apow);
+                end
                 res[(j-1)*SYM +: SYM] = acc;
             end
             rs_syn = res;
