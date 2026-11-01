@@ -3,7 +3,7 @@
 > **Repository tracker:** Task status, category, and priority are maintained in the
 > [central issue index](../../../../ISSUES.md).
 
-A parameterizable AMBA APB slave memory module with full UVM verification environment.
+A parameterizable AMBA APB slave memory module with legacy UVM collateral and a direct Verilator smoke test.
 
 ## Overview
 
@@ -248,3 +248,9 @@ APBMemory/
 - **apb_hdl_pkg** (`units/APB/hdl`) -- APB type definitions
 - **apb_interface** (`units/APB/hvl/Interface`) -- APB bus interface (UVM)
 - **UVM 1.2+** -- Verification methodology library
+
+## Verilator Smoke Test
+
+Run the directed APB test with `make verilator_all`. It checks full-word write/read,
+byte-strobe partial writes, read-modify-write merging, multiple addresses, and that
+reset clears the APB control state while retaining the backing RAM contents.

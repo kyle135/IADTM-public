@@ -354,7 +354,9 @@ dds/
 │   ├── symbol_interface.sv                     # CDC + symbol-to-waveform-code mapping
 │   └── wave_mux.sv                             # LUT ROM, wave counting, JESD muxing
 ├── hvl/
-│   └── dds_tb.sv                              # SystemVerilog testbench
+│   ├── dds_tb.sv                              # GPS-vector testbench (external vectors required)
+│   ├── dds_smoke_tb.sv                        # Bounded tone-mode integration smoke test
+│   └── wave_mux_tb.sv                         # Standalone waveform-table/mux checks
 ├── inc/
 │   ├── dds_filelist.mk                         # Makefile filelist fragment
 │   ├── psin.vh                                # +sin LUT (4096 x 16-bit hex)
@@ -395,8 +397,13 @@ This regenerates:
 ```bash
 make generate        # Full build + simulation with log capture
 make validate_tones  # Post-sim waveform validation (generates .png plots)
+make verilator_all   # Bounded tone-mode DDS integration smoke test
+make verilator_wave_mux_check # Standalone waveform selection and LUT check
 make clean           # Remove build artifacts
 ```
+
+The legacy GPS-vector testbench requires external `Vectors/LongVectors/L1.prn01.i.out`
+and `L1.prn01.q.out` files; the Verilator smoke target does not depend on them.
 
 ### Simulation Defines
 

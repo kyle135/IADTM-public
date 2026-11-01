@@ -96,22 +96,22 @@ interface apb_interface
     output logic         slave_error;
     begin
         // Setup phase
+        @(negedge PCLK);
         PADDR   = write_address;
         PSTRB   = write_strobe;
         PWRITE  = apb_direction_t'(APB_WRITE);
         PWDATA  = write_data;
         PSELx   = slave_select;
         PENABLE = apb_enable_t'(APB_DISABLE);
-        // Wait for ready
-        while (PREADY === apb_ready_t'(APB_NOT_READY)) @(posedge PCLK); 
+        @(negedge PCLK);
         // Enable phase
         PENABLE = apb_enable_t'(APB_ENABLE);
-        // Wait for ready again (wait state support)
-        while (PREADY === apb_ready_t'(APB_NOT_READY)) @(posedge PCLK); 
-        @(posedge PCLK); 
+        do @(posedge PCLK);
+        while (PREADY !== apb_ready_t'(APB_READY));
         // Capture error
         slave_error = PSLVERR;
         // Terminate
+        @(negedge PCLK);
         PADDR   = {A{1'b0}};
         PWRITE  = apb_direction_t'(APB_READ);
         PSTRB   = 4'b0000;
@@ -129,21 +129,21 @@ interface apb_interface
     output logic         slave_error;
     begin
         // Setup phase
+        @(negedge PCLK);
         PADDR     = read_address;
         PWRITE    = apb_direction_t'(APB_READ);
         PSELx     = slave_select;
         PENABLE   = apb_enable_t'(APB_DISABLE);
-        // Wait for ready
-        while (PREADY === apb_ready_t'(APB_NOT_READY)) @(posedge PCLK); 
+        @(negedge PCLK);
         // Enable phase
         PENABLE   = apb_enable_t'(APB_ENABLE);
-        // Wait for ready again (wait state support)
-        while (PREADY === apb_ready_t'(APB_NOT_READY)) @(posedge PCLK);
-        @(posedge PCLK); 
+        do @(posedge PCLK);
+        while (PREADY !== apb_ready_t'(APB_READY));
         // Capture data and error
         read_data = PRDATA;
         slave_error = PSLVERR;
         // Terminate
+        @(negedge PCLK);
         PADDR     = {A{1'b0}};
         PWRITE    = apb_direction_t'(APB_READ);
         PWDATA    = {D{1'b0}};

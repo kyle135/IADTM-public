@@ -32,6 +32,11 @@ Each operator is implemented in three modeling styles:
 - Use the UVM testbench in `hvl/` to verify correctness and compliance.
 - Integrate with your build system using the provided filelists in `inc/`.
 
+## Verilator Check
+
+`make verilator_all` runs `bit_wise_shift_mux_tb`, checking both select values,
+combinational operand updates, and selection changes without a clock (4 checks).
+
 ## Known Issues / Failing Designs
 Please refer to simulation and testbench logs for any failing modules. Contributions and bug reports are welcome.
 

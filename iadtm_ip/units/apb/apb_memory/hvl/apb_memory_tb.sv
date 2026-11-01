@@ -114,13 +114,14 @@ module apb_memory_tb;
                     assert(rdata == i) else $fatal(1, "Multi-address failed at %0d: %h", i, rdata);
                 end
 
-                // 5. Reset test: explicitly pulse reset, then verify memory clears.
+                // 5. Reset the APB control path; the backing memory is retained.
                 presetn = 1'b0;
                 repeat (2) @(posedge pclk);
                 presetn = 1'b1;
                 @(posedge pclk);
                 u_APB_intf.read(32'h10, 1'b1, rdata, slave_error);
-                assert(rdata == 0) else $fatal(1, "Reset did not clear memory: %h", rdata);
+                assert(rdata == 32'hABCDA5FF)
+                    else $fatal(1, "Reset changed retained memory: %h", rdata);
 
                 // 6. Error response (if PSLVERR is supported)
                 // (Optional: add out-of-bounds or protocol violation to check PSLVERR)

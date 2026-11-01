@@ -20,6 +20,7 @@ IADTM_IP_DIRECTORY      := $(abspath $(THIS_MAKEFILE_DIRECTORY)/../../..)
 IP_NAME                 := basic_combinational_logic
 UNIT_NAME               := bit_wise
 TOP_NAME                := bit_wise
+LIBRELANE_TOP           := bit_wise_shift_mux
 FPGA_SYNTH_TOP          := bit_wise_and bit_wise_nand behavioral_bit_wise_nor \
     behavioral_bit_wise_not behavioral_bit_wise_or \
     behavioral_bit_wise_shift_right behavioral_bit_wise_xnor \
@@ -38,6 +39,7 @@ VERILOG_INCLUDE         := $(call uniq, $(ALL_VERILOG_INCLUDE))
 VERILOG_HDL_FILES       := $(call uniq, $(ALL_VERILOG_HDL_FILES))
 VERILOG_HVL_FILES       := $(call uniq, $(ALL_VERILOG_HVL_FILES))
 WIDTH                   := 32
+TOPS                    := bit_wise_shift_mux
 
 #------------------------------------------------------------------------------
 # Recipes

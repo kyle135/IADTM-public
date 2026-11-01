@@ -30,4 +30,5 @@ ALL_VERILOG_HDL_FILES += \
 #----------------------------------------------------------------------------------------
 # Specify Verilog HVL Files
 ALL_VERILOG_HVL_FILES += \
-	$(DDS_HVL_DIRECTORY)/dds_tb.sv
+	$(DDS_HVL_DIRECTORY)/dds_tb.sv \
+	$(DDS_HVL_DIRECTORY)/dds_smoke_tb.sv

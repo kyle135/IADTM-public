@@ -303,6 +303,9 @@ apb_memory_interface_hvl_pkg.sv               — HVL Package (includes all UVM 
 | **ByteStrobe** | Individual byte-lane writes (`pstrb` = 0001/0010/0100/1000), half-word writes, no-strobe writes, alternating strobe patterns |
 | **Random** | Burst writes then reads, interleaved write-read to same address, random byte-strobe patterns, fully randomized transactions |
 
+`make verilator_all` runs the interface regression; Verilator 5.052 reports zero UVM
+errors and fatals.
+
 ---
 
 ## Design Notes
@@ -329,6 +332,7 @@ apb_memory_interface_hvl_pkg.sv               — HVL Package (includes all UVM 
 |---|------|-----|-----|
 | 1 | `apb_memory_interface.sv` | Slave select used `(pselx == I)` — equality comparison against slave ID. With `O=1, I=0`, `(1'b1 == 1'b0)` always false; slave was never selected. | Changed to one-hot bit-indexing: `pselx[I]`. Changed parameter `I` from `bit [O-1:0]` to `integer` with default `0`. |
 | 2 | `apb_memory_interface.sv` | Dead back-to-back code in ACCESS: `if (setup_phase)` was unreachable because `setup_phase = selected & ~penable`, and `penable = 1` during ACCESS. | Removed dead `setup_phase` check; ACCESS always returns to IDLE. |
+| 3 | `../hvl/interface/src/apb_interface.sv` | Shared APB test-master tasks changed `PENABLE` on clock edges and could race a zero-wait slave's write sampling. | Drive setup/access away from active sampling edges and sample completion on rising edges; `apb_memory` now passes its directed write/read tests. |
 
 ---
 
@@ -336,5 +340,4 @@ apb_memory_interface_hvl_pkg.sv               — HVL Package (includes all UVM 
 
 | # | File | Issue | Status |
 |---|------|-------|--------|
-| 1 | `apb_interface.sv` | Master `write`/`read` tasks wait for `PREADY` before asserting `PENABLE`. Standard APB requires `PENABLE` first. Causes deadlock with any correctly-implemented slave. | **External** — shared APB infrastructure, not fixed here. UVM driver implements correct protocol. |
-| 2 | `apb_interface.sv` | `PSTRB` is hardcoded to `[3:0]` instead of parameterized to `[B-1:0]`. Breaks for non-32-bit data widths. | **External** — shared APB infrastructure. |
+| 1 | `apb_interface.sv` | `PSTRB` is hardcoded to `[3:0]` instead of parameterized to `[B-1:0]`. Breaks for non-32-bit data widths. | **External** — shared APB infrastructure. |

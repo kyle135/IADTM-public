@@ -17,7 +17,8 @@ UNIT_NAME                      := dds
 # itself hasn't been renamed yet. Use the actual declared name as the top.
 TOP_NAME                       := non_commensurate_sample_mapper
 FPGA_SYNTH_TOP                 := $(TOP_NAME)
-TOPS                           := $(TOP_NAME)
+TOPS                           := dds_smoke
+LIBRELANE_TOP                  := $(TOP_NAME)
 # phase_accumulator.sv uses unpacked-array ports (output reg [A_LAW-1:0]
 # axis_fc_phase[J_S-1:0]), which Yosys's native read_verilog -sv frontend
 # cannot parse. The shared LibreLane preparation step uses slang.
@@ -63,4 +64,19 @@ validate_tones:
 	-rm -rf *.png
 	python3 ./doc/ValidateWaves.py
 
-.PHONY: clean xilinx_all generate validate_tones
+.PHONY: clean xilinx_all generate validate_tones verilator_wave_mux_check verilator_dds_smoke
+
+verilator_wave_mux_check:
+	$(VERILATOR) --binary --timing -Wno-fatal --top-module wave_mux_tb \
+		--Mdir obj_dir_wave_mux -o Vwave_mux_tb \
+		../../axis/axis_buffer/hdl/axis_buffer.sv hdl/wave_mux.sv hvl/wave_mux_tb.sv
+	./obj_dir_wave_mux/Vwave_mux_tb
+
+verilator_dds_smoke:
+	$(VERILATOR) --binary --timing -Wno-fatal --top-module dds_smoke_tb \
+		-I$(VERILOG_HDL_INCLUDE) -I$(VERILOG_HVL_INCLUDE) \
+		--Mdir obj_dir_dds_smoke -o Vdds_smoke_tb \
+		$(VERILOG_HDL_FILES) hvl/dds_smoke_tb.sv
+	./obj_dir_dds_smoke/Vdds_smoke_tb
+
+verilator_all: .verilator.simulate.timestamp
