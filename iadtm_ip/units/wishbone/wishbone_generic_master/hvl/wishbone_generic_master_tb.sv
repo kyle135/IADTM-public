@@ -31,7 +31,8 @@
 //     CYC_O rises and held through a locked cycle.
 //   Every configuration: a disabled tag stays 0 while req_lock_i, req_tgc_i and AxPROT
 //   change at random, LOCK_O is only high inside a cycle, and CYC_O is only high with
-//   nothing to do while LOCK_O is.
+//   nothing to do while LOCK_O is. A WishBone_if instance checks the Wishbone port
+//   against the shared B4 protocol assertions.
 //-----------------------------------------------------------------------------
 `default_nettype none
 `timescale 1ns/1ps
@@ -115,6 +116,28 @@ module wgm_env
         .ack_i(ack_i),   .err_i(err_i), .rty_i(rty_i),
         .stall_i(stall_i)
     );
+
+    //-------------------------------------------------------------------------
+    // Wishbone B4 protocol checker on the DUT's Wishbone port
+    //-------------------------------------------------------------------------
+    WishBone_if #(.D(D), .A(A), .B(B)) u_wb_chk (.clk_i(clk_i), .rst_i(rst_i));
+
+    assign u_wb_chk.addr_o  = addr_o;
+    assign u_wb_chk.dat_o   = dat_o;
+    assign u_wb_chk.dat_i   = dat_i;
+    assign u_wb_chk.we_o    = we_o;
+    assign u_wb_chk.sel_o   = sel_o;
+    assign u_wb_chk.stb_o   = stb_o;
+    assign u_wb_chk.cyc_o   = cyc_o;
+    assign u_wb_chk.lock_o  = lock_o;
+    assign u_wb_chk.tga_o   = tga_o;
+    assign u_wb_chk.tgc_o   = tgc_o;
+    assign u_wb_chk.tgd_o   = 1'b0;
+    assign u_wb_chk.tgd_i   = 1'b0;
+    assign u_wb_chk.ack_i   = ack_i;
+    assign u_wb_chk.err_i   = err_i;
+    assign u_wb_chk.rty_i   = rty_i;
+    assign u_wb_chk.stall_i = stall_i;
 
     //-------------------------------------------------------------------------
     // Scoreboard
@@ -1369,6 +1392,9 @@ module wgm_env
         check("TGA_O is the request's AxPROT, or 0 when disabled", tga_viol == 0);
         check("TGC_O sampled before CYC_O rises and held, or 0 when disabled", tgc_viol == 0);
         check("CYC_O high with nothing to do only under LOCK_O", idle_viol == 0);
+        check("B4 protocol checker saw requests and responses",
+              u_wb_chk.n_req > 0 && u_wb_chk.n_rsp > 0);
+        check("B4 protocol checker: no violations", u_wb_chk.n_viol == 0);
         $display("[env%0d] REQ_DEPTH=%0d MAX_OUTSTANDING=%0d MAX_RETRIES=%0d LOCK/TGA/TGC=%0d%0d%0d suite %0d: %0d passed, %0d failed",
                  ID, REQ_DEPTH, MAX_OUTSTANDING, MAX_RETRIES, USE_LOCK, USE_TGA, USE_TGC, SUITE,
                  pass_count, fail_count);

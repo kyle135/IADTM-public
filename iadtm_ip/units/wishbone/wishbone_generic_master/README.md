@@ -178,9 +178,9 @@ Each is off by default, and off means the output is 0 and its input is ignored.
 
 | File | What it does |
 |------|--------------|
-| `hvl/wishbone_generic_master_tb.sv` | Self-checking bench (1177 checks). `wgm_env` pairs one DUT configuration with a pipelined Wishbone B4 slave model (stall cycles, response latency, combinational ack, per-word `err_i` / `rty_i` faults, word memory, B4 protocol checks), AXI-Lite drivers and a lock and tag monitor; the top level runs eleven configurations in turn. |
+| `hvl/wishbone_generic_master_tb.sv` | Self-checking bench (1199 checks). `wgm_env` pairs one DUT configuration with a pipelined Wishbone B4 slave model (stall cycles, response latency, combinational ack, per-word `err_i` / `rty_i` faults, word memory, B4 protocol checks), AXI-Lite drivers, a lock and tag monitor and the shared `WishBone_if` protocol checker; the top level runs eleven configurations in turn. |
 
-Run with `make verilator_all` (Verilator 5.052: 1177 PASS, 0 FAIL). The drivers read the DUT
+Run with `make verilator_all` (Verilator 5.052: 1199 PASS, 0 FAIL). The drivers read the DUT
 through a clocking block (`cb`, `#1step` input skew), so every check sees the value from just
 before the clock edge. The burst drivers also write each AXI signal at most once per time step:
 a beat that ends on the clock where the next beat starts leaves VALID or READY high. Verilator
@@ -190,6 +190,15 @@ last ([verilator#8346](https://github.com/verilator/verilator/issues/8346)). Und
 
 The slave model checks, on every clock, that `STB_O` is held while stalled, that `CYC_O`
 drops the clock after `err_i` / `rty_i`, and that request signals are never X.
+
+In every configuration a [`WishBone_if`](../README.md#shared-interface-wishbone_if)
+instance also checks the Wishbone port against the shared B4 protocol assertions; it must
+see requests and responses and no violation. Two RTL mutants pass every other check in
+the bench and fail only these: `sel_o` inverted while `stall_i` is high and restored
+before the request is taken (R_HOLD), and `cyc_o` that no longer waits for the requests
+in flight, so it falls before their `ack_i` (R_CYC_END and R_RSP). The slave model
+records a request's fields only when it takes it, and answers whether or not `CYC_O` is
+high.
 
 The lock and tag monitor checks, in every configuration, that a disabled tag stays 0 while
 `req_lock_i`, `req_tgc_i` and `AxPROT` change at random (the drivers give every request a
@@ -300,3 +309,4 @@ Kyle D. Gilsdorf (Kyle.Gilsdorf@asu.edu)
 | v3.1    | 2026-10-24 | (pending) | KDG    | Bench: AW and W can arrive apart (independent channel processes with start delays, random gaps or a fixed per-write lag) and an arrival-order monitor; new T14, P9, P10 and R8 (831 checks). Two write-pairing mutants that the earlier bench missed are caught. VER-013. |
 | v3.2    | 2026-10-26 | (pending) | KDG    | Bench moved from Icarus to Verilator 5.052 (`make verilator_all`): DUT outputs read through a clocking block, and the burst drivers write each AXI signal at most once per time step (verilator#8346). 831 PASS, 0 FAIL, the same as under Icarus. |
 | v3.3    | 2026-10-30 | (pending) | KDG    | Optional Wishbone tags, all off by default: `USE_LOCK` (`req_lock_i`, registered, holds `cyc_o` and drives `lock_o`), `USE_TGA` (`tga_o` = the request's `AxPROT`, carried through the request FIFO) and `USE_TGC` (`tgc_o` = `req_tgc_i` sampled before `cyc_o` rises, held for the cycle). New ports `req_lock_i`, `req_tgc_i`. Bench: suite 3 and three configurations, a lock and tag monitor in every configuration, random `AxPROT` on every request (1177 checks). FEAT-032. |
+| v3.4    | 2026-10-31 | (pending) | KDG    | Bench: a `WishBone_if` instance checks the Wishbone port against the shared B4 protocol assertions in every configuration (1199 checks). Two RTL mutants that only it catches: `sel_o` changed while stalled, `cyc_o` falling before the last `ack_i`. VER-015. |

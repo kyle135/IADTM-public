@@ -20,3 +20,6 @@ ALL_VERILOG_HDL_FILES += \
 # Specify Verilog HVL Files
 ALL_VERILOG_HVL_FILES += \
 	$(WGM_HVL_DIRECTORY)/wishbone_generic_master_tb.sv
+#----------------------------------------------------------------------------------------
+# The bench checks the Wishbone port with the shared WishBone_if protocol checker
+include $(abspath $(WGM_DIRECTORY)/../inc/wishbone_filelist.mk)

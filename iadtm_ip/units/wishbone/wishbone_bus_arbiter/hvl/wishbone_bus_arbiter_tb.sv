@@ -23,6 +23,9 @@
 //      sequences. Under req_lock_i every increment lands; without it, updates are lost,
 //      which shows that the held cycle is what makes the sequence atomic. TGA (AxPROT)
 //      and TGC of every accepted request must name the master that owns the bus.
+//
+//      In both environments wba_b4_mon attaches the shared WishBone_if B4 protocol
+//      checker to the slave port and to every master port.
 //---------------------------------------------------------------------------------------
 `default_nettype none
 `timescale 1ns/1ps
@@ -470,6 +473,60 @@ module wba_checker
 endmodule : wba_checker
 
 //---------------------------------------------------------------------------------------
+// The shared WishBone_if B4 protocol checker on one port, with a port per bus signal
+//---------------------------------------------------------------------------------------
+module wba_b4_mon
+#(  parameter int A     = 32,
+    parameter int D     = 32,
+    parameter int B     = 4,
+    parameter int TGA_W = 3,
+    parameter int TGC_W = 3
+)  (
+    input  wire             clk_i,
+    input  wire             rst_i,
+    input  wire             cyc,
+    input  wire             stb,
+    input  wire             we,
+    input  wire             lock,
+    input  wire [A-1:0]     addr,
+    input  wire [D-1:0]     wdat,
+    input  wire [B-1:0]     sel,
+    input  wire [TGA_W-1:0] tga,
+    input  wire [TGC_W-1:0] tgc,
+    input  wire [D-1:0]     rdat,
+    input  wire             ack,
+    input  wire             err,
+    input  wire             rty,
+    input  wire             stall,
+    output wire [31:0]      n_viol,             // protocol violations
+    output wire [31:0]      n_req               // requests the slave took
+);
+
+    WishBone_if #(.D(D), .A(A), .B(B), .TGA_W(TGA_W), .TGC_W(TGC_W))
+        u_wb (.clk_i(clk_i), .rst_i(rst_i));
+
+    assign u_wb.addr_o  = addr;
+    assign u_wb.dat_o   = wdat;
+    assign u_wb.dat_i   = rdat;
+    assign u_wb.we_o    = we;
+    assign u_wb.sel_o   = sel;
+    assign u_wb.stb_o   = stb;
+    assign u_wb.cyc_o   = cyc;
+    assign u_wb.lock_o  = lock;
+    assign u_wb.tga_o   = tga;
+    assign u_wb.tgc_o   = tgc;
+    assign u_wb.tgd_o   = 1'b0;
+    assign u_wb.tgd_i   = 1'b0;
+    assign u_wb.ack_i   = ack;
+    assign u_wb.err_i   = err;
+    assign u_wb.rty_i   = rty;
+    assign u_wb.stall_i = stall;
+    assign n_viol       = u_wb.n_viol;
+    assign n_req        = u_wb.n_req;
+
+endmodule : wba_b4_mon
+
+//---------------------------------------------------------------------------------------
 // N random masters through the arbiter to one slave
 //---------------------------------------------------------------------------------------
 module wba_env
@@ -549,6 +606,18 @@ module wba_env
         .s_dat_i(s_rdat), .s_ack_i(s_ack), .s_err_i(s_err), .s_rty_i(s_rty), .s_stall_i(s_stall)
     );
 
+    // B4 protocol checkers on the slave port and on every master port
+    wire [31:0] s_b4_viol, s_b4_req;
+    wire [31:0] m_b4_viol [0:N-1];
+    wire [31:0] m_b4_req  [0:N-1];
+
+    wba_b4_mon #(.A(A), .D(D), .B(B), .TGA_W(TGA_W), .TGC_W(TGC_W)) u_b4_s (
+        .clk_i(clk_i), .rst_i(rst_i),
+        .cyc(s_cyc), .stb(s_stb), .we(s_we), .lock(s_lock), .addr(s_addr), .wdat(s_dat),
+        .sel(s_sel), .tga(s_tga), .tgc(s_tgc), .rdat(s_rdat), .ack(s_ack), .err(s_err),
+        .rty(s_rty), .stall(s_stall), .n_viol(s_b4_viol), .n_req(s_b4_req)
+    );
+
     for (genvar i = 0; i < N; i++) begin : g_m
         wba_master #(.ID(i), .A(A), .D(D), .B(B), .TGA_W(TGA_W), .TGC_W(TGC_W)) u_m (
             .clk_i(clk_i), .rst_i(rst_i), .go(m_go[i]),
@@ -561,6 +630,15 @@ module wba_env
             .tga_o(m_tga[i*TGA_W +: TGA_W]), .tgc_o(m_tgc[i*TGC_W +: TGC_W]),
             .dat_i(m_rdat), .ack_i(m_ack[i]), .err_i(m_err[i]), .rty_i(m_rty[i]),
             .stall_i(m_stall[i])
+        );
+
+        wba_b4_mon #(.A(A), .D(D), .B(B), .TGA_W(TGA_W), .TGC_W(TGC_W)) u_b4 (
+            .clk_i(clk_i), .rst_i(rst_i),
+            .cyc(m_cyc[i]), .stb(m_stb[i]), .we(m_we[i]), .lock(m_lock[i]),
+            .addr(m_addr[i*A +: A]), .wdat(m_dat[i*D +: D]), .sel(m_sel[i*B +: B]),
+            .tga(m_tga[i*TGA_W +: TGA_W]), .tgc(m_tgc[i*TGC_W +: TGC_W]),
+            .rdat(m_rdat), .ack(m_ack[i]), .err(m_err[i]), .rty(m_rty[i]),
+            .stall(m_stall[i]), .n_viol(m_b4_viol[i]), .n_req(m_b4_req[i])
         );
     end
 
@@ -611,7 +689,7 @@ module wba_env
     // Scenarios
     //-----------------------------------------------------------------------------------
     initial begin : RUN
-        int sum, s3_flt;
+        int sum, s3_flt, b4_viol, b4_idle;
         done       = 1'b0;
         pass_count = 0;
         fail_count = 0;
@@ -680,6 +758,15 @@ module wba_env
         check("slave request is the owner's every clock",      u_chk.mux_viol == 0);
         check("responses to the owner only, STALL to the rest", u_chk.rsp_viol == 0);
         check("CYC_I low for a clock between owners",          u_chk.gap_viol == 0);
+        b4_viol = 0;  b4_idle = 0;
+        for (int i = 0; i < N; i++) begin
+            b4_viol = b4_viol + m_b4_viol[i];
+            if (m_b4_req[i] == 0) b4_idle = b4_idle + 1;
+        end
+        check("B4 protocol checker: slave port saw requests, no violations",
+              s_b4_req > 0 && s_b4_viol == 0);
+        check("B4 protocol checker: every master port saw requests, no violations",
+              b4_idle == 0 && b4_viol == 0);
         $display("[env%0d] N=%0d ROUND_ROBIN=%0d: %0d passed, %0d failed",
                  ID, N, ROUND_ROBIN, pass_count, fail_count);
         done = 1'b1;
@@ -888,6 +975,18 @@ module wba_rmw_env
         .s_dat_i(s_rdat), .s_ack_i(s_ack), .s_err_i(s_err), .s_rty_i(s_rty), .s_stall_i(s_stall)
     );
 
+    // B4 protocol checkers on the slave port and on every master port
+    wire [31:0] s_b4_viol, s_b4_req;
+    wire [31:0] m_b4_viol [0:NR-1];
+    wire [31:0] m_b4_req  [0:NR-1];
+
+    wba_b4_mon #(.A(A), .D(D), .B(B)) u_b4_s (
+        .clk_i(clk_i), .rst_i(rst_i),
+        .cyc(s_cyc), .stb(s_stb), .we(s_we), .lock(s_lock), .addr(s_addr), .wdat(s_dat),
+        .sel(s_sel), .tga(s_tga), .tgc(s_tgc), .rdat(s_rdat), .ack(s_ack), .err(s_err),
+        .rty(s_rty), .stall(s_stall), .n_viol(s_b4_viol), .n_req(s_b4_req)
+    );
+
     for (genvar i = 0; i < NR; i++) begin : g_r
         wba_requester #(.ID(i), .LOCKED(LOCKED), .K(K)) u_r (
             .clk_i(clk_i), .rst_i(rst_i), .go(r_go), .done(r_done[i]), .n_bad(r_bad[i]),
@@ -896,6 +995,15 @@ module wba_rmw_env
             .tga_o(m_tga[i*3 +: 3]), .tgc_o(m_tgc[i*3 +: 3]),
             .dat_i(m_rdat), .ack_i(m_ack[i]), .err_i(m_err[i]), .rty_i(m_rty[i]),
             .stall_i(m_stall[i])
+        );
+
+        wba_b4_mon #(.A(A), .D(D), .B(B)) u_b4 (
+            .clk_i(clk_i), .rst_i(rst_i),
+            .cyc(m_cyc[i]), .stb(m_stb[i]), .we(m_we[i]), .lock(m_lock[i]),
+            .addr(m_addr[i*A +: A]), .wdat(m_dat[i*D +: D]), .sel(m_sel[i*B +: B]),
+            .tga(m_tga[i*3 +: 3]), .tgc(m_tgc[i*3 +: 3]),
+            .rdat(m_rdat), .ack(m_ack[i]), .err(m_err[i]), .rty(m_rty[i]),
+            .stall(m_stall[i]), .n_viol(m_b4_viol[i]), .n_req(m_b4_req[i])
         );
     end
 
@@ -923,7 +1031,7 @@ module wba_rmw_env
     endtask
 
     initial begin : RUN
-        int bad;
+        int bad, b4_viol, b4_idle;
         done       = 1'b0;
         pass_count = 0;
         fail_count = 0;
@@ -951,6 +1059,15 @@ module wba_rmw_env
         check("slave request is the owner's every clock",      u_chk.mux_viol == 0);
         check("responses to the owner only, STALL to the rest", u_chk.rsp_viol == 0);
         check("CYC_I low for a clock between owners",          u_chk.gap_viol == 0);
+        b4_viol = 0;  b4_idle = 0;
+        for (int i = 0; i < NR; i++) begin
+            b4_viol = b4_viol + m_b4_viol[i];
+            if (m_b4_req[i] == 0) b4_idle = b4_idle + 1;
+        end
+        check("B4 protocol checker: slave port saw requests, no violations",
+              s_b4_req > 0 && s_b4_viol == 0);
+        check("B4 protocol checker: every master port saw requests, no violations",
+              b4_idle == 0 && b4_viol == 0);
         $display("[env%0d] read-modify-write, %0d generic masters, LOCKED=%0d: counter %0d, %0d passed, %0d failed",
                  ID, NR, LOCKED, u_slv.mem[0], pass_count, fail_count);
         done = 1'b1;

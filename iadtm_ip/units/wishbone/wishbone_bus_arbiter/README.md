@@ -112,7 +112,7 @@ wishbone_bus_arbiter #( .N(2), .A(32), .D(32), .ROUND_ROBIN(1) ) u_wb_arb (
 ## Verification
 
 `hvl/wishbone_bus_arbiter_tb.sv`, run with `make verilator_all` (Verilator 5.052):
-153 PASS, 0 FAIL over six environments.
+165 PASS, 0 FAIL over six environments.
 
 - **Slave model** (`wba_slave`): pipelined, in-order responses, random `STALL`, 0-3 clock
   latency with a combinational `ACK` in the accept clock, an `ERR` window and an `RTY`
@@ -136,6 +136,10 @@ wishbone_bus_arbiter #( .N(2), .A(32), .D(32), .ROUND_ROBIN(1) ) u_wb_arb (
   cycle is what makes the sequence atomic. `TGA` (from AxPROT) and `TGC` of every
   accepted request name the master that owns the bus, and `LOCK` is on every request
   exactly when locked.
+- **Protocol checkers** (`wba_b4_mon`): in every environment the shared
+  [`WishBone_if`](../README.md#shared-interface-wishbone_if) B4 protocol assertions
+  watch the slave port and every master port. Each port must see requests and no
+  violation; a master waiting for the grant sees `STALL` and must hold its request.
 
 | Environment | Configuration | Scenarios |
 |-------------|---------------|-----------|
@@ -156,8 +160,7 @@ the wrong master, and a hand-over in the release clock with no idle clock betwee
 
 ## Known Issues / TODO
 
-None open. See the [issue index](../../../../ISSUES.md) for Wishbone-wide work
-(`VER-015`, protocol-checker assertions on the shared interface).
+None open. See the [issue index](../../../../ISSUES.md) for Wishbone-wide work.
 
 ---
 
@@ -166,3 +169,4 @@ None open. See the [issue index](../../../../ISSUES.md) for Wishbone-wide work
 | Version | Date | Commit | Author | Notes |
 |---------|------|--------|--------|-------|
 | v1.0 | 2026-10-30 | (pending) | KDG | New unit: N-master Wishbone B4 shared-bus arbiter, round-robin or fixed priority, grant held for the owner's `CYC_O`. Bench with random masters, a grant reference model and a locked read-modify-write test through `wishbone_generic_master` (153 checks). FEAT-031. |
+| v1.1 | 2026-10-31 | (pending) | KDG | Bench: `wba_b4_mon` puts the shared `WishBone_if` B4 protocol checker on the slave port and on every master port of all six environments (165 checks). VER-015. |

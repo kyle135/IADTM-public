@@ -22,3 +22,7 @@ ALL_VERILOG_HDL_FILES += \
 ALL_VERILOG_HVL_FILES += \
 	$(abspath $(WBA_DIRECTORY)/../wishbone_generic_master/hdl)/wishbone_generic_master.sv \
 	$(WBA_HVL_DIRECTORY)/wishbone_bus_arbiter_tb.sv
+#----------------------------------------------------------------------------------------
+# The bench checks the slave port and every master port with the shared WishBone_if
+# protocol checker
+include $(abspath $(WBA_DIRECTORY)/../inc/wishbone_filelist.mk)
