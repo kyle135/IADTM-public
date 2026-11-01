@@ -20,4 +20,11 @@ clean: clean_global
 regression:
 	python3 $(THIS_MAKEFILE_DIRECTORY)sw/run_regression.py
 
-.PHONY: clean regression
+cycle_smoke:
+	$(VERILATOR) --binary --sv --timing --top-module ricoh_5a22_cycle_tb \
+	    -Wno-fatal -Wno-TIMESCALEMOD -Wno-MULTITOP $(addprefix -I,$(VERILOG_INCLUDE)) \
+	    --Mdir /tmp/ricoh_5a22_cycle_tb -o sim $(VERILOG_HDL_FILES) \
+	    $(RICOH_5A22_HVL_DIRECTORY)/ricoh_5a22_cycle_tb.sv
+	/tmp/ricoh_5a22_cycle_tb/sim
+
+.PHONY: clean regression cycle_smoke

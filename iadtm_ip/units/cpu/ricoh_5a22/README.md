@@ -46,8 +46,9 @@ Gates 0 through 6 and the interrupt half of Gate 7 (7A) are complete.
 `rico_5a22` boots from the reset vector and runs the full 65C816 instruction
 set in emulation and native mode, with 8/16-bit M/X widths, every addressing
 mode, block moves, and interrupts: /NMI, /IRQ, /ABORT, BRK, COP, and WAI, with
-the emulation and native frames and vectors. Cycle-exact bus timing against the
-WDC cycle tables (Gate 7B) is the remaining core work.
+the emulation and native frames and vectors. Gate 7B is in progress: unindexed
+direct-page accesses now use the D-dependent cycle count, with other WDC bus
+timing cases still open.
 
 ### Implemented and build-proven
 
@@ -140,15 +141,17 @@ WDC cycle tables (Gate 7B) is the remaining core work.
 
 ### Still missing
 
-- Cycle-exact bus timing (Gate 7B): the core spends more cycles per
-  instruction than the WDC cycle tables, so the VDA/VPA qualifiers are right per
-  access type but not per datasheet cycle. This includes the extra
-  direct-page cycle when D[7:0] is non-zero and the interrupt-sampling cycle
-  (an interrupt is checked only at the opcode fetch, and a /NMI edge that
-  arrives during that fetch is taken one instruction later).
-- All SNES-specific integration (clock divider, DMA/HDMA, H/V timers,
-  multiply/divide, joypad auto-read).
-- Synthesis results.
+- Gate 7B is not complete. `make cycle_smoke` checks `LDA dp` at 3/4 cycles,
+  `LDA dp,X` at 4/5 cycles for D[7:0] zero/nonzero, and BNE at 2/3/4 cycles
+  when not taken, taken on-page, and taken across a page. It also checks the
+  branch displacement and penalty qualifiers, plus native NMI vector reads at
+  `$FFEA/$FFEB` with VPB active-low and VDA-only qualification. A two-clock RDY
+  hold also verifies that the branch penalty state and bus remain stable. The
+  native NMI handler runs `ASL $0010` to check MLB on the RMW read/write phases.
+  Other indexed/indirect and page-cross timing, branch forms, interrupt sampling,
+  broader MLB traces, and WAI/RDY interaction still need WDC-table coverage.
+- Gates 8-12 remain: 65816 functional-ROM verification, synthesis closure, SNES
+  registers/timers, DMA/HDMA, and system bring-up.
 
 ## Design Work Spec
 

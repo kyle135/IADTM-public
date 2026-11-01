@@ -87,6 +87,8 @@ module ricoh_5a22_core
     localparam logic [4:0] S_MV_WR  = 5'd19;    // Block move: write destination byte, update registers
     localparam logic [4:0] S_STOP   = 5'd20;    // STP: halted until reset
     localparam logic [4:0] S_WAIT   = 5'd21;    // WAI: waiting for an interrupt line
+    localparam logic [4:0] S_DP_PEN = 5'd22;    // Direct-page misalignment penalty cycle
+    localparam logic [4:0] S_BR_PEN = 5'd23;    // Taken 8-bit branch page-cross cycle
 
     localparam logic [2:0] DST_NONE = 3'd0;     // No register result
     localparam logic [2:0] DST_C    = 3'd1;     // Accumulator
@@ -176,6 +178,8 @@ module ricoh_5a22_core
     logic [23:0] w_ea_next, w_ea2, w_ptr_hi_adr, w_ptr_bk_adr;
     logic        w_ea_indirect, w_ptr_dp, w_ptr3, w_is_store;
     logic [15:0] w_pc_inc, w_pc_m1, w_s_inc, w_s_dec;
+    logic [15:0] w_branch_target;
+    logic        w_branch_page_cross;
     logic [15:0] w_per_ea;                      // PER: next-instruction address plus the 16-bit offset
     logic [7:0]  w_pull_mask;
     logic [7:0]  w_push_data;
@@ -210,6 +214,8 @@ module ricoh_5a22_core
     assign w_is_store   = dec_wr && !dec_rmw;
     assign w_pc_inc     = reg_pc + 16'd1;
     assign w_pc_m1      = reg_pc - 16'd1;
+    assign w_branch_target = reg_pc + {{8{r_opr[7]}}, r_opr[7:0]};
+    assign w_branch_page_cross = (w_branch_target[15:8] != reg_pc[15:8]);
     assign w_per_ea     = reg_pc + r_opr[15:0];
     assign w_s_inc      = reg_e ? {8'h01, reg_s[7:0] + 8'h01} : (reg_s + 16'd1);
     assign w_s_dec      = reg_e ? {8'h01, reg_s[7:0] - 8'h01} : (reg_s - 16'd1);
@@ -725,7 +731,7 @@ module ricoh_5a22_core
                     end
                     if (x_branch) begin
                         we_pc = 2'b11;
-                        pc_in = reg_pc + {{8{r_opr[7]}}, r_opr[7:0]};
+                        pc_in = w_branch_target;
                     end
                     if (x_brl) begin
                         we_pc = 2'b11;
@@ -788,7 +794,14 @@ module ricoh_5a22_core
                     endcase
                     if ({1'b0, r_cnt} + 3'd1 == w_nopr) begin
                         r_cnt   <= 2'd0;
-                        r_state <= w_disp;
+                        if (dec_br && !x_branch && !x_brl) begin
+                            r_state <= S_FETCH;
+                        end else if (dec_am == AM_DP && reg_d[7:0] == 8'h00) begin
+                            r_ea    <= {8'h00, reg_d + {8'h00, i_dat}};
+                            r_state <= w_is_store ? S_WR : S_RD;
+                        end else begin
+                            r_state <= w_disp;
+                        end
                     end
                     else begin
                         r_cnt <= r_cnt + 2'd1;
@@ -796,6 +809,12 @@ module ricoh_5a22_core
                 end
                 S_EA: begin
                     r_ea    <= w_ea_next;
+                    if (dec_dp && dec_am != AM_DP && reg_d[7:0] != 8'h00)
+                        r_state <= S_DP_PEN;
+                    else
+                        r_state <= w_ea_indirect ? S_PTR_LO : (w_is_store ? S_WR : S_RD);
+                end
+                S_DP_PEN: begin
                     r_state <= w_ea_indirect ? S_PTR_LO : (w_is_store ? S_WR : S_RD);
                 end
                 S_PTR_LO: begin
@@ -830,8 +849,12 @@ module ricoh_5a22_core
                 end
                 S_EXEC: begin
                     r_wr    <= alu_y;
-                    r_state <= (dec_mn == MN_PEI) ? S_PUSH : ((x_dest == DST_MEM) ? S_WR : S_FETCH);
+                    if (x_branch && w_branch_page_cross)
+                        r_state <= S_BR_PEN;
+                    else
+                        r_state <= (dec_mn == MN_PEI) ? S_PUSH : ((x_dest == DST_MEM) ? S_WR : S_FETCH);
                 end
+                S_BR_PEN: r_state <= S_FETCH;
                 S_WR: begin
                     if (w_wide && r_cnt == 2'd0) begin
                         r_cnt <= 2'd1;
