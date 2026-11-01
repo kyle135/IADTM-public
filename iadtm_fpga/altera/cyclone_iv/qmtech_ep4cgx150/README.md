@@ -66,9 +66,9 @@ is experimental and is not the carrier described by this FPGA image.
 ## Project Status
 
 - **Build:** Quartus 18.0 synthesis, fit and TimeQuest completed on 2026-11-01;
-  all analyzed 25 MHz and 50 MHz paths pass setup and hold. TimeQuest still
-  reports unconstrained paths; see **Timing Closure Results**. The APB
-  peripherals are absent from the netlist (`BUG-023`).
+  all analyzed 25 MHz and 50 MHz paths pass setup and hold. The latest worst
+  setup slack is +0.070 ns. TimeQuest still reports unconstrained paths; see
+  **Timing Closure Results**.
 - **CPU and memory:** The RTL contains four MIPS32 cores, 32 MB of on-board
   SDRAM, a 16 KiB boot ROM and a 64 MB Tang SDRAM APB path.
 - **Peripherals:** VGA, CP2102 UART, Pmod SF3 SPI NOR, Tang SDRAM and microSD
@@ -452,11 +452,14 @@ starts at CP0 `EntryHi`, traverses the DMMU lookup and data path, and ends at
 the ALU; the registered MFC0 mux is no longer the critical path. The fit uses
 97,861 LEs (65 %), 29,731 registers, 76 9-bit multipliers and 118 of 426 pins.
 
-All analyzed paths on the main and SDRAM #2 clocks pass, with +0.777 ns worst
-setup slack. TimeQuest also reports that the design is not fully constrained
-and warns about unmatched reset/PS2 filters; this result is not full I/O timing
-sign-off. The APB logic is absent from the fitted netlist (`BUG-023`), and the
-25 MHz clock has not been validated on hardware.
+The 2026-11-01 rebuild retains the APB bridge and peripheral logic: the previous
+always-ready handshake could assert and clear `PENABLE` on the same edge, so no
+APB access phase reached the slaves. The bridge now waits until `PENABLE` is
+already high before accepting `PREADY`. The latest fit uses 99,228 LEs and
+30,031 registers; TimeQuest reports +0.070 ns worst setup slack and +0.166 ns
+worst hold slack. It still reports unconstrained paths and unmatched reset/PS2
+filters; this is not full I/O timing sign-off, and the 25 MHz clock has not been
+validated on hardware.
 
 ---
 
@@ -524,6 +527,7 @@ own: it passes at 20 MHz with 102 µs to spare per window but only 20 µs at 50 
 ```bash
 make stage0_boot_check        # boot ROM decode on both CPU ports
 make stage0_boot_check_cpu    # boot the cores from the stage-0 image (fails until BUG-028)
+make dport_apb_path_check     # exercise data port through the APB bridge at 0x1000_0080
 ```
 
 [`hvl/stage0_boot_tb.sv`](hvl/stage0_boot_tb.sv) builds `fpga_top` under Verilator from the
@@ -601,11 +605,6 @@ Resolve board power, `nCONFIG`/`nSTATUS`/`CONF_DONE`, `nCE`, and MSEL state befo
 
 ## Known Issues & Limitations
 
-- No APB peripheral is reachable in the synthesized design: Quartus removes
-  every APB slave's register file because the AHB-to-APB bridge never leaves
-  idle (its select from the CPU data port is never true in the netlist), so the
-  console UART, SPI NOR, SDRAM #2, VGA and microSD are absent from the build.
-  Tracked as `BUG-023`.
 - The latest physical-board programming attempt leaves `CONF_DONE` low even
   though JTAG detects the device and starts the SOF transfer.
 - Stage-0 cannot run on the cores yet. `mips32_1`'s AHB ports leave line-refill
@@ -959,6 +958,7 @@ committed (the tracked prepare-commit-msg hook auto-applies only the area tag, n
 
 | Date | Commit | Change | Author |
 |------|--------|--------|--------|
+| 2026-11-01 | (pending) | **BUG-023 resolved:** the bridge tested `PREADY` on the first `ST_ENABLE` edge, when registered `PENABLE` was still low; with the APB cluster's always-ready response, the same edge asserted and cleared `PENABLE`, so Quartus removed the APB access logic. Completion now requires `PREADY && r_penable`. The GX150 `dport_apb_path_check` passes through `data_memory`, the four-master arbiter, the peripheral decode and the bridge at `0x1000_0080`. Quartus 18.0 synthesis, fit and STA pass; the fitted design retains 30,031 registers (99,228 LEs), with +0.070 ns worst setup and +0.166 ns worst hold slack. Full core boot remains blocked by `BUG-026`, `BUG-028` and `BUG-029`. `BUG-023` removed from `ISSUES.md`. | Kyle D. Gilsdorf |
 | 2026-11-01 | (pending) | **FEAT-023 complete:** registered the CP0 sparse read mux at the RD/EX boundary, preserving MFC0 pipeline latency and forwarding same-edge CP0/TLB updates; parallelized the fully associative MMU match/result reduction after TimeQuest exposed the DMMU path as the new critical path. Restored the PLL CPU output to 25 MHz and updated CPU/APB/SDRAM #1 clocks, UART baud timing, board constraints and simulation models. Four directed CP0 read-path cases pass; `hvl_check`, `stage0_boot_check` and the MMU randomized lookup test pass. Quartus 18.0 post-fit/STA: 25 MHz CPU Fmax 25.5 MHz, worst setup +0.777 ns and minimum hold +0.167 ns; 50 MHz SDRAM #2 setup/hold also pass. TimeQuest still reports unconstrained paths and unmatched reset/PS2 filters; APB logic is absent from the fitted netlist (`BUG-023`), and the clock is not yet hardware-validated. `FEAT-023` removed from `ISSUES.md`. | Kyle D. Gilsdorf |
 | 2026-07-03 | `f6c0b569` | Created; **reduced the CPU/main clock 25→20 MHz** (50 ns period) to close timing — the ~64 ns combinational MFC0/CP0 read path violated the 40 ns budget at 25 MHz (−25 ns setup); at 20 MHz the worst corner is **+8.4 ns** (Slow 1200mV 100C), all corners PASS (~20% CPU-speed cost; 25 MHz restore = pipeline the CP0 read path, tracked in Future Work); bitstream generated & validated | Kyle D. Gilsdorf |
 | 2026-07-21 | `b3e3aac9` | Board-projects documentation refresh (README wording, multi-board commit) | Kyle D. Gilsdorf |

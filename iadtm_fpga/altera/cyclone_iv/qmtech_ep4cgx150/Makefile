@@ -38,7 +38,7 @@ CABLE       ?= USB-Blaster [$(EP4CGX150_USB_PATH)]
 
 PROJECT_FILE := $(PROJECT_DIR)/$(PROJECT).qpf
 
-.PHONY: all build synth fit asm sta bit program sim quartus_sim clean help bootrom_sync quartus_check_ep4cgx150 ocd_check_ep4cgx150 program_openocd sdram_refresh_check hvl_check stage0_boot_check stage0_boot_check_cpu
+.PHONY: all build synth fit asm sta bit program sim quartus_sim clean help bootrom_sync quartus_check_ep4cgx150 ocd_check_ep4cgx150 program_openocd sdram_refresh_check hvl_check stage0_boot_check stage0_boot_check_cpu dport_apb_path_check
 
 all: bit
 
@@ -215,7 +215,22 @@ stage0_boot_check:
 stage0_boot_check_cpu: STAGE0_RUNS = $(STAGE0_CPU_RUNS)
 stage0_boot_check_cpu: stage0_boot_check
 
+DPORT_PATH_SRCS := ../../../../iadtm_ip/units/cpu/mips32_1/hdl/mips32_1_hdl_pkg.sv \
+                   ../../../../iadtm_ip/units/cpu/mips32_1/data_memory/hdl/data_memory.sv \
+                   ../../../../iadtm_ip/units/cpu/mips32_1x4/hdl/ahb_4_to_1_arbiter.sv \
+                   ../../../../iadtm_ip/units/apb/hdl/ahb_to_apb_bridge.sv
+
+dport_apb_path_check:
+	@rm -f dport_apb_path_check.log
+	$(VERILATOR) --binary --timing -Wno-fatal -Wno-lint -Wno-style -sv \
+	    --top-module dport_apb_path_tb --Mdir obj_dport_apb_path -o sim $(DPORT_PATH_SRCS) \
+	    hvl/dport_apb_path_tb.sv > obj_dport_apb_path.log 2>&1 \
+	    || { cat obj_dport_apb_path.log; exit 1; }
+	./obj_dport_apb_path/sim | tee dport_apb_path_check.log | grep '^\[dport_apb_path_tb\]'
+	@grep -q 'RESULT: PASS' dport_apb_path_check.log
+
 clean:
+	rm -rf obj_dport_apb_path obj_dport_apb_path.log dport_apb_path_check.log
 	rm -rf $(STAGE0_OBJ) $(STAGE0_OBJ).log stage0_boot_check.log
 	rm -rf obj_hvl_check obj_hvl_check.log hvl_check.log
 	rm -rf obj_refresh_* sdram_refresh.log
@@ -242,6 +257,7 @@ help:
 	  '  make hvl_check - run the SDRAM controller and apb_sdram checkers (Verilator)' \
 	  '  make stage0_boot_check - check the boot ROM decode on both CPU ports (Verilator)' \
 	  '  make stage0_boot_check_cpu - boot the cores from the stage-0 image (fails: BUG-028)' \
+	  '  make dport_apb_path_check - check the CPU data-to-APB path at 0x1000_0080' \
 	  '  make clean  - remove Quartus-generated build artifacts' \
 	  '' \
 	  'Variables:' \

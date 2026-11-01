@@ -116,7 +116,7 @@ module ahb_to_apb_bridge #(
                 //--------------------------------------------------------------
                 ST_ENABLE: begin
                     r_penable <= 1'b1;
-                    if (PREADY) begin
+                    if (PREADY && r_penable) begin
                         r_hrdata  <= PRDATA;
                         r_psel    <= 1'b0;
                         r_penable <= 1'b0;
