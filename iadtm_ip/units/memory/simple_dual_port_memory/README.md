@@ -70,7 +70,7 @@ selects `"SKY130_SRAM"` is an elaboration `$error`.
 
 Key features:
 
-- **Per-byte write strobes** (`i_wstrb[(D+7)/8-1:0]`) let a caller merge
+- **Per-byte write strobes** (`i_wstrb[WB-1:0]`, one per `B`-bit byte) let a caller merge
   a byte-level update without a read-modify-write. Tie all-ones for a
   whole-word write (no behavioural change vs. the strobe-less form).
 - **`REGISTERED` parameter** picks between registered (1-cycle latency,
@@ -94,10 +94,10 @@ flowchart LR
         WD["i_wdat[D-1:0]"] --> WP["Write\nLogic"]
         WA["i_wadr[A-1:0]"] --> WP
         WE["i_wena"] --> WP
-        WS["i_wstrb[B-1:0]"] --> WP
+        WS["i_wstrb[WB-1:0]"] --> WP
     end
     subgraph Storage
-        WP -->|"mem[i_wadr][b*8+:8] ← i_wdat[b*8+:8]\n(for each strobed byte b)"| MEM["mem[0:N-1]\n(D bits wide)"]
+        WP -->|"mem[i_wadr][b*B+:B] ← i_wdat[b*B+:B]\n(for each strobed byte b)"| MEM["mem[0:N-1]\n(D bits wide)"]
     end
     subgraph "Read Port"
         MEM -->|"o_rdat ← mem[i_radr]"| RP["Read\nRegister\n(optional reset via i_rst_n)"]
@@ -124,7 +124,8 @@ flowchart LR
 
 | Parameter         | Type      | Default | Description |
 |-------------------|-----------|---------|-------------|
-| `D`               | `int`     | 32      | Data bus width in bits (default for both `DW` and `DR`). Must be a multiple of 8 when any bit of `i_wstrb` is ever de-asserted (i.e. sub-word writes are used). |
+| `D`               | `int`     | 32      | Data bus width in bits (default for both `DW` and `DR`). Must be a multiple of `B` when any bit of `i_wstrb` is ever de-asserted (i.e. sub-word writes are used). |
+| `B`               | `int`     | 8       | Bits per byte: the lane width of `i_wstrb` and `i_rstrb`. The `"ALTERA"` path passes it to the `altsyncram` `byte_size` (8 or 9 on Cyclone IV); `"SKY130_SRAM"` needs 8 |
 | `N`               | `int`     | 1024    | Number of write words in the RAM |
 | `A`               | `int`     | 10      | Write address width (`i_wadr`); 10 matches the default `N = 1024` |
 | `REGISTERED`      | `bit`     | `1`     | `1` = registered read (1-cycle latency); `0` = combinational read |
@@ -141,8 +142,8 @@ Derived constants:
 
 | Constant | Formula     | Description                                    |
 |----------|-------------|------------------------------------------------|
-| `B`      | `(DW + 7)/8`| Write byte-enable width (`i_wstrb` width)       |
-| `RB`     | `(DR + 7)/8`| Read byte-enable width (`i_rstrb` width)        |
+| `WB`     | `ceil(DW / B)`| Write byte-enable width (`i_wstrb` width)     |
+| `RB`     | `ceil(DR / B)`| Read byte-enable width (`i_rstrb` width)      |
 | `DM`     | `min(DW, DR)`| Storage word width (the narrower port)         |
 | `NM`     | `N * DW / DM`| Storage words in the array                     |
 
@@ -167,7 +168,7 @@ All ports follow the IADTM coding-standard direction prefix convention
 |-----------|-----|-------------------|----------------|
 | `i_wadr`  | in  | `[A-1:0]`         | Write address  |
 | `i_wena`  | in  | 1                 | Write enable (master gate over the whole-word write) |
-| `i_wstrb` | in  | `[B-1:0]`         | Per-byte write strobes. Bit `b` set ⇒ `mem[i_wadr][b*8 +: 8]` updates from `i_wdat[b*8 +: 8]`. Tie all-ones for a whole-word write. |
+| `i_wstrb` | in  | `[WB-1:0]`        | Per-byte write strobes. Bit `b` set ⇒ `mem[i_wadr][b*B +: B]` updates from `i_wdat[b*B +: B]`. Tie all-ones for a whole-word write. |
 | `i_wdat`  | in  | `[DW-1:0]`        | Write data bus |
 
 ### 4.3 Read Interface
@@ -213,7 +214,7 @@ sequenceDiagram
 | `i_clk` edge | `i_wena` | `i_wstrb` | `i_wadr` | `i_wdat` | Action                                                   |
 |--------------|----------|-----------|----------|----------|----------------------------------------------------------|
 | posedge      | 1        | all-ones  | addr     | data     | `mem[addr] ← data` (whole-word write)                    |
-| posedge      | 1        | partial   | addr     | data     | For each `b` where `i_wstrb[b]=1`: `mem[addr][b*8 +: 8] ← data[b*8 +: 8]` |
+| posedge      | 1        | partial   | addr     | data     | For each `b` where `i_wstrb[b]=1`: `mem[addr][b*B +: B] ← data[b*B +: B]` |
 | posedge      | 1        | all-zeros | addr     | —        | No bytes update (functionally a no-op write — prefer `i_wena = 0`) |
 | posedge      | 0        | x         | —        | —        | No write                                                 |
 
@@ -306,7 +307,7 @@ The `IMPLEMENTATION = "SKY130_SRAM"` hard-macro mapping applies to the default 3
 ### 6.6 Read Byte Enables (`READ_STRB`)
 
 With `READ_STRB = 1` the `i_rstrb` bits select which bytes of the read word are returned: byte
-`b` of `o_rdat` (bits `b*8 +: 8`) is the array data when `i_rstrb[b] = 1` and **zero** when it is
+`b` of `o_rdat` (bits `b*B +: B`) is the array data when `i_rstrb[b] = 1` and **zero** when it is
 0, for both registered and combinational read. With `READ_STRB = 0` the port is ignored (tie it
 high) and the full word is returned. The array is never modified by a read. A partial last byte
 (`DR` not a multiple of 8) follows its own enable bit.
@@ -464,3 +465,4 @@ No known functional issues. Optional enhancements parked for later:
 | 2026-05-18 | Kyle Gilsdorf  | Closed all three §10 enhancements: added per-byte write strobes (`i_wstrb`), optional synchronous reset of `o_rdat` (`RESET_RDAT` + `i_rst_n`), and `$readmemh` preload (`MEM_INIT_FILE`). Extended testbench from 6 → 24 directed PASS cases (T7 byte-enable, T8 RESET_RDAT, T9 MEM_INIT_FILE). axim_bram lane instantiations updated to pass the new ports; foundry-realistic FF / area unchanged because byte-strobe is tied all-ones inside the per-lane wrapper. | • [closed] Byte-enable write port — `i_wstrb`<br>• [closed] Optional reset on `o_rdat` — `RESET_RDAT` + `i_rst_n`<br>• [closed] Initial-contents support — `MEM_INIT_FILE` |
 | 2026-10-09 | Kyle D. Gilsdorf | Added asymmetric port widths (`DW` / `DR`, `AR`: lowest storage word in the LSBs, byte strobes per byte or whole-word for non-byte widths), read byte enables (`READ_STRB` + `i_rstrb`: a disabled byte reads zero) and a production error-injection mask on the read data (`INJECT_PORT` + `i_einj_mask`: XOR on the read only, before the byte enables and the output register). Defaults leave an existing instantiation unchanged; every instantiation in the repository now ties the two new inputs. `SYNC_READ` in this README and the IP-XACT is now `REGISTERED` (the HDL name). `fifo_synchronous` now connects the write strobe, the reset and the address width it had left open (writes were silently dropped). New `sdp_env` bench (eight configurations, flat-bit reference model) and 15 mutants. | • FEAT-029: read byte enables, asymmetric port widths and a production error-injection port |
 | 2026-10-31 | Kyle D. Gilsdorf | The `"ALTERA"` path builds in Quartus Prime 18.0, which had never compiled it: the `"SKY130_SRAM"` bank loop declared its genvar in the `for` header, which Quartus 18 rejects (error 10170) whatever the `IMPLEMENTATION`, and the `altsyncram` left `rdcontrol_reg_b` at its `"CLOCK1"` default, so `rden_b` needed a `clock1` the single-clock RAM does not have (error 272006). `rdcontrol_reg_b` is now `"CLOCK0"`. Found with `axim_bram` (HW-010), whose Quartus lanes use this path: 16 M9K with `OLD_DATA` on the Cyclone IV GX. The README notes that Quartus builds the `"RTL"` path as a dual-clock RAM with undefined same-address read during write. | • Quartus 18 could not parse the module<br>• `"ALTERA"` path did not elaborate in Quartus |
+| 2026-10-31 | Kyle D. Gilsdorf | The module elaborates again. `ac07ed82` added the `B` (bits per byte) parameter but kept the derived `localparam int B = (DW + 7) / B` for the write-strobe width, a duplicate declaration that Verilator 5.052 rejects, so no Verilator build that includes this memory compiled (`axim_bram`, `axim_fifo`, `apb_memory`, `fifo_synchronous`, `tg16` and the other users). The strobe widths are now `WB = ceil(DW / B)` and `RB = ceil(DR / B)`, the byte lanes and the asymmetric-width strobes use `B` instead of 8, the `altsyncram` gets `byte_size = B`, and the `"SKY130_SRAM"` path requires `B = 8`. With `B = 8` every port keeps its width. The `sdp_env` bench passes 48,305 checks and `axim_bram` 30 of 30 under Verilator 5.052. | • Duplicate declaration of `B`: the module did not elaborate |

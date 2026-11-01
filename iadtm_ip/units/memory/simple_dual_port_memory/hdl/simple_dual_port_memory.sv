@@ -7,10 +7,11 @@
 //
 //   Features:
 //     - REGISTERED     : 1 = registered (1-cycle) read; 0 = combinational read.
-//     - i_wstrb        : per-byte write strobes ((DW+7)/8 bits wide). Assert all-ones
+//     - B              : bits per byte (default 8): the lane width of i_wstrb and i_rstrb.
+//     - i_wstrb        : per-byte write strobes (ceil(DW/B) bits wide). Assert all-ones
 //                        for a whole-word write; assert a subset to merge a byte-level
 //                        update without a read-modify-write at the caller. Requires
-//                        DW to be a multiple of 8.
+//                        DW to be a multiple of B.
 //     - RESET_RDAT     : 1 = i_rst_n synchronously clears o_rdat to 0 (REGISTERED=1 only).
 //                        0 = no reset port effect; matches vendor BRAM read-port primitive.
 //     - MEM_INIT_FILE  : non-empty string => `$readmemh` loads memory contents at
@@ -33,15 +34,16 @@
 //                        Meant for self-test of ECC and error-handling logic in
 //                        production builds.
 //     - IMPLEMENTATION : "RTL" = inferred memory.
-//                        "ALTERA"  = altsyncram DUAL_PORT; needs DW=DR=D (a multiple of 8).
+//                        "ALTERA"  = altsyncram DUAL_PORT; needs DW=DR=D (a multiple of B).
 //                        "XILINX"  = RAMB16_S9_S9 (port A writes, port B reads); needs DW=DR=9,
 //                        A<=11 and uses only i_wstrb[0].
 //                        Both vendor paths need REGISTERED=1, RESET_RDAT=0, no MEM_INIT_FILE,
 //                        READ_STRB=0 and INJECT_PORT=0, and read old data on a same-address
 //                        write.
 //                        "SKY130_SRAM" = four OpenRAM sky130_sram_1kbyte_1rw1r_32x256_8
-//                        macros. The macro path needs DW=DR=32, N=1024, A=10, REGISTERED=1,
-//                        RESET_RDAT=0, no MEM_INIT_FILE, READ_STRB=0 and INJECT_PORT=0.
+//                        macros. The macro path needs B=8, DW=DR=32, N=1024, A=10,
+//                        REGISTERED=1, RESET_RDAT=0, no MEM_INIT_FILE, READ_STRB=0 and
+//                        INJECT_PORT=0.
 //                        The default is "SKY130_SRAM" when the SKY130_SRAM define is set,
 //                        else "RTL".
 //---------------------------------------------------------------------------------------
@@ -49,7 +51,7 @@ module simple_dual_port_memory
 #(  //----------------------------------//--------------------------------------------------
     // Parameters                       // Descriptions
     //----------------------------------//--------------------------------------------------
-    parameter int       D             = 32,    // Data bus width in bits (multiple of 8 when using i_wstrb < all-ones)
+    parameter int       D             = 32,    // Data bus width in bits (multiple of B when using i_wstrb < all-ones)
     parameter int       B             = 8,     // Bits in a Byte
     parameter int       N             = 1024,  // Number of elements in the RAM (write words)
     parameter int       A             = 10,    // Write address width; 10 matches the default N=1024
@@ -77,14 +79,14 @@ module simple_dual_port_memory
     //-------------------------------------//--------------------------------------------------
     input  wire [A-1:0]        i_wadr,     // Write address
     input  wire                i_wena,     // Write enable
-    input  wire [(DW+7)/B-1:0] i_wstrb,    // Per-byte write strobes (assert all-ones for whole-word write)
+    input  wire [(DW-1)/B:0]   i_wstrb,    // Per-byte write strobes (assert all-ones for whole-word write)
     input  wire [DW-1:0]       i_wdat,     // Write data bus
     //-------------------------------------//--------------------------------------------
     // Read Interface                      // Descriptions
     //-------------------------------------//--------------------------------------------
     input  wire [AR-1:0]       i_radr,     // Read address
     input  wire                i_rena,     // Read enable (gates output register when REGISTERED=1)
-    input  wire [(DR+7)/B-1:0] i_rstrb,    // Per-byte read enables (READ_STRB=1; ignored otherwise)
+    input  wire [(DR-1)/B:0]   i_rstrb,    // Per-byte read enables (READ_STRB=1; ignored otherwise)
     input  wire [DR-1:0]       i_einj_mask,// Error-injection mask XORed into the read data (INJECT_PORT=1; ignored otherwise)
     output reg  [DR-1:0]       o_rdat      // Read data bus
 );
@@ -93,8 +95,8 @@ module simple_dual_port_memory
     //-------------------------------------------------------------------------------------
     // Local Parameters
     //-------------------------------------------------------------------------------------
-    localparam int B  = (DW + 7) / B;                 // Write byte-enable width
-    localparam int RB = (DR + 7) / B;                 // Read byte-enable width
+    localparam int WB = (DW - 1) / B + 1;             // Write byte-enable width: ceil(DW / B)
+    localparam int RB = (DR - 1) / B + 1;             // Read byte-enable width: ceil(DR / B)
     localparam int DM = (DW < DR) ? DW : DR;          // Storage word width (the narrower port)
     localparam int RW = DW / DM;                      // Storage words per write word
     localparam int RR = DR / DM;                      // Storage words per read word
@@ -129,7 +131,7 @@ module simple_dual_port_memory
     // Module Instances and RTL Implementation
     //-------------------------------------------------------------------------------------
     generate
-        if (IMPLEMENTATION == "SKY130_SRAM" && DW == 32 && DR == 32 && N == 1024 && A == 10 && REGISTERED &&
+        if (IMPLEMENTATION == "SKY130_SRAM" && B == 8 && DW == 32 && DR == 32 && N == 1024 && A == 10 && REGISTERED &&
             !RESET_RDAT && MEM_INIT_FILE == "" && !READ_STRB && !INJECT_PORT) begin : gen_sky130_sram
             wire [31:0] bank_rdat [0:3];
             wire [3:0]  read_bank_select  = 4'b0001 << i_radr[9:8];
@@ -191,7 +193,7 @@ module simple_dual_port_memory
 
             // Write port
             if (DW == DR) begin : gen_symmetric_write
-                if (B == 1) begin : gen_whole_word_write
+                if (WB == 1) begin : gen_whole_word_write
                     always @(posedge i_clk) begin
                         if (i_wena && i_wstrb[0])
                             mem[i_wadr] <= i_wdat;
@@ -199,7 +201,7 @@ module simple_dual_port_memory
                 end else begin : gen_byte_write
                     always @(posedge i_clk) begin
                         if (i_wena) begin
-                        for (int b = 0; b < B; b = b + 1) begin
+                        for (int b = 0; b < WB; b = b + 1) begin
                             if (i_wstrb[b])
                                 mem[i_wadr][b*B +: B] <= i_wdat[b*B +: B];
                         end
@@ -211,10 +213,10 @@ module simple_dual_port_memory
                 always @(posedge i_clk) begin
                     if (i_wena) begin
                         for (int k = 0; k < RW; k = k + 1) begin
-                            if (DM % 8 == 0) begin
-                                for (int jj = 0; jj < DM / 8; jj = jj + 1)
-                                    if (i_wstrb[k * (DM / 8) + jj])
-                                        mem[i_wadr * RW + k][jj*8 +: 8] <= i_wdat[k*DM + jj*8 +: 8];
+                            if (DM % B == 0) begin
+                                for (int jj = 0; jj < DM / B; jj = jj + 1)
+                                    if (i_wstrb[k * (DM / B) + jj])
+                                        mem[i_wadr * RW + k][jj*B +: B] <= i_wdat[k*DM + jj*B +: B];
                             end else begin
                                 if (i_wstrb[0])
                                     mem[i_wadr * RW + k] <= i_wdat[k*DM +: DM];
@@ -255,6 +257,7 @@ module simple_dual_port_memory
                     .widthad_a      ( A              ), // Write address width in bits
                     .numwords_a     ( N              ), // Number of write words
                     .width_byteena_a( D / B          ), // One write strobe per byte
+                    .byte_size      ( B              ), // Bits per byte (8 or 9 on Cyclone IV)
                     .width_b        ( D              ), // Read data width in bits
                     .widthad_b      ( A              ), // Read address width in bits
                     .numwords_b     ( N              ), // Number of read words
@@ -273,7 +276,7 @@ module simple_dual_port_memory
                     //----------------------------------//-------------------------------
                     .address_a      ( i_wadr         ), // [A] Address
                     .wren_a         ( i_wena         ), // [1] Write Enable
-                    .byteena_a      ( i_wstrb        ), // [D/8] Byte Strobe
+                    .byteena_a      ( i_wstrb        ), // [D/B] Byte Strobe
                     .data_a         ( i_wdat         ), // [D-1] Write data
                     //----------------------------------//-------------------------------
                     // Port B (Read Port)               // Size & Descriptions
@@ -282,7 +285,7 @@ module simple_dual_port_memory
                     .rden_b         ( i_rena         ), // [1] Read Enable
                     .q_b            ( o_rdat         )); // [D-1] Read data
             end else begin : gen_bad_cfg
-                initial $error("simple_dual_port_memory: ALTERA needs DW=DR=D (multiple of 8), REGISTERED=1, RESET_RDAT=0, empty MEM_INIT_FILE, READ_STRB=0, INJECT_PORT=0");
+                initial $error("simple_dual_port_memory: ALTERA needs DW=DR=D (multiple of B), REGISTERED=1, RESET_RDAT=0, empty MEM_INIT_FILE, READ_STRB=0, INJECT_PORT=0");
             end
         end else if (IMPLEMENTATION == "XILINX") begin : gen_xilinx
             if (DW == 9 && DR == 9 && A <= 11 && REGISTERED && !RESET_RDAT &&
@@ -327,7 +330,7 @@ module simple_dual_port_memory
                 initial $error("simple_dual_port_memory: XILINX needs DW=DR=9, A<=11, REGISTERED=1, RESET_RDAT=0, empty MEM_INIT_FILE, READ_STRB=0, INJECT_PORT=0");
             end
         end else if (IMPLEMENTATION == "SKY130_SRAM") begin : gen_bad_cfg
-            initial $error("simple_dual_port_memory: SKY130_SRAM needs DW=DR=32, N=1024, A=10, REGISTERED=1, RESET_RDAT=0, empty MEM_INIT_FILE, READ_STRB=0, INJECT_PORT=0");
+            initial $error("simple_dual_port_memory: SKY130_SRAM needs B=8, DW=DR=32, N=1024, A=10, REGISTERED=1, RESET_RDAT=0, empty MEM_INIT_FILE, READ_STRB=0, INJECT_PORT=0");
         end else begin : gen_bad_implementation
             initial $error("simple_dual_port_memory: unknown IMPLEMENTATION \"%s\" (RTL, ALTERA, XILINX or SKY130_SRAM)", IMPLEMENTATION);
         end
