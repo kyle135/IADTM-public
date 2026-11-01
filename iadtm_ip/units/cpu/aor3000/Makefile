@@ -12,6 +12,8 @@ UNIT_NAME    := aor3000
 TOP_NAME     := aoR3000
 FPGA_SYNTH_TOP := $(TOP_NAME)
 LIBRELANE_CLOCK_PORT := clk
+# The third-party aoR3000 sources use signals before declaring them
+LIBRELANE_SLANG_OPTS := --allow-use-before-declare
 
 include $(abspath $(IADTM_IP_DIRECTORY)/inc/tools.mk)
 include $(abspath $(MAKEFILE_DIRECTORY)/inc/aor3000_filelist.mk)

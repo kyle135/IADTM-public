@@ -5,7 +5,11 @@
  * Copyright (C) 2014 Aleksander Osman
  */
 
-module model_mult(
+module model_mult #(
+    parameter widtha    = 1,
+    parameter widthb    = 1,
+    parameter widthp    = 2
+)(
     input                           clk,
     input signed    [widtha-1:0]    a,
     input signed    [widthb-1:0]    b,
@@ -14,9 +18,6 @@ module model_mult(
 
 //------------------------------------------------------------------------------
 
-parameter widtha = 1;
-parameter widthb = 1;
-parameter widthp = 2;
 
 //------------------------------------------------------------------------------
 

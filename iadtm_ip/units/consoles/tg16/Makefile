@@ -11,6 +11,10 @@ IP_NAME   := consoles
 UNIT_NAME := tg16
 TOP_NAME  := tg16
 VERILATOR_USE_UVM := 0
+# The board top tg16 instantiates Altera's altpll; LibreLane prepares the system below it
+LIBRELANE_TOP := tg16_system
+# yosys-slang cannot inline the t_dat inout connection (yosys-slang issue #143)
+LIBRELANE_SLANG_OPTS := --best-effort-hierarchy
 
 include $(abspath $(IADTM_IP_DIRECTORY)/inc/tools.mk)
 include $(abspath $(MAKEFILE_DIRECTORY)/inc/tg16_filelist.mk)

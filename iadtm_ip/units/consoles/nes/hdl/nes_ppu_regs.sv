@@ -169,7 +169,7 @@ module nes_ppu_regs
             o_oam_dat    <= 8'h00;
             o_oam_wr      <= 1'b0;
             for (int i = 0; i < 256; i++) begin
-                r_oam_mem[i] = 8'h00;
+                r_oam_mem[i] <= 8'h00;
             end
             r_sts_vblank <= 1'b0;
             r_scroll_latch <= 1'b0;

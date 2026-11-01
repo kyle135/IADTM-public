@@ -134,19 +134,25 @@ module sms_psg
     // 10-bit data is (msb) d9 d8 d7 d6 d5 d4 d3 d2 d1 d0 (lsb)
 
     integer tone_idx;
+    // The reset test is the outer if, around the loop, so synthesis sees the usual
+    // asynchronous-reset flip-flop pattern
     always_ff @(posedge i_clk, negedge i_rst_n) begin : TONE_GEN
-        for (tone_idx = 0; tone_idx < 3; tone_idx = tone_idx + 1) begin
-            if (!i_rst_n) begin
+        if (!i_rst_n) begin
+            for (tone_idx = 0; tone_idx < 3; tone_idx = tone_idx + 1) begin
                 r_cnt[tone_idx] <= 10'd0;
                 r_out[tone_idx] <= 1'b0;
             end
-            else if (r_cnt[tone_idx] == 10'd0) begin    // Counter has reached zero, reload and toggle output if frequency is non-zero
-                r_cnt[tone_idx] <= r_freq[tone_idx];    // Reload the counter with the current frequency value
-                if (r_freq[tone_idx] != 10'd0)          // Toggle the output only if the frequency is non-zero
-                    r_out[tone_idx] <= ~r_out[tone_idx];// Toggle the output to generate the square wave for the tone channel
-            end
-            else begin
-                r_cnt[tone_idx] <= r_cnt[tone_idx] - 10'd1;// Decrement the counter for the tone channel
+        end
+        else begin
+            for (tone_idx = 0; tone_idx < 3; tone_idx = tone_idx + 1) begin
+                if (r_cnt[tone_idx] == 10'd0) begin         // Counter has reached zero, reload and toggle output if frequency is non-zero
+                    r_cnt[tone_idx] <= r_freq[tone_idx];    // Reload the counter with the current frequency value
+                    if (r_freq[tone_idx] != 10'd0)          // Toggle the output only if the frequency is non-zero
+                        r_out[tone_idx] <= ~r_out[tone_idx];// Toggle the output to generate the square wave for the tone channel
+                end
+                else begin
+                    r_cnt[tone_idx] <= r_cnt[tone_idx] - 10'd1;// Decrement the counter for the tone channel
+                end
             end
         end
     end

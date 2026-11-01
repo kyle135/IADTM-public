@@ -5,7 +5,10 @@
  * Copyright (C) 2014 Aleksander Osman
  */
 
-module model_simple_dual_ram(
+module model_simple_dual_ram #(
+    parameter width     = 1,
+    parameter widthad   = 1
+)(
     input                       clk,
     
     input       [widthad-1:0]   address_a,
@@ -16,8 +19,6 @@ module model_simple_dual_ram(
     input       [width-1:0]     data_b
 ); /* verilator public_module */
 
-parameter width     = 1;
-parameter widthad   = 1;
 
 reg [width-1:0] mem [(2**widthad)-1:0];
 

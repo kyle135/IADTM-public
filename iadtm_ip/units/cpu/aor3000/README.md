@@ -1,8 +1,9 @@
 # aor3000 - aoR3000 MIPS I Core
 
 This unit packages the upstream aoR3000 core as an IADTM CPU IP block. The
-imported RTL remains unmodified under `hdl/`; its original BSD license is
-preserved in [LICENSE](LICENSE).
+imported RTL under `hdl/` is upstream apart from declaration order (see
+[ASIC Preparation](#asic-preparation)); its original BSD license is preserved in
+[LICENSE](LICENSE).
 
 ## Current Status
 
@@ -32,3 +33,14 @@ MIPS NOPs through an always-ready memory model.
 The next regression should use an Avalon responder that models returned-burst
 timing precisely enough to prove instruction retirement and a data-store
 transaction, before adding interrupt and MMU coverage.
+
+## ASIC Preparation
+
+`make librelane_prepare` elaborates `aoR3000` with yosys-slang. The upstream RTL
+reads signals before it declares them, so the Makefile sets
+`LIBRELANE_SLANG_OPTS := --allow-use-before-declare`. That option does not cover
+parameters, so six files were reordered on 2026-11-01 (VER-018), with no change in
+behavior: `pipeline/pipeline_if.v` and `pipeline/pipeline_mem.v` declare their
+state-encoding `localparam`s after the port list instead of after first use, and the
+four `model/model_*.v` files (two RAMs, the FIFO and the multiplier) take their
+`parameter`s in a `#( ... )` header instead of the module body. The Avalon smoke still passes.

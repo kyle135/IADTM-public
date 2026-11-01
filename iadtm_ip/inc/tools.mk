@@ -344,6 +344,12 @@ ip_display_design_information: ip_display_files
 #----------------------------------------------------------------------------------------
 # LibreLane ASIC flow
 #----------------------------------------------------------------------------------------
+# A unit that names its top module(s) for FPGA synthesis before including this file gets
+# the same top(s) here: its UNIT_NAME is often not a module (mips32_1's sub-blocks, the
+# fixed_point and floating_point units, libraries of several modules).
+ifeq ($(origin LIBRELANE_TOP)$(origin FPGA_SYNTH_TOP),undefinedfile)
+LIBRELANE_TOP = $(FPGA_SYNTH_TOP)
+endif
 LIBRELANE_TOP ?= $(UNIT_NAME)
 LIBRELANE_CLOCK_PORT ?= clk
 LIBRELANE_CLOCK_PERIOD ?= 10
@@ -385,7 +391,7 @@ define run_librelane
 		$(addprefix --extra-lib ,$(LIBRELANE_EXTRA_LIBS)) \
 		$(addprefix --extra-verilog-model ,$(LIBRELANE_EXTRA_VERILOG_MODELS)) \
 		$(addprefix --require-cell ,$(LIBRELANE_REQUIRED_CELLS)) \
-		--slang-options "$(LIBRELANE_SLANG_OPTS)" $(2)
+		--slang-options="$(LIBRELANE_SLANG_OPTS)" $(2)
 endef
 
 librelane_inputs:
@@ -393,11 +399,13 @@ librelane_inputs:
 	@printf '%s\n' $(LIBRELANE_HDL_FILES) > $(LIBRELANE_SOURCE_LIST)
 	@printf '%s\n' $(LIBRELANE_INCLUDE_DIRS) > $(LIBRELANE_INCLUDE_LIST)
 
+# One run per top, chained so a unit with several tops runs them all and fails on the
+# first that fails
 librelane_prepare: librelane_inputs
-	@$(foreach top,$(LIBRELANE_TOP),$(call run_librelane,$(top),--prepare-only))
+	@$(foreach top,$(LIBRELANE_TOP),$(call run_librelane,$(top),--prepare-only) &&) true
 
 librelane_synth: librelane_inputs
-	@$(foreach top,$(LIBRELANE_TOP),$(call run_librelane,$(top),--to Yosys.Synthesis))
+	@$(foreach top,$(LIBRELANE_TOP),$(call run_librelane,$(top),--to Yosys.Synthesis) &&) true
 	$(if $(strip $(LIBRELANE_POST_RUN_COMMAND)),@$(LIBRELANE_POST_RUN_COMMAND))
 
 librelane: librelane_inputs

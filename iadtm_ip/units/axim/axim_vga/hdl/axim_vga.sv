@@ -81,40 +81,6 @@ module axim_vga
     localparam logic [AXA-1:0] ADDR_FB_BASE = 'h1000;
 
     //-----------------------------------------------------------------------------------
-    // Function and Tasks
-    //-----------------------------------------------------------------------------------
-    function automatic [31:0] f_apply_wstrb32;
-        input [31:0] old_data;
-        input [31:0] new_data;
-        input [3:0]  wstrb;
-        begin
-            f_apply_wstrb32 = old_data;
-            if (wstrb[0]) f_apply_wstrb32[ 7: 0] = new_data[ 7: 0];
-            if (wstrb[1]) f_apply_wstrb32[15: 8] = new_data[15: 8];
-            if (wstrb[2]) f_apply_wstrb32[23:16] = new_data[23:16];
-            if (wstrb[3]) f_apply_wstrb32[31:24] = new_data[31:24];
-        end
-    endfunction
-
-    // Register read data. Framebuffer words come from the shadow RAM instead.
-    function automatic [AXD-1:0] f_read_data;
-        input [AXA-1:0] addr;
-        begin
-            if (addr == ADDR_ID)
-                f_read_data = AXD'(32'h5647_4158);
-            else if (addr == ADDR_STATUS)
-                f_read_data = AXD'({{(30-FB_ADDR_W){1'b0}}, r_last_fb_wr_addr,
-                                    r_ctl_bg_force, r_ctl_fb_wr_en});
-            else if (addr == ADDR_CONTROL)
-                f_read_data = AXD'({30'd0, r_ctl_bg_force, r_ctl_fb_wr_en});
-            else if (addr == ADDR_BGCOLOR)
-                f_read_data = AXD'({2'b00, r_bg_color});
-            else
-                f_read_data = '0;
-        end
-    endfunction
-
-    //-----------------------------------------------------------------------------------
     // Internal Signals
     //-----------------------------------------------------------------------------------
     // Write transaction state                  //---------------------------------------
@@ -169,6 +135,40 @@ module axim_vga
     wire w_rd_fb_hit;
     wire w_wr_reg_hit;
     wire w_wr_addr_ok;
+
+    //-----------------------------------------------------------------------------------
+    // Function and Tasks (after the signals they read)
+    //-----------------------------------------------------------------------------------
+    function automatic [31:0] f_apply_wstrb32;
+        input [31:0] old_data;
+        input [31:0] new_data;
+        input [3:0]  wstrb;
+        begin
+            f_apply_wstrb32 = old_data;
+            if (wstrb[0]) f_apply_wstrb32[ 7: 0] = new_data[ 7: 0];
+            if (wstrb[1]) f_apply_wstrb32[15: 8] = new_data[15: 8];
+            if (wstrb[2]) f_apply_wstrb32[23:16] = new_data[23:16];
+            if (wstrb[3]) f_apply_wstrb32[31:24] = new_data[31:24];
+        end
+    endfunction
+
+    // Register read data. Framebuffer words come from the shadow RAM instead.
+    function automatic [AXD-1:0] f_read_data;
+        input [AXA-1:0] addr;
+        begin
+            if (addr == ADDR_ID)
+                f_read_data = AXD'(32'h5647_4158);
+            else if (addr == ADDR_STATUS)
+                f_read_data = AXD'({{(30-FB_ADDR_W){1'b0}}, r_last_fb_wr_addr,
+                                    r_ctl_bg_force, r_ctl_fb_wr_en});
+            else if (addr == ADDR_CONTROL)
+                f_read_data = AXD'({30'd0, r_ctl_bg_force, r_ctl_fb_wr_en});
+            else if (addr == ADDR_BGCOLOR)
+                f_read_data = AXD'({2'b00, r_bg_color});
+            else
+                f_read_data = '0;
+        end
+    endfunction
 
     //-----------------------------------------------------------------------------------
     // Continuous Assignments & Combinational Logic

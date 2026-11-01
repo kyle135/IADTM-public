@@ -15,6 +15,8 @@ IP_NAME   := apb
 UNIT_NAME := apb_sdram
 TOP_NAME  := apb_sdram
 LIBRELANE_TOP  := apb_sdram
+# yosys-slang cannot inline the io_sd_dq inout connection (yosys-slang issue #143)
+LIBRELANE_SLANG_OPTS := --best-effort-hierarchy
 #------------------------------------------------------------------------------
 # Include dependencies
 include $(abspath $(IADTM_IP_DIRECTORY)/inc/tools.mk)

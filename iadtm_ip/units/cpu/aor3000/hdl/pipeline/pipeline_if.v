@@ -65,6 +65,12 @@ module pipeline_if(
     input       [31:0]  ram_result
 ); /* verilator public_module */
 
+// State encodings, declared before their first use
+localparam [1:0] FETCH_IDLE    = 2'd0;
+localparam [1:0] FETCH_TLB     = 2'd1;
+localparam [1:0] FETCH_RESULT  = 2'd2;
+localparam [1:0] FETCH_STOPPED = 2'd3;
+
 //------------------------------------------------------------------------------
 //------------------------------------------------------------------------------
 //------------------------------------------------------------------------------
@@ -165,10 +171,6 @@ end
 
 //------------------------------------------------------------------------------
 
-localparam [1:0] FETCH_IDLE    = 2'd0;
-localparam [1:0] FETCH_TLB     = 2'd1;
-localparam [1:0] FETCH_RESULT  = 2'd2;
-localparam [1:0] FETCH_STOPPED = 2'd3;
 
 reg [1:0] fetch_state;
 always @(posedge clk or negedge rst_n) begin

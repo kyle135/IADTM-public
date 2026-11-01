@@ -5,7 +5,10 @@
  * Copyright (C) 2014 Aleksander Osman
  */
 
-module model_fifo(
+module model_fifo #(
+    parameter width     = 2,
+    parameter widthu    = 2
+)(
     input                       clk,
     input                       rst_n,
     input                       sclr,
@@ -20,8 +23,6 @@ module model_fifo(
     output reg  [widthu-1:0]    usedw
 );
 
-parameter width     = 2;
-parameter widthu    = 2;
 
 reg [width-1:0] mem [(2**widthu)-1:0];
 

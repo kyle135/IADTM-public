@@ -331,8 +331,14 @@ Use two sub-sections: Flow (§9.1) and LibreLane Results (§9.2).
 
   Record `LIBRELANE_TOP`, `LIBRELANE_CLOCK_PORT`,
   `LIBRELANE_CLOCK_PERIOD`, and `LIBRELANE_SLANG_OPTS` when the unit
-  overrides their defaults. The repository-wide preparation check is
-  `make -C iadtm_ip librelane-prepare`.
+  overrides their defaults. `LIBRELANE_TOP` defaults to the unit's
+  `FPGA_SYNTH_TOP` when the Makefile sets one before including `tools.mk`, and
+  to `UNIT_NAME` otherwise; it may name several tops, prepared one after
+  another. The repository-wide preparation check is
+  `make -C iadtm_ip librelane-prepare`; it skips directories marked with
+  `NO_HDL.md`. On a host without the `/NAS` tool installs, set
+  `LIBRELANE_PYTHON`, `LIBRELANE_PREPROCESS_YOSYS` (a Yosys with the slang
+  plugin) and `LIBRELANE_PDK_ROOT` in the environment.
 - **§9.2 LibreLane Results** — report the LibreLane version, PDK/SCL, run tag,
   synthesis cell count, area, timing summary, and final-view paths. Read the
   values from `runs/<top>_native/final/metrics.json` and the final LibreLane

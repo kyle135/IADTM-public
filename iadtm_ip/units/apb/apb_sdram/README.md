@@ -12,7 +12,9 @@ APB-connected SDRAM controller: an APB register front-end wrapping one of the
 chosen by parameter: `sdram_hy57v641620_controller` (default), `sdram_256m16_controller`
 (`SD_256M16`) or `sdram_512m16_controller` (`SD_512M16`). The RTL is complete with a
 full register map and has a synthesis-ready Makefile (`LIBRELANE_TOP := apb_sdram`,
-pulling in the `peripheral/sdram` filelist) plus a unit-level APB testbench.
+pulling in the `peripheral/sdram` filelist, with `LIBRELANE_SLANG_OPTS :=
+--best-effort-hierarchy` because yosys-slang cannot inline the `io_sd_dq` inout
+connection) plus a unit-level APB testbench.
 
 With `SD_256M16` or `SD_512M16` (the Cyclone IV GX150 board's engines), `BURST_LEN` = 2, 4
 or 8 moves up to that many words per command in one SDRAM burst; `BURST_LEN = 1`, the

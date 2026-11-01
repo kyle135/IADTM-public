@@ -99,6 +99,15 @@ module pipeline_mem(
     input       [31:0]  ram_result
 ); /* verilator public_module */
 
+// State encodings, declared before their first use
+localparam [1:0] LOAD_IDLE   = 2'd0;
+localparam [1:0] LOAD_TLB    = 2'd1;
+localparam [1:0] LOAD_FIFO   = 2'd2;
+localparam [1:0] LOAD_RESULT = 2'd3;
+localparam [1:0] STORE_IDLE = 2'd0;
+localparam [1:0] STORE_FIFO = 2'd1;
+localparam [1:0] STORE_TLB  = 2'd2;
+
 //------------------------------------------------------------------------------ pipeline stall
 //------------------------------------------------------------------------------
 //------------------------------------------------------------------------------
@@ -374,10 +383,6 @@ end
 //------------------------------------------------------------------------------
 //------------------------------------------------------------------------------
 
-localparam [1:0] LOAD_IDLE   = 2'd0;
-localparam [1:0] LOAD_TLB    = 2'd1;
-localparam [1:0] LOAD_FIFO   = 2'd2;
-localparam [1:0] LOAD_RESULT = 2'd3;
 
 reg [1:0] load_state;
 always @(posedge clk or negedge rst_n) begin
@@ -575,9 +580,6 @@ Possible store states:
     - store_tlb_tlb_ok_fifo_bad  -> goto FIFO; write micro
 */
 
-localparam [1:0] STORE_IDLE = 2'd0;
-localparam [1:0] STORE_FIFO = 2'd1;
-localparam [1:0] STORE_TLB  = 2'd2;
 
 reg [1:0] store_state;
 always @(posedge clk or negedge rst_n) begin

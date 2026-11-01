@@ -64,8 +64,15 @@ mapfile -t makefiles < <(
 )
 
 units=()
+skipped=()
 for makefile in "${makefiles[@]}"; do
     unit_dir="$(dirname "$makefile")"
+    # NO_HDL.md marks a directory with no synthesizable HDL (verification-only units,
+    # category roots): nothing for LibreLane to prepare
+    if [[ -f "$unit_dir/NO_HDL.md" ]]; then
+        skipped+=("$unit_dir")
+        continue
+    fi
     if make -C "$unit_dir" -n "$target" >/dev/null 2>&1; then
         units+=("$unit_dir")
     fi
@@ -74,6 +81,9 @@ done
 printf 'Discovered %d unit(s) with target %s\n' "${#units[@]}" "$target"
 for unit_dir in "${units[@]}"; do
     echo "  - ${unit_dir#"$script_dir"/}"
+done
+for unit_dir in "${skipped[@]}"; do
+    echo "  skipped (NO_HDL.md): ${unit_dir#"$script_dir"/}"
 done
 [[ "$list_only" -eq 1 ]] && exit 0
 [[ "${#units[@]}" -gt 0 ]] || exit 0
