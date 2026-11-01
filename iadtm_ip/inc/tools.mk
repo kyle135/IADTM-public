@@ -816,8 +816,10 @@ VERILATOR_UVM_SMOKE_FAIL_REGEX ?= ^UVM_(ERROR|FATAL) +: *[1-9]|\[PH_TIMEOUT\]|RU
 	touch $@
 
 # Both recipes run every top, then fail if any of them failed, naming them; the
-# timestamp is touched only when all of them succeeded.
+# timestamp is touched only when all of them succeeded. An empty TOPS fails, so a
+# unit with no bench cannot pass by building nothing.
 .verilator.compile.timestamp: display_design_information
+	@if [ -z "$(strip $(TOPS))" ]; then echo "[verilator] TOPS is empty: this Makefile names no testbench" 1>&2; exit 1; fi
 	failed=; \
 	$(foreach top, $(TOPS), \
 		set -o pipefail; \
@@ -860,6 +862,11 @@ VERILATOR_UVM_SMOKE_FAIL_REGEX ?= ^UVM_(ERROR|FATAL) +: *[1-9]|\[PH_TIMEOUT\]|RU
 	) \
 	if [ -n "$$failed" ]; then echo "[verilator] simulation failed:$$failed" 1>&2; exit 1; fi
 	touch $@
+
+# Every unit runs its benches with `make verilator_all`; a unit Makefile may repeat
+# this rule. Without it, a unit that left it out printed "Nothing to be done" and
+# exited 0.
+verilator_all: .verilator.simulate.timestamp
 
 .verilator.uvm_smoke.timestamp: .verilator.compile.timestamp
 	$(foreach top, $(TOPS), \

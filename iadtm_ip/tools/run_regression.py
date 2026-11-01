@@ -1,0 +1,372 @@
+#!/usr/bin/env python3
+"""Run the repository's simulation regression and compare it with the baseline.
+
+Every Makefile under iadtm_ip/units and iadtm_fpga whose `verilator_all` target has a
+recipe runs it, and tools/regression_targets.txt adds the benches behind other targets
+(CPU gates, software regressions, board checks). Each entry ends as one of
+
+  PASS      make exited 0
+  FAIL      make exited non-zero
+  TIMEOUT   the entry ran past --timeout and was killed
+  NO_BENCH  the Makefile names no testbench (an empty TOPS, or no <top>_tb module)
+
+and is compared with tools/regression_baseline.tsv. An entry that passed there and does
+not pass now, or a failing entry the baseline does not list as failing, is a regression,
+and the run exits 1. Known failures (tracked in ISSUES.md) do not fail the run.
+--update-baseline rewrites the baseline from this run (with --only, just those rows).
+
+Entries in one directory run one after another; directories run in parallel (--jobs).
+The compile threads of all of them together (VERILATOR_BUILD_JOBS each) fit in the memory
+free at the start, at --gb-per-job each: 6 directories at 4 threads each (24 compilers of
+1.1-1.6 GB) exhausted WSL's 31 GB on 2026-11-01.
+"""
+import argparse
+import concurrent.futures
+import datetime
+import os
+import re
+import shutil
+import signal
+import socket
+import subprocess
+import sys
+import threading
+import time
+from pathlib import Path
+
+REPO = Path(__file__).resolve().parents[2]
+TOOLS_DIR = REPO / 'iadtm_ip' / 'tools'
+SEARCH_ROOTS = ('iadtm_ip/units', 'iadtm_fpga')
+DEFAULT_TARGET = 'verilator_all'
+DEFAULT_BASELINE = TOOLS_DIR / 'regression_baseline.tsv'
+DEFAULT_MANIFEST = TOOLS_DIR / 'regression_targets.txt'
+DEFAULT_LOG_ROOT = REPO / 'iadtm_ip' / '.regression-logs'
+FAILING = ('FAIL', 'TIMEOUT')
+# Peak memory of one compile thread: a bench's cc1plus reaches 1.1-1.6 GB, a UVM one 2 GB
+GB_PER_COMPILE_JOB = 2
+
+NO_TOPS = '[verilator] TOPS is empty'
+TOP_NOT_FOUND = re.compile(r"%Error: Specified --top-module '([^']+)' was not found")
+BUILT = '- V e r i l a t i o n   R e p o r t'
+# Echoed recipe lines and make's own messages are not evidence
+NOISE = re.compile(r'^(make(\[\d+\])?: |\[run_regression\] |\s*failed=|\s*if \[|.*\$\$?failed|'
+                   r'.*set -o pipefail|.*\\$|\s*\./obj_dir)')
+FAILURE = re.compile(r'\[FAIL\]|\bFAIL(ED|URE)?\b|\bERROR\b|Error:|UVM_FATAL|UVM_ERROR\s+\S+\(\d+\)|'
+                     r'Assertion failed|\$fatal|[Tt]ime ?out|TIMEOUT|[Mm]ismatch')
+ZERO_FAILURES = re.compile(r'\b0 FAIL|\bFAIL(ED|S)?\s*[:=]\s*0\b|fail=0\b', re.I)
+# A failure a bench reports while still exiting 0: a FAIL or error line, or a non-zero
+# failure count in a summary
+REPORTED_FAILURE = re.compile(
+    r'^\s*(\[[^\]]*\]\s*)?(\[FAIL(ED)?\]|FAIL(ED)?\b|\*+\s*(FAIL|ERROR)|ERROR\b|%Error|Assertion failed)'
+    r'|\b[1-9]\d*\s+(FAIL(ED|S|URES?)?|ERRORS?)\b'
+    r'|\b(FAIL(ED|S|URES)?|ERRORS?|fail(ed|s|ures)?|errors?)\s*[:=]\s*[1-9]'
+    r'|UVM_(ERROR|FATAL)\s*:\s*[1-9]')
+SUMMARY = re.compile(r'summary|\bpass(ed)?\b|\bresult\b|UVM_ERROR\s*:\s*0\b|\bOK\b', re.I)
+
+
+class Entry:
+    def __init__(self, path, target):
+        self.path, self.target = path, target
+        self.status, self.seconds, self.evidence, self.log = None, 0, '', None
+
+    @property
+    def key(self):
+        return (self.path, self.target)
+
+    @property
+    def slug(self):
+        return f"{self.path.replace('/', '__')}__{self.target}"
+
+
+def read_manifest(path):
+    """(extra (directory, target) pairs, {directory: reason to skip its verilator_all})"""
+    extra, skip = [], {}
+    if not path.exists():
+        return extra, skip
+    for number, line in enumerate(path.read_text().splitlines(), 1):
+        fields = line.split('#', 1)[0].split()
+        if not fields:
+            continue
+        if fields[0] == 'skip' and len(fields) >= 3:
+            skip[fields[1]] = ' '.join(fields[2:])
+        elif len(fields) == 2:
+            extra.append((fields[0], fields[1]))
+        else:
+            sys.exit(f'{path}:{number}: expected "<directory> <target>" or "skip <directory> <reason>"')
+    return extra, skip
+
+
+def has_recipe(directory, target):
+    try:
+        result = subprocess.run(['make', '-n', '-C', str(REPO / directory), target],
+                                capture_output=True, text=True, timeout=120,
+                                stdin=subprocess.DEVNULL)
+    except subprocess.TimeoutExpired:
+        return False
+    return result.returncode == 0 and f"Nothing to be done for '{target}'" not in result.stdout
+
+
+def discover(manifest):
+    extra, skip = read_manifest(manifest)
+    makefiles = sorted(p for root in SEARCH_ROOTS for p in (REPO / root).rglob('Makefile')
+                       if 'sw' not in p.relative_to(REPO).parts and p.stat().st_size)
+    candidates = [str(p.parent.relative_to(REPO)) for p in makefiles]
+    candidates = [d for d in candidates if d not in skip]
+    with concurrent.futures.ThreadPoolExecutor(16) as pool:
+        found = list(pool.map(lambda d: has_recipe(d, DEFAULT_TARGET), candidates))
+    entries = [Entry(d, DEFAULT_TARGET) for d, ok in zip(candidates, found) if ok]
+    for directory, target in extra:
+        if not (REPO / directory / 'Makefile').exists():
+            sys.exit(f'{manifest}: no Makefile in {directory}')
+        entries.append(Entry(directory, target))
+    return entries, skip
+
+
+def clip(line, width=160):
+    line = ' '.join(line.replace('\t', ' ').split())
+    return line if len(line) <= width else line[:width - 3] + '...'
+
+
+def classify(returncode, text, timeout):
+    lines = [l for l in text.splitlines() if l.strip() and not NOISE.match(l)]
+    if returncode is None:
+        return 'TIMEOUT', f'killed after {timeout} s'
+    if returncode == 0:
+        reported = [l for l in lines if REPORTED_FAILURE.search(l) and not l.startswith('%Warning')]
+        if reported:
+            return 'FAIL', clip('exit 0, but: ' + reported[0])
+        summaries = [l for l in lines if SUMMARY.search(l)]
+        return 'PASS', clip(summaries[-1] if summaries else (lines[-1] if lines else ''))
+    if NO_TOPS in text:
+        return 'NO_BENCH', 'TOPS is empty'
+    errors = [l for l in lines if l.startswith('%Error') and not l.startswith('%Error: Exiting')]
+    missing = sorted({m.group(1) for m in map(TOP_NOT_FOUND.match, errors) if m})
+    if errors and len(missing) == len(errors) and BUILT not in text:
+        return 'NO_BENCH', 'no module ' + ', '.join(missing)
+    # The first Verilator error, else the first failure the bench or script reports
+    failures = errors or [l for l in lines if FAILURE.search(l) and not l.startswith('%Warning')
+                          and not ZERO_FAILURES.search(l)]
+    return 'FAIL', clip(failures[0] if failures else (lines[-1] if lines else f'exit {returncode}'))
+
+
+def run_entry(entry, log_dir, timeout, env):
+    entry.log = log_dir / f'{entry.slug}.log'
+    start = time.monotonic()
+    with open(entry.log, 'w') as handle:
+        process = subprocess.Popen(['make', '-C', str(REPO / entry.path), entry.target],
+                                   stdout=handle, stderr=subprocess.STDOUT,
+                                   stdin=subprocess.DEVNULL, env=env, start_new_session=True)
+        try:
+            returncode = process.wait(timeout=timeout or None)
+        except subprocess.TimeoutExpired:
+            returncode = None
+            for sig, grace in ((signal.SIGTERM, 15), (signal.SIGKILL, None)):
+                try:
+                    os.killpg(process.pid, sig)
+                    process.wait(timeout=grace)
+                    break
+                except (ProcessLookupError, subprocess.TimeoutExpired):
+                    continue
+        entry.seconds = round(time.monotonic() - start)
+        handle.write(f'\n[run_regression] exit {"timeout" if returncode is None else returncode}'
+                     f' after {entry.seconds} s\n')
+    entry.status, entry.evidence = classify(returncode, entry.log.read_text(errors='replace'), timeout)
+
+
+def available_gb():
+    """MemAvailable in GB (what other sessions leave free), or None off Linux"""
+    try:
+        with open('/proc/meminfo') as handle:
+            for line in handle:
+                if line.startswith('MemAvailable:'):
+                    return int(line.split()[1]) / 1048576
+    except OSError:
+        pass
+    return None
+
+
+def read_baseline(path):
+    rows = {}
+    if path.exists():
+        for line in path.read_text().splitlines():
+            if not line or line.startswith('#'):
+                continue
+            fields = line.split('\t')
+            entry = Entry(fields[2], fields[1])
+            entry.status, entry.seconds = fields[0], int(fields[3])
+            entry.evidence = fields[4] if len(fields) > 4 else ''
+            rows[entry.key] = entry
+    return rows
+
+
+def git(*args):
+    try:
+        return subprocess.run(['git', '-C', str(REPO), *args], capture_output=True,
+                              text=True, timeout=60).stdout.rstrip()
+    except (OSError, subprocess.TimeoutExpired):
+        return ''
+
+
+def probe(command, pattern=r'\d+\.\d+'):
+    executable = command[0] if os.path.isabs(command[0]) else shutil.which(command[0])
+    if not executable or not os.access(executable, os.X_OK):
+        return 'not installed'
+    try:
+        result = subprocess.run([executable, *command[1:]], capture_output=True, text=True,
+                                timeout=120, stdin=subprocess.DEVNULL)
+    except (OSError, subprocess.TimeoutExpired):
+        return f'{executable} (no version reply)'
+    for line in (result.stdout + result.stderr).splitlines():
+        if re.search(pattern, line):
+            return f'{clip(line.split(" (git")[0], 70)} ({executable})'
+    return executable
+
+
+def tool_inventory():
+    verilator_home = os.environ.get('VERILATOR_HOME', '/NAS/tools/verilator/5.052')
+    questa_home = os.environ.get('QUESTA_HOME', '/mnt/c/Microchip/Libero_SoC_2025.1/QuestaSim_Pro')
+    vcs_home = os.environ.get('VCS_HOME', '/tools/synopsys/vcs/X-2025.06-SP2-1')
+    questa = f'{questa_home}/linux_x86_64/vsim'
+    return [
+        ('Verilator', probe([f'{verilator_home}/bin/verilator', '--version'])),
+        ('Icarus Verilog', probe(['iverilog', '-V'])),
+        ('Yosys', probe(['yosys', '-V'])),
+        ('Vivado', probe(['vivado', '-version'], r'v\d{4}\.\d')),
+        ('Quartus', probe(['quartus_sh', '--version'], r'^Version')),
+        ('Questa', probe([questa if os.path.exists(questa) else 'vsim', '-version'])),
+        ('VCS', probe([f'{vcs_home}/bin/vcs', '-ID'])),
+    ]
+
+
+def write_baseline(path, entries, old, only, args):
+    rows = dict(old) if only else {}
+    rows.update((e.key, e) for e in entries)
+    dirty = [l[3:] for l in git('status', '--porcelain', '--untracked-files=no').splitlines()]
+    header = [
+        '# Simulation regression baseline: make -C iadtm_ip regression',
+        '# Rewrite with: python3 iadtm_ip/tools/run_regression.py --update-baseline',
+        f'# date      {datetime.date.today().isoformat()}',
+        f'# commit    {git("rev-parse", "--short=8", "HEAD")}'
+        + (f' plus uncommitted changes to {", ".join(dirty)}' if dirty else ''),
+        f'# host      {socket.gethostname()}, {os.cpu_count()} cores, --jobs {args.jobs},'
+        f' --timeout {args.timeout}' + (f', --only {only}' if only else ''),
+    ]
+    header += [f'# tool      {name}: {version}' for name, version in tool_inventory()]
+    counts = {s: sum(r.status == s for r in rows.values()) for s in ('PASS', 'FAIL', 'TIMEOUT', 'NO_BENCH')}
+    header.append('# totals    ' + ', '.join(f'{n} {s}' for s, n in counts.items()))
+    header.append('# status\ttarget\tpath\tseconds\tevidence')
+    body = [f'{r.status}\t{r.target}\t{r.path}\t{r.seconds}\t{r.evidence}'
+            for _, r in sorted(rows.items())]
+    path.write_text('\n'.join(header + body) + '\n')
+
+
+def main():
+    cores = os.cpu_count() or 4
+    parser = argparse.ArgumentParser(description=__doc__.split('\n\n')[0])
+    parser.add_argument('--list', action='store_true', help='list the entries and exit')
+    parser.add_argument('--only', metavar='REGEX', help='run entries whose "path target" matches')
+    parser.add_argument('-j', '--jobs', type=int,
+                        help='directories run in parallel (default: up to 8, within the '
+                             'compile-thread budget)')
+    parser.add_argument('--gb-per-job', type=float, default=GB_PER_COMPILE_JOB,
+                        help='memory budgeted per compile thread (default: %(default)s GB)')
+    parser.add_argument('--timeout', type=int, default=1800,
+                        help='seconds per entry, 0 for none (default: %(default)s)')
+    parser.add_argument('--baseline', type=Path, default=DEFAULT_BASELINE)
+    parser.add_argument('--manifest', type=Path, default=DEFAULT_MANIFEST)
+    parser.add_argument('--log-dir', type=Path, default=DEFAULT_LOG_ROOT)
+    parser.add_argument('--update-baseline', action='store_true',
+                        help='rewrite the baseline from this run')
+    parser.add_argument('--tools', action='store_true', help='print the tool inventory and exit')
+    args = parser.parse_args()
+
+    if args.tools:
+        for name, version in tool_inventory():
+            print(f'{name:<15} {version}')
+        return 0
+
+    entries, skip = discover(args.manifest)
+    if args.only:
+        entries = [e for e in entries if re.search(args.only, f'{e.path} {e.target}')]
+    if args.list:
+        for e in entries:
+            print(f'{e.path} {e.target}')
+        for directory, reason in sorted(skip.items()):
+            print(f'{directory} (skipped: {reason})')
+        print(f'{len(entries)} entries, {len(skip)} directories skipped')
+        return 0
+    if not entries:
+        sys.exit('no entries to run')
+
+    baseline = read_baseline(args.baseline)
+    groups = {}
+    for e in entries:
+        groups.setdefault(e.path, []).append(e)
+    # Longest directories first (from the baseline's times), so the tail of the run is short
+    order = sorted(groups.values(), key=lambda g: -sum(
+        baseline[e.key].seconds if e.key in baseline else args.timeout for e in g))
+
+    run_dir = args.log_dir / datetime.datetime.now().strftime('run_%Y%m%d_%H%M%S')
+    run_dir.mkdir(parents=True)
+    free = available_gb()
+    budget = cores if free is None else max(1, min(cores, int(free / args.gb_per_job)))
+    if args.jobs is None:
+        args.jobs = max(1, min(8, cores // 4, budget))
+    build_jobs = max(1, budget // args.jobs)
+    env = dict(os.environ, VERILATOR_BUILD_JOBS=str(build_jobs))
+    print(f'{len(entries)} entries in {len(groups)} directories, --jobs {args.jobs} x '
+          f'{build_jobs} compile threads'
+          + (f' ({free:.0f} GB free at {args.gb_per_job:g} GB each)' if free is not None else '')
+          + f', --timeout {args.timeout}; logs in {run_dir}')
+    lock, done = threading.Lock(), [0]
+
+    def run_group(group):
+        for e in group:
+            run_entry(e, run_dir, args.timeout, env)
+            with lock:
+                done[0] += 1
+                print(f'[{done[0]:>3}/{len(entries)}] {e.status:<8} {e.seconds:>5}s  '
+                      f'{e.path} {e.target}', flush=True)
+
+    with concurrent.futures.ThreadPoolExecutor(args.jobs) as pool:
+        list(pool.map(run_group, order))
+
+    regressions, fixed, known = [], [], []
+    for e in sorted(entries, key=lambda e: e.key):
+        old = baseline.get(e.key)
+        if e.status == 'PASS':
+            if old and old.status != 'PASS':
+                fixed.append((e, old))
+        elif e.status in FAILING:
+            (known if old and old.status in FAILING else regressions).append((e, old))
+        elif old and old.status == 'PASS':
+            regressions.append((e, old))
+    missing = [] if args.only else sorted(set(baseline) - {e.key for e in entries})
+
+    print()
+    for e in sorted(entries, key=lambda e: e.key):
+        if e.status != 'PASS':
+            print(f'{e.status:<8} {e.path} {e.target}: {e.evidence}')
+    print()
+    totals = {s: sum(e.status == s for e in entries) for s in ('PASS', 'FAIL', 'TIMEOUT', 'NO_BENCH')}
+    print('totals: ' + ', '.join(f'{n} {s}' for s, n in totals.items()))
+    if baseline:
+        print(f'against {args.baseline.relative_to(REPO) if args.baseline.is_relative_to(REPO) else args.baseline}: '
+              f'{len(regressions)} regressions, {len(fixed)} fixed, {len(known)} known failures')
+        for e, old in regressions:
+            print(f'  REGRESSION {e.path} {e.target}: {old.status if old else "new"} -> {e.status} ({e.evidence})')
+        for e, old in fixed:
+            print(f'  fixed      {e.path} {e.target}: {old.status} -> PASS')
+        for path, target in missing:
+            print(f'  not run    {path} {target}: in the baseline, not discovered')
+    print(f'logs: {run_dir}')
+
+    if args.update_baseline:
+        write_baseline(args.baseline, entries, baseline, args.only, args)
+        print(f'baseline written: {args.baseline}')
+        return 0
+    return 1 if regressions else 0
+
+
+if __name__ == '__main__':
+    sys.exit(main())

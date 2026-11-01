@@ -1,5 +1,6 @@
 .uvm-run-logs/
 .librelane-run-logs/
+.regression-logs/
 
 # Recipe timestamps from inc/tools.mk (.questa.simulate.timestamp,
 # .vcs.compile.timestamp, .verilator.lint.timestamp, etc.). All flows

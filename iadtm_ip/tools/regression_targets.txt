@@ -1,0 +1,72 @@
+# Benches that run_regression.py runs besides `verilator_all`, one per line:
+#   <directory> <target>          run `make -C <directory> <target>`
+#   skip <directory> <reason>     leave the directory's verilator_all out
+# Directories are relative to the repository root. Every Makefile under iadtm_ip/units
+# and iadtm_fpga whose verilator_all has a recipe is found without a line here; list a
+# target here when a unit or board keeps a bench behind another name. Synthesis,
+# timing and lint-only targets stay out (huc_6280 gate10 is synthesis and STA).
+
+# CPU gates, smokes and software-image regressions
+iadtm_ip/units/cpu/aor3000                  verilator_avalon_smoke
+iadtm_ip/units/cpu/huc_6280                 gate1
+iadtm_ip/units/cpu/huc_6280                 gate2
+iadtm_ip/units/cpu/huc_6280                 gate3
+iadtm_ip/units/cpu/huc_6280                 gate4
+iadtm_ip/units/cpu/huc_6280                 gate5
+iadtm_ip/units/cpu/huc_6280                 gate6
+iadtm_ip/units/cpu/huc_6280                 gate7
+iadtm_ip/units/cpu/huc_6280                 gate8
+iadtm_ip/units/cpu/huc_6280                 gate9
+iadtm_ip/units/cpu/huc_6280                 gate11
+iadtm_ip/units/cpu/huc_6280                 gate12
+iadtm_ip/units/cpu/mips32_1                 verilator_os_smoke
+iadtm_ip/units/cpu/mips32_1                 verilator_assert_smoke
+iadtm_ip/units/cpu/mips32_1/coprocessor_0   verilator_interrupt_all
+iadtm_ip/units/cpu/mips32_1x2               verilator_decoder_all
+iadtm_ip/units/cpu/mips32_1x4               boot_rom_check
+iadtm_ip/units/cpu/mot_68000                verilator_gate7_unit_all
+iadtm_ip/units/cpu/mot_68000                verilator_ea_all
+iadtm_ip/units/cpu/mot_68000                sw_regression
+iadtm_ip/units/cpu/mot_68000                verilator_system_all
+iadtm_ip/units/cpu/mot_68000                verilator_timing_all
+iadtm_ip/units/cpu/ricoh_5a22               regression
+iadtm_ip/units/cpu/zil_z80                  sw_regression
+
+# Other unit benches
+iadtm_ip/units/consoles/nes                 nes_mapper4_check
+iadtm_ip/units/consoles/ps1                 sim
+iadtm_ip/units/math/fixed_point/add         sim
+iadtm_ip/units/math/fixed_point/compare     sim
+iadtm_ip/units/memory/ddr_arb               verilator_smoke
+
+# Board and ASIC benches
+iadtm_fpga/altera/cyclone_iv/qmtech_ep4cgx150   hvl_check
+iadtm_fpga/altera/cyclone_iv/qmtech_ep4cgx150   sdram_refresh_check
+iadtm_fpga/altera/cyclone_iv/qmtech_ep4cgx150   stage0_boot_check
+iadtm_fpga/altera/cyclone_iv/qmtech_ep4cgx150   stage0_boot_check_cpu
+iadtm_fpga/xilinx/cmod_a7_xc7a35t/sms           verilator_check_all
+iadtm_fpga/xilinx/cmod_a7_xc7a35t/nes           nes_ppu_regs_check
+iadtm_fpga/xilinx/cmod_a7_xc7a35t/nes           nes_joypad_check
+iadtm_fpga/xilinx/cmod_a7_xc7a35t/nes           nes_oam_check
+iadtm_fpga/xilinx/cmod_a7_xc7a35t/nes           nes_sprite_check
+iadtm_fpga/xilinx/cmod_a7_xc7a35t/nes           nes_ppu_timing_check
+iadtm_fpga/xilinx/cmod_a7_xc7a35t/nes           nes_gate_s_check
+iadtm_fpga/xilinx/cmod_a7_xc7a35t/nes           nes_gate_t_check
+iadtm_fpga/xilinx/cmod_a7_xc7a35t/nes           nes_gate_u_check
+iadtm_fpga/xilinx/cmod_a7_xc7a35t/nes           nes_gate_v_check
+iadtm_fpga/xilinx/cmod_a7_xc7a35t/nes           nes_gate_w_check
+iadtm_fpga/xilinx/cmod_a7_xc7a35t/nes           nes_interrupt_check
+iadtm_fpga/xilinx/cmod_a7_xc7a35t/nes           nes_compat_check
+iadtm_fpga/xilinx/cmod_a7_xc7a35t/nes           nes_trace_parity_check
+iadtm_fpga/xilinx/cmod_a7_xc7a35t/nes           nes_mapper1_check
+iadtm_fpga/xilinx/cmod_a7_xc7a35t/nes           nes_mapper2_check
+iadtm_fpga/xilinx/cmod_a7_xc7a35t/nes           nes_mapper3_check
+iadtm_fpga/xilinx/cmod_a7_xc7a35t/nes           nes_mapper4_integrated_check
+iadtm_fpga/xilinx/cmod_a7_xc7a35t/nes           nes_mapper7_check
+iadtm_fpga/xilinx/cmod_a7_xc7a35t/nes           nes_four_screen_check
+iadtm_fpga/xilinx/cmod_a7_xc7a35t/nes           nes_oam_dma_check
+iadtm_fpga/xilinx/cmod_a7_xc7a35t/nes           nes_dmc_dma_check
+iadtm_fpga/xilinx/cmod_a7_xc7a35t/nes           nes_audio_check
+iadtm_fpga/xilinx/cmod_a7_xc7a35t/nes           nes_cart_check
+iadtm_fpga/xilinx/cmod_a7_xc7a35t/nes           nes_cart_persistence_check
+iadtm_asic/IADTM_1000                           check

@@ -6,7 +6,8 @@
 # To build or simulate a specific unit, run make from its directory.
 #------------------------------------------------------------------------------
 
-.PHONY: help list-units contract markdown-links sanity apb-lint librelane-list librelane-prepare
+.PHONY: help list-units contract markdown-links sanity apb-lint librelane-list librelane-prepare \
+        regression regression-list
 
 help:
 	@echo "IADTM IP Build System"
@@ -29,6 +30,9 @@ help:
 	@echo "  fpga_synth         - Both FPGA syntheses"
 	@echo ""
 	@echo "Targets (top-level):"
+	@echo "  regression         - Run every unit and board bench, compare with tools/regression_baseline.tsv"
+	@echo "                       (REGRESSION_ARGS='-j 6 --only <regex> --update-baseline ...')"
+	@echo "  regression-list    - List the benches the regression runs"
 	@echo "  librelane-list     - List units exposing the shared LibreLane flow"
 	@echo "  librelane-prepare  - Prepare every unit for LibreLane"
 	@echo "  apb-lint           - Verilator lint gate for APB wrappers"
@@ -54,6 +58,12 @@ markdown-links:
 
 apb-lint:
 	@bash tools/check_apb_verilator_lint.sh
+
+regression:
+	@python3 tools/run_regression.py $(REGRESSION_ARGS)
+
+regression-list:
+	@python3 tools/run_regression.py --list
 
 librelane-list:
 	@bash run_librelane_units.sh --list-only
