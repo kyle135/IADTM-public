@@ -96,6 +96,9 @@ Two direct (non-UVM) self-checking testbenches.
   and decodes it in a single sequential pass after the run completes,
   checking all 5 register writes (address, register, data, STOP framing)
   exactly. **Result: all 5 writes verified bit-exact.**
+  An `i2c_slave` at `0x76` ACKs every byte, and the decode checks each ACK
+  bit: `i2c_master` stops a transaction on a NACK, so with no slave on the
+  bus each register write would end after its address byte.
   An earlier version of this testbench used a *reactive* slave-BFM state
   machine that had a real edge-race bug of its own (resumed bit-sampling
   one SCL pulse too early after each byte, silently capturing the ACK bit

@@ -16,6 +16,16 @@
 //              START or REPSTART -> ADDR+R -> AACK -> {DATA_R -> DACK} x rx_len
 //          STOP
 //
+//      A slave NACK ends the transaction (UM10204 3.1.6): after a NACK on an
+//      address byte or on a written data byte the master sends a STOP and
+//      returns to idle. A write stops with the NACKed byte popped and the
+//      remaining tx_len bytes still in the TX FIFO; a write-then-read that is
+//      NACKed in its W phase never sends the repeated START or reads. The
+//      status flags hold the NACK until the next start: o_i2c_addr_ack is the
+//      last address ACK and o_i2c_data_ack the last written byte's, and as the
+//      NACK stops the transaction nothing overwrites either. A read phase sets
+//      o_i2c_data_ack to the master's own ACK / NACK of the last byte (1).
+//
 //      The wrapper-side TX/RX FIFOs are accessed via single-cycle
 //      pop/push handshakes. SCL and SDA are both open-drain: the master
 //      drives low via oen=0 and releases via oen=1. `i_scl_in` is the
@@ -59,8 +69,10 @@ module i2c_master
     output wire         o_i2c_done,             // 1 = idle / ready
     output reg          o_i2c_bus_err,          // Sticky bus-error flag
     output reg          o_i2c_arb_lost,         // Sticky multi-master arbitration-lost
-    output reg          o_i2c_addr_ack,         // Last addr-phase ACK (0=ACK, 1=NACK)
-    output reg          o_i2c_data_ack,         // Last data-phase ACK
+    output reg          o_i2c_addr_ack,         // Last addr-phase ACK (0=ACK, 1=NACK; a NACK
+                                                // stops the transaction)
+    output reg          o_i2c_data_ack,         // Last data-phase ACK (a write-phase NACK
+                                                // stops the transaction and stays set)
     input  wire         i_i2c_addr10,           // 1 = 10-bit addressing, 0 = 7-bit
     input  wire [9:0]   i_i2c_dev_addr,         // Device address: [6:0] in 7-bit mode,
                                                 // [9:0] in 10-bit mode.
@@ -359,7 +371,12 @@ module i2c_master
                 S_AACK_HI: begin
                     if (w_scl_tick) begin
                         o_scl_oen <= 1'b0;
-                        if (r_addr10 && !r_in_read_phase) begin
+                        if (o_i2c_addr_ack) begin
+                            // NACK: no device answered. End with a STOP.
+                            o_sda_oen <= 1'b0;
+                            r_state   <= S_STOP_PREP;
+                        end
+                        else if (r_addr10 && !r_in_read_phase) begin
                             // 10-bit, first AACK (W-prefix) done. Send A7..A0
                             // as the second address byte.
                             o_sda_oen  <= r_addr_low[7] ? 1'b1 : 1'b0;
@@ -435,7 +452,12 @@ module i2c_master
                 S_AACK2_HI: begin
                     if (w_scl_tick) begin
                         o_scl_oen <= 1'b0;
-                        if (r_tx_len != 8'd0) begin
+                        if (o_i2c_addr_ack) begin
+                            // NACK on A7..A0. End with a STOP.
+                            o_sda_oen <= 1'b0;
+                            r_state   <= S_STOP_PREP;
+                        end
+                        else if (r_tx_len != 8'd0) begin
                             // Have TX data: enter W phase.
                             r_sr       <= i_tx_data;
                             o_sda_oen  <= i_tx_data[7] ? 1'b1 : 1'b0;
@@ -506,7 +528,13 @@ module i2c_master
                         o_scl_oen <= 1'b0;
                         // Advance byte count; decide whether to send another, switch
                         // to read phase via repeated-START, or STOP.
-                        if (r_byte_cnt == r_tx_len - 8'd1) begin
+                        if (o_i2c_data_ack) begin
+                            // NACK: the slave refused this byte. End with a STOP;
+                            // o_i2c_data_ack stays set for the transaction.
+                            o_sda_oen <= 1'b0;
+                            r_state   <= S_STOP_PREP;
+                        end
+                        else if (r_byte_cnt == r_tx_len - 8'd1) begin
                             // All TX bytes done. Direction transition?
                             if (r_rx_len != 8'd0) begin
                                 // Repeated-START + R address

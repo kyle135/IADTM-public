@@ -55,7 +55,7 @@ A documentation placeholder alone has maturity **Unassessed**, not Stub. Entries
   * ✅ [apb_spi](units/apb/apb_spi/README.md)
   * ✅ [apb_uart](units/apb/apb_uart/README.md)
   * ✅ [apb_vga](units/apb/apb_vga/README.md)
-  * ✅ [apb_i2c](units/apb/apb_i2c/README.md) — Register map and interrupt behavior documented; protocol-level WRITE/READ regression against a companion `i2c_slave` model added alongside the APB register smoke test
+  * ✅ [apb_i2c](units/apb/apb_i2c/README.md) — Register map and interrupt behavior documented; protocol-level WRITE/READ regression against a companion `i2c_slave` model added alongside the APB register smoke test; the core stops on a NACK, with address and data NACK cases in the regression
   * ✅ [apb_sdram](units/apb/apb_sdram/README.md) — Register map, command lifecycle, and `SD_ASYNC` CDC modes documented; protocol-level WRITE/READ regression plus a second `SD_ASYNC=1` instance exercising the toggle-handshake crossing added alongside the APB register smoke test
   * ✅ [apb_sdcard](units/apb/apb_sdcard/README.md) — Protocol-level regression added against an in-testbench SD-card model (real CRC7/CRC16): R48/R136 command responses and CMD17/CMD24 4-bit data blocks; found and fixed a response-CRC7 bit-range bug in `sd_sdio_core`
 

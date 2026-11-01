@@ -13,8 +13,26 @@ Reusable I2C protocol RTL extracted from `axim_i2c`:
 These modules are consumed by AXI and other wrappers, and intentionally keep
 protocol behavior isolated from bus/register front-end logic.
 
+## NACK Behavior
+
+`i2c_master` ends a transaction on a slave NACK (UM10204 §3.1.6): after a NACK on an
+address byte (the 7-bit address, either 10-bit address byte, or the read address after a
+repeated START) or on a written data byte, it sends a STOP and returns to idle.
+
+- `o_i2c_addr_ack` is the last address ACK (`0` = ACK, `1` = NACK) and `o_i2c_data_ack`
+  the last written byte's; as the NACK stops the transaction, nothing overwrites it, and
+  the next start clears both. In a read phase `o_i2c_data_ack` is the master's own ACK /
+  NACK of the last byte (`1`).
+- A write stops with the NACKed byte already popped (`o_tx_pop` pulses at the end of each
+  byte, before its ACK), so the unsent bytes stay in the wrapper's TX FIFO. A
+  write-then-read that is NACKed in its write phase sends no repeated START, and a read
+  from an absent device pushes nothing (`o_rx_push` stays low).
+
+Verification: `hvl/i2c_master_tb.sv` (`make verilator_all`) covers an address NACK on a
+write and on a read, a data NACK on the 2nd of 3 bytes, a data NACK and a read-address NACK
+in a write-then-read, and a following transaction that starts clean (42 checks; 9 fail on
+the previous core). The 10-bit address NACKs are covered through `axim_i2c`.
+
 ## Known Issues / TODO
 
-- `i2c_master` does not stop after a NACK: a transaction to an absent device still clocks
-  every byte, and a read returns `rx_len` bytes of `0xFF`. `o_i2c_data_ack` keeps only the
-  last byte's ACK bit. Tracked as `BUG-030` in [ISSUES.md](../../../../ISSUES.md).
+No known functional issues.

@@ -1,7 +1,8 @@
 //---------------------------------------------------------------------------------------
 //  apb_i2c_tb.sv - APB register smoke test for apb_i2c.
 //  Exercises reset defaults, basic register read/write, FIFO push/pop plumbing,
-//  and APB error response for an out-of-range DEV_ADDR write.
+//  and APB error response for an out-of-range DEV_ADDR write. A companion
+//  i2c_slave covers WRITE/READ and the NACK policy (address and data NACKs).
 //---------------------------------------------------------------------------------------
 `default_nettype none
 `timescale 1ns/1ps
@@ -71,8 +72,13 @@ module apb_i2c_tb;
     wire [7:0]  slv_rx_data;
     wire        slv_tx_pop;
     wire        slv_addr_match;
+    // While slv_capture_cnt == slv_nack_at the slave's ACK is withheld, which
+    // the master sees as a NACK of the byte just received.
+    integer     slv_capture_cnt;
+    integer     slv_nack_at     = -1;
+    wire        slv_nack_mask   = (slv_capture_cnt == slv_nack_at);
     assign scl = slv_scl_oen ? 1'bz : 1'b0;
-    assign sda = slv_sda_oen ? 1'bz : 1'b0;
+    assign sda = (slv_sda_oen || slv_nack_mask) ? 1'bz : 1'b0;
 
     // Byte source for the slave's READ direction (master issues a read).
     reg  [7:0]  slv_tx_buf [0:7];
@@ -113,7 +119,6 @@ module apb_i2c_tb;
 
     // Capture every byte the slave receives (master WRITE direction).
     reg  [7:0]  slv_capture [0:7];
-    integer     slv_capture_cnt;
     reg         slv_addr_match_sticky;
     always @(posedge pclk) begin
         if (!presetn) begin
@@ -302,6 +307,76 @@ module apb_i2c_tb;
 
         apb_read(ADDR_RDATA, rd); check_eq("PROTO_RD_byte0", rd[7:0], 32'h0000_0011);
         apb_read(ADDR_RDATA, rd); check_eq("PROTO_RD_byte1", rd[7:0], 32'h0000_0022);
+
+        // ------------------------------------------------------------------
+        // NACK policy: a NACK on the address or a written byte ends the
+        // transaction with a STOP; unsent TX bytes stay in the TX FIFO.
+        // ------------------------------------------------------------------
+        $display("--- Protocol: NACK, WRITE 3 bytes to an absent device ---");
+        apb_write(ADDR_CTRL, 32'h0000_0002);           // clear TX/RX FIFOs and counters
+        apb_write(ADDR_DEV_ADDR, 32'h0000_0056);       // no slave answers here
+        apb_write(ADDR_WDATA, 32'h0000_0001, 4'b0001);
+        apb_write(ADDR_WDATA, 32'h0000_0002, 4'b0001);
+        apb_write(ADDR_WDATA, 32'h0000_0003, 4'b0001);
+        apb_write(ADDR_LEN, 32'h0000_0003);            // tx_len=3, rx_len=0
+        apb_write(ADDR_IRQ, 32'h0000_0001);            // clear any stale pending
+        slv_wr_baseline = slv_capture_cnt;
+        apb_write(ADDR_CTRL, 32'h0000_0001);           // start
+        wait_for_idle;
+
+        apb_read(ADDR_STATUS, rd);
+        check_bit("NACK_WR_addr_nack",    rd[1], 1'b1);
+        check_bit("NACK_WR_bus_err",      rd[3], 1'b0);
+        check_eq ("NACK_WR_tx_count",     rd[20:16], 32'd3);   // none popped
+        check_eq ("NACK_WR_slave_bytes",  slv_capture_cnt - slv_wr_baseline, 32'd0);
+        apb_read(ADDR_IRQ, rd);
+        check_bit("NACK_WR_irq_pending",  rd[0], 1'b1);
+        apb_write(ADDR_IRQ, 32'h0000_0001);            // W1C clear
+
+        $display("--- Protocol: NACK, READ 2 bytes from an absent device ---");
+        apb_write(ADDR_CTRL, 32'h0000_0002);
+        apb_write(ADDR_LEN, 32'h0000_0200);            // tx_len=0, rx_len=2
+        apb_write(ADDR_CTRL, 32'h0000_0001);           // start
+        wait_for_idle;
+
+        apb_read(ADDR_STATUS, rd);
+        check_bit("NACK_RD_addr_nack",    rd[1], 1'b1);
+        check_eq ("NACK_RD_rx_count",     rd[28:24], 32'd0);   // no 0xFF bytes pushed
+        check_bit("NACK_RD_rx_empty",     rd[7], 1'b1);
+
+        $display("--- Protocol: NACK, 2nd of 3 written bytes ---");
+        apb_write(ADDR_CTRL, 32'h0000_0002);
+        apb_write(ADDR_DEV_ADDR, 32'h0000_0055);       // SLAVE_ADDR
+        apb_write(ADDR_WDATA, 32'h0000_0011, 4'b0001);
+        apb_write(ADDR_WDATA, 32'h0000_0022, 4'b0001);
+        apb_write(ADDR_WDATA, 32'h0000_0033, 4'b0001);
+        apb_write(ADDR_LEN, 32'h0000_0003);            // tx_len=3, rx_len=0
+        slv_wr_baseline = slv_capture_cnt;
+        slv_nack_at     = slv_capture_cnt + 2;         // withhold the ACK of byte 1
+        apb_write(ADDR_CTRL, 32'h0000_0001);           // start
+        wait_for_idle;
+        slv_nack_at     = -1;
+
+        apb_read(ADDR_STATUS, rd);
+        check_bit("NACK_DATA_addr_ack",   rd[1], 1'b0);
+        check_bit("NACK_DATA_data_nack",  rd[2], 1'b1);
+        check_bit("NACK_DATA_bus_err",    rd[3], 1'b0);
+        check_eq ("NACK_DATA_slave_bytes", slv_capture_cnt - slv_wr_baseline, 32'd2);
+        check_eq ("NACK_DATA_tx_count",   rd[20:16], 32'd1);   // 3rd byte unsent
+
+        $display("--- Protocol: WRITE after a NACK ---");
+        apb_write(ADDR_CTRL, 32'h0000_0002);           // drop the unsent byte
+        apb_write(ADDR_WDATA, 32'h0000_0044, 4'b0001);
+        apb_write(ADDR_LEN, 32'h0000_0001);            // tx_len=1, rx_len=0
+        slv_wr_baseline = slv_capture_cnt;
+        apb_write(ADDR_CTRL, 32'h0000_0001);           // start
+        wait_for_idle;
+
+        apb_read(ADDR_STATUS, rd);
+        check_bit("NACK_NEXT_addr_ack",   rd[1], 1'b0);
+        check_bit("NACK_NEXT_data_ack",   rd[2], 1'b0);
+        check_eq ("NACK_NEXT_slave_bytes", slv_capture_cnt - slv_wr_baseline, 32'd1);
+        check_eq ("NACK_NEXT_byte0", {24'b0, slv_capture[slv_wr_baseline]}, 32'h0000_0044);
 
         $display("[apb_i2c_tb] pass=%0d fail=%0d", pass_count, fail_count);
         if (fail_count != 0) $fatal(1, "apb_i2c_tb FAILED");

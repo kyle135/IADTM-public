@@ -10,8 +10,9 @@
 //              open-drain bus (i_scl_in = master SCL; i_sda_in = master SDA AND
 //              slave SDA). The slave detects START/STOP, matches its address,
 //              ACKs, sinks written bytes, and sources read bytes MSB-first.
-//              Tests: a 2-byte write, a 2-byte read, and an unaddressed-slave
-//              NACK. Runs under Verilator (`make verilator_all`).
+//              Tests: a 2-byte write, a 2-byte read, and the NACK policy (a
+//              NACK on an address or written data byte ends the transaction
+//              with a STOP). Runs under Verilator (`make verilator_all`).
 //---------------------------------------------------------------------------------------
 `default_nettype none
 `timescale 1ns/1ps
@@ -90,11 +91,21 @@ module i2c_master_tb;
     int         slv_wr_n = 0;
     logic [7:0] slv_rd_mem [0:15];
     int         slv_rd_idx = 0;
+    int         slv_nack_wr_at   = -1;   // NACK the written byte with this index (-1 = ACK all)
+    logic       slv_nack_rd_addr = 1'b0; // 1 = ACK the W address but NACK the R address
 
     wire scl_rise =  scl_bus & ~scl_r;
     wire scl_fall = ~scl_bus &  scl_r;
     wire sda_fall = ~sda_bus &  sda_r & scl_bus;   // START
     wire sda_rise =  sda_bus & ~sda_r & scl_bus;   // STOP
+    wire slv_hit  = (sl_sr[7:1] == SADDR) && !(sl_sr[0] && slv_nack_rd_addr);
+
+    // START and STOP conditions seen on the bus.
+    int n_start = 0, n_stop = 0;
+    always @(posedge clk) begin
+        if (sda_fall) n_start <= n_start + 1;
+        if (sda_rise) n_stop  <= n_stop  + 1;
+    end
 
     always @(posedge clk or negedge rst_n) begin
         if (!rst_n) begin
@@ -115,12 +126,12 @@ module i2c_master_tb;
                     end
                     SL_AACK: if (scl_fall) begin
                         sl_rw <= sl_sr[0];
-                        if (sl_sr[7:1] == SADDR) slv_sda_oen <= 1'b0;  // ACK
+                        if (slv_hit) slv_sda_oen <= 1'b0;              // ACK
                         sl <= SL_AACK2;
                     end
                     SL_AACK2: if (scl_fall) begin
                         slv_sda_oen <= 1'b1;                           // release ACK
-                        if (sl_sr[7:1] != SADDR) sl <= SL_IDLE;
+                        if (!slv_hit)   sl <= SL_IDLE;
                         else if (sl_rw)          sl <= SL_RD_SETUP;
                         else begin sl <= SL_WR; sl_bit <= 0; sl_sr <= 0; end
                     end
@@ -132,7 +143,7 @@ module i2c_master_tb;
                     end
                     SL_WACK: if (scl_fall) begin
                         slv_wr_mem[slv_wr_n] <= sl_sr; slv_wr_n <= slv_wr_n + 1;
-                        slv_sda_oen <= 1'b0;                           // ACK
+                        slv_sda_oen <= (slv_wr_n == slv_nack_wr_at);   // ACK (0) or NACK (1)
                         sl <= SL_WACK2;
                     end
                     SL_WACK2: if (scl_fall) begin
@@ -217,9 +228,65 @@ module i2c_master_tb;
         check("T2 read: byte1 == 0xEF",          rx_mem[1] === 8'hEF);
         check("T2 read: no bus error",           i2c_bus_err === 1'b0);
 
-        // T3 - address a different slave: expect NACK on address
-        run_i2c(10'h055, 8'd1, 8'd0);
-        check("T3 wrong addr: addr NACKed",      i2c_addr_ack === 1'b1);
+        // T3 - address an absent slave: the NACK on the address ends the
+        // transaction with a STOP, before any data byte is popped
+        tx_idx = 0; slv_wr_n = 0; n_start = 0; n_stop = 0;
+        run_i2c(10'h055, 8'd3, 8'd0);
+        check("T3 wrong addr: addr NACKed",       i2c_addr_ack === 1'b1);
+        check("T3 wrong addr: no TX byte popped", tx_idx === 0);
+        check("T3 wrong addr: one START, one STOP", n_start === 1 && n_stop === 1);
+        check("T3 wrong addr: no bus error",      i2c_bus_err === 1'b0);
+        check("T3 wrong addr: back to idle",      i2c_done === 1'b1);
+
+        // T4 - slave NACKs the 2nd of 3 written bytes: the master stops and the
+        // 3rd byte is never popped or sent; the data NACK is kept
+        tx_mem[0]=8'hDE; tx_mem[1]=8'hAD; tx_mem[2]=8'hBE;
+        tx_idx = 0; slv_wr_n = 0; n_start = 0; n_stop = 0; slv_nack_wr_at = 1;
+        run_i2c(10'h050, 8'd3, 8'd0);
+        slv_nack_wr_at = -1;
+        check("T4 data NACK: addr ACKed",         i2c_addr_ack === 1'b0);
+        check("T4 data NACK: data NACKed",        i2c_data_ack === 1'b1);
+        check("T4 data NACK: slave got 2 bytes",  slv_wr_n === 2);
+        check("T4 data NACK: 2 popped, 3rd left", tx_idx === 2);
+        check("T4 data NACK: one START, one STOP", n_start === 1 && n_stop === 1);
+        check("T4 data NACK: no bus error",       i2c_bus_err === 1'b0);
+        check("T4 data NACK: back to idle",       i2c_done === 1'b1);
+
+        // T5 - the next transaction starts clean: the NACK flags are cleared
+        tx_idx = 0; slv_wr_n = 0; n_start = 0; n_stop = 0;
+        run_i2c(10'h050, 8'd2, 8'd0);
+        check("T5 after NACK: addr ACKed",        i2c_addr_ack === 1'b0);
+        check("T5 after NACK: data ACKed",        i2c_data_ack === 1'b0);
+        check("T5 after NACK: slave got 2 bytes", slv_wr_n === 2);
+        check("T5 after NACK: byte0 == 0xDE",     slv_wr_mem[0] === 8'hDE);
+        check("T5 after NACK: byte1 == 0xAD",     slv_wr_mem[1] === 8'hAD);
+
+        // T6 - read from an absent slave: no 0xFF bytes reach the RX FIFO
+        rx_n = 0; n_start = 0; n_stop = 0;
+        run_i2c(10'h055, 8'd0, 8'd2);
+        check("T6 absent read: addr NACKed",      i2c_addr_ack === 1'b1);
+        check("T6 absent read: nothing pushed",   rx_n === 0);
+        check("T6 absent read: one START, one STOP", n_start === 1 && n_stop === 1);
+
+        // T7 - write-then-read whose written byte is NACKed: no repeated START, no read
+        tx_idx = 0; slv_wr_n = 0; rx_n = 0; n_start = 0; n_stop = 0; slv_nack_wr_at = 0;
+        run_i2c(10'h050, 8'd1, 8'd2);
+        slv_nack_wr_at = -1;
+        check("T7 W-R data NACK: addr ACKed",     i2c_addr_ack === 1'b0);
+        check("T7 W-R data NACK: data NACKed",    i2c_data_ack === 1'b1);
+        check("T7 W-R data NACK: nothing read",   rx_n === 0);
+        check("T7 W-R data NACK: no repeated START", n_start === 1 && n_stop === 1);
+
+        // T8 - write-then-read whose read address is NACKed after the repeated START
+        tx_idx = 0; slv_wr_n = 0; rx_n = 0; n_start = 0; n_stop = 0; slv_nack_rd_addr = 1'b1;
+        run_i2c(10'h050, 8'd1, 8'd2);
+        slv_nack_rd_addr = 1'b0;
+        check("T8 R addr NACK: read address NACKed", i2c_addr_ack === 1'b1);
+        check("T8 R addr NACK: written byte ACKed",  i2c_data_ack === 1'b0);
+        check("T8 R addr NACK: slave got 1 byte",    slv_wr_n === 1);
+        check("T8 R addr NACK: nothing read",        rx_n === 0);
+        check("T8 R addr NACK: repeated START, one STOP", n_start === 2 && n_stop === 1);
+        check("T8 R addr NACK: back to idle",        i2c_done === 1'b1);
 
         $display("=== SUMMARY: %0d PASS, %0d FAIL ===", pass_count, fail_count);
         if (fail_count == 0) $display("[i2c_master_tb] SIMULATION PASS");

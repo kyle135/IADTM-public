@@ -6,12 +6,12 @@
 // Module:      ch7301c_init_tb
 // Description: Direct (non-UVM) self-checking testbench for ch7301c_init.
 //
-//              Captures the raw I2C waveform the DUT drives (no slave model
-//              is needed for this check - the bus is only pulled up, so
-//              every ACK/NACK bit reads as released/1, which is irrelevant
-//              here) into an event array during simulation, then decodes
-//              and checks it in a single sequential pass after the run
-//              completes.
+//              Captures the raw I2C waveform the DUT drives into an event
+//              array during simulation, then decodes and checks it in a
+//              single sequential pass after the run completes. An i2c_slave
+//              at 0x76 ACKs every byte: i2c_master ends a transaction on a
+//              NACK, so with no slave on the bus each register write would
+//              stop after its address byte.
 //
 //              An earlier version of this testbench used a reactive
 //              slave-BFM state machine (driving real ACKs on every byte)
@@ -41,10 +41,13 @@ module ch7301c_init_tb;
 
     always #5 clk = ~clk;
 
-    wire scl_bus = scl_oen ? 1'b1 : 1'b0;
-    wire sda_bus = sda_oen ? 1'b1 : 1'b0;
-    pullup(scl_bus);
-    pullup(sda_bus);
+    wire slv_sda_oen;
+    tri  scl_bus;
+    tri  sda_bus;
+    assign scl_bus = scl_oen ? 1'bz : 1'b0;
+    assign sda_bus = (sda_oen && slv_sda_oen) ? 1'bz : 1'b0;
+    pullup pu_scl(scl_bus);
+    pullup pu_sda(sda_bus);
 
     ch7301c_init u_dut (
         .i_clk      ( clk      ),
@@ -56,6 +59,25 @@ module ch7301c_init_tb;
         .i_scl_in   ( scl_bus  ),
         .o_sda_oen  ( sda_oen  ),
         .i_sda_in   ( sda_bus  )
+    );
+
+    // The CH7301C's I2C address, as an ACK-only slave.
+    i2c_slave u_slave (
+        .i_clk         ( clk          ),
+        .i_rst_n       ( rst_n        ),
+        .i_dev_addr    ( 7'h76        ),
+        .i_gen_call_en ( 1'b0         ),
+        .i_scl         ( scl_bus      ),
+        .i_sda         ( sda_bus      ),
+        .o_scl_oen     ( /* unused */ ),
+        .o_sda_oen     ( slv_sda_oen  ),
+        .o_rx_valid    ( /* unused */ ),
+        .o_rx_data     ( /* unused */ ),
+        .o_tx_pop      ( /* unused */ ),
+        .i_tx_data     ( 8'h00        ),
+        .i_stall       ( 1'b0         ),
+        .o_addr_match  ( /* unused */ ),
+        .o_gen_call    ( /* unused */ )
     );
 
     //-----------------------------------------------------------------------------------
@@ -102,6 +124,7 @@ module ch7301c_init_tb;
     reg [7:0] exp_addr [0:4];
     reg [7:0] exp_data [0:4];
     integer   errors;
+    integer   nacks;
     integer   i, txn, bitpos;
     reg [7:0] byte0, byte1, byte2;
 
@@ -112,6 +135,7 @@ module ch7301c_init_tb;
         exp_addr[3] = 8'h34; exp_data[3] = 8'h16;
         exp_addr[4] = 8'h36; exp_data[4] = 8'h60;
         errors = 0;
+        nacks  = 0;
 
         #1 rst_n = 1'b0;
         start = 1'b0;
@@ -149,21 +173,24 @@ module ch7301c_init_tb;
                     byte0 = {byte0[6:0], (event_log[i] == "1")};
                     i = i + 1;
                 end
-                i = i + 1; // skip ACK bit
+                if (event_log[i] != "0") nacks = nacks + 1;
+                i = i + 1; // ACK bit
                 // register address byte
                 byte1 = 8'd0;
                 for (bitpos = 0; bitpos < 8; bitpos = bitpos + 1) begin
                     byte1 = {byte1[6:0], (event_log[i] == "1")};
                     i = i + 1;
                 end
-                i = i + 1; // skip ACK bit
+                if (event_log[i] != "0") nacks = nacks + 1;
+                i = i + 1; // ACK bit
                 // register data byte
                 byte2 = 8'd0;
                 for (bitpos = 0; bitpos < 8; bitpos = bitpos + 1) begin
                     byte2 = {byte2[6:0], (event_log[i] == "1")};
                     i = i + 1;
                 end
-                i = i + 1; // skip ACK bit
+                if (event_log[i] != "0") nacks = nacks + 1;
+                i = i + 1; // ACK bit
                 // STOP setup drives SCL high one cycle before SDA actually
                 // rises (real I2C: SCL low+SDA low -> SCL rises -> SDA
                 // rises = STOP); that SCL rising edge looks like an SDA=0
@@ -187,6 +214,11 @@ module ch7301c_init_tb;
                 end
                 i = i + 1;
             end
+        end
+
+        if (nacks != 0) begin
+            errors = errors + 1;
+            $display("ch7301c_init_tb: %0d byte(s) were NACKed", nacks);
         end
 
         if (errors == 0)

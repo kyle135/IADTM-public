@@ -110,6 +110,11 @@ stuck-low SDA at STOP fires the bus-error flag after `STRETCH_TO`
 AXI cycles, and `CTRL.recover` triggers a standard 9-pulse SCL + STOP
 recovery sequence.
 
+A slave NACK ends the transaction: the master sends a STOP after a NACKed
+address byte (`STATUS.addr_ack = 1`) or a NACKed written byte
+(`STATUS.data_ack = 1`), and a transaction to an absent device clocks one
+address byte, not `TX_LEN` or `RX_LEN` bytes. See
+[§6.3](#63-i2c-transaction-sequence).
 ---
 
 ## 2. HDL Files
@@ -354,8 +359,8 @@ and are silently dropped.
 | `[7:5]`     | —          | RO     | `0`   | Reserved. |
 | `[4:4]`     | `arb_lost` | RO     | `0`   | Sticky multi-master arbitration-lost flag. Set when the master detects that another bus participant is driving SDA low while we are trying to drive high during ADDR / TX bits. Cleared on the next `CTRL.start`. |
 | `[3:3]`     | `bus_err`  | RO     | `0`   | Sticky bus-error flag. Set on stuck-low SDA at STOP. Cleared by `CTRL.recover` or reset. |
-| `[2:2]`     | `data_ack` | RO     | `0`   | Data-phase ACK of the *last* TX byte (writes) or `1` = MNACK (reads). |
-| `[1:1]`     | `addr_ack` | RO     | `0`   | Address-phase ACK. `0` = slave ACK, `1` = NACK. |
+| `[2:2]`     | `data_ack` | RO     | `0`   | Data-phase ACK of the *last* TX byte (writes) or `1` = MNACK (reads). A NACK of a written byte stops the transaction, so `1` after a write means the slave refused that byte. Cleared on the next `CTRL.start`. |
+| `[1:1]`     | `addr_ack` | RO     | `0`   | Address-phase ACK. `0` = slave ACK, `1` = NACK; a NACK stops the transaction. Cleared on the next `CTRL.start`. |
 | `[0:0]`     | `busy`     | RO     | `0`   | `1` = master busy; `0` = idle / ready. |
 
 ### 5.7 IRQ (0x14)
@@ -466,6 +471,17 @@ edge where the master is in `S_IDLE`. The master then:
    (releases SDA = high) so the slave releases the bus.
 4. **STOP**: SCL high while SDA low, then SDA rises with SCL still high.
 
+**NACK.** A slave NACK on an address byte (`{DEV_ADDR, W}`, the 10-bit
+prefix or A7..A0, or `{DEV_ADDR, R}` after a repeated-START) or on a
+written data byte ends the transaction with a STOP, as UM10204 §3.1.6
+describes. A write stops with the NACKed byte already popped, so the
+unsent bytes stay in the TX FIFO (`STATUS.tx_count` counts them); clear
+them with `CTRL.clear_fifos` before the next transaction, or the next write
+sends them. A write-then-read that is NACKed in its W phase sends no
+repeated-START and reads nothing, and a read from an absent device pushes
+nothing into the RX FIFO. `STATUS.addr_ack` / `STATUS.data_ack` keep the
+NACK until the next `CTRL.start`, and `busy` falls and the IRQ pends as
+for any completed transaction.
 `o_scl` idles high (`CPOL = 1` for I2C). Both SCL and SDA are open-drain
 at the boundary; the master pulls each low via `oen = 0` and releases
 via `oen = 1`. **Clock stretching** is honoured by the SCL divider: if
@@ -534,7 +550,7 @@ caller-specified byte onto SDA during a read.
 | **T21** | STOP-time `bus_err`: after a clean ADDR + TX byte the slave pins SDA low so the master cannot release at STOP; verify `STATUS.bus_err = 1` after `STRETCH_TO` timeout, `arb_lost = 0` |
 | **T22** | Multi-master arbitration loss: a contending TB process pulls SDA low during the first '1' bit of the ADDR phase; verify `STATUS.arb_lost = 1`, `busy = 0`, `bus_err = 0` |
 | **T23** | `ADDR_CFG` (0x1C) read/write round-trip + reset value |
-| **T24** | 10-bit addressing — write: program `addr10=1`, `DEV_ADDR=0x2A5`, push 2 data bytes; bus monitor captures the four-byte sequence `0xF4, 0xA5, 0x11, 0x22` (W-prefix, A7..A0, data, data) |
+| **T24** | 10-bit addressing — write: program `addr10=1`, `DEV_ADDR=0x2A5`, push 2 data bytes; a fake 10-bit slave (`slave_response_10bit`) ACKs every byte, and the bus monitor captures the four-byte sequence `0xF4, 0xA5, 0x11, 0x22` (W-prefix, A7..A0, data, data) |
 | **T25** | 10-bit addressing — register-read with repeated-START: `TX_LEN=1, RX_LEN=2`; bus monitor captures `0xF4, 0xA5, 0x42, 0xF5` (W-prefix, A7..A0, reg-addr, R-prefix) and `mon_start_cnt = 2`; both RX bytes pop from `RDATA` |
 | **T26** | AXI-Stream TX-FIFO push: drive three bytes through `s_axis_tx`; verify `STATUS.tx_count = 3` and the bus monitor captures all three on the wire after the address byte |
 | **T27** | AXI-Stream RX-FIFO drain: run a 3-byte READ with a fake slave, drain the RX FIFO via `m_axis_rx`, verify all three bytes match |
@@ -548,6 +564,11 @@ caller-specified byte onto SDA during a read.
 | **T35** | Loopback READ: master at `0x60` reads one byte from the internal slave; preloaded `SLV_TX = 0xCD` appears in master's `RDATA` |
 | **T36** | General-call via `SLV_CFG.gen_call_en`: master broadcasts to `0x00`; the slave (dev_addr `0x60`, `gen_call_en = 1`) captures the byte and `SLV_STATUS.rx_pending` sets |
 | **T37** | Software stall via `SLV_CTRL.stall`: master starts a write to the internal slave with stall asserted; `STATUS.busy` stays high; on stall release the byte arrives in `SLV_RX` |
+| **T38** | NACK on a 7-bit address, write to an absent device (`TX_LEN=3`): `STATUS.addr_ack = 1`, `data_ack = 0`, `bus_err = 0`, `tx_count = 3` (nothing popped); the monitor sees one byte (`0xA0`) and one STOP |
+| **T39** | NACK on a 7-bit address, read from an absent device (`RX_LEN=2`): `addr_ack = 1`, `rx_count = 0`; the monitor sees one byte (`0xA1`) and one STOP |
+| **T40** | NACK on the 2nd of 3 written bytes (`slave_nack_at`): the master stops after the NACKed byte (monitor sees `{0xA0, 0x11, 0x22}` and one STOP), `data_ack = 1`, `tx_count = 1` (the 3rd byte is unsent); after `CTRL.clear_fifos` the next write has `addr_ack = data_ack = 0` and reaches the slave |
+| **T41** | NACK on the 10-bit W-prefix, write to an absent device: the monitor sees one byte (`0xF4`) and one STOP; `addr_ack = 1`, `tx_count = 1` |
+| **T42** | NACK on the 10-bit second address byte (`slave_nack_addr2`): the slave ACKs `0xF4` and withholds the ACK of `0xA5`; the monitor sees `{0xF4, 0xA5}` and one STOP; `addr_ack = 1`, `tx_count = 1` |
 
 ### 7.3 How to Run
 
@@ -559,7 +580,7 @@ make questa_all       # Questa / ModelSim
 make clean
 ```
 
-A successful run prints `=== SUMMARY: 112 PASS, 0 FAIL ===` followed by
+A successful run prints `=== SUMMARY: 144 PASS, 0 FAIL ===` followed by
 `[TEST] PASSED`.
 
 ---
@@ -652,6 +673,7 @@ hash after `git commit`.
 
 | Date       | Commit    | Summary | Resolved Issues |
 |------------|-----------|---------|-----------------|
+| 2026-10-31 | _pending_ | **`BUG-030`: `i2c_master` stops on a NACK.** The core recorded the ACK bit of an address or written byte and carried on, so a transaction to an absent device clocked every byte and a read pushed `RX_LEN` bytes of `0xFF` into the RX FIFO. A NACK on an address byte or a written byte now ends the transaction with a STOP; the unsent TX bytes stay in the TX FIFO. The wrapper is unchanged. T24 wrote its 10-bit bytes with no slave on the bus and relied on the master going on through NACKs; it now runs `slave_response_10bit`. New T38-T42 cover a NACK on a 7-bit and a 10-bit address (first and second byte), on a read from an absent device, and on the 2nd of 3 written bytes, with the status flags, the TX FIFO fill and the bytes on the wire checked; against the previous core 11 checks fail. Verilator 5.052: 144 PASS, 0 FAIL. | • `BUG-030` |
 | 2026-05-18 | `51abfe2` | **Slave-side AXI-Lite register-file front end.** Closes the last remaining §10 TODO. `i2c_slave`'s `DEV_ADDR` / `GEN_CALL_EN` parameters become runtime inputs (`i_dev_addr`, `i_gen_call_en`) so the wrapper can program them at run time. [`axim_i2c.sv`](hdl/axim_i2c.sv) gains five new registers at `0x20..0x30` — `SLV_CFG` (dev_addr + gen_call_en, default `0x7F` for silent), `SLV_TX` (single-byte read-response register), `SLV_RX` (RO, latched byte, read clears `rx_pending` and releases auto-stretch), `SLV_STATUS` (live `addr_match` / `gen_call` + `rx_pending`), `SLV_CTRL` (software-driven stall) — and instances `i2c_slave` on the same `io_scl` / `io_sda` boundary as the master via wired-AND of both modules' open-drain oens. Auto-stretch is hard-wired (`i_stall = SLV_CTRL.stall \| rx_pending`) so software-paced single-byte reads can never lose data. Testbench adds **T33** (SLV_* register R/W round-trip), **T34** (loopback WRITE: master→internal slave, rx_pending set, SLV_RX clears it, transaction completes), **T35** (loopback READ: master pulls preloaded SLV_TX into RDATA), **T36** (general-call broadcast via SLV_CFG), **T37** (software stall holds master mid-transaction). Suite at **112 PASS / 0 FAIL**. README §2 / §5.1 / §7.2 / §7.3 / §10 updated; the slave HDL status is bumped from **Starter** to **Complete**. Full-wrapper Yosys synth (master + slave + axim_i2c) shows 0 inferred latches and 0 check problems. | • Last remaining §10 TODO: slave AXI-Lite register-file front end |
 | 2026-05-18 | `75972c1` | **Slave-mode general-call detector + clock-stretching.** Adds two complementary capabilities to [`i2c_slave`](../../peripheral/i2c/hdl/i2c_slave.sv): (1) new parameter `GEN_CALL_EN` (default `0`) + output `o_gen_call`. When enabled, the address-match logic also ACKs the broadcast byte `0x00` (general-call, write-only) and asserts `o_gen_call` for the duration of that transaction without setting `o_addr_match`. (2) new output `o_scl_oen` + input `i_stall` for host-driven clock-stretching. The FSM now has a `S_STALL` state (encoding still fits in 4 bits) that the slave enters at three checkpoints when `i_stall=1`: after the ADDR ACK (for both directions), after every receive byte's ACK, and after the master's M-ACK on transmit. While in `S_STALL` the slave pulls `o_scl_oen` low; on `i_stall` release it transitions to a deferred `r_post_stall_st`. `w_start` / `w_stop` clear stall mid-stretch. Testbench instances a second slave at 0x66 with `GEN_CALL_EN=1`, also drives SCL open-drain from the slave on the FM bus, and adds **T31** (general-call broadcast: 0x66-slave ACKs `0x00`, 0x55-slave silent) and **T32** (slave stretches SCL after ADDR ACK; master pauses with `fm_scl=0` / `fm_done=0`, resumes on stall release). Suite at **98 PASS / 0 FAIL**. README §2 status row, §7.2 test list, §7.3 expected count, and §10 TODO updated. | • General-call (`0x00`) detector TODO<br>• Slave-mode TODO: clock-stretching (AXI-Lite register-file front end is the only remaining sub-item) |
 | 2026-05-18 | `5e70b58` | **Slave-mode READ direction.** Extends [`i2c_slave`](../../peripheral/i2c/hdl/i2c_slave.sv) from a write-only starter into a bidirectional 7-bit slave. Adds new ports `o_tx_pop` (1-cycle pulse) and `i_tx_data[7:0]` (host's TX-buffer head) mirroring the master's controller-interface convention. Adds three new FSM states (`S_TX_BITS`, `S_TX_ACK`, `S_TX_RESUME`) that shift the latched TX byte MSB-first on every SCL falling edge, release SDA after the 8th bit, sample the master's M-ACK / M-NACK on the next SCL rising edge, and either load a fresh byte (M-ACK) or park at `S_DONE` until STOP (M-NACK). State encoding widens from 3 to 4 bits. Testbench adds a 4-byte TB-side TX register file driving `slv.i_tx_data`, an FM-master RX capture buffer, and two new tests — **T29** (1-byte slave-read) and **T30** (3-byte slave-read with M-ACK / M-NACK) — bringing the suite to **88 PASS / 0 FAIL**. README §2 status row, §7.2 test list, §7.3 expected count, and §10 TODO updated. | • Item 2 (slave-mode TODO): read-direction support — clock-stretching and AXI-Lite register-file front end still open |

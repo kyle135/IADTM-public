@@ -64,6 +64,13 @@
 //         slave (dev_addr=0x60, gen_call_en=1) captures the byte.
 //   T37:  SLV_CTRL.stall holds the master mid-transaction; STATUS.busy stays
 //         high while stall is asserted; on stall release the byte completes.
+//   T38:  NACK, 7-bit write to an absent device -- the master stops after the
+//         address byte; STATUS.addr_ack = 1; the TX FIFO is left untouched.
+//   T39:  NACK, read from an absent device -- no bytes reach the RX FIFO.
+//   T40:  NACK on the 2nd of 3 written bytes -- the master stops, the 3rd byte
+//         stays in the TX FIFO, STATUS.data_ack = 1; the next write starts clean.
+//   T41:  NACK, 10-bit write to an absent device -- stops after the W-prefix.
+//   T42:  NACK on the 10-bit second address byte (A7..A0) -- stops after it.
 //---------------------------------------------------------------------------------------
 `default_nettype none
 `timescale 1ns/1ps
@@ -135,6 +142,8 @@ module axim_i2c_tb;
     // Slave-side drivers: when *_drive_low = 1, the TB pulls the bus low.
     reg slave_drive_sda = 1'b0;
     reg slave_drive_scl = 1'b0;
+    integer slave_nack_at    = -1;      // slave_response: NACK the written byte with this index
+    reg     slave_nack_addr2 = 1'b0;    // slave_response_10bit: NACK the A7..A0 byte
     assign sda = slave_drive_sda ? 1'b0 : 1'bz;
     assign scl = slave_drive_scl ? 1'b0 : 1'bz;
 
@@ -632,7 +641,7 @@ module axim_i2c_tb;
             for (j = 0; j < tx_byte_cnt; j = j + 1) begin
                 for (i = 0; i < 8; i = i + 1) @(posedge scl);
                 @(negedge scl);
-                if (ack_data_each) slave_drive_sda = 1'b1;
+                if (ack_data_each && (j != slave_nack_at)) slave_drive_sda = 1'b1;
                 @(posedge scl);
                 @(negedge scl);
                 slave_drive_sda = 1'b0;
@@ -704,7 +713,7 @@ module axim_i2c_tb;
             // Second address byte (A7..A0)
             for (i = 0; i < 8; i = i + 1) @(posedge scl);
             @(negedge scl);
-            if (ack_addr) slave_drive_sda = 1'b1;
+            if (ack_addr && !slave_nack_addr2) slave_drive_sda = 1'b1;
             @(posedge scl);
             @(negedge scl);
             slave_drive_sda = 1'b0;
@@ -1215,8 +1224,8 @@ module axim_i2c_tb;
         //   byte1 = A7..A0       = 0xA5
         //   byte2 = data 0x11
         //   byte3 = data 0x22
-        // No slave model: master proceeds through NACKs (i_sda_in stays
-        // high via the pull-ups).
+        // Without a slave the master stops on the first address NACK, so a fake
+        // 10-bit slave ACKs every byte.
         // ------------------------------------------------------------------
         $display("--- T24: 10-bit addressing - write ---");
         // 10-bit DEV_ADDR write needs wstrb[1] for bits [9:8].
@@ -1229,8 +1238,13 @@ module axim_i2c_tb;
         axi_write(ADDR_WDATA,    32'h0000_0011, 4'b0001);
         axi_write(ADDR_WDATA,    32'h0000_0022, 4'b0001);
         mon_clear;
-        axi_write(ADDR_CTRL,     32'h0000_0001, 4'b0001);
-        wait_for_idle;
+        fork
+            slave_response_10bit(1'b1, 1'b1, 4'd2, 4'd0, 64'h0);
+            begin
+                axi_write(ADDR_CTRL, 32'h0000_0001, 4'b0001);
+                wait_for_idle;
+            end
+        join
         check_eq("T24_mon_prefix_w",  {24'b0, mon_bytes[0]}, 32'h0000_00F4);
         check_eq("T24_mon_addr_low",  {24'b0, mon_bytes[1]}, 32'h0000_00A5);
         check_eq("T24_mon_data_0",    {24'b0, mon_bytes[2]}, 32'h0000_0011);
@@ -1650,6 +1664,137 @@ module axim_i2c_tb;
         axi_read (ADDR_SLV_RX);
         check_eq("T37_slv_rx_data",        read_data, 32'h0000_0077);
         wait_for_idle;
+
+        // ------------------------------------------------------------------
+        // T38: NACK on a 7-bit address (write, absent device). The master
+        // stops after the address byte, with a STOP; no TX byte is popped.
+        // ------------------------------------------------------------------
+        $display("--- T38: NACK on a 7-bit address (write, absent device) ---");
+        mon_clear;
+        axi_write(ADDR_CTRL,     32'h0000_0002, 4'b0001);   // clear FIFOs
+        axi_write(ADDR_DEV_ADDR, 32'h0000_0050, 4'b0001);   // nothing answers at 0x50
+        axi_write(ADDR_LEN,      32'h0000_0003, 4'b0011);   // TX_LEN=3, RX_LEN=0
+        axi_write(ADDR_WDATA,    32'h0000_00AA, 4'b0001);
+        axi_write(ADDR_WDATA,    32'h0000_00BB, 4'b0001);
+        axi_write(ADDR_WDATA,    32'h0000_00CC, 4'b0001);
+        axi_write(ADDR_CTRL,     32'h0000_0001, 4'b0001);   // start
+        wait_for_idle;
+        axi_read(ADDR_STATUS);
+        check_eq("T38_addr_nack",    {31'b0, read_data[1]},    32'h0000_0001);
+        check_eq("T38_data_ack_clr", {31'b0, read_data[2]},    32'h0000_0000);
+        check_eq("T38_bus_err_clr",  {31'b0, read_data[3]},    32'h0000_0000);
+        check_eq("T38_tx_count",     {24'b0, read_data[15:8]}, 32'h0000_0003);
+        check_eq("T38_mon_bytes",    mon_byte_cnt,             32'h0000_0001);
+        check_eq("T38_mon_addr",     {24'b0, mon_bytes[0]},    32'h0000_00A0);
+        check_eq("T38_mon_stops",    mon_stop_cnt,             32'h0000_0001);
+
+        // ------------------------------------------------------------------
+        // T39: NACK on a 7-bit address (read, absent device). No 0xFF bytes
+        // reach the RX FIFO.
+        // ------------------------------------------------------------------
+        $display("--- T39: NACK on a 7-bit address (read, absent device) ---");
+        mon_clear;
+        axi_write(ADDR_CTRL,     32'h0000_0002, 4'b0001);
+        axi_write(ADDR_LEN,      32'h0000_0200, 4'b0011);   // TX_LEN=0, RX_LEN=2
+        axi_write(ADDR_CTRL,     32'h0000_0001, 4'b0001);
+        wait_for_idle;
+        axi_read(ADDR_STATUS);
+        check_eq("T39_addr_nack",    {31'b0, read_data[1]},    32'h0000_0001);
+        check_eq("T39_rx_count",     {24'b0, read_data[23:16]}, 32'h0000_0000);
+        check_eq("T39_mon_bytes",    mon_byte_cnt,             32'h0000_0001);
+        check_eq("T39_mon_addr",     {24'b0, mon_bytes[0]},    32'h0000_00A1);
+        check_eq("T39_mon_stops",    mon_stop_cnt,             32'h0000_0001);
+
+        // ------------------------------------------------------------------
+        // T40: NACK on the 2nd of 3 written bytes. The master stops, the 3rd
+        // byte stays in the TX FIFO and STATUS.data_ack keeps the NACK; the
+        // next write starts clean.
+        // ------------------------------------------------------------------
+        $display("--- T40: NACK on the 2nd of 3 written bytes ---");
+        mon_clear;
+        axi_write(ADDR_CTRL,     32'h0000_0002, 4'b0001);
+        axi_write(ADDR_LEN,      32'h0000_0003, 4'b0011);   // TX_LEN=3, RX_LEN=0
+        axi_write(ADDR_WDATA,    32'h0000_0011, 4'b0001);
+        axi_write(ADDR_WDATA,    32'h0000_0022, 4'b0001);
+        axi_write(ADDR_WDATA,    32'h0000_0033, 4'b0001);
+        slave_nack_at = 1;                                  // withhold the ACK of byte 1
+        fork
+            slave_response(1'b1, 1'b1, 4'd2, 4'd0, 64'h0);
+            begin
+                axi_write(ADDR_CTRL, 32'h0000_0001, 4'b0001);
+                wait_for_idle;
+            end
+        join
+        slave_nack_at = -1;
+        axi_read(ADDR_STATUS);
+        check_eq("T40_addr_ack",     {31'b0, read_data[1]},    32'h0000_0000);
+        check_eq("T40_data_nack",    {31'b0, read_data[2]},    32'h0000_0001);
+        check_eq("T40_bus_err_clr",  {31'b0, read_data[3]},    32'h0000_0000);
+        check_eq("T40_tx_count",     {24'b0, read_data[15:8]}, 32'h0000_0001);  // 3rd byte unsent
+        check_eq("T40_mon_bytes",    mon_byte_cnt,             32'h0000_0003);
+        check_eq("T40_mon_b2",       {24'b0, mon_bytes[2]},    32'h0000_0022);
+        check_eq("T40_mon_stops",    mon_stop_cnt,             32'h0000_0001);
+        // The next transaction clears the NACK flags.
+        mon_clear;
+        axi_write(ADDR_CTRL,     32'h0000_0002, 4'b0001);   // drop the unsent byte
+        axi_write(ADDR_LEN,      32'h0000_0001, 4'b0011);
+        axi_write(ADDR_WDATA,    32'h0000_0044, 4'b0001);
+        fork
+            slave_response(1'b1, 1'b1, 4'd1, 4'd0, 64'h0);
+            begin
+                axi_write(ADDR_CTRL, 32'h0000_0001, 4'b0001);
+                wait_for_idle;
+            end
+        join
+        axi_read(ADDR_STATUS);
+        check_eq("T40_next_acks",    {30'b0, read_data[2:1]},  32'h0000_0000);
+        check_eq("T40_next_byte",    {24'b0, mon_bytes[1]},    32'h0000_0044);
+
+        // ------------------------------------------------------------------
+        // T41: NACK on the 10-bit W-prefix (absent device). The master stops
+        // after the first address byte.
+        // ------------------------------------------------------------------
+        $display("--- T41: NACK on the 10-bit W-prefix (absent device) ---");
+        mon_clear;
+        axi_write(32'h0000_001C, 32'h0000_0001, 4'b0001);   // ADDR_CFG.addr10 = 1
+        axi_write(ADDR_DEV_ADDR, 32'h0000_02A5, 4'b0011);   // dev_addr = 0x2A5
+        axi_write(ADDR_CTRL,     32'h0000_0002, 4'b0001);
+        axi_write(ADDR_LEN,      32'h0000_0001, 4'b0011);
+        axi_write(ADDR_WDATA,    32'h0000_0011, 4'b0001);
+        axi_write(ADDR_CTRL,     32'h0000_0001, 4'b0001);
+        wait_for_idle;
+        axi_read(ADDR_STATUS);
+        check_eq("T41_addr_nack",    {31'b0, read_data[1]},    32'h0000_0001);
+        check_eq("T41_tx_count",     {24'b0, read_data[15:8]}, 32'h0000_0001);
+        check_eq("T41_mon_bytes",    mon_byte_cnt,             32'h0000_0001);
+        check_eq("T41_mon_prefix",   {24'b0, mon_bytes[0]},    32'h0000_00F4);
+        check_eq("T41_mon_stops",    mon_stop_cnt,             32'h0000_0001);
+
+        // ------------------------------------------------------------------
+        // T42: NACK on the 10-bit second address byte (A7..A0). The slave ACKs
+        // the W-prefix, then withholds the ACK of A7..A0; the master stops.
+        // ------------------------------------------------------------------
+        $display("--- T42: NACK on the 10-bit A7..A0 byte ---");
+        mon_clear;
+        axi_write(ADDR_CTRL,     32'h0000_0002, 4'b0001);
+        axi_write(ADDR_WDATA,    32'h0000_0011, 4'b0001);
+        slave_nack_addr2 = 1'b1;
+        fork
+            slave_response_10bit(1'b1, 1'b1, 4'd0, 4'd0, 64'h0);
+            begin
+                axi_write(ADDR_CTRL, 32'h0000_0001, 4'b0001);
+                wait_for_idle;
+            end
+        join
+        slave_nack_addr2 = 1'b0;
+        axi_read(ADDR_STATUS);
+        check_eq("T42_addr_nack",    {31'b0, read_data[1]},    32'h0000_0001);
+        check_eq("T42_tx_count",     {24'b0, read_data[15:8]}, 32'h0000_0001);
+        check_eq("T42_mon_bytes",    mon_byte_cnt,             32'h0000_0002);
+        check_eq("T42_mon_prefix",   {24'b0, mon_bytes[0]},    32'h0000_00F4);
+        check_eq("T42_mon_addr_low", {24'b0, mon_bytes[1]},    32'h0000_00A5);
+        check_eq("T42_mon_stops",    mon_stop_cnt,             32'h0000_0001);
+        axi_write(32'h0000_001C, 32'h0000_0000, 4'b0001);   // back to 7-bit addressing
 
         $display("=== SUMMARY: %0d PASS, %0d FAIL ===", pass_count, fail_count);
         if (fail_count == 0) $display("[TEST] PASSED");
