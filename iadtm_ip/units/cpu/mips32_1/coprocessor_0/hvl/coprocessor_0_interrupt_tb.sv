@@ -17,10 +17,21 @@ module coprocessor_0_interrupt_tb;
     bit [5:0] hw_irq = '0;
     bit [1:0] exception_req = '0;
     bit [1:0] eret_req = '0;
+    bit pipe_cp0_en = 1'b0;
+    bit pipe_cp0_we = 1'b0;
+    bit [7:0] pipe_cp0_addr = '0;
+    bit [7:0] pipe_cp0_raddr = '0;
+    bit [31:0] pipe_cp0_wdata = '0;
+    bit [2:0] pipe_cp0_tlbop = '0;
+    bit [31:0] pipe_tlb_read_hi = '0;
+    bit [31:0] pipe_tlb_read_lo = '0;
+    bit pipe_tlb_probe_hit = 1'b0;
+    bit [4:0] pipe_tlb_probe_index = '0;
 
     wire [1:0] interrupt_pending;
     wire [31:0] exception_vector [2];
     wire [1:0] exception_taken;
+    wire [31:0] pipe_cp0_rdata;
 
     int pass_count = 0;
     int fail_count = 0;
@@ -36,6 +47,7 @@ module coprocessor_0_interrupt_tb;
             .cp0_en(cp0_en[core]),
             .cp0_we(cp0_we[core]),
             .cp0_addr(cp0_addr[core]),
+            .cp0_raddr(cp0_addr[core]),
             .cp0_wdata(cp0_wdata[core]),
             .cp0_rdata(),
             .cp0_ready(),
@@ -65,6 +77,44 @@ module coprocessor_0_interrupt_tb;
         );
     end
 
+    coprocessor_0 #(
+        .PIPELINED_READ(1'b1),
+        .CORE_ID(2)
+    ) u_pipelined_cp0 (
+        .i_clk(clk),
+        .i_rst_n(rst_n),
+        .cp0_en(pipe_cp0_en),
+        .cp0_we(pipe_cp0_we),
+        .cp0_addr(pipe_cp0_addr),
+        .cp0_raddr(pipe_cp0_raddr),
+        .cp0_wdata(pipe_cp0_wdata),
+        .cp0_rdata(pipe_cp0_rdata),
+        .cp0_ready(),
+        .cp0_usable(),
+        .cp0_tlbop(pipe_cp0_tlbop),
+        .hw_irq(6'b0),
+        .interrupt_pending(),
+        .exception_req(1'b0),
+        .exc_code(5'b0),
+        .exc_epc(32'b0),
+        .exc_bd(1'b0),
+        .exc_bad_vaddr_we(1'b0),
+        .exc_bad_vaddr(32'b0),
+        .exc_tlb_refill(1'b0),
+        .eret_req(1'b0),
+        .exception_vector(),
+        .exception_taken(),
+        .tlb_read_entry_hi(pipe_tlb_read_hi),
+        .tlb_read_entry_lo(pipe_tlb_read_lo),
+        .tlb_probe_hit(pipe_tlb_probe_hit),
+        .tlb_probe_index(pipe_tlb_probe_index),
+        .tlb_we(),
+        .tlb_index(),
+        .tlb_entry_hi(),
+        .tlb_entry_lo(),
+        .tlb_asid()
+    );
+
     task automatic check(input string label_text, input bit condition);
         if (condition) begin
             $display("[PASS] %s", label_text);
@@ -91,6 +141,46 @@ module coprocessor_0_interrupt_tb;
         repeat (4) @(posedge clk);
         rst_n = 1'b1;
         repeat (2) @(posedge clk);
+
+          @(negedge clk);
+          pipe_cp0_en = 1'b1;
+          pipe_cp0_we = 1'b1;
+          pipe_cp0_addr = {5'd10, 3'd0};
+          pipe_cp0_raddr = {5'd10, 3'd0};
+          pipe_cp0_wdata = 32'h1234_5678;
+          @(posedge clk);
+          #1ns;
+          check("pipelined MFC0 forwards a same-edge MTC0 value", pipe_cp0_rdata == 32'h1234_5678);
+
+          @(negedge clk);
+          pipe_cp0_en = 1'b0;
+          pipe_cp0_we = 1'b0;
+          @(posedge clk);
+          #1ns;
+          check("pipelined MFC0 returns the registered CP0 value", pipe_cp0_rdata == 32'h1234_5678);
+
+          @(negedge clk);
+          pipe_cp0_en = 1'b1;
+          pipe_cp0_tlbop = 3'b011;
+          pipe_cp0_raddr = {5'd2, 3'd0};
+          pipe_tlb_read_lo = 32'h89AB_CDEF;
+          @(posedge clk);
+          #1ns;
+          check("pipelined MFC0 forwards TLBR EntryLo0", pipe_cp0_rdata == 32'h89AB_CDEF);
+
+          @(negedge clk);
+          pipe_cp0_tlbop = 3'b100;
+          pipe_cp0_raddr = {5'd0, 3'd0};
+          pipe_tlb_probe_hit = 1'b1;
+          pipe_tlb_probe_index = 5'd7;
+          @(posedge clk);
+          #1ns;
+          check("pipelined MFC0 forwards TLBP Index", pipe_cp0_rdata[31] == 1'b0
+              && pipe_cp0_rdata[13:8] == 6'd7);
+
+          @(negedge clk);
+          pipe_cp0_en = 1'b0;
+          pipe_cp0_tlbop = '0;
 
         hw_irq[0] = 1'b1;
         #1ns;

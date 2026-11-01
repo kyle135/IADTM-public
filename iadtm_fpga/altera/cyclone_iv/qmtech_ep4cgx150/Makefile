@@ -141,10 +141,10 @@ quartus_sim: bit
 # iadtm_ip/units/peripheral/sdram ones; the HY57V641620 engine is the board's copy.
 # ----------------------------------------------------------------------
 SDRAM_IP_HDL    := ../../../../iadtm_ip/units/peripheral/sdram/hdl
-REFRESH_CONFIGS := 0:20000000:8192:1:$(SDRAM_IP_HDL)/sdram_256m16_controller.sv \
+REFRESH_CONFIGS := 0:25000000:8192:1:$(SDRAM_IP_HDL)/sdram_256m16_controller.sv \
                    1:50000000:8192:1:$(SDRAM_IP_HDL)/sdram_512m16_controller.sv \
                    2:20000000:4096:1:hdl/sdram_hy57v641620_controller.sv \
-                   0:20000000:8192:8:$(SDRAM_IP_HDL)/sdram_256m16_controller.sv \
+				   0:25000000:8192:8:$(SDRAM_IP_HDL)/sdram_256m16_controller.sv \
                    1:50000000:8192:8:$(SDRAM_IP_HDL)/sdram_512m16_controller.sv
 
 sdram_refresh_check:

@@ -36,7 +36,7 @@
 //                          die-select bit = 64 MB. sdram_512m16_controller (COL=10, A9=die-select)
 //                          drives the full 64 MB (ported from LicheeTang25k_SDRAM). The
 //                          controller runs on the 50 MHz PLL tap (sys_pll c1) via a CDC in
-//                          apb_sdram; the APB register file stays at 20 MHz.
+//                          apb_sdram; the APB register file stays at 25 MHz.
 //        microSD "disk"  - Digilent Pmod MicroSD (J4); apb_sdcard 4-bit SDIO at slot 7.
 //        SPI-NOR flash   - Digilent Pmod SF3 (32 MB / 256 Mbit QSPI), J5/CONN B; firmware
 //                          store (stage-1 loader + Linux kernel/DTB), read via apb_spi_nor
@@ -68,8 +68,8 @@
 //      Current state:
 //        - Port list and structure FINAL for the board hardware + I/O-board decisions
 //          (12-bit VGA, UART via CP2102 USB-TTL module, SPI-NOR + microSD).
-//        - Reset synchronizer + LED[0] heartbeat real. All CPUs run from the PLL-derived 20 MHz
-//          clock (50 MHz input × 2 ÷ 5).
+//        - Reset synchronizer + LED[0] heartbeat real. All CPUs run from the PLL-derived 25 MHz
+//          clock (50 MHz input ÷ 2).
 //        - Multi-core (4×) architecture with per-core I-cache stubs and shared AHB arbiters
 //          (priority: CPU0 > CPU1 > CPU2 > CPU3 for deterministic boot).
 //        - SDRAM arbiter updated to handle 4-core contention (still i_ priority over d_).
@@ -99,7 +99,7 @@ module fpga_top
     // Parameters                           // Descriptions
     //--------------------------------------//-------------------------------------------
     parameter SYS_CLK_HZ = 50_000_000,      // System clock frequency in Hz (from the on-board oscillator)
-    parameter CPU_CLK_HZ = 20_000_000,      // CPU clock frequency in Hz (PLL-derived: 50 MHz × 2 ÷ 5 = 20 MHz for all 4 cores)
+    parameter CPU_CLK_HZ = 25_000_000,      // CPU clock frequency in Hz (PLL-derived: 50 MHz ÷ 2 for all 4 cores)
     parameter BOOT_ROM_HEX = "../../../../../iadtm_ip/units/cpu/mips32_1x4/hdl/boot_rom.hex" // Stage-0 image for both boot ROM ports ($readmemh; relative to syn/ for Quartus)
 )  (//--------------------------------------//-------------------------------------------
     // Clocks and reset                     // DescriptionS
@@ -197,13 +197,13 @@ module fpga_top
     wire        w_pll_locked;                       // PLL Locked
     wire        w_clk_100mhz;                       // 100MHz PLL output
     wire        w_clk_50mhz;                        // 50MHz PLL output
-    wire        w_clk_25mhz;                        // 20 MHz CPU clock (legacy "25mhz" signal name)
+    wire        w_clk_25mhz;                        // 25 MHz CPU clock
     reg  [31:0] r_rst_n_sr_100mhz;                  // Reset shift register for 100 MHz
     reg  [31:0] r_rst_n_sr_50mhz;                   // Reset shift register for 50 MHz
-    reg  [31:0] r_rst_n_sr_25mhz;                   // Reset shift register, 20 MHz domain (legacy "25mhz" name)
+    reg  [31:0] r_rst_n_sr_25mhz;                   // Reset shift register, 25 MHz domain
     wire        w_rst_n_100mhz;                     // Synchronized reset for 100 MHz
     wire        w_rst_n_50mhz;                      // Synchronized reset for 50 MHz
-    wire        w_rst_n_25mhz;                      // Synchronized reset, 20 MHz domain (legacy "25mhz" name)
+    wire        w_rst_n_25mhz;                      // Synchronized reset, 25 MHz domain
     reg  [24:0] r_heartbeat   = 25'd0;              // Heartbeat counter for LED blinky
     // CPU / bus control signals.                   //-----------------------------------
     wire        w_cpu_clk;                          // CPU clock (SYS_CLK/2)
@@ -302,7 +302,7 @@ module fpga_top
     // Clock/reset generation and peripheral window select.
     assign w_rst_n_100mhz = r_rst_n_sr_100mhz[31];  // Synchronized reset for the 100MHz
     assign w_rst_n_50mhz = r_rst_n_sr_50mhz[31];    // Synchronized reset for 50MHz
-    assign w_rst_n_25mhz = r_rst_n_sr_25mhz[31];    // Synchronized reset, 20 MHz domain
+    assign w_rst_n_25mhz = r_rst_n_sr_25mhz[31];    // Synchronized reset, 25 MHz domain
     //
     assign w_periph_hsel   = w_cpu_d_HSEL & (w_cpu_d_HADDR[31:16] == 16'h1000);
     assign w_i_bootrom_sel = w_cpu_i_HSEL & (w_cpu_i_HADDR[31:14] == 18'h07F00); // 16 KB: 0x1FC0_0000-0x1FC0_3FFF
@@ -609,7 +609,7 @@ module fpga_top
     (   //-------------------------------------//----------------------------------------
         // Global signals                      // Size & Descriptions
         //-------------------------------------//----------------------------------------
-        .clk             ( w_clk_25mhz      ), // [ 1] Unified CPU clock (20 MHz)
+        .clk             ( w_clk_25mhz      ), // [ 1] Unified CPU clock (25 MHz)
         .rst_n            ( w_rst_n_25mhz    ), // [ 1] Active-low reset (for all 4 cores)
         //-------------------------------------//----------------------------------------
         // AHB instruction bus (i_* port)      // Size & Descriptions
@@ -730,7 +730,7 @@ module fpga_top
     (   //-------------------------------------//----------------------------------------
         // Global signals                      // Size & Description(s)
         //-------------------------------------//----------------------------------------
-        .i_clk           ( w_clk_25mhz      ), // [ 1] APB clock (20 MHz)
+        .i_clk           ( w_clk_25mhz      ), // [ 1] APB clock (25 MHz)
         .i_rst_n          ( w_rst_n_25mhz    ), // [ 1] Active-high reset
         .i_clk_sdram     ( w_clk_50mhz      ), // [ 1] SDRAM #2 controller clock (50 MHz, sys_pll c1)
         //-------------------------------------//---------------------------------------
@@ -808,12 +808,12 @@ module fpga_top
     #(  //-------------------------------------//----------------------------------------
         // Parameters                          // Descriptions
         //-------------------------------------//----------------------------------------
-        .CLK_HZ          ( 20_000_000       )) // Controller clock frequency in Hz (for timing calculations; the actual clock signal is provided by the u_sdram_controller port mapping below, and should be a clean 20 MHz clock from a PLL ideally)
+        .CLK_HZ          ( 25_000_000       )) // Controller clock frequency in Hz
     u_sdram_controller                         //---------------------------------------
     (   //-------------------------------------//---------------------------------------
         // Global signals                      // Size & Descriptions
         //-------------------------------------//---------------------------------------
-        .i_clk           ( w_clk_25mhz      ), // [ 1] Controller clock (20 MHz)
+        .i_clk           ( w_clk_25mhz      ), // [ 1] Controller clock (25 MHz)
         .i_rst_n          ( w_rst_n_25mhz    ), // [ 1] Active-high reset
         //-------------------------------------//---------------------------------------
         // Command interface                   // Size & Descriptions

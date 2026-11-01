@@ -28,7 +28,7 @@ module apb_peripherals
 )  (//------------------------------------------//---------------------------------------
     // Clocks and resets                        // Descriptions
     //------------------------------------------//---------------------------------------
-    input  wire            i_clk,               // Peripheral / APB clock (20 MHz)
+    input  wire            i_clk,               // Peripheral / APB clock (25 MHz)
     input  wire            i_rst_n,              // Active-low asynchronous reset
     input  wire            i_clk_sdram,         // SDRAM #2 controller clock (50 MHz, async to i_clk)
     //------------------------------------------//---------------------------------------
@@ -196,7 +196,7 @@ module apb_peripherals
     #(  //---------------------------------------//--------------------------------------
         // Parameters                            // Descriptions
         //---------------------------------------//--------------------------------------
-        .CLK_FREQ       ( 20_000_000        ), // APB clock (20 MHz); sets UART baud divisor (target 9600)
+        .CLK_FREQ       ( 25_000_000        ), // APB clock (25 MHz); sets UART baud divisor (target 9600)
         .TX_HEARTBEAT   ( 1'b1              ), // 
         .D              ( D                 ), //
         .A              ( 8                 ), //
@@ -293,7 +293,7 @@ module apb_peripherals
     (   //-------------------------------------//----------------------------------------
         // Global signals                      // Size & Descriptions
         //-------------------------------------//----------------------------------------
-        .i_pclk         ( i_clk             ), // [ 1] APB register-file clock (20 MHz)
+        .i_pclk         ( i_clk             ), // [ 1] APB register-file clock (25 MHz)
         .i_presetn      ( i_rst_n            ), // [ 1] Active-low reset
         .i_sdclk        ( i_clk_sdram       ), // [ 1] SDRAM controller clock (50 MHz)
         //-------------------------------------//----------------------------------------

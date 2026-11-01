@@ -79,8 +79,13 @@ module memory_management_unit_tb;
     //   uvm_config_db #(virtual memory_management_unit_if)::get(this, "", "vif", vif)
     initial begin
         uvm_config_db #(virtual memory_management_unit_if)
+            ::set(null, "uvm_test_top", "vif", dut_if);
+        uvm_config_db #(virtual memory_management_unit_if)
             ::set(null, "uvm_test_top.*", "vif", dut_if);
-        run_test();   // UVM factory picks the test from +UVM_TESTNAME
+        if ($test$plusargs("UVM_TESTNAME"))
+            run_test();
+        else
+            run_test("mmu_random_test");
     end
 
     // ── Simulation timeout guard ──────────────────────────────────────────────

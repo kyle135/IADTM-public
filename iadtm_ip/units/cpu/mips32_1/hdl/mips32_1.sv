@@ -1279,6 +1279,7 @@ module mips32_1
         .D                   ( D                   ), // Data path width in bits
         .O                   ( OC                  ), // CP0 register address width: 8b {rd, sel}
         .N                   ( N                   ), // TLB entry count (16)
+        .PIPELINED_READ      ( 1'b1                ), // Register CP0 read data before WB forwarding
         .CORE_ID             ( CORE_ID             )) // This core's CPUNum for EBase[9:0]
     u_coprocessor_0                                   //---------------------------------
     (   //--------------------------------------------//---------------------------------
@@ -1292,6 +1293,7 @@ module mips32_1
         .cp0_en              ( ex_cp0_en           ), // [I][1]  CP0 instruction enable
         .cp0_we              ( ex_cp0_we           ), // [I][1]  CP0 register write enable (MTC0)
         .cp0_addr            ( ex_cp0_adr          ), // [I][OC] CP0 {rd, sel} = {instr[15:11], instr[2:0]}
+        .cp0_raddr           ( memory_stall ? ex_cp0_adr : rd_cp0_adr ),
         .cp0_wdata           ( ex_cp0_wdata        ), // [I][D]  CP0 write data (GPR[rt] forwarded)
         .cp0_rdata           ( cp0_rdata           ), // [O][D]  CP0 read data → write-back mux (MFC0)
         .cp0_ready           ( cp0_ready           ), // [O][1]  CP0 result ready

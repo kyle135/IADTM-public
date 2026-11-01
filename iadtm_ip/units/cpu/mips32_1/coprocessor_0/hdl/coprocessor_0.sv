@@ -51,6 +51,7 @@ module coprocessor_0
     parameter int          D       = 32,         // Data width of CP0 registers
     parameter int          O       = 8,          // Composite address width: {rd[4:0], sel[2:0]}
     parameter int          N       = 16,         // TLB entry count (must match mmu parameter)
+    parameter bit          PIPELINED_READ = 1'b0, // Register the read mux for timing closure
     parameter int unsigned CORE_ID = 0           // This core's CPUNum (0..3 for quad-core)
 )  (//------------------------------------------//------------------------------------
     // Global Signals                           //
@@ -63,6 +64,7 @@ module coprocessor_0
     input  wire          cp0_en,                 // COP0 instruction in EX stage
     input  wire          cp0_we,                 // MTC0 write enable
     input  wire  [O-1:0] cp0_addr,               // Composite address {i_instr[15:11], i_instr[2:0]}
+    input  wire  [O-1:0] cp0_raddr,              // Read address from the preceding pipeline stage
     input  wire  [D-1:0] cp0_wdata,              // Write data (GPR[rt])
     output logic [D-1:0] cp0_rdata,              // Read data (for MFC0)
     output logic         cp0_ready,              // Always 1 (single-cycle access)
@@ -162,6 +164,13 @@ module coprocessor_0
     } cp0_regfile_t;
 
     cp0_regfile_t r_cp0;             // Architectural register state
+    wire [O-1:0] cp0_read_addr = PIPELINED_READ ? cp0_raddr : cp0_addr;
+    logic [D-1:0] cp0_rdata_comb;
+    logic [D-1:0] cp0_rdata_next;
+    logic [D-1:0] cp0_rdata_q;
+    logic [5:0]   random_next;
+
+    assign cp0_rdata = PIPELINED_READ ? cp0_rdata_q : cp0_rdata_comb;
 
     //-----------------------------------------------------------------------------------
     // EBase Read-Only Field Composition
@@ -290,32 +299,71 @@ module coprocessor_0
     end
 
     //-----------------------------------------------------------------------------------
-    // MFC0 Read Mux — sparse case decode, default reads as zero
-    //
-    // Single-cycle read assumption:
-    //   cp0_addr is sourced from the EX-stage registered decode path, so the
-    //   combinational cp0_rdata mux is stable in-cycle for the WB select path.
-    //   If CP0 is later pipelined with registered read outputs, EX/WB staging
-    //   must be updated accordingly.
+    // MFC0 Read Mux — sparse case decode, default reads as zero.
     //-----------------------------------------------------------------------------------
     always_comb begin
-        case (cp0_addr)
-            `CP0(0,  0): cp0_rdata = r_cp0.r_index;
-            `CP0(1,  0): cp0_rdata = r_cp0.r_random;
-            `CP0(2,  0): cp0_rdata = r_cp0.r_entrylo0;
-            `CP0(6,  0): cp0_rdata = r_cp0.r_wired;
-            `CP0(8,  0): cp0_rdata = r_cp0.r_badvaddr;    // BadVAddr (HW-captured, SW-readable)
-            `CP0(9,  0): cp0_rdata = r_cp0.r_count;
-            `CP0(10, 0): cp0_rdata = r_cp0.r_entryhi;
-            `CP0(11, 0): cp0_rdata = r_cp0.r_compare;
-            `CP0(12, 0): cp0_rdata = r_cp0.r_status;
-            `CP0(12, 1): cp0_rdata = r_cp0.r_intctl;
+        case (cp0_read_addr)
+            `CP0(0,  0): cp0_rdata_comb = r_cp0.r_index;
+            `CP0(1,  0): cp0_rdata_comb = r_cp0.r_random;
+            `CP0(2,  0): cp0_rdata_comb = r_cp0.r_entrylo0;
+            `CP0(6,  0): cp0_rdata_comb = r_cp0.r_wired;
+            `CP0(8,  0): cp0_rdata_comb = r_cp0.r_badvaddr;
+            `CP0(9,  0): cp0_rdata_comb = r_cp0.r_count;
+            `CP0(10, 0): cp0_rdata_comb = r_cp0.r_entryhi;
+            `CP0(11, 0): cp0_rdata_comb = r_cp0.r_compare;
+            `CP0(12, 0): cp0_rdata_comb = r_cp0.r_status;
+            `CP0(12, 1): cp0_rdata_comb = r_cp0.r_intctl;
             // Overlay hw_irq onto Cause.IP[7:2] (bits [15:10]) on every MFC0 read
-            `CP0(13, 0): cp0_rdata = {r_cp0.r_cause[31:16], hw_irq[5:0], r_cp0.r_cause[9:0]};
-            `CP0(14, 0): cp0_rdata = r_cp0.r_epc;
-            `CP0(15, 1): cp0_rdata = w_ebase_read;        // composed with HW CPUNum
-            default:     cp0_rdata = '0;                  // unimplemented → read-as-zero
+            `CP0(13, 0): cp0_rdata_comb = {r_cp0.r_cause[31:16], hw_irq[5:0], r_cp0.r_cause[9:0]};
+            `CP0(14, 0): cp0_rdata_comb = r_cp0.r_epc;
+            `CP0(15, 1): cp0_rdata_comb = w_ebase_read;
+            default:     cp0_rdata_comb = '0;
         endcase
+    end
+
+    always_comb begin
+        random_next = (r_cp0.r_random[13:8] <= r_cp0.r_wired[13:8])
+                    ? TLB_N_MINUS_1 : r_cp0.r_random[13:8] - 6'd1;
+        cp0_rdata_next = cp0_rdata_comb;
+
+        if (cp0_en && cp0_we && (cp0_addr == cp0_read_addr)) begin
+            case (cp0_addr)
+                `CP0(0,  0), `CP0(2,  0), `CP0(6,  0), `CP0(8,  0),
+                `CP0(9,  0), `CP0(10, 0), `CP0(11, 0), `CP0(12, 0),
+                `CP0(12, 1), `CP0(14, 0): cp0_rdata_next = cp0_wdata;
+                `CP0(1,  0): begin
+                    cp0_rdata_next = cp0_wdata;
+                    cp0_rdata_next[13:8] = random_next;
+                end
+                `CP0(13, 0):
+                    cp0_rdata_next = {cp0_wdata[31:16], hw_irq, cp0_wdata[9:0]};
+                `CP0(15, 1):
+                    cp0_rdata_next = {2'b10, cp0_wdata[29:12], 2'b00, CORE_ID[9:0]};
+                default: ;
+            endcase
+        end else if (cp0_en && !cp0_we) begin
+            if ((cp0_tlbop == TLBOP_R) && (cp0_read_addr == `CP0(2, 0)))
+                cp0_rdata_next = tlb_read_entry_lo;
+            else if ((cp0_tlbop == TLBOP_R) && (cp0_read_addr == `CP0(10, 0)))
+                cp0_rdata_next = tlb_read_entry_hi;
+            else if ((cp0_tlbop == TLBOP_P) && (cp0_read_addr == `CP0(0, 0))) begin
+                cp0_rdata_next = r_cp0.r_index;
+                cp0_rdata_next[31] = !tlb_probe_hit;
+                cp0_rdata_next[13:8] = {1'b0, tlb_probe_index};
+            end
+        end
+
+        if ((cp0_read_addr == `CP0(9, 0)) && !w_mtc0_write_count)
+            cp0_rdata_next = r_cp0.r_count + {{(D-1){1'b0}}, 1'b1};
+        if (cp0_read_addr == `CP0(1, 0))
+            cp0_rdata_next[13:8] = random_next;
+    end
+
+    always_ff @(posedge i_clk or negedge i_rst_n) begin
+        if (!i_rst_n)
+            cp0_rdata_q <= '0;
+        else
+            cp0_rdata_q <= cp0_rdata_next;
     end
 
     //-----------------------------------------------------------------------------------

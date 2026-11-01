@@ -9,7 +9,7 @@
 //  Description:
 //      Refresh-interval check for the board's SDR SDRAM controllers under worst-case
 //      traffic. ENGINE selects the controller:
-//        0 = sdram_256m16_controller      (SDRAM #1, core board, 20 MHz)
+//        0 = sdram_256m16_controller      (SDRAM #1, core board, 25 MHz)
 //        1 = sdram_512m16_controller      (SDRAM #2, Tang PMOD, 50 MHz via apb_sdram)
 //        2 = sdram_hy57v641620_controller (board copy of the engine, 4096 refreshes)
 //
@@ -29,7 +29,7 @@ module sdram_refresh_tb;
     // Parameters                           // Descriptions
     //--------------------------------------//-------------------------------------------
     parameter int  ENGINE    = 0;           // 0 = 256m16, 1 = 512m16, 2 = hy57v641620
-    parameter int  CLK_HZ    = 20_000_000;  // controller clock [Hz]
+    parameter int  CLK_HZ    = 25_000_000;  // controller clock [Hz]
     parameter int  REF_ROWS  = 8192;        // refreshes per full row cycle of the part
     parameter real WINDOW_NS = 64.0e6;      // the part's refresh period (64 ms)
     parameter int  EXTRA     = 64;          // refreshes recorded past the first window

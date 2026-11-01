@@ -57,6 +57,7 @@ module coprocessor_0_tb
         .cp0_en         ( cp0_intf.cp0_en      ),   // [I][1]
         .cp0_we         ( cp0_intf.cp0_we      ),   // [I][1]
         .cp0_addr       ( cp0_intf.cp0_addr    ),   // [I][O]
+        .cp0_raddr      ( cp0_intf.cp0_addr    ),   // [I][O]
         .cp0_wdata      ( cp0_intf.cp0_wdata   ),   // [I][D]
         //-----------------------------------------//----------------------------
         // Data Outputs                            //

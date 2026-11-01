@@ -49,7 +49,7 @@ The figures above are from the 2026-08-05 full fit after the second SDRAM contro
 
 | Category | Board resource |
 | --- | --- |
-| Clock source | 50 MHz oscillator; the current PLL generates 100, 50 and 20 MHz domains |
+| Clock source | 50 MHz oscillator; the current PLL generates 100, 50 and 25 MHz domains |
 | On-board memory | 32 MB, 16-bit SDR SDRAM |
 | Configuration | EPCS-compatible Active Serial device; density still needs physical verification |
 | User I/O | Two on-board LEDs and reset key; additional LEDs and buttons are planned on the expansion interface |
@@ -65,9 +65,10 @@ is experimental and is not the carrier described by this FPGA image.
 
 ## Project Status
 
-- **Build:** `make bit` completes in place (Quartus 18.0, 2026-10-30) and
-  every TimeQuest corner meets setup and hold timing; see **Timing Closure
-  Results**. The APB peripherals are absent from the netlist (`BUG-023`).
+- **Build:** Quartus 18.0 synthesis, fit and TimeQuest completed on 2026-11-01;
+  all analyzed 25 MHz and 50 MHz paths pass setup and hold. TimeQuest still
+  reports unconstrained paths; see **Timing Closure Results**. The APB
+  peripherals are absent from the netlist (`BUG-023`).
 - **CPU and memory:** The RTL contains four MIPS32 cores, 32 MB of on-board
   SDRAM, a 16 KiB boot ROM and a 64 MB Tang SDRAM APB path.
 - **Peripherals:** VGA, CP2102 UART, Pmod SF3 SPI NOR, Tang SDRAM and microSD
@@ -89,7 +90,7 @@ is experimental and is not the carrier described by this FPGA image.
 |--------|-----------|---------|-------|
 | clk[0] | 100 MHz | 50 × 2 ÷ 1 | Reset sync (unused) |
 | clk[1] | 50 MHz | 50 × 1 ÷ 1 | **SDRAM #2 controller** (via CDC in `apb_sdram`) |
-| clk[2] | **20 MHz** | 50 × 2 ÷ 5 | **Main logic/CPU/SDRAM** |
+| clk[2] | **25 MHz** | 50 ÷ 2 | **Main logic/CPU/SDRAM** |
 
 **Reset Structure:**
 - Three independent 32-stage synchronizer chains for each clock domain
@@ -98,8 +99,8 @@ is experimental and is not the carrier described by this FPGA image.
 - Asynchronous: w_pll_locked → reset synchronizers (set_false_path in SDC)
 
 **Period Budget:**
-- Main clock period: **50 ns** @ 20 MHz
-- CP0 read path: ~64 ns combinational (legitimate MFC0 instruction latency)
+- Main clock period: **40 ns** @ 25 MHz
+- CP0 read mux is registered at the RD/EX boundary; MFC0 keeps its existing pipeline latency
 - FPU latency: 25 cycles (parameterized in coprocessor_1.sv)
 
 ---
@@ -114,11 +115,11 @@ is experimental and is not the carrier described by this FPGA image.
 **Core:** mips32_1 (MIPS32 Release 1 compatible)
 - **Pipeline:** 5-stage (IF/ID/EX/MEM/WB)
 - **Registers:** 32 × 32-bit general-purpose ($0–$31)
-- **Clock:** w_clk_25mhz (25 MHz legacy naming; now 20 MHz via PLL)
+- **Clock:** w_clk_25mhz (25 MHz via PLL)
 
 **Coprocessor 0 (CP0) - System Control:**
 - EntryHi, EntryLo, Status, Cause, EPC, BadVAddr, etc.
-- Read latency: ~64 ns combinational path (architectural constraint)
+- Read path: registered CP0 output, aligned with the instruction entering EX
 - TLB: 32 entries (standard MIPS32 R1)
 
 **Coprocessor 1 (CP1) - Floating Point Unit:**
@@ -173,7 +174,7 @@ power-up initialization, as the register window does.
   the `.data` image
 - **SDRAM #1:** 256 Mbit (16M × 16-bit) SDR on the core board (bank 6) — main memory; the
   kernel is loaded here and run cached via kseg0 (`0x8000_0000`)
-- **SDRAM #2:** Sipeed Tang PMOD **64 MB** dual-particle (2× 256 Mbit ×16, 143 MHz), J4/CONN A — CPU main memory at `0x0200_0000` (through `apb_sdram`'s memory port) and an APB register window via `apb_sdram` at **slot 6**. The **TANG SDRAM V1.1** module uses a **single CS0** and **no CKE** (tied on-module), addressed as dual 256 Mbit ×16 dies (13 row / 9 col / 2 bank + a die-select bit = 64 MB), 143 MHz. Driven by `apb_sdram` → **`sdram_512m16_controller`** (COL=10, A9 = die-select; ported from [LicheeTang25k_SDRAM](https://github.com/ZiyangYE/LicheeTang25k_SDRAM)), which addresses the **full 64 MB**. The controller runs at **50 MHz** (sys_pll c1) via a toggle-handshake **CDC** in `apb_sdram`; the APB register file and the CPU memory port stay at 20 MHz
+- **SDRAM #2:** Sipeed Tang PMOD **64 MB** dual-particle (2× 256 Mbit ×16, 143 MHz), J4/CONN A — CPU main memory at `0x0200_0000` (through `apb_sdram`'s memory port) and an APB register window via `apb_sdram` at **slot 6**. The **TANG SDRAM V1.1** module uses a **single CS0** and **no CKE** (tied on-module), addressed as dual 256 Mbit ×16 dies (13 row / 9 col / 2 bank + a die-select bit = 64 MB), 143 MHz. Driven by `apb_sdram` → **`sdram_512m16_controller`** (COL=10, A9 = die-select; ported from [LicheeTang25k_SDRAM](https://github.com/ZiyangYE/LicheeTang25k_SDRAM)), which addresses the **full 64 MB**. The controller runs at **50 MHz** (sys_pll c1) via a toggle-handshake **CDC** in `apb_sdram`; the APB register file and the CPU memory port run at 25 MHz
 - **SPI-NOR (firmware):** Digilent **Pmod SF3** (32 MB QSPI NOR) on **J5/CONN B** — holds the
   stage-1 loader + Linux kernel/DTB; read by stage-0 via **`apb_spi_nor`** (`apb_spi` master,
   **slot 3**; single-lane SPI out of reset, 1-1-4 / 1-4-4 quad reads and held-CS bursts
@@ -242,9 +243,9 @@ an APB peripheral. Pin/electrical planning details continue in the I/O Daughterb
 - **Config:** **64 MB** dual-particle SDR SDRAM (2× 256 Mbit 16M×16, 143 MHz) on the I/O board (Sipeed Tang PMOD SDRAM, J4/CONN A), behind an L1 cache in block RAM. Contiguous with SDRAM #1 so Linux sees a single main-memory span.
 - **Part class:** 3.3 V SDR SDRAM → **native on a 3.3 V bank, no level shifters**.
 - **Pins (~38):** `D[15:0]` (16) + `A[12:0]` (13) + `BA[1:0]` (2) + `CLK`/`CS#`/`RAS#`/`CAS#`/`WE#` (5) + `LDM`/`UDM` (2). One 3.3 V bank (CONN A / banks 7 & 8), contiguous.
-- **Clock:** shares the 20 MHz main clock (SDR); comfortable over the headers with margin.
+- **Clock:** CPU-side interface shares the 25 MHz main clock; the SDRAM controller and pins run at 50 MHz.
 - **Controller:** `sdram_512m16_controller` (ROW=13, COL=10, A9 = die-select; ported from https://github.com/ZiyangYE/LicheeTang25k_SDRAM), wrapped by `apb_sdram` in **`apb_peripherals`** (slot 6, `u_apb_sdram`) — full 64 MB.
-- **Why it survives headers:** SDR at 20 MHz has generous timing margin, so no source-synchronous deskew is needed across the header crossing — this is what makes the 2nd SDRAM header-viable where parallel DDR would not be.
+- **Why it survives headers:** the SDRAM interface runs at 50 MHz, well below the module's 143 MHz rating, so source-synchronous deskew is not needed across the header crossing — this is what makes the 2nd SDRAM header-viable where parallel DDR would not be.
 
 ### VGA — iCESugar Pmod-VGA v1.1  *(slot 0)*
 - 4 bits/channel R/G/B (4096 colors) + HS/VS. **Active module:** 2× 74HCT245 buffers + an R-2R ladder per channel → DE-15; needs 3V3 (from the carrier).
@@ -268,7 +269,7 @@ an APB peripheral. Pin/electrical planning details continue in the I/O Daughterb
 - GND *must* be driven low: on a bare header its ball is FPGA I/O (not a GND rail), so that's
   the only shared-ground path. 3V3 sits on an unused input (module self-powers from USB); the
   **+5V pin is physically omitted** (bend it out / don't seat it).
-- `apb_uart` is 2-wire (DTR/RTS/CTS n/a; host HW flow control off). Slot 2, 20 MHz APB, 3.3-V LVTTL.
+- `apb_uart` is 2-wire (DTR/RTS/CTS n/a; host HW flow control off). Slot 2, 25 MHz APB, 3.3-V LVTTL.
 - **Header pins consumed: 5** (one CONN B row) — 2 data + driven GND + reserved 3V3 + no-connect +5V.
 
 ### LEDs / buttons
@@ -385,7 +386,7 @@ and returns read beat k on `o_rd_valid` / `o_rd_beat` / `o_rd_data`. A burst cov
 wrapping within the block (the SDRAM's sequential order), so an `L`-word access should start
 on a multiple of `L`. A burst fits in one `tREFI`, so refresh still runs only between
 commands; `make sdram_refresh_check` covers both engines with 8-word bursts (longest refresh
-gap 8.35 us at 20 MHz, every 8192-refresh span inside 64 ms).
+gap 8.28 us at 25 MHz, every 8192-refresh span inside 64 ms).
 
 **Design gates** (completed gates stay listed and marked Complete; open items map to gates):
 
@@ -394,7 +395,7 @@ gap 8.35 us at 20 MHz, every 8192-refresh span inside 64 ms).
 | 1 | `BURST_LEN` param + mode-register BL code (`A[2:0]=log2(BURST_LEN)`) + beat-streamed FSM (`ST_RD_STREAM`/`ST_WR_STREAM`, beat counter) in both controllers, with `i_cmd_len`, `o_wr_beat` and `o_rd_valid`/`o_rd_beat`/`o_rd_data`; **BL=1 ≡ the single-halfword controller** | Complete |
 | 2 | `apb_sdram` `BURST_LEN`: `WDATA` pushes into a buffer of the last `BURST_LEN` words, `RDATA` steps through the last read burst, `CTRL.LEN_LOG2`, and STATUS `WBUF_FULL` / `RBUF_EMPTY` / `WCOUNT` / `RLEFT`; the register map is additive (offsets `0x00–0x18` unchanged, and `BURST_LEN=1` is the single-word register file exactly) | Complete |
 | 3 | Block-MCP CDC: the existing req/ack toggle handshake (`apb_sdram.sv`) with the word buffers as the crossed multicycle payload. Write beats are read from the APB-domain buffer by beat index; read beats are collected in the controller domain and copied on completion; no async-FIFO gray pointers | Complete |
-| 4 | Burst checks in `hvl/` against a behavioral SDRAM with protocol and timing checks (`hvl/sdram_model.sv`): `sdram_512m16_controller_tb` with `BURST_LEN=8` and an incrementing-DQ burst (also BL 1/2/4, CAS 3, and the 256m16 engine); `apb_sdram_cdc_tb` push-8 → burst → pop-8 across the 20↔50 MHz CDC (also single-clock, BL=1 and the 256m16 engine). `make hvl_check` | Complete |
+| 4 | Burst checks in `hvl/` against a behavioral SDRAM with protocol and timing checks (`hvl/sdram_model.sv`): `sdram_512m16_controller_tb` with `BURST_LEN=8` and an incrementing-DQ burst (also BL 1/2/4, CAS 3, and the 256m16 engine); `apb_sdram_cdc_tb` push-8 → burst → pop-8 across the 25↔50 MHz CDC (also single-clock, BL=1 and the 256m16 engine). `make hvl_check` | Complete |
 | 5 *(opt.)* | Async-FIFO streaming / DMA descriptor engine for continuous back-pressured transfer | Deferred |
 
 **Bandwidth** at the DRAM, measured in simulation at 50 MHz and CAS 2 (clocks from one
@@ -406,7 +407,7 @@ accepted command to the next, back to back):
 | 8-word burst (`BURST_LEN=8`) | 15 clocks (≈1.9 per word, 4.3×) | 13 clocks (≈1.6 per word, 3.7×) |
 | One word with `BURST_LEN=8` | 15 clocks | 13 clocks |
 
-A single word with `BURST_LEN=8` costs a whole burst at the pins, but through the 20 MHz APB
+A single word with `BURST_LEN=8` costs a whole burst at the pins, but through the 25 MHz APB
 and the CDC the per-command register writes, crossing and polling dominate, and a burst pays
 them once per 8 words instead of once per word.
 
@@ -433,23 +434,29 @@ read is `ADDR`, `CTRL = LEN_LOG2 << 2 | 1`, poll, then `L` × `RDATA`. Do not wr
 ## Timing Closure Results
 
 **Constraint File:** `syn/fpga_top.sdc`
-- Primary clock: 50 ns (20 MHz)
+- Main CPU clock: 40 ns (25 MHz)
 - FPU multi-cycle paths: 25 setup / 24 hold
-- CP0 false paths: N/A (read path is legitimate at 20 MHz)
+- CP0 read path is registered at the RD/EX boundary; no false path is applied
 
-**Timing Analysis (post-fit; in-place `make bit`, 2026-10-30, Quartus Prime 18.0.0 Build 614):**
+**Timing Analysis (post-fit; `make synth fit sta`, 2026-11-01, Quartus Prime 18.0.0 Build 614):**
 
-| Corner | Setup Slack | Hold Slack | TNS | Status |
+| Corner | CPU setup / hold | SDRAM #2 setup / hold | CPU TNS | Status |
 | --- | --- | --- | --- | --- |
-| **Slow 1200mV 100C** (worst setup) | +3.131 ns | +0.395 ns | 0.000 | PASS |
-| Slow 1200mV -40C | +8.385 ns | +0.326 ns | 0.000 | PASS |
-| Fast 1200mV -40C | +18.037 ns | +0.167 ns | 0.000 | PASS |
+| **Slow 1200mV 100C** (worst setup) | +0.777 / +0.395 ns | +13.975 / +0.396 ns | 0.000 | PASS |
+| Slow 1200mV -40C | +5.022 / +0.325 ns | +14.707 / +0.326 ns | 0.000 | PASS |
+| Fast 1200mV -40C | +21.548 / +0.167 ns | +17.214 / +0.167 ns | 0.000 | PASS |
 
-The worst setup path is on the 20 MHz CPU clock (PLL `clk[2]`); the 50 MHz
-SDRAM #2 clock (`clk[1]`) has at least +15.741 ns. The fit uses 96,578 LEs
-(64 %), 29,396 registers, 76 9-bit multipliers and 118 of 426 pins.
+The CPU clock (`clk[2]`) has a fitted Fmax of 25.5 MHz; SDRAM #2's 50 MHz
+controller clock (`clk[1]`) has a Fmax of 165.98 MHz. The critical CPU path
+starts at CP0 `EntryHi`, traverses the DMMU lookup and data path, and ends at
+the ALU; the registered MFC0 mux is no longer the critical path. The fit uses
+97,861 LEs (65 %), 29,731 registers, 76 9-bit multipliers and 118 of 426 pins.
 
-**All timing constraints met with positive margin at worst corner.**
+All analyzed paths on the main and SDRAM #2 clocks pass, with +0.777 ns worst
+setup slack. TimeQuest also reports that the design is not fully constrained
+and warns about unmatched reset/PS2 filters; this result is not full I/O timing
+sign-off. The APB logic is absent from the fitted netlist (`BUG-023`), and the
+25 MHz clock has not been validated on hardware.
 
 ---
 
@@ -500,6 +507,11 @@ Results on 2026-10-24 (Verilator 5.048):
 | `sdram_512m16_controller` | SDRAM #2 (`apb_sdram`, slot 6) | 50 MHz | 7,800 ns | 63,897.7 µs | 7,900 ns |
 | `sdram_hy57v641620_controller` | board copy of the engine | 20 MHz | 15,600 ns | 63,897.8 µs (4,096) | 15,850 ns |
 
+Current board-clock run (2026-11-01, Verilator 5.052): all five configurations pass.
+At SDRAM #1's 25 MHz, the longest gap is 7,960 ns with BL1 and 8,280 ns with BL8;
+at SDRAM #2's 50 MHz, it is 7,900 ns with BL1 and 8,040 ns with BL8. Every 8,192-refresh
+span is at most 63,898 µs (the HY57V641620's 4,096-refresh span is 63,898 µs).
+
 The refresh timer is free running and the FSM serves a request within a few clocks, so the
 average interval is exactly `T_REFI_NS` and an access that delays one refresh shortens the
 next gap. Before 2026-10-24 the timer wrapped after `C_REFI + 1` clocks: 7,850 ns at 20 MHz
@@ -522,9 +534,10 @@ instruction and data nets with bus-functional models of `instruction_memory` and
 `data_memory`: ROM line refills and SDRAM fetches on the instruction port, and ROM reads of
 every size mixed with SDRAM writes and reads (some just above the ROM window) on the data
 port. Every ROM read must return the image word and every other read the SDRAM sequencer's
-read register. On 2026-10-31 (Verilator 5.052): 243 line refills, 57 SDRAM fetches, 228
-data-port ROM reads, 192 SDRAM writes and 180 SDRAM reads, PASS; six mutants of the new
-decode are all caught.
+read register. On 2026-11-01 (Verilator 5.052, 25 MHz): 243 line refills, 67 SDRAM
+fetches, 228 data-port ROM reads, 192 SDRAM writes and 180 SDRAM reads, PASS; 71 repeated
+reads are reported under `BUG-029`, not treated as bench failures. Six mutants of the
+new decode are all caught.
 
 The same run then checks SDRAM #2 as main memory (`FEAT-012`): data-port writes and reads
 of every size and instruction fetches at the edges of each region (`0x01FF_FFFC`,
@@ -569,7 +582,7 @@ Resolve board power, `nCONFIG`/`nSTATUS`/`CONF_DONE`, `nCE`, and MSEL state befo
 | `hvl/sdram_refresh_tb.sv` | SDRAM refresh-interval bench (`make sdram_refresh_check`) |
 | `hvl/stage0_boot_tb.sv`, `hvl/sys_pll_model.sv` | `fpga_top` boot bench and its ALTPLL stand-in (`make stage0_boot_check`) |
 | `sw/` | Stage-0 boot ROM image (`sw/src/main.c`, `sw/startup/crt0.S`, `sw/linker.ld`) and the bench's `sw/src/bootrom_dport_test.c` |
-| `ip/sys_pll.v` | ALTPLL megafunction (20 MHz generator: ×2÷5) |
+| `ip/sys_pll.v` | ALTPLL megafunction (25 MHz generator: ÷2) |
 | `syn/fpga_top.sdc` | Timing constraints (clocks, multi-cycle paths, false paths) |
 | `syn/fpga_top.qsf` | Quartus project settings |
 | `syn/fpga_top.qpf` | Quartus project file |
@@ -603,7 +616,7 @@ Resolve board power, `nCONFIG`/`nSTATUS`/`CONF_DONE`, `nCE`, and MSEL state befo
   the repeat, so a read can return the previous read's word. Tracked as `BUG-029`.
 - The microSD controller is implemented but has not been validated with a
   physical card.
-- SDRAM #2 (`0x0200_0000`) is reached with two halfword commands over the 20/50 MHz
+- SDRAM #2 (`0x0200_0000`) is reached with two halfword commands over the 25/50 MHz
   CDC per word, so it is slower than SDRAM #1; it has not been run on hardware, and
   `BUG-026` and `BUG-029` apply to it as to SDRAM #1.
 - Header VIN capacity, J4/J5 mechanical spacing and the fitted EPCS density
@@ -631,10 +644,7 @@ Resolved and benign-by-design items, with rationale, remain in the
    - Move the microSD block buffer (`sd_sdio_core`, read asynchronously, so built from
      registers) into M9K (`HW-023`)
 
-3. **Timing Optimization (optional):**
-   - Restore 25 MHz if the CP0 read path is pipelined in RTL
-
-4. **Debug Features:**
+3. **Debug Features:**
    - JTAG UART (`altera_avalon_jtag_uart` / virtual-JTAG) — serial console over the USB-Blaster
    - Signal Tap real-time analyzer (logic analyzer via JTAG)
 
@@ -682,7 +692,7 @@ daughterboard project.
 | Element | Where | Notes |
 |---|---|---|
 | FPGA | core board | EP4CGX150DF27I7 (Cyclone IV GX, 672-FBGA, ind, −7) |
-| Clock | core board | 50 MHz osc (Y1, B14); CPU/SDRAM run at 20 MHz (sys_pll ALTPLL, ×2÷5) |
+| Clock | core board | 50 MHz osc (Y1, B14); CPU/APB run at 25 MHz and SDRAM #1 runs at 25 MHz (sys_pll ALTPLL, ÷2) |
 | Main RAM | core board | 256 Mbit SDR SDRAM = **32 MB** (bank 6) |
 | Config | core board | EPCS / Active-Serial; JTAG header |
 | Expansion | **J4 / J5** | two HDR_32×2 (128 pins) — the entire interface to this board |
@@ -756,7 +766,7 @@ Local regulators from **VIN** (raw); treat the header's 3V3 as reference/pull-up
 
 #### 6. Signal integrity
 
-- **SDRAM #2** is the highest-bandwidth net class, but SDR at 20 MHz is undemanding: **length-match `CLK`** to the data/address group and add light series R on `CLK`; the header crossing is well within margin. **Return-path caveat:** CONN A grounds only pins 59–62, so carry a solid ground plane right up to the J4 crossing and keep the carrier traces short/controlled. The connector crossing is the one discontinuity to manage.
+- **SDRAM #2** is the highest-bandwidth net class, but SDR at 50 MHz is undemanding: **length-match `CLK`** to the data/address group and add light series R on `CLK`; the header crossing is well within margin. **Return-path caveat:** CONN A grounds only pins 59–62, so carry a solid ground plane right up to the J4 crossing and keep the carrier traces short/controlled. The connector crossing is the one discontinuity to manage.
 - **microSD** (4-bit, ≤50 MHz), **SPI-NOR** (≤50–100 MHz): moderate, header-fine.
 - **VGA:** analog out of the ladder — header-indifferent; just keep the DAC summing node clean.
 - **UART:** 2-wire to the CP2102 USB-TTL module — slow, header-fine.
@@ -949,6 +959,7 @@ committed (the tracked prepare-commit-msg hook auto-applies only the area tag, n
 
 | Date | Commit | Change | Author |
 |------|--------|--------|--------|
+| 2026-11-01 | (pending) | **FEAT-023 complete:** registered the CP0 sparse read mux at the RD/EX boundary, preserving MFC0 pipeline latency and forwarding same-edge CP0/TLB updates; parallelized the fully associative MMU match/result reduction after TimeQuest exposed the DMMU path as the new critical path. Restored the PLL CPU output to 25 MHz and updated CPU/APB/SDRAM #1 clocks, UART baud timing, board constraints and simulation models. Four directed CP0 read-path cases pass; `hvl_check`, `stage0_boot_check` and the MMU randomized lookup test pass. Quartus 18.0 post-fit/STA: 25 MHz CPU Fmax 25.5 MHz, worst setup +0.777 ns and minimum hold +0.167 ns; 50 MHz SDRAM #2 setup/hold also pass. TimeQuest still reports unconstrained paths and unmatched reset/PS2 filters; APB logic is absent from the fitted netlist (`BUG-023`), and the clock is not yet hardware-validated. `FEAT-023` removed from `ISSUES.md`. | Kyle D. Gilsdorf |
 | 2026-07-03 | `f6c0b569` | Created; **reduced the CPU/main clock 25→20 MHz** (50 ns period) to close timing — the ~64 ns combinational MFC0/CP0 read path violated the 40 ns budget at 25 MHz (−25 ns setup); at 20 MHz the worst corner is **+8.4 ns** (Slow 1200mV 100C), all corners PASS (~20% CPU-speed cost; 25 MHz restore = pipeline the CP0 read path, tracked in Future Work); bitstream generated & validated | Kyle D. Gilsdorf |
 | 2026-07-21 | `b3e3aac9` | Board-projects documentation refresh (README wording, multi-board commit) | Kyle D. Gilsdorf |
 | 2026-07-23 | `8701749f` | Consolidated `doc/io_board_plan.md` + `doc/j4j5_pinout.md` into this README (generator retired); removed HyperRAM; added 2nd SDRAM (J4/CONN A, Tang PMOD, **64 MB** dual-particle) via `sdram_512m16_controller` (COL=10, A9 = die-select) behind `apb_sdram` at **slot 6**, clocked at 50 MHz through a toggle-handshake **CDC**; **256 Mbit `sdram_256m16_controller`** (ROW=13, COL=9) done; implemented `apb_sdcard` (**slot 7**, 4-bit SDIO; lint + smoke); `apb_ps2` mouse instantiated; **reordered APB slots** to the intended map (uart=2, i2c0=3, i2c1=4, mouse=5, sdram=6, sdcard=7); **port-map verified** across all 7 `fpga_top` instantiations; SD_CLK ball → **E22**; added **Pmod SF3** flash pins on J5/CONN B (idle-tied); redid the memory map (RTL comments + README) | Kyle D. Gilsdorf |

@@ -8,7 +8,7 @@
 //  Description:
 //      Behavioral stand-in for the sys_pll ALTPLL (ip/sys_pll.v) in Verilator benches,
 //      which cannot elaborate altera_mf. Same ports and output frequencies: c0 = 100 MHz,
-//      c1 = 50 MHz, c2 = 20 MHz, phase-aligned. inclk0 is not used; the outputs come from
+//      c1 = 50 MHz, c2 = 25 MHz, phase-aligned. inclk0 is not used; the outputs come from
 //      delays. areset is active high, as on the ALTPLL: locked falls while it is high and
 //      rises LOCK_CYCLES c2 cycles after it falls.
 //
@@ -28,7 +28,7 @@ module sys_pll
     input  wire        inclk0,              // 50 MHz reference (unused by the model)
     output wire        c0,                  // 100 MHz
     output wire        c1,                  // 50 MHz
-    output wire        c2,                  // 20 MHz
+    output wire        c2,                  // 25 MHz
     output wire        locked               // outputs stable
 );
     logic r_c0 = 1'b0;
@@ -38,7 +38,7 @@ module sys_pll
 
     always #5.0  r_c0 = ~r_c0;
     always #10.0 r_c1 = ~r_c1;
-    always #25.0 r_c2 = ~r_c2;
+    always #20.0 r_c2 = ~r_c2;
 
     always @(posedge r_c2 or posedge areset)
         if (areset)                         r_lock_cnt <= 0;

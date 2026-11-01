@@ -402,6 +402,10 @@ module memory_management_unit
     logic        hit_d;                         // Dirty bit from the matching entry
     localparam int TLB_IW = (N <= 1) ? 1 : clog2(N);
     logic [TLB_IW-1:0] tlb_index_narrow;
+    logic [N-1:0] hit_match;
+    logic [N-1:0][19:0] hit_pfn_masked;
+    logic [N-1:0] hit_v_masked;
+    logic [N-1:0] hit_d_masked;
 
 
     //-----------------------------------------------------------------------------------
@@ -536,14 +540,11 @@ module memory_management_unit
     //     3. tlb_g[i] OR (tlb_pid[i] == asid)  — entry belongs to this process
     //        (Global entries are shared across all ASIDs)
     //
-    //   The loop implements a priority-encoded OR reduction.  In a real TLB exactly
-    //   one entry should match at a time (the OS must not install duplicate entries).
-    //   If two entries somehow match, the last one in index order wins — this is
-    //   undefined behaviour by the MIPS32 spec.
+    //   Each matching entry contributes through a parallel mask; duplicate entries
+    //   are architecturally undefined and must not be installed by software.
     //
-    //   Timing note: the combinational loop over N entries is the critical path.
-    //   For N=16 this is a shallow OR tree; for N=64 synthesis will need help
-    //   (e.g. pipeline the lookup or use a true CAM cell library).
+    //   The masked match and field reductions are parallel, but the combinational
+    //   lookup and its consumers can still be timing-critical as N grows.
     // Explicit sensitivity list under XILINX_ISE, not always @(*)/always_comb:
     // XST 14.7's automatic sensitivity-list expansion fails with "Unexpected
     // <array> event in always block sensitivity list" when a memory array
@@ -560,19 +561,27 @@ module memory_management_unit
 `else
     always_comb begin
 `endif
-        hit     = 1'b0;
+        hit_match      = '0;
+        hit_pfn_masked = '0;
+        hit_v_masked   = '0;
+        hit_d_masked   = '0;
+        for (int i = 0; i < N; i++) begin
+            hit_match[i] = tlb_valid[i]
+                        && (tlb_vpn[i] == vaddr[31:12])
+                        && (tlb_g[i] || (tlb_pid[i] == asid));
+            hit_pfn_masked[i] = tlb_pfn[i] & {20{hit_match[i]}};
+            hit_v_masked[i]   = tlb_v[i] & hit_match[i];
+            hit_d_masked[i]   = tlb_d[i] & hit_match[i];
+        end
+
+        hit     = |hit_match;
         hit_pfn = '0;
         hit_v   = 1'b0;
         hit_d   = 1'b0;
         for (int i = 0; i < N; i++) begin
-            if (tlb_valid[i]                        &&      // entry is populated
-                (tlb_vpn[i] == vaddr[31:12])        &&      // VPN matches
-                (tlb_g[i]   || (tlb_pid[i] == asid))) begin // ASID matches or global
-                hit     = 1'b1;
-                hit_pfn = tlb_pfn[i];
-                hit_v   = tlb_v[i];
-                hit_d   = tlb_d[i];
-            end
+            hit_pfn |= hit_pfn_masked[i];
+            hit_v   |= hit_v_masked[i];
+            hit_d   |= hit_d_masked[i];
         end
     end
 
