@@ -15,7 +15,9 @@ Current content:
   more than one clock off. A new rate applies on the next clock. The tick rate tops out
   at one tick every two clocks, and `baud_rate` 0 stops the clocks.
 - `hdl/uart_transmitter.sv` (5–8 data bits, 1 or 2 stop bits, optional even/odd parity via
-  `parity_en` / `parity_odd`)
+  `parity_en` / `parity_odd`). After `transmit` the line stays high until the next `tx_clk`
+  tick, then the start bit lasts exactly one bit period (16 or 13 ticks) like every other
+  bit, so a frame begins up to one tick after the trigger.
 - `hdl/uart_receiver.sv` — the matching receiver: 5–8 data bits, optional even/odd parity,
   framing- and parity-error flags. Runs entirely on `clk`, takes each rising edge of
   `rx_clk` as one tick, synchronises `RxD`, and samples every bit at its centre. A start
@@ -45,7 +47,10 @@ Builds and runs the unit's four benches under Verilator:
   16 bits; at 2^27 the 16× step is 2^32, which a 32-bit step would wrap to 0. The
   generator that `BUG-017` describes fails 90 checks, and the 16-bit one before
   `FEAT-037` fails 22.
-- `hvl/uart_transmitter_tb.sv` — framing and payload of a transmitted frame (9 checks).
+- `hvl/uart_transmitter_tb.sv` — framing and payload of a transmitted frame, and the start
+  bit timed at four phases of `transmit` against `tx_clk` in 16× and 13× mode (17 checks);
+  the transmitter that started the start bit on the trigger fails the 8 timing checks
+  (605 to 635 ns against 640 ns, 485 to 515 ns against 520 ns).
 - `hvl/uart_receiver_tb.sv` — the receiver on a real `uart_timing_generator`, fed frames
   bit-banged at random phases against the oversample ticks (238 checks): no frame while
   the line is low from reset; every combination of 5–8 data bits, no/even/odd parity and
@@ -57,6 +62,4 @@ Builds and runs the unit's four benches under Verilator:
 
 ## Known Issues / TODO
 
-- `uart_transmitter` starts the start bit on the `transmit` pulse, not on a tick, so the
-  start bit lasts 15 to 16 ticks while every other bit lasts 16 (`BUG-031` in the
-  repository issue index).
+- None open.

@@ -11,7 +11,9 @@
 //              w_oversample_div ticks (16 in mode 0). The TB drives tx_clk,
 //              starts a frame, samples TxD at mid-bit for 10 bit periods
 //              (start + 8 data LSB-first + stop) and checks the framing and
-//              payload. Runs under Verilator (`make verilator_all`).
+//              payload (T1-T3), then times the start bit at four phases of
+//              `transmit` against tx_clk in 16x and 13x mode (T4).
+//              Runs under Verilator (`make verilator_all`).
 //---------------------------------------------------------------------------------------
 `default_nettype none
 `timescale 1ns/1ps
@@ -86,9 +88,31 @@ module uart_transmitter_tb;
         repeat (4) @(negedge clk);
     endtask
 
+    // Send 0xA5 (bit 0 is 1, so TxD rises where the start bit ends) with `transmit`
+    // landing `phase` core clocks after a tx_clk rising edge; return how long TxD stays low.
+    task automatic start_bit_time(input int phase, output real t_low);
+        real t0;
+        @(posedge tx_clk);
+        repeat (phase) @(negedge clk);
+        @(negedge clk);
+        parallel_in       = 8'hA5;
+        parallel_in_valid = 1'b1;
+        transmit          = 1'b1;
+        @(negedge clk);
+        transmit          = 1'b0;
+        parallel_in_valid = 1'b0;
+        wait (TxD == 1'b0);
+        t0 = $realtime;
+        wait (TxD == 1'b1);
+        t_low = $realtime - t0;
+        wait (o_busy == 1'b0);
+        repeat (4) @(negedge clk);
+    endtask
+
     logic [9:0]   frame;
     logic [D-1:0] recon;
     int           i;
+    real          t_low;
 
     initial begin
         rst_n = 1'b0; transmit = 1'b0; parallel_in = '0; parallel_in_valid = 1'b0;
@@ -118,6 +142,20 @@ module uart_transmitter_tb;
         check("T3 start bit == 0",  frame[0] === 1'b0);
         check("T3 stop  bit == 1",  frame[9] === 1'b1);
         check("T3 payload == 0xC3", recon === 8'hC3);
+
+        // T4 - the start bit lasts one full bit period, whatever the phase of `transmit`
+        for (int ph = 0; ph < 4; ph++) begin
+            start_bit_time(ph, t_low);
+            check($sformatf("T4 16x start bit is 16 ticks (640 ns), phase %0d: %0.0f ns", ph, t_low),
+                  t_low > 639.5 && t_low < 640.5);
+        end
+        oversampling_mode = 1'b1;
+        for (int ph = 0; ph < 4; ph++) begin
+            start_bit_time(ph, t_low);
+            check($sformatf("T4 13x start bit is 13 ticks (520 ns), phase %0d: %0.0f ns", ph, t_low),
+                  t_low > 519.5 && t_low < 520.5);
+        end
+        oversampling_mode = 1'b0;
 
         $display("=== SUMMARY: %0d PASS, %0d FAIL ===", pass_count, fail_count);
         if (fail_count == 0) $display("[uart_transmitter_tb] SIMULATION PASS");

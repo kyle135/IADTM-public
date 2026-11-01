@@ -20,6 +20,10 @@
 //  Parity: the PARITY state existed but was never entered. With parity_en=1 a parity
 //  bit now follows the last data bit (parity_odd=0: even parity, 1: odd parity) over
 //  the data bits actually sent (5..8). Both inputs are latched when the frame starts.
+//
+//  Start bit: TxD stays high until the next tx_clk tick, and the start bit then lasts
+//  exactly one bit period like every other bit; the frame starts up to one tick after
+//  `transmit`.
 //---------------------------------------------------------------------------------------
 `default_nettype none
 module uart_transmitter
@@ -83,6 +87,7 @@ module uart_transmitter
     wire [3:0]  w_unsent     = 4'(D) - w_nbits;                  // Data bits not sent
     wire [D-1:0] w_data_mask = {D{1'b1}} >> w_unsent;            // Selects the bits actually sent
     reg  [4:0]  r_bit_tick_count;                   // Oversample tick counter for bit-period pacing
+    reg         r_start_wait;                       // Frame accepted, line still high until the next tick
     wire        parallel_in_ready;                  // Parallel input data ready
     wire        serial_out;
     wire        w_unused_inputs;                    // Sink for unused config inputs
@@ -120,7 +125,7 @@ module uart_transmitter
                     state_c = IDLE;
             end
             START: begin
-                TxD = 1'b0;           // Start bit is LOW (space)
+                TxD = r_start_wait;   // Start bit is LOW (space), from the first tick on
                 if (enable_tx) begin
                     enable_posi = 1'b1;  // Prime P2S with first bit
                     state_c = DATA;
@@ -174,6 +179,7 @@ module uart_transmitter
             r_parity_en_l <= 1'b0;
             r_parity_bit  <= 1'b0;
             r_bit_tick_count <= 5'd0;
+            r_start_wait <= 1'b1;
             state_r <= IDLE;
 
         end
@@ -182,9 +188,13 @@ module uart_transmitter
 
             if (state_r == IDLE) begin
                 r_bit_tick_count <= 5'd0;
+                r_start_wait     <= 1'b1;
             end
             else if (clk_positive_edge_detect) begin
-                if (r_bit_tick_count == (w_oversample_div - 5'd1))
+                r_start_wait <= 1'b0;
+                if (r_start_wait)
+                    r_bit_tick_count <= 5'd0;       // the first tick opens the start bit
+                else if (r_bit_tick_count == (w_oversample_div - 5'd1))
                     r_bit_tick_count <= 5'd0;
                 else
                     r_bit_tick_count <= r_bit_tick_count + 5'd1;
