@@ -19,7 +19,7 @@ J4/J5 through the passive power carrier documented below.
 | Field | Value |
 | --- | --- |
 | Status | Build-proven; physical-board configuration and peripheral bring-up remain incomplete |
-| Maturity | **Timing Closed**; the latest configuration attempt failed with `CONF_DONE` low |
+| Maturity | Synthesis and fit complete; CPU timing closure and physical bring-up remain open |
 | Board | QMTECH EP4CGX150 core board with direct-plug modules and a passive power carrier |
 | FPGA | Cyclone IV GX `EP4CGX150DF27I7` |
 | Package / speed | 672-ball FBGA (`F27`), industrial grade, speed grade -7 |
@@ -33,15 +33,14 @@ J4/J5 through the passive power carrier documented below.
 | Resource | Capacity and current fit |
 | --- | --- |
 | **Device** | Cyclone IV GX EP4CGX150DF27I7 (672-FBGA) |
-| **Logic Elements** | 149,760 (56% utilized: 83,311 LEs) |
-| **Registers** | 151,755 (19% utilized: 29,391 registers) |
-| **18 x 18 multipliers** | 360, equivalent to 720 9-bit elements (11% utilized: 76 9-bit elements) |
+| **Logic Elements** | 149,760 (66% utilized: 99,310 LEs) |
+| **Registers** | 151,755 (20% utilized: 30,034 registers) |
+| **18 x 18 multipliers** | 360, equivalent to 720 9-bit elements (11% utilized: 80 9-bit elements) |
 | **PLLs** | 8 (13% utilized: 1 used) |
-| **M9K memory blocks** | 720; 6,635,520 bits total (16 used, 131,072 bits, by the 16 KB boot ROM; its data-port copy (`BUG-025`) makes it 262,144 bits in Analysis & Synthesis, not yet fitted) |
+| **M9K memory** | 720 blocks; 6,635,520 bits total (262,144 memory bits in the fitted design, including both 16 KB boot ROM copies) |
 | **Package** | FBGA 672 |
 
-The figures above are from the 2026-08-05 full fit after the second SDRAM controller and
-`apb_sdcard` integration.
+The figures above are from the 2026-11-01 Quartus 18.0 post-fit report.
 
 ---
 
@@ -66,8 +65,8 @@ is experimental and is not the carrier described by this FPGA image.
 ## Project Status
 
 - **Build:** Quartus 18.0 synthesis, fit and TimeQuest completed on 2026-11-01;
-  all analyzed 25 MHz and 50 MHz paths pass setup and hold. The latest worst
-  setup slack is +0.070 ns. TimeQuest still reports unconstrained paths; see
+  synthesis, fit and assembly succeed. TimeQuest reports a -1.642 ns worst
+  setup slack on the 25 MHz CPU clock at Slow 1200mV 100C; see
   **Timing Closure Results**.
 - **CPU and memory:** The RTL contains four MIPS32 cores, 32 MB of on-board
   SDRAM, a 16 KiB boot ROM and a 64 MB Tang SDRAM APB path.
@@ -442,24 +441,24 @@ read is `ADDR`, `CTRL = LEN_LOG2 << 2 | 1`, poll, then `L` × `RDATA`. Do not wr
 
 | Corner | CPU setup / hold | SDRAM #2 setup / hold | CPU TNS | Status |
 | --- | --- | --- | --- | --- |
-| **Slow 1200mV 100C** (worst setup) | +0.777 / +0.395 ns | +13.975 / +0.396 ns | 0.000 | PASS |
-| Slow 1200mV -40C | +5.022 / +0.325 ns | +14.707 / +0.326 ns | 0.000 | PASS |
-| Fast 1200mV -40C | +21.548 / +0.167 ns | +17.214 / +0.167 ns | 0.000 | PASS |
+| **Slow 1200mV 100C** (worst setup) | -1.642 / +0.378 ns | +14.342 / +0.396 ns | -16.830 | FAIL |
+| Slow 1200mV -40C | +2.390 / +0.310 ns | +14.942 / +0.325 ns | 0.000 | PASS |
+| Fast 1200mV -40C | +20.026 / +0.160 ns | +17.346 / +0.167 ns | 0.000 | PASS |
 
-The CPU clock (`clk[2]`) has a fitted Fmax of 25.5 MHz; SDRAM #2's 50 MHz
-controller clock (`clk[1]`) has a Fmax of 165.98 MHz. The critical CPU path
+The CPU clock (`clk[2]`) has a fitted Fmax of 24.01 MHz; SDRAM #2's 50 MHz
+controller clock (`clk[1]`) has a Fmax of 176.74 MHz. The critical CPU path
 starts at CP0 `EntryHi`, traverses the DMMU lookup and data path, and ends at
-the ALU; the registered MFC0 mux is no longer the critical path. The fit uses
-97,861 LEs (65 %), 29,731 registers, 76 9-bit multipliers and 118 of 426 pins.
+the ALU; it is unrelated to the AHB phase changes. The fit uses 99,187 LEs
+(66 %), 30,028 registers, 76 9-bit multipliers and 118 of 426 pins.
 
 The 2026-11-01 rebuild retains the APB bridge and peripheral logic: the previous
 always-ready handshake could assert and clear `PENABLE` on the same edge, so no
 APB access phase reached the slaves. The bridge now waits until `PENABLE` is
-already high before accepting `PREADY`. The latest fit uses 99,228 LEs and
-30,031 registers; TimeQuest reports +0.070 ns worst setup slack and +0.166 ns
-worst hold slack. It still reports unconstrained paths and unmatched reset/PS2
-filters; this is not full I/O timing sign-off, and the 25 MHz clock has not been
-validated on hardware.
+already high before accepting `PREADY`. The final fit retains the bridge and
+peripheral logic. TimeQuest's -1.642 ns worst setup path is CP0 `EntryHi` through
+the DMMU to the ALU, not the AHB changes; the other listed corners pass. It also
+reports unconstrained paths and unmatched reset/PS2 filters, so this is not full
+I/O timing sign-off, and the 25 MHz clock has not been validated on hardware.
 
 ---
 
@@ -528,6 +527,8 @@ own: it passes at 20 MHz with 102 µs to spare per window but only 20 µs at 50 
 make stage0_boot_check        # boot ROM decode on both CPU ports
 make stage0_boot_check_cpu    # boot the cores from the stage-0 image (fails until BUG-028)
 make dport_apb_path_check     # exercise data port through the APB bridge at 0x1000_0080
+make -C ../../../../iadtm_ip/units/cpu/mips32_1/instruction_memory verilator_phase_smoke
+make -C ../../../../iadtm_ip/units/cpu/mips32_1/data_memory verilator_phase_smoke
 ```
 
 [`hvl/stage0_boot_tb.sv`](hvl/stage0_boot_tb.sv) builds `fpga_top` under Verilator from the
@@ -535,13 +536,14 @@ QSF's source list, with [`hvl/sys_pll_model.sv`](hvl/sys_pll_model.sv) in place 
 ALTPLL and `hvl/sdram_model.sv` on SDRAM #1 and SDRAM #2, and loads the stage-0 image into both boot ROM
 copies. `stage0_boot_check` holds the cores off the buses and drives the CPU-side
 instruction and data nets with bus-functional models of `instruction_memory` and
-`data_memory`: ROM line refills and SDRAM fetches on the instruction port, and ROM reads of
-every size mixed with SDRAM writes and reads (some just above the ROM window) on the data
-port. Every ROM read must return the image word and every other read the SDRAM sequencer's
-read register. On 2026-11-01 (Verilator 5.052, 25 MHz): 243 line refills, 67 SDRAM
-fetches, 228 data-port ROM reads, 192 SDRAM writes and 180 SDRAM reads, PASS; 71 repeated
-reads are reported under `BUG-029`, not treated as bench failures. Six mutants of the
-new decode are all caught.
+`data_memory`, using accepted address phases followed by data phases. It checks ROM line
+refills and SDRAM fetches on the instruction port, ROM reads of every size, SDRAM writes
+and reads, and an APB UART BAUD write/read round trip. Every ROM read must return the image
+word and every other read the SDRAM sequencer's read register. On 2026-11-01 (Verilator
+5.052, 25 MHz): 243 line refills, 67 SDRAM fetches, 228 data-port ROM reads, 192 SDRAM
+writes and 180 SDRAM reads, PASS; one stale SDRAM read is reported under `BUG-029`, not
+treated as a BFM failure. The separate instruction- and data-memory phase smokes also pass
+with injected address/data wait states.
 
 The same run then checks SDRAM #2 as main memory (`FEAT-012`): data-port writes and reads
 of every size and instruction fetches at the edges of each region (`0x01FF_FFFC`,
@@ -552,12 +554,13 @@ the other's memory alone. Transfers are spaced so the sequencer is idle before e
 On 2026-11-01: 31 data-port writes/reads and 10 fetches in SDRAM #2, PASS; 19 mutants of the
 decode, command steering, response mux and `apb_sdram` arbiter/payload mux are all caught.
 
-`stage0_boot_check_cpu` boots the cores instead (core 0 alone, core 1 alone, and
-`sw/src/bootrom_dport_test.c` on core 0), checking every fetched word against the image,
-that core 0 reaches its first UART access and that core 1 parks. Single cores run with the
-instruction arbiter forced to park on them (`BUG-026`). It fails at `crt0`'s first line
-refill on `BUG-028`; past that, core 0's SDRAM accesses also need `BUG-026` (CPU stores
-write 0) and `BUG-029`.
+`stage0_boot_check_cpu` runs core 0 alone, core 1 alone, and
+`sw/src/bootrom_dport_test.c` on core 0 through the normal arbiters. The single-core run
+captures 32,757 instruction words without a wrong-word report; the four-core `+CORES=f`
+run likewise reports no refill-word mismatches. Both modes still fail after the known
+BUG-028 repeated GPR write drives execution into invalid data accesses, so full software
+boot and CPU-issued data operations are not yet signed off. SDRAM response replay remains
+tracked under `BUG-029`.
 
 ### Programming
 ```bash
@@ -607,17 +610,16 @@ Resolve board power, `nCONFIG`/`nSTATUS`/`CONF_DONE`, `nCE`, and MSEL state befo
 
 - The latest physical-board programming attempt leaves `CONF_DONE` low even
   though JTAG detects the device and starts the SOF transfer.
-- Stage-0 cannot run on the cores yet. `mips32_1`'s AHB ports leave line-refill
-  address phases unaccepted and drive write data and sample read data a cycle late
-  for the board glue (`BUG-026`), and the core repeats or loses the GPR write of
-  the instruction before a line refill (`BUG-028`). See **Stage-0 Boot Check**.
+- Stage-0 cannot run on the cores yet. `mips32_1` repeats or loses the GPR write of
+  the instruction before a line refill (`BUG-028`), and `fpga_top`'s SDRAM #1
+  sequencer can replay a response (`BUG-029`). See **Stage-0 Boot Check**.
 - The SDRAM #1 sequencer repeats each CPU transfer and completes the next one with
   the repeat, so a read can return the previous read's word. Tracked as `BUG-029`.
 - The microSD controller is implemented but has not been validated with a
   physical card.
 - SDRAM #2 (`0x0200_0000`) is reached with two halfword commands over the 25/50 MHz
   CDC per word, so it is slower than SDRAM #1; it has not been run on hardware, and
-  `BUG-026` and `BUG-029` apply to it as to SDRAM #1.
+  `BUG-029` applies to it as to SDRAM #1.
 - Header VIN capacity, J4/J5 mechanical spacing and the fitted EPCS density
   require physical verification before carrier fabrication or Active Serial
   deployment.
@@ -958,6 +960,7 @@ committed (the tracked prepare-commit-msg hook auto-applies only the area tag, n
 
 | Date | Commit | Change | Author |
 |------|--------|--------|--------|
+| 2026-11-01 | (pending) | **BUG-026 resolved:** instruction refill address phases now remain asserted until HREADY, while data requests enter their data phase immediately after acceptance. GX150 glue now returns SDRAM and APB readiness/data in the proper response phase and samples SDRAM write payload in the data phase; byte stores use the correct lane bit. Standalone master-phase smokes pass, and `make stage0_boot_check` passes with the UART BAUD APB write/read round trip. The normal single- and four-core arbiter paths capture instruction words without mismatch; software boot remains blocked by BUG-028, with SDRAM replay tracked by BUG-029. | Kyle D. Gilsdorf |
 | 2026-11-01 | (pending) | **BUG-023 resolved:** the bridge tested `PREADY` on the first `ST_ENABLE` edge, when registered `PENABLE` was still low; with the APB cluster's always-ready response, the same edge asserted and cleared `PENABLE`, so Quartus removed the APB access logic. Completion now requires `PREADY && r_penable`. The GX150 `dport_apb_path_check` passes through `data_memory`, the four-master arbiter, the peripheral decode and the bridge at `0x1000_0080`. Quartus 18.0 synthesis, fit and STA pass; the fitted design retains 30,031 registers (99,228 LEs), with +0.070 ns worst setup and +0.166 ns worst hold slack. Full core boot remains blocked by `BUG-026`, `BUG-028` and `BUG-029`. `BUG-023` removed from `ISSUES.md`. | Kyle D. Gilsdorf |
 | 2026-11-01 | (pending) | **FEAT-023 complete:** registered the CP0 sparse read mux at the RD/EX boundary, preserving MFC0 pipeline latency and forwarding same-edge CP0/TLB updates; parallelized the fully associative MMU match/result reduction after TimeQuest exposed the DMMU path as the new critical path. Restored the PLL CPU output to 25 MHz and updated CPU/APB/SDRAM #1 clocks, UART baud timing, board constraints and simulation models. Four directed CP0 read-path cases pass; `hvl_check`, `stage0_boot_check` and the MMU randomized lookup test pass. Quartus 18.0 post-fit/STA: 25 MHz CPU Fmax 25.5 MHz, worst setup +0.777 ns and minimum hold +0.167 ns; 50 MHz SDRAM #2 setup/hold also pass. TimeQuest still reports unconstrained paths and unmatched reset/PS2 filters; APB logic is absent from the fitted netlist (`BUG-023`), and the clock is not yet hardware-validated. `FEAT-023` removed from `ISSUES.md`. | Kyle D. Gilsdorf |
 | 2026-07-03 | `f6c0b569` | Created; **reduced the CPU/main clock 25→20 MHz** (50 ns period) to close timing — the ~64 ns combinational MFC0/CP0 read path violated the 40 ns budget at 25 MHz (−25 ns setup); at 20 MHz the worst corner is **+8.4 ns** (Slow 1200mV 100C), all corners PASS (~20% CPU-speed cost; 25 MHz restore = pipeline the CP0 read path, tracked in Future Work); bitstream generated & validated | Kyle D. Gilsdorf |

@@ -1261,16 +1261,6 @@ interface handles at `hvl/mips32_1_tb.sv` lines 476-482 ("requires a compatible 
 parameters, and modport"), the mismatch `shift_rotate_tb` had under `VER-019`. The directed
 benches (`verilator_refill_check`, `verilator_os_smoke`, `verilator_assert_smoke`) still run.
 
-### HIGH — AHB-Lite Phase Timing on Both Master Ports
-
-**ID:** `BUG-026` ([ISSUES.md](../../../../ISSUES.md))  **Scope:** `instruction_memory/`, `data_memory/`
-
-The instruction port leaves each refill beat's address phase after one cycle whether or not
-`HREADY` accepted it. The data port holds its address until `HREADY`, but drives `HWDATA` and
-samples `HRDATA` two cycles after the address phase, with `HTRANS` IDLE and `HADDR` 0. Standard
-AHB-Lite slaves and interconnect (`ahb_4_to_1_arbiter`, `ahb_to_apb_bridge`, the GX150 SDRAM
-sequencer) miss the unaccepted beats and take write data a cycle or two early.
-
 ### LOW — Predictor WB Retire-ID Alignment Needs Full Regression Signoff
 
 **ID:** OI-V5  **Scope:** `hvl/predictor/src/mips32_1_predictor.svh`
@@ -1361,6 +1351,7 @@ after `git commit`.
 | Rev | Date | Commit | Summary | Resolved Issues |
 | --- | ---- | ------ | ------- | --------------- |
 | 6.9 | 2026-11-01 | _pending_ | **Closed BUG-028 (GPR write around a line refill).** Two faults let instructions run twice around refills. While `instruction_memory` refills, it lowers `instructionValid` but keeps its last word on `instruction`; `instruction_decoder` passed that word on, and RD, EX and the PC logic act on the decoded fields without checking the valid bit, so the instruction before the refill executed again on every refill cycle, each time on its own result (`addiu t0, t0, 1432` added 1432 ten times). The decoder now decodes a bubble as a NOP. Separately, the refill delivered its requested word from `HRDATA` at the last beat while `pc_hold` kept the PC on it, so the line hit on the next cycle delivered it again; the line hit now delivers it once (one cycle later per refill), and `flush_pending_r`/`req_word_idx_r` are gone. Stores repeated too: `mips32_1_os_smoke_tb`'s firmware printed `OOOSSS\n\n\n` instead of `OS\n`. With this fix it prints each character twice, from the instruction port's duplicated first address phase (`BUG-026`), and exactly `OS\n` together with the `BUG-026` fix; the bench still checks only for 3 or more bytes. New `hvl/mips32_1_refill_tb.sv` (`make verilator_refill_check`) runs three cores with 0, 1 and 3 instruction wait states over GPR writes on both sides of line boundaries: 18 PASS (HEAD: 0 of 18). Found while fixing it and opened: `BUG-032` (a taken branch into the current line is lost) and `VER-024` (the UVM bench does not build). | • BUG-028 |
+| 6.8 | 2026-11-01 | _pending_ | **Closed BUG-026 (AHB-Lite master phase timing).** `instruction_memory` now holds each refill address until `HREADY`; `data_memory` enters its data phase immediately after address acceptance and holds HWDATA/HRDATA handling through response wait states. Standalone phase tests cover multi-cycle address/data waits and store/load payloads. GX150 BFM regression passes with the standard address/data sequence, including the APB UART BAUD write/read round trip; unforced single- and four-core runs no longer report wrong instruction words. Full boot remains blocked by BUG-028 and SDRAM read replay by BUG-029. | • BUG-026 |
 | 6.7 | 2026-10-13 | `e235f1f6`, `407431e6` | **Filelists carry `math_common_pkg.sv`; FPGA synthesis tops.** `inc/mips32_1_filelist.mk` and the `alu`, `instruction_decoder`, `memory_management_unit` and `registers` filelists now list `units/math/hdl/math_common_pkg.sv`, which their HDL has imported for `clog2` since `8ae22b1f`; without it the units did not elaborate from their own filelists. The nine sub-block Makefiles set `FPGA_SYNTH_TOP` to their own top (the unit name is `mips32_1` in each) for the shared `xilinx_synth` / `altera_synth` targets. No RTL change. | _none_ |
 | 6.6 | _pending_ | _pending_ | **OI-V5 advanced (retire provenance instrumentation, safe baseline retained).** Added `wb_retire_id`/`wb_retire_valid` fields to sequence items and monitor WB event stamping to support future retire-accurate alignment work. A direct predictor ID-binding experiment regressed WB checks and was reverted; strict scoreboard mode remains clean on both regressions with the prior predictor alignment model. | _none_ |
 | 6.5 | _pending_ | _pending_ | **Closed OI-V4 (strict WB scoreboard compare).** Predictor now pre-aligns WB-expected events on actual retire observations, and scoreboard WB compare path is strict pairwise (`strict=1`) with warm-up/resync removed. Revalidated both regressions clean: full (`1151/1151 PASS`) and opcode sweep (`277/277 PASS`) with `WRITEBACK Fail=0` and `queue_empty=0`. Added new low-severity follow-up OI-V5 for remaining predictor-side content-match/startup-fallback heuristic debt. | • OI-V4 |

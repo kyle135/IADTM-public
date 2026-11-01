@@ -197,12 +197,6 @@ cache structure is implemented in logic (`icache_4kb` is a passthrough).
    SDRAM fetches contend in the 4-to-1 instruction arbiter
    - *Future:* A per-core I-cache in block RAM (`FEAT-015`)
 
-4. **Instruction Fetch Returns Wrong Words** (`BUG-026`) — `mips32_1`'s refill beats do not
-   wait for `HREADY`, and `ahb_4_to_1_arbiter` grants a cycle after a request, drops the grant
-   after each transfer and hands every master the shared `HRDATA`. Beats 1-3 of each 16-byte
-   line return beat 0's word even with one core, and with four cores fetching every core
-   takes the same words. Shown in the GX150 board's `make stage0_boot_check_cpu` (`+CORES=f`).
-
 ### Future Enhancements
 
 - Per-core L1 I-cache in block RAM (`icache_4kb` is a passthrough today)
@@ -290,6 +284,7 @@ is marked **Complete**; pending gates and the enhancements from
 
 | Date | Change | Engineer |
 | --- | --- | --- |
+| 2026-11-01 | **Closed BUG-026:** the CPU instruction master holds each refill beat through HREADY acceptance; the data master presents HWDATA and samples HRDATA in the following data phase. The GX150 boot bench now uses the normal arbiter for single-core runs. The all-core run reports no wrong instruction words; execution remains blocked by BUG-028 and BUG-029. | Kyle D. Gilsdorf |
 | 2026-10-30 | `FEAT-014`: `boot_rom_ahb` reads synchronously into a register with no reset, so Quartus maps it to M9K (16 blocks at the GX150's 16 KB); the old RTL's address register had an asynchronous reset and a combinational read, which Quartus built in logic. New `hvl/boot_rom_ahb_tb.sv`, its fixture `hvl/boot_rom_ahb_tb.hex`, and `make boot_rom_check` (reference model, 4 K and 16 K words, 11 of 11 mutants caught). Corrected the I-cache claims: `icache_4kb` has been a passthrough since `892b1355`, so Gate 2 is pending and the block-RAM I-cache belongs to `FEAT-015`. | Kyle D. Gilsdorf |
 | 2026-08-05 | Added held round-robin arbitration and four-client regression; completed EP4CGX150 fit and timing closure. | Kyle D. Gilsdorf |
 | 2026-07-03 | Initial RTL version; quad-core top, arbiters, I-caches | Kyle D. Gilsdorf |

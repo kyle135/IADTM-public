@@ -34,6 +34,12 @@ verilator_all: .verilator.simulate.timestamp
 verilator_lint: .verilator.lint.timestamp
 sim: verilator_all
 
+verilator_arbiter_phase_smoke:
+	$(VERILATOR) --binary --timing -Wno-fatal -Wno-lint -Wno-style -sv \
+	    --top-module ahb_4_to_1_arbiter_tb --Mdir obj_dir_arbiter_phase -o sim \
+	    hdl/ahb_4_to_1_arbiter.sv hvl/ahb_4_to_1_arbiter_tb.sv
+	./obj_dir_arbiter_phase/sim
+
 #----------------------------------------------------------------------------------------
 # Boot ROM check (Verilator): hvl/boot_rom_ahb_tb.sv reads each image through
 # boot_rom_ahb at the GX150 depth (4 K words) and at the module default (16 K words).
@@ -72,4 +78,4 @@ help:
 	@echo "  verilator_lint  - Run Verilator linting"
 	@echo "  help            - Show this help message"
 
-.PHONY: clean sim verilator_compile_for_simulation verilator_all verilator_lint boot_rom_check help
+.PHONY: clean sim verilator_compile_for_simulation verilator_all verilator_lint boot_rom_check verilator_arbiter_phase_smoke help

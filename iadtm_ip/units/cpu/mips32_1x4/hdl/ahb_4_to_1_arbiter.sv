@@ -72,7 +72,9 @@ module ahb_4_to_1_arbiter #(
     wire [3:0] request;  // m0_HTRANS[1] indicates valid request
     logic [1:0] grant;
     logic [1:0] last_grant;
+    logic [1:0] data_owner;
     logic       active;
+    logic       data_valid;
 
     assign request[0] = m0_HTRANS[1];
     assign request[1] = m1_HTRANS[1];
@@ -103,8 +105,19 @@ module ahb_4_to_1_arbiter #(
         if (!rst_n) begin
             grant      <= 2'd0;
             last_grant <= 2'd3;
+            data_owner <= 2'd0;
             active     <= 1'b0;
+            data_valid <= 1'b0;
         end else if (!active || s_HREADY) begin
+            if (s_HREADY) begin
+                if (s_HSEL && s_HTRANS[1]) begin
+                    data_owner <= grant;
+                    data_valid <= 1'b1;
+                end else begin
+                    data_valid <= 1'b0;
+                end
+            end
+
             if (|request) begin
                 if (active)
                     last_grant <= grant;
@@ -165,18 +178,19 @@ module ahb_4_to_1_arbiter #(
     // Read Data and Ready Multiplexer (Master side)
     //-----------------------------------------------------------------------------------
     always_comb begin
-        m0_HREADY = !request[0];
-        m1_HREADY = !request[1];
-        m2_HREADY = !request[2];
-        m3_HREADY = !request[3];
+        m0_HREADY = 1'b0;
+        m1_HREADY = 1'b0;
+        m2_HREADY = 1'b0;
+        m3_HREADY = 1'b0;
 
-        m0_HRDATA = s_HRDATA;
-        m1_HRDATA = s_HRDATA;
-        m2_HRDATA = s_HRDATA;
-        m3_HRDATA = s_HRDATA;
+        m0_HRDATA = {DATA_BITS{1'b0}};
+        m1_HRDATA = {DATA_BITS{1'b0}};
+        m2_HRDATA = {DATA_BITS{1'b0}};
+        m3_HRDATA = {DATA_BITS{1'b0}};
 
-        // Only the granted master gets ready and data
-        if (active) case (grant)
+        // The current grant accepts address phases; data responses go to their
+        // recorded owner, which may differ when address and data phases overlap.
+        if (active && request[grant]) case (grant)
             2'd0: begin
                 m0_HREADY = s_HREADY;
             end
@@ -188,6 +202,25 @@ module ahb_4_to_1_arbiter #(
             end
             default: begin  // 2'd3
                 m3_HREADY = s_HREADY;
+            end
+        endcase
+
+        if (data_valid) case (data_owner)
+            2'd0: begin
+                m0_HREADY = s_HREADY;
+                m0_HRDATA = s_HREADY ? s_HRDATA : {DATA_BITS{1'b0}};
+            end
+            2'd1: begin
+                m1_HREADY = s_HREADY;
+                m1_HRDATA = s_HREADY ? s_HRDATA : {DATA_BITS{1'b0}};
+            end
+            2'd2: begin
+                m2_HREADY = s_HREADY;
+                m2_HRDATA = s_HREADY ? s_HRDATA : {DATA_BITS{1'b0}};
+            end
+            default: begin
+                m3_HREADY = s_HREADY;
+                m3_HRDATA = s_HREADY ? s_HRDATA : {DATA_BITS{1'b0}};
             end
         endcase
     end

@@ -119,8 +119,8 @@ module instruction_memory
                     state_next = S_ADDR;
             end
             S_ADDR: begin
-                // Address phase complete; advance to data phase
-                state_next = S_DATA;
+                if (HREADY)
+                    state_next = S_DATA;
             end
             S_DATA: begin
                 if (HREADY) begin
@@ -203,11 +203,7 @@ module instruction_memory
 
         case (state_r)
             S_IDLE: begin
-                if (fetch_request_c && !line_hit_c) begin
-                    HSEL   = 1'b1;
-                    HTRANS = HTRANS_NONSEQ;
-                    HADDR  = pc_line_c;
-                end
+                // A miss starts the refill FSM; S_ADDR presents its first beat.
             end
             S_ADDR: begin
                 // Address phase for current refill beat.

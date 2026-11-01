@@ -40,6 +40,7 @@ VERILOG_HVL_FILES := $(call uniq, $(ALL_VERILOG_HVL_FILES))
 clean:
 	-rm -f .*.timestamp
 	-rm -rf work
+	-rm -rf obj_dir_phase_smoke
 	-rm -f $(TOP_NAME)_tb
 	-rm -f *.vcd
 	-rm -f *.vcd.fst
@@ -56,4 +57,11 @@ xilinx_all: .xilinx.simulate.timestamp
 questa_all: .questa.simulate.timestamp
 
 # Synthesize
+.PHONY: verilator_phase_smoke
+verilator_phase_smoke:
+	$(VERILATOR) --binary --timing -Wno-fatal -Wno-lint -Wno-style -sv \
+	    --top-module data_memory_phase_tb --Mdir obj_dir_phase_smoke -o sim \
+	    ../hdl/mips32_1_hdl_pkg.sv hdl/data_memory.sv hvl/data_memory_phase_tb.sv
+	./obj_dir_phase_smoke/sim
+
 .PHONY: clean xilinx_all synthesize_design

@@ -214,6 +214,7 @@ module fpga_top
     wire        w_d_bootrom_sel;                    // Data boot ROM select
     wire [31:0] w_d_bootrom_HRDATA;                 // Data boot ROM read data
     reg         r_d_bootrom_dphase = 1'b0;          // Last accepted d_ address phase was a boot ROM read
+    reg         r_d_periph_dphase = 1'b0;           // Accepted d_ address phase selected APB
     wire        w_i_sdram_req;                      // Instruction port SDRAM request
     wire        w_d_sdram_req;                      // Data port SDRAM request
     wire        w_i_HREADY;                         // Instruction port ready
@@ -328,7 +329,8 @@ module fpga_top
     // BOOTROM_DPHASE.
     assign w_i_HRDATA_mux  = r_i_bootrom_dphase ? w_cpu_i_HRDATA : r_sdram_i_rdata;
     assign w_d_HRDATA_mux  = r_d_bootrom_dphase ? w_d_bootrom_HRDATA
-                           : w_periph_hsel      ? w_bridge_HRDATA : r_sdram_d_rdata;
+                           : (r_d_periph_dphase || w_periph_hsel) ? w_bridge_HRDATA
+                           : r_sdram_d_rdata;
     // SDRAM access windows: when a request is valid and the SDRAM is idle, the 
     // corresponding port wins access to the SDRAM. If both ports request access 
     // simultaneously, the instruction port wins (to prioritize fetches and reduce 
@@ -345,8 +347,12 @@ module fpga_top
     // bridge data (which should be ready immediately if the peripheral is designed well;
     // if not, the CPU will just wait).    
     assign w_d_HRDATA = w_d_HRDATA_mux;
-    assign w_d_HREADY = w_periph_hsel ? w_bridge_HREADY : (~w_d_sdram_req ? 1'b1 : r_sdram_done_d);
-    assign w_i_HREADY = w_i_bootrom_sel ? 1'b1 : (~w_i_sdram_req ? 1'b1 : r_sdram_done_i);
+    assign w_d_HREADY = (w_periph_hsel || r_d_periph_dphase) ? w_bridge_HREADY
+                       : (r_sdram_state == ST_SDRAM_IDLE) ? 1'b1
+                       : r_sdram_owner_is_i ? ~w_d_sdram_req : r_sdram_done_d;
+    assign w_i_HREADY = w_i_bootrom_sel ? 1'b1
+                       : (r_sdram_state == ST_SDRAM_IDLE) ? 1'b1
+                       : r_sdram_owner_is_i ? r_sdram_done_i : ~w_i_sdram_req;
     // CPU interrupt assembly from available APB peripheral IRQ sources (only microSD now).
     assign w_cpu_irq = {7'd0, w_periph_irq};
     // LEDs (active-low): heartbeat + activity.
@@ -397,11 +403,16 @@ module fpga_top
         if (!w_rst_n_25mhz) begin
             r_i_bootrom_dphase <= 1'b0;
             r_d_bootrom_dphase <= 1'b0;
+            r_d_periph_dphase  <= 1'b0;
         end else begin
             if (w_cpu_i_HSEL && w_cpu_i_HTRANS[1] && w_i_HREADY)
                 r_i_bootrom_dphase <= w_i_bootrom_sel;
-            if (w_cpu_d_HSEL && w_cpu_d_HTRANS[1] && w_d_HREADY)
+            if (w_cpu_d_HSEL && w_cpu_d_HTRANS[1] && w_d_HREADY) begin
                 r_d_bootrom_dphase <= w_d_bootrom_sel;
+                r_d_periph_dphase  <= w_periph_hsel;
+            end else if (r_d_periph_dphase && w_bridge_HREADY) begin
+                r_d_periph_dphase <= 1'b0;
+            end
         end
     end : BOOTROM_DPHASE
 
@@ -517,11 +528,29 @@ module fpga_top
                     end
                 end
                 ST_SDRAM_ISSUE_LO: begin
+                    logic [31:0] v_wdata;
+                    v_wdata = r_sdram_owner_is_i ? w_cpu_i_HWDATA : w_cpu_d_HWDATA;
                     if (w_sdram_cmd_ready) begin
                         r_sdram_cmd_valid <= 1'b1;
                         r_sdram_cmd_write <= r_sdram_xact_write;
                         r_sdram_cmd_addr  <= r_sdram_cmd0_addr;
-                        r_sdram_cmd_wdata <= r_sdram_cmd0_wdata;
+                        if (r_sdram_xact_write) begin
+                            r_sdram_xact_wdata <= v_wdata;
+                            case (r_sdram_xact_hsize)
+                                3'b000: begin
+                                    logic [7:0] v_byte_data;
+                                    v_byte_data = v_wdata[(8*r_sdram_xact_addr[1:0]) +: 8];
+                                    r_sdram_cmd_wdata <= r_sdram_xact_addr[0]
+                                                       ? {v_byte_data, 8'h00}
+                                                       : {8'h00, v_byte_data};
+                                end
+                                3'b001: r_sdram_cmd_wdata <= r_sdram_xact_addr[1]
+                                                            ? v_wdata[31:16] : v_wdata[15:0];
+                                default: r_sdram_cmd_wdata <= v_wdata[15:0];
+                            endcase
+                        end else begin
+                            r_sdram_cmd_wdata <= r_sdram_cmd0_wdata;
+                        end
                         r_sdram_cmd_wstrb <= r_sdram_cmd0_wstrb;
                         r_sdram_state     <= ST_SDRAM_WAIT_LO;
                     end
@@ -552,11 +581,14 @@ module fpga_top
                     end
                 end
                 ST_SDRAM_ISSUE_HI: begin
+                    logic [31:0] v_wdata;
+                    v_wdata = r_sdram_owner_is_i ? w_cpu_i_HWDATA : w_cpu_d_HWDATA;
                     if (w_sdram_cmd_ready) begin
                         r_sdram_cmd_valid <= 1'b1;
                         r_sdram_cmd_write <= r_sdram_xact_write;
                         r_sdram_cmd_addr  <= r_sdram_cmd1_addr;
-                        r_sdram_cmd_wdata <= r_sdram_cmd1_wdata;
+                        r_sdram_cmd_wdata <= r_sdram_xact_write ? v_wdata[31:16]
+                                                                 : r_sdram_cmd1_wdata;
                         r_sdram_cmd_wstrb <= r_sdram_cmd1_wstrb;
                         r_sdram_state     <= ST_SDRAM_WAIT_HI;
                     end

@@ -72,14 +72,12 @@ module data_memory
     //-----------------------------------------------------------------------------------
     // FSM States — AHB-Lite 2-phase protocol
     //-----------------------------------------------------------------------------------
-    // S_IDLE:      No active transaction. Accept new request from pipeline.
-    // S_ADDR:      Address phase presented on bus. Wait one cycle for data phase.
+    // S_IDLE:      Present the address phase and wait for HREADY acceptance.
     // S_DATA:      Data phase — drive HWDATA (store) or capture HRDATA (load).
     //              Wait for HREADY before completing.
     //-----------------------------------------------------------------------------------
     typedef enum logic [1:0] {
         S_IDLE = 2'b00,
-        S_ADDR = 2'b01,
         S_DATA = 2'b10
     } state_t;
 
@@ -233,10 +231,7 @@ module data_memory
         case (state_r)
             S_IDLE: begin
                 if (is_active_c & ~suppress_store_c & ~holdoff_accept_r & HREADY)
-                    state_next = S_ADDR;
-            end
-            S_ADDR: begin
-                state_next = S_DATA;
+                    state_next = S_DATA;
             end
             S_DATA: begin
                 if (HREADY)
@@ -270,7 +265,7 @@ module data_memory
     end : p_accept_holdoff
 
     //-----------------------------------------------------------------------------------
-    // Capture request parameters at IDLE -> ADDR transition
+    // Capture request parameters when the IDLE address phase is accepted.
     //-----------------------------------------------------------------------------------
     always_ff @(posedge i_clk or negedge i_rst_n) begin : p_capture
         if (~i_rst_n) begin
@@ -281,7 +276,7 @@ module data_memory
             reg_data_r    <= {D{1'b0}};
             is_write_r    <= 1'b0;
         end
-        else if (state_r == S_IDLE && state_next == S_ADDR) begin
+        else if (state_r == S_IDLE && state_next == S_DATA) begin
             op_r          <= memory_op_code;
             byte_offset_r <= memory_address[1:0];
             addr_r        <= memory_address;
@@ -315,12 +310,7 @@ module data_memory
                     HADDR  = memory_address;
                 end
             end
-            // Address phase was accepted; hold bus quiet for the pipeline cycle.
-            S_ADDR: begin
-                HSEL   = 1'b1;
-                HTRANS = HTRANS_IDLE;
-            end
-            // Data phase — present write data; slave drives read data
+            // Data phase — present write data; slave drives read data.
             S_DATA: begin
                 HSEL   = 1'b1;
                 HTRANS = HTRANS_IDLE;

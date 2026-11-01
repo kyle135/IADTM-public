@@ -37,19 +37,15 @@
 //                                   it stores an error count of 0 and then DONE_MAGIC
 //                                   at 0x01FE_0000 / 0x01FE_0004.
 //
-//      The three CPU runs (STAGE0_CPU_RUNS in the Makefile) fail until mips32_1 keeps
-//      the GPR write of the instruction before a line refill intact (BUG-028); past
-//      that, core 0's SDRAM accesses also need BUG-026 (stores write 0) and BUG-029.
+//      The three CPU runs (STAGE0_CPU_RUNS in the Makefile) still fail until mips32_1
+//      keeps the GPR write of the instruction before a line refill intact (BUG-028).
+//      The CPU-side AHB phases and GX150 data path follow the accepted address/data
+//      phases; SDRAM read replay remains tracked as BUG-029.
 //
 //      +CORES is a hex mask of the cores connected to the buses. The others are held
-//      off both arbiters (their HTRANS forced to IDLE) and not checked. mips32_1's
-//      instruction_memory leaves each refill beat's address phase after one cycle
-//      whether or not HREADY accepted it, and ahb_4_to_1_arbiter only grants a cycle
-//      after a request, so beats 1-3 of every line return beat 0's word, and with
-//      several cores fetching each core takes the others' words (BUG-026). When one
-//      core is connected the bench therefore parks the instruction arbiter on it
-//      (grant and active forced), as a parking arbiter would; +CORES=f runs without
-//      that and fails until BUG-026 is fixed.
+//      off both arbiters (their HTRANS forced to IDLE) and not checked. A single-core
+//      run uses the normal instruction arbiter; +CORES=f exercises all four cores
+//      contending for the shared instruction bus.
 //
 //      Checks, for the connected cores:
 //        - each core's first instruction fetch is the reset vector 0x1FC0_0000, and
@@ -199,19 +195,9 @@ module stage0_boot_tb
         $readmemh(HEX_FILE, img);
     end
 
-    // Hold the cores outside +CORES off both arbiters, and with one core connected park
-    // the instruction arbiter on it (BUG-026; see the header).
+    // Hold the cores outside +CORES off both arbiters.
     initial begin
         #1;
-        if ($onehot(cores)) begin
-            force u_dut.u_cpu.u_i_arbiter.active = 1'b1;
-            case (cores)
-                4'b0001: force u_dut.u_cpu.u_i_arbiter.grant = 2'd0;
-                4'b0010: force u_dut.u_cpu.u_i_arbiter.grant = 2'd1;
-                4'b0100: force u_dut.u_cpu.u_i_arbiter.grant = 2'd2;
-                default: force u_dut.u_cpu.u_i_arbiter.grant = 2'd3;
-            endcase
-        end
         if (!cores[1]) begin force u_dut.u_cpu.w_ic_HTRANS[1] = 2'b00; force u_dut.u_cpu.w_cpu_d_HTRANS[1] = 2'b00; end
         if (!cores[2]) begin force u_dut.u_cpu.w_ic_HTRANS[2] = 2'b00; force u_dut.u_cpu.w_cpu_d_HTRANS[2] = 2'b00; end
         if (!cores[3]) begin force u_dut.u_cpu.w_ic_HTRANS[3] = 2'b00; force u_dut.u_cpu.w_cpu_d_HTRANS[3] = 2'b00; end
@@ -379,35 +365,33 @@ module stage0_boot_tb
         #1; while (!u_dut.w_d_HREADY) begin @(negedge clk); #1; end
     endtask
 
-    // One data_memory transfer: address phase held until HREADY, one S_ADDR cycle
-    // (HTRANS IDLE, HADDR 0), then S_DATA until HREADY. Write data is driven from the
-    // address phase on, not only in S_DATA as data_memory does, because fpga_top's
-    // SDRAM sequencer latches HWDATA with the address (BUG-026); the boot ROM decode
-    // does not use HWDATA, and this way SDRAM reads can be checked against the writes.
+    // One AHB-Lite transfer: hold the address phase through HREADY, then drive write
+    // data in the following data phase while the slave completes the response.
     task automatic d_xfer(input logic [31:0] a, input logic w, input logic [2:0] sz,
                           input logic [31:0] wd, output logic [31:0] rd);
         @(negedge clk);
         bd_hsel = 1'b1; bd_htrans = 2'b10; bd_haddr = a; bd_hwrite = w; bd_hsize = sz;
-        bd_hwdata = w ? wd : '0;
+        bd_hwdata = '0;
         wait_d_hready();
+        @(posedge clk);
         @(negedge clk);
         bd_hsel = 1'b0; bd_htrans = 2'b00; bd_haddr = '0; bd_hwrite = 1'b0; bd_hsize = 3'b010;
-        @(negedge clk);
+        bd_hwdata = w ? wd : '0;
         wait_d_hready();
         rd = u_dut.w_d_HRDATA;
         bd_sdram_rdata = u_dut.r_sdram_d_rdata;
-        @(negedge clk);                     // data_memory's accept hold-off cycle
+        @(posedge clk);
+        @(negedge clk);
         bd_hwdata = '0;
     endtask
 
-    // One instruction_memory line refill: line base for one cycle, then per beat one
-    // address-phase cycle (not held) and S_DATA (HTRANS IDLE) until HREADY.
+    // One four-beat instruction line refill with each address phase held until HREADY.
     task automatic i_line(input logic [31:0] base);
-        @(negedge clk);
-        bi_hsel = 1'b1; bi_htrans = 2'b10; bi_haddr = base;
         for (int b = 0; b < 4; b++) begin
             @(negedge clk);
             bi_hsel = 1'b1; bi_htrans = (b == 0) ? 2'b10 : 2'b11; bi_haddr = base + 32'(4 * b);
+            #1; while (!u_dut.w_i_HREADY) begin @(negedge clk); #1; end
+            @(posedge clk);
             @(negedge clk);
             bi_hsel = 1'b0; bi_htrans = 2'b00;
             #1; while (!u_dut.w_i_HREADY) begin @(negedge clk); #1; end
@@ -425,6 +409,7 @@ module stage0_boot_tb
         @(negedge clk);
         bi_hsel = 1'b1; bi_htrans = 2'b10; bi_haddr = a;
         #1; while (!u_dut.w_i_HREADY) begin @(negedge clk); #1; end
+        @(posedge clk);
         @(negedge clk);
         bi_hsel = 1'b0; bi_htrans = 2'b00;
         #1; while (!u_dut.w_i_HREADY) begin @(negedge clk); #1; end
@@ -438,6 +423,7 @@ module stage0_boot_tb
 
     task automatic run_bfm();
         logic [7:0] shadow [logic [31:0]];
+        logic [31:0] apb_rdata;
         for (int i = 0; i < ROM_WORDS; i++) if (img[i] != 0) img_words = i + 1;
         if (img_words < 16) $fatal(1, "image %s has %0d words", HEX_FILE, img_words);
         fork
@@ -482,6 +468,11 @@ module stage0_boot_tb
                 end
             end
         join
+
+        d_xfer(UART_BAUD, 1'b1, 3'b010, 32'd9600, apb_rdata);
+        d_xfer(UART_BAUD, 1'b0, 3'b010, '0, apb_rdata);
+        if (apb_rdata !== 32'd9600)
+            fail($sformatf("bfm d_: APB UART BAUD read %08h expected 00002580", apb_rdata));
     endtask
 
     //-----------------------------------------------------------------------------------
@@ -608,7 +599,7 @@ module stage0_boot_tb
                                u_dut.u_cpu.CPU_CORES[0].u_cpu.wb_c_dat) : "");
     end
 
-    // APB writes the bridge forwards (reported only; BUG-023)
+    // APB writes the bridge forwards.
     always @(posedge clk)
         if (u_dut.w_apb_psel && u_dut.w_apb_penable && u_dut.w_apb_pwrite && u_dut.w_apb_pready)
             $display("[INFO] %0d ns: APB write PADDR=%08h PWDATA=%08h", $time,
