@@ -5,20 +5,28 @@
 //  File:        display_port.sv
 //  Module:      display_port
 //  Description:
-//      Behavioral DisplayPort link prototype: HPD synchronisation, a simplified
-//      link-training sequence, per-lane 8b/10b symbol generation, lane mapping and an
-//      AUX-channel idle stub. Symbols are produced by dp_8b10b_encoder (standard
-//      Widmer-Franaszek 8b/10b with per-lane running disparity). Scrambling, the exact
-//      TPS2/TPS3 sequences, AUX transactions and the physical serialiser are not
-//      implemented.
+//      Behavioral DisplayPort link prototype: HPD synchronisation, AUX-channel DPCD
+//      exchange and sink-driven link training (dp_aux_ctrl, dp_link_trainer), per-lane
+//      8b/10b symbol generation and lane mapping. Symbols are produced by
+//      dp_8b10b_encoder (standard Widmer-Franaszek 8b/10b with per-lane running
+//      disparity). Scrambling, the exact TPS2/TPS3 sequences and the physical serialiser
+//      are not implemented.
+//
+//      On a stable HPD the trainer reads the sink's DPCD capabilities, settles on a link
+//      rate and lane count, and trains the link with TPS1 and TPS2 / TPS3, following the
+//      sink's status and adjust requests. The main link sends idle (K28.5) until then,
+//      TPS1 (D10.2) while the sink acquires clock recovery, K28.5 for the equalisation
+//      pattern, then video. link_up, link_fail and the trained rate, lane count, swing
+//      and pre-emphasis are on the link-status ports.
 //---------------------------------------------------------------------------------------
 `default_nettype none
 module display_port
 #(  //------------------------------------------//-----------------------------
     // Parameter                                // Descriptions
     //------------------------------------------//-----------------------------
+    parameter int  CLK_KHZ       = 100_000,     // clk frequency in kHz (AUX timing, training waits)
     parameter int  NLANES        = 4,           // Number of main-link lanes (1, 2, or 4)
-    parameter int  LINK_BW       = 2,           // Link BW: 1=RBR(1.62Gbps), 2=HBR(2.7Gbps), 3=HBR2(5.4Gbps)
+    parameter int  LINK_BW       = 2,           // Highest link rate: 1=RBR(1.62Gbps), 2=HBR(2.7Gbps), 3=HBR2(5.4Gbps)
     parameter int  PIXEL_CLK_KHZ = 148_500,     // Pixel clock in kHz (148.5 MHz = 1080p@60)
     parameter int  H_ACTIVE      = 1920,        // Horizontal active pixels
     parameter int  V_ACTIVE      = 1080         // Vertical active lines
@@ -56,7 +64,17 @@ module display_port
     //------------------------------------------//-----------------------------
     input  wire        hpd,                     // Hot Plug Detect
     output wire        cad,                     // Cable Adapter Detected
-    output wire        cec                      // Consumer Electronics Control
+    output wire        cec,                     // Consumer Electronics Control
+    //------------------------------------------//-----------------------------
+    // Link Status                              // Descriptions
+    //------------------------------------------//-----------------------------
+    output wire        link_up,                 // Training done: the link carries video
+    output wire        link_fail,               // Training failed (until HPD drops)
+    output wire [2:0]  link_fail_code,          // 1 AUX, 2 sink capabilities, 3 clock recovery, 4 equalisation
+    output wire [7:0]  link_rate,               // LINK_BW_SET code: 0x06 RBR, 0x0A HBR, 0x14 HBR2
+    output wire [2:0]  link_lanes,              // Lane count in use
+    output wire [7:0]  lane_swing,              // Voltage swing level, 2 bits per lane (lane 0 in [1:0])
+    output wire [7:0]  lane_preemph             // Pre-emphasis level, 2 bits per lane
 );
 
     //-----------------------------------------------------------------------------------
@@ -69,7 +87,8 @@ module display_port
     // K28.5 with running disparity RD- (abcdei fghj = 0011111010, sent a first), used at reset
     localparam logic [9:0] SYM_K28_5_RDN = 10'b0101111100;
 
-    // Link training states
+    // Link states, from the trainer's pattern: idle (also while the DPCD is read), TPS1,
+    // TPS2 / TPS3, then the video stream
     typedef enum logic [2:0] {
         S_IDLE          = 3'd0,
         S_CLOCK_RECOVERY = 3'd1,
@@ -84,9 +103,23 @@ module display_port
     link_state_t link_state;
     logic [7:0]  hpd_sync;          // HPD synchroniser shift register
     logic        hpd_r;             // Registered HPD (stable)
-    logic [19:0] train_timer;       // Link-training timeout counter
-    logic        aux_oe;            // AUX output-enable (1 = drive, 0 = tristate)
-    logic        aux_tx;            // AUX transmit data
+
+    // AUX request / completion between the trainer and the AUX engine
+    wire         w_aux_req_valid;
+    wire         w_aux_req_ready;
+    wire [3:0]   w_aux_req_cmd;
+    wire [19:0]  w_aux_req_addr;
+    wire [4:0]   w_aux_req_len;
+    wire [127:0] w_aux_req_wdata;
+    wire         w_aux_done;
+    wire [2:0]   w_aux_status;
+    wire [4:0]   w_aux_rlen;
+    wire [127:0] w_aux_rdata;
+    wire         w_aux_oe;          // AUX output-enable (1 = drive, 0 = tristate)
+    wire         w_aux_tx;          // AUX transmit level
+
+    wire [1:0]   w_pattern;         // Main-link pattern the trainer asks for
+    wire         w_trained;
 
     // Per-lane 8b/10b encoder I/O and the registered 10-bit symbols (pre-serialiser)
     logic [7:0]  lane_data [0:3];   // Character to encode on each lane
@@ -110,39 +143,71 @@ module display_port
     end
 
     //-----------------------------------------------------------------------------------
-    // Link Training State Machine
+    // AUX engine and link trainer
     //-----------------------------------------------------------------------------------
-    always_ff @(posedge clk or negedge rst_n) begin
+    dp_aux_ctrl
+    #(  .CLK_KHZ     ( CLK_KHZ ))
+    u_aux
+    (   .clk         ( clk              ),
+        .rst_n       ( rst_n            ),
+        .i_req_valid ( w_aux_req_valid  ),
+        .o_req_ready ( w_aux_req_ready  ),
+        .i_req_cmd   ( w_aux_req_cmd    ),
+        .i_req_addr  ( w_aux_req_addr   ),
+        .i_req_len   ( w_aux_req_len    ),
+        .i_req_wdata ( w_aux_req_wdata  ),
+        .o_done      ( w_aux_done       ),
+        .o_status    ( w_aux_status     ),
+        .o_rlen      ( w_aux_rlen       ),
+        .o_rdata     ( w_aux_rdata      ),
+        .o_aux_oe    ( w_aux_oe         ),
+        .o_aux_tx    ( w_aux_tx         ),
+        .i_aux_p     ( aux_ch_p         ),
+        .i_aux_n     ( aux_ch_n         ));
+
+    dp_link_trainer
+    #(  .CLK_KHZ     ( CLK_KHZ ),
+        .NLANES      ( NLANES  ),
+        .LINK_BW     ( LINK_BW ))
+    u_trainer
+    (   .clk         ( clk              ),
+        .rst_n       ( rst_n            ),
+        .i_hpd       ( hpd_r            ),
+        .o_req_valid ( w_aux_req_valid  ),
+        .i_req_ready ( w_aux_req_ready  ),
+        .o_req_cmd   ( w_aux_req_cmd    ),
+        .o_req_addr  ( w_aux_req_addr   ),
+        .o_req_len   ( w_aux_req_len    ),
+        .o_req_wdata ( w_aux_req_wdata  ),
+        .i_done      ( w_aux_done       ),
+        .i_status    ( w_aux_status     ),
+        .i_rlen      ( w_aux_rlen       ),
+        .i_rdata     ( w_aux_rdata      ),
+        .o_pattern   ( w_pattern        ),
+        .o_trained   ( w_trained        ),
+        .o_fail      ( link_fail        ),
+        .o_fail_code ( link_fail_code   ),
+        .o_link_rate ( link_rate        ),
+        .o_lanes     ( link_lanes       ),
+        .o_swing     ( lane_swing       ),
+        .o_preemph   ( lane_preemph     ));
+
+    assign link_up = w_trained;
+
+    //-----------------------------------------------------------------------------------
+    // Link state: the main-link phase that follows the trainer's pattern
+    //-----------------------------------------------------------------------------------
+    always_ff @(posedge clk or negedge rst_n) begin : LINK_STATE
         if (!rst_n) begin
-            link_state  <= S_IDLE;
-            train_timer <= '0;
+            link_state <= S_IDLE;
+        end else if (!w_trained) begin
+            link_state <= (w_pattern == 2'd1) ? S_CLOCK_RECOVERY :
+                          (w_pattern != 2'd0) ? S_CHANNEL_EQ     : S_IDLE;
         end else begin
-            train_timer <= train_timer + 1'b1;
-            case (link_state)
-                S_IDLE: begin
-                    if (hpd_r) begin
-                        link_state  <= S_CLOCK_RECOVERY;
-                        train_timer <= '0;
-                    end
-                end
-                S_CLOCK_RECOVERY: begin
-                    // Send TP1 (TPS1) for 500 us equivalent
-                    if (&train_timer) link_state <= S_CHANNEL_EQ;
-                end
-                S_CHANNEL_EQ: begin
-                    // Send TP2 (TPS2) for 500 us equivalent
-                    if (&train_timer) link_state <= S_LINK_READY;
-                end
-                S_LINK_READY: begin
-                    link_state <= S_VIDEO_STREAM;
-                end
-                S_VIDEO_STREAM: begin
-                    if (!hpd_r) link_state <= S_IDLE; // HPD pulled low → disconnect
-                end
-                default: link_state <= S_IDLE;
-            endcase
+            link_state <= (link_state == S_LINK_READY || link_state == S_VIDEO_STREAM) ?
+                          S_VIDEO_STREAM : S_LINK_READY;
         end
-    end
+    end : LINK_STATE
 
     //-----------------------------------------------------------------------------------
     // Character selection per lane
@@ -238,20 +303,10 @@ module display_port
     assign link_lane_3_n = (NLANES >= 4) ? ~lane_bit[3] : 1'bz;
 
     //-----------------------------------------------------------------------------------
-    // AUX Channel (Manchester-II encoded, behavioral tristate stub)
+    // AUX channel pair: driven by dp_aux_ctrl, released (p == n) otherwise
     //-----------------------------------------------------------------------------------
-    always_ff @(posedge clk or negedge rst_n) begin
-        if (!rst_n) begin
-            aux_oe <= 1'b0;
-            aux_tx <= 1'b1;
-        end else begin
-            // In S_CLOCK_RECOVERY / S_CHANNEL_EQ drive AUX with DPCD handshake (stub: idle=1)
-            aux_oe <= (link_state == S_CLOCK_RECOVERY || link_state == S_CHANNEL_EQ);
-            aux_tx <= 1'b1; // stub: always drive AUX-idle (stop bit)
-        end
-    end
-    assign aux_ch_p = aux_oe ? aux_tx  : 1'bz;
-    assign aux_ch_n = aux_oe ? ~aux_tx : 1'bz;
+    assign aux_ch_p = w_aux_oe ?  w_aux_tx : 1'bz;
+    assign aux_ch_n = w_aux_oe ? ~w_aux_tx : 1'bz;
 
     //-----------------------------------------------------------------------------------
     // Sideband

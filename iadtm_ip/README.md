@@ -157,7 +157,7 @@ A documentation placeholder alone has maturity **Unassessed**, not Stub. Entries
   * ✅ [seven_segment](units/display/seven_segment/README.md)
   * ✅ [vga](units/display/vga/README.md)
   * 🔧 [hdmi](units/display/hdmi/README.md) — **Behavioral** video/TMDS prototype (DVI mode, persistent DC-balance via the `dvi` TMDS encoder, self-checking bench); pseudo-serial output and no data islands
-  * 🔧 [display_port](units/display/display_port/README.md) — **Behavioral** link prototype with standard 8b/10b lane encoding and a self-checking bench; AUX, scrambling, and physical link training remain incomplete
+  * 🔧 [display_port](units/display/display_port/README.md) — **Behavioral** link prototype with standard 8b/10b lane encoding, an AUX transaction engine, DPCD exchange, sink-driven link training and two self-checking benches; scrambling and a physical transceiver remain incomplete
   * ✅ [dvi](units/display/dvi/README.md) — **Synthesized**; real TMDS encoder (DC-balance/running-disparity) plus a 10:1 serializer, passing simulation regression and clean under XST. Not the right unit for boards (e.g. ml505) whose DVI connector is fed by a Chrontel CH7301C rather than raw TMDS - that driver is board-local (chip-specific, not reusable IP): see `iadtm_fpga/xilinx/ml505_xc5vlx50t/ip/ch7301c`
 * ✅ dsp
 

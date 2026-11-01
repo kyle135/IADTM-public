@@ -13,9 +13,13 @@
 //        C. dp_8b10b_encoder on a long random stream: stream disparity bounded to {0,+2},
 //           run length <= 5, comma pattern only inside K28.1/K28.5/K28.7, round-trip
 //           decode.
-//        D. display_port: HPD handshake and link training, then every lane symbol checked
-//           (decodes, correct character for TPS1 / idle / blanking / video, disparity
-//           bounded, per-lane running disparity matches the stream).
+//        D. display_port: HPD handshake and link training against dp_aux_sink_model, then
+//           every lane symbol checked (decodes, correct character for TPS1 / idle /
+//           blanking / video, disparity bounded, per-lane running disparity matches the
+//           stream). Training scenarios: A clean HBR2 training and its AUX traffic, B per-lane
+//           swing and pre-emphasis, C-D rate fallback, E equalisation fallback, F / G no rate
+//           locks / equalises, H AUX faults, I sink capabilities and the read interval,
+//           J no lane alignment, K / L swing requests that never settle.
 //---------------------------------------------------------------------------------------
 `timescale 1ns/1ps
 module display_port_tb;
@@ -95,11 +99,21 @@ module display_port_tb;
     logic        de    = 1'b0;
     logic        hpd   = 1'b0;
     wire         l0p, l0n, l1p, l1n, l2p, l2n, l3p, l3n;
-    wire         aux_p, aux_n, cad, cec;
+    wire         cad, cec;
+    wire         link_up, link_fail;
+    wire  [2:0]  link_fail_code;
+    wire  [7:0]  link_rate;
+    wire  [2:0]  link_lanes;
+    wire  [7:0]  lane_swing, lane_preemph;
+    tri          aux_p, aux_n;
 
     always #5 clk = ~clk;
 
-    display_port u_display_port
+    pulldown pd_aux_p (aux_p);
+    pulldown pd_aux_n (aux_n);
+
+    // LINK_BW = 3 (HBR2) so that fallback to HBR and RBR can be exercised
+    display_port #(.NLANES(4), .LINK_BW(3)) u_display_port
     (   .clk           ( clk        ),
         .rst_n         ( rst_n      ),
         .pixel_data    ( pixel_data ),
@@ -118,7 +132,29 @@ module display_port_tb;
         .aux_ch_n      ( aux_n      ),
         .hpd           ( hpd        ),
         .cad           ( cad        ),
-        .cec           ( cec        ));
+        .cec           ( cec        ),
+        .link_up       ( link_up    ),
+        .link_fail     ( link_fail  ),
+        .link_fail_code( link_fail_code ),
+        .link_rate     ( link_rate  ),
+        .link_lanes    ( link_lanes ),
+        .lane_swing    ( lane_swing ),
+        .lane_preemph  ( lane_preemph ));
+
+    // The sink on the AUX pair; it watches the symbols on the lanes
+    wire [9:0] w_lane0_sym = u_display_port.lane_sym[0];
+    wire [9:0] w_lane1_sym = u_display_port.lane_sym[1];
+    wire [9:0] w_lane2_sym = u_display_port.lane_sym[2];
+    wire [9:0] w_lane3_sym = u_display_port.lane_sym[3];
+
+    dp_aux_sink_model u_sink
+    (   .aux_p       ( aux_p        ),
+        .aux_n       ( aux_n        ),
+        .clk         ( clk          ),
+        .i_lane0_sym ( w_lane0_sym  ),
+        .i_lane1_sym ( w_lane1_sym  ),
+        .i_lane2_sym ( w_lane2_sym  ),
+        .i_lane3_sym ( w_lane3_sym  ));
 
     // Monitor state
     logic        mon_en  = 1'b0;          // lane symbols are checked
@@ -196,6 +232,84 @@ module display_port_tb;
             #1;
         end
     endtask
+
+    //-------------------------------------------------------------------------------
+    // Part D helpers: reset the DUT, run a training, read the sink's request log
+    //-------------------------------------------------------------------------------
+    real t_h;
+
+    task automatic dut_reset();
+        begin
+            mon_en = 1'b0;
+            hpd    = 1'b0;
+            for (int i = 0; i < 4; i++) mon_cum[i] = 0;
+            rst_n  = 1'b0;
+            tick(3);
+            rst_n  = 1'b1;
+            mon_en = 1'b1;
+            tick(4);
+        end
+    endtask
+
+    // Wait for link_up or link_fail (the limit is in microseconds)
+    task automatic wait_train(input int timeout_us);
+        int n;
+        begin
+            n = 0;
+            while (!link_up && !link_fail && n < timeout_us / 10) begin
+                tick(1000);                                     // 10 us
+                n++;
+            end
+            check("training ended within the time limit", n < timeout_us / 10);
+        end
+    endtask
+
+    task automatic run_train(input int timeout_us);
+        begin
+            dut_reset();
+            hpd = 1'b1;
+            wait_train(timeout_us);
+        end
+    endtask
+
+    function automatic bit log_is(input int i, input logic [3:0] cmd, input logic [19:0] addr, input int len);
+        log_is = (i < u_sink.log_n) && (u_sink.log_cmd[i] == cmd) &&
+                 (u_sink.log_addr[i] == addr) && (u_sink.log_len[i] == len);
+    endfunction
+
+    // Requests with this command and address
+    function automatic int count_log(input logic [3:0] cmd, input logic [19:0] addr);
+        count_log = 0;
+        for (int i = 0; i < u_sink.log_n; i++)
+            if (u_sink.log_cmd[i] == cmd && u_sink.log_addr[i] == addr) count_log++;
+    endfunction
+
+    // Index of the n-th (from 0) request with this command and address
+    function automatic int nth_log(input logic [3:0] cmd, input logic [19:0] addr, input int n);
+        int seen;
+        nth_log = 0;
+        seen    = 0;
+        for (int i = 0; i < u_sink.log_n; i++) begin
+            if (u_sink.log_cmd[i] == cmd && u_sink.log_addr[i] == addr) begin
+                if (seen == n) nth_log = i;
+                seen++;
+            end
+        end
+    endfunction
+
+    // Status reads made while TRAINING_PATTERN_SET[3:0] was pat
+    function automatic int count_stat(input int pat);
+        count_stat = 0;
+        for (int i = 0; i < u_sink.log_n; i++)
+            if (u_sink.log_cmd[i] == 4'h9 && u_sink.log_addr[i] == 20'h00202 && u_sink.log_pat[i] == pat) count_stat++;
+    endfunction
+
+    // One-byte writes to TRAINING_PATTERN_SET (training off)
+    function automatic int count_off();
+        count_off = 0;
+        for (int i = 0; i < u_sink.log_n; i++)
+            if (u_sink.log_cmd[i] == 4'h8 && u_sink.log_addr[i] == 20'h00102 && u_sink.log_len[i] == 1) count_off++;
+    endfunction
 
     //-------------------------------------------------------------------------------
     // Part C storage
@@ -395,8 +509,10 @@ module display_port_tb;
         $display("INFO: %0d chars (%0d K), max run %0d, %0d commas", NSTREAM, k_cnt, st_maxrun, st_commas);
 
         //===========================================================================
-        // D. display_port: reset, HPD, link training, video / blanking
+        // D. display_port against the AUX sink: reset, HPD, DPCD, link training, video
         //===========================================================================
+        $display("---- D. link training against the AUX sink ----");
+        u_sink.reset_sink();
         rst_n = 1'b0;
         tick(3);
         check("reset: lane 0 holds K28.5 (RD-)",   u_display_port.lane_sym[0] === 10'b0101111100);
@@ -408,32 +524,48 @@ module display_port_tb;
         tick(4);
         check("idle: link stays idle without HPD", u_display_port.link_state === 3'd0);
         check("idle: cad low",                     cad === 1'b0);
+        check("idle: AUX line released",           aux_p === 1'b0 && aux_n === 1'b0);
+        check("idle: link_up and link_fail low",   link_up === 1'b0 && link_fail === 1'b0);
+        tick(2000);
+        check("idle: no AUX request without HPD",  u_sink.log_n == 0);
 
         // HPD must be stable for 8 clocks before training starts
         hpd = 1'b1;
         tick(5);
-        check("hpd: still idle before filter is full", u_display_port.link_state === 3'd0);
+        check("hpd: no AUX request before the filter is full", u_sink.log_n == 0);
         tick(8);
-        check("hpd: clock recovery after the filter",  u_display_port.link_state === 3'd1);
         check("hpd: cad follows stable HPD",           cad === 1'b1);
 
-        // TPS1 (D10.2) is checked by the monitor; skip the 1M-cycle timeout
-        tick(6);
-        force u_display_port.train_timer = 20'hFFFFE;
-        @(posedge clk);
-        #1;
-        release u_display_port.train_timer;
-        tick(4);
-        check("training: channel equalisation reached", u_display_port.link_state === 3'd2);
-        check("training: lane 0 now sends K28.5",
-              dec_tab[u_display_port.lane_sym[0]] === {1'b1, 1'b1, 8'hBC});
-        tick(8);
-        force u_display_port.train_timer = 20'hFFFFE;
-        @(posedge clk);
-        #1;
-        release u_display_port.train_timer;
-        tick(6);
-        check("training: video stream reached",          u_display_port.link_state === 3'd4);
+        //---------------------------------------------------------------------------
+        // A. Happy path: HBR2, four lanes, nothing to adjust
+        //---------------------------------------------------------------------------
+        wait_train(10000);
+        check("A: link up",                          link_up === 1'b1 && link_fail === 1'b0);
+        check("A: no fail code",                     link_fail_code === 3'd0);
+        check("A: rate is HBR2 (0x14)",              link_rate === 8'h14);
+        check("A: four lanes",                       link_lanes === 3'd4);
+        check("A: swing and pre-emphasis 0",         lane_swing === 8'h00 && lane_preemph === 8'h00);
+        check("A: eight AUX requests",               u_sink.log_n == 8);
+        check("A: SET_POWER D0",                     log_is(0, 4'h8, 20'h00600, 1) && u_sink.log_data[0][7:0] == 8'h01);
+        check("A: capability read, 15 bytes",        log_is(1, 4'h9, 20'h00000, 15));
+        check("A: LINK_BW_SET 0x14, LANE_COUNT_SET 4", log_is(2, 4'h8, 20'h00100, 2) && u_sink.log_data[2][15:0] == 16'h0414);
+        check("A: TPS1 write with scrambling off and zero lane settings",
+              log_is(3, 4'h8, 20'h00102, 5) && u_sink.log_data[3][39:0] == 40'h00_0000_0021);
+        check("A: status read after TPS1",           log_is(4, 4'h9, 20'h00202, 6) && u_sink.log_pat[4] == 1);
+        check("A: TPS3 write (HBR2, sink supports it)",
+              log_is(5, 4'h8, 20'h00102, 5) && u_sink.log_data[5][7:0] == 8'h23);
+        check("A: status read after TPS3",          log_is(6, 4'h9, 20'h00202, 6) && u_sink.log_pat[6] == 3);
+        check("A: training off, scrambling disabled", log_is(7, 4'h8, 20'h00102, 1) && u_sink.log_data[7][7:0] == 8'h20);
+        check("A: sink holds the trained settings",
+              u_sink.dpcd[16'h100] == 8'h14 && u_sink.dpcd[16'h101] == 8'h04 && u_sink.dpcd[16'h102] == 8'h20);
+        $display("INFO: A: TPS1 write -> status read %0.1f us, TPS3 write -> status read %0.1f us",
+                 (u_sink.log_t[4] - u_sink.log_t[3]) / 1000.0, (u_sink.log_t[6] - u_sink.log_t[5]) / 1000.0);
+        check("A: clock-recovery wait is 100 us",
+              (u_sink.log_t[4] - u_sink.log_t[3]) > 240000.0 && (u_sink.log_t[4] - u_sink.log_t[3]) < 252000.0);
+        check("A: equalisation wait is 400 us",
+              (u_sink.log_t[6] - u_sink.log_t[5]) > 540000.0 && (u_sink.log_t[6] - u_sink.log_t[5]) < 552000.0);
+        tick(20);
+        check("A: video stream reached",             u_display_port.link_state === 3'd4);
 
         // Blanking: BS (no sync) and BE (sync asserted)
         de = 1'b0; hsync = 1'b0; vsync = 1'b0;
@@ -467,21 +599,242 @@ module display_port_tb;
         hpd = 1'b0;
         tick(4);
         check("hpd drop: link leaves video stream", u_display_port.link_state === 3'd0);
+        check("hpd drop: link_up falls",            link_up === 1'b0);
         tick(10);
         check("hpd drop: cad low",                  cad === 1'b0);
         check("hpd drop: symbols still legal",      mon_bad == 0);
 
+        //---------------------------------------------------------------------------
+        // B. The sink asks for more swing and pre-emphasis, lane by lane
+        //    swing needed {lane0..3} = 1,0,2,3; pre-emphasis needed = 0,1,0,2
+        //---------------------------------------------------------------------------
+        $display("---- B. per-lane swing and pre-emphasis ----");
+        u_sink.reset_sink();
+        u_sink.need_vs[0] = 1; u_sink.need_vs[1] = 0; u_sink.need_vs[2] = 2; u_sink.need_vs[3] = 3;
+        u_sink.need_pe[0] = 0; u_sink.need_pe[1] = 1; u_sink.need_pe[2] = 0; u_sink.need_pe[3] = 2;
+        run_train(15000);
+        check("B: link up at HBR2",                  link_up === 1'b1 && link_rate === 8'h14 && link_lanes === 3'd4);
+        check("B: swing 1,0,2,3 per lane",           lane_swing === 8'hE1);
+        check("B: pre-emphasis 0,1,0,2 per lane",    lane_preemph === 8'h84);
+        check("B: sink holds the lane settings",
+              u_sink.dpcd[16'h103] == 8'h01 && u_sink.dpcd[16'h104] == 8'h08 &&
+              u_sink.dpcd[16'h105] == 8'h02 && u_sink.dpcd[16'h106] == 8'h17);
+        check("B: four clock-recovery reads",        count_stat(1) == 4);
+        check("B: three equalisation reads",         count_stat(3) == 3);
+        check("B: five lane-setting writes (3 CR, 2 EQ)", count_log(4'h8, 20'h00103) == 5);
+        check("B: 18 requests in all",               u_sink.log_n == 18);
+        check("B: TPS3 write carries the swings reached in clock recovery",
+              u_sink.log_data[nth_log(4'h8, 20'h00102, 1)][39:0] == 40'h07_0200_0123);
+
+        //---------------------------------------------------------------------------
+        // C. Clock recovery fails at HBR2: fall back to HBR
+        //---------------------------------------------------------------------------
+        $display("---- C. fallback HBR2 -> HBR ----");
+        u_sink.reset_sink();
+        u_sink.cr_max_rate = 8'h0A;
+        run_train(15000);
+        check("C: link up at HBR",                   link_up === 1'b1 && link_rate === 8'h0A && link_fail === 1'b0);
+        check("C: LINK_BW_SET written twice: 0x14 then 0x0A",
+              count_log(4'h8, 20'h00100) == 2 &&
+              u_sink.log_data[nth_log(4'h8, 20'h00100, 0)][15:0] == 16'h0414 &&
+              u_sink.log_data[nth_log(4'h8, 20'h00100, 1)][15:0] == 16'h040A);
+        check("C: four reads at HBR2 (swing 0-3) and one at HBR", count_stat(1) == 5);
+        check("C: swing was reset for HBR",
+              u_sink.log_data[nth_log(4'h8, 20'h00102, 2)][39:0] == 40'h00_0000_0021);
+        check("C: TPS2 at HBR",                      u_sink.log_data[nth_log(4'h8, 20'h00102, 3)][7:0] == 8'h22);
+        check("C: pattern turned off twice",         count_off() == 2);
+        check("C: 18 requests in all",               u_sink.log_n == 18);
+
+        //---------------------------------------------------------------------------
+        // D. Clock recovery fails at HBR2 and HBR: fall back to RBR
+        //---------------------------------------------------------------------------
+        $display("---- D. fallback HBR2 -> HBR -> RBR ----");
+        u_sink.reset_sink();
+        u_sink.cr_max_rate = 8'h06;
+        run_train(25000);
+        check("D: link up at RBR",                   link_up === 1'b1 && link_rate === 8'h06 && link_fail === 1'b0);
+        check("D: LINK_BW_SET written three times",  count_log(4'h8, 20'h00100) == 3);
+        check("D: 28 requests in all",               u_sink.log_n == 28);
+
+        //---------------------------------------------------------------------------
+        // E. Equalisation fails at HBR2: fall back to HBR (TPS3 -> TPS2)
+        //---------------------------------------------------------------------------
+        $display("---- E. equalisation fallback ----");
+        u_sink.reset_sink();
+        u_sink.eq_max_rate = 8'h0A;
+        run_train(25000);
+        check("E: link up at HBR",                   link_up === 1'b1 && link_rate === 8'h0A);
+        check("E: five equalisation reads at HBR2",  count_stat(3) == 5);
+        check("E: one at HBR",                       count_stat(2) == 1);
+        check("E: TPS3 first, then TPS2",
+              u_sink.log_data[nth_log(4'h8, 20'h00102, 1)][7:0] == 8'h23 &&
+              u_sink.log_data[nth_log(4'h8, 20'h00102, 4)][7:0] == 8'h22);
+
+        //---------------------------------------------------------------------------
+        // F. Clock recovery fails at every rate: fail, then recover on HPD
+        //---------------------------------------------------------------------------
+        $display("---- F. no rate locks ----");
+        u_sink.reset_sink();
+        u_sink.cr_max_rate = 8'h00;
+        run_train(40000);
+        check("F: link_fail, code 3 (clock recovery)", link_fail === 1'b1 && link_fail_code === 3'd3);
+        check("F: link not up",                      link_up === 1'b0);
+        check("F: training off, main link idle",     u_sink.dpcd[16'h102] == 8'h20 && u_display_port.link_state === 3'd0);
+        check("F: lowest rate was tried last",       link_rate === 8'h06);
+        check("F: 32 requests in all",               u_sink.log_n == 32);
+        tick(5000);
+        check("F: no further AUX traffic",           u_sink.log_n == 32);
+        hpd = 1'b0;
+        tick(20);
+        check("F: HPD drop clears the failure",      link_fail === 1'b0 && link_fail_code === 3'd0);
+        u_sink.reset_sink();
+        hpd = 1'b1;
+        wait_train(10000);
+        check("F: trains on the next HPD",           link_up === 1'b1 && link_fail === 1'b0 && link_rate === 8'h14);
+        hpd = 1'b0;
+        tick(20);
+
+        //---------------------------------------------------------------------------
+        // G. Equalisation fails at every rate
+        //---------------------------------------------------------------------------
+        $display("---- G. no rate equalises ----");
+        u_sink.reset_sink();
+        u_sink.eq_max_rate = 8'h00;
+        run_train(60000);
+        check("G: link_fail, code 4 (equalisation)", link_fail === 1'b1 && link_fail_code === 3'd4);
+        check("G: link not up",                      link_up === 1'b0);
+
+        //---------------------------------------------------------------------------
+        // J. Lane alignment never reached: every lane equalises, INTERLANE_ALIGN_DONE stays low
+        //---------------------------------------------------------------------------
+        $display("---- J. no inter-lane alignment ----");
+        u_sink.reset_sink();
+        u_sink.align_never = 1'b1;
+        run_train(60000);
+        check("J: link_fail, code 4 (equalisation)", link_fail === 1'b1 && link_fail_code === 3'd4);
+        check("J: five equalisation reads at each of three rates", count_stat(3) + count_stat(2) == 15);
+        check("J: 44 requests in all",               u_sink.log_n == 44);
+
+        //---------------------------------------------------------------------------
+        // K. The sink keeps asking for the swing already in use: five tries, then give up
+        //---------------------------------------------------------------------------
+        $display("---- K. same swing requested ----");
+        u_sink.reset_sink();
+        u_sink.cr_max_rate = 8'h00;
+        u_sink.adj_hold    = 1'b1;
+        run_train(60000);
+        check("K: link_fail, code 3 (clock recovery)", link_fail === 1'b1 && link_fail_code === 3'd3);
+        check("K: five clock-recovery reads at each of three rates", count_stat(1) == 15);
+        check("K: 38 requests in all",               u_sink.log_n == 38);
+
+        //---------------------------------------------------------------------------
+        // L. The requested swing keeps changing: ten tries in all, then give up
+        //---------------------------------------------------------------------------
+        $display("---- L. swing requests that never settle ----");
+        u_sink.reset_sink();
+        u_sink.cr_max_rate = 8'h00;
+        u_sink.adj_osc     = 1'b1;
+        run_train(60000);
+        check("L: link_fail, code 3 (clock recovery)", link_fail === 1'b1 && link_fail_code === 3'd3);
+        check("L: ten clock-recovery reads at each of three rates", count_stat(1) == 30);
+        check("L: 68 requests in all",               u_sink.log_n == 68);
+
+        //---------------------------------------------------------------------------
+        // H. AUX faults and unusable sinks
+        //---------------------------------------------------------------------------
+        $display("---- H. AUX faults ----");
+        u_sink.reset_sink();
+        u_sink.drop_n = 1000;
+        t_h = $realtime;
+        run_train(20000);
+        check("H1: no reply: link_fail, code 1 (AUX)", link_fail === 1'b1 && link_fail_code === 3'd1);
+        check("H1: the first request was sent four times", u_sink.log_n == 4 && count_log(4'h8, 20'h00600) == 4);
+        check("H1: gave up after four 400 us timeouts",   ($realtime - t_h) > 1600000.0 && ($realtime - t_h) < 2400000.0);
+
+        u_sink.reset_sink();
+        u_sink.skip_n = 1;
+        u_sink.nack_n = 1;
+        run_train(5000);
+        check("H2: NACK on the capability read: code 1", link_fail === 1'b1 && link_fail_code === 3'd1);
+        check("H2: two requests, no retry",          u_sink.log_n == 2);
+
+        u_sink.reset_sink();
+        u_sink.defer_n = 5;
+        run_train(15000);
+        check("H3: five DEFERs on the first request are retried", link_up === 1'b1 && link_fail === 1'b0);
+        check("H3: 13 requests",                     u_sink.log_n == 13);
+        check("H3: the first five were deferred",
+              u_sink.log_reply[0] == 2 && u_sink.log_reply[4] == 2 && u_sink.log_reply[5] == 0);
+
+        u_sink.reset_sink();
+        u_sink.sink_max_rate = 8'h04;
+        u_sink.init_dpcd();
+        run_train(5000);
+        check("H4: no usable rate: code 2 (capabilities)", link_fail === 1'b1 && link_fail_code === 3'd2);
+        check("H4: stopped after the capability read", u_sink.log_n == 2);
+
+        u_sink.reset_sink();
+        u_sink.dpcd[16'h000] = 8'h00;
+        run_train(5000);
+        check("H5: DPCD revision 0: code 2 (capabilities)", link_fail === 1'b1 && link_fail_code === 3'd2);
+
+        //---------------------------------------------------------------------------
+        // I. Sink capabilities that narrow the link
+        //---------------------------------------------------------------------------
+        $display("---- I. sink capabilities ----");
+        u_sink.reset_sink();
+        u_sink.sink_max_lanes = 2;
+        u_sink.init_dpcd();
+        run_train(15000);
+        check("I1: two lanes",                       link_up === 1'b1 && link_lanes === 3'd2);
+        check("I1: LANE_COUNT_SET 2",                u_sink.log_data[2][15:8] == 8'h02);
+        check("I1: pattern write carries two lane bytes", log_is(3, 4'h8, 20'h00102, 3));
+
+        u_sink.reset_sink();
+        u_sink.sink_max_lanes = 1;
+        u_sink.init_dpcd();
+        run_train(15000);
+        check("I2: one lane",                        link_up === 1'b1 && link_lanes === 3'd1);
+        check("I2: pattern write carries one lane byte", log_is(3, 4'h8, 20'h00102, 2));
+
+        u_sink.reset_sink();
+        u_sink.sink_max_rate = 8'h0A;
+        u_sink.init_dpcd();
+        run_train(15000);
+        check("I3: sink limited to HBR: rate 0x0A",  link_up === 1'b1 && link_rate === 8'h0A);
+        check("I3: TPS2 at HBR",                     u_sink.log_data[5][7:0] == 8'h22);
+
+        u_sink.reset_sink();
+        u_sink.sink_tps3 = 1'b0;
+        u_sink.init_dpcd();
+        run_train(15000);
+        check("I4: no TPS3 in the sink: HBR2 trains with TPS2", link_up === 1'b1 && link_rate === 8'h14 &&
+                                                                  u_sink.log_data[5][7:0] == 8'h22);
+
+        u_sink.reset_sink();
+        u_sink.sink_rd_interval = 1;
+        u_sink.init_dpcd();
+        run_train(40000);
+        check("I5: TRAINING_AUX_RD_INTERVAL = 1: link up", link_up === 1'b1);
+        $display("INFO: I5: TPS1 write -> status read %0.1f us, TPS3 write -> status read %0.1f us",
+                 (u_sink.log_t[4] - u_sink.log_t[3]) / 1000.0, (u_sink.log_t[6] - u_sink.log_t[5]) / 1000.0);
+        check("I5: both waits are 4 ms",
+              (u_sink.log_t[4] - u_sink.log_t[3]) > 4140000.0 && (u_sink.log_t[4] - u_sink.log_t[3]) < 4152000.0 &&
+              (u_sink.log_t[6] - u_sink.log_t[5]) > 4140000.0 && (u_sink.log_t[6] - u_sink.log_t[5]) < 4152000.0);
+
+        check("symbols legal, bounded and as expected in every phase", mon_bad == 0);
+        check("no undecodable AUX frames",           u_sink.n_bad_total == 0);
+
         $display("INFO: %0d lane symbols and %0d expected-character comparisons checked", mon_syms, exp_checked);
         $display("---- %0d PASS, %0d FAIL ----", pass_cnt, fail_cnt);
         if (fail_cnt == 0 && mon_bad == 0) $display("PASS: display_port_tb");
-        else                               $display("FAIL: display_port_tb (%0d checks, %0d monitor errors)", fail_cnt, mon_bad);
+        else                               $fatal(1, "FAIL: display_port_tb (%0d checks, %0d monitor errors)", fail_cnt, mon_bad);
         $finish;
     end : MAIN
 
     initial begin : WATCHDOG
-        #50_000_000;
-        $display("FAIL: display_port_tb timeout");
-        $finish;
+        #1_000_000_000;
+        $fatal(1, "FAIL: display_port_tb timeout");
     end : WATCHDOG
 
 endmodule : display_port_tb
