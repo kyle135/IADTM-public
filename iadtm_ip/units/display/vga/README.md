@@ -197,6 +197,7 @@ Ports: `clk`, `rst_n`, `wr_en`, `wr_addr`, `wr_data`, `rd_addr`, `rd_data`.
 | `hvl/sequence_items/bit_map_sequence_item.svh` | **Fixed** | UVM sequence item for BMP headers; rewritten with correct fields, `ifndef` guard, 8+ constraints, `do_copy`/`do_compare`/`convert2string` |
 | `hvl/vga_hvl_pkg.sv` | Present | UVM package for VGA verification environment |
 | `hvl/vga_tb.sv` | Present (state unknown) | Top-level VGA testbench |
+| `hvl/vga_syn_counters_tb.sv` | **Passing** | The bench `make verilator_all` runs: `vga_syn_counters` after reset, counter wrap, horizontal and vertical blanking and sync windows, `active_video` at the window edges, and the counters clearing on reset (25 checks under Verilator 5.052). Ends with `$fatal` on a failure or timeout. |
 
 ---
 

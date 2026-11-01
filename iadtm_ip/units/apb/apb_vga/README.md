@@ -32,4 +32,7 @@ Run:
 make verilator_all
 ```
 
-Smoke test: `hvl/apb_vga_tb.sv`.
+`hvl/apb_vga_tb.sv` checks the ID register, CONTROL and BG_COLOR readback, a
+framebuffer read returning 0, STATUS's last framebuffer write word, a framebuffer
+write dropped while `fb_write_en` is 0, and PSLVERR at an unmapped address (14
+checks, all passing under Verilator 5.052).

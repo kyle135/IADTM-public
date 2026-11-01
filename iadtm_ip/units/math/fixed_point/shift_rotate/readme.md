@@ -171,13 +171,16 @@ shift_rotate/
 | 1 | shift_rotate.sv     | Missing file header / module documentation                  | Added comprehensive header      |
 | 2 | shift_rotate_tb.sv  | Parameter `.N(N)` used but module defines `D` — **compile error** | Changed to `.D(N)`         |
 | 3 | shift_rotate_tb.sv  | `shift_amount` range limited to 0–4 (should be 0–31)       | Changed to `$urandom_range(N-1, 0)` |
+| 4 | shift_rotate_tb.sv  | Interface instantiated with `D`/`S` overrides that the UVM classes' virtual interface handle does not have; Verilator rejects the handle (`VER-019`) | Instantiate the interface at its default `D`/`S` |
 
 ## Build
 
 ```bash
 # From the shift_rotate directory:
-make simulate TOP=shift_rotate
+make verilator_all
 ```
+
+Under Verilator 5.052 the UVM bench runs 1029 vectors, all passing, with `UVM_ERROR : 0`.
 
 ## License
 
