@@ -85,15 +85,15 @@ module vga_syn_counters_tb;
         .H_POL    (H_POL   ),
         .V_POL    (V_POL   )
     ) u_dut (
-        .clk         (clk        ),
-        .rst_n        (rst_n       ),
-        .h_count     (h_count    ),
-        .v_count     (v_count    ),
-        .h_sync      (h_sync     ),
-        .v_sync      (v_sync     ),
-        .h_blank     (h_blank    ),
-        .v_blank     (v_blank    ),
-        .active_video(active_video)
+        .i_clk          (clk         ),
+        .i_rst_n        (rst_n       ),
+        .o_h_count      (h_count     ),
+        .o_v_count      (v_count     ),
+        .o_h_sync       (h_sync      ),
+        .o_v_sync       (v_sync      ),
+        .o_h_blank      (h_blank     ),
+        .o_v_blank      (v_blank     ),
+        .o_active_video (active_video)
     );
 
     //-----------------------------------------------------------------------------------
@@ -296,15 +296,14 @@ module vga_syn_counters_tb;
         //----------------------------------------------------------------------
         pclk(10);
         $display("[SUMMARY] vga_syn_counters_tb: %0d passed, %0d failed.", pass_count, fail_count);
-        if (fail_count > 0) $finish(1);
-        else                $finish(0);
+        if (fail_count > 0) $fatal(1, "vga_syn_counters_tb: %0d checks failed", fail_count);
+        $finish;
     end
 
     // Watchdog: one complete frame plus margin
     initial begin
         #((V_TOTAL * H_TOTAL * 3 + 1000) * CLK_PERIOD * 1ns / 1ns);
-        $display("[TIMEOUT] vga_syn_counters_tb: simulation exceeded frame budget");
-        $finish(1);
+        $fatal(1, "vga_syn_counters_tb: simulation exceeded frame budget");
     end
 
 endmodule : vga_syn_counters_tb

@@ -12,7 +12,9 @@ module shift_rotate_tb;
     parameter int D = 32;
     parameter int S = $clog2(D);
 
-    shift_rotate_interface #(.D(D), .S(S)) intf ();
+    // The UVM classes take the interface at its default D and S; overriding them here
+    // makes Verilator reject the virtual interface handle.
+    shift_rotate_interface intf ();
 
     shift_rotate #(
         .D   (D),

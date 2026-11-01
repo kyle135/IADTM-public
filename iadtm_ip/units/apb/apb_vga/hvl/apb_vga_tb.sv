@@ -65,12 +65,32 @@ module apb_vga_tb;
     end
     endtask
 
+    task automatic apb_read_err(input [A-1:0] addr);
+    begin
+        @(posedge pclk);
+        paddr   <= addr;
+        pwrite  <= 1'b0;
+        pselx   <= 1'b1;
+        penable <= 1'b0;
+
+        @(posedge pclk);
+        penable <= 1'b1;
+
+        @(posedge pclk);
+        if (pslverr) pass_count = pass_count + 1;
+        else fail_count = fail_count + 1;
+
+        pselx   <= 1'b0;
+        penable <= 1'b0;
+    end
+    endtask
+
     apb_vga
     #(
         .D(D),
         .A(A),
-        .MAX_WIDTH(16),
-        .MAX_HEIGHT(16),
+        .MAX_W(16),
+        .MAX_H(16),
         .H_ACTIVE(16),
         .V_ACTIVE(16)
     ) dut (
@@ -116,12 +136,19 @@ module apb_vga_tb;
         presetn = 1'b1;
 
         apb_write(24'h001000, 32'h0033_AA55);
-        apb_read(24'h001000, 32'h0033_AA55);
+        apb_read(24'h001000, 32'h0000_0000);    // the framebuffer window is write-only
         apb_read(24'h000000, 32'h5647_4150);
         apb_write(24'h00000C, 32'h000F_00FF);
         apb_read(24'h00000C, 32'h000F_00FF);
         apb_write(24'h000008, 32'h0000_0003);
         apb_read(24'h000008, 32'h0000_0003);
+        apb_read(24'h000004, 32'h0000_0003);    // STATUS: last write word 0, both control bits
+        apb_write(24'h00100C, 32'h0000_0001);   // framebuffer word 3
+        apb_read(24'h000004, 32'h0000_000F);    // STATUS: last write word 3
+        apb_write(24'h000008, 32'h0000_0002);   // framebuffer writes off
+        apb_write(24'h001014, 32'h0000_0001);   // framebuffer word 5, dropped
+        apb_read(24'h000004, 32'h0000_000E);    // STATUS: last write still word 3
+        apb_read_err(24'h000010);               // no register at 0x10
 
         $display("=== SUMMARY: %0d PASS, %0d FAIL ===", pass_count, fail_count);
         if (fail_count == 0) begin

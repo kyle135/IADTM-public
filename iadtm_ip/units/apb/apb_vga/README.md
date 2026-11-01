@@ -20,7 +20,9 @@ APB memory-mapped VGA wrapper that reuses the shared display core in
 - `0x000C`: BG_COLOR register (`{2'b0, R[9:0], G[9:0], B[9:0]}`)
 - `0x1000+`: framebuffer window (`word address = (addr - 0x1000) >> 2`)
 
-Framebuffer reads are supported from the `0x1000+` aperture.
+The `0x1000+` aperture is write-only: the unit keeps no copy of the pixels, so reads
+return 0. A framebuffer write is dropped while `fb_write_en` is 0. Reads of unmapped
+addresses, and writes to unmapped addresses or the ID register, answer with PSLVERR.
 
 ## Verification
 
