@@ -124,6 +124,12 @@ module spi_master
     spi_state_t               r_state,   c_state;   // FSM: registered / combinational
     logic [SD-1:0]            r_out_sr;             // Output shift register (MSB sent first)
     logic [$clog2(CD)-1:0]    r_clk_cnt;            // AXI-clock half-period counter
+    logic                     r_cnt_last;           // r_clk_cnt == CD-1, registered a cycle ahead
+    logic                     r_cmd_last;           // r_cmd_cnt == SC-1, likewise
+    logic                     r_adr_last;           // r_adr_cnt == SA-1, likewise
+    logic                     r_adr_last_q;         // r_adr_cnt == SA_Q-1 (quad), likewise
+    logic                     r_dat_last;           // r_dat_cnt == SD-1, likewise
+    logic                     r_dat_last_q;         // r_dat_cnt == SD_Q-1 (quad), likewise
     logic [$clog2(SC)-1:0]    r_cmd_cnt;            // Command bit counter
     logic [$clog2(SA)-1:0]    r_adr_cnt;            // Address bit counter
     logic [$clog2(SD)-1:0]    r_dat_cnt;            // Data bit counter
@@ -139,9 +145,11 @@ module spi_master
     //   trail_pt fires the cycle before internal SCLK falls (trailing edge)
     // Bit counters and the shift register always advance on the trailing edge; the
     // MISO sample edge is the leading edge for CPHA=0 and the trailing edge for
-    // CPHA=1, so data is never sampled on the edge the slave launches it.
-    wire lead_pt   = (!r_sclk_int) && (r_clk_cnt == ($clog2(CD))'(CD - 1));
-    wire trail_pt  = ( r_sclk_int) && (r_clk_cnt == ($clog2(CD))'(CD - 1));
+    // CPHA=1, so data is never sampled on the edge the slave launches it. They use
+    // r_cnt_last, not a compare of r_clk_cnt, so the edge points come straight from a
+    // register into the next-state and shift-register logic.
+    wire lead_pt   = (!r_sclk_int) && r_cnt_last;
+    wire trail_pt  = ( r_sclk_int) && r_cnt_last;
     wire shift_pt  = trail_pt;
     wire sample_pt = CPHA_BIT ? trail_pt : lead_pt;
 
@@ -153,10 +161,8 @@ module spi_master
     wire        w_write   = (i_spi_cmd == WRITE_CMD);
     wire        w_rd_quad = i_spi_dat_quad && !w_write;
     wire [3:0]  w_adr_nib = 4'(r_out_sr >> SA_NIB);         // leading address nibble
-    wire        w_adr_last = i_spi_adr_quad ? (r_adr_cnt == ($clog2(SA))'(SA_Q - 1))
-                                            : (r_adr_cnt == ($clog2(SA))'(SA - 1));
-    wire        w_in_last  = i_spi_dat_quad ? (r_dat_cnt == ($clog2(SD))'(SD_Q - 1))
-                                            : (r_dat_cnt == ($clog2(SD))'(SD - 1));
+    wire        w_adr_last = i_spi_adr_quad ? r_adr_last_q : r_adr_last;
+    wire        w_in_last  = i_spi_dat_quad ? r_dat_last_q : r_dat_last;
     wire        w_dum_last = (r_dum_cnt == (i_spi_dummy - 5'd1));
     wire [SD-1:0] w_dati_next = i_spi_dat_quad ? ((o_spi_dati << 4) | SD'(i_spi_io))
                                                : {o_spi_dati[SD-2:0], i_spi_miso};
@@ -166,6 +172,25 @@ module spi_master
     assign w_dat_state = w_write ? S_OUT_DATA : S_IN_DATA;
     assign w_after_adr = !i_spi_dat_en             ? S_STOP  :
                          (i_spi_dummy != 5'd0)     ? S_DUMMY : w_dat_state;
+
+    // Phase-done points: the shift edge of each phase's last clock
+    wire w_cmd_done = shift_pt && r_cmd_last;
+    wire w_adr_done = shift_pt && w_adr_last;
+    wire w_dum_done = shift_pt && w_dum_last;
+    wire w_out_done = shift_pt && r_dat_last;
+    wire w_in_done  = shift_pt && w_in_last;
+
+    // Data-path phase entries, decoded from r_state and the phase-done points rather
+    // than from c_state, so the shift register and counters do not wait for the
+    // next-state logic. They are the transitions NEXT_STATE takes.
+    wire w_pre_end = ((r_state == S_OUT_COMMAND) && w_cmd_done && !i_spi_adr_en) ||
+                     ((r_state == S_OUT_ADDRESS) && w_adr_done);        // into w_after_adr
+    wire w_go_cmd  = (r_state == S_START) && !r_from_hold;
+    wire w_go_adr  = (r_state == S_OUT_COMMAND) && w_cmd_done && i_spi_adr_en;
+    wire w_go_dum  = w_pre_end && i_spi_dat_en && (i_spi_dummy != 5'd0);
+    wire w_go_dat  = ((r_state == S_START) && r_from_hold) ||           // word from HOLD
+                     (w_pre_end && i_spi_dat_en && (i_spi_dummy == 5'd0)) ||
+                     ((r_state == S_DUMMY) && w_dum_done);
 
     //-----------------------------------------------------------------------------------
     // Next-state and combinational outputs.
@@ -200,7 +225,7 @@ module spi_master
                 o_spi_cs[i_spi_cs_sel] = 1'b0;
                 o_spi_dir              = 1'b1;
                 o_spi_mosi             = CPHA_BIT ? r_mosi_q : r_out_sr[SC-1];
-                if ((r_cmd_cnt == ($clog2(SC))'(SC - 1)) && shift_pt) begin
+                if (w_cmd_done) begin
                     if (i_spi_adr_en) c_state = S_OUT_ADDRESS;
                     else              c_state = w_after_adr;
                 end
@@ -211,28 +236,28 @@ module spi_master
                 if (CPHA_BIT)            o_spi_mosi = r_mosi_q;
                 else if (i_spi_adr_quad) o_spi_mosi = w_adr_nib[0];
                 else                     o_spi_mosi = r_out_sr[SA-1];
-                if (w_adr_last && shift_pt)
+                if (w_adr_done)
                     c_state = w_after_adr;
             end
             S_DUMMY: begin
                 o_spi_cs[i_spi_cs_sel] = 1'b0;
                 o_spi_dir              = 1'b1;
                 o_spi_mosi             = CPHA_BIT ? r_mosi_q : 1'b1;
-                if (w_dum_last && shift_pt)
+                if (w_dum_done)
                     c_state = w_dat_state;
             end
             S_OUT_DATA: begin
                 o_spi_cs[i_spi_cs_sel] = 1'b0;
                 o_spi_dir              = 1'b1;
                 o_spi_mosi             = CPHA_BIT ? r_mosi_q : r_out_sr[SD-1];
-                if ((r_dat_cnt == ($clog2(SD))'(SD - 1)) && shift_pt)
+                if (w_out_done)
                     c_state = S_STOP;
             end
             S_IN_DATA: begin
                 o_spi_cs[i_spi_cs_sel] = 1'b0;
                 o_spi_dir              = 1'b0;   // Slave drives MISO; master MOSI is idle
                 if (CPHA_BIT) o_spi_mosi = r_mosi_q;   // keep the last bit stable through its sample edge
-                if (w_in_last && shift_pt)
+                if (w_in_done)
                     c_state = S_STOP;
             end
             S_STOP: begin
@@ -242,7 +267,7 @@ module spi_master
                     // for another half period before releasing them.
                     o_spi_cs[i_spi_cs_sel] = 1'b0;
                     o_spi_mosi             = r_mosi_q;
-                    if (r_clk_cnt == ($clog2(CD))'(CD - 1))
+                    if (r_cnt_last)
                         c_state = i_spi_cs_hold ? S_HOLD : S_IDLE;
                 end
                 else c_state = i_spi_cs_hold ? S_HOLD : S_IDLE;
@@ -296,36 +321,55 @@ module spi_master
             r_state    <= S_IDLE;
             r_out_sr   <= '0;
             r_clk_cnt  <= '0;
+            r_cnt_last <= (CD == 1);
             r_cmd_cnt  <= '0;
             r_adr_cnt  <= '0;
             r_dat_cnt  <= '0;
+            r_cmd_last <= (SC == 1);
+            r_adr_last <= (SA == 1);
+            r_adr_last_q <= (SA_Q == 1);
+            r_dat_last <= (SD == 1);
+            r_dat_last_q <= (SD_Q == 1);
         end
         else begin
             //---------------------------------------------------------------------------
-            // SPI clock divider — free-runs during all bit-shifting states
+            // SPI clock divider — free-runs during all bit-shifting states. Every
+            // branch sets r_cnt_last to whether the new r_clk_cnt is CD-1: a wrap to 0
+            // gives CD == 1, an increment gives r_clk_cnt == CD-2.
             //---------------------------------------------------------------------------
             if (r_state == S_START) begin
                 r_clk_cnt  <= '0;
+                r_cnt_last <= (CD == 1);
                 r_sclk_int <= 1'b0;
             end
             else if ((r_state == S_OUT_COMMAND) || (r_state == S_OUT_ADDRESS) ||
                      (r_state == S_DUMMY)       ||
                      (r_state == S_OUT_DATA)    || (r_state == S_IN_DATA)) begin
-                if (r_clk_cnt == ($clog2(CD))'(CD - 1)) begin
+                if (r_cnt_last) begin
                     r_clk_cnt  <= '0;
+                    r_cnt_last <= (CD == 1);
                     r_sclk_int <= ~r_sclk_int;
                 end
                 else begin
-                    r_clk_cnt <= r_clk_cnt + 1'b1;
+                    r_clk_cnt  <= r_clk_cnt + 1'b1;
+                    r_cnt_last <= (r_clk_cnt == ($clog2(CD))'(CD - 2));
                 end
             end
             else if (r_state == S_STOP) begin
                 // CPHA=1 counts a half period here (CS/MOSI hold); SCLK stays idle.
                 r_sclk_int <= 1'b0;
-                r_clk_cnt  <= (CPHA_BIT && (r_clk_cnt != ($clog2(CD))'(CD - 1))) ? r_clk_cnt + 1'b1 : '0;
+                if (CPHA_BIT && !r_cnt_last) begin
+                    r_clk_cnt  <= r_clk_cnt + 1'b1;
+                    r_cnt_last <= (r_clk_cnt == ($clog2(CD))'(CD - 2));
+                end
+                else begin
+                    r_clk_cnt  <= '0;
+                    r_cnt_last <= (CD == 1);
+                end
             end
             else begin
                 r_clk_cnt  <= '0;
+                r_cnt_last <= (CD == 1);
                 r_sclk_int <= 1'b0;
             end
 
@@ -336,58 +380,62 @@ module spi_master
             r_from_hold <= (r_state == S_HOLD);
 
             //---------------------------------------------------------------------------
-            // FSM data-path actions indexed on {next_state, current_state}.
-            // Extended to cover the ADR-skip and DATA-skip transitions so that the
-            // shift register is loaded correctly when a phase is bypassed.
+            // Data path. Entering a phase loads its shift register or counter (the
+            // w_go_* entries above, which include the ADR-skip and DATA-skip
+            // transitions); within a phase, the shift register and bit counter advance
+            // on every shift edge and CPHA=1 launches each bit on the leading edge.
+            // Like r_cnt_last, each r_*_last flag is set with its counter to whether
+            // the new count is the phase's last: K == 1 on a clear, count == K-2 (in
+            // the counter's width, so a wrap agrees too) on an increment.
             //---------------------------------------------------------------------------
-            unique case ({c_state, r_state})
+            if (w_go_cmd) begin                                     // command, MSB first
+                r_cmd_cnt <= '0;
+                r_cmd_last <= (SC == 1);
+                r_out_sr  <= SD'(i_spi_cmd);
+                r_mosi_q  <= 1'b0;
+                r_nib_q   <= 3'b111;
+            end
+            if (w_go_adr) begin                                     // address
+                r_adr_cnt <= '0;
+                r_adr_last   <= (SA == 1);
+                r_adr_last_q <= (SA_Q == 1);
+                r_out_sr  <= SD'(i_spi_adr);
+            end
+            if (w_go_dum) r_dum_cnt <= '0;                          // dummy clocks
+            if (w_go_dat) begin                                     // data word
+                r_dat_cnt <= '0;
+                r_dat_last   <= (SD == 1);
+                r_dat_last_q <= (SD_Q == 1);
+                if (w_write) r_out_sr   <= i_spi_dato;
+                else         o_spi_dati <= '0;
+            end
 
-                // Load command right-justified into SR; [SC-1] = MSB sent first
-                {S_OUT_COMMAND, S_START}: begin : SETUP_FOR_COMMAND
-                    r_cmd_cnt <= '0;
-                    r_out_sr  <= SD'(i_spi_cmd);
-                    r_mosi_q  <= 1'b0;
-                    r_nib_q   <= 3'b111;
-                end : SETUP_FOR_COMMAND
-
-                // Shift command SR left and advance bit counter on every shift edge
-                {S_OUT_COMMAND, S_OUT_COMMAND}: begin : TRANSMITTING_COMMAND
+            case (r_state)
+                S_OUT_COMMAND: if (!w_cmd_done) begin : TRANSMITTING_COMMAND
                     if (CPHA_BIT && lead_pt) r_mosi_q <= r_out_sr[SC-1];
                     if (shift_pt) begin
                         r_cmd_cnt <= r_cmd_cnt + 1'b1;
+                        r_cmd_last <= (r_cmd_cnt == ($clog2(SC))'(SC - 2));
                         r_out_sr  <= r_out_sr << 1;
                     end
                 end : TRANSMITTING_COMMAND
 
-                // Load address right-justified into SR on the last command shift edge
-                {S_OUT_ADDRESS, S_OUT_COMMAND}: begin : SETUP_FOR_ADDRESS
-                    if (shift_pt) begin
-                        r_adr_cnt <= '0;
-                        r_out_sr  <= SD'(i_spi_adr);
-                    end
-                end : SETUP_FOR_ADDRESS
-
-                // Shift address SR left (4 bits in quad) and advance the clock counter on
-                // every shift edge
-                {S_OUT_ADDRESS, S_OUT_ADDRESS}: begin : TRANSMITTING_ADDRESS
+                // 4 bits per clock in quad
+                S_OUT_ADDRESS: if (!w_adr_done) begin : TRANSMITTING_ADDRESS
                     if (CPHA_BIT && lead_pt) begin
                         r_mosi_q <= i_spi_adr_quad ? w_adr_nib[0] : r_out_sr[SA-1];
                         r_nib_q  <= w_adr_nib[3:1];
                     end
                     if (shift_pt) begin
                         r_adr_cnt <= r_adr_cnt + 1'b1;
+                        r_adr_last   <= (r_adr_cnt == ($clog2(SA))'(SA - 2));
+                        r_adr_last_q <= (r_adr_cnt == ($clog2(SA))'(SA_Q - 2));
                         r_out_sr  <= i_spi_adr_quad ? (r_out_sr << 4) : (r_out_sr << 1);
                     end
                 end : TRANSMITTING_ADDRESS
 
-                // Dummy clocks start on the last address (or command) shift edge
-                {S_DUMMY, S_OUT_COMMAND},
-                {S_DUMMY, S_OUT_ADDRESS}: begin : SETUP_FOR_DUMMY
-                    if (shift_pt) r_dum_cnt <= '0;
-                end : SETUP_FOR_DUMMY
-
-                // Dummy clocks: 1s on the driven lanes
-                {S_DUMMY, S_DUMMY}: begin : DUMMY_CLOCKS
+                // 1s on the driven lanes
+                S_DUMMY: if (!w_dum_done) begin : DUMMY_CLOCKS
                     if (CPHA_BIT && lead_pt) begin
                         r_mosi_q <= 1'b1;
                         r_nib_q  <= 3'b111;
@@ -395,98 +443,30 @@ module spi_master
                     if (shift_pt) r_dum_cnt <= r_dum_cnt + 1'b1;
                 end : DUMMY_CLOCKS
 
-                // Load write data into SR (full SD bits) on the last address shift edge
-                {S_OUT_DATA, S_OUT_ADDRESS}: begin : SETUP_FOR_WRITE_FROM_ADR
-                    if (shift_pt) begin
-                        r_dat_cnt <= '0;
-                        r_out_sr  <= i_spi_dato;
-                    end
-                end : SETUP_FOR_WRITE_FROM_ADR
-
-                // Load write data into SR on the last command shift edge (ADR skipped)
-                {S_OUT_DATA, S_OUT_COMMAND}: begin : SETUP_FOR_WRITE_FROM_CMD
-                    if (shift_pt) begin
-                        r_dat_cnt <= '0;
-                        r_out_sr  <= i_spi_dato;
-                    end
-                end : SETUP_FOR_WRITE_FROM_CMD
-
-                // Load write data on the last dummy shift edge
-                {S_OUT_DATA, S_DUMMY}: begin : SETUP_FOR_WRITE_FROM_DUMMY
-                    if (shift_pt) begin
-                        r_dat_cnt <= '0;
-                        r_out_sr  <= i_spi_dato;
-                    end
-                end : SETUP_FOR_WRITE_FROM_DUMMY
-
-                // Load write data for a word continued from HOLD
-                {S_OUT_DATA, S_START}: begin : SETUP_FOR_WRITE_FROM_HOLD
-                    r_dat_cnt <= '0;
-                    r_out_sr  <= i_spi_dato;
-                end : SETUP_FOR_WRITE_FROM_HOLD
-
-                // Shift write data SR left and advance bit counter on every shift edge
-                {S_OUT_DATA, S_OUT_DATA}: begin : TRANSMITTING_DATA
+                S_OUT_DATA: if (!w_out_done) begin : TRANSMITTING_DATA
                     if (CPHA_BIT && lead_pt) r_mosi_q <= r_out_sr[SD-1];
                     if (shift_pt) begin
                         r_dat_cnt <= r_dat_cnt + 1'b1;
+                        r_dat_last   <= (r_dat_cnt == ($clog2(SD))'(SD - 2));
+                        r_dat_last_q <= (r_dat_cnt == ($clog2(SD))'(SD_Q - 2));
                         r_out_sr  <= r_out_sr << 1;
                     end
                 end : TRANSMITTING_DATA
 
-                // Prepare read counter and clear capture register on the last
-                // address shift edge (normal path through ADR).
-                {S_IN_DATA, S_OUT_ADDRESS}: begin : SETUP_FOR_READ_FROM_ADR
-                    if (shift_pt) begin
-                        r_dat_cnt  <= '0;
-                        o_spi_dati <= '0;
-                    end
-                end : SETUP_FOR_READ_FROM_ADR
-
-                // Same setup but ADR was skipped (entered IN_DATA directly from CMD)
-                {S_IN_DATA, S_OUT_COMMAND}: begin : SETUP_FOR_READ_FROM_CMD
-                    if (shift_pt) begin
-                        r_dat_cnt  <= '0;
-                        o_spi_dati <= '0;
-                    end
-                end : SETUP_FOR_READ_FROM_CMD
-
-                // Same setup after the dummy clocks
-                {S_IN_DATA, S_DUMMY}: begin : SETUP_FOR_READ_FROM_DUMMY
-                    if (shift_pt) begin
-                        r_dat_cnt  <= '0;
-                        o_spi_dati <= '0;
-                    end
-                end : SETUP_FOR_READ_FROM_DUMMY
-
-                // Same setup for a word continued from HOLD
-                {S_IN_DATA, S_START}: begin : SETUP_FOR_READ_FROM_HOLD
-                    r_dat_cnt  <= '0;
-                    o_spi_dati <= '0;
-                end : SETUP_FOR_READ_FROM_HOLD
-
-                // Sample MISO (or IO3..IO0 in quad) MSB first on the sample edge (leading
-                // for CPHA=0, trailing for CPHA=1); the counter advances on the trailing
-                // edge.
-                {S_IN_DATA, S_IN_DATA}: begin : RECEIVING_DATA
+                // Sample MISO (or IO3..IO0 in quad) MSB first on the sample edge: leading
+                // for CPHA=0, trailing for CPHA=1. The trailing edge of the last clock
+                // also leaves IN_DATA, so with CPHA=1 the last bit is captured on it; with
+                // CPHA=0 it was sampled on the leading edge before.
+                S_IN_DATA: begin : RECEIVING_DATA
                     if (sample_pt) o_spi_dati <= w_dati_next;
-                    if (shift_pt)  r_dat_cnt  <= r_dat_cnt + 1'b1;
+                    if (shift_pt && !w_in_done) begin
+                        r_dat_cnt    <= r_dat_cnt + 1'b1;
+                        r_dat_last   <= (r_dat_cnt == ($clog2(SD))'(SD - 2));
+                        r_dat_last_q <= (r_dat_cnt == ($clog2(SD))'(SD_Q - 2));
+                    end
                 end : RECEIVING_DATA
 
-                // CPHA=1 samples on the trailing edge, which is also the edge that leaves
-                // IN_DATA, so the last bit is captured here. With CPHA=0 the last bit
-                // was already sampled on the preceding leading edge.
-                {S_STOP, S_IN_DATA}: begin : CAPTURE_LAST_READ_BIT
-                    if (CPHA_BIT && shift_pt)
-                        o_spi_dati <= w_dati_next;
-                end : CAPTURE_LAST_READ_BIT
-
-                // Skipped phases - no data-path action required
-                {S_STOP, S_OUT_COMMAND}: ;
-                {S_STOP, S_OUT_ADDRESS}: ;
-
-                default: ; // All other transitions: no data-path action required
-
+                default: ; // No shifting outside the bit phases
             endcase
 
             // Advance state register

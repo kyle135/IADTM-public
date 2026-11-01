@@ -35,7 +35,7 @@ module axim_spi
 #(  //------------------------------------------//---------------------------------------
     // Parameters                               // Descriptions
     //------------------------------------------//---------------------------------------
-    parameter int AXI_CLK_IN_MHZ = 300,          // AXI clock frequency in MHz
+    parameter int AXI_CLK_IN_MHZ = 200,          // AXI clock frequency in MHz
     parameter int SPI_CLK_IN_MHZ =  10,          // Target SPI clock frequency in MHz
     parameter int SC             =   8,          // SPI command field width in bits
     parameter int SA             =   8,          // SPI address field width in bits
@@ -133,8 +133,15 @@ module axim_spi
     // AXI write capture
     reg             r_aw_done;         // AW handshake completed and address latched
     reg             r_w_done;          // W  handshake completed and data latched
-    reg  [  A-1:0]  r_waddr;           // Latched write address
+    reg  [    7:0]  r_wsel;            // Latched write address, one WSEL_* bit per register
+    reg             r_wcs_ok;          // Latched write data names a CS line (< NUM_CS)
     reg  [  D-1:0]  r_wdata_axi;       // Latched AXI write data
+
+    // Bits of r_wsel. The write address and the CS_SEL range check are decoded when
+    // AW and W are accepted, so the commit below tests flops instead of comparing the
+    // full address and data. No bit set: unmapped offset.
+    localparam int WSEL_CMD = 0, WSEL_ADR = 1, WSEL_WDATA = 2, WSEL_CTRL = 3,
+                   WSEL_CS_SEL = 4, WSEL_PHASE_EN = 5, WSEL_IRQ = 6, WSEL_RO = 7;
     reg  [D/8-1:0]  r_wstrb;           // Latched write byte strobes
 
     // SPI master interconnect
@@ -169,7 +176,8 @@ module axim_spi
             o_s_axi_bresp   <= AXI_RESP_OKAY;
             r_aw_done       <= 1'b0;
             r_w_done        <= 1'b0;
-            r_waddr         <= '0;
+            r_wsel          <= '0;
+            r_wcs_ok        <= 1'b0;
             r_wdata_axi     <= '0;
             r_wstrb         <= '0;
             r_cmd           <= '0;
@@ -191,12 +199,21 @@ module axim_spi
 
             // Accept write address
             if (i_s_axi_awvalid && o_s_axi_awready) begin
-                r_waddr         <= i_s_axi_awaddr;
+                r_wsel[WSEL_CMD]      <= (i_s_axi_awaddr == ADDR_CMD);
+                r_wsel[WSEL_ADR]      <= (i_s_axi_awaddr == ADDR_ADR);
+                r_wsel[WSEL_WDATA]    <= (i_s_axi_awaddr == ADDR_WDATA);
+                r_wsel[WSEL_CTRL]     <= (i_s_axi_awaddr == ADDR_CTRL);
+                r_wsel[WSEL_CS_SEL]   <= (i_s_axi_awaddr == ADDR_CS_SEL);
+                r_wsel[WSEL_PHASE_EN] <= (i_s_axi_awaddr == ADDR_PHASE_EN);
+                r_wsel[WSEL_IRQ]      <= (i_s_axi_awaddr == ADDR_IRQ);
+                r_wsel[WSEL_RO]       <= (i_s_axi_awaddr == ADDR_RDATA) ||
+                                         (i_s_axi_awaddr == ADDR_STATUS);
                 o_s_axi_awready <= 1'b0;
                 r_aw_done       <= 1'b1;
             end
             // Accept write data
             if (i_s_axi_wvalid && o_s_axi_wready) begin
+                r_wcs_ok       <= (i_s_axi_wdata < NUM_CS);
                 r_wdata_axi    <= i_s_axi_wdata;
                 r_wstrb        <= i_s_axi_wstrb;
                 o_s_axi_wready <= 1'b0;
@@ -205,47 +222,46 @@ module axim_spi
             // Commit write when both address and data have been captured
             if (r_aw_done && r_w_done) begin
                 o_s_axi_bresp <= AXI_RESP_OKAY;
-                case (r_waddr)
-                    ADDR_CMD: begin
+                unique case (1'b1)
+                    r_wsel[WSEL_CMD]: begin
                         if (r_wstrb[0]) r_cmd <= r_wdata_axi[SC-1:0];
                     end
-                    ADDR_ADR: begin
+                    r_wsel[WSEL_ADR]: begin
                         if (r_wstrb[0]) r_adr <= r_wdata_axi[SA-1:0];
                     end
-                    ADDR_WDATA: begin
+                    r_wsel[WSEL_WDATA]: begin
                         for (int b = 0; b < D/8; b++)
                             if (r_wstrb[b])
                                 r_wdata[b*8 +: 8] <= r_wdata_axi[b*8 +: 8];
                     end
-                    ADDR_CTRL: begin
+                    r_wsel[WSEL_CTRL]: begin
                         // Bit 0 = start. Setting it latches a one-cycle pulse to the
                         // master. Writing 0 is a no-op. Honour byte-0 strobe only.
                         if (r_wstrb[0] && r_wdata_axi[0])
                             r_start_request <= 1'b1;
                     end
-                    ADDR_CS_SEL: begin
+                    r_wsel[WSEL_CS_SEL]: begin
                         // Reject an index with no chip-select line: register unchanged, SLVERR.
                         if (r_wstrb[0]) begin
-                            if (r_wdata_axi < NUM_CS) r_cs_sel      <= r_wdata_axi[CSW-1:0];
-                            else                      o_s_axi_bresp <= AXI_RESP_SLVERR;
+                            if (r_wcs_ok) r_cs_sel      <= r_wdata_axi[CSW-1:0];
+                            else          o_s_axi_bresp <= AXI_RESP_SLVERR;
                         end
                     end
-                    ADDR_PHASE_EN: begin
+                    r_wsel[WSEL_PHASE_EN]: begin
                         if (r_wstrb[0]) begin
                             r_adr_en <= r_wdata_axi[0];
                             r_dat_en <= r_wdata_axi[1];
                         end
                     end
-                    ADDR_IRQ: begin
+                    r_wsel[WSEL_IRQ]: begin
                         // bit 0 is W1C (write 1 to clear pending); bit 1 is R/W enable.
                         if (r_wstrb[0]) begin
                             if (r_wdata_axi[0]) r_irq_pending <= 1'b0;
                             r_irq_enable <= r_wdata_axi[1];
                         end
                     end
-                    ADDR_RDATA,
-                    ADDR_STATUS:
-                        ; // Read-only registers: mapped → OKAY, write data dropped
+                    r_wsel[WSEL_RO]:
+                        ; // RDATA and STATUS are read-only: mapped → OKAY, write data dropped
                     default:
                         o_s_axi_bresp <= AXI_RESP_SLVERR; // Unmapped offset
                 endcase

@@ -54,7 +54,7 @@ module axim_spi_tb;
     localparam int SD              =  32;
     localparam int A               =  32;
     localparam int D               =  32;
-    localparam int AXI_CLK_IN_MHZ  = 300;
+    localparam int AXI_CLK_IN_MHZ  = 200;
     localparam int SPI_CLK_IN_MHZ  =  10;
     localparam int NUM_CS          =   4;
     localparam int CSW             = (NUM_CS > 1) ? $clog2(NUM_CS) : 1;
@@ -158,7 +158,7 @@ module axim_spi_tb;
     integer fail_count = 0;
 
     //-----------------------------------------------------------------------------------
-    // Clock -- 1/AXI_CLK_IN_MHZ ns period (300 MHz default)
+    // Clock -- 1/AXI_CLK_IN_MHZ ns period (200 MHz default)
     //-----------------------------------------------------------------------------------
     initial forever #(500.0 / AXI_CLK_IN_MHZ) clk = ~clk;
 

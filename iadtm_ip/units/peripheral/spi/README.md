@@ -24,6 +24,18 @@ SCLK idles at `CPOL`. The *leading* edge is the first toggle away from idle and 
 
 With `CPHA=1`, CS and MOSI are held one more half period after the last trailing edge.
 
+SCLK runs at `AXI_CLK_IN_MHZ / SPI_CLK_IN_MHZ` divided into half periods of
+`CD = (AXI_CLK_IN_MHZ / SPI_CLK_IN_MHZ) / 2` clocks, rounded down. `CD` must be at least 2
+(a ratio of at least 4): with `CD = 1` the counter compares are zero-width casts and the
+module does not elaborate.
+
+For timing, the half-period counter's terminal count and each phase's last-bit compare
+(command, address and data, in single and quad form) are flags registered a cycle ahead
+with their counters, and the shift register and counters load on phase entries decoded
+from `r_state` and those flags, not from the next state. In `axim_spi` on an Artix-7 `-1`
+part this reaches about 240 MHz
+([axim_spi README §9.3](../../axim/axim_spi/README.md#93-fpga-place-and-route)).
+
 ## Quad I/O, dummy clocks and CS hold
 
 These run-time inputs serve extended-SPI flash reads. With all of them at 0 the core

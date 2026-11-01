@@ -112,7 +112,7 @@ write (`0x01`) or read (`0x05`) data-phase direction.
 
 | Parameter        | Default | Description |
 |------------------|---------|-------------|
-| `AXI_CLK_IN_MHZ` | `300`   | AXI clock frequency in MHz (drives the SPI clock divider) |
+| `AXI_CLK_IN_MHZ` | `200`   | AXI clock frequency in MHz (drives the SPI clock divider) |
 | `SPI_CLK_IN_MHZ` | `10`    | Target SPI clock frequency in MHz |
 | `SC`             | `8`     | SPI command field width in bits |
 | `SA`             | `8`     | SPI address field width in bits |
@@ -614,8 +614,10 @@ Whole-tree ORFS sweep: `make -C iadtm_ip orfs-survey` → `orfs_survey.csv`.
 
 Tool versions used for the numbers below: ORFS-bundled yosys 0.64 + sky130hd
 `tt_025C_1v80` corner.
-Default parameters: `AXI_CLK_IN_MHZ=300`, `SPI_CLK_IN_MHZ=10`, `SC=8`,
-`SA=8`, `SD=32`, `A=32`, `D=32`.
+Default parameters at the time: `AXI_CLK_IN_MHZ=300`, `SPI_CLK_IN_MHZ=10`, `SC=8`,
+`SA=8`, `SD=32`, `A=32`, `D=32`. The sky130 numbers in §9.1 and §9.2 predate the
+2026-11-01 restructure of `spi_master` and the 200 MHz default (§9.3) and were not
+rerun.
 
 ### 9.2 Legacy Mapped Synthesis (sky130hd)
 
@@ -649,7 +651,7 @@ one-file summary to `.xilinx_impl/` and `.ice40_impl/`. `ice40_impl` converts
 the sources with sv2v, then runs Yosys `synth_ice40`, nextpnr-ice40
 (timing-driven, with its own timing analysis) and icetime (an independent
 analysis of the routed `.asc`, register to register); `make xilinx_synth`
-runs Vivado synthesis only. Default parameters (`AXI_CLK_IN_MHZ = 300`,
+runs Vivado synthesis only. Default parameters (`AXI_CLK_IN_MHZ = 200`,
 `SPI_CLK_IN_MHZ = 10`, `NUM_CS = 1`); I/O are placed by the tools and not
 timed, so the results cover the register-to-register paths. The top has 154
 ports, more than the 106 user I/O of the flow's default `xc7a35tcpg236-1`, so
@@ -659,36 +661,50 @@ the HX8K in the CT256 package (206 user I/O).
 | | Vivado 2024.2 | Yosys 0.30, nextpnr-ice40 0.1, icetime (IceStorm 2022-01-02) |
 |-|---------------|--------------------------------------------------------------|
 | Device | Artix-7 `xc7a35tcsg324-1` | iCE40 `hx8k`, `ct256` package |
-| Constraint | 300 MHz (the default `AXI_CLK_IN_MHZ`) | 80 MHz |
-| Result | **Not met** | Met |
-| Clock (`i_clk`) | WNS −1.756 ns (Fmax 196.5 MHz), WHS +0.164 ns | nextpnr Fmax 87.7 MHz; icetime 11.43 ns (87.5 MHz) |
-| Resources | 250 LUTs, 252 registers | 504 of 7,680 logic cells (333 LUT4, 40 carry, 254 flip-flops), 6 of 8 global buffers |
+| Constraint | 200 MHz (the default `AXI_CLK_IN_MHZ`) | 80 MHz |
+| Result | Met | Met |
+| Clock (`i_clk`) | WNS +0.161 ns (Fmax 206.7 MHz), WHS +0.133 ns | nextpnr Fmax 113.6 MHz; icetime 8.66 ns (115.4 MHz) |
+| Resources | 224 LUTs, 233 registers | 526 of 7,680 logic cells (389 LUT4, 40 carry, 233 flip-flops), 4 of 8 global buffers |
 
-The Artix-7 does not reach the default 300 MHz (`HW-024`). Its worst path runs
-inside `spi_master`, from the half-period counter `r_clk_cnt` through the
-edge-point decode and the next-state logic to the load of the output shift
-register `r_out_sr`: five LUT levels, 78 % routing, with fanouts of 17 and 55
-on the way. Constrained at 200 MHz instead, Vivado meets timing with WNS
-+0.005 ns (Fmax 200.2 MHz), so the unit runs at about 200 MHz on this part.
-Integrations set `AXI_CLK_IN_MHZ` to their own clock, which only changes the
-divider's terminal count.
+The default was 300 MHz until 2026-11-01 (`HW-024`), which the Artix-7 missed
+with WNS −1.756 ns (Fmax 196.5 MHz): the worst path ran inside `spi_master`, from
+the half-period counter `r_clk_cnt` through the edge-point compare and the
+next-state logic to the load of the output shift register `r_out_sr` (five LUT
+levels, 78 % routing). Three changes, each checked cycle for cycle against the
+previous RTL by running both side by side under random stimulus and comparing
+every output every cycle, shortened it:
 
-On the HX8K the worst path is the `CS_SEL` range check
-(`r_wdata_axi < NUM_CS`, [§5.8](#58-cs_sel-0x18)), which Yosys builds as a
-32-bit carry chain into the enable of `r_cs_sel`, although with `NUM_CS = 1` it
-is a zero test of the write word. nextpnr promotes the clock, the reset and
-four clock enables (the three AXI channel captures and the SCLK edge point) to
-global buffers. Both analyses agree, at 86-88 MHz in a sweep of 75, 80 and
-85 MHz targets, so the PCF asks for 80 MHz.
+- `spi_master` keeps `r_clk_cnt == CD-1` and each phase's last-bit compare
+  (command, address, data, in single and quad form) as flags registered a cycle
+  ahead, set with their counters, instead of comparing the counters each cycle.
+- Its shift register and counters load and shift on phase entries decoded from
+  `r_state` and those flags, not from the next state `c_state`.
+- `axim_spi` decodes the write address, and the `CS_SEL` range check
+  ([§5.8](#58-cs_sel-0x18)), when AW and W are accepted, so a write commits on
+  flops instead of comparing the full address and data.
+
+Constrained at 300 MHz, the unit then reaches about 240 MHz (WNS −0.80 to
+−0.88 ns over four runs). The worst path starts at the `CMD` register and runs
+through `spi_master`'s decode of its live transaction inputs (write command,
+dummy count, phase enables) into the enable of the 32-bit `r_out_sr`. Removing
+that decode would mean latching those inputs at the start of each transaction,
+which changes what a mid-transaction register write does, so the default became
+200 MHz instead. Integrations set `AXI_CLK_IN_MHZ` to their own clock, which only
+changes the divider's terminal count.
+
+On the HX8K the worst path now also runs inside `spi_master`, from `r_state`
+through the phase-done decode into the address counter and shift register (six
+logic levels). The `CS_SEL` check, which Yosys builds as a 32-bit carry chain and
+which was the worst path before, now sits on the write data as it is accepted,
+where the I/O are not timed. The PCF still asks for 80 MHz.
 
 ---
 
 ## 10. Known Issues / TODO
 
-No known functional issues. The unit does not close timing at the default
-`AXI_CLK_IN_MHZ = 300` on an Artix-7 `-1` part (Fmax 196.5 MHz,
-[§9.3](#93-fpga-place-and-route)); this is tracked as `HW-024` in the
-[central issue index](../../../../ISSUES.md).
+No known functional issues. The unit meets timing at the default
+`AXI_CLK_IN_MHZ = 200` on an Artix-7 `-1` part and reaches about 240 MHz there
+([§9.3](#93-fpga-place-and-route)).
 
 Closed items and the changes that resolved them are recorded in
 [§11 Revision History](#11-revision-history).
@@ -702,6 +718,7 @@ after `git commit`.
 
 | Date       | Commit    | Summary | Resolved Issues |
 |------------|-----------|---------|-----------------|
+| 2026-11-01 | _pending_ | **Artix-7 timing (HW-024).** `spi_master` registers the SCLK edge-point compare and each phase's last-bit compares a cycle ahead and decodes its shift-register and counter loads from `r_state` rather than the next state; `axim_spi` decodes the write address and the `CS_SEL` range check when AW and W are accepted. Both are cycle-for-cycle identical to the previous RTL (side-by-side random-stimulus comparison of every output). Fmax on the `xc7a35tcsg324-1` rises from 196.5 MHz to about 240 MHz, short of 300 MHz, so the default `AXI_CLK_IN_MHZ` (and `syn/axim_spi.xdc`, and the bench) is now 200 MHz, met with WNS +0.161 ns. The HX8K reaches 113.6 MHz (was 87.7 MHz). 224 LUTs and 233 registers on the Artix-7 (were 250 and 252). Benches: `axim_spi` 48 PASS, `apb_spi` 48 PASS, `spi_master` 629 PASS. | • HW-024: misses timing at the default 300 MHz on Artix-7 |
 | 2026-10-31 | _pending_ | **FPGA place and route (HW-011).** New `syn/axim_spi.xdc` (300 MHz, the default `AXI_CLK_IN_MHZ`) and `syn/axim_spi.pcf` (80 MHz) wire the unit into the shared `make xilinx_impl` and the new `make ice40_impl` (sv2v, Yosys `synth_ice40`, nextpnr-ice40, icetime) targets; Vivado places on the `xc7a35tcsg324-1` for the 154 ports, nextpnr on the iCE40 HX8K-CT256. The HX8K meets 80 MHz (Fmax 87.7 MHz, 504 logic cells). The Artix-7 misses 300 MHz (Fmax 196.5 MHz, path `r_clk_cnt` → `r_out_sr` in `spi_master`) and meets 200 MHz by 0.005 ns; `HW-024` opened (§9.3). §9.1 names `spi_master.sv` at its `peripheral/spi` path. | • HW-011: no iCE40 or Xilinx place-and-route/timing targets |
 | 2026-10-09 | `21f6302d` | **Separate SPI shift and sample edges.** `spi_master` now shifts MOSI on the trailing edge and samples MISO on the leading edge for `CPHA=0`; for `CPHA=1` it launches MOSI on the leading edge, samples MISO on the trailing edge, and holds CS/MOSI a half period after the last bit. This also fixes `CPHA=1`, which previously lost the first MOSI bit. The MISO helper in `axim_spi_tb` launches on the trailing edge; the new four-mode strict-timing check is in the `spi_master` bench. | • BUG-003: shift and sample on the same edge (no strict mode-0 interoperability) |
 | 2026-10-09 | `f5073308` | **`CS_SEL` range check.** A `CS_SEL` write whose value is `>= NUM_CS` (compared over the full write word, so values that would alias through `[CSW-1:0]` are caught) now leaves the register unchanged and returns `bresp = SLVERR`. Added test T20 (48 checks total); README §3 / §5.1 / §5.8 / §7 / §10 and the RDL description updated. | • BUG-004: out-of-range `CS_SEL` silently folded onto another chip-select line |

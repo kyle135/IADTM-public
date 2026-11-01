@@ -3,6 +3,6 @@
 #----------------------------------------------------------------------------------------
 # One clock; SCLK is a register output divided down from i_clk, not a clock, so there
 # are no clock-domain crossings to constrain. The pins are left to nextpnr. The default
-# AXI_CLK_IN_MHZ = 300 is far beyond an HX8K, so the target is the device's own reach
+# AXI_CLK_IN_MHZ = 200 is far beyond an HX8K, so the target is the device's own reach
 # (README section 9.3).
 set_frequency i_clk 80
