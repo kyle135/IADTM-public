@@ -796,6 +796,9 @@ module ricoh_5a22_core
                         r_cnt   <= 2'd0;
                         if (dec_br && !x_branch && !x_brl) begin
                             r_state <= S_FETCH;
+                        end else if (dec_am == AM_DPI || dec_am == AM_DPIY) begin
+                            r_ea    <= {8'h00, reg_d + {8'h00, i_dat}};
+                            r_state <= (reg_d[7:0] == 8'h00) ? S_PTR_LO : S_DP_PEN;
                         end else if (dec_am == AM_DP && reg_d[7:0] == 8'h00) begin
                             r_ea    <= {8'h00, reg_d + {8'h00, i_dat}};
                             r_state <= w_is_store ? S_WR : S_RD;
@@ -826,6 +829,14 @@ module ricoh_5a22_core
                     if (w_ptr3)        r_state <= S_PTR_BK;
                     else if (dec_jmp)  r_state <= S_EXEC;
                     else if (dec_call) r_state <= S_PUSH;
+                    else if (dec_am == AM_DPI) begin
+                        r_ea    <= {reg_dbr, i_dat, r_tmp[7:0]};
+                        r_state <= w_is_store ? S_WR : S_RD;
+                    end
+                    else if (dec_am == AM_DPIY) begin
+                        r_ea    <= {reg_dbr, i_dat, r_tmp[7:0]} + {8'h00, reg_y};
+                        r_state <= w_is_store ? S_WR : S_RD;
+                    end
                     else               r_state <= S_EA2;
                 end
                 S_PTR_BK: begin

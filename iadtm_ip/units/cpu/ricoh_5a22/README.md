@@ -143,13 +143,16 @@ timing cases still open.
 
 - Gate 7B is not complete. `make cycle_smoke` checks `LDA dp` at 3/4 cycles,
   `LDA dp,X` at 4/5 cycles for D[7:0] zero/nonzero, and BNE at 2/3/4 cycles
-  when not taken, taken on-page, and taken across a page. It also checks the
-  branch displacement and penalty qualifiers, plus native NMI vector reads at
-  `$FFEA/$FFEB` with VPB active-low and VDA-only qualification. A two-clock RDY
-  hold also verifies that the branch penalty state and bus remain stable. The
-  native NMI handler runs `ASL $0010` to check MLB on the RMW read/write phases.
-  Other indexed/indirect and page-cross timing, branch forms, interrupt sampling,
-  broader MLB traces, and WAI/RDY interaction still need WDC-table coverage.
+  when not taken, taken on-page, and taken across a page. `LDX dp,Y` is checked
+  at 4/5 cycles; `LDA (dp)` and non-crossing `LDA (dp),Y` are checked at 5/6
+  cycles for aligned/misaligned D. Branch checks include `BRA` at 3/4
+  cycles (same/cross page) and `BRL` at 4 cycles in both cases. The test also
+  checks branch displacement/penalty qualifiers, native NMI vector reads at
+  `$FFEA/$FFEB` with VPB active-low and VDA-only qualification, and a two-clock
+  RDY hold during a branch penalty. The native NMI handler runs `ASL $0010` to
+  check MLB on the RMW read/write phases. Other indexed/indirect forms,
+  conditional branch variants, interrupt sampling, broader MLB traces, and
+  other WAI/RDY interactions still need WDC-table coverage.
 - Gates 8-12 remain: 65816 functional-ROM verification, synthesis closure, SNES
   registers/timers, DMA/HDMA, and system bring-up.
 
