@@ -33,8 +33,8 @@ J4/J5 through the passive power carrier documented below.
 | Resource | Capacity and current fit |
 | --- | --- |
 | **Device** | Cyclone IV GX EP4CGX150DF27I7 (672-FBGA) |
-| **Logic Elements** | 149,760 (66% utilized: 99,310 LEs) |
-| **Registers** | 151,755 (20% utilized: 30,034 registers) |
+| **Logic Elements** | 149,760 (66% utilized: 99,295 LEs) |
+| **Registers** | 151,755 (20% utilized: 30,022 registers) |
 | **18 x 18 multipliers** | 360, equivalent to 720 9-bit elements (11% utilized: 80 9-bit elements) |
 | **PLLs** | 8 (13% utilized: 1 used) |
 | **M9K memory** | 720 blocks; 6,635,520 bits total (262,144 memory bits in the fitted design, including both 16 KB boot ROM copies) |
@@ -65,7 +65,7 @@ is experimental and is not the carrier described by this FPGA image.
 ## Project Status
 
 - **Build:** Quartus 18.0 synthesis, fit and TimeQuest completed on 2026-11-01;
-  synthesis, fit and assembly succeed. TimeQuest reports a -1.642 ns worst
+  synthesis, fit and assembly succeed. TimeQuest reports a -0.065 ns worst
   setup slack on the 25 MHz CPU clock at Slow 1200mV 100C; see
   **Timing Closure Results**.
 - **CPU and memory:** The RTL contains four MIPS32 cores, 32 MB of on-board
@@ -441,21 +441,21 @@ read is `ADDR`, `CTRL = LEN_LOG2 << 2 | 1`, poll, then `L` × `RDATA`. Do not wr
 
 | Corner | CPU setup / hold | SDRAM #2 setup / hold | CPU TNS | Status |
 | --- | --- | --- | --- | --- |
-| **Slow 1200mV 100C** (worst setup) | -1.642 / +0.378 ns | +14.342 / +0.396 ns | -16.830 | FAIL |
-| Slow 1200mV -40C | +2.390 / +0.310 ns | +14.942 / +0.325 ns | 0.000 | PASS |
-| Fast 1200mV -40C | +20.026 / +0.160 ns | +17.346 / +0.167 ns | 0.000 | PASS |
+| **Slow 1200mV 100C** (worst setup) | -0.065 / +0.380 ns | +13.542 / +0.398 ns | -0.068 | FAIL |
+| Slow 1200mV -40C | +4.104 / +0.311 ns | +14.174 / +0.328 ns | 0.000 | PASS |
+| Fast 1200mV -40C | +21.087 / +0.161 ns | +16.852 / +0.169 ns | 0.000 | PASS |
 
-The CPU clock (`clk[2]`) has a fitted Fmax of 24.01 MHz; SDRAM #2's 50 MHz
-controller clock (`clk[1]`) has a Fmax of 176.74 MHz. The critical CPU path
+The CPU clock (`clk[2]`) has a fitted Fmax of 24.96 MHz; SDRAM #2's 50 MHz
+controller clock (`clk[1]`) has a Fmax of 154.85 MHz. The critical CPU path
 starts at CP0 `EntryHi`, traverses the DMMU lookup and data path, and ends at
-the ALU; it is unrelated to the AHB phase changes. The fit uses 99,187 LEs
-(66 %), 30,028 registers, 76 9-bit multipliers and 118 of 426 pins.
+the ALU; it is unrelated to the AHB phase changes. The fit uses 99,295 LEs
+(66 %), 30,022 registers, 80 9-bit multipliers and 118 of 426 pins.
 
 The 2026-11-01 rebuild retains the APB bridge and peripheral logic: the previous
 always-ready handshake could assert and clear `PENABLE` on the same edge, so no
 APB access phase reached the slaves. The bridge now waits until `PENABLE` is
 already high before accepting `PREADY`. The final fit retains the bridge and
-peripheral logic. TimeQuest's -1.642 ns worst setup path is CP0 `EntryHi` through
+peripheral logic. TimeQuest's -0.065 ns worst setup path is CP0 `EntryHi` through
 the DMMU to the ALU, not the AHB changes; the other listed corners pass. It also
 reports unconstrained paths and unmatched reset/PS2 filters, so this is not full
 I/O timing sign-off, and the 25 MHz clock has not been validated on hardware.
@@ -541,16 +541,17 @@ refills and SDRAM fetches on the instruction port, ROM reads of every size, SDRA
 and reads, and an APB UART BAUD write/read round trip. Every ROM read must return the image
 word and every other read the SDRAM sequencer's read register. On 2026-11-01 (Verilator
 5.052, 25 MHz): 243 line refills, 67 SDRAM fetches, 228 data-port ROM reads, 192 SDRAM
-writes and 180 SDRAM reads, PASS; one stale SDRAM read is reported under `BUG-029`, not
-treated as a BFM failure. The separate instruction- and data-memory phase smokes also pass
-with injected address/data wait states.
+writes and 180 SDRAM reads, PASS with zero stale reads. The BFM now fails if a read does not
+return bytes last written, including during simultaneous instruction/data requests. The
+separate instruction- and data-memory phase smokes also pass with injected address/data wait
+states.
 
 The same run then checks SDRAM #2 as main memory (`FEAT-012`): data-port writes and reads
 of every size and instruction fetches at the edges of each region (`0x01FF_FFFC`,
 `0x0200_0000`, `0x03FF_FFFC`, `0x0400_0000`, `0x05FF_FFFC`, `0x0600_0000`, ...) and at random,
 against the two models' memories (a write must change exactly its bytes, in the model its
 address selects; a read must return the model's bytes), and that traffic to one SDRAM leaves
-the other's memory alone. Transfers are spaced so the sequencer is idle before each (`BUG-029`).
+the other's memory alone. Consecutive transfers are issued without idle spacing.
 On 2026-11-01: 31 data-port writes/reads and 10 fetches in SDRAM #2, PASS; 19 mutants of the
 decode, command steering, response mux and `apb_sdram` arbiter/payload mux are all caught.
 
@@ -558,9 +559,8 @@ decode, command steering, response mux and `apb_sdram` arbiter/payload mux are a
 `sw/src/bootrom_dport_test.c` on core 0 through the normal arbiters. The single-core run
 captures 32,757 instruction words without a wrong-word report; the four-core `+CORES=f`
 run likewise reports no refill-word mismatches. Both modes still fail after the known
-BUG-028 repeated GPR write drives execution into invalid data accesses, so full software
-boot and CPU-issued data operations are not yet signed off. SDRAM response replay remains
-tracked under `BUG-029`.
+BUG-032 loses a taken branch into the current instruction line, so full software boot and
+CPU-issued data operations are not yet signed off.
 
 ### Programming
 ```bash
@@ -610,16 +610,12 @@ Resolve board power, `nCONFIG`/`nSTATUS`/`CONF_DONE`, `nCE`, and MSEL state befo
 
 - The latest physical-board programming attempt leaves `CONF_DONE` low even
   though JTAG detects the device and starts the SOF transfer.
-- Stage-0 cannot run on the cores yet. `mips32_1` repeats or loses the GPR write of
-  the instruction before a line refill (`BUG-028`), and `fpga_top`'s SDRAM #1
-  sequencer can replay a response (`BUG-029`). See **Stage-0 Boot Check**.
-- The SDRAM #1 sequencer repeats each CPU transfer and completes the next one with
-  the repeat, so a read can return the previous read's word. Tracked as `BUG-029`.
+- Stage-0 core boot remains blocked by `BUG-032`: a taken branch into the current
+  instruction line is lost. See **Stage-0 Boot Check**.
 - The microSD controller is implemented but has not been validated with a
   physical card.
 - SDRAM #2 (`0x0200_0000`) is reached with two halfword commands over the 25/50 MHz
-  CDC per word, so it is slower than SDRAM #1; it has not been run on hardware, and
-  `BUG-029` applies to it as to SDRAM #1.
+  CDC per word, so it is slower than SDRAM #1; it has not been run on hardware.
 - Header VIN capacity, J4/J5 mechanical spacing and the fitted EPCS density
   require physical verification before carrier fabrication or Active Serial
   deployment.
@@ -960,6 +956,7 @@ committed (the tracked prepare-commit-msg hook auto-applies only the area tag, n
 
 | Date | Commit | Change | Author |
 |------|--------|--------|--------|
+| 2026-11-01 | (pending) | **BUG-029 resolved:** while the instruction and data ports requested SDRAM in the same idle cycle, the instruction request won but the data port still saw `HREADY=1`; its address was dropped and its data phase could sample the previous read register. `w_d_HREADY` now stays low for the losing data request. The GX150 BFM issues back-to-back concurrent traffic, fails on any SDRAM shadow mismatch, and passes with 0 stale reads and 0 SDRAM protocol violations; SDRAM #2 region tests also pass without idle spacing. | Kyle D. Gilsdorf |
 | 2026-11-01 | (pending) | **BUG-026 resolved:** instruction refill address phases now remain asserted until HREADY, while data requests enter their data phase immediately after acceptance. GX150 glue now returns SDRAM and APB readiness/data in the proper response phase and samples SDRAM write payload in the data phase; byte stores use the correct lane bit. Standalone master-phase smokes pass, and `make stage0_boot_check` passes with the UART BAUD APB write/read round trip. The normal single- and four-core arbiter paths capture instruction words without mismatch; software boot remains blocked by BUG-028, with SDRAM replay tracked by BUG-029. | Kyle D. Gilsdorf |
 | 2026-11-01 | (pending) | **BUG-023 resolved:** the bridge tested `PREADY` on the first `ST_ENABLE` edge, when registered `PENABLE` was still low; with the APB cluster's always-ready response, the same edge asserted and cleared `PENABLE`, so Quartus removed the APB access logic. Completion now requires `PREADY && r_penable`. The GX150 `dport_apb_path_check` passes through `data_memory`, the four-master arbiter, the peripheral decode and the bridge at `0x1000_0080`. Quartus 18.0 synthesis, fit and STA pass; the fitted design retains 30,031 registers (99,228 LEs), with +0.070 ns worst setup and +0.166 ns worst hold slack. Full core boot remains blocked by `BUG-026`, `BUG-028` and `BUG-029`. `BUG-023` removed from `ISSUES.md`. | Kyle D. Gilsdorf |
 | 2026-11-01 | (pending) | **FEAT-023 complete:** registered the CP0 sparse read mux at the RD/EX boundary, preserving MFC0 pipeline latency and forwarding same-edge CP0/TLB updates; parallelized the fully associative MMU match/result reduction after TimeQuest exposed the DMMU path as the new critical path. Restored the PLL CPU output to 25 MHz and updated CPU/APB/SDRAM #1 clocks, UART baud timing, board constraints and simulation models. Four directed CP0 read-path cases pass; `hvl_check`, `stage0_boot_check` and the MMU randomized lookup test pass. Quartus 18.0 post-fit/STA: 25 MHz CPU Fmax 25.5 MHz, worst setup +0.777 ns and minimum hold +0.167 ns; 50 MHz SDRAM #2 setup/hold also pass. TimeQuest still reports unconstrained paths and unmatched reset/PS2 filters; APB logic is absent from the fitted netlist (`BUG-023`), and the clock is not yet hardware-validated. `FEAT-023` removed from `ISSUES.md`. | Kyle D. Gilsdorf |

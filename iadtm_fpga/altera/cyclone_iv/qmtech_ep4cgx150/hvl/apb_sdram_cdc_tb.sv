@@ -1,7 +1,7 @@
 //---------------------------------------------------------------------------------------
 //  apb_sdram_cdc_tb.sv
 //  Self-contained checker for apb_sdram with the board's engines (SD_512M16 by default,
-//  SD_256M16 with SD_256M16 = 1) against sdram_model, in SD_ASYNC mode (APB at 20 MHz,
+//  SD_256M16 with SD_256M16 = 1) against sdram_model, in SD_ASYNC mode (APB at 25 MHz,
 //  controller at 50 MHz across the toggle-handshake CDC, the SDRAM #2 configuration) or in
 //  the single-clock mode, for one BURST_LEN.
 //
@@ -36,7 +36,7 @@ module apb_sdram_cdc_tb
     parameter int  BURST_LEN = 8,           // apb_sdram BURST_LEN
     parameter bit  SD_256M16 = 1'b0,        // 1 = 256m16 engine, 0 = 512m16 engine
     parameter bit  MEM_PORT  = 1'b0,        // 1 = apb_sdram's halfword memory port, and its checks
-    parameter real PCLK_NS   = 50.0,        // APB clock period
+    parameter real PCLK_NS   = 40.0,        // APB clock period
     parameter real SDCLK_NS  = 20.0,        // controller clock period (SD_ASYNC = 1)
     parameter int  N_OPS     = 120,         // random commands
     parameter int  SEED      = 7

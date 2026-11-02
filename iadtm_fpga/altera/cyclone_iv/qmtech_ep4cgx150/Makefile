@@ -256,7 +256,7 @@ help:
 	  '  make sdram_refresh_check - simulate the SDRAM refresh interval of each controller' \
 	  '  make hvl_check - run the SDRAM controller and apb_sdram checkers (Verilator)' \
 	  '  make stage0_boot_check - check the boot ROM decode on both CPU ports (Verilator)' \
-	  '  make stage0_boot_check_cpu - boot the cores from the stage-0 image (fails: BUG-028)' \
+	  '  make stage0_boot_check_cpu - boot the cores from the stage-0 image (blocked: BUG-032)' \
 	  '  make dport_apb_path_check - check the CPU data-to-APB path at 0x1000_0080' \
 	  '  make clean  - remove Quartus-generated build artifacts' \
 	  '' \

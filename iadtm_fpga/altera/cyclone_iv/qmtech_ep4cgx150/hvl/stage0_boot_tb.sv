@@ -20,12 +20,9 @@
 //                                   BUG-026 needs); on d_, random ROM reads of every
 //                                   size interleaved with SDRAM writes and reads,
 //                                   including reads just above the 16 KB ROM window.
-//                                   ROM reads must return the image word; other reads
-//                                   must return the SDRAM sequencer's read register
-//                                   (r_sdram_i_rdata / r_sdram_d_rdata). Whether
-//                                   that holds the bytes written is reported, not
-//                                   checked: the sequencer repeats each transfer and
-//                                   completes the next one with the repeat (BUG-029).
+//                                   ROM reads must return the image word; SDRAM reads
+//                                   must return the bytes last written, including when
+//                                   instruction and data requests contend concurrently.
 //                                   `make stage0_boot_check` runs this mode.
 //        +MODE=stage0 +CORES=1      sw/src/main.c, the image the board build puts in
 //                                   the ROM. Passes when core 0 runs main up to its
@@ -37,10 +34,9 @@
 //                                   it stores an error count of 0 and then DONE_MAGIC
 //                                   at 0x01FE_0000 / 0x01FE_0004.
 //
-//      The three CPU runs (STAGE0_CPU_RUNS in the Makefile) still fail until mips32_1
-//      keeps the GPR write of the instruction before a line refill intact (BUG-028).
-//      The CPU-side AHB phases and GX150 data path follow the accepted address/data
-//      phases; SDRAM read replay remains tracked as BUG-029.
+//      The three CPU runs (STAGE0_CPU_RUNS in the Makefile) remain blocked by
+//      BUG-032: a taken branch into the current instruction line is lost. The
+//      CPU-side AHB phases and GX150 SDRAM arbitration follow accepted phases.
 //
 //      +CORES is a hex mask of the cores connected to the buses. The others are held
 //      off both arbiters (their HTRANS forced to IDLE) and not checked. A single-core
@@ -469,6 +465,9 @@ module stage0_boot_tb
             end
         join
 
+        if (n_bfm_stale != 0)
+            fail($sformatf("%0d SDRAM reads did not return the bytes last written", n_bfm_stale));
+
         d_xfer(UART_BAUD, 1'b1, 3'b010, 32'd9600, apb_rdata);
         d_xfer(UART_BAUD, 1'b0, 3'b010, '0, apb_rdata);
         if (apb_rdata !== 32'd9600)
@@ -476,14 +475,12 @@ module stage0_boot_tb
     endtask
 
     //-----------------------------------------------------------------------------------
-    // SDRAM #2 as main memory (FEAT-012), in bus-functional mode. Transfers are spaced so
-    // that the sequencer is idle before each one (it repeats a transfer, BUG-029), and the
-    // two SDRAM models' memories are the reference: a write must change exactly the bytes
+    // SDRAM #2 as main memory (FEAT-012), in bus-functional mode. The two SDRAM models'
+    // memories are the reference: a write must change exactly the bytes
     // it writes, in the model its address selects, and a read must return that model's
     // bytes. The map: 0x0000_0000-0x01FF_FFFF SDRAM #1, 0x0200_0000-0x05FF_FFFF SDRAM #2,
     // any other address SDRAM #1 again (it wraps at 32 MB).
     //-----------------------------------------------------------------------------------
-    localparam int SD2_IDLE_CLKS = 240;     // 12 us at 20 MHz: any repeat has finished
     int n_sd2_wr = 0, n_sd2_rd = 0, n_sd2_i = 0, n_sd1_wr = 0;
 
     function automatic bit is_sdram2(input logic [31:0] a);
@@ -507,7 +504,6 @@ module stage0_boot_tb
         pre    = model_word(a);
         ln     = lanes(a, sz);
         d_xfer(a, w, sz, wd, rd);
-        repeat (SD2_IDLE_CLKS) @(negedge clk);
         post   = model_word(a);
         for (int b = 0; b < 4; b++) begin
             if (w) begin
@@ -530,7 +526,6 @@ module stage0_boot_tb
     // One instruction-port fetch (a word read); the word it returns is checked against the model
     task automatic sd_ifetch(input logic [31:0] a);
         i_sdram(a);
-        repeat (SD2_IDLE_CLKS) @(negedge clk);
         if (u_dut.r_sdram_i_rdata !== model_word(a))
             fail($sformatf("bfm i_: fetch %08h returned %08h, model has %08h", a, u_dut.r_sdram_i_rdata, model_word(a)));
         if (is_sdram2(a)) n_sd2_i++;
@@ -636,7 +631,7 @@ module stage0_boot_tb
         disable fork;
 
         if (mode == "bfm")
-            $display("[stage0_boot_tb] bfm: i_: %0d line refills, %0d SDRAM fetches; d_: %0d boot ROM reads, %0d SDRAM writes, %0d SDRAM reads (%0d above the ROM); image %0d words\n[stage0_boot_tb] bfm: %0d SDRAM reads did not return the bytes last written (reported only, BUG-029)",
+            $display("[stage0_boot_tb] bfm: i_: %0d line refills, %0d SDRAM fetches; d_: %0d boot ROM reads, %0d SDRAM writes, %0d SDRAM reads (%0d above the ROM); image %0d words\n[stage0_boot_tb] bfm: %0d SDRAM reads did not return the bytes last written",
                      n_bfm_lines, n_bfm_i_sdram, n_bfm_rom, n_bfm_sdram_wr, n_bfm_sdram_rd, n_bfm_above, img_words, n_bfm_stale);
         if (!u_dut.w_pll_locked) fail("PLL not locked after KEY0 was released");
         if (first_fetch_seen != cores) fail($sformatf("connected cores %b, cores that fetched %b", cores, first_fetch_seen));

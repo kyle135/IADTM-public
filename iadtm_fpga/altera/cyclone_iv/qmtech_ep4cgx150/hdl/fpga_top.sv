@@ -348,7 +348,7 @@ module fpga_top
     // if not, the CPU will just wait).    
     assign w_d_HRDATA = w_d_HRDATA_mux;
     assign w_d_HREADY = (w_periph_hsel || r_d_periph_dphase) ? w_bridge_HREADY
-                       : (r_sdram_state == ST_SDRAM_IDLE) ? 1'b1
+                       : (r_sdram_state == ST_SDRAM_IDLE) ? ~(w_i_sdram_req & w_d_sdram_req)
                        : r_sdram_owner_is_i ? ~w_d_sdram_req : r_sdram_done_d;
     assign w_i_HREADY = w_i_bootrom_sel ? 1'b1
                        : (r_sdram_state == ST_SDRAM_IDLE) ? 1'b1

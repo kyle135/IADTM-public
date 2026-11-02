@@ -11,9 +11,9 @@
 //  against sdram_model (protocol and timing checks, data memory):
 //    * sdram_512m16_controller_tb -- the SDRAM controllers at their own clock rate: the
 //        SDRAM #2 engine (512m16, 50 MHz) at BURST_LEN 1, 2, 4 and 8 and at CAS latency 3,
-//        and the SDRAM #1 engine (256m16, 20 MHz) at BURST_LEN 1 and 8. JEDEC init,
+//        and the SDRAM #1 engine (256m16, 25 MHz) at BURST_LEN 1 and 8. JEDEC init,
 //        addressing (A9 die-select, A10 auto-precharge), burst data and order, random traffic.
-//    * apb_sdram_cdc_tb            -- apb_sdram: SD_ASYNC 20 MHz APB <-> 50 MHz controller
+//    * apb_sdram_cdc_tb            -- apb_sdram: SD_ASYNC 25 MHz APB <-> 50 MHz controller
 //        (the SDRAM #2 configuration) at BURST_LEN 8 and 1, single-clock at BURST_LEN 8, and
 //        the 256m16 engine at BURST_LEN 4. Init status, write and read across the crossing,
 //        push / burst / pop through the register interface, random commands.
@@ -42,11 +42,11 @@ module fpga_top_tb;
   sdram_512m16_controller_tb #(.ENGINE(1), .BURST_LEN(4), .CLK_HZ(50_000_000), .SEED(3)) u_ctrl_512_bl4 (.o_done(done[2]), .o_fail(fail[2]));
   sdram_512m16_controller_tb #(.ENGINE(1), .BURST_LEN(8), .CLK_HZ(50_000_000), .SEED(4)) u_ctrl_512_bl8 (.o_done(done[3]), .o_fail(fail[3]));
   sdram_512m16_controller_tb #(.ENGINE(1), .BURST_LEN(8), .CLK_HZ(50_000_000), .CAS_LAT(3), .SEED(5)) u_ctrl_512_bl8_cl3 (.o_done(done[4]), .o_fail(fail[4]));
-  // SDRAM #1 engine, 20 MHz: BURST_LEN 1 (as fpga_top uses it) and 8
-  sdram_512m16_controller_tb #(.ENGINE(0), .BURST_LEN(1), .CLK_HZ(20_000_000), .SEED(6)) u_ctrl_256_bl1 (.o_done(done[5]), .o_fail(fail[5]));
-  sdram_512m16_controller_tb #(.ENGINE(0), .BURST_LEN(8), .CLK_HZ(20_000_000), .SEED(7)) u_ctrl_256_bl8 (.o_done(done[6]), .o_fail(fail[6]));
-  // apb_sdram: the SDRAM #2 configuration (async 20/50 MHz, BURST_LEN 8), BURST_LEN 1,
-  // single-clock, and the 256m16 engine
+  // SDRAM #1 engine, 25 MHz: BURST_LEN 1 (as fpga_top uses it) and 8
+  sdram_512m16_controller_tb #(.ENGINE(0), .BURST_LEN(1), .CLK_HZ(25_000_000), .SEED(6)) u_ctrl_256_bl1 (.o_done(done[5]), .o_fail(fail[5]));
+  sdram_512m16_controller_tb #(.ENGINE(0), .BURST_LEN(8), .CLK_HZ(25_000_000), .SEED(7)) u_ctrl_256_bl8 (.o_done(done[6]), .o_fail(fail[6]));
+  // apb_sdram: async 25/50 MHz for SDRAM #2; synchronous 20 MHz and 50 MHz cases,
+  // the 256m16 engine, and the halfword memory port.
   apb_sdram_cdc_tb #(.SD_ASYNC(1'b1), .BURST_LEN(8), .SEED(11)) u_cdc_bl8 (.o_done(done[7]), .o_fail(fail[7]));
   apb_sdram_cdc_tb #(.SD_ASYNC(1'b1), .BURST_LEN(1), .SEED(12)) u_cdc_bl1 (.o_done(done[8]), .o_fail(fail[8]));
   apb_sdram_cdc_tb #(.SD_ASYNC(1'b0), .BURST_LEN(8), .PCLK_NS(20.0), .SEED(13)) u_sync_bl8 (.o_done(done[9]), .o_fail(fail[9]));
