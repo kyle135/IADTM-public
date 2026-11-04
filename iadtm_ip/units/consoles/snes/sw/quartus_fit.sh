@@ -6,16 +6,17 @@ HERE="$(cd "$(dirname "$0")/.." && pwd)"
 QBIN="${QUARTUS_BIN:-/NAS/tools/altera/18.0/quartus/bin}"
 DEVICE="${SNES_DEVICE:-EP4CGX150DF31I7}"
 WORK="${SNES_QUARTUS_DIR:-/tmp/snes_quartus}"
-MODS=("$@"); [ ${#MODS[@]} -gt 0 ] || MODS=(muldiv timing joypad)
+MODS=("$@"); [ ${#MODS[@]} -gt 0 ] || MODS=(muldiv timing joypad clkdiv cpu_io top)
 
 for m in "${MODS[@]}"; do
-  top="snes_$m"; d="$WORK/$m"
+  top="snes_$m"; [ "$m" = top ] && top=snes; d="$WORK/$m"
   rm -rf "$d"; mkdir -p "$d"
   cat > "$d/top.qsf" <<EOF
 set_global_assignment -name FAMILY "Cyclone IV GX"
 set_global_assignment -name DEVICE $DEVICE
 set_global_assignment -name TOP_LEVEL_ENTITY $top
-set_global_assignment -name SYSTEMVERILOG_FILE $HERE/hdl/$top.sv
+$(for f in "$HERE"/hdl/snes*.sv "$HERE"/../../cpu/ricoh_5a22/hdl/*.sv; do echo "set_global_assignment -name SYSTEMVERILOG_FILE $f"; done)
+set_global_assignment -name SEARCH_PATH $HERE/../../cpu/ricoh_5a22/inc
 set_global_assignment -name SDC_FILE top.sdc
 set_instance_assignment -name VIRTUAL_PIN ON -to *
 EOF

@@ -9,6 +9,8 @@ TOPS :=
 ALTERA_SYNTH_DEVICE := EP4CGX150DF31I7
 
 include $(IADTM_IP_DIRECTORY)/inc/tools.mk
+# The system bench (snes_cpu_io_tb) runs the 5A22 core, so its files are on the list too.
+include $(IADTM_IP_DIRECTORY)/units/cpu/ricoh_5a22/inc/ricoh_5a22_filelist.mk
 include $(abspath $(THIS_MAKEFILE_DIRECTORY)/inc/snes_filelist.mk)
 
 VERILOG_INCLUDE := $(sort $(ALL_VERILOG_INCLUDE))
@@ -33,13 +35,23 @@ timing_check:
 joypad_check:
 	$(call snes_bench,snes_joypad_tb)
 
-lint:
-	$(foreach m,muldiv timing joypad,$(VERILATOR) --lint-only -Wall -Iinc --top-module snes_$(m) hdl/snes_$(m).sv;)
+clkdiv_check:
+	$(call snes_bench,snes_clkdiv_tb)
 
-check: lint muldiv_check timing_check joypad_check
+cpu_io_check:
+	$(call snes_bench,snes_cpu_io_tb)
+
+snes_check:
+	$(call snes_bench,snes_tb)
+
+lint:
+	$(foreach m,muldiv timing joypad clkdiv cpu_io,$(VERILATOR) --lint-only -Wall $(addprefix -I,$(VERILOG_INCLUDE)) --top-module snes_$(m) $(VERILOG_HDL_FILES);)
+	$(VERILATOR) --lint-only -Wall $(addprefix -I,$(VERILOG_INCLUDE)) -Wno-UNOPTFLAT --top-module snes $(VERILOG_HDL_FILES)
+
+check: lint muldiv_check timing_check joypad_check clkdiv_check cpu_io_check snes_check
 
 # Quartus map+fit+sta of each block on the EP4CGX150DF31I7 (needs Quartus 18.0).
 quartus_check:
 	bash sw/quartus_fit.sh
 
-.PHONY: clean lint muldiv_check timing_check joypad_check check quartus_check
+.PHONY: clean lint muldiv_check timing_check joypad_check clkdiv_check cpu_io_check snes_check check quartus_check

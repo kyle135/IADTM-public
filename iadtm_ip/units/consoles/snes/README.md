@@ -12,13 +12,16 @@ the system around it, is tracked here as Gates 10-12.
 
 ## Current State
 
-Gate 10 has started. Blocks are standalone and not yet wired into a register map.
+Gate 10 is functionally complete: the 5A22 core runs against `snes_cpu_io`, which wires the blocks to the CPU bus.
 
 | Module | Registers | Bench |
 | --- | --- | --- |
 | `snes_muldiv` | `$4202-$4206`, `$4214-$4217` | `make muldiv_check` (6,607 checks) |
 | `snes_timing` | `$4200`, `$4207-$420A`, `$4210-$4212` | `make timing_check` (36 checks) |
 | `snes_joypad` | `$4016/$4017`, `$4218-$421F` | `make joypad_check` (18 checks) |
+| `snes_clkdiv` | `$420D` (via `snes_cpu_io`) | `make clkdiv_check` (21 checks) |
+| `snes_cpu_io` | register decode, `$420D` MEMSEL | `make cpu_io_check` (10 checks, system) |
+| `snes` (top) | core + `snes_cpu_io` + 128 KB WRAM + cart/B-bus ports (Gate 12 start) | `make snes_check` (10 checks, ROM + WRAM mirror/`$7E`/`$7F`) |
 
 - `snes_muldiv`: 8-cycle shift-add multiply and 16-cycle restoring divide; divide by
   zero gives quotient `$FFFF` and remainder equal to the dividend. Results publish at
@@ -30,10 +33,20 @@ Gate 10 has started. Blocks are standalone and not yet wired into a register map
 - `snes_joypad`: `$4016/$4017` manual access and auto-read (`$4200` bit 0, start at dot 33
   of the first V-blank line, 17 steps of 60 dots, `$4212` busy, results in
   `$4218-$421F`).
+- `snes_clkdiv`: 21.477 MHz master clock; per-address bus cycles of 6/8/12 master clocks
+  (fast `$2000-$3FFF`/`$4200-$5FFF`, slow RAM/ROM, extra-slow `$4000-$41FF`, ROM fast in
+  banks `$80-$FF` when `$420D` bit 0 is set), internal cycles at 6, and dots of 4 master
+  clocks with the two 6-clock long dots (1364 clocks per line). Drives the CPU RDY.
+  DRAM refresh is not modelled.
+- `snes_cpu_io`: instantiates the four blocks above, decodes banks `$00-$3F/$80-$BF`
+  registers, strobes reads/writes once per bus cycle, and drives `/NMI` and `/IRQ`.
+  `$420B/$420C` (DMA/HDMA) are reserved for Gate 11. `cpu_io_check` runs a ROM on the
+  real core: fast-ROM select, 7x6 multiply, 100/7 divide, NMI at line 225, joypad
+  auto-read into `$4218-$421F`, plus the NMI timing and average CPU cycle length.
 - Register behavior and timings come from memory of the SNES documentation, not a
   checked reference.
 
-`make check` runs the Verilator `-Wall` lint and all three benches.
+`make check` runs the Verilator `-Wall` lint and all five benches.
 `make quartus_check` maps, fits and times each block alone (virtual pins, 20 ns clock):
 
 | Module | LEs | Registers | Memory bits | Fmax (slow 100C) |
@@ -41,17 +54,20 @@ Gate 10 has started. Blocks are standalone and not yet wired into a register map
 | `snes_muldiv` | 229 | 110 | 0 | 139.47 MHz |
 | `snes_timing` | 121 | 46 | 0 | 182.48 MHz |
 | `snes_joypad` | 180 | 137 | 0 | 204.67 MHz |
+| `snes_clkdiv` | 36 | 16 | 0 | 239.92 MHz |
+| `snes_cpu_io` (all blocks) | 547 | 297 | 0 | 110.36 MHz |
+| `snes` (core + I/O + 1 Mbit WRAM in M9K) | 4,107 | 618 | 1,048,576 | 40.25 MHz (read data is registered one clock before RDY; the master clock is 21.477 MHz) |
 
 No embedded multipliers are used.
 
 ## Staged Design Gates
 
-- Gate 10: 5A22 SNES integration (clocking, math, timers, joypad auto-read). **Started.**
+- Gate 10: 5A22 SNES integration (clocking, math, timers, joypad auto-read). **Complete** (RTL and benches).
 - Gate 11: DMA/HDMA controller and bus arbitration.
 - Gate 12: system bring-up (SNES-style memory map, real test ROMs).
 
-Still to do for Gate 10: the master-clock divider and `$420D` speed register, and a
-register block wiring the three modules to the CPU bus.
+Gate 10 approximations: partial multiply/divide results while busy, IRQ/NMI latencies,
+and DRAM refresh are not modelled, and timings are from memory of the documentation.
 
 ## Gate Definitions
 
