@@ -1,23 +1,59 @@
 //---------------------------------------------------------------------------------------
-//  Minimal I-Cache Passthrough (4KB addressable, no actual caching)
-//  Purpose: Stub for future multi-core cache optimization
+//  Copyright (c) 2026 It's All Digital to Me
+//  Company:     It's All Digital to Me
+//  Author:      Kyle D. Gilsdorf (Kyle.Gilsdorf@asu.edu)
+//  File:        icache_4kb.sv
+//  Module:      icache_4kb
+//  Description:
+//      Per-core L1 instruction cache: 4 KB, direct mapped, 16-byte lines (256 lines), in
+//      block RAM. It sits between one mips32_1 instruction port and the instruction
+//      arbiter.
 //
-//  This is a simple AHB bridge that passes through to the system bus.
-//  Real caching deferred to reduce logic overhead for current target.
+//      The line is the core's own refill burst: instruction_memory fetches a 16-byte line
+//      as four word beats (NONSEQ, then SEQ x3) and issues the address and data phase of
+//      each beat in separate cycles. The cache relies on that, so it does not support an
+//      address phase that overlaps the previous beat's data phase. LINE_BYTES must be 16
+//      and NUM_LINES a power of two.
+//
+//      Block RAM, not logic: the tag array (valid + 20-bit tag) and the data array (1024
+//      words) are written through one port each and read synchronously, with no reset, so
+//      Quartus maps them to M9K. The earlier logic-built 4-way cache overflowed the
+//      EP4CGX150 (see 892b1355). Valid bits live in the tag RAM, so reset and invalidate
+//      clear them with a sweep of NUM_LINES cycles during which every fetch goes straight
+//      to the bus.
+//
+//      Per burst, decided on its first (NONSEQ) beat:
+//        bypass  Address outside the cacheable window, or a sweep in progress: every beat
+//                is forwarded unchanged and the cache is not touched.
+//        hit     The first beat costs one extra address-phase wait while the tags are read
+//                (i_HREADY low, nothing sent downstream); the other three beats have no
+//                wait. Every data phase returns the word with i_HREADY high and no bus
+//                access.
+//        miss    Every beat is forwarded and the line is filled from the returned words.
+//                The line becomes valid only after all four words have arrived and no
+//                invalidate has happened since the miss started.
+//
+//      Cacheability is decided on the address leaving the core (physical): CACHEABLE_BASE
+//      and CACHEABLE_MASK give the window, SDRAM by default. The core's HPROT cacheable
+//      bit is not used (the core drives it low).
+//      A one-cycle pulse on i_invalidate clears every line. A transfer that is already
+//      past its tag read when the pulse arrives may still hit.
 //---------------------------------------------------------------------------------------
-
 `timescale 1 ps / 1 ps
 `default_nettype none
 
 module icache_4kb #(
-    parameter ADDR_BITS = 32,
-    parameter DATA_BITS = 32,
-    parameter LINE_BYTES = 32,
-    parameter NUM_LINES = 128,
-    parameter NUM_WAYS = 4
+    parameter int          ADDR_BITS      = 32,
+    parameter int          DATA_BITS      = 32,
+    parameter int          LINE_BYTES     = 16,           // Fixed by the core's refill burst
+    parameter int          NUM_LINES      = 256,
+    parameter logic [31:0] CACHEABLE_BASE = 32'h0000_0000,
+    parameter logic [31:0] CACHEABLE_MASK = 32'hF000_0000
 ) (
     input  wire                   clk,
     input  wire                   rst_n,
+
+    input  wire                   i_invalidate,     // Clear every line (one-cycle pulse)
 
     // AHB slave interface (from CPU)
     input  wire [ADDR_BITS-1:0]   i_HADDR,
@@ -40,16 +76,167 @@ module icache_4kb #(
     input  wire                   o_HREADY
 );
 
-    // Direct passthrough (no caching logic)
-    assign i_HREADY = o_HREADY;
-    assign i_HRDATA = o_HRDATA;
-    
+    localparam int WORDS_PER_LINE = LINE_BYTES / 4;
+    localparam int OFFSET_BITS    = $clog2(LINE_BYTES);
+    localparam int INDEX_BITS     = $clog2(NUM_LINES);
+    localparam int TAG_BITS       = ADDR_BITS - INDEX_BITS - OFFSET_BITS;
+    localparam int DEPTH_WORDS    = NUM_LINES * WORDS_PER_LINE;
+
+    localparam logic [1:0] HTRANS_IDLE = 2'b00;
+
+    typedef enum logic [1:0] {
+        M_BYPASS = 2'd0,
+        M_HIT    = 2'd1,
+        M_FILL   = 2'd2
+    } mode_t;
+
+    //-----------------------------------------------------------------------------------
+    // Block RAMs
+    //-----------------------------------------------------------------------------------
+    (* ramstyle = "M9K, no_rw_check" *) logic [TAG_BITS:0]    tag_mem  [0:NUM_LINES-1];
+    (* ramstyle = "M9K, no_rw_check" *) logic [DATA_BITS-1:0] data_mem [0:DEPTH_WORDS-1];
+
+    logic [TAG_BITS:0]    tag_q;     // {valid, tag} of the line addressed one cycle ago
+    logic [DATA_BITS-1:0] data_q;    // word addressed one cycle ago
+
+    wire [INDEX_BITS-1:0]  a_index = i_HADDR[OFFSET_BITS +: INDEX_BITS];
+    wire [1:0]             a_word  = i_HADDR[3:2];
+    wire [TAG_BITS-1:0]    a_tag   = i_HADDR[ADDR_BITS-1 -: TAG_BITS];
+
+    // The read ports follow the CPU address every cycle. The core holds a beat's address
+    // through its address and data phases, so the read issued in the last address-phase
+    // cycle is the word the data phase returns.
+    always_ff @(posedge clk) begin
+        tag_q  <= tag_mem[a_index];
+        data_q <= data_mem[{a_index, a_word}];
+    end
+
+    //-----------------------------------------------------------------------------------
+    // State
+    //-----------------------------------------------------------------------------------
+    mode_t                     mode_r;         // Mode of the burst in progress
+    mode_t                     dmode_r;        // Mode of the beat in its data phase
+    logic                      lk_r;           // Tag-read cycle done for the pending NONSEQ
+    logic                      dp_r;           // A beat is in its data phase
+    logic [INDEX_BITS+1:0]     dwr_addr_r;     // {index, word} of the beat in its data phase
+    logic [INDEX_BITS-1:0]     fill_idx_r;
+    logic [TAG_BITS-1:0]       fill_tag_r;
+    logic [WORDS_PER_LINE-1:0] fill_mask_r;
+    logic                      fill_poison_r;  // An invalidate hit while the line was filling
+    logic                      sweep_r;
+    logic [INDEX_BITS-1:0]     sweep_idx_r;
+
+    //-----------------------------------------------------------------------------------
+    // Address phase decode
+    //-----------------------------------------------------------------------------------
+    wire req_c       = i_HTRANS[1];
+    wire nonseq_c    = req_c && !i_HTRANS[0];
+    wire seq_c       = req_c && i_HTRANS[0];
+    wire cacheable_c = ((i_HADDR & CACHEABLE_MASK) == CACHEABLE_BASE);
+
+    wire bypass_ns_c = nonseq_c && (!cacheable_c || sweep_r);
+    wire lookup_c    = nonseq_c && !bypass_ns_c && !lk_r;     // tags are being read
+    wire resolve_c   = nonseq_c && !bypass_ns_c &&  lk_r;     // tags are in tag_q
+    wire tag_hit_c   = resolve_c && !sweep_r && tag_q[TAG_BITS] && (tag_q[TAG_BITS-1:0] == a_tag);
+    wire miss_c      = resolve_c && !tag_hit_c;
+
+    // Beats served from the arrays: no downstream address phase and no wait
+    wire serve_addr_c = tag_hit_c || (seq_c && mode_r == M_HIT);
+    wire fwd_addr_c   = req_c && !lookup_c && !serve_addr_c;
+    wire serve_data_c = !req_c && dp_r && (dmode_r == M_HIT);
+    wire fwd_data_c   = !req_c && dp_r && (dmode_r != M_HIT);
+
+    wire acc_c = req_c && !lookup_c && i_HREADY;               // address phase accepted
+
+    mode_t next_mode_c;
+    always_comb begin
+        if (bypass_ns_c)    next_mode_c = M_BYPASS;
+        else if (tag_hit_c) next_mode_c = M_HIT;
+        else if (miss_c)    next_mode_c = M_FILL;
+        else                next_mode_c = mode_r;             // SEQ beat
+    end
+
+    // Toward the core
+    assign i_HREADY = lookup_c                  ? 1'b0 :
+                      serve_addr_c              ? 1'b1 :
+                      (fwd_addr_c || fwd_data_c) ? o_HREADY : 1'b1;
+    assign i_HRDATA = serve_data_c ? data_q : o_HRDATA;
+
+    // Toward the arbiter: transparent except for the beats served locally
     assign o_HADDR  = i_HADDR;
     assign o_HWRITE = i_HWRITE;
     assign o_HSIZE  = i_HSIZE;
-    assign o_HTRANS = i_HTRANS;
     assign o_HPROT  = i_HPROT;
     assign o_HWDATA = i_HWDATA;
+    assign o_HTRANS = fwd_addr_c ? i_HTRANS : HTRANS_IDLE;
+
+    //-----------------------------------------------------------------------------------
+    // Fill and tag/data writes
+    //-----------------------------------------------------------------------------------
+    wire fill_start_c = acc_c && miss_c;
+    wire fill_wr_c    = dp_r && (dmode_r == M_FILL) && o_HREADY && !req_c;
+    wire [WORDS_PER_LINE-1:0] fill_mask_n = fill_mask_r | (WORDS_PER_LINE'(1) << dwr_addr_r[1:0]);
+    wire fill_done_c  = fill_wr_c && (&fill_mask_n) && !fill_poison_r && !i_invalidate && !sweep_r;
+
+    // A fill start clears the line's valid bit so a half-written line is never read
+    wire                  tag_we    = sweep_r || fill_start_c || fill_done_c;
+    wire [INDEX_BITS-1:0] tag_waddr = sweep_r ? sweep_idx_r : fill_done_c ? fill_idx_r : a_index;
+    wire [TAG_BITS:0]     tag_wdata = sweep_r     ? '0 :
+                                      fill_done_c ? {1'b1, fill_tag_r} : {1'b0, a_tag};
+
+    always_ff @(posedge clk) begin
+        if (tag_we)    tag_mem[tag_waddr]   <= tag_wdata;
+        if (fill_wr_c) data_mem[dwr_addr_r] <= o_HRDATA;
+    end
+
+    //-----------------------------------------------------------------------------------
+    // Control registers
+    //-----------------------------------------------------------------------------------
+    always_ff @(posedge clk or negedge rst_n) begin : p_ctrl
+        if (!rst_n) begin
+            mode_r        <= M_BYPASS;
+            dmode_r       <= M_BYPASS;
+            lk_r          <= 1'b0;
+            dp_r          <= 1'b0;
+            dwr_addr_r    <= '0;
+            fill_idx_r    <= '0;
+            fill_tag_r    <= '0;
+            fill_mask_r   <= '0;
+            fill_poison_r <= 1'b0;
+            sweep_r       <= 1'b1;
+            sweep_idx_r   <= '0;
+        end else begin
+            if (lookup_c)                lk_r <= 1'b1;
+            else if (acc_c || !req_c)    lk_r <= 1'b0;
+
+            if (acc_c) begin
+                mode_r     <= next_mode_c;
+                dmode_r    <= next_mode_c;
+                dp_r       <= 1'b1;
+                dwr_addr_r <= {a_index, a_word};
+            end else if (dp_r && !req_c && i_HREADY) begin
+                dp_r       <= 1'b0;
+            end
+
+            if (fill_start_c) begin
+                fill_idx_r    <= a_index;
+                fill_tag_r    <= a_tag;
+                fill_mask_r   <= '0;
+                fill_poison_r <= sweep_r;
+            end else if (fill_wr_c) begin
+                fill_mask_r   <= fill_mask_n;
+            end
+
+            if (i_invalidate) begin
+                sweep_r       <= 1'b1;
+                sweep_idx_r   <= '0;
+                fill_poison_r <= 1'b1;
+            end else if (sweep_r) begin
+                sweep_idx_r   <= sweep_idx_r + 1'b1;
+                if (sweep_idx_r == INDEX_BITS'(NUM_LINES - 1)) sweep_r <= 1'b0;
+            end
+        end
+    end : p_ctrl
 
 endmodule : icache_4kb
 `default_nettype wire

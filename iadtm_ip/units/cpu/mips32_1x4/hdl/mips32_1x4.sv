@@ -148,12 +148,12 @@ module mips32_1x4 #(
             icache_4kb #(
                 .ADDR_BITS(ADDR_BITS),
                 .DATA_BITS(DATA_BITS),
-                .LINE_BYTES(32),
-                .NUM_LINES(128),
-                .NUM_WAYS(4)
+                .LINE_BYTES(16),
+                .NUM_LINES(256)
             ) u_icache (
                 .clk            (clk),
                 .rst_n           (rst_n),
+                .i_invalidate   (1'b0),
                 
                 // From CPU
                 .i_HADDR        (w_cpu_i_HADDR[core_id]),

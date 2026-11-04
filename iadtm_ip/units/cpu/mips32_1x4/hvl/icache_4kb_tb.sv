@@ -1,0 +1,389 @@
+//---------------------------------------------------------------------------------------
+//  Copyright (c) 2026 It's All Digital to Me
+//  Company:     It's All Digital to Me
+//  Author:      Kyle D. Gilsdorf (Kyle.Gilsdorf@asu.edu)
+//  File:        icache_4kb_tb.sv
+//  Module:      icache_4kb_tb
+//  Description:
+//      Self-checking bench for icache_4kb. A master issues line fetches the way
+//      instruction_memory does (four word beats, address and data phase in separate
+//      cycles) and a downstream AHB slave with configurable wait states logs every
+//      access that reaches the bus. A reference model of the direct-mapped cache predicts
+//      hit or miss, the words returned (including stale words after the memory changes)
+//      and the number of downstream beats for every fetch.
+//        T1  reset sweep: a fetch during the sweep is forwarded and fills nothing
+//        T2  miss then hit on one line, hit timing, no downstream request on a hit
+//        T3  conflict: two lines on one index evict each other
+//        T4  addresses outside the cacheable window are never cached
+//        T5  hit serves old words after the memory changes; invalidate removes them
+//        T6  fetch during an invalidate sweep is forwarded
+//        T7  invalidate in the middle of a fill leaves the line invalid
+//        T7b invalidate early in a fill that outlasts the sweep
+//        T7c bursts cut short never leave a valid line
+//        T8  random fetches, no downstream wait states
+//        T9  random fetches, address and data wait states downstream
+//---------------------------------------------------------------------------------------
+`timescale 1ns/1ps
+module icache_4kb_tb;
+
+    localparam int NUM_LINES = 256;
+
+    logic clk = 1'b0;
+    logic rst_n = 1'b0;
+    always #5 clk = ~clk;
+
+    int pass_cnt = 0;
+    int fail_cnt = 0;
+
+    task automatic check(input string name, input bit ok);
+        if (ok) pass_cnt++;
+        else begin
+            fail_cnt++;
+            $display("FAIL: %s  (t=%0t)", name, $time);
+        end
+    endtask
+
+    //-------------------------------------------------------------------------------
+    // DUT
+    //-------------------------------------------------------------------------------
+    logic        invalidate = 1'b0;
+    logic [31:0] i_HADDR  = '0;
+    logic [1:0]  i_HTRANS = 2'b00;
+    wire  [31:0] i_HRDATA;
+    wire         i_HREADY;
+    wire  [31:0] o_HADDR;
+    wire  [1:0]  o_HTRANS;
+    wire         o_HWRITE;
+    wire  [2:0]  o_HSIZE;
+    wire  [3:0]  o_HPROT;
+    wire  [31:0] o_HWDATA;
+    logic [31:0] o_HRDATA;
+    logic        o_HREADY;
+
+    icache_4kb u_dut (
+        .clk(clk), .rst_n(rst_n), .i_invalidate(invalidate),
+        .i_HADDR(i_HADDR), .i_HWRITE(1'b0), .i_HSIZE(3'b010), .i_HTRANS(i_HTRANS),
+        .i_HPROT(4'b0011), .i_HWDATA(32'b0), .i_HRDATA(i_HRDATA), .i_HREADY(i_HREADY),
+        .o_HADDR(o_HADDR), .o_HWRITE(o_HWRITE), .o_HSIZE(o_HSIZE), .o_HTRANS(o_HTRANS),
+        .o_HPROT(o_HPROT), .o_HWDATA(o_HWDATA), .o_HRDATA(o_HRDATA), .o_HREADY(o_HREADY)
+    );
+
+    //-------------------------------------------------------------------------------
+    // Downstream memory and AHB slave
+    //-------------------------------------------------------------------------------
+    int unsigned mem_ver = 0;
+    function automatic logic [31:0] mem_word(input logic [31:0] a);
+        mem_word = {a[31:2], 2'b00} * 32'h9E37_79B1 ^ {mem_ver[15:0], 16'hA5C3} ^ a[31:2];
+    endfunction
+
+    int data_wait_cfg = 0;
+    int addr_wait_cfg = 0;
+    int ds_acc        = 0;        // beats accepted by the slave
+    int ds_req_cycles = 0;        // cycles with o_HTRANS asserted
+    logic [31:0] ds_last_addr;
+    logic        ds_dp;
+    int          ds_wait_left;
+    int          ds_aw_left;
+    logic [31:0] ds_addr_r;
+
+    always_comb begin
+        o_HREADY = 1'b1;
+        if (ds_dp && ds_wait_left != 0) o_HREADY = 1'b0;
+        if (o_HTRANS[1] && !ds_dp && ds_aw_left != 0) o_HREADY = 1'b0;
+        o_HRDATA = mem_word(ds_addr_r);
+    end
+
+    always_ff @(posedge clk or negedge rst_n) begin
+        if (!rst_n) begin
+            ds_dp        <= 1'b0;
+            ds_wait_left <= 0;
+            ds_aw_left   <= 0;
+            ds_addr_r    <= '0;
+        end else begin
+            if (o_HTRANS[1]) ds_req_cycles <= ds_req_cycles + 1;
+            if (ds_dp && ds_wait_left != 0) begin
+                ds_wait_left <= ds_wait_left - 1;
+            end else if (o_HTRANS[1] && !ds_dp && ds_aw_left != 0) begin
+                ds_aw_left <= ds_aw_left - 1;
+            end else begin
+                ds_dp      <= 1'b0;
+                ds_aw_left <= addr_wait_cfg;
+                if (o_HTRANS[1]) begin
+                    ds_dp        <= 1'b1;
+                    ds_wait_left <= data_wait_cfg;
+                    ds_addr_r    <= o_HADDR;
+                    ds_last_addr <= o_HADDR;
+                    ds_acc       <= ds_acc + 1;
+                end
+            end
+        end
+    end
+
+    //-------------------------------------------------------------------------------
+    // Master: one line fetch the way instruction_memory issues it. Drive just after a
+    // clock edge, sample at the falling edge.
+    //-------------------------------------------------------------------------------
+    task automatic advance();
+        @(posedge clk);
+        #1;
+    endtask
+
+    task automatic fetch_line(input logic [31:0] base, output logic [127:0] w, output int cycles);
+        bit ok;
+        cycles = 0;
+        for (int b = 0; b < 4; b++) begin
+            i_HADDR  = base + 32'(4 * b);
+            i_HTRANS = (b == 0) ? 2'b10 : 2'b11;
+            ok = 1'b0;
+            while (!ok) begin
+                @(negedge clk);
+                cycles++;
+                ok = i_HREADY;
+                advance();
+            end
+            i_HTRANS = 2'b00;
+            ok = 1'b0;
+            while (!ok) begin
+                @(negedge clk);
+                cycles++;
+                ok = i_HREADY;
+                if (ok) w[32*b +: 32] = i_HRDATA;
+                advance();
+            end
+        end
+        advance();            // the core's idle cycle between lines
+    endtask
+
+    // A burst cut short after nbeats beats (never completes a line)
+    task automatic fetch_partial(input logic [31:0] base, input int nbeats);
+        bit ok;
+        for (int b = 0; b < nbeats; b++) begin
+            i_HADDR  = base + 32'(4 * b);
+            i_HTRANS = (b == 0) ? 2'b10 : 2'b11;
+            ok = 1'b0;
+            while (!ok) begin
+                @(negedge clk);
+                ok = i_HREADY;
+                advance();
+            end
+            i_HTRANS = 2'b00;
+            ok = 1'b0;
+            while (!ok) begin
+                @(negedge clk);
+                ok = i_HREADY;
+                advance();
+            end
+        end
+        advance();
+    endtask
+
+    //-------------------------------------------------------------------------------
+    // Reference model
+    //-------------------------------------------------------------------------------
+    bit          m_valid [NUM_LINES];
+    logic [19:0] m_tag   [NUM_LINES];
+    logic [127:0] m_data [NUM_LINES];
+    bit          m_sweeping = 1'b0;
+
+    function automatic bit m_cacheable(input logic [31:0] a);
+        m_cacheable = (a & 32'hF000_0000) == 32'h0000_0000;
+    endfunction
+
+    function automatic logic [127:0] mem_line(input logic [31:0] base);
+        for (int b = 0; b < 4; b++) mem_line[32*b +: 32] = mem_word(base + 32'(4 * b));
+    endfunction
+
+    task automatic m_clear();
+        for (int i = 0; i < NUM_LINES; i++) m_valid[i] = 1'b0;
+    endtask
+
+    int hit_cycles_seen = 0;
+    int fetch_cnt = 0;
+
+    // Fetch a line, check the words, the downstream beat count and (for hits) the timing.
+    // exp_cached = 0 forces a forwarded fetch in the model (sweep in progress).
+    task automatic fetch_and_check(input string tag, input logic [31:0] base, input bit allow_fill = 1'b1);
+        logic [127:0] got, exp_w;
+        int cycles, acc0, req0, exp_acc, idx;
+        bit hit;
+        idx = int'(base[11:4]);
+        hit = m_cacheable(base) && allow_fill && m_valid[idx] && m_tag[idx] == base[31:12];
+        acc0 = ds_acc;
+        req0 = ds_req_cycles;
+        exp_w   = hit ? m_data[idx] : mem_line(base);
+        exp_acc = hit ? 0 : 4;
+        fetch_line(base, got, cycles);
+        fetch_cnt++;
+        check({tag, ": words"}, got === exp_w);
+        check({tag, ": downstream beats"}, ds_acc - acc0 == exp_acc);
+        if (hit) begin
+            check({tag, ": hit makes no bus request"}, ds_req_cycles == req0);
+            check({tag, ": hit takes 9 cycles"}, cycles == 9);
+            hit_cycles_seen++;
+        end
+        if (!hit && m_cacheable(base) && allow_fill) begin
+            m_valid[idx] = 1'b1;
+            m_tag[idx]   = base[31:12];
+            m_data[idx]  = exp_w;
+        end
+    endtask
+
+    task automatic wait_sweep();
+        repeat (NUM_LINES + 16) @(posedge clk);
+        #1;
+    endtask
+
+    task automatic pulse_invalidate();
+        invalidate = 1'b1;
+        advance();
+        invalidate = 1'b0;
+    endtask
+
+    //-------------------------------------------------------------------------------
+    // Tests
+    //-------------------------------------------------------------------------------
+    int unsigned rng = 32'h1234_5678;
+    function automatic int unsigned next_rand();
+        rng = rng * 32'd1664525 + 32'd1013904223;
+        next_rand = rng >> 8;
+    endfunction
+
+    logic [127:0] w_dummy;
+    int           c_dummy;
+
+    initial begin
+        m_clear();
+        ds_last_addr = '0;
+        repeat (4) @(posedge clk);
+        #1;
+        rst_n = 1'b1;
+        advance();
+
+        // T1: the sweep that follows reset is running; a cacheable fetch is forwarded
+        fetch_and_check("T1 fetch during reset sweep", 32'h0000_2000, 1'b0);
+        wait_sweep();
+        fetch_and_check("T1 same line after sweep: still a miss", 32'h0000_2000);
+
+        // T2: miss, then hits
+        fetch_and_check("T2 miss", 32'h0000_1230);
+        fetch_and_check("T2 hit", 32'h0000_1230);
+        fetch_and_check("T2 hit again", 32'h0000_1230);
+        fetch_and_check("T2 next line miss", 32'h0000_1240);
+        fetch_and_check("T2 first line still hits", 32'h0000_1230);
+
+        // T3: 4 KB apart is the same index
+        fetch_and_check("T3 A", 32'h0000_3100);
+        fetch_and_check("T3 B evicts A", 32'h0000_4100);
+        fetch_and_check("T3 A misses again", 32'h0000_3100);
+        fetch_and_check("T3 A hits", 32'h0000_3100);
+        fetch_and_check("T3 B misses", 32'h0000_4100);
+
+        // T4: outside the window (boot ROM, kseg1 physical, and a high address)
+        fetch_and_check("T4 boot ROM 1", 32'h1FC0_0000);
+        fetch_and_check("T4 boot ROM 2", 32'h1FC0_0000);
+        fetch_and_check("T4 high 1", 32'hBFC0_0010);
+        fetch_and_check("T4 high 2", 32'hBFC0_0010);
+        fetch_and_check("T4 window edge hits", 32'h0FFF_FFF0);
+        fetch_and_check("T4 window edge hits again", 32'h0FFF_FFF0);
+        fetch_and_check("T4 just above the window", 32'h1000_0000);
+        fetch_and_check("T4 just above the window again", 32'h1000_0000);
+
+        // T5: stale words until invalidated
+        fetch_and_check("T5 fill", 32'h0000_0500);
+        mem_ver = mem_ver + 1;
+        fetch_and_check("T5 hit returns the old words", 32'h0000_0500);
+        pulse_invalidate();
+        m_clear();
+        wait_sweep();
+        fetch_and_check("T5 after invalidate: new words", 32'h0000_0500);
+        fetch_and_check("T5 after invalidate: hit", 32'h0000_0500);
+
+        // T6: fetch during an invalidate sweep
+        fetch_and_check("T6 prime", 32'h0000_0700);
+        pulse_invalidate();
+        m_clear();
+        repeat (3) advance();
+        fetch_and_check("T6 during sweep: forwarded", 32'h0000_0700, 1'b0);
+        wait_sweep();
+        fetch_and_check("T6 after sweep: miss", 32'h0000_0700);
+        fetch_and_check("T6 after sweep: hit", 32'h0000_0700);
+
+        // T7: invalidate while the line is being filled
+        data_wait_cfg = 3;
+        mem_ver = mem_ver + 1;
+        fork
+            begin
+                fetch_line(32'h0000_0900, w_dummy, c_dummy);
+            end
+            begin
+                repeat (12) @(posedge clk);
+                #1;
+                pulse_invalidate();
+            end
+        join
+        check("T7 fill interrupted by invalidate: words", w_dummy === mem_line(32'h0000_0900));
+        m_clear();
+        wait_sweep();
+        data_wait_cfg = 0;
+        fetch_and_check("T7 line is invalid afterwards", 32'h0000_0900);
+        fetch_and_check("T7 and then fills normally", 32'h0000_0900);
+
+        // T7b: the fill ends long after the sweep has finished
+        data_wait_cfg = 100;
+        fork
+            begin
+                fetch_line(32'h0000_0B00, w_dummy, c_dummy);
+            end
+            begin
+                repeat (20) @(posedge clk);
+                #1;
+                pulse_invalidate();
+            end
+        join
+        check("T7b words", w_dummy === mem_line(32'h0000_0B00));
+        m_clear();
+        data_wait_cfg = 0;
+        fetch_and_check("T7b line is invalid afterwards", 32'h0000_0B00);
+
+        // T7c: a cut-short burst clears the line it started on and validates nothing
+        fetch_and_check("T7c fill A", 32'h0000_0C00);
+        fetch_partial(32'h0000_1C00, 2);
+        m_valid[int'(32'h0000_0C00 >> 4) & 255] = 1'b0;
+        fetch_and_check("T7c A was cleared", 32'h0000_0C00);
+        fetch_partial(32'h0000_1C00, 3);
+        fetch_and_check("T7c B was not validated", 32'h0000_1C00);
+
+        // T8 / T9: random lines in a window larger than the cache, with some outside it
+        for (int pass = 0; pass < 2; pass++) begin
+            data_wait_cfg = pass * 2;
+            addr_wait_cfg = pass * 3;
+            for (int n = 0; n < 700; n++) begin
+                logic [31:0] a;
+                int line;
+                line = int'(next_rand() % 600);
+                if (next_rand() % 2 == 0) line = line % 40;
+                a = 32'(line) * 16;
+                if (next_rand() % 8 == 0) a = a + 32'h1000_0000;      // outside the window
+                fetch_and_check($sformatf("T%0d random %0d", 8 + pass, n), a);
+            end
+            // Randomly invalidate in between
+            pulse_invalidate();
+            m_clear();
+            wait_sweep();
+            mem_ver = mem_ver + 1;
+        end
+
+        check("random runs produced hits", hit_cycles_seen > 100);
+        $display("INFO: %0d fetches, %0d hits", fetch_cnt, hit_cycles_seen);
+        $display("---- %0d PASS, %0d FAIL ----", pass_cnt, fail_cnt);
+        if (fail_cnt == 0) $display("PASS: icache_4kb_tb");
+        else               $fatal(1, "FAIL: icache_4kb_tb (%0d checks)", fail_cnt);
+        $finish;
+    end
+
+    initial begin
+        #50ms;
+        $fatal(1, "icache_4kb_tb: timeout");
+    end
+
+endmodule

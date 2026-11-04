@@ -13,7 +13,7 @@
 
 `mips32_1x4` is a quad-core (4×) MIPS32 Release 1 CPU complex designed for FPGA SoCs. It aggregates four independent `mips32_1` 5-stage in-order scalar pipelines behind:
 
-- **Per-core `icache_4kb` slot** — an AHB passthrough with no storage today: the 4-way logic cache it held was removed in `892b1355` after overflowing the EP4CGX150, and a block-RAM I-cache is tracked with `FEAT-015`
+- **Per-core `icache_4kb`** — a direct-mapped 4 KB block-RAM instruction cache (the 4-way logic cache it replaces was removed in `892b1355` after overflowing the EP4CGX150); Quartus block-RAM inference is not yet confirmed by a fit (`FEAT-015`)
 - **Shared AHB instruction and data arbiters** (held round-robin grants)
 - **Unified clock domain** with flexible reset
 - **Broadcast interrupt delivery** (6 interrupt lines to all cores)
@@ -46,7 +46,7 @@ mips32_1x4 (top)
 |---------|-------|
 | **Cores** | 4× mips32_1 (MIPS32 Release 1) |
 | **Pipeline** | 5-stage (IF/ID/EX/MEM/WB) per core |
-| **I-Cache** | 4KB per core (128 lines × 32 bytes) |
+| **I-Cache** | 4KB per core, direct-mapped (256 lines × 16 bytes), block RAM |
 | **Bus Arbitration** | Round-robin; grant held through AHB wait states |
 | **Instruction Bus** | Unified 32-bit AHB master port |
 | **Data Bus** | Unified 32-bit AHB master port |
@@ -80,7 +80,7 @@ mips32_1x4 (top)
 |------|---------|-------|
 | **mips32_1x4.sv** | Top-level quad-core wrapper with generate loops for core instantiation | ~200 |
 | **ahb_4_to_1_arbiter.sv** | Held round-robin 4-to-1 AHB arbiter | ~150 |
-| **icache_4kb.sv** | Per-core I-cache slot; an AHB passthrough with no storage | ~55 |
+| **icache_4kb.sv** | Per-core direct-mapped block-RAM I-cache (tag and data M9K arrays, reset/invalidate sweep) | ~240 |
 | **boot_rom_ahb.sv** | AHB-Lite boot ROM (`DEPTH_WORDS` x 32, `$readmemh` image); synchronous read, so it maps to M9K | ~90 |
 | **boot_rom.hex** | Stage-0 image, written by the GX150 board's `make bootrom_sync` (generated; not tracked) | — |
 
@@ -176,8 +176,8 @@ Quartus Prime 18.0 fit completed on 2026-08-05 as part of the full EP4CGX150 boa
 The boot ROM has been block RAM since `FEAT-014` (2026-10-30): `boot_rom_ahb` reads its
 array at the address-phase clock edge into a register with no reset, which Quartus infers as
 an M9K ROM. At the board's 16 KB a scratch fit of the full design takes 16 M9K blocks
-(131,072 bits) and 96,078 LEs, 500 fewer than the same build with the old logic ROM. No
-cache structure is implemented in logic (`icache_4kb` is a passthrough).
+(131,072 bits) and 96,078 LEs, 500 fewer than the same build with the old logic ROM. The
+I-cache tag and data arrays are written to infer M9K (about 16-20 blocks for four caches); a fit has not confirmed it.
 
 ---
 
@@ -193,13 +193,11 @@ cache structure is implemented in logic (`icache_4kb` is a passthrough).
    - *Workaround:* Declare shared data as non-cacheable (HPROT[2]=0)
    - *Future:* Implement snoop-based or directory-based coherency
 
-3. **No Instruction Cache** — `icache_4kb` passes every fetch through, so all four cores'
-   SDRAM fetches contend in the 4-to-1 instruction arbiter
-   - *Future:* A per-core I-cache in block RAM (`FEAT-015`)
+3. **I-cache is not yet invalidated** — `icache_4kb` has an `i_invalidate` input, but the top ties it to 0; self-modifying code needs CACHE/SYNCI wired to it
+   - *Future:* Wire CACHE/SYNCI to `i_invalidate`; confirm M9K inference with a Quartus fit
 
 ### Future Enhancements
 
-- Per-core L1 I-cache in block RAM (`icache_4kb` is a passthrough today)
 - Per-core L1 D-cache (currently writes bypass to SDRAM)
 - Shared L2 cache (reduces SDRAM bandwidth pressure)
 - Hardware coherency for multi-threaded workloads
@@ -258,7 +256,7 @@ is marked **Complete**; pending gates and the enhancements from
 
 - Gate 0 — complex top-level and external interface (per-core AHB masters, EP4CGX150 integration ports; [Integration & Usage](#integration--usage)). **Complete.**
 - Gate 1 — multi-core aggregation (4× `mips32_1` cores + 4→1 AHB arbiter; [Architecture](#architecture)). **Complete.**
-- Gate 2 — per-core instruction-cache subsystem (4 KB I-cache). **Pending**: the logic-built cache was replaced with a passthrough in `892b1355`; a block-RAM cache is `FEAT-015`.
+- Gate 2 — per-core instruction-cache subsystem (4 KB I-cache). **Complete** in simulation (block-RAM direct-mapped cache; `make icache_check`, `make icache_core_check`); Quartus fit pending.
 - Gate 3 — reset / boot sequence bring-up ([Boot Sequence](#boot-sequence)). **Complete** (structural).
 - Gate 4 — verification baseline (all four instruction clients serviced; grant/address held through wait states). **Complete** (`make verilator_all`, 2026-08-05).
 - Gate 5 — EP4CGX150 synthesis, fit, assembly, and STA closure. **Complete** (83,311 LEs; worst setup +4.248 ns, worst hold +0.166 ns; 2026-08-05).
@@ -274,7 +272,6 @@ is marked **Complete**; pending gates and the enhancements from
 
 ### Roadmap Ladder
 
-- Gate 2 — per-core 4 KB instruction caches in block RAM (`FEAT-015`).
 - Gate 6 — EP4CGX150 FPGA bring-up.
 - Enhancement gates (see [Future Work](#future-enhancements)): per-core L1 D-cache, shared L2, cache coherency, per-core interrupt controller, performance counters, and a JTAG debug interface.
 
@@ -284,6 +281,7 @@ is marked **Complete**; pending gates and the enhancements from
 
 | Date | Change | Engineer |
 | --- | --- | --- |
+| 2026-11-04 | `FEAT-015` step 1: `icache_4kb` rewritten as a direct-mapped 4 KB block-RAM cache (16-byte lines, valid bits in the tag RAM, reset and invalidate sweeps, fills validated only after all four words). New `hvl/icache_4kb_tb.sv` (`make icache_check`) and `hvl/icache_core_tb.sv` (`make icache_core_check`). | Kyle D. Gilsdorf |
 | 2026-11-01 | **Closed BUG-026:** the CPU instruction master holds each refill beat through HREADY acceptance; the data master presents HWDATA and samples HRDATA in the following data phase. The GX150 boot bench now uses the normal arbiter for single-core runs. The all-core run reports no wrong instruction words; execution remains blocked by BUG-028 and BUG-029. | Kyle D. Gilsdorf |
 | 2026-10-30 | `FEAT-014`: `boot_rom_ahb` reads synchronously into a register with no reset, so Quartus maps it to M9K (16 blocks at the GX150's 16 KB); the old RTL's address register had an asynchronous reset and a combinational read, which Quartus built in logic. New `hvl/boot_rom_ahb_tb.sv`, its fixture `hvl/boot_rom_ahb_tb.hex`, and `make boot_rom_check` (reference model, 4 K and 16 K words, 11 of 11 mutants caught). Corrected the I-cache claims: `icache_4kb` has been a passthrough since `892b1355`, so Gate 2 is pending and the block-RAM I-cache belongs to `FEAT-015`. | Kyle D. Gilsdorf |
 | 2026-08-05 | Added held round-robin arbitration and four-client regression; completed EP4CGX150 fit and timing closure. | Kyle D. Gilsdorf |

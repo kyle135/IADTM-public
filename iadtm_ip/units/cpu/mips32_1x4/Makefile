@@ -65,6 +65,24 @@ boot_rom_check:
 	done; done
 	@test "$$(grep -c 'RESULT: PASS' boot_rom_check.log)" -eq $$(( $(words $(BOOT_ROM_IMAGES)) * $(words $(BOOT_ROM_DEPTHS)) ))
 
+icache_check:
+	@rm -rf obj_dir_icache_4kb_tb
+	@CCACHE_DISABLE=1 $(VERILATOR) --binary --timing -Wno-fatal -Wno-lint -Wno-style -sv \
+	    --top-module icache_4kb_tb --Mdir obj_dir_icache_4kb_tb -o sim \
+	    $(MIPS32_1X4_HDL_DIRECTORY)/icache_4kb.sv $(MIPS32_1X4_HVL_DIRECTORY)/icache_4kb_tb.sv \
+	    > obj_dir_icache_4kb_tb.log 2>&1 || { cat obj_dir_icache_4kb_tb.log; exit 1; }
+	@./obj_dir_icache_4kb_tb/sim | tee icache_check.log | grep -E '^INFO|^----|^PASS|^FAIL'
+	@grep -q '^PASS: icache_4kb_tb' icache_check.log
+
+icache_core_check:
+	@rm -rf obj_dir_icache_core_tb
+	@CCACHE_DISABLE=1 $(VERILATOR) --binary --timing -Wno-fatal -Wno-lint -Wno-style -Wno-TIMESCALEMOD -Wno-MULTITOP -sv \
+	    --top-module icache_core_tb $(addprefix -I,$(VERILOG_INCLUDE)) --Mdir obj_dir_icache_core_tb -o sim \
+	    $(VERILOG_HDL_FILES) $(MIPS32_1X4_HVL_DIRECTORY)/icache_core_tb.sv \
+	    > obj_dir_icache_core_tb.log 2>&1 || { cat obj_dir_icache_core_tb.log; exit 1; }
+	@./obj_dir_icache_core_tb/sim | tee icache_core_check.log | grep -E '^INFO|^----|^PASS|^FAIL'
+	@grep -q '^PASS: icache_core_tb' icache_core_check.log
+
 #----------------------------------------------------------------------------------------
 # Help target
 #----------------------------------------------------------------------------------------
@@ -73,9 +91,11 @@ help:
 	@echo "  clean           - Remove generated files"
 	@echo "  sim             - Run simulation (VCS/Verilator)"
 	@echo "  boot_rom_check  - Check boot_rom_ahb against a reference model (Verilator)"
+	@echo "  icache_check    - Check icache_4kb against a reference model (Verilator)"
+	@echo "  icache_core_check - Run a mips32_1 core through icache_4kb (Verilator)"
 	@echo "  librelane_synth - Synthesize with LibreLane"
 	@echo "  librelane       - Run the full LibreLane ASIC flow"
 	@echo "  verilator_lint  - Run Verilator linting"
 	@echo "  help            - Show this help message"
 
-.PHONY: clean sim verilator_compile_for_simulation verilator_all verilator_lint boot_rom_check verilator_arbiter_phase_smoke help
+.PHONY: clean sim verilator_compile_for_simulation verilator_all verilator_lint boot_rom_check icache_check icache_core_check verilator_arbiter_phase_smoke help
