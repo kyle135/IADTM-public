@@ -16,7 +16,7 @@ module snes_clkdiv_tb;
 
     snes_clkdiv dut (
         .i_clk(clk), .i_rst_n(rst_n), .i_adr(adr), .i_internal(internal),
-        .i_fastrom(fastrom), .o_rdy(rdy), .o_dot_tick(dot_tick), .o_dot(dot)
+        .i_fastrom(fastrom), .i_hold(1'b0), .o_rdy(rdy), .o_dot_tick(dot_tick), .o_dot(dot)
     );
 
     int pass_count = 0;

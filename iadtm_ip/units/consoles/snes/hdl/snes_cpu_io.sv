@@ -9,7 +9,7 @@
 //      multiply/divide, H/V timing with NMI/IRQ, and joypad auto-read, and decodes their
 //      registers from the CPU bus in banks $00-$3F/$80-$BF:
 //        $4016/$4017 joypad ports   $4200-$4212 NMI/IRQ/timing/math   $4214-$421F results
-//        $420D MEMSEL (bit 0 = fast ROM)   $420B/$420C reserved for DMA/HDMA (Gate 11)
+//        $420D MEMSEL (bit 0 = fast ROM)   $420B/$420C belong to snes_dma
 //      Connect o_rdy to the CPU RDY. Reads and writes strobe once, on the last master
 //      clock of the CPU cycle. o_hit tells the system bus to take o_dat for this cycle.
 //
@@ -30,6 +30,7 @@ module snes_cpu_io
     input  wire  [1:0]   i_port1,               // Joypad port 1 {D1, D0}
     input  wire  [1:0]   i_port2,               // Joypad port 2 {D1, D0}
     input  wire          i_overscan,            // PPU overscan (V-blank at line 240)
+    input  wire          i_hold,                // DMA owns the bus: CPU RDY held low
     //------------------------------------------//---------------------------------------
     // Outputs                                  // Descriptions
     //------------------------------------------//---------------------------------------
@@ -75,7 +76,7 @@ module snes_cpu_io
 
     snes_clkdiv u_clk (
         .i_clk(i_clk), .i_rst_n(i_rst_n), .i_adr(i_adr),
-        .i_internal(!i_vda && !i_vpa), .i_fastrom(r_fastrom),
+        .i_internal(!i_vda && !i_vpa), .i_fastrom(r_fastrom), .i_hold(i_hold),
         .o_rdy(o_rdy), .o_dot_tick(o_dot_tick), .o_dot(w_dot)
     );
 

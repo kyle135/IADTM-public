@@ -33,6 +33,7 @@ module snes_clkdiv
     /* verilator lint_on UNUSEDSIGNAL */
     input  wire          i_internal,            // Current cycle has no valid address
     input  wire          i_fastrom,             // $420D bit 0
+    input  wire          i_hold,                // DMA owns the bus: freeze the CPU cycle, RDY low
     //------------------------------------------//---------------------------------------
     // Outputs                                  // Descriptions
     //------------------------------------------//---------------------------------------
@@ -47,6 +48,7 @@ module snes_clkdiv
     logic [8:0] r_dot;
     logic       w_long_dot;
     logic       w_bank_lo;
+    logic       w_end;
     logic       w_fast_bank;
 
     assign w_bank_lo   = !i_adr[22];            // banks $00-$3F and $80-$BF
@@ -65,7 +67,8 @@ module snes_clkdiv
         else w_len = i_adr[13] ? 4'd6 : 4'd8;                  // $2000-$3FFF / $0000-$1FFF
     end : CYCLE_LENGTH
 
-    assign o_rdy      = (r_cnt + 4'd1 >= w_len);
+    assign w_end      = (r_cnt + 4'd1 >= w_len);
+    assign o_rdy      = w_end && !i_hold;
     assign w_long_dot = (r_dot == 9'd323) || (r_dot == 9'd327);
     assign o_dot_tick = (r_dotcnt == (w_long_dot ? 3'd5 : 3'd3));
     assign o_dot      = r_dot;
@@ -77,7 +80,7 @@ module snes_clkdiv
             r_dot    <= 9'd0;
         end
         else begin
-            r_cnt <= o_rdy ? 4'd0 : r_cnt + 4'd1;
+            if (!i_hold) r_cnt <= w_end ? 4'd0 : r_cnt + 4'd1;
             if (o_dot_tick) begin
                 r_dotcnt <= 3'd0;
                 r_dot    <= (r_dot == 9'd339) ? 9'd0 : r_dot + 9'd1;

@@ -1,12 +1,12 @@
 #!/usr/bin/env bash
 # Quartus 18.0 map+fit+sta of each SNES block alone on the Cyclone IV GX 150 (virtual pins,
-# 20 ns clock). Usage: quartus_fit.sh [module...]; defaults to all three blocks.
+# 20 ns clock). Usage: quartus_fit.sh [module...]; defaults to all blocks.
 set -euo pipefail
 HERE="$(cd "$(dirname "$0")/.." && pwd)"
 QBIN="${QUARTUS_BIN:-/NAS/tools/altera/18.0/quartus/bin}"
 DEVICE="${SNES_DEVICE:-EP4CGX150DF31I7}"
 WORK="${SNES_QUARTUS_DIR:-/tmp/snes_quartus}"
-MODS=("$@"); [ ${#MODS[@]} -gt 0 ] || MODS=(muldiv timing joypad clkdiv cpu_io top)
+MODS=("$@"); [ ${#MODS[@]} -gt 0 ] || MODS=(muldiv timing joypad clkdiv dma cpu_io top)
 
 for m in "${MODS[@]}"; do
   top="snes_$m"; [ "$m" = top ] && top=snes; d="$WORK/$m"

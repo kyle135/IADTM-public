@@ -2,7 +2,8 @@
 `default_nettype none
 
 // Top-level check: the `snes` system runs a ROM from a modelled cartridge and exercises
-// WRAM (including the $7E/$7F banks and the low mirror), math, NMI and joypad auto-read.
+// WRAM (including the $7E/$7F banks and the low mirror), math, NMI, joypad auto-read and
+// general DMA in both directions, with the CPU held while the DMA owns the buses.
 module snes_tb;
     logic clk = 1'b0;
     logic rst_n = 1'b0;
@@ -11,15 +12,21 @@ module snes_tb;
     wire cart_rd, cart_wr, vblank;
     logic [7:0] rom [0:32767];
 
+    wire [7:0] bbus_adr, wdat;
+    wire bbus_rd, bbus_wr;
+    logic [7:0] b_log_adr [0:15];
+    logic [7:0] b_log_dat [0:15];
+    int         nb = 0;
+
     always #5 clk = ~clk;
 
     assign cart_dat = rom[cart_adr[14:0]];
 
     snes dut (
         .i_clk(clk), .i_rst_n(rst_n), .i_port1(2'b01), .i_port2(2'b10), .i_overscan(1'b0),
-        .i_cart_dat(cart_dat), .i_bbus_dat(8'h00), .i_abort_n(1'b1),
-        .o_cart_adr(cart_adr), .o_cart_rd(cart_rd), .o_cart_wr(cart_wr), .o_bbus_adr(),
-        .o_bbus_rd(), .o_bbus_wr(), .o_wdat(), .o_joy_latch(), .o_joy_clk1(), .o_joy_clk2(),
+        .i_cart_dat(cart_dat), .i_bbus_dat(8'hB0 ^ bbus_adr), .i_abort_n(1'b1),
+        .o_cart_adr(cart_adr), .o_cart_rd(cart_rd), .o_cart_wr(cart_wr), .o_bbus_adr(bbus_adr),
+        .o_bbus_rd(bbus_rd), .o_bbus_wr(bbus_wr), .o_wdat(wdat), .o_joy_latch(), .o_joy_clk1(), .o_joy_clk2(),
         .o_dot_tick(), .o_h(), .o_v(), .o_vblank(vblank), .o_hblank()
     );
 
@@ -30,6 +37,29 @@ module snes_tb;
     int cpu_cycles = 0;
     int first_nmi_clk = -1;
     int clocks = 0;
+
+    int busy_clocks = 0;
+    int rdy_in_busy = 0;
+    int adr_moved = 0;
+    int dma_runs = 0;
+    logic        busy_q = 1'b0;
+    logic [23:0] adr_q;
+
+    always @(posedge clk) if (rst_n) begin
+        if (bbus_wr && nb < 16) begin
+            b_log_adr[nb] <= bbus_adr;
+            b_log_dat[nb] <= wdat;
+            nb <= nb + 1;
+        end
+        busy_q <= dut.w_dma_busy;
+        adr_q  <= dut.w_adr;
+        if (dut.w_dma_busy) begin
+            busy_clocks <= busy_clocks + 1;
+            if (dut.w_rdy) rdy_in_busy <= rdy_in_busy + 1;
+            if (busy_q && dut.w_adr != adr_q) adr_moved <= adr_moved + 1;
+        end
+        if (dut.w_dma_busy && !busy_q) dma_runs <= dma_runs + 1;
+    end
 
     always @(posedge clk) if (rst_n) begin
         clocks <= clocks + 1;
@@ -78,6 +108,15 @@ module snes_tb;
         emit(8'hAF); emit(8'h10); emit(8'h00); emit(8'h7E); emit(8'h85); emit(8'h19);  // LDA $7E0010 -> $19
         lda_sta(16'h4214, 8'h14);              // $14 = quotient = 14
         lda_sta(16'h4216, 8'h15);              // $15 = remainder = 2
+        // General DMA: ch0 A->B ($00:8800 -> $2118, 4 bytes), ch1 B->A ($2139 -> $0200, 3 bytes)
+        sta_imm(16'h4300, 8'h00); sta_imm(16'h4301, 8'h18);
+        sta_imm(16'h4302, 8'h00); sta_imm(16'h4303, 8'h88); sta_imm(16'h4304, 8'h00);
+        sta_imm(16'h4305, 8'h04); sta_imm(16'h4306, 8'h00);
+        sta_imm(16'h4310, 8'h80); sta_imm(16'h4311, 8'h39);
+        sta_imm(16'h4312, 8'h00); sta_imm(16'h4313, 8'h02); sta_imm(16'h4314, 8'h00);
+        sta_imm(16'h4315, 8'h03); sta_imm(16'h4316, 8'h00);
+        sta_imm(16'h420B, 8'h03);              // start both channels; the CPU stalls here
+        sta_imm(16'h001A, 8'h77);              // runs only after the DMA finishes
         sta_imm(16'h4200, 8'h81);              // NMI and joypad auto-read on
         begin
             loop_pc = pc;
@@ -86,6 +125,8 @@ module snes_tb;
             lda_sta(16'h421F, 8'h17);          // JOY4H
             emit(8'h4C); emit(loop_pc[7:0]); emit(loop_pc[15:8]);
         end
+        pc = 32'h8800;
+        emit(8'h11); emit(8'h22); emit(8'h33); emit(8'h44);
         // NMI handler at $9000: read $4210, count.
         pc = 32'h9000;
         emit(8'hAD); emit(8'h10); emit(8'h42);
@@ -106,13 +147,28 @@ module snes_tb;
         check("joy1 high", int'(dut.r_wram[19]), 8'hFF);
         check("joy4 high", int'(dut.r_wram[23]), 8'hFF);
         check("fastrom", int'(dut.w_fastrom), 1);
+        check("wram $7F1234", int'(dut.r_wram[17'h11234]), 8'h5A);
+        check("LDA $7F1234", int'(dut.r_wram[24]), 8'h5A);
+        check("LDA $7E0010 mirror", int'(dut.r_wram[25]), 42);
+        check("dma runs", dma_runs, 1);
+        check("dma b writes", nb, 4);
+        for (int i = 0; i < 4; i++) begin
+            check($sformatf("dma b adr %0d", i), int'(b_log_adr[i]), 8'h18);
+            check($sformatf("dma b dat %0d", i), int'(b_log_dat[i]), 8'h11 * (i + 1));
+        end
+        for (int i = 0; i < 3; i++)
+            check($sformatf("dma b2a wram %0d", i), int'(dut.r_wram[16'h0200 + i]), 8'hB0 ^ 8'h39);
+        check("dma busy clocks", (busy_clocks >= 56 && busy_clocks <= 80) ? 1 : 0, 1);
+        check("cpu rdy low in dma", rdy_in_busy, 0);
+        check("cpu address frozen in dma", adr_moved, 0);
+        check("cpu resumed after dma", int'(dut.r_wram[26]), 8'h77);
         // NMI line goes low at line 225, dot 1: 225 * 1364 + 4 master clocks, plus reset.
         check("nmi clock", (first_nmi_clk > 225 * 1364) && (first_nmi_clk < 225 * 1364 + 40) ? 1 : 0, 1);
         // Average CPU cycle is between 6 and 12 master clocks.
         check("cpu rate", (clocks / cpu_cycles >= 6 && clocks / cpu_cycles <= 12) ? 1 : 0, 1);
 
-        $display("snes_tb: %0d PASS, %0d FAIL (%0d clocks, %0d CPU cycles)",
-                 pass_count, fail_count, clocks, cpu_cycles);
+        $display("snes_tb: %0d PASS, %0d FAIL (%0d clocks, %0d CPU cycles, DMA busy %0d clocks)",
+                 pass_count, fail_count, clocks, cpu_cycles, busy_clocks);
         if (fail_count != 0) $fatal(1, "snes_tb failed");
         $finish;
     end

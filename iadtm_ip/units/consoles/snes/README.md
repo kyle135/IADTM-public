@@ -12,7 +12,7 @@ the system around it, is tracked here as Gates 10-12.
 
 ## Current State
 
-Gate 10 is functionally complete: the 5A22 core runs against `snes_cpu_io`, which wires the blocks to the CPU bus.
+Gates 10 and 11 are functionally complete: the 5A22 core runs against `snes_cpu_io` (clocking, math, timers, joypad), and `snes_dma` adds general DMA and HDMA that stall the CPU while they own the buses.
 
 | Module | Registers | Bench |
 | --- | --- | --- |
@@ -20,8 +20,9 @@ Gate 10 is functionally complete: the 5A22 core runs against `snes_cpu_io`, whic
 | `snes_timing` | `$4200`, `$4207-$420A`, `$4210-$4212` | `make timing_check` (36 checks) |
 | `snes_joypad` | `$4016/$4017`, `$4218-$421F` | `make joypad_check` (18 checks) |
 | `snes_clkdiv` | `$420D` (via `snes_cpu_io`) | `make clkdiv_check` (21 checks) |
+| `snes_dma` | `$420B`, `$420C`, `$4300-$437F` | `make dma_check` (227 checks) |
 | `snes_cpu_io` | register decode, `$420D` MEMSEL | `make cpu_io_check` (10 checks, system) |
-| `snes` (top) | core + `snes_cpu_io` + 128 KB WRAM + cart/B-bus ports (Gate 12 start) | `make snes_check` (10 checks, ROM + WRAM mirror/`$7E`/`$7F`) |
+| `snes` (top) | core + `snes_cpu_io` + `snes_dma` + 128 KB WRAM + cart/B-bus ports (Gate 12 start) | `make snes_check` (30 checks: ROM, WRAM mirror/`$7E`/`$7F`, math, NMI, joypad, two-channel DMA with the CPU held) |
 
 - `snes_muldiv`: 8-cycle shift-add multiply and 16-cycle restoring divide; divide by
   zero gives quotient `$FFFF` and remainder equal to the dividend. Results publish at
@@ -40,13 +41,25 @@ Gate 10 is functionally complete: the 5A22 core runs against `snes_cpu_io`, whic
   DRAM refresh is not modelled.
 - `snes_cpu_io`: instantiates the four blocks above, decodes banks `$00-$3F/$80-$BF`
   registers, strobes reads/writes once per bus cycle, and drives `/NMI` and `/IRQ`.
-  `$420B/$420C` (DMA/HDMA) are reserved for Gate 11. `cpu_io_check` runs a ROM on the
+  `$420B/$420C` belong to `snes_dma`. `cpu_io_check` runs a ROM on the
   real core: fast-ROM select, 7x6 multiply, 100/7 divide, NMI at line 225, joypad
   auto-read into `$4218-$421F`, plus the NMI timing and average CPU cycle length.
+- `snes_dma`: eight channels (`$43x0-$43xA`, `$43xB/$43xF` share one byte, power-on `$FF`).
+  General DMA (`$420B`, lowest channel first): transfer modes 0-7 (B-bus offsets
+  `{0}`, `{0,1}`, `{0,0}`, `{0,0,1,1}`, `{0,1,2,3}`, `{0,1,0,1}`, modes 6/7 repeat 2/3),
+  A->B or B->A, A-bus increment/decrement/fixed, count 0 = 65,536 bytes. HDMA (`$420C`):
+  initialised at line 0, runs at the start of H-blank on every visible line, direct and
+  indirect tables, repeat and non-repeat entries, `$00` ends the channel. One byte is an
+  8-master-clock slot (read, latch, write); HDMA takes the bus between GP DMA bytes.
+  While `o_busy` is high `snes` switches its A-bus/B-bus to the DMA address and holds the
+  CPU: `snes_cpu_io` freezes the `snes_clkdiv` cycle counter and drives RDY low, so the
+  CPU address stays put and the interrupted cycle restarts cleanly afterwards. Not
+  modelled: the 8-clock start-up and per-channel overhead, DMA/refresh alignment,
+  A-bus to B-bus-range and `$43xx` accesses, and the `$2180` WRAM port.
 - Register behavior and timings come from memory of the SNES documentation, not a
   checked reference.
 
-`make check` runs the Verilator `-Wall` lint and all five benches.
+`make check` runs the Verilator `-Wall` lint and all the benches.
 `make quartus_check` maps, fits and times each block alone (virtual pins, 20 ns clock):
 
 | Module | LEs | Registers | Memory bits | Fmax (slow 100C) |
@@ -55,19 +68,20 @@ Gate 10 is functionally complete: the 5A22 core runs against `snes_cpu_io`, whic
 | `snes_timing` | 121 | 46 | 0 | 182.48 MHz |
 | `snes_joypad` | 180 | 137 | 0 | 204.67 MHz |
 | `snes_clkdiv` | 36 | 16 | 0 | 239.92 MHz |
+| `snes_dma` | 2,649 | 840 | 0 | 65.97 MHz |
 | `snes_cpu_io` (all blocks) | 547 | 297 | 0 | 110.36 MHz |
-| `snes` (core + I/O + 1 Mbit WRAM in M9K) | 4,107 | 618 | 1,048,576 | 40.25 MHz (read data is registered one clock before RDY; the master clock is 21.477 MHz) |
+| `snes` (core + I/O + DMA + 1 Mbit WRAM in M9K) | 6,811 | 1,458 | 1,048,576 | 40.92 MHz (read data is registered one clock before RDY; the master clock is 21.477 MHz) |
 
 No embedded multipliers are used.
 
 ## Staged Design Gates
 
 - Gate 10: 5A22 SNES integration (clocking, math, timers, joypad auto-read). **Complete** (RTL and benches).
-- Gate 11: DMA/HDMA controller and bus arbitration.
+- Gate 11: DMA/HDMA controller and bus arbitration. **Complete** (RTL and benches).
 - Gate 12: system bring-up (SNES-style memory map, real test ROMs).
 
-Gate 10 approximations: partial multiply/divide results while busy, IRQ/NMI latencies,
-and DRAM refresh are not modelled, and timings are from memory of the documentation.
+Gate 10/11 approximations: partial multiply/divide results while busy, IRQ/NMI latencies,
+DRAM refresh and DMA start-up overhead are not modelled, and timings are from memory of the documentation.
 
 ## Gate Definitions
 
