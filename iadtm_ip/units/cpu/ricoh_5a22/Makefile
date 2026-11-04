@@ -41,4 +41,12 @@ irq_check:
 	    $(RICOH_5A22_HVL_DIRECTORY)/ricoh_5a22_irq_tb.sv
 	/tmp/ricoh_5a22_irq_tb/sim
 
-.PHONY: clean regression cycle_smoke cycle_modes irq_check
+# Yosys generic synthesis: fails on errors or inferred latches; prints the cell count.
+synth_check:
+	yosys -p "read_verilog -sv -Iinc $(sort $(wildcard hdl/*.sv)); synth -top rico_5a22 -flatten; check -assert; stat" \
+	    > /tmp/ricoh_5a22_yosys.log 2>&1 || (tail -20 /tmp/ricoh_5a22_yosys.log; exit 1)
+	@if grep -q '\$$_DLATCH' /tmp/ricoh_5a22_yosys.log; then echo "synth_check: latch inferred"; exit 1; fi
+	@grep -E "cells$$|_DFF" /tmp/ricoh_5a22_yosys.log | tail -5
+	@echo "synth_check: PASS"
+
+.PHONY: clean regression cycle_smoke cycle_modes irq_check synth_check

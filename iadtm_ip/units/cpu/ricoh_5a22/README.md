@@ -163,7 +163,11 @@ instructions; broader interrupt sampling and MLB traces are still open.
   native/emulation entry, I-flag masking with the CLI/SEI/PLP one-instruction
   delay, NMI priority over IRQ, and WAI wake-up. Broader MLB traces, WAI with
   RDY held low, and ABORT timing still need WDC-table coverage.
-- Gates 8-12 remain: 65816 functional-ROM verification, synthesis closure, SNES
+- Synthesis closure (Gate 9) is met: `make synth_check` runs Yosys with a latch
+  check, and Quartus 18.0 for the EP4CGX150 reports 3,399 LEs (2%), 309
+  registers, no RAM, and Fmax 39.75 MHz at the slow 100C corner for a 20 ns
+  clock, far above the 3.58 MHz the 5A22 needs.
+- Gates 8-12 remain: 65816 functional-ROM verification, SNES
   registers/timers, DMA/HDMA, and system bring-up.
 
 ## Design Work Spec
