@@ -46,6 +46,7 @@ module ricoh_5a22_cycle_tb;
     int bne_taken_target_fetch = -1;
     int bne_cross_fetch = -1;
     int bne_cross_target_fetch = -1;
+    int native_nop_fetch = -1;
     int bra_same_fetch = -1;
     int bra_same_target_fetch = -1;
     int brl_same_fetch = -1;
@@ -133,7 +134,7 @@ module ricoh_5a22_cycle_tb;
                 rmw_write_cycle = cycle;
             end
             if (bne_cross_fetch >= 0 && cycle == bne_cross_fetch + 1
-                && (address != 24'h0080F3 || vda || !vpa || !rwb))
+                && (address != 24'h0080F5 || vda || !vpa || !rwb))
                 $fatal(1, "branch displacement fetch must assert VPA only");
             if (bne_cross_fetch >= 0 && cycle == bne_cross_fetch + 2 && (vda || vpa))
                 $fatal(1, "branch page-cross penalty cycle must have invalid VDA/VPA");
@@ -203,10 +204,12 @@ module ricoh_5a22_cycle_tb;
                 bne_taken_fetch = cycle;
             if (vpa && vda && rwb && address == 24'h008024)
                 bne_taken_target_fetch = cycle;
-            if (vpa && vda && rwb && address == 24'h0080F2)
+            if (vpa && vda && rwb && address == 24'h0080F4)
                 bne_cross_fetch = cycle;
             if (vpa && vda && rwb && address == 24'h008100)
                 bne_cross_target_fetch = cycle;
+            if (vpa && vda && rwb && address == 24'h008102)
+                native_nop_fetch = cycle;
             if (vpa && vda && rwb && address == 24'h009003)
                 bra_same_fetch = cycle;
             if (vpa && vda && rwb && address == 24'h009007) begin
@@ -301,12 +304,16 @@ module ricoh_5a22_cycle_tb;
         memory[16'h8024] = 8'h4C; // JMP $80F0
         memory[16'h8025] = 8'hF0;
         memory[16'h8026] = 8'h80;
-        memory[16'h80F0] = 8'hA9; // LDA #$01 makes Z=0
-        memory[16'h80F1] = 8'h01;
-        memory[16'h80F2] = 8'hD0; // BNE across a page to $8100
-        memory[16'h80F3] = 8'h0C;
-        memory[16'h8100] = 8'hEA; // NOP at branch target; allow NMI sampling
-        memory[16'h8101] = 8'hDB; // STP after the NMI boundary
+        memory[16'h80F0] = 8'h38; // SEC; XCE: the page-cross cycle exists in emulation mode only
+        memory[16'h80F1] = 8'hFB;
+        memory[16'h80F2] = 8'hA9; // LDA #$01 makes Z=0
+        memory[16'h80F3] = 8'h01;
+        memory[16'h80F4] = 8'hD0; // BNE across a page to $8100
+        memory[16'h80F5] = 8'h0A;
+        memory[16'h8100] = 8'h18; // CLC; XCE: back to native mode before the NMI
+        memory[16'h8101] = 8'hFB;
+        memory[16'h8102] = 8'hEA; // NOP; the NMI is taken after this fetch
+        memory[16'h8103] = 8'hDB; // STP after the NMI boundary
         memory[16'h9000] = 8'h0E; // ASL $0010: check MLB on RMW read/write
         memory[16'h9001] = 8'h10;
         memory[16'h9002] = 8'h00;
@@ -368,7 +375,7 @@ module ricoh_5a22_cycle_tb;
         wait (dp_zero_read >= 0 && dp_zero_x_read >= 0
            && dp_offset_read >= 0 && dp_offset_x_read >= 0
            && bne_not_next_fetch >= 0 && bne_taken_target_fetch >= 0
-           && bne_cross_target_fetch >= 0);
+           && bne_cross_target_fetch >= 0 && native_nop_fetch >= 0);
           @(negedge clk);
           nmi_n = 1'b0;
           @(negedge clk);
@@ -409,8 +416,9 @@ module ricoh_5a22_cycle_tb;
         if (brl_same_target_fetch - brl_same_fetch != 4)
             $fatal(1, "same-page BRL used %0d cycles, expected 4",
                    brl_same_target_fetch - brl_same_fetch);
-        if (bra_cross_target_fetch - bra_cross_fetch != 4)
-            $fatal(1, "page-cross BRA used %0d cycles, expected 4",
+        // Native mode: the page-cross cycle is emulation-only (cycle_modes covers it there).
+        if (bra_cross_target_fetch - bra_cross_fetch != 3)
+            $fatal(1, "native page-cross BRA used %0d cycles, expected 3",
                    bra_cross_target_fetch - bra_cross_fetch);
         if (brl_cross_target_fetch - brl_cross_fetch != 4)
             $fatal(1, "page-cross BRL used %0d cycles, expected 4",

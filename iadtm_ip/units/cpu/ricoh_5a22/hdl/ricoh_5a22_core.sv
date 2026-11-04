@@ -912,7 +912,7 @@ module ricoh_5a22_core
                 end
                 S_EXEC: begin
                     r_wr    <= alu_y;
-                    if (x_branch && w_branch_page_cross)
+                    if (x_branch && w_branch_page_cross && reg_e)   // Page-cross cycle: emulation mode only
                         r_state <= S_BR_PEN;
                     else
                         r_state <= (dec_mn == MN_PEI) ? S_PUSH : ((x_dest == DST_MEM) ? S_WR : S_FETCH);

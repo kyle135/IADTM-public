@@ -27,6 +27,11 @@ module ricoh_5a22_cycle_modes_tb;
 
     localparam logic [15:0] TEST_PC = 16'h8100;
 
+    // Per-case extras: stay in emulation mode, and flag bits to set/clear before the test.
+    bit emu_mode = 1'b0;
+    logic [7:0] p_set = 8'h00;
+    logic [7:0] p_clr = 8'h00;
+
     int pass_count = 0;
     int fail_count = 0;
     int cycle;
@@ -85,17 +90,21 @@ module ricoh_5a22_cycle_modes_tb;
         put(16'h0114, 8'hFF); put(16'h0115, 8'h20); put(16'h0116, 8'h00);
 
         a = 16'h8000;
-        put(a++, 8'h18);                                 // CLC
-        put(a++, 8'hFB);                                 // XCE
-        put(a++, 8'hC2); put(a++, 8'h30);                // REP #$30
-        put(a++, 8'hA9); put(a++, d_reg[7:0]); put(a++, d_reg[15:8]);   // LDA #D
-        put(a++, 8'h5B);                                 // TCD
-        put(a++, 8'hA2); put(a++, x_reg[7:0]); put(a++, x_reg[15:8]);   // LDX #X
-        put(a++, 8'hA0); put(a++, y_reg[7:0]); put(a++, y_reg[15:8]);   // LDY #Y
-        if (!m16 || !x16) begin
-            put(a++, 8'hE2);                             // SEP
-            put(a++, {2'b00, !m16, !x16, 4'b0000});
+        if (!emu_mode) begin
+            put(a++, 8'h18);                             // CLC
+            put(a++, 8'hFB);                             // XCE
+            put(a++, 8'hC2); put(a++, 8'h30);            // REP #$30
+            put(a++, 8'hA9); put(a++, d_reg[7:0]); put(a++, d_reg[15:8]);   // LDA #D
+            put(a++, 8'h5B);                             // TCD
+            put(a++, 8'hA2); put(a++, x_reg[7:0]); put(a++, x_reg[15:8]);   // LDX #X
+            put(a++, 8'hA0); put(a++, y_reg[7:0]); put(a++, y_reg[15:8]);   // LDY #Y
+            if (!m16 || !x16) begin
+                put(a++, 8'hE2);                         // SEP
+                put(a++, {2'b00, !m16, !x16, 4'b0000});
+            end
         end
+        put(a++, 8'hC2); put(a++, p_clr);                // REP #p_clr
+        put(a++, 8'hE2); put(a++, p_set);                // SEP #p_set
         put(a++, 8'h4C); put(a++, TEST_PC[7:0]); put(a++, TEST_PC[15:8]);   // JMP TEST_PC
 
         put(TEST_PC,      op);
@@ -123,6 +132,46 @@ module ricoh_5a22_cycle_modes_tb;
             fail_count++;
             $display("[FAIL] %s: %0d cycles, expected %0d", name, got, expected);
         end
+    endtask
+
+    // Each conditional branch tests one flag; "taken when set" decides which polarity takes it.
+    task automatic branch_case(input string name, input logic [7:0] op, input logic [7:0] flag,
+                               input bit taken_when_set);
+        string tag;
+        for (int emu = 0; emu < 2; emu++) begin
+            emu_mode = emu[0];
+            tag = emu ? "emu" : "native";
+            p_set = taken_when_set ? flag : 8'h00;
+            p_clr = taken_when_set ? 8'h00 : flag;
+            run_case({name, " taken ", tag},        op, 8'h10, 8'h00, 8'h00, 2, 16'h0000, 16'h0001, 16'h0001, 0, 0, 3);
+            run_case({name, " taken cross ", tag},  op, 8'hF0, 8'h00, 8'h00, 2, 16'h0000, 16'h0001, 16'h0001, 0, 0, emu ? 4 : 3);
+            p_set = taken_when_set ? 8'h00 : flag;
+            p_clr = taken_when_set ? flag : 8'h00;
+            run_case({name, " not taken ", tag},    op, 8'h10, 8'h00, 8'h00, 2, 16'h0000, 16'h0001, 16'h0001, 0, 0, 2);
+        end
+        emu_mode = 1'b0;
+        p_set = 8'h00;
+        p_clr = 8'h00;
+    endtask
+
+    task automatic branch_matrix();
+        branch_case("BPL", 8'h10, 8'h80, 1'b0);
+        branch_case("BMI", 8'h30, 8'h80, 1'b1);
+        branch_case("BVC", 8'h50, 8'h40, 1'b0);
+        branch_case("BVS", 8'h70, 8'h40, 1'b1);
+        branch_case("BCC", 8'h90, 8'h01, 1'b0);
+        branch_case("BCS", 8'hB0, 8'h01, 1'b1);
+        branch_case("BNE", 8'hD0, 8'h02, 1'b0);
+        branch_case("BEQ", 8'hF0, 8'h02, 1'b1);
+        emu_mode = 1'b0;
+        p_set = 8'h00;
+        p_clr = 8'h00;
+        for (int emu = 0; emu < 2; emu++) begin
+            emu_mode = emu[0];
+            run_case("BRA",        8'h80, 8'h10, 8'h00, 8'h00, 2, 16'h0000, 16'h0001, 16'h0001, 0, 0, 3);
+            run_case("BRA cross",  8'h80, 8'hF0, 8'h00, 8'h00, 2, 16'h0000, 16'h0001, 16'h0001, 0, 0, emu ? 4 : 3);
+        end
+        emu_mode = 1'b0;
     endtask
 
     initial begin
@@ -185,6 +234,12 @@ module ricoh_5a22_cycle_modes_tb;
         run_case("INC abs,X cross", 8'hFE, 8'hFF, 8'h20, 8'h00, 3, 16'h0000, 16'h0001, 16'h0001, 0, 0, 7);
         run_case("INC abs,X M16",   8'hFE, 8'h00, 8'h20, 8'h00, 3, 16'h0000, 16'h0001, 16'h0001, 1, 0, 9);
         run_case("INC A",           8'h1A, 8'h00, 8'h00, 8'h00, 1, 16'h0000, 16'h0001, 16'h0001, 0, 0, 2);
+
+        // Conditional branches: 2 cycles not taken, 3 taken, +1 for a page cross in emulation
+        // mode only. The cross cases branch backwards from $8102 into page $80.
+        branch_matrix();
+        run_case("BRL",             8'h82, 8'h10, 8'h00, 8'h00, 3, 16'h0000, 16'h0001, 16'h0001, 0, 0, 4);
+        run_case("BRL back",        8'h82, 8'h00, 8'hFF, 8'h00, 3, 16'h0000, 16'h0001, 16'h0001, 0, 0, 4);
 
         $display("[ricoh_5a22_cycle_modes_tb] %0d PASS, %0d FAIL", pass_count, fail_count);
         if (fail_count != 0) $fatal(1, "cycle-count mismatches");

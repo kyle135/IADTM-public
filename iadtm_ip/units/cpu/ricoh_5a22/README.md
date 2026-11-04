@@ -153,12 +153,13 @@ timing is still open.
   `$FFEA/$FFEB` with VPB active-low and VDA-only qualification, and a two-clock
   RDY hold during a branch penalty. The native NMI handler runs `ASL $0010` to
   check MLB on the RMW read/write phases. `make cycle_modes` counts the clocks
-  from opcode fetch to the next opcode fetch for 54 cases (immediate, absolute,
+  from opcode fetch to the next opcode fetch for 108 cases (all eight conditional branches, BRA, and BRL in emulation and native mode, and (immediate, absolute,
   absolute long, indexed, `(dp,X)`, `(dp),Y`, `[dp]`, `[dp],Y`, `sr,S`,
   `(sr,S),Y`; loads, stores, and read-modify-write; M16, X16, D[7:0]!=0, and
-  page-cross variants). A register-only instruction executes in the cycle its
+  page-cross variants). A taken branch adds the page-cross cycle in emulation
+  mode only. A register-only instruction executes in the cycle its
   last operand or data byte arrives, so the next opcode fetch follows it
-  directly. Conditional branch variants, stack/jump/call/return/block-move
+  directly. Stack/jump/call/return/block-move
   timing, interrupt sampling, broader MLB traces, and other WAI/RDY
   interactions still need WDC-table coverage.
 - Gates 8-12 remain: 65816 functional-ROM verification, synthesis closure, SNES
