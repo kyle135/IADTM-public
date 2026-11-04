@@ -38,6 +38,9 @@ joypad_check:
 clkdiv_check:
 	$(call snes_bench,snes_clkdiv_tb)
 
+bbus_check:
+	$(call snes_bench,snes_bbus_tb)
+
 dma_check:
 	$(call snes_bench,snes_dma_tb)
 
@@ -48,13 +51,13 @@ snes_check:
 	$(call snes_bench,snes_tb)
 
 lint:
-	$(foreach m,muldiv timing joypad clkdiv dma cpu_io,$(VERILATOR) --lint-only -Wall $(addprefix -I,$(VERILOG_INCLUDE)) --top-module snes_$(m) $(VERILOG_HDL_FILES);)
+	$(foreach m,muldiv timing joypad clkdiv dma bbus cpu_io,$(VERILATOR) --lint-only -Wall $(addprefix -I,$(VERILOG_INCLUDE)) --top-module snes_$(m) $(VERILOG_HDL_FILES);)
 	$(VERILATOR) --lint-only -Wall $(addprefix -I,$(VERILOG_INCLUDE)) -Wno-UNOPTFLAT --top-module snes $(VERILOG_HDL_FILES)
 
-check: lint muldiv_check timing_check joypad_check clkdiv_check dma_check cpu_io_check snes_check
+check: lint muldiv_check timing_check joypad_check clkdiv_check dma_check bbus_check cpu_io_check snes_check
 
 # Quartus map+fit+sta of each block on the EP4CGX150DF31I7 (needs Quartus 18.0).
 quartus_check:
 	bash sw/quartus_fit.sh
 
-.PHONY: clean lint muldiv_check timing_check joypad_check clkdiv_check dma_check cpu_io_check snes_check check quartus_check
+.PHONY: clean lint muldiv_check timing_check joypad_check clkdiv_check dma_check bbus_check cpu_io_check snes_check check quartus_check

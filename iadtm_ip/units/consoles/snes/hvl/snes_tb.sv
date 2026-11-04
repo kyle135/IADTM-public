@@ -3,7 +3,9 @@
 
 // Top-level check: the `snes` system runs a ROM from a modelled cartridge and exercises
 // WRAM (including the $7E/$7F banks and the low mirror), math, NMI, joypad auto-read and
-// general DMA in both directions, with the CPU held while the DMA owns the buses.
+// general DMA in both directions (CPU held while the DMA owns the buses), the $2180 WRAM
+// port from the CPU and from DMA, and smoke-ROM checks: reset vector fetch, pass PC reached,
+// no cartridge writes.
 module snes_tb;
     logic clk = 1'b0;
     logic rst_n = 1'b0;
@@ -13,6 +15,8 @@ module snes_tb;
     logic [7:0] rom [0:32767];
 
     wire [7:0] bbus_adr, wdat;
+    wire [31:0] apu_to;
+    int prog_end;
     wire bbus_rd, bbus_wr;
     logic [7:0] b_log_adr [0:15];
     logic [7:0] b_log_dat [0:15];
@@ -24,10 +28,10 @@ module snes_tb;
 
     snes dut (
         .i_clk(clk), .i_rst_n(rst_n), .i_port1(2'b01), .i_port2(2'b10), .i_overscan(1'b0),
-        .i_cart_dat(cart_dat), .i_bbus_dat(8'hB0 ^ bbus_adr), .i_abort_n(1'b1),
+        .i_cart_dat(cart_dat), .i_bbus_dat(8'hB0 ^ bbus_adr), .i_abort_n(1'b1), .i_apu_from(32'hD4C3B2A1),
         .o_cart_adr(cart_adr), .o_cart_rd(cart_rd), .o_cart_wr(cart_wr), .o_bbus_adr(bbus_adr),
         .o_bbus_rd(bbus_rd), .o_bbus_wr(bbus_wr), .o_wdat(wdat), .o_joy_latch(), .o_joy_clk1(), .o_joy_clk2(),
-        .o_dot_tick(), .o_h(), .o_v(), .o_vblank(vblank), .o_hblank()
+        .o_dot_tick(), .o_h(), .o_v(), .o_vblank(vblank), .o_hblank(), .o_apu_to(apu_to)
     );
 
     int pass_count = 0;
@@ -39,6 +43,10 @@ module snes_tb;
     int clocks = 0;
 
     int busy_clocks = 0;
+    int vec_lo_reads = 0;
+    int vec_hi_reads = 0;
+    int cart_writes = 0;
+    int pass_pc_hits = 0;
     int rdy_in_busy = 0;
     int adr_moved = 0;
     int dma_runs = 0;
@@ -46,6 +54,10 @@ module snes_tb;
     logic [23:0] adr_q;
 
     always @(posedge clk) if (rst_n) begin
+        if (cart_rd && cart_adr == 24'h00FFFC) vec_lo_reads <= vec_lo_reads + 1;
+        if (cart_rd && cart_adr == 24'h00FFFD) vec_hi_reads <= vec_hi_reads + 1;
+        if (cart_wr) cart_writes <= cart_writes + 1;
+        if (cart_rd && cart_adr == 24'(loop_pc)) pass_pc_hits <= pass_pc_hits + 1;
         if (bbus_wr && nb < 16) begin
             b_log_adr[nb] <= bbus_adr;
             b_log_dat[nb] <= wdat;
@@ -117,6 +129,25 @@ module snes_tb;
         sta_imm(16'h4315, 8'h03); sta_imm(16'h4316, 8'h00);
         sta_imm(16'h420B, 8'h03);              // start both channels; the CPU stalls here
         sta_imm(16'h001A, 8'h77);              // runs only after the DMA finishes
+        // WRAM port from the CPU: write two bytes at $0300, read them back
+        sta_imm(16'h2181, 8'h00); sta_imm(16'h2182, 8'h03); sta_imm(16'h2183, 8'h00);
+        sta_imm(16'h2180, 8'hC1); sta_imm(16'h2180, 8'hC2);
+        sta_imm(16'h2181, 8'h00); sta_imm(16'h2182, 8'h03);
+        lda_sta(16'h2180, 8'h1B); lda_sta(16'h2180, 8'h1C);
+        // WRAM fill by DMA: ch2 fixed A-bus byte ($00:8800) -> $2180, 8 bytes at $0400
+        sta_imm(16'h2181, 8'h00); sta_imm(16'h2182, 8'h04);
+        sta_imm(16'h4320, 8'h08); sta_imm(16'h4321, 8'h80);
+        sta_imm(16'h4322, 8'h00); sta_imm(16'h4323, 8'h88); sta_imm(16'h4324, 8'h00);
+        sta_imm(16'h4325, 8'h08); sta_imm(16'h4326, 8'h00);
+        sta_imm(16'h420B, 8'h04);
+        // APU ports (with a mirror) and the H/V counter latch
+        sta_imm(16'h2140, 8'h5A); sta_imm(16'h2143, 8'hA5); sta_imm(16'h2146, 8'h77);
+        lda_sta(16'h2141, 8'h1D); lda_sta(16'h2147, 8'h1E);
+        emit(8'hAD); emit(8'h37); emit(8'h21);   // LDA $2137: latch H/V
+        lda_sta(16'h213C, 8'h30); lda_sta(16'h213C, 8'h31);
+        lda_sta(16'h213D, 8'h32); lda_sta(16'h213D, 8'h33);
+        lda_sta(16'h213F, 8'h34);
+        prog_end = pc;
         sta_imm(16'h4200, 8'h81);              // NMI and joypad auto-read on
         begin
             loop_pc = pc;
@@ -150,7 +181,28 @@ module snes_tb;
         check("wram $7F1234", int'(dut.r_wram[17'h11234]), 8'h5A);
         check("LDA $7F1234", int'(dut.r_wram[24]), 8'h5A);
         check("LDA $7E0010 mirror", int'(dut.r_wram[25]), 42);
-        check("dma runs", dma_runs, 1);
+        check("dma runs", dma_runs, 2);
+        check("apu ports to APU", int'(apu_to), 32'hA577005A);
+        check("apu read port 1", int'(dut.r_wram[29]), 8'hB2);
+        check("apu read mirror $2147 -> port 3", int'(dut.r_wram[30]), 8'hD4);
+        check("OPHCT low", int'(dut.r_wram[48]), int'(dut.u_bb.r_h_lat[7:0]));
+        check("OPHCT high", int'(dut.r_wram[49]), int'(dut.u_bb.r_h_lat[8]));
+        check("OPVCT low", int'(dut.r_wram[50]), int'(dut.u_bb.r_v_lat[7:0]));
+        check("OPVCT high", int'(dut.r_wram[51]), int'(dut.u_bb.r_v_lat[8]));
+        check("latch status", int'(dut.r_wram[52]), 8'h43);
+        check("latched counters plausible", (dut.u_bb.r_v_lat > 0 && dut.u_bb.r_v_lat < 30 && dut.u_bb.r_h_lat < 340) ? 1 : 0, 1);
+        check("program fits below data", (prog_end < 32'h8800) ? 1 : 0, 1);
+        check("wm port write[0]", int'(dut.r_wram[16'h0300]), 8'hC1);
+        check("wm port write[1]", int'(dut.r_wram[16'h0301]), 8'hC2);
+        check("wm port read[0]", int'(dut.r_wram[27]), 8'hC1);
+        check("wm port read[1]", int'(dut.r_wram[28]), 8'hC2);
+        for (int i = 0; i < 8; i++) check($sformatf("wm dma fill %0d", i), int'(dut.r_wram[16'h0400 + i]), 8'h11);
+        check("wm dma fill end", int'(dut.r_wram[16'h0408]), 8'h00);
+        check("wm address after fill", int'(dut.r_wmadd), 17'h0408);
+        check("reset vector low read", vec_lo_reads >= 1 ? 1 : 0, 1);
+        check("reset vector high read", vec_hi_reads >= 1 ? 1 : 0, 1);
+        check("pass PC reached", pass_pc_hits >= 1 ? 1 : 0, 1);
+        check("no cart writes", cart_writes, 0);
         check("dma b writes", nb, 4);
         for (int i = 0; i < 4; i++) begin
             check($sformatf("dma b adr %0d", i), int'(b_log_adr[i]), 8'h18);
@@ -158,7 +210,7 @@ module snes_tb;
         end
         for (int i = 0; i < 3; i++)
             check($sformatf("dma b2a wram %0d", i), int'(dut.r_wram[16'h0200 + i]), 8'hB0 ^ 8'h39);
-        check("dma busy clocks", (busy_clocks >= 56 && busy_clocks <= 80) ? 1 : 0, 1);
+        check("dma busy clocks", (busy_clocks >= 120 && busy_clocks <= 150) ? 1 : 0, 1);
         check("cpu rdy low in dma", rdy_in_busy, 0);
         check("cpu address frozen in dma", adr_moved, 0);
         check("cpu resumed after dma", int'(dut.r_wram[26]), 8'h77);

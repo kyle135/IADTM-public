@@ -10,6 +10,9 @@
 //        banks $00-$3F/$80-$BF  $0000-$1FFF WRAM mirror   $2100-$21FF B-bus
 //                               $4016/$4017, $4200-$421F on-chip I/O
 //                               $4300-$437F, $420B/$420C DMA/HDMA (snes_dma)
+//                               $2180-$2183 WRAM port (data, 17-bit address; CPU and DMA)
+//                               $2140-$217F APU ports, $2137/$213C/$213D/$213F counter latch
+//                               (snes_bbus); the rest of $21xx goes to the external PPU
 //                               $6000-$FFFF cartridge
 //        banks $7E/$7F          WRAM          banks $40-$7D and $C0-$FF  cartridge
 //      i_clk is the 21.477 MHz master clock. The PPU, APU, DMA and cartridge devices live
@@ -30,6 +33,7 @@ module snes
     input  wire  [7:0]   i_cart_dat,            // Cartridge read data
     input  wire  [7:0]   i_bbus_dat,            // B-bus (PPU/APU) read data
     input  wire          i_abort_n,             // [/ABORT] from the system (normally 1)
+    input  wire  [31:0]  i_apu_from,            // APU port outputs {port3..port0}
     //------------------------------------------//---------------------------------------
     // Outputs                                  // Descriptions
     //------------------------------------------//---------------------------------------
@@ -47,7 +51,8 @@ module snes
     output logic [8:0]   o_h,                   // H counter
     output logic [8:0]   o_v,                   // V counter
     output logic         o_vblank,              // In V-blank
-    output logic         o_hblank               // In H-blank
+    output logic         o_hblank,              // In H-blank
+    output logic [31:0]  o_apu_to               // Bytes the CPU wrote to the APU ports {port3..port0}
 );
 
     (* ramstyle = "M9K, no_rw_check" *) logic [7:0]  r_wram [0:131071];
@@ -66,7 +71,11 @@ module snes
     logic [23:0] w_dma_a_adr, w_bus_adr;
     logic        w_dma_a_rd, w_dma_a_wr, w_dma_b_rd, w_dma_b_wr;
     logic        w_bus_rd, w_bus_wr, w_cpu_cycle, w_cpu_wr_strobe, w_dma_re, w_dma_we;
-    logic [16:0] w_wram_adr;
+    logic [16:0] w_wram_adr, w_wram_rd_adr, r_wmadd;
+    logic [7:0]  w_b_adr, w_b_din;
+    logic [7:0]  w_bb_dat;
+    logic        w_bb_rd_own, w_bb_wr_own, w_b_rd_stb, r_brd_q;
+    logic        w_b_rd, w_b_wr_stb, w_wm, w_wm_data, w_wm_rd, w_wm_rd_stb, w_wm_wr_stb;
     /* verilator lint_off UNUSEDSIGNAL */
     logic        w_vp_n, w_ml_n, w_mx, w_e, w_fastrom;
     /* verilator lint_on UNUSEDSIGNAL */
@@ -89,16 +98,53 @@ module snes
     // Registers in $4000-$43FF are claimed by the on-chip I/O (or read as 0), not the cart.
     assign w_io_hit_any  = w_bank_lo && (w_bus_adr[15:10] == 6'b010000);
 
+    // B-bus access of whichever master owns the buses. $2180-$2183 is the WRAM port and
+    // stays inside this module; data reads use the WRAM read port at the port address.
+    assign w_b_adr     = w_dma_busy ? w_dma_b_adr : w_adr[7:0];
+    assign w_b_rd      = w_dma_busy ? w_dma_b_rd : (w_bbus_sel && w_bus_rd);
+    assign w_b_wr_stb  = w_dma_busy ? w_dma_b_wr : (w_bbus_sel && w_cpu_wr_strobe);
+    assign w_wm        = (w_b_adr[7:2] == 6'b100000);
+    assign w_wm_data   = w_wm && (w_b_adr[1:0] == 2'b00);
+    assign w_wm_rd     = w_b_rd && w_wm_data;
+    assign w_wm_wr_stb = w_b_wr_stb && w_wm;
+    // One strobe per B-bus read: at the CPU cycle end, or when the DMA read slot ends.
+    assign w_b_rd_stb  = w_dma_busy ? (r_brd_q && !w_b_rd) : (w_b_rd && w_rdy && w_cpu_cycle);
+    assign w_wm_rd_stb = w_b_rd_stb && w_wm_data;
+    assign w_b_din     = w_wm_rd ? r_wram_q : w_bb_rd_own ? w_bb_dat : i_bbus_dat;
+    assign w_wram_rd_adr = w_wm_rd ? r_wmadd : w_wram_adr;
+
     always_ff @(posedge i_clk) begin : WRAM
-        r_wram_q <= r_wram[w_wram_adr];
-        if (w_wram_sel && (w_dma_busy ? w_dma_a_wr : w_cpu_wr_strobe)) r_wram[w_wram_adr] <= o_wdat;
+        r_wram_q <= r_wram[w_wram_rd_adr];
+        if (w_wm_wr_stb && w_wm_data) r_wram[r_wmadd] <= o_wdat;
+        else if (w_wram_sel && (w_dma_busy ? w_dma_a_wr : w_cpu_wr_strobe)) r_wram[w_wram_adr] <= o_wdat;
     end : WRAM
+
+    always_ff @(posedge i_clk) begin : B_EDGE
+        r_brd_q <= w_dma_busy && w_b_rd;
+    end : B_EDGE
+
+    always_ff @(posedge i_clk, negedge i_rst_n) begin : WRAM_PORT
+        if (!i_rst_n) begin
+            r_wmadd  <= 17'd0;
+        end
+        else begin
+            if (w_wm_wr_stb) begin
+                case (w_b_adr[1:0])
+                    2'd0:    r_wmadd <= r_wmadd + 17'd1;
+                    2'd1:    r_wmadd[7:0]  <= o_wdat;
+                    2'd2:    r_wmadd[15:8] <= o_wdat;
+                    default: r_wmadd[16]   <= o_wdat[0];
+                endcase
+            end
+            else if (w_wm_rd_stb) r_wmadd <= r_wmadd + 17'd1;
+        end
+    end : WRAM_PORT
 
     always_comb begin : READ_MUX
         if (w_dma_hit)       w_cpu_din = w_dma_dat;
         else if (w_io_hit && !w_dma_busy) w_cpu_din = w_io_dat;
         else if (w_wram_sel) w_cpu_din = r_wram_q;
-        else if (w_bbus_sel) w_cpu_din = i_bbus_dat;
+        else if (w_bbus_sel) w_cpu_din = w_b_din;
         else if (w_cart_sel) w_cpu_din = i_cart_dat;
         else                 w_cpu_din = 8'h00;
     end : READ_MUX
@@ -110,9 +156,9 @@ module snes
     assign o_cart_adr = w_bus_adr;
     assign o_cart_rd  = w_cart_sel && w_bus_rd;
     assign o_cart_wr  = w_cart_sel && w_bus_wr;
-    assign o_bbus_adr = w_dma_busy ? w_dma_b_adr : w_adr[7:0];
-    assign o_bbus_rd  = w_dma_busy ? w_dma_b_rd : (w_bbus_sel && w_bus_rd);
-    assign o_bbus_wr  = w_dma_busy ? w_dma_b_wr : (w_bbus_sel && w_bus_wr);
+    assign o_bbus_adr = w_b_adr;
+    assign o_bbus_rd  = w_b_rd && !w_wm && !w_bb_rd_own;
+    assign o_bbus_wr  = (w_dma_busy ? w_dma_b_wr : (w_bbus_sel && w_bus_wr)) && !w_wm && !w_bb_wr_own;
     assign o_wdat     = w_dma_busy ? w_dma_wdat : w_cpu_wdat;
 
     rico_5a22 u_cpu (
@@ -123,10 +169,17 @@ module snes
         .o_e(w_e)
     );
 
+    snes_bbus u_bb (
+        .i_clk(i_clk), .i_rst_n(i_rst_n), .i_adr(w_b_adr), .i_dat(o_wdat),
+        .i_wr_stb(w_b_wr_stb), .i_rd_stb(w_b_rd_stb), .i_h(o_h), .i_v(o_v),
+        .i_apu_from(i_apu_from), .o_apu_to(o_apu_to), .o_dat(w_bb_dat),
+        .o_rd_own(w_bb_rd_own), .o_wr_own(w_bb_wr_own)
+    );
+
     snes_dma u_dma (
         .i_clk(i_clk), .i_rst_n(i_rst_n), .i_we(w_dma_we), .i_re(w_dma_re),
         .i_adr(w_adr[15:0]), .i_dat(w_cpu_wdat), .i_v(o_v), .i_hblank(o_hblank),
-        .i_vblank(o_vblank), .i_a_dat(r_cpu_din), .i_b_dat(i_bbus_dat),
+        .i_vblank(o_vblank), .i_a_dat(r_cpu_din), .i_b_dat(w_b_din),
         .o_dat(w_dma_dat), .o_hit(w_dma_hit), .o_busy(w_dma_busy),
         .o_a_adr(w_dma_a_adr), .o_a_rd(w_dma_a_rd), .o_a_wr(w_dma_a_wr),
         .o_b_adr(w_dma_b_adr), .o_b_rd(w_dma_b_rd), .o_b_wr(w_dma_b_wr),
