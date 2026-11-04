@@ -28,6 +28,7 @@ ALL_VERILOG_HDL_FILES += \
 	$(RICOH_5A22_HDL_DIRECTORY)/ricoh_5a22_core.sv \
 	$(RICOH_5A22_HDL_DIRECTORY)/ricoh_5a22_decoder.sv \
 	$(RICOH_5A22_HDL_DIRECTORY)/ricoh_5a22_instruction_register.sv \
+	$(RICOH_5A22_HDL_DIRECTORY)/ricoh_5a22_muldiv.sv \
 	$(RICOH_5A22_HDL_DIRECTORY)/ricoh_5a22_register_file.sv
 
 #------------------------------------------------------------------------------
@@ -36,5 +37,6 @@ ALL_VERILOG_HDL_FILES += \
 ALL_VERILOG_HVL_FILES += \
 	$(RICOH_5A22_HVL_DIRECTORY)/ricoh_5a22_alu_tb.sv \
 	$(RICOH_5A22_HVL_DIRECTORY)/ricoh_5a22_decoder_tb.sv \
+	$(RICOH_5A22_HVL_DIRECTORY)/ricoh_5a22_muldiv_tb.sv \
 	$(RICOH_5A22_HVL_DIRECTORY)/ricoh_5a22_regression_tb.sv \
 	$(RICOH_5A22_HVL_DIRECTORY)/ricoh_5a22_register_file_tb.sv

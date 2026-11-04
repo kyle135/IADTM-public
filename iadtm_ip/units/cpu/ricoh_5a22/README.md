@@ -178,7 +178,16 @@ sampling, WAI, and ABORT are checked by `make irq_check`.
   6502 functional test (not stored here); it reaches its success trap at
   `$3469` after 96M cycles. No public 65816-specific functional ROM is
   integrated; native-mode coverage comes from the directed regression.
-- Gates 10-12 remain: SNES registers/timers, DMA/HDMA, and system bring-up.
+- Gate 10 has started: `hdl/ricoh_5a22_muldiv.sv` implements the hardware
+  multiply/divide registers (`$4202-$4206` write, `$4214-$4217` read): an
+  8-cycle shift-add multiply and a 16-cycle restoring divide, with a divide by
+  zero giving quotient `$FFFF` and remainder equal to the dividend. Results are
+  published at completion, so an early read returns the previous value.
+  `make muldiv_check` runs 6,607 checks (swept multiplies and divides, edge
+  cases, latency, restart, byte read mux). The module is not yet wired into a
+  system map. Still to do for Gate 10: master-clock divider and `$420D` speed,
+  H/V counters and IRQ timer, NMI (`$4200/$4210`), and joypad auto-read.
+- Gates 11-12 remain: DMA/HDMA and system bring-up.
 
 ## Design Work Spec
 

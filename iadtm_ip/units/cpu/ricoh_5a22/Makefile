@@ -34,6 +34,13 @@ cycle_modes:
 	    $(RICOH_5A22_HVL_DIRECTORY)/ricoh_5a22_cycle_modes_tb.sv
 	/tmp/ricoh_5a22_cycle_modes_tb/sim
 
+muldiv_check:
+	$(VERILATOR) --binary --sv --timing --top-module ricoh_5a22_muldiv_tb \
+	    -Wno-fatal -Wno-TIMESCALEMOD -Wno-MULTITOP $(addprefix -I,$(VERILOG_INCLUDE)) \
+	    --Mdir /tmp/ricoh_5a22_muldiv_tb -o sim $(VERILOG_HDL_FILES) \
+	    $(RICOH_5A22_HVL_DIRECTORY)/ricoh_5a22_muldiv_tb.sv
+	/tmp/ricoh_5a22_muldiv_tb/sim
+
 irq_check:
 	$(VERILATOR) --binary --sv --timing --top-module ricoh_5a22_irq_tb \
 	    -Wno-fatal -Wno-TIMESCALEMOD -Wno-MULTITOP $(addprefix -I,$(VERILOG_INCLUDE)) \
@@ -52,15 +59,16 @@ synth_check:
 # Gate 8 regression floor: unit benches, directed regression, cycle/interrupt benches, synthesis.
 check:
 	bash sw/run_all.sh
-	$(MAKE) lint cycle_smoke cycle_modes irq_check synth_check
+	$(MAKE) lint cycle_smoke cycle_modes irq_check muldiv_check synth_check
 
-# Zero-warning Verilator lint (-Wall) of the core.
+# Zero-warning Verilator lint (-Wall) of the core and the SNES blocks.
 lint:
 	$(VERILATOR) --lint-only -Wall -Iinc --top-module rico_5a22 $(sort $(wildcard hdl/*.sv))
+	$(VERILATOR) --lint-only -Wall -Iinc --top-module ricoh_5a22_muldiv hdl/ricoh_5a22_muldiv.sv
 
 # Optional third-party Klaus Dormann 6502 functional test (ROM not stored in the repo):
 #   make klaus KLAUS_ROM=/path/to/6502_functional_test.bin
 klaus:
 	python3 sw/run_klaus.py --rom-bin $(KLAUS_ROM)
 
-.PHONY: clean regression cycle_smoke cycle_modes irq_check synth_check check klaus lint
+.PHONY: clean regression cycle_smoke cycle_modes irq_check synth_check check klaus lint muldiv_check
