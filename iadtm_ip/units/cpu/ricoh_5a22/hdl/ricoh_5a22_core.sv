@@ -203,6 +203,14 @@ module ricoh_5a22_core
     logic        w_ret_last;                    // Final pull of RTS/RTL/RTI
     logic        w_ret_hi_save;                 // RTL/native RTI latches the PC high byte
     logic        w_unused;
+    logic [23:0] w_opr_now;       // Operand bytes including the byte arriving in S_OPR
+    logic [15:0] w_data_now;      // Read data including the byte arriving in S_RD
+    logic        w_abs_direct;    // Absolute-family mode that skips S_EA
+    logic        w_abs_pen;       // Indexed absolute access that needs the internal cycle
+    logic        w_dpiy_pen;      // (dp),Y access that needs the internal cycle
+    logic        w_fold_imm;      // Immediate instruction executes in its last operand cycle
+    logic        w_fold_rd;       // Memory-read instruction executes in its last read cycle
+    logic        w_exec_now;      // Execute the register update in this cycle
 
     //-----------------------------------------------------------------------------------
     // Continuous assignments and combinational logic: decode support
@@ -239,12 +247,23 @@ module ricoh_5a22_core
     //-----------------------------------------------------------------------------------
     // Continuous assignments and combinational logic: address generation
     //-----------------------------------------------------------------------------------
+    always_comb begin : OPR_NOW
+        w_opr_now = r_opr;
+        if (r_state == S_OPR) begin
+            case (r_cnt)
+                2'd0:    w_opr_now[7:0]   = i_dat;
+                2'd1:    w_opr_now[15:8]  = i_dat;
+                default: w_opr_now[23:16] = i_dat;
+            endcase
+        end
+    end : OPR_NOW
+
     assign w_dp_wrap = reg_e && (reg_d[7:0] == 8'h00);            // Page-wrapped direct page
-    assign w_dp_ea   = reg_d + {8'h00, r_opr[7:0]};
-    assign w_dpx_ea  = w_dp_wrap ? {reg_d[15:8], r_opr[7:0] + reg_x[7:0]}
-                                 : (reg_d + {8'h00, r_opr[7:0]} + reg_x);
-    assign w_dpy_ea  = w_dp_wrap ? {reg_d[15:8], r_opr[7:0] + reg_y[7:0]}
-                                 : (reg_d + {8'h00, r_opr[7:0]} + reg_y);
+    assign w_dp_ea   = reg_d + {8'h00, w_opr_now[7:0]};
+    assign w_dpx_ea  = w_dp_wrap ? {reg_d[15:8], w_opr_now[7:0] + reg_x[7:0]}
+                                 : (reg_d + {8'h00, w_opr_now[7:0]} + reg_x);
+    assign w_dpy_ea  = w_dp_wrap ? {reg_d[15:8], w_opr_now[7:0] + reg_y[7:0]}
+                                 : (reg_d + {8'h00, w_opr_now[7:0]} + reg_y);
 
     always_comb begin : EA_NEXT
         case (dec_am)
@@ -254,22 +273,31 @@ module ricoh_5a22_core
             AM_DPI:    w_ea_next = {8'h00, w_dp_ea};
             AM_DPIY:   w_ea_next = {8'h00, w_dp_ea};
             AM_DPIX:   w_ea_next = {8'h00, w_dpx_ea};
-            AM_ABS:    w_ea_next = {reg_dbr, r_opr[15:0]};
-            AM_ABSX:   w_ea_next = {reg_dbr, r_opr[15:0]} + {8'h00, reg_x};
-            AM_ABSY:   w_ea_next = {reg_dbr, r_opr[15:0]} + {8'h00, reg_y};
-            AM_ABSI:   w_ea_next = {8'h00, r_opr[15:0]};
-            AM_ABSIX:  w_ea_next = {reg_pbr, r_opr[15:0] + reg_x};
+            AM_ABS:    w_ea_next = {reg_dbr, w_opr_now[15:0]};
+            AM_ABSX:   w_ea_next = {reg_dbr, w_opr_now[15:0]} + {8'h00, reg_x};
+            AM_ABSY:   w_ea_next = {reg_dbr, w_opr_now[15:0]} + {8'h00, reg_y};
+            AM_ABSI:   w_ea_next = {8'h00, w_opr_now[15:0]};
+            AM_ABSIX:  w_ea_next = {reg_pbr, w_opr_now[15:0] + reg_x};
             AM_DPIL:   w_ea_next = {8'h00, w_dp_ea};
             AM_DPILY:  w_ea_next = {8'h00, w_dp_ea};
-            AM_ABSIL:  w_ea_next = {8'h00, r_opr[15:0]};
-            AM_ABSL:   w_ea_next = r_opr;
-            AM_ABSLX:  w_ea_next = r_opr + {8'h00, reg_x};
-            AM_SR:     w_ea_next = {8'h00, reg_s + {8'h00, r_opr[7:0]}};
-            AM_SRIY:   w_ea_next = {8'h00, reg_s + {8'h00, r_opr[7:0]}};
+            AM_ABSIL:  w_ea_next = {8'h00, w_opr_now[15:0]};
+            AM_ABSL:   w_ea_next = w_opr_now;
+            AM_ABSLX:  w_ea_next = w_opr_now + {8'h00, reg_x};
+            AM_SR:     w_ea_next = {8'h00, reg_s + {8'h00, w_opr_now[7:0]}};
+            AM_SRIY:   w_ea_next = {8'h00, reg_s + {8'h00, w_opr_now[7:0]}};
             AM_STK_DPI: w_ea_next = {8'h00, w_dp_ea};
-            default:   w_ea_next = {reg_dbr, r_opr[15:0]};
+            default:   w_ea_next = {reg_dbr, w_opr_now[15:0]};
         endcase
     end : EA_NEXT
+
+    assign w_abs_direct = (w_disp == S_EA) && !dec_jmp && !dec_call
+                       && (dec_am == AM_ABS || dec_am == AM_ABSL || dec_am == AM_ABSLX
+                           || dec_am == AM_ABSX || dec_am == AM_ABSY);
+    assign w_abs_pen    = (dec_am == AM_ABSX || dec_am == AM_ABSY)
+                       && (w_is_store || dec_rmw || !w_idx8
+                           || ({1'b0, w_opr_now[7:0]} + {1'b0, (dec_am == AM_ABSX) ? reg_x[7:0] : reg_y[7:0]}) >= 9'h100);
+    assign w_dpiy_pen   = w_is_store || dec_rmw || !w_idx8
+                       || ({1'b0, r_tmp[7:0]} + {1'b0, reg_y[7:0]}) >= 9'h100;
 
     assign w_ea_indirect = (dec_am == AM_DPI) || (dec_am == AM_DPIX) || (dec_am == AM_DPIY)
                         || (dec_am == AM_ABSI) || (dec_am == AM_ABSIX) || (dec_am == AM_DPIL)
@@ -298,7 +326,8 @@ module ricoh_5a22_core
     // Continuous assignments and combinational logic: execute decode
     //-----------------------------------------------------------------------------------
     assign w_is_imm  = (dec_am == AM_IMM_M) || (dec_am == AM_IMM_X) || (dec_am == AM_IMM_8);
-    assign w_operand = (dec_am == AM_ACC) ? reg_c : (w_is_imm ? r_opr[15:0] : r_data);
+    assign w_data_now = (r_state == S_RD) ? (w_wide ? {i_dat, r_data[7:0]} : {8'h00, i_dat}) : r_data;
+    assign w_operand  = (dec_am == AM_ACC) ? reg_c : (w_is_imm ? w_opr_now[15:0] : w_data_now);
 
     always_comb begin : OPERAND_WIDTH
         case (dec_wsel)
@@ -378,8 +407,8 @@ module ricoh_5a22_core
             MN_CLD: begin x_p_we = 1'b1; x_p_val = reg_p & ~8'h08; end
             MN_SED: begin x_p_we = 1'b1; x_p_val = reg_p |  8'h08; end
             MN_CLV: begin x_p_we = 1'b1; x_p_val = reg_p & ~8'h40; end
-            MN_REP: begin x_p_we = 1'b1; x_p_val = (reg_p & ~r_opr[7:0]) | w_pull_mask; end
-            MN_SEP: begin x_p_we = 1'b1; x_p_val = reg_p | r_opr[7:0]; end
+            MN_REP: begin x_p_we = 1'b1; x_p_val = (reg_p & ~w_opr_now[7:0]) | w_pull_mask; end
+            MN_SEP: begin x_p_we = 1'b1; x_p_val = reg_p | w_opr_now[7:0]; end
             MN_XCE: begin
                 x_p_we  = 1'b1;
                 x_xce   = 1'b1;
@@ -403,6 +432,17 @@ module ricoh_5a22_core
 
     assign w_fl_bits = {alu_n, alu_v, 4'b0000, alu_z, alu_c};
     assign w_fl_mask = {x_fmask[3], x_fmask[2], 4'b0000, x_fmask[1], x_fmask[0]};
+
+    // An instruction with no write-back to memory and no PC change updates its registers in
+    // the same cycle as its last operand or data byte arrives, as the 65C816 does, so the next
+    // opcode fetch follows that cycle directly.
+    assign w_fold_imm = (r_state == S_OPR) && w_is_imm && (w_disp == S_EXEC)
+                     && ({1'b0, r_cnt} + 3'd1 == w_nopr)
+                     && !x_branch && !x_brl && !x_jump && (x_dest != DST_MEM);
+    assign w_fold_rd  = (r_state == S_RD) && !(w_wide && r_cnt == 2'd0) && !dec_rmw
+                     && !x_branch && !x_brl && !x_jump && (x_dest != DST_MEM)
+                     && (dec_mn != MN_PEI);
+    assign w_exec_now = (r_state == S_EXEC) || w_fold_imm || w_fold_rd;
 
     //-----------------------------------------------------------------------------------
     //-----------------------------------------------------------------------------------
@@ -682,72 +722,72 @@ module ricoh_5a22_core
                     we_pc = 2'b11;
                     pc_in = {i_dat, r_tmp[7:0]};
                 end
-                S_EXEC: begin
-                    case (x_dest)
-                        DST_C: begin
-                            we_c = w_wide ? 2'b11 : 2'b01;
-                            if (x_xba) begin
-                                we_c = 2'b11;
-                                c_in = {reg_c[7:0], reg_c[15:8]};
-                            end
-                        end
-                        DST_X:   we_x = w_wide ? 2'b11 : 2'b01;
-                        DST_Y:   we_y = w_wide ? 2'b11 : 2'b01;
-                        DST_S: begin
-                            we_s = 2'b11;
-                            s_in = alu_y;
-                        end
-                        DST_D: begin
-                            we_d = 2'b11;
-                            d_in = alu_y;
-                        end
-                        DST_DBR: begin
-                            we_dbr = 1'b1;
-                            dbr_in = alu_y[7:0];
-                        end
-                        default: ;
-                    endcase
-                    if (x_p_we) begin
-                        we_p = 1'b1;
-                        p_in = x_p_val;
-                        if (x_p_val[4]) begin               // X=1 zeroes the index high bytes
-                            we_x = 2'b10;
-                            x_in = 16'h0000;
-                            we_y = 2'b10;
-                            y_in = 16'h0000;
-                        end
+                default: ;
+            endcase
+            if (w_exec_now) begin
+            case (x_dest)
+                DST_C: begin
+                    we_c = w_wide ? 2'b11 : 2'b01;
+                    if (x_xba) begin
+                        we_c = 2'b11;
+                        c_in = {reg_c[7:0], reg_c[15:8]};
                     end
-                    else if (x_fmask != 4'b0000) begin
-                        we_p = 1'b1;
-                        p_in = (reg_p & ~w_fl_mask) | (w_fl_bits & w_fl_mask);
-                    end
-                    if (x_xce) begin
-                        we_e = 1'b1;
-                        e_in = reg_p[0];
-                        if (reg_p[0]) begin                 // Entering emulation: S high byte becomes $01
-                            we_s = 2'b10;
-                            s_in = 16'h0100;
-                        end
-                    end
-                    if (x_branch) begin
-                        we_pc = 2'b11;
-                        pc_in = w_branch_target;
-                    end
-                    if (x_brl) begin
-                        we_pc = 2'b11;
-                        pc_in = reg_pc + r_opr[15:0];
-                    end
-                    if (x_jump) begin
-                        we_pc = 2'b11;
-                        pc_in = (dec_am == AM_ABS || dec_am == AM_ABSL) ? r_opr[15:0] : r_tmp;
-                        if (dec_mn == MN_JML) begin
-                            we_pbr = 1'b1;
-                            pbr_in = (dec_am == AM_ABSL) ? r_opr[23:16] : r_tmpb;
-                        end
-                    end
+                end
+                DST_X:   we_x = w_wide ? 2'b11 : 2'b01;
+                DST_Y:   we_y = w_wide ? 2'b11 : 2'b01;
+                DST_S: begin
+                    we_s = 2'b11;
+                    s_in = alu_y;
+                end
+                DST_D: begin
+                    we_d = 2'b11;
+                    d_in = alu_y;
+                end
+                DST_DBR: begin
+                    we_dbr = 1'b1;
+                    dbr_in = alu_y[7:0];
                 end
                 default: ;
             endcase
+            if (x_p_we) begin
+                we_p = 1'b1;
+                p_in = x_p_val;
+                if (x_p_val[4]) begin               // X=1 zeroes the index high bytes
+                    we_x = 2'b10;
+                    x_in = 16'h0000;
+                    we_y = 2'b10;
+                    y_in = 16'h0000;
+                end
+            end
+            else if (x_fmask != 4'b0000) begin
+                we_p = 1'b1;
+                p_in = (reg_p & ~w_fl_mask) | (w_fl_bits & w_fl_mask);
+            end
+            if (x_xce) begin
+                we_e = 1'b1;
+                e_in = reg_p[0];
+                if (reg_p[0]) begin                 // Entering emulation: S high byte becomes $01
+                    we_s = 2'b10;
+                    s_in = 16'h0100;
+                end
+            end
+            if (x_branch) begin
+                we_pc = 2'b11;
+                pc_in = w_branch_target;
+            end
+            if (x_brl) begin
+                we_pc = 2'b11;
+                pc_in = reg_pc + r_opr[15:0];
+            end
+            if (x_jump) begin
+                we_pc = 2'b11;
+                pc_in = (dec_am == AM_ABS || dec_am == AM_ABSL) ? r_opr[15:0] : r_tmp;
+                if (dec_mn == MN_JML) begin
+                    we_pbr = 1'b1;
+                    pbr_in = (dec_am == AM_ABSL) ? r_opr[23:16] : r_tmpb;
+                end
+            end
+            end
         end
     end : REG_WRITE
 
@@ -796,12 +836,18 @@ module ricoh_5a22_core
                         r_cnt   <= 2'd0;
                         if (dec_br && !x_branch && !x_brl) begin
                             r_state <= S_FETCH;
-                        end else if (dec_am == AM_DPI || dec_am == AM_DPIY) begin
+                        end else if (dec_am == AM_DPI || dec_am == AM_DPIY
+                                     || dec_am == AM_DPIL || dec_am == AM_DPILY) begin
                             r_ea    <= {8'h00, reg_d + {8'h00, i_dat}};
                             r_state <= (reg_d[7:0] == 8'h00) ? S_PTR_LO : S_DP_PEN;
                         end else if (dec_am == AM_DP && reg_d[7:0] == 8'h00) begin
                             r_ea    <= {8'h00, reg_d + {8'h00, i_dat}};
                             r_state <= w_is_store ? S_WR : S_RD;
+                        end else if (w_abs_direct) begin
+                            r_ea    <= w_ea_next;
+                            r_state <= w_abs_pen ? S_EA : (w_is_store ? S_WR : S_RD);
+                        end else if (w_fold_imm) begin
+                            r_state <= S_FETCH;
                         end else begin
                             r_state <= w_disp;
                         end
@@ -829,19 +875,25 @@ module ricoh_5a22_core
                     if (w_ptr3)        r_state <= S_PTR_BK;
                     else if (dec_jmp)  r_state <= S_EXEC;
                     else if (dec_call) r_state <= S_PUSH;
-                    else if (dec_am == AM_DPI) begin
+                    else if (dec_am == AM_DPI || dec_am == AM_DPIX) begin
                         r_ea    <= {reg_dbr, i_dat, r_tmp[7:0]};
                         r_state <= w_is_store ? S_WR : S_RD;
                     end
                     else if (dec_am == AM_DPIY) begin
                         r_ea    <= {reg_dbr, i_dat, r_tmp[7:0]} + {8'h00, reg_y};
-                        r_state <= w_is_store ? S_WR : S_RD;
+                        r_state <= w_dpiy_pen ? S_EA2 : S_RD;
                     end
                     else               r_state <= S_EA2;
                 end
                 S_PTR_BK: begin
                     r_tmpb  <= i_dat;
-                    r_state <= dec_jmp ? S_EXEC : S_EA2;
+                    if (dec_jmp) begin
+                        r_state <= S_EXEC;
+                    end else begin
+                        r_ea    <= (dec_am == AM_DPILY) ? ({i_dat, r_tmp} + {8'h00, reg_y})
+                                                        : {i_dat, r_tmp};
+                        r_state <= w_is_store ? S_WR : S_RD;
+                    end
                 end
                 S_EA2: begin
                     r_ea    <= w_ea2;
@@ -855,7 +907,7 @@ module ricoh_5a22_core
                     end
                     else begin
                         r_cnt   <= 2'd0;
-                        r_state <= S_EXEC;
+                        r_state <= w_fold_rd ? S_FETCH : S_EXEC;
                     end
                 end
                 S_EXEC: begin

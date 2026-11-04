@@ -27,4 +27,11 @@ cycle_smoke:
 	    $(RICOH_5A22_HVL_DIRECTORY)/ricoh_5a22_cycle_tb.sv
 	/tmp/ricoh_5a22_cycle_tb/sim
 
-.PHONY: clean regression cycle_smoke
+cycle_modes:
+	$(VERILATOR) --binary --sv --timing --top-module ricoh_5a22_cycle_modes_tb \
+	    -Wno-fatal -Wno-TIMESCALEMOD -Wno-MULTITOP $(addprefix -I,$(VERILOG_INCLUDE)) \
+	    --Mdir /tmp/ricoh_5a22_cycle_modes_tb -o sim $(VERILOG_HDL_FILES) \
+	    $(RICOH_5A22_HVL_DIRECTORY)/ricoh_5a22_cycle_modes_tb.sv
+	/tmp/ricoh_5a22_cycle_modes_tb/sim
+
+.PHONY: clean regression cycle_smoke cycle_modes

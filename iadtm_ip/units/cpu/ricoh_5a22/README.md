@@ -46,9 +46,11 @@ Gates 0 through 6 and the interrupt half of Gate 7 (7A) are complete.
 `rico_5a22` boots from the reset vector and runs the full 65C816 instruction
 set in emulation and native mode, with 8/16-bit M/X widths, every addressing
 mode, block moves, and interrupts: /NMI, /IRQ, /ABORT, BRK, COP, and WAI, with
-the emulation and native frames and vectors. Gate 7B is in progress: unindexed
-direct-page accesses now use the D-dependent cycle count, with other WDC bus
-timing cases still open.
+the emulation and native frames and vectors. Gate 7B is in progress: loads,
+stores, and read-modify-write instructions in every addressing mode match the
+WDC cycle tables, including the D, M/X, and page-cross penalties (`make
+cycle_modes`); stack, jump, call, return, block-move, and interrupt-entry
+timing is still open.
 
 ### Implemented and build-proven
 
@@ -150,9 +152,15 @@ timing cases still open.
   checks branch displacement/penalty qualifiers, native NMI vector reads at
   `$FFEA/$FFEB` with VPB active-low and VDA-only qualification, and a two-clock
   RDY hold during a branch penalty. The native NMI handler runs `ASL $0010` to
-  check MLB on the RMW read/write phases. Other indexed/indirect forms,
-  conditional branch variants, interrupt sampling, broader MLB traces, and
-  other WAI/RDY interactions still need WDC-table coverage.
+  check MLB on the RMW read/write phases. `make cycle_modes` counts the clocks
+  from opcode fetch to the next opcode fetch for 54 cases (immediate, absolute,
+  absolute long, indexed, `(dp,X)`, `(dp),Y`, `[dp]`, `[dp],Y`, `sr,S`,
+  `(sr,S),Y`; loads, stores, and read-modify-write; M16, X16, D[7:0]!=0, and
+  page-cross variants). A register-only instruction executes in the cycle its
+  last operand or data byte arrives, so the next opcode fetch follows it
+  directly. Conditional branch variants, stack/jump/call/return/block-move
+  timing, interrupt sampling, broader MLB traces, and other WAI/RDY
+  interactions still need WDC-table coverage.
 - Gates 8-12 remain: 65816 functional-ROM verification, synthesis closure, SNES
   registers/timers, DMA/HDMA, and system bring-up.
 

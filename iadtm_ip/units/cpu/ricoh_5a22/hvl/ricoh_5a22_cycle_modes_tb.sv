@@ -1,0 +1,198 @@
+`timescale 1ns/1ps
+`default_nettype none
+
+// Table-driven cycle counts for the 65C816 addressing modes (WDC W65C816S datasheet
+// cycle tables). Each case resets the core, runs a setup sequence in native mode that
+// loads D, X, Y and the M/X flags, jumps to the instruction under test at $8100, and
+// counts the clocks from its opcode fetch to the next opcode fetch.
+module ricoh_5a22_cycle_modes_tb;
+    logic clk = 1'b0;
+    logic rst_n = 1'b0;
+    logic [7:0] data_in;
+    wire  [7:0] data_out;
+    wire [23:0] address;
+    wire rwb, vda, vpa, vpb, mlb, mx, emulation;
+
+    logic [7:0] memory [0:65535];
+
+    always #5 clk = ~clk;
+    assign data_in = memory[address[15:0]];
+
+    rico_5a22 dut (
+        .i_clk(clk), .i_rst_n(rst_n), .i_be(1'b1), .i_rdy(1'b1),
+        .i_irq_n(1'b1), .i_nmi_n(1'b1), .i_abort_n(1'b1),
+        .i_dat(data_in), .o_dat(data_out), .o_adr(address), .o_rd_wr_n(rwb),
+        .o_vda(vda), .o_vpa(vpa), .o_vp_n(vpb), .o_ml_n(mlb), .o_mx(mx), .o_e(emulation)
+    );
+
+    localparam logic [15:0] TEST_PC = 16'h8100;
+
+    int pass_count = 0;
+    int fail_count = 0;
+    int cycle;
+    int test_fetch;
+    int next_fetch;
+
+    always @(posedge clk) begin
+        if (!rst_n) begin
+            cycle      <= 0;
+            test_fetch <= -1;
+            next_fetch <= -1;
+        end else begin
+            cycle <= cycle + 1;
+            if (vda && vpa && rwb) begin
+                if (address[15:0] == TEST_PC && test_fetch < 0)
+                    test_fetch <= cycle;
+                else if (test_fetch >= 0 && next_fetch < 0)
+                    next_fetch <= cycle;
+            end
+        end
+    end
+
+    task automatic put(input logic [15:0] at, input logic [7:0] b);
+        memory[at] = b;
+    endtask
+
+    // m16/x16 select 16-bit accumulator and index registers.
+    task automatic run_case(
+        input string name,
+        input logic [7:0] op,
+        input logic [7:0] b1,
+        input logic [7:0] b2,
+        input logic [7:0] b3,
+        input int len,
+        input logic [15:0] d_reg,
+        input logic [15:0] x_reg,
+        input logic [15:0] y_reg,
+        input bit m16,
+        input bit x16,
+        input int expected
+    );
+        logic [15:0] a;
+        int got;
+        int guard;
+
+        for (int i = 0; i < 65536; i++) memory[i] = 8'hEA;
+        put(16'hFFFC, 8'h00); put(16'hFFFD, 8'h80);
+
+        // Pointers and data targeted by the cases below.
+        put(16'h0010, 8'h00); put(16'h0011, 8'h20); put(16'h0012, 8'h00);   // ptr -> $2000
+        put(16'h0110, 8'h00); put(16'h0111, 8'h20); put(16'h0112, 8'h00);   // D=$0100 pointer
+        put(16'h0001, 8'h00); put(16'h0002, 8'h20); put(16'h0003, 8'h00);   // D=1 pointer at 0
+        put(16'h2000, 8'h11); put(16'h2001, 8'h22);
+        put(16'h20FF, 8'h33); put(16'h2100, 8'h44);
+        put(16'h0014, 8'hFF); put(16'h0015, 8'h20); put(16'h0016, 8'h00);   // ptr -> $20FF
+        put(16'h0114, 8'hFF); put(16'h0115, 8'h20); put(16'h0116, 8'h00);
+
+        a = 16'h8000;
+        put(a++, 8'h18);                                 // CLC
+        put(a++, 8'hFB);                                 // XCE
+        put(a++, 8'hC2); put(a++, 8'h30);                // REP #$30
+        put(a++, 8'hA9); put(a++, d_reg[7:0]); put(a++, d_reg[15:8]);   // LDA #D
+        put(a++, 8'h5B);                                 // TCD
+        put(a++, 8'hA2); put(a++, x_reg[7:0]); put(a++, x_reg[15:8]);   // LDX #X
+        put(a++, 8'hA0); put(a++, y_reg[7:0]); put(a++, y_reg[15:8]);   // LDY #Y
+        if (!m16 || !x16) begin
+            put(a++, 8'hE2);                             // SEP
+            put(a++, {2'b00, !m16, !x16, 4'b0000});
+        end
+        put(a++, 8'h4C); put(a++, TEST_PC[7:0]); put(a++, TEST_PC[15:8]);   // JMP TEST_PC
+
+        put(TEST_PC,      op);
+        put(TEST_PC + 1,  b1);
+        put(TEST_PC + 2,  b2);
+        put(TEST_PC + 3,  b3);
+        put(TEST_PC + len, 8'hEA);
+
+        rst_n = 1'b0;
+        repeat (4) @(posedge clk);
+        @(negedge clk);
+        rst_n = 1'b1;
+
+        guard = 0;
+        while ((next_fetch < 0) && guard < 400) begin
+            @(posedge clk);
+            guard++;
+        end
+        @(posedge clk);
+
+        got = (test_fetch >= 0 && next_fetch >= 0) ? next_fetch - test_fetch : -1;
+        if (got == expected) begin
+            pass_count++;
+        end else begin
+            fail_count++;
+            $display("[FAIL] %s: %0d cycles, expected %0d", name, got, expected);
+        end
+    endtask
+
+    initial begin
+        // Reads, M=8 X=8, D=0
+        run_case("LDA #imm",        8'hA9, 8'h01, 8'h00, 8'h00, 2, 16'h0000, 16'h0001, 16'h0001, 0, 0, 2);
+        run_case("LDA #imm M16",    8'hA9, 8'h01, 8'h00, 8'h00, 3, 16'h0000, 16'h0001, 16'h0001, 1, 0, 3);
+        run_case("LDA abs",         8'hAD, 8'h00, 8'h20, 8'h00, 3, 16'h0000, 16'h0001, 16'h0001, 0, 0, 4);
+        run_case("LDA abs M16",     8'hAD, 8'h00, 8'h20, 8'h00, 3, 16'h0000, 16'h0001, 16'h0001, 1, 0, 5);
+        run_case("LDA abs,X",       8'hBD, 8'h00, 8'h20, 8'h00, 3, 16'h0000, 16'h0001, 16'h0001, 0, 0, 4);
+        run_case("LDA abs,X cross", 8'hBD, 8'hFF, 8'h20, 8'h00, 3, 16'h0000, 16'h0001, 16'h0001, 0, 0, 5);
+        run_case("LDA abs,X X16",   8'hBD, 8'h00, 8'h20, 8'h00, 3, 16'h0000, 16'h0001, 16'h0001, 0, 1, 5);
+        run_case("LDA abs,Y",       8'hB9, 8'h00, 8'h20, 8'h00, 3, 16'h0000, 16'h0001, 16'h0001, 0, 0, 4);
+        run_case("LDA abs,Y cross", 8'hB9, 8'hFF, 8'h20, 8'h00, 3, 16'h0000, 16'h0001, 16'h0001, 0, 0, 5);
+        run_case("LDX abs,Y",       8'hBE, 8'h00, 8'h20, 8'h00, 3, 16'h0000, 16'h0001, 16'h0001, 0, 0, 4);
+        run_case("LDX abs,Y cross", 8'hBE, 8'hFF, 8'h20, 8'h00, 3, 16'h0000, 16'h0001, 16'h0001, 0, 0, 5);
+        run_case("LDY abs,X",       8'hBC, 8'h00, 8'h20, 8'h00, 3, 16'h0000, 16'h0001, 16'h0001, 0, 0, 4);
+        run_case("LDY abs,X cross", 8'hBC, 8'hFF, 8'h20, 8'h00, 3, 16'h0000, 16'h0001, 16'h0001, 0, 0, 5);
+        run_case("LDA long",        8'hAF, 8'h00, 8'h20, 8'h00, 4, 16'h0000, 16'h0001, 16'h0001, 0, 0, 5);
+        run_case("LDA long,X",      8'hBF, 8'h00, 8'h20, 8'h00, 4, 16'h0000, 16'h0001, 16'h0001, 0, 0, 5);
+        run_case("LDA dp M16",      8'hA5, 8'h10, 8'h00, 8'h00, 2, 16'h0000, 16'h0001, 16'h0001, 1, 0, 4);
+        run_case("LDA (dp,X)",      8'hA1, 8'h0E, 8'h00, 8'h00, 2, 16'h0000, 16'h0002, 16'h0001, 0, 0, 6);
+        run_case("LDA (dp,X) D!=0", 8'hA1, 8'h0E, 8'h00, 8'h00, 2, 16'h0101, 16'h0002, 16'h0001, 0, 0, 7);
+        run_case("LDA (dp),Y no cross",8'hB1, 8'h10, 8'h00, 8'h00, 2, 16'h0000, 16'h0001, 16'h0001, 0, 0, 5);
+        run_case("LDA (dp),Y cross",8'hB1, 8'h14, 8'h00, 8'h00, 2, 16'h0000, 16'h0001, 16'h0001, 0, 0, 6);
+        run_case("LDA (dp),Y X16",  8'hB1, 8'h10, 8'h00, 8'h00, 2, 16'h0000, 16'h0001, 16'h0001, 0, 1, 6);
+        run_case("LDA (dp),Y D!=0 cross", 8'hB1, 8'h14, 8'h00, 8'h00, 2, 16'h0100, 16'h0001, 16'h0001, 0, 0, 6);
+        run_case("LDA [dp]",        8'hA7, 8'h10, 8'h00, 8'h00, 2, 16'h0000, 16'h0001, 16'h0001, 0, 0, 6);
+        run_case("LDA [dp] D!=0",   8'hA7, 8'h0F, 8'h00, 8'h00, 2, 16'h0001, 16'h0001, 16'h0001, 0, 0, 7);
+        run_case("LDA [dp],Y",      8'hB7, 8'h10, 8'h00, 8'h00, 2, 16'h0000, 16'h0001, 16'h0001, 0, 0, 6);
+        run_case("LDA [dp],Y D!=0", 8'hB7, 8'h0F, 8'h00, 8'h00, 2, 16'h0001, 16'h0001, 16'h0001, 0, 0, 7);
+        run_case("LDA sr",          8'hA3, 8'h01, 8'h00, 8'h00, 2, 16'h0000, 16'h0001, 16'h0001, 0, 0, 4);
+        run_case("LDA (sr),Y",      8'hB3, 8'h01, 8'h00, 8'h00, 2, 16'h0000, 16'h0001, 16'h0001, 0, 0, 7);
+
+        // Writes: indexed forms always take the extra cycle.
+        run_case("STA dp",          8'h85, 8'h10, 8'h00, 8'h00, 2, 16'h0000, 16'h0001, 16'h0001, 0, 0, 3);
+        run_case("STA dp D!=0",     8'h85, 8'h0F, 8'h00, 8'h00, 2, 16'h0001, 16'h0001, 16'h0001, 0, 0, 4);
+        run_case("STA dp,X",        8'h95, 8'h10, 8'h00, 8'h00, 2, 16'h0000, 16'h0001, 16'h0001, 0, 0, 4);
+        run_case("STA abs",         8'h8D, 8'h00, 8'h20, 8'h00, 3, 16'h0000, 16'h0001, 16'h0001, 0, 0, 4);
+        run_case("STA abs,X",       8'h9D, 8'h00, 8'h20, 8'h00, 3, 16'h0000, 16'h0001, 16'h0001, 0, 0, 5);
+        run_case("STA abs,X cross", 8'h9D, 8'hFF, 8'h20, 8'h00, 3, 16'h0000, 16'h0001, 16'h0001, 0, 0, 5);
+        run_case("STA abs,Y",       8'h99, 8'h00, 8'h20, 8'h00, 3, 16'h0000, 16'h0001, 16'h0001, 0, 0, 5);
+        run_case("STA long",        8'h8F, 8'h00, 8'h20, 8'h00, 4, 16'h0000, 16'h0001, 16'h0001, 0, 0, 5);
+        run_case("STA long,X",      8'h9F, 8'h00, 8'h20, 8'h00, 4, 16'h0000, 16'h0001, 16'h0001, 0, 0, 5);
+        run_case("STA (dp)",        8'h92, 8'h10, 8'h00, 8'h00, 2, 16'h0000, 16'h0001, 16'h0001, 0, 0, 5);
+        run_case("STA (dp,X)",      8'h81, 8'h0E, 8'h00, 8'h00, 2, 16'h0000, 16'h0002, 16'h0001, 0, 0, 6);
+        run_case("STA (dp),Y",      8'h91, 8'h10, 8'h00, 8'h00, 2, 16'h0000, 16'h0001, 16'h0001, 0, 0, 6);
+        run_case("STA (dp),Y cross",8'h91, 8'h10, 8'h00, 8'h00, 2, 16'h0000, 16'h0001, 16'h00FF, 0, 0, 6);
+        run_case("STA [dp]",        8'h87, 8'h10, 8'h00, 8'h00, 2, 16'h0000, 16'h0001, 16'h0001, 0, 0, 6);
+        run_case("STA [dp],Y",      8'h97, 8'h10, 8'h00, 8'h00, 2, 16'h0000, 16'h0001, 16'h0001, 0, 0, 6);
+        run_case("STA sr",          8'h83, 8'h01, 8'h00, 8'h00, 2, 16'h0000, 16'h0001, 16'h0001, 0, 0, 4);
+        run_case("STA (sr),Y",      8'h93, 8'h01, 8'h00, 8'h00, 2, 16'h0000, 16'h0001, 16'h0001, 0, 0, 7);
+        run_case("STA abs M16",     8'h8D, 8'h00, 8'h20, 8'h00, 3, 16'h0000, 16'h0001, 16'h0001, 1, 0, 5);
+
+        // Read-modify-write
+        run_case("INC dp",          8'hE6, 8'h10, 8'h00, 8'h00, 2, 16'h0000, 16'h0001, 16'h0001, 0, 0, 5);
+        run_case("INC dp M16",      8'hE6, 8'h10, 8'h00, 8'h00, 2, 16'h0000, 16'h0001, 16'h0001, 1, 0, 7);
+        run_case("INC dp,X",        8'hF6, 8'h10, 8'h00, 8'h00, 2, 16'h0000, 16'h0001, 16'h0001, 0, 0, 6);
+        run_case("INC abs",         8'hEE, 8'h00, 8'h20, 8'h00, 3, 16'h0000, 16'h0001, 16'h0001, 0, 0, 6);
+        run_case("INC abs,X",       8'hFE, 8'h00, 8'h20, 8'h00, 3, 16'h0000, 16'h0001, 16'h0001, 0, 0, 7);
+        run_case("INC abs,X cross", 8'hFE, 8'hFF, 8'h20, 8'h00, 3, 16'h0000, 16'h0001, 16'h0001, 0, 0, 7);
+        run_case("INC abs,X M16",   8'hFE, 8'h00, 8'h20, 8'h00, 3, 16'h0000, 16'h0001, 16'h0001, 1, 0, 9);
+        run_case("INC A",           8'h1A, 8'h00, 8'h00, 8'h00, 1, 16'h0000, 16'h0001, 16'h0001, 0, 0, 2);
+
+        $display("[ricoh_5a22_cycle_modes_tb] %0d PASS, %0d FAIL", pass_count, fail_count);
+        if (fail_count != 0) $fatal(1, "cycle-count mismatches");
+        $finish;
+    end
+
+    initial begin
+        #50000000;
+        $fatal(1, "timeout");
+    end
+endmodule
