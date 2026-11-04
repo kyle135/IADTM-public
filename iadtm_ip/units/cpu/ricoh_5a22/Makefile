@@ -34,4 +34,11 @@ cycle_modes:
 	    $(RICOH_5A22_HVL_DIRECTORY)/ricoh_5a22_cycle_modes_tb.sv
 	/tmp/ricoh_5a22_cycle_modes_tb/sim
 
-.PHONY: clean regression cycle_smoke cycle_modes
+irq_check:
+	$(VERILATOR) --binary --sv --timing --top-module ricoh_5a22_irq_tb \
+	    -Wno-fatal -Wno-TIMESCALEMOD -Wno-MULTITOP $(addprefix -I,$(VERILOG_INCLUDE)) \
+	    --Mdir /tmp/ricoh_5a22_irq_tb -o sim $(VERILOG_HDL_FILES) \
+	    $(RICOH_5A22_HVL_DIRECTORY)/ricoh_5a22_irq_tb.sv
+	/tmp/ricoh_5a22_irq_tb/sim
+
+.PHONY: clean regression cycle_smoke cycle_modes irq_check

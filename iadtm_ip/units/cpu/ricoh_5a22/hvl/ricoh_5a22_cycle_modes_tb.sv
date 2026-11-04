@@ -174,6 +174,64 @@ module ricoh_5a22_cycle_modes_tb;
         emu_mode = 1'b0;
     endtask
 
+    // Stack, jump, call, return, implied, and block-move instructions (native mode unless noted).
+    task automatic stack_control_matrix();
+        // Push
+        run_case("PHA",   8'h48, 8'h00, 8'h00, 8'h00, 1, 16'h0000, 16'h0001, 16'h0001, 0, 0, 3);
+        run_case("PHA M16", 8'h48, 8'h00, 8'h00, 8'h00, 1, 16'h0000, 16'h0001, 16'h0001, 1, 0, 4);
+        run_case("PHX",   8'hDA, 8'h00, 8'h00, 8'h00, 1, 16'h0000, 16'h0001, 16'h0001, 0, 0, 3);
+        run_case("PHX X16", 8'hDA, 8'h00, 8'h00, 8'h00, 1, 16'h0000, 16'h0001, 16'h0001, 0, 1, 4);
+        run_case("PHY",   8'h5A, 8'h00, 8'h00, 8'h00, 1, 16'h0000, 16'h0001, 16'h0001, 0, 0, 3);
+        run_case("PHP",   8'h08, 8'h00, 8'h00, 8'h00, 1, 16'h0000, 16'h0001, 16'h0001, 0, 0, 3);
+        run_case("PHD",   8'h0B, 8'h00, 8'h00, 8'h00, 1, 16'h0000, 16'h0001, 16'h0001, 0, 0, 4);
+        run_case("PHB",   8'h8B, 8'h00, 8'h00, 8'h00, 1, 16'h0000, 16'h0001, 16'h0001, 0, 0, 3);
+        run_case("PHK",   8'h4B, 8'h00, 8'h00, 8'h00, 1, 16'h0000, 16'h0001, 16'h0001, 0, 0, 3);
+        run_case("PEA",   8'hF4, 8'h00, 8'h20, 8'h00, 3, 16'h0000, 16'h0001, 16'h0001, 0, 0, 5);
+        run_case("PEI",   8'hD4, 8'h10, 8'h00, 8'h00, 2, 16'h0000, 16'h0001, 16'h0001, 0, 0, 6);
+        run_case("PEI D!=0", 8'hD4, 8'h0F, 8'h00, 8'h00, 2, 16'h0001, 16'h0001, 16'h0001, 0, 0, 7);
+        run_case("PER",   8'h62, 8'h10, 8'h00, 8'h00, 3, 16'h0000, 16'h0001, 16'h0001, 0, 0, 6);
+        // Pull
+        run_case("PLA",   8'h68, 8'h00, 8'h00, 8'h00, 1, 16'h0000, 16'h0001, 16'h0001, 0, 0, 4);
+        run_case("PLA M16", 8'h68, 8'h00, 8'h00, 8'h00, 1, 16'h0000, 16'h0001, 16'h0001, 1, 0, 5);
+        run_case("PLX",   8'hFA, 8'h00, 8'h00, 8'h00, 1, 16'h0000, 16'h0001, 16'h0001, 0, 0, 4);
+        run_case("PLY",   8'h7A, 8'h00, 8'h00, 8'h00, 1, 16'h0000, 16'h0001, 16'h0001, 0, 0, 4);
+        run_case("PLP",   8'h28, 8'h00, 8'h00, 8'h00, 1, 16'h0000, 16'h0001, 16'h0001, 0, 0, 4);
+        run_case("PLD",   8'h2B, 8'h00, 8'h00, 8'h00, 1, 16'h0000, 16'h0001, 16'h0001, 0, 0, 5);
+        run_case("PLB",   8'hAB, 8'h00, 8'h00, 8'h00, 1, 16'h0000, 16'h0001, 16'h0001, 0, 0, 4);
+        // Jumps and calls
+        run_case("JMP abs",    8'h4C, 8'h00, 8'h90, 8'h00, 3, 16'h0000, 16'h0001, 16'h0001, 0, 0, 3);
+        run_case("JMP long",   8'h5C, 8'h00, 8'h90, 8'h00, 4, 16'h0000, 16'h0001, 16'h0001, 0, 0, 4);
+        run_case("JMP (abs)",  8'h6C, 8'h00, 8'h20, 8'h00, 3, 16'h0000, 16'h0001, 16'h0001, 0, 0, 5);
+        run_case("JMP (abs,X)",8'h7C, 8'h00, 8'h20, 8'h00, 3, 16'h0000, 16'h0001, 16'h0001, 0, 0, 6);
+        run_case("JML [abs]",  8'hDC, 8'h00, 8'h20, 8'h00, 3, 16'h0000, 16'h0001, 16'h0001, 0, 0, 6);
+        run_case("JSR abs",    8'h20, 8'h00, 8'h90, 8'h00, 3, 16'h0000, 16'h0001, 16'h0001, 0, 0, 6);
+        run_case("JSL",        8'h22, 8'h00, 8'h90, 8'h00, 4, 16'h0000, 16'h0001, 16'h0001, 0, 0, 8);
+        run_case("JSR (abs,X)",8'hFC, 8'h00, 8'h20, 8'h00, 3, 16'h0000, 16'h0001, 16'h0001, 0, 0, 8);
+        run_case("RTS",        8'h60, 8'h00, 8'h00, 8'h00, 1, 16'h0000, 16'h0001, 16'h0001, 0, 0, 6);
+        run_case("RTL",        8'h6B, 8'h00, 8'h00, 8'h00, 1, 16'h0000, 16'h0001, 16'h0001, 0, 0, 6);
+        run_case("RTI native", 8'h40, 8'h00, 8'h00, 8'h00, 1, 16'h0000, 16'h0001, 16'h0001, 0, 0, 7);
+        run_case("BRK native", 8'h00, 8'h00, 8'h00, 8'h00, 2, 16'h0000, 16'h0001, 16'h0001, 0, 0, 8);
+        run_case("COP native", 8'h02, 8'h00, 8'h00, 8'h00, 2, 16'h0000, 16'h0001, 16'h0001, 0, 0, 8);
+        // Implied and register transfers
+        run_case("NOP",   8'hEA, 8'h00, 8'h00, 8'h00, 1, 16'h0000, 16'h0001, 16'h0001, 0, 0, 2);
+        run_case("INX",   8'hE8, 8'h00, 8'h00, 8'h00, 1, 16'h0000, 16'h0001, 16'h0001, 0, 0, 2);
+        run_case("TAX",   8'hAA, 8'h00, 8'h00, 8'h00, 1, 16'h0000, 16'h0001, 16'h0001, 0, 0, 2);
+        run_case("TCS",   8'h1B, 8'h00, 8'h00, 8'h00, 1, 16'h0000, 16'h0001, 16'h0001, 0, 0, 2);
+        run_case("TSC",   8'h3B, 8'h00, 8'h00, 8'h00, 1, 16'h0000, 16'h0001, 16'h0001, 0, 0, 2);
+        run_case("XBA",   8'hEB, 8'h00, 8'h00, 8'h00, 1, 16'h0000, 16'h0001, 16'h0001, 0, 0, 3);
+        run_case("XCE",   8'hFB, 8'h00, 8'h00, 8'h00, 1, 16'h0000, 16'h0001, 16'h0001, 0, 0, 2);
+        run_case("WDM",   8'h42, 8'h00, 8'h00, 8'h00, 2, 16'h0000, 16'h0001, 16'h0001, 0, 0, 2);
+        // Block move: seven cycles per byte, one byte with C = 0
+        run_case("MVN",   8'h54, 8'h00, 8'h00, 8'h00, 3, 16'h0000, 16'h0001, 16'h0001, 0, 0, 7);
+        run_case("MVP",   8'h44, 8'h00, 8'h00, 8'h00, 3, 16'h0000, 16'h0001, 16'h0001, 0, 0, 7);
+        // Emulation-mode variants
+        emu_mode = 1'b1;
+        run_case("RTI emu", 8'h40, 8'h00, 8'h00, 8'h00, 1, 16'h0000, 16'h0001, 16'h0001, 0, 0, 6);
+        run_case("BRK emu", 8'h00, 8'h00, 8'h00, 8'h00, 2, 16'h0000, 16'h0001, 16'h0001, 0, 0, 7);
+        run_case("COP emu", 8'h02, 8'h00, 8'h00, 8'h00, 2, 16'h0000, 16'h0001, 16'h0001, 0, 0, 7);
+        emu_mode = 1'b0;
+    endtask
+
     initial begin
         // Reads, M=8 X=8, D=0
         run_case("LDA #imm",        8'hA9, 8'h01, 8'h00, 8'h00, 2, 16'h0000, 16'h0001, 16'h0001, 0, 0, 2);
@@ -240,6 +298,8 @@ module ricoh_5a22_cycle_modes_tb;
         branch_matrix();
         run_case("BRL",             8'h82, 8'h10, 8'h00, 8'h00, 3, 16'h0000, 16'h0001, 16'h0001, 0, 0, 4);
         run_case("BRL back",        8'h82, 8'h00, 8'hFF, 8'h00, 3, 16'h0000, 16'h0001, 16'h0001, 0, 0, 4);
+
+        stack_control_matrix();
 
         $display("[ricoh_5a22_cycle_modes_tb] %0d PASS, %0d FAIL", pass_count, fail_count);
         if (fail_count != 0) $fatal(1, "cycle-count mismatches");

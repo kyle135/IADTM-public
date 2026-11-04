@@ -89,6 +89,9 @@ module ricoh_5a22_core
     localparam logic [4:0] S_WAIT   = 5'd21;    // WAI: waiting for an interrupt line
     localparam logic [4:0] S_DP_PEN = 5'd22;    // Direct-page misalignment penalty cycle
     localparam logic [4:0] S_BR_PEN = 5'd23;    // Taken 8-bit branch page-cross cycle
+    localparam logic [4:0] S_INT    = 5'd24;    // Internal cycle (no bus access)
+    localparam logic [4:0] S_INT2   = 5'd25;    // Two internal cycles
+    localparam logic [4:0] S_INT3   = 5'd26;    // Three internal cycles
 
     localparam logic [2:0] DST_NONE = 3'd0;     // No register result
     localparam logic [2:0] DST_C    = 3'd1;     // Accumulator
@@ -193,6 +196,10 @@ module ricoh_5a22_core
     logic        w_abort_take;                  // Abort the instruction in progress this cycle
     logic        w_hw_take;                     // NMI/IRQ taken at this instruction boundary
     logic        w_preempt;                     // This cycle starts an interrupt frame
+    logic        w_nmi_req;                     // An /NMI edge is pending
+    logic        w_i_mask;                      // I flag as seen by the /IRQ sample
+    logic        r_i_pre;                       // I flag before the previous instruction
+    logic        r_i_dly;                       // Previous instruction was CLI, SEI or PLP
     logic        w_int_seq;                     // The push sequence is an interrupt frame
     logic        w_wake;                        // WAI: an interrupt line is active
     logic [2:0]  w_step;                        // Frame step: 0 PBR, 1 PCH, 2 PCL, 3 P
@@ -211,6 +218,9 @@ module ricoh_5a22_core
     logic        w_fold_imm;      // Immediate instruction executes in its last operand cycle
     logic        w_fold_rd;       // Memory-read instruction executes in its last read cycle
     logic        w_exec_now;      // Execute the register update in this cycle
+    logic        w_fold_jmp;      // JMP/JML load the PC in their last operand or pointer cycle
+    logic [15:0] w_tmp_now;       // Pointer word including the byte arriving in S_PTR_HI
+    logic [7:0]  w_tmpb_now;      // Pointer bank including the byte arriving in S_PTR_BK
 
     //-----------------------------------------------------------------------------------
     // Continuous assignments and combinational logic: decode support
@@ -235,10 +245,11 @@ module ricoh_5a22_core
         else if (dec_mn == MN_WAI)     w_disp = S_WAIT;
         else if (dec_mn == MN_MVN || dec_mn == MN_MVP) w_disp = S_MV_RD;
         else if (dec_trap)             w_disp = S_PUSH;
-        else if (dec_push)             w_disp = S_PUSH;
-        else if (dec_pull)             w_disp = S_PULL;
-        else if (dec_ret)              w_disp = S_RET;
-        else if (dec_call)             w_disp = (dec_am == AM_ABSIX) ? S_EA : S_PUSH;
+        else if (dec_push)             w_disp = (dec_mn == MN_PEA) ? S_PUSH : S_INT;
+        else if (dec_pull)             w_disp = S_INT;
+        else if (dec_ret)              w_disp = (dec_mn == MN_RTS) ? S_INT3 : S_INT2;
+        else if (dec_call)             w_disp = (dec_am == AM_ABSIX) ? S_EA : S_INT;
+        else if (dec_mn == MN_XBA)     w_disp = S_INT;
         else if (dec_jmp)              w_disp = (dec_am == AM_ABS || dec_am == AM_ABSL) ? S_EXEC : S_EA;
         else if (dec_am[4])            w_disp = S_EA;
         else                           w_disp = S_EXEC;
@@ -442,7 +453,13 @@ module ricoh_5a22_core
     assign w_fold_rd  = (r_state == S_RD) && !(w_wide && r_cnt == 2'd0) && !dec_rmw
                      && !x_branch && !x_brl && !x_jump && (x_dest != DST_MEM)
                      && (dec_mn != MN_PEI);
-    assign w_exec_now = (r_state == S_EXEC) || w_fold_imm || w_fold_rd;
+    assign w_tmp_now  = (r_state == S_PTR_HI) ? {i_dat, r_tmp[7:0]} : r_tmp;
+    assign w_tmpb_now = (r_state == S_PTR_BK) ? i_dat : r_tmpb;
+    assign w_fold_jmp = x_jump
+                     && (((r_state == S_OPR) && ({1'b0, r_cnt} + 3'd1 == w_nopr) && (w_disp == S_EXEC))
+                         || ((r_state == S_PTR_HI) && !w_ptr3)
+                         || (r_state == S_PTR_BK));
+    assign w_exec_now = (r_state == S_EXEC) || w_fold_imm || w_fold_rd || w_fold_jmp;
 
     //-----------------------------------------------------------------------------------
     //-----------------------------------------------------------------------------------
@@ -452,6 +469,7 @@ module ricoh_5a22_core
     always_comb begin : ABORT_WINDOW
         case (r_state)
             S_FETCH, S_OPR, S_EA, S_PTR_LO, S_PTR_HI, S_PTR_BK, S_EA2, S_RD, S_EXEC, S_WR,
+            S_INT, S_INT2, S_INT3,
             S_PUSH, S_PULL, S_RET, S_MV_RD, S_MV_WR: w_abort_ok = 1'b1;
             default:                                  w_abort_ok = 1'b0;
         endcase
@@ -459,10 +477,13 @@ module ricoh_5a22_core
 
     assign w_int_seq    = r_hw || dec_trap;
     assign w_abort_take = !i_abort_n && i_ready && w_abort_ok && !(r_state == S_PUSH && w_int_seq);
+    // CLI, SEI and PLP change the I flag after the interrupt sample of the next boundary.
+    assign w_nmi_req    = r_nmi_pend || (r_nmi_q && !i_nmi_n);   // Latched or just-seen edge
+    assign w_i_mask     = r_i_dly ? r_i_pre : reg_p[2];
     assign w_hw_take    = i_ready && (r_state == S_FETCH) && !w_abort_take
-                       && (r_nmi_pend || (!i_irq_n && !reg_p[2]));
+                       && (w_nmi_req || (!i_irq_n && !w_i_mask));
     assign w_preempt    = w_abort_take || w_hw_take;
-    assign w_wake       = r_nmi_pend || !i_irq_n;
+    assign w_wake       = w_nmi_req || !i_irq_n;
 
     // Frame order is PBR, PCH, PCL, P; emulation mode omits PBR.
     assign w_step     = reg_e ? ({1'b0, r_cnt} + 3'd1) : {1'b0, r_cnt};
@@ -781,10 +802,10 @@ module ricoh_5a22_core
             end
             if (x_jump) begin
                 we_pc = 2'b11;
-                pc_in = (dec_am == AM_ABS || dec_am == AM_ABSL) ? r_opr[15:0] : r_tmp;
+                pc_in = (dec_am == AM_ABS || dec_am == AM_ABSL) ? w_opr_now[15:0] : w_tmp_now;
                 if (dec_mn == MN_JML) begin
                     we_pbr = 1'b1;
-                    pbr_in = (dec_am == AM_ABSL) ? r_opr[23:16] : r_tmpb;
+                    pbr_in = (dec_am == AM_ABSL) ? w_opr_now[23:16] : w_tmpb_now;
                 end
             end
             end
@@ -843,6 +864,14 @@ module ricoh_5a22_core
                         end else if (dec_am == AM_DP && reg_d[7:0] == 8'h00) begin
                             r_ea    <= {8'h00, reg_d + {8'h00, i_dat}};
                             r_state <= w_is_store ? S_WR : S_RD;
+                        end else if (dec_mn == MN_PEI) begin
+                            r_ea    <= {8'h00, reg_d + {8'h00, i_dat}};
+                            r_state <= (reg_d[7:0] == 8'h00) ? S_RD : S_DP_PEN;
+                        end else if (dec_jmp && (dec_am == AM_ABSI || dec_am == AM_ABSIL)) begin
+                            r_ea    <= w_ea_next;
+                            r_state <= S_PTR_LO;
+                        end else if (w_fold_jmp) begin
+                            r_state <= S_FETCH;
                         end else if (w_abs_direct) begin
                             r_ea    <= w_ea_next;
                             r_state <= w_abs_pen ? S_EA : (w_is_store ? S_WR : S_RD);
@@ -873,7 +902,7 @@ module ricoh_5a22_core
                 S_PTR_HI: begin
                     r_tmp[15:8] <= i_dat;
                     if (w_ptr3)        r_state <= S_PTR_BK;
-                    else if (dec_jmp)  r_state <= S_EXEC;
+                    else if (dec_jmp)  r_state <= S_FETCH;
                     else if (dec_call) r_state <= S_PUSH;
                     else if (dec_am == AM_DPI || dec_am == AM_DPIX) begin
                         r_ea    <= {reg_dbr, i_dat, r_tmp[7:0]};
@@ -888,7 +917,7 @@ module ricoh_5a22_core
                 S_PTR_BK: begin
                     r_tmpb  <= i_dat;
                     if (dec_jmp) begin
-                        r_state <= S_EXEC;
+                        r_state <= S_FETCH;
                     end else begin
                         r_ea    <= (dec_am == AM_DPILY) ? ({i_dat, r_tmp} + {8'h00, reg_y})
                                                         : {i_dat, r_tmp};
@@ -907,7 +936,7 @@ module ricoh_5a22_core
                     end
                     else begin
                         r_cnt   <= 2'd0;
-                        r_state <= w_fold_rd ? S_FETCH : S_EXEC;
+                        r_state <= w_fold_rd ? S_FETCH : ((dec_mn == MN_PEI) ? S_PUSH : S_EXEC);
                     end
                 end
                 S_EXEC: begin
@@ -966,7 +995,17 @@ module ricoh_5a22_core
                     r_data[7:0] <= i_dat;
                     r_state     <= S_MV_WR;
                 end
-                S_MV_WR:  r_state <= S_FETCH;
+                S_MV_WR:  r_state <= S_INT2;
+                S_INT3:   r_state <= S_INT2;
+                S_INT2:   r_state <= S_INT;
+                S_INT: begin
+                    if (r_hw)                        r_state <= S_PUSH;
+                    else if (dec_pull)               r_state <= S_PULL;
+                    else if (dec_ret)                r_state <= S_RET;
+                    else if (dec_push || dec_call)   r_state <= S_PUSH;
+                    else if (dec_mn == MN_XBA)       r_state <= S_EXEC;
+                    else                             r_state <= S_FETCH;
+                end
                 S_STOP:   r_state <= S_STOP;
                 S_WAIT:   if (w_wake) r_state <= S_FETCH;
                 S_VEC_HI: begin
@@ -976,13 +1015,24 @@ module ricoh_5a22_core
                 default:  r_state <= S_FETCH;
             endcase
             if (w_preempt) begin                     // Start an interrupt frame instead of this cycle's step
-                r_state <= S_PUSH;
+                r_state <= S_INT;
                 r_cnt   <= 2'd0;
                 r_hw    <= 1'b1;
-                r_vk    <= w_abort_take ? VK_ABORT : (r_nmi_pend ? VK_NMI : VK_IRQ);
+                r_vk    <= w_abort_take ? VK_ABORT : (w_nmi_req ? VK_NMI : VK_IRQ);
             end
         end
     end : CORE_STATE
+
+    always_ff @(posedge i_clk, negedge i_rst_n) begin : I_SAMPLE
+        if (!i_rst_n) begin
+            r_i_pre <= 1'b1;
+            r_i_dly <= 1'b0;
+        end
+        else if (i_ready && r_state == S_FETCH) begin
+            r_i_pre <= reg_p[2];
+            r_i_dly <= !w_preempt && (i_dat == 8'h58 || i_dat == 8'h78 || i_dat == 8'h28);
+        end
+    end : I_SAMPLE
 
     // /NMI is edge-triggered: a falling edge latches a request until it is taken.
     always_ff @(posedge i_clk, negedge i_rst_n) begin : NMI_EDGE
@@ -992,8 +1042,8 @@ module ricoh_5a22_core
         end
         else begin
             r_nmi_q <= i_nmi_n;
-            if (r_nmi_q && !i_nmi_n)       r_nmi_pend <= 1'b1;
-            else if (w_hw_take)            r_nmi_pend <= 1'b0;
+            if (w_hw_take && w_nmi_req)    r_nmi_pend <= 1'b0;
+            else if (r_nmi_q && !i_nmi_n)  r_nmi_pend <= 1'b1;
         end
     end : NMI_EDGE
 
