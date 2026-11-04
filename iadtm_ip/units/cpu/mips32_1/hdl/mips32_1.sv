@@ -353,6 +353,11 @@ module mips32_1
     wire         d_tlb_invalid;         // Data TLB invalid
     wire         d_tlb_modified;        // Data TLB modified (store to clean page)
     wire         if_pc_hold;            // instruction_memory → program_counter: hold PC
+    wire         pc_redirect_fire;      // Taken branch/jump: load the PC with pc_redirect_target
+    wire [A-1:0] pc_redirect_target;
+    wire [A-1:0] pc_branch_target;      // Target of the RD-stage branch/jump
+    wire         fe_flush;              // Flush of the IF/ID boundary (exceptions only)
+    wire         rd_kill;               // Squash the wrong-path instruction entering RD
     wire         tlb_re;                // CP0 TLBR request to MMUs
     wire         tlb_probe;             // CP0 TLBP request to MMUs
     wire [31:0]  tlb_read_entry_hi;     // MMU readback of TLB entry-hi at tlb_index
@@ -383,9 +388,10 @@ module mips32_1
     localparam logic [1:0] DS_IDLE  = 2'b00;
     localparam logic [1:0] DS_DELAY = 2'b01;
     localparam logic [1:0] DS_FLUSH = 2'b10;
+    localparam logic [1:0] DS_WAIT  = 2'b11;
     reg  [1:0]   delay_slot_state;      // Delay-slot FSM state
     reg          delay_slot_active;     // Delay slot instruction is in RD stage
-    reg          delay_slot_will_branch;// Branch will be taken after delay slot completes
+    reg  [A-1:0] pending_target;        // Target of a taken branch whose delay slot is not fetched yet
     // Exception Pipeline State         //-----------------------------------------------
     reg  [A-1:0] ex_pc;                 // PC of the instruction currently in EX (for EPC)
     reg          ex_in_delay_slot;      // EX-stage instruction is the delay slot of a taken branch
@@ -867,16 +873,21 @@ module mips32_1
             id_ifault_refill <= 1'b0;
             rd_ifault        <= 1'b0;
             rd_ifault_refill <= 1'b0;
-        end else if (rd_flush) begin
-            id_ifault        <= 1'b0;
-            id_ifault_refill <= 1'b0;
-            rd_ifault        <= 1'b0;
-            rd_ifault_refill <= 1'b0;
-        end else if (!rd_stall) begin
-            id_ifault        <= if_fetch_fault;
-            id_ifault_refill <= if_fetch_fault && if_fault_refill_q;
-            rd_ifault        <= id_ifault;
-            rd_ifault_refill <= id_ifault_refill;
+        end else begin
+            if (fe_flush) begin
+                id_ifault        <= 1'b0;
+                id_ifault_refill <= 1'b0;
+            end else if (!rd_stall) begin
+                id_ifault        <= if_fetch_fault;
+                id_ifault_refill <= if_fetch_fault && if_fault_refill_q;
+            end
+            if (rd_flush) begin
+                rd_ifault        <= 1'b0;
+                rd_ifault_refill <= 1'b0;
+            end else if (!rd_stall) begin
+                rd_ifault        <= id_ifault;
+                rd_ifault_refill <= id_ifault_refill;
+            end
         end
     end
 
@@ -927,57 +938,76 @@ module mips32_1
     assign wb_l_val = ex_l_val;
 
     // ── Branch Delay Slot Control ───────────────────────────────────────────────────────
-    // Three-state FSM: IDLE -> DELAY -> FLUSH -> IDLE.
-    //   IDLE : wait for a taken branch/jump in RD.
-    //   DELAY: hold while the architectural delay-slot instruction remains in RD
-    //          (or pipeline is stalled), then advance once it enters EX.
-    //   FLUSH: issue one cycle of delayed flush for the shadow fetch in IF/ID.
+    // Four-state FSM: IDLE -> DELAY -> FLUSH -> IDLE, with WAIT for a late delay slot.
+    //   IDLE : wait for a taken branch/jump in RD. When the delay slot is already in ID the
+    //          PC is redirected at once; the branch is only evaluated while the pipeline is
+    //          not stalled, so a stalled branch redirects when the stall ends.
+    //   WAIT : the delay slot has not been fetched yet (a line refill is in progress), so
+    //          the branch has left RD. Its target is held until the delay slot reaches ID,
+    //          then the PC is redirected exactly as in IDLE.
+    //   DELAY: the delay slot is in RD. The instruction behind it, in ID, is on the wrong
+    //          path: it is squashed as it leaves ID (rd_kill) once the delay slot moves on.
+    //   FLUSH: the next wrong-path instruction, fetched before the redirect, is in ID: it is
+    //          squashed too, and FLUSH waits out any stall in EX. The target is in IF by
+    //          now and is never flushed.
+    // The ALU registers whatever RD holds, so a wrong-path instruction must never reach RD;
+    // squashing it at the RD input is the only point early enough.
     wire rd_take_branch_or_jump = ((rd_branch_any && rd_branch_zero) || rd_jump);
+
+    wire ds_ready_c        = id_instruction_valid && !ex_stall;
+    wire redirect_idle_c   = (delay_slot_state == DS_IDLE) && rd_take_branch_or_jump && ds_ready_c;
+    wire redirect_wait_c   = (delay_slot_state == DS_WAIT) && ds_ready_c;
+    assign pc_redirect_fire   = (redirect_idle_c || redirect_wait_c) && !exception_taken;
+    assign pc_redirect_target = redirect_wait_c ? pending_target : pc_branch_target;
 
     always @(posedge i_clk or negedge i_rst_n) begin
         if (!i_rst_n) begin
             delay_slot_state       <= DS_IDLE;
             delay_slot_active      <= 1'b0;
-            delay_slot_will_branch <= 1'b0;
+            pending_target         <= {A{1'b0}};
         end
         else if (exception_taken) begin
             // Exception/ERET redirect owns control flow; clear branch-delay bookkeeping.
             delay_slot_state       <= DS_IDLE;
             delay_slot_active      <= 1'b0;
-            delay_slot_will_branch <= 1'b0;
         end
         else begin
             case (delay_slot_state)
                 DS_IDLE: begin
                     delay_slot_active      <= 1'b0;
-                    delay_slot_will_branch <= 1'b0;
-                    if (rd_take_branch_or_jump) begin
+                    if (redirect_idle_c) begin
                         delay_slot_state       <= DS_DELAY;
                         delay_slot_active      <= 1'b1;
-                        delay_slot_will_branch <= 1'b1;
+                    end
+                    else if (rd_take_branch_or_jump && !ex_stall) begin
+                        pending_target         <= pc_branch_target;
+                        delay_slot_state       <= DS_WAIT;
+                    end
+                end
+
+                DS_WAIT: begin
+                    if (redirect_wait_c) begin
+                        delay_slot_state       <= DS_DELAY;
+                        delay_slot_active      <= 1'b1;
                     end
                 end
 
                 DS_DELAY: begin
                     delay_slot_active      <= 1'b1;
-                    delay_slot_will_branch <= 1'b1;
                     if (!ex_stall) begin
                         delay_slot_state       <= DS_FLUSH;
                         delay_slot_active      <= 1'b0;
-                        delay_slot_will_branch <= 1'b1;
                     end
                 end
 
                 DS_FLUSH: begin
-                    delay_slot_state       <= DS_IDLE;
                     delay_slot_active      <= 1'b0;
-                    delay_slot_will_branch <= 1'b0;
+                    if (!ex_stall) delay_slot_state <= DS_IDLE;
                 end
 
                 default: begin
                     delay_slot_state       <= DS_IDLE;
                     delay_slot_active      <= 1'b0;
-                    delay_slot_will_branch <= 1'b0;
                 end
             endcase
         end
@@ -1049,7 +1079,13 @@ module mips32_1
     assign ex_stall = memory_stall | ~cp1_ready;        // stall while AHB busy or FPU latency countdown active
     // Full-pipeline flush on any exception or ERET so the wrong-path instructions in
     // IF/ID/RD/EX are squashed before the vector / EPC fetch lands.
-    assign ex_flush = (delay_slot_will_branch && !delay_slot_active) || exception_taken;
+    assign ex_flush = exception_taken;
+    // Flush overrides stall in RD, so a wrong-path squash applies only while RD is moving
+    // (DELAY) or holds a bubble (FLUSH, which also waits out a stall in EX).
+    assign rd_kill  = ((delay_slot_state == DS_DELAY) && !ex_stall) || (delay_slot_state == DS_FLUSH);
+    // A taken branch squashes wrong-path instructions at the RD input but never flushes the
+    // fetch in IF, which already holds the target; only an exception flushes the front end.
+    assign fe_flush = exception_taken;
 
     //-----------------------------------------------------------------------------------
     // Module Instances
@@ -1106,10 +1142,10 @@ module mips32_1
         // Control Signals                            // Direction, Size & Description(s)
         //--------------------------------------------//---------------------------------
         .instruction         ( rd_instruction      ), // [I][A] RD-stage instruction (branch offset / jump target)
-        .zero                ( rd_branch_zero      ), // [I][1] RD-stage branch-taken condition
+        .branch_pc           ( rd_program_counter  ), // [I][A] Fetch PC that accompanies the RD-stage instruction
         .jump                ( rd_jump             ), // [I][1] jump instruction Flag
-        .branch              ( rd_branch_any       ), // [I][1] branch instruction Flag (incl. BC1T/BC1F)
-        .delay_slot_active   ( delay_slot_active   ), // [I][1] Delay slot instruction is in RD stage
+        .redirect_fire       ( pc_redirect_fire    ), // [I][1] Taken branch/jump redirect (overrides stall)
+        .redirect_target     ( pc_redirect_target  ), // [I][A] Taken branch/jump target
         .jump_target         ( fwd_a_dat           ), // [I][A] Register-based jump target (JR/JALR: GPR[rs])
         .stall               ( if_pc_hold          ), // [I][1] Hold PC while fetch in-flight or stalled
         .exception_taken     ( exception_taken     ), // [I][1] CP0 commands a PC redirect
@@ -1117,6 +1153,7 @@ module mips32_1
         //--------------------------------------------//---------------------------------
         // Outputs                                    // Direction, Size & Description(s)
         //--------------------------------------------//---------------------------------
+        .branch_target       ( pc_branch_target    ), // [O][A] Target of the RD-stage branch/jump
         .program_counter     ( if_program_counter  ));// [O][A] Virtual Program Counter
 
     instruction_decoder
@@ -1141,7 +1178,7 @@ module mips32_1
         .if_stall            ( if_stall            ), // [O][1] Stall the IF/ID Pipeline Register
         .if_flush            ( if_flush            ), // [O][1] Flush the IF/ID Pipeline Register
         .rd_stall            ( rd_stall            ), // [I][1] Stall the ID/RD Pipeline Register
-        .rd_flush            ( rd_flush            ), // [I][1] Flush the ID/RD Pipeline Register
+        .rd_flush            ( fe_flush            ), // [I][1] Flush the IF/ID Pipeline Register
         //--------------------------------------------//---------------------------------
         // Inputs                                     // Direction, Size & Description(s)
         //--------------------------------------------//---------------------------------
@@ -1185,7 +1222,7 @@ module mips32_1
         .id_stall            ( rd_stall            ), // [O][1] Stall output to upstream (ID stage)
         .id_flush            ( rd_flush            ), // [O][1] Flush output to upstream (ID stage)
         .rd_stall            ( ex_stall            ), // [I][1] Stall from downstream (EX stage)
-        .rd_flush            ( ex_flush            ), // [I][1] Flush from downstream (EX stage)
+        .rd_flush            ( ex_flush | rd_kill  ), // [I][1] Flush RD: exception or wrong-path squash
         //--------------------------------------------//---------------------------------
         // Decoded instruction Inputs                 // Direction, Size & Description(s)
         //--------------------------------------------//---------------------------------
