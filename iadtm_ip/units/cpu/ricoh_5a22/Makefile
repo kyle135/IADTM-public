@@ -49,4 +49,18 @@ synth_check:
 	@grep -E "cells$$|_DFF" /tmp/ricoh_5a22_yosys.log | tail -5
 	@echo "synth_check: PASS"
 
-.PHONY: clean regression cycle_smoke cycle_modes irq_check synth_check
+# Gate 8 regression floor: unit benches, directed regression, cycle/interrupt benches, synthesis.
+check:
+	bash sw/run_all.sh
+	$(MAKE) lint cycle_smoke cycle_modes irq_check synth_check
+
+# Zero-warning Verilator lint (-Wall) of the core.
+lint:
+	$(VERILATOR) --lint-only -Wall -Iinc --top-module rico_5a22 $(sort $(wildcard hdl/*.sv))
+
+# Optional third-party Klaus Dormann 6502 functional test (ROM not stored in the repo):
+#   make klaus KLAUS_ROM=/path/to/6502_functional_test.bin
+klaus:
+	python3 sw/run_klaus.py --rom-bin $(KLAUS_ROM)
+
+.PHONY: clean regression cycle_smoke cycle_modes irq_check synth_check check klaus lint

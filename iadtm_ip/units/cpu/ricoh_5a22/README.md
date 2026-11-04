@@ -171,8 +171,14 @@ sampling, WAI, and ABORT are checked by `make irq_check`.
   check, and Quartus 18.0 for the EP4CGX150 reports 3,399 LEs (2%), 309
   registers, no RAM, and Fmax 39.75 MHz at the slow 100C corner for a 20 ns
   clock, far above the 3.58 MHz the 5A22 needs.
-- Gates 8-12 remain: 65816 functional-ROM verification, SNES
-  registers/timers, DMA/HDMA, and system bring-up.
+- `make check` is the Gate 8 regression floor: the register-file, decoder, and
+  ALU benches, the 283-check directed regression, `make lint` (Verilator
+  `-Wall`, zero warnings), `cycle_smoke`, `cycle_modes`, `irq_check`, and
+  `synth_check`. `make klaus KLAUS_ROM=...` runs the third-party Klaus Dormann
+  6502 functional test (not stored here); it reaches its success trap at
+  `$3469` after 96M cycles. No public 65816-specific functional ROM is
+  integrated; native-mode coverage comes from the directed regression.
+- Gates 10-12 remain: SNES registers/timers, DMA/HDMA, and system bring-up.
 
 ## Design Work Spec
 
@@ -254,8 +260,8 @@ order they should be tackled.
 ### Roadmap Ladder
 
 - Gate 7B: cycle-exact bus timing. **Complete.**
-- Gate 8: verification baseline.
-- Gate 9: synthesis closure.
+- Gate 8: verification baseline. **Complete** (`make check`; Klaus 6502 test passes via `make klaus`).
+- Gate 9: synthesis closure. **Complete.**
 - Gate 10: 5A22 SNES integration.
 - Gate 11: DMA/HDMA.
 - Gate 12: system bring-up.
