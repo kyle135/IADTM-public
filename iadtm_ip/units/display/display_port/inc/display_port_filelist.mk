@@ -22,6 +22,7 @@ ALL_VERILOG_HDL_FILES += \
 #----------------------------------------------------------------------------------------
 # Specify Verilog HVL Files
 ALL_VERILOG_HVL_FILES += \
+	$(DISPLAY_PORT_HVL_DIRECTORY)/display_port_hvl_pkg.sv \
 	$(DISPLAY_PORT_HVL_DIRECTORY)/dp_aux_sink_model.sv \
 	$(DISPLAY_PORT_HVL_DIRECTORY)/dp_aux_ctrl_tb.sv \
 	$(DISPLAY_PORT_HVL_DIRECTORY)/display_port_tb.sv

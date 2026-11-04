@@ -181,10 +181,14 @@ module coprocessor_0
     logic [17:0] w_ebase_sw;         // Software-writable upper portion of EBase
     logic [D-1:0] w_ebase_read;      // Composed read value of EBase
     logic         w_mtc0_write_count;// MTC0 write targeting Count this cycle
+    logic         w_mtc0_write_compare;// MTC0 write targeting Compare this cycle
+    logic [5:0]   w_ip_hw;           // Cause.IP[7:2]: hw_irq with the timer interrupt merged into IP7
 
     assign w_ebase_sw   = r_cp0.r_ebase[29:12];
     assign w_ebase_read = {2'b10, w_ebase_sw, 2'b00, CORE_ID[9:0]};
     assign w_mtc0_write_count = cp0_en && cp0_we && (cp0_addr == `CP0(9, 0));
+    assign w_mtc0_write_compare = cp0_en && cp0_we && !exception_req && (cp0_addr == `CP0(11, 0));
+    assign w_ip_hw = {hw_irq[5] | r_cp0.r_cause[CP0_CAUSE_TI_BIT], hw_irq[4:0]};
 
     //-----------------------------------------------------------------------------------
     // Register Write and Random Counter
@@ -259,7 +263,8 @@ module coprocessor_0
                     `CP0(12, 1): r_cp0.r_intctl   <= cp0_wdata;
                     // IP[7:2] are hardware-driven (hw_irq); only IP[1:0] and other fields are SW-writable
                     `CP0(13, 0): begin
-                        r_cp0.r_cause[31:16] <= cp0_wdata[31:16]; // BD, TI, CE, DC, PCI, IV, WP (SW-writable)
+                        r_cp0.r_cause[31]    <= cp0_wdata[31];    // BD
+                        r_cp0.r_cause[29:16] <= cp0_wdata[29:16]; // CE, DC, PCI, IV, WP (SW-writable); TI is hw-managed
                         r_cp0.r_cause[ 9: 0] <= cp0_wdata[ 9: 0]; // IP[1:0] + ExcCode (SW-writable)
                         // bits [15:10] = IP[7:2] are hw-driven; write-ignored here
                     end
@@ -289,6 +294,15 @@ module coprocessor_0
                 r_cp0.r_count <= r_cp0.r_count + {{(D-1){1'b0}}, 1'b1};
 
             //---------------------------------------------------------------------------
+            // Timer interrupt: Cause.TI sets when Count == Compare and is cleared by an
+            // MTC0 write to Compare (MIPS32r2 PRA §9.19).  TI is merged into IP7.
+            //---------------------------------------------------------------------------
+            if (w_mtc0_write_compare)
+                r_cp0.r_cause[CP0_CAUSE_TI_BIT] <= 1'b0;
+            else if (r_cp0.r_count == r_cp0.r_compare)
+                r_cp0.r_cause[CP0_CAUSE_TI_BIT] <= 1'b1;
+
+            //---------------------------------------------------------------------------
             // Random auto-decrement, wrapping at the Wired boundary
             //---------------------------------------------------------------------------
             if (r_cp0.r_random[13:8] <= r_cp0.r_wired[13:8])
@@ -314,7 +328,7 @@ module coprocessor_0
             `CP0(12, 0): cp0_rdata_comb = r_cp0.r_status;
             `CP0(12, 1): cp0_rdata_comb = r_cp0.r_intctl;
             // Overlay hw_irq onto Cause.IP[7:2] (bits [15:10]) on every MFC0 read
-            `CP0(13, 0): cp0_rdata_comb = {r_cp0.r_cause[31:16], hw_irq[5:0], r_cp0.r_cause[9:0]};
+            `CP0(13, 0): cp0_rdata_comb = {r_cp0.r_cause[31:16], w_ip_hw, r_cp0.r_cause[9:0]};
             `CP0(14, 0): cp0_rdata_comb = r_cp0.r_epc;
             `CP0(15, 1): cp0_rdata_comb = w_ebase_read;
             default:     cp0_rdata_comb = '0;
@@ -336,7 +350,7 @@ module coprocessor_0
                     cp0_rdata_next[13:8] = random_next;
                 end
                 `CP0(13, 0):
-                    cp0_rdata_next = {cp0_wdata[31:16], hw_irq, cp0_wdata[9:0]};
+                    cp0_rdata_next = {cp0_wdata[31], r_cp0.r_cause[CP0_CAUSE_TI_BIT], cp0_wdata[29:16], w_ip_hw, cp0_wdata[9:0]};
                 `CP0(15, 1):
                     cp0_rdata_next = {2'b10, cp0_wdata[29:12], 2'b00, CORE_ID[9:0]};
                 default: ;
@@ -388,14 +402,16 @@ module coprocessor_0
     logic [7:0]   w_pending_ip;
 
     always_comb begin
-        w_pending_ip = {hw_irq[5:0], r_cp0.r_cause[9:8]};
+        w_pending_ip = {w_ip_hw, r_cp0.r_cause[9:8]};
         interrupt_pending = r_cp0.r_status[CP0_STATUS_IE_BIT]
                             && !r_cp0.r_status[CP0_STATUS_EXL_BIT]
                             && !r_cp0.r_status[CP0_STATUS_ERL_BIT]
                             && (|(w_pending_ip & r_cp0.r_status[CP0_STATUS_IM_MSB:CP0_STATUS_IM_LSB]));
 
         w_use_iv = r_cp0.r_cause[CP0_CAUSE_IV_BIT] && (exc_code == CP0_EXC_INT);
-        if (exc_tlb_refill)
+        // The refill vector applies only when the miss occurs with Status.EXL clear;
+        // a miss inside an exception handler uses the general vector.
+        if (exc_tlb_refill && !r_cp0.r_status[CP0_STATUS_EXL_BIT])
             w_exc_offset = CP0_OFFSET_TLBREFILL;
         else if (w_use_iv)
             w_exc_offset = CP0_OFFSET_INTERRUPT;
@@ -514,7 +530,7 @@ module coprocessor_0
             == (r_cp0.r_status[CP0_STATUS_IE_BIT]
                 && !r_cp0.r_status[CP0_STATUS_EXL_BIT]
                 && !r_cp0.r_status[CP0_STATUS_ERL_BIT]
-                && (|(({hw_irq[5:0], r_cp0.r_cause[9:8]})
+                && (|(({w_ip_hw, r_cp0.r_cause[9:8]})
                        & r_cp0.r_status[CP0_STATUS_IM_MSB:CP0_STATUS_IM_LSB]))));
     endproperty
     a_interrupt_pending_formula: assert property (p_interrupt_pending_formula)

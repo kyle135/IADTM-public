@@ -23,40 +23,20 @@
 //---------------------------------------------------------------------------------------
 `timescale 1ns/1ps
 module display_port_tb;
+    import display_port_hvl_pkg::*;
 
     //-------------------------------------------------------------------------------
     // Scoreboard
     //-------------------------------------------------------------------------------
-    int pass_cnt = 0;
-    int fail_cnt = 0;
+    dp_scoreboard sb = new();
 
     task automatic check(input string name, input logic ok);
-        if (ok) pass_cnt++;
-        else begin
-            fail_cnt++;
-            $display("FAIL: %s  (t=%0t)", name, $time);
-        end
+        sb.check(name, ok, $time);
     endtask
 
     //-------------------------------------------------------------------------------
     // Helpers
     //-------------------------------------------------------------------------------
-    // Symbol bit 0 is `a` (sent first); the code-table notation puts `a` on the left.
-    function automatic logic [9:0] rev10(input logic [9:0] s);
-        for (int n = 0; n < 10; n++) rev10[n] = s[9 - n];
-    endfunction
-
-    function automatic int ones10(input logic [9:0] s);
-        ones10 = 0;
-        for (int n = 0; n < 10; n++) if (s[n]) ones10++;
-    endfunction
-
-    // Valid K characters
-    function automatic logic is_valid_k(input logic [7:0] d);
-        is_valid_k = (d[4:0] == 5'd28) ||
-                     (d[7:5] == 3'd7 && (d[4:0] == 5'd23 || d[4:0] == 5'd27 ||
-                                         d[4:0] == 5'd29 || d[4:0] == 5'd30));
-    endfunction
 
     //-------------------------------------------------------------------------------
     // Standalone encoder (parts A-C)
@@ -826,9 +806,9 @@ module display_port_tb;
         check("no undecodable AUX frames",           u_sink.n_bad_total == 0);
 
         $display("INFO: %0d lane symbols and %0d expected-character comparisons checked", mon_syms, exp_checked);
-        $display("---- %0d PASS, %0d FAIL ----", pass_cnt, fail_cnt);
-        if (fail_cnt == 0 && mon_bad == 0) $display("PASS: display_port_tb");
-        else                               $fatal(1, "FAIL: display_port_tb (%0d checks, %0d monitor errors)", fail_cnt, mon_bad);
+        $display("---- %0d PASS, %0d FAIL ----", sb.pass_cnt, sb.fail_cnt);
+        if (sb.fail_cnt == 0 && mon_bad == 0) $display("PASS: display_port_tb");
+        else                                  $fatal(1, "FAIL: display_port_tb (%0d checks, %0d monitor errors)", sb.fail_cnt, mon_bad);
         $finish;
     end : MAIN
 

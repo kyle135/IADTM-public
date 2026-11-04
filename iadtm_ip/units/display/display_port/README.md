@@ -100,7 +100,7 @@ starts at RD+.
 
 | File | Status |
 |------|--------|
-| `hvl/display_port_hvl_pkg.sv` | Skeleton package |
+| `hvl/display_port_hvl_pkg.sv` | Shared package: scoreboard class, 8b/10b symbol helpers and constants, DPCD addresses (compiled first; imported by both benches and the sink model) |
 | `hvl/dp_aux_sink_model.sv` | Behavioral DisplayPort sink: AUX frame decoder / replier, DPCD and EDID, lane status and adjust requests, fault knobs, request log, main-link pattern detection |
 | `hvl/dp_aux_ctrl_tb.sv` | Self-checking bench for `dp_aux_ctrl` (78 checks, top `dp_aux_ctrl_tb`) |
 | `hvl/display_port_tb.sv` | Self-checking bench for the encoder and `display_port` (222 checks, top `display_port_tb`) |
@@ -168,7 +168,6 @@ unused `PIXEL_CLK_KHZ`, `H_ACTIVE`, `V_ACTIVE`.
 - The AUX line coding is this unit's own and has not been checked against a VESA reference
   sink; the sink model is the only counterpart it has been run against.
 - Replace pseudo-serial lane outputs with a physical transceiver interface.
-- Implement `display_port_hvl_pkg.sv` (the testbenches are self-contained).
 - Scope: decide whether to target DP 1.1/1.2/2.0.
 
 ---

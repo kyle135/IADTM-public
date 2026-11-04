@@ -34,6 +34,7 @@
 //---------------------------------------------------------------------------------------
 `timescale 1ns/1ps
 module dp_aux_sink_model
+    import display_port_hvl_pkg::*;
 (   //--------------------------------------//-------------------------------------------
     // AUX pair                             // Descriptions
     //--------------------------------------//-------------------------------------------
@@ -53,9 +54,6 @@ module dp_aux_sink_model
     // Constants
     //-----------------------------------------------------------------------------------
     localparam real        UI_NOM  = 1000.0;     // nominal AUX unit interval (1 Mbit/s), ns
-    localparam logic [9:0] SYM_D10_2  = 10'h2AA; // D10.2, either running disparity
-    localparam logic [9:0] SYM_K28_5N = 10'h17C; // K28.5 at RD-
-    localparam logic [9:0] SYM_K28_5P = 10'h283; // K28.5 at RD+
 
     //-----------------------------------------------------------------------------------
     // Knobs (the bench writes these)

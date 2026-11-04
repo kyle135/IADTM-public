@@ -75,6 +75,7 @@ package coprocessor_0_hdl_pkg;
 	localparam int CP0_CAUSE_EXCCODE_MSB  = 6;
 	localparam int CP0_CAUSE_IP_LSB       = 8;    // Interrupt pending [15:8]
 	localparam int CP0_CAUSE_IP_MSB       = 15;
+	localparam int CP0_CAUSE_TI_BIT       = 30;   // Timer interrupt (Count == Compare)
 	localparam int CP0_CAUSE_IV_BIT       = 23;   // Interrupt vector select
 	localparam int CP0_CAUSE_BD_BIT       = 31;   // Exception in branch-delay slot
 

@@ -43,7 +43,6 @@ resolution in the affected README revision history or the repository changelog.
 
 | ID | Category | Area | Open work | Source |
 |----|----------|------|-----------|--------|
-| `FEAT-001` | Feature | MIPS32 | Implement Status/Cause/EPC semantics, exception-vector dispatch, and ERET to unblock TLB misses, SYSCALL/BREAK, and timer interrupts. | [Root README](README.md) |
 | `HW-005` | Hardware | Cyclone IV GX75 | Resolve or formally waive the unconnected GXB reconfiguration CMU block. | [GX75 README](iadtm_fpga/altera/cyclone_iv/a-e4gx75/README.md) |
 | `HW-006` | Hardware | Cyclone IV GX150 | Validate `apb_sdcard` with a physical microSD card, including CRC/timing, R2/R3 responses, and multi-block transfers. | [GX150 README](iadtm_fpga/altera/cyclone_iv/qmtech_ep4cgx150/README.md) |
 | `HW-007` | Hardware | Cyclone IV GX150 carrier | Measure header VIN capacity and J4/J5 mechanical fit, and confirm the fitted EPCS density before carrier fabrication or Active Serial deployment. | [GX150 README](iadtm_fpga/altera/cyclone_iv/qmtech_ep4cgx150/README.md) |
@@ -51,7 +50,6 @@ resolution in the affected README revision history or the repository changelog.
 | `HW-009` | Hardware | Basys 2 | Perform a current physical-board smoke run for the SMS, NES, and TG16 images. | [Basys 2 README](iadtm_fpga/xilinx/basys2_xc3s100e/README.md) |
 | `FEAT-003` | Feature | Four-core MIPS32 | Add per-core interrupt control and inter-processor interrupt registers. | [Unit README](iadtm_ip/units/cpu/mips32_1x4/README.md) |
 | `FEAT-004` | Feature | DisplayPort | Select the target DP revision and define the required link-training scope. | [Unit README](iadtm_ip/units/display/display_port/README.md) |
-| `VER-010` | Verification | DisplayPort | Implement the HVL package (the self-checking directed testbench is in place). | [Unit README](iadtm_ip/units/display/display_port/README.md) |
 | `FEAT-005` | Feature | HDMI | Select the target HDMI revision and supported video modes. | [Unit README](iadtm_ip/units/display/hdmi/README.md) |
 | `VER-016` | Verification | DVI | Verify the VIRTEX5/OSERDES2 serializer path against a Xilinx SIMPRIM gate-level simulation or real hardware before trusting it - written from the primitive's functional model with no application note or reference design available to cross-check the MASTER/SLAVE cascade wiring against. | [Unit README](iadtm_ip/units/display/dvi/README.md) |
 | `VER-017` | Verification | MC68000 | `make verilator_all` stops in `mot_68000_tb` with `wait_pc_change timeout: PC stuck at 00000008` (Verilator 5.048), on `main` once `mot_68000_prefetch_queue.sv` is in the filelist (`407431e6`); before that the bench did not elaborate from the filelist. Reproduce with the full `make regression` and restore a passing baseline. | [Unit README](iadtm_ip/units/cpu/mot_68000/README.md) |

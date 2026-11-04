@@ -23,19 +23,15 @@
 `default_nettype none
 `timescale 1ns/1ps
 module dp_aux_ctrl_tb;
+    import display_port_hvl_pkg::*;
 
     //-------------------------------------------------------------------------------
     // Scoreboard
     //-------------------------------------------------------------------------------
-    int pass_cnt = 0;
-    int fail_cnt = 0;
+    dp_scoreboard sb = new();
 
     task automatic check(input string name, input bit ok);
-        if (ok) pass_cnt++;
-        else begin
-            fail_cnt++;
-            $display("FAIL: %s  (t=%0t)", name, $time);
-        end
+        sb.check(name, ok, $time);
     endtask
 
     //-------------------------------------------------------------------------------
@@ -337,9 +333,9 @@ module dp_aux_ctrl_tb;
         check("T10 no undecodable frames",   u_sink.n_bad_frames == 0);
         check("T10 the line idles 1 us or more after each reply", u_sink.min_gap_ns >= 1000.0);
 
-        $display("---- %0d PASS, %0d FAIL ----", pass_cnt, fail_cnt);
-        if (fail_cnt == 0) $display("PASS: dp_aux_ctrl_tb");
-        else               $fatal(1, "FAIL: dp_aux_ctrl_tb (%0d checks)", fail_cnt);
+        $display("---- %0d PASS, %0d FAIL ----", sb.pass_cnt, sb.fail_cnt);
+        if (sb.fail_cnt == 0) $display("PASS: dp_aux_ctrl_tb");
+        else                  $fatal(1, "FAIL: dp_aux_ctrl_tb (%0d checks)", sb.fail_cnt);
         $finish;
     end : MAIN
 

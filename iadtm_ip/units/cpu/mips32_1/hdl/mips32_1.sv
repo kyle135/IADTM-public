@@ -118,8 +118,8 @@
 //
 //
 // ── Completion Roadmap ───────────────────────────────────────────────────────
-//   · Exception dispatch: connect i/d_tlb_miss, i/d_tlb_invalid, d_tlb_modified
-//     to CP0 Cause/BadVAddr/EPC and redirect PC to TLB refill vector.
+//   · [DONE] Exception dispatch: i/d_tlb_miss, i/d_tlb_invalid, d_tlb_modified, SYSCALL/BREAK,
+//     timer/HW interrupts and ERET drive CP0 Cause/BadVAddr/EPC and redirect the PC.
 //   · TLBR / TLBP instructions in CP0.
 //   · [DONE] CP1 FP arithmetic pipeline (ADD.S/SUB.S/MUL.S/DIV.S/C.cond.S).
 //   · [DONE] CP1 LWC1/SWC1 load-store path and BC1T/BC1F branch decode.
@@ -392,6 +392,12 @@ module mips32_1
     reg          ex_syscall;            // EX-stage instruction is SYSCALL
     reg          ex_break;              // EX-stage instruction is BREAK
     reg          ex_eret;               // EX-stage instruction is ERET
+    reg          id_ifault;             // ID: fetch of this instruction hit an IMMU miss/invalid entry
+    reg          id_ifault_refill;      // ID: ...and it was a miss (TLB refill vector)
+    reg          rd_ifault;             // RD: same tags, one stage later
+    reg          rd_ifault_refill;
+    reg          ex_ifault;             // EX: instruction fetch TLB fault commits with this slot
+    reg          ex_ifault_refill;
     reg          ex_trap;               // EX-stage instruction raised a trap condition
     reg          ex_reserved_instr;     // EX-stage instruction is reserved/unimplemented
     // Exception Controller Outputs     //-----------------------------------------------
@@ -769,6 +775,8 @@ module mips32_1
             ex_eret           <= 1'b0;
             ex_trap           <= 1'b0;
             ex_reserved_instr <= 1'b0;
+            ex_ifault         <= 1'b0;
+            ex_ifault_refill  <= 1'b0;
         end
         else if (!memory_stall) begin
             ex_mem_op_code    <= rd_op;             //
@@ -818,13 +826,57 @@ module mips32_1
             // synchronous exception priority encoder.  `delay_slot_active` is the
             // RD-stage flag, so it correctly tags the instruction now entering EX
             // as a delay slot of a taken branch when set.
-            ex_pc             <= rd_program_counter;
+            ex_pc             <= rd_program_counter - 32'd4; // the fetch PC runs one word ahead of the instruction it accompanies
             ex_in_delay_slot  <= delay_slot_active;
             ex_syscall        <= rd_is_syscall;
             ex_break          <= rd_is_break;
             ex_eret           <= rd_is_eret;
             ex_trap           <= rd_is_trap_r && rd_trap_cond;
             ex_reserved_instr <= rd_is_reserved_instr;
+            ex_ifault         <= rd_ifault        && rd_instruction_valid;
+            ex_ifault_refill  <= rd_ifault_refill && rd_instruction_valid;
+        end
+    end
+
+    // ── Instruction-fetch TLB fault tagging ─────────────────────────────────────────────
+    // instruction_memory registers its output, so the word for PC = X is delivered while
+    // the PC already reads X+4.  The IMMU result is therefore sampled with the same hold
+    // behaviour as the instruction register (every non-stalled cycle) and travels with
+    // the word.  A faulted word is replaced with a NOP and the fault rides down the
+    // pipeline (mirroring the ID/RD stall and flush controls) so it is raised in EX with
+    // EPC = the faulting fetch address.  Wrong-path fetches squashed by a branch flush
+    // never reach EX and so never fault.
+    reg if_fault_q;
+    reg if_fault_refill_q;
+    always @(posedge i_clk or negedge i_rst_n) begin
+        if (!i_rst_n) begin
+            if_fault_q        <= 1'b0;
+            if_fault_refill_q <= 1'b0;
+        end else if (!if_stall) begin
+            if_fault_q        <= i_tlb_miss || i_tlb_invalid;
+            if_fault_refill_q <= i_tlb_miss;
+        end
+    end
+
+    wire if_fetch_fault        = if_instruction_valid && if_fault_q;
+    wire [D-1:0] if_instruction_nullified = if_fetch_fault ? {D{1'b0}} : if_instruction;
+
+    always @(posedge i_clk or negedge i_rst_n) begin
+        if (!i_rst_n) begin
+            id_ifault        <= 1'b0;
+            id_ifault_refill <= 1'b0;
+            rd_ifault        <= 1'b0;
+            rd_ifault_refill <= 1'b0;
+        end else if (rd_flush) begin
+            id_ifault        <= 1'b0;
+            id_ifault_refill <= 1'b0;
+            rd_ifault        <= 1'b0;
+            rd_ifault_refill <= 1'b0;
+        end else if (!rd_stall) begin
+            id_ifault        <= if_fetch_fault;
+            id_ifault_refill <= if_fetch_fault && if_fault_refill_q;
+            rd_ifault        <= id_ifault;
+            rd_ifault_refill <= id_ifault_refill;
         end
     end
 
@@ -959,7 +1011,7 @@ module mips32_1
     logic        exc_ri;
 
     assign exc_int  = cp0_interrupt_pending;
-    assign exc_tlbl = i_tlb_miss || i_tlb_invalid || (ex_mem_read && (d_tlb_miss || d_tlb_invalid));
+    assign exc_tlbl = ex_ifault || (ex_mem_read && (d_tlb_miss || d_tlb_invalid));
     assign exc_tlbs = ex_mem_write && (d_tlb_miss || d_tlb_invalid);
     assign exc_mod  = ex_mem_write && d_tlb_modified;
     assign exc_adel = ex_mem_read  && memory_align_fault;
@@ -988,9 +1040,9 @@ module mips32_1
                             :            5'd0;
     assign exc_bd           = ex_in_delay_slot;
     assign exc_epc          = ex_in_delay_slot ? (ex_pc - 32'd4) : ex_pc;
-    assign exc_bad_vaddr    = (i_tlb_miss || i_tlb_invalid) ? if_program_counter : ex_mem_address;
+    assign exc_bad_vaddr    = ex_ifault ? ex_pc : ex_mem_address;
     assign exc_bad_vaddr_we = exc_adel | exc_ades | exc_tlbl | exc_tlbs | exc_mod;
-    assign exc_tlb_refill   = i_tlb_miss || (d_tlb_miss && (ex_mem_read || ex_mem_write));
+    assign exc_tlb_refill   = ex_ifault_refill || (d_tlb_miss && (ex_mem_read || ex_mem_write));
     assign eret_req         = ex_eret && !exception_req;
 
     // ── Pipeline stall/flush ────────────────────────────────────────────────────────────
@@ -1093,7 +1145,7 @@ module mips32_1
         //--------------------------------------------//---------------------------------
         // Inputs                                     // Direction, Size & Description(s)
         //--------------------------------------------//---------------------------------
-        .if_instruction      ( if_instruction      ), // [I][D] instruction
+        .if_instruction      ( if_instruction_nullified), // [I][D] instruction (NOP on fetch fault)
         .if_instruction_valid( if_instruction_valid), // [I][1] instruction Valid
         .if_program_counter  ( if_program_counter  ), // [I][A] Program counter
         //--------------------------------------------//---------------------------------

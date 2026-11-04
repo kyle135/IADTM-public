@@ -17,6 +17,7 @@ module coprocessor_0_interrupt_tb;
     bit [5:0] hw_irq = '0;
     bit [1:0] exception_req = '0;
     bit [1:0] eret_req = '0;
+    bit tlb_refill = 1'b0;
     bit pipe_cp0_en = 1'b0;
     bit pipe_cp0_we = 1'b0;
     bit [7:0] pipe_cp0_addr = '0;
@@ -61,7 +62,7 @@ module coprocessor_0_interrupt_tb;
             .exc_bd(1'b0),
             .exc_bad_vaddr_we(1'b0),
             .exc_bad_vaddr('0),
-            .exc_tlb_refill(1'b0),
+            .exc_tlb_refill(tlb_refill),
             .eret_req(eret_req[core]),
             .exception_vector(exception_vector[core]),
             .exception_taken(exception_taken[core]),
@@ -130,6 +131,18 @@ module coprocessor_0_interrupt_tb;
         cp0_en[core] = 1'b1;
         cp0_we[core] = 1'b1;
         cp0_addr[core] = CP0_STATUS_ADDR;
+        cp0_wdata[core] = value;
+        @(posedge clk);
+        @(negedge clk);
+        cp0_en[core] = 1'b0;
+        cp0_we[core] = 1'b0;
+    endtask
+
+    task automatic write_cp0(input int core, input logic [7:0] addr, input logic [31:0] value);
+        @(negedge clk);
+        cp0_en[core] = 1'b1;
+        cp0_we[core] = 1'b1;
+        cp0_addr[core] = addr;
         cp0_wdata[core] = value;
         @(posedge clk);
         @(negedge clk);
@@ -217,6 +230,40 @@ module coprocessor_0_interrupt_tb;
         hw_irq[0] = 1'b0;
         #1ns;
         check("deasserted level clears both pending indications", interrupt_pending == 2'b00);
+
+        // Timer interrupt: Count == Compare sets Cause.TI/IP7; MTC0 Compare clears it.
+        write_status(0, IRQ0_ENABLE | (32'd1 << CP0_STATUS_BEV_BIT) | (32'd1 << CP0_STATUS_IM_MSB));
+        write_cp0(0, {5'd11, 3'd0}, 32'd40);
+        write_cp0(0, {5'd9, 3'd0}, 32'd10);
+        #1ns;
+        check("timer interrupt is quiet before Count reaches Compare",
+              !gen_cp0[0].u_dut.r_cp0.r_cause[CP0_CAUSE_TI_BIT] && interrupt_pending == 2'b00);
+        repeat (40) @(posedge clk);
+        #1ns;
+        check("Count == Compare sets Cause.TI and raises IP7 on the enabled core",
+              gen_cp0[0].u_dut.r_cp0.r_cause[CP0_CAUSE_TI_BIT] && interrupt_pending == 2'b01);
+        write_cp0(0, {5'd11, 3'd0}, 32'h0000_8000);
+        #1ns;
+        check("MTC0 Compare clears Cause.TI and the pending timer interrupt",
+              !gen_cp0[0].u_dut.r_cp0.r_cause[CP0_CAUSE_TI_BIT] && interrupt_pending == 2'b00);
+        write_cp0(0, {5'd13, 3'd0}, 32'h4000_0000);
+        #1ns;
+        check("MTC0 Cause cannot set the hardware-managed TI bit",
+              !gen_cp0[0].u_dut.r_cp0.r_cause[CP0_CAUSE_TI_BIT]);
+
+        // TLB refill vector is used only while Status.EXL is clear.
+        write_status(0, 32'd1 << CP0_STATUS_BEV_BIT);
+        @(negedge clk);
+        tlb_refill = 1'b1;
+        exception_req = 2'b01;
+        #1ns;
+        check("TLB miss with EXL=0 uses the refill vector", exception_vector[0] == 32'hBFC0_0200);
+        @(posedge clk);
+        @(negedge clk);
+        #1ns;
+        check("TLB miss with EXL=1 uses the general vector", exception_vector[0] == 32'hBFC0_0380);
+        exception_req = 2'b00;
+        tlb_refill = 1'b0;
 
         $display("=== SUMMARY: %0d PASS, %0d FAIL ===", pass_count, fail_count);
         if (fail_count == 0)
