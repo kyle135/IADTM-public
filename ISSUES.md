@@ -30,7 +30,7 @@ resolution in the affected README revision history or the repository changelog.
 
 | ID | Category | Area | Open work | Source |
 |----|----------|------|-----------|--------|
-| `VER-001` | Verification | Repository | Establish a tool-equipped regression baseline for the maintained HDL closures; the 2026-08-19 documentation audit host had no Verilator, Icarus, Yosys, Quartus, Vivado, Questa, or VCS installation. | [Root README](README.md) |
+| `VER-001` | Verification | Repository | The tool-equipped baseline exists: `tools/regression_baseline.tsv` records the 2026-11-04 run of `make -C iadtm_ip regression` (205 entries: 151 PASS, 32 FAIL, 22 NO_BENCH). Still open: the 32 failing entries (stale `mips32_1` sub-unit UVM benches, `mot_68000` and `zil_z80` software images that need a newer glibc or `sdcc`, five `nes` checks, `sms`, `tg16`, `ahb_arbiter`, three `axim` units, `counter`, `edge_detect`, `seven_segment`, `fixed_point/divide`, `floating_point/add_subtract`, `qmtech_ep4cgx150` `stage0_boot_check_cpu`) and the 22 units with no bench. Triage each into its own issue or fix it, and run `make -C iadtm_ip regression` to confirm. | [Root README](README.md) |
 | `HW-001` | Hardware | Cyclone IV GX75 | Re-run fitting after the cache-line reduction and confirm the image no longer exceeds the EP4CGX75 logic-element budget. | [GX75 README](iadtm_fpga/altera/cyclone_iv/a-e4gx75/README.md) |
 | `HW-002` | Hardware | Cyclone IV GX75 | Assign and validate package pins for UART TX/RX and GPIO `[15:0]`. | [GX75 README](iadtm_fpga/altera/cyclone_iv/a-e4gx75/README.md) |
 | `HW-003` | Hardware | Cyclone IV GX75 | Complete place-and-route and static-timing closure for the maintained image. | [GX75 README](iadtm_fpga/altera/cyclone_iv/a-e4gx75/README.md) |
