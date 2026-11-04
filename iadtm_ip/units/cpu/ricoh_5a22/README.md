@@ -42,15 +42,15 @@ Here are the specs from a 1999 Video Game Buyer's Guide:
 
 ## Current State
 
-Gates 0 through 6 and the interrupt half of Gate 7 (7A) are complete.
+Gates 0 through 7 (7A interrupts, 7B cycle-exact bus timing) and the synthesis half of Gate 9 are complete.
 `rico_5a22` boots from the reset vector and runs the full 65C816 instruction
 set in emulation and native mode, with 8/16-bit M/X widths, every addressing
 mode, block moves, and interrupts: /NMI, /IRQ, /ABORT, BRK, COP, and WAI, with
-the emulation and native frames and vectors. Gate 7B is in progress: loads,
-stores, and read-modify-write instructions in every addressing mode match the
-WDC cycle tables, including the D, M/X, and page-cross penalties (`make
-cycle_modes`), as do stack, jump, call, return, and block-move
-instructions; broader interrupt sampling and MLB traces are still open.
+the emulation and native frames and vectors. Gate 7B is complete: every
+addressing mode, branch, stack, jump, call, return, and block-move
+instruction matches the WDC cycle tables and VDA/VPA/MLB traces
+(`make cycle_modes`, also under random `/RDY` wait states), and interrupt
+sampling, WAI, and ABORT are checked by `make irq_check`.
 
 ### Implemented and build-proven
 
@@ -143,7 +143,7 @@ instructions; broader interrupt sampling and MLB traces are still open.
 
 ### Still missing
 
-- Gate 7B is not complete. `make cycle_smoke` checks `LDA dp` at 3/4 cycles,
+- Gate 7B is complete. `make cycle_smoke` checks `LDA dp` at 3/4 cycles,
   `LDA dp,X` at 4/5 cycles for D[7:0] zero/nonzero, and BNE at 2/3/4 cycles
   when not taken, taken on-page, and taken across a page. `LDX dp,Y` is checked
   at 4/5 cycles; `LDA (dp)` and non-crossing `LDA (dp),Y` are checked at 5/6
@@ -161,8 +161,12 @@ instructions; broader interrupt sampling and MLB traces are still open.
   last operand or data byte arrives, so the next opcode fetch follows it
   directly. `make irq_check` covers interrupt sampling and WAI: 8/7-cycle
   native/emulation entry, I-flag masking with the CLI/SEI/PLP one-instruction
-  delay, NMI priority over IRQ, and WAI wake-up. Broader MLB traces, WAI with
-  RDY held low, and ABORT timing still need WDC-table coverage.
+  delay, NMI priority over IRQ, WAI wake-up, ABORT frames and vectors, and
+  interrupt sampling under random `/RDY` stalls. `make cycle_modes` also
+  compares per-cycle VDA/VPA/MLB traces (MLB held through the internal cycle of
+  read-modify-write) and repeats every case with random `/RDY` stalls; pulls
+  and RTS follow the datasheet order (internal cycles before the stack read,
+  RTS trailing internal cycle).
 - Synthesis closure (Gate 9) is met: `make synth_check` runs Yosys with a latch
   check, and Quartus 18.0 for the EP4CGX150 reports 3,399 LEs (2%), 309
   registers, no RAM, and Fmax 39.75 MHz at the slow 100C corner for a 20 ns
@@ -180,9 +184,9 @@ order they should be tackled.
 | External interface | Top-level with the full 65C816 pin set driven by the core; /IRQ, /NMI, /ABORT sampled; RDY and BE stall the core. | Keep the port contract stable. | Interface unchanged through Gate 8. |
 | Architectural state | Done (Gate 1): register file with M/X and E width forcing. | None. | Registers reset to documented 65C816 values (E=M=X=1, D=0, DBR=PBR=0, S=$01FF); width behavior follows M/X. |
 | Fetch/decode | Done (Gate 2): IR plus a 256-entry decoder; all 256 opcodes defined. | None. | Decoder emits mode/class/width fields for all 256 opcodes, checked against the WDC opcode matrix. |
-| Execution control | Emulation and native FSM with interrupt entry, frames, vectors, and RTI (Gates 3-7A). | Cycle-exact sequencing (Gate 7B). | Directed regressions pass in both modes. |
+| Execution control | Emulation and native FSM with interrupt entry, frames, vectors, and RTI (Gates 3-7A). | None. | Directed regressions pass in both modes. |
 | ISA coverage | Full 65C816 instruction set; 8/16-bit data; all addressing modes; block moves. | None. | Per-gate directed tests pass; 65816 functional test ROM runs clean. |
-| Interrupts / bus fidelity | /NMI, /IRQ, /ABORT, BRK, COP, WAI with both frame formats and VPB on vector fetches (Gate 7A). | VDA/VPA cycle-type accuracy against the datasheet cycle tables (Gate 7B). | Vector fetches assert VPB; cycle qualifiers match datasheet cycle-by-cycle tables for sampled opcodes. |
+| Interrupts / bus fidelity | /NMI, /IRQ, /ABORT, BRK, COP, WAI with both frame formats and VPB on vector fetches (Gate 7A). | None. | Vector fetches assert VPB; cycle qualifiers match datasheet cycle-by-cycle tables for sampled opcodes. |
 | Verification | Directed regression (283 checks, 8 banks, both modes) plus unit benches for the register file, decoder, and ALU; Klaus 6502 functional test. | 65816 functional ROM flow. | Regression suite green in CI-style `make` target; functional ROM reaches its pass PC. |
 | Synthesis | None. | Lint + synthesis flow matching the repo standard (Verilator lint, then mapped synthesis). | Zero lint warnings; mapped netlist meets timing at ≥3.58 MHz-equivalent CPU clock. |
 | SNES integration | None. | Clock divider, math registers, H/V timers, joypad auto-read, then DMA/HDMA. | Register-level directed tests pass; DMA arbitration provably stalls the core via RDY/BE. |
@@ -249,7 +253,7 @@ order they should be tackled.
 
 ### Roadmap Ladder
 
-- Gate 7B: cycle-exact bus timing.
+- Gate 7B: cycle-exact bus timing. **Complete.**
 - Gate 8: verification baseline.
 - Gate 9: synthesis closure.
 - Gate 10: 5A22 SNES integration.

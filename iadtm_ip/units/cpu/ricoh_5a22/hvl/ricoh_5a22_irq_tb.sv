@@ -9,6 +9,9 @@ module ricoh_5a22_irq_tb;
     logic rst_n = 1'b0;
     logic irq_n = 1'b1;
     logic nmi_n = 1'b1;
+    logic abort_n = 1'b1;
+    bit stall_mode = 1'b0;
+    logic rdy = 1'b1;
     wire  [7:0] data_in;
     wire  [7:0] data_out;
     wire [23:0] address;
@@ -17,17 +20,19 @@ module ricoh_5a22_irq_tb;
     logic [7:0] memory [0:65535];
 
     always #5 clk = ~clk;
+    always @(negedge clk) rdy <= !stall_mode || ($urandom % 3 != 0);
     assign data_in = memory[address[15:0]];
 
     rico_5a22 dut (
-        .i_clk(clk), .i_rst_n(rst_n), .i_be(1'b1), .i_rdy(1'b1),
-        .i_irq_n(irq_n), .i_nmi_n(nmi_n), .i_abort_n(1'b1),
+        .i_clk(clk), .i_rst_n(rst_n), .i_be(1'b1), .i_rdy(rdy),
+        .i_irq_n(irq_n), .i_nmi_n(nmi_n), .i_abort_n(abort_n),
         .i_dat(data_in), .o_dat(data_out), .o_adr(address), .o_rd_wr_n(rwb),
         .o_vda(vda), .o_vpa(vpa), .o_vp_n(vpb), .o_ml_n(mlb), .o_mx(mx), .o_e(emulation)
     );
 
     localparam logic [15:0] NMI_H = 16'h9000;
     localparam logic [15:0] IRQ_H = 16'hA000;
+    localparam logic [15:0] ABT_H = 16'hB000;
 
     int pass_count = 0;
     int fail_count = 0;
@@ -44,14 +49,16 @@ module ricoh_5a22_irq_tb;
     logic [15:0] nmi_adr, irq_adr, irq_rel_adr;
     int nmi_delay, irq_delay;
     bit nmi_hold;
+    logic [15:0] abort_adr;
+    int abort_delay, abort_cnt;
     int nmi_cnt, irq_cnt, nmi_rel_cnt;
     int irq_assert_cyc;
 
     always @(posedge clk) begin
         if (!rst_n) begin
             cycle <= 0; nfetch <= 0; nwr <= 0;
-            nmi_cnt <= -1; irq_cnt <= -1; nmi_rel_cnt <= -1; irq_assert_cyc <= -1;
-        end else begin
+            abort_cnt <= -1; nmi_cnt <= -1; irq_cnt <= -1; nmi_rel_cnt <= -1; irq_assert_cyc <= -1;
+        end else if (rdy) begin
             cycle <= cycle + 1;
             if (!rwb && nwr < 64) begin
                 wr_adr[nwr] <= address[15:0];
@@ -67,7 +74,17 @@ module ricoh_5a22_irq_tb;
                 end
                 if (nmi_adr != 0 && address[15:0] == nmi_adr && nmi_cnt < 0) nmi_cnt <= nmi_delay;
                 if (irq_adr != 0 && address[15:0] == irq_adr && irq_cnt < 0) irq_cnt <= irq_delay;
+                if (abort_adr != 0 && address[15:0] == abort_adr && abort_cnt == -1) abort_cnt <= abort_delay;
                 if (irq_rel_adr != 0 && address[15:0] == irq_rel_adr) irq_n <= 1'b1;
+            end
+            if (abort_cnt > 0) abort_cnt <= abort_cnt - 1;
+            else if (abort_cnt == 0) begin
+                abort_n <= 1'b0;
+                abort_cnt <= -3;
+            end
+            else if (abort_cnt == -3) begin
+                abort_n <= 1'b1;
+                abort_cnt <= -2;
             end
             if (nmi_cnt > 0) nmi_cnt <= nmi_cnt - 1;
             else if (nmi_cnt == 0) begin
@@ -145,6 +162,9 @@ module ricoh_5a22_irq_tb;
         memory[16'hFFEE] = IRQ_H[7:0]; memory[16'hFFEF] = IRQ_H[15:8];
         memory[16'hFFFA] = NMI_H[7:0]; memory[16'hFFFB] = NMI_H[15:8];
         memory[16'hFFFE] = IRQ_H[7:0]; memory[16'hFFFF] = IRQ_H[15:8];
+        memory[16'hFFE8] = ABT_H[7:0]; memory[16'hFFE9] = ABT_H[15:8];
+        memory[16'hFFF8] = ABT_H[7:0]; memory[16'hFFF9] = ABT_H[15:8];
+        memory[ABT_H + 1] = 8'h40;
         memory[NMI_H + 1] = 8'h40;                       // NOP; RTI
         memory[IRQ_H + 1] = 8'h40;
         a = 16'h8000;
@@ -153,7 +173,7 @@ module ricoh_5a22_irq_tb;
         memory[a++] = 8'h4C; memory[a++] = 8'h10; memory[a++] = 8'h80;   // JMP $8010
         for (int i = 0; i < prog.size(); i++) memory[16'h8010 + i] = prog[i];
 
-        irq_n = 1'b1; nmi_n = 1'b1;
+        irq_n = 1'b1; nmi_n = 1'b1; abort_n = 1'b1;
         rst_n = 1'b0;
         repeat (4) @(posedge clk);
         @(negedge clk);
@@ -162,7 +182,7 @@ module ricoh_5a22_irq_tb;
     endtask
 
     task automatic clear_stim();
-        nmi_adr = 0; irq_adr = 0; irq_rel_adr = 0;
+        nmi_adr = 0; irq_adr = 0; irq_rel_adr = 0; abort_adr = 0; abort_delay = 0;
         nmi_delay = 0; irq_delay = 0; nmi_hold = 1'b0;
     endtask
 
@@ -298,6 +318,41 @@ module ricoh_5a22_irq_tb;
         start(1, 1, p, 80);
         check("WAI with IRQ already low: next opcode after 3 cycles", cyc_between(16'h8010, 16'h8011), 3);
         clear_stim();
+
+        // ABORT during STA $2000 (after LDA #$12): the frame holds the STA address and the
+        // vector is $FFE8/$FFF8; RTI re-executes the STA.
+        p.delete();
+        p.push_back(8'hA9); p.push_back(8'h12); p.push_back(8'h8D); p.push_back(8'h00); p.push_back(8'h20);
+        for (int i = 0; i < 20; i++) p.push_back(8'hEA);
+        abort_adr = 16'h8012; abort_delay = 1;
+        start(1, 0, p, 100);
+        dump("ABORT native");
+        check("native ABORT vectors", count_fetch(ABT_H), 1);
+        check("native ABORT frame holds STA address", wrote(16'h01FD, 8'h12) && wrote(16'h01FE, 8'h80), 1);
+        check("native ABORT: STA re-executed after RTI", count_fetch(16'h8012), 2);
+        clear_stim();
+        abort_adr = 16'h8012; abort_delay = 1;
+        start(0, 0, p, 100);
+        check("emulation ABORT vectors", count_fetch(ABT_H), 1);
+        check("emulation ABORT frame holds STA address", wrote(16'h01FE, 8'h12) && wrote(16'h01FF, 8'h80), 1);
+        clear_stim();
+
+        // Interrupt sampling is unaffected by random /RDY wait states.
+        stall_mode = 1'b1;
+        nop_run(40);
+        irq_adr = 16'h8010; irq_delay = 10; irq_rel_adr = IRQ_H + 16'd1;
+        p.delete(); p.push_back(8'hCB);
+        for (int i = 0; i < 20; i++) p.push_back(8'hEA);
+        start(1, 0, p, 300);
+        check("stalled WAI I=0: IRQ vectors once", count_fetch(IRQ_H), 1);
+        check("stalled WAI I=0: returns after WAI", wrote(16'h01FD, 8'h11), 1);
+        clear_stim();
+        nmi_adr = 16'h8011;
+        start(1, 0, nops, 300);
+        check("stalled NMI vectors once", count_fetch(NMI_H), 1);
+        check("stalled NMI frame P", wrote(16'h01FC, 8'h31), 1);
+        clear_stim();
+        stall_mode = 1'b0;
 
         $display("[ricoh_5a22_irq_tb] %0d PASS, %0d FAIL", pass_count, fail_count);
         if (fail_count == 0) $display("[ricoh_5a22_irq_tb] RESULT: PASS");

@@ -16,10 +16,16 @@ module ricoh_5a22_cycle_modes_tb;
     logic [7:0] memory [0:65535];
 
     always #5 clk = ~clk;
+
+    // With stall_mode set, /RDY drops at random; only cycles with /RDY high are counted, so
+    // every count and trace must match the unstalled run.
+    bit stall_mode = 1'b0;
+    logic rdy = 1'b1;
+    always @(negedge clk) rdy <= !stall_mode || ($urandom % 3 != 0);
     assign data_in = memory[address[15:0]];
 
     rico_5a22 dut (
-        .i_clk(clk), .i_rst_n(rst_n), .i_be(1'b1), .i_rdy(1'b1),
+        .i_clk(clk), .i_rst_n(rst_n), .i_be(1'b1), .i_rdy(rdy),
         .i_irq_n(1'b1), .i_nmi_n(1'b1), .i_abort_n(1'b1),
         .i_dat(data_in), .o_dat(data_out), .o_adr(address), .o_rd_wr_n(rwb),
         .o_vda(vda), .o_vpa(vpa), .o_vp_n(vpb), .o_ml_n(mlb), .o_mx(mx), .o_e(emulation)
@@ -27,7 +33,7 @@ module ricoh_5a22_cycle_modes_tb;
 
     localparam logic [15:0] TEST_PC = 16'h8100;
 
-    // Per-case extras: stay in emulation mode, and flag bits to set/clear before the test.
+    // Per-case extras: stay in emulation mode, and flag bits to set/clear fails_in the test.
     bit emu_mode = 1'b0;
     logic [7:0] p_set = 8'h00;
     logic [7:0] p_clr = 8'h00;
@@ -37,14 +43,19 @@ module ricoh_5a22_cycle_modes_tb;
     int cycle;
     int test_fetch;
     int next_fetch;
+    string trace;     // Per cycle: D=VDA, P=VPA, L=MLB low, separated by spaces
 
     always @(posedge clk) begin
         if (!rst_n) begin
             cycle      <= 0;
             test_fetch <= -1;
             next_fetch <= -1;
-        end else begin
+            trace      <= "";
+        end else if (rdy) begin
             cycle <= cycle + 1;
+            if ((vda && vpa && rwb && address[15:0] == TEST_PC && test_fetch < 0)
+                || (test_fetch >= 0 && next_fetch < 0 && !(vda && vpa && rwb)))
+                trace <= {trace, (trace == "") ? "" : " ", vda ? "D" : "-", vpa ? "P" : "-", !mlb ? "L" : "-"};
             if (vda && vpa && rwb) begin
                 if (address[15:0] == TEST_PC && test_fetch < 0)
                     test_fetch <= cycle;
@@ -132,6 +143,39 @@ module ricoh_5a22_cycle_modes_tb;
             fail_count++;
             $display("[FAIL] %s: %0d cycles, expected %0d", name, got, expected);
         end
+    endtask
+
+    // Per-cycle VDA/VPA/MLB trace; each token is one cycle of the datasheet table.
+    task automatic trace_case(input string name, input logic [7:0] op, input logic [7:0] b1,
+                              input logic [7:0] b2, input logic [7:0] b3, input int len,
+                              input bit m16, input string expected);
+        int n = (expected.len() + 1) / 4;
+        int fails_in = fail_count;
+        run_case(name, op, b1, b2, b3, len, 16'h0000, 16'h0000, 16'h0000, m16, 1'b0, n);
+        if (fail_count == fails_in && trace != expected) begin
+            fail_count++;
+            $display("[FAIL] %s trace: %s, expected %s", name, trace, expected);
+        end else if (fail_count == fails_in) pass_count++;
+    endtask
+
+    task automatic trace_matrix();
+        trace_case("NOP",          8'hEA, 0, 0, 0, 1, 0, "DP- ---");
+        trace_case("LDA #",        8'hA9, 8'h01, 0, 0, 2, 0, "DP- -P-");
+        trace_case("LDA abs",      8'hAD, 8'h00, 8'h20, 0, 3, 0, "DP- -P- -P- D--");
+        trace_case("LDA abs M16",  8'hAD, 8'h00, 8'h20, 0, 3, 1, "DP- -P- -P- D-- D--");
+        trace_case("STA abs",      8'h8D, 8'h00, 8'h20, 0, 3, 0, "DP- -P- -P- D--");
+        trace_case("LDA dp",       8'hA5, 8'h10, 0, 0, 2, 0, "DP- -P- D--");
+        trace_case("INC abs",      8'hEE, 8'h00, 8'h20, 0, 3, 0, "DP- -P- -P- D-L --L D-L");
+        trace_case("INC abs M16",  8'hEE, 8'h00, 8'h20, 0, 3, 1, "DP- -P- -P- D-L D-L --L D-L D-L");
+        trace_case("ASL dp",       8'h06, 8'h10, 0, 0, 2, 0, "DP- -P- D-L --L D-L");
+        trace_case("JMP abs",      8'h4C, 8'h00, 8'h82, 0, 3, 0, "DP- -P- -P-");
+        trace_case("JSR abs",      8'h20, 8'h00, 8'h82, 0, 3, 0, "DP- -P- -P- --- D-- D--");
+        trace_case("RTS",          8'h60, 0, 0, 0, 1, 0, "DP- --- --- D-- D-- ---");
+        trace_case("PHA",          8'h48, 0, 0, 0, 1, 0, "DP- --- D--");
+        trace_case("PLA",          8'h68, 0, 0, 0, 1, 0, "DP- --- --- D--");
+        trace_case("BRA",          8'h80, 8'h02, 0, 0, 2, 0, "DP- -P- ---");
+        trace_case("XBA",          8'hEB, 0, 0, 0, 1, 0, "DP- --- ---");
+        trace_case("MVN",          8'h54, 8'h00, 8'h00, 0, 3, 1, "DP- -P- -P- D-- D-- --- ---");
     endtask
 
     // Each conditional branch tests one flag; "taken when set" decides which polarity takes it.
@@ -232,7 +276,7 @@ module ricoh_5a22_cycle_modes_tb;
         emu_mode = 1'b0;
     endtask
 
-    initial begin
+    task automatic all_cases();
         // Reads, M=8 X=8, D=0
         run_case("LDA #imm",        8'hA9, 8'h01, 8'h00, 8'h00, 2, 16'h0000, 16'h0001, 16'h0001, 0, 0, 2);
         run_case("LDA #imm M16",    8'hA9, 8'h01, 8'h00, 8'h00, 3, 16'h0000, 16'h0001, 16'h0001, 1, 0, 3);
@@ -300,7 +344,13 @@ module ricoh_5a22_cycle_modes_tb;
         run_case("BRL back",        8'h82, 8'h00, 8'hFF, 8'h00, 3, 16'h0000, 16'h0001, 16'h0001, 0, 0, 4);
 
         stack_control_matrix();
+        trace_matrix();
+    endtask
 
+    initial begin
+        all_cases();
+        stall_mode = 1'b1;
+        all_cases();
         $display("[ricoh_5a22_cycle_modes_tb] %0d PASS, %0d FAIL", pass_count, fail_count);
         if (fail_count != 0) $fatal(1, "cycle-count mismatches");
         $finish;

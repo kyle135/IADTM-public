@@ -91,7 +91,7 @@ module ricoh_5a22_core
     localparam logic [4:0] S_BR_PEN = 5'd23;    // Taken 8-bit branch page-cross cycle
     localparam logic [4:0] S_INT    = 5'd24;    // Internal cycle (no bus access)
     localparam logic [4:0] S_INT2   = 5'd25;    // Two internal cycles
-    localparam logic [4:0] S_INT3   = 5'd26;    // Three internal cycles
+    localparam logic [4:0] S_RET_IO = 5'd26;    // RTS trailing internal cycle
 
     localparam logic [2:0] DST_NONE = 3'd0;     // No register result
     localparam logic [2:0] DST_C    = 3'd1;     // Accumulator
@@ -218,6 +218,7 @@ module ricoh_5a22_core
     logic        w_fold_imm;      // Immediate instruction executes in its last operand cycle
     logic        w_fold_rd;       // Memory-read instruction executes in its last read cycle
     logic        w_exec_now;      // Execute the register update in this cycle
+    logic        w_fold_pull;     // Pulls execute in their last stack read cycle
     logic        w_fold_jmp;      // JMP/JML load the PC in their last operand or pointer cycle
     logic [15:0] w_tmp_now;       // Pointer word including the byte arriving in S_PTR_HI
     logic [7:0]  w_tmpb_now;      // Pointer bank including the byte arriving in S_PTR_BK
@@ -246,8 +247,8 @@ module ricoh_5a22_core
         else if (dec_mn == MN_MVN || dec_mn == MN_MVP) w_disp = S_MV_RD;
         else if (dec_trap)             w_disp = S_PUSH;
         else if (dec_push)             w_disp = (dec_mn == MN_PEA) ? S_PUSH : S_INT;
-        else if (dec_pull)             w_disp = S_INT;
-        else if (dec_ret)              w_disp = (dec_mn == MN_RTS) ? S_INT3 : S_INT2;
+        else if (dec_pull)             w_disp = S_INT2;
+        else if (dec_ret)              w_disp = S_INT2;
         else if (dec_call)             w_disp = (dec_am == AM_ABSIX) ? S_EA : S_INT;
         else if (dec_mn == MN_XBA)     w_disp = S_INT;
         else if (dec_jmp)              w_disp = (dec_am == AM_ABS || dec_am == AM_ABSL) ? S_EXEC : S_EA;
@@ -337,7 +338,7 @@ module ricoh_5a22_core
     // Continuous assignments and combinational logic: execute decode
     //-----------------------------------------------------------------------------------
     assign w_is_imm  = (dec_am == AM_IMM_M) || (dec_am == AM_IMM_X) || (dec_am == AM_IMM_8);
-    assign w_data_now = (r_state == S_RD) ? (w_wide ? {i_dat, r_data[7:0]} : {8'h00, i_dat}) : r_data;
+    assign w_data_now = (r_state == S_RD || r_state == S_PULL) ? (w_wide ? {i_dat, r_data[7:0]} : {8'h00, i_dat}) : r_data;
     assign w_operand  = (dec_am == AM_ACC) ? reg_c : (w_is_imm ? w_opr_now[15:0] : w_data_now);
 
     always_comb begin : OPERAND_WIDTH
@@ -410,7 +411,7 @@ module ricoh_5a22_core
             MN_PLA: begin x_dest = DST_C; x_fmask = 4'b1010; end
             MN_PLX: begin x_dest = DST_X; x_fmask = 4'b1010; end
             MN_PLY: begin x_dest = DST_Y; x_fmask = 4'b1010; end
-            MN_PLP: begin x_p_we = 1'b1; x_p_val = r_data[7:0] | w_pull_mask; end
+            MN_PLP: begin x_p_we = 1'b1; x_p_val = w_data_now[7:0] | w_pull_mask; end
             MN_CLC: begin x_p_we = 1'b1; x_p_val = reg_p & ~8'h01; end
             MN_SEC: begin x_p_we = 1'b1; x_p_val = reg_p |  8'h01; end
             MN_CLI: begin x_p_we = 1'b1; x_p_val = reg_p & ~8'h04; end
@@ -459,7 +460,8 @@ module ricoh_5a22_core
                      && (((r_state == S_OPR) && ({1'b0, r_cnt} + 3'd1 == w_nopr) && (w_disp == S_EXEC))
                          || ((r_state == S_PTR_HI) && !w_ptr3)
                          || (r_state == S_PTR_BK));
-    assign w_exec_now = (r_state == S_EXEC) || w_fold_imm || w_fold_rd || w_fold_jmp;
+    assign w_fold_pull = (r_state == S_PULL) && !r_hw && !(w_wide && r_cnt == 2'd0);
+    assign w_exec_now = (r_state == S_EXEC) || w_fold_imm || w_fold_rd || w_fold_jmp || w_fold_pull;
 
     //-----------------------------------------------------------------------------------
     //-----------------------------------------------------------------------------------
@@ -469,7 +471,7 @@ module ricoh_5a22_core
     always_comb begin : ABORT_WINDOW
         case (r_state)
             S_FETCH, S_OPR, S_EA, S_PTR_LO, S_PTR_HI, S_PTR_BK, S_EA2, S_RD, S_EXEC, S_WR,
-            S_INT, S_INT2, S_INT3,
+            S_INT, S_INT2, S_RET_IO,
             S_PUSH, S_PULL, S_RET, S_MV_RD, S_MV_WR: w_abort_ok = 1'b1;
             default:                                  w_abort_ok = 1'b0;
         endcase
@@ -608,6 +610,7 @@ module ricoh_5a22_core
                 o_vda     = 1'b1;
                 o_ml_n    = !dec_rmw;
             end
+            S_EXEC: o_ml_n = !(dec_rmw && x_dest == DST_MEM);
             S_PUSH: begin
                 o_adr     = {8'h00, reg_s};
                 o_dat     = w_push_data;
@@ -973,7 +976,7 @@ module ricoh_5a22_core
                     end
                     else begin
                         r_cnt   <= 2'd0;
-                        r_state <= S_EXEC;
+                        r_state <= S_FETCH;
                     end
                 end
                 S_RET: begin
@@ -981,7 +984,7 @@ module ricoh_5a22_core
                     if (w_ret_hi_save) r_tmp[15:8] <= i_dat;
                     if (w_ret_last) begin
                         r_cnt   <= 2'd0;
-                        r_state <= S_FETCH;
+                        r_state <= (dec_mn == MN_RTS) ? S_RET_IO : S_FETCH;
                     end
                     else begin
                         r_cnt <= r_cnt + 2'd1;
@@ -996,7 +999,7 @@ module ricoh_5a22_core
                     r_state     <= S_MV_WR;
                 end
                 S_MV_WR:  r_state <= S_INT2;
-                S_INT3:   r_state <= S_INT2;
+                S_RET_IO: r_state <= S_FETCH;
                 S_INT2:   r_state <= S_INT;
                 S_INT: begin
                     if (r_hw)                        r_state <= S_PUSH;
