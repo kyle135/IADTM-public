@@ -1,0 +1,35 @@
+#------------------------------------------------------------------------------
+# Locate our top-level paths
+#------------------------------------------------------------------------------
+CURRENT_MAKEFILE := $(word $(words $(MAKEFILE_LIST)),$(MAKEFILE_LIST))
+MAKEFILE_DIRECTORY := $(dir $(CURRENT_MAKEFILE))
+
+#------------------------------------------------------------------------------
+# Local directories
+#------------------------------------------------------------------------------
+SNES_DIRECTORY := $(abspath $(MAKEFILE_DIRECTORY)/..)
+SNES_HDL_DIRECTORY := $(abspath $(SNES_DIRECTORY)/hdl)
+SNES_HVL_DIRECTORY := $(abspath $(SNES_DIRECTORY)/hvl)
+SNES_INCLUDE := $(abspath $(SNES_DIRECTORY)/inc)
+
+#------------------------------------------------------------------------------
+# Verilog include directories
+#------------------------------------------------------------------------------
+ALL_VERILOG_INCLUDE += \
+	$(SNES_INCLUDE)
+
+#------------------------------------------------------------------------------
+# Verilog HDL files
+#------------------------------------------------------------------------------
+ALL_VERILOG_HDL_FILES += \
+	$(SNES_HDL_DIRECTORY)/snes_joypad.sv \
+	$(SNES_HDL_DIRECTORY)/snes_muldiv.sv \
+	$(SNES_HDL_DIRECTORY)/snes_timing.sv
+
+#------------------------------------------------------------------------------
+# Verilog HVL files
+#------------------------------------------------------------------------------
+ALL_VERILOG_HVL_FILES += \
+	$(SNES_HVL_DIRECTORY)/snes_joypad_tb.sv \
+	$(SNES_HVL_DIRECTORY)/snes_muldiv_tb.sv \
+	$(SNES_HVL_DIRECTORY)/snes_timing_tb.sv

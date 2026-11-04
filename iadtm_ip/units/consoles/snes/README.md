@@ -1,1 +1,77 @@
 # Super Nintendo Entertainment System
+
+> **Repository tracker:** Task status, category, and priority are maintained in the
+> [central issue index](../../../../ISSUES.md) (`FEAT-035`).
+
+SNES-specific hardware that surrounds the Ricoh 5A22 CPU core
+([`cpu/ricoh_5a22`](../../cpu/ricoh_5a22/README.md), Gates 0-9). The core unit holds
+only CPU-specific work; everything the real 5A22 chip adds beyond the 65C816, and
+the system around it, is tracked here as Gates 10-12.
+
+**Target device:** Intel Cyclone IV GX `EP4CGX150DF31I7` (Quartus 18.0).
+
+## Current State
+
+Gate 10 has started. Blocks are standalone and not yet wired into a register map.
+
+| Module | Registers | Bench |
+| --- | --- | --- |
+| `snes_muldiv` | `$4202-$4206`, `$4214-$4217` | `make muldiv_check` (6,607 checks) |
+| `snes_timing` | `$4200`, `$4207-$420A`, `$4210-$4212` | `make timing_check` (36 checks) |
+| `snes_joypad` | `$4016/$4017`, `$4218-$421F` | `make joypad_check` (18 checks) |
+
+- `snes_muldiv`: 8-cycle shift-add multiply and 16-cycle restoring divide; divide by
+  zero gives quotient `$FFFF` and remainder equal to the dividend. Results publish at
+  completion, so an early read returns the previous value (real hardware shows
+  partial results).
+- `snes_timing`: H/V dot/line counters (340 dots, 262 or 312 lines, overscan V-blank at
+  line 240), NMI flag and `/NMI`, H/V/H+V IRQ timer, `$4212` status. IRQ/NMI latencies
+  are approximations and the long dots 323/327 are not modelled.
+- `snes_joypad`: `$4016/$4017` manual access and auto-read (`$4200` bit 0, start at dot 33
+  of the first V-blank line, 17 steps of 60 dots, `$4212` busy, results in
+  `$4218-$421F`).
+- Register behavior and timings come from memory of the SNES documentation, not a
+  checked reference.
+
+`make check` runs the Verilator `-Wall` lint and all three benches.
+`make quartus_check` maps, fits and times each block alone (virtual pins, 20 ns clock):
+
+| Module | LEs | Registers | Memory bits | Fmax (slow 100C) |
+| --- | --- | --- | --- | --- |
+| `snes_muldiv` | 229 | 110 | 0 | 139.47 MHz |
+| `snes_timing` | 121 | 46 | 0 | 182.48 MHz |
+| `snes_joypad` | 180 | 137 | 0 | 204.67 MHz |
+
+No embedded multipliers are used.
+
+## Staged Design Gates
+
+- Gate 10: 5A22 SNES integration (clocking, math, timers, joypad auto-read). **Started.**
+- Gate 11: DMA/HDMA controller and bus arbitration.
+- Gate 12: system bring-up (SNES-style memory map, real test ROMs).
+
+Still to do for Gate 10: the master-clock divider and `$420D` speed register, and a
+register block wiring the three modules to the CPU bus.
+
+## Gate Definitions
+
+Define Gate 10 as the SNES-integration gate: the blocks that make a 5A22 more
+than a bare 65C816 — the 21.477 MHz master-clock divider with per-region
+fast/slow (÷6/÷8/÷12) cycle timing and the $420D speed register, hardware
+multiply/divide ($4202-$4206, $4214-$4217), H/V counters and IRQ timer
+($4207-$420A, $4211-$4212), NMI generation ($4200/$4210), and joypad auto-read
+($4016/$4017, $4218-$421F). Success criteria: register-level directed tests
+for each block against documented SNES behavior.
+
+Define Gate 11 as the DMA/HDMA gate: the 8-channel general-purpose DMA
+controller ($43x0-$43xA, $420B) and H-blank DMA ($420C), including CPU stall
+during DMA via the RDY/BE arbitration path defined at Gate 0 of the 5A22 core.
+Success criteria: directed DMA transfer tests (all addressing modes/directions) and
+HDMA table-walk tests pass; CPU provably pauses and resumes around transfers.
+
+Define Gate 12 as the system bring-up gate: integrate the core into an
+SNES-style memory map (the analog of `nes_cpu_map`) and run real test ROMs,
+following the staged FPGA bring-up pattern of
+`iadtm_fpga/altera/cyclone_iv_ep4ce6_nes`. Success criteria: a smoke ROM
+reaches its pass PC with reset-vector, PC-progress, and bus-side-effect checks
+— the entry point for a future SNES board-level ladder.

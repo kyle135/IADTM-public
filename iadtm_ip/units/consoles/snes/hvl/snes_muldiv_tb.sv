@@ -3,7 +3,7 @@
 
 // Register-level checks for the 5A22 multiply/divide unit: exhaustive 8x8 multiply,
 // sampled and edge-case 16/8 divides, completion latency, and reset values.
-module ricoh_5a22_muldiv_tb;
+module snes_muldiv_tb;
     logic clk = 1'b0;
     logic rst_n = 1'b0;
     logic we = 1'b0;
@@ -14,7 +14,7 @@ module ricoh_5a22_muldiv_tb;
 
     always #5 clk = ~clk;
 
-    ricoh_5a22_muldiv dut (
+    snes_muldiv dut (
         .i_clk(clk), .i_rst_n(rst_n), .i_tick(1'b1), .i_we(we), .i_adr(adr), .i_dat(wdat),
         .o_dat(rdat), .o_hit(hit), .o_busy(busy)
     );
@@ -138,9 +138,9 @@ module ricoh_5a22_muldiv_tb;
             check("$4200 not claimed", hit, 0);
         end
 
-        $display("[ricoh_5a22_muldiv_tb] %0d PASS, %0d FAIL", pass_count, fail_count);
-        if (fail_count == 0) $display("[ricoh_5a22_muldiv_tb] RESULT: PASS");
-        else                 $display("[ricoh_5a22_muldiv_tb] RESULT: FAIL");
+        $display("[snes_muldiv_tb] %0d PASS, %0d FAIL", pass_count, fail_count);
+        if (fail_count == 0) $display("[snes_muldiv_tb] RESULT: PASS");
+        else                 $display("[snes_muldiv_tb] RESULT: FAIL");
         $finish;
     end
 endmodule

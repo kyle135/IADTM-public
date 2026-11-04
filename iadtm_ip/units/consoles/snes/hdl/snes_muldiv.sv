@@ -2,8 +2,8 @@
 //  Copyright (c) 2026 It's All Digital to Me
 //  Company:     It's All Digital to Me
 //  Author:      Kyle D. Gilsdorf (Kyle.Gilsdorf@asu.edu)
-//  File:        ricoh_5a22_muldiv.sv
-//  Module:      ricoh_5a22_muldiv
+//  File:        snes_muldiv.sv
+//  Module:      snes_muldiv
 //  Description:
 //      5A22 hardware multiply/divide registers.
 //        $4202 WRMPYA  multiplicand (write, resets to $FF)
@@ -21,7 +21,7 @@
 //  Date:        2026-11-04
 //---------------------------------------------------------------------------------------
 `default_nettype none
-module ricoh_5a22_muldiv
+module snes_muldiv
 (   //------------------------------------------//---------------------------------------
     // Inputs                                   // Descriptions
     //------------------------------------------//---------------------------------------

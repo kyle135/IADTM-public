@@ -36,9 +36,9 @@ Here are the specs from a 1999 Video Game Buyer's Guide:
 3. Keep the external interface stable from day one: the 65C816 bus with
    VDA/VPA cycle qualifiers, VPB vector pull, MLB memory lock, and M/X and E
    mode status (see `hdl/rico_5a22.sv`).
-4. Add the 5A22-specific SNES integration blocks (clocking, DMA/HDMA, timers,
-   joypad auto-read, math registers) only after the bare CPU core is
-   regression-clean.
+4. Keep SNES-specific hardware (math registers, timers, joypad, DMA/HDMA, system
+   bring-up) out of this unit; it lives in
+   [`consoles/snes`](../../consoles/snes/README.md).
 
 ## Current State
 
@@ -178,16 +178,8 @@ sampling, WAI, and ABORT are checked by `make irq_check`.
   6502 functional test (not stored here); it reaches its success trap at
   `$3469` after 96M cycles. No public 65816-specific functional ROM is
   integrated; native-mode coverage comes from the directed regression.
-- Gate 10 has started: `hdl/ricoh_5a22_muldiv.sv` implements the hardware
-  multiply/divide registers (`$4202-$4206` write, `$4214-$4217` read): an
-  8-cycle shift-add multiply and a 16-cycle restoring divide, with a divide by
-  zero giving quotient `$FFFF` and remainder equal to the dividend. Results are
-  published at completion, so an early read returns the previous value.
-  `make muldiv_check` runs 6,607 checks (swept multiplies and divides, edge
-  cases, latency, restart, byte read mux). The module is not yet wired into a
-  system map. Still to do for Gate 10: master-clock divider and `$420D` speed,
-  H/V counters and IRQ timer, NMI (`$4200/$4210`), and joypad auto-read.
-- Gates 11-12 remain: DMA/HDMA and system bring-up.
+- SNES-specific blocks (Gates 10-12) are tracked in
+  [`consoles/snes`](../../consoles/snes/README.md), not here.
 
 ## Design Work Spec
 
@@ -204,7 +196,6 @@ order they should be tackled.
 | Interrupts / bus fidelity | /NMI, /IRQ, /ABORT, BRK, COP, WAI with both frame formats and VPB on vector fetches (Gate 7A). | None. | Vector fetches assert VPB; cycle qualifiers match datasheet cycle-by-cycle tables for sampled opcodes. |
 | Verification | Directed regression (283 checks, 8 banks, both modes) plus unit benches for the register file, decoder, and ALU; Klaus 6502 functional test. | 65816 functional ROM flow. | Regression suite green in CI-style `make` target; functional ROM reaches its pass PC. |
 | Synthesis | None. | Lint + synthesis flow matching the repo standard (Verilator lint, then mapped synthesis). | Zero lint warnings; mapped netlist meets timing at ≥3.58 MHz-equivalent CPU clock. |
-| SNES integration | None. | Clock divider, math registers, H/V timers, joypad auto-read, then DMA/HDMA. | Register-level directed tests pass; DMA arbitration provably stalls the core via RDY/BE. |
 
 ### Staged Design Gates
 
@@ -219,9 +210,6 @@ order they should be tackled.
 - Gate 7B: cycle-exact bus timing and VDA/VPA/VPB status per datasheet cycle.
 - Gate 8: verification baseline (directed regression + 65816 functional ROM).
 - Gate 9: synthesis closure (lint-clean, mapped, timing met).
-- Gate 10: 5A22 SNES integration (clocking, math, timers, joypad auto-read).
-- Gate 11: DMA/HDMA controller and bus arbitration.
-- Gate 12: system bring-up (SNES-style memory map, real test ROMs).
 
 ### Completed Gates
 
@@ -271,9 +259,6 @@ order they should be tackled.
 - Gate 7B: cycle-exact bus timing. **Complete.**
 - Gate 8: verification baseline. **Complete** (`make check`; Klaus 6502 test passes via `make klaus`).
 - Gate 9: synthesis closure. **Complete.**
-- Gate 10: 5A22 SNES integration.
-- Gate 11: DMA/HDMA.
-- Gate 12: system bring-up.
 
 ## Gate Definitions
 
@@ -354,27 +339,6 @@ filelist under `inc/`, and mapped synthesis with timing met at a
 3.58 MHz-equivalent CPU clock (the fastest 5A22 bus speed), mirroring the
 `mos_6502` synthesis section. Success criteria: documented area/timing results
 in this README.
-
-Define Gate 10 as the SNES-integration gate: the blocks that make a 5A22 more
-than a bare 65C816 — the 21.477 MHz master-clock divider with per-region
-fast/slow (÷6/÷8/÷12) cycle timing and the $420D speed register, hardware
-multiply/divide ($4202-$4206, $4214-$4217), H/V counters and IRQ timer
-($4207-$420A, $4211-$4212), NMI generation ($4200/$4210), and joypad auto-read
-($4016/$4017, $4218-$421F). Success criteria: register-level directed tests
-for each block against documented SNES behavior.
-
-Define Gate 11 as the DMA/HDMA gate: the 8-channel general-purpose DMA
-controller ($43x0-$43xA, $420B) and H-blank DMA ($420C), including CPU stall
-during DMA via the RDY/BE arbitration path defined at Gate 0. Success
-criteria: directed DMA transfer tests (all addressing modes/directions) and
-HDMA table-walk tests pass; CPU provably pauses and resumes around transfers.
-
-Define Gate 12 as the system bring-up gate: integrate the core into an
-SNES-style memory map (the analog of `nes_cpu_map`) and run real test ROMs,
-following the staged FPGA bring-up pattern of
-`iadtm_fpga/altera/cyclone_iv_ep4ce6_nes`. Success criteria: a smoke ROM
-reaches its pass PC with reset-vector, PC-progress, and bus-side-effect checks
-— the entry point for a future SNES board-level ladder.
 
 ## Revision History
 
