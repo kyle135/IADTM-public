@@ -15,7 +15,10 @@ HEADER_SPACING = 61.0
 PMOD_VGA_HEADER_SPACING = 9 * 2.54
 MM = pcbnew.FromMM
 TO_MM = pcbnew.ToMM
-FOOTPRINT_ROOT = "/usr/share/kicad/footprints"
+FOOTPRINT_ROOT = os.path.join(
+    os.environ.get("KICAD_STOCK_DATA_HOME", "/usr/share/kicad"),
+    "footprints",
+)
 
 
 def footprint_path(library):
@@ -33,18 +36,79 @@ def export_netlist():
     return path
 
 
+def sexpression_blocks(text, name):
+    marker = re.compile(rf"\({re.escape(name)}(?=\s|\))")
+    position = 0
+    while position < len(text):
+        if text[position] == '"':
+            position += 1
+            while position < len(text):
+                if text[position] == "\\":
+                    position += 2
+                elif text[position] == '"':
+                    position += 1
+                    break
+                else:
+                    position += 1
+            continue
+        match = marker.match(text, position)
+        if not match:
+            position += 1
+            continue
+
+        start = position
+        depth = 1
+        in_string = False
+        position += 1
+        while position < len(text):
+            char = text[position]
+            if in_string:
+                if char == "\\":
+                    position += 2
+                    continue
+                if char == '"':
+                    in_string = False
+            elif char == '"':
+                in_string = True
+            elif char == "(":
+                depth += 1
+            elif char == ")":
+                depth -= 1
+                if depth == 0:
+                    position += 1
+                    yield text[start:position]
+                    break
+            position += 1
+
+
 def parse_netlist(path):
     text = open(path, encoding="utf-8").read()
     components = []
-    for block in text.split("(comp (ref ")[1:]:
-        reference = block[1:block.index('"', 1)]
+    for block in sexpression_blocks(text, "comp"):
+        reference = re.search(r'\(ref\s+"([^"]+)"\)', block)
         footprint = re.search(r'\(footprint "([^"]+)"\)', block)
         value = re.search(r'\(value "([^"]*)"\)', block)
-        components.append((reference, footprint.group(1), value.group(1)))
+        datasheet = re.search(r'\(datasheet "([^"]*)"\)', block)
+        fields = dict(
+            re.findall(
+                r'\(property\s+\(name "(Manufacturer|MPN)"\)\s+\(value "([^"]*)"\)\s*\)',
+                block,
+            )
+        )
+        if datasheet is not None:
+            fields["Datasheet"] = datasheet.group(1)
+        if (
+            reference is None
+            or footprint is None
+            or value is None
+            or set(fields) != {"Manufacturer", "MPN", "Datasheet"}
+        ):
+            raise ValueError(f"incomplete component in KiCad netlist: {block[:120]!r}")
+        components.append((reference.group(1), footprint.group(1), value.group(1), fields))
     nets = []
-    for block in text.split("(net (code")[1:]:
+    for block in sexpression_blocks(text, "net"):
         name = re.search(r'\(name "([^"]+)"\)', block)
-        nodes = re.findall(r'\(node \(ref "([^"]+)"\) \(pin "([^"]+)"\)', block)
+        nodes = re.findall(r'\(node\s+\(ref "([^"]+)"\)\s+\(pin "([^"]+)"\)', block)
         if name:
             nets.append((name.group(1), nodes))
     return components, nets
@@ -58,6 +122,50 @@ def add_segment(board, start, end, layer, width=0.15):
     segment.SetLayer(layer)
     segment.SetWidth(MM(width))
     board.Add(segment)
+
+
+def add_function_icon(board, name, origin):
+    icons = {
+        "memory": [
+            [(0, 0), (3.0, 0), (3.0, 2.2), (0, 2.2), (0, 0)],
+            [(0.4, -0.5), (0.4, 0)],
+            [(1.2, -0.5), (1.2, 0)],
+            [(2.0, -0.5), (2.0, 0)],
+            [(2.6, -0.5), (2.6, 0)],
+            [(0.4, 2.2), (0.4, 2.7)],
+            [(1.2, 2.2), (1.2, 2.7)],
+            [(2.0, 2.2), (2.0, 2.7)],
+            [(2.6, 2.2), (2.6, 2.7)],
+        ],
+        "sd": [
+            [(0, 0), (1.8, 0), (2.8, 1.0), (2.8, 3.5), (0, 3.5), (0, 0)],
+            [(0.5, 2.7), (0.5, 3.3)],
+            [(1.0, 2.7), (1.0, 3.3)],
+            [(1.5, 2.7), (1.5, 3.3)],
+            [(2.0, 2.7), (2.0, 3.3)],
+            [(1.8, 0), (1.8, 1.0), (2.8, 1.0)],
+        ],
+        "uart": [
+            [(0, 0), (3.2, 0), (3.2, 1.8), (0, 1.8), (0, 0)],
+            [(0.7, 0.5), (2.5, 0.5)],
+            [(0.7, 1.0), (1.4, 1.0), (1.4, 1.4), (0.7, 1.4), (0.7, 1.0)],
+            [(1.8, 1.0), (2.5, 1.0), (2.5, 1.4), (1.8, 1.4), (1.8, 1.0)],
+        ],
+        "display": [
+            [(0, 0), (3.5, 0), (3.5, 2.3), (0, 2.3), (0, 0)],
+            [(1.75, 2.3), (1.75, 2.9)],
+            [(0.8, 2.9), (2.7, 2.9)],
+        ],
+    }
+    x, y = origin
+    for path in icons[name]:
+        for start, end in zip(path, path[1:]):
+            add_segment(
+                board,
+                (x + start[0], y + start[1]),
+                (x + end[0], y + end[1]),
+                pcbnew.F_SilkS,
+            )
 
 
 def add_outline(board):
@@ -115,7 +223,7 @@ def add_plane(board, layer, net, name):
     zone.SetZoneName(name)
     zone.SetPadConnection(pcbnew.ZONE_CONNECTION_FULL)
     outline = pcbnew.SHAPE_LINE_CHAIN()
-    for x, y in ((0.3, 0.3), (BOARD_W - 0.3, 0.3), (BOARD_W - 0.3, BOARD_H - 0.3), (0.3, BOARD_H - 0.3)):
+    for x, y in ((0.6, 0.6), (BOARD_W - 0.6, 0.6), (BOARD_W - 0.6, BOARD_H - 0.6), (0.6, BOARD_H - 0.6)):
         outline.Append(pcbnew.VECTOR2I(MM(x), MM(y)))
     outline.SetClosed(True)
     zone.Outline().AddOutline(outline)
@@ -321,7 +429,7 @@ def move_pad_to(footprint, number, target):
 
 def load_footprints(board, components):
     footprints = {}
-    for reference, identifier, value in components:
+    for reference, identifier, value, fields in components:
         library, name = identifier.split(":", 1)
         footprint = pcbnew.FootprintLoad(footprint_path(library), name)
         if footprint is None:
@@ -329,6 +437,9 @@ def load_footprints(board, components):
         footprint.SetFPID(pcbnew.LIB_ID(library, name))
         footprint.SetReference(reference)
         footprint.SetValue(value)
+        for field_name, field_value in fields.items():
+            footprint.SetField(field_name, field_value)
+            footprint.GetField(field_name).SetVisible(False)
         board.Add(footprint)
         footprints[reference] = footprint
     return footprints
@@ -449,12 +560,18 @@ def main():
     routed = route_signals(board, footprints)
     route_power(board, footprints)
     add_text(board, "IADTM EP4CGX150 MODULE CARRIER", (18.0, 1.2), size=1.1)
-    add_text(board, "CN3 TANG SDRAM RAM", (24.0, 28.0), size=0.9)
-    add_text(board, "CN4 microSD", (24.0, 57.0), size=0.9)
-    add_text(board, "CN5 SF3", (43.0, 7.0), size=0.9)
-    add_text(board, "CN6 USB UART OUT ^", (36.0, 8.5), size=0.8)
-    add_text(board, "CN7 VGA J2", (43.0, 45.0), size=0.8)
-    add_text(board, "CN8 VGA J3", (35.0, 61.5), size=0.8)
+    add_function_icon(board, "memory", (20.5, 26.4))
+    add_text(board, "DDR2 SDRAM", (29.5, 28.0), size=0.9)
+    add_function_icon(board, "sd", (20.5, 54.8))
+    add_text(board, "microSD", (27.5, 57.0), size=0.9)
+    add_function_icon(board, "memory", (43.0, 12.5))
+    add_text(board, "SF3 SPI FLASH", (48.0, 14.0), size=0.8)
+    add_function_icon(board, "uart", (20.5, 10.4))
+    add_text(board, "USB UART", (27.0, 11.6), size=0.8)
+    add_function_icon(board, "display", (42.5, 43.1))
+    add_text(board, "VGA J2", (50.0, 44.7), size=0.8)
+    add_function_icon(board, "display", (34.5, 59.4))
+    add_text(board, "VGA J3", (42.0, 61.0), size=0.8)
     add_text(board, "VIN", (23.0, 64.5), size=0.8)
     add_text(board, "3V3", (33.5, 64.5), size=0.8)
     add_text(board, "GND", (44.0, 64.5), size=0.8)

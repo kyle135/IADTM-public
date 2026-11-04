@@ -1,12 +1,12 @@
-%TF.GenerationSoftware,KiCad,Pcbnew,9.0.9-9.0.9~ubuntu22.04.1*%
-%TF.CreationDate,2026-10-02T06:02:24-07:00*%
+%TF.GenerationSoftware,KiCad,Pcbnew,10.0.3*%
+%TF.CreationDate,2026-11-04T07:57:09-08:00*%
 %TF.ProjectId,iadtm_io_board,69616474-6d5f-4696-9f5f-626f6172642e,rev?*%
 %TF.SameCoordinates,Original*%
 %TF.FileFunction,Legend,Bot*%
 %TF.FilePolarity,Positive*%
 %FSLAX46Y46*%
 G04 Gerber Fmt 4.6, Leading zero omitted, Abs format (unit mm)*
-G04 Created by KiCad (PCBNEW 9.0.9-9.0.9~ubuntu22.04.1) date 2026-10-02 06:02:24*
+G04 Created by KiCad (PCBNEW 10.0.3) date 2026-11-04 07:57:09*
 %MOMM*%
 %LPD*%
 G01*
@@ -180,8 +180,8 @@ X60008557Y-44721428D02*
 X59965700Y-44635713D01*
 X59965700Y-44635713D02*
 X59922842Y-44592856D01*
-D11*
 %TO.C,CN1*%
+D11*
 X399999Y-1299999D02*
 X399999Y-82799999D01*
 X3049999Y-1299999D02*
@@ -218,14 +218,14 @@ X61399999Y-82799999D01*
 %TD*%
 %LPC*%
 D12*
-%TO.C,TP2*%
-X33500000Y-68000000D03*
+%TO.C,TP3*%
+X44000000Y-68000000D03*
 %TD*%
 %TO.C,TP1*%
 X23000000Y-68000000D03*
 %TD*%
-%TO.C,TP3*%
-X44000000Y-68000000D03*
+%TO.C,TP2*%
+X33500000Y-68000000D03*
 %TD*%
 D13*
 %TO.C,CN1*%

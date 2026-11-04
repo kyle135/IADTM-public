@@ -19,6 +19,8 @@ The generated board is 67.1 mm x 84.1 mm with four copper layers. CN1 and CN2 mo
 
 CN6 is horizontal at the board's top edge. Use a CP2102 adapter whose 1x5 header is on the end of the module and whose pin order is `[3V3, TXD, RXD, GND, +5V]`; install it with the module body and USB connector projecting outward. CN7 and CN8 are separate sockets with their pin-1 centers aligned and spaced 22.86 mm apart, matching the VGA module drawing. CN3 is the male-up 2x20 socket for the female Tang SDRAM module.
 
+The front silkscreen uses small line icons and short labels to identify DDR2, microSD, SPI flash, USB UART, and the two VGA interfaces.
+
 The Pmod signals are translated from the logical row-major naming in the FPGA documentation to the interleaved physical pad numbering used by KiCad's 2x6 connector footprint.
 
 ## Power
