@@ -229,28 +229,62 @@ All decisions below are open unless resolved by repository evidence. Record the 
 
 | ID | Decision | Required output | Needed before |
 | --- | --- | --- | --- |
-| DEC-01 | CPU implementation and execution model | Actual four-core hierarchy; ISA/ABI/endian/privilege profile; AMP/SMP choice; boot and synchronization contract | G1 CPU closure |
-| DEC-02 | CPU and bus address semantics | Reset/exception vectors; virtual-versus-physical mapping; ROM, SRAM, peripheral, DDR, debug, and accelerator windows; DMA address width | G1 map freeze |
-| DEC-03 | Local and external memory | ROM/SRAM/TCM/cache capacities, banks, ECC/parity, ownership/coherency, flash device, DDR controller/PHY | G1 local-memory closure; G2 external-memory integration |
-| DEC-04 | Numeric capabilities | FPU placement, supported formats/operations, fixed-point conventions, rounding, error limits, and context behavior | G2 math/DSP implementation |
-| DEC-05 | Accelerator interface | Bus protocol, register map, descriptors, job ownership, queues, streaming, scratchpad budgets, cancellation, and fault ABI | G2 accelerator integration |
-| DEC-06 | External interfaces | Instance counts, I/O rates, PHY/transceiver sources, pads, package pins, clocks, and voltage domains | Peripheral allocation and floorplan |
-| DEC-07 | Security architecture | Root keys, provisioning, persistent state, entropy source, boot signature, update/recovery, isolation, and lifecycle | Security feature integration |
-| DEC-08 | Technology and flow | Exact PDK/tool versions, OpenLane versus LibreLane choice, macro deliverables, signoff corners, and manufacturing access | Reliable area/timing estimates |
-| DEC-09 | Performance and resource budgets | CPU clocks, area, power, SRAM, pins, sustained throughput, worst-case latency, and representative workloads | Feature commitment and G3 scope freeze |
-| DEC-10 | First-silicon feature subset | Explicit included/excluded IDs, owners, dependencies, acceptance targets, and schedule | G3 full-chip closure |
+| DEC-01 | CPU implementation and execution model | Actual four-core hierarchy; ISA/ABI/endian/privilege profile; AMP/SMP choice; boot and synchronization contract | G1 architecture freeze; G2 CPU closure |
+| DEC-02 | CPU and bus address semantics | Reset/exception vectors; virtual-versus-physical mapping; ROM, SRAM, peripheral, DDR, debug, and accelerator windows; DMA address width | G1 map freeze; G2 address-decode closure |
+| DEC-03 | Local and external memory | ROM/SRAM/TCM/cache capacities, banks, ECC/parity, ownership/coherency, flash device, DDR controller/PHY | G1 capacity freeze; G2 local-memory closure; G3 external-memory integration |
+| DEC-04 | Numeric capabilities | FPU placement, supported formats/operations, fixed-point conventions, rounding, error limits, and context behavior | G1 format freeze; G4b math/DSP implementation |
+| DEC-05 | Accelerator interface | Bus protocol, register map, descriptors, job ownership, queues, streaming, scratchpad budgets, cancellation, and fault ABI | G1 interface freeze; G3 accelerator integration |
+| DEC-06 | External interfaces | Instance counts, I/O rates, PHY/transceiver sources, pads, package pins, clocks, and voltage domains | G1 pin and floorplan budget; G4a peripheral allocation |
+| DEC-07 | Security architecture | Root keys, provisioning, persistent state, entropy source, boot signature, update/recovery, isolation, and lifecycle | G1 architecture freeze; G4c security integration |
+| DEC-08 | Technology and flow | Exact PDK/tool versions, OpenLane versus LibreLane choice, tapeout vehicle (shuttle or private run) and its die-area and pin limits, macro deliverables, signoff corners, and manufacturing access | G1 (pin versions at G0); reliable area/timing estimates |
+| DEC-09 | Performance and resource budgets | CPU clocks, area, power, SRAM, pins, sustained throughput, worst-case latency, and representative workloads | G1 feature commitment and scope freeze |
+| DEC-10 | Feature subset for each tapeout spin | Explicit included/excluded IDs, owners, dependencies, acceptance targets, and schedule | G1 scope freeze; reconfirmed at G5 |
 
 ## 6. Proposed execution sequence
 
-| Gate | Work | Exit evidence |
-| --- | --- | --- |
-| **G0 — Reconcile the baseline** | Inventory actual RTL and black boxes; confirm four-core hierarchy; reproduce compilation/synthesis; resolve recorded UART errors; start technology/macro feasibility | Revision-tagged inventory, compile log, synthesis report, tool/PDK manifest, and initial feature-state updates |
-| **G1 — Bootable four-core platform** | Complete P0 functional work: ROM/SRAM, map, bus, reset, interrupts, synchronization, GPIO/UART/timers, and firmware | Four-core smoke and contention tests pass from local memory; address and reset behavior are documented |
-| **G2 — Data movement and representative accelerators** | Add DMA, job queues, streaming, selected external memory/peripherals, and arithmetic/DSP blocks; integrate security and reliability requirements for the selected target | At least one multicore application exercises CPU → DMA → accelerator → memory → completion, including faults and recovery; performance/resource reports guide feature selection |
-| **G3 — First-silicon closure** | Freeze selected IDs; complete their functional coverage, software, macro integration, DFT, physical implementation, timing, and signoff | Every included feature meets its closure target; all required reports exist; unresolved stubs are excluded or implemented; exceptions are documented and approved |
-| **G4 — Hardware validation and expansion** | Execute platform-specific bring-up/characterization, then promote selected P2 items using measured budgets | Hardware evidence per included feature; prioritized expansion work tied to demonstrated demand |
+The gates take the design from the current baseline to every feature implemented and an ASIC ready for fabrication. Gates are sequential; a gate closes only when its exit evidence is attached to a named repository revision. Target maturity uses the scale in Section 2.
 
-Physical feasibility, synthesis, and early floorplanning proceed alongside G1/G2. Gate-level and hardware validation are staged: pre-silicon tests support G3, while measured ASIC validation occurs in G4. A successful milestone does not imply that every P1 or P2 feature is present.
+### 6.1. Gate definitions
+
+| Gate | Work | Exit evidence | Target maturity |
+| --- | --- | --- | --- |
+| **G0 — Reproducible baseline** | Pin tool versions (Verilator, Yosys frontend, PDK); make elaboration and synthesis reproducible from a clean checkout; inventory RTL, black boxes, and stubs; reconcile the ASIC top with the four-core target; resolve recorded UART errors; set initial feature states from evidence | Revision-tagged inventory, tool/PDK manifest, passing elaboration and synthesis logs, black-box list, updated feature-state sheet | Behavioral; generic Synthesized |
+| **G1 — Architecture and scope freeze** | Close DEC-01 through DEC-10: ISA/ABI/endianness, SMP/AMP, address map, memory capacities, numeric formats, accelerator interface, external interfaces, security architecture, flow and tapeout vehicle, area/power/pin budgets; select the included feature IDs for this tapeout spin | Signed decision log, frozen specification and address map, area/power/pin estimate, included/excluded ID list with owners | Specification |
+| **G2 — Bootable four-core platform** | Four-core top; ROM, SRAM, address decode, bus, reset, interrupts, synchronization, GPIO/UART/timers; toolchain, board-support package, smoke firmware | Four-core smoke and contention tests pass from local memory; reset and address behavior documented; reproducible regression (VER-01) | Simulation Verified (P0) |
+| **G3 — Data fabric and memory system** | Register ABI, DMA, job queues, streaming, ordering contract, timeout/abort recovery; caches, ECC/parity, external flash, DDR2 controller/PHY decision and integration | CPU → DMA → accelerator → memory → completion test with injected faults and recovery; cache/DMA coherence tests; per-memory integrity table verified | Simulation Verified (fabric, memory) |
+| **G4a — Peripherals complete** | SPI, I2C, Gigabit Ethernet MAC, CAN-FD, capture/compare and PWM, with drivers | Per-ID acceptance tests, protocol and malformed-input tests, driver examples, throughput measurements | Simulation Verified (IO IDs) |
+| **G4b — Math and DSP complete** | Floating point, fixed point, CORDIC, vector/MAC, matrix, FIR/IIR, rate conversion, NCO, FFT, CRC | Reference-model and bit-exact tests, error bounds, latency and throughput per configuration | Simulation Verified (MATH, DSP IDs) |
+| **G4c — Security complete** | AES-GCM/CTR, SHA-256/HMAC, entropy/DRBG, key manager, secure boot/update, debug and lifecycle control | Standard test vectors, failure-path and isolation tests, entropy characterization plan, DMA-master coverage | Simulation Verified (SEC IDs) |
+| **G5 — Feature-complete RTL freeze** | Watchdogs, fault reporting, counters; system-level multicore application; coverage closure; lint, CDC and RDC clean; no unresolved stub in an enabled function | Coverage goals met, clean lint/CDC/RDC reports, RTL freeze tag, approved exclusions list | Simulation Verified (system) |
+| **G6 — ASIC-ready RTL** | Replace or exclude FPGA IP; integrate SRAM, ROM, PLL, pad and PHY macros with all views; scan, memory BIST, boundary scan; clock gating and power intent; mapped synthesis; gate-level simulation | Mapped netlist and area/timing budget, DFT coverage, macro integration report, gate-level boot and smoke tests pass | Synthesized (mapped) |
+| **G7 — Physical implementation** | Floorplan, power grid, placement, clock tree, routing, multi-corner STA, antenna, IR drop and electromigration | Setup/hold and electrical limits met at selected corners; DRC and LVS clean in the flow | Timing Closed |
+| **G8 — Tapeout signoff** | Foundry-deck DRC/LVS/antenna, shuttle or foundry precheck, SDF gate-level tests, IP licensing and provenance, design review, bring-up board and test plan | Signed GDS, all signoff reports tied to one revision, review record, approved exceptions, bring-up plan | Timing Closed, signoff clean |
+| **G9 — Silicon bring-up and next spin** | Platform bring-up and characterization; compare measurements with budgets; promote P2 candidates and re-enter G1 for the next spin | Measured evidence per included feature, characterization report, prioritized next-spin scope | Hardware Verified (ASIC) |
+
+### 6.2. Rules for the gates
+
+- **Tapeout spins.** G5 through G9 apply to one tapeout spin at a time. The full P0, P1, and P2 inventory is delivered across multiple spins: each later spin re-enters at G1 to select its included IDs, then repeats G4 through G9 for the new or changed features. G2 and G3 are not repeated unless the platform changes.
+- **Parallel tracks.** Technology and macro feasibility (ASIC-02) and synthesis (ASIC-01) run from G0 through G6, so area and timing estimates guide G1. FPGA prototyping may run from G2 for software and digital-feature risk reduction; FPGA results count only as Hardware Verified for the named FPGA board and never as ASIC evidence.
+- **Gate entry.** A gate may begin before the previous gate closes only for work that does not depend on open decisions. G5 and later gates require G1 decisions to be closed.
+- **No regression.** A change to frozen RTL after G5 reopens G5 and every later gate that depends on the changed block.
+- **Excluded features.** A feature left out of a spin must be recorded as excluded at G1, not left as an unresolved stub.
+
+### 6.3. Feature IDs by closing gate
+
+| Gate | Feature IDs |
+| --- | --- |
+| G2 | CPU-01 through CPU-05, MEM-01 through MEM-03, FAB-01, FAB-02, FAB-06, IO-01, REL-01, SW-01, VER-01, ASIC-01, ASIC-02 |
+| G3 | CPU-06, MEM-04 through MEM-07, FAB-03, FAB-04, FAB-05, FAB-07, SW-02 |
+| G4a | IO-02 through IO-06 |
+| G4b | MATH-01 through MATH-05, DSP-01 through DSP-06 |
+| G4c | SEC-01 through SEC-06 |
+| G5 | REL-02, REL-03, VER-02 |
+| G6 | ASIC-03, ASIC-05, REL-04 |
+| G7 | ASIC-04 |
+| G8 | ASIC-06 (pre-silicon portion) |
+| G9 | ASIC-06 (hardware portion); promoted EXT-* items enter G1 of the next spin |
+
+A successful gate does not imply that every P1 or P2 feature is present; only IDs selected at G1 for the current spin are in scope.
 
 ### Next work package
 

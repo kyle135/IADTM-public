@@ -115,37 +115,4 @@ module pcie_endpoint (
 );
 endmodule : pcie_endpoint
 
-//=======================================================================================
-// ahb_direct_mapped_cache — Direct-mapped write-back cache with AHB-Lite ports
-// Blackboxed: internal implementation uses packed structs unsupported by Yosys 0.63.
-// Two instances in mips32_1x2: u_i_cache (instruction) and u_d_cache (data).
-//=======================================================================================
-(* blackbox *)
-module ahb_direct_mapped_cache #(
-    parameter int A = 32,                       // Address width in bits
-    parameter int D = 32                        // Data width in bits
-)(
-    input  logic         i_clk,
-    input  logic         i_rst_n,
-    // AHB-Lite slave port (CPU → cache)
-    input  logic         i_s_HSEL,
-    input  logic [  1:0] i_s_HTRANS,
-    input  logic         s_HWRITE,
-    input  logic [  2:0] s_HSIZE,
-    input  logic [A-1:0] s_HADDR,
-    input  logic [D-1:0] s_HWDATA,
-    output logic [D-1:0] s_HRDATA,
-    output logic         s_HREADY,
-    // AHB-Lite master port (cache → memory)
-    output logic         m_HSEL,
-    output logic [  1:0] m_HTRANS,
-    output logic         m_HWRITE,
-    output logic [  2:0] m_HSIZE,
-    output logic [A-1:0] m_HADDR,
-    output logic [D-1:0] m_HWDATA,
-    input  logic [D-1:0] m_HRDATA,
-    input  logic         m_HREADY
-);
-endmodule : ahb_direct_mapped_cache
-
 `default_nettype wire

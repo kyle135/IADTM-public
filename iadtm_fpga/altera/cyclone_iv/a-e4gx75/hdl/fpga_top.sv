@@ -733,7 +733,7 @@ module fpga_top
     boot_rom_ahb #(
         .A        ( 32             ),
         .D        ( 32             ),
-        .HEX_FILE ( "boot_rom.hex" )
+        .HEX_FILE ( "../../../../../iadtm_ip/units/cpu/mips32_1x2/hdl/boot_rom.hex" )
     ) u_boot_rom_instr (
         .clk    ( w_cpu_clk             ),
         .rst_n   ( w_cpu_rst_n            ),
@@ -756,7 +756,9 @@ module fpga_top
     #(  //-------------------------------//--------------------------------------------------
         // Parameters                    // Descriptions
         //-------------------------------//--------------------------------------------------       
-     .NUM_CORES  (  2 ),                     // 2 cores (EP4CGX75 capacity)        .A          ( 32 ),                     // AHB address width
+     .NUM_CORES  (  2 ),                     // 2 cores (EP4CGX75 capacity)
+     .BOOT_ROM_HEX_FILE ( "../../../../../iadtm_ip/units/cpu/mips32_1x2/hdl/boot_rom.hex" ),
+        .A          ( 32 ),                     // AHB address width
         .D          ( 32 ),                     // AHB data width
         .O          (  5 ))                      // GPR / coprocessor register address width
     u_cpu

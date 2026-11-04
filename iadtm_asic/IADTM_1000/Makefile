@@ -1,29 +1,30 @@
 #=======================================================================================
 #  Copyright (c) 2026 It's All Digital to Me
 #  File:    iadtm_asic/IADTM_1000/Makefile
-#  Purpose: ASIC build entry point — Yosys synthesis for asic_top (sky130 target)
+#  Purpose: ASIC build entry point — LibreLane/slang synthesis for asic_top (sky130 target)
 #
 #  Targets:
-#    synthesize_design  — Yosys generic synthesis → JSON + netlist (default)
+#    synthesize_design  — LibreLane synthesis (slang frontend) via the shared iadtm_ip flow (default)
+#    synth-generic      — Technology-independent Yosys/slang synthesis with cell statistics
 #    check              — Verilator lint-only elaboration of asic_top
-#    clean              — Remove all generated outputs in syn/out/
+#    check-tools        — Fail if installed tools differ from syn/tools.lock
+#    tool-manifest      — Record tool versions and source hashes to syn/out/tool_manifest.txt
+#    clean              — Remove all generated outputs in syn/out/ and the LibreLane run directories
 #    help               — Print target summary
 #
 #  Prerequisites:
-#    yosys must be on PATH.  Check with: which yosys
-#    Verilator 5 for `make check` (VERILATOR_HOME, default /NAS/tools/verilator/5.052,
-#    else verilator on PATH).
+#    Tool locations and defaults come from iadtm_ip/inc/tools.mk.
+#    Verilator 5 for `make check` (VERILATOR_HOME, default /NAS/tools/verilator/5.052).
+#    The native Yosys read_verilog frontend cannot parse the scoped package imports in the
+#    CPU RTL, so synthesis uses the slang plugin only.
+#
+#  Reproducibility:
+#    Set SOURCE_DATE_EPOCH to fix the build-date macros (axim_uart_registers.sv); otherwise the
+#    current time is used and recorded in the tool manifest.
 #
 #  Paths:
 #    IADTM_IP    — relative path to iadtm_ip (RTL sub-units)
 #=======================================================================================
-
-#---------------------------------------------------------------------------------------
-# Tools — override on command line if not on PATH
-#---------------------------------------------------------------------------------------
-YOSYS          ?= $(shell which yosys)
-VERILATOR_HOME ?= /NAS/tools/verilator/5.052
-VERILATOR      ?= $(firstword $(wildcard $(VERILATOR_HOME)/bin/verilator) $(shell which verilator 2>/dev/null))
 
 #---------------------------------------------------------------------------------------
 # Design identity
@@ -47,20 +48,41 @@ VERILOG_INCLUDE :=
 include syn/sources.mk
 
 #---------------------------------------------------------------------------------------
-# Date/time macros passed to Yosys (used by axim_uart_registers.sv include)
+# Shared iadtm_ip tool configuration and LibreLane flow (librelane_synth, librelane, ...)
+#   The runner reads these sources with the slang frontend; --keep-hierarchy is required
+#   because asic_top has an inout port (data_io) that slang cannot inline.
 #---------------------------------------------------------------------------------------
-YEAR   := $(shell date +%Y)
-MONTH  := $(shell date +%-m)
-DAY    := $(shell date +%-d)
-HOUR   := $(shell date +%-H)
-MINUTE := $(shell date +%-M)
-SECOND := $(shell date +%-S)
+IADTM_IP_DIRECTORY   := $(abspath $(IADTM_IP))
+IP_NAME              := asic
+UNIT_NAME            := IADTM_1000
+TOP_NAME             := $(TOP)
+VERILOG_HDL_FILES    := $(ALL_HDL)
+LIBRELANE_TOP        := $(TOP)
+LIBRELANE_CLOCK_PORT := i_clk
+# The black boxes are dropped from the slang-normalized netlist; LibreLane needs their
+# declarations as models so lint and synthesis can resolve the instances.
+LIBRELANE_EXTRA_VERILOG_MODELS := $(abspath syn/blackbox_stubs.sv)
 
-YOSYS_DEFINES := \
+include $(IADTM_IP)/inc/tools.mk
+
+#---------------------------------------------------------------------------------------
+# Build-date macros (used by axim_uart_registers.sv). Defined after the include because
+# tools.mk also defines YEAR/MONTH/... and its formats differ. SOURCE_DATE_EPOCH pins them.
+#---------------------------------------------------------------------------------------
+SOURCE_DATE_EPOCH ?= $(shell date +%s)
+export SOURCE_DATE_EPOCH
+YEAR   := $(shell date -u -d @$(SOURCE_DATE_EPOCH) +%Y)
+MONTH  := $(shell date -u -d @$(SOURCE_DATE_EPOCH) +%-m)
+DAY    := $(shell date -u -d @$(SOURCE_DATE_EPOCH) +%-d)
+HOUR   := $(shell date -u -d @$(SOURCE_DATE_EPOCH) +%-H)
+MINUTE := $(shell date -u -d @$(SOURCE_DATE_EPOCH) +%-M)
+SECOND := $(shell date -u -d @$(SOURCE_DATE_EPOCH) +%-S)
+
+BUILD_DEFINES := \
     YEAR=$(YEAR) MONTH=$(MONTH) DAY=$(DAY) \
     HOUR=$(HOUR) MINUTE=$(MINUTE) SECOND=$(SECOND)
 
-YOSYS_INCLUDE_FLAGS := $(addprefix -I,$(VERILOG_INCLUDE))
+LIBRELANE_SLANG_OPTS := --keep-hierarchy $(addprefix -D,$(BUILD_DEFINES))
 
 #---------------------------------------------------------------------------------------
 # Default target
@@ -68,25 +90,45 @@ YOSYS_INCLUDE_FLAGS := $(addprefix -I,$(VERILOG_INCLUDE))
 .DEFAULT_GOAL := synthesize_design
 
 #---------------------------------------------------------------------------------------
-# synthesize_design — Yosys generic synthesis
-#   Reads all sources in one read_verilog -sv call (preserves package ordering),
-#   runs hierarchy check, generic synth, reports stats, writes JSON + netlist.
-#   Log written to syn/out/asic_top_yosys_synth.log
+# synthesize_design — LibreLane synthesis through Yosys.Synthesis (sky130A / sky130_fd_sc_hd)
+#   tools.mk aliases this to librelane_synth. The checks below run before any LibreLane
+#   target so the sources and tool pins are verified and the manifest is recorded first.
+#   Results: runs/asic_top_native/
 #---------------------------------------------------------------------------------------
 .PHONY: synthesize_design
-synthesize_design: check-sources syn/out
-	@echo "[YOSYS] Synthesizing $(TOP) ..."
-	$(YOSYS) -q \
-	    $(addprefix -D,$(YOSYS_DEFINES)) \
-	    -p "read_verilog -sv $(YOSYS_INCLUDE_FLAGS) $(ALL_HDL)" \
+synthesize_design: librelane_synth
+librelane_inputs: | check-sources check-tools tool-manifest
+
+#---------------------------------------------------------------------------------------
+# synth-generic — technology-independent synthesis (slang frontend, -noabc) with statistics.
+#   Comparable to the historical generic cell count; not an area estimate.
+#   Log and stats: syn/out/asic_top_generic_synth.log, syn/out/asic_top_generic_stat.txt
+#---------------------------------------------------------------------------------------
+.PHONY: synth-generic
+synth-generic: check-sources check-tools syn/out
+	@echo "[YOSYS] Generic synthesis of $(TOP) (slang) ..."
+	$(LIBRELANE_PREPROCESS_YOSYS) -m slang -q \
+	    -l syn/out/$(TOP)_generic_synth.log \
+	    -p "read_slang --top $(TOP) --keep-hierarchy $(addprefix -D,$(BUILD_DEFINES)) $(ALL_HDL)" \
 	    -p "hierarchy -check -top $(TOP)" \
 	    -p "synth -top $(TOP) -noabc" \
-	    -p "stat" \
-	    -p "write_json  syn/out/$(TOP).json" \
-	    -p "write_verilog syn/out/$(TOP)_netlist.v" \
-	    -l syn/out/$(TOP)_yosys_synth.log
-	@echo "[YOSYS] Done. Outputs: syn/out/$(TOP).json  syn/out/$(TOP)_netlist.v"
-	@echo "[YOSYS] Log:     syn/out/$(TOP)_yosys_synth.log"
+	    -p "tee -o syn/out/$(TOP)_generic_stat.txt stat -top $(TOP)"
+	@echo "[YOSYS] Stats: syn/out/$(TOP)_generic_stat.txt"
+
+#---------------------------------------------------------------------------------------
+# check-tools / tool-manifest — pin and record the toolchain (syn/tools.lock)
+#---------------------------------------------------------------------------------------
+TOOL_ENV = VERILATOR="$(VERILATOR)" LIBRELANE_PYTHON="$(LIBRELANE_PYTHON)" \
+    LIBRELANE_PREPROCESS_YOSYS="$(LIBRELANE_PREPROCESS_YOSYS)" LIBRELANE_OPENROAD="$(LIBRELANE_OPENROAD)" \
+    LIBRELANE_RUNTIME_LIB_DIR="$(LIBRELANE_RUNTIME_LIB_DIR)" LIBRELANE_PDK_ROOT="$(LIBRELANE_PDK_ROOT)" \
+    HDL_FILES="$(ALL_HDL)"
+
+.PHONY: check-tools tool-manifest
+check-tools:
+	@$(TOOL_ENV) bash syn/tool_manifest.sh check syn/tools.lock
+
+tool-manifest: syn/out
+	@$(TOOL_ENV) bash syn/tool_manifest.sh manifest syn/tools.lock syn/out/tool_manifest.txt
 
 #---------------------------------------------------------------------------------------
 # check — Verilator lint-only elaboration of asic_top (no simulation). Errors fail the
@@ -98,7 +140,7 @@ check: check-sources
 	@echo "[VERILATOR] Elaboration check ..."
 	$(VERILATOR) --lint-only -Wno-fatal -Wno-lint -Wno-style -Wno-TIMESCALEMOD \
 	    $(addprefix -I,$(VERILOG_INCLUDE)) \
-	    $(addprefix -D,$(YOSYS_DEFINES)) \
+	    $(addprefix -D,$(BUILD_DEFINES)) \
 	    --top-module $(TOP) \
 	    $(ALL_HDL)
 	@echo "[VERILATOR] OK"
@@ -119,12 +161,29 @@ check-sources:
 	@echo "[SOURCES] Explicit manifest OK ($(words $(ALL_HDL)) files)"
 
 #---------------------------------------------------------------------------------------
+# check-warnings — same elaboration with all lint warnings enabled (-Wall). Not fatal; the
+#   full report and a per-category count are kept so warnings can be triaged and tracked.
+#   Report: syn/out/verilator_warnings.log
+#---------------------------------------------------------------------------------------
+.PHONY: check-warnings
+check-warnings: check-sources syn/out
+	@echo "[VERILATOR] Full warning report ..."
+	-$(VERILATOR) --lint-only -Wall -Wno-fatal -Wno-TIMESCALEMOD \
+	    $(addprefix -I,$(VERILOG_INCLUDE)) \
+	    $(addprefix -D,$(BUILD_DEFINES)) \
+	    --top-module $(TOP) \
+	    $(ALL_HDL) > syn/out/verilator_warnings.log 2>&1
+	@echo "[VERILATOR] Warnings by category:"
+	@grep -oE '^%Warning-[A-Z0-9_]+' syn/out/verilator_warnings.log | sort | uniq -c | sort -rn || true
+	@echo "[VERILATOR] Errors: $$(grep -c '^%Error' syn/out/verilator_warnings.log || true)"
+
+#---------------------------------------------------------------------------------------
 # clean — remove all generated outputs
 #---------------------------------------------------------------------------------------
 .PHONY: clean
 clean:
-	@echo "[CLEAN] Removing syn/out/ ..."
-	rm -rf syn/out
+	@echo "[CLEAN] Removing syn/out/, .librelane_prep/ and runs/ ..."
+	rm -rf syn/out .librelane_prep runs
 
 #---------------------------------------------------------------------------------------
 # help — print target summary
@@ -134,13 +193,18 @@ help:
 	@echo ""
 	@echo "IADTM_1000 ASIC Makefile"
 	@echo "========================"
-	@echo "  make synthesize_design   Yosys generic synthesis → JSON + netlist"
+	@echo "  make synthesize_design   LibreLane synthesis (slang frontend), default"
+	@echo "  make synth-generic       Technology-independent synthesis with cell statistics"
 	@echo "  make check               Verilator lint-only elaboration check"
-	@echo "  make clean               Remove syn/out/"
+	@echo "  make check-warnings      Elaboration with all lint warnings, categorized"
+	@echo "  make check-tools         Verify tool versions against syn/tools.lock"
+	@echo "  make tool-manifest       Record tool versions and source hashes"
+	@echo "  make clean               Remove syn/out/, .librelane_prep/ and runs/"
 	@echo ""
 	@echo "Override variables:"
-	@echo "  YOSYS=<path>             Yosys binary (default: \$$(which yosys))"
-	@echo "  VERILATOR=<path>         Verilator binary (default: VERILATOR_HOME/bin, else PATH)"
+	@echo "  VERILATOR_HOME=<path>    Verilator install (default: /NAS/tools/verilator/5.052)"
+	@echo "  SOURCE_DATE_EPOCH=<s>    Pin the build-date macros for reproducible runs"
+	@echo "  LIBRELANE_*              See iadtm_ip/inc/tools.mk"
 	@echo ""
 
 #---------------------------------------------------------------------------------------

@@ -35,7 +35,8 @@ module mips32_1x2
     parameter int NUM_CORES = 2,     // Number of CPU cores (typically 2 or 4)
     parameter int A = 32,            // AHB address width
     parameter int D = 32,            // AHB data width
-    parameter int O = 5              // GPR / coprocessor register address width
+    parameter int O = 5,             // GPR / coprocessor register address width
+    parameter BOOT_ROM_HEX_FILE = "hdl/boot_rom.hex"
 )(  //-------------------------------//------------------------------------------------
     // Global Signals                // Descriptions
     //-------------------------------//------------------------------------------------
@@ -400,7 +401,7 @@ module mips32_1x2
     boot_rom_ahb #(
         .A        ( A              ),
         .D        ( D              ),
-        .HEX_FILE ( "hdl/boot_rom.hex" )
+        .HEX_FILE ( BOOT_ROM_HEX_FILE )
     ) u_boot_rom (
         .clk    ( cpu_clk       ),
         .rst_n   ( cpu_rst_n      ),

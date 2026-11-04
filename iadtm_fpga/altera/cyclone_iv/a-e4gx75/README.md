@@ -87,7 +87,11 @@ Generated output is intentionally not treated as portable hand-written RTL.
 Regenerate it with settings that match the installed memory, the selected FPGA
 and Quartus 18.0.
 
-None of it is in the repository today. `ip/.gitignore` keeps only the IP
+The shared MIPS32 boot-ROM image is tracked at
+`iadtm_ip/units/cpu/mips32_1x2/hdl/boot_rom.hex`; the board top passes its
+project-relative path to both ROM instances so Quartus can resolve it from
+`syn/`. The generated DDR2 and PCIe IP are not in the repository.
+`ip/.gitignore` keeps only the IP
 descriptors and also drops the MegaWizard variation files (`ddr2/DDR2.v`,
 `pcie/PCI_Express.v`) that hold each core's parameters, so the DDR2 controller
 and the PCIe wrapper must be set up again rather than regenerated as they
@@ -99,11 +103,9 @@ elaboration stops on the undefined entities `DDR2` and `PCI_Express`
 
 ### Not active or not yet verified
 
-- Quartus cannot build the project (`BUG-024`). All 146 repository sources
-  and `math_common_pkg.sv` analyze, but elaboration stops first on the boot
-  ROM images, which Quartus cannot find from `syn/`, and then on the missing
-  DDR2 and PCIe IP (see **Generated IP required**). Fitting and timing
-  (`HW-001`, `HW-003`) wait on it.
+- Quartus cannot complete the project (`BUG-024`) until the DDR2 and PCIe IP
+  is generated (see **Generated IP required**). Fitting and timing (`HW-001`,
+  `HW-003`) wait on it.
 - The remaining GXB channels are reserved for an optional 3.125 Gbit/s SFP
   design, but the SFP ports and instance are currently commented out.
 - The optional dual-Ethernet board variant is described by retained

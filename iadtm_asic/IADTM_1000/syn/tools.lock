@@ -1,0 +1,10 @@
+# Pinned tool versions for IADTM_1000 (G0 baseline).
+# Checked by: make check-tools   Recorded by: make tool-manifest
+# Update a value only when deliberately moving the baseline, and record why in the commit.
+VERILATOR=Verilator 5.052 2026-09-05 rev v5.052
+YOSYS_SLANG=Yosys 0.64 (git sha1 8449dd470, g++ 13.3.1 -fPIC -O3) [the-openroad-project/yosys]
+LIBRELANE=3.0.5
+OPENROAD=26Q2-1164-g08f67ee5ec
+PDK_FAMILY=sky130A
+PDK_STD_CELL_LIBRARY=sky130_fd_sc_hd
+PDK_VERSION=8afc8346a57fe1ab7934ba5a6056ea8b43078e71

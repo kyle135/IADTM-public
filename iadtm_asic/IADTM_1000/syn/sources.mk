@@ -10,7 +10,8 @@ PACKAGE_HDL := \
     $(IADTM_IP)/units/cpu/mips32_1/alu/hdl/alu_hdl_pkg.sv \
     $(IADTM_IP)/units/cpu/mips32_1/coprocessor_0/hdl/coprocessor_0_hdl_pkg.sv \
     $(IADTM_IP)/units/cpu/mips32_1/coprocessor_1/hdl/coprocessor_1_hdl_pkg.sv \
-    $(IADTM_IP)/units/math/floating_point/hdl/floating_point_hdl_pkg.sv
+    $(IADTM_IP)/units/math/floating_point/hdl/floating_point_hdl_pkg.sv \
+    $(IADTM_IP)/units/cache/direct_mapped_cache_controller/packages/direct_mapped_cache_controller_pkg.sv
 
 CPU_HDL := \
     $(IADTM_IP)/units/cpu/mips32_1/hdl/mips32_1.sv \
@@ -104,6 +105,8 @@ UART_HDL := \
     $(IADTM_IP)/units/peripheral/uart/hdl/uart_transmitter.sv
 
 MEMORY_HDL := \
+    $(IADTM_IP)/units/cache/direct_mapped_cache_controller/hdl/direct_mapped_cache_controller.sv \
+    $(IADTM_IP)/units/ahb/ahb_direct_mapped_cache/hdl/ahb_direct_mapped_cache.sv \
     $(IADTM_IP)/units/axim/axim_sram/hdl/sram_controller.sv \
     $(IADTM_IP)/units/axim/axim_sram/hdl/axim_sram.sv \
     $(IADTM_IP)/units/memory/ddr_arb/hdl/ddr_arb.sv
