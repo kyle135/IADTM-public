@@ -222,6 +222,14 @@ LIBRELANE_EXTRA_LIBS ?=
 LIBRELANE_EXTRA_VERILOG_MODELS ?=
 LIBRELANE_REQUIRED_CELLS ?=
 
+# A VERILATOR_HOME set on the command line or in the environment must exist. Only the
+# default above may fall back to the verilator on PATH.
+ifneq ($(origin VERILATOR_HOME),file)
+ifeq ($(wildcard $(VERILATOR_HOME)/bin/verilator),)
+$(error VERILATOR_HOME=$(VERILATOR_HOME) has no bin/verilator)
+endif
+endif
+
 export VERILATOR := $(firstword $(wildcard $(VERILATOR_HOME)/bin/verilator) $(shell which verilator 2>/dev/null))
 export SV2V      := $(firstword $(wildcard $(SV2V_HOME)/sv2v) $(shell which sv2v 2>/dev/null))
 export SURFER    := $(firstword $(wildcard $(SURFER_HOME)/bin/surfer) $(shell which surfer 2>/dev/null))
