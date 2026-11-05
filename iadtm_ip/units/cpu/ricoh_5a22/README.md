@@ -5,7 +5,8 @@
 *Current RTL hierarchy: `rico_5a22` wraps the owned 65C816-compatible core, with
 inline sequencing/address generation and separate register, instruction, decoder,
 and ALU modules. BE and RDY stall the core rather than tri-stating its outputs.
-The dashed SNES integration group is planned, not instantiated. Source:
+The dashed SNES integration group is not instantiated in this unit; it lives in
+[`consoles/snes`](../../consoles/snes/README.md). Source:
 [`doc/ricoh_5a22_top_level.svg`](doc/ricoh_5a22_top_level.svg); top-level RTL:
 [`hdl/rico_5a22.sv`](hdl/rico_5a22.sv).*
 
@@ -140,7 +141,7 @@ sampling, WAI, and ABORT are checked by `make irq_check`.
   (delayed /IRQ//NMI), and `+ABORT_ADDR` (a one-shot /ABORT on the first data
   read of an address).
 
-### Still missing
+### Verification and closure status
 
 - Gate 7B is complete. `make cycle_smoke` checks `LDA dp` at 3/4 cycles,
   `LDA dp,X` at 4/5 cycles for D[7:0] zero/nonzero, and BNE at 2/3/4 cycles
@@ -201,7 +202,7 @@ order they should be tackled.
 | ISA coverage | Full 65C816 instruction set; 8/16-bit data; all addressing modes; block moves. | None. | Per-gate directed tests pass; 65816 functional test ROM runs clean. |
 | Interrupts / bus fidelity | /NMI, /IRQ, /ABORT, BRK, COP, WAI with both frame formats and VPB on vector fetches (Gate 7A). | None. | Vector fetches assert VPB; cycle qualifiers match datasheet cycle-by-cycle tables for sampled opcodes. |
 | Verification | Directed regression (313 checks, 8 banks, both modes) plus unit benches for the register file, decoder, and ALU; Klaus 6502 functional test; `cputest-full` 65816 ROM. | None. | Regression suite green in CI-style `make` target; functional ROM reaches its pass PC. |
-| Synthesis | None. | Lint + synthesis flow matching the repo standard (Verilator lint, then mapped synthesis). | Zero lint warnings; mapped netlist meets timing at ≥3.58 MHz-equivalent CPU clock. |
+| Synthesis | Done (Gate 9): Verilator lint, Yosys `synth_check`, Quartus on the EP4CGX150. | None. | Zero lint warnings; mapped netlist meets timing at ≥3.58 MHz-equivalent CPU clock. |
 
 ### Staged Design Gates
 
@@ -263,7 +264,7 @@ order they should be tackled.
 ### Roadmap Ladder
 
 - Gate 7B: cycle-exact bus timing. **Complete.**
-- Gate 8: verification baseline. **Complete** (`make check`; Klaus 6502 test passes via `make klaus`).
+- Gate 8: verification baseline. **Complete** (`make check`; Klaus 6502 test passes via `make klaus`; the `cputest` 65816 ROMs pass via `make rom_check` in `consoles/snes`).
 - Gate 9: synthesis closure. **Complete.**
 
 ## Gate Definitions
@@ -358,3 +359,7 @@ in this README.
 | 2026-10-07 | `2c16be20` | Gate 5 | Added the 65816 addressing modes to `ricoh_5a22_core.sv`: absolute long and long,X, `[dp]`, `[dp],Y`, `sr,S`, `(sr,S),Y`, 24-bit pointers, a relocatable direct page (`TCD`/`TDC`/`PHD`/`PLD`), `BRL`, and `JML`/`JSL`/`RTL`. The regression bench now models eight banks (`+BANKS`); 29 checks added, 192 directed checks and the Klaus 6502 functional test pass. |
 | 2026-10-07 | `d557aaa8` | Gate 6 | Added the remaining 65816-only instructions to `ricoh_5a22_core.sv`: `PEA`/`PEI`/`PER`, `PHB`/`PHK`/`PLB`, `TCS`/`TSC`, `TXY`/`TYX`, `XBA`, `MVN`/`MVP` (one byte per re-fetch pass), `STP`, and `WDM`. `COP`, `WAI`, and interrupt-resumable block moves deferred to Gate 7. 49 checks added; 241 directed checks and the Klaus 6502 functional test pass. |
 | 2026-10-07 | `9e03c9c5` | Gate 7A | Added interrupts to `ricoh_5a22_core.sv`: /NMI (edge), /IRQ (level, masked by I), /ABORT (restores PC, S, and P), BRK, COP, and WAI, each with the emulation 3-byte or native 4-byte frame and its vector with VPB asserted; native RTI pulls PBR; MVN/MVP resume after an interrupt. The regression bench gained memory-mapped /IRQ and /NMI stimulus and a one-shot abort trigger. 42 checks added; 283 directed checks and the Klaus 6502 functional test pass. Cycle-exact timing split out as Gate 7B. |
+| 2026-11-04 | `04784f86` | Gate 7B | Completed cycle-exact bus timing: per-cycle VDA/VPA/MLB traces, random `/RDY` stalls, and ABORT frames and vectors (`make cycle_modes`, `make irq_check`). |
+| 2026-11-04 | `8b39da17` | Gate 9 | Synthesis closure: Yosys `make synth_check` with a latch check, and Quartus 18.0 numbers on the EP4CGX150. |
+| 2026-11-04 | `b65d689b` | Gate 8 | `make check` becomes the regression floor, with `make lint` and `make klaus`. |
+| 2026-11-05 | `84844ae1` | Gate 8 | The third-party `cputest-full` ROM found four emulation-mode faults, now fixed: the `(dp,X)` high-pointer wrap, `[dp]`/`[dp],Y` wrapping within the page, and the 65816-only stack instructions staying in page 1. 30 checks added; 313 directed checks, Klaus, and both `cputest` ROMs pass. `dpl_ptr_page_wrap_emu`, which asserted the old `[dp]` wrap, is now `dpl_ptr_emu_no_wrap`. |
