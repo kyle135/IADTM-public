@@ -388,8 +388,8 @@ LONG: list[TestCase] = [
          extra=[MemBlock(0x023003, bytes([0x9A]))], banks=3),
     *emu("dpl_sta", "STA [dp]",
          PTR_023000 + bytes([0xA9, 0x77, 0x87, 0xE0]), {0x023000: 0x77}, banks=3),
-    *emu("dpl_ptr_page_wrap_emu", "[dp] pointer bytes wrap within the page in emulation mode",
-         bytes([0xA9, 0x00, 0x85, 0xFE, 0xA9, 0x30, 0x85, 0xFF, 0xA9, 0x02, 0x85, 0x00,
+    *emu("dpl_ptr_emu_no_wrap", "[dp] pointer bytes continue past the page in emulation mode too",
+         bytes([0xA9, 0x00, 0x85, 0xFE, 0xA9, 0x30, 0x85, 0xFF, 0xA9, 0x02, 0x8D, 0x00, 0x01,
                 0xA7, 0xFE]) + STA_F0, {0xF0: 0x21},
          extra=[MemBlock(0x023000, bytes([0x21]))], banks=3),
     *native("dpl_ptr_native_no_wrap", "[dp] pointer bytes continue past the page in native mode",
@@ -626,3 +626,62 @@ INTR: list[TestCase] = [
 ]
 
 TESTS += INTR
+
+# Emulation-mode wrapping that the gilyon/snes-tests cputest-full ROM checks (see
+# units/consoles/snes, make rom_check). The ROM is not stored here, so these keep the
+# behaviour under make check. The program starts at $8000.
+S_TO_0100 = bytes([0xA2, 0x00, 0x9A])              # LDX #0; TXS     -> S = $0100
+S_TO_01FF = bytes([0xA2, 0xFF, 0x9A])              # LDX #$FF; TXS   -> S = $01FF
+SAVE_S = bytes([0xBA, 0x8E, 0xF0, 0x00])           # TSX; STX $00F0
+
+EMU_WRAP: list[TestCase] = [
+    *native("dpix_emu_hi_wrap", "(dp,X) in emulation mode: only the +1 for the high byte wraps in the page",
+            REP20 + bytes([0xA9, 0x1A, 0x01, 0x5B, 0x38, 0xFB, 0xA2, 0xEE, 0xA1, 0xF7]) + STA_F0,
+            {0xF0: 0x5A},
+            extra=[MemBlock(0x02FF, bytes([0x34])), MemBlock(0x0200, bytes([0x12])),
+                   MemBlock(0x0300, bytes([0x66])), MemBlock(0x1234, bytes([0x5A]))]),
+    *emu("dpi_emu_still_wraps", "(dp) in emulation mode with D[7:0]=0 still wraps the pointer in the page",
+         bytes([0xA9, 0x00, 0x85, 0xFF, 0xA9, 0x30, 0x85, 0x00, 0xA9, 0x66, 0x8D, 0x00, 0x01,
+                0xB2, 0xFF]) + STA_F0, {0xF0: 0x7C},
+         extra=[MemBlock(0x3000, bytes([0x7C]))]),
+    *emu("dply_ptr_emu_no_wrap", "[dp],Y pointer bytes continue past the page in emulation mode",
+         bytes([0xA9, 0x00, 0x85, 0xFE, 0xA9, 0x30, 0x85, 0xFF, 0xA9, 0x02, 0x8D, 0x00, 0x01,
+                0xA0, 0x03, 0xB7, 0xFE]) + STA_F0, {0xF0: 0x2B},
+         extra=[MemBlock(0x023003, bytes([0x2B]))], banks=3),
+    *emu("pea_emu_leaves_page1", "PEA at S=$0100 pushes to $0100 and $00FF; S wraps to $01FE",
+         S_TO_0100 + bytes([0xF4, 0x76, 0x98]) + SAVE_S, {0x0100: 0x98, 0x00FF: 0x76, 0xF0: 0xFE}),
+    *emu("pei_emu_leaves_page1", "PEI at S=$0100 pushes to $0100 and $00FF",
+         S_TO_0100 + bytes([0xD4, 0xE0]) + SAVE_S, {0x0100: 0x76, 0x00FF: 0x54, 0xF0: 0xFE},
+         extra=[MemBlock(0x00E0, bytes([0x54, 0x76]))]),
+    *emu("per_emu_leaves_page1", "PER at S=$0100 pushes to $0100 and $00FF",
+         S_TO_0100 + bytes([0x62, 0x00, 0x00]) + SAVE_S, {0x0100: 0x80, 0x00FF: 0x06, 0xF0: 0xFE}),
+    *native("phd_emu_leaves_page1", "PHD at S=$0100 pushes to $0100 and $00FF",
+            REP20 + bytes([0xA9, 0x57, 0x13, 0x5B, 0x38, 0xFB]) + S_TO_0100 + bytes([0x0B]) + SAVE_S,
+            {0x0100: 0x13, 0x00FF: 0x57, 0xF0: 0xFE}),
+    *emu("jsl_emu_leaves_page1", "JSL at S=$0100 pushes to $0100, $00FF and $00FE",
+         S_TO_0100 + bytes([0x22, 0x00, 0x02, 0x02]),
+         {0x0100: 0x00, 0x00FF: 0x80, 0x00FE: 0x06, 0xF0: 0xFD},
+         extra=[MemBlock(0x020200, SAVE_S)], banks=3),
+    *emu("jsr_absx_emu_leaves_page1", "JSR (abs,X) at S=$0100 pushes to $0100 and $00FF",
+         S_TO_0100 + bytes([0xFC, 0x00, 0x30]), {0x0100: 0x80, 0x00FF: 0x05, 0xF0: 0xFE},
+         extra=[MemBlock(0x3000, bytes([0x00, 0x03])), MemBlock(0x0300, SAVE_S)]),
+    *emu("jsr_abs_emu_stays_page1", "JSR abs at S=$0100 still wraps its pushes within page 1",
+         S_TO_0100 + bytes([0x20, 0x00, 0x03]), {0x0100: 0x80, 0x01FF: 0x05, 0xF0: 0xFE},
+         extra=[MemBlock(0x0300, SAVE_S)]),
+    *emu("plb_emu_leaves_page1", "PLB at S=$01FF pulls from $0200; S wraps to $0100",
+         S_TO_01FF + bytes([0xAB, 0x8B]), {0x0100: 0x3D},
+         extra=[MemBlock(0x0200, bytes([0x3D]))]),
+    *emu("pld_emu_leaves_page1", "PLD at S=$01FF pulls from $0200 and $0201",
+         S_TO_01FF + bytes([0x2B, 0x7B, 0x8D, 0xF0, 0x00, 0xEB, 0x8D, 0xF1, 0x00]),
+         {0xF0: 0x56, 0xF1: 0x13},
+         extra=[MemBlock(0x0200, bytes([0x56, 0x13]))]),
+    *emu("rtl_emu_leaves_page1", "RTL at S=$01FF pulls from $0200, $0201 and $0202",
+         S_TO_01FF + bytes([0x6B]), {0xF0: 0x77},
+         extra=[MemBlock(0x0200, bytes([0xFF, 0x02, 0x02])),
+                MemBlock(0x020300, bytes([0xA9, 0x77]) + STA_F0)], banks=3),
+    *emu("pla_emu_stays_page1", "PLA at S=$01FF still wraps within page 1",
+         S_TO_01FF + bytes([0x68]) + STA_F0, {0xF0: 0x4E},
+         extra=[MemBlock(0x0100, bytes([0x4E])), MemBlock(0x0200, bytes([0x66]))]),
+]
+
+TESTS += EMU_WRAP

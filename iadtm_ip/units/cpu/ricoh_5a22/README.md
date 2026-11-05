@@ -99,8 +99,7 @@ sampling, WAI, and ABORT are checked by `make irq_check`.
   `$01`, and REP cannot clear M/X while E=1.
   Gate 5 adds the 65C816 addressing modes: absolute long and long,X (24-bit
   effective addresses that carry into the bank byte), `[dp]`, `[dp],Y` (24-bit
-  pointers, wrapping within the page in emulation mode with D[7:0]=0 and
-  within bank 0 otherwise), `sr,S`, and `(sr,S),Y`. The direct page follows D,
+  pointers, wrapping within bank 0 and never within a page), `sr,S`, and `(sr,S),Y`. The direct page follows D,
   which is loaded by `TCD`/`PLD` and stored by `TDC`/`PHD`. It also adds `BRL`
   and the long jumps `JML` (long and `[abs]`), `JSL`, and `RTL`; `JSL` pushes
   PBR, PCH, PCL and `RTL` pulls them back.
@@ -134,7 +133,7 @@ sampling, WAI, and ABORT are checked by `make irq_check`.
   native-mode, 65816-addressing, and 65816-instruction tests (16-bit arithmetic
   with BCD, RMW, stack, indexed, indirect, long, stack-relative, relocated
   direct page, long jumps, block moves; each 16-bit result is checked byte by
-  byte). 283 checks pass, and the
+  byte). 313 checks pass, and the
   bench fails any run that touches a bank beyond what the test declares
   (`+BANKS`, default 1). Interrupt tests drive the lines from the bench:
   writes to `$00DF00` (/IRQ level), `$00DF01` (/NMI pulse), `$00DF02`/`$00DF03`
@@ -168,16 +167,23 @@ sampling, WAI, and ABORT are checked by `make irq_check`.
   and RTS follow the datasheet order (internal cycles before the stack read,
   RTS trailing internal cycle).
 - Synthesis closure (Gate 9) is met: `make synth_check` runs Yosys with a latch
-  check, and Quartus 18.0 for the EP4CGX150 reports 3,399 LEs (2%), 309
-  registers, no RAM, and Fmax 39.75 MHz at the slow 100C corner for a 20 ns
+  check, and Quartus 18.0 for the EP4CGX150 reports 3,440 LEs, 309
+  registers, no RAM, and Fmax 43.34 MHz at the slow 100C corner for a 20 ns
   clock, far above the 3.58 MHz the 5A22 needs.
 - `make check` is the Gate 8 regression floor: the register-file, decoder, and
-  ALU benches, the 283-check directed regression, `make lint` (Verilator
+  ALU benches, the 313-check directed regression, `make lint` (Verilator
   `-Wall`, zero warnings), `cycle_smoke`, `cycle_modes`, `irq_check`, and
   `synth_check`. `make klaus KLAUS_ROM=...` runs the third-party Klaus Dormann
   6502 functional test (not stored here); it reaches its success trap at
-  `$3469` after 96M cycles. No public 65816-specific functional ROM is
-  integrated; native-mode coverage comes from the directed regression.
+  `$3469` after 96M cycles. The public 65816 ROMs `cputest-basic` (1,107 tests) and
+  `cputest-full` (1,610 tests) from [gilyon/snes-tests](https://github.com/gilyon/snes-tests)
+  (v1.4, not stored here) pass with no failures through `make rom_check` in
+  [`consoles/snes`](../../consoles/snes/README.md).
+- Emulation-mode wrapping follows that ROM. `(dp,X)` wraps only the +1 for its high pointer
+  byte within the page, for any D; `(dp)` and `(dp),Y` wrap their pointers only when
+  D[7:0]=0; long pointers never wrap within a page. PEA, PEI, PER, PHD, PLD, PLB, JSL, RTL and
+  `JSR (abs,X)` address outside page 1 (from S at the start of the instruction) while S keeps
+  its high byte at `$01`.
 - SNES-specific blocks (Gates 10-12) are tracked in
   [`consoles/snes`](../../consoles/snes/README.md), not here.
 
@@ -194,7 +200,7 @@ order they should be tackled.
 | Execution control | Emulation and native FSM with interrupt entry, frames, vectors, and RTI (Gates 3-7A). | None. | Directed regressions pass in both modes. |
 | ISA coverage | Full 65C816 instruction set; 8/16-bit data; all addressing modes; block moves. | None. | Per-gate directed tests pass; 65816 functional test ROM runs clean. |
 | Interrupts / bus fidelity | /NMI, /IRQ, /ABORT, BRK, COP, WAI with both frame formats and VPB on vector fetches (Gate 7A). | None. | Vector fetches assert VPB; cycle qualifiers match datasheet cycle-by-cycle tables for sampled opcodes. |
-| Verification | Directed regression (283 checks, 8 banks, both modes) plus unit benches for the register file, decoder, and ALU; Klaus 6502 functional test. | 65816 functional ROM flow. | Regression suite green in CI-style `make` target; functional ROM reaches its pass PC. |
+| Verification | Directed regression (313 checks, 8 banks, both modes) plus unit benches for the register file, decoder, and ALU; Klaus 6502 functional test; `cputest-full` 65816 ROM. | None. | Regression suite green in CI-style `make` target; functional ROM reaches its pass PC. |
 | Synthesis | None. | Lint + synthesis flow matching the repo standard (Verilator lint, then mapped synthesis). | Zero lint warnings; mapped netlist meets timing at ≥3.58 MHz-equivalent CPU clock. |
 
 ### Staged Design Gates

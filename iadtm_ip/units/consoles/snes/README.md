@@ -12,7 +12,7 @@ the system around it, is tracked here as Gates 10-12.
 
 ## Current State
 
-Gates 10 and 11 are functionally complete and Gate 12 has started (`snes` top level, `$2180-$2183` WRAM port, smoke-ROM checks, `snes_ppu` register stub): the 5A22 core runs against `snes_cpu_io` (clocking, math, timers, joypad), and `snes_dma` adds general DMA and HDMA that stall the CPU while they own the buses.
+Gates 10 and 11 are functionally complete and Gate 12 has started (`snes` top level, `$2180-$2183` WRAM port, smoke-ROM checks, `snes_ppu` register stub, third-party CPU test ROMs): the 5A22 core runs against `snes_cpu_io` (clocking, math, timers, joypad), and `snes_dma` adds general DMA and HDMA that stall the CPU while they own the buses.
 
 | Module | Registers | Bench |
 | --- | --- | --- |
@@ -72,6 +72,15 @@ Gates 10 and 11 are functionally complete and Gate 12 has started (`snes` top le
   the SNES documentation, not a checked reference.
 
 `make check` runs the Verilator `-Wall` lint and all the benches.
+
+`make rom_check SNES_ROM=<path>` runs a third-party LoROM image (not stored here) on `snes` plus `snes_ppu`, reads the results from VRAM, and presses joypad A after each failure so one run reports every failing test. The layout it reads is that of the `cputest` ROMs from [gilyon/snes-tests](https://github.com/gilyon/snes-tests) v1.4 (MIT), so other ROMs need their own result decoding; it stops with an error if a ROM hangs.
+
+| ROM | Tests | Failures | Clocks |
+| --- | --- | --- | --- |
+| `cputest-basic.sfc` | 1,107 | 0 | 41.8 M |
+| `cputest-full.sfc` | 1,610 | 0 | 60.3 M |
+
+These ROMs exercise the core, WRAM, DMA, `$4210` and the VRAM port, and do not test cycle timing, interrupts or memory-mapped registers. A deliberate TRB fault in a scratch copy of the ALU failed exactly the eight TRB tests.
 `make quartus_check` maps, fits and times each block alone (virtual pins, 20 ns clock):
 
 | Module | LEs | Registers | Memory bits | Fmax (slow 100C) |
@@ -84,7 +93,7 @@ Gates 10 and 11 are functionally complete and Gate 12 has started (`snes` top le
 | `snes_bbus` | 97 | 53 | 0 | >1 GHz (trivial) |
 | `snes_ppu` | 836 | 546 | 532,480 | 109.64 MHz (2 9-bit multipliers) |
 | `snes_cpu_io` (all blocks) | 547 | 297 | 0 | 110.36 MHz |
-| `snes` (core + I/O + DMA + 1 Mbit WRAM in M9K) | 7,011 | 1,529 | 1,048,576 | 39.80 MHz (excludes `snes_ppu`, which is outside this top; read data is registered one clock before RDY; the master clock is 21.477 MHz) |
+| `snes` (core + I/O + DMA + 1 Mbit WRAM in M9K) | 7,060 | 1,529 | 1,048,576 | 40.55 MHz (excludes `snes_ppu`, which is outside this top; read data is registered one clock before RDY; the master clock is 21.477 MHz) |
 
 Only `snes_ppu` uses embedded multipliers.
 
@@ -92,7 +101,7 @@ Only `snes_ppu` uses embedded multipliers.
 
 - Gate 10: 5A22 SNES integration (clocking, math, timers, joypad auto-read). **Complete** (RTL and benches).
 - Gate 11: DMA/HDMA controller and bus arbitration. **Complete** (RTL and benches).
-- Gate 12: system bring-up (SNES-style memory map, real test ROMs). **In progress:** memory map, WRAM port, smoke ROM and PPU register stub done; a real APU model and third-party test ROMs remain.
+- Gate 12: system bring-up (SNES-style memory map, real test ROMs). **In progress:** memory map, WRAM port, smoke ROM, PPU register stub and third-party CPU test ROMs done; a real APU model and the ROMs that need it (`spctest`) remain.
 
 Gate 10/11 approximations: partial multiply/divide results while busy, IRQ/NMI latencies,
 DRAM refresh and DMA start-up overhead are not modelled, and timings are from memory of the documentation.

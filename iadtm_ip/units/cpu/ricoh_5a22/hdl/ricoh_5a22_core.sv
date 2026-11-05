@@ -181,6 +181,9 @@ module ricoh_5a22_core
     logic [23:0] w_ea_next, w_ea2, w_ptr_hi_adr, w_ptr_bk_adr;
     logic        w_ea_indirect, w_ptr_dp, w_ptr3, w_is_store;
     logic [15:0] w_pc_inc, w_pc_m1, w_s_inc, w_s_dec;
+    logic        w_stk_nowrap;                  // Emulation-mode stack access leaves page 1
+    logic [15:0] w_stk_push_adr, w_stk_pull_adr;
+    logic        w_ptr_hi_wrap;                 // Pointer high byte wraps within its page
     logic [15:0] w_branch_target;
     logic        w_branch_page_cross;
     logic [15:0] w_per_ea;                      // PER: next-instruction address plus the 16-bit offset
@@ -239,6 +242,18 @@ module ricoh_5a22_core
     assign w_s_inc      = reg_e ? {8'h01, reg_s[7:0] + 8'h01} : (reg_s + 16'd1);
     assign w_s_dec      = reg_e ? {8'h01, reg_s[7:0] - 8'h01} : (reg_s - 16'd1);
     assign w_pull_mask  = reg_e ? 8'h30 : 8'h00;                  // M/X read as 1 in emulation mode
+    // The 65816-only stack instructions address outside page 1 in emulation mode, counting from
+    // S at the start of the instruction; S itself still keeps its high byte at $01.
+    assign w_stk_nowrap = reg_e && !w_int_seq
+                       && (dec_mn == MN_PEA || dec_mn == MN_PEI || dec_mn == MN_PER
+                           || dec_mn == MN_PHD || dec_mn == MN_PLD || dec_mn == MN_PLB
+                           || dec_mn == MN_JSL || dec_mn == MN_RTL
+                           || (dec_mn == MN_JSR && dec_am == AM_ABSIX));
+    assign w_stk_push_adr = w_stk_nowrap ? (r_s0 - {14'd0, r_cnt}) : reg_s;
+    // RTL's r_cnt starts at 1, the pulls' at 0.
+    assign w_stk_pull_adr = w_stk_nowrap
+                          ? (r_s0 + {14'd0, r_cnt} + ((r_state == S_PULL) ? 16'd1 : 16'd0))
+                          : w_s_inc;
 
     always_comb begin : DISPATCH
         if (dec_mn == MN_PEI)          w_disp = S_EA;
@@ -325,14 +340,13 @@ module ricoh_5a22_core
         endcase
     end : EA_FROM_POINTER
 
-    // Direct-page pointers wrap within the page in emulation mode with D[7:0]=0; others wrap in bank 0.
-    assign w_ptr_dp      = (dec_am == AM_DPI) || (dec_am == AM_DPIX) || (dec_am == AM_DPIY)
-                        || (dec_am == AM_DPIL) || (dec_am == AM_DPILY);
-    assign w_ptr_hi_adr  = (w_ptr_dp && w_dp_wrap) ? {r_ea[23:8], r_ea[7:0] + 8'h01}
-                                                   : {r_ea[23:16], r_ea[15:0] + 16'h0001};
-    assign w_ptr_bk_adr  = (w_ptr_dp && w_dp_wrap)
-                         ? {w_ptr_hi_adr[23:8], w_ptr_hi_adr[7:0] + 8'h01}
-                         : {w_ptr_hi_adr[23:16], w_ptr_hi_adr[15:0] + 16'h0001};
+    // In emulation mode (dp) and (dp),Y pointers wrap within the page when D[7:0]=0, and the
+    // (dp,X) high byte always does. Long pointers [dp], [dp],Y never do; all wrap in bank 0.
+    assign w_ptr_dp      = (dec_am == AM_DPI) || (dec_am == AM_DPIY);
+    assign w_ptr_hi_wrap = (w_ptr_dp && w_dp_wrap) || (reg_e && dec_am == AM_DPIX);
+    assign w_ptr_hi_adr  = w_ptr_hi_wrap ? {r_ea[23:8], r_ea[7:0] + 8'h01}
+                                         : {r_ea[23:16], r_ea[15:0] + 16'h0001};
+    assign w_ptr_bk_adr  = {w_ptr_hi_adr[23:16], w_ptr_hi_adr[15:0] + 16'h0001};
 
     //-----------------------------------------------------------------------------------
     // Continuous assignments and combinational logic: execute decode
@@ -612,12 +626,12 @@ module ricoh_5a22_core
             end
             S_EXEC: o_ml_n = !(dec_rmw && x_dest == DST_MEM);
             S_PUSH: begin
-                o_adr     = {8'h00, reg_s};
+                o_adr     = {8'h00, w_stk_push_adr};
                 o_dat     = w_push_data;
                 o_rd_wr_n = 1'b0;
                 o_vda     = 1'b1;
             end
-            S_PULL, S_RET: begin o_adr = {8'h00, w_s_inc}; o_vda = 1'b1; end
+            S_PULL, S_RET: begin o_adr = {8'h00, w_stk_pull_adr}; o_vda = 1'b1; end
             S_VEC_LO: begin o_adr = {8'h00, w_vec};          o_vda = 1'b1; o_vp_n = 1'b0; end
             S_VEC_HI: begin o_adr = {8'h00, w_vec + 16'd1};  o_vda = 1'b1; o_vp_n = 1'b0; end
             default: ;

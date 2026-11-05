@@ -56,6 +56,14 @@ cpu_io_check:
 snes_check:
 	$(call snes_bench,snes_tb)
 
+# Third-party LoROM image (not stored here), e.g. cputest-basic.sfc from gilyon/snes-tests.
+rom_check:
+	@test -n "$(SNES_ROM)" || { echo "usage: make rom_check SNES_ROM=<path to .sfc>"; exit 2; }
+	$(VERILATOR) --binary --sv --timing --top-module snes_rom_tb -O3 --x-assign fast \
+	    -Wno-fatal -Wno-TIMESCALEMOD -Wno-MULTITOP $(addprefix -I,$(VERILOG_INCLUDE)) \
+	    --Mdir /tmp/snes_rom_tb -o sim $(VERILOG_HDL_FILES) $(SNES_HVL_DIRECTORY)/snes_rom_tb.sv
+	/tmp/snes_rom_tb/sim +ROM=$(abspath $(SNES_ROM))
+
 lint:
 	$(foreach m,muldiv timing joypad clkdiv dma bbus ppu cpu_io,$(VERILATOR) --lint-only -Wall $(addprefix -I,$(VERILOG_INCLUDE)) --top-module snes_$(m) $(VERILOG_HDL_FILES);)
 	$(VERILATOR) --lint-only -Wall $(addprefix -I,$(VERILOG_INCLUDE)) -Wno-UNOPTFLAT --top-module snes $(VERILOG_HDL_FILES)
@@ -66,4 +74,4 @@ check: lint muldiv_check timing_check joypad_check clkdiv_check dma_check bbus_c
 quartus_check:
 	bash sw/quartus_fit.sh
 
-.PHONY: clean lint muldiv_check timing_check joypad_check clkdiv_check dma_check bbus_check ppu_check ppu_sys_check cpu_io_check snes_check check quartus_check
+.PHONY: clean lint muldiv_check timing_check joypad_check clkdiv_check dma_check bbus_check ppu_check ppu_sys_check cpu_io_check snes_check check rom_check quartus_check
