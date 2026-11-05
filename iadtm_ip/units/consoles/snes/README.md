@@ -12,7 +12,7 @@ the system around it, is tracked here as Gates 10-12.
 
 ## Current State
 
-Gates 10 and 11 are functionally complete and Gate 12 has started (`snes` top level, `$2180-$2183` WRAM port, smoke-ROM checks): the 5A22 core runs against `snes_cpu_io` (clocking, math, timers, joypad), and `snes_dma` adds general DMA and HDMA that stall the CPU while they own the buses.
+Gates 10 and 11 are functionally complete and Gate 12 has started (`snes` top level, `$2180-$2183` WRAM port, smoke-ROM checks, `snes_ppu` register stub): the 5A22 core runs against `snes_cpu_io` (clocking, math, timers, joypad), and `snes_dma` adds general DMA and HDMA that stall the CPU while they own the buses.
 
 | Module | Registers | Bench |
 | --- | --- | --- |
@@ -22,6 +22,7 @@ Gates 10 and 11 are functionally complete and Gate 12 has started (`snes` top le
 | `snes_clkdiv` | `$420D` (via `snes_cpu_io`) | `make clkdiv_check` (21 checks) |
 | `snes_dma` | `$420B`, `$420C`, `$4300-$437F` | `make dma_check` (227 checks) |
 | `snes_bbus` | APU ports `$2140-$217F` (mirrored every 4), PPU H/V latch `$2137`, `$213C/$213D/$213F` | `make bbus_check` (33 checks) |
+| `snes_ppu` | PPU registers and memories `$2100-$2136`, `$2138-$213B`, `$213E` (no renderer) | `make ppu_check` (82 checks); `make ppu_sys_check` (43 checks, system) |
 | `snes_cpu_io` | register decode, `$420D` MEMSEL | `make cpu_io_check` (10 checks, system) |
 | `snes` (top) | core + `snes_cpu_io` + `snes_dma` + 128 KB WRAM + cart/B-bus ports (Gate 12 start) | `make snes_check` (58 checks: reset vector, pass PC, no cart writes, WRAM mirror/`$7E`/`$7F`, `$2180` port from CPU and DMA, APU port writes/reads, OPHCT/OPVCT latch and `$213F`, math, NMI, joypad, two-channel DMA with the CPU held) |
 
@@ -46,6 +47,7 @@ Gates 10 and 11 are functionally complete and Gate 12 has started (`snes` top le
   real core: fast-ROM select, 7x6 multiply, 100/7 divide, NMI at line 225, joypad
   auto-read into `$4218-$421F`, plus the NMI timing and average CPU cycle length.
 - `snes_bbus`: APU ports `$2140-$217F` keep separate to-APU latches (`o_apu_to[31:0]`) and from-APU reads (`i_apu_from[31:0]`); a `$2137` read latches H/V, `$213C/$213D` read low/high byte via a toggle, `$213F` returns the latch flag and PPU version 3 and clears the toggles. The `snes` top exposes `i_apu_from`/`o_apu_to`.
+- `snes_ppu`: register and memory stub with no renderer, attached outside `snes` to the external B-bus and its strobes. Every byte written to `$2100-$2133` is kept and exported on `o_regs`; forced blank is set out of reset (from memory, the reference does not state it). VRAM (32 K words): VMAIN step on low or high byte, steps of 1/32/128/128, three address remaps, and the prefetch latch, so the first two reads after setting VMADD return the same word. CGRAM (256 x 15 bits) and OAM (256 words plus a 32-byte high table): write and read sequencing, OAM address reload on entering V-blank. Mode 7 multiply `$2134-$2136` (signed M7A x last M7B byte, one clock after the write). VRAM and OAM writes land in V-blank or forced blank, CGRAM writes also in H-blank; a blocked write still moves the address. Not modelled: rendering and sprite flags (`$213E` bits 7:6 read 0), scroll write-twice registers (kept as last byte written), writes to the wrong CGRAM address in active display, OAM read blocking, garbage in the VRAM latch outside the windows (it holds its value), and PPU2 open bus (`$213B` high byte bit 7 reads 0). The OAM address reload on entering V-blank and reads of write-only registers returning the PPU1 open-bus latch are also from memory; the rest follows the [SNESdev PPU registers page](https://snes.nesdev.org/wiki/PPU_registers). `ppu_sys_check` runs a ROM on the real core: VRAM and OAM by DMA, VRAM back by DMA, CGRAM, multiply, the access windows, and one strobe per access.
 - `snes_dma`: eight channels (`$43x0-$43xA`, `$43xB/$43xF` share one byte, power-on `$FF`).
   General DMA (`$420B`, lowest channel first): transfer modes 0-7 (B-bus offsets
   `{0}`, `{0,1}`, `{0,0}`, `{0,0,1,1}`, `{0,1,2,3}`, `{0,1,0,1}`, modes 6/7 repeat 2/3),
@@ -62,11 +64,12 @@ Gates 10 and 11 are functionally complete and Gate 12 has started (`snes` top le
   B-bus `$21xx`, on-chip I/O and DMA registers, cartridge elsewhere) plus the WRAM port
   `$2180-$2183` (17-bit address `$2181-$2183`, auto-increment on data access, usable by the
   CPU and as a DMA B-bus target/source, kept off the external B-bus). PPU (`$2100-$213F`) and
-  APU (`$2140-$217F`) devices attach to the external B-bus ports and are not part of this
-  repository yet. `snes_check` runs a smoke ROM from a modelled cartridge and checks the
+  APU (`$2140-$217F`) devices attach to the external B-bus ports; `o_bbus_rd_stb` and
+  `o_bbus_wr_stb` pulse once per external access for devices with access side effects.
+  `snes_ppu` is the stub for the PPU; there is no APU model yet. `snes_check` runs a smoke ROM from a modelled cartridge and checks the
   reset-vector fetch, that the final loop PC is reached, and that nothing writes the cartridge.
-- Register behavior and timings come from memory of the SNES documentation, not a
-  checked reference.
+- Except where `snes_ppu` says otherwise, register behavior and timings come from memory of
+  the SNES documentation, not a checked reference.
 
 `make check` runs the Verilator `-Wall` lint and all the benches.
 `make quartus_check` maps, fits and times each block alone (virtual pins, 20 ns clock):
@@ -79,16 +82,17 @@ Gates 10 and 11 are functionally complete and Gate 12 has started (`snes` top le
 | `snes_clkdiv` | 36 | 16 | 0 | 239.92 MHz |
 | `snes_dma` | 2,649 | 840 | 0 | 65.97 MHz |
 | `snes_bbus` | 97 | 53 | 0 | >1 GHz (trivial) |
+| `snes_ppu` | 836 | 546 | 532,480 | 109.64 MHz (2 9-bit multipliers) |
 | `snes_cpu_io` (all blocks) | 547 | 297 | 0 | 110.36 MHz |
-| `snes` (core + I/O + DMA + 1 Mbit WRAM in M9K) | 6,999 | 1,529 | 1,048,576 | 40.27 MHz (read data is registered one clock before RDY; the master clock is 21.477 MHz) |
+| `snes` (core + I/O + DMA + 1 Mbit WRAM in M9K) | 7,011 | 1,529 | 1,048,576 | 39.80 MHz (excludes `snes_ppu`, which is outside this top; read data is registered one clock before RDY; the master clock is 21.477 MHz) |
 
-No embedded multipliers are used.
+Only `snes_ppu` uses embedded multipliers.
 
 ## Staged Design Gates
 
 - Gate 10: 5A22 SNES integration (clocking, math, timers, joypad auto-read). **Complete** (RTL and benches).
 - Gate 11: DMA/HDMA controller and bus arbitration. **Complete** (RTL and benches).
-- Gate 12: system bring-up (SNES-style memory map, real test ROMs). **In progress:** memory map, WRAM port and smoke ROM done; PPU/APU devices and third-party test ROMs remain.
+- Gate 12: system bring-up (SNES-style memory map, real test ROMs). **In progress:** memory map, WRAM port, smoke ROM and PPU register stub done; a real APU model and third-party test ROMs remain.
 
 Gate 10/11 approximations: partial multiply/divide results while busy, IRQ/NMI latencies,
 DRAM refresh and DMA start-up overhead are not modelled, and timings are from memory of the documentation.

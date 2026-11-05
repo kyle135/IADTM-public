@@ -15,8 +15,10 @@
 //                               (snes_bbus); the rest of $21xx goes to the external PPU
 //                               $6000-$FFFF cartridge
 //        banks $7E/$7F          WRAM          banks $40-$7D and $C0-$FF  cartridge
-//      i_clk is the 21.477 MHz master clock. The PPU, APU, DMA and cartridge devices live
-//      outside this module; DMA/HDMA steals the buses from the CPU (RDY held low); o_h/o_v/o_vblank/o_hblank give them the 5A22 timing.
+//      i_clk is the 21.477 MHz master clock. The PPU, APU and cartridge devices live outside
+//      this module (o_bbus_rd_stb/o_bbus_wr_stb pulse once per external B-bus access, for
+//      devices with access side effects such as snes_ppu); DMA/HDMA steals the buses from
+//      the CPU (RDY held low); o_h/o_v/o_vblank/o_hblank give them the 5A22 timing.
 //
 //  Date:        2026-11-04
 //---------------------------------------------------------------------------------------
@@ -26,7 +28,10 @@ module snes
     // Inputs                                   // Descriptions
     //------------------------------------------//---------------------------------------
     input  wire          i_clk,                 // [CLK] 21.477 MHz master clock
+    // WRAM_PORT is synchronous (CODING_STANDARDS section 11); the sub-blocks are not migrated yet.
+    /* verilator lint_off SYNCASYNCNET */
     input  wire          i_rst_n,               // [/RST] Active-low reset
+    /* verilator lint_on SYNCASYNCNET */
     input  wire  [1:0]   i_port1,               // Joypad port 1 {D1, D0}
     input  wire  [1:0]   i_port2,               // Joypad port 2 {D1, D0}
     input  wire          i_overscan,            // PPU overscan
@@ -43,6 +48,8 @@ module snes
     output logic [7:0]   o_bbus_adr,            // B-bus address ($21xx)
     output logic         o_bbus_rd,             // B-bus read cycle
     output logic         o_bbus_wr,             // B-bus write cycle
+    output logic         o_bbus_rd_stb,         // B-bus read strobe (once per access)
+    output logic         o_bbus_wr_stb,         // B-bus write strobe (once per access)
     output logic [7:0]   o_wdat,                // CPU write data
     output logic         o_joy_latch,           // Controller latch
     output logic         o_joy_clk1,            // Port 1 clock
@@ -123,7 +130,7 @@ module snes
         r_brd_q <= w_dma_busy && w_b_rd;
     end : B_EDGE
 
-    always_ff @(posedge i_clk, negedge i_rst_n) begin : WRAM_PORT
+    always_ff @(posedge i_clk) begin : WRAM_PORT
         if (!i_rst_n) begin
             r_wmadd  <= 17'd0;
         end
@@ -159,6 +166,8 @@ module snes
     assign o_bbus_adr = w_b_adr;
     assign o_bbus_rd  = w_b_rd && !w_wm && !w_bb_rd_own;
     assign o_bbus_wr  = (w_dma_busy ? w_dma_b_wr : (w_bbus_sel && w_bus_wr)) && !w_wm && !w_bb_wr_own;
+    assign o_bbus_rd_stb = w_b_rd_stb && !w_wm && !w_bb_rd_own;
+    assign o_bbus_wr_stb = w_b_wr_stb && !w_wm && !w_bb_wr_own;
     assign o_wdat     = w_dma_busy ? w_dma_wdat : w_cpu_wdat;
 
     rico_5a22 u_cpu (
@@ -196,5 +205,5 @@ module snes
         .o_fastrom(w_fastrom)
     );
 
-endmodule
+endmodule : snes
 `default_nettype wire

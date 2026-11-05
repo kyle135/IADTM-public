@@ -29,6 +29,7 @@ ALL_VERILOG_HDL_FILES += \
 	$(SNES_HDL_DIRECTORY)/snes_dma.sv \
 	$(SNES_HDL_DIRECTORY)/snes_joypad.sv \
 	$(SNES_HDL_DIRECTORY)/snes_muldiv.sv \
+	$(SNES_HDL_DIRECTORY)/snes_ppu.sv \
 	$(SNES_HDL_DIRECTORY)/snes_timing.sv
 
 #------------------------------------------------------------------------------
@@ -42,4 +43,6 @@ ALL_VERILOG_HVL_FILES += \
 	$(SNES_HVL_DIRECTORY)/snes_dma_tb.sv \
 	$(SNES_HVL_DIRECTORY)/snes_joypad_tb.sv \
 	$(SNES_HVL_DIRECTORY)/snes_muldiv_tb.sv \
+	$(SNES_HVL_DIRECTORY)/snes_ppu_sys_tb.sv \
+	$(SNES_HVL_DIRECTORY)/snes_ppu_tb.sv \
 	$(SNES_HVL_DIRECTORY)/snes_timing_tb.sv
