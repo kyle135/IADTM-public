@@ -28,7 +28,7 @@ module snes_bbus
     // Inputs                                   // Descriptions
     //------------------------------------------//---------------------------------------
     input  wire          i_clk,                 // [CLK] 21.477 MHz master clock
-    input  wire          i_rst_n,               // [/RST] Asynchronous reset (active-low)
+    input  wire          i_rst_n,               // [/RST] Active-low synchronous reset
     input  wire  [7:0]   i_adr,                 // B-bus address ($21xx low byte)
     input  wire  [7:0]   i_dat,                 // Write data
     input  wire          i_wr_stb,              // Write strobe (once per access)
@@ -40,6 +40,7 @@ module snes_bbus
     // Outputs                                  // Descriptions
     //------------------------------------------//---------------------------------------
     output logic [31:0]  o_apu_to,              // Bytes written for the APU {port3..port0}
+    output logic [3:0]   o_apu_wr,              // Pulses after a write to that APU port
     output logic [7:0]   o_dat,                 // Read data for i_adr
     output logic         o_rd_own,              // A read of i_adr is served here
     output logic         o_wr_own               // A write of i_adr is served here
@@ -62,9 +63,10 @@ module snes_bbus
         else if (i_adr == 8'h3F) o_dat = {1'b0, r_latched, 2'b00, 4'd3};
     end : READ
 
-    always_ff @(posedge i_clk, negedge i_rst_n) begin : STATE
+    always_ff @(posedge i_clk) begin : STATE
         if (!i_rst_n) begin
             o_apu_to    <= 32'd0;
+            o_apu_wr    <= 4'b0000;
             r_latched   <= 1'b0;
             r_h_hi_next <= 1'b0;
             r_v_hi_next <= 1'b0;
@@ -72,6 +74,8 @@ module snes_bbus
             r_v_lat     <= 9'd0;
         end
         else begin
+            // The strobe follows the byte, so o_apu_to is valid while o_apu_wr is high.
+            o_apu_wr <= (i_wr_stb && w_apu) ? (4'b0001 << i_adr[1:0]) : 4'b0000;
             if (i_wr_stb && w_apu) o_apu_to[{i_adr[1:0], 3'b000} +: 8] <= i_dat;
             if (i_rd_stb) begin
                 if (i_adr == 8'h37) begin
@@ -90,5 +94,5 @@ module snes_bbus
         end
     end : STATE
 
-endmodule
+endmodule : snes_bbus
 `default_nettype wire

@@ -12,6 +12,8 @@ module snes_bbus_tb;
     logic [8:0] h = 9'd0, v = 9'd0;
     logic [31:0] apu_from = 32'hD4C3B2A1;
     wire [31:0] apu_to;
+    wire [3:0] apu_wr;
+    int wr_pulses [0:3] = '{0, 0, 0, 0};
     wire [7:0] dat;
     wire rd_own, wr_own;
 
@@ -19,9 +21,15 @@ module snes_bbus_tb;
 
     snes_bbus dut (
         .i_clk(clk), .i_rst_n(rst_n), .i_adr(adr), .i_dat(wdat), .i_wr_stb(wr_stb),
-        .i_rd_stb(rd_stb), .i_h(h), .i_v(v), .i_apu_from(apu_from), .o_apu_to(apu_to),
+        .i_rd_stb(rd_stb), .i_h(h), .i_v(v), .i_apu_from(apu_from), .o_apu_to(apu_to), .o_apu_wr(apu_wr),
         .o_dat(dat), .o_rd_own(rd_own), .o_wr_own(wr_own)
     );
+
+    int wr_stale = 0;
+    always @(posedge clk) for (int i = 0; i < 4; i++) if (apu_wr[i]) begin
+        wr_pulses[i] <= wr_pulses[i] + 1;
+        if (apu_to[8*i +: 8] != wdat) wr_stale <= wr_stale + 1;
+    end
 
     int pass_count = 0;
     int fail_count = 0;
@@ -63,6 +71,12 @@ module snes_bbus_tb;
         check("apu_to mirror $2146 -> port 2", int'(apu_to), 32'h44AA2211);
         wr(8'h7F, 8'hBB);
         check("apu_to mirror $217F -> port 3", int'(apu_to), 32'hBBAA2211);
+        @(negedge clk);
+        check("port 0 write pulses", wr_pulses[0], 1);
+        check("port 1 write pulses", wr_pulses[1], 1);
+        check("port 2 write pulses, one by mirror", wr_pulses[2], 2);
+        check("port 3 write pulses, one by mirror", wr_pulses[3], 2);
+        check("byte is valid during its strobe", wr_stale, 0);
         rd(8'h40, r); check("apu_from port 0", int'(r), 8'hA1);
         rd(8'h45, r); check("apu_from $2145 -> port 1", int'(r), 8'hB2);
         rd(8'h7E, r); check("apu_from $217E -> port 2", int'(r), 8'hC3);

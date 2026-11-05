@@ -31,7 +31,7 @@ module snes_tb;
         .i_cart_dat(cart_dat), .i_bbus_dat(8'hB0 ^ bbus_adr), .i_abort_n(1'b1), .i_apu_from(32'hD4C3B2A1),
         .o_cart_adr(cart_adr), .o_cart_rd(cart_rd), .o_cart_wr(cart_wr), .o_bbus_adr(bbus_adr),
         .o_bbus_rd(bbus_rd), .o_bbus_wr(bbus_wr), .o_bbus_rd_stb(), .o_bbus_wr_stb(), .o_wdat(wdat), .o_joy_latch(), .o_joy_clk1(), .o_joy_clk2(),
-        .o_dot_tick(), .o_h(), .o_v(), .o_vblank(vblank), .o_hblank(), .o_apu_to(apu_to)
+        .o_dot_tick(), .o_h(), .o_v(), .o_vblank(vblank), .o_hblank(), .o_apu_to(apu_to), .o_apu_wr()
     );
 
     int pass_count = 0;

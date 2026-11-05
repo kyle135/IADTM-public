@@ -9,8 +9,9 @@ TOPS :=
 ALTERA_SYNTH_DEVICE := EP4CGX150DF31I7
 
 include $(IADTM_IP_DIRECTORY)/inc/tools.mk
-# The system bench (snes_cpu_io_tb) runs the 5A22 core, so its files are on the list too.
+# The system benches run the 5A22 and SPC700 cores, so their files are on the list too.
 include $(IADTM_IP_DIRECTORY)/units/cpu/ricoh_5a22/inc/ricoh_5a22_filelist.mk
+include $(IADTM_IP_DIRECTORY)/units/cpu/sony_spc700/inc/sony_spc700_filelist.mk
 include $(abspath $(THIS_MAKEFILE_DIRECTORY)/inc/snes_filelist.mk)
 
 VERILOG_INCLUDE := $(sort $(ALL_VERILOG_INCLUDE))
@@ -41,6 +42,9 @@ clkdiv_check:
 bbus_check:
 	$(call snes_bench,snes_bbus_tb)
 
+apu_check:
+	$(call snes_bench,snes_apu_tb)
+
 ppu_check:
 	$(call snes_bench,snes_ppu_tb)
 
@@ -65,13 +69,13 @@ rom_check:
 	/tmp/snes_rom_tb/sim +ROM=$(abspath $(SNES_ROM))
 
 lint:
-	$(foreach m,muldiv timing joypad clkdiv dma bbus ppu cpu_io,$(VERILATOR) --lint-only -Wall $(addprefix -I,$(VERILOG_INCLUDE)) --top-module snes_$(m) $(VERILOG_HDL_FILES);)
+	$(foreach m,muldiv timing joypad clkdiv dma bbus ppu apu cpu_io,$(VERILATOR) --lint-only -Wall $(addprefix -I,$(VERILOG_INCLUDE)) --top-module snes_$(m) $(VERILOG_HDL_FILES);)
 	$(VERILATOR) --lint-only -Wall $(addprefix -I,$(VERILOG_INCLUDE)) -Wno-UNOPTFLAT --top-module snes $(VERILOG_HDL_FILES)
 
-check: lint muldiv_check timing_check joypad_check clkdiv_check dma_check bbus_check ppu_check cpu_io_check snes_check ppu_sys_check
+check: lint muldiv_check timing_check joypad_check clkdiv_check dma_check bbus_check ppu_check apu_check cpu_io_check snes_check ppu_sys_check
 
 # Quartus map+fit+sta of each block on the EP4CGX150DF31I7 (needs Quartus 18.0).
 quartus_check:
 	bash sw/quartus_fit.sh
 
-.PHONY: clean lint muldiv_check timing_check joypad_check clkdiv_check dma_check bbus_check ppu_check ppu_sys_check cpu_io_check snes_check check rom_check quartus_check
+.PHONY: clean lint muldiv_check timing_check joypad_check clkdiv_check dma_check bbus_check ppu_check apu_check ppu_sys_check cpu_io_check snes_check check rom_check quartus_check

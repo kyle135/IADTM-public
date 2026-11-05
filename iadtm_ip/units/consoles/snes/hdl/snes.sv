@@ -59,7 +59,8 @@ module snes
     output logic [8:0]   o_v,                   // V counter
     output logic         o_vblank,              // In V-blank
     output logic         o_hblank,              // In H-blank
-    output logic [31:0]  o_apu_to               // Bytes the CPU wrote to the APU ports {port3..port0}
+    output logic [31:0]  o_apu_to,              // Bytes the CPU wrote to the APU ports {port3..port0}
+    output logic [3:0]   o_apu_wr               // Pulses after a CPU write to that APU port
 );
 
     (* ramstyle = "M9K, no_rw_check" *) logic [7:0]  r_wram [0:131071];
@@ -181,7 +182,7 @@ module snes
     snes_bbus u_bb (
         .i_clk(i_clk), .i_rst_n(i_rst_n), .i_adr(w_b_adr), .i_dat(o_wdat),
         .i_wr_stb(w_b_wr_stb), .i_rd_stb(w_b_rd_stb), .i_h(o_h), .i_v(o_v),
-        .i_apu_from(i_apu_from), .o_apu_to(o_apu_to), .o_dat(w_bb_dat),
+        .i_apu_from(i_apu_from), .o_apu_to(o_apu_to), .o_apu_wr(o_apu_wr), .o_dat(w_bb_dat),
         .o_rd_own(w_bb_rd_own), .o_wr_own(w_bb_wr_own)
     );
 

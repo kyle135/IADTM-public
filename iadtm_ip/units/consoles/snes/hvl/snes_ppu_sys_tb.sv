@@ -26,7 +26,7 @@ module snes_ppu_sys_tb;
         .o_cart_adr(cart_adr), .o_cart_rd(), .o_cart_wr(), .o_bbus_adr(bbus_adr),
         .o_bbus_rd(), .o_bbus_wr(), .o_bbus_rd_stb(bbus_rd_stb), .o_bbus_wr_stb(bbus_wr_stb),
         .o_wdat(wdat), .o_joy_latch(), .o_joy_clk1(), .o_joy_clk2(), .o_dot_tick(), .o_h(),
-        .o_v(), .o_vblank(vblank), .o_hblank(hblank), .o_apu_to()
+        .o_v(), .o_vblank(vblank), .o_hblank(hblank), .o_apu_to(), .o_apu_wr()
     );
 
     snes_ppu ppu (
