@@ -51,6 +51,7 @@ vsim.wlf
 
 # Xilinx Vivado / xsim simulator artifacts
 xsim.dir/
+xsim.covdb/
 *.jou
 *.pb
 *.wdb

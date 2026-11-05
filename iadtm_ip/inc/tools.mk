@@ -26,7 +26,10 @@ export XILINX_VERSION     := 2023.2
 XILINX_HOME_CANDIDATES    := /NAS/tools/xilinx /NAS/tools/Xilinx
 XILINX_HOME_FOUND         := $(firstword $(foreach _d,$(XILINX_HOME_CANDIDATES),$(if $(wildcard $(_d)),$(_d))))
 export XILINX_HOME        := $(if $(XILINX_HOME_FOUND),$(XILINX_HOME_FOUND),/NAS/tools/xilinx)
-export XILINX_VIVADO_HOME := $(XILINX_HOME)/Vivado/$(XILINX_VERSION)
+# This host installs Vivado as <home>/<version>/Vivado/<version>; the installer's default
+# is <home>/Vivado/<version>.
+XILINX_VIVADO_CANDIDATES  := $(XILINX_HOME)/$(XILINX_VERSION)/Vivado/$(XILINX_VERSION) $(XILINX_HOME)/Vivado/$(XILINX_VERSION)
+export XILINX_VIVADO_HOME := $(firstword $(wildcard $(XILINX_VIVADO_CANDIDATES)) $(lastword $(XILINX_VIVADO_CANDIDATES)))
 export XILINX_VIVADO_BIN  := $(XILINX_VIVADO_HOME)/bin
 export PATH               := $(PATH):$(XILINX_VIVADO_BIN)
 
@@ -664,6 +667,87 @@ fpga_impl: xilinx_impl altera_impl
 clean_fpga_impl:
 	@rm -rf $(XILINX_IMPL_DIR) $(ALTERA_IMPL_DIR) $(ICE40_IMPL_DIR)
 
+
+#----------------------------------------------------------------------------------------
+# Vivado xsim
+# Uses the xvlog / xelab / xsim beside the Vivado that xilinx_synth uses. xsim exits 0
+# when a bench reports a failure and then calls $finish, so a top passes only if xsim
+# exits 0, the log shows the bench finished (XILINX_SIM_DONE_REGEX: it reached $finish or
+# reported a pass), the log has no failure signature, and it matches
+# XILINX_SIM_PASS_REGEX (when the unit sets one). XILINX_SIM_TIMEOUT is in seconds;
+# empty disables it. A snapshot named exactly like its top makes xsim 2023.2 run nothing
+# and exit 0, hence the _snapshot suffix.
+#----------------------------------------------------------------------------------------
+XILINX_SIM_BIN        ?= $(dir $(XILINX_SYNTH_VIVADO))
+XILINX_SIM_TIMEOUT    ?= 3600
+XILINX_SIM_PASS_REGEX ?=
+XILINX_SIM_DONE_REGEX ?= \$$finish called|\bPASS(ED)?\b
+XILINX_SIM_FAIL_REGEX ?= ^UVM_(ERROR|FATAL) +: *[1-9]|^(Error|Fatal|ERROR|FATAL_ERROR):|^ *(\[[^]]*\] *)?(\[FAIL(ED)?\]|FAIL(ED)?\b)|\b[1-9][0-9]* +(FAIL(ED|S|URES?)?|ERRORS?)\b|\b(FAIL(ED|S|URES)?|ERRORS?|fail(ed|s|ures)?|errors?) *[:=] *[1-9]
+XILINX_SIM_LIBS       := uvm unisims_ver unimacro_ver secureip xpm
+XILINX_SIM_DPI_DIR    := xsim.dir/work/xsc
+# A directed bench that leaves the DPI C models out of its Verilator build (an empty
+# VERILATOR_EXTRA_SRCS) leaves them out here too.
+XILINX_SIM_C_FILES    ?= $(if $(strip $(VERILATOR_EXTRA_SRCS)),$(C_FILES))
+
+.xilinx.comp_sv.timestamp: display_design_information
+	@if [ -z "$(strip $(TOPS))" ]; then echo "[xilinx_all] TOPS is empty: this Makefile names no testbench" 1>&2; exit 1; fi
+	@test -x "$(XILINX_SIM_BIN)xvlog" || { \
+		echo "[xilinx_all] ERROR: xvlog not found. Set XILINX_SIM_BIN." 1>&2; exit 1; }
+	$(XILINX_SIM_BIN)xvlog \
+		--sv \
+		-L uvm \
+		--log $(TOP_NAME)_xvlog.log \
+		$(addprefix -i ,$(VERILOG_INCLUDE) $(VCS_SOURCE_DIRS)) \
+		-d YEAR=$(YEAR) \
+		-d MONTH=$(MONTH) \
+		-d DAY=$(DAY) \
+		-d HOUR=$(HOUR) \
+		-d MINUTE=$(MINUTE) \
+		-d SECOND=$(SECOND) \
+		$(XILINX_SIM_DEFINES) \
+		$(XILINX_SIM_BIN)../data/verilog/src/glbl.v \
+		$(VCS_ORDERED_HDL_FILES) \
+		$(VCS_ORDERED_HVL_FILES)
+	$(if $(strip $(XILINX_SIM_C_FILES)),$(XILINX_SIM_BIN)xsc \
+		$(addprefix --gcc_compile_options -I,$(C_INCLUDE)) \
+		$(XILINX_SIM_C_FILES))
+	touch $@
+
+.xilinx.elab.timestamp: .xilinx.comp_sv.timestamp
+	failed=; \
+	$(foreach top, $(TOPS), \
+		$(XILINX_SIM_BIN)xelab \
+			--debug off \
+			--timescale 1ns/1ps \
+			--relax \
+			$(addprefix -L ,$(XILINX_SIM_LIBS)) \
+			$(if $(strip $(XILINX_SIM_C_FILES)),--sv_root $(XILINX_SIM_DPI_DIR) --sv_lib dpi) \
+			--log $(top)_xelab.log \
+			--snapshot $(top)_tb_snapshot \
+			$(top)_tb glbl \
+			|| failed="$$failed $(top)"; \
+	) \
+	if [ -n "$$failed" ]; then echo "[xilinx_all] elaboration failed:$$failed" 1>&2; exit 1; fi
+	touch $@
+
+.xilinx.simulate.timestamp: .xilinx.elab.timestamp
+	failed=; \
+	$(foreach top, $(TOPS), \
+		if ! $(if $(strip $(XILINX_SIM_TIMEOUT)),timeout $(XILINX_SIM_TIMEOUT)) $(XILINX_SIM_BIN)xsim \
+				--runall \
+				--log $(top)_xsim.log \
+				$(top)_tb_snapshot \
+			|| ! grep -E -q '$(XILINX_SIM_DONE_REGEX)' $(top)_xsim.log \
+			|| grep -E '$(XILINX_SIM_FAIL_REGEX)' $(top)_xsim.log \
+			$(if $(strip $(XILINX_SIM_PASS_REGEX)),|| ! grep -E -q '$(XILINX_SIM_PASS_REGEX)' $(top)_xsim.log); then \
+			failed="$$failed $(top)"; \
+		fi; \
+	) \
+	if [ -n "$$failed" ]; then echo "[xilinx_all] simulation failed:$$failed" 1>&2; exit 1; fi
+	touch $@
+
+# As with verilator_all, a unit Makefile may repeat this rule.
+xilinx_all: .xilinx.simulate.timestamp
 
 #----------------------------------------------------------------------------------------
 # Questa Simulator (https://www.questasim.com/)
