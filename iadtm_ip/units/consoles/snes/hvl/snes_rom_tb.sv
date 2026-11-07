@@ -2,12 +2,16 @@
 `default_nettype none
 
 // Runs a third-party LoROM image on `snes` plus snes_ppu and snes_apu and reads the results
-// from VRAM, as text in the layout of the gilyon/snes-tests ROMs (tilemap at word 0):
+// from VRAM, as text in the layout of the gilyon/snes-tests ROMs (tilemap at word 0), then
+// checks that the rendered picture shows the same text:
 //   $0032 "Success" or "Failed"   $006E test number   $00A1 "Invalid test order"
 //   $00A5/$00C5/$00E5/$0125 A/X/Y/S, $0105 P          $0341 "Press A for next tests..."
 // At a cputest failure the bench presses A, so one run reports every failing test;
 // spctest stops at its first failure.
 // Plusargs: +ROM=<path> (required), +MAX_CLOCKS=<n>, +MAX_REPORT=<n>.
+// With +FRAME_OUT=<file> +FRAME_AT=<n> it instead runs to frame n, writes the picture (one hex
+// {B,G,R} per pixel, "main sub" pairs, 224 lines of 256) and stops: see sw/ppu_frame.py.
+// +FRAME_EVERY=<k> also writes <file>.<frame> every k frames, for animated ROMs.
 module snes_rom_tb;
     localparam int ROM_MAX_BYTES  = 4194304;
     localparam int CLOCKS_PER_LINE = 1364;
@@ -36,6 +40,12 @@ module snes_rom_tb;
     wire [21:0] rom_adr = 22'({cart_adr[22:16], cart_adr[14:0]} & rom_mask);
     wire [31:0] apu_to, apu_from;
     wire [3:0] apu_wr;
+    wire [8:0] h, v;
+    wire dot_tick, pix_valid, overrun;
+    wire [7:0] pix_x, pix_y;
+    wire [14:0] pix_main, pix_sub;
+    logic [14:0] frame_main [0:240*256-1];
+    logic [14:0] frame_sub [0:240*256-1];
 
     always #5 clk = ~clk;
 
@@ -45,8 +55,8 @@ module snes_rom_tb;
         .i_bbus_dat(ppu_hit ? ppu_dat : 8'h00), .i_abort_n(1'b1), .i_apu_from(apu_from),
         .o_cart_adr(cart_adr), .o_cart_rd(), .o_cart_wr(), .o_bbus_adr(bbus_adr),
         .o_bbus_rd(), .o_bbus_wr(), .o_bbus_rd_stb(bbus_rd_stb), .o_bbus_wr_stb(bbus_wr_stb),
-        .o_wdat(wdat), .o_joy_latch(), .o_joy_clk1(), .o_joy_clk2(), .o_dot_tick(), .o_h(),
-        .o_v(), .o_vblank(vblank), .o_hblank(hblank), .o_apu_to(apu_to), .o_apu_wr(apu_wr)
+        .o_wdat(wdat), .o_joy_latch(), .o_joy_clk1(), .o_joy_clk2(), .o_dot_tick(dot_tick), .o_h(h),
+        .o_v(v), .o_vblank(vblank), .o_hblank(hblank), .o_apu_to(apu_to), .o_apu_wr(apu_wr)
     );
 
     snes_apu apu (
@@ -57,8 +67,54 @@ module snes_rom_tb;
     snes_ppu ppu (
         .i_clk(clk), .i_rst_n(rst_n), .i_adr(bbus_adr), .i_dat(wdat),
         .i_wr_stb(bbus_wr_stb), .i_rd_stb(bbus_rd_stb), .o_dat(ppu_dat), .o_hit(ppu_hit),
-        .i_vblank(vblank), .i_hblank(hblank), .o_regs()
+        .i_vblank(vblank), .i_hblank(hblank), .i_h(h), .i_v(v), .i_dot_tick(dot_tick), .o_regs(),
+        .o_pix_valid(pix_valid), .o_x(pix_x), .o_y(pix_y), .o_main(pix_main), .o_sub(pix_sub),
+        .o_overrun(overrun)
     );
+
+    always @(posedge clk) begin
+        if (pix_valid && pix_y >= 8'd1 && pix_y <= 8'd239) begin
+            frame_main[(int'(pix_y) - 1) * 256 + int'(pix_x)] <= pix_main;
+            frame_sub[(int'(pix_y) - 1) * 256 + int'(pix_x)]  <= pix_sub;
+        end
+    end
+
+    task automatic write_frame(input string out_path);
+        int fd;
+        fd = $fopen(out_path, "w");
+        if (fd == 0) $fatal(1, "cannot open %s", out_path);
+        for (int i = 0; i < 224 * 256; i++) $fdisplay(fd, "%04x %04x", frame_main[i], frame_sub[i]);
+        $fclose(fd);
+    endtask
+
+    // Read one line of text from the picture: each cell of the display must show exactly the font's
+    // glyph for the expected character, lit where the glyph has color and background elsewhere.
+    // The tilemap plays no part, so this fails if the renderer draws anything else.
+    function automatic int picture_text_errors(input int adr, input string text);
+        int errors = 0;
+        int depth_words = (ppu.r_regs[8*5 +: 3] == 3'd0) ? 1 : 2;
+        int chr_base = int'(ppu.r_regs[8*8'h0B +: 4]) << 12;
+        int vofs = int'(ppu.r_bg_vofs[9:0]);
+        int cell_x = adr & 31;
+        int cell_y = adr >> 5;
+        logic [14:0] bg = frame_main[0];
+        for (int c = 0; c < text.len(); c++) begin
+            int tile_words = 8 * depth_words;
+            int glyph = chr_base + int'(text[c]) * tile_words;
+            for (int row = 0; row < 8; row++) begin
+                int line = cell_y * 8 + row - vofs;     // Display line
+                logic [15:0] w = 16'd0;
+                w[7:0]  = ppu.r_vram_lo[15'(glyph + row)];
+                w[15:8] = ppu.r_vram_hi[15'(glyph + row)];
+                for (int col = 0; col < 8; col++) begin
+                    logic lit = w[7 - col] || w[15 - col];
+                    logic shown = frame_main[(line - 1) * 256 + (cell_x + c) * 8 + col] != bg;
+                    if (lit !== shown) errors++;
+                end
+            end
+        end
+        return errors;
+    endfunction
 
     function automatic string vram_text(input int adr, input int len);
         string s = "";
@@ -77,8 +133,11 @@ module snes_rom_tb;
             n++;
         end
         $fclose(fd);
-        if (n == 0 || (n & (n - 1)) != 0) $fatal(1, "ROM size %0d is not a power of two", n);
-        rom_mask = n - 1;
+        if (n == 0) $fatal(1, "ROM is empty");
+        // Sizes that are not a power of two read as zeros above their end.
+        rom_mask = 1;
+        while (rom_mask < n) rom_mask = rom_mask * 2;
+        rom_mask = rom_mask - 1;
         $display("snes_rom_tb: %s, %0d bytes", path, n);
     endtask
 
@@ -93,14 +152,33 @@ module snes_rom_tb;
         string progress;
         int press_clocks = 0;
         logic waiting = 1'b0;
+        string frame_out;
+        int frame_at = 0;
+        int frame_every = 0;
+        int picture_errors = 0;
 
         if (!$value$plusargs("ROM=%s", path)) $fatal(1, "usage: +ROM=<path>");
         void'($value$plusargs("MAX_CLOCKS=%d", max_clocks));
         void'($value$plusargs("MAX_REPORT=%d", max_report));
+        void'($value$plusargs("FRAME_EVERY=%d", frame_every));
         load_rom(path);
 
         repeat (3) @(negedge clk);
         rst_n = 1'b1;
+
+        if ($value$plusargs("FRAME_OUT=%s", frame_out) && $value$plusargs("FRAME_AT=%d", frame_at)) begin
+            for (int i = 1; i <= frame_at; i++) begin
+                @(posedge v[0]);                        // Lines pass; wait for the frame's end
+                wait (v == 9'd230);
+                wait (v == 9'd0);
+                if (frame_every != 0 && (i % frame_every) == 0)
+                    write_frame($sformatf("%s.%0d", frame_out, i));
+            end
+            write_frame(frame_out);
+            $display("snes_rom_tb: frame %0d written, overrun %0d, INIDISP %02x, BGMODE %02x",
+                     frame_at, overrun, ppu.r_regs[7:0], ppu.r_regs[8*5 +: 8]);
+            $finish;
+        end
 
         forever begin
             repeat (CLOCKS_PER_LINE) @(negedge clk);
@@ -110,6 +188,16 @@ module snes_rom_tb;
                 $display("snes_rom_tb: Success text, last test %s, %0d failures, %0d clocks",
                          vram_text(ADR_TEST_NUM, 4), failures, clocks);
                 if (failures != 0) $fatal(1, "snes_rom_tb: %0d tests failed", failures);
+                // The picture a frame later has to say the same.
+                repeat (2) begin
+                    wait (v == 9'd230);
+                    wait (v == 9'd0);
+                end
+                picture_errors = picture_text_errors(ADR_STATUS, "Success");
+                if (overrun) $fatal(1, "snes_rom_tb: a line did not finish in time");
+                if (picture_errors != 0)
+                    $fatal(1, "snes_rom_tb: picture differs from \"Success\" in %0d pixels", picture_errors);
+                $display("snes_rom_tb: picture reads \"Success\", every pixel of the text");
                 $finish;
             end
             if (vram_text(ADR_INVALID, 18) == "Invalid test order")

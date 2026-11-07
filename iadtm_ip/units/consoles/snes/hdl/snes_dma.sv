@@ -123,7 +123,7 @@ module snes_dma
     logic [2:0]  w_ulen;
     logic [7:0]  w_off;
     logic [23:0] w_a;
-    logic [6:0]  w_dec;
+    logic [7:0]  w_dec;
     logic [15:0] w_das_n;
     logic [7:0]  w_gp_en_n;
     logic [2:0]  w_gp_ch;
@@ -167,7 +167,7 @@ module snes_dma
 
     assign o_busy  = (r_st != S_IDLE) || r_hi_req || r_hd_req || (r_gp_en != 8'h00);
 
-    assign w_dec   = w_nltr[6:0] - 7'd1;
+    assign w_dec   = w_nltr - 8'd1;
     assign w_das_n = w_das - 16'd1;
     assign w_done  = (w_das_n == 16'd0);
     assign w_gp_en_n = r_gp_en & ~(w_done ? (8'd1 << r_ch) : 8'd0);
@@ -303,10 +303,11 @@ module snes_dma
                 end
 
                 S_CHECK: begin
-                    r_nltr[r_ch] <= {w_nltr[7], w_dec};
-                    if (w_dec == 7'd0) r_st <= S_HDR;
+                    // All eight bits count, so $80 means 128 lines with one write, not repeat.
+                    r_nltr[r_ch] <= w_dec;
+                    if (w_dec[6:0] == 7'd0) r_st <= S_HDR;
                     else begin
-                        r_do_xfer[r_ch] <= w_nltr[7];
+                        r_do_xfer[r_ch] <= w_dec[7];
                         r_st <= S_CHNEXT;
                     end
                 end

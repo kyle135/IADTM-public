@@ -32,7 +32,8 @@ module snes_ppu_sys_tb;
     snes_ppu ppu (
         .i_clk(clk), .i_rst_n(rst_n), .i_adr(bbus_adr), .i_dat(wdat),
         .i_wr_stb(bbus_wr_stb), .i_rd_stb(bbus_rd_stb), .o_dat(ppu_dat), .o_hit(ppu_hit),
-        .i_vblank(vblank), .i_hblank(hblank), .o_regs()
+        .i_vblank(vblank), .i_hblank(hblank), .i_h(9'd100), .i_v(9'd0), .i_dot_tick(1'b0),
+        .o_regs(), .o_pix_valid(), .o_x(), .o_y(), .o_main(), .o_sub(), .o_overrun()
     );
 
     always @(posedge clk) if (rst_n) begin

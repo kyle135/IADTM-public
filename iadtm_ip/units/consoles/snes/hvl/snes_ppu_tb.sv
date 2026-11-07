@@ -18,8 +18,8 @@ module snes_ppu_tb;
 
     snes_ppu dut (
         .i_clk(clk), .i_rst_n(rst_n), .i_adr(adr), .i_dat(wdat), .i_wr_stb(wr_stb),
-        .i_rd_stb(rd_stb), .o_dat(dat), .o_hit(hit), .i_vblank(vblank), .i_hblank(hblank),
-        .o_regs(regs)
+        .i_rd_stb(rd_stb), .o_dat(dat), .o_hit(hit), .i_vblank(vblank), .i_hblank(hblank), .i_h(9'd100), .i_v(9'd0), .i_dot_tick(1'b0),
+        .o_regs(regs), .o_pix_valid(), .o_x(), .o_y(), .o_main(), .o_sub(), .o_overrun()
     );
 
     int pass_count = 0;

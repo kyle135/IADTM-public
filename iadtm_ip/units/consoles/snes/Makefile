@@ -71,6 +71,25 @@ dsp_ref_check:
 	    $(DSP_REF_DIR)/obj/sim +STIM=$(DSP_REF_DIR)/stim_$$seed.txt +GOLD=$(DSP_REF_DIR)/gold_$$seed.txt; \
 	done
 
+hdma_check:
+	$(call snes_bench,snes_hdma_tb)
+
+# The renderer against sw/ppu_model.py: every dot of random scenes in each mode.
+PPU_SEEDS  ?= 1 2 3
+PPU_FRAMES ?= 8
+PPU_REF_DIR ?= /tmp/snes_ppu_render_tb
+ppu_render_check:
+	mkdir -p $(PPU_REF_DIR)
+	$(VERILATOR) --binary --sv --timing --top-module snes_ppu_render_tb -Wno-fatal -Wno-lint -Wno-TIMESCALEMOD \
+	    -Wno-MULTITOP $(addprefix -I,$(VERILOG_INCLUDE)) \
+	    --Mdir $(PPU_REF_DIR)/obj -o sim $(VERILOG_HDL_FILES) $(SNES_HVL_DIRECTORY)/snes_ppu_render_tb.sv
+	@set -e; for seed in $(PPU_SEEDS); do \
+	    python3 sw/ppu_model.py $$seed $(PPU_FRAMES) $(PPU_REF_DIR)/stim_$$seed.txt $(PPU_REF_DIR)/gold_$$seed.txt; \
+	    $(PPU_REF_DIR)/obj/sim +STIM=$(PPU_REF_DIR)/stim_$$seed.txt +GOLD=$(PPU_REF_DIR)/gold_$$seed.txt | grep -v '^frame' ; \
+	done
+	python3 sw/ppu_model.py 1 2 $(PPU_REF_DIR)/stim_s.txt $(PPU_REF_DIR)/gold_s.txt --stress
+	$(PPU_REF_DIR)/obj/sim +STIM=$(PPU_REF_DIR)/stim_s.txt +GOLD=$(PPU_REF_DIR)/gold_s.txt +EXPECT_OVERRUN | grep -v '^frame'
+
 ppu_check:
 	$(call snes_bench,snes_ppu_tb)
 
@@ -98,10 +117,10 @@ lint:
 	$(foreach m,muldiv timing joypad clkdiv dma bbus ppu dsp apu cpu_io,$(VERILATOR) --lint-only -Wall $(addprefix -I,$(VERILOG_INCLUDE)) --top-module snes_$(m) $(VERILOG_HDL_FILES);)
 	$(VERILATOR) --lint-only -Wall $(addprefix -I,$(VERILOG_INCLUDE)) -Wno-UNOPTFLAT --top-module snes $(VERILOG_HDL_FILES)
 
-check: lint muldiv_check timing_check joypad_check clkdiv_check dma_check bbus_check ppu_check dsp_check apu_check cpu_io_check snes_check ppu_sys_check
+check: lint muldiv_check timing_check joypad_check clkdiv_check dma_check bbus_check ppu_check ppu_render_check hdma_check dsp_check apu_check cpu_io_check snes_check ppu_sys_check
 
 # Quartus map+fit+sta of each block on the EP4CGX150DF31I7 (needs Quartus 18.0).
 quartus_check:
 	bash sw/quartus_fit.sh
 
-.PHONY: clean lint muldiv_check timing_check joypad_check clkdiv_check dma_check bbus_check ppu_check dsp_check dsp_ref_check apu_check ppu_sys_check cpu_io_check snes_check check rom_check quartus_check
+.PHONY: clean lint muldiv_check timing_check joypad_check clkdiv_check dma_check bbus_check ppu_check ppu_render_check hdma_check dsp_check dsp_ref_check apu_check ppu_sys_check cpu_io_check snes_check check rom_check quartus_check

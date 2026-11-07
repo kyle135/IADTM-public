@@ -5,14 +5,14 @@
 //  File:        snes_ppu.sv
 //  Module:      snes_ppu
 //  Description:
-//      PPU register and memory stub on the B-bus ($2100-$213F). There is no renderer: it
-//      holds what software programs and reads back, so system code and DMA can run.
+//      PPU on the B-bus ($2100-$213F): registers, memories and snes_ppu_render, which draws
+//      from them and outputs a picture (see that block for what it models).
 //        $2100-$2133  every written byte is kept and exported on o_regs ($00 at bit 0)
 //        $2102-$2104, $2138  OAM (256 words + 32 bytes)
 //        $2115-$2119, $2139/$213A  VRAM (32 K words): step, remap, prefetch latch
 //        $2121/$2122, $213B  CGRAM (256 x 15 bits)
 //        $211B/$211C, $2134-$2136  signed M7A x M7B high byte multiply
-//        $213E  STAT77: version 1, overflow flags always 0
+//        $213E  STAT77: time and range over flags, version 1
 //      VRAM and OAM writes land only in V-blank or forced blank, CGRAM writes also in
 //      H-blank; a blocked write still moves the address. A VRAM read outside those windows
 //      leaves the prefetch latch unchanged. Reads of write-only registers return the PPU1
@@ -42,7 +42,19 @@ module snes_ppu
     //------------------------------------------//---------------------------------------
     input  wire           i_vblank,             // In V-blank
     input  wire           i_hblank,             // In H-blank
-    output logic [415:0]  o_regs                // Last bytes written to $2100-$2133
+    input  wire  [8:0]    i_h,                  // Dot counter
+    input  wire  [8:0]    i_v,                  // Line counter
+    input  wire           i_dot_tick,           // One dot elapsed
+    output logic [415:0]  o_regs,               // Last bytes written to $2100-$2133
+    //------------------------------------------//---------------------------------------
+    // Video                                    // Descriptions
+    //------------------------------------------//---------------------------------------
+    output wire           o_pix_valid,          // One pulse per visible dot
+    output wire  [7:0]    o_x,                  // Column
+    output wire  [7:0]    o_y,                  // Display line (1 is the first)
+    output wire  [14:0]   o_main,               // Pixel {B,G,R}, after brightness
+    output wire  [14:0]   o_sub,                // Earlier half-pixel in 512-wide modes, else o_main
+    output wire           o_overrun             // A line did not finish in time (sticky)
 );
 
     //-----------------------------------------------------------------------------------
@@ -53,6 +65,11 @@ module snes_ppu
     localparam logic [7:0] ADR_OAMDATA  = 8'h04;
     localparam logic [7:0] ADR_M7HOFS   = 8'h0D;
     localparam logic [7:0] ADR_M7VOFS   = 8'h0E;
+    localparam logic [7:0] ADR_BG4VOFS  = 8'h14;
+    localparam logic [7:0] ADR_COLDATA  = 8'h32;
+    localparam logic [7:0] ADR_M7C      = 8'h1D;
+    localparam logic [7:0] ADR_M7D      = 8'h1E;
+    localparam logic [7:0] ADR_M7X      = 8'h1F;
     localparam logic [7:0] ADR_VMADDL   = 8'h16;
     localparam logic [7:0] ADR_VMADDH   = 8'h17;
     localparam logic [7:0] ADR_VMDATAL  = 8'h18;
@@ -76,6 +93,7 @@ module snes_ppu
     localparam logic [7:0] ADR_STAT77   = 8'h3E;
     localparam logic [7:0] ADR_STAT78   = 8'h3F;
     localparam logic [3:0] PPU1_VERSION = 4'd1;
+    localparam logic [8:0] H_PICTURE    = 9'd22;   // First dot of the picture
     localparam int         INIDISP_BIT  = 0;    // o_regs bit of byte $00
     localparam int         VMAIN_BIT    = 168;  // o_regs bit of byte $15
     localparam logic [415:0] REGS_RESET = 416'h80;  // Forced blank set out of reset
@@ -110,6 +128,18 @@ module snes_ppu
     logic [23:0]         r_mpy;                 // Signed M7A x M7B product
     logic [7:0]          r_mdr1;                // PPU1 open-bus latch
     logic [415:0]        r_regs;                // Written register bytes
+    logic [39:0]         r_bg_hofs;             // BG1-4 horizontal scroll
+    logic [39:0]         r_bg_vofs;             // BG1-4 vertical scroll
+    logic [7:0]          r_bgofs_latch;         // Shared scroll write-twice latch
+    logic [2:0]          r_bghofs_latch;        // Low bits of the horizontal scrolls
+    logic [15:0]         r_m7b;                 // Mode 7 matrix B
+    logic [15:0]         r_m7c;                 // Mode 7 matrix C
+    logic [15:0]         r_m7d;                 // Mode 7 matrix D
+    logic [12:0]         r_m7x;                 // Mode 7 center X
+    logic [12:0]         r_m7y;                 // Mode 7 center Y
+    logic [12:0]         r_m7hofs;              // Mode 7 horizontal scroll
+    logic [12:0]         r_m7vofs;              // Mode 7 vertical scroll
+    logic [14:0]         r_fixed;               // COLDATA fixed color
 
     // Combinational signals
     logic [14:0]         c_vram_adr;            // Remapped VRAM word address
@@ -135,6 +165,20 @@ module snes_ppu
     wire                 w_cg_wr;               // Write to CGDATA
     wire                 w_cg_rd;               // Read of RDCGRAM
     wire                 w_oam_wr;              // Write to OAMDATA
+    wire                 w_ren_busy;            // The renderer owns the read ports
+    wire [14:0]          w_ren_vram_lo;         // Its VRAM addresses
+    wire [14:0]          w_ren_vram_hi;
+    wire [7:0]           w_ren_oam_lo;          // Its OAM addresses
+    wire [4:0]           w_ren_oam_hi;
+    wire [14:0]          w_vram_lo_adr;         // VRAM ports
+    wire [14:0]          w_vram_hi_adr;
+    wire [7:0]           w_oam_lo_radr;         // OAM read ports
+    wire [4:0]           w_oam_hi_radr;
+    wire                 w_time_over;           // Sprite flags
+    wire                 w_range_over;
+    wire                 w_cg_store;            // A CGRAM word is written
+    wire [14:0]          w_cg_wdat;
+    wire [6:0]           w_first_sprite;        // Priority rotation
 
     //-----------------------------------------------------------------------------------
     //  Continuous assignments and combinational logic
@@ -147,7 +191,8 @@ module snes_ppu
     assign w_vmain_remap  = r_regs[VMAIN_BIT + 2 +: 2];
     assign w_vmain_step   = r_regs[VMAIN_BIT +: 2];
     assign w_vram_open    = i_vblank || w_force_blank;
-    assign w_cgram_open   = w_vram_open || i_hblank;
+    // CGRAM stays open from the H-blank until the picture starts.
+    assign w_cgram_open   = w_vram_open || i_hblank || (i_h < H_PICTURE);
     assign w_vram_rd_step = w_rd && (i_adr == (w_vmain_hi ? ADR_RDVRAMH : ADR_RDVRAML));
     assign w_vram_wr_step = w_wr && (i_adr == (w_vmain_hi ? ADR_VMDATAH : ADR_VMDATAL));
     assign w_oam_wr_adr   = w_wr && ((i_adr == ADR_OAMADDL) || (i_adr == ADR_OAMADDH));
@@ -157,6 +202,13 @@ module snes_ppu
     assign w_cg_rd        = w_rd && (i_adr == ADR_RDCGRAM);
     assign w_oam_wr       = w_wr && (i_adr == ADR_OAMDATA);
     assign o_regs         = r_regs;
+    assign w_vram_lo_adr  = w_ren_busy ? w_ren_vram_lo : c_vram_adr;
+    assign w_vram_hi_adr  = w_ren_busy ? w_ren_vram_hi : c_vram_adr;
+    assign w_oam_lo_radr  = w_ren_busy ? w_ren_oam_lo : r_oam_adr[8:1];
+    assign w_oam_hi_radr  = w_ren_busy ? w_ren_oam_hi : r_oam_adr[4:0];
+    assign w_cg_store     = w_cg_wr && r_cg_byte && w_cgram_open;
+    assign w_cg_wdat      = {i_dat[6:0], r_cg_latch};
+    assign w_first_sprite = r_regs[8*3 + 7] ? r_oamadd[7:1] : 7'd0;
     assign o_hit          = w_sel && (i_adr != ADR_SLHV) && (i_adr != ADR_OPHCT)
                             && (i_adr != ADR_OPVCT) && (i_adr != ADR_STAT78);
 
@@ -188,7 +240,7 @@ module snes_ppu
             ADR_RDOAM:   c_rd_dat = c_oam_rd;
             ADR_RDVRAML: c_rd_dat = r_vram_latch[7:0];
             ADR_RDVRAMH: c_rd_dat = r_vram_latch[15:8];
-            ADR_STAT77:  c_rd_dat = {3'b000, r_mdr1[4], PPU1_VERSION};
+            ADR_STAT77:  c_rd_dat = {w_time_over, w_range_over, 1'b0, r_mdr1[4], PPU1_VERSION};
             default:     c_rd_ppu1 = 1'b0;
         endcase
 
@@ -203,14 +255,14 @@ module snes_ppu
     //  Sequential logic
     //-----------------------------------------------------------------------------------
     always_ff @(posedge i_clk) begin : MEMORIES
-        r_vram_lo_q <= r_vram_lo[c_vram_adr];
-        r_vram_hi_q <= r_vram_hi[c_vram_adr];
+        r_vram_lo_q <= r_vram_lo[w_vram_lo_adr];
+        r_vram_hi_q <= r_vram_hi[w_vram_hi_adr];
         r_cgram_q   <= r_cgram[r_cgadd];
-        r_oam_lo_q  <= r_oam_lo[r_oam_adr[8:1]];
-        r_oam_hi_q  <= r_oam_hi[r_oam_adr[4:0]];
-        if (w_wr && (i_adr == ADR_VMDATAL) && w_vram_open) r_vram_lo[c_vram_adr] <= i_dat;
-        if (w_wr && (i_adr == ADR_VMDATAH) && w_vram_open) r_vram_hi[c_vram_adr] <= i_dat;
-        if (w_cg_wr && r_cg_byte && w_cgram_open) r_cgram[r_cgadd] <= {i_dat[6:0], r_cg_latch};
+        r_oam_lo_q  <= r_oam_lo[w_oam_lo_radr];
+        r_oam_hi_q  <= r_oam_hi[w_oam_hi_radr];
+        if (w_wr && (i_adr == ADR_VMDATAL) && w_vram_open) r_vram_lo[w_vram_lo_adr] <= i_dat;
+        if (w_wr && (i_adr == ADR_VMDATAH) && w_vram_open) r_vram_hi[w_vram_hi_adr] <= i_dat;
+        if (w_cg_store) r_cgram[r_cgadd] <= w_cg_wdat;
         if (w_oam_wr && w_vram_open) begin
             if (r_oam_adr[9]) r_oam_hi[r_oam_adr[4:0]] <= i_dat;
             else if (r_oam_adr[0]) r_oam_lo[r_oam_adr[8:1]] <= {i_dat, r_oam_latch};
@@ -238,6 +290,18 @@ module snes_ppu
             r_m7b_hi     <= '0;
             r_m7_latch   <= '0;
             r_mdr1       <= '0;
+            r_bg_hofs    <= '0;
+            r_bg_vofs    <= '0;
+            r_bgofs_latch  <= '0;
+            r_bghofs_latch <= '0;
+            r_m7b        <= '0;
+            r_m7c        <= '0;
+            r_m7d        <= '0;
+            r_m7x        <= '0;
+            r_m7y        <= '0;
+            r_m7hofs     <= '0;
+            r_m7vofs     <= '0;
+            r_fixed      <= '0;
         end
         else begin
             r_vblank_q <= i_vblank;
@@ -282,8 +346,100 @@ module snes_ppu
                 r_m7_latch <= i_dat;
             if (w_wr && (i_adr == ADR_M7A)) r_m7a <= {i_dat, r_m7_latch};
             if (w_wr && (i_adr == ADR_M7B)) r_m7b_hi <= i_dat;
+            if (w_wr && (i_adr == ADR_M7HOFS)) r_m7hofs <= 13'({i_dat, r_m7_latch});
+            if (w_wr && (i_adr == ADR_M7VOFS)) r_m7vofs <= 13'({i_dat, r_m7_latch});
+            if (w_wr && (i_adr == ADR_M7B)) r_m7b <= {i_dat, r_m7_latch};
+            if (w_wr && (i_adr == ADR_M7C)) r_m7c <= {i_dat, r_m7_latch};
+            if (w_wr && (i_adr == ADR_M7D)) r_m7d <= {i_dat, r_m7_latch};
+            if (w_wr && (i_adr == ADR_M7X)) r_m7x <= 13'({i_dat, r_m7_latch});
+            if (w_wr && (i_adr == ADR_M7Y)) r_m7y <= 13'({i_dat, r_m7_latch});
+
+            // Background scroll: $210D-$2114, odd addresses horizontal, sharing their latches.
+            if (w_wr && (i_adr >= ADR_M7HOFS) && (i_adr <= ADR_BG4VOFS)) begin
+                r_bgofs_latch <= i_dat;
+                if (i_adr[0]) begin
+                    r_bg_hofs[10*int'(3'(i_adr[3:1] - 3'd6)) +: 10]
+                        <= {i_dat[1:0], r_bgofs_latch[7:3], r_bghofs_latch};
+                    r_bghofs_latch <= i_dat[2:0];
+                end
+                else begin
+                    r_bg_vofs[10*int'(3'(i_adr[3:1] - 3'd7)) +: 10] <= {i_dat[1:0], r_bgofs_latch};
+                end
+            end
+
+            // Fixed color: each write sets the channels it selects.
+            if (w_wr && (i_adr == ADR_COLDATA)) begin
+                if (i_dat[5]) r_fixed[4:0]   <= i_dat[4:0];
+                if (i_dat[6]) r_fixed[9:5]   <= i_dat[4:0];
+                if (i_dat[7]) r_fixed[14:10] <= i_dat[4:0];
+            end
         end
     end : REGISTERS
+
+    //-----------------------------------------------------------------------------------
+    //  Module instances
+    //-----------------------------------------------------------------------------------
+    snes_ppu_render
+    u_render
+    (   //-----------------------------------------//------------------------------------
+        // Clocks and resets                       // Direction, width, description
+        //-----------------------------------------//------------------------------------
+        .i_clk              ( i_clk             ), // [I][1]   Clock
+        .i_rst_n            ( i_rst_n           ), // [I][1]   Reset active-low
+        //-----------------------------------------//------------------------------------
+        // Timing                                  // Direction, width, description
+        //-----------------------------------------//------------------------------------
+        .i_h                ( i_h               ), // [I][9]   Dot counter
+        .i_v                ( i_v               ), // [I][9]   Line counter
+        .i_dot_tick         ( i_dot_tick        ), // [I][1]   One dot elapsed
+        //-----------------------------------------//------------------------------------
+        // Registers                               // Direction, width, description
+        //-----------------------------------------//------------------------------------
+        .i_regs             ( r_regs            ), // [I][416] Register bytes
+        .i_bg_hofs          ( r_bg_hofs         ), // [I][40]  BG horizontal scroll
+        .i_bg_vofs          ( r_bg_vofs         ), // [I][40]  BG vertical scroll
+        .i_m7a              ( r_m7a             ), // [I][16]  Matrix A
+        .i_m7b              ( r_m7b             ), // [I][16]  Matrix B
+        .i_m7c              ( r_m7c             ), // [I][16]  Matrix C
+        .i_m7d              ( r_m7d             ), // [I][16]  Matrix D
+        .i_m7x              ( r_m7x             ), // [I][13]  Center X
+        .i_m7y              ( r_m7y             ), // [I][13]  Center Y
+        .i_m7hofs           ( r_m7hofs          ), // [I][13]  Mode 7 scroll X
+        .i_m7vofs           ( r_m7vofs          ), // [I][13]  Mode 7 scroll Y
+        .i_fixed            ( r_fixed           ), // [I][15]  Fixed color
+        .i_first_sprite     ( w_first_sprite    ), // [I][7]   Priority rotation
+        //-----------------------------------------//------------------------------------
+        // CGRAM writes                            // Direction, width, description
+        //-----------------------------------------//------------------------------------
+        .i_cg_wr            ( w_cg_store        ), // [I][1]   CGRAM write
+        .i_cg_adr           ( r_cgadd           ), // [I][8]   CGRAM address
+        .i_cg_wdat          ( w_cg_wdat         ), // [I][15]  CGRAM data
+        //-----------------------------------------//------------------------------------
+        // VRAM and OAM                            // Direction, width, description
+        //-----------------------------------------//------------------------------------
+        .o_mem_busy         ( w_ren_busy        ), // [O][1]   Owns the read ports
+        .o_vram_lo_adr      ( w_ren_vram_lo     ), // [O][15]  VRAM low address
+        .o_vram_hi_adr      ( w_ren_vram_hi     ), // [O][15]  VRAM high address
+        .i_vram_lo          ( r_vram_lo_q       ), // [I][8]   VRAM low byte
+        .i_vram_hi          ( r_vram_hi_q       ), // [I][8]   VRAM high byte
+        .o_oam_lo_adr       ( w_ren_oam_lo      ), // [O][8]   OAM word address
+        .o_oam_hi_adr       ( w_ren_oam_hi      ), // [O][5]   OAM high address
+        .i_oam_lo           ( r_oam_lo_q        ), // [I][16]  OAM word
+        .i_oam_hi           ( r_oam_hi_q        ), // [I][8]   OAM high byte
+        //-----------------------------------------//------------------------------------
+        // Status                                  // Direction, width, description
+        //-----------------------------------------//------------------------------------
+        .o_time_over        ( w_time_over       ), // [O][1]   Time over
+        .o_range_over       ( w_range_over      ), // [O][1]   Range over
+        .o_overrun          ( o_overrun         ), // [O][1]   Line overrun
+        //-----------------------------------------//------------------------------------
+        // Video                                   // Direction, width, description
+        //-----------------------------------------//------------------------------------
+        .o_pix_valid        ( o_pix_valid       ), // [O][1]   Pixel strobe
+        .o_x                ( o_x               ), // [O][8]   Column
+        .o_y                ( o_y               ), // [O][8]   Line
+        .o_main             ( o_main            ), // [O][15]  Pixel
+        .o_sub              ( o_sub             )); // [O][15]  Half-pixel
 
 endmodule : snes_ppu
 `default_nettype wire

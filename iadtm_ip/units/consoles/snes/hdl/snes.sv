@@ -75,6 +75,7 @@ module snes
     logic        w_bank_lo;
     logic        w_wram_sel, w_wram_mirror, w_bbus_sel, w_cart_sel;
     logic        w_dma_busy, w_dma_hit;
+    logic        r_dma_busy_q;
     logic [7:0]  w_dma_dat, w_dma_wdat, w_cpu_wdat, w_dma_b_adr;
     logic [23:0] w_dma_a_adr, w_bus_adr;
     logic        w_dma_a_rd, w_dma_a_wr, w_dma_b_rd, w_dma_b_wr;
@@ -127,8 +128,11 @@ module snes
         else if (w_wram_sel && (w_dma_busy ? w_dma_a_wr : w_cpu_wr_strobe)) r_wram[w_wram_adr] <= o_wdat;
     end : WRAM
 
+    // The CPU's read data is registered, so it needs one clock with the CPU's address back on
+    // the bus before RDY can rise; otherwise a read ending as DMA lets go gets a DMA byte.
     always_ff @(posedge i_clk) begin : B_EDGE
-        r_brd_q <= w_dma_busy && w_b_rd;
+        r_brd_q     <= w_dma_busy && w_b_rd;
+        r_dma_busy_q <= w_dma_busy;
     end : B_EDGE
 
     always_ff @(posedge i_clk) begin : WRAM_PORT
@@ -199,7 +203,7 @@ module snes
     snes_cpu_io u_io (
         .i_clk(i_clk), .i_rst_n(i_rst_n), .i_adr(w_adr), .i_rd_wr_n(w_rd_wr_n),
         .i_vda(w_vda), .i_vpa(w_vpa), .i_dat(w_cpu_wdat), .i_port1(i_port1),
-        .i_port2(i_port2), .i_overscan(i_overscan), .i_hold(w_dma_busy), .o_dat(w_io_dat), .o_hit(w_io_hit),
+        .i_port2(i_port2), .i_overscan(i_overscan), .i_hold(w_dma_busy || r_dma_busy_q), .o_dat(w_io_dat), .o_hit(w_io_hit),
         .o_rdy(w_rdy), .o_nmi_n(w_nmi_n), .o_irq_n(w_irq_n), .o_dot_tick(o_dot_tick),
         .o_h(o_h), .o_v(o_v), .o_vblank(o_vblank), .o_hblank(o_hblank),
         .o_joy_latch(o_joy_latch), .o_joy_clk1(o_joy_clk1), .o_joy_clk2(o_joy_clk2),
