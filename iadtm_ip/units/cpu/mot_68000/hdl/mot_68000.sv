@@ -119,9 +119,9 @@ module mot_68000
     logic [ 2:0] w_fcraw_instruction_words;
     logic [31:0] w_fcraw_next_pc;
     logic        w_fcraw_length_illegal;
-    logic        w_pfq_pop;                     // Advance the queue (step 2: r_fa_await_pop)
+    logic        w_pfq_pop;                     // Advance the queue
     logic        w_pfq_full;
-    logic        w_pfq_flush;                   // Discard a mispredicted speculative entry
+    logic        w_pfq_flush;                   // Discard queued entries
     logic        w_fc_valid;
     logic        w_fc_err;
     logic [15:0] w_fc_opcode;
@@ -129,51 +129,6 @@ module mot_68000
     logic [15:0] w_fc_ext2;
     logic [15:0] w_fc_ext3;
     logic [15:0] w_fc_ext4;
-    // Gate 14 step 2: early (commit-time) decode tap, fed directly by w_fc_opcode so
-    // fetch-ahead eligibility is known the same cycle fetch_controller commits --
-    // one cycle before mot_68000_instruction_register latches that same opcode into
-    // w_ir_opcode, the normal decoder's input, which only settles at retire. Only the
-    // handful of outputs needed to classify "safe to speculate past" are connected
-    // below; this is otherwise an unused second copy of the same purely-combinational
-    // decode logic.
-    logic [ 2:0] w_fa_ea_mode;
-    logic        w_fa_dec_is_bra, w_fa_dec_is_bsr, w_fa_dec_is_bcc, w_fa_dec_is_dbcc;
-    logic        w_fa_dec_is_jmp, w_fa_dec_is_jsr, w_fa_dec_is_rts, w_fa_dec_is_rtr, w_fa_dec_is_rte;
-    logic        w_fa_dec_is_trap, w_fa_dec_is_trapv, w_fa_dec_is_chk;
-    logic        w_fa_dec_is_illegal_instr, w_fa_dec_illegal;
-    logic        w_fa_dec_is_stop, w_fa_dec_is_reset;
-    logic        w_fa_dec_is_move_to_sr, w_fa_dec_is_andi_sr, w_fa_dec_is_eori_sr, w_fa_dec_is_ori_sr;
-    logic        w_fa_dec_is_move_usp;
-    logic        w_fa_dec_is_divu, w_fa_dec_is_divs, w_fa_dec_is_mulu, w_fa_dec_is_muls;
-    logic        w_fa_dec_is_pea, w_fa_dec_is_movem, w_fa_dec_is_link, w_fa_dec_is_unlk, w_fa_dec_is_lea;
-    logic        w_fa_dec_is_movep, w_fa_dec_is_cmpm;
-    logic        w_fa_dec_is_move, w_fa_dec_is_movea;
-    logic [ 2:0] w_fa_dec_move_dest_mode;
-    logic        w_fa_dec_is_moveq, w_fa_dec_is_nop, w_fa_dec_is_exg_dd;
-    // Gate 14 step 2: fetch-ahead combinational decision/state
-    logic        w_fa_ea_dn_direct;
-    logic        w_fa_illegal_group;
-    logic        w_fa_move_ok;
-    logic        w_fa_other_ok;
-    logic        w_fa_eligible;                 // Early decode says this commit is safe
-                                                 // to speculate past
-    logic        w_fa_launch;                   // Launch the speculative fetch this cycle
-    logic        r_fa_pending;                  // A speculative fetch is outstanding
-    logic [31:0] r_fa_spec_pc;                  // Target PC it was launched with
-    logic        w_fa_match;                    // Boundary resolved to exactly that PC
-    logic        w_fa_need_fetch;               // Today's existing "time to fetch" gate
-    logic        r_fa_await_pop;                // Keep popping until the (fresh or
-                                                 // speculative) result lands
-    logic [31:0] w_fc_target_pc;                // Fetch-controller's actual target PC
-                                                 // this cycle: w_fc_next_pc during a
-                                                 // speculative launch (the just-committed
-                                                 // opcode's own precomputed next_pc,
-                                                 // available at commit -- w_pc_wdat/
-                                                 // w_next_fetch_pc has NOT been
-                                                 // recomputed for this instruction yet,
-                                                 // it still reflects the PRIOR
-                                                 // instruction's retire), otherwise
-                                                 // today's existing w_pc_wdat.
     // MOVE/MOVEA memory and immediate forms: operand unit, destination EA, sequencer
     logic        w_mv;                          // MOVE or MOVEA
     logic        w_mv_dst_reg;                  // Destination is Dn (MOVE) or An (MOVEA)
@@ -185,7 +140,7 @@ module mot_68000
     logic [31:0] w_mv_value;                    // The value being moved, whatever its source
     logic        w_src_misaligned;              // Word/long EA operand at an odd address
     logic        w_mv_dst_misaligned;           // Word/long destination at an odd address
-    typedef enum logic [3:0] {X_IDLE, X_SRC, X_DST, X_MM, X_MD, X_SRC2, X_RST, X_MP, X_SHF} xs_t;
+    typedef enum logic [2:0] {X_IDLE, X_SRC, X_DST, X_MM, X_MD, X_SRC2, X_RST, X_MP} xs_t;
     xs_t         r_xs;                          // Execute sequencer: reading source / writing destination
     logic [31:0] r_xdata;                       // Value being written
     logic        r_xs_trace;                    // The sequenced instruction began with T=1
@@ -557,7 +512,6 @@ module mot_68000
     logic        r_stopped;                     // Stopped: waiting for an interrupt
     logic        w_exec_reset;                  // Retire RESET (supervisor only)
     logic [ 7:0] r_rst_cnt;                     // i_clk periods of /RESET left
-    logic [ 7:0] r_shift_cnt;                    // i_clk periods of register-shift stall left
     logic        w_boot_trigger;                // One-shot: load SSP/PC from reset vectors 0/1
     // Gate 13 timing governor: the instruction (or exception) window, in i_clk states
     logic [ 9:0] r_win_cnt;                     // States since the window began (saturating)
@@ -718,7 +672,6 @@ module mot_68000
     logic [31:0] w_shift_result;                // Result
     logic [31:0] w_shift_wdat;                 // Size-merged shift writeback value for Dn
     logic [ 5:0] w_shift_count;                 // Register-form shift/rotate count
-    logic        w_shift_stall;                 // Register-direct shift/rotate needs an extra 2*n-clock stall
     logic [ 1:0] w_shift_op;                    // Shift/rotate operation select
     logic        w_shift_affects_x;             // Shift/rotate latches X
     logic        w_shift_n;                     // N flag
@@ -1094,15 +1047,8 @@ module mot_68000
     assign w_src_misaligned    = (w_ea_size != 2'b00) && w_ea_adr[0];
     assign w_mv_dst_misaligned = (w_dec_move_size != 2'b00) && w_dst_ea_adr[0];
     assign w_xs_gen       = r_retire && (w_mv_seq || w_ae_seq || w_sb_seq || w_sx_seq || w_md_seq);
-    // Register-direct shift/rotate: the real MC68000 takes 2 extra clocks (4 extra
-    // i_clk periods) per shift/rotate position beyond its base time (datasheet
-    // Table 8-2: 6+2n word/byte, 8+2n long). w_shift_wdat/flags are already produced
-    // combinationally and written back at retire (see w_exec_shift_d in RF_WRITE_PORT_A);
-    // this only delays the boundary/next-fetch by the count-dependent extra time, the
-    // same mechanism already used to stall RESET in X_RST.
-    assign w_shift_stall  = w_exec_shift_d && (w_shift_count != 6'd0);
     assign w_xs_start     = w_xs_gen || w_stk_push || w_ul_pop || w_mm_go || (r_retire && w_md_ok) || w_xy_go ||
-                            w_exec_reset || w_mp_go || w_shift_stall;
+                            w_exec_reset || w_mp_go;
     assign w_xs_rd_done   = (r_xs == X_SRC) && w_opu_done;
     assign w_xs_wr_done   = (r_xs == X_DST) && w_opu_done;
     assign w_xs_rd_start  = w_xs_gen && w_ea_is_memory && !w_src_misaligned;
@@ -1138,7 +1084,6 @@ module mot_68000
             r_mm_cur   <= 4'd0;
             r_xsrc     <= 32'd0;
             r_rst_cnt  <= 8'd0;
-            r_shift_cnt <= 8'd0;
             r_mp_idx   <= 2'd0;
             r_mp_cur   <= 2'd0;
             r_mp_adr   <= 32'd0;
@@ -1170,7 +1115,6 @@ module mot_68000
                         else if (w_md_start)    r_xs <= X_MD;
                         else if (w_exec_reset)  r_xs <= X_RST;
                         else if (w_mp_go)       r_xs <= X_MP;
-                        else if (w_shift_stall) r_xs <= X_SHF;
                 X_SRC:  if (w_opu_err)          r_xs <= X_IDLE;
                         else if (w_opu_done)    r_xs <= w_xy_rd2 ? X_SRC2 : w_xs_wr_start ? X_DST
                                                       : w_md_start ? X_MD : X_IDLE;
@@ -1181,7 +1125,6 @@ module mot_68000
                 X_MD:   if (w_md_done)               r_xs <= X_IDLE;
                 X_RST:  if (r_rst_cnt == 8'd1 && !w_rst_wait) r_xs <= X_IDLE;
                 X_MP:   if (w_opu_err || w_mp_done)  r_xs <= X_IDLE;
-                X_SHF:  if (r_shift_cnt == 8'd1)      r_xs <= X_IDLE;
                 default: r_xs <= X_IDLE;
             endcase
         end
@@ -2372,8 +2315,11 @@ module mot_68000
         .o_next_pc           ( w_fcraw_next_pc         ),
         .o_length_illegal    ( w_fcraw_length_illegal  ));
 
-    // Gate 14 step 2: fetch-ahead enabled. w_pfq_pop/w_pfq_flush are driven by the
-    // fetch-ahead state machine above (FETCH_AHEAD_STATE); see its header comment.
+    // Gate 14 step 1: the queue is a pass-through. Popping every cycle takes its bypass
+    // path, so each commit reaches the core in the cycle it arrives. Nothing is speculated.
+    assign w_pfq_pop   = 1'b1;
+    assign w_pfq_flush = 1'b0;
+
     mot_68000_prefetch_queue
     u_prefetch_queue
     (   .i_clk                     ( i_clk                      ),
@@ -2698,53 +2644,6 @@ module mot_68000
         // Outputs                                      // Size & Descriptions
         //----------------------------------------------//-------------------------------
         .o_illegal          ( w_dec_illegal          ));// [1] Architecturally undefined
-
-    // Gate 14 step 2: early decode tap for fetch-ahead eligibility (see w_fa_* above).
-    // Fed directly by w_fc_opcode -- the just-committed opcode, one cycle before
-    // w_ir_opcode's own retire-timed latch -- so these bits are valid the same cycle
-    // as w_fetch_pulse. Purely combinational, unused-port warnings expected/accepted.
-    mot_68000_decoder
-    u_decoder_early
-    (   .i_opcode           ( w_fc_opcode            ),
-        .o_ea_mode          ( w_fa_ea_mode           ),
-        .o_is_bra           ( w_fa_dec_is_bra        ),
-        .o_is_bsr           ( w_fa_dec_is_bsr        ),
-        .o_is_bcc           ( w_fa_dec_is_bcc        ),
-        .o_is_dbcc          ( w_fa_dec_is_dbcc       ),
-        .o_is_divu          ( w_fa_dec_is_divu       ),
-        .o_is_divs          ( w_fa_dec_is_divs       ),
-        .o_is_mulu          ( w_fa_dec_is_mulu       ),
-        .o_is_muls          ( w_fa_dec_is_muls       ),
-        .o_is_exg_dd        ( w_fa_dec_is_exg_dd     ),
-        .o_is_cmpm          ( w_fa_dec_is_cmpm       ),
-        .o_is_move_to_sr    ( w_fa_dec_is_move_to_sr ),
-        .o_is_illegal_instr ( w_fa_dec_is_illegal_instr ),
-        .o_is_pea           ( w_fa_dec_is_pea        ),
-        .o_is_movem         ( w_fa_dec_is_movem      ),
-        .o_is_chk           ( w_fa_dec_is_chk        ),
-        .o_is_lea           ( w_fa_dec_is_lea        ),
-        .o_is_trap          ( w_fa_dec_is_trap       ),
-        .o_is_link          ( w_fa_dec_is_link       ),
-        .o_is_unlk          ( w_fa_dec_is_unlk       ),
-        .o_is_move_usp      ( w_fa_dec_is_move_usp   ),
-        .o_is_reset         ( w_fa_dec_is_reset      ),
-        .o_is_nop           ( w_fa_dec_is_nop        ),
-        .o_is_stop          ( w_fa_dec_is_stop       ),
-        .o_is_rte           ( w_fa_dec_is_rte        ),
-        .o_is_rts           ( w_fa_dec_is_rts        ),
-        .o_is_trapv         ( w_fa_dec_is_trapv      ),
-        .o_is_rtr           ( w_fa_dec_is_rtr        ),
-        .o_is_jsr           ( w_fa_dec_is_jsr        ),
-        .o_is_jmp           ( w_fa_dec_is_jmp        ),
-        .o_is_ori_sr        ( w_fa_dec_is_ori_sr     ),
-        .o_is_andi_sr       ( w_fa_dec_is_andi_sr    ),
-        .o_is_eori_sr       ( w_fa_dec_is_eori_sr    ),
-        .o_is_movep         ( w_fa_dec_is_movep      ),
-        .o_is_move          ( w_fa_dec_is_move       ),
-        .o_is_movea         ( w_fa_dec_is_movea      ),
-        .o_move_dest_mode   ( w_fa_dec_move_dest_mode ),
-        .o_is_moveq         ( w_fa_dec_is_moveq      ),
-        .o_illegal          ( w_fa_dec_illegal       ));
 
     mot_68000_ea_unit
     #(  //----------------------------------------------//-------------------------------

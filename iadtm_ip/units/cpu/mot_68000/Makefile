@@ -20,6 +20,10 @@ VERILOG_INCLUDE   := $(call uniq,$(ALL_VERILOG_INCLUDE))
 VERILOG_HDL_FILES := $(call uniq,$(ALL_VERILOG_HDL_FILES))
 VERILOG_HVL_FILES := $(call uniq,$(ALL_VERILOG_HVL_FILES))
 
+# ccache has returned stale objects for these benches: runs that end at time 0 with exit
+# status 0 and no PASS line. Always compile them.
+export CCACHE_DISABLE := 1
+
 # Each directed bench is built with Verilator into obj_dir_<bench>/ (git ignores
 # obj_dir_*) and run directly with the same plusargs as before.
 # $(call vl_build,<top module>,<bench source>)   $(call vl_run,<top module>) <plusargs>

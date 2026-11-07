@@ -40,15 +40,6 @@ three-wire bus arbitration, and a built-in M6800 synchronous peripheral bus.
 
 ## Remaining Work
 
-**The core hangs at `HEAD` (found 2026-10-26).** Since the Gate 14 merge (`6e86a911`,
-2026-10-10, bringing in `be2ec082`; `407431e6` then added the missing
-`mot_68000_prefetch_queue.sv` to the filelist) every full-core bench stops with the PC
-stuck at `$000008`: `mot_68000_tb`, `mot_68000_gate7_tb`, the exception, interrupt,
-operand and bus benches, and every `sw/` program. Verilator and Icarus agree. At
-`55ffaa28`, before the merge, the whole `make regression` passes. The unit benches
-(condition, branch, control length, bus cycle, bus grant, arbiter, stack, fetch,
-MUL/DIV, BCD, fetch controller, instruction prefix, EA) still pass.
-
 **Where things stand.** Gates 0-11 are complete. Gates 4-6 (data movement,
 arithmetic, logic/shift/bit) were first closed for register-direct operands. Their
 memory-operand forms, and the instructions that didn't execute at all, were
@@ -128,7 +119,14 @@ is the history of how each piece landed; this section is the to-do list.
   - the `(An)+`/`-(An)` arithmetic lives in continuous assigns;
   - one bench task avoids a `for (int i ...)` loop.
 - **vasm:** `sw/bin/vasmm68k_mot` is checked in; see `sw/bin/VASM_LICENSE.txt`
-  before distributing the repository beyond its current private use.
+  before distributing the repository beyond its current private use. It needs
+  glibc 2.34, so it does not start on a glibc 2.28 host, and `make -C sw tools` can't
+  replace it because its default `VASM_URL` now returns 404. On such a host, run the
+  checked-in binary through a newer loader:
+  `/NAS/tools/oss-cad-suite/lib/ld-linux-x86-64.so.2 --library-path /NAS/tools/oss-cad-suite/lib sw/bin/vasmm68k_mot`.
+- **ccache:** the Makefile sets `CCACHE_DISABLE`. With ccache on, stale objects made
+  `mot_68000_exception_tb` and `mot_68000_interrupt_tb` end at time 0 with exit status
+  0 and no PASS line.
 - **Synthesis front ends (Gate 11):** keep the RTL within what all of these accept.
   - Yosys 0.30's `read_verilog -sv` can't read unpacked-array ports, so Yosys and
     XST both read sv2v v0.0.13's Verilog (`make gate11_sv2v`).
@@ -225,7 +223,10 @@ easily handoff/ownership edge cases hide from casual inspection.
    verified against dedicated tests rather than assumed. Verified via a clean
    `make regression` and `make iverilog_timing_all` showing numbers identical
    to the pre-queue baseline.
-2. **Functionally done, timing goal not yet met.** Added the early decode tap
+2. **Not in the RTL.** The fetch-ahead logic below (`be2ec082`) did not survive merge
+   `6e86a911`, and its remains were removed, so the queue is the step 1 pass-through.
+   To continue this step, restore it from `be2ec082`. What follows is the record of
+   that attempt. **Functionally done, timing goal not yet met.** Added the early decode tap
    (`u_decoder_early`, fed by the raw `w_fc_opcode` rather than the
    retire-timed `w_ir_opcode`) and `w_fa_eligible`, which restricts
    fetch-ahead to register-direct/immediate moveq/nop/exg-dd/move/movea and
@@ -1881,6 +1882,7 @@ after `git commit`.
 
 | Rev | Date | Commit | Summary | Resolved Issues |
 | --- | ---- | ------ | ------- | --------------- |
+| 1.22 | 2026-11-07 | _pending_ | **Restored the passing baseline after merge `6e86a911`.** The merge kept Gate 14 step 2's queue wiring but dropped `FETCH_AHEAD_STATE`, leaving `w_pfq_pop` undriven, so no instruction reached the core and the PC stuck at `$000008`. The queue is now the step 1 pass-through (`w_pfq_pop` = 1, `w_pfq_flush` = 0). The merge also dropped the load of `r_shift_cnt`, so a register shift with a non-zero count never left `X_SHF`; the stall is removed because the Gate 13 cycle table already times shifts. The unused fetch-ahead nets and `u_decoder_early` are removed, which clears `gate11_lint`. `make regression` passes with ccache off and the checked-in vasm run through a newer loader; `gate13` reports 1606 cases, 9 slower and 0 faster than the datasheet. The Makefile now sets `CCACHE_DISABLE`. | `VER-017` |
 | 1.21 | 2026-10-09 | `49d463e9` | **Gate 13 complete: cycle-accurate timing, with nine documented exceptions.** `mot_68000_cycle_table.sv` (the User's Manual's times by opcode, operand and outcome; exception times by vector) and a timing governor in `mot_68000.sv` that holds the next instruction, and any trace, interrupt or address error taken at the boundary, until the instruction has run its table time; `/DTACK` wait clocks add to it. `mot_68000_muldiv.sv` counts MULx/DIVx clocks from the operands (Cwik). The bus now runs back to back: the bus unit accepts a request in S7 and starts the next cycle at once, the arbiter holds and grants in S7, the operand unit chains a read-modify-write or MOVE with no idle clock and a long's two words, the stack unit chains its pushes, pops and vector fetches, and a new `mot_68000_prefetch.sv` reads two words ahead (stopping at the end of a branch), hands a word over the state it arrives and requests a demand read the state a miss is found; the fetch sequencer requests each word in the state that decides it, and a BSR/JSR fetches its destination while the return address is pushed. A fetch takes its function code from the S bit an SR write in the same state is setting (found by the interrupt bench). `sw/cycle_table.py` (the datasheet model, 1,606 cases) and `sw/timing_regression.py` (`make gate13`, measured from the program bench's `+COMMITS` log; `sw/timing_known.txt` pins the nine exceptions of 1-3 clocks: register-indirect and absolute-long `jmp`/`jsr`, `rtr`, `rte`, `bsr.w`+`rts`, `divu`/`divs abs.L`). New core parameter `READ_AHEAD` (the three oldest benches write each instruction just ahead of its fetch and set it to 0). The Gate 11 synthesis flows were not available and have not been re-run; lint is clean. | _none_ |
 | 1.20 | 2026-10-09 | `49d463e9` | **Gate 12 complete: system bring-up.** `mot_68000_system.sv` wraps the core in a 68000-style system (ROM, RAM, an I/O window with console, GPIO, a timer interrupt and a result register, per-region `/DTACK` wait states, a `/BERR` watchdog, autovectored interrupt acknowledge) and `hvl/mot_68000_system_tb.sv` runs `sw/system/sys_smoke.s` and `sys_primes.s` on it, checking the reset-vector reads, the first fetch, PC progress to `STOP`, the console text, RAM, the GPIO lane, the `/BERR` and IACK counts and the pass code. `make gate12`, in `make regression`. The program bench gained a trace of bus cycles (`+BUSTRACE`), a 32-byte I/O window and a mark register. | _none_ |
 | 1.19 | 2026-09-28 | `73ec2085` | **Gate 8 exception-model gaps closed.** An odd next PC (taken Bcc/BRA/DBcc/BSR target, PC pulled by RTS/RTR/RTE, or an exception vector) is an address error, taken at the deferred instruction boundary with SP/SR settled (BSR's push done, RTE's SR restored), ahead of trace and interrupts; the long frame's access address and PC are the odd PC, status program read. CHK with an An or reserved-mode source is an illegal instruction (vector 4). A trap raised by a traced instruction (TRAP, TRAPV, CHK, divide by zero) is followed by the trace before the handler's first instruction. New `exc.s` cases `$0809`-`$080c`; 9 of 10 RTL mutations caught (the tenth equivalent). Remaining Work's Gate 8 section removed. | _none_ |
