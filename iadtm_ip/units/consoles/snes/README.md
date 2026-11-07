@@ -125,7 +125,7 @@ With `+FRAME_OUT=<file> +FRAME_AT=<n>` (and optionally `+FRAME_EVERY=<k>`), `sne
 | --- | --- |
 | 21 exact (0 of 57,344 pixels differ) | BGMAP 2BPP on each of BG1-4, 4BPP and 8BPP tile flip; `GreenSpace`, `Rings`; `HiColor` 3840, 575Myst, 1241DLair; `HiColor64PerTileRow`, its pseudo-hires version and `HiColor128PerTileRow`; `Mode7HDMA`, `Perspective`; three `RedSpace` ROMs; `WindowHDMA`; `MosaicMode3` with R held by `+JOY1` until the mosaic reaches the screenshot's size |
 | 4 animated, so not comparable: `RotZoom`, `WaveHDMA` and `WindowMultiHDMA` looked right by eye; `StarWars` was only measured | `RotZoom`, `StarWars`, `WaveHDMA`, `WindowMultiHDMA` |
-| 1 not comparable: its picture is interlaced | `MosaicMode5` |
+| 1 interlaced, so in the table below | `MosaicMode5` |
 | 4 with no reference image: rendered, and the 64x64 one looked right by eye | BGMAP 8BPP 32x32, 32x64, 64x32, 64x64 |
 
 The interlace ROMs were compared with both fields woven (`+WEAVE`), 448 lines of 512:
@@ -136,8 +136,8 @@ The interlace ROMs were compared with both fields woven (`+WEAVE`), 448 lines of
 | Differs only in the first half-pixel of each line, the column noted above | `InterlaceRPG`, `InterlaceSimpsonsHDMA` |
 | Animated; every third column of a sampled frame matches at a row offset that fits its 16-row repeat | `InterlaceScroll` |
 | Not comparable: its reference is identical to the source artwork in the ROM's `GFX` folder, not a capture. Looks right by eye | `InterlaceMoogle` |
-| **Unexplained:** a static ROM whose text sits 10 rows above the reference, with 0.59% still differing at that offset; there is no artwork to compare | `InterlaceFont` |
-| **Unresolved:** with R held, the closest frame differs by 4.7% | `MosaicMode5` |
+| Not comparable: the reference is a cropped, rescaled capture. Every lit line of it is one of this frame's lines, column for column, moved down 9 rows, with a line repeated about every 31 (at reference lines 31 and 62); those repeats are the 0.59% | `InterlaceFont` |
+| Not comparable: the reference's mosaic blocks are 16 half-pixels wide and 16 field lines tall, with the fields differing inside a block. That needs size 16 counted in half-pixels and the field kept under mosaic, an emulator's older rule. fullsnes says mosaic is counted in full pixels in hires, as this renderer and ares do (and ares drops the field under mosaic). Size 16 under the older rule, applied to this frame unmosaicked, still differs by 4.5% | `MosaicMode5` |
 
 Bugs these found outside the renderer: a read ending as DMA let go returned a DMA byte, which crashed the CPU under HDMA (now one more clock of hold, so `cputest-full` takes 61.8 M clocks, not 60.3 M), and an HDMA line count of `$80` was taken as repeat. `make hdma_check` guards both; with the first fix removed the CPU makes 150,570 stray fetches.
 
