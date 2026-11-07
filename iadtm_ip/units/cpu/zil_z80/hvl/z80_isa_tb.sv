@@ -1,0 +1,1271 @@
+//------------------------------------------------------------------------------
+// Licensing:    It's All Digital To Me © 2026 by Kyle D. Gilsdorf is licensed
+//               under Creative Commons Attribution 4.0 International.
+// Company:      It's All Digital To Me
+// Engineer:     Kyle D. Gilsdorf (Kyle.Gilsdorf@asu.edu)
+// Module Name:  z80_isa_tb
+// Description:
+//   Self-checking test of every documented Z80 instruction family. Each case
+//   loads a small program, runs it to HALT from reset, and checks registers,
+//   flags, memory and I/O cycles against values from the Z80 CPU User Manual.
+//   Flag checks ignore the undocumented bits 5 and 3.
+//
+//   CE_DIV sets the clock-enable rate: 1 holds i_ce high, and 6 runs the core on
+//   one clock in six, as the Neo Geo does. Every case must give the same result.
+//
+//   Not covered: undocumented opcodes and T-state counts.
+//------------------------------------------------------------------------------
+`timescale 1ns / 1ps
+`default_nettype wire
+module z80_isa_tb;
+
+    parameter int CE_DIV = 1;
+
+    localparam int TIMEOUT_CYCLES = 8000;
+    localparam int IO_LOG_DEPTH   = 8;
+    localparam logic [7:0] IO_READ_VALUE = 8'h5A;
+    localparam logic [7:0] DOC_FLAGS     = 8'hD7;
+
+    logic        clk = 1'b0;
+    logic        ce = 1'b1;
+    logic        rst_n = 1'b0;
+    logic        int_n = 1'b1;
+    logic        nmi_n = 1'b1;
+    logic [7:0]  int_vector = 8'hFF;
+    logic [7:0]  mem [0:65535];
+    wire  [7:0]  dat_i;
+    wire  [7:0]  dat_o;
+    wire  [15:0] adr;
+    wire         m1_n, mreq_n, iorq_n, rd_n, wr_n, rfsh_n, halt_n, busak_n;
+
+    logic [15:0] io_adr [0:IO_LOG_DEPTH-1];
+    logic [7:0]  io_dat [0:IO_LOG_DEPTH-1];
+    logic        io_rd  [0:IO_LOG_DEPTH-1];
+    int          io_count = 0;
+    logic        io_active_q = 1'b0;
+
+    string       test_name;
+    int          test_errors;
+    int          tests_passed = 0;
+    int          tests_failed = 0;
+    int          ce_count = 0;
+
+    always #5 clk = ~clk;
+
+    // The enable changes away from the rising edge that uses it.
+    always @(negedge clk) begin
+        ce_count = (ce_count == CE_DIV - 1) ? 0 : ce_count + 1;
+        ce       = (ce_count == 0);
+    end
+
+    assign dat_i = (!iorq_n && !m1_n) ? int_vector :
+                   (!iorq_n)          ? IO_READ_VALUE :
+                                        mem[adr];
+
+    always @(posedge clk) begin
+        if (ce && !mreq_n && !wr_n)
+            mem[adr] = dat_o;
+        if (ce) begin
+            if (!iorq_n && (!rd_n || !wr_n)) begin
+                if (!io_active_q && (io_count < IO_LOG_DEPTH)) begin
+                    io_adr[io_count] = adr;
+                    io_dat[io_count] = dat_o;
+                    io_rd[io_count]  = !rd_n;
+                    io_count         = io_count + 1;
+                end
+                io_active_q = 1'b1;
+            end else begin
+                io_active_q = 1'b0;
+            end
+        end
+    end
+
+    z80 #(
+        .A ( 16 ),
+        .D ( 8  )
+    ) dut (
+        .i_clk     ( clk     ),
+        .i_rst_n   ( rst_n   ),
+        .i_ce      ( ce      ),
+        .i_wait_n  ( 1'b1    ),
+        .i_int_n   ( int_n   ),
+        .i_nmi_n   ( nmi_n   ),
+        .i_busrq_n ( 1'b1    ),
+        .i_dat     ( dat_i   ),
+        .o_dat     ( dat_o   ),
+        .o_adr     ( adr     ),
+        .o_m1_n    ( m1_n    ),
+        .o_mreq_n  ( mreq_n  ),
+        .o_iorq_n  ( iorq_n  ),
+        .o_rd_n    ( rd_n    ),
+        .o_wr_n    ( wr_n    ),
+        .o_rfsh_n  ( rfsh_n  ),
+        .o_halt_n  ( halt_n  ),
+        .o_busak_n ( busak_n )
+    );
+
+    wire [7:0]  a  = dut.u_register_file.r_a_q;
+    wire [7:0]  f  = dut.u_register_file.r_f_q;
+    wire [7:0]  b  = dut.u_register_file.r_b_q;
+    wire [15:0] bc = {dut.u_register_file.r_b_q, dut.u_register_file.r_c_q};
+    wire [15:0] de = {dut.u_register_file.r_d_q, dut.u_register_file.r_e_q};
+    wire [15:0] hl = {dut.u_register_file.r_h_q, dut.u_register_file.r_l_q};
+    wire [15:0] sp = dut.u_register_file.r_sp_q;
+    wire [15:0] ix = dut.u_register_file.r_ix_q;
+    wire [15:0] iy = dut.u_register_file.r_iy_q;
+
+    //--------------------------------------------------------------------------
+    // Test helpers
+    //--------------------------------------------------------------------------
+    function automatic int hex_digit(input byte c);
+        if ((c >= "0") && (c <= "9")) return int'(c - "0");
+        if ((c >= "A") && (c <= "F")) return int'(c - "A") + 10;
+        if ((c >= "a") && (c <= "f")) return int'(c - "a") + 10;
+        return -1;
+    endfunction
+
+    task automatic start(input string name);
+        test_name   = name;
+        test_errors = 0;
+        rst_n       = 1'b0;
+        int_n       = 1'b1;
+        nmi_n       = 1'b1;
+        int_vector  = 8'hFF;
+        foreach (mem[i]) mem[i] = 8'h00;
+    endtask
+
+    // Loads space-separated hex bytes starting at addr.
+    task automatic load(input logic [15:0] addr, input string bytes);
+        logic [15:0] next_addr = addr;
+        int          value = 0;
+        int          digits = 0;
+        for (int i = 0; i <= bytes.len(); i++) begin
+            int nibble = (i < bytes.len()) ? hex_digit(bytes.getc(i)) : -1;
+            if (nibble >= 0) begin
+                value  = (value * 16) + nibble;
+                digits = digits + 1;
+            end else if (digits > 0) begin
+                mem[next_addr] = value[7:0];
+                next_addr      = next_addr + 16'd1;
+                value          = 0;
+                digits         = 0;
+            end
+        end
+    endtask
+
+    task automatic release_reset();
+        repeat (4 * CE_DIV) @(negedge clk);
+        io_count = 0;
+        rst_n    = 1'b1;
+    endtask
+
+    // Runs to HALT. A program that never halts fails its case.
+    task automatic run();
+        int cycles = 0;
+        release_reset();
+        while (halt_n && (cycles < TIMEOUT_CYCLES * CE_DIV)) begin
+            @(negedge clk);
+            cycles = cycles + 1;
+        end
+        if (halt_n) begin
+            $display("  FAIL %s: no HALT within %0d cycles (PC=%04x)",
+                     test_name, TIMEOUT_CYCLES, dut.r_pc_q);
+            test_errors = test_errors + 1;
+        end
+        repeat (8 * CE_DIV) @(negedge clk);
+    endtask
+
+    task automatic run_cycles(input int cycles);
+        repeat (cycles * CE_DIV) @(negedge clk);
+    endtask
+
+    task automatic ck8(input string label, input logic [7:0] actual, input logic [7:0] expected);
+        if (actual !== expected) begin
+            $display("  FAIL %s: %s = %02x, expected %02x", test_name, label, actual, expected);
+            test_errors = test_errors + 1;
+        end
+    endtask
+
+    task automatic ck16(input string label, input logic [15:0] actual, input logic [15:0] expected);
+        if (actual !== expected) begin
+            $display("  FAIL %s: %s = %04x, expected %04x", test_name, label, actual, expected);
+            test_errors = test_errors + 1;
+        end
+    endtask
+
+    task automatic ckf(input logic [7:0] expected, input logic [7:0] mask = DOC_FLAGS);
+        if ((f & mask) !== (expected & mask)) begin
+            $display("  FAIL %s: F = %02x, expected %02x under mask %02x",
+                     test_name, f, expected, mask);
+            test_errors = test_errors + 1;
+        end
+    endtask
+
+    task automatic ckm(input logic [15:0] addr, input logic [7:0] expected);
+        if (mem[addr] !== expected) begin
+            $display("  FAIL %s: mem[%04x] = %02x, expected %02x",
+                     test_name, addr, mem[addr], expected);
+            test_errors = test_errors + 1;
+        end
+    endtask
+
+    task automatic ckio(input int index, input logic is_read, input logic [15:0] addr,
+                        input logic [7:0] data = 8'h00);
+        if (index >= io_count) begin
+            $display("  FAIL %s: I/O cycle %0d missing (%0d seen)", test_name, index, io_count);
+            test_errors = test_errors + 1;
+        end else if ((io_rd[index] !== is_read) || (io_adr[index] !== addr) ||
+                     (!is_read && (io_dat[index] !== data))) begin
+            $display("  FAIL %s: I/O %0d is rd=%b adr=%04x dat=%02x, expected rd=%b adr=%04x dat=%02x",
+                     test_name, index, io_rd[index], io_adr[index], io_dat[index],
+                     is_read, addr, data);
+            test_errors = test_errors + 1;
+        end
+    endtask
+
+    task automatic ckio_count(input int expected);
+        if (io_count != expected) begin
+            $display("  FAIL %s: %0d I/O cycles, expected %0d", test_name, io_count, expected);
+            test_errors = test_errors + 1;
+        end
+    endtask
+
+    task automatic finish_test();
+        if (test_errors == 0) tests_passed = tests_passed + 1;
+        else                  tests_failed = tests_failed + 1;
+    endtask
+
+    //--------------------------------------------------------------------------
+    // Cases that repeat across a register or address form
+    //--------------------------------------------------------------------------
+    // Sets F and A with POP AF so SP ends at 4002, then runs code from address 4.
+    task automatic load_flags(input logic [7:0] flags);
+        load(16'h0000, "31 00 40 F1");
+        mem[16'h4000] = flags;
+        mem[16'h4001] = 8'h00;
+    endtask
+
+    task automatic cond_cases();
+        string names [8] = '{"NZ", "Z", "NC", "C", "PO", "PE", "P", "M"};
+        logic [7:0] bits [4] = '{8'h40, 8'h01, 8'h04, 8'h80};
+        for (int cc = 0; cc < 8; cc++) begin
+            logic [7:0] set_flags = bits[cc / 2];
+            logic [7:0] true_f    = (cc % 2 == 1) ? set_flags : 8'h00;
+            logic [7:0] false_f   = (cc % 2 == 1) ? 8'h00 : set_flags;
+            logic [7:0] code_sel  = 8'(cc << 3);
+            for (int taken = 0; taken < 2; taken++) begin
+                logic [7:0] flags = (taken == 1) ? true_f : false_f;
+
+                start($sformatf("RET %s taken=%0d", names[cc], taken));
+                load_flags(flags);
+                load(16'h0004, $sformatf("%02X 3E 11 76", 8'hC0 | code_sel));
+                load(16'h4002, "00 20");
+                load(16'h2000, "3E 55 76");
+                run();
+                ck8("A", a, (taken == 1) ? 8'h55 : 8'h11);
+                ck16("SP", sp, (taken == 1) ? 16'h4004 : 16'h4002);
+                finish_test();
+
+                start($sformatf("JP %s taken=%0d", names[cc], taken));
+                load_flags(flags);
+                load(16'h0004, $sformatf("%02X 00 20 3E 11 76", 8'hC2 | code_sel));
+                load(16'h2000, "3E 55 76");
+                run();
+                ck8("A", a, (taken == 1) ? 8'h55 : 8'h11);
+                finish_test();
+
+                start($sformatf("CALL %s taken=%0d", names[cc], taken));
+                load_flags(flags);
+                load(16'h0004, $sformatf("%02X 00 20 3E 11 76", 8'hC4 | code_sel));
+                load(16'h2000, "3E 55 76");
+                run();
+                ck8("A", a, (taken == 1) ? 8'h55 : 8'h11);
+                ck16("SP", sp, (taken == 1) ? 16'h4000 : 16'h4002);
+                if (taken == 1) begin
+                    ckm(16'h4000, 8'h07);
+                    ckm(16'h4001, 8'h00);
+                end
+                finish_test();
+
+                if (cc < 4) begin
+                    start($sformatf("JR %s taken=%0d", names[cc], taken));
+                    load_flags(flags);
+                    load(16'h0004, $sformatf("%02X 03 3E 11 76 3E 55 76", 8'h20 | code_sel));
+                    run();
+                    ck8("A", a, (taken == 1) ? 8'h55 : 8'h11);
+                    finish_test();
+                end
+            end
+        end
+    endtask
+
+    // Runs one CB operation on B, on (HL), and on (IX+d) and (IY+d).
+    task automatic cb_case(input string name, input logic [7:0] op, input logic [7:0] value,
+                           input logic [7:0] result, input logic [7:0] flags,
+                           input logic [7:0] mask, input logic writes);
+        start({name, " B"});
+        load(16'h0000, $sformatf("06 %02X CB %02X 76", value, op));
+        run();
+        ck8("B", b, writes ? result : value);
+        ckf(flags, mask);
+        finish_test();
+
+        start({name, " (HL)"});
+        load(16'h0000, $sformatf("21 00 40 CB %02X 76", op | 8'h06));
+        mem[16'h4000] = value;
+        run();
+        ckm(16'h4000, writes ? result : value);
+        ckf(flags, mask);
+        finish_test();
+
+        start({name, " (IX+d)"});
+        load(16'h0000, $sformatf("DD 21 00 40 DD CB 01 %02X 76", op | 8'h06));
+        mem[16'h4001] = value;
+        run();
+        ckm(16'h4001, writes ? result : value);
+        ckf(flags, mask);
+        finish_test();
+
+        start({name, " (IY+d)"});
+        load(16'h0000, $sformatf("FD 21 00 40 FD CB 01 %02X 76", op | 8'h06));
+        mem[16'h4001] = value;
+        run();
+        ckm(16'h4001, writes ? result : value);
+        ckf(flags, mask);
+        finish_test();
+    endtask
+
+    // Runs one DD or FD form; hex code uses the prefix given.
+    task automatic index_cases(input string reg_name, input string prefix);
+        start({"LD ", reg_name, ",nn and LD (", reg_name, "+d),r"});
+        load(16'h0000, {prefix, " 21 00 40 3E 5A ", prefix, " 77 01 76"});
+        run();
+        ckm(16'h4001, 8'h5A);
+        finish_test();
+
+        start({"LD (", reg_name, "-d),r"});
+        load(16'h0000, {prefix, " 21 01 40 3E 5A ", prefix, " 77 FF 76"});
+        run();
+        ckm(16'h4000, 8'h5A);
+        finish_test();
+
+        start({"LD A,(", reg_name, "+d)"});
+        load(16'h0000, {prefix, " 21 00 40 ", prefix, " 7E 01 76"});
+        mem[16'h4001] = 8'h77;
+        run();
+        ck8("A", a, 8'h77);
+        finish_test();
+
+        start({"LD (", reg_name, "+d),n"});
+        load(16'h0000, {prefix, " 21 00 40 ", prefix, " 36 01 5A 76"});
+        run();
+        ckm(16'h4001, 8'h5A);
+        finish_test();
+
+        start({"INC (", reg_name, "+d)"});
+        load(16'h0000, {prefix, " 21 00 40 ", prefix, " 34 01 76"});
+        mem[16'h4001] = 8'h7F;
+        run();
+        ckm(16'h4001, 8'h80);
+        ckf(8'h94);
+        finish_test();
+
+        start({"DEC (", reg_name, "+d)"});
+        load(16'h0000, {prefix, " 21 00 40 ", prefix, " 35 01 76"});
+        mem[16'h4001] = 8'h00;
+        run();
+        ckm(16'h4001, 8'hFF);
+        ckf(8'h92);
+        finish_test();
+
+        start({"ADD A,(", reg_name, "+d)"});
+        load(16'h0000, {"3E 10 ", prefix, " 21 00 40 ", prefix, " 86 01 76"});
+        mem[16'h4001] = 8'h20;
+        run();
+        ck8("A", a, 8'h30);
+        finish_test();
+
+        start({"ADC A,(", reg_name, "+d)"});
+        load(16'h0000, {"3E FF C6 01 3E 10 ", prefix, " 21 00 40 ", prefix, " 8E 01 76"});
+        mem[16'h4001] = 8'h20;
+        run();
+        ck8("A", a, 8'h31);
+        finish_test();
+
+        start({"SBC A,(", reg_name, "+d)"});
+        load(16'h0000, {"3E FF C6 01 3E 30 ", prefix, " 21 00 40 ", prefix, " 9E 01 76"});
+        mem[16'h4001] = 8'h10;
+        run();
+        ck8("A", a, 8'h1F);
+        finish_test();
+
+        start({"CP (", reg_name, "+d)"});
+        load(16'h0000, {"3E 10 ", prefix, " 21 00 40 ", prefix, " BE 01 76"});
+        mem[16'h4001] = 8'h20;
+        run();
+        ck8("A", a, 8'h10);
+        ckf(8'h83);
+        finish_test();
+
+        start({"ADD ", reg_name, ",BC"});
+        load(16'h0000, {prefix, " 21 00 10 01 34 12 ", prefix, " 09 76"});
+        run();
+        ck16(reg_name, (prefix == "DD") ? ix : iy, 16'h2234);
+        finish_test();
+
+        start({"INC and DEC ", reg_name});
+        load(16'h0000, {prefix, " 21 FF 00 ", prefix, " 23 ", prefix, " 23 ", prefix, " 2B 76"});
+        run();
+        ck16(reg_name, (prefix == "DD") ? ix : iy, 16'h0100);
+        finish_test();
+
+        start({"PUSH and POP ", reg_name});
+        load(16'h0000, {"31 00 40 ", prefix, " 21 34 12 ", prefix, " E5 D1 D5 ",
+                        prefix, " 21 00 00 ", prefix, " E1 76"});
+        run();
+        ck16("DE", de, 16'h1234);
+        ck16(reg_name, (prefix == "DD") ? ix : iy, 16'h1234);
+        ck16("SP", sp, 16'h4000);
+        finish_test();
+
+        start({"JP (", reg_name, ")"});
+        load(16'h0000, {prefix, " 21 00 20 ", prefix, " E9 3E 11 76"});
+        load(16'h2000, "3E 55 76");
+        run();
+        ck8("A", a, 8'h55);
+        finish_test();
+
+        start({"LD SP,", reg_name});
+        load(16'h0000, {prefix, " 21 34 12 ", prefix, " F9 76"});
+        run();
+        ck16("SP", sp, 16'h1234);
+        finish_test();
+
+        start({"LD (nn),", reg_name, " and LD ", reg_name, ",(nn)"});
+        load(16'h0000, {prefix, " 21 34 12 ", prefix, " 22 00 40 ", prefix, " 21 00 00 ",
+                        prefix, " 2A 00 40 76"});
+        run();
+        ckm(16'h4000, 8'h34);
+        ckm(16'h4001, 8'h12);
+        ck16(reg_name, (prefix == "DD") ? ix : iy, 16'h1234);
+        finish_test();
+
+        start({"EX (SP),", reg_name});
+        load(16'h0000, {prefix, " 21 34 12 31 00 40 ", prefix, " E3 76"});
+        load(16'h4000, "CD AB");
+        run();
+        ck16(reg_name, (prefix == "DD") ? ix : iy, 16'hABCD);
+        ckm(16'h4000, 8'h34);
+        ckm(16'h4001, 8'h12);
+        ck16("SP", sp, 16'h4000);
+        finish_test();
+    endtask
+
+    //--------------------------------------------------------------------------
+    // Test sequence
+    //--------------------------------------------------------------------------
+    initial begin
+        foreach (mem[i]) mem[i] = 8'h00;
+
+        //----------------------------------------------------------------------
+        // 8-bit load
+        //----------------------------------------------------------------------
+        start("LD r,n and LD r,r");
+        load(16'h0000, "06 12 48 51 5A 63 6C 7D 76");
+        run();
+        ck8("A", a, 8'h12);
+        ck16("BC", bc, 16'h1212);
+        ck16("DE", de, 16'h1212);
+        ck16("HL", hl, 16'h1212);
+        finish_test();
+
+        start("LD r,(HL)");
+        load(16'h0000, "21 00 40 7E 76");
+        mem[16'h4000] = 8'h77;
+        run();
+        ck8("A", a, 8'h77);
+        finish_test();
+
+        start("LD (HL),r");
+        load(16'h0000, "21 00 40 3E 5A 77 76");
+        run();
+        ckm(16'h4000, 8'h5A);
+        finish_test();
+
+        start("LD (HL),n");
+        load(16'h0000, "21 00 40 36 5A 76");
+        run();
+        ckm(16'h4000, 8'h5A);
+        finish_test();
+
+        start("LD A,(BC)");
+        load(16'h0000, "01 00 40 0A 76");
+        mem[16'h4000] = 8'h77;
+        run();
+        ck8("A", a, 8'h77);
+        finish_test();
+
+        start("LD A,(DE)");
+        load(16'h0000, "11 00 40 1A 76");
+        mem[16'h4000] = 8'h77;
+        run();
+        ck8("A", a, 8'h77);
+        finish_test();
+
+        start("LD (BC),A");
+        load(16'h0000, "01 00 40 3E 5A 02 76");
+        run();
+        ckm(16'h4000, 8'h5A);
+        finish_test();
+
+        start("LD (DE),A");
+        load(16'h0000, "11 00 40 3E 5A 12 76");
+        run();
+        ckm(16'h4000, 8'h5A);
+        finish_test();
+
+        start("LD A,(nn)");
+        load(16'h0000, "3A 00 40 76");
+        mem[16'h4000] = 8'h77;
+        run();
+        ck8("A", a, 8'h77);
+        finish_test();
+
+        start("LD (nn),A");
+        load(16'h0000, "3E 5A 32 00 40 76");
+        run();
+        ckm(16'h4000, 8'h5A);
+        finish_test();
+
+        start("LD I,A and LD A,I");
+        load(16'h0000, "3E 40 ED 47 3E 00 ED 57 76");
+        run();
+        ck8("A", a, 8'h40);
+        finish_test();
+
+        start("LD R,A and LD A,R");
+        load(16'h0000, "3E 40 ED 4F ED 5F 76");
+        run();
+        ck8("A", a, 8'h42);
+        finish_test();
+
+        //----------------------------------------------------------------------
+        // 16-bit load and stack
+        //----------------------------------------------------------------------
+        start("LD (nn),HL and LD HL,(nn)");
+        load(16'h0000, "21 34 12 22 00 40 21 00 00 2A 00 40 76");
+        run();
+        ckm(16'h4000, 8'h34);
+        ckm(16'h4001, 8'h12);
+        ck16("HL", hl, 16'h1234);
+        finish_test();
+
+        start("LD (nn),BC and LD DE,(nn)");
+        load(16'h0000, "01 34 12 ED 43 00 40 ED 5B 00 40 76");
+        run();
+        ckm(16'h4000, 8'h34);
+        ckm(16'h4001, 8'h12);
+        ck16("DE", de, 16'h1234);
+        finish_test();
+
+        start("LD SP,HL");
+        load(16'h0000, "21 34 12 F9 76");
+        run();
+        ck16("SP", sp, 16'h1234);
+        finish_test();
+
+        start("PUSH and POP");
+        load(16'h0000, "31 00 40 01 34 12 C5 D1 76");
+        run();
+        ck16("DE", de, 16'h1234);
+        ck16("SP", sp, 16'h4000);
+        finish_test();
+
+        start("PUSH AF and POP BC");
+        load(16'h0000, "31 00 40 3E 12 AF 3E 12 F5 C1 76");
+        run();
+        ck16("BC", bc, 16'h1244);
+        finish_test();
+
+        //----------------------------------------------------------------------
+        // Exchange
+        //----------------------------------------------------------------------
+        start("EX DE,HL");
+        load(16'h0000, "11 34 12 21 78 56 EB 76");
+        run();
+        ck16("DE", de, 16'h5678);
+        ck16("HL", hl, 16'h1234);
+        finish_test();
+
+        start("EX AF,AF'");
+        load(16'h0000, "3E 11 08 3E 22 08 76");
+        run();
+        ck8("A", a, 8'h11);
+        finish_test();
+
+        start("EXX");
+        load(16'h0000, "01 11 11 11 22 22 21 33 33 D9 01 00 00 11 00 00 21 00 00 D9 76");
+        run();
+        ck16("BC", bc, 16'h1111);
+        ck16("DE", de, 16'h2222);
+        ck16("HL", hl, 16'h3333);
+        finish_test();
+
+        start("EX (SP),HL");
+        load(16'h0000, "31 00 40 21 34 12 E3 76");
+        load(16'h4000, "CD AB");
+        run();
+        ck16("HL", hl, 16'hABCD);
+        ckm(16'h4000, 8'h34);
+        ckm(16'h4001, 8'h12);
+        ck16("SP", sp, 16'h4000);
+        finish_test();
+
+        //----------------------------------------------------------------------
+        // 8-bit arithmetic and logic
+        //----------------------------------------------------------------------
+        start("ADD A,r");
+        load(16'h0000, "3E 7F 06 01 80 76");
+        run();
+        ck8("A", a, 8'h80);
+        ckf(8'h94);
+        finish_test();
+
+        start("ADD A,(HL)");
+        load(16'h0000, "21 00 40 3E 10 86 76");
+        mem[16'h4000] = 8'h20;
+        run();
+        ck8("A", a, 8'h30);
+        finish_test();
+
+        start("ADC A,r");
+        load(16'h0000, "3E FF C6 01 3E 10 06 20 88 76");
+        run();
+        ck8("A", a, 8'h31);
+        ckf(8'h00);
+        finish_test();
+
+        start("ADC A,(HL)");
+        load(16'h0000, "3E FF C6 01 21 00 40 3E 10 8E 76");
+        mem[16'h4000] = 8'h20;
+        run();
+        ck8("A", a, 8'h31);
+        finish_test();
+
+        start("ADC A,n");
+        load(16'h0000, "3E FF C6 01 3E 10 CE 20 76");
+        run();
+        ck8("A", a, 8'h31);
+        finish_test();
+
+        start("SUB r");
+        load(16'h0000, "3E 10 06 01 90 76");
+        run();
+        ck8("A", a, 8'h0F);
+        ckf(8'h12);
+        finish_test();
+
+        start("SUB n");
+        load(16'h0000, "3E 10 D6 01 76");
+        run();
+        ck8("A", a, 8'h0F);
+        ckf(8'h12);
+        finish_test();
+
+        start("SBC A,r");
+        load(16'h0000, "3E FF C6 01 3E 30 06 10 98 76");
+        run();
+        ck8("A", a, 8'h1F);
+        ckf(8'h12);
+        finish_test();
+
+        start("SBC A,(HL)");
+        load(16'h0000, "3E FF C6 01 21 00 40 3E 30 9E 76");
+        mem[16'h4000] = 8'h10;
+        run();
+        ck8("A", a, 8'h1F);
+        finish_test();
+
+        start("SBC A,n");
+        load(16'h0000, "3E FF C6 01 3E 30 DE 10 76");
+        run();
+        ck8("A", a, 8'h1F);
+        finish_test();
+
+        start("AND n");
+        load(16'h0000, "3E F0 E6 3C 76");
+        run();
+        ck8("A", a, 8'h30);
+        ckf(8'h14);
+        finish_test();
+
+        start("AND r");
+        load(16'h0000, "3E F0 06 3C A0 76");
+        run();
+        ck8("A", a, 8'h30);
+        ckf(8'h14);
+        finish_test();
+
+        start("OR n");
+        load(16'h0000, "3E F0 F6 0F 76");
+        run();
+        ck8("A", a, 8'hFF);
+        ckf(8'h84);
+        finish_test();
+
+        start("OR r");
+        load(16'h0000, "3E F0 06 0F B0 76");
+        run();
+        ck8("A", a, 8'hFF);
+        ckf(8'h84);
+        finish_test();
+
+        start("XOR n");
+        load(16'h0000, "3E 0F EE FF 76");
+        run();
+        ck8("A", a, 8'hF0);
+        ckf(8'h84);
+        finish_test();
+
+        start("XOR r");
+        load(16'h0000, "3E 0F 06 FF A8 76");
+        run();
+        ck8("A", a, 8'hF0);
+        ckf(8'h84);
+        finish_test();
+
+        start("CP n");
+        load(16'h0000, "3E 10 FE 20 76");
+        run();
+        ck8("A", a, 8'h10);
+        ckf(8'h83);
+        finish_test();
+
+        start("CP r");
+        load(16'h0000, "3E 10 06 20 B8 76");
+        run();
+        ck8("A", a, 8'h10);
+        ckf(8'h83);
+        finish_test();
+
+        start("CP (HL)");
+        load(16'h0000, "21 00 40 3E 10 BE 76");
+        mem[16'h4000] = 8'h20;
+        run();
+        ck8("A", a, 8'h10);
+        ckf(8'h83);
+        finish_test();
+
+        start("INC r");
+        load(16'h0000, "3E 7F 3C 76");
+        run();
+        ck8("A", a, 8'h80);
+        ckf(8'h94);
+        finish_test();
+
+        start("DEC r");
+        load(16'h0000, "3E 00 3D 76");
+        run();
+        ck8("A", a, 8'hFF);
+        ckf(8'h92);
+        finish_test();
+
+        start("INC (HL)");
+        load(16'h0000, "21 00 40 34 76");
+        mem[16'h4000] = 8'h7F;
+        run();
+        ckm(16'h4000, 8'h80);
+        ckf(8'h94);
+        finish_test();
+
+        start("DEC (HL)");
+        load(16'h0000, "21 00 40 35 76");
+        mem[16'h4000] = 8'h00;
+        run();
+        ckm(16'h4000, 8'hFF);
+        ckf(8'h92);
+        finish_test();
+
+        //----------------------------------------------------------------------
+        // General-purpose arithmetic and CPU control
+        //----------------------------------------------------------------------
+        start("DAA after ADD");
+        load(16'h0000, "3E 15 C6 27 27 76");
+        run();
+        ck8("A", a, 8'h42);
+        ckf(8'h14);
+        finish_test();
+
+        start("DAA after SUB");
+        load(16'h0000, "3E 42 D6 15 27 76");
+        run();
+        ck8("A", a, 8'h27);
+        ckf(8'h06);
+        finish_test();
+
+        start("CPL");
+        load(16'h0000, "3E 35 2F 76");
+        run();
+        ck8("A", a, 8'hCA);
+        ckf(8'h12, 8'h12);
+        finish_test();
+
+        start("NEG");
+        load(16'h0000, "3E 01 ED 44 76");
+        run();
+        ck8("A", a, 8'hFF);
+        ckf(8'h93);
+        finish_test();
+
+        start("SCF");
+        load(16'h0000, "AF 37 76");
+        run();
+        ckf(8'h45);
+        finish_test();
+
+        start("CCF");
+        load(16'h0000, "AF 37 3F 76");
+        run();
+        ckf(8'h54);
+        finish_test();
+
+        start("IM 1");
+        load(16'h0000, "ED 56 76");
+        run();
+        ck8("IM", 8'(dut.u_register_file.r_im_q), 8'h01);
+        finish_test();
+
+        start("IM 2");
+        load(16'h0000, "ED 5E 76");
+        run();
+        ck8("IM", 8'(dut.u_register_file.r_im_q), 8'h02);
+        finish_test();
+
+        //----------------------------------------------------------------------
+        // 16-bit arithmetic
+        //----------------------------------------------------------------------
+        start("ADD HL,rr");
+        load(16'h0000, "21 00 10 01 34 12 09 76");
+        run();
+        ck16("HL", hl, 16'h2234);
+        ckf(8'h00, 8'h13);
+        finish_test();
+
+        start("ADC HL,rr");
+        load(16'h0000, "3E FF C6 01 21 00 10 01 34 12 ED 4A 76");
+        run();
+        ck16("HL", hl, 16'h2235);
+        ckf(8'h00, 8'h13);
+        finish_test();
+
+        start("SBC HL,rr");
+        load(16'h0000, "3E FF C6 01 21 00 10 01 01 00 ED 42 76");
+        run();
+        ck16("HL", hl, 16'h0FFE);
+        ckf(8'h12, 8'h13);
+        finish_test();
+
+        start("INC rr and DEC rr");
+        load(16'h0000, "01 FF 00 03 03 0B 76");
+        run();
+        ck16("BC", bc, 16'h0100);
+        finish_test();
+
+        //----------------------------------------------------------------------
+        // Rotates and bit operations
+        //----------------------------------------------------------------------
+        start("RLCA");
+        load(16'h0000, "3E 81 07 76");
+        run();
+        ck8("A", a, 8'h03);
+        ckf(8'h01, 8'h13);
+        finish_test();
+
+        start("RRCA");
+        load(16'h0000, "3E 81 0F 76");
+        run();
+        ck8("A", a, 8'hC0);
+        ckf(8'h01, 8'h13);
+        finish_test();
+
+        start("RLA");
+        load(16'h0000, "3E 81 17 76");
+        run();
+        ck8("A", a, 8'h02);
+        ckf(8'h01, 8'h13);
+        finish_test();
+
+        start("RRA");
+        load(16'h0000, "3E 81 1F 76");
+        run();
+        ck8("A", a, 8'h40);
+        ckf(8'h01, 8'h13);
+        finish_test();
+
+        //      name       op     in     result flags  mask   writes
+        cb_case("RLC",     8'h00, 8'h81, 8'h03, 8'h05, 8'hD7, 1'b1);
+        cb_case("RRC",     8'h08, 8'h81, 8'hC0, 8'h85, 8'hD7, 1'b1);
+        cb_case("RL",      8'h10, 8'h81, 8'h02, 8'h01, 8'hD7, 1'b1);
+        cb_case("RR",      8'h18, 8'h81, 8'h40, 8'h01, 8'hD7, 1'b1);
+        cb_case("SLA",     8'h20, 8'h81, 8'h02, 8'h01, 8'hD7, 1'b1);
+        cb_case("SRA",     8'h28, 8'h81, 8'hC0, 8'h85, 8'hD7, 1'b1);
+        cb_case("SRL",     8'h38, 8'h81, 8'h40, 8'h01, 8'hD7, 1'b1);
+        cb_case("BIT 7",   8'h78, 8'h80, 8'h80, 8'h10, 8'h52, 1'b0);
+        cb_case("BIT 0",   8'h40, 8'h80, 8'h80, 8'h50, 8'h52, 1'b0);
+        cb_case("SET 0",   8'hC0, 8'h80, 8'h81, 8'h00, 8'h00, 1'b1);
+        cb_case("RES 7",   8'hB8, 8'h80, 8'h00, 8'h00, 8'h00, 1'b1);
+
+        start("RLD");
+        load(16'h0000, "21 00 40 3E 7A ED 6F 76");
+        mem[16'h4000] = 8'h31;
+        run();
+        ck8("A", a, 8'h73);
+        ckm(16'h4000, 8'h1A);
+        finish_test();
+
+        start("RRD");
+        load(16'h0000, "21 00 40 3E 84 ED 67 76");
+        mem[16'h4000] = 8'h20;
+        run();
+        ck8("A", a, 8'h80);
+        ckm(16'h4000, 8'h42);
+        finish_test();
+
+        //----------------------------------------------------------------------
+        // Jumps, calls and returns
+        //----------------------------------------------------------------------
+        start("JP nn");
+        load(16'h0000, "C3 00 20 3E 11 76");
+        load(16'h2000, "3E 55 76");
+        run();
+        ck8("A", a, 8'h55);
+        finish_test();
+
+        start("JP (HL)");
+        load(16'h0000, "21 00 20 E9 3E 11 76");
+        load(16'h2000, "3E 55 76");
+        run();
+        ck8("A", a, 8'h55);
+        finish_test();
+
+        start("JR e");
+        load(16'h0000, "18 03 3E 11 76 3E 55 76");
+        run();
+        ck8("A", a, 8'h55);
+        finish_test();
+
+        start("JR backward");
+        load(16'h0000, "18 03 3E 55 76 18 FB 3E 11 76");
+        run();
+        ck8("A", a, 8'h55);
+        finish_test();
+
+        start("DJNZ");
+        load(16'h0000, "06 03 3C 10 FD 76");
+        run();
+        ck8("A", a, 8'h03);
+        ck8("B", b, 8'h00);
+        finish_test();
+
+        start("CALL and RET");
+        load(16'h0000, "31 00 40 CD 00 20 76");
+        load(16'h2000, "3E 55 C9");
+        run();
+        ck8("A", a, 8'h55);
+        ck16("SP", sp, 16'h4000);
+        ckm(16'h3FFE, 8'h06);
+        ckm(16'h3FFF, 8'h00);
+        finish_test();
+
+        start("RST");
+        load(16'h0000, "31 00 40 DF 76");
+        load(16'h0018, "3E 66 C9");
+        run();
+        ck8("A", a, 8'h66);
+        ck16("SP", sp, 16'h4000);
+        ckm(16'h3FFE, 8'h04);
+        ckm(16'h3FFF, 8'h00);
+        finish_test();
+
+        cond_cases();
+
+        //----------------------------------------------------------------------
+        // Block move and search
+        //----------------------------------------------------------------------
+        start("LDI");
+        load(16'h0000, "21 00 40 11 00 50 01 02 00 ED A0 76");
+        mem[16'h4000] = 8'h77;
+        run();
+        ckm(16'h5000, 8'h77);
+        ck16("HL", hl, 16'h4001);
+        ck16("DE", de, 16'h5001);
+        ck16("BC", bc, 16'h0001);
+        ckf(8'h04, 8'h16);
+        finish_test();
+
+        start("LDD");
+        load(16'h0000, "21 00 40 11 00 50 01 01 00 ED A8 76");
+        mem[16'h4000] = 8'h77;
+        run();
+        ckm(16'h5000, 8'h77);
+        ck16("HL", hl, 16'h3FFF);
+        ck16("DE", de, 16'h4FFF);
+        ck16("BC", bc, 16'h0000);
+        ckf(8'h00, 8'h16);
+        finish_test();
+
+        start("LDIR");
+        load(16'h0000, "21 00 40 11 00 50 01 03 00 ED B0 76");
+        load(16'h4000, "11 22 33");
+        run();
+        ckm(16'h5000, 8'h11);
+        ckm(16'h5002, 8'h33);
+        ck16("HL", hl, 16'h4003);
+        ck16("BC", bc, 16'h0000);
+        finish_test();
+
+        start("LDDR");
+        load(16'h0000, "21 02 40 11 02 50 01 03 00 ED B8 76");
+        load(16'h4000, "11 22 33");
+        run();
+        ckm(16'h5000, 8'h11);
+        ckm(16'h5002, 8'h33);
+        ck16("HL", hl, 16'h3FFF);
+        ck16("BC", bc, 16'h0000);
+        finish_test();
+
+        start("CPI");
+        load(16'h0000, "21 00 40 01 02 00 3E 55 ED A1 76");
+        mem[16'h4000] = 8'h55;
+        run();
+        ck8("A", a, 8'h55);
+        ck16("HL", hl, 16'h4001);
+        ck16("BC", bc, 16'h0001);
+        ckf(8'h46, 8'h46);
+        finish_test();
+
+        start("CPD");
+        load(16'h0000, "21 00 40 01 01 00 3E 55 ED A9 76");
+        mem[16'h4000] = 8'h11;
+        run();
+        ck16("HL", hl, 16'h3FFF);
+        ck16("BC", bc, 16'h0000);
+        ckf(8'h02, 8'h46);
+        finish_test();
+
+        start("CPIR");
+        load(16'h0000, "21 00 40 01 05 00 3E 55 ED B1 76");
+        load(16'h4000, "11 55");
+        run();
+        ck16("HL", hl, 16'h4002);
+        ck16("BC", bc, 16'h0003);
+        ckf(8'h46, 8'h46);
+        finish_test();
+
+        start("CPDR");
+        load(16'h0000, "21 01 40 01 05 00 3E 55 ED B9 76");
+        load(16'h4000, "55 11");
+        run();
+        ck16("HL", hl, 16'h3FFF);
+        ck16("BC", bc, 16'h0003);
+        ckf(8'h46, 8'h46);
+        finish_test();
+
+        //----------------------------------------------------------------------
+        // I/O
+        //----------------------------------------------------------------------
+        start("IN A,(n)");
+        load(16'h0000, "3E 25 DB 08 76");
+        run();
+        ck8("A", a, IO_READ_VALUE);
+        ckf(8'h00);
+        ckio_count(1);
+        ckio(0, 1'b1, 16'h2508);
+        finish_test();
+
+        start("OUT (n),A");
+        load(16'h0000, "3E 37 D3 05 76");
+        run();
+        ckio_count(1);
+        ckio(0, 1'b0, 16'h3705, 8'h37);
+        finish_test();
+
+        start("IN r,(C)");
+        load(16'h0000, "01 0B F3 ED 78 76");
+        run();
+        ck8("A", a, IO_READ_VALUE);
+        ckf(8'h04);
+        ckio_count(1);
+        ckio(0, 1'b1, 16'hF30B);
+        finish_test();
+
+        start("OUT (C),r");
+        load(16'h0000, "01 10 02 3E 5A ED 79 76");
+        run();
+        ckio_count(1);
+        ckio(0, 1'b0, 16'h0210, 8'h5A);
+        finish_test();
+
+        start("INI");
+        load(16'h0000, "21 00 40 01 10 02 ED A2 76");
+        run();
+        ckm(16'h4000, IO_READ_VALUE);
+        ck16("HL", hl, 16'h4001);
+        ck16("BC", bc, 16'h0110);
+        ckf(8'h00, 8'h40);
+        ckio_count(1);
+        ckio(0, 1'b1, 16'h0210);
+        finish_test();
+
+        start("IND");
+        load(16'h0000, "21 00 40 01 10 01 ED AA 76");
+        run();
+        ckm(16'h4000, IO_READ_VALUE);
+        ck16("HL", hl, 16'h3FFF);
+        ck16("BC", bc, 16'h0010);
+        ckf(8'h40, 8'h40);
+        ckio_count(1);
+        ckio(0, 1'b1, 16'h0110);
+        finish_test();
+
+        start("INIR");
+        load(16'h0000, "21 00 40 01 10 02 ED B2 76");
+        run();
+        ckm(16'h4000, IO_READ_VALUE);
+        ckm(16'h4001, IO_READ_VALUE);
+        ck16("HL", hl, 16'h4002);
+        ck16("BC", bc, 16'h0010);
+        ckf(8'h40, 8'h40);
+        ckio_count(2);
+        ckio(0, 1'b1, 16'h0210);
+        ckio(1, 1'b1, 16'h0110);
+        finish_test();
+
+        start("INDR");
+        load(16'h0000, "21 01 40 01 10 02 ED BA 76");
+        run();
+        ckm(16'h4001, IO_READ_VALUE);
+        ckm(16'h4000, IO_READ_VALUE);
+        ck16("HL", hl, 16'h3FFF);
+        ck16("BC", bc, 16'h0010);
+        ckio_count(2);
+        finish_test();
+
+        // The output block forms decrement B before it reaches the address bus.
+        start("OUTI");
+        load(16'h0000, "21 00 40 01 10 02 ED A3 76");
+        mem[16'h4000] = 8'hA1;
+        run();
+        ck16("HL", hl, 16'h4001);
+        ck16("BC", bc, 16'h0110);
+        ckf(8'h00, 8'h40);
+        ckio_count(1);
+        ckio(0, 1'b0, 16'h0110, 8'hA1);
+        finish_test();
+
+        start("OUTD");
+        load(16'h0000, "21 00 40 01 10 01 ED AB 76");
+        mem[16'h4000] = 8'hA1;
+        run();
+        ck16("HL", hl, 16'h3FFF);
+        ck16("BC", bc, 16'h0010);
+        ckf(8'h40, 8'h40);
+        ckio_count(1);
+        ckio(0, 1'b0, 16'h0010, 8'hA1);
+        finish_test();
+
+        start("OTIR");
+        load(16'h0000, "21 00 40 01 10 02 ED B3 76");
+        load(16'h4000, "A1 A2");
+        run();
+        ck16("HL", hl, 16'h4002);
+        ck16("BC", bc, 16'h0010);
+        ckf(8'h40, 8'h40);
+        ckio_count(2);
+        ckio(0, 1'b0, 16'h0110, 8'hA1);
+        ckio(1, 1'b0, 16'h0010, 8'hA2);
+        finish_test();
+
+        start("OTDR");
+        load(16'h0000, "21 01 40 01 10 02 ED BB 76");
+        load(16'h4000, "A1 A2");
+        run();
+        ck16("HL", hl, 16'h3FFF);
+        ck16("BC", bc, 16'h0010);
+        ckio_count(2);
+        ckio(0, 1'b0, 16'h0110, 8'hA2);
+        ckio(1, 1'b0, 16'h0010, 8'hA1);
+        finish_test();
+
+        //----------------------------------------------------------------------
+        // Index registers
+        //----------------------------------------------------------------------
+        index_cases("IX", "DD");
+        index_cases("IY", "FD");
+
+        //----------------------------------------------------------------------
+        // Interrupts
+        //----------------------------------------------------------------------
+        start("INT in IM 1, waking HALT");
+        load(16'h0000, "31 00 40 ED 56 FB 76");
+        load(16'h0038, "3E 77 18 FE");
+        int_n = 1'b0;
+        release_reset();
+        run_cycles(400);
+        ck8("A", a, 8'h77);
+        ck16("SP", sp, 16'h3FFE);
+        ck8("IFF1", 8'(dut.u_register_file.r_iff1_q), 8'h00);
+        finish_test();
+
+        start("INT masked by DI");
+        load(16'h0000, "31 00 40 3E 11 76");
+        load(16'h0038, "3E 77 76");
+        int_n = 1'b0;
+        release_reset();
+        run_cycles(400);
+        ck8("A", a, 8'h11);
+        finish_test();
+
+        start("INT in IM 2");
+        load(16'h0000, "31 00 40 3E 20 ED 47 ED 5E FB 76");
+        load(16'h2010, "00 30");
+        load(16'h3000, "3E 99 18 FE");
+        int_vector = 8'h10;
+        int_n = 1'b0;
+        release_reset();
+        run_cycles(600);
+        ck8("A", a, 8'h99);
+        ck16("SP", sp, 16'h3FFE);
+        finish_test();
+
+        start("INT in IM 0 with RST on the bus");
+        load(16'h0000, "31 00 40 ED 46 FB 76");
+        load(16'h0028, "3E 88 18 FE");
+        int_vector = 8'hEF;
+        int_n = 1'b0;
+        release_reset();
+        run_cycles(400);
+        ck8("A", a, 8'h88);
+        ck16("SP", sp, 16'h3FFE);
+        finish_test();
+
+        start("NMI and RETN");
+        load(16'h0000, "31 00 40 3E 11 18 FE");
+        load(16'h0066, "06 22 ED 45");
+        release_reset();
+        run_cycles(100);
+        nmi_n = 1'b0;
+        run_cycles(200);
+        ck16("BC high byte", {8'h00, b}, 16'h0022);
+        ck16("SP", sp, 16'h4000);
+        finish_test();
+
+        $display("[z80_isa_tb] CE_DIV=%0d: %0d passed, %0d failed",
+                 CE_DIV, tests_passed, tests_failed);
+        if (tests_failed != 0)
+            $fatal(1, "[z80_isa_tb] FAIL");
+        $display("[z80_isa_tb] PASS");
+        $finish;
+    end
+
+endmodule

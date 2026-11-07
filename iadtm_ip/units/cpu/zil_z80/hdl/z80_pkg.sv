@@ -16,8 +16,8 @@ package z80_pkg;
     //-----------------------------------------------------------------------------------
     //  Type definitions
     //-----------------------------------------------------------------------------------
-    typedef logic [3:0] z80_state_t;                    // Expanded to 4 bits for more control states
-    typedef logic [6:0] z80_exec_t;                     // Expanded to 7 bits for ED/DD/FD prefix exec classes
+    typedef logic [4:0] z80_state_t;                    // Control state
+    typedef logic [7:0] z80_exec_t;                     // Execution class
     typedef logic [2:0] z80_reg_sel_t;                  // 3-bit register selector (for 8 registers: A, B, C, D, E, H, L, and (HL))
     typedef logic [1:0] z80_rrpair_sel_t;               // 16-bit register pair selector
     typedef logic [1:0] z80_idx_sel_t;                  // Index register selector: IDX_HL / IDX_IX / IDX_IY
@@ -42,6 +42,9 @@ package z80_pkg;
     localparam z80_state_t S_STACK_RD1  = 4'd13;         // Stack read  cycle 1: low byte  <- (SP);   latch low byte
     localparam z80_state_t S_STACK_RD2  = 4'd14;         // Stack read  cycle 2: high byte <- (SP+1); SP updated to SP+2
     localparam z80_state_t S_LDI_WB     = 4'd15;         // LDI/LDD/LDIR/LDDR writeback: write HL± and BC-- after S_MEM_WR
+    localparam z80_state_t S_IDX_D      = 5'd16;         // DD/FD CB: read the displacement byte
+    localparam z80_state_t S_IDX_OP     = 5'd17;         // DD/FD CB: read the final opcode byte
+    localparam z80_state_t S_INT_ACK    = 5'd18;         // Maskable interrupt acknowledge: M1 with IORQ; sample the vector
     // Instruction execution classes                    //-------------------------------
     localparam z80_exec_t X_NOP            = 6'd0;      // No operation (for unrecognized opcodes or as default)
     localparam z80_exec_t X_HALT           = 6'd1;      // 8-bit register operations
@@ -174,6 +177,40 @@ package z80_pkg;
     localparam z80_exec_t X_RETN           = 7'd117;    // RETN (ED 45) - Return from NMI: pop PC, IFF1←IFF2
     localparam z80_exec_t X_INT_IM1        = 7'd118;    // Maskable INT acknowledge (IM0/1): push PC, jump 0x0038, IFF1=0
     localparam z80_exec_t X_INT_NMI        = 7'd119;    // NMI acknowledge: push PC, jump 0x0066, IFF2←IFF1, IFF1=0
+    localparam z80_exec_t X_INT_IM0        = 8'd150;    // Maskable INT acknowledge in IM 0: push PC, jump to the RST on the bus
+    localparam z80_exec_t X_INT_IM2        = 8'd151;    // Maskable INT acknowledge in IM 2: push PC, jump through the {I,vector} table
+    // Accumulator, flag and memory-through-pair classes //------------------------------
+    localparam z80_exec_t X_ADC_R          = 8'd120;    // ADC A,r / ADC A,(HL) (88-8F)
+    localparam z80_exec_t X_SBC_R          = 8'd121;    // SBC A,r / SBC A,(HL) (98-9F)
+    localparam z80_exec_t X_ADC_IMM8       = 8'd122;    // ADC A,n (CE)
+    localparam z80_exec_t X_SBC_IMM8       = 8'd123;    // SBC A,n (DE)
+    localparam z80_exec_t X_LD_A_MEM_RR    = 8'd124;    // LD A,(BC) / LD A,(DE) (0A, 1A)
+    localparam z80_exec_t X_LD_MEM_RR_A    = 8'd125;    // LD (BC),A / LD (DE),A (02, 12)
+    localparam z80_exec_t X_EX_AF          = 8'd126;    // EX AF,AF' (08)
+    localparam z80_exec_t X_EX_SP_HL       = 8'd127;    // EX (SP),HL (E3)
+    localparam z80_exec_t X_EX_SP_IX       = 8'd128;    // EX (SP),IX (DD E3)
+    localparam z80_exec_t X_EX_SP_IY       = 8'd129;    // EX (SP),IY (FD E3)
+    localparam z80_exec_t X_RET_CC         = 8'd130;    // RET cc (C0, C8, D0, D8, E0, E8, F0, F8)
+    localparam z80_exec_t X_CALL_CC        = 8'd131;    // CALL cc,nn (C4, CC, D4, DC, E4, EC, F4, FC)
+    localparam z80_exec_t X_DAA            = 8'd132;    // DAA (27)
+    localparam z80_exec_t X_CPL            = 8'd133;    // CPL (2F)
+    localparam z80_exec_t X_SCF            = 8'd134;    // SCF (37)
+    localparam z80_exec_t X_CCF            = 8'd135;    // CCF (3F)
+    localparam z80_exec_t X_RLD            = 8'd136;    // RLD (ED 6F)
+    localparam z80_exec_t X_RRD            = 8'd137;    // RRD (ED 67)
+    // Block search and block I/O classes               //-------------------------------
+    localparam z80_exec_t X_CPI            = 8'd138;    // CPI (ED A1)
+    localparam z80_exec_t X_CPD            = 8'd139;    // CPD (ED A9)
+    localparam z80_exec_t X_CPIR           = 8'd140;    // CPIR (ED B1)
+    localparam z80_exec_t X_CPDR           = 8'd141;    // CPDR (ED B9)
+    localparam z80_exec_t X_INI            = 8'd142;    // INI (ED A2)
+    localparam z80_exec_t X_IND            = 8'd143;    // IND (ED AA)
+    localparam z80_exec_t X_INIR           = 8'd144;    // INIR (ED B2)
+    localparam z80_exec_t X_INDR           = 8'd145;    // INDR (ED BA)
+    localparam z80_exec_t X_OUTI           = 8'd146;    // OUTI (ED A3)
+    localparam z80_exec_t X_OUTD           = 8'd147;    // OUTD (ED AB)
+    localparam z80_exec_t X_OTIR           = 8'd148;    // OTIR (ED B3)
+    localparam z80_exec_t X_OTDR           = 8'd149;    // OTDR (ED BB)
     // 8-bit register selectors                         //-------------------------------
     localparam z80_reg_sel_t REG_B  = 3'd0;             // B register
     localparam z80_reg_sel_t REG_C  = 3'd1;             // C register
@@ -192,6 +229,48 @@ package z80_pkg;
     localparam z80_idx_sel_t IDX_HL = 2'd0;             // Use HL (no DD/FD prefix active)
     localparam z80_idx_sel_t IDX_IX = 2'd1;             // Use IX (DD prefix was active)
     localparam z80_idx_sel_t IDX_IY = 2'd2;             // Use IY (FD prefix was active)
+
+    //-----------------------------------------------------------------------------------
+    //  Functions
+    //-----------------------------------------------------------------------------------
+    // Condition codes in opcode order: NZ, Z, NC, C, PO, PE, P, M.
+    function automatic logic f_cc_true(input logic [2:0] cc, input logic [7:0] f);
+        unique case (cc[2:1])
+            2'd0:    f_cc_true = cc[0] ?  f[6] : ~f[6];
+            2'd1:    f_cc_true = cc[0] ?  f[0] : ~f[0];
+            2'd2:    f_cc_true = cc[0] ?  f[2] : ~f[2];
+            default: f_cc_true = cc[0] ?  f[7] : ~f[7];
+        endcase
+    endfunction
+
+    // CB-prefix classes, which operate on a register or read memory when r = (HL).
+    function automatic logic f_is_cb(input z80_exec_t e);
+        f_is_cb = (e == X_RLC_R) || (e == X_RRC_R) || (e == X_RL_R) || (e == X_RR_R) ||
+                  (e == X_SLA_R) || (e == X_SRA_R) || (e == X_SRL_R) ||
+                  (e == X_BIT)   || (e == X_SET)   || (e == X_RES);
+    endfunction
+
+    function automatic logic f_is_block_cp(input z80_exec_t e);
+        f_is_block_cp = (e == X_CPI) || (e == X_CPD) || (e == X_CPIR) || (e == X_CPDR);
+    endfunction
+
+    function automatic logic f_is_block_in(input z80_exec_t e);
+        f_is_block_in = (e == X_INI) || (e == X_IND) || (e == X_INIR) || (e == X_INDR);
+    endfunction
+
+    function automatic logic f_is_block_out(input z80_exec_t e);
+        f_is_block_out = (e == X_OUTI) || (e == X_OUTD) || (e == X_OTIR) || (e == X_OTDR);
+    endfunction
+
+    // Block classes that step HL upward.
+    function automatic logic f_block_inc(input z80_exec_t e);
+        f_block_inc = (e == X_LDI)  || (e == X_LDIR) || (e == X_CPI)  || (e == X_CPIR) ||
+                      (e == X_INI)  || (e == X_INIR) || (e == X_OUTI) || (e == X_OTIR);
+    endfunction
+
+    function automatic logic f_is_int_ack(input z80_exec_t e);
+        f_is_int_ack = (e == X_INT_IM0) || (e == X_INT_IM1) || (e == X_INT_IM2);
+    endfunction
 
 endpackage : z80_pkg
 `default_nettype wire

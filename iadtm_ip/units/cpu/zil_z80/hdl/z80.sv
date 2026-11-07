@@ -24,6 +24,7 @@ module z80
     //------------------------------------------//---------------------------------------
     input  wire          i_clk,                 // System clock
     input  wire          i_rst_n,                // Active-low asynchronous reset
+    input  wire          i_ce,                  // Clock enable; state changes only when high
     //------------------------------------------//---------------------------------------
     // External control inputs                  // Descriptions
     //------------------------------------------//---------------------------------------
@@ -114,8 +115,8 @@ module z80
     logic [2:0]   w_dec_src_sel;
     logic [1:0]   w_dec_op_bytes;
     z80_rrpair_sel_t w_dec_rrpair_sel;     // Decoded register pair selector
-    logic [3:0]   w_dec_next_state;
-    logic [3:0]   w_ctrl_state_next;
+    logic [4:0]   w_dec_next_state;
+    logic [4:0]   w_ctrl_state_next;
     z80_exec_t    w_ctrl_exec_next;
     logic [7:0]   w_ctrl_ir_next;
     logic [7:0]   w_ctrl_prefix_next;
@@ -150,6 +151,8 @@ module z80
     logic         w_rf_we_reg;
     logic [2:0]   w_rf_we_sel;
     logic [7:0]   w_rf_we_data;
+    logic         w_rf_ex_af;
+    logic         w_rf_exx;
     logic         w_rf_we_a;
     logic [7:0]   w_rf_a_data;
     logic         w_rf_we_f;
@@ -191,11 +194,13 @@ module z80
     assign w_nmi_request    = r_nmi_edge_q;
 
     // T-state last: high on the final T-state of the current M-cycle.
-    // For S_FETCH/S_PREFIX the interrupt-pending condition forces tstate_last high
+    // For S_FETCH the interrupt-pending condition forces tstate_last high
     // so the CPU can take the interrupt at T1 (before MREQ is ever asserted).
     always @* begin
         case (r_state_q)
-            S_FETCH, S_PREFIX:              w_tstate_last = (r_tstate_q == 2'd3) | w_nmi_request | w_int_request;
+            S_FETCH:                        w_tstate_last = (r_tstate_q == 2'd3) | w_nmi_request | w_int_request;
+            S_PREFIX, S_INT_ACK:            w_tstate_last = (r_tstate_q == 2'd3);
+            S_IDX_D, S_IDX_OP,
             S_OP_FETCH1, S_OP_FETCH2,
             S_MEM_RD,    S_MEM_WR,
             S_STACK_WR1, S_STACK_WR2,
@@ -234,8 +239,7 @@ module z80
     assign w_rr_pair = (r_rrpair_sel_q == RRPAIR_BC) ? w_bc :
                        (r_rrpair_sel_q == RRPAIR_DE) ? w_de :
                        (r_rrpair_sel_q == RRPAIR_HL) ?
-                           (((r_exec_q == X_ADD_IX_RR) || (r_exec_q == X_ADC_HL_RR) ||
-                             (r_exec_q == X_SBC_HL_RR)) ? w_hl :
+                           ((r_exec_q == X_ADD_IX_RR) ? w_ix_q :
                             (r_exec_q == X_ADD_IY_RR) ? w_iy_q :
                             w_hl) :
                        w_sp_q;  // RRPAIR_SP
@@ -244,8 +248,11 @@ module z80
                                          {5'b0, r_src_sel_q} :
                                          (((r_exec_q == X_ADD_A_R) || (r_exec_q == X_SUB_R) ||
                                              (r_exec_q == X_AND_R) || (r_exec_q == X_XOR_R) ||
-                                             (r_exec_q == X_OR_R) || (r_exec_q == X_CP_R)) &&
+                                             (r_exec_q == X_OR_R) || (r_exec_q == X_CP_R) ||
+                                             (r_exec_q == X_ADC_R) || (r_exec_q == X_SBC_R)) &&
                                             (r_src_sel_q == 3'd6) && (r_state_q == S_MEM_RD)) ? i_dat :
+                                         // Block search compares A with the byte read from (HL)
+                                         (f_is_block_cp(r_exec_q) && (r_state_q == S_MEM_RD)) ? i_dat :
                                          // Indexed ALU ops: source is the mem byte read via (IX/IY+d)
                                          ((r_exec_q == X_ADD_A_IDX_D) || (r_exec_q == X_ADC_A_IDX_D) ||
                                           (r_exec_q == X_SUB_IDX_D)   || (r_exec_q == X_SBC_A_IDX_D) ||
@@ -254,7 +261,8 @@ module z80
                                              ? ((r_state_q == S_MEM_RD) ? i_dat : w_src_val) :
                                          ((r_exec_q == X_ADD_A_IMM8) || (r_exec_q == X_SUB_IMM8) ||
                                             (r_exec_q == X_AND_IMM8) || (r_exec_q == X_XOR_IMM8) ||
-                                            (r_exec_q == X_OR_IMM8) || (r_exec_q == X_CP_IMM8)) ?
+                                            (r_exec_q == X_OR_IMM8) || (r_exec_q == X_CP_IMM8) ||
+                                            (r_exec_q == X_ADC_IMM8) || (r_exec_q == X_SBC_IMM8)) ?
                                             r_op_lo_q :
                                          // LD A,I / LD A,R: source is I or R
                                          (r_exec_q == X_LD_A_I) ? w_i_q :
@@ -262,17 +270,23 @@ module z80
                                          w_src_val;
     // Data to push: return address for CALL/INT/NMI; {A,F} for PUSH AF (rrpair=11); IX/IY for PUSH IX/IY; register pair otherwise
     assign w_push_data = (r_exec_q == X_CALL)         ? r_pc_q           :
-                         (r_exec_q == X_INT_IM1)       ? r_pc_q           :
+                         (r_exec_q == X_CALL_CC)      ? r_pc_q           :
+                         (r_exec_q == X_RST)          ? r_pc_q           :
+                         f_is_int_ack(r_exec_q)       ? r_pc_q           :
                          (r_exec_q == X_INT_NMI)       ? r_pc_q           :
+                         (r_exec_q == X_EX_SP_HL)     ? w_hl             :
                          (r_exec_q == X_PUSH_IX)      ? w_ix_q           :
+                         (r_exec_q == X_EX_SP_IX)     ? w_ix_q           :
                          (r_exec_q == X_PUSH_IY)      ? w_iy_q           :
+                         (r_exec_q == X_EX_SP_IY)     ? w_iy_q           :
                          (r_exec_q == X_LD_MEM_NN_IX) ? w_ix_q           :
                          (r_exec_q == X_LD_MEM_NN_IY) ? w_iy_q           :
                          (r_exec_q == X_LD_MEM_NN_RR) ? w_rr_pair        :
                          (r_rrpair_sel_q == RRPAIR_SP) ? {w_a_q, w_f_q} :
                          w_rr_pair;
     assign w_alu_dst = (((r_exec_q == X_INC_MEM_HL) || (r_exec_q == X_DEC_MEM_HL) ||
-                          (r_exec_q == X_INC_IDX_D)  || (r_exec_q == X_DEC_IDX_D)) &&
+                          (r_exec_q == X_INC_IDX_D)  || (r_exec_q == X_DEC_IDX_D)  ||
+                          (r_exec_q == X_RLD) || (r_exec_q == X_RRD) || f_is_cb(r_exec_q)) &&
                         (r_state_q == S_MEM_RD)) ? i_dat : w_dst_val;
 
     z80_instruction_decode u_instruction_decode (
@@ -289,6 +303,9 @@ module z80
     z80_register_file u_register_file (
         .i_clk       ( i_clk          ),
         .i_rst_n      ( i_rst_n         ),
+        .i_ce        ( i_ce           ),
+        .i_ex_af     ( w_rf_ex_af     ),
+        .i_exx       ( w_rf_exx       ),
         .i_read_sel_a( r_src_sel_q    ),
         .i_read_sel_b( r_dst_sel_q    ),
         .o_read_a    ( w_src_val      ),
@@ -350,6 +367,8 @@ module z80
         .i_src_sel       ( r_src_sel_q         ),
         .i_op_bytes      ( r_op_bytes_q        ),
         .i_rrpair_sel    ( r_rrpair_sel_q      ),
+        .i_f             ( w_f_q               ),
+        .i_im            ( w_im_q              ),
         .i_wait_stall    ( w_ctrl_wait_stall  ),
         .i_busrq_request ( w_busrq_request     ),
         .i_int_request   ( w_int_request       ),
@@ -381,6 +400,7 @@ module z80
         .i_hl            ( w_hl            ),
         .i_de            ( w_de            ),
         .i_idx_ea        ( w_idx_ea        ),
+        .i_i             ( w_i_q           ),
         .i_ix            ( w_ix_q          ),
         .i_iy            ( w_iy_q          ),
         .i_src_val       ( w_src_val       ),
@@ -412,6 +432,7 @@ module z80
         .i_src         ( w_alu_src         ),
         .i_dst         ( w_alu_dst         ),
         .i_f           ( w_f_q             ),
+        .i_iff2        ( w_iff2_q          ),
         .i_hl          ( w_hl              ),
         .i_ix          ( w_ix_q            ),
         .i_iy          ( w_iy_q            ),
@@ -474,6 +495,8 @@ module z80
         .o_rf_we_reg     ( w_rf_we_reg       ),
         .o_rf_we_sel     ( w_rf_we_sel       ),
         .o_rf_we_data    ( w_rf_we_data      ),
+        .o_rf_ex_af      ( w_rf_ex_af        ),
+        .o_rf_exx        ( w_rf_exx          ),
         .o_rf_we_a       ( w_rf_we_a         ),
         .o_rf_a_data     ( w_rf_a_data       ),
         .o_rf_we_f       ( w_rf_we_f         ),
@@ -514,19 +537,27 @@ module z80
         // transitioning through S_DECODE (where all other decoded fields are latched).
         // On all other states preserve the current value.
         r_rrpair_sel_next = (r_state_q == S_DECODE) ? w_dec_rrpair_sel : r_rrpair_sel_q;
-        // Index register select: set from prefix at S_DECODE, cleared at S_FETCH
+        // Index register select: set from prefix at S_DECODE, cleared at S_FETCH.
+        // DD CB and FD CB set it on leaving S_PREFIX, since the prefix then reads CB.
         r_idx_sel_next = (r_state_q == S_DECODE) ?
                              ((r_prefix_q == 8'hDD) ? IDX_IX :
                               (r_prefix_q == 8'hFD) ? IDX_IY :
+                              (r_prefix_q == 8'hCB) ? r_idx_sel_q :
                               IDX_HL) :
                          (r_state_q == S_FETCH) ? IDX_HL :
+                         ((r_state_q == S_PREFIX) && (w_ctrl_state_next == S_IDX_D)) ?
+                             ((r_prefix_q == 8'hDD) ? IDX_IX : IDX_IY) :
                          r_idx_sel_q;
         // LDIR/LDDR: after HL/BC writeback (S_LDI_WB), check if BC was != 1.
         // If so, PC -= 2 to re-execute the LDIR/LDDR from the ED prefix byte.
         // Check current BC BEFORE the BC-- write: if BC==1, after decrement BC=0, stop.
+        // CPIR/CPDR also stop on a match; block I/O counts in B alone.
         if ((r_state_q == S_LDI_WB) && !w_ctrl_wait_stall &&
-            ((r_exec_q == X_LDIR) || (r_exec_q == X_LDDR)) &&
-            (w_bc != 16'd1)) begin
+            (((r_exec_q == X_LDIR) && (w_bc != 16'd1)) ||
+             ((r_exec_q == X_LDDR) && (w_bc != 16'd1)) ||
+             (((r_exec_q == X_CPIR) || (r_exec_q == X_CPDR)) && (w_bc != 16'd1) && !w_f_q[6]) ||
+             (((r_exec_q == X_INIR) || (r_exec_q == X_INDR) ||
+               (r_exec_q == X_OTIR) || (r_exec_q == X_OTDR)) && (w_b_q != 8'd1)))) begin
             r_pc_next = r_pc_q - 16'd2;
         end
 
@@ -565,7 +596,7 @@ module z80
             r_nmi_edge_q <= 1'b0;
             r_tstate_q   <= 2'd0;
             r_busak_q    <= 1'b0;
-        end else begin
+        end else if (i_ce) begin
             r_state_q <= r_state_next;
             r_pc_q <= r_pc_next;
             r_ir_q <= r_ir_next;
@@ -583,7 +614,9 @@ module z80
                 (r_tstate_q == 2'd1) && !w_wait_stall)
                 r_fetch_dat_q <= i_dat;
 
-            if ((r_state_q == S_OP_FETCH1) && !w_ctrl_wait_stall)
+            // Operand low byte; S_IDX_D holds a displacement and S_INT_ACK an interrupt vector.
+            if (((r_state_q == S_OP_FETCH1) || (r_state_q == S_IDX_D) ||
+                 (r_state_q == S_INT_ACK)) && !w_ctrl_wait_stall)
                 r_op_lo_q <= i_dat;
 
             if ((r_state_q == S_OP_FETCH2) && !w_ctrl_wait_stall)
@@ -598,21 +631,37 @@ module z80
             // S_STACK_RD2:  read from nn+1 (high byte) → use i_dat directly at writeback
             if ((r_state_q == S_MEM_RD) && !w_ctrl_wait_stall &&
                 ((r_exec_q == X_LD_RR_MEM_NN) ||
+                 (r_exec_q == X_LD_HL_MEM_NN) ||
                  (r_exec_q == X_LD_IX_MEM_NN) ||
-                 (r_exec_q == X_LD_IY_MEM_NN)))
+                 (r_exec_q == X_LD_IY_MEM_NN) ||
+                 (r_exec_q == X_INT_IM2)))
                 r_ld_lo_q <= i_dat;
+
+            // EX (SP),rr: hold the high byte for writeback after the stack writes.
+            if ((r_state_q == S_STACK_RD2) && !w_ctrl_wait_stall &&
+                ((r_exec_q == X_EX_SP_HL) || (r_exec_q == X_EX_SP_IX) || (r_exec_q == X_EX_SP_IY)))
+                r_op_hi_q <= i_dat;
 
             // MEM_RD latch for (HL)/(IX+d) block read (LDI/LDD: keep byte for write)
             if ((r_state_q == S_MEM_RD) && !w_ctrl_wait_stall &&
                 ((r_exec_q == X_INC_MEM_HL) || (r_exec_q == X_DEC_MEM_HL) ||
                  (r_exec_q == X_INC_IDX_D)  || (r_exec_q == X_DEC_IDX_D)  ||
                  (r_exec_q == X_LDI) || (r_exec_q == X_LDD) ||
-                 (r_exec_q == X_LDIR) || (r_exec_q == X_LDDR)))
+                 (r_exec_q == X_LDIR) || (r_exec_q == X_LDDR) ||
+                 (r_exec_q == X_RLD) || (r_exec_q == X_RRD) ||
+                 f_is_cb(r_exec_q) || f_is_block_out(r_exec_q)))
                 r_mem_wr_data_q <= (((r_exec_q == X_INC_MEM_HL) ||
                                      (r_exec_q == X_INC_IDX_D))) ? w_alu_result :
                                    (((r_exec_q == X_DEC_MEM_HL) ||
                                      (r_exec_q == X_DEC_IDX_D))) ? w_alu_result :
-                                   i_dat;  // LDI/LDD: pass-through the source byte
+                                   f_is_cb(r_exec_q)             ? w_alu_result :
+                                   (r_exec_q == X_RLD)           ? {i_dat[3:0], w_a_q[3:0]} :
+                                   (r_exec_q == X_RRD)           ? {w_a_q[3:0], i_dat[7:4]} :
+                                   i_dat;  // LDI/LDD and block output: pass the source byte through
+
+            // Block input: hold the port byte for the memory write that follows.
+            if ((r_state_q == S_IO_RD) && !w_ctrl_wait_stall && f_is_block_in(r_exec_q))
+                r_mem_wr_data_q <= i_dat;
 
             if (r_state_q == S_EXEC) begin
                 unique case (r_exec_q)
@@ -649,8 +698,22 @@ module z80
             end
 
             // CALL: after both stack writes, jump PC to call target {op_hi, op_lo}
-            if ((r_state_q == S_STACK_WR2) && !w_ctrl_wait_stall && (r_exec_q == X_CALL))
+            if ((r_state_q == S_STACK_WR2) && !w_ctrl_wait_stall &&
+                ((r_exec_q == X_CALL) || (r_exec_q == X_CALL_CC)))
                 r_pc_q <= {r_op_hi_q, r_op_lo_q};
+
+            // RST: after stack push, jump to the page-zero vector in the opcode
+            if ((r_state_q == S_STACK_WR2) && !w_ctrl_wait_stall && (r_exec_q == X_RST))
+                r_pc_q <= {10'b0, r_ir_q[5:3], 3'b0};
+
+            // INT (IM0): only an RST on the bus is supported; any other byte vectors to 0x0038
+            if ((r_state_q == S_STACK_WR2) && !w_ctrl_wait_stall && (r_exec_q == X_INT_IM0))
+                r_pc_q <= ((r_op_lo_q[7:6] == 2'b11) && (r_op_lo_q[2:0] == 3'b111))
+                              ? {10'b0, r_op_lo_q[5:3], 3'b0} : 16'h0038;
+
+            // INT (IM2): jump through the vector table once both bytes are read
+            if ((r_state_q == S_STACK_RD2) && !w_ctrl_wait_stall && (r_exec_q == X_INT_IM2))
+                r_pc_q <= {i_dat, r_ld_lo_q};
 
             // INT (IM1): after stack push, jump to fixed vector 0x0038
             if ((r_state_q == S_STACK_WR2) && !w_ctrl_wait_stall && (r_exec_q == X_INT_IM1))
@@ -662,7 +725,8 @@ module z80
 
             // RET / RETI / RETN: after both stack reads, restore PC from {high_byte_on_bus, latched_low_byte}
             if ((r_state_q == S_STACK_RD2) && !w_ctrl_wait_stall &&
-                ((r_exec_q == X_RET) || (r_exec_q == X_RETI) || (r_exec_q == X_RETN)))
+                ((r_exec_q == X_RET) || (r_exec_q == X_RET_CC) ||
+                 (r_exec_q == X_RETI) || (r_exec_q == X_RETN)))
                 r_pc_q <= {i_dat, r_op_lo_q};
 
             // EI delay: set for one instruction grace period after EI

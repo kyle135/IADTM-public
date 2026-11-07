@@ -13,8 +13,8 @@ module z80_bus_interface
 (   //--------------------------------------//-------------------------------------------
     // External bus interface signals       // Descriptions
     //--------------------------------------//-------------------------------------------
-    input  wire  [ 3:0] i_state,            // Current control state
-    input  wire  [ 6:0] i_exec,             // Current execution class (7 bits)
+    input  wire  [ 4:0] i_state,            // Current control state
+    input  wire  [ 7:0] i_exec,             // Current execution class (7 bits)
     input  wire  [ 7:0] i_ir,               // Latched instruction opcode
     input  wire  [ 2:0] i_dst_sel,          // Latched destination select value
     input  wire  [ 2:0] i_src_sel,          // Latched source select value (for memory-read address generation)
@@ -23,6 +23,7 @@ module z80_bus_interface
     input  wire  [15:0] i_hl,               // Latched HL register value (for memory-read/write instructions with (HL) operand)
     input  wire  [15:0] i_de,               // Latched DE register value (for LDI/LDD/LDIR/LDDR write destination)
     input  wire  [15:0] i_idx_ea,           // Effective address for (HL)/(IX+d)/(IY+d) indirect; equals i_hl when no index prefix
+    input  wire  [ 7:0] i_i,                // I register value (IM 2 table page)
     input  wire  [15:0] i_ix,               // IX register value
     input  wire  [15:0] i_iy,               // IY register value
     input  wire  [ 7:0] i_src_val,          // Latched source register value (for memory-write instructions with register source)
@@ -107,7 +108,7 @@ module z80_bus_interface
                 // Operand-fetch cycles (3 T-states, M2/M3 memory read)
                 //   T1: address setup; T2-T3: MREQ+RD
                 // ------------------------------------------------------------------
-                S_OP_FETCH1, S_OP_FETCH2: begin
+                S_OP_FETCH1, S_OP_FETCH2, S_IDX_D, S_IDX_OP: begin
                     o_adr = i_pc;
                     if (i_tstate >= 2'd1) begin
                         o_mreq_n = 1'b0;
@@ -116,11 +117,27 @@ module z80_bus_interface
                 end
 
                 // ------------------------------------------------------------------
+                // Interrupt acknowledge (4 T-states): M1 with IORQ instead of MREQ.
+                // The device drives its vector while both are low.
+                // ------------------------------------------------------------------
+                S_INT_ACK: begin
+                    o_adr  = i_pc;
+                    o_m1_n = 1'b0;
+                    if (i_tstate >= 2'd2)
+                        o_iorq_n = 1'b0;
+                end
+
+                // ------------------------------------------------------------------
                 // Memory read (3 T-states)
                 // ------------------------------------------------------------------
                 S_MEM_RD: begin
                     // Address — same complex mux as before
-                    o_adr = ((i_exec == X_LD_A_MEM_HL) ||
+                    o_adr = (i_exec == X_INT_IM2) ? {i_i, i_op_lo[7:1], 1'b0}
+                          : (i_exec == X_LD_A_MEM_RR) ? (i_rrpair_sel[0] ? i_de : i_bc)
+                          : (f_is_cb(i_exec) || (i_exec == X_RLD) || (i_exec == X_RRD) ||
+                             f_is_block_cp(i_exec) || f_is_block_out(i_exec))
+                                ? i_idx_ea
+                          : ((i_exec == X_LD_A_MEM_HL) ||
                              (i_exec == X_LD_R_MEM_HL) ||
                              (i_exec == X_INC_MEM_HL) ||
                              (i_exec == X_DEC_MEM_HL) ||
@@ -128,7 +145,8 @@ module z80_bus_interface
                              (i_exec == X_LDIR) || (i_exec == X_LDDR) ||
                             (((i_exec == X_ADD_A_R) || (i_exec == X_SUB_R) ||
                               (i_exec == X_AND_R)   || (i_exec == X_XOR_R) ||
-                              (i_exec == X_OR_R)    || (i_exec == X_CP_R)) &&
+                              (i_exec == X_OR_R)    || (i_exec == X_CP_R)  ||
+                              (i_exec == X_ADC_R)   || (i_exec == X_SBC_R)) &&
                               (i_src_sel == 3'd6)))
                                 ? i_idx_ea
                           : ((i_exec == X_INC_IDX_D) || (i_exec == X_DEC_IDX_D) ||
@@ -154,7 +172,12 @@ module z80_bus_interface
                 // ------------------------------------------------------------------
                 S_MEM_WR: begin
                     // Address selection
-                    if ((i_exec == X_LD_MEM_HL_A) || (i_exec == X_LD_MEM_HL_IMM8) ||
+                    if (f_is_cb(i_exec) || (i_exec == X_RLD) || (i_exec == X_RRD) ||
+                        f_is_block_in(i_exec))
+                        o_adr = i_idx_ea;
+                    else if (i_exec == X_LD_MEM_RR_A)
+                        o_adr = i_rrpair_sel[0] ? i_de : i_bc;
+                    else if ((i_exec == X_LD_MEM_HL_A) || (i_exec == X_LD_MEM_HL_IMM8) ||
                         (i_exec == X_INC_MEM_HL) || (i_exec == X_DEC_MEM_HL))
                         o_adr = i_idx_ea;
                     else if (i_exec == X_LD_MEM_NN_A)
@@ -169,7 +192,10 @@ module z80_bus_interface
                     else
                         o_adr = i_pc;
                     // Data selection (driven all T-states)
-                    o_dat = ((i_exec == X_LD_MEM_HL_A) || (i_exec == X_LD_MEM_NN_A)) ? i_src_val
+                    o_dat = (f_is_cb(i_exec) || (i_exec == X_RLD) || (i_exec == X_RRD) ||
+                             f_is_block_in(i_exec)) ? i_mem_wr_data
+                            : ((i_exec == X_LD_MEM_HL_A) || (i_exec == X_LD_MEM_NN_A) ||
+                               (i_exec == X_LD_MEM_RR_A)) ? i_src_val
                             : (i_exec == X_LD_MEM_HL_IMM8) ? i_op_lo
                             : ((i_exec == X_INC_MEM_HL) || (i_exec == X_DEC_MEM_HL) ||
                                (i_exec == X_INC_IDX_D)  || (i_exec == X_DEC_IDX_D)) ? i_mem_wr_data
@@ -196,6 +222,9 @@ module z80_bus_interface
                                  (i_exec == X_LD_MEM_NN_IY)) begin
                         o_adr = {i_op_hi, i_op_lo};
                         o_dat = i_push_data[7:0];
+                    end else if ((i_exec == X_EX_SP_HL) || (i_exec == X_EX_SP_IX) || (i_exec == X_EX_SP_IY)) begin
+                        o_adr = i_sp + 16'd1;
+                        o_dat = i_push_data[15:8];
                     end else begin
                         o_adr = i_sp - 16'd1;
                         o_dat = i_push_data[15:8];
@@ -215,6 +244,9 @@ module z80_bus_interface
                                  (i_exec == X_LD_MEM_NN_IY)) begin
                         o_adr = {i_op_hi, i_op_lo} + 16'd1;
                         o_dat = i_push_data[15:8];
+                    end else if ((i_exec == X_EX_SP_HL) || (i_exec == X_EX_SP_IX) || (i_exec == X_EX_SP_IY)) begin
+                        o_adr = i_sp;
+                        o_dat = i_push_data[7:0];
                     end else begin
                         o_adr = i_sp - 16'd2;
                         o_dat = i_push_data[7:0];
@@ -237,7 +269,9 @@ module z80_bus_interface
                 end
 
                 S_STACK_RD2: begin
-                    if ((i_exec == X_LD_HL_MEM_NN) ||
+                    if (i_exec == X_INT_IM2)
+                        o_adr = {i_i, i_op_lo[7:1], 1'b1};
+                    else if ((i_exec == X_LD_HL_MEM_NN) ||
                         (i_exec == X_LD_RR_MEM_NN) ||
                         (i_exec == X_LD_IX_MEM_NN) ||
                         (i_exec == X_LD_IY_MEM_NN))
@@ -255,7 +289,8 @@ module z80_bus_interface
                 //   T1: address setup; T2-T4: IORQ + RD/WR
                 // ------------------------------------------------------------------
                 S_IO_RD: begin
-                    o_adr = (i_exec == X_IN_R_C) ? i_bc : i_pc;
+                    o_adr = ((i_exec == X_IN_R_C) || f_is_block_in(i_exec)) ? i_bc
+                                                                            : {i_src_val, i_op_lo};
                     if (i_tstate >= 2'd1) begin
                         o_iorq_n = 1'b0;
                         o_rd_n   = 1'b0;
@@ -263,8 +298,11 @@ module z80_bus_interface
                 end
 
                 S_IO_WR: begin
-                    o_adr = (i_exec == X_OUT_C_R) ? i_bc : {i_src_val, i_op_lo};
-                    o_dat = (i_exec == X_OUT_C_R) ? i_src_val : i_src_val;
+                    // Block output decrements B before B reaches the address bus.
+                    o_adr = (i_exec == X_OUT_C_R)      ? i_bc
+                          : f_is_block_out(i_exec)     ? (i_bc - 16'h0100)
+                                                       : {i_src_val, i_op_lo};
+                    o_dat = f_is_block_out(i_exec) ? i_mem_wr_data : i_src_val;
                     if (i_tstate >= 2'd1) begin
                         o_iorq_n = 1'b0;
                         o_wr_n   = 1'b0;

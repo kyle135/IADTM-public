@@ -24,7 +24,7 @@ VERILOG_HVL_FILES := $(ALL_VERILOG_HVL_FILES)
 VERILOG_INCLUDE   := $(ALL_VERILOG_INCLUDE)
 TOPS              := $(TOP_NAME)
 
-.PHONY: help clean verilator_compile_for_simulation verilator_all sw_ci_gate sw_regression z80_sta
+.PHONY: help clean verilator_compile_for_simulation verilator_all isa_check zex_check sw_ci_gate sw_regression z80_sta
 
 OPENSTA ?= /NAS/tools/openroad/tools/install/OpenROAD/bin/sta
 Z80_STA_LIB ?= $(shell $(LIBRELANE_PYTHON) -c 'import json; print(json.load(open("runs/z80_native/resolved.json"))["LIB"]["*_tt_025C_1v80"][0])')
@@ -34,6 +34,8 @@ help:
 	@echo "Z80 CPU Targets:"
 	@echo "  verilator_compile_for_simulation - Compile z80_tb with Verilator (shared tools.mk recipe)"
 	@echo "  verilator_all                    - Compile + run z80_tb with Verilator (shared tools.mk recipe)"
+	@echo "  isa_check                        - Run z80_isa_tb at CE_DIV 1 and 6 (documented instruction families)"
+	@echo "  zex_check ZEX_IMAGE=<path>       - Run a CP/M instruction exerciser such as ZEXDOC (slow)"
 	@echo "  sw_ci_gate                       - Run fast software-image CI gate (3 workloads)"
 	@echo "  sw_regression                    - Run the software-image regression (4 workloads)"
 	@echo "  librelane_synth                  - LibreLane synthesis"
@@ -42,6 +44,27 @@ help:
 	@echo "  clean                            - Remove generated build artifacts"
 verilator_compile_for_simulation: .verilator.compile.timestamp
 verilator_all: .verilator.simulate.timestamp
+
+# $(call z80_isa_run,<CE_DIV>) builds and runs z80_isa_tb with that clock-enable divider.
+define z80_isa_run
+	$(VERILATOR) --binary --sv --timing -Wno-fatal -Wno-lint --top-module z80_isa_tb -GCE_DIV=$(1) \
+	    --Mdir obj_dir_isa_$(1) -o sim $(VERILOG_HDL_FILES) hvl/z80_isa_tb.sv
+	obj_dir_isa_$(1)/sim
+endef
+
+isa_check:
+	$(call z80_isa_run,1)
+	$(call z80_isa_run,6)
+
+# Runs a CP/M exerciser such as ZEXDOC, which is not in this repository:
+#   make zex_check ZEX_IMAGE=<path to zexdoc.com>
+# It takes billions of cycles. A failing test prints ERROR, which fails this target.
+zex_check:
+	@test -f "$(ZEX_IMAGE)" || { echo "Set ZEX_IMAGE to a CP/M .COM image"; exit 1; }
+	$(VERILATOR) --binary --sv --timing -O3 -CFLAGS -O2 -Wno-fatal -Wno-lint --top-module z80_zex_tb \
+	    --Mdir obj_dir_zex -o sim $(VERILOG_HDL_FILES) hvl/z80_zex_tb.sv
+	obj_dir_zex/sim +IMAGE=$(ZEX_IMAGE) | tee z80_zex.log
+	! grep -q ERROR z80_zex.log
 
 sw_ci_gate:
 	bash sw/tools/run_sw_ci_gate.sh

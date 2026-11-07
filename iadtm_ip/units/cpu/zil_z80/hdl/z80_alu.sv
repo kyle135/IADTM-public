@@ -10,7 +10,7 @@ module z80_alu
 (   //--------------------------------------//-------------------------------------------
     // Execution context inputs             // Descriptions
     //--------------------------------------//-------------------------------------------
-    input  wire  [ 6:0] i_exec,             // Current execution class (7 bits)
+    input  wire  [ 7:0] i_exec,             // Current execution class
     input  wire  [ 7:0] i_a,                // Current A register value (for ALU operations)
     input  wire  [ 7:0] i_src,              // Current source operand value (for ALU operations with register or immediate source)
     input  wire  [ 7:0] i_dst,              // Current destination operand value (for ALU operations with register destination, and for flag calculations in INC/DEC)
@@ -18,6 +18,7 @@ module z80_alu
     //--------------------------------------//-------------------------------------------
     // 16-bit operands for 16-bit operations// Descriptions
     //--------------------------------------//------------------------------------------
+    input  wire         i_iff2,             // IFF2, copied to P/V by LD A,I and LD A,R
     input  wire  [15:0] i_hl,               // Current HL value for 16-bit ops
     input  wire  [15:0] i_ix,               // Current IX value
     input  wire  [15:0] i_iy,               // Current IY value
@@ -45,6 +46,7 @@ module z80_alu
     logic [ 8:0] v_sub;                     // 9-bit value to capture carry out for subtraction 
     logic [16:0] v_sum_16;                  // 17-bit value to capture carry out for 16-bit addition
     logic [16:0] v_sub_16;                  // 17-bit value to capture carry out for 16-bit subtraction
+    logic [ 7:0] v_daa;                     // DAA correction
 
     //-----------------------------------------------------------------------------------
     // Contiuous Assignments and Combinational Logic
@@ -54,6 +56,7 @@ module z80_alu
         v_sub = 9'h000;
         v_sum_16 = 17'h00000;
         v_sub_16 = 17'h00000;
+        v_daa = 8'h00;
 
         o_result = i_a;
         o_result_16 = 16'h0000;
@@ -71,7 +74,7 @@ module z80_alu
                 o_flags[7] = o_result[7];
                 o_flags[6] = (o_result == 8'h00);
                 o_flags[5] = o_result[5];
-                o_flags[4] = ((i_a[3:0] + i_src[3:0]) > 4'hF);
+                o_flags[4] = (({1'b0, i_a[3:0]} + {1'b0, i_src[3:0]}) > 5'h0F);
                 o_flags[3] = o_result[3];
                 o_flags[2] = (~(i_a[7] ^ i_src[7]) & (i_a[7] ^ o_result[7]));
                 o_flags[1] = 1'b0;
@@ -122,12 +125,12 @@ module z80_alu
                 o_flags[7] = o_result[7];
                 o_flags[6] = (o_result == 8'h00);
                 o_flags[5] = o_result[5];
-                o_flags[4] = ((i_exec == X_INC_R) || (i_exec == X_INC_MEM_HL)) ? ((i_dst[3:0] + 4'd1) > 4'hF)
-                                                                                  : (i_dst[3:0] == 4'h0);
+                o_flags[4] = ((i_exec == X_INC_R) || (i_exec == X_INC_MEM_HL) || (i_exec == X_INC_IDX_D))
+                                 ? (i_dst[3:0] == 4'hF) : (i_dst[3:0] == 4'h0);
                 o_flags[3] = o_result[3];
-                o_flags[2] = ((i_exec == X_INC_R) || (i_exec == X_INC_MEM_HL)) ? (i_dst == 8'h7F)
-                                                                                  : (i_dst == 8'h80);
-                o_flags[1] = (i_exec == X_DEC_R) || (i_exec == X_DEC_MEM_HL);
+                o_flags[2] = ((i_exec == X_INC_R) || (i_exec == X_INC_MEM_HL) || (i_exec == X_INC_IDX_D))
+                                 ? (i_dst == 8'h7F) : (i_dst == 8'h80);
+                o_flags[1] = (i_exec == X_DEC_R) || (i_exec == X_DEC_MEM_HL) || (i_exec == X_DEC_IDX_D);
                 // Carry preserved on INC/DEC.
                 o_flags[0] = i_f[0];
             end
@@ -156,7 +159,7 @@ module z80_alu
                 // Z80 ADD HL only updates: C (carry), H (half-carry at bit 11), N=0
                 o_flags[1] = 1'b0;      // N flag (subtract) = 0 for ADD
                 o_flags[0] = v_sum_16[16];  // C flag = carry out from bit 15
-                o_flags[4] = ((i_hl[11:0] + i_rr[11:0]) > 12'hFFF);  // H flag = half-carry at bit 11
+                o_flags[4] = (({1'b0, i_hl[11:0]} + {1'b0, i_rr[11:0]}) > 13'h0FFF);  // H flag = half-carry at bit 11
                 // Preserve other flags
                 o_flags[7] = i_f[7];    // S flag preserved
                 o_flags[6] = i_f[6];    // Z flag preserved
@@ -184,13 +187,85 @@ module z80_alu
                 o_write_flags = 1'b0;
             end
 
-            // Shift/Rotate operations (to be implemented)
+            // Accumulator rotates: S, Z and P/V are preserved.
             X_RLCA, X_RRCA, X_RLA, X_RRA: begin
-                o_result = i_a;
+                unique case (i_exec)
+                    X_RLCA:  o_result = {i_a[6:0], i_a[7]};
+                    X_RRCA:  o_result = {i_a[0], i_a[7:1]};
+                    X_RLA:   o_result = {i_a[6:0], i_f[0]};
+                    default: o_result = {i_f[0], i_a[7:1]};
+                endcase
                 o_write_a = 1'b1;
                 o_write_flags = 1'b1;
-                // Simplified: preserve flags for now
-                o_flags = i_f;
+                o_flags[5] = o_result[5];
+                o_flags[4] = 1'b0;
+                o_flags[3] = o_result[3];
+                o_flags[1] = 1'b0;
+                o_flags[0] = ((i_exec == X_RLCA) || (i_exec == X_RLA)) ? i_a[7] : i_a[0];
+            end
+
+            X_DAA: begin
+                // Correct A after BCD addition or subtraction; N selects which.
+                if (i_f[4] || (i_a[3:0] > 4'h9))
+                    v_daa[3:0] = 4'h6;
+                if (i_f[0] || (i_a > 8'h99))
+                    v_daa[7:4] = 4'h6;
+                o_result = i_f[1] ? (i_a - v_daa) : (i_a + v_daa);
+                o_write_a = 1'b1;
+                o_write_flags = 1'b1;
+                o_flags[7] = o_result[7];
+                o_flags[6] = (o_result == 8'h00);
+                o_flags[5] = o_result[5];
+                o_flags[4] = i_f[1] ? (i_f[4] && (i_a[3:0] < 4'h6)) : (i_a[3:0] > 4'h9);
+                o_flags[3] = o_result[3];
+                o_flags[2] = f_parity_even(o_result);
+                o_flags[0] = i_f[0] || (i_a > 8'h99);
+            end
+
+            X_CPL: begin
+                o_result = ~i_a;
+                o_write_a = 1'b1;
+                o_write_flags = 1'b1;
+                o_flags[5] = o_result[5];
+                o_flags[4] = 1'b1;
+                o_flags[3] = o_result[3];
+                o_flags[1] = 1'b1;
+            end
+
+            X_SCF, X_CCF: begin
+                o_write_flags = 1'b1;
+                o_flags[5] = i_a[5];
+                o_flags[4] = (i_exec == X_CCF) && i_f[0];
+                o_flags[3] = i_a[3];
+                o_flags[1] = 1'b0;
+                o_flags[0] = (i_exec == X_SCF) || !i_f[0];
+            end
+
+            X_RLD, X_RRD: begin
+                // The caller drives i_dst with (HL); the memory byte is formed in z80.sv.
+                o_result = (i_exec == X_RLD) ? {i_a[7:4], i_dst[7:4]} : {i_a[7:4], i_dst[3:0]};
+                o_write_a = 1'b1;
+                o_write_flags = 1'b1;
+                o_flags[7] = o_result[7];
+                o_flags[6] = (o_result == 8'h00);
+                o_flags[5] = o_result[5];
+                o_flags[4] = 1'b0;
+                o_flags[3] = o_result[3];
+                o_flags[2] = f_parity_even(o_result);
+                o_flags[1] = 1'b0;
+            end
+
+            X_CPI, X_CPD, X_CPIR, X_CPDR: begin
+                // Compares A with (HL). The writeback unit sets P/V from BC; C is preserved.
+                v_sub = {1'b0, i_a} - {1'b0, i_src};
+                o_result = v_sub[7:0];
+                o_write_flags = 1'b1;
+                o_flags[7] = o_result[7];
+                o_flags[6] = (o_result == 8'h00);
+                o_flags[5] = o_result[5];
+                o_flags[4] = (i_a[3:0] < i_src[3:0]);
+                o_flags[3] = o_result[3];
+                o_flags[1] = 1'b1;
             end
 
             // CB-prefix rotate operations on registers
@@ -300,18 +375,18 @@ module z80_alu
             end
 
             X_BIT: begin
-                // Test bit: Z flag = NOT(bit_value), other flags affected
+                // Test bit: Z = NOT(bit), H = 1, N = 0, C preserved.
                 o_result = i_a;                    // Result not used
                 o_write_a = 1'b0;
                 o_write_flags = 1'b1;
                 o_flags[6] = ~i_dst[i_src[2:0]];  // Z flag = NOT(tested bit)
                 o_flags[5] = i_dst[5];             // Undocumented
-                o_flags[4] = 1'b0;                 // H flag = 1 (set for BIT)
+                o_flags[4] = 1'b1;                 // H flag = 1 (set for BIT)
                 o_flags[3] = i_dst[3];             // Undocumented
                 o_flags[2] = ~i_dst[i_src[2:0]];  // P/V flag = NOT(tested bit) [simplified]
                 o_flags[1] = 1'b0;                 // N flag = 0
-                // S and C flags preserved
-                o_flags[7] = i_f[7];
+                // S follows bit 7 when bit 7 is tested; C preserved
+                o_flags[7] = (i_src[2:0] == 3'd7) && i_dst[7];
                 o_flags[0] = i_f[0];
             end
 
@@ -330,7 +405,7 @@ module z80_alu
             end
 
             // Register exchange and other ops (stubs)
-            X_EX_DE_HL, X_EXX, X_RST, X_IN, X_OUT: begin
+            X_EX_DE_HL, X_EXX, X_EX_AF, X_RST, X_IN, X_OUT: begin
                 o_result = i_a;
                 o_write_a = 1'b0;
                 o_write_flags = 1'b0;
@@ -364,7 +439,7 @@ module z80_alu
                 o_flags[7] = o_result_16[15];
                 o_flags[6] = (o_result_16 == 16'h0000);
                 o_flags[5] = o_result_16[13];          // Undocumented
-                o_flags[4] = ((i_hl[11:0] + i_rr[11:0] + {11'h000, i_f[0]}) > 12'hFFF);
+                o_flags[4] = (({1'b0, i_hl[11:0]} + {1'b0, i_rr[11:0]} + {12'h000, i_f[0]}) > 13'h0FFF);
                 o_flags[3] = o_result_16[11];          // Undocumented
                 o_flags[2] = (~(i_hl[15] ^ i_rr[15]) & (i_hl[15] ^ o_result_16[15]));
                 o_flags[1] = 1'b0;
@@ -397,7 +472,7 @@ module z80_alu
                 o_flags[5] = i_src[5];
                 o_flags[4] = 1'b0;
                 o_flags[3] = i_src[3];
-                o_flags[2] = 1'b0;  // IFF2 would go here; simplified
+                o_flags[2] = i_iff2;
                 o_flags[1] = 1'b0;
                 o_flags[0] = i_f[0];  // C preserved
             end
@@ -417,7 +492,7 @@ module z80_alu
                 o_write_flags = 1'b1;
                 o_flags[1] = 1'b0;
                 o_flags[0] = v_sum_16[16];
-                o_flags[4] = ((i_ix[11:0] + i_rr[11:0]) > 12'hFFF);
+                o_flags[4] = (({1'b0, i_ix[11:0]} + {1'b0, i_rr[11:0]}) > 13'h0FFF);
                 o_flags[7] = i_f[7]; o_flags[6] = i_f[6];
                 o_flags[5] = i_f[5]; o_flags[3] = i_f[3]; o_flags[2] = i_f[2];
             end
@@ -429,7 +504,7 @@ module z80_alu
                 o_write_flags = 1'b1;
                 o_flags[1] = 1'b0;
                 o_flags[0] = v_sum_16[16];
-                o_flags[4] = ((i_iy[11:0] + i_rr[11:0]) > 12'hFFF);
+                o_flags[4] = (({1'b0, i_iy[11:0]} + {1'b0, i_rr[11:0]}) > 13'h0FFF);
                 o_flags[7] = i_f[7]; o_flags[6] = i_f[6];
                 o_flags[5] = i_f[5]; o_flags[3] = i_f[3]; o_flags[2] = i_f[2];
             end
@@ -447,19 +522,19 @@ module z80_alu
                 o_write_a = 1'b1; o_write_flags = 1'b1;
                 o_flags[7] = o_result[7]; o_flags[6] = (o_result == 8'h00);
                 o_flags[5] = o_result[5];
-                o_flags[4] = ((i_a[3:0] + i_src[3:0]) > 4'hF);
+                o_flags[4] = (({1'b0, i_a[3:0]} + {1'b0, i_src[3:0]}) > 5'h0F);
                 o_flags[3] = o_result[3];
                 o_flags[2] = (~(i_a[7] ^ i_src[7]) & (i_a[7] ^ o_result[7]));
                 o_flags[1] = 1'b0; o_flags[0] = v_sum[8];
             end
 
-            X_ADC_A_IDX_D: begin
+            X_ADC_A_IDX_D, X_ADC_R, X_ADC_IMM8: begin
                 v_sum = {1'b0, i_a} + {1'b0, i_src} + {8'h00, i_f[0]};
                 o_result = v_sum[7:0];
                 o_write_a = 1'b1; o_write_flags = 1'b1;
                 o_flags[7] = o_result[7]; o_flags[6] = (o_result == 8'h00);
                 o_flags[5] = o_result[5];
-                o_flags[4] = ((i_a[3:0] + i_src[3:0] + {3'b0, i_f[0]}) > 4'hF);
+                o_flags[4] = (({1'b0, i_a[3:0]} + {1'b0, i_src[3:0]} + {4'h0, i_f[0]}) > 5'h0F);
                 o_flags[3] = o_result[3];
                 o_flags[2] = (~(i_a[7] ^ i_src[7]) & (i_a[7] ^ o_result[7]));
                 o_flags[1] = 1'b0; o_flags[0] = v_sum[8];
@@ -476,7 +551,7 @@ module z80_alu
                 o_flags[1] = 1'b1; o_flags[0] = v_sub[8];
             end
 
-            X_SBC_A_IDX_D: begin
+            X_SBC_A_IDX_D, X_SBC_R, X_SBC_IMM8: begin
                 v_sub = {1'b0, i_a} - {1'b0, i_src} - {8'h00, i_f[0]};
                 o_result = v_sub[7:0];
                 o_write_a = 1'b1; o_write_flags = 1'b1;

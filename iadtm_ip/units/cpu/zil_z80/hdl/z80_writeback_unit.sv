@@ -14,8 +14,8 @@
 import z80_pkg::*;
 
 module z80_writeback_unit (
-    input  wire [3:0]  i_state,
-    input  wire [6:0]  i_exec,
+    input  wire [4:0]  i_state,
+    input  wire [7:0]  i_exec,
     input  wire [2:0]  i_dst_sel,
     input  wire [2:0]  i_src_sel,
     input  wire [1:0]  i_rrpair_sel,
@@ -48,6 +48,8 @@ module z80_writeback_unit (
     output logic       o_rf_we_reg,
     output logic [2:0] o_rf_we_sel,
     output logic [7:0] o_rf_we_data,
+    output logic       o_rf_ex_af,        // Swap AF with AF'
+    output logic       o_rf_exx,          // Swap BC, DE and HL with the shadow set
     output logic       o_rf_we_a,
     output logic [7:0] o_rf_a_data,
     output logic       o_rf_we_f,
@@ -87,6 +89,8 @@ module z80_writeback_unit (
         o_rf_we_reg   = 1'b0;
         o_rf_we_sel   = 3'd0;
         o_rf_we_data  = 8'h00;
+        o_rf_ex_af    = 1'b0;
+        o_rf_exx      = 1'b0;
         o_rf_we_a     = 1'b0;
         o_rf_a_data   = i_a_q;
         o_rf_we_f     = 1'b0;
@@ -97,7 +101,8 @@ module z80_writeback_unit (
         // With T-state gating, !i_wait_stall is true only at the last T-state
         // of those states, so R increments exactly once per M1 cycle.
         o_rf_we_r    = ((i_state == S_FETCH) || (i_state == S_PREFIX)) && !i_wait_stall;
-        o_rf_r_data  = i_r_q + 8'd1;
+        // Bit 7 holds; only LD R,A changes it.
+        o_rf_r_data  = {i_r_q[7], i_r_q[6:0] + 7'd1};
         o_rf_we_sp    = 1'b0;
         o_rf_sp_data  = i_sp_q;
         o_rf_we_iff1  = 1'b0;
@@ -117,7 +122,7 @@ module z80_writeback_unit (
         o_rf_we_data2 = 8'h00;
 
         if ((i_state == S_MEM_RD) && !i_wait_stall &&
-            ((i_exec == X_LD_A_MEM_HL) || (i_exec == X_LD_A_MEM_NN))) begin
+            ((i_exec == X_LD_A_MEM_HL) || (i_exec == X_LD_A_MEM_NN) || (i_exec == X_LD_A_MEM_RR))) begin
             o_rf_we_a   = 1'b1;
             o_rf_a_data = i_dat;
         end
@@ -151,6 +156,30 @@ module z80_writeback_unit (
             end
         end
 
+        // Read-modify-write, BIT, digit rotate and block search: result flags from the read.
+        if ((i_state == S_MEM_RD) && !i_wait_stall &&
+            ((i_exec == X_INC_MEM_HL) || (i_exec == X_DEC_MEM_HL) ||
+             (i_exec == X_INC_IDX_D)  || (i_exec == X_DEC_IDX_D)  ||
+             (i_exec == X_RLD) || (i_exec == X_RRD) ||
+             f_is_cb(i_exec) || f_is_block_cp(i_exec))) begin
+            if (i_alu_write_a) begin
+                o_rf_we_a   = 1'b1;
+                o_rf_a_data = i_alu_result;
+            end
+            if (i_alu_write_flags) begin
+                o_rf_we_f   = 1'b1;
+                o_rf_f_data = i_alu_flags;
+                if (f_is_block_cp(i_exec))
+                    o_rf_f_data[2] = (v_bc_dec != 16'd0);
+            end
+        end
+
+        // IN A,(n): no flags change
+        if ((i_state == S_IO_RD) && !i_wait_stall && (i_exec == X_IN)) begin
+            o_rf_we_a   = 1'b1;
+            o_rf_a_data = i_dat;
+        end
+
         // IN r,(C): latch i_dat into destination register at IO_RD completion
         if ((i_state == S_IO_RD) && !i_wait_stall && (i_exec == X_IN_R_C)) begin
             o_rf_we_reg  = 1'b1;
@@ -170,7 +199,7 @@ module z80_writeback_unit (
 
         if ((i_state == S_MEM_RD) && !i_wait_stall && (i_src_sel == 3'd6)) begin
             case (i_exec)
-                X_ADD_A_R, X_SUB_R, X_AND_R, X_XOR_R, X_OR_R: begin
+                X_ADD_A_R, X_ADC_R, X_SUB_R, X_SBC_R, X_AND_R, X_XOR_R, X_OR_R: begin
                     if (i_alu_write_a) begin
                         o_rf_we_a   = 1'b1;
                         o_rf_a_data = i_alu_result;
@@ -404,7 +433,14 @@ module z80_writeback_unit (
                     if (i_alu_write_flags) begin o_rf_we_f = 1'b1; o_rf_f_data = i_alu_flags;  end
                 end
                 X_LD_I_A: begin o_rf_we_i = 1'b1; o_rf_i_data = i_a_q; end
-                X_LD_R_A: begin o_rf_we_r = 1'b0; o_rf_r_data = i_a_q; end  // clear auto-increment then override
+                X_LD_R_A: begin o_rf_we_r = 1'b1; o_rf_r_data = i_a_q; end
+                X_EX_DE_HL: begin
+                    o_rf_we_hl   = 1'b1; o_rf_hl_data = i_de_q;
+                    o_rf_we_reg  = 1'b1; o_rf_we_sel  = REG_D; o_rf_we_data  = i_hl_q[15:8];
+                    o_rf_we_reg2 = 1'b1; o_rf_we_sel2 = REG_E; o_rf_we_data2 = i_hl_q[7:0];
+                end
+                X_EX_AF: o_rf_ex_af = 1'b1;
+                X_EXX:   o_rf_exx   = 1'b1;
                 X_LD_A_I: begin
                     if (i_alu_write_a)     begin o_rf_we_a = 1'b1; o_rf_a_data = i_alu_result; end
                     if (i_alu_write_flags) begin o_rf_we_f = 1'b1; o_rf_f_data = i_alu_flags;  end
@@ -471,12 +507,23 @@ module z80_writeback_unit (
         if ((i_state == S_STACK_WR2) && !i_wait_stall) begin
             if ((i_exec == X_PUSH_RR)  || (i_exec == X_CALL)    ||
                 (i_exec == X_PUSH_IX)  || (i_exec == X_PUSH_IY) ||
-                (i_exec == X_INT_IM1)  || (i_exec == X_INT_NMI)) begin
+                (i_exec == X_CALL_CC)  || (i_exec == X_RST)     ||
+                f_is_int_ack(i_exec)   || (i_exec == X_INT_NMI)) begin
                 o_rf_we_sp   = 1'b1;
                 o_rf_sp_data = i_sp_q - 16'd2;
             end
-            // INT (IM1): clear IFF1 and IFF2 to block further interrupts during ISR
-            if (i_exec == X_INT_IM1) begin
+            // EX (SP),rr: the bytes read from the stack go to the register once written back
+            if (i_exec == X_EX_SP_HL) begin
+                o_rf_we_hl = 1'b1; o_rf_hl_data = {i_op_hi, i_op_lo};
+            end
+            if (i_exec == X_EX_SP_IX) begin
+                o_rf_we_ix = 1'b1; o_rf_ix_data = {i_op_hi, i_op_lo};
+            end
+            if (i_exec == X_EX_SP_IY) begin
+                o_rf_we_iy = 1'b1; o_rf_iy_data = {i_op_hi, i_op_lo};
+            end
+            // Maskable INT: clear IFF1 and IFF2 to block further interrupts during ISR
+            if (f_is_int_ack(i_exec)) begin
                 o_rf_we_iff1 = 1'b1; o_rf_iff1_data = 1'b0;
                 o_rf_we_iff2 = 1'b1; o_rf_iff2_data = 1'b0;
             end
@@ -513,19 +560,27 @@ module z80_writeback_unit (
 
         // S_LDI_WB: write HL±1 and BC-- for block move ops
         if ((i_state == S_LDI_WB) && !i_wait_stall) begin
-            // HL++ for LDI/LDIR; HL-- for LDD/LDDR
             o_rf_we_hl   = 1'b1;
-            o_rf_hl_data = ((i_exec == X_LDI) || (i_exec == X_LDIR)) ? v_hl_inc : v_hl_dec;
-            // BC-- for all block ops
-            o_rf_we_reg  = 1'b1; o_rf_we_sel  = REG_B; o_rf_we_data  = v_bc_dec[15:8];
-            o_rf_we_reg2 = 1'b1; o_rf_we_sel2 = REG_C; o_rf_we_data2 = v_bc_dec[7:0];
+            o_rf_hl_data = f_block_inc(i_exec) ? v_hl_inc : v_hl_dec;
+            if (f_is_block_in(i_exec) || f_is_block_out(i_exec)) begin
+                // Block I/O counts in B alone: Z when B reaches 0, N set.
+                o_rf_we_reg    = 1'b1; o_rf_we_sel = REG_B; o_rf_we_data = i_bc_q[15:8] - 8'd1;
+                o_rf_we_f      = 1'b1;
+                o_rf_f_data    = i_f_q;
+                o_rf_f_data[6] = (i_bc_q[15:8] == 8'd1);
+                o_rf_f_data[1] = 1'b1;
+            end else begin
+                // BC-- for block move and search
+                o_rf_we_reg  = 1'b1; o_rf_we_sel  = REG_B; o_rf_we_data  = v_bc_dec[15:8];
+                o_rf_we_reg2 = 1'b1; o_rf_we_sel2 = REG_C; o_rf_we_data2 = v_bc_dec[7:0];
+            end
         end
 
         // Stack read completion (POP/RET/POP IX/IY): SP += 2; write register pair for POP
         // i_dat   = high byte currently on bus (from SP+1, during S_STACK_RD2)
         // i_op_lo = low byte latched from S_STACK_RD1 (from SP) / i_mem_lo
         if ((i_state == S_STACK_RD2) && !i_wait_stall) begin
-            if ((i_exec == X_POP_RR)  || (i_exec == X_RET)  ||
+            if ((i_exec == X_POP_RR)  || (i_exec == X_RET)  || (i_exec == X_RET_CC) ||
                 (i_exec == X_RETI)    || (i_exec == X_RETN)  ||
                 (i_exec == X_POP_IX)  || (i_exec == X_POP_IY)) begin
                 o_rf_we_sp   = 1'b1;
@@ -537,7 +592,7 @@ module z80_writeback_unit (
             end
             if (i_exec == X_LD_HL_MEM_NN) begin
                 o_rf_we_reg  = 1'b1; o_rf_we_sel  = REG_H; o_rf_we_data  = i_dat;
-                o_rf_we_reg2 = 1'b1; o_rf_we_sel2 = REG_L; o_rf_we_data2 = i_mem_lo;
+                o_rf_we_reg2 = 1'b1; o_rf_we_sel2 = REG_L; o_rf_we_data2 = i_ld_lo;
             end
             if (i_exec == X_LD_RR_MEM_NN) begin
                 // ED LD rr,(nn): high byte in i_dat (from S_STACK_RD2), low byte in i_ld_lo (from S_MEM_RD)

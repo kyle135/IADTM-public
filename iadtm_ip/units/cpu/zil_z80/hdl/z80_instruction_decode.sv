@@ -14,11 +14,11 @@ import z80_pkg::*;
 module z80_instruction_decode (
     input  wire [7:0] i_opcode,
     input  wire [7:0] i_prefix,
-    output logic [6:0] o_exec,       // Expanded to 7 bits for ED/DD/FD prefix classes
+    output logic [7:0] o_exec,       // Execution class
     output logic [2:0] o_dst_sel,
     output logic [2:0] o_src_sel,
     output logic [1:0] o_op_bytes,
-    output logic [3:0] o_next_state,
+    output logic [4:0] o_next_state,
     output logic [1:0] o_rrpair_sel  // 16-bit register pair selector
 );
 
@@ -300,6 +300,62 @@ module z80_instruction_decode (
             o_exec = X_DI;
             o_next_state = S_EXEC;
 
+        // ADC and SBC
+        end else if (i_opcode[7:3] == 5'b10001) begin                // ADC A,r / ADC A,(HL)
+            o_exec = X_ADC_R;
+            o_next_state = (i_opcode[2:0] == 3'd6) ? S_MEM_RD : S_EXEC;
+        end else if (i_opcode[7:3] == 5'b10011) begin                // SBC A,r / SBC A,(HL)
+            o_exec = X_SBC_R;
+            o_next_state = (i_opcode[2:0] == 3'd6) ? S_MEM_RD : S_EXEC;
+        end else if (i_opcode == 8'hCE) begin                        // ADC A,n
+            o_exec = X_ADC_IMM8;
+            o_op_bytes = 2'd1;
+            o_next_state = S_OP_FETCH1;
+        end else if (i_opcode == 8'hDE) begin                        // SBC A,n
+            o_exec = X_SBC_IMM8;
+            o_op_bytes = 2'd1;
+            o_next_state = S_OP_FETCH1;
+
+        // Accumulator through BC or DE
+        end else if ((i_opcode == 8'h0A) || (i_opcode == 8'h1A)) begin // LD A,(BC) / LD A,(DE)
+            o_exec = X_LD_A_MEM_RR;
+            o_next_state = S_MEM_RD;
+        end else if ((i_opcode == 8'h02) || (i_opcode == 8'h12)) begin // LD (BC),A / LD (DE),A
+            o_exec = X_LD_MEM_RR_A;
+            o_src_sel = REG_A;
+            o_next_state = S_MEM_WR;
+
+        // Accumulator and flag operations
+        end else if (i_opcode == 8'h27) begin                        // DAA
+            o_exec = X_DAA;
+        end else if (i_opcode == 8'h2F) begin                        // CPL
+            o_exec = X_CPL;
+        end else if (i_opcode == 8'h37) begin                        // SCF
+            o_exec = X_SCF;
+        end else if (i_opcode == 8'h3F) begin                        // CCF
+            o_exec = X_CCF;
+
+        // Exchanges through the shadow set and the stack
+        end else if (i_opcode == 8'h08) begin                        // EX AF,AF'
+            o_exec = X_EX_AF;
+        end else if (i_opcode == 8'hE3) begin                        // EX (SP),HL
+            o_exec = X_EX_SP_HL;
+
+        // Conditional return and call
+        end else if ((i_opcode[7:6] == 2'b11) && (i_opcode[2:0] == 3'b000)) begin // RET cc
+            o_exec = X_RET_CC;
+        end else if ((i_opcode[7:6] == 2'b11) && (i_opcode[2:0] == 3'b100)) begin // CALL cc,nn
+            o_exec = X_CALL_CC;
+            o_op_bytes = 2'd2;
+            o_next_state = S_OP_FETCH1;
+
+        // IN A,(n): A drives A8-A15, as OUT (n),A does
+        end else if (i_opcode == 8'hDB) begin
+            o_exec = X_IN;
+            o_src_sel = REG_A;
+            o_op_bytes = 2'd1;
+            o_next_state = S_OP_FETCH1;
+
         // RST (restart) instructions
         end else if ((i_opcode == 8'hC7) || (i_opcode == 8'hCF) ||  // RST 00h (C7), RST 08h (CF)
                      (i_opcode == 8'hD7) || (i_opcode == 8'hDF) ||  // RST 10h (D7), RST 18h (DF)
@@ -395,6 +451,24 @@ module z80_instruction_decode (
                     8'hA8: begin o_exec = X_LDD;  o_next_state = S_EXEC; end  // LDD
                     8'hB0: begin o_exec = X_LDIR; o_next_state = S_EXEC; end  // LDIR
                     8'hB8: begin o_exec = X_LDDR; o_next_state = S_EXEC; end  // LDDR
+                    // Rotate digit
+                    8'h6F: begin o_exec = X_RLD;  o_next_state = S_MEM_RD; end  // RLD
+                    8'h67: begin o_exec = X_RRD;  o_next_state = S_MEM_RD; end  // RRD
+                    // Block search
+                    8'hA1: begin o_exec = X_CPI;  o_next_state = S_EXEC; end  // CPI
+                    8'hA9: begin o_exec = X_CPD;  o_next_state = S_EXEC; end  // CPD
+                    8'hB1: begin o_exec = X_CPIR; o_next_state = S_EXEC; end  // CPIR
+                    8'hB9: begin o_exec = X_CPDR; o_next_state = S_EXEC; end  // CPDR
+                    // Block input
+                    8'hA2: begin o_exec = X_INI;  o_next_state = S_EXEC; end  // INI
+                    8'hAA: begin o_exec = X_IND;  o_next_state = S_EXEC; end  // IND
+                    8'hB2: begin o_exec = X_INIR; o_next_state = S_EXEC; end  // INIR
+                    8'hBA: begin o_exec = X_INDR; o_next_state = S_EXEC; end  // INDR
+                    // Block output
+                    8'hA3: begin o_exec = X_OUTI; o_next_state = S_EXEC; end  // OUTI
+                    8'hAB: begin o_exec = X_OUTD; o_next_state = S_EXEC; end  // OUTD
+                    8'hB3: begin o_exec = X_OTIR; o_next_state = S_EXEC; end  // OTIR
+                    8'hBB: begin o_exec = X_OTDR; o_next_state = S_EXEC; end  // OTDR
                     // IN r,(C)  (ED 40/48/50/58/60/68/78)
                     8'h40: begin o_exec = X_IN_R_C; o_dst_sel = REG_B; o_next_state = S_EXEC; end
                     8'h48: begin o_exec = X_IN_R_C; o_dst_sel = REG_C; o_next_state = S_EXEC; end
@@ -487,6 +561,8 @@ module z80_instruction_decode (
                     // PUSH/POP IX/IY  (DD/FD E5/E1)
                     8'hE5: begin o_exec = (i_prefix==8'hDD)?X_PUSH_IX:X_PUSH_IY; o_next_state=S_EXEC; end
                     8'hE1: begin o_exec = (i_prefix==8'hDD)?X_POP_IX: X_POP_IY;  o_next_state=S_EXEC; end
+                    // EX (SP),IX/IY  (DD/FD E3)
+                    8'hE3: begin o_exec = (i_prefix==8'hDD)?X_EX_SP_IX:X_EX_SP_IY; o_next_state=S_EXEC; end
                     // JP (IX/IY)  (DD/FD E9)
                     8'hE9: begin o_exec = (i_prefix==8'hDD)?X_JP_IX:X_JP_IY; o_next_state=S_EXEC; end
                     // LD SP,IX/IY  (DD/FD F9)

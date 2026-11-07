@@ -98,6 +98,7 @@ module z80_tb;
     ) dut (
         .i_clk    ( clk      ),
         .i_rst_n   ( rst_n    ),
+        .i_ce     ( 1'b1     ),
         .i_wait_n ( wait_n   ),
         .i_int_n  ( int_n    ),
         .i_nmi_n  ( nmi_n    ),

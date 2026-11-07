@@ -11,6 +11,7 @@
 module z80_register_file (
     input  wire        i_clk,
     input  wire        i_rst_n,
+    input  wire        i_ce,
     input  wire [2:0]  i_read_sel_a,
     input  wire [2:0]  i_read_sel_b,
     output logic [7:0] o_read_a,
@@ -18,6 +19,8 @@ module z80_register_file (
     input  wire        i_we_reg,
     input  wire [2:0]  i_we_sel,
     input  wire [7:0]  i_we_data,
+    input  wire        i_ex_af,   // Swap AF with AF'
+    input  wire        i_exx,     // Swap BC, DE and HL with BC', DE' and HL'
     input  wire        i_we_a,
     input  wire [7:0]  i_a_data,
     input  wire        i_we_f,
@@ -61,6 +64,14 @@ module z80_register_file (
     output logic [15:0] o_iy           // IY register
 );
 
+    logic [7:0] r_a2_q;
+    logic [7:0] r_f2_q;
+    logic [7:0] r_b2_q;
+    logic [7:0] r_c2_q;
+    logic [7:0] r_d2_q;
+    logic [7:0] r_e2_q;
+    logic [7:0] r_h2_q;
+    logic [7:0] r_l2_q;
     logic [7:0] r_a_q;
     logic [7:0] r_f_q;
     logic [7:0] r_b_q;
@@ -120,7 +131,15 @@ module z80_register_file (
             r_im_q <= 2'b00;
             r_ix_q <= 16'h0000;
             r_iy_q <= 16'h0000;
-        end else begin
+            r_a2_q <= 8'h00;
+            r_f2_q <= 8'h00;
+            r_b2_q <= 8'h00;
+            r_c2_q <= 8'h00;
+            r_d2_q <= 8'h00;
+            r_e2_q <= 8'h00;
+            r_h2_q <= 8'h00;
+            r_l2_q <= 8'h00;
+        end else if (i_ce) begin
             if (i_we_reg) begin
                 case (i_we_sel)
                     3'd0: r_b_q <= i_we_data;
@@ -180,6 +199,28 @@ module z80_register_file (
             if (i_we_hl) begin
                 r_h_q <= i_hl_data[15:8];
                 r_l_q <= i_hl_data[7:0];
+            end
+
+            if (i_ex_af) begin
+                r_a_q  <= r_a2_q;
+                r_f_q  <= r_f2_q;
+                r_a2_q <= r_a_q;
+                r_f2_q <= r_f_q;
+            end
+
+            if (i_exx) begin
+                r_b_q  <= r_b2_q;
+                r_c_q  <= r_c2_q;
+                r_d_q  <= r_d2_q;
+                r_e_q  <= r_e2_q;
+                r_h_q  <= r_h2_q;
+                r_l_q  <= r_l2_q;
+                r_b2_q <= r_b_q;
+                r_c2_q <= r_c_q;
+                r_d2_q <= r_d_q;
+                r_e2_q <= r_e_q;
+                r_h2_q <= r_h_q;
+                r_l2_q <= r_l_q;
             end
         end
     end

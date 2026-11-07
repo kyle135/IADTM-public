@@ -42,6 +42,7 @@ resolution in the affected README revision history or the repository changelog.
 
 | ID | Category | Area | Open work | Source |
 |----|----------|------|-----------|--------|
+| `BUG-033` | Bug | Z80 | The core did not implement much of the documented instruction set: 112 of 227 cases in the new `make isa_check` failed on 2026-11-07, including `IN A,(n)`, `RET cc`, `CALL cc`, `ADC`/`SBC A`, `DAA`, the shadow registers, `RST`, block search and I/O, `(HL)` and `DD`/`FD CB` bit operations, and IM 0 and IM 2. This blocks Neo Geo sound drivers (`FEAT-038`) and Master System software that uses these instructions. The fix passes all 228 cases, `z80_tb` and the `sms` benches. Still open: get the ZEXDOC result from `make zex_check`, whose first runs were cut short, and correct the unit README's status tables and port list. | [Unit README](iadtm_ip/units/cpu/zil_z80/README.md) |
 | `HW-005` | Hardware | Cyclone IV GX75 | Resolve or formally waive the unconnected GXB reconfiguration CMU block. | [GX75 README](iadtm_fpga/altera/cyclone_iv/a-e4gx75/README.md) |
 | `HW-006` | Hardware | Cyclone IV GX150 | Validate `apb_sdcard` with a physical microSD card, including CRC/timing, R2/R3 responses, and multi-block transfers. | [GX150 README](iadtm_fpga/altera/cyclone_iv/qmtech_ep4cgx150/README.md) |
 | `HW-007` | Hardware | Cyclone IV GX150 carrier | Measure header VIN capacity and J4/J5 mechanical fit, and confirm the fitted EPCS density before carrier fabrication or Active Serial deployment. | [GX150 README](iadtm_fpga/altera/cyclone_iv/qmtech_ep4cgx150/README.md) |

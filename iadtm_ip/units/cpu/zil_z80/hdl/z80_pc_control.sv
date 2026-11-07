@@ -8,7 +8,7 @@
 import z80_pkg::*;
 module z80_pc_control
 (
-    input  wire  [ 6:0] i_exec,              // Execution class from instruction decode (7 bits)
+    input  wire  [ 7:0] i_exec,              // Execution class from instruction decode (7 bits)
     input  wire  [ 7:0] i_ir,                // Latched instruction opcode
     input  wire  [15:0] i_hl,                // Current HL register value (for JP (HL))
     input  wire  [15:0] i_ix,                // Current IX register value (for JP (IX))
@@ -33,24 +33,9 @@ module z80_pc_control
     always @* begin
         w_cond_true = 1'b0;
 
-        case (i_ir)
-            8'h20: w_cond_true = ~i_f[6]; // JR NZ,e
-            8'h28: w_cond_true =  i_f[6]; // JR Z,e
-            8'h30: w_cond_true = ~i_f[0]; // JR NC,e
-            8'h38: w_cond_true =  i_f[0]; // JR C,e
-
-            8'hC2: w_cond_true = ~i_f[6]; // JP NZ,nn
-            8'hCA: w_cond_true =  i_f[6]; // JP Z,nn
-            8'hD2: w_cond_true = ~i_f[0]; // JP NC,nn
-            8'hDA: w_cond_true =  i_f[0]; // JP C,nn
-            8'hE2: w_cond_true = ~i_f[2]; // JP PO,nn
-            8'hEA: w_cond_true =  i_f[2]; // JP PE,nn
-            8'hF2: w_cond_true = ~i_f[7]; // JP P,nn
-            8'hFA: w_cond_true =  i_f[7]; // JP M,nn
-
-            default: begin
-            end
-        endcase
+        // JR cc encodes its four conditions in two bits; JP cc encodes all eight in three.
+        w_cond_true = (i_exec == X_JR_CC) ? f_cc_true({1'b0, i_ir[4:3]}, i_f)
+                                          : f_cc_true(i_ir[5:3], i_f);
     end
 
     always @* begin
@@ -102,13 +87,6 @@ module z80_pc_control
                     o_pc_we = 1'b1;
                     o_pc_next = i_pc + {{8{i_op_lo[7]}}, i_op_lo};
                 end
-            end
-
-            X_RST: begin
-                // RST encodes target address in opcode bits [5:3]
-                // Target = (opcode[5:3] << 3) = one of: 0x00, 0x08, 0x10, 0x18, 0x20, 0x28, 0x30, 0x38
-                o_pc_we = 1'b1;
-                o_pc_next = {10'b0, i_ir[5:3], 3'b0};
             end
 
             default: begin
