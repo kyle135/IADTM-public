@@ -14,7 +14,7 @@
 //      and a write in the middle of a line waits for the next one.
 //      Backgrounds read one VRAM word per clock. If the sprites are still drawing at H = 274
 //      the rest are dropped so the column pass can finish, and o_overrun sticks: this takes
-//      sprites arranged to waste time; the crowded test scenes need about 1,290 of 1,328 clocks.
+//      sprites arranged to waste time; the crowded test scenes need about 1,290 of 1,332 clocks.
 //      Not modelled: interlace, including its double vertical resolution in modes 5 and 6
 //      and for sprites (a field is drawn as non-interlaced), the 8 pixel fetch order of the
 //      real chip, and the external sync of SETINI.

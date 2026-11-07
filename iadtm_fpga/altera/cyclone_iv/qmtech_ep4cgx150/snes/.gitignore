@@ -1,0 +1,9 @@
+# Quartus output and the memory files generated from a ROM
+syn/db/
+syn/incremental_db/
+syn/output/
+syn/snes_rom.mif
+syn/snes_rom.hex
+syn/*.qws
+syn/*.rpt
+syn/*.summary

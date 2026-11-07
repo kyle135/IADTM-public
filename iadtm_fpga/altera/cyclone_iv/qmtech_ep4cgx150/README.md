@@ -62,6 +62,9 @@ through a passive power carrier. The separate KiCad project under
 [`../../boards/cyclone_iv_ep4cgx150_io_board/`](../../boards/cyclone_iv_ep4cgx150_io_board/README.md)
 is experimental and is not the carrier described by this FPGA image.
 
+A second image on this hardware, the [SNES](snes/README.md), lives in `snes/`. It uses only the core
+board and the VGA module, and has not been run on a board.
+
 ## Project Status
 
 - **Build:** Quartus 18.0 synthesis, fit and TimeQuest completed on 2026-11-01;

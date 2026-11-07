@@ -71,6 +71,9 @@ dsp_ref_check:
 	    $(DSP_REF_DIR)/obj/sim +STIM=$(DSP_REF_DIR)/stim_$$seed.txt +GOLD=$(DSP_REF_DIR)/gold_$$seed.txt; \
 	done
 
+output_check:
+	$(call snes_bench,snes_output_tb)
+
 hdma_check:
 	$(call snes_bench,snes_hdma_tb)
 
@@ -114,13 +117,13 @@ rom_check:
 	/tmp/snes_rom_tb/sim +ROM=$(abspath $(SNES_ROM))
 
 lint:
-	$(foreach m,muldiv timing joypad clkdiv dma bbus ppu dsp apu cpu_io,$(VERILATOR) --lint-only -Wall $(addprefix -I,$(VERILOG_INCLUDE)) --top-module snes_$(m) $(VERILOG_HDL_FILES);)
+	$(foreach m,muldiv timing joypad clkdiv dma bbus ppu vga_out audio_sdm dsp apu cpu_io,$(VERILATOR) --lint-only -Wall $(addprefix -I,$(VERILOG_INCLUDE)) --top-module snes_$(m) $(VERILOG_HDL_FILES);)
 	$(VERILATOR) --lint-only -Wall $(addprefix -I,$(VERILOG_INCLUDE)) -Wno-UNOPTFLAT --top-module snes $(VERILOG_HDL_FILES)
 
-check: lint muldiv_check timing_check joypad_check clkdiv_check dma_check bbus_check ppu_check ppu_render_check hdma_check dsp_check apu_check cpu_io_check snes_check ppu_sys_check
+check: lint muldiv_check timing_check joypad_check clkdiv_check dma_check bbus_check ppu_check ppu_render_check hdma_check output_check dsp_check apu_check cpu_io_check snes_check ppu_sys_check
 
 # Quartus map+fit+sta of each block on the EP4CGX150DF31I7 (needs Quartus 18.0).
 quartus_check:
 	bash sw/quartus_fit.sh
 
-.PHONY: clean lint muldiv_check timing_check joypad_check clkdiv_check dma_check bbus_check ppu_check ppu_render_check hdma_check dsp_check dsp_ref_check apu_check ppu_sys_check cpu_io_check snes_check check rom_check quartus_check
+.PHONY: clean lint muldiv_check timing_check joypad_check clkdiv_check dma_check bbus_check ppu_check ppu_render_check output_check hdma_check dsp_check dsp_ref_check apu_check ppu_sys_check cpu_io_check snes_check check rom_check quartus_check

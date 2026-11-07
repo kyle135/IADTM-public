@@ -1,0 +1,78 @@
+# SNES on the QMTECH EP4CGX150 core board: see ../README.md
+set_global_assignment -name FAMILY "Cyclone IV GX"
+set_global_assignment -name DEVICE EP4CGX150DF27I7
+set_global_assignment -name TOP_LEVEL_ENTITY snes_board_top
+set_global_assignment -name ORIGINAL_QUARTUS_VERSION 18.0.0
+set_global_assignment -name PROJECT_OUTPUT_DIRECTORY output
+set_global_assignment -name MIN_CORE_JUNCTION_TEMP "-40"
+set_global_assignment -name MAX_CORE_JUNCTION_TEMP 100
+set_global_assignment -name SEARCH_PATH ../../../../../../iadtm_ip/units/cpu/ricoh_5a22/inc
+set_global_assignment -name SDC_FILE snes_board_top.sdc
+set_global_assignment -name MIF_FILE snes_rom.mif
+set_global_assignment -name RESERVE_ALL_UNUSED_PINS "AS INPUT TRI-STATED"
+set_global_assignment -name VERILOG_FILE ../hdl/snes_pll.v
+set_global_assignment -name SYSTEMVERILOG_FILE ../../../../../../iadtm_ip/units/consoles/snes/hdl/snes.sv
+set_global_assignment -name SYSTEMVERILOG_FILE ../../../../../../iadtm_ip/units/consoles/snes/hdl/snes_apu.sv
+set_global_assignment -name SYSTEMVERILOG_FILE ../../../../../../iadtm_ip/units/consoles/snes/hdl/snes_audio_sdm.sv
+set_global_assignment -name SYSTEMVERILOG_FILE ../../../../../../iadtm_ip/units/consoles/snes/hdl/snes_bbus.sv
+set_global_assignment -name SYSTEMVERILOG_FILE ../../../../../../iadtm_ip/units/consoles/snes/hdl/snes_clkdiv.sv
+set_global_assignment -name SYSTEMVERILOG_FILE ../../../../../../iadtm_ip/units/consoles/snes/hdl/snes_cpu_io.sv
+set_global_assignment -name SYSTEMVERILOG_FILE ../../../../../../iadtm_ip/units/consoles/snes/hdl/snes_dma.sv
+set_global_assignment -name SYSTEMVERILOG_FILE ../../../../../../iadtm_ip/units/consoles/snes/hdl/snes_dsp.sv
+set_global_assignment -name SYSTEMVERILOG_FILE ../../../../../../iadtm_ip/units/consoles/snes/hdl/snes_dsp_rate.sv
+set_global_assignment -name SYSTEMVERILOG_FILE ../../../../../../iadtm_ip/units/consoles/snes/hdl/snes_joypad.sv
+set_global_assignment -name SYSTEMVERILOG_FILE ../../../../../../iadtm_ip/units/consoles/snes/hdl/snes_muldiv.sv
+set_global_assignment -name SYSTEMVERILOG_FILE ../../../../../../iadtm_ip/units/consoles/snes/hdl/snes_ppu.sv
+set_global_assignment -name SYSTEMVERILOG_FILE ../../../../../../iadtm_ip/units/consoles/snes/hdl/snes_ppu_linebuf.sv
+set_global_assignment -name SYSTEMVERILOG_FILE ../../../../../../iadtm_ip/units/consoles/snes/hdl/snes_ppu_render.sv
+set_global_assignment -name SYSTEMVERILOG_FILE ../../../../../../iadtm_ip/units/consoles/snes/hdl/snes_timing.sv
+set_global_assignment -name SYSTEMVERILOG_FILE ../../../../../../iadtm_ip/units/consoles/snes/hdl/snes_vga_out.sv
+set_global_assignment -name SYSTEMVERILOG_FILE ../../../../../../iadtm_ip/units/cpu/ricoh_5a22/hdl/rico_5a22.sv
+set_global_assignment -name SYSTEMVERILOG_FILE ../../../../../../iadtm_ip/units/cpu/ricoh_5a22/hdl/ricoh_5a22_alu.sv
+set_global_assignment -name SYSTEMVERILOG_FILE ../../../../../../iadtm_ip/units/cpu/ricoh_5a22/hdl/ricoh_5a22_core.sv
+set_global_assignment -name SYSTEMVERILOG_FILE ../../../../../../iadtm_ip/units/cpu/ricoh_5a22/hdl/ricoh_5a22_decoder.sv
+set_global_assignment -name SYSTEMVERILOG_FILE ../../../../../../iadtm_ip/units/cpu/ricoh_5a22/hdl/ricoh_5a22_instruction_register.sv
+set_global_assignment -name SYSTEMVERILOG_FILE ../../../../../../iadtm_ip/units/cpu/ricoh_5a22/hdl/ricoh_5a22_register_file.sv
+set_global_assignment -name SYSTEMVERILOG_FILE ../../../../../../iadtm_ip/units/cpu/sony_spc700/hdl/sony_spc700.sv
+set_global_assignment -name SYSTEMVERILOG_FILE ../hdl/snes_board.sv
+set_global_assignment -name SYSTEMVERILOG_FILE ../hdl/snes_board_top.sv
+set_location_assignment PIN_B14 -to I_CLK
+set_instance_assignment -name IO_STANDARD "3.3-V LVTTL" -to I_CLK
+set_location_assignment PIN_AD23 -to I_RST_N
+set_instance_assignment -name IO_STANDARD "3.3-V LVTTL" -to I_RST_N
+set_location_assignment PIN_A25 -to O_LEDS[0]
+set_instance_assignment -name IO_STANDARD "3.3-V LVTTL" -to O_LEDS[0]
+set_location_assignment PIN_A24 -to O_LEDS[1]
+set_instance_assignment -name IO_STANDARD "3.3-V LVTTL" -to O_LEDS[1]
+set_location_assignment PIN_AC17 -to O_VGA_R[0]
+set_instance_assignment -name IO_STANDARD "3.3-V LVTTL" -to O_VGA_R[0]
+set_location_assignment PIN_AF15 -to O_VGA_R[1]
+set_instance_assignment -name IO_STANDARD "3.3-V LVTTL" -to O_VGA_R[1]
+set_location_assignment PIN_AC16 -to O_VGA_R[2]
+set_instance_assignment -name IO_STANDARD "3.3-V LVTTL" -to O_VGA_R[2]
+set_location_assignment PIN_AE14 -to O_VGA_R[3]
+set_instance_assignment -name IO_STANDARD "3.3-V LVTTL" -to O_VGA_R[3]
+set_location_assignment PIN_AD16 -to O_VGA_B[3]
+set_instance_assignment -name IO_STANDARD "3.3-V LVTTL" -to O_VGA_B[3]
+set_location_assignment PIN_AE15 -to O_VGA_B[2]
+set_instance_assignment -name IO_STANDARD "3.3-V LVTTL" -to O_VGA_B[2]
+set_location_assignment PIN_AD15 -to O_VGA_B[1]
+set_instance_assignment -name IO_STANDARD "3.3-V LVTTL" -to O_VGA_B[1]
+set_location_assignment PIN_AD14 -to O_VGA_B[0]
+set_instance_assignment -name IO_STANDARD "3.3-V LVTTL" -to O_VGA_B[0]
+set_location_assignment PIN_AF11 -to O_VGA_G[0]
+set_instance_assignment -name IO_STANDARD "3.3-V LVTTL" -to O_VGA_G[0]
+set_location_assignment PIN_AC10 -to O_VGA_G[1]
+set_instance_assignment -name IO_STANDARD "3.3-V LVTTL" -to O_VGA_G[1]
+set_location_assignment PIN_AE9 -to O_VGA_G[2]
+set_instance_assignment -name IO_STANDARD "3.3-V LVTTL" -to O_VGA_G[2]
+set_location_assignment PIN_AF7 -to O_VGA_G[3]
+set_instance_assignment -name IO_STANDARD "3.3-V LVTTL" -to O_VGA_G[3]
+set_location_assignment PIN_AF6 -to O_VGA_VSYNC
+set_instance_assignment -name IO_STANDARD "3.3-V LVTTL" -to O_VGA_VSYNC
+set_location_assignment PIN_AE6 -to O_VGA_HSYNC
+set_instance_assignment -name IO_STANDARD "3.3-V LVTTL" -to O_VGA_HSYNC
+set_location_assignment PIN_AD5 -to O_AUDIO_L
+set_instance_assignment -name IO_STANDARD "3.3-V LVTTL" -to O_AUDIO_L
+set_location_assignment PIN_AD6 -to O_AUDIO_R
+set_instance_assignment -name IO_STANDARD "3.3-V LVTTL" -to O_AUDIO_R

@@ -1,0 +1,128 @@
+//---------------------------------------------------------------------------------------
+//  Copyright (c) 2026 It's All Digital to Me
+//  Company:     It's All Digital to Me
+//  Author:      Kyle D. Gilsdorf (Kyle.Gilsdorf@asu.edu)
+//  File:        snes_board_top.sv
+//  Module:      snes_board_top
+//  Description:
+//      QMTECH EP4CGX150 pins for snes_board: 50 MHz in, a PLL for the 21.477 MHz master clock,
+//      a reset held until the PLL locks, the 12-bit VGA module and two audio pins. LED 0
+//      blinks with the frames; LED 1 lights if a line ran out of time.
+//
+//  Date:        2026-11-07
+//---------------------------------------------------------------------------------------
+`default_nettype none
+module snes_board_top
+(   //------------------------------------------//---------------------------------------
+    // Clocks and resets                        // Descriptions
+    //------------------------------------------//---------------------------------------
+    input  wire           I_CLK,                // [CLK] 50 MHz oscillator
+    input  wire           I_RST_N,              // Reset key, active low
+    //------------------------------------------//---------------------------------------
+    // VGA module                               // Descriptions
+    //------------------------------------------//---------------------------------------
+    output wire  [3:0]    O_VGA_R,              // Red
+    output wire  [3:0]    O_VGA_G,              // Green
+    output wire  [3:0]    O_VGA_B,              // Blue
+    output wire           O_VGA_HSYNC,          // Horizontal sync
+    output wire           O_VGA_VSYNC,          // Vertical sync
+    //------------------------------------------//---------------------------------------
+    // Audio and status                         // Descriptions
+    //------------------------------------------//---------------------------------------
+    output wire           O_AUDIO_L,            // Left, 1 bit, for an RC filter
+    output wire           O_AUDIO_R,            // Right, 1 bit, for an RC filter
+    output wire  [1:0]    O_LEDS                // Active-low LEDs
+);
+
+    //-----------------------------------------------------------------------------------
+    //  Local parameters
+    //-----------------------------------------------------------------------------------
+    localparam int BLINK_FRAMES = 30;           // LED 0 half period, in frames
+
+    //-----------------------------------------------------------------------------------
+    //  Local nets
+    //-----------------------------------------------------------------------------------
+    // Registered signals (flip-flop outputs)
+    logic [3:0]  r_rst_sr;                      // Reset, released in step with the clock
+    logic [5:0]  r_blink_cnt;
+    logic        r_blink;
+    logic        r_frame_q;
+
+    // Wire / connectivity signals
+    wire         w_clk;                         // Master clock
+    wire         w_locked;
+    wire         w_rst_n;
+    wire         w_frame;
+    wire         w_overrun;
+    wire  [4:0]  w_r;
+    wire  [4:0]  w_g;
+    wire  [4:0]  w_b;
+
+    //-----------------------------------------------------------------------------------
+    //  Continuous assignments and combinational logic
+    //-----------------------------------------------------------------------------------
+    assign w_rst_n = r_rst_sr[3];
+    assign O_VGA_R = w_r[4:1];                  // The module has 4 bits per color
+    assign O_VGA_G = w_g[4:1];
+    assign O_VGA_B = w_b[4:1];
+    assign O_LEDS  = {!w_overrun, !r_blink};
+
+    //-----------------------------------------------------------------------------------
+    //  Sequential logic
+    //-----------------------------------------------------------------------------------
+    always_ff @(posedge w_clk) begin : RESET_RELEASE
+        if (!I_RST_N || !w_locked) r_rst_sr <= 4'd0;
+        else                       r_rst_sr <= {r_rst_sr[2:0], 1'b1};
+    end : RESET_RELEASE
+
+    always_ff @(posedge w_clk) begin : BLINK
+        if (!w_rst_n) begin
+            r_blink_cnt <= '0;
+            r_blink     <= 1'b0;
+            r_frame_q   <= 1'b0;
+        end
+        else begin
+            r_frame_q <= w_frame;
+            if (w_frame != r_frame_q) begin
+                if (r_blink_cnt == 6'(BLINK_FRAMES - 1)) begin
+                    r_blink_cnt <= '0;
+                    r_blink     <= !r_blink;
+                end
+                else begin
+                    r_blink_cnt <= r_blink_cnt + 6'd1;
+                end
+            end
+        end
+    end : BLINK
+
+    //-----------------------------------------------------------------------------------
+    //  Module instances
+    //-----------------------------------------------------------------------------------
+    snes_pll
+    u_pll
+    (   //-----------------------------------------//------------------------------------
+        // Ports                                   // Direction, width, description
+        //-----------------------------------------//------------------------------------
+        .inclk0             ( I_CLK             ), // [I][1]   50 MHz
+        .c0                 ( w_clk             ), // [O][1]   21.477 MHz
+        .locked             ( w_locked          )); // [O][1]   Locked
+
+    snes_board
+    u_board
+    (   //-----------------------------------------//------------------------------------
+        // Ports                                   // Direction, width, description
+        //-----------------------------------------//------------------------------------
+        .i_clk              ( w_clk             ), // [I][1]   Master clock
+        .i_rst_n            ( w_rst_n           ), // [I][1]   Reset active-low
+        .o_hsync            ( O_VGA_HSYNC       ), // [O][1]   Horizontal sync
+        .o_vsync            ( O_VGA_VSYNC       ), // [O][1]   Vertical sync
+        .o_r                ( w_r               ), // [O][5]   Red
+        .o_g                ( w_g               ), // [O][5]   Green
+        .o_b                ( w_b               ), // [O][5]   Blue
+        .o_audio_l          ( O_AUDIO_L         ), // [O][1]   Left
+        .o_audio_r          ( O_AUDIO_R         ), // [O][1]   Right
+        .o_frame            ( w_frame           ), // [O][1]   Frame toggle
+        .o_overrun          ( w_overrun         )); // [O][1]   Line overrun
+
+endmodule : snes_board_top
+`default_nettype wire

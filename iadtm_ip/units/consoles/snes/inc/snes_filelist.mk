@@ -35,6 +35,8 @@ ALL_VERILOG_HDL_FILES += \
 	$(SNES_HDL_DIRECTORY)/snes_ppu.sv \
 	$(SNES_HDL_DIRECTORY)/snes_ppu_linebuf.sv \
 	$(SNES_HDL_DIRECTORY)/snes_ppu_render.sv \
+	$(SNES_HDL_DIRECTORY)/snes_vga_out.sv \
+	$(SNES_HDL_DIRECTORY)/snes_audio_sdm.sv \
 	$(SNES_HDL_DIRECTORY)/snes_timing.sv
 
 #------------------------------------------------------------------------------
@@ -52,6 +54,7 @@ ALL_VERILOG_HVL_FILES += \
 	$(SNES_HVL_DIRECTORY)/snes_hdma_tb.sv \
 	$(SNES_HVL_DIRECTORY)/snes_joypad_tb.sv \
 	$(SNES_HVL_DIRECTORY)/snes_muldiv_tb.sv \
+	$(SNES_HVL_DIRECTORY)/snes_output_tb.sv \
 	$(SNES_HVL_DIRECTORY)/snes_ppu_render_tb.sv \
 	$(SNES_HVL_DIRECTORY)/snes_ppu_sys_tb.sv \
 	$(SNES_HVL_DIRECTORY)/snes_ppu_tb.sv \
