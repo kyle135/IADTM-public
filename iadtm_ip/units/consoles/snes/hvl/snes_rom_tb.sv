@@ -12,6 +12,7 @@
 // With +FRAME_OUT=<file> +FRAME_AT=<n> it instead runs to frame n, writes the picture (one hex
 // {B,G,R} per pixel, "main sub" pairs, 224 lines of 256) and stops: see sw/ppu_frame.py.
 // +FRAME_EVERY=<k> also writes <file>.<frame> every k frames, for animated ROMs.
+// +JOY1=<hex> holds pad 1's buttons, as in $4218/$4219, from +JOY1_FROM=<frame> to +JOY1_TO=<frame>.
 module snes_rom_tb;
     localparam int ROM_MAX_BYTES  = 4194304;
     localparam int CLOCKS_PER_LINE = 1364;
@@ -41,6 +42,22 @@ module snes_rom_tb;
     wire [31:0] apu_to, apu_from;
     wire [3:0] apu_wr;
     wire [8:0] h, v;
+    // A scripted pad, in the core's polarity: 1 is pressed.
+    wire joy_latch, joy_clk1;
+    logic [15:0] pad1_buttons = 16'h0000;
+    logic [15:0] pad1_held = 16'h0000;
+    logic [15:0] pad1_sh = 16'h0000;
+    int pad1_from = 0, pad1_to = 0, frame_count = 0;
+    logic v_is_0_q = 1'b0;
+    always @(posedge clk) begin
+        v_is_0_q <= (v == 9'd0);
+        if ((v == 9'd0) && !v_is_0_q) begin
+            frame_count <= frame_count + 1;
+            pad1_held <= (frame_count >= pad1_from && frame_count < pad1_to) ? pad1_buttons : 16'h0000;
+        end
+        if (joy_latch)     pad1_sh <= pad1_held;
+        else if (joy_clk1) pad1_sh <= {pad1_sh[14:0], 1'b1};
+    end
     wire dot_tick, pix_valid, overrun;
     wire [7:0] pix_x, pix_y;
     wire [14:0] pix_main, pix_sub;
@@ -50,12 +67,12 @@ module snes_rom_tb;
     always #5 clk = ~clk;
 
     snes dut (
-        .i_clk(clk), .i_rst_n(rst_n), .i_port1({1'b0, joy_a}), .i_port2(2'b00),
+        .i_clk(clk), .i_rst_n(rst_n), .i_port1({1'b0, joy_a || pad1_sh[15]}), .i_port2(2'b00),
         .i_overscan(1'b0), .i_cart_dat(rom[rom_adr]),
         .i_bbus_dat(ppu_hit ? ppu_dat : 8'h00), .i_abort_n(1'b1), .i_apu_from(apu_from),
         .o_cart_adr(cart_adr), .o_cart_rd(), .o_cart_wr(), .o_bbus_adr(bbus_adr),
         .o_bbus_rd(), .o_bbus_wr(), .o_bbus_rd_stb(bbus_rd_stb), .o_bbus_wr_stb(bbus_wr_stb),
-        .o_wdat(wdat), .o_joy_latch(), .o_joy_clk1(), .o_joy_clk2(), .o_dot_tick(dot_tick), .o_h(h),
+        .o_wdat(wdat), .o_joy_latch(joy_latch), .o_joy_clk1(joy_clk1), .o_joy_clk2(), .o_dot_tick(dot_tick), .o_h(h),
         .o_v(v), .o_vblank(vblank), .o_hblank(hblank), .o_apu_to(apu_to), .o_apu_wr(apu_wr)
     );
 
@@ -161,6 +178,9 @@ module snes_rom_tb;
         void'($value$plusargs("MAX_CLOCKS=%d", max_clocks));
         void'($value$plusargs("MAX_REPORT=%d", max_report));
         void'($value$plusargs("FRAME_EVERY=%d", frame_every));
+        void'($value$plusargs("JOY1=%h", pad1_buttons));
+        void'($value$plusargs("JOY1_FROM=%d", pad1_from));
+        void'($value$plusargs("JOY1_TO=%d", pad1_to));
         load_rom(path);
 
         repeat (3) @(negedge clk);

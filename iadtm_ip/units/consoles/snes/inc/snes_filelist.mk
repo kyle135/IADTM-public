@@ -31,6 +31,7 @@ ALL_VERILOG_HDL_FILES += \
 	$(SNES_HDL_DIRECTORY)/snes_cpu_io.sv \
 	$(SNES_HDL_DIRECTORY)/snes_dma.sv \
 	$(SNES_HDL_DIRECTORY)/snes_joypad.sv \
+	$(SNES_HDL_DIRECTORY)/snes_joy_pins.sv \
 	$(SNES_HDL_DIRECTORY)/snes_muldiv.sv \
 	$(SNES_HDL_DIRECTORY)/snes_ppu.sv \
 	$(SNES_HDL_DIRECTORY)/snes_ppu_linebuf.sv \

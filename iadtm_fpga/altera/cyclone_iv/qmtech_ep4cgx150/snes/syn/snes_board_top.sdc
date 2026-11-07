@@ -5,4 +5,6 @@ derive_pll_clocks
 derive_clock_uncertainty
 # The reset key is asynchronous to everything; slow outputs have no timing relationship to meet.
 set_false_path -from [get_ports {I_RST_N}]
-set_false_path -to [get_ports {O_LEDS[*] O_VGA_* O_AUDIO_*}]
+set_false_path -to [get_ports {O_LEDS[*] O_VGA_* O_AUDIO_* O_JOY_*}]
+# Controller data is synchronised on arrival.
+set_false_path -from [get_ports {I_JOY_D1_N I_JOY_D2_N}]

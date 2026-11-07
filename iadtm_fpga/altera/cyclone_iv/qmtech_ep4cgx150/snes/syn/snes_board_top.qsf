@@ -21,6 +21,7 @@ set_global_assignment -name SYSTEMVERILOG_FILE ../../../../../../iadtm_ip/units/
 set_global_assignment -name SYSTEMVERILOG_FILE ../../../../../../iadtm_ip/units/consoles/snes/hdl/snes_dsp.sv
 set_global_assignment -name SYSTEMVERILOG_FILE ../../../../../../iadtm_ip/units/consoles/snes/hdl/snes_dsp_rate.sv
 set_global_assignment -name SYSTEMVERILOG_FILE ../../../../../../iadtm_ip/units/consoles/snes/hdl/snes_joypad.sv
+set_global_assignment -name SYSTEMVERILOG_FILE ../../../../../../iadtm_ip/units/consoles/snes/hdl/snes_joy_pins.sv
 set_global_assignment -name SYSTEMVERILOG_FILE ../../../../../../iadtm_ip/units/consoles/snes/hdl/snes_muldiv.sv
 set_global_assignment -name SYSTEMVERILOG_FILE ../../../../../../iadtm_ip/units/consoles/snes/hdl/snes_ppu.sv
 set_global_assignment -name SYSTEMVERILOG_FILE ../../../../../../iadtm_ip/units/consoles/snes/hdl/snes_ppu_linebuf.sv
@@ -76,3 +77,16 @@ set_location_assignment PIN_AD5 -to O_AUDIO_L
 set_instance_assignment -name IO_STANDARD "3.3-V LVTTL" -to O_AUDIO_L
 set_location_assignment PIN_AD6 -to O_AUDIO_R
 set_instance_assignment -name IO_STANDARD "3.3-V LVTTL" -to O_AUDIO_R
+# Controllers, on spare CONN B pins 53-57; an unplugged port's pull-up reads as nothing pressed
+set_location_assignment PIN_AF4 -to O_JOY_LATCH
+set_instance_assignment -name IO_STANDARD "3.3-V LVTTL" -to O_JOY_LATCH
+set_location_assignment PIN_AF5 -to O_JOY_CLK1
+set_instance_assignment -name IO_STANDARD "3.3-V LVTTL" -to O_JOY_CLK1
+set_location_assignment PIN_AD3 -to O_JOY_CLK2
+set_instance_assignment -name IO_STANDARD "3.3-V LVTTL" -to O_JOY_CLK2
+set_location_assignment PIN_AE3 -to I_JOY_D1_N
+set_instance_assignment -name IO_STANDARD "3.3-V LVTTL" -to I_JOY_D1_N
+set_location_assignment PIN_AC4 -to I_JOY_D2_N
+set_instance_assignment -name IO_STANDARD "3.3-V LVTTL" -to I_JOY_D2_N
+set_instance_assignment -name WEAK_PULL_UP_RESISTOR ON -to I_JOY_D1_N
+set_instance_assignment -name WEAK_PULL_UP_RESISTOR ON -to I_JOY_D2_N

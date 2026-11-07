@@ -6,7 +6,8 @@
 //  Module:      snes_board_top
 //  Description:
 //      QMTECH EP4CGX150 pins for snes_board: 50 MHz in, a PLL for the 21.477 MHz master clock,
-//      a reset held until the PLL locks, the 12-bit VGA module and two audio pins. LED 0
+//      a reset held until the PLL locks, the 12-bit VGA module, two audio pins and two
+//      controller ports. LED 0
 //      blinks with the frames; LED 1 lights if a line ran out of time.
 //
 //  Date:        2026-11-07
@@ -27,10 +28,21 @@ module snes_board_top
     output wire           O_VGA_HSYNC,          // Horizontal sync
     output wire           O_VGA_VSYNC,          // Vertical sync
     //------------------------------------------//---------------------------------------
-    // Audio and status                         // Descriptions
+    // Audio                                    // Descriptions
     //------------------------------------------//---------------------------------------
     output wire           O_AUDIO_L,            // Left, 1 bit, for an RC filter
     output wire           O_AUDIO_R,            // Right, 1 bit, for an RC filter
+    //------------------------------------------//---------------------------------------
+    // Controllers (3.3 V: see the README)      // Descriptions
+    //------------------------------------------//---------------------------------------
+    output wire           O_JOY_LATCH,          // Latch, both ports
+    output wire           O_JOY_CLK1,           // Port 1 clock
+    output wire           O_JOY_CLK2,           // Port 2 clock
+    input  wire           I_JOY_D1_N,           // Port 1 data
+    input  wire           I_JOY_D2_N,           // Port 2 data
+    //------------------------------------------//---------------------------------------
+    // Status                                   // Descriptions
+    //------------------------------------------//---------------------------------------
     output wire  [1:0]    O_LEDS                // Active-low LEDs
 );
 
@@ -121,6 +133,11 @@ module snes_board_top
         .o_b                ( w_b               ), // [O][5]   Blue
         .o_audio_l          ( O_AUDIO_L         ), // [O][1]   Left
         .o_audio_r          ( O_AUDIO_R         ), // [O][1]   Right
+        .o_joy_latch        ( O_JOY_LATCH       ), // [O][1]   Controller latch
+        .o_joy_clk1         ( O_JOY_CLK1        ), // [O][1]   Port 1 clock
+        .o_joy_clk2         ( O_JOY_CLK2        ), // [O][1]   Port 2 clock
+        .i_joy_d1_n         ( I_JOY_D1_N        ), // [I][1]   Port 1 data
+        .i_joy_d2_n         ( I_JOY_D2_N        ), // [I][1]   Port 2 data
         .o_frame            ( w_frame           ), // [O][1]   Frame toggle
         .o_overrun          ( w_overrun         )); // [O][1]   Line overrun
 

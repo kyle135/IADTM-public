@@ -17,14 +17,15 @@ The [SNES core](../../../../../iadtm_ip/units/consoles/snes/README.md) on the bo
 ## Build and run
 
 ```sh
-make check                     # The demo from reset, seen through the board outputs (8 checks)
+make check                     # The demo from reset, with modelled pads, seen through the board outputs (25 checks)
 make build                     # Quartus: map, fit, assemble, timing
 make build SNES_ROM=<path>     # The same with a LoROM image of up to 256 KB built in
 make program                   # Over JTAG
 ```
 
 Without `SNES_ROM`, the cartridge is the original demo from [`sw/snes_demo_rom.py`](sw/snes_demo_rom.py): eight
-color bars, a gray square moving across them, and a 1 kHz tone. LED 0 blinks about once a second; LED 1 lights if a
+color bars, a gray square moving across them, and a 1 kHz tone. The pads steer the square: on pad 1, Right speeds it
+up, Left reverses it, and Up and Down move it; on pad 2, Right speeds it up more. LED 0 blinks about once a second; LED 1 lights if a
 line ran out of time, which should never happen with the demo.
 
 ## Outputs
@@ -45,14 +46,31 @@ For each channel: pin, then a 2.2 kOhm series resistor, then 10 nF to ground (ab
 amplifier input. That swings up to 3.3 V, so it is a line-level source at most; these values are a starting point and
 have not been tried. Do not drive headphones directly.
 
+**Controllers** use SNES pad signals on five more header pins with no socket on the carrier, so they also **need
+wiring**. These pins are 3.3 V and not 5 V tolerant: **power a pad from 3.3 V, never the 5 V its connector expects**.
+That a stock pad works at 3.3 V is common for its CMOS parts but has not been tried here, and the pad's connector
+pinout is not given here: check it against the pad itself.
+
+| Signal | Header | FPGA ball | Direction |
+| --- | --- | --- | --- |
+| `O_JOY_LATCH` | J5 / CONN B pin 53 | `AF4` | Out, both pads, high to load |
+| `O_JOY_CLK1` | J5 / CONN B pin 54 | `AF5` | Out, pad 1, idles high |
+| `O_JOY_CLK2` | J5 / CONN B pin 55 | `AD3` | Out, pad 2, idles high |
+| `I_JOY_D1_N` | J5 / CONN B pin 56 | `AE3` | In, pad 1, low is pressed |
+| `I_JOY_D2_N` | J5 / CONN B pin 57 | `AC4` | In, pad 2, low is pressed |
+
+The data pins have the FPGA's weak pull-up, so an unplugged port reads as nothing pressed. The second data line of
+each port, which multitaps use, has no pin.
+
 ## Results
 
 | Check | Result |
 | --- | --- |
-| `make check`, the demo through the board outputs | 8 checks pass: sync timing, the eight bars on a line, the sprite moving, audio |
+| `make check`, the demo through the board outputs | 25 checks pass: sync timing, the eight bars on a line, audio, the pin clock's width and count, a `$4016` read by hand, and the sprite's speed on screen for each button on modelled pads that shift on the rising edge and answer 200 ns late |
 | `make output_check` in `consoles/snes`, the VGA and audio blocks | 14 checks pass: timing, every pixel of doubled lines, DC levels, a 1 kHz tone |
-| Quartus 18.0 | 18,812 LEs (13%), 5,008 registers, 4,320,096 memory bits (65%), 13 9-bit multipliers |
-| Timing, slow 100C | 29.62 MHz against the 21.48 MHz needed: 12.8 ns of setup slack |
+| Injected faults in `snes_joy_pins` | All 8 caught: polarity, port swap, clock width and polarity, dead clock and latch |
+| Quartus 18.0 | 18,911 LEs (13%), 5,086 registers, 4,320,096 memory bits (65%), 13 9-bit multipliers |
+| Timing, slow 100C | 30.64 MHz against the 21.48 MHz needed: 13.9 ns of setup slack |
 
 One Critical Warning remains: the PLL's input comes from a remote clock pin (`B14`), so it is not fully compensated.
 The platform's own image has the same one, and nothing here depends on the phase between that pin and the PLL's output.
@@ -63,5 +81,5 @@ The platform's own image has the same one, and nothing here depends on the phase
   on real silicon are unproven, and the platform's own physical bring-up is still open.
 - **Cartridges up to 256 KB, LoROM, fixed at build time.** Larger ones need SDRAM, which this image does not use: the
   logic, not the block RAM, would then set the limit on what games can run. No save RAM and no coprocessors.
-- **No controller input:** both ports read as nothing pressed, so nothing here can be played yet.
+- **Controllers are simulated only:** the pad model follows the usual description of the pad's shift register, and no real pad has been connected. Multitaps and other devices on D1 are not supported.
 - The picture has the core's limits: see its README (interlace is not modelled, among others).

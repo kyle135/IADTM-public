@@ -117,7 +117,7 @@ rom_check:
 	/tmp/snes_rom_tb/sim +ROM=$(abspath $(SNES_ROM))
 
 lint:
-	$(foreach m,muldiv timing joypad clkdiv dma bbus ppu vga_out audio_sdm dsp apu cpu_io,$(VERILATOR) --lint-only -Wall $(addprefix -I,$(VERILOG_INCLUDE)) --top-module snes_$(m) $(VERILOG_HDL_FILES);)
+	$(foreach m,muldiv timing joypad clkdiv dma bbus ppu vga_out audio_sdm joy_pins dsp apu cpu_io,$(VERILATOR) --lint-only -Wall $(addprefix -I,$(VERILOG_INCLUDE)) --top-module snes_$(m) $(VERILOG_HDL_FILES);)
 	$(VERILATOR) --lint-only -Wall $(addprefix -I,$(VERILOG_INCLUDE)) -Wno-UNOPTFLAT --top-module snes $(VERILOG_HDL_FILES)
 
 check: lint muldiv_check timing_check joypad_check clkdiv_check dma_check bbus_check ppu_check ppu_render_check hdma_check output_check dsp_check apu_check cpu_io_check snes_check ppu_sys_check

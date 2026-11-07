@@ -27,6 +27,7 @@ Gates 10-14 are complete (`snes` top level, `$2180-$2183` WRAM port, smoke-ROM c
 | `snes_apu` | [`sony_spc700`](../../cpu/sony_spc700/README.md) + `snes_dsp` + 64 KB RAM + S-SMP registers + boot ROM | `make apu_check` (23 checks, including a note played by the SPC700) |
 | HDMA with a running CPU | system | `make hdma_check` (7 checks) |
 | `snes_vga_out`, `snes_audio_sdm` | line doubler to VGA at 31.49 kHz; 1-bit audio | `make output_check` (14 checks) |
+| `snes_joy_pins` | controller pins: synchronised active-low data, pin clocks stretched from the core's strobes | The board's `make check` |
 | `snes_cpu_io` | register decode, `$420D` MEMSEL | `make cpu_io_check` (10 checks, system) |
 | `snes` (top) | core + `snes_cpu_io` + `snes_dma` + 128 KB WRAM + cart/B-bus ports (Gate 12) | `make snes_check` (58 checks: reset vector, pass PC, no cart writes, WRAM mirror/`$7E`/`$7F`, `$2180` port from CPU and DMA, APU port writes/reads, OPHCT/OPVCT latch and `$213F`, math, NMI, joypad, two-channel DMA with the CPU held) |
 
@@ -122,10 +123,10 @@ With `+FRAME_OUT=<file> +FRAME_AT=<n>` (and optionally `+FRAME_EVERY=<k>`), `sne
 
 | Result | ROMs |
 | --- | --- |
-| 20 exact (0 of 57,344 pixels differ) | BGMAP 2BPP on each of BG1-4, 4BPP and 8BPP tile flip; `GreenSpace`, `Rings`; `HiColor` 3840, 575Myst, 1241DLair; `HiColor64PerTileRow`, its pseudo-hires version and `HiColor128PerTileRow`; `Mode7HDMA`, `Perspective`; three `RedSpace` ROMs; `WindowHDMA` |
-| 5 animated or button-driven, so not comparable: looked right by eye | `RotZoom`, `StarWars`, `WaveHDMA`, `WindowMultiHDMA`, `MosaicMode3` |
+| 21 exact (0 of 57,344 pixels differ) | BGMAP 2BPP on each of BG1-4, 4BPP and 8BPP tile flip; `GreenSpace`, `Rings`; `HiColor` 3840, 575Myst, 1241DLair; `HiColor64PerTileRow`, its pseudo-hires version and `HiColor128PerTileRow`; `Mode7HDMA`, `Perspective`; three `RedSpace` ROMs; `WindowHDMA`; `MosaicMode3` with R held by `+JOY1` until the mosaic reaches the screenshot's size |
+| 4 animated, so not comparable: `RotZoom`, `WaveHDMA` and `WindowMultiHDMA` looked right by eye; `StarWars` was only measured | `RotZoom`, `StarWars`, `WaveHDMA`, `WindowMultiHDMA` |
 | 1 not comparable: its picture is interlaced | `MosaicMode5` |
-| 4 with no reference image: looked right by eye | BGMAP 8BPP 32x32, 32x64, 64x32, 64x64 |
+| 4 with no reference image: rendered, and the 64x64 one looked right by eye | BGMAP 8BPP 32x32, 32x64, 64x32, 64x64 |
 
 Bugs these found outside the renderer: a read ending as DMA let go returned a DMA byte, which crashed the CPU under HDMA (now one more clock of hold, so `cputest-full` takes 61.8 M clocks, not 60.3 M), and an HDMA line count of `$80` was taken as repeat. `make hdma_check` guards both; with the first fix removed the CPU makes 150,570 stray fetches.
 

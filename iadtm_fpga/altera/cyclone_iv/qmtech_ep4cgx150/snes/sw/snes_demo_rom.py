@@ -4,7 +4,9 @@
 Usage: snes_demo_rom.py OUT_MIF OUT_HEX [ROM.sfc]   (without a ROM: the demo)
 
 The demo shows eight color bars and a sprite that moves across them, and plays a tone through the
-APU: enough to see the picture, the sprites, the CPU and the sound working.
+APU: enough to see the picture, the sprites, the CPU and the sound working. The sprite creeps right
+by itself. On pad 1, Right and Left speed it up and reverse it, Up and Down move it; on pad 2, Right
+speeds it up more. At startup it also reads pad 1 by hand through $4016, into WRAM $10/$11.
 """
 import sys
 
@@ -92,6 +94,15 @@ def demo():
     a.poke(0x2100, 0x8F)                        # Forced blank
     a.poke(0x4200, 0x00)
     a.poke(0x420C, 0x00)
+    # Pad 1 by hand: latch, then sixteen reads of $4016, first bit ending at the top.
+    a.poke(0x4016, 0x01)
+    a.stz(0x4016)
+    a.b(0xA2, 0x10, 0x00)                       # ldx #16
+    a.label('manual')
+    a.b(0xAD, 0x16, 0x40)                       # lda $4016
+    a.b(0x4A)                                   # lsr a
+    a.b(0x26, 0x10, 0x26, 0x11)                 # rol $10; rol $11
+    a.b(0xCA); a.branch(0xD0, 'manual')
     # Mode 0, BG1 tilemap at word $0400 and tiles at $0000
     a.poke(0x2105, 0x00)
     a.poke(0x2107, 0x04)
@@ -189,18 +200,43 @@ def demo():
     a.lda((len(block) + 1) & 0xFF)
     a.sta(0x2140)
     a.poke(0x2100, 0x0F)                        # Picture on
-    # Main loop: move the sprite once a frame.
+    # Main loop: move the sprite once a frame. $00 is its X, $01 its Y, $02/$03 the pads.
     a.b(0xA9, 0x00)                             # lda #0
     a.b(0x85, 0x00)                             # sta $00
+    a.b(0xA9, SPRITE_Y, 0x85, 0x01)             # lda #Y; sta $01
+    a.poke(0x4200, 0x01)                        # Auto-read the pads
     a.label('frame')
     a.label('in_vb')
     a.b(0xAD, 0x12, 0x42, 0x30); a.code += b'\xFB'   # lda $4212; bmi: wait for the end of V-blank
     a.label('wait_vb')
     a.b(0xAD, 0x12, 0x42, 0x10); a.code += b'\xFB'   # lda $4212; bpl: wait for V-blank
+    a.label('joy_start')                        # Auto-read starts just after V-blank does
+    a.b(0xAD, 0x12, 0x42, 0x4A); a.branch(0x90, 'joy_start')    # lda $4212; lsr a; bcc
+    a.label('joy_busy')
+    a.b(0xAD, 0x12, 0x42, 0x4A); a.branch(0xB0, 'joy_busy')     # lda $4212; lsr a; bcs
+    a.b(0xAD, 0x19, 0x42, 0x85, 0x02)           # lda $4219; sta $02: pad 1, B Y Sel St U D L R
+    a.b(0xAD, 0x1B, 0x42, 0x85, 0x03)           # lda $421B; sta $03: pad 2
+    a.b(0xE6, 0x00)                             # inc $00
+    a.b(0xA5, 0x02, 0x29, 0x01); a.branch(0xF0, 'no_r')
+    a.b(0xE6, 0x00, 0xE6, 0x00)
+    a.label('no_r')
+    a.b(0xA5, 0x02, 0x29, 0x02); a.branch(0xF0, 'no_l')
+    a.b(0xC6, 0x00, 0xC6, 0x00)
+    a.label('no_l')
+    a.b(0xA5, 0x02, 0x29, 0x08); a.branch(0xF0, 'no_u')
+    a.b(0xC6, 0x01)
+    a.label('no_u')
+    a.b(0xA5, 0x02, 0x29, 0x04); a.branch(0xF0, 'no_d')
+    a.b(0xE6, 0x01)
+    a.label('no_d')
+    a.b(0xA5, 0x03, 0x29, 0x01); a.branch(0xF0, 'no_p2')
+    a.b(0xE6, 0x00, 0xE6, 0x00, 0xE6, 0x00, 0xE6, 0x00)
+    a.label('no_p2')
     a.stz(0x2102); a.stz(0x2103)
-    a.b(0xE6, 0x00, 0xA5, 0x00)                 # inc $00; lda $00
+    a.b(0xA5, 0x00)                             # lda $00
     a.sta(0x2104)
-    a.poke(0x2104, SPRITE_Y)
+    a.b(0xA5, 0x01)                             # lda $01
+    a.sta(0x2104)
     a.stz(0x2104)                               # Tile 0 of the sprite pages
     a.poke(0x2104, 0x30)                        # Priority 3: in front of BG1
     a.branch(0x80, 'frame')

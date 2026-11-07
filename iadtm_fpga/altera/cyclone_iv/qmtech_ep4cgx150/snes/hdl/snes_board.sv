@@ -6,8 +6,8 @@
 //  Module:      snes_board
 //  Description:
 //      The SNES on the master clock with its outputs for the board: snes, snes_ppu and snes_apu,
-//      a LoROM cartridge in block RAM loaded at build time, a line-doubled VGA picture and
-//      1-bit audio. The controller ports read as nothing pressed.
+//      a LoROM cartridge in block RAM loaded at build time, a line-doubled VGA picture, 1-bit
+//      audio and two controller ports.
 //
 //  Date:        2026-11-07
 //---------------------------------------------------------------------------------------
@@ -33,6 +33,11 @@ module snes_board
     output wire  [4:0]    o_b,                  // VGA blue
     output wire           o_audio_l,            // Left, 1 bit, for an RC filter
     output wire           o_audio_r,            // Right, 1 bit, for an RC filter
+    output wire           o_joy_latch,          // Controllers: latch
+    output wire           o_joy_clk1,           // Port 1 clock
+    output wire           o_joy_clk2,           // Port 2 clock
+    input  wire           i_joy_d1_n,           // Port 1 data, low is pressed
+    input  wire           i_joy_d2_n,           // Port 2 data, low is pressed
     output wire           o_frame,              // Toggles with each frame
     output wire           o_overrun             // A line ran out of time (sticky)
 );
@@ -56,6 +61,11 @@ module snes_board
     // verilator lint_off UNUSEDSIGNAL
     wire  [23:0] w_cart_adr;                    // LoROM ignores bits 23 and 15
     // verilator lint_on UNUSEDSIGNAL
+    wire  [1:0]  w_port1;
+    wire  [1:0]  w_port2;
+    wire         w_joy_latch;
+    wire         w_joy_clk1;
+    wire         w_joy_clk2;
     wire  [7:0]  w_bbus_adr;
     wire  [7:0]  w_wdat;
     wire  [7:0]  w_ppu_dat;
@@ -114,8 +124,8 @@ module snes_board
         //-----------------------------------------//------------------------------------
         .i_clk              ( i_clk             ), // [I][1]   Clock
         .i_rst_n            ( i_rst_n           ), // [I][1]   Reset active-low
-        .i_port1            ( 2'b00             ), // [I][2]   Controller 1: nothing pressed
-        .i_port2            ( 2'b00             ), // [I][2]   Controller 2: nothing pressed
+        .i_port1            ( w_port1           ), // [I][2]   Controller 1
+        .i_port2            ( w_port2           ), // [I][2]   Controller 2
         .i_overscan         ( w_regs[SETINI_OVERSCAN] ), // [I][1] 239 lines
         .i_cart_dat         ( r_rom_q           ), // [I][8]   Cartridge data
         .i_bbus_dat         ( w_ppu_hit ? w_ppu_dat : 8'h00 ), // [I][8] B-bus read data
@@ -130,9 +140,9 @@ module snes_board
         .o_bbus_rd_stb      ( w_bbus_rd_stb     ), // [O][1]   B-bus read strobe
         .o_bbus_wr_stb      ( w_bbus_wr_stb     ), // [O][1]   B-bus write strobe
         .o_wdat             ( w_wdat            ), // [O][8]   Write data
-        .o_joy_latch        (                   ), // [O][1]   Controller latch
-        .o_joy_clk1         (                   ), // [O][1]   Controller 1 clock
-        .o_joy_clk2         (                   ), // [O][1]   Controller 2 clock
+        .o_joy_latch        ( w_joy_latch       ), // [O][1]   Controller latch
+        .o_joy_clk1         ( w_joy_clk1        ), // [O][1]   Controller 1 clock
+        .o_joy_clk2         ( w_joy_clk2        ), // [O][1]   Controller 2 clock
         .o_dot_tick         ( w_dot_tick        ), // [O][1]   Dot boundary
         .o_h                ( w_h               ), // [O][9]   H counter
         .o_v                ( w_v               ), // [O][9]   V counter
@@ -140,6 +150,24 @@ module snes_board
         .o_hblank           ( w_hblank          ), // [O][1]   H-blank
         .o_apu_to           ( w_apu_to          ), // [O][32]  APU ports
         .o_apu_wr           ( w_apu_wr          )); // [O][4]   APU port strobes
+
+    snes_joy_pins
+    u_joy
+    (   //-----------------------------------------//------------------------------------
+        // Ports                                   // Direction, width, description
+        //-----------------------------------------//------------------------------------
+        .i_clk              ( i_clk             ), // [I][1]   Clock
+        .i_rst_n            ( i_rst_n           ), // [I][1]   Reset active-low
+        .i_latch            ( w_joy_latch       ), // [I][1]   Latch from the core
+        .i_clk1_stb         ( w_joy_clk1        ), // [I][1]   Port 1 strobe
+        .i_clk2_stb         ( w_joy_clk2        ), // [I][1]   Port 2 strobe
+        .o_port1            ( w_port1           ), // [O][2]   Port 1 to the core
+        .o_port2            ( w_port2           ), // [O][2]   Port 2 to the core
+        .o_pin_latch        ( o_joy_latch       ), // [O][1]   Latch pin
+        .o_pin_clk1         ( o_joy_clk1        ), // [O][1]   Port 1 clock pin
+        .o_pin_clk2         ( o_joy_clk2        ), // [O][1]   Port 2 clock pin
+        .i_pin_d1_n         ( i_joy_d1_n        ), // [I][1]   Port 1 data pin
+        .i_pin_d2_n         ( i_joy_d2_n        )); // [I][1]   Port 2 data pin
 
     snes_ppu
     u_ppu
