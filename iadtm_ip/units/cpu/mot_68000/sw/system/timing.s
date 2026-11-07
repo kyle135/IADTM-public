@@ -1,8 +1,7 @@
 ;---------------------------------------------------------------------------------------
 ; Gate 13 cycle-accurate-timing probe. Unlike sw/tests/*.s this program is not run
-; through the directed-test harness: it is a standalone image, assembled the same way
-; as sw/system/monitor.s, whose only job is to retire a fixed, known sequence of
-; instructions in a fixed order so that hvl/mot_68000_timing_tb.sv can measure the real
+; through the directed-test harness: it is a standalone image whose only job is to
+; retire a fixed, known sequence of instructions in a fixed order so that hvl/mot_68000_timing_tb.sv can measure the real
 ; bus-state count between each pair of retires and compare it against the datasheet
 ; values recorded in doc/mc68000_timing_tables.md and in that testbench's expected[]
 ; array. The two files must be kept in lock-step: every instruction retired here needs

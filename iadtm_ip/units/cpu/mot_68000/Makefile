@@ -34,7 +34,7 @@ vl_run   = ./obj_dir_$(1)/V$(1)
 
 .PHONY: help clean regression sw_regression verilator_lint verilator_all verilator_ea_all verilator_bus_cycle_all verilator_bus_grant_all verilator_stack_all verilator_gate7_all verilator_exception_all verilator_interrupt_all verilator_operand_all verilator_bus_all verilator_muldiv_all verilator_bcd_all verilator_fetch_all verilator_arbiter_all verilator_condition_all verilator_branch_all verilator_control_length_all verilator_gate7_unit_all verilator_fetch_controller_all verilator_instruction_prefix_all verilator_compile_for_simulation  xilinx_all questa_all \
 	gate11 gate11_lint gate11_sv2v gate11_sim_sv2v gate11_osu018 gate11_sim_osu018 gate11_ml505 \
-	gate12 gate12_sw gate13
+	gate12 gate12_sw gate13 timing_probe
 
 help:
 	@echo "Targets:"
@@ -58,8 +58,7 @@ help:
 	@echo "  verilator_gate7_unit_all          - Run the focused Gate 7 unit regressions"
 	@echo "  verilator_fetch_controller_all    - Compile + run fetch-controller integration"
 	@echo "  verilator_instruction_prefix_all  - Compile + run prefix commit test"
-	@echo "  verilator_system_all              - Gate 12: assemble + run the system bring-up monitor"
-	@echo "  verilator_timing_all              - Gate 13: assemble + run the cycle-accurate-timing probe"
+	@echo "  timing_probe                      - Diagnostic: per-instruction clocks for 43 register-direct cases; no pass/fail"
 	@echo "  sw_regression                     - Assemble and run the sw/ test programs (directed + functional)"
 	@echo "  regression                        - The full suite: the Gate 7 unit benches, the EA bench, sw/, gate12, gate13 and mot_68000_tb"
 	@echo "  verilator_compile_for_simulation  - Compile mot_68000_tb with Verilator (shared tools.mk recipe)"
@@ -132,27 +131,13 @@ verilator_fetch_controller_all:
 verilator_instruction_prefix_all:
 	$(call vl_build,mot_68000_instruction_prefix_tb,$(MOT_68000_HVL_DIRECTORY)/mot_68000_instruction_prefix_tb.sv)
 	$(call vl_run,mot_68000_instruction_prefix_tb)
-#------------------------------------------------------------------------------
-# Gate 12: system bring-up. A real (not directed-test-harness) program, assembled with
-# vasm and run on hvl/mot_68000_system_tb.sv's ROM/RAM/UART memory map. Not part of
-# `regression`: it is a bring-up demonstration, not a correctness check of new RTL.
-#------------------------------------------------------------------------------
-GATE12_OUT  := sw/system/out
-GATE12_VASM ?= $(firstword $(wildcard sw/bin/vasm) sw/tools/vasm/vasmm68k_mot)
-verilator_system_all:
-	@mkdir -p $(GATE12_OUT)
-	$(GATE12_VASM) -Fbin -m68000 -no-opt -o $(GATE12_OUT)/monitor.bin sw/system/monitor.s
-	python3 sw/mkhex.py $(GATE12_OUT)/monitor.bin $(GATE12_OUT)/monitor.hex
-	$(call vl_build,mot_68000_system_tb,$(MOT_68000_HVL_DIRECTORY)/mot_68000_system_tb.sv)
-	$(call vl_run,mot_68000_system_tb) +HEX=$(GATE12_OUT)/monitor.hex
-
 # Gate 13: cycle-accurate-timing probe (first slice). Measures real retire-to-retire bus
 # cycles for a fixed, known register-direct/immediate instruction sequence and compares
 # against doc/mc68000_timing_tables.md. A diagnosis tool, not a correctness gate (see that
 # doc and hvl/mot_68000_timing_tb.sv for scope/caveats); not part of `regression`.
 GATE13_OUT  := sw/system/out
 GATE13_VASM ?= $(firstword $(wildcard sw/bin/vasm) sw/tools/vasm/vasmm68k_mot)
-verilator_timing_all:
+timing_probe:
 	@mkdir -p $(GATE13_OUT)
 	$(GATE13_VASM) -Fbin -m68000 -no-opt -o $(GATE13_OUT)/timing.bin sw/system/timing.s
 	python3 sw/mkhex.py $(GATE13_OUT)/timing.bin $(GATE13_OUT)/timing.hex

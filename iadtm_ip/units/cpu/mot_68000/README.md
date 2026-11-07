@@ -1529,9 +1529,9 @@ retire-to-retire bus-state count for every retired instruction (halved, since
 this core's `i_clk` is twice the modeled CPU clock), and compares it against
 the datasheet value for 43 register-direct/immediate-operand cases (the
 subset with no effective-address-time bookkeeping, so the least ambiguous to
-check first). `make verilator_timing_all` runs it; like `verilator_system_all`
-it is a diagnosis tool, not part of `regression`, since it is expected to fail
-until the RTL work below lands.
+check first). `make timing_probe` runs it. It is a diagnosis tool, not part of
+`regression`: it always exits 0 and prints no PASS line. `make gate13` is the pass/fail
+timing check.
 
 The first run of that harness shows the gap Gate 13 has to close: before any
 RTL work, almost every one of those 43 instructions actually took a fixed 8

@@ -13,7 +13,7 @@
 // RTL is not expected to match the datasheet yet. Every mismatch is reported by name so
 // future RTL work has a concrete, numbered punch list; the run always finishes (exit 0)
 // once every expected[] entry has been consumed, whether or not every value matched.
-// Like iverilog_system_all, this target is intentionally not part of `regression`.
+// `make timing_probe` runs it. It is intentionally not part of `regression`.
 //
 // Plusargs:
 //   +MAX_CYCLES=<n>    bus-state budget (default 20000)
