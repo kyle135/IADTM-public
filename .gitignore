@@ -91,6 +91,10 @@ iadtm_fpga/xilinx/ml505_xc5vlx50t/*_summary.html
 # Verilator simulator artifacts
 obj_dir/
 obj_dir_*/
+# Board-level bench builds (--Mdir obj_<name>) and their logs
+obj_*/
+obj_*.log
+*_check.log
 .verilator.*.timestamp
 *_verilator_compile.log
 *_verilator_lint.log
