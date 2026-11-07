@@ -120,10 +120,9 @@ is the history of how each piece landed; this section is the to-do list.
   - one bench task avoids a `for (int i ...)` loop.
 - **vasm:** `sw/bin/vasmm68k_mot` is checked in; see `sw/bin/VASM_LICENSE.txt`
   before distributing the repository beyond its current private use. It needs
-  glibc 2.34, so it does not start on a glibc 2.28 host, and `make -C sw tools` can't
-  replace it because its default `VASM_URL` now returns 404. On such a host, run the
-  checked-in binary through a newer loader:
-  `/NAS/tools/oss-cad-suite/lib/ld-linux-x86-64.so.2 --library-path /NAS/tools/oss-cad-suite/lib sw/bin/vasmm68k_mot`.
+  glibc 2.34, so the flows call it through `sw/bin/vasm`, which on an older host runs
+  it with the loader and C library in `VASM_GLIBC_DIR` (default
+  `/NAS/tools/oss-cad-suite/lib`).
 - **ccache:** the Makefile sets `CCACHE_DISABLE`. With ccache on, stale objects made
   `mot_68000_exception_tb` and `mot_68000_interrupt_tb` end at time 0 with exit status
   0 and no PASS line.

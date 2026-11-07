@@ -138,7 +138,7 @@ verilator_instruction_prefix_all:
 # `regression`: it is a bring-up demonstration, not a correctness check of new RTL.
 #------------------------------------------------------------------------------
 GATE12_OUT  := sw/system/out
-GATE12_VASM ?= $(firstword $(wildcard sw/bin/vasmm68k_mot) sw/tools/vasm/vasmm68k_mot)
+GATE12_VASM ?= $(firstword $(wildcard sw/bin/vasm) sw/tools/vasm/vasmm68k_mot)
 verilator_system_all:
 	@mkdir -p $(GATE12_OUT)
 	$(GATE12_VASM) -Fbin -m68000 -no-opt -o $(GATE12_OUT)/monitor.bin sw/system/monitor.s
@@ -151,7 +151,7 @@ verilator_system_all:
 # against doc/mc68000_timing_tables.md. A diagnosis tool, not a correctness gate (see that
 # doc and hvl/mot_68000_timing_tb.sv for scope/caveats); not part of `regression`.
 GATE13_OUT  := sw/system/out
-GATE13_VASM ?= $(firstword $(wildcard sw/bin/vasmm68k_mot) sw/tools/vasm/vasmm68k_mot)
+GATE13_VASM ?= $(firstword $(wildcard sw/bin/vasm) sw/tools/vasm/vasmm68k_mot)
 verilator_timing_all:
 	@mkdir -p $(GATE13_OUT)
 	$(GATE13_VASM) -Fbin -m68000 -no-opt -o $(GATE13_OUT)/timing.bin sw/system/timing.s

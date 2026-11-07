@@ -47,7 +47,7 @@ UNIT_DIR = SW_DIR.parent
 OUT_DIR = SW_DIR / "out"
 TESTS_DIR = SW_DIR / "tests"
 # The checked-in vasm (bin/) wins; `make tools` builds one into tools/ otherwise.
-VASM_CANDIDATES = [SW_DIR / "bin" / "vasmm68k_mot", SW_DIR / "tools" / "vasm" / "vasmm68k_mot"]
+VASM_CANDIDATES = [SW_DIR / "bin" / "vasm", SW_DIR / "tools" / "vasm" / "vasmm68k_mot"]
 VASM = next((p for p in VASM_CANDIDATES if p.exists()), VASM_CANDIDATES[0])
 TB = UNIT_DIR / "hvl" / "mot_68000_program_tb.sv"
 SIM = OUT_DIR / "program_tb_gate.vvp"          # Icarus build, --gate-level only

@@ -8,16 +8,16 @@ VASM_DIR      := $(TOOLS_DIR)/vasm
 VASM_BUILT    := $(VASM_DIR)/vasmm68k_mot
 # The checked-in vasm 2.0f (bin/, see bin/VASM_LICENSE.txt) is used when present;
 # otherwise `make tools` builds it from source.
-VASM          := $(if $(wildcard bin/vasmm68k_mot),bin/vasmm68k_mot,$(VASM_BUILT))
-VASM_URL      ?= http://sun.hasenbraten.de/vasm/release/vasm.tar.gz
+VASM          := $(if $(wildcard bin/vasmm68k_mot),bin/vasm,$(VASM_BUILT))
+VASM_URL      ?= http://phoenix.owl.de/tags/vasm2_0f.tar.gz
 VASM_EXPECTED ?= vasm 2.0f
 
 .PHONY: all tools regression directed functional system clean distclean
 
 all: regression
 
-# Build vasm from source into the ignored tools/ directory. Only the latest
-# release is published; warn if it isn't the version the suite was validated with.
+# Build vasm from source into the ignored tools/ directory, and warn if it isn't the
+# version the suite was validated with.
 tools: $(VASM_BUILT)
 
 $(VASM_BUILT):

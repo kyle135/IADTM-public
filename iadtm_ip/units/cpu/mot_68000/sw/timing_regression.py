@@ -26,7 +26,7 @@ from run_regression import find_verilator
 SW_DIR = Path(__file__).resolve().parent
 UNIT_DIR = SW_DIR.parent
 OUT_DIR = SW_DIR / "out" / "timing"
-VASM = SW_DIR / "bin" / "vasmm68k_mot"
+VASM = SW_DIR / "bin" / "vasm"
 BENCH_SRC = UNIT_DIR / "hvl" / "mot_68000_program_tb.sv"
 VL_DIR = OUT_DIR / "verilator"
 PTB = VL_DIR / "ptb"                    # Verilator build of the program bench
