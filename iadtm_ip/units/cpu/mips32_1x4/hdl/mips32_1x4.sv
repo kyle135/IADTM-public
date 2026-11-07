@@ -13,14 +13,14 @@
 //
 //  Boot Sequence:
 //    - All CPUs fetch from 0x1FC0_0000 (boot ROM)
-//    - CPU0 runs bootloader, sets up CPU1-3 via 0x1FFE_0000 control register
-//    - Each CPU can be started independently by writing its control reg
+//    - CPU0 runs bootloader; CPU1-3 wait for it (no per-core start control yet)
 //
 //  Memory Map (as seen by each CPU):
 //    0x0000_0000 .. 0x0FFF_FFFF   256 MB SDRAM (cacheable)
 //    0x1000_0000 .. 0x1000_00FF   Peripherals (64 bytes/core window)
 //    0x1FC0_0000 .. 0x1FCF_FFFF   Boot ROM (64 KB)
-//    0x1FFE_0000 .. 0x1FFE_000F   CPU Control Regs (startup control)
+//    0x1FFE_0000 .. 0x1FFE_00FF   Interrupt control and IPI registers
+//                                 (mips32_1x4_irq_ctrl; served here, not on d_*)
 //
 //  Date: 2026-07-03
 //---------------------------------------------------------------------------------------
@@ -59,7 +59,7 @@ module mips32_1x4 #(
     input  wire [DATA_BITS-1:0]   d_HRDATA,
     input  wire                   d_HREADY,
 
-    // Interrupt signals (broadcast to all cores)
+    // External interrupt lines, routed to each core by mips32_1x4_irq_ctrl
     input  wire [5:0]             hw_irq
 );
 
@@ -98,6 +98,15 @@ module mips32_1x4 #(
     wire [DATA_BITS-1:0]   w_ic_HWDATA[NUM_CORES-1:0];
     wire [DATA_BITS-1:0]   w_ic_HRDATA[NUM_CORES-1:0];
     wire                   w_ic_HREADY[NUM_CORES-1:0];
+
+    // Data arbiter's slave port (to mips32_1x4_irq_ctrl and d_*)
+    wire                   w_arb_d_HSEL;
+    wire [1:0]             w_arb_d_HTRANS;
+    wire [DATA_BITS-1:0]   w_arb_d_HRDATA;
+    wire                   w_arb_d_HREADY;
+
+    // Interrupt lines after per-core routing and IPI merge
+    wire [NUM_CORES-1:0][5:0] w_core_irq;
 
     //-----------------------------------------------------------------------------------
     // CPU Core Instantiation Loop
@@ -141,7 +150,7 @@ module mips32_1x4 #(
                 .d_HREADY       (w_cpu_d_HREADY[core_id]),
                 
                 // Interrupts
-                .hw_irq         (hw_irq[5:0])
+                .hw_irq         (w_core_irq[core_id])
             );
 
             // Private 4KB I-cache per core
@@ -251,15 +260,15 @@ module mips32_1x4 #(
         .rst_n       (rst_n),
         
         // Slave port (to external data bus)
-        .s_HSEL     (d_HSEL),
+        .s_HSEL     (w_arb_d_HSEL),
         .s_HADDR    (d_HADDR),
         .s_HWRITE   (d_HWRITE),
         .s_HSIZE    (d_HSIZE),
-        .s_HTRANS   (d_HTRANS),
+        .s_HTRANS   (w_arb_d_HTRANS),
         .s_HPROT    (d_HPROT),
         .s_HWDATA   (d_HWDATA),
-        .s_HRDATA   (d_HRDATA),
-        .s_HREADY   (d_HREADY),
+        .s_HRDATA   (w_arb_d_HRDATA),
+        .s_HREADY   (w_arb_d_HREADY),
         
         // Master ports (from cores 0-3)
         .m0_HADDR   (w_cpu_d_HADDR[0]),
@@ -298,6 +307,46 @@ module mips32_1x4 #(
         .m3_HRDATA  (w_cpu_d_HRDATA[3]),
         .m3_HREADY  (w_cpu_d_HREADY[3])
     );
+
+    //-----------------------------------------------------------------------------------
+    // Interrupt control and IPI registers (between the data arbiter and d_*)
+    //-----------------------------------------------------------------------------------
+
+    mips32_1x4_irq_ctrl
+    #(  //-----------------------------------------//------------------------------------
+        // Parameters                              // Descriptions
+        //-----------------------------------------//------------------------------------
+        .NUM_CORES          ( NUM_CORES         ), // Number of cores
+        .ADR_BITS           ( ADDR_BITS         ), // Address bus width in bits
+        .DATA_BITS          ( DATA_BITS         )) // Data bus width in bits
+    u_irq_ctrl                                     //------------------------------------
+    (   //-----------------------------------------//------------------------------------
+        // Clocks and resets                       // Direction, width, description
+        //-----------------------------------------//------------------------------------
+        .i_clk              ( clk               ), // [I][1]   System clock
+        .i_rst_n            ( rst_n             ), // [I][1]   Reset active-low
+        //-----------------------------------------//------------------------------------
+        // AHB from the data arbiter               // Direction, width, description
+        //-----------------------------------------//------------------------------------
+        .i_m_HSEL           ( w_arb_d_HSEL      ), // [I][1]   Slave select
+        .i_m_HADDR          ( d_HADDR           ), // [I][A]   Address
+        .i_m_HWRITE         ( d_HWRITE          ), // [I][1]   Write enable
+        .i_m_HTRANS         ( w_arb_d_HTRANS    ), // [I][2]   Transfer type
+        .i_m_HWDATA         ( d_HWDATA          ), // [I][D]   Write data
+        .o_m_HRDATA         ( w_arb_d_HRDATA    ), // [O][D]   Read data
+        .o_m_HREADY         ( w_arb_d_HREADY    ), // [O][1]   Transfer ready
+        //-----------------------------------------//------------------------------------
+        // AHB to the external data port           // Direction, width, description
+        //-----------------------------------------//------------------------------------
+        .o_s_HSEL           ( d_HSEL            ), // [O][1]   Slave select
+        .o_s_HTRANS         ( d_HTRANS          ), // [O][2]   Transfer type
+        .i_s_HRDATA         ( d_HRDATA          ), // [I][D]   Read data
+        .i_s_HREADY         ( d_HREADY          ), // [I][1]   Transfer ready
+        //-----------------------------------------//------------------------------------
+        // Interrupts                              // Direction, width, description
+        //-----------------------------------------//------------------------------------
+        .i_irq              ( hw_irq            ), // [I][6]   External interrupt lines
+        .o_core_irq         ( w_core_irq        )); // [O][Nx6] Lines for each core
 
 endmodule : mips32_1x4
 `default_nettype wire

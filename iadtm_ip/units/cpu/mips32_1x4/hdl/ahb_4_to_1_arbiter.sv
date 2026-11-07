@@ -101,7 +101,7 @@ module ahb_4_to_1_arbiter #(
     end
     endfunction
 
-    always_ff @(posedge clk or negedge rst_n) begin
+    always_ff @(posedge clk) begin
         if (!rst_n) begin
             grant      <= 2'd0;
             last_grant <= 2'd3;
@@ -142,7 +142,6 @@ module ahb_4_to_1_arbiter #(
                 s_HSIZE  = m0_HSIZE;
                 s_HTRANS = m0_HTRANS;
                 s_HPROT  = m0_HPROT;
-                s_HWDATA = m0_HWDATA;
             end
             2'd1: begin
                 s_HADDR  = m1_HADDR;
@@ -150,7 +149,6 @@ module ahb_4_to_1_arbiter #(
                 s_HSIZE  = m1_HSIZE;
                 s_HTRANS = m1_HTRANS;
                 s_HPROT  = m1_HPROT;
-                s_HWDATA = m1_HWDATA;
             end
             2'd2: begin
                 s_HADDR  = m2_HADDR;
@@ -158,7 +156,6 @@ module ahb_4_to_1_arbiter #(
                 s_HSIZE  = m2_HSIZE;
                 s_HTRANS = m2_HTRANS;
                 s_HPROT  = m2_HPROT;
-                s_HWDATA = m2_HWDATA;
             end
             default: begin  // 2'd3
                 s_HADDR  = m3_HADDR;
@@ -166,8 +163,17 @@ module ahb_4_to_1_arbiter #(
                 s_HSIZE  = m3_HSIZE;
                 s_HTRANS = m3_HTRANS;
                 s_HPROT  = m3_HPROT;
-                s_HWDATA = m3_HWDATA;
             end
+        endcase
+    end
+
+    // Write data belongs to the data phase, whose owner can differ from the next grant.
+    always_comb begin
+        case (data_owner)
+            2'd0:    s_HWDATA = m0_HWDATA;
+            2'd1:    s_HWDATA = m1_HWDATA;
+            2'd2:    s_HWDATA = m2_HWDATA;
+            default: s_HWDATA = m3_HWDATA;
         endcase
     end
 

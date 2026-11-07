@@ -113,10 +113,16 @@ module data_memory_phase_tb;
         end
         @(negedge clk);
         hready = 1'b1;
-        #1;
-        if (memory_read_data !== 32'h1234_5678)
-            $fatal(1, "load data %08x expected 12345678", memory_read_data);
         @(posedge clk);
+        #1;
+
+        // The pipeline moves on, and the register file takes its last write, in the cycle
+        // after the data phase: the loaded value must be there, not the bus.
+        hrdata = 32'hDEAD_DEAD;
+        if (memory_stall)
+            $fatal(1, "load still stalls after its data phase");
+        if (memory_read_data !== 32'h1234_5678)
+            $fatal(1, "load data %08x not held after the data phase", memory_read_data);
 
         $display("[data_memory_phase_tb] RESULT: PASS");
         $finish;

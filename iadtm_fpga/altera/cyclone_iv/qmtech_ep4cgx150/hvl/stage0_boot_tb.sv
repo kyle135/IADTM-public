@@ -223,7 +223,8 @@ module stage0_boot_tb
         wire [31:0] beat_a = u_dut.u_cpu.CPU_CORES[k].u_cpu.u_instruction_memory.refill_addr_c;
         wire [31:0] beat_d = u_dut.u_cpu.w_cpu_i_HRDATA[k];
         always @(posedge clk) if (u_dut.w_rst_n_25mhz && cores[k]) begin
-            last_ex_pc[k] <= ex_pc;
+            // A bubble's ex_pc means nothing (one word before the fetch PC), so keep the last instruction's
+            if (u_dut.u_cpu.CPU_CORES[k].u_cpu.ex_valid) last_ex_pc[k] <= ex_pc;
             if (htrans && hready) begin
                 if (!first_fetch_seen[k]) begin
                     first_fetch_seen[k] <= 1'b1;

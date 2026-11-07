@@ -406,6 +406,11 @@ module mips32_1
     reg          ex_ifault_refill;
     reg          ex_trap;               // EX-stage instruction raised a trap condition
     reg          ex_reserved_instr;     // EX-stage instruction is reserved/unimplemented
+    reg          ex_valid;              // EX holds an instruction, not a bubble
+    wire         alu_c_val;             // ALU output: GPR c write enable, before ex_alu_stale
+    wire         alu_h_val;             // ALU output: Hi write enable, before ex_alu_stale
+    wire         alu_l_val;             // ALU output: Lo write enable, before ex_alu_stale
+    reg          ex_alu_stale;          // ALU output is not from the instruction in EX
     // Exception Controller Outputs     //-----------------------------------------------
     wire         exception_req;         // Priority-encoded exception commit pulse
     wire [  4:0] exc_code;              // Cause.ExcCode value
@@ -645,7 +650,7 @@ module mips32_1
                 ANDI, ORI, XORI, LUI,
                 BEQL, BNEL, BLEZL, BGTZL,
                 SPECIAL2,
-                LB, LH, LWL, LWR, LBU, LHU,
+                LB, LH, LW_OP, LWL, LWR, LBU, LHU,
                 SB, SH, SWL, SW, SWR,
                 LL, SC,
                 LWC1, SWC1: rd_is_reserved_instr = 1'b0;
@@ -781,6 +786,7 @@ module mips32_1
             ex_eret           <= 1'b0;
             ex_trap           <= 1'b0;
             ex_reserved_instr <= 1'b0;
+            ex_valid          <= 1'b0;
             ex_ifault         <= 1'b0;
             ex_ifault_refill  <= 1'b0;
         end
@@ -839,6 +845,7 @@ module mips32_1
             ex_eret           <= rd_is_eret;
             ex_trap           <= rd_is_trap_r && rd_trap_cond;
             ex_reserved_instr <= rd_is_reserved_instr;
+            ex_valid          <= rd_instruction_valid;
             ex_ifault         <= rd_ifault        && rd_instruction_valid;
             ex_ifault_refill  <= rd_ifault_refill && rd_instruction_valid;
         end
@@ -1040,7 +1047,11 @@ module mips32_1
     logic        exc_fpe;
     logic        exc_ri;
 
-    assign exc_int  = cp0_interrupt_pending;
+    // An interrupt needs a precise return address and nothing to undo. A bubble has no PC, and
+    // a load or store may already be on the bus, where re-running it would repeat the access.
+    // Such an interrupt waits for the next instruction that is neither.
+    assign exc_int  = cp0_interrupt_pending && ex_valid && !ex_mem_read && !ex_mem_write
+                      && cp1_ready;
     assign exc_tlbl = ex_ifault || (ex_mem_read && (d_tlb_miss || d_tlb_invalid));
     assign exc_tlbs = ex_mem_write && (d_tlb_miss || d_tlb_invalid);
     assign exc_mod  = ex_mem_write && d_tlb_modified;
@@ -1086,6 +1097,20 @@ module mips32_1
     // A taken branch squashes wrong-path instructions at the RD input but never flushes the
     // fetch in IF, which already holds the target; only an exception flushes the front end.
     assign fe_flush = exception_taken;
+
+    // The ALU's output registers have no stall: it computes from RD on every clock. Its output
+    // belongs to EX only if the instruction it came from moved into EX, so it is stale in the
+    // cycle after a stall or flush. Without this, an instruction held in RD behind a load or
+    // store re-executes each cycle, forwarding its own result back into itself.
+    always_ff @(posedge i_clk) begin : ALU_STALE
+        if (!i_rst_n)
+            ex_alu_stale <= 1'b0;
+        else
+            ex_alu_stale <= ex_stall | ex_flush;
+    end : ALU_STALE
+    assign ex_c_val = alu_c_val && !ex_alu_stale;
+    assign ex_h_val = alu_h_val && !ex_alu_stale;
+    assign ex_l_val = alu_l_val && !ex_alu_stale;
 
     //-----------------------------------------------------------------------------------
     // Module Instances
@@ -1314,11 +1339,11 @@ module mips32_1
         //--------------------------------------------//---------------------------------
         .ex_c_adr            ( ex_c_adr            ), // [O][O] Register write back address for GPR c
         .ex_c_dat            ( ex_c_dat            ), // [O][D] Register write back data for GPR c
-        .ex_c_val            ( ex_c_val            ), // [O][1] Register write back is valid for GPR c
+        .ex_c_val            ( alu_c_val           ), // [O][1] Register write back is valid for GPR c
         .ex_h_dat            ( ex_h_dat            ), // [O][D] Register write back data for General Purpose Register high data
-        .ex_h_val            ( ex_h_val            ), // [O][1] Register write back is valid for General Purpose Register high data
+        .ex_h_val            ( alu_h_val           ), // [O][1] Register write back is valid for General Purpose Register high data
         .ex_l_dat            ( ex_l_dat            ), // [O][D] Register write back data for General Purpose Register low data
-        .ex_l_val            ( ex_l_val            ), // [O][1] Register write back is valid for General Purpose Register low data
+        .ex_l_val            ( alu_l_val           ), // [O][1] Register write back is valid for General Purpose Register low data
         .ex_o_val            ( ex_o_val            ), // [O][1] OverFlow
         .ex_z_val            ( ex_z_val            ));// [O][1] zero
 

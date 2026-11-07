@@ -183,7 +183,7 @@ hvl_check:
 # hvl/sdram_model.sv on SDRAM #1 (see the bench header). stage0_boot_check drives the
 # CPU-side buses with bus-functional models and checks the boot ROM decode on both
 # ports. stage0_boot_check_cpu boots the cores instead: the stage-0 image on core 0 and
-# on core 1, and sw/src/bootrom_dport_test.c on core 0; it fails until BUG-028 is fixed.
+# on core 1, and sw/src/bootrom_dport_test.c on core 0.
 # Run fields: PROGRAM:MODE:CORES.
 # ----------------------------------------------------------------------
 STAGE0_OBJ      := obj_stage0_boot
@@ -256,7 +256,7 @@ help:
 	  '  make sdram_refresh_check - simulate the SDRAM refresh interval of each controller' \
 	  '  make hvl_check - run the SDRAM controller and apb_sdram checkers (Verilator)' \
 	  '  make stage0_boot_check - check the boot ROM decode on both CPU ports (Verilator)' \
-	  '  make stage0_boot_check_cpu - boot the cores from the stage-0 image (blocked: BUG-032)' \
+	  '  make stage0_boot_check_cpu - boot the cores from the stage-0 image' \
 	  '  make dport_apb_path_check - check the CPU data-to-APB path at 0x1000_0080' \
 	  '  make clean  - remove Quartus-generated build artifacts' \
 	  '' \

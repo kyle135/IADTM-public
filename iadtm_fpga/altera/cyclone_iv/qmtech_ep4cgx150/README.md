@@ -525,7 +525,7 @@ own: it passes at 20 MHz with 102 µs to spare per window but only 20 µs at 50 
 
 ```bash
 make stage0_boot_check        # boot ROM decode on both CPU ports
-make stage0_boot_check_cpu    # boot the cores from the stage-0 image (fails until BUG-028)
+make stage0_boot_check_cpu    # boot the cores from the stage-0 image
 make dport_apb_path_check     # exercise data port through the APB bridge at 0x1000_0080
 make -C ../../../../iadtm_ip/units/cpu/mips32_1/instruction_memory verilator_phase_smoke
 make -C ../../../../iadtm_ip/units/cpu/mips32_1/data_memory verilator_phase_smoke
@@ -556,11 +556,9 @@ On 2026-11-01: 31 data-port writes/reads and 10 fetches in SDRAM #2, PASS; 19 mu
 decode, command steering, response mux and `apb_sdram` arbiter/payload mux are all caught.
 
 `stage0_boot_check_cpu` runs core 0 alone, core 1 alone, and
-`sw/src/bootrom_dport_test.c` on core 0 through the normal arbiters. The single-core run
-captures 32,757 instruction words without a wrong-word report; the four-core `+CORES=f`
-run likewise reports no refill-word mismatches. Both modes still fail after the known
-BUG-032 loses a taken branch into the current instruction line, so full software boot and
-CPU-issued data operations are not yet signed off.
+`sw/src/bootrom_dport_test.c` on core 0 through the normal arbiters, and all three pass
+(2026-11-07). A four-core run (`+MODE=stage0 +CORES=f`) also passes, though no make target runs
+it. These are simulations; the image has not run on the board.
 
 ### Programming
 ```bash
@@ -610,8 +608,6 @@ Resolve board power, `nCONFIG`/`nSTATUS`/`CONF_DONE`, `nCE`, and MSEL state befo
 
 - The latest physical-board programming attempt leaves `CONF_DONE` low even
   though JTAG detects the device and starts the SOF transfer.
-- Stage-0 core boot remains blocked by `BUG-032`: a taken branch into the current
-  instruction line is lost. See **Stage-0 Boot Check**.
 - The microSD controller is implemented but has not been validated with a
   physical card.
 - SDRAM #2 (`0x0200_0000`) is reached with two halfword commands over the 25/50 MHz
@@ -956,6 +952,7 @@ committed (the tracked prepare-commit-msg hook auto-applies only the area tag, n
 
 | Date | Commit | Change | Author |
 |------|--------|--------|--------|
+| 2026-11-07 | (pending) | `FEAT-003`: `fpga_top.qsf` lists `mips32_1x4_irq_ctrl.sv`, which serves `0x1FFE_0000-0x1FFE_00FF` inside `mips32_1x4`. With the `mips32_1` load and interrupt fixes from the same work, `make stage0_boot_check_cpu` passes all three runs. A Quartus 18.0 fit of this design takes 100,849 LEs, 30,584 registers and 414,720 memory bits, with worst setup slack +4.709 ns and worst hold slack +0.087 ns; it has not been programmed. `stage0_boot_tb` recorded `ex_pc` on bubbles too, so its park check depended on the cycle a run ended; it now records only valid instructions. | KDG |
 | 2026-11-01 | (pending) | **BUG-029 resolved:** while the instruction and data ports requested SDRAM in the same idle cycle, the instruction request won but the data port still saw `HREADY=1`; its address was dropped and its data phase could sample the previous read register. `w_d_HREADY` now stays low for the losing data request. The GX150 BFM issues back-to-back concurrent traffic, fails on any SDRAM shadow mismatch, and passes with 0 stale reads and 0 SDRAM protocol violations; SDRAM #2 region tests also pass without idle spacing. | Kyle D. Gilsdorf |
 | 2026-11-01 | (pending) | **BUG-026 resolved:** instruction refill address phases now remain asserted until HREADY, while data requests enter their data phase immediately after acceptance. GX150 glue now returns SDRAM and APB readiness/data in the proper response phase and samples SDRAM write payload in the data phase; byte stores use the correct lane bit. Standalone master-phase smokes pass, and `make stage0_boot_check` passes with the UART BAUD APB write/read round trip. The normal single- and four-core arbiter paths capture instruction words without mismatch; software boot remains blocked by BUG-028, with SDRAM replay tracked by BUG-029. | Kyle D. Gilsdorf |
 | 2026-11-01 | (pending) | **BUG-023 resolved:** the bridge tested `PREADY` on the first `ST_ENABLE` edge, when registered `PENABLE` was still low; with the APB cluster's always-ready response, the same edge asserted and cleared `PENABLE`, so Quartus removed the APB access logic. Completion now requires `PREADY && r_penable`. The GX150 `dport_apb_path_check` passes through `data_memory`, the four-master arbiter, the peripheral decode and the bridge at `0x1000_0080`. Quartus 18.0 synthesis, fit and STA pass; the fitted design retains 30,031 registers (99,228 LEs), with +0.070 ns worst setup and +0.166 ns worst hold slack. Full core boot remains blocked by `BUG-026`, `BUG-028` and `BUG-029`. `BUG-023` removed from `ISSUES.md`. | Kyle D. Gilsdorf |

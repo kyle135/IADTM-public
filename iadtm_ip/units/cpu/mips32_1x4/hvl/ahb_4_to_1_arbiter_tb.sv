@@ -9,8 +9,14 @@ module ahb_4_to_1_arbiter_tb;
     logic [1:0] m0_trans = 2'b00;
     logic [31:0] m1_addr = 32'd0;
     logic [1:0] m1_trans = 2'b00;
+    logic [31:0] m0_wdata = 32'd0;
+    logic [31:0] m1_wdata = 32'd0;
+    logic m0_write = 1'b0;
+    logic m1_write = 1'b0;
 
     wire slave_sel;
+    wire slave_write;
+    wire [31:0] slave_wdata;
     wire [31:0] slave_addr;
     wire [1:0] slave_trans;
     wire [31:0] m0_rdata;
@@ -25,18 +31,18 @@ module ahb_4_to_1_arbiter_tb;
         .rst_n(rst_n),
         .s_HSEL(slave_sel),
         .s_HADDR(slave_addr),
-        .s_HWRITE(),
+        .s_HWRITE(slave_write),
         .s_HSIZE(),
         .s_HTRANS(slave_trans),
         .s_HPROT(),
-        .s_HWDATA(),
+        .s_HWDATA(slave_wdata),
         .s_HRDATA(slave_rdata),
         .s_HREADY(slave_ready),
-        .m0_HADDR(m0_addr), .m0_HWRITE(1'b0), .m0_HSIZE(3'd2),
-        .m0_HTRANS(m0_trans), .m0_HPROT(4'd0), .m0_HWDATA(32'd0),
+        .m0_HADDR(m0_addr), .m0_HWRITE(m0_write), .m0_HSIZE(3'd2),
+        .m0_HTRANS(m0_trans), .m0_HPROT(4'd0), .m0_HWDATA(m0_wdata),
         .m0_HRDATA(m0_rdata), .m0_HREADY(m0_ready),
-        .m1_HADDR(m1_addr), .m1_HWRITE(1'b0), .m1_HSIZE(3'd2),
-        .m1_HTRANS(m1_trans), .m1_HPROT(4'd0), .m1_HWDATA(32'd0),
+        .m1_HADDR(m1_addr), .m1_HWRITE(m1_write), .m1_HSIZE(3'd2),
+        .m1_HTRANS(m1_trans), .m1_HPROT(4'd0), .m1_HWDATA(m1_wdata),
         .m1_HRDATA(m1_rdata), .m1_HREADY(m1_ready),
         .m2_HADDR(32'd0), .m2_HWRITE(1'b0), .m2_HSIZE(3'd0), .m2_HTRANS(2'd0),
         .m2_HPROT(4'd0), .m2_HWDATA(32'd0), .m2_HRDATA(), .m2_HREADY(),
@@ -101,6 +107,54 @@ module ahb_4_to_1_arbiter_tb;
         #1;
         if (!m1_ready || !m0_ready || m1_rdata !== 32'h3333_4444 || m0_rdata !== 32'd0)
             $fatal(1, "overlapped address/data phases were not routed independently");
+
+        // Write data follows the data phase's owner, not the next address grant. A
+        // master drives HWDATA only in its data phase, so a store accepted while another
+        // master requests must not take that master's bus value.
+        @(negedge clk);
+        m0_trans = 2'b00;
+        m1_trans = 2'b00;
+        repeat (3) @(negedge clk);
+        m0_addr = 32'h0000_0100;
+        m0_write = 1'b1;
+        m0_trans = 2'b10;
+        wait (slave_sel && slave_addr == 32'h0000_0100);
+        @(negedge clk);
+        if (!slave_sel || slave_addr !== 32'h0000_0100)
+            $fatal(1, "master 0 store was not presented");
+        m1_addr = 32'h0000_0200;
+        m1_write = 1'b1;
+        m1_trans = 2'b10;
+        @(posedge clk);
+
+        @(negedge clk);
+        m0_trans = 2'b00;
+        m0_write = 1'b0;
+        m0_wdata = 32'hAAAA_5555;
+        m1_wdata = 32'd0;
+        #1;
+        if (slave_addr !== 32'h0000_0200 || !slave_write)
+            $fatal(1, "master 1 store was not granted during master 0's data phase");
+        if (slave_wdata !== 32'hAAAA_5555)
+            $fatal(1, "master 0 write data lost to the next grant: %h", slave_wdata);
+
+        slave_ready = 1'b0;
+        repeat (2) begin
+            @(negedge clk);
+            if (slave_wdata !== 32'hAAAA_5555)
+                $fatal(1, "write data changed through a wait state: %h", slave_wdata);
+        end
+        slave_ready = 1'b1;
+        @(posedge clk);
+
+        @(negedge clk);
+        m0_wdata = 32'd0;
+        m1_trans = 2'b00;
+        m1_write = 1'b0;
+        m1_wdata = 32'h1234_8765;
+        #1;
+        if (slave_wdata !== 32'h1234_8765)
+            $fatal(1, "master 1 write data did not reach its data phase: %h", slave_wdata);
 
         $display("[ahb_4_to_1_arbiter_tb] RESULT: PASS");
         $finish;

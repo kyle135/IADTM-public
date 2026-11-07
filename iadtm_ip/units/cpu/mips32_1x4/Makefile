@@ -84,6 +84,32 @@ icache_core_check:
 	@grep -q '^PASS: icache_core_tb' icache_core_check.log
 
 #----------------------------------------------------------------------------------------
+# Interrupt control checks (Verilator). irq_ctrl_check runs mips32_1x4_irq_ctrl against a
+# reference model; irq_check runs the four real cores through IPIs and external routing.
+#----------------------------------------------------------------------------------------
+IRQ_CHECK_WAITS ?= 0 3
+
+irq_ctrl_check:
+	@rm -rf obj_dir_irq_ctrl_tb
+	@CCACHE_DISABLE=1 $(VERILATOR) --binary --timing -Wno-fatal -Wno-lint -Wno-style -sv \
+	    --top-module mips32_1x4_irq_ctrl_tb --Mdir obj_dir_irq_ctrl_tb -o sim \
+	    $(MIPS32_1X4_HDL_DIRECTORY)/mips32_1x4_irq_ctrl.sv $(MIPS32_1X4_HVL_DIRECTORY)/mips32_1x4_irq_ctrl_tb.sv \
+	    > obj_dir_irq_ctrl_tb.log 2>&1 || { cat obj_dir_irq_ctrl_tb.log; exit 1; }
+	@./obj_dir_irq_ctrl_tb/sim | tee irq_ctrl_check.log | grep -E '^INFO|^----|^PASS|^FAIL'
+	@grep -q '^PASS: mips32_1x4_irq_ctrl_tb' irq_ctrl_check.log
+
+irq_check:
+	@rm -rf obj_dir_irq_tb irq_check.log
+	@CCACHE_DISABLE=1 $(VERILATOR) --binary --timing -Wno-fatal -Wno-lint -Wno-style -Wno-TIMESCALEMOD -Wno-MULTITOP -sv \
+	    --top-module mips32_1x4_irq_tb $(addprefix -I,$(VERILOG_INCLUDE)) --Mdir obj_dir_irq_tb -o sim \
+	    $(VERILOG_HDL_FILES) $(MIPS32_1X4_HVL_DIRECTORY)/mips32_1x4_irq_tb.sv \
+	    > obj_dir_irq_tb.log 2>&1 || { cat obj_dir_irq_tb.log; exit 1; }
+	@for w in $(IRQ_CHECK_WAITS); do \
+		./obj_dir_irq_tb/sim +WAITS=$$w | tee -a irq_check.log | grep -E '^INFO|^----|^PASS|^FAIL'; \
+	done
+	@test "$$(grep -c '^PASS: mips32_1x4_irq_tb' irq_check.log)" -eq $(words $(IRQ_CHECK_WAITS))
+
+#----------------------------------------------------------------------------------------
 # Help target
 #----------------------------------------------------------------------------------------
 help:
@@ -93,9 +119,11 @@ help:
 	@echo "  boot_rom_check  - Check boot_rom_ahb against a reference model (Verilator)"
 	@echo "  icache_check    - Check icache_4kb against a reference model (Verilator)"
 	@echo "  icache_core_check - Run a mips32_1 core through icache_4kb (Verilator)"
+	@echo "  irq_ctrl_check  - Check mips32_1x4_irq_ctrl against a reference model (Verilator)"
+	@echo "  irq_check       - Run four cores through IPIs and external interrupts (Verilator)"
 	@echo "  librelane_synth - Synthesize with LibreLane"
 	@echo "  librelane       - Run the full LibreLane ASIC flow"
 	@echo "  verilator_lint  - Run Verilator linting"
 	@echo "  help            - Show this help message"
 
-.PHONY: clean sim verilator_compile_for_simulation verilator_all verilator_lint boot_rom_check icache_check icache_core_check verilator_arbiter_phase_smoke help
+.PHONY: clean sim verilator_compile_for_simulation verilator_all verilator_lint boot_rom_check icache_check icache_core_check irq_ctrl_check irq_check verilator_arbiter_phase_smoke help

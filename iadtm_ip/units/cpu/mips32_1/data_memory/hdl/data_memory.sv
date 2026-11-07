@@ -98,6 +98,8 @@ module data_memory
     logic [A-3:0] burst_next_addr_r;
     logic         burst_is_write_r;
     logic         holdoff_accept_r;
+    logic [D-1:0] load_data_c;         // Loaded value, extended or merged (data phase)
+    logic [D-1:0] load_data_r;         // Loaded value, held through the holdoff cycle
 
     //-----------------------------------------------------------------------------------
     // LL/SC linked-address register
@@ -324,69 +326,82 @@ module data_memory
     // Load data extraction — sign/zero extension and LWL/LWR merge (little-endian)
     //-----------------------------------------------------------------------------------
     always_comb begin : p_load_extract
-        memory_read_data = {D{1'b0}};
+        load_data_c = {D{1'b0}};
 
         if (state_r == S_DATA && HREADY && ~is_write_r) begin
             case (op_r)
                 // ---- Load Byte (sign-extend) ----
                 LB_OP: begin
                     case (byte_offset_r)
-                        2'b00: memory_read_data = {{24{HRDATA[ 7]}}, HRDATA[ 7: 0]};
-                        2'b01: memory_read_data = {{24{HRDATA[15]}}, HRDATA[15: 8]};
-                        2'b10: memory_read_data = {{24{HRDATA[23]}}, HRDATA[23:16]};
-                        2'b11: memory_read_data = {{24{HRDATA[31]}}, HRDATA[31:24]};
+                        2'b00: load_data_c = {{24{HRDATA[ 7]}}, HRDATA[ 7: 0]};
+                        2'b01: load_data_c = {{24{HRDATA[15]}}, HRDATA[15: 8]};
+                        2'b10: load_data_c = {{24{HRDATA[23]}}, HRDATA[23:16]};
+                        2'b11: load_data_c = {{24{HRDATA[31]}}, HRDATA[31:24]};
                     endcase
                 end
                 // ---- Load Byte Unsigned (zero-extend) ----
                 LBU_OP: begin
                     case (byte_offset_r)
-                        2'b00: memory_read_data = {24'b0, HRDATA[ 7: 0]};
-                        2'b01: memory_read_data = {24'b0, HRDATA[15: 8]};
-                        2'b10: memory_read_data = {24'b0, HRDATA[23:16]};
-                        2'b11: memory_read_data = {24'b0, HRDATA[31:24]};
+                        2'b00: load_data_c = {24'b0, HRDATA[ 7: 0]};
+                        2'b01: load_data_c = {24'b0, HRDATA[15: 8]};
+                        2'b10: load_data_c = {24'b0, HRDATA[23:16]};
+                        2'b11: load_data_c = {24'b0, HRDATA[31:24]};
                     endcase
                 end
                 // ---- Load Halfword (sign-extend) ----
                 LH_OP: begin
                     case (byte_offset_r[1])
-                        1'b0: memory_read_data = {{16{HRDATA[15]}}, HRDATA[15: 0]};
-                        1'b1: memory_read_data = {{16{HRDATA[31]}}, HRDATA[31:16]};
+                        1'b0: load_data_c = {{16{HRDATA[15]}}, HRDATA[15: 0]};
+                        1'b1: load_data_c = {{16{HRDATA[31]}}, HRDATA[31:16]};
                     endcase
                 end
                 // ---- Load Halfword Unsigned (zero-extend) ----
                 LHU_OP: begin
                     case (byte_offset_r[1])
-                        1'b0: memory_read_data = {16'b0, HRDATA[15: 0]};
-                        1'b1: memory_read_data = {16'b0, HRDATA[31:16]};
+                        1'b0: load_data_c = {16'b0, HRDATA[15: 0]};
+                        1'b1: load_data_c = {16'b0, HRDATA[31:16]};
                     endcase
                 end
                 // ---- Load Word / Load Linked ----
                 LW_OP, LL_OP:
-                    memory_read_data = HRDATA;
+                    load_data_c = HRDATA;
 
                 // ---- Load Word Left (merge upper bytes into register) ----
                 LWL_OP: begin
                     case (byte_offset_r)
-                        2'b00: memory_read_data = {HRDATA[ 7: 0], reg_data_r[23:0]};
-                        2'b01: memory_read_data = {HRDATA[15: 0], reg_data_r[15:0]};
-                        2'b10: memory_read_data = {HRDATA[23: 0], reg_data_r[ 7:0]};
-                        2'b11: memory_read_data =  HRDATA[31: 0];
+                        2'b00: load_data_c = {HRDATA[ 7: 0], reg_data_r[23:0]};
+                        2'b01: load_data_c = {HRDATA[15: 0], reg_data_r[15:0]};
+                        2'b10: load_data_c = {HRDATA[23: 0], reg_data_r[ 7:0]};
+                        2'b11: load_data_c =  HRDATA[31: 0];
                     endcase
                 end
                 // ---- Load Word Right (merge lower bytes into register) ----
                 LWR_OP: begin
                     case (byte_offset_r)
-                        2'b00: memory_read_data =  HRDATA[31: 0];
-                        2'b01: memory_read_data = {reg_data_r[31:24], HRDATA[31: 8]};
-                        2'b10: memory_read_data = {reg_data_r[31:16], HRDATA[31:16]};
-                        2'b11: memory_read_data = {reg_data_r[31: 8], HRDATA[31:24]};
+                        2'b00: load_data_c =  HRDATA[31: 0];
+                        2'b01: load_data_c = {reg_data_r[31:24], HRDATA[31: 8]};
+                        2'b10: load_data_c = {reg_data_r[31:16], HRDATA[31:16]};
+                        2'b11: load_data_c = {reg_data_r[31: 8], HRDATA[31:24]};
                     endcase
                 end
                 default:
-                    memory_read_data = HRDATA;
+                    load_data_c = HRDATA;
             endcase
         end
     end : p_load_extract
+
+    // The loaded value leaves through a register, in the holdoff cycle: the load is still in
+    // EX then, and that is when the pipeline advances and the register file takes its last
+    // write. Forwarding from the bus in the data phase would gain nothing, because the
+    // pipeline is stalled, and would put HRDATA in series with the ALU.
+    always_ff @(posedge i_clk) begin : p_load_hold
+        if (!i_rst_n)
+            load_data_r <= {D{1'b0}};
+        else if (state_r == S_DATA && HREADY && ~is_write_r)
+            load_data_r <= load_data_c;
+    end : p_load_hold
+
+    assign memory_read_data = holdoff_accept_r ? load_data_r : {D{1'b0}};
 
     //-----------------------------------------------------------------------------------
     // Simple sequential burst tracking
