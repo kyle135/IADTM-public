@@ -50,7 +50,8 @@ module snes_rom_tb;
     );
 
     snes_apu apu (
-        .i_clk(clk), .i_rst_n(rst_n), .i_apu_to(apu_to), .i_apu_wr(apu_wr), .o_apu_from(apu_from)
+        .i_clk(clk), .i_rst_n(rst_n), .i_apu_to(apu_to), .i_apu_wr(apu_wr), .o_apu_from(apu_from),
+        .o_left(), .o_right(), .o_valid()
     );
 
     snes_ppu ppu (

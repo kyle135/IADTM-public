@@ -185,7 +185,7 @@ sampling, WAI, and ABORT are checked by `make irq_check`.
   D[7:0]=0; long pointers never wrap within a page. PEA, PEI, PER, PHD, PLD, PLB, JSL, RTL and
   `JSR (abs,X)` address outside page 1 (from S at the start of the instruction) while S keeps
   its high byte at `$01`.
-- SNES-specific blocks (Gates 10-12) are tracked in
+- SNES-specific blocks (Gates 10-14) are tracked in
   [`consoles/snes`](../../consoles/snes/README.md), not here.
 
 ## Design Work Spec

@@ -2,8 +2,8 @@
 `default_nettype none
 
 // snes_apu from the main CPU's side: the boot signature, a program upload over the IPL
-// protocol (two blocks), and that program checking the DSP registers, the boot ROM over
-// RAM, timers, port latches and the port clear. Results come back in APU RAM.
+// protocol (three blocks), and that program checking the DSP registers, the boot ROM over
+// RAM, timers, port latches, the port clear and a played note. Results come back in APU RAM.
 module snes_apu_tb;
     localparam int          MASTER_PER_CYCLE = 21;      // 21.477 MHz / 1.024 MHz, rounded
     localparam logic [15:0] PROG_ADR = 16'h0300;
@@ -13,11 +13,15 @@ module snes_apu_tb;
     logic [31:0] apu_to = 32'd0;
     logic [3:0] apu_wr = 4'd0;
     wire [31:0] apu_from;
+    wire [15:0] left;
+    wire [15:0] right;
+    wire valid;
 
     always #5 clk = ~clk;
 
     snes_apu dut (
-        .i_clk(clk), .i_rst_n(rst_n), .i_apu_to(apu_to), .i_apu_wr(apu_wr), .o_apu_from(apu_from)
+        .i_clk(clk), .i_rst_n(rst_n), .i_apu_to(apu_to), .i_apu_wr(apu_wr), .o_apu_from(apu_from),
+        .o_left(left), .o_right(right), .o_valid(valid)
     );
 
     int pass_count = 0;
@@ -76,6 +80,13 @@ module snes_apu_tb;
 
     // The first byte is $00: a boot loop that took it as a new block would run the program.
     logic [7:0] filler [] = '{8'h00, 8'hDE, 8'hAD};
+    // DSP directory at $0400 (start and loop $0410), then one looping BRR block of nibble 1,
+    // shift 12: every decoded sample is 4096.
+    logic [7:0] sound [] = '{
+        8'h10, 8'h04, 8'h10, 8'h04, 8'h00, 8'h00, 8'h00, 8'h00,
+        8'h00, 8'h00, 8'h00, 8'h00, 8'h00, 8'h00, 8'h00, 8'h00,
+        8'hC3, 8'h11, 8'h11, 8'h11, 8'h11, 8'h11, 8'h11, 8'h11, 8'h11
+    };
     logic [7:0] prog [] = '{
         8'h8F, 8'h0C, 8'hF2,    // mov $f2,#$0c        DSP round trip
         8'h8F, 8'h5A, 8'hF3,    // mov $f3,#$5a
@@ -123,6 +134,30 @@ module snes_apu_tb;
         8'hF0, 8'hFC,           // beq -4
         8'h8F, 8'h03, 8'hF4,    // mov $f4,#3          Mark the next
         8'hC4, 8'h19,           // mov $19,a
+        // Play the block on voice 0 at one sample per output sample, envelope $7F0.
+        8'h8F, 8'h6C, 8'hF2, 8'h8F, 8'h00, 8'hF3,   // FLG = 0: out of soft reset
+        8'h8F, 8'h5D, 8'hF2, 8'h8F, 8'h04, 8'hF3,   // DIR = $04
+        8'h8F, 8'h00, 8'hF2, 8'h8F, 8'h40, 8'hF3,   // Voice 0 left volume
+        8'h8F, 8'h01, 8'hF2, 8'h8F, 8'h7F, 8'hF3,   // Voice 0 right volume
+        8'h8F, 8'h02, 8'hF2, 8'h8F, 8'h00, 8'hF3,   // Pitch low
+        8'h8F, 8'h03, 8'hF2, 8'h8F, 8'h10, 8'hF3,   // Pitch high: $1000
+        8'h8F, 8'h04, 8'hF2, 8'h8F, 8'h00, 8'hF3,   // SRCN 0
+        8'h8F, 8'h05, 8'hF2, 8'h8F, 8'h00, 8'hF3,   // ADSR off
+        8'h8F, 8'h07, 8'hF2, 8'h8F, 8'h7F, 8'hF3,   // GAIN direct $7F
+        8'h8F, 8'h0C, 8'hF2, 8'h8F, 8'h40, 8'hF3,   // Main left volume
+        8'h8F, 8'h1C, 8'hF2, 8'h8F, 8'h7F, 8'hF3,   // Main right volume
+        8'h8F, 8'h5C, 8'hF2, 8'h8F, 8'h00, 8'hF3,   // KOFF = 0
+        8'h8F, 8'h4C, 8'hF2, 8'h8F, 8'h01, 8'hF3,   // KON voice 0
+        8'h8F, 8'h7C, 8'hF2,    // mov $f2,#$7c
+        8'hE4, 8'hF3,           // mov a,$f3           Wait for the loop to show in ENDX
+        8'hF0, 8'hFC,           // beq -4
+        8'hC4, 8'h1B,           // mov $1b,a
+        8'h8F, 8'h08, 8'hF2,    // mov $f2,#$08
+        8'hE4, 8'hF3,           // mov a,$f3           ENVX
+        8'hC4, 8'h1C,           // mov $1c,a
+        8'h8F, 8'h09, 8'hF2,    // mov $f2,#$09
+        8'hE4, 8'hF3,           // mov a,$f3           OUTX
+        8'hC4, 8'h1D,           // mov $1d,a
         8'h8F, 8'h99, 8'hF4,    // mov $f4,#$99        Done
         8'hFF                   // stop
     };
@@ -143,7 +178,8 @@ module snes_apu_tb;
         check("block 1 byte 0", int'(dut.r_ram[16'h0200]), 8'h00);
         check("block 1 byte 1", int'(dut.r_ram[16'h0201]), 8'hDE);
         check("block 1 byte 2", int'(dut.r_ram[16'h0202]), 8'hAD);
-        send_block(PROG_ADR, prog, 8'(filler.size() + 1));
+        send_block(16'h0400, sound, 8'(filler.size() + 1));
+        send_block(PROG_ADR, prog, 8'(sound.size() + 1));
         repeat (10 * MASTER_PER_CYCLE) @(negedge clk);
         for (int i = 0; i < prog.size(); i++)
             if (dut.r_ram[PROG_ADR + 16'(i)] != prog[i]) begin
@@ -169,8 +205,16 @@ module snes_apu_tb;
         check("port 3 to the CPU", int'(apu_from[31:24]), 8'hC3);
         check("port 3 from the CPU", int'(dut.r_ram[16'h16]), int'(PROG_ADR[15:8]));
         check("port 3 cleared", int'(dut.r_ram[16'h17]), 0);
-        check("port 0 not cleared", int'(dut.r_ram[16'h18]), int'(8'(prog.size() + 1)));
+        check("port 0 not cleared", int'(dut.r_ram[16'h18]), (prog.size() + 1) & 255);
         check("timer 0 second tick", int'(dut.r_ram[16'h19]), 1);
+        // Interpolation of 4096 at position 0 gives 4098; x $7F0 >> 11, even: 4064.
+        check("ENDX after the loop", int'(dut.r_ram[16'h1B]), 1);
+        check("ENVX", int'(dut.r_ram[16'h1C]), 8'h7F);
+        check("OUTX", int'(dut.r_ram[16'h1D]), 8'h0F);
+        repeat (2) @(posedge valid);
+        @(negedge clk);
+        check("left sample", int'(left), 1016);         // 4064 x $40 >> 7, x $40 >> 7
+        check("right sample", int'(right), 4000);       // 4064 x $7F >> 7, x $7F >> 7
 
         // Timer 0: 128 CPU cycles between ticks, within the polling loop of 5 cycles
         cycles_tick = (mark3_clk - mark2_clk) / MASTER_PER_CYCLE;

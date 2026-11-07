@@ -5,9 +5,9 @@
 //  File:        snes_apu.sv
 //  Module:      snes_apu
 //  Description:
-//      SNES APU without sound output: the sony_spc700 core, 64 KB of RAM and the S-SMP
-//      registers at $00F0-$00FF. The DSP is register storage only ($F2/$F3): it makes no
-//      audio and its flags do not change.
+//      SNES APU: the sony_spc700 core, snes_dsp, 64 KB of RAM and the S-SMP registers at
+//      $00F0-$00FF. The DSP has the RAM port for the first part of each CPU cycle and the
+//      CPU has it for the rest, so the two never collide.
 //        $F1  control: bits 2:0 timer enables (0 to 1 clears that timer), bit 4 clears the
 //             input latches of ports 0/1, bit 5 of ports 2/3, bit 7 maps the boot ROM
 //        $F2/$F3  DSP address and data; address bit 7 reads a mirror and blocks writes
@@ -36,7 +36,13 @@ module snes_apu
     //------------------------------------------//---------------------------------------
     input  wire  [31:0]   i_apu_to,             // Bytes from the CPU {port3..port0}
     input  wire  [3:0]    i_apu_wr,             // CPU write strobe per port
-    output logic [31:0]   o_apu_from            // Bytes to the CPU {port3..port0}
+    output logic [31:0]   o_apu_from,           // Bytes to the CPU {port3..port0}
+    //------------------------------------------//---------------------------------------
+    // Audio                                    // Descriptions
+    //------------------------------------------//---------------------------------------
+    output wire  [15:0]   o_left,               // Left sample, signed
+    output wire  [15:0]   o_right,              // Right sample, signed
+    output wire           o_valid               // One pulse per sample (32 kHz)
 );
 
     //-----------------------------------------------------------------------------------
@@ -66,10 +72,8 @@ module snes_apu
     //-----------------------------------------------------------------------------------
     // Registered signals (flip-flop outputs)
     (* ramstyle = "M9K, no_rw_check" *) logic [7:0] r_ram [0:65535];
-    (* ramstyle = "M9K, no_rw_check" *) logic [7:0] r_dsp [0:127];
-    logic [7:0]  r_ram_q;                       // RAM at the CPU address
+    logic [7:0]  r_ram_q;                       // RAM at the current address
     logic [7:0]  r_rdat;                        // CPU read data, valid long before w_ce
-    logic [7:0]  r_dsp_q;                       // DSP register at r_dsp_adr
     logic [16:0] r_phase;                       // CPU clock phase; bit 16 is the carry
     logic [31:0] r_in;                          // Input latches of the four ports
     logic [7:0]  r_dsp_adr;                     // $F2
@@ -98,6 +102,12 @@ module snes_apu
     wire         w_reg_rd;                      // Register read, once per access
     wire  [3:0]  w_reg;                         // Register number
     wire         w_dsp_wr;                      // DSP register write
+    wire  [7:0]  w_dsp_q;                       // DSP register at r_dsp_adr
+    wire         w_dsp_busy;                    // The DSP owns the RAM port
+    wire  [15:0] w_dsp_ram_adr;
+    wire         w_dsp_ram_wr;
+    wire  [7:0]  w_dsp_ram_wdat;
+    wire  [15:0] w_ram_adr;                     // RAM port
 
     //-----------------------------------------------------------------------------------
     //  Continuous assignments and combinational logic
@@ -110,6 +120,7 @@ module snes_apu
     assign w_reg_rd   = w_ce && w_rd && w_reg_sel;
     assign w_tmr_sel  = w_reg[1:0] - 2'd1;
     assign w_dsp_wr   = w_reg_wr && (w_reg == REG_DSP_DAT) && !r_dsp_adr[7];
+    assign w_ram_adr  = w_dsp_busy ? w_dsp_ram_adr : w_adr;
     assign w_rdat     = w_reg_sel ? c_reg_q : w_boot_sel ? BOOT_ROM[w_adr[5:0]] : r_ram_q;
 
     always_comb begin : REG_READ
@@ -117,7 +128,7 @@ module snes_apu
         case (w_reg)
             4'h0, REG_CONTROL, 4'hA, 4'hB, 4'hC: c_reg_q = 8'h00;
             REG_DSP_ADR: c_reg_q = r_dsp_adr;
-            REG_DSP_DAT: c_reg_q = r_dsp_q;
+            REG_DSP_DAT: c_reg_q = w_dsp_q;
             4'h4, 4'h5, 4'h6, 4'h7: c_reg_q = r_in[{w_reg[1:0], 3'b000} +: 8];
             4'hD:    c_reg_q = {4'h0, r_tmr_cnt[0]};
             4'hE:    c_reg_q = {4'h0, r_tmr_cnt[1]};
@@ -131,11 +142,14 @@ module snes_apu
     //  Sequential logic
     //-----------------------------------------------------------------------------------
     always_ff @(posedge i_clk) begin : MEMORIES
-        r_ram_q <= r_ram[w_adr];
+        r_ram_q <= r_ram[w_ram_adr];
         r_rdat  <= w_rdat;
-        r_dsp_q <= r_dsp[r_dsp_adr[6:0]];
-        if (w_ce && w_wr) r_ram[w_adr] <= w_wdat;
-        if (w_dsp_wr)     r_dsp[r_dsp_adr[6:0]] <= w_wdat;
+        if (w_dsp_busy) begin
+            if (w_dsp_ram_wr) r_ram[w_ram_adr] <= w_dsp_ram_wdat;
+        end
+        else if (w_ce && w_wr) begin
+            r_ram[w_ram_adr] <= w_wdat;
+        end
     end : MEMORIES
 
     always_ff @(posedge i_clk) begin : REGISTERS
@@ -207,6 +221,36 @@ module snes_apu
     //-----------------------------------------------------------------------------------
     //  Module instances
     //-----------------------------------------------------------------------------------
+    snes_dsp
+    u_dsp
+    (   //-----------------------------------------//------------------------------------
+        // Clocks and resets                       // Direction, width, description
+        //-----------------------------------------//------------------------------------
+        .i_clk              ( i_clk             ), // [I][1]   Clock
+        .i_rst_n            ( i_rst_n           ), // [I][1]   Reset active-low
+        .i_ce               ( w_ce              ), // [I][1]   One phase per CPU cycle
+        //-----------------------------------------//------------------------------------
+        // Registers                               // Direction, width, description
+        //-----------------------------------------//------------------------------------
+        .i_reg_adr          ( r_dsp_adr[6:0]    ), // [I][7]   Register address
+        .i_reg_wr           ( w_dsp_wr          ), // [I][1]   Register write
+        .i_reg_wdat         ( w_wdat            ), // [I][8]   Register write data
+        .o_reg_rdat         ( w_dsp_q           ), // [O][8]   Register read data
+        //-----------------------------------------//------------------------------------
+        // Sound RAM                               // Direction, width, description
+        //-----------------------------------------//------------------------------------
+        .o_busy             ( w_dsp_busy        ), // [O][1]   DSP owns the RAM port
+        .o_ram_adr          ( w_dsp_ram_adr     ), // [O][16]  RAM address
+        .o_ram_wr           ( w_dsp_ram_wr      ), // [O][1]   RAM write
+        .o_ram_wdat         ( w_dsp_ram_wdat    ), // [O][8]   RAM write data
+        .i_ram_rdat         ( r_ram_q           ), // [I][8]   RAM read data
+        //-----------------------------------------//------------------------------------
+        // Audio                                   // Direction, width, description
+        //-----------------------------------------//------------------------------------
+        .o_left             ( o_left            ), // [O][16]  Left sample
+        .o_right            ( o_right           ), // [O][16]  Right sample
+        .o_valid            ( o_valid           )); // [O][1]   Sample strobe
+
     sony_spc700
     u_cpu
     (   //-----------------------------------------//------------------------------------

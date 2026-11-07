@@ -20,6 +20,10 @@ VERILOG_HDL_FILES := $(sort $(ALL_VERILOG_HDL_FILES))
 clean: clean_global
 
 # $(call snes_bench,<top module>) builds and runs one standalone bench.
+# ccache can return an object built against an older class layout (it treats precompiled
+# headers loosely); the mismatch corrupts memory at start-up. Always compile these benches.
+export CCACHE_DISABLE := 1
+
 define snes_bench
 	$(VERILATOR) --binary --sv --timing --top-module $(1) \
 	    -Wno-fatal -Wno-TIMESCALEMOD -Wno-MULTITOP $(addprefix -I,$(VERILOG_INCLUDE)) \
@@ -45,6 +49,28 @@ bbus_check:
 apu_check:
 	$(call snes_bench,snes_apu_tb)
 
+dsp_check:
+	$(call snes_bench,snes_dsp_tb)
+
+# Sample-by-sample against SPC_DSP from snes_spc 0.9.0 (LGPL, not stored here), DSP_SEEDS random
+# stimuli of DSP_SAMPLES samples each. SNES_SPC is the directory holding SPC_DSP.cpp.
+DSP_SEEDS   ?= 1 2 3 4 5 6 7 8
+DSP_SAMPLES ?= 16000
+DSP_REF_DIR ?= /tmp/snes_dsp_ref
+dsp_ref_check:
+	@test -n "$(SNES_SPC)" || (echo "usage: make dsp_ref_check SNES_SPC=<snes_spc source dir>"; exit 2)
+	mkdir -p $(DSP_REF_DIR)
+	g++ -std=gnu++11 -O1 -w -I$(SNES_SPC) sw/dsp_ref.cpp $(SNES_SPC)/SPC_DSP.cpp -o $(DSP_REF_DIR)/dsp_ref
+	$(VERILATOR) --binary --sv --timing --top-module snes_dsp_ref_tb -Wno-fatal -Wno-lint -Wno-TIMESCALEMOD \
+	    -Wno-MULTITOP $(addprefix -I,$(VERILOG_INCLUDE)) \
+	    --Mdir $(DSP_REF_DIR)/obj -o sim $(VERILOG_HDL_FILES) $(SNES_HVL_DIRECTORY)/snes_dsp_ref_tb.sv
+	@set -e; for seed in $(DSP_SEEDS); do \
+	    python3 sw/dsp_stim_gen.py $$seed $(DSP_SAMPLES) > $(DSP_REF_DIR)/stim_$$seed.txt; \
+	    $(DSP_REF_DIR)/dsp_ref $(DSP_REF_DIR)/stim_$$seed.txt > $(DSP_REF_DIR)/gold_$$seed.txt; \
+	    echo "seed $$seed:"; \
+	    $(DSP_REF_DIR)/obj/sim +STIM=$(DSP_REF_DIR)/stim_$$seed.txt +GOLD=$(DSP_REF_DIR)/gold_$$seed.txt; \
+	done
+
 ppu_check:
 	$(call snes_bench,snes_ppu_tb)
 
@@ -69,13 +95,13 @@ rom_check:
 	/tmp/snes_rom_tb/sim +ROM=$(abspath $(SNES_ROM))
 
 lint:
-	$(foreach m,muldiv timing joypad clkdiv dma bbus ppu apu cpu_io,$(VERILATOR) --lint-only -Wall $(addprefix -I,$(VERILOG_INCLUDE)) --top-module snes_$(m) $(VERILOG_HDL_FILES);)
+	$(foreach m,muldiv timing joypad clkdiv dma bbus ppu dsp apu cpu_io,$(VERILATOR) --lint-only -Wall $(addprefix -I,$(VERILOG_INCLUDE)) --top-module snes_$(m) $(VERILOG_HDL_FILES);)
 	$(VERILATOR) --lint-only -Wall $(addprefix -I,$(VERILOG_INCLUDE)) -Wno-UNOPTFLAT --top-module snes $(VERILOG_HDL_FILES)
 
-check: lint muldiv_check timing_check joypad_check clkdiv_check dma_check bbus_check ppu_check apu_check cpu_io_check snes_check ppu_sys_check
+check: lint muldiv_check timing_check joypad_check clkdiv_check dma_check bbus_check ppu_check dsp_check apu_check cpu_io_check snes_check ppu_sys_check
 
 # Quartus map+fit+sta of each block on the EP4CGX150DF31I7 (needs Quartus 18.0).
 quartus_check:
 	bash sw/quartus_fit.sh
 
-.PHONY: clean lint muldiv_check timing_check joypad_check clkdiv_check dma_check bbus_check ppu_check apu_check ppu_sys_check cpu_io_check snes_check check rom_check quartus_check
+.PHONY: clean lint muldiv_check timing_check joypad_check clkdiv_check dma_check bbus_check ppu_check dsp_check dsp_ref_check apu_check ppu_sys_check cpu_io_check snes_check check rom_check quartus_check

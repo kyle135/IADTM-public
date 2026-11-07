@@ -24,6 +24,8 @@ ALL_VERILOG_INCLUDE += \
 ALL_VERILOG_HDL_FILES += \
 	$(SNES_HDL_DIRECTORY)/snes.sv \
 	$(SNES_HDL_DIRECTORY)/snes_apu.sv \
+	$(SNES_HDL_DIRECTORY)/snes_dsp.sv \
+	$(SNES_HDL_DIRECTORY)/snes_dsp_rate.sv \
 	$(SNES_HDL_DIRECTORY)/snes_bbus.sv \
 	$(SNES_HDL_DIRECTORY)/snes_clkdiv.sv \
 	$(SNES_HDL_DIRECTORY)/snes_cpu_io.sv \
@@ -43,6 +45,8 @@ ALL_VERILOG_HVL_FILES += \
 	$(SNES_HVL_DIRECTORY)/snes_clkdiv_tb.sv \
 	$(SNES_HVL_DIRECTORY)/snes_cpu_io_tb.sv \
 	$(SNES_HVL_DIRECTORY)/snes_dma_tb.sv \
+	$(SNES_HVL_DIRECTORY)/snes_dsp_ref_tb.sv \
+	$(SNES_HVL_DIRECTORY)/snes_dsp_tb.sv \
 	$(SNES_HVL_DIRECTORY)/snes_joypad_tb.sv \
 	$(SNES_HVL_DIRECTORY)/snes_muldiv_tb.sv \
 	$(SNES_HVL_DIRECTORY)/snes_ppu_sys_tb.sv \
