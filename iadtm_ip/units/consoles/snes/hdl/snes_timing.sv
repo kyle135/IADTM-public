@@ -30,9 +30,10 @@ module snes_timing #(
     // Inputs                                   // Descriptions
     //------------------------------------------//---------------------------------------
     input  wire          i_clk,                 // [CLK] System clock
-    input  wire          i_rst_n,               // [/RST] Asynchronous reset (active-low)
+    input  wire          i_rst_n,               // Active-low synchronous reset
     input  wire          i_dot_tick,            // One dot elapsed
     input  wire          i_overscan,            // Overscan: V-blank starts at line 240
+    input  wire          i_interlace,           // SETINI interlace: an extra line in even frames
     input  wire          i_joy_busy,            // Auto-joypad read in progress
     input  wire          i_we,                  // Register write strobe
     input  wire          i_re,                  // Register read strobe (clears flags)
@@ -47,6 +48,7 @@ module snes_timing #(
     output logic         o_irq_n,               // [/IRQ] To the CPU (active-low, level)
     output logic [8:0]   o_h,                   // Dot counter
     output logic [8:0]   o_v,                   // Line counter
+    output logic         o_field,               // Interlace field
     output logic         o_vblank,              // In V-blank
     output logic         o_joy_start,           // Auto-joypad read start (line VBLANK_START, dot 33)
     output logic         o_hblank,              // In H-blank
@@ -60,6 +62,8 @@ module snes_timing #(
     logic [7:0] r_nmitimen;
     logic [8:0] r_htime;
     logic [8:0] r_vtime;
+    logic       r_field;                        // Toggles with each frame
+    wire        w_last_line;                    // Interlace adds a line to even frames
     logic [8:0] r_h;
     logic [8:0] r_v;
     logic       r_nmi_flag;
@@ -94,6 +98,9 @@ module snes_timing #(
         endcase
     end : READ_MUX
 
+    // Interlace adds a line to frames with field 0.
+    assign w_last_line = (r_v == (9'(LINES - 1) + ((i_interlace && !r_field) ? 9'd1 : 9'd0)));
+    assign o_field    = r_field;
     assign o_h        = r_h;
     assign o_v        = r_v;
     assign o_vblank   = (r_v >= w_vblank_start);
@@ -103,13 +110,14 @@ module snes_timing #(
     assign o_nmitimen = r_nmitimen;
     assign o_joy_start = i_dot_tick && r_nmitimen[0] && (r_v == w_vblank_start) && (r_h == 9'd33);
 
-    always_ff @(posedge i_clk, negedge i_rst_n) begin : TIMING
+    always_ff @(posedge i_clk) begin : TIMING
         if (!i_rst_n) begin
             r_nmitimen <= 8'h00;
             r_htime    <= 9'h1FF;
             r_vtime    <= 9'h1FF;
             r_h        <= 9'd0;
             r_v        <= 9'd0;
+            r_field    <= 1'b0;
             r_nmi_flag <= 1'b0;
             r_irq_flag <= 1'b0;
         end
@@ -117,8 +125,11 @@ module snes_timing #(
             if (i_dot_tick) begin
                 if (r_h == DOTS - 9'd1) begin
                     r_h <= 9'd0;
-                    r_v <= (r_v == 9'(LINES - 1)) ? 9'd0 : r_v + 9'd1;
-                    if (r_v == 9'(LINES - 1)) r_nmi_flag <= 1'b0;
+                    r_v <= w_last_line ? 9'd0 : r_v + 9'd1;
+                    if (w_last_line) begin
+                        r_nmi_flag <= 1'b0;
+                        r_field    <= !r_field;
+                    end
                 end
                 else begin
                     r_h <= r_h + 9'd1;

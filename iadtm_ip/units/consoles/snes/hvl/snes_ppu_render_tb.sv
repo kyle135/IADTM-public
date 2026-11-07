@@ -20,6 +20,7 @@ module snes_ppu_render_tb;
     logic [8:0] h = 9'd0;
     logic [8:0] v = 9'd0;
     logic dot_tick = 1'b0;
+    logic field = 1'b0;
     logic vblank = 1'b1;
     logic hblank = 1'b0;
     wire [7:0] rd_dat;
@@ -36,7 +37,7 @@ module snes_ppu_render_tb;
     snes_ppu dut (
         .i_clk(clk), .i_rst_n(rst_n), .i_adr(adr), .i_dat(dat), .i_wr_stb(wr_stb), .i_rd_stb(rd_stb),
         .o_dat(rd_dat), .o_hit(hit), .i_vblank(vblank), .i_hblank(hblank), .i_h(h), .i_v(v),
-        .i_dot_tick(dot_tick), .o_regs(), .o_pix_valid(pix_valid), .o_x(x_out), .o_y(y_out),
+        .i_dot_tick(dot_tick), .i_field(field), .o_regs(), .o_pix_valid(pix_valid), .o_x(x_out), .o_y(y_out),
         .o_main(main_px), .o_sub(sub_px), .o_overrun(overrun)
     );
 
@@ -173,7 +174,8 @@ module snes_ppu_render_tb;
             else if (kind == "F") begin
                 // Pending H-blank writes follow this record: read them all first.
                 int pos;
-                n = $fscanf(fd, " %h", a);
+                n = $fscanf(fd, " %h %h", a, b);
+                field = b[0];
                 forever begin
                     int line, wa, wd;
                     string k2;

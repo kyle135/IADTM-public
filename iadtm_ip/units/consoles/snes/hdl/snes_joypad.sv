@@ -25,7 +25,7 @@ module snes_joypad #(
     // Inputs                                   // Descriptions
     //------------------------------------------//---------------------------------------
     input  wire          i_clk,                 // [CLK] System clock
-    input  wire          i_rst_n,               // [/RST] Asynchronous reset (active-low)
+    input  wire          i_rst_n,               // Active-low synchronous reset
     input  wire          i_dot_tick,            // One dot elapsed
     input  wire          i_start,               // Begin an auto-read
     input  wire          i_we,                  // Register write strobe
@@ -80,7 +80,7 @@ module snes_joypad #(
         endcase
     end : READ_MUX
 
-    always_ff @(posedge i_clk, negedge i_rst_n) begin : AUTO_READ
+    always_ff @(posedge i_clk) begin : AUTO_READ
         if (!i_rst_n) begin
             r_manual_latch <= 1'b0;
             r_active       <= 1'b0;

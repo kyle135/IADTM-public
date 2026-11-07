@@ -35,6 +35,7 @@ module snes
     input  wire  [1:0]   i_port1,               // Joypad port 1 {D1, D0}
     input  wire  [1:0]   i_port2,               // Joypad port 2 {D1, D0}
     input  wire          i_overscan,            // PPU overscan
+    input  wire          i_interlace,           // SETINI interlace, from the PPU
     input  wire  [7:0]   i_cart_dat,            // Cartridge read data
     input  wire  [7:0]   i_bbus_dat,            // B-bus (PPU/APU) read data
     input  wire          i_abort_n,             // [/ABORT] from the system (normally 1)
@@ -57,6 +58,7 @@ module snes
     output logic         o_dot_tick,            // Dot boundary
     output logic [8:0]   o_h,                   // H counter
     output logic [8:0]   o_v,                   // V counter
+    output logic         o_field,               // Interlace field
     output logic         o_vblank,              // In V-blank
     output logic         o_hblank,              // In H-blank
     output logic [31:0]  o_apu_to,              // Bytes the CPU wrote to the APU ports {port3..port0}
@@ -185,7 +187,7 @@ module snes
 
     snes_bbus u_bb (
         .i_clk(i_clk), .i_rst_n(i_rst_n), .i_adr(w_b_adr), .i_dat(o_wdat),
-        .i_wr_stb(w_b_wr_stb), .i_rd_stb(w_b_rd_stb), .i_h(o_h), .i_v(o_v),
+        .i_wr_stb(w_b_wr_stb), .i_rd_stb(w_b_rd_stb), .i_h(o_h), .i_v(o_v), .i_field(o_field),
         .i_apu_from(i_apu_from), .o_apu_to(o_apu_to), .o_apu_wr(o_apu_wr), .o_dat(w_bb_dat),
         .o_rd_own(w_bb_rd_own), .o_wr_own(w_bb_wr_own)
     );
@@ -203,7 +205,7 @@ module snes
     snes_cpu_io u_io (
         .i_clk(i_clk), .i_rst_n(i_rst_n), .i_adr(w_adr), .i_rd_wr_n(w_rd_wr_n),
         .i_vda(w_vda), .i_vpa(w_vpa), .i_dat(w_cpu_wdat), .i_port1(i_port1),
-        .i_port2(i_port2), .i_overscan(i_overscan), .i_hold(w_dma_busy || r_dma_busy_q), .o_dat(w_io_dat), .o_hit(w_io_hit),
+        .i_port2(i_port2), .i_overscan(i_overscan), .i_interlace(i_interlace), .o_field(o_field), .i_hold(w_dma_busy || r_dma_busy_q), .o_dat(w_io_dat), .o_hit(w_io_hit),
         .o_rdy(w_rdy), .o_nmi_n(w_nmi_n), .o_irq_n(w_irq_n), .o_dot_tick(o_dot_tick),
         .o_h(o_h), .o_v(o_v), .o_vblank(o_vblank), .o_hblank(o_hblank),
         .o_joy_latch(o_joy_latch), .o_joy_clk1(o_joy_clk1), .o_joy_clk2(o_joy_clk2),

@@ -15,9 +15,9 @@
 //      Backgrounds read one VRAM word per clock. If the sprites are still drawing at H = 274
 //      the rest are dropped so the column pass can finish, and o_overrun sticks: this takes
 //      sprites arranged to waste time; the crowded test scenes need about 1,290 of 1,332 clocks.
-//      Not modelled: interlace, including its double vertical resolution in modes 5 and 6
-//      and for sprites (a field is drawn as non-interlaced), the 8 pixel fetch order of the
-//      real chip, and the external sync of SETINI.
+//      Interlace: with SETINI bit 0, modes 5 and 6 draw every second background row, by field;
+//      with bit 1, sprites are half as tall on the same basis. Not modelled: the 8 pixel fetch
+//      order of the real chip, and the external sync of SETINI.
 //
 //  Date:        2026-11-07
 //---------------------------------------------------------------------------------------
@@ -34,6 +34,7 @@ module snes_ppu_render
     input  wire  [8:0]    i_h,                  // Dot counter
     input  wire  [8:0]    i_v,                  // Line counter
     input  wire           i_dot_tick,           // One dot elapsed
+    input  wire           i_field,              // Interlace field
     //------------------------------------------//---------------------------------------
     // Registers                                // Descriptions
     //------------------------------------------//---------------------------------------
@@ -111,6 +112,8 @@ module snes_ppu_render
     localparam int R_CGWSEL  = 'h30;
     localparam int R_CGADSUB = 'h31;
     localparam int R_SETINI  = 'h33;
+    localparam int SETINI_BG_INTERLACE  = 0;
+    localparam int SETINI_OBJ_INTERLACE = 1;
     // Screen
     localparam logic [8:0] H_FIRST = 9'd22;     // First visible dot
     localparam logic [8:0] H_LAST  = 9'd277;    // Last visible dot
@@ -341,6 +344,10 @@ module snes_ppu_render
     wire  [4:0]  w_mos_size;
     wire  [8:0]  w_mos_voffset;
     wire  [8:0]  w_vpixel;
+    wire         w_bg_interlace;                // Modes 5 and 6 draw every second row
+    wire         w_obj_interlace;               // Sprites are half as tall
+    wire  [6:0]  w_eval_lines;                  // Lines the sprite covers on screen
+    logic [7:0]  c_obj_flip_ry;                 // Sprite row after a vertical flip
     wire         w_line_start;
     wire         w_draw_start;                  // Drawing starts now
     wire  [4:0]  w_mos_size_now;                // MOSAIC as it stands at the line start
@@ -507,7 +514,12 @@ module snes_ppu_render
     // In 512-wide modes two half-tile entries share one column of offsets.
     assign w_col      = w_hires_bg ? {1'b0, r_tile[6:1]} : r_tile;
     assign w_opt_two  = (w_mode != 3'd4);
-    assign w_vpixel   = (w_mosaic_bg[r_bg] ? (r_line - w_mos_voffset) : r_line);
+    assign w_bg_interlace  = w_hires_bg && r_l_regs[8*R_SETINI + SETINI_BG_INTERLACE];
+    assign w_obj_interlace = r_l_regs[8*R_SETINI + SETINI_OBJ_INTERLACE];
+    // Interlace doubles the row, the second field taking the odd ones; mosaic stays on one.
+    assign w_vpixel   = (w_bg_interlace ? {r_line[7:0], i_field && !w_mosaic_bg[r_bg]} : r_line)
+                        - (w_mosaic_bg[r_bg] ? (w_bg_interlace ? {w_mos_voffset[7:0], 1'b0} : w_mos_voffset)
+                                             : 9'd0);
 
     always_comb begin : BG_ADDRESSES
         logic [15:0] opt_h;
@@ -744,12 +756,26 @@ module snes_ppu_render
     assign {c_eval_w, c_eval_h} = obj_size(r_l_regs[8*R_OBJSEL + 5 +: 3], w_eval_large);
     assign {c_obj_w, c_obj_h}   = obj_size(r_l_regs[8*R_OBJSEL + 5 +: 3], r_obj_large);
     assign w_obj_dy     = w_obj_ty - w_eval_y;
-    assign w_eval_hit   = ({1'b0, w_obj_dy} < {2'b00, c_eval_h})
+    assign w_eval_lines = w_obj_interlace ? {1'b0, c_eval_h[6:1]} : c_eval_h;
+    assign w_eval_hit   = ({1'b0, w_obj_dy} < {2'b00, w_eval_lines})
                           && !((w_eval_x > 9'd256) && (({1'b0, w_eval_x} + {3'd0, c_eval_w} - 10'd1) < 10'd512));
     assign w_tile_cols  = 4'(c_obj_w >> 3);
     assign w_tile_sx    = r_obj_x + {2'd0, r_obj_tx, 3'd0};
     assign w_tile_off   = (r_obj_x != 9'd256) && (w_tile_sx >= 9'd256)
                           && (({1'b0, w_tile_sx} + 10'd7) < 10'd512);
+
+    // Vertical flip keeps rectangular sprites' two squares in order. Word 1 is arriving.
+    always_comb begin : OBJ_FLIP
+        c_obj_flip_ry = r_obj_ry;
+        if (i_oam_lo[15]) begin
+            if (c_obj_w == c_obj_h)
+                c_obj_flip_ry = 8'(c_obj_h) - 8'd1 - r_obj_ry;
+            else if ({1'b0, r_obj_ry} < {2'd0, c_obj_w})
+                c_obj_flip_ry = 8'(c_obj_w) - 8'd1 - r_obj_ry;
+            else
+                c_obj_flip_ry = 8'(c_obj_w) + 8'(c_obj_w) - 8'd1 - (r_obj_ry - 8'(c_obj_w));
+        end
+    end : OBJ_FLIP
 
     always_comb begin : OBJ_ADDRESS
         logic [15:0] base;
@@ -1246,7 +1272,8 @@ module snes_ppu_render
                             3'd1: begin
                                 r_obj_x     <= {i_oam_hi[{r_obj_item[5'(r_obj_next - 6'd1)][1:0], 1'b0}], i_oam_lo[7:0]};
                                 r_obj_large <= i_oam_hi[{r_obj_item[5'(r_obj_next - 6'd1)][1:0], 1'b1}];
-                                r_obj_ry    <= w_obj_ty - i_oam_lo[15:8];
+                                r_obj_ry    <= w_obj_interlace ? 8'((w_obj_ty - i_oam_lo[15:8]) << 1)
+                                                               : (w_obj_ty - i_oam_lo[15:8]);
                             end
                             3'd2: begin
                                 r_obj_chr   <= i_oam_lo[7:0];
@@ -1254,15 +1281,9 @@ module snes_ppu_render
                                 r_obj_pal   <= i_oam_lo[11:9];
                                 r_obj_pri   <= i_oam_lo[13:12];
                                 r_obj_hflip <= i_oam_lo[14];
-                                // Vertical flip keeps rectangular sprites' two squares in order.
-                                if (i_oam_lo[15]) begin
-                                    if (c_obj_w == c_obj_h)
-                                        r_obj_ry <= 8'(c_obj_h) - 8'd1 - r_obj_ry;
-                                    else if ({1'b0, r_obj_ry} < {2'd0, c_obj_w})
-                                        r_obj_ry <= 8'(c_obj_w) - 8'd1 - r_obj_ry;
-                                    else
-                                        r_obj_ry <= 8'(c_obj_w) + 8'(c_obj_w) - 8'd1 - (r_obj_ry - 8'(c_obj_w));
-                                end
+                                // In interlace the second field takes the next row, either way.
+                                r_obj_ry <= !(w_obj_interlace && i_field) ? c_obj_flip_ry
+                                            : i_oam_lo[15] ? (c_obj_flip_ry - 8'd1) : (c_obj_flip_ry + 8'd1);
                                 r_obj_tx <= 4'd0;
                                 r_obj_u  <= 3'd0;
                                 r_state  <= S_OBJ_TILE;

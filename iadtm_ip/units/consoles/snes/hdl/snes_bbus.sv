@@ -13,7 +13,7 @@
 //                     modelled)
 //        $213C/$213D  latched H / V counter, low byte then bit 0 of the high byte on the
 //                     second read
-//        $213F        status: bit 6 = counters latched, bits 3:0 = PPU2 version 3; a read
+//        $213F        status: bit 7 = field, bit 6 = counters latched, bits 3:0 = PPU2 version 3; a read
 //                     clears the flag and both low/high toggles
 //      Everything else on the B-bus belongs to the PPU outside this module. i_adr is the
 //      current B-bus address; i_rd_stb/i_wr_stb pulse once per access. o_dat/o_hit are
@@ -35,6 +35,7 @@ module snes_bbus
     input  wire          i_rd_stb,              // Read strobe (once per access)
     input  wire  [8:0]   i_h,                   // H counter (dot)
     input  wire  [8:0]   i_v,                   // V counter (line)
+    input  wire          i_field,               // Interlace field, read in $213F bit 7
     input  wire  [31:0]  i_apu_from,            // APU port outputs {port3..port0}
     //------------------------------------------//---------------------------------------
     // Outputs                                  // Descriptions
@@ -60,7 +61,7 @@ module snes_bbus
         if (w_apu) o_dat = i_apu_from[{i_adr[1:0], 3'b000} +: 8];
         else if (i_adr == 8'h3C) o_dat = r_h_hi_next ? {7'd0, r_h_lat[8]} : r_h_lat[7:0];
         else if (i_adr == 8'h3D) o_dat = r_v_hi_next ? {7'd0, r_v_lat[8]} : r_v_lat[7:0];
-        else if (i_adr == 8'h3F) o_dat = {1'b0, r_latched, 2'b00, 4'd3};
+        else if (i_adr == 8'h3F) o_dat = {i_field, r_latched, 2'b00, 4'd3};
     end : READ
 
     always_ff @(posedge i_clk) begin : STATE

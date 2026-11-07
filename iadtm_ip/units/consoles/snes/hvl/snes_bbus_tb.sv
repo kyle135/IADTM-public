@@ -10,6 +10,7 @@ module snes_bbus_tb;
     logic [7:0] wdat = 8'h00;
     logic wr_stb = 1'b0, rd_stb = 1'b0;
     logic [8:0] h = 9'd0, v = 9'd0;
+    logic field = 1'b0;
     logic [31:0] apu_from = 32'hD4C3B2A1;
     wire [31:0] apu_to;
     wire [3:0] apu_wr;
@@ -21,7 +22,7 @@ module snes_bbus_tb;
 
     snes_bbus dut (
         .i_clk(clk), .i_rst_n(rst_n), .i_adr(adr), .i_dat(wdat), .i_wr_stb(wr_stb),
-        .i_rd_stb(rd_stb), .i_h(h), .i_v(v), .i_apu_from(apu_from), .o_apu_to(apu_to), .o_apu_wr(apu_wr),
+        .i_rd_stb(rd_stb), .i_h(h), .i_v(v), .i_field(field), .i_apu_from(apu_from), .o_apu_to(apu_to), .o_apu_wr(apu_wr),
         .o_dat(dat), .o_rd_own(rd_own), .o_wr_own(wr_own)
     );
 
@@ -96,6 +97,9 @@ module snes_bbus_tb;
 
         // H/V latch
         rd(8'h3F, r); check("status before latch", int'(r), 8'h03);
+        field = 1'b1;
+        rd(8'h3F, r); check("field in status bit 7", int'(r), 8'h83);
+        field = 1'b0;
         h = 9'd300; v = 9'd250;
         rd(8'h37, r);
         h = 9'd5; v = 9'd6;

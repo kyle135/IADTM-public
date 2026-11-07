@@ -26,7 +26,7 @@ module snes_muldiv
     // Inputs                                   // Descriptions
     //------------------------------------------//---------------------------------------
     input  wire          i_clk,                 // [CLK] System clock
-    input  wire          i_rst_n,               // [/RST] Asynchronous reset (active-low)
+    input  wire          i_rst_n,               // Active-low synchronous reset
     input  wire          i_tick,                // One CPU machine cycle elapsed
     input  wire          i_we,                  // Register write strobe
     input  wire  [15:0]  i_adr,                 // Register address ($42xx)
@@ -68,7 +68,7 @@ module snes_muldiv
     assign w_rem_sh  = {r_w_acc, r_w_op[15]};
     assign w_mul_acc = r_w_acc + (r_w_b[0] ? r_w_op : 16'h0000);
 
-    always_ff @(posedge i_clk, negedge i_rst_n) begin : MULDIV
+    always_ff @(posedge i_clk) begin : MULDIV
         if (!i_rst_n) begin
             r_a        <= 8'hFF;
             r_dividend <= 16'hFFFF;

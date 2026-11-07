@@ -69,8 +69,8 @@ each port, which multitaps use, has no pin.
 | `make check`, the demo through the board outputs | 25 checks pass: sync timing, the eight bars on a line, audio, the pin clock's width and count, a `$4016` read by hand, and the sprite's speed on screen for each button on modelled pads that shift on the rising edge and answer 200 ns late |
 | `make output_check` in `consoles/snes`, the VGA and audio blocks | 14 checks pass: timing, every pixel of doubled lines, DC levels, a 1 kHz tone |
 | Injected faults in `snes_joy_pins` | All 8 caught: polarity, port swap, clock width and polarity, dead clock and latch |
-| Quartus 18.0 | 18,911 LEs (13%), 5,086 registers, 4,320,096 memory bits (65%), 13 9-bit multipliers |
-| Timing, slow 100C | 30.64 MHz against the 21.48 MHz needed: 13.9 ns of setup slack |
+| Quartus 18.0 | 18,893 LEs (13%), 5,083 registers, 4,320,096 memory bits (65%), 13 9-bit multipliers |
+| Timing, slow 100C | 33.34 MHz against the 21.48 MHz needed: 16.6 ns of setup slack |
 
 One Critical Warning remains: the PLL's input comes from a remote clock pin (`B14`), so it is not fully compensated.
 The platform's own image has the same one, and nothing here depends on the phase between that pin and the PLL's output.
@@ -82,4 +82,5 @@ The platform's own image has the same one, and nothing here depends on the phase
 - **Cartridges up to 256 KB, LoROM, fixed at build time.** Larger ones need SDRAM, which this image does not use: the
   logic, not the block RAM, would then set the limit on what games can run. No save RAM and no coprocessors.
 - **Controllers are simulated only:** the pad model follows the usual description of the pad's shift register, and no real pad has been connected. Multitaps and other devices on D1 are not supported.
-- The picture has the core's limits: see its README (interlace is not modelled, among others).
+- **Interlace shows at half its vertical detail.** Without a frame buffer the doubler repeats each field's lines, so the two fields are never woven: the core draws them correctly (see its README), but a monitor here sees a 224-line picture from each field in turn.
+- The picture has the core's other limits: see its README.

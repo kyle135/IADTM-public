@@ -27,7 +27,7 @@ module snes_clkdiv
     // Inputs                                   // Descriptions
     //------------------------------------------//---------------------------------------
     input  wire          i_clk,                 // [CLK] Master clock
-    input  wire          i_rst_n,               // [/RST] Asynchronous reset (active-low)
+    input  wire          i_rst_n,               // Active-low synchronous reset
     /* verilator lint_off UNUSEDSIGNAL */
     input  wire  [23:0]  i_adr,                 // CPU address of the current cycle (decode uses bits 23, 22, 15-9)
     /* verilator lint_on UNUSEDSIGNAL */
@@ -73,7 +73,7 @@ module snes_clkdiv
     assign o_dot_tick = (r_dotcnt == (w_long_dot ? 3'd5 : 3'd3));
     assign o_dot      = r_dot;
 
-    always_ff @(posedge i_clk, negedge i_rst_n) begin : COUNTERS
+    always_ff @(posedge i_clk) begin : COUNTERS
         if (!i_rst_n) begin
             r_cnt    <= 4'd0;
             r_dotcnt <= 3'd0;

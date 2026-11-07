@@ -45,7 +45,8 @@ module snes_board
     //-----------------------------------------------------------------------------------
     //  Local parameters
     //-----------------------------------------------------------------------------------
-    localparam int SETINI_OVERSCAN = 8 * 8'h33 + 2;     // o_regs bit of SETINI's overscan
+    localparam int SETINI_OVERSCAN  = 8 * 8'h33 + 2;    // o_regs bit of SETINI's overscan
+    localparam int SETINI_INTERLACE = 8 * 8'h33;        // o_regs bit of SETINI's interlace
 
     //-----------------------------------------------------------------------------------
     //  Local nets
@@ -77,6 +78,7 @@ module snes_board
     wire  [8:0]  w_h;
     wire  [8:0]  w_v;
     wire         w_dot_tick;
+    wire         w_field;
     wire  [31:0] w_apu_to;
     wire  [31:0] w_apu_from;
     wire  [3:0]  w_apu_wr;
@@ -127,6 +129,8 @@ module snes_board
         .i_port1            ( w_port1           ), // [I][2]   Controller 1
         .i_port2            ( w_port2           ), // [I][2]   Controller 2
         .i_overscan         ( w_regs[SETINI_OVERSCAN] ), // [I][1] 239 lines
+        .i_interlace        ( w_regs[SETINI_INTERLACE] ), // [I][1] Interlace
+        .o_field            ( w_field           ), // [O][1]   Interlace field
         .i_cart_dat         ( r_rom_q           ), // [I][8]   Cartridge data
         .i_bbus_dat         ( w_ppu_hit ? w_ppu_dat : 8'h00 ), // [I][8] B-bus read data
         .i_abort_n          ( 1'b1              ), // [I][1]   Abort
@@ -187,6 +191,7 @@ module snes_board
         .i_h                ( w_h               ), // [I][9]   H counter
         .i_v                ( w_v               ), // [I][9]   V counter
         .i_dot_tick         ( w_dot_tick        ), // [I][1]   Dot boundary
+        .i_field            ( w_field           ), // [I][1]   Interlace field
         .o_regs             ( w_regs            ), // [O][416] Registers
         .o_pix_valid        ( w_pix_valid       ), // [O][1]   Pixel strobe
         .o_x                ( w_pix_x           ), // [O][8]   Column

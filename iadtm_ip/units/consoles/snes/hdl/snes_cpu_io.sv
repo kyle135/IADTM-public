@@ -21,7 +21,7 @@ module snes_cpu_io
     // Inputs                                   // Descriptions
     //------------------------------------------//---------------------------------------
     input  wire          i_clk,                 // [CLK] 21.477 MHz master clock
-    input  wire          i_rst_n,               // [/RST] Asynchronous reset (active-low)
+    input  wire          i_rst_n,               // Active-low synchronous reset
     input  wire  [23:0]  i_adr,                 // CPU address
     input  wire          i_rd_wr_n,             // CPU RWB
     input  wire          i_vda,                 // CPU VDA
@@ -30,6 +30,7 @@ module snes_cpu_io
     input  wire  [1:0]   i_port1,               // Joypad port 1 {D1, D0}
     input  wire  [1:0]   i_port2,               // Joypad port 2 {D1, D0}
     input  wire          i_overscan,            // PPU overscan (V-blank at line 240)
+    input  wire          i_interlace,           // SETINI interlace
     input  wire          i_hold,                // DMA owns the bus: CPU RDY held low
     //------------------------------------------//---------------------------------------
     // Outputs                                  // Descriptions
@@ -41,6 +42,7 @@ module snes_cpu_io
     output logic         o_irq_n,               // To the CPU /IRQ
     output logic         o_dot_tick,            // Dot boundary (PPU timing)
     output logic [8:0]   o_h,                   // H counter (dot)
+    output logic         o_field,               // Interlace field
     output logic [8:0]   o_v,                   // V counter (line)
     output logic         o_vblank,              // In V-blank
     output logic         o_hblank,              // In H-blank
@@ -88,7 +90,7 @@ module snes_cpu_io
 
     snes_timing u_tm (
         .i_clk(i_clk), .i_rst_n(i_rst_n), .i_dot_tick(o_dot_tick), .i_overscan(i_overscan),
-        .i_joy_busy(w_joy_busy), .i_we(w_we), .i_re(w_re), .i_adr(i_adr[15:0]),
+        .i_interlace(i_interlace), .o_field(o_field), .i_joy_busy(w_joy_busy), .i_we(w_we), .i_re(w_re), .i_adr(i_adr[15:0]),
         .i_dat(i_dat), .o_dat(w_tm_dat), .o_hit(w_tm_hit), .o_nmi_n(o_nmi_n),
         .o_irq_n(o_irq_n), .o_h(o_h), .o_v(o_v), .o_vblank(o_vblank),
         .o_joy_start(w_joy_start), .o_hblank(o_hblank), .o_nmitimen(w_nmitimen)
@@ -102,7 +104,7 @@ module snes_cpu_io
         .o_clk2(o_joy_clk2)
     );
 
-    always_ff @(posedge i_clk, negedge i_rst_n) begin : MEMSEL
+    always_ff @(posedge i_clk) begin : MEMSEL
         if (!i_rst_n) r_fastrom <= 1'b0;
         else if (w_we && i_adr[15:0] == 16'h420D) r_fastrom <= i_dat[0];
     end : MEMSEL

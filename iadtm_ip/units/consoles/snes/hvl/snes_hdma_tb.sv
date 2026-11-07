@@ -30,7 +30,7 @@ module snes_hdma_tb;
     always #5 clk = ~clk;
 
     snes dut (
-        .i_clk(clk), .i_rst_n(rst_n), .i_port1(2'b00), .i_port2(2'b00), .i_overscan(1'b0),
+        .i_clk(clk), .i_rst_n(rst_n), .i_port1(2'b00), .i_port2(2'b00), .i_overscan(1'b0), .i_interlace(1'b0), .o_field(),
         .i_cart_dat(rom[cart_adr[14:0]]), .i_bbus_dat(8'h00), .i_abort_n(1'b1), .i_apu_from(32'd0),
         .o_cart_adr(cart_adr), .o_cart_rd(), .o_cart_wr(), .o_bbus_adr(bbus_adr), .o_bbus_rd(),
         .o_bbus_wr(), .o_bbus_rd_stb(), .o_bbus_wr_stb(bbus_wr_stb), .o_wdat(wdat),

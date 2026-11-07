@@ -94,6 +94,7 @@ class Ppu:
         self.time_over = 0
         self.range_over = 0
         self.mos_vcnt = 0
+        self.field = 0
 
     # ---- B-bus writes (with the display blanked, or CGRAM and registers in H-blank) ----
     def write(self, adr, d):
@@ -200,7 +201,11 @@ class Ppu:
             return None
         hires = self.hires_bg()
         big = (self.regs[5] >> (4 + n)) & 1
-        vpixel = v - self.mos_voffset() if (self.regs[6] >> n) & 1 else v
+        interlace = hires and bool(self.regs[0x33] & 1)
+        mosaic_on = (self.regs[6] >> n) & 1
+        vpixel = (v << 1 | (self.field and not mosaic_on)) if interlace else v
+        if mosaic_on:
+            vpixel -= self.mos_voffset() << (1 if interlace else 0)
         hscroll = self.hofs[n] << 1 if hires else self.hofs[n]
         vscroll = self.vofs[n]
         opt_mode = mode in (2, 4, 6) and n <= 1
@@ -304,6 +309,7 @@ class Ppu:
         small, big = OBJ_SIZES[objsel >> 5]
         ty = (v - 1) & 0xFF
         first = (self.oamadd >> 1) & 127 if self.regs[3] & 0x80 else 0
+        obj_interlace = bool(self.regs[0x33] & 2)
         items = []
         count = 0
         for i in range(128):
@@ -315,7 +321,7 @@ class Ppu:
             w, h = big if hi & 2 else small
             if x > 256 and x + w - 1 < 512:
                 continue
-            if ((ty - y) & 0xFF) < h:
+            if ((ty - y) & 0xFF) < (h >> 1 if obj_interlace else h):
                 if count < 32:
                     items.append((s, x, y, w, h))
                 count += 1
@@ -332,6 +338,8 @@ class Ppu:
             hflip = (word1 >> 14) & 1
             vflip = (word1 >> 15) & 1
             ry = (ty - y) & 0xFF
+            if obj_interlace:
+                ry <<= 1
             if vflip:
                 if w == h:
                     ry = h - 1 - ry
@@ -339,6 +347,8 @@ class Ppu:
                     ry = w - 1 - ry
                 else:
                     ry = w + (w - 1) - (ry - w)
+            if obj_interlace:
+                ry += -self.field if vflip else self.field
             ry &= 0xFF
             base = (objsel & 7) << 13
             if name:
@@ -629,7 +639,7 @@ def scene(w, rng, force_mode):
     w(0x32, 0x80 | rng.randint(0, 31))
     w(0x03, rng.randint(0, 1) << 7)
     w(0x02, rng.randint(0, 255))
-    setini = (rng.randint(0, 1) << 3) | (rng.randint(0, 1) << 6)
+    setini = (rng.randint(0, 1) << 3) | (rng.randint(0, 1) << 6) | rng.randint(0, 3)
     if rng.random() < 0.2:
         setini |= 4
     w(0x33, setini)
@@ -705,7 +715,8 @@ def stress(st, gold, ppu, w, rng, frames):
     w(0x2D, 0x13)
     w(0x00, 0x0F)
     for frame in range(frames):
-        st.write(f"F {LINES:x}\n")
+        ppu.field = frame & 1
+        st.write(f"F {LINES:x} {ppu.field:x}\n")
         ppu.time_over = ppu.range_over = 0
         for v in range(LINES):
             if 1 <= v < 225:
@@ -743,7 +754,8 @@ def main():
                 crowd_sprites(w, rng)
             busy = rng.random() < 0.4
             scene(w, rng, force_mode if force_mode is not None else (frame % 8 if frames >= 8 else None))
-            st.write(f"F {LINES:x}\n")
+            ppu.field = frame & 1
+            st.write(f"F {LINES:x} {ppu.field:x}\n")
             ppu.time_over = ppu.range_over = 0
             vdisp = 240 if ppu.regs[0x33] & 4 else 225
             for v in range(LINES):

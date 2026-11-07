@@ -20,7 +20,7 @@ module snes_joypad_tb;
     always #5 clk = ~clk;
 
     snes_timing t (
-        .i_clk(clk), .i_rst_n(rst_n), .i_dot_tick(1'b1), .i_overscan(1'b0),
+        .i_clk(clk), .i_rst_n(rst_n), .i_dot_tick(1'b1), .i_overscan(1'b0), .i_interlace(1'b0), .o_field(),
         .i_joy_busy(busy), .i_we(we), .i_re(re), .i_adr(adr), .i_dat(wdat),
         .o_dat(tdat), .o_hit(thit), .o_nmi_n(), .o_irq_n(), .o_h(h), .o_v(v),
         .o_vblank(vblank), .o_joy_start(start), .o_hblank(), .o_nmitimen(nmitimen)

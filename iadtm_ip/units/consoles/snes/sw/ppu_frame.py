@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Pictures from hvl/snes_rom_tb.sv's frame dump, and a comparison with a reference PNG.
 
-Usage: ppu_frame.py DUMP OUT.png [REFERENCE.png]
+Usage: ppu_frame.py DUMP OUT.png [REFERENCE.png]   (DUMP may be two fields woven, from +WEAVE)
 
 Writes the frame as a PNG. With a reference, it finds where the picture sits in the reference
 (screenshots often include overscan lines), and reports how many pixels differ by more than one
@@ -114,7 +114,33 @@ def rgb8(c):
     return ((r << 3) | (r >> 2), (g << 3) | (g >> 2), (b << 3) | (b >> 2))
 
 
+def weave_main():
+    """A dump of two woven fields: 448 lines of 512, compared with a 512 x 448 reference."""
+    values = [int(v, 16) for v in open(sys.argv[1]).read().split()]
+    image = [[rgb8(values[y * 512 + x]) for x in range(512)] for y in range(448)]
+    write_png(sys.argv[2], image)
+    print(f"{sys.argv[1]}: {sum(1 for v in values if v)} of {len(values)} pixels are not black")
+    if len(sys.argv) <= 3:
+        return
+    w, h, ref = read_png(sys.argv[3])
+    print(f"reference {w} x {h}")
+    assert w == 512 and h == 448, "woven frames compare only with a 512 x 448 reference"
+    diff = 0
+    first = None
+    for y in range(448):
+        for x in range(512):
+            if max(abs(a - b) for a, b in zip(image[y][x], ref[y][x])) > TOLERANCE_8BIT:
+                diff += 1
+                first = first or (x, y, image[y][x], ref[y][x])
+    print(f"{diff} of {448 * 512} pixels differ ({100.0 * diff / (448 * 512):.2f}%)"
+          + (f", first at {first}" if first else ""))
+
+
 def main():
+    # A woven dump has one value a line, the usual one a main and sub pair.
+    with open(sys.argv[1]) as dump:
+        if len(dump.readline().split()) == 1:
+            return weave_main()
     lines = open(sys.argv[1]).read().split('\n')
     pixels = []
     for row in range(HEIGHT):

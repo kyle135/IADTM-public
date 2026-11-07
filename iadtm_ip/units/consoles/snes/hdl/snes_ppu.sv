@@ -45,6 +45,7 @@ module snes_ppu
     input  wire  [8:0]    i_h,                  // Dot counter
     input  wire  [8:0]    i_v,                  // Line counter
     input  wire           i_dot_tick,           // One dot elapsed
+    input  wire           i_field,              // Interlace field
     output logic [415:0]  o_regs,               // Last bytes written to $2100-$2133
     //------------------------------------------//---------------------------------------
     // Video                                    // Descriptions
@@ -392,6 +393,7 @@ module snes_ppu
         .i_h                ( i_h               ), // [I][9]   Dot counter
         .i_v                ( i_v               ), // [I][9]   Line counter
         .i_dot_tick         ( i_dot_tick        ), // [I][1]   One dot elapsed
+        .i_field            ( i_field           ), // [I][1]   Interlace field
         //-----------------------------------------//------------------------------------
         // Registers                               // Direction, width, description
         //-----------------------------------------//------------------------------------

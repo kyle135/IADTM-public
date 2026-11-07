@@ -7,6 +7,8 @@ module snes_timing_tb;
     logic rst_n = 1'b0;
     logic tick = 1'b1;
     logic overscan = 1'b0;
+    logic interlace = 1'b0;
+    wire  field;
     logic we = 1'b0;
     logic re = 1'b0;
     logic [15:0] adr = 16'h0000;
@@ -19,7 +21,7 @@ module snes_timing_tb;
     always #5 clk = ~clk;
 
     snes_timing dut (
-        .i_clk(clk), .i_rst_n(rst_n), .i_dot_tick(tick), .i_overscan(overscan),
+        .i_clk(clk), .i_rst_n(rst_n), .i_dot_tick(tick), .i_overscan(overscan), .i_interlace(interlace), .o_field(field),
         .i_joy_busy(1'b0), .i_we(we), .i_re(re), .i_adr(adr), .i_dat(wdat),
         .o_dat(rdat), .o_hit(hit), .o_nmi_n(nmi_n), .o_irq_n(irq_n), .o_h(h), .o_v(v),
         .o_vblank(vblank), .o_joy_start(), .o_hblank(hblank), .o_nmitimen(nmitimen)
@@ -118,6 +120,36 @@ module snes_timing_tb;
         check("vblank at 240 overscan", int'(vblank), 1);
         overscan = 1'b0;
         wr(16'h4200, 8'h00);
+
+        // Field and frame length: 262 lines, and with interlace 263 in the frames of field 0.
+        begin
+            automatic int lines[0:3];
+            automatic logic fields[0:3];
+            automatic int max_v;
+            for (int mode = 0; mode < 2; mode++) begin
+                interlace = (mode == 1);
+                run_to(0, 0);                       // Into a whole frame
+                @(negedge clk);
+                while (v == 9'd0) @(negedge clk);
+                for (int f = 0; f < 4; f++) begin
+                    max_v = 0;
+                    while (v != 9'd0) begin
+                        if (int'(v) > max_v) max_v = int'(v);
+                        @(negedge clk);
+                    end
+                    lines[f]  = max_v + 1;
+                    fields[f] = field;              // Field of the frame now starting
+                    while (v == 9'd0) @(negedge clk);
+                end
+                // fields[f] started just after a frame of lines[f] lines, with the other field.
+                for (int f = 0; f < 4; f++) begin
+                    check($sformatf("field toggles, interlace %0d frame %0d", mode, f), int'(fields[f]), int'(!fields[(f + 1) % 4]));
+                    check($sformatf("frame length, interlace %0d frame %0d", mode, f), lines[f],
+                          (mode == 1 && fields[f] == 1'b1) ? 263 : 262);
+                end
+            end
+            interlace = 1'b0;
+        end
 
         // H-blank flag.
         run_to(10, 100);

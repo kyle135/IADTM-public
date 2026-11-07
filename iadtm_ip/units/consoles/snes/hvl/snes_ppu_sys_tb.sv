@@ -20,7 +20,7 @@ module snes_ppu_sys_tb;
     always #5 clk = ~clk;
 
     snes dut (
-        .i_clk(clk), .i_rst_n(rst_n), .i_port1(2'b00), .i_port2(2'b00), .i_overscan(1'b0),
+        .i_clk(clk), .i_rst_n(rst_n), .i_port1(2'b00), .i_port2(2'b00), .i_overscan(1'b0), .i_interlace(1'b0), .o_field(),
         .i_cart_dat(rom[cart_adr[14:0]]), .i_bbus_dat(ppu_hit ? ppu_dat : 8'h00),
         .i_abort_n(1'b1), .i_apu_from(32'd0),
         .o_cart_adr(cart_adr), .o_cart_rd(), .o_cart_wr(), .o_bbus_adr(bbus_adr),
@@ -32,7 +32,7 @@ module snes_ppu_sys_tb;
     snes_ppu ppu (
         .i_clk(clk), .i_rst_n(rst_n), .i_adr(bbus_adr), .i_dat(wdat),
         .i_wr_stb(bbus_wr_stb), .i_rd_stb(bbus_rd_stb), .o_dat(ppu_dat), .o_hit(ppu_hit),
-        .i_vblank(vblank), .i_hblank(hblank), .i_h(9'd100), .i_v(9'd0), .i_dot_tick(1'b0),
+        .i_vblank(vblank), .i_hblank(hblank), .i_h(9'd100), .i_v(9'd0), .i_dot_tick(1'b0), .i_field(1'b0),
         .o_regs(), .o_pix_valid(), .o_x(), .o_y(), .o_main(), .o_sub(), .o_overrun()
     );
 

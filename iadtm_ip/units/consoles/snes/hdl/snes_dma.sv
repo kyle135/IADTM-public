@@ -30,7 +30,7 @@ module snes_dma
     // Inputs                                   // Descriptions
     //------------------------------------------//---------------------------------------
     input  wire          i_clk,                 // [CLK] 21.477 MHz master clock
-    input  wire          i_rst_n,               // [/RST] Asynchronous reset (active-low)
+    input  wire          i_rst_n,               // Active-low synchronous reset
     input  wire          i_we,                  // CPU register write strobe (banks $00-$3F/$80-$BF)
     input  wire          i_re,                  // CPU register read cycle (level)
     input  wire  [15:0]  i_adr,                 // CPU address (bits 15:0)
@@ -183,7 +183,7 @@ module snes_dma
     //-----------------------------------------------------------------------------------
     // Sequencer
     //-----------------------------------------------------------------------------------
-    always_ff @(posedge i_clk, negedge i_rst_n) begin : ENGINE
+    always_ff @(posedge i_clk) begin : ENGINE
         if (!i_rst_n) begin
             r_st      <= S_IDLE;
             r_ch      <= 3'd0;

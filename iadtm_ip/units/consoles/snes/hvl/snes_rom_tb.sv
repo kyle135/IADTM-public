@@ -11,6 +11,7 @@
 // Plusargs: +ROM=<path> (required), +MAX_CLOCKS=<n>, +MAX_REPORT=<n>.
 // With +FRAME_OUT=<file> +FRAME_AT=<n> it instead runs to frame n, writes the picture (one hex
 // {B,G,R} per pixel, "main sub" pairs, 224 lines of 256) and stops: see sw/ppu_frame.py.
+// +WEAVE writes both fields woven instead: 448 lines of 512, one value each, for interlaced ROMs.
 // +FRAME_EVERY=<k> also writes <file>.<frame> every k frames, for animated ROMs.
 // +JOY1=<hex> holds pad 1's buttons, as in $4218/$4219, from +JOY1_FROM=<frame> to +JOY1_TO=<frame>.
 module snes_rom_tb;
@@ -42,6 +43,9 @@ module snes_rom_tb;
     wire [31:0] apu_to, apu_from;
     wire [3:0] apu_wr;
     wire [8:0] h, v;
+    wire field;
+    wire [415:0] regs;
+    logic [14:0] weave [0:448*512-1];
     // A scripted pad, in the core's polarity: 1 is pressed.
     wire joy_latch, joy_clk1;
     logic [15:0] pad1_buttons = 16'h0000;
@@ -68,7 +72,7 @@ module snes_rom_tb;
 
     snes dut (
         .i_clk(clk), .i_rst_n(rst_n), .i_port1({1'b0, joy_a || pad1_sh[15]}), .i_port2(2'b00),
-        .i_overscan(1'b0), .i_cart_dat(rom[rom_adr]),
+        .i_overscan(regs[8*8'h33 + 2]), .i_interlace(regs[8*8'h33]), .o_field(field), .i_cart_dat(rom[rom_adr]),
         .i_bbus_dat(ppu_hit ? ppu_dat : 8'h00), .i_abort_n(1'b1), .i_apu_from(apu_from),
         .o_cart_adr(cart_adr), .o_cart_rd(), .o_cart_wr(), .o_bbus_adr(bbus_adr),
         .o_bbus_rd(), .o_bbus_wr(), .o_bbus_rd_stb(bbus_rd_stb), .o_bbus_wr_stb(bbus_wr_stb),
@@ -84,7 +88,7 @@ module snes_rom_tb;
     snes_ppu ppu (
         .i_clk(clk), .i_rst_n(rst_n), .i_adr(bbus_adr), .i_dat(wdat),
         .i_wr_stb(bbus_wr_stb), .i_rd_stb(bbus_rd_stb), .o_dat(ppu_dat), .o_hit(ppu_hit),
-        .i_vblank(vblank), .i_hblank(hblank), .i_h(h), .i_v(v), .i_dot_tick(dot_tick), .o_regs(),
+        .i_vblank(vblank), .i_hblank(hblank), .i_h(h), .i_v(v), .i_dot_tick(dot_tick), .i_field(field), .o_regs(regs),
         .o_pix_valid(pix_valid), .o_x(pix_x), .o_y(pix_y), .o_main(pix_main), .o_sub(pix_sub),
         .o_overrun(overrun)
     );
@@ -93,6 +97,11 @@ module snes_rom_tb;
         if (pix_valid && pix_y >= 8'd1 && pix_y <= 8'd239) begin
             frame_main[(int'(pix_y) - 1) * 256 + int'(pix_x)] <= pix_main;
             frame_sub[(int'(pix_y) - 1) * 256 + int'(pix_x)]  <= pix_sub;
+            // Both fields woven together, half-pixel then pixel
+            if (pix_y <= 8'd224) begin
+                weave[((int'(pix_y) - 1) * 2 + int'(field)) * 512 + int'(pix_x) * 2]     <= pix_sub;
+                weave[((int'(pix_y) - 1) * 2 + int'(field)) * 512 + int'(pix_x) * 2 + 1] <= pix_main;
+            end
         end
     end
 
@@ -100,7 +109,10 @@ module snes_rom_tb;
         int fd;
         fd = $fopen(out_path, "w");
         if (fd == 0) $fatal(1, "cannot open %s", out_path);
-        for (int i = 0; i < 224 * 256; i++) $fdisplay(fd, "%04x %04x", frame_main[i], frame_sub[i]);
+        if ($test$plusargs("WEAVE"))
+            for (int i = 0; i < 448 * 512; i++) $fdisplay(fd, "%04x", weave[i]);
+        else
+            for (int i = 0; i < 224 * 256; i++) $fdisplay(fd, "%04x %04x", frame_main[i], frame_sub[i]);
         $fclose(fd);
     endtask
 
