@@ -1,2 +1,419 @@
-# Neo Geo
+# Neo Geo FPGA Target
 
+> **Repository tracker:** Task status, category, and priority are maintained in the
+> [central issue index](../../../../ISSUES.md) (`FEAT-038`).
+
+**Platform:** QMTECH Cyclone IV GX `EP4CGX150DF27I7` through a target-local Quartus 18.0
+flow, after simulation is complete. See the [board
+README](../../../../iadtm_fpga/altera/cyclone_iv/qmtech_ep4cgx150/README.md).
+
+This document defines a staged top-level architecture for a Neo Geo AES console target,
+top module `ng`, using existing IADTM IP first and then adding the Neo Geo memory map,
+I/O, LSPC video, cartridge bus and YM2610 sound. No Neo Geo RTL exists yet.
+
+## Goals
+
+1. Build a simulation-verified `ng` core that boots the open-source ngdevkit BIOS and runs
+   its examples.
+2. Reuse [`mot_68000`](../../cpu/mot_68000/README.md),
+   [`zil_z80`](../../cpu/zil_z80/README.md), and the existing memory, SDRAM and VGA IP.
+3. Keep one master clock domain, with clock enables for everything slower.
+4. Decompose work into gates so software-visible behavior can be validated early.
+5. Commit no commercial BIOS or game image.
+
+**In scope:** AES behavior, standard cartridges (P, S, M, C and V ROMs) and P ROM banking.
+
+**Deferred:** MVS-only hardware (backup RAM, RTC, coin and cabinet I/O, multi-slot),
+memory cards, Neo Geo CD, and encrypted or protected cartridges (NEO-CMC, NEO-SMA,
+NEO-PVC).
+
+## Quick Start
+
+There is nothing to build in this unit yet. These commands check the Gate 0 prerequisites:
+
+```bash
+cd iadtm_ip/units/cpu/zil_z80
+make isa_check                              # documented instruction families, CE_DIV 1 and 6
+make zex_check ZEX_IMAGE=<path/to/zexdoc.com>  # third-party exerciser; slow
+
+cd ../mot_68000
+make regression                             # must pass before Gate 1 starts
+```
+
+## Reuse Inventory
+
+### Existing IP we can use now
+
+- CPU:
+  - `iadtm_ip/units/cpu/mot_68000/hdl/mot_68000.sv`
+  - `iadtm_ip/units/cpu/zil_z80/hdl/z80.sv`
+- Memory primitives:
+  - `iadtm_ip/units/memory/simple_dual_port_memory/hdl/simple_dual_port_memory.sv`
+  - `iadtm_ip/units/memory/true_dual_port_memory/hdl/true_dual_port_memory.sv`
+- External memory:
+  - `iadtm_ip/units/peripheral/sdram/hdl/sdram_256m16_controller.sv`
+  - `iadtm_ip/units/peripheral/sdram/hdl/sdram_512m16_controller.sv`
+- Video output path:
+  - `iadtm_ip/units/display/vga/hdl/vga_syn_counters.sv`
+
+### Implemented Neo Geo-specific modules
+
+None yet.
+
+### Remaining Neo Geo-specific modules
+
+| Module | Replaces | Gate |
+| --- | --- | --- |
+| `ng.sv` | System board | 1 |
+| `ng_clkgen.sv` | Clock dividers in LSPC and NEO-D0 | 1 |
+| `ng_cpu_map.sv` | 68000 decode, wait states, DTACK (NEO-C1) | 1 |
+| `ng_io.sv` | Joypads, status, system latches, watchdog | 2 |
+| `ng_irq.sv` | Interrupt priority encoder and acknowledge | 2 |
+| `ng_zmc.sv` | Z80 decode, banking, 68000 command and reply latches | 3 |
+| `ng_ym2610.sv` | Register file and timers at Gate 3; sound at Gate 8 | 3, 8 |
+| `ng_lspc.sv` | VRAM port, registers, raster counters, timer, auto-animation | 4 |
+| `ng_palette.sv` | Palette RAM, bank, shadow and video output | 4 |
+| `ng_fix.sv` | Fix-layer fetch and pixels | 5 |
+| `ng_sprite.sv` | Line sprite list, shrink, tile fetch | 6 |
+| `ng_linebuf.sv` | Line buffers (NEO-B1) | 6 |
+| `ng_cart.sv` | ROM request ports and P ROM bank latch | 7 |
+
+## Proposed Top Module
+
+- Module name: `ng`
+- File: `hdl/ng.sv`
+- Board interface: pin-level wrappers live under `iadtm_fpga`, as `consoles/CATEGORY.md`
+  requires.
+
+High-level dataflow:
+
+```mermaid
+flowchart LR
+    CLK[24.167829 MHz master clock] --> DIV[ng_clkgen enables]
+    DIV --> CPU[mot_68000]
+    DIV --> Z80[z80]
+    DIV --> LSPC[ng_lspc]
+    DIV --> YM[ng_ym2610]
+
+    CPU --> MAP[ng_cpu_map]
+    MAP --> WRAM[64 KiB work RAM]
+    MAP --> IO[ng_io]
+    MAP --> LSPC
+    MAP --> PAL[ng_palette]
+    MAP --> CART[ng_cart]
+    IO --> IRQ[ng_irq]
+    LSPC --> IRQ
+    IRQ --> CPU
+
+    IO <--> ZMC[ng_zmc]
+    Z80 --> ZMC
+    ZMC --> ZRAM[2 KiB Z80 RAM]
+    ZMC --> CART
+    ZMC --> YM
+    YM --> CART
+
+    LSPC --> VRAM[68 KiB VRAM]
+    LSPC --> FIX[ng_fix]
+    LSPC --> SPR[ng_sprite]
+    FIX --> CART
+    SPR --> CART
+    FIX --> LB[ng_linebuf]
+    SPR --> LB
+    LB --> PAL
+    PAL --> VIDEO[RGB and sync]
+    YM --> AUDIO[Stereo samples]
+```
+
+## Clocking Strategy
+
+Everything runs in one master clock domain, with clock enables and no crossings between
+the CPUs and video.
+
+| Signal | Rate | Derivation |
+| --- | --- | --- |
+| Master clock | 24.167829 MHz on AES, 24 MHz on MVS | Crystal; a parameter in `ng_clkgen` |
+| 68000 `i_clk` | Master clock | `mot_68000` divides by 2 itself, giving a 12 MHz CPU clock |
+| YM2610 enable | 8 MHz | Master / 3 |
+| Pixel enable | 6 MHz | Master / 4 |
+| Z80 `i_ce` | 4 MHz | Master / 6 |
+
+Video timing is 384 x 264 total and 320 x 224 active, giving 59.60 Hz on AES and 59.19 Hz
+on MVS (derived from the clocks above). PAL uses 312 lines. The 15.6 kHz video needs a
+scan doubler for VGA at Gate 10.
+
+## Neo Geo CPU Memory Map Contract
+
+Implement this contract in `ng_cpu_map.sv`. Values throughout this document come from the
+[NeoGeo Development Wiki](https://wiki.neogeodev.org/).
+
+| Region | Function | Wait states |
+| --- | --- | --- |
+| `$000000-$0FFFFF` | P ROM fixed bank and vectors; `REG_SWPBIOS` selects BIOS vectors | 0 or 1 (ROMWAIT) |
+| `$100000-$1FFFFF` | Work RAM and mirror; `$10F300` up is reserved for the system ROM | 0 |
+| `$200000-$2FFFFF` | P ROM window; writes select the bank | 0 to 3 (PWAIT) |
+| `$300000-$39FFFF` | Joypads, DIP switches, sound latch, status, outputs | 0 |
+| `$3A0000-$3A001F` | System latches: shadow, vectors, fix and palette bank | 0 |
+| `$3C0000-$3C000F` | LSPC: VRAM address, data and modulo, mode, timer, IRQ acknowledge | 0 |
+| `$400000-$7FFFFF` | Banked palette RAM and mirror | 0 |
+| `$800000-$BFFFFF` | Memory card (deferred) | 2 |
+| `$C00000-$CFFFFF` | System ROM and mirror | 0 |
+
+### 68000 interrupts
+
+| Level | Source |
+| --- | --- |
+| 1 | V-blank |
+| 2 | LSPC timer, a 32-bit down counter on the pixel clock |
+| 3 | Pending after reset |
+
+`REG_IRQACK` acknowledges each one. A write to `REG_DIPSW` kicks the watchdog.
+
+### Z80 memory map and I/O port decode
+
+Implement this contract in `ng_zmc.sv`.
+
+| Range | Function |
+| --- | --- |
+| `$0000-$7FFF` | M ROM, fixed |
+| `$8000-$BFFF`, `$C000-$DFFF`, `$E000-$EFFF`, `$F000-$F7FF` | Banked M ROM windows |
+| `$F800-$FFFF` | Work RAM |
+| Port `$00` | Read command from the 68000 and acknowledge NMI; write clears it |
+| Ports `$04-$07` | YM2610 |
+| Ports `$08-$0B` | **Read** selects a bank window, with the bank number on A8-A15 |
+| Ports `$08`, `$18` | Write enables, disables NMI |
+| Port `$0C` | Write replies to the 68000 |
+
+The IRQ is at `$38`, from the YM2610 timers. The NMI is at `$66`, when the 68000 sends a
+command. Bank numbers are undefined at reset.
+
+## LSPC/VGA Integration Plan
+
+The hardware the plan targets:
+
+| Item | Value |
+| --- | --- |
+| Sprites | 381 per frame, 96 per line; 1 tile wide, up to 32 tiles high; 16 x 16 tiles at 4 bpp |
+| Sprite features | Shrink only, chaining, 4- and 8-frame auto-animation, 20-bit tile number |
+| Fix layer | 40 x 32 map at VRAM `$7000-$74FF`; first 16 palettes only |
+| Palette | 2 banks of 256 palettes of 16 colors, 16 KiB in total |
+| VRAM | 64 KiB slow, 4 KiB fast; 16-bit words |
+
+### Phase 1 (registers and timing) - Gate 4
+
+VRAM access, raster counters, timer and palette RAM, checked at register level.
+
+### Phase 2 (fix layer) - Gate 5
+
+Fix-layer pixels through the palette, with sync, compared with a stored frame.
+
+### Phase 3 (sprites) - Gate 6
+
+Line sprite lists, shrink, chaining and line buffers, compared with a reference.
+
+### Phase 4 (board video) - Gate 10
+
+VGA scan doubler on the QMTECH board.
+
+## YM2610 Integration Plan
+
+The chip has 4 FM, 3 SSG, 6 ADPCM-A and 1 ADPCM-B channels. `ng_ym2610` is written in this
+repository. A software model may be used as a test reference once its license is checked,
+but no outside FM core's source is reused.
+
+### Phase 1 (registers and timers) - Gate 3
+
+Enough for sound drivers to run and the BIOS to boot, following the `snes_apu` approach of
+a working subsystem without sound.
+
+### Phase 2 (sound) - Gate 8
+
+SSG, then ADPCM-A, ADPCM-B and FM, each verified before the next.
+
+## Neo Geo Verification Status
+
+No Neo Geo bench exists yet. Prerequisite status:
+
+| Check | Status |
+| --- | --- |
+| `zil_z80` `make isa_check` | 228 of 228 cases pass at CE_DIV 1 and 6 |
+| `zil_z80` `make zex_check` (ZEXDOC) | Result pending |
+| `zil_z80` `make sw_regression` | Cannot run: `sdcc` is not installed on `alm8compute` |
+| `mot_68000` `make regression` | Reported passing by the commits that fixed `VER-017` (`e9230da9`) and `BUG-034` (`2aae62b3`) |
+
+## Staged Design Gates
+
+| Gate | Work | Relative size | Status |
+| --- | --- | --- | --- |
+| 0 | Prerequisites: CPU fixes, Z80 clock enable, toolchain | M | **In progress** |
+| 1 | Skeleton, clocks, 68000 memory map | S | Not started |
+| 2 | I/O, interrupts, watchdog | S | Not started |
+| 3 | Z80 sound subsystem without sound | M | Not started |
+| 4 | LSPC registers, VRAM, raster timing, palette | M | Not started |
+| 5 | Fix layer and video output | S | Not started |
+| 6 | Sprites | L | Not started |
+| 7 | Cartridge bus and BIOS boot | M | Not started |
+| 8 | YM2610 sound | L | Not started |
+| 9 | Compatibility against a reference | M | Not started |
+| 10 | Fit and board bring-up | L | Not started |
+
+The sizes are rough judgments relative to one another, not time estimates. Gates 3 and 4
+can run in parallel once Gate 2 is done, and Gate 8 can start after Gate 3.
+
+## Gate Definitions
+
+Define Gate 0 as the prerequisites gate. Restore a passing `mot_68000` regression
+(`VER-017`, done in `e9230da9`). Complete `zil_z80` (`BUG-033`), which also grew a
+clock-enable input wired in `sms` and `z80_tb`, so the Z80 runs at master / 6 in the single
+clock domain. Make SDCC usable on the regression host.
+Check the 68000 bus-cycle length against the wait-state table, which assumes 4 clocks with
+no wait. Success criteria: `mot_68000` and `zil_z80` regressions pass, including `make
+isa_check` and ZEXDOC, and the `sms` bench still passes.
+
+Define Gate 1 as the skeleton gate: `ng`, `ng_clkgen` and `ng_cpu_map`, with work RAM and
+behavioral ROM models, the Makefile, filelist and `verilator_all`. Success criteria: a
+self-written ROM reaches its pass PC from the reset vector, reads and writes work RAM by
+byte and word, and every region in the memory map above is checked for decode, mirroring
+and wait states.
+
+Define Gate 2 as the I/O gate: joypad, status and system latch registers, the priority
+encoder for levels 1-3 with `REG_IRQACK`, and a watchdog kicked by a write to `REG_DIPSW`.
+Success criteria: register-level directed tests, interrupts taken and acknowledged by
+level, and a reset when the watchdog is not kicked. The watchdog period is reported as
+unverified on the wiki, so choose and record a value.
+
+Define Gate 3 as the sound subsystem gate without sound, following `snes_apu`: Z80, RAM,
+`ng_zmc` banking, the command and reply latches, the NMI gate, and a YM2610 register file
+with working timers and IRQ. Success criteria: a 68000 and Z80 round-trip test ROM, all
+four bank windows selected by `IN A,(n)` and `IN A,(C)`, and a timer IRQ served at `$38`.
+
+Define Gate 4 as the video-register gate: VRAM with address, data and modulo access,
+`REG_LSPCMODE` raster counter, 32-bit timer on the pixel clock, V-blank and timer
+interrupts, auto-animation counter, and palette RAM with banks, shadow and reference
+color. Success criteria: directed tests for each register, and the line and frame counts
+measured in simulation for both 264- and 312-line modes.
+
+Define Gate 5 as the fix-layer gate: map fetch, S ROM fetch, pixel output through the
+palette, and sync. Success criteria: a self-written ROM draws a text screen, and the frame
+matches a stored image pixel for pixel.
+
+Define Gate 6 as the sprite gate: the even and odd line sprite lists, the 381 and 96
+limits, vertical and horizontal shrink with the LO lookup, chaining, wrap, the size-33
+special case, auto-animation, and line buffers cleared to the backdrop. Success criteria:
+directed frame checks for each feature, including a line with more than 96 sprites, and
+matching images for the same ROMs on the reference. LO is a lookup ROM from the original
+system, so confirm how it can be supplied before committing anything derived from it.
+
+Define Gate 7 as the cartridge gate: request and acknowledge ports for all five ROMs, P
+ROM bank latch, and `REG_SWPBIOS` and `REG_BRDFIX` behavior. Success criteria: the open
+BIOS boots, hands off to an ngdevkit example, and the example displays correctly.
+
+Define Gate 8 as the sound gate: replace the Gate 3 register file with SSG, then ADPCM-A,
+ADPCM-B and FM, each verified before the next, and mix to one signed stereo output.
+Success criteria: directed tests, then sample-by-sample comparison with a software
+reference in the manner of `make dsp_ref_check`. Using
+[ymfm](https://github.com/aaronsgiles/ymfm) as that reference needs its license and YM2610
+support checked first.
+
+Define Gate 9 as the compatibility gate. Success criteria: all ngdevkit examples run,
+frame hashes and audio match MAME over a fixed input script, and any commercial title
+tested from a user-supplied image is recorded in a results table with its known failures.
+
+Define Gate 10 as the board gate: `iadtm_fpga/altera/cyclone_iv/qmtech_ep4cgx150/ng`, the
+SDRAM arbiter, a ROM loader, a VGA scan doubler for the 15.6 kHz video, and audio output.
+Success criteria: fit and timing closure at the required clocks, then a ROM running on the
+board. Physical work depends on `HW-004`, the open configuration failure on this board.
+
+## Directory Layout
+
+This unit (`iadtm_ip/units/consoles/ng`) will hold the board-independent core:
+
+- `hdl/` - `ng.sv` and the modules listed under [Reuse Inventory](#reuse-inventory)
+- `hvl/` - one bench per module, plus system benches
+- `inc/` - `ng_filelist.mk`
+- `sw/` - self-written test ROMs and tools
+- `Makefile`
+- `README.md`
+
+Board wrappers will live under `iadtm_fpga/altera/cyclone_iv/qmtech_ep4cgx150/ng`.
+
+## Software Setup
+
+Bench ROMs need a 68000 assembler and SDCC for the Z80. Use the `vasm` wrapper at
+`mot_68000/sw/bin/vasm`, which also runs on `alm8compute`; see the
+[`mot_68000` README](../../cpu/mot_68000/README.md). SDCC is not installed there.
+
+**ROM images:** benches take paths through Make variables, as `snes` does with `SNES_ROM`.
+Repository tests use self-written ROMs and the open-source BIOS from
+[ngdevkit](https://github.com/dciabrin/ngdevkit), once its LGPL-3.0 terms are checked for
+how it would be used here.
+
+## Verification Strategy
+
+1. Unit-level:
+   - directed register and decode tests for each module.
+2. Top-level simulation:
+   - self-written ROMs, then the open BIOS and ngdevkit examples.
+3. Reference comparison:
+   - frame hashes and audio against MAME, and a software reference for the YM2610.
+4. FPGA smoke:
+   - sync stability, then a ROM running on the board at Gate 10.
+
+## Risks and Mitigations
+
+- SDRAM bandwidth risk:
+  - One 64 us line needs at most 96 x 8 bytes of sprite data and 40 x 4 bytes of fix data:
+    928 bytes, or 14.5 MB/s. At about 100 ns for each 8-byte burst at 100 MHz, 96 sprites
+    take about 10 us of the line. This is an estimate; only a Gate 10 simulation with
+    refresh and the real latency will prove it.
+  - Mitigate by putting C ROM on the 64 MiB Tang module, and P, M, S and V ROM on the 32
+    MiB on-board part, so graphics fetches do not compete with the CPUs.
+- ROM capacity risk:
+  - MiSTer reports that about 96% of the library fits in 64 MiB, and the rest needs 128
+    MiB.
+- FPGA memory pressure:
+  - Work RAM, VRAM, palette and Z80 RAM total 150 KiB, about 1.2 Mbit or 19% of the
+    device's 6.6 Mbit of M9K. Mitigate by keeping ROMs in SDRAM.
+- CPU timing risk:
+  - `mot_68000` has closed timing at a 16.67 MHz CPU clock on the XC5VLX50T, but has not
+    been fitted on Cyclone IV at the 12 MHz required here. `zil_z80` changed substantially
+    for Gate 0, and its synthesis results predate that.
+- Sound complexity risk:
+  - Mitigate by booting on the Gate 3 stub and building FM last.
+- Board risk:
+  - The board has an open configuration failure (`HW-004`), and its I/O board README lists
+    no audio output, so Gate 10 must add one.
+
+## Immediate Next Actions
+
+1. Record the ZEXDOC result and close `BUG-033`.
+2. Make SDCC usable on `alm8compute`.
+3. Check the 68000 bus-cycle length against the wait-state table.
+4. Start Gate 1: `ng_clkgen`, `ng_cpu_map`, and a smoke ROM reaching its pass PC.
+
+## Open Items
+
+- How to supply the LO shrink lookup ROM without committing anything derived from the
+  original.
+- The ngdevkit BIOS license terms, for how it would be used here.
+- The license and YM2610 support of [ymfm](https://github.com/aaronsgiles/ymfm), as a test
+  reference.
+- A value for the watchdog period, which the wiki reports as unverified.
+- `zil_z80` omits undocumented forms such as `IXH`/`IXL` and `SLL`, and IM 0 supports only
+  an `RST` on the bus. Check whether any target software needs them.
+
+## References
+
+- [NeoGeo Development Wiki](https://wiki.neogeodev.org/): memory map, registers, VRAM,
+  sprites, display timing, palettes, Z80 ports, interrupts, watchdog
+- [ngdevkit](https://github.com/dciabrin/ngdevkit): open-source SDK and BIOS
+- [NeoGeo MiSTer](https://github.com/MiSTer-devel/NeoGeo_MiSTer): an existing FPGA core,
+  used here only for its library size figures
+- [Chameleon 64 port notes](https://retroramblings.net/?p=1999): SDRAM scheduling
+  experience
+
+## Revision History
+
+| Date | Commit | Gate | Summary |
+|------|--------|------|---------|
+| 2026-11-05 | _pending_ | Plan | Gates 0-10, system summary and decisions: AES first, one master clock domain, and a YM2610 written here. |
+| 2026-11-07 | _pending_ | Plan | Moved to the section layout of the other console READMEs; Gate 0 status updated. |
