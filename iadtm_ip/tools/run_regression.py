@@ -5,8 +5,8 @@ Every Makefile under iadtm_ip/units and iadtm_fpga whose `verilator_all` target 
 recipe runs it, and tools/regression_targets.txt adds the benches behind other targets
 (CPU gates, software regressions, board checks). Each entry ends as one of
 
-  PASS      make exited 0
-  FAIL      make exited non-zero
+  PASS      make exited 0, and every Verilator simulation it ran printed a PASS line
+  FAIL      make exited non-zero, or a simulation reported a failure or printed no PASS line
   TIMEOUT   the entry ran past --timeout and was killed
   NO_BENCH  the Makefile names no testbench (an empty TOPS, or no <top>_tb module)
 
@@ -62,6 +62,13 @@ REPORTED_FAILURE = re.compile(
     r'|\b(FAIL(ED|S|URES)?|ERRORS?|fail(ed|s|ures)?|errors?)\s*[:=]\s*[1-9]'
     r'|UVM_(ERROR|FATAL)\s*:\s*[1-9]')
 SUMMARY = re.compile(r'summary|\bpass(ed)?\b|\bresult\b|UVM_ERROR\s*:\s*0\b|\bOK\b', re.I)
+# The line Verilator prints as each simulation ends, and a bench's own word that it passed.
+# A build can link stale objects and "finish" at time 0 with exit status 0 and no output.
+SIM_END = re.compile(r'^- Verilator: \S+ at (\S+?);')
+PASS_LINE = re.compile(r'\b(pass(ed|es)?|ok)\b', re.I)
+# Build chatter between simulations, which may contain those words but is not bench output
+BUILD_LINE = re.compile(r'^(ccache |g\+\+|c\+\+|gcc |rm |touch |perl |/NAS/|echo |%Warning|- V |- Verilator:|'
+                        r'\s+\||\s+\^|\s*:|\s*\.\.\.)|\$\(|set -o pipefail')
 
 
 class Entry:
@@ -127,6 +134,20 @@ def clip(line, width=160):
     return line if len(line) <= width else line[:width - 3] + '...'
 
 
+def silent_simulation(lines):
+    """The end time of the first simulation that printed no PASS line, else None"""
+    output = []
+    for line in lines:
+        ended = SIM_END.match(line)
+        if ended:
+            if not any(PASS_LINE.search(l) for l in output):
+                return ended.group(1)
+            output = []
+        elif not BUILD_LINE.search(line):
+            output.append(line)
+    return None
+
+
 def classify(returncode, text, timeout):
     lines = [l for l in text.splitlines() if l.strip() and not NOISE.match(l)]
     if returncode is None:
@@ -135,6 +156,9 @@ def classify(returncode, text, timeout):
         reported = [l for l in lines if REPORTED_FAILURE.search(l) and not l.startswith('%Warning')]
         if reported:
             return 'FAIL', clip('exit 0, but: ' + reported[0])
+        silent = silent_simulation(lines)
+        if silent is not None:
+            return 'FAIL', f'exit 0, but a simulation ended at {silent} with no PASS line'
         summaries = [l for l in lines if SUMMARY.search(l)]
         return 'PASS', clip(summaries[-1] if summaries else (lines[-1] if lines else ''))
     if NO_TOPS in text:
@@ -313,7 +337,8 @@ def main():
     if args.jobs is None:
         args.jobs = max(1, min(8, cores // 4, budget))
     build_jobs = max(1, budget // args.jobs)
-    env = dict(os.environ, VERILATOR_BUILD_JOBS=str(build_jobs))
+    # CCACHE_DISABLE also covers Makefiles that do not include a shared tools.mk
+    env = dict(os.environ, VERILATOR_BUILD_JOBS=str(build_jobs), CCACHE_DISABLE='1')
     print(f'{len(entries)} entries in {len(groups)} directories, --jobs {args.jobs} x '
           f'{build_jobs} compile threads'
           + (f' ({free:.0f} GB free at {args.gb_per_job:g} GB each)' if free is not None else '')

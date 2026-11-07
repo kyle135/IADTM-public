@@ -193,6 +193,10 @@ VCS_ORDERED_HVL_FILES = $(call vcs_pkg_first,$(VERILOG_HVL_FILES))
 #----------------------------------------------------------------------------------------
 # Verilator Tools
 #----------------------------------------------------------------------------------------
+# ccache has returned stale objects for Verilator benches here, including runs that end at
+# time 0 with exit status 0 and no PASS line. Every Verilator build compiles from source.
+export CCACHE_DISABLE := 1
+
 VERILATOR_HOME ?= /NAS/tools/verilator/5.052
 SV2V_HOME      ?= /NAS/tools/sv2v-linux
 SURFER_HOME    ?= /NAS/tools/surfer
@@ -917,7 +921,8 @@ VERILATOR_UVM_SMOKE_FAIL_REGEX ?= ^UVM_(ERROR|FATAL) +: *[1-9]|\[PH_TIMEOUT\]|RU
 
 # Both recipes run every top, then fail if any of them failed, naming them; the
 # timestamp is touched only when all of them succeeded. An empty TOPS fails, so a
-# unit with no bench cannot pass by building nothing.
+# unit with no bench cannot pass by building nothing. A bench that exits 0 without
+# printing a PASS line also fails, since it may not have simulated anything.
 .verilator.compile.timestamp: display_design_information
 	@if [ -z "$(strip $(TOPS))" ]; then echo "[verilator] TOPS is empty: this Makefile names no testbench" 1>&2; exit 1; fi
 	failed=; \
@@ -957,8 +962,12 @@ VERILATOR_UVM_SMOKE_FAIL_REGEX ?= ^UVM_(ERROR|FATAL) +: *[1-9]|\[PH_TIMEOUT\]|RU
 	failed=; \
 	$(foreach top, $(TOPS), \
 		set -o pipefail; \
-		./obj_dir_$(top)/V$(top)_tb \
-			| tee $(top)_verilator_sim.log || failed="$$failed $(top)"; \
+		if ./obj_dir_$(top)/V$(top)_tb | tee $(top)_verilator_sim.log; then \
+			grep -qiE '\b(pass(ed|es)?|ok)\b' $(top)_verilator_sim.log || \
+				{ echo "[verilator] $(top): exited 0 with no PASS line" 1>&2; failed="$$failed $(top)"; }; \
+		else \
+			failed="$$failed $(top)"; \
+		fi; \
 	) \
 	if [ -n "$$failed" ]; then echo "[verilator] simulation failed:$$failed" 1>&2; exit 1; fi
 	touch $@
