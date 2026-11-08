@@ -28,7 +28,12 @@
 //            does nothing; on the line being filled it poisons the fill; on another
 //            index it does not
 //
-//      Mutants (each must FAIL): +MUT_NO_SNOOP, and a source mutant built by
+//        T11 line port: a lookup returns a valid line's words and misses an invalid,
+//            uncached, other-tag or out-of-window line, a snooped line, and never reaches
+//            the bus; T8/T9 mix random lookups in
+//
+//      Mutants (each must FAIL): +MUT_NO_SNOOP, +MUT_LINE_NO_VALID (the line port ignores
+//      the valid bits), and a source mutant built by
 //      `make icache_check` in which a snoop of the line being filled does not poison it.
 //---------------------------------------------------------------------------------------
 `timescale 1ns/1ps
@@ -55,10 +60,15 @@ module icache_4kb_tb;
     // DUT
     //-------------------------------------------------------------------------------
     logic        invalidate = 1'b0;
+    logic        lreq = 1'b0, lcach = 1'b1;     // line port (FEAT-039 step 3)
+    logic [31:0] laddr = '0;
+    wire         lhit;
+    wire [127:0] ldata;
     logic        snoop = 1'b0;
     logic [31:0] snoop_addr = '0;
     initial begin
         if ($test$plusargs("MUT_NO_SNOOP"))        force u_dut.snp_c      = 1'b0;
+        if ($test$plusargs("MUT_LINE_NO_VALID"))   force u_dut.o_line_hit = u_dut.lreq_q && (u_dut.tag_q == u_dut.ltag_q);
     end
     logic [31:0] i_HADDR  = '0;
     logic [1:0]  i_HTRANS = 2'b00;
@@ -77,6 +87,8 @@ module icache_4kb_tb;
     icache_4kb u_dut (
         .clk(clk), .rst_n(rst_n), .i_invalidate(invalidate),
         .i_snoop(snoop), .i_snoop_addr(snoop_addr),
+        .i_line_req(lreq), .i_line_addr(laddr), .i_line_cacheable(lcach),
+        .o_line_hit(lhit), .o_line_data(ldata),
         .i_HADDR(i_HADDR), .i_HWRITE(1'b0), .i_HSIZE(3'b010), .i_HTRANS(i_HTRANS),
         .i_HPROT(i_HPROT), .i_HWDATA(32'b0), .i_HRDATA(i_HRDATA), .i_HREADY(i_HREADY),
         .o_HADDR(o_HADDR), .o_HWRITE(o_HWRITE), .o_HSIZE(o_HSIZE), .o_HTRANS(o_HTRANS),
@@ -243,6 +255,28 @@ module icache_4kb_tb;
         end
     endtask
 
+    // Line port lookup (FEAT-039 step 3): request in one cycle, answer in the next. The
+    // answer must match the model, and a lookup must not reach the bus or change state.
+    int lookups = 0, lookup_hits = 0;
+    task automatic lookup_and_check(input string tag, input logic [31:0] base, input bit cached = 1'b1);
+        int idx, acc0;
+        bit exp_hit;
+        idx     = int'(base[11:4]);
+        exp_hit = cached && ((base & 32'hF000_0000) == 32'h0000_0000) && m_valid[idx] && m_tag[idx] == base[31:12];
+        acc0    = ds_acc;
+        laddr   = base;
+        lcach   = cached;
+        lreq    = 1'b1;
+        advance();
+        lreq    = 1'b0;
+        check({tag, ": line port hit/miss"}, lhit === exp_hit);
+        if (exp_hit) check({tag, ": line port words"}, ldata === m_data[idx]);
+        advance();
+        check({tag, ": line port makes no bus access"}, ds_acc == acc0);
+        lookups++;
+        if (exp_hit) lookup_hits++;
+    endtask
+
     task automatic pulse_snoop(input logic [31:0] a);
         snoop_addr = a;
         snoop      = 1'b1;
@@ -392,7 +426,10 @@ module icache_4kb_tb;
                 if (next_rand() % 2 == 0) line = line % 40;
                 a = 32'(line) * 16;
                 if (next_rand() % 8 == 0) a = a + 32'h1000_0000;      // outside the window
-                fetch_and_check($sformatf("T%0d random %0d", 8 + pass, n), a);
+                if (next_rand() % 4 == 0)
+                    lookup_and_check($sformatf("T%0d random lookup %0d", 8 + pass, n), a, next_rand() % 8 != 0);
+                else
+                    fetch_and_check($sformatf("T%0d random %0d", 8 + pass, n), a);
             end
             // Randomly invalidate in between
             pulse_invalidate();
@@ -449,7 +486,26 @@ module icache_4kb_tb;
         m_data[int'(32'h0000_0F00 >> 4) & 255]  = mem_line(32'h0000_0F00);
         fetch_and_check("T10d line on another index still validated: hit", 32'h0000_0F00);
 
+        // T11: line port lookups (FEAT-039 step 3)
+        fetch_and_check("T11 prime", 32'h0000_0600);
+        lookup_and_check("T11 lookup of a valid line: hit, its words", 32'h0000_0600);
+        lookup_and_check("T11 lookup again (a lookup changes nothing)", 32'h0000_0600);
+        fetch_and_check("T11 AHB fetch still hits", 32'h0000_0600);
+        lookup_and_check("T11 lookup of an invalid line: miss", 32'h0000_0610);
+        lookup_and_check("T11 lookup with the same index, other tag: miss", 32'h0000_1600);
+        lookup_and_check("T11 uncached lookup of a valid line: miss", 32'h0000_0600, 1'b0);
+        lookup_and_check("T11 lookup outside the window: miss", 32'h1000_0600);
+        pulse_snoop(32'h0000_0604);
+        m_valid[int'(32'h0000_0600 >> 4) & 255] = 1'b0;
+        lookup_and_check("T11 lookup after a snoop of the line: miss", 32'h0000_0600);
+        pulse_invalidate();
+        m_clear();
+        fetch_and_check("T11 refill", 32'h0000_0600);
+        lookup_and_check("T11 lookup after the refill: hit", 32'h0000_0600);
+
         check("random runs produced hits", hit_cycles_seen > 100);
+        check("random lookups produced hits", lookup_hits > 20);
+        $display("INFO: %0d line port lookups, %0d hits", lookups, lookup_hits);
         $display("INFO: %0d fetches, %0d hits", fetch_cnt, hit_cycles_seen);
         $display("---- %0d PASS, %0d FAIL ----", pass_cnt, fail_cnt);
         if (fail_cnt == 0) $display("PASS: icache_4kb_tb");

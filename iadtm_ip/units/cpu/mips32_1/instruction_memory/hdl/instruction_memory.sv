@@ -26,7 +26,8 @@ module instruction_memory
     // Parameters                           // Description(s)
     //--------------------------------------//---------------------------------------
     parameter int       A = 32,             // Address width in bits
-    parameter int       D = 32              // Data width in bits
+    parameter int       D = 32,             // Data width in bits
+    parameter bit       LINE_PORT = 1'b0    // 1: look a missing cacheable line up on the line port first
 )  (//--------------------------------------//---------------------------------------
     // Global Signals                       // Direction, Size & Description(s)
     //--------------------------------------//---------------------------------------
@@ -59,7 +60,15 @@ module instruction_memory
     //--------------------------------------//---------------------------------------
     output logic        instructionValid,   // instruction Valid (qualified)
     output logic [D-1:0] instruction,       // Fetched instruction
-    output logic        pc_hold             // Hold PC while fetch in-flight or stalled
+    output logic        pc_hold,            // Hold PC while fetch in-flight or stalled
+    //--------------------------------------//---------------------------------------
+    // Line port (to the I-cache, FEAT-039)  // Direction, Size & Description(s)
+    //--------------------------------------//---------------------------------------
+    output logic        o_line_req,         // Look up the line at o_line_addr this cycle
+    output logic [A-1:0] o_line_addr,       // Line address of the missing line
+    output logic        o_line_cacheable,   // That fetch is cacheable
+    input  wire         i_line_hit,         // Next cycle: the I-cache holds the line...
+    input  wire  [4*D-1:0] i_line_data      // ...and these are its words (word 0 low)
 );
 
     //-----------------------------------------------------------------------------------
@@ -79,7 +88,8 @@ module instruction_memory
     typedef enum logic [1:0] {
         S_IDLE = 2'b00,
         S_ADDR = 2'b01,
-        S_DATA = 2'b10
+        S_DATA = 2'b10,
+        S_LOOK = 2'b11      // Line port lookup answered this cycle
     } state_t;
 
     state_t state_r, state_next;
@@ -127,6 +137,14 @@ module instruction_memory
     wire defer_c    = Defer && instr_valid_r && !line_hit_c;
     wire miss_start_c = (state_r == S_IDLE) && fetch_request_c && !line_hit_c && !defer_c;
 
+    // Line port (FEAT-039 step 3): a missing cacheable line is first looked up in the
+    // I-cache as a whole, which answers next cycle. A hit loads the line buffer in one go
+    // (2 cycles instead of four AHB beats); a miss falls through to the AHB refill.
+    wire look_start_c = LINE_PORT && miss_start_c && program_counter_cacheable;
+    assign o_line_req       = look_start_c;
+    assign o_line_addr      = pc_line_c;
+    assign o_line_cacheable = program_counter_cacheable;
+
     // Address for current refill beat (16-byte line, 4 words).
     wire [A-1:0] refill_addr_c = line_base_r + {{(A-4){1'b0}}, beat_idx_r, 2'b00};
 
@@ -138,8 +156,13 @@ module instruction_memory
 
         case (state_r)
             S_IDLE: begin
-                if (miss_start_c)
+                if (look_start_c)
+                    state_next = S_LOOK;
+                else if (miss_start_c)
                     state_next = S_ADDR;
+            end
+            S_LOOK: begin
+                state_next = i_line_hit ? S_IDLE : S_ADDR;
             end
             S_ADDR: begin
                 if (HREADY)
@@ -193,6 +216,15 @@ module instruction_memory
                 beat_idx_r     <= 2'b00;
                 line_valid_r   <= 1'b0;
                 line_poison_r  <= 1'b0;
+            end
+
+            // Line port hit: the whole line at once
+            if (state_r == S_LOOK && i_line_hit) begin
+                line_data_r[0] <= i_line_data[0*D +: D];
+                line_data_r[1] <= i_line_data[1*D +: D];
+                line_data_r[2] <= i_line_data[2*D +: D];
+                line_data_r[3] <= i_line_data[3*D +: D];
+                line_valid_r   <= !line_poison_r && !Invalidate;
             end
 
             // Refill data capture per completed beat.

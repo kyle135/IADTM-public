@@ -207,7 +207,12 @@ module mips32_1x2
                 .d_HREADY ( w_cd_HREADY[ci]          ), // [  1]
                 .hw_irq   ( hw_irq                   ), // [  6]  HW interrupt lines
                 .o_icache_invalidate (               ), // [  1]  No I-cache in this top
-                .o_dcache_invalidate (               )  // [  1]  No D-cache in this top
+                .o_dcache_invalidate (               ), // [  1]  No D-cache in this top
+                .o_iline_req         (               ), // [  1]  No I-cache line port in this top
+                .o_iline_addr        (               ),
+                .o_iline_cacheable   (               ),
+                .i_iline_hit         ( 1'b0          ),
+                .i_iline_data        ( '0            )
             );
         end
     endgenerate

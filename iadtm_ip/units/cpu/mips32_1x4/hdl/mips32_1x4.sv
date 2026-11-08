@@ -103,6 +103,11 @@ module mips32_1x4 #(
     wire                   w_dc_HREADY[NUM_CORES-1:0];
     wire [NUM_CORES-1:0]   w_dcache_invalidate;  // Core CACHE D-invalidate → its own D-cache
 
+    // Line port between each core's fetch unit and its I-cache (FEAT-039)
+    wire [NUM_CORES-1:0]   w_iline_req, w_iline_cacheable, w_iline_hit;
+    wire [ADDR_BITS-1:0]   w_iline_addr [NUM_CORES-1:0];
+    wire [4*DATA_BITS-1:0] w_iline_data [NUM_CORES-1:0];
+
     // Snoop (FEAT-015 step 5): a store accepted on the shared data bus, the same event that
     // clears LL reservations. Every I-cache takes it; a D-cache skips its own core's
     // stores, which have already updated its line.
@@ -142,7 +147,8 @@ module mips32_1x4 #(
             mips32_1 #(
                 .A(ADDR_BITS),
                 .D(DATA_BITS),
-                .CORE_ID(core_id)
+                .CORE_ID(core_id),
+                .LINE_PORT(1'b1)
             ) u_cpu (
                 .i_clk          (clk),
                 .i_rst_n         (rst_n),
@@ -175,7 +181,14 @@ module mips32_1x4 #(
 
                 // Cache maintenance (CACHE I-invalidate / SYNCI)
                 .o_icache_invalidate (w_icache_invalidate[core_id]),
-                .o_dcache_invalidate (w_dcache_invalidate[core_id])
+                .o_dcache_invalidate (w_dcache_invalidate[core_id]),
+
+                // Line port to its I-cache (FEAT-039)
+                .o_iline_req         (w_iline_req[core_id]),
+                .o_iline_addr        (w_iline_addr[core_id]),
+                .o_iline_cacheable   (w_iline_cacheable[core_id]),
+                .i_iline_hit         (w_iline_hit[core_id]),
+                .i_iline_data        (w_iline_data[core_id])
             );
 
             // Private 4KB D-cache per core (wires while DCACHE_ENABLE = 0)
@@ -226,6 +239,11 @@ module mips32_1x4 #(
                 .i_invalidate   (w_icache_invalidate[core_id]),
                 .i_snoop        (w_snoop),
                 .i_snoop_addr   (d_HADDR),
+                .i_line_req     (w_iline_req[core_id]),
+                .i_line_addr    (w_iline_addr[core_id]),
+                .i_line_cacheable(w_iline_cacheable[core_id]),
+                .o_line_hit     (w_iline_hit[core_id]),
+                .o_line_data    (w_iline_data[core_id]),
                 
                 // From CPU
                 .i_HADDR        (w_cpu_i_HADDR[core_id]),

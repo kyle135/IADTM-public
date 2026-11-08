@@ -86,7 +86,12 @@ module mips32_1x1 #(
         .d_HREADY   ( d_HREADY    ),
         .hw_irq     ( 6'b0        ),
         .o_icache_invalidate (    ),  // No I-cache in this top
-        .o_dcache_invalidate (    )   // No D-cache in this top
+        .o_dcache_invalidate (    ),  // No D-cache in this top
+        .o_iline_req         (    ),  // No I-cache line port in this top
+        .o_iline_addr        (    ),
+        .o_iline_cacheable   (    ),
+        .i_iline_hit         ( 1'b0 ),
+        .i_iline_data        ( '0   )
     );
 
 endmodule : mips32_1x1

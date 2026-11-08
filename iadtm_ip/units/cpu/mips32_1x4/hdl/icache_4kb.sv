@@ -33,6 +33,14 @@
 //                invalidate, and no snoop of that line, has happened since the miss
 //                started.
 //
+//      Line port (FEAT-039 step 3): beside the AHB slave, the core's fetch unit can ask
+//      for a whole line. i_line_req in cycle t (with a line address and its cacheable
+//      attribute) reads the tags and all four data banks; in cycle t+1 o_line_hit says
+//      whether the line is valid here and o_line_data holds its four words (word 0 in the
+//      low bits). The lookup changes nothing; on a miss the core runs its AHB refill as
+//      before and the cache fills from it. The data array is four 256 x 32 banks, one per
+//      word of a line, so a line reads in one cycle and an AHB beat reads one bank.
+//
 //      Coherency (FEAT-015 step 5): i_snoop marks a store accepted on the shared data bus
 //      at i_snoop_addr, from any master including this core. It clears the valid bit of
 //      that index without reading the tag (an unrelated line on the index may be lost,
@@ -65,6 +73,13 @@ module icache_4kb #(
     input  wire                   i_snoop,          // A store is on the shared data bus
     input  wire [ADDR_BITS-1:0]   i_snoop_addr,     // ...at this address
 
+    // Line port (from the core's fetch unit): lookup in cycle t, answer in cycle t+1
+    input  wire                   i_line_req,       // Look up the line at i_line_addr
+    input  wire [ADDR_BITS-1:0]   i_line_addr,      // Line address (low 4 bits ignored)
+    input  wire                   i_line_cacheable, // The fetch is cacheable (HPROT[3])
+    output logic                  o_line_hit,       // The line looked up last cycle is valid here
+    output logic [4*DATA_BITS-1:0] o_line_data,     // ...and these are its words (word 0 low)
+
     // AHB slave interface (from CPU)
     input  wire [ADDR_BITS-1:0]   i_HADDR,
     input  wire                   i_HWRITE,
@@ -90,7 +105,6 @@ module icache_4kb #(
     localparam int OFFSET_BITS    = $clog2(LINE_BYTES);
     localparam int INDEX_BITS     = $clog2(NUM_LINES);
     localparam int TAG_BITS       = ADDR_BITS - INDEX_BITS - OFFSET_BITS;
-    localparam int DEPTH_WORDS    = NUM_LINES * WORDS_PER_LINE;
 
     localparam logic [1:0] HTRANS_IDLE = 2'b00;
 
@@ -104,23 +118,46 @@ module icache_4kb #(
     // Block RAMs
     //-----------------------------------------------------------------------------------
     (* ramstyle = "M9K, no_rw_check" *) logic [TAG_BITS-1:0]  tag_mem  [0:NUM_LINES-1];
-    (* ramstyle = "M9K, no_rw_check" *) logic [DATA_BITS-1:0] data_mem [0:DEPTH_WORDS-1];
 
     logic [TAG_BITS-1:0]  tag_q;     // tag of the line addressed one cycle ago
     logic [NUM_LINES-1:0] valid_r;   // valid bit per line (flip-flops)
-    logic [DATA_BITS-1:0] data_q;    // word addressed one cycle ago
+    wire  [DATA_BITS-1:0] line_q [WORDS_PER_LINE];  // the line addressed one cycle ago
+    logic [1:0]           word_q;    // AHB word addressed one cycle ago
+    wire  [DATA_BITS-1:0] data_q = line_q[word_q];
 
     wire [INDEX_BITS-1:0]  a_index = i_HADDR[OFFSET_BITS +: INDEX_BITS];
     wire [1:0]             a_word  = i_HADDR[3:2];
     wire [TAG_BITS-1:0]    a_tag   = i_HADDR[ADDR_BITS-1 -: TAG_BITS];
 
-    // The read ports follow the CPU address every cycle. The core holds a beat's address
+    // The read ports follow the CPU address every cycle (the line port's address while it
+    // looks up; the fetch unit makes no AHB transfer then). The core holds a beat's address
     // through its address and data phases, so the read issued in the last address-phase
     // cycle is the word the data phase returns.
+    wire [INDEX_BITS-1:0] l_index  = i_line_addr[OFFSET_BITS +: INDEX_BITS];
+    wire [INDEX_BITS-1:0] rd_index = i_line_req ? l_index : a_index;
+
     always_ff @(posedge clk) begin
-        tag_q  <= tag_mem[a_index];
-        data_q <= data_mem[{a_index, a_word}];
+        tag_q  <= tag_mem[rd_index];
+        word_q <= a_word;
     end
+
+    // Line port answer
+    logic                 lreq_q;
+    logic [INDEX_BITS-1:0] lidx_q;
+    logic [TAG_BITS-1:0]  ltag_q;
+    always_ff @(posedge clk or negedge rst_n) begin
+        if (!rst_n) begin
+            lreq_q <= 1'b0;
+            lidx_q <= '0;
+            ltag_q <= '0;
+        end else begin
+            lreq_q <= i_line_req && i_line_cacheable && ((i_line_addr & CACHEABLE_MASK) == CACHEABLE_BASE);
+            lidx_q <= l_index;
+            ltag_q <= i_line_addr[ADDR_BITS-1 -: TAG_BITS];
+        end
+    end
+    assign o_line_hit = lreq_q && valid_r[lidx_q] && (tag_q == ltag_q);
+    always_comb for (int w = 0; w < WORDS_PER_LINE; w++) o_line_data[DATA_BITS*w +: DATA_BITS] = line_q[w];
 
     //-----------------------------------------------------------------------------------
     // State
@@ -200,7 +237,17 @@ module icache_4kb #(
 
     always_ff @(posedge clk) begin
         if (tag_we)    tag_mem[tag_waddr]   <= tag_wdata;
-        if (fill_wr_c) data_mem[dwr_addr_r] <= o_HRDATA;
+    end
+
+    // Data banks: one per word of a line, written by fills, all read at rd_index
+    for (genvar w = 0; w < WORDS_PER_LINE; w++) begin : g_bank
+        (* ramstyle = "M9K, no_rw_check" *) logic [DATA_BITS-1:0] mem [0:NUM_LINES-1];
+        logic [DATA_BITS-1:0] q;
+        always_ff @(posedge clk) begin
+            if (fill_wr_c && dwr_addr_r[1:0] == 2'(w)) mem[dwr_addr_r[INDEX_BITS+1:2]] <= o_HRDATA;
+            q <= mem[rd_index];
+        end
+        assign line_q[w] = q;
     end
 
     //-----------------------------------------------------------------------------------

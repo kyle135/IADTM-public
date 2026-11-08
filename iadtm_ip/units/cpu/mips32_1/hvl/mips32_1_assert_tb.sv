@@ -1058,7 +1058,9 @@ module mips32_1_assert_tb;
         .d_HRDATA ( d_HRDATA ),
         .d_HREADY ( d_HREADY ),
 
-        .hw_irq   ( hw_irq )
+        .hw_irq   ( hw_irq ),
+        .i_iline_hit  ( 1'b0 ),
+        .i_iline_data ( '0 )
     );
 
 endmodule : mips32_1_assert_tb

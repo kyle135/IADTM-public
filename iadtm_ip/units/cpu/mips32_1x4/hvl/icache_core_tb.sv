@@ -48,19 +48,28 @@ module icache_core_env #(
     logic [2:0]  m_HSIZE;
     logic [3:0]  m_HPROT;
 
-    mips32_1 #(.A(32), .D(32), .O(5)) u_core (
+    // FEAT-039 line port between the core's fetch unit and the I-cache (none without one)
+    localparam bit LINE_PORT = USE_CACHE;
+    logic          iline_req, iline_cacheable, iline_hit;
+    logic [31:0]   iline_addr;
+    logic [127:0]  iline_data;
+    mips32_1 #(.A(32), .D(32), .O(5), .LINE_PORT(LINE_PORT)) u_core (
         .i_clk(clk), .i_rst_n(rst_n), .ll_invalidate(1'b0),
         .i_HSEL(c_HSEL), .i_HWRITE(c_HWRITE), .i_HTRANS(c_HTRANS), .i_HSIZE(c_HSIZE),
         .i_HPROT(c_HPROT), .i_HADDR(c_HADDR), .i_HWDATA(c_HWDATA), .i_HRDATA(c_HRDATA),
         .i_HREADY(c_HREADY),
         .d_HSEL(d_HSEL), .d_HWRITE(d_HWRITE), .d_HTRANS(d_HTRANS), .d_HSIZE(d_HSIZE),
         .d_HPROT(d_HPROT), .d_HADDR(d_HADDR), .d_HWDATA(d_HWDATA),
-        .d_HRDATA(32'h0), .d_HREADY(1'b1), .hw_irq(6'b0), .o_icache_invalidate(), .o_dcache_invalidate());
+        .d_HRDATA(32'h0), .d_HREADY(1'b1), .hw_irq(6'b0), .o_icache_invalidate(), .o_dcache_invalidate(),
+        .o_iline_req(iline_req), .o_iline_addr(iline_addr), .o_iline_cacheable(iline_cacheable),
+        .i_iline_hit(iline_hit), .i_iline_data(iline_data));
 
     generate
         if (USE_CACHE) begin : g_cache
             icache_4kb u_icache (
                 .clk(clk), .rst_n(rst_n), .i_invalidate(1'b0), .i_snoop(1'b0), .i_snoop_addr(32'h0),
+        .i_line_req(iline_req), .i_line_addr(iline_addr), .i_line_cacheable(iline_cacheable),
+        .o_line_hit(iline_hit), .o_line_data(iline_data),
                 .i_HADDR(c_HADDR), .i_HWRITE(c_HWRITE), .i_HSIZE(c_HSIZE), .i_HTRANS(c_HTRANS),
                 .i_HPROT(c_HPROT), .i_HWDATA(c_HWDATA), .i_HRDATA(c_HRDATA), .i_HREADY(c_HREADY),
                 .o_HADDR(m_HADDR), .o_HWRITE(m_HWRITE), .o_HSIZE(m_HSIZE), .o_HTRANS(m_HTRANS),
@@ -74,6 +83,8 @@ module icache_core_env #(
             assign m_HWDATA = c_HWDATA;
             assign c_HRDATA = m_HRDATA;
             assign c_HREADY = m_HREADY;
+            assign iline_hit  = 1'b0;
+            assign iline_data = '0;
         end
     endgenerate
 

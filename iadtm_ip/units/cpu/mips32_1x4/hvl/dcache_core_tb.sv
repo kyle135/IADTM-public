@@ -58,7 +58,8 @@ module dcache_core_env #(
         .d_HSEL(d_HSEL), .d_HWRITE(d_HWRITE), .d_HTRANS(d_HTRANS), .d_HSIZE(d_HSIZE),
         .d_HPROT(d_HPROT), .d_HADDR(d_HADDR), .d_HWDATA(d_HWDATA),
         .d_HRDATA(d_HRDATA), .d_HREADY(d_HREADY), .hw_irq(6'b0),
-        .o_icache_invalidate(), .o_dcache_invalidate(dinv));
+        .o_icache_invalidate(), .o_dcache_invalidate(dinv),
+        .i_iline_hit(1'b0), .i_iline_data('0));
 
     dcache_4kb #(.ENABLE(DCACHE_EN)) u_dcache (
         .clk(clk), .rst_n(cache_rst_n), .i_invalidate(dinv), .i_snoop(1'b0), .i_snoop_addr(32'h0),

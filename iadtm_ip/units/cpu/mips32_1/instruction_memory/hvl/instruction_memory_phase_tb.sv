@@ -29,6 +29,7 @@ module instruction_memory_phase_tb;
         .Flush(flush),
         .Invalidate(1'b0),
         .Redirect(1'b0),
+        .Defer(1'b0),
         .program_counter_cacheable(1'b0),
         .program_counter(pc),
         .HSEL(hsel),
@@ -42,7 +43,9 @@ module instruction_memory_phase_tb;
         .HREADY(hready),
         .instructionValid(instruction_valid),
         .instruction(instruction),
-        .pc_hold(pc_hold)
+        .pc_hold(pc_hold),
+        .o_line_req(), .o_line_addr(), .o_line_cacheable(),
+        .i_line_hit(1'b0), .i_line_data('0)
     );
 
     initial begin

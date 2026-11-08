@@ -55,6 +55,7 @@ module instruction_memory_tb;
         .Flush            ( intf.Flush            ),
         .Invalidate       ( 1'b0                  ),
         .Redirect         ( 1'b0                  ),
+        .Defer            ( 1'b0                  ),
         .program_counter_cacheable ( 1'b0         ),
         .program_counter   ( intf.program_counter   ),
         // AHB-Lite instruction Interface
@@ -69,7 +70,13 @@ module instruction_memory_tb;
         .HREADY           ( intf.HREADY           ),
         // Pipeline Outputs
         .instructionValid ( intf.instructionValid ),
-        .instruction      ( intf.instruction      )
+        .instruction      ( intf.instruction      ),
+        .pc_hold          (                       ),
+        .o_line_req       (                       ),
+        .o_line_addr      (                       ),
+        .o_line_cacheable (                       ),
+        .i_line_hit       ( 1'b0                  ),
+        .i_line_data      ( '0                    )
     );
 
     //-------------------------------------------------------------------------

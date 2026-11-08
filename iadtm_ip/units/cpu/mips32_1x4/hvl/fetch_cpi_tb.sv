@@ -22,7 +22,9 @@
 //---------------------------------------------------------------------------------------
 `timescale 1ns/1ps
 `default_nettype none
-module fetch_cpi_tb;
+module fetch_cpi_tb #(
+    parameter bit LINE_PORT = 1'b1      // FEAT-039 step 3: the core uses the I-cache line port
+);
     localparam int ZERO = 0, T0 = 8, T2 = 10, S1 = 17, S7 = 23;
     localparam int CODE = 'h1000, MARK = 'h800;
     localparam int K1_PASSES = 8, K1_LEN = 128, K2_N = 1000, K3_N = 1000, K4_LINES = 16, K4_ROUNDS = 64;
@@ -49,7 +51,11 @@ module fetch_cpi_tb;
     logic [2:0]  m_HSIZE;
     logic [3:0]  m_HPROT;
 
-    mips32_1 #(.A(32), .D(32), .O(5)) u_core (
+    // FEAT-039 line port between the core's fetch unit and the I-cache
+    logic          iline_req, iline_cacheable, iline_hit;
+    logic [31:0]   iline_addr;
+    logic [127:0]  iline_data;
+    mips32_1 #(.A(32), .D(32), .O(5), .LINE_PORT(LINE_PORT)) u_core (
         .i_clk(clk), .i_rst_n(core_rst_n), .ll_invalidate(1'b0),
         .i_HSEL(c_HSEL), .i_HWRITE(c_HWRITE), .i_HTRANS(c_HTRANS), .i_HSIZE(c_HSIZE),
         .i_HPROT(c_HPROT), .i_HADDR(c_HADDR), .i_HWDATA(c_HWDATA), .i_HRDATA(c_HRDATA),
@@ -57,10 +63,14 @@ module fetch_cpi_tb;
         .d_HSEL(d_HSEL), .d_HWRITE(d_HWRITE), .d_HTRANS(d_HTRANS), .d_HSIZE(d_HSIZE),
         .d_HPROT(d_HPROT), .d_HADDR(d_HADDR), .d_HWDATA(d_HWDATA),
         .d_HRDATA(32'h0), .d_HREADY(d_HREADY), .hw_irq(6'b0),
-        .o_icache_invalidate(), .o_dcache_invalidate());
+        .o_icache_invalidate(), .o_dcache_invalidate(),
+        .o_iline_req(iline_req), .o_iline_addr(iline_addr), .o_iline_cacheable(iline_cacheable),
+        .i_iline_hit(iline_hit), .i_iline_data(iline_data));
 
     icache_4kb u_icache (
         .clk(clk), .rst_n(cache_rst_n), .i_invalidate(1'b0), .i_snoop(1'b0), .i_snoop_addr(32'h0),
+        .i_line_req(iline_req), .i_line_addr(iline_addr), .i_line_cacheable(iline_cacheable),
+        .o_line_hit(iline_hit), .o_line_data(iline_data),
         .i_HADDR(c_HADDR), .i_HWRITE(c_HWRITE), .i_HSIZE(c_HSIZE), .i_HTRANS(c_HTRANS),
         .i_HPROT(c_HPROT), .i_HWDATA(c_HWDATA), .i_HRDATA(c_HRDATA), .i_HREADY(c_HREADY),
         .o_HADDR(m_HADDR), .o_HWRITE(m_HWRITE), .o_HSIZE(m_HSIZE), .o_HTRANS(m_HTRANS),
@@ -98,12 +108,13 @@ module fetch_cpi_tb;
     assign d_HREADY = !(d_dp && d_left != 0);
 
     int retired = 0, cycle = 0;
-    int mark_cycle [8], mark_retired [8], mark_ihit [8], mark_imiss [8];
-    int ihit = 0, imiss = 0;
+    int mark_cycle [8], mark_retired [8], mark_ihit [8], mark_imiss [8], mark_reload [8];
+    int ihit = 0, imiss = 0, reload = 0;
     always @(posedge clk) if (core_rst_n) begin
         cycle++;
         if (u_core.ex_valid && !u_core.memory_stall) retired++;
-        if (u_icache.acc_c && u_icache.tag_hit_c) ihit++;
+        if ((u_icache.acc_c && u_icache.tag_hit_c) || u_icache.o_line_hit) ihit++;   // AHB or line port
+        if (u_core.u_instruction_memory.miss_start_c) reload++;                         // line buffer reloads
         if (u_icache.fill_start_c) imiss++;
         if (d_dp && d_left != 0) d_left <= d_left - 1;
         else begin
@@ -112,6 +123,7 @@ module fetch_cpi_tb;
                 mark_retired[d_HWDATA] = retired;
                 mark_ihit[d_HWDATA]    = ihit;
                 mark_imiss[d_HWDATA]   = imiss;
+                mark_reload[d_HWDATA]  = reload;
             end
             d_dp <= d_HSEL && d_HTRANS[1] && d_HWRITE;
             if (d_HSEL && d_HTRANS[1]) begin
@@ -265,15 +277,16 @@ module fetch_cpi_tb;
             int cyc, ins;
             cyc = mark_cycle[k + 1] - mark_cycle[k];
             ins = mark_retired[k + 1] - mark_retired[k];
-            $display("FETCH LAT=%0d %-22s %6d instructions %7d cycles  CPI %5.2f  I-cache hits %0d misses %0d",
-                     lat, names[k], ins, cyc, real'(cyc) / real'(ins > 0 ? ins : 1),
+            $display("FETCH LP=%0d LAT=%0d %-22s %6d instructions %7d cycles  CPI %5.2f  line reloads %0d (I-cache hits %0d misses %0d)",
+                     LINE_PORT, lat, names[k], ins, cyc, real'(cyc) / real'(ins > 0 ? ins : 1),
+                     mark_reload[k + 1] - mark_reload[k],
                      mark_ihit[k + 1] - mark_ihit[k], mark_imiss[k + 1] - mark_imiss[k]);
         end
         // FEAT-039 step 2: a loop inside one line stays in the fetch line buffer; a taken
         // branch must not make the fetch unit refill the line after it
-        if (mark_ihit[2] - mark_ihit[1] > 10) begin
-            $display("FAIL: K2 made %0d I-cache line fetches; a loop inside one line needs none",
-                     mark_ihit[2] - mark_ihit[1]);
+        if (mark_reload[2] - mark_reload[1] > 10) begin
+            $display("FAIL: K2 reloaded the fetch line buffer %0d times; a loop inside one line needs none",
+                     mark_reload[2] - mark_reload[1]);
             errors++;
         end
         if (errors == 0) $display("PASS: fetch_cpi_tb");

@@ -76,6 +76,9 @@ icache_check:
 	@echo "[icache_check] mutant +MUT_NO_SNOOP (must fail)"
 	@if ./obj_dir_icache_4kb_tb/sim +MUT_NO_SNOOP 2>&1 | tee -a icache_check.log | grep -q '^PASS: icache_4kb_tb'; then \
 		echo "FAIL: mutant +MUT_NO_SNOOP not caught"; exit 1; fi
+	@echo "[icache_check] mutant +MUT_LINE_NO_VALID (must fail)"
+	@if ./obj_dir_icache_4kb_tb/sim +MUT_LINE_NO_VALID 2>&1 | tee -a icache_check.log | grep -q '^PASS: icache_4kb_tb'; then \
+		echo "FAIL: mutant +MUT_LINE_NO_VALID not caught"; exit 1; fi
 	@# Source mutant: a snoop of the line being filled does not poison it. (A Verilator
 	@# force on snp_fill_c also silences snp_c, so the mutation is made in a copy.)
 	@echo "[icache_check] mutant: snoop does not poison a fill (must fail)"
@@ -239,10 +242,18 @@ fetch_cpi:
 	    --top-module fetch_cpi_tb $(addprefix -I,$(VERILOG_INCLUDE)) --Mdir obj_dir_fetch_cpi_tb -o sim \
 	    $(VERILOG_HDL_FILES) $(MIPS32_1X4_HVL_DIRECTORY)/fetch_cpi_tb.sv \
 	    > obj_dir_fetch_cpi_tb.log 2>&1 || { cat obj_dir_fetch_cpi_tb.log; exit 1; }
+	@# The same kernels without the line port (four AHB beats per line), for comparison
+	@rm -rf obj_dir_fetch_cpi_nlp_tb
+	@CCACHE_DISABLE=1 $(VERILATOR) --binary --timing -j $(VERILATOR_BUILD_JOBS) -Wno-fatal -Wno-lint -Wno-style -Wno-TIMESCALEMOD -Wno-MULTITOP -sv \
+	    --top-module fetch_cpi_tb -GLINE_PORT=0 $(addprefix -I,$(VERILOG_INCLUDE)) --Mdir obj_dir_fetch_cpi_nlp_tb -o sim \
+	    $(VERILOG_HDL_FILES) $(MIPS32_1X4_HVL_DIRECTORY)/fetch_cpi_tb.sv \
+	    > obj_dir_fetch_cpi_nlp_tb.log 2>&1 || { cat obj_dir_fetch_cpi_nlp_tb.log; exit 1; }
 	@for l in $(FETCH_LATS); do \
-		./obj_dir_fetch_cpi_tb/sim +LAT=$$l | tee -a fetch_cpi.log | grep -E '^FETCH|^PASS|^FAIL'; \
+		for b in obj_dir_fetch_cpi_tb obj_dir_fetch_cpi_nlp_tb; do \
+			./$$b/sim +LAT=$$l | tee -a fetch_cpi.log | grep -E '^FETCH|^PASS|^FAIL'; \
+		done; \
 	done
-	@test "$$(grep -c '^PASS: fetch_cpi_tb' fetch_cpi.log)" -eq $(words $(FETCH_LATS))
+	@test "$$(grep -c '^PASS: fetch_cpi_tb' fetch_cpi.log)" -eq $$(( 2 * $(words $(FETCH_LATS)) ))
 	@echo "[fetch_cpi] mutant +MUT_NO_DEFER (must fail)"
 	@if ./obj_dir_fetch_cpi_tb/sim +MUT_NO_DEFER | tee -a fetch_cpi.log | grep -q '^PASS: fetch_cpi_tb'; then \
 		echo "FAIL: mutant +MUT_NO_DEFER not caught"; exit 1; fi

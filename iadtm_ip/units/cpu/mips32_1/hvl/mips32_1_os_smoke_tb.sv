@@ -171,7 +171,9 @@ module mips32_1_os_smoke_tb;
         .d_HWDATA(d_HWDATA),
         .d_HRDATA(d_HRDATA),
         .d_HREADY(d_HREADY),
-        .hw_irq(hw_irq)
+        .hw_irq(hw_irq),
+        .i_iline_hit(1'b0),
+        .i_iline_data('0)
     );
 
 endmodule

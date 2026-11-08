@@ -166,7 +166,8 @@ module mips32_1
     parameter int       R = 32,        // General Purpose Register Count (removable param)
     parameter int       O = clog2(R), // Register Address bus width in bits.
     parameter int       N = 16,        // TLB entry count (must match memory_management_unit/coprocessor_0)
-    parameter int       CORE_ID = 0    // Per-core CPUNum for EBase — must be unique across SoC instances
+    parameter int       CORE_ID = 0,   // Per-core CPUNum for EBase — must be unique across SoC instances
+    parameter bit       LINE_PORT = 1'b0 // 1: an I-cache answers the o_iline_* line port (FEAT-039)
 )  (//---------------------------------//------------------------------------------------
     // Global Signals                  // Description(s)
     //---------------------------------//------------------------------------------------
@@ -205,7 +206,15 @@ module mips32_1
     // Cache Maintenance               // Descriptions
     //---------------------------------//------------------------------------------------
     output logic        o_icache_invalidate,// One-cycle pulse: a CACHE I-invalidate or SYNCI committed
-    output logic        o_dcache_invalidate // One-cycle pulse: a CACHE D-invalidate committed
+    output logic        o_dcache_invalidate,// One-cycle pulse: a CACHE D-invalidate committed
+    //---------------------------------//------------------------------------------------
+    // I-cache Line Port (FEAT-039)    // Descriptions (tie the inputs to 0 when LINE_PORT = 0)
+    //---------------------------------//------------------------------------------------
+    output logic        o_iline_req,         // Look up the line at o_iline_addr this cycle
+    output logic [A-1:0] o_iline_addr,       // Physical line address
+    output logic        o_iline_cacheable,   // That fetch is cacheable
+    input  wire         i_iline_hit,         // Next cycle: the I-cache holds the line...
+    input  wire  [4*D-1:0] i_iline_data      // ...and these are its four words (word 0 low)
 );
 
     //-----------------------------------------------------------------------------------
@@ -1171,7 +1180,8 @@ module mips32_1
         // Parameters                                 // Description(s)
         //--------------------------------------------//---------------------------------
         .A                   ( A                   ), // Address width in bits
-        .D                   ( D                   )) // Data width in bits
+        .D                   ( D                   ), // Data width in bits
+        .LINE_PORT           ( LINE_PORT           )) // Line port to an I-cache
     u_instruction_memory                              //---------------------------------
     (   //--------------------------------------------//---------------------------------
         // Global Signals                             // Direction, Size & Description(s)
@@ -1205,7 +1215,12 @@ module mips32_1
         //--------------------------------------------//---------------------------------
         .instructionValid    ( if_instruction_valid), // [O][1] instruction Valid
         .instruction         ( if_instruction      ), // [O][D] instruction
-        .pc_hold             ( if_pc_hold          ));// [O][1] Hold PC while fetch in-flight
+        .pc_hold             ( if_pc_hold          ), // [O][1] Hold PC while fetch in-flight
+        .o_line_req          ( o_iline_req         ), // [O][1] Line port lookup
+        .o_line_addr         ( o_iline_addr        ), // [O][A] Line address
+        .o_line_cacheable    ( o_iline_cacheable   ), // [O][1] Fetch is cacheable
+        .i_line_hit          ( i_iline_hit         ), // [I][1] Line port hit (next cycle)
+        .i_line_data         ( i_iline_data        ));// [I][4D] Line port words
 
     program_counter
     #(  //--------------------------------------------//---------------------------------
