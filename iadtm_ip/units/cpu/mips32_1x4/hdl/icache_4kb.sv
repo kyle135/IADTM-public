@@ -33,9 +33,10 @@
 //                The line becomes valid only after all four words have arrived and no
 //                invalidate has happened since the miss started.
 //
-//      Cacheability is decided on the address leaving the core (physical): CACHEABLE_BASE
-//      and CACHEABLE_MASK give the window, SDRAM by default. The core's HPROT cacheable
-//      bit is not used (the core drives it low).
+//      A burst is cached only if the core marks it cacheable (HPROT[3], set by the core's
+//      MMU for kseg0 and for mapped pages with N=0) and its physical address is inside the
+//      window CACHEABLE_BASE / CACHEABLE_MASK (SDRAM by default). Anything else, such as
+//      a kseg1 fetch, is forwarded, even when the line is valid in the cache.
 //      A one-cycle pulse on i_invalidate clears every line. A transfer that is already
 //      past its tag read when the pulse arrives may still hit.
 //---------------------------------------------------------------------------------------
@@ -132,7 +133,7 @@ module icache_4kb #(
     wire req_c       = i_HTRANS[1];
     wire nonseq_c    = req_c && !i_HTRANS[0];
     wire seq_c       = req_c && i_HTRANS[0];
-    wire cacheable_c = ((i_HADDR & CACHEABLE_MASK) == CACHEABLE_BASE);
+    wire cacheable_c = i_HPROT[3] && ((i_HADDR & CACHEABLE_MASK) == CACHEABLE_BASE);
 
     wire bypass_ns_c = nonseq_c && (!cacheable_c || sweep_r);
     wire lookup_c    = nonseq_c && !bypass_ns_c && !lk_r;     // tags are being read

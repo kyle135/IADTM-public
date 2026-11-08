@@ -349,10 +349,12 @@ module mips32_1
     // MMU translation results          //-----------------------------------------------
     wire [A-1:0] if_phys_pc;            // Physical PC → instruction_memory
     wire         i_paddr_valid;         // IMMU translation valid
+    wire         if_phys_cacheable;     // IMMU: fetch address is cacheable → HPROT[3]
     wire         i_tlb_miss;            // Instruction TLB miss (future: exception handler)
     wire         i_tlb_invalid;         // Instruction TLB invalid
     wire [A-1:0] d_phys_addr;           // Physical data address → data_memory
     wire         d_paddr_valid;         // DMMU translation valid
+    wire         memory_phys_cacheable; // DMMU: data address is cacheable → HPROT[3]
     wire         d_tlb_miss;            // Data TLB miss
     wire         d_tlb_invalid;         // Data TLB invalid
     wire         d_tlb_modified;        // Data TLB modified (store to clean page)
@@ -1164,6 +1166,7 @@ module mips32_1
         .Flush               ( if_flush            ), // [I][1] Flush the IF/ID Pipeline Register
         .Invalidate          ( o_icache_invalidate ), // [I][1] CACHE/SYNCI: drop the fetch line buffer
         .program_counter     ( if_phys_pc          ), // [I][A] Physical instruction Address (after IMMU)
+        .program_counter_cacheable ( if_phys_cacheable ), // [I][1] Fetch address is cacheable (HPROT[3])
         //--------------------------------------------//---------------------------------
         // AHB-Lite instruction Interface             // Direction, Size & Description(s)
         //--------------------------------------------//---------------------------------
@@ -1396,6 +1399,7 @@ module mips32_1
         //--------------------------------------------//---------------------------------
         .memory_op_code      ( memory_op_code      ), // [I][6] instruction opcode
         .memory_address      ( memory_phys_address ), // [I][A] Physical Memory Address (after DMMU)
+        .memory_cacheable    ( memory_phys_cacheable ), // [I][1] Address is cacheable (HPROT[3])
         .memory_write_data   ( memory_write_data   ), // [I][D] Store data (GPR[rt])
         .memory_reg_data     ( memory_reg_data     ), // [I][D] Current register for LWL/LWR
         .memory_read         ( memory_read         ), // [I][1] Memory Read Enable
@@ -1552,6 +1556,7 @@ module mips32_1
         //--------------------------------------------//---------------------------------
         .paddr               ( if_phys_pc          ), // [O][A] Physical PC → u_instruction_memory
         .paddr_valid         ( i_paddr_valid       ), // [O][1] Translation succeeded
+        .paddr_cacheable     ( if_phys_cacheable   ), // [O][1] kseg0, or mapped with N=0
         .tlb_miss            ( i_tlb_miss          ), // [O][1] No TLB entry found (future: exception)
         .tlb_invalid         ( i_tlb_invalid       ), // [O][1] TLB entry V=0 (future: exception)
         .tlb_modified        (                     ), // [O][1] Unused — IMMU never stores
@@ -1597,6 +1602,7 @@ module mips32_1
         //------------------------------------------//-----------------------------------
         .paddr              ( memory_phys_address ), // [O][A] Physical address → u_data_memory
         .paddr_valid        ( d_paddr_valid      ), // [O][1] Translation succeeded
+        .paddr_cacheable    ( memory_phys_cacheable ), // [O][1] kseg0, or mapped with N=0
         .tlb_miss           ( d_tlb_miss         ), // [O][1] No TLB entry (future: exception)
         .tlb_invalid        ( d_tlb_invalid      ), // [O][1] TLB entry V=0 (future: exception)
         .tlb_modified       ( d_tlb_modified     ), // [O][1] Store to D=0 page (future: exception)

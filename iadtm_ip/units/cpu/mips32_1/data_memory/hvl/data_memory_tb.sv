@@ -55,6 +55,7 @@ module data_memory_tb;
         // CPU Pipeline Interface
         .memory_op_code     ( intf.memory_op_code     ),
         .memory_address    ( intf.memory_address    ),
+        .memory_cacheable  ( 1'b0                   ),
         .memory_write_data  ( intf.memory_write_data  ),
         .memory_reg_data    ( intf.memory_reg_data    ),
         .memory_read       ( intf.memory_read       ),

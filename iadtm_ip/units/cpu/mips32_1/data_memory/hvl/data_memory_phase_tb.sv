@@ -33,6 +33,7 @@ module data_memory_phase_tb;
         .ll_invalidate(1'b0),
         .memory_op_code(memory_op_code),
         .memory_address(memory_address),
+        .memory_cacheable(1'b0),
         .memory_write_data(memory_write_data),
         .memory_reg_data(32'd0),
         .memory_read(memory_read),

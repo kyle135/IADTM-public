@@ -355,6 +355,7 @@ module memory_management_unit
     //-----------------------------------//----------------------------------------------
     output logic [A-1:0] paddr,          // Physical address (valid when paddr_valid=1)
     output logic         paddr_valid,    // 1 = paddr is valid; 0 = exception raised
+    output logic         paddr_cacheable,// 1 = cacheable: kseg0, or a mapped page with N=0
     //-----------------------------------//----------------------------------------------
     // Exception Outputs                 // Descriptions
     //-----------------------------------//----------------------------------------------
@@ -393,6 +394,7 @@ module memory_management_unit
     logic [19:0] tlb_pfn   [0:N-1];  // Physical Frame Number(EntryLo[31:12])
     logic        tlb_v     [0:N-1];  // Valid bit            (EntryLo[9])
     logic        tlb_d     [0:N-1];  // Dirty bit            (EntryLo[10])
+    logic        tlb_n     [0:N-1];  // Non-cacheable bit    (EntryLo[11])
     logic        tlb_valid [0:N-1];  // Entry is populated (hardware-only, not arch.)
 
     // TLB LOOKUP (fully-associative CAM, combinational)
@@ -400,12 +402,14 @@ module memory_management_unit
     logic [19:0] hit_pfn;                       // PFN from the matching entry
     logic        hit_v;                         // Valid bit from the matching entry
     logic        hit_d;                         // Dirty bit from the matching entry
+    logic        hit_n;                         // Non-cacheable bit from the matching entry
     localparam int TLB_IW = (N <= 1) ? 1 : clog2(N);
     logic [TLB_IW-1:0] tlb_index_narrow;
     logic [N-1:0] hit_match;
     logic [N-1:0][19:0] hit_pfn_masked;
     logic [N-1:0] hit_v_masked;
     logic [N-1:0] hit_d_masked;
+    logic [N-1:0] hit_n_masked;
 
 
     //-----------------------------------------------------------------------------------
@@ -432,6 +436,7 @@ module memory_management_unit
         // Safe defaults — override below
         paddr        = '0;
         paddr_valid  = 1'b0;
+        paddr_cacheable = 1'b0;
         tlb_miss     = 1'b0;
         tlb_invalid  = 1'b0;
         tlb_modified = 1'b0;
@@ -452,6 +457,7 @@ module memory_management_unit
                 3'b100: begin
                     paddr       = {1'b0, vaddr[30:0]};
                     paddr_valid = 1'b1;
+                    paddr_cacheable = 1'b1;  // kseg0 is cached (no Config.K0 register)
                 end
 
                 //----------------------------------------------------------------------
@@ -523,6 +529,7 @@ module memory_management_unit
                         // Page offset vaddr[11:0] is always passed through unchanged.
                         paddr       = {hit_pfn, vaddr[11:0]};
                         paddr_valid = 1'b1;
+                        paddr_cacheable = !hit_n;
                     end
                 end
 
@@ -565,6 +572,7 @@ module memory_management_unit
         hit_pfn_masked = '0;
         hit_v_masked   = '0;
         hit_d_masked   = '0;
+        hit_n_masked   = '0;
         for (int i = 0; i < N; i++) begin
             hit_match[i] = tlb_valid[i]
                         && (tlb_vpn[i] == vaddr[31:12])
@@ -572,16 +580,19 @@ module memory_management_unit
             hit_pfn_masked[i] = tlb_pfn[i] & {20{hit_match[i]}};
             hit_v_masked[i]   = tlb_v[i] & hit_match[i];
             hit_d_masked[i]   = tlb_d[i] & hit_match[i];
+            hit_n_masked[i]   = tlb_n[i] & hit_match[i];
         end
 
         hit     = |hit_match;
         hit_pfn = '0;
         hit_v   = 1'b0;
         hit_d   = 1'b0;
+        hit_n   = 1'b0;
         for (int i = 0; i < N; i++) begin
             hit_pfn |= hit_pfn_masked[i];
             hit_v   |= hit_v_masked[i];
             hit_d   |= hit_d_masked[i];
+            hit_n   |= hit_n_masked[i];
         end
     end
 
@@ -603,7 +614,7 @@ module memory_management_unit
 
         if (tlb_re && (tlb_index < N[4:0]) && tlb_valid[tlb_index_narrow]) begin
             tlb_read_entry_hi = {tlb_vpn[tlb_index_narrow], tlb_pid[tlb_index_narrow], 6'b0};
-            tlb_read_entry_lo = {tlb_pfn[tlb_index_narrow], 1'b0, tlb_d[tlb_index_narrow], tlb_v[tlb_index_narrow], tlb_g[tlb_index_narrow], 8'b0};
+            tlb_read_entry_lo = {tlb_pfn[tlb_index_narrow], tlb_n[tlb_index_narrow], tlb_d[tlb_index_narrow], tlb_v[tlb_index_narrow], tlb_g[tlb_index_narrow], 8'b0};
         end
 
         // A for-loop nested inside an `if` inside this always block (as this was
@@ -660,6 +671,7 @@ module memory_management_unit
                 tlb_pfn  [i] <= '0;
                 tlb_v    [i] <= 1'b0;
                 tlb_d    [i] <= 1'b0;
+                tlb_n    [i] <= 1'b0;
                 tlb_valid[i] <= 1'b0;
             end
         end else if (tlb_we && (tlb_index < N[4:0])) begin
@@ -673,6 +685,7 @@ module memory_management_unit
             tlb_pid  [tlb_index_narrow] <= tlb_entry_hi[11: 6];  // ASID
             tlb_pfn  [tlb_index_narrow] <= tlb_entry_lo[31:12];  // PFN
             tlb_d    [tlb_index_narrow] <= tlb_entry_lo[10];     // Dirty
+            tlb_n    [tlb_index_narrow] <= tlb_entry_lo[11];     // Non-cacheable
             tlb_v    [tlb_index_narrow] <= tlb_entry_lo[ 9];     // Valid
             tlb_g    [tlb_index_narrow] <= tlb_entry_lo[ 8];     // Global
             tlb_valid[tlb_index_narrow] <= 1'b1;

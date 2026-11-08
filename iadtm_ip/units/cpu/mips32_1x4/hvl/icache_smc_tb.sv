@@ -13,10 +13,16 @@
 //      Plusargs:
 //        +CACHE_OP       Use CACHE 0x10 (Hit Invalidate, I-cache) instead of SYNCI.
 //        +NO_INVALIDATE  Mutant: tie the I-cache's i_invalidate low. Must FAIL.
+//        +CACHEABLE_ALL  Mutant: force both MMU cacheable outputs high. Must FAIL.
 //
 //      Not covered: the core's own fetch line buffer, which the same pulse clears. It
 //      only holds stale words if code jumps back into the line it is running from after
 //      SYNCI, and BUG-032 loses such jumps today.
+//
+//      The boot ROM (kseg1, uncached) first writes two TLB entries for physical page 0,
+//      one with N=1 and one with N=0, and stores through both and through kseg1. HPROT[3]
+//      (cacheable) is checked on every fetch (0 from kseg1, 1 from kseg0) and on those
+//      stores and the kseg0 patch store (FEAT-015 step 3).
 //
 //      The core leaves reset after the cache's 256-cycle reset sweep, so T's first run
 //      fills the cache instead of bypassing it. Jumps sit on the first word of a line
@@ -101,6 +107,29 @@ module icache_smc_tb;
         if (d_HSEL && d_HTRANS[1]) d_dp_addr <= d_HADDR;
     end
 
+    // HPROT[3] checks on the core's ports: every fetch burst's NONSEQ beat, every store beat
+    int prot_errs = 0;
+    bit seen_200, seen_300, seen_304, seen_308;
+    always @(posedge clk) if (core_rst_n) begin
+        if (c_HTRANS == 2'b10) begin
+            if (c_HADDR[31:28] == 4'h1 && c_HPROT[3] !== 1'b0) begin
+                $display("FAIL: kseg1 fetch %08h has HPROT[3]=1", c_HADDR); prot_errs++;
+            end
+            if (c_HADDR[31:28] == 4'h0 && c_HPROT[3] !== 1'b1) begin
+                $display("FAIL: kseg0 fetch %08h has HPROT[3]=0", c_HADDR); prot_errs++;
+            end
+        end
+        if (d_HSEL && d_HTRANS[1] && d_HWRITE) begin  // NONSEQ or SEQ (consecutive words)
+            case (d_HADDR)
+                32'h0000_0200: begin seen_200 = 1; if (d_HPROT[3] !== 1'b1) begin $display("FAIL: kseg0 store HPROT[3]=0"); prot_errs++; end end
+                32'h0000_0300: begin seen_300 = 1; if (d_HPROT[3] !== 1'b0) begin $display("FAIL: mapped N=1 store HPROT[3]=1"); prot_errs++; end end
+                32'h0000_0304: begin seen_304 = 1; if (d_HPROT[3] !== 1'b1) begin $display("FAIL: mapped N=0 store HPROT[3]=0"); prot_errs++; end end
+                32'h0000_0308: begin seen_308 = 1; if (d_HPROT[3] !== 1'b0) begin $display("FAIL: kseg1 store HPROT[3]=1"); prot_errs++; end end
+                default: ;
+            endcase
+        end
+    end
+
     wire [31:0] r_t1 = u_core.u_registers.gpr[9];
     wire [31:0] r_t2 = u_core.u_registers.gpr[10];
     wire [31:0] r_s0 = u_core.u_registers.gpr[16];
@@ -117,12 +146,35 @@ module icache_smc_tb;
     endtask
 
     initial begin
+        if ($test$plusargs("CACHEABLE_ALL")) begin
+            force u_core.if_phys_cacheable     = 1'b1;
+            force u_core.memory_phys_cacheable = 1'b1;
+        end
         foreach (ram[i]) ram[i] = 32'h0000_0000;
         foreach (rom[i]) rom[i] = 32'h0000_0000;
-        // Boot: jump to kseg0
-        rom[3]   = 32'h3C08_8000;        // lui   t0, 0x8000
-        rom[4]   = 32'h0100_0008;        // jr    t0
-        rom[5]   = 32'h0000_0000;        //  nop
+        // Boot (kseg1): TLB entries 0 and 1 map 0x0040_0000 (N=1) and 0x0040_1000 (N=0)
+        // to physical page 0; store through both and through kseg1; jump to kseg0
+        rom[3]   = 32'h3C18_0040;        // lui   t8, 0x0040
+        rom[4]   = 32'h4098_5000;        // mtc0  t8, EntryHi
+        rom[5]   = 32'h3419_0F00;        // ori   t9, zero, 0x0F00   (N D V G)
+        rom[6]   = 32'h4099_1000;        // mtc0  t9, EntryLo0
+        rom[7]   = 32'h4080_0000;        // mtc0  zero, Index
+        rom[9]   = 32'h4200_0002;        // tlbwi
+        rom[11]  = 32'h3718_1000;        // ori   t8, t8, 0x1000
+        rom[12]  = 32'h4098_5000;        // mtc0  t8, EntryHi
+        rom[13]  = 32'h3419_0700;        // ori   t9, zero, 0x0700   (D V G)
+        rom[14]  = 32'h4099_1000;        // mtc0  t9, EntryLo0
+        rom[15]  = 32'h340F_0100;        // ori   t7, zero, 0x100
+        rom[16]  = 32'h408F_0000;        // mtc0  t7, Index          (entry 1: Index[13:8])
+        rom[18]  = 32'h4200_0002;        // tlbwi
+        rom[21]  = 32'h3C18_0040;        // lui   t8, 0x0040
+        rom[22]  = 32'hAF00_0300;        // sw    zero, 0x0300(t8)   (mapped, N=1)
+        rom[23]  = 32'hAF00_1304;        // sw    zero, 0x1304(t8)   (mapped, N=0)
+        rom[24]  = 32'h3C19_A000;        // lui   t9, 0xA000
+        rom[25]  = 32'hAF20_0308;        // sw    zero, 0x0308(t9)   (kseg1)
+        rom[26]  = 32'h3C08_8000;        // lui   t0, 0x8000
+        rom[28]  = 32'h0100_0008;        // jr    t0
+        rom[29]  = 32'h0000_0000;        //  nop
         // 0x8000_0000: build the new words, then run T once
         ram[0]   = 32'h3C0E_8000;        // lui   t6, 0x8000
         ram[1]   = 32'h35CE_0040;        // ori   t6, t6, 0x0040     (T returns to R1)
@@ -165,6 +217,12 @@ module icache_smc_tb;
         end else begin
             $display("INFO: T line fetched from the bus %0d times", t_fetches);
         end
+        if (!(seen_200 && seen_300 && seen_304 && seen_308)) begin
+            $display("FAIL: stores seen 200=%0b 300=%0b 304=%0b 308=%0b", seen_200, seen_300, seen_304, seen_308);
+            errors++;
+        end
+        if (prot_errs != 0) errors += prot_errs;
+        else $display("INFO: HPROT[3] correct on every fetch and on the four stores");
         if (errors == 0) $display("PASS: icache_smc_tb");
         else             $display("FAIL: icache_smc_tb (%0d errors)", errors);
         $finish;

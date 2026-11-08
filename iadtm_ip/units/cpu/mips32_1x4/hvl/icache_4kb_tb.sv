@@ -15,6 +15,8 @@
 //        T2  miss then hit on one line, hit timing, no downstream request on a hit
 //        T3  conflict: two lines on one index evict each other
 //        T4  addresses outside the cacheable window are never cached
+//        T4b HPROT[3]=0 (uncached, e.g. kseg1) is forwarded and never fills, even on a
+//            line that is valid in the cache
 //        T5  hit serves old words after the memory changes; invalidate removes them
 //        T6  fetch during an invalidate sweep is forwarded
 //        T7  invalidate in the middle of a fill leaves the line invalid
@@ -49,6 +51,7 @@ module icache_4kb_tb;
     logic        invalidate = 1'b0;
     logic [31:0] i_HADDR  = '0;
     logic [1:0]  i_HTRANS = 2'b00;
+    logic [3:0]  i_HPROT  = 4'b1011;    // Cacheable unless a test clears bit 3
     wire  [31:0] i_HRDATA;
     wire         i_HREADY;
     wire  [31:0] o_HADDR;
@@ -63,7 +66,7 @@ module icache_4kb_tb;
     icache_4kb u_dut (
         .clk(clk), .rst_n(rst_n), .i_invalidate(invalidate),
         .i_HADDR(i_HADDR), .i_HWRITE(1'b0), .i_HSIZE(3'b010), .i_HTRANS(i_HTRANS),
-        .i_HPROT(4'b0011), .i_HWDATA(32'b0), .i_HRDATA(i_HRDATA), .i_HREADY(i_HREADY),
+        .i_HPROT(i_HPROT), .i_HWDATA(32'b0), .i_HRDATA(i_HRDATA), .i_HREADY(i_HREADY),
         .o_HADDR(o_HADDR), .o_HWRITE(o_HWRITE), .o_HSIZE(o_HSIZE), .o_HTRANS(o_HTRANS),
         .o_HPROT(o_HPROT), .o_HWDATA(o_HWDATA), .o_HRDATA(o_HRDATA), .o_HREADY(o_HREADY)
     );
@@ -186,7 +189,7 @@ module icache_4kb_tb;
     bit          m_sweeping = 1'b0;
 
     function automatic bit m_cacheable(input logic [31:0] a);
-        m_cacheable = (a & 32'hF000_0000) == 32'h0000_0000;
+        m_cacheable = i_HPROT[3] && ((a & 32'hF000_0000) == 32'h0000_0000);
     endfunction
 
     function automatic logic [127:0] mem_line(input logic [31:0] base);
@@ -287,6 +290,15 @@ module icache_4kb_tb;
         fetch_and_check("T4 window edge hits again", 32'h0FFF_FFF0);
         fetch_and_check("T4 just above the window", 32'h1000_0000);
         fetch_and_check("T4 just above the window again", 32'h1000_0000);
+
+        // T4b: uncached bursts (HPROT[3]=0) inside the window
+        fetch_and_check("T4b prime a line", 32'h0000_0900);
+        i_HPROT = 4'b0011;
+        fetch_and_check("T4b uncached on a valid line: forwarded", 32'h0000_0900);
+        fetch_and_check("T4b uncached miss", 32'h0000_0A00);
+        i_HPROT = 4'b1011;
+        fetch_and_check("T4b cached again: primed line still hits", 32'h0000_0900);
+        fetch_and_check("T4b uncached miss did not fill", 32'h0000_0A00);
 
         // T5: stale words until invalidated
         fetch_and_check("T5 fill", 32'h0000_0500);

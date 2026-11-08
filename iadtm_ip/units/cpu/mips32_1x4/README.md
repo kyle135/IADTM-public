@@ -229,19 +229,30 @@ takes 5 M9K blocks: 4 for data (32,768 bits) and 1 for tags (5,376 bits).
 
 1. **No per-core start control** — the wake-up register `fpga_top.sv` lists as a TODO does not exist yet; cores 1-3 stay parked
 
-2. **Cache Coherency** — No cache coherency protocol; software responsible for cache invalidation
-   - *Workaround:* Declare shared data as non-cacheable (HPROT[2]=0)
-   - *Future:* Implement snoop-based or directory-based coherency
+2. **Cache Coherency** — There is no data cache yet, so data is coherent. An I-cache does not see stores to code from other cores: a core must run SYNCI or CACHE itself before running code another core wrote
+   - *Future:* Write-through L1 D-caches; every store on the shared data bus invalidates the line in all D- and I-caches (FEAT-015 steps 4-5)
 
 3. **I-cache invalidation clears every line** — each core's SYNCI, or CACHE I-cache Index Invalidate, Index Store Tag or Hit Invalidate, drives its own `icache_4kb` `i_invalidate`, which sweeps all 256 lines (256 cycles of uncached fetches). The address operand is ignored, and one core's SYNCI does not reach the other cores' caches
    - *Future:* Per-line hit invalidate; broadcast to the other cores for shared code
 
 ### Future Enhancements
 
-- Per-core L1 D-cache (currently writes bypass to SDRAM)
-- Shared L2 cache (reduces SDRAM bandwidth pressure)
-- Hardware coherency for multi-threaded workloads
-- Performance counters per core
+FEAT-015 plan (agreed 2026-11-08; steps 1-3 done). Write-through L1 D-caches with snoop
+invalidation: memory is always current and no cache holds dirty data, so coherency only needs
+every store on the shared data bus to invalidate that line in every other cache.
+
+| Step | Work | Check |
+| --- | --- | --- |
+| 4 | `dcache_4kb` per core between the core and the data arbiter: direct mapped, 16-byte lines, block RAM like `icache_4kb`. Load hit costs one wait; a miss fills the line with its own 4-beat burst. Stores always go to the bus and update a cached copy by byte lane (no write allocate). SC, HPROT[3]=0 and out-of-window accesses bypass. CACHE D-cache invalidate operations clear it. Off by default until step 5 lands | Reference-model bench with wait states and mutants; core bench for sub-word, LWL/LWR, LL/SC |
+| 5 | Snoop: every write on the shared data bus invalidates the matching line in all D- and I-caches; a fill that collides with a snoop is discarded; dual-port tag RAMs so snoops never stall the core. Then the D-cache is enabled | 4-core bench: spinlock producer/consumer, cross-core code writing; mutant with snooping off |
+| 6 | Bus-traffic and hit/miss counters; measure the 4-core benches and firmware | Numbers recorded here |
+| 7 | Shared L2 (about 32 KB, write-back) between the arbiters and SDRAM, only if step 6 shows SDRAM bandwidth is the limit | Reference-model bench, 4-core benches |
+| 8 | Quartus fit after steps 4, 5 and 7 (LEs, M9K, 25 MHz timing) on the EP4CGX150 | Fit numbers here |
+
+Out of scope: DMA writes from outside the complex are not snooped; software clears those lines with CACHE.
+
+Other:
+- Performance counters per core (step 6 adds the cache ones)
 - JTAG debug interface
 
 ---
@@ -325,6 +336,7 @@ is marked **Complete**; pending gates and the enhancements from
 
 | Date | Change | Engineer |
 | --- | --- | --- |
+| 2026-11-08 | `FEAT-015` step 3: `icache_4kb` caches a burst only if HPROT[3] (cacheable) is set as well as the address being in the SDRAM window; the core now drives HPROT[3] from its MMU (kseg0 and mapped pages with N=0), so kseg1 fetches of SDRAM are no longer cached. `icache_check` gains T4b (uncached bursts on a valid line are forwarded, uncached misses do not fill). `icache_smc_check` boots through two TLB entries (N=1 and N=0) and kseg1 and checks HPROT[3] on every fetch and store; a mutant forcing it high must fail. | Kyle D. Gilsdorf |
 | 2026-11-08 | `FEAT-015` step 2: each core's SYNCI and CACHE I-cache invalidate operations drive its `icache_4kb` `i_invalidate` (the top tied it to 0). New `make icache_smc_check`: a core rewrites a cached line with a store, runs SYNCI or CACHE, and must run the new instruction and refetch the line; with `i_invalidate` tied off it must fail. The core's fetch line buffer is cleared by the same pulse but not covered: that needs a jump back into the running line, which BUG-032 loses. | Kyle D. Gilsdorf |
 | 2026-11-07 | **Closed FEAT-003:** new `mips32_1x4_irq_ctrl` gives each core an external-line mask and status, and 8 IPI message bits on HW4 (`make irq_ctrl_check`, `make irq_check`; 31 of 31 mutants caught). `ahb_4_to_1_arbiter` drove `s_HWDATA` from the next grant instead of the data-phase owner, so a store accepted while another core requested wrote that core's bus value (zero); it now follows the owner, and the arbiter's reset is synchronous. The bench also found four `mips32_1` faults, fixed there. A full fit closes timing and confirms the I-cache's M9K inference. | Kyle D. Gilsdorf |
 | 2026-11-04 | `FEAT-015` step 1: `icache_4kb` rewritten as a direct-mapped 4 KB block-RAM cache (16-byte lines, valid bits in the tag RAM, reset and invalidate sweeps, fills validated only after all four words). New `hvl/icache_4kb_tb.sv` (`make icache_check`) and `hvl/icache_core_tb.sv` (`make icache_core_check`). | Kyle D. Gilsdorf |

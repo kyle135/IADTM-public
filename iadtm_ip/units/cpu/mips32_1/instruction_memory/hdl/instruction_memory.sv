@@ -39,6 +39,7 @@ module instruction_memory
     input  wire         Flush,              // Flush: discard in-flight fetch, invalidate output
     input  wire         Invalidate,         // CACHE/SYNCI: drop the line buffer (one-cycle pulse)
     input  wire [A-1:0] program_counter,     // instruction Address (from Program counter)
+    input  wire         program_counter_cacheable, // Fetch address is cacheable (from IMMU)
     //--------------------------------------//----------------------------------------
     // AHB-Lite instruction Interface       // Direction, Size & Description(s)
     //--------------------------------------//----------------------------------------
@@ -94,6 +95,8 @@ module instruction_memory
     // Set by Invalidate during a refill: the words already captured may predate the
     // store that SYNCI/CACHE is publishing, so that refill must not mark the line valid.
     logic         line_poison_r;
+    // Cacheable attribute of the line being refilled, sampled with line_base_r → HPROT[3].
+    logic         line_cacheable_r;
 
     // Refill tracking for sequential beat issue/capture.
     logic [1:0]   beat_idx_r;          // Current refill beat [0..3]
@@ -158,6 +161,7 @@ module instruction_memory
         if (~i_rst_n) begin
             line_valid_r    <= 1'b0;
             line_poison_r   <= 1'b0;
+            line_cacheable_r <= 1'b0;
             line_base_r     <= {A{1'b0}};
             beat_idx_r      <= 2'b00;
             line_data_r[0]  <= {D{1'b0}};
@@ -169,6 +173,7 @@ module instruction_memory
             // Miss start: capture the requested line base, begin refill at beat 0.
             if (state_r == S_IDLE && fetch_request_c && !line_hit_c) begin
                 line_base_r    <= pc_line_c;
+                line_cacheable_r <= program_counter_cacheable;
                 beat_idx_r     <= 2'b00;
                 line_valid_r   <= 1'b0;
                 line_poison_r  <= 1'b0;
@@ -204,9 +209,9 @@ module instruction_memory
     assign HWDATA = {D{1'b0}};
     // HSIZE — always word (32-bit instruction)
     assign HSIZE  = 3'b010;
-    // HPROT — instruction fetch, non-privileged, non-bufferable, non-cacheable
+    // HPROT — non-privileged, non-bufferable; bit 3 (cacheable) from the IMMU, sampled per line
     //         Bit[0]=1 (opcode fetch), Bit[1]=1 (privileged=0, but non-secure)
-    assign HPROT  = 4'b0011;
+    assign HPROT  = {line_cacheable_r, 3'b011};  // HPROT[3]: cacheable
 
     always_comb begin : p_ahb_outputs
         // Defaults — idle bus

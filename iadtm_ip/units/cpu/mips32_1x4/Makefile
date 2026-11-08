@@ -95,7 +95,7 @@ icache_smc_check:
 		echo "[icache_smc_check] $${run:-SYNCI}"; \
 		./obj_dir_icache_smc_tb/sim $$run | tee -a icache_smc_check.log | grep -E '^PASS|^FAIL'; \
 	done
-	@for mut in "+NO_INVALIDATE"; do \
+	@for mut in "+NO_INVALIDATE" "+CACHEABLE_ALL"; do \
 		echo "[icache_smc_check] mutant $$mut (must fail)"; \
 		if ./obj_dir_icache_smc_tb/sim $$mut | tee -a icache_smc_check.log | grep -q '^PASS: icache_smc_tb'; then \
 			echo "FAIL: mutant $$mut not caught"; exit 1; fi; \

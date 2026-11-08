@@ -40,6 +40,7 @@ module data_memory
     //-------------------------------------//--------------------------------------------
     input  wire [  5:0] memory_op_code,      // instruction opcode (LB_OP, SB_OP, LW_OP, etc.)
     input  wire [A-1:0] memory_address,     // Memory Address (base + offset from alu)
+    input  wire         memory_cacheable,   // Address is cacheable (from DMMU) → HPROT[3]
     input  wire [D-1:0] memory_write_data,   // Store data from register file (GPR[rt])
     input  wire [D-1:0] memory_reg_data,     // Current register value for LWL/LWR merge
     input  wire         memory_read,        // Memory Read request
@@ -297,7 +298,7 @@ module data_memory
         HWRITE = 1'b0;
         HTRANS = HTRANS_IDLE;
         HSIZE  = 3'b010;
-        HPROT  = 4'b0011;     // Data, non-privileged, non-bufferable, non-cacheable
+        HPROT  = 4'b0011;     // Idle default: non-cacheable
         HADDR  = {A{1'b0}};
         HWDATA = {D{1'b0}};
 
@@ -310,6 +311,7 @@ module data_memory
                     HWRITE = memory_write;
                     HSIZE  = hsize_c;
                     HADDR  = memory_address;
+                    HPROT  = {memory_cacheable, 3'b011};  // HPROT[3]: cacheable
                 end
             end
             // Data phase — present write data; slave drives read data.
