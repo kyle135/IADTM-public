@@ -19,7 +19,9 @@
 //           call must run the new one. Core 1 runs no SYNCI, so only the I-cache snoop
 //           can make this pass (real code still needs SYNCI for its own pipeline).
 //      +WAITS=n adds random HREADY stalls on both buses (each cycle ready with
-//      probability 1/(n+1)).
+//      probability 1/(n+1)). +LAT=n instead gives every data phase a fixed n wait states
+//      (an SDRAM stand-in for the FEAT-015 step 6 measurements); PERF lines report the
+//      cache and bus counters of mips32_1x4_perf_probe.svh.
 //
 //      Mutants (each must FAIL): +MUT_NO_DSNOOP (D-caches ignore snoops: A hangs),
 //      +MUT_NO_ISNOOP (I-caches ignore snoops: C runs the old instruction).
@@ -49,6 +51,9 @@ module mips32_1x4_coh_tb #(
     always #5 clk = ~clk;
 
     int   waits = 0;
+    int   lat = 0;
+    logic i_dp = 1'b0;
+    int   i_left = 0, d_left = 0;
     logic i_ready = 1'b1;
     logic d_ready = 1'b1;
 
@@ -114,13 +119,25 @@ module mips32_1x4_coh_tb #(
     endfunction
 
     always @(negedge clk) begin
-        i_ready = (waits == 0) || ($urandom_range(waits) == 0);
-        d_ready = (waits == 0) || ($urandom_range(waits) == 0);
+        if (lat > 0) begin
+            i_ready = !(i_dp && i_left != 0);
+            d_ready = !(d_dp && d_left != 0);
+        end else begin
+            i_ready = (waits == 0) || ($urandom_range(waits) == 0);
+            d_ready = (waits == 0) || ($urandom_range(waits) == 0);
+        end
     end
 
     always_ff @(posedge clk) begin
         if (i_ready && i_HSEL && i_HTRANS[1]) i_dp_adr <= i_HADDR;
+        if (i_ready) i_dp <= i_HSEL && i_HTRANS[1];
+        if (i_dp && i_left != 0) i_left <= i_left - 1;
+        if (i_ready && i_HSEL && i_HTRANS[1]) i_left <= lat;
+        if (d_dp && d_left != 0) d_left <= d_left - 1;
+        if (d_ready && d_HSEL && d_HTRANS[1]) d_left <= lat;
     end
+
+`include "mips32_1x4_perf_probe.svh"
 
     // HSIZE-aware writes, as the board's SDRAM path does (word writes aligned down)
     always @(posedge clk) begin
@@ -337,6 +354,7 @@ module mips32_1x4_coh_tb #(
     initial begin
         int cycles;
         if (!$value$plusargs("WAITS=%d", waits)) waits = 0;
+        if (!$value$plusargs("LAT=%d", lat)) lat = 0;
         foreach (rom[i]) rom[i] = 32'h0;
         foreach (ram[i]) ram[i] = 32'h0;
         assemble();
@@ -361,7 +379,8 @@ module mips32_1x4_coh_tb #(
         check(log_word(1, LOG_S5A) == 32'h11, $sformatf("C: first call s5 %08h, expected 11", log_word(1, LOG_S5A)));
         check(log_word(1, LOG_S5B) == 32'h77, $sformatf("C: call after the rewrite s5 %08h, expected 77", log_word(1, LOG_S5B)));
 
-        $display("INFO: DCACHE_EN=%0d WAITS=%0d, finished after %0d cycles", DCACHE_EN, waits, cycles);
+        $display("INFO: DCACHE_EN=%0d WAITS=%0d LAT=%0d, finished after %0d cycles", DCACHE_EN, waits, lat, cycles);
+        perf_report($sformatf("W2 D%0d L%0d", DCACHE_EN, lat), cycles);
         $display("---- %0d PASS, %0d FAIL ----", pass_cnt, fail_cnt);
         if (fail_cnt == 0) $display("PASS: mips32_1x4_coh_tb");
         else               $display("FAIL: mips32_1x4_coh_tb");

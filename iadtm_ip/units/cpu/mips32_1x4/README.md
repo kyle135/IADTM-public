@@ -141,6 +141,8 @@ of their own, though one that overlaps a stalled external transfer waits for it.
 | **dcache_4kb_tb.sv** | `dcache_4kb` against a reference model: every load must return memory's value; hit/miss, downstream beats and hit timing predicted; sweeps, poisoned fills, unaligned and uncached stores; random traffic with wait states and refused address phases; three mutants must fail (`make dcache_check`) |
 | **dcache_core_tb.sv** | Real cores with the D-cache on and off, 0 and 2 wait states, running one program (sub-word, LWL/LWR/SWL/SWR, kseg1 alias, LL/SC, CACHE, eviction): all four must agree; a mutant must fail (`make dcache_core_check`) |
 | **mips32_1x4_coh_tb.sv** | Four real cores with D-caches on and off: message passing through cached data and a cached flag, a 64-increment LL/SC counter, and code rewritten by another core; mutants without D- or I-cache snoops must fail (`make coh_check`) |
+| **mips32_1x4_perf_tb.sv** | FEAT-015 step 6 workload W1: four cores loop over private arrays from kseg0 with D-caches on or off and a fixed bus latency (`+LAT=n`); results checked (`make perf_report`) |
+| **mips32_1x4_perf_probe.svh** | Simulation-only cache and bus counters (hierarchical probes) included by the coherency and performance benches |
 | **boot_rom_ahb_tb.hex** | Test image: 600 distinct nonzero words, so a wrong address cannot read back a matching word |
 
 Synthesis and P&R use the shared LibreLane targets from `iadtm_ip/inc/tools.mk`; FPGA implementation uses the EP4CGX150 board project's Quartus flow.
@@ -250,11 +252,36 @@ every store on the shared data bus to invalidate that line in every other cache.
 | --- | --- | --- |
 | 4 (done) | `dcache_4kb` per core between the core and the data arbiter: direct mapped, 16-byte lines, block RAM like `icache_4kb`. Load hit costs one wait; a miss fills the line with its own 4-beat burst. Stores always go to the bus and update a cached copy by byte lane (no write allocate). SC, HPROT[3]=0 and out-of-window accesses bypass. CACHE D-cache invalidate operations clear it. Off by default until step 5 lands | Reference-model bench with wait states and mutants; core bench for sub-word, LWL/LWR, LL/SC |
 | 5 (done) | Snoop: every write on the shared data bus clears its index in all I-caches and the other cores' D-caches; a fill that collides with a snoop is discarded. Valid bits moved from the tag RAMs to flip-flops, so a snoop never needs a RAM port (no dual-port RAMs) and invalidates take one cycle. Enabling the D-cache waits for step 8 | 4-core bench: spinlock producer/consumer, cross-core code writing; mutant with snooping off |
-| 6 | Bus-traffic and hit/miss counters; measure the 4-core benches and firmware | Numbers recorded here |
+| 6 (done) | Bus-traffic and hit/miss counters (simulation probes; software-visible counters stay FEAT-026); measure. Results below | `make perf_report` |
 | 7 | Shared L2 (about 32 KB, write-back) between the arbiters and SDRAM, only if step 6 shows SDRAM bandwidth is the limit | Reference-model bench, 4-core benches |
 | 8 | Quartus fit after steps 4, 5 and 7 (LEs, M9K, 25 MHz timing) on the EP4CGX150 | Fit numbers here |
 
 Out of scope: DMA writes from outside the complex are not snooped; software clears those lines with CACHE.
+
+Step 6 results (2026-11-08, `make perf_report`; four cores; every bus beat's data phase given
+LAT wait states; the bench has separate instruction and data memories, while the board shares
+one SDRAM sequencer between them, so real contention is higher):
+
+| Workload | LAT | Cycles, D-caches off | Cycles, D-caches on | Data-bus beats off / on |
+| --- | --- | --- | --- | --- |
+| W1 private arrays (sum 1 KB per core 4x, 64 stores) | 0 | 40,579 | 41,088 | 4,372 / 1,336 |
+| W1 | 4 | 41,788 | 43,521 | 4,372 / 1,336 |
+| W1 | 8 | 46,465 | 46,548 | 4,372 / 1,336 |
+| W2 shared (coherency program) | 0 | 1,371 | 3,796 | 205 / 648 |
+| W2 | 4 | 5,985 | 10,042 | 203 / 660 |
+| W2 | 8 | 10,504 | 11,415 | 200 / 421 |
+
+- The D-cache works as intended: in W1, 957 of each core's 1,024 loads hit (the misses are the
+  array's 64 lines), and data-bus traffic falls 3.3x. At LAT 8 the uncached data bus is busy
+  about 85% of the time (4,372 beats x 9 cycles of 46,465); cached, about 26%.
+- Run time barely changes because instruction fetch dominates: each core makes about 3,250
+  I-cache line hits in W1, and a hit costs about 9 cycles (instruction_memory fetches a line as
+  four separate address and data phases, and the loop's taken branch starts a new line), so
+  the cores run near 6 cycles per instruction whatever the data side does.
+- Heavily shared data is slower with D-caches (W2: 2.8x at LAT 0, 1.1x at LAT 8): polling and
+  LL/SC on lines other cores write turn into repeated 4-beat fills.
+- Conclusion: an L2 (step 7) is not justified by these numbers; the fetch path is the next
+  bottleneck. The D-caches pay off once the shared SDRAM is loaded.
 
 Other:
 - Performance counters per core (step 6 adds the cache ones)
@@ -341,6 +368,7 @@ is marked **Complete**; pending gates and the enhancements from
 
 | Date | Change | Engineer |
 | --- | --- | --- |
+| 2026-11-08 | `FEAT-015` step 6: measured with simulation probes (`mips32_1x4_perf_probe.svh`), a private-data workload (`mips32_1x4_perf_tb.sv`) and the coherency program, D-caches on and off, bus latency 0/4/8 (`make perf_report`; results under Future Enhancements). The D-cache cuts data-bus beats 3.3x in W1, but run time is set by instruction fetch (about 9 cycles per I-cache line hit), so the L2 (step 7) is not justified yet. `coh_tb` gains `+LAT=n`. | Kyle D. Gilsdorf |
 | 2026-11-08 | `FEAT-015` step 5: snooping. `w_snoop` (a store accepted on `d_*`, the event that clears LL reservations) clears its index in every `icache_4kb` and in the other cores' `dcache_4kb`; a fill that sees a snoop of its line, or an invalidate, does not validate it. Both caches keep valid bits in flip-flops (no 256-cycle sweep). The arbiter gains `s_master`. `dcache_4kb` now passes stores and uncached requests straight to the arbiter, so an SC commits only once it has the bus (and stores lost their wait state). New `make coh_check` (four cores, D-caches on and off); `icache_check` and `dcache_check` gain snoop tests and mutants. Two `data_memory` LL/SC faults fixed (mips32_1 README rev 7.4). `DCACHE_ENABLE` stays 0 until the fit. | Kyle D. Gilsdorf |
 | 2026-11-08 | `FEAT-015` step 4: new `dcache_4kb`, a per-core 4 KB write-through D-cache between each core and the data arbiter; `mips32_1x4` parameter `DCACHE_ENABLE` (default 0, which builds it as wires) until snooping lands. Load hits return with no wait; misses fill the line with four beats; stores are forwarded with one wait and update a cached line by byte lane, or drop it for an unaligned word store (BUG-038); uncached stores in the window keep cached lines current. Each core's CACHE D-cache invalidate operations clear its D-cache. New `make dcache_check` (reference model, 15,000+ checks, three mutants) and `make dcache_core_check` (differential, real cores). | Kyle D. Gilsdorf |
 | 2026-11-08 | `FEAT-015` step 3: `icache_4kb` caches a burst only if HPROT[3] (cacheable) is set as well as the address being in the SDRAM window; the core now drives HPROT[3] from its MMU (kseg0 and mapped pages with N=0), so kseg1 fetches of SDRAM are no longer cached. `icache_check` gains T4b (uncached bursts on a valid line are forwarded, uncached misses do not fill). `icache_smc_check` boots through two TLB entries (N=1 and N=0) and kseg1 and checks HPROT[3] on every fetch and store; a mutant forcing it high must fail. | Kyle D. Gilsdorf |

@@ -180,7 +180,7 @@ COH_CHECK_WAITS ?= 0 3
 coh_check:
 	@rm -rf obj_dir_coh_tb coh_check.log
 	@CCACHE_DISABLE=1 $(VERILATOR) --binary --timing -j $(VERILATOR_BUILD_JOBS) -Wno-fatal -Wno-lint -Wno-style -Wno-TIMESCALEMOD -Wno-MULTITOP -sv \
-	    --top-module mips32_1x4_coh_tb $(addprefix -I,$(VERILOG_INCLUDE)) --Mdir obj_dir_coh_tb -o sim \
+	    --top-module mips32_1x4_coh_tb -I$(MIPS32_1X4_HVL_DIRECTORY) $(addprefix -I,$(VERILOG_INCLUDE)) --Mdir obj_dir_coh_tb -o sim \
 	    $(VERILOG_HDL_FILES) $(MIPS32_1X4_HVL_DIRECTORY)/mips32_1x4_coh_tb.sv \
 	    > obj_dir_coh_tb.log 2>&1 || { cat obj_dir_coh_tb.log; exit 1; }
 	@for w in $(COH_CHECK_WAITS); do \
@@ -195,7 +195,7 @@ coh_check:
 	@# Same program with the D-caches off (wires): LL/SC and the I-cache snoop still hold
 	@rm -rf obj_dir_coh_nc_tb
 	@CCACHE_DISABLE=1 $(VERILATOR) --binary --timing -j $(VERILATOR_BUILD_JOBS) -Wno-fatal -Wno-lint -Wno-style -Wno-TIMESCALEMOD -Wno-MULTITOP -sv \
-	    --top-module mips32_1x4_coh_tb -GDCACHE_EN=0 $(addprefix -I,$(VERILOG_INCLUDE)) --Mdir obj_dir_coh_nc_tb -o sim \
+	    --top-module mips32_1x4_coh_tb -GDCACHE_EN=0 -I$(MIPS32_1X4_HVL_DIRECTORY) $(addprefix -I,$(VERILOG_INCLUDE)) --Mdir obj_dir_coh_nc_tb -o sim \
 	    $(VERILOG_HDL_FILES) $(MIPS32_1X4_HVL_DIRECTORY)/mips32_1x4_coh_tb.sv \
 	    > obj_dir_coh_nc_tb.log 2>&1 || { cat obj_dir_coh_nc_tb.log; exit 1; }
 	@for w in $(COH_CHECK_WAITS); do \
@@ -206,6 +206,28 @@ coh_check:
 	@if ./obj_dir_coh_nc_tb/sim +MUT_NO_ISNOOP | tee -a coh_check.log | grep -q '^PASS: mips32_1x4_coh_tb'; then \
 		echo "FAIL: mutant +MUT_NO_ISNOOP not caught"; exit 1; fi
 	@echo "PASS: coh_check"
+
+# FEAT-015 step 6 measurement: W1 (private data, mips32_1x4_perf_tb) and W2 (the coherency
+# program) with D-caches on and off at fixed bus latencies. Prints PERF lines; fails only if
+# a run gives wrong results.
+PERF_LATS ?= 0 4 8
+
+perf_report: coh_check
+	@rm -rf obj_dir_perf_tb obj_dir_perf_nc_tb perf_report.log
+	@for en in 1 0; do \
+		obj=obj_dir_perf_tb; [ $$en = 0 ] && obj=obj_dir_perf_nc_tb; \
+		CCACHE_DISABLE=1 $(VERILATOR) --binary --timing -j $(VERILATOR_BUILD_JOBS) -Wno-fatal -Wno-lint -Wno-style -Wno-TIMESCALEMOD -Wno-MULTITOP -sv \
+		    --top-module mips32_1x4_perf_tb -GDCACHE_EN=$$en -I$(MIPS32_1X4_HVL_DIRECTORY) $(addprefix -I,$(VERILOG_INCLUDE)) --Mdir $$obj -o sim \
+		    $(VERILOG_HDL_FILES) $(MIPS32_1X4_HVL_DIRECTORY)/mips32_1x4_perf_tb.sv \
+		    > $$obj.log 2>&1 || { cat $$obj.log; exit 1; }; \
+	done
+	@for l in $(PERF_LATS); do \
+		for b in obj_dir_perf_tb obj_dir_perf_nc_tb obj_dir_coh_tb obj_dir_coh_nc_tb; do \
+			./$$b/sim +LAT=$$l | tee -a perf_report.log | grep -E '^PERF|^FAIL'; \
+		done; \
+	done
+	@test "$$(grep -cE '^PASS: mips32_1x4_(perf|coh)_tb' perf_report.log)" -eq $$(( 4 * $(words $(PERF_LATS)) ))
+	@echo "PASS: perf_report"
 
 irq_check:
 	@rm -rf obj_dir_irq_tb irq_check.log
