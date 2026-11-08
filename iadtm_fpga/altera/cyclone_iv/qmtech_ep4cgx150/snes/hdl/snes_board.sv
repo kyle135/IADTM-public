@@ -6,22 +6,30 @@
 //  Module:      snes_board
 //  Description:
 //      The SNES on the master clock with its outputs for the board: snes, snes_ppu and snes_apu,
-//      a LoROM cartridge in block RAM loaded at build time, a line-doubled VGA picture, 1-bit
-//      audio and two controller ports.
+//      a line-doubled VGA picture, 1-bit audio and two controller ports. The cartridge:
+//        - From power-up, a 32 KB LoROM in block RAM, built in (the demo by default).
+//        - Once snes_uart_loader has received a ROM over the UART, that ROM from the SDRAM
+//          (snes_cart_sdram, up to 4 MB, LoROM or HiROM), with the SRAM size its loader
+//          header gave. The SNES is held in reset while the ROM arrives.
+//        - SRAM, up to 128 KB, in block RAM. It is not kept over a power cycle.
+//      snes_cart_map decodes the A-bus address for whichever cartridge is in use.
 //
-//  Date:        2026-11-07
+//  Date:        2026-11-08
 //---------------------------------------------------------------------------------------
 `default_nettype none
 module snes_board
 #(  //------------------------------------------//---------------------------------------
     // Parameters                               // Descriptions
     //------------------------------------------//---------------------------------------
-    parameter int          ROM_ADR = 18         // Cartridge bytes, log 2: 256 KB fits the M9Ks
+    parameter int          DEMO_ADR     = 15,   // Built-in ROM bytes, log 2
+    parameter int          CLKS_PER_BIT = 23,   // UART: 21.477 MHz / 921,600 baud
+    parameter int          T_PU_US      = 200   // SDRAM power-up wait [us]
 )
 (   //------------------------------------------//---------------------------------------
     // Clocks and resets                        // Descriptions
     //------------------------------------------//---------------------------------------
     input  wire           i_clk,                // [CLK] 21.477 MHz master clock
+    input  wire           i_clk2,               // [CLK] Twice that, edges aligned
     input  wire           i_rst_n,              // Active-low synchronous reset
     //------------------------------------------//---------------------------------------
     // Outputs                                  // Descriptions
@@ -39,7 +47,28 @@ module snes_board
     input  wire           i_joy_d1_n,           // Port 1 data, low is pressed
     input  wire           i_joy_d2_n,           // Port 2 data, low is pressed
     output wire           o_frame,              // Toggles with each frame
-    output wire           o_overrun             // A line ran out of time (sticky)
+    output wire           o_overrun,            // A line ran out of time (sticky)
+    output wire           o_loading,            // A ROM is arriving over the UART
+    //------------------------------------------//---------------------------------------
+    // UART                                     // Descriptions
+    //------------------------------------------//---------------------------------------
+    input  wire           i_rxd,                // From the PC
+    output wire           o_txd,                // To the PC
+    //------------------------------------------//---------------------------------------
+    // SDRAM                                    // Descriptions
+    //------------------------------------------//---------------------------------------
+    output wire           o_sd_clk,             // Clock
+    output wire           o_sd_cke,             // Clock enable
+    output wire           o_sd_cs_n,            // Chip select
+    output wire           o_sd_ras_n,           // Row address strobe
+    output wire           o_sd_cas_n,           // Column address strobe
+    output wire           o_sd_we_n,            // Write enable
+    output wire           o_sd_dqm,             // Both byte masks
+    output wire  [1:0]    o_sd_ba,              // Bank
+    output wire  [12:0]   o_sd_a,               // Address
+    output wire  [15:0]   o_sd_dq,              // Write data
+    output wire           o_sd_dq_oe,           // Drive o_sd_dq
+    input  wire  [15:0]   i_sd_dq               // Read data
 );
 
     //-----------------------------------------------------------------------------------
@@ -53,15 +82,34 @@ module snes_board
     //-----------------------------------------------------------------------------------
     // Registered signals (flip-flop outputs)
     (* ramstyle = "M9K, no_rw_check", ram_init_file = "snes_rom.mif" *)
-    logic [7:0]  r_rom [0:(1<<ROM_ADR)-1];
-    logic [7:0]  r_rom_q;                       // Cartridge read
+    logic [7:0]  r_rom [0:(1<<DEMO_ADR)-1];     // Built-in ROM
+    logic [7:0]  r_rom_q;
+    (* ramstyle = "M9K, no_rw_check" *)
+    logic [7:0]  r_sram [0:131071];             // Cartridge SRAM
+    logic [7:0]  r_sram_q;
+    logic        r_ph;                          // Toggles every clock, for snes_cart_sdram
     logic        r_frame;
     logic        r_vblank_q;
 
     // Wire / connectivity signals
-    // verilator lint_off UNUSEDSIGNAL
-    wire  [23:0] w_cart_adr;                    // LoROM ignores bits 23 and 15
-    // verilator lint_on UNUSEDSIGNAL
+    wire  [23:0] w_cart_adr;
+    wire         w_cart_wr;
+    wire  [7:0]  w_cart_dat;
+    wire         w_rom_sel;
+    wire  [21:0] w_rom_adr;
+    wire         w_sram_sel;
+    wire  [16:0] w_sram_adr;
+    wire  [15:0] w_sd_word;
+    wire         w_core_rst_n;                  // SNES reset, held while loading
+    wire         w_wr_tgl;
+    wire  [21:1] w_wr_word;
+    wire  [15:0] w_wr_dat;
+    wire         w_wr_ack;
+    wire         w_loaded;
+    wire         w_hirom;
+    wire  [21:0] w_rom_mask;
+    wire         w_sram_en;
+    wire  [16:0] w_sram_mask;
     wire  [1:0]  w_port1;
     wire  [1:0]  w_port2;
     wire         w_joy_latch;
@@ -90,23 +138,37 @@ module snes_board
     wire  [15:0] w_left;
     wire  [15:0] w_right;
     wire         w_sample_valid;
-    wire  [ROM_ADR-1:0] w_rom_adr;
 
     //-----------------------------------------------------------------------------------
     //  Continuous assignments and combinational logic
     //-----------------------------------------------------------------------------------
-    assign w_rom_adr = ROM_ADR'({w_cart_adr[22:16], w_cart_adr[14:0]});
-    assign o_frame   = r_frame;
+    assign o_frame      = r_frame;
+    assign w_core_rst_n = i_rst_n && !o_loading;
+    // SRAM, else ROM: the loaded one from the SDRAM, or the built-in one
+    assign w_cart_dat   = w_sram_sel ? r_sram_q
+                        : !w_rom_sel ? 8'h00
+                        : !w_loaded  ? r_rom_q
+                        : w_rom_adr[0] ? w_sd_word[15:8] : w_sd_word[7:0];
 
     //-----------------------------------------------------------------------------------
     //  Sequential logic
     //-----------------------------------------------------------------------------------
     always_ff @(posedge i_clk) begin : ROM_READ
-        r_rom_q <= r_rom[w_rom_adr];
+        r_rom_q <= r_rom[w_rom_adr[DEMO_ADR-1:0]];
     end : ROM_READ
 
+    always_ff @(posedge i_clk) begin : SRAM_ACCESS
+        r_sram_q <= r_sram[w_sram_adr];
+        if (w_cart_wr && w_sram_sel) r_sram[w_sram_adr] <= w_wdat;
+    end : SRAM_ACCESS
+
+    always_ff @(posedge i_clk) begin : PHASE
+        if (!i_rst_n) r_ph <= 1'b0;
+        else          r_ph <= !r_ph;
+    end : PHASE
+
     always_ff @(posedge i_clk) begin : FRAME_COUNT
-        if (!i_rst_n) begin
+        if (!w_core_rst_n) begin
             r_frame    <= 1'b0;
             r_vblank_q <= 1'b0;
         end
@@ -119,25 +181,98 @@ module snes_board
     //-----------------------------------------------------------------------------------
     //  Module instances
     //-----------------------------------------------------------------------------------
+    // The built-in ROM until one is loaded
+    snes_cart_map
+    u_map
+    (   //-----------------------------------------//------------------------------------
+        // Ports                                   // Direction, width, description
+        //-----------------------------------------//------------------------------------
+        .i_adr              ( w_cart_adr        ), // [I][24]  A-bus address
+        .i_hirom            ( w_loaded && w_hirom ), // [I][1] HiROM
+        .i_rom_mask         ( w_loaded ? w_rom_mask : 22'((1 << DEMO_ADR) - 1) ), // [I][22] ROM size
+        .i_sram_en          ( w_loaded && w_sram_en ), // [I][1] SRAM present
+        .i_sram_mask        ( w_sram_mask       ), // [I][17]  SRAM size
+        .o_rom_sel          ( w_rom_sel         ), // [O][1]   In ROM
+        .o_rom_adr          ( w_rom_adr         ), // [O][22]  ROM byte
+        .o_sram_sel         ( w_sram_sel        ), // [O][1]   In SRAM
+        .o_sram_adr         ( w_sram_adr        )); // [O][17]  SRAM byte
+
+    snes_cart_sdram
+    #(  //-----------------------------------------//------------------------------------
+        // Parameters                              // Descriptions
+        //-----------------------------------------//------------------------------------
+        .T_PU_US            ( T_PU_US           )) // Power-up wait
+    u_sdram
+    (   //-----------------------------------------//------------------------------------
+        // Ports                                   // Direction, width, description
+        //-----------------------------------------//------------------------------------
+        .i_clk2             ( i_clk2            ), // [I][1]   Twice the master clock
+        .i_rst_n            ( i_rst_n           ), // [I][1]   Reset active-low
+        .i_ph               ( r_ph              ), // [I][1]   Master clock phase
+        .i_rd_sel           ( w_loaded && !o_loading && w_rom_sel ), // [I][1] ROM read
+        .i_rd_word          ( w_rom_adr[21:1]   ), // [I][21]  ROM word
+        .o_word             ( w_sd_word         ), // [O][16]  Word read
+        .i_wr_tgl           ( w_wr_tgl          ), // [I][1]   Write request
+        .i_wr_word          ( w_wr_word         ), // [I][21]  Write word
+        .i_wr_dat           ( w_wr_dat          ), // [I][16]  Write data
+        .o_wr_ack           ( w_wr_ack          ), // [O][1]   Write done
+        .o_ready            (                   ), // [O][1]   Initialised
+        .o_sd_clk           ( o_sd_clk          ), // [O][1]   SDRAM clock
+        .o_sd_cke           ( o_sd_cke          ), // [O][1]   Clock enable
+        .o_sd_cs_n          ( o_sd_cs_n         ), // [O][1]   Chip select
+        .o_sd_ras_n         ( o_sd_ras_n        ), // [O][1]   RAS
+        .o_sd_cas_n         ( o_sd_cas_n        ), // [O][1]   CAS
+        .o_sd_we_n          ( o_sd_we_n         ), // [O][1]   WE
+        .o_sd_dqm           ( o_sd_dqm          ), // [O][1]   Byte masks
+        .o_sd_ba            ( o_sd_ba           ), // [O][2]   Bank
+        .o_sd_a             ( o_sd_a            ), // [O][13]  Address
+        .o_sd_dq            ( o_sd_dq           ), // [O][16]  Write data
+        .o_sd_dq_oe         ( o_sd_dq_oe        ), // [O][1]   Drive DQ
+        .i_sd_dq            ( i_sd_dq           )); // [I][16]  Read data
+
+    snes_uart_loader
+    #(  //-----------------------------------------//------------------------------------
+        // Parameters                              // Descriptions
+        //-----------------------------------------//------------------------------------
+        .CLKS_PER_BIT       ( CLKS_PER_BIT      )) // Bit time
+    u_loader
+    (   //-----------------------------------------//------------------------------------
+        // Ports                                   // Direction, width, description
+        //-----------------------------------------//------------------------------------
+        .i_clk              ( i_clk             ), // [I][1]   Clock
+        .i_rst_n            ( i_rst_n           ), // [I][1]   Reset active-low
+        .i_rxd              ( i_rxd             ), // [I][1]   UART in
+        .o_txd              ( o_txd             ), // [O][1]   UART out
+        .o_wr_tgl           ( w_wr_tgl          ), // [O][1]   Write request
+        .o_wr_word          ( w_wr_word         ), // [O][21]  Write word
+        .o_wr_dat           ( w_wr_dat          ), // [O][16]  Write data
+        .i_wr_ack           ( w_wr_ack          ), // [I][1]   Write done
+        .o_loading          ( o_loading         ), // [O][1]   Loading
+        .o_loaded           ( w_loaded          ), // [O][1]   Loaded
+        .o_hirom            ( w_hirom           ), // [O][1]   HiROM
+        .o_rom_mask         ( w_rom_mask        ), // [O][22]  ROM size
+        .o_sram_en          ( w_sram_en         ), // [O][1]   SRAM present
+        .o_sram_mask        ( w_sram_mask       )); // [O][17]  SRAM size
+
     snes
     u_snes
     (   //-----------------------------------------//------------------------------------
         // Ports                                   // Direction, width, description
         //-----------------------------------------//------------------------------------
         .i_clk              ( i_clk             ), // [I][1]   Clock
-        .i_rst_n            ( i_rst_n           ), // [I][1]   Reset active-low
+        .i_rst_n            ( w_core_rst_n      ), // [I][1]   Reset active-low
         .i_port1            ( w_port1           ), // [I][2]   Controller 1
         .i_port2            ( w_port2           ), // [I][2]   Controller 2
         .i_overscan         ( w_regs[SETINI_OVERSCAN] ), // [I][1] 239 lines
         .i_interlace        ( w_regs[SETINI_INTERLACE] ), // [I][1] Interlace
         .o_field            ( w_field           ), // [O][1]   Interlace field
-        .i_cart_dat         ( r_rom_q           ), // [I][8]   Cartridge data
+        .i_cart_dat         ( w_cart_dat        ), // [I][8]   Cartridge data
         .i_bbus_dat         ( w_ppu_hit ? w_ppu_dat : 8'h00 ), // [I][8] B-bus read data
         .i_abort_n          ( 1'b1              ), // [I][1]   Abort
         .i_apu_from         ( w_apu_from        ), // [I][32]  APU ports
         .o_cart_adr         ( w_cart_adr        ), // [O][24]  Cartridge address
         .o_cart_rd          (                   ), // [O][1]   Cartridge read
-        .o_cart_wr          (                   ), // [O][1]   Cartridge write
+        .o_cart_wr          ( w_cart_wr         ), // [O][1]   Cartridge write
         .o_bbus_adr         ( w_bbus_adr        ), // [O][8]   B-bus address
         .o_bbus_rd          (                   ), // [O][1]   B-bus read
         .o_bbus_wr          (                   ), // [O][1]   B-bus write
@@ -161,7 +296,7 @@ module snes_board
         // Ports                                   // Direction, width, description
         //-----------------------------------------//------------------------------------
         .i_clk              ( i_clk             ), // [I][1]   Clock
-        .i_rst_n            ( i_rst_n           ), // [I][1]   Reset active-low
+        .i_rst_n            ( w_core_rst_n      ), // [I][1]   Reset active-low
         .i_latch            ( w_joy_latch       ), // [I][1]   Latch from the core
         .i_clk1_stb         ( w_joy_clk1        ), // [I][1]   Port 1 strobe
         .i_clk2_stb         ( w_joy_clk2        ), // [I][1]   Port 2 strobe
@@ -179,7 +314,7 @@ module snes_board
         // Ports                                   // Direction, width, description
         //-----------------------------------------//------------------------------------
         .i_clk              ( i_clk             ), // [I][1]   Clock
-        .i_rst_n            ( i_rst_n           ), // [I][1]   Reset active-low
+        .i_rst_n            ( w_core_rst_n      ), // [I][1]   Reset active-low
         .i_adr              ( w_bbus_adr        ), // [I][8]   B-bus address
         .i_dat              ( w_wdat            ), // [I][8]   Write data
         .i_wr_stb           ( w_bbus_wr_stb     ), // [I][1]   Write strobe
@@ -206,7 +341,7 @@ module snes_board
         // Ports                                   // Direction, width, description
         //-----------------------------------------//------------------------------------
         .i_clk              ( i_clk             ), // [I][1]   Clock
-        .i_rst_n            ( i_rst_n           ), // [I][1]   Reset active-low
+        .i_rst_n            ( w_core_rst_n      ), // [I][1]   Reset active-low
         .i_apu_to           ( w_apu_to          ), // [I][32]  Ports from the CPU
         .i_apu_wr           ( w_apu_wr          ), // [I][4]   Port strobes
         .o_apu_from         ( w_apu_from        ), // [O][32]  Ports to the CPU
@@ -220,7 +355,7 @@ module snes_board
         // Ports                                   // Direction, width, description
         //-----------------------------------------//------------------------------------
         .i_clk              ( i_clk             ), // [I][1]   Clock
-        .i_rst_n            ( i_rst_n           ), // [I][1]   Reset active-low
+        .i_rst_n            ( w_core_rst_n      ), // [I][1]   Reset active-low
         .i_v                ( w_v               ), // [I][9]   V counter
         .i_pix_valid        ( w_pix_valid       ), // [I][1]   Pixel strobe
         .i_x                ( w_pix_x           ), // [I][8]   Column
@@ -239,7 +374,7 @@ module snes_board
         // Ports                                   // Direction, width, description
         //-----------------------------------------//------------------------------------
         .i_clk              ( i_clk             ), // [I][1]   Clock
-        .i_rst_n            ( i_rst_n           ), // [I][1]   Reset active-low
+        .i_rst_n            ( w_core_rst_n      ), // [I][1]   Reset active-low
         .i_sample           ( w_left            ), // [I][16]  Sample
         .i_valid            ( w_sample_valid    ), // [I][1]   Sample strobe
         .o_bit              ( o_audio_l         )); // [O][1]   Output
@@ -250,7 +385,7 @@ module snes_board
         // Ports                                   // Direction, width, description
         //-----------------------------------------//------------------------------------
         .i_clk              ( i_clk             ), // [I][1]   Clock
-        .i_rst_n            ( i_rst_n           ), // [I][1]   Reset active-low
+        .i_rst_n            ( w_core_rst_n      ), // [I][1]   Reset active-low
         .i_sample           ( w_right           ), // [I][16]  Sample
         .i_valid            ( w_sample_valid    ), // [I][1]   Sample strobe
         .o_bit              ( o_audio_r         )); // [O][1]   Output

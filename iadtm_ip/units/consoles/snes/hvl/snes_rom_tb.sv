@@ -1,7 +1,7 @@
 `timescale 1ns/1ps
 `default_nettype none
 
-// Runs a third-party LoROM image on `snes` plus snes_ppu and snes_apu and reads the results
+// Runs a third-party LoROM or HiROM image on `snes` plus snes_ppu and snes_apu and reads the results
 // from VRAM, as text in the layout of the gilyon/snes-tests ROMs (tilemap at word 0), then
 // checks that the rendered picture shows the same text:
 //   $0032 "Success" or "Failed"   $006E test number   $00A1 "Invalid test order"
@@ -14,6 +14,12 @@
 // +WEAVE writes both fields woven instead: 448 lines of 512, one value each, for interlaced ROMs.
 // +FRAME_EVERY=<k> also writes <file>.<frame> every k frames, for animated ROMs.
 // +JOY1=<hex> holds pad 1's buttons, as in $4218/$4219, from +JOY1_FROM=<frame> to +JOY1_TO=<frame>.
+// The cartridge is decoded by snes_cart_map: HiROM when the header at $FFC0 is the valid one (or
+// with +HIROM), with the SRAM size its header gives. +CART_LAT=<n> makes ROM reads as slow as
+// the board's SDRAM at its worst: after each address change the data is wrong (8'hEE) until n
+// clocks later. 0, the default, reads the ROM at once.
+// With +PROBES=<n> as well, at frame +FRAME_AT WRAM $40 on must hold the markers $A0, $A1 ... and
+// $4F the $5A written to SRAM: the far reads of an image from snes_demo_rom.py --sfc.
 module snes_rom_tb;
     localparam int ROM_MAX_BYTES  = 4194304;
     localparam int CLOCKS_PER_LINE = 1364;
@@ -35,11 +41,38 @@ module snes_rom_tb;
     logic rst_n = 1'b0;
     logic joy_a = 1'b0;
     logic [7:0] rom [0:ROM_MAX_BYTES-1];
-    int rom_mask = 0;
+    logic [21:0] rom_mask = '0;
+    logic [7:0] sram [0:131071];
+    logic [16:0] sram_mask = '0;
+    logic sram_en = 1'b0;
+    logic hirom = 1'b0;
+    int cart_lat = 0;
     wire [23:0] cart_adr;
+    wire cart_wr;
     wire [7:0] bbus_adr, wdat, ppu_dat;
     wire bbus_rd_stb, bbus_wr_stb, ppu_hit, vblank, hblank;
-    wire [21:0] rom_adr = 22'({cart_adr[22:16], cart_adr[14:0]} & rom_mask);
+    wire [21:0] rom_adr;
+    wire [16:0] sram_adr;
+    wire rom_sel, sram_sel;
+    // ROM reads as slow as +CART_LAT: wrong until that many clocks after the address changes.
+    logic [23:0] lat_adr_q = '0;
+    int lat_age = 0;
+    logic [7:0] lat_q = 8'hEE;
+    wire [7:0] cart_dat = sram_sel ? sram[sram_adr] : (cart_lat == 0) ? rom[rom_adr] : lat_q;
+    always @(posedge clk) begin
+        int age;
+        age = (cart_adr != lat_adr_q) ? 1 : lat_age + 1;
+        lat_adr_q <= cart_adr;
+        lat_age   <= (age > 255) ? 255 : age;
+        lat_q     <= (age >= cart_lat) ? rom[rom_adr] : 8'hEE;
+        if (cart_wr && sram_sel) sram[sram_adr] <= wdat;
+    end
+
+    snes_cart_map map (
+        .i_adr(cart_adr), .i_hirom(hirom), .i_rom_mask(rom_mask), .i_sram_en(sram_en),
+        .i_sram_mask(sram_mask), .o_rom_sel(rom_sel), .o_rom_adr(rom_adr), .o_sram_sel(sram_sel),
+        .o_sram_adr(sram_adr)
+    );
     wire [31:0] apu_to, apu_from;
     wire [3:0] apu_wr;
     wire [8:0] h, v;
@@ -72,9 +105,9 @@ module snes_rom_tb;
 
     snes dut (
         .i_clk(clk), .i_rst_n(rst_n), .i_port1({1'b0, joy_a || pad1_sh[15]}), .i_port2(2'b00),
-        .i_overscan(regs[8*8'h33 + 2]), .i_interlace(regs[8*8'h33]), .o_field(field), .i_cart_dat(rom[rom_adr]),
+        .i_overscan(regs[8*8'h33 + 2]), .i_interlace(regs[8*8'h33]), .o_field(field), .i_cart_dat(cart_dat),
         .i_bbus_dat(ppu_hit ? ppu_dat : 8'h00), .i_abort_n(1'b1), .i_apu_from(apu_from),
-        .o_cart_adr(cart_adr), .o_cart_rd(), .o_cart_wr(), .o_bbus_adr(bbus_adr),
+        .o_cart_adr(cart_adr), .o_cart_rd(), .o_cart_wr(cart_wr), .o_bbus_adr(bbus_adr),
         .o_bbus_rd(), .o_bbus_wr(), .o_bbus_rd_stb(bbus_rd_stb), .o_bbus_wr_stb(bbus_wr_stb),
         .o_wdat(wdat), .o_joy_latch(joy_latch), .o_joy_clk1(joy_clk1), .o_joy_clk2(), .o_dot_tick(dot_tick), .o_h(h),
         .o_v(v), .o_vblank(vblank), .o_hblank(hblank), .o_apu_to(apu_to), .o_apu_wr(apu_wr)
@@ -164,11 +197,31 @@ module snes_rom_tb;
         $fclose(fd);
         if (n == 0) $fatal(1, "ROM is empty");
         // Sizes that are not a power of two read as zeros above their end.
-        rom_mask = 1;
-        while (rom_mask < n) rom_mask = rom_mask * 2;
-        rom_mask = rom_mask - 1;
-        $display("snes_rom_tb: %s, %0d bytes", path, n);
+        begin
+            int size = 1;
+            while (size < n) size = size * 2;
+            rom_mask = 22'(size - 1);
+        end
+        // HiROM if its header is the one whose checksum and complement agree
+        hirom = $test$plusargs("HIROM") || (header_ok(32'hFFC0, n) && !header_ok(32'h7FC0, n));
+        begin
+            int base = hirom ? 32'hFFC0 : 32'h7FC0;
+            int code = int'(rom[base + 32'h18]);
+            sram_en = (code != 0) && (code <= 7);
+            sram_mask = sram_en ? 17'((1024 << code) - 1) : 17'd0;
+        end
+        $display("snes_rom_tb: %s, %0d bytes, %s, SRAM %0d bytes, ROM latency %0d", path, n,
+                 hirom ? "HiROM" : "LoROM", sram_en ? int'(sram_mask) + 1 : 0, cart_lat);
     endtask
+
+    // A header whose checksum and its complement add up to $FFFF
+    function automatic logic header_ok(input int base, input int n);
+        logic [15:0] chk, cpl;
+        if (base + 32'h20 > n) return 1'b0;
+        cpl = {rom[base + 32'h1D], rom[base + 32'h1C]};
+        chk = {rom[base + 32'h1F], rom[base + 32'h1E]};
+        return (chk ^ cpl) == 16'hFFFF;
+    endfunction
 
     initial begin
         string path;
@@ -185,6 +238,7 @@ module snes_rom_tb;
         int frame_at = 0;
         int frame_every = 0;
         int picture_errors = 0;
+        int probes = 0;
 
         if (!$value$plusargs("ROM=%s", path)) $fatal(1, "usage: +ROM=<path>");
         void'($value$plusargs("MAX_CLOCKS=%d", max_clocks));
@@ -193,6 +247,7 @@ module snes_rom_tb;
         void'($value$plusargs("JOY1=%h", pad1_buttons));
         void'($value$plusargs("JOY1_FROM=%d", pad1_from));
         void'($value$plusargs("JOY1_TO=%d", pad1_to));
+        void'($value$plusargs("CART_LAT=%d", cart_lat));
         load_rom(path);
 
         repeat (3) @(negedge clk);
@@ -209,6 +264,15 @@ module snes_rom_tb;
             write_frame(frame_out);
             $display("snes_rom_tb: frame %0d written, overrun %0d, INIDISP %02x, BGMODE %02x",
                      frame_at, overrun, ppu.r_regs[7:0], ppu.r_regs[8*5 +: 8]);
+            if ($value$plusargs("PROBES=%d", probes)) begin
+                for (int i = 0; i < probes; i++)
+                    if (dut.r_wram[17'h40 + i] != 8'(8'hA0 + i))
+                        $fatal(1, "snes_rom_tb: far read %0d got %02x, want %02x", i, dut.r_wram[17'h40 + i],
+                               8'(8'hA0 + i));
+                if (dut.r_wram[17'h4F] != 8'h5A)
+                    $fatal(1, "snes_rom_tb: SRAM read back %02x, want 5a", dut.r_wram[17'h4F]);
+                $display("snes_rom_tb: %0d far reads got their markers; SRAM reads back", probes);
+            end
             $finish;
         end
 

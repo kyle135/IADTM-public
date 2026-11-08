@@ -5,12 +5,13 @@
 //  File:        snes_board_top.sv
 //  Module:      snes_board_top
 //  Description:
-//      QMTECH EP4CGX150 pins for snes_board: 50 MHz in, a PLL for the 21.477 MHz master clock,
-//      a reset held until the PLL locks, the 12-bit VGA module, two audio pins and two
-//      controller ports. LED 0
-//      blinks with the frames; LED 1 lights if a line ran out of time.
+//      QMTECH EP4CGX150 pins for snes_board: 50 MHz in, a PLL for the 21.477 MHz master clock
+//      and twice that for the SDRAM engine, a reset held until the PLL locks, the 12-bit VGA
+//      module, two audio pins, two controller ports, the CP2102 UART for loading ROMs and the
+//      core board's SDRAM. LED 0 blinks with the frames; LED 1 lights while a ROM is
+//      loading or if a line ran out of time.
 //
-//  Date:        2026-11-07
+//  Date:        2026-11-08
 //---------------------------------------------------------------------------------------
 `default_nettype none
 module snes_board_top
@@ -41,6 +42,26 @@ module snes_board_top
     input  wire           I_JOY_D1_N,           // Port 1 data
     input  wire           I_JOY_D2_N,           // Port 2 data
     //------------------------------------------//---------------------------------------
+    // CP2102 UART                              // Descriptions
+    //------------------------------------------//---------------------------------------
+    input  wire           I_UART_RXD,           // From the PC
+    output wire           O_UART_TXD,           // To the PC
+    output wire           O_UART_GND,           // Ground reference for the module
+    //------------------------------------------//---------------------------------------
+    // SDRAM #1 (core board)                    // Descriptions
+    //------------------------------------------//---------------------------------------
+    output wire           O_SD_CLK,             // Clock
+    output wire           O_SD_CKE,             // Clock enable
+    output wire           O_SD_CS_N,            // Chip select
+    output wire           O_SD_RAS_N,           // Row address strobe
+    output wire           O_SD_CAS_N,           // Column address strobe
+    output wire           O_SD_WE_N,            // Write enable
+    output wire           O_SD_LDQM,            // DQ[7:0] mask
+    output wire           O_SD_UDQM,            // DQ[15:8] mask
+    output wire  [1:0]    O_SD_BS,              // Bank
+    output wire  [12:0]   O_SD_A,               // Address
+    inout  wire  [15:0]   T_SD_DQ,              // Data
+    //------------------------------------------//---------------------------------------
     // Status                                   // Descriptions
     //------------------------------------------//---------------------------------------
     output wire  [1:0]    O_LEDS                // Active-low LEDs
@@ -62,6 +83,11 @@ module snes_board_top
 
     // Wire / connectivity signals
     wire         w_clk;                         // Master clock
+    wire         w_clk2;                        // Twice the master clock
+    wire         w_loading;
+    wire         w_sd_dqm;
+    wire  [15:0] w_sd_dq;
+    wire         w_sd_dq_oe;
     wire         w_locked;
     wire         w_rst_n;
     wire         w_frame;
@@ -77,7 +103,11 @@ module snes_board_top
     assign O_VGA_R = w_r[4:1];                  // The module has 4 bits per color
     assign O_VGA_G = w_g[4:1];
     assign O_VGA_B = w_b[4:1];
-    assign O_LEDS  = {!w_overrun, !r_blink};
+    assign O_LEDS  = {!(w_overrun || w_loading), !r_blink};
+    assign O_UART_GND = 1'b0;
+    assign O_SD_LDQM  = w_sd_dqm;
+    assign O_SD_UDQM  = w_sd_dqm;
+    assign T_SD_DQ    = w_sd_dq_oe ? w_sd_dq : 16'hZZZZ;
 
     //-----------------------------------------------------------------------------------
     //  Sequential logic
@@ -117,6 +147,7 @@ module snes_board_top
         //-----------------------------------------//------------------------------------
         .inclk0             ( I_CLK             ), // [I][1]   50 MHz
         .c0                 ( w_clk             ), // [O][1]   21.477 MHz
+        .c1                 ( w_clk2            ), // [O][1]   42.955 MHz
         .locked             ( w_locked          )); // [O][1]   Locked
 
     snes_board
@@ -125,6 +156,7 @@ module snes_board_top
         // Ports                                   // Direction, width, description
         //-----------------------------------------//------------------------------------
         .i_clk              ( w_clk             ), // [I][1]   Master clock
+        .i_clk2             ( w_clk2            ), // [I][1]   Twice the master clock
         .i_rst_n            ( w_rst_n           ), // [I][1]   Reset active-low
         .o_hsync            ( O_VGA_HSYNC       ), // [O][1]   Horizontal sync
         .o_vsync            ( O_VGA_VSYNC       ), // [O][1]   Vertical sync
@@ -139,7 +171,22 @@ module snes_board_top
         .i_joy_d1_n         ( I_JOY_D1_N        ), // [I][1]   Port 1 data
         .i_joy_d2_n         ( I_JOY_D2_N        ), // [I][1]   Port 2 data
         .o_frame            ( w_frame           ), // [O][1]   Frame toggle
-        .o_overrun          ( w_overrun         )); // [O][1]   Line overrun
+        .o_overrun          ( w_overrun         ), // [O][1]   Line overrun
+        .o_loading          ( w_loading         ), // [O][1]   Loading a ROM
+        .i_rxd              ( I_UART_RXD        ), // [I][1]   UART in
+        .o_txd              ( O_UART_TXD        ), // [O][1]   UART out
+        .o_sd_clk           ( O_SD_CLK          ), // [O][1]   SDRAM clock
+        .o_sd_cke           ( O_SD_CKE          ), // [O][1]   Clock enable
+        .o_sd_cs_n          ( O_SD_CS_N         ), // [O][1]   Chip select
+        .o_sd_ras_n         ( O_SD_RAS_N        ), // [O][1]   RAS
+        .o_sd_cas_n         ( O_SD_CAS_N        ), // [O][1]   CAS
+        .o_sd_we_n          ( O_SD_WE_N         ), // [O][1]   WE
+        .o_sd_dqm           ( w_sd_dqm          ), // [O][1]   Byte masks
+        .o_sd_ba            ( O_SD_BS           ), // [O][2]   Bank
+        .o_sd_a             ( O_SD_A            ), // [O][13]  Address
+        .o_sd_dq            ( w_sd_dq           ), // [O][16]  Write data
+        .o_sd_dq_oe         ( w_sd_dq_oe        ), // [O][1]   Drive DQ
+        .i_sd_dq            ( T_SD_DQ           )); // [I][16]  Read data
 
 endmodule : snes_board_top
 `default_nettype wire

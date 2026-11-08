@@ -15,6 +15,7 @@ set_global_assignment -name SYSTEMVERILOG_FILE ../../../../../../iadtm_ip/units/
 set_global_assignment -name SYSTEMVERILOG_FILE ../../../../../../iadtm_ip/units/consoles/snes/hdl/snes_apu.sv
 set_global_assignment -name SYSTEMVERILOG_FILE ../../../../../../iadtm_ip/units/consoles/snes/hdl/snes_audio_sdm.sv
 set_global_assignment -name SYSTEMVERILOG_FILE ../../../../../../iadtm_ip/units/consoles/snes/hdl/snes_bbus.sv
+set_global_assignment -name SYSTEMVERILOG_FILE ../../../../../../iadtm_ip/units/consoles/snes/hdl/snes_cart_map.sv
 set_global_assignment -name SYSTEMVERILOG_FILE ../../../../../../iadtm_ip/units/consoles/snes/hdl/snes_clkdiv.sv
 set_global_assignment -name SYSTEMVERILOG_FILE ../../../../../../iadtm_ip/units/consoles/snes/hdl/snes_cpu_io.sv
 set_global_assignment -name SYSTEMVERILOG_FILE ../../../../../../iadtm_ip/units/consoles/snes/hdl/snes_dma.sv
@@ -36,6 +37,8 @@ set_global_assignment -name SYSTEMVERILOG_FILE ../../../../../../iadtm_ip/units/
 set_global_assignment -name SYSTEMVERILOG_FILE ../../../../../../iadtm_ip/units/cpu/ricoh_5a22/hdl/ricoh_5a22_register_file.sv
 set_global_assignment -name SYSTEMVERILOG_FILE ../../../../../../iadtm_ip/units/cpu/sony_spc700/hdl/sony_spc700.sv
 set_global_assignment -name SYSTEMVERILOG_FILE ../hdl/snes_board.sv
+set_global_assignment -name SYSTEMVERILOG_FILE ../hdl/snes_cart_sdram.sv
+set_global_assignment -name SYSTEMVERILOG_FILE ../hdl/snes_uart_loader.sv
 set_global_assignment -name SYSTEMVERILOG_FILE ../hdl/snes_board_top.sv
 set_location_assignment PIN_B14 -to I_CLK
 set_instance_assignment -name IO_STANDARD "3.3-V LVTTL" -to I_CLK
@@ -90,3 +93,95 @@ set_location_assignment PIN_AC4 -to I_JOY_D2_N
 set_instance_assignment -name IO_STANDARD "3.3-V LVTTL" -to I_JOY_D2_N
 set_instance_assignment -name WEAK_PULL_UP_RESISTOR ON -to I_JOY_D1_N
 set_instance_assignment -name WEAK_PULL_UP_RESISTOR ON -to I_JOY_D2_N
+
+# CP2102 UART for loading ROMs (pins as the platform image: see ../syn/fpga_top.qsf)
+set_location_assignment PIN_AC19 -to I_UART_RXD
+set_location_assignment PIN_AE18 -to O_UART_TXD
+set_location_assignment PIN_AC18 -to O_UART_GND
+
+# SDRAM #1, core board bank 6 (pins as the platform image; BA0/BA1 are still marked VERIFY there)
+set_location_assignment PIN_B25 -to T_SD_DQ[0]
+set_location_assignment PIN_B26 -to T_SD_DQ[1]
+set_location_assignment PIN_C25 -to T_SD_DQ[2]
+set_location_assignment PIN_C26 -to T_SD_DQ[3]
+set_location_assignment PIN_D25 -to T_SD_DQ[4]
+set_location_assignment PIN_D26 -to T_SD_DQ[5]
+set_location_assignment PIN_E25 -to T_SD_DQ[6]
+set_location_assignment PIN_E26 -to T_SD_DQ[7]
+set_location_assignment PIN_H23 -to T_SD_DQ[8]
+set_location_assignment PIN_G24 -to T_SD_DQ[9]
+set_location_assignment PIN_G22 -to T_SD_DQ[10]
+set_location_assignment PIN_F24 -to T_SD_DQ[11]
+set_location_assignment PIN_F23 -to T_SD_DQ[12]
+set_location_assignment PIN_E24 -to T_SD_DQ[13]
+set_location_assignment PIN_D24 -to T_SD_DQ[14]
+set_location_assignment PIN_C24 -to T_SD_DQ[15]
+set_location_assignment PIN_L25 -to O_SD_A[0]
+set_location_assignment PIN_L26 -to O_SD_A[1]
+set_location_assignment PIN_M25 -to O_SD_A[2]
+set_location_assignment PIN_M26 -to O_SD_A[3]
+set_location_assignment PIN_N22 -to O_SD_A[4]
+set_location_assignment PIN_N23 -to O_SD_A[5]
+set_location_assignment PIN_N24 -to O_SD_A[6]
+set_location_assignment PIN_M22 -to O_SD_A[7]
+set_location_assignment PIN_M24 -to O_SD_A[8]
+set_location_assignment PIN_L23 -to O_SD_A[9]
+set_location_assignment PIN_K26 -to O_SD_A[10]
+set_location_assignment PIN_L24 -to O_SD_A[11]
+set_location_assignment PIN_K23 -to O_SD_A[12]
+set_location_assignment PIN_J25 -to O_SD_BS[0]
+set_location_assignment PIN_J26 -to O_SD_BS[1]
+set_location_assignment PIN_E22 -to O_SD_CLK
+set_location_assignment PIN_K24 -to O_SD_CKE
+set_location_assignment PIN_H26 -to O_SD_CS_N
+set_location_assignment PIN_H25 -to O_SD_RAS_N
+set_location_assignment PIN_G26 -to O_SD_CAS_N
+set_location_assignment PIN_G25 -to O_SD_WE_N
+set_location_assignment PIN_F26 -to O_SD_LDQM
+set_location_assignment PIN_H24 -to O_SD_UDQM
+set_instance_assignment -name IO_STANDARD "3.3-V LVTTL" -to T_SD_DQ[0]
+set_instance_assignment -name IO_STANDARD "3.3-V LVTTL" -to T_SD_DQ[1]
+set_instance_assignment -name IO_STANDARD "3.3-V LVTTL" -to T_SD_DQ[2]
+set_instance_assignment -name IO_STANDARD "3.3-V LVTTL" -to T_SD_DQ[3]
+set_instance_assignment -name IO_STANDARD "3.3-V LVTTL" -to T_SD_DQ[4]
+set_instance_assignment -name IO_STANDARD "3.3-V LVTTL" -to T_SD_DQ[5]
+set_instance_assignment -name IO_STANDARD "3.3-V LVTTL" -to T_SD_DQ[6]
+set_instance_assignment -name IO_STANDARD "3.3-V LVTTL" -to T_SD_DQ[7]
+set_instance_assignment -name IO_STANDARD "3.3-V LVTTL" -to T_SD_DQ[8]
+set_instance_assignment -name IO_STANDARD "3.3-V LVTTL" -to T_SD_DQ[9]
+set_instance_assignment -name IO_STANDARD "3.3-V LVTTL" -to T_SD_DQ[10]
+set_instance_assignment -name IO_STANDARD "3.3-V LVTTL" -to T_SD_DQ[11]
+set_instance_assignment -name IO_STANDARD "3.3-V LVTTL" -to T_SD_DQ[12]
+set_instance_assignment -name IO_STANDARD "3.3-V LVTTL" -to T_SD_DQ[13]
+set_instance_assignment -name IO_STANDARD "3.3-V LVTTL" -to T_SD_DQ[14]
+set_instance_assignment -name IO_STANDARD "3.3-V LVTTL" -to T_SD_DQ[15]
+set_instance_assignment -name IO_STANDARD "3.3-V LVTTL" -to O_SD_A[0]
+set_instance_assignment -name IO_STANDARD "3.3-V LVTTL" -to O_SD_A[1]
+set_instance_assignment -name IO_STANDARD "3.3-V LVTTL" -to O_SD_A[2]
+set_instance_assignment -name IO_STANDARD "3.3-V LVTTL" -to O_SD_A[3]
+set_instance_assignment -name IO_STANDARD "3.3-V LVTTL" -to O_SD_A[4]
+set_instance_assignment -name IO_STANDARD "3.3-V LVTTL" -to O_SD_A[5]
+set_instance_assignment -name IO_STANDARD "3.3-V LVTTL" -to O_SD_A[6]
+set_instance_assignment -name IO_STANDARD "3.3-V LVTTL" -to O_SD_A[7]
+set_instance_assignment -name IO_STANDARD "3.3-V LVTTL" -to O_SD_A[8]
+set_instance_assignment -name IO_STANDARD "3.3-V LVTTL" -to O_SD_A[9]
+set_instance_assignment -name IO_STANDARD "3.3-V LVTTL" -to O_SD_A[10]
+set_instance_assignment -name IO_STANDARD "3.3-V LVTTL" -to O_SD_A[11]
+set_instance_assignment -name IO_STANDARD "3.3-V LVTTL" -to O_SD_A[12]
+set_instance_assignment -name IO_STANDARD "3.3-V LVTTL" -to O_SD_BS[0]
+set_instance_assignment -name IO_STANDARD "3.3-V LVTTL" -to O_SD_BS[1]
+set_instance_assignment -name IO_STANDARD "3.3-V LVTTL" -to O_SD_CLK
+set_instance_assignment -name IO_STANDARD "3.3-V LVTTL" -to O_SD_CKE
+set_instance_assignment -name IO_STANDARD "3.3-V LVTTL" -to O_SD_CS_N
+set_instance_assignment -name IO_STANDARD "3.3-V LVTTL" -to O_SD_RAS_N
+set_instance_assignment -name IO_STANDARD "3.3-V LVTTL" -to O_SD_CAS_N
+set_instance_assignment -name IO_STANDARD "3.3-V LVTTL" -to O_SD_WE_N
+set_instance_assignment -name IO_STANDARD "3.3-V LVTTL" -to O_SD_LDQM
+set_instance_assignment -name IO_STANDARD "3.3-V LVTTL" -to O_SD_UDQM
+set_instance_assignment -name IO_STANDARD "3.3-V LVTTL" -to I_UART_RXD
+set_instance_assignment -name IO_STANDARD "3.3-V LVTTL" -to O_UART_TXD
+set_instance_assignment -name IO_STANDARD "3.3-V LVTTL" -to O_UART_GND
+set_instance_assignment -name FAST_OUTPUT_REGISTER ON -to O_SD_*
+set_instance_assignment -name FAST_OUTPUT_REGISTER ON -to T_SD_DQ[*]
+set_instance_assignment -name FAST_OUTPUT_ENABLE_REGISTER ON -to T_SD_DQ[*]
+set_instance_assignment -name FAST_INPUT_REGISTER ON -to T_SD_DQ[*]

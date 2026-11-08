@@ -5,7 +5,12 @@
 // VGA picture has the eight bars and a sprite that moves, sync keeps time, and audio plays a tone.
 // Two modelled pads answer on the controller pins, and steer the sprite.
 // +ROMHEX=<file> +FRAME_OUT=<file>
-module snes_board_tb;
+// With +LOAD=<file> it then sends that byte stream (from sw/snes_load.py --out) over the UART at
+// CPB clocks a bit, checks that the SNES is held while it arrives and that the loader answers
+// "K" and the sum of the ROM bytes, then checks the picture, a sprite move and the sound again, now from the
+// SDRAM model, and that WRAM $40 on holds +PROBES=<n> markers and $4F the SRAM's $5A (images
+// from sw/snes_demo_rom.py --sfc). The SDRAM model must see no protocol or timing violation.
+module snes_board_tb #(parameter int CPB = 23);
     localparam int LINE_CLOCKS  = 682;
     localparam int FRAMES       = 14;       // The demo uploads its sound first
     localparam int LINE_ACTIVE  = 512;
@@ -28,7 +33,15 @@ module snes_board_tb;
     };
 
     logic clk = 1'b0;
+    logic clk2 = 1'b0;
     logic rst_n = 1'b0;
+    logic rxd = 1'b1;
+    wire txd, loading;
+    wire sd_clk, sd_cke, sd_cs_n, sd_ras_n, sd_cas_n, sd_we_n, sd_dqm, sd_dq_oe, md_oe;
+    wire [1:0] sd_ba;
+    wire [12:0] sd_a;
+    wire [15:0] sd_dq_out, sd_dq_in;
+    int n_viol, n_act, n_read, n_write, n_ref, n_wbeat;
     wire hsync, vsync, audio_l, audio_r, frame, overrun;
     wire joy_latch, joy_clk1, joy_clk2;
     logic [15:0] pad1 = MANUAL_PATTERN;
@@ -55,14 +68,53 @@ module snes_board_tb;
     end
     wire [4:0] r, g, b;
 
-    always #23.28 clk = ~clk;
+    // Both clocks from one process, so each domain sees the other's value from before an edge
+    initial forever begin
+        #11.64;
+        clk2 = 1'b1;
+        clk  = !clk;
+        #11.64;
+        clk2 = 1'b0;
+    end
 
-    snes_board dut (
-        .i_clk(clk), .i_rst_n(rst_n), .o_hsync(hsync), .o_vsync(vsync), .o_r(r), .o_g(g), .o_b(b),
-        .o_audio_l(audio_l), .o_audio_r(audio_r), .o_joy_latch(joy_latch), .o_joy_clk1(joy_clk1),
-        .o_joy_clk2(joy_clk2), .i_joy_d1_n(joy_d1_n), .i_joy_d2_n(joy_d2_n), .o_frame(frame),
-        .o_overrun(overrun)
+    snes_board #(.CLKS_PER_BIT(CPB)) dut (
+        .i_clk(clk), .i_clk2(clk2), .i_rst_n(rst_n), .o_hsync(hsync), .o_vsync(vsync), .o_r(r),
+        .o_g(g), .o_b(b), .o_audio_l(audio_l), .o_audio_r(audio_r), .o_joy_latch(joy_latch),
+        .o_joy_clk1(joy_clk1), .o_joy_clk2(joy_clk2), .i_joy_d1_n(joy_d1_n), .i_joy_d2_n(joy_d2_n),
+        .o_frame(frame), .o_overrun(overrun), .o_loading(loading), .i_rxd(rxd), .o_txd(txd),
+        .o_sd_clk(sd_clk), .o_sd_cke(sd_cke), .o_sd_cs_n(sd_cs_n), .o_sd_ras_n(sd_ras_n),
+        .o_sd_cas_n(sd_cas_n), .o_sd_we_n(sd_we_n), .o_sd_dqm(sd_dqm), .o_sd_ba(sd_ba),
+        .o_sd_a(sd_a), .o_sd_dq(sd_dq_out), .o_sd_dq_oe(sd_dq_oe), .i_sd_dq(sd_dq_in)
     );
+
+    sdram_model #(.COL_BITS(9), .NAME("cart")) sdram (
+        .clk(sd_clk), .cke(sd_cke), .cs_n(sd_cs_n), .ras_n(sd_ras_n), .cas_n(sd_cas_n), .we_n(sd_we_n),
+        .ldqm(sd_dqm), .udqm(sd_dqm), .ba(sd_ba), .a(sd_a), .dq_in(sd_dq_out), .ctl_oe(sd_dq_oe),
+        .dq_out(sd_dq_in), .dq_oe(md_oe), .n_viol(n_viol), .n_act(n_act), .n_read(n_read),
+        .n_write(n_write), .n_ref(n_ref), .n_wbeat(n_wbeat)
+    );
+
+    // The PC's side of the UART: 8N1 at CPB clocks a bit, and the replies decoded
+    task automatic send_byte(input logic [7:0] v);
+        logic [9:0] frame_bits = {1'b1, v, 1'b0};
+        for (int i = 0; i < 10; i++) begin
+            rxd = frame_bits[i];
+            repeat (CPB) @(posedge clk);
+        end
+    endtask
+
+    logic [7:0] reply [$];
+    initial forever begin
+        logic [7:0] v;
+        @(negedge txd);
+        repeat (CPB / 2) @(posedge clk);
+        for (int i = 0; i < 8; i++) begin
+            repeat (CPB) @(posedge clk);
+            v[i] = txd;
+        end
+        repeat (CPB) @(posedge clk);
+        if (txd) reply.push_back(v);
+    end
 
     int pass_count = 0;
     int fail_count = 0;
@@ -192,8 +244,56 @@ module snes_board_tb;
         pad2 = 16'h0000;
     endtask
 
+    // A cartridge over the UART, then the demo again from the SDRAM
+    task automatic load_and_run(input string path);
+        int fd, c, n = 0, held = 1, probes = 0, x0, y0;
+        logic [7:0] sum = 8'h00;
+        fd = $fopen(path, "rb");
+        if (fd == 0) $fatal(1, "cannot open %s", path);
+        void'($value$plusargs("PROBES=%d", probes));
+        while ((c = $fgetc(fd)) >= 0) begin
+            // From a byte after the 7-byte header (the receiver is a few clocks behind the
+            // line) until the last byte, the SNES stays in reset
+            if (n >= 8 && (!loading || dut.u_snes.i_rst_n)) held = 0;
+            send_byte(8'(c));
+            if (n >= 7) sum += 8'(c);
+            n++;
+        end
+        $fclose(fd);
+        repeat (40 * CPB) @(posedge clk);
+        check("the SNES is held while the ROM arrives", held == 1);
+        check("the loader answers K and the sum", reply.size() == 2 && reply[0] == "K" && reply[1] == sum,
+              $sformatf("%0d bytes: %02x %02x, want 4b %02x", reply.size(), reply.size() > 0 ? reply[0] : 8'h00,
+                        reply.size() > 1 ? reply[1] : 8'h00, sum));
+        check("loading ends", !loading && dut.w_loaded);
+        $display("snes_board_tb: %0d bytes sent, %s, ROM %0d KB", n, dut.w_hirom ? "HiROM" : "LoROM",
+                 (int'(dut.w_rom_mask) + 1) / 1024);
+        peak_l = 0.0;
+        low_l = 0.0;
+        wait_frames(FRAMES);
+        begin
+            int top = first_active_line();
+            check("from SDRAM: a picture appears", top >= 0, $sformatf("first line %0d", top));
+            check("from SDRAM: eight bars on a line", top >= 0 && bar_errors(top + ACTIVE_LINE) == 0);
+        end
+        find_sprite(x0, y0);
+        check("from SDRAM: the sprite shows", x0 >= 0 && y0 >= 0);
+        steer("from SDRAM: pad 1 Right", PAD_RIGHT, 16'h0000, 3, 0);
+        check("from SDRAM: audio plays", (peak_l - low_l) > 0.05, $sformatf("swing %f", peak_l - low_l));
+        for (int i = 0; i < probes; i++)
+            check($sformatf("far read %0d gets its marker", i), dut.u_snes.r_wram[17'h40 + i] == 8'(8'hA0 + i),
+                  $sformatf("%02x, want %02x", dut.u_snes.r_wram[17'h40 + i], 8'hA0 + i));
+        if (probes != 0)
+            check("SRAM reads back what was written", dut.u_snes.r_wram[17'h4F] == 8'h5A,
+                  $sformatf("%02x", dut.u_snes.r_wram[17'h4F]));
+        check("no SDRAM violations", n_viol == 0, $sformatf("%0d", n_viol));
+        check("from SDRAM: no line ran out of time", !overrun);
+        $display("snes_board_tb: SDRAM %0d ACTIVE, %0d READ, %0d WRITE, %0d REFRESH", n_act, n_read,
+                 n_write, n_ref);
+    endtask
+
     initial begin
-        string rom, out;
+        string rom, out, load;
         int top, sx, sy, fd;
         if (!$value$plusargs("ROMHEX=%s", rom)) $fatal(1, "need +ROMHEX=");
         $readmemh(rom, dut.r_rom);
@@ -233,6 +333,7 @@ module snes_board_tb;
         steer("pads 1 and 2 together", PAD_RIGHT, PAD_RIGHT, 7, 0);
         check("audio plays", (peak_l - low_l) > 0.05, $sformatf("swing %f", peak_l - low_l));
         check("no line ran out of time", !overrun);
+        if ($value$plusargs("LOAD=%s", load)) load_and_run(load);
         $display("snes_board_tb: %0d PASS, %0d FAIL (picture from line %0d, audio swing %.3f)",
                  pass_count, fail_count, top, peak_l - low_l);
         if (fail_count != 0) $fatal(1, "snes_board_tb failed");
@@ -240,7 +341,7 @@ module snes_board_tb;
     end
 
     initial begin
-        #2000000000;
+        #60s;
         $fatal(1, "timeout: %0d frames, line %0d, PC %06x", frames, line, dut.u_snes.w_adr);
     end
 endmodule

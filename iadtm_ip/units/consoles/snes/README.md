@@ -28,6 +28,7 @@ Gates 10-14 are complete (`snes` top level, `$2180-$2183` WRAM port, smoke-ROM c
 | HDMA with a running CPU | system | `make hdma_check` (7 checks) |
 | `snes_vga_out`, `snes_audio_sdm` | line doubler to VGA at 31.49 kHz; 1-bit audio | `make output_check` (14 checks) |
 | `snes_joy_pins` | controller pins: synchronised active-low data, pin clocks stretched from the core's strobes | The board's `make check` |
+| `snes_cart_map` | cartridge decode, LoROM and HiROM: ROM byte (up to 4 MB) and SRAM byte (up to 128 KB) from the A-bus address, combinational | `make cart_map_check` (46 checks, answers written out from the two layouts) |
 | `snes_cpu_io` | register decode, `$420D` MEMSEL | `make cpu_io_check` (10 checks, system) |
 | `snes` (top) | core + `snes_cpu_io` + `snes_dma` + 128 KB WRAM + cart/B-bus ports (Gate 12) | `make snes_check` (58 checks: reset vector, pass PC, no cart writes, WRAM mirror/`$7E`/`$7F`, `$2180` port from CPU and DMA, APU port writes/reads, OPHCT/OPVCT latch and `$213F`, math, NMI, joypad, two-channel DMA with the CPU held) |
 
@@ -143,13 +144,15 @@ Bugs these found outside the renderer: a read ending as DMA let go returned a DM
 
 `make dsp_ref_check SNES_SPC=<dir>` compares `snes_dsp` with `SPC_DSP` from snes_spc 0.9.0 (LGPL, not stored here): every sample, ENDX/ENVX/OUTX snapshots and a final hash of the RAM, over random stimuli from `sw/dsp_stim_gen.py`. It compiles and runs that third-party source. Eight seeds of 16,000 samples and one of 40,000 (`DSP_SEEDS=9 DSP_SAMPLES=40000`, past the rate counter's wrap) match with no failures. Of 55 injected faults, this comparison catches 52 and `make dsp_check` one more; the other two change nothing observable. It avoids DIR `$FF` and an echo buffer at the top of RAM, where the reference reads out of bounds, so the wrap there is untested.
 
-`make rom_check SNES_ROM=<path>` runs a third-party LoROM image (not stored here) on `snes` plus `snes_ppu` and `snes_apu`, and reads the results from VRAM. It presses joypad A after each `cputest` failure so one run reports every failing test; `spctest` stops at its first. The layout it reads is that of the ROMs from [gilyon/snes-tests](https://github.com/gilyon/snes-tests) v1.4 (MIT), so other ROMs need their own result decoding; it stops with an error if a ROM hangs.
+`make rom_check SNES_ROM=<path>` runs a third-party LoROM or HiROM image (not stored here) on `snes` plus `snes_ppu` and `snes_apu`, decoded by `snes_cart_map` (HiROM when the header at `$FFC0` is the valid one, or with `+HIROM`; SRAM as its header gives), and reads the results from VRAM. It presses joypad A after each `cputest` failure so one run reports every failing test; `spctest` stops at its first. The layout it reads is that of the ROMs from [gilyon/snes-tests](https://github.com/gilyon/snes-tests) v1.4 (MIT), so other ROMs need their own result decoding; it stops with an error if a ROM hangs.
 
 | ROM | Tests | Failures | Clocks |
 | --- | --- | --- | --- |
 | `cputest-basic.sfc` | 1,107 | 0 | 43.2 M |
 | `cputest-full.sfc` | 1,610 | 0 | 61.8 M |
 | `spctest.sfc` | 1,368 | 0 | 45.7 M |
+
+**Slow cartridge memory.** The core has no wait states, so a cartridge must have its byte ready within a fixed time of the address changing. With `+CART_LAT=<n>`, `snes_rom_tb` makes every ROM read wrong (`$EE`) until n clocks after each change, which is the board's SDRAM at its worst. At 3, all three ROMs above pass in exactly the same number of clocks as at 0. At 4, `cputest-basic` still passes its tests, but the font it copies with DMA comes out wrong in 336 pixels: DMA registers the byte on the 4th clock after the address changes, so 3 is the limit. The board's SDRAM engine meets it with half a clock to spare (see the [board README](../../../../iadtm_fpga/altera/cyclone_iv/qmtech_ep4cgx150/snes/README.md)). The board's demo built as 4 MB LoROM and 4 MB HiROM images (`snes_demo_rom.py --sfc`) runs at latencies 0 and 3 with the same picture; with `+FRAME_OUT +FRAME_AT +PROBES=3`, its reads of the last ROM bytes through `$FF` or `$80`, the middle, the `$40`-`$6F` low-half mirror (LoROM) or `$00`-`$3F` high halves (HiROM), and SRAM all come back right.
 
 These ROMs exercise the two CPU cores, WRAM, DMA, `$4210`, the VRAM port and, for `spctest`, the APU ports and boot ROM; `rom_check` also reads their "Success" from the rendered picture, against the font's glyphs. They do not test cycle timing, interrupts, memory-mapped registers (including the S-SMP timers) or the DSP. A deliberate TRB fault in a scratch copy of the ALU failed exactly the eight TRB tests.
 `make quartus_check` maps, fits and times each block alone (virtual pins, 20 ns clock):

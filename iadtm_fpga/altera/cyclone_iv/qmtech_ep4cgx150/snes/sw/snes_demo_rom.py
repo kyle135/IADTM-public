@@ -1,7 +1,15 @@
 #!/usr/bin/env python3
-"""Original demo cartridge for the board, or any LoROM image, as Quartus and simulation memory files.
+"""Original demo cartridge for the board: the built-in ROM, or an image to load over the UART.
 
-Usage: snes_demo_rom.py OUT_MIF OUT_HEX [ROM.sfc]   (without a ROM: the demo)
+Usage: snes_demo_rom.py OUT_MIF OUT_HEX [ROM.sfc]
+           The 32 KB built-in ROM as Quartus and simulation memory files: the demo, or a LoROM
+           image of up to 32 KB.
+       snes_demo_rom.py --sfc OUT.sfc [--hirom] [--size BYTES]
+           The demo as a LoROM or HiROM cartridge of BYTES (128 KB to 4 MB) with 8 KB of SRAM, for
+           sw/snes_load.py. At startup it reads a marker byte from each of PROBES (see probes())
+           into WRAM $40 onwards and writes $5A to SRAM and reads it back into WRAM $4F, so a
+           bench can tell that the far banks, the mapping and the SRAM work. Everything else in
+           the image is a pattern, so a read from the wrong place gets the wrong byte.
 
 The demo shows eight color bars and a sprite that moves across them, and plays a tone through the
 APU: enough to see the picture, the sprites, the CPU and the sound working. The sprite creeps right
@@ -10,7 +18,9 @@ speeds it up more. At startup it also reads pad 1 by hand through $4016, into WR
 """
 import sys
 
-ROM_BYTES = 1 << 18
+ROM_BYTES = 1 << 15
+SRAM_CODE = 3                   # 8 KB
+MARKER = 0xA0                   # Probe i holds MARKER + i
 BASE = 0x8000
 BAR_COLORS = [0x7FFF, 0x03FF, 0x7FE0, 0x03E0, 0x7C1F, 0x001F, 0x7C00, 0x1084]   # {B,G,R}
 SPRITE_COLOR = 0x4210
@@ -85,7 +95,7 @@ def spc_program():
     return prog
 
 
-def demo():
+def demo(probes=(), sram=None):
     a = Asm()
     a.b(0x78, 0x18, 0xFB)                       # sei; clc; xce: native mode
     a.b(0xC2, 0x10)                             # rep #$10: X and Y 16 bits
@@ -103,6 +113,16 @@ def demo():
     a.b(0x4A)                                   # lsr a
     a.b(0x26, 0x10, 0x26, 0x11)                 # rol $10; rol $11
     a.b(0xCA); a.branch(0xD0, 'manual')
+    # Far reads into WRAM $40 on, then SRAM written and read back into $4F
+    for i, adr in enumerate(probes):
+        a.b(0xAF, adr & 0xFF, (adr >> 8) & 0xFF, adr >> 16)    # lda long
+        a.sta(0x0040 + i)
+    if sram is not None:
+        a.lda(0x5A)
+        a.b(0x8F, sram & 0xFF, (sram >> 8) & 0xFF, sram >> 16)  # sta long
+        a.lda(0x00)
+        a.b(0xAF, sram & 0xFF, (sram >> 8) & 0xFF, sram >> 16)
+        a.sta(0x004F)
     # Mode 0, BG1 tilemap at word $0400 and tiles at $0000
     a.poke(0x2105, 0x00)
     a.poke(0x2107, 0x04)
@@ -251,7 +271,59 @@ def demo():
     return rom
 
 
+def rom_offset(adr, hirom):
+    """Where snes_cart_map puts a ROM address."""
+    bank, a16 = (adr >> 16) & 0x7F, adr & 0xFFFF
+    return ((bank & 0x3F) << 16 | a16) if hirom else (bank << 15 | (a16 & 0x7FFF))
+
+
+def probes(size, hirom):
+    """Addresses that reach the end and the middle of the ROM, each by a different route."""
+    end, mid = size - 16, size // 2 + 5
+    if hirom:
+        upper = (mid & ~0xFFFF) | 0x8123              # An offset in the upper half of a bank
+        return [0xC00000 | end,                         # $C0-$FF, the end
+                0x400000 | mid,                         # $40-$7D, the middle
+                0x800000 | upper]                       # $80-$BF:$8000-$FFFF
+    out = [0x808000 | (end >> 15) << 16 | (end & 0x7FFF),     # $80-$FF:$8000-$FFFF, the end
+           0x008000 | (mid >> 15) << 16 | (mid & 0x7FFF)]     # $00-$7D:$8000-$FFFF, the middle
+    if size > 1 << 21:
+        out.append(0x401234)                            # $40-$6F:$0000-$7FFF, past 2 MB
+    return out
+
+
+def image(size, hirom):
+    assert (1 << 17) <= size <= (1 << 22) and size & (size - 1) == 0, "128 KB to 4 MB, a power of two"
+    rom = bytearray(((i * 7) ^ (i >> 8) ^ (i >> 16) ^ 0x3C) & 0xFF for i in range(size))
+    pr = probes(size, hirom)
+    base = 0x8000 if hirom else 0                       # Bank 0's upper half
+    for i, adr in enumerate(pr):
+        off = rom_offset(adr, hirom)
+        assert off < size and not base <= off < base + 0x8000, f"probe ${adr:06X} hits the code"
+        rom[off] = MARKER + i
+    code = demo(pr, 0x206000 if hirom else 0x700000)
+    rom[base:base + 0x8000] = code
+    # Header: name, map mode, ROM and SRAM sizes, checksum and its complement
+    h = base + 0x7FC0
+    rom[h:h + 21] = b"IADTM SNES DEMO".ljust(21)
+    rom[h + 0x15] = 0x21 if hirom else 0x20
+    rom[h + 0x17] = (size >> 10).bit_length() - 1
+    rom[h + 0x18] = SRAM_CODE
+    rom[h + 0x1C:h + 0x20] = bytes((0xFF, 0xFF, 0x00, 0x00))
+    chk = sum(rom) & 0xFFFF
+    rom[h + 0x1C:h + 0x20] = bytes(((chk ^ 0xFFFF) & 0xFF, (chk ^ 0xFFFF) >> 8, chk & 0xFF, chk >> 8))
+    return rom, pr
+
+
 def main():
+    if len(sys.argv) > 1 and sys.argv[1] == "--sfc":
+        hirom = "--hirom" in sys.argv
+        size = int(sys.argv[sys.argv.index("--size") + 1], 0) if "--size" in sys.argv else 1 << 20
+        rom, pr = image(size, hirom)
+        open(sys.argv[2], "wb").write(rom)
+        print(f"{sys.argv[2]}: {'HiROM' if hirom else 'LoROM'}, {size} bytes, probes "
+              + " ".join(f"${a:06X}" for a in pr))
+        return
     if len(sys.argv) > 3:
         data = open(sys.argv[3], 'rb').read()
         assert len(data) <= ROM_BYTES, f"{len(data)} bytes do not fit {ROM_BYTES}"
