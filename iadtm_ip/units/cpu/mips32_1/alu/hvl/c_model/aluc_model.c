@@ -437,10 +437,15 @@ int32_t c_alu(
                     // leading zeros is counted and the result is written to
                     // GPR[c]. If no bits were set in GPR[a], the result
                     // written to GPR[b] is 32.
+                    // As in alu_count.sv: GPR[b] and GPR[c] both receive the count (32
+                    // when GPR[a] is zero), and the zero flag stays clear. The test
+                    // here used to be the address of temp_uint32, which is never null,
+                    // so GPR[b] always got 32 and GPR[c] never got the count.
                     temp_uint32 = count_leading_zeros_32(gpr_a);
                     *gpr_a_result = gpr_a;
-                    *gpr_b_result = &temp_uint32 ? 32    : gpr_b;
-                    *gpr_c_result = &temp_uint32 ? gpr_c : temp_uint32;
+                    *gpr_b_result = temp_uint32;
+                    *gpr_c_result = temp_uint32;
+                    *SPR_z_result = 0x0;
                     *SPR_o_result = 0x0;
                     *SPR_h_result = SPR_h;
                     *SPR_l_result = SPR_l;
