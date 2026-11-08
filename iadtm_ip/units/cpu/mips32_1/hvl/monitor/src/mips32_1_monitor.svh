@@ -67,12 +67,18 @@ class mips32_1_monitor extends uvm_monitor;
     logic [D-1:0] prev_wb_dat;
     int unsigned wb_retire_counter;
     mips32_1_sequence_item wb_item;
+    logic wb_seen_valid;
+    logic [4:0] wb_seen_adr;
+    logic [D-1:0] wb_seen_dat;
     begin
         pending_valid = 1'b0;
         prev_wb_valid = 1'b0;
         prev_wb_adr   = '0;
         prev_wb_dat   = '0;
         wb_retire_counter = 0;
+        wb_seen_valid = 1'b0;
+        wb_seen_adr   = '0;
+        wb_seen_dat   = '0;
 
         forever begin
             @(posedge mips_intf.i_clk);
@@ -80,7 +86,35 @@ class mips32_1_monitor extends uvm_monitor;
             if (mips_intf.i_rst_n !== 1'b1) begin
                 pending_valid = 1'b0;
                 prev_wb_valid = 1'b0;
+                wb_seen_valid = 1'b0;
                 continue;
+            end
+
+            // Publish WB retire events on their own channel, sampled every clock. Writebacks
+            // retire on back-to-back cycles while fetch responses complete only every other
+            // cycle, so sampling them with the fetch response (as before VER-024) missed about
+            // half and shifted the retire-ID pairing. A writeback held unchanged over several
+            // cycles still counts once.
+            if (mips_intf.wb_c_val === 1'b1 && mips_intf.wb_c_adr != 5'd0) begin
+                if (!(wb_seen_valid &&
+                      mips_intf.wb_c_adr == wb_seen_adr &&
+                      mips_intf.wb_c_dat == wb_seen_dat)) begin
+                    wb_retire_counter++;
+                    wb_item = mips32_1_sequence_item::type_id::create("wb_item");
+                    wb_item.wb_c_val        = 1'b1;
+                    wb_item.wb_c_adr        = mips_intf.wb_c_adr;
+                    wb_item.wb_c_dat        = mips_intf.wb_c_dat;
+                    wb_item.wb_retire_id    = wb_retire_counter;
+                    wb_item.wb_retire_valid = 1'b1;
+                    wb_item.i_HADDR         = mips_intf.i_HADDR;
+                    wb_item.i_HRDATA        = mips_intf.i_HRDATA;
+                    wb_ap.write(wb_item);
+                end
+                wb_seen_valid = 1'b1;
+                wb_seen_adr   = mips_intf.wb_c_adr;
+                wb_seen_dat   = mips_intf.wb_c_dat;
+            end else begin
+                wb_seen_valid = 1'b0;
             end
 
             // Emit response for the previously accepted fetch request.
@@ -107,31 +141,16 @@ class mips32_1_monitor extends uvm_monitor;
                         item.wb_c_dat == prev_wb_dat)
                         item.wb_c_val = 1'b0;
                     else begin
-                        wb_retire_counter++;
                         prev_wb_valid = 1'b1;
                         prev_wb_adr   = item.wb_c_adr;
                         prev_wb_dat   = item.wb_c_dat;
-                        item.wb_retire_id = wb_retire_counter;
-                        item.wb_retire_valid = 1'b1;
                     end
                 end else begin
                     prev_wb_valid = 1'b0;
                 end
 
+                // Retire IDs belong to the per-clock wb_ap events above, not to fetch items.
                 drv_ap.write(item);
-
-                // Publish explicit WB retire events on a dedicated channel.
-                if (item.wb_c_val && item.wb_c_adr != 5'd0) begin
-                    wb_item = mips32_1_sequence_item::type_id::create("wb_item");
-                    wb_item.wb_c_val = 1'b1;
-                    wb_item.wb_c_adr = item.wb_c_adr;
-                    wb_item.wb_c_dat = item.wb_c_dat;
-                    wb_item.wb_retire_id = item.wb_retire_id;
-                    wb_item.wb_retire_valid = item.wb_retire_valid;
-                    wb_item.i_HADDR  = item.i_HADDR;
-                    wb_item.i_HRDATA = item.i_HRDATA;
-                    wb_ap.write(wb_item);
-                end
             end
 
             #2ns;

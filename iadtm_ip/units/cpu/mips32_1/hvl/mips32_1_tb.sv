@@ -70,8 +70,7 @@ module mips32_1_tb;
         .A ( A ),
         .I ( I ),
         .T ( T ),
-        .R ( R ),
-        .O ( O )
+        .R ( R )    // O follows from R; overriding it gives a type the virtual handles reject
     ) alu_intf (
         .i_clk ( i_clk )
     );
@@ -93,8 +92,7 @@ module mips32_1_tb;
         .A ( A ),
         .I ( I ),
         .T ( T ),
-        .R ( R ),
-        .O ( O )
+        .R ( R )    // O follows from R; overriding it gives a type the virtual handles reject
     ) idec_intf (
         .i_clk ( i_clk )
     );
@@ -107,8 +105,7 @@ module mips32_1_tb;
         .A ( A ),
         .I ( I ),
         .T ( T ),
-        .R ( R ),
-        .O ( O )
+        .R ( R )    // O follows from R; overriding it gives a type the virtual handles reject
     ) reg_intf (
         .i_clk ( i_clk )
     );
@@ -226,6 +223,7 @@ module mips32_1_tb;
         //---------------------------------------------------------------------
         .i_clk                ( i_clk                   ),
         .i_rst_n               ( mips_intf.i_rst_n        ),
+        .ll_invalidate         ( 1'b0                     ),
         //---------------------------------------------------------------------
         // AHB-Lite instruction Interface
         //---------------------------------------------------------------------

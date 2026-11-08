@@ -115,9 +115,13 @@ and MMU subsystems in [§3 Architecture](#3-architecture); the top-level dual-AH
 [§6 External Interface](#6-external-interface); and the ISA coverage in
 [§7 Instruction Set Coverage](#7-instruction-set-coverage).
 
-**Last full regression result (2026-07-05, VCS):** Total=1151 Pass=1151 Fail=0 Pending=0 — UVM_ERROR=0
+**Last full regression result (2026-11-08, Verilator 5.052):** Total=1233 Pass=1233 Fail=0 Pending=0; WRITEBACK Total=5 Fail=3 — UVM_ERROR=4 (`BUG-039`, `VER-028`)
 
-**Standalone opcode sweep (2026-07-05, VCS):** Total=277 Pass=277 Fail=0 Pending=0 — UVM_ERROR=0
+**Standalone opcode sweep (2026-11-08, Verilator 5.052):** Total=318 Pass=318 Fail=0 Pending=0; WRITEBACK Total=31 Fail=3 — UVM_ERROR=4 (`BUG-039`)
+
+The 2026-07-05 VCS results (1151/1151 and 277/277, UVM_ERROR=0) predate the current opcode
+sweep sequence (`00590937`, 2026-07-06) and the retire-ID writeback check (`1a5ee8db`,
+2026-08-03), so they are not comparable.
 
 **Directed Exception Verification (2026-07-02):** PASS (12/12) using assertion-only, no-random flow:
 
@@ -1042,9 +1046,13 @@ versus observed transactions.
 | `mips32_1_sequence_random` | Randomized program generation loop | **Complete** |
 | `mips32_1_test_opcode_sweep` | Standalone opcode-sweep-only UVM test | **Complete** |
 
-The current aggregate full-run result is `Total=1151 Pass=1151 Fail=0 Pending=0` with
-`UVM_ERROR=0`. The standalone opcode sweep result is
-`Total=277 Pass=277 Fail=0 Pending=0` with `UVM_ERROR=0`.
+The current aggregate full-run result (2026-11-08, Verilator 5.052) is
+`Total=1233 Pass=1233 Fail=0 Pending=0`, with 3 of 5 writebacks mismatched and
+`UVM_ERROR=4`. The standalone opcode sweep result is `Total=318 Pass=318 Fail=0 Pending=0`,
+with 3 of 31 writebacks mismatched and `UVM_ERROR=4`. The instruction totals count fetch
+responses: the predictor takes the PC from the observed fetch address, so a passing total
+does not show that instructions executed. The writeback check does; see `BUG-039` and
+`VER-028` in [§10](#10-open-items).
 
 ### 8.3 How to Run
 
@@ -1252,14 +1260,47 @@ instruction after the delay slot is moving from RD into EX. The flush timing fit
 is fetched over AHB, not a line hit. On the GX150 (`make stage0_boot_check_cpu`) core 1 does not
 park and core 0 takes address exceptions in `main`.
 
-### HIGH — UVM Bench Does Not Build Under Verilator 5.052
+### HIGH — `MOVZ` and `MOVN` Never Write Their Destination
 
-**ID:** `VER-024` ([ISSUES.md](../../../../ISSUES.md))  **Scope:** `hvl/mips32_1_tb.sv`
+**ID:** `BUG-039` ([ISSUES.md](../../../../ISSUES.md))  **Scope:** `alu/hdl/`, `hdl/mips32_1.sv`
 
-`make verilator_all` stops at elaboration: Verilator rejects the `uvm_config_db` virtual
-interface handles at `hvl/mips32_1_tb.sv` lines 476-482 ("requires a compatible interface type,
-parameters, and modport"), the mismatch `shift_rotate_tb` had under `VER-019`. The directed
-benches (`verilator_refill_check`, `verilator_os_smoke`, `verilator_assert_smoke`) still run.
+`mips32_1.sv` lists `MOVZ_FUNC` and `MOVN_FUNC` as supported SPECIAL functions, so neither
+raises Reserved Instruction, but no `alu` submodule decodes them: `alu_c_val` stays low and both
+run as no-ops. In `mips32_1_test_opcode_sweep`, `MOVZ $29, $1, $0` and `MOVN $30, $1, $2`
+(`$2` = 3) should both write and write nothing; the missing writes account for all 3 writeback
+mismatches in that test.
+
+### HIGH — Full UVM Test Makes 5 of 23 Predicted GPR Writebacks
+
+**ID:** `VER-028` ([ISSUES.md](../../../../ISSUES.md))  **Scope:** `hvl/`, `hdl/mips32_1.sv`
+
+In the full test (`make verilator_all`, 2026-11-08) the predictor expects 23 GPR writebacks
+and the core makes 5, all between 3.46 and 4.06 µs, during the MulDiv sub-sequence. The ALU,
+branch and load/store sub-sequences before that write no GPR, and nothing writes from 4.06 µs to
+the end at 31 µs, including the opcode sweep sub-sequence, which writes 31 when run on its own.
+Fetching continues and every instruction check passes, but that check takes the PC from the
+observed fetch address. It is not yet known whether the core or the bench's hand-over between
+sub-sequences is at fault. A build from 07:49 that day, before `FEAT-039` steps 2 to 4, showed
+the same 5 writebacks, so those I-cache changes are not the cause.
+
+### MEDIUM — `data_memory` UVM Bench Samples Load Data a Cycle Early
+
+**ID:** `VER-029` ([ISSUES.md](../../../../ISSUES.md))  **Scope:** `data_memory/hvl/monitor/`
+
+Every load in `data_memory`'s UVM bench fails with `got=0x00000000` (66 of 66 on 2026-11-07).
+`data_memory_cpu_monitor` reads `memory_read_data` on the edge where `memory_stall` drops,
+but since `FEAT-003` the loaded word arrives in the cycle after the data phase, from
+`load_data_r`, as the directed `data_memory_phase_tb` checks. The monitor should sample one
+cycle later. Before `FEAT-003` the same loads failed because every load returned 0.
+
+### MEDIUM — `alu` UVM Bench Does Not Elaborate Under Verilator 5.052
+
+**ID:** `VER-030` ([ISSUES.md](../../../../ISSUES.md))  **Scope:** `alu/hvl/alu_tb.sv`
+
+`alu_tb.sv:110` stops elaboration: the `alu_interface` instance at line 32 passes `.O(O)`, so
+its type does not match the `virtual alu_interface` handle, which takes the default `O`. This
+is the mismatch `VER-024` fixed in `hvl/mips32_1_tb.sv`. Its C model, `aluc_model.c`, now
+compiles and links (`VER-024`), but the bench has not been built since.
 
 ### LOW — Predictor WB Retire-ID Alignment Needs Full Regression Signoff
 
@@ -1288,6 +1329,11 @@ Current local status:
   VCS binary path was unavailable.
 - Questa UVM regression could not be used as fallback here due a missing `svverification`
   license feature in this session.
+- 2026-11-08, Verilator 5.052: both tests now run (`VER-024`). Until then the monitor published
+  a writeback only on a fetch-response cycle, so it missed about half of them and shifted every
+  later retire-ID pair; it now samples the writeback port every clock and saw all 5 and all 31.
+  The remaining mismatches are `BUG-039` and `VER-028`, so the `WRITEBACK` result is not clean
+  yet. Telemetry: `WB alignment: matched=5 misses=0 actual_seen=5 expected_pending=18` (full).
 
 ### LOW — No Vendor P&R Characterization Yet
 
@@ -1350,6 +1396,7 @@ after `git commit`.
 
 | Rev | Date | Commit | Summary | Resolved Issues |
 | --- | ---- | ------ | ------- | --------------- |
+| 7.8 | 2026-11-08 | _pending_ | **Closed VER-024 (UVM bench builds and runs under Verilator 5.052).** The `alu_intf`, `idec_intf` and `reg_intf` instances in `hvl/mips32_1_tb.sv` no longer pass `.O(O)`, which gave them a type the default `virtual` handles reject, and `u_dut` gets `.ll_invalidate(1'b0)`. The `Makefile` passes the C model include paths to Verilator. Linking then failed three ways, all fixed (in `7e5322ef`): `inc/mips32_1_filelist.mk` reset `ALL_C_FILES`, dropping `aluc_model.c` and `c_alu`; the six fixed_point C model headers defined their functions, so every file including them defined them again (they now only declare, and each `.c` defines; exported symbols unchanged, the six benches give the same results); and `aluc_model.c` still called the pre-snake_case names and gave `c_alu` C++ linkage. The monitor now publishes writebacks every clock rather than only on fetch-response cycles, where it missed about half and shifted the retire-ID pairing. Full test: 1233/1233 instruction checks, 3 of 5 writebacks mismatched; opcode sweep: 318/318, 3 of 31. Opened `BUG-039` (`MOVZ`/`MOVN` write nothing), `VER-028` (the full test makes 5 of 23 predicted writebacks), `VER-029` (`data_memory` bench samples loads a cycle early) and `VER-030` (`alu` bench does not elaborate). | • VER-024 |
 | 7.7 | 2026-11-08 | _pending_ | **Early restart on line refills (`FEAT-039` step 4).** During an AHB refill, `instruction_memory` delivers any word of that line that has already arrived (from the line buffer, never from HRDATA in its own beat, which caused BUG-028) and lets the PC move on, instead of holding it until the whole line is in. A refill that saw an invalidate delivers nothing early. The branch defer now also covers a taken branch in RD (or the delay-slot WAIT state) whose redirect is still pending, since early restart's bubbles let the branch reach RD before the PC passes its delay slot. Uncached straight-line code: 3.3 to 2.5 cycles per instruction at bus latency 0, 11.3 to 10.6 at 8; without an I-cache line port, straight-line code 3.5 to 2.8. | — |
 | 7.6 | 2026-11-08 | _pending_ | **I-cache line port (`FEAT-039` step 3).** New parameter `LINE_PORT` (default 0) and ports `o_iline_req`, `o_iline_addr`, `o_iline_cacheable`, `i_iline_hit`, `i_iline_data` (tie the inputs to 0 when unused). With `LINE_PORT = 1`, a cacheable line missing from the fetch line buffer is first looked up in the I-cache as a whole (`instruction_memory` state `S_LOOK`): a hit loads the buffer in 2 cycles instead of four AHB beats (about 9 cycles); a miss falls through to the AHB refill. `mips32_1x4` sets it; every other top and bench keeps today's fetch. Straight-line code: 3.5 to 1.8 cycles per instruction. | — |
 | 7.5 | 2026-11-08 | _pending_ | **No wrong-path line refill after a taken branch (`FEAT-039` step 2).** The fetch unit refilled the line after a taken branch's delay slot one cycle before the branch resolved in RD, evicting its one-line buffer, so a loop inside one line fetched two lines per iteration. `instruction_memory` gains `Defer` (ID holds a branch or jump whose delay slot is fetched: a line refill waits one cycle) and `Redirect` (no fetch in the redirect cycle unless the PC is already the target). A loop inside one line now runs at 1.5 cycles per instruction instead of 6, with no I-cache traffic; a not-taken branch whose fall-through needs a refill pays one cycle. Checked by `make fetch_cpi` in `mips32_1x4` (with a mutant). | — |
