@@ -98,6 +98,9 @@ module coprocessor_0_tb
     initial begin
         cp0_intf.i_rst_n = 1'b0;
         repeat(5) @(posedge i_clk);
+        // Release on a negedge: releasing on the posedge raced the DUT's flop,
+        // so whether Random decremented on that edge was undefined.
+        @(negedge i_clk);
         cp0_intf.i_rst_n = 1'b1;
     end
 

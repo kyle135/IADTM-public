@@ -73,8 +73,45 @@ class coprocessor_0_predictor extends uvm_subscriber #(coprocessor_0_sequence_it
         // Random[13:8] = N-1 at reset so TLBWR begins at the top of the
         // unwired TLB index range.
         shadow_regs[coprocessor_0_hdl_pkg::CP0_RANDOM][13:8] = (tlb_n - 1);
+        // The monitor's first sample follows the first clock edge out of
+        // reset (the bench releases reset on a negedge), and Random has
+        // already decremented once on that edge.
+        random_step(shadow_regs[coprocessor_0_hdl_pkg::CP0_RANDOM][13:8],
+                    shadow_regs[coprocessor_0_hdl_pkg::CP0_WIRED][13:8]);
     end
     endfunction : build_phase
+
+    //-------------------------------------------------------------------------
+    // Random auto-decrement, wrapping at the Wired boundary. Uses pre-clock
+    // Random and Wired values, as the DUT does.
+    //-------------------------------------------------------------------------
+    virtual function void random_step(logic [5:0] random_pre, logic [5:0] wired_pre);
+    logic [5:0] tlb_top_idx;
+    begin
+        tlb_top_idx = (tlb_n > 0) ? (tlb_n - 1) : 0;
+        if (random_pre <= wired_pre)
+            shadow_regs[coprocessor_0_hdl_pkg::CP0_RANDOM][13:8] = tlb_top_idx;
+        else
+            shadow_regs[coprocessor_0_hdl_pkg::CP0_RANDOM][13:8] = random_pre - 6'd1;
+    end
+    endfunction : random_step
+
+    //-------------------------------------------------------------------------
+    // Slots the DUT implements. MTC0 to any other {rd, sel} is ignored, so the
+    // slot keeps reading as zero.
+    //-------------------------------------------------------------------------
+    virtual function bit is_implemented(logic [7:0] addr);
+        case (addr)
+            coprocessor_0_hdl_pkg::CP0_INDEX,    coprocessor_0_hdl_pkg::CP0_RANDOM,
+            coprocessor_0_hdl_pkg::CP0_ENTRYLO0, coprocessor_0_hdl_pkg::CP0_WIRED,
+            coprocessor_0_hdl_pkg::CP0_BADVADDR, coprocessor_0_hdl_pkg::CP0_COUNT,
+            coprocessor_0_hdl_pkg::CP0_ENTRYHI,  coprocessor_0_hdl_pkg::CP0_COMPARE,
+            coprocessor_0_hdl_pkg::CP0_STATUS,   coprocessor_0_hdl_pkg::CP0_INTCTL,
+            coprocessor_0_hdl_pkg::CP0_CAUSE,    coprocessor_0_hdl_pkg::CP0_EPC,
+            coprocessor_0_hdl_pkg::CP0_EBASE:    return 1'b1;
+            default:                             return 1'b0;
+        endcase
+    endfunction : is_implemented
 
     //-------------------------------------------------------------------------
     // EBase composition — matches the DUT's read-mux output for {15, 1}:
@@ -95,7 +132,6 @@ class coprocessor_0_predictor extends uvm_subscriber #(coprocessor_0_sequence_it
     coprocessor_0_sequence_item expected;
     logic [5:0] random_pre;
     logic [5:0] wired_pre;
-    logic [5:0] tlb_top_idx;
     begin
         if (!$cast(expected, t.clone())) begin
             `uvm_fatal(get_type_name(), "Illegal rhs argument (cast failed)")
@@ -106,9 +142,18 @@ class coprocessor_0_predictor extends uvm_subscriber #(coprocessor_0_sequence_it
         // Random every cycle using pre-clock values and wraps at Wired.
         random_pre = shadow_regs[coprocessor_0_hdl_pkg::CP0_RANDOM][13:8];
         wired_pre  = shadow_regs[coprocessor_0_hdl_pkg::CP0_WIRED][13:8];
-        tlb_top_idx = (tlb_n > 0) ? (tlb_n - 1) : 0;
 
-        if (t.cp0_en && t.cp0_we) begin
+        // Compose the predicted read value from pre-clock state: the DUT's
+        // read mux is combinational (PIPELINED_READ=0), so a read in the same
+        // cycle as an MTC0 or a Random decrement returns the old value. EBase
+        // needs the runtime composition so the HW-tied CPUNum field shows
+        // through; everything else is a flat shadow lookup.
+        if (t.cp0_addr == coprocessor_0_hdl_pkg::CP0_EBASE)
+            expected.cp0_rdata = ebase_compose();
+        else
+            expected.cp0_rdata = shadow_regs[t.cp0_addr];
+
+        if (t.cp0_en && t.cp0_we && is_implemented(t.cp0_addr)) begin
             // Apply per-register write masks for fields the DUT enforces.
             if (t.cp0_addr == coprocessor_0_hdl_pkg::CP0_EBASE) begin
                 // Only bits [29:12] are software-writable.
@@ -119,18 +164,7 @@ class coprocessor_0_predictor extends uvm_subscriber #(coprocessor_0_sequence_it
         end
 
         // Random auto-decrement, wrapping at Wired boundary.
-        if (random_pre <= wired_pre)
-            shadow_regs[coprocessor_0_hdl_pkg::CP0_RANDOM][13:8] = tlb_top_idx;
-        else
-            shadow_regs[coprocessor_0_hdl_pkg::CP0_RANDOM][13:8] = random_pre - 6'd1;
-
-        // Compose the predicted read value. EBase needs the runtime composition
-        // so the HW-tied CPUNum field shows through; everything else is a flat
-        // shadow lookup.
-        if (t.cp0_addr == coprocessor_0_hdl_pkg::CP0_EBASE)
-            expected.cp0_rdata = ebase_compose();
-        else
-            expected.cp0_rdata = shadow_regs[t.cp0_addr];
+        random_step(random_pre, wired_pre);
 
         expected_port.write(expected);
     end

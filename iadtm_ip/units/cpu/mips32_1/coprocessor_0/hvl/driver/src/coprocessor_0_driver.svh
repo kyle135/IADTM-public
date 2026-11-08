@@ -28,6 +28,8 @@ class coprocessor_0_driver extends uvm_driver #(coprocessor_0_sequence_item);
     endfunction : build_phase
 
     task run_phase(uvm_phase phase);
+        // Hold the bus idle through reset so the monitor never samples X.
+        cp0_intf.drive_inputs(1'b0, 1'b0, '0, '0, 3'b000);
         wait(cp0_intf.i_rst_n === 1'b1);
         @(posedge cp0_intf.i_clk);
         drive();

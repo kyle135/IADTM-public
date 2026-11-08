@@ -62,8 +62,12 @@ class coprocessor_0_monitor extends uvm_monitor;
     coprocessor_0_sequence_item item;
     begin
         item = coprocessor_0_sequence_item::type_id::create("output_item");
+        // Sample the same cycle as monitor_inputs: inputs at posedge+1ns (inside
+        // capture_inputs), outputs at posedge+2ns (this #1ns plus the one inside
+        // capture_outputs). The predictor therefore sees each cycle's inputs
+        // before the scoreboard sees that cycle's outputs, and the read mux
+        // output belongs to the address driven in the same cycle.
         forever begin
-            @(posedge cp0_intf.i_clk);
             #1ns;
             cp0_intf.capture_outputs(
                 .o_cp0_rdata   (item.cp0_rdata),
@@ -76,6 +80,7 @@ class coprocessor_0_monitor extends uvm_monitor;
                 .o_tlb_asid    (item.tlb_asid)
             );
             mon_ap.write(item);
+            @(posedge cp0_intf.i_clk);
         end
     end
     endtask : monitor_outputs

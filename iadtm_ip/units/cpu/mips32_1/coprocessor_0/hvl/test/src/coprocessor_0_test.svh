@@ -44,6 +44,8 @@ class coprocessor_0_test extends uvm_test;
 
         rseq = coprocessor_0_sequence::type_id::create("rseq", this);
         rseq.start(cp0_env.cp0_agt.cp0_sqr);
+        // Let the monitor sample the last driven cycle before the run ends.
+        repeat (3) @(posedge cp0_env.cp0_agt.cp0_drv.cp0_intf.i_clk);
 
         phase.drop_objection(.obj(this));
     end

@@ -26,6 +26,8 @@ class coprocessor_0_score_board extends uvm_scoreboard;
 
     int unsigned pass_count;
     int unsigned fail_count;
+    // Compared cycles with cp0_en set (real MTC0/MFC0 traffic, not idle).
+    int unsigned active_count;
 
     //-------------------------------------------------------------------------
     // Class Methods
@@ -34,6 +36,7 @@ class coprocessor_0_score_board extends uvm_scoreboard;
         super.new(name, parent);
         pass_count = 0;
         fail_count = 0;
+        active_count = 0;
     endfunction : new
 
     function void build_phase(uvm_phase phase);
@@ -70,6 +73,9 @@ class coprocessor_0_score_board extends uvm_scoreboard;
         output_item.cp0_wdata = input_item.cp0_wdata;
         output_item.cp0_tlbop = input_item.cp0_tlbop;
 
+        if (input_item.cp0_en)
+            active_count++;
+
         if (output_item.cp0_rdata === input_item.cp0_rdata) begin
             pass_count++;
             `uvm_info("coprocessor_0_score_board", "PASS", UVM_HIGH)
@@ -82,9 +88,18 @@ class coprocessor_0_score_board extends uvm_scoreboard;
     end
     endfunction : write_monitor
 
+    // A bench that compares nothing proves nothing: fail it.
+    function void check_phase(uvm_phase phase);
+        super.check_phase(phase);
+        if (pass_count + fail_count == 0)
+            `uvm_error("coprocessor_0_score_board", "No transactions compared: the bench checked nothing")
+        else if (active_count == 0)
+            `uvm_error("coprocessor_0_score_board", "Only idle cycles compared: no MTC0/MFC0 traffic was checked")
+    endfunction : check_phase
+
     function void report_phase(uvm_phase phase);
         `uvm_info(get_type_name(),
-            $sformatf("Scoreboard Report — PASS: %0d  FAIL: %0d", pass_count, fail_count),
+            $sformatf("Scoreboard Report — PASS: %0d  FAIL: %0d  ACTIVE: %0d", pass_count, fail_count, active_count),
             UVM_LOW)
     endfunction : report_phase
 
