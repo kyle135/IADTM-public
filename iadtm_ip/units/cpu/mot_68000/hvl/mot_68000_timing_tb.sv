@@ -55,6 +55,7 @@ module mot_68000_timing_tb;
     int          last_retire_cycles;
     int          check_idx;
     logic        r_retire_prev;
+    logic        seen_first_retire;
     int          n_fail;
     int          delta_bus_states;
     int          actual_clocks;
@@ -130,12 +131,17 @@ module mot_68000_timing_tb;
                   dut.r_retire, as_n);
 `endif
 
+    // A retire edge marks the start of an instruction, so the gap from one edge to the next
+    // is the earlier instruction's time. The first edge (reset and vector fetch before it)
+    // only starts the count; the stop after the last check gives the closing edge.
     always @(posedge clk) begin
         r_retire_prev <= rst_n && dut.r_retire;
         if (rst_n && dut.r_retire && !r_retire_prev) begin
             delta_bus_states = cycles - last_retire_cycles;
             last_retire_cycles = cycles;
-            if (check_idx < N_CHECKS) begin
+            if (!seen_first_retire) begin
+                seen_first_retire = 1'b1;
+            end else if (check_idx < N_CHECKS) begin
                 actual_clocks = delta_bus_states / 2;
                 if (actual_clocks == expected[check_idx]) begin
                     $display("[%20d] %-24s expected=%0d actual=%0d  PASS",
@@ -154,6 +160,7 @@ module mot_68000_timing_tb;
     initial begin
         check_idx = 0;
         n_fail = 0;
+        seen_first_retire = 1'b0;
 
         name[ 0] = "nop";                 expected[ 0] = 4;
         name[ 1] = "move.w d0,d1";        expected[ 1] = 4;
