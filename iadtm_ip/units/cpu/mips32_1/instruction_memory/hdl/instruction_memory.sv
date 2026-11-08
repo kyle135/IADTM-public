@@ -37,6 +37,7 @@ module instruction_memory
     //--------------------------------------//----------------------------------------
     input  wire         Stall,              // Stall: hold current instruction, suppress new fetch
     input  wire         Flush,              // Flush: discard in-flight fetch, invalidate output
+    input  wire         Invalidate,         // CACHE/SYNCI: drop the line buffer (one-cycle pulse)
     input  wire [A-1:0] program_counter,     // instruction Address (from Program counter)
     //--------------------------------------//----------------------------------------
     // AHB-Lite instruction Interface       // Direction, Size & Description(s)
@@ -90,6 +91,9 @@ module instruction_memory
     logic         line_valid_r;
     logic [A-1:0] line_base_r;
     logic [D-1:0] line_data_r [0:3];
+    // Set by Invalidate during a refill: the words already captured may predate the
+    // store that SYNCI/CACHE is publishing, so that refill must not mark the line valid.
+    logic         line_poison_r;
 
     // Refill tracking for sequential beat issue/capture.
     logic [1:0]   beat_idx_r;          // Current refill beat [0..3]
@@ -153,6 +157,7 @@ module instruction_memory
     always_ff @(posedge i_clk or negedge i_rst_n) begin : p_capture
         if (~i_rst_n) begin
             line_valid_r    <= 1'b0;
+            line_poison_r   <= 1'b0;
             line_base_r     <= {A{1'b0}};
             beat_idx_r      <= 2'b00;
             line_data_r[0]  <= {D{1'b0}};
@@ -166,18 +171,26 @@ module instruction_memory
                 line_base_r    <= pc_line_c;
                 beat_idx_r     <= 2'b00;
                 line_valid_r   <= 1'b0;
+                line_poison_r  <= 1'b0;
             end
 
             // Refill data capture per completed beat.
             if (state_r == S_DATA && HREADY) begin
                 line_data_r[beat_idx_r] <= HRDATA;
                 if (beat_idx_r == 2'd3) begin
-                    // Refill complete; the next cycle's line hit delivers the word
-                    line_valid_r <= 1'b1;
+                    // Refill complete; the next cycle's line hit delivers the word.
+                    // A poisoned refill stays invalid, so the next fetch refills again.
+                    line_valid_r <= !line_poison_r && !Invalidate;
                 end
                 else begin
                     beat_idx_r <= beat_idx_r + 2'd1;
                 end
+            end
+
+            // CACHE/SYNCI: the buffered line may hold the words just rewritten.
+            if (Invalidate) begin
+                line_valid_r  <= 1'b0;
+                if (state_r != S_IDLE) line_poison_r <= 1'b1;
             end
         end
     end : p_capture

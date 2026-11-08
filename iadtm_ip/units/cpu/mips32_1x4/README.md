@@ -233,8 +233,8 @@ takes 5 M9K blocks: 4 for data (32,768 bits) and 1 for tags (5,376 bits).
    - *Workaround:* Declare shared data as non-cacheable (HPROT[2]=0)
    - *Future:* Implement snoop-based or directory-based coherency
 
-3. **I-cache is not yet invalidated** — `icache_4kb` has an `i_invalidate` input, but the top ties it to 0; self-modifying code needs CACHE/SYNCI wired to it
-   - *Future:* Wire CACHE/SYNCI to `i_invalidate`
+3. **I-cache invalidation clears every line** — each core's SYNCI, or CACHE I-cache Index Invalidate, Index Store Tag or Hit Invalidate, drives its own `icache_4kb` `i_invalidate`, which sweeps all 256 lines (256 cycles of uncached fetches). The address operand is ignored, and one core's SYNCI does not reach the other cores' caches
+   - *Future:* Per-line hit invalidate; broadcast to the other cores for shared code
 
 ### Future Enhancements
 
@@ -299,7 +299,7 @@ is marked **Complete**; pending gates and the enhancements from
 
 - Gate 0 — complex top-level and external interface (per-core AHB masters, EP4CGX150 integration ports; [Integration & Usage](#integration--usage)). **Complete.**
 - Gate 1 — multi-core aggregation (4× `mips32_1` cores + 4→1 AHB arbiter; [Architecture](#architecture)). **Complete.**
-- Gate 2 — per-core instruction-cache subsystem (4 KB I-cache). **Complete** in simulation (block-RAM direct-mapped cache; `make icache_check`, `make icache_core_check`); M9K inference confirmed by the 2026-11-07 fit.
+- Gate 2 — per-core instruction-cache subsystem (4 KB I-cache). **Complete** in simulation (block-RAM direct-mapped cache; `make icache_check`, `make icache_core_check`, `make icache_smc_check`); M9K inference confirmed by the 2026-11-07 fit.
 - Gate 3 — reset / boot sequence bring-up ([Boot Sequence](#boot-sequence)). **Complete** (structural).
 - Gate 4 — verification baseline (all four instruction clients serviced; grant/address held through wait states). **Complete** (`make verilator_all`, 2026-08-05).
 - Gate 5 — EP4CGX150 synthesis, fit, assembly, and STA closure. **Complete** (100,849 LEs; worst setup +4.709 ns, worst hold +0.087 ns; 2026-11-07).
@@ -325,6 +325,7 @@ is marked **Complete**; pending gates and the enhancements from
 
 | Date | Change | Engineer |
 | --- | --- | --- |
+| 2026-11-08 | `FEAT-015` step 2: each core's SYNCI and CACHE I-cache invalidate operations drive its `icache_4kb` `i_invalidate` (the top tied it to 0). New `make icache_smc_check`: a core rewrites a cached line with a store, runs SYNCI or CACHE, and must run the new instruction and refetch the line; with `i_invalidate` tied off it must fail. The core's fetch line buffer is cleared by the same pulse but not covered: that needs a jump back into the running line, which BUG-032 loses. | Kyle D. Gilsdorf |
 | 2026-11-07 | **Closed FEAT-003:** new `mips32_1x4_irq_ctrl` gives each core an external-line mask and status, and 8 IPI message bits on HW4 (`make irq_ctrl_check`, `make irq_check`; 31 of 31 mutants caught). `ahb_4_to_1_arbiter` drove `s_HWDATA` from the next grant instead of the data-phase owner, so a store accepted while another core requested wrote that core's bus value (zero); it now follows the owner, and the arbiter's reset is synchronous. The bench also found four `mips32_1` faults, fixed there. A full fit closes timing and confirms the I-cache's M9K inference. | Kyle D. Gilsdorf |
 | 2026-11-04 | `FEAT-015` step 1: `icache_4kb` rewritten as a direct-mapped 4 KB block-RAM cache (16-byte lines, valid bits in the tag RAM, reset and invalidate sweeps, fills validated only after all four words). New `hvl/icache_4kb_tb.sv` (`make icache_check`) and `hvl/icache_core_tb.sv` (`make icache_core_check`). | Kyle D. Gilsdorf |
 | 2026-11-01 | **Closed BUG-026:** the CPU instruction master holds each refill beat through HREADY acceptance; the data master presents HWDATA and samples HRDATA in the following data phase. The GX150 boot bench now uses the normal arbiter for single-core runs. The all-core run reports no wrong instruction words; execution remains blocked by BUG-028 and BUG-029. | Kyle D. Gilsdorf |

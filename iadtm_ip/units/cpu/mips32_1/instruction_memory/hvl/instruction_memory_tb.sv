@@ -53,6 +53,7 @@ module instruction_memory_tb;
         // Pipeline Control
         .Stall            ( intf.Stall            ),
         .Flush            ( intf.Flush            ),
+        .Invalidate       ( 1'b0                  ),
         .program_counter   ( intf.program_counter   ),
         // AHB-Lite instruction Interface
         .HSEL             ( intf.HSEL             ),

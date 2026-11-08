@@ -256,7 +256,8 @@ module instruction_decoder
                              (if_op == BNE)   ||
                              (if_op == BLEZ)  ||
                              (if_op == BGTZ)  ||
-                             (if_op == REGIMM)||  // BGEZ, BLTZ, BGEZAL, BLTZAL
+                             // BGEZ, BLTZ, BGEZAL, BLTZAL. REGIMM rt=11111 is SYNCI, not a branch.
+                             ((if_op == REGIMM) && (if_word[B_Loc + B_Siz - 1:B_Loc] != 5'b11111))||
                              (if_op == BEQL)  ||
                              (if_op == BNEL)  ||
                              (if_op == BLEZL) ||

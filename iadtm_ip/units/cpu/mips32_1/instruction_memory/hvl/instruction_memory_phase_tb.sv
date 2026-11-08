@@ -27,6 +27,7 @@ module instruction_memory_phase_tb;
         .i_rst_n(rst_n),
         .Stall(stall),
         .Flush(flush),
+        .Invalidate(1'b0),
         .program_counter(pc),
         .HSEL(hsel),
         .HWRITE(hwrite),

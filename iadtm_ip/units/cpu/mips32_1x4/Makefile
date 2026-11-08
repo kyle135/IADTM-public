@@ -83,6 +83,26 @@ icache_core_check:
 	@./obj_dir_icache_core_tb/sim | tee icache_core_check.log | grep -E '^INFO|^----|^PASS|^FAIL'
 	@grep -q '^PASS: icache_core_tb' icache_core_check.log
 
+# Self-modifying code (FEAT-015): SYNCI and CACHE must make a rewritten line run; with the
+# I-cache invalidate tied off (mutant) the bench must fail.
+icache_smc_check:
+	@rm -rf obj_dir_icache_smc_tb icache_smc_check.log
+	@CCACHE_DISABLE=1 $(VERILATOR) --binary --timing -j $(VERILATOR_BUILD_JOBS) -Wno-fatal -Wno-lint -Wno-style -Wno-TIMESCALEMOD -Wno-MULTITOP -sv \
+	    --top-module icache_smc_tb $(addprefix -I,$(VERILOG_INCLUDE)) --Mdir obj_dir_icache_smc_tb -o sim \
+	    $(VERILOG_HDL_FILES) $(MIPS32_1X4_HVL_DIRECTORY)/icache_smc_tb.sv \
+	    > obj_dir_icache_smc_tb.log 2>&1 || { cat obj_dir_icache_smc_tb.log; exit 1; }
+	@for run in "" "+CACHE_OP"; do \
+		echo "[icache_smc_check] $${run:-SYNCI}"; \
+		./obj_dir_icache_smc_tb/sim $$run | tee -a icache_smc_check.log | grep -E '^PASS|^FAIL'; \
+	done
+	@for mut in "+NO_INVALIDATE"; do \
+		echo "[icache_smc_check] mutant $$mut (must fail)"; \
+		if ./obj_dir_icache_smc_tb/sim $$mut | tee -a icache_smc_check.log | grep -q '^PASS: icache_smc_tb'; then \
+			echo "FAIL: mutant $$mut not caught"; exit 1; fi; \
+	done
+	@test "$$(grep -c '^PASS: icache_smc_tb' icache_smc_check.log)" -eq 2
+	@echo "PASS: icache_smc_check"
+
 #----------------------------------------------------------------------------------------
 # Interrupt control checks (Verilator). irq_ctrl_check runs mips32_1x4_irq_ctrl against a
 # reference model; irq_check runs the four real cores through IPIs and external routing.
@@ -119,6 +139,7 @@ help:
 	@echo "  boot_rom_check  - Check boot_rom_ahb against a reference model (Verilator)"
 	@echo "  icache_check    - Check icache_4kb against a reference model (Verilator)"
 	@echo "  icache_core_check - Run a mips32_1 core through icache_4kb (Verilator)"
+	@echo "  icache_smc_check  - SYNCI/CACHE invalidate the I-cache on self-modifying code (Verilator)"
 	@echo "  irq_ctrl_check  - Check mips32_1x4_irq_ctrl against a reference model (Verilator)"
 	@echo "  irq_check       - Run four cores through IPIs and external interrupts (Verilator)"
 	@echo "  librelane_synth - Synthesize with LibreLane"
@@ -126,4 +147,4 @@ help:
 	@echo "  verilator_lint  - Run Verilator linting"
 	@echo "  help            - Show this help message"
 
-.PHONY: clean sim verilator_compile_for_simulation verilator_all verilator_lint boot_rom_check icache_check icache_core_check irq_ctrl_check irq_check verilator_arbiter_phase_smoke help
+.PHONY: clean sim verilator_compile_for_simulation verilator_all verilator_lint boot_rom_check icache_check icache_core_check icache_smc_check irq_ctrl_check irq_check verilator_arbiter_phase_smoke help

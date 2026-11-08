@@ -107,6 +107,7 @@ module mips32_1x4 #(
 
     // Interrupt lines after per-core routing and IPI merge
     wire [NUM_CORES-1:0][5:0] w_core_irq;
+    wire [NUM_CORES-1:0]      w_icache_invalidate;  // Core CACHE/SYNCI → its own I-cache
 
     //-----------------------------------------------------------------------------------
     // CPU Core Instantiation Loop
@@ -150,7 +151,10 @@ module mips32_1x4 #(
                 .d_HREADY       (w_cpu_d_HREADY[core_id]),
                 
                 // Interrupts
-                .hw_irq         (w_core_irq[core_id])
+                .hw_irq         (w_core_irq[core_id]),
+
+                // Cache maintenance (CACHE I-invalidate / SYNCI)
+                .o_icache_invalidate (w_icache_invalidate[core_id])
             );
 
             // Private 4KB I-cache per core
@@ -162,7 +166,7 @@ module mips32_1x4 #(
             ) u_icache (
                 .clk            (clk),
                 .rst_n           (rst_n),
-                .i_invalidate   (1'b0),
+                .i_invalidate   (w_icache_invalidate[core_id]),
                 
                 // From CPU
                 .i_HADDR        (w_cpu_i_HADDR[core_id]),
