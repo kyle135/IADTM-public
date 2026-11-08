@@ -143,7 +143,7 @@ of their own, though one that overlaps a stalled external transfer waits for it.
 | **mips32_1x4_coh_tb.sv** | Four real cores with D-caches on and off: message passing through cached data and a cached flag, a 64-increment LL/SC counter, and code rewritten by another core; mutants without D- or I-cache snoops must fail (`make coh_check`) |
 | **mips32_1x4_perf_tb.sv** | FEAT-015 step 6 workload W1: four cores loop over private arrays from kseg0 with D-caches on or off and a fixed bus latency (`+LAT=n`); results checked (`make perf_report`) |
 | **mips32_1x4_perf_probe.svh** | Simulation-only cache and bus counters (hierarchical probes) included by the coherency and performance benches |
-| **fetch_cpi_tb.sv** | FEAT-039: one core through `icache_4kb` runs four fetch kernels from kseg0 and reports cycles per instruction, line-buffer reloads and I-cache hits/misses each, with and without the line port; `+LAT=n`, `+TRACE`; a one-line loop must need no reload, and a mutant without the branch defer must fail (`make fetch_cpi`) |
+| **fetch_cpi_tb.sv** | FEAT-039: one core through `icache_4kb` runs six fetch kernels (cached and uncached) from kseg0/kseg1 and reports cycles per instruction, line-buffer reloads and I-cache hits/misses each, with and without the line port; `+LAT=n`, `+TRACE`; a one-line loop must need no reload and the uncached kernel must stay under 2.9 CPI at latency 0; mutants without the branch defer or early restart must fail (`make fetch_cpi`) |
 | **boot_rom_ahb_tb.hex** | Test image: 600 distinct nonzero words, so a wrong address cannot read back a matching word |
 
 Synthesis and P&R use the shared LibreLane targets from `iadtm_ip/inc/tools.mk`; FPGA implementation uses the EP4CGX150 board project's Quartus flow.
@@ -294,7 +294,7 @@ words are in its line buffer.
 | 1 (done) | Baseline: `make fetch_cpi` (`fetch_cpi_tb.sv`, one core through `icache_4kb`) reports cycles per instruction for four kernels; results below | Numbers recorded here |
 | 2 (done) | No wrong-path line fetch after a taken branch: today the fetch unit starts refilling the next sequential line before the branch redirects it, which evicts its one-line buffer, so a loop inside one line fetches two lines per iteration. Either hold the sequential refill until the branch in RD has resolved, or keep two lines | `make fetch_cpi` (K2 must need no line fetch per iteration), core refill/branch/exception benches, `icache_core_check`, `irq_check`, `coh_check` |
 | 3 (done) | Line-wide hit path, beside the AHB port: the core presents the line address it needs (and whether it is cacheable) on a sideband; the I-cache data RAM becomes four 256 x 32 banks (same 4 M9K) so a whole line reads in one cycle; on a hit the line goes straight into the fetch line buffer the next cycle (2 cycles per line instead of 9), on a miss `instruction_memory` runs its AHB refill as today and the cache fills from it. Tops without an I-cache tie the sideband's hit input low and keep today's behaviour | `icache_check` (model extended to the wide path), `icache_core_check`, `icache_smc_check`, the core's refill/branch/exception benches (the fetch path's history: BUG-028, BUG-032), `irq_check`, `coh_check`, mutants; `perf_report` before/after |
-| 4 | Early restart on misses: deliver the requested word as soon as its beat arrives instead of after the whole line (miss latency on the board is dominated by SDRAM) | Same benches; `perf_report` at LAT 4/8 |
+| 4 (done) | Early restart on misses: deliver the requested word as soon as its beat arrives instead of after the whole line (miss latency on the board is dominated by SDRAM) | Same benches; `perf_report` at LAT 4/8 |
 | 5 | Quartus fit with FEAT-015 step 8 (one fit for both) | Fit numbers here |
 
 Step 1 baseline (2026-11-08, `make fetch_cpi`):
@@ -342,6 +342,25 @@ I-cache line port and loads the whole line in 2 cycles on a hit (`make fetch_cpi
 `make perf_report`: W1 takes 15,572 cycles with D-caches at latency 0 (31,286 after step 2,
 41,088 at the start), and at latency 8 the D-caches now save 42% (23,878 cycles against
 41,324 without). W2 runs from uncached ROM and is unchanged.
+
+After step 4 (2026-11-08): early restart on AHB refills. `make fetch_cpi` gains two
+miss-path kernels, K5 (256 uncached straight-line instructions, every line a refill) and K6
+(K3's loop run uncached), and a mutant without early restart:
+
+| Kernel (line port on) | CPI without early restart (latency 0 / 4 / 8) | CPI with it |
+| --- | --- | --- |
+| K1 straight line | 1.82 / 2.35 / 2.88 | 1.71 / 2.23 / 2.75 |
+| K5 uncached straight line | 3.28 / 7.23 / 11.34 | 2.53 / 6.55 / 10.58 |
+| K6 uncached loop across two lines | 4.30 / - / 14.84 | 3.64 / - / 14.21 |
+
+Without a line port (as in `mips32_1x1` and `mips32_1x2`), straight-line code goes from 3.54 to
+2.77 CPI and the branch chain from 4.61 to 3.63. Hits are unchanged. In `make perf_report` W1
+is unchanged; W2 is faster at latency 0 (2,182 cycles with D-caches off, against 2,888) but
+slower at latency 8 (14,920 against 8,599): the per-core counters show the waiting cores
+spinning faster through their uncached ROM polling loops (81 to 148 I-bus bursts each,
+against 44 to 76) and so taking more of the shared instruction bus from the core doing the
+work, whose own bursts are unchanged. Spin loops that run from the I-cache make no bus
+traffic, so this is specific to polling from uncached code.
 
 Not planned: overlapping AHB address and data phases on the miss path. The board's SDRAM
 bridge serves one transaction at a time (two 16-bit commands per word), so it would gain
@@ -432,6 +451,7 @@ is marked **Complete**; pending gates and the enhancements from
 
 | Date | Change | Engineer |
 | --- | --- | --- |
+| 2026-11-08 | `FEAT-039` step 4: early restart on AHB refills (mips32_1 README rev 7.7); the branch defer also covers a taken branch waiting in RD. `fetch_cpi` gains uncached kernels K5 and K6, a check that K5 stays under 2.9 CPI at latency 0, and mutant `+MUT_NO_EARLY`. Uncached straight-line code 3.3 to 2.5 CPI. W2 at latency 8 is slower: spinning cores polling from uncached ROM take more of the shared instruction bus. | Kyle D. Gilsdorf |
 | 2026-11-08 | `FEAT-039` step 3: I-cache line port. `icache_4kb` splits its data into four banks and answers a whole-line lookup the next cycle; each core in `mips32_1x4` uses it (`LINE_PORT = 1`, mips32_1 README rev 7.6). Straight-line code 3.5 to 1.8 cycles per instruction; W1 twice as fast again. `icache_check` adds T11 (line port) with random lookups and mutant `+MUT_LINE_NO_VALID`; `fetch_cpi` measures with and without the port. | Kyle D. Gilsdorf |
 | 2026-11-08 | `FEAT-039` step 2: no wrong-path line refill after a taken branch (mips32_1 README rev 7.5). A loop inside one line runs at 1.5 cycles per instruction instead of 6; W1 runs 24% faster. `make fetch_cpi` now requires that loop to need no I-cache fetch and runs a mutant without the defer. | Kyle D. Gilsdorf |
 | 2026-11-08 | `FEAT-039` step 1: new `make fetch_cpi` (`fetch_cpi_tb.sv`): cycles per instruction of four fetch kernels through `icache_4kb` (baseline under Future Enhancements). It found that a taken branch makes the fetch unit refill the next sequential line first, so a loop inside one line fetches two lines per iteration (6 CPI); plan step 2 added for it. | Kyle D. Gilsdorf |

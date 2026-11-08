@@ -1017,10 +1017,15 @@ module mips32_1
 
     // Fetch around a taken branch (FEAT-039): no fetch in the redirect cycle unless the PC
     // is already the target (a branch to the next word after the delay slot), and no line
-    // refill while ID holds a branch or jump whose delay slot has been fetched. Together
-    // they keep a wrong-path refill from evicting the fetch line buffer.
+    // refill while a branch or jump may still redirect: one in ID, or a taken one in RD (or
+    // held in WAIT) whose delay slot has not reached ID yet. instruction_memory defers only
+    // once the delay slot itself has been fetched. Together they keep a wrong-path refill
+    // from evicting the fetch line buffer; early restart's bubbles let the branch reach RD
+    // before the PC passes its delay slot, hence the RD/WAIT terms.
     wire fetch_redirect_c = pc_redirect_fire && (if_program_counter != pc_redirect_target);
-    wire fetch_defer_c    = id_instruction_valid && (id_branch || id_jump);
+    wire fetch_defer_c    = (id_instruction_valid && (id_branch || id_jump))
+                         || ((((delay_slot_state == DS_IDLE) && rd_take_branch_or_jump)
+                              || (delay_slot_state == DS_WAIT)) && !pc_redirect_fire);
 
     always @(posedge i_clk or negedge i_rst_n) begin
         if (!i_rst_n) begin

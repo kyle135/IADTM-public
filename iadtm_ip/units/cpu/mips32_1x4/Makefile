@@ -234,7 +234,7 @@ perf_report: coh_check
 
 # FEAT-039: cycles per instruction of four fetch kernels through icache_4kb; a loop inside
 # one line must need no I-cache fetch (step 2), and the defer mutant must fail.
-FETCH_LATS ?= 0 4
+FETCH_LATS ?= 0 4 8
 
 fetch_cpi:
 	@rm -rf obj_dir_fetch_cpi_tb fetch_cpi.log
@@ -257,6 +257,9 @@ fetch_cpi:
 	@echo "[fetch_cpi] mutant +MUT_NO_DEFER (must fail)"
 	@if ./obj_dir_fetch_cpi_tb/sim +MUT_NO_DEFER | tee -a fetch_cpi.log | grep -q '^PASS: fetch_cpi_tb'; then \
 		echo "FAIL: mutant +MUT_NO_DEFER not caught"; exit 1; fi
+	@echo "[fetch_cpi] mutant +MUT_NO_EARLY (must fail)"
+	@if ./obj_dir_fetch_cpi_tb/sim +MUT_NO_EARLY | tee -a fetch_cpi.log | grep -q '^PASS: fetch_cpi_tb'; then \
+		echo "FAIL: mutant +MUT_NO_EARLY not caught"; exit 1; fi
 	@echo "PASS: fetch_cpi"
 
 irq_check:

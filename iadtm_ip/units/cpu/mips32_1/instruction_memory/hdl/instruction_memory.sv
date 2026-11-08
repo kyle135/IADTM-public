@@ -107,6 +107,8 @@ module instruction_memory
     // Set by Invalidate during a refill: the words already captured may predate the
     // store that SYNCI/CACHE is publishing, so that refill must not mark the line valid.
     logic         line_poison_r;
+    // Words of the line being refilled that have arrived (early restart, FEAT-039 step 4)
+    logic [3:0]   word_arrived_r;
     // Cacheable attribute of the line being refilled, sampled with line_base_r → HPROT[3].
     logic         line_cacheable_r;
 
@@ -141,6 +143,15 @@ module instruction_memory
     // I-cache as a whole, which answers next cycle. A hit loads the line buffer in one go
     // (2 cycles instead of four AHB beats); a miss falls through to the AHB refill.
     wire look_start_c = LINE_PORT && miss_start_c && program_counter_cacheable;
+
+    // Early restart (FEAT-039 step 4): during an AHB refill, a fetch of a word of that line
+    // that has already arrived (been captured into line_data_r) is delivered at once and
+    // the PC moves on, instead of waiting for the whole line. Words are delivered from the
+    // line buffer, never from HRDATA in the beat that brings them (that path sent one word
+    // down the pipeline twice, BUG-028). A refill that saw an invalidate delivers nothing.
+    wire refill_c    = (state_r == S_ADDR) || (state_r == S_DATA);
+    wire early_hit_c = refill_c && fetch_request_c && (pc_line_c == line_base_r)
+                       && word_arrived_r[pc_widx_c] && !line_poison_r;
     assign o_line_req       = look_start_c;
     assign o_line_addr      = pc_line_c;
     assign o_line_cacheable = program_counter_cacheable;
@@ -200,6 +211,7 @@ module instruction_memory
         if (~i_rst_n) begin
             line_valid_r    <= 1'b0;
             line_poison_r   <= 1'b0;
+            word_arrived_r  <= 4'b0000;
             line_cacheable_r <= 1'b0;
             line_base_r     <= {A{1'b0}};
             beat_idx_r      <= 2'b00;
@@ -216,6 +228,7 @@ module instruction_memory
                 beat_idx_r     <= 2'b00;
                 line_valid_r   <= 1'b0;
                 line_poison_r  <= 1'b0;
+                word_arrived_r <= 4'b0000;
             end
 
             // Line port hit: the whole line at once
@@ -230,6 +243,7 @@ module instruction_memory
             // Refill data capture per completed beat.
             if (state_r == S_DATA && HREADY) begin
                 line_data_r[beat_idx_r] <= HRDATA;
+                word_arrived_r[beat_idx_r] <= 1'b1;
                 if (beat_idx_r == 2'd3) begin
                     // Refill complete; the next cycle's line hit delivers the word.
                     // A poisoned refill stays invalid, so the next fetch refills again.
@@ -314,6 +328,11 @@ module instruction_memory
             instr_r       <= line_data_r[pc_widx_c];
             instr_valid_r <= 1'b1;
         end
+        else if (early_hit_c) begin
+            // Early restart: this word of the line being refilled has already arrived
+            instr_r       <= line_data_r[pc_widx_c];
+            instr_valid_r <= 1'b1;
+        end
         else if (~Stall) begin
             // Not stalled and no new fetch completing — clear valid
             // (prevents re-executing the same instruction)
@@ -329,10 +348,10 @@ module instruction_memory
     assign instructionValid = instr_valid_r;
 
     // pc_hold: asserted whenever the program counter must not advance.
-    //   (state_r != S_IDLE)                    — refill in-flight
+    //   (state_r != S_IDLE) && !early_hit_c    — refill in flight, word not yet arrived
     //   (S_IDLE && fetch_request_c && !hit)    — miss accepted this cycle
     //   Stall                                  — downstream pipeline back-pressure
-    assign pc_hold = (state_r != S_IDLE) || (state_r == S_IDLE && fetch_request_c && !line_hit_c) || Stall;
+    assign pc_hold = ((state_r != S_IDLE) && !early_hit_c) || (state_r == S_IDLE && fetch_request_c && !line_hit_c) || Stall;
 
 endmodule : instruction_memory
 `default_nettype wire

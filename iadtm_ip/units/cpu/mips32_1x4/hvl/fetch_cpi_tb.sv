@@ -12,6 +12,10 @@
 //        K2 tight loop inside one line: addiu, addiu, bne, nop (1000 iterations)
 //        K3 loop across two lines: six instructions from word 2 of a line (1000)
 //        K4 branch chain: 16 lines, each taken branch to the next, 64 rounds
+//        K5 uncached straight line: 256 addiu run once through kseg1, so every line is
+//           an AHB refill (the miss path, FEAT-039 step 4)
+//        K6 uncached loop across two lines: K3's loop through kseg1 (100 iterations), so
+//           every pass refills both lines
 //      The program writes a marker word to kseg1 between kernels; the bench times the
 //      markers and counts instructions leaving EX. +LAT=n gives every data phase on both
 //      ports n wait states. The final register values are checked, so a fetch change
@@ -19,14 +23,16 @@
 //      fetch once its line is buffered (FEAT-039 step 2).
 //
 //      +MUT_NO_DEFER (mutant, must FAIL): the fetch unit refills while ID's branch resolves.
+//      +MUT_NO_EARLY (mutant, must FAIL): no early restart; K5 at latency 0 must stay under
+//      2.9 CPI (FEAT-039 step 4).
 //---------------------------------------------------------------------------------------
 `timescale 1ns/1ps
 `default_nettype none
 module fetch_cpi_tb #(
     parameter bit LINE_PORT = 1'b1      // FEAT-039 step 3: the core uses the I-cache line port
 );
-    localparam int ZERO = 0, T0 = 8, T2 = 10, S1 = 17, S7 = 23;
-    localparam int CODE = 'h1000, MARK = 'h800;
+    localparam int ZERO = 0, T0 = 8, T2 = 10, S1 = 17, S7 = 23, T9 = 25;
+    localparam int CODE = 'h1000, MARK = 'h800, K5_CODE = 'h2000, K5_LEN = 256, K6_N = 100;
     localparam int K1_PASSES = 8, K1_LEN = 128, K2_N = 1000, K3_N = 1000, K4_LINES = 16, K4_ROUNDS = 64;
 
     logic clk = 1'b0, cache_rst_n = 1'b0, core_rst_n = 1'b0;
@@ -134,6 +140,7 @@ module fetch_cpi_tb #(
     end
 
     initial if ($test$plusargs("MUT_NO_DEFER")) force u_core.fetch_defer_c = 1'b0;
+    initial if ($test$plusargs("MUT_NO_EARLY")) force u_core.u_instruction_memory.early_hit_c = 1'b0;
 
     // +TRACE: print the first instruction bursts after marker 1 (inside K2), with the PC
     int trace_n = 0;
@@ -146,10 +153,11 @@ module fetch_cpi_tb #(
     //-----------------------------------------------------------------------------------
     // Assembler (code in RAM)
     //-----------------------------------------------------------------------------------
-    localparam int L_K1 = 0, L_K2 = 1, L_K3 = 2, L_K4 = 3, L_STOP = 4, L_K4B = 5;
+    localparam int L_K1 = 0, L_K2 = 1, L_K3 = 2, L_K4 = 3, L_STOP = 4, L_K6 = 5, L_K4B = 6;
     localparam int NUM_LABELS = L_K4B + K4_LINES;
     int pc = CODE >> 2;
     int k2_at = 0;
+    int k5_ret = 0;
     int label_at [NUM_LABELS];
     int fix_at [$];
     int fix_label [$];
@@ -176,6 +184,7 @@ module fetch_cpi_tb #(
     endtask
     task automatic beq(input int s, input int t, input int l);  branch('h04, s, t, l); endtask
     task automatic bne(input int s, input int t, input int l);  branch('h05, s, t, l); endtask
+    task automatic jr(input int s);                              emit({6'd0, 5'(s), 15'd0, 6'h08}); endtask
     task automatic mark(input int id);
         ori(T0, ZERO, id);
         sw(T0, 0, S7);
@@ -239,8 +248,32 @@ module fetch_cpi_tb #(
             end
         end
         mark(4);
+        // K5: jump to the uncached (kseg1) alias of K5_CODE, run it, come back to kseg0
+        lui(T9, 'hA000);
+        ori(T9, T9, K5_CODE);
+        jr(T9);
+        nop();
+        k5_ret = pc;
+        mark(6);
         label(L_STOP);
         beq(ZERO, ZERO, L_STOP);
+        nop();
+        pc = K5_CODE >> 2;
+        for (int i = 0; i < K5_LEN; i++) addiu(S1, S1, 1);
+        // K6 (still uncached): K3's loop across two lines
+        mark(5);
+        ori(T2, ZERO, K6_N);
+        align_to(2);
+        label(L_K6);
+        addiu(S1, S1, 1);
+        addiu(S1, S1, 1);
+        addiu(S1, S1, 1);
+        addiu(T2, T2, -1);
+        bne(T2, ZERO, L_K6);
+        nop();
+        lui(T9, 'h8000);
+        ori(T9, T9, k5_ret * 4);
+        jr(T9);
         nop();
         foreach (fix_at[i]) ram[fix_at[i]][15:0] = 16'(label_at[fix_label[i]] - (fix_at[i] + 1));
     endtask
@@ -249,7 +282,8 @@ module fetch_cpi_tb #(
     // Run and report
     //-----------------------------------------------------------------------------------
     initial begin
-        string names [4] = '{"K1 straight line", "K2 loop in one line", "K3 loop across lines", "K4 branch chain"};
+        string names [6] = '{"K1 straight line", "K2 loop in one line", "K3 loop across lines", "K4 branch chain",
+                             "K5 uncached straight", "K6 uncached loop"};
         int errors = 0;
         int exp_s1;
         if (!$value$plusargs("LAT=%d", lat)) lat = 0;
@@ -262,18 +296,18 @@ module fetch_cpi_tb #(
         repeat (5) @(posedge clk);
         core_rst_n <= 1'b1;
         if ($test$plusargs("TRACE")) $display("TRACE K2 loop line at %08h", k2_at);
-        while (mark_cycle[4] < 0 && cycle < 3000000) @(posedge clk);
+        while (mark_cycle[6] < 0 && cycle < 3000000) @(posedge clk);
 
-        if (mark_cycle[4] < 0) begin
+        if (mark_cycle[6] < 0) begin
             $display("FAIL: program did not reach the last marker");
             errors++;
         end
-        exp_s1 = K1_PASSES * K1_LEN + K2_N + 3 * K3_N + K4_LINES * K4_ROUNDS;
+        exp_s1 = K1_PASSES * K1_LEN + K2_N + 3 * K3_N + K4_LINES * K4_ROUNDS + K5_LEN + 3 * K6_N;
         if (u_core.u_registers.gpr[S1] !== 32'(exp_s1)) begin
             $display("FAIL: s1 = %0d, expected %0d", u_core.u_registers.gpr[S1], exp_s1);
             errors++;
         end
-        for (int k = 0; k < 4; k++) begin
+        for (int k = 0; k < 6; k++) begin
             int cyc, ins;
             cyc = mark_cycle[k + 1] - mark_cycle[k];
             ins = mark_retired[k + 1] - mark_retired[k];
@@ -287,6 +321,12 @@ module fetch_cpi_tb #(
         if (mark_reload[2] - mark_reload[1] > 10) begin
             $display("FAIL: K2 reloaded the fetch line buffer %0d times; a loop inside one line needs none",
                      mark_reload[2] - mark_reload[1]);
+            errors++;
+        end
+        // FEAT-039 step 4: early restart keeps the uncached miss kernel under 2.9 CPI at
+        // latency 0 (3.26 waiting for whole lines)
+        if (lat == 0 && (mark_cycle[5] - mark_cycle[4]) * 10 > 29 * (mark_retired[5] - mark_retired[4])) begin
+            $display("FAIL: K5 at latency 0 above 2.9 cycles per instruction (early restart)");
             errors++;
         end
         if (errors == 0) $display("PASS: fetch_cpi_tb");
