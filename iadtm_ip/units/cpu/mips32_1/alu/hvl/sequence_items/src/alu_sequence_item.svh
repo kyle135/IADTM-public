@@ -73,6 +73,17 @@ class  alu_sequence_item extends uvm_sequence_item;
     rand logic [D-1:0] gpr_c;               // General Purpose Register C
     rand logic [D-1:0] SPR_h;               // Special Purpose Register High
     rand logic [D-1:0] SPR_l;               // Special Purpose Register Low
+
+    // A shift by an immediate needs rs = 0 and a shift by a register needs sa = 0; with
+    // other values the word is not that instruction, and the C model rejects it.
+    constraint c_shift_zero_fields {
+        if (instruction.r_instruction.instruction_fields.OpCode == SPECIAL_OP) {
+            if (instruction.r_instruction.instruction_fields.FuncCode inside {SLL_FUNC, SRL_FUNC, SRA_FUNC})
+                instruction.r_instruction.instruction_fields.RegisterAddress_A == 5'd0;
+            if (instruction.r_instruction.instruction_fields.FuncCode inside {SLLV_FUNC, SRLV_FUNC, SRAV_FUNC})
+                instruction.r_instruction.instruction_fields.ShiftAmount == 5'd0;
+        }
+    }
     //---------------------------------------------------------------------------------------------
     // Output Fields (captured from DUT)
     //---------------------------------------------------------------------------------------------
@@ -89,11 +100,12 @@ class  alu_sequence_item extends uvm_sequence_item;
     `uvm_object_utils_begin(alu_sequence_item)
         `uvm_field_int(instruction,     UVM_ALL_ON)
         `uvm_field_int(program_counter,  UVM_ALL_ON)
-        `uvm_field_int(gpr_a,           UVM_ALL_ON)
-        `uvm_field_int(gpr_b,           UVM_ALL_ON)
-        `uvm_field_int(gpr_c,           UVM_ALL_ON)
-        `uvm_field_int(SPR_h,           UVM_ALL_ON)
-        `uvm_field_int(SPR_l,           UVM_ALL_ON)
+        // The operands are stimulus, which the output monitor does not sample: not compared.
+        `uvm_field_int(gpr_a,           UVM_ALL_ON | UVM_NOCOMPARE)
+        `uvm_field_int(gpr_b,           UVM_ALL_ON | UVM_NOCOMPARE)
+        `uvm_field_int(gpr_c,           UVM_ALL_ON | UVM_NOCOMPARE)
+        `uvm_field_int(SPR_h,           UVM_ALL_ON | UVM_NOCOMPARE)
+        `uvm_field_int(SPR_l,           UVM_ALL_ON | UVM_NOCOMPARE)
         `uvm_field_int(ex_c_adr,        UVM_ALL_ON)
         `uvm_field_int(ex_c_dat,        UVM_ALL_ON)
         `uvm_field_int(ex_c_val,        UVM_ALL_ON)

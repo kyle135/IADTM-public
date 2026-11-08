@@ -40,10 +40,23 @@ export XSIM  := $(XILINX_VIVADO_BIN)/xsim
 #----------------------------------------------------------------------------------------
 # Mentor Graphics Questa Simulator
 #----------------------------------------------------------------------------------------
-# Libero-only Questa configuration.
-# If QUESTA_HOME is not provided by the caller, default to a common WSL-visible
-# Windows install root. Support both Linux-native and Windows (.exe) binaries.
+# If QUESTA_HOME is not provided by the caller, default to the Windows Questa 2021.1
+# install seen from WSL (the default UVM simulator on a Windows+WSL host), else the
+# Libero copy. Support both Linux-native and Windows (.exe) binaries.
+ifneq ($(wildcard /mnt/c/questasim64_2021.1/win64/vsim.exe),)
+QUESTA_HOME ?= /mnt/c/questasim64_2021.1
+else
 QUESTA_HOME ?= /mnt/c/Microchip/Libero_SoC_2025.1/QuestaSim_Pro
+endif
+# 64-bit C compiler for DPI export compilation (UVM, C models); Questa 2021.1 here ships
+# none. MSYS2 mingw-w64 gcc, passed to vsim as a Windows path.
+ifneq ($(wildcard /mnt/c/msys64/mingw64/bin/gcc.exe),)
+QUESTA_DPI_CC ?= C:/msys64/mingw64/bin/gcc.exe
+# gcc finds cc1, as, ld and its DLLs through PATH, with its directory first. WSL passes
+# PATH to a Windows program only when WSLENV lists it (PATH/l translates the list), so
+# both are set for vsim alone (QUESTA_VSIM_ENV).
+QUESTA_VSIM_ENV := WSLENV=$$WSLENV:PATH/l PATH=/mnt/c/msys64/mingw64/bin:$$PATH
+endif
 
 ifneq ($(wildcard $(QUESTA_HOME)/linux_x86_64/vsim),)
 QUESTA_HOME_BIN := $(QUESTA_HOME)/linux_x86_64
@@ -819,14 +832,20 @@ xilinx_all: .xilinx.simulate.timestamp
 		+define+SECOND=$(SECOND) \
 		$(QUESTA_VERILOG_HDL_FILES) \
 		$(QUESTA_VERILOG_HVL_FILES)
+	$(if $(strip $(C_FILES)), \
+		$(QUESTA_VSIM_ENV) $(VLOG) -64 \
+			$(if $(QUESTA_DPI_CC),-dpicpppath $(QUESTA_DPI_CC)) \
+			-ccflags "$(addprefix -I,$(call to_win_list,$(C_INCLUDE)))" \
+			$(call to_win_list,$(C_FILES)))
 	touch $@
 
 .questa.simulate.timestamp: .questa.comp_sv.timestamp
 	$(foreach top, $(TOPS), \
 		set -o pipefail; \
-		$(VSIM) \
+		$(QUESTA_VSIM_ENV) $(VSIM) \
 			-work $(IP_NAME)_$(UNIT_NAME)_work \
 			-L mtiUvm \
+			$(if $(QUESTA_DPI_CC),-dpicpppath $(QUESTA_DPI_CC)) \
 			$(VSIM_GENERICS) \
 			-c \
 			-title "$(IP_NAME)_$(top)" \

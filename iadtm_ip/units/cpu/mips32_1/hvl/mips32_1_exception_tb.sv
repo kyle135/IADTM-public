@@ -7,7 +7,14 @@
 //                refill vector (BFC0_0200) runs with EPC = BadVAddr = faulting fetch PC.
 //   SYSCALL    : SYSCALL at the boot PC -> general vector (BFC0_0380), EPC = SYSCALL PC.
 //   SYSCALL_BD : SYSCALL in a branch delay slot -> EPC = branch PC, Cause.BD = 1.
-// The handlers copy EPC / BadVAddr / Cause into t1 / t2 / t3 and spin.
+//   INT_MADD   : a HW0 interrupt taken while MADD is in EX (BUG-035). The handler returns
+//   INT_MSUB     with ERET, MADD/MSUB runs again, and Hi/Lo must hold one accumulation.
+//                The bench raises HW0 only while the instruction is in EX, so the
+//                interrupt is taken on it; the first exception disarms it.
+//   PREF       : PREF runs as a no-op (BUG-036): no exception, no data-bus access, its
+//                hint register is not written, and the next instruction runs.
+// The handlers copy EPC / BadVAddr / Cause into t1 / t2 / t3 and spin, except the
+// interrupt handler, which copies EPC and Cause and returns.
 // ============================================================================
 `timescale 1ns/1ps
 `default_nettype none
@@ -19,6 +26,7 @@ module mips32_1_exception_env #(parameter int TEST = 0) (
 );
     localparam logic [31:0] ROM_BASE  = 32'h1FC0_0000;
     localparam int          ROM_WORDS = 1024;
+    localparam logic [31:0] MACC_PC   = 32'hBFC0_0028;   // rom[10]: MADD (T3) / MSUB (T4)
 
     logic clk = 1'b0, rst_n = 1'b0;
     always #5 clk = ~clk;
@@ -45,6 +53,18 @@ module mips32_1_exception_env #(parameter int TEST = 0) (
         dph_addr <= i_HADDR;
     end
 
+    // HW0 is raised only while the multiply-accumulate is in EX (T3/T4), until the first
+    // exception, so the interrupt is taken on that instruction and not after ERET.
+    logic irq_armed = (TEST == 3) || (TEST == 4);
+    always @(posedge clk) if (rst_n && u_dut.exception_req) irq_armed <= 1'b0;
+    wire  irq = irq_armed && u_dut.ex_valid && (u_dut.ex_pc == MACC_PC);
+
+    // Exceptions taken (ERET is not counted) and data-bus transfers started.
+    int exc_count  = 0;
+    int dbus_count = 0;
+    always @(posedge clk) if (rst_n && u_dut.exception_req) exc_count <= exc_count + 1;
+    always @(posedge clk) if (rst_n && d_HSEL && d_HTRANS[1]) dbus_count <= dbus_count + 1;
+
     mips32_1 #(.A(32), .D(32), .O(5)) u_dut (
         .i_clk(clk), .i_rst_n(rst_n), .ll_invalidate(1'b0),
         .i_HSEL(i_HSEL), .i_HWRITE(i_HWRITE), .i_HTRANS(i_HTRANS), .i_HSIZE(i_HSIZE),
@@ -52,7 +72,7 @@ module mips32_1_exception_env #(parameter int TEST = 0) (
         .i_HREADY(i_HREADY),
         .d_HSEL(d_HSEL), .d_HWRITE(d_HWRITE), .d_HTRANS(d_HTRANS), .d_HSIZE(d_HSIZE),
         .d_HPROT(d_HPROT), .d_HADDR(d_HADDR), .d_HWDATA(d_HWDATA),
-        .d_HRDATA(32'h0), .d_HREADY(1'b1), .hw_irq(6'b0),
+        .d_HRDATA(32'h0), .d_HREADY(1'b1), .hw_irq({5'b0, irq}),
         .i_iline_hit(1'b0), .i_iline_data('0));
 
     task automatic check(input bit cond, input string name);
@@ -67,6 +87,15 @@ module mips32_1_exception_env #(parameter int TEST = 0) (
 
     function automatic logic [31:0] gpr(input int r);
         return u_dut.u_registers.gpr[r];
+    endfunction
+
+    // Read from the register file: MFHI and MFLO are no-ops (BUG-040).
+    function automatic logic [31:0] hi();
+        return u_dut.u_registers.h;
+    endfunction
+
+    function automatic logic [31:0] lo();
+        return u_dut.u_registers.l;
     endfunction
 
     task automatic load_handler(input int word_index);
@@ -93,9 +122,33 @@ module mips32_1_exception_env #(parameter int TEST = 0) (
                 rom[0] = 32'h0000_000C;        // syscall
                 load_handler(224);             // BFC0_0380 general vector
             end
-            default: begin
+            2: begin
                 rom[0] = 32'h1000_0001;        // b .+8
                 rom[1] = 32'h0000_000C;        //  syscall (delay slot)
+                load_handler(224);
+            end
+            3, 4: begin
+                rom[0]  = 32'h3C08_0040;       // lui   t0, 0x0040
+                rom[1]  = 32'h3508_0401;       // ori   t0, t0, 0x0401 (BEV, IM2, IE)
+                rom[2]  = 32'h4088_6000;       // mtc0  t0, Status
+                rom[3]  = 32'h2404_0003;       // addiu a0, zero, 3
+                rom[4]  = 32'h2405_0004;       // addiu a1, zero, 4
+                rom[5]  = 32'h2406_0064;       // addiu a2, zero, 100
+                rom[6]  = 32'h2407_0001;       // addiu a3, zero, 1
+                rom[7]  = 32'h00C7_0018;       // mult  a2, a3 (Hi:Lo = 0:100; MTLO is a no-op, BUG-040)
+                rom[10] = (TEST == 3) ? 32'h7085_0000    // madd  a0, a1
+                                      : 32'h7085_0004;   // msub  a0, a1
+                rom[11] = 32'h1000_FFFF;       // b .
+                rom[224] = 32'h4009_7000;      // mfc0  t1, EPC    (BFC0_0380 general vector)
+                rom[225] = 32'h400B_6800;      // mfc0  t3, Cause
+                rom[226] = 32'h4200_0018;      // eret
+            end
+            default: begin
+                rom[0] = 32'h2404_1234;        // addiu a0, zero, 0x1234
+                rom[1] = 32'h2406_0055;        // addiu a2, zero, 0x55
+                rom[2] = 32'hCC86_0100;        // pref  6, 0x100(a0) (unmapped useg address)
+                rom[3] = 32'h2405_0077;        // addiu a1, zero, 0x77
+                rom[4] = 32'h1000_FFFF;        // b .
                 load_handler(224);
             end
         endcase
@@ -114,10 +167,26 @@ module mips32_1_exception_env #(parameter int TEST = 0) (
                 check(gpr(11)[6:2] == 5'd8,     $sformatf("syscall: ExcCode = Sys (%0d)", gpr(11)[6:2]));
                 check(gpr(11)[31] == 1'b0,      "syscall: Cause.BD = 0");
             end
-            default: begin
+            2: begin
                 check(gpr(9)  == 32'hBFC0_0000, $sformatf("syscall in delay slot: EPC = branch PC (%08h)", gpr(9)));
                 check(gpr(11)[6:2] == 5'd8,     $sformatf("syscall in delay slot: ExcCode = Sys (%0d)", gpr(11)[6:2]));
                 check(gpr(11)[31] == 1'b1,      "syscall in delay slot: Cause.BD = 1");
+            end
+            3, 4: begin
+                // Hi:Lo = 0:100, then +/- 3 * 4 once: 112 (MADD) or 88 (MSUB). Twice is 124 / 76.
+                automatic string       name = (TEST == 3) ? "madd" : "msub";
+                automatic logic [31:0] expect_lo = (TEST == 3) ? 32'd112 : 32'd88;
+                check(exc_count == 1,           $sformatf("%s: one interrupt taken (%0d)", name, exc_count));
+                check(gpr(9)  == MACC_PC,       $sformatf("%s: interrupt taken on it, EPC = its PC (%08h)", name, gpr(9)));
+                check(gpr(11)[6:2] == 5'd0,     $sformatf("%s: ExcCode = Int (%0d)", name, gpr(11)[6:2]));
+                check(hi() == 32'h0,            $sformatf("%s: Hi after interrupt and re-run = 0 (%08h)", name, hi()));
+                check(lo() == expect_lo,        $sformatf("%s: Lo after interrupt and re-run = %0d, one accumulation (%0d)", name, expect_lo, lo()));
+            end
+            default: begin
+                check(exc_count == 0,           $sformatf("pref: no exception (%0d taken, Cause %08h)", exc_count, gpr(11)));
+                check(dbus_count == 0,          $sformatf("pref: no data-bus access (%0d)", dbus_count));
+                check(gpr(6) == 32'h55,         $sformatf("pref: hint register a2 not written (%08h)", gpr(6)));
+                check(gpr(5) == 32'h77,         $sformatf("pref: next instruction runs (a1 = %08h)", gpr(5)));
             end
         endcase
         done = 1;
@@ -125,16 +194,28 @@ module mips32_1_exception_env #(parameter int TEST = 0) (
 endmodule
 
 module mips32_1_exception_tb;
-    logic done0, done1, done2;
-    int   pass0, fail0, pass1, fail1, pass2, fail2;
-    mips32_1_exception_env #(.TEST(0)) u_env_fetch_miss (done0, pass0, fail0);
-    mips32_1_exception_env #(.TEST(1)) u_env_syscall    (done1, pass1, fail1);
-    mips32_1_exception_env #(.TEST(2)) u_env_syscall_bd (done2, pass2, fail2);
+    localparam int N = 6;
+    logic [N-1:0] done;
+    int           pass [N];
+    int           fail [N];
+    int           total_pass, total_fail;
+    mips32_1_exception_env #(.TEST(0)) u_env_fetch_miss (done[0], pass[0], fail[0]);
+    mips32_1_exception_env #(.TEST(1)) u_env_syscall    (done[1], pass[1], fail[1]);
+    mips32_1_exception_env #(.TEST(2)) u_env_syscall_bd (done[2], pass[2], fail[2]);
+    mips32_1_exception_env #(.TEST(3)) u_env_int_madd   (done[3], pass[3], fail[3]);
+    mips32_1_exception_env #(.TEST(4)) u_env_int_msub   (done[4], pass[4], fail[4]);
+    mips32_1_exception_env #(.TEST(5)) u_env_pref       (done[5], pass[5], fail[5]);
 
     initial begin
-        wait (done0 && done1 && done2);
-        $display("=== SUMMARY: %0d PASS, %0d FAIL ===", pass0 + pass1 + pass2, fail0 + fail1 + fail2);
-        if ((fail0 + fail1 + fail2) == 0) $display("[TEST] PASSED");
+        wait (&done);
+        total_pass = 0;
+        total_fail = 0;
+        for (int t = 0; t < N; t++) begin
+            total_pass += pass[t];
+            total_fail += fail[t];
+        end
+        $display("=== SUMMARY: %0d PASS, %0d FAIL ===", total_pass, total_fail);
+        if (total_fail == 0) $display("[TEST] PASSED");
         else $fatal(1, "mips32_1_exception_tb: checks failed");
         $finish;
     end

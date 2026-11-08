@@ -672,7 +672,8 @@ module mips32_1
                 SB, SH, SWL, SW, SWR,
                 LL, SC,
                 LWC1, SWC1,
-                CACHE: rd_is_reserved_instr = 1'b0;
+                CACHE,
+                PREF: rd_is_reserved_instr = 1'b0; // PREF is a no-op: no load, ALU or exception
                 COP0: begin
                     if ((rd_cop_rs == 5'b00000) || (rd_cop_rs == 5'b00100)) begin
                         rd_is_reserved_instr = 1'b0; // MFC0 / MTC0
@@ -987,10 +988,12 @@ module mips32_1
     // register writeback.  Address-based lane selection would write the wrong
     // lane for non-zero byte offsets.
     assign wb_c_sel = 4'hF;
+    // Hi and Lo are squashed the same way: an interrupt taken on MADD or MSUB in EX runs it
+    // again after ERET, so writing its result now would accumulate twice (BUG-035).
     assign wb_h_dat = ex_h_dat;
-    assign wb_h_val = ex_h_val;
+    assign wb_h_val = ex_h_val && !exception_taken;
     assign wb_l_dat = ex_l_dat;
-    assign wb_l_val = ex_l_val;
+    assign wb_l_val = ex_l_val && !exception_taken;
 
     // ── Branch Delay Slot Control ───────────────────────────────────────────────────────
     // Four-state FSM: IDLE -> DELAY -> FLUSH -> IDLE, with WAIT for a late delay slot.

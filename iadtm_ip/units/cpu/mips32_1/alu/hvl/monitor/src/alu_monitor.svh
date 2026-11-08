@@ -39,67 +39,57 @@ class  alu_monitor extends uvm_monitor;
     end
     endfunction : build_phase
 
+    // One loop publishes both sides, so they stay paired one to one: the outputs the ALU
+    // registers on an edge belong to the inputs captured in the cycle before it, and they are
+    // published exactly when those inputs were, whether or not the instruction writes
+    // anything. (Publishing outputs only when ex_c/h/l_val was set dropped every instruction
+    // that writes nothing, an overflowing ADD for one, so every later output was compared with
+    // the wrong prediction.) Each publication is a new item, because subscribers keep handles.
     task run_phase(uvm_phase phase);
+        alu_sequence_item in_item;
+        alu_sequence_item out_item;
+        logic             in_valid;
+        logic             unused_valid;
         wait(alu_intf.i_rst_n === 1'b1);
         @(posedge alu_intf.i_clk);
-        fork
-            monitor_inputs();
-            monitor_outputs();
-        join
-    endtask : run_phase
- 
-    virtual task monitor_inputs( );
-    alu_sequence_item item;
-    logic           valid;
-    begin
-        item = alu_sequence_item::type_id::create("input_item");
+        in_valid = 1'b0;
         forever begin
-            valid = 1'b0;
+            // Outputs registered on this edge, for last cycle's inputs (sampled at edge + 1 ns)
+            if (in_valid === 1'b1) begin
+                out_item = alu_sequence_item::type_id::create("output_item");
+                alu_intf.capture_outputs(
+                    .o_c_adr(out_item.ex_c_adr),
+                    .o_c_dat(out_item.ex_c_dat),
+                    .o_c_val(out_item.ex_c_val),
+                    .o_h_dat(out_item.ex_h_dat),
+                    .o_h_val(out_item.ex_h_val),
+                    .o_l_dat(out_item.ex_l_dat),
+                    .o_l_val(out_item.ex_l_val),
+                    .o_o_val(out_item.ex_o_val),
+                    .o_z_val(out_item.ex_z_val),
+                    .o_valid(unused_valid      ));
+                mon_ap.write(out_item);
+            end else begin
+                #1ns;
+            end
+            // This cycle's inputs (sampled at edge + 2 ns)
+            in_item = alu_sequence_item::type_id::create("input_item");
             alu_intf.capture_inputs(
-                .i_instruction(item.instruction),
-                .i_program_counter(item.program_counter),
-                .i_gpr_a(item.gpr_a),
-                .i_gpr_b(item.gpr_b),
-                .i_gpr_c(item.gpr_c),
-                .i_SPR_h(item.SPR_h),                
-                .i_SPR_l(item.SPR_l),                
-                .o_valid(valid     )
-            ); 
-            
-            if (valid === 1'b1) begin
-                drv_ap.write(item); // Write into scoreboard
+                .i_instruction(in_item.instruction),
+                .i_program_counter(in_item.program_counter),
+                .i_gpr_a(in_item.gpr_a),
+                .i_gpr_b(in_item.gpr_b),
+                .i_gpr_c(in_item.gpr_c),
+                .i_SPR_h(in_item.SPR_h),
+                .i_SPR_l(in_item.SPR_l),
+                .o_valid(in_valid)
+            );
+            if (in_valid === 1'b1) begin
+                drv_ap.write(in_item); // To the predictor
             end
             @(posedge alu_intf.i_clk);
         end
-    end
-    endtask : monitor_inputs
-
-    virtual task monitor_outputs( );
-    alu_sequence_item item;
-    logic           valid;
-    begin
-        item = alu_sequence_item::type_id::create("output_item");
-        forever begin
-            valid = 1'b0;
-            @(posedge alu_intf.i_clk);
-            #1ns;
-            alu_intf.capture_outputs(
-                .o_c_adr(item.ex_c_adr),
-                .o_c_dat(item.ex_c_dat),
-                .o_c_val(item.ex_c_val),
-                .o_h_dat(item.ex_h_dat),
-                .o_h_val(item.ex_h_val),
-                .o_l_dat(item.ex_l_dat),
-                .o_l_val(item.ex_l_val),
-                .o_o_val(item.ex_o_val),
-                .o_z_val(item.ex_z_val),
-                .o_valid(valid        ));
-            if (valid === 1'b1) begin
-                mon_ap.write(item);
-            end
-        end
-    end
-    endtask : monitor_outputs
+    endtask : run_phase
 
  endclass :  alu_monitor
  `endif // __ALU_MONITOR__SVH

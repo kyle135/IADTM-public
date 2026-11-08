@@ -1270,6 +1270,17 @@ run as no-ops. In `mips32_1_test_opcode_sweep`, `MOVZ $29, $1, $0` and `MOVN $30
 (`$2` = 3) should both write and write nothing; the missing writes account for all 3 writeback
 mismatches in that test.
 
+### HIGH — `MFHI`, `MFLO`, `MTHI` and `MTLO` Do Nothing
+
+**ID:** `BUG-042` ([ISSUES.md](../../../../ISSUES.md))  **Scope:** `alu/hdl/`, `hdl/mips32_1.sv`
+
+The same gap as `BUG-039`: `mips32_1.sv` accepts all four as supported SPECIAL functions, but no
+`alu` submodule decodes them, so `MFHI`/`MFLO` write no GPR and `MTHI`/`MTLO` leave Hi and Lo
+unchanged (§7.2 already lists them `Impl: No`). Seen in `mips32_1_exception_tb` on 2026-11-08:
+`MTLO a2` with `a2` = 100 left Lo at 0, and `MFLO t5` returned 0 with Lo at 24. Compiled code
+reads every `DIV`/`DIVU` result and every 64-bit product through `MFLO`/`MFHI`, so such code
+gets wrong results today. The directed bench reads Hi and Lo from the register file instead.
+
 ### HIGH — Full UVM Test Makes 5 of 23 Predicted GPR Writebacks
 
 **ID:** `VER-028` ([ISSUES.md](../../../../ISSUES.md))  **Scope:** `hvl/`, `hdl/mips32_1.sv`
@@ -1283,24 +1294,16 @@ observed fetch address. It is not yet known whether the core or the bench's hand
 sub-sequences is at fault. A build from 07:49 that day, before `FEAT-039` steps 2 to 4, showed
 the same 5 writebacks, so those I-cache changes are not the cause.
 
-### MEDIUM — `data_memory` UVM Bench Samples Load Data a Cycle Early
+### MEDIUM — `alu` UVM Bench: Predictor Disagrees With the RTL
 
-**ID:** `VER-029` ([ISSUES.md](../../../../ISSUES.md))  **Scope:** `data_memory/hvl/monitor/`
+**ID:** `VER-033` ([ISSUES.md](../../../../ISSUES.md))  **Scope:** `alu/hvl/c_model/aluc_model.c`, `alu/hvl/sequence_items/`
 
-Every load in `data_memory`'s UVM bench fails with `got=0x00000000` (66 of 66 on 2026-11-07).
-`data_memory_cpu_monitor` reads `memory_read_data` on the edge where `memory_stall` drops,
-but since `FEAT-003` the loaded word arrives in the cycle after the data phase, from
-`load_data_r`, as the directed `data_memory_phase_tb` checks. The monitor should sample one
-cycle later. Before `FEAT-003` the same loads failed because every load returned 0.
-
-### MEDIUM — `alu` UVM Bench Does Not Elaborate Under Verilator 5.052
-
-**ID:** `VER-030` ([ISSUES.md](../../../../ISSUES.md))  **Scope:** `alu/hvl/alu_tb.sv`
-
-`alu_tb.sv:110` stops elaboration: the `alu_interface` instance at line 32 passes `.O(O)`, so
-its type does not match the `virtual alu_interface` handle, which takes the default `O`. This
-is the mismatch `VER-024` fixed in `hvl/mips32_1_tb.sv`. Its C model, `aluc_model.c`, now
-compiles and links (`VER-024`), but the bench has not been built since.
+The bench builds and runs (`VER-030`) and pairs each output with its own prediction, but 292
+comparisons fail under Verilator 5.052 (293 under Questa 2021.1). Most are model faults: every
+shift predicted 0, and the model rejects every legal `SLL`; no write predicted for any I-type
+instruction; a write of the old value predicted on an overflowing `ADD`/`SUB`. 109 are stimulus
+with nonzero must-be-zero `rd`/`sa` fields on multiply/divide instructions, which the RTL rightly
+ignores; `c_shift_zero_fields` should cover them. Triage what remains against the RTL.
 
 ### LOW — Predictor WB Retire-ID Alignment Needs Full Regression Signoff
 
@@ -1396,6 +1399,7 @@ after `git commit`.
 
 | Rev | Date | Commit | Summary | Resolved Issues |
 | --- | ---- | ------ | ------- | --------------- |
+| 7.9 | 2026-11-08 | _pending_ | **Closed BUG-035, BUG-036, VER-029 and VER-030; opened BUG-042 and VER-033.** (1) `wb_h_val`/`wb_l_val` are gated by `exception_taken` like `wb_c_val`: an interrupt taken on `MADD`/`MSUB` in EX wrote Hi/Lo and the re-run after `ERET` accumulated twice (Lo 124 for 112, 76 for 88). (2) `PREF` is a no-op; it raised Reserved Instruction. `hvl/mips32_1_exception_tb.sv` adds both (T3 MADD and T4 MSUB with HW0 raised while the instruction is in EX, T5 PREF); all 24 checks pass, and failed before the fix. Unchanged: branch, refill, assert, `mips32_1x4` `irq_check` (45/45) and the UVM test (1233/1233, 3 of 5 writebacks, the same under Questa). `verilator_os_smoke` fails its DDR probe before and after the change. (3) `data_memory`'s UVM bench passes, 274/274 under Questa: its AHB slave answered a cycle after the data phase, so each load took the previous read's HRDATA; the monitor was correct. (4) `alu`'s UVM bench builds and runs: no `.O(O)` override, C include path in the Makefile, one monitor loop that publishes every output for its input (outputs with no write were dropped, shifting every later comparison), operands not compared, and legal shift encodings; `VER-033` records the 292 mismatches left. Found: `MTHI`/`MTLO`/`MFHI`/`MFLO` do nothing (`BUG-042`). | • BUG-035 • BUG-036 • VER-029 • VER-030 |
 | 7.8 | 2026-11-08 | _pending_ | **Closed VER-024 (UVM bench builds and runs under Verilator 5.052).** The `alu_intf`, `idec_intf` and `reg_intf` instances in `hvl/mips32_1_tb.sv` no longer pass `.O(O)`, which gave them a type the default `virtual` handles reject, and `u_dut` gets `.ll_invalidate(1'b0)`. The `Makefile` passes the C model include paths to Verilator. Linking then failed three ways, all fixed (in `7e5322ef`): `inc/mips32_1_filelist.mk` reset `ALL_C_FILES`, dropping `aluc_model.c` and `c_alu`; the six fixed_point C model headers defined their functions, so every file including them defined them again (they now only declare, and each `.c` defines; exported symbols unchanged, the six benches give the same results); and `aluc_model.c` still called the pre-snake_case names and gave `c_alu` C++ linkage. The monitor now publishes writebacks every clock rather than only on fetch-response cycles, where it missed about half and shifted the retire-ID pairing. Full test: 1233/1233 instruction checks, 3 of 5 writebacks mismatched; opcode sweep: 318/318, 3 of 31. Opened `BUG-039` (`MOVZ`/`MOVN` write nothing), `VER-028` (the full test makes 5 of 23 predicted writebacks), `VER-029` (`data_memory` bench samples loads a cycle early) and `VER-030` (`alu` bench does not elaborate). | • VER-024 |
 | 7.7 | 2026-11-08 | _pending_ | **Early restart on line refills (`FEAT-039` step 4).** During an AHB refill, `instruction_memory` delivers any word of that line that has already arrived (from the line buffer, never from HRDATA in its own beat, which caused BUG-028) and lets the PC move on, instead of holding it until the whole line is in. A refill that saw an invalidate delivers nothing early. The branch defer now also covers a taken branch in RD (or the delay-slot WAIT state) whose redirect is still pending, since early restart's bubbles let the branch reach RD before the PC passes its delay slot. Uncached straight-line code: 3.3 to 2.5 cycles per instruction at bus latency 0, 11.3 to 10.6 at 8; without an I-cache line port, straight-line code 3.5 to 2.8. | — |
 | 7.6 | 2026-11-08 | _pending_ | **I-cache line port (`FEAT-039` step 3).** New parameter `LINE_PORT` (default 0) and ports `o_iline_req`, `o_iline_addr`, `o_iline_cacheable`, `i_iline_hit`, `i_iline_data` (tie the inputs to 0 when unused). With `LINE_PORT = 1`, a cacheable line missing from the fetch line buffer is first looked up in the I-cache as a whole (`instruction_memory` state `S_LOOK`): a hit loads the buffer in 2 cycles instead of four AHB beats (about 9 cycles); a miss falls through to the AHB refill. `mips32_1x4` sets it; every other top and bench keeps today's fetch. Straight-line code: 3.5 to 1.8 cycles per instruction. | — |

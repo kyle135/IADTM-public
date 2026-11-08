@@ -6,6 +6,8 @@
 // Module:      dff
 // Description: Parameterizable D flip-flop top-level wrapper.
 //              Instantiates behavioral_dff with configurable reset mode.
+//              Not usable under Quartus, which treats the name `dff` as its DFF
+//              primitive: instantiate behavioral_dff or structural_dff there.
 //---------------------------------------------------------------------------------------
 `default_nettype none
 module dff

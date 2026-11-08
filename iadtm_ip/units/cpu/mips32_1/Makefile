@@ -92,7 +92,8 @@ verilator_branch_check:
 	$(VERILATOR) --binary --sv --timing -j $(VERILATOR_BUILD_JOBS) --top-module $(BRANCH_TB_NAME) -Wno-fatal -Wno-TIMESCALEMOD -Wno-MULTITOP $(addprefix -I,$(VERILOG_INCLUDE)) --Mdir obj_dir_$(BRANCH_TB_NAME) -o V$(BRANCH_TB_NAME) $(VERILOG_HDL_FILES) $(BRANCH_TB_FILE)
 	./obj_dir_$(BRANCH_TB_NAME)/V$(BRANCH_TB_NAME)
 
-# Directed end-to-end exception checks (FEAT-001): fetch TLB miss, SYSCALL, SYSCALL in a delay slot.
+# Directed end-to-end exception checks (FEAT-001): fetch TLB miss, SYSCALL, SYSCALL in a delay slot,
+# an interrupt on MADD and on MSUB (BUG-035), and PREF as a no-op (BUG-036).
 verilator_exception_check:
 	$(VERILATOR) --binary --sv --timing -j $(VERILATOR_BUILD_JOBS) --top-module $(EXCEPTION_TB_NAME) -Wno-fatal -Wno-TIMESCALEMOD -Wno-MULTITOP $(addprefix -I,$(VERILOG_INCLUDE)) --Mdir obj_dir_$(EXCEPTION_TB_NAME) -o V$(EXCEPTION_TB_NAME) $(VERILOG_HDL_FILES) $(EXCEPTION_TB_FILE)
 	./obj_dir_$(EXCEPTION_TB_NAME)/V$(EXCEPTION_TB_NAME)

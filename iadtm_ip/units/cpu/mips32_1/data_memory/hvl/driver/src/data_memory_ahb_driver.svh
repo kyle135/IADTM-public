@@ -82,14 +82,17 @@ class data_memory_ahb_driver extends uvm_driver #(data_memory_ahb_sequence_item)
                 // Randomize wait states
                 wait_cyc = $urandom_range(0, cfg.max_ahb_wait_cycles);
 
-                // Wait one cycle for data phase (AHB-Lite protocol)
-                @(posedge intf.i_clk);
+                // The data phase is the cycle after this edge (AHB-Lite): respond in it, so
+                // HRDATA and HREADY are valid at the edge that ends it. (Waiting one more edge
+                // first returned each read's data one cycle late: the DUT took the previous
+                // read's HRDATA, VER-029.)
+                #1;
 
                 // Insert wait states
                 if (wait_cyc > 0) begin
-                    #1;
                     intf.HREADY = 1'b0;
                     repeat (wait_cyc) @(posedge intf.i_clk);
+                    #1;
                 end
 
                 if (txn_write) begin
@@ -121,7 +124,6 @@ class data_memory_ahb_driver extends uvm_driver #(data_memory_ahb_sequence_item)
                 else begin
                     // Read transaction — return data from slave memory
                     automatic bit [31:0] rdata = read_word(txn_addr);
-                    #1;
                     intf.HRDATA = rdata;
 
                     `uvm_info("data_memory_ahb_driver", $sformatf(
@@ -130,7 +132,6 @@ class data_memory_ahb_driver extends uvm_driver #(data_memory_ahb_sequence_item)
                 end
 
                 // Assert HREADY to complete data phase
-                #1;
                 intf.HREADY = 1'b1;
             end
         end

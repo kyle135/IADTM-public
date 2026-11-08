@@ -29,6 +29,8 @@ C_FILES := $(call uniq, $(ALL_C_FILES))
 VERILOG_INCLUDE := $(call uniq, $(ALL_VERILOG_INCLUDE))
 VERILOG_HDL_FILES := $(call uniq, $(ALL_VERILOG_HDL_FILES))
 VERILOG_HVL_FILES := $(call uniq, $(ALL_VERILOG_HVL_FILES))
+# aluc_model.c includes the fixed_point C models' headers.
+VERILATOR_CFLAGS += $(addprefix -I,$(C_INCLUDE))
 
 #----------------------------------------------------------------------------------------
 # Recipes

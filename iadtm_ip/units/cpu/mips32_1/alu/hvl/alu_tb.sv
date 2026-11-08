@@ -30,8 +30,8 @@ module alu_tb
     //-----------------------------------------------------------------------------------
     alu_config    alu_cfg;                  // The alu Configuration Object.
     alu_interface #(                        // Interface to connect DUT to UVM test
-        .D(D), .A(A), .I(I), .T(T), .R(R), .O(O)
-    ) alu_intf(i_clk);
+        .D(D), .A(A), .I(I), .T(T), .R(R)   // O is left at its default: overriding it gives
+    ) alu_intf(i_clk);                      // a type the default virtual handle rejects
 
     //-----------------------------------------------------------------------------------
     // Module Instantiation
