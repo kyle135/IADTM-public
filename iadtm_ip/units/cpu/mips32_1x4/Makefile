@@ -73,6 +73,21 @@ icache_check:
 	    > obj_dir_icache_4kb_tb.log 2>&1 || { cat obj_dir_icache_4kb_tb.log; exit 1; }
 	@./obj_dir_icache_4kb_tb/sim | tee icache_check.log | grep -E '^INFO|^----|^PASS|^FAIL'
 	@grep -q '^PASS: icache_4kb_tb' icache_check.log
+	@echo "[icache_check] mutant +MUT_NO_SNOOP (must fail)"
+	@if ./obj_dir_icache_4kb_tb/sim +MUT_NO_SNOOP 2>&1 | tee -a icache_check.log | grep -q '^PASS: icache_4kb_tb'; then \
+		echo "FAIL: mutant +MUT_NO_SNOOP not caught"; exit 1; fi
+	@# Source mutant: a snoop of the line being filled does not poison it. (A Verilator
+	@# force on snp_fill_c also silences snp_c, so the mutation is made in a copy.)
+	@echo "[icache_check] mutant: snoop does not poison a fill (must fail)"
+	@mkdir -p obj_dir_icache_4kb_mut && sed 's/^\(    wire snp_fill_c *= \).*;/\11'"'"'b0;/' $(MIPS32_1X4_HDL_DIRECTORY)/icache_4kb.sv > obj_dir_icache_4kb_mut/icache_4kb.sv
+	@grep -q "wire snp_fill_c *= 1'b0;" obj_dir_icache_4kb_mut/icache_4kb.sv
+	@CCACHE_DISABLE=1 $(VERILATOR) --binary --timing -j $(VERILATOR_BUILD_JOBS) -Wno-fatal -Wno-lint -Wno-style -sv \
+	    --top-module icache_4kb_tb --Mdir obj_dir_icache_4kb_mut -o sim \
+	    obj_dir_icache_4kb_mut/icache_4kb.sv $(MIPS32_1X4_HVL_DIRECTORY)/icache_4kb_tb.sv \
+	    > obj_dir_icache_4kb_mut.log 2>&1 || { cat obj_dir_icache_4kb_mut.log; exit 1; }
+	@if ./obj_dir_icache_4kb_mut/sim 2>&1 | tee -a icache_check.log | grep -q '^PASS: icache_4kb_tb'; then \
+		echo "FAIL: snoop-poison mutant not caught"; exit 1; fi
+	@echo "PASS: icache_check"
 
 # D-cache (FEAT-015 step 4) against a reference model; each mutant must fail.
 dcache_check:
@@ -83,11 +98,22 @@ dcache_check:
 	    > obj_dir_dcache_4kb_tb.log 2>&1 || { cat obj_dir_dcache_4kb_tb.log; exit 1; }
 	@./obj_dir_dcache_4kb_tb/sim | tee dcache_check.log | grep -E '^INFO|^----|^PASS|^FAIL'
 	@grep -q '^PASS: dcache_4kb_tb' dcache_check.log
-	@for mut in "+MUT_NO_MERGE" "+MUT_NO_DROP" "+MUT_NO_POISON"; do \
+	@for mut in "+MUT_NO_MERGE" "+MUT_NO_DROP" "+MUT_NO_POISON" "+MUT_NO_SNOOP"; do \
 		echo "[dcache_check] mutant $$mut (must fail)"; \
 		if ./obj_dir_dcache_4kb_tb/sim $$mut | tee -a dcache_check.log | grep -q '^PASS: dcache_4kb_tb'; then \
 			echo "FAIL: mutant $$mut not caught"; exit 1; fi; \
 	done
+	@# Source mutant: a snoop of the line being filled does not poison it. (A Verilator
+	@# force on snp_fill_c also silences snp_c, so the mutation is made in a copy.)
+	@echo "[dcache_check] mutant: snoop does not poison a fill (must fail)"
+	@mkdir -p obj_dir_dcache_4kb_mut && sed 's/^\(    wire  *snp_fill_c *= \).*;/\11'"'"'b0;/' $(MIPS32_1X4_HDL_DIRECTORY)/dcache_4kb.sv > obj_dir_dcache_4kb_mut/dcache_4kb.sv
+	@grep -q "wire  *snp_fill_c *= 1'b0;" obj_dir_dcache_4kb_mut/dcache_4kb.sv
+	@CCACHE_DISABLE=1 $(VERILATOR) --binary --timing -j $(VERILATOR_BUILD_JOBS) -Wno-fatal -Wno-lint -Wno-style -sv \
+	    --top-module dcache_4kb_tb --Mdir obj_dir_dcache_4kb_mut -o sim \
+	    obj_dir_dcache_4kb_mut/dcache_4kb.sv $(MIPS32_1X4_HVL_DIRECTORY)/dcache_4kb_tb.sv \
+	    > obj_dir_dcache_4kb_mut.log 2>&1 || { cat obj_dir_dcache_4kb_mut.log; exit 1; }
+	@if ./obj_dir_dcache_4kb_mut/sim | tee -a dcache_check.log | grep -q '^PASS: dcache_4kb_tb'; then \
+		echo "FAIL: snoop-poison mutant not caught"; exit 1; fi
 	@echo "PASS: dcache_check"
 
 # D-cache behind real cores: cached and uncached copies of one program must agree.
@@ -147,6 +173,39 @@ irq_ctrl_check:
 	    > obj_dir_irq_ctrl_tb.log 2>&1 || { cat obj_dir_irq_ctrl_tb.log; exit 1; }
 	@./obj_dir_irq_ctrl_tb/sim | tee irq_ctrl_check.log | grep -E '^INFO|^----|^PASS|^FAIL'
 	@grep -q '^PASS: mips32_1x4_irq_ctrl_tb' irq_ctrl_check.log
+
+# Cache coherency across four cores with D-caches on (FEAT-015 step 5); each mutant must fail.
+COH_CHECK_WAITS ?= 0 3
+
+coh_check:
+	@rm -rf obj_dir_coh_tb coh_check.log
+	@CCACHE_DISABLE=1 $(VERILATOR) --binary --timing -j $(VERILATOR_BUILD_JOBS) -Wno-fatal -Wno-lint -Wno-style -Wno-TIMESCALEMOD -Wno-MULTITOP -sv \
+	    --top-module mips32_1x4_coh_tb $(addprefix -I,$(VERILOG_INCLUDE)) --Mdir obj_dir_coh_tb -o sim \
+	    $(VERILOG_HDL_FILES) $(MIPS32_1X4_HVL_DIRECTORY)/mips32_1x4_coh_tb.sv \
+	    > obj_dir_coh_tb.log 2>&1 || { cat obj_dir_coh_tb.log; exit 1; }
+	@for w in $(COH_CHECK_WAITS); do \
+		./obj_dir_coh_tb/sim +WAITS=$$w | tee -a coh_check.log | grep -E '^INFO|^----|^PASS|^FAIL'; \
+	done
+	@test "$$(grep -c '^PASS: mips32_1x4_coh_tb' coh_check.log)" -eq $(words $(COH_CHECK_WAITS))
+	@for mut in "+MUT_NO_DSNOOP" "+MUT_NO_ISNOOP"; do \
+		echo "[coh_check] mutant $$mut (must fail)"; \
+		if ./obj_dir_coh_tb/sim $$mut | tee -a coh_check.log | grep -q '^PASS: mips32_1x4_coh_tb'; then \
+			echo "FAIL: mutant $$mut not caught"; exit 1; fi; \
+	done
+	@# Same program with the D-caches off (wires): LL/SC and the I-cache snoop still hold
+	@rm -rf obj_dir_coh_nc_tb
+	@CCACHE_DISABLE=1 $(VERILATOR) --binary --timing -j $(VERILATOR_BUILD_JOBS) -Wno-fatal -Wno-lint -Wno-style -Wno-TIMESCALEMOD -Wno-MULTITOP -sv \
+	    --top-module mips32_1x4_coh_tb -GDCACHE_EN=0 $(addprefix -I,$(VERILOG_INCLUDE)) --Mdir obj_dir_coh_nc_tb -o sim \
+	    $(VERILOG_HDL_FILES) $(MIPS32_1X4_HVL_DIRECTORY)/mips32_1x4_coh_tb.sv \
+	    > obj_dir_coh_nc_tb.log 2>&1 || { cat obj_dir_coh_nc_tb.log; exit 1; }
+	@for w in $(COH_CHECK_WAITS); do \
+		./obj_dir_coh_nc_tb/sim +WAITS=$$w | tee -a coh_check.log | grep -E '^INFO|^PASS|^FAIL'; \
+	done
+	@test "$$(grep -c '^PASS: mips32_1x4_coh_tb' coh_check.log)" -eq $$(( 2 * $(words $(COH_CHECK_WAITS)) ))
+	@echo "[coh_check] D-caches off, mutant +MUT_NO_ISNOOP (must fail)"
+	@if ./obj_dir_coh_nc_tb/sim +MUT_NO_ISNOOP | tee -a coh_check.log | grep -q '^PASS: mips32_1x4_coh_tb'; then \
+		echo "FAIL: mutant +MUT_NO_ISNOOP not caught"; exit 1; fi
+	@echo "PASS: coh_check"
 
 irq_check:
 	@rm -rf obj_dir_irq_tb irq_check.log

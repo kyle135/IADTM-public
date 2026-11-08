@@ -60,7 +60,7 @@ module icache_core_env #(
     generate
         if (USE_CACHE) begin : g_cache
             icache_4kb u_icache (
-                .clk(clk), .rst_n(rst_n), .i_invalidate(1'b0),
+                .clk(clk), .rst_n(rst_n), .i_invalidate(1'b0), .i_snoop(1'b0), .i_snoop_addr(32'h0),
                 .i_HADDR(c_HADDR), .i_HWRITE(c_HWRITE), .i_HSIZE(c_HSIZE), .i_HTRANS(c_HTRANS),
                 .i_HPROT(c_HPROT), .i_HWDATA(c_HWDATA), .i_HRDATA(c_HRDATA), .i_HREADY(c_HREADY),
                 .o_HADDR(m_HADDR), .o_HWRITE(m_HWRITE), .o_HSIZE(m_HSIZE), .o_HTRANS(m_HTRANS),

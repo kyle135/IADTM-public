@@ -107,6 +107,7 @@ module data_memory
     //-----------------------------------------------------------------------------------
     logic         ll_valid_r;          // Link is active
     logic [A-3:0] ll_addr_r;           // Linked word address (ignore byte offset bits [1:0])
+    logic         ll_inv_seen_r;       // A store was seen while the current access was in flight
 
     //-----------------------------------------------------------------------------------
     // Combinational signals
@@ -438,15 +439,24 @@ module data_memory
     //-----------------------------------------------------------------------------------
     always_ff @(posedge i_clk or negedge i_rst_n) begin : p_ll_sc
         if (~i_rst_n) begin
-            ll_valid_r <= 1'b0;
-            ll_addr_r  <= {(A-2){1'b0}};
+            ll_valid_r    <= 1'b0;
+            ll_addr_r     <= {(A-2){1'b0}};
+            ll_inv_seen_r <= 1'b0;
         end
         else begin
+            // A store accepted on the shared bus while this access is in flight (from its
+            // address phase to its last data cycle) may land after the LL read its word,
+            // so that LL must not take the link: otherwise the link is set after the
+            // invalidate and a later SC succeeds on a stale value. A D-cache line fill
+            // makes this window several beats long.
+            if (state_r == S_IDLE && state_next == S_DATA) ll_inv_seen_r <= ll_invalidate;
+            else if (state_r == S_DATA && ll_invalidate)   ll_inv_seen_r <= 1'b1;
+
             if (ll_invalidate) begin
                 ll_valid_r <= 1'b0;
             end
-            // LL completes — set the link
-            else if (state_r == S_DATA && HREADY && ~is_write_r && op_r == LL_OP) begin
+            // LL completes with no store seen since its address phase — set the link
+            else if (state_r == S_DATA && HREADY && ~is_write_r && op_r == LL_OP && !ll_inv_seen_r) begin
                 ll_valid_r <= 1'b1;
                 ll_addr_r  <= addr_r[A-1:2];
             end
@@ -468,8 +478,12 @@ module data_memory
     // Alignment fault — asserted combinationally for one cycle on request
     assign memory_align_fault = is_active_c & align_fault_c;
 
-    // SC failure — asserted for one cycle when SC is requested but link is invalid
-    assign memory_sc_fail     = memory_write & (memory_op_code == SC_OP) & sc_fail_c;
+    // SC failure. A failing SC is suppressed (no bus access, no stall) and reports here in
+    // its request cycle. An SC that reached the bus succeeded: in its holdoff cycle, when
+    // the pipeline takes the result, the link has already been cleared by that same store,
+    // so the live sc_fail_c must not be used there (it made every successful SC read as
+    // failed, and LL/SC retry loops spun forever while their stores landed).
+    assign memory_sc_fail     = memory_write & (memory_op_code == SC_OP) & sc_fail_c & ~holdoff_accept_r;
 
 endmodule : data_memory
 `default_nettype wire

@@ -24,6 +24,7 @@ module ahb_4_to_1_arbiter #(
     output logic [DATA_BITS-1:0] s_HWDATA,
     input  wire [DATA_BITS-1:0] s_HRDATA,
     input  wire                 s_HREADY,
+    output logic [1:0]           s_master,   // Master whose address phase is on s_* (snoop source)
 
     // Master 0
     input  wire [ADDR_BITS-1:0] m0_HADDR,
@@ -176,6 +177,8 @@ module ahb_4_to_1_arbiter #(
             default: s_HWDATA = m3_HWDATA;
         endcase
     end
+
+    assign s_master = grant;
 
     // Slave select: assert when any master requests access
     assign s_HSEL = active && request[grant];

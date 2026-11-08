@@ -15,23 +15,30 @@
 //      address phase that overlaps the previous beat's data phase. LINE_BYTES must be 16
 //      and NUM_LINES a power of two.
 //
-//      Block RAM, not logic: the tag array (valid + 20-bit tag) and the data array (1024
-//      words) are written through one port each and read synchronously, with no reset, so
+//      Block RAM, not logic: the tag array (20-bit tags) and the data array (1024 words)
+//      are written through one port each and read synchronously, with no reset, so
 //      Quartus maps them to M9K. The earlier logic-built 4-way cache overflowed the
-//      EP4CGX150 (see 892b1355). Valid bits live in the tag RAM, so reset and invalidate
-//      clear them with a sweep of NUM_LINES cycles during which every fetch goes straight
-//      to the bus.
+//      EP4CGX150 (see 892b1355). The 256 valid bits are flip-flops, so reset and
+//      i_invalidate clear every line in one cycle, and a snoop can clear one at any time.
 //
 //      Per burst, decided on its first (NONSEQ) beat:
-//        bypass  Address outside the cacheable window, or a sweep in progress: every beat
-//                is forwarded unchanged and the cache is not touched.
+//        bypass  Not cacheable (see below): every beat is forwarded unchanged and the
+//                cache is not touched.
 //        hit     The first beat costs one extra address-phase wait while the tags are read
 //                (i_HREADY low, nothing sent downstream); the other three beats have no
 //                wait. Every data phase returns the word with i_HREADY high and no bus
 //                access.
 //        miss    Every beat is forwarded and the line is filled from the returned words.
 //                The line becomes valid only after all four words have arrived and no
-//                invalidate has happened since the miss started.
+//                invalidate, and no snoop of that line, has happened since the miss
+//                started.
+//
+//      Coherency (FEAT-015 step 5): i_snoop marks a store accepted on the shared data bus
+//      at i_snoop_addr, from any master including this core. It clears the valid bit of
+//      that index without reading the tag (an unrelated line on the index may be lost,
+//      never kept stale) and poisons a fill of that index in progress, so code written by
+//      any core is fetched fresh. The core still needs SYNCI (or CACHE) and a hazard
+//      barrier for its own pipeline and fetch line buffer.
 //
 //      A burst is cached only if the core marks it cacheable (HPROT[3], set by the core's
 //      MMU for kseg0 and for mapped pages with N=0) and its physical address is inside the
@@ -55,6 +62,8 @@ module icache_4kb #(
     input  wire                   rst_n,
 
     input  wire                   i_invalidate,     // Clear every line (one-cycle pulse)
+    input  wire                   i_snoop,          // A store is on the shared data bus
+    input  wire [ADDR_BITS-1:0]   i_snoop_addr,     // ...at this address
 
     // AHB slave interface (from CPU)
     input  wire [ADDR_BITS-1:0]   i_HADDR,
@@ -94,10 +103,11 @@ module icache_4kb #(
     //-----------------------------------------------------------------------------------
     // Block RAMs
     //-----------------------------------------------------------------------------------
-    (* ramstyle = "M9K, no_rw_check" *) logic [TAG_BITS:0]    tag_mem  [0:NUM_LINES-1];
+    (* ramstyle = "M9K, no_rw_check" *) logic [TAG_BITS-1:0]  tag_mem  [0:NUM_LINES-1];
     (* ramstyle = "M9K, no_rw_check" *) logic [DATA_BITS-1:0] data_mem [0:DEPTH_WORDS-1];
 
-    logic [TAG_BITS:0]    tag_q;     // {valid, tag} of the line addressed one cycle ago
+    logic [TAG_BITS-1:0]  tag_q;     // tag of the line addressed one cycle ago
+    logic [NUM_LINES-1:0] valid_r;   // valid bit per line (flip-flops)
     logic [DATA_BITS-1:0] data_q;    // word addressed one cycle ago
 
     wire [INDEX_BITS-1:0]  a_index = i_HADDR[OFFSET_BITS +: INDEX_BITS];
@@ -123,9 +133,7 @@ module icache_4kb #(
     logic [INDEX_BITS-1:0]     fill_idx_r;
     logic [TAG_BITS-1:0]       fill_tag_r;
     logic [WORDS_PER_LINE-1:0] fill_mask_r;
-    logic                      fill_poison_r;  // An invalidate hit while the line was filling
-    logic                      sweep_r;
-    logic [INDEX_BITS-1:0]     sweep_idx_r;
+    logic                      fill_poison_r;  // An invalidate or snoop hit while the line was filling
 
     //-----------------------------------------------------------------------------------
     // Address phase decode
@@ -135,10 +143,14 @@ module icache_4kb #(
     wire seq_c       = req_c && i_HTRANS[0];
     wire cacheable_c = i_HPROT[3] && ((i_HADDR & CACHEABLE_MASK) == CACHEABLE_BASE);
 
-    wire bypass_ns_c = nonseq_c && (!cacheable_c || sweep_r);
+    wire bypass_ns_c = nonseq_c && !cacheable_c;
     wire lookup_c    = nonseq_c && !bypass_ns_c && !lk_r;     // tags are being read
     wire resolve_c   = nonseq_c && !bypass_ns_c &&  lk_r;     // tags are in tag_q
-    wire tag_hit_c   = resolve_c && !sweep_r && tag_q[TAG_BITS] && (tag_q[TAG_BITS-1:0] == a_tag);
+    wire tag_hit_c   = resolve_c && valid_r[a_index] && (tag_q == a_tag);
+
+    // Snoop: a store in the window
+    wire                  snp_c      = i_snoop && ((i_snoop_addr & CACHEABLE_MASK) == CACHEABLE_BASE);
+    wire [INDEX_BITS-1:0] snp_index  = i_snoop_addr[OFFSET_BITS +: INDEX_BITS];
     wire miss_c      = resolve_c && !tag_hit_c;
 
     // Beats served from the arrays: no downstream address phase and no wait
@@ -177,13 +189,14 @@ module icache_4kb #(
     wire fill_start_c = acc_c && miss_c;
     wire fill_wr_c    = dp_r && (dmode_r == M_FILL) && o_HREADY && !req_c;
     wire [WORDS_PER_LINE-1:0] fill_mask_n = fill_mask_r | (WORDS_PER_LINE'(1) << dwr_addr_r[1:0]);
-    wire fill_done_c  = fill_wr_c && (&fill_mask_n) && !fill_poison_r && !i_invalidate && !sweep_r;
+    // A snoop of the line being filled, from the miss cycle on, poisons the fill
+    wire snp_fill_c   = snp_c && (snp_index == (fill_start_c ? a_index : fill_idx_r));
+    wire fill_done_c  = fill_wr_c && (&fill_mask_n) && !fill_poison_r && !i_invalidate && !snp_fill_c;
 
-    // A fill start clears the line's valid bit so a half-written line is never read
-    wire                  tag_we    = sweep_r || fill_start_c || fill_done_c;
-    wire [INDEX_BITS-1:0] tag_waddr = sweep_r ? sweep_idx_r : fill_done_c ? fill_idx_r : a_index;
-    wire [TAG_BITS:0]     tag_wdata = sweep_r     ? '0 :
-                                      fill_done_c ? {1'b1, fill_tag_r} : {1'b0, a_tag};
+    // The tag is written when a fill starts; valid_r says when the line may be used
+    wire                  tag_we    = fill_start_c;
+    wire [INDEX_BITS-1:0] tag_waddr = a_index;
+    wire [TAG_BITS-1:0]   tag_wdata = a_tag;
 
     always_ff @(posedge clk) begin
         if (tag_we)    tag_mem[tag_waddr]   <= tag_wdata;
@@ -204,8 +217,7 @@ module icache_4kb #(
             fill_tag_r    <= '0;
             fill_mask_r   <= '0;
             fill_poison_r <= 1'b0;
-            sweep_r       <= 1'b1;
-            sweep_idx_r   <= '0;
+            valid_r       <= '0;
         end else begin
             if (lookup_c)                lk_r <= 1'b1;
             else if (acc_c || !req_c)    lk_r <= 1'b0;
@@ -223,19 +235,19 @@ module icache_4kb #(
                 fill_idx_r    <= a_index;
                 fill_tag_r    <= a_tag;
                 fill_mask_r   <= '0;
-                fill_poison_r <= sweep_r;
+                fill_poison_r <= 1'b0;
             end else if (fill_wr_c) begin
                 fill_mask_r   <= fill_mask_n;
             end
 
-            if (i_invalidate) begin
-                sweep_r       <= 1'b1;
-                sweep_idx_r   <= '0;
-                fill_poison_r <= 1'b1;
-            end else if (sweep_r) begin
-                sweep_idx_r   <= sweep_idx_r + 1'b1;
-                if (sweep_idx_r == INDEX_BITS'(NUM_LINES - 1)) sweep_r <= 1'b0;
-            end
+            if (i_invalidate || snp_fill_c) fill_poison_r <= 1'b1;
+
+            // Valid bits; later statements win (fill start clears, a completed fill sets,
+            // a snoop clears its index, an invalidate clears all)
+            if (fill_start_c) valid_r[a_index]    <= 1'b0;
+            if (fill_done_c)  valid_r[fill_idx_r] <= 1'b1;
+            if (snp_c)        valid_r[snp_index]  <= 1'b0;
+            if (i_invalidate) valid_r <= '0;
         end
     end : p_ctrl
 

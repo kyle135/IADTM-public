@@ -11,19 +11,25 @@
 //      access that reaches the bus. A reference model of the direct-mapped cache predicts
 //      hit or miss, the words returned (including stale words after the memory changes)
 //      and the number of downstream beats for every fetch.
-//        T1  reset sweep: a fetch during the sweep is forwarded and fills nothing
+//        T1  first fetch after reset misses and fills (valid bits clear in one cycle)
 //        T2  miss then hit on one line, hit timing, no downstream request on a hit
 //        T3  conflict: two lines on one index evict each other
 //        T4  addresses outside the cacheable window are never cached
 //        T4b HPROT[3]=0 (uncached, e.g. kseg1) is forwarded and never fills, even on a
 //            line that is valid in the cache
 //        T5  hit serves old words after the memory changes; invalidate removes them
-//        T6  fetch during an invalidate sweep is forwarded
+//        T6  fetch right after an invalidate misses and fills
 //        T7  invalidate in the middle of a fill leaves the line invalid
-//        T7b invalidate early in a fill that outlasts the sweep
+//        T7b invalidate early in a long fill
 //        T7c bursts cut short never leave a valid line
 //        T8  random fetches, no downstream wait states
 //        T9  random fetches, address and data wait states downstream
+//        T10 snoops (FEAT-015 step 5): a store clears its index; outside the window it
+//            does nothing; on the line being filled it poisons the fill; on another
+//            index it does not
+//
+//      Mutants (each must FAIL): +MUT_NO_SNOOP, and a source mutant built by
+//      `make icache_check` in which a snoop of the line being filled does not poison it.
 //---------------------------------------------------------------------------------------
 `timescale 1ns/1ps
 module icache_4kb_tb;
@@ -49,6 +55,11 @@ module icache_4kb_tb;
     // DUT
     //-------------------------------------------------------------------------------
     logic        invalidate = 1'b0;
+    logic        snoop = 1'b0;
+    logic [31:0] snoop_addr = '0;
+    initial begin
+        if ($test$plusargs("MUT_NO_SNOOP"))        force u_dut.snp_c      = 1'b0;
+    end
     logic [31:0] i_HADDR  = '0;
     logic [1:0]  i_HTRANS = 2'b00;
     logic [3:0]  i_HPROT  = 4'b1011;    // Cacheable unless a test clears bit 3
@@ -65,6 +76,7 @@ module icache_4kb_tb;
 
     icache_4kb u_dut (
         .clk(clk), .rst_n(rst_n), .i_invalidate(invalidate),
+        .i_snoop(snoop), .i_snoop_addr(snoop_addr),
         .i_HADDR(i_HADDR), .i_HWRITE(1'b0), .i_HSIZE(3'b010), .i_HTRANS(i_HTRANS),
         .i_HPROT(i_HPROT), .i_HWDATA(32'b0), .i_HRDATA(i_HRDATA), .i_HREADY(i_HREADY),
         .o_HADDR(o_HADDR), .o_HWRITE(o_HWRITE), .o_HSIZE(o_HSIZE), .o_HTRANS(o_HTRANS),
@@ -231,6 +243,14 @@ module icache_4kb_tb;
         end
     endtask
 
+    task automatic pulse_snoop(input logic [31:0] a);
+        snoop_addr = a;
+        snoop      = 1'b1;
+        advance();
+        snoop      = 1'b0;
+    endtask
+
+    // A short pause between tests (valid bits clear in one cycle; there is no sweep)
     task automatic wait_sweep();
         repeat (NUM_LINES + 16) @(posedge clk);
         #1;
@@ -262,10 +282,9 @@ module icache_4kb_tb;
         rst_n = 1'b1;
         advance();
 
-        // T1: the sweep that follows reset is running; a cacheable fetch is forwarded
-        fetch_and_check("T1 fetch during reset sweep", 32'h0000_2000, 1'b0);
-        wait_sweep();
-        fetch_and_check("T1 same line after sweep: still a miss", 32'h0000_2000);
+        // T1: right after reset every line is invalid; the first fetch fills
+        fetch_and_check("T1 first fetch after reset: miss", 32'h0000_2000);
+        fetch_and_check("T1 then hits", 32'h0000_2000);
 
         // T2: miss, then hits
         fetch_and_check("T2 miss", 32'h0000_1230);
@@ -310,15 +329,12 @@ module icache_4kb_tb;
         fetch_and_check("T5 after invalidate: new words", 32'h0000_0500);
         fetch_and_check("T5 after invalidate: hit", 32'h0000_0500);
 
-        // T6: fetch during an invalidate sweep
+        // T6: right after an invalidate the line misses and fills again
         fetch_and_check("T6 prime", 32'h0000_0700);
         pulse_invalidate();
         m_clear();
-        repeat (3) advance();
-        fetch_and_check("T6 during sweep: forwarded", 32'h0000_0700, 1'b0);
-        wait_sweep();
-        fetch_and_check("T6 after sweep: miss", 32'h0000_0700);
-        fetch_and_check("T6 after sweep: hit", 32'h0000_0700);
+        fetch_and_check("T6 right after invalidate: miss", 32'h0000_0700);
+        fetch_and_check("T6 then hits", 32'h0000_0700);
 
         // T7: invalidate while the line is being filled
         data_wait_cfg = 3;
@@ -340,7 +356,7 @@ module icache_4kb_tb;
         fetch_and_check("T7 line is invalid afterwards", 32'h0000_0900);
         fetch_and_check("T7 and then fills normally", 32'h0000_0900);
 
-        // T7b: the fill ends long after the sweep has finished
+        // T7b: invalidate early in a long fill
         data_wait_cfg = 100;
         fork
             begin
@@ -384,6 +400,54 @@ module icache_4kb_tb;
             wait_sweep();
             mem_ver = mem_ver + 1;
         end
+
+        // T10a: a snoop clears its index without reading the tag (a different line on the
+        // same index is enough)
+        fetch_and_check("T10a prime", 32'h0000_0D00);
+        fetch_and_check("T10a hits", 32'h0000_0D00);
+        pulse_snoop(32'h0000_1D04);
+        m_valid[int'(32'h0000_0D00 >> 4) & 255] = 1'b0;
+        fetch_and_check("T10a after snoop of its index: miss", 32'h0000_0D00);
+        fetch_and_check("T10a then hits", 32'h0000_0D00);
+
+        // T10b: a snoop outside the window changes nothing
+        pulse_snoop(32'h1000_0D00);
+        fetch_and_check("T10b snoop outside the window: still a hit", 32'h0000_0D00);
+
+        // T10c: a snoop of the line being filled poisons the fill
+        data_wait_cfg = 3;
+        fork
+            begin
+                fetch_line(32'h0000_0E00, w_dummy, c_dummy);
+            end
+            begin
+                repeat (12) @(posedge clk);
+                #1;
+                pulse_snoop(32'h0000_0E08);
+            end
+        join
+        check("T10c words", w_dummy === mem_line(32'h0000_0E00));
+        data_wait_cfg = 0;
+        m_valid[int'(32'h0000_0E00 >> 4) & 255] = 1'b0;
+        fetch_and_check("T10c line is invalid afterwards", 32'h0000_0E00);
+
+        // T10d: a snoop of another index during a fill does not poison it
+        data_wait_cfg = 3;
+        fork
+            begin
+                fetch_line(32'h0000_0F00, w_dummy, c_dummy);
+            end
+            begin
+                repeat (12) @(posedge clk);
+                #1;
+                pulse_snoop(32'h0000_0F10);
+            end
+        join
+        data_wait_cfg = 0;
+        m_valid[int'(32'h0000_0F00 >> 4) & 255] = 1'b1;
+        m_tag[int'(32'h0000_0F00 >> 4) & 255]   = 20'h00000;
+        m_data[int'(32'h0000_0F00 >> 4) & 255]  = mem_line(32'h0000_0F00);
+        fetch_and_check("T10d line on another index still validated: hit", 32'h0000_0F00);
 
         check("random runs produced hits", hit_cycles_seen > 100);
         $display("INFO: %0d fetches, %0d hits", fetch_cnt, hit_cycles_seen);

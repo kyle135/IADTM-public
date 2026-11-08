@@ -5,13 +5,14 @@
 //  File:        dcache_4kb_tb.sv
 //  Module:      dcache_4kb_tb
 //  Description:
-//      dcache_4kb against a reference model (FEAT-015 step 4). The core side is driven
+//      dcache_4kb against a reference model (FEAT-015 steps 4-5). The core side is driven
 //      the way data_memory drives it: an address phase, a data phase held until HREADY,
 //      then an idle cycle. The downstream slave inserts data-phase wait states and, like
-//      the arbiter, can refuse an address phase. The cache is the only writer, so every
-//      load must return what memory holds; the model also predicts hit or miss, the
-//      downstream beats and the hit timing.
-//        T1  reset sweep: requests are forwarded and fill nothing
+//      the arbiter, can refuse an address phase. Memory changes only through the cache or
+//      through "another master" (the bench writes it and pulses the snoop), so every load
+//      must return what memory holds; the model also predicts hit or miss, the downstream
+//      beats and the hit timing.
+//        T1  first load after reset misses and fills (valid bits clear in one cycle)
 //        T2  load miss fills the line; loads of all four words then hit with no wait
 //        T3  conflict: two lines on one index evict each other
 //        T4  uncached (HPROT[3]=0) and out-of-window loads are forwarded and never fill
@@ -19,14 +20,18 @@
 //        T6  unaligned word store (SWL/SWR) drops the line
 //        T7  uncached store to a cached line (kseg1 alias) keeps the line current
 //        T8  store miss does not allocate
-//        T9  invalidate clears every line; requests during the sweep are forwarded
-//        T10 invalidate during a slow fill that outlasts the sweep: the line stays invalid
-//        T11 random traffic, no wait states
-//        T12 random traffic, data-phase wait states and refused address phases
+//        T9  invalidate clears every line at once
+//        T10 invalidate during a slow fill: the line stays invalid
+//        T11 random traffic, no wait states, with other-master stores (snoops) between
+//        T12 random traffic, data-phase wait states and refused address phases, snoops
+//        T13 snoops: a store clears its index; outside the window it does nothing; on the
+//            line being filled it poisons the fill; on another index it does not
 //
 //      Mutants (each must FAIL): +MUT_NO_MERGE (store hits do not update the line),
 //      +MUT_NO_DROP (unaligned stores keep the line), +MUT_NO_POISON (a fill that saw an
-//      invalidate still validates the line).
+//      invalidate still validates the line), +MUT_NO_SNOOP (snoops ignored),
+//      and a source mutant built by `make dcache_check` in which a snoop of the line
+//      being filled does not poison it.
 //---------------------------------------------------------------------------------------
 `timescale 1ns/1ps
 module dcache_4kb_tb;
@@ -51,6 +56,8 @@ module dcache_4kb_tb;
     // DUT
     //-------------------------------------------------------------------------------
     logic        invalidate = 1'b0;
+    logic        snoop = 1'b0;
+    logic [31:0] snoop_addr = '0;
     logic        c_HSEL = 1'b0, c_HWRITE = 1'b0;
     logic [31:0] c_HADDR = '0, c_HWDATA = '0;
     logic [2:0]  c_HSIZE = 3'b010;
@@ -68,6 +75,7 @@ module dcache_4kb_tb;
 
     dcache_4kb #(.ENABLE(1'b1)) u_dut (
         .clk(clk), .rst_n(rst_n), .i_invalidate(invalidate),
+        .i_snoop(snoop), .i_snoop_addr(snoop_addr),
         .i_HSEL(c_HSEL), .i_HADDR(c_HADDR), .i_HWRITE(c_HWRITE), .i_HSIZE(c_HSIZE),
         .i_HTRANS(c_HTRANS), .i_HPROT(c_HPROT), .i_HWDATA(c_HWDATA),
         .i_HRDATA(c_HRDATA), .i_HREADY(c_HREADY),
@@ -77,7 +85,8 @@ module dcache_4kb_tb;
     initial begin
         if ($test$plusargs("MUT_NO_MERGE"))  force u_dut.g_cache.st_update_c = 1'b0;
         if ($test$plusargs("MUT_NO_DROP"))   force u_dut.g_cache.st_drop_c   = 1'b0;
-        if ($test$plusargs("MUT_NO_POISON")) force u_dut.g_cache.fill_done_c = u_dut.g_cache.fill_last_c && !u_dut.g_cache.sweep_r;
+        if ($test$plusargs("MUT_NO_POISON")) force u_dut.g_cache.fill_done_c = u_dut.g_cache.fill_last_c && !u_dut.g_cache.snp_fill_c;
+        if ($test$plusargs("MUT_NO_SNOOP"))  force u_dut.g_cache.snp_c       = 1'b0;
     end
 
     //-------------------------------------------------------------------------------
@@ -145,7 +154,15 @@ module dcache_4kb_tb;
         c_HWRITE = write;
         c_HSIZE  = size;
         c_HPROT  = cached ? 4'b1011 : 4'b0011;
-        check("idle cache accepts the address phase", c_HREADY === 1'b1);
+        // A cacheable load is accepted at once; a forwarded request waits for the slave
+        // (the arbiter) like data_memory does
+        #1;     // let HREADY settle (it follows the slave for forwarded requests)
+        if (!write && cached && in_window(addr))
+            check("idle cache accepts a cacheable load at once", c_HREADY === 1'b1);
+        while (c_HREADY !== 1'b1) begin
+            @(negedge clk);
+            #1;
+        end
         @(negedge clk);
         c_HTRANS = 2'b00;
         c_HADDR  = '0;
@@ -169,8 +186,20 @@ module dcache_4kb_tb;
         invalidate = 1'b0;
     endtask
 
+    // A short pause between tests (valid bits clear in one cycle; there is no sweep)
     task automatic wait_sweep();
-        repeat (NUM_LINES + 16) @(posedge clk);
+        repeat (4) @(posedge clk);
+    endtask
+
+    // Another master stores v at a: memory changes and the cache sees the snoop
+    task automatic other_store(input logic [31:0] a, input logic [31:0] v);
+        @(negedge clk);
+        mem[midx(a)] = v;
+        snoop_addr = a;
+        snoop      = 1'b1;
+        @(negedge clk);
+        snoop      = 1'b0;
+        if (in_window(a)) m_valid[int'(a[11:4])] = 1'b0;
     endtask
 
     //-------------------------------------------------------------------------------
@@ -178,7 +207,6 @@ module dcache_4kb_tb;
     //-------------------------------------------------------------------------------
     bit          m_valid [NUM_LINES];
     logic [19:0] m_tag   [NUM_LINES];
-    bit          m_sweeping = 1'b0;     // set by a test while a sweep is known to run
     int          n_hit = 0, n_miss = 0, n_bypass = 0, n_store_hit = 0;
 
     function automatic bit in_window(input logic [31:0] a);
@@ -206,7 +234,7 @@ module dcache_4kb_tb;
         int cyc, r0, w0, idx;
         bit hit, cacheable, merge_ok;
         idx       = int'(addr[11:4]);
-        cacheable = cached && in_window(addr) && !m_sweeping;
+        cacheable = cached && in_window(addr);
         hit       = m_valid[idx] && m_tag[idx] == addr[31:12];
         merge_ok  = (size == 3'b000) || (size == 3'b001 && !addr[0]) || (size == 3'b010 && addr[1:0] == 2'b00);
         r0 = ds_reads;
@@ -216,9 +244,9 @@ module dcache_4kb_tb;
         repeat (2) @(posedge clk);     // let the downstream counters settle
         if (write) begin
             check({tag, ": store is one downstream write"}, ds_writes - w0 == 1 && ds_reads == r0);
-            if (in_window(addr) && !m_sweeping && hit) n_store_hit++;
-            if (in_window(addr) && !m_sweeping && hit && !merge_ok) m_valid[idx] = 1'b0;
-            if (timing) check({tag, ": store takes 2 cycles"}, cyc == 2);
+            if (in_window(addr) && hit) n_store_hit++;
+            if (in_window(addr) && hit && !merge_ok) m_valid[idx] = 1'b0;
+            if (timing) check({tag, ": store has no wait state"}, cyc == 1);
         end else begin
             check($sformatf("%s: load %08h = %08h (memory %08h)", tag, addr, got, exp), got === exp);
             if (cacheable && hit) begin
@@ -233,7 +261,7 @@ module dcache_4kb_tb;
             end else begin
                 n_bypass++;
                 check({tag, ": bypass is one downstream read"}, ds_reads - r0 == 1);
-                if (timing) check({tag, ": bypass takes 2 cycles"}, cyc == 2);
+                if (timing) check({tag, ": bypass has no wait state"}, cyc == 1);
             end
         end
     endtask
@@ -278,6 +306,7 @@ module dcache_4kb_tb;
             end else begin
                 op(tag, 1'b1, a | ($urandom_range(2) + 1), 3'b010, 1'b1, $urandom());   // unaligned word
             end
+            if ($urandom_range(9) == 0) other_store(rand_addr(), $urandom());
             if ($urandom_range(499) == 0) begin
                 pulse_invalidate();
                 wait_sweep();
@@ -295,12 +324,9 @@ module dcache_4kb_tb;
         repeat (5) @(posedge clk);
         rst_n = 1'b1;
 
-        // T1: the reset sweep is running
-        m_sweeping = 1'b1;
-        ld("T1 load during reset sweep", 32'h0000_2000);
-        m_sweeping = 1'b0;
-        wait_sweep();
-        ld("T1 same line after sweep: miss", 32'h0000_2000);
+        // T1: right after reset every line is invalid
+        ld("T1 first load after reset: miss", 32'h0000_2000);
+        ld("T1 then hits", 32'h0000_2000);
 
         // T2: miss, then hits on all four words
         ld("T2 miss", 32'h0000_1234, 1'b1);
@@ -341,19 +367,16 @@ module dcache_4kb_tb;
         st("T8 store miss", 32'h0000_0A00, 3'b010, 32'h7777_0000);
         ld("T8 load misses", 32'h0000_0A00);
 
-        // T9: invalidate; a request during the sweep is forwarded
-        ld("T9 prime", 32'h0000_0B00);
+        // T9: invalidate clears every line at once
+        ld("T9 prime A", 32'h0000_0B00);
+        ld("T9 prime B", 32'h0000_0D00);
         pulse_invalidate();
         m_clear();
-        m_sweeping = 1'b1;
-        ld("T9 during sweep: forwarded", 32'h0000_0B00);
-        st("T9 store during sweep", 32'h0000_0B04, 3'b010, 32'h0101_0101);
-        m_sweeping = 1'b0;
-        wait_sweep();
-        ld("T9 after sweep: miss", 32'h0000_0B00);
+        ld("T9 A right after invalidate: miss", 32'h0000_0B00);
+        ld("T9 B right after invalidate: miss", 32'h0000_0D00);
 
-        // T10: invalidate early in a fill whose beats outlast the sweep; memory changes
-        // under it (as another master's store would). The line must not become valid.
+        // T10: invalidate early in a slow fill; memory changes under it (as another
+        // master's store would). The line must not become valid.
         fork
             begin
                 ld_slow();
@@ -371,6 +394,56 @@ module dcache_4kb_tb;
         join
         wait_sweep();
         ld("T10 fill that saw an invalidate left the line invalid", 32'h0000_0C00);
+
+        // T13a: a snoop clears its index without reading the tag
+        ld("T13a prime", 32'h0000_0E00);
+        other_store(32'h0000_1E04, 32'h1111_2222);
+        ld("T13a after snoop of its index: miss", 32'h0000_0E00);
+        ld("T13a then hits", 32'h0000_0E00);
+        // T13b: a snoop of the cached word itself returns the new value
+        other_store(32'h0000_0E04, 32'h3333_4444);
+        ld("T13b other master's store seen", 32'h0000_0E04);
+        // T13c: a snoop outside the window changes nothing
+        other_store(32'h1000_0E00, 32'h5555_6666);
+        ld("T13c snoop outside the window: still a hit", 32'h0000_0E00);
+        // T13d: a snoop of the line being filled, after word 0 was read: no valid line
+        force_slow = 1'b1;
+        fork
+            begin
+                logic [31:0] got;
+                int cyc;
+                access(1'b0, 32'h0000_0F00, 3'b010, 1'b1, '0, got, cyc);
+            end
+            begin
+                wait (o_HTRANS == 2'b11 && o_HADDR == 32'h0000_0F04);
+                @(negedge clk);
+                mem[midx(32'h0000_0F00)] = 32'h7777_8888;
+                snoop_addr = 32'h0000_0F00;
+                snoop      = 1'b1;
+                @(negedge clk);
+                snoop      = 1'b0;
+            end
+        join
+        force_slow = 1'b0;
+        m_valid[int'(32'h0000_0F00 >> 4) & 8'hFF] = 1'b0;
+        ld("T13d fill that saw a snoop of its line left it invalid", 32'h0000_0F00);
+        // T13e: a snoop of another index during a fill does not poison it
+        force_slow = 1'b1;
+        fork
+            begin
+                logic [31:0] got;
+                int cyc;
+                access(1'b0, 32'h0000_0F40, 3'b010, 1'b1, '0, got, cyc);
+            end
+            begin
+                wait (o_HTRANS == 2'b11 && o_HADDR == 32'h0000_0F44);
+                other_store(32'h0000_0F50, 32'h9999_AAAA);
+            end
+        join
+        force_slow = 1'b0;
+        m_valid[int'(32'h0000_0F40 >> 4) & 8'hFF] = 1'b1;
+        m_tag[int'(32'h0000_0F40 >> 4) & 8'hFF]   = 20'h00000;
+        ld("T13e line on another index still validated: hit", 32'h0000_0F40);
 
         // T11 / T12: random traffic
         random_phase("T11", 3000);
@@ -399,7 +472,7 @@ module dcache_4kb_tb;
         force_slow = 1'b0;
         // The load itself returns whatever arrived; only the line state matters here
         m_valid[int'(32'h0000_0C00 >> 4) & 8'hFF] = 1'b0;
-        check("T10 slow fill took longer than the sweep", cyc > NUM_LINES);
+        check("T10 fill was slow (invalidate landed mid-fill)", cyc > NUM_LINES);
     endtask
 
 

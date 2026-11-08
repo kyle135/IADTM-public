@@ -32,8 +32,8 @@ module mips32_1x4 #(
     parameter ADDR_BITS = 32,
     parameter DATA_BITS = 32,
     parameter NUM_CORES = 4,
-    // Per-core write-through D-caches (FEAT-015 step 4). Off until snooping (step 5)
-    // keeps them coherent: with 0 each dcache_4kb is wires.
+    // Per-core write-through D-caches (FEAT-015 steps 4-5), kept coherent by snooping the
+    // shared data bus. With 0 each dcache_4kb is wires.
     parameter bit DCACHE_ENABLE = 1'b0
 ) (
     // Global signals
@@ -103,6 +103,12 @@ module mips32_1x4 #(
     wire                   w_dc_HREADY[NUM_CORES-1:0];
     wire [NUM_CORES-1:0]   w_dcache_invalidate;  // Core CACHE D-invalidate → its own D-cache
 
+    // Snoop (FEAT-015 step 5): a store accepted on the shared data bus, the same event that
+    // clears LL reservations. Every I-cache takes it; a D-cache skips its own core's
+    // stores, which have already updated its line.
+    wire [1:0]             w_d_master;           // Arbiter grant: whose address phase is on d_*
+    wire                   w_snoop = d_HSEL && d_HWRITE && d_HTRANS[1] && d_HREADY;
+
     // I-cache outputs (to instruction arbiter)
     wire [ADDR_BITS-1:0]   w_ic_HADDR [NUM_CORES-1:0];
     wire                   w_ic_HWRITE[NUM_CORES-1:0];
@@ -140,7 +146,7 @@ module mips32_1x4 #(
             ) u_cpu (
                 .i_clk          (clk),
                 .i_rst_n         (rst_n),
-                .ll_invalidate  (d_HSEL && d_HWRITE && d_HTRANS[1] && d_HREADY),
+                .ll_invalidate  (w_snoop),
                 
                 // Instruction port (to I-cache)
                 .i_HSEL         (w_cpu_i_HSEL[core_id]),
@@ -183,6 +189,8 @@ module mips32_1x4 #(
                 .clk            (clk),
                 .rst_n          (rst_n),
                 .i_invalidate   (w_dcache_invalidate[core_id]),
+                .i_snoop        (w_snoop && (w_d_master != 2'(core_id))),
+                .i_snoop_addr   (d_HADDR),
 
                 // From CPU
                 .i_HSEL         (w_cpu_d_HSEL[core_id]),
@@ -216,6 +224,8 @@ module mips32_1x4 #(
                 .clk            (clk),
                 .rst_n           (rst_n),
                 .i_invalidate   (w_icache_invalidate[core_id]),
+                .i_snoop        (w_snoop),
+                .i_snoop_addr   (d_HADDR),
                 
                 // From CPU
                 .i_HADDR        (w_cpu_i_HADDR[core_id]),
@@ -262,6 +272,7 @@ module mips32_1x4 #(
         .s_HWDATA   (i_HWDATA),
         .s_HRDATA   (i_HRDATA),
         .s_HREADY   (i_HREADY),
+        .s_master   (),
         
         // Master ports (from cores 0-3)
         .m0_HADDR   (w_ic_HADDR[0]),
@@ -322,6 +333,7 @@ module mips32_1x4 #(
         .s_HWDATA   (d_HWDATA),
         .s_HRDATA   (w_arb_d_HRDATA),
         .s_HREADY   (w_arb_d_HREADY),
+        .s_master   (w_d_master),
         
         // Master ports (from cores 0-3)
         .m0_HADDR   (w_dc_HADDR[0]),

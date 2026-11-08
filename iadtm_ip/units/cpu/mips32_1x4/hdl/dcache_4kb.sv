@@ -5,7 +5,7 @@
 //  File:        dcache_4kb.sv
 //  Module:      dcache_4kb
 //  Description:
-//      Per-core L1 data cache (FEAT-015 step 4): 4 KB, direct mapped, 16-byte lines (256
+//      Per-core L1 data cache (FEAT-015 steps 4-5): 4 KB, direct mapped, 16-byte lines (256
 //      lines), write-through with no write allocate, in block RAM. It sits between one
 //      mips32_1 data port (data_memory) and the data arbiter.
 //
@@ -22,25 +22,31 @@
 //                    x3, each address phase followed by its data phase, as
 //                    instruction_memory does), then the requested word is returned. The
 //                    line becomes valid only after all four words have arrived and no
-//                    invalidate has happened since the miss started.
-//        store       Always forwarded downstream (write-through). If the line is cached,
-//                    the word is updated by byte lane in the first cycle after the address
-//                    phase; a word store that is not word aligned (SWL/SWR) invalidates
+//                    invalidate, and no snoop of that line, has happened since the miss
+//                    started.
+//        store       Always forwarded downstream (write-through): its address phase is
+//                    passed to the arbiter as it is and completes when the arbiter accepts
+//                    it. If the line is cached, the word is updated by byte lane in the
+//                    first data-phase cycle; a word store that is not word aligned (SWL/SWR) invalidates
 //                    the line instead, because the bus carries no byte strobes for it.
 //                    This applies to every store in the window, uncached (HPROT[3] = 0,
 //                    e.g. kseg1) ones included, so the cache never disagrees with memory.
-//        bypass      HPROT[3] clear (uncached), an address outside the window
-//                    CACHEABLE_BASE / CACHEABLE_MASK, or an invalidate sweep in progress:
-//                    the request is forwarded unchanged.
-//      A forwarded request costs one wait state over a direct connection.
+//        bypass      HPROT[3] clear (uncached) or an address outside the window
+//                    CACHEABLE_BASE / CACHEABLE_MASK: the request is forwarded unchanged.
+//      Forwarded requests (stores and bypasses) cost no wait state over a direct
+//      connection, and an SC commits only when it has the bus, as without a cache.
 //
-//      Valid bits live in the tag RAM, so reset and i_invalidate clear them with a sweep
-//      of NUM_LINES cycles during which every request is forwarded.
+//      Tags and data are in block RAM; the valid bits are flip-flops, so reset and
+//      i_invalidate clear every line in one cycle.
+//
+//      Coherency (snoop invalidation): i_snoop marks a store from another master, at
+//      i_snoop_addr, accepted on the shared data bus. It clears the valid bit of that
+//      index without reading the tag (so an unrelated line on the same index can be lost,
+//      never kept stale) and poisons a fill of that index in progress. Memory is always
+//      current (write-through), so invalidation is all coherency needs. The top must not
+//      snoop this cache's own stores: they have already updated the line.
 //
 //      ENABLE = 0 builds the module as wires from the core to the arbiter.
-//
-//      Coherency: none yet. Other masters' stores do not invalidate lines here, so the
-//      four-core top keeps ENABLE = 0 until snooping (FEAT-015 step 5) lands.
 //---------------------------------------------------------------------------------------
 `timescale 1 ps / 1 ps
 `default_nettype none
@@ -58,6 +64,8 @@ module dcache_4kb #(
     input  wire                   rst_n,
 
     input  wire                   i_invalidate,     // Clear every line (one-cycle pulse)
+    input  wire                   i_snoop,          // Another master's store is on the bus
+    input  wire [ADDR_BITS-1:0]   i_snoop_addr,     // ...at this address
 
     // AHB slave interface (from data_memory)
     input  wire                   i_HSEL,
@@ -107,7 +115,6 @@ end else begin : g_cache
     typedef enum logic [2:0] {
         S_IDLE   = 3'd0,    // Ready for an address phase
         S_LOOKUP = 3'd1,    // Cacheable load: tags and data in tag_q / data_q
-        S_FADDR  = 3'd2,    // Forwarded request: downstream address phase
         S_FDATA  = 3'd3,    // Forwarded request: downstream data phase
         S_LADDR  = 3'd4,    // Line fill: downstream address phase of beat fill_beat_r
         S_LDATA  = 3'd5     // Line fill: downstream data phase of beat fill_beat_r
@@ -116,10 +123,11 @@ end else begin : g_cache
     //-----------------------------------------------------------------------------------
     // Block RAMs
     //-----------------------------------------------------------------------------------
-    (* ramstyle = "M9K, no_rw_check" *) logic [TAG_BITS:0]    tag_mem  [0:NUM_LINES-1];
+    (* ramstyle = "M9K, no_rw_check" *) logic [TAG_BITS-1:0]  tag_mem  [0:NUM_LINES-1];
     (* ramstyle = "M9K, no_rw_check" *) logic [DATA_BITS-1:0] data_mem [0:DEPTH_WORDS-1];
 
-    logic [TAG_BITS:0]    tag_q;     // {valid, tag} read one cycle ago
+    logic [TAG_BITS-1:0]  tag_q;     // tag read one cycle ago
+    logic [NUM_LINES-1:0] valid_r;   // valid bit per line (flip-flops)
     logic [DATA_BITS-1:0] data_q;    // word read one cycle ago
 
     //-----------------------------------------------------------------------------------
@@ -130,20 +138,23 @@ end else begin : g_cache
     logic                  req_write_r;
     logic [2:0]            req_size_r;
     logic [3:0]            req_prot_r;
-    logic                  req_cached_r;   // Load: cacheable; store: in the window (no sweep)
-    logic                  fwd_first_r;    // First S_FADDR cycle: tag_q / data_q are valid
+    logic                  req_cached_r;   // Load: cacheable; store: in the window
+    logic                  fwd_first_r;    // First S_FDATA cycle: tag_q / data_q are valid
     logic [1:0]            fill_beat_r;
     logic                  fill_poison_r;  // An invalidate arrived during this fill
     logic [DATA_BITS-1:0]  fill_word_r;    // The requested word, captured during the fill
-    logic                  sweep_r;
-    logic [INDEX_BITS-1:0] sweep_idx_r;
 
     //-----------------------------------------------------------------------------------
     // Address phase decode
     //-----------------------------------------------------------------------------------
     wire addr_phase_c = (state_r == S_IDLE) && i_HSEL && i_HTRANS[1];
-    wire in_window_c  = ((i_HADDR & CACHEABLE_MASK) == CACHEABLE_BASE) && !sweep_r;
+    wire in_window_c  = ((i_HADDR & CACHEABLE_MASK) == CACHEABLE_BASE);
     wire cacheable_c  = i_HPROT[3] && in_window_c;
+    // Stores and uncached requests are forwarded: their address phase goes straight to the
+    // arbiter and completes only when the arbiter accepts it, exactly as with no cache. An
+    // SC therefore commits only once it has the bus, and data_memory keeps re-checking its
+    // link (and can withdraw the SC) while the arbiter holds it off.
+    wire fwd_c        = addr_phase_c && (i_HWRITE || !cacheable_c);
 
     // RAM read address: the core's address in its address phase, then the held request
     wire [ADDR_BITS-1:0]   rd_addr  = (state_r == S_IDLE) ? i_HADDR : req_addr_r;
@@ -158,7 +169,12 @@ end else begin : g_cache
     wire [INDEX_BITS-1:0]  r_index = req_addr_r[OFFSET_BITS +: INDEX_BITS];
     wire [1:0]             r_word  = req_addr_r[3:2];
     wire [TAG_BITS-1:0]    r_tag   = req_addr_r[ADDR_BITS-1 -: TAG_BITS];
-    wire                   tag_hit_c = tag_q[TAG_BITS] && (tag_q[TAG_BITS-1:0] == r_tag);
+    wire                   tag_hit_c = valid_r[r_index] && (tag_q == r_tag);
+
+    // Snoop: another master's store in the window
+    wire                   snp_c     = i_snoop && ((i_snoop_addr & CACHEABLE_MASK) == CACHEABLE_BASE);
+    wire [INDEX_BITS-1:0]  snp_index = i_snoop_addr[OFFSET_BITS +: INDEX_BITS];
+    wire                   snp_fill_c = snp_c && (snp_index == r_index);
 
     //-----------------------------------------------------------------------------------
     // Store merge: byte lanes from HSIZE and the address, as the downstream slave
@@ -183,8 +199,9 @@ end else begin : g_cache
             merged_c[8*b +: 8] = lanes_c[b] ? i_HWDATA[8*b +: 8] : data_q[8*b +: 8];
     end
 
-    // First cycle after a cacheable store's address phase: update or drop a cached line
-    wire st_check_c  = (state_r == S_FADDR) && fwd_first_r && req_write_r && req_cached_r && !sweep_r;
+    // First data-phase cycle of a store in the window: update or drop a cached line. The
+    // tags and the old word were read in the address phase that the arbiter accepted.
+    wire st_check_c  = (state_r == S_FDATA) && fwd_first_r && req_write_r && req_cached_r;
     wire st_update_c = st_check_c && tag_hit_c &&  merge_ok_c;
     wire st_drop_c   = st_check_c && tag_hit_c && !merge_ok_c;
 
@@ -194,16 +211,15 @@ end else begin : g_cache
     wire fill_start_c = (state_r == S_LOOKUP) && !tag_hit_c;
     wire fill_wr_c    = (state_r == S_LDATA) && o_HREADY;
     wire fill_last_c  = fill_wr_c && (fill_beat_r == 2'd3);
-    wire fill_done_c  = fill_last_c && !fill_poison_r && !i_invalidate && !sweep_r;
+    wire fill_done_c  = fill_last_c && !fill_poison_r && !i_invalidate && !snp_fill_c;
 
     //-----------------------------------------------------------------------------------
-    // Tag and data writes
+    // Tag and data writes (the tag is written when a fill starts; valid_r says when the
+    // line may be used)
     //-----------------------------------------------------------------------------------
-    // A fill start clears the line's valid bit, so a half-written line is never read.
-    wire                  tag_we    = sweep_r || fill_start_c || fill_done_c || st_drop_c;
-    wire [INDEX_BITS-1:0] tag_waddr = sweep_r ? sweep_idx_r : r_index;
-    wire [TAG_BITS:0]     tag_wdata = (sweep_r || st_drop_c) ? '0 :
-                                      fill_done_c            ? {1'b1, r_tag} : {1'b0, r_tag};
+    wire                  tag_we    = fill_start_c;
+    wire [INDEX_BITS-1:0] tag_waddr = r_index;
+    wire [TAG_BITS-1:0]   tag_wdata = r_tag;
 
     wire                       data_we    = fill_wr_c || st_update_c;
     wire [INDEX_BITS+1:0]      data_waddr = fill_wr_c ? {r_index, fill_beat_r} : {r_index, r_word};
@@ -230,15 +246,17 @@ end else begin : g_cache
         o_HWDATA = i_HWDATA;
 
         case (state_r)
+            S_IDLE: if (fwd_c) begin
+                i_HREADY = o_HREADY;
+                o_HADDR  = i_HADDR;
+                o_HWRITE = i_HWRITE;
+                o_HSIZE  = i_HSIZE;
+                o_HTRANS = i_HTRANS;
+                o_HPROT  = i_HPROT;
+            end
             S_LOOKUP: begin
                 i_HREADY = tag_hit_c;
                 i_HRDATA = data_q;
-            end
-            S_FADDR: begin
-                i_HREADY = 1'b0;
-                o_HTRANS = HTRANS_NONSEQ;
-                o_HWRITE = req_write_r;
-                o_HSIZE  = req_size_r;
             end
             S_FDATA: begin
                 i_HREADY = o_HREADY;
@@ -274,13 +292,12 @@ end else begin : g_cache
             fill_beat_r   <= 2'd0;
             fill_poison_r <= 1'b0;
             fill_word_r   <= '0;
-            sweep_r       <= 1'b1;
-            sweep_idx_r   <= '0;
+            valid_r       <= '0;
         end else begin
             fwd_first_r <= 1'b0;
 
             case (state_r)
-                S_IDLE: if (addr_phase_c) begin
+                S_IDLE: if (addr_phase_c && (!fwd_c || o_HREADY)) begin
                     req_addr_r   <= i_HADDR;
                     req_write_r  <= i_HWRITE;
                     req_size_r   <= i_HSIZE;
@@ -291,7 +308,7 @@ end else begin : g_cache
                     if (cacheable_c && !i_HWRITE) begin
                         state_r <= S_LOOKUP;
                     end else begin
-                        state_r     <= S_FADDR;
+                        state_r     <= S_FDATA;     // the arbiter accepted the address phase
                         fwd_first_r <= 1'b1;
                     end
                 end
@@ -301,10 +318,9 @@ end else begin : g_cache
                     end else begin
                         state_r       <= S_LADDR;
                         fill_beat_r   <= 2'd0;
-                        fill_poison_r <= sweep_r;
+                        fill_poison_r <= 1'b0;
                     end
                 end
-                S_FADDR: if (o_HREADY) state_r <= S_FDATA;
                 S_FDATA: if (o_HREADY) state_r <= S_IDLE;
                 S_LADDR: if (o_HREADY) state_r <= S_LDATA;
                 S_LDATA: if (o_HREADY) begin
@@ -319,14 +335,18 @@ end else begin : g_cache
                 default: state_r <= S_IDLE;
             endcase
 
-            if (i_invalidate) begin
-                sweep_r       <= 1'b1;
-                sweep_idx_r   <= '0;
-                fill_poison_r <= 1'b1;
-            end else if (sweep_r) begin
-                sweep_idx_r   <= sweep_idx_r + 1'b1;
-                if (sweep_idx_r == INDEX_BITS'(NUM_LINES - 1)) sweep_r <= 1'b0;
-            end
+            // An invalidate, or a snoop of the line being filled (from the miss cycle on),
+            // means words already fetched may be stale: the fill must not validate it.
+            if (i_invalidate || snp_fill_c) fill_poison_r <= 1'b1;
+
+            // Valid bits. Later statements win: a fill start clears its line (so a
+            // half-written line is never read), a completed fill sets it, an unaligned
+            // store drops it, a snoop clears its index, and an invalidate clears all.
+            if (fill_start_c) valid_r[r_index] <= 1'b0;
+            if (fill_done_c)  valid_r[r_index] <= 1'b1;
+            if (st_drop_c)    valid_r[r_index] <= 1'b0;
+            if (snp_c)        valid_r[snp_index] <= 1'b0;
+            if (i_invalidate) valid_r <= '0;
         end
     end : p_ctrl
 
