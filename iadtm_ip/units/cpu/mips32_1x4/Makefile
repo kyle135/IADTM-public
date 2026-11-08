@@ -229,6 +229,20 @@ perf_report: coh_check
 	@test "$$(grep -cE '^PASS: mips32_1x4_(perf|coh)_tb' perf_report.log)" -eq $$(( 4 * $(words $(PERF_LATS)) ))
 	@echo "PASS: perf_report"
 
+# FEAT-039 baseline: cycles per instruction of four fetch kernels through icache_4kb.
+FETCH_LATS ?= 0 4
+
+fetch_cpi:
+	@rm -rf obj_dir_fetch_cpi_tb fetch_cpi.log
+	@CCACHE_DISABLE=1 $(VERILATOR) --binary --timing -j $(VERILATOR_BUILD_JOBS) -Wno-fatal -Wno-lint -Wno-style -Wno-TIMESCALEMOD -Wno-MULTITOP -sv \
+	    --top-module fetch_cpi_tb $(addprefix -I,$(VERILOG_INCLUDE)) --Mdir obj_dir_fetch_cpi_tb -o sim \
+	    $(VERILOG_HDL_FILES) $(MIPS32_1X4_HVL_DIRECTORY)/fetch_cpi_tb.sv \
+	    > obj_dir_fetch_cpi_tb.log 2>&1 || { cat obj_dir_fetch_cpi_tb.log; exit 1; }
+	@for l in $(FETCH_LATS); do \
+		./obj_dir_fetch_cpi_tb/sim +LAT=$$l | tee -a fetch_cpi.log | grep -E '^FETCH|^PASS|^FAIL'; \
+	done
+	@test "$$(grep -c '^PASS: fetch_cpi_tb' fetch_cpi.log)" -eq $(words $(FETCH_LATS))
+
 irq_check:
 	@rm -rf obj_dir_irq_tb irq_check.log
 	@CCACHE_DISABLE=1 $(VERILATOR) --binary --timing -Wno-fatal -Wno-lint -Wno-style -Wno-TIMESCALEMOD -Wno-MULTITOP -sv \
