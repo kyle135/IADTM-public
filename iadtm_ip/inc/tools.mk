@@ -234,6 +234,24 @@ $(error VERILATOR_HOME=$(VERILATOR_HOME) has no bin/verilator)
 endif
 endif
 
+#----------------------------------------------------------------------------------------
+# SDCC (Z80 software for zil_z80, sms and Neo Geo)
+#----------------------------------------------------------------------------------------
+# The default build's bin/ holds wrappers that run SDCC 4.6.0 through a newer glibc; see
+# its README.txt. Its bin/ goes first on PATH, so sdcc, sdasz80 and makebin resolve there.
+# A SDCC_HOME set on the command line or in the environment must exist.
+SDCC_HOME ?= /NAS/tools/sdcc/4.6.0
+ifneq ($(origin SDCC_HOME),file)
+ifeq ($(wildcard $(SDCC_HOME)/bin/sdcc),)
+$(error SDCC_HOME=$(SDCC_HOME) has no bin/sdcc)
+endif
+endif
+ifneq ($(wildcard $(SDCC_HOME)/bin/sdcc),)
+ifeq ($(findstring $(SDCC_HOME)/bin:,$(PATH)),)
+export PATH := $(SDCC_HOME)/bin:$(PATH)
+endif
+endif
+
 export VERILATOR := $(firstword $(wildcard $(VERILATOR_HOME)/bin/verilator) $(shell which verilator 2>/dev/null))
 export SV2V      := $(firstword $(wildcard $(SV2V_HOME)/sv2v) $(shell which sv2v 2>/dev/null))
 export SURFER    := $(firstword $(wildcard $(SURFER_HOME)/bin/surfer) $(shell which surfer 2>/dev/null))

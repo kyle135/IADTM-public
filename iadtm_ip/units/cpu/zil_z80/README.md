@@ -124,7 +124,7 @@ a bare-metal C software-image regression, all run under Verilator.
 
 **Last verification result (2026-11-07, Verilator 5.052):** `isa_check` PASS (228 of 228
 cases at CE_DIV 1 and 6); `verilator_all` PASS; `sms` benches PASS. `zex_check` (ZEXDOC)
-has no completed run. `sw_regression` cannot run on `alm8compute`, which has no `sdcc`.
+has no completed run. `sw_regression` PASS (4 of 4, SDCC 4.6.0, 2026-11-08).
 
 ---
 
@@ -455,7 +455,7 @@ Validation run summary (2026-11-07, Verilator 5.052):
   undocumented bits 5 and 3; T-state counts are not checked.
 - `make verilator_all`: **PASS** (`hvl/z80_tb.sv`).
 - `make zex_check` (ZEXDOC): no completed run yet.
-- `make sw_regression`: cannot run on `alm8compute`, which has no `sdcc`.
+- `make sw_regression`: **PASS** (4 of 4) with SDCC 4.6.0 from `/NAS/tools/sdcc/4.6.0` (2026-11-08).
 
 Evidence in §7.1 is case names in `hvl/z80_isa_tb.sv`. The §7.2 tables still cite the
 `hvl/z80_tb.sv` programs and `sw/` workloads used before `BUG-033`. Those passed while many
@@ -824,7 +824,6 @@ All known gaps are tracked here. Items are removed when closed and recorded in
 | Item | Status |
 |------|--------|
 | ZEXDOC result from `make zex_check ZEX_IMAGE=<path>` (`BUG-033`) | Open. The harness is in `hvl/z80_zex_tb.sv`; the image is not in this repository, and no run has completed. Expect failures for undocumented forms and flag bits 5 and 3. |
-| `sw_regression` on `alm8compute` | Blocked: `sdcc` is not installed (`FEAT-038`, Gate 0). |
 | Undocumented opcodes (`IXH`/`IXL`, `SLL`, `DD CB` register copies, flag bits 5 and 3) | Not implemented. |
 | IM 0 with an instruction other than `RST` on the bus | Not implemented; vectors to `$0038`. |
 | Interrupt acknowledge length | 4 T-states; a real Z80 takes 6, with two automatic wait states. |
@@ -889,7 +888,7 @@ hash after `git commit`.
 
 | Rev | Date | Commit | Summary | Resolved Issues |
 |-----|------|--------|---------|------------------|
-| 1.1 | 2026-11-08 | _pending_ | README brought in line with `1286e829`: `i_ce` in the port list, the new FSM states, instruction tables pointing at `z80_isa_tb`, and the open items listed in §10. | `BUG-033` (README part) |
+| 1.1 | 2026-11-08 | `3ef2f900` | README brought in line with `1286e829`: `i_ce` in the port list, the new FSM states, instruction tables pointing at `z80_isa_tb`, and the open items listed in §10. | `BUG-033` (README part) |
 | 1.0 | 2026-11-07 | `1286e829` | **BUG-033: documented instruction set and clock enable.** Many documented opcodes decoded as no-ops or had no effect: 112 of 227 cases in the new `hvl/z80_isa_tb.sv` failed. Added conditional `CALL`/`RET`, `ADC`/`SBC A`, `DAA`, the shadow registers, `RST`, block search and block I/O, `IN A,(n)`/`OUT (n),A`, `(HL)` and `DD`/`FD CB` bit operations, IM 0 and IM 2 dispatch, and the `i_ce` clock enable. All 228 cases pass at CE_DIV 1 and 6; `z80_tb` and the `sms` benches pass. Added the ZEXDOC harness `hvl/z80_zex_tb.sv`. | `BUG-033` (RTL part) |
 | 0.9 | 2026-07-02 | `9119c327` | **OI-I1: Testbench memory loading infrastructure overhaul.** Fixed critical bug in `hvl/z80_tb.sv` `load_mem_init_file` task: `$sscanf` was unable to parse memory initialization lines due to Verilator's limited format-specifier support. Problem: `$fgets` returns lines with trailing newline; strict format `"mem[16'h%h] = 8'h%h;"` failed to match. Solution: Implement multi-strategy parsing with fallback hex extraction. First attempt strict format; if parse fails, fall back to loose hex pattern matching `"%h%*s %h"` to handle newlines. Result: **All 65536 memory lines now load correctly** (verified for both Verilator and iverilog). Added three new Z80 software programs: `halt_test.c` (minimal HALT verification—reaches halt in 5-6 cycles), `os_simple.c` (simplified OS with GPIO and memory ops), `os_monitor.c` (full OS skeleton with I/O peripheral demo). Updated §8.1, §8.2, §8.3 documentation. | OI-I1 |
 | 0.8 | 2026-07-02 | `449f08a2` | **OI-D2: Mapped cell inventory investigation complete.** Root cause identified: synthesis flow uses `synth -flatten`, producing combinational-only netlist with zero cell instances. All FFs and logic cells optimized away during `opt` → `abc` → `opt_clean` phases. Post-ABC stat output confirms `num_cells: 0` with empty `num_cells_by_type`. Area metrics (9096.224 µm² total, 3479.5872 µm² sequential) from prior characterization run; cell counts cannot be extracted from current flattened form. Documented three resolution options: (1) remove `-flatten` to preserve hierarchy, (2) add `(* keep *)` constraints on key blocks, (3) accept flattened form and note limitation. Recommended pragmatic approach: Option 3 (document behavior); existing area metrics sufficient for current use case. Updated §9.2 synthesis table and OI-D2 item with investigation findings. | OI-D2 |

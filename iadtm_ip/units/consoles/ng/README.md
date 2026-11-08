@@ -236,8 +236,8 @@ No Neo Geo bench exists yet. Prerequisite status:
 | Check | Status |
 | --- | --- |
 | `zil_z80` `make isa_check` | 228 of 228 cases pass at CE_DIV 1 and 6 |
-| `zil_z80` `make zex_check` (ZEXDOC) | Result pending |
-| `zil_z80` `make sw_regression` | Cannot run: `sdcc` is not installed on `alm8compute` |
+| `zil_z80` `make zex_check` (ZEXDOC) | Running on 2026-11-08 (image at `/NAS/tools/src/zexdoc/zexdoc.com`) |
+| `zil_z80` `make sw_regression` | Passes, 4 of 4, with SDCC 4.6.0 (2026-11-08) |
 | `mot_68000` `make regression` | Reported passing by the commits that fixed `VER-017` (`e9230da9`) and `BUG-034` (`2aae62b3`) |
 | `mot_68000` bus-cycle length | Done 2026-11-08: `make verilator_bus_cycle_all` passes. A zero-wait cycle is 8 bus states (S0-S7), or 4 CPU clocks, and each wait state is one whole CPU clock. One `i_clk` is one bus state, so the wait-state table above holds with `/DTACK` delayed by one CPU clock per wait. `make gate13` (1606 instruction-timing cases) passes at the whole-CPU level. |
 
@@ -341,7 +341,9 @@ Board wrappers will live under `iadtm_fpga/altera/cyclone_iv/qmtech_ep4cgx150/ng
 
 Bench ROMs need a 68000 assembler and SDCC for the Z80. Use the `vasm` wrapper at
 `mot_68000/sw/bin/vasm`, which also runs on `alm8compute`; see the
-[`mot_68000` README](../../cpu/mot_68000/README.md). SDCC is not installed there.
+[`mot_68000` README](../../cpu/mot_68000/README.md). SDCC 4.6.0 is at `/NAS/tools/sdcc/4.6.0`,
+which `iadtm_ip/inc/tools.mk` puts on `PATH` (`SDCC_HOME`). Its `bin/` wraps each tool to run
+through a newer glibc, since `alm8compute` has 2.28 and SDCC needs 2.33; see its `README.txt`.
 
 **ROM images:** benches take paths through Make variables, as `snes` does with `SNES_ROM`.
 Repository tests use self-written ROMs and the open-source BIOS from
@@ -387,8 +389,7 @@ how it would be used here.
 ## Immediate Next Actions
 
 1. Record the ZEXDOC result and close `BUG-033`.
-2. Make SDCC usable on `alm8compute`.
-3. Start Gate 1: `ng_clkgen`, `ng_cpu_map`, and a smoke ROM reaching its pass PC.
+2. Start Gate 1: `ng_clkgen`, `ng_cpu_map`, and a smoke ROM reaching its pass PC.
 
 ## Open Items
 
@@ -417,4 +418,5 @@ how it would be used here.
 |------|--------|------|---------|
 | 2026-11-05 | _pending_ | Plan | Gates 0-10, system summary and decisions: AES first, one master clock domain, and a YM2610 written here. |
 | 2026-11-07 | _pending_ | Plan | Moved to the section layout of the other console READMEs; Gate 0 status updated. |
-| 2026-11-08 | _pending_ | 0 | 68000 bus-cycle length checked against the wait-state table. |
+| 2026-11-08 | `3ef2f900` | 0 | 68000 bus-cycle length checked against the wait-state table. |
+| 2026-11-08 | _pending_ | 0 | SDCC 4.6.0 usable on `alm8compute`; `zil_z80` `sw_regression` passes. |

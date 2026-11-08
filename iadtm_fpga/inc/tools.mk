@@ -45,10 +45,7 @@ QUARTUS_EDA := $(QUARTUS)/quartus_eda
 export XILINX_HOME           := /NAS/tools/xilinx
 export XILINX_VIVADO_HOME := $(XILINX_HOME)/2023.2/Vivado
 export XILINX_ISE_HOME    := $(XILINX_HOME)/14.7/ISE_DS/ISE
-
-
-export PATH += $(XILINX_VIVADO_HOME)
-
+# Vivado's bin/ is already on PATH from iadtm_ip/inc/tools.mk (XILINX_VIVADO_BIN).
 
 
 #----------------------------------------------------------
@@ -62,8 +59,6 @@ export LM_LICENSE_FILE      := $(ALTERA_HOME)/Lic_Q18+IP.dat:
 export LM_LICENSE_FILE      += $(XILINX_HOME)/2023.2/Xlnx_2023_2.lic:
 export LM_LICENSE_FILE      += $(XILINX_HOME)/14.7/xilinx_ise.lic
 
-
-export PATH := $XILINX_VIVADO_HOME  $(PATH)
 
 all: quartus_all
 
