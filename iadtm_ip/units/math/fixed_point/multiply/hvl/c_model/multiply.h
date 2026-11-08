@@ -1,14 +1,11 @@
-#include "svdpi.h"
-#include "stdio.h"
+#ifndef MULTIPLY_H
+#define MULTIPLY_H
 
+#include <stdint.h>
 
+// Declarations only: multiply.c holds the definitions, so any number of C models can
+// include this header and link together.
+int64_t signed_multiply_32(int32_t a, int32_t b);
+uint64_t unsigned_multiply_32(uint32_t a, uint32_t b);
 
-int64_t signed_multiply_32(int32_t a, int32_t b) {
-    int64_t result = (int64_t)a * (int64_t)b;
-    return result;
-}
-
-uint64_t unsigned_multiply_32(uint32_t a, uint32_t b) {
-    uint64_t result = (uint64_t)a * (uint64_t)b;
-    return result;
-}
+#endif // MULTIPLY_H

@@ -31,6 +31,8 @@ C_FILES := $(call uniq, $(ALL_C_FILES))
 VERILOG_INCLUDE := $(call uniq, $(ALL_VERILOG_INCLUDE))
 VERILOG_HDL_FILES := $(call uniq, $(ALL_VERILOG_HDL_FILES))
 VERILOG_HVL_FILES := $(call uniq, $(ALL_VERILOG_HVL_FILES))
+# The C models the UVM bench builds include each other's headers.
+VERILATOR_CFLAGS += $(addprefix -I,$(C_INCLUDE))
 TB_NAME := mips32_1_tb
 ASSERT_TB_NAME := mips32_1_assert_tb
 ASSERT_TB_FILE := $(MIPS32_1_HVL_DIRECTORY)/$(ASSERT_TB_NAME).sv

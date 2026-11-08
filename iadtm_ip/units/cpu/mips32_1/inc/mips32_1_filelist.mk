@@ -34,10 +34,9 @@ include $(MIPS32_1_DIRECTORY)/instruction_memory/inc/instruction_memory_filelist
 ALL_C_INCLUDE += $(MIPS32_1_HVL_DIRECTORY)/c_model
 #----------------------------------------------------------------------------------------
 # Specify all C-Model (DPI) files
-# FIX ME LATER: add C-Model
-ALL_C_FILES = 
-
-# $(MIPS32_1_HVL_DIRECTORY)/c_model/mips32_1_c_model.c
+# FIX ME LATER: add C-Model. Append with +=: assigning here would drop the submodules'
+# models, aluc_model.c among them.
+# ALL_C_FILES += $(MIPS32_1_HVL_DIRECTORY)/c_model/mips32_1_c_model.c
 #----------------------------------------------------------------------------------------
 # Specify Verilog Include Directories
 ALL_VERILOG_INCLUDE += $(MIPS32_1_INCLUDE)

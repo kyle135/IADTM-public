@@ -61,7 +61,12 @@ int SPR_l_dat;  // Special Purpose Register Low Data
 #define SUBU_FUNC   0x23
 #define XOR_FUNC    0x26
 
-extern int32_t c_alu(
+// The bench imports c_alu through DPI-C, which links by its C name; Verilator compiles
+// this file as C++, so declare it with C linkage (the definition below inherits it).
+#ifdef __cplusplus
+extern "C"
+#endif
+int32_t c_alu(
     int32_t instruction,
     int32_t program_counter,
     int32_t gpr_a,
@@ -137,7 +142,7 @@ int32_t c_alu(
                     // [Description]  The 32-bit value in GPR[a] is added to
                     // the 32-bit value in GPR[b] to produce a 32-bit result
                     // stored in GPR[c].
-                    temp_uint64 = SignedAdd_32(gpr_a, gpr_b);
+                    temp_uint64 = signed_add_32(gpr_a, gpr_b);
                     *gpr_a_result = gpr_a;
                     *gpr_b_result = gpr_b;
                     *SPR_o_result = (uint8_t) (((int64_t) temp_uint64 >> 32) & 0x1);
@@ -172,7 +177,7 @@ int32_t c_alu(
                     // to the 32-bit value in GPR[a] and the 32-bit arithmetic
                     // result is placed into GPR[c]. No Integer Overflow
                     // exception occurs under any circumstances.
-                    temp_uint64 = UnsignedAdd_32(gpr_a, gpr_b);
+                    temp_uint64 = unsigned_add_32(gpr_a, gpr_b);
                     *gpr_a_result = gpr_a;
                     *gpr_b_result = gpr_b;
                     *gpr_c_result = (uint32_t) (temp_uint64 & 0xFFFFFFFF);
@@ -408,7 +413,7 @@ int32_t c_alu(
                     // operation of the instruction is UNPREDICTABLE if the 
                     // GPR[b] and  GPR[c] fields of the instruction contain 
                     // different values.
-                    temp_uint32 = CountLeadingOnes_32(gpr_a);
+                    temp_uint32 = count_leading_ones_32(gpr_a);
                     printf("CLO(%08x) = %d\n", gpr_a, temp_uint32);
                     *gpr_a_result = gpr_a;
                     *gpr_b_result = (gpr_a == 0xFFFFFFFF) ? 32 : temp_uint32;
@@ -432,7 +437,7 @@ int32_t c_alu(
                     // leading zeros is counted and the result is written to
                     // GPR[c]. If no bits were set in GPR[a], the result
                     // written to GPR[b] is 32.
-                    temp_uint32 = CountLeadingzeros_32(gpr_a);
+                    temp_uint32 = count_leading_zeros_32(gpr_a);
                     *gpr_a_result = gpr_a;
                     *gpr_b_result = &temp_uint32 ? 32    : gpr_b;
                     *gpr_c_result = &temp_uint32 ? gpr_c : temp_uint32;
@@ -473,7 +478,7 @@ int32_t c_alu(
             // carry-out bits differ (2’s-complement overflow). The
             // destination register GPR[b] is not modified when an integer
             // overflow exception occurs.
-            temp_uint64 = SignedAdd_32(gpr_a, signExtension(immediate));
+            temp_uint64 = signed_add_32(gpr_a, signExtension(immediate));
 
             *gpr_a_result = gpr_a;
             *SPR_o_result = (temp_uint64 >> 32) & 0x1;
@@ -509,7 +514,7 @@ int32_t c_alu(
             // value in GPR[a] and the 32-bit arithmetic result is placed into
             // GPR[b].
             // No Integer Overflow exception occurs under any circumstances.
-            temp_uint64 = UnsignedAdd_32(gpr_a, signExtension(immediate));
+            temp_uint64 = unsigned_add_32(gpr_a, signExtension(immediate));
 
             *gpr_a_result = gpr_a;
             *gpr_c_result = gpr_c;

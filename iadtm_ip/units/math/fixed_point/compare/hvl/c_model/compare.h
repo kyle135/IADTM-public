@@ -13,36 +13,18 @@ typedef struct {
     uint8_t gt;  // a > b
 } cmp_flags_t;
 
+// Declarations only: compare.c holds the definitions, so any number of C models can
+// include this header and link together.
+
 /* Unsigned comparison of two uint32_t values */
-cmp_flags_t cmp_u32_unsigned(uint32_t a, uint32_t b) {
-    cmp_flags_t r;
-    r.lt = (a < b);
-    r.eq = (a == b);
-    r.gt = (a > b);
-    return r;
-}
+cmp_flags_t cmp_u32_unsigned(uint32_t a, uint32_t b);
 
 /* Signed comparison (treat inputs as int32_t two's complement) */
-cmp_flags_t cmp_u32_signed(uint32_t a, uint32_t b) {
-    int32_t sa = (int32_t)a;
-    int32_t sb = (int32_t)b;
-    cmp_flags_t r;
-    r.lt = (sa < sb);
-    r.eq = (sa == sb);
-    r.gt = (sa > sb);
-    return r;
-}
+cmp_flags_t cmp_u32_signed(uint32_t a, uint32_t b);
 
 /* Optional helpers returning -1,0,1 */
-int cmp3_u32_unsigned(uint32_t a, uint32_t b) {
-    return (a > b) - (a < b);
-}
-
-int cmp3_u32_signed(uint32_t a, uint32_t b) {
-    int32_t sa = (int32_t)a;
-    int32_t sb = (int32_t)b;
-    return (sa > sb) - (sa < sb);
-}
+int cmp3_u32_unsigned(uint32_t a, uint32_t b);
+int cmp3_u32_signed(uint32_t a, uint32_t b);
 
 #ifdef __cplusplus
 }
