@@ -239,6 +239,7 @@ No Neo Geo bench exists yet. Prerequisite status:
 | `zil_z80` `make zex_check` (ZEXDOC) | Result pending |
 | `zil_z80` `make sw_regression` | Cannot run: `sdcc` is not installed on `alm8compute` |
 | `mot_68000` `make regression` | Reported passing by the commits that fixed `VER-017` (`e9230da9`) and `BUG-034` (`2aae62b3`) |
+| `mot_68000` bus-cycle length | Done 2026-11-08: `make verilator_bus_cycle_all` passes. A zero-wait cycle is 8 bus states (S0-S7), or 4 CPU clocks, and each wait state is one whole CPU clock. One `i_clk` is one bus state, so the wait-state table above holds with `/DTACK` delayed by one CPU clock per wait. `make gate13` (1606 instruction-timing cases) passes at the whole-CPU level. |
 
 ## Staged Design Gates
 
@@ -387,8 +388,7 @@ how it would be used here.
 
 1. Record the ZEXDOC result and close `BUG-033`.
 2. Make SDCC usable on `alm8compute`.
-3. Check the 68000 bus-cycle length against the wait-state table.
-4. Start Gate 1: `ng_clkgen`, `ng_cpu_map`, and a smoke ROM reaching its pass PC.
+3. Start Gate 1: `ng_clkgen`, `ng_cpu_map`, and a smoke ROM reaching its pass PC.
 
 ## Open Items
 
@@ -417,3 +417,4 @@ how it would be used here.
 |------|--------|------|---------|
 | 2026-11-05 | _pending_ | Plan | Gates 0-10, system summary and decisions: AES first, one master clock domain, and a YM2610 written here. |
 | 2026-11-07 | _pending_ | Plan | Moved to the section layout of the other console READMEs; Gate 0 status updated. |
+| 2026-11-08 | _pending_ | 0 | 68000 bus-cycle length checked against the wait-state table. |

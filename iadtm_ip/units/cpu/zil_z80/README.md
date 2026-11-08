@@ -106,19 +106,25 @@ defaulting to the canonical 16-bit address / 8-bit data Z80 shape.
 The implemented ISA now covers the base 8-bit load/store, 8- and 16-bit arithmetic/logic,
 jumps/branches, stack/subroutine, the full CB-prefix rotate/shift/bit families, the
 DD/FD-prefix IX/IY register and indexed-displacement families, and the ED-prefix extended
-family (NEG, special loads, 16-bit ADC/SBC, block moves, I/O). It is **not** yet a
-complete Z80: the interrupt/exception model (IM0/IM1/IM2, `IFF1`/`IFF2`, `RETI`/`RETN`)
-and cycle-accurate M-cycle/T-state bus timing are not implemented (see
-[§10 Open Items](#10-open-items)). The software-visible state, ISA coverage, and external
-interface are detailed in [§2](#2-programmers-model), [§7](#7-instruction-set-coverage), and
-[§6](#6-external-interface) respectively.
+family (NEG, special loads, 16-bit ADC/SBC, block moves, block search and block I/O), the
+shadow register set, and interrupt modes 0, 1 and 2. Not implemented: undocumented
+opcodes (`IXH`/`IXL`, `SLL` and the like), IM 0 with anything but an `RST` on the bus, and
+the `{8'h00, R}` refresh address (see [§10 Open Items](#10-open-items)). The software-visible
+state, ISA coverage, and external interface are detailed in [§2](#2-programmers-model),
+[§7](#7-instruction-set-coverage), and [§6](#6-external-interface) respectively.
 
-The core is verified by a directed HVL testbench (`hvl/z80_tb.sv`) plus a bare-metal C
-software-image regression, both run under Verilator. The directed tests pass, the software CI
-gate passes, and all software workloads (including `main` and `halt_test`) reach HALT.
-Memory loading uses robust `$sscanf` parsing.
+Before `1286e829` (`BUG-033`), many documented instructions decoded as no-ops or had no
+effect, though the tables below listed them as tested: 112 of 227 cases in the new
+instruction-set bench failed. `hvl/z80_isa_tb.sv` now checks every documented family
+against the Z80 CPU User Manual, and the per-mnemonic evidence below points to it.
 
-**Last verification result (2026-10-25, Verilator 5.048 and 5.052):** `verilator_all` PASS (20 directed checks, 0 failures); `sw_ci_gate` PASS (3/3); `sw_regression` PASS (4/4).
+The core is verified by the instruction-set bench (`hvl/z80_isa_tb.sv`), the directed HVL
+testbench (`hvl/z80_tb.sv`), a CP/M exerciser harness for ZEXDOC (`hvl/z80_zex_tb.sv`) and
+a bare-metal C software-image regression, all run under Verilator.
+
+**Last verification result (2026-11-07, Verilator 5.052):** `isa_check` PASS (228 of 228
+cases at CE_DIV 1 and 6); `verilator_all` PASS; `sms` benches PASS. `zex_check` (ZEXDOC)
+has no completed run. `sw_regression` cannot run on `alm8compute`, which has no `sdcc`.
 
 ---
 
@@ -242,6 +248,8 @@ are timed to specific T-states within each state. The `r_tstate_q[1:0]` counter 
 |-----------|-------------------|----------|----|----|------|----|----|------|-------|
 | S_FETCH, S_PREFIX | Instruction fetch (M1) | 4 (T1–T4) | 0–3 | T2–T2 | — | T2–T2 | — | T3–T4 | Address bus shows i_pc (T1–T2), R-register {0,R} (T3–T4) |
 | S_OP_FETCH1, S_OP_FETCH2 | Operand fetch (M2/M3) | 3 (T1–T3) | — | T2–T3 | — | T2–T3 | — | — | Address bus shows i_pc |
+| S_IDX_D, S_IDX_OP | `DD CB`/`FD CB` displacement and final opcode | 3 (T1–T3) | — | T2–T3 | — | T2–T3 | — | — | Read as memory reads, not M1 cycles |
+| S_INT_ACK | Maskable interrupt acknowledge | 4 (T1–T4) | T1–T4 | — | T3–T4 | — | — | — | The device drives its vector while M1 and IORQ are low. A real Z80 adds two automatic wait states (6 T-states); this core does not. |
 | S_MEM_RD | Memory read | 3 (T1–T3) | — | T2–T3 | — | T2–T3 | — | — | Address bus shows memory address (HL, IX+d, IY+d, nn); data latched at T3 |
 | S_MEM_WR | Memory write | 3 (T1–T3) | — | T2–T3 | — | — | T2–T3 | — | Address bus shows memory address; data driven T2–T3 |
 | S_STACK_RD1, S_STACK_RD2 | Stack pop | 3 (T1–T3) | — | T2–T3 | — | T2–T3 | — | — | Address bus shows SP; data latched at T3 |
@@ -338,6 +346,8 @@ sw/
 | `hdl/z80_register_file.sv`       | `z80_register_file`       | Architectural register/state storage: 8-bit `A F B C D E H L I R`; 16-bit `SP`; interrupt state `IFF1 IFF2 IM`. | **Scaffold** |
 | `hdl/z80_writeback_unit.sv`      | `z80_writeback_unit`      | Centralized writeback policy; applies execute/memory-read outcomes to register-file write ports and keeps `R`-increment behavior in one place. | **Scaffold** |
 | `hvl/z80_tb.sv`                  | `z80_tb`                  | Directed HVL testbench (smoke + multi-program directed regression, SW-image runner). | **Scaffold** |
+| `hvl/z80_isa_tb.sv`              | `z80_isa_tb`              | Self-checking test of every documented instruction family, 228 cases, at CE_DIV 1 and 6 (`make isa_check`). | Passing |
+| `hvl/z80_zex_tb.sv`              | `z80_zex_tb`              | CP/M harness for ZEXDOC and similar `.COM` exercisers, with a heartbeat (`make zex_check ZEX_IMAGE=<path>`). | No completed run |
 
 #### `z80.sv`
 
@@ -402,6 +412,7 @@ expressions from the SV source.
 |-----------|-----|-------|-------------|
 | `i_clk`   | in  | 1     | System clock, rising-edge. |
 | `i_rst_n`  | in  | 1     | Active-low asynchronous reset. |
+| `i_ce`    | in  | 1     | Clock enable. State changes only on an `i_clk` edge with `i_ce` high, so the core can run at a fraction of `i_clk` in one clock domain (the Neo Geo runs it at master / 6). Tie high to run at `i_clk`. |
 
 ### 6.2 Z80 Bus and Control
 
@@ -438,38 +449,37 @@ This section separates:
   execute/writeback plumbing.
 - **Tested**: exercised by automated tests that currently pass in this workspace.
 
-Validation run summary (2026-10-25, Verilator 5.048 and 5.052):
-- `make verilator_all`: **PASS** (directed HVL tests in `hvl/z80_tb.sv`, 20 PASS lines)
-- `make sw_ci_gate`: **PASS** (3/3); `make sw_regression`: **PASS** (4/4)
+Validation run summary (2026-11-07, Verilator 5.052):
+- `make isa_check`: **PASS**, 228 of 228 cases in `hvl/z80_isa_tb.sv` at CE_DIV 1 and 6.
+  Before `1286e829` (`BUG-033`), 112 of 227 cases failed. Flags are checked except the
+  undocumented bits 5 and 3; T-state counts are not checked.
+- `make verilator_all`: **PASS** (`hvl/z80_tb.sv`).
+- `make zex_check` (ZEXDOC): no completed run yet.
+- `make sw_regression`: cannot run on `alm8compute`, which has no `sdcc`.
 
-Validation run summary (2026-07-02):
-- `make iverilog_all`: **PASS** (directed HVL tests in `hvl/z80_tb.sv`, 19 test programs)
-- `make sw_ci_gate`: **PASS** (`cb_rotates_shifts`, `alu_16bit`, `ld_nn_hl_roundtrip`)
-- software-image workloads (`sw/src/*.c`): **PASS** for all listed below
-- `sw/src/main.c`: **PASS** — now reaches HALT successfully (OI-V2 resolved in rev 0.7; see the revision history)
+Evidence in §7.1 is case names in `hvl/z80_isa_tb.sv`. The §7.2 tables still cite the
+`hvl/z80_tb.sv` programs and `sw/` workloads used before `BUG-033`. Those passed while many
+of these instructions were wrong, so they are not evidence of correctness on their own;
+every instruction in §7.2 also has a `z80_isa_tb` case.
 
 ### 7.1 Instruction Families
 
 | Family | What it does | Implemented | Tested | Evidence |
 |--------|--------------|-------------|--------|----------|
-| Control | No-op and CPU halt. | Yes | Yes | `NOP`, `HALT` |
-| Load / Store | 8-bit reg/imm/memory loads and stores, 16-bit register-pair and absolute-address loads/stores. | Yes | Yes | `LD r,r'`, `LD r,(HL)`, `LD A,(nn)`, `LD (nn),HL` |
-| 8-bit Arithmetic and Logic | Add/subtract/AND/XOR/OR/compare and 8-bit INC/DEC on register or `(HL)`. | Yes | Yes | `ADD A,r`, `SUB r`, `AND r`, `INC r`, `DEC (HL)` |
-| 16-bit Arithmetic | 16-bit register-pair INC/DEC and `ADD HL,rr`. | Yes | Yes | `INC rr`, `DEC rr`, `ADD HL,rr` |
-| Jumps and Branches | Absolute/relative, conditional, indirect jumps, and `DJNZ`. | Yes | Yes | `JP nn`, `JP (HL)`, `JR cc,e`, `DJNZ e` |
-| Stack and Subroutine | Register-pair push/pop and call/return. | Yes | Yes | `PUSH rr`, `POP rr`, `CALL nn`, `RET` |
-| CB Prefix — Rotate and Shift | Rotate/shift of a register or `(HL)` byte. | Yes | Yes | `RLC`, `RR`, `SLA`, `SRL` |
-| CB Prefix — Bit Operations | Test/clear/set of an addressed bit. | Yes | Yes | `BIT b,r`, `RES b,r`, `SET b,r` |
-| Accumulator Rotates / Restart / Exchange | Single-accumulator rotates, restart vectors, register-pair exchange. | Yes | Indirect | `RLCA`, `RST p`, `EX DE,HL`, `EXX` (see [§7.3](#73-decoded-but-not-tested)) |
-| DD/FD Prefix — IX/IY Register Ops | Load IX/IY with immediate or absolute address; INC/DEC/ADD IX/IY; PUSH/POP IX/IY; JP (IX)/(IY); LD SP,IX/IY. | Yes | Yes | IX_IY_REG_OPS, JP_IX_IY tests |
-| DD/FD Prefix — Indexed (IX/IY+d) | All 8-bit loads/stores, INC/DEC, and ALU ops via displacement-addressed `(IX+d)`/`(IY+d)`. | Yes | Yes | IX_INDEXED test |
-| ED Prefix — Special Loads | `NEG`, `LD I/R,A`, `LD A,I/R`. | Yes | Yes | NEG_LD_I_A test |
-| ED Prefix — 16-bit Arithmetic | `ADC HL,rr`, `SBC HL,rr`. | Yes | Yes | ADC_SBC_HL test |
-| ED Prefix — 16-bit Memory | `LD (nn),rr`, `LD rr,(nn)` for all register pairs. | Yes | Yes | ED_LD_NN_RR test |
-| ED Prefix — Block Moves | `LDI`, `LDD`, `LDIR`, `LDDR`. | Yes | Yes | LDI, LDIR tests |
-| ED Prefix — I/O | `IN r,(C)`, `OUT (C),r`. | Yes | Yes | IN_OUT test |
-| ED Prefix — Interrupt Mode | `IM 0`, `IM 1`, `IM 2` (set mode; dispatch simplified to 0x0038 for IM0/IM2). | Yes | Yes | DI_EI, INT_RETI tests |
-| Interrupt Control | `EI`, `DI` (enable/disable maskable interrupts); `RETI`, `RETN` (return from ISR/NMI, restoring IFF1). | Yes | Yes | DI_EI, INT_RETI, NMI_RETN tests |
+| Control | No-op, halt, and the flag and accumulator operations. | Yes | Yes | `HALT` ends every case; `DAA after ADD`, `DAA after SUB`, `CPL`, `NEG`, `SCF`, `CCF` |
+| Load / Store | 8-bit register, immediate and memory loads and stores; 16-bit loads, including `(BC)`, `(DE)` and `(nn)` forms. | Yes | Yes | `LD r,n and LD r,r`, `LD r,(HL)`, `LD A,(BC)`, `LD (nn),HL and LD HL,(nn)`, `LD (nn),BC and LD DE,(nn)` |
+| Exchange | `EX DE,HL`, `EX AF,AF'`, `EXX`, `EX (SP),HL`, with the shadow register set. | Yes | Yes | Cases of the same names |
+| 8-bit Arithmetic and Logic | `ADD`, `ADC`, `SUB`, `SBC`, `AND`, `OR`, `XOR`, `CP` on a register, immediate or `(HL)`; `INC`/`DEC`. | Yes | Yes | `ADC A,r`, `SBC A,(HL)`, `CP (HL)`, `INC (HL)`, ... |
+| 16-bit Arithmetic | `ADD HL,rr`, `ADC HL,rr`, `SBC HL,rr`, `INC rr`, `DEC rr`. | Yes | Yes | Cases of the same names |
+| Rotates and Digit Rotates | `RLCA`, `RRCA`, `RLA`, `RRA`, `RLD`, `RRD`. | Yes | Yes | Cases of the same names |
+| Jumps and Branches | `JP`, `JR` and `CALL`/`RET` unconditional and on every condition; `JP (HL)`; `DJNZ`; `RST`. | Yes | Yes | `JP cc taken=0/1`, `JR cc taken=0/1`, `CALL cc taken=0/1`, `RET cc taken=0/1` for every condition; `DJNZ`, `RST` |
+| Stack | `PUSH`/`POP` of every pair, including `AF`. | Yes | Yes | `PUSH and POP`, `PUSH AF and POP BC` |
+| CB Prefix | Rotates, shifts, `BIT`, `SET`, `RES` on a register, `(HL)`, `(IX+d)` and `(IY+d)`. | Yes | Yes | `RLC`, `RRC`, `RL`, `RR`, `SLA`, `SRA`, `SRL`, `BIT 7`, `BIT 0`, `SET 0`, `RES 7`, each in four addressing forms |
+| DD/FD Prefix | IX and IY loads, stores, arithmetic and `(IX+d)`/`(IY+d)` addressing. | Yes | Yes | `index_cases` for IX and IY |
+| ED Prefix — Block Moves and Search | `LDI`, `LDD`, `LDIR`, `LDDR`, `CPI`, `CPD`, `CPIR`, `CPDR`. | Yes | Yes | Cases of the same names |
+| I/O | `IN A,(n)`, `OUT (n),A`, `IN r,(C)`, `OUT (C),r`, and the block forms `INI` to `OTDR`. | Yes | Yes | Cases of the same names, checking the bus cycles |
+| Interrupts | `EI`, `DI`, `IM 0/1/2`, maskable interrupt dispatch, NMI, `RETI`, `RETN`. | Yes | Yes | `INT in IM 1, waking HALT`, `INT masked by DI`, `INT in IM 2`, `INT in IM 0 with RST on the bus`, `NMI and RETN` |
+| Undocumented | `IXH`/`IXL`/`IYH`/`IYL`, `SLL`, the `DD CB` register-copy forms, flag bits 5 and 3. | No | No | Out of scope; see [§10](#10-open-items) |
 
 ### 7.2 Per-Mnemonic Detail
 
@@ -483,9 +493,9 @@ Validation run summary (2026-07-02):
 | `DI` | IFF1←0, IFF2←0 | — | Disable maskable interrupts immediately. | Yes | Yes | DI_EI test |
 | `RETI` | PC←stack; IFF1←IFF2 | — | Return from maskable interrupt service routine; restore interrupt state. | Yes | Yes | INT_RETI test |
 | `RETN` | PC←stack; IFF1←IFF2 | — | Return from NMI service routine; restore pre-NMI interrupt state. | Yes | Yes | NMI_RETN test |
-| `IM 0` | mode←0 | — | Set interrupt mode 0 (dispatches to 0x0038 in this scaffold). | Yes | Yes | INT_RETI test |
-| `IM 1` | mode←1 | — | Set interrupt mode 1; vectors to fixed address 0x0038. | Yes | Yes | INT_RETI test |
-| `IM 2` | mode←2 | — | Set interrupt mode 2 (dispatches to 0x0038 in this scaffold; full vector-table fetch not implemented). | Yes | Indirect | Mode stored; dispatch simplified |
+| `IM 0` | mode←0 | — | Set interrupt mode 0; the interrupting device must put an `RST` on the bus (any other byte vectors to `$0038`). | Yes | Yes | `INT in IM 0 with RST on the bus` |
+| `IM 1` | mode←1 | — | Set interrupt mode 1; vectors to fixed address `$0038`. | Yes | Yes | `IM 1`, `INT in IM 1, waking HALT` |
+| `IM 2` | mode←2 | — | Set interrupt mode 2; the vector is read from the table at `{I, vector}`. | Yes | Yes | `IM 2`, `INT in IM 2` |
 
 #### Load / Store
 
@@ -568,74 +578,23 @@ Validation run summary (2026-07-02):
 
 ### 7.3 Decoded But Not Tested
 
-Decoded with execute/writeback plumbing, but exercised only inside mixed workloads or not
-yet targeted by any automated test (`Tested: Indirect` or `Tested: No`).
-
-| Mnemonic | Operation | Flags | What it does | Impl | Tested | Evidence |
-|----------|-----------|-------|--------------|------|--------|----------|
-| `RST p` | Push PC; PC ← p | — | Calls a restart vector at a fixed page-zero address. | Yes | Indirect | No dedicated workload; fires in mixed test paths |
-| `RLCA` | A ← (A<<1)\|(A>>7); C ← old-bit7 | H,N,C | Rotates A left; old bit 7 goes to carry and bit 0. | Yes | Indirect | Covered indirectly by mixed workloads |
-| `RRCA` | A ← (A>>1)\|(A<<7); C ← old-bit0 | H,N,C | Rotates A right; old bit 0 goes to carry and bit 7. | Yes | Indirect | Covered indirectly by mixed workloads |
-| `RLA` | C ← A ← old-C | H,N,C | Rotates A left through carry. | Yes | Indirect | Covered indirectly by mixed workloads |
-| `RRA` | old-C → A → C | H,N,C | Rotates A right through carry. | Yes | Indirect | Covered indirectly by mixed workloads |
-| `EX DE,HL` | DE ↔ HL | — | Swaps the DE and HL register pairs. | Yes | Indirect | No dedicated workload |
-| `EXX` | BC/DE/HL ↔ BC'/DE'/HL' | — | Swaps BC, DE, and HL with their shadow register set. | Yes | Indirect | No dedicated workload |
-| `LD IX,nn` | IX ← nn | — | Loads a 16-bit immediate into IX. | Yes | Yes | IX_IY_REG_OPS test |
-| `LD IY,nn` | IY ← nn | — | Loads a 16-bit immediate into IY. | Yes | Yes | IX_IY_REG_OPS test |
-| `LD IX,(nn)` | IX ← mem[nn] | — | Loads IX from a 16-bit absolute address. | Yes | Yes | IX_IY_REG_OPS test |
-| `LD IY,(nn)` | IY ← mem[nn] | — | Loads IY from a 16-bit absolute address. | Yes | Yes | IX_IY_REG_OPS test |
-| `LD (nn),IX` | mem[nn] ← IX | — | Stores IX to a 16-bit absolute address. | Yes | Yes | IX_IY_REG_OPS test |
-| `LD (nn),IY` | mem[nn] ← IY | — | Stores IY to a 16-bit absolute address. | Yes | Yes | IX_IY_REG_OPS test |
-| `INC/DEC IX` | IX ± 1 | — | 16-bit increment/decrement of IX. | Yes | Yes | IX_IY_REG_OPS test |
-| `INC/DEC IY` | IY ± 1 | — | 16-bit increment/decrement of IY. | Yes | Yes | IX_IY_REG_OPS test |
-| `ADD IX,rr` | IX ← IX + rr | H,N,C | Adds a register pair into IX. | Yes | Yes | IX_IY_REG_OPS test |
-| `ADD IY,rr` | IY ← IY + rr | H,N,C | Adds a register pair into IY. | Yes | Yes | IX_IY_REG_OPS test |
-| `PUSH/POP IX` | Stack ← IX / IX ← Stack | — | Pushes or pops IX. | Yes | Yes | IX_IY_REG_OPS test |
-| `PUSH/POP IY` | Stack ← IY / IY ← Stack | — | Pushes or pops IY. | Yes | Yes | IX_IY_REG_OPS test |
-| `JP (IX)` | PC ← IX | — | Indirect jump through IX. | Yes | Yes | JP_IX_IY test |
-| `JP (IY)` | PC ← IY | — | Indirect jump through IY. | Yes | Yes | JP_IX_IY test |
-| `LD SP,IX` | SP ← IX | — | Loads the stack pointer from IX. | Yes | Yes | IX_IY_REG_OPS test |
-| `LD SP,IY` | SP ← IY | — | Loads the stack pointer from IY. | Yes | Yes | IX_IY_REG_OPS test |
-| `LD r,(IX+d)` | r ← mem[IX+d] | — | Loads a register from a displacement-addressed IX byte. | Yes | Yes | IX_INDEXED test |
-| `LD r,(IY+d)` | r ← mem[IY+d] | — | Loads a register from a displacement-addressed IY byte. | Yes | Yes | IX_INDEXED test |
-| `LD (IX+d),r` | mem[IX+d] ← r | — | Stores a register to a displacement-addressed IX byte. | Yes | Yes | IX_INDEXED test |
-| `LD (IY+d),r` | mem[IY+d] ← r | — | Stores a register to a displacement-addressed IY byte. | Yes | Yes | IX_INDEXED test |
-| `LD (IX+d),n` | mem[IX+d] ← n | — | Stores an immediate to a displacement-addressed IX byte. | Yes | Yes | IX_INDEXED test |
-| `LD (IY+d),n` | mem[IY+d] ← n | — | Stores an immediate to a displacement-addressed IY byte. | Yes | Yes | IX_INDEXED test |
-| `INC/DEC (IX+d)` | mem[IX+d] ± 1 | S,Z,H,P/V,N | Increment/decrement at (IX+d). | Yes | Yes | IX_INDEXED test |
-| `INC/DEC (IY+d)` | mem[IY+d] ± 1 | S,Z,H,P/V,N | Increment/decrement at (IY+d). | Yes | Yes | IX_INDEXED test |
-| `ADD/ADC/SUB/SBC/AND/XOR/OR/CP (IX+d)` | ALU A,(IX+d) | S,Z,H,P/V,N,C | All 8 ALU ops with (IX+d) as source. | Yes | Yes | IX_INDEXED test |
-| `ADD/ADC/SUB/SBC/AND/XOR/OR/CP (IY+d)` | ALU A,(IY+d) | S,Z,H,P/V,N,C | All 8 ALU ops with (IY+d) as source. | Yes | Yes | IX_INDEXED test |
-| `NEG` | A ← 0 − A | S,Z,H,P/V,N,C | Two's-complement negation of A. | Yes | Yes | NEG_LD_I_A test |
-| `LD I,A` | I ← A | — | Copies A into the interrupt vector register I. | Yes | Yes | NEG_LD_I_A test |
-| `LD R,A` | R ← A | — | Copies A into the memory refresh register R. | Yes | Yes | NEG_LD_I_A test |
-| `LD A,I` | A ← I | S,Z,H,P/V,N | Loads A from I; flags reflect I value. | Yes | Yes | NEG_LD_I_A test |
-| `LD A,R` | A ← R | S,Z,H,P/V,N | Loads A from R; flags reflect R value. | Yes | Yes | NEG_LD_I_A test |
-| `ADC HL,rr` | HL ← HL + rr + C | S,Z,H,P/V,N,C | 16-bit add HL plus register pair plus carry. | Yes | Yes | ADC_SBC_HL test |
-| `SBC HL,rr` | HL ← HL − rr − C | S,Z,H,P/V,N,C | 16-bit subtract HL minus register pair minus carry. | Yes | Yes | ADC_SBC_HL test |
-| `LD (nn),rr` | mem[nn] ← rr | — | Stores a 16-bit register pair to an absolute address. | Yes | Yes | ED_LD_NN_RR test |
-| `LD rr,(nn)` | rr ← mem[nn] | — | Loads a 16-bit register pair from an absolute address. | Yes | Yes | ED_LD_NN_RR test |
-| `LDI` | (DE)←(HL); HL++; DE++; BC-- | H=0,N=0,P/V | Single block-copy step; P/V set if BC−1≠0. | Yes | Yes | LDI test |
-| `LDD` | (DE)←(HL); HL--; DE--; BC-- | H=0,N=0,P/V | Single reverse block-copy step. | Yes | Indirect | Covered by LDI block-move logic |
-| `LDIR` | LDI repeated until BC=0 | H=0,N=0,P/V=0 | Block copy from (HL) to (DE); repeats until BC=0. | Yes | Yes | LDIR test |
-| `LDDR` | LDD repeated until BC=0 | H=0,N=0,P/V=0 | Reverse block copy; repeats until BC=0. | Yes | Indirect | Covered by block-move cleanup state |
-| `IN r,(C)` | r ← port[BC] | S,Z,H,P/V,N | Reads a byte from port (BC) into register r. | Yes | Yes | IN_OUT test |
-| `OUT (C),r` | port[BC] ← r | — | Writes register r to port (BC). | Yes | Yes | IN_OUT test |
-| `IM 0/1/2` | interrupt mode ← 0/1/2 | — | Sets interrupt mode; IM1 dispatches to 0x0038, NMI to 0x0066; IM0/IM2 dispatch simplified to 0x0038 (OI-D1). | Yes | Yes | DI_EI, INT_RETI, NMI_RETN tests
+None of the documented instructions. All of them have a case in `hvl/z80_isa_tb.sv`
+([§7.1](#71-instruction-families)). Undocumented opcodes are not implemented.
 
 ### 7.4 Notes
 
-- The RTL decoder covers the base ISA, full CB-prefix, DD/FD IX/IY register and
-  displacement-indexed families, and the ED extended family.
-- All new DD/FD/ED instructions are implemented but lack dedicated regression tests
-  (tracked under OI-V1). The existing regression suite (7 directed tests) continues to pass.
-- Shadow registers (BC'/DE'/HL'/AF') are not yet modeled; `EXX`/`EX AF,AF'` decode but
-  do not swap (tracked as a future enhancement).
+- The shadow register set (`AF'`, `BC'`, `DE'`, `HL'`) is modeled; `EX AF,AF'` and `EXX`
+  swap it.
+- IM 2 reads its vector from the table at `{I, vector}`. IM 0 supports only an `RST` on the
+  bus.
+- `hvl/z80_isa_tb.sv` runs every case at full rate and with `i_ce` high one clock in six,
+  as the Neo Geo runs the core. Both must give the same result.
 - The software suite currently includes the workloads listed in `sw/src/` (see
   [§8.2](#82-test-cases--workloads)).
 - See [§10 Open Items](#10-open-items) for tracked incomplete work.
 
 ---
+
 
 ## 8. Verification
 
@@ -652,6 +611,8 @@ HVL smoke testbench at `hvl/z80_tb.sv`, and the unit-contract checker
 | File | Status | Description |
 |------|--------|-------------|
 | `hvl/z80_tb.sv`            | Scaffold | Directed HVL testbench: smoke path, LD matrix, directed ALU/branch/stack programs, and the `+USE_SW_IMAGE`/`+SW_MEM_INIT` software-image runner. Fixed memory loading with robust `$sscanf` parsing (OI-I1). |
+| `hvl/z80_isa_tb.sv`        | Passing  | Every documented instruction family, 228 cases, checked against the Z80 CPU User Manual at CE_DIV 1 and 6. Flags exclude bits 5 and 3; T-states are not checked. |
+| `hvl/z80_zex_tb.sv`        | No completed run | Loads a CP/M `.COM` image at `$0100` and services BDOS calls 2 and 9, printing to the log, for ZEXDOC. |
 | `sw/Makefile`              | Scaffold | Bare-metal Z80 C build flow (`sdcc`/`sdasz80`/`makebin`) producing `.ihx`/`.bin`/`_mem_init.svh`. |
 | `sw/src/halt_test.c`       | Scaffold | **NEW:** Minimal test: immediate HALT instruction. Verifies HALT opcode execution (halt_n goes low). Reaches halt in 5-6 cycles. ✅ PASS |
 | `sw/src/main.c`            | Scaffold | Basic sanity check (NOP, HALT). Now reaches HALT successfully (OI-V2 resolved). |
@@ -748,6 +709,8 @@ makebin --help
 ```bash
 cd iadtm_ip/units/cpu/zil_z80
 make verilator_all    # Verilator directed HVL regression
+make isa_check        # every documented instruction family, at CE_DIV 1 and 6
+make zex_check ZEX_IMAGE=/path/to/zexdoc.com   # CP/M exerciser; the image is not in the repo
 make sw_all           # build C software images
 make sw_ci_gate       # software CI gate (cb_rotates_shifts, alu_16bit, ld_nn_hl_roundtrip)
 make sw_regression    # software-image regression (sw/tools/run_sw_regression.sh)
@@ -858,7 +821,15 @@ placed DEF and do not regenerate the visualization.
 All known gaps are tracked here. Items are removed when closed and recorded in
 [§11 Revision History](#11-revision-history).
 
-_Currently all tracked issues are resolved. See [§11 Revision History](#11-revision-history) for details._
+| Item | Status |
+|------|--------|
+| ZEXDOC result from `make zex_check ZEX_IMAGE=<path>` (`BUG-033`) | Open. The harness is in `hvl/z80_zex_tb.sv`; the image is not in this repository, and no run has completed. Expect failures for undocumented forms and flag bits 5 and 3. |
+| `sw_regression` on `alm8compute` | Blocked: `sdcc` is not installed (`FEAT-038`, Gate 0). |
+| Undocumented opcodes (`IXH`/`IXL`, `SLL`, `DD CB` register copies, flag bits 5 and 3) | Not implemented. |
+| IM 0 with an instruction other than `RST` on the bus | Not implemented; vectors to `$0038`. |
+| Interrupt acknowledge length | 4 T-states; a real Z80 takes 6, with two automatic wait states. |
+| Refresh address | RFSH drives `i_pc` during T3–T4, not `{8'h00, R}`. |
+| T-state counts per instruction | Not checked by any bench. |
 
 
 References:
@@ -895,16 +866,18 @@ are collected in the Roadmap Ladder and cross-referenced to
 ### Completed Gates
 
 Gates 0–12 are all **Complete** — see the per-gate cross-references above and
-[§11 Revision History](#11-revision-history). §10 Open Items currently tracks no
-outstanding defects.
+[§11 Revision History](#11-revision-history). Gates 0-12 were marked complete before
+`BUG-033` found that much of the documented instruction set was missing; Gate 14a records
+that fix. See [§10 Open Items](#10-open-items) for what remains.
 
 ### Roadmap Ladder
 
 Remaining refinements (enhancements beyond the passing baseline, not tracked
 defects):
 
-- Gate 13 — shadow-register set (`EXX` and `EX AF,AF'` currently decode but do not swap; [§7.4](#74-notes)).
-- Gate 14 — full IM2 vector-table dispatch and cycle-accurate IORQ+M1 interrupt-acknowledge (IM0/IM2 currently simplified to `$0038`; [§7.2](#72-per-mnemonic-detail)).
+- Gate 13 — shadow-register set. **Complete** in `1286e829` (`BUG-033`).
+- Gate 14 — IM 2 vector-table dispatch and an IORQ+M1 interrupt-acknowledge cycle. **Complete** in `1286e829`, except that the acknowledge takes 4 T-states, not 6 ([§10](#10-open-items)).
+- Gate 14a — full documented instruction set, checked by `make isa_check` (228 cases), and a clock enable (`i_ce`). **Complete** in `1286e829`; ZEXDOC is still open.
 - Gate 15 — RFSH driving `{8'h00, R}` during T3–T4 (the `i_r` port infrastructure already exists; [§3.3](#33-t-state-bus-timing)).
 
 ---
@@ -916,6 +889,8 @@ hash after `git commit`.
 
 | Rev | Date | Commit | Summary | Resolved Issues |
 |-----|------|--------|---------|------------------|
+| 1.1 | 2026-11-08 | _pending_ | README brought in line with `1286e829`: `i_ce` in the port list, the new FSM states, instruction tables pointing at `z80_isa_tb`, and the open items listed in §10. | `BUG-033` (README part) |
+| 1.0 | 2026-11-07 | `1286e829` | **BUG-033: documented instruction set and clock enable.** Many documented opcodes decoded as no-ops or had no effect: 112 of 227 cases in the new `hvl/z80_isa_tb.sv` failed. Added conditional `CALL`/`RET`, `ADC`/`SBC A`, `DAA`, the shadow registers, `RST`, block search and block I/O, `IN A,(n)`/`OUT (n),A`, `(HL)` and `DD`/`FD CB` bit operations, IM 0 and IM 2 dispatch, and the `i_ce` clock enable. All 228 cases pass at CE_DIV 1 and 6; `z80_tb` and the `sms` benches pass. Added the ZEXDOC harness `hvl/z80_zex_tb.sv`. | `BUG-033` (RTL part) |
 | 0.9 | 2026-07-02 | `9119c327` | **OI-I1: Testbench memory loading infrastructure overhaul.** Fixed critical bug in `hvl/z80_tb.sv` `load_mem_init_file` task: `$sscanf` was unable to parse memory initialization lines due to Verilator's limited format-specifier support. Problem: `$fgets` returns lines with trailing newline; strict format `"mem[16'h%h] = 8'h%h;"` failed to match. Solution: Implement multi-strategy parsing with fallback hex extraction. First attempt strict format; if parse fails, fall back to loose hex pattern matching `"%h%*s %h"` to handle newlines. Result: **All 65536 memory lines now load correctly** (verified for both Verilator and iverilog). Added three new Z80 software programs: `halt_test.c` (minimal HALT verification—reaches halt in 5-6 cycles), `os_simple.c` (simplified OS with GPIO and memory ops), `os_monitor.c` (full OS skeleton with I/O peripheral demo). Updated §8.1, §8.2, §8.3 documentation. | OI-I1 |
 | 0.8 | 2026-07-02 | `449f08a2` | **OI-D2: Mapped cell inventory investigation complete.** Root cause identified: synthesis flow uses `synth -flatten`, producing combinational-only netlist with zero cell instances. All FFs and logic cells optimized away during `opt` → `abc` → `opt_clean` phases. Post-ABC stat output confirms `num_cells: 0` with empty `num_cells_by_type`. Area metrics (9096.224 µm² total, 3479.5872 µm² sequential) from prior characterization run; cell counts cannot be extracted from current flattened form. Documented three resolution options: (1) remove `-flatten` to preserve hierarchy, (2) add `(* keep *)` constraints on key blocks, (3) accept flattened form and note limitation. Recommended pragmatic approach: Option 3 (document behavior); existing area metrics sufficient for current use case. Updated §9.2 synthesis table and OI-D2 item with investigation findings. | OI-D2 |
 | 0.7 | 2026-07-02 | `449f08a2` | **OI-V2: Software regression (`main.c`) now reaches HALT.** Fixed two root causes: (1) Memory loading failure in testbench — `$fgets` was padding lines with whitespace, breaking `$sscanf` parsing; fixed by using simple format string `"mem[16'h%h] = 8'h%h;"` compatible with both Verilator and iverilog. All 65536 memory lines now load correctly. (2) Function ordering in main.c — `accumulate()` helper was defined before `main()`, placing it at 0x0000 (CPU reset entry) instead of main(); fixed by reordering functions with forward declaration. CPU now correctly executes main() and reaches HALT. All 20 directed tests pass; sw_ci_gate passes all 3 workloads; `make main` now reaches HALT (verified with Verilator and iverilog). | OI-V2 |

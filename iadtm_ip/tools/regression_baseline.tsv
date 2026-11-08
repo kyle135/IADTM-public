@@ -10,14 +10,15 @@
 # tool      Quartus: Version 18.0.0 Build 614 04/24/2018 SJ Standard Edition (/NAS/tools/altera/18.0/quartus/bin/quartus_sh)
 # tool      Questa: QuestaSim Pro Microchip Edition-64 vsim 2024.3 Simulator 2024.09 Se... (/NAS/tools/microchip/Libero_SoC_2025.1/Libero_SoC/QuestaSim_Pro/linux_x86_64/vsim)
 # tool      VCS: not installed
-# totals    151 PASS, 32 FAIL, 0 TIMEOUT, 22 NO_BENCH
+# update    2026-11-08: targeted, from the 2026-11-07 one-job run (2aae62b3 and 56788f6d): FAIL -> PASS rows, new entries, and gate12/gate13 replacing verilator_system_all/verilator_timing_all (d7e764a3). Other rows are from 2026-11-04.
+# totals    162 PASS, 26 FAIL, 0 TIMEOUT, 24 NO_BENCH
 # status	target	path	seconds	evidence
 PASS	check	iadtm_asic/IADTM_1000	2	[VERILATOR] OK
 NO_BENCH	verilator_all	iadtm_fpga/altera/cyclone_iv/a-e4gx75	0	TOPS is empty
 PASS	hvl_check	iadtm_fpga/altera/cyclone_iv/qmtech_ep4cgx150	61	RESULT: PASS
 PASS	sdram_refresh_check	iadtm_fpga/altera/cyclone_iv/qmtech_ep4cgx150	56	[sdram_refresh_tb] PASS
 PASS	stage0_boot_check	iadtm_fpga/altera/cyclone_iv/qmtech_ep4cgx150	47	[stage0_boot_tb] RESULT: PASS (bfm, cores=0000, 0 failures, 578860 ns)
-FAIL	stage0_boot_check_cpu	iadtm_fpga/altera/cyclone_iv/qmtech_ep4cgx150	10	[FAIL] 207060 ns: core 0: exception at EX PC bfc004c0: ExcCode 2, BadVAddr c02251c0, vector bfc00200
+PASS	stage0_boot_check_cpu	iadtm_fpga/altera/cyclone_iv/qmtech_ep4cgx150	1	[stage0_boot_tb] RESULT: PASS (dport_test, cores=0001, 0 failures, 735820 ns)
 NO_BENCH	verilator_all	iadtm_fpga/altera/cyclone_iv/qmtech_ep4cgx150	0	TOPS is empty
 PASS	verilator_all	iadtm_fpga/altera/cyclone_iv/rzrd_ep4ce6	17	PASS: EhBASIC simulation complete
 NO_BENCH	verilator_all	iadtm_fpga/xilinx/basys2_xc3s100e	0	TOPS is empty
@@ -114,6 +115,7 @@ PASS	verilator_all	iadtm_ip/units/consoles/nes	92	PASS: nes_sprite Level K check
 PASS	sim	iadtm_ip/units/consoles/ps1	23	PASS: PS1 RAM byte lanes and BIOS image read verified
 NO_BENCH	verilator_all	iadtm_ip/units/consoles/ps1	0	TOPS is empty
 PASS	verilator_all	iadtm_ip/units/consoles/sms	16	PASS: ROM fetch observed and video outputs toggled.
+NO_BENCH	verilator_all	iadtm_ip/units/consoles/snes	0	TOPS is empty
 FAIL	verilator_all	iadtm_ip/units/consoles/tg16	161	%Error: /NAS/users/kgilsdorf/IADTM/iadtm_ip/units/consoles/tg16/hvl/tg16_hucard_compat_tb.sv:52: Verilog $stop
 NO_BENCH	verilator_all	iadtm_ip/units/cpu/aor3000	1	no module aoR3000_tb
 PASS	verilator_avalon_smoke	iadtm_ip/units/cpu/aor3000	13	[aor3000_avalon_smoke_tb] PASS: reset-vector Avalon fetch observed
@@ -138,6 +140,7 @@ PASS	verilator_all	iadtm_ip/units/cpu/mips32_1/coprocessor_0	140	[coprocessor_0_
 PASS	verilator_interrupt_all	iadtm_ip/units/cpu/mips32_1/coprocessor_0	0	[TEST] PASSED
 FAIL	verilator_all	iadtm_ip/units/cpu/mips32_1/coprocessor_1	32	%Error: 'make -C obj_dir_coprocessor_1 -f Vcoprocessor_1_tb.mk -j 4' exited with 2
 FAIL	verilator_all	iadtm_ip/units/cpu/mips32_1/data_memory	154	%Error: /NAS/users/kgilsdorf/IADTM/iadtm_ip/units/cpu/mips32_1/data_memory/hvl/data_memory_tb.sv:127: Verilog $stop
+PASS	verilator_phase_smoke	iadtm_ip/units/cpu/mips32_1/data_memory	0	[data_memory_phase_tb] RESULT: PASS
 FAIL	verilator_all	iadtm_ip/units/cpu/mips32_1/instruction_decoder	3	%Error: /NAS/users/kgilsdorf/IADTM/iadtm_ip/units/cpu/mips32_1/instruction_decoder/hvl/instruction_decoder_tb.sv:113:103: Virtual interface argument 'value' ...
 FAIL	verilator_all	iadtm_ip/units/cpu/mips32_1/instruction_memory	138	exit 0, but: UVM_INFO /NAS/users/kgilsdorf/IADTM/iadtm_ip/units/cpu/mips32_1/instruction_memory/hvl/score_board/src/instruction_memory_score_board.svh(250) @...
 PASS	verilator_all	iadtm_ip/units/cpu/mips32_1/memory_management_unit	141	[memory_management_unit_tb] SIMULATION PASS
@@ -147,16 +150,21 @@ PASS	verilator_all	iadtm_ip/units/cpu/mips32_1x1	120	PASS: mips32_1x1 reset, fet
 PASS	verilator_all	iadtm_ip/units/cpu/mips32_1x2	160	[TEST] PASSED
 PASS	verilator_decoder_all	iadtm_ip/units/cpu/mips32_1x2	0	=== SUMMARY: 10 PASS, 0 FAIL ===
 PASS	boot_rom_check	iadtm_ip/units/cpu/mips32_1x4	0	[boot_rom_ahb_tb] RESULT: PASS
+PASS	irq_check	iadtm_ip/units/cpu/mips32_1x4	32	PASS: mips32_1x4_irq_tb
+PASS	irq_ctrl_check	iadtm_ip/units/cpu/mips32_1x4	29	PASS: mips32_1x4_irq_ctrl_tb
 PASS	verilator_all	iadtm_ip/units/cpu/mips32_1x4	142	PASS: mips32_1x4 four-client fairness and wait-state smoke
+PASS	verilator_arbiter_phase_smoke	iadtm_ip/units/cpu/mips32_1x4	0	[ahb_4_to_1_arbiter_tb] RESULT: PASS
 PASS	verilator_all	iadtm_ip/units/cpu/mos_6502	121	[mos_6502_tb] SMOKE TEST PASS
-FAIL	sw_regression	iadtm_ip/units/cpu/mot_68000	161	[FAIL] alu assembly failed
-FAIL	verilator_all	iadtm_ip/units/cpu/mot_68000	114	%Error: /NAS/users/kgilsdorf/IADTM/iadtm_ip/units/cpu/mot_68000/hvl/mot_68000_tb.sv:115: Verilog $stop
+PASS	gate12	iadtm_ip/units/cpu/mot_68000	1	[PASS] primes (90417 bus states = 45208 CPU clocks, 5779 bus cycles, 91 console bytes)
+PASS	gate13	iadtm_ip/units/cpu/mot_68000	2	1606 cases: 1606 ok, 9 slower and 0 faster than the datasheet
+PASS	sw_regression	iadtm_ip/units/cpu/mot_68000	58	21/21 passed
+PASS	verilator_all	iadtm_ip/units/cpu/mot_68000	374	[mot_68000_tb] PASS: fetch sequencing, MOVEQ, SWAP, register-direct MOVE/MOVEA, EXG, MOVE SR/CCR, MOVE USP, LEA, ADDQ/SUBQ, register-direct ALU, ADDA/SUBA/CM...
 PASS	verilator_ea_all	iadtm_ip/units/cpu/mot_68000	5	[mot_68000_ea_tb] PASS: all 14 addressing modes verified
-FAIL	verilator_gate7_unit_all	iadtm_ip/units/cpu/mot_68000	115	%Error: /NAS/users/kgilsdorf/IADTM/iadtm_ip/units/cpu/mot_68000/hvl/mot_68000_tb.sv:115: Verilog $stop
-FAIL	verilator_system_all	iadtm_ip/units/cpu/mot_68000	0	sw/bin/vasmm68k_mot: /lib64/libc.so.6: version `GLIBC_2.34' not found (required by sw/bin/vasmm68k_mot)
-FAIL	verilator_timing_all	iadtm_ip/units/cpu/mot_68000	0	sw/bin/vasmm68k_mot: /lib64/libc.so.6: version `GLIBC_2.34' not found (required by sw/bin/vasmm68k_mot)
+PASS	verilator_gate7_unit_all	iadtm_ip/units/cpu/mot_68000	606	[mot_68000_instruction_prefix_tb] PASS: atomic prefix commit and error suppression
 PASS	regression	iadtm_ip/units/cpu/ricoh_5a22	8	283/283 passed
 PASS	verilator_all	iadtm_ip/units/cpu/ricoh_5a22	336	[PASS] ricoh_5a22_alu_tb (2879296 checks)
+PASS	check	iadtm_ip/units/cpu/sony_spc700	11	sony_spc700_cycles_tb: 712 PASS, 0 FAIL
+NO_BENCH	verilator_all	iadtm_ip/units/cpu/sony_spc700	0	TOPS is empty
 FAIL	sw_regression	iadtm_ip/units/cpu/zil_z80	8	[sw] ERROR: sdcc not found
 PASS	verilator_all	iadtm_ip/units/cpu/zil_z80	117	[z80_tb] BUSRQ BUSAK TEST PASS
 PASS	verilator_all	iadtm_ip/units/crypto/common	112	SIMULATION PASS (183 checks)
