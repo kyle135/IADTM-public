@@ -74,6 +74,36 @@ icache_check:
 	@./obj_dir_icache_4kb_tb/sim | tee icache_check.log | grep -E '^INFO|^----|^PASS|^FAIL'
 	@grep -q '^PASS: icache_4kb_tb' icache_check.log
 
+# D-cache (FEAT-015 step 4) against a reference model; each mutant must fail.
+dcache_check:
+	@rm -rf obj_dir_dcache_4kb_tb dcache_check.log
+	@CCACHE_DISABLE=1 $(VERILATOR) --binary --timing -j $(VERILATOR_BUILD_JOBS) -Wno-fatal -Wno-lint -Wno-style -sv \
+	    --top-module dcache_4kb_tb --Mdir obj_dir_dcache_4kb_tb -o sim \
+	    $(MIPS32_1X4_HDL_DIRECTORY)/dcache_4kb.sv $(MIPS32_1X4_HVL_DIRECTORY)/dcache_4kb_tb.sv \
+	    > obj_dir_dcache_4kb_tb.log 2>&1 || { cat obj_dir_dcache_4kb_tb.log; exit 1; }
+	@./obj_dir_dcache_4kb_tb/sim | tee dcache_check.log | grep -E '^INFO|^----|^PASS|^FAIL'
+	@grep -q '^PASS: dcache_4kb_tb' dcache_check.log
+	@for mut in "+MUT_NO_MERGE" "+MUT_NO_DROP" "+MUT_NO_POISON"; do \
+		echo "[dcache_check] mutant $$mut (must fail)"; \
+		if ./obj_dir_dcache_4kb_tb/sim $$mut | tee -a dcache_check.log | grep -q '^PASS: dcache_4kb_tb'; then \
+			echo "FAIL: mutant $$mut not caught"; exit 1; fi; \
+	done
+	@echo "PASS: dcache_check"
+
+# D-cache behind real cores: cached and uncached copies of one program must agree.
+dcache_core_check:
+	@rm -rf obj_dir_dcache_core_tb dcache_core_check.log
+	@CCACHE_DISABLE=1 $(VERILATOR) --binary --timing -j $(VERILATOR_BUILD_JOBS) -Wno-fatal -Wno-lint -Wno-style -Wno-TIMESCALEMOD -Wno-MULTITOP -sv \
+	    --top-module dcache_core_tb $(addprefix -I,$(VERILOG_INCLUDE)) --Mdir obj_dir_dcache_core_tb -o sim \
+	    $(VERILOG_HDL_FILES) $(MIPS32_1X4_HVL_DIRECTORY)/dcache_core_tb.sv \
+	    > obj_dir_dcache_core_tb.log 2>&1 || { cat obj_dir_dcache_core_tb.log; exit 1; }
+	@./obj_dir_dcache_core_tb/sim | tee dcache_core_check.log | grep -E '^INFO|^PASS|^FAIL'
+	@grep -q '^PASS: dcache_core_tb' dcache_core_check.log
+	@echo "[dcache_core_check] mutant +MUT_NO_MERGE (must fail)"
+	@if ./obj_dir_dcache_core_tb/sim +MUT_NO_MERGE | tee -a dcache_core_check.log | grep -q '^PASS: dcache_core_tb'; then \
+		echo "FAIL: mutant +MUT_NO_MERGE not caught"; exit 1; fi
+	@echo "PASS: dcache_core_check"
+
 icache_core_check:
 	@rm -rf obj_dir_icache_core_tb
 	@CCACHE_DISABLE=1 $(VERILATOR) --binary --timing -Wno-fatal -Wno-lint -Wno-style -Wno-TIMESCALEMOD -Wno-MULTITOP -sv \

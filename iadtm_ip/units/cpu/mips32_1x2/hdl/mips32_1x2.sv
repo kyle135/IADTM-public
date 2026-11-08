@@ -206,7 +206,8 @@ module mips32_1x2
                 .d_HRDATA ( w_cd_HRDATA[ci*D +: D]   ),  // [  D]
                 .d_HREADY ( w_cd_HREADY[ci]          ), // [  1]
                 .hw_irq   ( hw_irq                   ), // [  6]  HW interrupt lines
-                .o_icache_invalidate (               )  // [  1]  No I-cache in this top
+                .o_icache_invalidate (               ), // [  1]  No I-cache in this top
+                .o_dcache_invalidate (               )  // [  1]  No D-cache in this top
             );
         end
     endgenerate

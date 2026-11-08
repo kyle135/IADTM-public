@@ -31,7 +31,10 @@
 module mips32_1x4 #(
     parameter ADDR_BITS = 32,
     parameter DATA_BITS = 32,
-    parameter NUM_CORES = 4
+    parameter NUM_CORES = 4,
+    // Per-core write-through D-caches (FEAT-015 step 4). Off until snooping (step 5)
+    // keeps them coherent: with 0 each dcache_4kb is wires.
+    parameter bit DCACHE_ENABLE = 1'b0
 ) (
     // Global signals
     input  wire                   clk,
@@ -88,6 +91,17 @@ module mips32_1x4 #(
     wire [DATA_BITS-1:0]   w_cpu_d_HWDATA[NUM_CORES-1:0];
     wire [DATA_BITS-1:0]   w_cpu_d_HRDATA[NUM_CORES-1:0];
     wire                   w_cpu_d_HREADY[NUM_CORES-1:0];
+
+    // D-cache outputs (to data arbiter)
+    wire [ADDR_BITS-1:0]   w_dc_HADDR [NUM_CORES-1:0];
+    wire                   w_dc_HWRITE[NUM_CORES-1:0];
+    wire [2:0]             w_dc_HSIZE [NUM_CORES-1:0];
+    wire [1:0]             w_dc_HTRANS[NUM_CORES-1:0];
+    wire [3:0]             w_dc_HPROT [NUM_CORES-1:0];
+    wire [DATA_BITS-1:0]   w_dc_HWDATA[NUM_CORES-1:0];
+    wire [DATA_BITS-1:0]   w_dc_HRDATA[NUM_CORES-1:0];
+    wire                   w_dc_HREADY[NUM_CORES-1:0];
+    wire [NUM_CORES-1:0]   w_dcache_invalidate;  // Core CACHE D-invalidate → its own D-cache
 
     // I-cache outputs (to instruction arbiter)
     wire [ADDR_BITS-1:0]   w_ic_HADDR [NUM_CORES-1:0];
@@ -154,7 +168,42 @@ module mips32_1x4 #(
                 .hw_irq         (w_core_irq[core_id]),
 
                 // Cache maintenance (CACHE I-invalidate / SYNCI)
-                .o_icache_invalidate (w_icache_invalidate[core_id])
+                .o_icache_invalidate (w_icache_invalidate[core_id]),
+                .o_dcache_invalidate (w_dcache_invalidate[core_id])
+            );
+
+            // Private 4KB D-cache per core (wires while DCACHE_ENABLE = 0)
+            dcache_4kb #(
+                .ENABLE(DCACHE_ENABLE),
+                .ADDR_BITS(ADDR_BITS),
+                .DATA_BITS(DATA_BITS),
+                .LINE_BYTES(16),
+                .NUM_LINES(256)
+            ) u_dcache (
+                .clk            (clk),
+                .rst_n          (rst_n),
+                .i_invalidate   (w_dcache_invalidate[core_id]),
+
+                // From CPU
+                .i_HSEL         (w_cpu_d_HSEL[core_id]),
+                .i_HADDR        (w_cpu_d_HADDR[core_id]),
+                .i_HWRITE       (w_cpu_d_HWRITE[core_id]),
+                .i_HSIZE        (w_cpu_d_HSIZE[core_id]),
+                .i_HTRANS       (w_cpu_d_HTRANS[core_id]),
+                .i_HPROT        (w_cpu_d_HPROT[core_id]),
+                .i_HWDATA       (w_cpu_d_HWDATA[core_id]),
+                .i_HRDATA       (w_cpu_d_HRDATA[core_id]),
+                .i_HREADY       (w_cpu_d_HREADY[core_id]),
+
+                // To data arbiter
+                .o_HADDR        (w_dc_HADDR[core_id]),
+                .o_HWRITE       (w_dc_HWRITE[core_id]),
+                .o_HSIZE        (w_dc_HSIZE[core_id]),
+                .o_HTRANS       (w_dc_HTRANS[core_id]),
+                .o_HPROT        (w_dc_HPROT[core_id]),
+                .o_HWDATA       (w_dc_HWDATA[core_id]),
+                .o_HRDATA       (w_dc_HRDATA[core_id]),
+                .o_HREADY       (w_dc_HREADY[core_id])
             );
 
             // Private 4KB I-cache per core
@@ -275,41 +324,41 @@ module mips32_1x4 #(
         .s_HREADY   (w_arb_d_HREADY),
         
         // Master ports (from cores 0-3)
-        .m0_HADDR   (w_cpu_d_HADDR[0]),
-        .m0_HWRITE  (w_cpu_d_HWRITE[0]),
-        .m0_HSIZE   (w_cpu_d_HSIZE[0]),
-        .m0_HTRANS  (w_cpu_d_HTRANS[0]),
-        .m0_HPROT   (w_cpu_d_HPROT[0]),
-        .m0_HWDATA  (w_cpu_d_HWDATA[0]),
-        .m0_HRDATA  (w_cpu_d_HRDATA[0]),
-        .m0_HREADY  (w_cpu_d_HREADY[0]),
+        .m0_HADDR   (w_dc_HADDR[0]),
+        .m0_HWRITE  (w_dc_HWRITE[0]),
+        .m0_HSIZE   (w_dc_HSIZE[0]),
+        .m0_HTRANS  (w_dc_HTRANS[0]),
+        .m0_HPROT   (w_dc_HPROT[0]),
+        .m0_HWDATA  (w_dc_HWDATA[0]),
+        .m0_HRDATA  (w_dc_HRDATA[0]),
+        .m0_HREADY  (w_dc_HREADY[0]),
         
-        .m1_HADDR   (w_cpu_d_HADDR[1]),
-        .m1_HWRITE  (w_cpu_d_HWRITE[1]),
-        .m1_HSIZE   (w_cpu_d_HSIZE[1]),
-        .m1_HTRANS  (w_cpu_d_HTRANS[1]),
-        .m1_HPROT   (w_cpu_d_HPROT[1]),
-        .m1_HWDATA  (w_cpu_d_HWDATA[1]),
-        .m1_HRDATA  (w_cpu_d_HRDATA[1]),
-        .m1_HREADY  (w_cpu_d_HREADY[1]),
+        .m1_HADDR   (w_dc_HADDR[1]),
+        .m1_HWRITE  (w_dc_HWRITE[1]),
+        .m1_HSIZE   (w_dc_HSIZE[1]),
+        .m1_HTRANS  (w_dc_HTRANS[1]),
+        .m1_HPROT   (w_dc_HPROT[1]),
+        .m1_HWDATA  (w_dc_HWDATA[1]),
+        .m1_HRDATA  (w_dc_HRDATA[1]),
+        .m1_HREADY  (w_dc_HREADY[1]),
         
-        .m2_HADDR   (w_cpu_d_HADDR[2]),
-        .m2_HWRITE  (w_cpu_d_HWRITE[2]),
-        .m2_HSIZE   (w_cpu_d_HSIZE[2]),
-        .m2_HTRANS  (w_cpu_d_HTRANS[2]),
-        .m2_HPROT   (w_cpu_d_HPROT[2]),
-        .m2_HWDATA  (w_cpu_d_HWDATA[2]),
-        .m2_HRDATA  (w_cpu_d_HRDATA[2]),
-        .m2_HREADY  (w_cpu_d_HREADY[2]),
+        .m2_HADDR   (w_dc_HADDR[2]),
+        .m2_HWRITE  (w_dc_HWRITE[2]),
+        .m2_HSIZE   (w_dc_HSIZE[2]),
+        .m2_HTRANS  (w_dc_HTRANS[2]),
+        .m2_HPROT   (w_dc_HPROT[2]),
+        .m2_HWDATA  (w_dc_HWDATA[2]),
+        .m2_HRDATA  (w_dc_HRDATA[2]),
+        .m2_HREADY  (w_dc_HREADY[2]),
         
-        .m3_HADDR   (w_cpu_d_HADDR[3]),
-        .m3_HWRITE  (w_cpu_d_HWRITE[3]),
-        .m3_HSIZE   (w_cpu_d_HSIZE[3]),
-        .m3_HTRANS  (w_cpu_d_HTRANS[3]),
-        .m3_HPROT   (w_cpu_d_HPROT[3]),
-        .m3_HWDATA  (w_cpu_d_HWDATA[3]),
-        .m3_HRDATA  (w_cpu_d_HRDATA[3]),
-        .m3_HREADY  (w_cpu_d_HREADY[3])
+        .m3_HADDR   (w_dc_HADDR[3]),
+        .m3_HWRITE  (w_dc_HWRITE[3]),
+        .m3_HSIZE   (w_dc_HSIZE[3]),
+        .m3_HTRANS  (w_dc_HTRANS[3]),
+        .m3_HPROT   (w_dc_HPROT[3]),
+        .m3_HWDATA  (w_dc_HWDATA[3]),
+        .m3_HRDATA  (w_dc_HRDATA[3]),
+        .m3_HREADY  (w_dc_HREADY[3])
     );
 
     //-----------------------------------------------------------------------------------

@@ -66,7 +66,7 @@ module icache_smc_tb;
         .d_HSEL(d_HSEL), .d_HWRITE(d_HWRITE), .d_HTRANS(d_HTRANS), .d_HSIZE(d_HSIZE),
         .d_HPROT(d_HPROT), .d_HADDR(d_HADDR), .d_HWDATA(d_HWDATA),
         .d_HRDATA(d_HRDATA), .d_HREADY(1'b1), .hw_irq(6'b0),
-        .o_icache_invalidate(core_inval));
+        .o_icache_invalidate(core_inval), .o_dcache_invalidate());
 
     icache_4kb u_icache (
         .clk(clk), .rst_n(cache_rst_n), .i_invalidate(core_inval && !no_invalidate),

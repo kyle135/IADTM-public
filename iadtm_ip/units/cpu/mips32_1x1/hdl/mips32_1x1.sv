@@ -85,7 +85,8 @@ module mips32_1x1 #(
         .d_HRDATA   ( d_HRDATA    ),
         .d_HREADY   ( d_HREADY    ),
         .hw_irq     ( 6'b0        ),
-        .o_icache_invalidate (    )   // No I-cache in this top
+        .o_icache_invalidate (    ),  // No I-cache in this top
+        .o_dcache_invalidate (    )   // No D-cache in this top
     );
 
 endmodule : mips32_1x1

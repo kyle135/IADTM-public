@@ -204,7 +204,8 @@ module mips32_1
     //---------------------------------//------------------------------------------------
     // Cache Maintenance               // Descriptions
     //---------------------------------//------------------------------------------------
-    output logic        o_icache_invalidate // One-cycle pulse: a CACHE I-invalidate or SYNCI committed
+    output logic        o_icache_invalidate,// One-cycle pulse: a CACHE I-invalidate or SYNCI committed
+    output logic        o_dcache_invalidate // One-cycle pulse: a CACHE D-invalidate committed
 );
 
     //-----------------------------------------------------------------------------------
@@ -405,6 +406,7 @@ module mips32_1
     reg          ex_break;              // EX-stage instruction is BREAK
     reg          ex_eret;               // EX-stage instruction is ERET
     reg          ex_icache_inval;       // EX-stage instruction is SYNCI or a CACHE I-cache invalidate
+    reg          ex_dcache_inval;       // EX-stage instruction is a CACHE D-cache invalidate
     reg          id_ifault;             // ID: fetch of this instruction hit an IMMU miss/invalid entry
     reg          id_ifault_refill;      // ID: ...and it was a miss (TLB refill vector)
     reg          rd_ifault;             // RD: same tags, one stage later
@@ -716,13 +718,14 @@ module mips32_1
     // ── Cache maintenance decode (RD stage) ────────────────────────────────────────────
     //   SYNCI : REGIMM + rt = 11111.
     //   CACHE : op = 101111, rt[17:16] selects the cache, rt[20:18] the operation.
-    // The only cache that holds anything is the external per-core I-cache, which can
-    // only clear every line, and the core's own fetch line buffer. So SYNCI and the
-    // I-cache (rt[17:16] = 00) Index Invalidate, Index Store Tag and Hit Invalidate
-    // operations clear both whole; every other CACHE operation (I-cache Fill and
-    // Fetch-and-Lock, and all D/T/S-cache operations, since there is no data cache yet)
-    // is a no-op. The address operand is not translated, so these never take a TLB or
-    // address-error exception.
+    // The external per-core caches can only clear every line. SYNCI and the I-cache
+    // (rt[17:16] = 00) Index Invalidate, Index Store Tag and Hit Invalidate operations
+    // clear the I-cache and the core's fetch line buffer. The D-cache (rt[17:16] = 01)
+    // Index Writeback Invalidate, Index Store Tag, Hit Invalidate and Hit Writeback
+    // Invalidate operations clear the D-cache; it is write-through, so nothing needs
+    // writing back. Every other CACHE operation (Fill, Fetch-and-Lock, Hit Writeback,
+    // and all T/S-cache operations) is a no-op. The address operand is not translated,
+    // so these never take a TLB or address-error exception.
     wire rd_is_synci = rd_instruction_valid && (rd_op == REGIMM)
                        && (rd_instruction[20:16] == 5'b11111);
     wire rd_is_cache_iinv = rd_instruction_valid && (rd_op == CACHE)
@@ -730,6 +733,12 @@ module mips32_1
                        && ((rd_instruction[20:18] == 3'b000)    // Index Invalidate
                         || (rd_instruction[20:18] == 3'b010)    // Index Store Tag
                         || (rd_instruction[20:18] == 3'b100));  // Hit Invalidate
+    wire rd_is_cache_dinv = rd_instruction_valid && (rd_op == CACHE)
+                       && (rd_instruction[17:16] == 2'b01)
+                       && ((rd_instruction[20:18] == 3'b000)    // Index Writeback Invalidate
+                        || (rd_instruction[20:18] == 3'b010)    // Index Store Tag
+                        || (rd_instruction[20:18] == 3'b100)    // Hit Invalidate
+                        || (rd_instruction[20:18] == 3'b101));  // Hit Writeback Invalidate
 
     // Load decode: I-type opcodes that initiate a data-memory read.
     wire rd_mem_read = rd_instruction_valid && (
@@ -811,6 +820,7 @@ module mips32_1
             ex_break          <= 1'b0;
             ex_eret           <= 1'b0;
             ex_icache_inval   <= 1'b0;
+            ex_dcache_inval   <= 1'b0;
             ex_trap           <= 1'b0;
             ex_reserved_instr <= 1'b0;
             ex_valid          <= 1'b0;
@@ -871,6 +881,7 @@ module mips32_1
             ex_break          <= rd_is_break;
             ex_eret           <= rd_is_eret;
             ex_icache_inval   <= rd_is_synci || rd_is_cache_iinv;
+            ex_dcache_inval   <= rd_is_cache_dinv;
             ex_trap           <= rd_is_trap_r && rd_trap_cond;
             ex_reserved_instr <= rd_is_reserved_instr;
             ex_valid          <= rd_instruction_valid;
@@ -1117,6 +1128,7 @@ module mips32_1
     // instruction leaves EX. An exception in that cycle (an interrupt) cancels it; the
     // instruction re-executes after the handler returns.
     assign o_icache_invalidate = ex_icache_inval && !exception_req && !memory_stall;
+    assign o_dcache_invalidate = ex_dcache_inval && !exception_req && !memory_stall;
 
     // ── Pipeline stall/flush ────────────────────────────────────────────────────────────
     assign ex_stall = memory_stall | ~cp1_ready;        // stall while AHB busy or FPU latency countdown active

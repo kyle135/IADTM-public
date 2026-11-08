@@ -55,7 +55,7 @@ module icache_core_env #(
         .i_HREADY(c_HREADY),
         .d_HSEL(d_HSEL), .d_HWRITE(d_HWRITE), .d_HTRANS(d_HTRANS), .d_HSIZE(d_HSIZE),
         .d_HPROT(d_HPROT), .d_HADDR(d_HADDR), .d_HWDATA(d_HWDATA),
-        .d_HRDATA(32'h0), .d_HREADY(1'b1), .hw_irq(6'b0), .o_icache_invalidate());
+        .d_HRDATA(32'h0), .d_HREADY(1'b1), .hw_irq(6'b0), .o_icache_invalidate(), .o_dcache_invalidate());
 
     generate
         if (USE_CACHE) begin : g_cache
