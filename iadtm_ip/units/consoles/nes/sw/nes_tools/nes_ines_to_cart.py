@@ -187,8 +187,10 @@ def main() -> int:
         chr_init_lines.append("// Auto-generated CHR ROM init block for nes_vga_bg_test")
         chr_init_lines.append(f"// Source ROM: {args.input_nes.name}")
         chr_init_lines.append("    begin")
+        # Unsized index: r_chr is 13 to 18 address bits wide depending on the mapper, and
+        # a fixed width either draws a width warning on every line or is too narrow for big carts.
         for addr, byte in enumerate(chr_raw):
-            chr_init_lines.append(f"        r_chr[16'h{addr:04X}] = 8'h{byte:02X};")
+            chr_init_lines.append(f"        r_chr['h{addr:04X}] = 8'h{byte:02X};")
         chr_init_lines.append("    end")
     else:
         chr_lines.append("`define NES_CHR_ROM_INIT_FILE \"nes_chr_rom_init.svh\"")

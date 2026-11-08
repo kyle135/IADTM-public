@@ -1,4 +1,4 @@
-// Auto-generated cartridge configuration for nes_cart/nes_mapper0
+// Auto-generated cartridge configuration for nes_cart
 // Source ROM: bounce_ball.nes
 // Mapper: 0, PRG: 32KB, CHR: 8KB
 // Fixed 16KB execution bank selected: lower
