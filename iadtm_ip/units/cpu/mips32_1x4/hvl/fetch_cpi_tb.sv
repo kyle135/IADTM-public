@@ -15,7 +15,10 @@
 //      The program writes a marker word to kseg1 between kernels; the bench times the
 //      markers and counts instructions leaving EX. +LAT=n gives every data phase on both
 //      ports n wait states. The final register values are checked, so a fetch change
-//      that runs the wrong instructions fails here too.
+//      that runs the wrong instructions fails here too, and K2 must make no I-cache line
+//      fetch once its line is buffered (FEAT-039 step 2).
+//
+//      +MUT_NO_DEFER (mutant, must FAIL): the fetch unit refills while ID's branch resolves.
 //---------------------------------------------------------------------------------------
 `timescale 1ns/1ps
 `default_nettype none
@@ -117,6 +120,8 @@ module fetch_cpi_tb;
             end
         end
     end
+
+    initial if ($test$plusargs("MUT_NO_DEFER")) force u_core.fetch_defer_c = 1'b0;
 
     // +TRACE: print the first instruction bursts after marker 1 (inside K2), with the PC
     int trace_n = 0;
@@ -260,9 +265,16 @@ module fetch_cpi_tb;
             int cyc, ins;
             cyc = mark_cycle[k + 1] - mark_cycle[k];
             ins = mark_retired[k + 1] - mark_retired[k];
-            $display("FETCH LAT=%0d %-22s %6d instructions %7d cycles  CPI %0d.%02d  I-cache hits %0d misses %0d",
-                     lat, names[k], ins, cyc, cyc / (ins > 0 ? ins : 1), (100 * cyc / (ins > 0 ? ins : 1)) % 100,
+            $display("FETCH LAT=%0d %-22s %6d instructions %7d cycles  CPI %5.2f  I-cache hits %0d misses %0d",
+                     lat, names[k], ins, cyc, real'(cyc) / real'(ins > 0 ? ins : 1),
                      mark_ihit[k + 1] - mark_ihit[k], mark_imiss[k + 1] - mark_imiss[k]);
+        end
+        // FEAT-039 step 2: a loop inside one line stays in the fetch line buffer; a taken
+        // branch must not make the fetch unit refill the line after it
+        if (mark_ihit[2] - mark_ihit[1] > 10) begin
+            $display("FAIL: K2 made %0d I-cache line fetches; a loop inside one line needs none",
+                     mark_ihit[2] - mark_ihit[1]);
+            errors++;
         end
         if (errors == 0) $display("PASS: fetch_cpi_tb");
         else             $display("FAIL: fetch_cpi_tb");

@@ -1006,6 +1006,13 @@ module mips32_1
     assign pc_redirect_fire   = (redirect_idle_c || redirect_wait_c) && !exception_taken;
     assign pc_redirect_target = redirect_wait_c ? pending_target : pc_branch_target;
 
+    // Fetch around a taken branch (FEAT-039): no fetch in the redirect cycle unless the PC
+    // is already the target (a branch to the next word after the delay slot), and no line
+    // refill while ID holds a branch or jump whose delay slot has been fetched. Together
+    // they keep a wrong-path refill from evicting the fetch line buffer.
+    wire fetch_redirect_c = pc_redirect_fire && (if_program_counter != pc_redirect_target);
+    wire fetch_defer_c    = id_instruction_valid && (id_branch || id_jump);
+
     always @(posedge i_clk or negedge i_rst_n) begin
         if (!i_rst_n) begin
             delay_slot_state       <= DS_IDLE;
@@ -1177,6 +1184,8 @@ module mips32_1
         .Stall               ( if_stall            ), // [I][1] Stall the IF/ID Pipeline Register
         .Flush               ( if_flush            ), // [I][1] Flush the IF/ID Pipeline Register
         .Invalidate          ( o_icache_invalidate ), // [I][1] CACHE/SYNCI: drop the fetch line buffer
+        .Redirect            ( fetch_redirect_c    ), // [I][1] Taken branch/jump: no wrong-path fetch
+        .Defer               ( fetch_defer_c       ), // [I][1] Hold a refill while ID's branch resolves
         .program_counter     ( if_phys_pc          ), // [I][A] Physical instruction Address (after IMMU)
         .program_counter_cacheable ( if_phys_cacheable ), // [I][1] Fetch address is cacheable (HPROT[3])
         //--------------------------------------------//---------------------------------

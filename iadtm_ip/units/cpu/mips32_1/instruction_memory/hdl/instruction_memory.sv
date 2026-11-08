@@ -38,6 +38,8 @@ module instruction_memory
     input  wire         Stall,              // Stall: hold current instruction, suppress new fetch
     input  wire         Flush,              // Flush: discard in-flight fetch, invalidate output
     input  wire         Invalidate,         // CACHE/SYNCI: drop the line buffer (one-cycle pulse)
+    input  wire         Redirect,           // Taken branch/jump: the PC is on the wrong path this cycle
+    input  wire         Defer,              // ID holds a branch/jump: hold a line refill one cycle
     input  wire [A-1:0] program_counter,     // instruction Address (from Program counter)
     input  wire         program_counter_cacheable, // Fetch address is cacheable (from IMMU)
     //--------------------------------------//----------------------------------------
@@ -104,12 +106,26 @@ module instruction_memory
     //-----------------------------------------------------------------------------------
     // Combinational: should we start a new fetch?
     //-----------------------------------------------------------------------------------
-    wire fetch_request_c   = ~Stall & ~Flush;
+    // No fetch in a redirect cycle: the PC is past the delay slot, on the path the branch
+    // skips, and is replaced at this edge. Fetching it delivered a word the pipeline then
+    // squashed, or, on a line-buffer miss, started a refill that evicted the buffered line,
+    // so a loop inside one line fetched two lines per iteration (FEAT-039). The bubble
+    // delivered instead is squashed where that word was.
+    wire fetch_request_c   = ~Stall & ~Flush & ~Redirect;
     wire [A-1:0] pc_word_c = {program_counter[A-1:2], 2'b00};
     wire [A-1:0] pc_line_c = {program_counter[A-1:4], 4'b0000};
     wire [1:0]   pc_widx_c = program_counter[3:2];
 
     wire line_hit_c = line_valid_r && (pc_line_c == line_base_r);
+
+    // Defer: ID holds a branch or jump and its delay slot is already in the output register,
+    // so the PC is on the word after the delay slot, needed only if the branch is not
+    // taken. A refill for it would replace the buffered line before the branch resolves
+    // in RD next cycle; hold the PC one cycle instead. Taken: the redirect replaces the PC
+    // and the buffered line survives (a loop inside one line needs no refill). Not taken:
+    // the refill starts one cycle late. A hit is not deferred.
+    wire defer_c    = Defer && instr_valid_r && !line_hit_c;
+    wire miss_start_c = (state_r == S_IDLE) && fetch_request_c && !line_hit_c && !defer_c;
 
     // Address for current refill beat (16-byte line, 4 words).
     wire [A-1:0] refill_addr_c = line_base_r + {{(A-4){1'b0}}, beat_idx_r, 2'b00};
@@ -122,7 +138,7 @@ module instruction_memory
 
         case (state_r)
             S_IDLE: begin
-                if (fetch_request_c && !line_hit_c)
+                if (miss_start_c)
                     state_next = S_ADDR;
             end
             S_ADDR: begin
@@ -171,7 +187,7 @@ module instruction_memory
         end
         else begin
             // Miss start: capture the requested line base, begin refill at beat 0.
-            if (state_r == S_IDLE && fetch_request_c && !line_hit_c) begin
+            if (miss_start_c) begin
                 line_base_r    <= pc_line_c;
                 line_cacheable_r <= program_counter_cacheable;
                 beat_idx_r     <= 2'b00;

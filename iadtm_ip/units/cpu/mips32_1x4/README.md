@@ -292,7 +292,7 @@ words are in its line buffer.
 | Step | Work | Check |
 | --- | --- | --- |
 | 1 (done) | Baseline: `make fetch_cpi` (`fetch_cpi_tb.sv`, one core through `icache_4kb`) reports cycles per instruction for four kernels; results below | Numbers recorded here |
-| 2 | No wrong-path line fetch after a taken branch: today the fetch unit starts refilling the next sequential line before the branch redirects it, which evicts its one-line buffer, so a loop inside one line fetches two lines per iteration. Either hold the sequential refill until the branch in RD has resolved, or keep two lines | `make fetch_cpi` (K2 must need no line fetch per iteration), core refill/branch/exception benches, `icache_core_check`, `irq_check`, `coh_check` |
+| 2 (done) | No wrong-path line fetch after a taken branch: today the fetch unit starts refilling the next sequential line before the branch redirects it, which evicts its one-line buffer, so a loop inside one line fetches two lines per iteration. Either hold the sequential refill until the branch in RD has resolved, or keep two lines | `make fetch_cpi` (K2 must need no line fetch per iteration), core refill/branch/exception benches, `icache_core_check`, `irq_check`, `coh_check` |
 | 3 | Line-wide hit path, beside the AHB port: the core presents the line address it needs (and whether it is cacheable) on a sideband; the I-cache data RAM becomes four 256 x 32 banks (same 4 M9K) so a whole line reads in one cycle; on a hit the line goes straight into the fetch line buffer the next cycle (2 cycles per line instead of 9), on a miss `instruction_memory` runs its AHB refill as today and the cache fills from it. Tops without an I-cache tie the sideband's hit input low and keep today's behaviour | `icache_check` (model extended to the wide path), `icache_core_check`, `icache_smc_check`, the core's refill/branch/exception benches (the fetch path's history: BUG-028, BUG-032), `irq_check`, `coh_check`, mutants; `perf_report` before/after |
 | 4 | Early restart on misses: deliver the requested word as soon as its beat arrives instead of after the whole line (miss latency on the board is dominated by SDRAM) | Same benches; `perf_report` at LAT 4/8 |
 | 5 | Quartus fit with FEAT-015 step 8 (one fit for both) | Fit numbers here |
@@ -311,6 +311,23 @@ Step 1 baseline (2026-11-08, `make fetch_cpi`):
   fetching the loop line (0x1240), the next line (0x1250, on the path the branch skips), then
   the loop line again: 24 cycles per 4 instructions. K3 fetches three lines per iteration
   where two would do. Step 2 removes that; step 3 then shrinks each remaining line fetch.
+
+After step 2 (2026-11-08): `instruction_memory` defers a line refill while ID holds a branch or
+jump whose delay slot is already fetched, and does not fetch in the redirect cycle unless the
+PC is already the target.
+
+| Kernel | CPI before, latency 0 / 4 | CPI after, latency 0 / 4 | I-cache line hits after |
+| --- | --- | --- | --- |
+| K1 straight line | 3.59 / 4.12 | 3.54 / 4.07 | 231 |
+| K2 loop inside one line | 5.99 / 6.00 | 1.50 / 1.51 | 0 |
+| K3 loop across two lines | 5.99 / 6.00 | 4.66 / 4.67 | 1,998 |
+| K4 branch chain | 4.77 / 4.85 | 4.61 / 4.70 | 1,008 |
+
+`make perf_report` after step 2: W1 (private data) takes 31,286 cycles with D-caches at
+latency 0 (41,088 before) and 37,207 at latency 8 (46,548), and the D-caches now gain 15% at
+latency 8 (43,524 without). W2 improved in five of six points; with D-caches off at latency 0
+it took 2,921 cycles (1,371 before) with twice the data-bus beats, from more polling and
+LL/SC retries in that race-sensitive program, not slower fetch.
 
 Not planned: overlapping AHB address and data phases on the miss path. The board's SDRAM
 bridge serves one transaction at a time (two 16-bit commands per word), so it would gain
@@ -401,6 +418,7 @@ is marked **Complete**; pending gates and the enhancements from
 
 | Date | Change | Engineer |
 | --- | --- | --- |
+| 2026-11-08 | `FEAT-039` step 2: no wrong-path line refill after a taken branch (mips32_1 README rev 7.5). A loop inside one line runs at 1.5 cycles per instruction instead of 6; W1 runs 24% faster. `make fetch_cpi` now requires that loop to need no I-cache fetch and runs a mutant without the defer. | Kyle D. Gilsdorf |
 | 2026-11-08 | `FEAT-039` step 1: new `make fetch_cpi` (`fetch_cpi_tb.sv`): cycles per instruction of four fetch kernels through `icache_4kb` (baseline under Future Enhancements). It found that a taken branch makes the fetch unit refill the next sequential line first, so a loop inside one line fetches two lines per iteration (6 CPI); plan step 2 added for it. | Kyle D. Gilsdorf |
 | 2026-11-08 | `FEAT-015` step 6: measured with simulation probes (`mips32_1x4_perf_probe.svh`), a private-data workload (`mips32_1x4_perf_tb.sv`) and the coherency program, D-caches on and off, bus latency 0/4/8 (`make perf_report`; results under Future Enhancements). The D-cache cuts data-bus beats 3.3x in W1, but run time is set by instruction fetch (about 9 cycles per I-cache line hit), so the L2 (step 7) is not justified yet. `coh_tb` gains `+LAT=n`. | Kyle D. Gilsdorf |
 | 2026-11-08 | `FEAT-015` step 5: snooping. `w_snoop` (a store accepted on `d_*`, the event that clears LL reservations) clears its index in every `icache_4kb` and in the other cores' `dcache_4kb`; a fill that sees a snoop of its line, or an invalidate, does not validate it. Both caches keep valid bits in flip-flops (no 256-cycle sweep). The arbiter gains `s_master`. `dcache_4kb` now passes stores and uncached requests straight to the arbiter, so an SC commits only once it has the bus (and stores lost their wait state). New `make coh_check` (four cores, D-caches on and off); `icache_check` and `dcache_check` gain snoop tests and mutants. Two `data_memory` LL/SC faults fixed (mips32_1 README rev 7.4). `DCACHE_ENABLE` stays 0 until the fit. | Kyle D. Gilsdorf |
