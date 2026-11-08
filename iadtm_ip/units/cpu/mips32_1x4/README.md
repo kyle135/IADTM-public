@@ -283,6 +283,22 @@ one SDRAM sequencer between them, so real contention is higher):
 - Conclusion: an L2 (step 7) is not justified by these numbers; the fetch path is the next
   bottleneck. The D-caches pay off once the shared SDRAM is loaded.
 
+FEAT-039 plan (proposed 2026-11-08): fast I-cache hits. Today a hit costs about 9 cycles per
+line: `instruction_memory` reads the line from `icache_4kb` as four AHB beats (address phase,
+then data phase, each), plus a tag-read wait on the first, and delivers nothing until all four
+words are in its line buffer.
+
+| Step | Work | Check |
+| --- | --- | --- |
+| 1 | Baseline: a single-core fetch microbench (straight-line code, a tight loop, branches across lines) reporting cycles per instruction, beside `make perf_report` | Numbers recorded here |
+| 2 | Line-wide hit path, beside the AHB port: the core presents the line address it needs (and whether it is cacheable) on a sideband; the I-cache data RAM becomes four 256 x 32 banks (same 4 M9K) so a whole line reads in one cycle; on a hit the line goes straight into the fetch line buffer the next cycle (2 cycles per line instead of 9), on a miss `instruction_memory` runs its AHB refill as today and the cache fills from it. Tops without an I-cache tie the sideband's hit input low and keep today's behaviour | `icache_check` (model extended to the wide path), `icache_core_check`, `icache_smc_check`, the core's refill/branch/exception benches (the fetch path's history: BUG-028, BUG-032), `irq_check`, `coh_check`, mutants; `perf_report` before/after |
+| 3 | Early restart on misses: deliver the requested word as soon as its beat arrives instead of after the whole line (miss latency on the board is dominated by SDRAM) | Same benches; `perf_report` at LAT 4/8 |
+| 4 | Quartus fit with FEAT-015 step 8 (one fit for both) | Fit numbers here |
+
+Not planned: overlapping AHB address and data phases on the miss path. The board's SDRAM
+bridge serves one transaction at a time (two 16-bit commands per word), so it would gain
+little there.
+
 Other:
 - Performance counters per core (step 6 adds the cache ones)
 - JTAG debug interface
