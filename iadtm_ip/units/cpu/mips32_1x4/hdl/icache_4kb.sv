@@ -240,7 +240,9 @@ module icache_4kb #(
     end
 
     // Data banks: one per word of a line, written by fills, all read at rd_index
-    for (genvar w = 0; w < WORDS_PER_LINE; w++) begin : g_bank
+    // (genvar declared outside and the loop in a generate block for Quartus 18)
+    genvar w;
+    generate for (w = 0; w < WORDS_PER_LINE; w++) begin : g_bank
         (* ramstyle = "M9K, no_rw_check" *) logic [DATA_BITS-1:0] mem [0:NUM_LINES-1];
         logic [DATA_BITS-1:0] q;
         always_ff @(posedge clk) begin
@@ -248,7 +250,7 @@ module icache_4kb #(
             q <= mem[rd_index];
         end
         assign line_q[w] = q;
-    end
+    end endgenerate
 
     //-----------------------------------------------------------------------------------
     // Control registers

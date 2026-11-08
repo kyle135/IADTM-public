@@ -212,7 +212,27 @@ In `fpga_top_multicore.sv`:
 
 ### Measured EP4CGX150 Resource Utilization
 
-Quartus Prime 18.0 fit completed on 2026-11-07 as part of the full EP4CGX150 board design.
+Quartus Prime 18.0 fits of the full EP4CGX150 board design (`EP4CGX150DF27I7`). The 2026-11-08
+fits are of the current RTL (FEAT-015 steps 1-5, FEAT-039 steps 1-4), with the D-caches off
+(the default) and on (`DCACHE_ENABLE = 1` on `u_cpu`), run as separate revisions:
+
+| Resource | 2026-11-08, D-caches off | 2026-11-08, D-caches on | 2026-11-07 |
+| --- | --- | --- | --- |
+| **Logic Elements** | 105,987 (71%) | 110,817 (74%) | 100,849 (67%) |
+| **Registers** | 31,743 (21%) | 33,143 (22%) | 30,584 (20%) |
+| **M9K blocks** | 52 / 720 (7%) | 72 / 720 (10%) | - |
+| **Block Memory Bits** | 413,696 (6%) | 565,248 (9%) | 414,720 (6%) |
+| **9-bit Multiplier Elements** | 80 (11%) | 80 (11%) | 80 (11%) |
+| **25 MHz CPU clock: worst setup slack** | +6.605 ns (Fmax 29.94 MHz) | +6.685 ns (Fmax 30.02 MHz) | +4.709 ns |
+| **Worst hold slack** | +0.118 ns | +0.078 ns | +0.087 ns |
+
+The four D-caches cost 4,830 LEs and 20 M9K (5 each: 4 data, 1 tag) and no timing: the worst
+CPU-clock path in both 2026-11-08 fits runs from CP0 EntryHi through the MMU to the ALU result,
+not through a cache. Each fit peaked at about 3.4 GB of memory and took about 22 minutes
+(synthesis, fit and timing).
+
+The 2026-11-07 fit, before the caches' valid bits moved to flip-flops and the I-cache line
+port was added:
 
 | Resource | Current Design | EP4CGX150 Utilization |
 | --- | --- | --- |
@@ -221,13 +241,14 @@ Quartus Prime 18.0 fit completed on 2026-11-07 as part of the full EP4CGX150 boa
 | **Block Memory Bits** | 414,720 | 6% |
 | **9-bit Multiplier Elements** | 80 | 11% |
 
-Worst setup slack on the 25 MHz CPU clock is +4.709 ns and worst hold slack +0.087 ns across
-the timing models. `mips32_1x4_irq_ctrl` takes 84 LEs and 65 registers.
+Its worst setup slack on the 25 MHz CPU clock was +4.709 ns and worst hold slack +0.087 ns
+across the timing models. `mips32_1x4_irq_ctrl` takes 84 LEs and 65 registers.
 
 The boot ROM has been block RAM since `FEAT-014` (2026-10-30): `boot_rom_ahb` reads its
 array at the address-phase clock edge into a register with no reset, which Quartus infers as
 an M9K ROM. The board has two copies at 16 M9K blocks each (131,072 bits). Each `icache_4kb`
-takes 5 M9K blocks: 4 for data (32,768 bits) and 1 for tags (5,376 bits).
+takes 5 M9K blocks: 4 for data (32,768 bits, one 256 x 32 bank per word of a line) and 1 for
+tags (5,120 bits); each `dcache_4kb` takes the same 5 when enabled.
 
 ---
 
@@ -255,7 +276,7 @@ every store on the shared data bus to invalidate that line in every other cache.
 | 5 (done) | Snoop: every write on the shared data bus clears its index in all I-caches and the other cores' D-caches; a fill that collides with a snoop is discarded. Valid bits moved from the tag RAMs to flip-flops, so a snoop never needs a RAM port (no dual-port RAMs) and invalidates take one cycle. Enabling the D-cache waits for step 8 | 4-core bench: spinlock producer/consumer, cross-core code writing; mutant with snooping off |
 | 6 (done) | Bus-traffic and hit/miss counters (simulation probes; software-visible counters stay FEAT-026); measure. Results below | `make perf_report` |
 | 7 | Shared L2 (about 32 KB, write-back) between the arbiters and SDRAM, only if step 6 shows SDRAM bandwidth is the limit | Reference-model bench, 4-core benches |
-| 8 | Quartus fit after steps 4, 5 and 7 (LEs, M9K, 25 MHz timing) on the EP4CGX150 | Fit numbers here |
+| 8 (done for steps 4-5) | Quartus fit after steps 4, 5 and 7 (LEs, M9K, 25 MHz timing) on the EP4CGX150 | 2026-11-08: fits and meets timing with the D-caches on; numbers under Measured EP4CGX150 Resource Utilization |
 
 Out of scope: DMA writes from outside the complex are not snooped; software clears those lines with CACHE.
 
@@ -295,7 +316,7 @@ words are in its line buffer.
 | 2 (done) | No wrong-path line fetch after a taken branch: today the fetch unit starts refilling the next sequential line before the branch redirects it, which evicts its one-line buffer, so a loop inside one line fetches two lines per iteration. Either hold the sequential refill until the branch in RD has resolved, or keep two lines | `make fetch_cpi` (K2 must need no line fetch per iteration), core refill/branch/exception benches, `icache_core_check`, `irq_check`, `coh_check` |
 | 3 (done) | Line-wide hit path, beside the AHB port: the core presents the line address it needs (and whether it is cacheable) on a sideband; the I-cache data RAM becomes four 256 x 32 banks (same 4 M9K) so a whole line reads in one cycle; on a hit the line goes straight into the fetch line buffer the next cycle (2 cycles per line instead of 9), on a miss `instruction_memory` runs its AHB refill as today and the cache fills from it. Tops without an I-cache tie the sideband's hit input low and keep today's behaviour | `icache_check` (model extended to the wide path), `icache_core_check`, `icache_smc_check`, the core's refill/branch/exception benches (the fetch path's history: BUG-028, BUG-032), `irq_check`, `coh_check`, mutants; `perf_report` before/after |
 | 4 (done) | Early restart on misses: deliver the requested word as soon as its beat arrives instead of after the whole line (miss latency on the board is dominated by SDRAM) | Same benches; `perf_report` at LAT 4/8 |
-| 5 | Quartus fit with FEAT-015 step 8 (one fit for both) | Fit numbers here |
+| 5 (done) | Quartus fit with FEAT-015 step 8 (one fit for both) | 2026-11-08: numbers under Measured EP4CGX150 Resource Utilization |
 
 Step 1 baseline (2026-11-08, `make fetch_cpi`):
 
@@ -451,6 +472,7 @@ is marked **Complete**; pending gates and the enhancements from
 
 | Date | Change | Engineer |
 | --- | --- | --- |
+| 2026-11-08 | Quartus fits for FEAT-015 step 8 and FEAT-039 step 5 (EP4CGX150, D-caches off and on): 105,987 / 110,817 LEs, 52 / 72 M9K, CPU-clock setup slack +6.605 / +6.685 ns; the D-caches fit and cost no timing. `icache_4kb`'s bank loop now declares its genvar outside a generate block: Quartus 18 rejected the inline form that Verilator accepts. `DCACHE_ENABLE` still defaults to 0. | Kyle D. Gilsdorf |
 | 2026-11-08 | `FEAT-039` step 4: early restart on AHB refills (mips32_1 README rev 7.7); the branch defer also covers a taken branch waiting in RD. `fetch_cpi` gains uncached kernels K5 and K6, a check that K5 stays under 2.9 CPI at latency 0, and mutant `+MUT_NO_EARLY`. Uncached straight-line code 3.3 to 2.5 CPI. W2 at latency 8 is slower: spinning cores polling from uncached ROM take more of the shared instruction bus. | Kyle D. Gilsdorf |
 | 2026-11-08 | `FEAT-039` step 3: I-cache line port. `icache_4kb` splits its data into four banks and answers a whole-line lookup the next cycle; each core in `mips32_1x4` uses it (`LINE_PORT = 1`, mips32_1 README rev 7.6). Straight-line code 3.5 to 1.8 cycles per instruction; W1 twice as fast again. `icache_check` adds T11 (line port) with random lookups and mutant `+MUT_LINE_NO_VALID`; `fetch_cpi` measures with and without the port. | Kyle D. Gilsdorf |
 | 2026-11-08 | `FEAT-039` step 2: no wrong-path line refill after a taken branch (mips32_1 README rev 7.5). A loop inside one line runs at 1.5 cycles per instruction instead of 6; W1 runs 24% faster. `make fetch_cpi` now requires that loop to need no I-cache fetch and runs a mutant without the defer. | Kyle D. Gilsdorf |
