@@ -26,6 +26,9 @@ C_FILES           := $(call uniq, $(ALL_C_FILES))
 VERILOG_INCLUDE   := $(call uniq, $(ALL_VERILOG_INCLUDE))
 VERILOG_HDL_FILES := $(call uniq, $(ALL_VERILOG_HDL_FILES))
 VERILOG_HVL_FILES := $(call uniq, $(ALL_VERILOG_HVL_FILES))
+# The directed bench for TOPS. Listed here, not in the filelist, which
+# ahb_direct_mapped_cache includes for the controller alone.
+VERILOG_HVL_FILES += $(DIRECT_MAPPED_CACHE_CONTROLLER_DIRECTORY)/hvl/direct_mapped_cache_controller_tb.sv
 
 #------------------------------------------------------------------------------
 # Recipes

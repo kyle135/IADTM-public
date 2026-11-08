@@ -840,6 +840,7 @@ xilinx_all: .xilinx.simulate.timestamp
 	touch $@
 
 .questa.simulate.timestamp: .questa.comp_sv.timestamp
+	failed=; \
 	$(foreach top, $(TOPS), \
 		set -o pipefail; \
 		$(QUESTA_VSIM_ENV) $(VSIM) \
@@ -853,8 +854,12 @@ xilinx_all: .xilinx.simulate.timestamp
 			-voptargs=+acc \
 			-t ns \
 			$(top)_tb \
-			| tee $(IP_NAME)_$(top)_vsim.log; \
-	)
+			| tee $(IP_NAME)_$(top)_vsim.log \
+		&& ! grep -aqE '\*\* (Fatal|Error)|UVM_(ERROR|FATAL) *: *[1-9]|SIMULATION FAIL|\[FAIL\]' $(IP_NAME)_$(top)_vsim.log \
+		&& grep -aqiE '\b(pass(ed|es)?|ok)\b' $(IP_NAME)_$(top)_vsim.log \
+		|| failed="$$failed $(top)"; \
+	) \
+	if [ -n "$$failed" ]; then echo "[questa] simulation failed:$$failed" 1>&2; exit 1; fi
 	touch $@
 
 .questa.gui_simulate.timestamp: .questa.comp_sv.timestamp

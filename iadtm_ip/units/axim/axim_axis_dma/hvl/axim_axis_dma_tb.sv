@@ -16,6 +16,7 @@ import uvm_pkg::*;
 `include "uvm_macros.svh"
 import axim_axis_dma_hvl_pkg::*;
 
+`timescale 1ns/1ns   // as its interface: Questa rejects a top with none (vsim-3009)
 module axim_axis_dma_tb();
 
     //-----------------------------------------------------------------------------------

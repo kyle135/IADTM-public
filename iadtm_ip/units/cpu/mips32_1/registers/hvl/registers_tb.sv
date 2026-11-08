@@ -119,7 +119,11 @@ module registers_tb;
     //-------------------------------------------------------------------------
     // UVM Configuration
     //-------------------------------------------------------------------------
+    registers_config reg_cfg;               // Read by the test and the driver
+
     initial begin
+        reg_cfg = new("reg_cfg");
+        uvm_config_db #(registers_config)::set(null, "*", "reg_cfg", reg_cfg);
         uvm_config_db #(virtual registers_interface #(D, A, I, T, R, O))::set(
             null, "uvm_test_top.reg_env.reg_agt.*", "reg_intf", reg_intf
         );

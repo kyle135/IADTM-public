@@ -62,11 +62,14 @@ class axim_axis_dma_predictor extends uvm_subscriber #(axim_axis_dma_sequence_it
     //   word_addr = (base_addr >> ADDR_LSB) + beat_index
     //   where ADDR_LSB = $clog2(AXD/8) = 3 for 64-bit data
     //-------------------------------------------------------------------------
-    virtual function void write(axim_axis_dma_sequence_item item);
+    // The argument keeps uvm_subscriber's name, t: an override may not rename it (vlog-2911).
+    virtual function void write(axim_axis_dma_sequence_item t);
+        axim_axis_dma_sequence_item item;
         axim_axis_dma_sequence_item expected_beat;
         int unsigned num_beats;
         int unsigned word_base;
     begin
+        item = t;
         if (item.kind != axim_axis_dma_sequence_item::DMA_CMD) begin
             `uvm_warning("axim_axis_dma_predictor",
                 $sformatf("Received non-DMA_CMD item (kind=%s), ignoring", item.kind.name()))
