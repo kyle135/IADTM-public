@@ -24,8 +24,10 @@ module z80_instruction_decode (
 
     logic w_is_prefix_opcode;
 
-    assign w_is_prefix_opcode = (i_opcode == 8'hDD) || (i_opcode == 8'hFD) ||
-                                (i_opcode == 8'hED) || (i_opcode == 8'hCB);
+    // After CB or ED the byte is an opcode whatever its value (CB CB is SET 1,E).
+    assign w_is_prefix_opcode = ((i_opcode == 8'hDD) || (i_opcode == 8'hFD) ||
+                                 (i_opcode == 8'hED) || (i_opcode == 8'hCB)) &&
+                                (i_prefix != 8'hCB) && (i_prefix != 8'hED);
 
     always @* begin
         o_exec = X_NOP;
@@ -382,7 +384,7 @@ module z80_instruction_decode (
                             3'b011: o_exec = X_RR_R;    // RR R (CB 18-1F)
                             3'b100: o_exec = X_SLA_R;   // SLA R (CB 20-27)
                             3'b101: o_exec = X_SRA_R;   // SRA R (CB 28-2F)
-                            3'b110: o_exec = X_NOP;     // (CB 30-37) - Undocumented, default to NOP
+                            3'b110: o_exec = X_SLL_R;   // SLL R (CB 30-37), undocumented
                             3'b111: o_exec = X_SRL_R;   // SRL R (CB 38-3F)
                         endcase
                         o_next_state = (i_opcode[2:0] == 3'd6) ? S_MEM_RD : S_EXEC;  // S_MEM_RD if (HL)
@@ -576,7 +578,9 @@ module z80_instruction_decode (
                     8'hAE: begin o_exec = X_XOR_IDX_D;   o_op_bytes = 2'd1; o_next_state = S_OP_FETCH1; end
                     8'hB6: begin o_exec = X_OR_IDX_D;    o_op_bytes = 2'd1; o_next_state = S_OP_FETCH1; end
                     8'hBE: begin o_exec = X_CP_IDX_D;    o_op_bytes = 2'd1; o_next_state = S_OP_FETCH1; end
-                    default: begin o_exec = X_NOP; o_next_state = S_EXEC; end
+                    // Any other opcode runs as unprefixed. In register-only forms H and L
+                    // then mean IXH/IXL or IYH/IYL (z80.sv w_hl_idx).
+                    default: begin end
                 endcase
 
             end else if (!w_is_prefix_opcode &&

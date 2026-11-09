@@ -180,6 +180,7 @@ module z80
     logic [15:0]  w_rf_hl_data;
     // Index register select (set from prefix at S_DECODE)
     z80_idx_sel_t r_idx_sel_q;
+    z80_idx_sel_t w_hl_idx;       // IX/IY when H/L mean IXH/IXL or IYH/IYL
     z80_idx_sel_t r_idx_sel_next;
     // Effective address for (HL) / (IX+d) / (IY+d) indirect addressing
     logic [15:0]  w_idx_ea;
@@ -300,6 +301,15 @@ module z80
         .o_rrpair_sel ( w_dec_rrpair_sel )
     );
 
+    // Undocumented DD/FD forms: in instructions with only register operands, H and L
+    // stand for the high and low bytes of IX or IY (LD IXH,B, ADD A,IYL, INC IXH, ...).
+    assign w_hl_idx = ((r_exec_q == X_LD_R_R) || (r_exec_q == X_LD_R_IMM8) ||
+                       (r_exec_q == X_INC_R)  || (r_exec_q == X_DEC_R)     ||
+                       (r_exec_q == X_ADD_A_R) || (r_exec_q == X_ADC_R)    ||
+                       (r_exec_q == X_SUB_R)  || (r_exec_q == X_SBC_R)     ||
+                       (r_exec_q == X_AND_R)  || (r_exec_q == X_XOR_R)     ||
+                       (r_exec_q == X_OR_R)   || (r_exec_q == X_CP_R)) ? r_idx_sel_q : IDX_HL;
+
     z80_register_file u_register_file (
         .i_clk       ( i_clk          ),
         .i_rst_n      ( i_rst_n         ),
@@ -308,6 +318,7 @@ module z80
         .i_exx       ( w_rf_exx       ),
         .i_read_sel_a( r_src_sel_q    ),
         .i_read_sel_b( r_dst_sel_q    ),
+        .i_hl_idx    ( w_hl_idx       ),
         .o_read_a    ( w_src_val      ),
         .o_read_b    ( w_dst_val      ),
         .i_we_reg    ( w_rf_we_reg    ),

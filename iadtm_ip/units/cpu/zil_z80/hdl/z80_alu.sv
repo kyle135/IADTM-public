@@ -344,6 +344,21 @@ module z80_alu
                 o_flags[0] = i_dst[7];              // C flag = old bit 7
             end
 
+            X_SLL_R: begin
+                // Shift Left Logical (undocumented): bit0 <- 1, bit7 -> carry
+                o_result = {i_dst[6:0], 1'b1};
+                o_write_a = 1'b0;
+                o_write_flags = 1'b1;
+                o_flags[7] = o_result[7];
+                o_flags[6] = 1'b0;                  // result always has bit 0 set
+                o_flags[5] = o_result[5];
+                o_flags[4] = 1'b0;
+                o_flags[3] = o_result[3];
+                o_flags[2] = f_parity_even(o_result);
+                o_flags[1] = 1'b0;
+                o_flags[0] = i_dst[7];              // C flag = old bit 7
+            end
+
             X_SRA_R, X_SRA: begin
                 // Shift Right Arithmetic: bit7 unchanged, bit0 -> carry
                 o_result = {i_dst[7], i_dst[7:1]};

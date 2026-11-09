@@ -347,7 +347,7 @@ module z80_writeback_unit (
                 end
 
                 X_RLC_R, X_RRC_R, X_RL_R, X_RR_R,
-                X_SLA_R, X_SRA_R, X_SRL_R,
+                X_SLA_R, X_SRA_R, X_SLL_R, X_SRL_R,
                 X_SLA, X_SRA, X_SRL: begin
                     if (i_dst_sel != REG_HL) begin
                         o_rf_we_reg  = 1'b1;

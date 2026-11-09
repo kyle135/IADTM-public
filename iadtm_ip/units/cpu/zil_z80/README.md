@@ -107,9 +107,10 @@ The implemented ISA now covers the base 8-bit load/store, 8- and 16-bit arithmet
 jumps/branches, stack/subroutine, the full CB-prefix rotate/shift/bit families, the
 DD/FD-prefix IX/IY register and indexed-displacement families, and the ED-prefix extended
 family (NEG, special loads, 16-bit ADC/SBC, block moves, block search and block I/O), the
-shadow register set, and interrupt modes 0, 1 and 2. Not implemented: undocumented
-opcodes (`IXH`/`IXL`, `SLL` and the like), IM 0 with anything but an `RST` on the bus, and
-the `{8'h00, R}` refresh address (see [§10 Open Items](#10-open-items)). The software-visible
+shadow register set, interrupt modes 0, 1 and 2, and the undocumented `IXH`/`IXL`/`IYH`/`IYL`
+and `SLL` forms that ZEXDOC exercises. Not implemented: the `DD CB` register-copy forms,
+flag bits 5 and 3, IM 0 with anything but an `RST` on the bus, and the `{8'h00, R}`
+refresh address (see [§10 Open Items](#10-open-items)). The software-visible
 state, ISA coverage, and external interface are detailed in [§2](#2-programmers-model),
 [§7](#7-instruction-set-coverage), and [§6](#6-external-interface) respectively.
 
@@ -122,9 +123,10 @@ The core is verified by the instruction-set bench (`hvl/z80_isa_tb.sv`), the dir
 testbench (`hvl/z80_tb.sv`), a CP/M exerciser harness for ZEXDOC (`hvl/z80_zex_tb.sv`) and
 a bare-metal C software-image regression, all run under Verilator.
 
-**Last verification result (2026-11-07, Verilator 5.052):** `isa_check` PASS (228 of 228
-cases at CE_DIV 1 and 6); `verilator_all` PASS; `sms` benches PASS. `zex_check` (ZEXDOC)
-has no completed run. `sw_regression` PASS (4 of 4, SDCC 4.6.0, 2026-11-08).
+**Last verification result (2026-11-08, Verilator 5.052):** ZEXDOC PASS (all 67 groups,
+run one group per image on one build); `isa_check` PASS (228 of 228 cases at CE_DIV 1
+and 6); `sw_regression` PASS (4 of 4, SDCC 4.6.0); `cmod_a7_xc7a35t/sms`
+`verilator_check_all` PASS.
 
 ---
 
@@ -347,7 +349,7 @@ sw/
 | `hdl/z80_writeback_unit.sv`      | `z80_writeback_unit`      | Centralized writeback policy; applies execute/memory-read outcomes to register-file write ports and keeps `R`-increment behavior in one place. | **Scaffold** |
 | `hvl/z80_tb.sv`                  | `z80_tb`                  | Directed HVL testbench (smoke + multi-program directed regression, SW-image runner). | **Scaffold** |
 | `hvl/z80_isa_tb.sv`              | `z80_isa_tb`              | Self-checking test of every documented instruction family, 228 cases, at CE_DIV 1 and 6 (`make isa_check`). | Passing |
-| `hvl/z80_zex_tb.sv`              | `z80_zex_tb`              | CP/M harness for ZEXDOC and similar `.COM` exercisers, with a heartbeat (`make zex_check ZEX_IMAGE=<path>`). | No completed run |
+| `hvl/z80_zex_tb.sv`              | `z80_zex_tb`              | CP/M harness for ZEXDOC and similar `.COM` exercisers, with a heartbeat (`make zex_check ZEX_IMAGE=<path>`). | ZEXDOC PASS, 67 of 67 (2026-11-08) |
 
 #### `z80.sv`
 
@@ -449,12 +451,15 @@ This section separates:
   execute/writeback plumbing.
 - **Tested**: exercised by automated tests that currently pass in this workspace.
 
-Validation run summary (2026-11-07, Verilator 5.052):
+Validation run summary (2026-11-08, Verilator 5.052):
 - `make isa_check`: **PASS**, 228 of 228 cases in `hvl/z80_isa_tb.sv` at CE_DIV 1 and 6.
   Before `1286e829` (`BUG-033`), 112 of 227 cases failed. Flags are checked except the
   undocumented bits 5 and 3; T-state counts are not checked.
 - `make verilator_all`: **PASS** (`hvl/z80_tb.sv`).
-- `make zex_check` (ZEXDOC): no completed run yet.
+- ZEXDOC: **PASS**, all 67 groups. The full image takes about 11 hours in one process, so
+  each group ran from its own copy of `zexdoc.com` whose test table at `$013A` holds that
+  one entry; four processes ran them in parallel on one build. `make zex_check` runs the
+  unmodified image. ZEXDOC masks flag bits 5 and 3, so they remain unchecked.
 - `make sw_regression`: **PASS** (4 of 4) with SDCC 4.6.0 from `/NAS/tools/sdcc/4.6.0` (2026-11-08).
 
 Evidence in §7.1 is case names in `hvl/z80_isa_tb.sv`. The §7.2 tables still cite the
@@ -479,7 +484,8 @@ every instruction in §7.2 also has a `z80_isa_tb` case.
 | ED Prefix — Block Moves and Search | `LDI`, `LDD`, `LDIR`, `LDDR`, `CPI`, `CPD`, `CPIR`, `CPDR`. | Yes | Yes | Cases of the same names |
 | I/O | `IN A,(n)`, `OUT (n),A`, `IN r,(C)`, `OUT (C),r`, and the block forms `INI` to `OTDR`. | Yes | Yes | Cases of the same names, checking the bus cycles |
 | Interrupts | `EI`, `DI`, `IM 0/1/2`, maskable interrupt dispatch, NMI, `RETI`, `RETN`. | Yes | Yes | `INT in IM 1, waking HALT`, `INT masked by DI`, `INT in IM 2`, `INT in IM 0 with RST on the bus`, `NMI and RETN` |
-| Undocumented | `IXH`/`IXL`/`IYH`/`IYL`, `SLL`, the `DD CB` register-copy forms, flag bits 5 and 3. | No | No | Out of scope; see [§10](#10-open-items) |
+| Undocumented | `IXH`/`IXL`/`IYH`/`IYL` in `LD`, `INC`/`DEC` and 8-bit ALU forms; `SLL` (`CB 30`-`37`, `DD`/`FD CB d 36`). | Yes | Yes | ZEXDOC groups 6, 28-31, 48, 50, 59, 60 |
+| Undocumented, not implemented | The `DD CB` register-copy forms, flag bits 5 and 3. | No | No | See [§10](#10-open-items) |
 
 ### 7.2 Per-Mnemonic Detail
 
@@ -579,7 +585,8 @@ every instruction in §7.2 also has a `z80_isa_tb` case.
 ### 7.3 Decoded But Not Tested
 
 None of the documented instructions. All of them have a case in `hvl/z80_isa_tb.sv`
-([§7.1](#71-instruction-families)). Undocumented opcodes are not implemented.
+([§7.1](#71-instruction-families)). Of the undocumented opcodes, the `IXH`/`IXL`/`IYH`/`IYL`
+and `SLL` forms are implemented and checked by ZEXDOC only.
 
 ### 7.4 Notes
 
@@ -612,7 +619,7 @@ HVL smoke testbench at `hvl/z80_tb.sv`, and the unit-contract checker
 |------|--------|-------------|
 | `hvl/z80_tb.sv`            | Scaffold | Directed HVL testbench: smoke path, LD matrix, directed ALU/branch/stack programs, and the `+USE_SW_IMAGE`/`+SW_MEM_INIT` software-image runner. Fixed memory loading with robust `$sscanf` parsing (OI-I1). |
 | `hvl/z80_isa_tb.sv`        | Passing  | Every documented instruction family, 228 cases, checked against the Z80 CPU User Manual at CE_DIV 1 and 6. Flags exclude bits 5 and 3; T-states are not checked. |
-| `hvl/z80_zex_tb.sv`        | No completed run | Loads a CP/M `.COM` image at `$0100` and services BDOS calls 2 and 9, printing to the log, for ZEXDOC. |
+| `hvl/z80_zex_tb.sv`        | ZEXDOC PASS, 67 of 67 (2026-11-08) | Loads a CP/M `.COM` image at `$0100` and services BDOS calls 2 and 9, printing to the log, for ZEXDOC. |
 | `sw/Makefile`              | Scaffold | Bare-metal Z80 C build flow (`sdcc`/`sdasz80`/`makebin`) producing `.ihx`/`.bin`/`_mem_init.svh`. |
 | `sw/src/halt_test.c`       | Scaffold | **NEW:** Minimal test: immediate HALT instruction. Verifies HALT opcode execution (halt_n goes low). Reaches halt in 5-6 cycles. ✅ PASS |
 | `sw/src/main.c`            | Scaffold | Basic sanity check (NOP, HALT). Now reaches HALT successfully (OI-V2 resolved). |
@@ -823,8 +830,7 @@ All known gaps are tracked here. Items are removed when closed and recorded in
 
 | Item | Status |
 |------|--------|
-| ZEXDOC result from `make zex_check ZEX_IMAGE=<path>` (`BUG-033`) | Open. The harness is in `hvl/z80_zex_tb.sv`; the image is not in this repository, and no run has completed. Expect failures for undocumented forms and flag bits 5 and 3. |
-| Undocumented opcodes (`IXH`/`IXL`, `SLL`, `DD CB` register copies, flag bits 5 and 3) | Not implemented. |
+| Undocumented `DD CB` register-copy forms and flag bits 5 and 3 | Not implemented. ZEXDOC masks them; ZEXALL would check them. |
 | IM 0 with an instruction other than `RST` on the bus | Not implemented; vectors to `$0038`. |
 | Interrupt acknowledge length | 4 T-states; a real Z80 takes 6, with two automatic wait states. |
 | Refresh address | RFSH drives `i_pc` during T3–T4, not `{8'h00, R}`. |
@@ -876,7 +882,7 @@ defects):
 
 - Gate 13 — shadow-register set. **Complete** in `1286e829` (`BUG-033`).
 - Gate 14 — IM 2 vector-table dispatch and an IORQ+M1 interrupt-acknowledge cycle. **Complete** in `1286e829`, except that the acknowledge takes 4 T-states, not 6 ([§10](#10-open-items)).
-- Gate 14a — full documented instruction set, checked by `make isa_check` (228 cases), and a clock enable (`i_ce`). **Complete** in `1286e829`; ZEXDOC is still open.
+- Gate 14a — full documented instruction set, checked by `make isa_check` (228 cases), and a clock enable (`i_ce`). **Complete** in `1286e829`; ZEXDOC passes after the fixes in rev 1.2.
 - Gate 15 — RFSH driving `{8'h00, R}` during T3–T4 (the `i_r` port infrastructure already exists; [§3.3](#33-t-state-bus-timing)).
 
 ---
@@ -888,6 +894,7 @@ hash after `git commit`.
 
 | Rev | Date | Commit | Summary | Resolved Issues |
 |-----|------|--------|---------|------------------|
+| 1.2 | 2026-11-08 | _pending_ | **BUG-033 closed: ZEXDOC passes, 67 of 67 groups.** ZEXDOC found three faults. (1) After `CB` or `ED`, a byte with a prefix value was taken as another prefix, so `CB CB`/`DD`/`ED`/`FD` (SET 1,E; SET 3,L; SET 5,L; SET 7,L) ran wrong; now only `DD` and `FD` chain (`z80_control_unit.sv`, `z80_instruction_decode.sv`). (2) `SLL` (`CB 30`-`37`) decoded as a no-op; added `X_SLL_R`. (3) `DD`/`FD` before an opcode with no index form ran as a no-op; it now runs unprefixed, with `H`/`L` meaning `IXH`/`IXL` or `IYH`/`IYL` in register-only forms (`w_hl_idx` in `z80.sv`, `i_hl_idx` in `z80_register_file.sv`). `isa_check` (228 cases at CE_DIV 1 and 6), `sw_regression` and the `sms` `verilator_check_all` pass. | `BUG-033` |
 | 1.1 | 2026-11-08 | `3ef2f900` | README brought in line with `1286e829`: `i_ce` in the port list, the new FSM states, instruction tables pointing at `z80_isa_tb`, and the open items listed in §10. | `BUG-033` (README part) |
 | 1.0 | 2026-11-07 | `1286e829` | **BUG-033: documented instruction set and clock enable.** Many documented opcodes decoded as no-ops or had no effect: 112 of 227 cases in the new `hvl/z80_isa_tb.sv` failed. Added conditional `CALL`/`RET`, `ADC`/`SBC A`, `DAA`, the shadow registers, `RST`, block search and block I/O, `IN A,(n)`/`OUT (n),A`, `(HL)` and `DD`/`FD CB` bit operations, IM 0 and IM 2 dispatch, and the `i_ce` clock enable. All 228 cases pass at CE_DIV 1 and 6; `z80_tb` and the `sms` benches pass. Added the ZEXDOC harness `hvl/z80_zex_tb.sv`. | `BUG-033` (RTL part) |
 | 0.9 | 2026-07-02 | `9119c327` | **OI-I1: Testbench memory loading infrastructure overhaul.** Fixed critical bug in `hvl/z80_tb.sv` `load_mem_init_file` task: `$sscanf` was unable to parse memory initialization lines due to Verilator's limited format-specifier support. Problem: `$fgets` returns lines with trailing newline; strict format `"mem[16'h%h] = 8'h%h;"` failed to match. Solution: Implement multi-strategy parsing with fallback hex extraction. First attempt strict format; if parse fails, fall back to loose hex pattern matching `"%h%*s %h"` to handle newlines. Result: **All 65536 memory lines now load correctly** (verified for both Verilator and iverilog). Added three new Z80 software programs: `halt_test.c` (minimal HALT verification—reaches halt in 5-6 cycles), `os_simple.c` (simplified OS with GPIO and memory ops), `os_monitor.c` (full OS skeleton with I/O peripheral demo). Updated §8.1, §8.2, §8.3 documentation. | OI-I1 |

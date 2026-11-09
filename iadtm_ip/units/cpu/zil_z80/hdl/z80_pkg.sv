@@ -179,6 +179,7 @@ package z80_pkg;
     localparam z80_exec_t X_INT_NMI        = 7'd119;    // NMI acknowledge: push PC, jump 0x0066, IFF2←IFF1, IFF1=0
     localparam z80_exec_t X_INT_IM0        = 8'd150;    // Maskable INT acknowledge in IM 0: push PC, jump to the RST on the bus
     localparam z80_exec_t X_INT_IM2        = 8'd151;    // Maskable INT acknowledge in IM 2: push PC, jump through the {I,vector} table
+    localparam z80_exec_t X_SLL_R          = 8'd152;    // SLL R (CB 30-37), undocumented: shift left, bit 0 <- 1
     // Accumulator, flag and memory-through-pair classes //------------------------------
     localparam z80_exec_t X_ADC_R          = 8'd120;    // ADC A,r / ADC A,(HL) (88-8F)
     localparam z80_exec_t X_SBC_R          = 8'd121;    // SBC A,r / SBC A,(HL) (98-9F)
@@ -246,7 +247,7 @@ package z80_pkg;
     // CB-prefix classes, which operate on a register or read memory when r = (HL).
     function automatic logic f_is_cb(input z80_exec_t e);
         f_is_cb = (e == X_RLC_R) || (e == X_RRC_R) || (e == X_RL_R) || (e == X_RR_R) ||
-                  (e == X_SLA_R) || (e == X_SRA_R) || (e == X_SRL_R) ||
+                  (e == X_SLA_R) || (e == X_SRA_R) || (e == X_SLL_R) || (e == X_SRL_R) ||
                   (e == X_BIT)   || (e == X_SET)   || (e == X_RES);
     endfunction
 

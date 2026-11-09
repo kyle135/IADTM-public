@@ -14,6 +14,7 @@ module z80_register_file (
     input  wire        i_ce,
     input  wire [2:0]  i_read_sel_a,
     input  wire [2:0]  i_read_sel_b,
+    input  wire [1:0]  i_hl_idx,       // 1: selects 4/5 mean IXH/IXL, 2: IYH/IYL (undocumented DD/FD forms)
     output logic [7:0] o_read_a,
     output logic [7:0] o_read_b,
     input  wire        i_we_reg,
@@ -95,8 +96,10 @@ module z80_register_file (
             3'd1: o_read_a = r_c_q;
             3'd2: o_read_a = r_d_q;
             3'd3: o_read_a = r_e_q;
-            3'd4: o_read_a = r_h_q;
-            3'd5: o_read_a = r_l_q;
+            3'd4: o_read_a = (i_hl_idx == 2'd1) ? r_ix_q[15:8] :
+                             (i_hl_idx == 2'd2) ? r_iy_q[15:8] : r_h_q;
+            3'd5: o_read_a = (i_hl_idx == 2'd1) ? r_ix_q[7:0] :
+                             (i_hl_idx == 2'd2) ? r_iy_q[7:0] : r_l_q;
             3'd7: o_read_a = r_a_q;
             default: o_read_a = 8'h00;
         endcase
@@ -106,8 +109,10 @@ module z80_register_file (
             3'd1: o_read_b = r_c_q;
             3'd2: o_read_b = r_d_q;
             3'd3: o_read_b = r_e_q;
-            3'd4: o_read_b = r_h_q;
-            3'd5: o_read_b = r_l_q;
+            3'd4: o_read_b = (i_hl_idx == 2'd1) ? r_ix_q[15:8] :
+                             (i_hl_idx == 2'd2) ? r_iy_q[15:8] : r_h_q;
+            3'd5: o_read_b = (i_hl_idx == 2'd1) ? r_ix_q[7:0] :
+                             (i_hl_idx == 2'd2) ? r_iy_q[7:0] : r_l_q;
             3'd7: o_read_b = r_a_q;
             default: o_read_b = 8'h00;
         endcase
@@ -146,8 +151,12 @@ module z80_register_file (
                     3'd1: r_c_q <= i_we_data;
                     3'd2: r_d_q <= i_we_data;
                     3'd3: r_e_q <= i_we_data;
-                    3'd4: r_h_q <= i_we_data;
-                    3'd5: r_l_q <= i_we_data;
+                    3'd4: if (i_hl_idx == 2'd1)      r_ix_q[15:8] <= i_we_data;
+                          else if (i_hl_idx == 2'd2) r_iy_q[15:8] <= i_we_data;
+                          else                       r_h_q        <= i_we_data;
+                    3'd5: if (i_hl_idx == 2'd1)      r_ix_q[7:0]  <= i_we_data;
+                          else if (i_hl_idx == 2'd2) r_iy_q[7:0]  <= i_we_data;
+                          else                       r_l_q        <= i_we_data;
                     3'd7: r_a_q <= i_we_data;
                     default: begin end
                 endcase

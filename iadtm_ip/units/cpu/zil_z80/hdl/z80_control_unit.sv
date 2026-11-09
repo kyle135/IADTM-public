@@ -103,7 +103,9 @@ module z80_control_unit
                             // DD CB d op / FD CB d op: the displacement comes before the opcode.
                             o_prefix_next = 8'hCB;
                             o_state_next = S_IDX_D;
-                        end else if (w_is_prefix_opcode) begin
+                        end else if (w_is_prefix_opcode && ((i_prefix == 8'hDD) || (i_prefix == 8'hFD))) begin
+                            // Only DD and FD chain. After CB or ED the next byte is always
+                            // the opcode, even when its value is CB, DD, ED or FD.
                             o_prefix_next = i_dat;
                             o_state_next = S_PREFIX;
                         end else begin
