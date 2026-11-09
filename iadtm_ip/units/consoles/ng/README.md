@@ -489,9 +489,9 @@ how it would be used here.
 
 | Date | Commit | Gate | Summary |
 |------|--------|------|---------|
-| 2026-11-05 | _pending_ | Plan | Gates 0-10, system summary and decisions: AES first, one master clock domain, and a YM2610 written here. |
-| 2026-11-07 | _pending_ | Plan | Moved to the section layout of the other console READMEs; Gate 0 status updated. |
+| 2026-11-05 | `d211f57a` | Plan | Gates 0-10, system summary and decisions: AES first, one master clock domain, and a YM2610 written here. |
+| 2026-11-07 | `d211f57a` | Plan | Moved to the section layout of the other console READMEs; Gate 0 status updated. |
 | 2026-11-08 | `3ef2f900` | 0 | 68000 bus-cycle length checked against the wait-state table. |
 | 2026-11-08 | `56650c17` | 0 | SDCC 4.6.0 usable on `alm8compute`; `zil_z80` `sw_regression` passes. |
-| 2026-11-08 | _pending_ | 0 | ZEXDOC passes on `zil_z80` after three decode fixes; `BUG-033` closed, Gate 0 complete. |
-| 2026-11-08 | _pending_ | 1 | Gate 1: `ng`, `ng_clkgen`, `ng_cpu_map`, ROM models, the `sw/ng_gate1.s` test ROM and three benches; decode decisions recorded under the memory map. |
+| 2026-11-08 | `220c4b09` | 0 | ZEXDOC passes on `zil_z80` after three decode fixes; `BUG-033` closed, Gate 0 complete. |
+| 2026-11-08 | `0b97722c` | 1 | Gate 1: `ng`, `ng_clkgen`, `ng_cpu_map`, ROM models, the `sw/ng_gate1.s` test ROM and three benches; decode decisions recorded under the memory map. |
