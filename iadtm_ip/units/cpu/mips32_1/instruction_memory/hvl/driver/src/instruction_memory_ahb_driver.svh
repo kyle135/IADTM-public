@@ -81,8 +81,9 @@ class instruction_memory_ahb_driver extends uvm_driver;
                 // Capture the address from the address phase
                 captured_addr = intf.HADDR;
 
-                // Move to data phase — next clock cycle
-                @(posedge intf.i_clk);
+                // The data phase is the cycle after this edge (AHB-Lite): respond in it, so
+                // HRDATA and HREADY are valid at the edge that ends it. (Waiting one more
+                // edge first returned each fetch the previous fetch's word.)
 
                 // Inject random wait states
                 wait_count = $urandom_range(0, cfg.max_ahb_wait_cycles);

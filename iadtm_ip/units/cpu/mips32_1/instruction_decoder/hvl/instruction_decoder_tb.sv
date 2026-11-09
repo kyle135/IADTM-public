@@ -110,7 +110,10 @@ module instruction_decoder_tb
         i_clk = 1'b1;
         // Create UVM Components
         idec_cfg = new("idec_cfg");
-        uvm_config_db#(virtual instruction_decoder_interface)::set(uvm_root::get(), "*", "idec_intf", idec_intf);
+        // The agent's driver and monitor read id_intf and id_cfg (the keys mips32_1_tb sets);
+        // the test, environment and scoreboard read idec_cfg.
+        uvm_config_db#(virtual instruction_decoder_interface)::set(uvm_root::get(), "*", "id_intf", idec_intf);
+        uvm_config_db#(instruction_decoder_config)::set(uvm_root::get(), "*", "id_cfg", idec_cfg);
         uvm_config_db#(instruction_decoder_config)::set(uvm_root::get(), "*", "idec_cfg", idec_cfg);
         // Start the test
         run_test("instruction_decoder_test");

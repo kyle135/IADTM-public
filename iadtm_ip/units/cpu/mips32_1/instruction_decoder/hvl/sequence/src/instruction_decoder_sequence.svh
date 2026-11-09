@@ -30,9 +30,9 @@ class instruction_decoder_sequence extends uvm_sequence #(instruction_decoder_se
         super.body();
         item = instruction_decoder_sequence_item::type_id::create("item");
 
-        `include "instruction_decoder_sequence_rtype.svh"
-        `include "instruction_decoder_sequence_itype.svh"
-        `include "instruction_decoder_sequence_jtype.svh"
+        `include "instruction_decoder_sequence_r_type.svh"
+        `include "instruction_decoder_sequence_i_type.svh"
+        `include "instruction_decoder_sequence_j_type.svh"
         `include "instruction_decoder_sequence_branch.svh"
         `include "instruction_decoder_sequence_pipeline.svh"
     end

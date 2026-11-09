@@ -90,10 +90,16 @@ class registers_predictor extends uvm_subscriber #(registers_sequence_item);
     //-------------------------------------------------------------------------
     virtual function void write(registers_sequence_item t);
     registers_sequence_item item;
+    logic [O-1:0] ra, rb, rc;               // Read addresses this cycle
     begin
         if (!$cast(item, t.clone())) begin
             `uvm_fatal(get_type_name(), "Illegal rhs argument (cast failed)")
         end else begin
+            // The RTL reads with the ID addresses, or while stalled with the held RD-stage
+            // addresses: the values before this cycle's update in step 2.
+            ra = t.rd_stall ? pipe_a_adr : t.id_a_adr;
+            rb = t.rd_stall ? pipe_b_adr : t.id_b_adr;
+            rc = t.rd_stall ? pipe_c_adr : t.id_c_adr;
 
             //-------------------------------------------------------------
             // 1. Combinational passthrough outputs (always active)
@@ -149,20 +155,15 @@ class registers_predictor extends uvm_subscriber #(registers_sequence_item);
             item.out_rd_branch           = pipe_branch;
 
             //-------------------------------------------------------------
-            // 3. Read Data Outputs
-            //    RTL: READ_BLOCK uses async reset (modeled in init)
-            //         if (~rd_stall) read from register file
-            //         else hold previous values
-            //    Reads use CURRENT state (before write-back in step 4)
+            // 3. Read Data Outputs (READ_BLOCK in registers.sv)
+            //    Every cycle, stalled or not, from the addresses above. A write-back to
+            //    the same nonzero address in this cycle is forwarded, as are Hi and Lo.
             //-------------------------------------------------------------
-            if (~t.rd_stall) begin
-                pipe_a_dat = registers[t.id_a_adr];
-                pipe_b_dat = registers[t.id_b_adr];
-                pipe_c_dat = registers[t.id_c_adr];
-                pipe_h_dat = h;
-                pipe_l_dat = l;
-            end
-            // else: stall — hold previous values
+            pipe_a_dat = (t.wb_c_val && (t.wb_c_adr != {O{1'b0}}) && (t.wb_c_adr == ra)) ? t.wb_c_dat : registers[ra];
+            pipe_b_dat = (t.wb_c_val && (t.wb_c_adr != {O{1'b0}}) && (t.wb_c_adr == rb)) ? t.wb_c_dat : registers[rb];
+            pipe_c_dat = (t.wb_c_val && (t.wb_c_adr != {O{1'b0}}) && (t.wb_c_adr == rc)) ? t.wb_c_dat : registers[rc];
+            pipe_h_dat = t.wb_h_val ? t.wb_h_dat : h;
+            pipe_l_dat = t.wb_l_val ? t.wb_l_dat : l;
 
             item.out_rd_a_dat = pipe_a_dat;
             item.out_rd_b_dat = pipe_b_dat;
@@ -175,14 +176,14 @@ class registers_predictor extends uvm_subscriber #(registers_sequence_item);
             //    Order after read ensures reads get old value (matches
             //    non-blocking assignment semantics in RTL)
             //-------------------------------------------------------------
-            if (t.wb_c_val & ~t.rd_stall & (t.wb_c_adr != {O{1'b0}})) begin
+            if (t.wb_c_val & (t.wb_c_adr != {O{1'b0}})) begin  // a stall does not block it
                 if (t.wb_c_sel[0]) registers[t.wb_c_adr][ 7: 0] = t.wb_c_dat[ 7: 0];
                 if (t.wb_c_sel[1]) registers[t.wb_c_adr][15: 8] = t.wb_c_dat[15: 8];
                 if (t.wb_c_sel[2]) registers[t.wb_c_adr][23:16] = t.wb_c_dat[23:16];
                 if (t.wb_c_sel[3]) registers[t.wb_c_adr][31:24] = t.wb_c_dat[31:24];
             end
-            if (t.wb_h_val & ~t.rd_stall) h = t.wb_h_dat;
-            if (t.wb_l_val & ~t.rd_stall) l = t.wb_l_dat;
+            if (t.wb_h_val) h = t.wb_h_dat;
+            if (t.wb_l_val) l = t.wb_l_dat;
 
             expected_port.write(item);
         end

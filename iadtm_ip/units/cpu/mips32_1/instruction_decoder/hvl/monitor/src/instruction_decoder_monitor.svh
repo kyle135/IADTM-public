@@ -38,69 +38,66 @@ class instruction_decoder_monitor extends uvm_monitor;
     end
     endfunction : build_phase
 
+    // One loop publishes both sides, so they stay paired one to one: the registered outputs
+    // seen after an edge belong to the inputs captured in the cycle before it, and they are
+    // published exactly when those inputs were. (Publishing outputs only when
+    // id_instruction_valid was set dropped every flushed instruction, so every later output was
+    // compared with the wrong prediction.) if_stall and if_flush are wires from the current
+    // inputs, so they are sampled with those inputs. Each publication is a new item.
     task run_phase(uvm_phase phase);
+        instruction_decoder_sequence_item in_item;
+        instruction_decoder_sequence_item out_item;
+        logic in_valid;
+        logic unused_valid;
+        logic in_if_stall;
+        logic in_if_flush;
         wait(id_intf.i_rst_n === 1'b1);
         @(posedge id_intf.i_clk);
-        fork
-            monitor_inputs();
-            monitor_outputs();
-        join
-    endtask : run_phase
-
-    virtual task monitor_inputs();
-    instruction_decoder_sequence_item item;
-    logic valid;
-    begin
-        item = instruction_decoder_sequence_item::type_id::create("input_item");
+        in_valid = 1'b0;
         forever begin
-            valid = 1'b0;
+            // Outputs registered on this edge, for last cycle's inputs (edge + 1 ns)
+            if (in_valid === 1'b1) begin
+                out_item = instruction_decoder_sequence_item::type_id::create("output_item");
+                id_intf.capture_outputs(
+                    .o_instruction(out_item.id_instruction),
+                    .o_instructionValid(out_item.id_instruction_valid),
+                    .o_a_adr(out_item.id_a_adr),
+                    .o_b_adr(out_item.id_b_adr),
+                    .o_c_adr(out_item.id_c_adr),
+                    .o_Immediate(out_item.id_immediate),
+                    .o_program_counter(out_item.id_program_counter),
+                    .o_zero(out_item.id_zero),
+                    .o_jump(out_item.id_jump),
+                    .o_Target(out_item.id_target),
+                    .o_branch(out_item.id_branch),
+                    .o_if_stall(out_item.id_if_stall),
+                    .o_if_flush(out_item.id_if_flush),
+                    .o_valid(unused_valid)
+                );
+                out_item.id_if_stall = in_if_stall;
+                out_item.id_if_flush = in_if_flush;
+                mon_ap.write(out_item);
+            end else begin
+                #1ns;
+            end
+            // This cycle's inputs and their pass-through outputs (edge + 2 ns)
+            in_item = instruction_decoder_sequence_item::type_id::create("input_item");
             id_intf.capture_inputs(
-                .o_instruction(item.instruction),
-                .o_instructionValid(item.instruction_valid),
-                .o_program_counter(item.program_counter),
-                .o_rd_stall(item.rd_stall),
-                .o_rd_flush(item.rd_flush),
-                .o_valid(valid)
+                .o_instruction(in_item.instruction),
+                .o_instructionValid(in_item.instruction_valid),
+                .o_program_counter(in_item.program_counter),
+                .o_rd_stall(in_item.rd_stall),
+                .o_rd_flush(in_item.rd_flush),
+                .o_valid(in_valid)
             );
-            if (valid === 1'b1) begin
-                drv_ap.write(item);
+            in_if_stall = id_intf.if_stall;
+            in_if_flush = id_intf.if_flush;
+            if (in_valid === 1'b1) begin
+                drv_ap.write(in_item); // To the predictor
             end
             @(posedge id_intf.i_clk);
         end
-    end
-    endtask : monitor_inputs
-
-    virtual task monitor_outputs();
-    instruction_decoder_sequence_item item;
-    logic valid;
-    begin
-        item = instruction_decoder_sequence_item::type_id::create("output_item");
-        forever begin
-            valid = 1'b0;
-            @(posedge id_intf.i_clk);
-            #1ns;
-            id_intf.capture_outputs(
-                .o_instruction(item.id_instruction),
-                .o_instructionValid(item.id_instruction_valid),
-                .o_a_adr(item.id_a_adr),
-                .o_b_adr(item.id_b_adr),
-                .o_c_adr(item.id_c_adr),
-                .o_Immediate(item.id_immediate),
-                .o_program_counter(item.id_program_counter),
-                .o_zero(item.id_zero),
-                .o_jump(item.id_jump),
-                .o_Target(item.id_target),
-                .o_branch(item.id_branch),
-                .o_if_stall(item.id_if_stall),
-                .o_if_flush(item.id_if_flush),
-                .o_valid(valid)
-            );
-            if (valid === 1'b1) begin
-                mon_ap.write(item);
-            end
-        end
-    end
-    endtask : monitor_outputs
+    endtask : run_phase
 
 endclass : instruction_decoder_monitor
 `endif // __INSTRUCTION_DECODER_MONITOR__SVH
