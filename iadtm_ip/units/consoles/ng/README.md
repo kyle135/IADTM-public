@@ -9,7 +9,10 @@ README](../../../../iadtm_fpga/altera/cyclone_iv/qmtech_ep4cgx150/README.md).
 
 This document defines a staged top-level architecture for a Neo Geo AES console target,
 top module `ng`, using existing IADTM IP first and then adding the Neo Geo memory map,
-I/O, LSPC video, cartridge bus and YM2610 sound. No Neo Geo RTL exists yet.
+I/O, LSPC video, cartridge bus and YM2610 sound. Gate 1 is in place: the 68000 boots a
+self-written system ROM on `ng`, through `ng_clkgen` and the full CPU memory map in
+`ng_cpu_map`, with work RAM and behavioral ROM models. Every later device is a port of
+`ng` that a bench stands in for.
 
 ## Goals
 
@@ -29,7 +32,19 @@ NEO-PVC).
 
 ## Quick Start
 
-There is nothing to build in this unit yet. These commands check the Gate 0 prerequisites:
+Run the Gate 1 benches. This assembles `sw/ng_gate1.s` with the `mot_68000` vasm into
+`sw/out/ng_gate1.hex`, then builds and runs `ng_tb`, `ng_clkgen_tb` and `ng_cpu_map_tb`
+with Verilator. Builds use one C++ job unless `VERILATOR_BUILD_JOBS` says otherwise; all three
+together took 78 s from clean and under 700 MB on 2026-11-08.
+
+```bash
+cd iadtm_ip/units/consoles/ng
+make verilator_all                          # all three benches; each prints PASS
+make sw                                     # only assemble the test ROM
+./obj_dir_ng/Vng_tb +SROM=<words.hex> +PROM=<words.hex>   # other images, after a build
+```
+
+These commands check the Gate 0 prerequisites:
 
 ```bash
 cd iadtm_ip/units/cpu/zil_z80
@@ -58,16 +73,24 @@ make regression                             # must pass before Gate 1 starts
 
 ### Implemented Neo Geo-specific modules
 
-None yet.
+| File | Module | Purpose | Gate |
+| --- | --- | --- | --- |
+| `hdl/ng.sv` | `ng` | System board: `mot_68000` on the master clock, clock enables, map, 64 KiB work RAM (`simple_dual_port_memory`); ROM and later-device ports | 1 |
+| `hdl/ng_clkgen.sv` | `ng_clkgen` | One mod-12 phase counter giving the YM (/3), pixel (/4) and Z80 (/6) enables | 1 |
+| `hdl/ng_cpu_map.sv` | `ng_cpu_map` | Region decode and mirroring, `/DTACK` wait states, read mux, IACK `/VPA`, vector latch | 1 |
+| `hvl/ng_rom_model.sv` | `ng_rom_model` | Behavioral ROM: `$readmemh` image or a pattern, registered read | 1 |
+| `hvl/ng_map_ref.svh` | (include) | Reference decode of the memory map table, shared by the benches | 1 |
+| `hvl/ng_clkgen_tb.sv` | `ng_clkgen_tb` | Enable rates, spacing, width, phase alignment, reset | 1 |
+| `hvl/ng_cpu_map_tb.sv` | `ng_cpu_map_tb` | State-by-state bus cycles over the whole 16 MiB space against the reference | 1 |
+| `hvl/ng_tb.sv` | `ng_tb` | System bench: the 68000 runs `sw/ng_gate1.s`; every bus cycle is checked | 1 |
+| `sw/ng_gate1.s` | | Self-written system ROM: boot, work RAM, every region, every wait setting | 1 |
+| `inc/ng_filelist.mk`, `Makefile` | | File list (with the `mot_68000` and memory sources) and the unit flow | 1 |
 
 ### Remaining Neo Geo-specific modules
 
 | Module | Replaces | Gate |
 | --- | --- | --- |
-| `ng.sv` | System board | 1 |
-| `ng_clkgen.sv` | Clock dividers in LSPC and NEO-D0 | 1 |
-| `ng_cpu_map.sv` | 68000 decode, wait states, DTACK (NEO-C1) | 1 |
-| `ng_io.sv` | Joypads, status, system latches, watchdog | 2 |
+| `ng_io.sv` | Joypads, status, system latches other than the vector latch, watchdog | 2 |
 | `ng_irq.sv` | Interrupt priority encoder and acknowledge | 2 |
 | `ng_zmc.sv` | Z80 decode, banking, 68000 command and reply latches | 3 |
 | `ng_ym2610.sv` | Register file and timers at Gate 3; sound at Gate 8 | 3, 8 |
@@ -158,6 +181,34 @@ Implement this contract in `ng_cpu_map.sv`. Values throughout this document come
 | `$800000-$BFFFFF` | Memory card (deferred) | 2 |
 | `$C00000-$CFFFFF` | System ROM and mirror | 0 |
 
+### Gate 1 decode decisions
+
+`ng_cpu_map` implements the table above as written. Where the table is silent, it does
+this; each is checked by both benches:
+
+- **Unmapped space** (`$3A0020-$3BFFFF`, `$3C0010-$3FFFFF`, `$D00000-$FFFFFF`) answers
+  `/DTACK` with no wait, reads `$FFFF` and ignores writes. `/BERR` is never asserted. The
+  table gives no mirrors for the system latches or the LSPC, so none are decoded; the
+  hardware's wider mirrors, if Gates 2 and 4 need them, change only `ng_cpu_map`.
+- **Mirrors** fold on device size: work RAM on A15-A1 (64 KiB), palette on A12-A1 (one
+  8 KiB bank; the bank latch is Gate 4), system ROM on A16-A1 (128 KiB). I/O devices get
+  A19-A1 and decode their own registers at Gate 2.
+- **`REG_SWPBIOS` / `REG_SWPROM`.** The vector latch is in `ng_cpu_map`, since it
+  changes the decode. Reset sets it, so the 68000 takes its reset vectors from the system
+  ROM. A write to `$3A0003` sets it and `$3A0013` clears it, with either byte lane. While
+  it is set, `$000000-$00007F` reads the system ROM with the system ROM's 0 wait states,
+  not ROMWAIT. The other system latches stay with `ng_io`.
+- **ROMWAIT and PWAIT** are input pins of `ng` (1 bit, 2 bits), as the cartridge drives
+  them. ROMWAIT applies to reads and writes of `$000000-$0FFFFF` outside the BIOS vectors.
+- **P ROM window.** Until `ng_cart` (Gate 7), `$200000-$2FFFFF` reads P ROM bytes
+  `$100000-$1FFFFF`, and a write gives the `o_pbank_wr` strobe and nothing else.
+- **`$10F300` up** is a software convention for the system ROM. The hardware treats it as
+  ordinary RAM, and so does `ng`.
+- **Wait states.** One `i_clk` is one bus state, so `/DTACK` asserts after `/AS` has been
+  low for 2 + 2 x waits states, and the CPU samples it at the end of S4 plus one whole CPU
+  clock per wait. With the real 68000, `/AS` is low for 5 + 2 x waits bus states.
+- **Interrupt acknowledge** (FC = 111) gets `/VPA`, for the autovectors Gate 2 uses.
+
 ### 68000 interrupts
 
 | Level | Source |
@@ -231,12 +282,32 @@ SSG, then ADPCM-A, ADPCM-B and FM, each verified before the next.
 
 ## Neo Geo Verification Status
 
-No Neo Geo bench exists yet. Prerequisite status:
+`make verilator_all` runs three benches. Each prints a line per named check and ends
+with PASS.
+
+| Bench | Named checks | What they cover |
+| --- | --- | --- |
+| `ng_tb` | `sys_reset_vector` | The first four cycles read SSP and PC at `$000000-$000006` through the BIOS vectors; the fifth fetches the reset PC |
+| | `sys_pass_pc` | The CPU fetches `PASS_PC` (`$C00100`) after the ROM's tests 1-16 ran in order |
+| | `sys_wram_byte_word` | Work RAM read and written by word, even byte and odd byte; every read matches a shadow copy lane by lane |
+| | `sys_decode` | Every cycle's region, device select and offset, strobes and read data; every region read and written |
+| | `sys_mirror`, `sys_waits` | Cycles through each mirror copy; every cycle's `/AS` length, with ROMWAIT 0-1 and PWAIT 0-3 all run |
+| | `sys_vector_swap` | `REG_SWPROM` and `REG_SWPBIOS` from software, the latch tracked every cycle |
+| | `rom_*` (15) | The ROM's own tests: `wram_word`, `wram_byte`, `wram_long_stack`, `wram_mirror`, `prom_fixed`, `vector_swap`, `prom_window`, `srom_mirror`, `io_decode`, `sys_latch_decode`, `lspc_decode`, `palette_mirror`, `memcard_decode`, `unmapped`, `romwait_pwait_sweep` |
+| `ng_cpu_map_tb` | `map_reset` | Vector latch set and the bus idle after reset |
+| | `map_decode` | All 256 pages of 64 KiB at 12 offsets, plus byte reads and writes, against the reference decode |
+| | `map_boundaries` | Both sides of every region edge |
+| | `map_mirror` | Every work RAM and system ROM copy, and palette copies across `$400000-$7FFFFF` |
+| | `map_waits` | `/DTACK` in exactly state 2 + 2 x waits, for every ROMWAIT, PWAIT and memory card case |
+| | `map_vector_swap`, `map_iack` | Latch set and clear and what must not move it; IACK gets `/VPA` and nothing else |
+| `ng_clkgen_tb` | `clk_reset`, `clk_rates`, `clk_spacing`, `clk_width`, `clk_alignment`, `clk_rereset` | 400, 300 and 200 pulses in 1200 master clocks, evenly spaced, one clock wide, all three together at phase 0 |
+
+Prerequisite status:
 
 | Check | Status |
 | --- | --- |
 | `zil_z80` `make isa_check` | 228 of 228 cases pass at CE_DIV 1 and 6 |
-| `zil_z80` `make zex_check` (ZEXDOC) | Running on 2026-11-08 (image at `/NAS/tools/src/zexdoc/zexdoc.com`) |
+| `zil_z80` ZEXDOC | All 67 groups pass (2026-11-08, image at `/NAS/tools/src/zexdoc/zexdoc.com`); `BUG-033` closed |
 | `zil_z80` `make sw_regression` | Passes, 4 of 4, with SDCC 4.6.0 (2026-11-08) |
 | `mot_68000` `make regression` | Reported passing by the commits that fixed `VER-017` (`e9230da9`) and `BUG-034` (`2aae62b3`) |
 | `mot_68000` bus-cycle length | Done 2026-11-08: `make verilator_bus_cycle_all` passes. A zero-wait cycle is 8 bus states (S0-S7), or 4 CPU clocks, and each wait state is one whole CPU clock. One `i_clk` is one bus state, so the wait-state table above holds with `/DTACK` delayed by one CPU clock per wait. `make gate13` (1606 instruction-timing cases) passes at the whole-CPU level. |
@@ -246,7 +317,7 @@ No Neo Geo bench exists yet. Prerequisite status:
 | Gate | Work | Relative size | Status |
 | --- | --- | --- | --- |
 | 0 | Prerequisites: CPU fixes, Z80 clock enable, toolchain | M | **In progress** |
-| 1 | Skeleton, clocks, 68000 memory map | S | Not started |
+| 1 | Skeleton, clocks, 68000 memory map | S | **Done** (2026-11-08) |
 | 2 | I/O, interrupts, watchdog | S | Not started |
 | 3 | Z80 sound subsystem without sound | M | Not started |
 | 4 | LSPC registers, VRAM, raster timing, palette | M | Not started |
@@ -276,7 +347,8 @@ self-written ROM reaches its pass PC from the reset vector, reads and writes wor
 byte and word, and every region in the memory map above is checked for decode, mirroring
 and wait states.
 
-Define Gate 2 as the I/O gate: joypad, status and system latch registers, the priority
+Define Gate 2 as the I/O gate: joypad, status and system latch registers (except
+`REG_SWPBIOS`/`REG_SWPROM`, which `ng_cpu_map` has had since Gate 1), the priority
 encoder for levels 1-3 with `REG_IRQACK`, and a watchdog kicked by a write to `REG_DIPSW`.
 Success criteria: register-level directed tests, interrupts taken and acknowledged by
 level, and a reset when the watchdog is not kicked. The watchdog period is reported as
@@ -305,7 +377,8 @@ matching images for the same ROMs on the reference. LO is a lookup ROM from the 
 system, so confirm how it can be supplied before committing anything derived from it.
 
 Define Gate 7 as the cartridge gate: request and acknowledge ports for all five ROMs, P
-ROM bank latch, and `REG_SWPBIOS` and `REG_BRDFIX` behavior. Success criteria: the open
+ROM bank latch, and `REG_BRDFIX` behavior; the `REG_SWPBIOS` latch comes from Gate 1 and is
+used here for the BIOS hand-off. Success criteria: the open
 BIOS boots, hands off to an ngdevkit example, and the example displays correctly.
 
 Define Gate 8 as the sound gate: replace the Gate 3 register file with SSG, then ADPCM-A,
@@ -329,9 +402,9 @@ board. Physical work depends on `HW-004`, the open configuration failure on this
 This unit (`iadtm_ip/units/consoles/ng`) will hold the board-independent core:
 
 - `hdl/` - `ng.sv` and the modules listed under [Reuse Inventory](#reuse-inventory)
-- `hvl/` - one bench per module, plus system benches
+- `hvl/` - one bench per module, plus system benches, the ROM model and `ng_map_ref.svh`
 - `inc/` - `ng_filelist.mk`
-- `sw/` - self-written test ROMs and tools
+- `sw/` - self-written test ROMs and tools; `sw/out/` holds the generated images (git-ignored; `make sw` rebuilds them)
 - `Makefile`
 - `README.md`
 
@@ -388,8 +461,8 @@ how it would be used here.
 
 ## Immediate Next Actions
 
-1. Record the ZEXDOC result and close `BUG-033`.
-2. Start Gate 1: `ng_clkgen`, `ng_cpu_map`, and a smoke ROM reaching its pass PC.
+1. Start Gate 2: `ng_io` and `ng_irq` behind the `o_dev_sel` I/O and system latch ports,
+   and the `/IPL` inputs `ng` ties off today.
 
 ## Open Items
 
@@ -419,4 +492,6 @@ how it would be used here.
 | 2026-11-05 | _pending_ | Plan | Gates 0-10, system summary and decisions: AES first, one master clock domain, and a YM2610 written here. |
 | 2026-11-07 | _pending_ | Plan | Moved to the section layout of the other console READMEs; Gate 0 status updated. |
 | 2026-11-08 | `3ef2f900` | 0 | 68000 bus-cycle length checked against the wait-state table. |
-| 2026-11-08 | _pending_ | 0 | SDCC 4.6.0 usable on `alm8compute`; `zil_z80` `sw_regression` passes. |
+| 2026-11-08 | `56650c17` | 0 | SDCC 4.6.0 usable on `alm8compute`; `zil_z80` `sw_regression` passes. |
+| 2026-11-08 | _pending_ | 0 | ZEXDOC passes on `zil_z80` after three decode fixes; `BUG-033` closed, Gate 0 complete. |
+| 2026-11-08 | _pending_ | 1 | Gate 1: `ng`, `ng_clkgen`, `ng_cpu_map`, ROM models, the `sw/ng_gate1.s` test ROM and three benches; decode decisions recorded under the memory map. |
