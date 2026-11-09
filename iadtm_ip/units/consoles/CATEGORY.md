@@ -7,5 +7,134 @@ child console is checked against the repository unit contract independently.
 Each console's top-level module is named after the console itself (`nes`,
 `sms`, `tg16`, ...) and lives at `<console>/hdl/<console>.sv`. Board-specific
 pin-level top wrappers (e.g. `basys2_top.sv`) and synthesis projects live per
-target under `iadtm_fpga/xilinx/<board>/<console>/`, and pull these sources in
-by path.
+target under `iadtm_fpga/<vendor>/.../<board>/<console>/`, and pull these
+sources in by path.
+
+## Console Status
+
+Recorded on 2026-11-08 at `c38acf67` from the console and board READMEs,
+[`ISSUES.md`](../../../ISSUES.md) and the regression baseline
+(`iadtm_ip/tools/regression_baseline.tsv`, run on 2026-11-04). Nothing was rerun
+for this summary. Maturity is the highest level on the
+[root README's scale](../../../README.md#evidence-based-maturity-levels) shown for
+the current RTL; results for earlier revisions are given separately.
+
+No console has run on a physical board.
+
+| Console | CPU cores | Maturity of the current RTL | Board image | Open issues |
+| --- | --- | --- | --- | --- |
+| [NES](nes/README.md) | `mos_6502` | Simulation Verified: Levels A-Q and Gates R-V, Gate W partial | None builds | `BUG-040`, `HW-026`, `VER-032`, `HW-021`, `HW-027` |
+| [SMS](sms/README.md) | `zil_z80` | Simulation Verified: phases P0-P4 | Last fits predate the 2026-11-07 Z80 rework | `HW-009`, `HW-008`, `HW-027`, `FEAT-041` |
+| [TG16](tg16/README.md) | `huc_6280` | Synthesized (unit level, 2026-10-13); Gates A-M pass, the Gate N and O benches fail | None matches the current RTL | `VER-023`, `HW-025`, `FEAT-041`, `BUG-041` |
+| [SNES](snes/README.md) | `ricoh_5a22`, `sony_spc700` | Timing Closed on the QMTECH EP4CGX150; Gates 10-14 complete | Built and timed, never run | `HW-028`, `VER-031`, `HW-004`, `FEAT-035` |
+| [PS1](ps1/README.md) | `aor3000` (vendored) | Stub, apart from the CPU and memory smokes | None | `FEAT-040`, `HW-020` |
+| [Neo Geo](ng/README.md) | `mot_68000`, `zil_z80` | No RTL; Gate 0 (prerequisites) in progress | None | `FEAT-038`, `BUG-033`, `BUG-037` |
+
+### NES
+
+- Verified in simulation: the CPU map with 2A03 decimal disable, PPU registers,
+  loopy scrolling, sprites with sprite-0 hit, overflow and OAM quirks (Gate S),
+  official-opcode bus timing and DMA alignment (Gate T), a sample-accurate APU
+  (Gate U), mappers 0, 1, 2, 3, 4 and 7 with battery saves and four-screen VRAM
+  (Gate V), and a native 2C02 path to a 256x240 framebuffer. `make
+  nes_gate_w_check` compares fetch trace, raster state, interrupt edges and frame
+  CRCs in one run.
+- Regression (2026-11-04): the unit's `verilator_all` and 19 of the 24 board
+  targets pass. The other five (Levels O and P, Gates R, V and W) stop at
+  elaboration because the board Makefile leaves out `math_common_pkg`
+  (`BUG-040`), so those gates have no passing run in the baseline.
+- Board: none. Quartus 18.0 elaborates the EP4CE6 project but does not finish
+  synthesis of `hdl/nes_vga_bg_test.sv`, ISE 14.7 stops in XST, and the Cmod A7
+  has no NES wrapper. The EP4CE6 and XC3S250E fits on record predate Gates J-V.
+- Open: Gates W (one fused comparison), X (public conformance ROMs), Y
+  (clean-checkout CI) and Z (qualification). No public test suite or game has
+  been run.
+
+### SMS
+
+- Verified in simulation against the documented VDP behavior: Z80 memory and I/O
+  decode, the Sega mapper (512 KB), VDP registers and interrupts, the Mode 4
+  renderer with sprites, scroll latching, the line interrupt and status
+  semantics, and the SN76489 PSG. `make verilator_check_all` (18 homebrew-ROM
+  checks) passes with SDCC 4.6.0 (2026-11-08); in the 2026-11-04 baseline it
+  failed only because SDCC was missing.
+- The Z80 gained the full documented instruction set on 2026-11-07 (`BUG-033`).
+  ZEXDOC has no completed run.
+- Board: the EP4CE6 Quartus project (`iadtm_fpga/xilinx/cmod_a7_xc7a35t/sms/syn`)
+  last completed `make bit` on 2026-07-04, and an XC3S250E ISE build met timing
+  on 2026-10-31 (82% of slices, 134 MHz against 50 MHz). Both predate the Z80
+  rework. The installed Basys 2 is an XC3S100E, which the SMS overfills (198% of
+  slices).
+- Open: a refit and a first board run (`HW-009`), commercial or public test ROMs,
+  a cartridge loader (the microSD pins are wired and held idle), and a joypad
+  module.
+
+### TG16
+
+- Verified in simulation (Gates A-M): HuC6280 system decode, mirrored WRAM, exact
+  clocking, two- and six-button and multitap controllers, the VDC with SATB and
+  VRAM DMA, background and sprite renderers fed from the shared 64 KiB VRAM
+  through a raster engine and line buffer, the VCE, the six-channel PSG,
+  interrupt and bus quirks, and an integrated demo driven by CPU register
+  writes. The optional external cartridge bus passes `tg16_external_cart_tb`.
+- Failing: `tg16_hucard_compat` (Gate N) and `tg16_trace_parity` (Gate O),
+  tracked in `VER-023`. The README still lists both gates as complete.
+- Board: none matches the current RTL. The unit completes `altera_synth` and
+  `xilinx_synth` (2026-10-13). The EP4CE6 Quartus project was deleted on
+  2026-09-07 (`25e40b63`), and its last fit (79% of the EP4CE6's LEs,
+  2026-08-05) was of the diagnostic-scene design that the renderer pipeline
+  replaced on 2026-08-31. The Cmod A7 has a wrapper and Vivado scripts but no
+  recorded result. Every Gate P hardware observation is pending.
+- Open: `HW-025`, a cartridge loader on the external bus (`FEAT-041`),
+  full-frame comparisons, and wider HuCard compatibility.
+
+### SNES
+
+- Verified in simulation (Gates 10-14): clocking, math, timers, joypad
+  auto-read, DMA and HDMA with CPU hold, the memory map and WRAM port, the PPU
+  (modes 0-7, sprites, windows, color math, interlace), the APU (`sony_spc700`,
+  timers, an original boot ROM) and the S-DSP. `make check` runs lint and 16
+  benches. Third-party ROMs: gilyon `cputest-basic` (1,107 tests),
+  `cputest-full` (1,610) and `spctest` (1,368) pass with no failures, 21
+  PeterLemon PPU images match exactly, and `snes_dsp` matches `snes_spc` sample
+  by sample.
+- Not in the repository regression: no SNES bench runs under `make -C iadtm_ip
+  regression` (`VER-031`).
+- Board: the QMTECH EP4CGX150 image (line-doubled VGA, 1-bit audio, two pads,
+  cartridges of up to 4 MB loaded over the UART into SDRAM) fits in 19,573 LEs
+  and meets timing (master clock 30.34 MHz against 21.48 MHz, 1.88 ns of slack on
+  the SDRAM clock). It has never run, and the board does not configure yet
+  (`HW-004`).
+- Limits: no ExHiROM or coprocessor cartridges, SRAM is lost at power-off,
+  interlace shows at half its vertical detail on the board, and the README lists
+  several timing approximations. Nothing has been compared with a real console.
+
+### PS1
+
+- Gate 0 is complete: every block has a port list, and `ps1.sv` decodes the PS1
+  address map. `ps1_cpu` wraps the vendored `aoR3000`. `make cpu_smoke` and `make
+  memory_smoke` pass (BIOS fetch from the reset vector, ALU, shifts, multiply,
+  branches and delay slots, sub-word accesses, wait states).
+- The GTE, GPU, SPU, controller I/O and CD-ROM blocks have no logic yet, and no
+  DMA unit exists. Quartus synthesizes an empty netlist. Vivado needs the
+  `xcku035` because the 2 MB main RAM is on chip (`HW-020`).
+- Open: Gates 1-12 (`FEAT-040`).
+
+### Neo Geo
+
+- Plan only (`FEAT-038`): Gates 0-10 for an AES core on the QMTECH EP4CGX150. No
+  RTL or bench exists yet.
+- Gate 0 prerequisites: the `mot_68000` regression is restored and its bus-cycle
+  length checked; the Z80 passes 228 of 228 `isa_check` cases and
+  `sw_regression` with SDCC 4.6.0; ZEXDOC has no completed run (`BUG-033`).
+- Undecided: how to supply the LO shrink ROM, the ngdevkit BIOS license, ymfm as
+  a YM2610 reference, and the watchdog period.
+
+### Board Targets
+
+| Board | Device | Console projects | State |
+| --- | --- | --- | --- |
+| Basys 2 | XC3S100E (installed) | None | No console image fits or passes XST (`VER-003`, 2026-10-31); its Makefile builds only `blink` |
+| Cmod A7-35T | XC7A35T | TG16 wrapper and Vivado scripts | No recorded result; NES and SMS not ported (`HW-027`) |
+| RZRD EP4CE6 | EP4CE6E22C8 | SMS and NES Quartus projects, kept under `iadtm_fpga/xilinx/cmod_a7_xc7a35t/{sms,nes}/syn` | SMS built on 2026-07-04; NES elaborates only; the P2 module mapping is unverified (`HW-008`) |
+| QMTECH EP4CGX150 | EP4CGX150DF27I7 | SNES; Neo Geo planned | SNES fitted and timed; the board does not configure (`HW-004`) |

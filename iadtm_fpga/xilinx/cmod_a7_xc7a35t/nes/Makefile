@@ -71,7 +71,9 @@ NES_GATE_W_ENTRIES ?= 64
 NES_PPM_TO_PNG := $(IADTM_CONSOLE_DIR)/sw/nes_tools/ppm_to_png.py
 NES_SIM_TB := $(IADTM_CONSOLE_DIR)/hvl/nes_fpga_rom_tb.sv
 NES_CPU_HDL_SRCS := $(shell find $(IADTM_IP_DIRECTORY)/units/cpu/mos_6502 -type f -path '*/hdl/*.sv' | sort)
-NES_MATH_HDL_SRCS := $(shell find $(IADTM_IP_DIRECTORY)/units/math/fixed_point -type f -path '*/hdl/*.sv' | sort)
+# math_common_pkg first: the fixed_point sources import it (clog2)
+NES_MATH_HDL_SRCS := $(IADTM_IP_DIRECTORY)/units/math/hdl/math_common_pkg.sv \
+	$(shell find $(IADTM_IP_DIRECTORY)/units/math/fixed_point -type f -path '*/hdl/*.sv' | sort)
 NES_CPU_SW_DIR := $(IADTM_IP_DIRECTORY)/units/cpu/mos_6502/sw
 
 .PHONY: all build clean help \

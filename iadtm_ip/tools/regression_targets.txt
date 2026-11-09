@@ -41,6 +41,7 @@ iadtm_ip/units/cpu/zil_z80                  sw_regression
 # Other unit benches
 iadtm_ip/units/consoles/nes                 nes_mapper4_check
 iadtm_ip/units/consoles/ps1                 sim
+iadtm_ip/units/consoles/snes                check
 iadtm_ip/units/math/fixed_point/add         sim
 iadtm_ip/units/math/fixed_point/compare     sim
 iadtm_ip/units/memory/ddr_arb               verilator_smoke
@@ -50,6 +51,7 @@ iadtm_fpga/altera/cyclone_iv/qmtech_ep4cgx150   hvl_check
 iadtm_fpga/altera/cyclone_iv/qmtech_ep4cgx150   sdram_refresh_check
 iadtm_fpga/altera/cyclone_iv/qmtech_ep4cgx150   stage0_boot_check
 iadtm_fpga/altera/cyclone_iv/qmtech_ep4cgx150   stage0_boot_check_cpu
+iadtm_fpga/altera/cyclone_iv/qmtech_ep4cgx150/snes  check
 iadtm_fpga/xilinx/cmod_a7_xc7a35t/sms           verilator_check_all
 iadtm_fpga/xilinx/cmod_a7_xc7a35t/nes           nes_ppu_regs_check
 iadtm_fpga/xilinx/cmod_a7_xc7a35t/nes           nes_joypad_check

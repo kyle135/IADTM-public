@@ -89,12 +89,12 @@ ppu_render_check:
 	$(VERILATOR) --binary --sv --timing --top-module snes_ppu_render_tb -Wno-fatal -Wno-lint -Wno-TIMESCALEMOD \
 	    -Wno-MULTITOP $(addprefix -I,$(VERILOG_INCLUDE)) \
 	    --Mdir $(PPU_REF_DIR)/obj -o sim $(VERILOG_HDL_FILES) $(SNES_HVL_DIRECTORY)/snes_ppu_render_tb.sv
-	@set -e; for seed in $(PPU_SEEDS); do \
+	@set -eo pipefail; for seed in $(PPU_SEEDS); do \
 	    python3 sw/ppu_model.py $$seed $(PPU_FRAMES) $(PPU_REF_DIR)/stim_$$seed.txt $(PPU_REF_DIR)/gold_$$seed.txt; \
 	    $(PPU_REF_DIR)/obj/sim +STIM=$(PPU_REF_DIR)/stim_$$seed.txt +GOLD=$(PPU_REF_DIR)/gold_$$seed.txt | grep -v '^frame' ; \
 	done
 	python3 sw/ppu_model.py 1 2 $(PPU_REF_DIR)/stim_s.txt $(PPU_REF_DIR)/gold_s.txt --stress
-	$(PPU_REF_DIR)/obj/sim +STIM=$(PPU_REF_DIR)/stim_s.txt +GOLD=$(PPU_REF_DIR)/gold_s.txt +EXPECT_OVERRUN | grep -v '^frame'
+	set -o pipefail; $(PPU_REF_DIR)/obj/sim +STIM=$(PPU_REF_DIR)/stim_s.txt +GOLD=$(PPU_REF_DIR)/gold_s.txt +EXPECT_OVERRUN | grep -v '^frame'
 
 ppu_check:
 	$(call snes_bench,snes_ppu_tb)

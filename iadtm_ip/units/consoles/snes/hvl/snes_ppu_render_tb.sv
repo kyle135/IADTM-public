@@ -214,6 +214,7 @@ module snes_ppu_render_tb;
         $display("snes_ppu_render_tb: %0d frames, %0d lines, %0d pixels, %0d failures, longest line %0d clocks",
                  frames_checked, lines_checked, pixels_checked, fails, max_line_clocks);
         if (fails != 0) $fatal(1, "snes_ppu_render_tb failed");
+        $display("snes_ppu_render_tb: PASS");
         $finish;
     end
 endmodule
