@@ -46,24 +46,40 @@ module program_counter_tb
         //-----------------------------------------//----------------------------
         // Control Signals                         //
         //-----------------------------------------//----------------------------
-        .instruction    ( pc_intf.instruction      ), // [I][A]
-        .zero           ( pc_intf.zero             ), // [I][1]
-        .jump           ( pc_intf.jump             ), // [I][1]
-        .branch         ( pc_intf.branch           ), // [I][1]
-        .jump_target     ( pc_intf.jump_target       ), // [I][A]
+        .instruction      ( pc_intf.instruction      ), // [I][A]
+        .branch_pc        ( pc_intf.branch_pc        ), // [I][A]
+        .jump             ( pc_intf.jump             ), // [I][1]
+        .redirect_fire    ( pc_intf.redirect_fire    ), // [I][1]
+        .redirect_target  ( pc_intf.redirect_target  ), // [I][A]
+        .jump_target      ( pc_intf.jump_target      ), // [I][A]
+        .stall            ( pc_intf.stall            ), // [I][1]
+        .exception_taken  ( pc_intf.exception_taken  ), // [I][1]
+        .exception_vector ( pc_intf.exception_vector ), // [I][A]
         //-----------------------------------------//----------------------------
         // Outputs                                 //
         //-----------------------------------------//----------------------------
-        .program_counter ( pc_intf.program_counter   ));// [O][A]
+        .branch_target    ( pc_intf.branch_target    ), // [O][A]
+        .program_counter  ( pc_intf.program_counter  ));// [O][A]
 
     //-------------------------------------------------------------------------
     // Clock & Reset
     //-------------------------------------------------------------------------
     initial forever #5ns i_clk <= ~i_clk;
     initial begin
-        pc_intf.i_rst_n = 1'b0;
-        #10ns;
-        pc_intf.i_rst_n = 1'b1;
+        // Defined inputs from the start (a stall, so the PC holds until the driver runs),
+        // and reset released between clock edges.
+        pc_intf.instruction      = '0;
+        pc_intf.branch_pc        = '0;
+        pc_intf.jump             = 1'b0;
+        pc_intf.redirect_fire    = 1'b0;
+        pc_intf.redirect_target  = '0;
+        pc_intf.jump_target      = '0;
+        pc_intf.stall            = 1'b1;
+        pc_intf.exception_taken  = 1'b0;
+        pc_intf.exception_vector = '0;
+        pc_intf.i_rst_n          = 1'b0;
+        #13ns;
+        pc_intf.i_rst_n          = 1'b1;
     end
 
     //-------------------------------------------------------------------------

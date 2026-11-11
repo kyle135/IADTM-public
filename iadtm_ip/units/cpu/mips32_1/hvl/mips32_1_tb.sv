@@ -360,12 +360,18 @@ module mips32_1_tb;
     //=========================================================================
     always_comb begin
         pc_intf.i_rst_n                 = mips_intf.i_rst_n;
-        // PC Inputs (control signals from RD stage)
-        pc_intf.instruction            = u_dut.rd_instruction;
-        pc_intf.zero                   = u_dut.rd_zero;  // Branch comparator output from DUT
-        pc_intf.jump                   = u_dut.rd_jump;
-        pc_intf.branch                 = u_dut.rd_branch;
-        pc_intf.jump_target            = u_dut.rd_a_dat;
+        // The ports of u_program_counter
+        pc_intf.instruction            = u_dut.u_program_counter.instruction;
+        pc_intf.branch_pc              = u_dut.u_program_counter.branch_pc;
+        pc_intf.jump                   = u_dut.u_program_counter.jump;
+        pc_intf.redirect_fire          = u_dut.u_program_counter.redirect_fire;
+        pc_intf.redirect_target        = u_dut.u_program_counter.redirect_target;
+        pc_intf.jump_target            = u_dut.u_program_counter.jump_target;
+        pc_intf.stall                  = u_dut.u_program_counter.stall;
+        pc_intf.exception_taken        = u_dut.u_program_counter.exception_taken;
+        pc_intf.exception_vector       = u_dut.u_program_counter.exception_vector;
+        pc_intf.branch_target          = u_dut.u_program_counter.branch_target;
+        pc_intf.program_counter        = u_dut.u_program_counter.program_counter;
 
         idec_intf.i_rst_n              = mips_intf.i_rst_n;
         // Pipeline Control

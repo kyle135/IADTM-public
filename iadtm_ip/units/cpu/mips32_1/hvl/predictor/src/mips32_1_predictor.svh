@@ -55,6 +55,9 @@ class mips32_1_predictor extends uvm_subscriber #(mips32_1_sequence_item);
     int unsigned wb_align_pending_resolved_count;
     int unsigned wb_align_miss_count;
     int unsigned wb_actual_seen_count;
+    int unsigned core_reset_count;     // resets of the core after the first
+
+    virtual mips32_1_interface mips_intf;   // watched for core resets
 
     //-------------------------------------------------------------------------
     // Class Methods
@@ -68,9 +71,49 @@ class mips32_1_predictor extends uvm_subscriber #(mips32_1_sequence_item);
         expected_port = new("expected_port", this);
         wb_expected_port = new("wb_expected_port", this);
         wb_actual_imp = new("wb_actual_imp", this);
+        void'(uvm_config_db#(virtual mips32_1_interface)::get(this, "", "mips_intf", mips_intf));
         reset_state();
     end
     endfunction : build_phase
+
+    // The driver resets the core before each newly loaded program. The reset clears the
+    // GPRs, Hi, Lo and CP0, and the monitor restarts its retire IDs, so the model restarts
+    // too. A predicted writeback that has not retired by then never will: that is an error.
+    task run_phase(uvm_phase phase);
+        if (mips_intf == null) return;
+        wait (mips_intf.i_rst_n === 1'b1);
+        forever begin
+            @(negedge mips_intf.i_rst_n);
+            restart_core();
+        end
+    endtask : run_phase
+
+    function void restart_core();
+        int unsigned lost_predicted = wb_pred_by_id.num();
+        int unsigned lost_actual    = wb_actual_pending_by_id.num();
+        if (lost_predicted != 0 || lost_actual != 0)
+            `uvm_error("mips32_1_predictor", $sformatf(
+                "Core reset with %0d predicted writebacks not retired and %0d writebacks not predicted",
+                lost_predicted, lost_actual))
+        core_reset_count++;
+        for (int i = 0; i < 32; i++) begin
+            gpr[i]     = {D{1'b0}};
+            cp0_reg[i] = {D{1'b0}};
+            cp1_fpr[i] = {D{1'b0}};
+        end
+        cp1_fcsr = {D{1'b0}};
+        ll_valid = 1'b0;
+        ll_word_addr = {(A-2){1'b0}};
+        hi = {D{1'b0}};
+        lo = {D{1'b0}};
+        pc = 32'h1FC0_0000;
+        pred_wb_c_val = 1'b0;
+        pred_wb_c_adr = 5'd0;
+        pred_wb_c_dat = '0;
+        wb_pred_by_id.delete();
+        wb_actual_pending_by_id.delete();
+        wb_pred_next_id = 0;
+    endfunction : restart_core
 
     //-------------------------------------------------------------------------
     // Reset golden model to initial state
@@ -559,10 +602,11 @@ class mips32_1_predictor extends uvm_subscriber #(mips32_1_sequence_item);
         `uvm_info("mips32_1_predictor",
             $sformatf("instructions predicted: %0d", instr_count), UVM_LOW)
         `uvm_info("mips32_1_predictor",
-            $sformatf("WB alignment: matched=%0d pending_stored=%0d pending_resolved=%0d misses=%0d actual_seen=%0d expected_pending=%0d actual_pending=%0d",
+            $sformatf("WB alignment: matched=%0d pending_stored=%0d pending_resolved=%0d misses=%0d actual_seen=%0d expected_pending=%0d actual_pending=%0d core_resets=%0d",
                 wb_align_match_count, wb_align_pending_store_count,
                 wb_align_pending_resolved_count, wb_align_miss_count,
-                wb_actual_seen_count, wb_pred_by_id.num(), wb_actual_pending_by_id.num()), UVM_LOW)
+                wb_actual_seen_count, wb_pred_by_id.num(), wb_actual_pending_by_id.num(),
+                core_reset_count), UVM_LOW)
     endfunction : report_phase
 
 endclass : mips32_1_predictor

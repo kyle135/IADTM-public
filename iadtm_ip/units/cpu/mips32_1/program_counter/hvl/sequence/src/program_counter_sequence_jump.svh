@@ -1,23 +1,13 @@
         //-------------------------------------------------------------------------
-        // jump Tests (jump=1)
-        // J:   PC = {PC[31:28], instruction[25:0], 2'b00}
-        // JAL: PC = {PC[31:28], instruction[25:0], 2'b00} (same target calc)
+        // Jump target: J and JAL take {branch_pc[31:28], instr_index, 2'b00}; any
+        // other jump (JR, JALR) takes jump_target
         //-------------------------------------------------------------------------
-        // J instruction: OpCode = J_OP (6'h02), target address
-        `uvm_do_with(item, {jump == 1'b1; branch == 1'b0; instruction[31:26] == 6'h02; instruction[25:0] == 26'h000_0100;})
-        // J instruction: target = 0
-        `uvm_do_with(item, {jump == 1'b1; branch == 1'b0; instruction[31:26] == 6'h02; instruction[25:0] == 26'h000_0000;})
-        // J instruction: max target
-        `uvm_do_with(item, {jump == 1'b1; branch == 1'b0; instruction[31:26] == 6'h02; instruction[25:0] == 26'h3FF_FFFF;})
-        // JAL instruction: OpCode = JAL_OP (6'h03), target address
-        `uvm_do_with(item, {jump == 1'b1; branch == 1'b0; instruction[31:26] == 6'h03; instruction[25:0] == 26'h000_0200;})
-        // JAL instruction: target = 0
-        `uvm_do_with(item, {jump == 1'b1; branch == 1'b0; instruction[31:26] == 6'h03; instruction[25:0] == 26'h000_0000;})
-        // JAL instruction: max target
-        `uvm_do_with(item, {jump == 1'b1; branch == 1'b0; instruction[31:26] == 6'h03; instruction[25:0] == 26'h3FF_FFFF;})
-        // jump with unrecognized opcode — should fall through to PC+4
-        `uvm_do_with(item, {jump == 1'b1; branch == 1'b0; instruction[31:26] != 6'h02; instruction[31:26] != 6'h03;})
-        // Random J instructions
-        repeat(T) `uvm_do_with(item, {jump == 1'b1; branch == 1'b0; instruction[31:26] == 6'h02;})
-        // Random JAL instructions
-        repeat(T) `uvm_do_with(item, {jump == 1'b1; branch == 1'b0; instruction[31:26] == 6'h03;})
+        `uvm_do_with(item, {jump == 1'b1; instruction[31:26] == J_OP;   branch_pc == 32'hBFC0_0010; instruction[25:0] == 26'h000_0000;})
+        `uvm_do_with(item, {jump == 1'b1; instruction[31:26] == J_OP;   branch_pc == 32'hBFC0_0010; instruction[25:0] == 26'h3FF_FFFF;})
+        `uvm_do_with(item, {jump == 1'b1; instruction[31:26] == JAL_OP; branch_pc == 32'h0000_0010; instruction[25:0] == 26'h010_0000;})
+        `uvm_do_with(item, {jump == 1'b1; instruction[31:26] == JAL_OP; branch_pc == 32'hF000_0000; instruction[25:0] == 26'h3FF_FFFF;})
+        repeat(T) `uvm_do_with(item, {jump == 1'b1; instruction[31:26] == J_OP;})
+        repeat(T) `uvm_do_with(item, {jump == 1'b1; instruction[31:26] == JAL_OP;})
+        `uvm_do_with(item, {jump == 1'b1; instruction[31:26] == SPECIAL_OP; jump_target == 32'h8000_0000;})
+        `uvm_do_with(item, {jump == 1'b1; instruction[31:26] == SPECIAL_OP; jump_target == 32'hFFFF_FFFC;})
+        repeat(T) `uvm_do_with(item, {jump == 1'b1; !(instruction[31:26] inside {J_OP, JAL_OP});})

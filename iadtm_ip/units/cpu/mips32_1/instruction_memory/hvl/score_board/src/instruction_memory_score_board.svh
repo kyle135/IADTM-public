@@ -141,12 +141,13 @@ class instruction_memory_score_board extends uvm_scoreboard;
         cov_flush       = item.flush;
         cov_addr_low    = item.program_counter[3:2];
 
-        // Handle flush events
+        // Each item holds one cycle's inputs and the outputs the next edge registered.
+        // A flush clears the output at that edge.
         if (item.flush) begin
             flush_count++;
             if (item.instruction_valid) begin
                 `uvm_error(get_name(), $sformatf(
-                    "FAIL FLUSH: PC=0x%08h instructionValid should be 0 during flush but got 1",
+                    "FAIL FLUSH: PC=0x%08h instructionValid should be 0 after a flush but got 1",
                     item.program_counter))
                 fail_count++;
             end else begin
@@ -159,7 +160,23 @@ class instruction_memory_score_board extends uvm_scoreboard;
             return;
         end
 
-        // Handle valid instruction delivery
+        // A stall holds the output: the same instruction and valid bit as before the edge
+        if (item.stall) begin
+            stall_hold_count++;
+            if (item.instruction !== item.prev_instruction ||
+                item.instruction_valid !== item.prev_instruction_valid) begin
+                `uvm_error(get_name(), $sformatf(
+                    "FAIL STALL: PC=0x%08h output changed during a stall: %08h/%0b to %08h/%0b",
+                    item.program_counter, item.prev_instruction, item.prev_instruction_valid,
+                    item.instruction, item.instruction_valid))
+                fail_count++;
+            end else
+                pass_count++;
+            instruction_memory_coverage.sample();
+            return;
+        end
+
+        // Otherwise a valid instruction is the word at the program counter of that cycle
         if (item.instruction_valid) begin
             fetch_count++;
 
@@ -252,6 +269,8 @@ class instruction_memory_score_board extends uvm_scoreboard;
         `uvm_info(get_name(), "============================================================", UVM_LOW)
         if (fail_count > 0)
             `uvm_error(get_name(), $sformatf("TEST FAILED with %0d errors", fail_count))
+        else if (fetch_count == 0 || flush_count == 0 || stall_hold_count == 0)
+            `uvm_error(get_name(), "TEST FAILED: no fetch, flush or stall was checked")
         else
             `uvm_info(get_name(), "TEST PASSED", UVM_LOW)
     endfunction : report_phase

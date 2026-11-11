@@ -70,7 +70,8 @@ class  alu_sequence extends uvm_sequence#(alu_sequence_item);
         `include "alu_sequence_compare.svh"
         `include "alu_sequence_multiply_divide.svh"
         `include "alu_sequence_shift.svh"
-        
+        `include "alu_sequence_move.svh"
+
 
     end
     endtask: body

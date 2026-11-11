@@ -220,6 +220,36 @@ module alu_logical
                 {gpr_b_val, gpr_b_dat} = {1'b1, XOR_c};
                 {gpr_o_val, gpr_z_val} = {1'b0, 1'(XOR_c == 0)};
             end : XOR_IMMEDIATE_INSTRUCTION
+            {MOVZ_OP,  5'b?????, 5'b?????, 5'b?????, 5'b?????, MOVZ_FUNC}: begin : MOVE_ON_ZERO_INSTRUCTION
+                //-------------------------------------------------------------
+                //    31    26 25   21 20   16 15   11 10    6 5      0
+                //   .--------.-------.-------.-------.-------.--------.
+                // R | 000000 | aaaaa | bbbbb | ccccc | 00000 | 001010 | MOVZ
+                //   '--------'-------'-------'-------'-------'--------'
+                //      |6|      |5|     |5|     |5|     |5|      |6|
+                // [Name]         Move Conditional on Zero
+                // [Assembly]     MOVZ c, a, b
+                // [Operation]    if GPR[b] = 0 then GPR[c] ← GPR[a]
+                // [Description]  If GPR[b] is zero, GPR[a] is placed into
+                // GPR[c]; otherwise nothing is written.
+                {gpr_c_val, gpr_c_dat} = (gpr_b == {D{1'b0}}) ? {1'b1, gpr_a} : {1'b0, gpr_c};
+                {gpr_o_val, gpr_z_val} = {1'b0, 1'b0};
+            end : MOVE_ON_ZERO_INSTRUCTION
+            {MOVN_OP,  5'b?????, 5'b?????, 5'b?????, 5'b?????, MOVN_FUNC}: begin : MOVE_ON_NOT_ZERO_INSTRUCTION
+                //-------------------------------------------------------------
+                //    31    26 25   21 20   16 15   11 10    6 5      0
+                //   .--------.-------.-------.-------.-------.--------.
+                // R | 000000 | aaaaa | bbbbb | ccccc | 00000 | 001011 | MOVN
+                //   '--------'-------'-------'-------'-------'--------'
+                //      |6|      |5|     |5|     |5|     |5|      |6|
+                // [Name]         Move Conditional on Not Zero
+                // [Assembly]     MOVN c, a, b
+                // [Operation]    if GPR[b] ≠ 0 then GPR[c] ← GPR[a]
+                // [Description]  If GPR[b] is not zero, GPR[a] is placed into
+                // GPR[c]; otherwise nothing is written.
+                {gpr_c_val, gpr_c_dat} = (gpr_b != {D{1'b0}}) ? {1'b1, gpr_a} : {1'b0, gpr_c};
+                {gpr_o_val, gpr_z_val} = {1'b0, 1'b0};
+            end : MOVE_ON_NOT_ZERO_INSTRUCTION
             default: begin
                 AND_a  = {D{1'b0}};
                 AND_b  = {D{1'b0}};

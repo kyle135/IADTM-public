@@ -89,7 +89,7 @@ module mips32_1_exception_env #(parameter int TEST = 0) (
         return u_dut.u_registers.gpr[r];
     endfunction
 
-    // Read from the register file: MFHI and MFLO are no-ops (BUG-040).
+    // Hi and Lo, read from the register file.
     function automatic logic [31:0] hi();
         return u_dut.u_registers.h;
     endfunction
@@ -135,13 +135,37 @@ module mips32_1_exception_env #(parameter int TEST = 0) (
                 rom[4]  = 32'h2405_0004;       // addiu a1, zero, 4
                 rom[5]  = 32'h2406_0064;       // addiu a2, zero, 100
                 rom[6]  = 32'h2407_0001;       // addiu a3, zero, 1
-                rom[7]  = 32'h00C7_0018;       // mult  a2, a3 (Hi:Lo = 0:100; MTLO is a no-op, BUG-040)
+                rom[7]  = 32'h00C7_0018;       // mult  a2, a3 (Hi:Lo = 0:100)
                 rom[10] = (TEST == 3) ? 32'h7085_0000    // madd  a0, a1
                                       : 32'h7085_0004;   // msub  a0, a1
                 rom[11] = 32'h1000_FFFF;       // b .
                 rom[224] = 32'h4009_7000;      // mfc0  t1, EPC    (BFC0_0380 general vector)
                 rom[225] = 32'h400B_6800;      // mfc0  t3, Cause
                 rom[226] = 32'h4200_0018;      // eret
+            end
+            6: begin
+                // Hi/Lo moves and conditional moves (BUG-039, BUG-042)
+                rom[0]  = 32'h2404_0005;       // addiu a0, zero, 5
+                rom[1]  = 32'h2405_0007;       // addiu a1, zero, 7
+                rom[2]  = 32'h0080_0011;       // mthi  a0
+                rom[3]  = 32'h00A0_0013;       // mtlo  a1
+                rom[4]  = 32'h0000_4010;       // mfhi  t0
+                rom[5]  = 32'h0000_4812;       // mflo  t1
+                rom[6]  = 32'h0080_500A;       // movz  t2, a0, zero   (moves)
+                rom[7]  = 32'h0085_580B;       // movn  t3, a0, a1     (moves)
+                rom[8]  = 32'h240C_0066;       // addiu t4, zero, 0x66
+                rom[9]  = 32'h0085_600A;       // movz  t4, a0, a1     (does not move)
+                rom[10] = 32'h240D_0077;       // addiu t5, zero, 0x77
+                rom[11] = 32'h0080_680B;       // movn  t5, a0, zero   (does not move)
+                rom[12] = 32'h0085_0018;       // mult  a0, a1         (Hi:Lo = 0:35)
+                rom[13] = 32'h0000_7012;       // mflo  t6             (right after the mult)
+                rom[14] = 32'h0000_7810;       // mfhi  t7
+                rom[15] = 32'h1000_FFFF;       // b .
+                load_handler(224);
+            end
+            7: begin
+                rom[0] = 32'h0000_000D;        // break
+                load_handler(224);             // BFC0_0380 general vector
             end
             default: begin
                 rom[0] = 32'h2404_1234;        // addiu a0, zero, 0x1234
@@ -182,6 +206,23 @@ module mips32_1_exception_env #(parameter int TEST = 0) (
                 check(hi() == 32'h0,            $sformatf("%s: Hi after interrupt and re-run = 0 (%08h)", name, hi()));
                 check(lo() == expect_lo,        $sformatf("%s: Lo after interrupt and re-run = %0d, one accumulation (%0d)", name, expect_lo, lo()));
             end
+            6: begin
+                check(exc_count == 0,           $sformatf("moves: no exception (%0d taken, Cause %08h)", exc_count, gpr(11)));
+                check(gpr(8)  == 32'd5,         $sformatf("moves: mthi then mfhi = 5 (%08h)", gpr(8)));
+                check(gpr(9)  == 32'd7,         $sformatf("moves: mtlo then mflo = 7 (%08h)", gpr(9)));
+                check(gpr(10) == 32'd5,         $sformatf("moves: movz with rt = 0 moves (%08h)", gpr(10)));
+                check(gpr(11) == 32'd5,         $sformatf("moves: movn with rt != 0 moves (%08h)", gpr(11)));
+                check(gpr(12) == 32'h66,        $sformatf("moves: movz with rt != 0 does not move (%08h)", gpr(12)));
+                check(gpr(13) == 32'h77,        $sformatf("moves: movn with rt = 0 does not move (%08h)", gpr(13)));
+                check(gpr(14) == 32'd35,        $sformatf("moves: mflo right after mult = 35 (%08h)", gpr(14)));
+                check(gpr(15) == 32'd0,         $sformatf("moves: mfhi after mult = 0 (%08h)", gpr(15)));
+                check(hi() == 32'd0 && lo() == 32'd35, $sformatf("moves: Hi:Lo = 0:35 (%08h:%08h)", hi(), lo()));
+            end
+            7: begin
+                check(exc_count == 1,           $sformatf("break: one exception taken (%0d)", exc_count));
+                check(gpr(9)  == 32'hBFC0_0000, $sformatf("break: EPC = BREAK PC (%08h)", gpr(9)));
+                check(gpr(11)[6:2] == 5'd9,     $sformatf("break: ExcCode = Bp (%0d)", gpr(11)[6:2]));
+            end
             default: begin
                 check(exc_count == 0,           $sformatf("pref: no exception (%0d taken, Cause %08h)", exc_count, gpr(11)));
                 check(dbus_count == 0,          $sformatf("pref: no data-bus access (%0d)", dbus_count));
@@ -194,7 +235,7 @@ module mips32_1_exception_env #(parameter int TEST = 0) (
 endmodule
 
 module mips32_1_exception_tb;
-    localparam int N = 6;
+    localparam int N = 8;
     logic [N-1:0] done;
     int           pass [N];
     int           fail [N];
@@ -205,6 +246,8 @@ module mips32_1_exception_tb;
     mips32_1_exception_env #(.TEST(3)) u_env_int_madd   (done[3], pass[3], fail[3]);
     mips32_1_exception_env #(.TEST(4)) u_env_int_msub   (done[4], pass[4], fail[4]);
     mips32_1_exception_env #(.TEST(5)) u_env_pref       (done[5], pass[5], fail[5]);
+    mips32_1_exception_env #(.TEST(6)) u_env_moves      (done[6], pass[6], fail[6]);
+    mips32_1_exception_env #(.TEST(7)) u_env_break      (done[7], pass[7], fail[7]);
 
     initial begin
         wait (&done);

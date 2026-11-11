@@ -62,6 +62,11 @@ class mips32_1_driver extends uvm_driver #(mips32_1_sequence_item);
         mips_intf.d_HREADY = 1'b1;
         mips_intf.hw_irq   = 6'b000000;
 
+        // Boot stub at the reset vector (physical 0x1FC0_0000): every sequence loads its
+        // program at 0x1FC0_0200, so the core jumps there from reset.
+        imem[32'h1FC0_0000] = 32'h0BF0_0080;    // j   0xBFC0_0200
+        imem[32'h1FC0_0004] = 32'h0000_0000;    // nop (delay slot)
+
         wait(mips_intf.i_rst_n === 1'b1);
         @(posedge mips_intf.i_clk);
 
@@ -77,12 +82,14 @@ class mips32_1_driver extends uvm_driver #(mips32_1_sequence_item);
     //-------------------------------------------------------------------------
     virtual task process_seq_items();
     mips32_1_sequence_item item;
+    bit program_loaded = 1'b0;  // instructions loaded since the last run
     begin
         forever begin
             seq_item_port.get_next_item(item);
             case (item.op)
                 MIPS_OP_LOAD_IMEM: begin
                     imem[item.address] = item.data;
+                    program_loaded = 1'b1;
                     `uvm_info("mips32_1_driver",
                         $sformatf("IMEM[%08X] = %08X", item.address, item.data),
                         UVM_HIGH)
@@ -97,6 +104,17 @@ class mips32_1_driver extends uvm_driver #(mips32_1_sequence_item);
                     `uvm_info("mips32_1_driver",
                         $sformatf("RUN for %0d cycles", item.run_cycles),
                         UVM_MEDIUM)
+                    // A newly loaded program runs from reset, through the boot stub.
+                    // Without this the core ran on from wherever the previous program left
+                    // it, and every sequence loads at the same address, so only the program
+                    // in place when the PC first reached 0x1FC0_0200 ever ran (VER-028).
+                    // Later runs of the same program (around an interrupt) continue it.
+                    if (program_loaded) begin
+                        mips_intf.i_rst_n = 1'b0;
+                        repeat (4) @(posedge mips_intf.i_clk);
+                        mips_intf.i_rst_n = 1'b1;
+                        program_loaded = 1'b0;
+                    end
                     executing = 1'b1;
                     repeat (item.run_cycles) @(posedge mips_intf.i_clk);
                     executing = 1'b0;

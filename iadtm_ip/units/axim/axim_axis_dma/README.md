@@ -328,6 +328,7 @@ The following issues were identified and corrected in the RTL:
 | 1 | `axim_axis_dma.sv` | `m_axim_read_addr` port declared as `[31:0]` (hardcoded) | Changed to `[AXA-1:0]` for proper parameterization |
 | 2 | `axim_axis_dma.sv` | `FIFO_Write_Buffer` instantiation used `.AXD(64)` (hardcoded) | Changed to `.AXD(AXD)` to propagate the parameter |
 | 3 | `axim_axis_dma.sv` | `FIFO_Read_Buffer` instantiation used `.AXD(64)` (hardcoded) | Changed to `.AXD(AXD)` to propagate the parameter |
+| 4 | `axim_axis_dma.sv` | Every stream beat came out one beat late, the first as X (1,456 scoreboard errors, `VER-023`): `fifo_to_axis` needs a first-word-fall-through FIFO, data valid while not empty, but `fifo_asynchronous` registers its read data, which arrives the clock after the read enable | A read-ahead stage (`rd_held`, stream clock) keeps the next word in the FIFO's read register and reads again when nothing is held or the held word is consumed (2026-11-10). The UVM test also waits, up to 100 µs, for the 100 MHz stream side to drain before it ends. Questa: 1,461 beats, 0 failures |
 
 ---
 

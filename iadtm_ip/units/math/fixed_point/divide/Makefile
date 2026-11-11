@@ -11,8 +11,8 @@ include $(abspath $(IADTM_IP_DIRECTORY)/inc/tools.mk)
 include $(abspath $(IADTM_IP_DIRECTORY)/units/$(IP_NAME)/$(UNIT_NAME)/$(SUB_NAME)/inc/$(SUB_NAME)_filelist.mk)
 TOPS              := $(TOP_NAME)
 VERILOG_INCLUDE   := $(sort $(ALL_VERILOG_INCLUDE))
-VERILOG_HDL_FILES := $(sort $(ALL_VERILOG_HDL_FILES))
-VERILOG_HVL_FILES := $(sort $(ALL_VERILOG_HVL_FILES))
+VERILOG_HDL_FILES := $(call uniq, $(ALL_VERILOG_HDL_FILES))
+VERILOG_HVL_FILES := $(call uniq, $(ALL_VERILOG_HVL_FILES))
 clean:
 	-rm -rf obj_dir_*
 	-rm -f $(TOP_NAME)_tb *.vcd *.vcd.fst *.jou *.log *.pb *.wdb *.timestamp

@@ -74,14 +74,32 @@ class  alu_sequence_item extends uvm_sequence_item;
     rand logic [D-1:0] SPR_h;               // Special Purpose Register High
     rand logic [D-1:0] SPR_l;               // Special Purpose Register Low
 
-    // A shift by an immediate needs rs = 0 and a shift by a register needs sa = 0; with
-    // other values the word is not that instruction, and the C model rejects it.
-    constraint c_shift_zero_fields {
+    // Fields the architecture requires to be zero are zero, so every word is a legal
+    // encoding of the instruction it names; the alu does not decode some instructions
+    // whose zero fields are set (DIV and DIVU with rd or sa set, SRA with rs set, the
+    // SPECIAL2 multiplies with sa set). CLO and CLZ also need rt = rd.
+    constraint c_zero_fields {
         if (instruction.r_instruction.instruction_fields.OpCode == SPECIAL_OP) {
-            if (instruction.r_instruction.instruction_fields.FuncCode inside {SLL_FUNC, SRL_FUNC, SRA_FUNC})
+            // rs: shifts by an immediate
+            if (instruction.r_instruction.instruction_fields.FuncCode inside {SLL_FUNC, SRL_FUNC, SRA_FUNC, MFHI_FUNC, MFLO_FUNC})
                 instruction.r_instruction.instruction_fields.RegisterAddress_A == 5'd0;
-            if (instruction.r_instruction.instruction_fields.FuncCode inside {SLLV_FUNC, SRLV_FUNC, SRAV_FUNC})
+            // rt: moves from or to Hi and Lo
+            if (instruction.r_instruction.instruction_fields.FuncCode inside {MFHI_FUNC, MFLO_FUNC, MTHI_FUNC, MTLO_FUNC})
+                instruction.r_instruction.instruction_fields.RegisterAddress_B == 5'd0;
+            // rd: moves to Hi and Lo, multiply and divide into Hi and Lo
+            if (instruction.r_instruction.instruction_fields.FuncCode inside {MTHI_FUNC, MTLO_FUNC, MULT_FUNC, MULTU_FUNC, DIV_FUNC, DIVU_FUNC})
+                instruction.r_instruction.instruction_fields.RegisterAddress_C == 5'd0;
+            // sa: everything but the shifts by an immediate
+            if (!(instruction.r_instruction.instruction_fields.FuncCode inside {SLL_FUNC, SRL_FUNC, SRA_FUNC}))
                 instruction.r_instruction.instruction_fields.ShiftAmount == 5'd0;
+        }
+        if (instruction.r_instruction.instruction_fields.OpCode == SPECIAL2_OP) {
+            instruction.r_instruction.instruction_fields.ShiftAmount == 5'd0;
+            if (instruction.r_instruction.instruction_fields.FuncCode inside {MADD_FUNC, MADDU_FUNC, MSUB_FUNC, MSUBU_FUNC})
+                instruction.r_instruction.instruction_fields.RegisterAddress_C == 5'd0;
+            if (instruction.r_instruction.instruction_fields.FuncCode inside {CLO_FUNC, CLZ_FUNC})
+                instruction.r_instruction.instruction_fields.RegisterAddress_B ==
+                instruction.r_instruction.instruction_fields.RegisterAddress_C;
         }
     }
     //---------------------------------------------------------------------------------------------

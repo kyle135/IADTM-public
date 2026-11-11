@@ -129,7 +129,7 @@ class mips32_1_sequence_exception extends uvm_sequence #(mips32_1_sequence_item)
         program_mem.push_back({ADDIU_OP, 5'd0, 5'd5, 16'd200}); // $5 = 200
 
         // BREAK — triggers Bp exception; CP0 captures EPC=this_PC, Status.EXL=1
-        // {SPECIAL_OP, 20'b0, BREAK_FUNC}  = {6'h00, 20'd0, 6'h0B}
+        // {SPECIAL_OP, 20'b0, BREAK_FUNC}  = {6'h00, 20'd0, 6'h0D}
         program_mem.push_back({SPECIAL_OP, 20'd0, BREAK_FUNC}); // BREAK code=0
 
         // Unreachable after BREAK

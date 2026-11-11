@@ -42,41 +42,49 @@ class instruction_memory_cpu_monitor extends uvm_monitor;
         monitor();
     endtask : run_phase
 
+    // instruction and instructionValid are registered: the values after an edge answer the
+    // program counter, Stall and Flush of the cycle before it. (Pairing the program counter
+    // with the instruction on the same edge failed once the line buffer, the line port and
+    // early restart made deliveries one cycle apart, VER-034.) Each cycle this publishes the
+    // previous cycle's inputs with the outputs they produced and the outputs before them,
+    // sampled 2 ns after the edge: the driver applies inputs 1 ns after it.
     virtual task monitor();
         instruction_memory_cpu_sequence_item item;
+        bit [31:0] last_pc;
+        bit        last_stall;
+        bit        last_flush;
+        bit [31:0] last_instruction;
+        bit        last_valid;
 
         // Wait for reset deassertion
         @(posedge intf.i_rst_n);
         @(posedge intf.i_clk);
+        #2;
+        last_pc          = intf.program_counter;
+        last_stall       = intf.Stall;
+        last_flush       = intf.Flush;
+        last_instruction = intf.instruction;
+        last_valid       = intf.instructionValid;
 
         forever begin
             @(posedge intf.i_clk);
+            #2;
+            item = instruction_memory_cpu_sequence_item::type_id::create("cpu_item");
+            item.program_counter        = last_pc;
+            item.stall                  = last_stall;
+            item.flush                  = last_flush;
+            item.instruction            = intf.instruction;
+            item.instruction_valid      = intf.instructionValid;
+            item.prev_instruction       = last_instruction;
+            item.prev_instruction_valid = last_valid;
+            `uvm_info("instruction_memory_cpu_monitor", item.convert2string(), UVM_HIGH)
+            cpu_ap.write(item);
 
-            // Observe when instructionValid is asserted (successful fetch delivery)
-            if (intf.instructionValid) begin
-                item = instruction_memory_cpu_sequence_item::type_id::create("cpu_item");
-                item.program_counter   = intf.program_counter;
-                item.stall             = intf.Stall;
-                item.flush             = intf.Flush;
-                item.instruction       = intf.instruction;
-                item.instruction_valid = intf.instructionValid;
-
-                `uvm_info("instruction_memory_cpu_monitor", $sformatf("VALID: %s", item.convert2string()), UVM_HIGH)
-                cpu_ap.write(item);
-            end
-
-            // Also observe flush events for coverage
-            if (intf.Flush) begin
-                item = instruction_memory_cpu_sequence_item::type_id::create("cpu_flush_item");
-                item.program_counter   = intf.program_counter;
-                item.stall             = intf.Stall;
-                item.flush             = intf.Flush;
-                item.instruction       = intf.instruction;
-                item.instruction_valid = 1'b0;  // Flush invalidates
-
-                `uvm_info("instruction_memory_cpu_monitor", $sformatf("FLUSH: %s", item.convert2string()), UVM_HIGH)
-                cpu_ap.write(item);
-            end
+            last_pc          = intf.program_counter;
+            last_stall       = intf.Stall;
+            last_flush       = intf.Flush;
+            last_instruction = intf.instruction;
+            last_valid       = intf.instructionValid;
         end
     endtask : monitor
 

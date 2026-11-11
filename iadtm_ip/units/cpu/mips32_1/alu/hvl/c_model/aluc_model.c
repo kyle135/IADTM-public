@@ -1,28 +1,40 @@
-// #include "svdpi.h"
-#include "stdio.h"
-#include <stdlib.h>
+//-----------------------------------------------------------------------------
+// Licensing:    It's All Digital To Me © 2018 by Kyle D. Gilsdorf is licensed
+//               under Creative Commons Attribution 4.0 International.
+// Company:      It's All Digital To Me
+// Engineer:     Kyle D. Gilsdorf (Kyle.Gilsdorf@asu.edu)
+// Module Name:  aluc_model
+// Description:  Reference model of the mips32_1 alu, called from alu_predictor
+//               through DPI-C.
+//
+// One call models one instruction in EX. It returns the value written to the
+// GPR (rd for SPECIAL and SPECIAL2 instructions, rt for I-type ones), the Hi and
+// Lo values, the overflow and zero flags, and which of the GPR, Hi and Lo the
+// instruction writes:
+//
+//   write_enables bit 0   the GPR (result in gpr_c_result)
+//   write_enables bit 1   Hi      (result in SPR_h_result)
+//   write_enables bit 2   Lo      (result in SPR_l_result)
+//
+// Values that are not written are returned unchanged (gpr_c, SPR_h, SPR_l).
+// The return value is 0 for an instruction the alu executes and 1 for any other,
+// which writes nothing.
+//
+// Results follow the MIPS32 Architecture For Programmers, Volume II. Where the
+// architecture leaves a result UNPREDICTABLE, the model follows the alu's
+// divider (math/fixed_point/divide): a zero divisor gives a quotient of all ones
+// and a remainder equal to the dividend, and 0x80000000 / -1 gives 0x80000000
+// with remainder 0.
+//
+// The zero flag is not architectural and the core does not read it. The model
+// reproduces the alu's rule for each instruction: the result is zero for the
+// add, subtract, logical and set-on-less-than instructions (for ADD that has
+// overflowed, the unchanged destination value) and for CLO, and the flag is
+// clear for every other instruction. The overflow flag is set by ADD, ADDI and
+// SUB when the signed result overflows; the destination is then not written.
+//-----------------------------------------------------------------------------
+#include <stdio.h>
 #include <stdint.h>
-
-#include "add.h"
-#include "compare.h"
-#include "count_leading.h"
-#include "divide.h"
-#include "multiply.h"
-#include "shift_rotate.h"
-
-// Global Variables because....
-int OpCode;     // OpCode
-int ra;         // Register A Location
-int rb;         // Register C Location
-int rc;         // Register C Location
-int offset;     // Offset
-int immediate;  // Immediate Value
-int funct;      // Function Code
-int gpr_a_dat;  // General Purpose Register A Data
-int gpr_b_dat;  // General Purpose Register B Data
-int gpr_c_dat;  // General Purpose Register C Data
-int SPR_h_dat;  // Special Purpose Register High Data
-int SPR_l_dat;  // Special Purpose Register Low Data
 
 //-----------------------------------------------------------------------------
 // Op Codes
@@ -31,35 +43,54 @@ int SPR_l_dat;  // Special Purpose Register Low Data
 #define SPECIAL2_OP 0x1C
 #define ADDI_OP     0x08
 #define ADDIU_OP    0x09
-#define ANDI_OP     0x0C
-#define ORI_OP      0x0D
 #define SLTI_OP     0x0A
 #define SLTIU_OP    0x0B
+#define ANDI_OP     0x0C
+#define ORI_OP      0x0D
 #define XORI_OP     0x0E
 //-----------------------------------------------------------------------------
-// Functions
+// SPECIAL functions
 //-----------------------------------------------------------------------------
-#define ADD_FUNC    0x20
-#define AND_FUNC    0x24
-#define ADDU_FUNC   0x21
-#define CLO_FUNC    0x21
-#define CLZ_FUNC    0x20
-#define DIV_FUNC    0x1A
-#define DIVU_FUNC   0x1B
-#define MADD_FUNC   0x00
-#define MADDU_FUNC  0x01
-#define MSUB_FUNC   0x04
-#define MSUBU_FUNC  0x05
-#define MUL_FUNC    0x02
+#define SLL_FUNC    0x00
+#define SRL_FUNC    0x02
+#define SRA_FUNC    0x03
+#define SLLV_FUNC   0x04
+#define SRLV_FUNC   0x06
+#define SRAV_FUNC   0x07
+#define MOVZ_FUNC   0x0A
+#define MOVN_FUNC   0x0B
+#define MFHI_FUNC   0x10
+#define MTHI_FUNC   0x11
+#define MFLO_FUNC   0x12
+#define MTLO_FUNC   0x13
 #define MULT_FUNC   0x18
 #define MULTU_FUNC  0x19
-#define NOR_FUNC    0x27
-#define OR_FUNC     0x25
-#define SLT_FUNC    0x2A
-#define SLTU_FUNC   0x2B
+#define DIV_FUNC    0x1A
+#define DIVU_FUNC   0x1B
+#define ADD_FUNC    0x20
+#define ADDU_FUNC   0x21
 #define SUB_FUNC    0x22
 #define SUBU_FUNC   0x23
+#define AND_FUNC    0x24
+#define OR_FUNC     0x25
 #define XOR_FUNC    0x26
+#define NOR_FUNC    0x27
+#define SLT_FUNC    0x2A
+#define SLTU_FUNC   0x2B
+//-----------------------------------------------------------------------------
+// SPECIAL2 functions
+//-----------------------------------------------------------------------------
+#define MADD_FUNC   0x00
+#define MADDU_FUNC  0x01
+#define MUL_FUNC    0x02
+#define MSUB_FUNC   0x04
+#define MSUBU_FUNC  0x05
+#define CLZ_FUNC    0x20
+#define CLO_FUNC    0x21
+
+#define WRITE_GPR   0x1
+#define WRITE_HI    0x2
+#define WRITE_LO    0x4
 
 // The bench imports c_alu through DPI-C, which links by its C name; Verilator compiles
 // this file as C++, so declare it with C linkage (the definition below inherits it).
@@ -80,26 +111,46 @@ int32_t c_alu(
     int32_t * SPR_h_result,
     int32_t * SPR_l_result,
     int32_t * SPR_o_result,
-    int32_t * SPR_z_result
+    int32_t * SPR_z_result,
+    int32_t * write_enables
 );
 
-void instruction_partition(int instruction) {
-    OpCode    = (instruction >> 26) & ((1 <<  6) - 1); /* 6 most significant gpr_bts  */
-    funct     = (instruction      ) & ((1 <<  6) - 1); /* 6 least significant gpr_bts */
-    ra        = (instruction >> 21) & ((1 <<  5) - 1); /* source register */
-    rb        = (instruction >> 16) & ((1 <<  5) - 1); /* source register */
-    rc        = (instruction >> 11) & ((1 <<  5) - 1); /* destination register */
-    offset    = (instruction >>  6) & ((1 <<  5) - 1); /* offset */
-    immediate = (instruction      ) & ((1 << 16) - 1); /* immediate */
+// Leading zeros of a 32-bit word, 32 for zero.
+static uint32_t leading_zeros(uint32_t x) {
+    uint32_t n = 0;
+    for (int bit = 31; bit >= 0; bit--) {
+        if ((x >> bit) & 1u) break;
+        n++;
+    }
+    return n;
 }
 
-int signExtension(int instr) {
-    int value = (0x0000FFFF & instr);
-    int mask = 0x00008000;
-    if (mask & instr) {
-        value += 0xFFFF0000;
+// Divide as the alu's divider does (see the header).
+static void divide(uint32_t a, uint32_t b, int is_signed, uint32_t * q, uint32_t * r) {
+    if (b == 0) {
+        *q = 0xFFFFFFFFu;
+        *r = a;
     }
-    return value;
+    else if (a == 0) {
+        *q = 0;
+        *r = 0;
+    }
+    else if (is_signed) {
+        if ((a == 0x80000000u) && (b == 0xFFFFFFFFu)) {
+            *q = 0x80000000u;
+            *r = 0;
+        }
+        else {
+            // C division truncates toward zero and the remainder takes the dividend's
+            // sign, as MIPS DIV specifies.
+            *q = (uint32_t) ((int32_t) a / (int32_t) b);
+            *r = (uint32_t) ((int32_t) a % (int32_t) b);
+        }
+    }
+    else {
+        *q = a / b;
+        *r = a % b;
+    }
 }
 
 int32_t c_alu(
@@ -116,549 +167,155 @@ int32_t c_alu(
     int32_t * SPR_h_result,
     int32_t * SPR_l_result,
     int32_t * SPR_o_result,
-    int32_t * SPR_z_result
+    int32_t * SPR_z_result,
+    int32_t * write_enables
 ) {
-    // Local Varibles
-    uint32_t temp_uint32; // Temp
-    uint64_t temp_uint64; // Result
-    uint8_t  o; // Overflow
-    uint8_t  z; // zero
+    const uint32_t op    = ((uint32_t) instruction >> 26) & 0x3F;
+    const uint32_t funct = ((uint32_t) instruction      ) & 0x3F;
+    const uint32_t sa    = ((uint32_t) instruction >>  6) & 0x1F;
+    const uint32_t imm   = ((uint32_t) instruction      ) & 0xFFFF;
+    const uint32_t simm  = (uint32_t) (int32_t) (int16_t) imm;   // sign-extended
+    const uint32_t a     = (uint32_t) gpr_a;
+    const uint32_t b     = (uint32_t) gpr_b;
+    const uint32_t hilo_lo = (uint32_t) SPR_l;
+    const uint32_t hilo_hi = (uint32_t) SPR_h;
+    const uint64_t hilo  = ((uint64_t) hilo_hi << 32) | hilo_lo;
 
-    instruction_partition(instruction);
+    uint32_t result = (uint32_t) gpr_c;   // GPR value written (rd or rt)
+    uint32_t hi     = hilo_hi;
+    uint32_t lo     = hilo_lo;
+    int      we     = 0;                  // WRITE_* bits
+    int      o      = 0;                  // overflow flag
+    int      z      = 0;                  // zero flag
+    int      known  = 1;
+    uint64_t product;
+    int64_t  sum;
 
-    switch(OpCode) {
+    (void) program_counter;
+
+    switch (op) {
         case SPECIAL_OP:
-            switch(funct) {
-                case ADD_FUNC:
-                    //---------------------------------------------------------
-                    //    31    26 25   21 20   16 15   11 10    6 5      0
-                    //   .--------.-------.-------.-------.-------.--------.
-                    // R | 000000 | aaaaa | bbbbb | ccccc | 00000 | 100000 | ADD
-                    //   '--------'-------'-------'-------'-------'--------'
-                    //      |6|      |5|     |5|     |5|     |5|     |6|
-                    // [Name]         add Word (overflow)
-                    // [Assembly]     ADD c, a, b
-                    // [Operation]    {OF, GPR[c]} <- GPR[a] + GPR[b]
-                    // [Description]  The 32-bit value in GPR[a] is added to
-                    // the 32-bit value in GPR[b] to produce a 32-bit result
-                    // stored in GPR[c].
-                    temp_uint64 = signed_add_32(gpr_a, gpr_b);
-                    *gpr_a_result = gpr_a;
-                    *gpr_b_result = gpr_b;
-                    *SPR_o_result = (uint8_t) (((int64_t) temp_uint64 >> 32) & 0x1);
-                    if (((uint8_t) *SPR_o_result) & 0x1) {
-                        // • If the addition results in 32-bit 2’s complement
-                        //   arithmetic overflow, the destination register is
-                        //   not modified and an Integer Overflow exception
-                        //   occurs.
-                        *gpr_c_result = gpr_c;
-                    }
-                    else {
-                        // • If the addition does not overflow, the 32-bit
-                        //   result is placed into GPR[c].
-                        *gpr_c_result = (uint32_t) (temp_uint64 & 0xFFFFFFFF);
-
-                    }
-                    *SPR_z_result = (uint8_t) ((uint32_t) *gpr_c_result) == 0;
-                    *SPR_h_result = SPR_h;
-                    *SPR_l_result = SPR_l;
-                    return 0;
-                case ADDU_FUNC:
-                    //---------------------------------------------------------
-                    //    31    26 25   21 20   16 15   11 10    6  5     0
-                    //   .--------.-------.-------.-------.-------.--------.
-                    // R | 000000 | aaaaa | bbbbb | ccccc | 00000 | 100001 | ADDU
-                    //   '--------'-------'-------'-------'-------'--------'
-                    //      |6|      |5|     |5|     |5|     |5|     |6|
-                    // [Name]        add Unsigned Word
-                    // [Assembly]    ADDU   c, a, b
-                    // [Operation]   GPR[c] = GPR[a] + GPR[b]
-                    // [Description] The 32-bit word value in GPR[b] is added
-                    // to the 32-bit value in GPR[a] and the 32-bit arithmetic
-                    // result is placed into GPR[c]. No Integer Overflow
-                    // exception occurs under any circumstances.
-                    temp_uint64 = unsigned_add_32(gpr_a, gpr_b);
-                    *gpr_a_result = gpr_a;
-                    *gpr_b_result = gpr_b;
-                    *gpr_c_result = (uint32_t) (temp_uint64 & 0xFFFFFFFF);
-                    *SPR_z_result = ((uint32_t) (temp_uint64 & 0xFFFFFFFF) == 0);
-                    *SPR_o_result = 0x0;
-                    *SPR_h_result = SPR_h;
-                    *SPR_l_result = SPR_l;
-                    return 0;
-                case AND_FUNC:
-                    //---------------------------------------------------------
-                    //    31    26 25   21 20   16 15   11 10    6 5      0
-                    //   .--------.-------.-------.-------.-------.--------.
-                    // R | 000000 | aaaaa | bbbbb | ccccc | 00000 | 100100 | AND
-                    //   '--------'-------'-------'-------'-------'--------'
-                    //      |6|      |5|     |5|     |5|     |5|     |6|
-                    // [Name]         AND
-                    // [Assembly]     AND c, a, b
-                    // [Operation]    GPR[c] <- (GPR[a] & GPR[b])
-                    // [Description]  Combine the contents of GPR[a] and GPR[b]
-                    // in a bitwise logical AND operation and place
-                    // the result into GPR[c].
-                    *gpr_a_result = gpr_a;
-                    *gpr_b_result = gpr_b;
-                    *gpr_c_result = (gpr_a & gpr_b);
-                    *SPR_z_result = (*gpr_c_result == 0);
-                    *SPR_o_result = 0x0;
-                    *SPR_h_result = SPR_h;
-                    *SPR_l_result = SPR_l;
-                    return 0;
-                case DIV_FUNC:
-                    return 0;
-                case DIVU_FUNC:
-                    return 0;
+            switch (funct) {
+                // Shifts: rd = rt shifted by sa, or by GPR[rs][4:0] for the variable forms
+                case SLL_FUNC:  result = b << sa;                                 we = WRITE_GPR; break;
+                case SRL_FUNC:  result = b >> sa;                                 we = WRITE_GPR; break;
+                case SRA_FUNC:  result = (uint32_t) ((int32_t) b >> sa);          we = WRITE_GPR; break;
+                case SLLV_FUNC: result = b << (a & 0x1F);                         we = WRITE_GPR; break;
+                case SRLV_FUNC: result = b >> (a & 0x1F);                         we = WRITE_GPR; break;
+                case SRAV_FUNC: result = (uint32_t) ((int32_t) b >> (a & 0x1F));  we = WRITE_GPR; break;
+                // Conditional moves: rd = rs when rt is zero (MOVZ) or nonzero (MOVN)
+                case MOVZ_FUNC: if (b == 0) { result = a; we = WRITE_GPR; } break;
+                case MOVN_FUNC: if (b != 0) { result = a; we = WRITE_GPR; } break;
+                // Hi and Lo moves
+                case MFHI_FUNC: result = hilo_hi; we = WRITE_GPR; break;
+                case MFLO_FUNC: result = hilo_lo; we = WRITE_GPR; break;
+                case MTHI_FUNC: hi = a;           we = WRITE_HI;  break;
+                case MTLO_FUNC: lo = a;           we = WRITE_LO;  break;
+                // Multiply and divide into Hi and Lo
                 case MULT_FUNC:
-                    return 0;
+                    product = (uint64_t) ((int64_t) (int32_t) a * (int64_t) (int32_t) b);
+                    hi = (uint32_t) (product >> 32); lo = (uint32_t) product;
+                    we = WRITE_HI | WRITE_LO;
+                    break;
                 case MULTU_FUNC:
-                    return 0;
-                case NOR_FUNC:
-                    //---------------------------------------------------------
-                    //    31    26 25   21 20   16 15   11 10    6 5      0
-                    //   .--------.-------.-------.-------.-------.--------.
-                    // R | 000000 | aaaaa | bbbbb | ccccc | 00000 | 100111 | NOR
-                    //   '--------'-------'-------'-------'-------'--------'
-                    //      |6|      |5|     |5|     |5|     |5|     |6|
-                    // [Name]         NOR
-                    // [Assembly]     NOR c, a, b
-                    // [Operation]    GPR[c] <- ~(GPR[a] | GPR[b])
-                    // [Description]  Combine the contents of GPR[a] and GPR[b]
-                    // in a bitwise logical NOR operation and place
-                    // the result into GPR[c].
-                    *gpr_a_result = gpr_a;
-                    *gpr_b_result = gpr_b;
-                    *gpr_c_result = ~(gpr_a | gpr_b);
-                    *SPR_z_result = (*gpr_c_result == 0);
-                    *SPR_o_result = 0x0;
-                    *SPR_h_result = SPR_h;
-                    *SPR_l_result = SPR_l;
-                    return 0;
-                case OR_FUNC:
-                    //---------------------------------------------------------
-                    //    31    26 25   21 20   16 15   11 10    6 5      0
-                    //   .--------.-------.-------.-------.-------.--------.
-                    // R | 000000 | aaaaa | bbbbb | ccccc | 00000 | 100101 | OR
-                    //   '--------'-------'-------'-------'-------'--------'
-                    //      |6|      |5|     |5|     |5|     |5|     |6|
-                    // [Name]         OR
-                    // [Assembly]     OR c, a, b
-                    // [Operation]    GPR[c] <- GPR[a] | GPR[b]
-                    // [Description]  Combine the contents of GPR[a] and GPR[b]
-                    // in a bitwise logical OR operation and place
-                    // the result into GPR[c].
-                    *gpr_a_result = gpr_a;
-                    *gpr_b_result = gpr_b;
-                    *gpr_c_result = gpr_a | gpr_b;
-                    *SPR_z_result =(*gpr_c_result == 0);
-                    *SPR_o_result = 0x0;
-                    *SPR_h_result = SPR_h;
-                    *SPR_l_result = SPR_l;
-                    return 0;
-                case SLT_FUNC:
-                    //---------------------------------------------------------
-                    //    31    26 25   21 20   16 15   11 10    6 5      0
-                    //   .--------.-------.-------.-------.-------.--------.
-                    // R | 000000 | aaaaa | bbbbb | ccccc | 00000 | 101010 | SLT
-                    //   '--------'-------'-------'-------'-------'--------'
-                    //      |6|      |5|     |5|     |5|     |5|     |6|
-                    // [Name]        Set On Less Than
-                    // [Assembly]    SLT c, a, b
-                    // [Operation]   GPR[c] = count_leading_ones(GPR[a])
-                    // [Description]
-                    // compare the contents of GPR rs and GPR rt as signed
-                    // integers and record the Boolean result of the comparison
-                    // in GPR rd. If GPR rs is less than GPR rt the result is 1
-                    // (true), otherwise 0 (false).
-                    // The arithmetic comparison does not cause an Integer
-                    // Overflow exception
-                    *gpr_a_result = gpr_a;
-                    *gpr_b_result = gpr_b;
-                    *gpr_c_result = (int32_t) gpr_a < (int32_t) gpr_b;
-                    *SPR_z_result =(*gpr_c_result == 0);
-                    *SPR_o_result = 0x0;
-                    *SPR_h_result = SPR_h;
-                    *SPR_l_result = SPR_l;
-                    return 0;
-                case SLTU_FUNC:
-                  //---------------------------------------------------------
-                    //    31    26 25   21 20   16 15   11 10    6 5      0
-                    //   .--------.-------.-------.-------.-------.--------.
-                    // R | 000000 | aaaaa | bbbbb | ccccc | 00000 | 101010 | SLT
-                    //   '--------'-------'-------'-------'-------'--------'
-                    //      |6|      |5|     |5|     |5|     |5|     |6|
-                    // [Name]        Set On Less Than
-                    // [Assembly]    SLT c, a, b
-                    // [Operation]   GPR[c] = count_leading_ones(GPR[a])
-                    // [Description]
-                    // compare the contents of GPR rs and GPR rt as signed
-                    // integers and record the Boolean result of the comparison
-                    // in GPR rd. If GPR rs is less than GPR rt the result is 1
-                    // (true), otherwise 0 (false).
-                    // The arithmetic comparison does not cause an Integer
-                    // Overflow exception
-                    *gpr_a_result = gpr_a;
-                    *gpr_b_result = gpr_b;
-                    *gpr_c_result = (int32_t) gpr_a < (int32_t) gpr_b;
-                    *SPR_z_result =(*gpr_c_result == 0);
-                    *SPR_o_result = 0x0;
-                    *SPR_h_result = SPR_h;
-                    *SPR_l_result = SPR_l;
-                    return 0;
+                    product = (uint64_t) a * (uint64_t) b;
+                    hi = (uint32_t) (product >> 32); lo = (uint32_t) product;
+                    we = WRITE_HI | WRITE_LO;
+                    break;
+                case DIV_FUNC:  divide(a, b, 1, &lo, &hi); we = WRITE_HI | WRITE_LO; break;
+                case DIVU_FUNC: divide(a, b, 0, &lo, &hi); we = WRITE_HI | WRITE_LO; break;
+                // Add and subtract; ADD and SUB do not write on signed overflow
+                case ADD_FUNC:
+                    sum = (int64_t) (int32_t) a + (int64_t) (int32_t) b;
+                    o = (sum != (int64_t) (int32_t) sum);
+                    if (!o) { result = (uint32_t) sum; we = WRITE_GPR; }
+                    z = (result == 0);   // the unchanged destination value on overflow
+                    break;
+                case ADDU_FUNC: result = a + b; we = WRITE_GPR; z = (result == 0); break;
                 case SUB_FUNC:
-                    //-----------------------------------------------------------------------------
-                    //    31    26 25   21 20   16 15   11 10    6 5      0
-                    //   .--------.-------.-------.-------.-------.--------.
-                    // R | 000000 | aaaaa | bbbbb | ccccc | 00000 | 100010 |
-                    //   '--------'-------'-------'-------'-------'--------'
-                    //       |6|     |5|     |5|     |5|     |5|     |6|
-                    // [Name]        Subtraction with overflow
-                    // [Assembly]    SUB  c, a, b
-                    // [Operation]   GPR[c] = GPR[a] - GPR[b]
-                    // [Description] The 32-bit word value in GPR[b] is
-                    // subtracted from the 32-bit word value in GPR[a] to
-                    // produce a 32-bit result.
-                    temp_uint64 = SignedSubtract_32(gpr_a, gpr_b);
-                    *gpr_a_result = gpr_a;
-                    *gpr_b_result = gpr_b;
-                    *SPR_o_result = (temp_uint64 >> 32) & 0x1;
-                    // If the subtraction results in 32-bit 2's complement
-                    // arithmetic overflow, then the destination register is
-                    // not modified and an Integer Overflow exception occurs.
-                    if (*SPR_o_result & 0x1) {
-                        *gpr_c_result = gpr_c;
-                        *SPR_z_result = (gpr_c == 0);
-                    }
-                    // If it does not overflow, the 32-bit result is placed
-                    // into GPR[c]
-                    else {
-                        *gpr_c_result = (uint32_t) (temp_uint64 & 0xFFFFFFFF);
-                        *SPR_z_result = ((uint32_t) (temp_uint64 & 0xFFFFFFFF) == 0);
-                    }
-                    *SPR_h_result = SPR_h;
-                    *SPR_l_result = SPR_l;
-                    return 0;
-                case SUBU_FUNC:
-                    //-----------------------------------------------------------------------------
-                    //    31    26 25   21 20   16 15   11 10    6 5      0
-                    //   .--------.-------.-------.-------.-------.--------.
-                    // R | 000000 | aaaaa | bbbbb | ccccc | 00000 | 100011 | SUBU
-                    //   '--------'-------'-------'-------'-------'--------'
-                    //      |6|      |5|     |5|     |5|     |5|     |6|
-                    // [Name]        Subtraction Unsigned Word
-                    // [Assembly]    SUBU c, a, b
-                    // [Operation]   GPR[c] = GPR[a] - GPR[b]
-                    // [Description] The 32-bit word value in GPR rt is
-                    // subtracted from the 32-bit value in GPR rs and the 32-
-                    // bit arithmetic result is placed into GPR rd.
-                    // No integer overflow exception occurs under any
-                    // circumstances
-                    *gpr_a_result = gpr_a;
-                    *gpr_b_result = gpr_b;
-                    temp_uint64 = UnsignedSubtract_32(gpr_a, gpr_b);
-                    *gpr_c_result = (uint32_t) (temp_uint64 & 0xFFFFFFFF);
-                    *SPR_z_result = ((uint32_t) (temp_uint64 & 0xFFFFFFFF) == 0);
-                    *SPR_o_result = 0x0;
-                    *SPR_h_result = SPR_h;
-                    *SPR_l_result = SPR_l;
-                    return 0;
-                case XOR_FUNC:
-                    //---------------------------------------------------------
-                    //    31    26 25   21 20   16 15   11 10    6 5      0
-                    //   .--------.-------.-------.-------.-------.--------.
-                    // R | 000000 | aaaaa | bbbbb | ccccc | 00000 | 100110 | XOR
-                    //   '--------'-------'-------'-------'-------'--------'
-                    //      |6|      |5|     |5|     |5|     |5|     |6|
-                    // [Name]         Exclusive OR
-                    // [Assembly]     XOR c, a, b
-                    // [Operation]    GPR[c] <- GPR[a] ^ GPR[b]
-                    // [Description]  Combine the contents of GPR[a] and GPR[b]
-                    // in a bitwise logical exclusive OR operation and place
-                    // the result into GPR[c].
-                    *gpr_a_result = gpr_a;
-                    *gpr_b_result = gpr_b;
-                    *gpr_c_result = gpr_a ^ gpr_b;
-                    *SPR_z_result = ((uint32_t) *gpr_c_result == 0);
-                    *SPR_o_result = 0x0;
-                    *SPR_h_result = SPR_h;
-                    *SPR_l_result = SPR_l;
-                    return 0;
-                default:
-                    printf("Error: Unrecognized opcode 0x%02X [0x%08X].\n", OpCode, instruction);
-                    return -1;
+                    sum = (int64_t) (int32_t) a - (int64_t) (int32_t) b;
+                    o = (sum != (int64_t) (int32_t) sum);
+                    if (!o) { result = (uint32_t) sum; we = WRITE_GPR; }
+                    z = ((uint32_t) sum == 0);
+                    break;
+                case SUBU_FUNC: result = a - b; we = WRITE_GPR; z = (result == 0); break;
+                // Logical
+                case AND_FUNC:  result = a & b;    we = WRITE_GPR; z = (result == 0); break;
+                case OR_FUNC:   result = a | b;    we = WRITE_GPR; z = (result == 0); break;
+                case XOR_FUNC:  result = a ^ b;    we = WRITE_GPR; z = (result == 0); break;
+                case NOR_FUNC:  result = ~(a | b); we = WRITE_GPR; z = (result == 0); break;
+                // Set on less than
+                case SLT_FUNC:  result = ((int32_t) a < (int32_t) b); we = WRITE_GPR; z = (result == 0); break;
+                case SLTU_FUNC: result = (a < b);                     we = WRITE_GPR; z = (result == 0); break;
+                default: known = 0; break;
             }
-            return -1;
+            break;
         case SPECIAL2_OP:
-            switch(funct) {
-                case CLO_FUNC:
-                    //---------------------------------------------------------
-                    //    31    26 25   21 20   16 15   11 10    6 5      0
-                    //   .--------.-------.-------.-------.-------.--------.
-                    // R | 000000 | aaaaa | bbbbb | ccccc | 00000 | 100001 | CLO
-                    //   '--------'-------'-------'-------'-------'--------'
-                    //      |6|      |5|     |5|     |5|     |5|     |6|
-                    // [Assembly]    CLO  c, a
-                    // [Operation]   GPR[c] = count_leading_ones(GPR[a])
-                    // [Description] Bits 31..0 of GPR[a] are scanned from most
-                    // significant to least significant bit. The number of
-                    // leading ones is counted and the result is written to 
-                    // GPR[c]. If all of bits 31..0 were set in GPR[a], the 
-                    // result written to GPR[c] is 32.
-                    // [Restrictions]
-                    // To be compliant with the MIPS32 and MIPS64 Architecture,
-                    // software must place the same GPR number in both the 
-                    // GPR[b] and GPR[c] fields of the instruction. The 
-                    // operation of the instruction is UNPREDICTABLE if the 
-                    // GPR[b] and  GPR[c] fields of the instruction contain 
-                    // different values.
-                    temp_uint32 = count_leading_ones_32(gpr_a);
-                    printf("CLO(%08x) = %d\n", gpr_a, temp_uint32);
-                    *gpr_a_result = gpr_a;
-                    *gpr_b_result = (gpr_a == 0xFFFFFFFF) ? 32 : temp_uint32;
-                    *gpr_c_result = (gpr_a == 0xFFFFFFFF) ? 32 : temp_uint32;
-                    *SPR_z_result = ((uint32_t) temp_uint32 == 0);
-                    *SPR_o_result = 0x0;
-                    *SPR_h_result = SPR_h;
-                    *SPR_l_result = SPR_l;
-                    return 0;
-                case CLZ_FUNC:
-                    //---------------------------------------------------------
-                    //    31    26 25   21 20   16 15   11 10    6 5      0
-                    //   .--------.-------.-------.-------.-------.--------.
-                    // R | 000000 | aaaaa | bbbbb | ccccc | 00000 | 100010 | CLZ
-                    //   '--------'-------'-------'-------'-------'--------'
-                    //      |6|      |5|     |5|     |5|     |5|     |6|
-                    // [Assembly]    CLZ  c, a
-                    // [Operation]   GPR[c] = count_leading_zeros(GPR[a])
-                    // [Description] Bits 31..0 of GPR[a] are scanned from most
-                    // significant to least significant bit. The number of
-                    // leading zeros is counted and the result is written to
-                    // GPR[c]. If no bits were set in GPR[a], the result
-                    // written to GPR[b] is 32.
-                    // As in alu_count.sv: GPR[b] and GPR[c] both receive the count (32
-                    // when GPR[a] is zero), and the zero flag stays clear. The test
-                    // here used to be the address of temp_uint32, which is never null,
-                    // so GPR[b] always got 32 and GPR[c] never got the count.
-                    temp_uint32 = count_leading_zeros_32(gpr_a);
-                    *gpr_a_result = gpr_a;
-                    *gpr_b_result = temp_uint32;
-                    *gpr_c_result = temp_uint32;
-                    *SPR_z_result = 0x0;
-                    *SPR_o_result = 0x0;
-                    *SPR_h_result = SPR_h;
-                    *SPR_l_result = SPR_l;
-                    return 0;
+            switch (funct) {
                 case MADD_FUNC:
-                    return 0;
+                    product = (uint64_t) ((int64_t) (int32_t) a * (int64_t) (int32_t) b);
+                    product = hilo + product;
+                    hi = (uint32_t) (product >> 32); lo = (uint32_t) product;
+                    we = WRITE_HI | WRITE_LO;
+                    break;
                 case MADDU_FUNC:
-                    return 0;
+                    product = hilo + (uint64_t) a * (uint64_t) b;
+                    hi = (uint32_t) (product >> 32); lo = (uint32_t) product;
+                    we = WRITE_HI | WRITE_LO;
+                    break;
                 case MSUB_FUNC:
-                    return 0;
+                    product = (uint64_t) ((int64_t) (int32_t) a * (int64_t) (int32_t) b);
+                    product = hilo - product;
+                    hi = (uint32_t) (product >> 32); lo = (uint32_t) product;
+                    we = WRITE_HI | WRITE_LO;
+                    break;
                 case MSUBU_FUNC:
-                    return 0;
+                    product = hilo - (uint64_t) a * (uint64_t) b;
+                    hi = (uint32_t) (product >> 32); lo = (uint32_t) product;
+                    we = WRITE_HI | WRITE_LO;
+                    break;
                 case MUL_FUNC:
-                    return 0;
-                default:
-                    printf("Error: Unrecognized opcode 0x%02X [0x%08X].\n", OpCode, instruction);
-                    return -1;
-                
+                    // rd = low word of the signed product; Hi and Lo are unchanged
+                    result = (uint32_t) ((int64_t) (int32_t) a * (int64_t) (int32_t) b);
+                    we = WRITE_GPR;
+                    break;
+                case CLZ_FUNC: result = leading_zeros(a);  we = WRITE_GPR; break;
+                case CLO_FUNC: result = leading_zeros(~a); we = WRITE_GPR; z = (result == 0); break;
+                default: known = 0; break;
             }
-            return 0;
+            break;
+        // I-type: rt = rs op immediate
         case ADDI_OP:
-            //-------------------------------------------------------------
-            //    31    26 25   21 20   16 15               0
-            //   .--------.-------.-------.------------------.
-            // I | 001000 | aaaaa | bbbbb | iiiiiiiiiiiiiiii | ADDI
-            //   '--------'-------'-------'------------------'
-            //       |6|     |5|     |5|          |16|
-            // [Name]        add Immediate Signed Word
-            // [Assembly]    ADDI b, a, Imm16
-            // [Operation]   GPR[b] <- GPR[a] + {16{Imm16[15]}, Imm16[15:0]}
-            // [Description] The 16-bit immediate is sign-extended and
-            // added to the contents of general register GPR[a] to form a
-            // 32-bit result. The result is placed in general register
-            // GPR[b].An overflow exception occurs if the two highest order
-            // carry-out bits differ (2’s-complement overflow). The
-            // destination register GPR[b] is not modified when an integer
-            // overflow exception occurs.
-            temp_uint64 = signed_add_32(gpr_a, signExtension(immediate));
-
-            *gpr_a_result = gpr_a;
-            *SPR_o_result = (temp_uint64 >> 32) & 0x1;
-            if (*SPR_o_result & 0x1) {
-                // • If the addition results in 32-bit 2’s complement
-                //   arithmetic overflow, the destination register is
-                //   not modified and an Integer Overflow exception
-                //   occurs.
-                *gpr_b_result = gpr_b;
-                *SPR_z_result = (gpr_b == 0);
-            }
-            else {
-                // • If the addition does not overflow, the 32-bit
-                //   result is placed into GPR[c].
-                *gpr_b_result = (uint32_t) (temp_uint64 & 0xFFFFFFFF);
-                *SPR_z_result = ((uint32_t) (temp_uint64 & 0xFFFFFFFF) == 0);
-            }
-            *gpr_c_result = gpr_c;
-            *SPR_h_result = SPR_h;
-            *SPR_l_result = SPR_l;
-            return 0;
-        case ADDIU_OP:
-            //-----------------------------------------------------------------
-            //    31    26 25   21 20   16 15               0
-            //   .--------.-------.-------.------------------.
-            // I | 001001 | aaaaa | bbbbb | iiiiiiiiiiiiiiii |
-            //   '--------'-------'-------'------------------'
-            //      |6|      |5|     |5|          |16|
-            // [Name]        add Immediate Unsigned Word
-            // [Assembly]    ADDIU
-            // [Operation]   GPR[b] <- GPR[a] + {16{Imm16[15]}, Imm16[15:0]}
-            // [Description] The 16-bit signed immediate is added to the 32-bit
-            // value in GPR[a] and the 32-bit arithmetic result is placed into
-            // GPR[b].
-            // No Integer Overflow exception occurs under any circumstances.
-            temp_uint64 = unsigned_add_32(gpr_a, signExtension(immediate));
-
-            *gpr_a_result = gpr_a;
-            *gpr_c_result = gpr_c;
-            *gpr_b_result = (uint32_t) (temp_uint64 & 0xFFFFFFFF);
-            *SPR_z_result = ((uint32_t) (temp_uint64 & 0xFFFFFFFF) == 0);
-            *SPR_o_result = 0;
-            *SPR_h_result = SPR_h;
-            *SPR_l_result = SPR_l;
-            return 0;
-        case ANDI_OP:
-            //-------------------------------------------------------------
-            //    31    26 25   21 20   16 15               0
-            //   .--------.-------.-------.------------------.
-            // I | 001100 | aaaaa | bbbbb | iiiiiiiiiiiiiiii | ANDI
-            //   '--------'-------'-------'------------------'
-            //      |6|      |5|     |5|         |16|
-            // [Name]         ANDI
-            // [Assembly]     ANDI b, a, immediate
-            // [Operation]    GPR[c] ← GPR[a] AND zero_extend(immediate)
-            // [Description]  The 16-bit immediate is zero-extended to the
-            // left and combined with the contents of GPR rs in a bitwise
-            // logical AND operation. The result is placed into GPR[b]
-            *gpr_a_result = gpr_a;
-            *gpr_b_result = gpr_a & immediate;
-            *gpr_c_result = gpr_c;
-            *SPR_z_result = ((uint32_t) *gpr_b_result == 0);
-            *SPR_o_result = 0;
-            *SPR_h_result = SPR_h;
-            *SPR_l_result = SPR_l;
-            return 0;
-        case ORI_OP:
-            //-----------------------------------------------------------------
-            //    31    26 25   21 20   16 15               0
-            //   .--------.-------.-------.------------------.
-            // I | 001101 | aaaaa | bbbbb | iiiiiiiiiiiiiiii |
-            //   '--------'-------'-------'------------------'
-            //      |6|      |5|     |5|         |16|
-            // [Name]         ORI
-            // [Assembly]     ORI b, a, immediate
-            // [Operation]    GPR[c] ← GPR[a] OR zero_extend(immediate)
-            // [Description]  The 16-bit immediate is zero-extended to the
-            // left and combined with the contents of GPR[a] in a bitwise
-            // logical OR operation. The result is placed into GPR[b].
-            *gpr_a_result = gpr_a;
-            *gpr_b_result = gpr_a | immediate;
-            *gpr_c_result = gpr_c;
-            *SPR_z_result = ((uint32_t) *gpr_b_result == 0);
-            *SPR_o_result = 0;
-            *SPR_h_result = SPR_h;
-            *SPR_l_result = SPR_l;
-            return 0;
-        case SLTI_OP:
-            //-----------------------------------------------------------------
-            //    31    26 25   21 20   16 15               0
-            //   .--------.-------.-------.------------------.
-            // I | 010010 | aaaaa | bbbbb | iiiiiiiiiiiiiiii | SLTI
-            //   '--------'-------'-------'------------------'
-            //      |6|      |5|     |5|          |16|
-            // [Name]        Set on less than immediate (signed)
-            // [Assembly]    slti b, a, immediate
-            // [Description] If GPR[a] is less than the sign extended immediate,
-            //               GPR[b] is set to one. It gets zero otherwise.
-            // Operation:    If GPR[a] < imm GPR[b] = 1 else GPR[b] = 0;        
-            *gpr_a_result = gpr_a;
-            *gpr_b_result = (gpr_a < (int32_t) signExtension(instruction)) ? 1 : 0;
-            *gpr_c_result = gpr_c;
-            *SPR_z_result = ((uint32_t) *gpr_b_result == 0);
-            *SPR_o_result = 0;
-            *SPR_h_result = SPR_h;
-            *SPR_l_result = SPR_l;
-            printf("[CML] SLTI: %d < %d = %d\n", (int32_t) *gpr_a_result, (int32_t) signExtension(instruction), *gpr_b_result);
-            return 0;
-        case SLTIU_OP:
-            //-----------------------------------------------------------------
-            //    31    26 25   21 20   16 15               0
-            //   .--------.-------.-------.------------------.
-            // I | 001011 | aaaaa | bbbbb | iiiiiiiiiiiiiiii | SLTIU
-            //   '--------'-------'-------'------------------'
-            //      |6|      |5|     |5|          |16|
-            // [Name]        Set On Less Than Immediate Unsigned
-            // [Assembly]    SLTIU a, c, immediate
-            // [Operation]   c = (a < i)
-            // [Description] compare the contents of GPR[a] and the sign-
-            // extended 16-bit immediate as unsigned integers and record 
-            // the Boolean result of the comparison in GPR[b]. If GPR[a] is
-            // less than immediate the result is 1 (true), otherwise 0 
-            // (false). Because the 16-bit immediate is sign-extended 
-            // before comparison, the instruction is able to represent the 
-            // smallest or largest unsigned numbers. The representable 
-            // values are at the minimum [0, 32767] or maximum 
-            // [max_unsigned-32767, max_unsigned] end of the unsigned range.
-            // The arithmetic comparison does not cause an Integer Overflow
-            // exception.
-            *gpr_a_result = gpr_a;
-            *gpr_b_result = (((uint32_t) gpr_a) < ((uint32_t) signExtension(instruction))) ? 1 : 0;
-            *gpr_c_result = gpr_c;
-            *SPR_h_result = SPR_h;
-            *SPR_l_result = SPR_l;            
-            *SPR_z_result = ((uint32_t) *gpr_b_result == 0);
-            *SPR_o_result = 0;
-            printf("[CML] SLTIU: %u < %u = %u\n", (uint32_t) *gpr_a_result, (uint32_t) signExtension(instruction), *gpr_b_result);
-            return 0;
-        case XORI_OP:
-            //-----------------------------------------------------------------
-            //    31    26 25   21 20   16 15               0
-            //   .--------.-------.-------.------------------.
-            // I | 001110 | aaaaa | bbbbb | iiiiiiiiiiiiiiii | XORI
-            //   '--------'-------'-------'------------------'
-            //      |6|      |5|     |5|         |16|
-            // [Name]         XORI
-            // [Assembly]     XORI b, a, immediate
-            // [Operation]    GPR[c] ← GPR[a] XOR zero_extend(immediate)
-            // [Description]  The 16-bit immediate is zero-extended to the left and combined
-            // with the contents of GPR[a] in a bitwise logical XOR operation. The result is
-            // placed into GPR[b]
-            *gpr_a_result = gpr_a;
-            *gpr_b_result = gpr_a ^ (uint32_t) immediate;
-            *gpr_c_result = gpr_c;
-            *SPR_z_result = ((uint32_t) *gpr_b_result == 0);
-            *SPR_o_result = 0;
-            *SPR_h_result = SPR_h;
-            *SPR_l_result = SPR_l;
-            return 0;
-        default:
-            printf("Error: Unrecognized opcode 0x%02X [0x%08X].\n", OpCode, instruction);
-            return -1;
-
+            sum = (int64_t) (int32_t) a + (int64_t) (int32_t) simm;
+            o = (sum != (int64_t) (int32_t) sum);
+            if (!o) { result = (uint32_t) sum; we = WRITE_GPR; }
+            z = ((uint32_t) sum == 0);
+            break;
+        case ADDIU_OP: result = a + simm;                        we = WRITE_GPR; z = (result == 0); break;
+        case SLTI_OP:  result = ((int32_t) a < (int32_t) simm);  we = WRITE_GPR; z = (result == 0); break;
+        case SLTIU_OP: result = (a < simm);                      we = WRITE_GPR; z = (result == 0); break;
+        case ANDI_OP:  result = a & imm;                         we = WRITE_GPR; z = (result == 0); break;
+        case ORI_OP:   result = a | imm;                         we = WRITE_GPR; z = (result == 0); break;
+        case XORI_OP:  result = a ^ imm;                         we = WRITE_GPR; z = (result == 0); break;
+        default: known = 0; break;
     }
 
+    if (!known) {
+        result = (uint32_t) gpr_c;
+        hi = hilo_hi;
+        lo = hilo_lo;
+        we = 0;
+        o = 0;
+        z = 0;
+    }
 
-    // printf("  | PRE      | POST     |\n");
-    // printf("--:----------+----------:\n");
-    // printf("A | %08x | %08x |\n", gpr_a, *gpr_a_result);
-    // printf("B | %08x | %08x |\n", gpr_b, *gpr_b_result);
-    // printf("C | %08x | %08x |\n", gpr_c, *gpr_c_result);
-    // printf("H | %08x | %08x |\n", SPR_h, *SPR_h_result);
-    // printf("L | %08x | %08x |\n", SPR_l, *SPR_l_result);
-    // printf("O | %08x | %08x |\n", 0, *SPR_o_result);
-    // printf("Z | %08x | %08x |\n", 0, *SPR_z_result);
-
-    return 1;    
+    *gpr_a_result  = gpr_a;
+    *gpr_b_result  = gpr_b;
+    *gpr_c_result  = (int32_t) result;
+    *SPR_h_result  = (int32_t) hi;
+    *SPR_l_result  = (int32_t) lo;
+    *SPR_o_result  = o;
+    *SPR_z_result  = z;
+    *write_enables = we;
+    return known ? 0 : 1;
 }

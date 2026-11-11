@@ -37,8 +37,9 @@ package alu_hvl_pkg;
         inout int32_t SPR_h_result,
         inout int32_t SPR_l_result,
         inout int32_t SPR_o_result,
-        inout int32_t SPR_z_result
-    );   
+        inout int32_t SPR_z_result,
+        inout int32_t write_enables     // bit 0 GPR, bit 1 Hi, bit 2 Lo
+    );
     parameter string  DUT = "alu";  // Name of DUT
     parameter integer D   = 32;     // Data path bit width   
 

@@ -46,7 +46,7 @@ class alu_test extends uvm_test;
         rseq = alu_sequence::type_id::create("rseq", this);
 
         rseq.start(alu_env.alu_agt.alu_sqr);
- 
+
         phase.drop_objection(.obj(this));
     end
     endtask : run_phase

@@ -115,9 +115,9 @@ and MMU subsystems in [§3 Architecture](#3-architecture); the top-level dual-AH
 [§6 External Interface](#6-external-interface); and the ISA coverage in
 [§7 Instruction Set Coverage](#7-instruction-set-coverage).
 
-**Last full regression result (2026-11-08, Verilator 5.052):** Total=1233 Pass=1233 Fail=0 Pending=0; WRITEBACK Total=5 Fail=3 — UVM_ERROR=4 (`BUG-039`, `VER-028`)
+**Last full regression result (2026-11-10, Questa 2021.1):** Total=1232 Pass=1232 Fail=0 Pending=0; WRITEBACK Total=234 Fail=76 — UVM_ERROR=90 (`VER-036`). Every sub-sequence's program now runs; until 2026-11-10 only MulDiv's did. The mismatches are in the sub-sequences with branches, loops, exceptions or CP0 reads, which the predictor cannot follow.
 
-**Standalone opcode sweep (2026-11-08, Verilator 5.052):** Total=318 Pass=318 Fail=0 Pending=0; WRITEBACK Total=31 Fail=3 — UVM_ERROR=4 (`BUG-039`)
+**Standalone opcode sweep (2026-11-10, Questa 2021.1):** Total=317 Pass=317 Fail=0 Pending=0; WRITEBACK Total=33 Fail=0 — UVM_ERROR=0
 
 The 2026-07-05 VCS results (1151/1151 and 277/277, UVM_ERROR=0) predate the current opcode
 sweep sequence (`00590937`, 2026-07-06) and the retire-ID writeback check (`1a5ee8db`,
@@ -802,9 +802,8 @@ sequence drives the exact encoding; `Indirect` means coverage comes only from
 > rows optimistically; at mnemonic granularity: (1) `ADD`/`ADDI`/`SUB` only **suppress the GPR
 > write** on overflow — the Integer-Overflow trap is not raised (the EX-stage priority encoder
 > handles only AdEL/AdES/SYSCALL/BREAK, deferring overflow to a later phase). (2) The Hi/Lo
-> moves `MFHI`/`MFLO`/`MTHI`/`MTLO` and the conditional moves `MOVN`/`MOVZ` have **no execute
-> path** (no sub-unit decodes them) — `Impl: No`, even though the `_muldiv`/`_move` sequences
-> drive their encodings. (3) Architectural link writes for `JAL`/`JALR`/`BGEZAL`/`BLTZAL`
+> moves `MFHI`/`MFLO`/`MTHI`/`MTLO` (`alu_multiply_divide`) and the conditional moves
+> `MOVN`/`MOVZ` (`alu_logical`) execute since 2026-11-10 (`BUG-039`, `BUG-042`). (3) Architectural link writes for `JAL`/`JALR`/`BGEZAL`/`BLTZAL`
 > are now driven and checked in both directed smoke and opcode-sweep regression. (4) `BEQL`/`BNEL`/`BLEZL`/`BGTZL`
 > are decoded as ordinary branches with no likely-nullify semantics.
 > (5) `LUI` now has a dedicated top-level EX writeback path
@@ -877,17 +876,15 @@ SPECIAL2 forms that accumulate the 64-bit product into the existing Hi:Lo.
 | `MSUBU` | `{Hi,Lo} ← {Hi,Lo} − rs × rt` (unsigned) | Unsigned multiply-subtract from Hi:Lo. | Yes | Yes | `alu_multiply_divide` (MSUBU); `mips32_1_sequence_muldiv` (MSUBU) |
 
 #### Hi/Lo Move
-**No execute path exists** for these — no `alu_*` sub-unit or top-level decode selects
-`MFHI`/`MFLO`/`MTHI`/`MTLO`, so they perform no GPR/Hi/Lo write. The `_muldiv` sequence drives
-their encodings to *observe* Hi/Lo, but the move itself is unimplemented (refines §7.1, which
-marks the family `Yes/Yes`).
+`alu_multiply_divide` decodes all four (`BUG-042`, 2026-11-10). Hi and Lo reach the ALU forwarded
+from EX, so a move straight after a multiply or divide sees its result.
 
 | Mnemonic | Operation | What it does | Impl | Tested | Evidence |
 |----------|-----------|--------------|------|--------|----------|
-| `MFHI` | `rd ← Hi` | Intended to copy Hi into a GPR; no decode → inert R-type. | No | No | No execute path (decoded as inert R-type, `block_gpr_c_val=0`); encoding driven by `mips32_1_sequence_muldiv` |
-| `MFLO` | `rd ← Lo` | Intended to copy Lo into a GPR; no decode → inert R-type. | No | No | No execute path; encoding driven by `mips32_1_sequence_muldiv` |
-| `MTHI` | `Hi ← rs` | Intended to write Hi from a GPR; Hi is written only by mul/div/madd. | No | No | No execute path; encoding driven by `mips32_1_sequence_muldiv` |
-| `MTLO` | `Lo ← rs` | Intended to write Lo from a GPR; Lo is written only by mul/div/madd. | No | No | No execute path; encoding driven by `mips32_1_sequence_muldiv` |
+| `MFHI` | `rd ← Hi` | Copies Hi into a GPR. | Yes | Yes | `alu_multiply_divide`; `alu` UVM `alu_sequence_move`; `mips32_1_exception_tb` T6; `mips32_1_sequence_muldiv` |
+| `MFLO` | `rd ← Lo` | Copies Lo into a GPR. | Yes | Yes | `alu_multiply_divide`; `alu` UVM `alu_sequence_move`; `mips32_1_exception_tb` T6 (also right after `MULT`); `mips32_1_sequence_muldiv` |
+| `MTHI` | `Hi ← rs` | Writes Hi from a GPR. | Yes | Yes | `alu_multiply_divide`; `alu` UVM `alu_sequence_move`; `mips32_1_exception_tb` T6 |
+| `MTLO` | `Lo ← rs` | Writes Lo from a GPR. | Yes | Yes | `alu_multiply_divide`; `alu` UVM `alu_sequence_move`; `mips32_1_exception_tb` T6 |
 
 #### Compare
 Comparisons write a `0`/`1` result to a GPR (MIPS has no flags register); none trap.
@@ -967,9 +964,8 @@ store-conditional forms are plumbed but untested.
 | `SC` | `if link valid: mem←rt, rt←1; else rt←0` | Store-conditional; current top-level model treats SC as store-side behavior without architectural rt success/fail writeback. | Partial (store path only) | Yes | `mips32_1.sv` rd_mem_write; driven by `mips32_1_sequence_opcode_sweep` |
 
 #### Coprocessor Move
-Register transfers between the core and CP0/CP1 (no FP arithmetic). `MOVN`/`MOVZ` GPR
-conditional moves are listed here for reconciliation: they have **no execute path** despite
-being driven by the `_move` sequence.
+Register transfers between the core and CP0/CP1 (no FP arithmetic). The `MOVN`/`MOVZ` GPR
+conditional moves are listed here too; `alu_logical` executes them (`BUG-039`, 2026-11-10).
 
 | Mnemonic | Operation | What it does | Impl | Tested | Evidence |
 |----------|-----------|--------------|------|--------|----------|
@@ -979,8 +975,8 @@ being driven by the `_move` sequence.
 | `MTC1` | `FPR[fs] ← rt` | Writes a GPR into a floating-point register. | Yes | Yes | `mips32_1.sv` rd_is_mtc1 + `coprocessor_1`; `mips32_1_sequence_coprocessor` (MTC1 $4,$f0) |
 | `CFC1` | `rt ← CP1ctrl[fs]` | Reads a CP1 control register (FIR/FCSR) into a GPR. | Yes | Yes | `mips32_1.sv` rd_is_cfc1 + `coprocessor_1`; `mips32_1_sequence_coprocessor` (CFC1 FIR/FCSR) |
 | `CTC1` | `CP1ctrl[fs] ← rt` | Writes a GPR into a CP1 control register (FCSR). | Yes | Yes | `mips32_1.sv` rd_is_ctc1 + `coprocessor_1`; `mips32_1_sequence_coprocessor` (CTC1 $7,FCSR) |
-| `MOVN` | `if rt!=0: rd ← rs` | GPR conditional move (non-zero); no execute path. | No | No | No conditional-move execute logic; encoding driven by `mips32_1_sequence_move` |
-| `MOVZ` | `if rt==0: rd ← rs` | GPR conditional move (zero); no execute path. | No | No | No conditional-move execute logic; encoding driven by `mips32_1_sequence_move` |
+| `MOVN` | `if rt!=0: rd ← rs` | GPR conditional move (non-zero). | Yes | Yes | `alu_logical`; `alu` UVM `alu_sequence_move`; `mips32_1_exception_tb` T6; `mips32_1_sequence_opcode_sweep` |
+| `MOVZ` | `if rt==0: rd ← rs` | GPR conditional move (zero). | Yes | Yes | `alu_logical`; `alu` UVM `alu_sequence_move`; `mips32_1_exception_tb` T6; `mips32_1_sequence_opcode_sweep` |
 
 #### TLB Management
 CP0 software-managed TLB writes. The TLB-write path is exercised by opcode sweep.
@@ -1046,13 +1042,12 @@ versus observed transactions.
 | `mips32_1_sequence_random` | Randomized program generation loop | **Complete** |
 | `mips32_1_test_opcode_sweep` | Standalone opcode-sweep-only UVM test | **Complete** |
 
-The current aggregate full-run result (2026-11-08, Verilator 5.052) is
-`Total=1233 Pass=1233 Fail=0 Pending=0`, with 3 of 5 writebacks mismatched and
-`UVM_ERROR=4`. The standalone opcode sweep result is `Total=318 Pass=318 Fail=0 Pending=0`,
-with 3 of 31 writebacks mismatched and `UVM_ERROR=4`. The instruction totals count fetch
-responses: the predictor takes the PC from the observed fetch address, so a passing total
-does not show that instructions executed. The writeback check does; see `BUG-039` and
-`VER-028` in [§10](#10-open-items).
+The current aggregate full-run result (2026-11-10, Questa 2021.1) is
+`Total=1232 Pass=1232 Fail=0 Pending=0`, with 76 of 234 writebacks mismatched and
+`UVM_ERROR=90`. The standalone opcode sweep result is `Total=317 Pass=317 Fail=0 Pending=0`,
+with 33 of 33 writebacks matched. The instruction totals count fetch responses: the predictor
+takes the PC from the observed fetch address, so a passing total does not show that
+instructions executed. The writeback check does; see `VER-036` in [§10](#10-open-items).
 
 ### 8.3 How to Run
 
@@ -1260,50 +1255,24 @@ instruction after the delay slot is moving from RD into EX. The flush timing fit
 is fetched over AHB, not a line hit. On the GX150 (`make stage0_boot_check_cpu`) core 1 does not
 park and core 0 takes address exceptions in `main`.
 
-### HIGH — `MOVZ` and `MOVN` Never Write Their Destination
+### HIGH — UVM Predictor Follows Fetch Beats, Not Executed Instructions
 
-**ID:** `BUG-039` ([ISSUES.md](../../../../ISSUES.md))  **Scope:** `alu/hdl/`, `hdl/mips32_1.sv`
+**ID:** `VER-036` ([ISSUES.md](../../../../ISSUES.md))  **Scope:** `hvl/predictor/`, `hvl/monitor/`
 
-`mips32_1.sv` lists `MOVZ_FUNC` and `MOVN_FUNC` as supported SPECIAL functions, so neither
-raises Reserved Instruction, but no `alu` submodule decodes them: `alu_c_val` stays low and both
-run as no-ops. In `mips32_1_test_opcode_sweep`, `MOVZ $29, $1, $0` and `MOVN $30, $1, $2`
-(`$2` = 3) should both write and write nothing; the missing writes account for all 3 writeback
-mismatches in that test.
-
-### HIGH — `MFHI`, `MFLO`, `MTHI` and `MTLO` Do Nothing
-
-**ID:** `BUG-042` ([ISSUES.md](../../../../ISSUES.md))  **Scope:** `alu/hdl/`, `hdl/mips32_1.sv`
-
-The same gap as `BUG-039`: `mips32_1.sv` accepts all four as supported SPECIAL functions, but no
-`alu` submodule decodes them, so `MFHI`/`MFLO` write no GPR and `MTHI`/`MTLO` leave Hi and Lo
-unchanged (§7.2 already lists them `Impl: No`). Seen in `mips32_1_exception_tb` on 2026-11-08:
-`MTLO a2` with `a2` = 100 left Lo at 0, and `MFLO t5` returned 0 with Lo at 24. Compiled code
-reads every `DIV`/`DIVU` result and every 64-bit product through `MFLO`/`MFHI`, so such code
-gets wrong results today. The directed bench reads Hi and Lo from the register file instead.
-
-### HIGH — Full UVM Test Makes 5 of 23 Predicted GPR Writebacks
-
-**ID:** `VER-028` ([ISSUES.md](../../../../ISSUES.md))  **Scope:** `hvl/`, `hdl/mips32_1.sv`
-
-In the full test (`make verilator_all`, 2026-11-08) the predictor expects 23 GPR writebacks
-and the core makes 5, all between 3.46 and 4.06 µs, during the MulDiv sub-sequence. The ALU,
-branch and load/store sub-sequences before that write no GPR, and nothing writes from 4.06 µs to
-the end at 31 µs, including the opcode sweep sub-sequence, which writes 31 when run on its own.
-Fetching continues and every instruction check passes, but that check takes the PC from the
-observed fetch address. It is not yet known whether the core or the bench's hand-over between
-sub-sequences is at fault. A build from 07:49 that day, before `FEAT-039` steps 2 to 4, showed
-the same 5 writebacks, so those I-cache changes are not the cause.
-
-### MEDIUM — `alu` UVM Bench: Predictor Disagrees With the RTL
-
-**ID:** `VER-033` ([ISSUES.md](../../../../ISSUES.md))  **Scope:** `alu/hvl/c_model/aluc_model.c`, `alu/hvl/sequence_items/`
-
-The bench builds and runs (`VER-030`) and pairs each output with its own prediction, but 292
-comparisons fail under Verilator 5.052 (293 under Questa 2021.1). Most are model faults: every
-shift predicted 0, and the model rejects every legal `SLL`; no write predicted for any I-type
-instruction; a write of the old value predicted on an overflowing `ADD`/`SUB`. 109 are stimulus
-with nonzero must-be-zero `rd`/`sa` fields on multiply/divide instructions, which the RTL rightly
-ignores; `c_shift_zero_fields` should cover them. Triage what remains against the RTL.
+The predictor models one instruction per instruction-bus fetch beat, in bus order, which held
+before the fetch line buffer (`FEAT-039`). The core now fetches whole 4-word lines, including
+words after a taken branch that never execute, and repeats a loop from the line buffer with no
+bus traffic, so the model runs instructions the core skips and misses ones it repeats. Since
+2026-11-10 every sub-sequence's program runs (each from reset, through a boot stub at the reset
+vector; before, only MulDiv's program ever ran, `VER-028`), and the full test checks 234
+writebacks, 76 of them mismatched, and 10 core resets find predicted writebacks that never
+retired (90 errors, 2026-11-10, Questa). ALU, MulDiv and the opcode sweep, which are
+straight-line, have none; the errors fall in branch (6), load/store (3), shift-variable (1),
+branch-extended (21), move (7), coprocessor (7), exception (7) and random (38). Once one
+writeback is missing or extra, the retire-ID pairing shifts every later one in that program,
+so a few faults give most of the errors. The fix is to feed the predictor the instructions the
+core executes (an EX-stage retire stream with PC and instruction, and exception entry), not
+fetch beats; any mismatches left after that are then RTL to triage.
 
 ### LOW — Predictor WB Retire-ID Alignment Needs Full Regression Signoff
 
@@ -1337,6 +1306,9 @@ Current local status:
   later retire-ID pair; it now samples the writeback port every clock and saw all 5 and all 31.
   The remaining mismatches are `BUG-039` and `VER-028`, so the `WRITEBACK` result is not clean
   yet. Telemetry: `WB alignment: matched=5 misses=0 actual_seen=5 expected_pending=18` (full).
+- 2026-11-10, Questa 2021.1: Questa runs both tests. The opcode sweep is clean (33 of 33
+  writebacks); the full test is not (`VER-036`). Judge the ID alignment again once the
+  predictor follows executed instructions rather than fetch beats.
 
 ### LOW — No Vendor P&R Characterization Yet
 
@@ -1399,6 +1371,7 @@ after `git commit`.
 
 | Rev | Date | Commit | Summary | Resolved Issues |
 | --- | ---- | ------ | ------- | --------------- |
+| 7.10 | 2026-11-10 | _pending_ | **Closed BUG-039, BUG-042, VER-028, VER-033, VER-034 and VER-035; opened VER-036. UVM benches run under Questa 2021.1.** (1) `alu_logical` executes `MOVZ`/`MOVN` and `alu_multiply_divide` executes `MFHI`/`MFLO`/`MTHI`/`MTLO` (Hi and Lo arrive forwarded, so a move right after a multiply sees its result). `mips32_1_hdl_pkg` had `MOVN_FUNC` = `6'h03` (SRA's code; MOVN is `6'h0B`) and `BREAK_FUNC` = `6'h0B` (MOVN's; BREAK is `6'h0D`): the bench's "MOVN" words were malformed SRAs, MOVN was accepted only because of the wrong BREAK code, and a real BREAK fell to the Reserved Instruction check; both corrected. `mips32_1_exception_tb` adds T6 (all six moves through the core, both conditions of each conditional move, `MFLO` right after `MULT`) and T7 (BREAK takes Bp, ExcCode 9): 37 of 37 checks pass. (2) `alu` UVM bench: `aluc_model.c` rewritten as a complete model of the alu (every instruction it executes, write enables returned through a new DPI argument, the divider's results for a zero divisor and `0x80000000 / -1`, the alu's zero-flag rule); the predictor maps write enables to outputs, with I-type results at rt as `instruction_decoder` gives the write address, and the interface drives that address; stimulus keeps every must-be-zero field zero; new `alu_sequence_move`; the scoreboard reports its comparisons and fails a run that compares nothing. 513 outputs compared, 0 mismatched; an injected `MFLO` fault gives 10. (3) `program_counter` UVM bench rewritten against the current ports (`BUG-032`): one-step predictor of the next PC (exception over redirect over stall) and of `branch_target`, reset-vector check, inputs applied with nonblocking assignments. 309 cycles, 0 mismatches; an injected stall-priority fault gives 23. (4) `instruction_memory` UVM bench: the monitor pairs each registered instruction with the PC, Stall and Flush of the cycle before; the scoreboard checks fetch words, a cleared output after a flush and an unchanged one during a stall. 532 fetches, 22 flushes, 126 stalls, 0 failures; an injected early-restart fault gives 89. (5) Full UVM test: `VER-028` was the bench. Every sub-sequence loads at `0x1FC0_0200` and the core was never reset, so only the program in place when the PC first reached that address (MulDiv's) ran; its `MFHI`/`MFLO` were `BUG-042`, so 5 of its 23 writebacks happened. The driver now loads a boot stub at the reset vector (`j 0xBFC0_0200`) and resets the core before each newly loaded program; the monitor and predictor restart their retire IDs and model with it, and the predictor reports writebacks lost at a reset. All programs now run: 234 writebacks, 76 mismatched (`VER-036`: the predictor follows fetch beats, which since `FEAT-039` are not the executed instructions). Opcode sweep alone: 33 of 33. `hvl/mips32_1_tb.sv` mirrors `u_program_counter`'s current ports into `pc_intf`. | • BUG-039 • BUG-042 • VER-028 • VER-033 • VER-034 • VER-035 |
 | 7.9 | 2026-11-08 | _pending_ | **Closed BUG-035, BUG-036, VER-029 and VER-030; opened BUG-042 and VER-033.** (1) `wb_h_val`/`wb_l_val` are gated by `exception_taken` like `wb_c_val`: an interrupt taken on `MADD`/`MSUB` in EX wrote Hi/Lo and the re-run after `ERET` accumulated twice (Lo 124 for 112, 76 for 88). (2) `PREF` is a no-op; it raised Reserved Instruction. `hvl/mips32_1_exception_tb.sv` adds both (T3 MADD and T4 MSUB with HW0 raised while the instruction is in EX, T5 PREF); all 24 checks pass, and failed before the fix. Unchanged: branch, refill, assert, `mips32_1x4` `irq_check` (45/45) and the UVM test (1233/1233, 3 of 5 writebacks, the same under Questa). `verilator_os_smoke` fails its DDR probe before and after the change. (3) `data_memory`'s UVM bench passes, 274/274 under Questa: its AHB slave answered a cycle after the data phase, so each load took the previous read's HRDATA; the monitor was correct. (4) `alu`'s UVM bench builds and runs: no `.O(O)` override, C include path in the Makefile, one monitor loop that publishes every output for its input (outputs with no write were dropped, shifting every later comparison), operands not compared, and legal shift encodings; `VER-033` records the 292 mismatches left. Found: `MTHI`/`MTLO`/`MFHI`/`MFLO` do nothing (`BUG-042`). | • BUG-035 • BUG-036 • VER-029 • VER-030 |
 | 7.8 | 2026-11-08 | _pending_ | **Closed VER-024 (UVM bench builds and runs under Verilator 5.052).** The `alu_intf`, `idec_intf` and `reg_intf` instances in `hvl/mips32_1_tb.sv` no longer pass `.O(O)`, which gave them a type the default `virtual` handles reject, and `u_dut` gets `.ll_invalidate(1'b0)`. The `Makefile` passes the C model include paths to Verilator. Linking then failed three ways, all fixed (in `7e5322ef`): `inc/mips32_1_filelist.mk` reset `ALL_C_FILES`, dropping `aluc_model.c` and `c_alu`; the six fixed_point C model headers defined their functions, so every file including them defined them again (they now only declare, and each `.c` defines; exported symbols unchanged, the six benches give the same results); and `aluc_model.c` still called the pre-snake_case names and gave `c_alu` C++ linkage. The monitor now publishes writebacks every clock rather than only on fetch-response cycles, where it missed about half and shifted the retire-ID pairing. Full test: 1233/1233 instruction checks, 3 of 5 writebacks mismatched; opcode sweep: 318/318, 3 of 31. Opened `BUG-039` (`MOVZ`/`MOVN` write nothing), `VER-028` (the full test makes 5 of 23 predicted writebacks), `VER-029` (`data_memory` bench samples loads a cycle early) and `VER-030` (`alu` bench does not elaborate). | • VER-024 |
 | 7.7 | 2026-11-08 | _pending_ | **Early restart on line refills (`FEAT-039` step 4).** During an AHB refill, `instruction_memory` delivers any word of that line that has already arrived (from the line buffer, never from HRDATA in its own beat, which caused BUG-028) and lets the PC move on, instead of holding it until the whole line is in. A refill that saw an invalidate delivers nothing early. The branch defer now also covers a taken branch in RD (or the delay-slot WAIT state) whose redirect is still pending, since early restart's bubbles let the branch reach RD before the PC passes its delay slot. Uncached straight-line code: 3.3 to 2.5 cycles per instruction at bus latency 0, 11.3 to 10.6 at 8; without an I-cache line port, straight-line code 3.5 to 2.8. | — |

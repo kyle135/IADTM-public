@@ -26,6 +26,9 @@ class instruction_memory_cpu_sequence_item extends uvm_sequence_item;
     //-------------------------------------------------------------------------
     bit [31:0]       instruction;         // Fetched instruction from DUT
     bit              instruction_valid;   // instructionValid from DUT
+    // Monitor only: the outputs one cycle earlier, before the edge these inputs met
+    bit [31:0]       prev_instruction;
+    bit              prev_instruction_valid;
 
     //-------------------------------------------------------------------------
     // Constraints

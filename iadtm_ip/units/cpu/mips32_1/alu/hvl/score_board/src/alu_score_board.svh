@@ -29,6 +29,8 @@ class  alu_score_board extends uvm_scoreboard;
     //
     bit             m_bits[];
     int             m_number_of_bits;
+    int unsigned    n_compared;     // outputs compared with a prediction
+    int unsigned    n_mismatched;   // of those, outputs that differed
     //---------------------------------------------------------------------------------------------
     // Coverage
     //---------------------------------------------------------------------------------------------
@@ -101,9 +103,11 @@ class  alu_score_board extends uvm_scoreboard;
 
             // compare the predicted (input_item from Predictor) vs actual (output_item from Monitor).
             // The do_compare in alu_sequence_item compares only ex_* output fields.
+            n_compared++;
             if (output_item.compare(input_item)) begin
                 `uvm_info("alu_score_board", "PASS", UVM_HIGH)
             end else begin
+                n_mismatched++;
                 `uvm_error("alu_score_board", "MISMATCH detected!")
                 `uvm_info("expected", input_item.convert2string(), UVM_LOW)
                 `uvm_info("actual",   output_item.convert2string(), UVM_LOW)
@@ -111,8 +115,19 @@ class  alu_score_board extends uvm_scoreboard;
         end
     endfunction : write_monitor
 
+    // A run that compares nothing proves nothing, so it fails.
+    virtual function void check_phase(uvm_phase phase);
+        super.check_phase(phase);
+        if (n_compared == 0)
+            `uvm_error("alu_score_board", "No alu output was compared with a prediction")
+        // The monitor publishes each cycle's inputs and, a cycle later, their outputs, so
+        // the inputs of the last cycle are always still waiting when the test ends.
+        if (seq_item_queue.size() > 1)
+            `uvm_error("alu_score_board", $sformatf("%0d predictions were never matched by an output", seq_item_queue.size()))
+    endfunction : check_phase
+
     virtual function void report ( );
-        uvm_report_info(get_type_name(), $sformatf("Scoreboard Report %s", this.sprint()), UVM_LOW);
+        uvm_report_info(get_type_name(), $sformatf("%0d outputs compared, %0d mismatched", n_compared, n_mismatched), UVM_LOW);
     endfunction : report
 
 endclass : alu_score_board

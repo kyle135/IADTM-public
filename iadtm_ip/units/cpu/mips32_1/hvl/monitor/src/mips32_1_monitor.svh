@@ -87,6 +87,9 @@ class mips32_1_monitor extends uvm_monitor;
                 pending_valid = 1'b0;
                 prev_wb_valid = 1'b0;
                 wb_seen_valid = 1'b0;
+                // Retire IDs restart with the core; the predictor restarts its own count
+                // at the same reset.
+                wb_retire_counter = 0;
                 continue;
             end
 

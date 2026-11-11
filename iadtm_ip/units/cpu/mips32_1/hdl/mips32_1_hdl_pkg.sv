@@ -226,7 +226,7 @@ package mips32_1_hdl_pkg;
     parameter MFHI_OP   = SPECIAL_OP; /* Move From HI Register                        */ parameter MFHI_FUNC    = 6'h10; // |   | mfhi c
     parameter MFLO_OP   = SPECIAL_OP; /* Move From LO Register                        */ parameter MFLO_FUNC    = 6'h12; // |   | mflo c
     parameter MOVF_OP   = SPECIAL_OP; /* Move Conditional on Floating Point False     */ parameter MOVF_FUNC    = 6'h01; // |   | movf c, a, cc         |
-    parameter MOVN_OP   = SPECIAL_OP; /* Move Conditional on Not zero                 */ parameter MOVN_FUNC    = 6'h03; // |   | movn
+    parameter MOVN_OP   = SPECIAL_OP; /* Move Conditional on Not zero                 */ parameter MOVN_FUNC    = 6'h0B; // |   | movn
     parameter MOVT_OP   = SPECIAL_OP; /* Move Conditional on Floating Point True      */ parameter MOVT_FUNC    = 6'h01; // |   | movt c, a, cc
     parameter MOVZ_OP   = SPECIAL_OP; /* Move Conditional on zero                     */ parameter MOVZ_FUNC    = 6'h0A; // |   | movz c, a, b          |
     parameter MTHI_OP   = SPECIAL_OP; /* Move To HI Register                          */ parameter MTHI_FUNC    = 6'h11; // |   |                       |
@@ -243,7 +243,7 @@ package mips32_1_hdl_pkg;
     //--------------------------------------------------------------------------------*/---------------------------------//-+---+-----------------------:
     // CPU Trap instruction Op Codes                                                  */ Functions                       // | T |    Assembly Code      |
     //--------------------------------------------------------------------------------*/---------------------------------//-+---+-----------------------:   
-    parameter BREAK_OP  = 6'h00;      /*                                              */ parameter BREAK_FUNC   = 6'h0B; // |   |
+    parameter BREAK_OP  = 6'h00;      /*                                              */ parameter BREAK_FUNC   = 6'h0D; // |   |
     parameter SYSCALL_OP= 6'h00;      /* System Call                                  */ parameter SYSCALL_FUNC = 6'h0C; // |   |
     parameter NOP_OP    = 6'h00;      /*                                              */ parameter NOP_FUNC     = 6'h00; // | R |
     //--------------------------------------------------------------------------------*/---------------------------------//-+---+-----------------------:   

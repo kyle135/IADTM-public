@@ -47,6 +47,12 @@ class axim_axis_dma_test extends uvm_test;
         rseq = axim_axis_dma_sequence::type_id::create("rseq", this);
         rseq.start(dma_env.dma_agt.dma_sqr);
 
+        // The 100 MHz stream side is still draining the FIFO when the last 250 MHz
+        // read completes. Wait until every predicted beat has come out, up to 100 us,
+        // so that a beat the DUT never sends still fails the scoreboard's check.
+        for (int i = 0; i < 1000 && dma_env.dma_sbd.seq_item_queue.size() != 0; i++)
+            #100ns;
+
         phase.drop_objection(.obj(this));
     end
     endtask : run_phase

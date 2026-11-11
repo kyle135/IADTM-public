@@ -204,11 +204,26 @@ module axim_axis_dma
         .o_rdat         ( in_fifo_rdata     ), // [O][D] FIFO read data
         .o_empty        ( in_fifo_empty     ));// [O][1] FIFO empty signal
 
-    // FIFO read buffer stages removed: the original FIFO_Read_Buffer
-    // helper module is gone. Same trade-off as the write side above.
-    assign in_fifo_rena   = out_fifo_rena;
+    // Read-ahead. fifo_to_axis needs a first-word-fall-through FIFO: the data is valid
+    // whenever the FIFO is not empty, and a read enable consumes it. fifo_asynchronous
+    // registers its read data, which arrives the clock after the read enable, so
+    // connecting them directly sent every word one beat late (the first one X). This
+    // stage keeps the next word in the FIFO's read register: rd_held marks it unread
+    // by fifo_to_axis, and a new read is issued when nothing is held or the held word
+    // is being consumed. The register keeps its value while no read is issued.
+    reg rd_held;
+    assign in_fifo_rena   = ~in_fifo_empty & (~rd_held | out_fifo_rena);
     assign out_fifo_rdata = in_fifo_rdata;
-    assign out_fifo_empty = in_fifo_empty;
+    assign out_fifo_empty = ~rd_held;
+
+    always @(posedge m_axis_clk or negedge m_axis_rst_n) begin : READ_AHEAD
+        if (!m_axis_rst_n)
+            rd_held <= 1'b0;
+        else if (in_fifo_rena)
+            rd_held <= 1'b1;
+        else if (out_fifo_rena)
+            rd_held <= 1'b0;
+    end : READ_AHEAD
 
     fifo_to_axis
     #(  //-------------------------------------//----------------------------------------

@@ -281,6 +281,29 @@ module alu_multiply_divide
                 {gpr_l_val, gpr_l_dat} = {1'b1, MUL_c[  D-1:0]};           // Lo = lower word
                 {gpr_o_val, gpr_z_val} = {1'b0, 1'b0 };
             end : MULTU_INSTRUCTION
+            //---------------------------------------------------------------------------
+            // Moves from and to Hi and Lo. gpr_h and gpr_l arrive forwarded from EX, so a
+            // move right after a multiply or divide sees its result.
+            //    31    26 25   21 20   16 15   11 10    6 5      0
+            //   .--------.-------.-------.-------.-------.--------.
+            // R | 000000 | 00000 | 00000 | ccccc | 00000 | 010000 | MFHI c      GPR[c] ← Hi
+            // R | 000000 | aaaaa | 00000 | 00000 | 00000 | 010001 | MTHI a      Hi ← GPR[a]
+            // R | 000000 | 00000 | 00000 | ccccc | 00000 | 010010 | MFLO c      GPR[c] ← Lo
+            // R | 000000 | aaaaa | 00000 | 00000 | 00000 | 010011 | MTLO a      Lo ← GPR[a]
+            //   '--------'-------'-------'-------'-------'--------'
+            //---------------------------------------------------------------------------
+            {MFHI_OP,  5'b?????, 5'b?????, 5'b?????, 5'b?????, MFHI_FUNC}: begin : MFHI_INSTRUCTION
+                {gpr_c_val, gpr_c_dat} = {1'b1, gpr_h};
+            end : MFHI_INSTRUCTION
+            {MTHI_OP,  5'b?????, 5'b?????, 5'b?????, 5'b?????, MTHI_FUNC}: begin : MTHI_INSTRUCTION
+                {gpr_h_val, gpr_h_dat} = {1'b1, gpr_a};
+            end : MTHI_INSTRUCTION
+            {MFLO_OP,  5'b?????, 5'b?????, 5'b?????, 5'b?????, MFLO_FUNC}: begin : MFLO_INSTRUCTION
+                {gpr_c_val, gpr_c_dat} = {1'b1, gpr_l};
+            end : MFLO_INSTRUCTION
+            {MTLO_OP,  5'b?????, 5'b?????, 5'b?????, 5'b?????, MTLO_FUNC}: begin : MTLO_INSTRUCTION
+                {gpr_l_val, gpr_l_dat} = {1'b1, gpr_a};
+            end : MTLO_INSTRUCTION
             default: begin
                 DIV_a = {D{1'b0}};
                 DIV_b = {D{1'b0}};

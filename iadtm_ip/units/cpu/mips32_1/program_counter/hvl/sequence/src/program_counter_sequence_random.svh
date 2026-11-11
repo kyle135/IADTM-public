@@ -1,5 +1,4 @@
         //-------------------------------------------------------------------------
-        // Random Mixed Tests
-        // Fully random stimulus — exercises all paths with random inputs
+        // Random mix of every input
         //-------------------------------------------------------------------------
-        repeat(T * 10) `uvm_do(item)
+        repeat(T * 20) `uvm_do(item)
