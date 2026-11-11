@@ -1,0 +1,634 @@
+#==============================================================================
+# Quartus Settings File (.qsf)
+# Cyclone IV GX core board  -  EP4CGX150DF27I7N (silk) / EP4CGX150DF27I7 (Quartus)
+#==============================================================================
+#
+# Target board : "XU" Cyclone IV GX core board (AliExpress), schematic Rev 1.0,
+#                dated June 2010.  FPGA package marking: EP4CGX150F672.
+# Device       : Cyclone IV GX, 149,760 LE, 672-pin FineLine BGA (F27),
+#                industrial grade, speed grade -7.
+#
+# Scope of this file:
+#   - Device + global/configuration settings.
+#   - Pin LOCATION and IO_STANDARD assignments for: 50 MHz clock, 2 user
+#     buttons, 2 user LEDs, and the 256 Mbit SDR SDRAM (16-bit) on bank 6.
+#   - All assignments use the i_/o_/io_ port-name convention; rename the
+#     port references to match your top-level entity.
+#
+# What is NOT here (deliberately):
+#   - Timing constraints. SDRAM needs a proper .sdc (clock def + I/O timing
+#     for your controller). Add that separately.
+#   - Expansion-header (bank 5 / banks 1/2/3/8) I/O. Those balls go to the two
+#     64-pin HDR_32x2 connectors and are application-specific.
+#
+#------------------------------------------------------------------------------
+# REVISION HISTORY
+#------------------------------------------------------------------------------
+#   Rev   Date         Author   Notes
+#   ----  -----------  -------  -----------------------------------------------
+#   0.1   2026-06-04   (init)   Initial skeleton. Pins transcribed from board
+#                               schematic sheets (Rev 1.0, June 2010), pages
+#                               4/5 (SDRAM, banks 5/6), page 3 (buttons, bank
+#                               4), page 6 (LEDs, bank 7), page 9 (clock).
+#                               Items marked >>VERIFY<< below were at the edge
+#                               of schematic legibility or were not uniquely
+#                               named and MUST be confirmed against the
+#                               original full-resolution sheets / SDRAM
+#                               datasheet before relying on them.
+#
+#------------------------------------------------------------------------------
+# >>VERIFY<< CHECKLIST  (read before first compile)
+#------------------------------------------------------------------------------
+#   [ ] SDRAM BA0/BA1: mapped from nets labelled SD1_A13 (J25) and SD1_A14
+#       (J26). A 256 Mb x16 part uses only A0-A12 + BA0/BA1, so these are
+#       almost certainly the bank selects -- confirm which net reaches the
+#       SDRAM's BA0 vs BA1 pin and swap if needed.
+#   [x] SDRAM clock (O_SD_CLK): routes via 100 ohm series (R41). Ball = E22
+#       (confirmed against the QMTECH vendor QSF; earlier J20 read was wrong).
+#   [ ] Bank VCCIO: this file sets 3.3-V LVTTL everywhere. Correct for SDRAM
+#       (bank 6, VDD=3V3) and the 3.3 V buttons (bank 4). CONFIRM bank 4 and
+#       bank 7 VCCIO -- assigning a 3.3 V standard on a 2.5 V bank is illegal
+#       and driving 3.3 V into a 2.5 V input bank can be a hardware hazard.
+#   [ ] EPCS configuration device density (CONFIGURATION_DEVICE below) is a
+#       placeholder -- set to the part actually fitted (U6).
+#   [ ] TOP_LEVEL_ENTITY and every port name below must match your design.
+#
+#==============================================================================
+# GLOBAL / DEVICE
+#==============================================================================
+# device family
+set_global_assignment -name FAMILY "Cyclone IV GX"
+# 672-pin FBGA, industrial, -7
+set_global_assignment -name DEVICE EP4CGX150DF27I7
+set_global_assignment -name TOP_LEVEL_ENTITY fpga_top
+# legacy family; verify your install supports it
+set_global_assignment -name ORIGINAL_QUARTUS_VERSION 18.0
+set_global_assignment -name LAST_QUARTUS_VERSION "18.0.0 Standard Edition"
+# package family
+set_global_assignment -name DEVICE_FILTER_PACKAGE FBGA;
+# pin count
+set_global_assignment -name DEVICE_FILTER_PIN_COUNT 672
+# speed grade
+set_global_assignment -name DEVICE_FILTER_SPEED_GRADE 7
+# industrial low limit
+set_global_assignment -name MIN_CORE_JUNCTION_TEMP "-40"
+# industrial high limit
+set_global_assignment -name MAX_CORE_JUNCTION_TEMP 100
+# VCCINT
+set_global_assignment -name NOMINAL_CORE_SUPPLY_VOLTAGE 1.2V
+
+#==============================================================================
+# CONFIGURATION  (Active Serial via on-board EPCS, U6; MSEL[3:0]=1001)
+#==============================================================================
+# AS boot from EPCS
+# set_global_assignment -name USE_CONFIGURATION_DEVICE ON
+set_global_assignment -name CONFIGURATION_DEVICE EPCS16
+set_global_assignment -name CRC_ERROR_OPEN_DRAIN OFF
+set_global_assignment -name ERROR_CHECK_FREQUENCY_DIVISOR 1
+# default I/O standard
+set_global_assignment -name STRATIX_DEVICE_IO_STANDARD "3.3-V LVTTL"
+
+# Safety: do not drive pins you have not assigned. Tri-state unused I/O.
+set_global_assignment -name RESERVE_ALL_UNUSED_PINS "AS INPUT TRI-STATED"
+set_global_assignment -name RESERVE_ALL_UNUSED_PINS_NO_OUTPUT_GND "AS INPUT TRI-STATED"
+
+#==============================================================================
+# CLOCK  -  50 MHz oscillator (Y1, SG-8002JC-50.0000M-PCB)
+#==============================================================================
+# CLKIO9 / DIFFCLK_5P (dedicated clock input); 3.3 V CMOS oscillator output
+set_location_assignment PIN_B14 -to I_CLK
+set_instance_assignment -name IO_STANDARD "3.3-V LVTTL" -to I_CLK
+
+#==============================================================================
+# USER BUTTONS  (bank 4; active-low, 4.7k pull-up to 3V3 -> pressed = 0)
+#==============================================================================
+# KEY0 (IO_B4_AD23) = I_RST_N (reset). KEY1 (AD24) is unused -- no top-level port.
+set_location_assignment PIN_AD23 -to I_RST_N
+set_instance_assignment -name IO_STANDARD "3.3-V LVTTL" -to I_RST_N
+# NOTE: I_CKEY[3:0] previously sat on J4 balls A8/A7/A6/B7 -- those are now SDRAM #2
+# address lines (CONN A authoritative), so the button assignments were removed. The
+# core board has only KEY0 (AD23, = I_RST_N) and KEY1 (AD24). >>TODO<< re-home
+# I_CKEY[3:0] on J5/CONN B, or repurpose to KEY1/dedicated inputs.
+# Note: SW3 is the dedicated nCONFIG (reconfigure) button -- not a GPIO.
+
+#==============================================================================
+# USER LEDs  (bank 7; active-low -> drive 0 to illuminate)
+#==============================================================================
+# LED1 (D1) = A25 = O_LEDS[0]; LED2 (D2) = A24 = O_LEDS[1]
+set_location_assignment PIN_A25 -to O_LEDS[0]
+set_instance_assignment -name IO_STANDARD "3.3-V LVTTL" -to O_LEDS[0]
+set_location_assignment PIN_A24 -to O_LEDS[1]
+set_instance_assignment -name IO_STANDARD "3.3-V LVTTL" -to O_LEDS[1]
+# Note: D3 is a hardwired power indicator (no FPGA pin).
+
+#==============================================================================
+# SDRAM #1  -  256 Mbit SDR (16M x 16), bank 6, 3.3 V  (core board, net prefix SD1_*)
+#==============================================================================
+# Top-level ports O_SD_* / T_SD_DQ, driven by u_sdram_controller. SDRAM #2 (the I/O
+# daughterboard SDRAM on J4/CONN A, ports O_SD2_*) is in the expansion section below.
+#--- Data bus DQ[15:0] -------------------------------------------------------
+set_location_assignment PIN_B25 -to T_SD_DQ[0]
+set_location_assignment PIN_B26 -to T_SD_DQ[1]
+set_location_assignment PIN_C25 -to T_SD_DQ[2]
+set_location_assignment PIN_C26 -to T_SD_DQ[3]
+set_location_assignment PIN_D25 -to T_SD_DQ[4]
+set_location_assignment PIN_D26 -to T_SD_DQ[5]
+set_location_assignment PIN_E25 -to T_SD_DQ[6]
+set_location_assignment PIN_E26 -to T_SD_DQ[7]
+set_location_assignment PIN_H23 -to T_SD_DQ[8]
+set_location_assignment PIN_G24 -to T_SD_DQ[9]
+set_location_assignment PIN_G22 -to T_SD_DQ[10]
+set_location_assignment PIN_F24 -to T_SD_DQ[11]
+set_location_assignment PIN_F23 -to T_SD_DQ[12]
+set_location_assignment PIN_E24 -to T_SD_DQ[13]
+set_location_assignment PIN_D24 -to T_SD_DQ[14]
+set_location_assignment PIN_C24 -to T_SD_DQ[15]
+
+#--- Address A[12:0] ---------------------------------------------------------
+set_location_assignment PIN_L25 -to O_SD_A[0]
+set_location_assignment PIN_L26 -to O_SD_A[1]
+set_location_assignment PIN_M25 -to O_SD_A[2]
+set_location_assignment PIN_M26 -to O_SD_A[3]
+set_location_assignment PIN_N22 -to O_SD_A[4]
+set_location_assignment PIN_N23 -to O_SD_A[5]
+set_location_assignment PIN_N24 -to O_SD_A[6]
+set_location_assignment PIN_M22 -to O_SD_A[7]
+set_location_assignment PIN_M24 -to O_SD_A[8]
+set_location_assignment PIN_L23 -to O_SD_A[9]
+set_location_assignment PIN_K26 -to O_SD_A[10]
+set_location_assignment PIN_L24 -to O_SD_A[11]
+set_location_assignment PIN_K23 -to O_SD_A[12]
+
+#--- Bank select BA[1:0]  >>VERIFY<<  (from SD1_A13 / SD1_A14 nets) -----------
+set_location_assignment PIN_J25 -to O_SD_BS[0]
+set_location_assignment PIN_J26 -to O_SD_BS[1]
+
+#--- Control -----------------------------------------------------------------
+set_location_assignment PIN_E22 -to O_SD_CLK
+set_location_assignment PIN_K24 -to O_SD_CKE
+set_location_assignment PIN_H26 -to O_SD_CS_N
+set_location_assignment PIN_H25 -to O_SD_RAS_N
+set_location_assignment PIN_G26 -to O_SD_CAS_N
+set_location_assignment PIN_G25 -to O_SD_WE_N
+set_location_assignment PIN_F26 -to O_SD_LDQM
+set_location_assignment PIN_H24 -to O_SD_UDQM
+
+#--- SDRAM I/O standard (apply to the whole interface) -----------------------
+set_instance_assignment -name IO_STANDARD "3.3-V LVTTL" -to T_SD_DQ[0]
+set_instance_assignment -name IO_STANDARD "3.3-V LVTTL" -to T_SD_DQ[1]
+set_instance_assignment -name IO_STANDARD "3.3-V LVTTL" -to T_SD_DQ[2]
+set_instance_assignment -name IO_STANDARD "3.3-V LVTTL" -to T_SD_DQ[3]
+set_instance_assignment -name IO_STANDARD "3.3-V LVTTL" -to T_SD_DQ[4]
+set_instance_assignment -name IO_STANDARD "3.3-V LVTTL" -to T_SD_DQ[5]
+set_instance_assignment -name IO_STANDARD "3.3-V LVTTL" -to T_SD_DQ[6]
+set_instance_assignment -name IO_STANDARD "3.3-V LVTTL" -to T_SD_DQ[7]
+set_instance_assignment -name IO_STANDARD "3.3-V LVTTL" -to T_SD_DQ[8]
+set_instance_assignment -name IO_STANDARD "3.3-V LVTTL" -to T_SD_DQ[9]
+set_instance_assignment -name IO_STANDARD "3.3-V LVTTL" -to T_SD_DQ[10]
+set_instance_assignment -name IO_STANDARD "3.3-V LVTTL" -to T_SD_DQ[11]
+set_instance_assignment -name IO_STANDARD "3.3-V LVTTL" -to T_SD_DQ[12]
+set_instance_assignment -name IO_STANDARD "3.3-V LVTTL" -to T_SD_DQ[13]
+set_instance_assignment -name IO_STANDARD "3.3-V LVTTL" -to T_SD_DQ[14]
+set_instance_assignment -name IO_STANDARD "3.3-V LVTTL" -to T_SD_DQ[15]
+set_instance_assignment -name IO_STANDARD "3.3-V LVTTL" -to O_SD_A[0]
+set_instance_assignment -name IO_STANDARD "3.3-V LVTTL" -to O_SD_A[1]
+set_instance_assignment -name IO_STANDARD "3.3-V LVTTL" -to O_SD_A[2]
+set_instance_assignment -name IO_STANDARD "3.3-V LVTTL" -to O_SD_A[3]
+set_instance_assignment -name IO_STANDARD "3.3-V LVTTL" -to O_SD_A[4]
+set_instance_assignment -name IO_STANDARD "3.3-V LVTTL" -to O_SD_A[5]
+set_instance_assignment -name IO_STANDARD "3.3-V LVTTL" -to O_SD_A[6]
+set_instance_assignment -name IO_STANDARD "3.3-V LVTTL" -to O_SD_A[7]
+set_instance_assignment -name IO_STANDARD "3.3-V LVTTL" -to O_SD_A[8]
+set_instance_assignment -name IO_STANDARD "3.3-V LVTTL" -to O_SD_A[9]
+set_instance_assignment -name IO_STANDARD "3.3-V LVTTL" -to O_SD_A[10]
+set_instance_assignment -name IO_STANDARD "3.3-V LVTTL" -to O_SD_A[11]
+set_instance_assignment -name IO_STANDARD "3.3-V LVTTL" -to O_SD_A[12]
+set_instance_assignment -name IO_STANDARD "3.3-V LVTTL" -to O_SD_BS[0]
+set_instance_assignment -name IO_STANDARD "3.3-V LVTTL" -to O_SD_BS[1]
+set_instance_assignment -name IO_STANDARD "3.3-V LVTTL" -to O_SD_CLK
+set_instance_assignment -name IO_STANDARD "3.3-V LVTTL" -to O_SD_CKE
+set_instance_assignment -name IO_STANDARD "3.3-V LVTTL" -to O_SD_CS_N
+set_instance_assignment -name IO_STANDARD "3.3-V LVTTL" -to O_SD_RAS_N
+set_instance_assignment -name IO_STANDARD "3.3-V LVTTL" -to O_SD_CAS_N
+set_instance_assignment -name IO_STANDARD "3.3-V LVTTL" -to O_SD_WE_N
+set_instance_assignment -name IO_STANDARD "3.3-V LVTTL" -to O_SD_LDQM
+set_instance_assignment -name IO_STANDARD "3.3-V LVTTL" -to O_SD_UDQM
+
+#==============================================================================
+# (optional) SOURCE FILES  -- add your HDL here, e.g.:
+# set_global_assignment -name VERILOG_FILE top.v
+# set_global_assignment -name SYSTEMVERILOG_FILE sdram_ctrl.sv
+set_global_assignment -name SDC_FILE fpga_top.sdc
+#==============================================================================
+
+
+
+set_global_assignment -name VERILOG_SHOW_LMF_MAPPING_MESSAGES OFF
+set_global_assignment -name VERILOG_INPUT_VERSION SYSTEMVERILOG_2005
+set_global_assignment -name VERILOG_MACRO "ALTERA_DUAL_PORT_RAM=1"
+set_global_assignment -name POWER_PRESET_COOLING_SOLUTION "23 MM HEAT SINK WITH 200 LFPM AIRFLOW"
+set_global_assignment -name POWER_BOARD_THERMAL_MODEL "NONE (CONSERVATIVE)"
+set_global_assignment -name PARTITION_NETLIST_TYPE SOURCE -section_id Top
+set_global_assignment -name PARTITION_FITTER_PRESERVATION_LEVEL PLACEMENT_AND_ROUTING -section_id Top
+set_global_assignment -name PARTITION_COLOR 16764057 -section_id Top
+set_global_assignment -name SYSTEMVERILOG_FILE ../../../../../iadtm_ip/units/math/hdl/math_common_pkg.sv
+set_global_assignment -name SYSTEMVERILOG_FILE ../../../../../iadtm_ip/units/peripheral/uart/hdl/uart_transmitter.sv
+set_global_assignment -name SYSTEMVERILOG_FILE ../../../../../iadtm_ip/units/peripheral/uart/hdl/uart_timing_generator.sv
+set_global_assignment -name SYSTEMVERILOG_FILE ../../../../../iadtm_ip/units/peripheral/uart/hdl/uart_serial_to_parallel.sv
+set_global_assignment -name SYSTEMVERILOG_FILE ../../../../../iadtm_ip/units/peripheral/uart/hdl/uart_rx_simple.sv
+set_global_assignment -name SYSTEMVERILOG_FILE ../../../../../iadtm_ip/units/peripheral/uart/hdl/uart_receiver.sv
+set_global_assignment -name SYSTEMVERILOG_FILE ../../../../../iadtm_ip/units/peripheral/uart/hdl/uart_parallel_to_serial.sv
+set_global_assignment -name SYSTEMVERILOG_FILE ../../../../../iadtm_ip/units/apb/apb_uart/hdl/apb_uart.sv
+set_global_assignment -name SYSTEMVERILOG_FILE ../../../../../iadtm_ip/units/peripheral/spi/hdl/spi_master.sv
+set_global_assignment -name SYSTEMVERILOG_FILE ../../../../../iadtm_ip/units/apb/apb_spi/hdl/apb_spi.sv
+set_global_assignment -name SYSTEMVERILOG_FILE ../../../../../iadtm_ip/units/apb/apb_sdram/hdl/apb_sdram.sv
+set_global_assignment -name SYSTEMVERILOG_FILE ../../../../../iadtm_ip/units/apb/apb_sdcard/hdl/sd_sdio_core.sv
+set_global_assignment -name SYSTEMVERILOG_FILE ../../../../../iadtm_ip/units/apb/apb_sdcard/hdl/apb_sdcard.sv
+set_global_assignment -name SYSTEMVERILOG_FILE ../../../../../iadtm_ip/units/display/vga/hdl/vga_syn_counters.sv
+set_global_assignment -name SYSTEMVERILOG_FILE ../../../../../iadtm_ip/units/display/vga/hdl/vga_pixel_ram.sv
+set_global_assignment -name SYSTEMVERILOG_FILE ../../../../../iadtm_ip/units/display/vga/hdl/vga_controller.sv
+set_global_assignment -name SYSTEMVERILOG_FILE ../../../../../iadtm_ip/units/apb/apb_vga/hdl/apb_vga.sv
+set_global_assignment -name SYSTEMVERILOG_FILE ../hdl/apb_peripherals.sv
+set_global_assignment -name SYSTEMVERILOG_FILE ../hdl/sdram_hy57v641620_controller.sv
+set_global_assignment -name SYSTEMVERILOG_FILE ../../../../../iadtm_ip/units/peripheral/sdram/hdl/sdram_256m16_controller.sv
+set_global_assignment -name SYSTEMVERILOG_FILE ../../../../../iadtm_ip/units/peripheral/sdram/hdl/sdram_512m16_controller.sv
+set_global_assignment -name SYSTEMVERILOG_FILE ../../../../../iadtm_ip/units/apb/hdl/ahb_to_apb_bridge.sv
+set_global_assignment -name SYSTEMVERILOG_FILE ../../../../../iadtm_ip/units/apb/hdl/apb_hdl_pkg.sv
+set_global_assignment -name QIP_FILE ../ip/sys_pll.qip
+set_global_assignment -name SYSTEMVERILOG_FILE ../../../../../iadtm_ip/units/basic_combinational_logic/code/gray_code/hdl/gray_code_encode.sv
+set_global_assignment -name SYSTEMVERILOG_FILE ../../../../../iadtm_ip/units/basic_combinational_logic/code/gray_code/hdl/gray_code_decode.sv
+set_global_assignment -name SYSTEMVERILOG_FILE ../hdl/fpga_top.sv
+set_global_assignment -name SYSTEMVERILOG_FILE ../../../../../iadtm_ip/units/fifo/fifo_asynchronous/hdl/fifo_asynchronous.sv
+set_global_assignment -name SYSTEMVERILOG_FILE ../../../../../iadtm_ip/units/fifo/fifo_asynchronous/hdl/counter.sv
+set_global_assignment -name SYSTEMVERILOG_FILE ../../../../../iadtm_ip/units/fifo/fifo_asynchronous/hdl/two_stage_synchronizer.sv
+set_global_assignment -name SYSTEMVERILOG_FILE ../../../../../iadtm_ip/units/memory/true_dual_port_memory/hdl/true_dual_port_memory.sv
+set_global_assignment -name SYSTEMVERILOG_FILE ../../../../../iadtm_ip/units/math/fixed_point/add/hdl/add.sv
+set_global_assignment -name SYSTEMVERILOG_FILE ../../../../../iadtm_ip/units/ahb/ahb_arbiter/hdl/ahb_arbiter.sv
+set_global_assignment -name SYSTEMVERILOG_FILE ../../../../../iadtm_ip/units/cpu/mips32_1x4/hdl/ahb_4_to_1_arbiter.sv
+set_global_assignment -name SYSTEMVERILOG_FILE ../../../../../iadtm_ip/units/cpu/mips32_1x4/hdl/icache_4kb.sv
+set_global_assignment -name SYSTEMVERILOG_FILE ../../../../../iadtm_ip/units/cpu/mips32_1x4/hdl/dcache_4kb.sv
+set_global_assignment -name SYSTEMVERILOG_FILE ../../../../../iadtm_ip/units/cpu/mips32_1/hdl/mips32_1_hdl_pkg.sv
+set_global_assignment -name SYSTEMVERILOG_FILE ../../../../../iadtm_ip/units/cpu/mips32_1/alu/hdl/alu.sv
+set_global_assignment -name SYSTEMVERILOG_FILE ../../../../../iadtm_ip/units/cpu/mips32_1/alu/hdl/alu_add_subtract.sv
+set_global_assignment -name SYSTEMVERILOG_FILE ../../../../../iadtm_ip/units/cpu/mips32_1/alu/hdl/alu_compare.sv
+set_global_assignment -name SYSTEMVERILOG_FILE ../../../../../iadtm_ip/units/cpu/mips32_1/alu/hdl/alu_count.sv
+set_global_assignment -name SYSTEMVERILOG_FILE ../../../../../iadtm_ip/units/cpu/mips32_1/alu/hdl/alu_logical.sv
+set_global_assignment -name SYSTEMVERILOG_FILE ../../../../../iadtm_ip/units/cpu/mips32_1/alu/hdl/alu_multiply_divide.sv
+set_global_assignment -name SYSTEMVERILOG_FILE ../../../../../iadtm_ip/units/cpu/mips32_1/alu/hdl/alu_shift.sv
+set_global_assignment -name SYSTEMVERILOG_FILE ../../../../../iadtm_ip/units/basic_combinational_logic/bit_wise/hdl/behavioral_bit_wise_and.sv
+set_global_assignment -name SYSTEMVERILOG_FILE ../../../../../iadtm_ip/units/basic_combinational_logic/bit_wise/hdl/behavioral_bit_wise_nor.sv
+set_global_assignment -name SYSTEMVERILOG_FILE ../../../../../iadtm_ip/units/basic_combinational_logic/bit_wise/hdl/behavioral_bit_wise_or.sv
+set_global_assignment -name SYSTEMVERILOG_FILE ../../../../../iadtm_ip/units/basic_combinational_logic/bit_wise/hdl/behavioral_bit_wise_xor.sv
+set_global_assignment -name SYSTEMVERILOG_FILE ../../../../../iadtm_ip/units/math/fixed_point/add/hdl/block_carry_look_ahead_add.sv
+set_global_assignment -name SYSTEMVERILOG_FILE ../../../../../iadtm_ip/units/math/fixed_point/add/hdl/carry_look_ahead_add.sv
+set_global_assignment -name SYSTEMVERILOG_FILE ../../../../../iadtm_ip/units/math/fixed_point/add/hdl/carry_save_add.sv
+set_global_assignment -name SYSTEMVERILOG_FILE ../../../../../iadtm_ip/units/math/fixed_point/add/hdl/carry_select_add.sv
+set_global_assignment -name SYSTEMVERILOG_FILE ../../../../../iadtm_ip/units/math/fixed_point/add/hdl/carry_skip_add.sv
+set_global_assignment -name SYSTEMVERILOG_FILE ../../../../../iadtm_ip/units/math/fixed_point/add/hdl/brent_kung_add.sv
+set_global_assignment -name SYSTEMVERILOG_FILE ../../../../../iadtm_ip/units/math/fixed_point/compare/hdl/behavioral_compare.sv
+set_global_assignment -name SYSTEMVERILOG_FILE ../../../../../iadtm_ip/units/math/fixed_point/compare/hdl/compare.sv
+set_global_assignment -name SYSTEMVERILOG_FILE ../../../../../iadtm_ip/units/cpu/mips32_1/coprocessor_0/hdl/coprocessor_0.sv
+set_global_assignment -name SYSTEMVERILOG_FILE ../../../../../iadtm_ip/units/cpu/mips32_1/coprocessor_1/hdl/coprocessor_1.sv
+set_global_assignment -name SYSTEMVERILOG_FILE ../../../../../iadtm_ip/units/cpu/mips32_1/coprocessor_1/hdl/fp_sqrt.sv
+set_global_assignment -name SYSTEMVERILOG_FILE ../../../../../iadtm_ip/units/math/fixed_point/count_leading/hdl/count_leading_ones.sv
+set_global_assignment -name SYSTEMVERILOG_FILE ../../../../../iadtm_ip/units/math/fixed_point/count_leading/hdl/count_leading_zeros.sv
+set_global_assignment -name SYSTEMVERILOG_FILE ../../../../../iadtm_ip/units/cpu/mips32_1/data_memory/hdl/data_memory.sv
+set_global_assignment -name SYSTEMVERILOG_FILE ../../../../../iadtm_ip/units/math/fixed_point/divide/hdl/divide.sv
+set_global_assignment -name SYSTEMVERILOG_FILE ../../../../../iadtm_ip/units/math/fixed_point/divide/hdl/digit_recurrence_divide.sv
+set_global_assignment -name SYSTEMVERILOG_FILE ../../../../../iadtm_ip/units/math/fixed_point/divide/hdl/goldschmidt_divide.sv
+set_global_assignment -name SYSTEMVERILOG_FILE ../../../../../iadtm_ip/units/math/fixed_point/divide/hdl/newton_raphson_divide.sv
+set_global_assignment -name SYSTEMVERILOG_FILE ../../../../../iadtm_ip/units/math/fixed_point/divide/hdl/non_restoring_divide.sv
+set_global_assignment -name SYSTEMVERILOG_FILE ../../../../../iadtm_ip/units/math/fixed_point/divide/hdl/radix4_srt_divide.sv
+set_global_assignment -name SYSTEMVERILOG_FILE ../../../../../iadtm_ip/units/math/fixed_point/divide/hdl/restoring_divide.sv
+set_global_assignment -name SYSTEMVERILOG_FILE ../../../../../iadtm_ip/units/math/fixed_point/hdl/fixed_point_add_subtract.sv
+set_global_assignment -name SYSTEMVERILOG_FILE ../../../../../iadtm_ip/units/math/fixed_point/hdl/fixed_point_compare.sv
+set_global_assignment -name SYSTEMVERILOG_FILE ../../../../../iadtm_ip/units/math/fixed_point/hdl/fixed_point_count_leading_ones.sv
+set_global_assignment -name SYSTEMVERILOG_FILE ../../../../../iadtm_ip/units/math/fixed_point/hdl/fixed_point_count_leading_zeros.sv
+set_global_assignment -name SYSTEMVERILOG_FILE ../../../../../iadtm_ip/units/math/fixed_point/hdl/fixed_point_divide.sv
+set_global_assignment -name SYSTEMVERILOG_FILE ../../../../../iadtm_ip/units/math/fixed_point/hdl/fixed_point_multiply.sv
+set_global_assignment -name SYSTEMVERILOG_FILE ../../../../../iadtm_ip/units/math/fixed_point/hdl/fixed_point_shift_rotate.sv
+set_global_assignment -name SYSTEMVERILOG_FILE ../../../../../iadtm_ip/units/math/fixed_point/add/hdl/full_add.sv
+set_global_assignment -name SYSTEMVERILOG_FILE ../../../../../iadtm_ip/units/math/fixed_point/add/hdl/half_add.sv
+set_global_assignment -name SYSTEMVERILOG_FILE ../../../../../iadtm_ip/units/cpu/mips32_1/instruction_decoder/hdl/instruction_decoder.sv
+set_global_assignment -name SYSTEMVERILOG_FILE ../../../../../iadtm_ip/units/cpu/mips32_1/instruction_memory/hdl/instruction_memory.sv
+set_global_assignment -name SYSTEMVERILOG_FILE ../../../../../iadtm_ip/units/cpu/mips32_1/hdl/mips32_1.sv
+set_global_assignment -name SYSTEMVERILOG_FILE ../../../../../iadtm_ip/units/cpu/mips32_1x4/hdl/mips32_1x4_irq_ctrl.sv
+set_global_assignment -name SYSTEMVERILOG_FILE ../../../../../iadtm_ip/units/cpu/mips32_1x4/hdl/mips32_1x4.sv
+set_global_assignment -name SYSTEMVERILOG_FILE ../../../../../iadtm_ip/units/cpu/mips32_1x4/hdl/boot_rom_ahb.sv
+set_global_assignment -name SYSTEMVERILOG_FILE ../../../../../iadtm_ip/units/cpu/mips32_1/memory_management_unit/hdl/memory_management_unit.sv
+set_global_assignment -name SYSTEMVERILOG_FILE ../../../../../iadtm_ip/units/math/floating_point/add_subtract/hdl/floating_point_add_subtract.sv
+set_global_assignment -name SYSTEMVERILOG_FILE ../../../../../iadtm_ip/units/math/floating_point/compare/hdl/floating_point_compare.sv
+set_global_assignment -name SYSTEMVERILOG_FILE ../../../../../iadtm_ip/units/math/floating_point/divide/hdl/floating_point_divide.sv
+set_global_assignment -name SYSTEMVERILOG_FILE ../../../../../iadtm_ip/units/math/floating_point/multiply/hdl/floating_point_multiply.sv
+set_global_assignment -name SYSTEMVERILOG_FILE ../../../../../iadtm_ip/units/math/floating_point/hdl/floating_point.sv
+set_global_assignment -name SYSTEMVERILOG_FILE ../../../../../iadtm_ip/units/cache/direct_mapped_cache_controller/packages/direct_mapped_cache_controller_pkg.sv
+set_global_assignment -name SYSTEMVERILOG_FILE ../../../../../iadtm_ip/units/cache/direct_mapped_cache_controller/hdl/direct_mapped_cache_controller.sv
+set_global_assignment -name SYSTEMVERILOG_FILE ../../../../../iadtm_ip/units/ahb/ahb_direct_mapped_cache/hdl/ahb_direct_mapped_cache.sv
+set_global_assignment -name SYSTEMVERILOG_FILE ../../../../../iadtm_ip/units/math/fixed_point/multiply/hdl/multiply.sv
+set_global_assignment -name SYSTEMVERILOG_FILE ../../../../../iadtm_ip/units/math/fixed_point/multiply/hdl/behavioral_multiply.sv
+set_global_assignment -name SYSTEMVERILOG_FILE ../../../../../iadtm_ip/units/ahb/periph_top/hdl/periph_top.sv
+set_global_assignment -name SYSTEMVERILOG_FILE ../../../../../iadtm_ip/units/cpu/mips32_1/program_counter/hdl/program_counter.sv
+set_global_assignment -name SYSTEMVERILOG_FILE ../../../../../iadtm_ip/units/math/fixed_point/add/hdl/reduced_full_add.sv
+set_global_assignment -name SYSTEMVERILOG_FILE ../../../../../iadtm_ip/units/cpu/mips32_1/registers/hdl/registers.sv
+set_global_assignment -name SYSTEMVERILOG_FILE ../../../../../iadtm_ip/units/math/fixed_point/add/hdl/ripple_carry_add.sv
+set_global_assignment -name SYSTEMVERILOG_FILE ../../../../../iadtm_ip/units/math/fixed_point/shift_rotate/hdl/shift_rotate.sv
+set_global_assignment -name SYSTEMVERILOG_FILE ../../../../../iadtm_ip/units/cpu/mips32_1/coprocessor_0/hdl/coprocessor_0_hdl_pkg.sv
+set_global_assignment -name SYSTEMVERILOG_FILE ../../../../../iadtm_ip/units/cpu/mips32_1/alu/hdl/alu_hdl_pkg.sv
+set_global_assignment -name SYSTEMVERILOG_FILE ../../../../../iadtm_ip/units/cpu/mips32_1/coprocessor_1/hdl/coprocessor_1_hdl_pkg.sv
+set_global_assignment -name SYSTEMVERILOG_FILE ../../../../../iadtm_ip/units/math/fixed_point/add/hdl/carry_look_ahead_generator.sv
+set_global_assignment -name SYSTEMVERILOG_FILE ../../../../../iadtm_ip/units/basic_combinational_logic/logical/hdl/data_flow_logical_neq.sv
+set_global_assignment -name SYSTEMVERILOG_FILE ../../../../../iadtm_ip/units/basic_combinational_logic/logical/hdl/behavioral_logical_or.sv
+set_global_assignment -name SYSTEMVERILOG_FILE ../../../../../iadtm_ip/units/basic_combinational_logic/logical/hdl/behavioral_logical_gteq.sv
+set_global_assignment -name SYSTEMVERILOG_FILE ../../../../../iadtm_ip/units/basic_combinational_logic/bit_wise/hdl/structural_bit_wise_xor.sv
+set_global_assignment -name SYSTEMVERILOG_FILE ../../../../../iadtm_ip/units/basic_combinational_logic/logical/hdl/structural_logical_lteq.sv
+set_global_assignment -name SYSTEMVERILOG_FILE ../../../../../iadtm_ip/units/basic_combinational_logic/bit_wise/hdl/data_flow_bit_wise_xor.sv
+set_global_assignment -name SYSTEMVERILOG_FILE ../../../../../iadtm_ip/units/basic_combinational_logic/bit_wise/hdl/structural_bit_wise_nand.sv
+set_global_assignment -name SYSTEMVERILOG_FILE ../../../../../iadtm_ip/units/basic_combinational_logic/logical/hdl/logical_eq.sv
+set_global_assignment -name SYSTEMVERILOG_FILE ../../../../../iadtm_ip/units/basic_combinational_logic/logical/hdl/structural_logical_or.sv
+set_global_assignment -name SYSTEMVERILOG_FILE ../../../../../iadtm_ip/units/basic_combinational_logic/bit_wise/hdl/data_flow_bit_wise_shift_left.sv
+set_global_assignment -name SYSTEMVERILOG_FILE ../../../../../iadtm_ip/units/basic_combinational_logic/bit_wise/hdl/structural_bit_wise_shift_right.sv
+set_global_assignment -name SYSTEMVERILOG_FILE ../../../../../iadtm_ip/units/basic_combinational_logic/logical/hdl/data_flow_logical_gt.sv
+set_global_assignment -name SYSTEMVERILOG_FILE ../../../../../iadtm_ip/units/basic_combinational_logic/bit_wise/hdl/data_flow_bit_wise_not.sv
+set_global_assignment -name SYSTEMVERILOG_FILE ../../../../../iadtm_ip/units/basic_combinational_logic/logical/hdl/logical_neq.sv
+set_global_assignment -name SYSTEMVERILOG_FILE ../../../../../iadtm_ip/units/basic_combinational_logic/logical/hdl/data_flow_logical_eq.sv
+set_global_assignment -name SYSTEMVERILOG_FILE ../../../../../iadtm_ip/units/basic_combinational_logic/logical/hdl/data_flow_logical_not.sv
+set_global_assignment -name SYSTEMVERILOG_FILE ../../../../../iadtm_ip/units/basic_combinational_logic/bit_wise/hdl/behavioral_bit_wise_shift_right.sv
+set_global_assignment -name SYSTEMVERILOG_FILE ../../../../../iadtm_ip/units/basic_combinational_logic/bit_wise/hdl/structural_bit_wise_shift_left.sv
+set_global_assignment -name SYSTEMVERILOG_FILE ../../../../../iadtm_ip/units/basic_combinational_logic/logical/hdl/behavioral_logical_lt.sv
+set_global_assignment -name SYSTEMVERILOG_FILE ../../../../../iadtm_ip/units/basic_combinational_logic/logical/hdl/structural_logical_eq.sv
+set_global_assignment -name SYSTEMVERILOG_FILE ../../../../../iadtm_ip/units/basic_combinational_logic/bit_wise/hdl/behavioral_bit_wise_nand.sv
+set_global_assignment -name SYSTEMVERILOG_FILE ../../../../../iadtm_ip/units/basic_combinational_logic/bit_wise/hdl/bit_wise_nand.sv
+set_global_assignment -name SYSTEMVERILOG_FILE ../../../../../iadtm_ip/units/basic_combinational_logic/logical/hdl/logical_gteq.sv
+set_global_assignment -name SYSTEMVERILOG_FILE ../../../../../iadtm_ip/units/basic_combinational_logic/bit_wise/hdl/behavioral_bit_wise_not.sv
+set_global_assignment -name SYSTEMVERILOG_FILE ../../../../../iadtm_ip/units/basic_combinational_logic/logical/hdl/behavioral_logical_gt.sv
+set_global_assignment -name SYSTEMVERILOG_FILE ../../../../../iadtm_ip/units/basic_combinational_logic/logical/hdl/structural_logical_not.sv
+set_global_assignment -name SYSTEMVERILOG_FILE ../../../../../iadtm_ip/units/basic_combinational_logic/bit_wise/hdl/structural_bit_wise_not.sv
+set_global_assignment -name SYSTEMVERILOG_FILE ../../../../../iadtm_ip/units/basic_combinational_logic/logical/hdl/data_flow_logical_gteq.sv
+set_global_assignment -name SYSTEMVERILOG_FILE ../../../../../iadtm_ip/units/basic_combinational_logic/bit_wise/hdl/bit_wise_nor.sv
+set_global_assignment -name SYSTEMVERILOG_FILE ../../../../../iadtm_ip/units/basic_combinational_logic/bit_wise/hdl/structural_bit_wise_or.sv
+set_global_assignment -name SYSTEMVERILOG_FILE ../../../../../iadtm_ip/units/basic_combinational_logic/bit_wise/hdl/structural_bit_wise_xnor.sv
+set_global_assignment -name SYSTEMVERILOG_FILE ../../../../../iadtm_ip/units/basic_combinational_logic/bit_wise/hdl/bit_wise_and.sv
+set_global_assignment -name SYSTEMVERILOG_FILE ../../../../../iadtm_ip/units/basic_combinational_logic/bit_wise/hdl/data_flow_bit_wise_shift_right.sv
+set_global_assignment -name SYSTEMVERILOG_FILE ../../../../../iadtm_ip/units/basic_combinational_logic/logical/hdl/logical_or.sv
+set_global_assignment -name SYSTEMVERILOG_FILE ../../../../../iadtm_ip/units/basic_combinational_logic/bit_wise/hdl/data_flow_bit_wise_nand.sv
+set_global_assignment -name SYSTEMVERILOG_FILE ../../../../../iadtm_ip/units/basic_combinational_logic/bit_wise/hdl/behavioral_bit_wise_xnor_shifted.sv
+set_global_assignment -name SYSTEMVERILOG_FILE ../../../../../iadtm_ip/units/basic_combinational_logic/bit_wise/hdl/bit_wise_or.sv
+set_global_assignment -name SYSTEMVERILOG_FILE ../../../../../iadtm_ip/units/basic_combinational_logic/logical/hdl/behavioral_logical_not.sv
+set_global_assignment -name SYSTEMVERILOG_FILE ../../../../../iadtm_ip/units/basic_combinational_logic/logical/hdl/logical_lt.sv
+set_global_assignment -name SYSTEMVERILOG_FILE ../../../../../iadtm_ip/units/basic_combinational_logic/bit_wise/hdl/behavioral_bit_wise_xor_shifted.sv
+set_global_assignment -name SYSTEMVERILOG_FILE ../../../../../iadtm_ip/units/basic_combinational_logic/bit_wise/hdl/data_flow_bit_wise_and.sv
+set_global_assignment -name SYSTEMVERILOG_FILE ../../../../../iadtm_ip/units/basic_combinational_logic/bit_wise/hdl/data_flow_bit_wise_nor.sv
+set_global_assignment -name SYSTEMVERILOG_FILE ../../../../../iadtm_ip/units/basic_combinational_logic/bit_wise/hdl/behavioral_bit_wise_xnor.sv
+set_global_assignment -name SYSTEMVERILOG_FILE ../../../../../iadtm_ip/units/basic_combinational_logic/bit_wise/hdl/data_flow_bit_wise_xnor.sv
+set_global_assignment -name SYSTEMVERILOG_FILE ../../../../../iadtm_ip/units/basic_combinational_logic/logical/hdl/behavioral_logical_neq.sv
+set_global_assignment -name SYSTEMVERILOG_FILE ../../../../../iadtm_ip/units/basic_combinational_logic/logical/hdl/behavioral_logical_lteq.sv
+set_global_assignment -name SYSTEMVERILOG_FILE ../../../../../iadtm_ip/units/basic_combinational_logic/logical/hdl/logical_not.sv
+set_global_assignment -name SYSTEMVERILOG_FILE ../../../../../iadtm_ip/units/basic_combinational_logic/logical/hdl/data_flow_logical_and.sv
+set_global_assignment -name SYSTEMVERILOG_FILE ../../../../../iadtm_ip/units/basic_combinational_logic/logical/hdl/data_flow_logical_lt.sv
+set_global_assignment -name SYSTEMVERILOG_FILE ../../../../../iadtm_ip/units/basic_combinational_logic/logical/hdl/structural_logical_gteq.sv
+set_global_assignment -name SYSTEMVERILOG_FILE ../../../../../iadtm_ip/units/basic_combinational_logic/logical/hdl/logical_and.sv
+set_global_assignment -name SYSTEMVERILOG_FILE ../../../../../iadtm_ip/units/basic_combinational_logic/logical/hdl/structural_logical_and.sv
+set_global_assignment -name SYSTEMVERILOG_FILE ../../../../../iadtm_ip/units/basic_combinational_logic/logical/hdl/structural_logical_gt.sv
+set_global_assignment -name SYSTEMVERILOG_FILE ../../../../../iadtm_ip/units/basic_combinational_logic/logical/hdl/structural_logical_lt.sv
+set_global_assignment -name SYSTEMVERILOG_FILE ../../../../../iadtm_ip/units/basic_combinational_logic/bit_wise/hdl/data_flow_bit_wise_or.sv
+set_global_assignment -name SYSTEMVERILOG_FILE ../../../../../iadtm_ip/units/basic_combinational_logic/logical/hdl/behavioral_logical_eq.sv
+set_global_assignment -name SYSTEMVERILOG_FILE ../../../../../iadtm_ip/units/basic_combinational_logic/bit_wise/hdl/structural_bit_wise_nor.sv
+set_global_assignment -name SYSTEMVERILOG_FILE ../../../../../iadtm_ip/units/basic_combinational_logic/bit_wise/hdl/bit_wise_xor.sv
+set_global_assignment -name SYSTEMVERILOG_FILE ../../../../../iadtm_ip/units/basic_combinational_logic/logical/hdl/logical_lteq.sv
+set_global_assignment -name SYSTEMVERILOG_FILE ../../../../../iadtm_ip/units/basic_combinational_logic/logical/hdl/data_flow_logical_or.sv
+set_global_assignment -name SYSTEMVERILOG_FILE ../../../../../iadtm_ip/units/basic_combinational_logic/bit_wise/hdl/structural_bit_wise_and.sv
+set_global_assignment -name SYSTEMVERILOG_FILE ../../../../../iadtm_ip/units/basic_combinational_logic/logical/hdl/structural_logical_neq.sv
+set_global_assignment -name SYSTEMVERILOG_FILE ../../../../../iadtm_ip/units/basic_combinational_logic/logical/hdl/logical_gt.sv
+set_global_assignment -name SYSTEMVERILOG_FILE ../../../../../iadtm_ip/units/basic_combinational_logic/logical/hdl/data_flow_logical_lteq.sv
+set_global_assignment -name SYSTEMVERILOG_FILE ../../../../../iadtm_ip/units/basic_combinational_logic/logical/hdl/behavioral_logical_and.sv
+set_instance_assignment -name PARTITION_HIERARCHY root_partition -to | -section_id Top
+
+#==============================================================================
+# IADTM I/O DAUGHTERBOARD - J4 / CONN A  (FPGA banks 7 & 8, all 3.3 V)
+#==============================================================================
+# AUTHORITATIVE source: QMTECH EP4CGX150 core-board PDF, transcribed in
+#   the board README.md ("J4/J5 Expansion Header Pinout", CONN A). Names / balls come from
+#   that table; where the doc and the earlier auto-generated map disagreed, the
+#   doc wins. J4 carries the 2nd SDR SDRAM + the microSD, plus a handful of hard
+#   VIN/GND balls (see "power/ground" block). J5 / CONN B (banks 3 & 4) is not
+#   assigned here yet -- the peripherals it will host (see TODO at the bottom)
+#   are left unconstrained and held safe by RESERVE_ALL_UNUSED_PINS.
+#
+#   All J4 balls are bank 7/8 @ 3.3 V -> IO_STANDARD "3.3-V LVTTL" throughout.
+#------------------------------------------------------------------------------
+
+#--- SDRAM #2  (I/O board, ports O_SD2_* / T_SD2_DQ) -------------------------
+#    Sipeed Tang PMOD SDRAM: 256 Mbit (16M x 16) SDR, A0-A12 + BA0/BA1 + DQ0-15
+#    -> use sdram_256m16_controller (ROW_BITS=13, COL_BITS=9). NOTE: CONN A carries
+#    NO CKE pin; the module/daughterboard ties CKE high (>>VERIFY<< on the Pmod).
+#    Data bus DQ[15:0]
+set_location_assignment PIN_C21 -to T_SD2_DQ[0]
+set_location_assignment PIN_B22 -to T_SD2_DQ[1]
+set_location_assignment PIN_B23 -to T_SD2_DQ[2]
+set_location_assignment PIN_A23 -to T_SD2_DQ[3]
+set_location_assignment PIN_B21 -to T_SD2_DQ[4]
+set_location_assignment PIN_A22 -to T_SD2_DQ[5]
+set_location_assignment PIN_C19 -to T_SD2_DQ[6]
+set_location_assignment PIN_B19 -to T_SD2_DQ[7]
+set_location_assignment PIN_A16 -to T_SD2_DQ[8]
+set_location_assignment PIN_A17 -to T_SD2_DQ[9]
+set_location_assignment PIN_B17 -to T_SD2_DQ[10]
+set_location_assignment PIN_C16 -to T_SD2_DQ[11]
+set_location_assignment PIN_B18 -to T_SD2_DQ[12]
+set_location_assignment PIN_C17 -to T_SD2_DQ[13]
+set_location_assignment PIN_A20 -to T_SD2_DQ[14]
+set_location_assignment PIN_A21 -to T_SD2_DQ[15]
+#    Address A[12:0]
+set_location_assignment PIN_A7  -to O_SD2_A[0]
+set_location_assignment PIN_A6  -to O_SD2_A[1]
+set_location_assignment PIN_B7  -to O_SD2_A[2]
+set_location_assignment PIN_B6  -to O_SD2_A[3]
+set_location_assignment PIN_A12 -to O_SD2_A[4]
+set_location_assignment PIN_C12 -to O_SD2_A[5]
+set_location_assignment PIN_C11 -to O_SD2_A[6]
+set_location_assignment PIN_C13 -to O_SD2_A[7]
+set_location_assignment PIN_B13 -to O_SD2_A[8]
+set_location_assignment PIN_C15 -to O_SD2_A[9]
+set_location_assignment PIN_A8  -to O_SD2_A[10]
+set_location_assignment PIN_C14 -to O_SD2_A[11]
+set_location_assignment PIN_B15 -to O_SD2_A[12]
+#    Bank select BA[1:0]
+set_location_assignment PIN_B9  -to O_SD2_BS[0]
+set_location_assignment PIN_A9  -to O_SD2_BS[1]
+#    Control
+set_location_assignment PIN_A15 -to O_SD2_CLK
+set_location_assignment PIN_C10 -to O_SD2_CS_N
+set_location_assignment PIN_A10 -to O_SD2_RAS_N
+set_location_assignment PIN_B10 -to O_SD2_CAS_N
+set_location_assignment PIN_A13 -to O_SD2_WE_N
+set_location_assignment PIN_B11 -to O_SD2_LDQM
+set_location_assignment PIN_A11 -to O_SD2_UDQM
+#    I/O standard
+set_instance_assignment -name IO_STANDARD "3.3-V LVTTL" -to T_SD2_DQ[0]
+set_instance_assignment -name IO_STANDARD "3.3-V LVTTL" -to T_SD2_DQ[1]
+set_instance_assignment -name IO_STANDARD "3.3-V LVTTL" -to T_SD2_DQ[2]
+set_instance_assignment -name IO_STANDARD "3.3-V LVTTL" -to T_SD2_DQ[3]
+set_instance_assignment -name IO_STANDARD "3.3-V LVTTL" -to T_SD2_DQ[4]
+set_instance_assignment -name IO_STANDARD "3.3-V LVTTL" -to T_SD2_DQ[5]
+set_instance_assignment -name IO_STANDARD "3.3-V LVTTL" -to T_SD2_DQ[6]
+set_instance_assignment -name IO_STANDARD "3.3-V LVTTL" -to T_SD2_DQ[7]
+set_instance_assignment -name IO_STANDARD "3.3-V LVTTL" -to T_SD2_DQ[8]
+set_instance_assignment -name IO_STANDARD "3.3-V LVTTL" -to T_SD2_DQ[9]
+set_instance_assignment -name IO_STANDARD "3.3-V LVTTL" -to T_SD2_DQ[10]
+set_instance_assignment -name IO_STANDARD "3.3-V LVTTL" -to T_SD2_DQ[11]
+set_instance_assignment -name IO_STANDARD "3.3-V LVTTL" -to T_SD2_DQ[12]
+set_instance_assignment -name IO_STANDARD "3.3-V LVTTL" -to T_SD2_DQ[13]
+set_instance_assignment -name IO_STANDARD "3.3-V LVTTL" -to T_SD2_DQ[14]
+set_instance_assignment -name IO_STANDARD "3.3-V LVTTL" -to T_SD2_DQ[15]
+set_instance_assignment -name IO_STANDARD "3.3-V LVTTL" -to O_SD2_A[0]
+set_instance_assignment -name IO_STANDARD "3.3-V LVTTL" -to O_SD2_A[1]
+set_instance_assignment -name IO_STANDARD "3.3-V LVTTL" -to O_SD2_A[2]
+set_instance_assignment -name IO_STANDARD "3.3-V LVTTL" -to O_SD2_A[3]
+set_instance_assignment -name IO_STANDARD "3.3-V LVTTL" -to O_SD2_A[4]
+set_instance_assignment -name IO_STANDARD "3.3-V LVTTL" -to O_SD2_A[5]
+set_instance_assignment -name IO_STANDARD "3.3-V LVTTL" -to O_SD2_A[6]
+set_instance_assignment -name IO_STANDARD "3.3-V LVTTL" -to O_SD2_A[7]
+set_instance_assignment -name IO_STANDARD "3.3-V LVTTL" -to O_SD2_A[8]
+set_instance_assignment -name IO_STANDARD "3.3-V LVTTL" -to O_SD2_A[9]
+set_instance_assignment -name IO_STANDARD "3.3-V LVTTL" -to O_SD2_A[10]
+set_instance_assignment -name IO_STANDARD "3.3-V LVTTL" -to O_SD2_A[11]
+set_instance_assignment -name IO_STANDARD "3.3-V LVTTL" -to O_SD2_A[12]
+set_instance_assignment -name IO_STANDARD "3.3-V LVTTL" -to O_SD2_BS[0]
+set_instance_assignment -name IO_STANDARD "3.3-V LVTTL" -to O_SD2_BS[1]
+set_instance_assignment -name IO_STANDARD "3.3-V LVTTL" -to O_SD2_CLK
+set_instance_assignment -name IO_STANDARD "3.3-V LVTTL" -to O_SD2_CS_N
+set_instance_assignment -name IO_STANDARD "3.3-V LVTTL" -to O_SD2_RAS_N
+set_instance_assignment -name IO_STANDARD "3.3-V LVTTL" -to O_SD2_CAS_N
+set_instance_assignment -name IO_STANDARD "3.3-V LVTTL" -to O_SD2_WE_N
+set_instance_assignment -name IO_STANDARD "3.3-V LVTTL" -to O_SD2_LDQM
+set_instance_assignment -name IO_STANDARD "3.3-V LVTTL" -to O_SD2_UDQM
+
+#--- microSD (disk): iCESugar Pmod-SDCARD v1.0, 4-bit SD (ports O_SD_CARD_*/T_SD_CARD_*) --
+#    12-pin 2x6 Pmod on CONN A pins 47-58 (J1.1 at pin 47, top row = odd pins). This module
+#    has NO card-detect pin, so I_SD_CARD_CD is removed and apb_sdcard's CD is tied "present"
+#    in fpga_top. VCC (J1.6/7 = E2/A4) + GND (J1.5/8 = D1/C4) -> power carrier (unassigned);
+#    J1.4/J1.9 (B2/A2) = NC (unused).
+#      pin 47 (B4) T_SD_CARD_DAT[3]=SD_D3   pin 49 (C5) O_SD_CARD_CLK   =SD_CLK
+#      pin 51 (A3) T_SD_CARD_DAT[1]=SD_D1   pin 54 (B1) T_SD_CARD_DAT[0]=SD_D0
+#      pin 56 (C1) T_SD_CARD_CMD   =SD_CMD  pin 58 (E1) T_SD_CARD_DAT[2]=SD_D2
+set_location_assignment PIN_B4  -to T_SD_CARD_DAT[3]
+set_location_assignment PIN_C5  -to O_SD_CARD_CLK
+set_location_assignment PIN_A3  -to T_SD_CARD_DAT[1]
+set_location_assignment PIN_B1  -to T_SD_CARD_DAT[0]
+set_location_assignment PIN_C1  -to T_SD_CARD_CMD
+set_location_assignment PIN_E1  -to T_SD_CARD_DAT[2]
+set_instance_assignment -name IO_STANDARD "3.3-V LVTTL" -to O_SD_CARD_CLK
+set_instance_assignment -name IO_STANDARD "3.3-V LVTTL" -to T_SD_CARD_CMD
+set_instance_assignment -name IO_STANDARD "3.3-V LVTTL" -to T_SD_CARD_DAT[0]
+set_instance_assignment -name IO_STANDARD "3.3-V LVTTL" -to T_SD_CARD_DAT[1]
+set_instance_assignment -name IO_STANDARD "3.3-V LVTTL" -to T_SD_CARD_DAT[2]
+set_instance_assignment -name IO_STANDARD "3.3-V LVTTL" -to T_SD_CARD_DAT[3]
+
+#--- J4 / CONN A power & ground balls: NOT driven (power carrier supplies them) ----
+#    The Tang VIN/GND (A19/A18, pins 15/16) and the SD-card VCC/GND balls (D1/C1/E2/E1,
+#    pins 55-58) are module power pins. Power now comes from the power carrier's 3V3/GND
+#    rails, NOT the FPGA, so these balls are intentionally left UNASSIGNED (held tri-stated
+#    inputs by RESERVE_ALL_UNUSED_PINS). Do not drive them.
+
+#==============================================================================
+# IADTM I/O DAUGHTERBOARD - J5 / CONN B  (FPGA banks 3 & 4, all 3.3 V)
+#==============================================================================
+# CONN B (freed by removing HyperRAM) hosts the J5 peripherals. Assigned so far:
+#
+#--- Pmod SF3 (Digilent 410-341): 32 MB / 256 Mbit QSPI NOR flash (bank 4) -----
+#    12-pin 2x6 Pmod on CONN B pins 5-16 (J1.1 at pin 5, top row = odd pins). Single-lane SPI
+#    (DQ2/DQ3 driven high as WP#/HOLD#) or quad I/O (DQ0-DQ3 bidirectional). Weak pull-ups
+#    hold a lane high while neither side drives it (the read turnaround, and after CS
+#    rises). VCC (J1.6/12) + GND (J1.5/11) land on balls 13-16 ->
+#    go to the CARRIER's 3V3/GND, NOT FPGA I/O. J1.9/J1.10 = NC.
+#      pin 5  (AF24) <- O_FLASH_CS_N  = SF3 J1.1 ~CS
+#      pin 7  (AC21) <- T_FLASH_IO[0] = SF3 J1.2 DQ0 (MOSI)
+#      pin 9  (AE23) <- T_FLASH_IO[1] = SF3 J1.3 DQ1 (MISO)
+#      pin 11 (AE22) <- O_FLASH_CLK   = SF3 J1.4 SCK
+#      pin 6  (AF25) <- T_FLASH_IO[3] = SF3 J1.7 DQ3 (HOLD#, high in single-lane phases)
+#      pin 8  (AD21) <- T_FLASH_IO[2] = SF3 J1.8 DQ2 (WP#,  high in single-lane phases)
+#      pins 13/15 (AD20/AF20)=J1.5 GND/J1.6 VCC ; 14/16 (AE21/AF21)=J1.11 GND/J1.12 VCC -> carrier
+#      pins 10/12 (AF23/AF22)=J1.9/J1.10 NC (unused)
+set_location_assignment PIN_AF24 -to O_FLASH_CS_N
+set_location_assignment PIN_AE22 -to O_FLASH_CLK
+set_location_assignment PIN_AC21 -to T_FLASH_IO[0]
+set_location_assignment PIN_AE23 -to T_FLASH_IO[1]
+set_location_assignment PIN_AD21 -to T_FLASH_IO[2]
+set_location_assignment PIN_AF25 -to T_FLASH_IO[3]
+set_instance_assignment -name IO_STANDARD "3.3-V LVTTL" -to O_FLASH_CS_N
+set_instance_assignment -name IO_STANDARD "3.3-V LVTTL" -to O_FLASH_CLK
+set_instance_assignment -name IO_STANDARD "3.3-V LVTTL" -to T_FLASH_IO[0]
+set_instance_assignment -name IO_STANDARD "3.3-V LVTTL" -to T_FLASH_IO[1]
+set_instance_assignment -name IO_STANDARD "3.3-V LVTTL" -to T_FLASH_IO[2]
+set_instance_assignment -name IO_STANDARD "3.3-V LVTTL" -to T_FLASH_IO[3]
+set_instance_assignment -name WEAK_PULL_UP_RESISTOR ON -to T_FLASH_IO[0]
+set_instance_assignment -name WEAK_PULL_UP_RESISTOR ON -to T_FLASH_IO[1]
+set_instance_assignment -name WEAK_PULL_UP_RESISTOR ON -to T_FLASH_IO[2]
+set_instance_assignment -name WEAK_PULL_UP_RESISTOR ON -to T_FLASH_IO[3]
+
+#--- CP2102 USB-to-TTL serial module (Silicon Labs CP2102; "STC"-type) ------------ (bank 4)
+#    5-pin single-row module [3V3, TXD, RXD, GND, +5V] plugged DIRECTLY onto J5, along ONE
+#    side (odd-numbered row) of CONN B: pins 17/19/21/23/25 (moved up to clear the SF3 2x6
+#    on pins 5-16). USB-powered, so 3V3/+5V are module OUTPUTS. 3.3 V logic. Per-pin I/O:
+#      pin 17 (AE19)  module PIN1 3V3  -> FPGA unused input (reserved; DO NOT drive)
+#      pin 19 (AC19)  module PIN2 TXD  -> I_UART_RXD (FPGA input;  module TX -> FPGA RX)
+#      pin 21 (AE18)  module PIN3 RXD  -> O_UART_TXD (FPGA output; FPGA TX -> module RX)
+#      pin 23 (AC18)  module PIN4 GND  -> O_UART_GND = 0 (drive low: shared ground reference)
+#      pin 25 (AE17)  module PIN5 +5V  -> DO NOT INSERT (5 V on a 3.3 V ball = damage; NC)
+set_location_assignment PIN_AC19 -to I_UART_RXD
+set_location_assignment PIN_AE18 -to O_UART_TXD
+set_location_assignment PIN_AC18 -to O_UART_GND
+set_instance_assignment -name IO_STANDARD "3.3-V LVTTL" -to I_UART_RXD
+set_instance_assignment -name IO_STANDARD "3.3-V LVTTL" -to O_UART_TXD
+set_instance_assignment -name IO_STANDARD "3.3-V LVTTL" -to O_UART_GND
+# CONN B pin 17 (AE19 = module 3V3 output) is left UNASSIGNED (module self-powers; leave the
+# ball an unused tri-stated input). CONN B pin 25 (AE17 = module +5V) must be left UNASSIGNED
+# and the module's +5V pin NOT inserted -- a 5 V output would exceed the 3.3 V ball's limit.
+
+#--- iCESugar Pmod-VGA v1.1: 12-bit RGB + HS/VS -- CONN B pins 27-50 (two 2x6 Pmods) ----
+#    J2 (pins 27-38) = R[3:0] + B[3:0]; J3 (pins 39-50) = G[3:0] + HS/VS. Active board
+#    (74HCT245 buffers + R-2R ladder + DE-15) -> needs 3V3 from the power carrier. The
+#    J*.5/6/7/8 GND/3V3 pins and J3.9/10 (AF9/AF8) NC land on unassigned balls.
+set_location_assignment PIN_AC17 -to O_VGA_R[0]
+set_location_assignment PIN_AF15 -to O_VGA_R[1]
+set_location_assignment PIN_AC16 -to O_VGA_R[2]
+set_location_assignment PIN_AE14 -to O_VGA_R[3]
+set_location_assignment PIN_AD16 -to O_VGA_B[3]
+set_location_assignment PIN_AE15 -to O_VGA_B[2]
+set_location_assignment PIN_AD15 -to O_VGA_B[1]
+set_location_assignment PIN_AD14 -to O_VGA_B[0]
+set_location_assignment PIN_AF11 -to O_VGA_G[0]
+set_location_assignment PIN_AC10 -to O_VGA_G[1]
+set_location_assignment PIN_AE9  -to O_VGA_G[2]
+set_location_assignment PIN_AF7  -to O_VGA_G[3]
+set_location_assignment PIN_AF6  -to O_VGA_VSYNC
+set_location_assignment PIN_AE6  -to O_VGA_HSYNC
+set_instance_assignment -name IO_STANDARD "3.3-V LVTTL" -to O_VGA_R[0]
+set_instance_assignment -name IO_STANDARD "3.3-V LVTTL" -to O_VGA_R[1]
+set_instance_assignment -name IO_STANDARD "3.3-V LVTTL" -to O_VGA_R[2]
+set_instance_assignment -name IO_STANDARD "3.3-V LVTTL" -to O_VGA_R[3]
+set_instance_assignment -name IO_STANDARD "3.3-V LVTTL" -to O_VGA_G[0]
+set_instance_assignment -name IO_STANDARD "3.3-V LVTTL" -to O_VGA_G[1]
+set_instance_assignment -name IO_STANDARD "3.3-V LVTTL" -to O_VGA_G[2]
+set_instance_assignment -name IO_STANDARD "3.3-V LVTTL" -to O_VGA_G[3]
+set_instance_assignment -name IO_STANDARD "3.3-V LVTTL" -to O_VGA_B[0]
+set_instance_assignment -name IO_STANDARD "3.3-V LVTTL" -to O_VGA_B[1]
+set_instance_assignment -name IO_STANDARD "3.3-V LVTTL" -to O_VGA_B[2]
+set_instance_assignment -name IO_STANDARD "3.3-V LVTTL" -to O_VGA_B[3]
+set_instance_assignment -name IO_STANDARD "3.3-V LVTTL" -to O_VGA_HSYNC
+set_instance_assignment -name IO_STANDARD "3.3-V LVTTL" -to O_VGA_VSYNC
+
+#------------------------------------------------------------------------------
+# Free CONN A balls: B5 (pin 45), A5 (pin 46), B1 (pin 54) are unassigned in the
+# doc -- available for future J4 use.
+#------------------------------------------------------------------------------
+# >>TODO<< remaining J5 / CONN B ports still UNCONSTRAINED (assign as transcribed
+# from the PDF). The Pmod SF3 flash and the UART (above) are done; still to place:
+#   O_LEDS[3:2]                                       (were on J4 B9/A9 = SDRAM2 BA)
+#   I_CKEY[3:0]                                       (were on J4 A8/A7/A6/B7)
+#   O_BEEP, I_IR                                     (provisioned footprints)
+# Until then RESERVE_ALL_UNUSED_PINS keeps their balls tri-stated / safe.
+#==============================================================================
+
+# FEAT-015/039 evaluation revision (temporary, not tracked)
+set_global_assignment -name NUM_PARALLEL_PROCESSORS 4
