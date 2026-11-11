@@ -93,9 +93,14 @@ module mac_env #(
         return ~c;
     endfunction
 
+    // A for loop, not repeat: Questa 2021.1 with -voptargs=+acc runs
+    // `repeat (n) b.push_back(8'($urandom))` in a subroutine once, so every frame had one
+    // byte and the size-boundary, rx_er and backpressure tests checked 1- and 5-byte
+    // frames. The size check catches a simulator doing that again.
     function automatic bytes_t random_bytes(input int n);
         bytes_t b;
-        repeat (n) b.push_back(8'($urandom));
+        for (int i = 0; i < n; i++) b.push_back(8'($urandom));
+        if (b.size() != n) $fatal(1, "random_bytes(%0d) built %0d bytes", n, b.size());
         return b;
     endfunction
 
@@ -245,6 +250,13 @@ module mac_env #(
         rx_drain();
         check(rx_frames.size() == 1 && same(rx_frames[0].data, rx_expect(f)) &&
               rx_frames[0].user == exp_user, name);
+        if (!(rx_frames.size() == 1 && same(rx_frames[0].data, rx_expect(f)) &&
+              rx_frames[0].user == exp_user))
+            $display("       %0d frames out%s", rx_frames.size(), rx_frames.size() == 0 ? "" :
+                     $sformatf(": %0d bytes (expected %0d), data %s, tuser %0b (expected %0b)",
+                               rx_frames[0].data.size(), rx_expect(f).size(),
+                               same(rx_frames[0].data, rx_expect(f)) ? "matches" : "differs",
+                               rx_frames[0].user, exp_user));
     endtask
 
     //---------------------------------------------------------------------------------

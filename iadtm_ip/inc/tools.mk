@@ -852,7 +852,7 @@ xilinx_all: .xilinx.simulate.timestamp
 			-title "$(IP_NAME)_$(top)" \
 			-do "run -all;" \
 			-voptargs=+acc \
-			-t ns \
+			-t ps \
 			$(top)_tb \
 			| tee $(IP_NAME)_$(top)_vsim.log \
 		&& ! grep -aqE '\*\* (Fatal|Error)|UVM_(ERROR|FATAL) *: *[1-9]|SIMULATION FAIL|\[FAIL\]' $(IP_NAME)_$(top)_vsim.log \
@@ -872,7 +872,7 @@ xilinx_all: .xilinx.simulate.timestamp
 			-title "$(IP_NAME)_$(top)" \
 			-do "log -r /*; run -all;" \
 			-voptargs=+acc \
-			-t ns \
+			-t ps \
 			$(top)_tb \
 			| tee $(IP_NAME)_$(top)_vsim_gui.log; \
 	)
