@@ -13,12 +13,21 @@
 `ifndef __MIPS32_1_PREDICTOR__SVH
     `define __MIPS32_1_PREDICTOR__SVH
 `uvm_analysis_imp_decl(_wb_actual)
+`uvm_analysis_imp_decl(_exc)
+`uvm_analysis_imp_decl(_seq)
 class mips32_1_predictor extends uvm_subscriber #(mips32_1_sequence_item);
     typedef mips32_1_predictor this_type_t;
     `uvm_component_utils(mips32_1_predictor);
     uvm_analysis_port #(mips32_1_sequence_item) expected_port;
     uvm_analysis_port #(mips32_1_sequence_item) wb_expected_port;
     uvm_analysis_imp_wb_actual #(mips32_1_sequence_item, mips32_1_predictor) wb_actual_imp;
+    uvm_analysis_imp_exc #(mips32_1_sequence_item, mips32_1_predictor) exc_imp;   // exceptions taken (monitor)
+    uvm_analysis_imp_seq #(mips32_1_sequence_item, mips32_1_predictor) seq_imp;   // driver items (data preloads)
+
+    // CP0 Count runs every cycle, so a read after MTC0 Count is the written value plus the
+    // cycles in between, which the model cannot know. It accepts a read up to this many
+    // counts past the last value written (VER-036).
+    localparam int unsigned COUNT_SLACK = 100_000;
 
     //-------------------------------------------------------------------------
     // Class Parameters
@@ -56,6 +65,19 @@ class mips32_1_predictor extends uvm_subscriber #(mips32_1_sequence_item);
     int unsigned wb_align_miss_count;
     int unsigned wb_actual_seen_count;
     int unsigned core_reset_count;     // resets of the core after the first
+    logic [D-1:0] wb_pred_old_val[int unsigned];  // destination value before a predicted write
+    bit           wb_pred_count_read[int unsigned]; // the predicted write is an MFC0 Count
+    int unsigned  wb_unmatched_count;  // writes predicted but not made, or made but not predicted
+
+    // Program order (VER-036): the PC the next commit should have. A branch or jump makes
+    // its delay slot next and then its target (taken) or the word after the delay slot;
+    // ERET goes to EPC; a core reset to the reset vector. After an exception entry the
+    // next commit (in the handler) is taken as given.
+    logic [A-1:0] next_pc;
+    bit           next_pc_known;
+    bit           ds_pending;          // the next commit is a branch's delay slot
+    bit           ds_taken;            //   and that branch was taken
+    logic [A-1:0] ds_target;           //   to here
 
     virtual mips32_1_interface mips_intf;   // watched for core resets
 
@@ -71,6 +93,8 @@ class mips32_1_predictor extends uvm_subscriber #(mips32_1_sequence_item);
         expected_port = new("expected_port", this);
         wb_expected_port = new("wb_expected_port", this);
         wb_actual_imp = new("wb_actual_imp", this);
+        exc_imp = new("exc_imp", this);
+        seq_imp = new("seq_imp", this);
         void'(uvm_config_db#(virtual mips32_1_interface)::get(this, "", "mips_intf", mips_intf));
         reset_state();
     end
@@ -89,12 +113,7 @@ class mips32_1_predictor extends uvm_subscriber #(mips32_1_sequence_item);
     endtask : run_phase
 
     function void restart_core();
-        int unsigned lost_predicted = wb_pred_by_id.num();
-        int unsigned lost_actual    = wb_actual_pending_by_id.num();
-        if (lost_predicted != 0 || lost_actual != 0)
-            `uvm_error("mips32_1_predictor", $sformatf(
-                "Core reset with %0d predicted writebacks not retired and %0d writebacks not predicted",
-                lost_predicted, lost_actual))
+        resolve_unmatched(32'hFFFF_FFFF);
         core_reset_count++;
         for (int i = 0; i < 32; i++) begin
             gpr[i]     = {D{1'b0}};
@@ -107,13 +126,96 @@ class mips32_1_predictor extends uvm_subscriber #(mips32_1_sequence_item);
         hi = {D{1'b0}};
         lo = {D{1'b0}};
         pc = 32'h1FC0_0000;
+        next_pc = 32'hBFC0_0000;
+        next_pc_known = 1'b1;
+        ds_pending = 1'b0;
         pred_wb_c_val = 1'b0;
         pred_wb_c_adr = 5'd0;
         pred_wb_c_dat = '0;
         wb_pred_by_id.delete();
         wb_actual_pending_by_id.delete();
+        wb_pred_old_val.delete();
+        wb_pred_count_read.delete();
         wb_pred_next_id = 0;
     endfunction : restart_core
+
+    // Commits before `before_id` are over, so a write predicted for one of them that has
+    // not arrived was not made, and a write that arrived without a prediction (the
+    // scoreboard has already flagged it) was not expected. Report each, and take the
+    // core's state so one fault gives one error.
+    function void resolve_unmatched(int unsigned before_id);
+        int unsigned id;
+        mips32_1_sequence_item e;
+        foreach (wb_pred_by_id[id]) begin
+            if (id >= before_id) continue;
+            e = wb_pred_by_id[id];
+            wb_unmatched_count++;
+            `uvm_error("mips32_1_predictor", $sformatf(
+                "Commit %0d, PC %08h, instruction %08h: predicted write r%0d = %08h, the core wrote nothing",
+                id, e.i_HADDR, e.i_HRDATA, e.wb_c_adr, e.wb_c_dat))
+            if (wb_pred_old_val.exists(id)) gpr[e.wb_c_adr] = wb_pred_old_val[id];
+            wb_pred_by_id.delete(id);
+            wb_pred_old_val.delete(id);
+            wb_pred_count_read.delete(id);
+        end
+        foreach (wb_actual_pending_by_id[id]) begin
+            if (id >= before_id) continue;
+            e = wb_actual_pending_by_id[id];
+            wb_unmatched_count++;
+            `uvm_error("mips32_1_predictor", $sformatf(
+                "Commit %0d, PC %08h, instruction %08h: the core wrote r%0d = %08h, no write predicted",
+                id, e.i_HADDR, e.i_HRDATA, e.wb_c_adr, e.wb_c_dat))
+            if (e.wb_c_adr != 5'd0) gpr[e.wb_c_adr] = e.wb_c_dat;
+            wb_actual_pending_by_id.delete(id);
+        end
+    endfunction : resolve_unmatched
+
+    virtual function void check_phase(uvm_phase phase);
+        super.check_phase(phase);
+        resolve_unmatched(32'hFFFF_FFFF);
+    endfunction : check_phase
+
+    // Physical word address of a data access: kseg0/kseg1 drop the segment bits. The
+    // sequences use kseg1 data addresses; kuseg goes through the TLB in this core even
+    // from reset, which the model does not follow. The driver keys its data memory by
+    // physical address.
+    function logic [A-1:0] phys_word(input logic [A-1:0] va);
+        logic [A-1:0] pa = (va[31:30] == 2'b10) ? {3'b000, va[28:0]} : va;
+        return {pa[A-1:2], 2'b00};
+    endfunction : phys_word
+
+    // Data the driver preloads (MIPS_OP_LOAD_DMEM) is what loads read before any store.
+    virtual function void write_seq(input mips32_1_sequence_item t);
+        if (t.op == MIPS_OP_LOAD_DMEM)
+            pred_dmem[phys_word(t.address)] = t.data;
+    endfunction : write_seq
+
+    // Exception entry writes EPC, Cause.BD/ExcCode and, for address faults, BadVAddr.
+    // ERET returns to EPC.
+    virtual function void write_exc(input mips32_1_sequence_item t);
+        `uvm_info("mips32_1_predictor", t.exc_eret ? $sformatf("ERET to %08h", cp0_reg[14]) :
+                  $sformatf("exception: ExcCode %0d, EPC %08h, BD %0b, BadVAddr %08h (%s)",
+                            t.exc_code, t.exc_epc, t.exc_bd, t.exc_bad_vaddr,
+                            t.exc_bad_vaddr_we ? "written" : "unchanged"), UVM_HIGH)
+        ds_pending = 1'b0;
+        if (t.exc_eret) begin
+            next_pc       = cp0_reg[14];
+            next_pc_known = 1'b1;
+            return;
+        end
+        // No program here maps an address through the TLB, so a TLB exception means one
+        // used a kuseg address by mistake; the handler would restart the program and the
+        // test would quietly skip what follows.
+        if (t.exc_code inside {5'd1, 5'd2, 5'd3})
+            `uvm_error("mips32_1_predictor", $sformatf(
+                "Unexpected TLB exception (ExcCode %0d) at EPC %08h, BadVAddr %08h: no program maps kuseg",
+                t.exc_code, t.exc_epc, t.exc_bad_vaddr))
+        cp0_reg[14]      = t.exc_epc;
+        cp0_reg[13][31]  = t.exc_bd;
+        cp0_reg[13][6:2] = t.exc_code;
+        if (t.exc_bad_vaddr_we) cp0_reg[8] = t.exc_bad_vaddr;
+        next_pc_known = 1'b0;
+    endfunction : write_exc
 
     //-------------------------------------------------------------------------
     // Reset golden model to initial state
@@ -132,6 +234,9 @@ class mips32_1_predictor extends uvm_subscriber #(mips32_1_sequence_item);
         hi = {D{1'b0}};
         lo = {D{1'b0}};
         pc = 32'h1FC0_0000; // Reset vector
+        next_pc = 32'hBFC0_0000;
+        next_pc_known = 1'b1;
+        ds_pending = 1'b0;
         instr_count = 0;
         pass_count  = 0;
         fail_count  = 0;
@@ -179,27 +284,33 @@ class mips32_1_predictor extends uvm_subscriber #(mips32_1_sequence_item);
     logic [4:0]  cop_rs;
     longint signed s_mult;
     longint unsigned u_mult;
+    int unsigned commit_id;
+    logic [D-1:0] gpr_before [0:31];
+    bit count_read;
+    bit is_branch;
+    bit br_taken;
+    logic [A-1:0] br_target;
     begin
+        count_read = 1'b0;
         expected = mips32_1_sequence_item::type_id::create("expected");
 
-        // Keep architectural GPR state aligned to observed retire traffic.
-        // This prevents startup observation gaps from permanently skewing
-        // subsequent expected ALU/shift/immediate results.
-        if (t.wb_c_val && (t.wb_c_adr != 5'd0))
-            gpr[t.wb_c_adr] = t.wb_c_dat;
+        // One call per committed instruction (VER-036); its retire ID is the commit's
+        // number, which its write (if any) also carries. Earlier commits are over.
+        commit_id = t.wb_retire_id;
+        resolve_unmatched(commit_id);
+        gpr_before = gpr;
 
-        // Use the monitor's observed fetch address as the authoritative PC.
-        // This removes the stride-prediction model and guarantees 0 PC mismatches.
+        // The committed instruction's PC, as the core recorded it.
         this_pc = t.i_HADDR;
         pc      = this_pc;
 
-        // Preserve bus handshake fields; set expected fetch address to observed.
+        // The scoreboard compares this commit's PC with the one program order predicts.
         expected.i_HSEL   = t.i_HSEL;
         expected.i_HWRITE = t.i_HWRITE;
         expected.i_HTRANS = t.i_HTRANS;
         expected.i_HWDATA = t.i_HWDATA;
         expected.i_HRDATA = t.i_HRDATA;
-        expected.i_HADDR  = this_pc;
+        expected.i_HADDR  = next_pc_known ? next_pc : this_pc;
         pred_wb_c_val = 1'b0;
         pred_wb_c_adr = 5'd0;
         pred_wb_c_dat = '0;
@@ -224,6 +335,49 @@ class mips32_1_predictor extends uvm_subscriber #(mips32_1_sequence_item);
         eff_addr = gpr[rs] + {{16{imm[15]}}, imm};
 
         instr_count++;
+        `uvm_info("mips32_1_predictor", $sformatf("commit %0d: PC %08h instruction %08h",
+                  commit_id, this_pc, instruction), UVM_HIGH)
+
+        // Program order. Branch conditions use the registers before this instruction.
+        // Following from the observed PC, a wrong turn mismatches once.
+        is_branch = 1'b0;
+        br_taken  = 1'b0;
+        br_target = pc_plus4 + {{14{imm[15]}}, imm, 2'b00};
+        case (opcode)
+            BEQ_OP:  begin is_branch = 1'b1; br_taken = (gpr[rs] == gpr[rt]); end
+            BNE_OP:  begin is_branch = 1'b1; br_taken = (gpr[rs] != gpr[rt]); end
+            BLEZ_OP: begin is_branch = 1'b1; br_taken = ($signed(gpr[rs]) <= 0); end
+            BGTZ_OP: begin is_branch = 1'b1; br_taken = ($signed(gpr[rs]) >  0); end
+            6'h01: begin    // REGIMM: BLTZ, BGEZ, BLTZAL, BGEZAL
+                case (rt)
+                    5'h00, 5'h10: begin is_branch = 1'b1; br_taken = ($signed(gpr[rs]) <  0); end
+                    5'h01, 5'h11: begin is_branch = 1'b1; br_taken = ($signed(gpr[rs]) >= 0); end
+                    default: ;
+                endcase
+            end
+            J_OP, JAL_OP: begin
+                is_branch = 1'b1; br_taken = 1'b1;
+                br_target = {pc_plus4[31:28], target, 2'b00};
+            end
+            SPECIAL_OP: begin
+                if (funct == JR_FUNC || funct == JALR_FUNC) begin
+                    is_branch = 1'b1; br_taken = 1'b1; br_target = gpr[rs];
+                end
+            end
+            default: ;
+        endcase
+        if (ds_pending) begin
+            next_pc    = ds_taken ? ds_target : pc_plus4;
+            ds_pending = 1'b0;
+        end
+        else
+            next_pc = pc_plus4;
+        next_pc_known = 1'b1;
+        if (is_branch) begin
+            ds_pending = 1'b1;
+            ds_taken   = br_taken;
+            ds_target  = br_target;
+        end
 
         // Execute instruction (ISA-level, no pipeline delay modeling)
         case (opcode)
@@ -255,14 +409,28 @@ class mips32_1_predictor extends uvm_subscriber #(mips32_1_sequence_item);
                         hi = u_mult[63:32];
                         lo = u_mult[31:0];
                     end
+                    // A zero divisor and 0x80000000 / -1 are UNPREDICTABLE in MIPS32; the
+                    // core's divider gives all ones / the dividend, and 0x80000000 / 0.
                     DIV_FUNC: begin
-                        if (gpr[rt] != 0) begin
+                        if (gpr[rt] == 0) begin
+                            lo = '1;
+                            hi = gpr[rs];
+                        end
+                        else if (gpr[rs] == 32'h8000_0000 && gpr[rt] == 32'hFFFF_FFFF) begin
+                            lo = 32'h8000_0000;
+                            hi = '0;
+                        end
+                        else begin
                             lo = s_rs / s_rt;
                             hi = s_rs % s_rt;
                         end
                     end
                     DIVU_FUNC: begin
-                        if (gpr[rt] != 0) begin
+                        if (gpr[rt] == 0) begin
+                            lo = '1;
+                            hi = gpr[rs];
+                        end
+                        else begin
                             lo = gpr[rs] / gpr[rt];
                             hi = gpr[rs] % gpr[rt];
                         end
@@ -361,14 +529,14 @@ class mips32_1_predictor extends uvm_subscriber #(mips32_1_sequence_item);
                 /* PC advance tracked via observation */
             end
             LW_OP: begin
-                word_addr = {eff_addr[A-1:2], 2'b00};
+                word_addr = phys_word(eff_addr);
                 if (pred_dmem.exists(word_addr))
                     write_gpr(rt, pred_dmem[word_addr]);
                 else
                     write_gpr(rt, '0);
             end
             LWL_OP: begin
-                word_addr = {eff_addr[A-1:2], 2'b00};
+                word_addr = phys_word(eff_addr);
                 mem_word = pred_dmem.exists(word_addr) ? pred_dmem[word_addr] : '0;
                 case (eff_addr[1:0])
                     2'b00: result = {mem_word[ 7: 0], gpr[rt][23:0]};
@@ -379,7 +547,7 @@ class mips32_1_predictor extends uvm_subscriber #(mips32_1_sequence_item);
                 write_gpr(rt, result);
             end
             LWR_OP: begin
-                word_addr = {eff_addr[A-1:2], 2'b00};
+                word_addr = phys_word(eff_addr);
                 mem_word = pred_dmem.exists(word_addr) ? pred_dmem[word_addr] : '0;
                 case (eff_addr[1:0])
                     2'b00: result = mem_word;
@@ -390,7 +558,7 @@ class mips32_1_predictor extends uvm_subscriber #(mips32_1_sequence_item);
                 write_gpr(rt, result);
             end
             LL_OP: begin
-                word_addr = {eff_addr[A-1:2], 2'b00};
+                word_addr = phys_word(eff_addr);
                 if (pred_dmem.exists(word_addr))
                     write_gpr(rt, pred_dmem[word_addr]);
                 else
@@ -399,43 +567,43 @@ class mips32_1_predictor extends uvm_subscriber #(mips32_1_sequence_item);
                 ll_word_addr = eff_addr[A-1:2];
             end
             LB_OP: begin
-                word_addr = {eff_addr[A-1:2], 2'b00};
+                word_addr = phys_word(eff_addr);
                 mem_word = pred_dmem.exists(word_addr) ? pred_dmem[word_addr] : '0;
                 mem_byte = mem_word[eff_addr[1:0]*8 +: 8];
                 write_gpr(rt, {{24{mem_byte[7]}}, mem_byte});
             end
             LBU_OP: begin
-                word_addr = {eff_addr[A-1:2], 2'b00};
+                word_addr = phys_word(eff_addr);
                 mem_word = pred_dmem.exists(word_addr) ? pred_dmem[word_addr] : '0;
                 mem_byte = mem_word[eff_addr[1:0]*8 +: 8];
                 write_gpr(rt, {24'h0, mem_byte});
             end
             LH_OP: begin
-                word_addr = {eff_addr[A-1:2], 2'b00};
+                word_addr = phys_word(eff_addr);
                 mem_word = pred_dmem.exists(word_addr) ? pred_dmem[word_addr] : '0;
                 mem_half = eff_addr[1] ? mem_word[31:16] : mem_word[15:0];
                 write_gpr(rt, {{16{mem_half[15]}}, mem_half});
             end
             LHU_OP: begin
-                word_addr = {eff_addr[A-1:2], 2'b00};
+                word_addr = phys_word(eff_addr);
                 mem_word = pred_dmem.exists(word_addr) ? pred_dmem[word_addr] : '0;
                 mem_half = eff_addr[1] ? mem_word[31:16] : mem_word[15:0];
                 write_gpr(rt, {16'h0, mem_half});
             end
             SW_OP: begin
-                word_addr = {eff_addr[A-1:2], 2'b00};
+                word_addr = phys_word(eff_addr);
                 pred_dmem[word_addr] = gpr[rt];
                 ll_valid = 1'b0;
             end
             SB_OP: begin
-                word_addr = {eff_addr[A-1:2], 2'b00};
+                word_addr = phys_word(eff_addr);
                 mem_word = pred_dmem.exists(word_addr) ? pred_dmem[word_addr] : '0;
                 mem_word[eff_addr[1:0]*8 +: 8] = gpr[rt][7:0];
                 pred_dmem[word_addr] = mem_word;
                 ll_valid = 1'b0;
             end
             SH_OP: begin
-                word_addr = {eff_addr[A-1:2], 2'b00};
+                word_addr = phys_word(eff_addr);
                 mem_word = pred_dmem.exists(word_addr) ? pred_dmem[word_addr] : '0;
                 if (eff_addr[1])
                     mem_word[31:16] = gpr[rt][15:0];
@@ -445,7 +613,7 @@ class mips32_1_predictor extends uvm_subscriber #(mips32_1_sequence_item);
                 ll_valid = 1'b0;
             end
             SWL_OP: begin
-                word_addr = {eff_addr[A-1:2], 2'b00};
+                word_addr = phys_word(eff_addr);
                 mem_word = pred_dmem.exists(word_addr) ? pred_dmem[word_addr] : '0;
                 case (eff_addr[1:0])
                     2'b00: mem_word[ 7: 0] = gpr[rt][31:24];
@@ -457,7 +625,7 @@ class mips32_1_predictor extends uvm_subscriber #(mips32_1_sequence_item);
                 ll_valid = 1'b0;
             end
             SWR_OP: begin
-                word_addr = {eff_addr[A-1:2], 2'b00};
+                word_addr = phys_word(eff_addr);
                 mem_word = pred_dmem.exists(word_addr) ? pred_dmem[word_addr] : '0;
                 case (eff_addr[1:0])
                     2'b00: mem_word = gpr[rt];
@@ -468,16 +636,24 @@ class mips32_1_predictor extends uvm_subscriber #(mips32_1_sequence_item);
                 pred_dmem[word_addr] = mem_word;
                 ll_valid = 1'b0;
             end
+            // SC always writes rt: 1 when it stores (the link holds, same word as the LL),
+            // 0 when it does not. It clears the link either way.
             SC_OP: begin
-                word_addr = {eff_addr[A-1:2], 2'b00};
+                word_addr = phys_word(eff_addr);
                 if (ll_valid && (ll_word_addr == eff_addr[A-1:2])) begin
                     pred_dmem[word_addr] = gpr[rt];
-                    ll_valid = 1'b0;
+                    write_gpr(rt, 32'd1);
                 end
+                else
+                    write_gpr(rt, 32'd0);
+                ll_valid = 1'b0;
             end
             COP0_OP: begin
                 case (cop_rs)
-                    5'd0: write_gpr(rt, cp0_reg[rd]);
+                    5'd0: begin
+                        write_gpr(rt, cp0_reg[rd]);
+                        count_read = (rd == 5'd9);
+                    end
                     5'd4: cp0_reg[rd] = gpr[rt];
                     default: begin end
                 endcase
@@ -487,7 +663,7 @@ class mips32_1_predictor extends uvm_subscriber #(mips32_1_sequence_item);
                     5'd0: write_gpr(rt, cp1_fpr[rd]);
                     5'd2: begin
                         if (rd == 5'd0)
-                            write_gpr(rt, 32'h0000_0000);
+                            write_gpr(rt, 32'h0000_2600);   // FIR (coprocessor_1 CP1_FIR_VALUE)
                         else
                             write_gpr(rt, cp1_fcsr);
                     end
@@ -509,12 +685,14 @@ class mips32_1_predictor extends uvm_subscriber #(mips32_1_sequence_item);
         // Publish expected state
         expected_port.write(expected);
 
-        // Queue expected WB intents. Emission is aligned to actual WB retire
-        // events in write_wb_actual() using retire IDs.
+        // Queue the expected write under this commit's ID; write_wb_actual() pairs it with
+        // the core's write of the same commit.
+        wb_pred_next_id = commit_id;
         if (pred_wb_c_val && (pred_wb_c_adr != 5'd0)) begin
             expected_wb = mips32_1_sequence_item::type_id::create("expected_wb");
-            expected_wb_id = wb_pred_next_id + 1;
-            wb_pred_next_id = expected_wb_id;
+            expected_wb_id = commit_id;
+            wb_pred_old_val[expected_wb_id] = gpr_before[pred_wb_c_adr];
+            if (count_read) wb_pred_count_read[expected_wb_id] = 1'b1;
             expected_wb.wb_c_val = 1'b1;
             expected_wb.wb_c_adr = pred_wb_c_adr;
             expected_wb.wb_c_dat = pred_wb_c_dat;
@@ -557,9 +735,20 @@ class mips32_1_predictor extends uvm_subscriber #(mips32_1_sequence_item);
 
         if (wb_pred_by_id.exists(actual_id)) begin
             expected_wb = wb_pred_by_id[actual_id];
+            // MFC0 Count: the counter has run on since the value written.
+            if (wb_pred_count_read.exists(actual_id) && (expected_wb.wb_c_adr == t.wb_c_adr)
+                && ((t.wb_c_dat - expected_wb.wb_c_dat) <= COUNT_SLACK))
+                expected_wb.wb_c_dat = t.wb_c_dat;
             wb_expected_port.write(expected_wb);
             wb_align_match_count++;
+            // Take the core's result, so a wrong value mismatches once rather than again
+            // in every later instruction that reads it.
+            if ((expected_wb.wb_c_adr != t.wb_c_adr) && wb_pred_old_val.exists(actual_id))
+                gpr[expected_wb.wb_c_adr] = wb_pred_old_val[actual_id];
+            gpr[t.wb_c_adr] = t.wb_c_dat;
             wb_pred_by_id.delete(actual_id);
+            wb_pred_old_val.delete(actual_id);
+            wb_pred_count_read.delete(actual_id);
             return;
         end
 

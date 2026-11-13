@@ -102,12 +102,15 @@ class mips32_1_sequence_random extends uvm_sequence #(mips32_1_sequence_item);
             //-------------------------------------------------------------
             // Seed registers with known values (LUI + ORI patterns)
             //-------------------------------------------------------------
+            // The immediate must be 16 bits: $urandom_range is 32, so the unsized
+            // concatenation kept only the random value and the "LUI"/"ORI" words
+            // were random SPECIAL instructions (VER-036).
             // Load $1 with a random value
-            program_mem.push_back({LUI_OP, 5'd0, 5'd1, $urandom_range(16'hFFFF, 16'h0000)});
-            program_mem.push_back({ORI_OP, 5'd1, 5'd1, $urandom_range(16'hFFFF, 16'h0000)});
+            program_mem.push_back({LUI_OP, 5'd0, 5'd1, 16'($urandom_range(16'hFFFF, 16'h0000))});
+            program_mem.push_back({ORI_OP, 5'd1, 5'd1, 16'($urandom_range(16'hFFFF, 16'h0000))});
             // Load $2 with a random value
-            program_mem.push_back({LUI_OP, 5'd0, 5'd2, $urandom_range(16'hFFFF, 16'h0000)});
-            program_mem.push_back({ORI_OP, 5'd2, 5'd2, $urandom_range(16'hFFFF, 16'h0000)});
+            program_mem.push_back({LUI_OP, 5'd0, 5'd2, 16'($urandom_range(16'hFFFF, 16'h0000))});
+            program_mem.push_back({ORI_OP, 5'd2, 5'd2, 16'($urandom_range(16'hFFFF, 16'h0000))});
             // Load $3 with a small value for shift amounts
             program_mem.push_back({ADDIU_OP, 5'd0, 5'd3, 16'd7});
 

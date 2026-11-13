@@ -160,21 +160,21 @@ class mips32_1_sequence_branch_ext extends uvm_sequence #(mips32_1_sequence_item
         program_mem.push_back({ADDIU_OP, 5'd0, 5'd8,  16'd6});      // $8 = 6 [25]
 
         // ----- [26..31] JALR block ------------------------------------------
-        // Load target = BASE + 31*4 = 0x1FC0_0000 + 0x7C = 0x1FC0_007C into $15
-        // BASE lower 16 bits = 0x0000, so ORI just adds the offset.
-        program_mem.push_back({LUI_OP,  5'd0,  5'd15, 16'h1FC0});   // $15 = 0x1FC00000
-        program_mem.push_back({ORI_OP,  5'd15, 5'd15, 16'h007C});   // $15 = 0x1FC0007C
+        // Target = word [31], as a kseg1 address (the PC's segment; kuseg is TLB-mapped
+        // in this core). The fixed 0x1FC0_007C assumed the program started at 0x1FC0_0000.
+        program_mem.push_back({LUI_OP,  5'd0,  5'd15, 16'hBFC0});
+        program_mem.push_back({ORI_OP,  5'd15, 5'd15, 16'(BASE_ADDR + 4 * 31)});
         // JALR $14, $15 → {SPECIAL_OP, rs=$15, rt=0, rd=$14, shamt=0, JALR_FUNC}
-        // link $14 = PC_of_JALR + 8 = BASE+28*4+8 = 0x1FC00078
+        // link $14 = PC_of_JALR + 8 (kseg1)
         program_mem.push_back({SPECIAL_OP, 5'd15, 5'd0, 5'd14, 5'd0, JALR_FUNC});
         program_mem.push_back(32'h0000_0000);                        // NOP (delay slot) [29]
         program_mem.push_back({ADDIU_OP, 5'd0, 5'd10, 16'h0BAD});   // POISON [30]
         program_mem.push_back({ADDIU_OP, 5'd0, 5'd9,  16'd7});      // $9 = 7 [31] ← JALR target
 
         // ----- [32..37] JR block --------------------------------------------
-        // Load target = BASE + 36*4 = 0x1FC0_0000 + 0x90 = 0x1FC0_0090 into $15
-        program_mem.push_back({LUI_OP,  5'd0,  5'd15, 16'h1FC0});   // $15 = 0x1FC00000
-        program_mem.push_back({ORI_OP,  5'd15, 5'd15, 16'h0090});   // $15 = 0x1FC00090
+        // Target = word [36], as a kseg1 address.
+        program_mem.push_back({LUI_OP,  5'd0,  5'd15, 16'hBFC0});
+        program_mem.push_back({ORI_OP,  5'd15, 5'd15, 16'(BASE_ADDR + 4 * 36)});
         // JR $15 → {SPECIAL_OP, rs=$15, rt=0, rd=0, shamt=0, JR_FUNC}
         program_mem.push_back({SPECIAL_OP, 5'd15, 5'd0, 5'd0, 5'd0, JR_FUNC});
         program_mem.push_back(32'h0000_0000);                        // NOP (delay slot) [35]

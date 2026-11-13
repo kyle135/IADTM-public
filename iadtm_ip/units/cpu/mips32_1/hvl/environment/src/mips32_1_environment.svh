@@ -182,6 +182,10 @@ class mips32_1_environment extends uvm_env;
         mips_agt.mips_mon.wb_ap.connect(mips_pre.wb_actual_imp);
         mips_pre.wb_expected_port.connect(mips_sbd.AnalysisInWb);
         mips_agt.mips_mon.wb_ap.connect(mips_sbd.AnalysisOutWb);
+        // Exceptions taken (CP0 model) and the driver's items (data memory preloads)
+        mips_agt.mips_mon.exc_ap.connect(mips_pre.exc_imp);
+        if (mips_agt.get_is_active() == UVM_ACTIVE)
+            mips_agt.mips_drv.drv_ap.connect(mips_pre.seq_imp);
 
         //---------------------------------------------------------------------
         // Passive sub-module agent monitors are connected automatically via

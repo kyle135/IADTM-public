@@ -95,7 +95,7 @@ class mips32_1_driver extends uvm_driver #(mips32_1_sequence_item);
                         UVM_HIGH)
                 end
                 MIPS_OP_LOAD_DMEM: begin
-                    dmem[item.address] = item.data;
+                    dmem[{item.address[A-1:2], 2'b00}] = item.data;
                     `uvm_info("mips32_1_driver",
                         $sformatf("DMEM[%08X] = %08X", item.address, item.data),
                         UVM_HIGH)
@@ -156,27 +156,50 @@ class mips32_1_driver extends uvm_driver #(mips32_1_sequence_item);
     //-------------------------------------------------------------------------
     // Drive AHB data memory slave responses
     //-------------------------------------------------------------------------
+    // An AHB-Lite slave, zero wait states, memory keyed by word address. The address
+    // phase ends at an edge with HSEL, HTRANS[1] and HREADY; the data phase is the
+    // following cycle: read data is the whole word holding the address (data_memory picks
+    // the lanes), and write data is merged at the edge that ends it, into the byte lanes
+    // HSIZE and HADDR[1:0] select. (This model wrote HWDATA to the address of the next
+    // address phase, keyed by byte address, and read the word at the current address, so
+    // a store landed elsewhere and a load read zero, VER-036.)
     virtual task drive_ahb_dmem();
-    logic [A-1:0] addr;
+    logic         dph_valid;
+    logic         dph_write;
+    logic [A-1:0] dph_addr;
+    logic [2:0]   dph_size;
+    logic [A-1:0] word;
+    logic [D-1:0] data;
     begin
+        dph_valid = 1'b0;
         forever begin
             @(posedge mips_intf.i_clk);
+            // End of a data phase: complete its write
+            if (dph_valid && dph_write) begin
+                word = {dph_addr[A-1:2], 2'b00};
+                data = dmem.exists(word) ? dmem[word] : '0;
+                case (dph_size)
+                    3'b000:  data[8*dph_addr[1:0] +: 8]  = mips_intf.d_HWDATA[8*dph_addr[1:0] +: 8];
+                    3'b001:  data[16*dph_addr[1] +: 16]  = mips_intf.d_HWDATA[16*dph_addr[1] +: 16];
+                    default: data = mips_intf.d_HWDATA;
+                endcase
+                dmem[word] = data;
+                `uvm_info("mips32_1_driver",
+                    $sformatf("DMEM WRITE [%08X] size %0d = %08X -> word %08X", dph_addr, dph_size,
+                              mips_intf.d_HWDATA, data), UVM_HIGH)
+            end
+            // End of an address phase: the next data phase
+            dph_valid = (mips_intf.d_HSEL === 1'b1 && mips_intf.d_HTRANS[1] === 1'b1 &&
+                         mips_intf.d_HREADY === 1'b1);
+            if (dph_valid) begin
+                dph_write = mips_intf.d_HWRITE;
+                dph_addr  = mips_intf.d_HADDR;
+                dph_size  = mips_intf.d_HSIZE;
+            end
             #1ns;
             mips_intf.d_HREADY = 1'b1;
-            addr = mips_intf.d_HADDR;
-            // Handle data memory writes
-            if (mips_intf.d_HSEL === 1'b1 && mips_intf.d_HWRITE === 1'b1 &&
-                mips_intf.d_HTRANS[1] === 1'b1) begin
-                dmem[addr] = mips_intf.d_HWDATA;
-                `uvm_info("mips32_1_driver",
-                    $sformatf("DMEM WRITE [%08X] = %08X", addr, mips_intf.d_HWDATA),
-                    UVM_HIGH)
-            end
-            // Handle data memory reads
-            if (dmem.exists(addr))
-                mips_intf.d_HRDATA = dmem[addr];
-            else
-                mips_intf.d_HRDATA = 32'h0000_0000;
+            word = {dph_addr[A-1:2], 2'b00};
+            mips_intf.d_HRDATA = (dph_valid && !dph_write && dmem.exists(word)) ? dmem[word] : '0;
         end
     end
     endtask : drive_ahb_dmem

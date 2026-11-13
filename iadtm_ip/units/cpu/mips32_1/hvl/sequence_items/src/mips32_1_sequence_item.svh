@@ -60,6 +60,15 @@ class mips32_1_sequence_item extends uvm_sequence_item;
     logic [31:0]  wb_retire_id;
     logic         wb_retire_valid;
 
+    // Exception entry and ERET (monitor exc_ap only)
+    logic         exc_valid;
+    logic         exc_eret;
+    logic [  4:0] exc_code;
+    logic [A-1:0] exc_epc;
+    logic         exc_bd;
+    logic         exc_bad_vaddr_we;
+    logic [A-1:0] exc_bad_vaddr;
+
     `uvm_object_utils_begin(mips32_1_sequence_item)
         `uvm_field_enum(mips_op_e, op,    UVM_ALL_ON)
         `uvm_field_int(address,           UVM_ALL_ON)

@@ -85,6 +85,14 @@ class mips32_1_score_board extends uvm_scoreboard;
     begin
         mismatch_detail = "";
 
+        // The PC of each committed instruction against the one the predictor expects after
+        // the previous commit (sequential, branch or jump after its delay slot, ERET to EPC,
+        // reset vector; the first commit after an exception entry is taken as given).
+        if (actual.i_HADDR !== expected.i_HADDR) begin
+            mismatch_detail = $sformatf("PC exp=%08X act=%08X (instruction %08X)",
+                                        expected.i_HADDR, actual.i_HADDR, actual.i_HRDATA);
+            return 1'b0;
+        end
         // Compare only architecturally meaningful instruction-fetch fields.
         if (actual.i_HSEL !== expected.i_HSEL) begin
             mismatch_detail = $sformatf("i_HSEL exp=%0b act=%0b", expected.i_HSEL, actual.i_HSEL);

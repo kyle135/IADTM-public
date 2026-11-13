@@ -159,7 +159,7 @@ class mips32_1_sequence_exception extends uvm_sequence #(mips32_1_sequence_item)
         // Program C — Arithmetic overflow (ADD) test
         //=================================================================
         // Seed DMEM with 0x7FFF_FFFF and execute:
-        //   addiu $4,$0,0
+        //   lui   $4,0xA000     // kseg1 alias of physical 0 (kuseg is TLB-mapped)
         //   lw    $1,0($4)
         //   addiu $2,$0,1
         //   add   $3,$1,$2      // signed overflow => OV exception
@@ -171,7 +171,7 @@ class mips32_1_sequence_exception extends uvm_sequence #(mips32_1_sequence_item)
         finish_item(item);
 
         program_mem.delete();
-        program_mem.push_back({ADDIU_OP, 5'd0, 5'd4, 16'd0});
+        program_mem.push_back({LUI_OP,   5'd0, 5'd4, 16'hA000});
         program_mem.push_back({LW_OP,    5'd4, 5'd1, 16'd0});
         program_mem.push_back({ADDIU_OP, 5'd0, 5'd2, 16'd1});
         program_mem.push_back({SPECIAL_OP, 5'd1, 5'd2, 5'd3, 5'd0, ADD_FUNC});

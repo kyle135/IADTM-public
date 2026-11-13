@@ -209,6 +209,56 @@ module mips32_1_tb;
     end
 
     //=========================================================================
+    // Commit and exception observation (VER-036)
+    // An instruction executes in EX and writes back from there. It commits at the edge
+    // where it leaves EX (no memory stall) if no exception or ERET redirect is taken in
+    // that cycle; an exception cancels it (an interrupted instruction runs again after
+    // ERET). EX holds no instruction word, so tb_ex_instr shadows rd_instruction on the
+    // same condition as ex_pc and ex_valid. The records are registered at the edge, so
+    // the monitor reads, after an edge, what the cycle before it did.
+    //=========================================================================
+    logic [D-1:0] tb_ex_instr;
+    always @(posedge i_clk) begin : COMMIT_OBSERVE
+        if (!mips_intf.i_rst_n) begin
+            tb_ex_instr                 <= '0;
+            mips_intf.commit_valid      <= 1'b0;
+            mips_intf.commit_pc         <= '0;
+            mips_intf.commit_instr      <= '0;
+            mips_intf.commit_wb_val     <= 1'b0;
+            mips_intf.commit_wb_adr     <= '0;
+            mips_intf.commit_wb_dat     <= '0;
+            mips_intf.exc_valid         <= 1'b0;
+            mips_intf.eret_valid        <= 1'b0;
+            mips_intf.exc_code          <= '0;
+            mips_intf.exc_epc           <= '0;
+            mips_intf.exc_bd            <= 1'b0;
+            mips_intf.exc_bad_vaddr_we  <= 1'b0;
+            mips_intf.exc_bad_vaddr     <= '0;
+        end
+        else begin
+            mips_intf.commit_valid      <= u_dut.ex_valid && !u_dut.memory_stall && !u_dut.exception_taken;
+            mips_intf.commit_pc         <= u_dut.ex_pc;
+            mips_intf.commit_instr      <= tb_ex_instr;
+            // The GPR write of the committing instruction is the one in its last EX cycle
+            // (a load holds wb_c_val through its stall while the data arrives).
+            mips_intf.commit_wb_val     <= u_dut.wb_c_val && (u_dut.wb_c_adr != 5'd0);
+            mips_intf.commit_wb_adr     <= u_dut.wb_c_adr;
+            mips_intf.commit_wb_dat     <= u_dut.wb_c_dat;
+            mips_intf.exc_valid         <= u_dut.exception_req;
+            mips_intf.eret_valid        <= u_dut.eret_req;
+            mips_intf.exc_code          <= u_dut.exc_code;
+            mips_intf.exc_epc           <= u_dut.exc_epc;
+            mips_intf.exc_bd            <= u_dut.exc_bd;
+            mips_intf.exc_bad_vaddr_we  <= u_dut.exc_bad_vaddr_we;
+            mips_intf.exc_bad_vaddr     <= u_dut.exc_bad_vaddr;
+            if (u_dut.ex_flush)
+                tb_ex_instr <= '0;
+            else if (!u_dut.memory_stall)
+                tb_ex_instr <= u_dut.rd_instruction;
+        end
+    end : COMMIT_OBSERVE
+
+    //=========================================================================
     // DUT Instantiation
     //=========================================================================
     mips32_1

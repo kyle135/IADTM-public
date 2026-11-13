@@ -23,6 +23,7 @@ class mips32_1_monitor extends uvm_monitor;
     uvm_analysis_port #(mips32_1_sequence_item)       drv_ap;     // Input transactions (to Predictor)
     uvm_analysis_port #(mips32_1_sequence_item)       mon_ap;     // Output transactions (to ScoreBoard)
     uvm_analysis_port #(mips32_1_sequence_item)       wb_ap;      // WB retire events (to ScoreBoard)
+    uvm_analysis_port #(mips32_1_sequence_item)       exc_ap;     // Exceptions taken (to Predictor)
 
     //-------------------------------------------------------------------------
     // Class Methods
@@ -32,6 +33,7 @@ class mips32_1_monitor extends uvm_monitor;
         mon_ap = new("mon_ap", this);
         drv_ap = new("drv_ap", this);
         wb_ap  = new("wb_ap",  this);
+        exc_ap = new("exc_ap", this);
     endfunction : new
 
     function void build_phase(uvm_phase phase);
@@ -46,131 +48,81 @@ class mips32_1_monitor extends uvm_monitor;
 
     task run_phase(uvm_phase phase);
         fork
-            monitor_imem_bus();
+            monitor_commits();
             monitor_dmem_bus();
         join
     endtask : run_phase
 
     //-------------------------------------------------------------------------
-    // Monitor instruction memory bus — captures instruction fetches
+    // Committed instructions (VER-036)
     //-------------------------------------------------------------------------
-    virtual task monitor_imem_bus();
+    // The predictor models the instructions the core executes, not instruction-bus
+    // fetches: since the fetch line buffer (FEAT-039) the bus carries whole lines,
+    // including words a taken branch skips, and a loop inside a line repeats with no bus
+    // traffic. The testbench registers, at each edge, whether the instruction leaving EX
+    // committed (no memory stall, no exception or ERET), its PC and word, and the GPR
+    // write it made in that cycle. Each commit gets the next retire ID, and its write (if
+    // any) carries that ID, so a missing or extra write mismatches once instead of
+    // shifting every later pair. The commit is published before its write, so the
+    // prediction exists when the write reaches the predictor and the scoreboard.
+    // Exceptions taken go to exc_ap, for the predictor's CP0 model.
+    virtual task monitor_commits();
     mips32_1_sequence_item item;
-    logic pending_valid;
-    logic pending_i_HSEL;
-    logic pending_i_HWRITE;
-    logic [1:0] pending_i_HTRANS;
-    logic [A-1:0] pending_i_HADDR;
-    logic [D-1:0] pending_i_HWDATA;
-    logic prev_wb_valid;
-    logic [4:0] prev_wb_adr;
-    logic [D-1:0] prev_wb_dat;
-    int unsigned wb_retire_counter;
     mips32_1_sequence_item wb_item;
-    logic wb_seen_valid;
-    logic [4:0] wb_seen_adr;
-    logic [D-1:0] wb_seen_dat;
+    mips32_1_sequence_item exc_item;
+    int unsigned commit_counter;
     begin
-        pending_valid = 1'b0;
-        prev_wb_valid = 1'b0;
-        prev_wb_adr   = '0;
-        prev_wb_dat   = '0;
-        wb_retire_counter = 0;
-        wb_seen_valid = 1'b0;
-        wb_seen_adr   = '0;
-        wb_seen_dat   = '0;
-
+        commit_counter = 0;
         forever begin
             @(posedge mips_intf.i_clk);
-
+            #1ns;
             if (mips_intf.i_rst_n !== 1'b1) begin
-                pending_valid = 1'b0;
-                prev_wb_valid = 1'b0;
-                wb_seen_valid = 1'b0;
                 // Retire IDs restart with the core; the predictor restarts its own count
                 // at the same reset.
-                wb_retire_counter = 0;
+                commit_counter = 0;
                 continue;
             end
-
-            // Publish WB retire events on their own channel, sampled every clock. Writebacks
-            // retire on back-to-back cycles while fetch responses complete only every other
-            // cycle, so sampling them with the fetch response (as before VER-024) missed about
-            // half and shifted the retire-ID pairing. A writeback held unchanged over several
-            // cycles still counts once.
-            if (mips_intf.wb_c_val === 1'b1 && mips_intf.wb_c_adr != 5'd0) begin
-                if (!(wb_seen_valid &&
-                      mips_intf.wb_c_adr == wb_seen_adr &&
-                      mips_intf.wb_c_dat == wb_seen_dat)) begin
-                    wb_retire_counter++;
+            if (mips_intf.exc_valid === 1'b1 || mips_intf.eret_valid === 1'b1) begin
+                exc_item = mips32_1_sequence_item::type_id::create("exc_item");
+                exc_item.exc_valid        = (mips_intf.exc_valid === 1'b1);
+                exc_item.exc_eret         = (mips_intf.exc_valid !== 1'b1);
+                exc_item.exc_code         = mips_intf.exc_code;
+                exc_item.exc_epc          = mips_intf.exc_epc;
+                exc_item.exc_bd           = mips_intf.exc_bd;
+                exc_item.exc_bad_vaddr_we = mips_intf.exc_bad_vaddr_we;
+                exc_item.exc_bad_vaddr    = mips_intf.exc_bad_vaddr;
+                exc_ap.write(exc_item);
+            end
+            if (mips_intf.commit_valid === 1'b1) begin
+                commit_counter++;
+                item = mips32_1_sequence_item::type_id::create("commit_item");
+                item.i_HSEL          = 1'b1;
+                item.i_HWRITE        = 1'b0;
+                item.i_HTRANS        = 2'b10;
+                item.i_HADDR         = mips_intf.commit_pc;
+                item.i_HWDATA        = '0;
+                item.i_HRDATA        = mips_intf.commit_instr;
+                item.wb_c_val        = 1'b0;
+                item.wb_c_adr        = '0;
+                item.wb_c_dat        = '0;
+                item.wb_retire_id    = commit_counter;
+                item.wb_retire_valid = 1'b1;
+                drv_ap.write(item);
+                if (mips_intf.commit_wb_val === 1'b1) begin
                     wb_item = mips32_1_sequence_item::type_id::create("wb_item");
                     wb_item.wb_c_val        = 1'b1;
-                    wb_item.wb_c_adr        = mips_intf.wb_c_adr;
-                    wb_item.wb_c_dat        = mips_intf.wb_c_dat;
-                    wb_item.wb_retire_id    = wb_retire_counter;
+                    wb_item.wb_c_adr        = mips_intf.commit_wb_adr;
+                    wb_item.wb_c_dat        = mips_intf.commit_wb_dat;
+                    wb_item.wb_retire_id    = commit_counter;
                     wb_item.wb_retire_valid = 1'b1;
-                    wb_item.i_HADDR         = mips_intf.i_HADDR;
-                    wb_item.i_HRDATA        = mips_intf.i_HRDATA;
+                    wb_item.i_HADDR         = mips_intf.commit_pc;
+                    wb_item.i_HRDATA        = mips_intf.commit_instr;
                     wb_ap.write(wb_item);
                 end
-                wb_seen_valid = 1'b1;
-                wb_seen_adr   = mips_intf.wb_c_adr;
-                wb_seen_dat   = mips_intf.wb_c_dat;
-            end else begin
-                wb_seen_valid = 1'b0;
-            end
-
-            // Emit response for the previously accepted fetch request.
-            if (pending_valid && mips_intf.i_HREADY === 1'b1) begin
-                item = mips32_1_sequence_item::type_id::create("imem_item");
-                item.i_HSEL   = pending_i_HSEL;
-                item.i_HWRITE = pending_i_HWRITE;
-                item.i_HTRANS = pending_i_HTRANS;
-                item.i_HADDR  = pending_i_HADDR;
-                item.i_HWDATA = pending_i_HWDATA;
-                item.i_HRDATA = mips_intf.i_HRDATA;
-                item.wb_c_adr = mips_intf.wb_c_adr;
-                item.wb_c_dat = mips_intf.wb_c_dat;
-                item.wb_c_val = mips_intf.wb_c_val;
-                item.wb_retire_id = '0;
-                item.wb_retire_valid = 1'b0;
-
-                // Some DUT implementations keep wb_c_val asserted across
-                // multiple cycles for a single retirement. Collapse repeated
-                // identical samples so downstream compare logic sees one event.
-                if (item.wb_c_val && item.wb_c_adr != 5'd0) begin
-                    if (prev_wb_valid &&
-                        item.wb_c_adr == prev_wb_adr &&
-                        item.wb_c_dat == prev_wb_dat)
-                        item.wb_c_val = 1'b0;
-                    else begin
-                        prev_wb_valid = 1'b1;
-                        prev_wb_adr   = item.wb_c_adr;
-                        prev_wb_dat   = item.wb_c_dat;
-                    end
-                end else begin
-                    prev_wb_valid = 1'b0;
-                end
-
-                // Retire IDs belong to the per-clock wb_ap events above, not to fetch items.
-                drv_ap.write(item);
-            end
-
-            #2ns;
-            // Latch next accepted fetch request for response matching.
-            pending_valid = (mips_intf.i_HSEL === 1'b1 &&
-                             mips_intf.i_HTRANS[1] === 1'b1 &&
-                             mips_intf.i_HREADY === 1'b1);
-            if (pending_valid) begin
-                pending_i_HSEL   = mips_intf.i_HSEL;
-                pending_i_HWRITE = mips_intf.i_HWRITE;
-                pending_i_HTRANS = mips_intf.i_HTRANS;
-                pending_i_HADDR  = mips_intf.i_HADDR;
-                pending_i_HWDATA = mips_intf.i_HWDATA;
             end
         end
     end
-    endtask : monitor_imem_bus
+    endtask : monitor_commits
 
     //-------------------------------------------------------------------------
     // Monitor data memory bus — captures load/store transactions

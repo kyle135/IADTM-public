@@ -115,9 +115,9 @@ and MMU subsystems in [§3 Architecture](#3-architecture); the top-level dual-AH
 [§6 External Interface](#6-external-interface); and the ISA coverage in
 [§7 Instruction Set Coverage](#7-instruction-set-coverage).
 
-**Last full regression result (2026-11-10, Questa 2021.1):** Total=1232 Pass=1232 Fail=0 Pending=0; WRITEBACK Total=234 Fail=76 — UVM_ERROR=90 (`VER-036`). Every sub-sequence's program now runs; until 2026-11-10 only MulDiv's did. The mismatches are in the sub-sequences with branches, loops, exceptions or CP0 reads, which the predictor cannot follow.
+**Last full regression result (2026-11-12, Questa 2021.1):** Total=1079 Pass=1079 Fail=0 Pending=0 (committed instructions, each PC checked against program order); WRITEBACK Total=447 Fail=1 — UVM_ERROR=2. The one mismatch is `BUG-038` (an LWL after SWL and SWR reads zeros where SWL stored).
 
-**Standalone opcode sweep (2026-11-10, Questa 2021.1):** Total=317 Pass=317 Fail=0 Pending=0; WRITEBACK Total=33 Fail=0 — UVM_ERROR=0
+**Standalone opcode sweep (2026-11-12, Questa 2021.1):** Total=294 Pass=294 Fail=0 Pending=0; WRITEBACK Total=120 Fail=1 (`BUG-038`) — UVM_ERROR=2
 
 The 2026-07-05 VCS results (1151/1151 and 277/277, UVM_ERROR=0) predate the current opcode
 sweep sequence (`00590937`, 2026-07-06) and the retire-ID writeback check (`1a5ee8db`,
@@ -1042,12 +1042,16 @@ versus observed transactions.
 | `mips32_1_sequence_random` | Randomized program generation loop | **Complete** |
 | `mips32_1_test_opcode_sweep` | Standalone opcode-sweep-only UVM test | **Complete** |
 
-The current aggregate full-run result (2026-11-10, Questa 2021.1) is
-`Total=1232 Pass=1232 Fail=0 Pending=0`, with 76 of 234 writebacks mismatched and
-`UVM_ERROR=90`. The standalone opcode sweep result is `Total=317 Pass=317 Fail=0 Pending=0`,
-with 33 of 33 writebacks matched. The instruction totals count fetch responses: the predictor
-takes the PC from the observed fetch address, so a passing total does not show that
-instructions executed. The writeback check does; see `VER-036` in [§10](#10-open-items).
+The current aggregate full-run result (2026-11-12, Questa 2021.1) is
+`Total=1079 Pass=1079 Fail=0 Pending=0`, with 1 of 447 writebacks mismatched (`BUG-038`) and
+`UVM_ERROR=2`; the standalone opcode sweep gives `Total=294 Pass=294`, 1 of 120 writebacks
+mismatched (the same). Since `VER-036` the monitor publishes each committed instruction (it
+left EX with no memory stall and no exception or ERET), with its PC, word and GPR write. The
+instruction totals count those commits, each checked against the PC program order predicts
+(branch and jump after the delay slot, ERET to EPC, reset vector); the writeback check pairs
+each commit's write with its prediction. Injected faults in a branch offset, MOVZ, LB sign
+extension and the JAL link address are each caught. The first commit after an exception entry
+is taken as given (`VER-038`).
 
 ### 8.3 How to Run
 
@@ -1255,24 +1259,29 @@ instruction after the delay slot is moving from RD into EX. The flush timing fit
 is fetched over AHB, not a line hit. On the GX150 (`make stage0_boot_check_cpu`) core 1 does not
 park and core 0 takes address exceptions in `main`.
 
-### HIGH — UVM Predictor Follows Fetch Beats, Not Executed Instructions
+### HIGH — Reset Leaves Status.ERL Clear and kuseg Mapped
 
-**ID:** `VER-036` ([ISSUES.md](../../../../ISSUES.md))  **Scope:** `hvl/predictor/`, `hvl/monitor/`
+**ID:** `BUG-043` ([ISSUES.md](../../../../ISSUES.md))  **Scope:** `coprocessor_0/hdl/`, `memory_management_unit/hdl/`
 
-The predictor models one instruction per instruction-bus fetch beat, in bus order, which held
-before the fetch line buffer (`FEAT-039`). The core now fetches whole 4-word lines, including
-words after a taken branch that never execute, and repeats a loop from the line buffer with no
-bus traffic, so the model runs instructions the core skips and misses ones it repeats. Since
-2026-11-10 every sub-sequence's program runs (each from reset, through a boot stub at the reset
-vector; before, only MulDiv's program ever ran, `VER-028`), and the full test checks 234
-writebacks, 76 of them mismatched, and 10 core resets find predicted writebacks that never
-retired (90 errors, 2026-11-10, Questa). ALU, MulDiv and the opcode sweep, which are
-straight-line, have none; the errors fall in branch (6), load/store (3), shift-variable (1),
-branch-extended (21), move (7), coprocessor (7), exception (7) and random (38). Once one
-writeback is missing or extra, the retire-ID pairing shifts every later one in that program,
-so a few faults give most of the errors. The fix is to feed the predictor the instructions the
-core executes (an EX-stage retire stream with PC and instruction, and exception entry), not
-fetch beats; any mismatches left after that are then RTL to triage.
+`coprocessor_0` sets only Status.BEV at reset. MIPS32 also sets ERL, and while ERL is set kuseg
+is an unmapped, uncached region. Here the MMUs send kuseg through the TLB from reset, so code
+that touches a kuseg address before setting up the TLB takes a TLB miss. The UVM bench's
+load/store programs (data at `0x0040_0000`) and a JALR to `0x1FC0_007C` did exactly that and
+restarted at the refill vector, unnoticed until 2026-11-12; they now use kseg1 addresses, and
+the predictor reports any TLB exception. `mips32_1_exception_tb` T0 relies on the current
+behavior (a kuseg fetch after reset takes TLBL). Decide whether to follow the architecture (ERL
+set at reset, kuseg unmapped while ERL is set, T0 clearing ERL first), and check the GX150 boot
+firmware either way.
+
+### MEDIUM — UVM Predictor Does Not Predict Exceptions
+
+**ID:** `VER-038` ([ISSUES.md](../../../../ISSUES.md))  **Scope:** `hvl/predictor/`
+
+The predictor takes the first commit after an exception entry as given: it checks neither which
+instructions should fault (SYSCALL, BREAK, traps, overflow, misaligned accesses, Reserved
+Instruction) nor the vector, and flags only TLB exceptions. Interrupts depend on timing.
+Predict synchronous exceptions from the instruction at EPC (the driver's instruction memory
+reaches the predictor through `seq_imp`) and the vector from BEV and EXL.
 
 ### LOW — Predictor WB Retire-ID Alignment Needs Full Regression Signoff
 
@@ -1309,6 +1318,9 @@ Current local status:
 - 2026-11-10, Questa 2021.1: Questa runs both tests. The opcode sweep is clean (33 of 33
   writebacks); the full test is not (`VER-036`). Judge the ID alignment again once the
   predictor follows executed instructions rather than fetch beats.
+- 2026-11-12: retire IDs are commit numbers (`VER-036`), so a missing or extra write is one
+  error at its commit, reported with its PC, and no longer shifts later pairs. Full test: 447
+  writebacks, 1 mismatch (`BUG-038`). This item can close once that bug is fixed.
 
 ### LOW — No Vendor P&R Characterization Yet
 
@@ -1371,6 +1383,7 @@ after `git commit`.
 
 | Rev | Date | Commit | Summary | Resolved Issues |
 | --- | ---- | ------ | ------- | --------------- |
+| 7.11 | 2026-11-12 | _pending_ | **Closed VER-036 (the UVM predictor follows committed instructions); opened BUG-043 and VER-038.** (1) The testbench registers, at each edge, whether the instruction leaving EX committed (no memory stall, no exception or ERET), its PC, its word (a shadow of `rd_instruction`, as EX keeps none) and its GPR write, plus exception entries and ERETs. The monitor publishes one item per commit and, under the same retire ID, its write; exceptions go to a new `exc_ap`. (2) The predictor runs once per commit and predicts the next PC (sequential, branch or jump after its delay slot, ERET to EPC, reset vector), which the scoreboard now compares; pairs writes by commit, so a missing or extra write is one error with its PC instead of shifting every later pair; takes the core's value after a mismatch; learns the driver's data preloads (`seq_imp`) and keys data by physical address; models EPC/Cause/BadVAddr from exception entries; accepts an `MFC0 Count` up to 100,000 counts past the value written; flags any TLB exception. Model fixes: DIV/DIVU by zero and `0x80000000 / -1` as the divider gives them, CFC1 FIR = `0x2600`, SC writes rt (1 or 0). (3) Bench faults found: the driver's data slave wrote store data to the next address phase's address and read the current one (loads read 0); it is now an AHB-Lite slave with byte-lane merging. The Random program's LUI/ORI immediates and the opcode sweep's J/JAL indices were unsized, so the words were other instructions (`0x07F000B0` is BLTZAL `$31`); the sweep's J, JAL, JR and JALR and branch-extended's JR/JALR targets were stale or kuseg (`0x1FC0_007C`); the load/store and overflow programs used kuseg data addresses, which this core maps through the TLB from reset (`BUG-043`). So the sweep never ran past its J, and no load or store in any program ever reached memory. (4) The opcode sweep adds LB and LH of negative values. Results: full test 1079 commits, 447 writebacks, 1 mismatch: `BUG-038` (an LWL after SWL/SWR reads zeros). Injected faults in a branch offset, MOVZ, LB sign extension and the JAL link address are each caught. | • VER-036 |
 | 7.10 | 2026-11-10 | _pending_ | **Closed BUG-039, BUG-042, VER-028, VER-033, VER-034 and VER-035; opened VER-036. UVM benches run under Questa 2021.1.** (1) `alu_logical` executes `MOVZ`/`MOVN` and `alu_multiply_divide` executes `MFHI`/`MFLO`/`MTHI`/`MTLO` (Hi and Lo arrive forwarded, so a move right after a multiply sees its result). `mips32_1_hdl_pkg` had `MOVN_FUNC` = `6'h03` (SRA's code; MOVN is `6'h0B`) and `BREAK_FUNC` = `6'h0B` (MOVN's; BREAK is `6'h0D`): the bench's "MOVN" words were malformed SRAs, MOVN was accepted only because of the wrong BREAK code, and a real BREAK fell to the Reserved Instruction check; both corrected. `mips32_1_exception_tb` adds T6 (all six moves through the core, both conditions of each conditional move, `MFLO` right after `MULT`) and T7 (BREAK takes Bp, ExcCode 9): 37 of 37 checks pass. (2) `alu` UVM bench: `aluc_model.c` rewritten as a complete model of the alu (every instruction it executes, write enables returned through a new DPI argument, the divider's results for a zero divisor and `0x80000000 / -1`, the alu's zero-flag rule); the predictor maps write enables to outputs, with I-type results at rt as `instruction_decoder` gives the write address, and the interface drives that address; stimulus keeps every must-be-zero field zero; new `alu_sequence_move`; the scoreboard reports its comparisons and fails a run that compares nothing. 513 outputs compared, 0 mismatched; an injected `MFLO` fault gives 10. (3) `program_counter` UVM bench rewritten against the current ports (`BUG-032`): one-step predictor of the next PC (exception over redirect over stall) and of `branch_target`, reset-vector check, inputs applied with nonblocking assignments. 309 cycles, 0 mismatches; an injected stall-priority fault gives 23. (4) `instruction_memory` UVM bench: the monitor pairs each registered instruction with the PC, Stall and Flush of the cycle before; the scoreboard checks fetch words, a cleared output after a flush and an unchanged one during a stall. 532 fetches, 22 flushes, 126 stalls, 0 failures; an injected early-restart fault gives 89. (5) Full UVM test: `VER-028` was the bench. Every sub-sequence loads at `0x1FC0_0200` and the core was never reset, so only the program in place when the PC first reached that address (MulDiv's) ran; its `MFHI`/`MFLO` were `BUG-042`, so 5 of its 23 writebacks happened. The driver now loads a boot stub at the reset vector (`j 0xBFC0_0200`) and resets the core before each newly loaded program; the monitor and predictor restart their retire IDs and model with it, and the predictor reports writebacks lost at a reset. All programs now run: 234 writebacks, 76 mismatched (`VER-036`: the predictor follows fetch beats, which since `FEAT-039` are not the executed instructions). Opcode sweep alone: 33 of 33. `hvl/mips32_1_tb.sv` mirrors `u_program_counter`'s current ports into `pc_intf`. | • BUG-039 • BUG-042 • VER-028 • VER-033 • VER-034 • VER-035 |
 | 7.9 | 2026-11-08 | _pending_ | **Closed BUG-035, BUG-036, VER-029 and VER-030; opened BUG-042 and VER-033.** (1) `wb_h_val`/`wb_l_val` are gated by `exception_taken` like `wb_c_val`: an interrupt taken on `MADD`/`MSUB` in EX wrote Hi/Lo and the re-run after `ERET` accumulated twice (Lo 124 for 112, 76 for 88). (2) `PREF` is a no-op; it raised Reserved Instruction. `hvl/mips32_1_exception_tb.sv` adds both (T3 MADD and T4 MSUB with HW0 raised while the instruction is in EX, T5 PREF); all 24 checks pass, and failed before the fix. Unchanged: branch, refill, assert, `mips32_1x4` `irq_check` (45/45) and the UVM test (1233/1233, 3 of 5 writebacks, the same under Questa). `verilator_os_smoke` fails its DDR probe before and after the change. (3) `data_memory`'s UVM bench passes, 274/274 under Questa: its AHB slave answered a cycle after the data phase, so each load took the previous read's HRDATA; the monitor was correct. (4) `alu`'s UVM bench builds and runs: no `.O(O)` override, C include path in the Makefile, one monitor loop that publishes every output for its input (outputs with no write were dropped, shifting every later comparison), operands not compared, and legal shift encodings; `VER-033` records the 292 mismatches left. Found: `MTHI`/`MTLO`/`MFHI`/`MFLO` do nothing (`BUG-042`). | • BUG-035 • BUG-036 • VER-029 • VER-030 |
 | 7.8 | 2026-11-08 | _pending_ | **Closed VER-024 (UVM bench builds and runs under Verilator 5.052).** The `alu_intf`, `idec_intf` and `reg_intf` instances in `hvl/mips32_1_tb.sv` no longer pass `.O(O)`, which gave them a type the default `virtual` handles reject, and `u_dut` gets `.ll_invalidate(1'b0)`. The `Makefile` passes the C model include paths to Verilator. Linking then failed three ways, all fixed (in `7e5322ef`): `inc/mips32_1_filelist.mk` reset `ALL_C_FILES`, dropping `aluc_model.c` and `c_alu`; the six fixed_point C model headers defined their functions, so every file including them defined them again (they now only declare, and each `.c` defines; exported symbols unchanged, the six benches give the same results); and `aluc_model.c` still called the pre-snake_case names and gave `c_alu` C++ linkage. The monitor now publishes writebacks every clock rather than only on fetch-response cycles, where it missed about half and shifted the retire-ID pairing. Full test: 1233/1233 instruction checks, 3 of 5 writebacks mismatched; opcode sweep: 318/318, 3 of 31. Opened `BUG-039` (`MOVZ`/`MOVN` write nothing), `VER-028` (the full test makes 5 of 23 predicted writebacks), `VER-029` (`data_memory` bench samples loads a cycle early) and `VER-030` (`alu` bench does not elaborate). | • VER-024 |

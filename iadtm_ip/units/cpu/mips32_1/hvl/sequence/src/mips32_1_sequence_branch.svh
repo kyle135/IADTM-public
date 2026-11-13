@@ -62,7 +62,7 @@ class mips32_1_sequence_branch extends uvm_sequence #(mips32_1_sequence_item);
         // ADDIU $6, $0, 42         # BNE target: $6 = 42
         program_mem.push_back({ADDIU_OP, 5'd0, 5'd6, 16'd42});
         // J     target             # jump to next instruction (target = BASE+52)
-        program_mem.push_back({J_OP, (BASE_ADDR + 56) >> 2});
+        program_mem.push_back({J_OP, 26'((BASE_ADDR + 56) >> 2)});
         // NOP (delay slot)
         program_mem.push_back(32'h0000_0000);
         // NOP — end of program

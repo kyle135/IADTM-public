@@ -39,7 +39,7 @@ class mips32_1_sequence_opcode_sweep extends uvm_sequence #(mips32_1_sequence_it
         //---------------------------------------------------------------------
         program_mem.push_back({ADDIU_OP, 5'd0, 5'd1, 16'd10});      // $1 = 10
         program_mem.push_back({ADDIU_OP, 5'd0, 5'd2, 16'd3});       // $2 = 3
-        program_mem.push_back({LUI_OP,   5'd0, 5'd20, 16'h0040});   // $20 = DATA_ADDR base
+        program_mem.push_back({LUI_OP,   5'd0, 5'd20, 16'hA040});   // $20 = DATA_ADDR's kseg1 alias (kuseg is TLB-mapped from reset)
 
         //---------------------------------------------------------------------
         // Integer ALU sweep
@@ -112,19 +112,24 @@ class mips32_1_sequence_opcode_sweep extends uvm_sequence #(mips32_1_sequence_it
         program_mem.push_back({6'h17, 5'd1, 5'd0, 16'd1});          // BGTZL taken (likely)
         program_mem.push_back(32'h0000_0000);                        // delay slot
 
-        // J and JAL targets are absolute word addresses.
-        program_mem.push_back({J_OP,   (BASE_ADDR + 32'h00C0) >> 2});
+        // Each jump goes to the instruction after its delay slot, worked out from where it
+        // sits (program_mem.size() is the index of the word being pushed). Fixed offsets went
+        // stale as the program grew, and the J and JAL index was unsized, so the opcode was
+        // lost and the word decoded as BLTZAL $31 (VER-036).
+        program_mem.push_back({J_OP,   26'((BASE_ADDR + 4 * (program_mem.size() + 2)) >> 2)});
         program_mem.push_back(32'h0000_0000);                        // delay slot
-        program_mem.push_back({JAL_OP, (BASE_ADDR + 32'h00CC) >> 2});
+        program_mem.push_back({JAL_OP, 26'((BASE_ADDR + 4 * (program_mem.size() + 2)) >> 2)});
         program_mem.push_back(32'h0000_0000);                        // delay slot
 
-        // JR/JALR via $31 targeting local NOP pads.
-        program_mem.push_back({LUI_OP, 5'd0, 5'd31, 16'h1FC0});
-        program_mem.push_back({ORI_OP, 5'd31, 5'd31, 16'h00D8});
+        // JR and JALR via $31 (a kseg1 address, as the PC is), each loaded just before it.
+        program_mem.push_back({LUI_OP, 5'd0, 5'd31, 16'hBFC0});
+        program_mem.push_back({ORI_OP, 5'd31, 5'd31, 16'(BASE_ADDR + 4 * (program_mem.size() + 3))});
         program_mem.push_back({SPECIAL_OP, 5'd31, 5'd0, 5'd0, 5'd0, JR_FUNC});
-        program_mem.push_back(32'h0000_0000);
+        program_mem.push_back(32'h0000_0000);                        // delay slot
+        program_mem.push_back({LUI_OP, 5'd0, 5'd31, 16'hBFC0});
+        program_mem.push_back({ORI_OP, 5'd31, 5'd31, 16'(BASE_ADDR + 4 * (program_mem.size() + 3))});
         program_mem.push_back({SPECIAL_OP, 5'd31, 5'd0, 5'd14, 5'd0, JALR_FUNC});
-        program_mem.push_back(32'h0000_0000);
+        program_mem.push_back(32'h0000_0000);                        // delay slot
 
         //---------------------------------------------------------------------
         // Load/store sweep
@@ -137,6 +142,13 @@ class mips32_1_sequence_opcode_sweep extends uvm_sequence #(mips32_1_sequence_it
         program_mem.push_back({LHU_OP, 5'd20, 5'd4, 16'd8});
         program_mem.push_back({LB_OP,  5'd20, 5'd5, 16'd4});
         program_mem.push_back({LH_OP,  5'd20, 5'd6, 16'd8});
+        // Sign extension of a negative byte and halfword (word-aligned: the driver keys its
+        // data memory by exact byte address)
+        program_mem.push_back({LUI_OP, 5'd0,  5'd17, 16'h8F8E});
+        program_mem.push_back({ORI_OP, 5'd17, 5'd17, 16'hF0F1});    // $17 = 0x8F8EF0F1
+        program_mem.push_back({SW_OP,  5'd20, 5'd17, 16'd16});
+        program_mem.push_back({LB_OP,  5'd20, 5'd18, 16'd16});      // $18 = 0xFFFFFFF1
+        program_mem.push_back({LH_OP,  5'd20, 5'd19, 16'd16});      // $19 = 0xFFFFF0F1
         program_mem.push_back({LUI_OP,   5'd0, 5'd16, 16'hA1B2});
         program_mem.push_back({ORI_OP,   5'd16, 5'd16, 16'hC3D4});
         program_mem.push_back({6'h2A,    5'd20, 5'd16, 16'd13});    // SWL

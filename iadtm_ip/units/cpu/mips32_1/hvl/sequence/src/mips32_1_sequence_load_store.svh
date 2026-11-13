@@ -40,7 +40,7 @@ class mips32_1_sequence_load_store extends uvm_sequence #(mips32_1_sequence_item
         // Build Load/Store test program
         //---------------------------------------------------------------------
         // LUI   $1, 0x0040            # $1 = 0x00400000 (data memory base)
-        program_mem.push_back({LUI_OP, 5'd0, 5'd1, 16'h0040});
+        program_mem.push_back({LUI_OP, 5'd0, 5'd1, 16'hA040});   // kseg1 alias of DATA_ADDR: kuseg is TLB-mapped from reset in this core
         // ADDIU $2, $0, 0xABCD        # $2 = 0x0000ABCD (test data)
         program_mem.push_back({ADDIU_OP, 5'd0, 5'd2, 16'hABCD});
         // SW    $2, 0($1)             # MEM[$1+0] = $2

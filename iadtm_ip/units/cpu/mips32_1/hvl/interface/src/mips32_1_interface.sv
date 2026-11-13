@@ -59,6 +59,24 @@ interface mips32_1_interface
     logic         wb_c_val;             // GPR write enable
 
     //-------------------------------------------------------------------------
+    // Commit and exception observation (TB registers these from DUT internals at
+    // each clock edge; they describe the cycle that edge ended)
+    //-------------------------------------------------------------------------
+    logic         commit_valid;         // An instruction left EX without an exception
+    logic [A-1:0] commit_pc;            // Its virtual PC
+    logic [D-1:0] commit_instr;         // Its instruction word
+    logic         commit_wb_val;        // It wrote a GPR (not $0) in that cycle
+    logic [  4:0] commit_wb_adr;        //   which one
+    logic [D-1:0] commit_wb_dat;        //   with this value
+    logic         exc_valid;            // An exception was taken (not ERET)
+    logic         eret_valid;           // An ERET returned to EPC
+    logic [  4:0] exc_code;             // Cause.ExcCode
+    logic [A-1:0] exc_epc;              // EPC written
+    logic         exc_bd;               // Cause.BD written
+    logic         exc_bad_vaddr_we;     // BadVAddr written
+    logic [A-1:0] exc_bad_vaddr;        // BadVAddr value
+
+    //-------------------------------------------------------------------------
     // Interface Tasks
     //-------------------------------------------------------------------------
 
