@@ -19,8 +19,10 @@ simulation bench, and none has been tested on hardware.
 | [`joystick_xy`](joystick_xy/README.md) | KY-023 joystick through a Digilent Pmod AD1 (AD7476A ADCs) | JC (Pmod AD1), JD1 (button) |
 | [`sd_reader`](sd_reader/README.md) | iCESugar PMOD-SDCARD (SD card in SPI mode, read only) | JD1-JD4 |
 | [`digilent_oledrgb`](digilent_oledrgb/README.md) | Digilent Pmod OLEDrgb (96 x 64 RGB OLED, SSD1331), a 12-pin Pmod | JA (top row), JB (bottom row, jumper wires) |
+| [`digilent_da4_wavegen`](digilent_da4_wavegen/README.md) | Digilent Pmod DA4 (AD5628, eight 12-bit DACs) | JC (plugs in) |
 
 `ch376_writer` and `da3_wavegen` both use JB, and `joystick_xy` and `sd_reader`
 both use JD. `digilent_oledrgb` uses JA and JB, so it overlaps `uart_echo`,
-`ch376_writer` and `da3_wavegen`. To wire two of them at once, move one to a
-free header and edit its UCF.
+`ch376_writer` and `da3_wavegen`. `digilent_da4_wavegen` and `joystick_xy` both
+use JC. To wire two of them at once, move one to a free header and edit its
+UCF.
