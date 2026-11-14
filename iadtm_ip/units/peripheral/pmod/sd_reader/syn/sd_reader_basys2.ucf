@@ -1,0 +1,49 @@
+# sd_reader_basys2.ucf - pin constraints for hdl/sd_reader.v on the Digilent Basys 2
+# Check these against Digilent's Basys 2 master UCF for your board revision.
+
+# 50 MHz system clock
+NET "mclk" LOC = "B8";
+NET "mclk" TNM_NET = "mclk";
+TIMESPEC "TS_mclk" = PERIOD "mclk" 20 ns HIGH 50%;
+
+# Controls
+NET "btn0"  LOC = "G12";
+NET "sw<0>" LOC = "P11";
+NET "sw<1>" LOC = "L3";
+NET "sw<2>" LOC = "K3";
+NET "sw<3>" LOC = "B4";
+NET "sw<4>" LOC = "G3";
+NET "sw<5>" LOC = "F3";
+NET "sw<6>" LOC = "E2";
+NET "sw<7>" LOC = "N3";
+
+# PMOD-SDCARD on header JD (jumper wires - see README)
+NET "sd_cs"   LOC = "C12";   # JD1 -> module pin 1  (SD_D3 = CS)
+NET "sd_sclk" LOC = "A13";   # JD2 -> module pin 2  (SD_CLK)
+NET "sd_mosi" LOC = "C13";   # JD3 -> module pin 11 (SD_CMD = MOSI)
+NET "sd_miso" LOC = "D12";   # JD4 <- module pin 10 (SD_D0  = MISO)
+NET "sd_miso" PULLUP;        # module also has a 47k pull-up
+
+# LEDs
+NET "led<0>" LOC = "M5";
+NET "led<1>" LOC = "M11";
+NET "led<2>" LOC = "P7";
+NET "led<3>" LOC = "P6";
+NET "led<4>" LOC = "N5";
+NET "led<5>" LOC = "N4";
+NET "led<6>" LOC = "P4";
+NET "led<7>" LOC = "G1";
+
+# 7-segment display (segments and anodes active low)
+NET "seg<0>" LOC = "L14";    # CA
+NET "seg<1>" LOC = "H12";    # CB
+NET "seg<2>" LOC = "N14";    # CC
+NET "seg<3>" LOC = "N11";    # CD
+NET "seg<4>" LOC = "P12";    # CE
+NET "seg<5>" LOC = "L13";    # CF
+NET "seg<6>" LOC = "M12";    # CG
+NET "dp"     LOC = "N13";    # DP
+NET "an<0>"  LOC = "F12";    # rightmost digit
+NET "an<1>"  LOC = "J12";
+NET "an<2>"  LOC = "M13";
+NET "an<3>"  LOC = "K14";    # leftmost digit

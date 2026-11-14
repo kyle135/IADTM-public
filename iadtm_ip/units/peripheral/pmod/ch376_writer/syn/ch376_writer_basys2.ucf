@@ -1,0 +1,26 @@
+# ch376_writer_basys2.ucf - pin constraints for hdl/ch376_writer.v on the Digilent Basys 2
+# Check these against Digilent's Basys 2 master UCF for your board revision.
+
+# 50 MHz system clock
+NET "mclk" LOC = "B8";
+NET "mclk" TNM_NET = "mclk";
+TIMESPEC "TS_mclk" = PERIOD "mclk" 20 ns HIGH 50%;
+
+# Controls
+NET "btn0" LOC = "G12";   # BTN0: start
+NET "sw0"  LOC = "P11";   # SW0 : LED display select
+
+# CH376S serial on Pmod header JB (pins 1 and 2)
+NET "ch_tx" LOC = "C6";   # JB1 -> CH376S RXD
+NET "ch_rx" LOC = "B6";   # JB2 <- CH376S TXD (must be 3.3 V - see README)
+NET "ch_rx" PULLUP;
+
+# LEDs
+NET "led<0>" LOC = "M5";
+NET "led<1>" LOC = "M11";
+NET "led<2>" LOC = "P7";
+NET "led<3>" LOC = "P6";
+NET "led<4>" LOC = "N5";
+NET "led<5>" LOC = "N4";
+NET "led<6>" LOC = "P4";
+NET "led<7>" LOC = "G1";
