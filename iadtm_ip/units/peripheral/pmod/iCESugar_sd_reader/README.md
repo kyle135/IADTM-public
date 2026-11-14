@@ -139,6 +139,10 @@ so it **can't plug straight in**. Use six jumper wires to Pmod header **JD**:
 6. Press **BTN0**. After a fraction of a second, **LD7** lights and the display
    shows **`55AA`**.
 
+```
+djtgcfg prog -d Basys2 -i 0 -f sd_reader.bit
+```
+
 `55 AA` is the signature found at bytes 510–511 of block 0 on any normally
 formatted card, whether it holds a partition table or a boot sector. Seeing it
 means the whole chain works: wiring, SPI, card start-up and block read.
