@@ -58,32 +58,17 @@ are the only four this design uses.
 ## Wiring
 
 ```
-                        CP2102 adapter
-   PC USB #1 ═══════  ┌────────────────┐
-                      │ +5V        ────┼──────────────┐
-                      │ GND        ────┼───────────┐  │
-                      │ TXD, RXD, 3V3  │  x        │  │
-                      └────────────────┘           │  │
-                                                   │  │   (power only)
-                      CH376S module                │  │
-   USB flash  ═════  ┌────────────────┐            │  │
-   drive (FAT32)     │ 5V         ◄───┼────────────┼──┘
-                     │ GND        ────┼────────────┤
-                     │                │            │
-                     │ TXD  (3.3 V) ──┼──────────┐ │
-                     │ RXD          ◄─┼────────┐ │ │
-                     │ other pins     │  x     │ │ │
-                     └────────────────┘        │ │ │
-                                               │ │ │
-                     Basys 2  Pmod JB          │ │ │
-                     ┌────────────────┐        │ │ │
-                     │ JB1 (C6) ch_tx ┼────────┘ │ │
-                     │ JB2 (B6) ch_rx ◄──────────┘ │
-                     │ GND  (pin 5)  ─┼────────────┘
-                     └────────────────┘
-   PC USB #2 ═══════  Basys 2 USB port (power + Adept programming)
+             CH376S module                        Basys 2
+   ┌────────────────────────────────┐
+   │  TXD        ───────────────────┼───────────► JB2  (B6)  ch_rx   (TXD must be 3.3 V)
+   │  RXD        ◄──────────────────┼──────────── JB1  (C6)  ch_tx
+   │  GND        ───────────────────┼──────────── JB5  GND   (and the CP2102's GND)
+   │  5V         ◄──────────────────┼──────────── CP2102 +5V (power only)
+   │  other pins not connected      │
+   └────────────────────────────────┘
 
-   x = leave unconnected        ► / ◄ = direction of data
+   The USB flash drive (FAT32) plugs into the CH376S. Only the CP2102's +5V and
+   GND are used; all three grounds must be connected together.
 ```
 
 ### Connection table

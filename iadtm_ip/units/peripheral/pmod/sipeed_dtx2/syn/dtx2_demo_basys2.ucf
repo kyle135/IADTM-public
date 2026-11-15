@@ -12,6 +12,8 @@ TIMESPEC "TS_mclk" = PERIOD "mclk" 20 ns HIGH 50%;
 
 # Controls
 NET "btn0"  LOC = "G12" | IOSTANDARD = LVCMOS33;   # press: next mode
+NET "btn1"  LOC = "C11" | IOSTANDARD = LVCMOS33;   # hold: left digit only
+NET "btn2"  LOC = "M4"  | IOSTANDARD = LVCMOS33;   # hold: right digit only
 NET "sw<0>" LOC = "P11" | IOSTANDARD = LVCMOS33;
 NET "sw<1>" LOC = "L3"  | IOSTANDARD = LVCMOS33;
 NET "sw<2>" LOC = "K3"  | IOSTANDARD = LVCMOS33;

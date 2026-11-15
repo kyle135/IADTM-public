@@ -48,19 +48,26 @@ The Pmod AD1 plugs straight into header **JC**. The joystick then needs five
 wires.
 
 ```
-   KY-023 joystick              Pmod AD1                     Basys 2
-  ┌───────────────┐          ┌─────────────────┐          ┌──────────────────┐
-  │               │          │ J2 (analog in)  │          │                  │
-  │ VRx  ─────────┼─────────►│ A1              │   J1     │ JC  (AD1 plugs   │
-  │ VRy  ─────────┼─────────►│ A2              ├══════════┤      in here)    │
-  │               │          └─────────────────┘          │                  │
-  │ SW   ─────────┼──────────────────────────────────────►│ JD1 (C12) joy_sw │
-  │ +5V  ◄────────┼───────────────────────────────────────┤ JD6  3.3 V  (!)  │
-  │ GND  ─────────┼───────────────────────────────────────┤ JD5  GND         │
-  └───────────────┘                                       └──────────────────┘
+             Pmod AD1 J1                        Basys 2
+   ┌──────────────────────────────┐
+   │  1 CS     ◄──────────────────┼──────────── JC1  (A9)  ad_cs
+   │  2 D0     ───────────────────┼───────────► JC2  (B9)  ad_d0   (channel A1 = VRx)
+   │  3 D1     ───────────────────┼───────────► JC3  (A10) ad_d1   (channel A2 = VRy)
+   │  4 SCLK   ◄──────────────────┼──────────── JC4  (C9)  ad_sclk
+   │  5 GND    ───────────────────┼──────────── JC5  GND
+   │  6 VCC    ◄──────────────────┼──────────── JC6  3.3 V
+   └──────────────────────────────┘
 
-   ► = direction of signal      ══ = Pmod connector (plugs straight in)
-   (!) the joystick's "+5V" pin is fed 3.3 V on purpose - see Safety notes
+          KY-023 joystick                     Basys 2 / Pmod AD1
+   ┌────────────────────────────┐
+   │  VRx    ───────────────────┼───────────► Pmod AD1 J2  A1
+   │  VRy    ───────────────────┼───────────► Pmod AD1 J2  A2
+   │  SW     ───────────────────┼───────────► JD1  (C12) joy_sw
+   │  +5V    ◄──────────────────┼──────────── JD6  3.3 V   (3.3 V on purpose - see Safety)
+   │  GND    ───────────────────┼──────────── JD5  GND
+   └────────────────────────────┘
+
+   The Pmod AD1 plugs straight into JC.
 ```
 
 ### Connection table
@@ -75,20 +82,6 @@ wires.
 
 The Pmod AD1's analog inputs are on its small **J2** header. Check the
 silkscreen for which pins are **A1**, **A2** and GND.
-
-### Pmod AD1 on header JC
-
-```
-   Basys 2 JC         Pmod AD1 J1
-   ┌──────┬─────┐     ┌──────────┐
-   │ JC1  │ A9  │ ──► │ CS       │
-   │ JC2  │ B9  │ ◄── │ D0  (A1) │
-   │ JC3  │ A10 │ ◄── │ D1  (A2) │
-   │ JC4  │ C9  │ ──► │ SCLK     │
-   │ GND  │     │ ─── │ GND      │
-   │ VCC  │3.3V │ ─── │ VCC      │
-   └──────┴─────┘     └──────────┘
-```
 
 ### Pmod JD header map
 

@@ -10,6 +10,8 @@
 //                       SG  segment walk: A, B, C, D, E, F, G one at a time on
 //                           both digits (wiring check)
 //                       AL  every segment on ("88")
+// BTN1 held: left digit only (SEL held at the left level, no multiplexing)
+// BTN2 held: right digit only    - wiring checks for the SEL line
 // Basys 2 7-segment: mode on the left two digits, and on the right two digits a
 // copy of what the module should be showing.
 // LEDs mirror the switches.
@@ -20,6 +22,8 @@ module dtx2_demo #(
 )(
     input  wire       mclk,              // 50 MHz
     input  wire       btn0,              // press: next mode
+    input  wire       btn1,              // hold: left digit only
+    input  wire       btn2,              // hold: right digit only
     input  wire [7:0] sw,
     // Sipeed PMOD-DTx2
     output reg  [6:0] dt_seg = 7'h7F,    // {g,f,e,d,c,b,a}, active low
@@ -33,10 +37,12 @@ module dtx2_demo #(
     assign dp = 1'b1;
 
     // ---------------- Input sync ----------------
-    reg [1:0] b0s = 2'b00;
+    reg [1:0] b0s = 2'b00, b1s = 2'b00, b2s = 2'b00;
     reg [7:0] sw1 = 8'h00, sw2 = 8'h00;
     always @(posedge mclk) begin
         b0s <= {b0s[0], btn0};
+        b1s <= {b1s[0], btn1};
+        b2s <= {b2s[0], btn2};
         sw1 <= sw;
         sw2 <= sw1;
     end
@@ -103,8 +109,16 @@ module dtx2_demo #(
             left  <= ~left;
         end else
             mtick <= mtick + 1'b1;
-        dt_sel <= left ? SEL_LEFT : ~SEL_LEFT;
-        dt_seg <= (mtick < 17'd500) ? 7'h7F : (left ? glyph_l : glyph_r);
+        if (b1s[1]) begin                // BTN1: left digit only
+            dt_sel <= SEL_LEFT;
+            dt_seg <= glyph_l;
+        end else if (b2s[1]) begin       // BTN2: right digit only
+            dt_sel <= ~SEL_LEFT;
+            dt_seg <= glyph_r;
+        end else begin
+            dt_sel <= left ? SEL_LEFT : ~SEL_LEFT;
+            dt_seg <= (mtick < 17'd500) ? 7'h7F : (left ? glyph_l : glyph_r);
+        end
     end
 
     // ---------------- LEDs ----------------

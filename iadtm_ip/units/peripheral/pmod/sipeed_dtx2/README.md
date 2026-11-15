@@ -69,6 +69,30 @@ This design uses the same arrangement as the other 12-pin modules:
   GND on JA5, and 3V3 on JA6.
 - **Row "F E B C GND 3V3"** → **JB**, through jumper wires.
 
+```
+          Sipeed PMOD-DTx2                    Basys 2
+   ┌────────────────────────────┐
+   │  G      ◄──────────────────┼──────────── JA1  (B2)  dt_seg[6]
+   │  D      ◄──────────────────┼──────────── JA2  (A3)  dt_seg[3]
+   │  A      ◄──────────────────┼──────────── JA3  (J3)  dt_seg[0]
+   │  SEL    ◄──────────────────┼──────────── JA4  (B5)  dt_sel
+   │  GND    ───────────────────┼──────────── JA5  GND
+   │  3V3    ◄──────────────────┼──────────── JA6  3.3 V
+   │                            │
+   │  F      ◄──────────────────┼──────────── JB1  (C6)  dt_seg[5]
+   │  E      ◄──────────────────┼──────────── JB2  (B6)  dt_seg[4]
+   │  B      ◄──────────────────┼──────────── JB3  (C5)  dt_seg[1]
+   │  C      ◄──────────────────┼──────────── JB4  (B7)  dt_seg[2]
+   │  GND    ───────────────────┼──────────── JB5  GND
+   │  3V3    ◄──────────────────┼──────────── JB6  3.3 V
+   └────────────────────────────┘
+
+   Labels as printed on the back. Row G D A SEL plugs straight into JA;
+   row F E B C to JB with jumper wires. Segments light when driven low.
+```
+
+### Connection table
+
 | Module label | Basys 2 | FPGA pin | Verilog signal |
 |---|---|---|---|
 | G | JA1 | **B2** | `dt_seg[6]` |
@@ -111,6 +135,13 @@ two digits.
 
 LD7–LD0 mirror the switches.
 
+| Button | While held |
+|---|---|
+| BTN1 | Left digit only: SEL held at the left level, no switching |
+| BTN2 | Right digit only |
+
+Use BTN1 and BTN2 to check the SEL line on its own.
+
 Use **SG** to check the wiring. Each step should light the segment named in
 the diagram above. A segment that lights out of turn, or never lights, has its
 wire in the wrong place.
@@ -131,7 +162,8 @@ wire in the wrong place.
 | Symptom | Likely cause |
 |---|---|
 | Digits swapped (e.g. `C3` instead of `3C`) | SEL polarity is the other way on your module. Set `SEL_LEFT` to `1'b0` in `dtx2_demo.v`. |
-| Only one digit ever lights | The SEL wire (JA4) |
+| Only the right digit lights, and it shows both digits' segments merged | SEL is stuck low at the module. Check the SEL pin's contact in JA4. |
+| Only the right digit lights, with its own digit; BTN1 leaves the left digit dark or faint | SEL switches, but the left digit doesn't get enough current through the Basys 2's series protection resistor on JA4 |
 | A segment lights out of turn in `SG` | Two segment wires swapped. Compare with the connection table. |
 | Every segment lit, or none | The module plugged in backwards: 3V3 must be on JA6 and JB6 |
 
@@ -158,4 +190,9 @@ wire in the wrong place.
   - the all-on mode.
 
   The bench is not checked in.
-- The design has not been tested on hardware.
+- **Hardware, 2026-11-15 (⚠️ Partial):** on the Basys 2, only the right digit
+  lights, and the left stays dark even while BTN1 holds SEL high. The module has
+  one transistor (Sipeed's photo), so it most likely switches the right digit
+  through it and powers the left digit straight from the SEL pin. Every Basys 2
+  Pmod pin has a series protection resistor, which limits that current. Recorded
+  in the [FPGA hardware test log](../../../../README.md#fpga-hardware-test-log).

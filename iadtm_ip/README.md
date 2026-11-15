@@ -43,6 +43,7 @@ Result: ✅ Pass (worked as intended), ⚠️ Partial (ran, but something was wr
 
 | Date | Design | Board (FPGA) | Image | Result | What was checked |
 | ---------- | ------ | ------------ | ----- | ------ | ---------------- |
+| 2026-11-15 | [peripheral/pmod/sipeed_dtx2](units/peripheral/pmod/sipeed_dtx2/README.md) | Digilent Basys 2 (XC3S100E-4CP132) | ISE 14.7, `dtx2_demo.bit` | ⚠️ Partial | Only the right digit lights; the left stays dark even with SEL held high (BTN1). Likely cause: the module powers the left digit straight from the SEL pin (it has a single transistor, for the right digit), and the Basys 2's series protection resistor on JA4 limits that current |
 | 2026-11-15 | [peripheral/pmod/digilent_oledrgb](units/peripheral/pmod/digilent_oledrgb/README.md) | Digilent Basys 2 (XC3S100E-4CP132) | ISE 14.7, `oledrgb_demo.bit` | ✅ Pass | Pmod OLEDrgb power-up sequence and SPI link; the test patterns display with the right colours and orientation; full brightness after the master current was raised from Digilent's 7/16 to 16/16 (now set by SW6–SW3) |
 
 ## Existing and Previously Tracked Units

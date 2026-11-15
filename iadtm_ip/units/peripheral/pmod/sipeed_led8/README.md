@@ -62,6 +62,30 @@ Wire by the labels on the back of the module:
   GND on JA5, and 3V3 on JA6.
 - **Row "L8 L6 L4 L2 GND 3V3"** → **JB**, through jumper wires.
 
+```
+         Sipeed PMOD_LEDx8                    Basys 2
+   ┌────────────────────────────┐
+   │  L7     ◄──────────────────┼──────────── JA1  (B2)  pmod_led[6]
+   │  L5     ◄──────────────────┼──────────── JA2  (A3)  pmod_led[4]
+   │  L3     ◄──────────────────┼──────────── JA3  (J3)  pmod_led[2]
+   │  L1     ◄──────────────────┼──────────── JA4  (B5)  pmod_led[0]
+   │  GND    ───────────────────┼──────────── JA5  GND
+   │  3V3    ◄──────────────────┼──────────── JA6  3.3 V
+   │                            │
+   │  L8     ◄──────────────────┼──────────── JB1  (C6)  pmod_led[7]
+   │  L6     ◄──────────────────┼──────────── JB2  (B6)  pmod_led[5]
+   │  L4     ◄──────────────────┼──────────── JB3  (C5)  pmod_led[3]
+   │  L2     ◄──────────────────┼──────────── JB4  (B7)  pmod_led[1]
+   │  GND    ───────────────────┼──────────── JB5  GND
+   │  3V3    ◄──────────────────┼──────────── JB6  3.3 V
+   └────────────────────────────┘
+
+   Labels as printed on the back. Row L7..L1 plugs straight into JA;
+   row L8..L2 to JB with jumper wires. An LED lights when its pin is low.
+```
+
+### Connection table
+
 | Module label | Basys 2 | FPGA pin | Verilog signal |
 |---|---|---|---|
 | L7 | JA1 | **B2** | `pmod_led[6]` |

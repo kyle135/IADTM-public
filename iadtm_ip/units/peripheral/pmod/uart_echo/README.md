@@ -42,23 +42,18 @@ data, so an external adapter is needed.
 Only **three wires** are needed: TX, RX and ground.
 
 ```
-     PC                  CP2102 module                     Basys 2
- ┌─────────┐        ┌─────────────────────┐          ┌──────────────────────┐
- │         │  USB   │                     │          │   Pmod JA            │
- │ USB #1  ├────────┤ USB-A               │          │                      │
- │         │        │          A12 NC   ──┼─ x       │                      │
- │         │        │          A13 +3V3 ──┼─ x       │                      │
- │         │        │          C13 TXD  ──┼─────────►│ JA2  (A3)  rx        │
- │         │        │          C12 RXD  ◄─┼──────────┤ JA1  (B2)  tx        │
- │         │        │          GND      ──┼──────────┤ GND  (pin 5)         │
- │         │        │          +5V      ──┼─ x       │                      │
- │         │        └─────────────────────┘          │                      │
- │         │                                         │                      │
- │ USB #2  ├─────────────────────────────────────────┤ USB (power + Adept   │
- │         │                                         │      programming)    │
- └─────────┘                                         └──────────────────────┘
+           CP2102 module                      Basys 2
+   ┌────────────────────────────┐
+   │  TXD    ───────────────────┼───────────► JA2  (A3)  rx
+   │  RXD    ◄──────────────────┼──────────── JA1  (B2)  tx
+   │  GND    ───────────────────┼──────────── JA5  GND
+   │  +3V3   not connected      │
+   │  +5V    not connected      │
+   │  NC     not connected      │
+   └────────────────────────────┘
 
-   x = leave unconnected        ► = direction of data
+   USB: the CP2102 plugs into the PC; the Basys 2 has its own USB cable
+   (power and programming).
 ```
 
 ### Connection table

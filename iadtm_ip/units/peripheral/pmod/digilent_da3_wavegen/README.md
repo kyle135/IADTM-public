@@ -35,16 +35,17 @@ The PmodDA3 is a standard 6-pin Pmod, so it plugs **directly into header JB**,
 with the components facing up and pin 1 lined up with JB1.
 
 ```
-                         PmodDA3                                 Basys 2
-                ┌────────────────────────┐              ┌──────────────────────┐
-   scope  ◄═════╡ SMA          J1 pin 1 ├── ~CS    ◄────┤ JB1  (C6)  da_cs_n   │
-   0–2.5 V      │ (Vout)       J1 pin 2 ├── DIN    ◄────┤ JB2  (B6)  da_din    │
-                │              J1 pin 3 ├── ~LDAC  ◄────┤ JB3  (C5)  da_ldac_n │
-                │  AD5541A     J1 pin 4 ├── SCLK   ◄────┤ JB4  (B7)  da_sclk   │
-                │  + 2.5 V ref J1 pin 5 ├── GND    ─────┤ JB5  GND             │
-                │              J1 pin 6 ├── VCC    ◄────┤ JB6  3.3 V           │
-                └────────────────────────┘              └──────────────────────┘
-                                         (plugs straight in, no wires)
+              PmodDA3 J1                        Basys 2
+   ┌──────────────────────────────┐
+   │  1 ~CS    ◄──────────────────┼──────────── JB1  (C6)  da_cs_n
+   │  2 DIN    ◄──────────────────┼──────────── JB2  (B6)  da_din
+   │  3 ~LDAC  ◄──────────────────┼──────────── JB3  (C5)  da_ldac_n
+   │  4 SCLK   ◄──────────────────┼──────────── JB4  (B7)  da_sclk
+   │  5 GND    ───────────────────┼──────────── JB5  GND
+   │  6 VCC    ◄──────────────────┼──────────── JB6  3.3 V
+   └──────────────────────────────┘
+
+   Plugs straight into JB. The output (0-2.5 V) is the SMA jack.
 ```
 
 ### Connection table

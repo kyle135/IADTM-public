@@ -54,6 +54,30 @@ This design uses the same arrangement as the other 12-pin modules
   3V3 on JA6.
 - **Row 2** (LED4–LED7) → **JB**, through jumper wires.
 
+```
+         iCESugar PMOD-LED J1                   Basys 2
+   ┌──────────────────────────────┐
+   │  1 LED0   ◄──────────────────┼──────────── JA1  (B2)  pmod_led[0]
+   │  2 LED1   ◄──────────────────┼──────────── JA2  (A3)  pmod_led[1]
+   │  3 LED2   ◄──────────────────┼──────────── JA3  (J3)  pmod_led[2]
+   │  4 LED3   ◄──────────────────┼──────────── JA4  (B5)  pmod_led[3]
+   │  5 GND    ───────────────────┼──────────── JA5  GND
+   │  6 3V3    ◄──────────────────┼──────────── JA6  3.3 V
+   │                              │
+   │ 12 LED4   ◄──────────────────┼──────────── JB1  (C6)  pmod_led[4]
+   │ 11 LED5   ◄──────────────────┼──────────── JB2  (B6)  pmod_led[5]
+   │ 10 LED6   ◄──────────────────┼──────────── JB3  (C5)  pmod_led[6]
+   │  9 LED7   ◄──────────────────┼──────────── JB4  (B7)  pmod_led[7]
+   │  8 GND    ───────────────────┼──────────── JB5  GND
+   │  7 3V3    ◄──────────────────┼──────────── JB6  3.3 V
+   └──────────────────────────────┘
+
+   Row 1 plugs straight into JA; row 2 to JB with jumper wires.
+   An LED lights when its pin is low.
+```
+
+### Connection table
+
 | Module pin | Signal | Basys 2 | FPGA pin | Verilog signal |
 |---|---|---|---|---|
 | 1 | LED0 | JA1 | **B2** | `pmod_led[0]` |

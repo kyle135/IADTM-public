@@ -77,19 +77,18 @@ The module has a **12-pin** (2×6) plug, but the Basys 2's Pmod headers are
 so it **can't plug straight in**. Use six jumper wires to Pmod header **JD**:
 
 ```
-   PMOD-SDCARD module                               Basys 2  Pmod JD
-  ┌──────────────────────┐                        ┌────────────────────┐
-  │ pin 1   SD_D3  (CS) ◄┼────────────────────────┤ JD1  (C12)  sd_cs  │
-  │ pin 2   SD_CLK      ◄┼────────────────────────┤ JD2  (A13)  sd_sclk│
-  │ pin 11  SD_CMD(MOSI)◄┼────────────────────────┤ JD3  (C13)  sd_mosi│
-  │ pin 10  SD_D0 (MISO)─┼───────────────────────►│ JD4  (D12)  sd_miso│
-  │ pin 5   GND         ─┼────────────────────────┤ JD5  GND           │
-  │ pin 6   3V3         ◄┼────────────────────────┤ JD6  3.3 V         │
-  │                      │                        └────────────────────┘
-  │ pins 3, 4, 7, 8, 9, 12: not connected
-  └──────────────────────┘
+                PMOD-SDCARD J1                         Basys 2
+   ┌─────────────────────────────────────┐
+   │  1 SD_D3 (CS)    ◄──────────────────┼──────────── JD1  (C12) sd_cs
+   │  2 SD_CLK        ◄──────────────────┼──────────── JD2  (A13) sd_sclk
+   │ 11 SD_CMD (MOSI) ◄──────────────────┼──────────── JD3  (C13) sd_mosi
+   │ 10 SD_D0 (MISO)  ───────────────────┼───────────► JD4  (D12) sd_miso
+   │  5 GND           ───────────────────┼──────────── JD5  GND
+   │  6 3V3           ◄──────────────────┼──────────── JD6  3.3 V
+   └─────────────────────────────────────┘
 
-   ► / ◄ = direction of signal
+   Pins 3, 4, 7, 8, 9 and 12 are not connected. Six jumper wires; the SPI
+   signals are on both rows of the module.
 ```
 
 ### Connection table

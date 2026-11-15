@@ -34,6 +34,22 @@ Plug the Pmod DA4's **J1** connector **straight into header JC**, with pin 1
 on JC1. JC is free in the other designs that use JA and JB, so the
 [Pmod OLEDrgb](../digilent_oledrgb/README.md) wiring can stay in place.
 
+```
+             Pmod DA4 J1                        Basys 2
+   ┌──────────────────────────────┐
+   │  1 ~SYNC  ◄──────────────────┼──────────── JC1  (A9)  da_sync_n
+   │  2 DIN    ◄──────────────────┼──────────── JC2  (B9)  da_din
+   │  3 NC                        ┼──────────── JC3  (A10) unused
+   │  4 SCLK   ◄──────────────────┼──────────── JC4  (C9)  da_sclk
+   │  5 GND    ───────────────────┼──────────── JC5  GND
+   │  6 VCC    ◄──────────────────┼──────────── JC6  3.3 V
+   └──────────────────────────────┘
+
+   Plugs straight into JC. The eight outputs A-H are on the module's J2.
+```
+
+### Connection table
+
 | DA4 J1 pin | Signal | Basys 2 | FPGA pin | Verilog signal |
 |---|---|---|---|---|
 | 1 | ~SYNC (chip select, active low) | JC1 | **A9** | `da_sync_n` |

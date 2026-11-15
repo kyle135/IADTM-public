@@ -74,6 +74,30 @@ JB**. Because each pair is split across the rows, wire **both rows with jumper
 wires of the same length**, rather than plugging one row straight in. That
 keeps each P and N wire the same length.
 
+```
+             Sipeed PMOD DVI                        Basys 2
+   ┌──────────────────────────────────┐
+   │  D2N          ◄──────────────────┼──────────── JA1  (B2)  tmds_d_n[2]   (red)
+   │  D1N          ◄──────────────────┼──────────── JA2  (A3)  tmds_d_n[1]   (green)
+   │  D0N          ◄──────────────────┼──────────── JA3  (J3)  tmds_d_n[0]   (blue)
+   │  CKN          ◄──────────────────┼──────────── JA4  (B5)  tmds_clk_n
+   │  GND          ───────────────────┼──────────── JA5  GND
+   │  3V3          ◄──────────────────┼──────────── JA6  3.3 V
+   │                                  │
+   │  D2P          ◄──────────────────┼──────────── JB1  (C6)  tmds_d_p[2]   (red)
+   │  D1P          ◄──────────────────┼──────────── JB2  (B6)  tmds_d_p[1]   (green)
+   │  D0P          ◄──────────────────┼──────────── JB3  (C5)  tmds_d_p[0]   (blue)
+   │  CKP          ◄──────────────────┼──────────── JB4  (B7)  tmds_clk_p
+   │  (unlabelled) not connected      │
+   │  (unlabelled) not connected      │
+   └──────────────────────────────────┘
+
+   Labels as printed on the back. Both rows by equal-length jumper wires;
+   twist each P wire with its N wire.
+```
+
+### Connection table
+
 | Module label | Basys 2 | FPGA pin | Verilog signal |
 |---|---|---|---|
 | D2N | JA1 | **B2** | `tmds_d_n[2]` (red) |

@@ -66,6 +66,30 @@ In SPI mode, four of the card's pins take on new jobs:
 
 Use **six jumper wires** to header **JD**, exactly as for the iCESugar module:
 
+```
+        Sipeed PMOD_TF-CARD                   Basys 2
+   ┌────────────────────────────┐
+   │  D3     ◄──────────────────┼──────────── JD1  (C12) sd_cs
+   │  CLK    ◄──────────────────┼──────────── JD2  (A13) sd_sclk
+   │  NC     not connected      │
+   │  DET    not connected      │
+   │  GND    ───────────────────┼──────────── JD5  GND
+   │  3V3    ◄──────────────────┼──────────── JD6  3.3 V
+   │                            │
+   │  D2     not connected      │
+   │  CMD    ◄──────────────────┼──────────── JD3  (C13) sd_mosi
+   │  D0     ───────────────────┼───────────► JD4  (D12) sd_miso
+   │  D1     not connected      │
+   │  GND    not connected      │
+   │  3V3    not connected      │
+   └────────────────────────────┘
+
+   Labels as printed on the back. Six jumper wires to JD (one GND and one
+   3V3 are enough).
+```
+
+### Connection table
+
 | Module label | Basys 2 | FPGA pin | Verilog signal |
 |---|---|---|---|
 | D3 | JD1 | **C12** | `sd_cs` |

@@ -55,6 +55,29 @@ for either module:
   pin 7 to JB1, pin 8 to JB2, pin 9 to JB3, pin 10 to JB4, pin 11 to JB5
   (GND), and pin 12 to JB6 (3.3 V).
 
+```
+             PmodKYPD J1                        Basys 2
+   ┌──────────────────────────────┐
+   │  1 COL4   ◄──────────────────┼──────────── JA1  (B2)  kp_col[3]   (A B C D)
+   │  2 COL3   ◄──────────────────┼──────────── JA2  (A3)  kp_col[2]   (3 6 9 E)
+   │  3 COL2   ◄──────────────────┼──────────── JA3  (J3)  kp_col[1]   (2 5 8 F)
+   │  4 COL1   ◄──────────────────┼──────────── JA4  (B5)  kp_col[0]   (1 4 7 0)
+   │  5 GND    ───────────────────┼──────────── JA5  GND
+   │  6 VCC    ◄──────────────────┼──────────── JA6  3.3 V
+   │                              │
+   │  7 ROW4   ───────────────────┼───────────► JB1  (C6)  kp_row[3]   (0 F E D)
+   │  8 ROW3   ───────────────────┼───────────► JB2  (B6)  kp_row[2]   (7 8 9 C)
+   │  9 ROW2   ───────────────────┼───────────► JB3  (C5)  kp_row[1]   (4 5 6 B)
+   │ 10 ROW1   ───────────────────┼───────────► JB4  (B7)  kp_row[0]   (1 2 3 A)
+   │ 11 GND    ───────────────────┼──────────── JB5  GND
+   │ 12 VCC    ◄──────────────────┼──────────── JB6  3.3 V
+   └──────────────────────────────┘
+
+   Top row plugs straight into JA; bottom row to JB with jumper wires.
+```
+
+### Connection table
+
 | Module pin | Signal | Keys | Basys 2 | FPGA pin | Verilog signal |
 |---|---|---|---|---|---|
 | 1 | COL4 | A B C D | JA1 | **B2** | `kp_col[3]` |
