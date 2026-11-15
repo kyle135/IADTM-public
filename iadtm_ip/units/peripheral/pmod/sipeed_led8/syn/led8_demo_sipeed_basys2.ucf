@@ -1,0 +1,57 @@
+# led8_demo_sipeed_basys2.ucf - pin constraints for led8_demo.v with a Sipeed
+# PMOD_LEDx8 on the Digilent Basys 2. Pins match the repository's basys2.ucf.
+# The module's back is labelled per pin: one row L7 L5 L3 L1 GND 3V3, the other
+# L8 L6 L4 L2 GND 3V3. The first row plugs straight into JA; the second goes to JB
+# by jumper wires. pmod_led<k> drives the LED labelled L(k+1). Every LED lights when
+# its pin is low.
+
+# 50 MHz system clock
+NET "mclk" LOC = "B8" | IOSTANDARD = LVCMOS33;
+NET "mclk" TNM_NET = "mclk";
+TIMESPEC "TS_mclk" = PERIOD "mclk" 20 ns HIGH 50%;
+
+# Controls
+NET "btn0"  LOC = "G12" | IOSTANDARD = LVCMOS33;   # press: next mode
+NET "sw<0>" LOC = "P11" | IOSTANDARD = LVCMOS33;
+NET "sw<1>" LOC = "L3"  | IOSTANDARD = LVCMOS33;
+NET "sw<2>" LOC = "K3"  | IOSTANDARD = LVCMOS33;
+NET "sw<3>" LOC = "B4"  | IOSTANDARD = LVCMOS33;
+NET "sw<4>" LOC = "G3"  | IOSTANDARD = LVCMOS33;
+NET "sw<5>" LOC = "F3"  | IOSTANDARD = LVCMOS33;
+NET "sw<6>" LOC = "E2"  | IOSTANDARD = LVCMOS33;
+NET "sw<7>" LOC = "N3"  | IOSTANDARD = LVCMOS33;
+
+# Sipeed PMOD_LEDx8 row "L7 L5 L3 L1 GND 3V3" on header JA
+NET "pmod_led<6>" LOC = "B2" | IOSTANDARD = LVCMOS33;   # JA1 -> L7
+NET "pmod_led<4>" LOC = "A3" | IOSTANDARD = LVCMOS33;   # JA2 -> L5
+NET "pmod_led<2>" LOC = "J3" | IOSTANDARD = LVCMOS33;   # JA3 -> L3
+NET "pmod_led<0>" LOC = "B5" | IOSTANDARD = LVCMOS33;   # JA4 -> L1
+# Sipeed PMOD_LEDx8 row "L8 L6 L4 L2 GND 3V3" on header JB (jumper wires)
+NET "pmod_led<7>" LOC = "C6" | IOSTANDARD = LVCMOS33;   # JB1 -> L8
+NET "pmod_led<5>" LOC = "B6" | IOSTANDARD = LVCMOS33;   # JB2 -> L6
+NET "pmod_led<3>" LOC = "C5" | IOSTANDARD = LVCMOS33;   # JB3 -> L4
+NET "pmod_led<1>" LOC = "B7" | IOSTANDARD = LVCMOS33;   # JB4 -> L2
+
+# Board LEDs (mirror the module's LEDs: LDk = module LED k)
+NET "led<0>" LOC = "M5"  | IOSTANDARD = LVCMOS33;
+NET "led<1>" LOC = "M11" | IOSTANDARD = LVCMOS33;
+NET "led<2>" LOC = "P7"  | IOSTANDARD = LVCMOS33;
+NET "led<3>" LOC = "P6"  | IOSTANDARD = LVCMOS33;
+NET "led<4>" LOC = "N5"  | IOSTANDARD = LVCMOS33;
+NET "led<5>" LOC = "N4"  | IOSTANDARD = LVCMOS33;
+NET "led<6>" LOC = "P4"  | IOSTANDARD = LVCMOS33;
+NET "led<7>" LOC = "G1"  | IOSTANDARD = LVCMOS33;
+
+# 7-segment display (segments and anodes active low)
+NET "seg<0>" LOC = "L14" | IOSTANDARD = LVCMOS33;   # CA
+NET "seg<1>" LOC = "H12" | IOSTANDARD = LVCMOS33;   # CB
+NET "seg<2>" LOC = "N14" | IOSTANDARD = LVCMOS33;   # CC
+NET "seg<3>" LOC = "N11" | IOSTANDARD = LVCMOS33;   # CD
+NET "seg<4>" LOC = "P12" | IOSTANDARD = LVCMOS33;   # CE
+NET "seg<5>" LOC = "L13" | IOSTANDARD = LVCMOS33;   # CF
+NET "seg<6>" LOC = "M12" | IOSTANDARD = LVCMOS33;   # CG
+NET "dp"     LOC = "N13" | IOSTANDARD = LVCMOS33;   # DP
+NET "an<0>"  LOC = "F12" | IOSTANDARD = LVCMOS33;   # rightmost digit
+NET "an<1>"  LOC = "J12" | IOSTANDARD = LVCMOS33;
+NET "an<2>"  LOC = "M13" | IOSTANDARD = LVCMOS33;
+NET "an<3>"  LOC = "K14" | IOSTANDARD = LVCMOS33;   # leftmost digit

@@ -33,6 +33,18 @@ Maturity records the highest evidence demonstrated for a unit:
 
 A documentation placeholder alone has maturity **Unassessed**, not Stub. Entries without an explicit maturity label are Unassessed. Legacy planning markers do not establish verification evidence: ✅ implementation tracked as complete; 🚧 in progress; 🔧 partial; ❌ not started. The source also uses 🧪 for a regression-backed entry; its explicit maturity label governs the evidence claim.
 
+**🔌 Tested on an FPGA.** A 🔌 after a unit's marker (for example ✅🔌) means the design has run successfully on a physical FPGA board, as recorded in the [FPGA hardware test log](#fpga-hardware-test-log). It is the catalog's shorthand for **Hardware Verified** on that board. A unit without 🔌 has not been recorded as working on hardware, whatever its other markers say.
+
+## FPGA Hardware Test Log
+
+Record every run of a library design on a physical FPGA here, newest first, including runs that failed or were only partly checked. A unit earns 🔌 in the catalog once it has a ✅ Pass row. Board-level images in `iadtm_fpga/` record their own bring-up in their board READMEs.
+
+Result: ✅ Pass (worked as intended), ⚠️ Partial (ran, but something was wrong or unchecked), ❌ Fail (did not work).
+
+| Date | Design | Board (FPGA) | Image | Result | What was checked |
+| ---------- | ------ | ------------ | ----- | ------ | ---------------- |
+| 2026-11-15 | [peripheral/pmod/digilent_oledrgb](units/peripheral/pmod/digilent_oledrgb/README.md) | Digilent Basys 2 (XC3S100E-4CP132) | ISE 14.7, `oledrgb_demo.bit` | ✅ Pass | Pmod OLEDrgb power-up sequence and SPI link; the test patterns display with the right colours and orientation; full brightness after the master current was raised from Digilent's 7/16 to 16/16 (now set by SW6–SW3) |
+
 ## Existing and Previously Tracked Units
 
 ### AHB
@@ -234,6 +246,21 @@ A documentation placeholder alone has maturity **Unassessed**, not Stub. Entries
   * ✅ [sdram](units/peripheral/sdram/README.md)
   * ✅ [spi](units/peripheral/spi/README.md)
   * ✅ [uart](units/peripheral/uart/README.md)
+  * ✅ [pmod](units/peripheral/pmod/CATEGORY.md) — Basys 2 (XC3S100E) demos for add-on Pmod modules. Each unit below is **Timing Closed** with ISE 14.7 against its Basys 2 UCF (full flow rebuilt 2026-11-15) unless marked otherwise.
+
+    * ✅ [uart_echo](units/peripheral/pmod/uart_echo/README.md) — CP2102 USB-serial echo
+    * ✅ [ch376_writer](units/peripheral/pmod/ch376_writer/README.md) — writes a file to a USB flash drive through a CH376S
+    * ✅ [joystick_xy](units/peripheral/pmod/joystick_xy/README.md) — KY-023 joystick through a Pmod AD1
+    * ✅ [digilent_da3_wavegen](units/peripheral/pmod/digilent_da3_wavegen/README.md) — PmodDA3 function generator
+    * ✅ [digilent_da4_wavegen](units/peripheral/pmod/digilent_da4_wavegen/README.md) — Pmod DA4 eight-channel signal generator
+    * ✅ [digilent_kypd](units/peripheral/pmod/digilent_kypd/README.md) — PmodKYPD hex keypad reader
+    * ✅🔌 [digilent_oledrgb](units/peripheral/pmod/digilent_oledrgb/README.md) — **Hardware Verified** on the Basys 2, 2026-11-15: Pmod OLEDrgb test patterns with switch-set brightness
+    * ✅ [iCESugar_led8](units/peripheral/pmod/iCESugar_led8/README.md) — iCESugar PMOD-LED patterns
+    * ✅ [iCESugar_sd_reader](units/peripheral/pmod/iCESugar_sd_reader/README.md) — reads block 0 of an SD card (iCESugar PMOD-SDCARD)
+    * ✅ [sipeed_dtx2](units/peripheral/pmod/sipeed_dtx2/README.md) — Sipeed PMOD-DTx2 two-digit display
+    * ✅ [sipeed_dvi](units/peripheral/pmod/sipeed_dvi/README.md) — 640×480 test patterns over HDMI through a Sipeed PMOD DVI (DCM + ODDR2, reuses `display/dvi`'s TMDS encoder)
+    * ✅ [sipeed_led8](units/peripheral/pmod/sipeed_led8/README.md) — Sipeed PMOD_LEDx8 patterns (RTL shared with `iCESugar_led8`)
+    * ✅ [sipeed_sd_reader](units/peripheral/pmod/sipeed_sd_reader/README.md) — SD block reader on a Sipeed PMOD_TF-CARD (RTL shared with `iCESugar_sd_reader`)
 * ✅ [wishbone](units/wishbone/README.md)
 
   * ✅ [wishbone_arbiter](units/wishbone/wishbone_arbiter/README.md)

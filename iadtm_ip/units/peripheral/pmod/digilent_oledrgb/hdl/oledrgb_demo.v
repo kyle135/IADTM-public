@@ -8,6 +8,8 @@
 // SW1..SW0  pattern: 00 colour bars over a grey ramp   01 colour gradient
 //                    10 scrolling checkerboard         11 bouncing square
 // SW2       freeze the animation
+// SW6..SW3  dim the display: all down = full brightness (master current 16/16),
+//           each step up takes away 1/16, all up = 1/16
 // SW7       slow SCK (1.25 MHz instead of 5 MHz), for long jumper wires
 // BTN0      hold: power the display down (display off, VCC off, 400 ms, Pmod off)
 //           release: power it up and initialise it again
@@ -113,8 +115,15 @@ module oledrgb_demo #(
     // 39..43 clear the whole window
     // 44     display on
     // 45..50 drawing window = columns 0..95, rows 0..63
-    // 51     display off
-    localparam [5:0] R_INIT = 6'd0, R_ON = 6'd44, R_WIN = 6'd45, R_OFF = 6'd51, R_END = 6'd52;
+    // 51..52 master current = 15 - SW6..SW3 (sent before every frame; entry 52 is
+    //        replaced by the switch value, see brightness below)
+    // 53     display off
+    localparam [5:0] R_INIT = 6'd0, R_ON = 6'd44, R_WIN = 6'd45, R_LVL = 6'd52,
+                     R_OFF = 6'd53, R_END = 6'd54;
+
+    // Brightness: the SSD1331 master current runs from 1/16 (0) to 16/16 (15).
+    // Digilent's init list sets 7/16 (entry 31); the frame loop overrides it.
+    wire [3:0] level = 4'hF - sw2[6:3];
 
     function [7:0] rom;
         input [5:0] i;
@@ -149,7 +158,8 @@ module oledrgb_demo #(
             6'd47: rom = 8'h5F;
             6'd48: rom = 8'h75;  6'd49: rom = 8'h00;   // rows 0..63
             6'd50: rom = 8'h3F;
-            default: rom = 8'hAE;                      // 51: display off
+            6'd51: rom = 8'h87;  6'd52: rom = 8'h0F;   // master current (52 replaced by level)
+            default: rom = 8'hAE;                      // 53: display off
             endcase
         end
     endfunction
@@ -211,7 +221,7 @@ module oledrgb_demo #(
         end
         S_INIT, S_DISPON, S_WINDOW, S_PWROFF: if (tx_free) begin
             if (idx != idx_end) begin
-                tx_byte <= rom(idx);
+                tx_byte <= (idx == R_LVL) ? {4'h0, level} : rom(idx);
                 tx_dc   <= 1'b0;
                 load    <= 1'b1;
                 idx     <= idx + 1'b1;

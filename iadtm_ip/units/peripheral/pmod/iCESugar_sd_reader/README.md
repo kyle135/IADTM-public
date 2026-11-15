@@ -21,7 +21,7 @@ card that has files on it.
 | `hdl/sd_reader.v` | Top module: SD start-up and block read state machine, 512-byte buffer, display |
 | `hdl/spi_byte.v` | SPI mode 0 byte engine |
 | `syn/sd_reader_basys2.ucf` | Basys 2 pin constraints: clock, BTN0, switches, SD card on Pmod JD, LEDs, 7-segment |
-| `doc/pmod-sdcard-schematic.png` | The module's schematic (from the iCESugar GitHub repo) |
+| `doc/media/pmod-sdcard-schematic.png` | The module's schematic (from the iCESugar GitHub repo) |
 | `inc/sd_reader_filelist.mk`, `Makefile` | Repository build entry point (`make xilinx_ise_synth`) |
 | `README.md` | This file |
 
@@ -35,7 +35,7 @@ card that has files on it.
 
 ### About the module
 
-From the schematic ([`doc/pmod-sdcard-schematic.png`](doc/pmod-sdcard-schematic.png)):
+From the schematic ([`doc/media/pmod-sdcard-schematic.png`](doc/media/pmod-sdcard-schematic.png)):
 
 - It's a **bare card socket**: no chip, no level shifter. The card runs
   straight off **3.3 V**, which matches the Basys 2's pins directly.

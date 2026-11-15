@@ -2,14 +2,18 @@
 
 This directory groups small board-level demos that each drive one add-on module
 through a Pmod header. It is not a standalone HDL unit; each child directory
-owns its RTL (`hdl/`), file list (`inc/`), constraints (`syn/`), build entry
-point, and README.
+has its own file list (`inc/`), constraints (`syn/`), build entry point, and
+README. Most also own their RTL (`hdl/`). The two Sipeed units reuse the RTL of
+their iCESugar counterparts (see their `NO_HDL.md`).
 
 Each top runs from a 50 MHz `mclk` and drives the Digilent Basys 2's switches,
-buttons, LEDs, and seven-segment display. The RTL uses no vendor primitives, but
-the only constraints so far are for the Basys 2 (`syn/<unit>_basys2.ucf`), and
+buttons, LEDs, and seven-segment display. Apart from `sipeed_dvi`, which needs a
+DCM and ODDR2 cells for its 250 Mbit/s outputs, the RTL uses no vendor
+primitives. The only constraints so far are for the Basys 2
+(`syn/<unit>_basys2.ucf`), and
 `make xilinx_ise_synth` targets its XC3S100E-4CP132. None of the units has a
-simulation bench, and none has been tested on hardware.
+checked-in simulation bench. 🔌 marks a unit that has worked on the board; runs
+are recorded in the [FPGA hardware test log](../../../README.md#fpga-hardware-test-log).
 
 | Unit | Add-on module | Basys 2 header |
 | --- | --- | --- |
@@ -18,11 +22,19 @@ simulation bench, and none has been tested on hardware.
 | [`da3_wavegen`](da3_wavegen/README.md) | Digilent PmodDA3 (AD5541A 16-bit DAC) | JB (plugs in) |
 | [`joystick_xy`](joystick_xy/README.md) | KY-023 joystick through a Digilent Pmod AD1 (AD7476A ADCs) | JC (Pmod AD1), JD1 (button) |
 | [`sd_reader`](sd_reader/README.md) | iCESugar PMOD-SDCARD (SD card in SPI mode, read only) | JD1-JD4 |
-| [`digilent_oledrgb`](digilent_oledrgb/README.md) | Digilent Pmod OLEDrgb (96 x 64 RGB OLED, SSD1331), a 12-pin Pmod | JA (top row), JB (bottom row, jumper wires) |
+| [`digilent_oledrgb`](digilent_oledrgb/README.md) 🔌 | Digilent Pmod OLEDrgb (96 x 64 RGB OLED, SSD1331), a 12-pin Pmod | JA (top row), JB (bottom row, jumper wires) |
 | [`digilent_da4_wavegen`](digilent_da4_wavegen/README.md) | Digilent Pmod DA4 (AD5628, eight 12-bit DACs) | JC (plugs in) |
+| [`digilent_kypd`](digilent_kypd/README.md) | Digilent PmodKYPD (16-key hex keypad), a 12-pin Pmod | JA (top row), JB (bottom row, jumper wires) |
+| [`iCESugar_led8`](iCESugar_led8/README.md) | iCESugar PMOD-LED v1.1 (eight LEDs), a 12-pin Pmod | JA (row 1), JB (row 2, jumper wires) |
+| [`sipeed_led8`](sipeed_led8/README.md) | Sipeed PMOD_LEDx8 (eight LEDs), a 12-pin Pmod; RTL from `iCESugar_led8` | JA (row L7..L1), JB (row L8..L2, jumper wires) |
+| [`sipeed_dtx2`](sipeed_dtx2/README.md) | Sipeed PMOD-DTx2 (two-digit 7-segment display), a 12-pin Pmod | JA (row G D A SEL), JB (row F E B C, jumper wires) |
+| [`sipeed_dvi`](sipeed_dvi/README.md) | Sipeed PMOD DVI (HDMI connector; 640x480 over four TMDS pairs at 250 Mbit/s), a 12-pin Pmod | JA (row D2N..CKN), JB (row D2P..CKP); both rows by equal-length jumpers |
+| [`sipeed_sd_reader`](sipeed_sd_reader/README.md) | Sipeed PMOD_TF-CARD (microSD in SPI mode, read only); RTL and pins from the iCESugar SD reader | JD1-JD4 (jumper wires) |
 
 `ch376_writer` and `da3_wavegen` both use JB, and `joystick_xy` and `sd_reader`
-both use JD. `digilent_oledrgb` uses JA and JB, so it overlaps `uart_echo`,
+both use JD, as does `sipeed_sd_reader`. `digilent_oledrgb`, `digilent_kypd`,
+`iCESugar_led8`, `sipeed_led8`, `sipeed_dtx2` and `sipeed_dvi` all use JA and JB (with the same jumper
+wiring), so they overlap each other, `uart_echo`,
 `ch376_writer` and `da3_wavegen`. `digilent_da4_wavegen` and `joystick_xy` both
 use JC. To wire two of them at once, move one to a free header and edit its
 UCF.

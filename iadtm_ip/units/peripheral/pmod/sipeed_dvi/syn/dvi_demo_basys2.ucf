@@ -1,0 +1,57 @@
+# dvi_demo_basys2.ucf - pin constraints for hdl/dvi_demo.v with a Sipeed PMOD DVI on
+# the Digilent Basys 2. Pins match the repository's basys2.ucf.
+# The module's back is labelled per pin: one row D2N D1N D0N CKN GND 3V3, the other
+# D2P D1P D0P CKP. Each TMDS pair is split across the two rows, so the N row goes to
+# JA and the P row to JB. Use eight jumper wires of the same length, as short as you
+# can, and twist each P wire with its N wire (see README.md).
+# TMDS lanes: D2 red, D1 green, D0 blue, CK clock. 250 Mbit/s per lane.
+
+# 50 MHz system clock (the DCM's derived clocks are constrained from this)
+NET "mclk" LOC = "B8" | IOSTANDARD = LVCMOS33;
+NET "mclk" TNM_NET = "mclk";
+TIMESPEC "TS_mclk" = PERIOD "mclk" 20 ns HIGH 50%;
+
+# Controls
+NET "sw<0>" LOC = "P11" | IOSTANDARD = LVCMOS33;   # pattern bit 0
+NET "sw<1>" LOC = "L3"  | IOSTANDARD = LVCMOS33;   # pattern bit 1
+NET "sw<2>" LOC = "K3"  | IOSTANDARD = LVCMOS33;   # freeze animation
+NET "sw<3>" LOC = "B4"  | IOSTANDARD = LVCMOS33;
+NET "sw<4>" LOC = "G3"  | IOSTANDARD = LVCMOS33;
+NET "sw<5>" LOC = "F3"  | IOSTANDARD = LVCMOS33;
+NET "sw<6>" LOC = "E2"  | IOSTANDARD = LVCMOS33;
+NET "sw<7>" LOC = "N3"  | IOSTANDARD = LVCMOS33;
+
+# PMOD DVI row "D2N D1N D0N CKN GND 3V3" on header JA
+NET "tmds_d_n<2>" LOC = "B2" | IOSTANDARD = LVCMOS33 | SLEW = FAST;   # JA1 -> D2N (red)
+NET "tmds_d_n<1>" LOC = "A3" | IOSTANDARD = LVCMOS33 | SLEW = FAST;   # JA2 -> D1N (green)
+NET "tmds_d_n<0>" LOC = "J3" | IOSTANDARD = LVCMOS33 | SLEW = FAST;   # JA3 -> D0N (blue)
+NET "tmds_clk_n"  LOC = "B5" | IOSTANDARD = LVCMOS33 | SLEW = FAST;   # JA4 -> CKN
+# PMOD DVI row "D2P D1P D0P CKP" on header JB
+NET "tmds_d_p<2>" LOC = "C6" | IOSTANDARD = LVCMOS33 | SLEW = FAST;   # JB1 -> D2P (red)
+NET "tmds_d_p<1>" LOC = "B6" | IOSTANDARD = LVCMOS33 | SLEW = FAST;   # JB2 -> D1P (green)
+NET "tmds_d_p<0>" LOC = "C5" | IOSTANDARD = LVCMOS33 | SLEW = FAST;   # JB3 -> D0P (blue)
+NET "tmds_clk_p"  LOC = "B7" | IOSTANDARD = LVCMOS33 | SLEW = FAST;   # JB4 -> CKP
+
+# LEDs
+NET "led<0>" LOC = "M5"  | IOSTANDARD = LVCMOS33;   # clock manager locked
+NET "led<1>" LOC = "M11" | IOSTANDARD = LVCMOS33;
+NET "led<2>" LOC = "P7"  | IOSTANDARD = LVCMOS33;
+NET "led<3>" LOC = "P6"  | IOSTANDARD = LVCMOS33;
+NET "led<4>" LOC = "N5"  | IOSTANDARD = LVCMOS33;   # frame count bit 4
+NET "led<5>" LOC = "N4"  | IOSTANDARD = LVCMOS33;
+NET "led<6>" LOC = "P4"  | IOSTANDARD = LVCMOS33;
+NET "led<7>" LOC = "G1"  | IOSTANDARD = LVCMOS33;   # frame count bit 7
+
+# 7-segment display (segments and anodes active low)
+NET "seg<0>" LOC = "L14" | IOSTANDARD = LVCMOS33;   # CA
+NET "seg<1>" LOC = "H12" | IOSTANDARD = LVCMOS33;   # CB
+NET "seg<2>" LOC = "N14" | IOSTANDARD = LVCMOS33;   # CC
+NET "seg<3>" LOC = "N11" | IOSTANDARD = LVCMOS33;   # CD
+NET "seg<4>" LOC = "P12" | IOSTANDARD = LVCMOS33;   # CE
+NET "seg<5>" LOC = "L13" | IOSTANDARD = LVCMOS33;   # CF
+NET "seg<6>" LOC = "M12" | IOSTANDARD = LVCMOS33;   # CG
+NET "dp"     LOC = "N13" | IOSTANDARD = LVCMOS33;   # DP
+NET "an<0>"  LOC = "F12" | IOSTANDARD = LVCMOS33;   # rightmost digit
+NET "an<1>"  LOC = "J12" | IOSTANDARD = LVCMOS33;
+NET "an<2>"  LOC = "M13" | IOSTANDARD = LVCMOS33;
+NET "an<3>"  LOC = "K14" | IOSTANDARD = LVCMOS33;   # leftmost digit

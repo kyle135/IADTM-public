@@ -93,9 +93,10 @@ row.
   supply only reaches the panel connector, never the Pmod pins.
 - Wire the bottom row with the Basys 2 unplugged. A loose jumper on a live
   board can short 3.3 V to ground.
-- An all-white screen draws the most current. The Basys 2 is powered over
-  USB, so if it browns out (the display flickers or the FPGA resets), plug it
-  into a powered hub.
+- An all-white screen at full brightness draws the most current. The Basys 2
+  is powered over USB, so if it browns out (the display flickers or the FPGA
+  resets), raise a couple of SW6–SW3 to dim it, or plug the board into a
+  powered hub.
 
 ## Building and running
 
@@ -128,6 +129,7 @@ power-up sequence again.
 | Control | Effect |
 |---|---|
 | SW2 | Freeze the animation |
+| SW6–SW3 | Brightness. All down is full brightness (master current 16/16), and each step up takes away 1/16, so all up is 1/16. The change shows on the next frame. |
 | SW7 | Slow SCK: 1.25 MHz instead of 5 MHz, for long jumper wires (about 13 frames/s) |
 | BTN0 | Hold to power the display down. Release to power it up and initialise it again. |
 
@@ -151,7 +153,7 @@ connected.
 ```
          ┌──────────────────────────── oledrgb_demo ───────────────────────────┐
  BTN0 ──►│ power sequencer ──────────────────────────────────────────────────── │──► PMODEN, VCCEN, RES
-         │       │ command bytes (ROM, 52 entries)                             │
+         │       │ command bytes (ROM, 54 entries)                             │
          │       ▼                                                             │
          │ SPI byte writer (mode 0, MSB first, 5 MHz SCK) ──────────────────────│──► CS, SCK, MOSI, D/C
          │       ▲ pixel bytes, high byte first                                │
@@ -170,7 +172,7 @@ Digilent's PmodOLEDrgb driver (vivado-library,
 | 1 | PMODEN high (3.3 V logic supply on) | 20 ms |
 | 2 | RES low | 1 ms |
 | 3 | RES high | 2 ms |
-| 4 | Send 39 command bytes: unlock (`FD 12`), display off (`AE`), remap `A0 72`, start line, offset, normal display, 64-line multiplex, external VCC (`AD 8E`), power save off, phase length, clock divide, pre-charge speeds and voltage, VCOMH, master current, contrast A/B/C, scrolling off | — |
+| 4 | Send 39 command bytes: unlock (`FD 12`), display off (`AE`), remap `A0 72`, start line, offset, normal display, 64-line multiplex, external VCC (`AD 8E`), power save off, phase length, clock divide, pre-charge speeds and voltage, VCOMH, master current (`87 06`, replaced every frame, see below), contrast A/B/C, scrolling off | — |
 | 5 | Clear the whole window: `25 00 00 5F 3F` | 5 ms |
 | 6 | VCCEN high (panel supply on) | 25 ms |
 | 7 | Display on: `AF` | 100 ms |
@@ -181,7 +183,8 @@ VCCEN low, wait 400 ms, then PMODEN low.
 ### Streaming frames
 
 Each frame sets the drawing window to columns 0–95 and rows 0–63
-(`15 00 5F 75 00 3F`, D/C low). It then sends 6,144 pixels as 12,288 data
+(`15 00 5F 75 00 3F`, D/C low). It then sets the master current from the
+switches (`87`, then 15 minus SW6–SW3). After that it sends 6,144 pixels as 12,288 data
 bytes (D/C high), left to right and top to bottom. CS stays low for the whole
 frame and goes high for 1 µs between frames.
 
@@ -198,13 +201,14 @@ remap setting `0x72`, high byte first:
 The SSD1331 samples MOSI on the rising edge of SCK (SPI mode 0, the default
 in Digilent's driver) and reads D/C with the eighth bit of each byte. The
 writer puts each bit on MOSI while SCK is low, giving 100 ns of setup and
-100 ns of hold at 5 MHz. A frame is 12,294 bytes at 83 clocks each, which is
+100 ns of hold at 5 MHz. A frame is 12,296 bytes at 83 clocks each, which is
 20.2 ms, or about 49 frames per second.
 
 ## Troubleshooting
 
 | Symptom | Likely cause |
 |---|---|
+| Display dim | SW6–SW3 up. Put them all down for full brightness. |
 | Display dark, 7-segment shows `0 49` | Bottom row not wired. PMODEN and VCCEN never reach the module. Check JB1–JB6. |
 | Display dark, then works after BTN0 | Module was connected after the FPGA was programmed |
 | Random coloured noise or shifted image | SCK or MOSI picking up ringing on long wires. Turn on SW7 (slow SCK) and keep the wires short. |
@@ -223,9 +227,16 @@ writer puts each bit on MOSI while SCK is low, giving 100 ns of setup and
   (`PmodOLEDrgb.c` and `PmodOLEDrgb_v1_0.v`).
 - On 2026-11-14 the full ISE flow (XST through BitGen, with the UCF) placed and
   routed the design in 377 of 960 slices with no block RAM, with a worst path
-  of 11.2 ns against the 20 ns clock constraint.
+  of 11.2 ns against the 20 ns clock constraint. With the brightness control
+  added on 2026-11-15 it is 382 slices, with the same worst path.
 - A scratch Verilator simulation with an SPI-slave model checked the power
-  order and delays, all 44 init and clear bytes, the window commands, byte
-  framing on CS, the colour-bar and grey-ramp pixel values, and the power-down
-  order. The bench is not checked in.
-- The design has not been tested on hardware.
+  order and delays, all 44 init and clear bytes, the window and brightness
+  commands (including dimming from SW6–SW3), byte framing on CS, the colour-bar
+  and grey-ramp pixel values, and the power-down order. The bench is not checked in.
+- **Hardware Verified (🔌), 2026-11-15** on the Basys 2 (XC3S100E-4CP132),
+  recorded in the [FPGA hardware test log](../../../../README.md#fpga-hardware-test-log):
+  - The module powers up and the test patterns display with the right colours
+    and orientation.
+  - The first run was dim with Digilent's master current setting (7/16). That
+    led to the SW6–SW3 brightness control, which defaults to 16/16, and it
+    looked right after that.

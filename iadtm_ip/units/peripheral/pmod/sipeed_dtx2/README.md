@@ -1,0 +1,161 @@
+# sipeed_dtx2: Basys 2 Two-Digit Display with a Sipeed PMOD-DTx2
+
+> **Repository tracker:** Task status, category, and priority are maintained in the
+> [central issue index](../../../../../ISSUES.md).
+
+A test design for the Digilent **Basys 2** (Spartan-3E) FPGA board that drives
+a Sipeed **PMOD-DTx2**, a two-digit 7-segment display module. It shows the
+switches in hex, a decimal counter, a segment-by-segment wiring check, or
+"88". The Basys 2's own display shows a copy, so you can compare the two.
+
+## Pictures
+
+| Front | Back (pin labels) |
+| --- | --- |
+| ![Sipeed PMOD-DTx2, front](doc/media/sipeed_pmod_dtx2_front.jpg) | ![Sipeed PMOD-DTx2, back, with the pin labels](doc/media/sipeed_pmod_dtx2_back.jpg) |
+
+Photos: Sipeed wiki, MIT License. See [`doc/media/SOURCES.md`](doc/media/SOURCES.md).
+
+## Files
+
+| File | Purpose |
+|---|---|
+| `doc/media/` | Photos of the module, front and back (Sipeed wiki, MIT License; see `SOURCES.md`) |
+| `hdl/dtx2_demo.v` | Top module: mode button, digit multiplexing, glyphs, board display |
+| `syn/dtx2_demo_basys2.ucf` | Basys 2 pin constraints: clock, BTN0, switches, the module on JA and JB, LEDs, 7-segment |
+| `inc/sipeed_dtx2_filelist.mk`, `Makefile` | Repository build entry point (`make xilinx_ise_synth`) |
+| `README.md` | This file |
+
+## Hardware
+
+- Digilent Basys 2 board
+- Sipeed **PMOD-DTx2** (12-pin, two digits)
+- **Six female-to-female jumper wires** for the second row
+
+## The module
+
+From the module's silkscreen and Sipeed's `pmod_digitalTube-2bit` example:
+
+- **Common anode:** a segment lights when its pin is driven **low**, the same
+  as the Basys 2's own display.
+- **Shared segment lines:** both digits use the same seven lines, A to G.
+  There is no decimal-point line on the header.
+- **SEL** picks the digit: **high lights the left (tens) digit**, low lights
+  the right one. To show two different digits, the FPGA switches SEL back and
+  forth and changes the segments to match. This is called multiplexing.
+- **Labels:** the back of the board names every pin. Read from the signal
+  end, the two rows are:
+
+```
+   G   D   A   SEL  GND  3V3
+   F   E   B   C    GND  3V3
+```
+
+Segment positions, as printed on the back of the board:
+
+```
+     A
+   F   B
+     G
+   E   C
+     D
+```
+
+## Wiring
+
+This design uses the same arrangement as the other 12-pin modules:
+
+- **Row "G D A SEL GND 3V3"** → **JA**. Plug it straight in, with G on JA1,
+  GND on JA5, and 3V3 on JA6.
+- **Row "F E B C GND 3V3"** → **JB**, through jumper wires.
+
+| Module label | Basys 2 | FPGA pin | Verilog signal |
+|---|---|---|---|
+| G | JA1 | **B2** | `dt_seg[6]` |
+| D | JA2 | **A3** | `dt_seg[3]` |
+| A | JA3 | **J3** | `dt_seg[0]` |
+| SEL | JA4 | **B5** | `dt_sel` |
+| GND | JA5 | — | — |
+| 3V3 | JA6 | — | — |
+| F | JB1 | **C6** | `dt_seg[5]` |
+| E | JB2 | **B6** | `dt_seg[4]` |
+| B | JB3 | **C5** | `dt_seg[1]` |
+| C | JB4 | **B7** | `dt_seg[2]` |
+| GND | JB5 | — | — |
+| 3V3 | JB6 | — | — |
+
+Wire with the Basys 2 unplugged. The [Pmod DA4](../digilent_da4_wavegen/README.md)
+on JC can stay plugged in.
+
+## Building and running
+
+1. **From the repository:** `make xilinx_ise_synth` in this directory
+   synthesizes the design for the XC3S100E-4CP132.
+2. **Full flow in ISE:** add `hdl/dtx2_demo.v` and `syn/dtx2_demo_basys2.ucf`
+   to an XC3S100E (or XC3S250E) CP132 project, and set *FPGA Start-Up Clock*
+   to *JTAG Clock*.
+3. **Program:** `djtgcfg prog -d Basys2 -i 0 -f dtx2_demo.bit`.
+
+## Controls
+
+Press **BTN0** to step through the modes. The Basys 2's display shows the mode
+on its left two digits, and a copy of what the module should show on its right
+two digits.
+
+| Board display | Mode | Module shows |
+|---|---|---|
+| `HE` | Hex (starts here) | SW7–SW4 as the left hex digit, SW3–SW0 as the right |
+| `dC` | Decimal count | 00 to 99, four steps a second |
+| `SG` | Segment walk | Segments A, B, C, D, E, F, G one at a time on both digits, four steps a second |
+| `AL` | All on | `88` |
+
+LD7–LD0 mirror the switches.
+
+Use **SG** to check the wiring. Each step should light the segment named in
+the diagram above. A segment that lights out of turn, or never lights, has its
+wire in the wrong place.
+
+## How the design works
+
+- **Multiplexing:** every 2 ms the design switches SEL to the other digit and
+  puts that digit's segment pattern on A–G. Each digit is lit half the time,
+  250 times a second, which looks steady.
+- **Blanking:** for the first 10 µs after each switch, all segments are held
+  off. This stops a faint copy of one digit from appearing on the other.
+- **Glyphs:** the same hex-to-segment table drives the module and the Basys 2
+  display, because both are common anode and both have A on bit 0.
+- **Mode button:** BTN0 is sampled every 10 ms, which debounces it.
+
+## Troubleshooting
+
+| Symptom | Likely cause |
+|---|---|
+| Digits swapped (e.g. `C3` instead of `3C`) | SEL polarity is the other way on your module. Set `SEL_LEFT` to `1'b0` in `dtx2_demo.v`. |
+| Only one digit ever lights | The SEL wire (JA4) |
+| A segment lights out of turn in `SG` | Two segment wires swapped. Compare with the connection table. |
+| Every segment lit, or none | The module plugged in backwards: 3V3 must be on JA6 and JB6 |
+
+## Notes
+
+- The pin numbers in `syn/dtx2_demo_basys2.ucf` match the repository's Basys 2
+  constraints,
+  [`basys2.ucf`](../../../../../iadtm_fpga/xilinx/basys2_xc3s100e/basys2.ucf),
+  and every pin is set to LVCMOS33.
+- Sources: the PMOD_DTx2 photos in the Sipeed wiki
+  ([sipeed/sipeed_wiki](https://github.com/sipeed/sipeed_wiki),
+  `docs/hardware/zh/tang/tang-PMOD/assets/PMOD_DTx2_*.jpg`) and the
+  `pmod_digitalTube-2bit` example in
+  [sipeed/TangPrimer-25K-example](https://github.com/sipeed/TangPrimer-25K-example).
+  The example's `driver_DigitalTube.v` gives the active-low A–G encoding and
+  "SEL high = tens digit". Its pin file agrees with the silkscreen's row
+  pairing.
+- On 2026-11-14 the full ISE flow placed and routed the design in 127 of 960
+  slices, with a worst path of 9.0 ns against the 20 ns clock constraint.
+- A scratch Verilator simulation checked:
+  - SEL toggling, and the 10 µs blanking at every switch;
+  - the hex glyphs on the correct digits;
+  - the segment walk;
+  - the all-on mode.
+
+  The bench is not checked in.
+- The design has not been tested on hardware.

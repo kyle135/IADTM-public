@@ -11,10 +11,10 @@ NET "btn0"  LOC = "G12" | IOSTANDARD = LVCMOS33;   # hold: power the display dow
 NET "sw<0>" LOC = "P11" | IOSTANDARD = LVCMOS33;   # pattern bit 0
 NET "sw<1>" LOC = "L3"  | IOSTANDARD = LVCMOS33;   # pattern bit 1
 NET "sw<2>" LOC = "K3"  | IOSTANDARD = LVCMOS33;   # freeze animation
-NET "sw<3>" LOC = "B4"  | IOSTANDARD = LVCMOS33;
+NET "sw<3>" LOC = "B4"  | IOSTANDARD = LVCMOS33;   # dim (with SW4..SW6)
 NET "sw<4>" LOC = "G3"  | IOSTANDARD = LVCMOS33;
 NET "sw<5>" LOC = "F3"  | IOSTANDARD = LVCMOS33;
-NET "sw<6>" LOC = "E2"  | IOSTANDARD = LVCMOS33;
+NET "sw<6>" LOC = "E2"  | IOSTANDARD = LVCMOS33;   # dim
 NET "sw<7>" LOC = "N3"  | IOSTANDARD = LVCMOS33;   # slow SCK
 
 # Pmod OLEDrgb top row (module pins 1-6) on header JA
