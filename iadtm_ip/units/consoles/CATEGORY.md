@@ -27,7 +27,7 @@ No console has run on a physical board.
 | [SMS](sms/README.md) | `zil_z80` | Simulation Verified: phases P0-P4 | Last fits predate the 2026-11-07 Z80 rework | `HW-009`, `HW-008`, `HW-027`, `FEAT-041` |
 | [TG16](tg16/README.md) | `huc_6280` | Synthesized (unit level, 2026-10-13); Gates A-M pass, the Gate N and O benches fail | None matches the current RTL | `VER-023`, `HW-025`, `FEAT-041`, `BUG-041` |
 | [SNES](snes/README.md) | `ricoh_5a22`, `sony_spc700` | Timing Closed on the QMTECH EP4CGX150; Gates 10-14 complete | Built and timed, never run | `HW-028`, `VER-031`, `HW-004`, `FEAT-035` |
-| [PS1](ps1/README.md) | `aor3000` (vendored) | Stub, apart from the CPU and memory smokes | None | `FEAT-040`, `HW-020` |
+| [PS1](ps1/README.md) | `aor3000` (vendored, PS1 options) | Stub, apart from the CPU (Gate 1 trace suite) and memory smokes | None | `FEAT-040`, `BUG-048`, `HW-020` |
 | [Neo Geo](ng/README.md) | `mot_68000`, `zil_z80` | No RTL; Gate 0 (prerequisites) in progress | None | `FEAT-038`, `BUG-033`, `BUG-037` |
 
 ### NES
@@ -115,10 +115,28 @@ No console has run on a physical board.
   address map. `ps1_cpu` wraps the vendored `aoR3000`. `make cpu_smoke` and `make
   memory_smoke` pass (BIOS fetch from the reset vector, ALU, shifts, multiply,
   branches and delay slots, sub-word accesses, wait states).
-- The GTE, GPU, SPU, controller I/O and CD-ROM blocks have no logic yet, and no
-  DMA unit exists. Quartus synthesizes an empty netlist. Vivado needs the
-  `xcku035` because the 2 MB main RAM is on chip (`HW-020`).
-- Open: Gates 1-12 (`FEAT-040`).
+- Gate 1 is complete: `make cpu_trace` (2026-11-14) checks nine directed and 20
+  constrained-random programs against an R3000A reference interpreter, instruction
+  by instruction, load delay slots included. `ps1_cpu` sets aoR3000's PS1 options
+  (no TLB, no data cache, load delay slot, later HI/LO writes winning) and serves the
+  scratchpad itself; the cache-control register in aoR3000 runs the instruction cache,
+  so the BIOS's flush works (2026-11-14).
+- Gate 2 in progress: `make system_trace` runs the same programs on the `ps1` top
+  level (address decode, `ps1_ram`, `ps1_bios` through `BIOS_FILE`), and undecoded
+  addresses get an open-bus answer. The peripheral stubs acknowledge every access and
+  read 0 (`BUG-047` closed, 2026-11-15); a BIOS image is still missing.
+- Gate 3 is complete: the same suites check COP0, every exception the PS1 takes
+  without a GTE, interrupts (replayed at the RTL's instruction boundaries) and the
+  interrupt controller (`ps1_irq`, 2026-11-14), after four COP0 fixes in aoR3000.
+- The root counters (`ps1_timers`, IRQ4-6) match the reference interpreter cycle for
+  cycle (2026-11-15); the GPU timing they use comes from a bench port until Gate 5.
+- Gate 4 is under way: the GTE's register file, the CPU's COP2 transfers and all 22
+  GTE commands, colour and lighting included, match the reference interpreter
+  (2026-11-14); a GTE conformance ROM has not been run.
+- The GPU, SPU, controller I/O and CD-ROM blocks are stubs that answer the bus and
+  hold their outputs inactive, and no DMA unit exists. Quartus synthesizes an empty
+  netlist. Vivado needs the `xcku035` because the 2 MB main RAM is on chip (`HW-020`).
+- Open: Gates 2 and 4-12 (`FEAT-040`, `BUG-048`).
 
 ### Neo Geo
 

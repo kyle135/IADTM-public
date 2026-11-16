@@ -14,6 +14,10 @@
 //      for fast polygon/image transfers; that path is exposed here as a
 //      separate write-only port so a future DMA controller can drive it
 //      without going through the programmed-I/O bus slave port.
+//
+//      Stub (BUG-047): until Gate 5 gives this block its registers, every
+//      access is acknowledged a cycle later, writes are dropped, reads return 0,
+//      and every output holds its inactive level.
 //---------------------------------------------------------------------------------------
 `default_nettype none
 module ps1_gpu
@@ -51,6 +55,24 @@ module ps1_gpu
     //----------------------------------//-----------------------------------------------
     output wire         o_irq           // GPU interrupt request (IRQ1, active high)
 );
+
+    // Inputs the stub ignores
+    wire w_unused = &{1'b0, i_gp1, i_wdat, i_dma_wr, i_dma_wdat};
+
+    // Same registered acknowledgement as ps1_ram: high from the second cycle of an access
+    always_ff @(posedge i_clk or negedge i_rst_n) begin
+        if (!i_rst_n) o_ack <= 1'b0;
+        else          o_ack <= i_sel && (i_we || i_re);
+    end
+
+    assign o_rdat      = 32'd0;
+    assign o_dma_req   = 1'b0;
+    assign o_vga_hsync = 1'b0;
+    assign o_vga_vsync = 1'b0;
+    assign o_vga_r     = 8'd0;
+    assign o_vga_g     = 8'd0;
+    assign o_vga_b     = 8'd0;
+    assign o_irq       = 1'b0;
 
 endmodule : ps1_gpu
 `default_nettype wire

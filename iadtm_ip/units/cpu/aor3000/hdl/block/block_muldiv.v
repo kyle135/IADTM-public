@@ -7,7 +7,9 @@
 
 `include "defines.v"
 
-module block_muldiv(
+module block_muldiv #(
+    parameter MULDIV_REPLACE = 0            // 1: new HI/LO writes replace a running op
+)(
     input               clk,
     input               rst_n,
 
@@ -24,20 +26,43 @@ module block_muldiv(
 
 //------------------------------------------------------------------------------ lo, hi, busy
 
+wire cmd_mult = exe_cmd_for_muldiv == `CMD_muldiv_mult || exe_cmd_for_muldiv == `CMD_muldiv_multu;
+wire cmd_div  = exe_cmd_for_muldiv == `CMD_muldiv_div  || exe_cmd_for_muldiv == `CMD_muldiv_divu;
+
+// MULDIV_REPLACE: a later HI/LO write wins over a multiply or divide still running, as
+// in DuckStation (MIPS I leaves the order undefined). MULT aborts a running DIV, DIV
+// aborts a running MULT, and MTHI/MTLO keep the running operation from writing HI/LO.
+reg hi_replaced;
+always @(posedge clk or negedge rst_n) begin
+    if(rst_n == 1'b0)                               hi_replaced <= `FALSE;
+    else if(cmd_mult || cmd_div)                    hi_replaced <= `FALSE;
+    else if(exe_cmd_for_muldiv == `CMD_muldiv_mthi) hi_replaced <= `TRUE;
+end
+
+reg lo_replaced;
+always @(posedge clk or negedge rst_n) begin
+    if(rst_n == 1'b0)                               lo_replaced <= `FALSE;
+    else if(cmd_mult || cmd_div)                    lo_replaced <= `FALSE;
+    else if(exe_cmd_for_muldiv == `CMD_muldiv_mtlo) lo_replaced <= `TRUE;
+end
+
+wire hi_keep = MULDIV_REPLACE != 0 && hi_replaced;
+wire lo_keep = MULDIV_REPLACE != 0 && lo_replaced;
+
 reg [31:0] hi;
 always @(posedge clk or negedge rst_n) begin
     if(rst_n == 1'b0)                               hi <= 32'd0;
     else if(exe_cmd_for_muldiv == `CMD_muldiv_mthi) hi <= exe_a;
-    else if(mult_ready)                             hi <= mult_result[63:32];
-    else if(div_ready && div_busy)                  hi <= div_remainder;
+    else if(mult_ready && ~(hi_keep))               hi <= mult_result[63:32];
+    else if(div_ready && div_busy && ~(hi_keep))    hi <= div_remainder;
 end
 
 reg [31:0] lo;
 always @(posedge clk or negedge rst_n) begin
     if(rst_n == 1'b0)                               lo <= 32'd0;
     else if(exe_cmd_for_muldiv == `CMD_muldiv_mtlo) lo <= exe_a;
-    else if(mult_ready)                             lo <= mult_result[31:0];
-    else if(div_ready && div_busy)                  lo <= div_quotient;
+    else if(mult_ready && ~(lo_keep))               lo <= mult_result[31:0];
+    else if(div_ready && div_busy && ~(lo_keep))    lo <= div_quotient;
 end
 
 reg busy;
@@ -81,7 +106,8 @@ wire mult_ready= mult_counter == 2'd1;
 reg [1:0] mult_counter;
 always @(posedge clk or negedge rst_n) begin
     if(rst_n == 1'b0)                                                                           mult_counter <= 2'd0;
-    else if(exe_cmd_for_muldiv == `CMD_muldiv_mult || exe_cmd_for_muldiv == `CMD_muldiv_multu)  mult_counter <= 2'd2;
+    else if(cmd_mult)                                                                           mult_counter <= 2'd2;
+    else if(MULDIV_REPLACE != 0 && cmd_div)                                                     mult_counter <= 2'd0;
     else if(mult_counter != 2'd0)                                                               mult_counter <= mult_counter - 2'd1;
 end
 
@@ -105,7 +131,8 @@ model_mult_inst(
 reg div_busy;
 always @(posedge clk or negedge rst_n) begin
     if(rst_n == 1'b0)                                                                       div_busy <= `FALSE;
-    else if(exe_cmd_for_muldiv ==`CMD_muldiv_div || exe_cmd_for_muldiv == `CMD_muldiv_divu) div_busy <= `TRUE;
+    else if(cmd_div)                                                                        div_busy <= `TRUE;
+    else if(MULDIV_REPLACE != 0 && cmd_mult)                                                div_busy <= `FALSE;
     else if(div_ready)                                                                      div_busy <= `FALSE;
 end
 

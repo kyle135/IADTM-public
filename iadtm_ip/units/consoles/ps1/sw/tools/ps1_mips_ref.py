@@ -1,0 +1,1546 @@
+#!/usr/bin/env python3
+"""PS1 CPU reference interpreter (R3000A, MIPS I integer subset) and trace checker.
+
+This is the Gate 1 and Gate 3 reference model for the PS1 unit. It executes a program
+image the way the PlayStation's R3000A (LSI CW33300) does, as DuckStation's interpreter
+models it (src/core/cpu_core.cpp), and writes the same event trace as the RTL benches
+(hvl/ps1_cpu_trace_monitor.sv):
+
+    I <pc> <instr>         an instruction executed (or faulted), in program order; a
+                           faulting instruction fetch has "--------" for the word
+    R <reg> <value>        a general-purpose register write (never $0), in program order
+    S <word> <be> <data>   a store on the bus: physical word address, byte enables, and
+                           the data with disabled lanes zeroed
+    X <code> <bd> <epc> <badvaddr>
+                           an exception was taken: Cause.ExcCode, Cause.BD, EPC and
+                           BadVAddr after entry
+
+R3000A behavior that the model follows:
+  * Load delay slot: the instruction after a load reads the register's old value.
+    LWL/LWR forward a pending load of their own rt, so an LWL/LWR pair works back to back.
+    The delay-slot instruction cancels a pending load to a register it writes.
+  * DIV by zero: LO = -1 if rs >= 0 else +1, HI = rs.  DIVU by zero: LO = 0xFFFFFFFF,
+    HI = rs.  DIV 0x80000000 / -1: LO = 0x80000000, HI = 0.
+  * BLTZAL/BGEZAL write $31 whether or not the branch is taken.
+  * A MULT/DIV result is available at once (DuckStation), so a later MULT, DIV, MTHI or
+    MTLO replaces it even while the hardware would still be computing it.
+  * kuseg, kseg0 and kseg1 all map to physical = vaddr & 0x1FFFFFFF (no TLB); kseg2 is
+    not translated.
+  * There is no data cache: every data access reaches memory, except the 1 KB scratchpad
+    (physical 0x1F800000, through kuseg and kseg0 only) and the cache-control register
+    (0xFFFE0130), which are inside the CPU and never appear on the bus.
+
+COP0 (Gate 3): SR, Cause, EPC, BadVAddr and PRId (0x00000002). MTC0 writes SR through
+the mask 0xF27FFF3F and only Cause.IP0/IP1; BadVAddr, EPC and PRId ignore writes. MFC0
+has a delay slot like a load. Exceptions: interrupt, AdEL, AdES, Syscall, Break, RI,
+CpU (COP0 in user mode without CU0, COP1/COP3, and COP2 without CU2) and Ov, with EPC
+pointing at the branch and Cause.BD set when the faulting or interrupted instruction is
+in a branch delay slot, taken or not; the vector is 0xBFC00180 with SR.BEV set, else
+0x80000080; a load in its delay slot completes. User mode (SR.KUc) cannot reach
+addresses at or above 0x80000000.
+
+Interrupt controller: I_STAT (0x1F801070) latches rising edges of eleven source lines
+and a written 0 bit acknowledges; I_MASK (0x1F801074) enables them; Cause.IP2 is set
+while I_STAT and I_MASK share a bit. Bits 11-31 read as 0; a sub-word write leaves the
+other lanes' bits alone. The benches drive the source lines from their interrupt port.
+
+When an interrupt is taken depends on the hardware's timing, which an instruction-level
+model cannot know, so interrupts are replayed: the caller passes the instruction counts
+at which the RTL took them (interrupt_points, with replay_interrupts set), the model
+takes each one there, checks it was pending and enabled, and records how many
+instructions late it was (irq_latency). Without replay the model takes an interrupt as
+soon as it is pending and enabled, as DuckStation does.
+An interrupt that the model saw pending and enabled but that the RTL never took before
+it went away is recorded in irq_missed.
+
+Root counters (0x1F801100 + 0x10*n: count, mode, target), per hdl/ps1_timers.sv's
+header (psx-spx, with DuckStation's choices): each is stepped one system-clock edge at
+a time. What a counter reads depends on the cycle, so the RTL trace's T records give
+the cycle of every access to the counters, the interrupt controller and the bench's
+GPU-timing port, and its Q records the cycle of every interrupt taken; the model steps
+the counters to that edge first (stamps, interrupt_cycles). A timer interrupt line
+that rises at edge e sets its I_STAT bit at edge e + 1, as ps1_irq latches it. The
+port's lines (hblank, vblank, dot clock) change for the counters two edges after the
+store's cycle. Without an RTL trace (stamps None) the counters cannot be read.
+
+Instruction cache (the only cache): 4 KB, 256 lines of four words, used for fetches
+through kuseg and kseg0 while cache-control bit 11 is set; tags are physical address
+bits 31:12. The model fills only the word fetched, so it predicts a stale hit only for a
+word the program has executed. With SR.IsC set, stores other than to kseg2 change no
+memory and appear on no bus: with cache-control bit 2 (tag test) set a store invalidates
+the line its address selects, otherwise it writes that word of the line's data
+(DuckStation; ps1_cpu ignores such data writes, so no program relies on them).
+
+COP2 (Gate 4, register transfers only): MFC2/CFC2 (delayed like loads), MTC2/CTC2,
+LWC2 and SWC2 reach the GTE's 32 data and 32 control registers while SR.CU2 is set, with
+DuckStation's rules: VZ0-2, IR0-3 and control RT33, L33, LB3, H, DQA, ZSF3, ZSF4 are
+stored sign-extended from 16 bits (H reads back sign-extended, as on the hardware);
+OTZ and SZ0-3 zero-extended; a write to SXYP pushes the SXY FIFO and a read returns
+SXY2; a write to IRGB sets IR1-3 from its 5-bit fields times 0x80, and IRGB and ORGB
+both read IR1-3 divided by 0x80 and saturated to 0-31; a write to LZCS sets LZCR to its
+count of leading sign bits; ORGB and LZCR ignore writes; FLAG keeps bits 12-30 and reads
+bit 31 as the OR of bits 30-23 and 18-13.
+
+GTE commands (psx-spx): all 22 (RTPS, RTPT, NCLIP, AVSZ3, AVSZ4, SQR, OP, MVMVA, NCS,
+NCT, NCCS, NCCT, NCDS, NCDT, CC, CDP, DCPL, DPCS, DPCT, INTPL, GPF, GPL). MVMVA's bugged
+cv=2 (FC) translation follows DuckStation: each row checks FC << 12 plus its first
+product against 44 bits and sets IR's saturation flag from it (lm=0), then writes MAC and
+IR from the other two products alone, as psx-spx describes the result. The colour commands are built from psx-spx's shared steps
+(light matrix, colour matrix with BK, RGB multiply, depth cue toward FC, colour FIFO
+push of MAC >> 4 saturated to 0-255 with CODE), as DuckStation composes them; the depth
+cue's first step saturates IR with lm=0, and DPCT reads RGB0 afresh for each of its
+three passes. Choices where psx-spx leaves room, as DuckStation
+resolves them as far as known: each MAC1-3 accumulation step is checked against the
+44-bit range (-2^43..2^43-1, FLAG bits 27-25 / 30-28) and wrapped to 44 bits; MAC0 is
+checked against 32 bits (FLAG 15/16); shifts are arithmetic; RTPS sets IR3's flag from
+MAC3 >> 12 with lm=0 but stores IR3 with lm; SX2/SY2/IR0/OTZ saturate the 64-bit
+result before truncation; RTPT computes MAC0/IR0 (depth cueing) for the last vertex
+only; the division is the hardware's UNR algorithm. An interrupt taken at a GTE command
+kills it and RFE runs it again; the hardware runs the command and points EPC at it, and
+the BIOS handler then skips it (open until BIOS bring-up).
+
+Not modeled: GTE commands, the COP0 debug registers (r3, r5-r7, r9, r11), TLB
+instructions and registers, loads with SR.IsC set, and the rest of kseg2: the
+interpreter stops with an error.
+
+Every read of a load's target by the instruction in its delay slot is recorded as a
+load-delay hazard. ps1_cpu implements the delay slot, so hazards are exercised, not
+avoided; `--hazards error` makes them fatal for checking a core that interlocks.
+
+Memory map (physical), matching the trace bench:
+  0x00000000-0x007FFFFF  2 MB main RAM, mirrored four times
+  0x1FC00000-0x1FC7FFFF  512 KB BIOS (read-only)
+  0x1F802100             test-bench control port: a word store ends the run, and the
+                         stored value is the program's status (0 = pass)
+  0x1F801070, 0x1F801074 interrupt controller: I_STAT, I_MASK
+  0x1F801100-0x1F80112F  root counters 0-2
+  0x1F802108             test-bench GPU-timing port: bits 0-2 of a word store drive
+                         hblank, vblank and the dot clock
+  0x1F802104             test-bench interrupt port: bits 10:0 of a word store drive the
+                         interrupt controller's source lines
+  0x1F801040-0x1F80105F  peripheral stubs (BUG-047) for the controller ports and SIO1,
+  0x1F801800-0x1F801803  the CD-ROM, the GPU's GP0 and GP1 and the SPU: every access
+  0x1F801810, 0x1F801814 completes, reads return 0 and writes are dropped, until Gates 5-8
+  0x1F801C00-0x1F801FFF  give the blocks their registers
+Inside the CPU (no bus traffic):
+  0x1F800000-0x1F8003FF  scratchpad
+  0xFFFE0130             cache-control register (stored and read back)
+"""
+
+import argparse
+import sys
+
+M32 = 0xFFFFFFFF
+RESET_PC = 0xBFC00000
+RAM_SIZE = 2 * 1024 * 1024
+RAM_MIRROR_END = 0x00800000
+BIOS_BASE = 0x1FC00000
+BIOS_SIZE = 512 * 1024
+TB_CTRL = 0x1F802100
+TB_IRQ = 0x1F802104
+I_STAT = 0x1F801070
+I_MASK = 0x1F801074
+SR_WRITE_MASK = 0xF27FFF3F
+CAUSE_WRITE_MASK = 0x00000300
+PRID = 0x00000002
+EXC_INT, EXC_ADEL, EXC_ADES, EXC_SYS, EXC_BP, EXC_RI, EXC_CPU, EXC_OV = 0, 4, 5, 8, 9, 10, 11, 12
+SCRATCHPAD = 0x1F800000
+SCRATCHPAD_SIZE = 1024
+CACHE_CONTROL = 0xFFFE0130
+TIMER_BASE = 0x1F801100
+TIMER_TOP = 0x1F80112F
+TB_GPU = 0x1F802108
+# Peripheral stubs (physical word address ranges, inclusive): I/O, CD-ROM, GPU, SPU
+PERIPHERAL_STUBS = ((0x1F801040, 0x1F80105C), (0x1F801800, 0x1F801800),
+                    (0x1F801810, 0x1F801814), (0x1F801C00, 0x1F801FFC))
+
+REG_NAMES = ["zero", "at", "v0", "v1", "a0", "a1", "a2", "a3",
+             "t0", "t1", "t2", "t3", "t4", "t5", "t6", "t7",
+             "s0", "s1", "s2", "s3", "s4", "s5", "s6", "s7",
+             "t8", "t9", "k0", "k1", "gp", "sp", "fp", "ra"]
+
+
+class CpuError(Exception):
+    """Behavior the model does not cover (COP2, unmapped address, ...)."""
+
+
+class Trap(Exception):
+    """An exception the CPU takes: raised while executing, handled by Cpu.step."""
+
+    def __init__(self, code, badvaddr=None, ce=0):
+        super().__init__(code)
+        self.code = code
+        self.badvaddr = badvaddr
+        self.ce = ce
+
+
+def s16(value):
+    value &= 0xFFFF
+    return value - 0x10000 if value & 0x8000 else value
+
+
+def s32(value):
+    value &= M32
+    return value - (1 << 32) if value & 0x80000000 else value
+
+
+#--------------------------------------------------------------------------------------
+# Memory
+#--------------------------------------------------------------------------------------
+class Memory:
+    def __init__(self):
+        self.ram = bytearray(RAM_SIZE)
+        self.bios = bytearray(BIOS_SIZE)
+
+    def load_hex(self, path, region):
+        """Load a $readmemh-style word file (one word per line, optional @word-address)."""
+        target = self.bios if region == "bios" else self.ram
+        index = 0
+        with open(path, encoding="ascii") as handle:
+            for line in handle:
+                line = line.split("//")[0].strip()
+                if not line:
+                    continue
+                for token in line.split():
+                    if token.startswith("@"):
+                        index = int(token[1:], 16)
+                        continue
+                    word = int(token, 16)
+                    offset = index * 4
+                    if offset + 4 > len(target):
+                        raise CpuError(f"{path}: word {index:#x} is outside the {region}")
+                    target[offset:offset + 4] = word.to_bytes(4, "little")
+                    index += 1
+
+    @staticmethod
+    def translate(vaddr):
+        if vaddr >= 0xC0000000:
+            return vaddr
+        return vaddr & 0x1FFFFFFF
+
+    def _region(self, phys):
+        if phys < RAM_MIRROR_END:
+            return self.ram, phys & (RAM_SIZE - 1)
+        if BIOS_BASE <= phys < BIOS_BASE + BIOS_SIZE:
+            return self.bios, phys - BIOS_BASE
+        raise CpuError(f"unmapped physical address {phys:08x}")
+
+    def read_word(self, phys):
+        array, offset = self._region(phys & ~3)
+        return int.from_bytes(array[offset:offset + 4], "little")
+
+    def write_word(self, phys, data, byte_enable):
+        array, offset = self._region(phys & ~3)
+        if array is self.bios:
+            raise CpuError(f"store to BIOS address {phys:08x}")
+        for lane in range(4):
+            if byte_enable & (1 << lane):
+                array[offset + lane] = (data >> (8 * lane)) & 0xFF
+
+
+#--------------------------------------------------------------------------------------
+# Root counters
+#--------------------------------------------------------------------------------------
+def lane_merge(old, data, byte_enable):
+    """A write to a halfword register: the enabled low lanes of data replace old's."""
+    mask = (0xFF if byte_enable & 1 else 0) | (0xFF00 if byte_enable & 2 else 0)
+    return (old & ~mask) | (data & mask)
+
+
+class Timer:
+    """One root counter between two system-clock edges."""
+
+    def __init__(self):
+        self.count = 0
+        self.mode = 0                    # bits 0-9 as written
+        self.target = 0
+        self.reached_target = False      # mode bit 11
+        self.reached_max = False         # mode bit 12
+        self.intf = True                 # mode bit 10; False while an interrupt is requested
+        self.irq_done = False            # an interrupt was raised since the mode write
+        self.hold = False                # the next edge does not count
+        self.zero = False                # reached the target with ZRET: 0 at the next edge
+
+    def mode_word(self):
+        return (self.mode | (int(self.intf) << 10) | (int(self.reached_target) << 11)
+                | (int(self.reached_max) << 12))
+
+
+class Timers:
+    """The three root counters, stepped one system-clock edge at a time.
+
+    Edges are numbered from reset, as the trace monitor numbers its T and Q records,
+    and "at cycle c" means just before edge c: advance(c) applies the edges before c,
+    and access() then applies edge c with a register access."""
+
+    def __init__(self):
+        self.timers = [Timer() for _ in range(3)]
+        self.edge = 0                    # the last edge applied
+        self.levels = (0, 0, 0)          # hblank, vblank, dot as the counters see them
+        self.last = (0, 0, 0)            # the same at the previous edge
+        self.changes = []                # (first edge that sees them, levels)
+        self.rises = []                  # (edge, timer): the timer's IRQ line rose there
+
+    def set_lines(self, value, first_edge):
+        self.changes.append((first_edge, (value & 1, (value >> 1) & 1, (value >> 2) & 1)))
+
+    def advance(self, cycle):
+        for edge in range(self.edge + 1, cycle):
+            self.step(edge)
+
+    def access(self, cycle, phys, write=None):
+        """A read (write None) or a write (data, byte_enable) committed at cycle."""
+        self.advance(cycle)
+        index, reg = (phys >> 4) & 3, (phys >> 2) & 3
+        value = 0
+        if reg < 3:
+            timer = self.timers[index]
+            value = (timer.count, timer.mode_word(), timer.target)[reg]
+        self.step(cycle, (index, reg, write))
+        return value
+
+    def step(self, edge, access=None):
+        while self.changes and self.changes[0][0] <= edge:
+            self.levels = self.changes.pop(0)[1]
+        hblank, vblank, dot = self.levels
+        last_hblank, last_vblank, last_dot = self.last
+        for n, t in enumerate(self.timers):
+            reg, write = None, None
+            if access and access[0] == n:
+                reg, write = access[1], access[2]
+            if write and not write[1] & 3:          # no lane of the low halfword
+                reg, write = None, None
+            wr_count = write is not None and reg == 0
+            wr_mode = write is not None and reg == 1
+            wr_target = write is not None and reg == 2
+            rd_mode = reg == 1 and write is None
+
+            if n == 0:
+                gate, rise, fall = hblank, hblank and not last_hblank, last_hblank and not hblank
+                ext, use_ext = dot and not last_dot, t.mode & 0x100
+            elif n == 1:
+                gate, rise, fall = vblank, vblank and not last_vblank, last_vblank and not vblank
+                ext, use_ext = hblank and not last_hblank, t.mode & 0x100
+            else:
+                gate = rise = fall = False
+                ext, use_ext = edge % 8 == 0, t.mode & 0x200    # free-running divider
+
+            mode = t.mode
+            run, sync_zero = True, False
+            if t.mode & 1:
+                sync = (t.mode >> 1) & 3
+                if n == 2:
+                    run = sync in (1, 2)
+                elif sync == 0:                 # pause while the gate is high
+                    run = not gate
+                elif sync == 1:                 # zero as the gate falls
+                    sync_zero = fall
+                elif sync == 2:                 # zero as it rises, count while it is high
+                    run, sync_zero = gate, rise
+                else:                           # count while high, then run freely
+                    run = gate
+                    if fall:
+                        mode &= ~1
+            tick = run and (ext if use_ext else True)
+
+            count, hold, zero = t.count, False, False
+            target_hit = max_hit = False
+            if wr_mode:
+                mode = lane_merge(t.mode, write[0], write[1]) & 0x3FF
+                count, hold = 0, True
+                target_hit = t.target == 0
+            elif wr_count:
+                count, hold = lane_merge(t.count, write[0], write[1]) & 0xFFFF, True
+            elif t.zero:
+                count, hold = 0, True
+            elif sync_zero:
+                count = 0
+            elif not t.hold and tick:
+                max_hit = t.count == 0xFFFF
+                count = (t.count + 1) & 0xFFFF
+                target_hit = count == t.target
+                zero = target_hit and bool(t.mode & 8) and 0 < t.target < 0xFFFF
+            target = lane_merge(t.target, write[0], write[1]) & 0xFFFF if wr_target else t.target
+
+            if wr_mode:
+                fire = target_hit and bool(mode & 0x10)
+                irq_done, intf = fire, not fire
+            else:
+                fire = (((target_hit and bool(t.mode & 0x10)) or (max_hit and bool(t.mode & 0x20)))
+                        and (not t.irq_done or bool(t.mode & 0x40)))
+                irq_done = t.irq_done or fire
+                intf = (t.intf != fire) if t.mode & 0x80 else not fire
+            if t.intf and not intf:
+                self.rises.append((edge, n))
+
+            t.reached_target = (t.reached_target and not rd_mode) or target_hit
+            t.reached_max = (t.reached_max and not rd_mode) or max_hit
+            t.count, t.mode, t.target = count, mode, target
+            t.hold, t.zero, t.intf, t.irq_done = hold, zero, intf, irq_done
+        self.last = self.levels
+        self.edge = edge
+
+
+#--------------------------------------------------------------------------------------
+# CPU
+#--------------------------------------------------------------------------------------
+class Cpu:
+    def __init__(self, memory, reset_pc=RESET_PC):
+        self.mem = memory
+        self.r = [0] * 32
+        self.hi = 0
+        self.lo = 0
+        self.pc = reset_pc
+        self.npc = (reset_pc + 4) & M32
+        # Load in its delay slot (applied after the current instruction) and the load the
+        # current instruction issues.
+        self.ld_reg = 0
+        self.ld_val = 0
+        self.next_ld_reg = 0
+        self.next_ld_val = 0
+        self.branch_in_slot = False
+        self.events = []
+        self.hazards = []
+        self.done = False
+        self.status = None
+        self.steps = 0
+        self.cur_pc = reset_pc
+        self.scratchpad = bytearray(SCRATCHPAD_SIZE)
+        self.cache_control = 0
+        self.icache = {}                 # line -> [tag, valid bits, four words]
+        self.gte = [0] * 64              # GTE data registers 0-31, control 32-63
+        # COP0
+        self.sr = 0x00400000             # BEV set from reset
+        self.cause = 0
+        self.epc = 0
+        self.badvaddr = 0
+        self.irq_stat = 0                # interrupt controller
+        self.irq_mask = 0
+        self.irq_src = 0
+        self.timers = Timers()           # root counters
+        # Timing from the RTL trace: the cycle of each timed access (T records, None
+        # when there is no RTL trace) and of each interrupt taken (Q records)
+        self.stamps = None
+        self.interrupt_cycles = {}
+        # Interrupt replay
+        self.replay_interrupts = False
+        self.interrupt_points = set()
+        self.irq_waiting = 0             # instructions the pending interrupt has waited
+        self.irq_latency = []
+        self.irq_missed = []
+
+    # Register access ---------------------------------------------------------------
+    def rd(self, reg):
+        if reg and reg == self.ld_reg:
+            self.hazards.append((self.cur_pc, reg))
+        return self.r[reg]
+
+    def wr(self, reg, value):
+        if reg == 0:
+            return
+        value &= M32
+        self.r[reg] = value
+        if reg == self.ld_reg:
+            self.ld_reg = 0
+        self.events.append(("R", reg, value, self.cur_pc))
+
+    def wr_load(self, reg, value):
+        if reg == 0:
+            return
+        value &= M32
+        if reg == self.ld_reg:
+            self.ld_reg = 0
+        self.next_ld_reg = reg
+        self.next_ld_val = value
+        self.events.append(("R", reg, value, self.cur_pc))
+
+    def branch(self, target, taken=True):
+        if self.branch_in_slot:
+            raise CpuError(f"branch at {self.cur_pc:08x} is in a branch delay slot")
+        self.slot_follows = True
+        if taken:
+            self.npc = target & M32
+
+    # Memory access -------------------------------------------------------------------
+    @staticmethod
+    def internal(vaddr):
+        """'spad' or 'ctrl' for a CPU-internal data address, else None."""
+        phys = Memory.translate(vaddr)
+        if SCRATCHPAD <= phys < SCRATCHPAD + SCRATCHPAD_SIZE:
+            if vaddr >> 29 == 5:
+                raise CpuError(f"scratchpad through kseg1 ({vaddr:08x}) is a bus access "
+                               "on the PS1; ps1_cpu serves it from the scratchpad")
+            return "spad"
+        if phys & ~3 == CACHE_CONTROL:
+            return "ctrl"
+        if vaddr >= 0xC0000000:
+            raise CpuError(f"kseg2 address {vaddr:08x} is not modeled")
+        return None
+
+    @staticmethod
+    def peripheral_stub(phys):
+        """True for a word address in one of the peripheral stubs' windows."""
+        return any(base <= phys <= top for base, top in PERIPHERAL_STUBS)
+
+    def user_mode(self):
+        return bool(self.sr & 0x2)
+
+    def check_data_address(self, addr, align, store):
+        if addr & (align - 1) or (self.user_mode() and addr >= 0x80000000):
+            raise Trap(EXC_ADES if store else EXC_ADEL, badvaddr=addr)
+
+    def fetch_word(self, vaddr):
+        if vaddr & 3 or (self.user_mode() and vaddr >= 0x80000000):
+            raise Trap(EXC_ADEL, badvaddr=vaddr)
+        if vaddr >= 0xC0000000 or self.internal(vaddr):
+            raise CpuError(f"instruction fetch from {vaddr:08x}")
+        phys = Memory.translate(vaddr)
+        if vaddr >= 0xA0000000 or not self.cache_control & 0x800:
+            return self.mem.read_word(phys)
+        index, word, tag = (phys >> 4) & 0xFF, (phys >> 2) & 3, phys >> 12
+        line = self.icache.get(index)
+        if line and line[0] == tag and line[1] & (1 << word):
+            return line[2][word]
+        if not line or line[0] != tag:
+            line = self.icache[index] = [tag, 0, [0, 0, 0, 0]]
+        line[1] |= 1 << word
+        line[2][word] = self.mem.read_word(phys)
+        return line[2][word]
+
+    def irq_line(self):
+        """Cause.IP2: the interrupt controller's output."""
+        return int(bool(self.irq_stat & self.irq_mask))
+
+    def next_stamp(self, phys):
+        """The cycle the RTL committed this timed access in (None without a trace)."""
+        if self.stamps is None:
+            return None
+        if not self.stamps:
+            raise CpuError(f"the RTL trace has no T record for the access to {phys:08x}")
+        return self.stamps.popleft()
+
+    def sync(self, cycle):
+        """Step the root counters to cycle and latch the timer interrupts I_STAT has
+        seen by then (a line that rises at edge e sets its I_STAT bit at edge e + 1)."""
+        self.timers.advance(cycle)
+        self.latch_timer_irqs(lambda edge: edge + 1 <= cycle - 1)
+
+    def latch_timer_irqs(self, due):
+        kept = []
+        for edge, n in self.timers.rises:
+            if due(edge):
+                self.irq_stat |= 1 << (4 + n)
+            else:
+                kept.append((edge, n))
+        self.timers.rises = kept
+
+    def load_word(self, vaddr):
+        if self.sr & 0x10000:
+            raise CpuError(f"load from {vaddr:08x} with SR.IsC set is not modeled")
+        phys = Memory.translate(vaddr) & ~3
+        if phys in (I_STAT, I_MASK):
+            cycle = self.next_stamp(phys)
+            if cycle is not None:
+                self.sync(cycle)
+            return self.irq_stat if phys == I_STAT else self.irq_mask
+        if TIMER_BASE <= phys <= TIMER_TOP:
+            cycle = self.next_stamp(phys)
+            if cycle is None:
+                raise CpuError(f"reading {phys:08x} (root counters) needs the RTL's cycles")
+            self.sync(cycle)
+            return self.timers.access(cycle, phys)
+        if self.peripheral_stub(phys):
+            return 0
+        target = self.internal(vaddr)
+        if target == "spad":
+            offset = Memory.translate(vaddr) & (SCRATCHPAD_SIZE - 4)
+            return int.from_bytes(self.scratchpad[offset:offset + 4], "little")
+        if target == "ctrl":
+            return self.cache_control
+        return self.mem.read_word(Memory.translate(vaddr))
+
+    def store(self, vaddr, data, byte_enable):
+        phys = Memory.translate(vaddr) & ~3
+        mask = 0
+        for lane in range(4):
+            if byte_enable & (1 << lane):
+                mask |= 0xFF << (8 * lane)
+        target = self.internal(vaddr)
+        if target == "ctrl":
+            self.cache_control = (self.cache_control & ~mask) | (data & mask)
+            return
+        if self.sr & 0x10000:                             # SR.IsC: to the cache only
+            index, word = (phys >> 4) & 0xFF, (phys >> 2) & 3
+            line = self.icache.setdefault(index, [None, 0, [0, 0, 0, 0]])
+            if self.cache_control & 0x4:                  # tag test: invalidate the line
+                line[0], line[1] = data >> 12, 0
+            else:
+                line[2][word] = (line[2][word] & ~mask) | (data & mask)
+            return
+        if target == "spad":
+            offset = phys & (SCRATCHPAD_SIZE - 4)
+            for lane in range(4):
+                if byte_enable & (1 << lane):
+                    self.scratchpad[offset + lane] = (data >> (8 * lane)) & 0xFF
+            return
+        self.events.append(("S", phys, byte_enable, data & mask, self.cur_pc))
+        if phys == TB_CTRL:
+            if byte_enable != 0xF:
+                raise CpuError("the control port takes word stores only")
+            self.done = True
+            self.status = data & M32
+            return
+        if phys == TB_IRQ:
+            if byte_enable != 0xF:
+                raise CpuError("the interrupt port takes word stores only")
+            source = data & 0x7FF
+            self.irq_stat |= source & ~self.irq_src
+            self.irq_src = source
+            return
+        if phys == TB_GPU:
+            if byte_enable != 0xF:
+                raise CpuError("the GPU-timing port takes word stores only")
+            cycle = self.next_stamp(phys)
+            if cycle is None:
+                raise CpuError("the GPU-timing port needs the RTL's cycles")
+            # The bench's register takes the value at the next edge; the counters see it
+            # one edge later
+            self.timers.set_lines(data, cycle + 2)
+            return
+        if phys in (I_STAT, I_MASK):
+            cycle = self.next_stamp(phys)
+            if cycle is not None:
+                self.sync(cycle)
+            if phys == I_STAT:
+                self.irq_stat &= (data | ~mask) & 0x7FF
+            else:
+                self.irq_mask = ((self.irq_mask & ~mask) | (data & mask)) & 0x7FF
+            if cycle is not None:                     # rises latched at the same edge
+                self.latch_timer_irqs(lambda edge: edge + 1 == cycle)
+            return
+        if TIMER_BASE <= phys <= TIMER_TOP:
+            cycle = self.next_stamp(phys)
+            if cycle is None:
+                raise CpuError(f"writing {phys:08x} (root counters) needs the RTL's cycles")
+            self.sync(cycle)
+            self.timers.access(cycle, phys, (data, byte_enable))
+            return
+        if self.peripheral_stub(phys):
+            return
+        self.mem.write_word(phys, data, byte_enable)
+
+    # Execution -----------------------------------------------------------------------
+    def interrupt_pending(self):
+        ip = (self.cause & 0x300) | (self.irq_line() << 10)
+        return bool(self.sr & 1) and bool(ip & self.sr & 0xFF00)
+
+    def enter_exception(self, code, epc_pc, in_slot, badvaddr=None, ce=0):
+        """Exception entry: Cause, EPC, BadVAddr, the KU/IE stack, and the vector."""
+        # A load in its delay slot completes; a load the faulting instruction issued
+        # does not happen.
+        if self.ld_reg:
+            self.r[self.ld_reg] = self.ld_val
+        self.ld_reg = 0
+        self.next_ld_reg = 0
+        self.r[0] = 0
+        self.epc = (epc_pc - 4) & M32 if in_slot else epc_pc
+        self.cause = (self.cause & 0x300) | (code << 2) | (ce << 28) | (int(in_slot) << 31)
+        if badvaddr is not None:
+            self.badvaddr = badvaddr & M32
+        self.sr = (self.sr & ~0x3F) | ((self.sr << 2) & 0x3F)
+        self.pc = 0xBFC00180 if self.sr & 0x00400000 else 0x80000080
+        self.npc = (self.pc + 4) & M32
+        self.branch_in_slot = False
+        self.events.append(("X", code, int(in_slot), self.epc, self.badvaddr))
+
+    def step(self):
+        # Interrupts, replayed at the instruction counts where the RTL took them; the
+        # root counters are first stepped to the cycle the RTL took the interrupt in
+        cycle = self.interrupt_cycles.get(self.steps)
+        if cycle is not None:
+            self.sync(cycle)
+        pending = self.interrupt_pending()
+        if pending and not self.replay_interrupts:
+            self.enter_exception(EXC_INT, self.pc, self.branch_in_slot)
+            return
+        if self.steps in self.interrupt_points:
+            self.interrupt_points.discard(self.steps)
+            if not pending:
+                raise CpuError(f"the RTL takes an interrupt before instruction #{self.steps} "
+                               f"({self.pc:08x}), where none is pending and enabled")
+            self.irq_latency.append(self.irq_waiting)
+            self.irq_waiting = 0
+            self.enter_exception(EXC_INT, self.pc, self.branch_in_slot)
+            return
+        if pending:
+            self.irq_waiting += 1
+        elif self.irq_waiting:
+            self.irq_missed.append((self.steps, self.pc, self.irq_waiting))
+            self.irq_waiting = 0
+
+        pc = self.pc
+        self.cur_pc = pc
+        in_slot = self.branch_in_slot
+        self.slot_follows = False
+        try:
+            try:
+                instr = self.fetch_word(pc)
+            except Trap:
+                self.events.append(("I", pc, None))
+                raise
+            self.events.append(("I", pc, instr))
+            self.pc = self.npc
+            self.npc = (self.npc + 4) & M32
+            self.execute(instr, pc)
+        except Trap as trap:
+            self.steps += 1
+            self.enter_exception(trap.code, pc, in_slot, trap.badvaddr, trap.ce)
+            return
+        self.branch_in_slot = self.slot_follows
+        # The load issued by the previous instruction lands now; the one issued by this
+        # instruction becomes the pending load.
+        if self.ld_reg:
+            self.r[self.ld_reg] = self.ld_val
+        self.ld_reg, self.ld_val = self.next_ld_reg, self.next_ld_val
+        self.next_ld_reg = 0
+        self.r[0] = 0
+        self.steps += 1
+
+    def run(self, max_steps):
+        while not self.done:
+            if self.steps >= max_steps:
+                raise CpuError(f"no end-of-test store within {max_steps} instructions")
+            self.step()
+        # A pending load may still be in its delay slot; let it land.
+        if self.ld_reg:
+            self.r[self.ld_reg] = self.ld_val
+            self.ld_reg = 0
+
+    def execute(self, ins, pc):
+        op = ins >> 26
+        rs = (ins >> 21) & 31
+        rt = (ins >> 16) & 31
+        rd = (ins >> 11) & 31
+        sa = (ins >> 6) & 31
+        fn = ins & 63
+        imm = ins & 0xFFFF
+        simm = s16(imm)
+
+        if op == 0:
+            if fn == 0x00:
+                self.wr(rd, self.rd(rt) << sa)
+            elif fn == 0x02:
+                self.wr(rd, self.rd(rt) >> sa)
+            elif fn == 0x03:
+                self.wr(rd, s32(self.rd(rt)) >> sa)
+            elif fn == 0x04:
+                self.wr(rd, self.rd(rt) << (self.rd(rs) & 31))
+            elif fn == 0x06:
+                self.wr(rd, self.rd(rt) >> (self.rd(rs) & 31))
+            elif fn == 0x07:
+                self.wr(rd, s32(self.rd(rt)) >> (self.rd(rs) & 31))
+            elif fn == 0x08:
+                self.branch(self.rd(rs))
+            elif fn == 0x09:
+                target = self.rd(rs)
+                self.wr(rd, pc + 8)
+                self.branch(target)
+            elif fn == 0x0C:
+                raise Trap(EXC_SYS)
+            elif fn == 0x0D:
+                raise Trap(EXC_BP)
+            elif fn == 0x10:
+                self.wr(rd, self.hi)
+            elif fn == 0x11:
+                self.hi = self.rd(rs)
+            elif fn == 0x12:
+                self.wr(rd, self.lo)
+            elif fn == 0x13:
+                self.lo = self.rd(rs)
+            elif fn == 0x18:
+                product = s32(self.rd(rs)) * s32(self.rd(rt))
+                self.lo = product & M32
+                self.hi = (product >> 32) & M32
+            elif fn == 0x19:
+                product = self.rd(rs) * self.rd(rt)
+                self.lo = product & M32
+                self.hi = (product >> 32) & M32
+            elif fn == 0x1A:
+                self.divide_signed(self.rd(rs), self.rd(rt))
+            elif fn == 0x1B:
+                num, den = self.rd(rs), self.rd(rt)
+                if den == 0:
+                    self.lo = M32
+                    self.hi = num
+                else:
+                    self.lo = num // den
+                    self.hi = num % den
+            elif fn in (0x20, 0x22):
+                a, b = s32(self.rd(rs)), s32(self.rd(rt))
+                result = a + b if fn == 0x20 else a - b
+                if not -(1 << 31) <= result < (1 << 31):
+                    raise Trap(EXC_OV)
+                self.wr(rd, result)
+            elif fn == 0x21:
+                self.wr(rd, self.rd(rs) + self.rd(rt))
+            elif fn == 0x23:
+                self.wr(rd, self.rd(rs) - self.rd(rt))
+            elif fn == 0x24:
+                self.wr(rd, self.rd(rs) & self.rd(rt))
+            elif fn == 0x25:
+                self.wr(rd, self.rd(rs) | self.rd(rt))
+            elif fn == 0x26:
+                self.wr(rd, self.rd(rs) ^ self.rd(rt))
+            elif fn == 0x27:
+                self.wr(rd, ~(self.rd(rs) | self.rd(rt)))
+            elif fn == 0x2A:
+                self.wr(rd, int(s32(self.rd(rs)) < s32(self.rd(rt))))
+            elif fn == 0x2B:
+                self.wr(rd, int(self.rd(rs) < self.rd(rt)))
+            else:
+                raise Trap(EXC_RI)
+        elif op == 1:
+            # Canonical REGIMM encodings only; aoR3000 treats the others as reserved.
+            if rt not in (0x00, 0x01, 0x10, 0x11):
+                raise CpuError(f"non-canonical REGIMM {ins:08x} at {pc:08x}")
+            value = s32(self.rd(rs))
+            taken = value >= 0 if rt & 1 else value < 0
+            if rt & 0x10:
+                self.wr(31, pc + 8)
+            self.branch(pc + 4 + (simm << 2), taken)
+        elif op in (2, 3):
+            if op == 3:
+                self.wr(31, pc + 8)
+            self.branch(((pc + 4) & 0xF0000000) | ((ins & 0x03FFFFFF) << 2))
+        elif op in (4, 5):
+            equal = self.rd(rs) == self.rd(rt)
+            self.branch(pc + 4 + (simm << 2), equal if op == 4 else not equal)
+        elif op in (6, 7):
+            value = s32(self.rd(rs))
+            self.branch(pc + 4 + (simm << 2), value <= 0 if op == 6 else value > 0)
+        elif op == 8:
+            result = s32(self.rd(rs)) + simm
+            if not -(1 << 31) <= result < (1 << 31):
+                raise Trap(EXC_OV)
+            self.wr(rt, result)
+        elif op == 9:
+            self.wr(rt, self.rd(rs) + simm)
+        elif op == 10:
+            self.wr(rt, int(s32(self.rd(rs)) < simm))
+        elif op == 11:
+            self.wr(rt, int(self.rd(rs) < (simm & M32)))
+        elif op == 12:
+            self.wr(rt, self.rd(rs) & imm)
+        elif op == 13:
+            self.wr(rt, self.rd(rs) | imm)
+        elif op == 14:
+            self.wr(rt, self.rd(rs) ^ imm)
+        elif op == 15:
+            self.wr(rt, imm << 16)
+        elif op == 16:
+            self.execute_cop0(ins, rs, rt, rd)
+        elif op == 18 and self.sr & 0x40000000:
+            self.execute_cop2(ins, rs, rt, rd, pc)
+        elif op in (17, 18, 19):
+            cop = op - 16
+            if self.sr & (1 << (28 + cop)):
+                raise CpuError(f"COP{cop} instruction {ins:08x} at {pc:08x} with CU{cop} set "
+                               "is not modeled")
+            raise Trap(EXC_CPU, ce=cop)
+        elif op in (32, 33, 34, 35, 36, 37, 38):
+            self.execute_load(op, rs, rt, simm, pc)
+        elif op in (40, 41, 42, 43, 46):
+            self.execute_store(op, rs, rt, simm, pc)
+        elif op in (50, 58):                              # LWC2, SWC2
+            if not self.sr & 0x40000000:
+                raise Trap(EXC_CPU, ce=2)
+            addr = (self.rd(rs) + simm) & M32
+            self.check_data_address(addr, 4, store=op == 58)
+            if op == 50:
+                self.gte_write(rt, self.load_word(addr))
+            else:
+                self.store(addr, self.gte_read(rt), 0xF)
+        elif op in (48, 49, 51, 56, 57, 59):
+            raise CpuError(f"LWCn/SWCn {ins:08x} at {pc:08x} is not modeled")
+        else:
+            raise Trap(EXC_RI)
+
+    def execute_cop0(self, ins, rs, rt, rd):
+        if self.user_mode() and not self.sr & 0x10000000:
+            raise Trap(EXC_CPU, ce=0)
+        if rs == 0:                                       # MFC0: delayed like a load
+            if rd == 8:
+                value = self.badvaddr
+            elif rd == 12:
+                value = self.sr
+            elif rd == 13:
+                value = self.cause | (self.irq_line() << 10)
+            elif rd == 14:
+                value = self.epc
+            elif rd == 15:
+                value = PRID
+            else:
+                raise CpuError(f"MFC0 from COP0 register {rd} is not modeled")
+            self.wr_load(rt, value)
+        elif rs == 4:                                     # MTC0
+            value = self.rd(rt)
+            if rd == 12:
+                self.sr = (self.sr & ~SR_WRITE_MASK) | (value & SR_WRITE_MASK)
+            elif rd == 13:
+                self.cause = (self.cause & ~CAUSE_WRITE_MASK) | (value & CAUSE_WRITE_MASK)
+            elif rd in (8, 14, 15):
+                pass                                      # read-only
+            else:
+                raise CpuError(f"MTC0 to COP0 register {rd} is not modeled")
+        elif rs & 0x10 and ins & 0x3F == 0x10:            # RFE
+            self.sr = (self.sr & ~0xF) | ((self.sr >> 2) & 0xF)
+        else:
+            raise CpuError(f"COP0 instruction {ins:08x} is not modeled")
+
+    # GTE registers -------------------------------------------------------------------
+    GTE_SIGNED16 = (1, 3, 5, 8, 9, 10, 11, 32 + 4, 32 + 12, 32 + 20, 32 + 26, 32 + 27,
+                    32 + 29, 32 + 30)
+    GTE_UNSIGNED16 = (7, 16, 17, 18, 19)
+
+    def gte_write(self, index, value):
+        value &= M32
+        g = self.gte
+        if index in self.GTE_SIGNED16:
+            g[index] = (s16(value)) & M32
+        elif index in self.GTE_UNSIGNED16:
+            g[index] = value & 0xFFFF
+        elif index == 15:                                 # SXYP: push the SXY FIFO
+            g[12], g[13], g[14] = g[13], g[14], value
+        elif index == 28:                                 # IRGB: set IR1-3
+            g[28] = value & 0x7FFF
+            for k in range(3):
+                g[9 + k] = s16(((value >> (5 * k)) & 0x1F) * 0x80) & M32
+        elif index == 30:                                 # LZCS: count leading sign bits
+            g[30] = value
+            sign = value >> 31
+            count = 0
+            while count < 32 and (value >> (31 - count)) & 1 == sign:
+                count += 1
+            g[31] = count
+        elif index in (29, 31):                           # ORGB, LZCR: read-only
+            pass
+        elif index == 32 + 31:                            # FLAG
+            flag = value & 0x7FFFF000
+            g[index] = flag | (0x80000000 if flag & 0x7F87E000 else 0)
+        else:
+            g[index] = value
+
+    def gte_read(self, index):
+        g = self.gte
+        if index == 15:
+            return g[14]
+        if index in (28, 29):                             # ORGB from IR1-3
+            value = 0
+            for k in range(3):
+                ir = s32(g[9 + k])
+                value |= min(max(int(ir / 0x80), 0), 0x1F) << (5 * k)
+            return value
+        return g[index]
+
+    def execute_cop2(self, ins, rs, rt, rd, pc):
+        if rs == 0:                                       # MFC2
+            self.wr_load(rt, self.gte_read(rd))
+        elif rs == 2:                                     # CFC2
+            self.wr_load(rt, self.gte_read(32 + rd))
+        elif rs == 4:                                     # MTC2
+            self.gte_write(rd, self.rd(rt))
+        elif rs == 6:                                     # CTC2
+            self.gte_write(32 + rd, self.rd(rt))
+        elif rs & 0x10:
+            self.gte_command(ins & 0x1FFFFFF, pc)
+        else:
+            raise CpuError(f"COP2 form {ins:08x} at {pc:08x} is not modeled")
+
+    # GTE commands ----------------------------------------------------------------------
+    UNR = [max(0, (0x40000 // (i + 0x100) + 1) // 2 - 0x101) for i in range(257)]
+
+    def gte_flag(self, bit):
+        self.gte_flags |= 1 << bit
+
+    def gte_mac_check(self, index, value):
+        """Check a MAC1-3 accumulation against 44 bits and wrap it to 44 bits."""
+        if value > 0x7FFFFFFFFFF:
+            self.gte_flag(31 - index)
+        elif value < -0x80000000000:
+            self.gte_flag(28 - index)
+        value &= (1 << 44) - 1
+        return value - (1 << 44) if value >> 43 else value
+
+    def gte_mac0_check(self, value):
+        if value > 0x7FFFFFFF:
+            self.gte_flag(16)
+        elif value < -0x80000000:
+            self.gte_flag(15)
+        return value
+
+    def gte_sat(self, value, low, high, bit):
+        if value < low:
+            self.gte_flag(bit)
+            return low
+        if value > high:
+            self.gte_flag(bit)
+            return high
+        return value
+
+    def gte_set_mac_ir(self, index, value, shift, lm):
+        """MAC<index> = value >> shift (32 bits); IR<index> saturated (FLAG 24-22)."""
+        mac = s32(value >> shift)
+        self.gte[24 + index] = mac & M32
+        self.gte[8 + index] = self.gte_sat(mac, 0 if lm else -0x8000, 0x7FFF, 25 - index) & M32
+
+    def gte_matrix(self, mx):
+        c, g = self.gte[32:], self.gte
+        def pair(word):
+            return s16(word), s16(word >> 16)
+        def mat(base):
+            a, b = pair(c[base]); cc, d = pair(c[base + 1]); e, f = pair(c[base + 2])
+            h, i = pair(c[base + 3]); j = s16(c[base + 4])
+            return [[a, b, cc], [d, e, f], [h, i, j]]
+        if mx == 3:                                       # garbage matrix (psx-spx)
+            r = g[6] & 0xFF
+            rt = mat(0)
+            return [[-r * 16, r * 16, s32(g[8])], [rt[0][2]] * 3, [rt[1][1]] * 3]
+        return mat([0, 8, 16][mx])
+
+    def gte_vector(self, vx):
+        g = self.gte
+        if vx == 3:
+            return [s32(g[9]), s32(g[10]), s32(g[11])]
+        return [s16(g[2 * vx]), s16(g[2 * vx] >> 16), s32(g[2 * vx + 1])]
+
+    def gte_row(self, index, translation, row, vector):
+        acc = translation << 12
+        for m, v in zip(row, vector):
+            acc = self.gte_mac_check(index, acc + m * v)
+        return acc
+
+    def gte_divide(self):
+        h, sz3 = self.gte[32 + 26] & 0xFFFF, self.gte[19]
+        if h < sz3 * 2:
+            z = 16 - sz3.bit_length()
+            n = h << z
+            d = sz3 << z
+            u = self.UNR[(d - 0x7FC0) >> 7] + 0x101
+            d = (0x2000080 - d * u) >> 8
+            d = (0x0000080 + d * u) >> 8
+            return min(0x1FFFF, (n * d + 0x8000) >> 16)
+        self.gte_flag(17)
+        return 0x1FFFF
+
+    def gte_rtp(self, vx, shift, lm, last):
+        g, c = self.gte, self.gte[32:]
+        rt, v = self.gte_matrix(0), self.gte_vector(vx)
+        tr = [s32(c[5]), s32(c[6]), s32(c[7])]
+        macs = [self.gte_row(k + 1, tr[k], rt[k], v) for k in range(3)]
+        self.gte_set_mac_ir(1, macs[0], shift, lm)
+        self.gte_set_mac_ir(2, macs[1], shift, lm)
+        mac3 = s32(macs[2] >> shift)
+        g[27] = mac3 & M32
+        if not -0x8000 <= macs[2] >> 12 <= 0x7FFF:       # IR3's flag: MAC3 >> 12, lm=0
+            self.gte_flag(22)
+        g[11] = min(max(mac3, 0 if lm else -0x8000), 0x7FFF) & M32
+        g[16], g[17], g[18] = g[17], g[18], g[19]
+        g[19] = self.gte_sat(macs[2] >> 12, 0, 0xFFFF, 18)
+        n = self.gte_divide()
+        ir1, ir2 = s32(g[9]), s32(g[10])
+        sx = self.gte_sat(self.gte_mac0_check(n * ir1 + s32(c[24])) >> 16, -0x400, 0x3FF, 14)
+        sy = self.gte_sat(self.gte_mac0_check(n * ir2 + s32(c[25])) >> 16, -0x400, 0x3FF, 13)
+        g[12], g[13], g[14] = g[13], g[14], ((sy & 0xFFFF) << 16) | (sx & 0xFFFF)
+        if last:
+            depth = self.gte_mac0_check(n * s16(c[27]) + s32(c[28]))
+            g[24] = depth & M32
+            g[8] = self.gte_sat(depth >> 12, 0, 0x1000, 12) & M32
+
+    # Colour and lighting commands: opcode -> vertex count
+    GTE_COLOUR = {0x1E: 1, 0x20: 3, 0x1B: 1, 0x3F: 3, 0x13: 1, 0x16: 3, 0x1C: 1, 0x14: 1,
+                  0x29: 1, 0x10: 1, 0x2A: 3, 0x11: 1, 0x3D: 1, 0x3E: 1}
+
+    def gte_matvec(self, mx, translation, vector, shift, lm):
+        m = self.gte_matrix(mx)
+        macs = [self.gte_row(k + 1, translation[k], m[k], vector) for k in range(3)]
+        for k in range(3):
+            self.gte_set_mac_ir(k + 1, macs[k], shift, lm)
+
+    def gte_ir(self):
+        return [s32(self.gte[9]), s32(self.gte[10]), s32(self.gte[11])]
+
+    def gte_rgb_times_ir(self):
+        rgbc, ir = self.gte[6], self.gte_ir()
+        return [((rgbc >> (8 * k)) & 0xFF) * ir[k] << 4 for k in range(3)]
+
+    def gte_interpolate(self, values, shift, lm):
+        """MAC = MAC + (FC - MAC) * IR0, from MAC = values (psx-spx's depth cue)."""
+        c = self.gte[32:]
+        fc = [s32(c[21]), s32(c[22]), s32(c[23])]
+        for k in range(3):
+            self.gte_set_mac_ir(k + 1, self.gte_mac_check(k + 1, (fc[k] << 12) - values[k]),
+                                shift, False)
+        ir, ir0 = self.gte_ir(), s32(self.gte[8])
+        for k in range(3):
+            self.gte_set_mac_ir(k + 1, self.gte_mac_check(k + 1, ir[k] * ir0 + values[k]),
+                                shift, lm)
+
+    def gte_push_rgb(self):
+        g = self.gte
+        colour = (g[6] >> 24) << 24
+        for k in range(3):
+            colour |= self.gte_sat(s32(g[25 + k]) >> 4, 0, 0xFF, 21 - k) << (8 * k)
+        g[20], g[21], g[22] = g[21], g[22], colour
+
+    def gte_colour(self, opcode, shift, lm):
+        c = self.gte[32:]
+        bk = [s32(c[13]), s32(c[14]), s32(c[15])]
+        for vertex in range(self.GTE_COLOUR[opcode]):
+            if opcode in (0x1E, 0x20, 0x1B, 0x3F, 0x13, 0x16):     # light matrix
+                self.gte_matvec(1, [0, 0, 0], self.gte_vector(vertex), shift, lm)
+            if opcode in (0x1E, 0x20, 0x1B, 0x3F, 0x13, 0x16, 0x1C, 0x14):  # colour matrix
+                self.gte_matvec(2, bk, self.gte_ir(), shift, lm)
+            if opcode in (0x1B, 0x3F, 0x1C):                       # NCCS, NCCT, CC
+                values = self.gte_rgb_times_ir()
+                for k in range(3):
+                    self.gte_set_mac_ir(k + 1, self.gte_mac_check(k + 1, values[k]), shift, lm)
+            elif opcode in (0x13, 0x16, 0x14, 0x29):               # NCDS, NCDT, CDP, DCPL
+                self.gte_interpolate(self.gte_rgb_times_ir(), shift, lm)
+            elif opcode in (0x10, 0x2A):                           # DPCS, DPCT
+                colour = self.gte[6] if opcode == 0x10 else self.gte[20]
+                self.gte_interpolate([((colour >> (8 * k)) & 0xFF) << 16 for k in range(3)],
+                                     shift, lm)
+            elif opcode == 0x11:                                   # INTPL
+                self.gte_interpolate([ir << 12 for ir in self.gte_ir()], shift, lm)
+            elif opcode in (0x3D, 0x3E):                           # GPF, GPL
+                ir, ir0 = self.gte_ir(), s32(self.gte[8])
+                for k in range(3):
+                    base = s32(self.gte[25 + k]) << shift if opcode == 0x3E else 0
+                    self.gte_set_mac_ir(k + 1, self.gte_mac_check(k + 1, ir[k] * ir0 + base),
+                                        shift, lm)
+            self.gte_push_rgb()
+
+    def gte_command(self, command, pc):
+        g, c = self.gte, self.gte[32:]
+        opcode, sf, lm = command & 0x3F, (command >> 19) & 1, (command >> 10) & 1
+        mx, vx, cv = (command >> 17) & 3, (command >> 15) & 3, (command >> 13) & 3
+        shift = 12 * sf
+        self.gte_flags = 0
+        if opcode == 0x01:                                # RTPS
+            self.gte_rtp(0, shift, lm, True)
+        elif opcode == 0x30:                              # RTPT
+            for vertex in range(3):
+                self.gte_rtp(vertex, shift, lm, vertex == 2)
+        elif opcode == 0x06:                              # NCLIP
+            sx = [s16(g[12 + k]) for k in range(3)]
+            sy = [s16(g[12 + k] >> 16) for k in range(3)]
+            value = (sx[0] * sy[1] + sx[1] * sy[2] + sx[2] * sy[0]
+                     - sx[0] * sy[2] - sx[1] * sy[0] - sx[2] * sy[1])
+            g[24] = self.gte_mac0_check(value) & M32
+        elif opcode in (0x2D, 0x2E):                      # AVSZ3, AVSZ4
+            if opcode == 0x2D:
+                value = s16(c[29]) * (g[17] + g[18] + g[19])
+            else:
+                value = s16(c[30]) * (g[16] + g[17] + g[18] + g[19])
+            g[24] = self.gte_mac0_check(value) & M32
+            g[7] = self.gte_sat(value >> 12, 0, 0xFFFF, 18)
+        elif opcode == 0x28:                              # SQR
+            for k in range(1, 4):
+                ir = s32(g[8 + k])
+                self.gte_set_mac_ir(k, self.gte_mac_check(k, ir * ir), shift, lm)
+        elif opcode == 0x0C:                              # OP
+            d1, d2, d3 = s16(c[0]), s16(c[2]), s16(c[4])
+            ir1, ir2, ir3 = s32(g[9]), s32(g[10]), s32(g[11])
+            for k, value in ((1, ir3 * d2 - ir2 * d3), (2, ir1 * d3 - ir3 * d1),
+                             (3, ir2 * d1 - ir1 * d2)):
+                self.gte_set_mac_ir(k, self.gte_mac_check(k, value), shift, lm)
+        elif opcode in self.GTE_COLOUR:
+            self.gte_colour(opcode, shift, lm)
+        elif opcode == 0x12:                              # MVMVA
+            m, v = self.gte_matrix(mx), self.gte_vector(vx)
+            if cv == 2:                                   # FC: bugged (DuckStation)
+                for k in range(3):
+                    partial = self.gte_mac_check(k + 1, (s32(c[21 + k]) << 12) + m[k][0] * v[0])
+                    self.gte_sat(s32(partial >> shift), -0x8000, 0x7FFF, 24 - k)
+                    value = self.gte_mac_check(k + 1, m[k][1] * v[1] + m[k][2] * v[2])
+                    self.gte_set_mac_ir(k + 1, value, shift, lm)
+            else:
+                t = [[s32(c[5]), s32(c[6]), s32(c[7])], [s32(c[13]), s32(c[14]), s32(c[15])],
+                     None, [0, 0, 0]][cv]
+                macs = [self.gte_row(k + 1, t[k], m[k], v) for k in range(3)]
+                for k in range(3):
+                    self.gte_set_mac_ir(k + 1, macs[k], shift, lm)
+        else:
+            raise CpuError(f"GTE command {opcode:02x} ({command:07x}) at {pc:08x} is not modeled")
+        flags = self.gte_flags & 0x7FFFF000
+        g[63] = flags | (0x80000000 if flags & 0x7F87E000 else 0)
+
+    def divide_signed(self, num_u, den_u):
+        num, den = s32(num_u), s32(den_u)
+        if den == 0:
+            self.lo = M32 if num >= 0 else 1
+            self.hi = num_u
+        elif num_u == 0x80000000 and den == -1:
+            self.lo = 0x80000000
+            self.hi = 0
+        else:
+            quotient = abs(num) // abs(den)
+            if (num < 0) != (den < 0):
+                quotient = -quotient
+            self.lo = quotient & M32
+            self.hi = (num - quotient * den) & M32
+
+    def execute_load(self, op, rs, rt, simm, pc):
+        addr = (self.rd(rs) + simm) & M32
+        self.check_data_address(addr, {33: 2, 37: 2, 35: 4}.get(op, 1), store=False)
+        word = self.load_word(addr & ~3)
+        shift = (addr & 3) * 8
+        if op == 32:
+            value = s32(((word >> shift) & 0xFF) << 24) >> 24
+        elif op == 36:
+            value = (word >> shift) & 0xFF
+        elif op == 33:
+            value = s32(((word >> shift) & 0xFFFF) << 16) >> 16
+        elif op == 37:
+            value = (word >> shift) & 0xFFFF
+        elif op == 35:
+            value = word
+        else:
+            # LWL/LWR merge with rt, taking a pending load of rt if there is one.
+            current = self.ld_val if rt and rt == self.ld_reg else self.r[rt]
+            if op == 34:
+                mask = 0x00FFFFFF >> shift
+                value = (current & mask) | ((word << (24 - shift)) & M32)
+            else:
+                mask = (0xFFFFFF00 << (24 - shift)) & M32
+                value = (current & mask) | (word >> shift)
+        self.wr_load(rt, value)
+
+    def execute_store(self, op, rs, rt, simm, pc):
+        addr = (self.rd(rs) + simm) & M32
+        value = self.rd(rt)
+        offset = addr & 3
+        shift = offset * 8
+        self.check_data_address(addr, {41: 2, 43: 4}.get(op, 1), store=True)
+        if op == 40:
+            self.store(addr, (value & 0xFF) << shift, 1 << offset)
+        elif op == 41:
+            self.store(addr, (value & 0xFFFF) << shift, 3 << offset)
+        elif op == 43:
+            self.store(addr, value, 0xF)
+        elif op == 42:
+            self.store(addr, value >> (24 - shift), (1 << (offset + 1)) - 1)
+        else:
+            self.store(addr, (value << shift) & M32, (0xF << offset) & 0xF)
+
+
+#--------------------------------------------------------------------------------------
+# Disassembler (diagnostics only)
+#--------------------------------------------------------------------------------------
+def disassemble(ins, pc):
+    op = ins >> 26
+    rs, rt, rd = (ins >> 21) & 31, (ins >> 16) & 31, (ins >> 11) & 31
+    sa, fn, imm = (ins >> 6) & 31, ins & 63, ins & 0xFFFF
+    n = lambda r: "$" + REG_NAMES[r]
+    btarget = (pc + 4 + (s16(imm) << 2)) & M32
+    if ins == 0:
+        return "nop"
+    if op == 0:
+        special = {0x00: "sll", 0x02: "srl", 0x03: "sra"}
+        variable = {0x04: "sllv", 0x06: "srlv", 0x07: "srav"}
+        three = {0x20: "add", 0x21: "addu", 0x22: "sub", 0x23: "subu", 0x24: "and",
+                 0x25: "or", 0x26: "xor", 0x27: "nor", 0x2A: "slt", 0x2B: "sltu"}
+        if fn in special:
+            return f"{special[fn]} {n(rd)},{n(rt)},{sa}"
+        if fn in variable:
+            return f"{variable[fn]} {n(rd)},{n(rt)},{n(rs)}"
+        if fn in three:
+            return f"{three[fn]} {n(rd)},{n(rs)},{n(rt)}"
+        if fn == 0x08:
+            return f"jr {n(rs)}"
+        if fn == 0x09:
+            return f"jalr {n(rd)},{n(rs)}"
+        if fn in (0x10, 0x12):
+            return f"{'mfhi' if fn == 0x10 else 'mflo'} {n(rd)}"
+        if fn in (0x11, 0x13):
+            return f"{'mthi' if fn == 0x11 else 'mtlo'} {n(rs)}"
+        muldiv = {0x18: "mult", 0x19: "multu", 0x1A: "div", 0x1B: "divu"}
+        if fn in muldiv:
+            return f"{muldiv[fn]} {n(rs)},{n(rt)}"
+        return {0x0C: "syscall", 0x0D: "break"}.get(fn, f".word 0x{ins:08x}")
+    if op == 1:
+        name = {0: "bltz", 1: "bgez", 0x10: "bltzal", 0x11: "bgezal"}.get(rt, "regimm?")
+        return f"{name} {n(rs)},0x{btarget:08x}"
+    if op in (2, 3):
+        target = ((pc + 4) & 0xF0000000) | ((ins & 0x03FFFFFF) << 2)
+        return f"{'j' if op == 2 else 'jal'} 0x{target:08x}"
+    if op in (4, 5):
+        return f"{'beq' if op == 4 else 'bne'} {n(rs)},{n(rt)},0x{btarget:08x}"
+    if op in (6, 7):
+        return f"{'blez' if op == 6 else 'bgtz'} {n(rs)},0x{btarget:08x}"
+    if op == 16:
+        if rs == 0:
+            return f"mfc0 {n(rt)},${rd}"
+        if rs == 4:
+            return f"mtc0 {n(rt)},${rd}"
+        if rs & 0x10 and fn == 0x10:
+            return "rfe"
+        return f"cop0 0x{ins & 0x1FFFFFF:07x}"
+    if op == 18 and rs in (0, 2, 4, 6):
+        name = {0: "mfc2", 2: "cfc2", 4: "mtc2", 6: "ctc2"}[rs]
+        return f"{name} {n(rt)},${rd}"
+    if op in (17, 18, 19):
+        return f"cop{op - 16} 0x{ins & 0x3FFFFFF:07x}"
+    if op in (50, 58):
+        return f"{'lwc2' if op == 50 else 'swc2'} ${rt},{s16(imm)}({n(rs)})"
+    immediate = {8: "addi", 9: "addiu", 10: "slti", 11: "sltiu"}
+    logical = {12: "andi", 13: "ori", 14: "xori"}
+    if op in immediate:
+        return f"{immediate[op]} {n(rt)},{n(rs)},{s16(imm)}"
+    if op in logical:
+        return f"{logical[op]} {n(rt)},{n(rs)},0x{imm:04x}"
+    if op == 15:
+        return f"lui {n(rt)},0x{imm:04x}"
+    memory = {32: "lb", 33: "lh", 34: "lwl", 35: "lw", 36: "lbu", 37: "lhu", 38: "lwr",
+              40: "sb", 41: "sh", 42: "swl", 43: "sw", 46: "swr"}
+    if op in memory:
+        return f"{memory[op]} {n(rt)},{s16(imm)}({n(rs)})"
+    return f".word 0x{ins:08x}"
+
+
+#--------------------------------------------------------------------------------------
+# Trace files
+#--------------------------------------------------------------------------------------
+def format_event(event):
+    if event[0] == "I":
+        word = "--------" if event[2] is None else f"{event[2]:08x}"
+        return f"I {event[1]:08x} {word}"
+    if event[0] == "R":
+        return f"R {event[1]:02d} {event[2]:08x} {event[3]:08x}"
+    if event[0] == "X":
+        return f"X {event[1]:02d} {event[2]} {event[3]:08x} {event[4]:08x}"
+    return f"S {event[1]:08x} {event[2]:x} {event[3]:08x} {event[4]:08x}"
+
+
+EXC_NAMES = {0: "Int", 4: "AdEL", 5: "AdES", 6: "IBE", 7: "DBE", 8: "Syscall", 9: "Bp",
+             10: "RI", 11: "CpU", 12: "Ov"}
+
+
+def interrupt_points(path):
+    """Instruction counts at which a trace takes interrupts (I records before each)."""
+    points, count = [], 0
+    with open(path, encoding="ascii") as handle:
+        for line in handle:
+            if line.startswith("I "):
+                count += 1
+            elif line.startswith("X ") and int(line.split()[1]) == EXC_INT:
+                points.append(count)
+    return points
+
+
+def timing_records(path):
+    """The RTL trace's T cycles, in order, and its Q cycles by instruction count."""
+    stamps, cycles, count = [], {}, 0
+    with open(path, encoding="ascii") as handle:
+        for line in handle:
+            if line.startswith("I "):
+                count += 1
+            elif line.startswith("T "):
+                stamps.append(int(line.split()[1]))
+            elif line.startswith("Q "):
+                cycles[count] = int(line.split()[1])
+    return stamps, cycles
+
+
+def read_trace(path):
+    """Return the I, R and S streams of a trace file as lists of tuples."""
+    streams = {"I": [], "R": [], "S": [], "X": []}
+    with open(path, encoding="ascii") as handle:
+        for number, line in enumerate(handle, 1):
+            fields = line.split()
+            if not fields or fields[0].startswith("#"):
+                continue
+            kind = fields[0]
+            if kind == "I":
+                word = None if fields[2] == "--------" else int(fields[2], 16)
+                streams["I"].append((int(fields[1], 16), word))
+            elif kind == "X":
+                streams["X"].append((int(fields[1]), int(fields[2]), int(fields[3], 16),
+                                     int(fields[4], 16)))
+            elif kind == "R":
+                pc = int(fields[3], 16) if len(fields) > 3 else None
+                streams["R"].append((int(fields[1]), int(fields[2], 16), pc))
+            elif kind == "S":
+                pc = int(fields[4], 16) if len(fields) > 4 else None
+                streams["S"].append((int(fields[1], 16), int(fields[2], 16),
+                                     int(fields[3], 16), pc))
+            elif kind not in ("T", "Q"):                # timing records: not compared
+                raise SystemExit(f"{path}:{number}: unknown trace record {kind!r}")
+    return streams
+
+
+def compare_traces(ref_path, rtl_path, context=6):
+    """Check the RTL trace against the reference. Returns a list of failure messages.
+
+    The reference stops at the end-of-test store. The RTL trace may run on past it in
+    the I and R streams (instructions that entered the pipeline after the store), so
+    the reference must be a prefix of those; the S streams must match exactly.
+    """
+    ref = read_trace(ref_path)
+    rtl = read_trace(rtl_path)
+    failures = []
+
+    def describe_i(stream, index):
+        lines = []
+        for k in range(max(0, index - context), min(len(stream), index + 1)):
+            pc, ins = stream[k]
+            marker = ">>" if k == index else "  "
+            if ins is None:
+                lines.append(f"    {marker} #{k:<6d} {pc:08x}: --------  (fetch faulted)")
+            else:
+                lines.append(f"    {marker} #{k:<6d} {pc:08x}: {ins:08x}  {disassemble(ins, pc)}")
+        return "\n".join(lines)
+
+    for k, ref_event in enumerate(ref["I"]):
+        if k >= len(rtl["I"]):
+            failures.append(f"I stream: RTL stops after {len(rtl['I'])} instructions; "
+                            f"the reference executes {len(ref['I'])}")
+            break
+        rtl_pc, rtl_ins = rtl["I"][k]
+        if rtl_pc != ref_event[0] or (ref_event[1] is not None and rtl_ins != ref_event[1]):
+            failures.append(
+                f"I stream: instruction #{k} differs\n  reference:\n{describe_i(ref['I'], k)}"
+                f"\n  RTL:\n{describe_i(rtl['I'], k)}")
+            break
+
+    for k, (reg, value, pc) in enumerate(ref["R"]):
+        if k >= len(rtl["R"]):
+            failures.append(f"R stream: RTL stops after {len(rtl['R'])} register writes; "
+                            f"the reference makes {len(ref['R'])}")
+            break
+        rtl_reg, rtl_value, _ = rtl["R"][k]
+        if (rtl_reg, rtl_value) != (reg, value):
+            source = ""
+            if pc is not None:
+                ins = next((i for p, i in ref["I"] if p == pc), 0)
+                source = f" (written by {pc:08x}: {disassemble(ins, pc)})"
+            failures.append(
+                f"R stream: write #{k} differs{source}\n"
+                f"    reference: ${REG_NAMES[reg]} <= {value:08x}\n"
+                f"    RTL:       ${REG_NAMES[rtl_reg]} <= {rtl_value:08x}")
+            break
+
+    for k in range(max(len(ref["S"]), len(rtl["S"]))):
+        ref_store = ref["S"][k][:3] if k < len(ref["S"]) else None
+        rtl_store = rtl["S"][k][:3] if k < len(rtl["S"]) else None
+        if ref_store != rtl_store:
+            fmt = lambda s: "none" if s is None else f"[{s[0]:08x}] be={s[1]:x} {s[2]:08x}"
+            source = ""
+            if k < len(ref["S"]) and ref["S"][k][3] is not None:
+                pc = ref["S"][k][3]
+                ins = next((i for p, i in ref["I"] if p == pc), 0)
+                source = f" (reference store from {pc:08x}: {disassemble(ins, pc)})"
+            failures.append(f"S stream: store #{k} differs{source}\n"
+                            f"    reference: {fmt(ref_store)}\n    RTL:       {fmt(rtl_store)}")
+            break
+
+    def describe_x(event):
+        code, bd, epc, badvaddr = event
+        return (f"{EXC_NAMES.get(code, code)} (code {code}), BD={bd}, EPC={epc:08x}, "
+                f"BadVAddr={badvaddr:08x}")
+
+    for k, ref_x in enumerate(ref["X"]):
+        if k >= len(rtl["X"]):
+            failures.append(f"X stream: RTL takes {len(rtl['X'])} exceptions; the reference "
+                            f"takes {len(ref['X'])}, the next being {describe_x(ref_x)}")
+            break
+        if rtl["X"][k] != ref_x:
+            failures.append(f"X stream: exception #{k} differs\n"
+                            f"    reference: {describe_x(ref_x)}\n"
+                            f"    RTL:       {describe_x(rtl['X'][k])}")
+            break
+
+    if not rtl["S"] or rtl["S"][-1][0] != TB_CTRL:
+        failures.append("RTL trace has no end-of-test store")
+    return failures, ref, rtl
+
+
+#--------------------------------------------------------------------------------------
+# Command line
+#--------------------------------------------------------------------------------------
+def build_cpu(bios_hex, ram_hex):
+    memory = Memory()
+    memory.load_hex(bios_hex, "bios")
+    if ram_hex:
+        memory.load_hex(ram_hex, "ram")
+    return Cpu(memory)
+
+
+def command_run(args):
+    cpu = build_cpu(args.bios, args.ram)
+    error = None
+    try:
+        cpu.run(args.max_steps)
+    except CpuError as exc:
+        error = str(exc)
+    with open(args.trace, "w", encoding="ascii") as handle:
+        handle.write(f"# ps1_mips_ref trace: {args.bios}\n")
+        for event in cpu.events:
+            handle.write(format_event(event) + "\n")
+    if cpu.hazards:
+        pc, reg = cpu.hazards[0]
+        print(f"{args.name}: {len(cpu.hazards)} load-delay hazard(s), first at {pc:08x} "
+              f"(${REG_NAMES[reg]} read in its load's delay slot)")
+    if error:
+        print(f"{args.name}: reference model stopped: {error}")
+        return 1
+    if cpu.hazards and args.hazards == "error":
+        print(f"{args.name}: {len(cpu.hazards)} load-delay hazard(s)")
+        return 1
+    if cpu.status != 0 and not args.allow_fail_status:
+        print(f"{args.name}: program reports failure status {cpu.status:#x} on the reference model")
+        return 1
+    print(f"{args.name}: reference model: {cpu.steps} instructions, status {cpu.status:#x}")
+    return 0
+
+
+def command_compare(args):
+    failures, ref, rtl = compare_traces(args.ref, args.rtl)
+    if failures:
+        for failure in failures:
+            print(f"{args.name}: FAIL {failure}")
+        return 1
+    print(f"{args.name}: PASS trace matches: {len(ref['I'])} instructions, "
+          f"{len(ref['R'])} register writes, {len(ref['S'])} stores")
+    return 0
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    sub = parser.add_subparsers(dest="command", required=True)
+
+    run = sub.add_parser("run", help="execute a program and write its reference trace")
+    run.add_argument("--bios", required=True, help="BIOS image ($readmemh words)")
+    run.add_argument("--ram", help="optional main-RAM image ($readmemh words)")
+    run.add_argument("--trace", required=True, help="trace file to write")
+    run.add_argument("--max-steps", type=int, default=1_000_000)
+    run.add_argument("--hazards", choices=("warn", "error"), default="warn",
+                     help="what to do when the program reads a load's target in its delay "
+                          "slot (error: for a core that interlocks loads)")
+    run.add_argument("--allow-fail-status", action="store_true",
+                     help="accept a nonzero end-of-test status")
+    run.add_argument("--name", default="ps1_mips_ref")
+    run.set_defaults(func=command_run)
+
+    compare = sub.add_parser("compare", help="check an RTL trace against a reference trace")
+    compare.add_argument("--ref", required=True)
+    compare.add_argument("--rtl", required=True)
+    compare.add_argument("--name", default="ps1_mips_ref")
+    compare.set_defaults(func=command_compare)
+
+    args = parser.parse_args()
+    sys.exit(args.func(args))
+
+
+if __name__ == "__main__":
+    main()

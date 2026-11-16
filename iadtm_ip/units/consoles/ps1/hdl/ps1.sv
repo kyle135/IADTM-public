@@ -28,17 +28,31 @@
 // mirrors the nes/nes_cpu_map split, just flattened into the top level
 // since no dedicated ps1_bus/ps1_cpu_map unit exists yet.
 //
-//   0x0000_0000 - 0x001F_FFFF : ps1_ram   (2 MB main RAM)
+//   0x0000_0000 - 0x007F_FFFF : ps1_ram   (2 MB main RAM, mirrored four times)
 //   0x1F80_1040 - 0x1F80_105F : ps1_io    (JOY_*/SIO1 registers)
+//   0x1F80_1070 - 0x1F80_1077 : ps1_irq   (I_STAT, I_MASK)
+//   0x1F80_1100 - 0x1F80_112F : ps1_timers (root counters 0-2)
 //   0x1F80_1800 - 0x1F80_1803 : ps1_cdrom (index/command/parameter/response/data)
 //   0x1F80_1810, 0x1F80_1814  : ps1_gpu   (GP0, GP1)
 //   0x1F80_1C00 - 0x1F80_1FFF : ps1_spu   (voice/ADSR/reverb registers)
 //   0x1FC0_0000 - 0x1FC7_FFFF : ps1_bios  (512 KB BIOS ROM)
 //
+// Any other address, and any write to the BIOS, is acknowledged a cycle later
+// by an open-bus responder: writes are dropped and reads return 0xFFFFFFFF.
+// Without it the CPU would wait forever for an ack (the BIOS writes its POST
+// codes to Expansion 2, which nothing decodes). The PS1 raises a bus error for
+// some regions instead; that needs COP0 exceptions (Gate 3).
+//
+// The GPU, SPU, I/O and CD-ROM blocks are stubs until Gates 5-8: they acknowledge
+// every access a cycle later and read 0 (BUG-047). ps1_cpu issues word-aligned
+// addresses with byte enables, so the CD-ROM's register offset and the SPU's
+// halfword select below, taken from w_cpu_adr's low bits, are always 0, and their
+// data uses the low lanes only (BUG-048); fix both before those blocks get registers.
+//
 // (Scratchpad at 0x1F80_0000 and the instruction cache are private to
-// ps1_cpu and never reach this bus. DMA/timers/interrupt-controller
-// register blocks are not modeled yet; IRQ sources are simply OR'd
-// together below.)
+// ps1_cpu and never reach this bus. The DMA register block is not modeled yet;
+// its interrupt source, and VBLANK's, are tied low, as are the GPU timing signals
+// the timers count and synchronize to.)
 //
 // NOTE: real hardware derives the CPU (33.8688 MHz), GPU dot clock, and
 // SPU sample clock (44.1 kHz) from a shared master clock through separate
@@ -133,6 +147,19 @@ module ps1
     wire        w_spu_sel;               // ps1_spu selected
     wire        w_io_sel;                // ps1_io selected
     wire        w_cdrom_sel;             // ps1_cdrom selected
+    wire        w_irq_sel;               // ps1_irq selected
+    wire        w_timer_sel;             // ps1_timers selected
+    wire [31:0] w_timer_rdat;            // ps1_timers read data
+    wire        w_timer_ack;             // ps1_timers access-complete strobe
+    wire [ 2:0] w_timer_irq;             // timer 0-2 interrupts (I_STAT bits 4-6)
+    wire        w_gpu_dot;               // GPU dot clock (timer 0 clock source)
+    wire        w_gpu_hblank;            // GPU hblank (timer 0 gate, timer 1 clock)
+    wire        w_gpu_vblank;            // GPU vblank (timer 1 gate)
+    wire [31:0] w_irq_rdat;              // ps1_irq read data
+    wire        w_irq_ack;               // ps1_irq access-complete strobe
+    wire [10:0] w_irq_src;               // interrupt sources, I_STAT bit order
+    wire        w_open_sel;              // no slave answers: open-bus responder
+    reg         r_open_ack;              // open-bus access-complete strobe
     // Slave read data / ack             //-----------------------------------------------
     wire [31:0] w_ram_rdat;              // ps1_ram read data
     wire        w_ram_ack;               // ps1_ram access-complete strobe
@@ -165,9 +192,13 @@ module ps1
     localparam logic [31:0] MIPS_RESET_VECTOR_VIRTUAL = 32'hBFC0_0000;
     localparam logic [31:0] MIPS_RESET_VECTOR_PHYSICAL = 32'h1FC0_0000;
 
-    localparam ADR_RAM_TOP   = 32'h001F_FFFF;
+    localparam ADR_RAM_TOP   = 32'h007F_FFFF;   // 2 MB mirrored four times
     localparam ADR_IO_BASE   = 32'h1F80_1040;
     localparam ADR_IO_TOP    = 32'h1F80_105F;
+    localparam ADR_IRQ_BASE  = 32'h1F80_1070;
+    localparam ADR_IRQ_TOP   = 32'h1F80_1077;
+    localparam ADR_TIMER_BASE= 32'h1F80_1100;
+    localparam ADR_TIMER_TOP = 32'h1F80_112F;
     localparam ADR_CDROM_BASE= 32'h1F80_1800;
     localparam ADR_CDROM_TOP = 32'h1F80_1803;
     localparam ADR_GPU_GP0   = 32'h1F80_1810;
@@ -187,22 +218,39 @@ module ps1
     assign w_gpu_sel   = (w_cpu_adr == ADR_GPU_GP0) || w_gpu_gp1;
     assign w_spu_sel   = (w_cpu_adr >= ADR_SPU_BASE) && (w_cpu_adr <= ADR_SPU_TOP);
     assign w_bios_sel  = (w_cpu_adr >= ADR_BIOS_BASE) && (w_cpu_adr <= ADR_BIOS_TOP);
+    assign w_irq_sel   = (w_cpu_adr >= ADR_IRQ_BASE) && (w_cpu_adr <= ADR_IRQ_TOP);
+    assign w_timer_sel = (w_cpu_adr >= ADR_TIMER_BASE) && (w_cpu_adr <= ADR_TIMER_TOP);
+    assign w_open_sel  = !(w_ram_sel || w_bios_sel || w_gpu_sel || w_spu_sel || w_cdrom_sel || w_io_sel
+                           || w_irq_sel || w_timer_sel)
+                      || (w_bios_sel && w_cpu_we);
 
     assign w_cpu_rdat  = w_ram_sel   ? w_ram_rdat  :
                          w_bios_sel  ? w_bios_rdat :
                          w_gpu_sel   ? w_gpu_rdat  :
                          w_spu_sel   ? {16'h0000, w_spu_rdat} :
                          w_cdrom_sel ? {24'h00_0000, w_cdrom_rdat} :
-                         w_io_sel    ? w_io_rdat   : 32'hFFFF_FFFF;
+                         w_io_sel    ? w_io_rdat   :
+                         w_irq_sel   ? w_irq_rdat  :
+                         w_timer_sel ? w_timer_rdat : 32'hFFFF_FFFF;
 
-    assign w_cpu_ack   = w_ram_sel   ? w_ram_ack  :
+    assign w_cpu_ack   = w_open_sel  ? r_open_ack :
+                         w_ram_sel   ? w_ram_ack  :
                          w_bios_sel  ? w_bios_ack :
                          w_gpu_sel   ? w_gpu_ack  :
                          w_spu_sel   ? w_spu_ack  :
                          w_cdrom_sel ? w_cdrom_ack :
-                         w_io_sel    ? w_io_ack   : 1'b0;
+                         w_io_sel    ? w_io_ack   :
+                         w_irq_sel   ? w_irq_ack  :
+                         w_timer_sel ? w_timer_ack : 1'b0;
 
-    assign w_cpu_irq   = w_gpu_irq | w_spu_irq | w_io_irq_pad | w_io_irq_sio1 | w_cdrom_irq;
+    // I_STAT bits: 0 VBLANK, 1 GPU, 2 CD-ROM, 3 DMA, 4-6 timers, 7 controller,
+    // 8 SIO, 9 SPU, 10 lightpen/PIO
+    assign w_irq_src   = {1'b0, w_spu_irq, w_io_irq_sio1, w_io_irq_pad, w_timer_irq, 1'b0,
+                          w_cdrom_irq, w_gpu_irq, 1'b0};
+    // The GPU's video timing arrives with Gate 5
+    assign w_gpu_dot    = 1'b0;
+    assign w_gpu_hblank = 1'b0;
+    assign w_gpu_vblank = 1'b0;
     assign w_rst_n     = r_rst_n_sync[1];
 
     //-----------------------------------------------------------------------------------
@@ -213,6 +261,16 @@ module ps1
             r_rst_n_sync <= 2'b00;
         end else begin
             r_rst_n_sync <= {r_rst_n_sync[0], 1'b1};
+        end
+    end
+
+    // Open-bus responder: the same registered ack as ps1_ram, high from the second
+    // cycle of an access no slave claims.
+    always_ff @(posedge i_clk or negedge w_rst_n) begin
+        if (!w_rst_n) begin
+            r_open_ack <= 1'b0;
+        end else begin
+            r_open_ack <= w_open_sel && (w_cpu_we || w_cpu_re);
         end
     end
 
@@ -279,7 +337,62 @@ module ps1
         .i_cmd_valid        ( w_cop2_cmd_valid  ), // [ 1] Command issue strobe
         .o_busy             ( w_cop2_busy       ));// [ 1] GTE executing a command
 
-    // Main RAM: 2 MB, mapped at 0x00000000.
+    // Interrupt controller: latches the sources in I_STAT and drives the CPU's
+    // interrupt through I_MASK.
+    ps1_irq u_ps1_irq
+    (   //-----------------------------------------//------------------------------------
+        // Global signals                          // Size & Descriptions
+        //-----------------------------------------//------------------------------------
+        .i_clk              ( i_clk             ), // [ 1] System bus clock
+        .i_rst_n            ( w_rst_n           ), // [ 1] Active-low reset
+        //-----------------------------------------//------------------------------------
+        // CPU system bus (slave)                  // Size & Descriptions
+        //-----------------------------------------//------------------------------------
+        .i_sel              ( w_irq_sel         ), // [ 1] Chip select
+        .i_adr              ( w_cpu_adr[2]      ), // [ 1] 0 = I_STAT, 1 = I_MASK
+        .i_wdat             ( w_cpu_wdat        ), // [32] Write data
+        .i_byte_en          ( w_cpu_byte_en     ), // [ 4] Byte-lane enables
+        .i_we               ( w_cpu_we          ), // [ 1] Write enable
+        .i_re               ( w_cpu_re          ), // [ 1] Read enable
+        .o_rdat             ( w_irq_rdat        ), // [32] Read data
+        .o_ack              ( w_irq_ack         ), // [ 1] Access-complete strobe
+        //-----------------------------------------//------------------------------------
+        // Interrupts                              // Size & Descriptions
+        //-----------------------------------------//------------------------------------
+        .i_irq_src          ( w_irq_src         ), // [11] Sources, I_STAT bit order
+        .o_irq              ( w_cpu_irq         ));// [ 1] To the CPU (Cause.IP2)
+
+    // Root counters: three 16-bit timers on the system clock, the GPU's dot clock and
+    // hblank, or system clock / 8, raising IRQ4-6.
+    ps1_timers u_ps1_timers
+    (   //-----------------------------------------//------------------------------------
+        // Global signals                          // Size & Descriptions
+        //-----------------------------------------//------------------------------------
+        .i_clk              ( i_clk             ), // [ 1] System clock
+        .i_rst_n            ( w_rst_n           ), // [ 1] Active-low reset
+        //-----------------------------------------//------------------------------------
+        // CPU system bus (slave)                  // Size & Descriptions
+        //-----------------------------------------//------------------------------------
+        .i_sel              ( w_timer_sel       ), // [ 1] Chip select
+        .i_adr              ( w_cpu_adr[5:2]    ), // [ 4] Word offset from 0x1F801100
+        .i_wdat             ( w_cpu_wdat        ), // [32] Write data
+        .i_byte_en          ( w_cpu_byte_en     ), // [ 4] Byte-lane enables
+        .i_we               ( w_cpu_we          ), // [ 1] Write enable
+        .i_re               ( w_cpu_re          ), // [ 1] Read enable
+        .o_rdat             ( w_timer_rdat      ), // [32] Read data
+        .o_ack              ( w_timer_ack       ), // [ 1] Access-complete strobe
+        //-----------------------------------------//------------------------------------
+        // GPU timing                              // Size & Descriptions
+        //-----------------------------------------//------------------------------------
+        .i_dot              ( w_gpu_dot         ), // [ 1] Dot clock
+        .i_hblank           ( w_gpu_hblank      ), // [ 1] Horizontal blank
+        .i_vblank           ( w_gpu_vblank      ), // [ 1] Vertical blank
+        //-----------------------------------------//------------------------------------
+        // Interrupts                              // Size & Descriptions
+        //-----------------------------------------//------------------------------------
+        .o_irq              ( w_timer_irq       ));// [ 3] IRQ4-6
+
+    // Main RAM: 2 MB at 0x00000000, mirrored up to 0x007FFFFF (i_adr keeps 21 bits).
     ps1_ram u_ps1_ram
     (   //-----------------------------------------//------------------------------------
         // Global signals                          // Size & Descriptions

@@ -24,6 +24,10 @@
 //                 module once implemented).
 //
 //      Reference: https://github.com/stenzek/duckstation/tree/master/src/core
+//
+//      Stub (BUG-047): until Gate 8 gives this block its registers, every
+//      access is acknowledged a cycle later, writes are dropped, reads return 0,
+//      and every output holds its inactive level.
 //---------------------------------------------------------------------------------------
 `default_nettype none
 module ps1_cdrom
@@ -67,6 +71,27 @@ module ps1_cdrom
     //----------------------------------//-----------------------------------------------
     output wire         o_irq           // CD-ROM interrupt request (IRQ2, active high)
 );
+
+    // Inputs the stub ignores
+    wire w_unused = &{1'b0, i_adr, i_wdat, i_dma_rd, i_sd_miso, i_sd_cd_n};
+
+    // Same registered acknowledgement as ps1_ram: high from the second cycle of an access
+    always_ff @(posedge i_clk or negedge i_rst_n) begin
+        if (!i_rst_n) o_ack <= 1'b0;
+        else          o_ack <= i_sel && (i_we || i_re);
+    end
+
+    // Idle SD card: deselected, SPI clock low (mode 0), MOSI high
+    assign o_rdat       = 8'd0;
+    assign o_dma_rdat   = 32'd0;
+    assign o_dma_req    = 1'b0;
+    assign o_cdda_l     = 16'd0;
+    assign o_cdda_r     = 16'd0;
+    assign o_cdda_valid = 1'b0;
+    assign o_sd_sclk    = 1'b0;
+    assign o_sd_mosi    = 1'b1;
+    assign o_sd_cs_n    = 1'b1;
+    assign o_irq        = 1'b0;
 
 endmodule : ps1_cdrom
 `default_nettype wire

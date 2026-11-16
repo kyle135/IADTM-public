@@ -9,6 +9,10 @@
 //      not by separate select lines). Registers live at 0x1F801040-
 //      0x1F80105F (JOY_*) plus a secondary serial port, SIO1, for link-cable
 //      style communication.
+//
+//      Stub (BUG-047): until Gate 7 gives this block its registers, every
+//      access is acknowledged a cycle later, writes are dropped, reads return 0,
+//      and every output holds its inactive level.
 //---------------------------------------------------------------------------------------
 `default_nettype none
 module ps1_io
@@ -54,6 +58,28 @@ module ps1_io
     output wire         o_irq_pad,      // Controller/memory-card interrupt (IRQ7)
     output wire         o_irq_sio1      // SIO1 interrupt (IRQ8)
 );
+
+    // Inputs the stub ignores
+    wire w_unused = &{1'b0, i_adr, i_wdat, i_ctl1_dat, i_ctl1_ack_n, i_ctl2_dat, i_ctl2_ack_n,
+                      i_sio1_rx};
+
+    // Same registered acknowledgement as ps1_ram: high from the second cycle of an access
+    always_ff @(posedge i_clk or negedge i_rst_n) begin
+        if (!i_rst_n) o_ack <= 1'b0;
+        else          o_ack <= i_sel && (i_we || i_re);
+    end
+
+    // Idle serial lines: command and clock high, attention deasserted, SIO1 marking
+    assign o_rdat       = 32'd0;
+    assign o_ctl1_cmd   = 1'b1;
+    assign o_ctl1_att_n = 1'b1;
+    assign o_ctl1_clk   = 1'b1;
+    assign o_ctl2_cmd   = 1'b1;
+    assign o_ctl2_att_n = 1'b1;
+    assign o_ctl2_clk   = 1'b1;
+    assign o_sio1_tx    = 1'b1;
+    assign o_irq_pad    = 1'b0;
+    assign o_irq_sio1   = 1'b0;
 
 endmodule : ps1_io
 `default_nettype wire

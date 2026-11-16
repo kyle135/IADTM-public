@@ -37,6 +37,7 @@ module pipeline_exe(
     output reg  [31:0]  exe_a,
     output reg  [31:0]  exe_b,
     output reg  [1:0]   exe_branched,
+    output reg  [1:0]   exe_slot,
     output reg  [31:0]  exe_branch_address,
     output reg          exe_cmd_cp0,
     output reg          exe_cmd_load,
@@ -82,10 +83,11 @@ wire exe_cmd_cp0_next = ~(mem_stall) && ~(exception_start) && (
 
 wire cmd_load =
     rf_cmd == `CMD_lb || rf_cmd == `CMD_lbu || rf_cmd == `CMD_lh  || rf_cmd == `CMD_lhu ||
-    rf_cmd == `CMD_lw || rf_cmd == `CMD_lwl || rf_cmd == `CMD_lwr;
+    rf_cmd == `CMD_lw || rf_cmd == `CMD_lwl || rf_cmd == `CMD_lwr || rf_cmd == `CMD_lwc2;
     
 wire cmd_store =
-    rf_cmd == `CMD_sb || rf_cmd == `CMD_sh || rf_cmd == `CMD_sw || rf_cmd == `CMD_swl || rf_cmd == `CMD_swr;
+    rf_cmd == `CMD_sb || rf_cmd == `CMD_sh || rf_cmd == `CMD_sw || rf_cmd == `CMD_swl || rf_cmd == `CMD_swr ||
+    rf_cmd == `CMD_swc2;
 
 wire exe_cmd_load_next = ~(mem_stall) && ~(exception_start) && cmd_load && ~(exc_load_address_error);
 
@@ -149,12 +151,12 @@ end
 
 wire exc_load_address_error = 
     ((rf_cmd == `CMD_lh || rf_cmd == `CMD_lhu) && data_address_next[0]) ||
-    (rf_cmd == `CMD_lw && data_address_next[1:0] != 2'b00) ||
+    ((rf_cmd == `CMD_lw || rf_cmd == `CMD_lwc2) && data_address_next[1:0] != 2'b00) ||
     (cmd_load && ~(config_kernel_mode) && data_address_next[31]);
 
 wire exc_store_address_error =
     (rf_cmd == `CMD_sh && data_address_next[0]) ||
-    (rf_cmd == `CMD_sw && data_address_next[1:0] != 2'b00) ||
+    ((rf_cmd == `CMD_sw || rf_cmd == `CMD_swc2) && data_address_next[1:0] != 2'b00) ||
     (cmd_store && ~(config_kernel_mode) && data_address_next[31]);
 
 //------------------------------------------------------------------------------
@@ -180,6 +182,23 @@ assign branch_address =
     (rf_cmd == `CMD_jr  || rf_cmd == `CMD_jalr)?    rf_a :
                                                     rf_pc_plus4 + { {14{rf_instr[15]}}, rf_instr[15:0], 2'b00 };
 
+// IADTM: exe_slot is 1 while the instruction in EXE is a branch or jump, taken or not,
+// and 2 while it sits in one's delay slot. exe_branched tracks taken branches only;
+// Cause.BD and EPC need every delay slot (the R3000 sets BD after a branch not taken too).
+wire rf_cmd_branch =
+    rf_cmd == `CMD_beq    || rf_cmd == `CMD_bne    || rf_cmd == `CMD_bgez   || rf_cmd == `CMD_bgtz   ||
+    rf_cmd == `CMD_blez   || rf_cmd == `CMD_bltz   || rf_cmd == `CMD_bgezal || rf_cmd == `CMD_bltzal ||
+    rf_cmd == `CMD_j      || rf_cmd == `CMD_jal    || rf_cmd == `CMD_jr     || rf_cmd == `CMD_jalr   ||
+    rf_cmd == `CMD_cp0_bc0f || rf_cmd == `CMD_cp0_bc0t;
+
+always @(posedge clk or negedge rst_n) begin
+    if(rst_n == 1'b0)                                       exe_slot <= 2'd0;
+    else if(exception_start)                                exe_slot <= 2'd0;
+    else if(~(mem_stall) && rf_cmd_branch)                  exe_slot <= 2'd1;
+    else if(exe_cmd != `CMD_null && exe_slot == 2'd1)       exe_slot <= 2'd2;
+    else if(exe_cmd != `CMD_null)                           exe_slot <= 2'd0;
+end
+
 always @(posedge clk or negedge rst_n) begin
     if(rst_n == 1'b0)                                       exe_branched <= 2'd0;
     else if(branch_start)                                   exe_branched <= 2'd1;
@@ -192,9 +211,12 @@ always @(posedge clk or negedge rst_n) begin
     else if(branch_start)   exe_branch_address <= branch_address;
 end
 
+// IADTM: a data address error loads BadVAddr with the data address (R3000); every
+// other exception that uses it takes the instruction's address.
 always @(posedge clk or negedge rst_n) begin
-    if(rst_n == 1'b0)   exe_badvpn <= 32'd0;
-    else                exe_badvpn <= rf_badvpn;
+    if(rst_n == 1'b0)                                               exe_badvpn <= 32'd0;
+    else if(exc_load_address_error || exc_store_address_error)      exe_badvpn <= data_address_next;
+    else                                                            exe_badvpn <= rf_badvpn;
 end
 
 //------------------------------------------------------------------------------

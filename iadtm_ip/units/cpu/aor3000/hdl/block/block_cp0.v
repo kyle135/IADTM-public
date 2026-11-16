@@ -7,7 +7,9 @@
 
 `include "defines.v"
 
-module block_cp0(
+module block_cp0 #(
+    parameter PRID = 32'h00000230           // PRId (IADTM option; the PS1 reads 2)
+)(
     input               clk,
     input               rst_n,
     
@@ -16,6 +18,7 @@ module block_cp0(
     output reg          config_isolate_cache,
     output              config_coproc0_usable,
     output              config_coproc1_usable,
+    output              config_coproc2_usable,
     output              config_kernel_mode,
     
     //
@@ -67,6 +70,7 @@ module block_cp0(
     input       [31:0]  mem_instr,
     input       [31:0]  mem_pc_plus4,
     input       [1:0]   mem_branched,
+    input       [1:0]   mem_slot,           // 1: branch or jump, 2: in its delay slot
     input       [31:0]  mem_branch_address,
     input       [31:0]  mem_badvpn
 ); /* verilator public_module */
@@ -110,6 +114,7 @@ always @(posedge clk or negedge rst_n) begin if(rst_n == 1'b0) sr_im            
 assign config_kernel_mode    = ~(sr_ku_ie[1]);
 assign config_coproc0_usable = sr_coproc_usable[0];
 assign config_coproc1_usable = sr_coproc_usable[1];
+assign config_coproc2_usable = sr_coproc_usable[2];
 
 //------------------------------------------------------------------------------
 
@@ -128,15 +133,15 @@ end
 
 wire [7:0] cause_ip = { interrupt_vector_reg, cause_ip_writable };
 
+// IADTM fixes to match the R3000: MTC0 writes only Cause.IP[1:0], exception entry leaves
+// them alone, and Cause.BD marks every delay slot, after a branch taken or not.
 always @(posedge clk or negedge rst_n) begin
     if(rst_n == 1'b0)                                   cause_bd <= `FALSE;
-    else if(exe_cmd_mtc0 && exe_instr[15:11] == 5'd13)  cause_bd <= exe_b[31];
-    else if(exception_start)                            cause_bd <= (exception_not_interrupt && mem_branched == 2'd2) || (exception_interrupt && mem_branched == 2'd1);
+    else if(exception_start)                            cause_bd <= (exception_not_interrupt && mem_slot == 2'd2) || (exception_interrupt && mem_slot == 2'd1);
 end
 
 always @(posedge clk or negedge rst_n) begin
     if(rst_n == 1'b0)                                   cause_ce <= 2'd0;
-    else if(exe_cmd_mtc0 && exe_instr[15:11] == 5'd13)  cause_ce <= exe_b[29:28];
     else if(exception_coprocessor_error)                cause_ce <= mem_instr[27:26];
     else if(exception_start)                            cause_ce <= 2'd0;
 end
@@ -144,12 +149,10 @@ end
 always @(posedge clk or negedge rst_n) begin
     if(rst_n == 1'b0)                                   cause_ip_writable <= 2'd0;
     else if(exe_cmd_mtc0 && exe_instr[15:11] == 5'd13)  cause_ip_writable <= exe_b[9:8];
-    else if(exception_start)                            cause_ip_writable <= 2'd0;
 end
 
 always @(posedge clk or negedge rst_n) begin
     if(rst_n == 1'b0)                                   cause_exccode <= 5'd31;
-    else if(exe_cmd_mtc0 && exe_instr[15:11] == 5'd13)  cause_exccode <= exe_b[6:2];
     else if(exception_start)                            cause_exccode <= exception_cause;
 end
 
@@ -160,7 +163,7 @@ end
 
 always @(posedge clk or negedge rst_n) begin
     if(rst_n == 1'b0)                                   badvaddr <= 32'd0;
-    else if(exception_badvaddr_update)                  badvaddr <= mem_badvpn;
+    else if(exception_badvaddr_load)                    badvaddr <= mem_badvpn;
 end
 
 //------------------------------------------------------------------------------
@@ -271,7 +274,7 @@ assign coproc0_output =
                                       config_switch_caches, config_isolate_cache, sr_im, 2'b0, sr_ku_ie } :     //SR
     (exe_instr[15:11] == 5'd13)?    { cause_bd, 1'b0, cause_ce, 12'd0, cause_ip, 1'b0, cause_exccode, 2'b0 } :  //cause
     (exe_instr[15:11] == 5'd14)?    epc :                                                                       //epc
-    (exe_instr[15:11] == 5'd15)?    { 16'd0, 8'h02, 8'h30 } :                                                   //PRId
+    (exe_instr[15:11] == 5'd15)?    PRID :                                                                      //PRId
                                     32'd0;
 
 //------------------------------------------------------------------------------
@@ -289,16 +292,24 @@ end
 wire exception_interrupt         = sr_ku_ie[0] && (cause_ip & sr_im) != 8'd0 && (mem_cmd != `CMD_null || (mem_stalled_last && ~(mem_stalled))) && ~(exception_not_interrupt) && ~(mem_stalled);
 wire exception_badvaddr_update   = mem_cmd == `CMD_exc_load_tlb || mem_cmd == `CMD_exc_store_tlb || mem_cmd == `CMD_exc_tlb_load_miss || mem_cmd == `CMD_exc_tlb_store_miss || mem_cmd == `CMD_exc_tlb_modif;
 wire exception_coprocessor_error = mem_cmd == `CMD_exc_coproc_unusable;
+// IADTM fix: address errors load BadVAddr as well as TLB exceptions (R3000); only TLB
+// exceptions load EntryHi and Context.
+wire exception_badvaddr_load     = exception_badvaddr_update || mem_cmd == `CMD_exc_load_addr_err || mem_cmd == `CMD_exc_store_addr_err;
 
 wire exception_not_interrupt = exception_coprocessor_error || exception_badvaddr_update || mem_cmd == `CMD_exc_int_overflow || mem_cmd == `CMD_break || mem_cmd == `CMD_syscall ||
                                mem_cmd == `CMD_exc_load_addr_err || mem_cmd == `CMD_exc_store_addr_err || mem_cmd == `CMD_exc_reserved_instr;
 
 assign exception_start = exception_not_interrupt || exception_interrupt;
 
+// An interrupt is taken after the instruction in MEM: at the branch when that is a
+// branch (BD), at the target after a taken branch's delay slot, else at the next PC. A
+// synchronous exception is taken at the instruction itself, or at its branch when it
+// sits in a delay slot (BD).
 wire [31:0] exception_epc =
+    (exception_interrupt && mem_slot == 2'd1)?      mem_pc_plus4 - 32'd4 :
     (exception_interrupt && mem_branched == 2'd2)?  mem_branch_address :
-    (exception_interrupt && mem_branched == 2'd0)?  mem_pc_plus4 :
-    (mem_branched == 2'd2)?                         mem_pc_plus4 - 32'd8 :
+    (exception_interrupt)?                          mem_pc_plus4 :
+    (mem_slot == 2'd2)?                             mem_pc_plus4 - 32'd8 :
                                                     mem_pc_plus4 - 32'd4;
 
 wire [4:0] exception_cause =

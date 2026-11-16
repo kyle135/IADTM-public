@@ -7,9 +7,34 @@
 
 `include "defines.v"
 
-module pipeline_mem(
+module pipeline_mem #(
+    parameter TLB_ENABLE        = 1,        // 0: no translation (see aoR3000.v)
+    parameter DATA_CACHE_ENABLE = 1,        // 0: every data access uncached
+    parameter MULDIV_REPLACE    = 0,        // 1: new HI/LO writes replace a running op
+    parameter PRID              = 32'h00000230, // COP0 PRId
+    parameter CACHE_CONTROL     = 0,        // 1: PS1 cache-control register (see aoR3000.v)
+    parameter COP2_ENABLE       = 0         // 1: COP2 transfers reach the GTE (see aoR3000.v)
+)(
     input               clk,
     input               rst_n,
+
+    //
+    input               rf_cmd_cop2,
+    input               cop2_busy,
+    output              config_coproc2_usable,
+    output      [4:0]   cop2_reg_adr,
+    output              cop2_cn,
+    output              cop2_wr,
+    output              cop2_rd,
+    output      [31:0]  cop2_wdat,
+    input       [31:0]  cop2_rdat,
+    output      [24:0]  cop2_cmd,
+    output              cop2_cmd_valid,
+
+    //
+    output reg  [31:0]  cache_control,
+    output              icache_invalidate,
+    output      [6:0]   icache_invalidate_index,
     
     //
     input       [5:0]   interrupt_vector,
@@ -30,6 +55,7 @@ module pipeline_mem(
     input       [31:0]  exe_a,
     input       [31:0]  exe_b,
     input       [1:0]   exe_branched,
+    input       [1:0]   exe_slot,
     input       [31:0]  exe_branch_address,
     input               exe_cmd_cp0,
     input               exe_cmd_load,
@@ -112,7 +138,12 @@ localparam [1:0] STORE_TLB  = 2'd2;
 //------------------------------------------------------------------------------
 //------------------------------------------------------------------------------
 
+// COP2_ENABLE: an instruction that uses the GTE waits in RF while the GTE is busy, or
+// while a command leaves EXE this cycle (the GTE turns busy on the next).
+wire cop2_hold = COP2_ENABLE != 0 && rf_cmd_cop2 && (cop2_busy || cop2_cmd_valid);
+
 assign mem_stall = ~(exception_start) && (
+    cop2_hold ||
     muldiv_busy ||
     exe_cmd_tlbp || (tlbp_in_progress && ~(tlbp_update)) ||
     load_idle_tlb_ok_cache_bad_fifo_ok || load_idle_tlb_ok_cache_bad_fifo_bad || load_idle_tlb_wait || load_state != LOAD_IDLE ||
@@ -170,16 +201,18 @@ wire config_kernel_mode_exc_wait = ~(config_kernel_mode_changed) && config_kerne
 wire [4:0] mem_result_index_next =
     (exception_start || config_kernel_mode_exc_now)?        5'd0 :
     (exe_cmd == `CMD_cfc1_detect && config_coproc1_usable)? exe_instr_rt :
-    (data_finished && load_idle_tlb_ok_finished)?           exe_instr_rt :
+    (data_finished && load_idle_tlb_ok_finished)?           ((exe_cmd == `CMD_lwc2)? 5'd0 : exe_instr_rt) :
     (data_finished)?                                        load_instr_rt_reg :
     (muldiv_result_index != 5'd0)?                          muldiv_result_index :    
     (exe_cmd == `CMD_mfc0 && ~(mem_exc_coproc0_unusable))?  exe_instr_rt :
+    (cop2_read_reg)?                                        exe_instr_rt :
                                                             exe_result_index;
 
 wire [31:0] mem_result_next =
     (exe_cmd == `CMD_cfc1_detect && config_coproc1_usable)? 32'd0 :
     (muldiv_result_index != 5'd0)?                          muldiv_result :
     (exe_cmd == `CMD_mfc0 && ~(mem_exc_coproc0_unusable))?  coproc0_output :
+    (cop2_read_reg)?                                        cop2_rdat :
                                                             exe_result;
 
 wire [6:0] mem_cmd_next =
@@ -256,6 +289,12 @@ always @(posedge clk or negedge rst_n) begin
     else if(~(mem_stalled)) mem_branched <= exe_branched;
 end
 
+reg [1:0] mem_slot;
+always @(posedge clk or negedge rst_n) begin
+    if(rst_n == 1'b0)       mem_slot <= 2'd0;
+    else if(~(mem_stalled)) mem_slot <= exe_slot;
+end
+
 reg [31:0] mem_pc_plus4;
 always @(posedge clk or negedge rst_n) begin
     if(rst_n == 1'b0)       mem_pc_plus4 <= 32'd0;
@@ -302,9 +341,13 @@ wire [5:0] tlbp_index  = tlb_ram_data_index;
 //------------------------------------------------------------------------------
 //------------------------------------------------------------------------------
 
-wire tlb_use_at_idle = (exe_cmd_load_do || exe_cmd_store_do) && (data_address[31] == 1'b0 || data_address[31:30] == 2'b11);
+wire tlb_use_at_idle = TLB_ENABLE != 0 && (exe_cmd_load_do || exe_cmd_store_do) && (data_address[31] == 1'b0 || data_address[31:30] == 2'b11);
+
+// Without a TLB, kseg2 is not translated; everything else maps to vaddr & 0x1FFFFFFF.
+wire data_address_kseg2 = data_address[31:30] == 2'b11;
 
 wire [19:0] pfn_at_idle = 
+    (~(tlb_use_at_idle) && TLB_ENABLE == 0 && data_address_kseg2)?  data_address[31:12] :
     (~(tlb_use_at_idle))?   { 3'b0, data_address[28:12] } :
     (micro_check_matched)?  micro_check_result[39:20] :
                             tlb_ram_data_result[39:20];
@@ -317,15 +360,19 @@ always @(posedge clk or negedge rst_n) begin
 end
 
 wire n_at_idle =
-    (~(tlb_use_at_idle))?   data_address[31:29] == 3'b101 :
+    (DATA_CACHE_ENABLE == 0)?   1'b1 :
+    (~(tlb_use_at_idle))?   data_address[31:29] == 3'b101 || (TLB_ENABLE == 0 && data_address_kseg2) :
     (micro_check_matched)?  micro_check_result[46] :
                             tlb_ram_data_result[46];
+
+// A mapped access is uncached when its TLB entry says so or there is no data cache.
+wire tlb_result_n = DATA_CACHE_ENABLE == 0 || tlb_ram_data_result[46];
 
 reg n_reg;
 always @(posedge clk or negedge rst_n) begin
     if(rst_n == 1'b0)                                       n_reg <= `FALSE;
     else if(exe_cmd_load_do || exe_cmd_store_do)            n_reg <= n_at_idle;
-    else if(load_tlb_tlb_ok_cache_bad || store_tlb_tlb_ok)  n_reg <= tlb_ram_data_result[46];
+    else if(load_tlb_tlb_ok_cache_bad || store_tlb_tlb_ok)  n_reg <= tlb_result_n;
 end
 
 wire [3:0] byte_byteenable =
@@ -406,18 +453,21 @@ wire [31:0] data_finished_value = (load_idle_tlb_ok_finished)? load_idle_result[
 
 //------------------------------------------------------------------------------ state IDLE
 
+// LWC2 and SWC2 share bits 28:26 with LWL and SWL; they move whole words
+wire exe_instr_cop2_mem = COP2_ENABLE != 0 && (exe_instr[31:26] == 6'b110010 || exe_instr[31:26] == 6'b111010);
+
 wire load_idle_cmd_lb  = exe_instr[28:26] == 3'b000;
 wire load_idle_cmd_lbu = exe_instr[28:26] == 3'b100;
 wire load_idle_cmd_lh  = exe_instr[28:26] == 3'b001;
 wire load_idle_cmd_lhu = exe_instr[28:26] == 3'b101;
-wire load_idle_cmd_lw  = exe_instr[28:26] == 3'b011;
-wire load_idle_cmd_lwl = exe_instr[28:26] == 3'b010;
+wire load_idle_cmd_lw  = exe_instr[28:26] == 3'b011 || exe_instr_cop2_mem;
+wire load_idle_cmd_lwl = exe_instr[28:26] == 3'b010 && ~(exe_instr_cop2_mem);
 wire load_idle_cmd_lwr = exe_instr[28:26] == 3'b110;
 
 wire load_idle_cmd_sb  = exe_instr[28:26] == 3'b000;
 wire load_idle_cmd_sh  = exe_instr[28:26] == 3'b001;
 //not used: wire load_idle_cmd_sw  = exe_instr[28:26] == 3'b011;
-wire load_idle_cmd_swl = exe_instr[28:26] == 3'b010;
+wire load_idle_cmd_swl = exe_instr[28:26] == 3'b010 && ~(exe_instr_cop2_mem);
 wire load_idle_cmd_swr = exe_instr[28:26] == 3'b110;
 
 wire [31:0] load_idle_rt = (exe_instr_rt == mem_result_index)?  mem_result : exe_b;
@@ -457,13 +507,13 @@ wire [3:0] load_idle_byteenable = (~(n_at_idle))? 4'hF : data_byteenable;
 reg [2:0] load_cmd_reg;
 always @(posedge clk or negedge rst_n) begin
     if(rst_n == 1'b0)           load_cmd_reg <= 3'b0;
-    else if(exe_cmd_load_do)    load_cmd_reg <= exe_instr[28:26];
+    else if(exe_cmd_load_do)    load_cmd_reg <= (exe_instr_cop2_mem)? 3'b011 : exe_instr[28:26];
 end
 
 reg [4:0] load_instr_rt_reg;
 always @(posedge clk or negedge rst_n) begin
     if(rst_n == 1'b0)           load_instr_rt_reg <= 5'b0;
-    else if(exe_cmd_load_do)    load_instr_rt_reg <= exe_instr_rt;
+    else if(exe_cmd_load_do)    load_instr_rt_reg <= (exe_cmd == `CMD_lwc2)? 5'd0 : exe_instr_rt;
 end
 
 reg [31:0] load_rt_reg;
@@ -499,7 +549,7 @@ wire load_idle_tlb_wait = exe_cmd_load_do && tlb_use_at_idle && ~(micro_check_ma
 
 //------------------------------------------------------------------------------ state TLB
 
-wire load_tlb_tlb_ok_cache_ok      = load_state == LOAD_TLB && tlb_ram_data_hit && tlb_ram_data_result[48] && data_cache_q_reg[53] && data_cache_q_reg[52:32] == { tlb_ram_data_result[39:20], data_address_reg[11] };
+wire load_tlb_tlb_ok_cache_ok      = DATA_CACHE_ENABLE != 0 && load_state == LOAD_TLB && tlb_ram_data_hit && tlb_ram_data_result[48] && data_cache_q_reg[53] && data_cache_q_reg[52:32] == { tlb_ram_data_result[39:20], data_address_reg[11] };
 wire load_tlb_tlb_ok_cache_isolate = load_state == LOAD_TLB && tlb_ram_data_hit && tlb_ram_data_result[48] && config_isolate_cache;
 
 wire load_tlb_tlb_ok_finished = load_tlb_tlb_ok_cache_ok || load_tlb_tlb_ok_cache_isolate;
@@ -508,7 +558,7 @@ wire load_tlb_tlb_bad_exc_inv = load_state == LOAD_TLB && tlb_ram_data_hit && ~(
 wire load_tlb_tlb_bad_exc_miss= load_state == LOAD_TLB && ~(tlb_ram_data_hit) && tlb_ram_data_missed;
 
 wire load_tlb_tlb_ok_cache_bad =
-    load_state == LOAD_TLB && tlb_ram_data_hit && tlb_ram_data_result[48] && (~(data_cache_q_reg[53]) || data_cache_q_reg[52:32] != { tlb_ram_data_result[39:20], data_address_reg[11] });
+    load_state == LOAD_TLB && tlb_ram_data_hit && tlb_ram_data_result[48] && (DATA_CACHE_ENABLE == 0 || ~(data_cache_q_reg[53]) || data_cache_q_reg[52:32] != { tlb_ram_data_result[39:20], data_address_reg[11] });
 
 wire load_tlb_tlb_ok_cache_bad_fifo_ok  = load_tlb_tlb_ok_cache_bad && ~(ram_fifo_full);
 wire load_tlb_tlb_ok_cache_bad_fifo_bad = load_tlb_tlb_ok_cache_bad && ram_fifo_full;
@@ -602,19 +652,21 @@ wire store_idle_tlb_ok = exe_cmd_store_do && (
 wire store_idle_tlb_ok_fifo_ok = store_idle_tlb_ok && ~(ram_fifo_full);
 wire store_idle_tlb_ok_fifo_bad= store_idle_tlb_ok && ram_fifo_full;
 
+wire [31:0] store_rt = (exe_cmd == `CMD_swc2)? cop2_rdat : exe_b;
+
 wire [31:0] store_idle_data_zero =
-    (load_idle_cmd_swl && data_address[1:0] == 2'b00)?  { 24'd0, exe_b[31:24] } :
-    (load_idle_cmd_swl && data_address[1:0] == 2'b01)?  { 16'd0, exe_b[31:16] } :
-    (load_idle_cmd_swl && data_address[1:0] == 2'b10)?  { 8'd0,  exe_b[31:8] } :
-    (load_idle_cmd_swl && data_address[1:0] == 2'b11)?  exe_b :
-    (load_idle_cmd_swr && data_address[1:0] == 2'b00)?  exe_b :
-    (load_idle_cmd_swr && data_address[1:0] == 2'b01)?  { exe_b[23:0], 8'd0 } :
-    (load_idle_cmd_swr && data_address[1:0] == 2'b10)?  { exe_b[15:0], 16'd0 } :
-    (load_idle_cmd_swr && data_address[1:0] == 2'b11)?  { exe_b[7:0],  24'd0 } :
-    (data_address[1:0] == 2'b00)?                       exe_b :
-    (data_address[1:0] == 2'b01)?                       { exe_b[23:0], 8'd0 } :
-    (data_address[1:0] == 2'b10)?                       { exe_b[15:0], 16'd0 } :
-                                                        { exe_b[7:0],  24'd0 };
+    (load_idle_cmd_swl && data_address[1:0] == 2'b00)?  { 24'd0, store_rt[31:24] } :
+    (load_idle_cmd_swl && data_address[1:0] == 2'b01)?  { 16'd0, store_rt[31:16] } :
+    (load_idle_cmd_swl && data_address[1:0] == 2'b10)?  { 8'd0,  store_rt[31:8] } :
+    (load_idle_cmd_swl && data_address[1:0] == 2'b11)?  store_rt :
+    (load_idle_cmd_swr && data_address[1:0] == 2'b00)?  store_rt :
+    (load_idle_cmd_swr && data_address[1:0] == 2'b01)?  { store_rt[23:0], 8'd0 } :
+    (load_idle_cmd_swr && data_address[1:0] == 2'b10)?  { store_rt[15:0], 16'd0 } :
+    (load_idle_cmd_swr && data_address[1:0] == 2'b11)?  { store_rt[7:0],  24'd0 } :
+    (data_address[1:0] == 2'b00)?                       store_rt :
+    (data_address[1:0] == 2'b01)?                       { store_rt[23:0], 8'd0 } :
+    (data_address[1:0] == 2'b10)?                       { store_rt[15:0], 16'd0 } :
+                                                        { store_rt[7:0],  24'd0 };
 
 wire [31:0] store_idle_data = {
     ({8{data_byteenable[3]}} & store_idle_data_zero[31:24]) | (~({8{data_byteenable[3]}}) & data_cache_q[31:24]),
@@ -664,7 +716,7 @@ assign data_cache_write_enable =
     (~(n_reg) && ram_result_valid && ~(ram_result_is_read_instr)) ||
     (store_idle_tlb_ok_fifo_ok && ~(n_at_idle)               && (data_byteenable == 4'hF     || (data_cache_q[53]     && data_cache_q[52:32]     == { pfn_at_idle, data_address[11]}))) ||
     (store_fifo_end            && ~(n_reg)                   && (data_byteenable_reg == 4'hF || (data_cache_q_reg[53] && data_cache_q_reg[52:32] == { pfn_reg, data_address_reg[11]}))) ||
-    (store_tlb_tlb_ok_fifo_ok  && ~(tlb_ram_data_result[46]) && (data_byteenable_reg == 4'hF || (data_cache_q_reg[53] && data_cache_q_reg[52:32] == { tlb_ram_data_result[39:20], data_address_reg[11]})));
+    (store_tlb_tlb_ok_fifo_ok  && ~(tlb_result_n)            && (data_byteenable_reg == 4'hF || (data_cache_q_reg[53] && data_cache_q_reg[52:32] == { tlb_ram_data_result[39:20], data_address_reg[11]})));
 
 assign data_cache_write_address = (store_idle_tlb_ok_fifo_ok)? data_address[10:2] : data_address_reg[10:2];
 
@@ -680,6 +732,58 @@ assign data_cache_data =
     (store_fifo_end)?               { ~(config_isolate_cache) || data_byteenable_reg == 4'hF,   pfn_reg,     data_address_reg[11],                  data_cache_q_reg[31:0] } :
     (store_tlb_tlb_ok_fifo_ok)?     { ~(config_isolate_cache) || data_byteenable_reg == 4'hF,   tlb_ram_data_result[39:20], data_address_reg[11],   data_cache_q_reg[31:0] } :
                                     { 1'b1, pfn_reg,     data_address_reg[11], ram_result }; //load
+
+//------------------------------------------------------------------------------ PS1 instruction-cache invalidation
+
+// CACHE_CONTROL: the cache-control register (0xFFFE0130) takes a store as it executes,
+// isolated or not, so the next instructions see it at once, as on the PS1. A store with
+// SR.IsC set never reaches the bus (see ram_fifo_wrreq); with the tag-test bit set it
+// invalidates the instruction-cache line its address selects, which is how the PS1 BIOS
+// flushes the cache.
+wire cache_control_store = CACHE_CONTROL != 0 && exe_cmd_store_do && data_address[31:2] == 30'h3FFF_804C;
+wire [31:0] cache_control_lanes = { {8{data_byteenable[3]}}, {8{data_byteenable[2]}}, {8{data_byteenable[1]}}, {8{data_byteenable[0]}} };
+
+always @(posedge clk or negedge rst_n) begin
+    if(rst_n == 1'b0)               cache_control <= 32'd0;
+    else if(cache_control_store)    cache_control <= (cache_control & ~cache_control_lanes) | (store_idle_data_zero & cache_control_lanes);
+end
+
+assign icache_invalidate       = CACHE_CONTROL != 0 && exe_cmd_store_do && config_isolate_cache && cache_control[2] && ~(data_address_kseg2);
+assign icache_invalidate_index = data_address[10:4];
+
+//------------------------------------------------------------------------------ COP2 (GTE) port
+
+// COP2_ENABLE: MFC2/CFC2 read the GTE as they pass here (the result goes out like an
+// MFC0 result), MTC2/CTC2 write it, SWC2 takes its store data from it, and LWC2 writes
+// the loaded word to it when the data arrives (the load stalls the pipeline, so nothing
+// else uses the port then). Commands go out on cop2_cmd; while the GTE is busy, the next
+// COP2 instruction waits in RF (cop2_hold).
+reg       load_cop2;
+reg [4:0] load_cop2_rt;
+always @(posedge clk or negedge rst_n) begin
+    if(rst_n == 1'b0)           load_cop2 <= `FALSE;
+    else if(exe_cmd_load_do)    load_cop2 <= exe_cmd == `CMD_lwc2;
+end
+always @(posedge clk or negedge rst_n) begin
+    if(rst_n == 1'b0)           load_cop2_rt <= 5'd0;
+    else if(exe_cmd_load_do)    load_cop2_rt <= exe_instr_rt;
+end
+
+wire exe_cop2_ok    = COP2_ENABLE != 0 && ~(exception_start) && ~(config_kernel_mode_exc_now);
+wire cop2_read_reg  = exe_cop2_ok && (exe_cmd == `CMD_mfc2 || exe_cmd == `CMD_cfc2);
+wire cop2_write_reg = exe_cop2_ok && (exe_cmd == `CMD_mtc2 || exe_cmd == `CMD_ctc2);
+wire cop2_load_hit  = data_finished && load_idle_tlb_ok_finished && exe_cmd == `CMD_lwc2;
+wire cop2_load_done = cop2_load_hit || (data_finished && ~(load_idle_tlb_ok_finished) && load_cop2);
+
+assign cop2_wr        = COP2_ENABLE != 0 && (cop2_load_done || cop2_write_reg);
+assign cop2_rd        = cop2_read_reg || (exe_cmd_store_do && exe_cmd == `CMD_swc2);
+assign cop2_reg_adr   = (cop2_load_done && ~(cop2_load_hit))?           load_cop2_rt :
+                        (exe_cmd == `CMD_lwc2 || exe_cmd == `CMD_swc2)? exe_instr_rt :
+                                                                        exe_instr_rd;
+assign cop2_cn        = ~(cop2_load_done) && (exe_cmd == `CMD_cfc2 || exe_cmd == `CMD_ctc2);
+assign cop2_wdat      = (cop2_load_done)? data_finished_value : exe_b;
+assign cop2_cmd       = exe_instr[24:0];
+assign cop2_cmd_valid = exe_cop2_ok && exe_cmd == `CMD_cop2;
 
 //------------------------------------------------------------------------------ data fifo
 //------------------------------------------------------------------------------
@@ -754,7 +858,10 @@ wire muldiv_busy;
 
 wire [6:0] exe_cmd_for_muldiv = (exception_start || config_kernel_mode_exc_now)? `CMD_null : exe_cmd;
 
-block_muldiv block_muldiv_inst(
+block_muldiv #(
+    .MULDIV_REPLACE (MULDIV_REPLACE)
+)
+block_muldiv_inst(
     .clk                (clk),
     .rst_n              (rst_n),
     
@@ -783,7 +890,10 @@ wire [5:0]  tlbw_index;
 wire [49:0] tlbw_value;
 wire [5:0]  tlbr_index;
 
-block_cp0 block_cp0_inst(
+block_cp0 #(
+    .PRID (PRID)
+)
+block_cp0_inst(
     .clk                        (clk),
     .rst_n                      (rst_n),
     
@@ -792,6 +902,7 @@ block_cp0 block_cp0_inst(
     .config_isolate_cache       (config_isolate_cache),         //output
     .config_coproc0_usable      (config_coproc0_usable),        //output
     .config_coproc1_usable      (config_coproc1_usable),        //output
+    .config_coproc2_usable      (config_coproc2_usable),        //output
     .config_kernel_mode         (config_kernel_mode),           //output
 
     //
@@ -842,6 +953,7 @@ block_cp0 block_cp0_inst(
     .mem_instr                  (mem_instr),                    //input [31:0]
     .mem_pc_plus4               (mem_pc_plus4),                 //input [31:0]
     .mem_branched               (mem_branched),                 //input [1:0]
+    .mem_slot                   (mem_slot),                     //input [1:0]
     .mem_branch_address         (mem_branch_address),           //input [31:0]
     .mem_badvpn                 (mem_badvpn)                    //input [31:0]
 );

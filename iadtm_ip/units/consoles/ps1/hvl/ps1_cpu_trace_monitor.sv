@@ -1,0 +1,187 @@
+//---------------------------------------------------------------------------------------
+// File Name: ps1_cpu_trace_monitor.sv
+// Company:   IADTM (Its All Digital To Me)
+// Engineer:  Kyle Gilsdorf
+// Project:   PS1 FPGA
+// Description: Gate 1 instruction-trace monitor, shared by ps1_cpu_trace_tb (ps1_cpu
+//      alone) and ps1_trace_tb (the ps1 top level). It writes the event trace that
+//      sw/tools/ps1_mips_ref.py checks against its reference interpreter:
+//          I <pc> <instr>        an instruction left aoR3000's execute stage (one an
+//                                exception kills there is not logged)
+//          R <reg> <value>       a register-file write
+//          S <word> <be> <data>  an acknowledged bus store (disabled lanes zeroed)
+//          X <code> <bd> <epc> <badvaddr>
+//                                an exception was taken (COP0 after entry)
+//          Q <cycle>             before the X record of an interrupt: the cycle whose
+//                                closing edge the CPU took it at
+//          T <cycle>             an access to the root counters, the interrupt
+//                                controller or the GPU-timing port, committed at the
+//                                closing edge of this cycle (the first of the access)
+//      Cycles count clock edges from reset (the first edge is 1). The reference model
+//      cannot know when things happen, so it reads the Q and T records to step the root
+//      counters and the interrupt controller to the right edge; the comparison ignores
+//      them.
+//      A word store to physical 0x1F802100 ends the run; the stored value is the
+//      program's status (0 = pass). Stores to 0x1F802104 are the benches' interrupt
+//      port. The monitor also reports a bus access outside main RAM (8 MB mirror), the
+//      BIOS, the interrupt controller, the peripheral windows (GPU, SPU, controller I/O,
+//      CD-ROM) and those ports, and a run that does not end within +MAX_CYCLES.
+//
+//      Plusargs: +TRACE=<file>, +MAX_CYCLES=<n>
+//---------------------------------------------------------------------------------------
+`timescale 1ns/1ps
+`default_nettype none
+
+module ps1_cpu_trace_monitor
+(
+    input wire         i_clk,
+    input wire         i_rst_n,
+    // aoR3000 execute stage: each instruction holds exe_cmd for exactly one cycle (a
+    // stall only blocks the register-fetch stage)
+    input wire  [ 6:0] i_exe_cmd,
+    input wire  [31:0] i_exe_instr,
+    input wire  [31:0] i_exe_pc_plus4,
+    // aoR3000 register-file write port, in program order
+    input wire  [ 4:0] i_wb_index,
+    input wire  [31:0] i_wb_value,
+    // aoR3000 exception entry and the COP0 registers it sets
+    input wire         i_exception_start,
+    input wire  [ 4:0] i_cause_exccode,
+    input wire         i_cause_bd,
+    input wire  [31:0] i_epc,
+    input wire  [31:0] i_badvaddr,
+    // CPU system bus
+    input wire  [31:0] i_bus_adr,
+    input wire  [31:0] i_bus_wdat,
+    input wire  [ 3:0] i_bus_byte_en,
+    input wire         i_bus_we,
+    input wire         i_bus_re,
+    input wire         i_bus_ack,
+    // Extra figure for the end-of-run line
+    input wire  [31:0] i_wait_cycles
+);
+    localparam logic [31:0] TB_CTRL     = 32'h1F80_2100;
+    localparam logic [31:0] TB_IRQ      = 32'h1F80_2104;
+    localparam logic [31:0] TB_GPU      = 32'h1F80_2108;
+    localparam logic [6:0]  CMD_NULL    = 7'd0;
+
+    string trace_path;
+    int    max_cycles;
+    int    trace_fd;
+    int    cycle;
+    int    errors;
+    int    instructions;
+    logic  exception_entered;
+
+    function automatic logic is_ram(input logic [31:0] adr);
+        return adr < 32'h0080_0000;
+    endfunction
+
+    function automatic logic is_bios(input logic [31:0] adr);
+        return (adr >= 32'h1FC0_0000) && (adr < 32'h1FC8_0000);
+    endfunction
+
+    function automatic logic is_irq(input logic [31:0] adr);
+        return (adr >= 32'h1F80_1070) && (adr < 32'h1F80_1078);
+    endfunction
+
+    function automatic logic is_timer(input logic [31:0] adr);
+        return (adr >= 32'h1F80_1100) && (adr < 32'h1F80_1130);
+    endfunction
+
+    // Accesses whose cycle the reference model needs
+    function automatic logic is_timed(input logic [31:0] adr);
+        return is_timer(adr) || is_irq(adr) || {adr[31:2], 2'b00} == TB_GPU;
+    endfunction
+
+    // ps1.sv's controller I/O, CD-ROM, GPU and SPU windows
+    function automatic logic is_peripheral(input logic [31:0] adr);
+        return (adr >= 32'h1F80_1040 && adr <= 32'h1F80_105F)
+            || (adr >= 32'h1F80_1800 && adr <= 32'h1F80_1803)
+            || adr == 32'h1F80_1810 || adr == 32'h1F80_1814
+            || (adr >= 32'h1F80_1C00 && adr <= 32'h1F80_1FFF);
+    endfunction
+
+    function automatic logic [31:0] lane_mask(input logic [3:0] be);
+        return {{8{be[3]}}, {8{be[2]}}, {8{be[1]}}, {8{be[0]}}};
+    endfunction
+
+    initial begin
+        cycle        = 0;
+        errors       = 0;
+        instructions = 0;
+        exception_entered = 1'b0;
+        if (!$value$plusargs("TRACE=%s", trace_path))      trace_path = "ps1_cpu_trace.rtl.trace";
+        if (!$value$plusargs("MAX_CYCLES=%d", max_cycles)) max_cycles = 2_000_000;
+        trace_fd = $fopen(trace_path, "w");
+        if (trace_fd == 0) begin
+            $fatal(1, "cannot open %s", trace_path);
+        end
+        $fdisplay(trace_fd, "# %m trace");
+    end
+
+    always @(posedge i_clk) begin
+        if (i_rst_n) begin
+            cycle <= cycle + 1;
+
+            // Exceptions are taken in the stage after execute and kill the instruction
+            // in execute that cycle.
+            if (i_exe_cmd != CMD_NULL && !i_exception_start) begin
+                $fdisplay(trace_fd, "I %08h %08h", i_exe_pc_plus4 - 32'd4, i_exe_instr);
+                instructions <= instructions + 1;
+            end
+
+            // COP0 holds the entry's Cause, EPC and BadVAddr from the next cycle
+            exception_entered <= i_exception_start;
+            if (exception_entered) begin
+                if (i_cause_exccode == 5'd0) begin
+                    $fdisplay(trace_fd, "Q %0d", cycle);
+                end
+                $fdisplay(trace_fd, "X %02d %0d %08h %08h", i_cause_exccode, i_cause_bd, i_epc,
+                          i_badvaddr);
+            end
+
+            if (i_wb_index != 5'd0) begin
+                $fdisplay(trace_fd, "R %02d %08h", i_wb_index, i_wb_value);
+            end
+
+            if ((i_bus_re || i_bus_we) && i_bus_ack && !is_ram(i_bus_adr) && !is_bios(i_bus_adr)
+                && !is_irq(i_bus_adr) && !is_timer(i_bus_adr) && !is_peripheral(i_bus_adr)
+                && !(i_bus_we && ({i_bus_adr[31:2], 2'b00} == TB_CTRL
+                                  || {i_bus_adr[31:2], 2'b00} == TB_IRQ
+                                  || {i_bus_adr[31:2], 2'b00} == TB_GPU))) begin
+                $display("ERROR: %s of unmapped physical address %08h",
+                         i_bus_we ? "write" : "read", i_bus_adr);
+                errors <= errors + 1;
+            end
+
+            // Acknowledged in the cycle after the one it committed in: at this edge,
+            // cycle still holds that cycle's number
+            if ((i_bus_re || i_bus_we) && i_bus_ack && is_timed(i_bus_adr)) begin
+                $fdisplay(trace_fd, "T %0d", cycle);
+            end
+
+            if (i_bus_we && i_bus_ack) begin
+                $fdisplay(trace_fd, "S %08h %h %08h", {i_bus_adr[31:2], 2'b00}, i_bus_byte_en,
+                          i_bus_wdat & lane_mask(i_bus_byte_en));
+                if ({i_bus_adr[31:2], 2'b00} == TB_CTRL) begin
+                    $display("TRACE_DONE status=%08h cycles=%0d instructions=%0d wait_cycles=%0d",
+                             i_bus_wdat, cycle, instructions, i_wait_cycles);
+                    $fclose(trace_fd);
+                    if (errors != 0) begin
+                        $display("FAIL: %0d bench error(s)", errors);
+                    end
+                    $finish;
+                end
+            end
+
+            if (cycle >= max_cycles) begin
+                $display("FAIL: no end-of-test store within %0d cycles (%0d instructions)",
+                         max_cycles, instructions);
+                $fclose(trace_fd);
+                $finish;
+            end
+        end
+    end
+endmodule
+`default_nettype wire

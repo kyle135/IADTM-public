@@ -12,6 +12,10 @@
 //
 //      Reference: https://github.com/stenzek/duckstation/tree/master/src/core
 //      (voice/ADSR/reverb register layouts, see DuckStation's spu.cpp/.h)
+//
+//      Stub (BUG-047): until Gate 6 gives this block its registers, every
+//      access is acknowledged a cycle later, writes are dropped, reads return 0,
+//      and every output holds its inactive level.
 //---------------------------------------------------------------------------------------
 `default_nettype none
 module ps1_spu
@@ -53,6 +57,22 @@ module ps1_spu
     //----------------------------------//-----------------------------------------------
     output wire          o_irq          // SPU interrupt request (IRQ9, active high)
 );
+
+    // Inputs the stub ignores
+    wire w_unused = &{1'b0, i_adr, i_wdat, i_dma_wr, i_dma_wdat, i_cdda_l, i_cdda_r, i_cdda_valid};
+
+    // Same registered acknowledgement as ps1_ram: high from the second cycle of an access
+    always_ff @(posedge i_clk or negedge i_rst_n) begin
+        if (!i_rst_n) o_ack <= 1'b0;
+        else          o_ack <= i_sel && (i_we || i_re);
+    end
+
+    assign o_rdat      = 16'd0;
+    assign o_dma_req   = 1'b0;
+    assign o_aud_l     = 16'd0;
+    assign o_aud_r     = 16'd0;
+    assign o_aud_valid = 1'b0;
+    assign o_irq       = 1'b0;
 
 endmodule : ps1_spu
 `default_nettype wire

@@ -85,9 +85,15 @@ module ps1_cpu_tb;
         end
     end
 
+    // Byte enables matter: the CPU has no data cache, so the disabled lanes of a
+    // sub-word store carry no meaningful data.
     always_ff @(posedge clk) begin
         if (bus_we && bus_ack) begin
-            mem[(bus_adr & 32'h00000FFF) >> 2] <= bus_wdat;
+            for (int lane = 0; lane < 4; lane++) begin
+                if (bus_byte_en[lane]) begin
+                    mem[(bus_adr & 32'h00000FFF) >> 2][8*lane +: 8] <= bus_wdat[8*lane +: 8];
+                end
+            end
         end
     end
 
@@ -136,16 +142,18 @@ module ps1_cpu_tb;
         mem_write_word(32'hBFC00078, 32'hAD890028);  // sw    $9,40($12), target
         mem_write_word(32'hBFC0007C, 32'h341100FF);  // ori   $17,$0,0x00ff
         mem_write_word(32'hBFC00080, 32'hA1910002);  // sb    $17,2($12)
+        // Each loaded register is stored two instructions after its load: the R3000A
+        // gives the instruction in a load's delay slot the register's old value.
         mem_write_word(32'hBFC00084, 32'h91920002);  // lbu   $18,2($12)
-        mem_write_word(32'hBFC00088, 32'hAD92002C);  // sw    $18,44($12)
-        mem_write_word(32'hBFC0008C, 32'h81950002);  // lb    $21,2($12)
+        mem_write_word(32'hBFC00088, 32'h81950002);  // lb    $21,2($12)
+        mem_write_word(32'hBFC0008C, 32'hAD92002C);  // sw    $18,44($12)
         mem_write_word(32'hBFC00090, 32'hAD950038);  // sw    $21,56($12)
         mem_write_word(32'hBFC00094, 32'h3C138001);  // lui   $19,0x8001
         mem_write_word(32'hBFC00098, 32'h367380FF);  // ori   $19,$19,0x80ff
         mem_write_word(32'hBFC0009C, 32'hA5930032);  // sh    $19,50($12)
         mem_write_word(32'hBFC000A0, 32'h95940032);  // lhu   $20,50($12)
-        mem_write_word(32'hBFC000A4, 32'hAD940034);  // sw    $20,52($12)
-        mem_write_word(32'hBFC000A8, 32'h0128B004);  // sllv  $22,$8,$9
+        mem_write_word(32'hBFC000A4, 32'h0128B004);  // sllv  $22,$8,$9
+        mem_write_word(32'hBFC000A8, 32'hAD940034);  // sw    $20,52($12)
         mem_write_word(32'hBFC000AC, 32'hAD96003C);  // sw    $22,60($12)
         mem_write_word(32'hBFC000B0, 32'h3C17BFC0);  // lui   $23,0xbfc0
         mem_write_word(32'hBFC000B4, 32'h36F700C8);  // ori   $23,$23,0x00c8
@@ -242,7 +250,7 @@ module ps1_cpu_tb;
         end
 
         if (mem[(32'h0000002C & 32'h00000FFF) >> 2] !== 32'h0000_00FF) begin
-            $error("LBU load-use mismatch: expected 000000ff, got %08h", mem[(32'h0000002C & 32'h00000FFF) >> 2]);
+            $error("LBU mismatch: expected 000000ff, got %08h", mem[(32'h0000002C & 32'h00000FFF) >> 2]);
             failures++;
         end
 
@@ -257,7 +265,7 @@ module ps1_cpu_tb;
         end
 
         if (mem[(32'h00000034 & 32'h00000FFF) >> 2] !== 32'h0000_80FF) begin
-            $error("LHU load-use mismatch: expected 000080ff, got %08h", mem[(32'h00000034 & 32'h00000FFF) >> 2]);
+            $error("LHU mismatch: expected 000080ff, got %08h", mem[(32'h00000034 & 32'h00000FFF) >> 2]);
             failures++;
         end
 

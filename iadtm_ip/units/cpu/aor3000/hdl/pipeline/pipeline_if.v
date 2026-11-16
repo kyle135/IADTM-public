@@ -7,9 +7,17 @@
 
 `include "defines.v"
 
-module pipeline_if(
+module pipeline_if #(
+    parameter TLB_ENABLE    = 1,            // 0: no translation (see aoR3000.v)
+    parameter CACHE_CONTROL = 0             // 1: PS1 cache-control register (see aoR3000.v)
+)(
     input               clk,
     input               rst_n,
+
+    //
+    input       [31:0]  cache_control,
+    input               icache_invalidate,
+    input       [6:0]   icache_invalidate_index,
     
     //
     input               config_kernel_mode,
@@ -137,9 +145,13 @@ wire if_pc_vpn_change = if_pc[31:12] != if_pc_vpn_last || if_pc_vpn_changed;
 //------------------------------------------------------------------------------
 //------------------------------------------------------------------------------
 
-wire tlb_use_at_idle = fetch_state == FETCH_IDLE && (if_pc[31] == 1'b0 || if_pc[31:30] == 2'b11);
+wire tlb_use_at_idle = TLB_ENABLE != 0 && fetch_state == FETCH_IDLE && (if_pc[31] == 1'b0 || if_pc[31:30] == 2'b11);
+
+// Without a TLB, kseg2 is not translated; everything else maps to vaddr & 0x1FFFFFFF.
+wire if_pc_kseg2 = if_pc[31:30] == 2'b11;
 
 wire [19:0] pfn_at_idle = 
+    (~(tlb_use_at_idle) && TLB_ENABLE == 0 && if_pc_kseg2)? if_pc[31:12] :
     (~(tlb_use_at_idle))?   { 3'b0, if_pc[28:12] } :
     (micro_check_matched)?  micro_check_result[39:20] :
                             tlb_ram_fetch_result[39:20];
@@ -152,7 +164,8 @@ always @(posedge clk or negedge rst_n) begin
 end
 
 wire n_at_idle =
-    (~(tlb_use_at_idle))?   if_pc[31:29] == 3'b101 :
+    (CACHE_CONTROL != 0 && ~(cache_control[11]))?   1'b1 :          // cache disabled
+    (~(tlb_use_at_idle))?   if_pc[31:29] == 3'b101 || (TLB_ENABLE == 0 && if_pc_kseg2) :
     (micro_check_matched)?  micro_check_result[46] :
                             tlb_ram_fetch_result[46];
 
@@ -163,10 +176,39 @@ always @(posedge clk or negedge rst_n) begin
     else if(fetch_tlb_tlb_ok_cache_bad) n_reg <= tlb_ram_fetch_result[46];
 end
 
+// IADTM (CACHE_CONTROL): per-entry valid bits in registers, so that a whole 16-byte
+// line (four entries) can be invalidated in one cycle. A fill sets its entry; an
+// invalidation, which wins a tie, clears the line's four. fetch_cache_q holds the entry
+// read the cycle before, so its valid bit is looked up with that cycle's address.
+reg [511:0] icache_valid;
+reg [8:0]   fetch_cache_read_address_reg;
+
+always @(posedge clk or negedge rst_n) begin
+    if(rst_n == 1'b0)   fetch_cache_read_address_reg <= 9'd0;
+    else                fetch_cache_read_address_reg <= fetch_cache_read_address;
+end
+
+always @(posedge clk or negedge rst_n) begin
+    if(rst_n == 1'b0) begin
+        icache_valid <= 512'd0;
+    end
+    else begin
+        if(fetch_cache_write_enable)    icache_valid[fetch_cache_write_address] <= `TRUE;
+        if(icache_invalidate) begin
+            icache_valid[{ icache_invalidate_index, 2'd0 }] <= `FALSE;
+            icache_valid[{ icache_invalidate_index, 2'd1 }] <= `FALSE;
+            icache_valid[{ icache_invalidate_index, 2'd2 }] <= `FALSE;
+            icache_valid[{ icache_invalidate_index, 2'd3 }] <= `FALSE;
+        end
+    end
+end
+
+wire fetch_cache_valid = fetch_cache_q[53] && (CACHE_CONTROL == 0 || icache_valid[fetch_cache_read_address_reg]);
+
 reg [53:0] fetch_cache_q_reg;
 always @(posedge clk or negedge rst_n) begin
     if(rst_n == 1'b0)                   fetch_cache_q_reg <= 54'd0;
-    else if(fetch_state == FETCH_IDLE)  fetch_cache_q_reg <= fetch_cache_q;
+    else if(fetch_state == FETCH_IDLE)  fetch_cache_q_reg <= { fetch_cache_valid, fetch_cache_q[52:0] };
 end
 
 //------------------------------------------------------------------------------
@@ -234,7 +276,7 @@ end
 wire fetch_idle_no_addr_exc = if_pc[1:0] == 2'b00 && (config_kernel_mode || if_pc[31] == 1'b0); 
 wire fetch_idle_exc_address_error = fetch_state == FETCH_IDLE && ~(fetch_idle_no_addr_exc) && ~(exc_waiting);
 
-wire fetch_idle_tlb_ok_cache_ok = fetch_state == FETCH_IDLE && ~(exc_waiting) && fetch_cache_q[53] && ~(n_at_idle) && fetch_idle_no_addr_exc && (
+wire fetch_idle_tlb_ok_cache_ok = fetch_state == FETCH_IDLE && ~(exc_waiting) && fetch_cache_valid && ~(n_at_idle) && fetch_idle_no_addr_exc && (
     (~(tlb_use_at_idle) && fetch_cache_q[52:32] == { pfn_at_idle, if_pc[11] }) ||                                                           //tlb not in use
     (tlb_use_at_idle && micro_check_matched && micro_check_result[48] && fetch_cache_q[52:32] == {micro_check_result[39:20], if_pc[11]})    //tlb in micro
 );
@@ -244,8 +286,8 @@ wire fetch_idle_tlb_bad_exc_inv = fetch_state == FETCH_IDLE && ~(exc_waiting) &&
 );
 
 wire fetch_idle_tlb_ok_cache_bad = fetch_state == FETCH_IDLE && ~(exc_waiting) && fetch_idle_no_addr_exc && (
-    (~(tlb_use_at_idle) && (~(fetch_cache_q[53]) || n_at_idle || fetch_cache_q[52:32] != { pfn_at_idle, if_pc[11] })) ||                                                        //tlb not in use
-    (tlb_use_at_idle && micro_check_matched && micro_check_result[48] && (~(fetch_cache_q[53]) || n_at_idle || fetch_cache_q[52:32] != {micro_check_result[39:20], if_pc[11]})) //tlb in micro
+    (~(tlb_use_at_idle) && (~(fetch_cache_valid) || n_at_idle || fetch_cache_q[52:32] != { pfn_at_idle, if_pc[11] })) ||                                                        //tlb not in use
+    (tlb_use_at_idle && micro_check_matched && micro_check_result[48] && (~(fetch_cache_valid) || n_at_idle || fetch_cache_q[52:32] != {micro_check_result[39:20], if_pc[11]})) //tlb in micro
 );
 
 wire fetch_idle_tlb_wait = fetch_state == FETCH_IDLE && ~(exc_waiting) && fetch_idle_no_addr_exc && tlb_use_at_idle && ~(micro_check_matched);

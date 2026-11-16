@@ -7,9 +7,16 @@
 
 `include "defines.v"
 
-module pipeline_rf(
+module pipeline_rf #(
+    parameter LOAD_DELAY_SLOT = 0,          // 1: R3000A load delay slot (see aoR3000.v)
+    parameter COP2_ENABLE     = 0           // 1: COP2 transfers reach the GTE (see aoR3000.v)
+)(
     input               clk,
     input               rst_n,
+
+    //
+    input               config_coproc2_usable,
+    output              rf_cmd_cop2,
     
     //
     input               exception_start,
@@ -105,6 +112,23 @@ wire cmd_lwc123      = rf_instr[31:28] == 4'b1100 && rf_instr[27:26] != 2'b00;
 wire cmd_swc123      = rf_instr[31:28] == 4'b1110 && rf_instr[27:26] != 2'b00;
 
 //cmd_swc0, cmd_lwc0, cmd_cop0_inv: `CMD_exc_reserved_instr
+
+// IADTM (COP2_ENABLE): with SR.CU2 set, COP2 transfers, commands and LWC2/SWC2 reach the
+// GTE port; other COP2 forms, and everything with CU2 clear, stay Coprocessor Unusable.
+wire cop2_ok     = COP2_ENABLE != 0 && config_coproc2_usable;
+wire cmd_cop2_op = cop2_ok && rf_instr[31:26] == 6'b010010;
+wire cmd_mfc2    = cmd_cop2_op && rf_instr[25:21] == 5'b00000;
+wire cmd_cfc2    = cmd_cop2_op && rf_instr[25:21] == 5'b00010;
+wire cmd_mtc2    = cmd_cop2_op && rf_instr[25:21] == 5'b00100;
+wire cmd_ctc2    = cmd_cop2_op && rf_instr[25:21] == 5'b00110;
+wire cmd_cop2    = cmd_cop2_op && rf_instr[25];
+wire cmd_lwc2    = cop2_ok && rf_instr[31:26] == 6'b110010;
+wire cmd_swc2    = cop2_ok && rf_instr[31:26] == 6'b111010;
+
+// The instruction in RF uses the GTE (it waits there while the GTE is busy)
+assign rf_cmd_cop2 =
+    rf_cmd == `CMD_mfc2 || rf_cmd == `CMD_cfc2 || rf_cmd == `CMD_mtc2 || rf_cmd == `CMD_ctc2 ||
+    rf_cmd == `CMD_cop2 || rf_cmd == `CMD_lwc2 || rf_cmd == `CMD_swc2;
 
 wire exc_coproc_unusable = cmd_unusable123 || cmd_lwc123 || cmd_swc123;
 
@@ -204,6 +228,13 @@ assign rf_cmd =
     (cmd_lui)?                  `CMD_lui :
     (cmd_break)?                `CMD_break :
     (cmd_syscall)?              `CMD_syscall :
+    (cmd_mfc2)?                 `CMD_mfc2 :
+    (cmd_cfc2)?                 `CMD_cfc2 :
+    (cmd_mtc2)?                 `CMD_mtc2 :
+    (cmd_ctc2)?                 `CMD_ctc2 :
+    (cmd_cop2)?                 `CMD_cop2 :
+    (cmd_lwc2)?                 `CMD_lwc2 :
+    (cmd_swc2)?                 `CMD_swc2 :
     (exc_coproc_unusable)?      `CMD_exc_coproc_unusable :
     (cmd_mtc0)?                 `CMD_mtc0 :
     (cmd_mfc0)?                 `CMD_mfc0 :
@@ -292,17 +323,64 @@ wire [4:0] rf_instr_rs = rf_instr[25:21];
 wire [4:0] rf_instr_rt = rf_instr[20:16];
 wire [4:0] rf_instr_rd = rf_instr[15:11];
 
-assign rf_a = 
+wire [31:0] rf_a_fwd =
     (exe_result_index != 5'd0    && rf_instr_rs == exe_result_index)?       exe_result :
     (muldiv_result_index != 5'd0 && rf_instr_rs == muldiv_result_index)?    muldiv_result :
     (mem_result_index != 5'd0    && rf_instr_rs == mem_result_index)?       mem_result :
                                                                             q_a_final;
 
-assign rf_b =
+wire [31:0] rf_b_fwd =
     (exe_result_index != 5'd0    && rf_instr_rt == exe_result_index)?       exe_result :
     (muldiv_result_index != 5'd0 && rf_instr_rt == muldiv_result_index)?    muldiv_result :
     (mem_result_index != 5'd0    && rf_instr_rt == mem_result_index)?       mem_result :
                                                                             q_b_final;
+
+//------------------------------------------------------------------------------ load delay slot
+
+// LOAD_DELAY_SLOT: the R3000A does not interlock loads. The instruction after a load
+// reads the target's value from before the load, which the load read itself as its rt
+// operand; an LWL/LWR merging into that register takes the pending load instead. A load
+// in another load's delay slot cancels the first, so the instruction after it also sees
+// the value from before both (DuckStation's model).
+// MFC0, MFC2 and CFC2 are delayed the same way (DuckStation; psx-spx).
+wire rf_cmd_load =
+    rf_cmd == `CMD_lb || rf_cmd == `CMD_lbu || rf_cmd == `CMD_lh  || rf_cmd == `CMD_lhu ||
+    rf_cmd == `CMD_lw || rf_cmd == `CMD_lwl || rf_cmd == `CMD_lwr || rf_cmd == `CMD_mfc0 ||
+    rf_cmd == `CMD_mfc2 || rf_cmd == `CMD_cfc2;
+wire rf_cmd_lwl_lwr = rf_cmd == `CMD_lwl || rf_cmd == `CMD_lwr;
+
+// The instruction in RF moves to EXE
+wire rf_issue = ~(mem_stall) && rf_cmd != `CMD_null;
+
+reg        ld_delay_valid;
+reg [4:0]  ld_delay_index;
+reg [31:0] ld_delay_value;
+
+wire ld_delay_rs = LOAD_DELAY_SLOT != 0 && ld_delay_valid && rf_instr_rs == ld_delay_index;
+wire ld_delay_rt = LOAD_DELAY_SLOT != 0 && ld_delay_valid && rf_instr_rt == ld_delay_index;
+
+wire [31:0] rf_b_before_load = (ld_delay_rt)? ld_delay_value : rf_b_fwd;
+
+assign rf_a = (ld_delay_rs)?                       ld_delay_value : rf_a_fwd;
+assign rf_b = (ld_delay_rt && ~(rf_cmd_lwl_lwr))?  ld_delay_value : rf_b_fwd;
+
+always @(posedge clk or negedge rst_n) begin
+    if(rst_n == 1'b0)           ld_delay_valid <= `FALSE;
+    else if(exception_start)    ld_delay_valid <= `FALSE;
+    else if(rf_issue)           ld_delay_valid <= rf_cmd_load && rf_instr_rt != 5'd0;
+end
+
+always @(posedge clk or negedge rst_n) begin
+    if(rst_n == 1'b0)           ld_delay_index <= 5'd0;
+    else if(rf_issue)           ld_delay_index <= rf_instr_rt;
+end
+
+always @(posedge clk or negedge rst_n) begin
+    if(rst_n == 1'b0)           ld_delay_value <= 32'd0;
+    else if(rf_issue)           ld_delay_value <= rf_b_before_load;
+end
+
+//------------------------------------------------------------------------------
 
 wire rf_jr_check =
     (exe_result_index != 5'd0    && rf_instr_rd == exe_result_index)?       exe_result == 32'd0 :

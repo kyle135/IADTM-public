@@ -1,0 +1,275 @@
+//---------------------------------------------------------------------------------------
+// File Name: ps1_cpu_trace_tb.sv
+// Company:   IADTM (Its All Digital To Me)
+// Engineer:  Kyle Gilsdorf
+// Project:   PS1 FPGA
+// Description: Gate 1 instruction-trace bench for ps1_cpu alone.
+//      Runs a program image on ps1_cpu against a bench memory model, a 2 MB main RAM
+//      (mirrored to 8 MB) and a 512 KB BIOS, with a pseudo-random number of wait
+//      states on every bus transfer, and the interrupt controller (ps1_irq, I_STAT and
+//      I_MASK at 0x1F801070) in front of the CPU's interrupt input and the GTE
+//      (ps1_cpu_coprocessor_2) on its COP2 port, as on the ps1 top level. A word store
+//      to 0x1F802104 drives the controller's eleven source lines with bits 10:0 of the
+//      data (ORed with the timers' lines). The root counters (ps1_timers, 0x1F801100)
+//      take their GPU timing inputs from the port at 0x1F802108: a word store sets
+//      hblank (bit 0), vblank (bit 1) and the dot clock (bit 2), from the second edge
+//      after the store's acknowledgement. The GPU, SPU, controller I/O and CD-ROM
+//      windows read 0 and drop writes, as the ps1 top level's stubs do (BUG-047).
+//      ps1_cpu_trace_monitor writes the event trace that sw/tools/ps1_mips_ref.py
+//      checks; ps1_trace_tb runs the same programs on the ps1 top level.
+//
+//      Plusargs: +BIOS_HEX=<file> (required), +RAM_HEX=<file>, +SEED=<n>,
+//                +WAIT_MAX=<n> (0 = no wait states), and the monitor's +TRACE=<file>,
+//                +MAX_CYCLES=<n>
+//---------------------------------------------------------------------------------------
+`timescale 1ns/1ps
+`default_nettype none
+
+module ps1_cpu_trace_tb;
+    localparam int RAM_WORDS  = (2 * 1024 * 1024) / 4;
+    localparam int BIOS_WORDS = (512 * 1024) / 4;
+
+    logic        clk;
+    logic        rst_n;
+    logic [31:0] bus_adr;
+    logic [31:0] bus_wdat;
+    logic [31:0] bus_rdat;
+    logic [ 3:0] bus_byte_en;
+    logic        bus_we;
+    logic        bus_re;
+    logic        bus_ack;
+    logic        irq;
+    logic [10:0] irq_src;
+    logic        irq_sel;
+    logic [31:0] irq_rdat;
+    logic        irq_ack;
+    logic        timer_sel;
+    logic [31:0] timer_rdat;
+    logic        timer_ack;
+    logic [ 2:0] timer_irq;
+    logic [ 2:0] gpu_lines;
+    logic [ 4:0] cop2_reg_adr;
+    logic        cop2_cn;
+    logic        cop2_wr;
+    logic        cop2_rd;
+    logic [31:0] cop2_wdat;
+    logic [31:0] cop2_rdat;
+    logic [24:0] cop2_cmd;
+    logic        cop2_cmd_valid;
+    logic        cop2_busy;
+
+    logic [31:0] ram  [0:RAM_WORDS-1];
+    logic [31:0] bios [0:BIOS_WORDS-1];
+
+    string       bios_hex;
+    string       ram_hex;
+    int          wait_max;
+    int          seed;
+    int          wait_cycles;
+    int          request_cycles;
+    int          request_wait;
+    logic        request_active;
+
+    ps1_cpu uut (
+        .i_clk            ( clk            ),
+        .i_rst_n          ( rst_n          ),
+        .o_bus_adr        ( bus_adr        ),
+        .o_bus_wdat       ( bus_wdat       ),
+        .i_bus_rdat       ( bus_rdat       ),
+        .o_bus_byte_en    ( bus_byte_en    ),
+        .o_bus_we         ( bus_we         ),
+        .o_bus_re         ( bus_re         ),
+        .i_bus_ack        ( bus_ack        ),
+        .i_irq            ( irq            ),
+        .o_cop2_reg_adr   ( cop2_reg_adr   ),
+        .o_cop2_cn        ( cop2_cn        ),
+        .o_cop2_wr        ( cop2_wr        ),
+        .o_cop2_rd        ( cop2_rd        ),
+        .o_cop2_wdat      ( cop2_wdat      ),
+        .i_cop2_rdat      ( cop2_rdat      ),
+        .o_cop2_cmd       ( cop2_cmd       ),
+        .o_cop2_cmd_valid ( cop2_cmd_valid ),
+        .i_cop2_busy      ( cop2_busy      )
+    );
+
+    ps1_cpu_coprocessor_2 u_gte (
+        .i_clk            ( clk            ),
+        .i_rst_n          ( rst_n          ),
+        .i_reg_adr        ( cop2_reg_adr   ),
+        .i_cn             ( cop2_cn        ),
+        .i_wr             ( cop2_wr        ),
+        .i_rd             ( cop2_rd        ),
+        .i_wdat           ( cop2_wdat      ),
+        .o_rdat           ( cop2_rdat      ),
+        .i_cmd            ( cop2_cmd       ),
+        .i_cmd_valid      ( cop2_cmd_valid ),
+        .o_busy           ( cop2_busy      )
+    );
+
+    ps1_irq u_irq (
+        .i_clk            ( clk            ),
+        .i_rst_n          ( rst_n          ),
+        .i_sel            ( irq_sel        ),
+        .i_adr            ( bus_adr[2]     ),
+        .i_wdat           ( bus_wdat       ),
+        .i_byte_en        ( bus_byte_en    ),
+        .i_we             ( bus_we         ),
+        .i_re             ( bus_re         ),
+        .o_rdat           ( irq_rdat       ),
+        .o_ack            ( irq_ack        ),
+        .i_irq_src        ( irq_src | {4'd0, timer_irq, 4'd0} ),
+        .o_irq            ( irq            )
+    );
+
+    ps1_timers u_timers (
+        .i_clk            ( clk            ),
+        .i_rst_n          ( rst_n          ),
+        .i_sel            ( timer_sel      ),
+        .i_adr            ( bus_adr[5:2]   ),
+        .i_wdat           ( bus_wdat       ),
+        .i_byte_en        ( bus_byte_en    ),
+        .i_we             ( bus_we         ),
+        .i_re             ( bus_re         ),
+        .o_rdat           ( timer_rdat     ),
+        .o_ack            ( timer_ack      ),
+        .i_dot            ( gpu_lines[2]   ),
+        .i_hblank         ( gpu_lines[0]   ),
+        .i_vblank         ( gpu_lines[1]   ),
+        .o_irq            ( timer_irq      )
+    );
+
+    ps1_cpu_trace_monitor u_monitor (
+        .i_clk             ( clk                                              ),
+        .i_rst_n           ( rst_n                                            ),
+        .i_exe_cmd         ( uut.u_aor3000.pipeline_exe_inst.exe_cmd          ),
+        .i_exe_instr       ( uut.u_aor3000.pipeline_exe_inst.exe_instr        ),
+        .i_exe_pc_plus4    ( uut.u_aor3000.pipeline_exe_inst.exe_pc_plus4     ),
+        .i_wb_index        ( uut.u_aor3000.pipeline_mem_inst.mem_result_index ),
+        .i_wb_value        ( uut.u_aor3000.pipeline_mem_inst.mem_result       ),
+        .i_exception_start ( uut.u_aor3000.pipeline_mem_inst.exception_start  ),
+        .i_cause_exccode   ( uut.u_aor3000.pipeline_mem_inst.block_cp0_inst.cause_exccode ),
+        .i_cause_bd        ( uut.u_aor3000.pipeline_mem_inst.block_cp0_inst.cause_bd      ),
+        .i_epc             ( uut.u_aor3000.pipeline_mem_inst.block_cp0_inst.epc           ),
+        .i_badvaddr        ( uut.u_aor3000.pipeline_mem_inst.block_cp0_inst.badvaddr      ),
+        .i_bus_adr         ( bus_adr                                          ),
+        .i_bus_wdat        ( bus_wdat                                         ),
+        .i_bus_byte_en     ( bus_byte_en                                      ),
+        .i_bus_we          ( bus_we                                           ),
+        .i_bus_re          ( bus_re                                           ),
+        .i_bus_ack         ( bus_ack                                          ),
+        .i_wait_cycles     ( wait_cycles                                      )
+    );
+
+    function automatic logic is_ram(input logic [31:0] adr);
+        return adr < 32'h0080_0000;
+    endfunction
+
+    function automatic logic is_bios(input logic [31:0] adr);
+        return (adr >= 32'h1FC0_0000) && (adr < 32'h1FC8_0000);
+    endfunction
+
+    // ps1.sv's controller I/O, CD-ROM, GPU and SPU windows
+    function automatic logic is_peripheral(input logic [31:0] adr);
+        return (adr >= 32'h1F80_1040 && adr <= 32'h1F80_105F)
+            || (adr >= 32'h1F80_1800 && adr <= 32'h1F80_1803)
+            || adr == 32'h1F80_1810 || adr == 32'h1F80_1814
+            || (adr >= 32'h1F80_1C00 && adr <= 32'h1F80_1FFF);
+    endfunction
+
+    //-----------------------------------------------------------------------------------
+    // Memory slave: the adapter holds a request for at least two cycles and samples the
+    // acknowledgement from its second cycle on, so ack after 1 + request_wait cycles.
+    //-----------------------------------------------------------------------------------
+    always_comb begin
+        irq_sel   = (bus_adr >= 32'h1F80_1070) && (bus_adr <= 32'h1F80_1077);
+        timer_sel = (bus_adr >= 32'h1F80_1100) && (bus_adr <= 32'h1F80_112F);
+        if (irq_sel) begin
+            bus_rdat = irq_rdat;
+        end else if (timer_sel) begin
+            bus_rdat = timer_rdat;
+        end else if (is_bios(bus_adr)) begin
+            bus_rdat = bios[bus_adr[18:2]];
+        end else if (is_ram(bus_adr)) begin
+            bus_rdat = ram[bus_adr[20:2]];
+        end else if (is_peripheral(bus_adr)) begin
+            bus_rdat = 32'd0;
+        end else begin
+            bus_rdat = 32'hDEAD_BEEF;
+        end
+        bus_ack = irq_sel   ? irq_ack
+                : timer_sel ? timer_ack
+                            : (bus_we || bus_re) && request_active && (request_cycles >= 1 + request_wait);
+    end
+
+    always_ff @(posedge clk or negedge rst_n) begin
+        if (!rst_n) begin
+            request_active <= 1'b0;
+            request_cycles <= 0;
+            request_wait   <= 0;
+            wait_cycles    <= 0;
+        end else if (!(bus_we || bus_re) || bus_ack) begin
+            request_active <= 1'b0;
+            request_cycles <= 0;
+        end else begin
+            if (!request_active) begin
+                request_active <= 1'b1;
+                request_wait   <= (wait_max == 0) ? 0 : int'($urandom_range(wait_max, 0));
+            end
+            request_cycles <= request_cycles + 1;
+            if (request_cycles >= 1) begin
+                wait_cycles <= wait_cycles + 1;
+            end
+        end
+    end
+
+    always_ff @(posedge clk or negedge rst_n) begin
+        if (!rst_n) begin
+            irq_src <= 11'd0;
+        end else if (bus_we && bus_ack && {bus_adr[31:2], 2'b00} == 32'h1F80_2104) begin
+            irq_src <= bus_wdat[10:0];
+        end
+    end
+
+    always_ff @(posedge clk or negedge rst_n) begin
+        if (!rst_n) begin
+            gpu_lines <= 3'd0;
+        end else if (bus_we && bus_ack && {bus_adr[31:2], 2'b00} == 32'h1F80_2108) begin
+            gpu_lines <= bus_wdat[2:0];
+        end
+    end
+
+    always @(posedge clk) begin
+        if (rst_n && bus_we && bus_ack && is_ram(bus_adr)) begin
+            for (int lane = 0; lane < 4; lane++) begin
+                if (bus_byte_en[lane]) begin
+                    ram[bus_adr[20:2]][8*lane +: 8] <= bus_wdat[8*lane +: 8];
+                end
+            end
+        end
+    end
+
+    always #5 clk = ~clk;
+
+    initial begin
+        clk   = 1'b0;
+        rst_n = 1'b0;
+
+        if (!$value$plusargs("BIOS_HEX=%s", bios_hex)) begin
+            $fatal(1, "+BIOS_HEX=<file> is required");
+        end
+        if (!$value$plusargs("WAIT_MAX=%d", wait_max)) wait_max = 3;
+        if (!$value$plusargs("SEED=%d", seed))         seed = 1;
+        void'($urandom(seed));
+
+        for (int i = 0; i < RAM_WORDS; i++)  ram[i]  = 32'd0;
+        for (int i = 0; i < BIOS_WORDS; i++) bios[i] = 32'd0;
+        $readmemh(bios_hex, bios);
+        if ($value$plusargs("RAM_HEX=%s", ram_hex)) begin
+            $readmemh(ram_hex, ram);
+        end
+
+        #20;
+        rst_n = 1'b1;
+    end
+endmodule
+`default_nettype wire

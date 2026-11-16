@@ -7,9 +7,52 @@
 
 `include "defines.v"
 
-module aoR3000(
+module aoR3000 #(
+    // IADTM options; the defaults are the upstream R3000. ps1_cpu sets all four to the
+    // PS1's CPU (LSI CW33300, an R3000A without TLB or data cache), as DuckStation
+    // models it.
+    // TLB_ENABLE=0: no address translation. kuseg, kseg0 and kseg1 map to
+    // vaddr & 0x1FFFFFFF and kseg2 passes through untranslated; no TLB exceptions.
+    parameter TLB_ENABLE        = 1,
+    // DATA_CACHE_ENABLE=0: every data access goes to memory (the isolated-cache
+    // load/store paths are unchanged).
+    parameter DATA_CACHE_ENABLE = 1,
+    // LOAD_DELAY_SLOT=1: the instruction after a load reads the target's old value,
+    // except as the merge source of an LWL/LWR, which takes the pending load.
+    parameter LOAD_DELAY_SLOT   = 0,
+    // MULDIV_REPLACE=1: MULT/MULTU/DIV/DIVU/MTHI/MTLO replace the HI/LO results of a
+    // multiply or divide that is still running, instead of being overwritten by it.
+    parameter MULDIV_REPLACE    = 0,
+    // PRID: the COP0 PRId value (the PS1's CW33300 reads 0x00000002).
+    parameter PRID              = 32'h00000230,
+    // CACHE_CONTROL=1: the PS1 cache-control register at 0xFFFE0130 lives in the core,
+    // written as a store to it executes (SR.IsC or not) and output on cache_control for
+    // the system to read back; bit 11 enables the instruction cache, and a store with
+    // SR.IsC set while bit 2 (tag test) is set invalidates the 16-byte line it
+    // addresses. 0: no register; cache_control reads 0 (upstream).
+    parameter CACHE_CONTROL     = 0,
+    // COP2_ENABLE=1: with SR.CU2 set, MFC2/CFC2 (delayed like loads when LOAD_DELAY_SLOT
+    // is set), MTC2/CTC2, LWC2/SWC2 and COP2 commands reach the cop2_* port instead of
+    // raising Coprocessor Unusable; a COP2 instruction waits while cop2_busy is set, or
+    // while a command is being issued. 0: upstream.
+    parameter COP2_ENABLE       = 0
+)(
     input               clk,
     input               rst_n,
+
+    //
+    output      [31:0]  cache_control,
+
+    //
+    output      [4:0]   cop2_reg_adr,
+    output              cop2_cn,
+    output              cop2_wr,
+    output              cop2_rd,
+    output      [31:0]  cop2_wdat,
+    input       [31:0]  cop2_rdat,
+    output      [24:0]  cop2_cmd,
+    output              cop2_cmd_valid,
+    input               cop2_busy,
     
     //
     input       [5:0]   interrupt_vector,
@@ -49,9 +92,21 @@ wire [31:0] ram_instr_address;
 wire        ram_instr_req;
 
 
-pipeline_if pipeline_if_inst(
+wire        icache_invalidate;
+wire [6:0]  icache_invalidate_index;
+
+pipeline_if #(
+    .TLB_ENABLE                 (TLB_ENABLE),
+    .CACHE_CONTROL              (CACHE_CONTROL)
+)
+pipeline_if_inst(
     .clk                        (clk),
     .rst_n                      (rst_n),
+
+    //
+    .cache_control              (cache_control),            //input [31:0]
+    .icache_invalidate          (icache_invalidate),        //input
+    .icache_invalidate_index    (icache_invalidate_index),  //input [6:0]
     
     //
     .config_kernel_mode         (config_kernel_mode),       //input
@@ -118,9 +173,20 @@ wire [31:0] rf_badvpn;
 wire [31:0] rf_a;
 wire [31:0] rf_b;
 
-pipeline_rf pipeline_rf_inst(
+wire        config_coproc2_usable;
+wire        rf_cmd_cop2;
+
+pipeline_rf #(
+    .LOAD_DELAY_SLOT            (LOAD_DELAY_SLOT),
+    .COP2_ENABLE                (COP2_ENABLE)
+)
+pipeline_rf_inst(
     .clk                        (clk),
     .rst_n                      (rst_n),
+
+    //
+    .config_coproc2_usable      (config_coproc2_usable),    //input
+    .rf_cmd_cop2                (rf_cmd_cop2),              //output
     
     //
     .exception_start            (exception_start),      //input
@@ -165,6 +231,7 @@ wire [31:0] exe_badvpn;
 wire [31:0] exe_a;
 wire [31:0] exe_b;
 wire [1:0]  exe_branched;
+wire [1:0]  exe_slot;
 wire [31:0] exe_branch_address;
 wire        exe_cmd_cp0;
 wire        exe_cmd_load;
@@ -209,6 +276,7 @@ pipeline_exe pipeline_exe_inst(
     .exe_a                      (exe_a),                    //output [31:0]
     .exe_b                      (exe_b),                    //output [31:0]
     .exe_branched               (exe_branched),             //output [1:0]
+    .exe_slot                   (exe_slot),                 //output [1:0]
     .exe_branch_address         (exe_branch_address),       //output [31:0]
     .exe_cmd_cp0                (exe_cmd_cp0),              //output
     .exe_cmd_load               (exe_cmd_load),             //output
@@ -267,9 +335,35 @@ wire [66:0] ram_fifo_data;
 wire [4:0]  muldiv_result_index;
 wire [31:0] muldiv_result;
 
-pipeline_mem pipeline_mem_inst(
+pipeline_mem #(
+    .TLB_ENABLE                 (TLB_ENABLE),
+    .DATA_CACHE_ENABLE          (DATA_CACHE_ENABLE),
+    .MULDIV_REPLACE             (MULDIV_REPLACE),
+    .PRID                       (PRID),
+    .CACHE_CONTROL              (CACHE_CONTROL),
+    .COP2_ENABLE                (COP2_ENABLE)
+)
+pipeline_mem_inst(
     .clk                        (clk),
     .rst_n                      (rst_n),
+
+    //
+    .rf_cmd_cop2                (rf_cmd_cop2),              //input
+    .cop2_busy                  (cop2_busy),                //input
+    .config_coproc2_usable      (config_coproc2_usable),    //output
+    .cop2_reg_adr               (cop2_reg_adr),             //output [4:0]
+    .cop2_cn                    (cop2_cn),                  //output
+    .cop2_wr                    (cop2_wr),                  //output
+    .cop2_rd                    (cop2_rd),                  //output
+    .cop2_wdat                  (cop2_wdat),                //output [31:0]
+    .cop2_rdat                  (cop2_rdat),                //input [31:0]
+    .cop2_cmd                   (cop2_cmd),                 //output [24:0]
+    .cop2_cmd_valid             (cop2_cmd_valid),           //output
+
+    //
+    .cache_control              (cache_control),            //output [31:0]
+    .icache_invalidate          (icache_invalidate),        //output
+    .icache_invalidate_index    (icache_invalidate_index),  //output [6:0]
     
     //
     .interrupt_vector           (interrupt_vector),         //input [5:0]
@@ -290,6 +384,7 @@ pipeline_mem pipeline_mem_inst(
     .exe_a                      (exe_a),                    //input [31:0]
     .exe_b                      (exe_b),                    //input [31:0]
     .exe_branched               (exe_branched),             //input [1:0]
+    .exe_slot                   (exe_slot),                 //input [1:0]
     .exe_branch_address         (exe_branch_address),       //input [31:0]
     .exe_cmd_cp0                (exe_cmd_cp0),              //input
     .exe_cmd_load               (exe_cmd_load),             //input

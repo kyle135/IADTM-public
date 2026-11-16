@@ -32,9 +32,40 @@ MEMORY_TB_FILE    := $(PS1_DIRECTORY)/hvl/$(MEMORY_TB_NAME).sv
 RAM_FILE          := $(PS1_DIRECTORY)/hdl/ps1_ram.sv
 BIOS_FILE         := $(PS1_DIRECTORY)/hdl/ps1_bios.sv
 
-.PHONY: cpu_smoke memory_smoke top_lint sim clean
+# Gate 1 instruction-trace suite: directed and constrained-random programs run on
+# ps1_cpu and on the R3000A reference interpreter (sw/tools/ps1_mips_ref.py), and the
+# traces must match. The directed programs need a MIPS cross toolchain (MIPS_CROSS).
+TRACE_TB_NAME      := ps1_cpu_trace_tb
+TRACE_TB_FILE      := $(PS1_DIRECTORY)/hvl/$(TRACE_TB_NAME).sv
+TRACE_MONITOR_FILE := $(PS1_DIRECTORY)/hvl/ps1_cpu_trace_monitor.sv
+TRACE_SIM          := obj_dir_$(TRACE_TB_NAME)/V$(TRACE_TB_NAME)
+TRACE_BUILD        := obj_dir_$(TRACE_TB_NAME)/programs
+CPU_TRACE_TESTS    := alu shift muldiv branch memory hazards load_delay hilo_overlap memory_map \
+                      peripherals cop0 exceptions interrupts irq_controller timers icache \
+                      gte_regs gte_cmds gte_colour
+CPU_TRACE_SEEDS    ?= 1-20
+CPU_TRACE_GTE_SEEDS ?= 1-10
+CPU_TRACE_LENGTH   ?= 2000
+CPU_TRACE_WAIT_MAX ?= 3
+MIPS_CROSS         ?= mips-linux-gnu-
+PYTHON             ?= python3
+CPU_TRACE_RUN       = $(PYTHON) $(PS1_DIRECTORY)/sw/tools/run_cpu_trace.py --sim $(TRACE_SIM) \
+		--build $(TRACE_BUILD) --wait-max $(CPU_TRACE_WAIT_MAX) --cross $(MIPS_CROSS)
+CPU_TRACE_DIRECTED  = $(addprefix $(PS1_DIRECTORY)/sw/cpu/,$(addsuffix .S,$(CPU_TRACE_TESTS)))
 
-sim: cpu_smoke memory_smoke
+# Gate 2 system trace: the same programs on the ps1 top level (ps1.sv decode, ps1_ram,
+# ps1_bios loaded through BIOS_FILE)
+SYSTEM_TB_NAME     := ps1_trace_tb
+SYSTEM_TB_FILE     := $(PS1_DIRECTORY)/hvl/$(SYSTEM_TB_NAME).sv
+SYSTEM_SIM         := obj_dir_$(SYSTEM_TB_NAME)/V$(SYSTEM_TB_NAME)
+SYSTEM_BUILD       := obj_dir_$(SYSTEM_TB_NAME)/programs
+SYSTEM_TRACE_SEEDS ?= 1-10
+SYSTEM_TRACE_GTE_SEEDS ?= 1-5
+
+.PHONY: cpu_smoke memory_smoke cpu_trace_build cpu_trace system_trace_build system_trace \
+	top_lint sim clean
+
+sim: top_lint cpu_smoke memory_smoke cpu_trace system_trace
 
 cpu_smoke:
 	$(VERILATOR) --binary --sv --timing --top-module $(CPU_TB_NAME) \
@@ -51,11 +82,42 @@ memory_smoke:
 		$(RAM_FILE) $(BIOS_FILE) $(MEMORY_TB_FILE)
 	./obj_dir_$(MEMORY_TB_NAME)/V$(MEMORY_TB_NAME)
 
+cpu_trace_build:
+	$(VERILATOR) --binary --sv --timing --top-module $(TRACE_TB_NAME) \
+		-Wno-fatal -Wno-TIMESCALEMOD -Wno-MULTITOP -j $(VERILATOR_BUILD_JOBS) \
+		$(addprefix -I,$(VERILOG_INCLUDE)) \
+		--Mdir obj_dir_$(TRACE_TB_NAME) -o V$(TRACE_TB_NAME) \
+		$(VERILOG_HDL_FILES) $(CPU_DUT_FILE) $(PS1_DIRECTORY)/hdl/ps1_irq.sv $(PS1_DIRECTORY)/hdl/ps1_timers.sv \
+		$(PS1_DIRECTORY)/hdl/ps1_cpu_coprocessor_2.sv \
+		$(TRACE_MONITOR_FILE) $(TRACE_TB_FILE)
+
+cpu_trace: cpu_trace_build
+	$(CPU_TRACE_RUN) --length $(CPU_TRACE_LENGTH) --seeds $(CPU_TRACE_SEEDS) \
+		--gte-seeds $(CPU_TRACE_GTE_SEEDS) --directed $(CPU_TRACE_DIRECTED)
+
+system_trace_build:
+	$(VERILATOR) --binary --sv --timing --top-module $(SYSTEM_TB_NAME) \
+		-Wno-fatal -Wno-TIMESCALEMOD -Wno-MULTITOP -j $(VERILATOR_BUILD_JOBS) \
+		$(addprefix -I,$(VERILOG_INCLUDE)) \
+		--Mdir obj_dir_$(SYSTEM_TB_NAME) -o V$(SYSTEM_TB_NAME) \
+		$(VERILOG_HDL_FILES) $(PS1_HDL_FILES) $(TRACE_MONITOR_FILE) $(SYSTEM_TB_FILE)
+
+system_trace: system_trace_build
+	$(PYTHON) $(PS1_DIRECTORY)/sw/tools/run_cpu_trace.py --sim $(SYSTEM_SIM) \
+		--build $(SYSTEM_BUILD) --cross $(MIPS_CROSS) --bios-file ps1_trace_bios.hex --label system_trace \
+		--length $(CPU_TRACE_LENGTH) --seeds $(SYSTEM_TRACE_SEEDS) --gte-seeds $(SYSTEM_TRACE_GTE_SEEDS) \
+		--directed $(CPU_TRACE_DIRECTED)
+
+# An undriven signal anywhere under the top is an error (BUG-047: the peripheral stubs
+# once left their acknowledgements and interrupt lines undriven)
 top_lint:
 	$(VERILATOR) --lint-only --sv --top-module ps1 -Wno-fatal -Wno-TIMESCALEMOD \
+		-Wwarn-UNDRIVEN -Werror-UNDRIVEN \
 		$(addprefix -I,$(VERILOG_INCLUDE)) \
 		$(VERILOG_HDL_FILES) $(PS1_HDL_FILES)
 
 clean:
 	-rm -rf obj_dir_$(CPU_TB_NAME)
 	-rm -rf obj_dir_$(MEMORY_TB_NAME)
+	-rm -rf obj_dir_$(TRACE_TB_NAME)
+	-rm -rf obj_dir_$(SYSTEM_TB_NAME)

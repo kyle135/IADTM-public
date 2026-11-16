@@ -95,4 +95,13 @@
 `define CMD_exc_tlb_store_miss      7'd78
 `define CMD_exc_tlb_modif           7'd79
 
+// IADTM: COP2 transfers and commands (COP2_ENABLE)
+`define CMD_mfc2                    7'd80
+`define CMD_cfc2                    7'd81
+`define CMD_mtc2                    7'd82
+`define CMD_ctc2                    7'd83
+`define CMD_cop2                    7'd84
+`define CMD_lwc2                    7'd85
+`define CMD_swc2                    7'd86
+
 //------------------------------------------------------------------------------
