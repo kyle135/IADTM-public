@@ -47,16 +47,26 @@ From the schematic ([`doc/media/pmod-sdcard-schematic.png`](doc/media/pmod-sdcar
 **Module header J1** (pin numbers as printed in the schematic):
 
 ```
-            ┌────────┬────────┐
-   SD_D3  1 │  ●     │     ●  │ 12  SD_D2
-   SD_CLK 2 │  ●     │     ●  │ 11  SD_CMD
-   SD_D1  3 │  ●     │     ●  │ 10  SD_D0
-   (NC)   4 │  ●     │     ●  │  9  (NC)
-   GND    5 │  ●     │     ●  │  8  GND
-   3V3    6 │  ●     │     ●  │  7  3V3
-            └────────┴────────┘
-          row A               row B
+   pin 1  SD_D3 (CS)   ● ●  pin 12 SD_D2
+   pin 2  SD_CLK       ● ●  pin 11 SD_CMD (MOSI)
+   pin 3  SD_D1        ● ●  pin 10 SD_D0  (MISO)
+   pin 4  NC           ● ●  pin 9  NC
+   pin 5  GND          ● ●  pin 8  GND
+   pin 6  3V3          ● ●  pin 7  3V3      ← power end, same on both rows
 ```
+
+> **Watch the rows.** The second row is numbered backwards (pin 12 is across
+> from pin 1), and both rows end with GND and 3V3. That makes the two rows easy
+> to swap. Swapping them does no harm, since power still lands in the right
+> place, but CS ends up on SD_D2 and the clock on SD_CMD, so the card never
+> answers (`Err1`). To fix it without rewiring everything:
+> 1. Move the **JD1** wire to the pin directly across from it.
+> 2. Do the same with the **JD4** wire.
+> 3. **Swap the JD2 and JD3** wires with each other.
+>
+> Pin 1 is usually the square pad on the back. With a multimeter, check
+> continuity to the microSD socket's contacts: CS is card contact 2, CMD is
+> contact 3, CLK is contact 5, and D0 is contact 7.
 
 In SPI mode, the SD card's pins take on new jobs:
 
@@ -248,7 +258,7 @@ cmd <= 48'h51_0000_0000_01;   // 0x51 = CMD17, then address, then CRC
 
 | Symptom | Likely cause |
 |---|---|
-| `Err1` | No card, wiring wrong (check CS/SCLK/MOSI/MISO), or no 3.3 V on module pin 6 |
+| `Err1` | No card, wiring wrong (check CS/SCLK/MOSI/MISO), or no 3.3 V on module pin 6. The commonest mistake is the two header rows swapped; see "Watch the rows" above. |
 | `Err2` | Card gave an unexpected reply to CMD8. Try another card. |
 | `Err3` | Card never finished starting. Try reseating it, or another card. Very old MMC cards aren't supported. |
 | `Err5` / `Err6` | Card started up but the read failed. Check MISO (JD4 ← module pin 10). |
