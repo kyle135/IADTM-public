@@ -33,10 +33,13 @@
 //        +MODE=dport_test +CORES=1  sw/src/bootrom_dport_test.c on core 0. Passes when
 //                                   it stores an error count of 0 and then DONE_MAGIC
 //                                   at 0x01FE_0000 / 0x01FE_0004.
-//
-//      The three CPU runs (STAGE0_CPU_RUNS in the Makefile) remain blocked by
-//      BUG-032: a taken branch into the current instruction line is lost. The
-//      CPU-side AHB phases and GX150 SDRAM arbitration follow accepted phases.
+//        +MODE=uart +CORES=1        sw/src/main.c end to end over the UART pins. A
+//                                   CP2102 model on O_UART_TXD / I_UART_RXD at 9600
+//                                   8N1 decodes every byte the core sends (start bit,
+//                                   8 data bits, stop bit). Passes when the received
+//                                   text is exactly main.c's banner, followed, after
+//                                   the model types UART_ECHO_IN back to back, by
+//                                   exactly UART_ECHO_OUT. `make uart_echo_check`.
 //
 //      +CORES is a hex mask of the cores connected to the buses. The others are held
 //      off both arbiters (their HTRANS forced to IDLE) and not checked. A single-core
@@ -79,12 +82,21 @@ module stage0_boot_tb
     localparam logic [31:0] DONE_MAGIC  = 32'h600D_F00D;
     localparam int          PARKED_US   = 50;   // run time when core 0 is not connected
     localparam int          KEY0_HOLD_NS = 2000; // KEY0 held from power-up (PLL model locks in 1 us)
+    localparam int          UART_BAUD_RATE = 9600;
+    localparam real         UART_BIT_NS = 1.0e9 / UART_BAUD_RATE;
+    // main.c's banner as it reaches the wire (uart_puts sends "\r\n" for each "\n")
+    localparam string       UART_BANNER = {"\r\nIADTM MIPS32 stage1 ready\r\n",
+                                           "UART @ 0x10000080 (TXDATA=0x00 STATUS=0x0C RXDATA=0x10)\r\n",
+                                           "Type to echo:\r\n"};
+    localparam string       UART_ECHO_IN  = "mips32_1x4\r";
+    localparam string       UART_ECHO_OUT = "mips32_1x4\r\n";  // main.c echoes CR as CR LF
 
     //-----------------------------------------------------------------------------------
     // fpga_top and its board models
     //-----------------------------------------------------------------------------------
     logic I_CLK   = 1'b0;
     logic I_RST_N = 1'b0;                   // KEY0 pressed
+    logic uart_rxd = 1'b1;                  // CP2102 TXD -> FPGA RXD, idle high
 
     wire [3:0]  O_LEDS;
     wire        O_SD_CLK, O_SD_CKE, O_SD_CS_N, O_SD_RAS_N, O_SD_CAS_N, O_SD_WE_N;
@@ -123,7 +135,7 @@ module stage0_boot_tb
         .T_SD_DQ(T_SD_DQ),
         .O_VGA_HSYNC(O_VGA_HSYNC), .O_VGA_VSYNC(O_VGA_VSYNC),
         .O_VGA_R(O_VGA_R), .O_VGA_G(O_VGA_G), .O_VGA_B(O_VGA_B),
-        .O_UART_TXD(O_UART_TXD), .I_UART_RXD(1'b1), .O_UART_GND(O_UART_GND),
+        .O_UART_TXD(O_UART_TXD), .I_UART_RXD(uart_rxd), .O_UART_GND(O_UART_GND),
         .O_FLASH_CS_N(O_FLASH_CS_N), .O_FLASH_CLK(O_FLASH_CLK), .T_FLASH_IO(T_FLASH_IO),
         .O_SD_CARD_CLK(O_SD_CARD_CLK), .T_SD_CARD_CMD(T_SD_CARD_CMD), .T_SD_CARD_DAT(T_SD_CARD_DAT),
         .O_SD2_CLK(O_SD2_CLK), .O_SD2_CS_N(O_SD2_CS_N), .O_SD2_RAS_N(O_SD2_RAS_N),
@@ -180,7 +192,8 @@ module stage0_boot_tb
     initial begin
         void'($value$plusargs("MODE=%s", mode));
         void'($value$plusargs("CORES=%h", cores));
-        void'($value$plusargs("TIMEOUT_US=%d", timeout_us));
+        if (!$value$plusargs("TIMEOUT_US=%d", timeout_us) && mode == "uart")
+            timeout_us = 250_000;           // ~115 characters at 9600 baud take ~120 ms
         if (!$value$plusargs("MAIN=%h", main_addr)) $fatal(1, "+MAIN=<hex address of main> is required");
         if (!$value$plusargs("PARK=%h", park_addr)) $fatal(1, "+PARK=<hex address of park> is required");
         if ((park_addr & 32'h1FFF_FFFF) >= PARK_LIMIT)
@@ -602,6 +615,81 @@ module stage0_boot_tb
                      u_dut.w_apb_paddr, u_dut.w_apb_pwdata);
 
     //-----------------------------------------------------------------------------------
+    // CP2102 model: 9600 8N1 on the UART pins (+MODE=uart)
+    //-----------------------------------------------------------------------------------
+    string uart_text = "";                  // every byte decoded from O_UART_TXD, in order
+    int    n_uart_bytes = 0;            // uart_text.len(), as a signal the waits can see
+    int    n_uart_frame_err = 0;
+
+    function automatic string printable(input string s);
+        string r = "";
+        for (int i = 0; i < s.len(); i++)
+            if      (s[i] == 8'h0D) r = {r, "\\r"};
+            else if (s[i] == 8'h0A) r = {r, "\\n"};
+            else if (s[i] < 8'h20 || s[i] > 8'h7E) r = {r, $sformatf("\\x%02h", s[i])};
+            else r = {r, string'(s[i])};
+        return r;
+    endfunction
+
+    // Receiver: find the start bit's falling edge, sample each bit at its centre.
+    // Both model processes start at #1, after the plusargs are read.
+    initial begin
+        logic [7:0] b;
+        #1;
+        if (mode == "uart") begin
+            wait (u_dut.w_rst_n_25mhz && O_UART_TXD === 1'b1);
+            forever begin
+                @(negedge O_UART_TXD);
+                #(UART_BIT_NS / 2.0);
+                if (O_UART_TXD !== 1'b0) begin
+                    n_uart_frame_err++;
+                    fail("UART TXD: start bit not low at its centre (glitch)");
+                    continue;
+                end
+                for (int i = 0; i < 8; i++) begin
+                    #(UART_BIT_NS);
+                    b[i] = O_UART_TXD;          // LSB first
+                end
+                #(UART_BIT_NS);
+                if (O_UART_TXD !== 1'b1) begin
+                    n_uart_frame_err++;
+                    fail($sformatf("UART TXD: framing error after byte %02h (stop bit low)", b));
+                end
+                uart_text = {uart_text, string'(b)};
+                n_uart_bytes++;
+                if (b == 8'h0A) $display("[uart] %0d ns: rx \"%s\"", $time, printable(uart_text));
+            end
+        end
+    end
+
+    // Transmitter: one 8N1 frame on I_UART_RXD.
+    task automatic uart_send(input logic [7:0] b);
+        uart_rxd = 1'b0;                    // start bit
+        #(UART_BIT_NS);
+        for (int i = 0; i < 8; i++) begin
+            uart_rxd = b[i];
+            #(UART_BIT_NS);
+        end
+        uart_rxd = 1'b1;                    // stop bit
+        #(UART_BIT_NS);
+    endtask
+
+    // Wait for the banner, then type UART_ECHO_IN back to back, as a terminal pastes it.
+    logic uart_done = 1'b0;
+    initial begin
+        #1;
+        if (mode == "uart") begin
+            wait (n_uart_bytes >= UART_BANNER.len());
+            $display("[uart] %0d ns: banner received (%0d bytes); typing \"%s\"",
+                     $time, uart_text.len(), printable(UART_ECHO_IN));
+            for (int i = 0; i < UART_ECHO_IN.len(); i++) uart_send(UART_ECHO_IN[i]);
+            wait (n_uart_bytes >= UART_BANNER.len() + UART_ECHO_OUT.len());
+            #(UART_BIT_NS * 20);                // any extra byte would arrive in this window
+            uart_done = 1'b1;
+        end
+    end
+
+    //-----------------------------------------------------------------------------------
     // Run
     //-----------------------------------------------------------------------------------
     initial begin
@@ -621,6 +709,7 @@ module stage0_boot_tb
                 end
                 else if (!cores[0])             #(PARKED_US * 1000);
                 else if (mode == "dport_test")  wait (done_written);
+                else if (mode == "uart")        wait (uart_done);
                 else                            wait (status_read);
                 repeat (200) @(posedge clk);
             end
@@ -657,6 +746,13 @@ module stage0_boot_tb
                 if (!baud_written)      fail("no write of 9600 to UART BAUD (0x1000_0084)");
                 if (!status_read)       fail("no read of UART STATUS (0x1000_008C)");
                 if (!apb_order_ok)      fail("the first APB accesses are not BAUD write, STATUS read");
+            end
+            if (mode == "uart") begin
+                if (uart_text != {UART_BANNER, UART_ECHO_OUT})
+                    fail($sformatf("UART text differs:\n  got      \"%s\"\n  expected \"%s\"",
+                                   printable(uart_text), printable({UART_BANNER, UART_ECHO_OUT})));
+                $display("[stage0_boot_tb] uart: %0d bytes received at %0d baud, %0d framing errors, %0d typed",
+                         uart_text.len(), UART_BAUD_RATE, n_uart_frame_err, UART_ECHO_IN.len());
             end
             $display("[stage0_boot_tb] core 0 data port: %0d boot ROM reads, %0d SDRAM reads, %0d SDRAM writes, %0d APB (%0d STATUS reads)",
                      n_rom_rd, n_sdram_rd, n_sdram_wr, n_apb, n_status_rd);

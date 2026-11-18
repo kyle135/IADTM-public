@@ -33,14 +33,14 @@ J4/J5 through the passive power carrier documented below.
 | Resource | Capacity and current fit |
 | --- | --- |
 | **Device** | Cyclone IV GX EP4CGX150DF27I7 (672-FBGA) |
-| **Logic Elements** | 149,760 (66% utilized: 99,295 LEs) |
-| **Registers** | 151,755 (20% utilized: 30,022 registers) |
+| **Logic Elements** | 149,760 (71% utilized: 105,773 LEs) |
+| **Registers** | 151,755 (21% utilized: 31,743 registers) |
 | **18 x 18 multipliers** | 360, equivalent to 720 9-bit elements (11% utilized: 80 9-bit elements) |
 | **PLLs** | 8 (13% utilized: 1 used) |
-| **M9K memory** | 720 blocks; 6,635,520 bits total (262,144 memory bits in the fitted design, including both 16 KB boot ROM copies) |
+| **M9K memory** | 720 blocks; 6,635,520 bits total (52 M9K blocks, 413,696 memory bits in the fitted design, including both 16 KB boot ROM copies and the I-caches) |
 | **Package** | FBGA 672 |
 
-The figures above are from the 2026-11-01 Quartus 18.0 post-fit report.
+The figures above are from the 2026-11-18 Quartus 18.0 post-fit report (`DCACHE_ENABLE = 0`).
 
 ---
 
@@ -67,10 +67,10 @@ board and the VGA module, and has not been run on a board.
 
 ## Project Status
 
-- **Build:** Quartus 18.0 synthesis, fit and TimeQuest completed on 2026-11-01;
-  synthesis, fit and assembly succeed. TimeQuest reports a -0.065 ns worst
-  setup slack on the 25 MHz CPU clock at Slow 1200mV 100C; see
-  **Timing Closure Results**.
+- **Build:** `make bit` (Quartus 18.0 synthesis, fit, assembly and TimeQuest)
+  completed on 2026-11-18. Every corner meets timing: worst setup slack
+  +6.646 ns on the 25 MHz CPU clock (Slow 1200mV 100C), worst hold slack
+  +0.144 ns; see **Timing Closure Results**.
 - **CPU and memory:** The RTL contains four MIPS32 cores, 32 MB of on-board
   SDRAM, a 16 KiB boot ROM and a 64 MB Tang SDRAM APB path.
 - **Peripherals:** VGA, CP2102 UART, Pmod SF3 SPI NOR, Tang SDRAM and microSD
@@ -440,19 +440,26 @@ read is `ADDR`, `CTRL = LEN_LOG2 << 2 | 1`, poll, then `L` × `RDATA`. Do not wr
 - FPU multi-cycle paths: 25 setup / 24 hold
 - CP0 read path is registered at the RD/EX boundary; no false path is applied
 
-**Timing Analysis (post-fit; `make synth fit sta`, 2026-11-01, Quartus Prime 18.0.0 Build 614):**
+**Timing Analysis (post-fit; `make bit`, 2026-11-18, Quartus Prime 18.0.0 Build 614, `DCACHE_ENABLE = 0`):**
 
 | Corner | CPU setup / hold | SDRAM #2 setup / hold | CPU TNS | Status |
 | --- | --- | --- | --- | --- |
-| **Slow 1200mV 100C** (worst setup) | -0.065 / +0.380 ns | +13.542 / +0.398 ns | -0.068 | FAIL |
-| Slow 1200mV -40C | +4.104 / +0.311 ns | +14.174 / +0.328 ns | 0.000 | PASS |
-| Fast 1200mV -40C | +21.087 / +0.161 ns | +16.852 / +0.169 ns | 0.000 | PASS |
+| **Slow 1200mV 100C** (worst setup) | +6.646 / +0.365 ns | +14.120 / +0.396 ns | 0.000 | PASS |
+| Slow 1200mV -40C | +10.291 / +0.325 ns | +14.694 / +0.327 ns | 0.000 | PASS |
+| Fast 1200mV -40C (worst hold) | +24.143 / +0.144 ns | +17.213 / +0.168 ns | 0.000 | PASS |
 
-The CPU clock (`clk[2]`) has a fitted Fmax of 24.96 MHz; SDRAM #2's 50 MHz
-controller clock (`clk[1]`) has a Fmax of 154.85 MHz. The critical CPU path
-starts at CP0 `EntryHi`, traverses the DMMU lookup and data path, and ends at
-the ALU; it is unrelated to the AHB phase changes. The fit uses 99,295 LEs
-(66 %), 30,022 registers, 80 9-bit multipliers and 118 of 426 pins.
+The CPU clock (`clk[2]`) has a fitted Fmax of 29.98 MHz (Slow 1200mV 100C)
+against its 25 MHz target; SDRAM #2's 50 MHz controller clock (`clk[1]`) has
+an Fmax of 170.07 MHz. The fit uses 105,773 LEs (71 %), 31,743 registers,
+52 M9Ks and 118 of 426 pins. Eight pins have no location assignment
+(`O_LEDS[3:2]`, `I_CKEY[3:0]`, `O_BEEP`, `I_IR`, the planned expansion
+I/O), so the fitter places them on arbitrary free balls; assign or remove
+them before driving the outputs on hardware.
+
+The 2026-11-01 results, kept for reference: worst setup -0.065 ns (FAIL) at
+Slow 1200mV 100C, CPU Fmax 24.96 MHz, 99,295 LEs (66 %), 30,022 registers.
+That critical CPU path started at CP0 `EntryHi`, traversed the DMMU lookup and
+data path, and ended at the ALU.
 
 The 2026-11-01 rebuild retains the APB bridge and peripheral logic: the previous
 always-ready handshake could assert and clear `PENABLE` on the same edge, so no
@@ -529,6 +536,7 @@ own: it passes at 20 MHz with 102 µs to spare per window but only 20 µs at 50 
 ```bash
 make stage0_boot_check        # boot ROM decode on both CPU ports
 make stage0_boot_check_cpu    # boot the cores from the stage-0 image
+make uart_echo_check          # stage-0 banner and echo over the UART pins at 9600 8N1
 make dport_apb_path_check     # exercise data port through the APB bridge at 0x1000_0080
 make -C ../../../../iadtm_ip/units/cpu/mips32_1/instruction_memory verilator_phase_smoke
 make -C ../../../../iadtm_ip/units/cpu/mips32_1/data_memory verilator_phase_smoke
@@ -562,6 +570,13 @@ decode, command steering, response mux and `apb_sdram` arbiter/payload mux are a
 `sw/src/bootrom_dport_test.c` on core 0 through the normal arbiters, and all three pass
 (2026-11-07). A four-core run (`+MODE=stage0 +CORES=f`) also passes, though no make target runs
 it. These are simulations; the image has not run on the board.
+
+`make uart_echo_check` (`+MODE=uart +CORES=1`) runs `sw/src/main.c` end to end over the UART
+pins. A CP2102 model in the bench decodes `O_UART_TXD` at 9600 8N1 (start bit, eight data
+bits LSB first, stop bit) and drives `I_UART_RXD`. The run passes when the received text is
+exactly the banner, then, after the model types `mips32_1x4\r` back to back, exactly
+`mips32_1x4\r\n`. On 2026-11-18 (Verilator 5.052): 113 bytes, 0 framing errors, PASS, in
+122 ms simulated (about 75 s wall time).
 
 ### Programming
 ```bash
@@ -955,6 +970,7 @@ committed (the tracked prepare-commit-msg hook auto-applies only the area tag, n
 
 | Date | Commit | Change | Author |
 |------|--------|--------|--------|
+| 2026-11-18 | (pending) | **Stage-0 echo no longer traps; UART checked end to end.** `sw/` built `-march=mips32r2`, so GCC compiled the `(char)` cast in `uart_getc_blocking` to `SEB`; `mips32_1` does not implement the Release 2 `SPECIAL3` instructions and raises Reserved Instruction (ExcCode 10) for them, so on the first received byte core 0 went to the BEV general vector and the echo stopped. `sw/` now builds `-march=mips32`; neither image contains a `SPECIAL3` word. New `make uart_echo_check` (see **Stage-0 Boot Check**) decodes the UART pins at 9600 8N1 and found the fault; it passes with the fix, and `stage0_boot_check` and `stage0_boot_check_cpu` still pass. `make bit` rebuilt the SOF with the fixed image: 105,773 LEs, every corner meets timing (setup +6.646 ns, hold +0.144 ns). Not programmed. | Kyle D. Gilsdorf |
 | 2026-11-07 | (pending) | `FEAT-003`: `fpga_top.qsf` lists `mips32_1x4_irq_ctrl.sv`, which serves `0x1FFE_0000-0x1FFE_00FF` inside `mips32_1x4`. With the `mips32_1` load and interrupt fixes from the same work, `make stage0_boot_check_cpu` passes all three runs. A Quartus 18.0 fit of this design takes 100,849 LEs, 30,584 registers and 414,720 memory bits, with worst setup slack +4.709 ns and worst hold slack +0.087 ns; it has not been programmed. `stage0_boot_tb` recorded `ex_pc` on bubbles too, so its park check depended on the cycle a run ended; it now records only valid instructions. | KDG |
 | 2026-11-01 | (pending) | **BUG-029 resolved:** while the instruction and data ports requested SDRAM in the same idle cycle, the instruction request won but the data port still saw `HREADY=1`; its address was dropped and its data phase could sample the previous read register. `w_d_HREADY` now stays low for the losing data request. The GX150 BFM issues back-to-back concurrent traffic, fails on any SDRAM shadow mismatch, and passes with 0 stale reads and 0 SDRAM protocol violations; SDRAM #2 region tests also pass without idle spacing. | Kyle D. Gilsdorf |
 | 2026-11-01 | (pending) | **BUG-026 resolved:** instruction refill address phases now remain asserted until HREADY, while data requests enter their data phase immediately after acceptance. GX150 glue now returns SDRAM and APB readiness/data in the proper response phase and samples SDRAM write payload in the data phase; byte stores use the correct lane bit. Standalone master-phase smokes pass, and `make stage0_boot_check` passes with the UART BAUD APB write/read round trip. The normal single- and four-core arbiter paths capture instruction words without mismatch; software boot remains blocked by BUG-028, with SDRAM replay tracked by BUG-029. | Kyle D. Gilsdorf |

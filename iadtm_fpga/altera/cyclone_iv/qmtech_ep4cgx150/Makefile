@@ -38,7 +38,7 @@ CABLE       ?= USB-Blaster [$(EP4CGX150_USB_PATH)]
 
 PROJECT_FILE := $(PROJECT_DIR)/$(PROJECT).qpf
 
-.PHONY: all build synth fit asm sta bit program sim quartus_sim clean help bootrom_sync quartus_check_ep4cgx150 ocd_check_ep4cgx150 program_openocd sdram_refresh_check hvl_check stage0_boot_check stage0_boot_check_cpu dport_apb_path_check
+.PHONY: all build synth fit asm sta bit program sim quartus_sim clean help bootrom_sync quartus_check_ep4cgx150 ocd_check_ep4cgx150 program_openocd sdram_refresh_check hvl_check stage0_boot_check stage0_boot_check_cpu uart_echo_check dport_apb_path_check
 
 all: bit
 
@@ -189,6 +189,7 @@ hvl_check:
 STAGE0_OBJ      := obj_stage0_boot
 STAGE0_RUNS     := main:bfm:0
 STAGE0_CPU_RUNS := main:stage0:1 main:stage0:2 bootrom_dport_test:dport_test:1
+STAGE0_UART_RUNS := main:uart:1
 STAGE0_RTL_SRCS := $(addprefix $(PROJECT_DIR)/,$(shell tr -d '\r' < $(PROJECT_DIR)/$(PROJECT).qsf | \
                    awk '$$3 ~ /^(SYSTEM)?VERILOG_FILE$$/ {print $$4}'))
 
@@ -214,6 +215,10 @@ stage0_boot_check:
 
 stage0_boot_check_cpu: STAGE0_RUNS = $(STAGE0_CPU_RUNS)
 stage0_boot_check_cpu: stage0_boot_check
+
+# sw/src/main.c over the UART pins at 9600 8N1: banner, then echo (~120 ms simulated)
+uart_echo_check: STAGE0_RUNS = $(STAGE0_UART_RUNS)
+uart_echo_check: stage0_boot_check
 
 DPORT_PATH_SRCS := ../../../../iadtm_ip/units/cpu/mips32_1/hdl/mips32_1_hdl_pkg.sv \
                    ../../../../iadtm_ip/units/cpu/mips32_1/data_memory/hdl/data_memory.sv \
@@ -257,6 +262,7 @@ help:
 	  '  make hvl_check - run the SDRAM controller and apb_sdram checkers (Verilator)' \
 	  '  make stage0_boot_check - check the boot ROM decode on both CPU ports (Verilator)' \
 	  '  make stage0_boot_check_cpu - boot the cores from the stage-0 image' \
+	  '  make uart_echo_check - stage-0 banner and echo over the UART pins at 9600 8N1' \
 	  '  make dport_apb_path_check - check the CPU data-to-APB path at 0x1000_0080' \
 	  '  make clean  - remove Quartus-generated build artifacts' \
 	  '' \
