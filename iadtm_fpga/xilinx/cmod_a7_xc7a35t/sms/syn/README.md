@@ -19,7 +19,7 @@ System bring-up target.
 
 ## Build Entry
 
-From `iadtm_fpga/xilinx/basys2_xc3s250e/sms`:
+From `iadtm_fpga/xilinx/cmod_a7_xc7a35t/sms`:
 
 ```bash
 make bit

@@ -20,14 +20,14 @@ sudo apt-get update && sudo apt-get install -y \
 2. Run map-level simulation smoke test:
 
 ```bash
-cd iadtm_fpga/xilinx/basys2_xc3s250e/sms
+cd iadtm_fpga/xilinx/cmod_a7_xc7a35t/sms
 make verilator_sim_map
 ```
 
-3. Run full Quartus build:
+3. Run the full Quartus build for the RZRD EP4CE6:
 
 ```bash
-cd iadtm_fpga/xilinx/basys2_xc3s250e/sms
+cd iadtm_fpga/xilinx/cmod_a7_xc7a35t/sms
 make bit
 ```
 
@@ -105,7 +105,7 @@ Then add z88dk binaries to PATH in your shell init.
 
 ## Quick Validation
 
-From `iadtm_fpga/xilinx/basys2_xc3s250e/sms`:
+From `iadtm_fpga/xilinx/cmod_a7_xc7a35t/sms`:
 
 ```bash
 make verilator_sim_map
@@ -115,7 +115,7 @@ This should pass the directed `sms_cpu_map_tb` checks.
 
 ## Simulate With .sms ROM
 
-From `iadtm_fpga/xilinx/basys2_xc3s250e/sms`:
+From `iadtm_fpga/xilinx/cmod_a7_xc7a35t/sms`:
 
 ```bash
 make verilator_sim_top_sms SMS_ROM=/path/to/rom.sms

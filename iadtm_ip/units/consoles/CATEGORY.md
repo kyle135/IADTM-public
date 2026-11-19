@@ -25,7 +25,7 @@ No console has run on a physical board.
 | --- | --- | --- | --- | --- |
 | [NES](nes/README.md) | `mos_6502` | Simulation Verified: Levels A-Q and Gates R-V, Gate W partial | None builds | `HW-026`, `VER-032`, `HW-021`, `HW-027` |
 | [SMS](sms/README.md) | `zil_z80` | Simulation Verified: phases P0-P4 | Last fits predate the 2026-11-07 Z80 rework | `HW-009`, `HW-008`, `HW-027`, `FEAT-041` |
-| [TG16](tg16/README.md) | `huc_6280` | Synthesized (unit level, 2026-10-13); Gates A-M pass, the Gate N and O benches fail | None matches the current RTL | `VER-023`, `HW-025`, `FEAT-041`, `BUG-041` |
+| [TG16](tg16/README.md) | `huc_6280` | Synthesized (unit level, 2026-10-13); Gates A-M pass, the Gate N and O benches fail | None matches the current RTL | `VER-023`, `HW-025`, `FEAT-041` |
 | [SNES](snes/README.md) | `ricoh_5a22`, `sony_spc700` | Timing Closed on the QMTECH EP4CGX150; Gates 10-14 complete | Built and timed, never run | `HW-028`, `HW-004`, `FEAT-035` |
 | [PS1](ps1/README.md) | `aor3000` (vendored, PS1 options) | Stub, apart from the CPU (Gate 1 trace suite) and memory smokes | None | `FEAT-040`, `BUG-048`, `HW-020` |
 | [Neo Geo](ng/README.md) | `mot_68000`, `zil_z80` | No RTL; Gate 0 (prerequisites) in progress | None | `FEAT-038`, `BUG-033`, `BUG-037` |
@@ -78,7 +78,7 @@ No console has run on a physical board.
   interrupt and bus quirks, and an integrated demo driven by CPU register
   writes. The optional external cartridge bus passes `tg16_external_cart_tb`.
 - Failing: `tg16_hucard_compat` (Gate N) and `tg16_trace_parity` (Gate O),
-  tracked in `VER-023`. The README still lists both gates as complete.
+  tracked in `VER-023`.
 - Board: none matches the current RTL. The unit completes `altera_synth` and
   `xilinx_synth` (2026-10-13). The EP4CE6 Quartus project was deleted on
   2026-09-07 (`25e40b63`), and its last fit (79% of the EP4CE6's LEs,

@@ -3,8 +3,12 @@
 > **Repository tracker:** Task status, category, and priority are maintained in the
 > [central issue index](../../../../ISSUES.md).
 
-**Platforms:** RZRD Cyclone IV EP4CE6 through the target-local Quartus flow,
-and Digilent Basys 2 XC3S250E through the parent ISE flow.
+**Platforms:** no board image matches the current RTL (`HW-025`). The
+Digilent Cmod A7-35T has a wrapper in `iadtm_fpga/xilinx/cmod_a7_xc7a35t/tg16`
+and builds with `make TARGET=tg16 bit` from `iadtm_fpga/xilinx/cmod_a7_xc7a35t`;
+no result of that build is recorded. There is no EP4CE6 project: it was deleted
+in `25e40b63` (2026-09-07). The installed Basys 2 (XC3S100E) has no console
+targets (`VER-003`). See the [console status](../CATEGORY.md#console-status).
 
 ![TurboGrafx-16 on FPGA - Top-Level Block Diagram](doc/tg16_fpga_top.svg)
 
@@ -12,7 +16,7 @@ and Digilent Basys 2 XC3S250E through the parent ISE flow.
 
 This document defines a staged top-level architecture for a PC Engine / TurboGrafx-16 target using existing IADTM IP first, then adding TG16-specific control, video, audio, and cartridge behavior.
 
-The Quartus hardware target is the RZRD Altera Cyclone IV board
+The deleted Quartus project targeted the RZRD Altera Cyclone IV board
 (`EP4CE6E22C8N`) with the VGA 2.0 / microSD module installed on P2. The
 `trozodejamon/ep4ce6CoreBoard` repository is the third-party pinout source, not
 the board's product name.
@@ -21,11 +25,16 @@ The P2 mapping is Rev A and remains unverified against this specific unit; see
 first power-up. The top drives the module's RGB565 ladder; the microSD pins are
 wired for SPI and parked idle until a HuCard loader is integrated.
 
-The Basys 2 wrapper is built from the parent directory with
-`make TARGET=tg16 bit`. The target-local Makefile retains the EP4CE6 Quartus
-and Verilator flows.
+The Cmod A7 wrapper is built from `iadtm_fpga/xilinx/cmod_a7_xc7a35t` with
+`make TARGET=tg16 bit`. The Basys 2 wrapper and the board Makefile with the
+EP4CE6 Quartus flow were deleted in `25e40b63`. This unit's Makefile runs the
+Verilator benches.
 
-## Basys 2 Implementation Results
+## Basys 2 Implementation Results (Historical)
+
+These results are for an earlier revision, before the renderer pipeline
+(`8817fab6`). The ISE flow and the Basys 2 wrapper are no longer in the tree.
+On 2026-10-31 the current RTL stopped in XST 14.7 (`VER-003`).
 
 Native Xilinx ISE 14.7 implementation for `XC3S250E-4CPG132`:
 
@@ -55,29 +64,28 @@ TRCE reports zero timing errors and all timing constraints met.
 
 ## Quick Start
 
-Activate the host compiler toolset used by Verilator, then run from this directory:
+The earlier Quick Start ran `make verilator_sim`, `make tg16_gate_o`,
+`make tg16_gate_p_preflight`, `make verilator_sim_cart`, `make tg16_rom_hex`,
+`make verilator_sim_cart_rom` and `make bit` from
+`iadtm_fpga/xilinx/basys2_xc3s250e/tg16`. That directory and its Makefile were
+deleted in `25e40b63`, and none of these targets exists now.
+
+This unit's Makefile runs every bench, or one bench with `TOPS`. Activate the
+host compiler toolset used by Verilator, then run from this directory:
 
 ```bash
 source /opt/rh/gcc-toolset-15/enable
 unset VERILATOR_ROOT
-cd iadtm_fpga/xilinx/basys2_xc3s250e/tg16
-make verilator_sim
-make tg16_gate_o
-make tg16_gate_p_preflight
-make verilator_sim_cart
+cd iadtm_ip/units/consoles/tg16
+make verilator_all
+make verilator_all TOPS=tg16_vdc
 ```
 
-Convert and run an external HuCard image with:
+Build the Cmod A7 bitstream (no result is recorded):
 
 ```bash
-make tg16_rom_hex TG16_ROM=/path/to/game.pce
-make verilator_sim_cart_rom
-```
-
-Override the Quartus installation when needed:
-
-```bash
-make QUARTUS=/path/to/quartus/bin bit
+cd iadtm_fpga/xilinx/cmod_a7_xc7a35t
+make TARGET=tg16 bit
 ```
 
 ## Reuse Inventory
@@ -176,7 +184,7 @@ All MPRs reset to `$00`, so the logical reset vector at `$FFFE-$FFFF` resolves t
 ### Phase 1 (smoke video) - complete
 
 - `vga_syn_counters` drives stable 640x480 hsync/vsync.
-- VGA and board pin assignments pass Quartus fit (EP4CE6 target; see [Open Items](#open-items) for the Vivado/Cmod A7 fit, which has not yet been run against the current design).
+- VGA and board pin assignments passed Quartus fit on the EP4CE6 for the 2026-08-05 diagnostic-scene design. That project was deleted in `25e40b63` (`HW-025`). No Vivado/Cmod A7 result is recorded; see [Open Items](#open-items).
 
 ### Phase 2 (VDC register, timing, and DMA) - board-integrated
 
@@ -197,7 +205,7 @@ All MPRs reset to `$00`, so the logical reset vector at `$FFFE-$FFFF` resolves t
 
 ## TG16 Verification Status
 
-Gates A-O are implemented, including the renderer pipeline now wired end-to-end. Gate P's automated preflight (SOF, fit, TimeQuest) predates the renderer pipeline and needs to be re-run against the current design before physical sign-off; see [Open Items](#open-items). A gate is complete only when its required evidence exists.
+Gates A-M pass, including the renderer pipeline now wired end-to-end. The Gate N and O benches (`tg16_hucard_compat` and `tg16_trace_parity`) fail (`VER-023`). Gate P's automated preflight (SOF, fit, TimeQuest) predates the renderer pipeline, and its EP4CE6 project was deleted (`HW-025`); see [Open Items](#open-items). A gate is complete only when its required evidence exists.
 
 ### Coverage summary
 
@@ -216,11 +224,16 @@ Gates A-O are implemented, including the renderer pipeline now wired end-to-end.
 | K | Six-channel PSG wavetable, DDA, stereo balance, noise, and LFO | Complete |
 | L | Interrupt priority, open bus, wait states, bus quirks | Complete |
 | M | Deterministic tile, sprite, scroll, VCE, controller, raster IRQ, and PSG demo, driven end-to-end through real CPU-style VDC register writes | Complete |
-| N | Repeatable HuCard compatibility suite | Complete |
-| O | 512-fetch CPU/system architectural trace parity | Complete |
-| P | Physical-board sign-off | Preflight complete; hardware pending |
+| N | Repeatable HuCard compatibility suite | Not passing: `tg16_hucard_compat` fails (`VER-023`) |
+| O | 512-fetch CPU/system architectural trace parity | Not passing: `tg16_trace_parity` fails (`VER-023`) |
+| P | Physical-board sign-off | Preflight recorded for the 2026-08-05 design only; its project was deleted (`HW-025`); hardware pending |
 
 ### Main verification targets
+
+These targets were defined in the deleted board Makefile
+(`iadtm_fpga/xilinx/basys2_xc3s250e/tg16`, removed in `25e40b63`). None of them
+exists now. This unit's `make verilator_all` runs the benches; `make help`
+lists them.
 
 ```bash
 make verilator_sim
@@ -250,9 +263,7 @@ The August 31, 2026 renderer-pipeline run replaced the diagnostic-scene video pa
 
 ### Verification artifacts
 
-- SOF: `syn/fpga_top.sof`
-- SOF identity: record `sha256sum syn/fpga_top.sof` immediately before hardware programming; Quartus embeds build metadata, so clean-build hashes differ.
-- Reports: `syn/fpga_top.{map,fit,asm,sta}.rpt`
+- SOF and Quartus reports: none. `syn/fpga_top.sof` and `syn/fpga_top.{map,fit,asm,sta}.rpt` were in the board directory deleted in `25e40b63`.
 - Frozen trace: `hvl/reference/huc6280_system_smoke.trace`
 - Trace SHA-256: `7526b72df07a72987e653d9e31a7ac7139d17dba251c5c6fa2947c2d9e4536b9`
 - Converted HuCard: `sw/out/tg16_rom.hex`
@@ -278,7 +289,7 @@ The August 31, 2026 renderer-pipeline run replaced the diagnostic-scene video pa
 
 - One M9K-backed 8 KB WRAM mirrored across `$F8-$FB`.
 - Deterministic `.pce` conversion, manifest, and cartridge smoke.
-- Registered ROM/WRAM preserve EP4CE6 fit closure.
+- Registered ROM/WRAM preserved EP4CE6 fit closure in the 2026-08-05 fit (that project has since been deleted).
 
 ### P2: Controller and VDC register path - board-integrated
 
@@ -307,24 +318,19 @@ This unit (`iadtm_ip/units/consoles/tg16`) holds the board-independent TG16 core
 - `sw/`: smoke images, HuCard tools, and generated `out/` artifacts.
 - `doc/`: top-level PNG and editable SVG.
 
-Per board target (e.g. `iadtm_fpga/xilinx/basys2_xc3s250e/tg16`,
-`iadtm_fpga/xilinx/cmod_a7_xc7a35t/tg16`):
+Board directory (`iadtm_fpga/xilinx/cmod_a7_xc7a35t/tg16`, see its
+[README](../../../../iadtm_fpga/xilinx/cmod_a7_xc7a35t/tg16/README.md)):
 
-- `hdl/basys2_top.sv` / `hdl/cmod_a7_top.sv` — board-specific pin-level top
-  wrapper around `tg16`
-- `syn/`: Quartus project, constraints, reports, and SOF (Basys2/EP4CE6 target)
-- `Makefile` — drives both the shared core (via `IADTM_CONSOLE_DIR`) and the
-  local board flow
+- `hdl/cmod_a7_top.sv` — Cmod A7 pin-level top wrapper around `tg16`
+- The constraints (`cmod_a7.xdc`), Vivado scripts (`tcl/`) and `Makefile` are
+  in the parent directory, `iadtm_fpga/xilinx/cmod_a7_xc7a35t`.
+
+The Basys 2 / EP4CE6 board directory (`hdl/basys2_top.sv`, the Quartus
+project, reports and SOF, and its Makefile) was deleted in `25e40b63`.
 
 ## Software Setup
 
-The checked-in `sw/huc6280_system_smoke.hex` and `sw/huc6280_wram_mirror.hex` need no cross-compiler. For a HuCard image:
-
-```bash
-make tg16_rom_hex TG16_ROM=/path/to/game.pce
-```
-
-This writes `sw/out/tg16_rom.hex` and `sw/out/tg16_rom_manifest.txt`. Keep sparse vector bytes in explicit blocks such as `@1FFA`, and retain a trailing newline for `$readmemh`. Commercial ROMs are not included.
+The checked-in `sw/huc6280_system_smoke.hex` and `sw/huc6280_wram_mirror.hex` need no cross-compiler. For a HuCard image, the converter is `sw/tg16_tools/tg16_rom_to_hex.py`. The `make tg16_rom_hex TG16_ROM=/path/to/game.pce` target that ran it was in the deleted board Makefile and no longer exists. The converter writes `sw/out/tg16_rom.hex` and `sw/out/tg16_rom_manifest.txt`. Keep sparse vector bytes in explicit blocks such as `@1FFA`, and retain a trailing newline for `$readmemh`. Commercial ROMs are not included.
 
 ## Verification Strategy
 
@@ -344,7 +350,7 @@ This writes `sw/out/tg16_rom.hex` and `sw/out/tg16_rom_manifest.txt`. Keep spars
 
 ## Immediate Next Actions
 
-1. Run Quartus (EP4CE6) and/or Vivado (Cmod A7) synthesis against the current renderer-driven design; the checked-in SOF predates it.
+1. Build the current renderer-driven design on a board: `make TARGET=tg16 bit` for the Cmod A7, or a new EP4CE6 project, since none exists (`HW-025`).
 2. Attach a board and program the freshly-built SOF.
 3. Complete VGA, audio, key/controller, reset, and long-run observations in `doc/GATE_P_HARDWARE_SIGNOFF.md`.
 4. Record the cable/device identity and sign-off result, then change Gate P to Complete.
@@ -364,9 +370,9 @@ This spec is implementation-first: it defines concrete module boundaries and pha
 - Six-channel PSG wavetable/DDA, signed stereo balance, channel 4/5 noise, and channel 0/1 LFO behavior.
 - Interrupt priority/masks plus external RDY and NMI retention through the TG16 wrapper.
 - Gate M deterministic integration of sprite/background composition, scroll, VCE color, controller input, raster IRQ, and stereo PSG output, driven end-to-end through real CPU-style VDC register writes.
-- Gate N source-built HuCard bank/decode matrix and deterministic converter regression.
+- Gate N source-built HuCard bank/decode matrix and deterministic converter regression (the `tg16_hucard_compat` bench now fails, `VER-023`).
 - Optional technology-neutral external cartridge bus on `tg16_system.sv` / `tg16.sv`, including address, chip-select, read/write strobes, write data, read data, and ready handshake. `tg16_external_cart_tb.sv` exercises the existing HuCard compatibility image through that bus.
-- Gate O frozen 512-fetch architectural trace parity.
+- Gate O frozen 512-fetch architectural trace parity (the `tg16_trace_parity` bench now fails, `VER-023`).
 - Full renderer-driven video pipeline (shared VRAM, raster engine, line buffer) wired into the board top and Verilator-proven.
 
 **Superseded by the renderer-pipeline work (August 31, 2026) -- predate the current design:**
@@ -386,13 +392,13 @@ This spec is implementation-first: it defines concrete module boundaries and pha
 - Quartus/Vivado synthesis, fit, and timing closure against the current renderer-driven design (not yet attempted; see [Open Items](#open-items)).
 - SD-card/external-storage loader or physical HuCard adapter that drives the external cartridge bus in a deployed system.
 - Broad commercial HuCard compatibility beyond the source-built Gate N matrix.
-- Physical EP4CE6/Cmod A7 behavior under real workloads.
+- Physical board behavior under real workloads.
 
 ## Open Items
 
 The TG16 path is a validated subsystem bring-up implementation, not yet a production-accurate, physically-qualified console core. Renderer-driven video is now real (CPU-authored BAT/pattern/SAT data renders through the actual VDC VRAM and VCE, not a synthetic scene) and Verilator-proven, but has not been synthesized or run on a board.
 
-1. Run Quartus (EP4CE6) and/or Vivado (Cmod A7) synthesis against the current renderer-driven design and record fit/timing; the last recorded numbers describe the pre-renderer diagnostic-scene design and no longer apply.
+1. Build the current renderer-driven design on a board and record fit/timing (`HW-025`). The Cmod A7 has `make TARGET=tg16 bit` with no recorded result; there is no EP4CE6 project. The last recorded numbers describe the pre-renderer diagnostic-scene design and no longer apply.
 2. Qualify the connected PSG PWM output electrically on hardware.
 3. Close remaining timer/VDC interaction and bus quirks during board integration.
 4. Add deterministic full-frame/audio artifact capture to the integrated demo, beyond the current column-level checks.
@@ -402,7 +408,7 @@ The TG16 path is a validated subsystem bring-up implementation, not yet a produc
 
 ### Practical Assessment
 
-- Current: Gates A-O are reproducibly closed in simulation, including the renderer pipeline now wired end-to-end. The core also exposes an optional external cartridge bus, so the main HuCard RTL hook no longer requires targeting a specific FPGA or storage technology.
+- Current: Gates A-M are reproducibly closed in simulation; the Gate N and O benches fail (`VER-023`). Gates A-M include the renderer pipeline, now wired end-to-end. The core also exposes an optional external cartridge bus, so the main HuCard RTL hook no longer requires targeting a specific FPGA or storage technology.
 - Validation note: `tg16_external_cart_tb.sv` runs under `make verilator_all` and passes (`external bus banks=01,FE vdc=FF wram=F8`, Verilator 5.052, 2026-10-28). Two benches fail: `tg16_hucard_compat` (`bank $FF VDC aperture was not isolated from cartridge: 00`) and `tg16_trace_parity` (`trace mismatch[24]` against `hvl/reference/huc6280_system_smoke.trace`); both are tracked as `VER-023`.
 - Missing: a synthesis pass against the current design, attached-board evidence, an SD/physical HuCard loader around the external bus, broad compatibility, and production electrical qualification.
 
