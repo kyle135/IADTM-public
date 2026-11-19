@@ -11,7 +11,7 @@
 //   captured by the monitor.
 //
 //   Architectural state modelled:
-//     - Status[BEV] = 1 at reset (per MIPS32 PRA §9.7).
+//     - Status[BEV] = 1 and Status[ERL] = 1 at reset (per MIPS32 PRA §9.7).
 //     - Random[13:8] = N-1 at reset (top of TLB index range).
 //     - EBase[CPUNum] tied to the DUT's CORE_ID parameter — MTC0 writes to
 //       EBase only update bits [29:12]; bits [31:30] = 2'b10 are constant
@@ -68,8 +68,10 @@ class coprocessor_0_predictor extends uvm_subscriber #(coprocessor_0_sequence_it
             shadow_regs[i] = 32'h0;
 
         // Apply DUT reset overrides.
-        // Status[BEV] = 1 at reset (boot vectors live in the BFC0_xxxx region).
-        shadow_regs[coprocessor_0_hdl_pkg::CP0_STATUS][22] = 1'b1;
+        // Status[BEV] = 1 at reset (boot vectors live in the BFC0_xxxx region),
+        // and Status[ERL] = 1 (kuseg unmapped until software clears it).
+        shadow_regs[coprocessor_0_hdl_pkg::CP0_STATUS][coprocessor_0_hdl_pkg::CP0_STATUS_BEV_BIT] = 1'b1;
+        shadow_regs[coprocessor_0_hdl_pkg::CP0_STATUS][coprocessor_0_hdl_pkg::CP0_STATUS_ERL_BIT] = 1'b1;
         // Random[13:8] = N-1 at reset so TLBWR begins at the top of the
         // unwired TLB index range.
         shadow_regs[coprocessor_0_hdl_pkg::CP0_RANDOM][13:8] = (tlb_n - 1);
@@ -108,7 +110,8 @@ class coprocessor_0_predictor extends uvm_subscriber #(coprocessor_0_sequence_it
             coprocessor_0_hdl_pkg::CP0_ENTRYHI,  coprocessor_0_hdl_pkg::CP0_COMPARE,
             coprocessor_0_hdl_pkg::CP0_STATUS,   coprocessor_0_hdl_pkg::CP0_INTCTL,
             coprocessor_0_hdl_pkg::CP0_CAUSE,    coprocessor_0_hdl_pkg::CP0_EPC,
-            coprocessor_0_hdl_pkg::CP0_EBASE:    return 1'b1;
+            coprocessor_0_hdl_pkg::CP0_EBASE,    coprocessor_0_hdl_pkg::CP0_ERROREPC:
+                                                 return 1'b1;
             default:                             return 1'b0;
         endcase
     endfunction : is_implemented

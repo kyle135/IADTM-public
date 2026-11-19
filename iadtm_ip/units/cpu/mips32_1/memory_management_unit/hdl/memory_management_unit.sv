@@ -133,6 +133,8 @@
 //   │ 3'b110  │ sseg/kseg2     │ TLB lookup                                 │
 //   │ 3'b111  │ kseg3          │ TLB lookup                                 │
 //   └─────────┴────────────────┴────────────────────────────────────────────┘
+//   While Status.ERL is set (i_erl, set at reset), kuseg is not looked up:
+//   paddr = vaddr, uncached, and no TLB exception is raised.
 //
 //═══════════════════════════════════════════════════════════════════════════════════════
 // CP0 REGISTER FORMATS (TLB-RELATED)
@@ -342,6 +344,7 @@ module memory_management_unit
     input  wire  [A-1:0] vaddr,          // Virtual address to translate
     input  wire          vaddr_valid,    // 1 = valid request this cycle
     input  wire          is_store,       // 1 = store operation (enables dirty-bit check)
+    input  wire          i_erl,          // CP0 Status.ERL: kuseg unmapped and uncached
     //-----------------------------------//----------------------------------------------
     // Current Process ASID              // Descriptions
     //-----------------------------------//----------------------------------------------
@@ -425,7 +428,10 @@ module memory_management_unit
     //        Physical = { 3'b000, vaddr[28:0] }     — zero bits [31:29]
     //        Bypass cache = YES (uncached: peripherals, ROM)
     //        paddr_valid = 1 always (no TLB needed)
-    //   3. TLB-mapped (all other segments):
+    //   3. kuseg (vaddr[31] = 0) while Status.ERL is set (i_erl):
+    //        paddr = vaddr, uncached, no TLB lookup (MIPS32 PRA §4.3.3).  Status.ERL
+    //        is set at reset, so boot code reaches kuseg before any TLB entry exists.
+    //   4. TLB-mapped (all other segments):
     //        Perform lookup → check exceptions → assemble paddr from hit_pfn.
     //
     //   Exception priority (TLB-mapped only, checked in order):
@@ -506,7 +512,11 @@ module memory_management_unit
                 //   vector jump.  The exception infrastructure (EPC, BadVAddr, Cause, PC redirect)
                 //   is a future addition to mips32_1.sv.                
                 default: begin
-                    if (!hit) begin
+                    if (i_erl && !vaddr[31]) begin
+                        // kuseg while Status.ERL is set: unmapped and uncached.
+                        paddr       = vaddr;
+                        paddr_valid = 1'b1;
+                    end else if (!hit) begin
                         // Priority 1 — No matching entry at all.
                         // OS TLB-refill handler must install the page and retry.
                         tlb_miss    = 1'b1;

@@ -96,6 +96,9 @@
 //   │ 3'b111       │ kseg3    │ TLB lookup             │
 //   └──────────────────────────────────────────────────┘
 //
+//   While CP0 Status.ERL is set (it is at reset), kuseg is unmapped and
+//   uncached: paddr = vaddr, with no TLB lookup.
+//
 //   Both u_immu and u_dmmu share a single 16-entry fully-associative TLB
 //   managed by CP0 (TLBWI / TLBWR instructions via u_coprocessor_0).
 //
@@ -358,6 +361,7 @@ module mips32_1
     wire [31:0]  tlb_entry_hi;          // CP0 → MMU: EntryHi value
     wire [31:0]  tlb_entry_lo;          // CP0 → MMU: EntryLo0 value
     wire [  5:0] tlb_asid;              // CP0 → MMU: current ASID
+    wire         cp0_status_erl;        // CP0 → MMU: Status.ERL (kuseg unmapped)
     // MMU translation results          //-----------------------------------------------
     wire [A-1:0] if_phys_pc;            // Physical PC → instruction_memory
     wire         i_paddr_valid;         // IMMU translation valid
@@ -1593,7 +1597,8 @@ module mips32_1
         .tlb_index           ( tlb_index           ), // [O][5]  TLB entry index to write
         .tlb_entry_hi        ( tlb_entry_hi        ), // [O][32] CP0.EntryHi: VPN + ASID
         .tlb_entry_lo        ( tlb_entry_lo        ), // [O][32] CP0.EntryLo: PFN + V/D/G
-        .tlb_asid            ( tlb_asid            ));// [O][6]  Current ASID (CP0.EntryHi[11:6])
+        .tlb_asid            ( tlb_asid            ), // [O][6]  Current ASID (CP0.EntryHi[11:6])
+        .o_status_erl        ( cp0_status_erl      ));// [O][1]  Status.ERL → u_immu/u_dmmu
 
     wire         cp1_lwc1_we    = ex_cp1_lwc1 && ex_mem_read && !memory_stall && !exception_taken;
     wire         cp1_core_en    = ex_cp1_en || ex_cp1_lwc1;
@@ -1649,7 +1654,8 @@ module mips32_1
     // ── Instruction MMU ─────────────────────────────────────────────────────────────────
     // Translates the virtual PC to a physical address before instruction_memory sees it.
     // Direct-mapped regions (kseg0/kseg1) pass through combinationally; kuseg/kseg2/kseg3
-    // require a TLB entry installed by the OS refill handler.
+    // require a TLB entry installed by the OS refill handler (kuseg is unmapped while
+    // Status.ERL is set).
     // vaddr_valid is always 1 (the PC is always valid).
     // is_store is always 0 (instruction fetches are never stores).
     // tlb_modified is unused — the IMMU never generates a modified exception.
@@ -1671,6 +1677,7 @@ module mips32_1
         .vaddr               ( if_program_counter  ), // [I][A] Virtual PC (from u_program_counter)
         .vaddr_valid         ( 1'b1                ), // [I][1] Always valid — PC always present
         .is_store            ( 1'b0                ), // [I][1] Always 0 — instruction fetches are loads
+        .i_erl               ( cp0_status_erl      ), // [I][1] Status.ERL: kuseg unmapped
         .asid                ( tlb_asid            ), // [I][6] Current ASID (from CP0.EntryHi[11:6])
         //--------------------------------------------//---------------------------------
         // Translation Result                         // Direction, Size & Description(s)
@@ -1717,6 +1724,7 @@ module mips32_1
         .vaddr              ( memory_address     ), // [I][A] Virtual data address (GPR[rs]+offset)
         .vaddr_valid        ( memory_read | memory_write ), // [I][1] Active load or store
         .is_store           ( memory_write       ), // [I][1] Store: check D-bit; raise modified if clear
+        .i_erl              ( cp0_status_erl     ), // [I][1] Status.ERL: kuseg unmapped
         .asid               ( tlb_asid           ), // [I][6] Current ASID (from CP0.EntryHi[11:6])
         //------------------------------------------//-----------------------------------
         // Translation Result                       // Direction, Size & Description(s)

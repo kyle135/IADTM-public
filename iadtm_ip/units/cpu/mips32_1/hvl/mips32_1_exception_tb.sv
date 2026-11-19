@@ -3,8 +3,9 @@
 // Module:  mips32_1_exception_tb
 // Directed end-to-end exception checks (FEAT-001) for the full core running from an
 // AHB-Lite instruction ROM at the boot vector (Status.BEV = 1 at reset):
-//   FETCH_MISS : jump to an unmapped useg address -> instruction-fetch TLB miss; the
-//                refill vector (BFC0_0200) runs with EPC = BadVAddr = faulting fetch PC.
+//   FETCH_MISS : clear Status.ERL, then jump to an unmapped useg address -> instruction-
+//                fetch TLB miss; the refill vector (BFC0_0200) runs with EPC = BadVAddr =
+//                faulting fetch PC.
 //   SYSCALL    : SYSCALL at the boot PC -> general vector (BFC0_0380), EPC = SYSCALL PC.
 //   SYSCALL_BD : SYSCALL in a branch delay slot -> EPC = branch PC, Cause.BD = 1.
 //   INT_MADD   : a HW0 interrupt taken while MADD is in EX (BUG-035). The handler returns
@@ -27,6 +28,10 @@
 //   SWL_SWR    : SWL and SWR of 0xAABBCCDD at offsets 0-3 into words holding 0x11223344
 //                (BUG-038): each writes only its bytes (a byte, a halfword, a word, or a
 //                halfword and a byte), checked in a byte-lane data memory; 10 bus writes.
+//   ERL_RESET  : Status reads BEV | ERL after reset (BUG-043). While ERL is set, kuseg is
+//                unmapped: a store and a load at 0x0000_0100 reach physical 0x100, and
+//                a jump to 0x1FC0_0040 fetches the ROM, with no TLB exception. ERET then
+//                returns to ErrorEPC and clears ERL.
 // The handlers copy EPC / BadVAddr / Cause into t1 / t2 / t3 and spin, except the
 // interrupt handler, which copies EPC and Cause and returns.
 // ============================================================================
@@ -159,6 +164,9 @@ module mips32_1_exception_env #(parameter int TEST = 0) (
         foreach (dmem[i]) dmem[i] = 32'h1122_3344;
         case (TEST)
             0: begin
+                // ERL is set at reset and leaves kuseg unmapped; clear it (BEV stays set).
+                rom[0] = 32'h3C09_0040;        // lui  t1, 0x0040 (BEV)
+                rom[1] = 32'h4089_6000;        // mtc0 t1, Status
                 // Placed so the fetch PC is mid-line while the jr is in RD: a jump in RD
                 // while the PC is held for a line refill is not taken (separate issue).
                 rom[3] = 32'h3C08_0040;        // lui t0, 0x0040
@@ -299,6 +307,25 @@ module mips32_1_exception_env #(parameter int TEST = 0) (
                 rom[4] = 32'h1000_FFFF;        // b .
                 load_handler(224);
             end
+            12: begin
+                rom[0]  = 32'h4010_6000;       // mfc0  s0, Status     (BEV | ERL from reset)
+                rom[1]  = 32'h2404_005A;       // addiu a0, zero, 0x5A
+                rom[2]  = 32'hAC04_0100;       // sw    a0, 0x100(zero) (kuseg, unmapped)
+                rom[3]  = 32'h8C06_0100;       // lw    a2, 0x100(zero)
+                rom[4]  = 32'h3C08_1FC0;       // lui   t0, 0x1FC0
+                rom[5]  = 32'h3508_0040;       // ori   t0, t0, 0x0040 (kuseg alias of rom[16])
+                rom[6]  = 32'h0100_0008;       // jr    t0
+                rom[7]  = 32'h0000_0000;       //  nop (delay slot)
+                rom[16] = 32'h3C09_BFC0;       // lui   t1, 0xBFC0     (fetched through kuseg)
+                rom[17] = 32'h3529_0080;       // ori   t1, t1, 0x0080 (rom[32] in kseg1)
+                rom[18] = 32'h4089_F000;       // mtc0  t1, ErrorEPC
+                rom[22] = 32'h4200_0018;       // eret                 (to ErrorEPC)
+                rom[32] = 32'h4011_6000;       // mfc0  s1, Status     (ERL clear)
+                rom[36] = 32'h2407_0001;       // addiu a3, zero, 1
+                rom[37] = 32'h1000_FFFF;       // b .
+                load_handler(128);             // BFC0_0200 refill vector: must not run
+                load_handler(224);             // BFC0_0380 general vector: must not run
+            end
         endcase
         repeat (5) @(posedge clk);
         rst_n <= 1'b1;
@@ -382,6 +409,15 @@ module mips32_1_exception_env #(parameter int TEST = 0) (
                 check(dmem[8] == 32'h1122_3344, $sformatf("swl/swr: the next word is untouched (%08h)", dmem[8]));
                 check(dwr_count == 10,          $sformatf("swl/swr: 10 bus writes, two for the 3-byte cases (%0d)", dwr_count));
             end
+            12: begin
+                check(exc_count == 0,           $sformatf("erl: no exception (%0d taken, Cause %08h)", exc_count, gpr(11)));
+                check(gpr(16) == 32'h0040_0004, $sformatf("erl: Status after reset = BEV | ERL (%08h)", gpr(16)));
+                check(dmem[0] == 32'h0000_005A, $sformatf("erl: kuseg store reaches physical 0x100 (%08h)", dmem[0]));
+                check(gpr(6) == 32'h0000_005A,  $sformatf("erl: kuseg load reads it back (%08h)", gpr(6)));
+                check(gpr(9) == 32'hBFC0_0080,  $sformatf("erl: code fetched through kuseg ran (t1 = %08h)", gpr(9)));
+                check(gpr(7) == 32'd1,          $sformatf("erl: ERET returned to ErrorEPC (a3 = %08h)", gpr(7)));
+                check(gpr(17) == 32'h0040_0000, $sformatf("erl: ERET cleared ERL (Status %08h)", gpr(17)));
+            end
             7: begin
                 check(exc_count == 1,           $sformatf("break: one exception taken (%0d)", exc_count));
                 check(gpr(9)  == 32'hBFC0_0000, $sformatf("break: EPC = BREAK PC (%08h)", gpr(9)));
@@ -399,7 +435,7 @@ module mips32_1_exception_env #(parameter int TEST = 0) (
 endmodule
 
 module mips32_1_exception_tb;
-    localparam int N = 12;
+    localparam int N = 13;
     logic [N-1:0] done;
     int           pass [N];
     int           fail [N];
@@ -416,6 +452,7 @@ module mips32_1_exception_tb;
     mips32_1_exception_env #(.TEST(9)) u_env_int_div    (done[9], pass[9], fail[9]);
     mips32_1_exception_env #(.TEST(10)) u_env_fpu_stall (done[10], pass[10], fail[10]);
     mips32_1_exception_env #(.TEST(11)) u_env_swl_swr   (done[11], pass[11], fail[11]);
+    mips32_1_exception_env #(.TEST(12)) u_env_erl_reset (done[12], pass[12], fail[12]);
 
     initial begin
         wait (&done);

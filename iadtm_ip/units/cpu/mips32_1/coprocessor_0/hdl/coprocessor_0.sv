@@ -41,6 +41,10 @@
 //                                           named struct fields. Added CORE_ID parameter
 //                                           wired to read-only EBase[CPUNum] for SMP.
 //                                           Required for quad-core mips32_1 SoC target.
+//                    v2.1  2026-11-19  KDG  BUG-043: Status.ERL = 1 at reset; ErrorEPC
+//                                           {30,0}; ERET returns to ErrorEPC while ERL is
+//                                           set; o_status_erl tells the MMUs to leave
+//                                           kuseg unmapped while ERL is set.
 //---------------------------------------------------------------------------------------
 import coprocessor_0_hdl_pkg::*;
 `default_nettype wire
@@ -105,7 +109,8 @@ module coprocessor_0
     output logic [  4:0] tlb_index,              // TLB entry index to write
     output logic [31:0]  tlb_entry_hi,           // CP0.EntryHi  value (VPN + ASID)
     output logic [31:0]  tlb_entry_lo,           // CP0.EntryLo0 value (PFN + V/D/G)
-    output logic [  5:0] tlb_asid                // Current ASID (EntryHi[11:6])
+    output logic [  5:0] tlb_asid,               // Current ASID (EntryHi[11:6])
+    output logic         o_status_erl            // Status.ERL: kuseg unmapped and uncached
 );
 
     //-----------------------------------------------------------------------------------
@@ -140,6 +145,7 @@ module coprocessor_0
     // │  13  │  0  │ Cause     │ Cause of last exception (HW-driven)                │
     // │  14  │  0  │ EPC       │ Exception program counter                          │
     // │  15  │  1  │ EBase     │ Exception base + CPUNum (CPUNum is HW-tied)        │
+    // │  30  │  0  │ ErrorEPC  │ Return PC for ERET while Status.ERL is set         │
     // └──────┴─────┴───────────┴────────────────────────────────────────────────────┘
     //
     // Storage uses named fields rather than a flat 256-entry array so that:
@@ -161,6 +167,7 @@ module coprocessor_0
         logic [D-1:0] r_cause;       // {13, 0}
         logic [D-1:0] r_epc;         // {14, 0}
         logic [D-1:0] r_ebase;       // {15, 1}  CPUNum field is HW-tied (read-only)
+        logic [D-1:0] r_errorepc;    // {30, 0}  ERET target while Status.ERL is set
     } cp0_regfile_t;
 
     cp0_regfile_t r_cp0;             // Architectural register state
@@ -199,8 +206,12 @@ module coprocessor_0
             r_cp0           <= '0;
             // Random initialises to N-1 so TLBWR starts at the top of the wired range
             r_cp0.r_random[13:8] <= TLB_N_MINUS_1;
-            // Status[BEV] = 1 at reset per spec — boot vectors live in BFC00xxx region
-            r_cp0.r_status[22]   <= 1'b1;
+            // Status.BEV = 1 and Status.ERL = 1 at reset (MIPS32 PRA §5.2.1): boot
+            // vectors live in the BFC0_0xxx region, and kuseg is unmapped and uncached
+            // until software clears ERL. ErrorEPC holds the restart PC on real silicon;
+            // after a power-on reset it is unpredictable, so it resets to 0 here.
+            r_cp0.r_status[CP0_STATUS_BEV_BIT] <= 1'b1;
+            r_cp0.r_status[CP0_STATUS_ERL_BIT] <= 1'b1;
             cp0_ready  <= 1'b1;
             cp0_usable <= 1'b1;
         end else begin
@@ -229,8 +240,8 @@ module coprocessor_0
                     r_cp0.r_badvaddr <= exc_bad_vaddr;
             end
             //---------------------------------------------------------------------------
-            // ERET — clears Status.EXL (and Status.ERL when ERL=1, per spec; not yet
-            // exercised here).  Does not write EPC; the controller redirects PC to EPC
+            // ERET — clears Status.ERL when it is set, otherwise Status.EXL.  Writes no
+            // register; the controller redirects the PC to ErrorEPC (ERL set) or EPC
             // via exception_vector / exception_taken combinationally below.
             //---------------------------------------------------------------------------
             else if (eret_req) begin
@@ -271,6 +282,7 @@ module coprocessor_0
                     `CP0(14, 0): r_cp0.r_epc      <= cp0_wdata;
                     // EBase: only bits [29:12] are software-writable
                     `CP0(15, 1): r_cp0.r_ebase[29:12] <= cp0_wdata[29:12];
+                    `CP0(30, 0): r_cp0.r_errorepc <= cp0_wdata;
                     default:     /* unimplemented — write-ignored */ ;
                 endcase
             end
@@ -331,6 +343,7 @@ module coprocessor_0
             `CP0(13, 0): cp0_rdata_comb = {r_cp0.r_cause[31:16], w_ip_hw, r_cp0.r_cause[9:0]};
             `CP0(14, 0): cp0_rdata_comb = r_cp0.r_epc;
             `CP0(15, 1): cp0_rdata_comb = w_ebase_read;
+            `CP0(30, 0): cp0_rdata_comb = r_cp0.r_errorepc;
             default:     cp0_rdata_comb = '0;
         endcase
     end
@@ -344,7 +357,7 @@ module coprocessor_0
             case (cp0_addr)
                 `CP0(0,  0), `CP0(2,  0), `CP0(6,  0), `CP0(8,  0),
                 `CP0(9,  0), `CP0(10, 0), `CP0(11, 0), `CP0(12, 0),
-                `CP0(12, 1), `CP0(14, 0): cp0_rdata_next = cp0_wdata;
+                `CP0(12, 1), `CP0(14, 0), `CP0(30, 0): cp0_rdata_next = cp0_wdata;
                 `CP0(1,  0): begin
                     cp0_rdata_next = cp0_wdata;
                     cp0_rdata_next[13:8] = random_next;
@@ -393,7 +406,7 @@ module coprocessor_0
     //     General    →  base + 0x180
     //     Interrupt  →  base + 0x200      (if Cause.IV=1, else general path)
     //
-    // For ERET, the vector is simply EPC.  Exception requests take priority over ERET
+    // For ERET, the vector is ErrorEPC while Status.ERL is set, else EPC.  Exception requests take priority over ERET
     // (mutually exclusive in practice but explicit here).
     //-----------------------------------------------------------------------------------
     logic [11:0]  w_exc_offset;
@@ -428,7 +441,8 @@ module coprocessor_0
         if (exception_req)
             exception_vector = w_exc_base + {{(D-12){1'b0}}, w_exc_offset};
         else if (eret_req)
-            exception_vector = r_cp0.r_epc;
+            exception_vector = r_cp0.r_status[CP0_STATUS_ERL_BIT] ? r_cp0.r_errorepc
+                                                                  : r_cp0.r_epc;
         else
             exception_vector = '0;
 
@@ -446,6 +460,7 @@ module coprocessor_0
         tlb_entry_hi = r_cp0.r_entryhi;
         tlb_entry_lo = r_cp0.r_entrylo0;
         tlb_asid     = r_cp0.r_entryhi[11:6];
+        o_status_erl = r_cp0.r_status[CP0_STATUS_ERL_BIT];
 
         // TLBWI uses CP0.Index[13:8]; TLBWR uses CP0.Random[13:8].
         // This output is 5 bits wide, so pass the low 5 bits of the CP0 field.
@@ -497,6 +512,15 @@ module coprocessor_0
     endproperty
     a_eret_clears_erl: assert property (p_eret_clears_erl)
         else $error("coprocessor_0: ERET did not clear Status.ERL");
+
+    property p_eret_vector_follows_erl;
+        @(posedge i_clk) disable iff (!i_rst_n)
+        (eret_req && !exception_req)
+            |-> (exception_vector == (r_cp0.r_status[CP0_STATUS_ERL_BIT] ? r_cp0.r_errorepc
+                                                                         : r_cp0.r_epc));
+    endproperty
+    a_eret_vector_follows_erl: assert property (p_eret_vector_follows_erl)
+        else $error("coprocessor_0: ERET target is not ErrorEPC (ERL set) or EPC (ERL clear)");
 
     property p_eret_clears_exl;
         @(posedge i_clk) disable iff (!i_rst_n)

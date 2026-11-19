@@ -51,6 +51,7 @@ module memory_management_unit_tb;
         .vaddr          ( dut_if.vaddr        ),
         .vaddr_valid    ( dut_if.vaddr_valid  ),
         .is_store       ( dut_if.is_store     ),
+        .i_erl          ( 1'b0                ), // TLB path only; ERL is checked in mips32_1_exception_tb
         .asid           ( dut_if.asid         ),
         .paddr          ( dut_if.paddr        ),
         .paddr_valid    ( dut_if.paddr_valid  ),

@@ -71,7 +71,7 @@ class mips32_1_predictor extends uvm_subscriber #(mips32_1_sequence_item);
 
     // Program order (VER-036): the PC the next commit should have. A branch or jump makes
     // its delay slot next and then its target (taken) or the word after the delay slot;
-    // ERET goes to EPC; a core reset to the reset vector. After an exception entry the
+    // ERET goes to ErrorEPC while Status.ERL is set, else to EPC; a core reset to the reset vector. After an exception entry the
     // next commit (in the handler) is taken as given.
     logic [A-1:0] next_pc;
     bit           next_pc_known;
@@ -175,10 +175,10 @@ class mips32_1_predictor extends uvm_subscriber #(mips32_1_sequence_item);
         resolve_unmatched(32'hFFFF_FFFF);
     endfunction : check_phase
 
-    // Physical word address of a data access: kseg0/kseg1 drop the segment bits. The
-    // sequences use kseg1 data addresses; kuseg goes through the TLB in this core even
-    // from reset, which the model does not follow. The driver keys its data memory by
-    // physical address.
+    // Physical word address of a data access: kseg0/kseg1 drop the segment bits, and
+    // kuseg is unmapped while Status.ERL is set (from reset until software clears it).
+    // The model does not follow the TLB, so the sequences use kseg1 data addresses. The
+    // driver keys its data memory by physical address.
     function logic [A-1:0] phys_word(input logic [A-1:0] va);
         logic [A-1:0] pa = (va[31:30] == 2'b10) ? {3'b000, va[28:0]} : va;
         return {pa[A-1:2], 2'b00};
@@ -191,20 +191,22 @@ class mips32_1_predictor extends uvm_subscriber #(mips32_1_sequence_item);
     endfunction : write_seq
 
     // Exception entry writes EPC, Cause.BD/ExcCode and, for address faults, BadVAddr.
-    // ERET returns to EPC.
+    // ERET returns to ErrorEPC and clears Status.ERL while ERL is set, else returns to EPC.
     virtual function void write_exc(input mips32_1_sequence_item t);
-        `uvm_info("mips32_1_predictor", t.exc_eret ? $sformatf("ERET to %08h", cp0_reg[14]) :
+        `uvm_info("mips32_1_predictor", t.exc_eret ? $sformatf("ERET to %08h",
+                  cp0_reg[12][2] ? cp0_reg[30] : cp0_reg[14]) :
                   $sformatf("exception: ExcCode %0d, EPC %08h, BD %0b, BadVAddr %08h (%s)",
                             t.exc_code, t.exc_epc, t.exc_bd, t.exc_bad_vaddr,
                             t.exc_bad_vaddr_we ? "written" : "unchanged"), UVM_HIGH)
         ds_pending = 1'b0;
         if (t.exc_eret) begin
-            next_pc       = cp0_reg[14];
+            next_pc       = cp0_reg[12][2] ? cp0_reg[30] : cp0_reg[14];
             next_pc_known = 1'b1;
+            cp0_reg[12][2] = 1'b0;
             return;
         end
         // No program here maps an address through the TLB, so a TLB exception means one
-        // used a kuseg address by mistake; the handler would restart the program and the
+        // used a kuseg address after clearing Status.ERL; the handler would restart the program and the
         // test would quietly skip what follows.
         if (t.exc_code inside {5'd1, 5'd2, 5'd3})
             `uvm_error("mips32_1_predictor", $sformatf(
@@ -233,6 +235,7 @@ class mips32_1_predictor extends uvm_subscriber #(mips32_1_sequence_item);
         ll_word_addr = {(A-2){1'b0}};
         hi = {D{1'b0}};
         lo = {D{1'b0}};
+        cp0_reg[12] = 32'h0040_0004; // Status: BEV and ERL set at reset
         pc = 32'h1FC0_0000; // Reset vector
         next_pc = 32'hBFC0_0000;
         next_pc_known = 1'b1;

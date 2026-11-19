@@ -304,7 +304,7 @@ The MMU implements the standard MIPS virtual-memory segmentation model shown bel
 
 | Segment | Virtual Address Range | Translation Mode | Cache Mode | Privilege | Description |
 |---|---:|---|---|---|---|
-| `kuseg` | `0x0000_0000`–`0x7FFF_FFFF` | TLB translated | From TLB entry | User / kernel | User-space virtual address region. Linux user processes normally execute from this range. |
+| `kuseg` | `0x0000_0000`–`0x7FFF_FFFF` | TLB translated (unmapped, paddr = vaddr, while Status.ERL is set, as it is at reset) | From TLB entry (uncached while ERL is set) | User / kernel | User-space virtual address region. Linux user processes normally execute from this range. |
 | `kseg0` | `0x8000_0000`–`0x9FFF_FFFF` | Direct mapped | Cached | Kernel only | Kernel direct-map region. Virtual address bits are translated to low physical memory without a TLB lookup. Useful for kernel RAM access once caches exist. |
 | `kseg1` | `0xA000_0000`–`0xBFFF_FFFF` | Direct mapped | Uncached | Kernel only | Uncached direct-map region. Recommended for boot ROM, UART, timer, low-level firmware, and early bring-up before cache/MMU confidence. |
 | `kseg2` | `0xC000_0000`–`0xDFFF_FFFF` | TLB translated | From TLB entry | Kernel only | Kernel mapped virtual region. Useful for vmalloc-style mappings, device mappings, and high kernel virtual memory. |
