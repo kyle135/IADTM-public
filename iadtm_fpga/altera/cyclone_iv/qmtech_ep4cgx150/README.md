@@ -77,8 +77,8 @@ board and the VGA module, and has not been run on a board.
   SDRAM, a 16 KiB boot ROM and a 64 MB Tang SDRAM APB path.
 - **Peripherals:** VGA, CP2102 UART, Pmod SF3 SPI NOR, Tang SDRAM and microSD
   controllers are implemented in the current source.
-- **Board configuration:** JTAG detects the EP4CGX150 and transfers the SOF,
-  but the latest recorded attempt ends with `CONF_DONE` low.
+- **Board configuration:** JTAG configuration works with the board on its DC5V
+  barrel jack (2026-11-19); on USB power alone the FPGA stays in reset (`HW-004`, closed).
 - **Unverified hardware:** microSD card operation, header VIN capacity,
   J4/J5 mechanical spacing and the configuration-flash density still require
   measurement or board testing.
@@ -222,7 +222,7 @@ All peripherals on the **d_** port at window 0x1000_0000–0x1000_01FF (**512 by
 |---|---|---|---|---|
 | 0x1000_0000–0x1000_003F | apb_vga (12-bit RGB) | 0 | 64B | Implemented |
 | 0x1000_0040–0x1000_007F | *reserved* | 1 | 64B | Free (returns PSLVERR) |
-| 0x1000_0080–0x1000_00BF | apb_uart (CP2102 USB-TTL) | 2 | 64B | Implemented |
+| 0x1000_0080–0x1000_00BF | apb_uart (on-board CH340) | 2 | 64B | Implemented |
 | 0x1000_00C0–0x1000_00FF | apb_spi_nor (Pmod SF3 NOR, BIOS) | 3 | 64B | Implemented (`apb_spi` master, single-lane or quad I/O) |
 | 0x1000_0100–0x1000_013F | *reserved* | 4 | 64B | Free (returns PSLVERR) |
 | 0x1000_0140–0x1000_017F | *reserved* | 5 | 64B | Free (returns PSLVERR) |
@@ -256,7 +256,16 @@ an APB peripheral. Pin/electrical planning details continue in the I/O Daughterb
 - Two 2×6 Pmods — **J2 = R/B, J3 = G/HS/VS** — on **CONN A pins 29–52** (J2 = 29–40, J3 = 41–52). Analog output → indifferent to header SI.
 - **FPGA I/O pins: 14** (R/G/B ×4 + HS + VS). **Header pins consumed: 24** (two full 2×6).
 
-### UART — CP2102 USB-to-TTL serial module  *(slot 2)*
+### UART — on-board CH340 USB UART  *(slot 2)*
+- **Since 2026-11-19 the UART data pins use the core board's own CH340** (U7, on the USB-C
+  connector marked "USB POWER & USART"; this board revision, not shown in the V01 documents
+  in `doc/`): `O_UART_TXD` on **V21** (silkscreen `V21_TX`) and `I_UART_RXD` on **W22**
+  (`W22_RX`, weak pull-up). The host sees it as `/dev/ttyUSB0` (`1a86:7523`), 9600 8N1.
+  The labels are FPGA-side names: the banner and echo work on the board (2026-11-19).
+- The I/O carrier is unchanged: its CP2102 socket stays, but J4 pins 21/23 (C16, A17) are now
+  unassigned and free to be repurposed; `O_UART_GND` still drives B15 (J4 pin 25) low.
+
+#### Previous wiring: CP2102 USB-to-TTL module on J4
 - **Silicon Labs CP2102** USB↔UART bridge ("STC"-type), a **5-pin single-row module**
   `[3V3, TXD, RXD, GND, +5V]` plugged **directly** onto **one side** of CONN A — the
   odd-numbered row, **pins 19 / 21 / 23 / 25 / 27** (moved up to clear the SF3 2×6 on 7–18).
@@ -590,11 +599,22 @@ make quartus_check_ep4cgx150
 make program
 ```
 
-**Hardware status (2026-08-05):** Quartus detects one EP4CGX150 at USB-Blaster
-`4-2.4` with IDCODE `0x028040DD` and a clean one-bit bypass chain. SOF transfer starts,
-but configuration fails with Quartus error 209014 because `CONF_DONE` remains low.
-Resolve board power, `nCONFIG`/`nSTATUS`/`CONF_DONE`, `nCE`, and MSEL state before repeating
-`make program`; JTAG transport itself is verified.
+**Hardware status (2026-11-19):** power the board from its **DC5V POWER** barrel jack.
+The USB-C connector marked "USB POWER & USART" (an on-board CH340, `1a86:7523`) does not
+power the FPGA core by itself: with only that cable, `jtagconfig` reports a broken chain and
+OpenOCD reads TDO as all zeros (FPGA held in reset), which is also how the 2026-08-05
+attempt ended with `CONF_DONE` low (`HW-004`). With 5 V on the jack, `jtagconfig` reads
+`028040DD EP4CGX150` at USB-Blaster `4-2.4` and `quartus_pgm` reports "Configuration
+succeeded" (image `7e4580e7`, loaded twice).
+
+**First program run on hardware (2026-11-19):** with the UART on the on-board CH340, the
+stage-0 image (BUG-043 reset path) prints its banner on `/dev/ttyUSB0` at 9600 8N1 and
+echoes typed text exactly, so core 0 boots from the ROM, runs C with its stack in SDRAM, and
+both UART directions work. D1 (A25) blinks with the heartbeat. Open: a stray `Z` every
+0.671 s, in step with the heartbeat (`BUG-051`). Cores 1-3 stay parked (no wake-up register).
+
+This board is a newer revision than the V01 schematic and manuals in `doc/`: it has the
+CH340 USB UART, labelled `V21_TX` and `W22_RX` beside U7, and the DC5V barrel jack.
 
 ---
 
@@ -626,8 +646,10 @@ Resolve board power, `nCONFIG`/`nSTATUS`/`CONF_DONE`, `nCE`, and MSEL state befo
 
 ## Known Issues & Limitations
 
-- The latest physical-board programming attempt leaves `CONF_DONE` low even
-  though JTAG detects the device and starts the SOF transfer.
+- The board must be powered from the DC5V barrel jack; USB alone holds the FPGA in reset.
+- The UART moved to the on-board CH340 (`V21_TX`, `W22_RX`) on 2026-11-19; banner and echo
+  work, with a stray `Z` every 0.671 s (`BUG-051`).
+- Silkscreen order is D3, D2, D1 from the SW1 end: D1 = A25 (heartbeat), D2 = A24, D3 = power.
 - The microSD controller is implemented but has not been validated with a
   physical card.
 - SDRAM #2 (`0x0200_0000`) is reached with two halfword commands over the 25/50 MHz
@@ -684,8 +706,8 @@ daughterboard project.
 > peripheral is a **stock module that plugs directly onto the J4/J5 headers** through a passive
 > **power carrier** (see the *Carrier Board* section) — there is no custom daughterboard PCB. The
 > fast-RAM tier is a **2nd SDRAM on J5/CONN B** (Sipeed Tang PMOD SDRAM), giving **two SDRAM
-> interfaces** (core-board bank 6 + J5); **UART** is a **CP2102 USB-to-TTL serial module** on
-> J4/CONN A pins 19–27 (data on C16/A17), 2-wire, `apb_uart` at slot 2. The CONN A/B pinout
+> interfaces** (core-board bank 6 + J5); **UART** is the core board's **on-board CH340**
+> (V21 TX, W22 RX; it was a CP2102 module on J4/CONN A pins 19–27), 2-wire, `apb_uart` at slot 2. The CONN A/B pinout
 > section below is the authoritative pin map.
 
 
@@ -789,7 +811,7 @@ Local regulators from **VIN** (raw); treat the header's 3V3 as reference/pull-up
 New / changed vs the rzrd bring-up SoC:
 - `sdram_512m16_controller` (ported from [LicheeTang25k_SDRAM](https://github.com/ZiyangYE/LicheeTang25k_SDRAM)) drives the full 64 MB. Memory-map decode `0x0200_0000–0x05FF_FFFF` makes it contiguous main RAM (also still an APB register window).
 - 12-bit VGA peripheral (widen from 3-bit).
-- `apb_uart` served by a CP2102 USB-TTL module (slot 2) — CONN A pins 19–27, data on C16/A17.
+- `apb_uart` (slot 2) served by the core board's on-board CH340 (V21 TX, W22 RX); formerly a CP2102 module on CONN A pins 19–27.
 - `apb_sdram` (SDRAM #2, slot 6) + `apb_sdcard` (disk, slot 7) + `apb_spi_nor` (BIOS, slot 3
   — `apb_spi` master driving the Pmod SF3 NOR) all implemented.
 - **Removed:** both I²C buses (incl. the I²C-expander route for 7-seg/LCD) and the HD44780 LCD.
@@ -847,8 +869,8 @@ each `J1.n`/`J2.n`/`J3.n` where that module pin physically lands (pin 12 opposit
 | 15 | J1.5 | A21 | 7 | (SF3 GND) | SF3 GND → carrier (FPGA ball unused) | 16 | J1.11 | A20 | 7 | (SF3 GND) | SF3 GND → carrier (FPGA ball unused) |
 | 17 | J1.6 | A19 | 7 | (SF3 VCC) | SF3 VCC → carrier (FPGA ball unused) | 18 | J1.12 | A18 | 7 | (SF3 VCC) | SF3 VCC → carrier (FPGA ball unused) |
 | 19 | PIN1 | C17 | 7 | (CP2102 3V3) | module 3V3 out → FPGA unused input (reserved; do not drive) | 20 |  | B18 | 7 |  |  |
-| 21 | PIN2 | C16 | 7 | I_UART_RXD | CP2102 TXD → FPGA RX (module PIN2) | 22 |  | B17 | 7 |  |  |
-| 23 | PIN3 | A17 | 7 | O_UART_TXD | FPGA TX → CP2102 RXD (module PIN3) | 24 |  | A16 | 7 |  |  |
+| 21 | PIN2 | C16 | 7 | — | unassigned (was I_UART_RXD; UART moved to the on-board CH340) | 22 |  | B17 | 7 |  |  |
+| 23 | PIN3 | A17 | 7 | — | unassigned (was O_UART_TXD; UART moved to the on-board CH340) | 24 |  | A16 | 7 |  |  |
 | 25 | PIN4 | B15 | 7 | O_UART_GND | CP2102 GND — FPGA drives low (module PIN4) | 26 |  | A15 | 7 |  |  |
 | 27 | PIN5 | C15 | 7 | (CP2102 +5V) | module +5V out → do not insert (NC) | 28 |  | C14 | 7 |  |  |
 | 29 | J2.1 | C13 | 8 | O_VGA_R[0] | VGA R0 | 30 | J2.12 | B13 | 8 | O_VGA_B[0] | VGA B0 |
@@ -976,6 +998,7 @@ committed (the tracked prepare-commit-msg hook auto-applies only the area tag, n
 
 | Date | Commit | Change | Author |
 |------|--------|--------|--------|
+| 2026-11-19 | _pending_ | **Closed `HW-004`: the board needs its DC5V barrel jack.** On the USB-C "USB POWER & USART" connector alone the FPGA stays in reset (broken JTAG chain, TDO all zeros); with 5 V on the jack JTAG reads `028040DD` and image `7e4580e7` configures. This board revision also carries a CH340 USB UART on `V21_TX`/`W22_RX`, which the V01 documents in `doc/` do not show; `apb_uart` moves to it (`O_UART_TXD` V21, `I_UART_RXD` W22 with a pull-up), freeing J4 pins 21/23. The `O_LEDS[0]` heartbeat counter never counted (declared, never incremented); it now counts on the 25 MHz clock. Rebuilt with these and the `mips32_1` BUG-043 reset change (`0066a9d7`): 105,841 LEs (71 %), CPU Fmax 29.85 MHz (25 MHz clock), worst hold +0.100 ns, every corner passes. **First program run on the board:** the stage-0 banner and echo work over the CH340; a stray `Z` every 0.671 s is open (`BUG-051`). | KDG |
 | 2026-11-19 | `77ad582c` | **Closed `HW-023`: the microSD block buffer is one M9K.** `sd_sdio_core` read its 128 x 32 buffer through three asynchronous ports (APB, transmit setup, transmit loop), so Quartus built it from registers. It now has one write port and one registered read port, shared in time: the firmware pointer while idle (it settles a cycle before each APB access phase) and the engine's prefetch address while busy; `ST_DAT_WSETUP` waits until word 0 is on the read port. `sd_sdio_core` drops from 5,329 LEs and 4,364 registers to 466 and 269 plus one simple dual-port M9K; the image is 105,567 LEs (70 %), CPU setup +5.513 ns (Fmax 29.0 MHz), hold +0.110 ns. `apb_sdcard_tb` passes 46/46 (CMD24 write, CMD17 read-back, buffer read-back over APB). Not programmed. | Kyle D. Gilsdorf |
 | 2026-11-19 | `7e4580e7` | Rebuilt with the `mips32_1` FP adder fix (`BUG-050`) and SWL/SWR byte beats (`BUG-038`): 110,333 LEs (74 %), CPU setup +5.388 ns (Fmax 28.89 MHz), hold +0.087 ns (Fast 1200mV -40C), default seed, every corner passes. Not programmed. | Kyle D. Gilsdorf |
 | 2026-11-19 | `03531744` | Rebuilt with the `mips32_1` FPU fix (`BUG-049`, `e25be4de`): 109,936 LEs (73 %), CPU setup +6.052 ns (Fmax 29.46 MHz), hold +0.122 ns, default seed, every corner passes. `hdl/fpga_top.sv` comments now give the 2026-11-18 header map: Pmod SF3 and the CP2102 on J4/CONN A (UART balls A17/C16/B15), Tang SDRAM #2 and the iCESugar microSD on J5/CONN B. Not programmed. | Kyle D. Gilsdorf |

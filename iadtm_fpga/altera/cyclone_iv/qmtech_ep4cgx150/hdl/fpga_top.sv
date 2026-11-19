@@ -136,8 +136,8 @@ module fpga_top
     //--------------------------------------//-------------------------------------------
     // UART                                 // Descriptions
     //--------------------------------------//-------------------------------------------
-    output wire        O_UART_TXD,          // FPGA TX -> CP2102 RXD (CONN A pin 23 / A17)
-    input  wire        I_UART_RXD,          // FPGA RX <- CP2102 TXD (CONN A pin 21 / C16)
+    output wire        O_UART_TXD,          // FPGA TX -> on-board CH340 RXD (V21)
+    input  wire        I_UART_RXD,          // FPGA RX <- on-board CH340 TXD (W22)
     output wire        O_UART_GND,          // CP2102 GND ref - FPGA drives low (CONN A pin 25 / B15)
     //--------------------------------------//-------------------------------------------
     // SPI-NOR flash - Pmod SF3 (J4/CONN A) // Digilent 410-341, 32 MB / 256 Mbit QSPI
@@ -392,6 +392,11 @@ module fpga_top
     always_ff @(posedge w_clk_25mhz)
         if (!w_pll_locked) r_rst_n_sr_25mhz <= 32'd0;
         else               r_rst_n_sr_25mhz <= {r_rst_n_sr_25mhz[30:0], 1'b1};
+
+    // Heartbeat: bit 24 of a free-running 25 MHz count toggles every 0.67 s (O_LEDS[0]),
+    // so the LED blinks while the PLL runs and stays dark (or lit) if the clock stops.
+    always_ff @(posedge w_clk_25mhz)
+        r_heartbeat <= r_heartbeat + 25'd1;
 
     // Boot ROM read data selects. mips32_1 samples HRDATA in a data-phase state that
     // drives HTRANS = IDLE (one cycle after the address phase on the i_ port; two on

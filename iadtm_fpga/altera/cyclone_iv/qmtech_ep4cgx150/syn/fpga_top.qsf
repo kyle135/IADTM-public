@@ -576,11 +576,18 @@ set_instance_assignment -name WEAK_PULL_UP_RESISTOR ON -to T_FLASH_IO[3]
 #      pin 23 (AE18)  module PIN3 RXD  -> O_UART_TXD (FPGA output; FPGA TX -> module RX)
 #      pin 25 (AC18)  module PIN4 GND  -> O_UART_GND = 0 (drive low: shared ground reference)
 #      pin 27 (AE17)  module PIN5 +5V  -> DO NOT INSERT (5 V on a 3.3 V ball = damage; NC)
-set_location_assignment PIN_C16 -to I_UART_RXD
-set_location_assignment PIN_A17 -to O_UART_TXD
+#    2026-11-19: the UART data pins moved to the core board's own CH340 USB UART (this
+#    board revision; U7, silkscreen "V21_TX" / "W22_RX", on the USB-C connector "USB POWER
+#    & USART"), so the banner reaches the host over USB with no module. J4 pins 21/23 (C16,
+#    A17) are now unassigned; O_UART_GND stays on B15 for the carrier's CP2102 socket.
+#    The labels are FPGA-side names: the stage-0 banner arrives on V21 and typed bytes echo
+#    from W22 (checked on the board 2026-11-19).
+set_location_assignment PIN_W22 -to I_UART_RXD
+set_location_assignment PIN_V21 -to O_UART_TXD
 set_location_assignment PIN_B15 -to O_UART_GND
 set_instance_assignment -name IO_STANDARD "3.3-V LVTTL" -to I_UART_RXD
 set_instance_assignment -name IO_STANDARD "3.3-V LVTTL" -to O_UART_TXD
+set_instance_assignment -name WEAK_PULL_UP_RESISTOR ON -to I_UART_RXD
 set_instance_assignment -name IO_STANDARD "3.3-V LVTTL" -to O_UART_GND
 # CONN B pin 19 (AE19 = module 3V3 output) is left UNASSIGNED (module self-powers; leave the
 # ball an unused tri-stated input). CONN B pin 27 (AE17 = module +5V) must be left UNASSIGNED
