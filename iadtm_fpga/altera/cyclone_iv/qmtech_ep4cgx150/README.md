@@ -442,17 +442,17 @@ read is `ADDR`, `CTRL = LEN_LOG2 << 2 | 1`, poll, then `L` × `RDATA`. Do not wr
 - FPU multi-cycle paths: 25 setup / 24 hold
 - CP0 read path is registered at the RD/EX boundary; no false path is applied
 
-**Timing Analysis (post-fit; `make bit`, 2026-11-18 with the iterative divider, Quartus Prime 18.0.0 Build 614, `DCACHE_ENABLE = 0`):**
+**Timing Analysis (post-fit; `make bit`, 2026-11-19 with the iterative divider and the FPU hold, Quartus Prime 18.0.0 Build 614, `DCACHE_ENABLE = 0`):**
 
 | Corner | CPU setup / hold | SDRAM #2 setup / hold | CPU TNS | Status |
 | --- | --- | --- | --- | --- |
-| **Slow 1200mV 100C** (worst setup) | +5.600 / +0.340 ns | +13.951 / +0.396 ns | 0.000 | PASS |
-| Slow 1200mV -40C | +9.089 / +0.324 ns | +14.586 / +0.325 ns | 0.000 | PASS |
-| Fast 1200mV -40C (worst hold) | +23.633 / +0.134 ns | +17.093 / +0.166 ns | 0.000 | PASS |
+| **Slow 1200mV 100C** (worst setup) | +6.052 / +0.327 ns | +13.764 / +0.399 ns | 0.000 | PASS |
+| Slow 1200mV -40C | +9.756 / +0.317 ns | +14.381 / +0.329 ns | 0.000 | PASS |
+| Fast 1200mV -40C (worst hold) | +23.986 / +0.122 ns | +17.001 / +0.170 ns | 0.000 | PASS |
 
-The CPU clock (`clk[2]`) has a fitted Fmax of 29.07 MHz (Slow 1200mV 100C)
+The CPU clock (`clk[2]`) has a fitted Fmax of 29.46 MHz (Slow 1200mV 100C)
 against its 25 MHz target; SDRAM #2's 50 MHz controller clock (`clk[1]`) has
-an Fmax of 165.32 MHz. The fit uses 109,869 LEs (73 %), 33,203 registers,
+an Fmax of 160.36 MHz. The fit uses 109,936 LEs (73 %), 33,207 registers,
 96 9-bit multipliers, 52 M9Ks and 118 of 426 pins. Eight pins have no location assignment
 (`O_LEDS[3:2]`, `I_CKEY[3:0]`, `O_BEEP`, `I_IR`, the planned expansion
 I/O), so the fitter places them on arbitrary free balls; assign or remove
@@ -978,6 +978,7 @@ committed (the tracked prepare-commit-msg hook auto-applies only the area tag, n
 
 | Date | Commit | Change | Author |
 |------|--------|--------|--------|
+| 2026-11-19 | (pending) | Rebuilt with the `mips32_1` FPU fix (`BUG-049`, `e25be4de`): 109,936 LEs (73 %), CPU setup +6.052 ns (Fmax 29.46 MHz), hold +0.122 ns, default seed, every corner passes. `hdl/fpga_top.sv` comments now give the 2026-11-18 header map: Pmod SF3 and the CP2102 on J4/CONN A (UART balls A17/C16/B15), Tang SDRAM #2 and the iCESugar microSD on J5/CONN B. Not programmed. | Kyle D. Gilsdorf |
 | 2026-11-19 | `f4514dc5` | **Carrier pin map follows the real headers; iterative divider; board ready to order.** (1) The QMTECH headers carry FPGA I/O on pins 7-60 (1-2, 5-6, 61-62 GND; 3-4 3V3; 63-64 VIN), not 5-58, and the stacked boards put carrier CN1 on J5 (U5) and CN2 on J4 (U4); the iCESugar Pmods number their second row backwards. The FPGA pins moved instead of the PCB: `syn/fpga_top.qsf` (67 locations) and `snes/syn/snes_board_top.qsf` follow the new map, and the J4/J5 tables, the block diagram and `doc/carrier_board_layout.svg` are regenerated. (2) The rebase onto `e369f2ba` (MFHI/MFLO) made the combinational divider live: 84 % LEs, -159.9 ns setup. `mips32_1` now divides in `alu_divide` (one bit per clock, EX held 33 cycles); the fit is back to 109,869 LEs (73 %), CPU setup +5.600 ns (Fmax 29.07 MHz), hold +0.134 ns, default fitter seed. `stage0_boot_check`, `stage0_boot_check_cpu` and `uart_echo_check` pass. (3) The carrier regulator is an AMS1117-3.3 (core-board VIN is 5 V), JLCPCB assembly files are generated, and the release passes ERC/DRC/parity. Not programmed. | Kyle D. Gilsdorf |
 | 2026-11-18 | `7a4ae1d4` | **Stage-0 echo no longer traps; UART checked end to end.** `sw/` built `-march=mips32r2`, so GCC compiled the `(char)` cast in `uart_getc_blocking` to `SEB`; `mips32_1` does not implement the Release 2 `SPECIAL3` instructions and raises Reserved Instruction (ExcCode 10) for them, so on the first received byte core 0 went to the BEV general vector and the echo stopped. `sw/` now builds `-march=mips32`; neither image contains a `SPECIAL3` word. New `make uart_echo_check` (see **Stage-0 Boot Check**) decodes the UART pins at 9600 8N1 and found the fault; it passes with the fix, and `stage0_boot_check` and `stage0_boot_check_cpu` still pass. `make bit` rebuilt the SOF with the fixed image: 105,773 LEs, every corner meets timing (setup +6.646 ns, hold +0.144 ns). Not programmed. | Kyle D. Gilsdorf |
 | 2026-11-07 | (pending) | `FEAT-003`: `fpga_top.qsf` lists `mips32_1x4_irq_ctrl.sv`, which serves `0x1FFE_0000-0x1FFE_00FF` inside `mips32_1x4`. With the `mips32_1` load and interrupt fixes from the same work, `make stage0_boot_check_cpu` passes all three runs. A Quartus 18.0 fit of this design takes 100,849 LEs, 30,584 registers and 414,720 memory bits, with worst setup slack +4.709 ns and worst hold slack +0.087 ns; it has not been programmed. `stage0_boot_tb` recorded `ex_pc` on bubbles too, so its park check depended on the cycle a run ended; it now records only valid instructions. | KDG |
