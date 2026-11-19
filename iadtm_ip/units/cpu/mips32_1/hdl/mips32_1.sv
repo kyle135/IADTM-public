@@ -413,6 +413,17 @@ module mips32_1
     reg          ex_in_delay_slot;      // EX-stage instruction is the delay slot of a taken branch
     reg          ex_syscall;            // EX-stage instruction is SYSCALL
     reg          ex_break;              // EX-stage instruction is BREAK
+    reg          ex_div;                // EX-stage instruction is DIV or DIVU
+    reg          ex_div_signed;         // ...and it is DIV
+    reg  [D-1:0] ex_div_a;              // DIV/DIVU dividend, GPR[rs] (forwarded)
+    reg  [D-1:0] ex_div_b;              // DIV/DIVU divisor, GPR[rt] (forwarded)
+    wire         w_div_done;            // alu_divide: quotient and remainder valid
+    wire [D-1:0] w_div_quotient;        // alu_divide: Lo
+    wire [D-1:0] w_div_remainder;       // alu_divide: Hi
+    wire         w_div_busy;            // alu_divide: divide loaded or iterating
+    wire         w_div_hold;            // Hold EX and RD until the divide in EX is done
+    wire         w_div_hilo_wr;         // The divide in EX writes Hi and Lo this cycle
+    wire         ex_hold;               // EX instruction not finished: memory access or divide
     reg          ex_eret;               // EX-stage instruction is ERET
     reg          ex_icache_inval;       // EX-stage instruction is SYNCI or a CACHE I-cache invalidate
     reg          ex_dcache_inval;       // EX-stage instruction is a CACHE D-cache invalidate
@@ -477,8 +488,11 @@ module mips32_1
 
     assign ex_fwd_h  = ex_h_val;
     assign ex_fwd_l  = ex_l_val;
-    assign fwd_h_dat = ex_fwd_h ? ex_h_dat : rd_h_dat;
-    assign fwd_l_dat = ex_fwd_l ? ex_l_dat : rd_l_dat;
+    // A divide finishing in EX writes Hi/Lo this cycle, like an ALU result.
+    assign fwd_h_dat = w_div_hilo_wr ? w_div_remainder
+                     : (ex_fwd_h ? ex_h_dat : rd_h_dat);
+    assign fwd_l_dat = w_div_hilo_wr ? w_div_quotient
+                     : (ex_fwd_l ? ex_l_dat : rd_l_dat);
 
     // ── Branch condition ────────────────────────────────────────────────────────────────
     // Evaluate the branch-taken condition for the instruction in the RD stage.
@@ -720,6 +734,12 @@ module mips32_1
     wire rd_is_break   = rd_instruction_valid
                           && (rd_op == SPECIAL)
                           && (rd_instruction[5:0] == 6'b001101);
+    // DIV/DIVU run in alu_divide while they hold EX; the pattern matches alu_multiply_divide.
+    wire rd_is_div     = rd_instruction_valid
+                          && (rd_op == SPECIAL)
+                          && (rd_instruction[15:6] == 10'b0)
+                          && ((rd_instruction[5:0] == DIV_FUNC)
+                              || (rd_instruction[5:0] == DIVU_FUNC));
     wire rd_is_eret    = rd_instruction_valid
                           && (rd_op == COP0)
                           && (rd_cop_rs == 5'b10000)
@@ -828,6 +848,10 @@ module mips32_1
             ex_in_delay_slot  <= 1'b0;
             ex_syscall        <= 1'b0;
             ex_break          <= 1'b0;
+            ex_div            <= 1'b0;
+            ex_div_signed     <= 1'b0;
+            ex_div_a          <= {D{1'b0}};
+            ex_div_b          <= {D{1'b0}};
             ex_eret           <= 1'b0;
             ex_icache_inval   <= 1'b0;
             ex_dcache_inval   <= 1'b0;
@@ -837,7 +861,7 @@ module mips32_1
             ex_ifault         <= 1'b0;
             ex_ifault_refill  <= 1'b0;
         end
-        else if (!memory_stall) begin
+        else if (!ex_hold) begin
             ex_mem_op_code    <= rd_op;             //
             ex_mem_address    <= rd_mem_address;    //
             ex_mem_write_data <= fwd_b_dat;         // GPR[rt] — store data (forwarded)
@@ -889,6 +913,10 @@ module mips32_1
             ex_in_delay_slot  <= delay_slot_active;
             ex_syscall        <= rd_is_syscall;
             ex_break          <= rd_is_break;
+            ex_div            <= rd_is_div;
+            ex_div_signed     <= (rd_instruction[5:0] == DIV_FUNC);
+            ex_div_a          <= fwd_a_dat;
+            ex_div_b          <= fwd_b_dat;
             ex_eret           <= rd_is_eret;
             ex_icache_inval   <= rd_is_synci || rd_is_cache_iinv;
             ex_dcache_inval   <= rd_is_cache_dinv;
@@ -990,10 +1018,12 @@ module mips32_1
     assign wb_c_sel = 4'hF;
     // Hi and Lo are squashed the same way: an interrupt taken on MADD or MSUB in EX runs it
     // again after ERET, so writing its result now would accumulate twice (BUG-035).
-    assign wb_h_dat = ex_h_dat;
-    assign wb_h_val = ex_h_val && !exception_taken;
-    assign wb_l_dat = ex_l_dat;
-    assign wb_l_val = ex_l_val && !exception_taken;
+    // The ALU never writes Hi/Lo while a divide holds EX (its outputs are stale then),
+    // so the divider's write does not collide with one.
+    assign wb_h_dat = w_div_hilo_wr ? w_div_remainder : ex_h_dat;
+    assign wb_h_val = (ex_h_val && !exception_taken) || w_div_hilo_wr;
+    assign wb_l_dat = w_div_hilo_wr ? w_div_quotient  : ex_l_dat;
+    assign wb_l_val = (ex_l_val && !exception_taken) || w_div_hilo_wr;
 
     // ── Branch Delay Slot Control ───────────────────────────────────────────────────────
     // Four-state FSM: IDLE -> DELAY -> FLUSH -> IDLE, with WAIT for a late delay slot.
@@ -1112,9 +1142,10 @@ module mips32_1
 
     // An interrupt needs a precise return address and nothing to undo. A bubble has no PC, and
     // a load or store may already be on the bus, where re-running it would repeat the access.
-    // Such an interrupt waits for the next instruction that is neither.
+    // A divide would restart from the beginning. Such an interrupt waits for the next
+    // instruction that is none of these.
     assign exc_int  = cp0_interrupt_pending && ex_valid && !ex_mem_read && !ex_mem_write
-                      && cp1_ready;
+                      && !ex_div && cp1_ready;
     assign exc_tlbl = ex_ifault || (ex_mem_read && (d_tlb_miss || d_tlb_invalid));
     assign exc_tlbs = ex_mem_write && (d_tlb_miss || d_tlb_invalid);
     assign exc_mod  = ex_mem_write && d_tlb_modified;
@@ -1155,7 +1186,12 @@ module mips32_1
     assign o_dcache_invalidate = ex_dcache_inval && !exception_req && !memory_stall;
 
     // ── Pipeline stall/flush ────────────────────────────────────────────────────────────
-    assign ex_stall = memory_stall | ~cp1_ready;        // stall while AHB busy or FPU latency countdown active
+    // A divide holds EX the way a memory access does, from its first EX cycle until the
+    // cycle alu_divide is done; Hi and Lo are written (and forwarded to RD) on that cycle.
+    assign w_div_hold    = ex_div && !w_div_done;
+    assign w_div_hilo_wr = ex_div && w_div_done && !exception_taken;
+    assign ex_hold       = memory_stall | w_div_hold;
+    assign ex_stall = ex_hold | ~cp1_ready;             // stall while AHB busy, a divide runs, or FPU latency countdown active
     // Full-pipeline flush on any exception or ERET so the wrong-path instructions in
     // IF/ID/RD/EX are squashed before the vector / EPC fetch lands.
     assign ex_flush = exception_taken;
@@ -1424,6 +1460,33 @@ module mips32_1
         .ex_l_val            ( alu_l_val           ), // [O][1] Register write back is valid for General Purpose Register low data
         .ex_o_val            ( ex_o_val            ), // [O][1] OverFlow
         .ex_z_val            ( ex_z_val            ));// [O][1] zero
+
+    alu_divide
+    #(  //--------------------------------------------//---------------------------------
+        // Parameters                                 // Descriptions
+        //--------------------------------------------//---------------------------------
+        .D                   ( D                   )) // Data path width in bits
+    u_alu_divide                                      //---------------------------------
+    (   //--------------------------------------------//---------------------------------
+        // Clocks and resets                          // Direction, Size & Description(s)
+        //--------------------------------------------//---------------------------------
+        .i_clk               ( i_clk               ), // [I][1] Core clock
+        .i_rst_n             ( i_rst_n             ), // [I][1] Active-low synchronous reset
+        //--------------------------------------------//---------------------------------
+        // Control                                    // Direction, Size & Description(s)
+        //--------------------------------------------//---------------------------------
+        .i_start             ( ex_div              ), // [I][1] DIV/DIVU in EX (ignored if busy)
+        .i_abort             ( exception_taken     ), // [I][1] EX flushed: drop the divide
+        .i_signed            ( ex_div_signed       ), // [I][1] DIV (1) or DIVU (0)
+        .i_dividend          ( ex_div_a            ), // [I][D] GPR[rs]
+        .i_divisor           ( ex_div_b            ), // [I][D] GPR[rt]
+        //--------------------------------------------//---------------------------------
+        // Result                                     // Direction, Size & Description(s)
+        //--------------------------------------------//---------------------------------
+        .o_busy              ( w_div_busy          ), // [O][1] Divide in progress
+        .o_done              ( w_div_done          ), // [O][1] Result valid this cycle
+        .o_quotient          ( w_div_quotient      ), // [O][D] Lo
+        .o_remainder         ( w_div_remainder     ));// [O][D] Hi
 
     data_memory
     #(  //--------------------------------------------//---------------------------------

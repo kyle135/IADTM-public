@@ -13,6 +13,12 @@
 //                interrupt is taken on it; the first exception disarms it.
 //   PREF       : PREF runs as a no-op (BUG-036): no exception, no data-bus access, its
 //                hint register is not written, and the next instruction runs.
+//   DIVIDE     : DIV/DIVU in the iterative alu_divide: signed and unsigned results, MFLO/
+//                MFHI right after a divide, forwarded operands, back-to-back divides, a
+//                divide in a delay slot, a wrong-path DIVU that must not run, and 33 hold
+//                cycles per divide.
+//   INT_DIV    : HW0 raised while DIV is in EX stays pending; the interrupt is taken on
+//                the next instruction, not on the divide, and Hi/Lo hold the result.
 // The handlers copy EPC / BadVAddr / Cause into t1 / t2 / t3 and spin, except the
 // interrupt handler, which copies EPC and Cause and returns.
 // ============================================================================
@@ -26,7 +32,7 @@ module mips32_1_exception_env #(parameter int TEST = 0) (
 );
     localparam logic [31:0] ROM_BASE  = 32'h1FC0_0000;
     localparam int          ROM_WORDS = 1024;
-    localparam logic [31:0] MACC_PC   = 32'hBFC0_0028;   // rom[10]: MADD (T3) / MSUB (T4)
+    localparam logic [31:0] MACC_PC   = 32'hBFC0_0028;   // rom[10]: MADD (T3) / MSUB (T4) / DIV (T9)
 
     logic clk = 1'b0, rst_n = 1'b0;
     always #5 clk = ~clk;
@@ -55,9 +61,17 @@ module mips32_1_exception_env #(parameter int TEST = 0) (
 
     // HW0 is raised only while the multiply-accumulate is in EX (T3/T4), until the first
     // exception, so the interrupt is taken on that instruction and not after ERET.
-    logic irq_armed = (TEST == 3) || (TEST == 4);
+    // T9 keeps HW0 raised from the DIV's first EX cycle until the interrupt is taken.
+    logic irq_armed = (TEST == 3) || (TEST == 4) || (TEST == 9);
     always @(posedge clk) if (rst_n && u_dut.exception_req) irq_armed <= 1'b0;
-    wire  irq = irq_armed && u_dut.ex_valid && (u_dut.ex_pc == MACC_PC);
+    wire  macc_in_ex = u_dut.ex_valid && (u_dut.ex_pc == MACC_PC);
+    logic div_seen = 1'b0;
+    always @(posedge clk) if (rst_n && (TEST == 9) && macc_in_ex) div_seen <= 1'b1;
+    wire  irq = irq_armed && (macc_in_ex || div_seen);
+
+    // Cycles a divide held EX.
+    int div_hold_cycles = 0;
+    always @(posedge clk) if (rst_n && u_dut.w_div_hold) div_hold_cycles <= div_hold_cycles + 1;
 
     // Exceptions taken (ERET is not counted) and data-bus transfers started.
     int exc_count  = 0;
@@ -167,6 +181,48 @@ module mips32_1_exception_env #(parameter int TEST = 0) (
                 rom[0] = 32'h0000_000D;        // break
                 load_handler(224);             // BFC0_0380 general vector
             end
+            8: begin
+                rom[0]  = 32'h2404_0064;       // addiu a0, zero, 100
+                rom[1]  = 32'h2405_0007;       // addiu a1, zero, 7
+                rom[2]  = 32'h0085_001A;       // div   a0, a1         (14 r 2)
+                rom[3]  = 32'h0000_4012;       // mflo  t0             (right after the div)
+                rom[4]  = 32'h0000_4810;       // mfhi  t1
+                rom[5]  = 32'h2406_FF9C;       // addiu a2, zero, -100
+                rom[6]  = 32'h00C5_001A;       // div   a2, a1         (-14 r -2)
+                rom[7]  = 32'h240C_0055;       // addiu t4, zero, 0x55 (held behind the div)
+                rom[8]  = 32'h0000_5012;       // mflo  t2
+                rom[9]  = 32'h0000_5810;       // mfhi  t3
+                rom[10] = 32'h2407_FFFF;       // addiu a3, zero, -1
+                rom[11] = 32'h00E5_001B;       // divu  a3, a1         (0x24924924 r 3)
+                rom[12] = 32'h0000_6812;       // mflo  t5
+                rom[13] = 32'h0000_7010;       // mfhi  t6
+                rom[14] = 32'h2410_0009;       // addiu s0, zero, 9
+                rom[15] = 32'h2411_0002;       // addiu s1, zero, 2
+                rom[16] = 32'h0211_001A;       // div   s0, s1         (operands forwarded)
+                rom[17] = 32'h00F1_001B;       // divu  a3, s1         (back to back: 0x7FFFFFFF r 1)
+                rom[18] = 32'h0000_7812;       // mflo  t7
+                rom[19] = 32'h0000_9010;       // mfhi  s2
+                rom[20] = 32'h1000_0002;       // b     rom[23]
+                rom[21] = 32'h0085_001A;       //  div  a0, a1         (delay slot: 14 r 2)
+                rom[22] = 32'h00E5_001B;       // divu  a3, a1         (wrong path: must not run)
+                rom[23] = 32'h0000_A012;       // mflo  s4
+                rom[24] = 32'h1000_FFFF;       // b .
+                load_handler(224);
+            end
+            9: begin
+                rom[0]  = 32'h3C08_0040;       // lui   t0, 0x0040
+                rom[1]  = 32'h3508_0401;       // ori   t0, t0, 0x0401 (BEV, IM2, IE)
+                rom[2]  = 32'h4088_6000;       // mtc0  t0, Status
+                rom[3]  = 32'h2404_0064;       // addiu a0, zero, 100
+                rom[4]  = 32'h2405_0007;       // addiu a1, zero, 7
+                rom[10] = 32'h0085_001A;       // div   a0, a1         (HW0 raised while in EX)
+                rom[11] = 32'h0000_6012;       // mflo  t4             (interrupt taken here)
+                rom[12] = 32'h0000_6810;       // mfhi  t5
+                rom[13] = 32'h1000_FFFF;       // b .
+                rom[224] = 32'h4009_7000;      // mfc0  t1, EPC    (BFC0_0380 general vector)
+                rom[225] = 32'h400B_6800;      // mfc0  t3, Cause
+                rom[226] = 32'h4200_0018;      // eret
+            end
             default: begin
                 rom[0] = 32'h2404_1234;        // addiu a0, zero, 0x1234
                 rom[1] = 32'h2406_0055;        // addiu a2, zero, 0x55
@@ -178,7 +234,7 @@ module mips32_1_exception_env #(parameter int TEST = 0) (
         endcase
         repeat (5) @(posedge clk);
         rst_n <= 1'b1;
-        repeat (600) @(posedge clk);
+        repeat ((TEST >= 8) ? 1200 : 600) @(posedge clk);
         case (TEST)
             0: begin
                 check(gpr(9)  == 32'h0040_0000, $sformatf("fetch miss: EPC = faulting PC (%08h)", gpr(9)));
@@ -218,6 +274,28 @@ module mips32_1_exception_env #(parameter int TEST = 0) (
                 check(gpr(15) == 32'd0,         $sformatf("moves: mfhi after mult = 0 (%08h)", gpr(15)));
                 check(hi() == 32'd0 && lo() == 32'd35, $sformatf("moves: Hi:Lo = 0:35 (%08h:%08h)", hi(), lo()));
             end
+            8: begin
+                check(exc_count == 0,           $sformatf("divide: no exception (%0d taken, Cause %08h)", exc_count, gpr(11)));
+                check(gpr(8)  == 32'd14,        $sformatf("divide: 100 / 7 = 14, mflo right after the div (%08h)", gpr(8)));
+                check(gpr(9)  == 32'd2,         $sformatf("divide: 100 %% 7 = 2 (%08h)", gpr(9)));
+                check(gpr(10) == -32'sd14,      $sformatf("divide: -100 / 7 = -14 (%08h)", gpr(10)));
+                check(gpr(11) == -32'sd2,       $sformatf("divide: -100 %% 7 = -2 (%08h)", gpr(11)));
+                check(gpr(12) == 32'h55,        $sformatf("divide: instruction held behind the div runs (%08h)", gpr(12)));
+                check(gpr(13) == 32'h2492_4924, $sformatf("divu: 0xFFFFFFFF / 7 = 0x24924924 (%08h)", gpr(13)));
+                check(gpr(14) == 32'd3,         $sformatf("divu: 0xFFFFFFFF %% 7 = 3 (%08h)", gpr(14)));
+                check(gpr(15) == 32'h7FFF_FFFF, $sformatf("divu: back to back, forwarded divisor: 0x7FFFFFFF (%08h)", gpr(15)));
+                check(gpr(18) == 32'd1,         $sformatf("divu: back to back remainder = 1 (%08h)", gpr(18)));
+                check(gpr(20) == 32'd14,        $sformatf("divide: delay-slot div runs, wrong-path divu does not (%08h)", gpr(20)));
+                check(div_hold_cycles == 6 * 33, $sformatf("divide: 6 divides held EX 33 cycles each (%0d)", div_hold_cycles));
+            end
+            9: begin
+                check(exc_count == 1,           $sformatf("int on div: one interrupt taken (%0d)", exc_count));
+                check(gpr(9)  == MACC_PC + 4,   $sformatf("int on div: taken on the next instruction, EPC = %08h (%08h)", MACC_PC + 4, gpr(9)));
+                check(gpr(11)[6:2] == 5'd0,     $sformatf("int on div: ExcCode = Int (%0d)", gpr(11)[6:2]));
+                check(gpr(12) == 32'd14,        $sformatf("int on div: mflo after ERET = 14 (%08h)", gpr(12)));
+                check(gpr(13) == 32'd2,         $sformatf("int on div: mfhi = 2 (%08h)", gpr(13)));
+                check(div_hold_cycles == 33,    $sformatf("int on div: the div ran once, 33 hold cycles (%0d)", div_hold_cycles));
+            end
             7: begin
                 check(exc_count == 1,           $sformatf("break: one exception taken (%0d)", exc_count));
                 check(gpr(9)  == 32'hBFC0_0000, $sformatf("break: EPC = BREAK PC (%08h)", gpr(9)));
@@ -235,7 +313,7 @@ module mips32_1_exception_env #(parameter int TEST = 0) (
 endmodule
 
 module mips32_1_exception_tb;
-    localparam int N = 8;
+    localparam int N = 10;
     logic [N-1:0] done;
     int           pass [N];
     int           fail [N];
@@ -248,6 +326,8 @@ module mips32_1_exception_tb;
     mips32_1_exception_env #(.TEST(5)) u_env_pref       (done[5], pass[5], fail[5]);
     mips32_1_exception_env #(.TEST(6)) u_env_moves      (done[6], pass[6], fail[6]);
     mips32_1_exception_env #(.TEST(7)) u_env_break      (done[7], pass[7], fail[7]);
+    mips32_1_exception_env #(.TEST(8)) u_env_divide     (done[8], pass[8], fail[8]);
+    mips32_1_exception_env #(.TEST(9)) u_env_int_div    (done[9], pass[9], fail[9]);
 
     initial begin
         wait (&done);

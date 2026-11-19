@@ -236,7 +236,8 @@ module mips32_1_tb;
             mips_intf.exc_bad_vaddr     <= '0;
         end
         else begin
-            mips_intf.commit_valid      <= u_dut.ex_valid && !u_dut.memory_stall && !u_dut.exception_taken;
+            // ex_hold: a memory access or a divide (alu_divide) still holds EX
+            mips_intf.commit_valid      <= u_dut.ex_valid && !u_dut.ex_hold && !u_dut.exception_taken;
             mips_intf.commit_pc         <= u_dut.ex_pc;
             mips_intf.commit_instr      <= tb_ex_instr;
             // The GPR write of the committing instruction is the one in its last EX cycle
@@ -253,7 +254,7 @@ module mips32_1_tb;
             mips_intf.exc_bad_vaddr     <= u_dut.exc_bad_vaddr;
             if (u_dut.ex_flush)
                 tb_ex_instr <= '0;
-            else if (!u_dut.memory_stall)
+            else if (!u_dut.ex_hold)
                 tb_ex_instr <= u_dut.rd_instruction;
         end
     end : COMMIT_OBSERVE

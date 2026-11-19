@@ -20,11 +20,9 @@
 // The return value is 0 for an instruction the alu executes and 1 for any other,
 // which writes nothing.
 //
-// Results follow the MIPS32 Architecture For Programmers, Volume II. Where the
-// architecture leaves a result UNPREDICTABLE, the model follows the alu's
-// divider (math/fixed_point/divide): a zero divisor gives a quotient of all ones
-// and a remainder equal to the dividend, and 0x80000000 / -1 gives 0x80000000
-// with remainder 0.
+// Results follow the MIPS32 Architecture For Programmers, Volume II. DIV and DIVU
+// write nothing here: the core's iterative alu_divide produces Hi and Lo while
+// the divide holds EX, outside this unit.
 //
 // The zero flag is not architectural and the core does not read it. The model
 // reproduces the alu's rule for each instruction: the result is zero for the
@@ -125,34 +123,6 @@ static uint32_t leading_zeros(uint32_t x) {
     return n;
 }
 
-// Divide as the alu's divider does (see the header).
-static void divide(uint32_t a, uint32_t b, int is_signed, uint32_t * q, uint32_t * r) {
-    if (b == 0) {
-        *q = 0xFFFFFFFFu;
-        *r = a;
-    }
-    else if (a == 0) {
-        *q = 0;
-        *r = 0;
-    }
-    else if (is_signed) {
-        if ((a == 0x80000000u) && (b == 0xFFFFFFFFu)) {
-            *q = 0x80000000u;
-            *r = 0;
-        }
-        else {
-            // C division truncates toward zero and the remainder takes the dividend's
-            // sign, as MIPS DIV specifies.
-            *q = (uint32_t) ((int32_t) a / (int32_t) b);
-            *r = (uint32_t) ((int32_t) a % (int32_t) b);
-        }
-    }
-    else {
-        *q = a / b;
-        *r = a % b;
-    }
-}
-
 int32_t c_alu(
     int32_t instruction,
     int32_t program_counter,
@@ -222,8 +192,9 @@ int32_t c_alu(
                     hi = (uint32_t) (product >> 32); lo = (uint32_t) product;
                     we = WRITE_HI | WRITE_LO;
                     break;
-                case DIV_FUNC:  divide(a, b, 1, &lo, &hi); we = WRITE_HI | WRITE_LO; break;
-                case DIVU_FUNC: divide(a, b, 0, &lo, &hi); we = WRITE_HI | WRITE_LO; break;
+                // DIV and DIVU are executed by alu_divide in EX, not by the alu
+                case DIV_FUNC:  break;
+                case DIVU_FUNC: break;
                 // Add and subtract; ADD and SUB do not write on signed overflow
                 case ADD_FUNC:
                     sum = (int64_t) (int32_t) a + (int64_t) (int32_t) b;

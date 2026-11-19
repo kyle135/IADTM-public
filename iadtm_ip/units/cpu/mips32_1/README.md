@@ -426,12 +426,13 @@ graph TD
 
     ALU["u_alu\nalu\nselector top"]
     A1["u_alu_add_subtract\nADD/SUB/ADDI"]
-    A2["u_alu_multiply_divide\nMULT/DIV/MFHI/MFLO"]
+    A2["u_alu_multiply_divide\nMULT/MADD/MFHI/MFLO"]
     A3["u_alu_shift\nSLL/SRL/SRA"]
     A4["u_alu_logical\nAND/OR/XOR/NOR"]
     A5["u_alu_count\nCLO/CLZ"]
     A6["u_alu_compare\nSLT/SLTU/SLTI/SLTIU"]
 
+    DIVU["u_alu_divide\nalu_divide\nDIV/DIVU, 1 bit per clock"]
     DM["u_data_memory\ndata_memory\nAHB-Lite load/store"]
     CP0["u_coprocessor_0\ncoprocessor_0\nCP0 system control + TLB"]
     CP1["u_coprocessor_1\ncoprocessor_1\nCP1 FPU · FCSR · FIR"]
@@ -449,6 +450,7 @@ graph TD
     ALU --> A4
     ALU --> A5
     ALU --> A6
+    TOP --> DIVU
     TOP --> DM
     TOP --> CP0
     TOP --> CP1
@@ -471,11 +473,12 @@ mips32_1
 ├── u_registers               registers                 32×32 GPR + Hi/Lo + ID/RD pipeline reg
 ├── u_alu                     alu                       ALU selector top
 │   ├── u_alu_add_subtract    alu_add_subtract          ADD/ADDU/ADDI/ADDIU/SUB/SUBU
-│   ├── u_alu_multiply_divide alu_multiply_divide       MULT/MULTU/DIV/DIVU/MUL/MFHI/MFLO
+│   ├── u_alu_multiply_divide alu_multiply_divide       MULT/MULTU/MUL/MADD/MSUB/MFHI/MFLO/MTHI/MTLO
 │   ├── u_alu_shift           alu_shift                 SLL/SLLV/SRL/SRLV/SRA/SRAV
 │   ├── u_alu_logical         alu_logical               AND/OR/XOR/NOR/ANDI/ORI/XORI
 │   ├── u_alu_count           alu_count                 CLO/CLZ
 │   └── u_alu_compare         alu_compare               SLT/SLTU/SLTI/SLTIU
+├── u_alu_divide              alu_divide                DIV/DIVU, 1 bit/clock; holds EX 33 cycles
 ├── u_data_memory             data_memory               AHB-Lite load/store FSM
 ├── u_coprocessor_0           coprocessor_0             CP0 System Control + TLB management
 ├── u_coprocessor_1           coprocessor_1             CP1 FPU — FPRs, FCSR, FIR
@@ -507,7 +510,8 @@ mips32_1/
 │   ├── hdl/
 │   │   ├── alu.sv               # ALU top (mux over 6 functional units)
 │   │   ├── alu_add_subtract.sv  # ADD, ADDU, ADDI, ADDIU, SUB, SUBU
-│   │   ├── alu_multiply_divide.sv # MULT, MULTU, DIV, DIVU, MUL
+│   │   ├── alu_multiply_divide.sv # MULT, MULTU, MUL, MADD, MSUB, Hi/Lo moves
+│   │   ├── alu_divide.sv        # DIV, DIVU (iterative, instantiated in mips32_1.sv)
 │   │   ├── alu_shift.sv         # SLL, SLLV, SRL, SRLV, SRA, SRAV
 │   │   ├── alu_logical.sv       # AND, OR, XOR, NOR, ANDI, ORI, XORI
 │   │   ├── alu_count.sv         # CLO, CLZ
@@ -551,7 +555,8 @@ mips32_1/
 | `registers/hdl/registers.sv` | `registers` | 32×32 GPR + Hi/Lo + ID/RD pipeline reg | **Complete** |
 | `alu/hdl/alu.sv` | `alu` | ALU selector top (mux over 6 functional units) | **Complete** |
 | `alu/hdl/alu_add_subtract.sv` | `alu_add_subtract` | ADD/ADDU/ADDI/ADDIU/SUB/SUBU | **Complete** |
-| `alu/hdl/alu_multiply_divide.sv` | `alu_multiply_divide` | MULT/MULTU/DIV/DIVU/MUL/MFHI/MFLO + MADD/MSUB | **Complete** |
+| `alu/hdl/alu_multiply_divide.sv` | `alu_multiply_divide` | MULT/MULTU/MUL/MFHI/MFLO/MTHI/MTLO + MADD/MSUB | **Complete** |
+| `alu/hdl/alu_divide.sv` | `alu_divide` | DIV/DIVU, iterative restoring divider (one bit per clock, EX held 33 cycles) | **Complete** |
 | `alu/hdl/alu_shift.sv` | `alu_shift` | SLL/SLLV/SRL/SRLV/SRA/SRAV | **Complete** |
 | `alu/hdl/alu_logical.sv` | `alu_logical` | AND/OR/XOR/NOR/ANDI/ORI/XORI | **Complete** |
 | `alu/hdl/alu_count.sv` | `alu_count` | CLO/CLZ | **Complete** |
@@ -857,13 +862,25 @@ Shift-by-immediate forms use `shamt[10:6]`; variable forms shift by `rs[4:0]`.
 `MULT`/`MULTU`/`DIV`/`DIVU` write the `Hi`/`Lo` accumulators; `MUL` (SPECIAL2) writes a GPR and
 leaves Hi/Lo unchanged. There is no divide-by-zero exception.
 
+Multiplies finish in one cycle. `DIV`/`DIVU` run in `alu_divide`, a restoring divider that
+produces one quotient bit per clock: the divide holds EX (and everything behind it) for 33
+cycles through `ex_hold`, the same path a memory access uses, and writes Hi and Lo on its
+34th, when they are also forwarded to the instruction in RD, so an `MFLO` right after the
+divide reads the result. An interrupt is not taken on a divide in EX; it waits for the next
+instruction. A zero divisor gives a quotient of all ones (negated for a negative signed
+dividend) and the dividend as the remainder; the architecture leaves that result undefined.
+Until 2026-11-10 nothing read Hi/Lo (`MFHI`/`MFLO` were not implemented, `BUG-042`), so
+synthesis removed the multiply/divide datapath; once the moves were added, the old
+single-cycle combinational divider (`fixed_point_divide`) cost about 5,000 LEs per core on
+the GX150 and a 200 ns path against the 40 ns clock.
+
 | Mnemonic | Operation | What it does | Impl | Tested | Evidence |
 |----------|-----------|--------------|------|--------|----------|
 | `MULT` | `{Hi,Lo} ← rs × rt` (signed) | Signed 32×32→64 multiply into Hi:Lo. | Yes | Yes | `alu_multiply_divide` (MULT); `mips32_1_sequence_muldiv` (MULT then MFLO/MFHI) |
 | `MULTU` | `{Hi,Lo} ← rs × rt` (unsigned) | Unsigned 32×32→64 multiply into Hi:Lo. | Yes | Yes | `alu_multiply_divide` (MULTU); `mips32_1_sequence_muldiv` (MULTU) |
 | `MUL` | `rd ← (rs × rt)[31:0]` (signed) | Signed multiply low-32 to a GPR; Hi/Lo untouched. | Yes | Yes | `alu_multiply_divide` (MUL, SPECIAL2); `mips32_1_sequence_muldiv` (MUL $7,$1,$2) |
-| `DIV` | `Lo ← rs / rt; Hi ← rs % rt` (signed) | Signed divide; quotient to Lo, remainder to Hi. | Yes | Yes | `alu_multiply_divide` (DIV); `mips32_1_sequence_muldiv` (DIV) |
-| `DIVU` | `Lo ← rs / rt; Hi ← rs % rt` (unsigned) | Unsigned divide; quotient to Lo, remainder to Hi. | Yes | Yes | `alu_multiply_divide` (DIVU); `mips32_1_sequence_muldiv` (DIVU) |
+| `DIV` | `Lo ← rs / rt; Hi ← rs % rt` (signed) | Signed divide; quotient to Lo, remainder to Hi. 34 cycles. | Yes | Yes | `alu_divide`; `mips32_1_exception_tb` T8/T9; `mips32_1_sequence_muldiv` (DIV) |
+| `DIVU` | `Lo ← rs / rt; Hi ← rs % rt` (unsigned) | Unsigned divide; quotient to Lo, remainder to Hi. 34 cycles. | Yes | Yes | `alu_divide`; `mips32_1_exception_tb` T8; `mips32_1_sequence_muldiv` (DIVU) |
 
 #### Multiply-Accumulate
 SPECIAL2 forms that accumulate the 64-bit product into the existing Hi:Lo.
@@ -1383,6 +1400,7 @@ after `git commit`.
 
 | Rev | Date | Commit | Summary | Resolved Issues |
 | --- | ---- | ------ | ------- | --------------- |
+| 7.12 | 2026-11-18 | _pending_ | **DIV/DIVU run in an iterative divider.** Once `MFHI`/`MFLO` read Hi/Lo (7.10), synthesis kept the single-cycle combinational divider in every core: on the GX150 quad core about 5,000 LEs per core and a 200 ns path against the 40 ns clock (setup -159.9 ns). New `alu/hdl/alu_divide.sv` is a restoring divider, one quotient bit per clock; a divide holds EX for 33 cycles through `ex_hold` (the memory-stall path), then writes and forwards Hi/Lo. Interrupts wait for the next instruction; an exception drops the divide. Results match the old divider, zero divisor included. `alu_multiply_divide` no longer divides and the ALU C model expects no Hi/Lo write for DIV/DIVU; the UVM commit tracking uses `ex_hold`. `mips32_1_exception_tb` T8/T9 (signed, unsigned, back to back, delay slot, wrong path, interrupt during a divide): 55 PASS, 0 FAIL. Branch, refill, assert, `mips32_1x4` boot ROM/irq/arbiter and `mips32_1x2` decoder pass; the UVM test shows only the known `BUG-038` mismatch; `verilator_os_smoke` still fails its DDR probe, as before. GX150 fit: 109,869 LEs (73 %), CPU setup +5.600 ns. Opened `BUG-049` (suspected repeat of the instruction behind an FPU-latency stall). | • BUG-049 opened |
 | 7.11 | 2026-11-12 | _pending_ | **Closed VER-036 (the UVM predictor follows committed instructions); opened BUG-043 and VER-038.** (1) The testbench registers, at each edge, whether the instruction leaving EX committed (no memory stall, no exception or ERET), its PC, its word (a shadow of `rd_instruction`, as EX keeps none) and its GPR write, plus exception entries and ERETs. The monitor publishes one item per commit and, under the same retire ID, its write; exceptions go to a new `exc_ap`. (2) The predictor runs once per commit and predicts the next PC (sequential, branch or jump after its delay slot, ERET to EPC, reset vector), which the scoreboard now compares; pairs writes by commit, so a missing or extra write is one error with its PC instead of shifting every later pair; takes the core's value after a mismatch; learns the driver's data preloads (`seq_imp`) and keys data by physical address; models EPC/Cause/BadVAddr from exception entries; accepts an `MFC0 Count` up to 100,000 counts past the value written; flags any TLB exception. Model fixes: DIV/DIVU by zero and `0x80000000 / -1` as the divider gives them, CFC1 FIR = `0x2600`, SC writes rt (1 or 0). (3) Bench faults found: the driver's data slave wrote store data to the next address phase's address and read the current one (loads read 0); it is now an AHB-Lite slave with byte-lane merging. The Random program's LUI/ORI immediates and the opcode sweep's J/JAL indices were unsized, so the words were other instructions (`0x07F000B0` is BLTZAL `$31`); the sweep's J, JAL, JR and JALR and branch-extended's JR/JALR targets were stale or kuseg (`0x1FC0_007C`); the load/store and overflow programs used kuseg data addresses, which this core maps through the TLB from reset (`BUG-043`). So the sweep never ran past its J, and no load or store in any program ever reached memory. (4) The opcode sweep adds LB and LH of negative values. Results: full test 1079 commits, 447 writebacks, 1 mismatch: `BUG-038` (an LWL after SWL/SWR reads zeros). Injected faults in a branch offset, MOVZ, LB sign extension and the JAL link address are each caught. | • VER-036 |
 | 7.10 | 2026-11-10 | _pending_ | **Closed BUG-039, BUG-042, VER-028, VER-033, VER-034 and VER-035; opened VER-036. UVM benches run under Questa 2021.1.** (1) `alu_logical` executes `MOVZ`/`MOVN` and `alu_multiply_divide` executes `MFHI`/`MFLO`/`MTHI`/`MTLO` (Hi and Lo arrive forwarded, so a move right after a multiply sees its result). `mips32_1_hdl_pkg` had `MOVN_FUNC` = `6'h03` (SRA's code; MOVN is `6'h0B`) and `BREAK_FUNC` = `6'h0B` (MOVN's; BREAK is `6'h0D`): the bench's "MOVN" words were malformed SRAs, MOVN was accepted only because of the wrong BREAK code, and a real BREAK fell to the Reserved Instruction check; both corrected. `mips32_1_exception_tb` adds T6 (all six moves through the core, both conditions of each conditional move, `MFLO` right after `MULT`) and T7 (BREAK takes Bp, ExcCode 9): 37 of 37 checks pass. (2) `alu` UVM bench: `aluc_model.c` rewritten as a complete model of the alu (every instruction it executes, write enables returned through a new DPI argument, the divider's results for a zero divisor and `0x80000000 / -1`, the alu's zero-flag rule); the predictor maps write enables to outputs, with I-type results at rt as `instruction_decoder` gives the write address, and the interface drives that address; stimulus keeps every must-be-zero field zero; new `alu_sequence_move`; the scoreboard reports its comparisons and fails a run that compares nothing. 513 outputs compared, 0 mismatched; an injected `MFLO` fault gives 10. (3) `program_counter` UVM bench rewritten against the current ports (`BUG-032`): one-step predictor of the next PC (exception over redirect over stall) and of `branch_target`, reset-vector check, inputs applied with nonblocking assignments. 309 cycles, 0 mismatches; an injected stall-priority fault gives 23. (4) `instruction_memory` UVM bench: the monitor pairs each registered instruction with the PC, Stall and Flush of the cycle before; the scoreboard checks fetch words, a cleared output after a flush and an unchanged one during a stall. 532 fetches, 22 flushes, 126 stalls, 0 failures; an injected early-restart fault gives 89. (5) Full UVM test: `VER-028` was the bench. Every sub-sequence loads at `0x1FC0_0200` and the core was never reset, so only the program in place when the PC first reached that address (MulDiv's) ran; its `MFHI`/`MFLO` were `BUG-042`, so 5 of its 23 writebacks happened. The driver now loads a boot stub at the reset vector (`j 0xBFC0_0200`) and resets the core before each newly loaded program; the monitor and predictor restart their retire IDs and model with it, and the predictor reports writebacks lost at a reset. All programs now run: 234 writebacks, 76 mismatched (`VER-036`: the predictor follows fetch beats, which since `FEAT-039` are not the executed instructions). Opcode sweep alone: 33 of 33. `hvl/mips32_1_tb.sv` mirrors `u_program_counter`'s current ports into `pc_intf`. | • BUG-039 • BUG-042 • VER-028 • VER-033 • VER-034 • VER-035 |
 | 7.9 | 2026-11-08 | _pending_ | **Closed BUG-035, BUG-036, VER-029 and VER-030; opened BUG-042 and VER-033.** (1) `wb_h_val`/`wb_l_val` are gated by `exception_taken` like `wb_c_val`: an interrupt taken on `MADD`/`MSUB` in EX wrote Hi/Lo and the re-run after `ERET` accumulated twice (Lo 124 for 112, 76 for 88). (2) `PREF` is a no-op; it raised Reserved Instruction. `hvl/mips32_1_exception_tb.sv` adds both (T3 MADD and T4 MSUB with HW0 raised while the instruction is in EX, T5 PREF); all 24 checks pass, and failed before the fix. Unchanged: branch, refill, assert, `mips32_1x4` `irq_check` (45/45) and the UVM test (1233/1233, 3 of 5 writebacks, the same under Questa). `verilator_os_smoke` fails its DDR probe before and after the change. (3) `data_memory`'s UVM bench passes, 274/274 under Questa: its AHB slave answered a cycle after the data phase, so each load took the previous read's HRDATA; the monitor was correct. (4) `alu`'s UVM bench builds and runs: no `.O(O)` override, C include path in the Makefile, one monitor loop that publishes every output for its input (outputs with no write were dropped, shifting every later comparison), operands not compared, and legal shift encodings; `VER-033` records the 292 mismatches left. Found: `MTHI`/`MTLO`/`MFHI`/`MFLO` do nothing (`BUG-042`). | • BUG-035 • BUG-036 • VER-029 • VER-030 |
