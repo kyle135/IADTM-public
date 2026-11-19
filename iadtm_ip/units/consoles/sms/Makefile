@@ -30,7 +30,7 @@ help:
 	@echo "sms_fpga_top_tb runs with no cartridge preloaded (ROM_HEX default)."
 	@echo "For board synthesis or ROM-preloaded regression checks (ball_bounce_*,"
 	@echo "verilator_check_*), use the board Makefile, e.g.:"
-	@echo "  cd ../../../../iadtm_fpga/xilinx/basys2_xc3s250e/sms && make help"
+	@echo "  cd ../../../../iadtm_fpga/xilinx/cmod_a7_xc7a35t/sms && make help"
 
 sim: verilator_all
 

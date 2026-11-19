@@ -16,8 +16,7 @@ XDC        := $(BOARD_ROOT)/cmod_a7.xdc
 
 # tg16.sv and its siblings live in the shared consoles unit; this board
 # points at them by relative path rather than duplicating the core RTL,
-# mirroring how the EP4CE6 Quartus flow (basys2_xc3s250e/tg16/syn) already
-# reuses the same files.
+# as the EP4CE6 Quartus flow did before it was deleted (HW-025).
 TG16_CONSOLE_ROOT := $(IP_ROOT)/units/consoles/tg16
 TG16_SOURCES := \
 	$(wildcard $(IP_ROOT)/units/cpu/huc_6280/hdl/*.sv) \
