@@ -252,10 +252,10 @@ def route_signals(board, footprints):
         target_x, target_y = point(target_pad)
         offset_y = core_y + 1.27
 
-        if target_ref == "CN6" and core_pin == 19:
+        if target_ref == "CN6" and core_pin == 21:
             add_path(
                 board,
-                [(core_x, core_y), (66.3, core_y), (66.3, 24.27), (target_x, 24.27), (target_x, target_y)],
+                [(core_x, core_y), (66.3, core_y), (66.3, 26.81), (target_x, 26.81), (target_x, target_y)],
                 core_pad.GetNet(),
                 pcbnew.F_Cu,
             )
@@ -265,12 +265,12 @@ def route_signals(board, footprints):
             add_via(board, via, core_pad.GetNet())
             add_path(
                 board,
-                [(core_x, core_y), (66.3, core_y), (66.3, 29.35), (target_x, 29.35), via],
+                [(core_x, core_y), (66.3, core_y), (66.3, 31.89), (target_x, 31.89), via],
                 core_pad.GetNet(),
                 pcbnew.B_Cu,
             )
         elif target_ref == "CN8" and core_pin % 2:
-            lane_x = 59.2 + 0.65 * ((core_pin - 39) // 2)
+            lane_x = 59.2 + 0.65 * ((core_pin - 41) // 2)
             via = (lane_x, target_y)
             add_path(
                 board,
@@ -280,47 +280,34 @@ def route_signals(board, footprints):
             )
             add_via(board, via, core_pad.GetNet())
             add_track(board, via, (target_x, target_y), core_pad.GetNet(), pcbnew.F_Cu)
-        elif target_ref == "CN8" and core_pin == 48:
-            add_path(
-                board,
-                [
-                    (core_x, core_y),
-                    (core_x, core_y + 1.27),
-                    (66.5, core_y + 1.27),
-                    (66.5, 67.45),
-                    (51.2, 67.45),
-                    (51.2, target_y),
-                    (target_x, target_y),
-                ],
-                core_pad.GetNet(),
-                pcbnew.F_Cu,
-                0.2,
-            )
         elif target_ref == "CN8":
-            via = (51.0, target_y)
-            add_track(board, via, (target_x, target_y), core_pad.GetNet(), pcbnew.F_Cu)
-            add_via(board, via, core_pad.GetNet())
-            add_path(
-                board,
-                [
-                    (core_x, core_y),
-                    (core_x, core_y + 1.27),
-                    (66.5, core_y + 1.27),
-                    (66.5, 67.45),
-                    (51.0, 67.45),
-                    via,
-                ],
-                core_pad.GetNet(),
-                pcbnew.B_Cu,
-                0.2,
-            )
+            # HSYNC (pin 42) and VSYNC (pin 44) land on J3.12 / J3.11, the top two far-column
+            # pads. Each drops down its own F.Cu lane between the header and the B.Cu lanes
+            # above, then enters from above (pad 2) or between rows 0 and 1 (pad 4).
+            lane_x, entry_y = (60.8, target_y - 1.27) if core_pin == 42 else (61.5, target_y - 1.27)
+            jog_y = core_y + 1.27
+            if core_pin == 42:
+                points = [(core_x, core_y), (core_x, jog_y), (lane_x, jog_y), (lane_x, entry_y),
+                          (target_x, entry_y), (target_x, target_y)]
+            else:
+                points = [(core_x, core_y), (core_x, jog_y), (lane_x, jog_y), (lane_x, entry_y),
+                          (target_x + 1.6, entry_y), (target_x, target_y)]
+            add_path(board, points, core_pad.GetNet(), pcbnew.F_Cu, 0.2)
         elif core_ref == "CN1" and core_pin % 2 and target_ref != "CN4":
             add_path(board, [(core_x, core_y), (target_x, target_y)], core_pad.GetNet(), pcbnew.F_Cu)
         elif core_ref == "CN1" and core_pin % 2:
-            bend = (target_x + 2.2, core_y - 1.27)
+            # CN4 odd pins (inner header row) go to its far column: straight along the row on
+            # B.Cu, then up through a via just beyond the far column.
+            via = (target_x + 2.2, core_y)
+            add_path(board, [(core_x, core_y), via], core_pad.GetNet(), pcbnew.B_Cu)
+            add_via(board, via, core_pad.GetNet())
+            add_path(board, [via, (target_x, target_y)], core_pad.GetNet(), pcbnew.F_Cu)
+        elif target_ref == "CN4":
+            # CN4 even pins (outer header row) go to its near column on F.Cu, passing between
+            # the inner header pads half a pitch below the row.
             add_path(
                 board,
-                [(core_x, core_y), (core_x, core_y - 1.27), bend, (target_x, target_y)],
+                [(core_x, core_y), (core_x, offset_y), (target_x, offset_y), (target_x, target_y)],
                 core_pad.GetNet(),
                 pcbnew.F_Cu,
             )
@@ -359,8 +346,6 @@ def route_power(board, footprints):
     gnd = board.FindNet("GND")
     rail = board.FindNet("+3V3")
     vin = board.FindNet("VIN")
-    sw = board.FindNet("SW_3V3")
-    bst = board.FindNet("BST_3V3")
 
     for reference in ("CN3", "CN4", "CN5", "CN6", "CN7", "CN8"):
         for item in footprints[reference].Pads():
@@ -369,32 +354,33 @@ def route_power(board, footprints):
 
     u1 = footprints["U1"]
     c1 = footprints["C1"]
-    c2 = footprints["C2"]
-    l1 = footprints["L1"]
     c3 = footprints["C3"]
     c4 = footprints["C4"]
 
-    sw_neck = (36.0, point(pad(u1, 5))[1])
-    add_path(board, [point(pad(u1, 5)), sw_neck], sw, pcbnew.F_Cu, 0.4)
-    add_path(board, [sw_neck, point(pad(l1, 1))], sw, pcbnew.F_Cu, 1.0)
-    add_path(board, [point(pad(c2, 2)), sw_neck], sw, pcbnew.F_Cu, 0.4)
-    add_path(board, [point(pad(u1, 6)), point(pad(c2, 1))], bst, pcbnew.F_Cu, 0.25)
-
+    # U1 (SOT-223 LDO): pin 1 GND, pin 2 and the tab +3V3, pin 3 VIN. The tab carries the
+    # heat, so it gets a wide trace to the output capacitors and several plane vias.
+    tab = point(pad(u1, 2))
+    for item in u1.Pads():
+        if item.GetNumber() == "2" and item.GetSize().y > MM(3.0):
+            tab = point(item)
+    out_pin = min((point(item) for item in u1.Pads() if item.GetNumber() == "2"), key=lambda xy: xy[0])
     output_bus = [(46.0, 72.5), (46.0, 78.5)]
-    add_path(board, [point(pad(l1, 2)), (46.0, 76.0)], rail, pcbnew.F_Cu, 1.0)
+    add_path(board, [out_pin, tab], rail, pcbnew.F_Cu, 0.6)
+    add_path(board, [tab, (46.0, tab[1])], rail, pcbnew.F_Cu, 1.5)
     add_path(board, output_bus, rail, pcbnew.F_Cu, 1.0)
     add_path(board, [point(pad(c3, 1)), output_bus[0]], rail, pcbnew.F_Cu, 1.0)
     add_path(board, [point(pad(c4, 1)), output_bus[1]], rail, pcbnew.F_Cu, 1.0)
-    add_via(board, (45.2, 76.8), rail, 0.8, 0.4)
-    add_path(board, [point(pad(l1, 2)), (45.2, 76.8)], rail, pcbnew.F_Cu, 0.8)
-    add_path(board, [point(pad(u1, 1)), (30.5, 75.05)], rail, pcbnew.F_Cu, 0.25)
-    add_via(board, (30.5, 75.05), rail)
+    for via in ((43.5, tab[1]), (43.5, tab[1] - 1.3), (43.5, tab[1] + 1.3)):
+        add_via(board, via, rail, 0.8, 0.4)
+        add_path(board, [(tab[0], via[1]), via], rail, pcbnew.F_Cu, 0.8)
 
-    gnd_escape = (point(pad(u1, 4))[0], 78.0)
-    add_path(board, [point(pad(u1, 4)), gnd_escape], gnd, pcbnew.F_Cu, 0.4)
-    add_path(board, [gnd_escape, point(pad(c1, 2))], gnd, pcbnew.F_Cu, 0.8)
-    add_via(board, (36.0, 79.5), gnd, 0.8, 0.4)
-    add_path(board, [point(pad(c1, 2)), (36.0, 79.5)], gnd, pcbnew.F_Cu, 0.8)
+    gnd_pin = point(pad(u1, 1))
+    gnd_via = (gnd_pin[0] - 2.4, gnd_pin[1])
+    add_path(board, [gnd_pin, gnd_via], gnd, pcbnew.F_Cu, 0.8)
+    add_via(board, gnd_via, gnd, 0.8, 0.4)
+    c1_gnd = point(pad(c1, 2))
+    add_path(board, [c1_gnd, (c1_gnd[0], c1_gnd[1] - 2.2)], gnd, pcbnew.F_Cu, 0.8)
+    add_via(board, (c1_gnd[0], c1_gnd[1] - 2.2), gnd, 0.8, 0.4)
     for capacitor in (c3, c4):
         x, y = point(pad(capacitor, 2))
         add_path(board, [(x, y), (x + 1.5, y)], gnd, pcbnew.F_Cu, 0.8)
@@ -410,7 +396,6 @@ def route_power(board, footprints):
             add_path(board, [header_pad, (header_pad[0], bus_y)], vin, pcbnew.F_Cu, 0.8)
     add_path(board, [point(pad(c1, 1)), (point(pad(c1, 1))[0], bus_y)], vin, pcbnew.F_Cu, 0.8)
     add_path(board, [point(pad(u1, 3)), point(pad(c1, 1))], vin, pcbnew.F_Cu, 0.8)
-    add_path(board, [point(pad(u1, 2)), point(pad(u1, 3))], vin, pcbnew.F_Cu, 0.5)
     tp1 = point(pad(footprints["TP1"], 1))
     add_path(board, [tp1, (tp1[0], bus_y)], vin, pcbnew.F_Cu, 0.8)
 
@@ -451,10 +436,12 @@ def assign_nets(board, footprints, nets):
         net = pcbnew.NETINFO_ITEM(board, name)
         board.Add(net)
         for reference, pin_number in nodes:
-            target = next((item for item in footprints[reference].Pads() if item.GetNumber() == pin_number), None)
-            if target is None:
+            # Every pad with the pin number gets the net (a SOT-223 tab shares pin 2's number).
+            targets = [item for item in footprints[reference].Pads() if item.GetNumber() == pin_number]
+            if not targets:
                 raise ValueError(f"{reference} has no pad {pin_number}")
-            target.SetNet(net)
+            for target in targets:
+                target.SetNet(net)
             assigned += 1
     return assigned
 
@@ -481,19 +468,17 @@ def place_footprints(footprints):
     place_bottom_header(footprints["CN2"], (right_center + 1.27, row_1_y))
 
     row_y = lambda pin_number: row_1_y + ((pin_number - 1) // 2) * 2.54
-    place_top_by_pin1(footprints["CN3"], (9.0, row_y(5)))
-    place_top_by_pin1(footprints["CN4"], (12.0, row_y(47)))
-    place_top_by_pin1(footprints["CN5"], (59.0, row_y(5)))
+    place_top_by_pin1(footprints["CN3"], (9.0, row_y(7)))
+    place_top_by_pin1(footprints["CN4"], (12.0, row_y(49)))
+    place_top_by_pin1(footprints["CN5"], (59.0, row_y(7)))
     place_top_by_pin1(footprints["CN6"], (39.5, 5.3), angle=90)
-    vga_j2_y = row_y(27)
+    vga_j2_y = row_y(29)
     place_top_by_pin1(footprints["CN7"], (59.0, vga_j2_y))
     place_top_by_pin1(footprints["CN8"], (59.0, vga_j2_y + PMOD_VGA_HEADER_SPACING))
 
     positions = {
-        "U1": (33.5, 76.0),
-        "C1": (33.5, 79.5),
-        "C2": (37.0, 75.5),
-        "L1": (42.0, 76.0),
+        "U1": (37.5, 76.0),
+        "C1": (30.0, 78.5),
         "C3": (48.0, 72.5),
         "C4": (48.0, 78.5),
         "TP1": (23.0, 68.0),
@@ -502,7 +487,7 @@ def place_footprints(footprints):
     }
     for reference, position in positions.items():
         footprints[reference].SetPosition(pcbnew.VECTOR2I(MM(position[0]), MM(position[1])))
-    footprints["C2"].SetOrientationDegrees(270)
+    footprints["C1"].SetOrientationDegrees(180)   # VIN pad toward U1 pin 3
     for footprint in footprints.values():
         footprint.Reference().SetVisible(False)
 
@@ -529,7 +514,7 @@ def validate_placement(footprints, assigned):
     spacing = abs(centers[1][0] - centers[0][0])
     if abs(spacing - HEADER_SPACING) > 0.01:
         raise ValueError(f"header spacing is {spacing:.3f} mm")
-    for reference in ("CN3", "CN4", "CN5", "CN6", "CN7", "CN8", "U1", "L1"):
+    for reference in ("CN3", "CN4", "CN5", "CN6", "CN7", "CN8", "U1"):
         if footprints[reference].IsFlipped():
             raise ValueError(f"{reference} must be top-mounted")
     _, uart_y = point(pad(footprints["CN6"], 1))
@@ -561,7 +546,7 @@ def main():
     route_power(board, footprints)
     add_text(board, "IADTM EP4CGX150 MODULE CARRIER", (18.0, 1.2), size=1.1)
     add_function_icon(board, "memory", (20.5, 26.4))
-    add_text(board, "DDR2 SDRAM", (29.5, 28.0), size=0.9)
+    add_text(board, "SDR SDRAM", (29.5, 28.0), size=0.9)
     add_function_icon(board, "sd", (20.5, 54.8))
     add_text(board, "microSD", (27.5, 57.0), size=0.9)
     add_function_icon(board, "memory", (43.0, 12.5))
@@ -575,9 +560,8 @@ def main():
     add_text(board, "VIN", (23.0, 64.5), size=0.8)
     add_text(board, "3V3", (33.5, 64.5), size=0.8)
     add_text(board, "GND", (44.0, 64.5), size=0.8)
-    add_text(board, "CN1 / J4", (7.5, 42.0), layer=pcbnew.B_SilkS, size=0.9, angle=90, mirrored=True)
-    add_text(board, "CN2 / J5", (59.6, 42.0), layer=pcbnew.B_SilkS, size=0.9, angle=90, mirrored=True)
-    add_text(board, "VERIFY PIN 1 + 61 mm SPACING BEFORE FAB", (17.0, 82.8), size=0.8)
+    add_text(board, "CN1 / J5 (U5)", (7.5, 42.0), layer=pcbnew.B_SilkS, size=0.9, angle=90, mirrored=True)
+    add_text(board, "CN2 / J4 (U4)", (59.6, 42.0), layer=pcbnew.B_SilkS, size=0.9, angle=90, mirrored=True)
     pcbnew.ZONE_FILLER(board).Fill(board.Zones())
     pcbnew.SaveBoard(os.path.join(HERE, f"{PROJECT}.kicad_pcb"), board)
     print(

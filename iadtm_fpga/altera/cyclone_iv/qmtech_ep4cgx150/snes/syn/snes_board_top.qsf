@@ -48,56 +48,56 @@ set_location_assignment PIN_A25 -to O_LEDS[0]
 set_instance_assignment -name IO_STANDARD "3.3-V LVTTL" -to O_LEDS[0]
 set_location_assignment PIN_A24 -to O_LEDS[1]
 set_instance_assignment -name IO_STANDARD "3.3-V LVTTL" -to O_LEDS[1]
-set_location_assignment PIN_AC17 -to O_VGA_R[0]
+set_location_assignment PIN_C13 -to O_VGA_R[0]
 set_instance_assignment -name IO_STANDARD "3.3-V LVTTL" -to O_VGA_R[0]
-set_location_assignment PIN_AF15 -to O_VGA_R[1]
+set_location_assignment PIN_C12 -to O_VGA_R[1]
 set_instance_assignment -name IO_STANDARD "3.3-V LVTTL" -to O_VGA_R[1]
-set_location_assignment PIN_AC16 -to O_VGA_R[2]
+set_location_assignment PIN_A13 -to O_VGA_R[2]
 set_instance_assignment -name IO_STANDARD "3.3-V LVTTL" -to O_VGA_R[2]
-set_location_assignment PIN_AE14 -to O_VGA_R[3]
+set_location_assignment PIN_B11 -to O_VGA_R[3]
 set_instance_assignment -name IO_STANDARD "3.3-V LVTTL" -to O_VGA_R[3]
-set_location_assignment PIN_AD16 -to O_VGA_B[3]
+set_location_assignment PIN_A11 -to O_VGA_B[3]
 set_instance_assignment -name IO_STANDARD "3.3-V LVTTL" -to O_VGA_B[3]
-set_location_assignment PIN_AE15 -to O_VGA_B[2]
+set_location_assignment PIN_A12 -to O_VGA_B[2]
 set_instance_assignment -name IO_STANDARD "3.3-V LVTTL" -to O_VGA_B[2]
-set_location_assignment PIN_AD15 -to O_VGA_B[1]
+set_location_assignment PIN_C11 -to O_VGA_B[1]
 set_instance_assignment -name IO_STANDARD "3.3-V LVTTL" -to O_VGA_B[1]
-set_location_assignment PIN_AD14 -to O_VGA_B[0]
+set_location_assignment PIN_B13 -to O_VGA_B[0]
 set_instance_assignment -name IO_STANDARD "3.3-V LVTTL" -to O_VGA_B[0]
-set_location_assignment PIN_AF11 -to O_VGA_G[0]
+set_location_assignment PIN_A9 -to O_VGA_G[0]
 set_instance_assignment -name IO_STANDARD "3.3-V LVTTL" -to O_VGA_G[0]
-set_location_assignment PIN_AC10 -to O_VGA_G[1]
+set_location_assignment PIN_A7 -to O_VGA_G[1]
 set_instance_assignment -name IO_STANDARD "3.3-V LVTTL" -to O_VGA_G[1]
-set_location_assignment PIN_AE9 -to O_VGA_G[2]
+set_location_assignment PIN_B7 -to O_VGA_G[2]
 set_instance_assignment -name IO_STANDARD "3.3-V LVTTL" -to O_VGA_G[2]
-set_location_assignment PIN_AF7 -to O_VGA_G[3]
+set_location_assignment PIN_B5 -to O_VGA_G[3]
 set_instance_assignment -name IO_STANDARD "3.3-V LVTTL" -to O_VGA_G[3]
-set_location_assignment PIN_AF6 -to O_VGA_VSYNC
+set_location_assignment PIN_A6 -to O_VGA_VSYNC
 set_instance_assignment -name IO_STANDARD "3.3-V LVTTL" -to O_VGA_VSYNC
-set_location_assignment PIN_AE6 -to O_VGA_HSYNC
+set_location_assignment PIN_A8 -to O_VGA_HSYNC
 set_instance_assignment -name IO_STANDARD "3.3-V LVTTL" -to O_VGA_HSYNC
-set_location_assignment PIN_AD5 -to O_AUDIO_L
+set_location_assignment PIN_A3 -to O_AUDIO_L
 set_instance_assignment -name IO_STANDARD "3.3-V LVTTL" -to O_AUDIO_L
-set_location_assignment PIN_AD6 -to O_AUDIO_R
+set_location_assignment PIN_A2 -to O_AUDIO_R
 set_instance_assignment -name IO_STANDARD "3.3-V LVTTL" -to O_AUDIO_R
-# Controllers, on spare CONN B pins 53-57; an unplugged port's pull-up reads as nothing pressed
-set_location_assignment PIN_AF4 -to O_JOY_LATCH
+# Controllers, on spare CONN A (J4) pins 55-59; an unplugged port's pull-up reads as nothing pressed
+set_location_assignment PIN_B2 -to O_JOY_LATCH
 set_instance_assignment -name IO_STANDARD "3.3-V LVTTL" -to O_JOY_LATCH
-set_location_assignment PIN_AF5 -to O_JOY_CLK1
+set_location_assignment PIN_B1 -to O_JOY_CLK1
 set_instance_assignment -name IO_STANDARD "3.3-V LVTTL" -to O_JOY_CLK1
-set_location_assignment PIN_AD3 -to O_JOY_CLK2
+set_location_assignment PIN_D1 -to O_JOY_CLK2
 set_instance_assignment -name IO_STANDARD "3.3-V LVTTL" -to O_JOY_CLK2
-set_location_assignment PIN_AE3 -to I_JOY_D1_N
+set_location_assignment PIN_C1 -to I_JOY_D1_N
 set_instance_assignment -name IO_STANDARD "3.3-V LVTTL" -to I_JOY_D1_N
-set_location_assignment PIN_AC4 -to I_JOY_D2_N
+set_location_assignment PIN_E2 -to I_JOY_D2_N
 set_instance_assignment -name IO_STANDARD "3.3-V LVTTL" -to I_JOY_D2_N
 set_instance_assignment -name WEAK_PULL_UP_RESISTOR ON -to I_JOY_D1_N
 set_instance_assignment -name WEAK_PULL_UP_RESISTOR ON -to I_JOY_D2_N
 
 # CP2102 UART for loading ROMs (pins as the platform image: see ../syn/fpga_top.qsf)
-set_location_assignment PIN_AC19 -to I_UART_RXD
-set_location_assignment PIN_AE18 -to O_UART_TXD
-set_location_assignment PIN_AC18 -to O_UART_GND
+set_location_assignment PIN_C16 -to I_UART_RXD
+set_location_assignment PIN_A17 -to O_UART_TXD
+set_location_assignment PIN_B15 -to O_UART_GND
 
 # SDRAM #1, core board bank 6 (pins as the platform image; BA0/BA1 are still marked VERIFY there)
 set_location_assignment PIN_B25 -to T_SD_DQ[0]

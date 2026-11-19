@@ -58,9 +58,11 @@ The figures above are from the 2026-11-18 Quartus 18.0 post-fit report (`DCACHE_
 | Module power | Carrier-local 3.3 V regulator fed from header VIN; CP2102 is USB-powered |
 
 The active hardware model is the bare core board plus stock modules connected
-through a passive power carrier. The separate KiCad project under
-[`../../boards/cyclone_iv_ep4cgx150_io_board/`](../../boards/cyclone_iv_ep4cgx150_io_board/README.md)
-is experimental and is not the carrier described by this FPGA image.
+through a passive power carrier. That carrier is the KiCad project under
+[`../../boards/cyclone_iv_ep4cgx150_io_board/`](../../boards/cyclone_iv_ep4cgx150_io_board/README.md):
+it mates to J4/J5 and holds the Tang SDRAM, Pmod SF3, iCESugar microSD and VGA,
+and CP2102 modules, and makes its own 3.3 V from header VIN. It has a generated
+fabrication package but has not been built or fit-checked.
 
 A second image on this hardware, the [SNES](snes/README.md), lives in `snes/`. It uses only the core
 board and the VGA module, and has not been run on a board.
@@ -140,7 +142,7 @@ board and the VGA module, and has not been run on a board.
 | Address Range | Contents | Notes |
 |---|---|---|
 | `0x0000_0000–0x01FF_FFFF` | SDRAM #1 (32 MB) | core board bank 6; CPU main memory (arbiter path) |
-| `0x0200_0000–0x05FF_FFFF` | SDRAM #2 (64 MB) | J4 Tang PMOD; CPU main memory, contiguous with SDRAM #1 (`apb_sdram` memory port) |
+| `0x0200_0000–0x05FF_FFFF` | SDRAM #2 (64 MB) | J5 Tang PMOD; CPU main memory, contiguous with SDRAM #1 (`apb_sdram` memory port) |
 | `0x1000_0000–0x1000_01FF` | APB peripheral window | 8 × 64 B slots (`PADDR[8:6]`), see table below |
 | `0x1FC0_0000–0x1FC0_3FFF` | boot ROM (16 KB) | M9K block RAM; reset vector, **stage-0 loader** |
 
@@ -159,7 +161,7 @@ sees one main-memory span from `0x0`:
 
 ```
 0x0000_0000 – 0x01FF_FFFF   SDRAM #1 (32 MB, core board)          kernel + low mem
-0x0200_0000 – 0x05FF_FFFF   SDRAM #2 (64 MB, J4 dual-particle)    contiguous main RAM
+0x0200_0000 – 0x05FF_FFFF   SDRAM #2 (64 MB, J5 dual-particle)    contiguous main RAM
 0x1000_0000 – 0x1000_01FF   APB peripheral window (8 slots)
 0x1FC0_0000 – ...           boot ROM (block RAM)
 ```
@@ -176,22 +178,22 @@ power-up initialization, as the register window does.
   the `.data` image
 - **SDRAM #1:** 256 Mbit (16M × 16-bit) SDR on the core board (bank 6) — main memory; the
   kernel is loaded here and run cached via kseg0 (`0x8000_0000`)
-- **SDRAM #2:** Sipeed Tang PMOD **64 MB** dual-particle (2× 256 Mbit ×16, 143 MHz), J4/CONN A — CPU main memory at `0x0200_0000` (through `apb_sdram`'s memory port) and an APB register window via `apb_sdram` at **slot 6**. The **TANG SDRAM V1.1** module uses a **single CS0** and **no CKE** (tied on-module), addressed as dual 256 Mbit ×16 dies (13 row / 9 col / 2 bank + a die-select bit = 64 MB), 143 MHz. Driven by `apb_sdram` → **`sdram_512m16_controller`** (COL=10, A9 = die-select; ported from [LicheeTang25k_SDRAM](https://github.com/ZiyangYE/LicheeTang25k_SDRAM)), which addresses the **full 64 MB**. The controller runs at **50 MHz** (sys_pll c1) via a toggle-handshake **CDC** in `apb_sdram`; the APB register file and the CPU memory port run at 25 MHz
-- **SPI-NOR (firmware):** Digilent **Pmod SF3** (32 MB QSPI NOR) on **J5/CONN B** — holds the
+- **SDRAM #2:** Sipeed Tang PMOD **64 MB** dual-particle (2× 256 Mbit ×16, 143 MHz), J5/CONN B — CPU main memory at `0x0200_0000` (through `apb_sdram`'s memory port) and an APB register window via `apb_sdram` at **slot 6**. The **TANG SDRAM V1.1** module uses a **single CS0** and **no CKE** (tied on-module), addressed as dual 256 Mbit ×16 dies (13 row / 9 col / 2 bank + a die-select bit = 64 MB), 143 MHz. Driven by `apb_sdram` → **`sdram_512m16_controller`** (COL=10, A9 = die-select; ported from [LicheeTang25k_SDRAM](https://github.com/ZiyangYE/LicheeTang25k_SDRAM)), which addresses the **full 64 MB**. The controller runs at **50 MHz** (sys_pll c1) via a toggle-handshake **CDC** in `apb_sdram`; the APB register file and the CPU memory port run at 25 MHz
+- **SPI-NOR (firmware):** Digilent **Pmod SF3** (32 MB QSPI NOR) on **J4/CONN A** — holds the
   stage-1 loader + Linux kernel/DTB; read by stage-0 via **`apb_spi_nor`** (`apb_spi` master,
   **slot 3**; single-lane SPI out of reset, 1-1-4 / 1-4-4 quad reads and held-CS bursts
   through its QSPI register). Implemented
-- **microSD (rootfs):** **iCESugar Pmod-SDCARD** (J4/CONN A) via `apb_sdcard` (4-bit SDIO, slot 7) —
+- **microSD (rootfs):** **iCESugar Pmod-SDCARD** (J5/CONN B) via `apb_sdcard` (4-bit SDIO, slot 7) —
   ext4 root filesystem (implemented; not yet card-validated)
 
 | Tier | Capacity | BW (target) | Latency |
 |---|---|---|---|
 | Block RAM (M9K) — boot ROM, L1 cache, TCM | ~810 KB | single-cycle | — |
 | SDR SDRAM #1 (core board) | 32 MB | ~50–166 MB/s | cached |
-| SDR SDRAM #2 (J4) | 64 MB | ~50–166 MB/s | cached |
+| SDR SDRAM #2 (J5) | 64 MB | ~50–166 MB/s | cached |
 | microSD (disk) | — | ~12–25 MB/s | block |
 
-**Total main memory: ~96 MB** (32 MB core + 64 MB J4) — comfortable for a minimal MMU Linux.
+**Total main memory: ~96 MB** (32 MB core + 64 MB J5) — comfortable for a minimal MMU Linux.
 
 **Boot flow (first-stage bootloader model):**
 1. Reset → `0xBFC0_0000`; the CPU fetches from the boot ROM (stage-0, block RAM from the bitstream).
@@ -229,7 +231,7 @@ All peripherals on the **d_** port at window 0x1000_0000–0x1000_01FF (**512 by
 
 Slots **1, 4, 5** are reserved (no peripheral); the cluster terminates them so a stray
 access returns `PSLVERR` instead of hanging the bus. **`apb_spi_nor` occupies slot 3** — an `apb_spi` master driving
-the Pmod SF3 NOR (J5/CONN B) (SC=8, SA=32 → 4-byte address for the full 32 MB, SD=32, SPI
+the Pmod SF3 NOR (J4/CONN A) (SC=8, SA=32 → 4-byte address for the full 32 MB, SD=32, SPI
 mode 0, 5 MHz SCLK = PCLK/4), single-lane out of reset and quad I/O through its QSPI
 register (see the SPI-NOR flash section below). It reads the firmware/kernel for boot.
 
@@ -242,37 +244,37 @@ match the table). SDRAM #1 is not listed — it is the CPU main memory on the co
 an APB peripheral. Pin/electrical planning details continue in the I/O Daughterboard spec below.
 
 ### SDRAM #2 — fast-RAM tier  *(slot 6; the critical block)*
-- **Config:** **64 MB** dual-particle SDR SDRAM (2× 256 Mbit 16M×16, 143 MHz) on the I/O board (Sipeed Tang PMOD SDRAM, J4/CONN A), behind an L1 cache in block RAM. Contiguous with SDRAM #1 so Linux sees a single main-memory span.
+- **Config:** **64 MB** dual-particle SDR SDRAM (2× 256 Mbit 16M×16, 143 MHz) on the I/O board (Sipeed Tang PMOD SDRAM, J5/CONN B), behind an L1 cache in block RAM. Contiguous with SDRAM #1 so Linux sees a single main-memory span.
 - **Part class:** 3.3 V SDR SDRAM → **native on a 3.3 V bank, no level shifters**.
-- **Pins (~38):** `D[15:0]` (16) + `A[12:0]` (13) + `BA[1:0]` (2) + `CLK`/`CS#`/`RAS#`/`CAS#`/`WE#` (5) + `LDM`/`UDM` (2). One 3.3 V bank (CONN A / banks 7 & 8), contiguous.
+- **Pins (~38):** `D[15:0]` (16) + `A[12:0]` (13) + `BA[1:0]` (2) + `CLK`/`CS#`/`RAS#`/`CAS#`/`WE#` (5) + `LDM`/`UDM` (2). One connector (CONN B / banks 3 & 4), contiguous.
 - **Clock:** CPU-side interface shares the 25 MHz main clock; the SDRAM controller and pins run at 50 MHz.
 - **Controller:** `sdram_512m16_controller` (ROW=13, COL=10, A9 = die-select; ported from https://github.com/ZiyangYE/LicheeTang25k_SDRAM), wrapped by `apb_sdram` in **`apb_peripherals`** (slot 6, `u_apb_sdram`) — full 64 MB.
 - **Why it survives headers:** the SDRAM interface runs at 50 MHz, well below the module's 143 MHz rating, so source-synchronous deskew is not needed across the header crossing — this is what makes the 2nd SDRAM header-viable where parallel DDR would not be.
 
 ### VGA — iCESugar Pmod-VGA v1.1  *(slot 0)*
 - 4 bits/channel R/G/B (4096 colors) + HS/VS. **Active module:** 2× 74HCT245 buffers + an R-2R ladder per channel → DE-15; needs 3V3 (from the carrier).
-- Two 2×6 Pmods — **J2 = R/B, J3 = G/HS/VS** — on **CONN B pins 27–50** (J2 = 27–38, J3 = 39–50). Analog output → indifferent to header SI.
+- Two 2×6 Pmods — **J2 = R/B, J3 = G/HS/VS** — on **CONN A pins 29–52** (J2 = 29–40, J3 = 41–52). Analog output → indifferent to header SI.
 - **FPGA I/O pins: 14** (R/G/B ×4 + HS + VS). **Header pins consumed: 24** (two full 2×6).
 
 ### UART — CP2102 USB-to-TTL serial module  *(slot 2)*
 - **Silicon Labs CP2102** USB↔UART bridge ("STC"-type), a **5-pin single-row module**
-  `[3V3, TXD, RXD, GND, +5V]` plugged **directly** onto **one side** of CONN B — the
-  odd-numbered row, **pins 17 / 19 / 21 / 23 / 25** (moved up to clear the SF3 2×6 on 5–16).
+  `[3V3, TXD, RXD, GND, +5V]` plugged **directly** onto **one side** of CONN A — the
+  odd-numbered row, **pins 19 / 21 / 23 / 25 / 27** (moved up to clear the SF3 2×6 on 7–18).
   USB-powered, so 3V3/+5V are module *outputs*; 3.3 V logic. Every ball it lands on is tracked:
 
-  | Mod pin | Signal | CONN B | Ball | FPGA treatment |
+  | Mod pin | Signal | CONN A | Ball | FPGA treatment |
   |--|--|--|--|--|
-  | 1 | 3V3 | 17 | AE19 | module output → FPGA **unused input** (reserved; do not drive) |
-  | 2 | TXD | 19 | AC19 | module TX → `I_UART_RXD` (FPGA **input**) |
-  | 3 | RXD | 21 | AE18 | FPGA TX → module RX: `O_UART_TXD` (FPGA **output**) |
-  | 4 | GND | 23 | AC18 | `O_UART_GND` = 0 — FPGA **drives low** (shared ground reference) |
-  | 5 | +5V | 25 | AE17 | **DO NOT INSERT** — 5 V on a 3.3 V ball = damage; ball left unassigned |
+  | 1 | 3V3 | 19 | C17 | module output → FPGA **unused input** (reserved; do not drive) |
+  | 2 | TXD | 21 | C16 | module TX → `I_UART_RXD` (FPGA **input**) |
+  | 3 | RXD | 23 | A17 | FPGA TX → module RX: `O_UART_TXD` (FPGA **output**) |
+  | 4 | GND | 25 | B15 | `O_UART_GND` = 0 — FPGA **drives low** (shared ground reference) |
+  | 5 | +5V | 27 | C15 | **DO NOT INSERT** — 5 V on a 3.3 V ball = damage; ball left unassigned |
 
 - GND *must* be driven low: on a bare header its ball is FPGA I/O (not a GND rail), so that's
   the only shared-ground path. 3V3 sits on an unused input (module self-powers from USB); the
   **+5V pin is physically omitted** (bend it out / don't seat it).
 - `apb_uart` is 2-wire (DTR/RTS/CTS n/a; host HW flow control off). Slot 2, 25 MHz APB, 3.3-V LVTTL.
-- **Header pins consumed: 5** (one CONN B row) — 2 data + driven GND + reserved 3V3 + no-connect +5V.
+- **Header pins consumed: 5** (one CONN A row) — 2 data + driven GND + reserved 3V3 + no-connect +5V.
 
 ### LEDs / buttons
 - SoC has `leds[3:0]` + `ckey[3:0]`. `leds[1:0]` use the core board's on-board LEDs; `rst_n` uses core KEY0.
@@ -280,8 +282,8 @@ an APB peripheral. Pin/electrical planning details continue in the I/O Daughterb
 - **Pins: 6.**
 
 ### SPI-NOR flash (BIOS) — Digilent Pmod SF3  *(slot 3)*
-- 32 MB / 256 Mbit QSPI NOR (Micron N25Q256A), 3.3 V. A **12-pin 2×6 Pmod** on **CONN B pins
-  5–16** (J1.1 → pin 5, top row = odd pins). Driven by **`apb_spi_nor`** = an `apb_spi` master
+- 32 MB / 256 Mbit QSPI NOR (Micron N25Q256A), 3.3 V. A **12-pin 2×6 Pmod** on **CONN A pins
+  7–18** (J1.1 → pin 7, top row = odd pins). Driven by **`apb_spi_nor`** = an `apb_spi` master
   at **slot 3**: SC=8, SA=32 (4-byte address), SD=32, SPI mode 0, 5 MHz SCLK.
 - **DQ0–DQ3** (J1.2, J1.3, J1.8, J1.7) are each a tristate driven by the core's lane output
   enables, with the FPGA's weak pull-ups on (QSF), so a lane neither side drives stays high.
@@ -309,7 +311,7 @@ an APB peripheral. Pin/electrical planning details continue in the I/O Daughterb
 
 ### microSD (disk)  *(slot 7)*
 - **iCESugar Pmod-SDCARD v1.0:** microSD socket, 4-bit SD mode (~12–25 MB/s @ 25–50 MHz), 47 kΩ pull-ups + 0.1 µF on-module. 3.3 V (from the carrier). **No card-detect** on this module (`i_sd_card_cd` tied present in `fpga_top`).
-- A single 2×6 Pmod (J1) on **CONN A pins 47–58**.
+- A single 2×6 Pmod (J1) on **CONN B pins 49–60**.
 - **FPGA I/O pins: 6** (`clk`, `cmd`, `dat[3:0]`). **Header pins consumed: 12** (full 2×6).
 
 ### Provisioned (footprints; low-speed)
@@ -341,18 +343,18 @@ tables below are the authoritative map) and only intercepts power/GND.
 
 | Ref | Type | Mates / hosts | Region |
 |--|--|--|--|
-| CN1 | 2×32 male (pins down) | core board **J4 / CONN A** (female) | — |
-| CN2 | 2×32 male (pins down) | core board **J5 / CONN B** (female) | — |
-| CN3 | 2×20 **male** (pins up) | **Tang SDRAM V1.1** (female) | CONN A 5–44 |
-| CN4 | 2×6 female | **iCESugar Pmod-SDCARD** (male) | CONN A 47–58 |
-| CN5 | 2×6 female | **Pmod SF3** (male) | CONN B 5–16 |
-| CN6 | 1×5 female | **CP2102 UART** (male) | CONN B 17–25 (odd) |
-| CN7 | 2×6 female | **iCESugar Pmod-VGA J2** (R/B) | CONN B 27–38 |
-| CN8 | 2×6 female | **iCESugar Pmod-VGA J3** (G/HS/VS) | CONN B 39–50 |
+| CN1 | 2×32 male (pins down) | core board **J5 / CONN B** (U5, female) | — |
+| CN2 | 2×32 male (pins down) | core board **J4 / CONN A** (U4, female) | — |
+| CN3 | 2×20 **male** (pins up) | **Tang SDRAM V1.1** (female) | CONN B 7–46 |
+| CN4 | 2×6 female | **iCESugar Pmod-SDCARD** (male) | CONN B 49–60 |
+| CN5 | 2×6 female | **Pmod SF3** (male) | CONN A 7–18 |
+| CN6 | 1×5 female | **CP2102 UART** (male) | CONN A 19–27 (odd) |
+| CN7 | 2×6 female | **iCESugar Pmod-VGA J2** (R/B) | CONN A 29–40 |
+| CN8 | 2×6 female | **iCESugar Pmod-VGA J3** (G/HS/VS) | CONN A 41–52 |
 
 **Layout (top view, to scale):**
 
-![EP4CGX150 passive power carrier — to-scale top view showing CN1/CN2 mating J4/J5, each module socket at its true pin range, and the VIN→3V3 buck + power bus](doc/carrier_board_layout.svg)
+![EP4CGX150 passive power carrier — to-scale top view showing CN1/CN2 mating J5/J4, each module socket at its true pin range, and the VIN→3V3 buck + power bus](doc/carrier_board_layout.svg)
 
 > Sockets sit over their header pin regions (direct-plug); the interior holds the buck + decoupling. Power traces are **indicative, not routed copper**; mounting holes and module-body depths are placeholders. Confirm the J4↔J5 spacing and the core-board DC input against the QMTECH manual before this becomes a fab drawing.
 
@@ -440,18 +442,18 @@ read is `ADDR`, `CTRL = LEN_LOG2 << 2 | 1`, poll, then `L` × `RDATA`. Do not wr
 - FPU multi-cycle paths: 25 setup / 24 hold
 - CP0 read path is registered at the RD/EX boundary; no false path is applied
 
-**Timing Analysis (post-fit; `make bit`, 2026-11-18, Quartus Prime 18.0.0 Build 614, `DCACHE_ENABLE = 0`):**
+**Timing Analysis (post-fit; `make bit`, 2026-11-18 with the iterative divider, Quartus Prime 18.0.0 Build 614, `DCACHE_ENABLE = 0`):**
 
 | Corner | CPU setup / hold | SDRAM #2 setup / hold | CPU TNS | Status |
 | --- | --- | --- | --- | --- |
-| **Slow 1200mV 100C** (worst setup) | +6.646 / +0.365 ns | +14.120 / +0.396 ns | 0.000 | PASS |
-| Slow 1200mV -40C | +10.291 / +0.325 ns | +14.694 / +0.327 ns | 0.000 | PASS |
-| Fast 1200mV -40C (worst hold) | +24.143 / +0.144 ns | +17.213 / +0.168 ns | 0.000 | PASS |
+| **Slow 1200mV 100C** (worst setup) | +5.600 / +0.340 ns | +13.951 / +0.396 ns | 0.000 | PASS |
+| Slow 1200mV -40C | +9.089 / +0.324 ns | +14.586 / +0.325 ns | 0.000 | PASS |
+| Fast 1200mV -40C (worst hold) | +23.633 / +0.134 ns | +17.093 / +0.166 ns | 0.000 | PASS |
 
-The CPU clock (`clk[2]`) has a fitted Fmax of 29.98 MHz (Slow 1200mV 100C)
+The CPU clock (`clk[2]`) has a fitted Fmax of 29.07 MHz (Slow 1200mV 100C)
 against its 25 MHz target; SDRAM #2's 50 MHz controller clock (`clk[1]`) has
-an Fmax of 170.07 MHz. The fit uses 105,773 LEs (71 %), 31,743 registers,
-52 M9Ks and 118 of 426 pins. Eight pins have no location assignment
+an Fmax of 165.32 MHz. The fit uses 109,869 LEs (73 %), 33,203 registers,
+96 9-bit multipliers, 52 M9Ks and 118 of 426 pins. Eight pins have no location assignment
 (`O_LEDS[3:2]`, `I_CKEY[3:0]`, `O_BEEP`, `I_IR`, the planned expansion
 I/O), so the fitter places them on arbitrary free balls; assign or remove
 them before driving the outputs on hardware.
@@ -683,9 +685,9 @@ daughterboard project.
 > **Status note (updated 2026-07-24):** the design targets the **bare QMTECH core board**; every
 > peripheral is a **stock module that plugs directly onto the J4/J5 headers** through a passive
 > **power carrier** (see the *Carrier Board* section) — there is no custom daughterboard PCB. The
-> fast-RAM tier is a **2nd SDRAM on J4/CONN A** (Sipeed Tang PMOD SDRAM), giving **two SDRAM
-> interfaces** (core-board bank 6 + J4); **UART** is a **CP2102 USB-to-TTL serial module** on
-> J5/CONN B pins 17–25 (data on AC19/AE18), 2-wire, `apb_uart` at slot 2. The CONN A/B pinout
+> fast-RAM tier is a **2nd SDRAM on J5/CONN B** (Sipeed Tang PMOD SDRAM), giving **two SDRAM
+> interfaces** (core-board bank 6 + J5); **UART** is a **CP2102 USB-to-TTL serial module** on
+> J4/CONN A pins 19–27 (data on C16/A17), 2-wire, `apb_uart` at slot 2. The CONN A/B pinout
 > section below is the authoritative pin map.
 
 
@@ -718,21 +720,21 @@ those two headers.
 
 #### 2. Pin budget vs J4/J5
 
-J4/J5 = two HDR_32×2 (128 pins). Per the verified map, each carries **54 user I/O** (pins 1–4 = 3V3, 59–62 = GND, 63–64 = VIN) → **108 usable single-ended I/O total**, all 3.3 V. Each module footprint below counts *header positions consumed* — a module's power/GND/NC pins land on balls too, but those route to the carrier rather than to FPGA I/O, so the FPGA-I/O count is lower.
+J4/J5 = two HDR_32×2 (128 pins). Per the verified map, each carries **54 user I/O** on pins 7–60 (1–2, 5–6 and 61–62 = GND, 3–4 = 3V3, 63–64 = VIN) → **108 usable single-ended I/O total**, all 3.3 V. Each module footprint below counts *header positions consumed* — a module's power/GND/NC pins land on balls too, but those route to the carrier rather than to FPGA I/O, so the FPGA-I/O count is lower.
 
 | Module | Header pins | Where |
 |---|---:|---|
-| SDRAM #2 (Tang SDRAM V1.1, 2×20) | 40 | CONN A 5–44 |
-| microSD (iCESugar Pmod-SDCARD, 2×6) | 12 | CONN A 47–58 |
-| SPI-NOR (Pmod SF3, 2×6) | 12 | CONN B 5–16 |
-| UART (CP2102, 1×5 on odd row) | 5 | CONN B 17–25 |
-| VGA (iCESugar Pmod-VGA, 2× 2×6) | 24 | CONN B 27–50 |
-| **Placed subtotal** | **93** | 52 on CONN A + 41 on CONN B |
+| SDRAM #2 (Tang SDRAM V1.1, 2×20) | 40 | CONN B 7–46 |
+| microSD (iCESugar Pmod-SDCARD, 2×6) | 12 | CONN B 49–60 |
+| SPI-NOR (Pmod SF3, 2×6) | 12 | CONN A 7–18 |
+| UART (CP2102, 1×5 on odd row) | 5 | CONN A 19–27 |
+| VGA (iCESugar Pmod-VGA, 2× 2×6) | 24 | CONN A 29–52 |
+| **Placed subtotal** | **93** | 52 on CONN B + 41 on CONN A |
 | LEDs[3:2] + buttons[3:0], buzzer, IR | ~8 | *unplaced footprints (Future Work)* |
 
 **93 of 108 header positions placed → 15 spare** (before the low-speed LED/button/buzzer/IR footprints). SDRAM #2 + VGA dominate. The FPGA-I/O actually driven is fewer — 38 SDRAM + 14 VGA + 6 SF3 + 6 SD + 2 UART data + 1 UART GND, plus LEDs/buttons — the remainder of each footprint is power/GND/NC routed to the carrier.
 
-**Assignment (in `fpga_top.qsf`):** SDRAM #2's 38 signals sit contiguously on **CONN A (J4)** alongside microSD (CONN A 47–58) — the single-connector placement its SI wants. **CONN B (J5)** carries SF3 (5–16), the CP2102 UART (17–25), and VGA (27–50). The CONN A/B pinout section below is the authoritative map.
+**Assignment (in `fpga_top.qsf`):** SDRAM #2's 38 signals sit contiguously on **CONN B (J5)** alongside microSD (CONN B 49–60) — the single-connector placement its SI wants. **CONN A (J4)** carries SF3 (7–18), the CP2102 UART (19–27), and VGA (29–52). The carrier's CN1 lands on J5 and CN2 on J4 (see the carrier README), which is why the Tang SDRAM and microSD use J5's balls. The CONN A/B pinout section below is the authoritative map.
 
 ---
 
@@ -747,7 +749,7 @@ Connector → bank mapping (from `j4j5_pinout.md`):
 | CONN A | J4 | 7 & 8 | low-column (A/B/C/D/E) | 54 |
 | CONN B | J5 (U5 on sch) | 3 & 4 | high-column (AA–AF) | 54 |
 
-SDRAM #2 lands entirely on **CONN A (banks 7 & 8)** — the contiguous single-connector placement its SI wants; this is no longer an open question.
+SDRAM #2 lands entirely on **CONN B (banks 3 & 4)** — the contiguous single-connector placement its SI wants; this is no longer an open question.
 
 ---
 
@@ -771,7 +773,7 @@ Local regulators from **VIN** (raw); treat the header's 3V3 as reference/pull-up
 
 - Geometry locked by J4/J5: **>>VERIFY<< pitch (likely 2.54 mm)**, opposite gender, and the **exact spacing + orientation** between J4 and J5 — measure off the board or it won't seat.
 - One rigid connector + one with slight compliance to absorb tolerance; **standoffs** to take strain off pins; **pin-1 keying**.
-- **SDRAM #2 placement:** keep the device close to the J4 crossing and **length-match `CLK`** to the data/address group; the SDR bus is far more tolerant than DDR, so this is routine.
+- **SDRAM #2 placement:** keep the device close to the J5 crossing and **length-match `CLK`** to the data/address group; the SDR bus is far more tolerant than DDR, so this is routine.
 
 ---
 
@@ -789,7 +791,7 @@ Local regulators from **VIN** (raw); treat the header's 3V3 as reference/pull-up
 New / changed vs the rzrd bring-up SoC:
 - `sdram_512m16_controller` (ported from [LicheeTang25k_SDRAM](https://github.com/ZiyangYE/LicheeTang25k_SDRAM)) drives the full 64 MB. Memory-map decode `0x0200_0000–0x05FF_FFFF` makes it contiguous main RAM (also still an APB register window).
 - 12-bit VGA peripheral (widen from 3-bit).
-- `apb_uart` served by a CP2102 USB-TTL module (slot 2) — CONN B pins 17–25, data on AC19/AE18.
+- `apb_uart` served by a CP2102 USB-TTL module (slot 2) — CONN A pins 19–27, data on C16/A17.
 - `apb_sdram` (SDRAM #2, slot 6) + `apb_sdcard` (disk, slot 7) + `apb_spi_nor` (BIOS, slot 3
   — `apb_spi` master driving the Pmod SF3 NOR) all implemented.
 - **Removed:** both I²C buses (incl. the I²C-expander route for 7-seg/LCD) and the HD44780 LCD.
@@ -805,7 +807,7 @@ New / changed vs the rzrd bring-up SoC:
 | 2 | J4/J5 mechanical (pitch, spacing, gender, J4↔J5 spacing) | board outline / mating |
 | 3 | EPCS density (config device) — set in QSF | AS boot / BIOS-in-EPCS option |
 
-**Resolved** (no longer blocking): fast-RAM tier (2nd SDRAM on J4/CONN A — Sipeed Tang PMOD); J4/J5 ball↔pin↔bank map (extracted → `j4j5_pinout.md`); bank VCCIO (all 3.3 V); SDRAM BA0/BA1 (J25/J26) and clock ball (**E22**, was wrongly J20) — both confirmed against the QMTECH vendor QSF.
+**Resolved** (no longer blocking): fast-RAM tier (2nd SDRAM on J5/CONN B — Sipeed Tang PMOD); J4/J5 ball↔pin↔bank map (extracted → `j4j5_pinout.md`); bank VCCIO (all 3.3 V); SDRAM BA0/BA1 (J25/J26) and clock ball (**E22**, was wrongly J20) — both confirmed against the QMTECH vendor QSF.
 
 ---
 
@@ -818,85 +820,91 @@ cross-checked against high-DPI renders. Net naming convention: schematic net `IO
 
 **All VCCIO banks are 3.3 V** (per CoreBoard user manual: "all the FPGA banks IO power level is 3.3V").
 Two HDR_32x2 connectors, 54 user-I/O pins each = **108 usable 3.3 V I/O total**.
-Pins 1-4 = 3V3, 59-62 = GND, 63-64 = VIN on both.
+Pins 1–2, 5–6 and 61–62 = GND, 3–4 = 3V3 and 63–64 = VIN on both, per the QMTECH schematic
+(U4/U5, core-board manual Figure 2-9); the user IO is on pins 7–60.
 
 **Column key:** *CONN Pin* = J4/J5 header pin (this board); *PMOD Pin* = the plugged-in
 module's own pin — `J1.n` for the Digilent Pmods (microSD, SF3), `PINn` for the CP2102 UART;
 blank = header rail / unconnected. **SDRAM #2** is the Sipeed **Tang SDRAM V1.1** (connector
-`P1`, 2×20): it plugs onto CONN A pins **5–44** (module pin N → CONN A pin N+4), so its VIN/GND
-(`P1.11`/`P1.12`) land on CONN A pins 15/16 (balls A19/A18) — those FPGA balls are **unused**; power comes from the carrier. *The Tang module is **not**
+`P1`, 2×20): it plugs onto CONN B pins **7–46** (module pin N → CONN B pin N+6), so its VIN/GND
+(`P1.11`/`P1.12`) land on CONN B pins 17/18 (balls AF20/AF21) — those FPGA balls are **unused**; power comes from the carrier. *The Tang module is **not**
 pin-compatible with MiSTer SDRAM V3.0 — pins 29–32 differ; this map is for the V1.1 module.*
 
-#### CONN A - low-column balls, FPGA banks 7 & 8  (board silk: J4)
+The iCESugar modules (Pmod-SDCARD J1, Pmod-VGA J2/J3) number their second row backwards: pin 12
+is across from pin 1 and pin 7 across from pin 6, so both rows end in GND and 3V3. The tables place
+each `J1.n`/`J2.n`/`J3.n` where that module pin physically lands (pin 12 opposite pin 1), and
+`fpga_top.qsf` puts each signal on that ball.
+
+#### CONN A - low-column balls, FPGA banks 7 & 8  (J4, schematic U4; carrier CN2: SF3, CP2102, VGA)
 
 | CONN Pin | PMOD Pin | Ball | Bank | Signal | Description | CONN Pin | PMOD Pin | Ball | Bank | Signal | Description |
 |--:|:--|:--|:--:|:--|:--|--:|:--|:--|:--:|:--|:--|
-| 1 |  | 3V3 | NA | 3V3 | 3.3 V supply | 2 |  | 3V3 | NA | 3V3 | 3.3 V supply |
+| 1 |  | GND | NA | GND | ground | 2 |  | GND | NA | GND | ground |
 | 3 |  | 3V3 | NA | 3V3 | 3.3 V supply | 4 |  | 3V3 | NA | 3V3 | 3.3 V supply |
-| 5 | P1.1 | C21 | 7 | T_SDRAM_D0 | SDRAM #2 data bit 0 (bidir) | 6 | P1.2 | B22 | 7 | T_SDRAM_D1 | SDRAM #2 data bit 1 (bidir) |
-| 7 | P1.3 | B23 | 7 | T_SDRAM_D2 | SDRAM #2 data bit 2 (bidir) | 8 | P1.4 | A23 | 7 | T_SDRAM_D3 | SDRAM #2 data bit 3 (bidir) |
-| 9 | P1.5 | B21 | 7 | T_SDRAM_D4 | SDRAM #2 data bit 4 (bidir) | 10 | P1.6 | A22 | 7 | T_SDRAM_D5 | SDRAM #2 data bit 5 (bidir) |
-| 11 | P1.7 | C19 | 7 | T_SDRAM_D6 | SDRAM #2 data bit 6 (bidir) | 12 | P1.8 | B19 | 7 | T_SDRAM_D7 | SDRAM #2 data bit 7 (bidir) |
-| 13 | P1.9 | A21 | 7 | T_SDRAM_D15 | SDRAM #2 data bit 15 (bidir) | 14 | P1.10 | A20 | 7 | T_SDRAM_D14 | SDRAM #2 data bit 14 (bidir) |
-| 15 | P1.11 | A19 | 7 | (Tang VIN) | Tang SDRAM VIN → carrier 3V3 (FPGA ball unused) | 16 | P1.12 | A18 | 7 | (Tang GND) | Tang SDRAM GND → carrier GND (FPGA ball unused) |
-| 17 | P1.13 | C17 | 7 | T_SDRAM_D13 | SDRAM #2 data bit 13 (bidir) | 18 | P1.14 | B18 | 7 | T_SDRAM_D12 | SDRAM #2 data bit 12 (bidir) |
-| 19 | P1.15 | C16 | 7 | T_SDRAM_D11 | SDRAM #2 data bit 11 (bidir) | 20 | P1.16 | B17 | 7 | T_SDRAM_D10 | SDRAM #2 data bit 10 (bidir) |
-| 21 | P1.17 | A17 | 7 | T_SDRAM_D9 | SDRAM #2 data bit 9 (bidir) | 22 | P1.18 | A16 | 7 | T_SDRAM_D8 | SDRAM #2 data bit 8 (bidir) |
-| 23 | P1.19 | B15 | 7 | O_SDRAM_A12 | SDRAM #2 address bit 12 | 24 | P1.20 | A15 | 7 | O_SDRAM_CLK | SDRAM #2 clock |
-| 25 | P1.21 | C15 | 7 | O_SDRAM_A9 | SDRAM #2 address bit 9 | 26 | P1.22 | C14 | 7 | O_SDRAM_A11 | SDRAM #2 address bit 11 |
-| 27 | P1.23 | C13 | 8 | O_SDRAM_A7 | SDRAM #2 address bit 7 | 28 | P1.24 | B13 | 8 | O_SDRAM_A8 | SDRAM #2 address bit 8 |
-| 29 | P1.25 | C12 | 8 | O_SDRAM_A5 | SDRAM #2 address bit 5 | 30 | P1.26 | C11 | 8 | O_SDRAM_A6 | SDRAM #2 address bit 6 |
-| 31 | P1.27 | A13 | 8 | O_SDRAM_WE_N | SDRAM #2 write enable (active-low) | 32 | P1.28 | A12 | 8 | O_SDRAM_A4 | SDRAM #2 address bit 4 |
-| 33 | P1.29 | B11 | 8 | O_SDRAM_LDM | SDRAM #2 lower-byte data mask | 34 | P1.30 | A11 | 8 | O_SDRAM_UDM | SDRAM #2 upper-byte data mask |
-| 35 | P1.31 | B10 | 8 | O_SDRAM_CAS_N | SDRAM #2 column-addr strobe (active-low) | 36 | P1.32 | A10 | 8 | O_SDRAM_RAS_N | SDRAM #2 row-addr strobe (active-low) |
-| 37 | P1.33 | C10 | 8 | O_SDRAM_CS0_N | SDRAM #2 chip select (active-low; single CS — module has no CS1) | 38 | P1.34 | B9 | 8 | O_SDRAM_BA0 | SDRAM #2 bank select 0 |
-| 39 | P1.35 | A9 | 8 | O_SDRAM_BA1 | SDRAM #2 bank select 1 | 40 | P1.36 | A8 | 8 | O_SDRAM_A10 | SDRAM #2 address bit 10 |
-| 41 | P1.37 | A7 | 8 | O_SDRAM_A0 | SDRAM #2 address bit 0 | 42 | P1.38 | A6 | 8 | O_SDRAM_A1 | SDRAM #2 address bit 1 |
-| 43 | P1.39 | B7 | 8 | O_SDRAM_A2 | SDRAM #2 address bit 2 | 44 | P1.40 | B6 | 8 | O_SDRAM_A3 | SDRAM #2 address bit 3 |
-| 45 |  | B5 | 8 |  |  | 46 |  | A5 | 8 |  |  |
-| 47 | J1.1 | B4 | 8 | T_SD_CARD_DAT3 | SD-card DAT3 (SD_D3) | 48 | J1.7 | A4 | 8 | (SD 3V3) | SD-card 3V3 → carrier (FPGA ball unused) |
-| 49 | J1.2 | C5 | 8 | O_SD_CARD_CLK | SD-card clock (SD_CLK) | 50 | J1.8 | C4 | 8 | (SD GND) | SD-card GND → carrier (FPGA ball unused) |
-| 51 | J1.3 | A3 | 8 | T_SD_CARD_DAT1 | SD-card DAT1 (SD_D1) | 52 | J1.9 | A2 | 8 |  | SD-card NC (unused) |
-| 53 | J1.4 | B2 | 8 |  | SD-card NC (unused) | 54 | J1.10 | B1 | 8 | T_SD_CARD_DAT0 | SD-card DAT0 (SD_D0) |
-| 55 | J1.5 | D1 | 8 | (SD GND) | SD-card GND → carrier (FPGA ball unused) | 56 | J1.11 | C1 | 8 | T_SD_CARD_CMD | SD-card command (SD_CMD) |
-| 57 | J1.6 | E2 | 8 | (SD VCC) | SD-card 3V3 → carrier (FPGA ball unused) | 58 | J1.12 | E1 | 8 | T_SD_CARD_DAT2 | SD-card DAT2 (SD_D2) |
-| 59 |  | GND |  | GND | ground | 60 |  | GND |  | GND | ground |
-| 61 |  | GND |  | GND | ground | 62 |  | GND |  | GND | ground |
+| 5 |  | GND | NA | GND | ground | 6 |  | GND | NA | GND | ground |
+| 7 | J1.1 | C21 | 7 | O_FLASH_CS_N | SF3 ~CS (chip select) | 8 | J1.7 | B22 | 7 | T_FLASH_IO3 | SF3 DQ3 / HOLD# (high in single-lane phases) |
+| 9 | J1.2 | B23 | 7 | T_FLASH_IO0 | SF3 DQ0 / MOSI | 10 | J1.8 | A23 | 7 | T_FLASH_IO2 | SF3 DQ2 / WP# (high in single-lane phases) |
+| 11 | J1.3 | B21 | 7 | T_FLASH_IO1 | SF3 DQ1 / MISO | 12 | J1.9 | A22 | 7 |  | SF3 NC (unused) |
+| 13 | J1.4 | C19 | 7 | O_FLASH_CLK | SF3 SCK (clock) | 14 | J1.10 | B19 | 7 |  | SF3 NC (unused) |
+| 15 | J1.5 | A21 | 7 | (SF3 GND) | SF3 GND → carrier (FPGA ball unused) | 16 | J1.11 | A20 | 7 | (SF3 GND) | SF3 GND → carrier (FPGA ball unused) |
+| 17 | J1.6 | A19 | 7 | (SF3 VCC) | SF3 VCC → carrier (FPGA ball unused) | 18 | J1.12 | A18 | 7 | (SF3 VCC) | SF3 VCC → carrier (FPGA ball unused) |
+| 19 | PIN1 | C17 | 7 | (CP2102 3V3) | module 3V3 out → FPGA unused input (reserved; do not drive) | 20 |  | B18 | 7 |  |  |
+| 21 | PIN2 | C16 | 7 | I_UART_RXD | CP2102 TXD → FPGA RX (module PIN2) | 22 |  | B17 | 7 |  |  |
+| 23 | PIN3 | A17 | 7 | O_UART_TXD | FPGA TX → CP2102 RXD (module PIN3) | 24 |  | A16 | 7 |  |  |
+| 25 | PIN4 | B15 | 7 | O_UART_GND | CP2102 GND — FPGA drives low (module PIN4) | 26 |  | A15 | 7 |  |  |
+| 27 | PIN5 | C15 | 7 | (CP2102 +5V) | module +5V out → do not insert (NC) | 28 |  | C14 | 7 |  |  |
+| 29 | J2.1 | C13 | 8 | O_VGA_R[0] | VGA R0 | 30 | J2.12 | B13 | 8 | O_VGA_B[0] | VGA B0 |
+| 31 | J2.2 | C12 | 8 | O_VGA_R[1] | VGA R1 | 32 | J2.11 | C11 | 8 | O_VGA_B[1] | VGA B1 |
+| 33 | J2.3 | A13 | 8 | O_VGA_R[2] | VGA R2 | 34 | J2.10 | A12 | 8 | O_VGA_B[2] | VGA B2 |
+| 35 | J2.4 | B11 | 8 | O_VGA_R[3] | VGA R3 | 36 | J2.9 | A11 | 8 | O_VGA_B[3] | VGA B3 |
+| 37 | J2.5 | B10 | 8 | (VGA GND) | VGA GND → carrier (FPGA ball unused) | 38 | J2.8 | A10 | 8 | (VGA GND) | VGA GND → carrier (FPGA ball unused) |
+| 39 | J2.6 | C10 | 8 | (VGA 3V3) | VGA 3V3 → carrier (FPGA ball unused) | 40 | J2.7 | B9 | 8 | (VGA 3V3) | VGA 3V3 → carrier (FPGA ball unused) |
+| 41 | J3.1 | A9 | 8 | O_VGA_G[0] | VGA G0 | 42 | J3.12 | A8 | 8 | O_VGA_HSYNC | VGA HSYNC |
+| 43 | J3.2 | A7 | 8 | O_VGA_G[1] | VGA G1 | 44 | J3.11 | A6 | 8 | O_VGA_VSYNC | VGA VSYNC |
+| 45 | J3.3 | B7 | 8 | O_VGA_G[2] | VGA G2 | 46 | J3.10 | B6 | 8 |  | VGA NC (unused) |
+| 47 | J3.4 | B5 | 8 | O_VGA_G[3] | VGA G3 | 48 | J3.9 | A5 | 8 |  | VGA NC (unused) |
+| 49 | J3.5 | B4 | 8 | (VGA GND) | VGA GND → carrier (FPGA ball unused) | 50 | J3.8 | A4 | 8 | (VGA GND) | VGA GND → carrier (FPGA ball unused) |
+| 51 | J3.6 | C5 | 8 | (VGA 3V3) | VGA 3V3 → carrier (FPGA ball unused) | 52 | J3.7 | C4 | 8 | (VGA 3V3) | VGA 3V3 → carrier (FPGA ball unused) |
+| 53 |  | A3 | 8 |  |  | 54 |  | A2 | 8 |  |  |
+| 55 |  | B2 | 8 |  |  | 56 |  | B1 | 8 |  |  |
+| 57 |  | D1 | 8 |  |  | 58 |  | C1 | 8 |  |  |
+| 59 |  | E2 | 8 |  |  | 60 |  | E1 | 8 |  |  |
+| 61 |  | GND | NA | GND | ground | 62 |  | GND | NA | GND | ground |
 | 63 |  | VIN |  | VIN | VIN (raw input supply) | 64 |  | VIN |  | VIN | VIN (raw input supply) |
 
-#### CONN B - high-column balls, FPGA banks 3 & 4  (board silk: J5 / schematic U5)
+#### CONN B - high-column balls, FPGA banks 3 & 4  (J5, schematic U5; carrier CN1: Tang SDRAM, microSD)
 | CONN Pin | PMOD Pin | Ball | Bank | Signal | Description | CONN Pin | PMOD Pin | Ball | Bank | Signal | Description |
 |--:|:--|:--|:--:|:--|:--|--:|:--|:--|:--:|:--|:--|
-| 1 |  | 3V3 |  | 3V3 | 3.3 V supply | 2 |  | 3V3 |  | 3V3 | 3.3 V supply |
+| 1 |  | GND |  | GND | ground | 2 |  | GND |  | GND | ground |
 | 3 |  | 3V3 |  | 3V3 | 3.3 V supply | 4 |  | 3V3 |  | 3V3 | 3.3 V supply |
-| 5 | J1.1 | AF24 | 4 | O_FLASH_CS_N | SF3 ~CS (chip select) | 6 | J1.7 | AF25 | 4 | T_FLASH_IO3 | SF3 DQ3 / HOLD# (high in single-lane phases) |
-| 7 | J1.2 | AC21 | 4 | T_FLASH_IO0 | SF3 DQ0 / MOSI | 8 | J1.8 | AD21 | 4 | T_FLASH_IO2 | SF3 DQ2 / WP# (high in single-lane phases) |
-| 9 | J1.3 | AE23 | 4 | T_FLASH_IO1 | SF3 DQ1 / MISO | 10 | J1.9 | AF23 | 4 |  | SF3 NC (unused) |
-| 11 | J1.4 | AE22 | 4 | O_FLASH_CLK | SF3 SCK (clock) | 12 | J1.10 | AF22 | 4 |  | SF3 NC (unused) |
-| 13 | J1.5 | AD20 | 4 | (SF3 GND) | SF3 GND → carrier GND (not FPGA I/O) | 14 | J1.11 | AE21 | 4 | (SF3 GND) | SF3 GND → carrier GND (not FPGA I/O) |
-| 15 | J1.6 | AF20 | 4 | (SF3 VCC) | SF3 VCC → carrier 3V3 (not FPGA I/O) | 16 | J1.12 | AF21 | 4 | (SF3 VCC) | SF3 VCC → carrier 3V3 (not FPGA I/O) |
-| 17 | PIN1 | AE19 | 4 | (CP2102 3V3) | module 3V3 out → FPGA unused input (reserved; do not drive) | 18 |  | AF19 | 4 |  |  |
-| 19 | PIN2 | AC19 | 4 | I_UART_RXD | CP2102 TXD → FPGA RX (module PIN2) | 20 |  | AD19 | 4 |  |  |
-| 21 | PIN3 | AE18 | 4 | O_UART_TXD | FPGA TX → CP2102 RXD (module PIN3) | 22 |  | AF18 | 4 |  |  |
-| 23 | PIN4 | AC18 | 4 | O_UART_GND | CP2102 GND — FPGA drives low (module PIN4) | 24 |  | AD18 | 4 |  |  |
-| 25 | PIN5 | AE17 | 4 | (CP2102 +5V) | DO NOT INSERT — 5 V would damage the ball (module PIN5) | 26 |  | AF17 | 4 |  |  |
-| 27 | J2.1 | AC17 | 4 | O_VGA_R[0] | VGA R0 | 28 | J2.7 | AD17 | 4 | (VGA 3V3) | VGA 3V3 → carrier (FPGA ball unused) |
-| 29 | J2.2 | AF15 | 4 | O_VGA_R[1] | VGA R1 | 30 | J2.8 | AF16 | 4 | (VGA GND) | VGA GND → carrier (FPGA ball unused) |
-| 31 | J2.3 | AC16 | 4 | O_VGA_R[2] | VGA R2 | 32 | J2.9 | AD16 | 4 | O_VGA_B[3] | VGA B3 |
-| 33 | J2.4 | AE14 | 4 | O_VGA_R[3] | VGA R3 | 34 | J2.10 | AE15 | 4 | O_VGA_B[2] | VGA B2 |
-| 35 | J2.5 | AC15 | 4 | (VGA GND) | VGA GND → carrier (FPGA ball unused) | 36 | J2.11 | AD15 | 4 | O_VGA_B[1] | VGA B1 |
-| 37 | J2.6 | AC14 | 4 | (VGA 3V3) | VGA 3V3 → carrier (FPGA ball unused) | 38 | J2.12 | AD14 | 4 | O_VGA_B[0] | VGA B0 |
-| 39 | J3.1 | AF11 | 3 | O_VGA_G[0] | VGA G0 | 40 | J3.7 | AF12 | 3 | (VGA 3V3) | VGA 3V3 → carrier (FPGA ball unused) |
-| 41 | J3.2 | AC10 | 3 | O_VGA_G[1] | VGA G1 | 42 | J3.8 | AD10 | 3 | (VGA GND) | VGA GND → carrier (FPGA ball unused) |
-| 43 | J3.3 | AE9 | 3 | O_VGA_G[2] | VGA G2 | 44 | J3.9 | AF9 | 3 |  | VGA NC (unused) |
-| 45 | J3.4 | AF7 | 3 | O_VGA_G[3] | VGA G3 | 46 | J3.10 | AF8 | 3 |  | VGA NC (unused) |
-| 47 | J3.5 | AE7 | 3 | (VGA GND) | VGA GND → carrier (FPGA ball unused) | 48 | J3.11 | AF6 | 3 | O_VGA_VSYNC | VGA VSYNC |
-| 49 | J3.6 | AE5 | 3 | (VGA 3V3) | VGA 3V3 → carrier (FPGA ball unused) | 50 | J3.12 | AE6 | 3 | O_VGA_HSYNC | VGA HSYNC |
-| 51 |  | AD5 | 3 |  |  | 52 |  | AD6 | 3 |  |  |
-| 53 |  | AF4 | 3 |  |  | 54 |  | AF5 | 3 |  |  |
-| 55 |  | AD3 | 3 |  |  | 56 |  | AE3 | 3 |  |  |
-| 57 |  | AC4 | 3 |  |  | 58 |  | AD4 | 3 |  |  |
-| 59 |  | GND |  | GND | ground | 60 |  | GND |  | GND | ground |
+| 5 |  | GND |  | GND | ground | 6 |  | GND |  | GND | ground |
+| 7 | P1.1 | AF24 | 4 | T_SDRAM_D0 | SDRAM #2 data bit 0 (bidir) | 8 | P1.2 | AF25 | 4 | T_SDRAM_D1 | SDRAM #2 data bit 1 (bidir) |
+| 9 | P1.3 | AC21 | 4 | T_SDRAM_D2 | SDRAM #2 data bit 2 (bidir) | 10 | P1.4 | AD21 | 4 | T_SDRAM_D3 | SDRAM #2 data bit 3 (bidir) |
+| 11 | P1.5 | AE23 | 4 | T_SDRAM_D4 | SDRAM #2 data bit 4 (bidir) | 12 | P1.6 | AF23 | 4 | T_SDRAM_D5 | SDRAM #2 data bit 5 (bidir) |
+| 13 | P1.7 | AE22 | 4 | T_SDRAM_D6 | SDRAM #2 data bit 6 (bidir) | 14 | P1.8 | AF22 | 4 | T_SDRAM_D7 | SDRAM #2 data bit 7 (bidir) |
+| 15 | P1.9 | AD20 | 4 | T_SDRAM_D15 | SDRAM #2 data bit 15 (bidir) | 16 | P1.10 | AE21 | 4 | T_SDRAM_D14 | SDRAM #2 data bit 14 (bidir) |
+| 17 | P1.11 | AF20 | 4 | (SDRAM VIN) | Tang VIN → carrier (FPGA ball unused) | 18 | P1.12 | AF21 | 4 | (SDRAM GND) | Tang GND → carrier (FPGA ball unused) |
+| 19 | P1.13 | AE19 | 4 | T_SDRAM_D13 | SDRAM #2 data bit 13 (bidir) | 20 | P1.14 | AF19 | 4 | T_SDRAM_D12 | SDRAM #2 data bit 12 (bidir) |
+| 21 | P1.15 | AC19 | 4 | T_SDRAM_D11 | SDRAM #2 data bit 11 (bidir) | 22 | P1.16 | AD19 | 4 | T_SDRAM_D10 | SDRAM #2 data bit 10 (bidir) |
+| 23 | P1.17 | AE18 | 4 | T_SDRAM_D9 | SDRAM #2 data bit 9 (bidir) | 24 | P1.18 | AF18 | 4 | T_SDRAM_D8 | SDRAM #2 data bit 8 (bidir) |
+| 25 | P1.19 | AC18 | 4 | O_SDRAM_A12 | SDRAM #2 address bit 12 | 26 | P1.20 | AD18 | 4 | O_SDRAM_CLK | SDRAM #2 clock |
+| 27 | P1.21 | AE17 | 4 | O_SDRAM_A9 | SDRAM #2 address bit 9 | 28 | P1.22 | AF17 | 4 | O_SDRAM_A11 | SDRAM #2 address bit 11 |
+| 29 | P1.23 | AC17 | 4 | O_SDRAM_A7 | SDRAM #2 address bit 7 | 30 | P1.24 | AD17 | 4 | O_SDRAM_A8 | SDRAM #2 address bit 8 |
+| 31 | P1.25 | AF15 | 4 | O_SDRAM_A5 | SDRAM #2 address bit 5 | 32 | P1.26 | AF16 | 4 | O_SDRAM_A6 | SDRAM #2 address bit 6 |
+| 33 | P1.27 | AC16 | 4 | O_SDRAM_WE_N | SDRAM #2 write enable (active-low) | 34 | P1.28 | AD16 | 4 | O_SDRAM_A4 | SDRAM #2 address bit 4 |
+| 35 | P1.29 | AE14 | 4 | O_SDRAM_LDM | SDRAM #2 lower-byte data mask | 36 | P1.30 | AE15 | 4 | O_SDRAM_UDM | SDRAM #2 upper-byte data mask |
+| 37 | P1.31 | AC15 | 4 | O_SDRAM_CAS_N | SDRAM #2 column-addr strobe (active-low) | 38 | P1.32 | AD15 | 4 | O_SDRAM_RAS_N | SDRAM #2 row-addr strobe (active-low) |
+| 39 | P1.33 | AC14 | 4 | O_SDRAM_CS0_N | SDRAM #2 chip select (active-low; single CS — module has no CS1) | 40 | P1.34 | AD14 | 4 | O_SDRAM_BA0 | SDRAM #2 bank select 0 |
+| 41 | P1.35 | AF11 | 3 | O_SDRAM_BA1 | SDRAM #2 bank select 1 | 42 | P1.36 | AF12 | 3 | O_SDRAM_A10 | SDRAM #2 address bit 10 |
+| 43 | P1.37 | AC10 | 3 | O_SDRAM_A0 | SDRAM #2 address bit 0 | 44 | P1.38 | AD10 | 3 | O_SDRAM_A1 | SDRAM #2 address bit 1 |
+| 45 | P1.39 | AE9 | 3 | O_SDRAM_A2 | SDRAM #2 address bit 2 | 46 | P1.40 | AF9 | 3 | O_SDRAM_A3 | SDRAM #2 address bit 3 |
+| 47 |  | AF7 | 3 |  |  | 48 |  | AF8 | 3 |  |  |
+| 49 | J1.1 | AE7 | 3 | T_SD_CARD_DAT3 | SD-card DAT3 (SD_D3) | 50 | J1.12 | AF6 | 3 | T_SD_CARD_DAT2 | SD-card DAT2 (SD_D2) |
+| 51 | J1.2 | AE5 | 3 | O_SD_CARD_CLK | SD-card clock (SD_CLK) | 52 | J1.11 | AE6 | 3 | T_SD_CARD_CMD | SD-card command (SD_CMD) |
+| 53 | J1.3 | AD5 | 3 | T_SD_CARD_DAT1 | SD-card DAT1 (SD_D1) | 54 | J1.10 | AD6 | 3 | T_SD_CARD_DAT0 | SD-card DAT0 (SD_D0) |
+| 55 | J1.4 | AF4 | 3 |  | SD-card NC (unused) | 56 | J1.9 | AF5 | 3 |  | SD-card NC (unused) |
+| 57 | J1.5 | AD3 | 3 | (SD GND) | SD-card GND → carrier (FPGA ball unused) | 58 | J1.8 | AE3 | 3 | (SD GND) | SD-card GND → carrier (FPGA ball unused) |
+| 59 | J1.6 | AC4 | 3 | (SD 3V3) | SD-card 3V3 → carrier (FPGA ball unused) | 60 | J1.7 | AD4 | 3 | (SD 3V3) | SD-card 3V3 → carrier (FPGA ball unused) |
 | 61 |  | GND |  | GND | ground | 62 |  | GND |  | GND | ground |
 | 63 |  | VIN |  | VIN | VIN (raw input supply) | 64 |  | VIN |  | VIN | VIN (raw input supply) |
 
@@ -910,16 +918,16 @@ connector / gender / BOM detail is in the **Carrier Board** section.
 
 ### Connector map — what docks where
 
-J4/J5 are 2×32 **female** headers: pins 1–4 = 3V3, 59–62 = GND, 63–64 = VIN; pins 5–58 are
-FPGA I/O. Bracket width is illustrative, not to scale.
+J4/J5 are 2×32 **female** headers on the side opposite the FPGA: pins 1–2, 5–6 and 61–62 = GND,
+3–4 = 3V3, 63–64 = VIN; pins 7–60 are FPGA I/O. Bracket width is illustrative, not to scale.
 
 ```
-CONN A (J4) · banks 7 & 8
-  [1–4 3V3] [ 5–44  Tang SDRAM V1.1  (~38 sig) ] [45–46 —] [47–58 microSD 4-bit] [59–62 GND] [63–64 VIN]
+CONN A (J4, carrier CN2) · banks 7 & 8
+  [1–2 GND] [3–4 3V3] [5–6 GND] [7–18 SF3 NOR] [19–27 CP2102 UART*] [29–40 VGA J2] [41–52 VGA J3] [53–60 —] [61–62 GND] [63–64 VIN]
 
-CONN B (J5) · banks 3 & 4
-  [1–4 3V3] [5–16 SF3 NOR] [17–25 CP2102 UART*] [27–38 VGA J2] [39–50 VGA J3] [51–58 —] [59–62 GND] [63–64 VIN]
-  * CP2102 is a 1×5 module on the ODD row only (pins 17/19/21/23/25)
+CONN B (J5, carrier CN1) · banks 3 & 4
+  [1–2 GND] [3–4 3V3] [5–6 GND] [ 7–46  Tang SDRAM V1.1  (~38 sig) ] [47–48 —] [49–60 microSD 4-bit] [61–62 GND] [63–64 VIN]
+  * CP2102 is a 1×5 module on the ODD row only (pins 19/21/23/25/27)
 ```
 
 ### Power — where you provide it, and from what
@@ -954,11 +962,11 @@ Rail C — CP2102 UART   (self-powered, isolated)
 
 | Module | Connector | FPGA signals | Power | Mating |
 |---|---|---|---|---|
-| Sipeed Tang SDRAM V1.1 | CONN A 5–44 | ~38 — D[15:0], A[12:0], BA[1:0], CLK/CS#/RAS#/CAS#/WE#, LDQM/UDQM | VIN=`P1.11`, GND=`P1.12` → carrier | module **female** (carrier male-up) |
-| iCESugar Pmod-SDCARD | CONN A 47–58 | 6 — SD_CLK, SD_CMD, SD_D0–3 | `J1.5–8` → carrier | module male |
-| Pmod SF3 (NOR) | CONN B 5–16 | 6 — CS#, CLK, DQ0–3 | `J1.5/6/11/12` → carrier | module male |
-| CP2102 UART | CONN B 17–25 (odd) | TXD→`I_UART_RXD` (AC19), RXD←`O_UART_TXD` (AE18) | **self (USB)**; GND=`O_UART_GND` driven (AC18) | module male; **+5V do-not-insert** |
-| iCESugar Pmod-VGA | CONN B 27–50 | 14 — R/G/B[3:0], HSYNC, VSYNC | J2/J3 pins 5–8 → carrier | module male |
+| Sipeed Tang SDRAM V1.1 | CONN B 7–46 | ~38 — D[15:0], A[12:0], BA[1:0], CLK/CS#/RAS#/CAS#/WE#, LDQM/UDQM | VIN=`P1.11`, GND=`P1.12` → carrier | module **female** (carrier male-up) |
+| iCESugar Pmod-SDCARD | CONN B 49–60 | 6 — SD_CLK, SD_CMD, SD_D0–3 | `J1.5–8` → carrier | module male |
+| Pmod SF3 (NOR) | CONN A 7–18 | 6 — CS#, CLK, DQ0–3 | `J1.5/6/11/12` → carrier | module male |
+| CP2102 UART | CONN A 19–27 (odd) | TXD→`I_UART_RXD` (C16), RXD←`O_UART_TXD` (A17) | **self (USB)**; GND=`O_UART_GND` driven (B15) | module male; **+5V do-not-insert** |
+| iCESugar Pmod-VGA | CONN A 29–52 | 14 — R/G/B[3:0], HSYNC, VSYNC | J2/J3 pins 5–8 → carrier | module male |
 
 ---
 
@@ -970,6 +978,7 @@ committed (the tracked prepare-commit-msg hook auto-applies only the area tag, n
 
 | Date | Commit | Change | Author |
 |------|--------|--------|--------|
+| 2026-11-19 | (pending) | **Carrier pin map follows the real headers; iterative divider; board ready to order.** (1) The QMTECH headers carry FPGA I/O on pins 7-60 (1-2, 5-6, 61-62 GND; 3-4 3V3; 63-64 VIN), not 5-58, and the stacked boards put carrier CN1 on J5 (U5) and CN2 on J4 (U4); the iCESugar Pmods number their second row backwards. The FPGA pins moved instead of the PCB: `syn/fpga_top.qsf` (67 locations) and `snes/syn/snes_board_top.qsf` follow the new map, and the J4/J5 tables, the block diagram and `doc/carrier_board_layout.svg` are regenerated. (2) The rebase onto `e369f2ba` (MFHI/MFLO) made the combinational divider live: 84 % LEs, -159.9 ns setup. `mips32_1` now divides in `alu_divide` (one bit per clock, EX held 33 cycles); the fit is back to 109,869 LEs (73 %), CPU setup +5.600 ns (Fmax 29.07 MHz), hold +0.134 ns, default fitter seed. `stage0_boot_check`, `stage0_boot_check_cpu` and `uart_echo_check` pass. (3) The carrier regulator is an AMS1117-3.3 (core-board VIN is 5 V), JLCPCB assembly files are generated, and the release passes ERC/DRC/parity. Not programmed. | Kyle D. Gilsdorf |
 | 2026-11-18 | `7a4ae1d4` | **Stage-0 echo no longer traps; UART checked end to end.** `sw/` built `-march=mips32r2`, so GCC compiled the `(char)` cast in `uart_getc_blocking` to `SEB`; `mips32_1` does not implement the Release 2 `SPECIAL3` instructions and raises Reserved Instruction (ExcCode 10) for them, so on the first received byte core 0 went to the BEV general vector and the echo stopped. `sw/` now builds `-march=mips32`; neither image contains a `SPECIAL3` word. New `make uart_echo_check` (see **Stage-0 Boot Check**) decodes the UART pins at 9600 8N1 and found the fault; it passes with the fix, and `stage0_boot_check` and `stage0_boot_check_cpu` still pass. `make bit` rebuilt the SOF with the fixed image: 105,773 LEs, every corner meets timing (setup +6.646 ns, hold +0.144 ns). Not programmed. | Kyle D. Gilsdorf |
 | 2026-11-07 | (pending) | `FEAT-003`: `fpga_top.qsf` lists `mips32_1x4_irq_ctrl.sv`, which serves `0x1FFE_0000-0x1FFE_00FF` inside `mips32_1x4`. With the `mips32_1` load and interrupt fixes from the same work, `make stage0_boot_check_cpu` passes all three runs. A Quartus 18.0 fit of this design takes 100,849 LEs, 30,584 registers and 414,720 memory bits, with worst setup slack +4.709 ns and worst hold slack +0.087 ns; it has not been programmed. `stage0_boot_tb` recorded `ex_pc` on bubbles too, so its park check depended on the cycle a run ended; it now records only valid instructions. | KDG |
 | 2026-11-01 | (pending) | **BUG-029 resolved:** while the instruction and data ports requested SDRAM in the same idle cycle, the instruction request won but the data port still saw `HREADY=1`; its address was dropped and its data phase could sample the previous read register. `w_d_HREADY` now stays low for the losing data request. The GX150 BFM issues back-to-back concurrent traffic, fails on any SDRAM shadow mismatch, and passes with 0 stale reads and 0 SDRAM protocol violations; SDRAM #2 region tests also pass without idle spacing. | Kyle D. Gilsdorf |

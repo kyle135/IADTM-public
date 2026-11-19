@@ -1,0 +1,12 @@
+Comment,Designator,Footprint,JLCPCB Part #
+CL32B106KBJNNNE,C1,C_1210_3225Metric,C138687
+CL31A226KAHNNNE,"C3,C4",C_1206_3216Metric,C12891
+TSW-132-07-G-D,CN1,PinHeader_2x32_P2.54mm_Vertical,
+TSW-132-07-G-D,CN2,PinHeader_2x32_P2.54mm_Vertical,
+TSM-120-01-L-DV,CN3,PinHeader_2x20_P2.54mm_Vertical_SMD,
+SSM-106-L-DV,CN4,PinSocket_2x06_P2.54mm_Vertical_SMD,
+SSM-106-L-DV,CN5,PinSocket_2x06_P2.54mm_Vertical_SMD,
+SSM-105-L-SV,CN6,PinSocket_1x05_P2.54mm_Vertical_SMD_Pin1Left,
+SSM-106-L-DV,CN7,PinSocket_2x06_P2.54mm_Vertical_SMD,
+SSM-106-L-DV,CN8,PinSocket_2x06_P2.54mm_Vertical_SMD,
+AMS1117-3.3,U1,SOT-223-3_TabPin2,C6186

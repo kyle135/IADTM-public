@@ -703,14 +703,14 @@
 		)
 		(embedded_fonts no)
 	)
-	(symbol "AP63203WU-7"
+	(symbol "AMS1117-3.3"
 		(pin_names (offset 0.508))
 		(exclude_from_sim no)
 		(in_bom yes)
 		(on_board yes)
-		(property "Reference" "U" (at 0 6.350 0)
+		(property "Reference" "U" (at 0 5.080 0)
 			(effects (font (size 1.27 1.27))))
-		(property "Value" "AP63203WU-7" (at 0 -6.350 0)
+		(property "Value" "AMS1117-3.3" (at 0 -5.080 0)
 			(effects (font (size 1.27 1.27))))
 		(property "Footprint" "" (at 0 0 0)
 			(effects (font (size 1.27 1.27)) (hide yes)))
@@ -718,42 +718,27 @@
 			(effects (font (size 1.27 1.27)) (hide yes)))
 		(property "Description" "" (at 0 0 0)
 			(effects (font (size 1.27 1.27)) (hide yes)))
-		(symbol "AP63203WU-7_0_1"
-			(rectangle (start 0 5.080) (end 17.780 -5.080)
+		(symbol "AMS1117-3.3_0_1"
+			(rectangle (start 0 3.810) (end 15.240 -3.810)
 				(stroke (width 0.254) (type default))
 				(fill (type background)))
 		)
-		(symbol "AP63203WU-7_1_1"
+		(symbol "AMS1117-3.3_1_1"
 			(pin passive line
-				(at -2.540 2.540 0)
+				(at -2.540 1.270 0)
 				(length 2.54)
-				(name "VIN" (effects (font (size 1.016 1.016))))
+				(name "VI" (effects (font (size 1.016 1.016))))
 				(number "3" (effects (font (size 1.016 1.016)))))
 			(pin passive line
-				(at -2.540 0.000 0)
-				(length 2.54)
-				(name "EN" (effects (font (size 1.016 1.016))))
-				(number "2" (effects (font (size 1.016 1.016)))))
-			(pin passive line
-				(at -2.540 -2.540 0)
+				(at -2.540 -1.270 0)
 				(length 2.54)
 				(name "GND" (effects (font (size 1.016 1.016))))
-				(number "4" (effects (font (size 1.016 1.016)))))
-			(pin passive line
-				(at 20.320 2.540 180)
-				(length 2.54)
-				(name "BST" (effects (font (size 1.016 1.016))))
-				(number "6" (effects (font (size 1.016 1.016)))))
-			(pin passive line
-				(at 20.320 0.000 180)
-				(length 2.54)
-				(name "SW" (effects (font (size 1.016 1.016))))
-				(number "5" (effects (font (size 1.016 1.016)))))
-			(pin passive line
-				(at 20.320 -2.540 180)
-				(length 2.54)
-				(name "FB" (effects (font (size 1.016 1.016))))
 				(number "1" (effects (font (size 1.016 1.016)))))
+			(pin passive line
+				(at 17.780 1.270 180)
+				(length 2.54)
+				(name "VO" (effects (font (size 1.016 1.016))))
+				(number "2" (effects (font (size 1.016 1.016)))))
 		)
 		(embedded_fonts no)
 	)
@@ -778,40 +763,6 @@
 				(fill (type background)))
 		)
 		(symbol "CAPACITOR_1_1"
-			(pin passive line
-				(at -2.540 0.000 0)
-				(length 2.54)
-				(name "~" (effects (font (size 1.016 1.016))))
-				(number "1" (effects (font (size 1.016 1.016)))))
-			(pin passive line
-				(at 10.160 0.000 180)
-				(length 2.54)
-				(name "~" (effects (font (size 1.016 1.016))))
-				(number "2" (effects (font (size 1.016 1.016)))))
-		)
-		(embedded_fonts no)
-	)
-	(symbol "INDUCTOR"
-		(pin_names (offset 0.508))
-		(exclude_from_sim no)
-		(in_bom yes)
-		(on_board yes)
-		(property "Reference" "L" (at 0 3.810 0)
-			(effects (font (size 1.27 1.27))))
-		(property "Value" "INDUCTOR" (at 0 -3.810 0)
-			(effects (font (size 1.27 1.27))))
-		(property "Footprint" "" (at 0 0 0)
-			(effects (font (size 1.27 1.27)) (hide yes)))
-		(property "Datasheet" "" (at 0 0 0)
-			(effects (font (size 1.27 1.27)) (hide yes)))
-		(property "Description" "" (at 0 0 0)
-			(effects (font (size 1.27 1.27)) (hide yes)))
-		(symbol "INDUCTOR_0_1"
-			(rectangle (start 0 2.540) (end 7.620 -2.540)
-				(stroke (width 0.254) (type default))
-				(fill (type background)))
-		)
-		(symbol "INDUCTOR_1_1"
 			(pin passive line
 				(at -2.540 0.000 0)
 				(length 2.54)
