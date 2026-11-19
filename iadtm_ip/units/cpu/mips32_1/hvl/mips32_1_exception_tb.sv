@@ -19,6 +19,10 @@
 //                cycles per divide.
 //   INT_DIV    : HW0 raised while DIV is in EX stays pending; the interrupt is taken on
 //                the next instruction, not on the divide, and Hi/Lo hold the result.
+//   FPU_STALL  : MUL.S $f1,$f1,$f2 (1.0 x 2.0) with a store right behind it (BUG-049):
+//                the op stays in EX for its whole latency and writes 2.0 once (a write per
+//                held cycle would keep doubling it), MFC1 right after reads 2.0, and the
+//                store reaches the data bus once.
 // The handlers copy EPC / BadVAddr / Cause into t1 / t2 / t3 and spin, except the
 // interrupt handler, which copies EPC and Cause and returns.
 // ============================================================================
@@ -71,11 +75,15 @@ module mips32_1_exception_env #(parameter int TEST = 0) (
 
     // Cycles a divide held EX.
     int div_hold_cycles = 0;
+    int fp_hold_cycles  = 0;
+    always @(posedge clk) if (rst_n && u_dut.cp1_hold) fp_hold_cycles <= fp_hold_cycles + 1;
     always @(posedge clk) if (rst_n && u_dut.w_div_hold) div_hold_cycles <= div_hold_cycles + 1;
 
     // Exceptions taken (ERET is not counted) and data-bus transfers started.
     int exc_count  = 0;
     int dbus_count = 0;
+    int dwr_count  = 0;
+    always @(posedge clk) if (rst_n && d_HSEL && d_HTRANS[1] && d_HWRITE) dwr_count <= dwr_count + 1;
     always @(posedge clk) if (rst_n && u_dut.exception_req) exc_count <= exc_count + 1;
     always @(posedge clk) if (rst_n && d_HSEL && d_HTRANS[1]) dbus_count <= dbus_count + 1;
 
@@ -223,6 +231,22 @@ module mips32_1_exception_env #(parameter int TEST = 0) (
                 rom[225] = 32'h400B_6800;      // mfc0  t3, Cause
                 rom[226] = 32'h4200_0018;      // eret
             end
+            10: begin
+                rom[0]  = 32'h3C08_2040;       // lui   t0, 0x2040 (CU1, BEV)
+                rom[1]  = 32'h4088_6000;       // mtc0  t0, Status
+                rom[2]  = 32'h3C05_A000;       // lui   a1, 0xA000 (kseg1: no TLB)
+                rom[3]  = 32'h2404_0055;       // addiu a0, zero, 0x55
+                rom[4]  = 32'h3C09_3F80;       // lui   t1, 0x3F80 (1.0f)
+                rom[5]  = 32'h4489_0800;       // mtc1  t1, $f1
+                rom[6]  = 32'h3C0C_4000;       // lui   t4, 0x4000 (2.0f)
+                rom[7]  = 32'h448C_1000;       // mtc1  t4, $f2
+                rom[9]  = 32'h4602_0842;       // mul.s $f1, $f1, $f2 (FPU latency stall)
+                rom[10] = 32'hACA4_0100;       // sw    a0, 0x100(a1)
+                rom[11] = 32'h440A_0800;       // mfc1  t2, $f1
+                rom[12] = 32'h24C6_0001;       // addiu a2, a2, 1
+                rom[13] = 32'h1000_FFFF;       // b .
+                load_handler(224);
+            end
             default: begin
                 rom[0] = 32'h2404_1234;        // addiu a0, zero, 0x1234
                 rom[1] = 32'h2406_0055;        // addiu a2, zero, 0x55
@@ -296,6 +320,13 @@ module mips32_1_exception_env #(parameter int TEST = 0) (
                 check(gpr(13) == 32'd2,         $sformatf("int on div: mfhi = 2 (%08h)", gpr(13)));
                 check(div_hold_cycles == 33,    $sformatf("int on div: the div ran once, 33 hold cycles (%0d)", div_hold_cycles));
             end
+            10: begin
+                check(exc_count == 0,           $sformatf("fpu stall: no exception (%0d taken, Cause %08h)", exc_count, gpr(11)));
+                check(dwr_count == 1,           $sformatf("fpu stall: the store behind MUL.S reaches the bus once (%0d)", dwr_count));
+                check(gpr(6) == 32'd1,          $sformatf("fpu stall: the next instruction runs once, a2 = 1 (%08h)", gpr(6)));
+                check(gpr(10) == 32'h4000_0000, $sformatf("fpu stall: 1.0 x 2.0 written once, mfc1 reads 2.0 (%08h)", gpr(10)));
+                check(fp_hold_cycles == 24,     $sformatf("fpu stall: MUL.S held in EX for 24 cycles plus its last (%0d)", fp_hold_cycles));
+            end
             7: begin
                 check(exc_count == 1,           $sformatf("break: one exception taken (%0d)", exc_count));
                 check(gpr(9)  == 32'hBFC0_0000, $sformatf("break: EPC = BREAK PC (%08h)", gpr(9)));
@@ -313,7 +344,7 @@ module mips32_1_exception_env #(parameter int TEST = 0) (
 endmodule
 
 module mips32_1_exception_tb;
-    localparam int N = 10;
+    localparam int N = 11;
     logic [N-1:0] done;
     int           pass [N];
     int           fail [N];
@@ -328,6 +359,7 @@ module mips32_1_exception_tb;
     mips32_1_exception_env #(.TEST(7)) u_env_break      (done[7], pass[7], fail[7]);
     mips32_1_exception_env #(.TEST(8)) u_env_divide     (done[8], pass[8], fail[8]);
     mips32_1_exception_env #(.TEST(9)) u_env_int_div    (done[9], pass[9], fail[9]);
+    mips32_1_exception_env #(.TEST(10)) u_env_fpu_stall (done[10], pass[10], fail[10]);
 
     initial begin
         wait (&done);

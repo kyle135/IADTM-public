@@ -344,6 +344,8 @@ module mips32_1
     wire         cp0_interrupt_pending; // CP0 has a pending, enabled HW/SW interrupt
     wire [D-1:0] cp1_rdata;             // CP1 FPR read data → WB mux
     wire         cp1_ready;             // CP1 result ready
+    wire         cp1_hold;              // CP1: hold the FP arithmetic op in EX
+    reg          ex_first;              // EX holds an instruction in its first EX cycle
     wire         cp1_usable;            // CP1 available (Status.CU1)
     wire [D-1:0] cp1_ctrl_rdata;        // CP1 ctrl reg read data → WB mux
     wire [7:0]   cp1_fcc;               // FCC[7:0] consumed by BC1T/BC1F branch decode
@@ -1142,10 +1144,11 @@ module mips32_1
 
     // An interrupt needs a precise return address and nothing to undo. A bubble has no PC, and
     // a load or store may already be on the bus, where re-running it would repeat the access.
-    // A divide would restart from the beginning. Such an interrupt waits for the next
-    // instruction that is none of these.
+    // A divide would restart from the beginning, and an FP operation (held in EX like a
+    // divide) would write its result twice. Such an interrupt waits for the next instruction
+    // that is none of these.
     assign exc_int  = cp0_interrupt_pending && ex_valid && !ex_mem_read && !ex_mem_write
-                      && !ex_div && cp1_ready;
+                      && !ex_div && !ex_fp_en && cp1_ready;
     assign exc_tlbl = ex_ifault || (ex_mem_read && (d_tlb_miss || d_tlb_invalid));
     assign exc_tlbs = ex_mem_write && (d_tlb_miss || d_tlb_invalid);
     assign exc_mod  = ex_mem_write && d_tlb_modified;
@@ -1190,8 +1193,17 @@ module mips32_1
     // cycle alu_divide is done; Hi and Lo are written (and forwarded to RD) on that cycle.
     assign w_div_hold    = ex_div && !w_div_done;
     assign w_div_hilo_wr = ex_div && w_div_done && !exception_taken;
-    assign ex_hold       = memory_stall | w_div_hold;
-    assign ex_stall = ex_hold | ~cp1_ready;             // stall while AHB busy, a divide runs, or FPU latency countdown active
+    assign ex_hold       = memory_stall | w_div_hold | cp1_hold;
+    assign ex_stall = ex_hold | ~cp1_ready;             // stall while AHB busy, a divide runs, or an FP op is held in EX
+
+    // EX advances on every edge without ex_hold, so the next cycle is the first EX cycle of
+    // what it captured (CP1 issues an FP op only then).
+    always_ff @(posedge i_clk) begin : EX_FIRST
+        if (!i_rst_n)
+            ex_first <= 1'b0;
+        else
+            ex_first <= !ex_hold || ex_flush;
+    end : EX_FIRST
     // Full-pipeline flush on any exception or ERET so the wrong-path instructions in
     // IF/ID/RD/EX are squashed before the vector / EPC fetch lands.
     assign ex_flush = exception_taken;
@@ -1611,6 +1623,7 @@ module mips32_1
         .cp1_wdata           ( cp1_core_wdata      ), // [I][D] FPR write data (GPR[rt] or memory)
         .cp1_rdata           ( cp1_rdata           ), // [O][D] FPR read data → write-back mux (MFC1)
         .cp1_ready           ( cp1_ready           ), // [O][1] CP1 result ready
+        .cp1_hold            ( cp1_hold            ), // [O][1] Hold the FP arithmetic op in EX
         .cp1_usable          ( cp1_usable          ), // [O][1] CP1 available (Status.CU1)
         //--------------------------------------------//---------------------------------
         // Control-Register Interface (CFC1 / CTC1)   // Direction, Size & Description(s)
@@ -1623,6 +1636,7 @@ module mips32_1
         // FP Arithmetic Interface                    // Direction, Size & Description(s)
         //--------------------------------------------//---------------------------------
         .cp1_fp_en           ( ex_fp_en            ), // [I][1] FP arithmetic instruction enable
+        .cp1_fp_first        ( ex_first            ), // [I][1] First EX cycle of the instruction in EX
         .cp1_fp_op           ( ex_fp_op            ), // [I][4] FP operation code
         .cp1_fp_fs           ( ex_fp_fs            ), // [I][O] Source FPR fs
         .cp1_fp_ft           ( ex_fp_ft            ), // [I][O] Source FPR ft
