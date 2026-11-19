@@ -76,10 +76,14 @@ module data_memory
     // S_IDLE:      Present the address phase and wait for HREADY acceptance.
     // S_DATA:      Data phase — drive HWDATA (store) or capture HRDATA (load).
     //              Wait for HREADY before completing.
+    // S_ADDR2:     Address phase of a second beat. SWL at offset 2 and SWR at offset 1
+    //              store three bytes, which AHB-Lite (no byte strobes) sends as a
+    //              halfword and a byte (BUG-038); the data phase is S_DATA again.
     //-----------------------------------------------------------------------------------
     typedef enum logic [1:0] {
-        S_IDLE = 2'b00,
-        S_DATA = 2'b10
+        S_IDLE  = 2'b00,
+        S_ADDR2 = 2'b01,
+        S_DATA  = 2'b10
     } state_t;
 
     state_t state_r, state_next;
@@ -93,6 +97,11 @@ module data_memory
     logic [D-1:0] wdata_r;             // Latched & byte-steered write data
     logic [D-1:0] reg_data_r;          // Latched register value for LWL/LWR merge
     logic         is_write_r;          // Latched write indicator
+    logic         cacheable_r;         // Latched HPROT[3] for a second beat
+    logic         need2_r;             // The access takes a second beat
+    logic         beat2_r;             // The data phase in progress is the second beat
+    logic [A-1:0] haddr2_r;            // Second beat address
+    logic [  2:0] hsize2_r;            // Second beat size
 
     // Burst-tracking state for contiguous aligned word traffic.
     logic         burst_active_r;
@@ -120,6 +129,12 @@ module data_memory
     logic         suppress_store_c;    // Suppress AHB store (SC fail or align fault)
     logic         word_burst_candidate_c; // Operation can participate in linear bursts
     logic         seq_transfer_c;      // Current address phase should be SEQ
+    logic [A-1:0] haddr1_c;            // First beat address
+    logic [  2:0] hsize1_c;            // First beat size
+    logic         need2_c;             // A second beat is needed
+    logic [A-1:0] haddr2_c;            // Second beat address
+    logic [  2:0] hsize2_c;            // Second beat size
+    logic         done_c;              // The last data phase of the access completes
 
     //-----------------------------------------------------------------------------------
     // Determine HSIZE and check alignment based on opcode
@@ -168,6 +183,62 @@ module data_memory
         endcase
     end : p_op_decode
 
+    //-----------------------------------------------------------------------------------
+    // Beat plan. AHB-Lite has no byte strobes, so the bytes written are the ones HADDR and
+    // HSIZE select. SWL/SWR store 1-4 bytes of a word: as a byte, a halfword, a word, or a
+    // halfword and a byte (BUG-038: they went out as word writes and zeroed the bytes they
+    // should keep). The data lanes are already in place (p_byte_steer), so each beat only
+    // needs its address and size. LWL/LWR read the whole aligned word.
+    //
+    //   SWL offset 0: byte @0          SWR offset 0: word @0
+    //          1: half @0                     1: byte @1, half @2
+    //          2: half @0, byte @2            2: half @2
+    //          3: word @0                     3: byte @3
+    //-----------------------------------------------------------------------------------
+    always_comb begin : p_beat_plan
+        logic [A-1:0] base;
+        base     = {memory_address[A-1:2], 2'b00};
+        haddr1_c = memory_address;
+        hsize1_c = hsize_c;
+        need2_c  = 1'b0;
+        haddr2_c = base;
+        hsize2_c = 3'b000;
+        case (memory_op_code)
+            SWL_OP: begin
+                haddr1_c = base;
+                case (memory_address[1:0])
+                    2'b00: hsize1_c = 3'b000;
+                    2'b01: hsize1_c = 3'b001;
+                    2'b10: begin
+                        hsize1_c = 3'b001;
+                        need2_c  = 1'b1;
+                        haddr2_c = base | 2;
+                        hsize2_c = 3'b000;
+                    end
+                    2'b11: hsize1_c = 3'b010;
+                endcase
+            end
+            SWR_OP: begin
+                case (memory_address[1:0])
+                    2'b00: begin haddr1_c = base;     hsize1_c = 3'b010; end
+                    2'b01: begin
+                        haddr1_c = base | 1;
+                        hsize1_c = 3'b000;
+                        need2_c  = 1'b1;
+                        haddr2_c = base | 2;
+                        hsize2_c = 3'b001;
+                    end
+                    2'b10: begin haddr1_c = base | 2; hsize1_c = 3'b001; end
+                    2'b11: begin haddr1_c = base | 3; hsize1_c = 3'b000; end
+                endcase
+            end
+            LWL_OP, LWR_OP:
+                haddr1_c = base;
+            default: ;
+        endcase
+    end : p_beat_plan
+
+    assign done_c           = (state_r == S_DATA) && HREADY && (!need2_r || beat2_r);
     assign is_active_c      = memory_read | memory_write;
     assign suppress_store_c = (memory_write & sc_fail_c) | align_fault_c;
     assign word_burst_candidate_c = (memory_op_code == LW_OP) ||
@@ -239,8 +310,12 @@ module data_memory
             end
             S_DATA: begin
                 if (HREADY)
-                    state_next = S_IDLE;
+                    state_next = (need2_r && !beat2_r) ? S_ADDR2 : S_IDLE;
                 // Otherwise remain in S_DATA (slave inserting wait states)
+            end
+            S_ADDR2: begin
+                if (HREADY)
+                    state_next = S_DATA;
             end
             default:
                 state_next = S_IDLE;
@@ -260,7 +335,7 @@ module data_memory
         if (~i_rst_n) begin
             holdoff_accept_r <= 1'b0;
         end
-        else if (state_r == S_DATA && HREADY) begin
+        else if (done_c) begin
             holdoff_accept_r <= 1'b1;
         end
         else begin
@@ -279,6 +354,11 @@ module data_memory
             wdata_r       <= {D{1'b0}};
             reg_data_r    <= {D{1'b0}};
             is_write_r    <= 1'b0;
+            cacheable_r   <= 1'b0;
+            need2_r       <= 1'b0;
+            beat2_r       <= 1'b0;
+            haddr2_r      <= {A{1'b0}};
+            hsize2_r      <= 3'b000;
         end
         else if (state_r == S_IDLE && state_next == S_DATA) begin
             op_r          <= memory_op_code;
@@ -287,6 +367,14 @@ module data_memory
             wdata_r       <= wdata_steered_c;
             reg_data_r    <= memory_reg_data;
             is_write_r    <= memory_write;
+            cacheable_r   <= memory_cacheable;
+            need2_r       <= need2_c;
+            beat2_r       <= 1'b0;
+            haddr2_r      <= haddr2_c;
+            hsize2_r      <= hsize2_c;
+        end
+        else if (state_r == S_ADDR2 && state_next == S_DATA) begin
+            beat2_r       <= 1'b1;
         end
     end : p_capture
 
@@ -310,10 +398,19 @@ module data_memory
                     HSEL   = 1'b1;
                     HTRANS = seq_transfer_c ? HTRANS_SEQ : HTRANS_NONSEQ;
                     HWRITE = memory_write;
-                    HSIZE  = hsize_c;
-                    HADDR  = memory_address;
+                    HSIZE  = hsize1_c;
+                    HADDR  = haddr1_c;
                     HPROT  = {memory_cacheable, 3'b011};  // HPROT[3]: cacheable
                 end
+            end
+            // Address phase of the second beat (the first beat's data phase is done)
+            S_ADDR2: begin
+                HSEL   = 1'b1;
+                HTRANS = HTRANS_NONSEQ;
+                HWRITE = is_write_r;
+                HSIZE  = hsize2_r;
+                HADDR  = haddr2_r;
+                HPROT  = {cacheable_r, 3'b011};
             end
             // Data phase — present write data; slave drives read data.
             S_DATA: begin
@@ -418,7 +515,7 @@ module data_memory
             burst_next_addr_r <= {(A-2){1'b0}};
             burst_is_write_r  <= 1'b0;
         end
-        else if (state_r == S_DATA && HREADY) begin
+        else if (done_c) begin
             if (((op_r == LW_OP) || (op_r == SW_OP) || (op_r == LWC1) || (op_r == SWC1)) &&
                 (addr_r[1:0] == 2'b00)) begin
                 burst_active_r    <= 1'b1;

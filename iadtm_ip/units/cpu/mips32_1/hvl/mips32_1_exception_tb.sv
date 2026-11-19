@@ -24,6 +24,9 @@
 //                held cycle would keep doubling it), MFC1 right after reads 2.0, and the
 //                store reaches the data bus once. Then ADD.S $f3,$f1,$f2 gives 4.0
 //                (BUG-050: the adder gave 3.0 for 1.0 + 1.0).
+//   SWL_SWR    : SWL and SWR of 0xAABBCCDD at offsets 0-3 into words holding 0x11223344
+//                (BUG-038): each writes only its bytes (a byte, a halfword, a word, or a
+//                halfword and a byte), checked in a byte-lane data memory; 10 bus writes.
 // The handlers copy EPC / BadVAddr / Cause into t1 / t2 / t3 and spin, except the
 // interrupt handler, which copies EPC and Cause and returns.
 // ============================================================================
@@ -54,6 +57,27 @@ module mips32_1_exception_env #(parameter int TEST = 0) (
     logic [31:0] d_HADDR, d_HWDATA;
 
     logic [31:0] rom [0:ROM_WORDS-1];
+
+    // Data memory: 64 words at physical 0x100 (kseg1 0xA000_0100), byte lanes from HSIZE
+    // and HADDR[1:0], as on the board's SDRAM path. Reads return the addressed word.
+    localparam logic [31:0] DMEM_BASE = 32'h0000_0100;
+    logic [31:0] dmem [0:63];
+    logic        ddph = 1'b0, ddwr = 1'b0;
+    logic [31:0] ddadr = '0;
+    logic [2:0]  ddsz = '0;
+    wire  [5:0]  ddidx = 6'((ddadr - DMEM_BASE) >> 2);
+    wire  [31:0] d_HRDATA = ddph ? dmem[ddidx] : 32'h0;
+    always @(posedge clk) begin
+        ddph  <= d_HSEL && d_HTRANS[1];
+        ddwr  <= d_HWRITE;
+        ddadr <= d_HADDR;
+        ddsz  <= d_HSIZE;
+        if (ddph && ddwr)
+            for (int l = 0; l < 4; l++)
+                if ((ddsz == 3'd2) || (ddsz == 3'd1 && (l >> 1) == ddadr[1]) ||
+                    (ddsz == 3'd0 && l == ddadr[1:0]))
+                    dmem[ddidx][8*l +: 8] <= d_HWDATA[8*l +: 8];
+    end
 
     logic        dph = 1'b0;
     logic [31:0] dph_addr = '0;
@@ -95,7 +119,7 @@ module mips32_1_exception_env #(parameter int TEST = 0) (
         .i_HREADY(i_HREADY),
         .d_HSEL(d_HSEL), .d_HWRITE(d_HWRITE), .d_HTRANS(d_HTRANS), .d_HSIZE(d_HSIZE),
         .d_HPROT(d_HPROT), .d_HADDR(d_HADDR), .d_HWDATA(d_HWDATA),
-        .d_HRDATA(32'h0), .d_HREADY(1'b1), .hw_irq({5'b0, irq}),
+        .d_HRDATA(d_HRDATA), .d_HREADY(1'b1), .hw_irq({5'b0, irq}),
         .i_iline_hit(1'b0), .i_iline_data('0));
 
     task automatic check(input bit cond, input string name);
@@ -132,6 +156,7 @@ module mips32_1_exception_env #(parameter int TEST = 0) (
     initial begin
         done = 0; pass_count = 0; fail_count = 0;
         foreach (rom[i]) rom[i] = 32'h0000_0000;
+        foreach (dmem[i]) dmem[i] = 32'h1122_3344;
         case (TEST)
             0: begin
                 // Placed so the fetch PC is mid-line while the jr is in RD: a jump in RD
@@ -250,6 +275,22 @@ module mips32_1_exception_env #(parameter int TEST = 0) (
                 rom[15] = 32'h1000_FFFF;       // b .
                 load_handler(224);
             end
+            11: begin
+                rom[0]  = 32'h3C08_AABB;       // lui   t0, 0xAABB
+                rom[1]  = 32'h3508_CCDD;       // ori   t0, t0, 0xCCDD
+                rom[2]  = 32'h3C05_A000;       // lui   a1, 0xA000
+                rom[3]  = 32'h24A5_0100;       // addiu a1, a1, 0x100 (kseg1: no TLB)
+                rom[4]  = 32'hA8A8_0000;       // swl   t0,  0(a1)
+                rom[5]  = 32'hA8A8_0005;       // swl   t0,  5(a1)
+                rom[6]  = 32'hA8A8_000A;       // swl   t0, 10(a1)
+                rom[7]  = 32'hA8A8_000F;       // swl   t0, 15(a1)
+                rom[8]  = 32'hB8A8_0010;       // swr   t0, 16(a1)
+                rom[9]  = 32'hB8A8_0015;       // swr   t0, 21(a1)
+                rom[10] = 32'hB8A8_001A;       // swr   t0, 26(a1)
+                rom[11] = 32'hB8A8_001F;       // swr   t0, 31(a1)
+                rom[12] = 32'h1000_FFFF;       // b .
+                load_handler(224);
+            end
             default: begin
                 rom[0] = 32'h2404_1234;        // addiu a0, zero, 0x1234
                 rom[1] = 32'h2406_0055;        // addiu a2, zero, 0x55
@@ -331,6 +372,16 @@ module mips32_1_exception_env #(parameter int TEST = 0) (
                 check(fp_hold_cycles == 48,     $sformatf("fpu stall: MUL.S and ADD.S each held in EX for 24 cycles plus their last (%0d)", fp_hold_cycles));
                 check(gpr(13) == 32'h4080_0000, $sformatf("fpu: add.s 2.0 + 2.0 = 4.0 (%08h)", gpr(13)));
             end
+            11: begin
+                automatic logic [31:0] expect_w [8] = '{32'h1122_33AA, 32'h1122_AABB, 32'h11AA_BBCC, 32'hAABB_CCDD,
+                                                        32'hAABB_CCDD, 32'hBBCC_DD44, 32'hCCDD_3344, 32'hDD22_3344};
+                check(exc_count == 0,           $sformatf("swl/swr: no exception (%0d taken, Cause %08h)", exc_count, gpr(11)));
+                for (int w = 0; w < 8; w++)
+                    check(dmem[w] == expect_w[w], $sformatf("%s offset %0d: word %08h (%08h)",
+                          (w < 4) ? "swl" : "swr", w % 4, expect_w[w], dmem[w]));
+                check(dmem[8] == 32'h1122_3344, $sformatf("swl/swr: the next word is untouched (%08h)", dmem[8]));
+                check(dwr_count == 10,          $sformatf("swl/swr: 10 bus writes, two for the 3-byte cases (%0d)", dwr_count));
+            end
             7: begin
                 check(exc_count == 1,           $sformatf("break: one exception taken (%0d)", exc_count));
                 check(gpr(9)  == 32'hBFC0_0000, $sformatf("break: EPC = BREAK PC (%08h)", gpr(9)));
@@ -348,7 +399,7 @@ module mips32_1_exception_env #(parameter int TEST = 0) (
 endmodule
 
 module mips32_1_exception_tb;
-    localparam int N = 11;
+    localparam int N = 12;
     logic [N-1:0] done;
     int           pass [N];
     int           fail [N];
@@ -364,6 +415,7 @@ module mips32_1_exception_tb;
     mips32_1_exception_env #(.TEST(8)) u_env_divide     (done[8], pass[8], fail[8]);
     mips32_1_exception_env #(.TEST(9)) u_env_int_div    (done[9], pass[9], fail[9]);
     mips32_1_exception_env #(.TEST(10)) u_env_fpu_stall (done[10], pass[10], fail[10]);
+    mips32_1_exception_env #(.TEST(11)) u_env_swl_swr   (done[11], pass[11], fail[11]);
 
     initial begin
         wait (&done);
