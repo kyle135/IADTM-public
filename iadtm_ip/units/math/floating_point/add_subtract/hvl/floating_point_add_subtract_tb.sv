@@ -26,6 +26,12 @@
 //   T6: +Inf - +Inf = NaN           (invalid operation)
 //   T7: NaN + 1.0 → invalid=1       (NaN propagation)
 //   T8: sign check: -3.0 + 0.0 = -3.0
+//   T9-T15 (BUG-050): 1.0 + 1.0 = 2.0 and 1.5 + 1.5 = 3.0 (carry into the exponent),
+//        1.0 - 1.5 = -0.5 and 1.5 - 1.0 = 0.5 (equal exponents, either order),
+//        -1.0 + -1.0 = -2.0, 3.0 - 3.0 = +0 exactly, 0.75 + 0.75 = 1.5
+//   T16: 4000 random sums and differences (exponents 100-154, both signs) against the
+//        simulator's double arithmetic rounded to single: within 1 ulp (this unit
+//        truncates; round to nearest is a TODO), same sign.
 //---------------------------------------------------------------------------------------
 `default_nettype none
 `timescale 1ns/1ps
@@ -106,6 +112,35 @@ module floating_point_add_subtract_tb;
     endtask
 
     //-----------------------------------------------------------------------------------
+    // Single <-> double for the random reference. Verilator treats shortreal as real, so
+    // $bitstoshortreal/$shortrealtobits do not convert; these do, for normal numbers.
+    //-----------------------------------------------------------------------------------
+    function automatic real sp_to_real(input logic [31:0] f);
+        logic [63:0] d;
+        d = {f[31], 11'(int'(f[30:23]) - 127 + 1023), f[22:0], 29'b0};
+        return $bitstoreal(d);
+    endfunction
+
+    // Round a double to single, to nearest even (normal results only).
+    function automatic logic [31:0] real_to_sp(input real r);
+        logic [63:0] d;
+        logic [23:0] frac;      // {hidden 0, 23-bit fraction} with room for a carry
+        logic [28:0] rest;      // the 29 dropped fraction bits
+        int          e;
+        d    = $realtobits(r);
+        e    = int'(d[62:52]) - 1023 + 127;
+        frac = {1'b0, d[51:29]};
+        rest = d[28:0];
+        if (rest[28] && ((rest[27:0] != 0) || frac[0]))
+            frac = frac + 1;
+        if (frac[23]) begin      // rounded up past the fraction: next binade
+            frac = '0;
+            e    = e + 1;
+        end
+        return {d[63], 8'(e), frac[22:0]};
+    endfunction
+
+    //-----------------------------------------------------------------------------------
     // Stimulus
     //-----------------------------------------------------------------------------------
     initial begin : STIMULUS
@@ -135,8 +170,8 @@ module floating_point_add_subtract_tb;
         // ------------------------------------------------------------------
         $display("--- T3: 1.0 + (-1.0) = 0.0 ---");
         subtract = 1'b0; a = FP_POS_ONE; b = FP_NEG_ONE; #10ns;
-        // Result may be +0 or -0 — just check magnitude is zero
-        if (result[30:0] !== 31'h0) begin
+        // Round to nearest gives +0 for an exact cancellation
+        if (result !== FP_POS_ZERO) begin
             $display("[FAIL] T3_cancel : got=0x%08h, exp=0.0 @%t", result, $realtime);
             fail_count++;
         end else begin
@@ -180,11 +215,65 @@ module floating_point_add_subtract_tb;
         check_result("T8_neg_plus_zero", result, FP_NEG_THREE, 1'b0);
 
         // ------------------------------------------------------------------
+        // T9-T15: carry, equal-exponent subtraction, exact cancellation (BUG-050)
+        // ------------------------------------------------------------------
+        $display("--- T9-T15: carry, equal exponents, cancellation ---");
+        subtract = 1'b0; a = FP_POS_ONE;   b = FP_POS_ONE;   #10ns;
+        check_result("T9_add_1_1", result, FP_POS_TWO, 1'b0);
+        subtract = 1'b0; a = 32'h3FC0_0000; b = 32'h3FC0_0000; #10ns;
+        check_result("T10_add_1p5_1p5", result, FP_POS_THREE, 1'b0);
+        subtract = 1'b1; a = FP_POS_ONE;   b = 32'h3FC0_0000; #10ns;
+        check_result("T11_sub_1_1p5", result, 32'hBF00_0000, 1'b0);
+        subtract = 1'b1; a = 32'h3FC0_0000; b = FP_POS_ONE;   #10ns;
+        check_result("T12_sub_1p5_1", result, FP_POS_HALF, 1'b0);
+        subtract = 1'b0; a = FP_NEG_ONE;   b = FP_NEG_ONE;   #10ns;
+        check_result("T13_add_m1_m1", result, 32'hC000_0000, 1'b0);
+        subtract = 1'b1; a = FP_POS_THREE; b = FP_POS_THREE; #10ns;
+        check_result("T14_sub_3_3", result, FP_POS_ZERO, 1'b0);
+        subtract = 1'b0; a = 32'h3F40_0000; b = 32'h3F40_0000; #10ns;
+        check_result("T15_add_0p75_0p75", result, 32'h3FC0_0000, 1'b0);
+
+        // ------------------------------------------------------------------
+        // T16: random operands against the simulator's arithmetic
+        // ------------------------------------------------------------------
+        $display("--- T16: 4000 random operands ---");
+        begin : RANDOM
+            int          rnd_fail = 0;
+            real         ra, rb, rr;
+            logic [31:0] expect_bits;
+            int          ulps;
+            for (int i = 0; i < 4000; i++) begin
+                a = {1'($urandom), 8'(100 + ($urandom % 55)), 23'($urandom)};
+                b = {1'($urandom), 8'(100 + ($urandom % 55)), 23'($urandom)};
+                subtract = 1'($urandom);
+                #10ns;
+                ra = sp_to_real(a);
+                rb = sp_to_real(b);
+                rr = subtract ? (ra - rb) : (ra + rb);
+                expect_bits = real_to_sp(rr);
+                ulps = int'(result[30:0]) - int'(expect_bits[30:0]);
+                if (rr == 0.0 || result[31] !== expect_bits[31] || ulps > 1 || ulps < -1) begin
+                    if (rnd_fail < 10)
+                        $display("[FAIL] T16 #%0d: %08h %s %08h = %08h, expected %08h (%0d ulp)",
+                                 i, a, subtract ? "-" : "+", b, result, expect_bits, ulps);
+                    rnd_fail++;
+                end
+            end
+            if (rnd_fail == 0) begin
+                $display("[PASS] T16_random : 4000 within 1 ulp");
+                pass_count++;
+            end else begin
+                $display("[FAIL] T16_random : %0d of 4000 off by more than 1 ulp", rnd_fail);
+                fail_count++;
+            end
+        end : RANDOM
+
+        // ------------------------------------------------------------------
         // Summary
         // ------------------------------------------------------------------
         $display("=== SUMMARY: %0d PASS, %0d FAIL ===", pass_count, fail_count);
         if (fail_count == 0) $display("[TEST] PASSED");
-        else                 $display("[TEST] FAILED");
+        else                 $fatal(1, "floating_point_add_subtract_tb: %0d checks failed", fail_count);
         $finish;
     end : STIMULUS
 

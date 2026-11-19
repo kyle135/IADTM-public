@@ -24,10 +24,11 @@
 //               Algorithm (placeholder — core arithmetic via fixed_point library):
 //                 1. Extract sign, biased exponent, mantissa from each operand.
 //                 2. Classify: NaN, Inf, zero; compute effective sign of B.
-//                 3. Compare exponents to identify the larger; compute |exp_diff|.
+//                 3. Compare magnitudes to identify the larger; compute |exp_diff|.
 //                 4. Align the smaller mantissa by right-shifting |exp_diff| positions.
 //                 5. Add or subtract 26-bit mantissas (captures carry and borrow).
-//                 6. Correct sign if borrow occurred (two's-complement negation).
+//                 6. The larger magnitude is the minuend, so a subtraction never borrows;
+//                    the result takes its sign, and an exact cancellation gives +0.
 //                 7. Count leading zeros of the 26-bit sum for normalisation.
 //                 8. Left-shift sum to normalise; adjust exponent accordingly.
 //                 9. Round to nearest-even (TODO: improve with guard/round/sticky).
@@ -132,8 +133,9 @@ module floating_point_add_subtract
     //-----------------------------------------------------------------------------------
     // Module Instantiation — fixed_point_compare (determine larger exponent)
     //
-    //   exp_gt: 1 when exp_a >= exp_b.
-    //   Used to select which operand to treat as "large" for alignment.
+    //   Compares the magnitudes {exponent, fraction}, so the "large" operand is the larger
+    //   value and an effective subtraction never borrows. Comparing exponents alone took
+    //   the wrong operand when they were equal (1.0 - 1.5 wrapped instead of giving -0.5).
     //-----------------------------------------------------------------------------------
     wire exp_gt, exp_eq, exp_lt;
 
@@ -141,25 +143,25 @@ module floating_point_add_subtract
     #(  //------------------------------------//----------------------------------------
         // Parameters                         // Descriptions
         //------------------------------------//----------------------------------------
-        .D              ( EXP_W             )) // 8-bit biased exponent comparison
+        .D              ( D - 1             )) // 31-bit magnitude {exponent, fraction}
     u_exp_cmp                                  //----------------------------------------
     (   //------------------------------------//----------------------------------------
         // Inputs                             // Direction, Size & Descriptions
         //------------------------------------//----------------------------------------
-        .a              ( exp_a             ), // [I][8]   Biased exponent of A
-        .b              ( exp_b             ), // [I][8]   Biased exponent of B
+        .a              ( a[D-2:0]          ), // [I][31]  Magnitude of A
+        .b              ( b[D-2:0]          ), // [I][31]  Magnitude of B
         .signed_unsigned( 1'b0              ), // [I][1]   Unsigned
         //------------------------------------//----------------------------------------
         // Outputs                            // Direction, Size & Descriptions
         //------------------------------------//----------------------------------------
-        .gt             ( exp_gt            ), // [O][1]   exp_a > exp_b
-        .eq             ( exp_eq            ), // [O][1]   exp_a == exp_b
-        .lt             ( exp_lt            ));// [O][1]   exp_a < exp_b
+        .gt             ( exp_gt            ), // [O][1]   |a| > |b|
+        .eq             ( exp_eq            ), // [O][1]   |a| == |b|
+        .lt             ( exp_lt            ));// [O][1]   |a| < |b|
 
     //-----------------------------------------------------------------------------------
     // Mux: select large/small exponent and mantissa based on comparison
     //-----------------------------------------------------------------------------------
-    wire              exp_a_ge_b   = exp_gt | exp_eq;  // a exponent >= b exponent
+    wire              exp_a_ge_b   = exp_gt | exp_eq;  // |a| >= |b| (so exp_a >= exp_b too)
 
     wire [EXP_W-1:0]  exp_large    = exp_a_ge_b ? exp_a    : exp_b;
     wire [EXP_W-1:0]  exp_small    = exp_a_ge_b ? exp_b    : exp_a;
@@ -327,9 +329,16 @@ module floating_point_add_subtract
         // Carry-out: sum overflowed one bit (sum in [2,4))
         // Right-shift sum by 1 and increment exponent
         if (sum_co && !eff_sub) begin
-            // Include the carry bit as the implicit 1
-            man_result  = {sum_co, mantissa_sum[25:24], mantissa_sum[22:3]}; // [22:0]
+            // The carry is the new implicit 1; the fraction is the 23 bits below it.
+            // (This took the carry as the top fraction bit and skipped bit 23, so
+            // 1.0 + 1.0 gave 3.0.)
+            man_result  = mantissa_sum[25:3];
             exp_result  = {1'b0, exp_large} + 9'd1;
+        end else if (mantissa_sum == '0) begin
+            // Exact cancellation: +0 (round to nearest).
+            sign_result = 1'b0;
+            man_result  = '0;
+            exp_result  = '0;
         end else begin
             // Normalised: use sum_norm[24:2] as the 23-bit mantissa fraction
             // After left-normalization, the leading 1 is already restored to the

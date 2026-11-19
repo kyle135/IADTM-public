@@ -22,7 +22,8 @@
 //   FPU_STALL  : MUL.S $f1,$f1,$f2 (1.0 x 2.0) with a store right behind it (BUG-049):
 //                the op stays in EX for its whole latency and writes 2.0 once (a write per
 //                held cycle would keep doubling it), MFC1 right after reads 2.0, and the
-//                store reaches the data bus once.
+//                store reaches the data bus once. Then ADD.S $f3,$f1,$f2 gives 4.0
+//                (BUG-050: the adder gave 3.0 for 1.0 + 1.0).
 // The handlers copy EPC / BadVAddr / Cause into t1 / t2 / t3 and spin, except the
 // interrupt handler, which copies EPC and Cause and returns.
 // ============================================================================
@@ -244,7 +245,9 @@ module mips32_1_exception_env #(parameter int TEST = 0) (
                 rom[10] = 32'hACA4_0100;       // sw    a0, 0x100(a1)
                 rom[11] = 32'h440A_0800;       // mfc1  t2, $f1
                 rom[12] = 32'h24C6_0001;       // addiu a2, a2, 1
-                rom[13] = 32'h1000_FFFF;       // b .
+                rom[13] = 32'h4602_08C0;       // add.s $f3, $f1, $f2 (2.0 + 2.0)
+                rom[14] = 32'h440D_1800;       // mfc1  t5, $f3
+                rom[15] = 32'h1000_FFFF;       // b .
                 load_handler(224);
             end
             default: begin
@@ -325,7 +328,8 @@ module mips32_1_exception_env #(parameter int TEST = 0) (
                 check(dwr_count == 1,           $sformatf("fpu stall: the store behind MUL.S reaches the bus once (%0d)", dwr_count));
                 check(gpr(6) == 32'd1,          $sformatf("fpu stall: the next instruction runs once, a2 = 1 (%08h)", gpr(6)));
                 check(gpr(10) == 32'h4000_0000, $sformatf("fpu stall: 1.0 x 2.0 written once, mfc1 reads 2.0 (%08h)", gpr(10)));
-                check(fp_hold_cycles == 24,     $sformatf("fpu stall: MUL.S held in EX for 24 cycles plus its last (%0d)", fp_hold_cycles));
+                check(fp_hold_cycles == 48,     $sformatf("fpu stall: MUL.S and ADD.S each held in EX for 24 cycles plus their last (%0d)", fp_hold_cycles));
+                check(gpr(13) == 32'h4080_0000, $sformatf("fpu: add.s 2.0 + 2.0 = 4.0 (%08h)", gpr(13)));
             end
             7: begin
                 check(exc_count == 1,           $sformatf("break: one exception taken (%0d)", exc_count));
