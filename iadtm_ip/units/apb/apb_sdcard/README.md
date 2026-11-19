@@ -87,7 +87,10 @@ Known first-cut limitations to validate before relying on it:
 - Busy waits (R1b and the write-programming `ST_DAT_WACK`) have no timeout: a card that
   holds DAT0 low keeps `STATUS.busy` set until the core is reset.
 - Single 512-byte block per command (multi-block CMD18/25 = firmware loop for now).
-- The block buffer is an async-read register array (moves to M9K when validated).
+- The block buffer has one write port and one registered read port, so it maps to a
+  single block RAM (one M9K on the GX150, since 2026-11-19, `HW-023`). Firmware must read
+  it only while the core is idle; a DATA read returns the word at the pointer as it was
+  a cycle earlier, which the APB setup phase covers.
 - Write CRC-status token is sampled minimally (fixed warm-up count, value not decoded);
   real cards' timing needs a scope/sim check.
 

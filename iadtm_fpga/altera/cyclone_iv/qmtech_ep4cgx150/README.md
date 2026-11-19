@@ -442,18 +442,18 @@ read is `ADDR`, `CTRL = LEN_LOG2 << 2 | 1`, poll, then `L` × `RDATA`. Do not wr
 - FPU multi-cycle paths: 25 setup / 24 hold
 - CP0 read path is registered at the RD/EX boundary; no false path is applied
 
-**Timing Analysis (post-fit; `make bit`, 2026-11-19 with the iterative divider, the FPU hold, the FP adder fix and SWL/SWR beats, Quartus Prime 18.0.0 Build 614, `DCACHE_ENABLE = 0`):**
+**Timing Analysis (post-fit; `make bit`, 2026-11-19 with the iterative divider, the FPU hold, the FP adder fix, SWL/SWR beats and the SD buffer in M9K, Quartus Prime 18.0.0 Build 614, `DCACHE_ENABLE = 0`):**
 
 | Corner | CPU setup / hold | SDRAM #2 setup / hold | CPU TNS | Status |
 | --- | --- | --- | --- | --- |
-| **Slow 1200mV 100C** (worst setup) | +5.388 / +0.250 ns | +13.981 / +0.396 ns | 0.000 | PASS |
-| Slow 1200mV -40C | +9.033 / +0.262 ns | +14.574 / +0.326 ns | 0.000 | PASS |
-| Fast 1200mV -40C (worst hold) | +23.403 / +0.087 ns | +17.172 / +0.167 ns | 0.000 | PASS |
+| **Slow 1200mV 100C** (worst setup) | +5.513 / +0.308 ns | +13.381 / +0.396 ns | 0.000 | PASS |
+| Slow 1200mV -40C | +9.268 / +0.304 ns | +14.032 / +0.326 ns | 0.000 | PASS |
+| Fast 1200mV -40C (worst hold) | +23.541 / +0.110 ns | +16.826 / +0.167 ns | 0.000 | PASS |
 
-The CPU clock (`clk[2]`) has a fitted Fmax of 28.89 MHz (Slow 1200mV 100C)
+The CPU clock (`clk[2]`) has a fitted Fmax of 29.0 MHz (Slow 1200mV 100C)
 against its 25 MHz target; SDRAM #2's 50 MHz controller clock (`clk[1]`) has
-an Fmax of 166.14 MHz. The fit uses 110,333 LEs (74 %), 33,351 registers,
-96 9-bit multipliers, 52 M9Ks and 118 of 426 pins. Eight pins have no location assignment
+an Fmax of 151.08 MHz. The fit uses 105,567 LEs (70 %), 29,256 registers,
+96 9-bit multipliers, 53 M9Ks and 118 of 426 pins. Eight pins have no location assignment
 (`O_LEDS[3:2]`, `I_CKEY[3:0]`, `O_BEEP`, `I_IR`, the planned expansion
 I/O), so the fitter places them on arbitrary free balls; assign or remove
 them before driving the outputs on hardware.
@@ -654,8 +654,6 @@ Resolved and benign-by-design items, with rationale, remain in the
    - Validate `apb_sdcard` against a physical microSD (CRC/timing, R2/R3 cases, multi-block)
    - Optional: SDRAM streaming / DMA engine — Gate 5 in the **SDRAM Burst Support** section above
    - Per-core instruction caches in M9K (`icache_4kb` is a passthrough today; `FEAT-015`)
-   - Move the microSD block buffer (`sd_sdio_core`, read asynchronously, so built from
-     registers) into M9K (`HW-023`)
 
 3. **Debug Features:**
    - JTAG UART (`altera_avalon_jtag_uart` / virtual-JTAG) — serial console over the USB-Blaster
@@ -978,6 +976,7 @@ committed (the tracked prepare-commit-msg hook auto-applies only the area tag, n
 
 | Date | Commit | Change | Author |
 |------|--------|--------|--------|
+| 2026-11-19 | (pending) | **Closed `HW-023`: the microSD block buffer is one M9K.** `sd_sdio_core` read its 128 x 32 buffer through three asynchronous ports (APB, transmit setup, transmit loop), so Quartus built it from registers. It now has one write port and one registered read port, shared in time: the firmware pointer while idle (it settles a cycle before each APB access phase) and the engine's prefetch address while busy; `ST_DAT_WSETUP` waits until word 0 is on the read port. `sd_sdio_core` drops from 5,329 LEs and 4,364 registers to 466 and 269 plus one simple dual-port M9K; the image is 105,567 LEs (70 %), CPU setup +5.513 ns (Fmax 29.0 MHz), hold +0.110 ns. `apb_sdcard_tb` passes 46/46 (CMD24 write, CMD17 read-back, buffer read-back over APB). Not programmed. | Kyle D. Gilsdorf |
 | 2026-11-19 | `7e4580e7` | Rebuilt with the `mips32_1` FP adder fix (`BUG-050`) and SWL/SWR byte beats (`BUG-038`): 110,333 LEs (74 %), CPU setup +5.388 ns (Fmax 28.89 MHz), hold +0.087 ns (Fast 1200mV -40C), default seed, every corner passes. Not programmed. | Kyle D. Gilsdorf |
 | 2026-11-19 | `03531744` | Rebuilt with the `mips32_1` FPU fix (`BUG-049`, `e25be4de`): 109,936 LEs (73 %), CPU setup +6.052 ns (Fmax 29.46 MHz), hold +0.122 ns, default seed, every corner passes. `hdl/fpga_top.sv` comments now give the 2026-11-18 header map: Pmod SF3 and the CP2102 on J4/CONN A (UART balls A17/C16/B15), Tang SDRAM #2 and the iCESugar microSD on J5/CONN B. Not programmed. | Kyle D. Gilsdorf |
 | 2026-11-19 | `f4514dc5` | **Carrier pin map follows the real headers; iterative divider; board ready to order.** (1) The QMTECH headers carry FPGA I/O on pins 7-60 (1-2, 5-6, 61-62 GND; 3-4 3V3; 63-64 VIN), not 5-58, and the stacked boards put carrier CN1 on J5 (U5) and CN2 on J4 (U4); the iCESugar Pmods number their second row backwards. The FPGA pins moved instead of the PCB: `syn/fpga_top.qsf` (67 locations) and `snes/syn/snes_board_top.qsf` follow the new map, and the J4/J5 tables, the block diagram and `doc/carrier_board_layout.svg` are regenerated. (2) The rebase onto `e369f2ba` (MFHI/MFLO) made the combinational divider live: 84 % LEs, -159.9 ns setup. `mips32_1` now divides in `alu_divide` (one bit per clock, EX held 33 cycles); the fit is back to 109,869 LEs (73 %), CPU setup +5.600 ns (Fmax 29.07 MHz), hold +0.134 ns, default fitter seed. `stage0_boot_check`, `stage0_boot_check_cpu` and `uart_echo_check` pass. (3) The carrier regulator is an AMS1117-3.3 (core-board VIN is 5 V), JLCPCB assembly files are generated, and the release passes ERC/DRC/parity. Not programmed. | Kyle D. Gilsdorf |

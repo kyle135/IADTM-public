@@ -91,7 +91,6 @@ resolution in the affected README revision history or the repository changelog.
 | `FEAT-026` | Feature | Four-core MIPS32 | Add per-core performance counters. | [Unit README](iadtm_ip/units/cpu/mips32_1x4/README.md) |
 | `HW-017` | Hardware | Four-core MIPS32 | Add a JTAG debug interface. | [Unit README](iadtm_ip/units/cpu/mips32_1x4/README.md) |
 | `HW-021` | Hardware | NES native 2C02 | The pattern storage of `nes_2c02_background` has three read ports. The registered-address form that Quartus needs to map all three to block RAM is mapped to LUT RAM by Vivado; one memory per port, or sharing a port with the sprite fetch, would give block RAM on both. The 1.47 Mbit `nes_2c02_framebuffer` takes 48 of the `xc7a35t`'s 50 block RAM tiles and exceeds the EP4CE6. | [Unit README](iadtm_ip/units/consoles/nes/README.md) |
-| `HW-023` | Hardware | Cyclone IV GX150 | `sd_sdio_core` reads its 128 x 32 block buffer asynchronously (the APB read port and two transmit-engine reads), which Cyclone IV block RAM cannot do, so Quartus builds it from registers: in the GX150 fit the core takes 5,238 LEs and 4,314 registers. Make the reads synchronous (register the APB read in the setup phase, prefetch the transmit word) so the buffer maps to one M9K. Found with `FEAT-014`. | [GX150 README](iadtm_fpga/altera/cyclone_iv/qmtech_ep4cgx150/README.md) |
 
 ## Procedural Checklists
 
