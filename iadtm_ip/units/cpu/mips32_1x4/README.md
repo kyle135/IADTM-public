@@ -383,6 +383,26 @@ against 44 to 76) and so taking more of the shared instruction bus from the core
 work, whose own bursts are unchanged. Spin loops that run from the I-cache make no bus
 traffic, so this is specific to polling from uncached code.
 
+Board result (2026-11-19, QMTECH EP4CGX150 at 25 MHz, `qmtech_ep4cgx150/sw/src/fetchcpi.c`
+built into the boot ROM with `make bit ROM_PROGRAM=fetchcpi`): the same kernels, generated in
+SDRAM and timed with CP0 Count, each run twice (cold, then warm), with the 39-cycle call
+overhead subtracted. Cores 1-3 sit in the stage-0 park loop in uncached boot ROM throughout.
+
+| Kernel | Instructions | Cold CPI | Warm CPI | Simulation, warm (latency 0) |
+| --- | --- | --- | --- | --- |
+| K1 straight line (loop starts at a line boundary) | 1,051 | 4.25 | **1.51** | 1.71 |
+| K2 loop inside one line | 4,003 | 1.56 | **1.49** | 1.51 |
+| K3 loop across two lines | 6,003 | 2.03 | **1.99** | 2.00 |
+| K4 branch chain | 2,115 | 3.62 | **2.93** | 2.05 |
+| K5 straight line, uncached | 258 | 21.78 | 21.79 | 2.53 (10.58 at latency 8) |
+| K6 loop across two lines, uncached | 603 | 29.00 | 29.00 | 3.64 (14.21 at latency 8) |
+
+K1-K3 match simulation, so the line port and early restart work on hardware (FEAT-039 is
+closed). Two gaps remain (`FEAT-042`): the warm branch chain is 43% slower than simulated,
+although its 16 lines are distinct I-cache entries, and uncached code costs 22-29 cycles per
+instruction, two to three times the latency-8 figure: the board's SDRAM path, plus the three
+parked cores polling uncached ROM on the shared instruction bus (see W2 above).
+
 Not planned: overlapping AHB address and data phases on the miss path. The board's SDRAM
 bridge serves one transaction at a time (two 16-bit commands per word), so it would gain
 little there.
@@ -472,6 +492,7 @@ is marked **Complete**; pending gates and the enhancements from
 
 | Date | Change | Engineer |
 | --- | --- | --- |
+| 2026-11-19 | `FEAT-039` board test (closed): `qmtech_ep4cgx150/sw/src/fetchcpi.c` runs the `fetch_cpi` kernels on the EP4CGX150; warm cached CPI 1.51 / 1.49 / 1.99 for K1-K3 matches simulation. The branch chain (2.93 against 2.05) and uncached code (22-29 CPI) are slower than simulated (`FEAT-042`). Results under Future Enhancements. |
 | 2026-11-08 | Quartus fits for FEAT-015 step 8 and FEAT-039 step 5 (EP4CGX150, D-caches off and on): 105,987 / 110,817 LEs, 52 / 72 M9K, CPU-clock setup slack +6.605 / +6.685 ns; the D-caches fit and cost no timing. `icache_4kb`'s bank loop now declares its genvar outside a generate block: Quartus 18 rejected the inline form that Verilator accepts. `DCACHE_ENABLE` still defaults to 0. | Kyle D. Gilsdorf |
 | 2026-11-08 | `FEAT-039` step 4: early restart on AHB refills (mips32_1 README rev 7.7); the branch defer also covers a taken branch waiting in RD. `fetch_cpi` gains uncached kernels K5 and K6, a check that K5 stays under 2.9 CPI at latency 0, and mutant `+MUT_NO_EARLY`. Uncached straight-line code 3.3 to 2.5 CPI. W2 at latency 8 is slower: spinning cores polling from uncached ROM take more of the shared instruction bus. | Kyle D. Gilsdorf |
 | 2026-11-08 | `FEAT-039` step 3: I-cache line port. `icache_4kb` splits its data into four banks and answers a whole-line lookup the next cycle; each core in `mips32_1x4` uses it (`LINE_PORT = 1`, mips32_1 README rev 7.6). Straight-line code 3.5 to 1.8 cycles per instruction; W1 twice as fast again. `icache_check` adds T11 (line port) with random lookups and mutant `+MUT_LINE_NO_VALID`; `fetch_cpi` measures with and without the port. | Kyle D. Gilsdorf |
