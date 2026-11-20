@@ -425,8 +425,9 @@ overhead subtracted. Cores 1-3 sit in the stage-0 park loop in uncached boot ROM
 K1-K3 match simulation, so the line port and early restart work on hardware (FEAT-039 is
 closed). Two gaps remain (`FEAT-042`): the warm branch chain is 43% slower than simulated,
 although its 16 lines are distinct I-cache entries, and uncached code costs 22-29 cycles per
-instruction, two to three times the latency-8 figure: the board's SDRAM path, plus the three
-parked cores polling uncached ROM on the shared instruction bus (see W2 above).
+instruction, two to three times the latency-8 figure. With cores 1-3 held in reset by run
+control the board gives the same cycle counts to the cycle, so the parked cores (whose
+`park` loop runs from the line buffer) are not the cause; the gaps are core 0's own.
 
 Not planned: overlapping AHB address and data phases on the miss path. The board's SDRAM
 bridge serves one transaction at a time (two 16-bit commands per word), so it would gain
