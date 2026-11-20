@@ -197,7 +197,7 @@ module apb_peripherals
         // Parameters                            // Descriptions
         //---------------------------------------//--------------------------------------
         .CLK_FREQ       ( 25_000_000        ), // APB clock (25 MHz); sets UART baud divisor (target 9600)
-        .TX_HEARTBEAT   ( 1'b1              ), // 
+        .TX_HEARTBEAT   ( 1'b0              ), // no free-running TX ping: it sent a stray 'Z' (0x5A) every 2^24 cycles (BUG-051)
         .D              ( D                 ), //
         .A              ( 8                 ), //
         .O              ( 8                 ), //

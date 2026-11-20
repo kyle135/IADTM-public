@@ -355,7 +355,7 @@ module fpga_top
                        : r_sdram_owner_is_i ? r_sdram_done_i : ~w_i_sdram_req;
     // CPU interrupt assembly from available APB peripheral IRQ sources (only microSD now).
     assign w_cpu_irq = {7'd0, w_periph_irq};
-    // LEDs (active-low): heartbeat + activity.
+    // LEDs: heartbeat (D1) + instruction-fetch activity (D2).
     assign O_LEDS[0] = ~r_heartbeat[24];
     assign O_LEDS[1] = ~w_cpu_i_HADDR[2];
     assign O_LEDS[2] = ~w_cpu_i_HADDR[3];
