@@ -9,8 +9,10 @@
 //      external slave model stalls both address and data phases, as the GX150 glue does.
 //      Directed checks cover reset values, each register, routing and the IPI line; a
 //      random phase mixes window and external traffic. The monitor checks every cycle
-//      that interrupt outputs match the model and that no window access reaches the
-//      external port, and every external transfer is counted once on both sides.
+//      that interrupt outputs and CORE_RUN match the model and that no window access
+//      reaches the external port, and every external transfer is counted once on both sides.
+//      Run control (START_PC at 0x80 + 4n, CORE_RUN at 0xC0) is in the model too, so the
+//      random phase writes and reads it; the master issues word transfers.
 //---------------------------------------------------------------------------------------
 `timescale 1ns/1ps
 `default_nettype none
@@ -33,6 +35,7 @@ module mips32_1x4_irq_ctrl_tb;
     logic [31:0] m_HWDATA = '0;
     wire  [31:0] m_HRDATA;
     wire         m_HREADY;
+    logic [2:0]  m_HSIZE = 3'd2;        // Word transfers
 
     // External side
     wire         s_HSEL;
@@ -42,19 +45,23 @@ module mips32_1x4_irq_ctrl_tb;
 
     logic [5:0]  irq = '0;
     wire [3:0][5:0] core_irq;
+    wire [3:0]      core_run;
 
     mips32_1x4_irq_ctrl u_dut (
         .i_clk(clk), .i_rst_n(rst_n),
         .i_m_HSEL(m_HSEL), .i_m_HADDR(m_HADDR), .i_m_HWRITE(m_HWRITE), .i_m_HTRANS(m_HTRANS),
         .i_m_HWDATA(m_HWDATA), .o_m_HRDATA(m_HRDATA), .o_m_HREADY(m_HREADY),
         .o_s_HSEL(s_HSEL), .o_s_HTRANS(s_HTRANS), .i_s_HRDATA(s_HRDATA), .i_s_HREADY(s_HREADY),
-        .i_irq(irq), .o_core_irq(core_irq));
+        .i_m_HSIZE(m_HSIZE),
+        .i_irq(irq), .o_core_irq(core_irq), .o_core_run(core_run));
 
     //-----------------------------------------------------------------------------------
     // Reference model and scoreboard
     //-----------------------------------------------------------------------------------
     logic [5:0] mdl_mask [4];
     logic [7:0] mdl_pend [4];
+    logic [31:0] mdl_start [4];
+    logic [3:0]  mdl_run;
     int pass_cnt = 0, fail_cnt = 0;
     int ext_sent = 0, ext_seen = 0, window_cnt = 0;
     bit monitor_on = 1'b0;
@@ -81,11 +88,16 @@ module mips32_1x4_irq_ctrl_tb;
             2'd2: mdl_read = 32'(mdl_pend[c]);
             default: ;
         endcase
+        if (off[7:4] == 4'h8) mdl_read = mdl_start[off[3:2]];
+        if (off[7:2] == 6'h30) mdl_read = 32'(mdl_run);
     endfunction
 
     task automatic mdl_write(input logic [7:0] off, input logic [31:0] d);
         int c = int'(off[7:4]);
-        if (c >= 4 || off[1:0] != 2'b00) return;
+        if (off[1:0] != 2'b00) return;
+        if (off[7:4] == 4'h8) mdl_start[off[3:2]] = {d[31:2], 2'b00};
+        if (off[7:2] == 6'h30) mdl_run = d[3:0] | 4'b0001;
+        if (c >= 4) return;
         case (off[3:2])
             2'd0: mdl_mask[c] = d[5:0];
             2'd2: mdl_pend[c] &= ~d[7:0];
@@ -119,6 +131,10 @@ module mips32_1x4_irq_ctrl_tb;
     always @(negedge clk) begin
         #4;
         if (monitor_on) begin
+            if (core_run !== mdl_run) begin
+                fail_cnt++;
+                $display("FAIL: CORE_RUN output %b, model %b (t=%0t)", core_run, mdl_run, $time);
+            end
             for (int c = 0; c < 4; c++)
                 if (core_irq[c] !== mdl_irq(c)) begin
                     fail_cnt++;
@@ -229,7 +245,9 @@ module mips32_1x4_irq_ctrl_tb;
         foreach (mdl_mask[i]) begin
             mdl_mask[i] = 6'h3F;
             mdl_pend[i] = 8'h00;
+            mdl_start[i] = '0;
         end
+        mdl_run = 4'hF;                 // CORE_RUN_RESET default: every core runs
 
         // Hold a window address and reset across two edges: no register may change.
         repeat (4) @(posedge clk);
@@ -315,6 +333,22 @@ module mips32_1x4_irq_ctrl_tb;
         rd32(8'hF0);
         rd32(8'h00);
         for (int c = 0; c < 4; c++) rd32(8'(c * 16 + 8));
+
+        // Run control: START_PC takes word stores (bits [1:0] read 0), CORE_RUN keeps bit 0
+        for (int c = 0; c < 4; c++) rd32(8'(8'h80 + c * 4));
+        rd32(8'hC0);
+        wr32(8'h84, 32'hBFC0_0123);
+        wr32(8'h88, 32'h8000_1000);
+        wr32(8'h9C, 32'h1234_5678);     // beyond NUM_CORES: reserved
+        for (int c = 0; c < 8; c++) rd32(8'(8'h80 + c * 4));
+        wr32(8'hC0, 32'h0000_0000);     // bit 0 stays set
+        rd32(8'hC0);
+        wr32(8'hC0, 32'h0000_000A);
+        rd32(8'hC0);
+        wr32(8'hC1, 32'h0000_00FF);     // misses byte 0: no change
+        rd32(8'hC0);
+        wr32(8'hC0, 32'h0000_000F);
+        rd32(8'hC0);
 
         // Adjacent addresses are external
         bus_cycle(1'b1, BASE - 32'd4, 1'b0, '0);

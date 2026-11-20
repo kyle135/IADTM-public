@@ -13,13 +13,15 @@
 //
 //  Boot Sequence:
 //    - All CPUs fetch from 0x1FC0_0000 (boot ROM)
-//    - CPU0 runs bootloader; CPU1-3 wait for it (no per-core start control yet)
+//    - CPU0 runs bootloader. With CORE_RUN_RESET = 4'b0001, CPU1-3 stay in reset until
+//      CPU0 writes their START_PC and sets their CORE_RUN bit (mips32_1x4_irq_ctrl);
+//      with the default 4'b1111 every CPU runs from reset
 //
 //  Memory Map (as seen by each CPU):
 //    0x0000_0000 .. 0x0FFF_FFFF   256 MB SDRAM (cacheable)
 //    0x1000_0000 .. 0x1000_00FF   Peripherals (64 bytes/core window)
 //    0x1FC0_0000 .. 0x1FCF_FFFF   Boot ROM (64 KB)
-//    0x1FFE_0000 .. 0x1FFE_00FF   Interrupt control and IPI registers
+//    0x1FFE_0000 .. 0x1FFE_00FF   Interrupt control, IPI and run-control registers
 //                                 (mips32_1x4_irq_ctrl; served here, not on d_*)
 //
 //  Date: 2026-07-03
@@ -34,7 +36,10 @@ module mips32_1x4 #(
     parameter NUM_CORES = 4,
     // Per-core write-through D-caches (FEAT-015 steps 4-5), kept coherent by snooping the
     // shared data bus. With 0 each dcache_4kb is wires.
-    parameter bit DCACHE_ENABLE = 1'b0
+    parameter bit DCACHE_ENABLE = 1'b0,
+    // CORE_RUN after reset: bit n = 1 lets core n run from reset; a 0 holds it in reset until
+    // core 0 releases it through mips32_1x4_irq_ctrl. Bit 0 is always 1.
+    parameter logic [3:0] CORE_RUN_RESET = 4'b1111
 ) (
     // Global signals
     input  wire                   clk,
@@ -132,6 +137,7 @@ module mips32_1x4 #(
 
     // Interrupt lines after per-core routing and IPI merge
     wire [NUM_CORES-1:0][5:0] w_core_irq;
+    wire [NUM_CORES-1:0]      w_core_run;                // mips32_1x4_irq_ctrl CORE_RUN: low holds a core in reset
     wire [NUM_CORES-1:0]      w_icache_invalidate;  // Core CACHE/SYNCI → its own I-cache
 
     //-----------------------------------------------------------------------------------
@@ -151,7 +157,7 @@ module mips32_1x4 #(
                 .LINE_PORT(1'b1)
             ) u_cpu (
                 .i_clk          (clk),
-                .i_rst_n         (rst_n),
+                .i_rst_n         (rst_n & w_core_run[core_id]),
                 .ll_invalidate  (w_snoop),
                 
                 // Instruction port (to I-cache)
@@ -401,7 +407,8 @@ module mips32_1x4 #(
         //-----------------------------------------//------------------------------------
         .NUM_CORES          ( NUM_CORES         ), // Number of cores
         .ADR_BITS           ( ADDR_BITS         ), // Address bus width in bits
-        .DATA_BITS          ( DATA_BITS         )) // Data bus width in bits
+        .DATA_BITS          ( DATA_BITS         ), // Data bus width in bits
+        .CORE_RUN_RESET     ( 8'(CORE_RUN_RESET)  )) // CORE_RUN after reset
     u_irq_ctrl                                     //------------------------------------
     (   //-----------------------------------------//------------------------------------
         // Clocks and resets                       // Direction, width, description
@@ -414,6 +421,7 @@ module mips32_1x4 #(
         .i_m_HSEL           ( w_arb_d_HSEL      ), // [I][1]   Slave select
         .i_m_HADDR          ( d_HADDR           ), // [I][A]   Address
         .i_m_HWRITE         ( d_HWRITE          ), // [I][1]   Write enable
+        .i_m_HSIZE          ( d_HSIZE           ), // [I][3]   Transfer size
         .i_m_HTRANS         ( w_arb_d_HTRANS    ), // [I][2]   Transfer type
         .i_m_HWDATA         ( d_HWDATA          ), // [I][D]   Write data
         .o_m_HRDATA         ( w_arb_d_HRDATA    ), // [O][D]   Read data
@@ -429,7 +437,11 @@ module mips32_1x4 #(
         // Interrupts                              // Direction, width, description
         //-----------------------------------------//------------------------------------
         .i_irq              ( hw_irq            ), // [I][6]   External interrupt lines
-        .o_core_irq         ( w_core_irq        )); // [O][Nx6] Lines for each core
+        .o_core_irq         ( w_core_irq        ), // [O][Nx6] Lines for each core
+        //-----------------------------------------//------------------------------------
+        // Run control                             // Direction, width, description
+        //-----------------------------------------//------------------------------------
+        .o_core_run         ( w_core_run        )); // [O][N]   Low holds that core in reset
 
 endmodule : mips32_1x4
 `default_nettype wire

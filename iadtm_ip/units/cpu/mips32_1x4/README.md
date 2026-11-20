@@ -86,8 +86,32 @@ of their own, though one that overlaps a stalled external transfer waits for it.
 - **Messages:** the 8 bits mean whatever software decides; nothing records the sender. Set and
   clear need no read-modify-write and no lock, and bits set by different cores accumulate.
 - **Access:** only byte 0 of each word holds register bits, so a store that does not cover byte 0
-  changes nothing. Offsets `0x40-0xFF` read as 0 and ignore writes. Register stores do not
-  clear another core's LL reservation.
+  changes nothing. Offsets `0x40-0x7F`, `0xA0-0xBF` and `0xC4-0xFF` read as 0 and ignore
+  writes. Register stores do not clear another core's LL reservation.
+
+### Run Control Registers
+
+In the same window, for core 0 to start the others (added 2026-11-19):
+
+| Offset | Name | Access | Reset | Bits |
+| --- | --- | --- | --- | --- |
+| `0x80 + 4n` | `START_PC[n]` | RW | `0` | `[31:2]`: where core n starts once released; `[1:0]` read 0. Written only by a word store; `START_PC` of a core beyond `NUM_CORES` reads 0 |
+| `0xC0` | `CORE_RUN` | RW | `CORE_RUN_RESET` | `[NUM_CORES-1:0]`: bit n = 0 holds core n in reset. Bit 0 reads 1 and cannot be cleared |
+
+- **Parameter:** `CORE_RUN_RESET` (default `4'b1111`) is `CORE_RUN` after reset. With the default
+  every core runs from reset, as before. The GX150 build sets `4'b0001`, so cores 1-3 stay in
+  reset and make no bus requests until core 0 releases them. `NUM_CORES` is at most 8.
+- **Release:** core 0 writes `START_PC[n]`, then sets bit n of `CORE_RUN`. Core n leaves reset at
+  the boot ROM, where the GX150 `crt0.S` reads `START_PC[CPUNum]` and jumps there, or spins at
+  `park` if it is 0. Clearing the bit again puts the core back in reset.
+
+```
+    lui   t0, 0xBFFE        # run-control window, kseg1
+    la    t1, entry1
+    sw    t1, 0x84(t0)      # START_PC[1]
+    ori   t1, zero, 0x3
+    sw    t1, 0xC0(t0)      # CORE_RUN: release core 1
+```
 
 ```asm
 # Send message bit 0 to core 2, then clear it in core 2's handler.
@@ -101,10 +125,12 @@ of their own, though one that overlaps a stalled external transfer waits for it.
 
 ### Boot Sequence
 
-1. **All cores reset** → Program counter = 0x1FC0_0000 (boot ROM)
-2. **CPU0 fetches bootloader** → Sets up virtual memory, enables CPU1-3 via control register
-3. **CPU1-3 execute spin-loop** → Wait for CPU0 to write their PC (future: interrupt-driven wake-up)
-4. **CPU1-3 resume from boot ROM** → Execute their payload at released PC
+1. **Reset** → core 0 starts at 0x1FC0_0000 (boot ROM). With `CORE_RUN_RESET = 4'b0001` (GX150),
+   cores 1-3 stay in reset and make no bus requests; with the default `4'b1111` they start too.
+2. **CPU0 runs the bootloader**, then writes `START_PC[n]` and sets `CORE_RUN` bit n for each core
+   it starts (see Run Control Registers).
+3. **A released core starts at the boot ROM**, reads its `START_PC` and jumps there (GX150
+   `crt0.S`; a zero `START_PC` parks it).
 
 ---
 
@@ -134,6 +160,7 @@ of their own, though one that overlaps a stalled external transfer waits for it.
 |------|--------|
 | **mips32_1x4_tb.sv** | Directed four-client fairness, reset, and AHB wait-state regression |
 | **mips32_1x4_irq_ctrl_tb.sv** | `mips32_1x4_irq_ctrl` against a reference model: every register, routing, sub-word stores, stalled address and data phases, and 60,000 random bus operations. `make irq_ctrl_check` |
+| **mips32_1x4_run_tb.sv** | Run control with four real cores and `CORE_RUN_RESET = 4'b0001` (`make run_check`, with and without random stalls): held cores make no fetch, clearing `CORE_RUN` does not stop core 0, released cores start at their `START_PC`, a zero `START_PC` parks, a byte store leaves `START_PC` unchanged; a mutant without the reset gating fails it |
 | **mips32_1x4_irq_tb.sv** | Four real cores, with and without random bus stalls: IPI ring, an external line re-routed by each handler, simultaneous IPIs to one core, and main-loop counts that must rise by exactly one across every interrupt. `make irq_check` |
 | **ahb_4_to_1_arbiter_tb.sv** | Arbiter address and data phases, including write data that follows the data-phase owner. `make verilator_arbiter_phase_smoke` |
 | **boot_rom_ahb_tb.sv** | `boot_rom_ahb` against a reference model that reads the image itself: sequential fetches, holds through IDLE/BUSY/deselect/reset, top word and wrap, ignored writes, 20,000 random cycles. `make boot_rom_check` runs it at 4 K and 16 K words on the fixture and, when it exists, on `hdl/boot_rom.hex` |
@@ -256,12 +283,10 @@ tags (5,120 bits); each `dcache_4kb` takes the same 5 when enabled.
 
 ### Current Limitations
 
-1. **No per-core start control** — the wake-up register `fpga_top.sv` lists as a TODO does not exist yet; cores 1-3 stay parked
-
-2. **D-caches are built but off** — `DCACHE_ENABLE = 0` until a Quartus fit confirms resources and 25 MHz timing (FEAT-015 step 8). With them on, every store accepted on the shared data bus clears that index in the other cores' D-caches and in every I-cache, so data and code stay coherent across cores (`make coh_check`). DMA from outside the complex is not snooped
+1. **D-caches are built but off** — `DCACHE_ENABLE = 0` until they are tested on the board; the Quartus fit with them on (FEAT-015 step 8, 2026-11-08) fits and meets 25 MHz timing. With them on, every store accepted on the shared data bus clears that index in the other cores' D-caches and in every I-cache, so data and code stay coherent across cores (`make coh_check`). DMA from outside the complex is not snooped
    - *Note:* a snoop clears the index without reading the tag, so it can drop an unrelated line on the same index
 
-3. **I-cache invalidation clears every line** — each core's SYNCI, or CACHE I-cache Index Invalidate, Index Store Tag or Hit Invalidate, drives its own `icache_4kb` `i_invalidate`, which sweeps all 256 lines (256 cycles of uncached fetches). The address operand is ignored, and one core's SYNCI does not reach the other cores' caches
+2. **I-cache invalidation clears every line** — each core's SYNCI, or CACHE I-cache Index Invalidate, Index Store Tag or Hit Invalidate, drives its own `icache_4kb` `i_invalidate`, which sweeps all 256 lines (256 cycles of uncached fetches). The address operand is ignored, and one core's SYNCI does not reach the other cores' caches
    - *Future:* Per-line hit invalidate; broadcast to the other cores for shared code
 
 ### Future Enhancements
@@ -492,6 +517,7 @@ is marked **Complete**; pending gates and the enhancements from
 
 | Date | Change | Engineer |
 | --- | --- | --- |
+| 2026-11-19 | Run control: `mips32_1x4_irq_ctrl` gains `START_PC[n]` (`0x80 + 4n`) and `CORE_RUN` (`0xC0`) and drives `o_core_run`, which gates each core's reset; new parameter `CORE_RUN_RESET` (default all cores run, as before; GX150 `4'b0001`). New `make run_check`; `irq_ctrl_check` models and checks the new registers. Removes the "no per-core start control" limitation. |
 | 2026-11-19 | `FEAT-039` board test (closed): `qmtech_ep4cgx150/sw/src/fetchcpi.c` runs the `fetch_cpi` kernels on the EP4CGX150; warm cached CPI 1.51 / 1.49 / 1.99 for K1-K3 matches simulation. The branch chain (2.93 against 2.05) and uncached code (22-29 CPI) are slower than simulated (`FEAT-042`). Results under Future Enhancements. |
 | 2026-11-08 | Quartus fits for FEAT-015 step 8 and FEAT-039 step 5 (EP4CGX150, D-caches off and on): 105,987 / 110,817 LEs, 52 / 72 M9K, CPU-clock setup slack +6.605 / +6.685 ns; the D-caches fit and cost no timing. `icache_4kb`'s bank loop now declares its genvar outside a generate block: Quartus 18 rejected the inline form that Verilator accepts. `DCACHE_ENABLE` still defaults to 0. | Kyle D. Gilsdorf |
 | 2026-11-08 | `FEAT-039` step 4: early restart on AHB refills (mips32_1 README rev 7.7); the branch defer also covers a taken branch waiting in RD. `fetch_cpi` gains uncached kernels K5 and K6, a check that K5 stays under 2.9 CPI at latency 0, and mutant `+MUT_NO_EARLY`. Uncached straight-line code 3.3 to 2.5 CPI. W2 at latency 8 is slower: spinning cores polling from uncached ROM take more of the shared instruction bus. | Kyle D. Gilsdorf |

@@ -28,8 +28,10 @@
 //                                   the ROM. Passes when core 0 runs main up to its
 //                                   first UART accesses: a write of 9600 to BAUD
 //                                   (0x1000_0084), then a read of STATUS (0x1000_008C).
-//        +MODE=stage0 +CORES=2      the same image on core 1 alone. Passes when core 1
-//                                   reaches park and stays there.
+//        +MODE=stage0 +CORES=2      the same image on core 1 alone, released by the
+//                                   bench (CORE_RUN forced to 0011, START_PC[1] left 0).
+//                                   Passes when core 1 reads START_PC, reaches park and
+//                                   stays there.
 //        +MODE=dport_test +CORES=1  sw/src/bootrom_dport_test.c on core 0. Passes when
 //                                   it stores an error count of 0 and then DONE_MAGIC
 //                                   at 0x01FE_0000 / 0x01FE_0004.
@@ -51,7 +53,10 @@
 //          every instruction word it captures is the image word for that address;
 //        - no core takes an exception;
 //        - cores 1-3 never fetch at or above 0x1FC0_0100 (crt0 parks them at +PARK,
-//          below that), never start a data-port transfer, and end executing park;
+//          below that), make no data-port transfer but a read of their own START_PC
+//          (mips32_1x4_irq_ctrl), and end executing park;
+//        - every core, connected or not, makes no instruction request while CORE_RUN
+//          holds it in reset (fpga_top sets CORE_RUN_RESET = 0001);
 //        - core 0 executes +MAIN; every data-port read it completes returns the image
 //          word (boot ROM window) or the bytes last written there (SDRAM #1); every
 //          access is to the boot ROM, SDRAM #1 or the APB window;
@@ -75,6 +80,7 @@ module stage0_boot_tb
     localparam int          ROM_WORDS   = 4096;
     localparam logic [31:0] ROM_BASE    = 32'h1FC0_0000;
     localparam logic [31:0] PARK_LIMIT  = 32'h1FC0_0100;
+    localparam logic [31:0] START_PC_BASE = 32'h1FFE_0080; // mips32_1x4_irq_ctrl START_PC[0] (physical)
     localparam logic [31:0] UART_BAUD   = 32'h1000_0084;
     localparam logic [31:0] UART_STATUS = 32'h1000_008C;
     localparam logic [31:0] RESULT_ERR  = 32'h01FE_0000;
@@ -211,6 +217,17 @@ module stage0_boot_tb
         if (!cores[2]) begin force u_dut.u_cpu.w_ic_HTRANS[2] = 2'b00; force u_dut.u_cpu.w_cpu_d_HTRANS[2] = 2'b00; end
         if (!cores[3]) begin force u_dut.u_cpu.w_ic_HTRANS[3] = 2'b00; force u_dut.u_cpu.w_cpu_d_HTRANS[3] = 2'b00; end
         if (!cores[0]) begin force u_dut.u_cpu.w_ic_HTRANS[0] = 2'b00; force u_dut.u_cpu.w_cpu_d_HTRANS[0] = 2'b00; end
+        // Core 0 releases nobody in these images; with core 0 off the buses the bench
+        // releases the connected cores itself (START_PC stays 0, so crt0 parks them).
+        if (!cores[0] && mode != "bfm") force u_dut.u_cpu.w_core_run = cores | 4'b0001;
+    end
+
+    // A core held in reset by CORE_RUN makes no instruction request (checked before the
+    // forces above, on the core's own outputs).
+    for (genvar k = 1; k < 4; k++) begin : G_HELD
+        always @(posedge clk)
+            if (u_dut.w_rst_n_25mhz && !u_dut.u_cpu.w_core_run[k] && u_dut.u_cpu.w_cpu_i_HTRANS[k][1])
+                fail($sformatf("core %0d: instruction request while CORE_RUN holds it in reset", k));
     end
 
     //-----------------------------------------------------------------------------------
@@ -260,8 +277,11 @@ module stage0_boot_tb
                                k, ex_pc, exc_cd, exc_va, exc_to));
             if (k == 0 && ex_pc == main_addr)
                 main_reached <= 1'b1;
-            if (k != 0 && d_req)
-                fail($sformatf("core %0d: started a data-port transfer at %08h", k, u_dut.u_cpu.w_cpu_d_HADDR[k]));
+            // The only data access a secondary core makes is the read of its START_PC
+            if (k != 0 && d_req && (u_dut.u_cpu.w_cpu_d_HWRITE[k] ||
+                                    u_dut.u_cpu.w_cpu_d_HADDR[k] != START_PC_BASE + 32'(4 * k)))
+                fail($sformatf("core %0d: data-port transfer at %08h (write %0b), not a read of its START_PC",
+                               k, u_dut.u_cpu.w_cpu_d_HADDR[k], u_dut.u_cpu.w_cpu_d_HWRITE[k]));
         end
     end
 

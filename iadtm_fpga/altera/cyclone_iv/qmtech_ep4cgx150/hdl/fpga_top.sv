@@ -79,8 +79,6 @@
 //          line tagged >>VERIFY<< against your actual module port lists.
 //
 //      Still TODO:
-//        - CPU core wake-up register (CPU0 releases CPU1-3 after boot); 0x1FFE_0000-0x1FFE_00FF
-//          now holds mips32_1x4_irq_ctrl, so it needs its own address
 //        - 256 Mbit SDRAM controller = sdram_256m16_controller (re-param of the
 //          controller engine: ROW_BITS=13, COL_BITS=9, T_REFI_NS=7800).
 //        - New IP: 12-bit VGA. apb_sdcard (disk, 4-bit SDIO) at slot 7
@@ -641,7 +639,8 @@ module fpga_top
         //-------------------------------------//----------------------------------------
         .ADDR_BITS       ( 32               ), // Address width of AHB interfaces
         .DATA_BITS       ( 32               ), // Data width of AHB interfaces
-        .NUM_CORES       ( 4                )) // Number of CPU cores (quad-core)
+        .NUM_CORES       ( 4                ), // Number of CPU cores (quad-core)
+        .CORE_RUN_RESET  ( 4'b0001          )) // Cores 1-3 held in reset until core 0 releases them
     u_cpu                                      //----------------------------------------
     (   //-------------------------------------//----------------------------------------
         // Global signals                      // Size & Descriptions

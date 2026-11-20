@@ -273,6 +273,18 @@ irq_check:
 	done
 	@test "$$(grep -c '^PASS: mips32_1x4_irq_tb' irq_check.log)" -eq $(words $(IRQ_CHECK_WAITS))
 
+# Run control (START_PC / CORE_RUN): cores 1-3 held in reset until core 0 releases them
+run_check:
+	@rm -rf obj_dir_run_tb run_check.log
+	@CCACHE_DISABLE=1 $(VERILATOR) --binary --timing -Wno-fatal -Wno-lint -Wno-style -Wno-TIMESCALEMOD -Wno-MULTITOP -sv \
+	    --top-module mips32_1x4_run_tb $(addprefix -I,$(VERILOG_INCLUDE)) --Mdir obj_dir_run_tb -o sim \
+	    $(VERILOG_HDL_FILES) $(MIPS32_1X4_HVL_DIRECTORY)/mips32_1x4_run_tb.sv \
+	    > obj_dir_run_tb.log 2>&1 || { cat obj_dir_run_tb.log; exit 1; }
+	@for w in $(IRQ_CHECK_WAITS); do \
+		./obj_dir_run_tb/sim +WAITS=$$w | tee -a run_check.log | grep -E '^INFO|^----|^PASS|^FAIL'; \
+	done
+	@test "$$(grep -c '^PASS: mips32_1x4_run_tb' run_check.log)" -eq $(words $(IRQ_CHECK_WAITS))
+
 #----------------------------------------------------------------------------------------
 # Help target
 #----------------------------------------------------------------------------------------
