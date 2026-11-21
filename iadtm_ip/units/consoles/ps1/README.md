@@ -14,7 +14,7 @@ external bus. `make cpu_smoke` verifies BIOS fetch,
 integer arithmetic and logic, fixed and variable shifts, HI/LO multiply, R0
 immutability, taken and not-taken branches, direct and register jump delay
 slots, signed/unsigned sub-word RAM accesses, and CPU bus wait-state handling.
-`make cpu_trace` (Gate 1) runs twenty-eight directed programs, 20 constrained-random and 10 GTE-mode random
+`make cpu_trace` (Gate 1) runs twenty-nine directed programs, 20 constrained-random and 10 GTE-mode random
 programs on `ps1_cpu` and on an R3000A reference interpreter, and their instruction,
 register-write and store traces must match; see [Gate 1 trace suite](#gate-1-trace-suite).
 `make system_trace` (Gate 2) runs the same directed programs and 10 random ones on
@@ -621,9 +621,10 @@ signal.
       semi-transparency (`sw/cpu/rect.S`, 2026-11-20), and flat triangles and quads
       (`sw/cpu/tri.S`, `sw/cpu/tri_random.S`, 2026-11-20) and Gouraud-shaded ones
       with dithering (`sw/cpu/shade.S`, `sw/cpu/shade_random.S`, 2026-11-21);
-      textures and lines remain. See [VRAM and transfers](#vram-and-transfers),
-      [Flat rectangles](#flat-rectangles), [Flat triangles](#flat-triangles) and
-      [Gouraud shading](#gouraud-shading).
+      and textured rectangles (`sw/cpu/texrect.S`, 2026-11-21); textured polygons
+      and lines remain. See [VRAM and transfers](#vram-and-transfers),
+      [Flat rectangles](#flat-rectangles), [Flat triangles](#flat-triangles),
+      [Gouraud shading](#gouraud-shading) and [Textured rectangles](#textured-rectangles).
 - [ ] GPUSTAT reflects real timing (ready-for-command, ready-for-DMA,
       display-enable bits). The display-enable, interlace-field and odd-line bits
       do (2026-11-16), and the ready bits follow the FIFO and the executor
@@ -844,6 +845,43 @@ origin always v0, a strict tie test, the old quad split, no per-pixel step, NY's
 the flat colour) fail them; the tie and quad-split variants were caught only once the
 tied vertices were far apart.
 
+#### Textured rectangles
+
+GP0 64h-7Fh draw a textured rectangle: the command word's colour, the vertex, the UV
+word (U in bits 0-7, V in 8-15, the CLUT in 16-31) and, for the variable size, the
+size word. The rules are DuckStation's:
+
+- The texture page is E1h's: x base bits 0-3 x 64, y base bit 4 x 256, colour mode
+  bits 7-8 (0 4-bit CLUT, 1 8-bit CLUT, 2 and 3 15-bit direct). The CLUT is at x =
+  bits 0-5 x 16, y = bits 6-14 of its word.
+- At each pixel U = U0 + (x - x0) mod 256, or minus with E1h bit 12; V likewise with
+  bit 13. Clipping does not move the texture. The E2h window then gives
+  u' = (u & ~(mask x 8)) | ((offset & mask) x 8), and v' likewise.
+- 4-bit texels are nibble u & 3 of the word at (page x + u/4, page y + v), 8-bit ones
+  byte u & 1 of (page x + u/2, ...), each looked up in the CLUT; 15-bit texels are the
+  word at ((page x + u) mod 1024, ...).
+- A texel of 0000h is not drawn. Semi-transparency (command bit 1, E1h's mode) applies
+  only to texels with bit 15 set. Unless the raw bit (command bit 0) is set, each
+  channel is (texel x colour) >> 7, clamped to 31. Bit 15 is the texel's, ORed with
+  E6h bit 0. Rectangles are never dithered.
+- The CLUT goes through a 256-entry cache, reloaded (16 or 256 entries, a cycle each)
+  only when the CLUT word changes or an 8-bit texture finds a 4-bit load, and emptied
+  by GP0 01h and GP1 00h/01h; so a CLUT changed in VRAM under the same word is not seen
+  until then. DuckStation does this, and psx-spx describes a CLUT cache too.
+
+Each pixel takes three cycles: fetch the texel word; fetch the destination while the
+CLUT entry is read; write. `sw/cpu/texrect.S` checks, against hand-worked values,
+15-bit, 4-bit and 8-bit texels with a transparent one, modulation clamping one channel
+and halving another, the window, the x flip, a rectangle clipped on the left, semi-
+transparency only for texels with bit 15, the stale CLUT and its reload after GP0 01h,
+and the mask bit on a 16 x 16 rectangle. It passes on both benches, and all 13 broken
+variants (window or flip ignored, transparent texels drawn, blending every texel, a
+shift of 6, raw modulated, the CLUT reloaded every time or kept past GP0 01h, the 8-bit
+byte or 4-bit nibble order swapped, clipping not moving the texture, bit 15 cleared on
+blending, the CLUT x not scaled) fail it. Writing it showed how easily a program can
+overrun the 16-word FIFO behind a long command (words are then dropped); `rect.S` and
+`texrect.S` now wait for idle after long commands.
+
 ### Gate 6 — First sound out
 
 Goal: `ps1_spu` generates audio the BIOS itself exercises before any game
@@ -953,6 +991,7 @@ after `git commit`.
 
 | Rev | Date | Commit | Summary | Resolved Issues |
 | --- | ---- | ------ | ------- | --------------- |
+| 1.21 | 2026-11-21 | _pending_ | **Textured rectangles.** `ps1_gpu` draws GP0 64h-7Fh: E1h's texture page and flips, the E2h window, 4-bit and 8-bit CLUT texels through a 256-entry CLUT cache with DuckStation's reload rule, 15-bit direct texels, transparent 0000h texels, per-texel semi-transparency and (texel x colour) >> 7 modulation. The reference interpreter models the same, cache included. New `sw/cpu/texrect.S`; all 13 broken variants fail it. `rect.S` waits for idle after its textured rectangle, which is drawn now. `make sim`: `cpu_trace` 59/59, `system_trace` 44/44. | Gate 5 (part) |
 | 1.20 | 2026-11-21 | `525038fc` | **Gouraud shading.** `ps1_gpu` draws GP0 30h-33h and 38h-3Bh with DuckStation's colour rule (origin vertex by x, steps of (N * 4096 / det) << 12 from a shared restoring divider, the half-LSB bias, the 4 x 4 dither when E1h bit 9 is set) and splits quads as (v0, v1, v2), (v2, v1, v3). The reference interpreter evaluates the colour in closed form per pixel. New `sw/cpu/shade.S` and `sw/cpu/shade_random.S`; all 12 broken variants fail them. `make sim`: `cpu_trace` 58/58, `system_trace` 43/43. | Gate 5 (part) |
 | 1.19 | 2026-11-20 | `5990e9c8` | **Flat triangles and quads.** `ps1_gpu` draws GP0 20h-23h and 28h-2Bh with DuckStation's coverage (rows top-inclusive and bottom-exclusive, spans from ceil of the left crossing to ceil of the right), exact integer edge walkers, culling at 1024 x 512 and zero area, drawing-area clipping, mask bits and semi-transparency. The reference interpreter computes the spans from exact fractions. New `sw/cpu/tri.S` and `sw/cpu/tri_random.S` (48 random triangles, every pixel compared); 12 of 13 broken variants fail them (the 13th is equivalent). `make sim`: `cpu_trace` 56/56, `system_trace` 41/41. | Gate 5 (part) |
 | 1.18 | 2026-11-20 | `5990e9c8` | **Flat rectangles.** `ps1_gpu` draws GP0 60h-7Bh (untextured; variable, 1x1, 8x8, 16x16) with the draw offset, drawing-area clipping, mask check and set, and the four semi-transparency modes, reading each pixel before writing it; polygons, lines and textured rectangles take their parameter words without drawing. The reference interpreter models them at the same cycles. New `sw/cpu/rect.S`; all 17 broken variants fail it. `make sim`: `cpu_trace` 54/54, `system_trace` 39/39. | Gate 5 (part) |

@@ -77,7 +77,7 @@ rectangles (60h-7Bh, untextured: offset, drawing area, mask, semi-transparency),
 and Gouraud triangles and quads (20h-23h, 28h-2Bh, 30h-33h, 38h-3Bh), whose row spans the
 model takes from exact fractions (ceil of each edge's crossing) where ps1_gpu.sv walks its
 edges in integers, and whose colour it evaluates in closed form at every pixel where
-ps1_gpu.sv steps it;
+ps1_gpu.sv steps it; and textured rectangles (64h-7Fh), with the same CLUT cache;
 the other drawing commands only take their parameter words.
 
 Instruction cache (the only cache): 4 KB, 256 lines of four words, used for fetches
@@ -427,9 +427,9 @@ class Gpu:
     # Executor states, as in ps1_gpu.sv
     (IDLE, PARAM, SETUP, FILL, WRITE_LO, WRITE_HI, READ_A, READ_B, READ_C, READ_W,
      COPY_R, COPY_W, SKIP, RECT_R, RECT_W, PREP, EDGE0, EDGE1, EDGE2, ROW, STEP,
-     GRAD) = range(22)
+     GRAD, CLUT, TEX_A, TEX_B, TEX_W) = range(26)
     BUSY = (FILL, COPY_R, COPY_W, READ_A, READ_B, READ_C, READ_W, RECT_R, RECT_W, PREP, EDGE0,
-            EDGE1, EDGE2, ROW, STEP, GRAD)
+            EDGE1, EDGE2, ROW, STEP, GRAD, CLUT, TEX_A, TEX_B, TEX_W)
     GRAD_CYCLES = 6 * 33                 # ps1_gpu.sv's six divisions
     DITHER = ((-4, 0, -3, 1), (2, -2, 3, -1), (-3, 1, -4, 0), (3, -1, 2, -2))
     READING = (READ_A, READ_B, READ_C, READ_W)
@@ -445,6 +445,9 @@ class Gpu:
         self.params = [0] * 7
         self.shaded = self.c0 = self.grad_wait = 0
         self.shade = None                        # origin colour, x, y and gradients
+        self.raw = self.u0 = self.v0 = self.clut = self.cl_idx = self.texw = 0
+        self.clut_mem = [0] * 256                # the CLUT cache
+        self.clut_rdat = 0
         self.tri = self.poly = 0
         self.verts = None                        # the triangle being drawn, y-sorted
         self.row = 0
@@ -465,9 +468,48 @@ class Gpu:
         self.flush()
 
     def flush(self):
-        """Empty the GP0 FIFO and stop the command (GP1 00h, 01h)."""
+        """Empty the GP0 FIFO, stop the command and the CLUT cache (GP1 00h, 01h)."""
         self.rptr = self.wptr = self.count = 0
         self.state = self.IDLE
+        self.clut_valid = self.clut_8bit = self.clut_cached = 0
+
+    # Textures ---------------------------------------------------------------------------
+    def tmode(self):
+        return (self.draw_mode >> 7) & 3
+
+    def clut_size(self):
+        return 256 if self.tmode() == 1 else 16
+
+    def clut_needs_load(self):
+        mode = self.tmode()
+        return mode < 2 and (not self.clut_valid or self.clut != self.clut_cached
+                             or (mode == 1 and not self.clut_8bit))
+
+    def texel_uv(self):
+        """The windowed texel coordinate of the current pixel."""
+        dm, win = self.draw_mode, self.tex_window
+        u = (self.u0 - self.cx if dm & 0x1000 else self.u0 + self.cx) & 0xFF
+        v = (self.v0 - self.cy if dm & 0x2000 else self.v0 + self.cy) & 0xFF
+        mx, my, ox, oy = win & 0x1F, (win >> 5) & 0x1F, (win >> 10) & 0x1F, (win >> 15) & 0x1F
+        u = (u & ~(mx << 3) & 0xFF) | ((ox & mx) << 3)
+        v = (v & ~(my << 3) & 0xFF) | ((oy & my) << 3)
+        return u, v
+
+    def texel_addr(self):
+        u, v = self.texel_uv()
+        xbase, ybase = (self.draw_mode & 0xF) * 64, ((self.draw_mode >> 4) & 1) * 256
+        x = xbase + (u >> 2 if self.tmode() == 0 else u >> 1 if self.tmode() == 1 else u)
+        return ((ybase + v) & 0x1FF) * 1024 + (x & 0x3FF)
+
+    def tex_color(self, texel):
+        """(texel * colour) >> 7 per channel, clamped, unless raw; bit 15 kept."""
+        if self.raw:
+            return texel
+        out = texel & 0x8000
+        for c in range(3):
+            t, col = (texel >> (5 * c)) & 0x1F, (self.c0 >> (8 * c)) & 0xFF
+            out |= min((t * col) >> 7, 31) << (5 * c)
+        return out
 
     def outputs(self):
         return self.hblank, self.vblank, self.dot
@@ -577,7 +619,30 @@ class Gpu:
                 wdat = blend(dest, color, (self.draw_mode >> 5) & 3) | mask_bit
             else:
                 wdat = color | mask_bit
+        elif st == self.CLUT:
+            if self.cl_idx < self.clut_size():
+                re = True
+                raddr = ((self.clut >> 6) & 0x1FF) * 1024 + (((self.clut & 0x3F) * 16 + self.cl_idx) & 0x3FF)
+        elif st == self.TEX_A:
+            re, raddr = True, self.texel_addr()
+        elif st == self.TEX_B:
+            re = True
+        elif st == self.TEX_W:
+            texel = self.texw if self.tmode() >= 2 else self.clut_rdat
+            dest = self.vram_rdat
+            we = texel != 0 and not (self.mask & 2 and dest & 0x8000)
+            color = self.tex_color(texel)
+            if self.semi and texel & 0x8000:
+                wdat = 0x8000 | blend(dest, color, (self.draw_mode >> 5) & 3) | mask_bit
+            else:
+                wdat = color | mask_bit
         rdat = self.vram_rdat                    # read data from the previous edge
+        if st == self.CLUT and self.cl_idx:
+            self.clut_mem[(self.cl_idx - 1) & 0xFF] = rdat
+        if st == self.TEX_B:                     # the CLUT entry for the fetched word
+            u, _ = self.texel_uv()
+            index = (rdat >> ((u & 3) * 4)) & 0xF if self.tmode() == 0 else (rdat >> ((u & 1) * 8)) & 0xFF
+            self.clut_rdat = self.clut_mem[index]
         if we:
             self.vram[py * 1024 + px] = wdat
         if re:
@@ -616,9 +681,11 @@ class Gpu:
                 self.color = (((head >> 3) & 0x1F) | (((head >> 11) & 0x1F) << 5)
                               | (((head >> 19) & 0x1F) << 10))
                 self.semi, self.state = (head >> 25) & 1, self.PARAM
-            elif 0x60 <= cmd <= 0x7F:            # textured rectangle, not drawn yet
-                self.skip = 3 if (cmd >> 3) & 3 == 0 else 2
-                self.polyline, self.state = 0, self.SKIP
+            elif 0x60 <= cmd <= 0x7F:            # textured rectangle
+                self.c0, self.semi, self.raw = head & 0xFFFFFF, (head >> 25) & 1, (head >> 24) & 1
+                self.state = self.PARAM
+            elif cmd == 0x01:                    # clear the texture (CLUT) cache
+                self.clut_valid = 0
             elif cmd == 0x1F:
                 self.irq = 1
             elif cmd == 0xE1:
@@ -639,7 +706,10 @@ class Gpu:
             if self.cmd >> 5 == 1:
                 last = (6 if self.cmd & 0x08 else 4) if self.cmd & 0x10 else (3 if self.cmd & 0x08 else 2)
             else:
-                last = 2 if self.cmd == 0x80 else 0 if rect and (self.cmd >> 3) & 3 else 1
+                if rect:
+                    last = (0 if (self.cmd >> 3) & 3 else 1) + ((self.cmd >> 2) & 1)
+                else:
+                    last = 2 if self.cmd == 0x80 else 1
             if self.pidx == last:
                 self.state = self.SETUP
             self.pidx = (self.pidx + 1) & 7
@@ -651,7 +721,9 @@ class Gpu:
             elif self.cmd >> 5 == 3:               # flat rectangle, clipped to the area
                 x = sext(sext(p0 & 0x7FF, 11) + sext(self.offset & 0x7FF, 11), 11)
                 y = sext(sext((p0 >> 16) & 0x7FF, 11) + sext((self.offset >> 11) & 0x7FF, 11), 11)
-                rw, rh = {0: (p1 & 0x3FF, (p1 >> 16) & 0x1FF), 1: (1, 1), 2: (8, 8),
+                textured = (self.cmd >> 2) & 1
+                size = p2 if textured else p1
+                rw, rh = {0: (size & 0x3FF, (size >> 16) & 0x1FF), 1: (1, 1), 2: (8, 8),
                           3: (16, 16)}[(self.cmd >> 3) & 3]
                 cx0, cy0 = max(x, self.area_tl & 0x3FF), max(y, (self.area_tl >> 10) & 0x3FF)
                 cx1 = min(x + rw - 1, self.area_br & 0x3FF)
@@ -659,7 +731,17 @@ class Gpu:
                 width, height = (cx1 - cx0 + 1) & 0x7FF, (cy1 - cy0 + 1) & 0x3FF
                 self.x0, self.y0 = cx0 & 0x3FF, cy0 & 0x1FF
                 draw = rw and rh and cx0 <= cx1 and cy0 <= cy1
-                self.state = self.RECT_R if draw else self.IDLE
+                self.clut = (p1 >> 16) & 0xFFFF
+                du, dv = (cx0 - x) & 0xFF, (cy0 - y) & 0xFF
+                self.u0 = ((p1 & 0xFF) - du if self.draw_mode & 0x1000 else (p1 & 0xFF) + du) & 0xFF
+                self.v0 = (((p1 >> 8) & 0xFF) - dv if self.draw_mode & 0x2000 else ((p1 >> 8) & 0xFF) + dv) & 0xFF
+                self.cl_idx = 0
+                if not draw:
+                    self.state = self.IDLE
+                elif not textured:
+                    self.state = self.RECT_R
+                else:
+                    self.state = self.CLUT if self.clut_needs_load() else self.TEX_A
             elif self.cmd == 0x02:                 # x to 16 pixels, width rounded up to 16
                 width, height = ((p1 & 0x3FF) + 15) & 0x7F0, (p1 >> 16) & 0x1FF
                 self.x0, self.y0 = p0 & 0x3F0, (p0 >> 16) & 0x1FF
@@ -697,6 +779,17 @@ class Gpu:
             self.state = self.RECT_W
         elif st == self.RECT_W:
             self.state = (self.STEP if self.poly else self.IDLE) if last else self.RECT_R
+        elif st == self.CLUT:
+            if self.cl_idx == self.clut_size():
+                self.clut_valid, self.clut_cached = 1, self.clut
+                self.clut_8bit, self.state = int(self.tmode() == 1), self.TEX_A
+            self.cl_idx += 1
+        elif st == self.TEX_A:
+            self.state = self.TEX_B
+        elif st == self.TEX_B:
+            self.texw, self.state = rdat, self.TEX_W
+        elif st == self.TEX_W:
+            self.state = self.IDLE if last else self.TEX_A
         elif st == self.PREP:
             tri = self.triangle()
             if tri:
@@ -744,7 +837,7 @@ class Gpu:
                 if self.poly_slot and head & 0xF000F000 == 0x50005000:
                     self.state = self.IDLE
                 self.poly_slot = (not self.poly_slot) if self.poly_shaded else 1
-        if we or st in (self.READ_A, self.READ_B, self.RECT_W):    # raster order, VRAM wraps
+        if we or st in (self.READ_A, self.READ_B, self.RECT_W, self.TEX_W):    # raster order, VRAM wraps
             if self.cx + 1 == self.width:
                 self.cx, self.cy = 0, (self.cy + 1) & 0x3FF
             else:

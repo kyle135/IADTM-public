@@ -134,8 +134,8 @@ No console has run on a physical board.
   (VBLANK, hblank, dot clock) match the reference interpreter cycle for cycle
   (2026-11-16), as do VRAM fill and the CPU/VRAM transfers through a GP0 FIFO
   (2026-11-20), and flat rectangles, triangles and quads are drawn (2026-11-20), as
-  are Gouraud-shaded ones (2026-11-21); no textures or lines yet, and nothing is
-  displayed.
+  are Gouraud-shaded ones and textured rectangles (2026-11-21); no textured polygons
+  or lines yet, and nothing is displayed.
 - Gate 4 is under way: the GTE's register file, the CPU's COP2 transfers and all 22
   GTE commands, colour and lighting included, match the reference interpreter
   (2026-11-14); a GTE conformance ROM has not been run.

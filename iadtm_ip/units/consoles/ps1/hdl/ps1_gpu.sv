@@ -49,7 +49,14 @@
 //          dC/dx (x - x_tl) + dC/dy (y - y_tl), mod 2^32, set at each span's first
 //          pixel and stepped by dC/dx; its top byte, plus the 4 x 4 dither offset
 //          when E1h bit 9 is set, shifted down 3 and clamped, is the 5-bit channel.
-//        * Shaded or textured polygons, lines and textured rectangles are not drawn yet but take their
+//        * Textured rectangles (64h-7Fh): the page, colour mode and flips from E1h,
+//          UV and CLUT from the second word, the E2h window, texels from a 4-bit or
+//          8-bit CLUT (through a 256-entry cache reloaded only when the CLUT word
+//          changes or an 8-bit texture finds a 4-bit load; GP0 01h and GP1 00h/01h
+//          empty it) or 15-bit direct; a 0000h texel is not drawn, semi-transparency
+//          applies only to texels with bit 15, modulation is (texel * colour) >> 7
+//          clamped unless raw, and bit 15 is the texel's. Three cycles a pixel.
+//        * Textured polygons and lines are not drawn yet but take their
 //          parameter words (a polyline runs to a 5xxx5xxx word where a vertex, or a
 //          shaded vertex's colour, starts), so the FIFO stays in step. Other GP0
 //          words are one-word no-ops.
@@ -174,7 +181,8 @@ module ps1_gpu
                            S_COPY_R = 5'd10, S_COPY_W = 5'd11, S_SKIP = 5'd12,
                            S_RECT_R = 5'd13, S_RECT_W = 5'd14, S_PREP = 5'd15,
                            S_EDGE0 = 5'd16, S_EDGE1 = 5'd17, S_EDGE2 = 5'd18,
-                           S_ROW = 5'd19, S_STEP = 5'd20, S_GRAD = 5'd21;
+                           S_ROW = 5'd19, S_STEP = 5'd20, S_GRAD = 5'd21,
+                           S_CLUT = 5'd22, S_TEX_A = 5'd23, S_TEX_B = 5'd24, S_TEX_W = 5'd25;
     logic [31:0] r_fifo [0:15];
     logic [ 3:0] r_rptr;
     logic [ 3:0] r_wptr;
@@ -202,6 +210,20 @@ module ps1_gpu
     logic [21:0] r_grem;
     logic        r_gneg;
     logic [31:0] r_acc [0:2];           // colour at the current pixel, R G B
+    // Textures: the primitive's first texel coordinate (at the clipped origin), its CLUT,
+    // and the CLUT cache (reloaded only when the CLUT word changes, or when an 8-bit
+    // texture finds a 4-bit load; GP0 01h and GP1 00h/01h empty it)
+    logic        r_raw;                 // no modulation
+    logic [ 7:0] r_u0;
+    logic [ 7:0] r_v0;
+    logic [15:0] r_clut;                // the CLUT word (x / 16 in bits 0-5, y in 6-14)
+    logic [15:0] r_clut_cached;
+    logic        r_clut_valid;
+    logic        r_clut_8bit;           // the cache holds 256 entries
+    logic [ 8:0] r_cl_idx;              // CLUT load step
+    logic [15:0] r_clut_mem [0:255];
+    logic [15:0] r_clut_rdat;
+    logic [15:0] r_texw;                // the fetched texel word
     // Flat triangles: sorted vertices (offset added), and three edge walkers that hold
     // the exact crossing at the current row as an integer and a remainder over dy
     logic        r_tri;                 // second triangle of a quad
@@ -475,6 +497,62 @@ module ps1_gpu
     end
     wire  [15:0] w_draw_color = (r_poly && r_shaded) ? w_shade : r_color;
 
+    //-----------------------------------------------------------------------------------
+    // Textures (DuckStation's rules): the page from E1h (x base bits 0-3 * 64, y base
+    // bit 4 * 256, colour mode bits 7-8: 4-bit CLUT, 8-bit CLUT, 15-bit direct), the
+    // E2h window u' = (u & ~(mask * 8)) | ((offset & mask) * 8), the CLUT at x = bits
+    // 0-5 * 16, y = bits 6-14 of its word
+    //-----------------------------------------------------------------------------------
+    wire  [ 1:0] w_tmode  = r_draw_mode[8:7];
+    wire  [ 8:0] w_clut_size = (w_tmode == 2'd1) ? 9'd256 : 9'd16;
+    wire         w_clut_load = (w_tmode < 2'd2) && (!r_clut_valid || r_clut != r_clut_cached
+                                                    || (w_tmode == 2'd1 && !r_clut_8bit));
+    wire  [ 9:0] w_clut_x = {r_clut[5:0], 4'd0};
+    wire  [ 8:0] w_clut_y = r_clut[14:6];
+    logic [ 7:0] w_tu, w_tv;            // windowed texel coordinate
+    logic [18:0] w_texel_addr;
+    logic [ 7:0] w_tindex;              // CLUT index from the fetched word
+    always_comb begin
+        logic [7:0] u, v;
+        logic [9:0] xbase;
+        u = r_draw_mode[12] ? r_u0 - r_cx[7:0] : r_u0 + r_cx[7:0];
+        v = r_draw_mode[13] ? r_v0 - r_cy[7:0] : r_v0 + r_cy[7:0];
+        w_tu = (u & ~{r_tex_window[4:0],   3'd0}) | ({r_tex_window[14:10] & r_tex_window[4:0],  3'd0});
+        w_tv = (v & ~{r_tex_window[9:5],   3'd0}) | ({r_tex_window[19:15] & r_tex_window[9:5],  3'd0});
+        xbase = {r_draw_mode[3:0], 6'd0};
+        case (w_tmode)
+            2'd0:    w_texel_addr = {r_draw_mode[4], w_tv, xbase + 10'(w_tu[7:2])};
+            2'd1:    w_texel_addr = {r_draw_mode[4], w_tv, xbase + 10'(w_tu[7:1])};
+            default: w_texel_addr = {r_draw_mode[4], w_tv, xbase + 10'(w_tu)};
+        endcase
+        // the fetched word is on the read port during S_TEX_B
+        w_tindex = (w_tmode == 2'd0) ? 8'(w_vram_rdat >> {w_tu[1:0], 2'b00}) & 8'h0F
+                                     : 8'(w_vram_rdat >> {w_tu[0], 3'b000});
+    end
+
+    // The texel, and its colour: (texel * colour) >> 7 per channel, clamped, unless raw;
+    // bit 15 is the texel's. A texel of 0 is not drawn; semi-transparency applies only
+    // when the texel's bit 15 is set. Rectangles are not dithered.
+    wire  [15:0] w_texel = (w_tmode >= 2'd2) ? r_texw : r_clut_rdat;
+    logic [15:0] w_tex_color;
+    always_comb begin
+        logic [5:0] q;
+        w_tex_color = w_texel;
+        q = 6'd0;
+        if (!r_raw) begin
+            for (int c = 0; c < 3; c++) begin
+                q = 6'((13'(w_texel[5*c +: 5]) * 13'(r_c0[8*c +: 8])) >> 7);
+                w_tex_color[5*c +: 5] = (q > 6'd31) ? 5'd31 : q[4:0];
+            end
+        end
+    end
+
+    // CLUT cache: written while loading, read with the fetched word's index in S_TEX_B
+    always_ff @(posedge i_clk) begin
+        if (r_state == S_CLUT && r_cl_idx != 9'd0) r_clut_mem[8'(r_cl_idx - 9'd1)] <= w_vram_rdat;
+        if (r_state == S_TEX_B) r_clut_rdat <= r_clut_mem[w_tindex];
+    end
+
     // VRAM ports
     logic        w_vram_we;
     logic [18:0] w_vram_waddr;
@@ -609,6 +687,21 @@ module ps1_gpu
             end
             S_SKIP: w_pop = w_have;
             S_RECT_R: w_vram_re = 1'b1;
+            S_CLUT: begin
+                w_vram_re    = (r_cl_idx < w_clut_size);
+                w_vram_raddr = {w_clut_y, w_clut_x + 10'(r_cl_idx)};
+            end
+            S_TEX_A: begin
+                w_vram_re    = 1'b1;
+                w_vram_raddr = w_texel_addr;
+            end
+            S_TEX_B: w_vram_re = 1'b1;              // the destination pixel
+            S_TEX_W: begin
+                w_vram_we   = (w_texel != 16'd0) && !(r_mask[1] && w_vram_rdat[15]);
+                w_vram_wdat = ((r_semi && w_texel[15])
+                               ? {1'b1, blend(w_vram_rdat[14:0], w_tex_color[14:0], r_draw_mode[6:5])}
+                               : w_tex_color) | w_mask_bit;
+            end
             S_RECT_W: begin                     // E6h bit 1: leave masked pixels alone
                 w_vram_we   = !(r_mask[1] && w_vram_rdat[15]);
                 w_vram_wdat = (r_semi ? {1'b0, blend(w_vram_rdat[14:0], w_draw_color[14:0], r_draw_mode[6:5])}
@@ -702,6 +795,15 @@ module ps1_gpu
             r_poly_shaded <= 1'b0;
             r_poly_slot   <= 1'b0;
             r_semi        <= 1'b0;
+            r_raw         <= 1'b0;
+            r_u0          <= 8'd0;
+            r_v0          <= 8'd0;
+            r_clut        <= 16'd0;
+            r_clut_cached <= 16'd0;
+            r_clut_valid  <= 1'b0;
+            r_clut_8bit   <= 1'b0;
+            r_cl_idx      <= 9'd0;
+            r_texw        <= 16'd0;
             o_ack         <= 1'b0;
             o_rdat        <= 32'd0;
         end else begin
@@ -779,11 +881,14 @@ module ps1_gpu
                         end
                         8'h64, 8'h65, 8'h66, 8'h67, 8'h6C, 8'h6D, 8'h6E, 8'h6F,
                         8'h74, 8'h75, 8'h76, 8'h77, 8'h7C, 8'h7D, 8'h7E, 8'h7F: begin
-                            // textured rectangle (not drawn yet)
-                            r_skip     <= (w_head[28:27] == 2'd0) ? 4'd3 : 4'd2;
-                            r_polyline <= 1'b0;
-                            r_state    <= S_SKIP;
+                            // textured rectangle: a vertex, UV and CLUT, and a size if
+                            // variable; the texture page is E1h's
+                            r_c0    <= w_head[23:0];
+                            r_semi  <= w_head[25];
+                            r_raw   <= w_head[24];
+                            r_state <= S_PARAM;
                         end
+                        8'h01: r_clut_valid <= 1'b0;    // clear the texture cache
                         8'h1F: r_irq        <= 1'b1;
                         8'hE1: r_draw_mode  <= w_head[13:0];
                         8'hE2: r_tex_window <= w_head[19:0];
@@ -808,7 +913,7 @@ module ps1_gpu
                     if (r_pidx == ((r_cmd == 8'h80) ? 3'd2 :
                                    (r_cmd[7:5] == 3'b001) ? (r_cmd[4] ? (r_cmd[3] ? 3'd6 : 3'd4)
                                                                       : (r_cmd[3] ? 3'd3 : 3'd2)) :
-                                   (r_cmd[7:5] == 3'b011 && r_cmd[4:3] != 2'd0) ? 3'd0 : 3'd1))
+                                   (r_cmd[7:5] == 3'b011) ? ((r_cmd[4:3] == 2'd0 ? 3'd1 : 3'd0) + 3'(r_cmd[2])) : 3'd1))
                         r_state <= S_SETUP;
                 end
                 S_SETUP: begin
@@ -828,7 +933,10 @@ module ps1_gpu
                         x  = sext11(11'(sext11(r_p0[10:0]) + sext11(r_offset[10:0])));
                         y  = sext11(11'(sext11(r_p0[26:16]) + sext11(r_offset[21:11])));
                         case (r_cmd[4:3])
-                            2'd0: begin rw = {1'b0, r_p1[9:0]}; rh = {1'b0, r_p1[24:16]}; end
+                            2'd0: begin
+                                rw = {1'b0, r_cmd[2] ? r_p2[9:0]   : r_p1[9:0]};
+                                rh = {1'b0, r_cmd[2] ? r_p2[24:16] : r_p1[24:16]};
+                            end
                             2'd1: begin rw = 11'd1;  rh = 10'd1;  end
                             2'd2: begin rw = 11'd8;  rh = 10'd8;  end
                             default: begin rw = 11'd16; rh = 10'd16; end
@@ -849,7 +957,16 @@ module ps1_gpu
                         r_y0   <= cy0[8:0];
                         r_w    <= width;
                         r_left <= 20'(width) * 20'(height);
-                        r_state <= (rw == 11'd0 || rh == 10'd0 || cx0 > cx1 || cy0 > cy1) ? S_IDLE : S_RECT_R;
+                        // the first texel: UV + (clipped origin - origin), or minus it when
+                        // flipped (E1h bits 12-13), mod 256
+                        r_clut <= r_p1[31:16];
+                        r_u0   <= r_draw_mode[12] ? r_p1[7:0]  - 8'(cx0 - x) : r_p1[7:0]  + 8'(cx0 - x);
+                        r_v0   <= r_draw_mode[13] ? r_p1[15:8] - 8'(cy0 - y) : r_p1[15:8] + 8'(cy0 - y);
+                        r_cl_idx <= 9'd0;
+                        if (rw == 11'd0 || rh == 10'd0 || cx0 > cx1 || cy0 > cy1) r_state <= S_IDLE;
+                        else if (!r_cmd[2])  r_state <= S_RECT_R;
+                        else if (w_clut_load) r_state <= S_CLUT;
+                        else                 r_state <= S_TEX_A;
                     end else if (r_cmd == 8'h02) begin
                         // fill: x to 16 pixels, width rounded up to 16, as DuckStation
                         width  = (11'(r_p1[9:0]) + 11'd15) & 11'h7F0;
@@ -900,6 +1017,21 @@ module ps1_gpu
                 S_READ_W: if (w_gpuread) r_state <= (r_left == 20'd0) ? S_IDLE : S_READ_A;
                 S_RECT_R: r_state <= S_RECT_W;
                 S_RECT_W: r_state <= w_last ? (r_poly ? S_STEP : S_IDLE) : S_RECT_R;
+                S_CLUT: begin                   // one entry a cycle, written a cycle later
+                    r_cl_idx <= r_cl_idx + 9'd1;
+                    if (r_cl_idx == w_clut_size) begin
+                        r_clut_valid  <= 1'b1;
+                        r_clut_cached <= r_clut;
+                        r_clut_8bit   <= (r_draw_mode[8:7] == 2'd1);
+                        r_state       <= S_TEX_A;
+                    end
+                end
+                S_TEX_A: r_state <= S_TEX_B;
+                S_TEX_B: begin
+                    r_texw  <= w_vram_rdat;
+                    r_state <= S_TEX_W;
+                end
+                S_TEX_W: r_state <= w_last ? S_IDLE : S_TEX_A;
                 S_PREP: begin
                     if (w_tri_draw) begin
                         r_tx0 <= w_sx0;  r_ty0 <= w_sy0;
@@ -1006,7 +1138,8 @@ module ps1_gpu
                 default: r_state <= S_IDLE;
             endcase
             // Every pixel written or fetched moves on in raster order
-            if (w_vram_we || r_state == S_READ_A || r_state == S_READ_B || r_state == S_RECT_W) begin
+            if (w_vram_we || r_state == S_READ_A || r_state == S_READ_B || r_state == S_RECT_W
+                || r_state == S_TEX_W) begin
                 if (r_cx + 11'd1 == r_w) begin
                     r_cx <= 11'd0;
                     r_cy <= r_cy + 10'd1;
@@ -1039,12 +1172,14 @@ module ps1_gpu
                         r_v2          <= 10'h100;
                         r_mode        <= 8'd0;
                         r_dot_phase   <= 4'd0;
+                        r_clut_valid  <= 1'b0;
                         r_rptr        <= 4'd0;
                         r_wptr        <= 4'd0;
                         r_count       <= 5'd0;
                         r_state       <= S_IDLE;
                     end
                     8'h01: begin                // clear the FIFO, stop any command
+                        r_clut_valid <= 1'b0;
                         r_rptr  <= 4'd0;
                         r_wptr  <= 4'd0;
                         r_count <= 5'd0;

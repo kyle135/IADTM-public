@@ -175,9 +175,10 @@ _start:
     .rept 11
     GP0W  0x680000FF
     .endr
-    GP0W  0x7C000000
+    GP0W  0x7C000000                 // (drawn now: wait so the FIFO does not overflow)
     GP0W  0x680000FF
     GP0W  0x680000FF
+    IDLE  38
     GP0W  0x40000000
     GP0W  0x680000FF
     GP0W  0x680000FF
