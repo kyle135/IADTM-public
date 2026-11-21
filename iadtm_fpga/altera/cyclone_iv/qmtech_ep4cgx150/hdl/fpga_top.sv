@@ -257,6 +257,10 @@ module fpga_top
     wire        w_sdram1_cmd_ready;                 // SDRAM #1 controller: command ready
     wire        w_sdram1_rsp_valid;                 // SDRAM #1 controller: response valid
     wire [15:0] w_sdram1_rsp_rdata;                 // SDRAM #1 controller: response read data
+    wire        w_sdram1_wr_beat;                   // SDRAM #1 controller: write beat being taken (BURST_LEN = 2)
+    wire        w_sdram1_rd_valid;                  // SDRAM #1 controller: read beat valid
+    wire        w_sdram1_rd_beat;                   // SDRAM #1 controller: index of that read beat
+    wire [15:0] w_sdram1_rd_data;                   // SDRAM #1 controller: data of that read beat
     wire        w_sdram2_cmd_ready;                 // SDRAM #2 memory port: command ready
     wire        w_sdram2_rsp_valid;                 // SDRAM #2 memory port: command done
     wire [15:0] w_sdram2_rsp_rdata;                 // SDRAM #2 memory port: read data
@@ -282,6 +286,8 @@ module fpga_top
     reg         r_sdram_cmd0_upper = 1'b0;          // Upper halfword flag for the 1st SDRAM command
     reg         r_sdram_cmd1_upper = 1'b1;          // Upper halfword flag for the 2nd SDRAM command
     reg         r_sdram_need_cmd1  = 1'b1;          // Flag to track whether a 2nd SDRAM command is needed
+    reg         r_sdram_burst2     = 1'b0;          // FEAT-043: a word to SDRAM #1 as one burst of two halfwords
+    reg         r_sdram_cmd_len    = 1'b0;          // SDRAM #1 i_cmd_len: beats with data - 1
     reg  [31:0] r_sdram_read_accum = 32'd0;         // Accumulate read data from the SDRAM
     reg  [31:0] r_sdram_read_mask  = 32'hFFFF_FFFF; // Mask to apply to the accumulated SDRAM read data
     reg  [31:0] r_sdram_i_rdata    = 32'd0;         // Read data
@@ -447,6 +453,8 @@ module fpga_top
             r_sdram_cmd0_upper <= 1'b0;             // Default the 1st command upper flag to 0.
             r_sdram_cmd1_upper <= 1'b1;             // Default the 2nd command upper flag to 1 (for the default word access).
             r_sdram_need_cmd1  <= 1'b1;             // Default to needing a 2nd command (for the default word access).
+            r_sdram_burst2     <= 1'b0;             // No burst until a word access to SDRAM #1.
+            r_sdram_cmd_len    <= 1'b0;             // One beat.
             r_sdram_read_accum <= 32'd0;            // Clear the read data accumulator.
             r_sdram_read_mask  <= 32'hFFFF_FFFF;    // Default the read mask to all bits valid (for the default word access).
             r_sdram_i_rdata    <= 32'd0;            // Clear the i_ port read data register.
@@ -491,7 +499,8 @@ module fpga_top
                         v_byte_data      = v_wdata[(8*v_byte_lane) +: 8];
                         r_sdram_sel2     <= v_sel2;
 
-                        // Defaults for 32-bit word transfer (2x16-bit SDRAM commands).
+                        // Defaults for 32-bit word transfer: one burst of two halfwords on
+                        // SDRAM #1 (FEAT-043), two halfword commands on SDRAM #2.
                         r_sdram_cmd0_addr  <= v_word_base_half;
                         r_sdram_cmd0_wdata <= v_wdata[15:0];
                         r_sdram_cmd0_wstrb <= 2'b11;
@@ -500,7 +509,8 @@ module fpga_top
                         r_sdram_cmd1_wdata <= v_wdata[31:16];
                         r_sdram_cmd1_wstrb <= 2'b11;
                         r_sdram_cmd1_upper <= 1'b1;
-                        r_sdram_need_cmd1  <= 1'b1;
+                        r_sdram_need_cmd1  <= v_sel2;
+                        r_sdram_burst2     <= ~v_sel2;
 
                         unique case (v_hsize)
                             3'b000: begin
@@ -511,6 +521,7 @@ module fpga_top
                                                                : {8'h00, v_byte_data};
                                 r_sdram_cmd0_upper <= v_addr[1];
                                 r_sdram_need_cmd1  <= 1'b0;
+                                r_sdram_burst2     <= 1'b0;
                                 r_sdram_read_mask  <= (32'h0000_00FF << (8*v_byte_lane));
                             end
                             3'b001: begin
@@ -520,10 +531,11 @@ module fpga_top
                                 r_sdram_cmd0_wstrb <= 2'b11;
                                 r_sdram_cmd0_upper <= v_addr[1];
                                 r_sdram_need_cmd1  <= 1'b0;
+                                r_sdram_burst2     <= 1'b0;
                                 r_sdram_read_mask  <= v_addr[1] ? 32'hFFFF_0000 : 32'h0000_FFFF;
                             end
                             default: begin
-                                // Word access -> two halfword commands.
+                                // Word access -> one burst of two (SDRAM #1) or two halfword commands (SDRAM #2).
                                 r_sdram_read_mask  <= 32'hFFFF_FFFF;
                             end
                         endcase
@@ -556,10 +568,14 @@ module fpga_top
                             r_sdram_cmd_wdata <= r_sdram_cmd0_wdata;
                         end
                         r_sdram_cmd_wstrb <= r_sdram_cmd0_wstrb;
+                        r_sdram_cmd_len   <= r_sdram_burst2;
                         r_sdram_state     <= ST_SDRAM_WAIT_LO;
                     end
                 end
                 ST_SDRAM_WAIT_LO: begin
+                    // A burst's second beat (the word's upper half) arrives before the response
+                    if (r_sdram_burst2 && w_sdram1_rd_valid && w_sdram1_rd_beat)
+                        r_sdram_read_accum[31:16] <= w_sdram1_rd_data;
                     if (w_sdram_rsp_valid) begin
                         if (!r_sdram_xact_write) begin
                             if (r_sdram_cmd0_upper) r_sdram_read_accum[31:16] <= w_sdram_rsp_rdata;
@@ -575,6 +591,7 @@ module fpga_top
                             if (!r_sdram_xact_write) begin
                                 if (r_sdram_cmd0_upper) v_read_data[31:16] = w_sdram_rsp_rdata;
                                 else                    v_read_data[15:0]  = w_sdram_rsp_rdata;
+                                if (r_sdram_burst2)     v_read_data[31:16] = r_sdram_read_accum[31:16];
                                 if (r_sdram_owner_is_i) r_sdram_i_rdata <= (v_read_data & r_sdram_read_mask);
                                 else                    r_sdram_d_rdata <= (v_read_data & r_sdram_read_mask);
                             end
@@ -846,7 +863,8 @@ module fpga_top
     #(  //-------------------------------------//----------------------------------------
         // Parameters                          // Descriptions
         //-------------------------------------//----------------------------------------
-        .CLK_HZ          ( 25_000_000       )) // Controller clock frequency in Hz
+        .CLK_HZ          ( 25_000_000       ), // Controller clock frequency in Hz
+        .BURST_LEN       ( 2                )) // FEAT-043: a CPU word is one burst of two halfwords
     u_sdram_controller                         //---------------------------------------
     (   //-------------------------------------//---------------------------------------
         // Global signals                      // Size & Descriptions
@@ -859,18 +877,16 @@ module fpga_top
         .i_cmd_valid     ( r_sdram_cmd_valid & ~r_sdram_sel2), // [ 1] Command valid strobe (1 cycle), SDRAM #1 transactions only
         .i_cmd_write     ( r_sdram_cmd_write), // [ 1] Command type: 1=write, 0=read
         .i_cmd_addr      ( r_sdram_cmd_addr[23:0]), // [24] Halfword-aligned SDRAM address (A0=0 for word, A0=1 for upper half)
-        .i_cmd_wdata     ( r_sdram_cmd_wdata), // [16] Write data (for write commands)
+        .i_cmd_wdata     ( w_sdram1_wr_beat ? r_sdram_xact_wdata[31:16] : r_sdram_cmd_wdata), // [16] Write data: beat 0, then the word's upper half for beat 1
         .i_cmd_wstrb     ( r_sdram_cmd_wstrb), // [ 2] Write strobe (for write commands; bit 0 = lower half, bit 1 = upper half)
-        .i_cmd_len       ( 1'b0             ), // [ 1] One word per access (BURST_LEN = 1)
+        .i_cmd_len       ( r_sdram_cmd_len  ), // [ 1] Beats with data - 1: 1 for a word, 0 for a byte or halfword
         .o_cmd_ready     ( w_sdram1_cmd_ready), // [ 1] Command ready / accept (1 cycle)
         .o_rsp_valid     ( w_sdram1_rsp_valid), // [ 1] Response valid strobe (1 cycle)
         .o_rsp_rdata     ( w_sdram1_rsp_rdata), // [16] Read data (for read commands)
-        /* verilator lint_off PINCONNECTEMPTY */
-        .o_wr_beat       (                  ), // [ 1] Burst beat streams: unused at BURST_LEN = 1
-        .o_rd_valid      (                  ), // [ 1]
-        .o_rd_beat       (                  ), // [ 1]
-        .o_rd_data       (                  ), // [16]
-        /* verilator lint_on PINCONNECTEMPTY */
+        .o_wr_beat       ( w_sdram1_wr_beat ), // [ 1] Write beat taken this cycle
+        .o_rd_valid      ( w_sdram1_rd_valid), // [ 1] Read beat valid
+        .o_rd_beat       ( w_sdram1_rd_beat ), // [ 1] Index of that read beat
+        .o_rd_data       ( w_sdram1_rd_data ), // [16] Data of that read beat
         .o_init_done     ( w_sdram_init_done), // [ 1] Initialization done (controller ready)
         .o_busy          ( w_sdram_busy     ), // [ 1] Busy flag (controller is processing a command)
         //-------------------------------------//---------------------------------------

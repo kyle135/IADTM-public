@@ -384,10 +384,13 @@ match the measured J4↔J5 center-to-center. Sockets tall enough to clear both m
 
 Both SDR controllers (`sdram_256m16_controller`, `sdram_512m16_controller`, in
 `iadtm_ip/units/peripheral/sdram/hdl/`) take a `BURST_LEN` parameter (1, 2, 4 or 8).
-`BURST_LEN=1`, the default and what `fpga_top` uses for SDRAM #1, is the single-halfword
-controller exactly: every access pays `ACTIVE` (tRCD) +
-`READ`/`WRITE` with auto-precharge (`A10=1`) + tRP. SDRAM #2 (`apb_sdram`, slot 6) runs with
-`BURST_LEN=8`.
+`BURST_LEN=1`, the default, is the single-halfword controller exactly: every access pays
+`ACTIVE` (tRCD) + `READ`/`WRITE` with auto-precharge (`A10=1`) + tRP. Since 2026-11-21
+(`FEAT-043` step 1) `fpga_top` builds SDRAM #1 with `BURST_LEN=2`: a CPU word is one burst of
+two halfwords (`i_cmd_len = 1`, from the word's even halfword), and a byte or halfword is one
+beat with the other masked. A word read went from 19 to 11 CPU cycles (14 with a refresh).
+SDRAM #2 (`apb_sdram`, slot 6) runs with `BURST_LEN=8`; CPU words to it are still two
+halfword commands.
 
 **Design:** SDRAM hardware bursts. The mode register programs `BL = BURST_LEN` (sequential,
 `A[2:0]=log2(BURST_LEN)`), and every access is one burst with auto-precharge. `i_cmd_len`
@@ -606,7 +609,9 @@ stores after `DONE_MAGIC`) and the SDRAM sequencer's cycles per transaction. Eac
 instruction word core 0 refills from SDRAM must match the code it wrote there. On 2026-11-21
 it reproduces the board's figures (K4 warm 6,209, K5 5,618, K6 17,487 cycles) and shows a
 word read costs 19 CPU cycles (22 with a refresh): two halfword commands in turn, each with
-its own ACTIVATE and auto-precharge in the 25 MHz SDRAM #1 controller (`FEAT-043`).
+its own ACTIVATE and auto-precharge in the 25 MHz SDRAM #1 controller (`FEAT-043`). With one
+burst of two per word (`FEAT-043` step 1) a word read takes 11 cycles (14 with a refresh), and
+K5 and K6 take 3,508 and 11,089 cycles (13.6 and 18.4 CPI).
 
 `make uart_echo_check` (`+MODE=uart +CORES=1`) runs `sw/src/main.c` end to end over the UART
 pins. A CP2102 model in the bench decodes `O_UART_TXD` at 9600 8N1 (start bit, eight data
@@ -1026,6 +1031,7 @@ committed (the tracked prepare-commit-msg hook auto-applies only the area tag, n
 
 | Date | Commit | Change | Author |
 |------|--------|--------|--------|
+| 2026-11-21 | (pending) | **`FEAT-043` step 1: a CPU word to SDRAM #1 is one burst of two.** `fpga_top` builds `sdram_256m16_controller` with `BURST_LEN = 2`. The sequencer issues one command per word (`i_cmd_len = 1`): beat 1's write data is the word's upper half while `o_wr_beat = 1`, and read beat 1 is taken from `o_rd_valid` before the response. Bytes and halfwords stay single beats, and SDRAM #2 is unchanged. A word read takes 11 cycles instead of 19, and SDRAM #1 sees half the ACTIVATEs. Build: 111,005 LEs, CPU setup +5.549 ns, worst hold +0.076 ns, every corner passes. On the board `dctest` passes three runs out of three, and its cycle counts equal simulation's: uncached LW 4,465 (was 6,506), cold cached LW 5,185 (was 7,316), SW 4,651 (was 6,322). The board benches pass: `stage0_boot_check` (0 stale reads over random sub-word traffic on both SDRAMs), `stage0_boot_check_cpu`, `uart_echo_check`, `dcache_board_check`, `fetchcpi_board_check`, `hvl_check`, `dport_apb_path_check` and `sdram_refresh_check`. | KDG |
 | 2026-11-21 | `58343dbf` | **`FEAT-042` explained in simulation.** `sw/src/fetchcpi.c` stores its cycle counts after `DONE_MAGIC` at `0xA1FE_0000` before printing. New `stage0_boot_tb` mode `fetchcpi` (`make fetchcpi_board_check`) checks core 0's instruction refills from SDRAM against the code written there, and reports the kernel cycles and the SDRAM sequencer's cycles per transaction. The simulation gives the board's counts, and a word read costs 19 cycles. Faster SDRAM transactions are `FEAT-043`. The other `stage0_boot_tb` modes pass. | KDG |
 | 2026-11-21 | `2b45fa30` | **The D-caches are on by default.** `fpga_top` and `mips32_1x4` `DCACHE_ENABLE` default to 1, after the board test (row below), so `make bit` builds them; `syn/fpga_top_nodc.qsf` now sets 0 for comparison builds, and `stage0_boot_tb` defaults to 1 (`dcache_board_check` builds 0 as `obj_stage0_boot_nodc`). The default build (111,040 LEs, 73 M9K, CPU setup +5.808 ns, worst hold +0.100 ns, every corner passes) prints the stage-0 banner and echoes on the board. `dcache_board_check`, `stage0_boot_check`, `stage0_boot_check_cpu`, `uart_echo_check`, `hvl_check` and `dport_apb_path_check` pass; `dctest` in simulation now gives the board's cycle counts exactly (cold 7,316, warm 2,193, uncached 6,506). | KDG |
 | 2026-11-21 | `0b7ecd1c` | **D-cache board test (`FEAT-015`).** New `sw/src/dctest.c`, `fpga_top` parameter `DCACHE_ENABLE` (default 0), Quartus revisions `fpga_top_dc`/`fpga_top_nodc` regenerated from the current `fpga_top.qsf`, `make bit REV=...`, and `make dcache_board_check` (new `stage0_boot_tb` mode `dcache`). The D-cache build (111,040 LEs, 73 M9K, CPU setup +5.808 ns, worst hold +0.100 ns, every corner passes) passes all eight tests on the board, three runs out of three, with all four cores running; warm cached loads cost 8.56 cycles in the loop against 25.41 uncached, matching simulation. | KDG |
