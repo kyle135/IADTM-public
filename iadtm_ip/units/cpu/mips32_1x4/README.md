@@ -445,7 +445,12 @@ bridge serves one transaction at a time (two 16-bit commands per word), so it wo
 little there.
 
 Other:
-- Performance counters per core (step 6 adds the cache ones)
+- Performance counters per core: done (FEAT-026, 2026-11-21). Each core's CP0 has two
+  MIPS32 PerfCtl/PerfCnt pairs (see the `mips32_1` README). `mips32_1x4` drives the core's
+  `perf_ext` events 4-7 from its caches and the shared bus: 4 = I-cache line fills
+  (`icache_4kb.o_fill_start`), 5 = D-cache load misses and 6 = D-cache load hits
+  (`dcache_4kb.o_load_miss` / `o_load_hit`, 0 while `DCACHE_ENABLE = 0`), 7 = another
+  core's store on the shared data bus (the snoop).
 - JTAG debug interface
 
 ---
@@ -529,6 +534,7 @@ is marked **Complete**; pending gates and the enhancements from
 
 | Date | Change | Engineer |
 | --- | --- | --- |
+| 2026-11-21 | `FEAT-026` closed: per-core performance counters. Each core's CP0 gains PerfCtl0/PerfCnt0 and PerfCtl1/PerfCnt1 (`mips32_1` README rev 7.17). `mips32_1x4` drives events 4-7: `icache_4kb` gains `o_fill_start`, `dcache_4kb` gains `o_load_hit` and `o_load_miss`, and event 7 is another core's store on the shared data bus. Checked on the GX150 by `sw/src/perfcnt.c`, in simulation (`make perfcnt_board_check`) and on the board. | Kyle D. Gilsdorf |
 | 2026-11-21 | `FEAT-042` closed. `qmtech_ep4cgx150`'s new `make fetchcpi_board_check` reproduces the board's `fetchcpi` cycles in simulation. The K4 gap comes from the two benches using different kernels (about 6 cycles per link in both). Uncached code pays `fpga_top`'s 19-cycle SDRAM word read (`fetch_cpi_tb +LAT=19` matches the board within 1%). Faster SDRAM transactions are now `FEAT-043`. | Kyle D. Gilsdorf |
 | 2026-11-21 | `DCACHE_ENABLE` defaults to 1 (the D-caches are on), after the board test below; `mips32_1x4_tb`, `mips32_1x4_irq_tb` and `mips32_1x4_run_tb`, which take the default, now run with them on. `verilator_all`, `boot_rom_check`, `icache_core_check`, `icache_smc_check`, `dcache_check`, `dcache_core_check`, `coh_check`, `irq_check`, `run_check` and `fetch_cpi` pass; the EP4CGX150 default build boots stage-0 with them on. | Kyle D. Gilsdorf |
 | 2026-11-21 | `FEAT-015` board test: the EP4CGX150 with `DCACHE_ENABLE = 1` (111,040 LEs, 73 M9K, CPU setup +5.808 ns, hold +0.100 ns) runs `qmtech_ep4cgx150/sw/src/dctest.c` on all four cores and passes, three runs out of three. 64-line loops from the ROM: warm cached LW 2,193 cycles (8.56 per load, loop included), cold 7,316, uncached 6,506; the board matches simulation (`make dcache_board_check`: 2,193 / 7,353 / 6,509) within 1%. `DCACHE_ENABLE` still defaults to 0. | Kyle D. Gilsdorf |

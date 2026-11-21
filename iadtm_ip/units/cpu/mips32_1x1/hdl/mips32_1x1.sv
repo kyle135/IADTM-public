@@ -84,6 +84,7 @@ module mips32_1x1 #(
         .d_HWDATA   ( d_HWDATA    ),
         .d_HRDATA   ( d_HRDATA    ),
         .d_HREADY   ( d_HREADY    ),
+        .perf_ext   ( 4'h0        ), // Performance-counter events 4-7: none (FEAT-026)
         .hw_irq     ( 6'b0        ),
         .o_icache_invalidate (    ),  // No I-cache in this top
         .o_dcache_invalidate (    ),  // No D-cache in this top

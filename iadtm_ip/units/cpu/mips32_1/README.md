@@ -386,9 +386,13 @@ Implemented architectural state as of Rev 4.9:
 | {11, 0}   | Compare  | Timer comparator slot (Phase 2) |
 | {12, 0}   | Status   | IE/EXL/ERL/KSU/IM/BEV — BEV=1 and ERL=1 at reset; EXL set on exception_req; eret_req clears ERL if set, else EXL |
 | {12, 1}   | IntCtl   | Interrupt control |
-| {13, 0}   | Cause    | ExcCode/BD installed on exception_req; IP[7:2] tracks `hw_irq` |
+| {13, 0}   | Cause    | ExcCode/BD installed on exception_req; IP[7:2] tracks `hw_irq`; IP7 also carries the timer (TI) and counter (PCI, bit 26) interrupts |
 | {14, 0}   | EPC      | Captures exc_epc when EXL was clear |
 | {15, 1}   | EBase    | [29:12] SW-writable; [9:0] hardware-tied to `CORE_ID` |
+| {25, 0}   | PerfCtl0 | Performance-counter control: Event [10:5], IE [4], U [3], S [2], K [1], EXL [0]; M (bit 31) reads 1 |
+| {25, 1}   | PerfCnt0 | Counts its event in the enabled modes (FEAT-026) |
+| {25, 2}   | PerfCtl1 | As PerfCtl0; M reads 0 (the last pair) |
+| {25, 3}   | PerfCnt1 | As PerfCnt0 |
 | {30, 0}   | ErrorEPC | ERET target while Status.ERL is set; resets to 0 |
 
 Exception interface drives `exception_vector` (MIPS32r2 §6.4: BEV+IV+TLB-refill aware) and
@@ -397,6 +401,27 @@ while ERL is set; otherwise it clears Status.EXL and returns to EPC. CFC1/CTC1 a
 MFC0/MTC0. TLBWI/TLBWR signal via `cp0_tlbop` to both MMUs. Random auto-decrements every cycle.
 
 Inline SVA `a_ebase_cpunum_readonly` checks every MFC0 of EBase returns `CORE_ID` in [9:0].
+
+**Performance counters (FEAT-026).** Two PerfCtl/PerfCnt pairs follow the MIPS32 PRA. A
+counter counts its event when the current mode is enabled in its PerfCtl: K for kernel mode,
+S for supervisor and U for user, each with Status.EXL = ERL = 0; EXL while Status.EXL = 1
+and ERL = 0. Nothing counts while ERL = 1, which is the reset state, so software clears
+ERL first. While a counter's bit 31 is set and its IE is set, Cause.PCI reads 1 and the
+interrupt is merged into IP7 with the timer. A counter read returns the value it holds from
+the next cycle, as Count does, and an MTC0 write wins over that cycle's event. Events:
+
+| Event | Counts |
+| ----- | ------ |
+| 0 | Cycles |
+| 1 | Instructions completed: an instruction leaves EX without taking an exception |
+| 2 | Cycles an instruction is held in EX (memory access, divide, FP operation) |
+| 3 | Cycles with no instruction in EX (fetch and branch bubbles) |
+| 4-7 | `perf_ext[3:0]` from outside the core: in `mips32_1x4`, I-cache line fills, D-cache load misses, D-cache load hits, and other cores' stores on the shared data bus |
+| 8-63 | Nothing |
+
+Events 1, 2 and 3 split every cycle without an exception between them. `Config` and
+`Config1` read as zero, so `Config1.PC` does not advertise the counters; software that
+knows the core uses them directly.
 
 **CP1 — Floating-Point Coprocessor.** 32 floating-point registers (FPRs F0–F31) plus two CP1
 control registers: the read-only FIR (`0x0000_2600`, reporting S/D/W capability) at address 0,
@@ -750,6 +775,13 @@ signals are the instruction master; the `d_` AHB signals are the data master.
 | `d_HPROT`      | out | 4         | Data protection control. |
 | `d_HADDR`      | out | `[A-1:0]` | Data effective address. |
 | `d_HWDATA`     | out | `[D-1:0]` | Store write data. |
+
+### 6.4 Interrupts and Performance Events
+
+| Port           | Dir | Width     | Description |
+|----------------|-----|-----------|-------------|
+| `hw_irq`       | in  | 6         | Hardware interrupts HW5..HW0 → Cause.IP[7:2]. |
+| `perf_ext`     | in  | 4         | Performance-counter events 4-7, one pulse per occurrence (tie to 0 if none; FEAT-026). |
 
 **Reset Behaviour.** Reset is active-low and asynchronous (`@(posedge i_clk, negedge i_rst_n)` per
 the coding standard). On reset, `program_counter` loads the MIPS boot vector `0x1FC00000`, the
@@ -1382,6 +1414,7 @@ after `git commit`.
 
 | Rev | Date | Commit | Summary | Resolved Issues |
 | --- | ---- | ------ | ------- | --------------- |
+| 7.17 | 2026-11-21 | _pending_ | **FEAT-026: CP0 performance counters.** `coprocessor_0` (v2.2) adds PerfCtl0/PerfCnt0 and PerfCtl1/PerfCnt1 at `{25,0..3}`, with mode qualification (K, S, U, EXL; nothing while ERL = 1) and Cause.PCI merged into IP7. Events 0-3 come from the pipeline (cycles, instructions completed, EX stalls, empty EX); new input `perf_ext[3:0]` carries events 4-7. The CP0 UVM sequence and predictor cover the four registers. Every wrapper and bench ties `perf_ext` to 0 except `mips32_1x4`. | FEAT-026 |
 | 7.16 | 2026-11-19 | `0066a9d7` | **Closed BUG-043: reset follows MIPS32 (Status.ERL set, kuseg unmapped).** `coprocessor_0` sets Status.ERL with BEV at reset, adds ErrorEPC (`{30,0}`, read/write), and ERET returns to ErrorEPC and clears ERL while ERL is set (EPC and EXL otherwise); new output `o_status_erl` and SVA `a_eret_vector_follows_erl`. `memory_management_unit` gains `i_erl`: while it is high, kuseg is unmapped and uncached (paddr = vaddr, no TLB exception); both MMUs take it from CP0. `mips32_1_exception_tb` T0 clears ERL before its kuseg fetch miss; new T12 checks Status = BEV \| ERL after reset, a kuseg store, load and fetch with no TLB, and ERET to ErrorEPC clearing ERL (79 of 79). The UVM predictors (core and CP0) reset Status with ERL and model ErrorEPC; `icache_smc_tb` clears ERL before its TLB setup. The GX150 stage-0 firmware uses kseg1 only and runs unchanged (`stage0_boot_check`, `stage0_boot_check_cpu`, `uart_echo_check` pass). Also removed the stale BUG-032 Open Item (closed in `bdd7cae7`). Not run here: the Questa UVM benches (no `svverification` license on alm8compute). | BUG-043 |
 | 7.15 | 2026-11-19 | `7f49bee7` | **Closed BUG-038: SWL/SWR write only their bytes.** `data_memory` sent SWL and SWR as word writes with the bytes not stored set to zero; AHB-Lite has no byte strobes, so the slave (and the GX150 SDRAM path) wrote all four bytes. Each now goes out as the beats that cover exactly its bytes: a byte, a halfword or a word, or for SWL at offset 2 and SWR at offset 1 a halfword and a byte, through a new `S_ADDR2` address phase; the pipeline is released after the last beat. LWL/LWR read the aligned word. `dcache_4kb` merges these beats like SB/SH. New `mips32_1_exception_tb` T11 (a byte-lane data memory): SWL and SWR at offsets 0-3 leave the right words and 10 bus writes; 72 PASS, 0 FAIL (the old `data_memory` fails 7). The UVM test passes 983/983 commits and 419/419 writebacks under Verilator 5.052 (only the program counter monitor's reset check remains). Branch, refill, assert, `data_memory` phase smoke, `mips32_1x4` boot ROM, D-cache, D-cache core, I-cache core, coherency and irq checks, `mips32_1x2` decoder, and the GX150 stage-0 and UART checks pass; `verilator_os_smoke` fails its DDR probe as before. | • BUG-038 |
 | 7.14 | 2026-11-19 | `6076efa5` | **Closed BUG-050: `ADD.S`/`SUB.S` results.** Three faults in `floating_point_add_subtract` (`iadtm_ip/units/math/floating_point/add_subtract`): a carry out of the mantissa sum was packed as the top fraction bit with bit 23 skipped (1.0 + 1.0 = 3.0); the operand order compared exponents only, so with equal exponents a subtraction could wrap (1.0 - 1.5); and an exact cancellation gave a garbage exponent (3.0 - 3.0 = 2.0). It now orders by magnitude, takes the carry as the new leading 1, and returns +0 for an exact zero; it still truncates (within 1 ulp). Its bench gains 7 directed cases and 4,000 random operands against the simulator's arithmetic and now exits non-zero on failure (16 PASS; the old unit fails 8). `mips32_1_exception_tb` T10 adds `ADD.S` 2.0 + 2.0 = 4.0 (61 PASS). The `floating_point` bench (18/18) and the UVM test (only `BUG-038`) are unchanged. | • BUG-050 |

@@ -23,7 +23,7 @@ Without CP0, a CPU can execute basic arithmetic and memory operations, but canno
 Current RTL (`hdl/coprocessor_0.sv`) is a **MIPS32r2-addressed sparse register file** with TLB-management outputs and per-core identity:
 
 - 8-bit `{rd[4:0], sel[2:0]}` composite address (`cp0_addr`) per MIPS32r2 §6.1.
-- Sparse named-field register file containing the architecturally distinct slots actually used by the core: Index, Random, EntryLo0, Wired, Count, EntryHi, Compare, Status, IntCtl, Cause, EPC, EBase. Unimplemented `{rd, sel}` pairs read as zero and silently absorb writes (PRA §6.1).
+- Sparse named-field register file containing the architecturally distinct slots actually used by the core: Index, Random, EntryLo0, Wired, Count, EntryHi, Compare, Status, IntCtl, Cause, EPC, EBase, ErrorEPC, and the performance counters PerfCtl0/PerfCnt0/PerfCtl1/PerfCnt1 at `{25, 0..3}` (FEAT-026; events on input `perf_event[7:0]`, Cause.PCI merged into IP7). Unimplemented `{rd, sel}` pairs read as zero and silently absorb writes (PRA §6.1).
 - `CORE_ID` parameter wired to the read-only `EBase[CPUNum]` field; `mips32_1x2` overrides it per core (0..3) so SMP boot code can identify which physical core it runs on.
 - Optional `PIPELINED_READ` mode registers the sparse read mux using `cp0_raddr` from the preceding pipeline stage; `mips32_1` enables it so MFC0 data is aligned with the instruction entering EX. Same-edge MTC0, TLBR, TLBP, Count, and Random updates are forwarded into the read result.
 - TLB management outputs (`tlb_we`, `tlb_index`, `tlb_entry_hi`, `tlb_entry_lo`, `tlb_asid`) drive the `u_immu`/`u_dmmu` instances in response to `TLBWI` (uses `Index`) and `TLBWR` (uses `Random`, then HW-decrements).

@@ -58,6 +58,14 @@
 //                                   may refill instructions from SDRAM, and each word
 //                                   must match the bytes it last wrote there.
 //                                   `make fetchcpi_board_check`.
+//        +MODE=perfcnt +CORES=3     sw/src/perfcnt.c (FEAT-026, CP0 performance
+//                                   counters) on core 0, with core 1 released for the
+//                                   other-core-store event. As dcache for cores 1-3 and
+//                                   the shared window, and as fetchcpi for core 0's
+//                                   instruction refills from SDRAM; core 0 may take
+//                                   interrupts (ExcCode 0, the counter-overflow test)
+//                                   and no other exception. Passes when it stores 0 and
+//                                   DONE_MAGIC. `make perfcnt_board_check`.
 //        +MODE=uart +CORES=1        sw/src/main.c end to end over the UART pins. A
 //                                   CP2102 model on O_UART_TXD / I_UART_RXD at 9600
 //                                   8N1 decodes every byte the core sends (start bit,
@@ -227,7 +235,7 @@ module stage0_boot_tb
         void'($value$plusargs("CORES=%h", cores));
         if (!$value$plusargs("TIMEOUT_US=%d", timeout_us) && mode == "uart")
             timeout_us = 250_000;           // ~115 characters at 9600 baud take ~120 ms
-        else if (!$value$plusargs("TIMEOUT_US=%d", timeout_us) && mode == "dcache")
+        else if (!$value$plusargs("TIMEOUT_US=%d", timeout_us) && (mode == "dcache" || mode == "perfcnt"))
             timeout_us = 200_000;
         if (!$value$plusargs("MAIN=%h", main_addr)) $fatal(1, "+MAIN=<hex address of main> is required");
         if (!$value$plusargs("PARK=%h", park_addr)) $fatal(1, "+PARK=<hex address of park> is required");
@@ -290,12 +298,12 @@ module stage0_boot_tb
                     if (haddr !== ROM_BASE)
                         fail($sformatf("core %0d: first fetch %08h, not the reset vector %08h", k, haddr, ROM_BASE));
                 end
-                if (k != 0 && (haddr < ROM_BASE || haddr >= (mode == "dcache" ? ROM_BASE + 4 * ROM_WORDS : PARK_LIMIT)))
+                if (k != 0 && (haddr < ROM_BASE || haddr >= ((mode == "dcache" || mode == "perfcnt") ? ROM_BASE + 4 * ROM_WORDS : PARK_LIMIT)))
                     fail($sformatf("core %0d: fetched %08h, outside the parked range", k, haddr));
             end
             if (beat) begin
                 n_beats[k]++;
-                if (mode == "fetchcpi" && k == 0 && beat_a < 32'h0200_0000) begin
+                if ((mode == "fetchcpi" || mode == "perfcnt") && k == 0 && beat_a < 32'h0200_0000) begin
                     // A line refill also fetches words fetchcpi never wrote; check the written bytes
                     logic bad;
                     bad = 1'b0;
@@ -309,13 +317,15 @@ module stage0_boot_tb
                     fail($sformatf("core %0d: instruction refill %08h returned %08h, image has %08h",
                                    k, beat_a, beat_d, img[beat_a[13:2]]));
             end
-            if (exc)
+            // perfcnt's overflow test: core 0 takes an interrupt and returns with ERET (both
+            // redirect with ExcCode 0); nothing else may
+            if (exc && !(mode == "perfcnt" && k == 0 && exc_cd == 5'd0))
                 fail($sformatf("core %0d: exception at EX PC %08h: ExcCode %0d, BadVAddr %08h, vector %08h",
                                k, ex_pc, exc_cd, exc_va, exc_to));
             if (k == 0 && ex_pc == main_addr)
                 main_reached <= 1'b1;
             // The only data access a secondary core makes is the read of its START_PC
-            if (k != 0 && d_req && mode != "dcache" && (u_dut.u_cpu.w_cpu_d_HWRITE[k] ||
+            if (k != 0 && d_req && mode != "dcache" && mode != "perfcnt" && (u_dut.u_cpu.w_cpu_d_HWRITE[k] ||
                                     u_dut.u_cpu.w_cpu_d_HADDR[k] != START_PC_BASE + 32'(4 * k)))
                 fail($sformatf("core %0d: data-port transfer at %08h (write %0b), not a read of its START_PC",
                                k, u_dut.u_cpu.w_cpu_d_HADDR[k], u_dut.u_cpu.w_cpu_d_HWRITE[k]));
@@ -343,6 +353,33 @@ module stage0_boot_tb
             if (d < sq_min[sq_kind]) sq_min[sq_kind] = d;
             if (d > sq_max[sq_kind]) sq_max[sq_kind] = d;
         end
+    end
+
+    // +SQTRACE[=from_ns]: print the sequencer's transactions, line-read beats and responses
+    longint sq_trace_from = -1;
+    initial if ($test$plusargs("SQTRACE")) if (!$value$plusargs("SQTRACE=%d", sq_trace_from)) sq_trace_from = 0;
+    always @(posedge clk) if (sq_trace_from >= 0 && $time >= sq_trace_from && u_dut.w_rst_n_25mhz) begin
+        if ($test$plusargs("SQCYC"))
+            $display("[sqc] %0t st %0d iHSEL %b iHTRANS %b iHADDR %08h iHREADY %b done_i %b rdata %08h | core0 im st %0d hready %b haddr %08h htrans %b",
+                     $time, u_dut.r_sdram_state, u_dut.w_cpu_i_HSEL, u_dut.w_cpu_i_HTRANS, u_dut.w_cpu_i_HADDR,
+                     u_dut.w_i_HREADY, u_dut.r_sdram_done_i, u_dut.w_i_HRDATA_mux,
+                     u_dut.u_cpu.CPU_CORES[0].u_cpu.u_instruction_memory.state_r, u_dut.u_cpu.w_cpu_i_HREADY[0],
+                     u_dut.u_cpu.w_cpu_i_HADDR[0], u_dut.u_cpu.w_cpu_i_HTRANS[0]);
+        if (u_dut.r_sdram_state == 3'd0 && (u_dut.w_i_win || u_dut.w_d_win))
+            $display("[sq] %0t win %s %08h %s sz%0d | lb tag %05h v %b fill %b", $time, u_dut.w_i_win ? "i" : "d",
+                     u_dut.w_i_win ? u_dut.w_cpu_i_HADDR : u_dut.w_cpu_d_HADDR,
+                     (u_dut.w_i_win ? u_dut.w_cpu_i_HWRITE : u_dut.w_cpu_d_HWRITE) ? "W" : "R",
+                     u_dut.w_i_win ? u_dut.w_cpu_i_HSIZE : u_dut.w_cpu_d_HSIZE,
+                     u_dut.r_lb_tag, u_dut.r_lb_valid, u_dut.r_lb_filling);
+        if (u_dut.r_sdram_cmd_valid)
+            $display("[sq] %0t cmd %s addr %07h len %0d wdata %04h xact_wdata %08h", $time,
+                     u_dut.r_sdram_cmd_write ? "W" : "R", u_dut.r_sdram_cmd_addr, u_dut.r_sdram_cmd_len,
+                     u_dut.r_sdram_cmd_wdata, u_dut.r_sdram_xact_wdata);
+        if (u_dut.w_sdram1_rd_valid)
+            $display("[sq] %0t beat %0d %04h", $time, u_dut.w_sdram1_rd_beat, u_dut.w_sdram1_rd_data);
+        if (u_dut.r_sdram_done_i || u_dut.r_sdram_done_d)
+            $display("[sq] %0t done %s i %08h d %08h", $time, u_dut.r_sdram_done_i ? "i" : "d",
+                     u_dut.r_sdram_i_rdata, u_dut.r_sdram_d_rdata);
     end
 
     //-----------------------------------------------------------------------------------
@@ -392,7 +429,7 @@ module stage0_boot_tb
                     if (xw)
                         sdram_shadow[wa + b] = d_hwdata[8*b +: 8];
                     else if (sdram_shadow.exists(wa + b) && d_hrdata[8*b +: 8] !== sdram_shadow[wa + b] &&
-                             !(mode == "dcache" && wa >= SHARED_LO && wa < SHARED_HI))
+                             !((mode == "dcache" || mode == "perfcnt") && wa >= SHARED_LO && wa < SHARED_HI))
                         fail($sformatf("SDRAM read %08h byte %0d returned %02h, last written %02h",
                                        xa, b, d_hrdata[8*b +: 8], sdram_shadow[wa + b]));
                 end
@@ -411,7 +448,7 @@ module stage0_boot_tb
                 end
                 if (!xw && xa == UART_STATUS) n_status_rd++;
             end else if (xa[31:8] == START_PC_BASE[31:8]) begin
-                if (mode != "dcache")           // only dctest releases cores (START_PC, CORE_RUN)
+                if (mode != "dcache" && mode != "perfcnt")  // only dctest and perfcnt release cores
                     fail($sformatf("access to mips32_1x4_irq_ctrl at %08h outside +MODE=dcache", xa));
             end else
                 fail($sformatf("data access to %08h, outside the boot ROM, SDRAM #1, SDRAM #2, APB and mips32_1x4_irq_ctrl", xa));
@@ -665,6 +702,70 @@ module stage0_boot_tb
         if (is_sdram2(a)) n_sd2_i++;
     endtask
 
+    //-----------------------------------------------------------------------------------
+    // BUG-052: the next master's address phase arrives while an SDRAM data phase waits.
+    // i_: an SDRAM fetch (a line-buffer miss, so its data phase waits), with a boot ROM
+    // address presented during that data phase; d_: an SDRAM word write, with a UART
+    // BAUD read presented during its data phase. The SDRAM transfer must complete with its
+    // own data (the fetched word; the written word in the model), and the next transfer
+    // then completes normally.
+    //-----------------------------------------------------------------------------------
+    int n_ovl_i = 0, n_ovl_d = 0;
+    task automatic run_bfm_overlap();
+        for (int n = 0; n < 16; n++) begin
+            logic [31:0] a_sd, a_rom, exp, rd, wd;
+            a_sd  = RESULT_ERR + 32'h400 + 32'(n * 16) + 32'($urandom_range(3) * 4);
+            a_rom = ROM_BASE + 32'($urandom_range(img_words - 1) * 4);
+            exp   = model_word(a_sd);
+            // i_: SDRAM fetch, then a boot ROM address during its data phase
+            @(negedge clk);
+            bi_hsel = 1'b1; bi_htrans = 2'b10; bi_haddr = a_sd;
+            #1; while (!u_dut.w_i_HREADY) begin @(negedge clk); #1; end
+            @(posedge clk);
+            @(negedge clk);
+            bi_hsel = 1'b1; bi_htrans = 2'b10; bi_haddr = a_rom;
+            #1; while (!u_dut.w_i_HREADY) begin @(negedge clk); #1; end
+            if (u_dut.w_i_HRDATA_mux !== exp)
+                fail($sformatf("bfm i_: SDRAM fetch %08h with a boot ROM address in its data phase returned %08h, SDRAM holds %08h",
+                               a_sd, u_dut.w_i_HRDATA_mux, exp));
+            @(posedge clk);
+            @(negedge clk);
+            bi_hsel = 1'b0; bi_htrans = 2'b00;
+            #1; while (!u_dut.w_i_HREADY) begin @(negedge clk); #1; end
+            if (u_dut.w_i_HRDATA_mux !== img[a_rom[13:2]])
+                fail($sformatf("bfm i_: boot ROM fetch %08h after an SDRAM fetch returned %08h, image has %08h",
+                               a_rom, u_dut.w_i_HRDATA_mux, img[a_rom[13:2]]));
+            @(negedge clk);
+            bi_haddr = '0;
+            n_ovl_i++;
+            // d_: SDRAM word write, then a UART BAUD read during its data phase
+            wd = $urandom;
+            @(negedge clk);
+            bd_hsel = 1'b1; bd_htrans = 2'b10; bd_haddr = a_sd; bd_hwrite = 1'b1; bd_hsize = 3'b010; bd_hwdata = '0;
+            wait_d_hready();
+            @(posedge clk);
+            @(negedge clk);
+            bd_hwdata = wd;
+            bd_hsel = 1'b1; bd_htrans = 2'b10; bd_haddr = UART_BAUD; bd_hwrite = 1'b0; bd_hsize = 3'b010;
+            wait_d_hready();
+            @(posedge clk);
+            @(negedge clk);
+            bd_hsel = 1'b0; bd_htrans = 2'b00; bd_haddr = '0; bd_hwdata = '0;
+            wait_d_hready();
+            rd = u_dut.w_d_HRDATA;
+            if (rd !== 32'd9600)
+                fail($sformatf("bfm d_: UART BAUD read after an SDRAM write returned %08h, expected 00002580", rd));
+            @(posedge clk);
+            repeat (40) @(negedge clk);
+            if (model_word(a_sd) !== wd)
+                fail($sformatf("bfm d_: SDRAM write %08h with a UART address in its data phase left %08h, expected %08h",
+                               a_sd, model_word(a_sd), wd));
+            n_ovl_d++;
+        end
+        $display("[stage0_boot_tb] bfm: BUG-052 overlaps: %0d i_ SDRAM fetches with a boot ROM address in the data phase, %0d d_ SDRAM writes with a UART address in the data phase",
+                 n_ovl_i, n_ovl_d);
+    endtask
+
     task automatic run_bfm_sdram2();
         logic [31:0] bounds [14] = '{32'h01FF_FFFC, 32'h0200_0000, 32'h0200_0004, 32'h01FF_FFF8,
                                      32'h03FF_FFFC, 32'h0400_0000, 32'h05FF_FFFC, 32'h0600_0000,
@@ -826,11 +927,13 @@ module stage0_boot_tb
                     wait (u_dut.w_rst_n_25mhz);
                     run_bfm();
                     run_bfm_sdram2();
+                    run_bfm_overlap();
                 end
                 else if (!cores[0])             #(PARKED_US * 1000);
                 else if (mode == "dport_test")  wait (done_written);
                 else if (mode == "dcache")      begin wait (done_written); repeat (4000) @(posedge clk); end
                 else if (mode == "fetchcpi")    wait (done_written);
+                else if (mode == "perfcnt")     begin wait (done_written); repeat (2000) @(posedge clk); end
                 else if (mode == "uart")        wait (uart_done);
                 else                            wait (status_read);
                 repeat (200) @(posedge clk);
@@ -861,7 +964,7 @@ module stage0_boot_tb
         if (cores[0]) begin
             if (!main_reached) fail("core 0 never executed main");
             if (n_rom_rd == 0) fail("no data-port read of the boot ROM");
-            if (mode == "dport_test" || mode == "dcache" || mode == "fetchcpi") begin
+            if (mode == "dport_test" || mode == "dcache" || mode == "fetchcpi" || mode == "perfcnt") begin
                 if (!done_written)      fail("DONE_MAGIC never written");
                 if (result_err !== 0)   fail($sformatf("%s reported %0d errors", mode, result_err));
             end else begin
@@ -882,6 +985,12 @@ module stage0_boot_tb
                          result_word[5], result_word[6], result_word[7], result_word[8], result_word[9]);
                 if (DCACHE_ENABLE && !(result_word[4] < result_word[3] && result_word[4] < result_word[5]))
                     fail("D-caches on, but warm kseg0 loads are not faster than cold and kseg1 loads");
+            end
+            if (mode == "perfcnt" && done_written) begin
+                string v;
+                v = "";
+                for (int w = 2; w <= 25; w++) v = {v, $sformatf(" %0d", result_word[w])};
+                $display("[stage0_boot_tb] perfcnt: D-caches %s; values%s", DCACHE_ENABLE ? "on" : "off", v);
             end
             if (mode == "fetchcpi" && done_written) begin
                 $display("[stage0_boot_tb] fetchcpi: D-caches %s; call overhead %0d cycles", DCACHE_ENABLE ? "on" : "off", result_word[2]);

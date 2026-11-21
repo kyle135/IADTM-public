@@ -40,7 +40,7 @@ CABLE       ?= USB-Blaster [$(EP4CGX150_USB_PATH)]
 
 PROJECT_FILE := $(PROJECT_DIR)/$(PROJECT).qpf
 
-.PHONY: all build synth fit asm sta bit program sim quartus_sim clean help bootrom_sync quartus_check_ep4cgx150 ocd_check_ep4cgx150 program_openocd sdram_refresh_check hvl_check stage0_boot_check stage0_boot_check_cpu uart_echo_check dcache_board_check fetchcpi_board_check dport_apb_path_check
+.PHONY: all build synth fit asm sta bit program sim quartus_sim clean help bootrom_sync quartus_check_ep4cgx150 ocd_check_ep4cgx150 program_openocd sdram_refresh_check hvl_check stage0_boot_check stage0_boot_check_cpu uart_echo_check dcache_board_check fetchcpi_board_check perfcnt_board_check dport_apb_path_check
 
 all: bit
 
@@ -230,6 +230,12 @@ dcache_board_check:
 	@$(MAKE) --no-print-directory stage0_boot_check STAGE0_RUNS=dctest:dcache:f \
 	    STAGE0_OBJ=obj_stage0_boot_nodc STAGE0_VFLAGS=-GDCACHE_ENABLE=0
 
+# sw/src/perfcnt.c (FEAT-026, CP0 performance counters) on cores 0 and 1, D-caches on and off
+perfcnt_board_check:
+	@$(MAKE) --no-print-directory stage0_boot_check STAGE0_RUNS=perfcnt:perfcnt:3
+	@$(MAKE) --no-print-directory stage0_boot_check STAGE0_RUNS=perfcnt:perfcnt:3 \
+	    STAGE0_OBJ=obj_stage0_boot_nodc STAGE0_VFLAGS=-GDCACHE_ENABLE=0
+
 # sw/src/fetchcpi.c (FEAT-039/042) on core 0 in fpga_top: cycles to compare with the board
 fetchcpi_board_check:
 	@$(MAKE) --no-print-directory stage0_boot_check STAGE0_RUNS=fetchcpi:fetchcpi:1
@@ -279,6 +285,7 @@ help:
 	  '  make uart_echo_check - stage-0 banner and echo over the UART pins at 9600 8N1' \
 	  '  make dcache_board_check - sw/src/dctest.c on four cores, D-caches on and off' \
 	  '  make fetchcpi_board_check - sw/src/fetchcpi.c in fpga_top, cycles to compare with the board' \
+	  '  make perfcnt_board_check - sw/src/perfcnt.c: CP0 performance counters, D-caches on and off' \
 	  '  make dport_apb_path_check - check the CPU data-to-APB path at 0x1000_0080' \
 	  '  make clean  - remove Quartus-generated build artifacts' \
 	  '' \

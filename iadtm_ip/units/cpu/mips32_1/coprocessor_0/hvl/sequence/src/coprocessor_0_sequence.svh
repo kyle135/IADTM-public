@@ -21,13 +21,17 @@ class coprocessor_0_sequence extends uvm_sequence #(coprocessor_0_sequence_item)
     //-------------------------------------------------------------------------
     int unsigned n_random = 400;
 
-    localparam int unsigned N_RW = 10;
+    localparam int unsigned N_RW = 14;
     const logic [7:0] RW_ADDRS [N_RW] = '{
         coprocessor_0_hdl_pkg::CP0_INDEX,    coprocessor_0_hdl_pkg::CP0_RANDOM,
         coprocessor_0_hdl_pkg::CP0_ENTRYLO0, coprocessor_0_hdl_pkg::CP0_WIRED,
         coprocessor_0_hdl_pkg::CP0_BADVADDR, coprocessor_0_hdl_pkg::CP0_ENTRYHI,
         coprocessor_0_hdl_pkg::CP0_STATUS,   coprocessor_0_hdl_pkg::CP0_INTCTL,
-        coprocessor_0_hdl_pkg::CP0_EPC,      coprocessor_0_hdl_pkg::CP0_EBASE
+        coprocessor_0_hdl_pkg::CP0_EPC,      coprocessor_0_hdl_pkg::CP0_EBASE,
+        // Performance counters (FEAT-026): the bench ties perf_event to 0, so the
+        // counters change only by MTC0
+        coprocessor_0_hdl_pkg::CP0_PERFCTL0, coprocessor_0_hdl_pkg::CP0_PERFCNT0,
+        coprocessor_0_hdl_pkg::CP0_PERFCTL1, coprocessor_0_hdl_pkg::CP0_PERFCNT1
     };
     // Unimplemented slots: writes are ignored and reads return zero.
     localparam int unsigned N_RAZ = 4;

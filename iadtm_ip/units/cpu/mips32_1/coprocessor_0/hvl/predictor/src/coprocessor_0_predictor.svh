@@ -110,7 +110,9 @@ class coprocessor_0_predictor extends uvm_subscriber #(coprocessor_0_sequence_it
             coprocessor_0_hdl_pkg::CP0_ENTRYHI,  coprocessor_0_hdl_pkg::CP0_COMPARE,
             coprocessor_0_hdl_pkg::CP0_STATUS,   coprocessor_0_hdl_pkg::CP0_INTCTL,
             coprocessor_0_hdl_pkg::CP0_CAUSE,    coprocessor_0_hdl_pkg::CP0_EPC,
-            coprocessor_0_hdl_pkg::CP0_EBASE,    coprocessor_0_hdl_pkg::CP0_ERROREPC:
+            coprocessor_0_hdl_pkg::CP0_EBASE,    coprocessor_0_hdl_pkg::CP0_ERROREPC,
+            coprocessor_0_hdl_pkg::CP0_PERFCTL0, coprocessor_0_hdl_pkg::CP0_PERFCNT0,
+            coprocessor_0_hdl_pkg::CP0_PERFCTL1, coprocessor_0_hdl_pkg::CP0_PERFCNT1:
                                                  return 1'b1;
             default:                             return 1'b0;
         endcase
@@ -153,6 +155,12 @@ class coprocessor_0_predictor extends uvm_subscriber #(coprocessor_0_sequence_it
         // through; everything else is a flat shadow lookup.
         if (t.cp0_addr == coprocessor_0_hdl_pkg::CP0_EBASE)
             expected.cp0_rdata = ebase_compose();
+        // PerfCtl0/1: Event, IE, U, S, K, EXL in [10:0]; M (bit 31) reads 1 on PerfCtl0
+        // (another pair follows) and 0 on PerfCtl1
+        else if (t.cp0_addr == coprocessor_0_hdl_pkg::CP0_PERFCTL0)
+            expected.cp0_rdata = {1'b1, 20'd0, shadow_regs[t.cp0_addr][10:0]};
+        else if (t.cp0_addr == coprocessor_0_hdl_pkg::CP0_PERFCTL1)
+            expected.cp0_rdata = {1'b0, 20'd0, shadow_regs[t.cp0_addr][10:0]};
         else
             expected.cp0_rdata = shadow_regs[t.cp0_addr];
 

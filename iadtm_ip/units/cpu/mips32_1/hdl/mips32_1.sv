@@ -205,6 +205,7 @@ module mips32_1
     // Hardware Interrupt Lines        // Descriptions
     //---------------------------------//------------------------------------------------
     input  wire [  5:0] hw_irq,        // HW interrupt lines HW5..HW0 → CP0.Cause.IP[7:2]
+    input  wire [  3:0] perf_ext,      // Performance-counter events 4-7 from outside the core (tie 0 if none; FEAT-026)
     //---------------------------------//------------------------------------------------
     // Cache Maintenance               // Descriptions
     //---------------------------------//------------------------------------------------
@@ -430,6 +431,7 @@ module mips32_1
     wire         w_div_hold;            // Hold EX and RD until the divide in EX is done
     wire         w_div_hilo_wr;         // The divide in EX writes Hi and Lo this cycle
     wire         ex_hold;               // EX instruction not finished: memory access or divide
+    wire [7:0]   w_perf_event;          // CP0 performance-counter events this cycle (FEAT-026)
     reg          ex_eret;               // EX-stage instruction is ERET
     reg          ex_icache_inval;       // EX-stage instruction is SYNCI or a CACHE I-cache invalidate
     reg          ex_dcache_inval;       // EX-stage instruction is a CACHE D-cache invalidate
@@ -1198,6 +1200,12 @@ module mips32_1
     assign w_div_hold    = ex_div && !w_div_done;
     assign w_div_hilo_wr = ex_div && w_div_done && !exception_taken;
     assign ex_hold       = memory_stall | w_div_hold | cp1_hold;
+
+    // Performance-counter events (FEAT-026), by CP0 PerfCtl event number:
+    //   0 every cycle, 1 an instruction leaves EX without an exception, 2 an instruction is
+    //   held in EX (memory access, divide, FP), 3 EX holds no instruction, 4-7 perf_ext
+    assign w_perf_event = {perf_ext, !ex_valid, ex_valid && ex_hold,
+                           ex_valid && !ex_hold && !exception_req, 1'b1};
     assign ex_stall = ex_hold | ~cp1_ready;             // stall while AHB busy, a divide runs, or an FP op is held in EX
 
     // EX advances on every edge without ex_hold, so the next cycle is the first EX cycle of
@@ -1572,6 +1580,7 @@ module mips32_1
         .cp0_usable          ( cp0_usable          ), // [O][1]  CP0 available
         .cp0_tlbop           ( ex_cp0_tlbop        ), // [I][3]  TLB operation
         .hw_irq              ( hw_irq              ), // [I][6]  Hardware interrupts → Cause.IP[7:2]
+        .perf_event          ( w_perf_event        ), // [I][8]  Performance-counter events (FEAT-026)
         .interrupt_pending   ( cp0_interrupt_pending), // [O][1] Pending enabled interrupt
         .tlb_read_entry_hi   ( tlb_read_entry_hi   ), // [I][32] MMU TLBR readback high word
         .tlb_read_entry_lo   ( tlb_read_entry_lo   ), // [I][32] MMU TLBR readback low word

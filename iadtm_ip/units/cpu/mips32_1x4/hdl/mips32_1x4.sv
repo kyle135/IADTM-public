@@ -108,6 +108,9 @@ module mips32_1x4 #(
     wire [DATA_BITS-1:0]   w_dc_HRDATA[NUM_CORES-1:0];
     wire                   w_dc_HREADY[NUM_CORES-1:0];
     wire [NUM_CORES-1:0]   w_dcache_invalidate;  // Core CACHE D-invalidate → its own D-cache
+    wire [NUM_CORES-1:0]   w_ic_fill;            // FEAT-026 events: I-cache line fill starts
+    wire [NUM_CORES-1:0]   w_dc_load_hit;        //   D-cache load hit
+    wire [NUM_CORES-1:0]   w_dc_load_miss;       //   D-cache load miss
 
     // Line port between each core's fetch unit and its I-cache (FEAT-039)
     wire [NUM_CORES-1:0]   w_iline_req, w_iline_cacheable, w_iline_hit;
@@ -186,6 +189,11 @@ module mips32_1x4 #(
                 // Interrupts
                 .hw_irq         (w_core_irq[core_id]),
 
+                // Performance-counter events 4-7 (FEAT-026): I-cache fills, D-cache load
+                // misses, D-cache load hits, other cores' stores on the shared data bus
+                .perf_ext       ({w_snoop && (w_d_master != 2'(core_id)), w_dc_load_hit[core_id],
+                                  w_dc_load_miss[core_id], w_ic_fill[core_id]}),
+
                 // Cache maintenance (CACHE I-invalidate / SYNCI)
                 .o_icache_invalidate (w_icache_invalidate[core_id]),
                 .o_dcache_invalidate (w_dcache_invalidate[core_id]),
@@ -231,7 +239,9 @@ module mips32_1x4 #(
                 .o_HPROT        (w_dc_HPROT[core_id]),
                 .o_HWDATA       (w_dc_HWDATA[core_id]),
                 .o_HRDATA       (w_dc_HRDATA[core_id]),
-                .o_HREADY       (w_dc_HREADY[core_id])
+                .o_HREADY       (w_dc_HREADY[core_id]),
+                .o_load_hit     (w_dc_load_hit[core_id]),
+                .o_load_miss    (w_dc_load_miss[core_id])
             );
 
             // Private 4KB I-cache per core
@@ -270,7 +280,8 @@ module mips32_1x4 #(
                 .o_HPROT        (w_ic_HPROT[core_id]),
                 .o_HWDATA       (w_ic_HWDATA[core_id]),
                 .o_HRDATA       (w_ic_HRDATA[core_id]),
-                .o_HREADY       (w_ic_HREADY[core_id])
+                .o_HREADY       (w_ic_HREADY[core_id]),
+                .o_fill_start   (w_ic_fill[core_id])
             );
 
         end

@@ -57,7 +57,7 @@ module dcache_core_env #(
         .i_HREADY(c_HREADY),
         .d_HSEL(d_HSEL), .d_HWRITE(d_HWRITE), .d_HTRANS(d_HTRANS), .d_HSIZE(d_HSIZE),
         .d_HPROT(d_HPROT), .d_HADDR(d_HADDR), .d_HWDATA(d_HWDATA),
-        .d_HRDATA(d_HRDATA), .d_HREADY(d_HREADY), .hw_irq(6'b0),
+        .d_HRDATA(d_HRDATA), .d_HREADY(d_HREADY), .perf_ext(4'h0), .hw_irq(6'b0),
         .o_icache_invalidate(), .o_dcache_invalidate(dinv),
         .i_iline_hit(1'b0), .i_iline_data('0));
 

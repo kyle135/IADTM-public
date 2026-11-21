@@ -83,7 +83,7 @@ resolution in the affected README revision history or the repository changelog.
 |----|----------|------|-----------|--------|
 | `HW-015` | Hardware | Cyclone IV GX150 | Assign and wire the currently safe-held beep and IR footprints when those peripherals are enabled. | [GX150 README](iadtm_fpga/altera/cyclone_iv/qmtech_ep4cgx150/README.md) |
 | `HW-016` | Hardware | Cyclone IV GX150 | Add JTAG UART and Signal Tap debug integration. | [GX150 README](iadtm_fpga/altera/cyclone_iv/qmtech_ep4cgx150/README.md) |
-| `FEAT-026` | Feature | Four-core MIPS32 | Add per-core performance counters. | [Unit README](iadtm_ip/units/cpu/mips32_1x4/README.md) |
+| `FEAT-044` | Feature | MIPS32 core | Implement CP0 PRId `{15,0}`, Config `{16,0}` and Config1 `{16,1}`, which read as zero. Software cannot discover the core: Config.M does not point to Config1, so Config1.PC cannot advertise the FEAT-026 performance counters, and the cache, TLB and FPU fields are missing too. Update the CP0 UVM predictor, which expects zero today. | [mips32_1 README](iadtm_ip/units/cpu/mips32_1/README.md) |
 | `HW-017` | Hardware | Four-core MIPS32 | Add a JTAG debug interface. | [Unit README](iadtm_ip/units/cpu/mips32_1x4/README.md) |
 | `HW-021` | Hardware | NES native 2C02 | The pattern storage of `nes_2c02_background` has three read ports. The registered-address form that Quartus needs to map all three to block RAM is mapped to LUT RAM by Vivado; one memory per port, or sharing a port with the sprite fetch, would give block RAM on both. The 1.47 Mbit `nes_2c02_framebuffer` takes 48 of the `xc7a35t`'s 50 block RAM tiles and exceeds the EP4CE6. | [Unit README](iadtm_ip/units/consoles/nes/README.md) |
 

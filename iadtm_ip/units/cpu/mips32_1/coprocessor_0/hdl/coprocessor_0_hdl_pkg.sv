@@ -50,6 +50,10 @@ package coprocessor_0_hdl_pkg;
 	localparam logic [CP0_ADDR_W-1:0] CP0_DEBUG      = {5'd23, 3'd0};  // 8'hB8
 	localparam logic [CP0_ADDR_W-1:0] CP0_DEPC       = {5'd24, 3'd0};  // 8'hC0
 	localparam logic [CP0_ADDR_W-1:0] CP0_PERFCNT    = {5'd25, 3'd0};  // 8'hC8
+	localparam logic [CP0_ADDR_W-1:0] CP0_PERFCTL0   = {5'd25, 3'd0};  // 8'hC8  PerfCtl0 (FEAT-026)
+	localparam logic [CP0_ADDR_W-1:0] CP0_PERFCNT0   = {5'd25, 3'd1};  // 8'hC9  PerfCnt0
+	localparam logic [CP0_ADDR_W-1:0] CP0_PERFCTL1   = {5'd25, 3'd2};  // 8'hCA  PerfCtl1
+	localparam logic [CP0_ADDR_W-1:0] CP0_PERFCNT1   = {5'd25, 3'd3};  // 8'hCB  PerfCnt1
 	localparam logic [CP0_ADDR_W-1:0] CP0_ERRCTL     = {5'd26, 3'd0};  // 8'hD0
 	localparam logic [CP0_ADDR_W-1:0] CP0_CACHEERR   = {5'd27, 3'd0};  // 8'hD8
 	localparam logic [CP0_ADDR_W-1:0] CP0_TAGLO      = {5'd28, 3'd0};  // 8'hE0

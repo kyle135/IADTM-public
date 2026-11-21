@@ -299,7 +299,7 @@ module mips32_1_tb;
         .d_HWDATA           ( datamem_intf.HWDATA   ),
         .d_HRDATA           ( datamem_intf.HRDATA   ),
         .d_HREADY           ( datamem_intf.HREADY  ),
-        .hw_irq             ( mips_intf.hw_irq     ),
+        .perf_ext(4'h0), .hw_irq             ( mips_intf.hw_irq     ),
         .i_iline_hit        ( 1'b0                 ),
         .i_iline_data       ( '0                   )
     );

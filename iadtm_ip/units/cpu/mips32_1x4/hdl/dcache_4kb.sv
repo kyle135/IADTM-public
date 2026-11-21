@@ -88,7 +88,11 @@ module dcache_4kb #(
     output logic [3:0]            o_HPROT,
     output logic [DATA_BITS-1:0]  o_HWDATA,
     input  wire  [DATA_BITS-1:0]  o_HRDATA,
-    input  wire                   o_HREADY
+    input  wire                   o_HREADY,
+
+    // Performance-counter events (FEAT-026); 0 while ENABLE = 0
+    output logic                  o_load_hit,       // A cacheable load hits
+    output logic                  o_load_miss       // A cacheable load misses (a line fill starts)
 );
 
 generate if (!ENABLE) begin : g_wire
@@ -101,6 +105,8 @@ generate if (!ENABLE) begin : g_wire
     assign o_HWDATA = i_HWDATA;
     assign i_HRDATA = o_HRDATA;
     assign i_HREADY = o_HREADY;
+    assign o_load_hit  = 1'b0;
+    assign o_load_miss = 1'b0;
 
 end else begin : g_cache
 
@@ -211,6 +217,8 @@ end else begin : g_cache
     // Fill
     //-----------------------------------------------------------------------------------
     wire fill_start_c = (state_r == S_LOOKUP) && !tag_hit_c;
+    assign o_load_hit  = (state_r == S_LOOKUP) && tag_hit_c;
+    assign o_load_miss = fill_start_c;
     wire fill_wr_c    = (state_r == S_LDATA) && o_HREADY;
     wire fill_last_c  = fill_wr_c && (fill_beat_r == 2'd3);
     wire fill_done_c  = fill_last_c && !fill_poison_r && !i_invalidate && !snp_fill_c;

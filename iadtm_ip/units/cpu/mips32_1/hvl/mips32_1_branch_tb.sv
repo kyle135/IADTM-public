@@ -58,7 +58,7 @@ module mips32_1_branch_env #(parameter int W = 0) (
         .i_HREADY(i_HREADY),
         .d_HSEL(d_HSEL), .d_HWRITE(d_HWRITE), .d_HTRANS(d_HTRANS), .d_HSIZE(d_HSIZE),
         .d_HPROT(d_HPROT), .d_HADDR(d_HADDR), .d_HWDATA(d_HWDATA),
-        .d_HRDATA(32'h0), .d_HREADY(1'b1), .hw_irq(6'b0),
+        .d_HRDATA(32'h0), .d_HREADY(1'b1), .perf_ext(4'h0), .hw_irq(6'b0),
         .i_iline_hit(1'b0), .i_iline_data('0));
 
     task automatic check(input bit cond, input string name);

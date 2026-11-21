@@ -251,6 +251,7 @@ module fpga_top
     wire [31:0] w_cpu_i_HRDATA;                     // CPU Instruction HRDATA
     wire [31:0] w_d_HRDATA;                         // CPU Data HRDATA
     wire        w_d_HREADY;                         // CPU Data HREADY
+    wire        w_d_sdram_ready;                    // No d_ SDRAM data phase waits; a d_ address phase may be taken (BUG-052)
     // SDRAM controller interface signals           //-----------------------------------
     wire        w_sdram_cmd_ready;                  // Command ready, from the target of the current transaction
     wire        w_sdram_rsp_valid;                  // Response valid, from that target
@@ -364,12 +365,20 @@ module fpga_top
     //  until done). If it's not in the SDRAM access window, it sees the peripheral 
     // bridge data (which should be ready immediately if the peripheral is designed well;
     // if not, the CPU will just wait).    
+    // BUG-052: HREADY follows the data phase in progress, not the address on the bus. The
+    // arbiters put the next master's address phase on the shared bus while the current
+    // data phase waits, so a boot-ROM (i_) or peripheral (d_) address from another core
+    // must not complete an SDRAM data phase that is still waiting: that core would take
+    // stale read data, or the sequencer would take the next transfer's write data.
+    // w_d_sdram_ready: no SDRAM data phase of the d_ port is waiting, and a d_ SDRAM
+    // address phase can be accepted. The APB bridge takes an address phase whenever it
+    // sees one (it has no HREADY input), so its HSEL is gated with it too.
+    assign w_d_sdram_ready = (r_sdram_state == ST_SDRAM_IDLE) ? ~(w_i_sdram_req & w_d_sdram_req)
+                           : r_sdram_owner_is_i ? ~w_d_sdram_req : r_sdram_done_d;
     assign w_d_HRDATA = w_d_HRDATA_mux;
-    assign w_d_HREADY = (w_periph_hsel || r_d_periph_dphase) ? w_bridge_HREADY
-                       : (r_sdram_state == ST_SDRAM_IDLE) ? ~(w_i_sdram_req & w_d_sdram_req)
-                       : r_sdram_owner_is_i ? ~w_d_sdram_req : r_sdram_done_d;
-    assign w_i_HREADY = w_i_bootrom_sel ? 1'b1
-                       : (r_sdram_state == ST_SDRAM_IDLE) ? 1'b1
+    assign w_d_HREADY = r_d_periph_dphase ? w_bridge_HREADY
+                       : w_d_sdram_ready & (w_periph_hsel ? w_bridge_HREADY : 1'b1);
+    assign w_i_HREADY = (r_sdram_state == ST_SDRAM_IDLE) ? 1'b1
                        : r_sdram_owner_is_i ? r_sdram_done_i : ~w_i_sdram_req;
     // CPU interrupt assembly from available APB peripheral IRQ sources (only microSD now).
     assign w_cpu_irq = {7'd0, w_periph_irq};
@@ -863,7 +872,7 @@ module fpga_top
         //-------------------------------------//----------------------------------------
         // AHB master interface (CPU d_ port)  // Size & Descriptions
         //-------------------------------------//----------------------------------------
-        .HSEL            ( w_periph_hsel    ), // [ 1] HSEL for accesses to the peripheral bridge (address decoded from CPU d_ port)
+        .HSEL            ( w_periph_hsel & w_d_sdram_ready ), // [ 1] HSEL for accesses to the peripheral bridge, only once an SDRAM data phase is done (BUG-052)
         .HWRITE          ( w_cpu_d_HWRITE   ), // [ 1] HWRITE from CPU d_ port
         .HTRANS          ( w_cpu_d_HTRANS   ), // [ 2] HTRANS from CPU d_ port
         .HSIZE           ( w_cpu_d_HSIZE    ), // [ 3] HSIZE from CPU d_ port

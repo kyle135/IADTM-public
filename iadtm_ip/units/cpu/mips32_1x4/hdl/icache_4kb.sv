@@ -98,7 +98,10 @@ module icache_4kb #(
     output wire [3:0]             o_HPROT,
     output wire [DATA_BITS-1:0]   o_HWDATA,
     input  wire [DATA_BITS-1:0]   o_HRDATA,
-    input  wire                   o_HREADY
+    input  wire                   o_HREADY,
+
+    // Performance-counter event (FEAT-026)
+    output wire                   o_fill_start      // A line fill starts (an I-cache miss)
 );
 
     localparam int WORDS_PER_LINE = LINE_BYTES / 4;
@@ -224,6 +227,7 @@ module icache_4kb #(
     // Fill and tag/data writes
     //-----------------------------------------------------------------------------------
     wire fill_start_c = acc_c && miss_c;
+    assign o_fill_start = fill_start_c;
     wire fill_wr_c    = dp_r && (dmode_r == M_FILL) && o_HREADY && !req_c;
     wire [WORDS_PER_LINE-1:0] fill_mask_n = fill_mask_r | (WORDS_PER_LINE'(1) << dwr_addr_r[1:0]);
     // A snoop of the line being filled, from the miss cycle on, poisons the fill

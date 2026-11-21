@@ -45,6 +45,9 @@
 //                                           {30,0}; ERET returns to ErrorEPC while ERL is
 //                                           set; o_status_erl tells the MMUs to leave
 //                                           kuseg unmapped while ERL is set.
+//                    v2.2  2026-11-21  KDG  FEAT-026: performance counters PerfCtl0/PerfCnt0
+//                                           {25,0}/{25,1} and PerfCtl1/PerfCnt1 {25,2}/{25,3};
+//                                           Cause.PCI and IP7 on counter bit 31 with IE.
 //---------------------------------------------------------------------------------------
 import coprocessor_0_hdl_pkg::*;
 `default_nettype wire
@@ -80,6 +83,7 @@ module coprocessor_0
     // Hardware Interrupt Lines                   // Descriptions
     //-------------------------------------------//--------------------------------------
     input  wire  [  5:0] hw_irq,                 // HW5..HW0 → Cause.IP[7:2] (level-sensitive)
+    input  wire  [  7:0] perf_event,             // Performance-counter events this cycle, by event number (FEAT-026)
     output logic         interrupt_pending,      // Enabled interrupt is pending and can be taken
     //-------------------------------------------//--------------------------------------
     // Exception Entry / Exit Interface          // Descriptions
@@ -145,6 +149,8 @@ module coprocessor_0
     // │  13  │  0  │ Cause     │ Cause of last exception (HW-driven)                │
     // │  14  │  0  │ EPC       │ Exception program counter                          │
     // │  15  │  1  │ EBase     │ Exception base + CPUNum (CPUNum is HW-tied)        │
+    // │  25  │ 0,2 │ PerfCtl   │ Counter control: Event[10:5], IE, U, S, K, EXL     │
+    // │  25  │ 1,3 │ PerfCnt   │ Event counters (HW-incremented)                    │
     // │  30  │  0  │ ErrorEPC  │ Return PC for ERET while Status.ERL is set         │
     // └──────┴─────┴───────────┴────────────────────────────────────────────────────┘
     //
@@ -168,6 +174,10 @@ module coprocessor_0
         logic [D-1:0] r_epc;         // {14, 0}
         logic [D-1:0] r_ebase;       // {15, 1}  CPUNum field is HW-tied (read-only)
         logic [D-1:0] r_errorepc;    // {30, 0}  ERET target while Status.ERL is set
+        logic [10:0]  r_perfctl0;    // {25, 0}  Event[10:5], IE, U, S, K, EXL (M reads 1)
+        logic [D-1:0] r_perfcnt0;    // {25, 1}
+        logic [10:0]  r_perfctl1;    // {25, 2}  (M reads 0: the last pair)
+        logic [D-1:0] r_perfcnt1;    // {25, 3}
     } cp0_regfile_t;
 
     cp0_regfile_t r_cp0;             // Architectural register state
@@ -189,13 +199,48 @@ module coprocessor_0
     logic [D-1:0] w_ebase_read;      // Composed read value of EBase
     logic         w_mtc0_write_count;// MTC0 write targeting Count this cycle
     logic         w_mtc0_write_compare;// MTC0 write targeting Compare this cycle
-    logic [5:0]   w_ip_hw;           // Cause.IP[7:2]: hw_irq with the timer interrupt merged into IP7
+    logic [5:0]   w_ip_hw;           // Cause.IP[7:2]: hw_irq with the timer and counter interrupts merged into IP7
+    logic         w_pci;             // Cause.PCI: a counter with IE has bit 31 set
 
     assign w_ebase_sw   = r_cp0.r_ebase[29:12];
     assign w_ebase_read = {2'b10, w_ebase_sw, 2'b00, CORE_ID[9:0]};
     assign w_mtc0_write_count = cp0_en && cp0_we && (cp0_addr == `CP0(9, 0));
     assign w_mtc0_write_compare = cp0_en && cp0_we && !exception_req && (cp0_addr == `CP0(11, 0));
-    assign w_ip_hw = {hw_irq[5] | r_cp0.r_cause[CP0_CAUSE_TI_BIT], hw_irq[4:0]};
+    assign w_ip_hw = {hw_irq[5] | r_cp0.r_cause[CP0_CAUSE_TI_BIT] | w_pci, hw_irq[4:0]};
+
+    //-----------------------------------------------------------------------------------
+    // Performance counters (FEAT-026, MIPS32 PRA PerfCtl/PerfCnt). PerfCtl:
+    //   [10:5] Event  0 cycles, 1 instructions completed, 2 EX stall cycles, 3 cycles with
+    //                 no instruction in EX, 4-7 perf_event[7:4] from the core's surroundings
+    //                 (mips32_1x4: I-cache fills, D-cache load misses, D-cache load hits,
+    //                 snoop invalidations); events 8-63 count nothing.
+    //   [4] IE   interrupt (Cause.PCI, merged into IP7 with the timer) while PerfCnt[31] = 1
+    //   [3] U, [2] S, [1] K: count in user, supervisor or kernel mode with EXL = ERL = 0
+    //   [0] EXL  count while Status.EXL = 1 and ERL = 0. Nothing counts while ERL = 1.
+    // A counter read returns the value the counter holds from the next cycle, like Count.
+    //-----------------------------------------------------------------------------------
+    localparam int PC_EXL = 0, PC_K = 1, PC_S = 2, PC_U = 3, PC_IE = 4;
+    function automatic logic perf_count_en(input logic [10:0] ctl, input logic [D-1:0] st,
+                                           input logic [7:0] ev);
+        logic mode;
+        if (st[CP0_STATUS_ERL_BIT])      mode = 1'b0;
+        else if (st[CP0_STATUS_EXL_BIT]) mode = ctl[PC_EXL];
+        else case (st[CP0_STATUS_KSU_MSB:CP0_STATUS_KSU_LSB])
+            2'd0:    mode = ctl[PC_K];
+            2'd1:    mode = ctl[PC_S];
+            2'd2:    mode = ctl[PC_U];
+            default: mode = 1'b0;
+        endcase
+        return mode && (ctl[10:8] == 3'd0) && ev[ctl[7:5]];
+    endfunction
+    wire          w_mtc0_perfcnt0 = cp0_en && cp0_we && !exception_req && (cp0_addr == `CP0(25, 1));
+    wire          w_mtc0_perfcnt1 = cp0_en && cp0_we && !exception_req && (cp0_addr == `CP0(25, 3));
+    wire [D-1:0]  w_perfcnt0_next = w_mtc0_perfcnt0 ? cp0_wdata
+                                  : r_cp0.r_perfcnt0 + {{(D-1){1'b0}}, perf_count_en(r_cp0.r_perfctl0, r_cp0.r_status, perf_event)};
+    wire [D-1:0]  w_perfcnt1_next = w_mtc0_perfcnt1 ? cp0_wdata
+                                  : r_cp0.r_perfcnt1 + {{(D-1){1'b0}}, perf_count_en(r_cp0.r_perfctl1, r_cp0.r_status, perf_event)};
+    assign        w_pci = (r_cp0.r_perfctl0[PC_IE] & r_cp0.r_perfcnt0[D-1])
+                        | (r_cp0.r_perfctl1[PC_IE] & r_cp0.r_perfcnt1[D-1]);
 
     //-----------------------------------------------------------------------------------
     // Register Write and Random Counter
@@ -283,6 +328,9 @@ module coprocessor_0
                     // EBase: only bits [29:12] are software-writable
                     `CP0(15, 1): r_cp0.r_ebase[29:12] <= cp0_wdata[29:12];
                     `CP0(30, 0): r_cp0.r_errorepc <= cp0_wdata;
+                    `CP0(25, 0): r_cp0.r_perfctl0 <= cp0_wdata[10:0];
+                    `CP0(25, 2): r_cp0.r_perfctl1 <= cp0_wdata[10:0];
+                    // PerfCnt0/1 are written below (w_perfcnt*_next), with counting
                     default:     /* unimplemented — write-ignored */ ;
                 endcase
             end
@@ -304,6 +352,10 @@ module coprocessor_0
             //---------------------------------------------------------------------------
             if (!w_mtc0_write_count)
                 r_cp0.r_count <= r_cp0.r_count + {{(D-1){1'b0}}, 1'b1};
+
+            // Performance counters: an MTC0 write wins over that cycle's event
+            r_cp0.r_perfcnt0 <= w_perfcnt0_next;
+            r_cp0.r_perfcnt1 <= w_perfcnt1_next;
 
             //---------------------------------------------------------------------------
             // Timer interrupt: Cause.TI sets when Count == Compare and is cleared by an
@@ -340,10 +392,14 @@ module coprocessor_0
             `CP0(12, 0): cp0_rdata_comb = r_cp0.r_status;
             `CP0(12, 1): cp0_rdata_comb = r_cp0.r_intctl;
             // Overlay hw_irq onto Cause.IP[7:2] (bits [15:10]) on every MFC0 read
-            `CP0(13, 0): cp0_rdata_comb = {r_cp0.r_cause[31:16], w_ip_hw, r_cp0.r_cause[9:0]};
+            `CP0(13, 0): cp0_rdata_comb = {r_cp0.r_cause[31:27], w_pci, r_cp0.r_cause[25:16], w_ip_hw, r_cp0.r_cause[9:0]};
             `CP0(14, 0): cp0_rdata_comb = r_cp0.r_epc;
             `CP0(15, 1): cp0_rdata_comb = w_ebase_read;
             `CP0(30, 0): cp0_rdata_comb = r_cp0.r_errorepc;
+            `CP0(25, 0): cp0_rdata_comb = {1'b1, 20'd0, r_cp0.r_perfctl0};
+            `CP0(25, 1): cp0_rdata_comb = r_cp0.r_perfcnt0;
+            `CP0(25, 2): cp0_rdata_comb = {1'b0, 20'd0, r_cp0.r_perfctl1};
+            `CP0(25, 3): cp0_rdata_comb = r_cp0.r_perfcnt1;
             default:     cp0_rdata_comb = '0;
         endcase
     end
@@ -363,7 +419,10 @@ module coprocessor_0
                     cp0_rdata_next[13:8] = random_next;
                 end
                 `CP0(13, 0):
-                    cp0_rdata_next = {cp0_wdata[31], r_cp0.r_cause[CP0_CAUSE_TI_BIT], cp0_wdata[29:16], w_ip_hw, cp0_wdata[9:0]};
+                    cp0_rdata_next = {cp0_wdata[31], r_cp0.r_cause[CP0_CAUSE_TI_BIT], cp0_wdata[29:27], w_pci,
+                                      cp0_wdata[25:16], w_ip_hw, cp0_wdata[9:0]};
+                `CP0(25, 0): cp0_rdata_next = {1'b1, 20'd0, cp0_wdata[10:0]};
+                `CP0(25, 2): cp0_rdata_next = {1'b0, 20'd0, cp0_wdata[10:0]};
                 `CP0(15, 1):
                     cp0_rdata_next = {2'b10, cp0_wdata[29:12], 2'b00, CORE_ID[9:0]};
                 default: ;
@@ -384,6 +443,8 @@ module coprocessor_0
             cp0_rdata_next = r_cp0.r_count + {{(D-1){1'b0}}, 1'b1};
         if (cp0_read_addr == `CP0(1, 0))
             cp0_rdata_next[13:8] = random_next;
+        if (cp0_read_addr == `CP0(25, 1)) cp0_rdata_next = w_perfcnt0_next;
+        if (cp0_read_addr == `CP0(25, 3)) cp0_rdata_next = w_perfcnt1_next;
     end
 
     always_ff @(posedge i_clk or negedge i_rst_n) begin

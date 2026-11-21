@@ -69,7 +69,7 @@ module coprocessor_0_tb
         // TLB Interface                           //
         //-----------------------------------------//----------------------------
         .cp0_tlbop      ( cp0_intf.cp0_tlbop   ),   // [I][3]
-        .hw_irq         ( 6'b000000            ),   // [I][6]
+        .perf_event(8'h00), .hw_irq         ( 6'b000000            ),   // [I][6]
         .interrupt_pending(                    ),   // [O][1]
         .exception_req  ( 1'b0                 ),   // [I][1]
         .exc_code       ( 5'd0                 ),   // [I][5]

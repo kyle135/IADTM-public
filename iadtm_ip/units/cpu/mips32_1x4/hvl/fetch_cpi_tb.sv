@@ -68,7 +68,7 @@ module fetch_cpi_tb #(
         .i_HREADY(c_HREADY),
         .d_HSEL(d_HSEL), .d_HWRITE(d_HWRITE), .d_HTRANS(d_HTRANS), .d_HSIZE(d_HSIZE),
         .d_HPROT(d_HPROT), .d_HADDR(d_HADDR), .d_HWDATA(d_HWDATA),
-        .d_HRDATA(32'h0), .d_HREADY(d_HREADY), .hw_irq(6'b0),
+        .d_HRDATA(32'h0), .d_HREADY(d_HREADY), .perf_ext(4'h0), .hw_irq(6'b0),
         .o_icache_invalidate(), .o_dcache_invalidate(),
         .o_iline_req(iline_req), .o_iline_addr(iline_addr), .o_iline_cacheable(iline_cacheable),
         .i_iline_hit(iline_hit), .i_iline_data(iline_data));
