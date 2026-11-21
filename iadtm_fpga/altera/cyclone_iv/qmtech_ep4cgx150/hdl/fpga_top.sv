@@ -99,7 +99,7 @@ module fpga_top
     parameter SYS_CLK_HZ = 50_000_000,      // System clock frequency in Hz (from the on-board oscillator)
     parameter CPU_CLK_HZ = 25_000_000,      // CPU clock frequency in Hz (PLL-derived: 50 MHz ÷ 2 for all 4 cores)
     parameter BOOT_ROM_HEX = "../../../../../iadtm_ip/units/cpu/mips32_1x4/hdl/boot_rom.hex", // Stage-0 image for both boot ROM ports ($readmemh; relative to syn/ for Quartus)
-    parameter bit DCACHE_ENABLE = 1'b0      // Per-core D-caches (mips32_1x4 DCACHE_ENABLE); syn/fpga_top_dc.qsf sets 1
+    parameter bit DCACHE_ENABLE = 1'b1      // Per-core D-caches (mips32_1x4 DCACHE_ENABLE); syn/fpga_top_nodc.qsf sets 0
 )  (//--------------------------------------//-------------------------------------------
     // Clocks and reset                     // DescriptionS
     //--------------------------------------//-------------------------------------------

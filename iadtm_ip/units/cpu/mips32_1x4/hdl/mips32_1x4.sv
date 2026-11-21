@@ -35,8 +35,9 @@ module mips32_1x4 #(
     parameter DATA_BITS = 32,
     parameter NUM_CORES = 4,
     // Per-core write-through D-caches (FEAT-015 steps 4-5), kept coherent by snooping the
-    // shared data bus. With 0 each dcache_4kb is wires.
-    parameter bit DCACHE_ENABLE = 1'b0,
+    // shared data bus. On by default since the EP4CGX150 board test (2026-11-21); with 0
+    // each dcache_4kb is wires.
+    parameter bit DCACHE_ENABLE = 1'b1,
     // CORE_RUN after reset: bit n = 1 lets core n run from reset; a 0 holds it in reset until
     // core 0 releases it through mips32_1x4_irq_ctrl. Bit 0 is always 1.
     parameter logic [3:0] CORE_RUN_RESET = 4'b1111
@@ -197,7 +198,7 @@ module mips32_1x4 #(
                 .i_iline_data        (w_iline_data[core_id])
             );
 
-            // Private 4KB D-cache per core (wires while DCACHE_ENABLE = 0)
+            // Private 4KB D-cache per core (wires if DCACHE_ENABLE = 0)
             dcache_4kb #(
                 .ENABLE(DCACHE_ENABLE),
                 .ADDR_BITS(ADDR_BITS),

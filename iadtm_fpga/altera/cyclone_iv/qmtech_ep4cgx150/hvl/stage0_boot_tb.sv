@@ -90,7 +90,7 @@ module stage0_boot_tb
     // Parameters                           // Descriptions
     //--------------------------------------//-------------------------------------------
     parameter string HEX_FILE = "boot_rom.hex", // image for fpga_top's boot ROMs and the bench model
-    parameter bit DCACHE_ENABLE = 1'b0      // fpga_top's D-caches (make dcache_board_check builds both)
+    parameter bit DCACHE_ENABLE = 1'b1      // fpga_top's D-caches, on as on the board (make dcache_board_check also builds 0)
 );
     localparam int          ROM_WORDS   = 4096;
     localparam logic [31:0] ROM_BASE    = 32'h1FC0_0000;

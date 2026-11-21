@@ -1,6 +1,6 @@
 PROJECT     := fpga_top
 PROJECT_DIR := syn
-# Quartus revision: fpga_top (D-caches off) or fpga_top_dc (fpga_top.qsf plus DCACHE_ENABLE = 1)
+# Quartus revision: fpga_top (D-caches on, the default) or fpga_top_nodc (fpga_top.qsf plus DCACHE_ENABLE = 0)
 REV         ?= $(PROJECT)
 
 SW_DIR      := sw
@@ -224,11 +224,11 @@ uart_echo_check: STAGE0_RUNS = $(STAGE0_UART_RUNS)
 uart_echo_check: stage0_boot_check
 
 # sw/src/dctest.c (FEAT-015 D-cache test) on all four cores, with fpga_top's D-caches
-# off (obj_stage0_boot) and on (obj_stage0_boot_dc, DCACHE_ENABLE = 1)
+# on (obj_stage0_boot, the default) and off (obj_stage0_boot_nodc, DCACHE_ENABLE = 0)
 dcache_board_check:
 	@$(MAKE) --no-print-directory stage0_boot_check STAGE0_RUNS=dctest:dcache:f
 	@$(MAKE) --no-print-directory stage0_boot_check STAGE0_RUNS=dctest:dcache:f \
-	    STAGE0_OBJ=obj_stage0_boot_dc STAGE0_VFLAGS=-GDCACHE_ENABLE=1
+	    STAGE0_OBJ=obj_stage0_boot_nodc STAGE0_VFLAGS=-GDCACHE_ENABLE=0
 
 DPORT_PATH_SRCS := ../../../../iadtm_ip/units/cpu/mips32_1/hdl/mips32_1_hdl_pkg.sv \
                    ../../../../iadtm_ip/units/cpu/mips32_1/data_memory/hdl/data_memory.sv \
@@ -246,7 +246,7 @@ dport_apb_path_check:
 
 clean:
 	rm -rf obj_dport_apb_path obj_dport_apb_path.log dport_apb_path_check.log
-	rm -rf $(STAGE0_OBJ) $(STAGE0_OBJ).log obj_stage0_boot_dc obj_stage0_boot_dc.log stage0_boot_check.log
+	rm -rf $(STAGE0_OBJ) $(STAGE0_OBJ).log obj_stage0_boot_nodc obj_stage0_boot_nodc.log stage0_boot_check.log
 	rm -rf obj_hvl_check obj_hvl_check.log hvl_check.log
 	rm -rf obj_refresh_* sdram_refresh.log
 	rm -rf $(PROJECT_DIR)/db
@@ -278,7 +278,7 @@ help:
 	  '  make clean  - remove Quartus-generated build artifacts' \
 	  '' \
 	  'Variables:' \
-	  '  REV=fpga_top_dc             # Quartus revision with the D-caches on (default fpga_top)' \
+	  '  REV=fpga_top_nodc           # Quartus revision with the D-caches off (default fpga_top, on)' \
 	  '  ROM_PROGRAM=<name>          # sw/src/<name>.c in the boot ROM (default main)' \
 	  '  QUARTUS=/path/to/quartus/bin' \
 	  '  EP4CGX150_USB_PATH=x-y       # optional override; default is auto-detected' \

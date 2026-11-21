@@ -638,6 +638,8 @@ set_instance_assignment -name IO_STANDARD "3.3-V LVTTL" -to O_VGA_VSYNC
 # Until then RESERVE_ALL_UNUSED_PINS keeps their balls tri-stated / safe.
 #==============================================================================
 
-# FEAT-015 evaluation revision fpga_top_nodc: fpga_top.qsf (regenerated 2026-11-21) plus the lines
-# below. Build with make bit REV=fpga_top_nodc; regenerate it after any fpga_top.qsf change.
+# FEAT-015 evaluation revision fpga_top_nodc (the D-caches off, for comparison): fpga_top.qsf (regenerated
+# 2026-11-21) plus the lines below. Build with make bit REV=fpga_top_nodc; regenerate it after
+# any fpga_top.qsf change.
 set_global_assignment -name NUM_PARALLEL_PROCESSORS 4
+set_parameter -name DCACHE_ENABLE 0

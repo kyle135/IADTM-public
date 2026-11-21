@@ -25,8 +25,8 @@
 // The error total and DONE_MAGIC go to RESULT_ADDR before the UART report, so
 // hvl/stage0_boot_tb.sv (+MODE=dcache) can stop without simulating 9600 baud; the
 // timing words follow them. Build into the boot ROM with
-//   make bit ROM_PROGRAM=dctest                  (D-caches off, syn/fpga_top.qsf)
-//   make bit ROM_PROGRAM=dctest REV=fpga_top_dc  (D-caches on, syn/fpga_top_dc.qsf)
+//   make bit ROM_PROGRAM=dctest                    (D-caches on, the default)
+//   make bit ROM_PROGRAM=dctest REV=fpga_top_nodc  (D-caches off, syn/fpga_top_nodc.qsf)
 #include <stdint.h>
 
 #define KSEG0(p)         (0x80000000u | (p))
