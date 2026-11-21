@@ -150,4 +150,6 @@ The board's LD0–LD7 always show the same pattern as the module.
 - A scratch Verilator simulation checked one full chaser cycle, the
   inverted module outputs, the mode sequence, the switch mode, and the
   all-on mode. The bench is not checked in.
-- The design has not been tested on hardware.
+- **Hardware Verified (🔌), 2026-11-16** on the Basys 2 (XC3S100E-4CP132), wired as
+  above: the LED patterns work. Recorded in the
+  [FPGA hardware test log](../../../../README.md#fpga-hardware-test-log).

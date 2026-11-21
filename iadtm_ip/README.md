@@ -43,6 +43,8 @@ Result: ✅ Pass (worked as intended), ⚠️ Partial (ran, but something was wr
 
 | Date | Design | Board (FPGA) | Image | Result | What was checked |
 | ---------- | ------ | ------------ | ----- | ------ | ---------------- |
+| 2026-11-16 | [peripheral/pmod/sipeed_led8](units/peripheral/pmod/sipeed_led8/README.md) | Digilent Basys 2 (XC3S100E-4CP132) | ISE 14.7, `led8_sipeed.bit` | ✅ Pass | Sipeed PMOD_LEDx8 wired by its silkscreen labels (row L7..L1 in JA, row L8..L2 on JB): the chaser sweeps L1 to L8 in order, confirming the label-based pin file and the active-low LEDs |
+| 2026-11-16 | [peripheral/pmod/iCESugar_led8](units/peripheral/pmod/iCESugar_led8/README.md) | Digilent Basys 2 (XC3S100E-4CP132) | ISE 14.7, `led8_icesugar.bit` | ✅ Pass | iCESugar PMOD-LED v1.1 with row 1 in JA and row 2 on JB by jumpers: the LED patterns work, so all eight LED pins are wired correctly and active-low as expected |
 | 2026-11-15 | [peripheral/pmod/sipeed_dtx2](units/peripheral/pmod/sipeed_dtx2/README.md) | Digilent Basys 2 (XC3S100E-4CP132) | ISE 14.7, `dtx2_demo.bit` | ⚠️ Partial | Only the right digit lights; the left stays dark even with SEL held high (BTN1). Likely cause: the module powers the left digit straight from the SEL pin (it has a single transistor, for the right digit), and the Basys 2's series protection resistor on JA4 limits that current |
 | 2026-11-15 | [peripheral/pmod/digilent_oledrgb](units/peripheral/pmod/digilent_oledrgb/README.md) | Digilent Basys 2 (XC3S100E-4CP132) | ISE 14.7, `oledrgb_demo.bit` | ✅ Pass | Pmod OLEDrgb power-up sequence and SPI link; the test patterns display with the right colours and orientation; full brightness after the master current was raised from Digilent's 7/16 to 16/16 (now set by SW6–SW3) |
 
@@ -256,11 +258,11 @@ Result: ✅ Pass (worked as intended), ⚠️ Partial (ran, but something was wr
     * ✅ [digilent_da4_wavegen](units/peripheral/pmod/digilent_da4_wavegen/README.md) — Pmod DA4 eight-channel signal generator
     * ✅ [digilent_kypd](units/peripheral/pmod/digilent_kypd/README.md) — PmodKYPD hex keypad reader
     * ✅🔌 [digilent_oledrgb](units/peripheral/pmod/digilent_oledrgb/README.md) — **Hardware Verified** on the Basys 2, 2026-11-15: Pmod OLEDrgb test patterns with switch-set brightness
-    * ✅ [iCESugar_led8](units/peripheral/pmod/iCESugar_led8/README.md) — iCESugar PMOD-LED patterns
+    * ✅🔌 [iCESugar_led8](units/peripheral/pmod/iCESugar_led8/README.md) — **Hardware Verified** on the Basys 2, 2026-11-16: iCESugar PMOD-LED patterns
     * ✅ [iCESugar_sd_reader](units/peripheral/pmod/iCESugar_sd_reader/README.md) — reads block 0 of an SD card (iCESugar PMOD-SDCARD)
     * ✅ [sipeed_dtx2](units/peripheral/pmod/sipeed_dtx2/README.md) — Sipeed PMOD-DTx2 two-digit display
     * ✅ [sipeed_dvi](units/peripheral/pmod/sipeed_dvi/README.md) — 640×480 test patterns over HDMI through a Sipeed PMOD DVI (DCM + ODDR2, reuses `display/dvi`'s TMDS encoder)
-    * ✅ [sipeed_led8](units/peripheral/pmod/sipeed_led8/README.md) — Sipeed PMOD_LEDx8 patterns (RTL shared with `iCESugar_led8`)
+    * ✅🔌 [sipeed_led8](units/peripheral/pmod/sipeed_led8/README.md) — **Hardware Verified** on the Basys 2, 2026-11-16: Sipeed PMOD_LEDx8 patterns (RTL shared with `iCESugar_led8`)
     * ✅ [sipeed_sd_reader](units/peripheral/pmod/sipeed_sd_reader/README.md) — SD block reader on a Sipeed PMOD_TF-CARD (RTL shared with `iCESugar_sd_reader`)
 * ✅ [wishbone](units/wishbone/README.md)
 

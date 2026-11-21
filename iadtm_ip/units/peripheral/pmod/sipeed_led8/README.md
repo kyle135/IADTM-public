@@ -131,4 +131,6 @@ on JC can stay plugged in.
   [sipeed/TangPrimer-25K-example](https://github.com/sipeed/TangPrimer-25K-example).
 - On 2026-11-14 the full ISE flow placed and routed the design in 79 of 960
   slices, with a worst path of 7.2 ns against the 20 ns clock constraint.
-- The design has not been tested on hardware.
+- **Hardware Verified (🔌), 2026-11-16** on the Basys 2 (XC3S100E-4CP132),
+  wired by the silkscreen labels as above: the chaser sweeps L1 to L8 in order.
+  Recorded in the [FPGA hardware test log](../../../../README.md#fpga-hardware-test-log).

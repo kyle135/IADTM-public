@@ -25,8 +25,8 @@ are recorded in the [FPGA hardware test log](../../../README.md#fpga-hardware-te
 | [`digilent_oledrgb`](digilent_oledrgb/README.md) 🔌 | Digilent Pmod OLEDrgb (96 x 64 RGB OLED, SSD1331), a 12-pin Pmod | JA (top row), JB (bottom row, jumper wires) |
 | [`digilent_da4_wavegen`](digilent_da4_wavegen/README.md) | Digilent Pmod DA4 (AD5628, eight 12-bit DACs) | JC (plugs in) |
 | [`digilent_kypd`](digilent_kypd/README.md) | Digilent PmodKYPD (16-key hex keypad), a 12-pin Pmod | JA (top row), JB (bottom row, jumper wires) |
-| [`iCESugar_led8`](iCESugar_led8/README.md) | iCESugar PMOD-LED v1.1 (eight LEDs), a 12-pin Pmod | JA (row 1), JB (row 2, jumper wires) |
-| [`sipeed_led8`](sipeed_led8/README.md) | Sipeed PMOD_LEDx8 (eight LEDs), a 12-pin Pmod; RTL from `iCESugar_led8` | JA (row L7..L1), JB (row L8..L2, jumper wires) |
+| [`iCESugar_led8`](iCESugar_led8/README.md) 🔌 | iCESugar PMOD-LED v1.1 (eight LEDs), a 12-pin Pmod | JA (row 1), JB (row 2, jumper wires) |
+| [`sipeed_led8`](sipeed_led8/README.md) 🔌 | Sipeed PMOD_LEDx8 (eight LEDs), a 12-pin Pmod; RTL from `iCESugar_led8` | JA (row L7..L1), JB (row L8..L2, jumper wires) |
 | [`sipeed_dtx2`](sipeed_dtx2/README.md) | Sipeed PMOD-DTx2 (two-digit 7-segment display), a 12-pin Pmod | JA (row G D A SEL), JB (row F E B C, jumper wires) |
 | [`sipeed_dvi`](sipeed_dvi/README.md) | Sipeed PMOD DVI (HDMI connector; 640x480 over four TMDS pairs at 250 Mbit/s), a 12-pin Pmod | JA (row D2N..CKN), JB (row D2P..CKP); both rows by equal-length jumpers |
 | [`sipeed_sd_reader`](sipeed_sd_reader/README.md) | Sipeed PMOD_TF-CARD (microSD in SPI mode, read only); RTL and pins from the iCESugar SD reader | JD1-JD4 (jumper wires) |
