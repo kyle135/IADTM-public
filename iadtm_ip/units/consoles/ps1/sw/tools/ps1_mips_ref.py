@@ -58,10 +58,25 @@ header (psx-spx, with DuckStation's choices): each is stepped one system-clock e
 a time. What a counter reads depends on the cycle, so the RTL trace's T records give
 the cycle of every access to the counters, the interrupt controller and the bench's
 GPU-timing port, and its Q records the cycle of every interrupt taken; the model steps
-the counters to that edge first (stamps, interrupt_cycles). A timer interrupt line
-that rises at edge e sets its I_STAT bit at edge e + 1, as ps1_irq latches it. The
-port's lines (hblank, vblank, dot clock) change for the counters two edges after the
-store's cycle. Without an RTL trace (stamps None) the counters cannot be read.
+the counters to that edge first (stamps, interrupt_cycles). An interrupt line that
+rises at edge e sets its I_STAT bit at edge e + 1, as ps1_irq latches it. The
+counters see the GPU's hblank, vblank and dot clock as they stood after the previous
+edge, or the port's lines, which change for them two edges after the store's cycle.
+Without an RTL trace (stamps None) the counters and the GPU cannot be accessed.
+
+GPU (display control and video timing, per hdl/ps1_gpu.sv's header): GP0 E1h-E6h and
+1Fh, GP1 00h-09h and the GPU-info commands 10h-1Fh, GPUSTAT (an idle v2 GPU), and the
+video timing, stepped with the counters (Bus): 715909 or 709379 GPU ticks per 451584
+system clocks, 3413 or 3406 ticks per line, 263 or 314 lines (one fewer in the odd
+interlaced field), fixed hblank, vblank from GP1(07h)'s Y2 to Y1, the dot clock by
+width. VBLANK (I_STAT bit 0) latches vblank's rise and I_STAT bit 1 the GPU interrupt.
+GP0 words go through the same 16-word FIFO and executor as ps1_gpu.sv, at the same
+cycles (one word or pixel per cycle, two per copied pixel), into a 1024 x 512 VRAM:
+fill (02h), CPU-to-VRAM (A0h), VRAM-to-CPU through GPUREAD (C0h), copy (80h), and flat
+rectangles (60h-7Bh, untextured: offset, drawing area, mask, semi-transparency), and flat
+triangles and quads (20h-23h, 28h-2Bh), whose row spans the model takes from exact
+fractions (ceil of each edge's crossing) where ps1_gpu.sv walks its edges in integers;
+the other drawing commands only take their parameter words.
 
 Instruction cache (the only cache): 4 KB, 256 lines of four words, used for fetches
 through kuseg and kseg0 while cache-control bit 11 is set; tags are physical address
@@ -114,14 +129,22 @@ Memory map (physical), matching the trace bench:
                          stored value is the program's status (0 = pass)
   0x1F801070, 0x1F801074 interrupt controller: I_STAT, I_MASK
   0x1F801100-0x1F80112F  root counters 0-2
-  0x1F802108             test-bench GPU-timing port: bits 0-2 of a word store drive
-                         hblank, vblank and the dot clock
+  0x1F802108             test-bench GPU-timing port: a word store with bit 3 set drives
+                         the timers' hblank, vblank and dot clock from bits 0-2 in
+                         place of the GPU's; bit 3 clear gives them back
   0x1F802104             test-bench interrupt port: bits 10:0 of a word store drive the
                          interrupt controller's source lines
-  0x1F801040-0x1F80105F  peripheral stubs (BUG-047) for the controller ports and SIO1,
-  0x1F801800-0x1F801803  the CD-ROM, the GPU's GP0 and GP1 and the SPU: every access
-  0x1F801810, 0x1F801814 completes, reads return 0 and writes are dropped, until Gates 5-8
-  0x1F801C00-0x1F801FFF  give the blocks their registers
+  0x1F801040-0x1F80105F  peripheral stub (BUG-047) for the controller ports and SIO1:
+                         every access completes, reads return 0 and writes are
+                         dropped, until Gate 7
+  0x1F801810, 0x1F801814 GPU: GP0/GPUREAD and GP1/GPUSTAT, display control and video
+                         timing per hdl/ps1_gpu.sv (no drawing yet)
+  0x1F801800-0x1F801803  CD-ROM: index/status, parameter FIFO count, interrupt enable
+                         and flags, per hdl/ps1_cdrom.sv; each enabled byte lane is an
+                         access to that offset's register, with the index from before
+  0x1F801C00-0x1F801FFF  SPU: 512 halfword registers that read back what was written,
+                         except SPUSTAT (0x1F801DAE: SPUCNT bits 5-0, read only); lanes
+                         0-1 are the halfword at +0, lanes 2-3 the one at +2
 Inside the CPU (no bus traffic):
   0x1F800000-0x1F8003FF  scratchpad
   0xFFFE0130             cache-control register (stored and read back)
@@ -150,9 +173,15 @@ CACHE_CONTROL = 0xFFFE0130
 TIMER_BASE = 0x1F801100
 TIMER_TOP = 0x1F80112F
 TB_GPU = 0x1F802108
-# Peripheral stubs (physical word address ranges, inclusive): I/O, CD-ROM, GPU, SPU
-PERIPHERAL_STUBS = ((0x1F801040, 0x1F80105C), (0x1F801800, 0x1F801800),
-                    (0x1F801810, 0x1F801814), (0x1F801C00, 0x1F801FFC))
+# Peripheral stubs (physical word address ranges, inclusive): controller I/O
+PERIPHERAL_STUBS = ((0x1F801040, 0x1F80105C),)
+GPU_GP0 = 0x1F801810
+GPU_GP1 = 0x1F801814
+CDROM = 0x1F801800
+SPU_BASE = 0x1F801C00
+SPU_TOP = 0x1F801FFC
+SPUCNT_HALF = 0x1AA >> 1                 # halfword indices in the SPU window
+SPUSTAT_HALF = 0x1AE >> 1
 
 REG_NAMES = ["zero", "at", "v0", "v1", "a0", "a1", "a2", "a3",
              "t0", "t1", "t2", "t3", "t4", "t5", "t6", "t7",
@@ -241,6 +270,22 @@ class Memory:
 #--------------------------------------------------------------------------------------
 # Root counters
 #--------------------------------------------------------------------------------------
+def sext(value, bits):
+    """Sign-extend the low bits of value."""
+    value &= (1 << bits) - 1
+    return value - (1 << bits) if value >> (bits - 1) else value
+
+
+def blend(back, front, mode):
+    """GPU semi-transparency on 5-bit channels: B/2+F/2, B+F, B-F, B+F/4, clamped."""
+    out = 0
+    for shift in (0, 5, 10):
+        b, f = (back >> shift) & 0x1F, (front >> shift) & 0x1F
+        r = ((b + f) >> 1, b + f, b - f, b + (f >> 2))[mode]
+        out |= min(max(r, 0), 31) << shift
+    return out
+
+
 def lane_merge(old, data, byte_enable):
     """A write to a halfword register: the enabled low lanes of data replace old's."""
     mask = (0xFF if byte_enable & 1 else 0) | (0xFF00 if byte_enable & 2 else 0)
@@ -267,42 +312,29 @@ class Timer:
 
 
 class Timers:
-    """The three root counters, stepped one system-clock edge at a time.
+    """The three root counters, one system-clock edge at a time (Bus steps them).
 
     Edges are numbered from reset, as the trace monitor numbers its T and Q records,
-    and "at cycle c" means just before edge c: advance(c) applies the edges before c,
-    and access() then applies edge c with a register access."""
+    and "at cycle c" means just before edge c."""
 
     def __init__(self):
         self.timers = [Timer() for _ in range(3)]
-        self.edge = 0                    # the last edge applied
-        self.levels = (0, 0, 0)          # hblank, vblank, dot as the counters see them
-        self.last = (0, 0, 0)            # the same at the previous edge
-        self.changes = []                # (first edge that sees them, levels)
-        self.rises = []                  # (edge, timer): the timer's IRQ line rose there
+        self.last = (0, 0, 0)            # hblank, vblank, dot at the previous edge
 
-    def set_lines(self, value, first_edge):
-        self.changes.append((first_edge, (value & 1, (value >> 1) & 1, (value >> 2) & 1)))
-
-    def advance(self, cycle):
-        for edge in range(self.edge + 1, cycle):
-            self.step(edge)
-
-    def access(self, cycle, phys, write=None):
-        """A read (write None) or a write (data, byte_enable) committed at cycle."""
-        self.advance(cycle)
+    def read(self, phys):
         index, reg = (phys >> 4) & 3, (phys >> 2) & 3
-        value = 0
-        if reg < 3:
-            timer = self.timers[index]
-            value = (timer.count, timer.mode_word(), timer.target)[reg]
-        self.step(cycle, (index, reg, write))
-        return value
+        if reg == 3:
+            return 0
+        timer = self.timers[index]
+        return (timer.count, timer.mode_word(), timer.target)[reg]
 
-    def step(self, edge, access=None):
-        while self.changes and self.changes[0][0] <= edge:
-            self.levels = self.changes.pop(0)[1]
-        hblank, vblank, dot = self.levels
+    def step(self, edge, levels, rises, access=None):
+        """Apply edge with these input levels (hblank, vblank, dot); access is
+        (phys, write) with write None for a read or (data, byte_enable)."""
+        hblank, vblank, dot = levels
+        if access:
+            phys, write = access
+            access = ((phys >> 4) & 3, (phys >> 2) & 3, write)
         last_hblank, last_vblank, last_dot = self.last
         for n, t in enumerate(self.timers):
             reg, write = None, None
@@ -371,14 +403,509 @@ class Timers:
                 irq_done = t.irq_done or fire
                 intf = (t.intf != fire) if t.mode & 0x80 else not fire
             if t.intf and not intf:
-                self.rises.append((edge, n))
+                rises.append((edge, 4 + n))
 
             t.reached_target = (t.reached_target and not rd_mode) or target_hit
             t.reached_max = (t.reached_max and not rd_mode) or max_hit
             t.count, t.mode, t.target = count, mode, target
             t.hold, t.zero, t.intf, t.irq_done = hold, zero, intf, irq_done
-        self.last = self.levels
+        self.last = levels
+
+
+class Gpu:
+    """ps1_gpu's display control and video timing (see its header), one edge at a time."""
+
+    DEN = 451584
+    NUM = (715909, 709379)               # GPU ticks per system clock, over DEN: NTSC, PAL
+    LINE = (3413, 3406)                  # GPU ticks per scanline
+    FRAME = (263, 314)                   # scanlines per frame
+    HBLANK_START = (3288, 3300)          # hblank: ticks before 488 and from these on
+    DIVIDERS = (10, 8, 5, 4)             # dot clock: 256, 320, 512, 640 wide (368: 7)
+
+    # Executor states, as in ps1_gpu.sv
+    (IDLE, PARAM, SETUP, FILL, WRITE_LO, WRITE_HI, READ_A, READ_B, READ_C, READ_W,
+     COPY_R, COPY_W, SKIP, RECT_R, RECT_W, PREP, EDGE0, EDGE1, EDGE2, ROW, STEP) = range(21)
+    BUSY = (FILL, COPY_R, COPY_W, READ_A, READ_B, READ_C, READ_W, RECT_R, RECT_W, PREP, EDGE0,
+            EDGE1, EDGE2, ROW, STEP)
+    READING = (READ_A, READ_B, READ_C, READ_W)
+
+    def __init__(self):
+        self.reset_registers()
+        self.gpuread = 0
+        self.vram_2mb = 0
+        self.vram = [0] * (1024 * 512)
+        self.vram_rdat = 0
+        self.fifo = [0] * 16
+        self.cmd = self.pidx = 0
+        self.params = [0, 0, 0, 0]
+        self.tri = self.poly = 0
+        self.verts = None                        # the triangle being drawn, y-sorted
+        self.row = 0
+        self.color = self.x0 = self.y0 = self.sx0 = self.sy0 = 0
+        self.width = self.cx = self.cy = self.left = self.hi = self.rd_lo = 0
+        self.skip = self.polyline = self.poly_shaded = self.poly_slot = self.semi = 0
+        self.frac, self.tick, self.line, self.field = 0, 0, 16, 0
+        self.vblank, self.hblank, self.dot = 0, 1, 0
+
+    def reset_registers(self):
+        self.draw_mode = self.tex_window = self.area_tl = self.area_br = 0
+        self.offset = self.mask = self.irq = self.dma_dir = 0
+        self.display_off = 1
+        self.disp_x = self.disp_y = 0
+        self.h1, self.h2, self.v1, self.v2 = 0x200, 0xC00, 0x010, 0x100
+        self.mode = 0
+        self.dot_phase = 0
+        self.flush()
+
+    def flush(self):
+        """Empty the GP0 FIFO and stop the command (GP1 00h, 01h)."""
+        self.rptr = self.wptr = self.count = 0
+        self.state = self.IDLE
+
+    def outputs(self):
+        return self.hblank, self.vblank, self.dot
+
+    def gpustat(self):
+        mode = self.mode
+        interlace = (mode >> 5) & 1
+        if self.vblank:
+            odd = 0
+        elif interlace and (mode >> 2) & 1:
+            odd = self.field
+        else:
+            odd = (self.disp_y ^ self.line ^ self.v1) & 1
+        busy = self.state in self.BUSY
+        reading = int(self.state in self.READING)
+        ready_dma = int(not busy and self.count != 16)
+        dreq = (0, int(self.count != 16), ready_dma, reading)[self.dma_dir]
+        idle = int(self.count == 0 and self.state == self.IDLE)
+        return ((self.draw_mode & 0x7FF) | (self.mask << 11) | ((self.field if interlace else 1) << 13)
+                | (((mode >> 7) & 1) << 14) | (((self.draw_mode >> 11) & 1) << 15)
+                | (((mode >> 6) & 1) << 16) | ((mode & 3) << 17) | (((mode >> 2) & 1) << 19)
+                | (((mode >> 3) & 1) << 20) | (((mode >> 4) & 1) << 21) | (interlace << 22)
+                | (self.display_off << 23) | (self.irq << 24) | (dreq << 25) | (idle << 26)
+                | (reading << 27) | (ready_dma << 28) | (self.dma_dir << 29) | (odd << 31))
+
+    def read(self, phys):
+        return self.gpustat() if phys & 4 else self.gpuread
+
+    def step(self, edge, rises, access=None):
+        """Apply edge: the video timing (from the registers before it), then a write."""
+        pal = (self.mode >> 3) & 1
+        interlace = (self.mode >> 5) & 1
+        total = self.frac + self.NUM[pal]
+        ticks = 2 if total >= 2 * self.DEN else 1
+        self.frac = total - ticks * self.DEN
+        tick = self.tick + ticks
+        old_vblank, old_irq = self.vblank, self.irq
+        if tick >= self.LINE[pal]:
+            tick -= self.LINE[pal]
+            if self.line + 1 >= self.FRAME[pal] - (interlace & self.field):
+                self.line = 0
+                self.field ^= interlace
+            else:
+                self.line += 1
+            if self.line == self.v1:
+                self.vblank = 0
+            if self.line == self.v2:
+                self.vblank = 1
+        self.tick = tick
+        self.hblank = int(tick < 488 or tick >= self.HBLANK_START[pal])
+        divider = 7 if (self.mode >> 6) & 1 else self.DIVIDERS[self.mode & 3]
+        phase = self.dot_phase + ticks
+        self.dot = int(phase >= divider)
+        self.dot_phase = phase - divider if self.dot else phase
+        gp0 = gp1 = gpuread = False
+        data = 0
+        if access:
+            phys, write = access
+            if write is not None:
+                data = write[0]
+                gp1, gp0 = bool(phys & 4), not phys & 4
+            elif not phys & 4:
+                if self.state in (self.READ_A, self.READ_B, self.READ_C):
+                    raise CpuError("GPUREAD committed while a VRAM word was being fetched")
+                gpuread = True
+        self.execute(gp0, gpuread, data)
+        if gp1:
+            self.write(access[0], data)
+        if self.vblank and not old_vblank:
+            rises.append((edge, 0))
+        if self.irq and not old_irq:
+            rises.append((edge, 1))
+
+    def execute(self, gp0, gpuread, data):
+        """One edge of the GP0 FIFO and the executor (ps1_gpu.sv's order)."""
+        st, have = self.state, self.count != 0
+        head = self.fifo[self.rptr]
+        px, py = (self.x0 + self.cx) & 0x3FF, (self.y0 + self.cy) & 0x1FF
+        mask_bit = 0x8000 if self.mask & 1 else 0
+        pop = we = re = False
+        wdat, raddr = 0, py * 1024 + px
+        if st in (self.IDLE, self.PARAM):
+            pop = have
+        elif st == self.FILL:
+            we, wdat = True, self.color
+        elif st == self.WRITE_LO:
+            pop = we = have
+            wdat = (head & 0xFFFF) | mask_bit
+        elif st == self.WRITE_HI:
+            we, wdat = True, self.hi | mask_bit
+        elif st in (self.READ_A, self.READ_B):
+            re = True
+        elif st == self.COPY_R:
+            re = True
+            raddr = ((self.sy0 + self.cy) & 0x1FF) * 1024 + ((self.sx0 + self.cx) & 0x3FF)
+        elif st == self.COPY_W:
+            we, wdat = True, self.vram_rdat | mask_bit
+        elif st == self.SKIP:
+            pop = have
+        elif st == self.RECT_R:
+            re = True
+        elif st == self.RECT_W:                  # E6h bit 1: leave masked pixels alone
+            dest = self.vram_rdat
+            we = not (self.mask & 2 and dest & 0x8000)
+            if self.semi:
+                wdat = blend(dest, self.color, (self.draw_mode >> 5) & 3) | mask_bit
+            else:
+                wdat = self.color | mask_bit
+        rdat = self.vram_rdat                    # read data from the previous edge
+        if we:
+            self.vram[py * 1024 + px] = wdat
+        if re:
+            self.vram_rdat = self.vram[raddr]
+        push = gp0 and self.count != 16
+        if push:
+            self.fifo[self.wptr] = data
+            self.wptr = (self.wptr + 1) & 15
+        if pop:
+            self.rptr = (self.rptr + 1) & 15
+        self.count += int(push) - int(pop)
+        last = self.left == 1
+        if st == self.IDLE and have:
+            self.cmd, self.pidx = head >> 24, 0
+            cmd = self.cmd
+            if cmd == 0x02:
+                self.color = (((head >> 3) & 0x1F) | (((head >> 11) & 0x1F) << 5)
+                              | (((head >> 19) & 0x1F) << 10))
+                self.state = self.PARAM
+            elif cmd in (0x80, 0xA0, 0xC0):
+                self.state = self.PARAM
+            elif cmd in (0x20, 0x21, 0x22, 0x23, 0x28, 0x29, 0x2A, 0x2B):    # flat polygon
+                self.color = (((head >> 3) & 0x1F) | (((head >> 11) & 0x1F) << 5)
+                              | (((head >> 19) & 0x1F) << 10))
+                self.semi, self.state = (head >> 25) & 1, self.PARAM
+            elif 0x20 <= cmd <= 0x3F:            # other polygons, not drawn yet
+                corners = 4 if cmd & 0x08 else 3
+                self.skip = corners * (2 if cmd & 0x04 else 1) + (corners - 1 if cmd & 0x10 else 0)
+                self.polyline, self.state = 0, self.SKIP
+            elif 0x40 <= cmd <= 0x5F:            # lines, not drawn yet
+                self.skip = 3 if cmd & 0x10 else 2
+                self.polyline, self.poly_shaded, self.poly_slot = cmd & 0x08, cmd & 0x10, 1
+                self.state = self.SKIP
+            elif 0x60 <= cmd <= 0x7F and not cmd & 0x04:      # flat rectangle
+                self.color = (((head >> 3) & 0x1F) | (((head >> 11) & 0x1F) << 5)
+                              | (((head >> 19) & 0x1F) << 10))
+                self.semi, self.state = (head >> 25) & 1, self.PARAM
+            elif 0x60 <= cmd <= 0x7F:            # textured rectangle, not drawn yet
+                self.skip = 3 if (cmd >> 3) & 3 == 0 else 2
+                self.polyline, self.state = 0, self.SKIP
+            elif cmd == 0x1F:
+                self.irq = 1
+            elif cmd == 0xE1:
+                self.draw_mode = head & 0x3FFF
+            elif cmd == 0xE2:
+                self.tex_window = head & 0xFFFFF
+            elif cmd == 0xE3:
+                self.area_tl = head & 0xFFFFF
+            elif cmd == 0xE4:
+                self.area_br = head & 0xFFFFF
+            elif cmd == 0xE5:
+                self.offset = head & 0x3FFFFF
+            elif cmd == 0xE6:
+                self.mask = head & 3
+        elif st == self.PARAM and have:
+            self.params[self.pidx] = head
+            rect = self.cmd >> 5 == 3
+            if self.cmd >> 5 == 1:
+                last = 3 if self.cmd & 0x08 else 2
+            else:
+                last = 2 if self.cmd == 0x80 else 0 if rect and (self.cmd >> 3) & 3 else 1
+            if self.pidx == last:
+                self.state = self.SETUP
+            self.pidx = (self.pidx + 1) & 3
+        elif st == self.SETUP:
+            p0, p1, p2, _ = self.params
+            self.cx = self.cy = 0
+            if self.cmd >> 5 == 1:                   # flat triangle or quad
+                self.tri, self.state = 0, self.PREP
+            elif self.cmd >> 5 == 3:               # flat rectangle, clipped to the area
+                x = sext(sext(p0 & 0x7FF, 11) + sext(self.offset & 0x7FF, 11), 11)
+                y = sext(sext((p0 >> 16) & 0x7FF, 11) + sext((self.offset >> 11) & 0x7FF, 11), 11)
+                rw, rh = {0: (p1 & 0x3FF, (p1 >> 16) & 0x1FF), 1: (1, 1), 2: (8, 8),
+                          3: (16, 16)}[(self.cmd >> 3) & 3]
+                cx0, cy0 = max(x, self.area_tl & 0x3FF), max(y, (self.area_tl >> 10) & 0x3FF)
+                cx1 = min(x + rw - 1, self.area_br & 0x3FF)
+                cy1 = min(y + rh - 1, (self.area_br >> 10) & 0x3FF)
+                width, height = (cx1 - cx0 + 1) & 0x7FF, (cy1 - cy0 + 1) & 0x3FF
+                self.x0, self.y0 = cx0 & 0x3FF, cy0 & 0x1FF
+                draw = rw and rh and cx0 <= cx1 and cy0 <= cy1
+                self.state = self.RECT_R if draw else self.IDLE
+            elif self.cmd == 0x02:                 # x to 16 pixels, width rounded up to 16
+                width, height = ((p1 & 0x3FF) + 15) & 0x7F0, (p1 >> 16) & 0x1FF
+                self.x0, self.y0 = p0 & 0x3F0, (p0 >> 16) & 0x1FF
+                self.state = self.FILL if width and height else self.IDLE
+            else:
+                size = p2 if self.cmd == 0x80 else p1
+                width = (((size & 0xFFFF) - 1) & 0x3FF) + 1
+                height = ((((size >> 16) & 0xFFFF) - 1) & 0x1FF) + 1
+                if self.cmd == 0x80:
+                    self.sx0, self.sy0 = p0 & 0x3FF, (p0 >> 16) & 0x1FF
+                    self.x0, self.y0 = p1 & 0x3FF, (p1 >> 16) & 0x1FF
+                    self.state = self.COPY_R
+                else:
+                    self.x0, self.y0 = p0 & 0x3FF, (p0 >> 16) & 0x1FF
+                    self.state = self.WRITE_LO if self.cmd == 0xA0 else self.READ_A
+            if self.cmd >> 5 != 1:               # polygons set up their spans per row
+                self.width, self.left = width, width * height
+        elif st in (self.FILL, self.WRITE_HI, self.COPY_W):
+            self.state = self.IDLE if last else {self.FILL: self.FILL, self.WRITE_HI: self.WRITE_LO,
+                                                  self.COPY_W: self.COPY_R}[st]
+        elif st == self.WRITE_LO and have:
+            self.hi = head >> 16
+            self.state = self.IDLE if last else self.WRITE_HI
+        elif st == self.COPY_R:
+            self.state = self.COPY_W
+        elif st == self.READ_A:
+            self.state = self.READ_B
+        elif st == self.READ_B:
+            self.rd_lo, self.state = rdat, self.READ_C
+        elif st == self.READ_C:
+            self.gpuread, self.state = (rdat << 16) | self.rd_lo, self.READ_W
+        elif st == self.READ_W and gpuread:
+            self.state = self.IDLE if self.left == 0 else self.READ_A
+        elif st == self.RECT_R:
+            self.state = self.RECT_W
+        elif st == self.RECT_W:
+            self.state = (self.STEP if self.poly else self.IDLE) if last else self.RECT_R
+        elif st == self.PREP:
+            tri = self.triangle()
+            if tri:
+                self.verts, self.row, self.state = tri, tri[0][1], self.EDGE0
+            elif self.cmd & 0x08 and not self.tri:
+                self.tri = 1
+            else:
+                self.state = self.IDLE
+        elif st in (self.EDGE0, self.EDGE1):
+            self.state += 1
+        elif st == self.EDGE2:
+            self.state = self.ROW
+        elif st == self.ROW:
+            span = self.span()
+            if span:
+                x0, width = span
+                self.x0, self.y0, self.width, self.left = x0 & 0x3FF, self.row & 0x1FF, width, width
+                self.cx = self.cy = 0
+                self.poly, self.state = 1, self.RECT_R
+            else:
+                self.state = self.STEP
+        elif st == self.STEP:
+            self.poly = 0
+            self.row += 1
+            if self.row >= self.verts[2][1]:
+                if self.cmd & 0x08 and not self.tri:
+                    self.tri, self.state = 1, self.PREP
+                else:
+                    self.state = self.IDLE
+            else:
+                self.state = self.ROW
+        elif st == self.SKIP and have:
+            if self.skip > 1:
+                self.skip -= 1
+            elif self.skip == 1:
+                self.skip, self.poly_slot = 0, 1
+                if not self.polyline:
+                    self.state = self.IDLE
+            else:                                # polyline tail
+                if self.poly_slot and head & 0xF000F000 == 0x50005000:
+                    self.state = self.IDLE
+                self.poly_slot = (not self.poly_slot) if self.poly_shaded else 1
+        if we or st in (self.READ_A, self.READ_B, self.RECT_W):    # raster order, VRAM wraps
+            if self.cx + 1 == self.width:
+                self.cx, self.cy = 0, (self.cy + 1) & 0x3FF
+            else:
+                self.cx = (self.cx + 1) & 0x7FF
+            if self.left:
+                self.left -= 1
+
+    def triangle(self):
+        """The current triangle's vertices (offset added, sorted by y), or None if it is
+        culled (1024 or more wide, 512 or more high) or has no area."""
+        p = self.params[1:4] if self.tri else self.params[0:3]
+        ox, oy = sext(self.offset & 0x7FF, 11), sext((self.offset >> 11) & 0x7FF, 11)
+        v = [(sext(w & 0x7FF, 11) + ox, sext((w >> 16) & 0x7FF, 11) + oy) for w in p]
+        xs = [x for x, _ in v]
+        ys = [y for _, y in v]
+        if max(xs) - min(xs) >= 1024 or max(ys) - min(ys) >= 512:
+            return None
+        v.sort(key=lambda vertex: vertex[1])
+        (x0, y0), (x1, y1), (x2, y2) = v
+        if y0 == y2 or (x1 - x0) * (y2 - y0) == (x2 - x0) * (y1 - y0):
+            return None
+        return v
+
+    def span(self):
+        """This row's pixels (first x, count), clipped to the drawing area, or None. A
+        pixel is covered when ceil(left crossing) <= x < ceil(right crossing), the
+        crossings taken exactly at the row."""
+        (x0, y0), (x1, y1), (x2, y2) = self.verts
+        y = self.row
+
+        def crossing_ceil(xa, ya, xb, yb):       # ceil(xa + (y - ya)(xb - xa)/(yb - ya))
+            num, den = xa * (yb - ya) + (y - ya) * (xb - xa), yb - ya
+            return -((-num) // den)
+
+        long_edge = crossing_ceil(x0, y0, x2, y2)
+        short = crossing_ceil(x0, y0, x1, y1) if y < y1 else crossing_ceil(x1, y1, x2, y2)
+        v1_right = (x1 > x0) if y1 == y0 else (x1 - x0) * (y2 - y0) > (x2 - x0) * (y1 - y0)
+        left, right = (long_edge, short) if v1_right else (short, long_edge)
+        first = max(left, self.area_tl & 0x3FF)
+        last = min(right - 1, self.area_br & 0x3FF)
+        if first > last or not (self.area_tl >> 10) & 0x3FF <= y <= (self.area_br >> 10) & 0x3FF:
+            return None
+        return first, last - first + 1
+
+    def write(self, phys, data):
+        """A GP1 command."""
+        cmd = data >> 24
+        if cmd == 0x00:
+            self.reset_registers()
+        elif cmd == 0x01:
+            self.flush()
+        elif cmd == 0x02:
+            self.irq = 0
+        elif cmd == 0x03:
+            self.display_off = data & 1
+        elif cmd == 0x04:
+            self.dma_dir = data & 3
+        elif cmd == 0x05:
+            self.disp_x, self.disp_y = data & 0x3FF, (data >> 10) & 0x3FF
+        elif cmd == 0x06:
+            self.h1, self.h2 = data & 0xFFF, (data >> 12) & 0xFFF
+        elif cmd == 0x07:
+            self.v1, self.v2 = data & 0x3FF, (data >> 10) & 0x3FF
+        elif cmd == 0x08:
+            self.mode = data & 0xFF
+            self.dot_phase = 0
+        elif cmd == 0x09:
+            self.vram_2mb = data & 1
+        elif 0x10 <= cmd <= 0x1F:
+            info = {2: self.tex_window, 3: self.area_tl, 4: self.area_br, 5: self.offset,
+                    7: 2, 8: 0}
+            if data & 0xF in info:
+                self.gpuread = info[data & 0xF]
+
+
+class Bus:
+    """The devices that need the system clock: the root counters and the GPU.
+
+    The counters sample the GPU's timing outputs as they stood after the previous
+    edge, unless the bench's GPU-timing port (bit 3) has taken them over; its value
+    reaches the counters two edges after the store's cycle. rises collects (edge,
+    I_STAT bit) for every interrupt line that rose."""
+
+    def __init__(self):
+        self.timers = Timers()
+        self.gpu = Gpu()
+        self.edge = 0                    # the last edge applied
+        self.port = 0                    # the bench's GPU-timing port, as the counters see it
+        self.changes = []                # (first edge that sees it, port value)
+        self.rises = []
+
+    def set_lines(self, value, first_edge):
+        self.changes.append((first_edge, value & 0xF))
+
+    def advance(self, cycle):
+        for edge in range(self.edge + 1, cycle):
+            self.step(edge)
+
+    def step(self, edge, timer_access=None, gpu_access=None):
+        while self.changes and self.changes[0][0] <= edge:
+            self.port = self.changes.pop(0)[1]
+        if self.port & 8:
+            levels = (self.port & 1, (self.port >> 1) & 1, (self.port >> 2) & 1)
+        else:
+            levels = self.gpu.outputs()
+        self.timers.step(edge, levels, self.rises, timer_access)
+        self.gpu.step(edge, self.rises, gpu_access)
         self.edge = edge
+
+    def access(self, cycle, phys, write=None):
+        """A timer or GPU access committed at cycle; returns what a read returns."""
+        self.advance(cycle)
+        if TIMER_BASE <= phys <= TIMER_TOP:
+            value = self.timers.read(phys)
+            self.step(cycle, timer_access=(phys, write))
+        else:
+            value = self.gpu.read(phys)
+            self.step(cycle, gpu_access=(phys, write))
+        return value
+
+
+#--------------------------------------------------------------------------------------
+# CD-ROM and SPU registers (until Gates 6 and 8 give them commands and sound)
+#--------------------------------------------------------------------------------------
+class CdromRegs:
+    """The CD-ROM registers that need no command (psx-spx CD-ROM I/O ports)."""
+
+    def __init__(self):
+        self.index = 0
+        self.params = 0                  # bytes in the parameter FIFO
+        self.enable = 0                  # interrupt enable, bits 0-4
+        self.flags = 0                   # interrupt flags: nothing sets them yet
+
+    def read(self):
+        status = self.index | (0x08 if self.params == 0 else 0) | (0x10 if self.params < 16 else 0)
+        interrupt = 0xE0 | (self.flags if self.index & 1 else self.enable)
+        return status | (interrupt << 24)        # response and data FIFOs read 0
+
+    def write(self, data, byte_enable):
+        index = self.index                       # every lane uses the index from before
+        if byte_enable & 1:
+            self.index = data & 3
+        if byte_enable & 4 and index == 0 and self.params < 16:
+            self.params += 1
+        if byte_enable & 4 and index == 1:
+            self.enable = (data >> 16) & 0x1F
+        if byte_enable & 8 and index == 1:
+            self.flags &= ~(data >> 24) & 0x1F
+            if data & 0x40000000:
+                self.params = 0
+
+
+class SpuRegs:
+    """The SPU's 512 halfword registers as a plain file, SPUSTAT aside."""
+
+    def __init__(self):
+        self.mem = [0] * 512
+
+    def half(self, index):
+        if index == SPUSTAT_HALF:
+            return self.mem[SPUCNT_HALF] & 0x3F
+        return self.mem[index]
+
+    def read(self, phys):
+        index = (phys - SPU_BASE) >> 1
+        return self.half(index) | (self.half(index + 1) << 16)
+
+    def write(self, phys, data, byte_enable):
+        index = (phys - SPU_BASE) >> 1
+        for lane in range(4):
+            target = index + (lane >> 1)
+            if byte_enable & (1 << lane) and target != SPUSTAT_HALF:
+                shift = 8 * (lane & 1)
+                byte = (data >> (8 * lane)) & 0xFF
+                self.mem[target] = (self.mem[target] & ~(0xFF << shift)) | (byte << shift)
 
 
 #--------------------------------------------------------------------------------------
@@ -417,7 +944,9 @@ class Cpu:
         self.irq_stat = 0                # interrupt controller
         self.irq_mask = 0
         self.irq_src = 0
-        self.timers = Timers()           # root counters
+        self.bus = Bus()                 # root counters and GPU
+        self.cdrom = CdromRegs()
+        self.spu = SpuRegs()
         # Timing from the RTL trace: the cycle of each timed access (T records, None
         # when there is no RTL trace) and of each interrupt taken (Q records)
         self.stamps = None
@@ -520,19 +1049,19 @@ class Cpu:
         return self.stamps.popleft()
 
     def sync(self, cycle):
-        """Step the root counters to cycle and latch the timer interrupts I_STAT has
-        seen by then (a line that rises at edge e sets its I_STAT bit at edge e + 1)."""
-        self.timers.advance(cycle)
-        self.latch_timer_irqs(lambda edge: edge + 1 <= cycle - 1)
+        """Step the root counters and the GPU to cycle and latch the interrupts I_STAT
+        has seen by then (a line that rises at edge e sets its I_STAT bit at e + 1)."""
+        self.bus.advance(cycle)
+        self.latch_irqs(lambda edge: edge + 1 <= cycle - 1)
 
-    def latch_timer_irqs(self, due):
+    def latch_irqs(self, due):
         kept = []
-        for edge, n in self.timers.rises:
+        for edge, bit in self.bus.rises:
             if due(edge):
-                self.irq_stat |= 1 << (4 + n)
+                self.irq_stat |= 1 << bit
             else:
-                kept.append((edge, n))
-        self.timers.rises = kept
+                kept.append((edge, bit))
+        self.bus.rises = kept
 
     def load_word(self, vaddr):
         if self.sr & 0x10000:
@@ -548,9 +1077,19 @@ class Cpu:
             if cycle is None:
                 raise CpuError(f"reading {phys:08x} (root counters) needs the RTL's cycles")
             self.sync(cycle)
-            return self.timers.access(cycle, phys)
+            return self.bus.access(cycle, phys)
+        if phys in (GPU_GP0, GPU_GP1):
+            cycle = self.next_stamp(phys)
+            if cycle is None:
+                raise CpuError(f"reading {phys:08x} (GPU) needs the RTL's cycles")
+            self.sync(cycle)
+            return self.bus.access(cycle, phys)
         if self.peripheral_stub(phys):
             return 0
+        if phys == CDROM:
+            return self.cdrom.read()
+        if SPU_BASE <= phys <= SPU_TOP:
+            return self.spu.read(phys)
         target = self.internal(vaddr)
         if target == "spad":
             offset = Memory.translate(vaddr) & (SCRATCHPAD_SIZE - 4)
@@ -605,7 +1144,7 @@ class Cpu:
                 raise CpuError("the GPU-timing port needs the RTL's cycles")
             # The bench's register takes the value at the next edge; the counters see it
             # one edge later
-            self.timers.set_lines(data, cycle + 2)
+            self.bus.set_lines(data, cycle + 2)
             return
         if phys in (I_STAT, I_MASK):
             cycle = self.next_stamp(phys)
@@ -616,16 +1155,29 @@ class Cpu:
             else:
                 self.irq_mask = ((self.irq_mask & ~mask) | (data & mask)) & 0x7FF
             if cycle is not None:                     # rises latched at the same edge
-                self.latch_timer_irqs(lambda edge: edge + 1 == cycle)
+                self.latch_irqs(lambda edge: edge + 1 == cycle)
             return
         if TIMER_BASE <= phys <= TIMER_TOP:
             cycle = self.next_stamp(phys)
             if cycle is None:
                 raise CpuError(f"writing {phys:08x} (root counters) needs the RTL's cycles")
             self.sync(cycle)
-            self.timers.access(cycle, phys, (data, byte_enable))
+            self.bus.access(cycle, phys, (data, byte_enable))
+            return
+        if phys in (GPU_GP0, GPU_GP1):
+            cycle = self.next_stamp(phys)
+            if cycle is None:
+                raise CpuError(f"writing {phys:08x} (GPU) needs the RTL's cycles")
+            self.sync(cycle)
+            self.bus.access(cycle, phys, (data, byte_enable))
             return
         if self.peripheral_stub(phys):
+            return
+        if phys == CDROM:
+            self.cdrom.write(data, byte_enable)
+            return
+        if SPU_BASE <= phys <= SPU_TOP:
+            self.spu.write(phys, data, byte_enable)
             return
         self.mem.write_word(phys, data, byte_enable)
 

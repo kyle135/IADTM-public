@@ -27,7 +27,7 @@ No console has run on a physical board.
 | [SMS](sms/README.md) | `zil_z80` | Simulation Verified: phases P0-P4 | Last fits predate the 2026-11-07 Z80 rework | `HW-009`, `HW-008`, `HW-027`, `FEAT-041` |
 | [TG16](tg16/README.md) | `huc_6280` | Synthesized (unit level, 2026-10-13); Gates A-M pass, the Gate N and O benches fail | None matches the current RTL | `VER-023`, `HW-025`, `FEAT-041`, `BUG-041` |
 | [SNES](snes/README.md) | `ricoh_5a22`, `sony_spc700` | Timing Closed on the QMTECH EP4CGX150; Gates 10-14 complete | Built and timed, never run | `HW-028`, `VER-031`, `HW-004`, `FEAT-035` |
-| [PS1](ps1/README.md) | `aor3000` (vendored, PS1 options) | Stub, apart from the CPU (Gate 1 trace suite) and memory smokes | None | `FEAT-040`, `BUG-048`, `HW-020` |
+| [PS1](ps1/README.md) | `aor3000` (vendored, PS1 options) | Stub, apart from the CPU (Gate 1 trace suite) and memory smokes | None | `FEAT-040`, `HW-020` |
 | [Neo Geo](ng/README.md) | `mot_68000`, `zil_z80` | No RTL; Gate 0 (prerequisites) in progress | None | `FEAT-038`, `BUG-033`, `BUG-037` |
 
 ### NES
@@ -129,14 +129,20 @@ No console has run on a physical board.
   without a GTE, interrupts (replayed at the RTL's instruction boundaries) and the
   interrupt controller (`ps1_irq`, 2026-11-14), after four COP0 fixes in aoR3000.
 - The root counters (`ps1_timers`, IRQ4-6) match the reference interpreter cycle for
-  cycle (2026-11-15); the GPU timing they use comes from a bench port until Gate 5.
+  cycle (2026-11-15), counting the GPU's video timing.
+- Gate 5 has begun: `ps1_gpu`'s display control, GPUSTAT and NTSC/PAL video timing
+  (VBLANK, hblank, dot clock) match the reference interpreter cycle for cycle
+  (2026-11-16), as do VRAM fill and the CPU/VRAM transfers through a GP0 FIFO
+  (2026-11-20), and flat rectangles, triangles and quads are drawn (2026-11-20); no
+  shading, textures or lines yet, and nothing is displayed.
 - Gate 4 is under way: the GTE's register file, the CPU's COP2 transfers and all 22
   GTE commands, colour and lighting included, match the reference interpreter
   (2026-11-14); a GTE conformance ROM has not been run.
-- The GPU, SPU, controller I/O and CD-ROM blocks are stubs that answer the bus and
-  hold their outputs inactive, and no DMA unit exists. Quartus synthesizes an empty
+- The controller I/O block is a stub that answers the bus and holds its outputs
+  inactive; the SPU and CD-ROM have the registers that need no sound or
+  commands, reached by byte lane (`BUG-048` closed, 2026-11-16). No DMA unit exists. Quartus synthesizes an empty
   netlist. Vivado needs the `xcku035` because the 2 MB main RAM is on chip (`HW-020`).
-- Open: Gates 2 and 4-12 (`FEAT-040`, `BUG-048`).
+- Open: Gates 2 and 4-12 (`FEAT-040`).
 
 ### Neo Geo
 

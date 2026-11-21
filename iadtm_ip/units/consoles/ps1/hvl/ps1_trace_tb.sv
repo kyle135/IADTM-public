@@ -12,10 +12,11 @@
 //      checks. The control port at 0x1F802100 and the interrupt port at 0x1F802104 are
 //      answered by ps1.sv's open-bus responder; a word store to the interrupt port drives
 //      the interrupt controller's eleven source lines (forced over the peripherals'
-//      lines, ORed with the timers') with bits 10:0 of the data, and a word store to
-//      0x1F802108 drives the GPU timing lines the timers use (bit 0 hblank, bit 1
-//      vblank, bit 2 dot clock), as in ps1_cpu_trace_tb. The monitor runs on the
-//      top level's synchronized reset, so its cycle count matches the timers'.
+//      lines, ORed with the timers' and the GPU's VBLANK and IRQ) with bits 10:0 of the
+//      data. A word store to 0x1F802108 with bit 3 set takes the timers' GPU timing
+//      inputs over (bit 0 hblank, bit 1 vblank, bit 2 dot clock); with bit 3 clear the
+//      GPU drives them, as in ps1_cpu_trace_tb. The monitor runs on the top level's
+//      synchronized reset, so its cycle count matches the timers' and the GPU's.
 //
 //      Plusargs: +RAM_HEX=<file>, and the monitor's +TRACE=<file>, +MAX_CYCLES=<n>
 //---------------------------------------------------------------------------------------
@@ -49,7 +50,7 @@ module ps1_trace_tb #(
     wire         sd_cs_n;
 
     logic [10:0] irq_src;
-    logic [ 2:0] gpu_lines;
+    logic [ 3:0] gpu_lines;
     logic [31:0] ram_image [0:RAM_WORDS-1];
     string       ram_hex;
 
@@ -117,17 +118,17 @@ module ps1_trace_tb #(
 
     always_ff @(posedge clk or negedge rst_n) begin
         if (!rst_n) begin
-            gpu_lines <= 3'd0;
+            gpu_lines <= 4'd0;
         end else if (dut.w_cpu_we && dut.w_cpu_ack && {dut.w_cpu_adr[31:2], 2'b00} == 32'h1F80_2108) begin
-            gpu_lines <= dut.w_cpu_wdat[2:0];
+            gpu_lines <= dut.w_cpu_wdat[3:0];
         end
     end
 
     initial begin
-        force dut.w_irq_src    = irq_src | {4'd0, dut.w_timer_irq, 4'd0};
-        force dut.w_gpu_hblank = gpu_lines[0];
-        force dut.w_gpu_vblank = gpu_lines[1];
-        force dut.w_gpu_dot    = gpu_lines[2];
+        force dut.w_irq_src      = irq_src | {4'd0, dut.w_timer_irq, 2'd0, dut.w_gpu_irq, dut.w_gpu_vblank};
+        force dut.w_timer_hblank = gpu_lines[3] ? gpu_lines[0] : dut.w_gpu_hblank;
+        force dut.w_timer_vblank = gpu_lines[3] ? gpu_lines[1] : dut.w_gpu_vblank;
+        force dut.w_timer_dot    = gpu_lines[3] ? gpu_lines[2] : dut.w_gpu_dot;
     end
 
     always #5 clk = ~clk;

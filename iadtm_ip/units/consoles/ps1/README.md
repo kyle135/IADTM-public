@@ -14,14 +14,16 @@ external bus. `make cpu_smoke` verifies BIOS fetch,
 integer arithmetic and logic, fixed and variable shifts, HI/LO multiply, R0
 immutability, taken and not-taken branches, direct and register jump delay
 slots, signed/unsigned sub-word RAM accesses, and CPU bus wait-state handling.
-`make cpu_trace` (Gate 1) runs nineteen directed programs, 20 constrained-random and 10 GTE-mode random
+`make cpu_trace` (Gate 1) runs twenty-six directed programs, 20 constrained-random and 10 GTE-mode random
 programs on `ps1_cpu` and on an R3000A reference interpreter, and their instruction,
 register-write and store traces must match; see [Gate 1 trace suite](#gate-1-trace-suite).
 `make system_trace` (Gate 2) runs the same directed programs and 10 random ones on
 the `ps1` top level, through its address decode, `ps1_ram`, and `ps1_bios` loaded
 through `BIOS_FILE`; see [Gate 2 system trace](#gate-2-system-trace). Both include the
 Gate 3 COP0, exception and interrupt programs; see [Gate 3 programs](#gate-3-programs).
-The remaining peripherals still have no internal datapath/control logic — see
+The interrupt controller, root counters and the GPU's display control and video timing
+work; the GPU draws and displays nothing yet, the SPU and CD-ROM have only their
+command-free registers, and the controller I/O block is a stub — see
 [Emulation Gates](#emulation-gates) below for the staged path forward.
 
 `make memory_smoke` verifies the synchronous RAM and BIOS slave behavior:
@@ -209,7 +211,7 @@ over the shared system bus.
       reads 0, drops writes and holds its outputs inactive, interrupt lines low.
       Before, they drove nothing, so the first access to one stalled the CPU for
       good (`sw/cpu/peripherals.S` stalls on the old stubs). Their status bits come
-      with Gates 5-8; see [Peripheral stubs](#peripheral-stubs).
+      with Gates 5-8; see [Peripheral registers](#peripheral-registers).
 - [x] Scratchpad reads/writes (internal to `ps1_cpu`) never appear on the
       external bus: `ps1_cpu` serves physical `0x1F800000`-`0x1F8003FF` from its
       own 1 KB block RAM (`sw/cpu/memory_map.S`; the trace bench reports any bus
@@ -226,8 +228,9 @@ over the shared system bus.
       (`sw/cpu/icache.S`; see [Instruction cache](#instruction-cache)).
 - [x] The root counters at `0x1F801100` count, reset at their targets, raise
       IRQ4-6 and synchronize to the blanking signals (`hdl/ps1_timers.sv`,
-      `sw/cpu/timers.S`, 2026-11-15); no gate named them before. The GPU timing they
-      use comes from a bench port until Gate 5. See [Root counters](#root-counters).
+      `sw/cpu/timers.S`, 2026-11-15); no gate named them before. Since 2026-11-16 they
+      count the GPU's video timing (`sw/cpu/gpu_timing.S`). See
+      [Root counters](#root-counters).
 - [x] `o_bus_ack` wait-stating is honored — a slave holding ack low stalls
       the CPU correctly; `make cpu_trace` runs every program with random wait
       states.
@@ -289,31 +292,64 @@ states; `cpu_trace` covers those. On 2026-11-14 all 19 programs match; with
 `ps1_ram`'s lane-2 write enable taken from lane 1, `memory` and five of five random
 programs fail.
 
-#### Peripheral stubs
+#### Peripheral registers
 
-Until Gates 5-8 give them registers, `ps1_gpu`, `ps1_spu`, `ps1_io` and `ps1_cdrom`
-acknowledge every access a cycle later (the same registered acknowledgement as
-`ps1_ram`), read 0 and drop writes. Their outputs hold inactive levels: interrupts,
-DMA requests, video and audio low; the controller ports' command, clock and attention
-lines and SIO1's transmit line high (idle); the SD card deselected with its clock low.
-The reference interpreter and `ps1_cpu_trace_tb` treat the same windows the same way:
-`0x1F801040`-`0x1F80105F`, `0x1F801800`-`0x1F801803`, `0x1F801810`, `0x1F801814` and
-`0x1F801C00`-`0x1F801FFF`.
+Every peripheral acknowledges each access a cycle later (the same registered
+acknowledgement as `ps1_ram`), and outputs not yet modeled hold inactive levels:
+interrupts, DMA requests, video and audio low; the controller ports' command, clock
+and attention lines and SIO1's transmit line high (idle); the SD card deselected with
+its clock low. `ps1_gpu` (`0x1F801810`, `0x1F801814`) and `ps1_io`
+(`0x1F801040`-`0x1F80105F`) are stubs until Gates 5 and 7: they read 0 and drop writes.
 
-`sw/cpu/peripherals.S` (in `CPU_TRACE_TESTS`) makes the writes a BIOS makes early on to
-each block (GP1 reset and display off, SPUCNT and volumes, the CD-ROM index and
-interrupt flags, JOY_CTRL and SIO1 resets), then loads every access size from the
-first and last register of each window through kseg1, kuseg and kseg0, from registers
-preset to all ones, and checks each reads 0. On the stubs as they were, the system
-bench stalls at its first GPU store (12 instructions in, 2,000,000 cycles). The trace
-benches force the interrupt controller's source lines, so they cannot see the stubs'
-interrupt outputs; `make top_lint`, now first in `make sim`, treats any undriven signal
-under the top as an error, and failed with 38 of them on the old stubs.
+`ps1_cpu` issues word-aligned addresses with byte enables, so `ps1_spu`, `ps1_cdrom`
+and `ps1_io` take the word address, the byte enables and the whole data bus and pick
+their registers by lane (`BUG-048`, closed 2026-11-16). Before, `ps1.sv` took the
+CD-ROM's register number and the SPU's halfword from address bits that are always 0
+and passed data through the low lanes only, so registers 1-3 and every +2 halfword
+were out of reach. Until Gates 6 and 8 the two blocks have the registers that need no
+sound or commands:
 
-The bus adaptation is still wrong for the byte-wide CD-ROM and the halfword SPU
-(`BUG-048`): `ps1_cpu` issues word-aligned addresses with byte enables, so the
-register offsets `ps1.sv` takes from the address's low bits are always 0, and their
-data travels only in the low lanes. Nothing shows it while the stubs read 0.
+- **SPU** (`0x1F801C00`-`0x1F801FFF`): the 512 halfword registers read back what was
+  last written (0 from power-up; reset does not clear them), except SPUSTAT
+  (`0x1F801DAE`), which is read only and reads SPUCNT's bits 5-0 (psx-spx: the
+  current mode, applied "a bit delayed"; here at once). Lanes 0-1 are the halfword at
+  +0 and lanes 2-3 the one at +2, so a word access reaches two registers, as on the
+  PS1; a byte write changes its own byte.
+- **CD-ROM** (`0x1F801800`-`0x1F801803`, per psx-spx's I/O port list): the index
+  (bits 0-1) and status (parameter FIFO empty and not full; nothing busy, no
+  response, no data), the parameter FIFO's count (16 bytes, the bytes themselves
+  dropped until commands read them), the interrupt enable (written at `.1802` index
+  1, read at `.1803` index 0 and 2 with bits 5-7 set) and the interrupt flags (read
+  at `.1803` index 1 and 3 with bits 5-7 set; a written 1 in bits 0-4 acknowledges and
+  bit 6 empties the parameter FIFO). The response and data FIFOs read 0, and the
+  command, request and audio volume registers take writes and do nothing yet. Each
+  enabled lane is an access to that offset's register, every lane with the index from
+  before the access.
+
+The reference interpreter models the same registers, and `ps1_cpu_trace_tb` now
+instantiates `ps1_spu` and `ps1_cdrom` as the top level does.
+
+`sw/cpu/peripherals.S` makes the writes a BIOS makes early on to the GPU and the
+controller ports (GP1 reset and display off, JOY_CTRL and SIO1 resets), then loads
+every access size from the first and last register of each window through kseg1,
+kuseg and kseg0, from registers preset to all ones, and checks each reads 0. On the
+stubs as they were before BUG-047, the system bench stalled at its first GPU store
+(12 instructions in, 2,000,000 cycles). The trace benches force the interrupt
+controller's source lines, so they cannot see the peripherals' interrupt outputs;
+`make top_lint`, first in `make sim`, treats any undriven signal under the top as an
+error, and failed with 38 of them on the old stubs.
+
+`sw/cpu/cdrom_spu.S` reaches each SPU and CD-ROM register through the lanes it lives in:
+halfwords at +0 and +2, word and byte writes, SPUSTAT following SPUCNT and ignoring
+writes (alone and as the +2 half of a word write), both ends of the SPU window; the
+CD-ROM's status, all four index banks at offsets 1-3, the interrupt enable and its
+mirror, the parameter FIFO at 1, 15, 16 and 17 bytes and its reset, word and halfword
+reads, and a word write whose lane 2 uses the index from before lane 0 changed it.
+With `ps1.sv`'s old SPU or CD-ROM adaptation restored the system bench fails it, as do
+6 of 7 broken register variants (index taken from the same access, full a byte early,
+bits 5-7 clear, index 2 reading the flags, the whole of SPUCNT in SPUSTAT, a byte write
+landing in both bytes); the seventh (SPUSTAT's own storage written) is equivalent, since
+SPUSTAT reads from SPUCNT's copy.
 
 #### Root counters
 
@@ -347,9 +383,11 @@ A byte or halfword write merges into the low halfword; a write that enables only
 upper lanes is dropped. An access commits on its first cycle, so a read returns the
 state before that edge; `ps1_irq` now commits its accesses the same way (before, an
 I_STAT acknowledge applied on both cycles and could clear an interrupt latched in the
-second). Until Gate 5 the top level ties the dot clock, hblank and vblank low; both
-trace benches drive them from a port at `0x1F802108` (bit 0 hblank, bit 1 vblank,
-bit 2 dot clock).
+second). The GPU's video timing drives the dot clock, hblank and vblank (since
+2026-11-16; see [Display control and video timing](#display-control-and-video-timing)).
+Both trace benches can take the timers' three inputs over from a port at `0x1F802108`:
+a word store with bit 3 set drives hblank (bit 0), vblank (bit 1) and the dot clock
+(bit 2), and bit 3 clear hands them back; `timers.S` does so from its start.
 
 What a counter reads depends on the cycle, which an instruction-level model cannot
 know, so the trace monitor writes the cycle of each access to the counters, the
@@ -577,15 +615,197 @@ Goal: `ps1_gpu` accepts GP0/GP1 commands and produces a stable video
 signal.
 
 - [ ] GP0 command decode for at least flat-shaded polygons/rectangles and
-      VRAM fill.
+      VRAM fill. VRAM fill, CPU-to-VRAM, VRAM-to-CPU and VRAM-to-VRAM copy work
+      through a 16-word command FIFO (`sw/cpu/vram.S`, 2026-11-20), and so do flat
+      rectangles with the draw offset, drawing area, mask bits and
+      semi-transparency (`sw/cpu/rect.S`, 2026-11-20), and flat triangles and quads
+      (`sw/cpu/tri.S`, `sw/cpu/tri_random.S`, 2026-11-20); shaded and textured
+      polygons remain. See [VRAM and transfers](#vram-and-transfers),
+      [Flat rectangles](#flat-rectangles) and [Flat triangles](#flat-triangles).
 - [ ] GPUSTAT reflects real timing (ready-for-command, ready-for-DMA,
-      display-enable bits).
+      display-enable bits). The display-enable, interlace-field and odd-line bits
+      do (2026-11-16), and the ready bits follow the FIFO and the executor
+      (2026-11-20); drawing will add to how long the GPU stays busy.
+- [x] The video timing (NTSC and PAL lines and frames, interlaced fields, hblank,
+      vblank from GP1(07h), the dot clock by width) drives VBLANK (IRQ0) and the
+      timers, and GP1 display control, the GP0 rendering attributes and GPU info
+      behave as on a v2 GPU (`sw/cpu/gpu.S`, `sw/cpu/gpu_timing.S`, 2026-11-16). See
+      [Display control and video timing](#display-control-and-video-timing).
 - [ ] `o_vga_hsync`/`vsync`/`r`/`g`/`b` produce a locked, correctly-timed
       picture on real VGA hardware.
 - [ ] The BIOS boot logo renders correctly — the traditional first visual
       milestone for any PS1 reimplementation.
 
 Modules: `ps1_gpu`.
+
+#### Display control and video timing
+
+`hdl/ps1_gpu.sv` has the GPU's control side; nothing is drawn or displayed yet. The
+registers follow psx-spx and DuckStation's `gpu.cpp` (read for its behavior only) for
+a v2 GPU:
+
+- GP0 E1h-E6h set the rendering attributes: E1h bits 0-10 reach GPUSTAT 0-10 and bit
+  11 GPUSTAT 15 (bits 12-13, the texture flips, are kept for drawing), E6h bits 0-1
+  GPUSTAT 11-12. GP0 1Fh raises the GPU interrupt (GPUSTAT 24, I_STAT bit 1). Every
+  other GP0 word is a one-word no-op until drawing exists.
+- GP1 00h resets the registers (GPUSTAT 14802000h, display ranges 200h-C00h and
+  10h-100h) but not the video timing, GPUREAD or 09h's VRAM-size bit; 02h
+  acknowledges the interrupt; 03h-09h set the display enable, DMA direction, display
+  start, horizontal and vertical ranges, display mode and VRAM size; 10h-1Fh latch GPU
+  info into GPUREAD by bits 0-3 (2-5: the E2h-E5h values, 7: version 2, 8: 0; other
+  indexes keep the latch). Other GP1 commands do nothing (DuckStation found 40h-FFh are
+  not mirrors).
+- GPUSTAT 25-28 read as an idle GPU's: ready for a command (26) and for DMA (28),
+  nothing to send (27), and the DMA request (25) by direction (1 for FIFO and CPU-to-GP0).
+  Bit 13 is the interlace field, or 1 with interlace off (psx-spx's v2 rule; a v0 GPU
+  reads 0). Bit 31 is 0 in vblank, the field in 480i, and otherwise the parity of the
+  VRAM row on display (display start Y + line - Y1).
+
+The video timing runs on the system clock: each cycle adds 715909 (NTSC) or 709379
+(PAL) to a remainder over 451584, giving one or two GPU ticks, which is 53.693175 or
+53.203425 MHz over 33.8688 MHz. A scanline is 3413 (NTSC) or 3406 (PAL) ticks and a
+frame 263 or 314 lines, one fewer in the odd interlaced field (psx-spx gives 262.5 and
+312.5 per field; which field is short follows DuckStation). hblank covers ticks 0-487
+and 3288 (NTSC) or 3300 (PAL) on, DuckStation's fixed positions (psx-spx gives none).
+vblank starts on reaching GP1(07h)'s Y2 and ends on reaching Y1 (the start wins if they
+are equal), so a Y2 past the frame stops vblank interrupts, as psx-spx notes. The dot
+clock is the video clock / 10, 8, 5, 4 or 7 for 256, 320, 512, 640 and 368 pixels; a
+GP1(08h) write restarts the dot. Three choices are this design's own: the timing runs
+from power-up at line 16 (the first displayed line, outside vblank), so no VBLANK
+interrupt is latched at reset; GP1(00h) leaves the timing running (DuckStation restarts
+the frame); and the dot divider runs freely rather than restarting each line.
+
+The GPU drives VBLANK (I_STAT bit 0 latches vblank's rise) and the timers' hblank,
+vblank and dot clock. Both trace benches instantiate `ps1_gpu`, and the trace monitor
+timestamps GPU accesses like the timers'; the reference interpreter steps its own model
+of the GPU's timing together with its timers, so every GPUSTAT, GPUREAD and timer value
+read is checked exactly. `sw/cpu/gpu.S` checks the registers: power-up and GP1(00h)
+values, the E1h and E6h bits in GPUSTAT, GPU info for every index and every command
+10h-1Fh, the display mode bits, display enable, DMA direction and request, the GPU
+interrupt in GPUSTAT and I_STAT, and that GP1(05h)-(07h), (09h), unused GP1 commands and
+an unused GP0 word leave GPUSTAT alone. `sw/cpu/gpu_timing.S` (about two frames, 1.2
+million cycles) checks bit 31 alternating by line, timer 1 counting hblanks and timer 0
+dots at every width, timer 0 synchronized to hblank, a VBLANK interrupt taken by the
+CPU at a shortened Y2, timer 1 counting only in vblank, the interlace field changing at
+the frame wrap, bit 31 as the field in 480i, Y1 = Y2, the odd field's missing line,
+and PAL lines read through timer 0 zeroed at each hblank. Both pass on both benches and
+at 0, 3 and 7 maximum wait states. All 18 broken variants (one tick per clock, NTSC
+lines of 3412 ticks or frames of 262 lines, hblank a tick short, Y1 winning a tie, bit
+31 set in vblank, bit 13 not forced, equal or unchanging fields, 320 pixels at /7, GPUREAD
+cleared by reset, index 6 changing it, no DMA request for CPU-to-GP0, the dot not
+restarted, E1h bit 12 in GPUSTAT 15, PAL lines of NTSC length, 11h not GPU info, timing
+from line 0) fail one of them. Vivado synthesizes `ps1_gpu` (`xc7a35t`) to 232
+flip-flops, 267 LUTs (52 LUT6) and 23 CARRY4 with no critical warnings; it trims the
+display start X, horizontal range and VRAM-size registers until scan-out uses them.
+
+#### VRAM and transfers
+
+`hdl/ps1_vram.sv` is the 1 MB VRAM, 1024 x 512 16-bit pixels with one write port and one
+synchronous read port, in its own module so a board can move it to external memory
+(on chip it would add 256 RAMB36 to the 2 MB main RAM's 512, more than the `xcku035`
+has; see `HW-020`). GP0 words now go through a 16-word FIFO (a word that finds it full
+is dropped) to an executor that takes one word, or writes one pixel, per cycle:
+
+- **02h fill**: x rounded down and the width up to 16 pixels, the height as given (0 fills
+  nothing), the 24-bit colour cut to 15 bits with the mask bit clear; the drawing area
+  and mask settings do not apply (DuckStation's rules).
+- **A0h CPU-to-VRAM**: x, y, and the size (width 1-1024 and height 1-512, from the
+  parameters minus one masked to 10 and 9 bits, plus one), then two pixels a word; with
+  an odd pixel count the last word's second pixel is dropped.
+- **C0h VRAM-to-CPU**: each GPUREAD read returns the next two pixels in raster order,
+  waiting (no acknowledgement) until they are fetched; with an odd count the last
+  word's second pixel is the next in raster order. GPUSTAT bit 27 is set until the
+  last word is read.
+- **80h VRAM-to-VRAM**: source, destination, size; two cycles a pixel, in raster order.
+
+A0h and 80h set bit 15 when E6h bit 0 is set. E6h bit 1 (leave masked pixels alone) is
+not applied yet: it needs a read before each write, which drawing will bring.
+Rectangles wrap around VRAM. GPUSTAT bit 26 is idle (FIFO empty, nothing running), 28
+ready for DMA (not filling, copying or sending, FIFO not full), and 25 by DMA direction
+(FIFO: not full; CPU-to-GP0: bit 28; GPUREAD: bit 27). GP1 01h and 00h empty the FIFO
+and stop the command. These cycle counts are this design's, not the PS1's: a real
+fill, for one, runs at about two pixels per GPU clock. The reference interpreter
+models the FIFO, the executor and VRAM at the same cycles, so every GPUSTAT and
+GPUREAD value read is checked exactly. Drawing commands (20h-7Fh) are still one-word
+no-ops, so their parameter words would be taken as commands.
+
+`sw/cpu/vram.S` writes a 4 x 2 block and reads it back (GPUSTAT bit 27 while sending
+and after), an odd width each way, a fill (rounding, colour, the pixels either side),
+a copy with the mask bit set, a transfer that wraps around VRAM, a transfer stopped by
+GP1(01h), and a FIFO overrun during a long fill (bits 25 and 28 clear, the 16th word
+kept). It passes on both benches. Of 14 broken variants (fill x or width not rounded,
+colour channels swapped, an odd width's extra pixel written, no mask bit, a 15-word
+FIFO, no GPUREAD wait, the two pixels swapped, GP1(01h) ignored, ready for DMA while
+busy, bit 27 only between reads, a one-row fill, copy source and destination swapped,
+idle with words in the FIFO), 13 fail it. The 14th cannot be seen from the CPU: an idle
+executor empties the FIFO on the very next cycle. Vivado synthesizes `ps1_gpu` with its
+VRAM for the `xcku035` to 240 RAMB36 (VRAM, parity bits included), 980 flip-flops (512
+of them the FIFO), 1,840 LUTs and one DSP (the transfer size), with no critical warnings.
+
+#### Flat rectangles
+
+GP0 60h-7Bh without the texture bit draw a rectangle in one colour: variable size
+(width bits 0-9, height bits 16-24 of the third word; 0 draws nothing), 1 x 1, 8 x 8 or
+16 x 16. The vertex plus the E5h draw offset is truncated to 11 signed bits, as
+DuckStation does, and the rectangle is clipped to the drawing area, E3h to E4h
+inclusive. Each pixel is read, then written: not at all if E6h bit 1 is set and the
+pixel has bit 15, otherwise the colour (24-bit cut to 15) or, with command bit 1, the
+colour blended over the pixel by E1h bits 5-6 (B/2 + F/2, B + F, B - F, B + F/4 on each
+5-bit channel, clamped to 0-31), with bit 15 from E6h bit 0. Rectangles are never
+dithered. Two cycles a pixel, this design's own figure. Polygons (20h-3Fh), lines
+(40h-5Fh) and textured rectangles are not drawn yet but take their parameter words,
+so the FIFO stays in step; a polyline runs to a 5xxx5xxx word where a vertex starts,
+which for a shaded one is the vertex's colour word (as I read DuckStation; psx-spx
+only gives 55555555h as the usual terminator).
+
+`sw/cpu/rect.S` checks a variable rectangle and its neighbours, the three fixed sizes,
+the draw offset, a rectangle starting left of x = 0, clipping to a small drawing area
+on all four sides, setting and honouring mask bits, all four blend modes against
+hand-worked values, a zero size, a long rectangle keeping the GPU busy, and the
+parameter words of a triangle, a shaded textured quad, a textured rectangle, a line and
+both kinds of polyline (any word taken as a command would draw a stray dot). It passes
+on both benches. All 17 broken variants (no offset, the y offset from x, an unsigned
+x, an exclusive or missing drawing-area edge, wrong fixed sizes, no mask check, no
+semi-transparency, each blend mode wrong, short polygon or textured-rectangle
+parameter counts, a terminator accepted in any slot, ready for DMA while drawing) fail
+it.
+
+#### Flat triangles
+
+GP0 20h-23h draw a flat triangle and 28h-2Bh a flat quad, split into (v0, v1, v2) and
+(v1, v2, v3). Each vertex is its 11-bit signed x and y plus the E5h offset. A triangle
+1024 or more pixels wide or 512 or more high is dropped, as is one of zero area; a
+quad's halves are dropped separately. The coverage is DuckStation's: rows from the top
+vertex's y up to, but not including, the bottom one's, and on each row the pixels from
+ceil(left edge crossing) up to, but not including, ceil(right edge crossing). DuckStation
+reaches that through 32.32 fixed-point edge steps with a small bias; since every
+crossing is a fraction k/dy with dy at most 511, its rounding (under 2^-20 of a pixel)
+never moves a pixel, so the RTL walks each edge exactly, an integer and a remainder over
+dy from one small division per edge. Each row's span is clipped to the drawing area
+and drawn like a rectangle row: read, then write, with the mask check, semi-transparency
+and the mask bit. Flat polygons are not dithered (DuckStation dithers only shaded or
+texture-blended ones). Not yet applied: the 480i rule that skips the rows of the field
+on display when E1h bit 10 is clear, and vertices beyond the 11-bit range after the
+offset (DuckStation wraps them). Cycle cost, this design's own: a cycle to prepare each
+triangle, three to set up its edges, then per row a cycle, two per pixel drawn and a
+cycle to step.
+
+The reference interpreter computes each row's span from exact fractions rather than
+from edge walkers, so it checks the RTL against the rule, not against itself.
+`sw/cpu/tri.S` checks hand-worked rows (top inclusive, bottom and right exclusive), the
+same triangle in all six vertex orders (compared word for word), a quad drawn
+additively over grey where every pixel must be grey plus red exactly once (no gap or
+overlap on the diagonal), culling at 1024 and 512 against drawing at 1023 and 511,
+a collinear triangle, the offset with drawing-area clipping, and the mask check.
+`sw/cpu/tri_random.S` draws 48 random triangles (an LFSR, vertices from 16 pixels
+outside to 16 beyond a clipped 32 x 32 area, random colours and semi-transparency) and
+reads every pixel back: about a fifth of the 24,576 words read are drawn pixels, and
+all match. Both pass on both benches. Of 13 broken variants (bottom row drawn, long
+edge rounded down, right edge inclusive, no width cull, culling at 1023 or 513, the
+flat-top side flipped, a late remainder carry, truncating division, the quad's second
+half from the wrong vertices, an incomplete sort, no y offset, no row clip), 12 fail;
+the late carry is equivalent, since a remainder equal to dy rounds up to the same pixel
+and steps on identically.
 
 ### Gate 6 — First sound out
 
@@ -696,17 +916,22 @@ after `git commit`.
 
 | Rev | Date | Commit | Summary | Resolved Issues |
 | --- | ---- | ------ | ------- | --------------- |
-| 1.14 | 2026-11-15 | _pending_ | **Root counters.** New `hdl/ps1_timers.sv`: timers 0-2 at `0x1F801100` (count, mode, target; system clock, dot clock, hblank or system clock / 8; ZRET with the target + 2 period, two-cycle holds after writes, FFFFh and target events, pulse/toggle and one-shot/repeat interrupts, read-cleared flags, all sync modes), per psx-spx with DuckStation's choices where it is silent. `ps1.sv` decodes it and wires IRQ4-6 to `ps1_irq`; the GPU timing inputs are tied low until Gate 5. `ps1_irq` commits each access on its first cycle (an I_STAT acknowledge used to apply twice). The trace monitor writes `T` (timed access) and `Q` (interrupt) cycle records; the reference interpreter models the counters edge by edge and steps them to those cycles, so every value read is checked exactly. Both benches drive the GPU timing lines from a port at `0x1F802108`; the system bench's monitor runs on the top level's synchronized reset. New `sw/cpu/timers.S`; 21 of 22 broken variants fail it (the 22nd is equivalent). `make sim`: `cpu_trace` 49/49, `system_trace` 34/34. Vivado: 167 flip-flops, 313 LUTs. | Timers |
-| 1.13 | 2026-11-15 | _pending_ | **BUG-047 closed: the peripheral stubs answer (BUG-048 opened).** `ps1_gpu`, `ps1_spu`, `ps1_io` and `ps1_cdrom` acknowledge every access a cycle later, read 0, drop writes and hold every output inactive; before, the first access to any of them stalled the CPU for good, and their interrupt lines reached `ps1_cpu` undriven. New `sw/cpu/peripherals.S` (BIOS-style writes, then every access size at each window's ends through kseg1, kuseg and kseg0) stalls the system bench on the old stubs; the reference interpreter, `ps1_cpu_trace_tb` and the trace monitor know the four windows. `make top_lint` treats undriven signals as errors (38 on the old stubs) and now runs first in `make sim`. `make sim` passes: `cpu_trace` 48/48, `system_trace` 33/33. `BUG-048`: `ps1.sv` takes the CD-ROM's register offset and the SPU's halfword from address bits that are always 0, and steers their data through the low lanes only. The cv=2 IR-flag term in `ps1_cpu_coprocessor_2` keeps 32 bits (a lint warning; 30 more GTE programs match). | `BUG-047` |
-| 1.12 | 2026-11-14 | _pending_ | **GTE colour and lighting commands; MVMVA's cv=2.** `ps1_cpu_coprocessor_2` runs NCS, NCT, NCCS, NCCT, NCDS, NCDT, CC, CDP, DCPL, DPCS, DPCT, INTPL, GPF and GPL as one-step-per-cycle sequences of psx-spx's shared steps (light matrix, colour matrix with BK, colour times IR, depth cue in two halves, GPF/GPL) with the colour FIFO push, and MVMVA's bugged far-colour translation the way DuckStation computes it; all 22 GTE commands now run. The reference interpreter models the same. New `gte_colour` program with hand-worked cases for all fourteen colour commands and a cv=2 case in `gte_cmds`; GTE random programs issue every command (cv=2 included) and read the colour FIFO. Fifteen broken variants each fail. `make cpu_trace` 47/47, `make system_trace` 32/32; with every command in the mix, 300 GTE programs at three wait settings and 10 long ones on `ps1_cpu` and 50 on the `ps1` top match (before cv=2, 290 more GTE and 100 random programs). Vivado maps the GTE to 53 DSP48s. | Gate 4 (opcode set) |
-| 1.11 | 2026-11-14 | _pending_ | **GTE geometry commands.** `ps1_cpu_coprocessor_2` runs RTPS, RTPT (with the UNR division and depth cueing), NCLIP, AVSZ3, AVSZ4, SQR, OP and MVMVA per psx-spx, busy for the hardware cycle counts; aoR3000 holds COP2 instructions while the GTE is busy. The reference interpreter models the same commands. New `gte_cmds` program with hand-worked cases, and a GTE random mode in `ps1_cpu_random.py` (`--gte`, `CPU_TRACE_GTE_SEEDS`, `SYSTEM_TRACE_GTE_SEEDS`); six broken variants each fail. `make cpu_trace` 46/46, `make system_trace` 31/31; 600 random, 200 GTE and 20 long programs on `ps1_cpu` and 150 on the `ps1` top match. Vivado maps the GTE to 35 DSP48s. The colour and lighting commands are next. | Gate 4 (part) |
-| 1.10 | 2026-11-14 | _pending_ | **Gate 4 begins: COP2 transfers and the GTE register file.** `ps1_cpu_coprocessor_2` holds the 32 data and 32 control registers with DuckStation's transfer rules (sign- and zero-extended halves, H read back sign-extended, the SXYP FIFO, IRGB/ORGB, LZCS/LZCR, FLAG). aoR3000's new `COP2_ENABLE` option sends MFC2/CFC2 (delayed), MTC2/CTC2, LWC2/SWC2 and commands to its new COP2 port while `SR.CU2` is set; `ps1_cpu` drives its COP2 ports from it, and the CPU trace bench now has a GTE too. The reference interpreter models the registers, and random programs set CU2 and move random values through them. New `gte_regs` program; five broken variants each fail it. `make cpu_trace` 35/35, `make system_trace` 25/25, 720 more random programs match; Vivado synthesizes `ps1_cpu` and the GTE register file (1,907 flip-flops). Commands are not implemented yet. | Gate 4 (register file) |
-| 1.9 | 2026-11-14 | _pending_ | **BUG-046 closed: the BIOS's instruction-cache flush.** aoR3000's new `CACHE_CONTROL` option holds the cache-control register (`0xFFFE0130`) inside the core, written as the store executes (also with `SR.IsC` set) and output for `ps1_cpu` to read back; bit 11 enables the instruction cache, and with `SR.IsC` and tag test (bit 2) set a store invalidates the line it addresses, through 512 register valid bits. The reference interpreter models the PS1's 4 KB instruction cache, isolated stores and the register. New `icache` program (stale code until a flush, a BIOS-style flush leaving RAM alone, a single-line flush entered mid-line, the cache off); removing the invalidation, invalidating one word or ignoring the enable bit each fails it, and so did writing the register through the bus. `make cpu_trace` 34/34, `make system_trace` 24/24, 700 random programs match; Vivado synthesizes `ps1_cpu`. | `BUG-046` |
-| 1.8 | 2026-11-14 | _pending_ | **Gate 3 complete: the interrupt controller.** New `hdl/ps1_irq.sv` (`I_STAT` at `0x1F801070` latches rising source edges and clears on written 0 bits, `I_MASK` at `0x1F801074`, the CPU interrupt is set while they share a bit; bits 11-31 read 0; sub-word writes keep the other lanes). `ps1.sv` decodes it and drives `i_irq` from it instead of ORing the peripherals' lines; VBLANK, DMA, timers and lightpen are tied low. Both trace benches put `ps1_irq` in front of the CPU and drive its sources from the `0x1F802104` port; the reference interpreter models the controller; the shared handler and the random programs acknowledge `I_STAT`. New `irq_controller` program; a level-triggered, lane-blind or unmasked variant of `ps1_irq` fails it. `make cpu_trace` 33/33, `make system_trace` 23/23; 620 random programs on `ps1_cpu` and 100 on the `ps1` top match. Vivado synthesizes `ps1_irq` (45 flip-flops). | Gate 3 |
-| 1.7 | 2026-11-14 | _pending_ | **Gate 3: COP0, exceptions and interrupts checked against the reference model.** `sw/tools/ps1_mips_ref.py` models COP0 (SR, Cause, EPC, BadVAddr, PRId 2, MFC0 delayed, MTC0 masks, RFE) and every exception the PS1 takes without a GTE (Int, AdEL, AdES, Syscall, Break, RI, CpU, Ov), and the traces gain an `X` stream (code, BD, EPC, BadVAddr); the monitor no longer logs an instruction an exception kills in execute. Interrupts are replayed: the RTL runs first and the model takes each interrupt at the same instruction, checking it was pending and enabled. New directed programs `cop0`, `exceptions` and `interrupts` with a shared handler (`sw/cpu/ps1_cpu_exc.inc`); the benches drive `i_irq` from a port at `0x1F802104`. Random programs now raise interrupts too (9,196 across 600 programs, all matched), and the generator keeps values an interrupt could change out of branch decisions. aoR3000: `PRID` option, MFC0 in `LOAD_DELAY_SLOT`, and four R3000 fixes (BadVAddr on address errors, Cause write mask, IP0/IP1 kept on exception entry, Cause.BD and EPC after branches not taken). `make cpu_trace` 32/32, `make system_trace` 22/22. | Gate 3 (all but the interrupt controller) |
-| 1.6 | 2026-11-14 | _pending_ | **Gate 2 system trace; open-bus responder; RAM mirrors (BUG-047 opened).** New `make system_trace`, part of `make sim`: `hvl/ps1_trace_tb.sv` runs the Gate 1 programs on the `ps1` top level, with each program loaded into `ps1_bios` through `BIOS_FILE` and main RAM preloaded into `ps1_ram`, and checks the trace against the reference interpreter; all 19 programs match, and a `ps1_ram` byte-lane bug fails `memory` and every random program. The trace logic moves to `hvl/ps1_cpu_trace_monitor.sv`, shared with `ps1_cpu_trace_tb`. `ps1.sv`: main RAM decodes up to `0x007FFFFF` (2 MB mirrored four times, as on the PS1), and an open-bus responder acknowledges any access no slave decodes, and writes to the BIOS, a cycle later (reads `0xFFFFFFFF`); before, any such access stalled the CPU for good. `memory_map.S` gains a RAM-mirror store and a kuseg read of the BIOS. `run_cpu_trace.py` gains `--bios-file` and `--label`. `BUG-047`: the GPU, SPU, I/O and CD-ROM stubs drive no outputs. | Gate 2: byte lanes through `ps1_ram` |
-| 1.5 | 2026-11-14 | _pending_ | **The PS1's CPU, not an R3000 (BUG-044 and BUG-045 closed, BUG-046 opened).** aoR3000 gains four parameters, upstream behavior by default ([aoR3000 README](../../cpu/aor3000/README.md#ps1-options)); `ps1_cpu` sets `TLB_ENABLE=0` (kuseg, kseg0 and kseg1 map to `vaddr & 0x1FFFFFFF`, kseg2 untranslated), `DATA_CACHE_ENABLE=0`, `LOAD_DELAY_SLOT=1` (the instruction after a load reads the old value; LWL/LWR take the pending load; a second load cancels the first, as in DuckStation) and `MULDIV_REPLACE=1` (a later MULT, DIV, MTHI or MTLO wins over a running operation). `ps1_cpu` serves the 1 KB scratchpad (physical `0x1F800000`) from block RAM and stores the cache-control register (`0xFFFE0130`), neither on the external bus. The four `cpu_probe` programs become the graded `load_delay`, `hilo_overlap` and `memory_map` programs and `cpu_probe` is removed; the random generator now exercises load-delay reads (40-80 per program), overlapping HI/LO writes, a kuseg or kseg1 alias, the scratchpad and the cache-control register. `make cpu_trace`: 29 of 29 programs match, plus 620 random and 20 long programs in a wider run; turning any one option back off fails its directed program and 5-10 of 10 random programs. `hvl/ps1_cpu_tb.sv` now honors byte enables (the data cache had hidden that it wrote whole words) and stores each loaded value two instructions after its load. Vivado synthesizes `ps1_cpu` alone for the `xc7a35t` with no errors or critical warnings; the scratchpad takes four RAMB18. | `BUG-044`, `BUG-045`; Gate 1 complete |
-| 1.4 | 2026-11-14 | _pending_ | **Gate 1 trace suite (FEAT-040; BUG-044 and BUG-045 opened).** New `make cpu_trace`, now part of `make sim`: `hvl/ps1_cpu_trace_tb.sv` runs a program on `ps1_cpu` with random bus wait states and writes the instructions leaving aoR3000's execute stage, its register-file writes and its bus stores; `sw/tools/ps1_mips_ref.py`, a new R3000A reference interpreter following DuckStation's rules, writes the same trace, and the two must match. Six self-checking directed programs (`sw/cpu/`: ALU, shifts, multiply/divide with the R3000A edge cases, every branch and jump form, every load/store form at every alignment through the cached and uncached windows, pipeline hazards) and 20 constrained-random programs from `sw/tools/ps1_cpu_random.py` all match, as do 620 more random programs in a wider run. New `make cpu_probe` runs four probes of PS1 CPU behavior; all four show aoR3000 differing: it interlocks loads instead of exposing the load delay slot, lets a running DIV overwrite a later MULT's HI/LO (`BUG-044`), caches kseg0 data, and maps kuseg through a TLB (`BUG-045`). Gate 1 is complete apart from the load delay slot. | Gate 1 (all but `BUG-044`) |
+| 1.19 | 2026-11-20 | _pending_ | **Flat triangles and quads.** `ps1_gpu` draws GP0 20h-23h and 28h-2Bh with DuckStation's coverage (rows top-inclusive and bottom-exclusive, spans from ceil of the left crossing to ceil of the right), exact integer edge walkers, culling at 1024 x 512 and zero area, drawing-area clipping, mask bits and semi-transparency. The reference interpreter computes the spans from exact fractions. New `sw/cpu/tri.S` and `sw/cpu/tri_random.S` (48 random triangles, every pixel compared); 12 of 13 broken variants fail them (the 13th is equivalent). `make sim`: `cpu_trace` 56/56, `system_trace` 41/41. | Gate 5 (part) |
+| 1.18 | 2026-11-20 | _pending_ | **Flat rectangles.** `ps1_gpu` draws GP0 60h-7Bh (untextured; variable, 1x1, 8x8, 16x16) with the draw offset, drawing-area clipping, mask check and set, and the four semi-transparency modes, reading each pixel before writing it; polygons, lines and textured rectangles take their parameter words without drawing. The reference interpreter models them at the same cycles. New `sw/cpu/rect.S`; all 17 broken variants fail it. `make sim`: `cpu_trace` 54/54, `system_trace` 39/39. | Gate 5 (part) |
+| 1.17 | 2026-11-20 | _pending_ | **VRAM and the GP0 FIFO: fill, CPU-to-VRAM, VRAM-to-CPU, copy.** New `hdl/ps1_vram.sv` (1 MB, one write and one read port). `ps1_gpu` puts GP0 through a 16-word FIFO and an executor (one word or pixel per cycle) running 02h, A0h, C0h (GPUREAD waits for each fetched word) and 80h, with the mask bit from E6h; GPUSTAT 25-28 now follow the FIFO and executor, and GP1(01h) empties them. The reference interpreter models the FIFO, executor and VRAM cycle for cycle. New `sw/cpu/vram.S`; 13 of 14 broken variants fail it (the 14th is invisible to the CPU). `make sim`: `cpu_trace` 53/53, `system_trace` 38/38. | Gate 5 (part) |
+| 1.16 | 2026-11-16 | _pending_ | **Gate 5 begins: GPU display control and video timing.** `ps1_gpu` gets GP0 E1h-E6h and 1Fh, GP1 00h-09h and GPU info (10h-1Fh), GPUSTAT for an idle v2 GPU, and the video timing (715909/451584 or 709379/451584 GPU ticks per system clock, 3413/3406 ticks per line, 263/314 lines with a shorter odd interlaced field, fixed hblank, vblank from GP1(07h), the dot clock by width). It drives VBLANK (IRQ0) and the timers' hblank, vblank and dot clock; the benches' port at `0x1F802108` takes the timers' inputs over only with bit 3 set. Both benches instantiate `ps1_gpu`, the monitor timestamps GPU accesses, and the reference interpreter steps a GPU timing model with its timers. New `sw/cpu/gpu.S` and `sw/cpu/gpu_timing.S` (about two frames); `peripherals.S` keeps only the controller I/O stub. All 18 broken variants fail them. `make sim`: `cpu_trace` 52/52, `system_trace` 37/37. Vivado: 232 flip-flops, 267 LUTs. | Gate 5 (part) |
+| 1.15 | 2026-11-16 | _pending_ | **BUG-048 closed: sub-word peripherals take the byte enables; first CD-ROM and SPU registers.** `ps1_spu`, `ps1_cdrom` and `ps1_io` take the CPU's word address, byte enables and 32-bit data and pick registers by lane; `ps1.sv` no longer derives offsets from address bits that are always 0. `ps1_spu` gets a 512-halfword register file with SPUSTAT following SPUCNT's mode; `ps1_cdrom` gets index/status, the parameter FIFO count, interrupt enable and flags (no commands yet). The reference interpreter models both, and `ps1_cpu_trace_tb` instantiates them. New `sw/cpu/cdrom_spu.S`; `peripherals.S` keeps the GPU and I/O stubs. The old adaptation, and 6 of 7 broken register variants, fail it (the 7th is equivalent). `make sim`: `cpu_trace` 50/50, `system_trace` 35/35. | `BUG-048` |
+| 1.14 | 2026-11-15 | `bfe3bba2` | **Root counters.** New `hdl/ps1_timers.sv`: timers 0-2 at `0x1F801100` (count, mode, target; system clock, dot clock, hblank or system clock / 8; ZRET with the target + 2 period, two-cycle holds after writes, FFFFh and target events, pulse/toggle and one-shot/repeat interrupts, read-cleared flags, all sync modes), per psx-spx with DuckStation's choices where it is silent. `ps1.sv` decodes it and wires IRQ4-6 to `ps1_irq`; the GPU timing inputs are tied low until Gate 5. `ps1_irq` commits each access on its first cycle (an I_STAT acknowledge used to apply twice). The trace monitor writes `T` (timed access) and `Q` (interrupt) cycle records; the reference interpreter models the counters edge by edge and steps them to those cycles, so every value read is checked exactly. Both benches drive the GPU timing lines from a port at `0x1F802108`; the system bench's monitor runs on the top level's synchronized reset. New `sw/cpu/timers.S`; 21 of 22 broken variants fail it (the 22nd is equivalent). `make sim`: `cpu_trace` 49/49, `system_trace` 34/34. Vivado: 167 flip-flops, 313 LUTs. | Timers |
+| 1.13 | 2026-11-15 | `bfe3bba2` | **BUG-047 closed: the peripheral stubs answer (BUG-048 opened).** `ps1_gpu`, `ps1_spu`, `ps1_io` and `ps1_cdrom` acknowledge every access a cycle later, read 0, drop writes and hold every output inactive; before, the first access to any of them stalled the CPU for good, and their interrupt lines reached `ps1_cpu` undriven. New `sw/cpu/peripherals.S` (BIOS-style writes, then every access size at each window's ends through kseg1, kuseg and kseg0) stalls the system bench on the old stubs; the reference interpreter, `ps1_cpu_trace_tb` and the trace monitor know the four windows. `make top_lint` treats undriven signals as errors (38 on the old stubs) and now runs first in `make sim`. `make sim` passes: `cpu_trace` 48/48, `system_trace` 33/33. `BUG-048`: `ps1.sv` takes the CD-ROM's register offset and the SPU's halfword from address bits that are always 0, and steers their data through the low lanes only. The cv=2 IR-flag term in `ps1_cpu_coprocessor_2` keeps 32 bits (a lint warning; 30 more GTE programs match). | `BUG-047` |
+| 1.12 | 2026-11-14 | `bfe3bba2` | **GTE colour and lighting commands; MVMVA's cv=2.** `ps1_cpu_coprocessor_2` runs NCS, NCT, NCCS, NCCT, NCDS, NCDT, CC, CDP, DCPL, DPCS, DPCT, INTPL, GPF and GPL as one-step-per-cycle sequences of psx-spx's shared steps (light matrix, colour matrix with BK, colour times IR, depth cue in two halves, GPF/GPL) with the colour FIFO push, and MVMVA's bugged far-colour translation the way DuckStation computes it; all 22 GTE commands now run. The reference interpreter models the same. New `gte_colour` program with hand-worked cases for all fourteen colour commands and a cv=2 case in `gte_cmds`; GTE random programs issue every command (cv=2 included) and read the colour FIFO. Fifteen broken variants each fail. `make cpu_trace` 47/47, `make system_trace` 32/32; with every command in the mix, 300 GTE programs at three wait settings and 10 long ones on `ps1_cpu` and 50 on the `ps1` top match (before cv=2, 290 more GTE and 100 random programs). Vivado maps the GTE to 53 DSP48s. | Gate 4 (opcode set) |
+| 1.11 | 2026-11-14 | `bfe3bba2` | **GTE geometry commands.** `ps1_cpu_coprocessor_2` runs RTPS, RTPT (with the UNR division and depth cueing), NCLIP, AVSZ3, AVSZ4, SQR, OP and MVMVA per psx-spx, busy for the hardware cycle counts; aoR3000 holds COP2 instructions while the GTE is busy. The reference interpreter models the same commands. New `gte_cmds` program with hand-worked cases, and a GTE random mode in `ps1_cpu_random.py` (`--gte`, `CPU_TRACE_GTE_SEEDS`, `SYSTEM_TRACE_GTE_SEEDS`); six broken variants each fail. `make cpu_trace` 46/46, `make system_trace` 31/31; 600 random, 200 GTE and 20 long programs on `ps1_cpu` and 150 on the `ps1` top match. Vivado maps the GTE to 35 DSP48s. The colour and lighting commands are next. | Gate 4 (part) |
+| 1.10 | 2026-11-14 | `bfe3bba2` | **Gate 4 begins: COP2 transfers and the GTE register file.** `ps1_cpu_coprocessor_2` holds the 32 data and 32 control registers with DuckStation's transfer rules (sign- and zero-extended halves, H read back sign-extended, the SXYP FIFO, IRGB/ORGB, LZCS/LZCR, FLAG). aoR3000's new `COP2_ENABLE` option sends MFC2/CFC2 (delayed), MTC2/CTC2, LWC2/SWC2 and commands to its new COP2 port while `SR.CU2` is set; `ps1_cpu` drives its COP2 ports from it, and the CPU trace bench now has a GTE too. The reference interpreter models the registers, and random programs set CU2 and move random values through them. New `gte_regs` program; five broken variants each fail it. `make cpu_trace` 35/35, `make system_trace` 25/25, 720 more random programs match; Vivado synthesizes `ps1_cpu` and the GTE register file (1,907 flip-flops). Commands are not implemented yet. | Gate 4 (register file) |
+| 1.9 | 2026-11-14 | `bfe3bba2` | **BUG-046 closed: the BIOS's instruction-cache flush.** aoR3000's new `CACHE_CONTROL` option holds the cache-control register (`0xFFFE0130`) inside the core, written as the store executes (also with `SR.IsC` set) and output for `ps1_cpu` to read back; bit 11 enables the instruction cache, and with `SR.IsC` and tag test (bit 2) set a store invalidates the line it addresses, through 512 register valid bits. The reference interpreter models the PS1's 4 KB instruction cache, isolated stores and the register. New `icache` program (stale code until a flush, a BIOS-style flush leaving RAM alone, a single-line flush entered mid-line, the cache off); removing the invalidation, invalidating one word or ignoring the enable bit each fails it, and so did writing the register through the bus. `make cpu_trace` 34/34, `make system_trace` 24/24, 700 random programs match; Vivado synthesizes `ps1_cpu`. | `BUG-046` |
+| 1.8 | 2026-11-14 | `bfe3bba2` | **Gate 3 complete: the interrupt controller.** New `hdl/ps1_irq.sv` (`I_STAT` at `0x1F801070` latches rising source edges and clears on written 0 bits, `I_MASK` at `0x1F801074`, the CPU interrupt is set while they share a bit; bits 11-31 read 0; sub-word writes keep the other lanes). `ps1.sv` decodes it and drives `i_irq` from it instead of ORing the peripherals' lines; VBLANK, DMA, timers and lightpen are tied low. Both trace benches put `ps1_irq` in front of the CPU and drive its sources from the `0x1F802104` port; the reference interpreter models the controller; the shared handler and the random programs acknowledge `I_STAT`. New `irq_controller` program; a level-triggered, lane-blind or unmasked variant of `ps1_irq` fails it. `make cpu_trace` 33/33, `make system_trace` 23/23; 620 random programs on `ps1_cpu` and 100 on the `ps1` top match. Vivado synthesizes `ps1_irq` (45 flip-flops). | Gate 3 |
+| 1.7 | 2026-11-14 | `bfe3bba2` | **Gate 3: COP0, exceptions and interrupts checked against the reference model.** `sw/tools/ps1_mips_ref.py` models COP0 (SR, Cause, EPC, BadVAddr, PRId 2, MFC0 delayed, MTC0 masks, RFE) and every exception the PS1 takes without a GTE (Int, AdEL, AdES, Syscall, Break, RI, CpU, Ov), and the traces gain an `X` stream (code, BD, EPC, BadVAddr); the monitor no longer logs an instruction an exception kills in execute. Interrupts are replayed: the RTL runs first and the model takes each interrupt at the same instruction, checking it was pending and enabled. New directed programs `cop0`, `exceptions` and `interrupts` with a shared handler (`sw/cpu/ps1_cpu_exc.inc`); the benches drive `i_irq` from a port at `0x1F802104`. Random programs now raise interrupts too (9,196 across 600 programs, all matched), and the generator keeps values an interrupt could change out of branch decisions. aoR3000: `PRID` option, MFC0 in `LOAD_DELAY_SLOT`, and four R3000 fixes (BadVAddr on address errors, Cause write mask, IP0/IP1 kept on exception entry, Cause.BD and EPC after branches not taken). `make cpu_trace` 32/32, `make system_trace` 22/22. | Gate 3 (all but the interrupt controller) |
+| 1.6 | 2026-11-14 | `bfe3bba2` | **Gate 2 system trace; open-bus responder; RAM mirrors (BUG-047 opened).** New `make system_trace`, part of `make sim`: `hvl/ps1_trace_tb.sv` runs the Gate 1 programs on the `ps1` top level, with each program loaded into `ps1_bios` through `BIOS_FILE` and main RAM preloaded into `ps1_ram`, and checks the trace against the reference interpreter; all 19 programs match, and a `ps1_ram` byte-lane bug fails `memory` and every random program. The trace logic moves to `hvl/ps1_cpu_trace_monitor.sv`, shared with `ps1_cpu_trace_tb`. `ps1.sv`: main RAM decodes up to `0x007FFFFF` (2 MB mirrored four times, as on the PS1), and an open-bus responder acknowledges any access no slave decodes, and writes to the BIOS, a cycle later (reads `0xFFFFFFFF`); before, any such access stalled the CPU for good. `memory_map.S` gains a RAM-mirror store and a kuseg read of the BIOS. `run_cpu_trace.py` gains `--bios-file` and `--label`. `BUG-047`: the GPU, SPU, I/O and CD-ROM stubs drive no outputs. | Gate 2: byte lanes through `ps1_ram` |
+| 1.5 | 2026-11-14 | `bfe3bba2` | **The PS1's CPU, not an R3000 (BUG-044 and BUG-045 closed, BUG-046 opened).** aoR3000 gains four parameters, upstream behavior by default ([aoR3000 README](../../cpu/aor3000/README.md#ps1-options)); `ps1_cpu` sets `TLB_ENABLE=0` (kuseg, kseg0 and kseg1 map to `vaddr & 0x1FFFFFFF`, kseg2 untranslated), `DATA_CACHE_ENABLE=0`, `LOAD_DELAY_SLOT=1` (the instruction after a load reads the old value; LWL/LWR take the pending load; a second load cancels the first, as in DuckStation) and `MULDIV_REPLACE=1` (a later MULT, DIV, MTHI or MTLO wins over a running operation). `ps1_cpu` serves the 1 KB scratchpad (physical `0x1F800000`) from block RAM and stores the cache-control register (`0xFFFE0130`), neither on the external bus. The four `cpu_probe` programs become the graded `load_delay`, `hilo_overlap` and `memory_map` programs and `cpu_probe` is removed; the random generator now exercises load-delay reads (40-80 per program), overlapping HI/LO writes, a kuseg or kseg1 alias, the scratchpad and the cache-control register. `make cpu_trace`: 29 of 29 programs match, plus 620 random and 20 long programs in a wider run; turning any one option back off fails its directed program and 5-10 of 10 random programs. `hvl/ps1_cpu_tb.sv` now honors byte enables (the data cache had hidden that it wrote whole words) and stores each loaded value two instructions after its load. Vivado synthesizes `ps1_cpu` alone for the `xc7a35t` with no errors or critical warnings; the scratchpad takes four RAMB18. | `BUG-044`, `BUG-045`; Gate 1 complete |
+| 1.4 | 2026-11-14 | `bfe3bba2` | **Gate 1 trace suite (FEAT-040; BUG-044 and BUG-045 opened).** New `make cpu_trace`, now part of `make sim`: `hvl/ps1_cpu_trace_tb.sv` runs a program on `ps1_cpu` with random bus wait states and writes the instructions leaving aoR3000's execute stage, its register-file writes and its bus stores; `sw/tools/ps1_mips_ref.py`, a new R3000A reference interpreter following DuckStation's rules, writes the same trace, and the two must match. Six self-checking directed programs (`sw/cpu/`: ALU, shifts, multiply/divide with the R3000A edge cases, every branch and jump form, every load/store form at every alignment through the cached and uncached windows, pipeline hazards) and 20 constrained-random programs from `sw/tools/ps1_cpu_random.py` all match, as do 620 more random programs in a wider run. New `make cpu_probe` runs four probes of PS1 CPU behavior; all four show aoR3000 differing: it interlocks loads instead of exposing the load delay slot, lets a running DIV overwrite a later MULT's HI/LO (`BUG-044`), caches kseg0 data, and maps kuseg through a TLB (`BUG-045`). Gate 1 is complete apart from the load delay slot. | Gate 1 (all but `BUG-044`) |
 | 1.3 | 2026-11-01 | _pending_ | **ASIC preparation (VER-018).** `make librelane_prepare` now elaborates `ps1`: the Makefile sets `LIBRELANE_TOP := $(FPGA_SYNTH_TOP)`, adds `PS1_HDL_FILES` to the LibreLane source list (they stay out of `VERILOG_HDL_FILES`, which the smoke benches compile) and passes `--allow-use-before-declare` for the embedded aoR3000. Before, the target named the `ps1` top without its source and the repository aggregate counted the unit as passing with no top prepared. | `VER-018` (part) |
 | 1.2 | 2026-10-25 | _pending_ | **File list in `inc/`.** The unit's file lists move from the Makefile to `inc/ps1_filelist.mk`, which includes the `aoR3000` core's list (its RTL now under `cpu/aor3000/hdl/`), so the unit meets the repository unit contract. `make sim` and `make top_lint` give the same results. | BUG-013 (part) |
 | 1.1 | 2026-10-13 | `e235f1f6`, `37f72ad5`, `cdc4571e` | **FPGA synthesis; block-RAM main memory.** The Makefile gains the shared `xilinx_synth` / `altera_synth` targets with top `ps1`, built from the `aoR3000` sources and `hdl/*.sv`. `BIOS_FILE` is an untyped parameter in `ps1` and `ps1_bios`, because Quartus cannot pass a string-typed parameter to `$readmemh`. `ps1_ram` stores one byte-wide memory per lane and resets neither the memory nor its read register, so both tools map it to block RAM; `o_rdat` is no longer cleared by reset. Both tools complete synthesis: Vivado on the `xcku035`, which the Makefile selects because the main RAM needs 512 RAMB36 (520 of 540 block RAM tiles used), reporting the still-empty `ps1_gpu`, `ps1_spu`, `ps1_io` and `ps1_cdrom` as black boxes; Quartus with an empty netlist, since nothing reaches a top-level output yet. `make sim` passes. | _none_ |

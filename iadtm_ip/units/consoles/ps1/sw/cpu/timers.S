@@ -5,8 +5,9 @@
 // ones timing cannot change (flags, interrupts, counts of external clock edges, whether
 // a counter moves); the trace comparison checks every value read exactly, with the
 // reference model stepping its counters to the cycles in the RTL trace's T records.
-// The bench's port at 0x1F802108 drives the GPU timing lines: bit 0 hblank, bit 1
-// vblank, bit 2 the dot clock.
+// The bench's port at 0x1F802108 drives the GPU timing lines in place of the GPU's
+// (bit 3 set): bit 0 hblank, bit 1 vblank, bit 2 the dot clock. gpu_timing.S checks
+// the timers on the GPU's own timing.
 //---------------------------------------------------------------------------------------
 #include "ps1_cpu_test.inc"
 #include "ps1_cpu_exc.inc"
@@ -48,9 +49,9 @@
     sw    $t0, \off($s0)
 .endm
 
-// Set the GPU timing lines. Clobbers $t0.
+// Drive the timers' GPU timing lines from the bench. Clobbers $t0.
 .macro LINES value
-    li    $t0, \value
+    li    $t0, (\value) | 8
     sw    $t0, GPU_PORT($s2)
 .endm
 
@@ -105,6 +106,7 @@ main:
     EXC_INIT
     li    $s0, 0xBF801000
     li    $s2, 0xBF802000
+    LINES 0                          // the bench drives the timing lines from here on
 
     // Reset: each mode reads 0x400 (no interrupt requested, nothing reached), the
     // targets 0, and the counters run on the system clock

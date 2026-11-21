@@ -15,9 +15,58 @@
 //      separate write-only port so a future DMA controller can drive it
 //      without going through the programmed-I/O bus slave port.
 //
-//      Stub (BUG-047): until Gate 5 gives this block its registers, every
-//      access is acknowledged a cycle later, writes are dropped, reads return 0,
-//      and every output holds its inactive level.
+//      Gate 5 so far: display control, video timing, VRAM (ps1_vram) and the GP0
+//      commands that need no rasterizer; nothing is drawn or displayed yet. The
+//      registers follow psx-spx and DuckStation for a v2 GPU (GPU info index 7
+//      reads 2; GPUSTAT bit 13 reads 1 while interlace is off):
+//        * GP0 words go through a 16-word FIFO (a word that finds it full is
+//          dropped) to an executor that takes one word or writes one pixel per
+//          cycle: E1h-E6h set the rendering attributes (GPUSTAT 0-12 and 15), 1Fh
+//          raises the interrupt, 02h fills a rectangle (x down and width up to 16
+//          pixels, the 24-bit colour cut to 15 bits, no mask bit), A0h writes the
+//          CPU's pixels (two per word; an odd width drops the last word's second),
+//          C0h sends VRAM to the CPU through GPUREAD (each read waits until its two
+//          pixels are fetched, in raster order), and 80h copies a rectangle (two
+//          cycles a pixel). A0h and 80h set bit 15 when E6h bit 0 is set; E6h bit 1
+//          (skip masked pixels) applies to drawing only. Rectangles wrap around VRAM.
+//        * Flat rectangles (60h-7Bh without the texture bit; variable, 1x1, 8x8 and
+//          16x16): the vertex plus the E5h offset, truncated to 11 signed bits, is
+//          clipped to the E3h/E4h drawing area (inclusive); each pixel is read, then
+//          written unless E6h bit 1 is set and it has bit 15, opaque or blended by
+//          E1h bits 5-6 (B/2+F/2, B+F, B-F, B+F/4, clamped), with E6h bit 0 as bit 15.
+//        * Flat triangles and quads (20h-23h, 28h-2Bh; a quad is (v0,v1,v2) and
+//          (v1,v2,v3)): vertex + offset, culled at 1024 or more wide, 512 or more
+//          high, or zero area; rows y0 <= y < y2 of the y-sorted vertices, and on
+//          each row ceil(left crossing) <= x < ceil(right crossing), as DuckStation
+//          draws them. Each edge is walked with an integer and a remainder; each
+//          span is clipped to the drawing area and drawn like a rectangle row (no
+//          dithering for flat polygons; the 480i skip of the displayed field's
+//          rows is not applied yet).
+//        * Shaded or textured polygons, lines and textured rectangles are not drawn yet but take their
+//          parameter words (a polyline runs to a 5xxx5xxx word where a vertex, or a
+//          shaded vertex's colour, starts), so the FIFO stays in step. Other GP0
+//          words are one-word no-ops.
+//        * GP1 00h resets the registers (GPUSTAT 14802000h, display ranges
+//          200h-C00h and 10h-100h) but not the timing, GPUREAD or 09h; 02h
+//          acknowledges the interrupt; 03h-09h set the display enable, DMA
+//          direction, display start and ranges, mode and VRAM size; 10h-1Fh latch
+//          GPU info into GPUREAD (index 2-5: the E2h-E5h values, 7: 2, 8: 0, others
+//          keep the latch). Other GP1 commands do nothing.
+//        * GPUSTAT 26 is idle (FIFO empty, nothing running), 27 a VRAM-to-CPU
+//          transfer under way, 28 ready for DMA (not filling, copying or sending,
+//          FIFO not full), 25 the DMA request by direction (FIFO: not full; CPU-to-
+//          GP0: bit 28; GPUREAD: bit 27). GP1 01h, and 00h, empty the FIFO and stop
+//          the command.
+//      Video timing: the video clock runs at 715909/451584 (NTSC) or
+//      709379/451584 (PAL) GPU ticks per system clock (53.693175 or 53.203425 MHz
+//      over 33.8688 MHz), with 3413 or 3406 ticks per scanline and 263 or 314
+//      scanlines per frame, one fewer in the odd interlaced field. hblank covers
+//      ticks 0-487 and 3288 (NTSC) or 3300 (PAL) on; vblank starts on reaching
+//      GP1(07h)'s Y2 and ends on reaching Y1, so a Y2 past the frame stops it. The
+//      dot clock is the video clock / 10, 8, 5, 4 or 7 (256, 320, 512, 640, 368
+//      wide). GPUSTAT 31 is 0 in vblank, the field in 480i, and otherwise the
+//      parity of the VRAM row on display. From power-up the timing starts at line
+//      16, the first displayed line, outside vblank.
 //---------------------------------------------------------------------------------------
 `default_nettype none
 module ps1_gpu
@@ -51,28 +100,846 @@ module ps1_gpu
     output wire  [ 7:0] o_vga_g,        // VGA green signal (8-bit)
     output wire  [ 7:0] o_vga_b,        // VGA blue signal (8-bit)
     //----------------------------------//-----------------------------------------------
+    // Video timing (to the timers and the interrupt controller)
+    //----------------------------------//-----------------------------------------------
+    output wire         o_hblank,       // Horizontal blank (timer 0 gate, timer 1 clock)
+    output wire         o_vblank,       // Vertical blank (timer 1 gate, IRQ0 on its rise)
+    output wire         o_dot,          // One-cycle pulse per dot (timer 0 clock)
+    //----------------------------------//-----------------------------------------------
     // Interrupt                        // Descriptions
     //----------------------------------//-----------------------------------------------
     output wire         o_irq           // GPU interrupt request (IRQ1, active high)
 );
 
-    // Inputs the stub ignores
-    wire w_unused = &{1'b0, i_gp1, i_wdat, i_dma_wr, i_dma_wdat};
+    //-----------------------------------------------------------------------------------
+    // Constants
+    //-----------------------------------------------------------------------------------
+    // GPU ticks per system clock: the video clock over the CPU clock, 53.693175 MHz
+    // (NTSC) or 53.203425 MHz (PAL) over 33.8688 MHz, as 715909 or 709379 / 451584
+    localparam logic [20:0] TICK_DEN      = 21'd451584;
+    localparam logic [20:0] TICK_NUM_NTSC = 21'd715909;
+    localparam logic [20:0] TICK_NUM_PAL  = 21'd709379;
+    localparam logic [11:0] LINE_NTSC     = 12'd3413;   // GPU ticks per scanline
+    localparam logic [11:0] LINE_PAL      = 12'd3406;
+    localparam logic [ 8:0] FRAME_NTSC    = 9'd263;     // scanlines per frame (field)
+    localparam logic [ 8:0] FRAME_PAL     = 9'd314;
+    localparam logic [11:0] HBLANK_END    = 12'd488;    // hblank: ticks before this ...
+    localparam logic [11:0] HBLANK_NTSC   = 12'd3288;   // ... and from this one on
+    localparam logic [11:0] HBLANK_PAL    = 12'd3300;
+    localparam logic [ 8:0] RESET_LINE    = 9'd16;      // GP1(07h)'s reset Y1
 
-    // Same registered acknowledgement as ps1_ram: high from the second cycle of an access
-    always_ff @(posedge i_clk or negedge i_rst_n) begin
-        if (!i_rst_n) o_ack <= 1'b0;
-        else          o_ack <= i_sel && (i_we || i_re);
+    //-----------------------------------------------------------------------------------
+    // State
+    //-----------------------------------------------------------------------------------
+    // Rendering attributes (GP0 E1h-E6h)
+    logic [13:0] r_draw_mode;           // E1h
+    logic [19:0] r_tex_window;          // E2h
+    logic [19:0] r_area_tl;             // E3h
+    logic [19:0] r_area_br;             // E4h
+    logic [21:0] r_offset;              // E5h
+    logic [ 1:0] r_mask;                // E6h
+    // Display control (GP1)
+    logic        r_irq;                 // GPUSTAT 24: GP0(1Fh), acknowledged by GP1(02h)
+    logic        r_display_off;         // GPUSTAT 23
+    logic [ 1:0] r_dma_dir;             // GPUSTAT 29-30
+    logic [ 9:0] r_disp_x;              // GP1(05h)
+    logic [ 9:0] r_disp_y;
+    logic [11:0] r_h1;                  // GP1(06h)
+    logic [11:0] r_h2;
+    logic [ 9:0] r_v1;                  // GP1(07h)
+    logic [ 9:0] r_v2;
+    logic [ 7:0] r_mode;                // GP1(08h)
+    logic        r_vram_2mb;            // GP1(09h)
+    logic [31:0] r_gpuread;             // GPUREAD latch
+    // Video timing
+    logic [20:0] r_frac;                // GPU tick remainder, over TICK_DEN
+    logic [11:0] r_tick;                // GPU tick in the scanline
+    logic [ 8:0] r_line;                // scanline in the frame
+    logic        r_field;               // interlace field (1 = odd, the shorter one)
+    logic        r_vblank;
+    logic        r_hblank;
+    logic [ 3:0] r_dot_phase;           // GPU ticks into the current dot
+    logic        r_dot;                 // one-cycle pulse per dot
+    // GP0 command FIFO and executor
+    localparam logic [4:0] S_IDLE = 5'd0, S_PARAM = 5'd1, S_SETUP = 5'd2, S_FILL = 5'd3,
+                           S_WRITE_LO = 5'd4, S_WRITE_HI = 5'd5, S_READ_A = 5'd6,
+                           S_READ_B = 5'd7, S_READ_C = 5'd8, S_READ_W = 5'd9,
+                           S_COPY_R = 5'd10, S_COPY_W = 5'd11, S_SKIP = 5'd12,
+                           S_RECT_R = 5'd13, S_RECT_W = 5'd14, S_PREP = 5'd15,
+                           S_EDGE0 = 5'd16, S_EDGE1 = 5'd17, S_EDGE2 = 5'd18,
+                           S_ROW = 5'd19, S_STEP = 5'd20;
+    logic [31:0] r_fifo [0:15];
+    logic [ 3:0] r_rptr;
+    logic [ 3:0] r_wptr;
+    logic [ 4:0] r_count;               // words in the FIFO (0-16)
+    logic [ 4:0] r_state;
+    logic [ 7:0] r_cmd;
+    logic [ 1:0] r_pidx;                // parameter being collected
+    logic [31:0] r_p0;                  // parameters
+    logic [31:0] r_p1;
+    logic [31:0] r_p2;
+    logic [31:0] r_p3;
+    // Flat triangles: sorted vertices (offset added), and three edge walkers that hold
+    // the exact crossing at the current row as an integer and a remainder over dy
+    logic        r_tri;                 // second triangle of a quad
+    logic        r_poly;                // the span being drawn belongs to a triangle
+    logic signed [12:0] r_tx0, r_tx1, r_tx2;
+    logic signed [12:0] r_ty0, r_ty1, r_ty2;
+    logic        r_right;               // the short edges are on the right
+    logic signed [12:0] r_row;
+    logic signed [12:0] r_lx, r_ux, r_bx;     // long, upper short, lower short: x
+    logic [ 8:0] r_lr, r_ur, r_br;            // remainders
+    logic signed [12:0] r_lq, r_uq, r_bq;     // floor(dx / dy)
+    logic [ 8:0] r_lm, r_um, r_bm;            // dx mod dy
+    logic [ 8:0] r_ld, r_ud, r_bd;            // dy
+    logic [15:0] r_color;               // fill colour, 15-bit
+    logic [ 9:0] r_x0;                  // destination rectangle (VRAM wraps)
+    logic [ 8:0] r_y0;
+    logic [ 9:0] r_sx0;                 // copy source
+    logic [ 8:0] r_sy0;
+    logic [10:0] r_w;                   // width 1-1024
+    logic [10:0] r_cx;                  // position in the rectangle
+    logic [ 9:0] r_cy;
+    logic [19:0] r_left;                // pixels still to write, or to fetch
+    logic [15:0] r_hi;                  // CPU-to-VRAM: the word's second pixel
+    logic [15:0] r_rd_lo;               // VRAM-to-CPU: the word's first pixel
+    logic [ 3:0] r_skip;                // parameter words of a command not drawn yet
+    logic        r_polyline;            // ... then words up to a 5xxx5xxx terminator
+    logic        r_poly_shaded;         // ... a shaded polyline checks every other word
+    logic        r_poly_slot;           // the next word starts a vertex
+    logic        r_semi;                // semi-transparent rectangle
+
+    //-----------------------------------------------------------------------------------
+    // Bus decode
+    //-----------------------------------------------------------------------------------
+    wire         w_access  = i_sel && (i_we || i_re);
+    // A GPUREAD read waits (no acknowledgement) while the next VRAM word is fetched
+    wire         w_fetching = (r_state == S_READ_A) || (r_state == S_READ_B) || (r_state == S_READ_C);
+    wire         w_hold    = i_re && !i_gp1 && w_fetching;
+    wire         w_commit  = w_access && !o_ack && !w_hold;
+    wire         w_gp0     = w_commit && i_we && !i_gp1;
+    wire         w_gp1     = w_commit && i_we && i_gp1;
+    wire         w_gpuread = w_commit && i_re && !i_gp1;
+    wire  [ 7:0] w_cmd     = i_wdat[31:24];
+
+    // GP0 FIFO: a word that arrives with 16 waiting is dropped
+    wire         w_push    = w_gp0 && (r_count != 5'd16);
+    wire  [31:0] w_head    = r_fifo[r_rptr];
+    wire         w_have    = (r_count != 5'd0);
+    wire         w_reading = w_fetching || (r_state == S_READ_W);
+    wire         w_busy    = w_reading || (r_state == S_FILL) || (r_state == S_COPY_R)
+                             || (r_state == S_COPY_W) || (r_state == S_RECT_R)
+                             || (r_state >= S_PREP)
+                             || (r_state == S_RECT_W);
+    logic        w_pop;
+
+    // Semi-transparency on 5-bit channels (E1h bits 5-6): B/2 + F/2, B + F, B - F,
+    // B + F/4, each clamped to 0-31
+    function automatic logic [14:0] blend(input logic [14:0] b, input logic [14:0] f,
+                                          input logic [1:0] mode);
+        for (int c = 0; c < 3; c++) begin
+            logic [6:0] bc, fc, r;
+            bc = 7'(b[5*c +: 5]);
+            fc = 7'(f[5*c +: 5]);
+            case (mode)
+                2'd0:    r = (bc + fc) >> 1;
+                2'd1:    r = bc + fc;
+                2'd2:    r = (bc > fc) ? bc - fc : 7'd0;
+                default: r = bc + (fc >> 2);
+            endcase
+            blend[5*c +: 5] = (r > 7'd31) ? 5'd31 : r[4:0];
+        end
+    endfunction
+
+    function automatic logic signed [12:0] sext11(input logic [10:0] v);
+        return 13'(signed'(v));
+    endfunction
+
+    //-----------------------------------------------------------------------------------
+    // Flat triangles. Coverage is DuckStation's: rows y0 <= y < y2 of the y-sorted
+    // vertices, and on each row ceil(left crossing) <= x < ceil(right crossing), which its
+    // 32.32 edge stepping gives exactly (crossings are k/dy with dy <= 511, never within
+    // its 2^-20 rounding of an integer). Triangles 1024 or more pixels wide or 512 or more
+    // high, or of zero area, are not drawn.
+    //-----------------------------------------------------------------------------------
+    // One edge row: x + floor(dx/dy), plus one when the remainder passes dy
+    function automatic logic [21:0] edge_step(input logic signed [12:0] x, input logic [8:0] rem,
+                                              input logic signed [12:0] q, input logic [8:0] m,
+                                              input logic [8:0] d);
+        logic [9:0] sum;
+        logic       carry;
+        sum   = 10'(rem) + 10'(m);
+        carry = sum >= 10'(d);
+        return {x + q + 13'(carry), carry ? 9'(sum - 10'(d)) : sum[8:0]};
+    endfunction
+
+    // Current triangle's vertices with the E5h offset
+    logic signed [12:0] w_vx [0:2];
+    logic signed [12:0] w_vy [0:2];
+    logic signed [12:0] w_sx0, w_sx1, w_sx2, w_sy0, w_sy1, w_sy2;
+    logic        w_tri_draw;
+    logic        w_tri_right;
+    always_comb begin
+        logic [31:0] v [0:2];
+        logic signed [12:0] tx, ty, minx, maxx, miny, maxy;
+        logic signed [25:0] cross_a, cross_b;
+        tx = '0;  ty = '0;
+        v[0] = r_tri ? r_p1 : r_p0;
+        v[1] = r_tri ? r_p2 : r_p1;
+        v[2] = r_tri ? r_p3 : r_p2;
+        for (int i = 0; i < 3; i++) begin
+            w_vx[i] = sext11(v[i][10:0])  + sext11(r_offset[10:0]);
+            w_vy[i] = sext11(v[i][26:16]) + sext11(r_offset[21:11]);
+        end
+        // Sort by y: swap(1,2) if y2 < y1, swap(0,1) if y1 < y0, swap(1,2) if y2 < y1
+        w_sx0 = w_vx[0];  w_sy0 = w_vy[0];
+        w_sx1 = w_vx[1];  w_sy1 = w_vy[1];
+        w_sx2 = w_vx[2];  w_sy2 = w_vy[2];
+        if (w_sy2 < w_sy1) begin tx = w_sx1; ty = w_sy1; w_sx1 = w_sx2; w_sy1 = w_sy2; w_sx2 = tx; w_sy2 = ty; end
+        if (w_sy1 < w_sy0) begin tx = w_sx0; ty = w_sy0; w_sx0 = w_sx1; w_sy0 = w_sy1; w_sx1 = tx; w_sy1 = ty; end
+        if (w_sy2 < w_sy1) begin tx = w_sx1; ty = w_sy1; w_sx1 = w_sx2; w_sy1 = w_sy2; w_sx2 = tx; w_sy2 = ty; end
+        minx = w_vx[0]; maxx = w_vx[0];
+        for (int i = 1; i < 3; i++) begin
+            if (w_vx[i] < minx) minx = w_vx[i];
+            if (w_vx[i] > maxx) maxx = w_vx[i];
+        end
+        miny = w_sy0;  maxy = w_sy2;
+        // (x1 - x0)(y2 - y0) against (x2 - x0)(y1 - y0): the sign says which side v1 is on
+        cross_a = 26'(w_sx1 - w_sx0) * 26'(w_sy2 - w_sy0);
+        cross_b = 26'(w_sx2 - w_sx0) * 26'(w_sy1 - w_sy0);
+        w_tri_draw  = (maxx - minx < 13'sd1024) && (maxy - miny < 13'sd512)
+                      && (w_sy0 != w_sy2) && (cross_a != cross_b);
+        // the short edges are right of the long one when v1 is
+        w_tri_right = (w_sy1 == w_sy0) ? (w_sx1 > w_sx0) : (cross_a > cross_b);
     end
 
-    assign o_rdat      = 32'd0;
+    // The edge divider: floor(dx / dy) and dx mod dy for the edge being set up
+    logic signed [12:0] w_div_q;
+    logic [ 8:0] w_div_r;
+    logic [ 8:0] w_div_d;
+    always_comb begin
+        logic signed [12:0] dx;
+        logic [11:0] mag, quo;
+        logic [ 8:0] rem;
+        case (r_state)
+            S_EDGE0: begin dx = r_tx2 - r_tx0; w_div_d = 9'(r_ty2 - r_ty0); end
+            S_EDGE1: begin dx = r_tx1 - r_tx0; w_div_d = 9'(r_ty1 - r_ty0); end
+            default: begin dx = r_tx2 - r_tx1; w_div_d = 9'(r_ty2 - r_ty1); end
+        endcase
+        mag = dx[12] ? 12'(-dx) : 12'(dx);
+        if (w_div_d == 9'd0) begin
+            quo = 12'd0;  rem = 9'd0;
+        end else begin
+            quo = mag / 12'(w_div_d);
+            rem = 9'(mag % 12'(w_div_d));
+        end
+        if (!dx[12] || rem == 9'd0) begin
+            w_div_q = dx[12] ? -13'(quo) : 13'(quo);
+            w_div_r = rem;
+        end else begin
+            w_div_q = -13'(quo) - 13'sd1;
+            w_div_r = w_div_d - rem;
+        end
+    end
+
+    // This row's span
+    logic signed [12:0] w_span_x0;
+    logic [10:0] w_span_w;
+    logic        w_span_draw;
+    always_comb begin
+        logic signed [12:0] lc, sc, left, right, x0, x1;
+        logic        upper;
+        upper = (r_row < r_ty1);
+        lc = r_lx + 13'(r_lr != 9'd0);                                  // ceil of each edge
+        sc = upper ? (r_ux + 13'(r_ur != 9'd0)) : (r_bx + 13'(r_br != 9'd0));
+        left  = r_right ? lc : sc;
+        right = r_right ? sc : lc;
+        x0 = (left > $signed({3'b000, r_area_tl[9:0]})) ? left : $signed({3'b000, r_area_tl[9:0]});
+        x1 = (right - 13'sd1 < $signed({3'b000, r_area_br[9:0]})) ? right - 13'sd1
+                                                                  : $signed({3'b000, r_area_br[9:0]});
+        w_span_x0   = x0;
+        w_span_w    = 11'(x1 - x0 + 13'sd1);
+        w_span_draw = (x0 <= x1) && (r_row >= $signed({3'b000, r_area_tl[19:10]}))
+                      && (r_row <= $signed({3'b000, r_area_br[19:10]}));
+    end
+
+    // VRAM ports
+    logic        w_vram_we;
+    logic [18:0] w_vram_waddr;
+    logic [15:0] w_vram_wdat;
+    logic        w_vram_re;
+    logic [18:0] w_vram_raddr;
+    logic [15:0] w_vram_rdat;
+    wire  [ 9:0] w_px  = r_x0 + r_cx[9:0];                 // destination pixel
+    wire  [ 8:0] w_py  = r_y0 + r_cy[8:0];
+    wire  [ 9:0] w_spx = r_sx0 + r_cx[9:0];                // copy source pixel
+    wire  [ 8:0] w_spy = r_sy0 + r_cy[8:0];
+    wire  [15:0] w_mask_bit = {r_mask[0], 15'd0};          // E6h bit 0: set the mask bit
+    wire         w_last = (r_left == 20'd1);
+
+    wire         w_pal       = r_mode[3];
+    wire         w_interlace = r_mode[5];
+    wire         w_480i      = r_mode[5] && r_mode[2];
+
+    // GPUSTAT
+    logic        w_odd_line;
+    logic        w_dreq;
+    logic [31:0] w_gpustat;
+    always_comb begin
+        if (r_vblank)    w_odd_line = 1'b0;
+        else if (w_480i) w_odd_line = r_field;
+        else             w_odd_line = r_disp_y[0] ^ r_line[0] ^ r_v1[0];
+        case (r_dma_dir)
+            2'd0:    w_dreq = 1'b0;
+            2'd1:    w_dreq = (r_count != 5'd16);             // FIFO not full
+            2'd2:    w_dreq = !w_busy && (r_count != 5'd16);  // bit 28
+            default: w_dreq = w_reading;                      // bit 27
+        endcase
+        // 28: ready for DMA (not filling, copying or reading, FIFO not full); 27: a
+        // VRAM-to-CPU transfer is under way; 26: idle (FIFO empty, nothing running)
+        w_gpustat = {w_odd_line, r_dma_dir, !w_busy && (r_count != 5'd16), w_reading,
+                     (r_count == 5'd0) && (r_state == S_IDLE), w_dreq, r_irq, r_display_off,
+                     r_mode[5], r_mode[4], r_mode[3], r_mode[2], r_mode[1:0], r_mode[6],
+                     r_draw_mode[11], r_mode[7], w_interlace ? r_field : 1'b1, r_mask,
+                     r_draw_mode[10:0]};
+    end
+
+    //-----------------------------------------------------------------------------------
+    // Video timing: one or two GPU ticks per system clock
+    //-----------------------------------------------------------------------------------
+    logic [20:0] w_frac_next;
+    logic [ 1:0] w_ticks;
+    logic [11:0] w_tick_next;
+    logic [ 8:0] w_line_next;
+    logic        w_field_next;
+    logic        w_vblank_next;
+    logic [ 3:0] w_dot_phase_next;
+    logic        w_dot_next;
+    always_comb begin
+        logic [20:0] sum;
+        logic [12:0] tick_sum;
+        logic [ 8:0] frame;
+        logic [ 3:0] divider;
+        logic [ 4:0] dot_sum;
+        sum = r_frac + (w_pal ? TICK_NUM_PAL : TICK_NUM_NTSC);
+        if (sum >= 21'(2 * TICK_DEN)) begin
+            w_ticks = 2'd2;  w_frac_next = sum - 21'(2 * TICK_DEN);
+        end else begin
+            w_ticks = 2'd1;  w_frac_next = sum - TICK_DEN;
+        end
+        tick_sum      = 13'(r_tick) + 13'(w_ticks);
+        frame         = (w_pal ? FRAME_PAL : FRAME_NTSC) - 9'(w_interlace && r_field);
+        w_line_next   = r_line;
+        w_field_next  = r_field;
+        w_vblank_next = r_vblank;
+        if (tick_sum >= 13'(w_pal ? LINE_PAL : LINE_NTSC)) begin
+            w_tick_next = 12'(tick_sum - 13'(w_pal ? LINE_PAL : LINE_NTSC));
+            if (r_line + 9'd1 >= frame) begin
+                w_line_next  = 9'd0;
+                w_field_next = w_interlace ? !r_field : r_field;
+            end else begin
+                w_line_next  = r_line + 9'd1;
+            end
+            // vblank ends at Y1 and starts at Y2 (Y2 wins a tie)
+            if (10'(w_line_next) == r_v1) w_vblank_next = 1'b0;
+            if (10'(w_line_next) == r_v2) w_vblank_next = 1'b1;
+        end else begin
+            w_tick_next = tick_sum[11:0];
+        end
+        // Dot clock: the video clock / 10, 8, 5, 4 (256-640 wide) or 7 (368 wide)
+        if (r_mode[6]) divider = 4'd7;
+        else begin
+            case (r_mode[1:0])
+                2'd0: divider = 4'd10;
+                2'd1: divider = 4'd8;
+                2'd2: divider = 4'd5;
+                default: divider = 4'd4;
+            endcase
+        end
+        dot_sum = 5'(r_dot_phase) + 5'(w_ticks);
+        w_dot_next       = dot_sum >= 5'(divider);
+        w_dot_phase_next = w_dot_next ? 4'(dot_sum - 5'(divider)) : dot_sum[3:0];
+    end
+
+    //-----------------------------------------------------------------------------------
+    // Executor: VRAM ports and FIFO pops
+    //-----------------------------------------------------------------------------------
+    always_comb begin
+        w_pop        = 1'b0;
+        w_vram_we    = 1'b0;
+        w_vram_waddr = {w_py, w_px};
+        w_vram_wdat  = 16'd0;
+        w_vram_re    = 1'b0;
+        w_vram_raddr = {w_py, w_px};
+        case (r_state)
+            S_IDLE, S_PARAM: w_pop = w_have;
+            S_FILL: begin
+                w_vram_we   = 1'b1;
+                w_vram_wdat = r_color;
+            end
+            S_WRITE_LO: begin
+                w_pop       = w_have;
+                w_vram_we   = w_have;
+                w_vram_wdat = w_head[15:0] | w_mask_bit;
+            end
+            S_WRITE_HI: begin
+                w_vram_we   = 1'b1;
+                w_vram_wdat = r_hi | w_mask_bit;
+            end
+            S_READ_A, S_READ_B: w_vram_re = 1'b1;
+            S_COPY_R: begin
+                w_vram_re    = 1'b1;
+                w_vram_raddr = {w_spy, w_spx};
+            end
+            S_COPY_W: begin
+                w_vram_we   = 1'b1;
+                w_vram_wdat = w_vram_rdat | w_mask_bit;
+            end
+            S_SKIP: w_pop = w_have;
+            S_RECT_R: w_vram_re = 1'b1;
+            S_RECT_W: begin                     // E6h bit 1: leave masked pixels alone
+                w_vram_we   = !(r_mask[1] && w_vram_rdat[15]);
+                w_vram_wdat = (r_semi ? {1'b0, blend(w_vram_rdat[14:0], r_color[14:0], r_draw_mode[6:5])}
+                                      : r_color) | w_mask_bit;
+            end
+            default: ;
+        endcase
+    end
+
+    ps1_vram u_vram (
+        .i_clk   ( i_clk        ),
+        .i_we    ( w_vram_we    ),
+        .i_waddr ( w_vram_waddr ),
+        .i_wdat  ( w_vram_wdat  ),
+        .i_re    ( w_vram_re    ),
+        .i_raddr ( w_vram_raddr ),
+        .o_rdat  ( w_vram_rdat  )
+    );
+
+    //-----------------------------------------------------------------------------------
+    // Sequential logic
+    //-----------------------------------------------------------------------------------
+    always_ff @(posedge i_clk or negedge i_rst_n) begin
+        if (!i_rst_n) begin
+            r_draw_mode   <= 14'd0;
+            r_tex_window  <= 20'd0;
+            r_area_tl     <= 20'd0;
+            r_area_br     <= 20'd0;
+            r_offset      <= 22'd0;
+            r_mask        <= 2'd0;
+            r_irq         <= 1'b0;
+            r_display_off <= 1'b1;
+            r_dma_dir     <= 2'd0;
+            r_disp_x      <= 10'd0;
+            r_disp_y      <= 10'd0;
+            r_h1          <= 12'h200;
+            r_h2          <= 12'hC00;
+            r_v1          <= 10'h010;
+            r_v2          <= 10'h100;
+            r_mode        <= 8'd0;
+            r_vram_2mb    <= 1'b0;
+            r_gpuread     <= 32'd0;
+            r_frac        <= 21'd0;
+            r_tick        <= 12'd0;
+            r_line        <= RESET_LINE;
+            r_field       <= 1'b0;
+            r_vblank      <= 1'b0;
+            r_hblank      <= 1'b1;
+            r_dot_phase   <= 4'd0;
+            r_dot         <= 1'b0;
+            r_rptr        <= 4'd0;
+            r_wptr        <= 4'd0;
+            r_count       <= 5'd0;
+            r_state       <= S_IDLE;
+            r_cmd         <= 8'd0;
+            r_pidx        <= 2'd0;
+            r_p0          <= 32'd0;
+            r_p1          <= 32'd0;
+            r_p2          <= 32'd0;
+            r_p3          <= 32'd0;
+            r_tri         <= 1'b0;
+            r_poly        <= 1'b0;
+            r_tx0 <= '0; r_tx1 <= '0; r_tx2 <= '0; r_ty0 <= '0; r_ty1 <= '0; r_ty2 <= '0;
+            r_right       <= 1'b0;
+            r_row         <= '0;
+            r_lx <= '0; r_ux <= '0; r_bx <= '0; r_lr <= '0; r_ur <= '0; r_br <= '0;
+            r_lq <= '0; r_uq <= '0; r_bq <= '0; r_lm <= '0; r_um <= '0; r_bm <= '0;
+            r_ld <= '0; r_ud <= '0; r_bd <= '0;
+            r_color       <= 16'd0;
+            r_x0          <= 10'd0;
+            r_y0          <= 9'd0;
+            r_sx0         <= 10'd0;
+            r_sy0         <= 9'd0;
+            r_w           <= 11'd0;
+            r_cx          <= 11'd0;
+            r_cy          <= 10'd0;
+            r_left        <= 20'd0;
+            r_hi          <= 16'd0;
+            r_rd_lo       <= 16'd0;
+            r_skip        <= 4'd0;
+            r_polyline    <= 1'b0;
+            r_poly_shaded <= 1'b0;
+            r_poly_slot   <= 1'b0;
+            r_semi        <= 1'b0;
+            o_ack         <= 1'b0;
+            o_rdat        <= 32'd0;
+        end else begin
+            o_ack <= w_access && !w_hold;
+            if (w_commit && i_re) begin
+                o_rdat <= i_gp1 ? w_gpustat : r_gpuread;
+            end
+
+            // Video timing (a GP1(08h) write restarts the dot)
+            r_frac      <= w_frac_next;
+            r_tick      <= w_tick_next;
+            r_line      <= w_line_next;
+            r_field     <= w_field_next;
+            r_vblank    <= w_vblank_next;
+            r_hblank    <= (w_tick_next < HBLANK_END) || (w_tick_next >= (w_pal ? HBLANK_PAL : HBLANK_NTSC));
+            r_dot       <= w_dot_next;
+            r_dot_phase <= w_dot_phase_next;
+
+            // GP0 FIFO
+            if (w_push) begin
+                r_fifo[r_wptr] <= i_wdat;
+                r_wptr         <= r_wptr + 4'd1;
+            end
+            if (w_pop) r_rptr <= r_rptr + 4'd1;
+            r_count <= r_count + 5'(w_push) - 5'(w_pop);
+
+            // Executor: one FIFO word or one pixel per cycle (two per pixel to copy)
+            case (r_state)
+                S_IDLE: if (w_have) begin
+                    r_cmd  <= w_head[31:24];
+                    r_pidx <= 2'd0;
+                    case (w_head[31:24])
+                        8'h02: begin            // fill: 24-bit colour to 15-bit
+                            r_color <= {1'b0, w_head[23:19], w_head[15:11], w_head[7:3]};
+                            r_state <= S_PARAM;
+                        end
+                        8'h80, 8'hA0, 8'hC0: r_state <= S_PARAM;
+                        8'h20, 8'h21, 8'h22, 8'h23, 8'h28, 8'h29, 8'h2A, 8'h2B: begin
+                            // flat triangle or quad: three or four vertices
+                            r_color <= {1'b0, w_head[23:19], w_head[15:11], w_head[7:3]};
+                            r_semi  <= w_head[25];
+                            r_state <= S_PARAM;
+                        end
+                        8'h24, 8'h25, 8'h26, 8'h27, 8'h2C, 8'h2D, 8'h2E, 8'h2F,
+                        8'h30, 8'h31, 8'h32, 8'h33, 8'h34, 8'h35, 8'h36, 8'h37,
+                        8'h38, 8'h39, 8'h3A, 8'h3B, 8'h3C, 8'h3D, 8'h3E, 8'h3F: begin
+                            // polygons (not drawn yet): a vertex (and a texture word)
+                            // per corner, and a colour per corner after the first if shaded
+                            r_skip  <= (w_head[27] ? 4'd4 : 4'd3) * (w_head[26] ? 4'd2 : 4'd1)
+                                       + (w_head[28] ? (w_head[27] ? 4'd3 : 4'd2) : 4'd0);
+                            r_polyline <= 1'b0;
+                            r_state <= S_SKIP;
+                        end
+                        8'h40, 8'h41, 8'h42, 8'h43, 8'h44, 8'h45, 8'h46, 8'h47,
+                        8'h48, 8'h49, 8'h4A, 8'h4B, 8'h4C, 8'h4D, 8'h4E, 8'h4F,
+                        8'h50, 8'h51, 8'h52, 8'h53, 8'h54, 8'h55, 8'h56, 8'h57,
+                        8'h58, 8'h59, 8'h5A, 8'h5B, 8'h5C, 8'h5D, 8'h5E, 8'h5F: begin
+                            // lines (not drawn yet): two vertices (and a colour); a
+                            // polyline then runs to a 5xxx5xxx word where a vertex starts
+                            r_skip        <= w_head[28] ? 4'd3 : 4'd2;
+                            r_polyline    <= w_head[27];
+                            r_poly_shaded <= w_head[28];
+                            r_poly_slot   <= 1'b1;
+                            r_state       <= S_SKIP;
+                        end
+                        8'h60, 8'h61, 8'h62, 8'h63, 8'h68, 8'h69, 8'h6A, 8'h6B,
+                        8'h70, 8'h71, 8'h72, 8'h73, 8'h78, 8'h79, 8'h7A, 8'h7B: begin
+                            // flat rectangle: a vertex, and a size if variable
+                            r_color <= {1'b0, w_head[23:19], w_head[15:11], w_head[7:3]};
+                            r_semi  <= w_head[25];
+                            r_state <= S_PARAM;
+                        end
+                        8'h64, 8'h65, 8'h66, 8'h67, 8'h6C, 8'h6D, 8'h6E, 8'h6F,
+                        8'h74, 8'h75, 8'h76, 8'h77, 8'h7C, 8'h7D, 8'h7E, 8'h7F: begin
+                            // textured rectangle (not drawn yet)
+                            r_skip     <= (w_head[28:27] == 2'd0) ? 4'd3 : 4'd2;
+                            r_polyline <= 1'b0;
+                            r_state    <= S_SKIP;
+                        end
+                        8'h1F: r_irq        <= 1'b1;
+                        8'hE1: r_draw_mode  <= w_head[13:0];
+                        8'hE2: r_tex_window <= w_head[19:0];
+                        8'hE3: r_area_tl    <= w_head[19:0];
+                        8'hE4: r_area_br    <= w_head[19:0];
+                        8'hE5: r_offset     <= w_head[21:0];
+                        8'hE6: r_mask       <= w_head[1:0];
+                        default: ;              // drawing commands: not yet
+                    endcase
+                end
+                S_PARAM: if (w_have) begin
+                    case (r_pidx)
+                        2'd0:    r_p0 <= w_head;
+                        2'd1:    r_p1 <= w_head;
+                        2'd2:    r_p2 <= w_head;
+                        default: r_p3 <= w_head;
+                    endcase
+                    r_pidx <= r_pidx + 2'd1;
+                    if (r_pidx == ((r_cmd == 8'h80) ? 2'd2 :
+                                   (r_cmd[7:5] == 3'b001) ? (r_cmd[3] ? 2'd3 : 2'd2) :
+                                   (r_cmd[7:5] == 3'b011 && r_cmd[4:3] != 2'd0) ? 2'd0 : 2'd1))
+                        r_state <= S_SETUP;
+                end
+                S_SETUP: begin
+                    logic [10:0] width;
+                    logic [ 9:0] height;
+                    r_cx <= 11'd0;
+                    r_cy <= 10'd0;
+                    if (r_cmd[7:5] == 3'b001) begin
+                        r_tri   <= 1'b0;
+                        r_state <= S_PREP;
+                    end else if (r_cmd[7:5] == 3'b011) begin
+                        // flat rectangle: vertex + offset, truncated to 11 bits, then
+                        // clipped to the drawing area (E3h/E4h, inclusive)
+                        logic signed [12:0] x, y, x1, y1, cx0, cy0, cx1, cy1, tlx, tly, brx, bry;
+                        logic [10:0] rw;
+                        logic [ 9:0] rh;
+                        x  = sext11(11'(sext11(r_p0[10:0]) + sext11(r_offset[10:0])));
+                        y  = sext11(11'(sext11(r_p0[26:16]) + sext11(r_offset[21:11])));
+                        case (r_cmd[4:3])
+                            2'd0: begin rw = {1'b0, r_p1[9:0]}; rh = {1'b0, r_p1[24:16]}; end
+                            2'd1: begin rw = 11'd1;  rh = 10'd1;  end
+                            2'd2: begin rw = 11'd8;  rh = 10'd8;  end
+                            default: begin rw = 11'd16; rh = 10'd16; end
+                        endcase
+                        x1  = x + 13'(rw) - 13'sd1;
+                        y1  = y + 13'(rh) - 13'sd1;
+                        tlx = {3'b000, r_area_tl[9:0]};
+                        tly = {3'b000, r_area_tl[19:10]};
+                        brx = {3'b000, r_area_br[9:0]};
+                        bry = {3'b000, r_area_br[19:10]};
+                        cx0 = (x > tlx)  ? x  : tlx;
+                        cy0 = (y > tly)  ? y  : tly;
+                        cx1 = (x1 < brx) ? x1 : brx;
+                        cy1 = (y1 < bry) ? y1 : bry;
+                        width  = 11'(cx1 - cx0 + 13'sd1);
+                        height = 10'(cy1 - cy0 + 13'sd1);
+                        r_x0   <= cx0[9:0];
+                        r_y0   <= cy0[8:0];
+                        r_w    <= width;
+                        r_left <= 20'(width) * 20'(height);
+                        r_state <= (rw == 11'd0 || rh == 10'd0 || cx0 > cx1 || cy0 > cy1) ? S_IDLE : S_RECT_R;
+                    end else if (r_cmd == 8'h02) begin
+                        // fill: x to 16 pixels, width rounded up to 16, as DuckStation
+                        width  = (11'(r_p1[9:0]) + 11'd15) & 11'h7F0;
+                        height = {1'b0, r_p1[24:16]};
+                        r_x0   <= {r_p0[9:4], 4'd0};
+                        r_y0   <= r_p0[24:16];
+                        r_w    <= width;
+                        r_left <= 20'(width) * 20'(height);
+                        r_state <= (width == 11'd0 || height == 10'd0) ? S_IDLE : S_FILL;
+                    end else begin
+                        logic [31:0] size;
+                        size   = (r_cmd == 8'h80) ? r_p2 : r_p1;
+                        width  = 11'((size[15:0] - 16'd1) & 16'h3FF) + 11'd1;
+                        height = 10'((size[31:16] - 16'd1) & 16'h1FF) + 10'd1;
+                        r_w    <= width;
+                        r_left <= 20'(width) * 20'(height);
+                        if (r_cmd == 8'h80) begin
+                            r_sx0   <= r_p0[9:0];
+                            r_sy0   <= r_p0[24:16];
+                            r_x0    <= r_p1[9:0];
+                            r_y0    <= r_p1[24:16];
+                            r_state <= S_COPY_R;
+                        end else begin
+                            r_x0    <= r_p0[9:0];
+                            r_y0    <= r_p0[24:16];
+                            r_state <= (r_cmd == 8'hA0) ? S_WRITE_LO : S_READ_A;
+                        end
+                    end
+                end
+                S_FILL, S_WRITE_HI, S_COPY_W: begin
+                    r_state <= w_last ? S_IDLE : (r_state == S_FILL)     ? S_FILL :
+                                                 (r_state == S_WRITE_HI) ? S_WRITE_LO : S_COPY_R;
+                end
+                S_WRITE_LO: if (w_have) begin
+                    r_hi    <= w_head[31:16];
+                    r_state <= w_last ? S_IDLE : S_WRITE_HI;
+                end
+                S_COPY_R: r_state <= S_COPY_W;
+                S_READ_A: r_state <= S_READ_B;
+                S_READ_B: begin
+                    r_rd_lo <= w_vram_rdat;
+                    r_state <= S_READ_C;
+                end
+                S_READ_C: begin
+                    r_gpuread <= {w_vram_rdat, r_rd_lo};
+                    r_state   <= S_READ_W;
+                end
+                S_READ_W: if (w_gpuread) r_state <= (r_left == 20'd0) ? S_IDLE : S_READ_A;
+                S_RECT_R: r_state <= S_RECT_W;
+                S_RECT_W: r_state <= w_last ? (r_poly ? S_STEP : S_IDLE) : S_RECT_R;
+                S_PREP: begin
+                    if (w_tri_draw) begin
+                        r_tx0 <= w_sx0;  r_ty0 <= w_sy0;
+                        r_tx1 <= w_sx1;  r_ty1 <= w_sy1;
+                        r_tx2 <= w_sx2;  r_ty2 <= w_sy2;
+                        r_right <= w_tri_right;
+                        r_row   <= w_sy0;
+                        r_state <= S_EDGE0;
+                    end else if (r_cmd[3] && !r_tri) begin
+                        r_tri <= 1'b1;
+                    end else begin
+                        r_state <= S_IDLE;
+                    end
+                end
+                S_EDGE0: begin                  // long edge v0-v2
+                    r_lx <= r_tx0;  r_lr <= 9'd0;  r_lq <= w_div_q;  r_lm <= w_div_r;  r_ld <= w_div_d;
+                    r_state <= S_EDGE1;
+                end
+                S_EDGE1: begin                  // upper short edge v0-v1
+                    r_ux <= r_tx0;  r_ur <= 9'd0;  r_uq <= w_div_q;  r_um <= w_div_r;  r_ud <= w_div_d;
+                    r_state <= S_EDGE2;
+                end
+                S_EDGE2: begin                  // lower short edge v1-v2, from row y1
+                    r_bx <= r_tx1;  r_br <= 9'd0;  r_bq <= w_div_q;  r_bm <= w_div_r;  r_bd <= w_div_d;
+                    r_state <= S_ROW;
+                end
+                S_ROW: begin                    // this row's span, clipped to the drawing area
+                    if (w_span_draw) begin
+                        r_x0    <= w_span_x0[9:0];
+                        r_y0    <= r_row[8:0];
+                        r_w     <= w_span_w;
+                        r_left  <= 20'(w_span_w);
+                        r_cx    <= 11'd0;
+                        r_cy    <= 10'd0;
+                        r_poly  <= 1'b1;
+                        r_state <= S_RECT_R;
+                    end else begin
+                        r_state <= S_STEP;
+                    end
+                end
+                S_STEP: begin                   // next row: step the edges in use
+                    r_poly <= 1'b0;
+                    {r_lx, r_lr} <= edge_step(r_lx, r_lr, r_lq, r_lm, r_ld);
+                    if (r_row < r_ty1) {r_ux, r_ur} <= edge_step(r_ux, r_ur, r_uq, r_um, r_ud);
+                    else               {r_bx, r_br} <= edge_step(r_bx, r_br, r_bq, r_bm, r_bd);
+                    r_row <= r_row + 13'sd1;
+                    if (r_row + 13'sd1 >= r_ty2) begin
+                        if (r_cmd[3] && !r_tri) begin
+                            r_tri   <= 1'b1;
+                            r_state <= S_PREP;
+                        end else begin
+                            r_state <= S_IDLE;
+                        end
+                    end else begin
+                        r_state <= S_ROW;
+                    end
+                end
+                S_SKIP: if (w_have) begin
+                    if (r_skip > 4'd1) begin
+                        r_skip <= r_skip - 4'd1;
+                    end else if (r_skip == 4'd1) begin
+                        r_skip <= 4'd0;
+                        if (!r_polyline) r_state <= S_IDLE;
+                        r_poly_slot <= 1'b1;
+                    end else begin              // polyline tail
+                        if (r_poly_slot && (w_head & 32'hF000_F000) == 32'h5000_5000)
+                            r_state <= S_IDLE;
+                        r_poly_slot <= r_poly_shaded ? !r_poly_slot : 1'b1;
+                    end
+                end
+                default: r_state <= S_IDLE;
+            endcase
+            // Every pixel written or fetched moves on in raster order
+            if (w_vram_we || r_state == S_READ_A || r_state == S_READ_B || r_state == S_RECT_W) begin
+                if (r_cx + 11'd1 == r_w) begin
+                    r_cx <= 11'd0;
+                    r_cy <= r_cy + 10'd1;
+                end else begin
+                    r_cx <= r_cx + 11'd1;
+                end
+                if (r_left != 20'd0) r_left <= r_left - 20'd1;
+            end
+
+            // GP1: display control
+            if (w_gp1) begin
+                case (w_cmd)
+                    8'h00: begin                // reset: not the timing, GPUREAD or 09h
+                        r_draw_mode   <= 14'd0;
+                        r_tex_window  <= 20'd0;
+                        r_area_tl     <= 20'd0;
+                        r_area_br     <= 20'd0;
+                        r_offset      <= 22'd0;
+                        r_mask        <= 2'd0;
+                        r_irq         <= 1'b0;
+                        r_display_off <= 1'b1;
+                        r_dma_dir     <= 2'd0;
+                        r_disp_x      <= 10'd0;
+                        r_disp_y      <= 10'd0;
+                        r_h1          <= 12'h200;
+                        r_h2          <= 12'hC00;
+                        r_v1          <= 10'h010;
+                        r_v2          <= 10'h100;
+                        r_mode        <= 8'd0;
+                        r_dot_phase   <= 4'd0;
+                        r_rptr        <= 4'd0;
+                        r_wptr        <= 4'd0;
+                        r_count       <= 5'd0;
+                        r_state       <= S_IDLE;
+                    end
+                    8'h01: begin                // clear the FIFO, stop any command
+                        r_rptr  <= 4'd0;
+                        r_wptr  <= 4'd0;
+                        r_count <= 5'd0;
+                        r_state <= S_IDLE;
+                    end
+                    8'h02: r_irq         <= 1'b0;
+                    8'h03: r_display_off <= i_wdat[0];
+                    8'h04: r_dma_dir     <= i_wdat[1:0];
+                    8'h05: begin
+                        r_disp_x <= i_wdat[9:0];
+                        r_disp_y <= i_wdat[19:10];
+                    end
+                    8'h06: begin
+                        r_h1 <= i_wdat[11:0];
+                        r_h2 <= i_wdat[23:12];
+                    end
+                    8'h07: begin
+                        r_v1 <= i_wdat[9:0];
+                        r_v2 <= i_wdat[19:10];
+                    end
+                    8'h08: begin
+                        r_mode      <= i_wdat[7:0];
+                        r_dot_phase <= 4'd0;
+                    end
+                    8'h09: r_vram_2mb <= i_wdat[0];
+                    8'h10, 8'h11, 8'h12, 8'h13, 8'h14, 8'h15, 8'h16, 8'h17,
+                    8'h18, 8'h19, 8'h1A, 8'h1B, 8'h1C, 8'h1D, 8'h1E, 8'h1F: begin
+                        case (i_wdat[3:0])      // get GPU info; other indexes keep it
+                            4'h2: r_gpuread <= {12'd0, r_tex_window};
+                            4'h3: r_gpuread <= {12'd0, r_area_tl};
+                            4'h4: r_gpuread <= {12'd0, r_area_br};
+                            4'h5: r_gpuread <= {10'd0, r_offset};
+                            4'h7: r_gpuread <= 32'd2;
+                            4'h8: r_gpuread <= 32'd0;
+                            default: ;
+                        endcase
+                    end
+                    default: ;
+                endcase
+            end
+        end
+    end
+
+    // Inputs and state the display control does not use yet (drawing, scan-out, DMA)
+    wire w_unused = &{1'b0, i_dma_wr, i_dma_wdat, r_draw_mode[13:12], r_disp_x, r_disp_y[9:1],
+                      r_h1, r_h2, r_vram_2mb, r_p0[31:27], r_p0[15:11], w_span_x0[12:10],
+                      r_p1[31:27], r_p1[15:11], r_p2[31:27], r_p2[15:11], r_p3[31:27], r_p3[15:11]};
+
+    assign o_hblank    = r_hblank;
+    assign o_vblank    = r_vblank;
+    assign o_dot       = r_dot;
     assign o_dma_req   = 1'b0;
     assign o_vga_hsync = 1'b0;
     assign o_vga_vsync = 1'b0;
     assign o_vga_r     = 8'd0;
     assign o_vga_g     = 8'd0;
     assign o_vga_b     = 8'd0;
-    assign o_irq       = 1'b0;
+    assign o_irq       = r_irq;
 
 endmodule : ps1_gpu
 `default_nettype wire

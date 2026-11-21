@@ -43,16 +43,16 @@
 // codes to Expansion 2, which nothing decodes). The PS1 raises a bus error for
 // some regions instead; that needs COP0 exceptions (Gate 3).
 //
-// The GPU, SPU, I/O and CD-ROM blocks are stubs until Gates 5-8: they acknowledge
-// every access a cycle later and read 0 (BUG-047). ps1_cpu issues word-aligned
-// addresses with byte enables, so the CD-ROM's register offset and the SPU's
-// halfword select below, taken from w_cpu_adr's low bits, are always 0, and their
-// data uses the low lanes only (BUG-048); fix both before those blocks get registers.
+// ps1_cpu issues word-aligned addresses with byte enables, so the blocks with byte
+// and halfword registers (CD-ROM, SPU, controller I/O) take the word address, the
+// byte enables and the whole data bus, and pick their registers by lane (BUG-048).
+// The GPU and I/O blocks are stubs until Gates 5 and 7 (they acknowledge every access
+// and read 0); the SPU and CD-ROM have the registers that need no sound or commands.
 //
 // (Scratchpad at 0x1F80_0000 and the instruction cache are private to
-// ps1_cpu and never reach this bus. The DMA register block is not modeled yet;
-// its interrupt source, and VBLANK's, are tied low, as are the GPU timing signals
-// the timers count and synchronize to.)
+// ps1_cpu and never reach this bus. The DMA register block is not modeled yet and
+// its interrupt source is tied low. The GPU's video timing drives VBLANK (IRQ0) and
+// the hblank, vblank and dot clock the timers count and synchronize to.)
 //
 // NOTE: real hardware derives the CPU (33.8688 MHz), GPU dot clock, and
 // SPU sample clock (44.1 kHz) from a shared master clock through separate
@@ -152,9 +152,12 @@ module ps1
     wire [31:0] w_timer_rdat;            // ps1_timers read data
     wire        w_timer_ack;             // ps1_timers access-complete strobe
     wire [ 2:0] w_timer_irq;             // timer 0-2 interrupts (I_STAT bits 4-6)
-    wire        w_gpu_dot;               // GPU dot clock (timer 0 clock source)
-    wire        w_gpu_hblank;            // GPU hblank (timer 0 gate, timer 1 clock)
-    wire        w_gpu_vblank;            // GPU vblank (timer 1 gate)
+    wire        w_gpu_dot;               // GPU dot clock pulses
+    wire        w_gpu_hblank;            // GPU hblank
+    wire        w_gpu_vblank;            // GPU vblank (also IRQ0)
+    wire        w_timer_dot;             // timer 0 clock source
+    wire        w_timer_hblank;          // timer 0 gate, timer 1 clock source
+    wire        w_timer_vblank;          // timer 1 gate
     wire [31:0] w_irq_rdat;              // ps1_irq read data
     wire        w_irq_ack;               // ps1_irq access-complete strobe
     wire [10:0] w_irq_src;               // interrupt sources, I_STAT bit order
@@ -168,14 +171,14 @@ module ps1
     wire [31:0] w_gpu_rdat;              // ps1_gpu read data
     wire        w_gpu_ack;               // ps1_gpu access-complete strobe
     wire        w_gpu_irq;               // ps1_gpu interrupt request
-    wire [15:0] w_spu_rdat;              // ps1_spu read data
+    wire [31:0] w_spu_rdat;              // ps1_spu read data
     wire        w_spu_ack;               // ps1_spu access-complete strobe
     wire        w_spu_irq;               // ps1_spu interrupt request
     wire [31:0] w_io_rdat;               // ps1_io read data
     wire        w_io_ack;                // ps1_io access-complete strobe
     wire        w_io_irq_pad;            // ps1_io controller/memory-card interrupt
     wire        w_io_irq_sio1;           // ps1_io SIO1 interrupt
-    wire [ 7:0] w_cdrom_rdat;            // ps1_cdrom read data
+    wire [31:0] w_cdrom_rdat;            // ps1_cdrom read data
     wire        w_cdrom_ack;             // ps1_cdrom access-complete strobe
     wire        w_cdrom_irq;             // ps1_cdrom interrupt request
     wire [15:0] w_cdda_l;                // CD-DA left channel sample (cdrom -> spu)
@@ -227,8 +230,8 @@ module ps1
     assign w_cpu_rdat  = w_ram_sel   ? w_ram_rdat  :
                          w_bios_sel  ? w_bios_rdat :
                          w_gpu_sel   ? w_gpu_rdat  :
-                         w_spu_sel   ? {16'h0000, w_spu_rdat} :
-                         w_cdrom_sel ? {24'h00_0000, w_cdrom_rdat} :
+                         w_spu_sel   ? w_spu_rdat  :
+                         w_cdrom_sel ? w_cdrom_rdat :
                          w_io_sel    ? w_io_rdat   :
                          w_irq_sel   ? w_irq_rdat  :
                          w_timer_sel ? w_timer_rdat : 32'hFFFF_FFFF;
@@ -246,11 +249,11 @@ module ps1
     // I_STAT bits: 0 VBLANK, 1 GPU, 2 CD-ROM, 3 DMA, 4-6 timers, 7 controller,
     // 8 SIO, 9 SPU, 10 lightpen/PIO
     assign w_irq_src   = {1'b0, w_spu_irq, w_io_irq_sio1, w_io_irq_pad, w_timer_irq, 1'b0,
-                          w_cdrom_irq, w_gpu_irq, 1'b0};
-    // The GPU's video timing arrives with Gate 5
-    assign w_gpu_dot    = 1'b0;
-    assign w_gpu_hblank = 1'b0;
-    assign w_gpu_vblank = 1'b0;
+                          w_cdrom_irq, w_gpu_irq, w_gpu_vblank};
+    // The timers count and synchronize to the GPU's video timing
+    assign w_timer_dot    = w_gpu_dot;
+    assign w_timer_hblank = w_gpu_hblank;
+    assign w_timer_vblank = w_gpu_vblank;
     assign w_rst_n     = r_rst_n_sync[1];
 
     //-----------------------------------------------------------------------------------
@@ -384,9 +387,9 @@ module ps1
         //-----------------------------------------//------------------------------------
         // GPU timing                              // Size & Descriptions
         //-----------------------------------------//------------------------------------
-        .i_dot              ( w_gpu_dot         ), // [ 1] Dot clock
-        .i_hblank           ( w_gpu_hblank      ), // [ 1] Horizontal blank
-        .i_vblank           ( w_gpu_vblank      ), // [ 1] Vertical blank
+        .i_dot              ( w_timer_dot       ), // [ 1] Dot clock
+        .i_hblank           ( w_timer_hblank    ), // [ 1] Horizontal blank
+        .i_vblank           ( w_timer_vblank    ), // [ 1] Vertical blank
         //-----------------------------------------//------------------------------------
         // Interrupts                              // Size & Descriptions
         //-----------------------------------------//------------------------------------
@@ -460,6 +463,12 @@ module ps1
         .o_vga_g            ( o_vga_g           ), // [ 8] VGA green signal
         .o_vga_b            ( o_vga_b           ), // [ 8] VGA blue signal
         //-----------------------------------------//------------------------------------
+        // Video timing                            // Size & Descriptions
+        //-----------------------------------------//------------------------------------
+        .o_hblank           ( w_gpu_hblank      ), // [ 1] Horizontal blank
+        .o_vblank           ( w_gpu_vblank      ), // [ 1] Vertical blank (IRQ0)
+        .o_dot              ( w_gpu_dot         ), // [ 1] Dot clock pulses
+        //-----------------------------------------//------------------------------------
         // Interrupt                               // Size & Descriptions
         //-----------------------------------------//------------------------------------
         .o_irq              ( w_gpu_irq         ));// [ 1] GPU interrupt request (IRQ1)
@@ -475,11 +484,12 @@ module ps1
         // CPU system bus (slave)                  // Size & Descriptions
         //-----------------------------------------//------------------------------------
         .i_sel              ( w_spu_sel         ), // [ 1] Chip select
-        .i_adr              ( w_cpu_adr[9:0]    ), // [10] Byte offset from 0x1F801C00
-        .i_wdat             ( w_cpu_wdat[15:0]  ), // [16] Write data
+        .i_adr              ( w_cpu_adr[9:2]    ), // [ 8] Word offset from 0x1F801C00
+        .i_wdat             ( w_cpu_wdat        ), // [32] Write data
+        .i_byte_en          ( w_cpu_byte_en     ), // [ 4] Byte-lane enables
         .i_we               ( w_cpu_we          ), // [ 1] Write enable
         .i_re               ( w_cpu_re          ), // [ 1] Read enable
-        .o_rdat             ( w_spu_rdat        ), // [16] Read data
+        .o_rdat             ( w_spu_rdat        ), // [32] Read data
         .o_ack              ( w_spu_ack         ), // [ 1] Access-complete strobe
         //-----------------------------------------//------------------------------------
         // DMA4 (SPU) transfer FIFO                // Size & Descriptions
@@ -515,11 +525,11 @@ module ps1
         // CPU system bus (slave)                  // Size & Descriptions
         //-----------------------------------------//------------------------------------
         .i_sel              ( w_cdrom_sel       ), // [ 1] Chip select
-        .i_adr              ( w_cpu_adr[1:0]    ), // [ 2] Byte offset from 0x1F801800
-        .i_wdat             ( w_cpu_wdat[7:0]   ), // [ 8] Write data
+        .i_wdat             ( w_cpu_wdat        ), // [32] Write data (register n in lane n)
+        .i_byte_en          ( w_cpu_byte_en     ), // [ 4] Byte-lane enables
         .i_we               ( w_cpu_we          ), // [ 1] Write enable
         .i_re               ( w_cpu_re          ), // [ 1] Read enable
-        .o_rdat             ( w_cdrom_rdat      ), // [ 8] Read data
+        .o_rdat             ( w_cdrom_rdat      ), // [32] Read data
         .o_ack              ( w_cdrom_ack       ), // [ 1] Access-complete strobe
         //-----------------------------------------//------------------------------------
         // DMA3 (CDROM) sector readout             // Size & Descriptions
@@ -557,8 +567,9 @@ module ps1
         // CPU system bus (slave)                  // Size & Descriptions
         //-----------------------------------------//------------------------------------
         .i_sel              ( w_io_sel          ), // [ 1] Chip select
-        .i_adr              ( w_cpu_adr[4:0]    ), // [ 5] Byte offset from 0x1F801040
+        .i_adr              ( w_cpu_adr[4:2]    ), // [ 3] Word offset from 0x1F801040
         .i_wdat             ( w_cpu_wdat        ), // [32] Write data
+        .i_byte_en          ( w_cpu_byte_en     ), // [ 4] Byte-lane enables
         .i_we               ( w_cpu_we          ), // [ 1] Write enable
         .i_re               ( w_cpu_re          ), // [ 1] Read enable
         .o_rdat             ( w_io_rdat         ), // [32] Read data

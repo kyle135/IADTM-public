@@ -10,11 +10,13 @@
 //      I_MASK at 0x1F801070) in front of the CPU's interrupt input and the GTE
 //      (ps1_cpu_coprocessor_2) on its COP2 port, as on the ps1 top level. A word store
 //      to 0x1F802104 drives the controller's eleven source lines with bits 10:0 of the
-//      data (ORed with the timers' lines). The root counters (ps1_timers, 0x1F801100)
-//      take their GPU timing inputs from the port at 0x1F802108: a word store sets
-//      hblank (bit 0), vblank (bit 1) and the dot clock (bit 2), from the second edge
-//      after the store's acknowledgement. The GPU, SPU, controller I/O and CD-ROM
-//      windows read 0 and drop writes, as the ps1 top level's stubs do (BUG-047).
+//      data (ORed with the timers' lines and the GPU's VBLANK and IRQ). The root
+//      counters (ps1_timers, 0x1F801100) count and synchronize to ps1_gpu's video
+//      timing, unless a word store to the port at 0x1F802108 with bit 3 set takes
+//      their inputs over: hblank (bit 0), vblank (bit 1) and the dot clock (bit 2),
+//      from the second edge after the store's acknowledgement. ps1_gpu, ps1_spu and
+//      ps1_cdrom answer their windows as on the top level; the controller I/O window
+//      reads 0 and drops writes, as the top level's stub does (BUG-047).
 //      ps1_cpu_trace_monitor writes the event trace that sw/tools/ps1_mips_ref.py
 //      checks; ps1_trace_tb runs the same programs on the ps1 top level.
 //
@@ -47,7 +49,20 @@ module ps1_cpu_trace_tb;
     logic [31:0] timer_rdat;
     logic        timer_ack;
     logic [ 2:0] timer_irq;
-    logic [ 2:0] gpu_lines;
+    logic [ 3:0] gpu_lines;
+    logic        gpu_sel;
+    logic [31:0] gpu_rdat;
+    logic        gpu_ack;
+    logic        gpu_hblank;
+    logic        gpu_vblank;
+    logic        gpu_dot;
+    logic        gpu_irq;
+    logic        spu_sel;
+    logic [31:0] spu_rdat;
+    logic        spu_ack;
+    logic        cdrom_sel;
+    logic [31:0] cdrom_rdat;
+    logic        cdrom_ack;
     logic [ 4:0] cop2_reg_adr;
     logic        cop2_cn;
     logic        cop2_wr;
@@ -117,7 +132,7 @@ module ps1_cpu_trace_tb;
         .i_re             ( bus_re         ),
         .o_rdat           ( irq_rdat       ),
         .o_ack            ( irq_ack        ),
-        .i_irq_src        ( irq_src | {4'd0, timer_irq, 4'd0} ),
+        .i_irq_src        ( irq_src | {4'd0, timer_irq, 2'd0, gpu_irq, gpu_vblank} ),
         .o_irq            ( irq            )
     );
 
@@ -132,10 +147,81 @@ module ps1_cpu_trace_tb;
         .i_re             ( bus_re         ),
         .o_rdat           ( timer_rdat     ),
         .o_ack            ( timer_ack      ),
-        .i_dot            ( gpu_lines[2]   ),
-        .i_hblank         ( gpu_lines[0]   ),
-        .i_vblank         ( gpu_lines[1]   ),
+        .i_dot            ( gpu_lines[3] ? gpu_lines[2] : gpu_dot    ),
+        .i_hblank         ( gpu_lines[3] ? gpu_lines[0] : gpu_hblank ),
+        .i_vblank         ( gpu_lines[3] ? gpu_lines[1] : gpu_vblank ),
         .o_irq            ( timer_irq      )
+    );
+
+    ps1_gpu u_gpu (
+        .i_clk            ( clk            ),
+        .i_rst_n          ( rst_n          ),
+        .i_sel            ( gpu_sel        ),
+        .i_gp1            ( bus_adr[2]     ),
+        .i_wdat           ( bus_wdat       ),
+        .i_we             ( bus_we         ),
+        .i_re             ( bus_re         ),
+        .o_rdat           ( gpu_rdat       ),
+        .o_ack            ( gpu_ack        ),
+        .i_dma_wr         ( 1'b0           ),
+        .i_dma_wdat       ( 32'd0          ),
+        .o_dma_req        (                ),
+        .o_vga_hsync      (                ),
+        .o_vga_vsync      (                ),
+        .o_vga_r          (                ),
+        .o_vga_g          (                ),
+        .o_vga_b          (                ),
+        .o_hblank         ( gpu_hblank     ),
+        .o_vblank         ( gpu_vblank     ),
+        .o_dot            ( gpu_dot        ),
+        .o_irq            ( gpu_irq        )
+    );
+
+    ps1_spu u_spu (
+        .i_clk            ( clk            ),
+        .i_rst_n          ( rst_n          ),
+        .i_sel            ( spu_sel        ),
+        .i_adr            ( bus_adr[9:2]   ),
+        .i_wdat           ( bus_wdat       ),
+        .i_byte_en        ( bus_byte_en    ),
+        .i_we             ( bus_we         ),
+        .i_re             ( bus_re         ),
+        .o_rdat           ( spu_rdat       ),
+        .o_ack            ( spu_ack        ),
+        .i_dma_wr         ( 1'b0           ),
+        .i_dma_wdat       ( 16'd0          ),
+        .o_dma_req        (                ),
+        .i_cdda_l         ( 16'd0          ),
+        .i_cdda_r         ( 16'd0          ),
+        .i_cdda_valid     ( 1'b0           ),
+        .o_aud_l          (                ),
+        .o_aud_r          (                ),
+        .o_aud_valid      (                ),
+        .o_irq            (                )
+    );
+
+    ps1_cdrom u_cdrom (
+        .i_clk            ( clk            ),
+        .i_rst_n          ( rst_n          ),
+        .i_sel            ( cdrom_sel      ),
+        .i_wdat           ( bus_wdat       ),
+        .i_byte_en        ( bus_byte_en    ),
+        .i_we             ( bus_we         ),
+        .i_re             ( bus_re         ),
+        .o_rdat           ( cdrom_rdat     ),
+        .o_ack            ( cdrom_ack      ),
+        .i_dma_rd         ( 1'b0           ),
+        .o_dma_rdat       (                ),
+        .o_dma_req        (                ),
+        .o_cdda_l         (                ),
+        .o_cdda_r         (                ),
+        .o_cdda_valid     (                ),
+        .o_sd_sclk        (                ),
+        .o_sd_mosi        (                ),
+        .i_sd_miso        ( 1'b1           ),
+        .o_sd_cs_n        (                ),
+        .i_sd_cd_n        ( 1'b1           ),
+        .o_irq            (                )
     );
 
     ps1_cpu_trace_monitor u_monitor (
@@ -168,12 +254,9 @@ module ps1_cpu_trace_tb;
         return (adr >= 32'h1FC0_0000) && (adr < 32'h1FC8_0000);
     endfunction
 
-    // ps1.sv's controller I/O, CD-ROM, GPU and SPU windows
+    // ps1.sv's controller I/O stub window
     function automatic logic is_peripheral(input logic [31:0] adr);
-        return (adr >= 32'h1F80_1040 && adr <= 32'h1F80_105F)
-            || (adr >= 32'h1F80_1800 && adr <= 32'h1F80_1803)
-            || adr == 32'h1F80_1810 || adr == 32'h1F80_1814
-            || (adr >= 32'h1F80_1C00 && adr <= 32'h1F80_1FFF);
+        return adr >= 32'h1F80_1040 && adr <= 32'h1F80_105F;
     endfunction
 
     //-----------------------------------------------------------------------------------
@@ -183,10 +266,19 @@ module ps1_cpu_trace_tb;
     always_comb begin
         irq_sel   = (bus_adr >= 32'h1F80_1070) && (bus_adr <= 32'h1F80_1077);
         timer_sel = (bus_adr >= 32'h1F80_1100) && (bus_adr <= 32'h1F80_112F);
+        spu_sel   = (bus_adr >= 32'h1F80_1C00) && (bus_adr <= 32'h1F80_1FFF);
+        cdrom_sel = (bus_adr >= 32'h1F80_1800) && (bus_adr <= 32'h1F80_1803);
+        gpu_sel   = (bus_adr == 32'h1F80_1810) || (bus_adr == 32'h1F80_1814);
         if (irq_sel) begin
             bus_rdat = irq_rdat;
         end else if (timer_sel) begin
             bus_rdat = timer_rdat;
+        end else if (spu_sel) begin
+            bus_rdat = spu_rdat;
+        end else if (cdrom_sel) begin
+            bus_rdat = cdrom_rdat;
+        end else if (gpu_sel) begin
+            bus_rdat = gpu_rdat;
         end else if (is_bios(bus_adr)) begin
             bus_rdat = bios[bus_adr[18:2]];
         end else if (is_ram(bus_adr)) begin
@@ -198,6 +290,9 @@ module ps1_cpu_trace_tb;
         end
         bus_ack = irq_sel   ? irq_ack
                 : timer_sel ? timer_ack
+                : spu_sel   ? spu_ack
+                : cdrom_sel ? cdrom_ack
+                : gpu_sel   ? gpu_ack
                             : (bus_we || bus_re) && request_active && (request_cycles >= 1 + request_wait);
     end
 
@@ -232,9 +327,9 @@ module ps1_cpu_trace_tb;
 
     always_ff @(posedge clk or negedge rst_n) begin
         if (!rst_n) begin
-            gpu_lines <= 3'd0;
+            gpu_lines <= 4'd0;
         end else if (bus_we && bus_ack && {bus_adr[31:2], 2'b00} == 32'h1F80_2108) begin
-            gpu_lines <= bus_wdat[2:0];
+            gpu_lines <= bus_wdat[3:0];
         end
     end
 

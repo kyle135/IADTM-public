@@ -15,8 +15,9 @@
 //          Q <cycle>             before the X record of an interrupt: the cycle whose
 //                                closing edge the CPU took it at
 //          T <cycle>             an access to the root counters, the interrupt
-//                                controller or the GPU-timing port, committed at the
-//                                closing edge of this cycle (the first of the access)
+//                                controller, the GPU or the GPU-timing port,
+//                                committed at the closing edge of this cycle (the
+//                                first of the access)
 //      Cycles count clock edges from reset (the first edge is 1). The reference model
 //      cannot know when things happen, so it reads the Q and T records to step the root
 //      counters and the interrupt controller to the right edge; the comparison ignores
@@ -89,9 +90,13 @@ module ps1_cpu_trace_monitor
         return (adr >= 32'h1F80_1100) && (adr < 32'h1F80_1130);
     endfunction
 
+    function automatic logic is_gpu(input logic [31:0] adr);
+        return adr == 32'h1F80_1810 || adr == 32'h1F80_1814;
+    endfunction
+
     // Accesses whose cycle the reference model needs
     function automatic logic is_timed(input logic [31:0] adr);
-        return is_timer(adr) || is_irq(adr) || {adr[31:2], 2'b00} == TB_GPU;
+        return is_timer(adr) || is_irq(adr) || is_gpu(adr) || {adr[31:2], 2'b00} == TB_GPU;
     endfunction
 
     // ps1.sv's controller I/O, CD-ROM, GPU and SPU windows

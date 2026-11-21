@@ -25,8 +25,9 @@ module ps1_io
     // CPU system bus (slave)           // Descriptions
     //----------------------------------//-----------------------------------------------
     input  wire         i_sel,          // Chip select (address decoded to this device)
-    input  wire  [ 4:0] i_adr,          // Byte offset from 0x1F801040
+    input  wire  [ 4:2] i_adr,          // Word offset from 0x1F801040
     input  wire  [31:0] i_wdat,         // Write data
+    input  wire  [ 3:0] i_byte_en,      // Byte-lane enables (JOY_CTRL is lanes 2-3 of 0x48)
     input  wire         i_we,           // Write enable
     input  wire         i_re,           // Read enable
     output logic [31:0] o_rdat,         // Read data
@@ -60,7 +61,7 @@ module ps1_io
 );
 
     // Inputs the stub ignores
-    wire w_unused = &{1'b0, i_adr, i_wdat, i_ctl1_dat, i_ctl1_ack_n, i_ctl2_dat, i_ctl2_ack_n,
+    wire w_unused = &{1'b0, i_adr, i_wdat, i_byte_en, i_ctl1_dat, i_ctl1_ack_n, i_ctl2_dat, i_ctl2_ack_n,
                       i_sio1_rx};
 
     // Same registered acknowledgement as ps1_ram: high from the second cycle of an access
