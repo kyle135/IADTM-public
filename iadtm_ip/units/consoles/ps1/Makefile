@@ -41,7 +41,8 @@ TRACE_MONITOR_FILE := $(PS1_DIRECTORY)/hvl/ps1_cpu_trace_monitor.sv
 TRACE_SIM          := obj_dir_$(TRACE_TB_NAME)/V$(TRACE_TB_NAME)
 TRACE_BUILD        := obj_dir_$(TRACE_TB_NAME)/programs
 CPU_TRACE_TESTS    := alu shift muldiv branch memory hazards load_delay hilo_overlap memory_map \
-                      peripherals cdrom_spu gpu gpu_timing vram rect tri tri_random cop0 exceptions \
+                      peripherals cdrom_spu gpu gpu_timing vram rect tri tri_random shade \
+                      shade_random cop0 exceptions \
                       interrupts irq_controller timers icache gte_regs gte_cmds gte_colour
 CPU_TRACE_SEEDS    ?= 1-20
 CPU_TRACE_GTE_SEEDS ?= 1-10

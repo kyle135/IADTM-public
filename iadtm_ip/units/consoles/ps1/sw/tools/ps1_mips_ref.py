@@ -74,8 +74,10 @@ GP0 words go through the same 16-word FIFO and executor as ps1_gpu.sv, at the sa
 cycles (one word or pixel per cycle, two per copied pixel), into a 1024 x 512 VRAM:
 fill (02h), CPU-to-VRAM (A0h), VRAM-to-CPU through GPUREAD (C0h), copy (80h), and flat
 rectangles (60h-7Bh, untextured: offset, drawing area, mask, semi-transparency), and flat
-triangles and quads (20h-23h, 28h-2Bh), whose row spans the model takes from exact
-fractions (ceil of each edge's crossing) where ps1_gpu.sv walks its edges in integers;
+and Gouraud triangles and quads (20h-23h, 28h-2Bh, 30h-33h, 38h-3Bh), whose row spans the
+model takes from exact fractions (ceil of each edge's crossing) where ps1_gpu.sv walks its
+edges in integers, and whose colour it evaluates in closed form at every pixel where
+ps1_gpu.sv steps it;
 the other drawing commands only take their parameter words.
 
 Instruction cache (the only cache): 4 KB, 256 lines of four words, used for fetches
@@ -424,9 +426,12 @@ class Gpu:
 
     # Executor states, as in ps1_gpu.sv
     (IDLE, PARAM, SETUP, FILL, WRITE_LO, WRITE_HI, READ_A, READ_B, READ_C, READ_W,
-     COPY_R, COPY_W, SKIP, RECT_R, RECT_W, PREP, EDGE0, EDGE1, EDGE2, ROW, STEP) = range(21)
+     COPY_R, COPY_W, SKIP, RECT_R, RECT_W, PREP, EDGE0, EDGE1, EDGE2, ROW, STEP,
+     GRAD) = range(22)
     BUSY = (FILL, COPY_R, COPY_W, READ_A, READ_B, READ_C, READ_W, RECT_R, RECT_W, PREP, EDGE0,
-            EDGE1, EDGE2, ROW, STEP)
+            EDGE1, EDGE2, ROW, STEP, GRAD)
+    GRAD_CYCLES = 6 * 33                 # ps1_gpu.sv's six divisions
+    DITHER = ((-4, 0, -3, 1), (2, -2, 3, -1), (-3, 1, -4, 0), (3, -1, 2, -2))
     READING = (READ_A, READ_B, READ_C, READ_W)
 
     def __init__(self):
@@ -437,7 +442,9 @@ class Gpu:
         self.vram_rdat = 0
         self.fifo = [0] * 16
         self.cmd = self.pidx = 0
-        self.params = [0, 0, 0, 0]
+        self.params = [0] * 7
+        self.shaded = self.c0 = self.grad_wait = 0
+        self.shade = None                        # origin colour, x, y and gradients
         self.tri = self.poly = 0
         self.verts = None                        # the triangle being drawn, y-sorted
         self.row = 0
@@ -565,10 +572,11 @@ class Gpu:
         elif st == self.RECT_W:                  # E6h bit 1: leave masked pixels alone
             dest = self.vram_rdat
             we = not (self.mask & 2 and dest & 0x8000)
+            color = self.shade_color(px, self.row) if self.poly and self.shaded else self.color
             if self.semi:
-                wdat = blend(dest, self.color, (self.draw_mode >> 5) & 3) | mask_bit
+                wdat = blend(dest, color, (self.draw_mode >> 5) & 3) | mask_bit
             else:
-                wdat = self.color | mask_bit
+                wdat = color | mask_bit
         rdat = self.vram_rdat                    # read data from the previous edge
         if we:
             self.vram[py * 1024 + px] = wdat
@@ -591,9 +599,10 @@ class Gpu:
                 self.state = self.PARAM
             elif cmd in (0x80, 0xA0, 0xC0):
                 self.state = self.PARAM
-            elif cmd in (0x20, 0x21, 0x22, 0x23, 0x28, 0x29, 0x2A, 0x2B):    # flat polygon
+            elif cmd & 0xE4 == 0x20:              # flat or shaded polygon, untextured
                 self.color = (((head >> 3) & 0x1F) | (((head >> 11) & 0x1F) << 5)
                               | (((head >> 19) & 0x1F) << 10))
+                self.c0, self.shaded = head & 0xFFFFFF, (head >> 28) & 1
                 self.semi, self.state = (head >> 25) & 1, self.PARAM
             elif 0x20 <= cmd <= 0x3F:            # other polygons, not drawn yet
                 corners = 4 if cmd & 0x08 else 3
@@ -628,14 +637,14 @@ class Gpu:
             self.params[self.pidx] = head
             rect = self.cmd >> 5 == 3
             if self.cmd >> 5 == 1:
-                last = 3 if self.cmd & 0x08 else 2
+                last = (6 if self.cmd & 0x08 else 4) if self.cmd & 0x10 else (3 if self.cmd & 0x08 else 2)
             else:
                 last = 2 if self.cmd == 0x80 else 0 if rect and (self.cmd >> 3) & 3 else 1
             if self.pidx == last:
                 self.state = self.SETUP
-            self.pidx = (self.pidx + 1) & 3
+            self.pidx = (self.pidx + 1) & 7
         elif st == self.SETUP:
-            p0, p1, p2, _ = self.params
+            p0, p1, p2 = self.params[:3]
             self.cx = self.cy = 0
             if self.cmd >> 5 == 1:                   # flat triangle or quad
                 self.tri, self.state = 0, self.PREP
@@ -691,7 +700,8 @@ class Gpu:
         elif st == self.PREP:
             tri = self.triangle()
             if tri:
-                self.verts, self.row, self.state = tri, tri[0][1], self.EDGE0
+                self.verts, self.shade = tri
+                self.row, self.state = self.verts[0][1], self.EDGE0
             elif self.cmd & 0x08 and not self.tri:
                 self.tri = 1
             else:
@@ -699,7 +709,11 @@ class Gpu:
         elif st in (self.EDGE0, self.EDGE1):
             self.state += 1
         elif st == self.EDGE2:
-            self.state = self.ROW
+            self.state, self.grad_wait = (self.GRAD, self.GRAD_CYCLES) if self.shaded else (self.ROW, 0)
+        elif st == self.GRAD:
+            self.grad_wait -= 1
+            if self.grad_wait == 0:
+                self.state = self.ROW
         elif st == self.ROW:
             span = self.span()
             if span:
@@ -741,18 +755,58 @@ class Gpu:
     def triangle(self):
         """The current triangle's vertices (offset added, sorted by y), or None if it is
         culled (1024 or more wide, 512 or more high) or has no area."""
-        p = self.params[1:4] if self.tri else self.params[0:3]
+        w = self.params
+        if self.shaded:                          # c0 v0 c1 v1 c2 v2 (c3 v3)
+            words = [(w[0], self.c0), (w[2], w[1]), (w[4], w[3]), (w[6], w[5])]
+        else:
+            words = [(w[i], self.c0) for i in range(4)]
+        # A quad is (v0, v1, v2), then (v2, v1, v3) as DuckStation splits it
+        p = [words[2], words[1], words[3]] if self.tri else words[:3]
         ox, oy = sext(self.offset & 0x7FF, 11), sext((self.offset >> 11) & 0x7FF, 11)
-        v = [(sext(w & 0x7FF, 11) + ox, sext((w >> 16) & 0x7FF, 11) + oy) for w in p]
-        xs = [x for x, _ in v]
-        ys = [y for _, y in v]
+        v = [[sext(pos & 0x7FF, 11) + ox, sext((pos >> 16) & 0x7FF, 11) + oy, col & 0xFFFFFF]
+             for pos, col in p]
+        xs = [vx for vx, _, _ in v]
+        ys = [vy for _, vy, _ in v]
         if max(xs) - min(xs) >= 1024 or max(ys) - min(ys) >= 512:
             return None
-        v.sort(key=lambda vertex: vertex[1])
-        (x0, y0), (x1, y1), (x2, y2) = v
-        if y0 == y2 or (x1 - x0) * (y2 - y0) == (x2 - x0) * (y1 - y0):
+        # The shading origin: chosen by x before the sort, then followed through it
+        if v[1][0] <= v[0][0]:
+            origin = 2 if v[2][0] <= v[1][0] else 1
+        elif v[2][0] < v[0][0]:
+            origin = 2
+        else:
+            origin = 0
+        for a, b in ((1, 2), (0, 1), (1, 2)):    # DuckStation's three conditional swaps
+            if v[b][1] < v[a][1]:
+                v[a], v[b] = v[b], v[a]
+                origin = {a: b, b: a}.get(origin, origin)
+        (x0, y0, c0), (x1, y1, c1), (x2, y2, c2) = v
+        det = (x1 - x0) * (y2 - y1) - (x2 - x1) * (y1 - y0)
+        if y0 == y2 or det == 0:
             return None
-        return v
+        grads = []
+        for axis in (0, 1):
+            for shift in (0, 8, 16):
+                a0, a1, a2 = (c0 >> shift) & 0xFF, (c1 >> shift) & 0xFF, (c2 >> shift) & 0xFF
+                if axis == 0:
+                    n = (a1 - a0) * (y2 - y1) - (a2 - a1) * (y1 - y0)
+                else:
+                    n = (x1 - x0) * (a2 - a1) - (x2 - x1) * (a1 - a0)
+                q = abs(n * 4096) // abs(det) * (1 if (n < 0) == (det < 0) else -1)
+                grads.append((q << 12) & M32)
+        xt, yt, ct = v[origin]
+        return [(x, y) for x, y, _ in v], (ct, xt, yt, grads)
+
+    def shade_color(self, x, y):
+        """A Gouraud pixel's 15-bit colour, from the origin's colour and the gradients."""
+        ct, xt, yt, g = self.shade
+        d = self.DITHER[y & 3][x & 3] if self.draw_mode & 0x200 else 0
+        out = 0
+        for c, shift in enumerate((0, 8, 16)):
+            acc = (((ct >> shift) & 0xFF) << 24) + (1 << 23) + g[c] * (x - xt) + g[c + 3] * (y - yt)
+            value = ((acc & M32) >> 24) + d
+            out |= min(max(value, 0) >> 3, 31) << (5 * c)
+        return out
 
     def span(self):
         """This row's pixels (first x, count), clipped to the drawing area, or None. A

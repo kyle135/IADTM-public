@@ -14,7 +14,7 @@ external bus. `make cpu_smoke` verifies BIOS fetch,
 integer arithmetic and logic, fixed and variable shifts, HI/LO multiply, R0
 immutability, taken and not-taken branches, direct and register jump delay
 slots, signed/unsigned sub-word RAM accesses, and CPU bus wait-state handling.
-`make cpu_trace` (Gate 1) runs twenty-six directed programs, 20 constrained-random and 10 GTE-mode random
+`make cpu_trace` (Gate 1) runs twenty-eight directed programs, 20 constrained-random and 10 GTE-mode random
 programs on `ps1_cpu` and on an R3000A reference interpreter, and their instruction,
 register-write and store traces must match; see [Gate 1 trace suite](#gate-1-trace-suite).
 `make system_trace` (Gate 2) runs the same directed programs and 10 random ones on
@@ -619,9 +619,11 @@ signal.
       through a 16-word command FIFO (`sw/cpu/vram.S`, 2026-11-20), and so do flat
       rectangles with the draw offset, drawing area, mask bits and
       semi-transparency (`sw/cpu/rect.S`, 2026-11-20), and flat triangles and quads
-      (`sw/cpu/tri.S`, `sw/cpu/tri_random.S`, 2026-11-20); shaded and textured
-      polygons remain. See [VRAM and transfers](#vram-and-transfers),
-      [Flat rectangles](#flat-rectangles) and [Flat triangles](#flat-triangles).
+      (`sw/cpu/tri.S`, `sw/cpu/tri_random.S`, 2026-11-20) and Gouraud-shaded ones
+      with dithering (`sw/cpu/shade.S`, `sw/cpu/shade_random.S`, 2026-11-21);
+      textures and lines remain. See [VRAM and transfers](#vram-and-transfers),
+      [Flat rectangles](#flat-rectangles), [Flat triangles](#flat-triangles) and
+      [Gouraud shading](#gouraud-shading).
 - [ ] GPUSTAT reflects real timing (ready-for-command, ready-for-DMA,
       display-enable bits). The display-enable, interlace-field and odd-line bits
       do (2026-11-16), and the ready bits follow the FIFO and the executor
@@ -773,7 +775,7 @@ it.
 #### Flat triangles
 
 GP0 20h-23h draw a flat triangle and 28h-2Bh a flat quad, split into (v0, v1, v2) and
-(v1, v2, v3). Each vertex is its 11-bit signed x and y plus the E5h offset. A triangle
+(v2, v1, v3) as DuckStation splits it (the order only matters for shading). Each vertex is its 11-bit signed x and y plus the E5h offset. A triangle
 1024 or more pixels wide or 512 or more high is dropped, as is one of zero area; a
 quad's halves are dropped separately. The coverage is DuckStation's: rows from the top
 vertex's y up to, but not including, the bottom one's, and on each row the pixels from
@@ -806,6 +808,41 @@ flat-top side flipped, a late remainder carry, truncating division, the quad's s
 half from the wrong vertices, an incomplete sort, no y offset, no row clip), 12 fail;
 the late carry is equivalent, since a remainder equal to dy rounds up to the same pixel
 and steps on identically.
+
+#### Gouraud shading
+
+GP0 30h-33h and 38h-3Bh draw a triangle or quad with a colour at each vertex: the
+command word carries vertex 0's, and each later vertex's colour word comes before its
+position. Coverage is the flat rule. The colour follows DuckStation's rasterizer:
+
+- The origin vertex is picked by x before the vertices are sorted by y: v1 if
+  v1.x <= v0.x and v2.x > v1.x, v2 if v1.x <= v0.x and v2.x <= v1.x or if v2.x < v0.x,
+  otherwise v0. The quad's second half keeps DuckStation's (v2, v1, v3) order, which
+  decides this choice when two vertices tie.
+- With det = (x1-x0)(y2-y1) - (x2-x1)(y1-y0) over the sorted vertices, each 8-bit
+  channel's steps are dC/dx = (NX * 4096 / det, truncated toward zero) << 12 and
+  dC/dy = (NY * 4096 / det) << 12, mod 2^32, with NX = (C1-C0)(y2-y1) - (C2-C1)(y1-y0)
+  and NY = (x1-x0)(C2-C1) - (x2-x1)(C1-C0).
+- At pixel (x, y) the channel is the top byte of C_tl * 2^24 + 2^23 + dC/dx (x - x_tl)
+  + dC/dy (y - y_tl), mod 2^32. With E1h bit 9 set, the dither offset for (x & 3, y & 3)
+  from the 4 x 4 matrix (-4 0 -3 1 / 2 -2 3 -1 / -3 1 -4 0 / 3 -1 2 -2, rows by y) is
+  added before the value is shifted down 3 bits and clamped to 0-31; without it the
+  value is just shifted.
+
+The RTL divides the six steps on one restoring divider (33 cycles each, 198 per
+triangle, this design's figure), sets each span's first colour with a multiply, and
+adds dC/dx per pixel. The reference interpreter evaluates the closed form at every
+pixel. `sw/cpu/shade.S` checks a red ramp of 4 per pixel by hand, the dither pattern of
+a uniform quad against the matrix and the same quad undithered, dither clamping at 0
+and 255, a four-colour semi-transparent quad, and tall triangles and a quad where two
+vertices tie for the origin (the other choice moves the result by the truncation error
+times their distance, so they are 300 rows apart). `sw/cpu/shade_random.S` draws 48 random
+shaded triangles with random colours, dithering on every other one, and compares every
+pixel. Both pass on both benches. All 12 broken variants (no half bias, dither axes
+swapped, dithering always on, no clamp at 0, steps shifted by 11, floor division, the
+origin always v0, a strict tie test, the old quad split, no per-pixel step, NY's sign,
+the flat colour) fail them; the tie and quad-split variants were caught only once the
+tied vertices were far apart.
 
 ### Gate 6 — First sound out
 
@@ -916,6 +953,7 @@ after `git commit`.
 
 | Rev | Date | Commit | Summary | Resolved Issues |
 | --- | ---- | ------ | ------- | --------------- |
+| 1.20 | 2026-11-21 | _pending_ | **Gouraud shading.** `ps1_gpu` draws GP0 30h-33h and 38h-3Bh with DuckStation's colour rule (origin vertex by x, steps of (N * 4096 / det) << 12 from a shared restoring divider, the half-LSB bias, the 4 x 4 dither when E1h bit 9 is set) and splits quads as (v0, v1, v2), (v2, v1, v3). The reference interpreter evaluates the colour in closed form per pixel. New `sw/cpu/shade.S` and `sw/cpu/shade_random.S`; all 12 broken variants fail them. `make sim`: `cpu_trace` 58/58, `system_trace` 43/43. | Gate 5 (part) |
 | 1.19 | 2026-11-20 | `5990e9c8` | **Flat triangles and quads.** `ps1_gpu` draws GP0 20h-23h and 28h-2Bh with DuckStation's coverage (rows top-inclusive and bottom-exclusive, spans from ceil of the left crossing to ceil of the right), exact integer edge walkers, culling at 1024 x 512 and zero area, drawing-area clipping, mask bits and semi-transparency. The reference interpreter computes the spans from exact fractions. New `sw/cpu/tri.S` and `sw/cpu/tri_random.S` (48 random triangles, every pixel compared); 12 of 13 broken variants fail them (the 13th is equivalent). `make sim`: `cpu_trace` 56/56, `system_trace` 41/41. | Gate 5 (part) |
 | 1.18 | 2026-11-20 | `5990e9c8` | **Flat rectangles.** `ps1_gpu` draws GP0 60h-7Bh (untextured; variable, 1x1, 8x8, 16x16) with the draw offset, drawing-area clipping, mask check and set, and the four semi-transparency modes, reading each pixel before writing it; polygons, lines and textured rectangles take their parameter words without drawing. The reference interpreter models them at the same cycles. New `sw/cpu/rect.S`; all 17 broken variants fail it. `make sim`: `cpu_trace` 54/54, `system_trace` 39/39. | Gate 5 (part) |
 | 1.17 | 2026-11-20 | `5990e9c8` | **VRAM and the GP0 FIFO: fill, CPU-to-VRAM, VRAM-to-CPU, copy.** New `hdl/ps1_vram.sv` (1 MB, one write and one read port). `ps1_gpu` puts GP0 through a 16-word FIFO and an executor (one word or pixel per cycle) running 02h, A0h, C0h (GPUREAD waits for each fetched word) and 80h, with the mask bit from E6h; GPUSTAT 25-28 now follow the FIFO and executor, and GP1(01h) empties them. The reference interpreter models the FIFO, executor and VRAM cycle for cycle. New `sw/cpu/vram.S`; 13 of 14 broken variants fail it (the 14th is invisible to the CPU). `make sim`: `cpu_trace` 53/53, `system_trace` 38/38. | Gate 5 (part) |
