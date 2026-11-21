@@ -15,7 +15,10 @@
 //      BURST_LEN against a shadow memory;
 //    - the beat streams: write beat k is taken from i_cmd_wdata when o_wr_beat = k, read
 //      beats arrive in order with exactly i_cmd_len + 1 of them, and o_rsp_rdata is beat 0;
-//    - AUTO REFRESH runs during the traffic.
+//    - AUTO REFRESH runs during the traffic;
+//    - with READ_BURSTS > 1 (FEAT-043): chained reads of up to BURST_LEN x READ_BURSTS
+//      beats from one ACTIVE, in order, wrapping within their aligned block, including
+//      random ones among the other commands.
 //
 //  Checker-module form: drives its own clock/reset/stimulus, sets o_done/o_fail at the end,
 //  and does NOT call $finish (the fpga_top_tb harness owns run termination). Inputs are
@@ -26,6 +29,7 @@
 module sdram_512m16_controller_tb
 #(  parameter int ENGINE    = 1,            // 1 = sdram_512m16_controller, 0 = sdram_256m16_controller
     parameter int BURST_LEN = 8,            // controller burst length: 1, 2, 4 or 8
+    parameter int READ_BURSTS = 1,          // bursts one read may chain (controller READ_BURSTS)
     parameter int CLK_HZ    = 50_000_000,   // controller clock; the bench runs it at this rate
     parameter int CAS_LAT   = 2,            // CAS latency, 2 or 3
     parameter int N_OPS     = 300,          // random commands
@@ -34,7 +38,8 @@ module sdram_512m16_controller_tb
 
     localparam int  ADDR_W   = (ENGINE == 1) ? 25 : 24;
     localparam int  COL_BITS = (ENGINE == 1) ? 10 : 9;
-    localparam int  LEN_W    = (BURST_LEN > 1) ? $clog2(BURST_LEN) : 1;
+    localparam int  RD_MAX   = BURST_LEN * READ_BURSTS;   // longest read
+    localparam int  LEN_W    = (RD_MAX > 1) ? $clog2(RD_MAX) : 1;
     localparam real PERIOD   = 1.0e9 / CLK_HZ;
 
     logic clk = 1'b0;  always #(PERIOD / 2.0) clk = ~clk;
@@ -56,12 +61,12 @@ module sdram_512m16_controller_tb
     wire  [15:0]       m_dq;
     wire               m_oe;
 
-    assign i_cmd_wdata = wbeat[o_wr_beat];
+    assign i_cmd_wdata = wbeat[o_wr_beat % BURST_LEN];
     assign t_sd_dq     = m_oe ? m_dq : 16'bz;
 
     generate
         if (ENGINE == 1) begin : g_dut
-            sdram_512m16_controller #(.CLK_HZ(CLK_HZ), .CAS_LAT(CAS_LAT), .BURST_LEN(BURST_LEN)) u_dut (
+            sdram_512m16_controller #(.CLK_HZ(CLK_HZ), .CAS_LAT(CAS_LAT), .BURST_LEN(BURST_LEN), .READ_BURSTS(READ_BURSTS)) u_dut (
                 .i_clk(clk), .i_rst_n(rst_n), .i_cmd_valid(i_cmd_valid), .i_cmd_write(i_cmd_write),
                 .i_cmd_addr(i_cmd_addr), .i_cmd_wdata(i_cmd_wdata), .i_cmd_wstrb(i_cmd_wstrb),
                 .i_cmd_len(i_cmd_len), .o_cmd_ready(o_cmd_ready), .o_wr_beat(o_wr_beat),
@@ -72,7 +77,7 @@ module sdram_512m16_controller_tb
                 .o_sd_cas_n(o_sd_cas_n), .o_sd_we_n(o_sd_we_n), .o_sd_ldqm(o_sd_ldqm), .o_sd_udqm(o_sd_udqm),
                 .o_sd_bs(o_sd_bs), .o_sd_a(o_sd_a), .t_sd_dq(t_sd_dq));
         end else begin : g_dut
-            sdram_256m16_controller #(.CLK_HZ(CLK_HZ), .CAS_LAT(CAS_LAT), .BURST_LEN(BURST_LEN)) u_dut (
+            sdram_256m16_controller #(.CLK_HZ(CLK_HZ), .CAS_LAT(CAS_LAT), .BURST_LEN(BURST_LEN), .READ_BURSTS(READ_BURSTS)) u_dut (
                 .i_clk(clk), .i_rst_n(rst_n), .i_cmd_valid(i_cmd_valid), .i_cmd_write(i_cmd_write),
                 .i_cmd_addr(i_cmd_addr), .i_cmd_wdata(i_cmd_wdata), .i_cmd_wstrb(i_cmd_wstrb),
                 .i_cmd_len(i_cmd_len), .o_cmd_ready(o_cmd_ready), .o_wr_beat(o_wr_beat),
@@ -87,7 +92,7 @@ module sdram_512m16_controller_tb
 
     int n_viol, n_act, n_read, n_write, n_ref, n_wbeat;
     sdram_model #(.COL_BITS(COL_BITS), .T_AC_NS((CAS_LAT == 3) ? 5.4 : 6.0),
-                  .NAME($sformatf("model %0dm16 BL%0d CL%0d", (ENGINE == 1) ? 512 : 256, BURST_LEN, CAS_LAT))) u_sdram (
+                  .NAME($sformatf("model %0dm16 BL%0d x%0d CL%0d", (ENGINE == 1) ? 512 : 256, BURST_LEN, READ_BURSTS, CAS_LAT))) u_sdram (
         .clk(o_sd_clk), .cke(o_sd_cke), .cs_n(o_sd_cs_n), .ras_n(o_sd_ras_n), .cas_n(o_sd_cas_n),
         .we_n(o_sd_we_n), .ldqm(o_sd_ldqm), .udqm(o_sd_udqm), .ba(o_sd_bs), .a(o_sd_a),
         .dq_in(t_sd_dq), .ctl_oe(g_dut.u_dut.r_dq_oe), .dq_out(m_dq), .dq_oe(m_oe),
@@ -114,19 +119,22 @@ module sdram_512m16_controller_tb
         return shadow.exists(adr) ? shadow[adr] : init_word(adr);
     endfunction
 
-    // Word k of a burst at adr: the burst-aligned block holding adr, wrapping
-    function automatic longint unsigned beat_adr(input longint unsigned adr, input int k);
-        return (adr & ~longint'(BURST_LEN - 1)) | ((adr + longint'(k)) & longint'(BURST_LEN - 1));
+    // Word k of an access of len words at adr: the aligned block holding adr, wrapping. The
+    // block is one burst, or BURST_LEN x READ_BURSTS for a chained read (len > BURST_LEN).
+    function automatic longint unsigned beat_adr(input longint unsigned adr, input int k, input int len);
+        longint unsigned blk;
+        blk = (len > BURST_LEN) ? longint'(RD_MAX) : longint'(BURST_LEN);
+        return (adr & ~(blk - 1)) | ((adr + longint'(k)) & (blk - 1));
     endfunction
 
     // Read beats, sampled on the falling edge
-    logic [15:0] rd_got [BURST_LEN];
+    logic [15:0] rd_got [RD_MAX];
     int          rd_count = 0;
     bit          rd_order_ok = 1'b1;
     always @(negedge clk) begin
         if (o_rd_valid) begin
             if (int'(o_rd_beat) != rd_count) rd_order_ok = 1'b0;
-            if (rd_count < BURST_LEN) rd_got[rd_count] = o_rd_data;
+            if (rd_count < RD_MAX) rd_got[rd_count] = o_rd_data;
             rd_count++;
         end
     end
@@ -164,7 +172,7 @@ module sdram_512m16_controller_tb
             for (int k = 0; k < len; k++) begin
                 longint unsigned a;
                 logic [15:0] w;
-                a = beat_adr(adr, k);
+                a = beat_adr(adr, k, len);
                 w = exp_word(a);
                 if (strb[0]) w[7:0]  = wbeat[k][7:0];
                 if (strb[1]) w[15:8] = wbeat[k][15:8];
@@ -177,10 +185,10 @@ module sdram_512m16_controller_tb
             if (rd_count != len) begin n_beats_bad++; bad = 1'b1; end
             if (!rd_order_ok)    begin n_order_bad++; bad = 1'b1; end
             for (int k = 0; k < len && k < rd_count; k++) begin
-                if (rd_got[k] !== exp_word(beat_adr(adr, k))) begin
+                if (rd_got[k] !== exp_word(beat_adr(adr, k, len))) begin
                     if (!bad && n_rd_bad < 4)
                         $display("[INFO] %s: read %h beat %0d: %h, expected %h", tag, adr, k, rd_got[k],
-                                 exp_word(beat_adr(adr, k)));
+                                 exp_word(beat_adr(adr, k, len)));
                     bad = 1'b1;
                 end
             end
@@ -194,8 +202,8 @@ module sdram_512m16_controller_tb
     initial begin
         longint unsigned a, top;
         int n_rd_bad0;
-        tag = $sformatf("ctrl %0dm16 BL%0d CL%0d %0d MHz", (ENGINE == 1) ? 512 : 256, BURST_LEN,
-                        CAS_LAT, CLK_HZ / 1_000_000);
+        tag = $sformatf("ctrl %0dm16 BL%0d%s CL%0d %0d MHz", (ENGINE == 1) ? 512 : 256, BURST_LEN,
+                        READ_BURSTS > 1 ? $sformatf(" x%0d", READ_BURSTS) : "", CAS_LAT, CLK_HZ / 1_000_000);
         void'($urandom(SEED));
         for (int k = 0; k < BURST_LEN; k++) wbeat[k] = '0;
         repeat (4) @(negedge clk);
@@ -230,6 +238,27 @@ module sdram_512m16_controller_tb
             op(1'b0, a, BURST_LEN, 2'b11, 1'b0, 16'h0);
             chk("short burst leaves the rest of the block alone", n_rd_bad == n_rd_bad0);
         end
+        if (READ_BURSTS > 1) begin
+            // Chained read: the whole block written burst by burst, read with one ACTIVE,
+            // from its first burst and from a later one (wrapping within the block)
+            int act0;
+            a = longint'(32'h0045_6780) & top & ~longint'(RD_MAX - 1);
+            for (int j = 0; j < READ_BURSTS; j++)
+                op(1'b1, a + longint'(j * BURST_LEN), BURST_LEN, 2'b11, 1'b1, 16'h2000 + 16'(j * BURST_LEN));
+            n_rd_bad0 = n_rd_bad;
+            act0 = n_act;
+            op(1'b0, a, RD_MAX, 2'b11, 1'b0, 16'h0);
+            chk($sformatf("%0d-word chained read (%0d bursts) reads the block in order", RD_MAX, READ_BURSTS),
+                n_rd_bad == n_rd_bad0);
+            chk("chained read opens its row once", n_act == act0 + 1);
+            n_rd_bad0 = n_rd_bad;
+            op(1'b0, a + longint'(BURST_LEN), RD_MAX, 2'b11, 1'b0, 16'h0);
+            chk("chained read from a later burst wraps within the block", n_rd_bad == n_rd_bad0);
+            n_rd_bad0 = n_rd_bad;
+            op(1'b0, a + longint'(BURST_LEN), BURST_LEN + 1, 2'b11, 1'b0, 16'h0);
+            chk("chained read returns exactly len beats", n_rd_bad == n_rd_bad0);
+            a = longint'(32'h0012_3450) & top & ~longint'(BURST_LEN - 1);
+        end
         // Byte strobes
         op(1'b1, a, 1, 2'b01, 1'b1, 16'hAB01);
         op(1'b1, a, 1, 2'b10, 1'b1, 16'hCD02);
@@ -244,9 +273,10 @@ module sdram_512m16_controller_tb
             bit wr;
             int len;
             wr  = $urandom_range(0, 1);
-            len = $urandom_range(1, BURST_LEN);
+            len = $urandom_range(1, wr ? BURST_LEN : RD_MAX);
             a   = ($urandom_range(0, 1) == 1) ? hot[$urandom_range(0, 7)] : (longint'({$urandom, $urandom}) & top);
             if ($urandom_range(0, 3) != 0) a = a & ~longint'(BURST_LEN - 1);
+            if (len > BURST_LEN) a = a & ~longint'(BURST_LEN - 1);   // chained reads start burst-aligned
             if (wr) hot[$urandom_range(0, 7)] = a;
             op(wr, a, len, wr ? 2'($urandom_range(0, 3)) : 2'b11, $urandom_range(0, 1), 16'($urandom));
         end

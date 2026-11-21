@@ -28,7 +28,9 @@
 //          unsupported mode (interleaved, single-write, CL other than 2/3, BL > 8);
 //        - ACTIVE to an open bank, or before tRP (after a precharge, including an auto
 //          precharge) or tRC (after the bank's last ACTIVE);
-//        - READ/WRITE to a closed bank, before tRCD, or while a burst is in progress;
+//        - READ/WRITE to a closed bank, before tRCD, or while a burst is in progress,
+//          except a READ exactly BL clocks after the READ before it (a seamless read:
+//          its beats follow the earlier ones with no gap, as on a real SDRAM; FEAT-043);
 //        - PRECHARGE before tRAS or before tWR after the last write beat;
 //        - REFRESH or LOAD MODE with a bank open or precharging;
 //        - any command during tRFC or tMRD, and BURST TERMINATE;
@@ -129,9 +131,10 @@ module sdram_model
     // Write burst
     int      wr_left = 0, wr_k = 0, wr_bank = 0, wr_row = 0, wr_col = 0;
     // Read burst: beats launched at edges rd_launch .. rd_launch + bl - 1
-    logic [15:0] rd_data [8];
+    logic [15:0] rd_data [32];              // the beats of the read in progress, seamless READs appended
     longint  rd_launch = -1;
     int      rd_n = 0;
+    longint  rd_seam = -1;                  // edge a seamless READ may be issued (last READ + BL)
 
     initial begin
         dq_out = '0; dq_oe = 1'b0;
@@ -236,7 +239,8 @@ module sdram_model
                     if (bl == 0)                            violation("READ/WRITE before LOAD MODE");
                     if (!b_open[b])                         violation($sformatf("READ/WRITE to closed bank %0d", b));
                     else if (t - b_t_act[b] < T_RCD_NS - EPS) violation($sformatf("READ/WRITE to bank %0d before tRCD", b));
-                    if (burst_end >= n_edge)                  violation("READ/WRITE during a burst");
+                    if (burst_end >= n_edge && !(!wr && rd_launch >= 0 && n_edge == rd_seam && rd_n + bl <= 32))
+                                                              violation("READ/WRITE during a burst");
                     if (wr) begin
                         wr_left = bl; wr_k = 0; wr_bank = b; wr_row = b_row[b]; wr_col = col;
                         burst_end = n_edge + bl - 1;
@@ -259,10 +263,19 @@ module sdram_model
                         t_pre = t + (bl - 1) * tck + T_WR_NS;
                     end
                     else begin
-                        for (int k2 = 0; k2 < bl; k2++)
-                            rd_data[k2] = rd_word(key(b, b_row[b], (col & ~(bl - 1)) | ((col + k2) & (bl - 1))));
-                        rd_n      = bl;
-                        rd_launch = n_edge + cl - 1;
+                        if (rd_launch >= 0 && n_edge == rd_seam) begin
+                            // Seamless READ: its beats follow the read in progress
+                            for (int k2 = 0; k2 < bl; k2++)
+                                rd_data[rd_n + k2] = rd_word(key(b, b_row[b], (col & ~(bl - 1)) | ((col + k2) & (bl - 1))));
+                            rd_n = rd_n + bl;
+                        end
+                        else begin
+                            for (int k2 = 0; k2 < bl; k2++)
+                                rd_data[k2] = rd_word(key(b, b_row[b], (col & ~(bl - 1)) | ((col + k2) & (bl - 1))));
+                            rd_n      = bl;
+                            rd_launch = n_edge + cl - 1;
+                        end
+                        rd_seam   = n_edge + bl;
                         burst_end = n_edge + cl + bl - 1;
                         t_pre = t + bl * tck;
                     end

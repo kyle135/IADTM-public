@@ -42,10 +42,12 @@ verilator --lint-only -Wall -Wno-DECLFILENAME \
     iadtm_ip/units/apb/apb_sdram/hdl/apb_sdram.sv
 
 for engine in sdram_256m16_controller sdram_512m16_controller; do
-    for burst_len in 1 8; do
-        echo "[apb-lint] Linting peripheral ${engine} (BURST_LEN=${burst_len})"
+    # BURST_LEN:READ_BURSTS; 2:4 is the GX150's SDRAM #1 (chained line reads, FEAT-043)
+    for cfg in 1:1 8:1 2:4; do
+        burst_len=${cfg%%:*}; read_bursts=${cfg#*:}
+        echo "[apb-lint] Linting peripheral ${engine} (BURST_LEN=${burst_len} READ_BURSTS=${read_bursts})"
         verilator --lint-only -Wall -Wno-DECLFILENAME \
-            --top-module "${engine}" -GBURST_LEN="${burst_len}" \
+            --top-module "${engine}" -GBURST_LEN="${burst_len}" -GREAD_BURSTS="${read_bursts}" \
             -Iiadtm_ip/units/peripheral/sdram/inc \
             "iadtm_ip/units/peripheral/sdram/hdl/${engine}.sv"
     done

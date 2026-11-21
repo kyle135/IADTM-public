@@ -16,14 +16,20 @@ initialization, periodic AUTO REFRESH, and READ/WRITE with auto-precharge.
 | Module | Part | Address | Bursts | Selected in `apb_sdram` by |
 |--------|------|---------|--------|----------------------------|
 | `hdl/sdram_hy57v641620_controller.sv` | HY57V641620, 64 Mbit (8 MB), A[11:0] | 22 of 24 bits | No | default |
-| `hdl/sdram_256m16_controller.sv` | 256 Mbit (32 MB), A[12:0], 9 column bits | 24 bits | `BURST_LEN` 1, 2, 4, 8 | `SD_256M16` |
-| `hdl/sdram_512m16_controller.sv` | 512 Mbit (64 MB), A[12:0], 10 column bits (TANG SDRAM V1.1 dual-die, A9 = die select) | 25 bits | `BURST_LEN` 1, 2, 4, 8 | `SD_512M16` |
+| `hdl/sdram_256m16_controller.sv` | 256 Mbit (32 MB), A[12:0], 9 column bits | 24 bits | `BURST_LEN` 1, 2, 4, 8; `READ_BURSTS` 1, 2, 4 | `SD_256M16` |
+| `hdl/sdram_512m16_controller.sv` | 512 Mbit (64 MB), A[12:0], 10 column bits (TANG SDRAM V1.1 dual-die, A9 = die select) | 25 bits | `BURST_LEN` 1, 2, 4, 8; `READ_BURSTS` 1, 2, 4 | `SD_512M16` |
 
 `sdram_hy57v641620_controller` is a minimal engine with no burst ports. The 256m16 and
 512m16 engines share one FSM and differ only in `COL_BITS` and the address width, so
 change them together. They add `i_cmd_len`, `o_wr_beat` and the `o_rd_valid` /
 `o_rd_beat` / `o_rd_data` beat stream for bursts (see the `sdram_256m16_controller.sv`
-header). Both came from the Cyclone IV GX150 board, which builds them from here
+header). `READ_BURSTS` (default 1, `FEAT-043`) lets one read chain that many bursts from
+one ACTIVE: each later burst is a READ in the open row `BURST_LEN` clocks after the one
+before, so the data runs on without a gap, and the last READ auto-precharges. A read of
+up to `BURST_LEN x READ_BURSTS` halfwords starts on a `BURST_LEN`-aligned column and
+wraps within its aligned block; writes are still one burst. The GX150 builds SDRAM #1
+with `BURST_LEN = 2` and `READ_BURSTS = 4`, so a 16-byte cache line is one chained
+read. Both came from the Cyclone IV GX150 board, which builds them from here
 (`FEAT-034`). The GX150 board directory also keeps its own, different
 `sdram_hy57v641620_controller.sv`.
 
@@ -36,7 +42,9 @@ header). Both came from the Cyclone IV GX150 board, which builds them from here
   bench (`make verilator_all` in `units/apb/apb_sdram`). The full checks run in the
   [GX150 board benches](../../../../iadtm_fpga/altera/cyclone_iv/qmtech_ep4cgx150/README.md)
   against a behavioral SDRAM with protocol and timing checks: `make hvl_check` covers
-  BURST_LEN 1, 2, 4 and 8, CAS 3, addressing and random traffic, and
+  BURST_LEN 1, 2, 4 and 8, CAS 3, chained reads (BURST_LEN 2 x READ_BURSTS 4, both
+  engines: in order, one ACTIVE, wrapping, random lengths), addressing and random
+  traffic, and
   `make sdram_refresh_check` covers the refresh interval.
 - Lint: `cd iadtm_ip && make apb-lint` lints both engines at BURST_LEN 1 and 8.
 

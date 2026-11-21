@@ -33,7 +33,7 @@ module fpga_top_tb;
   // ----------------------------------------------------------------------------
   // Board-level self-checking testbenches (no external sim libraries required).
   // ----------------------------------------------------------------------------
-  localparam int NC = 14;
+  localparam int NC = 16;
   wire [NC-1:0] done, fail;
 
   // SDRAM #2 engine, 50 MHz: BURST_LEN 1, 2, 4, 8 (CL2) and 8 (CL3)
@@ -42,9 +42,12 @@ module fpga_top_tb;
   sdram_512m16_controller_tb #(.ENGINE(1), .BURST_LEN(4), .CLK_HZ(50_000_000), .SEED(3)) u_ctrl_512_bl4 (.o_done(done[2]), .o_fail(fail[2]));
   sdram_512m16_controller_tb #(.ENGINE(1), .BURST_LEN(8), .CLK_HZ(50_000_000), .SEED(4)) u_ctrl_512_bl8 (.o_done(done[3]), .o_fail(fail[3]));
   sdram_512m16_controller_tb #(.ENGINE(1), .BURST_LEN(8), .CLK_HZ(50_000_000), .CAS_LAT(3), .SEED(5)) u_ctrl_512_bl8_cl3 (.o_done(done[4]), .o_fail(fail[4]));
-  // SDRAM #1 engine, 25 MHz: BURST_LEN 1 (as fpga_top uses it) and 8
+  // SDRAM #1 engine, 25 MHz: BURST_LEN 1 and 8
   sdram_512m16_controller_tb #(.ENGINE(0), .BURST_LEN(1), .CLK_HZ(25_000_000), .SEED(6)) u_ctrl_256_bl1 (.o_done(done[5]), .o_fail(fail[5]));
   sdram_512m16_controller_tb #(.ENGINE(0), .BURST_LEN(8), .CLK_HZ(25_000_000), .SEED(7)) u_ctrl_256_bl8 (.o_done(done[6]), .o_fail(fail[6]));
+  // Chained reads (FEAT-043): fpga_top's SDRAM #1 configuration, and the SDRAM #2 engine
+  sdram_512m16_controller_tb #(.ENGINE(0), .BURST_LEN(2), .READ_BURSTS(4), .CLK_HZ(25_000_000), .SEED(8)) u_ctrl_256_bl2x4 (.o_done(done[14]), .o_fail(fail[14]));
+  sdram_512m16_controller_tb #(.ENGINE(1), .BURST_LEN(2), .READ_BURSTS(4), .CLK_HZ(50_000_000), .SEED(9)) u_ctrl_512_bl2x4 (.o_done(done[15]), .o_fail(fail[15]));
   // apb_sdram: async 25/50 MHz for SDRAM #2; synchronous 20 MHz and 50 MHz cases,
   // the 256m16 engine, and the halfword memory port.
   apb_sdram_cdc_tb #(.SD_ASYNC(1'b1), .BURST_LEN(8), .SEED(11)) u_cdc_bl8 (.o_done(done[7]), .o_fail(fail[7]));
@@ -71,7 +74,9 @@ module fpga_top_tb;
     "apb_sdram_cdc_tb sync 256m16 BL4",
     "apb_sdram_cdc_tb async BL8 + memory port",
     "apb_sdram_cdc_tb async BL1 + memory port",
-    "apb_sdram_cdc_tb sync BL8 + memory port"
+    "apb_sdram_cdc_tb sync BL8 + memory port",
+    "sdram_512m16_controller_tb 256m16 BL2 x4",
+    "sdram_512m16_controller_tb 512m16 BL2 x4"
   };
 
   // ----------------------------------------------------------------------------

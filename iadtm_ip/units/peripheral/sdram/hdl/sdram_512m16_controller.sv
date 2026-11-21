@@ -45,6 +45,13 @@
 //      o_rd_valid then pulses with the one read beat, before o_rsp_valid. A burst fits in
 //      one tREFI, so refresh still runs only between commands.
 //
+//      Chained reads (READ_BURSTS = 2 or 4, FEAT-043): a read with i_cmd_len >= BURST_LEN
+//      reads (i_cmd_len >> log2(BURST_LEN)) + 1 bursts from one ACTIVE: each later burst is
+//      a READ in the open row BURST_LEN clocks after the one before (seamless data), and
+//      the last READ auto-precharges. Beat k is column base | ((col + k) mod
+//      (BURST_LEN x READ_BURSTS)) of the aligned block that holds col; a chained read must
+//      start on a BURST_LEN-aligned column. Writes are unchanged: at most BURST_LEN beats.
+//
 //  Verification status: lint-clean, and checked in simulation against the GX150 board's
 //      behavioral SDRAM (make hvl_check in iadtm_fpga/altera/cyclone_iv/qmtech_ep4cgx150);
 //      the dual-die A9-select mapping is per the reference and the module pinout, not yet
@@ -73,8 +80,9 @@ module sdram_512m16_controller #(
     parameter int unsigned CAS_LAT    = 2,          // CAS latency (mode register), 2 or 3
     parameter int unsigned RD_CAP_CYC = 1,          // extra read-capture delay over CAS_LAT
     parameter int unsigned BURST_LEN  = 1,          // beats per access: 1, 2, 4 or 8
+    parameter int unsigned READ_BURSTS = 1,         // bursts one read may chain in its row: 1, 2 or 4
     parameter int unsigned ADDR_BITS  = BANK_BITS + ROW_BITS + COL_BITS, // = 25 (halfword addr)
-    parameter int unsigned LEN_BITS   = (BURST_LEN > 1) ? $clog2(BURST_LEN) : 1
+    parameter int unsigned LEN_BITS   = (BURST_LEN * READ_BURSTS > 1) ? $clog2(BURST_LEN * READ_BURSTS) : 1
 ) (
     //---------------------------------//------------------------------------------------
     // Clock and reset                 // Description
@@ -181,10 +189,22 @@ module sdram_512m16_controller #(
     logic [1:0]             r_hold_wstrb;
     logic [LEN_BITS-1:0]    r_hold_len;         // beats with data - 1
     logic [LEN_BITS-1:0]    r_beat;             // beat of the burst in progress
+    logic [LEN_BITS-1:0]    r_rd_last;          // last beat of the read in progress (bursts x BURST_LEN - 1)
+    logic [2:0]             r_rd_more;          // chained READs still to issue
+    logic [3:0]             r_rd_tmr;           // cycles until the next chained READ
+    logic [COL_BITS-1:0]    r_rd_col;           // its column
 
     logic                   r_dq_oe;
     logic [DATA_BITS-1:0]   r_dq_out;
     logic [DATA_BITS-1:0]   r_dq_in;
+
+    // Column of the next chained burst: step BURST_LEN, wrapping within the
+    // (BURST_LEN x READ_BURSTS)-aligned block that holds the read's first column
+    localparam logic [COL_BITS-1:0] RD_BLK_MASK = COL_BITS'(BURST_LEN * READ_BURSTS - 1);
+    localparam logic [COL_BITS-1:0] RD_STEP     = COL_BITS'(BURST_LEN);
+    function automatic logic [COL_BITS-1:0] rd_col(input logic [COL_BITS-1:0] c);
+        return (c & ~RD_BLK_MASK) | ((c + RD_STEP) & RD_BLK_MASK);
+    endfunction
 
     //-----------------------------------------------------------------------------------
     // Continuous assignments and combinational logic
@@ -272,6 +292,10 @@ module sdram_512m16_controller #(
             o_rd_beat   <= '0;
             o_rd_data   <= '0;
             r_beat      <= '0;
+            r_rd_last   <= '0;
+            r_rd_more   <= '0;
+            r_rd_tmr    <= '0;
+            r_rd_col    <= '0;
             r_dq_oe     <= 1'b0;
             r_dq_out    <= '0;
             r_dq_in     <= '0;
@@ -368,9 +392,20 @@ module sdram_512m16_controller #(
                             end
                         end
                         else begin
-                            r_cmd   <= CMD_READ;
-                            r_wait  <= WAIT_W'(CAS_LAT + RD_CAP_CYC - 1);
-                            r_state <= ST_READ_WAIT;
+                            // Bursts in this read: (i_cmd_len >> log2(BURST_LEN)) + 1. Each
+                            // later one is a READ in the open row BURST_LEN clocks after the
+                            // one before, so the data runs on without a gap; the last READ
+                            // auto-precharges.
+                            logic [LEN_BITS-1:0] v_nb;
+                            v_nb = LEN_BITS'((32'(r_hold_len) >> BL_CODE) + 1);
+                            o_sd_a[A10] <= (v_nb == LEN_BITS'(1));
+                            r_cmd     <= CMD_READ;
+                            r_rd_last <= LEN_BITS'(32'(v_nb) * BURST_LEN - 1);
+                            r_rd_more <= 3'(v_nb - 1'b1);
+                            r_rd_tmr  <= 4'(BURST_LEN - 1);
+                            r_rd_col  <= rd_col(r_hold_col);
+                            r_wait    <= WAIT_W'(CAS_LAT + RD_CAP_CYC - 1);
+                            r_state   <= ST_READ_WAIT;
                         end
                     end
                     ST_WR_STREAM: begin
@@ -391,7 +426,7 @@ module sdram_512m16_controller #(
                         o_rd_valid  <= 1'b1;                   // beat 0
                         o_rd_beat   <= '0;
                         o_rd_data   <= r_dq_in;
-                        if (BURST_LEN == 1) begin
+                        if (r_rd_last == '0) begin
                             r_wait  <= WAIT_W'(C_RP - 1);
                             r_state <= ST_RECOVER;
                         end
@@ -407,7 +442,7 @@ module sdram_512m16_controller #(
                         o_rd_beat  <= r_beat;
                         o_rd_data  <= r_dq_in;
                         r_beat     <= r_beat + 1'b1;
-                        if (r_beat == LEN_BITS'(BURST_LEN - 1)) begin
+                        if (r_beat == r_rd_last) begin
                             r_wait  <= WAIT_W'(C_RP - 1);
                             r_state <= ST_RECOVER;
                         end
@@ -419,6 +454,23 @@ module sdram_512m16_controller #(
 
                     default: r_state <= ST_PU;
                 endcase
+            end
+
+            // Chained READs (READ_BURSTS > 1): issued on their own timer, through the
+            // timed waits of ST_READ_WAIT and the beats of ST_RD_STREAM, which issue no
+            // command of their own
+            if (r_rd_more != '0) begin
+                if (r_rd_tmr == '0) begin
+                    r_cmd                <= CMD_READ;
+                    o_sd_bs              <= r_hold_bank;
+                    o_sd_a               <= '0;
+                    o_sd_a[COL_BITS-1:0] <= r_rd_col;
+                    o_sd_a[A10]          <= (r_rd_more == 3'd1);   // auto-precharge on the last
+                    r_rd_col             <= rd_col(r_rd_col);
+                    r_rd_more            <= r_rd_more - 1'b1;
+                    r_rd_tmr             <= 4'(BURST_LEN - 1);
+                end
+                else r_rd_tmr <= r_rd_tmr - 1'b1;
             end
         end
     end : SDRAM_FSM

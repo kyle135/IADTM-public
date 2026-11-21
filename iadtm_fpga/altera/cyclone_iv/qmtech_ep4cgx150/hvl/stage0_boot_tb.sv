@@ -565,6 +565,40 @@ module stage0_boot_tb
             end
         join
 
+        // FEAT-043 line buffer: read a line into it, write into that line, then read the
+        // whole line back (each write must reach the buffered copy as well as SDRAM)
+        for (int n = 0; n < 16; n++) begin
+            logic [31:0] base, a, wd, rd;
+            logic [2:0]  sz;
+            logic [3:0]  ln;
+            base = RESULT_ERR + 32'h100 + 32'(n * 16);
+            d_xfer(base + 32'($urandom_range(3) * 4), 1'b0, 3'b010, '0, rd);
+            n_bfm_sdram_rd++;
+            for (int m = 0; m < 4; m++) begin
+                sz = 3'($urandom_range(2));
+                a  = base + 32'($urandom_range(3) * 4) +
+                     ((sz == 3'b000) ? 32'($urandom_range(3)) : (sz == 3'b001) ? 32'($urandom_range(1) * 2) : 32'd0);
+                wd = $urandom;
+                d_xfer(a, 1'b1, sz, wd, rd);
+                n_bfm_sdram_wr++;
+                ln = lanes(a, sz);
+                for (int b = 0; b < 4; b++) if (ln[b]) shadow[{a[31:2], 2'b00} + b] = wd[8*b +: 8];
+            end
+            for (int w = 0; w < 4; w++) begin
+                logic stale;
+                a = base + 32'(4 * w);
+                d_xfer(a, 1'b0, 3'b010, '0, rd);
+                n_bfm_sdram_rd++;
+                stale = 1'b0;
+                for (int b = 0; b < 4; b++)
+                    if (shadow.exists(a + b) && rd[8*b +: 8] !== shadow[a + b]) stale = 1'b1;
+                if (stale) begin
+                    n_bfm_stale++;
+                    fail($sformatf("bfm d_: line-buffer read %08h returned %08h after writes to its line", a, rd));
+                end
+            end
+        end
+
         if (n_bfm_stale != 0)
             fail($sformatf("%0d SDRAM reads did not return the bytes last written", n_bfm_stale));
 

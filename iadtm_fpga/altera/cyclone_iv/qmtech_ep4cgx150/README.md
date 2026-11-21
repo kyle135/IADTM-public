@@ -389,8 +389,20 @@ Both SDR controllers (`sdram_256m16_controller`, `sdram_512m16_controller`, in
 (`FEAT-043` step 1) `fpga_top` builds SDRAM #1 with `BURST_LEN=2`: a CPU word is one burst of
 two halfwords (`i_cmd_len = 1`, from the word's even halfword), and a byte or halfword is one
 beat with the other masked. A word read went from 19 to 11 CPU cycles (14 with a refresh).
-SDRAM #2 (`apb_sdram`, slot 6) runs with `BURST_LEN=8`; CPU words to it are still two
-halfword commands.
+Step 2 builds it with `READ_BURSTS=4`: a read chains four bursts of two in one open row,
+so a 16-byte line is one command of eight halfwords. `fpga_top`'s sequencer serves every
+SDRAM #1 read from a one-line buffer:
+- a hit completes with no wait state;
+- a miss reads the whole line, starting at the requested word, which is returned as soon
+  as its two beats arrive while the rest of the line streams in;
+- a read of a word still on its way waits for it (`ST_SDRAM_LB_WAIT`);
+- writes, still one burst of two per word, are merged into the buffered line.
+
+A cache-line refill now costs about 21 cycles (91 originally, about 55 after step 1), and
+uncached straight-line code runs at 5.8 CPI (21.8 originally). Other ways to go further
+would be keeping rows open between commands or a faster controller clock. SDRAM #2
+(`apb_sdram`, slot 6) runs with `BURST_LEN=8`; CPU words to it are still two halfword
+commands, and it has no line buffer.
 
 **Design:** SDRAM hardware bursts. The mode register programs `BL = BURST_LEN` (sequential,
 `A[2:0]=log2(BURST_LEN)`), and every access is one burst with auto-precharge. `i_cmd_len`
@@ -611,7 +623,9 @@ it reproduces the board's figures (K4 warm 6,209, K5 5,618, K6 17,487 cycles) an
 word read costs 19 CPU cycles (22 with a refresh): two halfword commands in turn, each with
 its own ACTIVATE and auto-precharge in the 25 MHz SDRAM #1 controller (`FEAT-043`). With one
 burst of two per word (`FEAT-043` step 1) a word read takes 11 cycles (14 with a refresh), and
-K5 and K6 take 3,508 and 11,089 cycles (13.6 and 18.4 CPI).
+K5 and K6 take 3,508 and 11,089 cycles (13.6 and 18.4 CPI). With the line buffer and chained
+line reads (step 2) an instruction read averages 3.3 cycles, and K5 and K6 take 1,487 and
+4,871 cycles (5.8 and 8.1 CPI).
 
 `make uart_echo_check` (`+MODE=uart +CORES=1`) runs `sw/src/main.c` end to end over the UART
 pins. A CP2102 model in the bench decodes `O_UART_TXD` at 9600 8N1 (start bit, eight data
@@ -1031,6 +1045,7 @@ committed (the tracked prepare-commit-msg hook auto-applies only the area tag, n
 
 | Date | Commit | Change | Author |
 |------|--------|--------|--------|
+| 2026-11-21 | (pending) | **`FEAT-043` step 2 (closed): line reads and a line buffer for SDRAM #1.** `sdram_256m16_controller` and `sdram_512m16_controller` gain `READ_BURSTS`: one read chains up to that many bursts in its open row, and the last READ auto-precharges. `fpga_top` builds SDRAM #1 with `BURST_LEN = 2`, `READ_BURSTS = 4`, and serves every read from a one-line buffer: a hit has no wait state; a miss reads the 16-byte line from the requested word, which is returned first while the rest streams in. Writes are merged into the buffer. `hvl/sdram_model.sv` accepts a seamless READ (exactly BL clocks after the last). `fpga_top_tb` gains BL2 x4 configurations of both engines, and a late-chain mutant fails them. `stage0_boot_tb` bfm gains a read, write into the line, read back sequence, which fails a mutant without the merge. The build (111,614 LEs, CPU setup +5.863 ns, worst hold +0.084 ns, every corner passes) runs `dctest` on the board three runs out of three, and its cycle counts equal simulation's: uncached LW 2,651 (6,506 originally), cold cached LW 3,319 (7,316 originally). Every GX150 bench, `apb-lint` and the `apb_sdram` unit bench pass. | KDG |
 | 2026-11-21 | `f5dbe833` | **`FEAT-043` step 1: a CPU word to SDRAM #1 is one burst of two.** `fpga_top` builds `sdram_256m16_controller` with `BURST_LEN = 2`. The sequencer issues one command per word (`i_cmd_len = 1`): beat 1's write data is the word's upper half while `o_wr_beat = 1`, and read beat 1 is taken from `o_rd_valid` before the response. Bytes and halfwords stay single beats, and SDRAM #2 is unchanged. A word read takes 11 cycles instead of 19, and SDRAM #1 sees half the ACTIVATEs. Build: 111,005 LEs, CPU setup +5.549 ns, worst hold +0.076 ns, every corner passes. On the board `dctest` passes three runs out of three, and its cycle counts equal simulation's: uncached LW 4,465 (was 6,506), cold cached LW 5,185 (was 7,316), SW 4,651 (was 6,322). The board benches pass: `stage0_boot_check` (0 stale reads over random sub-word traffic on both SDRAMs), `stage0_boot_check_cpu`, `uart_echo_check`, `dcache_board_check`, `fetchcpi_board_check`, `hvl_check`, `dport_apb_path_check` and `sdram_refresh_check`. | KDG |
 | 2026-11-21 | `58343dbf` | **`FEAT-042` explained in simulation.** `sw/src/fetchcpi.c` stores its cycle counts after `DONE_MAGIC` at `0xA1FE_0000` before printing. New `stage0_boot_tb` mode `fetchcpi` (`make fetchcpi_board_check`) checks core 0's instruction refills from SDRAM against the code written there, and reports the kernel cycles and the SDRAM sequencer's cycles per transaction. The simulation gives the board's counts, and a word read costs 19 cycles. Faster SDRAM transactions are `FEAT-043`. The other `stage0_boot_tb` modes pass. | KDG |
 | 2026-11-21 | `2b45fa30` | **The D-caches are on by default.** `fpga_top` and `mips32_1x4` `DCACHE_ENABLE` default to 1, after the board test (row below), so `make bit` builds them; `syn/fpga_top_nodc.qsf` now sets 0 for comparison builds, and `stage0_boot_tb` defaults to 1 (`dcache_board_check` builds 0 as `obj_stage0_boot_nodc`). The default build (111,040 LEs, 73 M9K, CPU setup +5.808 ns, worst hold +0.100 ns, every corner passes) prints the stage-0 banner and echoes on the board. `dcache_board_check`, `stage0_boot_check`, `stage0_boot_check_cpu`, `uart_echo_check`, `hvl_check` and `dport_apb_path_check` pass; `dctest` in simulation now gives the board's cycle counts exactly (cold 7,316, warm 2,193, uncached 6,506). | KDG |
