@@ -35,6 +35,20 @@
 //        +MODE=dport_test +CORES=1  sw/src/bootrom_dport_test.c on core 0. Passes when
 //                                   it stores an error count of 0 and then DONE_MAGIC
 //                                   at 0x01FE_0000 / 0x01FE_0004.
+//        +MODE=dcache +CORES=f      sw/src/dctest.c (FEAT-015 D-cache test) on all
+//                                   four cores: core 0 runs the single-core tests,
+//                                   then releases cores 1-3 through START_PC/CORE_RUN
+//                                   for message passing and LL/SC counters through
+//                                   cached memory. Passes when it stores an error
+//                                   count of 0 and then DONE_MAGIC, as dport_test does.
+//                                   Run with the D-caches off and on (parameter
+//                                   DCACHE_ENABLE): `make dcache_board_check`. With
+//                                   them on, warm cached loads must be faster than
+//                                   cold and uncached ones (timing words after
+//                                   DONE_MAGIC). Cores 1-3 may fetch anywhere in the
+//                                   ROM and use the data port; core 0's SDRAM reads
+//                                   are not checked in the shared window
+//                                   0x0030_0000-0x0031_FFFF, which other cores write.
 //        +MODE=uart +CORES=1        sw/src/main.c end to end over the UART pins. A
 //                                   CP2102 model on O_UART_TXD / I_UART_RXD at 9600
 //                                   8N1 decodes every byte the core sends (start bit,
@@ -75,7 +89,8 @@ module stage0_boot_tb
 #(  //--------------------------------------//-------------------------------------------
     // Parameters                           // Descriptions
     //--------------------------------------//-------------------------------------------
-    parameter string HEX_FILE = "boot_rom.hex" // image for fpga_top's boot ROMs and the bench model
+    parameter string HEX_FILE = "boot_rom.hex", // image for fpga_top's boot ROMs and the bench model
+    parameter bit DCACHE_ENABLE = 1'b0      // fpga_top's D-caches (make dcache_board_check builds both)
 );
     localparam int          ROM_WORDS   = 4096;
     localparam logic [31:0] ROM_BASE    = 32'h1FC0_0000;
@@ -86,6 +101,8 @@ module stage0_boot_tb
     localparam logic [31:0] RESULT_ERR  = 32'h01FE_0000;
     localparam logic [31:0] RESULT_DONE = 32'h01FE_0004;
     localparam logic [31:0] DONE_MAGIC  = 32'h600D_F00D;
+    localparam logic [31:0] SHARED_LO   = 32'h0030_0000;  // dctest.c SHARED_PHYS and CTRL_PHYS
+    localparam logic [31:0] SHARED_HI   = 32'h0032_0000;
     localparam int          PARKED_US   = 50;   // run time when core 0 is not connected
     localparam int          KEY0_HOLD_NS = 2000; // KEY0 held from power-up (PLL model locks in 1 us)
     localparam int          UART_BAUD_RATE = 9600;
@@ -133,7 +150,7 @@ module stage0_boot_tb
 
     always #10 I_CLK = ~I_CLK;              // 50 MHz board oscillator
 
-    fpga_top #(.BOOT_ROM_HEX(HEX_FILE)) u_dut (
+    fpga_top #(.BOOT_ROM_HEX(HEX_FILE), .DCACHE_ENABLE(DCACHE_ENABLE)) u_dut (
         .I_CLK(I_CLK), .I_RST_N(I_RST_N), .O_LEDS(O_LEDS), .I_CKEY(4'hF),
         .O_SD_CLK(O_SD_CLK), .O_SD_CKE(O_SD_CKE), .O_SD_CS_N(O_SD_CS_N),
         .O_SD_RAS_N(O_SD_RAS_N), .O_SD_CAS_N(O_SD_CAS_N), .O_SD_WE_N(O_SD_WE_N),
@@ -200,6 +217,8 @@ module stage0_boot_tb
         void'($value$plusargs("CORES=%h", cores));
         if (!$value$plusargs("TIMEOUT_US=%d", timeout_us) && mode == "uart")
             timeout_us = 250_000;           // ~115 characters at 9600 baud take ~120 ms
+        else if (!$value$plusargs("TIMEOUT_US=%d", timeout_us) && mode == "dcache")
+            timeout_us = 200_000;
         if (!$value$plusargs("MAIN=%h", main_addr)) $fatal(1, "+MAIN=<hex address of main> is required");
         if (!$value$plusargs("PARK=%h", park_addr)) $fatal(1, "+PARK=<hex address of park> is required");
         if ((park_addr & 32'h1FFF_FFFF) >= PARK_LIMIT)
@@ -217,7 +236,7 @@ module stage0_boot_tb
         if (!cores[2]) begin force u_dut.u_cpu.w_ic_HTRANS[2] = 2'b00; force u_dut.u_cpu.w_cpu_d_HTRANS[2] = 2'b00; end
         if (!cores[3]) begin force u_dut.u_cpu.w_ic_HTRANS[3] = 2'b00; force u_dut.u_cpu.w_cpu_d_HTRANS[3] = 2'b00; end
         if (!cores[0]) begin force u_dut.u_cpu.w_ic_HTRANS[0] = 2'b00; force u_dut.u_cpu.w_cpu_d_HTRANS[0] = 2'b00; end
-        // Core 0 releases nobody in these images; with core 0 off the buses the bench
+        // Core 0 releases nobody but in dctest; with core 0 off the buses the bench
         // releases the connected cores itself (START_PC stays 0, so crt0 parks them).
         if (!cores[0] && mode != "bfm") force u_dut.u_cpu.w_core_run = cores | 4'b0001;
     end
@@ -261,7 +280,7 @@ module stage0_boot_tb
                     if (haddr !== ROM_BASE)
                         fail($sformatf("core %0d: first fetch %08h, not the reset vector %08h", k, haddr, ROM_BASE));
                 end
-                if (k != 0 && (haddr < ROM_BASE || haddr >= PARK_LIMIT))
+                if (k != 0 && (haddr < ROM_BASE || haddr >= (mode == "dcache" ? ROM_BASE + 4 * ROM_WORDS : PARK_LIMIT)))
                     fail($sformatf("core %0d: fetched %08h, outside the parked range", k, haddr));
             end
             if (beat) begin
@@ -278,7 +297,7 @@ module stage0_boot_tb
             if (k == 0 && ex_pc == main_addr)
                 main_reached <= 1'b1;
             // The only data access a secondary core makes is the read of its START_PC
-            if (k != 0 && d_req && (u_dut.u_cpu.w_cpu_d_HWRITE[k] ||
+            if (k != 0 && d_req && mode != "dcache" && (u_dut.u_cpu.w_cpu_d_HWRITE[k] ||
                                     u_dut.u_cpu.w_cpu_d_HADDR[k] != START_PC_BASE + 32'(4 * k)))
                 fail($sformatf("core %0d: data-port transfer at %08h (write %0b), not a read of its START_PC",
                                k, u_dut.u_cpu.w_cpu_d_HADDR[k], u_dut.u_cpu.w_cpu_d_HWRITE[k]));
@@ -304,6 +323,7 @@ module stage0_boot_tb
     logic baud_written = 1'b0, status_read = 1'b0, apb_order_ok = 1'b1;
     logic [31:0] result_err = 32'hFFFF_FFFF;
     logic        done_written = 1'b0;
+    logic [31:0] result_word [2:9];         // dctest.c: NOP, LW cold/warm/kseg1, SW kseg0/kseg1 cycles, counters
 
     function automatic logic [3:0] lanes(input logic [31:0] a, input logic [2:0] s);
         case (s)
@@ -330,13 +350,15 @@ module stage0_boot_tb
                 for (int b = 0; b < 4; b++) if (ln[b]) begin
                     if (xw)
                         sdram_shadow[wa + b] = d_hwdata[8*b +: 8];
-                    else if (sdram_shadow.exists(wa + b) && d_hrdata[8*b +: 8] !== sdram_shadow[wa + b])
+                    else if (sdram_shadow.exists(wa + b) && d_hrdata[8*b +: 8] !== sdram_shadow[wa + b] &&
+                             !(mode == "dcache" && wa >= SHARED_LO && wa < SHARED_HI))
                         fail($sformatf("SDRAM read %08h byte %0d returned %02h, last written %02h",
                                        xa, b, d_hrdata[8*b +: 8], sdram_shadow[wa + b]));
                 end
                 if (xw) n_sdram_wr++; else n_sdram_rd++;
                 if (xw && xa == RESULT_ERR)  result_err <= d_hwdata;
                 if (xw && xa == RESULT_DONE && d_hwdata == DONE_MAGIC) done_written <= 1'b1;
+                if (xw && xa >= RESULT_ERR + 8 && xa < RESULT_ERR + 40) result_word[(xa - RESULT_ERR) >> 2] <= d_hwdata;
             end else if (xa[31:16] == 16'h1000) begin
                 n_apb++;
                 if (!baud_written) begin
@@ -347,8 +369,11 @@ module stage0_boot_tb
                     else apb_order_ok <= 1'b0;
                 end
                 if (!xw && xa == UART_STATUS) n_status_rd++;
+            end else if (xa[31:8] == START_PC_BASE[31:8]) begin
+                if (mode != "dcache")           // only dctest releases cores (START_PC, CORE_RUN)
+                    fail($sformatf("access to mips32_1x4_irq_ctrl at %08h outside +MODE=dcache", xa));
             end else
-                fail($sformatf("data access to %08h, outside the boot ROM, SDRAM #1, SDRAM #2 and APB", xa));
+                fail($sformatf("data access to %08h, outside the boot ROM, SDRAM #1, SDRAM #2, APB and mips32_1x4_irq_ctrl", xa));
         end
         if (d_htrans && d_hready) begin
             xa <= d_haddr;
@@ -729,6 +754,7 @@ module stage0_boot_tb
                 end
                 else if (!cores[0])             #(PARKED_US * 1000);
                 else if (mode == "dport_test")  wait (done_written);
+                else if (mode == "dcache")      begin wait (done_written); repeat (4000) @(posedge clk); end
                 else if (mode == "uart")        wait (uart_done);
                 else                            wait (status_read);
                 repeat (200) @(posedge clk);
@@ -759,9 +785,9 @@ module stage0_boot_tb
         if (cores[0]) begin
             if (!main_reached) fail("core 0 never executed main");
             if (n_rom_rd == 0) fail("no data-port read of the boot ROM");
-            if (mode == "dport_test") begin
+            if (mode == "dport_test" || mode == "dcache") begin
                 if (!done_written)      fail("DONE_MAGIC never written");
-                if (result_err !== 0)   fail($sformatf("bootrom_dport_test reported %0d errors", result_err));
+                if (result_err !== 0)   fail($sformatf("%s reported %0d errors", mode == "dcache" ? "dctest" : "bootrom_dport_test", result_err));
             end else begin
                 if (!baud_written)      fail("no write of 9600 to UART BAUD (0x1000_0084)");
                 if (!status_read)       fail("no read of UART STATUS (0x1000_008C)");
@@ -773,6 +799,13 @@ module stage0_boot_tb
                                    printable(uart_text), printable({UART_BANNER, UART_ECHO_OUT})));
                 $display("[stage0_boot_tb] uart: %0d bytes received at %0d baud, %0d framing errors, %0d typed",
                          uart_text.len(), UART_BAUD_RATE, n_uart_frame_err, UART_ECHO_IN.len());
+            end
+            if (mode == "dcache" && done_written) begin
+                $display("[stage0_boot_tb] dcache: D-caches %s; 64-line loops, cycles: NOP %0d, LW kseg0 cold %0d, warm %0d, LW kseg1 %0d, SW kseg0 %0d, SW kseg1 %0d; counters %0d %0d",
+                         DCACHE_ENABLE ? "on" : "off", result_word[2], result_word[3], result_word[4],
+                         result_word[5], result_word[6], result_word[7], result_word[8], result_word[9]);
+                if (DCACHE_ENABLE && !(result_word[4] < result_word[3] && result_word[4] < result_word[5]))
+                    fail("D-caches on, but warm kseg0 loads are not faster than cold and kseg1 loads");
             end
             $display("[stage0_boot_tb] core 0 data port: %0d boot ROM reads, %0d SDRAM reads, %0d SDRAM writes, %0d APB (%0d STATUS reads)",
                      n_rom_rd, n_sdram_rd, n_sdram_wr, n_apb, n_status_rd);

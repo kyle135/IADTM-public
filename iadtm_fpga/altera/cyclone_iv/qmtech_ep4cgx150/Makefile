@@ -1,5 +1,7 @@
 PROJECT     := fpga_top
 PROJECT_DIR := syn
+# Quartus revision: fpga_top (D-caches off) or fpga_top_dc (fpga_top.qsf plus DCACHE_ENABLE = 1)
+REV         ?= $(PROJECT)
 
 SW_DIR      := sw
 BOOT_ROM_DST := ../../../../iadtm_ip/units/cpu/mips32_1x4/hdl/boot_rom.hex
@@ -26,19 +28,19 @@ QUARTUS_EDA := $(QUARTUS)/quartus_eda
 EP4CGX150_USB_PATH ?= $(shell jtagconfig 2>/dev/null | awk '/USB-Blaster/ { sub(/^.*\[/, ""); sub(/\].*$$/, ""); print; exit }')
 EP4CGX150_ID       := 0x028040dd
 OPENOCD_PATH       := ../../../inc/openocd-usb-path
-EP4CGX150_SVF      ?= $(PROJECT_DIR)/output_files/$(PROJECT).svf
+EP4CGX150_SVF      ?= $(PROJECT_DIR)/output_files/$(REV).svf
 
-SOF_CANDIDATES := $(PROJECT_DIR)/output_files/$(PROJECT).sof $(PROJECT_DIR)/$(PROJECT).sof
+SOF_CANDIDATES := $(PROJECT_DIR)/output_files/$(REV).sof $(PROJECT_DIR)/$(REV).sof
 SOF_FILE    := $(firstword $(wildcard $(SOF_CANDIDATES)))
 ifeq ($(SOF_FILE),)
-SOF_FILE    := $(PROJECT_DIR)/output_files/$(PROJECT).sof
+SOF_FILE    := $(PROJECT_DIR)/output_files/$(REV).sof
 endif
 
 CABLE       ?= USB-Blaster [$(EP4CGX150_USB_PATH)]
 
 PROJECT_FILE := $(PROJECT_DIR)/$(PROJECT).qpf
 
-.PHONY: all build synth fit asm sta bit program sim quartus_sim clean help bootrom_sync quartus_check_ep4cgx150 ocd_check_ep4cgx150 program_openocd sdram_refresh_check hvl_check stage0_boot_check stage0_boot_check_cpu uart_echo_check dport_apb_path_check
+.PHONY: all build synth fit asm sta bit program sim quartus_sim clean help bootrom_sync quartus_check_ep4cgx150 ocd_check_ep4cgx150 program_openocd sdram_refresh_check hvl_check stage0_boot_check stage0_boot_check_cpu uart_echo_check dcache_board_check dport_apb_path_check
 
 all: bit
 
@@ -56,27 +58,27 @@ endif
 
 synth: $(PROJECT_FILE)
 	$(QUARTUS_MAP) --read_settings_files=on --write_settings_files=off \
-	    $(PROJECT_DIR)/$(PROJECT) -c $(PROJECT)
+	    $(PROJECT_DIR)/$(PROJECT) -c $(REV)
 
 fit: $(PROJECT_FILE)
 	$(QUARTUS_FIT) --read_settings_files=off --write_settings_files=off \
-	    $(PROJECT_DIR)/$(PROJECT) -c $(PROJECT)
+	    $(PROJECT_DIR)/$(PROJECT) -c $(REV)
 
 asm: $(PROJECT_FILE)
 	$(QUARTUS_ASM) --read_settings_files=off --write_settings_files=off \
-	    $(PROJECT_DIR)/$(PROJECT) -c $(PROJECT)
+	    $(PROJECT_DIR)/$(PROJECT) -c $(REV)
 
 sta: $(PROJECT_FILE)
-	$(QUARTUS_STA) $(PROJECT_DIR)/$(PROJECT) -c $(PROJECT)
+	$(QUARTUS_STA) $(PROJECT_DIR)/$(PROJECT) -c $(REV)
 
 bit: $(PROJECT_FILE) bootrom_sync
 	$(QUARTUS_MAP) --read_settings_files=on --write_settings_files=off \
-	    $(PROJECT_DIR)/$(PROJECT) -c $(PROJECT)
+	    $(PROJECT_DIR)/$(PROJECT) -c $(REV)
 	$(QUARTUS_FIT) --read_settings_files=off --write_settings_files=off \
-	    $(PROJECT_DIR)/$(PROJECT) -c $(PROJECT)
+	    $(PROJECT_DIR)/$(PROJECT) -c $(REV)
 	$(QUARTUS_ASM) --read_settings_files=off --write_settings_files=off \
-	    $(PROJECT_DIR)/$(PROJECT) -c $(PROJECT)
-	$(QUARTUS_STA) $(PROJECT_DIR)/$(PROJECT) -c $(PROJECT)
+	    $(PROJECT_DIR)/$(PROJECT) -c $(REV)
+	$(QUARTUS_STA) $(PROJECT_DIR)/$(PROJECT) -c $(REV)
 
 quartus_check_ep4cgx150:
 	@log=$$(mktemp); \
@@ -130,7 +132,7 @@ sim: quartus_sim
 
 quartus_sim: bit
 	$(QUARTUS_EDA) --read_settings_files=on --write_settings_files=off \
-	    $(PROJECT_DIR)/$(PROJECT) -c $(PROJECT) \
+	    $(PROJECT_DIR)/$(PROJECT) -c $(REV) \
 	    --simulation --tool=modelsim --format=verilog
 
 # ----------------------------------------------------------------------
@@ -190,6 +192,7 @@ STAGE0_OBJ      := obj_stage0_boot
 STAGE0_RUNS     := main:bfm:0
 STAGE0_CPU_RUNS := main:stage0:1 main:stage0:2 bootrom_dport_test:dport_test:1
 STAGE0_UART_RUNS := main:uart:1
+STAGE0_VFLAGS   :=
 STAGE0_RTL_SRCS := $(addprefix $(PROJECT_DIR)/,$(shell tr -d '\r' < $(PROJECT_DIR)/$(PROJECT).qsf | \
                    awk '$$3 ~ /^(SYSTEM)?VERILOG_FILE$$/ {print $$4}'))
 
@@ -199,7 +202,7 @@ stage0_boot_check:
 		$(MAKE) --no-print-directory -C $(SW_DIR) PROGRAM=$$prog out/$$prog.hex > /dev/null || exit 1; \
 	done
 	$(VERILATOR) --binary --timing -Wno-fatal -Wno-lint -Wno-style -sv +define+ALTERA_DUAL_PORT_RAM=1 \
-	    --top-module stage0_boot_tb -GHEX_FILE='"$(abspath $(STAGE0_OBJ))/boot_rom.hex"' \
+	    --top-module stage0_boot_tb -GHEX_FILE='"$(abspath $(STAGE0_OBJ))/boot_rom.hex"' $(STAGE0_VFLAGS) \
 	    --Mdir $(STAGE0_OBJ) -o sim $(STAGE0_RTL_SRCS) hvl/sys_pll_model.sv hvl/sdram_model.sv \
 	    hvl/stage0_boot_tb.sv > $(STAGE0_OBJ).log 2>&1 || { cat $(STAGE0_OBJ).log; exit 1; }
 	@set -e; for run in $(STAGE0_RUNS); do \
@@ -220,6 +223,13 @@ stage0_boot_check_cpu: stage0_boot_check
 uart_echo_check: STAGE0_RUNS = $(STAGE0_UART_RUNS)
 uart_echo_check: stage0_boot_check
 
+# sw/src/dctest.c (FEAT-015 D-cache test) on all four cores, with fpga_top's D-caches
+# off (obj_stage0_boot) and on (obj_stage0_boot_dc, DCACHE_ENABLE = 1)
+dcache_board_check:
+	@$(MAKE) --no-print-directory stage0_boot_check STAGE0_RUNS=dctest:dcache:f
+	@$(MAKE) --no-print-directory stage0_boot_check STAGE0_RUNS=dctest:dcache:f \
+	    STAGE0_OBJ=obj_stage0_boot_dc STAGE0_VFLAGS=-GDCACHE_ENABLE=1
+
 DPORT_PATH_SRCS := ../../../../iadtm_ip/units/cpu/mips32_1/hdl/mips32_1_hdl_pkg.sv \
                    ../../../../iadtm_ip/units/cpu/mips32_1/data_memory/hdl/data_memory.sv \
                    ../../../../iadtm_ip/units/cpu/mips32_1x4/hdl/ahb_4_to_1_arbiter.sv \
@@ -236,7 +246,7 @@ dport_apb_path_check:
 
 clean:
 	rm -rf obj_dport_apb_path obj_dport_apb_path.log dport_apb_path_check.log
-	rm -rf $(STAGE0_OBJ) $(STAGE0_OBJ).log stage0_boot_check.log
+	rm -rf $(STAGE0_OBJ) $(STAGE0_OBJ).log obj_stage0_boot_dc obj_stage0_boot_dc.log stage0_boot_check.log
 	rm -rf obj_hvl_check obj_hvl_check.log hvl_check.log
 	rm -rf obj_refresh_* sdram_refresh.log
 	rm -rf $(PROJECT_DIR)/db
@@ -263,10 +273,13 @@ help:
 	  '  make stage0_boot_check - check the boot ROM decode on both CPU ports (Verilator)' \
 	  '  make stage0_boot_check_cpu - boot the cores from the stage-0 image' \
 	  '  make uart_echo_check - stage-0 banner and echo over the UART pins at 9600 8N1' \
+	  '  make dcache_board_check - sw/src/dctest.c on four cores, D-caches off and on' \
 	  '  make dport_apb_path_check - check the CPU data-to-APB path at 0x1000_0080' \
 	  '  make clean  - remove Quartus-generated build artifacts' \
 	  '' \
 	  'Variables:' \
+	  '  REV=fpga_top_dc             # Quartus revision with the D-caches on (default fpga_top)' \
+	  '  ROM_PROGRAM=<name>          # sw/src/<name>.c in the boot ROM (default main)' \
 	  '  QUARTUS=/path/to/quartus/bin' \
 	  '  EP4CGX150_USB_PATH=x-y       # optional override; default is auto-detected' \
 	  '  CABLE="USB-Blaster [x-y]"   # optional full Quartus cable override'

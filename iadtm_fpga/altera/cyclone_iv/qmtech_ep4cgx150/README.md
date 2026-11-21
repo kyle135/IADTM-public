@@ -548,6 +548,7 @@ own: it passes at 20 MHz with 102 µs to spare per window but only 20 µs at 50 
 make stage0_boot_check        # boot ROM decode on both CPU ports
 make stage0_boot_check_cpu    # boot the cores from the stage-0 image
 make uart_echo_check          # stage-0 banner and echo over the UART pins at 9600 8N1
+make dcache_board_check       # sw/src/dctest.c on four cores, D-caches off and on
 make dport_apb_path_check     # exercise data port through the APB bridge at 0x1000_0080
 make -C ../../../../iadtm_ip/units/cpu/mips32_1/instruction_memory verilator_phase_smoke
 make -C ../../../../iadtm_ip/units/cpu/mips32_1/data_memory verilator_phase_smoke
@@ -581,6 +582,21 @@ decode, command steering, response mux and `apb_sdram` arbiter/payload mux are a
 `sw/src/bootrom_dport_test.c` on core 0 through the normal arbiters, and all three pass
 (2026-11-07). A four-core run (`+MODE=stage0 +CORES=f`) also passes, though no make target runs
 it. These are simulations; the image has not run on the board.
+
+`make dcache_board_check` (`+MODE=dcache +CORES=f`) runs `sw/src/dctest.c` (`FEAT-015`)
+twice, with the bench parameter `DCACHE_ENABLE` at 0 and 1. Core 0 tests cached and uncached
+reads and stores, byte and halfword lanes and same-index conflicts, then releases cores 1-3
+through `START_PC`/`CORE_RUN` for message passing and two counters (LL/SC, and a plain
+counter under an LL/SC lock) through cached memory. The run passes when the program reports
+0 errors, every core-0 read outside the shared window returns the bytes last written, the
+secondaries end in `park`, and, with the D-caches on, warm cached loads beat cold and uncached
+ones. On 2026-11-21 both builds pass (64-line loop cycles, off / on: warm cached LW 6,554 /
+2,193, uncached 6,546 / 6,509). The D-cache build for the board is the Quartus revision
+`syn/fpga_top_dc.qsf`, `fpga_top.qsf` plus `DCACHE_ENABLE = 1`:
+`make bit ROM_PROGRAM=dctest REV=fpga_top_dc` writes `syn/fpga_top_dc.sof`
+(`syn/fpga_top_nodc.qsf` is the same without the parameter; regenerate both after a
+`fpga_top.qsf` change). Quartus adds the revision to `syn/fpga_top.qpf` as the first (default)
+one; `git checkout syn/fpga_top.qpf` afterwards keeps `fpga_top` the default.
 
 `make uart_echo_check` (`+MODE=uart +CORES=1`) runs `sw/src/main.c` end to end over the UART
 pins. A CP2102 model in the bench decodes `O_UART_TXD` at 9600 8N1 (start bit, eight data
@@ -1000,6 +1016,7 @@ committed (the tracked prepare-commit-msg hook auto-applies only the area tag, n
 
 | Date | Commit | Change | Author |
 |------|--------|--------|--------|
+| 2026-11-21 | (pending) | **D-cache board test (`FEAT-015`).** New `sw/src/dctest.c`, `fpga_top` parameter `DCACHE_ENABLE` (default 0), Quartus revisions `fpga_top_dc`/`fpga_top_nodc` regenerated from the current `fpga_top.qsf`, `make bit REV=...`, and `make dcache_board_check` (new `stage0_boot_tb` mode `dcache`). The D-cache build (111,040 LEs, 73 M9K, CPU setup +5.808 ns, worst hold +0.100 ns, every corner passes) passes all eight tests on the board, three runs out of three, with all four cores running; warm cached loads cost 8.56 cycles in the loop against 25.41 uncached, matching simulation. | KDG |
 | 2026-11-19 | `4960ccab` | **Run control: cores 1-3 stay in reset until core 0 releases them.** `fpga_top` builds `mips32_1x4` with `CORE_RUN_RESET = 4'b0001`; core 0 writes `START_PC[n]` (`0xBFFE_0080 + 4n`) and sets bit n of `CORE_RUN` (`0xBFFE_00C0`). `sw/startup/crt0.S` sends a released core to its `START_PC`, or to `park` if it is 0; stage-0 `main` releases nobody, so held cores make no bus requests. `hvl/stage0_boot_tb.sv` checks that a held core never fetches and lets a secondary read only its `START_PC`; `+CORES=2` releases core 1 by forcing `CORE_RUN`. `stage0_boot_check`, `stage0_boot_check_cpu` and `uart_echo_check` pass. The wake-up register TODO in `fpga_top.sv` is removed. | KDG |
 | 2026-11-19 | `bcb3c6eb` | **Run control on the board.** Rebuilt with it (106,091 LEs, CPU setup +5.862 ns, worst hold +0.072 ns, every corner passes): the stage-0 banner and echo work, and `fetchcpi` gives exactly the same cycle counts as with cores 1-3 in `park`, so the parked cores were not slowing core 0 (`FEAT-042`). | KDG |
 | 2026-11-19 | `f90b348f` | **FEAT-039 board test.** New `sw/src/fetchcpi.c`: builds the `mips32_1x4` `fetch_cpi` kernels as machine code in SDRAM (physical `0x0010_0000`, written through kseg1), runs each cold and warm through kseg0 (K1-K4) or kseg1 (K5, K6), times them with CP0 Count and prints CPI on the UART. Build it into the boot ROM with `make bit ROM_PROGRAM=fetchcpi`. Warm cached CPI on the board: K1 1.51, K2 1.49, K3 1.99, matching simulation; K4 2.93 and uncached K5/K6 21.8/29.0 are slower (`FEAT-042`). | KDG |
