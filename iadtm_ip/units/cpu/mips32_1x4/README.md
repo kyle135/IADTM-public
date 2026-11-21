@@ -423,11 +423,22 @@ overhead subtracted. Cores 1-3 sit in the stage-0 park loop in uncached boot ROM
 | K6 loop across two lines, uncached | 603 | 29.00 | 29.00 | 3.64 (14.21 at latency 8) |
 
 K1-K3 match simulation, so the line port and early restart work on hardware (FEAT-039 is
-closed). Two gaps remain (`FEAT-042`): the warm branch chain is 43% slower than simulated,
-although its 16 lines are distinct I-cache entries, and uncached code costs 22-29 cycles per
-instruction, two to three times the latency-8 figure. With cores 1-3 held in reset by run
-control the board gives the same cycle counts to the cycle, so the parked cores (whose
-`park` loop runs from the line buffer) are not the cause; the gaps are core 0's own.
+closed). The two remaining differences are explained (`FEAT-042`, closed 2026-11-21). The
+explanation comes from `qmtech_ep4cgx150`'s `make fetchcpi_board_check`, which runs
+`fetchcpi.c` in the full `fpga_top` with its SDRAM model and gives the board's cycle counts
+(K4 warm 6,209, K5 5,618, K6 17,487 cycles):
+- **K4 is a different kernel.** The board's K4 has two instructions per line
+  (`beq`, `nop`); `fetch_cpi_tb`'s has three (`addiu`, `beq`, `nop`). Both cost about 6
+  cycles per link (6.06 on the board, 6.2 in `fetch_cpi_tb` at latency 0), so a taken branch
+  to another cached line costs the same on the board; only the CPI differs.
+- **Uncached code pays the board's SDRAM latency.** `fpga_top`'s sequencer takes 19 CPU cycles
+  for a word read (22 with a refresh): two halfword commands one after the other, each
+  opening and closing a row in the 25 MHz SDRAM #1 controller. `fetch_cpi_tb +LAT=19` gives
+  K5 21.67 and K6 28.74 CPI, against 21.79 and 29.00 on the board. The same latency makes a
+  line refill cost about 80-90 cycles; a faster SDRAM path is `FEAT-043`.
+
+Cores 1-3 are not involved: with them held in reset by run control, the board gives the
+same cycle counts.
 
 Not planned: overlapping AHB address and data phases on the miss path. The board's SDRAM
 bridge serves one transaction at a time (two 16-bit commands per word), so it would gain
@@ -518,6 +529,7 @@ is marked **Complete**; pending gates and the enhancements from
 
 | Date | Change | Engineer |
 | --- | --- | --- |
+| 2026-11-21 | `FEAT-042` closed. `qmtech_ep4cgx150`'s new `make fetchcpi_board_check` reproduces the board's `fetchcpi` cycles in simulation. The K4 gap comes from the two benches using different kernels (about 6 cycles per link in both). Uncached code pays `fpga_top`'s 19-cycle SDRAM word read (`fetch_cpi_tb +LAT=19` matches the board within 1%). Faster SDRAM transactions are now `FEAT-043`. | Kyle D. Gilsdorf |
 | 2026-11-21 | `DCACHE_ENABLE` defaults to 1 (the D-caches are on), after the board test below; `mips32_1x4_tb`, `mips32_1x4_irq_tb` and `mips32_1x4_run_tb`, which take the default, now run with them on. `verilator_all`, `boot_rom_check`, `icache_core_check`, `icache_smc_check`, `dcache_check`, `dcache_core_check`, `coh_check`, `irq_check`, `run_check` and `fetch_cpi` pass; the EP4CGX150 default build boots stage-0 with them on. | Kyle D. Gilsdorf |
 | 2026-11-21 | `FEAT-015` board test: the EP4CGX150 with `DCACHE_ENABLE = 1` (111,040 LEs, 73 M9K, CPU setup +5.808 ns, hold +0.100 ns) runs `qmtech_ep4cgx150/sw/src/dctest.c` on all four cores and passes, three runs out of three. 64-line loops from the ROM: warm cached LW 2,193 cycles (8.56 per load, loop included), cold 7,316, uncached 6,506; the board matches simulation (`make dcache_board_check`: 2,193 / 7,353 / 6,509) within 1%. `DCACHE_ENABLE` still defaults to 0. | Kyle D. Gilsdorf |
 | 2026-11-19 | Run control: `mips32_1x4_irq_ctrl` gains `START_PC[n]` (`0x80 + 4n`) and `CORE_RUN` (`0xC0`) and drives `o_core_run`, which gates each core's reset; new parameter `CORE_RUN_RESET` (default all cores run, as before; GX150 `4'b0001`). New `make run_check`; `irq_ctrl_check` models and checks the new registers. Removes the "no per-core start control" limitation. |

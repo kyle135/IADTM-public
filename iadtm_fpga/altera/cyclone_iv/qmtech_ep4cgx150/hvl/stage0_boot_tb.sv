@@ -49,6 +49,15 @@
 //                                   ROM and use the data port; core 0's SDRAM reads
 //                                   are not checked in the shared window
 //                                   0x0030_0000-0x0031_FFFF, which other cores write.
+//        +MODE=fetchcpi +CORES=1    sw/src/fetchcpi.c (FEAT-039/042) on core 0: the
+//                                   fetch-CPI kernels, generated as code in SDRAM and
+//                                   run from kseg0 and kseg1. Passes when it stores 0
+//                                   and DONE_MAGIC; the call overhead and each kernel's
+//                                   cold and warm cycles (the words after DONE_MAGIC)
+//                                   are printed for comparison with the board. Core 0
+//                                   may refill instructions from SDRAM, and each word
+//                                   must match the bytes it last wrote there.
+//                                   `make fetchcpi_board_check`.
 //        +MODE=uart +CORES=1        sw/src/main.c end to end over the UART pins. A
 //                                   CP2102 model on O_UART_TXD / I_UART_RXD at 9600
 //                                   8N1 decodes every byte the core sends (start bit,
@@ -101,6 +110,7 @@ module stage0_boot_tb
     localparam logic [31:0] RESULT_ERR  = 32'h01FE_0000;
     localparam logic [31:0] RESULT_DONE = 32'h01FE_0004;
     localparam logic [31:0] DONE_MAGIC  = 32'h600D_F00D;
+    localparam int          FETCHCPI_KERNEL [6] = '{1, 2, 3, 6, 4, 5}; // fetchcpi.c kernels[1..6]
     localparam logic [31:0] SHARED_LO   = 32'h0030_0000;  // dctest.c SHARED_PHYS and CTRL_PHYS
     localparam logic [31:0] SHARED_HI   = 32'h0032_0000;
     localparam int          PARKED_US   = 50;   // run time when core 0 is not connected
@@ -285,7 +295,15 @@ module stage0_boot_tb
             end
             if (beat) begin
                 n_beats[k]++;
-                if (beat_a[31:14] != ROM_BASE[31:14])
+                if (mode == "fetchcpi" && k == 0 && beat_a < 32'h0200_0000) begin
+                    // A line refill also fetches words fetchcpi never wrote; check the written bytes
+                    logic bad;
+                    bad = 1'b0;
+                    for (int b = 0; b < 4; b++)
+                        if (sdram_shadow.exists({beat_a[31:2], 2'(b)}) &&
+                            beat_d[8*b +: 8] !== sdram_shadow[{beat_a[31:2], 2'(b)}]) bad = 1'b1;
+                    if (bad) fail($sformatf("core 0: instruction refill %08h returned %08h, not the code written there", beat_a, beat_d));
+                end else if (beat_a[31:14] != ROM_BASE[31:14])
                     fail($sformatf("core %0d: instruction refill from %08h, outside the boot ROM", k, beat_a));
                 else if (beat_d !== img[beat_a[13:2]])
                     fail($sformatf("core %0d: instruction refill %08h returned %08h, image has %08h",
@@ -301,6 +319,29 @@ module stage0_boot_tb
                                     u_dut.u_cpu.w_cpu_d_HADDR[k] != START_PC_BASE + 32'(4 * k)))
                 fail($sformatf("core %0d: data-port transfer at %08h (write %0b), not a read of its START_PC",
                                k, u_dut.u_cpu.w_cpu_d_HADDR[k], u_dut.u_cpu.w_cpu_d_HWRITE[k]));
+        end
+    end
+
+    //-----------------------------------------------------------------------------------
+    // SDRAM sequencer (fpga_top SDRAM_ARB): CPU clock cycles per transaction, from the
+    // cycle a port wins the idle sequencer to its done pulse, by port and direction
+    // (reported in +MODE=fetchcpi for FEAT-042).
+    //-----------------------------------------------------------------------------------
+    int          sq_start = -1, sq_cyc = 0, sq_kind = 0;    // kind: 0 i_ read, 1 d_ read, 2 d_ write
+    int          sq_n [3] = '{0, 0, 0}, sq_sum [3] = '{0, 0, 0};
+    int          sq_min [3] = '{1 << 30, 1 << 30, 1 << 30}, sq_max [3] = '{0, 0, 0};
+    always @(posedge clk) if (u_dut.w_rst_n_25mhz) begin
+        sq_cyc <= sq_cyc + 1;
+        if (u_dut.r_sdram_state == 3'd0 && (u_dut.w_i_win || u_dut.w_d_win)) begin
+            sq_start <= sq_cyc;
+            sq_kind  <= u_dut.w_i_win ? 0 : (u_dut.w_cpu_d_HWRITE ? 2 : 1);
+        end
+        if ((u_dut.r_sdram_done_i || u_dut.r_sdram_done_d) && sq_start >= 0) begin
+            int d;
+            d = sq_cyc - sq_start;
+            sq_n[sq_kind]++; sq_sum[sq_kind] += d;
+            if (d < sq_min[sq_kind]) sq_min[sq_kind] = d;
+            if (d > sq_max[sq_kind]) sq_max[sq_kind] = d;
         end
     end
 
@@ -323,7 +364,7 @@ module stage0_boot_tb
     logic baud_written = 1'b0, status_read = 1'b0, apb_order_ok = 1'b1;
     logic [31:0] result_err = 32'hFFFF_FFFF;
     logic        done_written = 1'b0;
-    logic [31:0] result_word [2:9];         // dctest.c: NOP, LW cold/warm/kseg1, SW kseg0/kseg1 cycles, counters
+    logic [31:0] result_word [2:31];        // words after DONE_MAGIC: dctest.c timings, fetchcpi.c cycles
 
     function automatic logic [3:0] lanes(input logic [31:0] a, input logic [2:0] s);
         case (s)
@@ -358,7 +399,7 @@ module stage0_boot_tb
                 if (xw) n_sdram_wr++; else n_sdram_rd++;
                 if (xw && xa == RESULT_ERR)  result_err <= d_hwdata;
                 if (xw && xa == RESULT_DONE && d_hwdata == DONE_MAGIC) done_written <= 1'b1;
-                if (xw && xa >= RESULT_ERR + 8 && xa < RESULT_ERR + 40) result_word[(xa - RESULT_ERR) >> 2] <= d_hwdata;
+                if (xw && xa >= RESULT_ERR + 8 && xa < RESULT_ERR + 128) result_word[(xa - RESULT_ERR) >> 2] <= d_hwdata;
             end else if (xa[31:16] == 16'h1000) begin
                 n_apb++;
                 if (!baud_written) begin
@@ -755,6 +796,7 @@ module stage0_boot_tb
                 else if (!cores[0])             #(PARKED_US * 1000);
                 else if (mode == "dport_test")  wait (done_written);
                 else if (mode == "dcache")      begin wait (done_written); repeat (4000) @(posedge clk); end
+                else if (mode == "fetchcpi")    wait (done_written);
                 else if (mode == "uart")        wait (uart_done);
                 else                            wait (status_read);
                 repeat (200) @(posedge clk);
@@ -785,9 +827,9 @@ module stage0_boot_tb
         if (cores[0]) begin
             if (!main_reached) fail("core 0 never executed main");
             if (n_rom_rd == 0) fail("no data-port read of the boot ROM");
-            if (mode == "dport_test" || mode == "dcache") begin
+            if (mode == "dport_test" || mode == "dcache" || mode == "fetchcpi") begin
                 if (!done_written)      fail("DONE_MAGIC never written");
-                if (result_err !== 0)   fail($sformatf("%s reported %0d errors", mode == "dcache" ? "dctest" : "bootrom_dport_test", result_err));
+                if (result_err !== 0)   fail($sformatf("%s reported %0d errors", mode, result_err));
             end else begin
                 if (!baud_written)      fail("no write of 9600 to UART BAUD (0x1000_0084)");
                 if (!status_read)       fail("no read of UART STATUS (0x1000_008C)");
@@ -806,6 +848,17 @@ module stage0_boot_tb
                          result_word[5], result_word[6], result_word[7], result_word[8], result_word[9]);
                 if (DCACHE_ENABLE && !(result_word[4] < result_word[3] && result_word[4] < result_word[5]))
                     fail("D-caches on, but warm kseg0 loads are not faster than cold and kseg1 loads");
+            end
+            if (mode == "fetchcpi" && done_written) begin
+                $display("[stage0_boot_tb] fetchcpi: D-caches %s; call overhead %0d cycles", DCACHE_ENABLE ? "on" : "off", result_word[2]);
+                // fetchcpi.c's kernels[] order: K1, K2, K3, K6, K4, K5
+                for (int k = 1; k <= 6; k++)
+                    $display("[stage0_boot_tb] fetchcpi: K%0d cold %0d warm %0d cycles", FETCHCPI_KERNEL[k - 1],
+                             result_word[1 + 2 * k], result_word[2 + 2 * k]);
+                for (int t = 0; t < 3; t++) if (sq_n[t] != 0)
+                    $display("[stage0_boot_tb] SDRAM sequencer, %s: %0d transactions, cycles min %0d avg %0d.%02d max %0d",
+                             t == 0 ? "i_ reads " : t == 1 ? "d_ reads " : "d_ writes", sq_n[t], sq_min[t],
+                             sq_sum[t] / sq_n[t], (sq_sum[t] * 100 / sq_n[t]) % 100, sq_max[t]);
             end
             $display("[stage0_boot_tb] core 0 data port: %0d boot ROM reads, %0d SDRAM reads, %0d SDRAM writes, %0d APB (%0d STATUS reads)",
                      n_rom_rd, n_sdram_rd, n_sdram_wr, n_apb, n_status_rd);

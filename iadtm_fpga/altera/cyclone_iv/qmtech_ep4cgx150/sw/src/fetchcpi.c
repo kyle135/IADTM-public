@@ -13,6 +13,11 @@
 // fills the I-cache (cold), the second hits it (warm). The cost of calling an empty kernel is
 // subtracted. Kernels use only t0-t2, which the caller may clobber.
 //
+// The call overhead and each kernel's cold and warm cycles go to RESULT_ADDR + 8 onwards,
+// then 0 and DONE_MAGIC to RESULT_ADDR, before the UART report, so hvl/stage0_boot_tb.sv
+// (+MODE=fetchcpi, make fetchcpi_board_check) can compare the board with fpga_top in
+// simulation without simulating 9600 baud.
+//
 // Build into the boot ROM with: make bit ROM_PROGRAM=fetchcpi (from the board directory).
 // HOST_TEST builds a host program that writes the generated code to a file for objdump.
 #include <stdint.h>
@@ -136,6 +141,8 @@ int main(int argc, char **argv) {
 #else
 
 // APB peripheral window through kseg1; UART is slot 2 (see main.c).
+#define RESULT_ADDR      ((uintptr_t)0xA1FE0000u)  // below the stage-0 RAM (linker.ld)
+#define DONE_MAGIC       0x600DF00Du
 #define UART_BASE_ADDR   ((uintptr_t)0xB0000080u)
 #define UART_TXDATA_OFF  ((uintptr_t)0x00u)
 #define UART_BAUD_OFF    ((uintptr_t)0x04u)
@@ -204,30 +211,39 @@ static uint32_t time_call(const kernel_t *k) {
 }
 
 int main(void) {
-    mmio_write32(UART_BASE_ADDR + UART_BAUD_OFF, 9600u);
-    uart_puts("\nIADTM FEAT-039 fetch CPI (GX150, 25 MHz)\n");
+    volatile uint32_t *result = (volatile uint32_t *)RESULT_ADDR;
+    uint32_t cold[7], warm[7];
     build();
 
     // Call overhead: the empty kernel, warm, called through kseg0
     (void)time_call(&kernels[0]);
     uint32_t overhead = time_call(&kernels[0]);
+    for (int k = 1; k < 7; k++) {
+        cold[k] = time_call(&kernels[k]) - overhead;
+        warm[k] = time_call(&kernels[k]) - overhead;
+    }
+    result[2] = overhead;
+    for (int k = 1; k < 7; k++) { result[1 + 2 * k] = cold[k]; result[2 + 2 * k] = warm[k]; }
+    result[0] = 0u;
+    result[1] = DONE_MAGIC;
+
+    mmio_write32(UART_BASE_ADDR + UART_BAUD_OFF, 9600u);
+    uart_puts("\nIADTM FEAT-039 fetch CPI (GX150, 25 MHz)\n");
     uart_puts("call overhead (cycles): ");
     uart_putu(overhead, 1);
     uart_puts("\n\nkernel                              instrs   cold cyc  cold CPI   warm cyc  warm CPI\n");
 
     for (int k = 1; k < 7; k++) {
-        uint32_t cold = time_call(&kernels[k]) - overhead;
-        uint32_t warm = time_call(&kernels[k]) - overhead;
         uart_puts(kernels[k].name);
         int len = 0;
         while (kernels[k].name[len] != '\0') len++;
         for (int i = len; i < 34; i++) uart_putc(' ');
         uart_putu(kernels[k].instrs, 8);
-        uart_putu(cold, 11);
-        uart_put_cpi(cold, kernels[k].instrs);
+        uart_putu(cold[k], 11);
+        uart_put_cpi(cold[k], kernels[k].instrs);
         uart_putc(' '); uart_putc(' '); uart_putc(' ');
-        uart_putu(warm, 10);
-        uart_put_cpi(warm, kernels[k].instrs);
+        uart_putu(warm[k], 10);
+        uart_put_cpi(warm[k], kernels[k].instrs);
         uart_puts("\n");
     }
     uart_puts("\ndone\n");

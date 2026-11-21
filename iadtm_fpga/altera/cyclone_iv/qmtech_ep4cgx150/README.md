@@ -549,6 +549,7 @@ make stage0_boot_check        # boot ROM decode on both CPU ports
 make stage0_boot_check_cpu    # boot the cores from the stage-0 image
 make uart_echo_check          # stage-0 banner and echo over the UART pins at 9600 8N1
 make dcache_board_check       # sw/src/dctest.c on four cores, D-caches on and off
+make fetchcpi_board_check     # sw/src/fetchcpi.c in fpga_top: kernel and SDRAM cycles
 make dport_apb_path_check     # exercise data port through the APB bridge at 0x1000_0080
 make -C ../../../../iadtm_ip/units/cpu/mips32_1/instruction_memory verilator_phase_smoke
 make -C ../../../../iadtm_ip/units/cpu/mips32_1/data_memory verilator_phase_smoke
@@ -598,6 +599,14 @@ the Quartus revision `syn/fpga_top_nodc.qsf` is `fpga_top.qsf` plus `DCACHE_ENAB
 the same as `fpga_top`; regenerate both after a `fpga_top.qsf` change). Quartus adds the
 revision to `syn/fpga_top.qpf` as the first (default) one; `git checkout syn/fpga_top.qpf`
 afterwards keeps `fpga_top` the default.
+
+`make fetchcpi_board_check` (`+MODE=fetchcpi +CORES=1`) runs `sw/src/fetchcpi.c` on core 0
+and prints the call overhead, each kernel's cold and warm cycles (the words the program
+stores after `DONE_MAGIC`) and the SDRAM sequencer's cycles per transaction. Each
+instruction word core 0 refills from SDRAM must match the code it wrote there. On 2026-11-21
+it reproduces the board's figures (K4 warm 6,209, K5 5,618, K6 17,487 cycles) and shows a
+word read costs 19 CPU cycles (22 with a refresh): two halfword commands in turn, each with
+its own ACTIVATE and auto-precharge in the 25 MHz SDRAM #1 controller (`FEAT-043`).
 
 `make uart_echo_check` (`+MODE=uart +CORES=1`) runs `sw/src/main.c` end to end over the UART
 pins. A CP2102 model in the bench decodes `O_UART_TXD` at 9600 8N1 (start bit, eight data
@@ -1017,6 +1026,7 @@ committed (the tracked prepare-commit-msg hook auto-applies only the area tag, n
 
 | Date | Commit | Change | Author |
 |------|--------|--------|--------|
+| 2026-11-21 | (pending) | **`FEAT-042` explained in simulation.** `sw/src/fetchcpi.c` stores its cycle counts after `DONE_MAGIC` at `0xA1FE_0000` before printing. New `stage0_boot_tb` mode `fetchcpi` (`make fetchcpi_board_check`) checks core 0's instruction refills from SDRAM against the code written there, and reports the kernel cycles and the SDRAM sequencer's cycles per transaction. The simulation gives the board's counts, and a word read costs 19 cycles. Faster SDRAM transactions are `FEAT-043`. The other `stage0_boot_tb` modes pass. | KDG |
 | 2026-11-21 | `2b45fa30` | **The D-caches are on by default.** `fpga_top` and `mips32_1x4` `DCACHE_ENABLE` default to 1, after the board test (row below), so `make bit` builds them; `syn/fpga_top_nodc.qsf` now sets 0 for comparison builds, and `stage0_boot_tb` defaults to 1 (`dcache_board_check` builds 0 as `obj_stage0_boot_nodc`). The default build (111,040 LEs, 73 M9K, CPU setup +5.808 ns, worst hold +0.100 ns, every corner passes) prints the stage-0 banner and echoes on the board. `dcache_board_check`, `stage0_boot_check`, `stage0_boot_check_cpu`, `uart_echo_check`, `hvl_check` and `dport_apb_path_check` pass; `dctest` in simulation now gives the board's cycle counts exactly (cold 7,316, warm 2,193, uncached 6,506). | KDG |
 | 2026-11-21 | `0b7ecd1c` | **D-cache board test (`FEAT-015`).** New `sw/src/dctest.c`, `fpga_top` parameter `DCACHE_ENABLE` (default 0), Quartus revisions `fpga_top_dc`/`fpga_top_nodc` regenerated from the current `fpga_top.qsf`, `make bit REV=...`, and `make dcache_board_check` (new `stage0_boot_tb` mode `dcache`). The D-cache build (111,040 LEs, 73 M9K, CPU setup +5.808 ns, worst hold +0.100 ns, every corner passes) passes all eight tests on the board, three runs out of three, with all four cores running; warm cached loads cost 8.56 cycles in the loop against 25.41 uncached, matching simulation. | KDG |
 | 2026-11-19 | `4960ccab` | **Run control: cores 1-3 stay in reset until core 0 releases them.** `fpga_top` builds `mips32_1x4` with `CORE_RUN_RESET = 4'b0001`; core 0 writes `START_PC[n]` (`0xBFFE_0080 + 4n`) and sets bit n of `CORE_RUN` (`0xBFFE_00C0`). `sw/startup/crt0.S` sends a released core to its `START_PC`, or to `park` if it is 0; stage-0 `main` releases nobody, so held cores make no bus requests. `hvl/stage0_boot_tb.sv` checks that a held core never fetches and lets a secondary read only its `START_PC`; `+CORES=2` releases core 1 by forcing `CORE_RUN`. `stage0_boot_check`, `stage0_boot_check_cpu` and `uart_echo_check` pass. The wake-up register TODO in `fpga_top.sv` is removed. | KDG |

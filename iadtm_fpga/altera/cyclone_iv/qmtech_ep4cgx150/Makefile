@@ -40,7 +40,7 @@ CABLE       ?= USB-Blaster [$(EP4CGX150_USB_PATH)]
 
 PROJECT_FILE := $(PROJECT_DIR)/$(PROJECT).qpf
 
-.PHONY: all build synth fit asm sta bit program sim quartus_sim clean help bootrom_sync quartus_check_ep4cgx150 ocd_check_ep4cgx150 program_openocd sdram_refresh_check hvl_check stage0_boot_check stage0_boot_check_cpu uart_echo_check dcache_board_check dport_apb_path_check
+.PHONY: all build synth fit asm sta bit program sim quartus_sim clean help bootrom_sync quartus_check_ep4cgx150 ocd_check_ep4cgx150 program_openocd sdram_refresh_check hvl_check stage0_boot_check stage0_boot_check_cpu uart_echo_check dcache_board_check fetchcpi_board_check dport_apb_path_check
 
 all: bit
 
@@ -230,6 +230,10 @@ dcache_board_check:
 	@$(MAKE) --no-print-directory stage0_boot_check STAGE0_RUNS=dctest:dcache:f \
 	    STAGE0_OBJ=obj_stage0_boot_nodc STAGE0_VFLAGS=-GDCACHE_ENABLE=0
 
+# sw/src/fetchcpi.c (FEAT-039/042) on core 0 in fpga_top: cycles to compare with the board
+fetchcpi_board_check:
+	@$(MAKE) --no-print-directory stage0_boot_check STAGE0_RUNS=fetchcpi:fetchcpi:1
+
 DPORT_PATH_SRCS := ../../../../iadtm_ip/units/cpu/mips32_1/hdl/mips32_1_hdl_pkg.sv \
                    ../../../../iadtm_ip/units/cpu/mips32_1/data_memory/hdl/data_memory.sv \
                    ../../../../iadtm_ip/units/cpu/mips32_1x4/hdl/ahb_4_to_1_arbiter.sv \
@@ -273,7 +277,8 @@ help:
 	  '  make stage0_boot_check - check the boot ROM decode on both CPU ports (Verilator)' \
 	  '  make stage0_boot_check_cpu - boot the cores from the stage-0 image' \
 	  '  make uart_echo_check - stage-0 banner and echo over the UART pins at 9600 8N1' \
-	  '  make dcache_board_check - sw/src/dctest.c on four cores, D-caches off and on' \
+	  '  make dcache_board_check - sw/src/dctest.c on four cores, D-caches on and off' \
+	  '  make fetchcpi_board_check - sw/src/fetchcpi.c in fpga_top, cycles to compare with the board' \
 	  '  make dport_apb_path_check - check the CPU data-to-APB path at 0x1000_0080' \
 	  '  make clean  - remove Quartus-generated build artifacts' \
 	  '' \
