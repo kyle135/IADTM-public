@@ -65,7 +65,7 @@ module sd_sdio_core
     input  wire            i_buf_we,            // Firmware buffer write enable (use only when idle)
     input  wire [AW-1:0]   i_buf_addr,          // Firmware buffer word address
     input  wire [31:0]     i_buf_wdata,         // Firmware buffer write data
-    output wire [31:0]     o_buf_rdata,         // Firmware buffer read data (async read)
+    output wire [31:0]     o_buf_rdata,         // Firmware buffer read data (registered: the word at i_buf_addr a cycle earlier)
     //------------------------------------------//---------------------------------------
     // Status / results                         // Descriptions
     //------------------------------------------//---------------------------------------
@@ -180,8 +180,13 @@ module sd_sdio_core
     logic          r_cmd_oe;            //
     logic          r_dat_oe;            //
     logic [   3:0] r_dat_out;           //
-    // Block buffer (async-read reg array; firmware + engine, mutually exclusive in time)
+    // Block buffer (firmware + engine, mutually exclusive in time). One write port and one
+    // registered read port, so it maps to a single block RAM (HW-023: three asynchronous
+    // reads built it from 4,096 registers and about 5,200 LEs on the GX150).
     logic [  31:0] r_buf [0:BUF_WORDS-1];
+    logic [  31:0] r_buf_rdata;         // Read port: r_buf[w_rd_addr] one cycle later
+    logic [AW-1:0] w_rd_addr;           // Engine address while busy, firmware address while idle
+    logic          r_wsetup_seen;       // WSETUP has held read address 0 for a cycle
     // CRC7 recomputation for response check
     logic [   6:0] v_c7;                   //
 
@@ -207,7 +212,12 @@ module sd_sdio_core
     assign o_cmd_timeout = r_cmd_timeout;
     assign o_dat_crc_err = r_dat_crc_err;
     assign o_dat0_busy   = ((r_state == ST_DAT_WACK) | (r_state == ST_RESP_BUSY)) & ~i_dat_in[0];
-    assign o_buf_rdata   = r_buf[i_buf_addr];
+    // Firmware reads only while idle (its pointer is a register that settles at least a
+    // cycle before an APB access phase). While busy the engine reads: word 0 in WSETUP,
+    // then the next word at r_waddr, which changes only on a word boundary.
+    assign w_rd_addr     = !o_busy                     ? i_buf_addr :
+                           (r_state == ST_DAT_WSETUP)  ? '0         : r_waddr;
+    assign o_buf_rdata   = r_buf_rdata;
 
     assign w_tick = (r_clk_cnt >= i_clk_div);   // >= so lowering CLKDIV can't stall the counter
     assign w_fall =  w_tick &  r_sd_clk;   // SD_CLK about to fall (host drives here)
@@ -257,6 +267,11 @@ module sd_sdio_core
         if (i_buf_we && !o_busy)      r_buf[i_buf_addr]     <= i_buf_wdata;
         else if (w_eng_buf_we)        r_buf[w_eng_buf_addr] <= w_eng_buf_wdata;
     end : BUFWR
+
+    always_ff @(posedge i_clk) begin : BUFRD
+        r_buf_rdata   <= r_buf[w_rd_addr];
+        r_wsetup_seen <= (r_state == ST_DAT_WSETUP);
+    end : BUFRD
 
     //-----------------------------------------------------------------------------------
     // Main transaction FSM
@@ -463,12 +478,12 @@ module sd_sdio_core
                 //-----------------------------------------------------------------------
                 ST_DAT_WSETUP: begin
                     r_dat_oe <= 1'b1;
-                    if (w_fall) begin
+                    if (w_fall && r_wsetup_seen) begin           // word 0 is on the read port
                         r_dat_out <= 4'h0;                       // start bit
                         r_delem   <= 13'd0;
                         r_wcnt    <= 5'd0;
                         r_waddr   <= 'd1;                        // word 0 pre-fetched below
-                        r_wsh     <= r_buf[0];
+                        r_wsh     <= r_buf_rdata;
                         for (li = 0; li < 4; li = li + 1) r_crc16[li] <= 16'd0;
                         r_state   <= ST_DAT_WRITE;
                     end
@@ -494,7 +509,7 @@ module sd_sdio_core
                             v_word_done = (r_wcnt == 5'd31);
                         end
                         if (v_word_done) begin
-                            r_wsh   <= r_buf[r_waddr];           // fetch next word
+                            r_wsh   <= r_buf_rdata;              // next word (r_waddr, prefetched)
                             r_waddr <= r_waddr + 1'b1;
                             r_wcnt  <= 5'd0;
                         end

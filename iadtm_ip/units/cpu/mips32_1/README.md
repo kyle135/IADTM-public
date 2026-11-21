@@ -384,15 +384,16 @@ Implemented architectural state as of Rev 4.9:
 | {9, 0}    | Count    | Slot present; HW increment is Phase 2 |
 | {10, 0}   | EntryHi  | VPN + ASID |
 | {11, 0}   | Compare  | Timer comparator slot (Phase 2) |
-| {12, 0}   | Status   | IE/EXL/ERL/KSU/IM/BEV — BEV=1 at reset; EXL set on exception_req, cleared on eret_req |
+| {12, 0}   | Status   | IE/EXL/ERL/KSU/IM/BEV — BEV=1 and ERL=1 at reset; EXL set on exception_req; eret_req clears ERL if set, else EXL |
 | {12, 1}   | IntCtl   | Interrupt control |
 | {13, 0}   | Cause    | ExcCode/BD installed on exception_req; IP[7:2] tracks `hw_irq` |
 | {14, 0}   | EPC      | Captures exc_epc when EXL was clear |
 | {15, 1}   | EBase    | [29:12] SW-writable; [9:0] hardware-tied to `CORE_ID` |
+| {30, 0}   | ErrorEPC | ERET target while Status.ERL is set; resets to 0 |
 
 Exception interface drives `exception_vector` (MIPS32r2 §6.4: BEV+IV+TLB-refill aware) and
-`exception_taken` pulses to redirect the PC. ERET clears Status.EXL (or ERL if set) and outputs
-EPC as the vector. CFC1/CTC1 access to CP1's FCSR/FIR is routed through the same EX pipeline as
+`exception_taken` pulses to redirect the PC. ERET clears Status.ERL and returns to ErrorEPC
+while ERL is set; otherwise it clears Status.EXL and returns to EPC. CFC1/CTC1 access to CP1's FCSR/FIR is routed through the same EX pipeline as
 MFC0/MTC0. TLBWI/TLBWR signal via `cp0_tlbop` to both MMUs. Random auto-decrements every cycle.
 
 Inline SVA `a_ebase_cpunum_readonly` checks every MFC0 of EBase returns `CORE_ID` in [9:0].
@@ -413,6 +414,11 @@ the instruction-fetch PC to a physical address, and `u_dmmu` translates the data
 address. The MMU generates `tlb_miss`/`tlb_invalid`/`tlb_modified` conditions; these are wired
 into the EX-stage exception encoder and validated by directed assertion smoke.
 
+While CP0 Status.ERL is set, kuseg (`0x0000_0000`-`0x7FFF_FFFF`) is unmapped and uncached in
+both MMUs: the physical address is the virtual address, and no TLB exception is raised. ERL is
+set at reset, so boot code can use kuseg before it writes any TLB entry; software clears ERL
+(an MTC0 to Status, or an ERET while ERL is set) before it relies on the TLB for kuseg.
+
 ### 3.6 Submodule Hierarchy
 
 ```mermaid
@@ -426,12 +432,13 @@ graph TD
 
     ALU["u_alu\nalu\nselector top"]
     A1["u_alu_add_subtract\nADD/SUB/ADDI"]
-    A2["u_alu_multiply_divide\nMULT/DIV/MFHI/MFLO"]
+    A2["u_alu_multiply_divide\nMULT/MADD/MFHI/MFLO"]
     A3["u_alu_shift\nSLL/SRL/SRA"]
     A4["u_alu_logical\nAND/OR/XOR/NOR"]
     A5["u_alu_count\nCLO/CLZ"]
     A6["u_alu_compare\nSLT/SLTU/SLTI/SLTIU"]
 
+    DIVU["u_alu_divide\nalu_divide\nDIV/DIVU, 1 bit per clock"]
     DM["u_data_memory\ndata_memory\nAHB-Lite load/store"]
     CP0["u_coprocessor_0\ncoprocessor_0\nCP0 system control + TLB"]
     CP1["u_coprocessor_1\ncoprocessor_1\nCP1 FPU · FCSR · FIR"]
@@ -449,6 +456,7 @@ graph TD
     ALU --> A4
     ALU --> A5
     ALU --> A6
+    TOP --> DIVU
     TOP --> DM
     TOP --> CP0
     TOP --> CP1
@@ -471,11 +479,12 @@ mips32_1
 ├── u_registers               registers                 32×32 GPR + Hi/Lo + ID/RD pipeline reg
 ├── u_alu                     alu                       ALU selector top
 │   ├── u_alu_add_subtract    alu_add_subtract          ADD/ADDU/ADDI/ADDIU/SUB/SUBU
-│   ├── u_alu_multiply_divide alu_multiply_divide       MULT/MULTU/DIV/DIVU/MUL/MFHI/MFLO
+│   ├── u_alu_multiply_divide alu_multiply_divide       MULT/MULTU/MUL/MADD/MSUB/MFHI/MFLO/MTHI/MTLO
 │   ├── u_alu_shift           alu_shift                 SLL/SLLV/SRL/SRLV/SRA/SRAV
 │   ├── u_alu_logical         alu_logical               AND/OR/XOR/NOR/ANDI/ORI/XORI
 │   ├── u_alu_count           alu_count                 CLO/CLZ
 │   └── u_alu_compare         alu_compare               SLT/SLTU/SLTI/SLTIU
+├── u_alu_divide              alu_divide                DIV/DIVU, 1 bit/clock; holds EX 33 cycles
 ├── u_data_memory             data_memory               AHB-Lite load/store FSM
 ├── u_coprocessor_0           coprocessor_0             CP0 System Control + TLB management
 ├── u_coprocessor_1           coprocessor_1             CP1 FPU — FPRs, FCSR, FIR
@@ -507,7 +516,8 @@ mips32_1/
 │   ├── hdl/
 │   │   ├── alu.sv               # ALU top (mux over 6 functional units)
 │   │   ├── alu_add_subtract.sv  # ADD, ADDU, ADDI, ADDIU, SUB, SUBU
-│   │   ├── alu_multiply_divide.sv # MULT, MULTU, DIV, DIVU, MUL
+│   │   ├── alu_multiply_divide.sv # MULT, MULTU, MUL, MADD, MSUB, Hi/Lo moves
+│   │   ├── alu_divide.sv        # DIV, DIVU (iterative, instantiated in mips32_1.sv)
 │   │   ├── alu_shift.sv         # SLL, SLLV, SRL, SRLV, SRA, SRAV
 │   │   ├── alu_logical.sv       # AND, OR, XOR, NOR, ANDI, ORI, XORI
 │   │   ├── alu_count.sv         # CLO, CLZ
@@ -551,7 +561,8 @@ mips32_1/
 | `registers/hdl/registers.sv` | `registers` | 32×32 GPR + Hi/Lo + ID/RD pipeline reg | **Complete** |
 | `alu/hdl/alu.sv` | `alu` | ALU selector top (mux over 6 functional units) | **Complete** |
 | `alu/hdl/alu_add_subtract.sv` | `alu_add_subtract` | ADD/ADDU/ADDI/ADDIU/SUB/SUBU | **Complete** |
-| `alu/hdl/alu_multiply_divide.sv` | `alu_multiply_divide` | MULT/MULTU/DIV/DIVU/MUL/MFHI/MFLO + MADD/MSUB | **Complete** |
+| `alu/hdl/alu_multiply_divide.sv` | `alu_multiply_divide` | MULT/MULTU/MUL/MFHI/MFLO/MTHI/MTLO + MADD/MSUB | **Complete** |
+| `alu/hdl/alu_divide.sv` | `alu_divide` | DIV/DIVU, iterative restoring divider (one bit per clock, EX held 33 cycles) | **Complete** |
 | `alu/hdl/alu_shift.sv` | `alu_shift` | SLL/SLLV/SRL/SRLV/SRA/SRAV | **Complete** |
 | `alu/hdl/alu_logical.sv` | `alu_logical` | AND/OR/XOR/NOR/ANDI/ORI/XORI | **Complete** |
 | `alu/hdl/alu_count.sv` | `alu_count` | CLO/CLZ | **Complete** |
@@ -857,13 +868,25 @@ Shift-by-immediate forms use `shamt[10:6]`; variable forms shift by `rs[4:0]`.
 `MULT`/`MULTU`/`DIV`/`DIVU` write the `Hi`/`Lo` accumulators; `MUL` (SPECIAL2) writes a GPR and
 leaves Hi/Lo unchanged. There is no divide-by-zero exception.
 
+Multiplies finish in one cycle. `DIV`/`DIVU` run in `alu_divide`, a restoring divider that
+produces one quotient bit per clock: the divide holds EX (and everything behind it) for 33
+cycles through `ex_hold`, the same path a memory access uses, and writes Hi and Lo on its
+34th, when they are also forwarded to the instruction in RD, so an `MFLO` right after the
+divide reads the result. An interrupt is not taken on a divide in EX; it waits for the next
+instruction. A zero divisor gives a quotient of all ones (negated for a negative signed
+dividend) and the dividend as the remainder; the architecture leaves that result undefined.
+Until 2026-11-10 nothing read Hi/Lo (`MFHI`/`MFLO` were not implemented, `BUG-042`), so
+synthesis removed the multiply/divide datapath; once the moves were added, the old
+single-cycle combinational divider (`fixed_point_divide`) cost about 5,000 LEs per core on
+the GX150 and a 200 ns path against the 40 ns clock.
+
 | Mnemonic | Operation | What it does | Impl | Tested | Evidence |
 |----------|-----------|--------------|------|--------|----------|
 | `MULT` | `{Hi,Lo} ← rs × rt` (signed) | Signed 32×32→64 multiply into Hi:Lo. | Yes | Yes | `alu_multiply_divide` (MULT); `mips32_1_sequence_muldiv` (MULT then MFLO/MFHI) |
 | `MULTU` | `{Hi,Lo} ← rs × rt` (unsigned) | Unsigned 32×32→64 multiply into Hi:Lo. | Yes | Yes | `alu_multiply_divide` (MULTU); `mips32_1_sequence_muldiv` (MULTU) |
 | `MUL` | `rd ← (rs × rt)[31:0]` (signed) | Signed multiply low-32 to a GPR; Hi/Lo untouched. | Yes | Yes | `alu_multiply_divide` (MUL, SPECIAL2); `mips32_1_sequence_muldiv` (MUL $7,$1,$2) |
-| `DIV` | `Lo ← rs / rt; Hi ← rs % rt` (signed) | Signed divide; quotient to Lo, remainder to Hi. | Yes | Yes | `alu_multiply_divide` (DIV); `mips32_1_sequence_muldiv` (DIV) |
-| `DIVU` | `Lo ← rs / rt; Hi ← rs % rt` (unsigned) | Unsigned divide; quotient to Lo, remainder to Hi. | Yes | Yes | `alu_multiply_divide` (DIVU); `mips32_1_sequence_muldiv` (DIVU) |
+| `DIV` | `Lo ← rs / rt; Hi ← rs % rt` (signed) | Signed divide; quotient to Lo, remainder to Hi. 34 cycles. | Yes | Yes | `alu_divide`; `mips32_1_exception_tb` T8/T9; `mips32_1_sequence_muldiv` (DIV) |
+| `DIVU` | `Lo ← rs / rt; Hi ← rs % rt` (unsigned) | Unsigned divide; quotient to Lo, remainder to Hi. 34 cycles. | Yes | Yes | `alu_divide`; `mips32_1_exception_tb` T8; `mips32_1_sequence_muldiv` (DIVU) |
 
 #### Multiply-Accumulate
 SPECIAL2 forms that accumulate the 64-bit product into the existing Hi:Lo.
@@ -1043,7 +1066,8 @@ versus observed transactions.
 | `mips32_1_test_opcode_sweep` | Standalone opcode-sweep-only UVM test | **Complete** |
 
 The current aggregate full-run result (2026-11-12, Questa 2021.1) is
-`Total=1079 Pass=1079 Fail=0 Pending=0`, with 1 of 447 writebacks mismatched (`BUG-038`) and
+`Total=1079 Pass=1079 Fail=0 Pending=0`, with 1 of 447 writebacks mismatched (`BUG-038`, fixed
+on 2026-11-19: Verilator 5.052 then passes 983 of 983 commits and all 419 writebacks) and
 `UVM_ERROR=2`; the standalone opcode sweep gives `Total=294 Pass=294`, 1 of 120 writebacks
 mismatched (the same). Since `VER-036` the monitor publishes each committed instruction (it
 left EX with no memory stall and no exception or ERET), with its PC, word and GPR write. The
@@ -1246,33 +1270,6 @@ Interpretation:
 All known gaps are tracked here. Items are removed when closed and the closure is recorded in
 [§11 Revision History](#11-revision-history).
 
-### HIGH — Taken Branch Into the Current Instruction Line Is Lost
-
-**ID:** `BUG-032` ([ISSUES.md](../../../../ISSUES.md))  **Scope:** `hdl/mips32_1.sv` (branch delay-slot control), `instruction_memory/`
-
-A taken branch or jump whose target is already in `instruction_memory`'s line buffer does not
-take effect: a counted loop (`bne` at 0x18 back to 0x10, all in one line) runs once and falls
-through. The PC is redirected while the branch is in RD, the target is a line hit and is
-delivered on the next cycle, and the delay-slot FSM's one-cycle flush (`DS_FLUSH`, a cycle after
-the delay slot leaves RD) then squashes IF/ID, which by then hold the target, while the
-instruction after the delay slot is moving from RD into EX. The flush timing fits a target that
-is fetched over AHB, not a line hit. On the GX150 (`make stage0_boot_check_cpu`) core 1 does not
-park and core 0 takes address exceptions in `main`.
-
-### HIGH — Reset Leaves Status.ERL Clear and kuseg Mapped
-
-**ID:** `BUG-043` ([ISSUES.md](../../../../ISSUES.md))  **Scope:** `coprocessor_0/hdl/`, `memory_management_unit/hdl/`
-
-`coprocessor_0` sets only Status.BEV at reset. MIPS32 also sets ERL, and while ERL is set kuseg
-is an unmapped, uncached region. Here the MMUs send kuseg through the TLB from reset, so code
-that touches a kuseg address before setting up the TLB takes a TLB miss. The UVM bench's
-load/store programs (data at `0x0040_0000`) and a JALR to `0x1FC0_007C` did exactly that and
-restarted at the refill vector, unnoticed until 2026-11-12; they now use kseg1 addresses, and
-the predictor reports any TLB exception. `mips32_1_exception_tb` T0 relies on the current
-behavior (a kuseg fetch after reset takes TLBL). Decide whether to follow the architecture (ERL
-set at reset, kuseg unmapped while ERL is set, T0 clearing ERL first), and check the GX150 boot
-firmware either way.
-
 ### MEDIUM — UVM Predictor Does Not Predict Exceptions
 
 **ID:** `VER-038` ([ISSUES.md](../../../../ISSUES.md))  **Scope:** `hvl/predictor/`
@@ -1321,6 +1318,8 @@ Current local status:
 - 2026-11-12: retire IDs are commit numbers (`VER-036`), so a missing or extra write is one
   error at its commit, reported with its PC, and no longer shifts later pairs. Full test: 447
   writebacks, 1 mismatch (`BUG-038`). This item can close once that bug is fixed.
+- 2026-11-19: `BUG-038` is fixed; under Verilator 5.052 the full test passes 983 of 983
+  commits and all 419 writebacks (UVM_ERROR=1, the program counter monitor's reset check).
 
 ### LOW — No Vendor P&R Characterization Yet
 
@@ -1383,6 +1382,11 @@ after `git commit`.
 
 | Rev | Date | Commit | Summary | Resolved Issues |
 | --- | ---- | ------ | ------- | --------------- |
+| 7.16 | 2026-11-19 | `0066a9d7` | **Closed BUG-043: reset follows MIPS32 (Status.ERL set, kuseg unmapped).** `coprocessor_0` sets Status.ERL with BEV at reset, adds ErrorEPC (`{30,0}`, read/write), and ERET returns to ErrorEPC and clears ERL while ERL is set (EPC and EXL otherwise); new output `o_status_erl` and SVA `a_eret_vector_follows_erl`. `memory_management_unit` gains `i_erl`: while it is high, kuseg is unmapped and uncached (paddr = vaddr, no TLB exception); both MMUs take it from CP0. `mips32_1_exception_tb` T0 clears ERL before its kuseg fetch miss; new T12 checks Status = BEV \| ERL after reset, a kuseg store, load and fetch with no TLB, and ERET to ErrorEPC clearing ERL (79 of 79). The UVM predictors (core and CP0) reset Status with ERL and model ErrorEPC; `icache_smc_tb` clears ERL before its TLB setup. The GX150 stage-0 firmware uses kseg1 only and runs unchanged (`stage0_boot_check`, `stage0_boot_check_cpu`, `uart_echo_check` pass). Also removed the stale BUG-032 Open Item (closed in `bdd7cae7`). Not run here: the Questa UVM benches (no `svverification` license on alm8compute). | BUG-043 |
+| 7.15 | 2026-11-19 | `7f49bee7` | **Closed BUG-038: SWL/SWR write only their bytes.** `data_memory` sent SWL and SWR as word writes with the bytes not stored set to zero; AHB-Lite has no byte strobes, so the slave (and the GX150 SDRAM path) wrote all four bytes. Each now goes out as the beats that cover exactly its bytes: a byte, a halfword or a word, or for SWL at offset 2 and SWR at offset 1 a halfword and a byte, through a new `S_ADDR2` address phase; the pipeline is released after the last beat. LWL/LWR read the aligned word. `dcache_4kb` merges these beats like SB/SH. New `mips32_1_exception_tb` T11 (a byte-lane data memory): SWL and SWR at offsets 0-3 leave the right words and 10 bus writes; 72 PASS, 0 FAIL (the old `data_memory` fails 7). The UVM test passes 983/983 commits and 419/419 writebacks under Verilator 5.052 (only the program counter monitor's reset check remains). Branch, refill, assert, `data_memory` phase smoke, `mips32_1x4` boot ROM, D-cache, D-cache core, I-cache core, coherency and irq checks, `mips32_1x2` decoder, and the GX150 stage-0 and UART checks pass; `verilator_os_smoke` fails its DDR probe as before. | • BUG-038 |
+| 7.14 | 2026-11-19 | `6076efa5` | **Closed BUG-050: `ADD.S`/`SUB.S` results.** Three faults in `floating_point_add_subtract` (`iadtm_ip/units/math/floating_point/add_subtract`): a carry out of the mantissa sum was packed as the top fraction bit with bit 23 skipped (1.0 + 1.0 = 3.0); the operand order compared exponents only, so with equal exponents a subtraction could wrap (1.0 - 1.5); and an exact cancellation gave a garbage exponent (3.0 - 3.0 = 2.0). It now orders by magnitude, takes the carry as the new leading 1, and returns +0 for an exact zero; it still truncates (within 1 ulp). Its bench gains 7 directed cases and 4,000 random operands against the simulator's arithmetic and now exits non-zero on failure (16 PASS; the old unit fails 8). `mips32_1_exception_tb` T10 adds `ADD.S` 2.0 + 2.0 = 4.0 (61 PASS). The `floating_point` bench (18/18) and the UVM test (only `BUG-038`) are unchanged. | • BUG-050 |
+| 7.13 | 2026-11-19 | `e25be4de` | **Closed BUG-049: an FP operation is held in EX for its whole latency; opened BUG-050.** An FP arithmetic instruction left EX after one cycle while `~cp1_ready` stalled RD for the 25-cycle FPU latency, and EX's registers (gated only by `ex_hold`) captured the instruction held in RD on every stall cycle: a store right behind `MUL.S` reached the data bus 9 times (loads, MTC0 and cache operations would repeat too). The FPU also wrote FPR[fd] and FCSR at the end of that first cycle, although the SDC multicycle path gives the result 25 cycles to settle. `coprocessor_1` now drives `cp1_hold` while an arithmetic op is in EX and not in its last cycle, and `mips32_1` adds it to `ex_hold`; the countdown starts only on the op's first EX cycle (new `cp1_fp_first`, from the core's `ex_first`), and FPR[fd] and the FCSR Cause/Flags are written once, on the last. Interrupts wait for the next instruction. New `mips32_1_exception_tb` T10: the store behind `MUL.S` reaches the bus once, 1.0 x 2.0 is written once and `MFC1` right after reads 2.0, and the op is held 24 cycles plus its last; 60 PASS, 0 FAIL. Branch, refill, assert, `mips32_1x4` boot ROM and irq, `mips32_1x2` decoder, and the GX150 stage-0 and UART checks pass; the UVM test shows only `BUG-038`; `verilator_os_smoke` fails its DDR probe as before. Found: `ADD.S` gives 1.0 + 1.0 = 3.0 (`BUG-050`). | • BUG-049 • BUG-050 opened |
+| 7.12 | 2026-11-18 | `608b2e86` | **DIV/DIVU run in an iterative divider.** Once `MFHI`/`MFLO` read Hi/Lo (7.10), synthesis kept the single-cycle combinational divider in every core: on the GX150 quad core about 5,000 LEs per core and a 200 ns path against the 40 ns clock (setup -159.9 ns). New `alu/hdl/alu_divide.sv` is a restoring divider, one quotient bit per clock; a divide holds EX for 33 cycles through `ex_hold` (the memory-stall path), then writes and forwards Hi/Lo. Interrupts wait for the next instruction; an exception drops the divide. Results match the old divider, zero divisor included. `alu_multiply_divide` no longer divides and the ALU C model expects no Hi/Lo write for DIV/DIVU; the UVM commit tracking uses `ex_hold`. `mips32_1_exception_tb` T8/T9 (signed, unsigned, back to back, delay slot, wrong path, interrupt during a divide): 55 PASS, 0 FAIL. Branch, refill, assert, `mips32_1x4` boot ROM/irq/arbiter and `mips32_1x2` decoder pass; the UVM test shows only the known `BUG-038` mismatch; `verilator_os_smoke` still fails its DDR probe, as before. GX150 fit: 109,869 LEs (73 %), CPU setup +5.600 ns. Opened `BUG-049` (suspected repeat of the instruction behind an FPU-latency stall). | • BUG-049 opened |
 | 7.11 | 2026-11-12 | _pending_ | **Closed VER-036 (the UVM predictor follows committed instructions); opened BUG-043 and VER-038.** (1) The testbench registers, at each edge, whether the instruction leaving EX committed (no memory stall, no exception or ERET), its PC, its word (a shadow of `rd_instruction`, as EX keeps none) and its GPR write, plus exception entries and ERETs. The monitor publishes one item per commit and, under the same retire ID, its write; exceptions go to a new `exc_ap`. (2) The predictor runs once per commit and predicts the next PC (sequential, branch or jump after its delay slot, ERET to EPC, reset vector), which the scoreboard now compares; pairs writes by commit, so a missing or extra write is one error with its PC instead of shifting every later pair; takes the core's value after a mismatch; learns the driver's data preloads (`seq_imp`) and keys data by physical address; models EPC/Cause/BadVAddr from exception entries; accepts an `MFC0 Count` up to 100,000 counts past the value written; flags any TLB exception. Model fixes: DIV/DIVU by zero and `0x80000000 / -1` as the divider gives them, CFC1 FIR = `0x2600`, SC writes rt (1 or 0). (3) Bench faults found: the driver's data slave wrote store data to the next address phase's address and read the current one (loads read 0); it is now an AHB-Lite slave with byte-lane merging. The Random program's LUI/ORI immediates and the opcode sweep's J/JAL indices were unsized, so the words were other instructions (`0x07F000B0` is BLTZAL `$31`); the sweep's J, JAL, JR and JALR and branch-extended's JR/JALR targets were stale or kuseg (`0x1FC0_007C`); the load/store and overflow programs used kuseg data addresses, which this core maps through the TLB from reset (`BUG-043`). So the sweep never ran past its J, and no load or store in any program ever reached memory. (4) The opcode sweep adds LB and LH of negative values. Results: full test 1079 commits, 447 writebacks, 1 mismatch: `BUG-038` (an LWL after SWL/SWR reads zeros). Injected faults in a branch offset, MOVZ, LB sign extension and the JAL link address are each caught. | • VER-036 |
 | 7.10 | 2026-11-10 | _pending_ | **Closed BUG-039, BUG-042, VER-028, VER-033, VER-034 and VER-035; opened VER-036. UVM benches run under Questa 2021.1.** (1) `alu_logical` executes `MOVZ`/`MOVN` and `alu_multiply_divide` executes `MFHI`/`MFLO`/`MTHI`/`MTLO` (Hi and Lo arrive forwarded, so a move right after a multiply sees its result). `mips32_1_hdl_pkg` had `MOVN_FUNC` = `6'h03` (SRA's code; MOVN is `6'h0B`) and `BREAK_FUNC` = `6'h0B` (MOVN's; BREAK is `6'h0D`): the bench's "MOVN" words were malformed SRAs, MOVN was accepted only because of the wrong BREAK code, and a real BREAK fell to the Reserved Instruction check; both corrected. `mips32_1_exception_tb` adds T6 (all six moves through the core, both conditions of each conditional move, `MFLO` right after `MULT`) and T7 (BREAK takes Bp, ExcCode 9): 37 of 37 checks pass. (2) `alu` UVM bench: `aluc_model.c` rewritten as a complete model of the alu (every instruction it executes, write enables returned through a new DPI argument, the divider's results for a zero divisor and `0x80000000 / -1`, the alu's zero-flag rule); the predictor maps write enables to outputs, with I-type results at rt as `instruction_decoder` gives the write address, and the interface drives that address; stimulus keeps every must-be-zero field zero; new `alu_sequence_move`; the scoreboard reports its comparisons and fails a run that compares nothing. 513 outputs compared, 0 mismatched; an injected `MFLO` fault gives 10. (3) `program_counter` UVM bench rewritten against the current ports (`BUG-032`): one-step predictor of the next PC (exception over redirect over stall) and of `branch_target`, reset-vector check, inputs applied with nonblocking assignments. 309 cycles, 0 mismatches; an injected stall-priority fault gives 23. (4) `instruction_memory` UVM bench: the monitor pairs each registered instruction with the PC, Stall and Flush of the cycle before; the scoreboard checks fetch words, a cleared output after a flush and an unchanged one during a stall. 532 fetches, 22 flushes, 126 stalls, 0 failures; an injected early-restart fault gives 89. (5) Full UVM test: `VER-028` was the bench. Every sub-sequence loads at `0x1FC0_0200` and the core was never reset, so only the program in place when the PC first reached that address (MulDiv's) ran; its `MFHI`/`MFLO` were `BUG-042`, so 5 of its 23 writebacks happened. The driver now loads a boot stub at the reset vector (`j 0xBFC0_0200`) and resets the core before each newly loaded program; the monitor and predictor restart their retire IDs and model with it, and the predictor reports writebacks lost at a reset. All programs now run: 234 writebacks, 76 mismatched (`VER-036`: the predictor follows fetch beats, which since `FEAT-039` are not the executed instructions). Opcode sweep alone: 33 of 33. `hvl/mips32_1_tb.sv` mirrors `u_program_counter`'s current ports into `pc_intf`. | • BUG-039 • BUG-042 • VER-028 • VER-033 • VER-034 • VER-035 |
 | 7.9 | 2026-11-08 | _pending_ | **Closed BUG-035, BUG-036, VER-029 and VER-030; opened BUG-042 and VER-033.** (1) `wb_h_val`/`wb_l_val` are gated by `exception_taken` like `wb_c_val`: an interrupt taken on `MADD`/`MSUB` in EX wrote Hi/Lo and the re-run after `ERET` accumulated twice (Lo 124 for 112, 76 for 88). (2) `PREF` is a no-op; it raised Reserved Instruction. `hvl/mips32_1_exception_tb.sv` adds both (T3 MADD and T4 MSUB with HW0 raised while the instruction is in EX, T5 PREF); all 24 checks pass, and failed before the fix. Unchanged: branch, refill, assert, `mips32_1x4` `irq_check` (45/45) and the UVM test (1233/1233, 3 of 5 writebacks, the same under Questa). `verilator_os_smoke` fails its DDR probe before and after the change. (3) `data_memory`'s UVM bench passes, 274/274 under Questa: its AHB slave answered a cycle after the data phase, so each load took the previous read's HRDATA; the monitor was correct. (4) `alu`'s UVM bench builds and runs: no `.O(O)` override, C include path in the Makefile, one monitor loop that publishes every output for its input (outputs with no write were dropped, shifting every later comparison), operands not compared, and legal shift encodings; `VER-033` records the 292 mismatches left. Found: `MTHI`/`MTLO`/`MFHI`/`MFLO` do nothing (`BUG-042`). | • BUG-035 • BUG-036 • VER-029 • VER-030 |

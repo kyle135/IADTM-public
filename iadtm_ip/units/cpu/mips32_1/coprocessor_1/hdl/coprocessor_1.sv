@@ -140,6 +140,7 @@ module coprocessor_1
     input  wire [D-1:0]  cp1_wdata,          // FPR write data (GPR[rt] forwarded)
     output logic [D-1:0] cp1_rdata,          // FPR read data → write-back mux (MFC1)
     output logic         cp1_ready,          // CP1 result ready (low for FPU_LATENCY-1 cycles during FP arithmetic)
+    output logic         cp1_hold,           // Hold EX: an FP arithmetic op is in EX and not in its last cycle
     output logic         cp1_usable,         // CP1 available (Status.CU1 — always 1 for now)
     //---------------------------------------//------------------------------------------
     // Control-Register Interface (CFC1/CTC1)// Description(s)
@@ -154,6 +155,7 @@ module coprocessor_1
     //            DIV.S / C.cond.S           //
     //---------------------------------------//------------------------------------------
     input  wire          cp1_fp_en,          // FP arithmetic instruction enable
+    input  wire          cp1_fp_first,       // First EX cycle of the instruction in EX
     input  wire [3:0]    cp1_fp_op,          // FP operation; see FP_* localparams
     input  wire [O-1:0]  cp1_fp_fs,          // Source FPR fs (instr[15:11])
     input  wire [O-1:0]  cp1_fp_ft,          // Source FPR ft (instr[20:16])
@@ -232,7 +234,14 @@ module coprocessor_1
     //-----------------------------------------------------------------------------------
     localparam integer FPU_LATENCY = 25;       // must match SDC/XDC set_multicycle_path
     logic [4:0] fp_cyc;                        // countdown: 0 = idle/ready (5-bit for latency up to 33)
-    wire        fp_issued = fp_is_arith && cp1_ready; // first cycle of new FP op
+    // The core holds an arithmetic op in EX for all FPU_LATENCY cycles (cp1_hold), so its
+    // operands stay stable for the multicycle path; it issues on its first EX cycle and
+    // writes FPR[fd] and FCSR once, on its last (BUG-049). Before, the op left EX after one
+    // cycle, wrote a result the timing constraint gives 25 cycles to settle, and EX then
+    // captured the instruction held in RD on every stall cycle.
+    wire        fp_issued = fp_is_arith && cp1_ready && cp1_fp_first; // first cycle of new FP op
+    wire        fp_done   = fp_is_arith && cp1_ready && !cp1_fp_first; // last cycle: write result
+    assign      cp1_hold  = fp_is_arith && !fp_done;
 
     //-----------------------------------------------------------------------------------
     // Module Instantiation — floating_point (IEEE 754 SP arithmetic unit)
@@ -491,14 +500,14 @@ module coprocessor_1
                 fpr_hi[cp1_addr] <= cp1_wdata;
 
             // ── FP result writeback: FPR[fd] ← arith / unary result ────────────
-            if (fp_is_arith || fp_is_unary)
+            if (fp_done || fp_is_unary)
                 fpr[cp1_fp_fd] <= fp_writeback;
 
             // ── FCSR updates — priority chain ──────────────────────────────────
             if (cp1_ctrl_we && (cp1_ctrl_addr == CP1_CTRL_FCSR)) begin
                 // CTC1: software full-write (highest priority)
                 fcsr <= cp1_ctrl_wdata;
-            end else if (fp_is_arith || (cp1_fp_op == FP_CVT_WS && cp1_fp_en)) begin
+            end else if (fp_done || (cp1_fp_op == FP_CVT_WS && cp1_fp_en)) begin
                 // FP arithmetic (incl. SQRT) and CVT.W.S: update Cause / Flags
                 fcsr[CP1_FCSR_CAUSE_MSB:CP1_FCSR_CAUSE_LSB] <= fp_cause_vec;
                 fcsr[CP1_FCSR_FLAGS_MSB:CP1_FCSR_FLAGS_LSB] <=

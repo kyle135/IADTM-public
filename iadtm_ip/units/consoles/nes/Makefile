@@ -35,7 +35,7 @@ help:
 	@echo "Their DUT reaches nes_cart.sv, which needs a generated hdl/nes_cart_data.svh"
 	@echo "+ nes_prg_data.hex (make nes_rom from a board target first produces these)."
 	@echo "Run those (and any Quartus/ISE board build) from a board target, e.g.:"
-	@echo "  cd ../../../../iadtm_fpga/xilinx/basys2_xc3s250e/nes && make help"
+	@echo "  cd ../../../../iadtm_fpga/xilinx/cmod_a7_xc7a35t/nes && make help"
 
 sim: verilator_all
 

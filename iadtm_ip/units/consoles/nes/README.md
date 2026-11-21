@@ -3,30 +3,38 @@
 > **Repository tracker:** Task status, category, and priority are maintained in the
 > [central issue index](../../../../ISSUES.md).
 
-**Platforms:** RZRD Cyclone IV EP4CE6 through the target-local Quartus flow,
-and Digilent Basys 2 XC3S250E through the parent ISE flow.
+**Platforms:** none builds a current board image (`HW-026`). The board
+directory `iadtm_fpga/xilinx/cmod_a7_xc7a35t/nes` holds the board-level
+simulation flow and an RZRD Cyclone IV EP4CE6 Quartus project. The NES is not
+ported to the Cmod A7 (`HW-027`), and the installed Basys 2 (XC3S100E) has no
+console targets (`VER-003`). See the
+[console status](../CATEGORY.md#console-status).
 
 ![NES on FPGA — Top-Level Block Diagram](doc/nes_fpga_top.png)
 
-*Current board-independent `nes` hierarchy shared by the Cyclone IV EP4CE6 and
-Basys 2 wrappers. It distinguishes the CPU bus, cartridge/mappers, DMA engines,
+*Current board-independent `nes` hierarchy. It distinguishes the CPU bus, cartridge/mappers, DMA engines,
 sample-accurate APU, authoritative fractional-tick 2C02 timing, current hardware
 VGA renderer, and verification-only native framebuffer/golden paths. Source:
 [`doc/nes_fpga_top.svg`](doc/nes_fpga_top.svg).*
 
 This document defines the shared NES implementation. It combines a repository
 6502 CPU, NES CPU/PPU/APU behavior, mapper-aware cartridge storage, DMA engines,
-native 2C02 timing, and board wrappers for the RZRD EP4CE6 and Basys 2.
+and native 2C02 timing. The board directory has an RZRD EP4CE6 Quartus project
+and a Basys 2 wrapper (`hdl/basys2_top.sv`); neither builds a current image.
 
 This unit (`iadtm_ip/units/consoles/nes`) holds the board-independent NES
 core: `hdl/`, `hvl/`, `sw/` (ROM tooling and examples), and `doc/`. Board
-integration — the pin-level top wrapper, Quartus/ISE synthesis project, and
-`Makefile` — lives per-target under `iadtm_fpga/xilinx/.../nes/`, and pulls
-these sources in by path (see `IADTM_CONSOLE_DIR` in that Makefile). Run
-`make` from the board target directory, e.g.
-`iadtm_fpga/xilinx/basys2_xc3s250e/nes`.
+integration — the pin-level top wrapper, Quartus synthesis project, and
+`Makefile` — lives in `iadtm_fpga/xilinx/cmod_a7_xc7a35t/nes/`, and pulls
+these sources in by path (see `IADTM_CONSOLE_DIR` in that Makefile). Run the
+board-level `make` targets from `iadtm_fpga/xilinx/cmod_a7_xc7a35t/nes`.
 
-## Basys 2 Implementation Results
+## Basys 2 Implementation Results (Historical)
+
+These results are for an earlier revision and predate Gates J-V. The ISE flow
+that produced them is no longer in the tree. On 2026-10-31 the current RTL
+stopped in XST 14.7 on both the XC3S250E and the XC3S100E (`VER-003`,
+`HW-026`).
 
 Native Xilinx ISE 14.7 implementation for `XC3S250E-4CPG132`:
 
@@ -228,42 +236,38 @@ sudo apt-get update && sudo apt-get install -y \
 2. Build the bundled hello-world NES example:
 
 ```bash
-cd iadtm_fpga/xilinx/basys2_xc3s250e/nes
+cd iadtm_fpga/xilinx/cmod_a7_xc7a35t/nes
 make nes_hello
 ```
 
 3. Run NES ROM simulation:
 
 ```bash
-cd iadtm_fpga/xilinx/basys2_xc3s250e/nes
+cd iadtm_fpga/xilinx/cmod_a7_xc7a35t/nes
 make nes_sim NES_ROM=/path/to/rom.nes
 ```
 
 4. Run VGA frame-capture simulation:
 
 ```bash
-cd iadtm_fpga/xilinx/basys2_xc3s250e/nes
+cd iadtm_fpga/xilinx/cmod_a7_xc7a35t/nes
 make nes_sim_video NES_ROM=/path/to/rom.nes
 ```
 
-5. Run ROM validation plus Quartus compile:
+5. Run ROM validation plus the EP4CE6 Quartus compile (Quartus 18.0 does not
+   finish synthesis of the current design; see `HW-026`):
 
 ```bash
-cd iadtm_fpga/xilinx/basys2_xc3s250e/nes
+cd iadtm_fpga/xilinx/cmod_a7_xc7a35t/nes
 make nes_ci NES_ROM=/path/to/rom.nes
 ```
 
-6. Run a full Quartus build directly:
+6. The board Makefile no longer has a `make bit` target. `nes_ci` is its
+   only Quartus entry point. If Quartus is not installed at the default
+   location, override the tool path:
 
 ```bash
-cd iadtm_fpga/xilinx/basys2_xc3s250e/nes
-make bit
-```
-
-If Quartus is not installed at the default location, override the tool path:
-
-```bash
-make QUARTUS=/path/to/quartus/bin bit
+make QUARTUS=/path/to/quartus/bin nes_ci NES_ROM=/path/to/rom.nes
 ```
 
 ## Directory Structure
@@ -280,13 +284,14 @@ This unit (`iadtm_ip/units/consoles/nes`):
   - `nes_examples/` — hello-world and demo ROM sources (6502 ASM / C via cc65)
   - `out/` — generated ROM and build artifacts
 
-Per board target (e.g. `iadtm_fpga/xilinx/basys2_xc3s250e/nes`):
+Board directory (`iadtm_fpga/xilinx/cmod_a7_xc7a35t/nes`):
 
-- `hdl/basys2_top.sv` — board-specific pin-level top wrapper around `fpga_top`
+- `hdl/basys2_top.sv` — Basys 2 XC3S250E pin-level top wrapper around
+  `fpga_top`; no flow in the tree reads it
 - `syn/`
-  - Quartus synthesis and place-and-route project
-- `Makefile` — drives both the shared core (via `IADTM_CONSOLE_DIR`) and the
-  local Quartus/ISE board flow
+  - Quartus project for the RZRD EP4CE6 (top entity `nes`)
+- `Makefile` — drives the shared core (via `IADTM_CONSOLE_DIR`) and the
+  EP4CE6 Quartus compile in `nes_ci`
 
 ## Implemented NES-Specific Modules
 
@@ -403,13 +408,14 @@ from elaboration results.
 | Quartus | 18.0.0 Build 614 Standard Edition |
 | Board clock | 50 MHz (`20.000 ns`) |
 | Generated CPU clock | 25 MHz (board clock divided by 2) |
-| Analysis and elaboration | Successful (`make synth_check`) |
+| Analysis and elaboration | Successful (recorded with `make synth_check`, which the board Makefile no longer defines) |
 | Logic elements / registers / memory bits / multipliers | Unavailable until synthesis reaches Partition Merge |
 | Setup slack / hold slack / Fmax | Unavailable until fit and TimeQuest complete |
 
-Use `make synth_check` for the bounded hierarchy compile gate. `make synth`,
-`make fit`, and `make sta` are the resource and timing flow; their results must
-not be treated as valid until each stage completes and emits a current report.
+The board Makefile no longer defines `make synth_check`, `make synth`,
+`make fit`, or `make sta`. Its only Quartus entry point is `make nes_ci`, which
+runs map, fit, asm and sta in sequence. Its results must not be treated as
+valid until each stage completes and emits a current report.
 
 ## Compatibility ROM Gate
 
@@ -674,7 +680,6 @@ python3 sw/sdram_os/monitor_generator.py \
 | `make nes_cart_check` | Run directed cart PRG RAM and mapper-0 PRG mirroring checks |
 | `make nes_mapper2_check` | Run directed mapper-2 UxROM PRG bank-switch checks |
 | `make nes_level_q` | Run Level Q gate: Level P+ plus cart and mapper-2 checks |
-| `make synth_check` | Run bounded Quartus analysis/elaboration over the complete FPGA hierarchy |
 | `make nes_level_p_plus` | Run Level P+ gate: compatibility-focused regression checks plus ROM/Quartus validation when available |
 | `make clean` | Remove build artifacts, Verilator, and temp files |
 
@@ -715,9 +720,9 @@ not substitute for game-level compatibility or target-hardware qualification.
 
 Quartus 18.0 full synthesis can spend an unbounded amount of time optimizing
 the renderer's asynchronously read lookup arrays after successful elaboration.
-Use `make synth_check` for routine hierarchy analysis. Gate Z still requires a
-completed `make synth` flow, fit/resource/timing reports, and board evidence;
-analysis/elaboration alone is not closure.
+The board Makefile no longer has a bounded analysis target (`synth_check`).
+Gate Z still requires a completed synthesis run, fit/resource/timing reports,
+and board evidence; analysis/elaboration alone is not closure.
 
 ## Revision History
 

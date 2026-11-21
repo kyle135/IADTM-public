@@ -1,42 +1,44 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1130 838" width="1130" height="838" font-family="Segoe UI,system-ui,-apple-system,sans-serif">
 <defs>
-<marker id="a_ah" markerWidth="9" markerHeight="9" refX="7" refY="3" orient="auto"><path d="M0,0 L7,3 L0,6 Z" fill="#33433c"/></marker>
-<marker id="a_ap" markerWidth="9" markerHeight="9" refX="7" refY="3" orient="auto"><path d="M0,0 L7,3 L0,6 Z" fill="#a9611a"/></marker>
-<marker id="a_ir" markerWidth="9" markerHeight="9" refX="7" refY="3" orient="auto"><path d="M0,0 L7,3 L0,6 Z" fill="#cf4646"/></marker>
-<marker id="a_ck" markerWidth="9" markerHeight="9" refX="7" refY="3" orient="auto"><path d="M0,0 L7,3 L0,6 Z" fill="#7a869a"/></marker>
-<marker id="a_dv" markerWidth="9" markerHeight="9" refX="7" refY="3" orient="auto"><path d="M0,0 L7,3 L0,6 Z" fill="#54635b"/></marker>
+<marker id="a_ah" markerUnits="userSpaceOnUse" markerWidth="10" markerHeight="8" refX="9" refY="4" orient="auto"><path d="M0,0 L9,4 L0,8 Z" fill="#33433c"/></marker>
+<marker id="a_ap" markerUnits="userSpaceOnUse" markerWidth="10" markerHeight="8" refX="9" refY="4" orient="auto"><path d="M0,0 L9,4 L0,8 Z" fill="#a9611a"/></marker>
+<marker id="a_ir" markerUnits="userSpaceOnUse" markerWidth="10" markerHeight="8" refX="9" refY="4" orient="auto"><path d="M0,0 L9,4 L0,8 Z" fill="#cf4646"/></marker>
+<marker id="a_ck" markerUnits="userSpaceOnUse" markerWidth="10" markerHeight="8" refX="9" refY="4" orient="auto"><path d="M0,0 L9,4 L0,8 Z" fill="#7a869a"/></marker>
+<marker id="a_dv" markerUnits="userSpaceOnUse" markerWidth="10" markerHeight="8" refX="9" refY="4" orient="auto"><path d="M0,0 L9,4 L0,8 Z" fill="#54635b"/></marker>
 </defs>
 <rect width="1130" height="838" fill="#f6f8f7"/>
 <text x="34" y="38" font-size="22" font-weight="700" fill="#16211d">fpga_top — top-level block diagram</text>
 <text x="34" y="59" font-size="12.5" fill="#54635b">Quad-core MIPS32 SoC · EP4CGX150 · AHB-Lite fabric → APB peripherals · dual SDR SDRAM · clocks from one ALTPLL</text>
 <rect x="808" y="20" width="300" height="46" rx="7" fill="#ffffff" stroke="#dbe2dd"/>
 <text x="820" y="37" font-size="10.5" font-weight="700" fill="#16211d">CLOCK DOMAINS</text>
-<rect x="926" y="26" width="12" height="9" fill="#2f76bf"/><text x="944" y="34" font-size="10" fill="#54635b">20 MHz — CPU / bus / APB</text>
+<rect x="926" y="26" width="12" height="9" fill="#2f76bf"/><text x="944" y="34" font-size="10" fill="#54635b">25 MHz — CPU / bus / APB</text>
 <rect x="926" y="46" width="12" height="9" fill="#2c9367"/><text x="944" y="54" font-size="10" fill="#54635b">50 MHz — SDRAM #2 (CDC)</text>
 <rect x="150" y="74" width="905" height="616" rx="10" fill="#eef2f0" stroke="#33433c" stroke-width="1.6"/>
-<text x="164" y="96" font-size="12" font-weight="700" fill="#54635b" letter-spacing="0.12em">FPGA FABRIC — EP4CGX150DF27I7</text>
+<text x="164" y="90" font-size="12" font-weight="700" fill="#54635b" letter-spacing="0.12em">FPGA FABRIC — EP4CGX150DF27I7</text>
 <rect x="170" y="96" width="168" height="62" rx="7" fill="#ffffff" stroke="#a9611a" stroke-width="1.7"/>
 <rect x="170" y="96" width="168" height="6" rx="3" fill="#a9611a"/>
 <text x="254" y="119" font-size="12.5" font-weight="700" fill="#16211d" text-anchor="middle">sys_pll  (ALTPLL)</text>
-<text x="254" y="134" font-size="9.6" fill="#54635b" text-anchor="middle">50 MHz in → 100 / 50 / 20 MHz</text>
+<text x="254" y="134" font-size="9.6" fill="#54635b" text-anchor="middle">50 MHz in → 100 / 50 / 25 MHz</text>
 <text x="254" y="146" font-size="9.6" fill="#54635b" text-anchor="middle">+ locked, per-domain reset sync</text>
 <rect x="445" y="92" width="250" height="120" rx="7" fill="#ffffff" stroke="#2f76bf" stroke-width="1.7"/>
 <rect x="445" y="92" width="250" height="6" rx="3" fill="#2f76bf"/>
 <text x="570" y="115" font-size="12.5" font-weight="700" fill="#16211d" text-anchor="middle">mips32_1x4</text>
-<text x="570" y="130" font-size="9.6" fill="#54635b" text-anchor="middle">quad-core MIPS32 (R3000-class)</text>
-<text x="570" y="142" font-size="9.6" fill="#54635b" text-anchor="middle">4 cores · per-core 4 KB I$</text>
-<text x="570" y="155" font-size="9.6" fill="#54635b" text-anchor="middle">shared AHB arbiters · 20 MHz</text>
+<text x="570" y="130" font-size="9.6" fill="#54635b" text-anchor="middle">quad-core MIPS32 R1 (R3000-class)</text>
+<text x="570" y="142" font-size="9.6" fill="#54635b" text-anchor="middle">4 cores · per core 4 KB I$ + 4 KB D$ (D$ off)</text>
+<text x="570" y="155" font-size="9.6" fill="#54635b" text-anchor="middle">shared AHB arbiters · 25 MHz</text>
 <text x="570" y="168" font-size="9.6" fill="#54635b" text-anchor="middle">i_ + d_  AHB-Lite masters</text>
+<text x="570" y="181" font-size="9.6" fill="#54635b" text-anchor="middle">irq_ctrl @ 0x1FFE_0000</text>
 <rect x="400" y="250" width="182" height="60" rx="7" fill="#ffffff" stroke="#2f76bf" stroke-width="1.7"/>
 <rect x="400" y="250" width="182" height="6" rx="3" fill="#2f76bf"/>
-<text x="491" y="273" font-size="12.5" font-weight="700" fill="#16211d" text-anchor="middle">boot_rom_ahb</text>
-<text x="491" y="288" font-size="9.6" fill="#54635b" text-anchor="middle">16 KB M9K · 0x1FC0_0000</text>
-<text x="491" y="300" font-size="9.6" fill="#54635b" text-anchor="middle">stage-0 loader (i_ slave)</text>
+<text x="491" y="273" font-size="12.5" font-weight="700" fill="#16211d" text-anchor="middle">boot_rom_ahb ×2</text>
+<text x="491" y="288" font-size="9.6" fill="#54635b" text-anchor="middle">16 KB M9K each · 0x1FC0_0000</text>
+<text x="491" y="300" font-size="9.6" fill="#54635b" text-anchor="middle">stage-0 · i_ copy + d_ copy</text>
 <rect x="168" y="250" width="205" height="78" rx="7" fill="#ffffff" stroke="#2f76bf" stroke-width="1.7"/>
 <rect x="168" y="250" width="205" height="6" rx="3" fill="#2f76bf"/>
-<text x="270" y="273" font-size="12.5" font-weight="700" fill="#16211d" text-anchor="middle">SDRAM #1 sequencer</text>
+<text x="270" y="273" font-size="12.5" font-weight="700" fill="#16211d" text-anchor="middle">SDRAM sequencer</text>
 <text x="270" y="288" font-size="9.6" fill="#54635b" text-anchor="middle">shares i_/d_ · i_ > d_</text>
 <text x="270" y="300" font-size="9.6" fill="#54635b" text-anchor="middle">byte / half / word · 2×16-bit</text>
+<text x="270" y="312" font-size="9.6" fill="#54635b" text-anchor="middle">#1 at 0x0 · #2 at 0x0200_0000</text>
 <rect x="620" y="250" width="182" height="60" rx="7" fill="#ffffff" stroke="#2f76bf" stroke-width="1.7"/>
 <rect x="620" y="250" width="182" height="6" rx="3" fill="#2f76bf"/>
 <text x="711" y="273" font-size="12.5" font-weight="700" fill="#16211d" text-anchor="middle">AHB → APB bridge</text>
@@ -45,7 +47,7 @@
 <rect x="168" y="372" width="205" height="64" rx="7" fill="#ffffff" stroke="#2f76bf" stroke-width="1.7"/>
 <rect x="168" y="372" width="205" height="6" rx="3" fill="#2f76bf"/>
 <text x="270" y="395" font-size="12.5" font-weight="700" fill="#16211d" text-anchor="middle">sdram_256m16_controller</text>
-<text x="270" y="410" font-size="9.6" fill="#54635b" text-anchor="middle">SDRAM #1 · 256 Mbit · 20 MHz</text>
+<text x="270" y="410" font-size="9.6" fill="#54635b" text-anchor="middle">SDRAM #1 · 256 Mbit · 25 MHz</text>
 <rect x="400" y="356" width="655" height="300" rx="9" fill="#f2f6f4" stroke="#2f76bf" stroke-width="1.7"/>
 <rect x="400" y="356" width="655" height="6" rx="3" fill="#2f76bf"/>
 <text x="416" y="380" font-size="12.5" font-weight="700" fill="#16211d">apb_peripherals</text>
@@ -61,13 +63,15 @@
 <rect x="672" y="412" width="112" height="150" rx="6" fill="#ffffff" stroke="#1a8f92" stroke-width="1.6"/>
 <text x="728" y="430" font-size="9" fill="#54635b" text-anchor="middle">slot 3</text>
 <text x="728" y="447" font-size="11" font-weight="700" fill="#1a8f92" text-anchor="middle">apb_spi_nor</text>
-<text x="728" y="464" font-size="8.6" fill="#54635b" text-anchor="middle">apb_spi · 1-bit SPI</text>
+<text x="728" y="464" font-size="8.6" fill="#54635b" text-anchor="middle">apb_spi · 1- or 4-bit I/O</text>
 <rect x="800" y="412" width="112" height="150" rx="6" fill="#ffffff" stroke="#3b82c4" stroke-width="1.6"/>
 <text x="856" y="430" font-size="9" fill="#54635b" text-anchor="middle">slot 6</text>
 <text x="856" y="447" font-size="11" font-weight="700" fill="#3b82c4" text-anchor="middle">apb_sdram</text>
 <text x="856" y="464" font-size="8.6" fill="#54635b" text-anchor="middle">→ sdram_512m16 · 64 MB</text>
 <rect x="826" y="474" width="60" height="15" rx="7" fill="#2c9367" fill-opacity="0.16" stroke="#2c9367" stroke-width="0.8"/>
 <text x="856" y="485" font-size="8" fill="#2c9367" text-anchor="middle">50 MHz · CDC</text>
+<text x="856" y="506" font-size="8.6" fill="#54635b" text-anchor="middle">CPU mem port</text>
+<text x="856" y="518" font-size="8.6" fill="#54635b" text-anchor="middle">+ APB registers</text>
 <rect x="928" y="412" width="112" height="150" rx="6" fill="#ffffff" stroke="#2c9367" stroke-width="1.6"/>
 <text x="984" y="430" font-size="9" fill="#54635b" text-anchor="middle">slot 7</text>
 <text x="984" y="447" font-size="11" font-weight="700" fill="#2c9367" text-anchor="middle">apb_sdcard</text>
@@ -100,20 +104,23 @@
 <path d="M 96,185 L 445,185" fill="none" stroke="#54635b" stroke-width="1.6" marker-end="url(#a_dv)"/>
 <text x="30" y="189" font-size="10.5" fill="#16211d" font-weight="600">I_CKEY[3:0]</text>
 <path d="M 338,120 L 445,120" fill="none" stroke="#7a869a" stroke-width="1.5" stroke-dasharray="4 3" marker-end="url(#a_ck)"/>
-<text x="392" y="113" font-size="9.5" fill="#7a869a" font-weight="600" text-anchor="middle">20 MHz</text>
-<path d="M 318,264 L 318,344 L 856,344 L 856,412" fill="none" stroke="#2c9367" stroke-width="1.5" stroke-dasharray="4 3" marker-end="url(#a_ck)"/>
-<text x="816" y="340" font-size="9.5" fill="#2c9367" font-weight="600" text-anchor="middle">50 MHz</text>
+<text x="392" y="113" font-size="9.5" fill="#7a869a" font-weight="600" text-anchor="middle">25 MHz</text>
+<path d="M 338,150 L 388,150 L 388,334 L 856,334 L 856,412" fill="none" stroke="#2c9367" stroke-width="1.5" stroke-dasharray="4 3" marker-end="url(#a_ck)"/>
+<text x="816" y="330" font-size="9.5" fill="#2c9367" font-weight="600" text-anchor="middle">50 MHz</text>
 <path d="M 515,212 L 515,232 L 491,232 L 491,250" fill="none" stroke="#33433c" stroke-width="2.4" marker-end="url(#a_ah)"/>
 <path d="M 515,232 L 343,232 L 343,250" fill="none" stroke="#33433c" stroke-width="2.4" marker-end="url(#a_ah)"/>
 <text x="521" y="228" font-size="9.5" fill="#33433c" font-weight="700">i_ AHB</text>
 <path d="M 625,212 L 625,240 L 711,240 L 711,250" fill="none" stroke="#33433c" stroke-width="2.4" marker-end="url(#a_ah)"/>
 <path d="M 625,240 L 208,240 L 208,250" fill="none" stroke="#33433c" stroke-width="2.4" marker-end="url(#a_ah)"/>
 <text x="631" y="236" font-size="9.5" fill="#33433c" font-weight="700">d_ AHB</text>
+<path d="M 545,240 L 545,250" fill="none" stroke="#33433c" stroke-width="2.4" marker-end="url(#a_ah)"/>
+<path d="M 352,328 L 352,346 L 884,346 L 884,412" fill="none" stroke="#3b82c4" stroke-width="2.2" marker-end="url(#a_dv)"/>
+<text x="560" y="343" font-size="8.5" fill="#3b82c4" font-weight="600" text-anchor="middle">SDRAM #2 mem port · 0x0200_0000–0x05FF_FFFF</text>
 <path d="M 270,328 L 270,372" fill="none" stroke="#33433c" stroke-width="2.2" marker-end="url(#a_ah)"/>
 <path d="M 270,436 L 270,708" fill="none" stroke="#2f76bf" stroke-width="2.4" marker-end="url(#a_dv)"/>
 <text x="274" y="572" font-size="9" fill="#2f76bf">SDR bus</text>
 <path d="M 711,310 L 711,356" fill="none" stroke="#a9611a" stroke-width="2.6" marker-end="url(#a_ap)"/>
-<text x="729" y="336" font-size="9.5" fill="#a9611a" font-weight="600" text-anchor="middle">APB</text>
+<text x="729" y="322" font-size="9.5" fill="#a9611a" font-weight="600" text-anchor="middle">APB</text>
 <path d="M 1055,370 L 1073,370 L 1073,150 L 695,150" fill="none" stroke="#cf4646" stroke-width="1.6" stroke-dasharray="3 2" marker-end="url(#a_ir)"/>
 <text x="1077" y="364" font-size="9" fill="#cf4646">o_irq</text>
 <path d="M 471,562 L 471,708" fill="none" stroke="#6f5fc9" stroke-width="2.2" marker-end="url(#a_dv)"/>
@@ -122,11 +129,11 @@
 <path d="M 856,562 L 856,708" fill="none" stroke="#3b82c4" stroke-width="2.2" marker-end="url(#a_dv)"/>
 <path d="M 984,562 L 984,708" fill="none" stroke="#2c9367" stroke-width="2.2" marker-end="url(#a_dv)"/>
 <path d="M 445,198 L 120,198 L 120,708" fill="none" stroke="#c8902a" stroke-width="1.8" stroke-dasharray="1" marker-end="url(#a_dv)"/>
-<text x="126" y="194" font-size="9" fill="#c8902a">O_LEDS/BEEP</text>
-<text x="471" y="703" font-size="8" fill="#8a978f" text-anchor="middle">HS/VS,R/G/B[3:0]</text>
-<text x="599" y="703" font-size="8" fill="#8a978f" text-anchor="middle">TXD/RXD</text>
-<text x="728" y="703" font-size="8" fill="#8a978f" text-anchor="middle">CS/CLK/DQ0-3</text>
-<text x="856" y="703" font-size="8" fill="#8a978f" text-anchor="middle">A/BA/DQ/ctrl</text>
-<text x="984" y="703" font-size="8" fill="#8a978f" text-anchor="middle">CLK/CMD/DAT[3:0]</text>
-<text x="270" y="703" font-size="8" fill="#8a978f" text-anchor="middle">A/BA/DQ/ctrl</text>
+<text x="158" y="194" font-size="9" fill="#c8902a">O_LEDS/BEEP</text>
+<text x="476" y="701" font-size="8" fill="#8a978f">HS/VS,R/G/B[3:0]</text>
+<text x="604" y="701" font-size="8" fill="#8a978f">TXD/RXD</text>
+<text x="733" y="701" font-size="8" fill="#8a978f">CS/CLK/DQ0-3</text>
+<text x="861" y="701" font-size="8" fill="#8a978f">A/BA/DQ/ctrl</text>
+<text x="989" y="701" font-size="8" fill="#8a978f">CLK/CMD/DAT[3:0]</text>
+<text x="275" y="701" font-size="8" fill="#8a978f">A/BA/DQ/ctrl</text>
 </svg>

@@ -5,21 +5,19 @@ System bring-up target.
 
 ## Current Top-Level
 
-- `TOP_LEVEL_ENTITY` is set to `sms_fpga_top`
-- Top module source lives at `../hdl/sms_fpga_top.sv`
+- `TOP_LEVEL_ENTITY` is set to `sms` (`fpga_top.qsf`)
+- The top module and the SMS RTL live in `iadtm_ip/units/consoles/sms/hdl`
 
 ## Included RTL (initial)
 
-- SMS target RTL:
-  - `../hdl/sms_fpga_top.sv`
-  - `../hdl/sms_cpu_map.sv`
+- SMS RTL (`iadtm_ip/units/consoles/sms/hdl`), including `sms_cpu_map.sv`
 - Reused IP:
   - Z80 core blocks from `iadtm_ip/units/cpu/zil_z80/hdl`
   - VGA timing counters from `iadtm_ip/units/display/vga/hdl/vga_syn_counters.sv`
 
 ## Build Entry
 
-From `iadtm_fpga/xilinx/basys2_xc3s250e/sms`:
+From `iadtm_fpga/xilinx/cmod_a7_xc7a35t/sms`:
 
 ```bash
 make bit
@@ -29,7 +27,7 @@ make bit
 
 A focused decode testbench is available in:
 
-- `../hvl/sms_cpu_map_tb.sv`
+- `iadtm_ip/units/consoles/sms/hvl/sms_cpu_map_tb.sv`
 
 Run with:
 

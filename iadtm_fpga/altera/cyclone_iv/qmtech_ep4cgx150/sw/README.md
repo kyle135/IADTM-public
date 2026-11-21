@@ -35,7 +35,8 @@ refill), `0xBFC0_0380` (general) and `0xBFC0_0400` (interrupt) are spin loops.
 
 Peripherals are reached through kseg1: the APB window at physical `0x1000_0000` is
 `0xB000_0000`, so the UART (slot 2) is `0xB000_0080`. A kuseg address such as
-`0x1000_0080` would need a TLB entry.
+`0x1000_0080` reaches the same register only while Status.ERL is set (it is at reset);
+once a kernel clears ERL, kuseg needs a TLB entry, so stage-0 uses kseg1 throughout.
 
 ## Toolchain Install
 

@@ -23,10 +23,10 @@ No console has run on a physical board.
 
 | Console | CPU cores | Maturity of the current RTL | Board image | Open issues |
 | --- | --- | --- | --- | --- |
-| [NES](nes/README.md) | `mos_6502` | Simulation Verified: Levels A-Q and Gates R-V, Gate W partial | None builds | `BUG-040`, `HW-026`, `VER-032`, `HW-021`, `HW-027` |
+| [NES](nes/README.md) | `mos_6502` | Simulation Verified: Levels A-Q and Gates R-V, Gate W partial | None builds | `HW-026`, `VER-032`, `HW-021`, `HW-027` |
 | [SMS](sms/README.md) | `zil_z80` | Simulation Verified: phases P0-P4 | Last fits predate the 2026-11-07 Z80 rework | `HW-009`, `HW-008`, `HW-027`, `FEAT-041` |
-| [TG16](tg16/README.md) | `huc_6280` | Synthesized (unit level, 2026-10-13); Gates A-M pass, the Gate N and O benches fail | None matches the current RTL | `VER-023`, `HW-025`, `FEAT-041`, `BUG-041` |
-| [SNES](snes/README.md) | `ricoh_5a22`, `sony_spc700` | Timing Closed on the QMTECH EP4CGX150; Gates 10-14 complete | Built and timed, never run | `HW-028`, `VER-031`, `HW-004`, `FEAT-035` |
+| [TG16](tg16/README.md) | `huc_6280` | Synthesized (unit level, 2026-10-13); Gates A-M pass, the Gate N and O benches fail | None matches the current RTL | `VER-023`, `HW-025`, `FEAT-041` |
+| [SNES](snes/README.md) | `ricoh_5a22`, `sony_spc700` | Timing Closed on the QMTECH EP4CGX150; Gates 10-14 complete | Built and timed, never run | `HW-028`, `HW-004`, `FEAT-035` |
 | [PS1](ps1/README.md) | `aor3000` (vendored, PS1 options) | Stub, apart from the CPU (Gate 1 trace suite) and memory smokes | None | `FEAT-040`, `HW-020` |
 | [Neo Geo](ng/README.md) | `mot_68000`, `zil_z80` | No RTL; Gate 0 (prerequisites) in progress | None | `FEAT-038`, `BUG-033`, `BUG-037` |
 
@@ -39,10 +39,10 @@ No console has run on a physical board.
   (Gate V), and a native 2C02 path to a 256x240 framebuffer. `make
   nes_gate_w_check` compares fetch trace, raster state, interrupt edges and frame
   CRCs in one run.
-- Regression (2026-11-04): the unit's `verilator_all` and 19 of the 24 board
-  targets pass. The other five (Levels O and P, Gates R, V and W) stop at
-  elaboration because the board Makefile leaves out `math_common_pkg`
-  (`BUG-040`), so those gates have no passing run in the baseline.
+- Regression: the unit's `verilator_all` and 19 of the 24 board targets pass in
+  the 2026-11-04 baseline. The other five (Levels O and P, Gates R, V and W) stopped
+  at elaboration there because the board Makefile left out `math_common_pkg`; with
+  that fixed (`f8540b23`) all five pass (2026-11-19).
 - Board: none. Quartus 18.0 elaborates the EP4CE6 project but does not finish
   synthesis of `hdl/nes_vga_bg_test.sv`, ISE 14.7 stops in XST, and the Cmod A7
   has no NES wrapper. The EP4CE6 and XC3S250E fits on record predate Gates J-V.
@@ -78,7 +78,7 @@ No console has run on a physical board.
   interrupt and bus quirks, and an integrated demo driven by CPU register
   writes. The optional external cartridge bus passes `tg16_external_cart_tb`.
 - Failing: `tg16_hucard_compat` (Gate N) and `tg16_trace_parity` (Gate O),
-  tracked in `VER-023`. The README still lists both gates as complete.
+  tracked in `VER-023`.
 - Board: none matches the current RTL. The unit completes `altera_synth` and
   `xilinx_synth` (2026-10-13). The EP4CE6 Quartus project was deleted on
   2026-09-07 (`25e40b63`), and its last fit (79% of the EP4CE6's LEs,
@@ -98,8 +98,8 @@ No console has run on a physical board.
   `cputest-full` (1,610) and `spctest` (1,368) pass with no failures, 21
   PeterLemon PPU images match exactly, and `snes_dsp` matches `snes_spc` sample
   by sample.
-- Not in the repository regression: no SNES bench runs under `make -C iadtm_ip
-  regression` (`VER-031`).
+- Regression: `make -C iadtm_ip regression` runs the unit's `check` and the GX150
+  board's `check`; both pass (2026-11-19).
 - Board: the QMTECH EP4CGX150 image (line-doubled VGA, 1-bit audio, two pads,
   cartridges of up to 4 MB loaded over the UART into SDRAM) fits in 19,573 LEs
   and meets timing (master clock 30.34 MHz against 21.48 MHz, 1.88 ns of slack on

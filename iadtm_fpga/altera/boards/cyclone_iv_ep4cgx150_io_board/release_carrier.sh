@@ -39,8 +39,8 @@ missing = [row.get("Refs", "<unknown>") for row in rows if any(not row.get(field
 if missing:
     raise SystemExit(f"incomplete BOM procurement metadata: {', '.join(missing)}")
 references = [reference.strip() for row in rows for reference in row["Refs"].split(",")]
-if len(references) != 17:
-    raise SystemExit(f"expected 17 fitted references, found {len(references)}")
+if len(references) != 15:
+    raise SystemExit(f"expected 15 fitted references, found {len(references)}")
 PY
 kicad-cli sch export pdf -o "$assembly_dir/schematic.pdf" "$project.kicad_sch"
 
@@ -114,6 +114,7 @@ kicad-cli pcb render --quality high --background opaque --side bottom \
 kicad-cli pcb render --quality high --background opaque --perspective --rotate "-35,0,35" \
     --width 1600 --height 1200 -o "$assembly_dir/isometric.png" "$project.kicad_pcb"
 
+python3 build_carrier_jlcpcb.py "$project.kicad_pcb" "$assembly_dir" "$release_dir/jlcpcb"
 (cd "$gerber_dir" && zip -q ../iadtm_io_board_gerbers.zip ./*)
 (cd "$release_dir" && unzip -tq iadtm_io_board_gerbers.zip)
 (cd "$release_dir" && find . -type f ! -name SHA256SUMS -print0 | sort -z | xargs -0 sha256sum > SHA256SUMS)

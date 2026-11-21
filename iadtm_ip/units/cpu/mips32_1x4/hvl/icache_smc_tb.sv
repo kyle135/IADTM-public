@@ -19,7 +19,8 @@
 //      only holds stale words if code jumps back into the line it is running from after
 //      SYNCI, and BUG-032 loses such jumps today.
 //
-//      The boot ROM (kseg1, uncached) first writes two TLB entries for physical page 0,
+//      The boot ROM (kseg1, uncached) first clears Status.ERL, which is set at reset and
+//      leaves kuseg unmapped (BUG-043), then writes two TLB entries for physical page 0,
 //      one with N=1 and one with N=0, and stores through both and through kseg1. HPROT[3]
 //      (cacheable) is checked on every fetch (0 from kseg1, 1 from kseg0) and on those
 //      stores and the kseg0 patch store (FEAT-015 step 3).
@@ -164,6 +165,8 @@ module icache_smc_tb;
         foreach (rom[i]) rom[i] = 32'h0000_0000;
         // Boot (kseg1): TLB entries 0 and 1 map 0x0040_0000 (N=1) and 0x0040_1000 (N=0)
         // to physical page 0; store through both and through kseg1; jump to kseg0
+        rom[0]   = 32'h3C08_0040;        // lui   t0, 0x0040         (BEV)
+        rom[1]   = 32'h4088_6000;        // mtc0  t0, Status         (ERL clear: kuseg mapped)
         rom[3]   = 32'h3C18_0040;        // lui   t8, 0x0040
         rom[4]   = 32'h4098_5000;        // mtc0  t8, EntryHi
         rom[5]   = 32'h3419_0F00;        // ori   t9, zero, 0x0F00   (N D V G)

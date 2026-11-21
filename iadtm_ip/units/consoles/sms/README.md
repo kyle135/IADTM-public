@@ -4,8 +4,12 @@
 > **Repository tracker:** Task status, category, and priority are maintained in the
 > [central issue index](../../../../ISSUES.md).
 
-**Platforms:** RZRD Cyclone IV EP4CE6 through the target-local Quartus flow,
-and Digilent Basys 2 XC3S250E through the parent ISE flow.
+**Platforms:** RZRD Cyclone IV EP4CE6 through the Quartus project in
+`iadtm_fpga/xilinx/cmod_a7_xc7a35t/sms`. Its last completed `make bit`
+(2026-07-04) predates the 2026-11-07 Z80 rework (`HW-009`). The SMS is not
+ported to the Cmod A7 (`HW-027`), and the installed Basys 2 (XC3S100E) has no
+console targets (`VER-003`). See the
+[console status](../CATEGORY.md#console-status).
 
 ![Sega Master System on FPGA — Top-Level Block Diagram](doc/sms_fpga_top.svg)
 
@@ -26,15 +30,22 @@ The P2 mapping is Rev A and remains unverified against this specific unit; see
 [`P2_VGA_SD_Module_Pinout.md`](../../../../iadtm_fpga/altera/cyclone_iv/rzrd_ep4ce6/doc/P2_VGA_SD_Module_Pinout.md) before
 first power-up.
 
-The Basys 2 wrapper is built from the parent directory with
-`make TARGET=sms bit`. The target-local Makefile retains the EP4CE6 Quartus and
+No Makefile builds the Basys 2 wrapper (`hdl/basys2_top.sv`). The parent
+directory `iadtm_fpga/xilinx/cmod_a7_xc7a35t` builds only TG16;
+`make TARGET=sms bit` there stops with an error (`HW-027`). The board Makefile
+in `iadtm_fpga/xilinx/cmod_a7_xc7a35t/sms` runs the EP4CE6 Quartus and
 Verilator flows.
 
 The board's expansion-header pinout (previously kept here) now lives in
 [`sfydosh_ep4ce6/io_board/header_pinout.md`](../../../../iadtm_fpga/altera/cyclone_iv/sfydosh_ep4ce6/io_board/header_pinout.md),
 which also has a KiCad daughterboard design (VGA + SD card) built from it.
 
-## Basys 2 Implementation Results
+## Basys 2 Implementation Results (Historical)
+
+This XC3S250E build was run on 2026-10-31 with an ISE flow rebuilt outside the
+tree (`VER-003`), before the 2026-11-07 Z80 rework. The XC3S250E is not the
+installed part: the board has an XC3S100E, which the SMS overfills (198% of
+slices).
 
 Native Xilinx ISE 14.7 implementation for `XC3S250E-4CPG132`:
 
@@ -72,14 +83,14 @@ sudo apt-get update && sudo apt-get install -y \
 2. Run map-level simulation smoke test:
 
 ```bash
-cd iadtm_fpga/xilinx/basys2_xc3s250e/sms
+cd iadtm_fpga/xilinx/cmod_a7_xc7a35t/sms
 make verilator_sim_map
 ```
 
 3. Run top-level simulation with a Sega Master System ROM:
 
 ```bash
-cd iadtm_fpga/xilinx/basys2_xc3s250e/sms
+cd iadtm_fpga/xilinx/cmod_a7_xc7a35t/sms
 make verilator_sim_top_sms SMS_ROM=/path/to/rom.sms
 ```
 
@@ -89,7 +100,7 @@ This converts `.sms` to `sw/out/sms_rom.hex` and runs `sms_fpga_top_tb` with
 4. Run top-level simulation with VCD waveform capture:
 
 ```bash
-cd iadtm_fpga/xilinx/basys2_xc3s250e/sms
+cd iadtm_fpga/xilinx/cmod_a7_xc7a35t/sms
 make verilator_sim_top_sms_vcd SMS_ROM=/path/to/rom.sms
 gtkwave sms_fpga_top_tb.vcd
 ```
@@ -97,7 +108,7 @@ gtkwave sms_fpga_top_tb.vcd
 5. Run full Quartus build:
 
 ```bash
-cd iadtm_fpga/xilinx/basys2_xc3s250e/sms
+cd iadtm_fpga/xilinx/cmod_a7_xc7a35t/sms
 make bit
 ```
 
@@ -276,7 +287,7 @@ visible motion and targeted sprite-status correctness checks.
 
 ### Main verification targets
 
-Run from `iadtm_fpga/xilinx/basys2_xc3s250e/sms`:
+Run from `iadtm_fpga/xilinx/cmod_a7_xc7a35t/sms`:
 
 ```bash
 make verilator_check_bg
@@ -374,14 +385,14 @@ This unit (`iadtm_ip/units/consoles/sms`) holds the board-independent SMS core:
 	- `out/` — generated hex and VCD output (gitignored)
 	- `README.md` ✓
 
-Per board target (e.g. `iadtm_fpga/xilinx/basys2_xc3s250e/sms`):
+Board directory (`iadtm_fpga/xilinx/cmod_a7_xc7a35t/sms`):
 
-- `hdl/basys2_top.sv` — board-specific pin-level top wrapper around `sms`
+- `hdl/basys2_top.sv` — Basys 2 XC3S250E pin-level top wrapper around `sms`
 - `syn/`
-	- `fpga_top.qpf`, `fpga_top.qsf`, `fpga_top.sdc` (Quartus) plus `basys2.prj`,
-	  `basys2.xst` (ISE)
+	- `fpga_top.qpf`, `fpga_top.qsf`, `fpga_top.sdc` (Quartus, EP4CE6) plus
+	  `basys2.prj`, `basys2.xst` (ISE; no Makefile target runs them)
 - `Makefile` — drives both the shared core (via `IADTM_CONSOLE_DIR`) and the
-  local Quartus/ISE board flow
+  EP4CE6 Quartus flow
 
 ## Software Setup
 

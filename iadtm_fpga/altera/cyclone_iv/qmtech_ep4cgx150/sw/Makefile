@@ -27,7 +27,10 @@ PYTHON   := python3
 # mips32_1 is little-endian (data_memory byte lanes), so build -EL with any prefix.
 # The image runs from the boot ROM with nothing setting $gp: no PIC/abicalls, no
 # gp-relative small data. See linker.ld for the memory layout.
-ARCHFLAGS := -EL -march=mips32r2 -mabi=32 -mno-abicalls -fno-pic -G0
+# -march=mips32 (Release 1): the core does not implement the Release 2 SPECIAL3
+# instructions (SEB, SEH, EXT, INS, WSBH) and traps them as Reserved Instruction;
+# with mips32r2, a (char) cast in main.c became SEB and the echo loop trapped.
+ARCHFLAGS := -EL -march=mips32 -mabi=32 -mno-abicalls -fno-pic -G0
 CFLAGS   := $(ARCHFLAGS) -ffreestanding -fno-builtin -O2 -Wall -Wextra
 ASFLAGS  := $(ARCHFLAGS) -ffreestanding
 LDFLAGS  := -nostdlib -Wl,-T,$(LDSCRIPT) -Wl,-Map,$(OUT_DIR)/$(PROGRAM).map \

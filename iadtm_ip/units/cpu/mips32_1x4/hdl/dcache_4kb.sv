@@ -27,8 +27,10 @@
 //        store       Always forwarded downstream (write-through): its address phase is
 //                    passed to the arbiter as it is and completes when the arbiter accepts
 //                    it. If the line is cached, the word is updated by byte lane in the
-//                    first data-phase cycle; a word store that is not word aligned (SWL/SWR) invalidates
+//                    first data-phase cycle; a word store that is not word aligned invalidates
 //                    the line instead, because the bus carries no byte strobes for it.
+//                    (Since BUG-038, mips32_1 sends SWL/SWR as aligned byte/halfword/word
+//                    beats, which merge like SB/SH; the drop remains as a safeguard.)
 //                    This applies to every store in the window, uncached (HPROT[3] = 0,
 //                    e.g. kseg1) ones included, so the cache never disagrees with memory.
 //        bypass      HPROT[3] clear (uncached) or an address outside the window

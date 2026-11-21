@@ -15,7 +15,7 @@ These checks are enforced by `release_carrier.sh`:
 - [ ] ERC reports zero violations
 - [ ] PCB DRC reports zero violations and zero unconnected items
 - [ ] Schematic/PCB parity check reports zero violations
-- [ ] BOM lists 17 fitted references with manufacturer, MPN, and datasheet
+- [ ] BOM lists 15 fitted references with manufacturer, MPN, and datasheet
 - [ ] Gerber ZIP passes an integrity check
 - [ ] Gerber and drill files have been viewed in an independent CAM viewer
 - [ ] Fabrication checksums match the files sent to the manufacturer
@@ -26,6 +26,10 @@ Measure the actual QMTECH board; do not infer these from photographs.
 
 - [ ] J4/J5 center spacing is 61.0 mm
 - [ ] J4 and J5 each have 2x32 contacts on 2.54 mm pitch
+- [ ] J4/J5 female sockets are on the side opposite the FPGA (the boards stack back to back)
+- [ ] U4 pin 1 is on the row nearer the board edge and U5 pin 1 on the row nearer the FPGA, both at the end away from the DC jack, so CN1 meets U5 and CN2 meets U4
+- [ ] Pins 1-2, 5-6 and 61-62 are GND, 3-4 are 3V3 and 63-64 are VIN on the physical board (continuity check)
+- [ ] Feet or standoffs clear the core board's DC jack and JTAG header, which face down in the stack
 - [ ] Pin 1 location and row numbering match CN1/CN2 silkscreen and schematic
 - [ ] TSW-132-07-G-D pin size and 7.0 mm post length mate correctly
 - [ ] Carrier outline clears all core-board components, hardware, and enclosure features
@@ -34,6 +38,14 @@ Measure the actual QMTECH board; do not infer these from photographs.
 
 Measured spacing: __________ mm  
 Required separation: __________ mm
+
+Caliper readings, 2026-11-18 (pointed jaws, likely seated against the near wall of each hole, so
+each reads about one hole width, 1.0-1.24 mm, under centre to centre): pin 1 to pin 63, 77.5 mm
+(78.74 expected); U5 outer row to U4 outer row, 62.3 mm (63.54); U5 inner row to U4 inner row,
+57.5 mm (58.46); board width 66.8 mm (67.1); board edge to pin 1, 1.2 mm. The outer-minus-inner
+difference (4.8 mm against 5.08) and the equal shortfall on the first two readings fit 2.54 mm
+pitch and a 61.0 mm spacing; accepted as such. Confirm by seating TSW-132-07-G-D headers in the
+bare carrier before assembly.
 
 ## Module fit checks
 
@@ -53,8 +65,8 @@ Use the exact modules intended for assembly.
 ## Electrical checks before assembly
 
 - [ ] J4/J5 VIN source pins are confirmed against the physical core board
-- [ ] Minimum VIN is at least 3.8 V and maximum VIN is no more than 32 V
-- [ ] Worst-case module load is below the 2 A converter rating with suitable margin
+- [ ] VIN is 5 V nominal: at least 4.6 V at full load and no more than 6 V (AMS1117-3.3 dropout and dissipation)
+- [ ] Worst-case module load is below the 1 A regulator rating, and (VIN - 3.3 V) x load stays under about 1 W
 - [ ] Core-board source, connector, trace, and regulator current limits support that load
 - [ ] Core J4/J5 +3V3 pins are verified isolated from carrier +3V3
 - [ ] Module I/O voltage levels are all compatible with 3.3 V FPGA I/O
@@ -80,8 +92,8 @@ Use a current-limited bench supply for first power-up with modules removed.
 - [ ] Resistance checks show no short from VIN or +3V3 to GND
 - [ ] First power-up current is normal
 - [ ] TP2 measures 3.27 V to 3.33 V under no load
-- [ ] +3V3 ripple and switch-node behavior are acceptable under representative load
-- [ ] Regulator and inductor temperatures are acceptable at worst-case load
+- [ ] +3V3 ripple and load-step behavior are acceptable under representative load
+- [ ] Regulator temperature is acceptable at worst-case load
 - [ ] Modules are installed one at a time and each interface passes a functional test
 - [ ] Full-system test passes with all modules fitted simultaneously
 - [ ] Power cycling, reset, USB attach/detach, and removable-media operations pass

@@ -69,6 +69,9 @@ The MMU decodes the top three bits of the virtual address to determine the trans
   3'b111        kseg3        TLB lookup
 ```
 
+While the `i_erl` input (CP0 Status.ERL, set at reset) is high, kuseg also bypasses the TLB:
+paddr = vaddr, uncached, with no TLB exception.
+
 kseg0 and kseg1 bypass the TLB entirely. kseg0 uses the CPU cache; kseg1 is uncached (used for MMIO and boot ROM vectors).
 
 ### TLB Structure

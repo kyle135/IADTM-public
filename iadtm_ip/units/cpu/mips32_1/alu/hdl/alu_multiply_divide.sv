@@ -7,8 +7,9 @@
 // Module Name:  ALUMultiplyDivide
 // Description:  All of the multiply/divide instructions
 // Dependencies:
-// · fixed_point_divide.sv
 // · fixed_point_multiply.sv
+// DIV and DIVU are decoded here but write nothing: the iterative alu_divide in EX
+// produces Hi and Lo while the core holds the divide there (see mips32_1.sv).
 //-------------------------------------------------------------------------------------------------
 `default_nettype wire
 import math_common_pkg::clog2;
@@ -51,10 +52,6 @@ module alu_multiply_divide
     //---------------------------------------------------------------------------------------------
     // Local Net Declarations.
     //---------------------------------------------------------------------------------------------
-    reg  [  D-1:0] DIV_a, DIV_b;
-    wire [  D-1:0] DIV_q;
-    wire [  D-1:0] DIV_r;
-    wire [2*D-1:0] DIV_c;
     reg  [  D-1:0] MUL_a, MUL_b;
     wire [2*D-1:0] MUL_c;
     reg            signed_unsigned;
@@ -67,8 +64,6 @@ module alu_multiply_divide
     // In the casez the don't-care value can represented by the question mark (?)
     // while the High-Impedence value is represented by the letter z (z).
     always_comb begin
-        DIV_a = {D{1'b0}};
-        DIV_b = {D{1'b0}};
         MUL_a = {D{1'b0}};
         MUL_b = {D{1'b0}};
         signed_unsigned = 1'b0;
@@ -95,11 +90,7 @@ module alu_multiply_divide
                 // The 32-bit quotient is placed into special ALULoOut and the 32-bit
                 // remainder is placed into special alu Hi Out.
                 // No arithmetic exception occurs under any circumstances.
-                DIV_a = gpr_a;
-                DIV_b = gpr_b;
-                signed_unsigned = 1'b1;                                     // Signed division
-                {gpr_h_val, gpr_h_dat} = {1'b1, DIV_c[2*D-1:D]};           // Hi = remainder
-                {gpr_l_val, gpr_l_dat} = {1'b1, DIV_c[  D-1:0]};           // Lo = quotient
+                // alu_divide writes Hi and Lo when the divide finishes in EX.
                 {gpr_o_val, gpr_z_val} = {1'b0, 1'b0};
             end : DIV_INSTRUCTION
             {DIVU_OP,  5'b?????, 5'b?????, 5'b00000, 5'b00000, DIVU_FUNC}: begin : DIVU_INSTRUCTION
@@ -117,11 +108,7 @@ module alu_multiply_divide
                 // quotient in register lo and the remainder in register hi. Note that
                 // if an operand is negative, the remainder is unspecified by the MIPS
                 // architecture.
-                DIV_a = gpr_a;
-                DIV_b = gpr_b;
-                signed_unsigned = 1'b0;                                     // Unsigned division
-                {gpr_h_val, gpr_h_dat} = {1'b1, DIV_c[2*D-1:D]};           // Hi = remainder
-                {gpr_l_val, gpr_l_dat} = {1'b1, DIV_c[  D-1:0]};           // Lo = quotient
+                // alu_divide writes Hi and Lo when the divide finishes in EX.
                 {gpr_o_val, gpr_z_val} = {1'b0, 1'b0};
             end : DIVU_INSTRUCTION
             {MADD_OP,  5'b?????, 5'b?????, 5'b?????, 5'b00000, MADD_FUNC}: begin : MADD_INSTRUCTION
@@ -305,8 +292,6 @@ module alu_multiply_divide
                 {gpr_l_val, gpr_l_dat} = {1'b1, gpr_a};
             end : MTLO_INSTRUCTION
             default: begin
-                DIV_a = {D{1'b0}};
-                DIV_b = {D{1'b0}};
                 MUL_a = {D{1'b0}};
                 MUL_b = {D{1'b0}};
                 {gpr_a_val, gpr_a_dat} = {1'b0, gpr_a};
@@ -338,28 +323,6 @@ module alu_multiply_divide
         // Arithmetic Outputs            // Direction, Size & Description(s)
         //-------------------------------//--------------------------------------------------------
         .c          ( MUL_c           ));// [O][2N] C for c = a * b operation.
-
-    assign DIV_c = {DIV_r, DIV_q};
-
-    fixed_point_divide
-    #(  //-------------------------------//--------------------------------------------------------
-        // Parameter(s)                  // Description(s)
-        //-------------------------------//--------------------------------------------------------
-        .D          ( D               )  // Width of data in bits.
-    )                                    //
-    u_fixed_point_divide                   //
-    (   //-------------------------------//--------------------------------------------------------
-        // Arithmetic Inputs             // Direction, Size & Description(s)
-        //-------------------------------//--------------------------------------------------------
-        .dividend   ( DIV_a           ), // [I][N] Operand A for c = a / b operation.
-        .divisor    ( DIV_b           ), // [I][N] Operand B for c = a / b operation.
-        .signed_unsigned( signed_unsigned ), // [I][1] Signed indicator
-        //-------------------------------//-------------------------------------------------------
-        // Arithmetic Outputs            // Direction, Size & Description(s)
-        //-------------------------------//-------------------------------------------------------
-        .quotient   ( DIV_q           ), // [O][N] Quotient
-        .remainder  ( DIV_r           )  // [O][N] Remainder
-    );
 
 endmodule : alu_multiply_divide
 `default_nettype wire

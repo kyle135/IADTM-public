@@ -57,28 +57,30 @@ def isolate_header_pins(mapping, pins):
 
 
 def add_power_stage(root):
+    # Core-board VIN is 5 V (its DC jack and USB-C), so a linear regulator is enough: about
+    # 300 mA of module load drops 0.5 W, spread by the SOT-223 tab into the +3V3 plane. AMS1117-3.3
+    # is a JLCPCB Basic part; ST LDL1117S33R (LCSC C435835) has the same pinout and pads.
     regulator = SymDef(
-        "AP63203WU-7",
+        "AMS1117-3.3",
         "U",
-        [("3", "VIN"), ("2", "EN"), ("4", "GND")],
-        [("6", "BST"), ("5", "SW"), ("1", "FB")],
-        width=17.78,
+        [("3", "VI"), ("1", "GND")],
+        [("2", "VO")],
+        width=15.24,
     )
     capacitor = two_pin("CAPACITOR", "C")
-    inductor = two_pin("INDUCTOR", "L")
     testpoint = connector("TESTPOINT", 1, columns=1)
 
     root.place(
         regulator,
         "U1",
-        "AP63203WU-7",
+        "AMS1117-3.3",
         (145.0, 235.0),
-        footprint="Package_TO_SOT_SMD:TSOT-23-6",
-        netmap={"1": "+3V3", "2": "VIN", "3": "VIN", "4": "GND", "5": "SW_3V3", "6": "BST_3V3"},
+        footprint="Package_TO_SOT_SMD:SOT-223-3_TabPin2",
+        netmap={"1": "GND", "2": "+3V3", "3": "VIN"},
         fields={
-            "Manufacturer": "Diodes Incorporated",
-            "MPN": "AP63203WU-7",
-            "Datasheet": "https://www.diodes.com/assets/Datasheets/AP63200-AP63201-AP63203-AP63205.pdf",
+            "Manufacturer": "Advanced Monolithic Systems",
+            "MPN": "AMS1117-3.3",
+            "Datasheet": "https://www.lcsc.com/product-detail/C6186.html",
         },
     )
     root.place(
@@ -89,49 +91,23 @@ def add_power_stage(root):
         footprint="Capacitor_SMD:C_1210_3225Metric",
         netmap={"1": "VIN", "2": "GND"},
         fields={
-            "Manufacturer": "KEMET",
-            "MPN": "C1210C106K5RAC7800",
-            "Datasheet": "https://content.kemet.com/datasheets/KEM_C1002_X7R_SMD.pdf",
-        },
-    )
-    root.place(
-        capacitor,
-        "C2",
-        "100nF 50V X7R",
-        (175.0, 220.0),
-        footprint="Capacitor_SMD:C_0603_1608Metric",
-        netmap={"1": "BST_3V3", "2": "SW_3V3"},
-        fields={
-            "Manufacturer": "KEMET",
-            "MPN": "C0603C104K5RAC7411",
-            "Datasheet": "https://content.kemet.com/datasheets/KEM_C1002_X7R_SMD.pdf",
-        },
-    )
-    root.place(
-        inductor,
-        "L1",
-        "SRP5030TA-3R6M",
-        (195.0, 235.0),
-        footprint="Inductor_SMD:L_Bourns_SRP5030T",
-        netmap={"1": "SW_3V3", "2": "+3V3"},
-        fields={
-            "Manufacturer": "Bourns",
-            "MPN": "SRP5030TA-3R6M",
-            "Datasheet": "https://www.bourns.com/docs/product-datasheets/srp5030ta.pdf",
+            "Manufacturer": "Samsung Electro-Mechanics",
+            "MPN": "CL32B106KBJNNNE",
+            "Datasheet": "https://www.lcsc.com/product-detail/C138687.html",
         },
     )
     for reference, y in (("C3", 225.0), ("C4", 245.0)):
         root.place(
             capacitor,
             reference,
-            "22uF 10V X7R",
+            "22uF 25V X5R",
             (225.0, y),
             footprint="Capacitor_SMD:C_1206_3216Metric",
             netmap={"1": "+3V3", "2": "GND"},
             fields={
-                "Manufacturer": "KEMET",
-                "MPN": "C1206C226K8RAC7800",
-                "Datasheet": "https://content.kemet.com/datasheets/KEM_C1002_X7R_SMD.pdf",
+                "Manufacturer": "Samsung Electro-Mechanics",
+                "MPN": "CL31A226KAHNNNE",
+                "Datasheet": "https://www.lcsc.com/product-detail/C12891.html",
             },
         )
 
@@ -217,31 +193,17 @@ def main():
     hdr12 = connector("HDR_2x6", 12)
     hdr5 = connector("HDR_1x5", 5, columns=1)
 
-    conn_a = header_map("A")
-    isolate_header_pins(conn_a, {1, 2, 3, 4, 15, 16, 48, 50, 52, 53, 55, 57})
+    # In the back-to-back stack CN1's pin 1 (inner row) can only meet U5's pin 1, and CN2's
+    # (outer row) U4's, so CN1 carries J5/CONN B (U5) and CN2 carries J4/CONN A (U4).
+    # Pins 3-4 are the core board's own 3V3, kept off the carrier rail; CONN A pin 25 is
+    # O_UART_GND, which CN6 gets from carrier GND instead.
+    conn_b = header_map("B")
+    isolate_header_pins(conn_b, {3, 4})
     root.place(
         hdr64,
         "CN1",
-        "CORE_J4_CONN_A",
-        (45.0, 100.0),
-        footprint="Connector_PinHeader_2.54mm:PinHeader_2x32_P2.54mm_Vertical",
-        netmap=conn_a,
-        fields={
-            "Manufacturer": "Samtec",
-            "MPN": "TSW-132-07-G-D",
-            "Datasheet": "https://www.samtec.com/products/tsw-132-07-g-d",
-        },
-    )
-    conn_b = header_map("B")
-    isolate_header_pins(
-        conn_b,
-        {1, 2, 3, 4, 10, 12, 13, 14, 15, 16, 17, 23, 25, 28, 30, 35, 37, 40, 42, 44, 46, 47, 49},
-    )
-    root.place(
-        hdr64,
-        "CN2",
         "CORE_J5_CONN_B",
-        (240.0, 100.0),
+        (45.0, 100.0),
         footprint="Connector_PinHeader_2.54mm:PinHeader_2x32_P2.54mm_Vertical",
         netmap=conn_b,
         fields={
@@ -250,8 +212,23 @@ def main():
             "Datasheet": "https://www.samtec.com/products/tsw-132-07-g-d",
         },
     )
+    conn_a = header_map("A")
+    isolate_header_pins(conn_a, {3, 4, 25})
+    root.place(
+        hdr64,
+        "CN2",
+        "CORE_J4_CONN_A",
+        (240.0, 100.0),
+        footprint="Connector_PinHeader_2.54mm:PinHeader_2x32_P2.54mm_Vertical",
+        netmap=conn_a,
+        fields={
+            "Manufacturer": "Samtec",
+            "MPN": "TSW-132-07-G-D",
+            "Datasheet": "https://www.samtec.com/products/tsw-132-07-g-d",
+        },
+    )
 
-    tang = sequential_map("A", 5, 40)
+    tang = sequential_map("B", 7, 40)
     tang["11"] = "+3V3"
     tang["12"] = "GND"
     root.place(
@@ -268,8 +245,10 @@ def main():
         },
     )
 
-    sdcard = pmod_map("A", 47)
-    sdcard.update({"9": "GND", "11": "+3V3", "2": "+3V3", "4": "GND"})
+    # iCESugar modules number their second row backwards (pin 12 across from pin 1), so pads
+    # 10/12 are J1.8 GND / J1.7 3V3; fpga_top.qsf places each signal where its pin lands.
+    sdcard = pmod_map("B", 49)
+    sdcard.update({"9": "GND", "11": "+3V3", "10": "GND", "12": "+3V3"})
     root.place(
         hdr12,
         "CN4",
@@ -284,7 +263,7 @@ def main():
         },
     )
 
-    sf3 = pmod_map("B", 5)
+    sf3 = pmod_map("A", 7)
     sf3.update({"9": "GND", "11": "+3V3", "10": "GND", "12": "+3V3"})
     root.place(
         hdr12,
@@ -302,8 +281,8 @@ def main():
 
     uart = {
         "1": None,
-        "2": active_header_net("B", 19),
-        "3": active_header_net("B", 21),
+        "2": active_header_net("A", 21),
+        "3": active_header_net("A", 23),
         "4": "GND",
         "5": None,
     }
@@ -321,10 +300,10 @@ def main():
         },
     )
 
-    vga_j2 = pmod_map("B", 27)
-    vga_j2.update({"9": "GND", "11": "+3V3", "2": "+3V3", "4": "GND"})
-    vga_j3 = pmod_map("B", 39)
-    vga_j3.update({"9": "GND", "11": "+3V3", "2": "+3V3", "4": "GND"})
+    vga_j2 = pmod_map("A", 29)
+    vga_j2.update({"9": "GND", "11": "+3V3", "10": "GND", "12": "+3V3"})
+    vga_j3 = pmod_map("A", 41)
+    vga_j3.update({"9": "GND", "11": "+3V3", "10": "GND", "12": "+3V3"})
     root.place(
         hdr12,
         "CN7",

@@ -21,6 +21,18 @@
 //      changes a register only when it covers byte 0 of the word. Reserved addresses read
 //      as zero and ignore writes.
 //
+//      Run control (2026-11-19), for core 0 to release the others:
+//
+//        +0x80 + 4n  START_PC[n]  RW    where core n starts once released; bits [1:0]
+//                                       read as 0; written only by a word store; reset 0
+//        +0xC0       CORE_RUN     RW    [NUM_CORES-1:0]: bit n = 0 holds core n in reset
+//                                       (o_core_run); reset CORE_RUN_RESET; bit 0 reads 1
+//                                       and cannot be cleared, so core 0 never stops itself
+//
+//      A released core leaves reset at the boot ROM, which reads its START_PC and jumps
+//      there. A held core makes no bus requests. With CORE_RUN_RESET all ones, every core
+//      runs from reset, as before run control existed.
+//
 //  Date:        2026-11-07
 //---------------------------------------------------------------------------------------
 `default_nettype none
@@ -29,11 +41,12 @@ module mips32_1x4_irq_ctrl
 #(  //------------------------------------------//---------------------------------------
     // Parameters                               // Descriptions
     //------------------------------------------//---------------------------------------
-    parameter integer      NUM_CORES = 4,       // Number of cores (1 to 16)
+    parameter integer      NUM_CORES = 4,       // Number of cores (1 to 8)
     parameter integer      ADR_BITS  = 32,      // Address bus width in bits
     parameter integer      DATA_BITS = 32,      // Data bus width in bits
     parameter logic [31:0] BASE_ADR  = 32'h1FFE_0000, // Window base; 256-byte aligned
-    parameter integer      IPI_LINE  = 4        // hw_irq line the IPI drives (0 to 5)
+    parameter integer      IPI_LINE  = 4,       // hw_irq line the IPI drives (0 to 5)
+    parameter logic [7:0]  CORE_RUN_RESET = 8'hFF // CORE_RUN after reset (bit n: core n runs)
 )  (//------------------------------------------//---------------------------------------
     // Clocks and resets                        // Descriptions
     //------------------------------------------//---------------------------------------
@@ -45,6 +58,7 @@ module mips32_1x4_irq_ctrl
     input  wire                  i_m_HSEL,      // Slave select
     input  wire [ADR_BITS-1:0]   i_m_HADDR,     // Address
     input  wire                  i_m_HWRITE,    // Write enable
+    input  wire [2:0]            i_m_HSIZE,     // Transfer size (START_PC needs a word)
     input  wire [1:0]            i_m_HTRANS,    // Transfer type
     input  wire [DATA_BITS-1:0]  i_m_HWDATA,    // Write data (data phase)
     output logic [DATA_BITS-1:0] o_m_HRDATA,    // Read data (data phase)
@@ -60,7 +74,11 @@ module mips32_1x4_irq_ctrl
     // Interrupts                               // Descriptions
     //------------------------------------------//---------------------------------------
     input  wire [5:0]            i_irq,         // External interrupt lines
-    output logic [NUM_CORES-1:0][5:0] o_core_irq // Interrupt lines for each core
+    output logic [NUM_CORES-1:0][5:0] o_core_irq, // Interrupt lines for each core
+    //------------------------------------------//---------------------------------------
+    // Run control                              // Descriptions
+    //------------------------------------------//---------------------------------------
+    output logic [NUM_CORES-1:0] o_core_run     // Low holds that core in reset (CORE_RUN)
 );
 
     //-----------------------------------------------------------------------------------
@@ -74,6 +92,9 @@ module mips32_1x4_irq_ctrl
     localparam logic [1:0] REG_IRQ_STATUS = 2'd1;   // Word index of IRQ_STATUS
     localparam logic [1:0] REG_IPI_PEND   = 2'd2;   // Word index of IPI_PENDING
     localparam logic [1:0] REG_IPI_SET    = 2'd3;   // Word index of IPI_SET
+    localparam logic [2:0] RUN_START_PC   = 3'b100; // r_adr[7:5] of START_PC (0x80-0x9F)
+    localparam logic [5:0] RUN_CORE_RUN   = 6'h30;  // r_adr[7:2] of CORE_RUN (0xC0)
+    localparam logic [NUM_CORES-1:0] CORE0 = NUM_CORES'(1);  // Core 0's CORE_RUN bit
 
     //-----------------------------------------------------------------------------------
     // Local nets
@@ -85,6 +106,9 @@ module mips32_1x4_irq_ctrl
     logic                                r_ext_dphase;  // External data phase in progress
     logic                                r_wr;          // Window data phase is a write
     logic [WINDOW_BITS-1:2]              r_adr;         // Window data phase word offset
+    logic                                r_word;        // Window data phase is a word store
+    logic [NUM_CORES-1:0][31:2]          r_start_pc;    // START_PC of each core
+    logic [NUM_CORES-1:0]                r_core_run;    // CORE_RUN
 
     // Combinational signals
     logic                 c_active;        // Address phase of a transfer
@@ -94,6 +118,9 @@ module mips32_1x4_irq_ctrl
     logic [NUM_CORES-1:0] c_core_sel;      // Data phase targets this core's bank
     logic [1:0]           c_reg_idx;       // Data phase register word index
     logic [31:0]          c_rd_data;       // Data phase register read value
+    logic                 c_start_sel;     // Data phase targets a START_PC
+    logic [2:0]           c_start_idx;     // Data phase START_PC core index
+    logic                 c_run_sel;       // Data phase targets CORE_RUN
 
     //-----------------------------------------------------------------------------------
     // Continuous assignments and combinational logic
@@ -114,6 +141,10 @@ module mips32_1x4_irq_ctrl
     assign o_m_HRDATA   = r_local_dphase ? DATA_BITS'(c_rd_data) : i_s_HRDATA;
     assign c_reg_wr     = r_local_dphase & r_wr & o_m_HREADY;
     assign c_reg_idx    = r_adr[3:2];
+    assign c_start_sel  = (r_adr[WINDOW_BITS-1:5] == RUN_START_PC);
+    assign c_start_idx  = r_adr[4:2];
+    assign c_run_sel    = (r_adr[WINDOW_BITS-1:2] == RUN_CORE_RUN);
+    assign o_core_run   = r_core_run | CORE0;
 
     always_comb begin : REG_READ
         c_rd_data = '0;
@@ -128,6 +159,10 @@ module mips32_1x4_irq_ctrl
                 endcase
             end
         end
+        if (c_start_sel && (32'(c_start_idx) < NUM_CORES))
+            c_rd_data = {r_start_pc[c_start_idx], 2'b00};
+        if (c_run_sel)
+            c_rd_data = 32'(o_core_run);
     end : REG_READ
 
     always_comb begin : CORE_IRQ
@@ -147,6 +182,7 @@ module mips32_1x4_irq_ctrl
             r_ext_dphase   <= 1'b0;
             r_wr           <= 1'b0;
             r_adr          <= '0;
+            r_word         <= 1'b0;
         end
         else if (o_m_HREADY) begin
             r_local_dphase <= c_window_hit;
@@ -154,6 +190,7 @@ module mips32_1x4_irq_ctrl
             // A store that misses byte 0 of the word touches no register bits
             r_wr           <= i_m_HWRITE & (i_m_HADDR[1:0] == 2'b00);
             r_adr          <= i_m_HADDR[WINDOW_BITS-1:2];
+            r_word         <= i_m_HWRITE & (i_m_HSIZE == 3'd2) & (i_m_HADDR[1:0] == 2'b00);
         end
     end : BUS_PHASE
 
@@ -180,6 +217,20 @@ module mips32_1x4_irq_ctrl
             end
         end
     end : REGISTERS
+
+    always_ff @(posedge i_clk) begin : RUN_CONTROL
+        if (!i_rst_n) begin
+            r_start_pc <= '0;
+            r_core_run <= CORE_RUN_RESET[NUM_CORES-1:0] | CORE0;
+        end
+        else if (c_reg_wr) begin
+            if (c_run_sel)
+                r_core_run <= i_m_HWDATA[NUM_CORES-1:0] | CORE0;
+            for (int core = 0; core < NUM_CORES; core++)
+                if (c_start_sel && r_word && (c_start_idx == 3'(core)))
+                    r_start_pc[core] <= i_m_HWDATA[31:2];
+        end
+    end : RUN_CONTROL
 
 endmodule : mips32_1x4_irq_ctrl
 `default_nettype wire

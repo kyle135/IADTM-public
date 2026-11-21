@@ -34,8 +34,8 @@ help:
 	@echo ""
 	@echo "For a single testbench: make verilator_all TOPS=tg16_vdc"
 	@echo ""
-	@echo "For a Quartus board build, use the board Makefile, e.g.:"
-	@echo "  cd ../../../../iadtm_fpga/xilinx/basys2_xc3s250e/tg16 && make help"
+	@echo "For a board build (Cmod A7, Vivado):"
+	@echo "  cd ../../../../iadtm_fpga/xilinx/cmod_a7_xc7a35t && make TARGET=tg16 bit"
 
 sim: verilator_all
 

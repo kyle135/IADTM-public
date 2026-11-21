@@ -48,14 +48,9 @@ The wrapper already connects:
 
 ## Verification
 
-The workspace Verilator smoke/lint flow remains available through:
-
-```bash
-make verilator_lint
-```
-
-Warnings are present elsewhere in the design, but no syntax errors were
-introduced by these NES scaffold modules.
+The board Makefile has no `verilator_lint` target. The Verilator simulation runs
+through `make nes_sim` (and the `nes_level_*` and `nes_*_check` gates) from
+`iadtm_fpga/xilinx/cmod_a7_xc7a35t/nes`.
 
 ## ROM Manifest
 

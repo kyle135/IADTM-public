@@ -704,21 +704,6 @@ clean:
 help:
 	@printf '%s\n' \
 	  'Targets:' \
-	  '  make quartus_all      - run the full Quartus compile pipeline' \
-	  '  make quartus_smoke    - run Quartus synth -> fit -> asm -> sta' \
-	  '  make synth            - run Analysis & Synthesis (quartus_map)' \
-	  '  make synth_check      - run bounded Quartus analysis and elaboration' \
-	  '  make fit              - run Fitter / place-and-route (quartus_fit)' \
-	  '  make asm              - run Assembler / generate .sof (quartus_asm)' \
-	  '  make sta              - run Static Timing Analysis (quartus_sta)' \
-	  '  make bit              - full compile: synth -> fit -> asm -> sta' \
-		  '  make sim              - generate Quartus simulation files for Questa/ModelSim' \
-		  '  make quartus_sim      - generate external simulator collateral (no native Quartus sim run)' \
-	  '  make verilator_lint   - run Verilator lint over top_tb' \
-	  '  make verilator_compile- build Verilator simulation binary' \
-	  '  make verilator_sim    - compile and run Verilator simulation' \
-	  '  make verilator_vcd    - run Verilator simulation and dump VCD (top_tb.vcd)' \
-	  '  make verilator_smoke  - lint then compile+run simulation' \
 	  '  make nes_build NES_SRC=/path/to/src.[c|s] [NES_SRC_OUT=$(IADTM_CONSOLE_DIR)/sw/out/compiled.nes] - build NES ROM with cc65' \
 	  '  make nes_from_src NES_SRC=/path/to/src.[c|s] - build NES ROM then generate $(IADTM_CONSOLE_DIR)/hdl/nes_cart_data.svh' \
 	  '  make nes_hello        - build $(IADTM_CONSOLE_DIR)/sw/nes_examples/hello_nes.c and generate $(IADTM_CONSOLE_DIR)/hdl/nes_cart_data.svh' \

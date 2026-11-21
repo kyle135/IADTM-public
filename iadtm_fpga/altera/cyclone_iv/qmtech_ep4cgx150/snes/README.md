@@ -37,7 +37,7 @@ ROM is loading, or if a line ran out of time, which should never happen with the
 ## Cartridges
 
 From power-up the board runs its built-in 32 KB ROM from block RAM. To run anything bigger, send the image
-over the CP2102 UART module (the platform's, on J5) with [`sw/snes_load.py`](sw/snes_load.py) at 921,600 baud:
+over the CP2102 UART module (the platform's, on J4) with [`sw/snes_load.py`](sw/snes_load.py) at 921,600 baud:
 
 - The script drops a 512-byte copier header, picks LoROM or HiROM from whichever internal header's checksum
   agrees (or `--lorom` / `--hirom`), pads sizes that are not a power of two the way the cartridge's address
@@ -58,26 +58,27 @@ took 4 corrupted a DMA copy, so the limit is real.
 
 | Signal | Header | FPGA ball |
 | --- | --- | --- |
-| `I_UART_RXD` | J5 / CONN B pin 19 (module TXD) | `AC19` |
-| `O_UART_TXD` | J5 / CONN B pin 21 (module RXD) | `AE18` |
-| `O_UART_GND` | J5 / CONN B pin 23 (module GND), driven low | `AC18` |
+| `I_UART_RXD` | J4 / CONN A pin 21 (module TXD) | `C16` |
+| `O_UART_TXD` | J4 / CONN A pin 23 (module RXD) | `A17` |
+| `O_UART_GND` | J4 / CONN A pin 25 (module GND), driven low | `B15` |
 
 The SDRAM is the core board's own, on the same balls as the platform image; that image still marks its BA0/BA1
 balls to be checked against the schematic.
 
 ## Outputs
 
-**Video** uses the iCESugar Pmod-VGA on J5, as in the platform's own image, at 12 bits. Each SNES line gives two VGA
+**Video** uses the iCESugar Pmod-VGA on J4 (carrier CN7/CN8), as in the platform's own image, at 12 bits. Each SNES line gives two VGA
 lines of 682 clocks: **31.49 kHz, 60.10 Hz, 512 x 448 inside a 524-line frame**, which is 640 x 480 timing with narrower
 active video. There is no frame buffer and no second clock domain. A monitor may need to adjust its picture position.
 
 **Audio** is a second-order delta-sigma bit stream per channel on two pins with no socket on the carrier, so it
-**needs wiring and a filter you add**:
+**needs wiring and a filter you add**. With the carrier fitted, these and the controller pins are reached at
+CN2's solder joints on the carrier's top side; the carrier leaves J4 pins 53–60 unconnected:
 
 | Signal | Header | FPGA ball |
 | --- | --- | --- |
-| `O_AUDIO_L` | J5 / CONN B pin 51 | `AD5` |
-| `O_AUDIO_R` | J5 / CONN B pin 52 | `AD6` |
+| `O_AUDIO_L` | J4 / CONN A pin 53 | `A3` |
+| `O_AUDIO_R` | J4 / CONN A pin 54 | `A2` |
 
 For each channel: pin, then a 2.2 kOhm series resistor, then 10 nF to ground (about 7 kHz), then 1 uF in series to the
 amplifier input. That swings up to 3.3 V, so it is a line-level source at most; these values are a starting point and
@@ -90,11 +91,11 @@ pinout is not given here: check it against the pad itself.
 
 | Signal | Header | FPGA ball | Direction |
 | --- | --- | --- | --- |
-| `O_JOY_LATCH` | J5 / CONN B pin 53 | `AF4` | Out, both pads, high to load |
-| `O_JOY_CLK1` | J5 / CONN B pin 54 | `AF5` | Out, pad 1, idles high |
-| `O_JOY_CLK2` | J5 / CONN B pin 55 | `AD3` | Out, pad 2, idles high |
-| `I_JOY_D1_N` | J5 / CONN B pin 56 | `AE3` | In, pad 1, low is pressed |
-| `I_JOY_D2_N` | J5 / CONN B pin 57 | `AC4` | In, pad 2, low is pressed |
+| `O_JOY_LATCH` | J4 / CONN A pin 55 | `B2` | Out, both pads, high to load |
+| `O_JOY_CLK1` | J4 / CONN A pin 56 | `B1` | Out, pad 1, idles high |
+| `O_JOY_CLK2` | J4 / CONN A pin 57 | `D1` | Out, pad 2, idles high |
+| `I_JOY_D1_N` | J4 / CONN A pin 58 | `C1` | In, pad 1, low is pressed |
+| `I_JOY_D2_N` | J4 / CONN A pin 59 | `E2` | In, pad 2, low is pressed |
 
 The data pins have the FPGA's weak pull-up, so an unplugged port reads as nothing pressed. The second data line of
 each port, which multitaps use, has no pin.

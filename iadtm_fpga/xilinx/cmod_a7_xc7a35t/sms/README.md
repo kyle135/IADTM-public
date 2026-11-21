@@ -1,36 +1,42 @@
-# SMS — Digilent Basys 2 (XC3S250E) Target
+# SMS — Board Directory Under the Cmod A7 Tree
 
 > **Repository tracker:** Task status, category, and priority are maintained in the
 > [central issue index](../../../../ISSUES.md).
 
-This directory is the Basys 2 / EP4CE6 board integration for the shared SMS
-core in
+This directory holds the board-level simulation flow and an RZRD EP4CE6
+Quartus project for the shared SMS core in
 [`iadtm_ip/units/consoles/sms`](../../../../iadtm_ip/units/consoles/sms/README.md) —
 see that README for the console implementation, design docs, ROM tooling, and
 verification status.
 
+It sits under the Cmod A7 tree, but the SMS is not ported to the Cmod A7:
+there is no Cmod A7 wrapper, and `make TARGET=sms bit` in the parent directory
+stops with an error (`HW-027`). The EP4CE6 project last completed `make bit`
+on 2026-07-04, before the Z80 rework of 2026-11-07 (`HW-009`).
+
 ## What lives here
 
-- `hdl/basys2_top.sv` — pin-level top wrapper around the shared `sms` core
-- `syn/` — both synthesis flows for this target:
-  - `fpga_top.qpf` / `fpga_top.qsf` / `fpga_top.sdc` — Quartus flow targeting
-    the RZRD EP4CE6 board directly (top entity `sms`)
-  - `basys2.prj` / `basys2.xst` — Xilinx ISE flow for `XC3S250E-4CPG132`
-    (top entity `basys2_top`)
+- `hdl/basys2_top.sv` — pin-level top wrapper for the Basys 2 XC3S250E
+- `syn/`:
+  - `fpga_top.qpf` / `fpga_top.qsf` / `fpga_top.sdc` — Quartus project for
+    the RZRD EP4CE6 board (top entity `sms`)
+  - `basys2.prj` / `basys2.xst` — ISE project files for `XC3S250E-4CPG132`
+    (top entity `basys2_top`). No target in this Makefile runs them. The
+    2026-10-31 XC3S250E result was built outside the tree (`VER-003`), and
+    the Basys 2 installed is an XC3S100E, which the SMS overfills.
 - `Makefile` — drives the shared core's simulation/ROM/checker targets
   (pulling sources from `iadtm_ip/units/consoles/sms` via `IADTM_CONSOLE_DIR`)
-  plus both local synthesis flows
+  plus the EP4CE6 Quartus flow (`make bit`)
 - `debug_ep4ce6_chain.tcl`, `runme.sh`, `usbblaster_select.c` — JTAG/OpenOCD
   board bring-up tooling
 
 ## Quick start
 
 ```bash
-cd iadtm_fpga/xilinx/basys2_xc3s250e/sms
+cd iadtm_fpga/xilinx/cmod_a7_xc7a35t/sms
 make verilator_sim_map                          # map-level smoke test
 make verilator_sim_top_sms SMS_ROM=/path/to/rom.sms
 make verilator_check_all                         # full checker regression
 ```
 
-Run `make help` for the full target list — it is unchanged from the shared
-core's Make interface, just invoked from this board target.
+Run `make help` for the full target list.

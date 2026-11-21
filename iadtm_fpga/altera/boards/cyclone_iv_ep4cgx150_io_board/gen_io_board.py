@@ -81,10 +81,12 @@ CONN = parse_j4j5(J4J5)
 
 def conn_pin_net(conn, pin):
     """Net name for a physical header pin (power pins fixed; signal pins via ball)."""
-    if pin in (1, 2, 3, 4):
-        return "+3V3"
-    if pin in (59, 60, 61, 62):
+    # QMTECH schematic U4/U5 (core-board manual Figure 2-9): GND on 1-2, 5-6 and 61-62,
+    # 3V3 on 3-4, VIN on 63-64; FPGA I/O on 7-60.
+    if pin in (1, 2, 5, 6, 61, 62):
         return "GND"
+    if pin in (3, 4):
+        return "+3V3"
     if pin in (63, 64):
         return "VIN"
     ball = CONN[conn].get(pin)

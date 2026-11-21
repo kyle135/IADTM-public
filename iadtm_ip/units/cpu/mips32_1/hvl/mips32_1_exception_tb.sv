@@ -3,8 +3,9 @@
 // Module:  mips32_1_exception_tb
 // Directed end-to-end exception checks (FEAT-001) for the full core running from an
 // AHB-Lite instruction ROM at the boot vector (Status.BEV = 1 at reset):
-//   FETCH_MISS : jump to an unmapped useg address -> instruction-fetch TLB miss; the
-//                refill vector (BFC0_0200) runs with EPC = BadVAddr = faulting fetch PC.
+//   FETCH_MISS : clear Status.ERL, then jump to an unmapped useg address -> instruction-
+//                fetch TLB miss; the refill vector (BFC0_0200) runs with EPC = BadVAddr =
+//                faulting fetch PC.
 //   SYSCALL    : SYSCALL at the boot PC -> general vector (BFC0_0380), EPC = SYSCALL PC.
 //   SYSCALL_BD : SYSCALL in a branch delay slot -> EPC = branch PC, Cause.BD = 1.
 //   INT_MADD   : a HW0 interrupt taken while MADD is in EX (BUG-035). The handler returns
@@ -13,6 +14,24 @@
 //                interrupt is taken on it; the first exception disarms it.
 //   PREF       : PREF runs as a no-op (BUG-036): no exception, no data-bus access, its
 //                hint register is not written, and the next instruction runs.
+//   DIVIDE     : DIV/DIVU in the iterative alu_divide: signed and unsigned results, MFLO/
+//                MFHI right after a divide, forwarded operands, back-to-back divides, a
+//                divide in a delay slot, a wrong-path DIVU that must not run, and 33 hold
+//                cycles per divide.
+//   INT_DIV    : HW0 raised while DIV is in EX stays pending; the interrupt is taken on
+//                the next instruction, not on the divide, and Hi/Lo hold the result.
+//   FPU_STALL  : MUL.S $f1,$f1,$f2 (1.0 x 2.0) with a store right behind it (BUG-049):
+//                the op stays in EX for its whole latency and writes 2.0 once (a write per
+//                held cycle would keep doubling it), MFC1 right after reads 2.0, and the
+//                store reaches the data bus once. Then ADD.S $f3,$f1,$f2 gives 4.0
+//                (BUG-050: the adder gave 3.0 for 1.0 + 1.0).
+//   SWL_SWR    : SWL and SWR of 0xAABBCCDD at offsets 0-3 into words holding 0x11223344
+//                (BUG-038): each writes only its bytes (a byte, a halfword, a word, or a
+//                halfword and a byte), checked in a byte-lane data memory; 10 bus writes.
+//   ERL_RESET  : Status reads BEV | ERL after reset (BUG-043). While ERL is set, kuseg is
+//                unmapped: a store and a load at 0x0000_0100 reach physical 0x100, and
+//                a jump to 0x1FC0_0040 fetches the ROM, with no TLB exception. ERET then
+//                returns to ErrorEPC and clears ERL.
 // The handlers copy EPC / BadVAddr / Cause into t1 / t2 / t3 and spin, except the
 // interrupt handler, which copies EPC and Cause and returns.
 // ============================================================================
@@ -26,7 +45,7 @@ module mips32_1_exception_env #(parameter int TEST = 0) (
 );
     localparam logic [31:0] ROM_BASE  = 32'h1FC0_0000;
     localparam int          ROM_WORDS = 1024;
-    localparam logic [31:0] MACC_PC   = 32'hBFC0_0028;   // rom[10]: MADD (T3) / MSUB (T4)
+    localparam logic [31:0] MACC_PC   = 32'hBFC0_0028;   // rom[10]: MADD (T3) / MSUB (T4) / DIV (T9)
 
     logic clk = 1'b0, rst_n = 1'b0;
     always #5 clk = ~clk;
@@ -44,6 +63,27 @@ module mips32_1_exception_env #(parameter int TEST = 0) (
 
     logic [31:0] rom [0:ROM_WORDS-1];
 
+    // Data memory: 64 words at physical 0x100 (kseg1 0xA000_0100), byte lanes from HSIZE
+    // and HADDR[1:0], as on the board's SDRAM path. Reads return the addressed word.
+    localparam logic [31:0] DMEM_BASE = 32'h0000_0100;
+    logic [31:0] dmem [0:63];
+    logic        ddph = 1'b0, ddwr = 1'b0;
+    logic [31:0] ddadr = '0;
+    logic [2:0]  ddsz = '0;
+    wire  [5:0]  ddidx = 6'((ddadr - DMEM_BASE) >> 2);
+    wire  [31:0] d_HRDATA = ddph ? dmem[ddidx] : 32'h0;
+    always @(posedge clk) begin
+        ddph  <= d_HSEL && d_HTRANS[1];
+        ddwr  <= d_HWRITE;
+        ddadr <= d_HADDR;
+        ddsz  <= d_HSIZE;
+        if (ddph && ddwr)
+            for (int l = 0; l < 4; l++)
+                if ((ddsz == 3'd2) || (ddsz == 3'd1 && (l >> 1) == ddadr[1]) ||
+                    (ddsz == 3'd0 && l == ddadr[1:0]))
+                    dmem[ddidx][8*l +: 8] <= d_HWDATA[8*l +: 8];
+    end
+
     logic        dph = 1'b0;
     logic [31:0] dph_addr = '0;
     assign i_HREADY = 1'b1;
@@ -55,13 +95,25 @@ module mips32_1_exception_env #(parameter int TEST = 0) (
 
     // HW0 is raised only while the multiply-accumulate is in EX (T3/T4), until the first
     // exception, so the interrupt is taken on that instruction and not after ERET.
-    logic irq_armed = (TEST == 3) || (TEST == 4);
+    // T9 keeps HW0 raised from the DIV's first EX cycle until the interrupt is taken.
+    logic irq_armed = (TEST == 3) || (TEST == 4) || (TEST == 9);
     always @(posedge clk) if (rst_n && u_dut.exception_req) irq_armed <= 1'b0;
-    wire  irq = irq_armed && u_dut.ex_valid && (u_dut.ex_pc == MACC_PC);
+    wire  macc_in_ex = u_dut.ex_valid && (u_dut.ex_pc == MACC_PC);
+    logic div_seen = 1'b0;
+    always @(posedge clk) if (rst_n && (TEST == 9) && macc_in_ex) div_seen <= 1'b1;
+    wire  irq = irq_armed && (macc_in_ex || div_seen);
+
+    // Cycles a divide held EX.
+    int div_hold_cycles = 0;
+    int fp_hold_cycles  = 0;
+    always @(posedge clk) if (rst_n && u_dut.cp1_hold) fp_hold_cycles <= fp_hold_cycles + 1;
+    always @(posedge clk) if (rst_n && u_dut.w_div_hold) div_hold_cycles <= div_hold_cycles + 1;
 
     // Exceptions taken (ERET is not counted) and data-bus transfers started.
     int exc_count  = 0;
     int dbus_count = 0;
+    int dwr_count  = 0;
+    always @(posedge clk) if (rst_n && d_HSEL && d_HTRANS[1] && d_HWRITE) dwr_count <= dwr_count + 1;
     always @(posedge clk) if (rst_n && u_dut.exception_req) exc_count <= exc_count + 1;
     always @(posedge clk) if (rst_n && d_HSEL && d_HTRANS[1]) dbus_count <= dbus_count + 1;
 
@@ -72,7 +124,7 @@ module mips32_1_exception_env #(parameter int TEST = 0) (
         .i_HREADY(i_HREADY),
         .d_HSEL(d_HSEL), .d_HWRITE(d_HWRITE), .d_HTRANS(d_HTRANS), .d_HSIZE(d_HSIZE),
         .d_HPROT(d_HPROT), .d_HADDR(d_HADDR), .d_HWDATA(d_HWDATA),
-        .d_HRDATA(32'h0), .d_HREADY(1'b1), .hw_irq({5'b0, irq}),
+        .d_HRDATA(d_HRDATA), .d_HREADY(1'b1), .hw_irq({5'b0, irq}),
         .i_iline_hit(1'b0), .i_iline_data('0));
 
     task automatic check(input bit cond, input string name);
@@ -109,8 +161,12 @@ module mips32_1_exception_env #(parameter int TEST = 0) (
     initial begin
         done = 0; pass_count = 0; fail_count = 0;
         foreach (rom[i]) rom[i] = 32'h0000_0000;
+        foreach (dmem[i]) dmem[i] = 32'h1122_3344;
         case (TEST)
             0: begin
+                // ERL is set at reset and leaves kuseg unmapped; clear it (BEV stays set).
+                rom[0] = 32'h3C09_0040;        // lui  t1, 0x0040 (BEV)
+                rom[1] = 32'h4089_6000;        // mtc0 t1, Status
                 // Placed so the fetch PC is mid-line while the jr is in RD: a jump in RD
                 // while the PC is held for a line refill is not taken (separate issue).
                 rom[3] = 32'h3C08_0040;        // lui t0, 0x0040
@@ -167,6 +223,82 @@ module mips32_1_exception_env #(parameter int TEST = 0) (
                 rom[0] = 32'h0000_000D;        // break
                 load_handler(224);             // BFC0_0380 general vector
             end
+            8: begin
+                rom[0]  = 32'h2404_0064;       // addiu a0, zero, 100
+                rom[1]  = 32'h2405_0007;       // addiu a1, zero, 7
+                rom[2]  = 32'h0085_001A;       // div   a0, a1         (14 r 2)
+                rom[3]  = 32'h0000_4012;       // mflo  t0             (right after the div)
+                rom[4]  = 32'h0000_4810;       // mfhi  t1
+                rom[5]  = 32'h2406_FF9C;       // addiu a2, zero, -100
+                rom[6]  = 32'h00C5_001A;       // div   a2, a1         (-14 r -2)
+                rom[7]  = 32'h240C_0055;       // addiu t4, zero, 0x55 (held behind the div)
+                rom[8]  = 32'h0000_5012;       // mflo  t2
+                rom[9]  = 32'h0000_5810;       // mfhi  t3
+                rom[10] = 32'h2407_FFFF;       // addiu a3, zero, -1
+                rom[11] = 32'h00E5_001B;       // divu  a3, a1         (0x24924924 r 3)
+                rom[12] = 32'h0000_6812;       // mflo  t5
+                rom[13] = 32'h0000_7010;       // mfhi  t6
+                rom[14] = 32'h2410_0009;       // addiu s0, zero, 9
+                rom[15] = 32'h2411_0002;       // addiu s1, zero, 2
+                rom[16] = 32'h0211_001A;       // div   s0, s1         (operands forwarded)
+                rom[17] = 32'h00F1_001B;       // divu  a3, s1         (back to back: 0x7FFFFFFF r 1)
+                rom[18] = 32'h0000_7812;       // mflo  t7
+                rom[19] = 32'h0000_9010;       // mfhi  s2
+                rom[20] = 32'h1000_0002;       // b     rom[23]
+                rom[21] = 32'h0085_001A;       //  div  a0, a1         (delay slot: 14 r 2)
+                rom[22] = 32'h00E5_001B;       // divu  a3, a1         (wrong path: must not run)
+                rom[23] = 32'h0000_A012;       // mflo  s4
+                rom[24] = 32'h1000_FFFF;       // b .
+                load_handler(224);
+            end
+            9: begin
+                rom[0]  = 32'h3C08_0040;       // lui   t0, 0x0040
+                rom[1]  = 32'h3508_0401;       // ori   t0, t0, 0x0401 (BEV, IM2, IE)
+                rom[2]  = 32'h4088_6000;       // mtc0  t0, Status
+                rom[3]  = 32'h2404_0064;       // addiu a0, zero, 100
+                rom[4]  = 32'h2405_0007;       // addiu a1, zero, 7
+                rom[10] = 32'h0085_001A;       // div   a0, a1         (HW0 raised while in EX)
+                rom[11] = 32'h0000_6012;       // mflo  t4             (interrupt taken here)
+                rom[12] = 32'h0000_6810;       // mfhi  t5
+                rom[13] = 32'h1000_FFFF;       // b .
+                rom[224] = 32'h4009_7000;      // mfc0  t1, EPC    (BFC0_0380 general vector)
+                rom[225] = 32'h400B_6800;      // mfc0  t3, Cause
+                rom[226] = 32'h4200_0018;      // eret
+            end
+            10: begin
+                rom[0]  = 32'h3C08_2040;       // lui   t0, 0x2040 (CU1, BEV)
+                rom[1]  = 32'h4088_6000;       // mtc0  t0, Status
+                rom[2]  = 32'h3C05_A000;       // lui   a1, 0xA000 (kseg1: no TLB)
+                rom[3]  = 32'h2404_0055;       // addiu a0, zero, 0x55
+                rom[4]  = 32'h3C09_3F80;       // lui   t1, 0x3F80 (1.0f)
+                rom[5]  = 32'h4489_0800;       // mtc1  t1, $f1
+                rom[6]  = 32'h3C0C_4000;       // lui   t4, 0x4000 (2.0f)
+                rom[7]  = 32'h448C_1000;       // mtc1  t4, $f2
+                rom[9]  = 32'h4602_0842;       // mul.s $f1, $f1, $f2 (FPU latency stall)
+                rom[10] = 32'hACA4_0100;       // sw    a0, 0x100(a1)
+                rom[11] = 32'h440A_0800;       // mfc1  t2, $f1
+                rom[12] = 32'h24C6_0001;       // addiu a2, a2, 1
+                rom[13] = 32'h4602_08C0;       // add.s $f3, $f1, $f2 (2.0 + 2.0)
+                rom[14] = 32'h440D_1800;       // mfc1  t5, $f3
+                rom[15] = 32'h1000_FFFF;       // b .
+                load_handler(224);
+            end
+            11: begin
+                rom[0]  = 32'h3C08_AABB;       // lui   t0, 0xAABB
+                rom[1]  = 32'h3508_CCDD;       // ori   t0, t0, 0xCCDD
+                rom[2]  = 32'h3C05_A000;       // lui   a1, 0xA000
+                rom[3]  = 32'h24A5_0100;       // addiu a1, a1, 0x100 (kseg1: no TLB)
+                rom[4]  = 32'hA8A8_0000;       // swl   t0,  0(a1)
+                rom[5]  = 32'hA8A8_0005;       // swl   t0,  5(a1)
+                rom[6]  = 32'hA8A8_000A;       // swl   t0, 10(a1)
+                rom[7]  = 32'hA8A8_000F;       // swl   t0, 15(a1)
+                rom[8]  = 32'hB8A8_0010;       // swr   t0, 16(a1)
+                rom[9]  = 32'hB8A8_0015;       // swr   t0, 21(a1)
+                rom[10] = 32'hB8A8_001A;       // swr   t0, 26(a1)
+                rom[11] = 32'hB8A8_001F;       // swr   t0, 31(a1)
+                rom[12] = 32'h1000_FFFF;       // b .
+                load_handler(224);
+            end
             default: begin
                 rom[0] = 32'h2404_1234;        // addiu a0, zero, 0x1234
                 rom[1] = 32'h2406_0055;        // addiu a2, zero, 0x55
@@ -175,10 +307,29 @@ module mips32_1_exception_env #(parameter int TEST = 0) (
                 rom[4] = 32'h1000_FFFF;        // b .
                 load_handler(224);
             end
+            12: begin
+                rom[0]  = 32'h4010_6000;       // mfc0  s0, Status     (BEV | ERL from reset)
+                rom[1]  = 32'h2404_005A;       // addiu a0, zero, 0x5A
+                rom[2]  = 32'hAC04_0100;       // sw    a0, 0x100(zero) (kuseg, unmapped)
+                rom[3]  = 32'h8C06_0100;       // lw    a2, 0x100(zero)
+                rom[4]  = 32'h3C08_1FC0;       // lui   t0, 0x1FC0
+                rom[5]  = 32'h3508_0040;       // ori   t0, t0, 0x0040 (kuseg alias of rom[16])
+                rom[6]  = 32'h0100_0008;       // jr    t0
+                rom[7]  = 32'h0000_0000;       //  nop (delay slot)
+                rom[16] = 32'h3C09_BFC0;       // lui   t1, 0xBFC0     (fetched through kuseg)
+                rom[17] = 32'h3529_0080;       // ori   t1, t1, 0x0080 (rom[32] in kseg1)
+                rom[18] = 32'h4089_F000;       // mtc0  t1, ErrorEPC
+                rom[22] = 32'h4200_0018;       // eret                 (to ErrorEPC)
+                rom[32] = 32'h4011_6000;       // mfc0  s1, Status     (ERL clear)
+                rom[36] = 32'h2407_0001;       // addiu a3, zero, 1
+                rom[37] = 32'h1000_FFFF;       // b .
+                load_handler(128);             // BFC0_0200 refill vector: must not run
+                load_handler(224);             // BFC0_0380 general vector: must not run
+            end
         endcase
         repeat (5) @(posedge clk);
         rst_n <= 1'b1;
-        repeat (600) @(posedge clk);
+        repeat ((TEST >= 8) ? 1200 : 600) @(posedge clk);
         case (TEST)
             0: begin
                 check(gpr(9)  == 32'h0040_0000, $sformatf("fetch miss: EPC = faulting PC (%08h)", gpr(9)));
@@ -218,6 +369,55 @@ module mips32_1_exception_env #(parameter int TEST = 0) (
                 check(gpr(15) == 32'd0,         $sformatf("moves: mfhi after mult = 0 (%08h)", gpr(15)));
                 check(hi() == 32'd0 && lo() == 32'd35, $sformatf("moves: Hi:Lo = 0:35 (%08h:%08h)", hi(), lo()));
             end
+            8: begin
+                check(exc_count == 0,           $sformatf("divide: no exception (%0d taken, Cause %08h)", exc_count, gpr(11)));
+                check(gpr(8)  == 32'd14,        $sformatf("divide: 100 / 7 = 14, mflo right after the div (%08h)", gpr(8)));
+                check(gpr(9)  == 32'd2,         $sformatf("divide: 100 %% 7 = 2 (%08h)", gpr(9)));
+                check(gpr(10) == -32'sd14,      $sformatf("divide: -100 / 7 = -14 (%08h)", gpr(10)));
+                check(gpr(11) == -32'sd2,       $sformatf("divide: -100 %% 7 = -2 (%08h)", gpr(11)));
+                check(gpr(12) == 32'h55,        $sformatf("divide: instruction held behind the div runs (%08h)", gpr(12)));
+                check(gpr(13) == 32'h2492_4924, $sformatf("divu: 0xFFFFFFFF / 7 = 0x24924924 (%08h)", gpr(13)));
+                check(gpr(14) == 32'd3,         $sformatf("divu: 0xFFFFFFFF %% 7 = 3 (%08h)", gpr(14)));
+                check(gpr(15) == 32'h7FFF_FFFF, $sformatf("divu: back to back, forwarded divisor: 0x7FFFFFFF (%08h)", gpr(15)));
+                check(gpr(18) == 32'd1,         $sformatf("divu: back to back remainder = 1 (%08h)", gpr(18)));
+                check(gpr(20) == 32'd14,        $sformatf("divide: delay-slot div runs, wrong-path divu does not (%08h)", gpr(20)));
+                check(div_hold_cycles == 6 * 33, $sformatf("divide: 6 divides held EX 33 cycles each (%0d)", div_hold_cycles));
+            end
+            9: begin
+                check(exc_count == 1,           $sformatf("int on div: one interrupt taken (%0d)", exc_count));
+                check(gpr(9)  == MACC_PC + 4,   $sformatf("int on div: taken on the next instruction, EPC = %08h (%08h)", MACC_PC + 4, gpr(9)));
+                check(gpr(11)[6:2] == 5'd0,     $sformatf("int on div: ExcCode = Int (%0d)", gpr(11)[6:2]));
+                check(gpr(12) == 32'd14,        $sformatf("int on div: mflo after ERET = 14 (%08h)", gpr(12)));
+                check(gpr(13) == 32'd2,         $sformatf("int on div: mfhi = 2 (%08h)", gpr(13)));
+                check(div_hold_cycles == 33,    $sformatf("int on div: the div ran once, 33 hold cycles (%0d)", div_hold_cycles));
+            end
+            10: begin
+                check(exc_count == 0,           $sformatf("fpu stall: no exception (%0d taken, Cause %08h)", exc_count, gpr(11)));
+                check(dwr_count == 1,           $sformatf("fpu stall: the store behind MUL.S reaches the bus once (%0d)", dwr_count));
+                check(gpr(6) == 32'd1,          $sformatf("fpu stall: the next instruction runs once, a2 = 1 (%08h)", gpr(6)));
+                check(gpr(10) == 32'h4000_0000, $sformatf("fpu stall: 1.0 x 2.0 written once, mfc1 reads 2.0 (%08h)", gpr(10)));
+                check(fp_hold_cycles == 48,     $sformatf("fpu stall: MUL.S and ADD.S each held in EX for 24 cycles plus their last (%0d)", fp_hold_cycles));
+                check(gpr(13) == 32'h4080_0000, $sformatf("fpu: add.s 2.0 + 2.0 = 4.0 (%08h)", gpr(13)));
+            end
+            11: begin
+                automatic logic [31:0] expect_w [8] = '{32'h1122_33AA, 32'h1122_AABB, 32'h11AA_BBCC, 32'hAABB_CCDD,
+                                                        32'hAABB_CCDD, 32'hBBCC_DD44, 32'hCCDD_3344, 32'hDD22_3344};
+                check(exc_count == 0,           $sformatf("swl/swr: no exception (%0d taken, Cause %08h)", exc_count, gpr(11)));
+                for (int w = 0; w < 8; w++)
+                    check(dmem[w] == expect_w[w], $sformatf("%s offset %0d: word %08h (%08h)",
+                          (w < 4) ? "swl" : "swr", w % 4, expect_w[w], dmem[w]));
+                check(dmem[8] == 32'h1122_3344, $sformatf("swl/swr: the next word is untouched (%08h)", dmem[8]));
+                check(dwr_count == 10,          $sformatf("swl/swr: 10 bus writes, two for the 3-byte cases (%0d)", dwr_count));
+            end
+            12: begin
+                check(exc_count == 0,           $sformatf("erl: no exception (%0d taken, Cause %08h)", exc_count, gpr(11)));
+                check(gpr(16) == 32'h0040_0004, $sformatf("erl: Status after reset = BEV | ERL (%08h)", gpr(16)));
+                check(dmem[0] == 32'h0000_005A, $sformatf("erl: kuseg store reaches physical 0x100 (%08h)", dmem[0]));
+                check(gpr(6) == 32'h0000_005A,  $sformatf("erl: kuseg load reads it back (%08h)", gpr(6)));
+                check(gpr(9) == 32'hBFC0_0080,  $sformatf("erl: code fetched through kuseg ran (t1 = %08h)", gpr(9)));
+                check(gpr(7) == 32'd1,          $sformatf("erl: ERET returned to ErrorEPC (a3 = %08h)", gpr(7)));
+                check(gpr(17) == 32'h0040_0000, $sformatf("erl: ERET cleared ERL (Status %08h)", gpr(17)));
+            end
             7: begin
                 check(exc_count == 1,           $sformatf("break: one exception taken (%0d)", exc_count));
                 check(gpr(9)  == 32'hBFC0_0000, $sformatf("break: EPC = BREAK PC (%08h)", gpr(9)));
@@ -235,7 +435,7 @@ module mips32_1_exception_env #(parameter int TEST = 0) (
 endmodule
 
 module mips32_1_exception_tb;
-    localparam int N = 8;
+    localparam int N = 13;
     logic [N-1:0] done;
     int           pass [N];
     int           fail [N];
@@ -248,6 +448,11 @@ module mips32_1_exception_tb;
     mips32_1_exception_env #(.TEST(5)) u_env_pref       (done[5], pass[5], fail[5]);
     mips32_1_exception_env #(.TEST(6)) u_env_moves      (done[6], pass[6], fail[6]);
     mips32_1_exception_env #(.TEST(7)) u_env_break      (done[7], pass[7], fail[7]);
+    mips32_1_exception_env #(.TEST(8)) u_env_divide     (done[8], pass[8], fail[8]);
+    mips32_1_exception_env #(.TEST(9)) u_env_int_div    (done[9], pass[9], fail[9]);
+    mips32_1_exception_env #(.TEST(10)) u_env_fpu_stall (done[10], pass[10], fail[10]);
+    mips32_1_exception_env #(.TEST(11)) u_env_swl_swr   (done[11], pass[11], fail[11]);
+    mips32_1_exception_env #(.TEST(12)) u_env_erl_reset (done[12], pass[12], fail[12]);
 
     initial begin
         wait (&done);

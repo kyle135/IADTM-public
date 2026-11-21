@@ -1,8 +1,9 @@
 #include <stdint.h>
 
 // APB peripheral window: physical 0x1000_0000, 64-byte slots (HADDR[8:6]), used
-// through kseg1 (0xB000_0000, unmapped and uncached); a kuseg address would need a
-// TLB entry. UART is slot 2 => 0xB000_0080.
+// through kseg1 (0xB000_0000, unmapped and uncached). kuseg is unmapped only while
+// Status.ERL is set, so kseg1 keeps working after a kernel clears ERL. UART is slot 2
+// => 0xB000_0080.
 #define UART_BASE_ADDR   ((uintptr_t)0xB0000080u)
 #define UART_TXDATA_OFF  ((uintptr_t)0x00u)
 #define UART_BAUD_OFF    ((uintptr_t)0x04u)

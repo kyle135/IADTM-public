@@ -74,7 +74,8 @@ module coprocessor_0_interrupt_tb;
             .tlb_index(),
             .tlb_entry_hi(),
             .tlb_entry_lo(),
-            .tlb_asid()
+            .tlb_asid(),
+            .o_status_erl()
         );
     end
 
@@ -113,7 +114,8 @@ module coprocessor_0_interrupt_tb;
         .tlb_index(),
         .tlb_entry_hi(),
         .tlb_entry_lo(),
-        .tlb_asid()
+        .tlb_asid(),
+        .o_status_erl()
     );
 
     task automatic check(input string label_text, input bit condition);
