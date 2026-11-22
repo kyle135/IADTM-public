@@ -71,13 +71,25 @@ class mips32_1_predictor extends uvm_subscriber #(mips32_1_sequence_item);
 
     // Program order (VER-036): the PC the next commit should have. A branch or jump makes
     // its delay slot next and then its target (taken) or the word after the delay slot;
-    // ERET goes to ErrorEPC while Status.ERL is set, else to EPC; a core reset to the reset vector. After an exception entry the
-    // next commit (in the handler) is taken as given.
+    // ERET goes to ErrorEPC while Status.ERL is set, else to EPC; a core reset to the
+    // reset vector; an exception entry to its vector (VER-038). Only after a TLB
+    // exception, which no program should take, is the next commit taken as given.
     logic [A-1:0] next_pc;
     bit           next_pc_known;
     bit           ds_pending;          // the next commit is a branch's delay slot
     bit           ds_taken;            //   and that branch was taken
     logic [A-1:0] ds_target;           //   to here
+
+    // Exceptions (VER-038). The instruction memory the driver loads (MIPS_OP_LOAD_IMEM,
+    // keyed by physical address like the driver's) gives the word at the PC an exception
+    // names, so the model can say which exception that instruction should take.
+    logic [D-1:0] pred_imem [logic [A-1:0]];
+    logic [D-1:0] cp0_ebase;           // EBase {15,1}: only [29:12] is writable
+    bit           wb_pred_dontcare[int unsigned]; // a CP0 read the model does not follow
+    int unsigned  exc_checked_count;   // exception entries checked against the model
+    int unsigned  exc_int_count;       //   of which interrupts
+    int unsigned  exc_error_count;     // exceptions taken wrongly or with wrong state
+    int unsigned  exc_missed_count;    // instructions that committed but should have faulted
 
     virtual mips32_1_interface mips_intf;   // watched for core resets
 
@@ -125,6 +137,8 @@ class mips32_1_predictor extends uvm_subscriber #(mips32_1_sequence_item);
         ll_word_addr = {(A-2){1'b0}};
         hi = {D{1'b0}};
         lo = {D{1'b0}};
+        cp0_reg[12] = 32'h0040_0004; // Status: BEV and ERL set at reset
+        cp0_ebase   = 32'h8000_0000;
         pc = 32'h1FC0_0000;
         next_pc = 32'hBFC0_0000;
         next_pc_known = 1'b1;
@@ -136,6 +150,7 @@ class mips32_1_predictor extends uvm_subscriber #(mips32_1_sequence_item);
         wb_actual_pending_by_id.delete();
         wb_pred_old_val.delete();
         wb_pred_count_read.delete();
+        wb_pred_dontcare.delete();
         wb_pred_next_id = 0;
     endfunction : restart_core
 
@@ -157,6 +172,7 @@ class mips32_1_predictor extends uvm_subscriber #(mips32_1_sequence_item);
             wb_pred_by_id.delete(id);
             wb_pred_old_val.delete(id);
             wb_pred_count_read.delete(id);
+            wb_pred_dontcare.delete(id);
         end
         foreach (wb_actual_pending_by_id[id]) begin
             if (id >= before_id) continue;
@@ -184,39 +200,233 @@ class mips32_1_predictor extends uvm_subscriber #(mips32_1_sequence_item);
         return {pa[A-1:2], 2'b00};
     endfunction : phys_word
 
-    // Data the driver preloads (MIPS_OP_LOAD_DMEM) is what loads read before any store.
+    // Data the driver preloads (MIPS_OP_LOAD_DMEM) is what loads read before any store;
+    // the program it loads (MIPS_OP_LOAD_IMEM) is what the core fetches.
     virtual function void write_seq(input mips32_1_sequence_item t);
         if (t.op == MIPS_OP_LOAD_DMEM)
             pred_dmem[phys_word(t.address)] = t.data;
+        else if (t.op == MIPS_OP_LOAD_IMEM)
+            pred_imem[t.address] = t.data;
     endfunction : write_seq
 
-    // Exception entry writes EPC, Cause.BD/ExcCode and, for address faults, BadVAddr.
-    // ERET returns to ErrorEPC and clears Status.ERL while ERL is set, else returns to EPC.
+    // The word the core fetches at virtual address `va`: the driver answers an address
+    // it was never given with 0 (NOP).
+    function logic [D-1:0] imem_word(input logic [A-1:0] va);
+        logic [A-1:0] pa = phys_word(va);
+        return pred_imem.exists(pa) ? pred_imem[pa] : '0;
+    endfunction : imem_word
+
+    //-------------------------------------------------------------------------
+    // Synchronous exceptions (VER-038)
+    //-------------------------------------------------------------------------
+    // The exception `instr` takes with the model's registers as they are before it runs,
+    // or none. Codes are Cause.ExcCode values. Traps, overflow, address errors and the
+    // reserved REGIMM and SPECIAL2 encodings follow MIPS32 Release 1, which Config.AR
+    // reports. Elsewhere Reserved Instruction follows the instructions this core
+    // implements (mips32_1 README): it has no MOVCI, LDC1/SDC1 or WAIT and raises RI for
+    // them, and it takes MFHC1/MTHC1. Not predicted: Coprocessor Unusable (the core has
+    // none), FPE, and address errors from user mode (every program runs in kernel mode).
+    function bit predict_sync_exc(input logic [D-1:0] instr, output logic [4:0] code,
+                                  output logic [A-1:0] bad_vaddr);
+        logic [5:0]   op    = instr[31:26];
+        logic [4:0]   rs    = instr[25:21];
+        logic [4:0]   rt    = instr[20:16];
+        logic [5:0]   funct = instr[5:0];
+        logic [D-1:0] a     = gpr[instr[25:21]];
+        logic [D-1:0] b     = gpr[instr[20:16]];
+        logic [D-1:0] simm  = {{16{instr[15]}}, instr[15:0]};
+        logic [A-1:0] ea    = a + simm;
+        logic [D-1:0] sum;
+        code      = 5'd0;
+        bad_vaddr = ea;
+        case (op)
+            6'h00: begin    // SPECIAL
+                case (funct)
+                    6'h0C: code = 5'd8;     // SYSCALL: Sys
+                    6'h0D: code = 5'd9;     // BREAK: Bp
+                    6'h20: begin            // ADD: Ov on signed overflow
+                        sum = a + b;
+                        if ((a[31] == b[31]) && (sum[31] != a[31])) code = 5'd12;
+                    end
+                    6'h22: begin            // SUB
+                        sum = a - b;
+                        if ((a[31] != b[31]) && (sum[31] != a[31])) code = 5'd12;
+                    end
+                    6'h30: if ($signed(a) >= $signed(b)) code = 5'd13;  // TGE
+                    6'h31: if (a >= b)                   code = 5'd13;  // TGEU
+                    6'h32: if ($signed(a) <  $signed(b)) code = 5'd13;  // TLT
+                    6'h33: if (a <  b)                   code = 5'd13;  // TLTU
+                    6'h34: if (a == b)                   code = 5'd13;  // TEQ
+                    6'h36: if (a != b)                   code = 5'd13;  // TNE
+                    6'h00, 6'h02, 6'h03, 6'h04, 6'h06, 6'h07,   // shifts
+                    6'h08, 6'h09, 6'h0A, 6'h0B, 6'h0F,          // JR JALR MOVZ MOVN SYNC
+                    6'h10, 6'h11, 6'h12, 6'h13,                 // MFHI MTHI MFLO MTLO
+                    6'h18, 6'h19, 6'h1A, 6'h1B,                 // MULT MULTU DIV DIVU
+                    6'h21, 6'h23, 6'h24, 6'h25, 6'h26, 6'h27,   // ADDU SUBU AND OR XOR NOR
+                    6'h2A, 6'h2B: ;                             // SLT SLTU
+                    default: code = 5'd10;
+                endcase
+            end
+            6'h01: begin    // REGIMM
+                case (rt)
+                    5'h00, 5'h01, 5'h02, 5'h03,                 // BLTZ BGEZ BLTZL BGEZL
+                    5'h10, 5'h11, 5'h12, 5'h13,                 // ... AL and ALL forms
+                    5'h1F: ;                                    // SYNCI (this core has it)
+                    5'h08: if ($signed(a) >= $signed(simm)) code = 5'd13;   // TGEI
+                    5'h09: if (a >= simm)                   code = 5'd13;   // TGEIU
+                    5'h0A: if ($signed(a) <  $signed(simm)) code = 5'd13;   // TLTI
+                    5'h0B: if (a <  simm)                   code = 5'd13;   // TLTIU
+                    5'h0C: if (a == simm)                   code = 5'd13;   // TEQI
+                    5'h0E: if (a != simm)                   code = 5'd13;   // TNEI
+                    default: code = 5'd10;
+                endcase
+            end
+            6'h08: begin    // ADDI
+                sum = a + simm;
+                if ((a[31] == simm[31]) && (sum[31] != a[31])) code = 5'd12;
+            end
+            6'h1C: begin    // SPECIAL2: MADD MADDU MUL MSUB MSUBU CLZ CLO
+                if (!(funct inside {6'h00, 6'h01, 6'h02, 6'h04, 6'h05, 6'h20, 6'h21}))
+                    code = 5'd10;
+            end
+            6'h23, 6'h30, 6'h31: if (ea[1:0] != 2'b00) code = 5'd4;   // LW LL LWC1: AdEL
+            6'h21, 6'h25:        if (ea[0])            code = 5'd4;   // LH LHU
+            6'h2B, 6'h38, 6'h39: if (ea[1:0] != 2'b00) code = 5'd5;   // SW SC SWC1: AdES
+            6'h29:               if (ea[0])            code = 5'd5;   // SH
+            6'h10: begin    // COP0: MFC0, MTC0, and CO-format ERET and TLB operations
+                if (!((rs == 5'h00) || (rs == 5'h04) ||
+                      ((rs == 5'h10) && (funct inside {6'h01, 6'h02, 6'h06, 6'h08, 6'h18}))))
+                    code = 5'd10;
+            end
+            6'h11: begin    // COP1: MFC1 CFC1 MFHC1 MTC1 CTC1 MTHC1, BC1F/BC1T, S and W formats
+                if (!((rs inside {5'h00, 5'h02, 5'h03, 5'h04, 5'h06, 5'h07, 5'h10, 5'h14}) ||
+                      ((rs == 5'h08) && !instr[17])))
+                    code = 5'd10;
+            end
+            6'h02, 6'h03, 6'h04, 6'h05, 6'h06, 6'h07,           // J JAL BEQ BNE BLEZ BGTZ
+            6'h09, 6'h0A, 6'h0B, 6'h0C, 6'h0D, 6'h0E, 6'h0F,    // ADDIU .. LUI
+            6'h14, 6'h15, 6'h16, 6'h17,                         // branch likely
+            6'h20, 6'h22, 6'h24, 6'h26,                         // LB LWL LBU LWR
+            6'h28, 6'h2A, 6'h2E,                                // SB SWL SWR
+            6'h2F, 6'h33: ;                                     // CACHE PREF
+            default: code = 5'd10;
+        endcase
+        return (code != 5'd0);
+    endfunction : predict_sync_exc
+
+    // Exception entry. The faulting instruction is the one program order makes next; it
+    // does not commit. EPC is its PC, or the branch's when it is a delay slot (Cause.BD).
+    // The ExcCode must be the one the model predicts for that instruction, or an
+    // interrupt the model's Status allows; address errors write BadVAddr with the
+    // address, and nothing else writes it. The handler's first commit must be at the
+    // vector: BEV ? 0xBFC0_0200 : EBase, plus 0x200 for an interrupt with Cause.IV set,
+    // else 0x180. The model then writes EPC and Cause.BD unless Status.EXL was already
+    // set, Cause.ExcCode, BadVAddr, and sets EXL. ERET returns to ErrorEPC and clears
+    // ERL while ERL is set, else returns to EPC and clears EXL.
     virtual function void write_exc(input mips32_1_sequence_item t);
+        logic [D-1:0] status;
+        logic [A-1:0] fault_pc;
+        logic [A-1:0] exp_epc;
+        logic [D-1:0] instr;
+        logic [4:0]   p_code;
+        logic [A-1:0] p_bad;
+        bit           p_sync;
+        bit           int_ok;
+        bit           bad;
+        string        where;
+        status = cp0_reg[12];
         `uvm_info("mips32_1_predictor", t.exc_eret ? $sformatf("ERET to %08h",
-                  cp0_reg[12][2] ? cp0_reg[30] : cp0_reg[14]) :
+                  status[2] ? cp0_reg[30] : cp0_reg[14]) :
                   $sformatf("exception: ExcCode %0d, EPC %08h, BD %0b, BadVAddr %08h (%s)",
                             t.exc_code, t.exc_epc, t.exc_bd, t.exc_bad_vaddr,
                             t.exc_bad_vaddr_we ? "written" : "unchanged"), UVM_HIGH)
-        ds_pending = 1'b0;
         if (t.exc_eret) begin
-            next_pc       = cp0_reg[12][2] ? cp0_reg[30] : cp0_reg[14];
+            next_pc       = status[2] ? cp0_reg[30] : cp0_reg[14];
             next_pc_known = 1'b1;
-            cp0_reg[12][2] = 1'b0;
+            ds_pending    = 1'b0;
+            if (status[2]) cp0_reg[12][2] = 1'b0;
+            else           cp0_reg[12][1] = 1'b0;
             return;
         end
+
+        if (next_pc_known) begin
+            fault_pc = next_pc;
+            exp_epc  = ds_pending ? pc : fault_pc;
+            instr    = imem_word(fault_pc);
+            p_sync   = predict_sync_exc(instr, p_code, p_bad);
+            int_ok   = status[0] && !status[1] && !status[2] && (status[15:8] != 8'h00);
+            where    = $sformatf("PC %08h, instruction %08h", fault_pc, instr);
+            bad      = 1'b0;
+            exc_checked_count++;
+            if ((t.exc_epc !== exp_epc) || (t.exc_bd !== ds_pending)) begin
+                bad = 1'b1;
+                `uvm_error("mips32_1_predictor", $sformatf(
+                    "Exception at %s: EPC %08h BD %0b, expected EPC %08h BD %0b",
+                    where, t.exc_epc, t.exc_bd, exp_epc, ds_pending))
+            end
+            if (t.exc_code == 5'd0) begin
+                exc_int_count++;
+                if (!int_ok) begin
+                    bad = 1'b1;
+                    `uvm_error("mips32_1_predictor", $sformatf(
+                        "Interrupt taken at %s while Status %08h masks it", where, status))
+                end
+            end
+            else if (!p_sync) begin
+                bad = 1'b1;
+                `uvm_error("mips32_1_predictor", $sformatf(
+                    "Exception ExcCode %0d taken at %s: the instruction takes none", t.exc_code, where))
+            end
+            else if (t.exc_code != p_code) begin
+                bad = 1'b1;
+                `uvm_error("mips32_1_predictor", $sformatf(
+                    "Exception at %s: ExcCode %0d, expected %0d", where, t.exc_code, p_code))
+            end
+            if ((t.exc_code inside {5'd4, 5'd5}) && (t.exc_code == p_code)) begin
+                if (!t.exc_bad_vaddr_we || (t.exc_bad_vaddr !== p_bad)) begin
+                    bad = 1'b1;
+                    `uvm_error("mips32_1_predictor", $sformatf(
+                        "Address error at %s: BadVAddr %08h (%s), expected %08h", where,
+                        t.exc_bad_vaddr, t.exc_bad_vaddr_we ? "written" : "not written", p_bad))
+                end
+            end
+            else if (t.exc_bad_vaddr_we && !(t.exc_code inside {5'd1, 5'd2, 5'd3, 5'd4, 5'd5})) begin
+                bad = 1'b1;
+                `uvm_error("mips32_1_predictor", $sformatf(
+                    "Exception ExcCode %0d at %s wrote BadVAddr", t.exc_code, where))
+            end
+            if (bad) exc_error_count++;
+        end
+        else
+            `uvm_info("mips32_1_predictor", $sformatf(
+                "exception ExcCode %0d at EPC %08h not checked: program order unknown",
+                t.exc_code, t.exc_epc), UVM_LOW)
+
         // No program here maps an address through the TLB, so a TLB exception means one
-        // used a kuseg address after clearing Status.ERL; the handler would restart the program and the
-        // test would quietly skip what follows.
+        // used a kuseg address after clearing Status.ERL; the handler would restart the
+        // program and the test would quietly skip what follows.
         if (t.exc_code inside {5'd1, 5'd2, 5'd3})
             `uvm_error("mips32_1_predictor", $sformatf(
                 "Unexpected TLB exception (ExcCode %0d) at EPC %08h, BadVAddr %08h: no program maps kuseg",
                 t.exc_code, t.exc_epc, t.exc_bad_vaddr))
-        cp0_reg[14]      = t.exc_epc;
-        cp0_reg[13][31]  = t.exc_bd;
+
+        // Take the core's values, so one fault gives one error.
+        if (!status[1]) begin
+            cp0_reg[14]     = t.exc_epc;
+            cp0_reg[13][31] = t.exc_bd;
+        end
         cp0_reg[13][6:2] = t.exc_code;
+        cp0_reg[12][1]   = 1'b1;
         if (t.exc_bad_vaddr_we) cp0_reg[8] = t.exc_bad_vaddr;
-        next_pc_known = 1'b0;
+
+        ds_pending = 1'b0;
+        if (t.exc_code inside {5'd1, 5'd2, 5'd3})
+            next_pc_known = 1'b0;   // the refill vector also depends on the TLB
+        else begin
+            next_pc = (status[22] ? 32'hBFC0_0200 : {2'b10, cp0_ebase[29:12], 12'h000})
+                    + (((t.exc_code == 5'd0) && cp0_reg[13][23]) ? 32'h200 : 32'h180);
+            next_pc_known = 1'b1;
+        end
     endfunction : write_exc
 
     //-------------------------------------------------------------------------
@@ -236,6 +446,7 @@ class mips32_1_predictor extends uvm_subscriber #(mips32_1_sequence_item);
         hi = {D{1'b0}};
         lo = {D{1'b0}};
         cp0_reg[12] = 32'h0040_0004; // Status: BEV and ERL set at reset
+        cp0_ebase   = 32'h8000_0000;
         pc = 32'h1FC0_0000; // Reset vector
         next_pc = 32'hBFC0_0000;
         next_pc_known = 1'b1;
@@ -243,7 +454,15 @@ class mips32_1_predictor extends uvm_subscriber #(mips32_1_sequence_item);
         instr_count = 0;
         pass_count  = 0;
         fail_count  = 0;
+        exc_checked_count = 0;
+        exc_int_count     = 0;
+        exc_error_count   = 0;
+        exc_missed_count  = 0;
         pred_dmem.delete();
+        pred_imem.delete();
+        // The driver's boot stub at the reset vector: j 0xBFC0_0200; nop
+        pred_imem[32'h1FC0_0000] = 32'h0BF0_0080;
+        pred_imem[32'h1FC0_0004] = 32'h0000_0000;
         pred_wb_c_val = 1'b0;
         pred_wb_c_adr = 5'd0;
         pred_wb_c_dat = '0;
@@ -293,8 +512,12 @@ class mips32_1_predictor extends uvm_subscriber #(mips32_1_sequence_item);
     bit is_branch;
     bit br_taken;
     logic [A-1:0] br_target;
+    logic [4:0]   p_code;
+    logic [A-1:0] p_bad;
+    bit dontcare;
     begin
         count_read = 1'b0;
+        dontcare   = 1'b0;
         expected = mips32_1_sequence_item::type_id::create("expected");
 
         // One call per committed instruction (VER-036); its retire ID is the commit's
@@ -340,6 +563,14 @@ class mips32_1_predictor extends uvm_subscriber #(mips32_1_sequence_item);
         instr_count++;
         `uvm_info("mips32_1_predictor", $sformatf("commit %0d: PC %08h instruction %08h",
                   commit_id, this_pc, instruction), UVM_HIGH)
+
+        // An instruction that should fault does not commit (VER-038).
+        if (predict_sync_exc(instruction, p_code, p_bad)) begin
+            exc_missed_count++;
+            `uvm_error("mips32_1_predictor", $sformatf(
+                "Commit %0d, PC %08h, instruction %08h committed; it should take ExcCode %0d",
+                commit_id, this_pc, instruction, p_code))
+        end
 
         // Program order. Branch conditions use the registers before this instruction.
         // Following from the observed PC, a wrong turn mismatches once.
@@ -651,13 +882,28 @@ class mips32_1_predictor extends uvm_subscriber #(mips32_1_sequence_item);
                     write_gpr(rt, 32'd0);
                 ll_valid = 1'b0;
             end
+            // CP0 moves name {rd, sel}. The model follows the sel-0 registers it writes,
+            // PRId (read-only), and EBase's writable field; another read (Config, Random,
+            // the performance counters) takes the core's value.
             COP0_OP: begin
                 case (cop_rs)
                     5'd0: begin
-                        write_gpr(rt, cp0_reg[rd]);
-                        count_read = (rd == 5'd9);
+                        case ({rd, instruction[2:0]})
+                            {5'd15, 3'd0}: write_gpr(rt, coprocessor_0_hdl_pkg::CP0_PRID_VALUE);
+                            {5'd15, 3'd1}: write_gpr(rt, {cp0_ebase[31:12], 12'h000});
+                            default: begin
+                                write_gpr(rt, cp0_reg[rd]);
+                                count_read = (rd == 5'd9) && (instruction[2:0] == 3'd0);
+                                dontcare   = (instruction[2:0] != 3'd0) || (rd inside {5'd1, 5'd16});
+                            end
+                        endcase
                     end
-                    5'd4: cp0_reg[rd] = gpr[rt];
+                    5'd4: begin
+                        if ({rd, instruction[2:0]} == {5'd15, 3'd1})
+                            cp0_ebase[29:12] = gpr[rt][29:12];
+                        else if ((instruction[2:0] == 3'd0) && !(rd inside {5'd1, 5'd15, 5'd16}))
+                            cp0_reg[rd] = gpr[rt];
+                    end
                     default: begin end
                 endcase
             end
@@ -696,6 +942,7 @@ class mips32_1_predictor extends uvm_subscriber #(mips32_1_sequence_item);
             expected_wb_id = commit_id;
             wb_pred_old_val[expected_wb_id] = gpr_before[pred_wb_c_adr];
             if (count_read) wb_pred_count_read[expected_wb_id] = 1'b1;
+            if (dontcare)   wb_pred_dontcare[expected_wb_id]   = 1'b1;
             expected_wb.wb_c_val = 1'b1;
             expected_wb.wb_c_adr = pred_wb_c_adr;
             expected_wb.wb_c_dat = pred_wb_c_dat;
@@ -742,6 +989,9 @@ class mips32_1_predictor extends uvm_subscriber #(mips32_1_sequence_item);
             if (wb_pred_count_read.exists(actual_id) && (expected_wb.wb_c_adr == t.wb_c_adr)
                 && ((t.wb_c_dat - expected_wb.wb_c_dat) <= COUNT_SLACK))
                 expected_wb.wb_c_dat = t.wb_c_dat;
+            // A CP0 register the model does not follow: the destination still has to match.
+            if (wb_pred_dontcare.exists(actual_id) && (expected_wb.wb_c_adr == t.wb_c_adr))
+                expected_wb.wb_c_dat = t.wb_c_dat;
             wb_expected_port.write(expected_wb);
             wb_align_match_count++;
             // Take the core's result, so a wrong value mismatches once rather than again
@@ -752,6 +1002,7 @@ class mips32_1_predictor extends uvm_subscriber #(mips32_1_sequence_item);
             wb_pred_by_id.delete(actual_id);
             wb_pred_old_val.delete(actual_id);
             wb_pred_count_read.delete(actual_id);
+            wb_pred_dontcare.delete(actual_id);
             return;
         end
 
@@ -799,6 +1050,9 @@ class mips32_1_predictor extends uvm_subscriber #(mips32_1_sequence_item);
                 wb_align_pending_resolved_count, wb_align_miss_count,
                 wb_actual_seen_count, wb_pred_by_id.num(), wb_actual_pending_by_id.num(),
                 core_reset_count), UVM_LOW)
+        `uvm_info("mips32_1_predictor",
+            $sformatf("Exceptions: checked=%0d (interrupts %0d) wrong=%0d missed=%0d",
+                exc_checked_count, exc_int_count, exc_error_count, exc_missed_count), UVM_LOW)
     endfunction : report_phase
 
 endclass : mips32_1_predictor

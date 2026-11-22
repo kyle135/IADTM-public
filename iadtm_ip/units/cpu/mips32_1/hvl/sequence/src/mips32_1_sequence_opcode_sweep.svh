@@ -197,12 +197,10 @@ class mips32_1_sequence_opcode_sweep extends uvm_sequence #(mips32_1_sequence_it
         program_mem.push_back({6'h10, 5'b10000, 5'd0, 5'd0, 5'd0, 6'b000010}); // TLBWI
         program_mem.push_back({6'h10, 5'b10000, 5'd0, 5'd0, 5'd0, 6'b000110}); // TLBWR
 
-        //---------------------------------------------------------------------
-        // Exception/trap encodings (smoke decode)
-        //---------------------------------------------------------------------
-        program_mem.push_back({SPECIAL_OP, 20'd0, SYSCALL_FUNC});
-        program_mem.push_back({SPECIAL_OP, 20'd0, BREAK_FUNC});
-        program_mem.push_back({SPECIAL_OP, 5'd1, 5'd2, 5'd0, 5'd0, TEQ});
+        // SYSCALL, BREAK and the traps are in mips32_1_sequence_exception (VER-038).
+        // Here the first of them vectored to 0x1FC0_0380, which is inside this program,
+        // so the sweep ran on from there into the same SYSCALL until the run ended, and
+        // BREAK and TEQ never executed.
 
         // Padding for jump targets and drain
         repeat (20) program_mem.push_back(32'h0000_0000);
