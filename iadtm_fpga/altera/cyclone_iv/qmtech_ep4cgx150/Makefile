@@ -230,10 +230,10 @@ dcache_board_check:
 	@$(MAKE) --no-print-directory stage0_boot_check STAGE0_RUNS=dctest:dcache:f \
 	    STAGE0_OBJ=obj_stage0_boot_nodc STAGE0_VFLAGS=-GDCACHE_ENABLE=0
 
-# sw/src/perfcnt.c (FEAT-026, CP0 performance counters) on cores 0 and 1, D-caches on and off
+# sw/src/perfcnt.c (FEAT-026 performance counters, FEAT-044 PRId/Config) on all four cores, D-caches on and off
 perfcnt_board_check:
-	@$(MAKE) --no-print-directory stage0_boot_check STAGE0_RUNS=perfcnt:perfcnt:3
-	@$(MAKE) --no-print-directory stage0_boot_check STAGE0_RUNS=perfcnt:perfcnt:3 \
+	@$(MAKE) --no-print-directory stage0_boot_check STAGE0_RUNS=perfcnt:perfcnt:f
+	@$(MAKE) --no-print-directory stage0_boot_check STAGE0_RUNS=perfcnt:perfcnt:f \
 	    STAGE0_OBJ=obj_stage0_boot_nodc STAGE0_VFLAGS=-GDCACHE_ENABLE=0
 
 # sw/src/fetchcpi.c (FEAT-039/042) on core 0 in fpga_top: cycles to compare with the board

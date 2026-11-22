@@ -41,6 +41,7 @@ package coprocessor_0_hdl_pkg;
 	localparam logic [CP0_ADDR_W-1:0] CP0_PRID       = {5'd15, 3'd0};  // 8'h78
 	localparam logic [CP0_ADDR_W-1:0] CP0_EBASE      = {5'd15, 3'd1};  // 8'h79
 	localparam logic [CP0_ADDR_W-1:0] CP0_CONFIG     = {5'd16, 3'd0};  // 8'h80
+	localparam logic [CP0_ADDR_W-1:0] CP0_CONFIG1    = {5'd16, 3'd1};  // 8'h81  (FEAT-044)
 	localparam logic [CP0_ADDR_W-1:0] CP0_LLADDR     = {5'd17, 3'd0};  // 8'h88
 	localparam logic [CP0_ADDR_W-1:0] CP0_WATCHLO    = {5'd18, 3'd0};  // 8'h90
 	localparam logic [CP0_ADDR_W-1:0] CP0_WATCHHI    = {5'd19, 3'd0};  // 8'h98
@@ -119,4 +120,15 @@ package coprocessor_0_hdl_pkg;
 	localparam logic [11:0] CP0_OFFSET_TLBREFILL  = 12'h000;
 	localparam logic [11:0] CP0_OFFSET_GENERAL    = 12'h180;
 	localparam logic [11:0] CP0_OFFSET_INTERRUPT  = 12'h200;
+
+	//-------------------------------------------------------------------------
+	// Identification and configuration (FEAT-044)
+	//   PRId {15,0}: CompanyID [23:16] 0x49 ('I', IADTM: not a MIPS-assigned
+	//   company), ProcessorID [15:8] 0x01 (mips32_1), Revision [7:0] 0x01.
+	//   Config {16,0}: K0 [2:0] is writable; 2 makes kseg0 uncached. It resets
+	//   to 3 (cacheable), the behaviour before Config existed.
+	//-------------------------------------------------------------------------
+	localparam logic [31:0] CP0_PRID_VALUE        = 32'h0049_0101;
+	localparam logic [2:0]  CP0_CONFIG_K0_RESET   = 3'd3;
+	localparam logic [2:0]  CP0_CONFIG_K0_UNCACHED = 3'd2;
 endpackage : coprocessor_0_hdl_pkg

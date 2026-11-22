@@ -48,6 +48,8 @@
 //                    v2.2  2026-11-21  KDG  FEAT-026: performance counters PerfCtl0/PerfCnt0
 //                                           {25,0}/{25,1} and PerfCtl1/PerfCnt1 {25,2}/{25,3};
 //                                           Cause.PCI and IP7 on counter bit 31 with IE.
+//                    v2.3  2026-11-21  KDG  FEAT-044: PRId {15,0}, Config {16,0} (K0 writable,
+//                                           o_kseg0_cacheable) and Config1 {16,1}.
 //---------------------------------------------------------------------------------------
 import coprocessor_0_hdl_pkg::*;
 `default_nettype wire
@@ -59,7 +61,11 @@ module coprocessor_0
     parameter int          O       = 8,          // Composite address width: {rd[4:0], sel[2:0]}
     parameter int          N       = 16,         // TLB entry count (must match mmu parameter)
     parameter bit          PIPELINED_READ = 1'b0, // Register the read mux for timing closure
-    parameter int unsigned CORE_ID = 0           // This core's CPUNum (0..3 for quad-core)
+    parameter int unsigned CORE_ID = 0,          // This core's CPUNum (0..3 for quad-core)
+    parameter logic [31:0] PRID    = CP0_PRID_VALUE, // PRId {15,0} read value (FEAT-044)
+    parameter logic [8:0]  ICACHE_CFG = 9'd0,    // Config1 {IS, IL, IA} of the I-cache; 0 = none
+    parameter logic [8:0]  DCACHE_CFG = 9'd0,    // Config1 {DS, DL, DA} of the D-cache; 0 = none
+    parameter bit          FPU     = 1'b1        // Config1.FP: CP1 is present
 )  (//------------------------------------------//------------------------------------
     // Global Signals                           //
     //------------------------------------------//------------------------------------
@@ -114,7 +120,8 @@ module coprocessor_0
     output logic [31:0]  tlb_entry_hi,           // CP0.EntryHi  value (VPN + ASID)
     output logic [31:0]  tlb_entry_lo,           // CP0.EntryLo0 value (PFN + V/D/G)
     output logic [  5:0] tlb_asid,               // Current ASID (EntryHi[11:6])
-    output logic         o_status_erl            // Status.ERL: kuseg unmapped and uncached
+    output logic         o_status_erl,           // Status.ERL: kuseg unmapped and uncached
+    output logic         o_kseg0_cacheable       // Config.K0 != 2: kseg0 is cacheable (FEAT-044)
 );
 
     //-----------------------------------------------------------------------------------
@@ -148,7 +155,10 @@ module coprocessor_0
     // │  12  │  1  │ IntCtl    │ Interrupt control (vectored interrupts)            │
     // │  13  │  0  │ Cause     │ Cause of last exception (HW-driven)                │
     // │  14  │  0  │ EPC       │ Exception program counter                          │
+    // │  15  │  0  │ PRId      │ Processor ID (read-only, PRID parameter)           │
     // │  15  │  1  │ EBase     │ Exception base + CPUNum (CPUNum is HW-tied)        │
+    // │  16  │  0  │ Config    │ M, BE, AT, AR, MT (read-only); K0 writable         │
+    // │  16  │  1  │ Config1   │ TLB size, caches, PC, FP (read-only)               │
     // │  25  │ 0,2 │ PerfCtl   │ Counter control: Event[10:5], IE, U, S, K, EXL     │
     // │  25  │ 1,3 │ PerfCnt   │ Event counters (HW-incremented)                    │
     // │  30  │  0  │ ErrorEPC  │ Return PC for ERET while Status.ERL is set         │
@@ -178,6 +188,7 @@ module coprocessor_0
         logic [D-1:0] r_perfcnt0;    // {25, 1}
         logic [10:0]  r_perfctl1;    // {25, 2}  (M reads 0: the last pair)
         logic [D-1:0] r_perfcnt1;    // {25, 3}
+        logic [2:0]   r_config_k0;   // {16, 0}  Config.K0, the kseg0 cache policy
     } cp0_regfile_t;
 
     cp0_regfile_t r_cp0;             // Architectural register state
@@ -207,6 +218,20 @@ module coprocessor_0
     assign w_mtc0_write_count = cp0_en && cp0_we && (cp0_addr == `CP0(9, 0));
     assign w_mtc0_write_compare = cp0_en && cp0_we && !exception_req && (cp0_addr == `CP0(11, 0));
     assign w_ip_hw = {hw_irq[5] | r_cp0.r_cause[CP0_CAUSE_TI_BIT] | w_pci, hw_irq[4:0]};
+
+    //-----------------------------------------------------------------------------------
+    // Config and Config1 (FEAT-044, MIPS32 PRA §9.30-9.31). Only Config.K0 is writable.
+    //   Config:  M=1 (Config1 follows), BE=0 (little-endian), AT=0 (MIPS32), AR=0
+    //            (Release 1: the core has no Release 2 instructions), MT=1 (TLB), VI=0.
+    //   Config1: M=0, MMUSize-1 = N-1, the I- and D-cache geometry from ICACHE_CFG and
+    //            DCACHE_CFG (the core has no caches itself; the SoC that adds them says
+    //            so), C2=0, MD=0, PC=1 (FEAT-026 counters), WR=0, CA=0, EP=0, FP=FPU.
+    //-----------------------------------------------------------------------------------
+    function automatic logic [D-1:0] config_compose(input logic [2:0] k0);
+        return {1'b1, 15'd0, 1'b0, 2'd0, 3'd0, 3'd1, 3'd0, 1'b0, k0};
+    endfunction
+    localparam logic [D-1:0] CONFIG1_VALUE = {1'b0, TLB_N_MINUS_1, ICACHE_CFG, DCACHE_CFG,
+                                              1'b0, 1'b0, 1'b1, 1'b0, 1'b0, 1'b0, FPU};
 
     //-----------------------------------------------------------------------------------
     // Performance counters (FEAT-026, MIPS32 PRA PerfCtl/PerfCnt). PerfCtl:
@@ -257,6 +282,7 @@ module coprocessor_0
             // after a power-on reset it is unpredictable, so it resets to 0 here.
             r_cp0.r_status[CP0_STATUS_BEV_BIT] <= 1'b1;
             r_cp0.r_status[CP0_STATUS_ERL_BIT] <= 1'b1;
+            r_cp0.r_config_k0 <= CP0_CONFIG_K0_RESET;
             cp0_ready  <= 1'b1;
             cp0_usable <= 1'b1;
         end else begin
@@ -327,6 +353,8 @@ module coprocessor_0
                     `CP0(14, 0): r_cp0.r_epc      <= cp0_wdata;
                     // EBase: only bits [29:12] are software-writable
                     `CP0(15, 1): r_cp0.r_ebase[29:12] <= cp0_wdata[29:12];
+                    // Config: only K0 is writable; PRId and Config1 are read-only
+                    `CP0(16, 0): r_cp0.r_config_k0 <= cp0_wdata[2:0];
                     `CP0(30, 0): r_cp0.r_errorepc <= cp0_wdata;
                     `CP0(25, 0): r_cp0.r_perfctl0 <= cp0_wdata[10:0];
                     `CP0(25, 2): r_cp0.r_perfctl1 <= cp0_wdata[10:0];
@@ -394,7 +422,10 @@ module coprocessor_0
             // Overlay hw_irq onto Cause.IP[7:2] (bits [15:10]) on every MFC0 read
             `CP0(13, 0): cp0_rdata_comb = {r_cp0.r_cause[31:27], w_pci, r_cp0.r_cause[25:16], w_ip_hw, r_cp0.r_cause[9:0]};
             `CP0(14, 0): cp0_rdata_comb = r_cp0.r_epc;
+            `CP0(15, 0): cp0_rdata_comb = PRID;
             `CP0(15, 1): cp0_rdata_comb = w_ebase_read;
+            `CP0(16, 0): cp0_rdata_comb = config_compose(r_cp0.r_config_k0);
+            `CP0(16, 1): cp0_rdata_comb = CONFIG1_VALUE;
             `CP0(30, 0): cp0_rdata_comb = r_cp0.r_errorepc;
             `CP0(25, 0): cp0_rdata_comb = {1'b1, 20'd0, r_cp0.r_perfctl0};
             `CP0(25, 1): cp0_rdata_comb = r_cp0.r_perfcnt0;
@@ -425,6 +456,7 @@ module coprocessor_0
                 `CP0(25, 2): cp0_rdata_next = {1'b0, 20'd0, cp0_wdata[10:0]};
                 `CP0(15, 1):
                     cp0_rdata_next = {2'b10, cp0_wdata[29:12], 2'b00, CORE_ID[9:0]};
+                `CP0(16, 0): cp0_rdata_next = config_compose(cp0_wdata[2:0]);
                 default: ;
             endcase
         end else if (cp0_en && !cp0_we) begin
@@ -522,6 +554,7 @@ module coprocessor_0
         tlb_entry_lo = r_cp0.r_entrylo0;
         tlb_asid     = r_cp0.r_entryhi[11:6];
         o_status_erl = r_cp0.r_status[CP0_STATUS_ERL_BIT];
+        o_kseg0_cacheable = (r_cp0.r_config_k0 != CP0_CONFIG_K0_UNCACHED);
 
         // TLBWI uses CP0.Index[13:8]; TLBWR uses CP0.Random[13:8].
         // This output is 5 bits wide, so pass the low 5 bits of the CP0 field.

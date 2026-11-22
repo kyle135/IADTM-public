@@ -33,6 +33,7 @@ module coprocessor_0_interrupt_tb;
     wire [31:0] exception_vector [2];
     wire [1:0] exception_taken;
     wire [31:0] pipe_cp0_rdata;
+    wire pipe_kseg0_cacheable;
 
     int pass_count = 0;
     int fail_count = 0;
@@ -76,7 +77,8 @@ module coprocessor_0_interrupt_tb;
             .tlb_entry_hi(),
             .tlb_entry_lo(),
             .tlb_asid(),
-            .o_status_erl()
+            .o_status_erl(),
+            .o_kseg0_cacheable()
         );
     end
 
@@ -117,7 +119,8 @@ module coprocessor_0_interrupt_tb;
         .tlb_entry_hi(),
         .tlb_entry_lo(),
         .tlb_asid(),
-        .o_status_erl()
+        .o_status_erl(),
+        .o_kseg0_cacheable(pipe_kseg0_cacheable)
     );
 
     task automatic check(input string label_text, input bit condition);
@@ -152,6 +155,32 @@ module coprocessor_0_interrupt_tb;
         @(negedge clk);
         cp0_en[core] = 1'b0;
         cp0_we[core] = 1'b0;
+    endtask
+
+    // Pipelined CP0: one MFC0 (read data registered at the edge) or MTC0, then idle
+    task automatic pipe_read(input logic [7:0] addr);
+        @(negedge clk);
+        pipe_cp0_en = 1'b1;
+        pipe_cp0_we = 1'b0;
+        pipe_cp0_tlbop = '0;
+        pipe_cp0_addr = addr;
+        pipe_cp0_raddr = addr;
+        @(posedge clk);
+        #1ns;
+    endtask
+
+    task automatic pipe_write(input logic [7:0] addr, input logic [31:0] value);
+        @(negedge clk);
+        pipe_cp0_en = 1'b1;
+        pipe_cp0_we = 1'b1;
+        pipe_cp0_tlbop = '0;
+        pipe_cp0_addr = addr;
+        pipe_cp0_raddr = addr;
+        pipe_cp0_wdata = value;
+        @(posedge clk);
+        @(negedge clk);
+        pipe_cp0_we = 1'b0;
+        pipe_cp0_en = 1'b0;
     endtask
 
     initial begin
@@ -198,6 +227,35 @@ module coprocessor_0_interrupt_tb;
           @(negedge clk);
           pipe_cp0_en = 1'b0;
           pipe_cp0_tlbop = '0;
+
+          // FEAT-044: PRId, Config and Config1 (defaults: no caches, FPU present, N = 16)
+          pipe_read({5'd15, 3'd0});
+          check("PRId reads CP0_PRID_VALUE", pipe_cp0_rdata == CP0_PRID_VALUE);
+          pipe_read({5'd16, 3'd0});
+          check("Config resets to M=1, BE=0, AT=0, AR=0, MT=1, K0=3",
+              pipe_cp0_rdata == 32'h8000_0083 && pipe_kseg0_cacheable);
+          pipe_read({5'd16, 3'd1});
+          check("Config1: MMUSize-1=15, no caches, PC=1, FP=1",
+              pipe_cp0_rdata == {1'b0, 6'd15, 18'd0, 7'b0010001});
+          pipe_write({5'd16, 3'd0}, 32'hFFFF_FFFA);
+          #1ns;
+          check("MTC0 Config writes only K0 (same-edge read sees K0=2)",
+              pipe_cp0_rdata == 32'h8000_0082);
+          pipe_read({5'd16, 3'd0});
+          check("Config K0=2 reads back and makes kseg0 uncached",
+              pipe_cp0_rdata == 32'h8000_0082 && !pipe_kseg0_cacheable);
+          pipe_write({5'd15, 3'd0}, 32'h0000_0000);
+          pipe_write({5'd16, 3'd1}, 32'hFFFF_FFFF);
+          pipe_read({5'd15, 3'd0});
+          check("MTC0 PRId is ignored", pipe_cp0_rdata == CP0_PRID_VALUE);
+          pipe_read({5'd16, 3'd1});
+          check("MTC0 Config1 is ignored", pipe_cp0_rdata == {1'b0, 6'd15, 18'd0, 7'b0010001});
+          pipe_write({5'd16, 3'd0}, 32'h0000_0003);
+          #1ns;
+          check("Config K0=3 makes kseg0 cacheable again", pipe_kseg0_cacheable);
+          @(negedge clk);
+          pipe_cp0_en = 1'b0;
+          pipe_cp0_we = 1'b0;
 
         hw_irq[0] = 1'b1;
         #1ns;

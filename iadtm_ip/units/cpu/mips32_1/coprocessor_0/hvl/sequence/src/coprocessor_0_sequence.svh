@@ -33,10 +33,13 @@ class coprocessor_0_sequence extends uvm_sequence #(coprocessor_0_sequence_item)
         coprocessor_0_hdl_pkg::CP0_PERFCTL0, coprocessor_0_hdl_pkg::CP0_PERFCNT0,
         coprocessor_0_hdl_pkg::CP0_PERFCTL1, coprocessor_0_hdl_pkg::CP0_PERFCNT1
     };
-    // Unimplemented slots: writes are ignored and reads return zero.
-    localparam int unsigned N_RAZ = 4;
+    // Other slots, written and read with the same patterns: Debug is unimplemented
+    // (writes ignored, reads zero), ErrorEPC is read/write, PRId and Config1 are
+    // read-only, and Config has only K0 writable (FEAT-044).
+    localparam int unsigned N_RAZ = 5;
     const logic [7:0] RAZ_ADDRS [N_RAZ] = '{
         coprocessor_0_hdl_pkg::CP0_PRID,  coprocessor_0_hdl_pkg::CP0_CONFIG,
+        coprocessor_0_hdl_pkg::CP0_CONFIG1,
         coprocessor_0_hdl_pkg::CP0_DEBUG, coprocessor_0_hdl_pkg::CP0_ERROREPC
     };
 

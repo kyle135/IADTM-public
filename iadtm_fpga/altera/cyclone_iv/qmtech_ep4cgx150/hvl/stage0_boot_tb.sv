@@ -58,9 +58,11 @@
 //                                   may refill instructions from SDRAM, and each word
 //                                   must match the bytes it last wrote there.
 //                                   `make fetchcpi_board_check`.
-//        +MODE=perfcnt +CORES=3     sw/src/perfcnt.c (FEAT-026, CP0 performance
-//                                   counters) on core 0, with core 1 released for the
-//                                   other-core-store event. As dcache for cores 1-3 and
+//        +MODE=perfcnt +CORES=f     sw/src/perfcnt.c (FEAT-026, CP0 performance
+//                                   counters; FEAT-044, PRId/Config/Config1) on core 0,
+//                                   with core 1 released for the other-core-store event
+//                                   and cores 1-3 to report their PRId, Config, Config1
+//                                   and EBase. As dcache for cores 1-3 and
 //                                   the shared window, and as fetchcpi for core 0's
 //                                   instruction refills from SDRAM; core 0 may take
 //                                   interrupts (ExcCode 0, the counter-overflow test)
@@ -989,7 +991,7 @@ module stage0_boot_tb
             if (mode == "perfcnt" && done_written) begin
                 string v;
                 v = "";
-                for (int w = 2; w <= 25; w++) v = {v, $sformatf(" %0d", result_word[w])};
+                for (int w = 2; w <= 31; w++) v = {v, $sformatf(" %0d", result_word[w])};
                 $display("[stage0_boot_tb] perfcnt: D-caches %s; values%s", DCACHE_ENABLE ? "on" : "off", v);
             end
             if (mode == "fetchcpi" && done_written) begin

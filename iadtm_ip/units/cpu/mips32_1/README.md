@@ -201,7 +201,7 @@ Status, IntCtl, Cause, EPC, EBase) and the CP1 control registers (the read-only 
 
 The core masters two 32-bit AHB-Lite buses (instruction + data), so both the address and data
 widths are 32 bits (parameters `A` = 32, `D` = 32). The architectural memory model is MIPS32
-big-endian with kseg0/kseg1 direct mapping handled by the MMU (see
+little-endian (`data_memory`'s byte lanes; software builds `-EL`, and Config.BE reads 0) with kseg0/kseg1 direct mapping handled by the MMU (see
 [§3.5 Memory Management Unit](#35-memory-management-unit)).
 
 ```text
@@ -388,7 +388,10 @@ Implemented architectural state as of Rev 4.9:
 | {12, 1}   | IntCtl   | Interrupt control |
 | {13, 0}   | Cause    | ExcCode/BD installed on exception_req; IP[7:2] tracks `hw_irq`; IP7 also carries the timer (TI) and counter (PCI, bit 26) interrupts |
 | {14, 0}   | EPC      | Captures exc_epc when EXL was clear |
+| {15, 0}   | PRId     | Read-only `PRID` parameter, default `0x00490101` (FEAT-044) |
 | {15, 1}   | EBase    | [29:12] SW-writable; [9:0] hardware-tied to `CORE_ID` |
+| {16, 0}   | Config   | `0x80000083` at reset: M=1, BE=0, AT=0, AR=0 (Release 1), MT=1 (TLB), VI=0, K0=3. Only K0 is writable; K0=2 makes kseg0 uncached (`o_kseg0_cacheable` to both MMUs), any other value cached (FEAT-044) |
+| {16, 1}   | Config1  | Read-only: M=0, MMUSize-1 = N-1, I- and D-cache fields from `ICACHE_CFG`/`DCACHE_CFG` (0, no cache, in the core itself), C2=0, MD=0, PC=1, WR=0, CA=0, EP=0, FP=1 (FEAT-044) |
 | {25, 0}   | PerfCtl0 | Performance-counter control: Event [10:5], IE [4], U [3], S [2], K [1], EXL [0]; M (bit 31) reads 1 |
 | {25, 1}   | PerfCnt0 | Counts its event in the enabled modes (FEAT-026) |
 | {25, 2}   | PerfCtl1 | As PerfCtl0; M reads 0 (the last pair) |
@@ -419,9 +422,22 @@ the next cycle, as Count does, and an MTC0 write wins over that cycle's event. E
 | 4-7 | `perf_ext[3:0]` from outside the core: in `mips32_1x4`, I-cache line fills, D-cache load misses, D-cache load hits, and other cores' stores on the shared data bus |
 | 8-63 | Nothing |
 
-Events 1, 2 and 3 split every cycle without an exception between them. `Config` and
-`Config1` read as zero, so `Config1.PC` does not advertise the counters; software that
-knows the core uses them directly.
+Events 1, 2 and 3 split every cycle without an exception between them. `Config1.PC` = 1
+advertises the counters (FEAT-044).
+
+**Identification (FEAT-044).** PRId is CompanyID `0x49` (`I`, for IADTM: not a
+company number MIPS assigned, so software reports an unknown vendor rather than mistaking
+the core for someone else's), ProcessorID `0x01` (`mips32_1`) and Revision `0x01`; the
+`PRID` parameter overrides it. Config.AR is 0 because the core has no Release 2
+instructions (SPECIAL3, EI/DI and RDHWR raise Reserved Instruction), although it has the
+Release 2 EBase and IntCtl registers. Config.MT = 1 is the closest encoding to this TLB,
+which differs from the standard one: one page per entry (no EntryLo1 or PageMask), and
+EntryLo has an N bit at 11 in place of the C field. Config1.FP = 1 because CP1 is
+present, but it executes only the S and W formats; D-format operations raise Reserved
+Instruction. The caches live outside the core, so `mips32_1` takes their Config1 fields
+as the `ICACHE_CFG` and `DCACHE_CFG` parameters ({S, L, A}, 3 bits each); `mips32_1x4`
+passes its 4 KB direct-mapped caches with 16-byte lines ({2, 3, 0}, and no D-cache when
+`DCACHE_ENABLE = 0`).
 
 **CP1 — Floating-Point Coprocessor.** 32 floating-point registers (FPRs F0–F31) plus two CP1
 control registers: the read-only FIR (`0x0000_2600`, reporting S/D/W capability) at address 0,
@@ -1414,6 +1430,7 @@ after `git commit`.
 
 | Rev | Date | Commit | Summary | Resolved Issues |
 | --- | ---- | ------ | ------- | --------------- |
+| 7.18 | 2026-11-21 | _pending_ | **FEAT-044: PRId, Config and Config1.** `coprocessor_0` (v2.3) implements PRId `{15,0}` (`PRID` parameter, default `0x00490101`), Config `{16,0}` (`0x80000083` at reset; K0 writable) and Config1 `{16,1}` (16 TLB entries, cache fields from new parameters `ICACHE_CFG`/`DCACHE_CFG`, PC, FP). New CP0 output `o_kseg0_cacheable` (Config.K0 != 2) feeds new MMU input `i_kseg0_cacheable`, so kseg0 is no longer always cached. `mips32_1` passes `ICACHE_CFG`/`DCACHE_CFG` through; `mips32_1x4` sets both to its L1 geometry. The CP0 Verilator bench adds 9 checks (25 of 25); the CP0 UVM sequence reads and writes Config1 and the predictor models all three (a K0-mask mutant gives 16 UVM errors). §2.3 now says little-endian, as the hardware is. | FEAT-044 |
 | 7.17 | 2026-11-21 | `a63514c4` | **FEAT-026: CP0 performance counters.** `coprocessor_0` (v2.2) adds PerfCtl0/PerfCnt0 and PerfCtl1/PerfCnt1 at `{25,0..3}`, with mode qualification (K, S, U, EXL; nothing while ERL = 1) and Cause.PCI merged into IP7. Events 0-3 come from the pipeline (cycles, instructions completed, EX stalls, empty EX); new input `perf_ext[3:0]` carries events 4-7. The CP0 UVM sequence and predictor cover the four registers. Every wrapper and bench ties `perf_ext` to 0 except `mips32_1x4`. | FEAT-026 |
 | 7.16 | 2026-11-19 | `0066a9d7` | **Closed BUG-043: reset follows MIPS32 (Status.ERL set, kuseg unmapped).** `coprocessor_0` sets Status.ERL with BEV at reset, adds ErrorEPC (`{30,0}`, read/write), and ERET returns to ErrorEPC and clears ERL while ERL is set (EPC and EXL otherwise); new output `o_status_erl` and SVA `a_eret_vector_follows_erl`. `memory_management_unit` gains `i_erl`: while it is high, kuseg is unmapped and uncached (paddr = vaddr, no TLB exception); both MMUs take it from CP0. `mips32_1_exception_tb` T0 clears ERL before its kuseg fetch miss; new T12 checks Status = BEV \| ERL after reset, a kuseg store, load and fetch with no TLB, and ERET to ErrorEPC clearing ERL (79 of 79). The UVM predictors (core and CP0) reset Status with ERL and model ErrorEPC; `icache_smc_tb` clears ERL before its TLB setup. The GX150 stage-0 firmware uses kseg1 only and runs unchanged (`stage0_boot_check`, `stage0_boot_check_cpu`, `uart_echo_check` pass). Also removed the stale BUG-032 Open Item (closed in `bdd7cae7`). Not run here: the Questa UVM benches (no `svverification` license on alm8compute). | BUG-043 |
 | 7.15 | 2026-11-19 | `7f49bee7` | **Closed BUG-038: SWL/SWR write only their bytes.** `data_memory` sent SWL and SWR as word writes with the bytes not stored set to zero; AHB-Lite has no byte strobes, so the slave (and the GX150 SDRAM path) wrote all four bytes. Each now goes out as the beats that cover exactly its bytes: a byte, a halfword or a word, or for SWL at offset 2 and SWR at offset 1 a halfword and a byte, through a new `S_ADDR2` address phase; the pipeline is released after the last beat. LWL/LWR read the aligned word. `dcache_4kb` merges these beats like SB/SH. New `mips32_1_exception_tb` T11 (a byte-lane data memory): SWL and SWR at offsets 0-3 leave the right words and 10 bus writes; 72 PASS, 0 FAIL (the old `data_memory` fails 7). The UVM test passes 983/983 commits and 419/419 writebacks under Verilator 5.052 (only the program counter monitor's reset check remains). Branch, refill, assert, `data_memory` phase smoke, `mips32_1x4` boot ROM, D-cache, D-cache core, I-cache core, coherency and irq checks, `mips32_1x2` decoder, and the GX150 stage-0 and UART checks pass; `verilator_os_smoke` fails its DDR probe as before. | • BUG-038 |

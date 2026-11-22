@@ -345,6 +345,7 @@ module memory_management_unit
     input  wire          vaddr_valid,    // 1 = valid request this cycle
     input  wire          is_store,       // 1 = store operation (enables dirty-bit check)
     input  wire          i_erl,          // CP0 Status.ERL: kuseg unmapped and uncached
+    input  wire          i_kseg0_cacheable, // CP0 Config.K0 != 2: kseg0 is cacheable (FEAT-044)
     //-----------------------------------//----------------------------------------------
     // Current Process ASID              // Descriptions
     //-----------------------------------//----------------------------------------------
@@ -458,12 +459,12 @@ module memory_management_unit
                 //   Virtual range:  0x8000_0000 .. 0x9FFF_FFFF
                 //   Physical range: 0x0000_0000 .. 0x1FFF_FFFF
                 //   Mapping:        strip bit 31 (zero it out)
-                //   Cache policy:   cached (HPROT cacheable — set by instruction_memory)
+                //   Cache policy:   Config.K0 (i_kseg0_cacheable): cached unless K0 = 2
                 //----------------------------------------------------------------------
                 3'b100: begin
                     paddr       = {1'b0, vaddr[30:0]};
                     paddr_valid = 1'b1;
-                    paddr_cacheable = 1'b1;  // kseg0 is cached (no Config.K0 register)
+                    paddr_cacheable = i_kseg0_cacheable;  // Config.K0 (FEAT-044)
                 end
 
                 //----------------------------------------------------------------------

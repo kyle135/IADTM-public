@@ -90,7 +90,8 @@ module coprocessor_0_tb
         .tlb_entry_hi   ( cp0_intf.tlb_entry_hi),   // [O][32]
         .tlb_entry_lo   ( cp0_intf.tlb_entry_lo),   // [O][32]
         .tlb_asid       ( cp0_intf.tlb_asid    ),   // [O][6]
-        .o_status_erl   (                      ));  // [O][1] Unused (MMU input)
+        .o_status_erl   (                      ),   // [O][1] Unused (MMU input)
+        .o_kseg0_cacheable (                   ));  // [O][1] Unused (MMU input)
 
     //-------------------------------------------------------------------------
     // Clock & Reset

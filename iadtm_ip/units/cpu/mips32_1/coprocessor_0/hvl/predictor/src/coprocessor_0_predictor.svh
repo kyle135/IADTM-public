@@ -75,6 +75,8 @@ class coprocessor_0_predictor extends uvm_subscriber #(coprocessor_0_sequence_it
         // Random[13:8] = N-1 at reset so TLBWR begins at the top of the
         // unwired TLB index range.
         shadow_regs[coprocessor_0_hdl_pkg::CP0_RANDOM][13:8] = (tlb_n - 1);
+        // Config.K0 resets to 3 (kseg0 cacheable); the shadow holds K0 only (FEAT-044)
+        shadow_regs[coprocessor_0_hdl_pkg::CP0_CONFIG] = {29'd0, coprocessor_0_hdl_pkg::CP0_CONFIG_K0_RESET};
         // The monitor's first sample follows the first clock edge out of
         // reset (the bench releases reset on a negedge), and Random has
         // already decremented once on that edge.
@@ -112,7 +114,8 @@ class coprocessor_0_predictor extends uvm_subscriber #(coprocessor_0_sequence_it
             coprocessor_0_hdl_pkg::CP0_CAUSE,    coprocessor_0_hdl_pkg::CP0_EPC,
             coprocessor_0_hdl_pkg::CP0_EBASE,    coprocessor_0_hdl_pkg::CP0_ERROREPC,
             coprocessor_0_hdl_pkg::CP0_PERFCTL0, coprocessor_0_hdl_pkg::CP0_PERFCNT0,
-            coprocessor_0_hdl_pkg::CP0_PERFCTL1, coprocessor_0_hdl_pkg::CP0_PERFCNT1:
+            coprocessor_0_hdl_pkg::CP0_PERFCTL1, coprocessor_0_hdl_pkg::CP0_PERFCNT1,
+            coprocessor_0_hdl_pkg::CP0_CONFIG:
                                                  return 1'b1;
             default:                             return 1'b0;
         endcase
@@ -157,6 +160,16 @@ class coprocessor_0_predictor extends uvm_subscriber #(coprocessor_0_sequence_it
             expected.cp0_rdata = ebase_compose();
         // PerfCtl0/1: Event, IE, U, S, K, EXL in [10:0]; M (bit 31) reads 1 on PerfCtl0
         // (another pair follows) and 0 on PerfCtl1
+        // FEAT-044: PRId is the package constant; Config is M=1, MT=1 (TLB), little-endian,
+        // Release 1 and the shadow K0; Config1 is MMUSize-1 = N-1, no caches (the bench's
+        // CP0 has the defaults), PC=1 and FP=1.
+        else if (t.cp0_addr == coprocessor_0_hdl_pkg::CP0_PRID)
+            expected.cp0_rdata = coprocessor_0_hdl_pkg::CP0_PRID_VALUE;
+        else if (t.cp0_addr == coprocessor_0_hdl_pkg::CP0_CONFIG)
+            expected.cp0_rdata = {1'b1, 15'd0, 1'b0, 2'd0, 3'd0, 3'd1, 3'd0, 1'b0,
+                                  shadow_regs[t.cp0_addr][2:0]};
+        else if (t.cp0_addr == coprocessor_0_hdl_pkg::CP0_CONFIG1)
+            expected.cp0_rdata = {1'b0, 6'(tlb_n - 1), 18'd0, 7'b0010001};
         else if (t.cp0_addr == coprocessor_0_hdl_pkg::CP0_PERFCTL0)
             expected.cp0_rdata = {1'b1, 20'd0, shadow_regs[t.cp0_addr][10:0]};
         else if (t.cp0_addr == coprocessor_0_hdl_pkg::CP0_PERFCTL1)
@@ -169,6 +182,9 @@ class coprocessor_0_predictor extends uvm_subscriber #(coprocessor_0_sequence_it
             if (t.cp0_addr == coprocessor_0_hdl_pkg::CP0_EBASE) begin
                 // Only bits [29:12] are software-writable.
                 shadow_regs[t.cp0_addr][29:12] = t.cp0_wdata[29:12];
+            end else if (t.cp0_addr == coprocessor_0_hdl_pkg::CP0_CONFIG) begin
+                // Only Config.K0 is writable.
+                shadow_regs[t.cp0_addr][2:0] = t.cp0_wdata[2:0];
             end else begin
                 shadow_regs[t.cp0_addr] = t.cp0_wdata;
             end

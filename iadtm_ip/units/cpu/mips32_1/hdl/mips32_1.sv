@@ -170,7 +170,9 @@ module mips32_1
     parameter int       O = clog2(R), // Register Address bus width in bits.
     parameter int       N = 16,        // TLB entry count (must match memory_management_unit/coprocessor_0)
     parameter int       CORE_ID = 0,   // Per-core CPUNum for EBase — must be unique across SoC instances
-    parameter bit       LINE_PORT = 1'b0 // 1: an I-cache answers the o_iline_* line port (FEAT-039)
+    parameter bit       LINE_PORT = 1'b0, // 1: an I-cache answers the o_iline_* line port (FEAT-039)
+    parameter logic [8:0] ICACHE_CFG = 9'd0, // Config1 {IS, IL, IA} of the I-cache outside the core; 0 = none (FEAT-044)
+    parameter logic [8:0] DCACHE_CFG = 9'd0  // Config1 {DS, DL, DA} of the D-cache outside the core; 0 = none
 )  (//---------------------------------//------------------------------------------------
     // Global Signals                  // Description(s)
     //---------------------------------//------------------------------------------------
@@ -363,6 +365,7 @@ module mips32_1
     wire [31:0]  tlb_entry_lo;          // CP0 → MMU: EntryLo0 value
     wire [  5:0] tlb_asid;              // CP0 → MMU: current ASID
     wire         cp0_status_erl;        // CP0 → MMU: Status.ERL (kuseg unmapped)
+    wire         cp0_kseg0_cacheable;   // CP0 → MMU: Config.K0 != 2 (FEAT-044)
     // MMU translation results          //-----------------------------------------------
     wire [A-1:0] if_phys_pc;            // Physical PC → instruction_memory
     wire         i_paddr_valid;         // IMMU translation valid
@@ -1560,7 +1563,9 @@ module mips32_1
         .O                   ( OC                  ), // CP0 register address width: 8b {rd, sel}
         .N                   ( N                   ), // TLB entry count (16)
         .PIPELINED_READ      ( 1'b1                ), // Register CP0 read data before WB forwarding
-        .CORE_ID             ( CORE_ID             )) // This core's CPUNum for EBase[9:0]
+        .CORE_ID             ( CORE_ID             ), // This core's CPUNum for EBase[9:0]
+        .ICACHE_CFG          ( ICACHE_CFG          ), // Config1 I-cache fields
+        .DCACHE_CFG          ( DCACHE_CFG          )) // Config1 D-cache fields
     u_coprocessor_0                                   //---------------------------------
     (   //--------------------------------------------//---------------------------------
         // Global Signals                             // Direction, Size & Description(s)
@@ -1607,7 +1612,8 @@ module mips32_1
         .tlb_entry_hi        ( tlb_entry_hi        ), // [O][32] CP0.EntryHi: VPN + ASID
         .tlb_entry_lo        ( tlb_entry_lo        ), // [O][32] CP0.EntryLo: PFN + V/D/G
         .tlb_asid            ( tlb_asid            ), // [O][6]  Current ASID (CP0.EntryHi[11:6])
-        .o_status_erl        ( cp0_status_erl      ));// [O][1]  Status.ERL → u_immu/u_dmmu
+        .o_status_erl        ( cp0_status_erl      ), // [O][1]  Status.ERL → u_immu/u_dmmu
+        .o_kseg0_cacheable   ( cp0_kseg0_cacheable )); // [O][1] Config.K0 != 2 → u_immu/u_dmmu
 
     wire         cp1_lwc1_we    = ex_cp1_lwc1 && ex_mem_read && !memory_stall && !exception_taken;
     wire         cp1_core_en    = ex_cp1_en || ex_cp1_lwc1;
@@ -1687,6 +1693,7 @@ module mips32_1
         .vaddr_valid         ( 1'b1                ), // [I][1] Always valid — PC always present
         .is_store            ( 1'b0                ), // [I][1] Always 0 — instruction fetches are loads
         .i_erl               ( cp0_status_erl      ), // [I][1] Status.ERL: kuseg unmapped
+        .i_kseg0_cacheable   ( cp0_kseg0_cacheable ), // [I][1] Config.K0 != 2
         .asid                ( tlb_asid            ), // [I][6] Current ASID (from CP0.EntryHi[11:6])
         //--------------------------------------------//---------------------------------
         // Translation Result                         // Direction, Size & Description(s)
@@ -1734,6 +1741,7 @@ module mips32_1
         .vaddr_valid        ( memory_read | memory_write ), // [I][1] Active load or store
         .is_store           ( memory_write       ), // [I][1] Store: check D-bit; raise modified if clear
         .i_erl              ( cp0_status_erl     ), // [I][1] Status.ERL: kuseg unmapped
+        .i_kseg0_cacheable  ( cp0_kseg0_cacheable ), // [I][1] Config.K0 != 2
         .asid               ( tlb_asid           ), // [I][6] Current ASID (from CP0.EntryHi[11:6])
         //------------------------------------------//-----------------------------------
         // Translation Result                       // Direction, Size & Description(s)

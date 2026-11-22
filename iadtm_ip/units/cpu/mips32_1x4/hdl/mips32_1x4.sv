@@ -148,6 +148,11 @@ module mips32_1x4 #(
     // CPU Core Instantiation Loop
     //-----------------------------------------------------------------------------------
 
+    // Config1 cache fields for each core (FEAT-044): both L1 caches are 4 KB, direct
+    // mapped, with 16-byte lines (256 lines): IS/DS = 2 (64 << 2 = 256 sets),
+    // IL/DL = 3 (2 << 3 = 16 bytes), IA/DA = 0 (one way). No D-cache when DCACHE_ENABLE = 0.
+    localparam logic [8:0] L1_CONFIG1 = {3'd2, 3'd3, 3'd0};
+
     genvar core_id;
     
     generate
@@ -158,7 +163,9 @@ module mips32_1x4 #(
                 .A(ADDR_BITS),
                 .D(DATA_BITS),
                 .CORE_ID(core_id),
-                .LINE_PORT(1'b1)
+                .LINE_PORT(1'b1),
+                .ICACHE_CFG(L1_CONFIG1),
+                .DCACHE_CFG(DCACHE_ENABLE ? L1_CONFIG1 : 9'd0)
             ) u_cpu (
                 .i_clk          (clk),
                 .i_rst_n         (rst_n & w_core_run[core_id]),
