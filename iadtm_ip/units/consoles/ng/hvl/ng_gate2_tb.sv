@@ -75,10 +75,16 @@ module ng_gate2_tb;
     logic [ 2:0] p1_out, p2_out, crdbank;
     logic [ 7:0] sys_latch, snd_cmd;
     logic        snd_cmd_wr;
+    // The Z80 runs the idle program (sw/ng_idle_z80.s), so its reply stays $00.
     // Inputs the program sets through the bench port
-    logic [ 7:0] p1_n = 8'hFF, p2_n = 8'hFF, status_a = 8'hFF, reply = 8'hFF;
+    logic [ 7:0] p1_n = 8'hFF, p2_n = 8'hFF, status_a = 8'hFF;
+    localparam logic [7:0] reply = 8'h00;
     logic [ 1:0] start_n = 2'b11, select_n = 2'b11;
     logic        irq_vblank = 1'b0, irq_timer = 1'b0;
+
+    logic        mrom_rd;
+    logic [18:0] mrom_adr;
+    logic [ 7:0] mrom_dat;
 
     always #20.69 clk = ~clk;
 
@@ -98,7 +104,13 @@ module ng_gate2_tb;
         .i_start_n     ( start_n  ), .i_select_n    ( select_n ), .i_status_a ( status_a ),
         .o_p1_out      ( p1_out   ), .o_p2_out      ( p2_out   ), .o_crdbank  ( crdbank  ),
         .o_sys_latch   ( sys_latch),
-        .o_snd_cmd_wr  ( snd_cmd_wr ), .o_snd_cmd   ( snd_cmd  ), .i_snd_reply ( reply   ),
+        .o_mrom_rd     ( mrom_rd  ), .o_mrom_adr    ( mrom_adr ), .i_mrom_dat ( mrom_dat ),
+        .o_mon_snd_cmd_wr ( snd_cmd_wr ), .o_mon_snd_cmd ( snd_cmd  ),
+        .o_zmon_adr    (          ), .o_zmon_rdat   (          ), .o_zmon_wdat (         ),
+        .o_zmon_m1_n   (          ), .o_zmon_mreq_n (          ), .o_zmon_iorq_n (       ),
+        .o_zmon_rd_n   (          ), .o_zmon_wr_n   (          ), .o_zmon_nmi_n (        ),
+        .o_zmon_int_n  (          ), .o_zmon_halt_n (          ), .o_zmon_reply (        ),
+        .o_zmon_banks  (          ), .o_zmon_ym_flags (        ), .o_zmon_ym_tick (      ),
         .i_irq_vblank  ( irq_vblank ), .i_irq_timer ( irq_timer ),
         .o_mon_as_n    ( as_n     ), .o_mon_rd_wr_n ( rd_wr_n  ),
         .o_mon_uds_n   ( uds_n    ), .o_mon_lds_n   ( lds_n    ),
@@ -107,6 +119,11 @@ module ng_gate2_tb;
         .o_mon_bios_vec( bios_vec ), .o_mon_ipl_n   ( ipl_n    ), .o_mon_irq_pend ( irq_pend ),
         .o_mon_rst_n   ( sys_rst_n), .o_mon_wdog_fired ( wdog_fired ), .o_halted ( halted )
     );
+
+    // M ROM: the idle Z80 program (sw/ng_idle_z80.s), so the reply stays $00.
+    ng_rom_model #(.AW(19), .DW(8), .INIT_FILE("sw/out/ng_idle_z80.hex"), .PLUSARG("MROM"),
+                   .PATTERN(1'b1)) u_mrom (
+        .i_clk ( clk ), .i_adr ( mrom_adr ), .o_dat ( mrom_dat ));
 
     ng_rom_model #(.AW(16), .INIT_FILE("sw/out/ng_gate2.hex"), .PLUSARG("SROM")) u_srom (
         .i_clk ( clk ), .i_adr ( srom_adr ), .o_dat ( srom_dat ));
@@ -301,7 +318,7 @@ module ng_gate2_tb;
                 BENCH_FAIL: check(0, "rom_test", $sformatf("the program failed test %0d (%s)",
                                   c_dat, (c_dat <= LAST_TEST) ? TEST_NAME[c_dat] : "exception"));
                 BENCH_IN0: begin p1_n = c_dat[15:8]; p2_n = c_dat[7:0]; end
-                BENCH_IN1: begin status_a = c_dat[15:8]; reply = c_dat[7:0]; end
+                BENCH_IN1: status_a = c_dat[15:8];
                 BENCH_IN2: begin start_n = {c_dat[2], c_dat[0]}; select_n = {c_dat[3], c_dat[1]}; end
                 BENCH_IRQ: begin irq_req_v = c_dat[0]; irq_req_t = c_dat[1]; end
                 default: ;

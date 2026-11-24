@@ -1,0 +1,209 @@
+//---------------------------------------------------------------------------------------
+//  Copyright (c) 2026 It's All Digital to Me
+//  Company:     It's All Digital to Me
+//  Author:      Kyle D. Gilsdorf (Kyle.Gilsdorf@asu.edu)
+//  File:        ng_ym2610.sv
+//  Module:      ng_ym2610
+//  Description:
+//      YM2610 without sound (Gate 3): the two register files, the status ports and the
+//      two timers with their IRQ, enough for a sound driver to run. Gate 8 adds the SSG,
+//      ADPCM and FM channels behind the same ports.
+//
+//        Z80 port  A1-A0  Write                    Read
+//        $04       0      port A address           status 0: {busy (0), 0, 0, 0, 0, 0,
+//                                                  timer B flag, timer A flag}
+//        $05       1      port A data              port A register, if its address is
+//                                                  an SSG register ($00-$0F); else $00
+//        $06       2      port B address           status 1 (ADPCM end flags): $00
+//        $07       3      port B data              $00
+//
+//      Timers. The timers count on the sample clock, i_ce (8 MHz) divided by 144: one
+//      timer A count is 18 us, as the NeoGeo Development Wiki gives it (72 x (1024 - N)
+//      / 4 MHz). Timer B counts once per 16 timer A counts. The prescalers run freely
+//      from reset, so the first period after a load is up to one count short.
+//
+//        Register  Bits
+//        $24       timer A value N A, bits 9-2
+//        $25       timer A value N A, bits 1-0 (D1-D0)
+//        $26       timer B value N B
+//        $27       D7-D6 mode (stored; CSM needs the FM channels, Gate 8), D5 reset
+//                  flag B, D4 reset flag A, D3 enable B, D2 enable A, D1 load B,
+//                  D0 load A
+//
+//      A load bit at 1 runs its timer: the counter starts from N when the bit goes from
+//      0 to 1, and on each overflow past its top (1023 for A, 255 for B) reloads N and,
+//      if the timer's enable bit is set, sets its flag. A load bit at 0 stops the
+//      timer. A reset bit written as 1 clears its flag. /IRQ is low while either flag
+//      is set. The registers keep the value last written; reset clears them all.
+//
+//      The bus is the Z80's through ng_zmc: i_wr is a one-clock pulse at the start of
+//      a write to $04-$07, with the data. Reads are combinational from i_a and have no
+//      side effects. The chip is never busy here: a write takes effect at once.
+//
+//  Date:        2026-11-24
+//---------------------------------------------------------------------------------------
+`default_nettype none
+module ng_ym2610
+(   //------------------------------------------//---------------------------------------
+    // Clocks and resets                        // Descriptions
+    //------------------------------------------//---------------------------------------
+    input  wire           i_clk,                // Master clock
+    input  wire           i_rst_n,              // Active-low synchronous reset
+    input  wire           i_ce,                 // YM2610 clock enable, 8 MHz
+    //------------------------------------------//---------------------------------------
+    // Z80 port                                 // Descriptions
+    //------------------------------------------//---------------------------------------
+    input  wire           i_wr,                 // Write pulse to $04-$07
+    input  wire  [ 1:0]   i_a,                  // A1-A0: the port
+    input  wire  [ 7:0]   i_dat,                // Write data
+    output logic [ 7:0]   o_dat,                // Read data of port i_a
+    output logic          o_irq_n,              // /IRQ to the Z80 /INT
+    //------------------------------------------//---------------------------------------
+    // Status                                   // Descriptions
+    //------------------------------------------//---------------------------------------
+    output logic [ 1:0]   o_flags,              // {timer B flag, timer A flag}
+    output logic          o_tick_a,             // Pulse: a timer A count (sample clock)
+    output logic [ 7:0]   o_mode                // Register $27, as written
+);
+
+    //-----------------------------------------------------------------------------------
+    //  Local parameters
+    //-----------------------------------------------------------------------------------
+    localparam integer    SAMPLE_DIV = 144;     // i_ce pulses per timer A count
+    localparam integer    B_DIV      = 16;      // Timer A counts per timer B count
+    localparam logic [7:0] REG_TA_HI = 8'h24;
+    localparam logic [7:0] REG_TA_LO = 8'h25;
+    localparam logic [7:0] REG_TB    = 8'h26;
+    localparam logic [7:0] REG_MODE  = 8'h27;
+    localparam logic [7:0] SSG_LAST  = 8'h0F;   // Port A $00-$0F read back
+
+    //-----------------------------------------------------------------------------------
+    // Local nets
+    //-----------------------------------------------------------------------------------
+    // Registered signals
+    logic [ 7:0]  r_adr_a;                      // Port A address
+    logic [ 7:0]  r_adr_b;                      // Port B address
+    logic [ 7:0]  r_reg_a [0:255];              // Port A registers
+    /* verilator lint_off UNUSEDSIGNAL */
+    logic [ 7:0]  r_reg_b [0:255];              // Port B registers (ADPCM; read at Gate 8)
+    /* verilator lint_on UNUSEDSIGNAL */
+    logic [ 9:0]  r_na;                         // Timer A value
+    logic [ 7:0]  r_nb;                         // Timer B value
+    logic [ 7:0]  r_mode;                       // Register $27
+    logic [ 7:0]  r_pre;                        // Sample-clock prescaler
+    logic [ 3:0]  r_pre_b;                      // Timer B prescaler
+    logic [ 9:0]  r_cnt_a;                      // Timer A counter
+    logic [ 7:0]  r_cnt_b;                      // Timer B counter
+    logic [ 1:0]  r_flag;                       // {B, A}
+
+    // Combinational signals
+    logic         c_wr_a;                       // Data write to port A
+    logic         c_mode_wr;                    // Write to $27
+    logic [ 7:0]  c_mode;                       // $27 after this clock's write
+    logic         c_tick_a;                     // A timer A count this clock
+    logic         c_tick_b;                     // A timer B count this clock
+    logic         c_start_a;                    // Load A goes 0 to 1
+    logic         c_start_b;                    // Load B goes 0 to 1
+    logic         c_over_a;                     // Timer A overflows
+    logic         c_over_b;                     // Timer B overflows
+
+    //-----------------------------------------------------------------------------------
+    // Continuous assignments and combinational logic
+    //-----------------------------------------------------------------------------------
+    assign c_wr_a    = i_wr && (i_a == 2'd1);
+    assign c_mode_wr = c_wr_a && (r_adr_a == REG_MODE);
+    assign c_mode    = c_mode_wr ? i_dat : r_mode;
+    assign c_tick_a  = i_ce && (r_pre == 8'(SAMPLE_DIV - 1));
+    assign c_tick_b  = c_tick_a && (r_pre_b == 4'(B_DIV - 1));
+    assign c_start_a = c_mode[0] && !r_mode[0];
+    assign c_start_b = c_mode[1] && !r_mode[1];
+    assign c_over_a  = r_mode[0] && c_mode[0] && c_tick_a && (r_cnt_a == 10'h3FF);
+    assign c_over_b  = r_mode[1] && c_mode[1] && c_tick_b && (r_cnt_b == 8'hFF);
+
+    always_comb begin : READ
+        case (i_a)
+            2'd0:    o_dat = {6'd0, r_flag};
+            2'd1:    o_dat = (r_adr_a <= SSG_LAST) ? r_reg_a[r_adr_a] : 8'h00;
+            default: o_dat = 8'h00;
+        endcase
+    end : READ
+
+    assign o_irq_n  = !(r_flag != 2'b00);
+    assign o_flags  = r_flag;
+    assign o_tick_a = c_tick_a;
+    assign o_mode   = r_mode;
+
+    //-----------------------------------------------------------------------------------
+    // Sequential logic
+    //-----------------------------------------------------------------------------------
+    always_ff @(posedge i_clk) begin : PORTS
+        if (!i_rst_n) begin
+            r_adr_a <= 8'd0;
+            r_adr_b <= 8'd0;
+            r_na    <= 10'd0;
+            r_nb    <= 8'd0;
+            r_mode  <= 8'd0;
+        end
+        else begin
+            if (i_wr && (i_a == 2'd0)) r_adr_a <= i_dat;
+            if (i_wr && (i_a == 2'd2)) r_adr_b <= i_dat;
+            if (c_wr_a && (r_adr_a == REG_TA_HI)) r_na[9:2] <= i_dat;
+            if (c_wr_a && (r_adr_a == REG_TA_LO)) r_na[1:0] <= i_dat[1:0];
+            if (c_wr_a && (r_adr_a == REG_TB))    r_nb      <= i_dat;
+            r_mode <= c_mode;
+        end
+    end : PORTS
+
+    // The register files have no reset in hardware terms that software can see before
+    // writing them; they are cleared here so a read-back is never X.
+    always_ff @(posedge i_clk) begin : REGISTER_FILES
+        if (!i_rst_n) begin
+            for (int i = 0; i < 256; i++) begin
+                r_reg_a[i] <= 8'd0;
+                r_reg_b[i] <= 8'd0;
+            end
+        end
+        else begin
+            if (c_wr_a) r_reg_a[r_adr_a] <= i_dat;
+            if (i_wr && (i_a == 2'd3)) r_reg_b[r_adr_b] <= i_dat;
+        end
+    end : REGISTER_FILES
+
+    always_ff @(posedge i_clk) begin : TIMERS
+        if (!i_rst_n) begin
+            r_pre   <= 8'd0;
+            r_pre_b <= 4'd0;
+            r_cnt_a <= 10'd0;
+            r_cnt_b <= 8'd0;
+            r_flag  <= 2'b00;
+        end
+        else begin
+            if (i_ce)
+                r_pre <= c_tick_a ? 8'd0 : r_pre + 8'd1;
+            if (c_tick_a)
+                r_pre_b <= r_pre_b + 4'd1;
+
+            if (c_start_a || c_over_a)
+                r_cnt_a <= r_na;
+            else if (c_mode[0] && c_tick_a)
+                r_cnt_a <= r_cnt_a + 10'd1;
+
+            if (c_start_b || c_over_b)
+                r_cnt_b <= r_nb;
+            else if (c_mode[1] && c_tick_b)
+                r_cnt_b <= r_cnt_b + 8'd1;
+
+            // Flags: an overflow with its enable sets, a reset bit clears; set wins.
+            if (c_over_a && c_mode[2])
+                r_flag[0] <= 1'b1;
+            else if (c_mode_wr && i_dat[4])
+                r_flag[0] <= 1'b0;
+            if (c_over_b && c_mode[3])
+                r_flag[1] <= 1'b1;
+            else if (c_mode_wr && i_dat[5])
+                r_flag[1] <= 1'b0;
+        end
+    end : TIMERS
+
+endmodule : ng_ym2610
+`default_nettype wire

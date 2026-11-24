@@ -64,8 +64,13 @@ module ng_tb;
     logic [ 3:0] region;
 
     // ng_io inputs, fixed for this bench (sw/ng_gate1.s test 9 expects these values).
-    localparam logic [7:0] P1_N = 8'hE1, P2_N = 8'hD2, STATUS_A = 8'hC3, REPLY = 8'hB4;
+    // The Z80 reply is $00: the M ROM holds the idle program (Gate 3 on).
+    localparam logic [7:0] P1_N = 8'hE1, P2_N = 8'hD2, STATUS_A = 8'hC3, REPLY = 8'h00;
     localparam logic [1:0] START_N = 2'b10, SELECT_N = 2'b01;
+
+    logic        mrom_rd;
+    logic [18:0] mrom_adr;
+    logic [ 7:0] mrom_dat;
 
     always #20.69 clk = ~clk;                   // 24.167829 MHz master clock
 
@@ -89,11 +94,22 @@ module ng_tb;
         .i_start_n     ( START_N  ), .i_select_n    ( SELECT_N ), .i_status_a ( STATUS_A ),
         .o_p1_out      (          ), .o_p2_out      (          ), .o_crdbank  (          ),
         .o_sys_latch   (          ),
-        .o_snd_cmd_wr  (          ), .o_snd_cmd     (          ), .i_snd_reply ( REPLY  ),
+        .o_mrom_rd     ( mrom_rd  ), .o_mrom_adr    ( mrom_adr ), .i_mrom_dat ( mrom_dat ),
+        .o_mon_snd_cmd_wr (          ), .o_mon_snd_cmd (          ),
+        .o_zmon_adr    (          ), .o_zmon_rdat   (          ), .o_zmon_wdat (         ),
+        .o_zmon_m1_n   (          ), .o_zmon_mreq_n (          ), .o_zmon_iorq_n (       ),
+        .o_zmon_rd_n   (          ), .o_zmon_wr_n   (          ), .o_zmon_nmi_n (        ),
+        .o_zmon_int_n  (          ), .o_zmon_halt_n (          ), .o_zmon_reply (        ),
+        .o_zmon_banks  (          ), .o_zmon_ym_flags (        ), .o_zmon_ym_tick (      ),
         .i_irq_vblank  ( 1'b0     ), .i_irq_timer   ( 1'b0     ),
         .o_mon_bios_vec( bios_vec ), .o_mon_ipl_n   (          ), .o_mon_irq_pend (      ),
         .o_mon_rst_n   (          ), .o_mon_wdog_fired (       ), .o_halted   ( halted   )
     );
+
+    // M ROM: the idle Z80 program (sw/ng_idle_z80.s), so the reply stays $00.
+    ng_rom_model #(.AW(19), .DW(8), .INIT_FILE("sw/out/ng_idle_z80.hex"), .PLUSARG("MROM"),
+                   .PATTERN(1'b1)) u_mrom (
+        .i_clk ( clk ), .i_adr ( mrom_adr ), .o_dat ( mrom_dat ));
 
     ng_rom_model #(.AW(16), .INIT_FILE("sw/out/ng_gate1.hex"), .PLUSARG("SROM")) u_srom (
         .i_clk ( clk ), .i_adr ( srom_adr ), .o_dat ( srom_dat ));

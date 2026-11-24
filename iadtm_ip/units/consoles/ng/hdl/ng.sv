@@ -8,16 +8,19 @@
 //      Neo Geo system board: the mot_68000 on the master clock, ng_clkgen's enables,
 //      ng_cpu_map's decode and wait states, and the 64 KiB work RAM (Gate 1); ng_io's
 //      joypads, status and system latches, ng_irq's levels 1-3 with REG_IRQACK, and
-//      ng_watchdog (Gate 2). The P ROM and system ROM are read through synchronous
-//      ports (the bench supplies behavioral models; ng_cart replaces the P ROM port at
-//      Gate 7). The devices of later gates (LSPC, palette, memory card) are ports here,
-//      so a bench can stand in for them; each gate moves one inside. The Z80 command
-//      and reply (ng_zmc, Gate 3) and the V-blank and timer interrupt pulses (ng_lspc,
-//      Gate 4) are ports too. /BERR and bus arbitration are idle.
+//      ng_watchdog (Gate 2); the Z80 at master / 6 with ng_zmc's banking, latches and
+//      NMI gate, its 2 KiB RAM, and ng_ym2610's registers and timers on its /INT (Gate
+//      3). The P ROM, M ROM and system ROM are read through synchronous ports (the
+//      bench supplies behavioral models; ng_cart replaces the cartridge ports at Gate
+//      7). The devices of later gates (LSPC, palette, memory card) are ports here, so a
+//      bench can stand in for them; each gate moves one inside. The V-blank and timer
+//      interrupt pulses (ng_lspc, Gate 4) are ports too. /BERR and bus arbitration are
+//      idle, and the Z80's /WAIT and /BUSRQ are never asserted.
 //
 //      Resets: i_rst_n is the board reset. The system reset, which the 68000, the map,
-//      ng_io and ng_irq take, is i_rst_n or the watchdog's pulse; ng_clkgen and the
-//      watchdog take only i_rst_n, and work RAM keeps its contents across both.
+//      ng_io, ng_irq, the Z80, ng_zmc and ng_ym2610 take, is i_rst_n or the watchdog's
+//      pulse; ng_clkgen and the watchdog take only i_rst_n, and the two RAMs keep their
+//      contents across both.
 //
 //  Date:        2026-11-24
 //---------------------------------------------------------------------------------------
@@ -79,11 +82,11 @@ module ng
     output logic [ 2:0]   o_crdbank,            // REG_CRDBANK
     output logic [ 7:0]   o_sys_latch,          // System latch bits (see ng_io)
     //------------------------------------------//---------------------------------------
-    // Z80 command and reply (ng_zmc, Gate 3)   // Descriptions
+    // M ROM (Z80 program, cartridge)           // Descriptions
     //------------------------------------------//---------------------------------------
-    output logic          o_snd_cmd_wr,         // Write pulse to REG_SOUND
-    output logic [ 7:0]   o_snd_cmd,            // The command byte
-    input  wire  [ 7:0]   i_snd_reply,          // Z80 reply, read from REG_SOUND
+    output logic          o_mrom_rd,            // M ROM read cycle
+    output logic [18:0]   o_mrom_adr,           // M ROM byte address (512 KiB)
+    input  wire  [ 7:0]   i_mrom_dat,           // M ROM data, one clock after the address
     //------------------------------------------//---------------------------------------
     // Interrupt sources (ng_lspc, Gate 4)      // Descriptions
     //------------------------------------------//---------------------------------------
@@ -106,6 +109,23 @@ module ng
     output logic [ 3:1]   o_mon_irq_pend,       // Pending levels {3, 2, 1}
     output logic          o_mon_rst_n,          // System reset (board or watchdog)
     output logic          o_mon_wdog_fired,     // Pulse: the watchdog started a reset
+    output logic          o_mon_snd_cmd_wr,     // Write pulse to REG_SOUND
+    output logic [ 7:0]   o_mon_snd_cmd,        // The command byte
+    output logic [15:0]   o_zmon_adr,           // Z80 A15-A0
+    output logic [ 7:0]   o_zmon_rdat,          // Z80 read data
+    output logic [ 7:0]   o_zmon_wdat,          // Z80 write data
+    output logic          o_zmon_m1_n,          // Z80 /M1
+    output logic          o_zmon_mreq_n,        // Z80 /MREQ
+    output logic          o_zmon_iorq_n,        // Z80 /IORQ
+    output logic          o_zmon_rd_n,          // Z80 /RD
+    output logic          o_zmon_wr_n,          // Z80 /WR
+    output logic          o_zmon_nmi_n,         // Z80 /NMI
+    output logic          o_zmon_int_n,         // Z80 /INT (YM2610 /IRQ)
+    output logic          o_zmon_halt_n,        // Z80 /HALT
+    output logic [ 7:0]   o_zmon_reply,         // Reply latch
+    output logic [31:0]   o_zmon_banks,         // ng_zmc banks {3, 2, 1, 0}
+    output logic [ 1:0]   o_zmon_ym_flags,      // YM2610 timer flags {B, A}
+    output logic          o_zmon_ym_tick,       // YM2610 timer A count pulse
     output logic          o_halted              // The 68000 halted (double bus fault)
 );
 
@@ -142,6 +162,27 @@ module ng
     wire          w_wdog_kick;                  // Write to REG_DIPSW
     wire  [ 2:0]  w_ipl_n;                      // /IPL2-0 from ng_irq
     wire          w_sys_rst_n;                  // System reset (board or watchdog)
+    wire          w_snd_cmd_wr;                 // 68000 write to REG_SOUND
+    wire  [ 7:0]  w_snd_cmd;                    // The command byte
+    wire  [ 7:0]  w_snd_reply;                  // Z80 reply
+    // Z80 bus
+    wire  [15:0]  w_z_adr;                      // A15-A0
+    wire  [ 7:0]  w_z_wdat;                     // Write data
+    wire  [ 7:0]  w_z_rdat;                     // Read data from ng_zmc
+    wire          w_z_m1_n;                     // /M1
+    wire          w_z_mreq_n;                   // /MREQ
+    wire          w_z_iorq_n;                   // /IORQ
+    wire          w_z_rd_n;                     // /RD
+    wire          w_z_wr_n;                     // /WR
+    wire          w_z_halt_n;                   // /HALT
+    wire          w_z_nmi_n;                    // /NMI from ng_zmc
+    wire          w_z_int_n;                    // /INT from ng_ym2610
+    wire  [10:0]  w_zram_adr;                   // Z80 RAM address
+    wire          w_zram_wr;                    // Z80 RAM write pulse
+    wire  [ 7:0]  w_zram_dat;                   // Z80 RAM read data
+    wire          w_ym_wr;                      // YM2610 write pulse
+    wire  [ 1:0]  w_ym_a;                       // YM2610 port
+    wire  [ 7:0]  w_ym_dat;                     // YM2610 read data
 
     //-----------------------------------------------------------------------------------
     // Continuous assignments and combinational logic
@@ -160,6 +201,20 @@ module ng
     assign o_mon_dtack_n  = w_dtack_n;
     assign o_mon_ipl_n    = w_ipl_n;
     assign o_mon_rst_n    = w_sys_rst_n;
+    assign o_mon_snd_cmd_wr = w_snd_cmd_wr;
+    assign o_mon_snd_cmd  = w_snd_cmd;
+    assign o_zmon_adr     = w_z_adr;
+    assign o_zmon_rdat    = w_z_rdat;
+    assign o_zmon_wdat    = w_z_wdat;
+    assign o_zmon_m1_n    = w_z_m1_n;
+    assign o_zmon_mreq_n  = w_z_mreq_n;
+    assign o_zmon_iorq_n  = w_z_iorq_n;
+    assign o_zmon_rd_n    = w_z_rd_n;
+    assign o_zmon_wr_n    = w_z_wr_n;
+    assign o_zmon_nmi_n   = w_z_nmi_n;
+    assign o_zmon_int_n   = w_z_int_n;
+    assign o_zmon_halt_n  = w_z_halt_n;
+    assign o_zmon_reply   = w_snd_reply;
 
     //-----------------------------------------------------------------------------------
     // Module instances
@@ -297,9 +352,9 @@ module ng
         //-----------------------------------------//------------------------------------
         // Z80 and system                          //
         //-----------------------------------------//------------------------------------
-        .o_snd_cmd_wr       ( o_snd_cmd_wr      ), // [O][1]  REG_SOUND write pulse
-        .o_snd_cmd          ( o_snd_cmd         ), // [O][8]  Command byte
-        .i_snd_reply        ( i_snd_reply       ), // [I][8]  Z80 reply
+        .o_snd_cmd_wr       ( w_snd_cmd_wr      ), // [O][1]  REG_SOUND write pulse
+        .o_snd_cmd          ( w_snd_cmd         ), // [O][8]  Command byte
+        .i_snd_reply        ( w_snd_reply       ), // [I][8]  Z80 reply
         .o_wdog_kick        ( w_wdog_kick       ), // [O][1]  REG_DIPSW write pulse
         .o_sys_latch        ( o_sys_latch       )); // [O][8]  System latch
 
@@ -335,6 +390,119 @@ module ng
         .i_kick             ( w_wdog_kick       ), // [I][1]  REG_DIPSW write pulse
         .o_rst_n            ( w_sys_rst_n       ), // [O][1]  System reset
         .o_fired            ( o_mon_wdog_fired  )); // [O][1]  A reset started
+
+    // The Z80 sound CPU on the master clock at master / 6.
+    /* verilator lint_off PINCONNECTEMPTY */
+    z80 u_z80                                      //------------------------------------
+    (   //-----------------------------------------//------------------------------------
+        // Z80 pins                                // Direction, width, description
+        //-----------------------------------------//------------------------------------
+        .i_clk              ( i_clk             ), // [I][1]  Master clock
+        .i_rst_n            ( w_sys_rst_n       ), // [I][1]  System reset
+        .i_ce               ( o_ce_z80          ), // [I][1]  Master / 6
+        .i_wait_n           ( 1'b1              ), // [I][1]  No wait states
+        .i_int_n            ( w_z_int_n         ), // [I][1]  YM2610 /IRQ
+        .i_nmi_n            ( w_z_nmi_n         ), // [I][1]  ng_zmc
+        .i_busrq_n          ( 1'b1              ), // [I][1]  No other bus master
+        .i_dat              ( w_z_rdat          ), // [I][8]  Read data
+        .o_dat              ( w_z_wdat          ), // [O][8]  Write data
+        .o_adr              ( w_z_adr           ), // [O][16] A15-A0
+        .o_m1_n             ( w_z_m1_n          ), // [O][1]  /M1
+        .o_mreq_n           ( w_z_mreq_n        ), // [O][1]  /MREQ
+        .o_iorq_n           ( w_z_iorq_n        ), // [O][1]  /IORQ
+        .o_rd_n             ( w_z_rd_n          ), // [O][1]  /RD
+        .o_wr_n             ( w_z_wr_n          ), // [O][1]  /WR
+        .o_rfsh_n           (                   ), // [O][1]  /RFSH (no DRAM)
+        .o_halt_n           ( w_z_halt_n        ), // [O][1]  /HALT
+        .o_busak_n          (                   )); // [O][1]  /BUSAK
+    /* verilator lint_on PINCONNECTEMPTY */
+
+    /* verilator lint_off PINCONNECTEMPTY */
+    ng_zmc u_ng_zmc                                //------------------------------------
+    (   //-----------------------------------------//------------------------------------
+        // Clocks and resets                       // Direction, width, description
+        //-----------------------------------------//------------------------------------
+        .i_clk              ( i_clk             ), // [I][1]  Master clock
+        .i_rst_n            ( w_sys_rst_n       ), // [I][1]  System reset, active-low
+        //-----------------------------------------//------------------------------------
+        // Z80 bus                                 //
+        //-----------------------------------------//------------------------------------
+        .i_adr              ( w_z_adr           ), // [I][16] A15-A0
+        .i_dat              ( w_z_wdat          ), // [I][8]  Write data
+        .i_m1_n             ( w_z_m1_n          ), // [I][1]  /M1
+        .i_mreq_n           ( w_z_mreq_n        ), // [I][1]  /MREQ
+        .i_iorq_n           ( w_z_iorq_n        ), // [I][1]  /IORQ
+        .i_rd_n             ( w_z_rd_n          ), // [I][1]  /RD
+        .i_wr_n             ( w_z_wr_n          ), // [I][1]  /WR
+        .o_dat              ( w_z_rdat          ), // [O][8]  Read data
+        .o_nmi_n            ( w_z_nmi_n         ), // [O][1]  /NMI
+        //-----------------------------------------//------------------------------------
+        // Memories and YM2610                     //
+        //-----------------------------------------//------------------------------------
+        .o_mrom_rd          ( o_mrom_rd         ), // [O][1]  M ROM read
+        .o_mrom_adr         ( o_mrom_adr        ), // [O][19] M ROM byte address
+        .i_mrom_dat         ( i_mrom_dat        ), // [I][8]  M ROM data
+        .o_zram_adr         ( w_zram_adr        ), // [O][11] Z80 RAM address
+        .o_zram_wr          ( w_zram_wr         ), // [O][1]  Z80 RAM write pulse
+        .i_zram_dat         ( w_zram_dat        ), // [I][8]  Z80 RAM data
+        .o_ym_wr            ( w_ym_wr           ), // [O][1]  YM2610 write pulse
+        .o_ym_a             ( w_ym_a            ), // [O][2]  YM2610 port
+        .i_ym_dat           ( w_ym_dat          ), // [I][8]  YM2610 read data
+        //-----------------------------------------//------------------------------------
+        // 68000 side and status                   //
+        //-----------------------------------------//------------------------------------
+        .i_cmd_wr           ( w_snd_cmd_wr      ), // [I][1]  REG_SOUND write pulse
+        .i_cmd              ( w_snd_cmd         ), // [I][8]  Command byte
+        .o_reply            ( w_snd_reply       ), // [O][8]  Reply
+        .o_cmd              (                   ), // [O][8]  Command latch
+        .o_nmi_en           (                   ), // [O][1]  NMI enabled
+        .o_nmi_pend         (                   ), // [O][1]  NMI pending
+        .o_banks            ( o_zmon_banks      )); // [O][32] Banks
+
+    ng_ym2610 u_ng_ym2610                          //------------------------------------
+    (   //-----------------------------------------//------------------------------------
+        // Ports                                   // Direction, width, description
+        //-----------------------------------------//------------------------------------
+        .i_clk              ( i_clk             ), // [I][1]  Master clock
+        .i_rst_n            ( w_sys_rst_n       ), // [I][1]  System reset, active-low
+        .i_ce               ( o_ce_ym           ), // [I][1]  Master / 3
+        .i_wr               ( w_ym_wr           ), // [I][1]  Write pulse
+        .i_a                ( w_ym_a            ), // [I][2]  Port
+        .i_dat              ( w_z_wdat          ), // [I][8]  Write data
+        .o_dat              ( w_ym_dat          ), // [O][8]  Read data
+        .o_irq_n            ( w_z_int_n         ), // [O][1]  /IRQ
+        .o_flags            ( o_zmon_ym_flags   ), // [O][2]  Timer flags
+        .o_tick_a           ( o_zmon_ym_tick    ), // [O][1]  Timer A count
+        .o_mode             (                   )); // [O][8]  Register $27
+    /* verilator lint_on PINCONNECTEMPTY */
+
+    // Z80 RAM: 2 KiB, registered read of the current address.
+    /* verilator lint_off PINCONNECTEMPTY */
+    simple_dual_port_memory
+    #(  //-----------------------------------------//------------------------------------
+        // Parameters                              // Descriptions
+        //-----------------------------------------//------------------------------------
+        .D                  ( 8                 ), // 8-bit bytes
+        .B                  ( 8                 ), // One lane
+        .N                  ( 2048              ), // 2048 bytes
+        .A                  ( 11                ), // 11-bit address
+        .REGISTERED         ( 1'b1              )) // Block-RAM read
+    u_zram                                         //------------------------------------
+    (   //-----------------------------------------//------------------------------------
+        // Ports                                   // Direction, width, description
+        //-----------------------------------------//------------------------------------
+        .i_clk              ( i_clk             ), // [I][1]  Master clock
+        .i_rst_n            ( i_rst_n           ), // [I][1]  Unused (RESET_RDAT = 0)
+        .i_wadr             ( w_zram_adr        ), // [I][11] Write address
+        .i_wena             ( w_zram_wr         ), // [I][1]  Write pulse
+        .i_wstrb            ( 1'b1              ), // [I][1]  One lane
+        .i_wdat             ( w_z_wdat          ), // [I][8]  Z80 write data
+        .i_radr             ( w_zram_adr        ), // [I][11] Read address
+        .i_rena             ( 1'b1              ), // [I][1]  Always reading
+        .i_rstrb            ( 1'b1              ), // [I][1]  Unused (READ_STRB = 0)
+        .i_einj_mask        ( 8'h00             ), // [I][8]  Unused (INJECT_PORT = 0)
+        .o_rdat             ( w_zram_dat        )); // [O][8]  Read data
+    /* verilator lint_on PINCONNECTEMPTY */
 
     // Work RAM: 64 KiB, byte-lane writes, registered read of the current address.
     /* verilator lint_off PINCONNECTEMPTY */

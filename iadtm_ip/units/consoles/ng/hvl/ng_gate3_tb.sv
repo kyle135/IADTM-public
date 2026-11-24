@@ -1,0 +1,361 @@
+//---------------------------------------------------------------------------------------
+//  System bench for ng, Gate 3: the Z80 sound subsystem without sound. The 68000 boots
+//  sw/ng_gate3.s from the system ROM model (+SROM=<hex> overrides it) and the Z80 runs
+//  sw/ng_gate3_z80.s from the M ROM model, whose other bytes hold the ng_rom_model
+//  pattern (+MROM=<hex> overrides the image). The two programs talk through REG_SOUND;
+//  the bench models ng_zmc from both buses and checks the hardware against it. Named
+//  checks:
+//    g3_mrom         every Z80 M ROM read: the M ROM address the bank model gives, and
+//                    the byte the Z80 receives
+//    g3_zram         every Z80 RAM read returns what the Z80 last wrote there
+//    g3_banks        ng_zmc's banks against the model, every clock; every window moved,
+//                    through both IN A,(n) and IN r,(C) bank bytes and port mirrors
+//    g3_latches      command, reply and /NMI against the model every clock; every 68000
+//                    REG_SOUND read gives the reply the Z80 last wrote
+//    g3_nmi          each /NMI is followed by a fetch at $0066; none while disabled
+//    g3_irq          each YM2610 interrupt acknowledge is followed by a fetch at $0038,
+//                    and timer flags set exactly one period apart: 10,368 master
+//                    clocks for timer A at N = 1000, 13,824 for timer B at N = 254
+//    g3_pass_pc      tests 1-9 in order, the Z80 never reports a failure, and the 68000
+//                    fetches PASS_PC
+//  plus the program's own tests (names in TEST_NAME). Failures accumulate; a nonzero
+//  count ends with $fatal.
+//---------------------------------------------------------------------------------------
+`timescale 1ns/1ps
+`default_nettype none
+
+module ng_gate3_tb;
+
+    `include "ng_map_ref.svh"
+
+    localparam int PASS_PC    = 'hC00100;
+    localparam int BENCH_TEST = 'hFFFFF0;
+    localparam int BENCH_FAIL = 'hFFFFF4;
+    localparam int LAST_TEST  = 9;
+    localparam int TEST_TIMER_A = 4, TEST_TIMER_B = 5;
+    localparam int PERIOD_A   = (1024 - 1000) * 144 * 3;   // Master clocks
+    localparam int PERIOD_B   = (256 - 254) * 2304 * 3;
+    localparam int MAX_CLOCKS = 3000000;
+    localparam string TEST_NAME [LAST_TEST+1] = '{"(none)", "z80_ready", "round_trip",
+        "command_clear", "timer_a", "timer_b", "timer_poll", "nmi_gate", "last_round_trip",
+        "done"};
+
+    //-----------------------------------------------------------------------------------
+    // DUT
+    //-----------------------------------------------------------------------------------
+    logic        clk = 1'b0;
+    logic        rst_n = 1'b0;
+    logic        prom_rd, srom_rd, mrom_rd;
+    logic [23:1] prom_adr;
+    logic [16:1] srom_adr;
+    logic [18:0] mrom_adr;
+    logic [15:0] prom_dat, srom_dat;
+    logic [ 7:0] mrom_dat;
+    logic [ 4:0] dev_sel;
+    logic        dev_rd, dev_wr;
+    logic [21:1] dev_adr;
+    logic        as_n, rd_wr_n, uds_n, lds_n, halted;
+    logic [23:1] adr;
+    logic [ 2:0] fc;
+    logic [15:0] dat;
+    logic        snd_cmd_wr;
+    logic [ 7:0] snd_cmd;
+    logic [15:0] z_adr;
+    logic [ 7:0] z_rdat, z_wdat, z_reply;
+    logic        z_m1_n, z_mreq_n, z_iorq_n, z_rd_n, z_wr_n, z_nmi_n, z_int_n, z_halt_n;
+    logic [31:0] z_banks;
+    logic [ 1:0] ym_flags;
+    logic        ym_tick;
+
+    always #20.69 clk = ~clk;
+
+    ng dut (
+        .i_clk         ( clk      ), .i_rst_n       ( rst_n    ),
+        .o_ce_ym       (          ), .o_ce_pix      (          ), .o_ce_z80 (        ),
+        .i_romwait     ( 1'b0     ), .i_pwait       ( 2'd0     ),
+        .o_prom_rd     ( prom_rd  ), .o_prom_adr    ( prom_adr ), .i_prom_dat ( prom_dat ),
+        .o_pbank_wr    (          ),
+        .o_srom_rd     ( srom_rd  ), .o_srom_adr    ( srom_adr ), .i_srom_dat ( srom_dat ),
+        .o_dev_sel     ( dev_sel  ), .o_dev_rd      ( dev_rd   ), .o_dev_wr   ( dev_wr   ),
+        .o_dev_adr     ( dev_adr  ), .o_dev_be      (          ), .o_dev_dat  (          ),
+        .i_lspc_dat    ( stub_dat(R_LSPC, dev_adr)  ),
+        .i_pal_dat     ( stub_dat(R_PAL, dev_adr)   ),
+        .i_mcard_dat   ( stub_dat(R_MCARD, dev_adr) ),
+        .i_p1_n        ( 8'hFF    ), .i_p2_n        ( 8'hFF    ),
+        .i_start_n     ( 2'b11    ), .i_select_n    ( 2'b11    ), .i_status_a ( 8'hFF    ),
+        .o_p1_out      (          ), .o_p2_out      (          ), .o_crdbank  (          ),
+        .o_sys_latch   (          ),
+        .o_mrom_rd     ( mrom_rd  ), .o_mrom_adr    ( mrom_adr ), .i_mrom_dat ( mrom_dat ),
+        .i_irq_vblank  ( 1'b0     ), .i_irq_timer   ( 1'b0     ),
+        .o_mon_as_n    ( as_n     ), .o_mon_rd_wr_n ( rd_wr_n  ),
+        .o_mon_uds_n   ( uds_n    ), .o_mon_lds_n   ( lds_n    ),
+        .o_mon_adr     ( adr      ), .o_mon_fc      ( fc       ), .o_mon_dat ( dat ),
+        .o_mon_dtack_n (          ), .o_mon_region  (          ),
+        .o_mon_bios_vec(          ), .o_mon_ipl_n   (          ), .o_mon_irq_pend (      ),
+        .o_mon_rst_n   (          ), .o_mon_wdog_fired (       ),
+        .o_mon_snd_cmd_wr ( snd_cmd_wr ), .o_mon_snd_cmd ( snd_cmd ),
+        .o_zmon_adr    ( z_adr    ), .o_zmon_rdat   ( z_rdat   ), .o_zmon_wdat ( z_wdat  ),
+        .o_zmon_m1_n   ( z_m1_n   ), .o_zmon_mreq_n ( z_mreq_n ), .o_zmon_iorq_n ( z_iorq_n ),
+        .o_zmon_rd_n   ( z_rd_n   ), .o_zmon_wr_n   ( z_wr_n   ), .o_zmon_nmi_n ( z_nmi_n ),
+        .o_zmon_int_n  ( z_int_n  ), .o_zmon_halt_n ( z_halt_n ), .o_zmon_reply ( z_reply ),
+        .o_zmon_banks  ( z_banks  ), .o_zmon_ym_flags ( ym_flags ), .o_zmon_ym_tick ( ym_tick ),
+        .o_halted      ( halted   )
+    );
+
+    ng_rom_model #(.AW(16), .INIT_FILE("sw/out/ng_gate3.hex"), .PLUSARG("SROM")) u_srom (
+        .i_clk ( clk ), .i_adr ( srom_adr ), .o_dat ( srom_dat ));
+    ng_rom_model #(.AW(20), .PLUSARG("PROM"), .PATTERN(1'b1)) u_prom (
+        .i_clk ( clk ), .i_adr ( prom_adr[20:1] ), .o_dat ( prom_dat ));
+    ng_rom_model #(.AW(19), .DW(8), .INIT_FILE("sw/out/ng_gate3_z80.hex"), .PLUSARG("MROM"),
+                   .PATTERN(1'b1)) u_mrom (
+        .i_clk ( clk ), .i_adr ( mrom_adr ), .o_dat ( mrom_dat ));
+
+    //-----------------------------------------------------------------------------------
+    // Model and bookkeeping
+    //-----------------------------------------------------------------------------------
+    int          failures = 0;
+    int          test_id = 0;
+    bit          passed = 0;
+    longint      clk_n = 0;
+    int          m_bank [4] = '{'h1E, 'h0E, 'h06, 'h02};
+    logic [ 7:0] m_cmd = 0, m_reply = 0, m_reply_prev = 0;
+    longint      reply_clk = -100;             // When the Z80 last wrote the reply
+    bit          m_en = 0, m_pend = 0;
+    logic [ 7:0] zram [0:2047];
+    bit          zram_ok [0:2047];
+    int          n_mrom = 0, n_zram = 0, n_snd_rd = 0, n_nmi = 0, n_irq = 0;
+    int          n_sel [4], n_sel_mirror = 0;
+    bit          bank_seen [4][256];
+    longint      last_set [2] = '{-1, -1};
+    int          n_period [2];
+    int          nmi_wait = -1, irq_wait = -1; // M1 fetches since /NMI fell or since IACK
+
+    task automatic check(input bit ok, input string name, input string msg);
+        if (!ok) begin
+            failures++;
+            if (failures < 40) $display("[ng_gate3_tb] FAIL %s: %s (t=%0t, test %0d %s)",
+                                        name, msg, $time, test_id, TEST_NAME[test_id]);
+        end
+    endtask
+
+    function automatic int ref_mrom(input int z);
+        if (z < 'h8000)      return z;
+        else if (z < 'hC000) return (m_bank[3] % 32) * 'h4000 + (z - 'h8000);
+        else if (z < 'hE000) return (m_bank[2] % 64) * 'h2000 + (z - 'hC000);
+        else if (z < 'hF000) return (m_bank[1] % 128) * 'h1000 + (z - 'hE000);
+        else                 return m_bank[0] * 'h800 + (z - 'hF000);
+    endfunction
+
+    //-----------------------------------------------------------------------------------
+    // Z80 monitor, every negedge: first compare the registered state with the model,
+    // then apply the events of this clock (the DUT registers them at the next posedge).
+    //-----------------------------------------------------------------------------------
+    bit          p_mem_rd = 0, p_mem_wr = 0, p_io_rd = 0, p_io_wr = 0, p_iack = 0, p_fetch = 0;
+    logic [15:0] c_zadr;
+    logic [ 7:0] c_zdat;
+    logic [ 1:0] p_flags = 0;
+    bit          p_nmi_n = 1;
+
+    always @(negedge clk) begin : Z80_MONITOR
+        bit mem_rd, mem_wr, io_rd, io_wr, iack, fetch;
+        clk_n++;
+        if (!rst_n) begin
+            p_mem_rd = 0; p_mem_wr = 0; p_io_rd = 0; p_io_wr = 0; p_iack = 0; p_fetch = 0;
+        end else begin
+            check(z_reply == m_reply && dut.u_ng_zmc.o_cmd == m_cmd, "g3_latches",
+                  $sformatf("reply %h command %h, want %h %h", z_reply, dut.u_ng_zmc.o_cmd,
+                            m_reply, m_cmd));
+            check(z_nmi_n == !(m_en && m_pend), "g3_latches",
+                  $sformatf("/NMI %0d, want enabled %0d pending %0d", z_nmi_n, m_en, m_pend));
+            check(z_banks == {3'd0, 5'(m_bank[3]), 2'd0, 6'(m_bank[2]), 1'b0, 7'(m_bank[1]),
+                              8'(m_bank[0])}, "g3_banks", $sformatf("banks %h", z_banks));
+
+            mem_rd = !z_mreq_n && !z_rd_n;
+            mem_wr = !z_mreq_n && !z_wr_n;
+            io_rd  = !z_iorq_n && !z_rd_n && z_m1_n;
+            io_wr  = !z_iorq_n && !z_wr_n && z_m1_n;
+            iack   = !z_iorq_n && !z_m1_n;
+            fetch  = mem_rd && !z_m1_n;
+
+            // /NMI and IACK: the handler fetches follow.
+            if (!z_nmi_n && p_nmi_n) begin
+                check(m_en, "g3_nmi", "/NMI while disabled");
+                nmi_wait = 0;
+                n_nmi++;
+            end
+            if (iack && !p_iack) begin
+                irq_wait = 0;
+                n_irq++;
+                check(!z_int_n, "g3_irq", "an acknowledge without /INT");
+            end
+            if (fetch && !p_fetch) begin
+                if (irq_wait >= 0) begin
+                    check(z_adr == 16'h0038, "g3_irq", $sformatf("first fetch after IACK at $%04h", z_adr));
+                    irq_wait = -1;
+                end
+                if (nmi_wait >= 0) begin
+                    if (z_adr == 16'h0066) nmi_wait = -1;
+                    else if (++nmi_wait > 3) begin
+                        check(0, "g3_nmi", "no fetch at $0066 after /NMI");
+                        nmi_wait = -1;
+                    end
+                end
+            end
+
+            // Memory: the address at the start, the data at the end of the read.
+            if (mem_rd && !p_mem_rd) begin
+                c_zadr = z_adr;
+                if (z_adr < 16'hF800) begin
+                    check(mrom_adr == 19'(ref_mrom(int'(z_adr))) && mrom_rd, "g3_mrom",
+                          $sformatf("Z80 $%04h: M ROM $%05h, want $%05h", z_adr, mrom_adr,
+                                    ref_mrom(int'(z_adr))));
+                end
+            end
+            if (mem_rd) c_zdat = z_rdat;
+            if (!mem_rd && p_mem_rd) begin
+                if (c_zadr < 16'hF800) begin
+                    check(c_zdat == u_mrom.r_mem[ref_mrom(int'(c_zadr))], "g3_mrom",
+                          $sformatf("Z80 $%04h read %h, want %h", c_zadr, c_zdat,
+                                    u_mrom.r_mem[ref_mrom(int'(c_zadr))]));
+                    n_mrom++;
+                end else if (zram_ok[c_zadr[10:0]]) begin
+                    check(c_zdat == zram[c_zadr[10:0]], "g3_zram",
+                          $sformatf("Z80 $%04h read %h, want %h", c_zadr, c_zdat, zram[c_zadr[10:0]]));
+                    n_zram++;
+                end
+            end
+            if (mem_wr && !p_mem_wr && z_adr >= 16'hF800) begin
+                zram[z_adr[10:0]] = z_wdat;
+                zram_ok[z_adr[10:0]] = 1;
+            end
+
+            // I/O: the model's side effects at the start, port $00 data at the end.
+            if (io_rd && !p_io_rd) begin
+                c_zadr = z_adr;
+                if (z_adr[7:0] == 8'h00) m_pend = 0;
+                if (z_adr[3:2] == 2'b10) begin
+                    m_bank[z_adr[1:0]] = int'(z_adr[15:8]) % (256 >> z_adr[1:0]);
+                    n_sel[z_adr[1:0]]++;
+                    bank_seen[z_adr[1:0]][z_adr[15:8]] = 1;
+                    if (z_adr[7:4] != 4'h0) n_sel_mirror++;
+                end
+            end
+            if (io_rd) c_zdat = z_rdat;
+            if (!io_rd && p_io_rd && c_zadr[7:0] == 8'h00)
+                check(c_zdat == m_cmd, "g3_latches",
+                      $sformatf("IN ($00) read %h, want %h", c_zdat, m_cmd));
+            if (io_wr && !p_io_wr) begin
+                if (z_adr[7:0] == 8'h00) m_cmd = 0;
+                if (z_adr[7:0] == 8'h08) m_en = 1;
+                if (z_adr[7:0] == 8'h18) m_en = 0;
+                if (z_adr[7:0] == 8'h0C) begin
+                    m_reply_prev = m_reply; m_reply = z_wdat; reply_clk = clk_n;
+                end
+            end
+
+            // The 68000's command.
+            if (snd_cmd_wr) begin m_cmd = snd_cmd; m_pend = 1; end
+
+            // YM2610 timer flags: periods within the timer tests.
+            for (int t = 0; t < 2; t++)
+                if (ym_flags[t] && !p_flags[t]) begin
+                    if (last_set[t] >= 0 && test_id == (t ? TEST_TIMER_B : TEST_TIMER_A)) begin
+                        check(clk_n - last_set[t] == (t ? PERIOD_B : PERIOD_A), "g3_irq",
+                              $sformatf("timer %s flags %0d clocks apart, want %0d", t ? "B" : "A",
+                                        clk_n - last_set[t], t ? PERIOD_B : PERIOD_A));
+                        n_period[t]++;
+                    end
+                    last_set[t] = clk_n;
+                end
+            for (int t = 0; t < 2; t++)
+                if (test_id != (t ? TEST_TIMER_B : TEST_TIMER_A)) last_set[t] = -1;
+
+            if (z_reply >= 8'hE0 && z_reply <= 8'hEF && m_reply == z_reply)
+                check(0, "g3_pass_pc", $sformatf("the Z80 reported failure %0d", z_reply - 8'hE0));
+
+            p_mem_rd = mem_rd; p_mem_wr = mem_wr; p_io_rd = io_rd; p_io_wr = io_wr;
+            p_iack = iack; p_fetch = fetch; p_flags = ym_flags; p_nmi_n = z_nmi_n;
+        end
+    end : Z80_MONITOR
+
+    //-----------------------------------------------------------------------------------
+    // 68000 monitor: one record per /AS assertion
+    //-----------------------------------------------------------------------------------
+    int          len = 0;
+    int          a68;
+    bit          rd68;
+    logic [15:0] d68;
+    logic [ 1:0] be68;
+
+    always @(negedge clk) begin : M68K_MONITOR
+        if (rst_n && !as_n) begin
+            if (len == 0) begin a68 = {adr, 1'b0}; rd68 = rd_wr_n; be68 = 2'b00; end
+            len++;
+            be68 |= {!uds_n, !lds_n};
+            d68 = dat;
+        end else if (len > 0) begin
+            len = 0;
+            if (fc != 3'b111) begin
+                if (rd68 && a68 >= 'h320000 && a68 <= 'h33FFFF && be68[1]) begin
+                    // A reply written in the last clocks of the read may not be in it yet.
+                    check(d68[15:8] == m_reply ||
+                          (clk_n - reply_clk < 16 && d68[15:8] == m_reply_prev), "g3_latches",
+                          $sformatf("REG_SOUND read %h, want the reply %h", d68[15:8], m_reply));
+                    n_snd_rd++;
+                end
+                if (!rd68 && a68 == BENCH_TEST) begin
+                    check(int'(d68) == test_id + 1, "g3_pass_pc",
+                          $sformatf("test %0d after test %0d", d68, test_id));
+                    if (test_id > 0) $display("[ng_gate3_tb] check rom_%s (test %0d) passed at clock %0d",
+                                              TEST_NAME[test_id], test_id, clk_n);
+                    test_id = int'(d68);
+                end
+                if (!rd68 && a68 == BENCH_FAIL)
+                    check(0, "rom_test", $sformatf("the 68000 program failed test %0d (%s), reply %h",
+                          d68, (d68 <= LAST_TEST) ? TEST_NAME[d68] : "exception", z_reply));
+                if (rd68 && fc == 3'b110 && a68 == PASS_PC) begin
+                    check(test_id == LAST_TEST, "g3_pass_pc", "PASS_PC fetched early");
+                    passed = 1;
+                end
+            end
+        end
+    end : M68K_MONITOR
+
+    //-----------------------------------------------------------------------------------
+    // Run
+    //-----------------------------------------------------------------------------------
+    initial begin : RUN
+        int clocks;
+        repeat (8) @(negedge clk);
+        rst_n = 1'b1;
+        clocks = 0;
+        while (!passed && failures == 0 && !halted && clocks < MAX_CLOCKS) begin
+            @(negedge clk);
+            clocks++;
+        end
+        repeat (40) @(negedge clk);
+        check(passed, "g3_pass_pc", $sformatf("PASS_PC not reached in %0d clocks (test %0d %s, reply %h)",
+                                              clocks, test_id, TEST_NAME[test_id], z_reply));
+        if (passed) $display("[ng_gate3_tb] check g3_pass_pc: PASS_PC fetched after test %0d, %0d clocks",
+                             test_id, clocks);
+        $display("[ng_gate3_tb] check g3_mrom: %0d M ROM reads", n_mrom);
+        $display("[ng_gate3_tb] check g3_zram: %0d RAM reads of written bytes", n_zram);
+        $display("[ng_gate3_tb] check g3_banks: selects per window %0d %0d %0d %0d, %0d through a port mirror",
+                 n_sel[0], n_sel[1], n_sel[2], n_sel[3], n_sel_mirror);
+        for (int w = 0; w < 4; w++)
+            check(n_sel[w] >= 5 && bank_seen[w][8'hFF], "g3_banks",
+                  $sformatf("window %0d: %0d selects", w, n_sel[w]));
+        check(n_sel_mirror >= 8, "g3_banks", "too few port mirror selects");
+        $display("[ng_gate3_tb] check g3_latches: %0d REG_SOUND reads", n_snd_rd);
+        $display("[ng_gate3_tb] check g3_nmi: %0d NMIs taken at $0066", n_nmi);
+        check(n_nmi >= 14, "g3_nmi", "fewer NMIs than commands");
+        $display("[ng_gate3_tb] check g3_irq: %0d IRQs taken at $0038; %0d timer A and %0d timer B periods exact",
+                 n_irq, n_period[0], n_period[1]);
+        check(n_irq >= 6 && n_period[0] >= 2 && n_period[1] >= 2, "g3_irq", "too few timer IRQs");
+        if (failures != 0) $fatal(1, "[ng_gate3_tb] FAIL: %0d check(s) failed", failures);
+        $display("[ng_gate3_tb] PASS: g3_mrom, g3_zram, g3_banks, g3_latches, g3_nmi, g3_irq, g3_pass_pc, rom tests 1-8");
+        $finish;
+    end : RUN
+
+endmodule : ng_gate3_tb
+`default_nettype wire

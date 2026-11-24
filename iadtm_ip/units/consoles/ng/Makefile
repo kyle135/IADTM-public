@@ -27,15 +27,29 @@ VERILOG_HDL_FILES := $(call uniq,$(ALL_VERILOG_HDL_FILES))
 VERILOG_HVL_FILES := $(call uniq,$(ALL_VERILOG_HVL_FILES))
 
 #------------------------------------------------------------------------------
-# Test ROMs: sw/ng_gate1.s (ng_tb) and sw/ng_gate2.s (ng_gate2_tb), assembled with
-# mot_68000's vasm into 128 KiB system ROM images and converted to 16-bit
-# $readmemh words (sw/out/<name>.hex). The system benches read them from those
-# paths, relative to this directory.
+# Test ROMs. 68000: sw/ng_gate<n>.s, one per system bench, assembled with
+# mot_68000's vasm into 128 KiB system ROM images of 16-bit $readmemh words
+# (sw/out/<name>.hex). Z80: sw/<name>_z80.s, assembled with SDCC's sdasz80 and
+# linked with sdldz80, then converted to $readmemh bytes of the M ROM
+# (sw/out/<name>_z80.hex): ng_gate3_z80 for ng_gate3_tb, ng_idle_z80 for the
+# others. The system benches read them from those paths, relative to this
+# directory.
 #------------------------------------------------------------------------------
 PYTHON  ?= python3
 NG_VASM ?= $(MOT_68000_DIRECTORY)/sw/bin/vasm
 NG_MKHEX := $(MOT_68000_DIRECTORY)/sw/mkhex.py
-NG_SW_HEX := sw/out/ng_gate1.hex sw/out/ng_gate2.hex
+NG_SDASZ80 ?= sdasz80
+NG_SDLDZ80 ?= sdldz80
+NG_IHX2HEX := sw/ihx2hex.py
+NG_SW_HEX := sw/out/ng_gate1.hex sw/out/ng_gate2.hex sw/out/ng_gate3.hex \
+	sw/out/ng_idle_z80.hex sw/out/ng_gate3_z80.hex
+
+# The Z80 rule is the more specific pattern, so make prefers it for *_z80 sources.
+sw/out/%_z80.hex: sw/%_z80.s $(NG_IHX2HEX)
+	@mkdir -p sw/out
+	$(NG_SDASZ80) -l -o sw/out/$*_z80.rel $<
+	$(NG_SDLDZ80) -i sw/out/$*_z80.ihx sw/out/$*_z80.rel > /dev/null
+	$(PYTHON) $(NG_IHX2HEX) sw/out/$*_z80.ihx $@
 
 sw/out/%.hex: sw/%.s $(NG_MKHEX)
 	@mkdir -p sw/out
@@ -56,7 +70,7 @@ help:
 	@echo "  clean                - Remove generated build artifacts"
 	@echo ""
 	@echo "Builds use VERILATOR_BUILD_JOBS=$(VERILATOR_BUILD_JOBS) C++ jobs."
-	@echo "ng_tb and ng_gate2_tb take +SROM=<hex> and +PROM=<hex> to run other ROM images."
+	@echo "The system benches take +SROM=<hex>, +PROM=<hex> and +MROM=<hex> to run other images."
 
 sim: verilator_all
 sw: $(NG_SW_HEX)

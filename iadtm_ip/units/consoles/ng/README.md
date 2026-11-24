@@ -9,12 +9,15 @@ README](../../../../iadtm_fpga/altera/cyclone_iv/qmtech_ep4cgx150/README.md).
 
 This document defines a staged top-level architecture for a Neo Geo AES console target,
 top module `ng`, using existing IADTM IP first and then adding the Neo Geo memory map,
-I/O, LSPC video, cartridge bus and YM2610 sound. Gates 1 and 2 are in place: the 68000
+I/O, LSPC video, cartridge bus and YM2610 sound. Gates 1-3 are in place: the 68000
 boots a self-written system ROM on `ng`, through `ng_clkgen` and the full CPU memory map
 in `ng_cpu_map`, with work RAM and behavioral ROM models; `ng_io` gives it the joypads,
 status registers and system latches, `ng_irq` its three interrupt levels, and
-`ng_watchdog` resets the system when software stops kicking it. Every later device is a
-port of `ng` that a bench stands in for.
+`ng_watchdog` resets the system when software stops kicking it. The Z80 runs its own
+program from the M ROM through `ng_zmc`'s bank windows, talks to the 68000 through the
+command and reply latches, and takes timer interrupts from `ng_ym2610`, which has the
+YM2610's registers and timers but no sound yet. Every later device is a port of `ng`
+that a bench stands in for.
 
 ## Goals
 
@@ -34,18 +37,20 @@ NEO-PVC).
 
 ## Quick Start
 
-Run the benches. This assembles `sw/ng_gate1.s` and `sw/ng_gate2.s` with the
-`mot_68000` vasm into `sw/out/`, then builds and runs all seven benches with Verilator:
-the system benches `ng_tb` (Gate 1) and `ng_gate2_tb` (Gate 2), and the unit benches
-`ng_clkgen_tb`, `ng_cpu_map_tb`, `ng_io_tb`, `ng_irq_tb` and `ng_watchdog_tb`. Builds use
-one C++ job unless `VERILATOR_BUILD_JOBS` says otherwise; all seven together took
-160 s from clean on 2026-11-24.
+Run the benches. This assembles the 68000 programs `sw/ng_gate1.s`, `sw/ng_gate2.s`
+and `sw/ng_gate3.s` with the `mot_68000` vasm, and the Z80 programs
+`sw/ng_gate3_z80.s` and `sw/ng_idle_z80.s` with SDCC's `sdasz80`, into `sw/out/`. It
+then builds and runs all ten benches with Verilator: the system benches `ng_tb`
+(Gate 1), `ng_gate2_tb` (Gate 2) and `ng_gate3_tb` (Gate 3), and the unit benches
+`ng_clkgen_tb`, `ng_cpu_map_tb`, `ng_io_tb`, `ng_irq_tb`, `ng_watchdog_tb`, `ng_zmc_tb`
+and `ng_ym2610_tb`. Builds use one C++ job unless `VERILATOR_BUILD_JOBS` says otherwise;
+all ten together took 251 s from clean on 2026-11-24.
 
 ```bash
 cd iadtm_ip/units/consoles/ng
-make verilator_all                          # all seven benches; each prints PASS
+make verilator_all                          # all ten benches; each prints PASS
 make sw                                     # only assemble the test ROMs
-./obj_dir_ng/Vng_tb +SROM=<words.hex> +PROM=<words.hex>   # other images, after a build
+./obj_dir_ng/Vng_tb +SROM=<words.hex> +PROM=<words.hex> +MROM=<bytes.hex>  # other images
 ```
 
 These commands check the Gate 0 prerequisites:
@@ -85,7 +90,9 @@ make regression                             # must pass before Gate 1 starts
 | `hdl/ng_io.sv` | `ng_io` | Joypads, `REG_STATUS_A`/`B`, `REG_POUTPUT`, `REG_CRDBANK`, the Z80 command strobe and reply, the watchdog kick, and the eight-bit system latch | 2 |
 | `hdl/ng_irq.sv` | `ng_irq` | Pending flags for levels 1-3, the priority encoder onto `/IPL`, `REG_IRQACK` | 2 |
 | `hdl/ng_watchdog.sv` | `ng_watchdog` | Kick counter; a 32-clock system reset after `PERIOD` clocks without a kick | 2 |
-| `hvl/ng_rom_model.sv` | `ng_rom_model` | Behavioral ROM: `$readmemh` image or a pattern, registered read | 1 |
+| `hdl/ng_zmc.sv` | `ng_zmc` | Z80 memory decode, the four NEO-ZMC bank windows, the I/O ports, the command and reply latches and the NMI gate | 3 |
+| `hdl/ng_ym2610.sv` | `ng_ym2610` | YM2610 port A and B register files, status, timers A and B and `/IRQ`; no sound until Gate 8 | 3 |
+| `hvl/ng_rom_model.sv` | `ng_rom_model` | Behavioral ROM of 16-bit words or bytes (the M ROM, since Gate 3): `$readmemh` image over a pattern, registered read | 1 |
 | `hvl/ng_map_ref.svh` | (include) | Reference decode of the memory map table, shared by the benches | 1 |
 | `hvl/ng_clkgen_tb.sv` | `ng_clkgen_tb` | Enable rates, spacing, width, phase alignment, reset | 1 |
 | `hvl/ng_cpu_map_tb.sv` | `ng_cpu_map_tb` | State-by-state bus cycles over the whole 16 MiB space against the reference | 1 |
@@ -94,14 +101,18 @@ make regression                             # must pass before Gate 1 starts
 | `hvl/ng_gate2_tb.sv` | `ng_gate2_tb` | System bench: the 68000 runs `sw/ng_gate2.s` with a 20,000-clock watchdog; I/O, interrupts and the watchdog modeled from the bus | 2 |
 | `sw/ng_gate1.s` | | Self-written system ROM: boot, work RAM, every region, every wait setting | 1 |
 | `sw/ng_gate2.s` | | Self-written system ROM: I/O registers, interrupt levels, priority, mask, acknowledge and nesting, the watchdog kicked and then firing | 2 |
+| `hvl/ng_zmc_tb.sv`, `hvl/ng_ym2610_tb.sv` | | Unit benches: `ng_zmc` against a reference model every clock; `ng_ym2610`'s timer periods against the formula | 3 |
+| `hvl/ng_gate3_tb.sv` | `ng_gate3_tb` | System bench: both CPUs run their Gate 3 programs; both buses checked against a model of `ng_zmc` | 3 |
+| `sw/ng_gate3.s`, `sw/ng_gate3_z80.s` | | Self-written system ROM and M ROM: the Z80's boot checks (RAM, every bank window, YM2610 read-back), round trips, timer IRQs at `$38`, the NMI gate | 3 |
+| `sw/ng_idle_z80.s` | | M ROM of the Gate 1 and 2 benches: the Z80 disables interrupts and halts | 3 |
+| `sw/ihx2hex.py` | | Intel HEX from `sdldz80` to `$readmemh` bytes | 3 |
 | `inc/ng_filelist.mk`, `Makefile` | | File list (with the `mot_68000` and memory sources) and the unit flow | 1 |
 
 ### Remaining Neo Geo-specific modules
 
 | Module | Replaces | Gate |
 | --- | --- | --- |
-| `ng_zmc.sv` | Z80 decode, banking, 68000 command and reply latches | 3 |
-| `ng_ym2610.sv` | Register file and timers at Gate 3; sound at Gate 8 | 3, 8 |
+| `ng_ym2610.sv` | SSG, ADPCM-A, ADPCM-B and FM channels behind the Gate 3 registers | 8 |
 | `ng_lspc.sv` | VRAM port, registers, raster counters, timer, auto-animation | 4 |
 | `ng_palette.sv` | Palette RAM, bank, shadow and video output | 4 |
 | `ng_fix.sv` | Fix-layer fetch and pixels | 5 |
@@ -277,21 +288,52 @@ same clock as the acknowledge of its own level leaves the flag set. A write to
 
 ### Z80 memory map and I/O port decode
 
-Implement this contract in `ng_zmc.sv`.
+`ng_zmc` implements this contract. The Z80 runs from the master clock at master / 6,
+with no wait states.
 
-| Range | Function |
-| --- | --- |
-| `$0000-$7FFF` | M ROM, fixed |
-| `$8000-$BFFF`, `$C000-$DFFF`, `$E000-$EFFF`, `$F000-$F7FF` | Banked M ROM windows |
-| `$F800-$FFFF` | Work RAM |
-| Port `$00` | Read command from the 68000 and acknowledge NMI; write clears it |
-| Ports `$04-$07` | YM2610 |
-| Ports `$08-$0B` | **Read** selects a bank window, with the bank number on A8-A15 |
-| Ports `$08`, `$18` | Write enables, disables NMI |
-| Port `$0C` | Write replies to the 68000 |
+| Range | Function | M ROM byte address |
+| --- | --- | --- |
+| `$0000-$7FFF` | M ROM, fixed | A14-A0 |
+| `$8000-$BFFF` | Window 3, 16 KiB, bank from port `$0B` (5 bits) | {bank, A13-A0} |
+| `$C000-$DFFF` | Window 2, 8 KiB, bank from port `$0A` (6 bits) | {bank, A12-A0} |
+| `$E000-$EFFF` | Window 1, 4 KiB, bank from port `$09` (7 bits) | {bank, A11-A0} |
+| `$F000-$F7FF` | Window 0, 2 KiB, bank from port `$08` (8 bits) | {bank, A10-A0} |
+| `$F800-$FFFF` | 2 KiB Z80 RAM | |
 
-The IRQ is at `$38`, from the YM2610 timers. The NMI is at `$66`, when the 68000 sends a
-command. Bank numbers are undefined at reset.
+| Port (A7-A0) | Read | Write |
+| --- | --- | --- |
+| `$00` | The 68000's command; clears the pending NMI | Clears the command |
+| `$04-$07` | YM2610 status 0, port A data, status 1, port B data | YM2610 address A, data A, address B, data B |
+| `$x8-$xB` (any x) | Selects bank A15-A8 for window A1-A0; reads `$FF` | `$08` enables NMI, `$18` disables it; others ignored |
+| `$0C` | `$FF` | Reply to the 68000, read from `REG_SOUND` |
+| Others | `$FF` | Ignored |
+
+The IRQ is at `$38` (IM 1), from the YM2610 timers. The NMI is at `$66`, when the 68000
+sends a command. Port mirrors follow MAME's map. Where the sources leave a choice,
+`ng_zmc` and `ng_ym2610` do this:
+
+- **Bank latch widths.** NEO-ZMC keeps 8, 7, 6 and 5 bits for windows 0-3, as the wiki
+  gives it, so every window reaches the same 512 KiB, and the M ROM port is 19 bits.
+  Higher bank bits are dropped.
+- **Reset.** The hardware leaves the banks undefined; reset here gives the banks that
+  map `$0000-$F7FF` linearly onto the M ROM (window 3 bank 2, window 2 bank 6, window 1
+  bank `$0E`, window 0 bank `$1E`). Reset disables NMI, clears the pending NMI, the
+  command and the reply (`$00`).
+- **NMI gate.** `/NMI` is low while an NMI is pending and enabled, so enabling NMI with
+  one pending gives it at once. A 68000 command in the same clock as a Z80 read of port
+  `$00` stays pending, so a command is never lost.
+- **AES M ROM only.** The MVS system board's SM1 Z80 ROM is deferred with the MVS, so the
+  Z80 always runs from the cartridge M ROM.
+- **YM2610 registers (Gate 3).** Port A and B registers keep what was written; port A
+  `$00-$0F` (the SSG) reads back through port `$05`, all else reads `$00`. Status 0 is
+  {busy, 0, 0, 0, 0, 0, timer B flag, timer A flag}; the chip is never busy here, as a
+  write takes effect at once. Status 1 (ADPCM end flags) reads `$00` until Gate 8.
+- **YM2610 timers.** One timer A count is 144 YM2610 clocks (18 us at 8 MHz), from the
+  wiki's 72 x (1024 - N) / 4 MHz; timer B counts once per 16 timer A counts. `$27`: D0/D1
+  load (run) A/B, D2/D3 enable the flag, D4/D5 reset the flag, D7-D6 mode (stored; CSM
+  needs the FM channels). A load bit going to 1 starts its counter from N; each overflow
+  reloads N and sets the flag if enabled; `/IRQ` is low while either flag is set. The
+  prescalers run freely, so a period started by a load is up to one count short.
 
 ## LSPC/VGA Integration Plan
 
@@ -330,7 +372,8 @@ but no outside FM core's source is reused.
 ### Phase 1 (registers and timers) - Gate 3
 
 Enough for sound drivers to run and the BIOS to boot, following the `snes_apu` approach of
-a working subsystem without sound.
+a working subsystem without sound. Done: the register files, status ports, both timers
+and `/IRQ` (see the Z80 decisions above).
 
 ### Phase 2 (sound) - Gate 8
 
@@ -338,7 +381,7 @@ SSG, then ADPCM-A, ADPCM-B and FM, each verified before the next.
 
 ## Neo Geo Verification Status
 
-`make verilator_all` runs seven benches. Each prints a line per named check and ends
+`make verilator_all` runs ten benches. Each prints a line per named check and ends
 with PASS.
 
 | Bench | Named checks | What they cover |
@@ -369,8 +412,20 @@ with PASS.
 | `ng_irq_tb` | `irq_reset`, `irq_level`, `irq_priority`, `irq_ack`, `irq_ack_decode`, `irq_race`, `irq_random` | Against a model every clock: each level, every combination, all 8 acknowledge values, only offset 6 acknowledges, an event beats its own acknowledge, 20,000 random clocks |
 | `ng_watchdog_tb` | `wdog_reset`, `wdog_kick`, `wdog_period`, `wdog_length`, `wdog_repeat`, `wdog_default` | Against a model every clock at `PERIOD` 1000: kicked for 50 periods, fires exactly on time, 32-clock reset that ignores kicks, repeats; the default period fires after 3,244,032 clocks |
 
-`ng_io_tb` and `ng_irq_tb` were checked against injected faults (acknowledge bits
-reversed; a watchdog kick from either lane): both fail.
+| `ng_gate3_tb` | `g3_mrom`, `g3_zram` | Every Z80 M ROM read at the address the bank model gives, with the right byte; every RAM read returns the byte last written |
+| | `g3_banks`, `g3_latches` | Banks, command, reply and `/NMI` against a model of `ng_zmc` every clock; every window moved, bank `$FF` included, through port mirrors too; every `REG_SOUND` read gives the last reply |
+| | `g3_nmi`, `g3_irq` | Each `/NMI` followed by a fetch at `$0066`, none while disabled; each IRQ acknowledge followed by a fetch at `$0038`; timer flags exactly 10,368 (A, N = 1000) and 13,824 (B, N = 254) master clocks apart |
+| | `g3_pass_pc`, `rom_*` (8) | `z80_ready` (the Z80's RAM, bank and YM2610 read-back checks), `round_trip` (8 commands), `command_clear`, `timer_a`, `timer_b`, `timer_poll`, `nmi_gate`, `last_round_trip`, then `PASS_PC` |
+| `ng_zmc_tb` | `zmc_reset`, `zmc_map`, `zmc_bank` | All 65,536 Z80 addresses under random banks; every port low byte as a bank select, with truncation; bank ports written and memory at `$xx08` read change nothing |
+| | `zmc_io_read`, `zmc_strobes`, `zmc_nmi`, `zmc_latches`, `zmc_race`, `zmc_iack` | Port data; one write pulse per cycle however long the strobe; the NMI gate, latches, a command racing a port `$00` read, and IACK, against the model every clock |
+| `ng_ym2610_tb` | `ym_reset`, `ym_regs`, `ym_status` | All 256 port A registers, SSG read-back, ports kept apart; `/IRQ` follows the flags every clock |
+| | `ym_timer_a`, `ym_timer_b`, `ym_enable`, `ym_flag_reset`, `ym_stop`, `ym_reload`, `ym_both` | Periods against the formula for N A = 1023, 1000, 513, 0 and N B = 255, 254, 250, exact from the second period; enable, reset bits, stop and restart, a new N from the next overflow, both timers at once |
+
+The unit benches were checked against injected faults, each of which fails them:
+`ng_io_tb` and `ng_irq_tb` (acknowledge bits reversed; a watchdog kick from either lane),
+`ng_zmc_tb` (windows 0 and 1 swapped; NMI enabled by any `$x8` port) and `ng_ym2610_tb`
+(a 143-clock prescaler; flags set without their enable). `ng_gate3_tb` fails with a
+wrong window 3 address and with a 145-clock prescaler.
 
 Prerequisite status:
 
@@ -389,7 +444,7 @@ Prerequisite status:
 | 0 | Prerequisites: CPU fixes, Z80 clock enable, toolchain | M | **Done** (2026-11-08) |
 | 1 | Skeleton, clocks, 68000 memory map | S | **Done** (2026-11-08) |
 | 2 | I/O, interrupts, watchdog | S | **Done** (2026-11-24) |
-| 3 | Z80 sound subsystem without sound | M | Not started |
+| 3 | Z80 sound subsystem without sound | M | **Done** (2026-11-24) |
 | 4 | LSPC registers, VRAM, raster timing, palette | M | Not started |
 | 5 | Fix layer and video output | S | Not started |
 | 6 | Sprites | L | Not started |
@@ -531,11 +586,10 @@ how it would be used here.
 
 ## Immediate Next Actions
 
-1. Gate 3: `ng_zmc`, the Z80 and its RAM, behind the `o_snd_cmd_wr`/`o_snd_cmd` and
-   `i_snd_reply` ports of `ng`, with a YM2610 register file and timers.
-2. Gate 4, which can run beside Gate 3: `ng_lspc` and `ng_palette`, driving the
-   `i_irq_vblank` and `i_irq_timer` inputs of `ng` and using the shadow and palette bank
-   bits of `o_sys_latch`.
+1. Gate 4: `ng_lspc` and `ng_palette`, driving the `i_irq_vblank` and `i_irq_timer`
+   inputs of `ng` and using the shadow and palette bank bits of `o_sys_latch`.
+2. Gate 8 can start now that Gate 3 is done: the SSG first, behind `ng_ym2610`'s
+   registers.
 
 ## Open Items
 
@@ -547,6 +601,10 @@ how it would be used here.
 - The watchdog period: 3,244,032 master clocks (eight frames, as MAME has it) is a
   choice, not a measurement, until a board is timed.
 - Whether reset clears the system latch on the real board; `ng_io` clears it.
+- The YM2610 busy flag: `ng_ym2610` is never busy. Drivers that time their writes by
+  polling it run unchanged, but the real chip's busy times are not modeled.
+- The YM2610 register files are cleared by reset and held in flip-flops (4,096 of them);
+  Gate 10 should move them to block RAM, or keep only the registers the channels use.
 - `zil_z80` omits undocumented forms such as `IXH`/`IXL` and `SLL`, and IM 0 supports only
   an `RST` on the bus. Check whether any target software needs them.
 
@@ -571,3 +629,4 @@ how it would be used here.
 | 2026-11-08 | `220c4b09` | 0 | ZEXDOC passes on `zil_z80` after three decode fixes; `BUG-033` closed, Gate 0 complete. |
 | 2026-11-08 | `0b97722c` | 1 | Gate 1: `ng`, `ng_clkgen`, `ng_cpu_map`, ROM models, the `sw/ng_gate1.s` test ROM and three benches; decode decisions recorded under the memory map. |
 | 2026-11-24 | `a28f61bf` | 2 | Gate 2: `ng_io`, `ng_irq` and `ng_watchdog` inside `ng`, the `sw/ng_gate2.s` test ROM, `ng_gate2_tb` and three unit benches; `ng_tb` and `sw/ng_gate1.s` read the real I/O registers; I/O decisions recorded under the memory map. Gate 0 status corrected to done. |
+| 2026-11-24 | _pending_ | 3 | Gate 3: the Z80 inside `ng` with `ng_zmc`, its 2 KiB RAM and `ng_ym2610`'s registers and timers; an M ROM port replaces the Z80 command and reply ports; `sw/ng_gate3.s` and `sw/ng_gate3_z80.s`, `ng_gate3_tb` and two unit benches; the Gate 1 and 2 benches run `sw/ng_idle_z80.s`; Z80 decisions recorded under the memory map. |

@@ -14,8 +14,8 @@
 ; The bench's stand-in devices answer reads with a tag (the region's address nibble) in
 ; bits 15-12 and the low 12 bits of the word offset the map gave them. Since Gate 2 the
 ; I/O and system latch regions are ng_io: tests 9 and 10 read its registers with the
-; joypad and status inputs ng_tb holds fixed (P1 $E1, P2 $D2, REG_STATUS_A $C3, Z80
-; reply $B4, REG_STATUS_B $76). The P ROM model holds pattern(word index) =
+; joypad and status inputs ng_tb holds fixed (P1 $E1, P2 $D2, REG_STATUS_A $C3,
+; REG_STATUS_B $76); the Z80 runs sw/ng_idle_z80.s, so its reply is $00. The P ROM model holds pattern(word index) =
 ; index[15:0] ^ (index[19:16] << 12).
 ;
 ; Registers: D7 = current test id. No exceptions are expected; every vector but the
@@ -208,7 +208,7 @@ start:
         CHKW    $300000,$E1FF           ; REG_P1CNT, REG_DIPSW ($FF on the AES)
         CHKW    $300002,$E1FF
         CHKW    $31FFFE,$E1FF
-        CHKW    $320000,$B4C3           ; REG_SOUND (Z80 reply), REG_STATUS_A
+        CHKW    $320000,$00C3           ; REG_SOUND (Z80 reply), REG_STATUS_A
         CHKW    $3401FE,$D2FF           ; REG_P2CNT
         CHKW    $360000,$FFFF           ; nothing in $360000-$37FFFF
         CHKW    $380000,$76FF           ; REG_STATUS_B

@@ -10,7 +10,8 @@
 ;   BENCH_TEST  $FFFFF0  W  the test now running (1-14; 14 = all done)
 ;   BENCH_FAIL  $FFFFF4  W  a check failed: the test id ($EE: an unexpected exception)
 ;   BENCH_IN0   $FFFFE0  W  joypad inputs: D15-D8 P1, D7-D0 P2 (active-low)
-;   BENCH_IN1   $FFFFE2  W  D15-D8 REG_STATUS_A, D7-D0 the Z80 reply
+;   BENCH_IN1   $FFFFE2  W  D15-D8 REG_STATUS_A (D7-D0, once the Z80 reply, unused
+;                           since Gate 3: the Z80 runs sw/ng_idle_z80.s and replies $00)
 ;   BENCH_IN2   $FFFFE4  W  D3-D0: P2 select, P2 start, P1 select, P1 start (active-low)
 ;   BENCH_IRQ   $FFFFE6  W  D0: pulse V-blank (level 1), D1: pulse the timer (level 2)
 ;
@@ -85,24 +86,24 @@ CHKLOG  macro   ; expected interrupt log
         moveq   #0,d6
         endm
 
-; Set the bench inputs and read every register back: p1, p2, status_a, reply, select
-; and start nibble.
+; Set the bench inputs and read every register back: p1, p2, status_a, and the select
+; and start nibble. The Z80 reply is $00.
 INPUTS  macro
         move.w  #((\1)<<8)|(\2),(BENCH_IN0).l
-        move.w  #((\3)<<8)|(\4),(BENCH_IN1).l
-        move.w  #\5,(BENCH_IN2).l
+        move.w  #((\3)<<8),(BENCH_IN1).l
+        move.w  #\4,(BENCH_IN2).l
         CHKW    REG_P1CNT,((\1)<<8)|$FF
-        CHKW    REG_SOUND,((\4)<<8)|(\3)
+        CHKW    REG_SOUND,(\3)
         CHKW    REG_P2CNT,((\2)<<8)|$FF
-        CHKW    REG_STATUS_B,((($70|(\5))<<8)|$FF)
+        CHKW    REG_STATUS_B,((($70|(\4))<<8)|$FF)
         CHKB    REG_DIPSW,$FF
         CHKB    REG_STATUS_A,\3
-        CHKB    REG_SOUND,\4
+        CHKB    REG_SOUND,$00
         CHKB    REG_P1CNT,\1
         CHKW    $31ABCE,((\1)<<8)|$FF   ; mirrors
-        CHKW    $33FFFE,((\4)<<8)|(\3)
+        CHKW    $33FFFE,(\3)
         CHKW    $35FFFE,((\2)<<8)|$FF
-        CHKW    $39FF80,((($70|(\5))<<8)|$FF)
+        CHKW    $39FF80,((($70|(\4))<<8)|$FF)
         CHKW    $360000,$FFFF
         endm
 
@@ -182,11 +183,11 @@ start:
 
 ;--- 1: joypads and status, every register and its mirrors -------------------------------
         TEST    1
-        INPUTS  $FF,$FF,$FF,$FF,$F
-        INPUTS  $00,$00,$00,$00,$0
-        INPUTS  $FE,$7F,$A5,$5A,$E
-        INPUTS  $81,$18,$3C,$C3,$5
-        INPUTS  $5A,$A5,$0F,$F0,$A
+        INPUTS  $FF,$FF,$FF,$F
+        INPUTS  $00,$00,$00,$0
+        INPUTS  $FE,$7F,$A5,$E
+        INPUTS  $81,$18,$3C,$5
+        INPUTS  $5A,$A5,$0F,$A
 
 ;--- 2: REG_POUTPUT and REG_CRDBANK (the bench checks the outputs) ------------------------
         TEST    2
@@ -337,7 +338,7 @@ after_watchdog:
         CHKL    $000000,STACK_TOP       ; BIOS vectors again
         OPEN    0                       ; only level 3 is pending
         CHKLOG  $3
-        INPUTS  $C3,$3C,$99,$66,$9
+        INPUTS  $C3,$3C,$99,$9
 
 ;--- done -------------------------------------------------------------------------------
         TEST    14
