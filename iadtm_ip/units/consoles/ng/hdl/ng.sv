@@ -10,17 +10,19 @@
 //      joypads, status and system latches, ng_irq's levels 1-3 with REG_IRQACK, and
 //      ng_watchdog (Gate 2); the Z80 at master / 6 with ng_zmc's banking, latches and
 //      NMI gate, its 2 KiB RAM, and ng_ym2610's registers and timers on its /INT (Gate
-//      3). The P ROM, M ROM and system ROM are read through synchronous ports (the
-//      bench supplies behavioral models; ng_cart replaces the cartridge ports at Gate
-//      7). The devices of later gates (LSPC, palette, memory card) are ports here, so a
-//      bench can stand in for them; each gate moves one inside. The V-blank and timer
-//      interrupt pulses (ng_lspc, Gate 4) are ports too. /BERR and bus arbitration are
-//      idle, and the Z80's /WAIT and /BUSRQ are never asserted.
+//      3); ng_lspc's registers, VRAM, raster counters, timer and V-blank interrupts,
+//      and ng_palette's two banks with a video read port (Gate 4). The P ROM, M ROM and
+//      system ROM are read through synchronous ports (the bench supplies behavioral
+//      models; ng_cart replaces the cartridge ports at Gate 7). The memory card is a
+//      port, so a bench can stand in for it. i_irq_vblank and i_irq_timer add
+//      interrupt requests to the LSPC's (a board ties them low; the Gate 2 bench uses
+//      them). /BERR and bus arbitration are idle, and the Z80's /WAIT and /BUSRQ are
+//      never asserted.
 //
 //      Resets: i_rst_n is the board reset. The system reset, which the 68000, the map,
-//      ng_io, ng_irq, the Z80, ng_zmc and ng_ym2610 take, is i_rst_n or the watchdog's
-//      pulse; ng_clkgen and the watchdog take only i_rst_n, and the two RAMs keep their
-//      contents across both.
+//      ng_io, ng_irq, the Z80, ng_zmc, ng_ym2610 and ng_lspc take, is i_rst_n or the
+//      watchdog's pulse; ng_clkgen and the watchdog take only i_rst_n, and the RAMs
+//      (work RAM, Z80 RAM, VRAM, palette) keep their contents across both.
 //
 //  Date:        2026-11-24
 //---------------------------------------------------------------------------------------
@@ -66,8 +68,6 @@ module ng
     output logic [21:1]   o_dev_adr,            // Word offset within the device
     output logic [ 1:0]   o_dev_be,             // Byte enables {even, odd}
     output logic [15:0]   o_dev_dat,            // Write data
-    input  wire  [15:0]   i_lspc_dat,           // LSPC read data
-    input  wire  [15:0]   i_pal_dat,            // Palette read data
     input  wire  [15:0]   i_mcard_dat,          // Memory card read data
     //------------------------------------------//---------------------------------------
     // Joypads and status (ng_io)               // Descriptions
@@ -88,10 +88,16 @@ module ng
     output logic [18:0]   o_mrom_adr,           // M ROM byte address (512 KiB)
     input  wire  [ 7:0]   i_mrom_dat,           // M ROM data, one clock after the address
     //------------------------------------------//---------------------------------------
-    // Interrupt sources (ng_lspc, Gate 4)      // Descriptions
+    // Video (ng_lspc, ng_palette)              // Descriptions
     //------------------------------------------//---------------------------------------
-    input  wire           i_irq_vblank,         // One-clock pulse: level 1 pending
-    input  wire           i_irq_timer,          // One-clock pulse: level 2 pending
+    input  wire           i_pal,                // Mode pin: 1 = 312 lines, latched at reset
+    input  wire  [11:0]   i_vid_pal_idx,        // Palette color index {palette, color}
+    output logic [15:0]   o_vid_pal_color,      // Color, one clock after the index
+    //------------------------------------------//---------------------------------------
+    // Extra interrupt requests                 // Descriptions
+    //------------------------------------------//---------------------------------------
+    input  wire           i_irq_vblank,         // One-clock pulse: level 1, OR'd with the LSPC
+    input  wire           i_irq_timer,          // One-clock pulse: level 2, OR'd with the LSPC
     //------------------------------------------//---------------------------------------
     // Bus monitor                              // Descriptions
     //------------------------------------------//---------------------------------------
@@ -109,6 +115,12 @@ module ng
     output logic [ 3:1]   o_mon_irq_pend,       // Pending levels {3, 2, 1}
     output logic          o_mon_rst_n,          // System reset (board or watchdog)
     output logic          o_mon_wdog_fired,     // Pulse: the watchdog started a reset
+    output logic [ 8:0]   o_mon_line,           // LSPC line counter
+    output logic [ 8:0]   o_mon_hcnt,           // LSPC pixel in the line
+    output logic          o_mon_frame_start,    // Pulse: a frame starts
+    output logic          o_mon_lspc_vblank,    // Pulse: the LSPC's V-blank interrupt
+    output logic          o_mon_lspc_timer,     // Pulse: the LSPC's timer event
+    output logic [ 2:0]   o_mon_auto_anim,      // Auto-animation counter
     output logic          o_mon_snd_cmd_wr,     // Write pulse to REG_SOUND
     output logic [ 7:0]   o_mon_snd_cmd,        // The command byte
     output logic [15:0]   o_zmon_adr,           // Z80 A15-A0
@@ -183,6 +195,12 @@ module ng
     wire          w_ym_wr;                      // YM2610 write pulse
     wire  [ 1:0]  w_ym_a;                       // YM2610 port
     wire  [ 7:0]  w_ym_dat;                     // YM2610 read data
+    // Video
+    wire  [15:0]  w_lspc_dat;                   // LSPC read data
+    wire  [15:0]  w_pal_dat;                    // Palette read data
+    wire          w_lspc_vblank;                // LSPC V-blank interrupt pulse
+    wire          w_lspc_timer;                 // LSPC timer interrupt pulse
+    wire  [ 7:0]  w_sys_latch;                  // System latch (palette bank: bit 7)
 
     //-----------------------------------------------------------------------------------
     // Continuous assignments and combinational logic
@@ -201,6 +219,8 @@ module ng
     assign o_mon_dtack_n  = w_dtack_n;
     assign o_mon_ipl_n    = w_ipl_n;
     assign o_mon_rst_n    = w_sys_rst_n;
+    assign o_sys_latch    = w_sys_latch;
+    assign o_mon_lspc_vblank = w_lspc_vblank;
     assign o_mon_snd_cmd_wr = w_snd_cmd_wr;
     assign o_mon_snd_cmd  = w_snd_cmd;
     assign o_zmon_adr     = w_z_adr;
@@ -317,8 +337,8 @@ module ng
         .o_be               ( w_be              ), // [O][2]  Byte enables
         .i_io_dat           ( w_io_dat          ), // [I][16] I/O data
         .i_sys_dat          ( w_sys_dat         ), // [I][16] System latch data
-        .i_lspc_dat         ( i_lspc_dat        ), // [I][16] LSPC data
-        .i_pal_dat          ( i_pal_dat         ), // [I][16] Palette data
+        .i_lspc_dat         ( w_lspc_dat        ), // [I][16] LSPC data
+        .i_pal_dat          ( w_pal_dat         ), // [I][16] Palette data
         .i_mcard_dat        ( i_mcard_dat       )); // [I][16] Memory card data
 
     ng_io u_ng_io                                  //------------------------------------
@@ -356,7 +376,7 @@ module ng
         .o_snd_cmd          ( w_snd_cmd         ), // [O][8]  Command byte
         .i_snd_reply        ( w_snd_reply       ), // [I][8]  Z80 reply
         .o_wdog_kick        ( w_wdog_kick       ), // [O][1]  REG_DIPSW write pulse
-        .o_sys_latch        ( o_sys_latch       )); // [O][8]  System latch
+        .o_sys_latch        ( w_sys_latch       )); // [O][8]  System latch
 
     ng_irq u_ng_irq                                //------------------------------------
     (   //-----------------------------------------//------------------------------------
@@ -367,8 +387,8 @@ module ng
         //-----------------------------------------//------------------------------------
         // Sources, REG_IRQACK and the 68000       //
         //-----------------------------------------//------------------------------------
-        .i_vblank           ( i_irq_vblank      ), // [I][1]  Level 1 pulse
-        .i_timer            ( i_irq_timer       ), // [I][1]  Level 2 pulse
+        .i_vblank           ( w_lspc_vblank || i_irq_vblank ), // [I][1] Level 1 pulse
+        .i_timer            ( w_lspc_timer || i_irq_timer   ), // [I][1] Level 2 pulse
         .i_lspc_sel         ( o_dev_sel[2]      ), // [I][1]  $3C0000-$3C000F
         .i_wr               ( o_dev_wr          ), // [I][1]  Write pulse
         .i_adr              ( o_dev_adr[3:1]    ), // [I][3]  LSPC word offset
@@ -475,6 +495,53 @@ module ng
         .o_tick_a           ( o_zmon_ym_tick    ), // [O][1]  Timer A count
         .o_mode             (                   )); // [O][8]  Register $27
     /* verilator lint_on PINCONNECTEMPTY */
+
+    /* verilator lint_off PINCONNECTEMPTY */
+    ng_lspc u_ng_lspc                              //------------------------------------
+    (   //-----------------------------------------//------------------------------------
+        // Clocks and resets                       // Direction, width, description
+        //-----------------------------------------//------------------------------------
+        .i_clk              ( i_clk             ), // [I][1]  Master clock
+        .i_rst_n            ( w_sys_rst_n       ), // [I][1]  System reset, active-low
+        .i_ce_pix           ( o_ce_pix          ), // [I][1]  Master / 4
+        .i_pal              ( i_pal             ), // [I][1]  Mode pin
+        //-----------------------------------------//------------------------------------
+        // 68000 registers                         //
+        //-----------------------------------------//------------------------------------
+        .i_sel              ( o_dev_sel[2]      ), // [I][1]  $3C0000-$3C000F
+        .i_wr               ( o_dev_wr          ), // [I][1]  Write pulse
+        .i_adr              ( o_dev_adr[3:1]    ), // [I][3]  Register
+        .i_dat              ( w_dat             ), // [I][16] Write data
+        .o_dat              ( w_lspc_dat        ), // [O][16] Read data
+        //-----------------------------------------//------------------------------------
+        // Interrupts and status                   //
+        //-----------------------------------------//------------------------------------
+        .o_irq_vblank       ( w_lspc_vblank     ), // [O][1]  Level 1 pulse
+        .o_irq_timer        ( w_lspc_timer      ), // [O][1]  Level 2 pulse
+        .o_timer_event      ( o_mon_lspc_timer  ), // [O][1]  Timer reached 0
+        .o_line             ( o_mon_line        ), // [O][9]  Line counter
+        .o_hcnt             ( o_mon_hcnt        ), // [O][9]  Pixel in the line
+        .o_frame_start      ( o_mon_frame_start ), // [O][1]  Frame start pulse
+        .o_pal_mode         (                   ), // [O][1]  Latched mode
+        .o_auto_anim        ( o_mon_auto_anim   ), // [O][3]  Auto-animation counter
+        .o_auto_anim_off    (                   )); // [O][1]  Auto-animation stopped
+    /* verilator lint_on PINCONNECTEMPTY */
+
+    ng_palette u_ng_palette                        //------------------------------------
+    (   //-----------------------------------------//------------------------------------
+        // Ports                                   // Direction, width, description
+        //-----------------------------------------//------------------------------------
+        .i_clk              ( i_clk             ), // [I][1]  Master clock
+        .i_rst_n            ( i_rst_n           ), // [I][1]  Unused (no read reset)
+        .i_sel              ( o_dev_sel[3]      ), // [I][1]  $400000-$7FFFFF
+        .i_wr               ( o_dev_wr          ), // [I][1]  Write pulse
+        .i_adr              ( o_dev_adr[12:1]   ), // [I][12] Word offset
+        .i_be               ( w_be              ), // [I][2]  Byte enables
+        .i_dat              ( w_dat             ), // [I][16] Write data
+        .o_dat              ( w_pal_dat         ), // [O][16] Read data
+        .i_bank             ( !w_sys_latch[7]   ), // [I][1]  REG_PALBANK1 = latch bit 7 low
+        .i_vid_idx          ( i_vid_pal_idx     ), // [I][12] Video index
+        .o_vid_color        ( o_vid_pal_color   )); // [O][16] Video color
 
     // Z80 RAM: 2 KiB, registered read of the current address.
     /* verilator lint_off PINCONNECTEMPTY */

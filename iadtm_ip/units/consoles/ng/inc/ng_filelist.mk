@@ -17,8 +17,11 @@ NG_TOPS := \
 	ng_cpu_map \
 	ng_gate2 \
 	ng_gate3 \
+	ng_gate4 \
 	ng_io \
 	ng_irq \
+	ng_lspc \
+	ng_palette \
 	ng_watchdog \
 	ng_ym2610 \
 	ng_zmc
@@ -79,10 +82,13 @@ ALL_VERILOG_HDL_FILES += \
 	$(ZIL_Z80_DIRECTORY)/hdl/z80_writeback_unit.sv \
 	$(ZIL_Z80_DIRECTORY)/hdl/z80.sv \
 	$(MEMORY_DIRECTORY)/simple_dual_port_memory/hdl/simple_dual_port_memory.sv \
+	$(MEMORY_DIRECTORY)/true_dual_port_memory/hdl/true_dual_port_memory.sv \
 	$(NG_HDL_DIRECTORY)/ng_clkgen.sv \
 	$(NG_HDL_DIRECTORY)/ng_cpu_map.sv \
 	$(NG_HDL_DIRECTORY)/ng_io.sv \
 	$(NG_HDL_DIRECTORY)/ng_irq.sv \
+	$(NG_HDL_DIRECTORY)/ng_lspc.sv \
+	$(NG_HDL_DIRECTORY)/ng_palette.sv \
 	$(NG_HDL_DIRECTORY)/ng_watchdog.sv \
 	$(NG_HDL_DIRECTORY)/ng_ym2610.sv \
 	$(NG_HDL_DIRECTORY)/ng_zmc.sv \
@@ -98,6 +104,9 @@ ALL_VERILOG_HVL_FILES += \
 	$(NG_HVL_DIRECTORY)/ng_watchdog_tb.sv \
 	$(NG_HVL_DIRECTORY)/ng_gate2_tb.sv \
 	$(NG_HVL_DIRECTORY)/ng_gate3_tb.sv \
+	$(NG_HVL_DIRECTORY)/ng_gate4_tb.sv \
+	$(NG_HVL_DIRECTORY)/ng_lspc_tb.sv \
+	$(NG_HVL_DIRECTORY)/ng_palette_tb.sv \
 	$(NG_HVL_DIRECTORY)/ng_ym2610_tb.sv \
 	$(NG_HVL_DIRECTORY)/ng_zmc_tb.sv \
 	$(NG_HVL_DIRECTORY)/ng_tb.sv

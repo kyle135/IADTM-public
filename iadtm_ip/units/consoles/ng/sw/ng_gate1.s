@@ -226,23 +226,32 @@ start:
         move.b  #0,($3A0001).l          ; REG_NOSHADOW
         move.b  #0,($3A0011).l          ; REG_SHADOW
 
-;--- 11: LSPC, $3C0000-$3C000F ----------------------------------------------------------
+;--- 11: LSPC, $3C0000-$3C000F (ng_lspc since Gate 4) ----------------------------------
         TEST    11
-        STUB    $3C0000,$C,LSPC,$F
-        STUB    $3C000E,$C,LSPC,$F
-        CHKW    $3C0010,$FFFF
+        move.w  #$0001,($3C0004).l      ; REG_VRAMMOD
+        CHKW    $3C0004,$0001
+        CHKW    $3C000C,$0001           ; offsets 4-7 read as 0-3
         move.w  #$7000,($3C0000).l      ; REG_VRAMADDR
+        move.w  #$1234,($3C0002).l      ; REG_VRAMRW: $7000, then the address is $7001
+        move.w  #$7000,($3C0000).l
+        CHKW    $3C0002,$1234
+        CHKW    $3C0000,$1234
+        CHKW    $3C0010,$FFFF           ; past the registers: unmapped
         move.w  #$0007,($3C000C).l      ; REG_IRQACK
 
-;--- 12: palette RAM, $400000-$7FFFFF, 8 KiB mirrored -----------------------------------
+;--- 12: palette RAM, $400000-$7FFFFF, 8 KiB mirrored (ng_palette since Gate 4) ---------
         TEST    12
-        STUB    $400000,$4,PAL,$1FFF
-        STUB    $401FFE,$4,PAL,$1FFF
-        STUB    $402000,$4,PAL,$1FFF
-        STUB    $5ABCDE,$4,PAL,$1FFF
-        STUB    $7FFFFE,$4,PAL,$1FFF
+        move.w  #$1234,(PAL).l
+        CHKW    $402000,$1234           ; mirrors
+        CHKW    $7FE000,$1234
+        move.w  #$5555,($5ABCDE).l
+        CHKW    $401CDE,$5555
+        move.w  #$ABCD,($401FFE).l
+        CHKW    $7FFFFE,$ABCD
         move.w  #$7FFF,(PAL).l
-        move.b  #$00,($7FFFFF).l
+        move.b  #$00,($7FFFFF).l        ; the odd byte of $401FFE only
+        CHKW    $401FFE,$AB00
+        CHKW    PAL,$7FFF
 
 ;--- 13: memory card, $800000-$BFFFFF ---------------------------------------------------
         TEST    13

@@ -3,7 +3,9 @@
 //  model (plusarg +SROM=<hex> overrides sw/out/ng_gate1.hex), against a pattern P ROM
 //  model (+PROM=<hex> to load an image instead) and stand-in devices for the regions of
 //  later gates. Since Gate 2 the I/O and system latch regions are ng_io, read with the
-//  fixed joypad and status inputs below (ng_gate2_tb checks those devices in depth). The program checks the map from software and reports through a bench
+//  fixed joypad and status inputs below (ng_gate2_tb checks those devices in depth);
+//  since Gate 4 the LSPC and palette are ng_lspc and ng_palette, whose read data the
+//  program checks itself (ng_gate4_tb checks them in depth). The program checks the map from software and reports through a bench
 //  port in unmapped space ($FFFFF0 test id, $FFFFF2 cartridge wait pins, $FFFFF4 fail).
 //  Independently, a monitor checks every bus cycle against ng_map_ref.svh: region code,
 //  device select and offset, the strobe pulses, read data (work RAM against a shadow
@@ -83,8 +85,9 @@ module ng_tb;
         .o_srom_rd     ( srom_rd  ), .o_srom_adr    ( srom_adr ), .i_srom_dat ( srom_dat ),
         .o_dev_sel     ( dev_sel  ), .o_dev_rd      ( dev_rd   ), .o_dev_wr   ( dev_wr   ),
         .o_dev_adr     ( dev_adr  ), .o_dev_be      ( dev_be   ), .o_dev_dat  ( dev_dat  ),
-        .i_lspc_dat    ( stub_dat(R_LSPC, dev_adr)  ),
-        .i_pal_dat     ( stub_dat(R_PAL, dev_adr)   ),
+        .i_pal         ( 1'b0     ), .i_vid_pal_idx ( 12'd0    ), .o_vid_pal_color (    ),
+        .o_mon_line    (          ), .o_mon_hcnt    (          ), .o_mon_frame_start (  ),
+        .o_mon_lspc_vblank (      ), .o_mon_lspc_timer (       ), .o_mon_auto_anim (    ),
         .i_mcard_dat   ( stub_dat(R_MCARD, dev_adr) ),
         .o_mon_as_n    ( as_n     ), .o_mon_rd_wr_n ( rd_wr_n  ),
         .o_mon_uds_n   ( uds_n    ), .o_mon_lds_n   ( lds_n    ),
@@ -149,6 +152,7 @@ module ng_tb;
             R_IO:           exp_rdat = ref_io_dat(e.dadr, P1_N, P2_N, START_N, SELECT_N,
                                                   STATUS_A, REPLY);
             R_SYS:          exp_rdat = 16'hFFFF;
+            R_LSPC, R_PAL:  exp_rdat = 16'hxxxx;  // real devices since Gate 4: the ROM checks them
             default:        exp_rdat = stub_dat(e.region, e.dadr);
         endcase
     endfunction
@@ -247,6 +251,7 @@ module ng_tb;
                       $sformatf("%s: read %h, want %h (lanes %b)", where, c_dat, want, mask[15:14]));
             end else begin
                 want = exp_rdat(e);
+                if (e.region == R_LSPC || e.region == R_PAL) mask = 16'h0000;
                 check((c_dat & mask) === (want & mask), "sys_decode",
                       $sformatf("%s: read %h, want %h", where, c_dat, want));
             end

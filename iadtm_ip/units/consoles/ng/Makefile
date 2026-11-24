@@ -41,7 +41,7 @@ NG_MKHEX := $(MOT_68000_DIRECTORY)/sw/mkhex.py
 NG_SDASZ80 ?= sdasz80
 NG_SDLDZ80 ?= sdldz80
 NG_IHX2HEX := sw/ihx2hex.py
-NG_SW_HEX := sw/out/ng_gate1.hex sw/out/ng_gate2.hex sw/out/ng_gate3.hex \
+NG_SW_HEX := sw/out/ng_gate1.hex sw/out/ng_gate2.hex sw/out/ng_gate3.hex sw/out/ng_gate4.hex \
 	sw/out/ng_idle_z80.hex sw/out/ng_gate3_z80.hex
 
 # The Z80 rule is the more specific pattern, so make prefers it for *_z80 sources.
