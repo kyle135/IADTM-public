@@ -102,6 +102,11 @@ module ng
     output logic [ 7:0]   o_vid_g,              // Green
     output logic [ 7:0]   o_vid_b,              // Blue
     //------------------------------------------//---------------------------------------
+    // Sound (ng_ym2610)                        // Descriptions
+    //------------------------------------------//---------------------------------------
+    output logic          o_snd_ssg_tick,       // Pulse: an SSG clock (2 MHz)
+    output logic [15:0]   o_snd_ssg,            // SSG output, unsigned
+    //------------------------------------------//---------------------------------------
     // Extra interrupt requests                 // Descriptions
     //------------------------------------------//---------------------------------------
     input  wire           i_irq_vblank,         // One-clock pulse: level 1, OR'd with the LSPC
@@ -509,7 +514,9 @@ module ng
         .o_irq_n            ( w_z_int_n         ), // [O][1]  /IRQ
         .o_flags            ( o_zmon_ym_flags   ), // [O][2]  Timer flags
         .o_tick_a           ( o_zmon_ym_tick    ), // [O][1]  Timer A count
-        .o_mode             (                   )); // [O][8]  Register $27
+        .o_mode             (                   ), // [O][8]  Register $27
+        .o_ssg_tick         ( o_snd_ssg_tick    ), // [O][1]  SSG clock
+        .o_ssg              ( o_snd_ssg         )); // [O][16] SSG output
     /* verilator lint_on PINCONNECTEMPTY */
 
     /* verilator lint_off PINCONNECTEMPTY */

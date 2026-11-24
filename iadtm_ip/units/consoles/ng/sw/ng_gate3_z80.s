@@ -18,6 +18,8 @@
 ;   $30       disable NMI, reply, wait, enable NMI again (the        $30
 ;             command the 68000 sent meanwhile is then taken)
 ;   $40       write port $00 (clears the command), read it back      $40
+;   $50       SSG tone A at period 1, level 15, for a while, then     $50
+;             silence (Gate 8: the bench watches the SSG output)
 ;   others    -                                                      the command, inverted
 ;---------------------------------------------------------------------------------------
 
@@ -213,6 +215,8 @@ main:   ld      a,(CMD_FLAG)
         jp      z,c_nmi_gate
         cp      #0x40
         jp      z,c_cmd_clear
+        cp      #0x50
+        jp      z,c_ssg_tone
         cpl
 reply:  out     (P_REPLY),a
         jr      main
@@ -299,6 +303,21 @@ c_cmd_clear:
         ld      d,#18
         jp      nz,failed
         ld      a,#0x40
+        jp      reply
+
+;--- $50: an SSG tone ------------------------------------------------------------------
+c_ssg_tone:
+        YMW     0x00, 0x01              ; tone A period 1: 16 SSG clocks a cycle
+        YMW     0x01, 0x00
+        YMW     0x07, 0x3E              ; tone A only
+        YMW     0x08, 0x0F              ; level 15
+        ld      bc,#200
+1$:     dec     bc
+        ld      a,b
+        or      c
+        jr      nz,1$
+        YMW     0x08, 0x00              ; silence
+        ld      a,#0x50
         jp      reply
 
 ;--- handlers ---------------------------------------------------------------------------

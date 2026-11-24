@@ -87,6 +87,7 @@ module ng_gate4_tb;
         .o_vid_ce      (          ), .o_vid_de      (          ), .o_vid_hs   (          ),
         .o_vid_vs      (          ), .o_vid_r       (          ), .o_vid_g    (          ),
         .o_vid_b       (          ),
+        .o_snd_ssg_tick (         ), .o_snd_ssg   (            ),
         .i_irq_vblank  ( 1'b0     ), .i_irq_timer   ( 1'b0     ),
         .o_mon_as_n    ( as_n     ), .o_mon_rd_wr_n ( rd_wr_n  ),
         .o_mon_uds_n   ( uds_n    ), .o_mon_lds_n   ( lds_n    ),

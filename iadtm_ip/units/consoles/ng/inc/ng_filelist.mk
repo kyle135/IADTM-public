@@ -23,6 +23,7 @@ NG_TOPS := \
 	ng_irq \
 	ng_lspc \
 	ng_palette \
+	ng_ssg \
 	ng_watchdog \
 	ng_ym2610 \
 	ng_zmc
@@ -93,6 +94,7 @@ ALL_VERILOG_HDL_FILES += \
 	$(NG_HDL_DIRECTORY)/ng_fix.sv \
 	$(NG_HDL_DIRECTORY)/ng_vout.sv \
 	$(NG_HDL_DIRECTORY)/ng_watchdog.sv \
+	$(NG_HDL_DIRECTORY)/ng_ssg.sv \
 	$(NG_HDL_DIRECTORY)/ng_ym2610.sv \
 	$(NG_HDL_DIRECTORY)/ng_zmc.sv \
 	$(NG_HDL_DIRECTORY)/ng.sv
@@ -111,6 +113,7 @@ ALL_VERILOG_HVL_FILES += \
 	$(NG_HVL_DIRECTORY)/ng_gate5_tb.sv \
 	$(NG_HVL_DIRECTORY)/ng_lspc_tb.sv \
 	$(NG_HVL_DIRECTORY)/ng_palette_tb.sv \
+	$(NG_HVL_DIRECTORY)/ng_ssg_tb.sv \
 	$(NG_HVL_DIRECTORY)/ng_ym2610_tb.sv \
 	$(NG_HVL_DIRECTORY)/ng_zmc_tb.sv \
 	$(NG_HVL_DIRECTORY)/ng_tb.sv

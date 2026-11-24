@@ -55,6 +55,13 @@ sw/out/.ng_gate5_gen.stamp: $(NG_GATE5_GEN)
 sw/out/ng_gate5.hex: sw/out/.ng_gate5_gen.stamp
 NG_SW_HEX += sw/out/.ng_gate5_gen.stamp
 
+# SSG reference: the register-write script and the expected samples for ng_ssg_tb.
+sw/out/.ng_ssg_gen.stamp: sw/ng_ssg_gen.py
+	@mkdir -p sw/out
+	$(PYTHON) sw/ng_ssg_gen.py sw/out
+	@touch $@
+NG_SW_HEX += sw/out/.ng_ssg_gen.stamp
+
 # The Z80 rule is the more specific pattern, so make prefers it for *_z80 sources.
 sw/out/%_z80.hex: sw/%_z80.s $(NG_IHX2HEX)
 	@mkdir -p sw/out

@@ -19,7 +19,8 @@ command and reply latches, and takes timer interrupts from `ng_ym2610`, which ha
 YM2610's registers and timers but no sound yet. `ng_lspc` gives the 68000 the LSPC
 registers, 68 KiB of VRAM, the raster counter and the V-blank and timer interrupts,
 and `ng_palette` the two palette banks. `ng_fix` draws the fix layer from the S ROM and
-`ng_vout` turns it into RGB with syncs, so `ng` shows a text screen; sprites come next. Every later device is a port of `ng` that a bench stands in for.
+`ng_vout` turns it into RGB with syncs, so `ng` shows a text screen. In Gate 8, under
+way, `ng_ssg` gives the YM2610 its SSG: three tone channels, noise and the envelope. Every later device is a port of `ng` that a bench stands in for.
 
 ## Goals
 
@@ -42,18 +43,17 @@ NEO-PVC).
 Run the benches. This assembles the 68000 programs `sw/ng_gate1.s`, `sw/ng_gate2.s`
 `sw/ng_gate3.s` and `sw/ng_gate4.s` with the `mot_68000` vasm, and the Z80 programs
 `sw/ng_gate3_z80.s` and `sw/ng_idle_z80.s` with SDCC's `sdasz80`, into `sw/out/`. It
-then builds and runs all 14 benches with Verilator: the system benches `ng_tb`
+then builds and runs all 15 benches with Verilator: the system benches `ng_tb`
 (Gate 1), `ng_gate2_tb`, `ng_gate3_tb`, `ng_gate4_tb` and `ng_gate5_tb`, and the unit
-benches
-`ng_clkgen_tb`, `ng_cpu_map_tb`, `ng_io_tb`, `ng_irq_tb`, `ng_watchdog_tb`, `ng_zmc_tb`,
-`ng_ym2610_tb`, `ng_lspc_tb` and `ng_palette_tb`. Builds use one C++ job unless
-`VERILATOR_BUILD_JOBS` says otherwise; all 14 together took 393 s from clean on
-2026-11-24. `sw/ng_gate5_gen.py` writes the Gate 5 S ROM, tables and expected pictures
-into `sw/out/` first.
+benches `ng_clkgen_tb`, `ng_cpu_map_tb`, `ng_io_tb`, `ng_irq_tb`, `ng_watchdog_tb`,
+`ng_zmc_tb`, `ng_ym2610_tb`, `ng_ssg_tb`, `ng_lspc_tb` and `ng_palette_tb`. Builds use
+one C++ job unless `VERILATOR_BUILD_JOBS` says otherwise; all 15 together took 397 s
+from clean on 2026-11-24. `sw/ng_gate5_gen.py` and `sw/ng_ssg_gen.py` write the Gate 5
+pictures and data and the SSG reference into `sw/out/` first.
 
 ```bash
 cd iadtm_ip/units/consoles/ng
-make verilator_all                          # all 14 benches; each prints PASS
+make verilator_all                          # all 15 benches; each prints PASS
 make sw                                     # only assemble the test ROMs
 ./obj_dir_ng/Vng_tb +SROM=<words.hex> +PROM=<words.hex> +MROM=<bytes.hex>  # other images
 ```
@@ -100,6 +100,7 @@ make regression                             # must pass before Gate 1 starts
 | `hdl/ng_lspc.sv` | `ng_lspc` | LSPC registers, 64 KiB slow and 4 KiB fast VRAM, raster counters in both line modes, timer, V-blank, auto-animation | 4 |
 | `hdl/ng_palette.sv` | `ng_palette` | Two palette banks of 4096 colors: a 68000 port with byte lanes and a video read port | 4 |
 | `hdl/ng_fix.sv` | `ng_fix` | Fix layer: the map from VRAM `$7000-$74FF` and its tiles from the S ROM, one pixel per pixel clock | 5 |
+| `hdl/ng_ssg.sv` | `ng_ssg` | YM2610 SSG: three tone channels, 17-bit noise, the 32-step envelope with all 16 shapes, the mixer and a 1.5 dB volume table | 8 |
 | `hdl/ng_vout.sv` | `ng_vout` | Backdrop and fix pixels through the palette to 8-bit RGB, shadow, syncs and active picture | 5 |
 | `hvl/ng_rom_model.sv` | `ng_rom_model` | Behavioral ROM of 16-bit words or bytes (the M ROM, since Gate 3): `$readmemh` image over a pattern, registered read | 1 |
 | `hvl/ng_map_ref.svh` | (include) | Reference decode of the memory map table, shared by the benches | 1 |
@@ -119,6 +120,7 @@ make regression                             # must pass before Gate 1 starts
 | `hvl/ng_gate4_tb.sv` | `ng_gate4_tb` | System bench: VRAM and palette models from the 68000's bus, the raster and interrupts timed in master clocks | 4 |
 | `sw/ng_gate4.s` | | Self-written system ROM: VRAM by modulo, the line counter over a frame, V-blank and timer interrupts, auto-animation, palette banks | 4 |
 | `hvl/ng_gate5_tb.sv` | `ng_gate5_tb` | System bench: two frames captured from the video outputs and compared pixel for pixel; the syncs checked frame by frame | 5 |
+| `hvl/ng_ssg_tb.sv`, `sw/ng_ssg_gen.py` | | SSG unit bench, and the generator of its register-write script and of every expected sample, from its own model | 8 |
 | `sw/ng_gate5.s`, `sw/ng_gate5_gen.py` | | Self-written system ROM that loads a text screen; the generator of its tables, the S ROM (a 5 x 7 font and pattern tiles) and the expected pictures, with its own fix layer decoder | 5 |
 | `inc/ng_filelist.mk`, `Makefile` | | File list (with the `mot_68000` and memory sources) and the unit flow | 1 |
 
@@ -126,7 +128,7 @@ make regression                             # must pass before Gate 1 starts
 
 | Module | Replaces | Gate |
 | --- | --- | --- |
-| `ng_ym2610.sv` | SSG, ADPCM-A, ADPCM-B and FM channels behind the Gate 3 registers | 8 |
+| `ng_ym2610.sv` | ADPCM-A, ADPCM-B and FM channels behind the Gate 3 registers, and the mix to stereo | 8 |
 | `ng_sprite.sv` | Line sprite list, shrink, tile fetch | 6 |
 | `ng_linebuf.sv` | Line buffers (NEO-B1) | 6 |
 | `ng_cart.sv` | ROM request ports and P ROM bank latch | 7 |
@@ -459,11 +461,28 @@ and `/IRQ` (see the Z80 decisions above).
 
 ### Phase 2 (sound) - Gate 8
 
-SSG, then ADPCM-A, ADPCM-B and FM, each verified before the next.
+SSG, then ADPCM-A, ADPCM-B and FM, each verified before the next. The SSG is done:
+`ng_ssg`, inside `ng_ym2610`, takes the port A writes to `$00-$0F` and puts the sum of
+its three channels on `ng`'s `o_snd_ssg`, a new sample at every SSG clock
+(`o_snd_ssg_tick`). Where the sources leave a choice, it does this:
+
+- **Clock.** The SSG clock is the YM2610 clock / 4, 2 MHz. Half a tone period is 8 x
+  period SSG clocks (a full cycle 16 x period), the noise LFSR (17 bits, taps 0 and 3)
+  shifts every 16 x period, the envelope steps every 8 x period, 32 steps a cycle, as on
+  the YM2149. A period of 0 counts as 1.
+- **Envelope.** A write of `$0D` restarts it at step 0; the four shape bits behave as
+  on the AY-3-8910 and YM2149 (hold at 0, hold at the end level, reverse, or repeat).
+- **Levels.** A fixed level L maps to envelope level 2 L + 1 (0 stays 0). The volume
+  table is 1.5 dB a step from 8191 at 31; the chip's DAC is not linear in dB, so the
+  levels are an approximation, and the sum of the three channels is unsigned, not yet
+  mixed with the other channels or resampled to the FM rate.
+
+The reference for `ng_ssg_tb` is `sw/ng_ssg_gen.py`'s own model of the behavior above,
+not the chip: it checks that the RTL does what is written here.
 
 ## Neo Geo Verification Status
 
-`make verilator_all` runs 14 benches. Each prints a line per named check and ends
+`make verilator_all` runs 15 benches. Each prints a line per named check and ends
 with PASS.
 
 | Bench | Named checks | What they cover |
@@ -497,7 +516,8 @@ with PASS.
 | `ng_gate3_tb` | `g3_mrom`, `g3_zram` | Every Z80 M ROM read at the address the bank model gives, with the right byte; every RAM read returns the byte last written |
 | | `g3_banks`, `g3_latches` | Banks, command, reply and `/NMI` against a model of `ng_zmc` every clock; every window moved, bank `$FF` included, through port mirrors too; every `REG_SOUND` read gives the last reply |
 | | `g3_nmi`, `g3_irq` | Each `/NMI` followed by a fetch at `$0066`, none while disabled; each IRQ acknowledge followed by a fetch at `$0038`; timer flags exactly 10,368 (A, N = 1000) and 13,824 (B, N = 254) master clocks apart |
-| | `g3_pass_pc`, `rom_*` (8) | `z80_ready` (the Z80's RAM, bank and YM2610 read-back checks), `round_trip` (8 commands), `command_clear`, `timer_a`, `timer_b`, `timer_poll`, `nmi_gate`, `last_round_trip`, then `PASS_PC` |
+| | `g3_ssg` | Since Gate 8: the Z80's SSG tone (command `$50`) comes out of `o_snd_ssg` as a square wave of 0 and 8191, every edge 8 SSG clocks apart (340 edges); silence in every other test |
+| | `g3_pass_pc`, `rom_*` (9) | `z80_ready` (the Z80's RAM, bank and YM2610 read-back checks), `round_trip` (8 commands), `command_clear`, `timer_a`, `timer_b`, `timer_poll`, `nmi_gate`, `ssg_tone`, `last_round_trip`, then `PASS_PC` |
 | `ng_zmc_tb` | `zmc_reset`, `zmc_map`, `zmc_bank` | All 65,536 Z80 addresses under random banks; every port low byte as a bank select, with truncation; bank ports written and memory at `$xx08` read change nothing |
 | | `zmc_io_read`, `zmc_strobes`, `zmc_nmi`, `zmc_latches`, `zmc_race`, `zmc_iack` | Port data; one write pulse per cycle however long the strobe; the NMI gate, latches, a command racing a port `$00` read, and IACK, against the model every clock |
 | `ng_ym2610_tb` | `ym_reset`, `ym_regs`, `ym_status` | All 256 port A registers, SSG read-back, ports kept apart; `/IRQ` follows the flags every clock |
@@ -509,6 +529,7 @@ with PASS.
 | | `g4_pass_pc`, `rom_*` (9) | `vram_modulo_1`, `vram_modulo`, `line_counter` (264 lines, in order), `vblank_auto_anim`, `timer_repeat`, `timer_frame_reload` (the interrupt at line `$110`), `auto_anim_speed`, `palette`, `timer_stop_mirrors` |
 | `ng_gate5_tb` | `g5_frame_plain`, `g5_frame_shadow` | The first whole frame of each test, captured from the video outputs, equals the generator's picture in all 71,680 pixels: a text screen with pattern tiles in every palette, and the same with REG_SHADOW |
 | | `g5_sync`, `g5_pass_pc` | Every frame: 264 lines of 384 pixels, horizontal sync 29 pixels, vertical sync 8 lines, the active picture 224 lines of 320 pixels at its place after the syncs, RGB 0 outside it |
+| `ng_ssg_tb` | `ssg_samples`, `ssg_envelope`, `ssg_tick` | All 275,568 samples and envelope levels of a 546-write script equal the reference: tones on each channel at periods 0-4095 and every level, noise at periods 0-31, all 16 envelope shapes at two periods, a restart mid-cycle, random period and mixer changes while counting |
 | `ng_lspc_tb` | `lspc_reset`, `lspc_raster`, `lspc_vblank`, `lspc_mode_read` | Two instances, 264 and 312 lines, against the bench's own pixel count every clock: 3 frames of 264 x 384 and 312 x 384 pixels, V-blank once per frame at `$1F0` |
 | | `lspc_vram`, `lspc_timer`, `lspc_timer_stop`, `lspc_auto_anim` | 2,000 VRAM writes by modulo and 5,377 reads against a model; timer periods value + 1 for 1, 15, 383 and 1000; one shot, D5, D6, D4; no events in the 32 stopped lines; speeds 0 and 2 and the stop bit |
 | `ng_palette_tb` | `pal_bank`, `pal_lanes`, `pal_video`, `pal_backdrop` | Both banks in full by word, 2,000 writes by lane, every index of both banks through the video port, the backdrop at `$401FFE` |
@@ -518,7 +539,8 @@ The unit benches were checked against injected faults, each of which fails them:
 `ng_zmc_tb` (windows 0 and 1 swapped; NMI enabled by any `$x8` port) and `ng_ym2610_tb`
 (a 143-clock prescaler; flags set without their enable), `ng_lspc_tb` (the modulo
 carried into A15; V-blank a line early; timer periods one pixel short) and
-`ng_palette_tb` (byte lanes ignored). `ng_gate3_tb` fails with a wrong window 3 address
+`ng_palette_tb` (byte lanes ignored) and `ng_ssg_tb` (other LFSR taps; the hold level
+inverted; fixed levels 2 L; a tone prescaler of 4). `ng_gate3_tb` fails with a wrong window 3 address
 and with a 145-clock prescaler; `ng_gate5_tb` with the column pairs swapped (24,428
 pixels differ), the nibbles swapped (49,080) and the dark bit inverted (all 71,680).
 
@@ -544,7 +566,7 @@ Prerequisite status:
 | 5 | Fix layer and video output | S | **Done** (2026-11-24) |
 | 6 | Sprites | L | Not started |
 | 7 | Cartridge bus and BIOS boot | M | Not started |
-| 8 | YM2610 sound | L | Not started |
+| 8 | YM2610 sound | L | **In progress**: SSG done (2026-11-24) |
 | 9 | Compatibility against a reference | M | Not started |
 | 10 | Fit and board bring-up | L | Not started |
 
@@ -685,7 +707,9 @@ how it would be used here.
    through the LSPC's read port, fetches C ROM tiles, and draws into `ng_linebuf`;
    `ng_vout` puts them between the backdrop and the fix layer. The LO shrink table
    needs a source first (see Open Items).
-2. Gate 8 can run beside it: the SSG first, behind `ng_ym2610`'s registers.
+2. Gate 8 continues: ADPCM-A (six channels from the V ROM, which needs a V ROM port),
+   then ADPCM-B, then FM, and the mix to signed stereo at the FM rate. A software
+   reference for FM needs ymfm's license checked first (see Open Items).
 
 ## Open Items
 
@@ -701,6 +725,8 @@ how it would be used here.
   polling it run unchanged, but the real chip's busy times are not modeled.
 - `REG_LSPCMODE` read bit 3 as the 312-line mode, and the pixel at which D6 reloads the
   timer (see the Gate 4 decisions), want confirming against the wiki or a board.
+- The SSG's levels and clock divider (see the Gate 8 decisions) are from the YM2149's
+  documentation, not measured on a YM2610.
 - The fix tile format's pair and nibble order, and the color conversion (see the Gate 5
   decisions), want confirming against a real S ROM and a board.
 - The YM2610 register files are cleared by reset and held in flip-flops (4,096 of them);
@@ -732,3 +758,4 @@ how it would be used here.
 | 2026-11-24 | `b93932f1` | 3 | Gate 3: the Z80 inside `ng` with `ng_zmc`, its 2 KiB RAM and `ng_ym2610`'s registers and timers; an M ROM port replaces the Z80 command and reply ports; `sw/ng_gate3.s` and `sw/ng_gate3_z80.s`, `ng_gate3_tb` and two unit benches; the Gate 1 and 2 benches run `sw/ng_idle_z80.s`; Z80 decisions recorded under the memory map. |
 | 2026-11-24 | `c60d420f` | 4 | Gate 4: `ng_lspc` (registers, VRAM, raster in both line modes, timer, V-blank, auto-animation) and `ng_palette` (two banks, video port) inside `ng`, replacing the LSPC and palette ports; `sw/ng_gate4.s`, `ng_gate4_tb` and two unit benches; the Gate 1 ROM checks the real LSPC and palette; LSPC decisions recorded under the LSPC plan. |
 | 2026-11-24 | `3ef04747` | 5 | Gate 5: `ng_fix` (fix map and S ROM fetch) and `ng_vout` (palette colors to RGB, shadow, syncs) inside `ng`, with a VRAM read port in `ng_lspc`, an S ROM port and video outputs; `sw/ng_gate5.s`, `sw/ng_gate5_gen.py` and `ng_gate5_tb`, whose two frames match the generator's pictures pixel for pixel; fix decisions recorded under the LSPC plan. |
+| 2026-11-24 | _pending_ | 8 | Gate 8, first step: `ng_ssg` (three tones, noise, the 32-step envelope, the mixer) inside `ng_ym2610`, on `ng`'s new `o_snd_ssg`; `ng_ssg_tb` against `sw/ng_ssg_gen.py`'s model, every sample; a Z80 SSG tone in `ng_gate3_tb`; SSG decisions recorded under the YM2610 plan. |

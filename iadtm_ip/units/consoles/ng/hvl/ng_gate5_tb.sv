@@ -72,6 +72,7 @@ module ng_gate5_tb;
         .o_vid_ce      ( vce      ), .o_vid_de      ( vde      ), .o_vid_hs   ( vhs      ),
         .o_vid_vs      ( vvs      ), .o_vid_r       ( vr       ), .o_vid_g    ( vg       ),
         .o_vid_b       ( vb       ),
+        .o_snd_ssg_tick (         ), .o_snd_ssg   (            ),
         .i_irq_vblank  ( 1'b0     ), .i_irq_timer   ( 1'b0     ),
         .o_mon_as_n    ( as_n     ), .o_mon_rd_wr_n ( rd_wr_n  ),
         .o_mon_uds_n   (          ), .o_mon_lds_n   (          ),

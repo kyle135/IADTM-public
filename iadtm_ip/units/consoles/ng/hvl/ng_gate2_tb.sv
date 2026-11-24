@@ -101,6 +101,7 @@ module ng_gate2_tb;
         .o_vid_ce      (          ), .o_vid_de      (          ), .o_vid_hs   (          ),
         .o_vid_vs      (          ), .o_vid_r       (          ), .o_vid_g    (          ),
         .o_vid_b       (          ),
+        .o_snd_ssg_tick (         ), .o_snd_ssg   (            ),
         .o_mon_line    (          ), .o_mon_hcnt    (          ), .o_mon_frame_start (  ),
         .o_mon_lspc_vblank (      ), .o_mon_lspc_timer (       ), .o_mon_auto_anim (    ),
         .i_mcard_dat   ( stub_dat(R_MCARD, dev_adr) ),

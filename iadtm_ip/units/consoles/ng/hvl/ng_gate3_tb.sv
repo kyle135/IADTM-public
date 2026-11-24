@@ -16,8 +16,11 @@
 //    g3_irq          each YM2610 interrupt acknowledge is followed by a fetch at $0038,
 //                    and timer flags set exactly one period apart: 10,368 master
 //                    clocks for timer A at N = 1000, 13,824 for timer B at N = 254
-//    g3_pass_pc      tests 1-9 in order, the Z80 never reports a failure, and the 68000
-//                    fetches PASS_PC
+//    g3_ssg          in test 8 the SSG output (Gate 8) alternates between 0 and 8191
+//                    (level 15 is volume 31) every 8 SSG clocks, at least 20 times, and
+//                    is 0 in every other test
+//    g3_pass_pc      tests 1-10 in order, the Z80 never reports a failure, and the
+//                    68000 fetches PASS_PC
 //  plus the program's own tests (names in TEST_NAME). Failures accumulate; a nonzero
 //  count ends with $fatal.
 //---------------------------------------------------------------------------------------
@@ -31,14 +34,15 @@ module ng_gate3_tb;
     localparam int PASS_PC    = 'hC00100;
     localparam int BENCH_TEST = 'hFFFFF0;
     localparam int BENCH_FAIL = 'hFFFFF4;
-    localparam int LAST_TEST  = 9;
+    localparam int LAST_TEST  = 10;
+    localparam int TEST_SSG   = 8;
     localparam int TEST_TIMER_A = 4, TEST_TIMER_B = 5;
     localparam int PERIOD_A   = (1024 - 1000) * 144 * 3;   // Master clocks
     localparam int PERIOD_B   = (256 - 254) * 2304 * 3;
     localparam int MAX_CLOCKS = 3000000;
     localparam string TEST_NAME [LAST_TEST+1] = '{"(none)", "z80_ready", "round_trip",
-        "command_clear", "timer_a", "timer_b", "timer_poll", "nmi_gate", "last_round_trip",
-        "done"};
+        "command_clear", "timer_a", "timer_b", "timer_poll", "nmi_gate", "ssg_tone",
+        "last_round_trip", "done"};
 
     //-----------------------------------------------------------------------------------
     // DUT
@@ -65,6 +69,8 @@ module ng_gate3_tb;
     logic        z_m1_n, z_mreq_n, z_iorq_n, z_rd_n, z_wr_n, z_nmi_n, z_int_n, z_halt_n;
     logic [31:0] z_banks;
     logic [ 1:0] ym_flags;
+    logic        ssg_tick;
+    logic [15:0] ssg_out;
     logic        ym_tick;
 
     always #20.69 clk = ~clk;
@@ -82,6 +88,7 @@ module ng_gate3_tb;
         .o_vid_ce      (          ), .o_vid_de      (          ), .o_vid_hs   (          ),
         .o_vid_vs      (          ), .o_vid_r       (          ), .o_vid_g    (          ),
         .o_vid_b       (          ),
+        .o_snd_ssg_tick ( ssg_tick ), .o_snd_ssg  ( ssg_out    ),
         .o_mon_line    (          ), .o_mon_hcnt    (          ), .o_mon_frame_start (  ),
         .o_mon_lspc_vblank (      ), .o_mon_lspc_timer (       ), .o_mon_auto_anim (    ),
         .i_mcard_dat   ( stub_dat(R_MCARD, dev_adr) ),
@@ -283,6 +290,35 @@ module ng_gate3_tb;
     end : Z80_MONITOR
 
     //-----------------------------------------------------------------------------------
+    // SSG output: in test 8 a square wave 0 / 8191, half a period 8 SSG clocks; silent
+    // in the other tests (every level is 0 there)
+    //-----------------------------------------------------------------------------------
+    int          n_ssg_toggle = 0, n_ssg_odd = 0, ssg_ticks = 0, ssg_last_change = -1;
+    logic [15:0] ssg_prev = 0;
+
+    always @(negedge clk) begin : SSG_MONITOR
+        if (rst_n && ssg_tick) begin
+            ssg_ticks++;
+            if (test_id != TEST_SSG && test_id != TEST_SSG + 1)
+                check(ssg_out == 16'd0, "g3_ssg", $sformatf("SSG output %0d outside test 8", ssg_out));
+            if (test_id == TEST_SSG) begin
+                check(ssg_out == 16'd0 || ssg_out == 16'd8191, "g3_ssg",
+                      $sformatf("SSG output %0d, want 0 or 8191", ssg_out));
+                // Changes 8 SSG clocks apart are the square wave; the level writes
+                // that start and stop it give at most two others.
+                if (ssg_out != ssg_prev) begin
+                    if (ssg_last_change >= 0 && ssg_ticks - ssg_last_change == 8)
+                        n_ssg_toggle++;
+                    else if (ssg_last_change >= 0)
+                        n_ssg_odd++;
+                    ssg_last_change = ssg_ticks;
+                end
+            end
+            ssg_prev = ssg_out;
+        end
+    end : SSG_MONITOR
+
+    //-----------------------------------------------------------------------------------
     // 68000 monitor: one record per /AS assertion
     //-----------------------------------------------------------------------------------
     int          len = 0;
@@ -356,8 +392,11 @@ module ng_gate3_tb;
         $display("[ng_gate3_tb] check g3_irq: %0d IRQs taken at $0038; %0d timer A and %0d timer B periods exact",
                  n_irq, n_period[0], n_period[1]);
         check(n_irq >= 6 && n_period[0] >= 2 && n_period[1] >= 2, "g3_irq", "too few timer IRQs");
+        $display("[ng_gate3_tb] check g3_ssg: %0d toggles 8 SSG clocks apart", n_ssg_toggle);
+        check(n_ssg_toggle >= 20 && n_ssg_odd <= 2, "g3_ssg",
+              $sformatf("%0d toggles 8 SSG clocks apart, %0d others", n_ssg_toggle, n_ssg_odd));
         if (failures != 0) $fatal(1, "[ng_gate3_tb] FAIL: %0d check(s) failed", failures);
-        $display("[ng_gate3_tb] PASS: g3_mrom, g3_zram, g3_banks, g3_latches, g3_nmi, g3_irq, g3_pass_pc, rom tests 1-8");
+        $display("[ng_gate3_tb] PASS: g3_mrom, g3_zram, g3_banks, g3_latches, g3_nmi, g3_irq, g3_ssg, g3_pass_pc, rom tests 1-9");
         $finish;
     end : RUN
 

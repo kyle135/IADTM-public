@@ -5,9 +5,9 @@
 //  File:        ng_ym2610.sv
 //  Module:      ng_ym2610
 //  Description:
-//      YM2610 without sound (Gate 3): the two register files, the status ports and the
-//      two timers with their IRQ, enough for a sound driver to run. Gate 8 adds the SSG,
-//      ADPCM and FM channels behind the same ports.
+//      YM2610: the two register files, the status ports and the two timers with their
+//      IRQ (Gate 3), and the SSG (ng_ssg, Gate 8), which takes the port A writes to
+//      $00-$0F. The ADPCM and FM channels come later in Gate 8, behind the same ports.
 //
 //        Z80 port  A1-A0  Write                    Read
 //        $04       0      port A address           status 0: {busy (0), 0, 0, 0, 0, 0,
@@ -63,7 +63,12 @@ module ng_ym2610
     //------------------------------------------//---------------------------------------
     output logic [ 1:0]   o_flags,              // {timer B flag, timer A flag}
     output logic          o_tick_a,             // Pulse: a timer A count (sample clock)
-    output logic [ 7:0]   o_mode                // Register $27, as written
+    output logic [ 7:0]   o_mode,               // Register $27, as written
+    //------------------------------------------//---------------------------------------
+    // Sound                                    // Descriptions
+    //------------------------------------------//---------------------------------------
+    output logic          o_ssg_tick,           // Pulse: an SSG clock (2 MHz)
+    output logic [15:0]   o_ssg                 // SSG output, the sum of its 3 channels
 );
 
     //-----------------------------------------------------------------------------------
@@ -204,6 +209,25 @@ module ng_ym2610
                 r_flag[1] <= 1'b0;
         end
     end : TIMERS
+
+    //-----------------------------------------------------------------------------------
+    // Module instances
+    //-----------------------------------------------------------------------------------
+    /* verilator lint_off PINCONNECTEMPTY */
+    ng_ssg u_ng_ssg                                //------------------------------------
+    (   //-----------------------------------------//------------------------------------
+        // Ports                                   // Direction, width, description
+        //-----------------------------------------//------------------------------------
+        .i_clk              ( i_clk             ), // [I][1]  Master clock
+        .i_rst_n            ( i_rst_n           ), // [I][1]  Reset, active-low
+        .i_ce               ( i_ce              ), // [I][1]  8 MHz
+        .i_wr               ( c_wr_a && (r_adr_a <= SSG_LAST) ), // [I][1] Port A $00-$0F
+        .i_adr              ( r_adr_a[3:0]      ), // [I][4]  Register
+        .i_dat              ( i_dat             ), // [I][8]  Data
+        .o_tick             ( o_ssg_tick        ), // [O][1]  SSG clock
+        .o_out              ( o_ssg             ), // [O][16] Output
+        .o_env              (                   )); // [O][5]  Envelope level
+    /* verilator lint_on PINCONNECTEMPTY */
 
 endmodule : ng_ym2610
 `default_nettype wire

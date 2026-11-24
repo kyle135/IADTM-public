@@ -44,7 +44,8 @@ module ng_ym2610_tb;
     ng_ym2610 dut (
         .i_clk ( clk ), .i_rst_n ( rst_n ), .i_ce ( ce ),
         .i_wr ( wr ), .i_a ( a ), .i_dat ( wdat ), .o_dat ( rdat ), .o_irq_n ( irq_n ),
-        .o_flags ( flags ), .o_tick_a ( tick_a ), .o_mode ( mode ));
+        .o_flags ( flags ), .o_tick_a ( tick_a ), .o_mode ( mode ),
+        .o_ssg_tick ( ), .o_ssg ( ));
 
     //-----------------------------------------------------------------------------------
     // Clock enable, pulse count and flag events
