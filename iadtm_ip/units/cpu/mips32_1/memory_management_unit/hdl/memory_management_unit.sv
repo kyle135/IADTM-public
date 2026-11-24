@@ -346,6 +346,7 @@ module memory_management_unit
     input  wire          is_store,       // 1 = store operation (enables dirty-bit check)
     input  wire          i_erl,          // CP0 Status.ERL: kuseg unmapped and uncached
     input  wire          i_kseg0_cacheable, // CP0 Config.K0 != 2: kseg0 is cacheable (FEAT-044)
+    input  wire          i_user,         // CP0 user mode: kseg0-kseg3 are an address error (BUG-055)
     //-----------------------------------//----------------------------------------------
     // Current Process ASID              // Descriptions
     //-----------------------------------//----------------------------------------------
@@ -365,6 +366,7 @@ module memory_management_unit
     //-----------------------------------//----------------------------------------------
     //  At most one of these is asserted per cycle.  All are 0 for direct-mapped
     //  regions (kseg0 / kseg1) regardless of TLB contents.
+    output logic        addr_error,      // User-mode access to a kernel address (0x8000_0000 up)
     output logic        tlb_miss,        // No matching TLB entry (VPN+ASID not found)
     output logic        tlb_invalid,     // Entry found but V=0 (page not present)
     output logic        tlb_modified,    // Store to page with D=0 (write-protected)
@@ -444,12 +446,18 @@ module memory_management_unit
         paddr        = '0;
         paddr_valid  = 1'b0;
         paddr_cacheable = 1'b0;
+        addr_error   = 1'b0;
         tlb_miss     = 1'b0;
         tlb_invalid  = 1'b0;
         tlb_modified = 1'b0;
 
         if (!vaddr_valid) begin
             paddr_valid = 1'b0;  // No request — all outputs are don't-care
+        end else if (i_user && vaddr[31]) begin
+            // User mode reaches only kuseg (MIPS32 PRA 4.3): any other address is an
+            // address error, ahead of the TLB, and nothing is translated (BUG-055).
+            addr_error  = 1'b1;
+            paddr_valid = 1'b0;
         end else begin
 
             case (vaddr[31:29])

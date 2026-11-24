@@ -124,7 +124,9 @@ module alu
     assign link_write_val = rd_instruction_valid && (
                             (rd_op == JAL) ||
                             ((rd_op == SPECIAL) && (rd_funct == JALR_FUNC)) ||
-                            ((rd_op == REGIMM) && ((rd_rt == 5'h10) || (rd_rt == 5'h11))));
+                            // BLTZAL, BGEZAL, BLTZALL, BGEZALL: link whether or not they
+                            // branch (BUG-055: the likely forms did not link).
+                            ((rd_op == REGIMM) && (rd_rt[4:2] == 3'b100)));
     assign link_write_adr = ((rd_op == SPECIAL) && (rd_funct == JALR_FUNC)) ? rd_c_adr : 5'd31;
     // rd_program_counter is observed one cycle ahead of rd_instruction at this boundary.
     // Use +4 here so committed link value remains architectural PC+8.

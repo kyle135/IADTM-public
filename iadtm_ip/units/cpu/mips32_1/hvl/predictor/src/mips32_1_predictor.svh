@@ -224,10 +224,17 @@ class mips32_1_predictor extends uvm_subscriber #(mips32_1_sequence_item);
     // reserved REGIMM and SPECIAL2 encodings follow MIPS32 Release 1, which Config.AR
     // reports. Elsewhere Reserved Instruction follows the instructions this core
     // implements (mips32_1 README): it has no MOVCI, LDC1/SDC1 or WAIT and raises RI for
-    // them, and it takes MFHC1/MTHC1. Not predicted: Coprocessor Unusable (the core has
-    // none), FPE, and address errors from user mode (every program runs in kernel mode).
-    function bit predict_sync_exc(input logic [D-1:0] instr, output logic [4:0] code,
-                                  output logic [A-1:0] bad_vaddr);
+    // them, and it takes MFHC1/MTHC1. Since BUG-055: a fetch from a misaligned PC, or from
+    // a kernel address in user mode, is AdEL with BadVAddr = PC; a load or store to a
+    // kernel address in user mode is AdEL/AdES; Coprocessor Unusable (CE in `ce`) comes
+    // before Reserved Instruction for CP0 instructions and CACHE in user mode without
+    // Status.CU0, every CP1 encoding without CU1, and every CP2 encoding. Not predicted:
+    // FPE. Status is the model's, so an instruction right after an MTC0 to Status is
+    // predicted with the new value; the core reads the old one (one instruction of
+    // hazard), which no program here relies on.
+    function bit predict_sync_exc(input logic [D-1:0] instr, input logic [A-1:0] pc,
+                                  output logic [4:0] code, output logic [A-1:0] bad_vaddr,
+                                  output logic [1:0] ce);
         logic [5:0]   op    = instr[31:26];
         logic [4:0]   rs    = instr[25:21];
         logic [4:0]   rt    = instr[20:16];
@@ -237,8 +244,34 @@ class mips32_1_predictor extends uvm_subscriber #(mips32_1_sequence_item);
         logic [D-1:0] simm  = {{16{instr[15]}}, instr[15:0]};
         logic [A-1:0] ea    = a + simm;
         logic [D-1:0] sum;
+        logic [D-1:0] st    = cp0_reg[12];
+        bit           user  = (st[4:3] == 2'b10) && !st[1] && !st[2];
+        bit           cu0_op = (op == 6'h10) || (op == 6'h2F);
+        bit           cu1_op = (op inside {6'h11, 6'h13, 6'h31, 6'h35, 6'h39, 6'h3D})
+                            || ((op == 6'h00) && (funct == 6'h01));
+        bit           cu2_op = (op inside {6'h12, 6'h32, 6'h36, 6'h3A, 6'h3E});
         code      = 5'd0;
         bad_vaddr = ea;
+        ce        = 2'd0;
+        // Instruction fetch, then instruction validity, then the instruction itself.
+        if ((pc[1:0] != 2'b00) || (user && pc[31])) begin
+            code      = 5'd4;
+            bad_vaddr = pc;
+            return 1'b1;
+        end
+        if ((cu0_op && user && !st[28]) || (cu1_op && !st[29]) || cu2_op) begin
+            code = 5'd11;
+            ce   = cu2_op ? 2'd2 : (cu1_op ? 2'd1 : 2'd0);
+            return 1'b1;
+        end
+        if (user && ea[31] && (op inside {6'h20, 6'h21, 6'h22, 6'h23, 6'h24, 6'h25, 6'h26, 6'h30, 6'h31})) begin
+            code = 5'd4;
+            return 1'b1;
+        end
+        if (user && ea[31] && (op inside {6'h28, 6'h29, 6'h2A, 6'h2B, 6'h2E, 6'h38, 6'h39})) begin
+            code = 5'd5;
+            return 1'b1;
+        end
         case (op)
             6'h00: begin    // SPECIAL
                 case (funct)
@@ -330,6 +363,7 @@ class mips32_1_predictor extends uvm_subscriber #(mips32_1_sequence_item);
         logic [D-1:0] instr;
         logic [4:0]   p_code;
         logic [A-1:0] p_bad;
+        logic [1:0]   p_ce;
         bit           p_sync;
         bit           int_ok;
         bit           bad;
@@ -353,7 +387,7 @@ class mips32_1_predictor extends uvm_subscriber #(mips32_1_sequence_item);
             fault_pc = next_pc;
             exp_epc  = ds_pending ? pc : fault_pc;
             instr    = imem_word(fault_pc);
-            p_sync   = predict_sync_exc(instr, p_code, p_bad);
+            p_sync   = predict_sync_exc(instr, fault_pc, p_code, p_bad, p_ce);
             int_ok   = status[0] && !status[1] && !status[2] && (status[15:8] != 8'h00);
             where    = $sformatf("PC %08h, instruction %08h", fault_pc, instr);
             bad      = 1'b0;
@@ -416,6 +450,8 @@ class mips32_1_predictor extends uvm_subscriber #(mips32_1_sequence_item);
             cp0_reg[13][31] = t.exc_bd;
         end
         cp0_reg[13][6:2] = t.exc_code;
+        // Cause.CE names the coprocessor of a Coprocessor Unusable and is 0 otherwise.
+        cp0_reg[13][29:28] = ((t.exc_code == 5'd11) && next_pc_known && p_sync && (p_code == 5'd11)) ? p_ce : 2'd0;
         cp0_reg[12][1]   = 1'b1;
         if (t.exc_bad_vaddr_we) cp0_reg[8] = t.exc_bad_vaddr;
 
@@ -510,6 +546,8 @@ class mips32_1_predictor extends uvm_subscriber #(mips32_1_sequence_item);
     logic [D-1:0] gpr_before [0:31];
     bit count_read;
     bit is_branch;
+    bit is_likely;
+    logic [1:0]   p_ce;
     bit br_taken;
     logic [A-1:0] br_target;
     logic [4:0]   p_code;
@@ -565,7 +603,7 @@ class mips32_1_predictor extends uvm_subscriber #(mips32_1_sequence_item);
                   commit_id, this_pc, instruction), UVM_HIGH)
 
         // An instruction that should fault does not commit (VER-038).
-        if (predict_sync_exc(instruction, p_code, p_bad)) begin
+        if (predict_sync_exc(instruction, this_pc, p_code, p_bad, p_ce)) begin
             exc_missed_count++;
             `uvm_error("mips32_1_predictor", $sformatf(
                 "Commit %0d, PC %08h, instruction %08h committed; it should take ExcCode %0d",
@@ -574,7 +612,10 @@ class mips32_1_predictor extends uvm_subscriber #(mips32_1_sequence_item);
 
         // Program order. Branch conditions use the registers before this instruction.
         // Following from the observed PC, a wrong turn mismatches once.
+        // A branch-likely not taken annuls its delay slot (BUG-055): the next commit is the
+        // word after the slot.
         is_branch = 1'b0;
+        is_likely = 1'b0;
         br_taken  = 1'b0;
         br_target = pc_plus4 + {{14{imm[15]}}, imm, 2'b00};
         case (opcode)
@@ -582,10 +623,18 @@ class mips32_1_predictor extends uvm_subscriber #(mips32_1_sequence_item);
             BNE_OP:  begin is_branch = 1'b1; br_taken = (gpr[rs] != gpr[rt]); end
             BLEZ_OP: begin is_branch = 1'b1; br_taken = ($signed(gpr[rs]) <= 0); end
             BGTZ_OP: begin is_branch = 1'b1; br_taken = ($signed(gpr[rs]) >  0); end
-            6'h01: begin    // REGIMM: BLTZ, BGEZ, BLTZAL, BGEZAL
+            6'h14:   begin is_branch = 1'b1; is_likely = 1'b1; br_taken = (gpr[rs] == gpr[rt]); end // BEQL
+            6'h15:   begin is_branch = 1'b1; is_likely = 1'b1; br_taken = (gpr[rs] != gpr[rt]); end // BNEL
+            6'h16:   begin is_branch = 1'b1; is_likely = 1'b1; br_taken = ($signed(gpr[rs]) <= 0); end // BLEZL
+            6'h17:   begin is_branch = 1'b1; is_likely = 1'b1; br_taken = ($signed(gpr[rs]) >  0); end // BGTZL
+            6'h01: begin    // REGIMM: BLTZ, BGEZ and their L, AL and ALL forms
                 case (rt)
-                    5'h00, 5'h10: begin is_branch = 1'b1; br_taken = ($signed(gpr[rs]) <  0); end
-                    5'h01, 5'h11: begin is_branch = 1'b1; br_taken = ($signed(gpr[rs]) >= 0); end
+                    5'h00, 5'h02, 5'h10, 5'h12: begin
+                        is_branch = 1'b1; is_likely = rt[1]; br_taken = ($signed(gpr[rs]) <  0);
+                    end
+                    5'h01, 5'h03, 5'h11, 5'h13: begin
+                        is_branch = 1'b1; is_likely = rt[1]; br_taken = ($signed(gpr[rs]) >= 0);
+                    end
                     default: ;
                 endcase
             end
@@ -607,7 +656,9 @@ class mips32_1_predictor extends uvm_subscriber #(mips32_1_sequence_item);
         else
             next_pc = pc_plus4;
         next_pc_known = 1'b1;
-        if (is_branch) begin
+        if (is_branch && is_likely && !br_taken)
+            next_pc = pc_plus4 + 32'd4;
+        else if (is_branch) begin
             ds_pending = 1'b1;
             ds_taken   = br_taken;
             ds_target  = br_target;
@@ -753,7 +804,8 @@ class mips32_1_predictor extends uvm_subscriber #(mips32_1_sequence_item);
             end
             6'h01: begin
                 // PC path is observed from monitor; model only link writeback.
-                if ((rt == 5'h10) || (rt == 5'h11))
+                // The and-link forms link whether or not they branch (BUG-055).
+                if (rt inside {5'h10, 5'h11, 5'h12, 5'h13})
                     write_gpr(5'd31, link_pc_plus8);
             end
             BEQ_OP: begin

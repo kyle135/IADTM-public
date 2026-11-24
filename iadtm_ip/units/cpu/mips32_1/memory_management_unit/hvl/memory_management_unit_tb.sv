@@ -53,9 +53,11 @@ module memory_management_unit_tb;
         .is_store       ( dut_if.is_store     ),
         .i_erl          ( 1'b0                ), // TLB path only; ERL is checked in mips32_1_exception_tb
         .i_kseg0_cacheable ( 1'b1             ), // Config.K0 = 3 (reset)
+        .i_user         ( 1'b0                ), // Kernel mode; user-mode address errors: mips32_1_exception_tb
         .asid           ( dut_if.asid         ),
         .paddr          ( dut_if.paddr        ),
         .paddr_valid    ( dut_if.paddr_valid  ),
+        .addr_error     (                     ), // Unused: always 0 in kernel mode
         .tlb_miss       ( dut_if.tlb_miss     ),
         .tlb_invalid    ( dut_if.tlb_invalid  ),
         .tlb_modified   ( dut_if.tlb_modified ),

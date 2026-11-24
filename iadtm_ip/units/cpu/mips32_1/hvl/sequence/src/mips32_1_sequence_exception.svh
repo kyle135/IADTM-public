@@ -392,6 +392,15 @@ class mips32_1_sequence_exception extends uvm_sequence #(mips32_1_sequence_item)
         program_mem.push_back({6'h1C, 20'd0, 6'h10});                  // SPECIAL2 funct 0x10: RI
         program_mem.push_back(rtype(5'd0, 5'd0, 5'd0, 6'h05));         // SPECIAL funct 0x05: RI
         program_mem.push_back(32'hFC00_0000);                          // opcode 0x3F: RI
+        // Coprocessor Unusable: Status.CU1 is clear here (BUG-055)
+        program_mem.push_back(itype(6'h31, 5'd4, 5'd1, 16'd0));        // LWC1 $f1,0($4): CpU, CE 1
+        program_mem.push_back({6'h11, 5'd4, 5'd2, 5'd1, 11'd0});       // MTC1 $2,$f1: CpU, CE 1
+        program_mem.push_back(32'h4800_0000);                          // COP2 (MFC2): CpU, CE 2
+        // Branch-likely not taken: the delay slot is annulled (BUG-055)
+        program_mem.push_back(itype(6'h14, 5'd0, 5'd2, 16'd1));        // BEQL $0,$2: not taken
+        program_mem.push_back(itype(ADDIU_OP, 5'd0, 5'd9, 16'h0099));  //  annulled
+        program_mem.push_back(itype(6'h01, 5'd2, 5'h12, 16'd1));       // BLTZALL $2: not taken, links
+        program_mem.push_back(itype(ADDIU_OP, 5'd0, 5'd10, 16'h00AA)); //  annulled
         // System calls
         program_mem.push_back({SPECIAL_OP, 20'd7, BREAK_FUNC});        // Bp
         program_mem.push_back({SPECIAL_OP, 20'd9, SYSCALL_FUNC});      // Sys

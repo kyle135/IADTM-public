@@ -34,6 +34,8 @@ module coprocessor_0_interrupt_tb;
     wire [1:0] exception_taken;
     wire [31:0] pipe_cp0_rdata;
     wire pipe_kseg0_cacheable;
+    wire pipe_user_mode;
+    wire [1:0] pipe_status_cu;
 
     int pass_count = 0;
     int fail_count = 0;
@@ -60,6 +62,7 @@ module coprocessor_0_interrupt_tb;
             .interrupt_pending(interrupt_pending[core]),
             .exception_req(exception_req[core]),
             .exc_code(CP0_EXC_INT),
+            .exc_ce(2'd0),
             .exc_epc(32'h8000_1000 + (core * 32'h100)),
             .exc_bd(1'b0),
             .exc_bad_vaddr_we(1'b0),
@@ -78,7 +81,9 @@ module coprocessor_0_interrupt_tb;
             .tlb_entry_lo(),
             .tlb_asid(),
             .o_status_erl(),
-            .o_kseg0_cacheable()
+            .o_kseg0_cacheable(),
+            .o_user_mode(),
+            .o_status_cu()
         );
     end
 
@@ -102,6 +107,7 @@ module coprocessor_0_interrupt_tb;
         .interrupt_pending(),
         .exception_req(1'b0),
         .exc_code(5'b0),
+        .exc_ce(2'd0),
         .exc_epc(32'b0),
         .exc_bd(1'b0),
         .exc_bad_vaddr_we(1'b0),
@@ -120,7 +126,9 @@ module coprocessor_0_interrupt_tb;
         .tlb_entry_lo(),
         .tlb_asid(),
         .o_status_erl(),
-        .o_kseg0_cacheable(pipe_kseg0_cacheable)
+        .o_kseg0_cacheable(pipe_kseg0_cacheable),
+        .o_user_mode(pipe_user_mode),
+        .o_status_cu(pipe_status_cu)
     );
 
     task automatic check(input string label_text, input bit condition);
@@ -253,6 +261,19 @@ module coprocessor_0_interrupt_tb;
           pipe_write({5'd16, 3'd0}, 32'h0000_0003);
           #1ns;
           check("Config K0=3 makes kseg0 cacheable again", pipe_kseg0_cacheable);
+
+          // BUG-055: user mode is KSU = 10 with EXL and ERL clear; CU1:CU0 from Status.
+          check("Reset: not user mode (ERL set), CU = 0", !pipe_user_mode && pipe_status_cu == 2'b00);
+          pipe_write({5'd12, 3'd0}, 32'h3040_0010);   // CU1, CU0, BEV, KSU = user
+          #1ns;
+          check("Status KSU = user, EXL = ERL = 0: user mode, CU = 11", pipe_user_mode && pipe_status_cu == 2'b11);
+          pipe_write({5'd12, 3'd0}, 32'h1040_0012);   // CU0, BEV, KSU = user, EXL
+          #1ns;
+          check("EXL set: kernel mode, CU = 01", !pipe_user_mode && pipe_status_cu == 2'b01);
+          pipe_write({5'd12, 3'd0}, 32'h0040_0008);   // BEV, KSU = supervisor
+          #1ns;
+          check("KSU = 01 (no supervisor mode): kernel", !pipe_user_mode);
+          pipe_write({5'd12, 3'd0}, 32'h0040_0004);   // back to BEV | ERL
           @(negedge clk);
           pipe_cp0_en = 1'b0;
           pipe_cp0_we = 1'b0;

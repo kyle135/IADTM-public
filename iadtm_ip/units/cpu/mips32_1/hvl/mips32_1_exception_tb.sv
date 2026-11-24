@@ -32,6 +32,19 @@
 //                unmapped: a store and a load at 0x0000_0100 reach physical 0x100, and
 //                a jump to 0x1FC0_0040 fetches the ROM, with no TLB exception. ERET then
 //                returns to ErrorEPC and clears ERL.
+//   DS_NOTTAKEN: SYSCALL in the delay slot of a branch not taken (BUG-055): EPC = the
+//                branch, Cause.BD = 1, as when it is taken.
+//   LIKELY     : BEQL, BNEL and BLTZALL not taken annul their delay slots (an ADDIU and a
+//                SYSCALL do not run), BLEZL taken runs its slot, BLTZALL links anyway.
+//   TLBS_NOBUS : with ERL clear, a store to unmapped kuseg takes TLBS and makes no data-bus
+//                access (it went out to physical 0).
+//   CPU_LWC1   : LWC1 with Status.CU1 clear: Coprocessor Unusable, CE = 1, no bus access.
+//   CPU_COP2   : a COP2 instruction: Coprocessor Unusable, CE = 2 (there is no CP2).
+//   USER_KADDR : in user mode (TLB entry 0 maps page 0 onto the ROM), a load from kseg0:
+//                AdEL, BadVAddr = the address, no bus access.
+//   USER_CP0   : MFC0 in user mode: Coprocessor Unusable, CE = 0.
+//   FETCH_ALIGN: JR to a misaligned address: AdEL, EPC = BadVAddr = that address.
+//   CPU_MTC1   : MTC1 with Status.CU1 clear: Coprocessor Unusable, CE = 1, $f1 not written.
 // The handlers copy EPC / BadVAddr / Cause into t1 / t2 / t3 and spin, except the
 // interrupt handler, which copies EPC and Cause and returns.
 // ============================================================================
@@ -299,6 +312,75 @@ module mips32_1_exception_env #(parameter int TEST = 0) (
                 rom[12] = 32'h1000_FFFF;       // b .
                 load_handler(224);
             end
+            13: begin
+                rom[0] = 32'h1400_0001;        // bne  zero, zero, .+8 (not taken)
+                rom[1] = 32'h0000_000C;        //  syscall (delay slot)
+                load_handler(224);
+            end
+            14: begin
+                rom[0]  = 32'h2404_0001;       // addiu a0, zero, 1
+                rom[1]  = 32'h5004_0002;       // beql  zero, a0, .+12 (not taken)
+                rom[2]  = 32'h240C_0066;       //  addiu t4, zero, 0x66 (annulled)
+                rom[3]  = 32'h240D_0077;       // addiu t5, zero, 0x77
+                rom[4]  = 32'h5800_0002;       // blezl zero, rom[7]   (taken)
+                rom[5]  = 32'h240E_0088;       //  addiu t6, zero, 0x88 (runs)
+                rom[6]  = 32'h240F_0099;       // addiu t7, zero, 0x99 (jumped over)
+                rom[7]  = 32'h0492_0002;       // bltzall a0, .+12     (not taken; links)
+                rom[8]  = 32'h2410_0011;       //  addiu s0, zero, 0x11 (annulled)
+                rom[9]  = 32'h2411_0022;       // addiu s1, zero, 0x22
+                rom[10] = 32'h5400_0001;       // bnel  zero, zero, .+8 (not taken)
+                rom[11] = 32'h0000_000C;       //  syscall (annulled: no exception)
+                rom[12] = 32'h1000_FFFF;       // b .
+                load_handler(224);
+            end
+            15: begin
+                rom[0] = 32'h3C09_0040;        // lui  t1, 0x0040 (BEV; ERL clear)
+                rom[1] = 32'h4089_6000;        // mtc0 t1, Status
+                rom[2] = 32'h2404_005A;        // addiu a0, zero, 0x5A
+                rom[3] = 32'hAC04_0100;        // sw   a0, 0x100(zero) (kuseg, no TLB entry)
+                load_handler(128);             // BFC0_0200 refill vector
+            end
+            16: begin
+                rom[0] = 32'h3C05_A000;        // lui  a1, 0xA000 (kseg1)
+                rom[1] = 32'hC4A1_0100;        // lwc1 $f1, 0x100(a1) (Status.CU1 clear)
+                load_handler(224);
+            end
+            17: begin
+                rom[0] = 32'h4800_0000;        // mfc2 zero, $0 (COP2)
+                load_handler(224);
+            end
+            18, 19: begin
+                // TLB entry 0: VPN 0 -> the ROM page (PFN 0x1FC00, V, G).
+                rom[0]  = 32'h3C08_1FC0;       // lui   t0, 0x1FC0
+                rom[1]  = 32'h3508_0300;       // ori   t0, t0, 0x0300 (V, G)
+                rom[2]  = 32'h4088_1000;       // mtc0  t0, EntryLo0
+                rom[3]  = 32'h4080_5000;       // mtc0  zero, EntryHi
+                rom[4]  = 32'h4080_0000;       // mtc0  zero, Index
+                rom[6]  = 32'h4200_0002;       // tlbwi
+                rom[8]  = 32'h2408_0100;       // addiu t0, zero, 0x100 (user PC: rom[64])
+                rom[9]  = 32'h4088_7000;       // mtc0  t0, EPC
+                rom[10] = 32'h3C08_0040;       // lui   t0, 0x0040
+                rom[11] = 32'h3508_0012;       // ori   t0, t0, 0x0012 (BEV, KSU = user, EXL)
+                rom[12] = 32'h4088_6000;       // mtc0  t0, Status (ERL clear)
+                rom[14] = 32'h4200_0018;       // eret  (to user mode at 0x0000_0100)
+                rom[64] = (TEST == 18) ? 32'h3C04_8000    // lui  a0, 0x8000
+                                       : 32'h4009_6000;   // mfc0 t1, Status
+                rom[65] = 32'h8C85_0000;       // lw    a1, 0(a0) (kseg0 from user mode)
+                rom[66] = 32'h1000_FFFF;       // b .
+                load_handler(224);
+            end
+            20: begin
+                rom[0] = 32'h3C08_BFC0;        // lui  t0, 0xBFC0
+                rom[1] = 32'h3508_0102;        // ori  t0, t0, 0x0102
+                rom[2] = 32'h0100_0008;        // jr   t0 (misaligned target)
+                rom[3] = 32'h0000_0000;        //  nop
+                load_handler(224);
+            end
+            21: begin
+                rom[0] = 32'h3C09_3F80;        // lui  t1, 0x3F80 (1.0f)
+                rom[1] = 32'h4489_0800;        // mtc1 t1, $f1 (Status.CU1 clear)
+                load_handler(224);
+            end
             default: begin
                 rom[0] = 32'h2404_1234;        // addiu a0, zero, 0x1234
                 rom[1] = 32'h2406_0055;        // addiu a2, zero, 0x55
@@ -418,6 +500,66 @@ module mips32_1_exception_env #(parameter int TEST = 0) (
                 check(gpr(7) == 32'd1,          $sformatf("erl: ERET returned to ErrorEPC (a3 = %08h)", gpr(7)));
                 check(gpr(17) == 32'h0040_0000, $sformatf("erl: ERET cleared ERL (Status %08h)", gpr(17)));
             end
+            13: begin
+                check(exc_count == 1,           $sformatf("not-taken delay slot: one exception (%0d)", exc_count));
+                check(gpr(9)  == 32'hBFC0_0000, $sformatf("not-taken delay slot: EPC = branch PC (%08h)", gpr(9)));
+                check(gpr(11)[6:2] == 5'd8,     $sformatf("not-taken delay slot: ExcCode = Sys (%0d)", gpr(11)[6:2]));
+                check(gpr(11)[31] == 1'b1,      "not-taken delay slot: Cause.BD = 1");
+            end
+            14: begin
+                check(exc_count == 0,           $sformatf("likely: no exception, the annulled SYSCALL did not run (%0d, Cause %08h)", exc_count, gpr(11)));
+                check(gpr(12) == 32'd0,         $sformatf("likely: BEQL not taken annuls its slot (t4 = %08h)", gpr(12)));
+                check(gpr(13) == 32'h77,        $sformatf("likely: the instruction after it runs (t5 = %08h)", gpr(13)));
+                check(gpr(14) == 32'h88,        $sformatf("likely: BLEZL taken runs its slot (t6 = %08h)", gpr(14)));
+                check(gpr(15) == 32'd0,         $sformatf("likely: BLEZL target reached (t7 = %08h)", gpr(15)));
+                check(gpr(16) == 32'd0,         $sformatf("likely: BLTZALL not taken annuls its slot (s0 = %08h)", gpr(16)));
+                check(gpr(17) == 32'h22,        $sformatf("likely: the instruction after it runs (s1 = %08h)", gpr(17)));
+                check(gpr(31) == 32'hBFC0_0024, $sformatf("likely: BLTZALL links when not taken (ra = %08h)", gpr(31)));
+            end
+            15: begin
+                check(exc_count == 1,           $sformatf("tlbs: one exception (%0d)", exc_count));
+                check(gpr(11)[6:2] == 5'd3,     $sformatf("tlbs: ExcCode = TLBS (%0d)", gpr(11)[6:2]));
+                check(gpr(10) == 32'h0000_0100, $sformatf("tlbs: BadVAddr = 0x100 (%08h)", gpr(10)));
+                check(dbus_count == 0,          $sformatf("tlbs: the store makes no data-bus access (%0d)", dbus_count));
+            end
+            16: begin
+                check(exc_count == 1,           $sformatf("lwc1 CU1=0: one exception (%0d)", exc_count));
+                check(gpr(11)[6:2] == 5'd11,    $sformatf("lwc1 CU1=0: ExcCode = CpU (%0d)", gpr(11)[6:2]));
+                check(gpr(11)[29:28] == 2'd1,   $sformatf("lwc1 CU1=0: Cause.CE = 1 (%0d)", gpr(11)[29:28]));
+                check(gpr(9)  == 32'hBFC0_0004, $sformatf("lwc1 CU1=0: EPC = its PC (%08h)", gpr(9)));
+                check(dbus_count == 0,          $sformatf("lwc1 CU1=0: no data-bus access (%0d)", dbus_count));
+            end
+            17: begin
+                check(exc_count == 1,           $sformatf("cop2: one exception (%0d)", exc_count));
+                check(gpr(11)[6:2] == 5'd11,    $sformatf("cop2: ExcCode = CpU (%0d)", gpr(11)[6:2]));
+                check(gpr(11)[29:28] == 2'd2,   $sformatf("cop2: Cause.CE = 2 (%0d)", gpr(11)[29:28]));
+            end
+            18: begin
+                check(exc_count == 1,           $sformatf("user kseg0 load: one exception (%0d)", exc_count));
+                check(gpr(11)[6:2] == 5'd4,     $sformatf("user kseg0 load: ExcCode = AdEL (%0d)", gpr(11)[6:2]));
+                check(gpr(9)  == 32'h0000_0104, $sformatf("user kseg0 load: EPC = the load, in user space (%08h)", gpr(9)));
+                check(gpr(10) == 32'h8000_0000, $sformatf("user kseg0 load: BadVAddr = 0x80000000 (%08h)", gpr(10)));
+                check(dbus_count == 0,          $sformatf("user kseg0 load: no data-bus access (%0d)", dbus_count));
+            end
+            19: begin
+                check(exc_count == 1,           $sformatf("user mfc0: one exception (%0d)", exc_count));
+                check(gpr(11)[6:2] == 5'd11,    $sformatf("user mfc0: ExcCode = CpU (%0d)", gpr(11)[6:2]));
+                check(gpr(11)[29:28] == 2'd0,   $sformatf("user mfc0: Cause.CE = 0 (%0d)", gpr(11)[29:28]));
+                check(gpr(9)  == 32'h0000_0100, $sformatf("user mfc0: EPC = the MFC0 (%08h)", gpr(9)));
+            end
+            20: begin
+                check(exc_count == 1,           $sformatf("misaligned fetch: one exception (%0d)", exc_count));
+                check(gpr(11)[6:2] == 5'd4,     $sformatf("misaligned fetch: ExcCode = AdEL (%0d)", gpr(11)[6:2]));
+                check(gpr(9)  == 32'hBFC0_0102, $sformatf("misaligned fetch: EPC = the target (%08h)", gpr(9)));
+                check(gpr(10) == 32'hBFC0_0102, $sformatf("misaligned fetch: BadVAddr = the target (%08h)", gpr(10)));
+                check(gpr(11)[31] == 1'b0,      "misaligned fetch: Cause.BD = 0");
+            end
+            21: begin
+                check(exc_count == 1,           $sformatf("mtc1 CU1=0: one exception (%0d)", exc_count));
+                check(gpr(11)[6:2] == 5'd11,    $sformatf("mtc1 CU1=0: ExcCode = CpU (%0d)", gpr(11)[6:2]));
+                check(gpr(11)[29:28] == 2'd1,   $sformatf("mtc1 CU1=0: Cause.CE = 1 (%0d)", gpr(11)[29:28]));
+                check(u_dut.u_coprocessor_1.fpr[1] != 32'h3F80_0000, $sformatf("mtc1 CU1=0: $f1 not written (%08h)", u_dut.u_coprocessor_1.fpr[1]));
+            end
             7: begin
                 check(exc_count == 1,           $sformatf("break: one exception taken (%0d)", exc_count));
                 check(gpr(9)  == 32'hBFC0_0000, $sformatf("break: EPC = BREAK PC (%08h)", gpr(9)));
@@ -435,7 +577,7 @@ module mips32_1_exception_env #(parameter int TEST = 0) (
 endmodule
 
 module mips32_1_exception_tb;
-    localparam int N = 13;
+    localparam int N = 22;
     logic [N-1:0] done;
     int           pass [N];
     int           fail [N];
@@ -453,6 +595,15 @@ module mips32_1_exception_tb;
     mips32_1_exception_env #(.TEST(10)) u_env_fpu_stall (done[10], pass[10], fail[10]);
     mips32_1_exception_env #(.TEST(11)) u_env_swl_swr   (done[11], pass[11], fail[11]);
     mips32_1_exception_env #(.TEST(12)) u_env_erl_reset (done[12], pass[12], fail[12]);
+    mips32_1_exception_env #(.TEST(13)) u_env_ds_nottaken (done[13], pass[13], fail[13]);
+    mips32_1_exception_env #(.TEST(14)) u_env_likely      (done[14], pass[14], fail[14]);
+    mips32_1_exception_env #(.TEST(15)) u_env_tlbs_nobus  (done[15], pass[15], fail[15]);
+    mips32_1_exception_env #(.TEST(16)) u_env_cpu_lwc1    (done[16], pass[16], fail[16]);
+    mips32_1_exception_env #(.TEST(17)) u_env_cpu_cop2    (done[17], pass[17], fail[17]);
+    mips32_1_exception_env #(.TEST(18)) u_env_user_kaddr  (done[18], pass[18], fail[18]);
+    mips32_1_exception_env #(.TEST(19)) u_env_user_cp0    (done[19], pass[19], fail[19]);
+    mips32_1_exception_env #(.TEST(20)) u_env_fetch_align (done[20], pass[20], fail[20]);
+    mips32_1_exception_env #(.TEST(21)) u_env_cpu_mtc1    (done[21], pass[21], fail[21]);
 
     initial begin
         wait (&done);

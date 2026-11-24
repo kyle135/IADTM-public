@@ -50,6 +50,9 @@
 //                                           Cause.PCI and IP7 on counter bit 31 with IE.
 //                    v2.3  2026-11-21  KDG  FEAT-044: PRId {15,0}, Config {16,0} (K0 writable,
 //                                           o_kseg0_cacheable) and Config1 {16,1}.
+//                    v2.4  2026-11-24  KDG  BUG-055: exc_ce writes Cause.CE on entry;
+//                                           o_user_mode and o_status_cu for Coprocessor
+//                                           Unusable and user-mode address errors.
 //---------------------------------------------------------------------------------------
 import coprocessor_0_hdl_pkg::*;
 `default_nettype wire
@@ -100,6 +103,7 @@ module coprocessor_0
     // update of EPC / Cause.ExcCode / Cause.BD / BadVAddr / Status.EXL.
     input  wire          exception_req,          // [I][1] Commit an exception this cycle
     input  wire  [  4:0] exc_code,               // [I][5] Cause.ExcCode value to install
+    input  wire  [  1:0] exc_ce,                 // [I][2] Cause.CE: the coprocessor a CpU names (BUG-055)
     input  wire  [D-1:0] exc_epc,                // [I][D] PC of offending instr (or branch if BD)
     input  wire          exc_bd,                 // [I][1] Offending instr is in a branch delay slot
     input  wire          exc_bad_vaddr_we,       // [I][1] Capture exc_bad_vaddr into BadVAddr
@@ -121,7 +125,9 @@ module coprocessor_0
     output logic [31:0]  tlb_entry_lo,           // CP0.EntryLo0 value (PFN + V/D/G)
     output logic [  5:0] tlb_asid,               // Current ASID (EntryHi[11:6])
     output logic         o_status_erl,           // Status.ERL: kuseg unmapped and uncached
-    output logic         o_kseg0_cacheable       // Config.K0 != 2: kseg0 is cacheable (FEAT-044)
+    output logic         o_kseg0_cacheable,      // Config.K0 != 2: kseg0 is cacheable (FEAT-044)
+    output logic         o_user_mode,            // KSU = user with EXL and ERL clear (BUG-055)
+    output logic [  1:0] o_status_cu             // Status.CU1, CU0: coprocessors usable (BUG-055)
 );
 
     //-----------------------------------------------------------------------------------
@@ -306,6 +312,7 @@ module coprocessor_0
                     r_cp0.r_cause[CP0_CAUSE_BD_BIT] <= exc_bd;
                 end
                 r_cp0.r_cause[CP0_CAUSE_EXCCODE_MSB:CP0_CAUSE_EXCCODE_LSB] <= exc_code;
+                r_cp0.r_cause[29:28] <= exc_ce;      // CE: meaningful for Coprocessor Unusable
                 r_cp0.r_status[CP0_STATUS_EXL_BIT] <= 1'b1;
                 if (exc_bad_vaddr_we)
                     r_cp0.r_badvaddr <= exc_bad_vaddr;
@@ -555,6 +562,11 @@ module coprocessor_0
         tlb_asid     = r_cp0.r_entryhi[11:6];
         o_status_erl = r_cp0.r_status[CP0_STATUS_ERL_BIT];
         o_kseg0_cacheable = (r_cp0.r_config_k0 != CP0_CONFIG_K0_UNCACHED);
+        // User mode (MIPS32 PRA 3.3): KSU = 10 with EXL and ERL clear. Supervisor mode is
+        // not implemented, so KSU = 01 is kernel.
+        o_user_mode = (r_cp0.r_status[CP0_STATUS_KSU_MSB:CP0_STATUS_KSU_LSB] == 2'b10)
+                      && !r_cp0.r_status[CP0_STATUS_EXL_BIT] && !r_cp0.r_status[CP0_STATUS_ERL_BIT];
+        o_status_cu = r_cp0.r_status[29:28];
 
         // TLBWI uses CP0.Index[13:8]; TLBWR uses CP0.Random[13:8].
         // This output is 5 bits wide, so pass the low 5 bits of the CP0 field.

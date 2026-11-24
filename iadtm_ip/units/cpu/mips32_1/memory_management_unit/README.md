@@ -74,6 +74,8 @@ paddr = vaddr, uncached, with no TLB exception.
 
 kseg0 and kseg1 bypass the TLB entirely. kseg0 is cacheable while input `i_kseg0_cacheable` is high (CP0 Config.K0 != 2, FEAT-044); kseg1 is uncached (used for MMIO and boot ROM vectors).
 
+While input `i_user` (CP0 user mode: KSU = user, EXL and ERL clear) is high, only kuseg is reachable: any address from `0x8000_0000` up raises `addr_error` with `paddr_valid` low, ahead of the TLB (BUG-055). `mips32_1` turns it into AdEL (fetch or load) or AdES (store), and gates the data bus with `paddr_valid`, so no failed translation reaches the bus.
+
 ### TLB Structure
 
 The TLB is a 16-entry, fully-associative content-addressable memory (CAM). All 16 entries are compared simultaneously on every lookup cycle (zero-latency, combinational):
@@ -102,6 +104,7 @@ At most one exception output is asserted per cycle. The interface SVA assertions
 | `tlb_miss` | No matching entry found |
 | `tlb_invalid` | Matching entry has V=0 |
 | `tlb_modified` | Store to page with D=0 |
+| `addr_error` | User mode (`i_user`) and a kernel address |
 | `paddr_valid` | Successful translation (no exception) |
 
 ### CP0 TLB Management Interface

@@ -164,7 +164,10 @@ arbiters and a decoder. **Exception Phase 2+ status**: external interrupts, TLB
 miss/invalid/modified dispatch, ALU overflow → OV, the TEQ/TNE/TGE/TGEU/TLT/TLTU trap class
 and its immediate forms (TEQI/TNEI/TGEI/TGEIU/TLTI/TLTIU, `BUG-054`), `cp1_fp_except` → FPE,
 Reserved Instruction (RI, including the reserved REGIMM `rt` codes and SPECIAL2 functions),
-and TLBR/TLBP are implemented. The UVM predictor names the exception each instruction
+and TLBR/TLBP are implemented. Since `BUG-055` (2026-11-24): Coprocessor Unusable (Cause.CE),
+address errors for a misaligned fetch and for kernel addresses in user mode, branch-likely
+annulment, BD for the delay slot of a branch not taken, and no bus access for a load or store
+whose translation fails. The UVM predictor names the exception each instruction
 should take and checks every exception entry against it (`VER-038`, §8.2).
 See **Directed Exception Verification (2026-07-02)** above for per-exception directed results.
 
@@ -864,7 +867,7 @@ sequence drives the exact encoding; `Indirect` means coverage comes only from
 > moves `MFHI`/`MFLO`/`MTHI`/`MTLO` (`alu_multiply_divide`) and the conditional moves
 > `MOVN`/`MOVZ` (`alu_logical`) execute since 2026-11-10 (`BUG-039`, `BUG-042`). (3) Architectural link writes for `JAL`/`JALR`/`BGEZAL`/`BLTZAL`
 > are now driven and checked in both directed smoke and opcode-sweep regression. (4) `BEQL`/`BNEL`/`BLEZL`/`BGTZL`
-> are decoded as ordinary branches with no likely-nullify semantics.
+> and the REGIMM likely forms annul their delay slot when not taken (`BUG-055`, 2026-11-24).
 > (5) `LUI` now has a dedicated top-level EX writeback path
 > (`ex_lui`) that drives `rt ← {imm,16'h0000}` and is validated by directed assertion smoke; the
 > remaining verification gap is broader sequence-level architectural coverage depth.
@@ -1001,10 +1004,10 @@ ordinary branches with no delay-slot nullify.
 | `BLTZ` | `if rs<0: branch` | REGIMM (rt=0): branches if rs is signed < 0. | Yes | Yes | id_branch (REGIMM) + rd_branch_zero; `mips32_1_sequence_branch_ext` (BLTZ $2) |
 | `BGEZAL` | `if rs>=0: $ra←PC+8; branch` | REGIMM branch-and-link ≥ 0 with architectural link write to `$ra`. | Yes | Yes | rd_branch_zero (REGIMM); `mips32_1_sequence_branch_ext` (BGEZAL $1) |
 | `BLTZAL` | `if rs<0: $ra←PC+8; branch` | REGIMM branch-and-link < 0 with architectural link write to `$ra`. | Yes | Yes | rd_branch_zero (REGIMM); `mips32_1_sequence_branch_ext` (BLTZAL $2) |
-| `BEQL` | `if rs==rt: branch likely` | Likely-branch; reuses the BEQ comparator, no delay-slot nullify. | Partial (branch only; no likely-nullify) | Yes | id_branch (BEQL 0x14) + shared rd_branch_zero; driven by `mips32_1_sequence_opcode_sweep` |
-| `BNEL` | `if rs!=rt: branch likely` | Likely-branch; reuses the BNE comparator, no delay-slot nullify. | Partial (branch only; no likely-nullify) | Yes | id_branch (BNEL 0x15) + shared rd_branch_zero; driven by `mips32_1_sequence_opcode_sweep` |
-| `BLEZL` | `if rs<=0: branch likely` | Likely-branch; reuses the BLEZ comparator, no delay-slot nullify. | Partial (branch only; no likely-nullify) | Yes | id_branch (BLEZL 0x16) + shared rd_branch_zero; driven by `mips32_1_sequence_opcode_sweep` |
-| `BGTZL` | `if rs>0: branch likely` | Likely-branch; reuses the BGTZ comparator, no delay-slot nullify. | Partial (branch only; no likely-nullify) | Yes | id_branch (BGTZL 0x17) + shared rd_branch_zero; driven by `mips32_1_sequence_opcode_sweep` |
+| `BEQL` | `if rs==rt: branch likely` | Likely-branch; reuses the BEQ comparator; not taken, its delay slot is annulled (squashed entering RD, `BUG-055`). | Yes | Yes | id_branch (BEQL 0x14) + shared rd_branch_zero; driven by `mips32_1_sequence_opcode_sweep` |
+| `BNEL` | `if rs!=rt: branch likely` | Likely-branch; reuses the BNE comparator; not taken, its delay slot is annulled (squashed entering RD, `BUG-055`). | Yes | Yes | id_branch (BNEL 0x15) + shared rd_branch_zero; driven by `mips32_1_sequence_opcode_sweep` |
+| `BLEZL` | `if rs<=0: branch likely` | Likely-branch; reuses the BLEZ comparator; not taken, its delay slot is annulled (squashed entering RD, `BUG-055`). | Yes | Yes | id_branch (BLEZL 0x16) + shared rd_branch_zero; driven by `mips32_1_sequence_opcode_sweep` |
+| `BGTZL` | `if rs>0: branch likely` | Likely-branch; reuses the BGTZ comparator; not taken, its delay slot is annulled (squashed entering RD, `BUG-055`). | Yes | Yes | id_branch (BGTZL 0x17) + shared rd_branch_zero; driven by `mips32_1_sequence_opcode_sweep` |
 
 #### Load
 Effective address is `rs + sign_ext(offset)`; `data_memory` performs sign/zero extension and
@@ -1136,8 +1139,10 @@ must be at the vector (BEV and Cause.IV select it), and an instruction that shou
 commits is an error. Traps, overflow, address errors and the reserved REGIMM and SPECIAL2
 encodings follow MIPS32 Release 1; elsewhere Reserved Instruction follows the instructions
 this core implements (it raises RI for MOVCI, LDC1/SDC1 and WAIT, and takes SYNCI and
-MFHC1/MTHC1). Coprocessor Unusable (the core has none), FPE and user-mode address errors are
-not predicted. `mips32_1_sequence_exception` adds a taken interrupt through each vector
+MFHC1/MTHC1). Since `BUG-055` it also predicts Coprocessor Unusable (CP0 and CACHE in user
+mode without CU0, every CP1 encoding without CU1, every CP2 encoding; Cause.CE), AdEL for a
+misaligned or user-mode kernel fetch, AdEL/AdES for a user-mode kernel data address, and
+branch-likely annulment in program order. FPE is not predicted. `mips32_1_sequence_exception` adds a taken interrupt through each vector
 (Programs F and F2), 25 instructions (19 that fault) under a handler that returns
 with ERET (Program G), and a SYSCALL in a delay slot (Program H). Full run: 1489 of 1489
 commits, 422 writebacks, 27 exception entries (2 interrupts), 0 errors. Injected faults in
@@ -1337,23 +1342,6 @@ Interpretation:
 All known gaps are tracked here. Items are removed when closed and the closure is recorded in
 [§11 Revision History](#11-revision-history).
 
-### HIGH — Branch-Likely Annulment, Coprocessor Unusable and Some Address Errors Missing
-
-**ID:** `BUG-055` ([ISSUES.md](../../../../ISSUES.md))  **Scope:** `hdl/mips32_1.sv`, `coprocessor_1`
-
-MIPS32 Release 1 requires these, and the core does not do them:
-
-- A branch-likely (BEQL, BNEL, BLEZL, BGTZL, BLTZL, BGEZL, BLTZALL, BGEZALL) that is not taken
-  annuls its delay slot; here the slot runs (the instruction table's "no likely-nullify"). The
-  opcode sweep's BLEZL not taken shows it.
-- Coprocessor Unusable: `coprocessor_1` ties `cp1_usable` to 1, so CP1 instructions run with
-  Status.CU1 clear; CP0 instructions and CACHE run in user mode without Status.CU0; the CP2
-  encodings (COP2, LWC2, SWC2, LDC2, SDC2) raise Reserved Instruction instead.
-- Address errors for a kernel address used in user mode, and for an instruction fetch from a
-  misaligned PC (a JR to a misaligned address fetches the aligned word).
-
-The `VER-038` predictor leaves these out; add each to it when it is fixed.
-
 ### LOW — Predictor WB Retire-ID Alignment Needs Full Regression Signoff
 
 **ID:** OI-V5  **Scope:** `hvl/predictor/src/mips32_1_predictor.svh`
@@ -1456,6 +1444,7 @@ after `git commit`.
 
 | Rev | Date | Commit | Summary | Resolved Issues |
 | --- | ---- | ------ | ------- | --------------- |
+| 7.21 | 2026-11-24 | _pending_ | **Closed BUG-055: branch-likely annulment, Coprocessor Unusable and the missing address errors; three more fixes.** (1) A branch-likely (BEQL, BNEL, BLEZL, BGTZL and the REGIMM likely forms) that is not taken annuls its delay slot: the slot is squashed entering RD, as a wrong-path instruction is, on the edge the branch leaves RD or, if the slot is still being fetched, when it arrives. (2) The delay slot of a branch not taken is a delay slot: a fault there sets Cause.BD and EPC = the branch (it gave BD = 0, EPC = the slot). (3) BLTZALL and BGEZALL link when not taken (the ALU linked only BLTZAL/BGEZAL). (4) Coprocessor Unusable (ExcCode 11, Cause.CE): CP0 instructions and CACHE in user mode without Status.CU0, every CP1 encoding (COP1, LWC1/SWC1/LDC1/SDC1, COP1X, MOVCI) without CU1, and every CP2 encoding; it is decided as the instruction leaves RD (one instruction of hazard after an MTC0 to Status) and its instruction makes no access. New CP0 outputs `o_user_mode`/`o_status_cu` and input `exc_ce` (CP0 v2.4). (5) Address errors: a fetch from a misaligned PC (a JR, JALR or ERET to one) and, in user mode, any fetch, load or store at `0x8000_0000` or above (new MMU input `i_user`, output `addr_error`) raise AdEL/AdES with BadVAddr. (6) A load or store whose translation fails no longer reaches the bus: the DMMU's `paddr_valid` gates it (a TLB-missing store went out to physical 0, where the refill handler lives with BEV clear). Checks: `mips32_1_exception_tb` T13-T21 (all fail on the old RTL: 30 of 121 checks), 121 of 121; the CP0 interrupt bench checks user mode and CU; the UVM predictor predicts all of these and branch-likely program order, the coprocessor sequence and opcode sweep set Status.CU1 before CP1 use, and exception Program G adds LWC1/MTC1/COP2 with CU1 clear and two branch-likelies not taken: 1,522 commits, 451 writebacks, `UVM_ERROR` 0. Every `mips32_1` target, the CP0, MMU and ALU benches, `mips32_1x4` (11 checks), `mips32_1x1`, `mips32_1x2` and the eight GX150 benches pass. No built program uses CP1, so CU1 enforcement breaks none. | BUG-055 |
 | 7.20 | 2026-11-24 | `0cb5c033` | **The full UVM bench passes under Verilator; opened BUG-055 and VER-039.** The program-counter monitor checked the reset vector 1 ns into a reset held from time 0, which under Verilator has no falling edge, so the register loads on the first clock: the check now waits for that clock (one `UVM_ERROR` in every Verilator run). With `make verilator_all` now failing a bench whose log reports a failure: the full test passes (1,498 commits, 421 writebacks, `UVM_ERROR` 0); `instruction_memory` fails, its sequence item failing to randomize 5 times (`VER-039`). `BUG-055` collects the MIPS32 behavior the core lacks (branch-likely annulment, Coprocessor Unusable, user-mode and fetch address errors). The decoder bug closed in 7.19 is renumbered `BUG-054` (`BUG-053` is the RZRD's). | VER-001 (part) |
 | 7.19 | 2026-11-22 | `c1efced9` | **Closed VER-038 (the UVM predictor predicts exceptions) and BUG-054 (REGIMM and SPECIAL2 decode).** (1) Predictor: keeps the driver's instruction memory; at each exception entry checks the ExcCode against the one predicted for the next instruction in program order (or an interrupt Status allows), EPC and Cause.BD, BadVAddr, and the handler's first PC against the vector from BEV, EBase and Cause.IV; flags an instruction that commits but should fault; Status.EXL set on entry, ERET clears ERL or else EXL (it cleared ERL only); Status is BEV \| ERL after every core reset (it was 0 after the first); CP0 moves use `{rd, sel}`, PRId reads `0x00490101` (the full test had failed since FEAT-044), PRId, Config and Random ignore writes, and other selector reads take the core's value. (2) `mips32_1_sequence_exception`: the handler stub ends in a branch to itself; Program F now takes its interrupt (it never cleared ERL or set IE, and ran on into the previous program's code); new F2 (Cause.IV, vector `0xBFC0_0400`), G (25 instructions, 19 of them faulting, under an ERET handler) and H (SYSCALL in a delay slot, BD = 1). The opcode sweep drops SYSCALL, BREAK and TEQ: the first vectored into the sweep's own code and looped until the run ended. (3) BUG-054, found by (1)-(2): `instruction_decoder` made every REGIMM but SYNCI a branch on `rt[0]`, so the trap-immediates and reserved `rt` codes branched (rt = 5 branched to its own delay slot, which ran twice), and `mips32_1` accepted every REGIMM and SPECIAL2 encoding. REGIMM now branches for `rt` = x00xx only, TGEI/TGEIU/TLTI/TLTIU/TEQI/TNEI trap, and other REGIMM `rt` codes and SPECIAL2 functions other than MADD, MADDU, MUL, MSUB, MSUBU, CLZ and CLO raise RI. Results: full UVM test 1489 of 1489 commits, 422 writebacks, 27 exception entries, 0 errors; injected vector, delay-slot EPC, overflow, ExcCode and BadVAddr faults are each caught. `instruction_decoder` UVM and the Verilator lint, exception (79), branch (36), refill (18) and assert benches pass. `mips32_1x1`, `mips32_1x2` (5 of 5), `mips32_1x4` (`verilator_all`, `run_check` 17, `irq_check` 45) and the GX150 `stage0_boot_check_cpu` and `uart_echo_check` pass. No Quartus fit was rerun; the trap-immediate comparator adds logic in RD. | • VER-038 • BUG-054 |
 | 7.18 | 2026-11-21 | `359d65e2` | **FEAT-044: PRId, Config and Config1.** `coprocessor_0` (v2.3) implements PRId `{15,0}` (`PRID` parameter, default `0x00490101`), Config `{16,0}` (`0x80000083` at reset; K0 writable) and Config1 `{16,1}` (16 TLB entries, cache fields from new parameters `ICACHE_CFG`/`DCACHE_CFG`, PC, FP). New CP0 output `o_kseg0_cacheable` (Config.K0 != 2) feeds new MMU input `i_kseg0_cacheable`, so kseg0 is no longer always cached. `mips32_1` passes `ICACHE_CFG`/`DCACHE_CFG` through; `mips32_1x4` sets both to its L1 geometry. The CP0 Verilator bench adds 9 checks (25 of 25); the CP0 UVM sequence reads and writes Config1 and the predictor models all three (a K0-mask mutant gives 16 UVM errors). §2.3 now says little-endian, as the hardware is. | FEAT-044 |

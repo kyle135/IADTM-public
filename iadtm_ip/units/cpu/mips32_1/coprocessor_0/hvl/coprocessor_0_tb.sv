@@ -73,6 +73,7 @@ module coprocessor_0_tb
         .interrupt_pending(                    ),   // [O][1]
         .exception_req  ( 1'b0                 ),   // [I][1]
         .exc_code       ( 5'd0                 ),   // [I][5]
+        .exc_ce         ( 2'd0                 ),   // [I][2]
         .exc_epc        ( 32'd0                ),   // [I][D]
         .exc_bd         ( 1'b0                 ),   // [I][1]
         .exc_bad_vaddr_we(1'b0                 ),   // [I][1]
@@ -91,7 +92,9 @@ module coprocessor_0_tb
         .tlb_entry_lo   ( cp0_intf.tlb_entry_lo),   // [O][32]
         .tlb_asid       ( cp0_intf.tlb_asid    ),   // [O][6]
         .o_status_erl   (                      ),   // [O][1] Unused (MMU input)
-        .o_kseg0_cacheable (                   ));  // [O][1] Unused (MMU input)
+        .o_kseg0_cacheable (                   ),   // [O][1] Unused (MMU input)
+        .o_user_mode    (                      ),   // [O][1] Unused (core decode)
+        .o_status_cu    (                      ));  // [O][2] Unused (core decode)
 
     //-------------------------------------------------------------------------
     // Clock & Reset

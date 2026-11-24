@@ -28,7 +28,8 @@ Current RTL (`hdl/coprocessor_0.sv`) is a **MIPS32r2-addressed sparse register f
 - Optional `PIPELINED_READ` mode registers the sparse read mux using `cp0_raddr` from the preceding pipeline stage; `mips32_1` enables it so MFC0 data is aligned with the instruction entering EX. Same-edge MTC0, TLBR, TLBP, Count, and Random updates are forwarded into the read result.
 - TLB management outputs (`tlb_we`, `tlb_index`, `tlb_entry_hi`, `tlb_entry_lo`, `tlb_asid`) drive the `u_immu`/`u_dmmu` instances in response to `TLBWI` (uses `Index`) and `TLBWR` (uses `Random`, then HW-decrements).
 - Reset behavior: `Random[13:8] = N-1`, `Status[BEV] = 1` (boot vectors in `BFC0_xxxx`), all other architectural state cleared.
-- Always-ready response (`cp0_ready = 1`) and always-usable indicator (`cp0_usable = 1`) — no privilege check yet.
+- Always-ready response (`cp0_ready = 1`) and always-usable indicator (`cp0_usable = 1`).
+- Privilege outputs for the core's decode and MMUs (BUG-055): `o_user_mode` (Status.KSU = user with EXL and ERL clear; supervisor mode is not implemented, so KSU = 01 is kernel) and `o_status_cu` (Status.CU1, CU0). `mips32_1` raises Coprocessor Unusable from them, and input `exc_ce` writes Cause.CE on every exception entry (the coprocessor for a Coprocessor Unusable, 0 otherwise).
 
 What's still missing from Stage A is the architectural **semantics** of Status/Cause/EPC: the registers store and read back, but no exception event drives them, and no `ERET` exists yet. The completion roadmap (steps 1–5 below) tracks that work.
 
@@ -97,6 +98,7 @@ The package file `hdl/coprocessor_0_hdl_pkg.sv` now includes a broader CP0 index
 - `IP`      : interrupt pending bits
 - `IV`      : interrupt vector mode
 - `BD`      : exception happened in delay slot
+- `CE`      : coprocessor named by a Coprocessor Unusable exception (written from `exc_ce`)
 
 ### EPC Register
 

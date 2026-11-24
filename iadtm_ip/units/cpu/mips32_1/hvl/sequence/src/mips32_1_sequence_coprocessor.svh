@@ -80,6 +80,13 @@ class mips32_1_sequence_coprocessor extends uvm_sequence #(mips32_1_sequence_ite
     logic [31:0] program_mem [$];
     logic [31:0] addr;
     begin
+        // Status.CU1, with BEV and ERL kept: the CP1 instructions below need it, or they take
+        // Coprocessor Unusable (BUG-055). The NOP covers the MTC0-to-Status hazard.
+        program_mem.push_back({LUI_OP,   5'd0, 5'd1, 16'h2040});    // $1 = 0x20400000
+        program_mem.push_back({ORI_OP,   5'd1, 5'd1, 16'h0004});    // $1 = 0x20400004
+        program_mem.push_back({6'h10, 5'd4, 5'd1, 5'd12, 11'd0});   // MTC0 $1, Status
+        program_mem.push_back(32'h0000_0000);
+
         // ---- CP0: MTC0 / MFC0 round-trip on Count register -----------------
 
         // $1 = 0xDEAD_CAFE  (test pattern to write into CP0)

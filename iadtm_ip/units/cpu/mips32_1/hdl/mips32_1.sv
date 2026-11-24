@@ -155,7 +155,8 @@ import coprocessor_0_hdl_pkg::CP0_EXC_ADEL,
     coprocessor_0_hdl_pkg::CP0_EXC_RI,
     coprocessor_0_hdl_pkg::CP0_EXC_OV,
     coprocessor_0_hdl_pkg::CP0_EXC_TRAP,
-    coprocessor_0_hdl_pkg::CP0_EXC_FPE;
+    coprocessor_0_hdl_pkg::CP0_EXC_FPE,
+    coprocessor_0_hdl_pkg::CP0_EXC_CPU;
 `default_nettype wire
 import math_common_pkg::clog2;
 module mips32_1
@@ -366,6 +367,10 @@ module mips32_1
     wire [  5:0] tlb_asid;              // CP0 → MMU: current ASID
     wire         cp0_status_erl;        // CP0 → MMU: Status.ERL (kuseg unmapped)
     wire         cp0_kseg0_cacheable;   // CP0 → MMU: Config.K0 != 2 (FEAT-044)
+    wire         cp0_user_mode;         // CP0 → MMU/decode: user mode (BUG-055)
+    wire [  1:0] cp0_status_cu;         // CP0 → decode: Status.CU1, CU0 (BUG-055)
+    wire         i_addr_error;          // IMMU: user-mode fetch from a kernel address
+    wire         d_addr_error;          // DMMU: user-mode access to a kernel address
     // MMU translation results          //-----------------------------------------------
     wire [A-1:0] if_phys_pc;            // Physical PC → instruction_memory
     wire         i_paddr_valid;         // IMMU translation valid
@@ -444,6 +449,14 @@ module mips32_1
     reg          rd_ifault_refill;
     reg          ex_ifault;             // EX: instruction fetch TLB fault commits with this slot
     reg          ex_ifault_refill;
+    reg          id_ifault_adel;        // ID: the fetch is an address error (misaligned PC, or a
+    reg          rd_ifault_adel;        //     kernel address in user mode), not a TLB fault
+    reg          ex_ifault_adel;
+    reg          ex_cpu_unusable;       // EX: Coprocessor Unusable (BUG-055)
+    reg  [  1:0] ex_cpu_ce;             // EX: ...for this coprocessor (Cause.CE)
+    reg          nt_wait;               // a branch not taken left RD before its delay slot was fetched
+    reg          nt_annul;              //   and it was a branch-likely: annul the slot
+    reg          nt_slot;               // RD holds the delay slot of a branch not taken
     reg          ex_trap;               // EX-stage instruction raised a trap condition
     reg          ex_reserved_instr;     // EX-stage instruction is reserved/unimplemented
     reg          ex_valid;              // EX holds an instruction, not a bubble
@@ -456,6 +469,7 @@ module mips32_1
     wire [  4:0] exc_code;              // Cause.ExcCode value
     wire [A-1:0] exc_epc;               // EPC value (with delay-slot correction)
     wire         exc_bd;                // Cause.BD value
+    wire [  1:0] exc_ce;                // Cause.CE value (Coprocessor Unusable only)
     wire         exc_bad_vaddr_we;      // BadVAddr capture enable
     wire [A-1:0] exc_bad_vaddr;         // BadVAddr value
     wire         exc_tlb_refill;        // TLB refill (Phase 1: tied 0; Phase 3 will drive)
@@ -657,6 +671,22 @@ module mips32_1
             default: rd_trap_i_cond = 1'b0;
         endcase
     end
+
+    // Coprocessor Unusable (BUG-055, MIPS32 PRA 5.2.21). CP0 instructions and CACHE need
+    // Status.CU0 in user mode; every CP1 encoding (COP1, LWC1/SWC1/LDC1/SDC1, COP1X, MOVCI)
+    // needs Status.CU1; there is no CP2, so its encodings always raise it (CE = 2). Status
+    // is read as the instruction leaves RD, so the instruction right after an MTC0 to
+    // Status still sees the old value (one instruction of hazard). CpU takes precedence
+    // over Reserved Instruction, and its instruction makes no access and changes nothing.
+    wire rd_cu0_op = rd_instruction_valid && ((rd_op == COP0) || (rd_op == CACHE));
+    wire rd_cu1_op = rd_instruction_valid && ((rd_op == COP1) || (rd_op == LWC1) || (rd_op == SWC1)
+                     || (rd_op == 6'h35) || (rd_op == 6'h3D) || (rd_op == 6'h13)
+                     || ((rd_op == SPECIAL) && (rd_instruction[5:0] == 6'h01)));
+    wire rd_cu2_op = rd_instruction_valid && ((rd_op == 6'h12) || (rd_op == 6'h32) || (rd_op == 6'h36)
+                     || (rd_op == 6'h3A) || (rd_op == 6'h3E));
+    wire rd_cpu_unusable = (rd_cu0_op && cp0_user_mode && !cp0_status_cu[0])
+                         || (rd_cu1_op && !cp0_status_cu[1]) || rd_cu2_op;
+    wire [1:0] rd_cpu_ce = rd_cu2_op ? 2'd2 : (rd_cu1_op ? 2'd1 : 2'd0);
 
     // Reserved-instruction detect for unsupported opcode/funct patterns.
     logic rd_is_reserved_instr;
@@ -903,44 +933,47 @@ module mips32_1
             ex_valid          <= 1'b0;
             ex_ifault         <= 1'b0;
             ex_ifault_refill  <= 1'b0;
+            ex_ifault_adel    <= 1'b0;
+            ex_cpu_unusable   <= 1'b0;
+            ex_cpu_ce         <= 2'd0;
         end
         else if (!ex_hold) begin
             ex_mem_op_code    <= rd_op;             //
             ex_mem_address    <= rd_mem_address;    //
             ex_mem_write_data <= fwd_b_dat;         // GPR[rt] — store data (forwarded)
             ex_mem_reg_data   <= fwd_b_dat;         // GPR[rt] — LWL/LWR merge base (forwarded)
-            ex_mem_read       <= rd_mem_read;       //
-            ex_mem_write      <= rd_mem_write;      //
+            ex_mem_read       <= rd_mem_read  && !rd_cpu_unusable;
+            ex_mem_write      <= rd_mem_write && !rd_cpu_unusable;
             ex_mem_c_adr      <= rd_c_adr;          // destination register (rt for loads)
             ex_lui            <= rd_is_lui;
             ex_lui_adr        <= rd_c_adr;
             ex_lui_dat        <= {rd_immediate, 16'h0000};
 
-            ex_cp0_en         <= rd_is_cop0;
+            ex_cp0_en         <= rd_is_cop0 && !rd_cpu_unusable;
             ex_cp0_we         <= rd_is_mtc0;
             ex_cp0_adr        <= rd_cp0_adr;        // 8-bit {rd, sel} composite
             ex_cp0_wdata      <= fwd_b_dat;
             ex_cp0_mfc        <= rd_is_mfc0;
             ex_cp0_tlbop      <= rd_cp0_tlbop;
 
-            ex_cp1_en         <= rd_is_cop1;
-            ex_cp1_we         <= rd_is_mtc1;
-            ex_cp1_hi_we      <= rd_is_mthc1;
+            ex_cp1_en         <= rd_is_cop1  && !rd_cpu_unusable;
+            ex_cp1_we         <= rd_is_mtc1  && !rd_cpu_unusable;
+            ex_cp1_hi_we      <= rd_is_mthc1 && !rd_cpu_unusable;
             ex_cp1_hi_read    <= rd_is_mfhc1;
             ex_cp1_adr        <= (rd_is_lwc1 || rd_is_swc1) ? rd_instruction[20:16] : rd_cp1_adr;
             ex_cp1_wdata      <= fwd_b_dat;
             ex_cp1_mfc        <= rd_is_mfc1 || rd_is_mfhc1;
-            ex_cp1_lwc1       <= rd_is_lwc1;
-            ex_cp1_swc1       <= rd_is_swc1;
+            ex_cp1_lwc1       <= rd_is_lwc1 && !rd_cpu_unusable;
+            ex_cp1_swc1       <= rd_is_swc1 && !rd_cpu_unusable;
 
-            ex_cp1_ctrl_we    <= rd_is_ctc1;
+            ex_cp1_ctrl_we    <= rd_is_ctc1 && !rd_cpu_unusable;
             ex_cp1_ctrl_adr   <= rd_cp1_adr;        // 5-bit fs field
             ex_cp1_ctrl_wdata <= fwd_b_dat;
             ex_cp1_ctrl_mfc   <= rd_is_cfc1;
 
             ex_cp_gpr_adr     <= rd_cp_gpr_adr;
 
-            ex_fp_en          <= rd_is_fpop;
+            ex_fp_en          <= rd_is_fpop && !rd_cpu_unusable;
             ex_fp_op          <= rd_fp_op;
             ex_fp_fs          <= rd_fp_fs;
             ex_fp_ft          <= rd_fp_ft;
@@ -953,7 +986,7 @@ module mips32_1
             // RD-stage flag, so it correctly tags the instruction now entering EX
             // as a delay slot of a taken branch when set.
             ex_pc             <= rd_program_counter - 32'd4; // the fetch PC runs one word ahead of the instruction it accompanies
-            ex_in_delay_slot  <= delay_slot_active;
+            ex_in_delay_slot  <= delay_slot_active || nt_slot;
             ex_syscall        <= rd_is_syscall;
             ex_break          <= rd_is_break;
             ex_div            <= rd_is_div;
@@ -964,10 +997,13 @@ module mips32_1
             ex_icache_inval   <= rd_is_synci || rd_is_cache_iinv;
             ex_dcache_inval   <= rd_is_cache_dinv;
             ex_trap           <= (rd_is_trap_r && rd_trap_cond) || (rd_is_trap_i && rd_trap_i_cond);
-            ex_reserved_instr <= rd_is_reserved_instr;
+            ex_reserved_instr <= rd_is_reserved_instr && !rd_cpu_unusable;
             ex_valid          <= rd_instruction_valid;
             ex_ifault         <= rd_ifault        && rd_instruction_valid;
             ex_ifault_refill  <= rd_ifault_refill && rd_instruction_valid;
+            ex_ifault_adel    <= rd_ifault_adel   && rd_instruction_valid;
+            ex_cpu_unusable   <= rd_cpu_unusable;
+            ex_cpu_ce         <= rd_cpu_ce;
         end
     end
 
@@ -979,15 +1015,21 @@ module mips32_1
     // pipeline (mirroring the ID/RD stall and flush controls) so it is raised in EX with
     // EPC = the faulting fetch address.  Wrong-path fetches squashed by a branch flush
     // never reach EX and so never fault.
+    // A misaligned PC (a JR, JALR or ERET to one) and a user-mode fetch from a kernel
+    // address are address errors (AdEL, BadVAddr = the PC) taken the same way (BUG-055).
     reg if_fault_q;
     reg if_fault_refill_q;
+    reg if_fault_adel_q;
+    wire if_addr_fault = (if_program_counter[1:0] != 2'b00) || i_addr_error;
     always @(posedge i_clk or negedge i_rst_n) begin
         if (!i_rst_n) begin
             if_fault_q        <= 1'b0;
             if_fault_refill_q <= 1'b0;
+            if_fault_adel_q   <= 1'b0;
         end else if (!if_stall) begin
-            if_fault_q        <= i_tlb_miss || i_tlb_invalid;
-            if_fault_refill_q <= i_tlb_miss;
+            if_fault_q        <= i_tlb_miss || i_tlb_invalid || if_addr_fault;
+            if_fault_refill_q <= i_tlb_miss && !if_addr_fault;
+            if_fault_adel_q   <= if_addr_fault;
         end
     end
 
@@ -998,22 +1040,28 @@ module mips32_1
         if (!i_rst_n) begin
             id_ifault        <= 1'b0;
             id_ifault_refill <= 1'b0;
+            id_ifault_adel   <= 1'b0;
             rd_ifault        <= 1'b0;
             rd_ifault_refill <= 1'b0;
+            rd_ifault_adel   <= 1'b0;
         end else begin
             if (fe_flush) begin
                 id_ifault        <= 1'b0;
                 id_ifault_refill <= 1'b0;
+                id_ifault_adel   <= 1'b0;
             end else if (!rd_stall) begin
                 id_ifault        <= if_fetch_fault;
                 id_ifault_refill <= if_fetch_fault && if_fault_refill_q;
+                id_ifault_adel   <= if_fetch_fault && if_fault_adel_q;
             end
             if (rd_flush) begin
                 rd_ifault        <= 1'b0;
                 rd_ifault_refill <= 1'b0;
+                rd_ifault_adel   <= 1'b0;
             end else if (!rd_stall) begin
                 rd_ifault        <= id_ifault;
                 rd_ifault_refill <= id_ifault_refill;
+                rd_ifault_adel   <= id_ifault_adel;
             end
         end
     end
@@ -1030,8 +1078,11 @@ module mips32_1
     assign memory_address    = ex_mem_address;    // virtual — fed to u_dmmu
     assign memory_write_data = (ex_cp1_swc1 && ex_mem_write) ? cp1_rdata : ex_mem_write_data;
     assign memory_reg_data   = ex_mem_reg_data;
-    assign memory_read       = ex_mem_read;
-    assign memory_write      = ex_mem_write;
+    // A load or store whose translation fails (a TLB fault, or a kernel address in user
+    // mode) raises its exception in EX and must not reach the bus: before BUG-055 it went
+    // out to physical 0 (the DMMU's paddr for a failed translation).
+    assign memory_read       = ex_mem_read  && d_paddr_valid;
+    assign memory_write      = ex_mem_write && d_paddr_valid;
     wire ex_mem_sc = ex_mem_write && (ex_mem_op_code == SC_OP);
 
     // ── WriteBack: MemToReg mux ─────────────────────────────────────────────────────────
@@ -1102,6 +1153,44 @@ module mips32_1
     wire fetch_defer_c    = (id_instruction_valid && (id_branch || id_jump))
                          || ((((delay_slot_state == DS_IDLE) && rd_take_branch_or_jump)
                               || (delay_slot_state == DS_WAIT)) && !pc_redirect_fire);
+
+    // Branches not taken (BUG-055). The delay slot of a branch that is not taken still
+    // runs and is still a delay slot: if it faults, EPC is the branch and Cause.BD is set.
+    // A branch-likely that is not taken annuls it: it is squashed as it enters RD, as a
+    // wrong-path instruction is. The branch leaves RD when nothing stalls EX; its slot
+    // enters RD on the same edge if it is in ID, or later (nt_wait) if it is still being
+    // fetched. BC1FL/BC1TL are Reserved Instruction here, so no CP1 branch is likely.
+    wire rd_likely_c    = (rd_op == BEQL) || (rd_op == BNEL) || (rd_op == BLEZL) || (rd_op == BGTZL)
+                       || ((rd_op == REGIMM) && rd_instruction[17]);
+    wire rd_not_taken_c = rd_instruction_valid && rd_branch_any && !rd_branch_zero
+                       && (delay_slot_state == DS_IDLE) && !ex_stall;
+    wire nt_slot_in_c   = id_instruction_valid && !ex_stall;
+    wire rd_annul       = (rd_not_taken_c && rd_likely_c && nt_slot_in_c)
+                       || (nt_wait && nt_annul && nt_slot_in_c);
+    always @(posedge i_clk or negedge i_rst_n) begin
+        if (!i_rst_n) begin
+            nt_wait  <= 1'b0;
+            nt_annul <= 1'b0;
+            nt_slot  <= 1'b0;
+        end else if (exception_taken) begin
+            nt_wait  <= 1'b0;
+            nt_annul <= 1'b0;
+            nt_slot  <= 1'b0;
+        end else begin
+            if (nt_slot && !ex_stall) nt_slot <= 1'b0;   // the slot moves on to EX
+            if (rd_not_taken_c) begin
+                if (nt_slot_in_c) nt_slot <= !rd_likely_c;
+                else begin
+                    nt_wait  <= 1'b1;
+                    nt_annul <= rd_likely_c;
+                end
+            end
+            else if (nt_wait && nt_slot_in_c) begin
+                nt_wait <= 1'b0;
+                nt_slot <= !nt_annul;
+            end
+        end
+    end
 
     always @(posedge i_clk or negedge i_rst_n) begin
         if (!i_rst_n) begin
@@ -1182,6 +1271,7 @@ module mips32_1
     logic        exc_trap;
     logic        exc_fpe;
     logic        exc_ri;
+    logic        exc_cpu;
 
     // An interrupt needs a precise return address and nothing to undo. A bubble has no PC, and
     // a load or store may already be on the bus, where re-running it would repeat the access.
@@ -1190,11 +1280,12 @@ module mips32_1
     // that is none of these.
     assign exc_int  = cp0_interrupt_pending && ex_valid && !ex_mem_read && !ex_mem_write
                       && !ex_div && !ex_fp_en && cp1_ready;
-    assign exc_tlbl = ex_ifault || (ex_mem_read && (d_tlb_miss || d_tlb_invalid));
+    assign exc_tlbl = (ex_ifault && !ex_ifault_adel) || (ex_mem_read && (d_tlb_miss || d_tlb_invalid));
     assign exc_tlbs = ex_mem_write && (d_tlb_miss || d_tlb_invalid);
     assign exc_mod  = ex_mem_write && d_tlb_modified;
-    assign exc_adel = ex_mem_read  && memory_align_fault;
-    assign exc_ades = ex_mem_write && memory_align_fault;
+    assign exc_adel = (ex_ifault && ex_ifault_adel) || (ex_mem_read && (memory_align_fault || d_addr_error));
+    assign exc_ades = ex_mem_write && (memory_align_fault || d_addr_error);
+    assign exc_cpu  = ex_cpu_unusable;
     assign exc_sys  = ex_syscall;
     assign exc_bp   = ex_break;
     assign exc_ov   = ex_o_val;
@@ -1203,8 +1294,11 @@ module mips32_1
     assign exc_ri   = ex_reserved_instr;
 
     assign exception_req    = exc_int | exc_tlbl | exc_tlbs | exc_mod | exc_adel | exc_ades
-                            | exc_sys | exc_bp | exc_ov | exc_trap | exc_fpe | exc_ri;
+                            | exc_sys | exc_bp | exc_ov | exc_trap | exc_fpe | exc_ri | exc_cpu;
+    // Coprocessor Unusable is an instruction-validity exception, below only the interrupt:
+    // its instruction makes no access, so no data-side exception can come with it.
     assign exc_code         = exc_int  ? CP0_EXC_INT
+                            : exc_cpu  ? CP0_EXC_CPU
                             : exc_mod  ? CP0_EXC_MOD
                             : exc_tlbs ? CP0_EXC_TLBS
                             : exc_tlbl ? CP0_EXC_TLBL
@@ -1217,6 +1311,7 @@ module mips32_1
                             : exc_fpe  ? CP0_EXC_FPE
                             : exc_ri   ? CP0_EXC_RI
                             :            5'd0;
+    assign exc_ce           = (exc_cpu && !exc_int) ? ex_cpu_ce : 2'd0;
     assign exc_bd           = ex_in_delay_slot;
     assign exc_epc          = ex_in_delay_slot ? (ex_pc - 32'd4) : ex_pc;
     assign exc_bad_vaddr    = ex_ifault ? ex_pc : ex_mem_address;
@@ -1256,7 +1351,8 @@ module mips32_1
     assign ex_flush = exception_taken;
     // Flush overrides stall in RD, so a wrong-path squash applies only while RD is moving
     // (DELAY) or holds a bubble (FLUSH, which also waits out a stall in EX).
-    assign rd_kill  = ((delay_slot_state == DS_DELAY) && !ex_stall) || (delay_slot_state == DS_FLUSH);
+    assign rd_kill  = ((delay_slot_state == DS_DELAY) && !ex_stall) || (delay_slot_state == DS_FLUSH)
+                    || rd_annul;
     // A taken branch squashes wrong-path instructions at the RD input but never flushes the
     // fetch in IF, which already holds the target; only an exception flushes the front end.
     assign fe_flush = exception_taken;
@@ -1628,6 +1724,7 @@ module mips32_1
         //--------------------------------------------//---------------------------------
         .exception_req       ( exception_req       ), // [I][1]  Commit a synchronous exception
         .exc_code            ( exc_code            ), // [I][5]  Cause.ExcCode value
+        .exc_ce              ( exc_ce              ), // [I][2]  Cause.CE: the CpU coprocessor, else 0
         .exc_epc             ( exc_epc             ), // [I][D]  EPC (BD-corrected)
         .exc_bd               ( exc_bd              ), // [I][1]  Branch-delay-slot flag
         .exc_bad_vaddr_we    ( exc_bad_vaddr_we    ), // [I][1]  BadVAddr capture enable
@@ -1645,7 +1742,9 @@ module mips32_1
         .tlb_entry_lo        ( tlb_entry_lo        ), // [O][32] CP0.EntryLo: PFN + V/D/G
         .tlb_asid            ( tlb_asid            ), // [O][6]  Current ASID (CP0.EntryHi[11:6])
         .o_status_erl        ( cp0_status_erl      ), // [O][1]  Status.ERL → u_immu/u_dmmu
-        .o_kseg0_cacheable   ( cp0_kseg0_cacheable )); // [O][1] Config.K0 != 2 → u_immu/u_dmmu
+        .o_kseg0_cacheable   ( cp0_kseg0_cacheable ), // [O][1] Config.K0 != 2 → u_immu/u_dmmu
+        .o_user_mode         ( cp0_user_mode       ), // [O][1]  User mode → u_immu/u_dmmu, decode
+        .o_status_cu         ( cp0_status_cu       )); // [O][2] Status.CU1, CU0 → decode
 
     wire         cp1_lwc1_we    = ex_cp1_lwc1 && ex_mem_read && !memory_stall && !exception_taken;
     wire         cp1_core_en    = ex_cp1_en || ex_cp1_lwc1;
@@ -1726,12 +1825,14 @@ module mips32_1
         .is_store            ( 1'b0                ), // [I][1] Always 0 — instruction fetches are loads
         .i_erl               ( cp0_status_erl      ), // [I][1] Status.ERL: kuseg unmapped
         .i_kseg0_cacheable   ( cp0_kseg0_cacheable ), // [I][1] Config.K0 != 2
+        .i_user              ( cp0_user_mode       ), // [I][1] User mode: kernel addresses fault
         .asid                ( tlb_asid            ), // [I][6] Current ASID (from CP0.EntryHi[11:6])
         //--------------------------------------------//---------------------------------
         // Translation Result                         // Direction, Size & Description(s)
         //--------------------------------------------//---------------------------------
         .paddr               ( if_phys_pc          ), // [O][A] Physical PC → u_instruction_memory
         .paddr_valid         ( i_paddr_valid       ), // [O][1] Translation succeeded
+        .addr_error          ( i_addr_error        ), // [O][1] User-mode fetch from a kernel address
         .paddr_cacheable     ( if_phys_cacheable   ), // [O][1] kseg0, or mapped with N=0
         .tlb_miss            ( i_tlb_miss          ), // [O][1] No TLB entry found (future: exception)
         .tlb_invalid         ( i_tlb_invalid       ), // [O][1] TLB entry V=0 (future: exception)
@@ -1770,16 +1871,18 @@ module mips32_1
         // Translation Request                      // Direction, Size & Description(s)
         //------------------------------------------//-----------------------------------
         .vaddr              ( memory_address     ), // [I][A] Virtual data address (GPR[rs]+offset)
-        .vaddr_valid        ( memory_read | memory_write ), // [I][1] Active load or store
-        .is_store           ( memory_write       ), // [I][1] Store: check D-bit; raise modified if clear
+        .vaddr_valid        ( ex_mem_read | ex_mem_write ), // [I][1] Load or store in EX
+        .is_store           ( ex_mem_write       ), // [I][1] Store in EX: check D-bit; raise modified if clear
         .i_erl              ( cp0_status_erl     ), // [I][1] Status.ERL: kuseg unmapped
         .i_kseg0_cacheable  ( cp0_kseg0_cacheable ), // [I][1] Config.K0 != 2
+        .i_user             ( cp0_user_mode      ), // [I][1] User mode: kernel addresses fault
         .asid               ( tlb_asid           ), // [I][6] Current ASID (from CP0.EntryHi[11:6])
         //------------------------------------------//-----------------------------------
         // Translation Result                       // Direction, Size & Description(s)
         //------------------------------------------//-----------------------------------
         .paddr              ( memory_phys_address ), // [O][A] Physical address → u_data_memory
-        .paddr_valid        ( d_paddr_valid      ), // [O][1] Translation succeeded
+        .paddr_valid        ( d_paddr_valid      ), // [O][1] Translation succeeded: gates the access
+        .addr_error         ( d_addr_error       ), // [O][1] User-mode access to a kernel address
         .paddr_cacheable    ( memory_phys_cacheable ), // [O][1] kseg0, or mapped with N=0
         .tlb_miss           ( d_tlb_miss         ), // [O][1] No TLB entry (future: exception)
         .tlb_invalid        ( d_tlb_invalid      ), // [O][1] TLB entry V=0 (future: exception)
