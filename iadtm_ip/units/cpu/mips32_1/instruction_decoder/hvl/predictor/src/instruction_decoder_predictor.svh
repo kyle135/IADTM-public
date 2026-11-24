@@ -83,7 +83,7 @@ class instruction_decoder_predictor extends uvm_subscriber #(instruction_decoder
                                  (op == BNE)   ||
                                  (op == BLEZ)  ||
                                  (op == BGTZ)  ||
-                                 ((op == REGIMM) && (item.instruction[19:18] == 2'b00)) ||  // BLTZ/BGEZ and L/AL/ALL forms; not traps, SYNCI or reserved rt (BUG-053)
+                                 ((op == REGIMM) && (item.instruction[19:18] == 2'b00)) ||  // BLTZ/BGEZ and L/AL/ALL forms; not traps, SYNCI or reserved rt (BUG-054)
                                  (op == BEQL)  ||
                                  (op == BNEL)  ||
                                  (op == BLEZL) ||

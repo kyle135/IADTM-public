@@ -640,7 +640,7 @@ module mips32_1
 
     // Trap-immediate decode (REGIMM rt = TGEI 01000, TGEIU 01001, TLTI 01010, TLTIU
     // 01011, TEQI 01100, TNEI 01110), against the sign-extended immediate; the unsigned
-    // forms compare it unsigned (BUG-053).
+    // forms compare it unsigned (BUG-054).
     wire [D-1:0] rd_trap_imm  = {{(D-16){rd_instruction[15]}}, rd_instruction[15:0]};
     wire rd_is_trap_i = rd_instruction_valid && (rd_op == REGIMM)
                         && (rd_instruction[20:19] == 2'b01) && (rd_instruction[18:16] != 3'b101)
@@ -707,12 +707,12 @@ module mips32_1
                     rd_is_reserved_instr = !special_func_supported;
                 end
                 // REGIMM: the branches (rt = x00xx), the trap-immediates and SYNCI
-                // (rt = 11111); every other rt is reserved (BUG-053).
+                // (rt = 11111); every other rt is reserved (BUG-054).
                 REGIMM: rd_is_reserved_instr = !((rd_instruction[19:18] == 2'b00)
                                                  || rd_is_trap_i
                                                  || (rd_instruction[20:16] == 5'b11111));
                 // SPECIAL2: MADD, MADDU, MUL, MSUB, MSUBU, CLZ, CLO. The core has no
-                // EJTAG, so SDBBP is reserved too (BUG-053).
+                // EJTAG, so SDBBP is reserved too (BUG-054).
                 SPECIAL2: rd_is_reserved_instr = !((rd_instruction[5:0] == 6'h00)
                                                    || (rd_instruction[5:0] == 6'h01)
                                                    || (rd_instruction[5:0] == 6'h02)

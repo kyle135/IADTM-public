@@ -45,8 +45,14 @@ class program_counter_monitor extends uvm_monitor;
         logic [31:0] last_branch_target;
         bit          have_inputs = 1'b0;
 
-        // The asynchronous reset loads the reset vector.
+        // The asynchronous reset loads the reset vector. A reset held low from time 0 has
+        // no falling edge under a two-state simulator (Verilator), so the register loads
+        // on the first clock edge in reset instead; check after that edge.
         #1ns;
+        if (pc_intf.i_rst_n === 1'b0 && pc_intf.program_counter !== RESET_VECTOR) begin
+            @(posedge pc_intf.i_clk);
+            #1ns;
+        end
         if (pc_intf.i_rst_n === 1'b0 && pc_intf.program_counter !== RESET_VECTOR)
             `uvm_error("program_counter_monitor",
                 $sformatf("program counter in reset = %08h, expected %08h", pc_intf.program_counter, RESET_VECTOR))

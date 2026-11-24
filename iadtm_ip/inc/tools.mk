@@ -1000,13 +1000,21 @@ VERILATOR_UVM_SMOKE_FAIL_REGEX ?= ^UVM_(ERROR|FATAL) +: *[1-9]|\[PH_TIMEOUT\]|RU
 	if [ -n "$$failed" ]; then echo "[verilator] build failed:$$failed" 1>&2; exit 1; fi
 	touch $@
 
+# A bench that reports a failure but exits 0 (a UVM report, or a [FAIL] line) fails, as
+# under Questa. A [FAIL] tag straight after another tag (axim_master_bfm's "[AXI_BFM][FAIL]",
+# its log of the error responses it expects) is not a test result.
+VERILATOR_SIM_FAIL_REGEX ?= \*\* (Fatal|Error)|UVM_(ERROR|FATAL) *: *[1-9]|SIMULATION FAIL|(^|[^]])\[FAIL\]
+
 .verilator.simulate.timestamp: .verilator.compile.timestamp
 	failed=; \
 	$(foreach top, $(TOPS), \
 		set -o pipefail; \
 		if ./obj_dir_$(top)/V$(top)_tb | tee $(top)_verilator_sim.log; then \
-			grep -qiE '\b(pass(ed|es)?|ok)\b' $(top)_verilator_sim.log || \
-				{ echo "[verilator] $(top): exited 0 with no PASS line" 1>&2; failed="$$failed $(top)"; }; \
+			if grep -aqE '$(VERILATOR_SIM_FAIL_REGEX)' $(top)_verilator_sim.log; then \
+				echo "[verilator] $(top): exited 0 but its log reports a failure" 1>&2; failed="$$failed $(top)"; \
+			elif ! grep -qiE '\b(pass(ed|es)?|ok)\b' $(top)_verilator_sim.log; then \
+				echo "[verilator] $(top): exited 0 with no PASS line" 1>&2; failed="$$failed $(top)"; \
+			fi; \
 		else \
 			failed="$$failed $(top)"; \
 		fi; \
