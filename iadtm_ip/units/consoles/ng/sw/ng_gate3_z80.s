@@ -22,6 +22,8 @@
 ;             silence (Gate 8: the bench watches the SSG output)
 ;   $60       ADPCM-A channel 0 over V ROM $000000-$0000FF; wait     $60
 ;             for its end flag (status 1), reset it through $1C
+;   $70       ADPCM-B over its ROM $000000-$0000FF at Delta-N $FFFF;  $70
+;             wait for its end flag (status 1 D7), reset it
 ;   others    -                                                      the command, inverted
 ;---------------------------------------------------------------------------------------
 
@@ -229,6 +231,8 @@ main:   ld      a,(CMD_FLAG)
         jp      z,c_ssg_tone
         cp      #0x60
         jp      z,c_adpcma
+        cp      #0x70
+        jp      z,c_adpcmb
         cpl
 reply:  out     (P_REPLY),a
         jr      main
@@ -355,6 +359,29 @@ c_adpcma:
         jp      nz,failed
         YMW     0x1C, 0x00              ; unmask
         ld      a,#0x60
+        jp      reply
+
+;--- $70: ADPCM-B -----------------------------------------------------------------------
+c_adpcmb:
+        YMW     0x12, 0x00              ; start $0000 x 256
+        YMW     0x13, 0x00
+        YMW     0x14, 0x00              ; end $0000 x 256 + 255
+        YMW     0x15, 0x00
+        YMW     0x19, 0xFF              ; Delta-N $FFFF: a nibble almost every sample
+        YMW     0x1A, 0xFF
+        YMW     0x11, 0xC0              ; both sides
+        YMW     0x1B, 0xFF              ; full level
+        YMW     0x10, 0x80              ; start
+1$:     in      a,(P_YM_A1)             ; wait for the end flag
+        and     #0x80
+        jr      z,1$
+        YMW     0x1C, 0x80              ; reset it (and mask)
+        in      a,(P_YM_A1)
+        and     #0x80
+        ld      d,#21
+        jp      nz,failed
+        YMW     0x1C, 0x00              ; unmask
+        ld      a,#0x70
         jp      reply
 
 ;--- handlers ---------------------------------------------------------------------------

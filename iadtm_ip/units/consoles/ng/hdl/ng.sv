@@ -112,6 +112,12 @@ module ng
     output logic          o_vrom_rd,            // V ROM (ADPCM-A) read
     output logic [23:0]   o_vrom_adr,           // V ROM byte address
     input  wire  [ 7:0]   i_vrom_dat,           // V ROM byte, one clock after the address
+    output logic          o_snd_adpcmb_tick,    // Pulse: an ADPCM-B sample (55.5 kHz)
+    output logic signed [15:0] o_snd_adpcmb_l,  // ADPCM-B left
+    output logic signed [15:0] o_snd_adpcmb_r,  // ADPCM-B right
+    output logic          o_vromb_rd,           // ADPCM-B ROM read (the board may share
+    output logic [23:0]   o_vromb_adr,          // the V ROM); byte address
+    input  wire  [ 7:0]   i_vromb_dat,          // Its byte, one clock after the address
     //------------------------------------------//---------------------------------------
     // Extra interrupt requests                 // Descriptions
     //------------------------------------------//---------------------------------------
@@ -528,7 +534,13 @@ module ng
         .o_adpcma_r         ( o_snd_adpcma_r    ), // [O][19] ADPCM-A right
         .o_vrom_rd          ( o_vrom_rd         ), // [O][1]  V ROM read
         .o_vrom_adr         ( o_vrom_adr        ), // [O][24] V ROM address
-        .i_vrom_dat         ( i_vrom_dat        )); // [I][8]  V ROM data
+        .i_vrom_dat         ( i_vrom_dat        ), // [I][8]  V ROM data
+        .o_vromb_rd         ( o_vromb_rd        ), // [O][1]  ADPCM-B ROM read
+        .o_vromb_adr        ( o_vromb_adr       ), // [O][24] ADPCM-B ROM address
+        .i_vromb_dat        ( i_vromb_dat       ), // [I][8]  ADPCM-B ROM data
+        .o_adpcmb_tick      ( o_snd_adpcmb_tick ), // [O][1]  ADPCM-B sample
+        .o_adpcmb_l         ( o_snd_adpcmb_l    ), // [O][16] ADPCM-B left
+        .o_adpcmb_r         ( o_snd_adpcmb_r    )); // [O][16] ADPCM-B right
     /* verilator lint_on PINCONNECTEMPTY */
 
     /* verilator lint_off PINCONNECTEMPTY */

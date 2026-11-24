@@ -104,6 +104,8 @@ module ng_gate2_tb;
         .o_snd_ssg_tick (         ), .o_snd_ssg   (            ),
         .o_snd_adpcma_tick ( ), .o_snd_adpcma_l ( ), .o_snd_adpcma_r ( ),
         .o_vrom_rd ( ), .o_vrom_adr ( ), .i_vrom_dat ( 8'h00 ),
+        .o_snd_adpcmb_tick ( ), .o_snd_adpcmb_l ( ), .o_snd_adpcmb_r ( ),
+        .o_vromb_rd ( ), .o_vromb_adr ( ), .i_vromb_dat ( 8'h00 ),
         .o_mon_line    (          ), .o_mon_hcnt    (          ), .o_mon_frame_start (  ),
         .o_mon_lspc_vblank (      ), .o_mon_lspc_timer (       ), .o_mon_auto_anim (    ),
         .i_mcard_dat   ( stub_dat(R_MCARD, dev_adr) ),
