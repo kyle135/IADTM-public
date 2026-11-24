@@ -63,6 +63,10 @@ module seven_segment
     //-----------------------------------------------------------------------------------
     localparam int  DIV      = (CLK_HZ + REFRESH_HZ * 4 - 1) / (REFRESH_HZ * 4);
     localparam int  DIV_W    = (DIV > 1) ? clog2(DIV) : 1;
+    // Unsigned terminal count. A DIV_W'(DIV - 1) cast is signed (DIV is an int);
+    // sv2v keeps it signed, and XST 14.7 then never matches it against the
+    // unsigned tick_cnt when bit DIV_W-1 is set, so the digit never advanced.
+    localparam logic [DIV_W-1:0] TICK_MAX = DIV - 1;
 
     reg [DIV_W-1:0] tick_cnt;
     reg [    1:0]   digit_idx;
@@ -71,7 +75,7 @@ module seven_segment
         if (!rst_n) begin
             tick_cnt  <= '0;
             digit_idx <= 2'd0;
-        end else if (tick_cnt == DIV_W'(DIV - 1)) begin
+        end else if (tick_cnt == TICK_MAX) begin
             tick_cnt  <= '0;
             digit_idx <= digit_idx + 2'd1;
         end else begin

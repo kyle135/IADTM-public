@@ -5,7 +5,8 @@
 
 Xilinx ISE board support for the Basys 2. The attached board's FPGA is an
 `XC3S100E` (`djtgcfg` reads JTAG IDCODE `0x01c10093`; an XC3S250E reads
-`0x01c1a093`), so the only supported image is the `blink` bring-up design.
+`0x01c1a093`), so the supported images are the `blink` bring-up design and the
+`seg7` seven-segment display test.
 
 ## Platform Summary
 
@@ -26,7 +27,7 @@ Xilinx ISE board support for the Basys 2. The attached board's FPGA is an
 | **Interfaces** | 8-bit VGA, PS/2, USB programming/data, and four six-pin expansion headers |
 | **Expansion** | Four 6-pin connectors |
 | **Programming** | `make program`: Digilent `djtgcfg` over the on-board USB/JTAG interface; image is `<target>/build/basys2.bit` |
-| **Current image** | `blink`: free-running counter on the LEDs, `btn[3]` reset |
+| **Images** | `blink`: free-running counter on the LEDs, `btn[3]` reset. `seg7`: switches and a counter in hex on the seven-segment display |
 
 ## FPGA Resources
 
@@ -58,7 +59,7 @@ These are XC3S100E device capacities.
 
 ## Project Status
 
-The Makefile builds only `blink`. The SMS, NES, TG16, and `io_demo` targets
+The Makefile builds `blink` and `seg7`. The SMS, NES, TG16, and `io_demo` targets
 were sized for an XC3S250E and are left commented out in the
 [`Makefile`](Makefile) in case an XC3S250E board is used later. The console
 migration target is [`../cmod_a7_xc7a35t/`](../cmod_a7_xc7a35t/README.md),
@@ -69,6 +70,7 @@ where a TG16 Vivado flow exists and NES/SMS wrappers remain to be added.
 | Target | Top | Board result | Constraints |
 | --- | --- | --- | --- |
 | `blink` | `blink_top` | Bitstream and timing pass; runs on the board (LEDs count) | [`basys2_blink.ucf`](basys2_blink.ucf) |
+| `seg7` | `seg7_top` | Bitstream and timing pass; runs on the board | [`basys2_seg7.ucf`](basys2_seg7.ucf) |
 | `io_demo` (disabled) | `fpga_top` | Does not fit: its retained XC3S250E result is 1,950 slices; this device has 960 | [`basys2.ucf`](basys2.ucf) |
 
 ## Implementation Results
@@ -83,9 +85,24 @@ Platform Flash). `djtgcfg` found the board as `Digilent Basys2-100` with
 the XC3S100E at scan-chain index 0 and the XCF02S at index 1, and reported
 "Programming succeeded". The LEDs count.
 
+`seg7` ([`hdl/seg7_top.sv`](hdl/seg7_top.sv)) tests the
+[`seven_segment`](../../../iadtm_ip/units/display/seven_segment/README.md) unit. On
+2026-11-23, loaded with `make TARGET=seg7 program`, it showed:
+
+- digits 1:0 (right): `sw[7:0]` in hex; the LEDs echo the switches;
+- digits 3:2 (left): an 8-bit counter stepping 4 times a second;
+- decimal point `i`: lit while `btn[i]` is held (`btn[0]` and digit 0 are the
+  rightmost); `btn[3]` also clears the counter.
+
+The first build showed only one digit: XST had made the digit select constant. That
+was a fault in `seven_segment`, now fixed (see its README).
+
 | Target | Occupied slices | LUTs | Flip-flops | RAMB16 | Bonded I/O | Timing result |
 | --- | ---: | ---: | ---: | ---: | ---: | --- |
 | `blink` | 13 / 960 (1%) | 26 / 1,920 (1%) | 26 / 1,920 (1%) | 0 / 4 | 13 / 83 (15%) | 4.551 ns (219.7 MHz) against 20 ns; all constraints met |
+| `seg7` | 62 / 960 (6%) | 117 / 1,920 (6%) | 68 / 1,920 (3%) | 0 / 4 | 33 / 83 (39%) | 7.387 ns (135.4 MHz) against 20 ns; all constraints met |
+
+`seg7` was built on 2026-11-23 with `make TARGET=seg7 bit`.
 
 ### Console images on ISE 14.7 (`VER-003`)
 
@@ -121,10 +138,12 @@ memory units do not configure the unit-level `xilinx_ise_synth` target.
 
 - [`basys2_blink.ucf`](basys2_blink.ucf) (`blink`): 50 MHz clock `i_clk`, four
   buttons, and eight LEDs.
+- [`basys2_seg7.ucf`](basys2_seg7.ucf) (`seg7`): clock, buttons, switches, LEDs
+  and the seven-segment display, with the pins of `basys2.ucf`.
 - [`basys2.ucf`](basys2.ucf) (`io_demo`, disabled): adds the switches,
   seven-segment display, PS/2, four PMOD headers, and 3:3:2 VGA.
 
-Both carry `CONFIG PART = XC3S100E-4CPG132`.
+All three carry `CONFIG PART = XC3S100E-4CPG132`.
 
 ## Build
 
@@ -176,5 +195,6 @@ packages need a newer glibc than the host has. BitGen uses
 
 | Date | Commit | Change | Author |
 | --- | --- | --- | --- |
+| 2026-11-23 | _pending_ | New `seg7` target: the seven-segment display shows the switches and a counter, and the buttons light the decimal points; runs on the board. | Kyle D. Gilsdorf |
 | 2026-11-23 | `e19f9ab3` | First recorded run on the board: `make TARGET=blink program` loads `blink` over JTAG and the LEDs count. Build re-run from `1f9f3e0a` matches the 2026-10-31 result. | Kyle D. Gilsdorf |
 | 2026-10-31 | _pending_ | Closed `VER-003`. Re-ran the console images on ISE 14.7 for the XC3S250E and the XC3S100E: SMS reproduces its retained XC3S250E result and overfills the XC3S100E; NES and TG16 no longer pass XST. Re-ran `blink`. Updated this README to the XC3S100E and `blink`. | Kyle D. Gilsdorf |

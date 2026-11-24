@@ -62,16 +62,28 @@ decimal point. All outputs are active-low (common-anode panels).
 
 ## Verification
 
-No HVL testbench (see `NO_HVL.md`). Recommended T-cases when one is added:
+`make verilator_all` runs [`hvl/seven_segment_tb.sv`](hvl/seven_segment_tb.sv)
+(`CLK_HZ = 800`, `REFRESH_HZ = 50`, so each digit is held for 4 clocks):
+407 checks, 0 failures.
 
-- T1: Reset — `dig`/`seg` settle to safe inactive values.
-- T2: Refresh rate — `dig` cycles through `0001/0010/0100/1000` at `REFRESH_HZ` per slot.
-- T3: Encoding — drive each nibble 0..F, verify `seg[6:0]` matches the table above.
-- T4: Decimal points — `dp[i]` controls `seg[7]` only when slot `i` is active.
-- T5: Multi-digit value — display `16'hCAFE`, sample all four slots, verify each nibble shows correctly.
+- T1: Reset shows digit 0 (`dig = 1110`) with `0` and the decimal point off.
+- T2: Each digit is held for exactly `DIV` clocks, in the order 0, 1, 2, 3.
+- T3: Every nibble 0-F on every digit, checked against a lit-segment table written
+  independently of the RTL's.
+- T4: `dp[i]` lights the decimal point on digit `i` only.
+- T5: An asynchronous reset mid-refresh returns to digit 0 at once.
+
+A wrong segment pattern for `9` in the RTL is caught (T3).
+
+### On hardware
+
+The Basys 2 `seg7` image
+([`iadtm_fpga/xilinx/basys2_xc3s100e`](../../../../iadtm_fpga/xilinx/basys2_xc3s100e/README.md))
+shows the switches and a counter on the board's four-digit display.
 
 ## Revision History
 
 | Date | Commit | Author | Notes |
 |------|--------|--------|-------|
+| 2026-11-23 | _pending_ | Kyle D. Gilsdorf | The terminal count of the refresh divider is an unsigned `localparam` (`TICK_MAX`). `DIV_W'(DIV - 1)` is a signed cast, which `sv2v` keeps, and XST 14.7 never matched it against the unsigned `tick_cnt` when its top bit was set, so in an ISE build the display stayed on digit 0. New bench `seven_segment_tb` (407 checks) replaces the one written for the removed `seg_display`; `NO_HVL.md` removed. Runs on the Basys 2 (`seg7`). |
 | 2026-05-21 | _pending_ | Kyle D. Gilsdorf | Rewrite: replace hardcoded traffic-light `seg_display` with general 4-digit hex driver; rename module/file to match unit dir |

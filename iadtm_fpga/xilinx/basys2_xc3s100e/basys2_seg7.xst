@@ -1,0 +1,11 @@
+run
+-ifn build/basys2.prj
+-ifmt mixed
+-ofn build/basys2.ngc
+-ofmt NGC
+-p xc3s100e-4-cp132
+-top seg7_top
+-opt_mode Speed
+-opt_level 1
+-iobuf YES
+-keep_hierarchy No

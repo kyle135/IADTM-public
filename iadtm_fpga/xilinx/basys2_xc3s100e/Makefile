@@ -4,7 +4,7 @@ TARGET ?= blink
 # small to fit any of them. Left in place, commented out, in case a real
 # XC3S250E board is used later.
 # TARGETS := sms nes tg16 io_demo
-TARGETS := blink
+TARGETS := blink seg7
 
 BOARD_ROOT := $(abspath $(dir $(lastword $(MAKEFILE_LIST))))
 IADTM_ROOT := $(abspath $(BOARD_ROOT)/../../..)
@@ -71,6 +71,11 @@ VGA_COUNTERS := $(IP_ROOT)/units/display/vga/hdl/vga_syn_counters.sv
 BLINK_SOURCES := \
 	$(BOARD_ROOT)/hdl/blink_top.sv
 
+# seven_segment unit test: switches and a counter in hex on the four digits.
+SEG7_SOURCES := \
+	$(IP_ROOT)/units/display/seven_segment/hdl/seven_segment.sv \
+	$(BOARD_ROOT)/hdl/seg7_top.sv
+
 SOURCES := $($(shell printf '%s' $(TARGET) | tr '[:lower:]' '[:upper:]')_SOURCES)
 TG16_DEFINES := -D XILINX_DUAL_PORT_RAM
 TARGET_DEFINES := $($(shell printf '%s' $(TARGET) | tr '[:lower:]' '[:upper:]')_DEFINES)
@@ -85,6 +90,10 @@ else ifeq ($(TARGET),blink)
 TOP_MODULE := blink_top
 XST_FILE := basys2_blink.xst
 UCF_FILE := basys2_blink.ucf
+else ifeq ($(TARGET),seg7)
+TOP_MODULE := seg7_top
+XST_FILE := basys2_seg7.xst
+UCF_FILE := basys2_seg7.ucf
 else
 TOP_MODULE := basys2_top
 XST_FILE := basys2.xst
