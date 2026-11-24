@@ -570,4 +570,4 @@ how it would be used here.
 | 2026-11-08 | `56650c17` | 0 | SDCC 4.6.0 usable on `alm8compute`; `zil_z80` `sw_regression` passes. |
 | 2026-11-08 | `220c4b09` | 0 | ZEXDOC passes on `zil_z80` after three decode fixes; `BUG-033` closed, Gate 0 complete. |
 | 2026-11-08 | `0b97722c` | 1 | Gate 1: `ng`, `ng_clkgen`, `ng_cpu_map`, ROM models, the `sw/ng_gate1.s` test ROM and three benches; decode decisions recorded under the memory map. |
-| 2026-11-24 | _pending_ | 2 | Gate 2: `ng_io`, `ng_irq` and `ng_watchdog` inside `ng`, the `sw/ng_gate2.s` test ROM, `ng_gate2_tb` and three unit benches; `ng_tb` and `sw/ng_gate1.s` read the real I/O registers; I/O decisions recorded under the memory map. Gate 0 status corrected to done. |
+| 2026-11-24 | `a28f61bf` | 2 | Gate 2: `ng_io`, `ng_irq` and `ng_watchdog` inside `ng`, the `sw/ng_gate2.s` test ROM, `ng_gate2_tb` and three unit benches; `ng_tb` and `sw/ng_gate1.s` read the real I/O registers; I/O decisions recorded under the memory map. Gate 0 status corrected to done. |
