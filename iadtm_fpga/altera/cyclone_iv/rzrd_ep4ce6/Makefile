@@ -59,7 +59,7 @@ SOF_FILE    := $(PROJECT_DIR)/$(PROJECT).sof
 
 PROJECT_FILE := $(PROJECT_DIR)/$(PROJECT).qpf
 
-.PHONY: all build synth fit asm sta bit program sim quartus_sim clean help \
+.PHONY: vga_test vga_test_program all build synth fit asm sta bit program sim quartus_sim clean help \
 	quartus_all quartus_smoke \
 	verilator_lint verilator_compile verilator_sim verilator_vcd verilator_all verilator_smoke
 
@@ -98,6 +98,21 @@ bit: $(PROJECT_FILE)
 program: $(SOF_FILE)
 	$(QUARTUS_PGM) --cable="$(CABLE)" --mode=JTAG \
 	    --operation="p;$(SOF_FILE)"
+
+# On-board VGA bring-up image (test/vga_colour_bars): 640x480 colour bars on the board's
+# own DE-15. Volatile: power-cycling restores the flash image.
+VGA_TEST_DIR := test/vga_colour_bars
+VGA_TEST_SOF := $(VGA_TEST_DIR)/output_files/rzrd_vga_colour_bars.sof
+
+vga_test: $(VGA_TEST_SOF)
+
+$(VGA_TEST_SOF): $(VGA_TEST_DIR)/rzrd_vga_colour_bars.sv $(VGA_TEST_DIR)/rzrd_vga_colour_bars.qsf \
+                 $(VGA_TEST_DIR)/rzrd_vga_colour_bars.sdc \
+                 $(IADTM_IP_DIRECTORY)/units/display/vga/hdl/vga_syn_counters.sv
+	cd $(VGA_TEST_DIR) && $(QUARTUS)/quartus_sh --flow compile rzrd_vga_colour_bars > compile.log
+
+vga_test_program: $(VGA_TEST_SOF)
+	$(QUARTUS_PGM) --cable="$(CABLE)" --mode=JTAG --operation="p;$(VGA_TEST_SOF)"
 
 sim: quartus_sim
 
@@ -152,6 +167,7 @@ clean:
 	rm -f  *.log *.timestamp .*.timestamp
 	rm -rf obj_dir obj_dir_*
 	rm -f  V*_tb V*_tb.exe
+	rm -rf $(VGA_TEST_DIR)/db $(VGA_TEST_DIR)/incremental_db $(VGA_TEST_DIR)/output_files $(VGA_TEST_DIR)/compile.log
 
 help:
 	@printf '%s\n' \
@@ -170,6 +186,8 @@ help:
 	  '  make verilator_sim    - compile and run Verilator simulation' \
 	  '  make verilator_vcd    - run Verilator simulation and dump VCD (top_tb.vcd)' \
 	  '  make verilator_smoke  - lint then compile+run simulation' \
+	  '  make vga_test         - build the on-board VGA colour-bar test image' \
+	  '  make vga_test_program - load it over JTAG (CABLE=...)' \
 	  '  make clean            - remove Quartus and Verilator artifacts' \
 	  '' \
 	  'Variables:' \

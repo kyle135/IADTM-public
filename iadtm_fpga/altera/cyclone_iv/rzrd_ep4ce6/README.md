@@ -92,7 +92,15 @@ These are device capacities, not utilization results for the current image.
   restarts at `RES_vec`, reprinting the sign-on. Separately, the monitor
   compares the PS/2 byte against ASCII `C`/`W`, but `apb_ps2` delivers raw
   scan codes (`C` is `$21`).
-- The P2 Rev A mapping is not verified against the specific physical unit.
+- The P2 Rev A mapping is wrong for this board (`BUG-053`): its FPGA pins 58-83 are the
+  on-board SDRAM and 84-87 the LEDs. The module actually reaches the board through the
+  OMDAZZ adapter on P1 and P3; green and one 5-bit channel are measured, the rest is open
+  (see [`omdazz_vga_sdcard`](../../../../iadtm_ip/units/peripheral/omdazz_vga_sdcard/README.md)).
+- The on-board VGA connector works (2026-11-24): the standalone
+  [`test/vga_colour_bars`](test/vga_colour_bars/rzrd_vga_colour_bars.sv) image
+  (`make vga_test_program`) put 640x480 colour bars on a monitor through pins 101
+  (HSYNC), 103 (VSYNC), 106/105/104 (R/G/B). The EhBASIC image's `apb_vga` output on the
+  same pins has not been checked.
 - The local `nes_rom` and `nes_ci` Makefile targets were removed because their
   `sw/nes_tools/nes_nrom_to_svh.py` generator does not exist. The maintained NES
   ROM flow is the [shared NES target](../../../xilinx/cmod_a7_xc7a35t/nes/README.md).
@@ -201,6 +209,7 @@ The SDRAM is not an APB peripheral. It is the flat user-RAM window driven by
 | [`sw/`](sw/README.md) | EhBASIC/monitor ROM generation and SDRAM monitor tools |
 | [`syn/`](syn/README.md) | Quartus project, constraints, and synthesis notes |
 | [`doc/`](doc/) | Board manual, device data, component data sheets, photos, and P2 notes |
+| [`test/vga_colour_bars/`](test/vga_colour_bars/rzrd_vga_colour_bars.sv) | Standalone on-board VGA bring-up image (640x480 colour bars) |
 
 ## Build and Programming
 
@@ -250,6 +259,8 @@ Individual stages are also available:
 | `make verilator_lint` | Lint the current top and testbench |
 | `make verilator_sim` | Compile and run the directed simulation |
 | `make verilator_smoke` | Lint plus directed simulation |
+| `make vga_test` | Build the on-board VGA colour-bar test image (`test/vga_colour_bars/`) |
+| `make vga_test_program` | Load the colour-bar image through JTAG |
 | `make clean` | Remove generated build artifacts |
 
 Override the Quartus executable directory when necessary:
