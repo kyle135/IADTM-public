@@ -5,10 +5,12 @@
 //  File:        ng_lspc.sv
 //  Module:      ng_lspc
 //  Description:
-//      Neo Geo LSPC, Gate 4: the 68000 registers at $3C0000-$3C000F, the 68 KiB of
-//      VRAM behind them, the raster counters, the timer interrupt, the V-blank
-//      interrupt and the auto-animation counter. No fetching or drawing yet (Gates 5
-//      and 6).
+//      Neo Geo LSPC: the 68000 registers at $3C0000-$3C000F, the 68 KiB of VRAM behind
+//      them, the raster counters, the timer interrupt, the V-blank interrupt and the
+//      auto-animation counter (Gate 4), and a VRAM read port for the layers that draw
+//      (the fix layer, ng_fix, since Gate 5). The read port takes a 16-bit VRAM address
+//      with the same slow and fast map and gives the word one clock later; it is a
+//      separate memory port, so it never delays the 68000.
 //
 //        A3-A1  Address   Read                     Write
 //        0      $3C0000   VRAM word at the address REG_VRAMADDR: the VRAM address
@@ -72,6 +74,11 @@ module ng_lspc
     input  wire  [15:0]   i_dat,                // Write data
     output logic [15:0]   o_dat,                // Read data
     //------------------------------------------//---------------------------------------
+    // VRAM read port (ng_fix)                  // Descriptions
+    //------------------------------------------//---------------------------------------
+    input  wire  [15:0]   i_vr_adr,             // VRAM address
+    output logic [15:0]   o_vr_dat,             // VRAM word, one clock after the address
+    //------------------------------------------//---------------------------------------
     // Interrupts and status                    // Descriptions
     //------------------------------------------//---------------------------------------
     output logic          o_irq_vblank,         // Pulse: line $1F0 starts (level 1)
@@ -122,6 +129,7 @@ module ng_lspc
     logic         r_vblank_p;                   // V-blank pulse
     logic         r_frame_p;                    // Frame start pulse
     logic         r_tev_p;                      // Timer event pulse
+    logic         r_vr_fast;                    // The read port's last address was fast
 
     // Combinational signals
     logic         c_wr;                         // A register write
@@ -137,6 +145,8 @@ module ng_lspc
     logic [15:0]  c_slow_dat;                   // Slow VRAM read data
     logic [15:0]  c_fast_dat;                   // Fast VRAM read data
     logic [15:0]  c_vram_dat;                   // VRAM word at r_vadr
+    logic [15:0]  c_vr_slow;                    // Read port, slow VRAM
+    logic [15:0]  c_vr_fast;                    // Read port, fast VRAM
 
     //-----------------------------------------------------------------------------------
     // Continuous assignments and combinational logic
@@ -154,6 +164,7 @@ module ng_lspc
                            (c_frame_start && r_tmode[3]);
     assign c_tzero       = i_ce_pix && r_trun && !c_tstopped && (r_tcnt == 32'd0);
     assign c_vram_dat    = r_vadr[15] ? c_fast_dat : c_slow_dat;
+    assign o_vr_dat      = r_vr_fast ? c_vr_fast : c_vr_slow;
 
     always_comb begin : READ
         case (i_adr[2:1])
@@ -231,6 +242,13 @@ module ng_lspc
         end
     end : RASTER
 
+    always_ff @(posedge i_clk) begin : READ_PORT
+        if (!i_rst_n)
+            r_vr_fast <= 1'b0;
+        else
+            r_vr_fast <= i_vr_adr[15];
+    end : READ_PORT
+
     // The timer value written in this same clock counts: a REG_TIMERLOW write with D5
     // loads the new low half.
     always_ff @(posedge i_clk) begin : TIMER
@@ -259,57 +277,64 @@ module ng_lspc
     //-----------------------------------------------------------------------------------
     // Module instances
     //-----------------------------------------------------------------------------------
-    /* verilator lint_off PINCONNECTEMPTY */
-    simple_dual_port_memory
+    // Port A: the 68000 (write, and the word at the address). Port B: the read port.
+    true_dual_port_memory
     #(  //-----------------------------------------//------------------------------------
         // Parameters                              // Descriptions
         //-----------------------------------------//------------------------------------
         .D                  ( 16                ), // 16-bit words
-        .B                  ( 16                ), // One lane
         .N                  ( 32768             ), // 64 KiB
         .A                  ( 15                ), // 15-bit word address
-        .REGISTERED         ( 1'b1              )) // Block-RAM read
+        .REGISTERED         ( 1'b1              )) // Block-RAM reads
     u_slow_vram                                    //------------------------------------
     (   //-----------------------------------------//------------------------------------
         // Ports                                   // Direction, width, description
         //-----------------------------------------//------------------------------------
-        .i_clk              ( i_clk             ), // [I][1]  Master clock
-        .i_rst_n            ( i_rst_n           ), // [I][1]  Unused (RESET_RDAT = 0)
-        .i_wadr             ( r_vadr[14:0]      ), // [I][15] Write address
-        .i_wena             ( c_vram_wr && !r_vadr[15] ), // [I][1] Write pulse
-        .i_wstrb            ( 1'b1              ), // [I][1]  One lane
-        .i_wdat             ( i_dat             ), // [I][16] Write data
-        .i_radr             ( r_vadr[14:0]      ), // [I][15] Read address
-        .i_rena             ( 1'b1              ), // [I][1]  Always reading
-        .i_rstrb            ( 1'b1              ), // [I][1]  Unused (READ_STRB = 0)
-        .i_einj_mask        ( 16'h0000          ), // [I][16] Unused (INJECT_PORT = 0)
-        .o_rdat             ( c_slow_dat        )); // [O][16] Read data
+        .i_aclk             ( i_clk             ), // [I][1]  Master clock
+        .i_arst_n           ( i_rst_n           ), // [I][1]  Unused (RESET_RDAT = 0)
+        .i_aadr             ( r_vadr[14:0]      ), // [I][15] 68000 address
+        .i_aena             ( 1'b1              ), // [I][1]  Always enabled
+        .i_awena            ( c_vram_wr && !r_vadr[15] ), // [I][1] Write pulse
+        .i_awstrb           ( 2'b11             ), // [I][2]  Whole words
+        .i_awdat            ( i_dat             ), // [I][16] Write data
+        .o_ardat            ( c_slow_dat        ), // [O][16] Word at the address
+        .i_bclk             ( i_clk             ), // [I][1]  Master clock
+        .i_brst_n           ( i_rst_n           ), // [I][1]  Unused (RESET_RDAT = 0)
+        .i_badr             ( i_vr_adr[14:0]    ), // [I][15] Read port address
+        .i_bena             ( 1'b1              ), // [I][1]  Always enabled
+        .i_bwena            ( 1'b0              ), // [I][1]  Read only
+        .i_bwstrb           ( 2'b00             ), // [I][2]  Read only
+        .i_bwdat            ( 16'h0000          ), // [I][16] Read only
+        .o_brdat            ( c_vr_slow         )); // [O][16] Read port data
 
-    simple_dual_port_memory
+    true_dual_port_memory
     #(  //-----------------------------------------//------------------------------------
         // Parameters                              // Descriptions
         //-----------------------------------------//------------------------------------
         .D                  ( 16                ), // 16-bit words
-        .B                  ( 16                ), // One lane
         .N                  ( 2048              ), // 4 KiB
         .A                  ( 11                ), // 11-bit word address
-        .REGISTERED         ( 1'b1              )) // Block-RAM read
+        .REGISTERED         ( 1'b1              )) // Block-RAM reads
     u_fast_vram                                    //------------------------------------
     (   //-----------------------------------------//------------------------------------
         // Ports                                   // Direction, width, description
         //-----------------------------------------//------------------------------------
-        .i_clk              ( i_clk             ), // [I][1]  Master clock
-        .i_rst_n            ( i_rst_n           ), // [I][1]  Unused (RESET_RDAT = 0)
-        .i_wadr             ( r_vadr[10:0]      ), // [I][11] Write address
-        .i_wena             ( c_vram_wr && r_vadr[15] ), // [I][1] Write pulse
-        .i_wstrb            ( 1'b1              ), // [I][1]  One lane
-        .i_wdat             ( i_dat             ), // [I][16] Write data
-        .i_radr             ( r_vadr[10:0]      ), // [I][11] Read address
-        .i_rena             ( 1'b1              ), // [I][1]  Always reading
-        .i_rstrb            ( 1'b1              ), // [I][1]  Unused (READ_STRB = 0)
-        .i_einj_mask        ( 16'h0000          ), // [I][16] Unused (INJECT_PORT = 0)
-        .o_rdat             ( c_fast_dat        )); // [O][16] Read data
-    /* verilator lint_on PINCONNECTEMPTY */
+        .i_aclk             ( i_clk             ), // [I][1]  Master clock
+        .i_arst_n           ( i_rst_n           ), // [I][1]  Unused (RESET_RDAT = 0)
+        .i_aadr             ( r_vadr[10:0]      ), // [I][11] 68000 address
+        .i_aena             ( 1'b1              ), // [I][1]  Always enabled
+        .i_awena            ( c_vram_wr && r_vadr[15] ), // [I][1] Write pulse
+        .i_awstrb           ( 2'b11             ), // [I][2]  Whole words
+        .i_awdat            ( i_dat             ), // [I][16] Write data
+        .o_ardat            ( c_fast_dat        ), // [O][16] Word at the address
+        .i_bclk             ( i_clk             ), // [I][1]  Master clock
+        .i_brst_n           ( i_rst_n           ), // [I][1]  Unused (RESET_RDAT = 0)
+        .i_badr             ( i_vr_adr[10:0]    ), // [I][11] Read port address
+        .i_bena             ( 1'b1              ), // [I][1]  Always enabled
+        .i_bwena            ( 1'b0              ), // [I][1]  Read only
+        .i_bwstrb           ( 2'b00             ), // [I][2]  Read only
+        .i_bwdat            ( 16'h0000          ), // [I][16] Read only
+        .o_brdat            ( c_vr_fast         )); // [O][16] Read port data
 
 endmodule : ng_lspc
 `default_nettype wire

@@ -42,7 +42,18 @@ NG_SDASZ80 ?= sdasz80
 NG_SDLDZ80 ?= sdldz80
 NG_IHX2HEX := sw/ihx2hex.py
 NG_SW_HEX := sw/out/ng_gate1.hex sw/out/ng_gate2.hex sw/out/ng_gate3.hex sw/out/ng_gate4.hex \
+	sw/out/ng_gate5.hex \
 	sw/out/ng_idle_z80.hex sw/out/ng_gate3_z80.hex
+
+# Gate 5 data: the S ROM image, the 68000 program's tables and the expected frames,
+# all from sw/ng_gate5_gen.py (the stamp stands for the four files it writes).
+NG_GATE5_GEN := sw/ng_gate5_gen.py
+sw/out/.ng_gate5_gen.stamp: $(NG_GATE5_GEN)
+	@mkdir -p sw/out
+	$(PYTHON) $(NG_GATE5_GEN) sw/out
+	@touch $@
+sw/out/ng_gate5.hex: sw/out/.ng_gate5_gen.stamp
+NG_SW_HEX += sw/out/.ng_gate5_gen.stamp
 
 # The Z80 rule is the more specific pattern, so make prefers it for *_z80 sources.
 sw/out/%_z80.hex: sw/%_z80.s $(NG_IHX2HEX)

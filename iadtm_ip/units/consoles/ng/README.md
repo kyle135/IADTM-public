@@ -9,7 +9,7 @@ README](../../../../iadtm_fpga/altera/cyclone_iv/qmtech_ep4cgx150/README.md).
 
 This document defines a staged top-level architecture for a Neo Geo AES console target,
 top module `ng`, using existing IADTM IP first and then adding the Neo Geo memory map,
-I/O, LSPC video, cartridge bus and YM2610 sound. Gates 1-4 are in place: the 68000
+I/O, LSPC video, cartridge bus and YM2610 sound. Gates 1-5 are in place: the 68000
 boots a self-written system ROM on `ng`, through `ng_clkgen` and the full CPU memory map
 in `ng_cpu_map`, with work RAM and behavioral ROM models; `ng_io` gives it the joypads,
 status registers and system latches, `ng_irq` its three interrupt levels, and
@@ -18,8 +18,8 @@ program from the M ROM through `ng_zmc`'s bank windows, talks to the 68000 throu
 command and reply latches, and takes timer interrupts from `ng_ym2610`, which has the
 YM2610's registers and timers but no sound yet. `ng_lspc` gives the 68000 the LSPC
 registers, 68 KiB of VRAM, the raster counter and the V-blank and timer interrupts,
-and `ng_palette` the two palette banks, with a video read port for Gate 5; nothing is
-drawn yet. Every later device is a port of `ng` that a bench stands in for.
+and `ng_palette` the two palette banks. `ng_fix` draws the fix layer from the S ROM and
+`ng_vout` turns it into RGB with syncs, so `ng` shows a text screen; sprites come next. Every later device is a port of `ng` that a bench stands in for.
 
 ## Goals
 
@@ -42,16 +42,18 @@ NEO-PVC).
 Run the benches. This assembles the 68000 programs `sw/ng_gate1.s`, `sw/ng_gate2.s`
 `sw/ng_gate3.s` and `sw/ng_gate4.s` with the `mot_68000` vasm, and the Z80 programs
 `sw/ng_gate3_z80.s` and `sw/ng_idle_z80.s` with SDCC's `sdasz80`, into `sw/out/`. It
-then builds and runs all 13 benches with Verilator: the system benches `ng_tb`
-(Gate 1), `ng_gate2_tb`, `ng_gate3_tb` and `ng_gate4_tb`, and the unit benches
+then builds and runs all 14 benches with Verilator: the system benches `ng_tb`
+(Gate 1), `ng_gate2_tb`, `ng_gate3_tb`, `ng_gate4_tb` and `ng_gate5_tb`, and the unit
+benches
 `ng_clkgen_tb`, `ng_cpu_map_tb`, `ng_io_tb`, `ng_irq_tb`, `ng_watchdog_tb`, `ng_zmc_tb`,
 `ng_ym2610_tb`, `ng_lspc_tb` and `ng_palette_tb`. Builds use one C++ job unless
-`VERILATOR_BUILD_JOBS` says otherwise; all 13 together took 354 s from clean on
-2026-11-24.
+`VERILATOR_BUILD_JOBS` says otherwise; all 14 together took 393 s from clean on
+2026-11-24. `sw/ng_gate5_gen.py` writes the Gate 5 S ROM, tables and expected pictures
+into `sw/out/` first.
 
 ```bash
 cd iadtm_ip/units/consoles/ng
-make verilator_all                          # all 13 benches; each prints PASS
+make verilator_all                          # all 14 benches; each prints PASS
 make sw                                     # only assemble the test ROMs
 ./obj_dir_ng/Vng_tb +SROM=<words.hex> +PROM=<words.hex> +MROM=<bytes.hex>  # other images
 ```
@@ -97,6 +99,8 @@ make regression                             # must pass before Gate 1 starts
 | `hdl/ng_ym2610.sv` | `ng_ym2610` | YM2610 port A and B register files, status, timers A and B and `/IRQ`; no sound until Gate 8 | 3 |
 | `hdl/ng_lspc.sv` | `ng_lspc` | LSPC registers, 64 KiB slow and 4 KiB fast VRAM, raster counters in both line modes, timer, V-blank, auto-animation | 4 |
 | `hdl/ng_palette.sv` | `ng_palette` | Two palette banks of 4096 colors: a 68000 port with byte lanes and a video read port | 4 |
+| `hdl/ng_fix.sv` | `ng_fix` | Fix layer: the map from VRAM `$7000-$74FF` and its tiles from the S ROM, one pixel per pixel clock | 5 |
+| `hdl/ng_vout.sv` | `ng_vout` | Backdrop and fix pixels through the palette to 8-bit RGB, shadow, syncs and active picture | 5 |
 | `hvl/ng_rom_model.sv` | `ng_rom_model` | Behavioral ROM of 16-bit words or bytes (the M ROM, since Gate 3): `$readmemh` image over a pattern, registered read | 1 |
 | `hvl/ng_map_ref.svh` | (include) | Reference decode of the memory map table, shared by the benches | 1 |
 | `hvl/ng_clkgen_tb.sv` | `ng_clkgen_tb` | Enable rates, spacing, width, phase alignment, reset | 1 |
@@ -112,8 +116,10 @@ make regression                             # must pass before Gate 1 starts
 | `sw/ng_idle_z80.s` | | M ROM of the Gate 1 and 2 benches: the Z80 disables interrupts and halts | 3 |
 | `sw/ihx2hex.py` | | Intel HEX from `sdldz80` to `$readmemh` bytes | 3 |
 | `hvl/ng_lspc_tb.sv`, `hvl/ng_palette_tb.sv` | | Unit benches: the raster of both line modes against the bench's own pixel count, VRAM and the timer against models; the palette banks and both ports | 4 |
-| `hvl/ng_gate4_tb.sv` | `ng_gate4_tb` | System bench: VRAM and palette models from the 68000's bus, the raster and interrupts timed in master clocks, the video port read every clock | 4 |
+| `hvl/ng_gate4_tb.sv` | `ng_gate4_tb` | System bench: VRAM and palette models from the 68000's bus, the raster and interrupts timed in master clocks | 4 |
 | `sw/ng_gate4.s` | | Self-written system ROM: VRAM by modulo, the line counter over a frame, V-blank and timer interrupts, auto-animation, palette banks | 4 |
+| `hvl/ng_gate5_tb.sv` | `ng_gate5_tb` | System bench: two frames captured from the video outputs and compared pixel for pixel; the syncs checked frame by frame | 5 |
+| `sw/ng_gate5.s`, `sw/ng_gate5_gen.py` | | Self-written system ROM that loads a text screen; the generator of its tables, the S ROM (a 5 x 7 font and pattern tiles) and the expected pictures, with its own fix layer decoder | 5 |
 | `inc/ng_filelist.mk`, `Makefile` | | File list (with the `mot_68000` and memory sources) and the unit flow | 1 |
 
 ### Remaining Neo Geo-specific modules
@@ -121,7 +127,6 @@ make regression                             # must pass before Gate 1 starts
 | Module | Replaces | Gate |
 | --- | --- | --- |
 | `ng_ym2610.sv` | SSG, ADPCM-A, ADPCM-B and FM channels behind the Gate 3 registers | 8 |
-| `ng_fix.sv` | Fix-layer fetch and pixels | 5 |
 | `ng_sprite.sv` | Line sprite list, shrink, tile fetch | 6 |
 | `ng_linebuf.sv` | Line buffers (NEO-B1) | 6 |
 | `ng_cart.sv` | ROM request ports and P ROM bank latch | 7 |
@@ -402,12 +407,35 @@ Where the sources leave a choice, `ng_lspc` and `ng_palette` do this:
 - **Palette.** `REG_PALBANK1` (latch bit 7 = 0, the reset state) selects bank 1 and
   `REG_PALBANK0` bank 0, for the 68000 and the video port alike. Writes honor the byte
   lanes. The video port reads `{bank, index}` one clock after the index; the backdrop
-  is index `$FFF`. The shadow bit and the color conversion to RGB, with the reference
-  color, are left to the video output of Gate 5.
+  is index `$FFF`. Since Gate 5 the port belongs to `ng_vout`.
 
 ### Phase 2 (fix layer) - Gate 5
 
-Fix-layer pixels through the palette, with sync, compared with a stored frame.
+Done: `ng_fix` and `ng_vout`. `ng_lspc` gained a VRAM read port (both VRAMs are now
+true dual-port memories), so drawing never delays the 68000. `ng` has an S ROM port
+(17-bit byte address, 128 KiB) and the video outputs `o_vid_*`. Where the sources leave
+a choice, they do this:
+
+- **Fix map.** 40 x 32 entries at VRAM `$7000-$74FF`, by columns (column c, row r at
+  `$7000` + 32 c + r), palette 0-15 in D15-D12, tile in D11-D0. The 224 active lines
+  show map lines 16-239, so rows 0, 1, 30 and 31 are never seen.
+- **Tile format.** 32 bytes a tile, two pixels a byte with the low nibble on the left;
+  the eight row bytes of column pairs 0-1, 2-3, 4-5 and 6-7 are at offsets `$10`,
+  `$18`, `$00` and `$08`. The wiki confirms pixel pairs in byte columns from the top;
+  the pair order and the nibble order are from memory of MAME's decoder and want
+  confirming against a real S ROM at Gate 7. 0 is transparent.
+- **Fetch.** Each tile is fetched in the 8 pixels before it shows: the map entry from
+  the VRAM read port, then four S ROM bytes, one master clock each. The real LSPC's
+  slot timing is not modeled.
+- **Picture.** Pixels 30-349 of lines `$110-$1EF` are the 320 x 224 active picture
+  (pixel 30 is x = 0). An opaque fix pixel shows its color; every other active pixel
+  shows the backdrop (index `$FFF`).
+- **Color.** Each channel is {X4-X1, X0, !dark}, six bits, widened to eight by repeating
+  its top two bits; `$8000` is black and `$7FFF` white. REG_SHADOW halves each channel.
+  The board's resistor network gives other levels, so this is an approximation.
+- **Syncs** (active high): horizontal for pixels 0-28 of each line, vertical for the
+  first 8 lines of each frame. These are this design's positions; the board's scan
+  doubler (Gate 10) sets its own. Every video output is one pixel behind the raster.
 
 ### Phase 3 (sprites) - Gate 6
 
@@ -435,7 +463,7 @@ SSG, then ADPCM-A, ADPCM-B and FM, each verified before the next.
 
 ## Neo Geo Verification Status
 
-`make verilator_all` runs 13 benches. Each prints a line per named check and ends
+`make verilator_all` runs 14 benches. Each prints a line per named check and ends
 with PASS.
 
 | Bench | Named checks | What they cover |
@@ -476,9 +504,11 @@ with PASS.
 | | `ym_timer_a`, `ym_timer_b`, `ym_enable`, `ym_flag_reset`, `ym_stop`, `ym_reload`, `ym_both` | Periods against the formula for N A = 1023, 1000, 513, 0 and N B = 255, 254, 250, exact from the second period; enable, reset bits, stop and restart, a new N from the next overflow, both timers at once |
 
 | `ng_gate4_tb` | `g4_vram`, `g4_lspcmode` | Every VRAM read against a model of the address and modulo rules; every `REG_LSPCMODE` read matches the line and auto-animation counter at that moment |
-| | `g4_palette` | Every palette read against a two-bank model; the video port, given a random index every clock, matches it a clock later (705,000 reads) |
+| | `g4_palette` | Every palette read against a two-bank model (the video port is inside `ng` since Gate 5; `ng_palette_tb` and `ng_gate5_tb` cover it) |
 | | `g4_frame`, `g4_timer`, `g4_iack` | 13 frames of 405,504 master clocks with V-blank at line `$1F0`; timer events exactly 6,144 clocks apart (every 4 lines) and 36,864 clocks after frame start (reload at frame start); each acknowledge for the highest level |
 | | `g4_pass_pc`, `rom_*` (9) | `vram_modulo_1`, `vram_modulo`, `line_counter` (264 lines, in order), `vblank_auto_anim`, `timer_repeat`, `timer_frame_reload` (the interrupt at line `$110`), `auto_anim_speed`, `palette`, `timer_stop_mirrors` |
+| `ng_gate5_tb` | `g5_frame_plain`, `g5_frame_shadow` | The first whole frame of each test, captured from the video outputs, equals the generator's picture in all 71,680 pixels: a text screen with pattern tiles in every palette, and the same with REG_SHADOW |
+| | `g5_sync`, `g5_pass_pc` | Every frame: 264 lines of 384 pixels, horizontal sync 29 pixels, vertical sync 8 lines, the active picture 224 lines of 320 pixels at its place after the syncs, RGB 0 outside it |
 | `ng_lspc_tb` | `lspc_reset`, `lspc_raster`, `lspc_vblank`, `lspc_mode_read` | Two instances, 264 and 312 lines, against the bench's own pixel count every clock: 3 frames of 264 x 384 and 312 x 384 pixels, V-blank once per frame at `$1F0` |
 | | `lspc_vram`, `lspc_timer`, `lspc_timer_stop`, `lspc_auto_anim` | 2,000 VRAM writes by modulo and 5,377 reads against a model; timer periods value + 1 for 1, 15, 383 and 1000; one shot, D5, D6, D4; no events in the 32 stopped lines; speeds 0 and 2 and the stop bit |
 | `ng_palette_tb` | `pal_bank`, `pal_lanes`, `pal_video`, `pal_backdrop` | Both banks in full by word, 2,000 writes by lane, every index of both banks through the video port, the backdrop at `$401FFE` |
@@ -489,7 +519,8 @@ The unit benches were checked against injected faults, each of which fails them:
 (a 143-clock prescaler; flags set without their enable), `ng_lspc_tb` (the modulo
 carried into A15; V-blank a line early; timer periods one pixel short) and
 `ng_palette_tb` (byte lanes ignored). `ng_gate3_tb` fails with a wrong window 3 address
-and with a 145-clock prescaler.
+and with a 145-clock prescaler; `ng_gate5_tb` with the column pairs swapped (24,428
+pixels differ), the nibbles swapped (49,080) and the dark bit inverted (all 71,680).
 
 Prerequisite status:
 
@@ -510,7 +541,7 @@ Prerequisite status:
 | 2 | I/O, interrupts, watchdog | S | **Done** (2026-11-24) |
 | 3 | Z80 sound subsystem without sound | M | **Done** (2026-11-24) |
 | 4 | LSPC registers, VRAM, raster timing, palette | M | **Done** (2026-11-24) |
-| 5 | Fix layer and video output | S | Not started |
+| 5 | Fix layer and video output | S | **Done** (2026-11-24) |
 | 6 | Sprites | L | Not started |
 | 7 | Cartridge bus and BIOS boot | M | Not started |
 | 8 | YM2610 sound | L | Not started |
@@ -650,10 +681,10 @@ how it would be used here.
 
 ## Immediate Next Actions
 
-1. Gate 5: the fix layer. `ng_fix` fetches the map from VRAM `$7000-$74FF` (a second
-   VRAM read port, with the LSPC's access slots) and the S ROM, and draws through
-   `ng_palette`'s video port, with the shadow bit and the color conversion; then sync
-   and a stored-frame comparison.
+1. Gate 6: sprites. `ng_sprite` builds each line's sprite list from the fast VRAM
+   through the LSPC's read port, fetches C ROM tiles, and draws into `ng_linebuf`;
+   `ng_vout` puts them between the backdrop and the fix layer. The LO shrink table
+   needs a source first (see Open Items).
 2. Gate 8 can run beside it: the SSG first, behind `ng_ym2610`'s registers.
 
 ## Open Items
@@ -670,6 +701,8 @@ how it would be used here.
   polling it run unchanged, but the real chip's busy times are not modeled.
 - `REG_LSPCMODE` read bit 3 as the 312-line mode, and the pixel at which D6 reloads the
   timer (see the Gate 4 decisions), want confirming against the wiki or a board.
+- The fix tile format's pair and nibble order, and the color conversion (see the Gate 5
+  decisions), want confirming against a real S ROM and a board.
 - The YM2610 register files are cleared by reset and held in flip-flops (4,096 of them);
   Gate 10 should move them to block RAM, or keep only the registers the channels use.
 - `zil_z80` omits undocumented forms such as `IXH`/`IXL` and `SLL`, and IM 0 supports only
@@ -698,3 +731,4 @@ how it would be used here.
 | 2026-11-24 | `a28f61bf` | 2 | Gate 2: `ng_io`, `ng_irq` and `ng_watchdog` inside `ng`, the `sw/ng_gate2.s` test ROM, `ng_gate2_tb` and three unit benches; `ng_tb` and `sw/ng_gate1.s` read the real I/O registers; I/O decisions recorded under the memory map. Gate 0 status corrected to done. |
 | 2026-11-24 | `b93932f1` | 3 | Gate 3: the Z80 inside `ng` with `ng_zmc`, its 2 KiB RAM and `ng_ym2610`'s registers and timers; an M ROM port replaces the Z80 command and reply ports; `sw/ng_gate3.s` and `sw/ng_gate3_z80.s`, `ng_gate3_tb` and two unit benches; the Gate 1 and 2 benches run `sw/ng_idle_z80.s`; Z80 decisions recorded under the memory map. |
 | 2026-11-24 | `c60d420f` | 4 | Gate 4: `ng_lspc` (registers, VRAM, raster in both line modes, timer, V-blank, auto-animation) and `ng_palette` (two banks, video port) inside `ng`, replacing the LSPC and palette ports; `sw/ng_gate4.s`, `ng_gate4_tb` and two unit benches; the Gate 1 ROM checks the real LSPC and palette; LSPC decisions recorded under the LSPC plan. |
+| 2026-11-24 | _pending_ | 5 | Gate 5: `ng_fix` (fix map and S ROM fetch) and `ng_vout` (palette colors to RGB, shadow, syncs) inside `ng`, with a VRAM read port in `ng_lspc`, an S ROM port and video outputs; `sw/ng_gate5.s`, `sw/ng_gate5_gen.py` and `ng_gate5_tb`, whose two frames match the generator's pictures pixel for pixel; fix decisions recorded under the LSPC plan. |

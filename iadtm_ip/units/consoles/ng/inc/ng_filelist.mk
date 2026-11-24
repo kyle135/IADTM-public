@@ -18,6 +18,7 @@ NG_TOPS := \
 	ng_gate2 \
 	ng_gate3 \
 	ng_gate4 \
+	ng_gate5 \
 	ng_io \
 	ng_irq \
 	ng_lspc \
@@ -89,6 +90,8 @@ ALL_VERILOG_HDL_FILES += \
 	$(NG_HDL_DIRECTORY)/ng_irq.sv \
 	$(NG_HDL_DIRECTORY)/ng_lspc.sv \
 	$(NG_HDL_DIRECTORY)/ng_palette.sv \
+	$(NG_HDL_DIRECTORY)/ng_fix.sv \
+	$(NG_HDL_DIRECTORY)/ng_vout.sv \
 	$(NG_HDL_DIRECTORY)/ng_watchdog.sv \
 	$(NG_HDL_DIRECTORY)/ng_ym2610.sv \
 	$(NG_HDL_DIRECTORY)/ng_zmc.sv \
@@ -105,6 +108,7 @@ ALL_VERILOG_HVL_FILES += \
 	$(NG_HVL_DIRECTORY)/ng_gate2_tb.sv \
 	$(NG_HVL_DIRECTORY)/ng_gate3_tb.sv \
 	$(NG_HVL_DIRECTORY)/ng_gate4_tb.sv \
+	$(NG_HVL_DIRECTORY)/ng_gate5_tb.sv \
 	$(NG_HVL_DIRECTORY)/ng_lspc_tb.sv \
 	$(NG_HVL_DIRECTORY)/ng_palette_tb.sv \
 	$(NG_HVL_DIRECTORY)/ng_ym2610_tb.sv \

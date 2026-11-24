@@ -9,9 +9,9 @@
 //                   every modulo read returns the modulo
 //    g4_lspcmode    every REG_LSPCMODE read: the line counter and auto-animation counter
 //                   ng shows at that moment, the 264-line mode bit, bits 6-4 zero
-//    g4_palette     every palette read returns the model's word in the selected bank;
-//                   the video port, driven with a random index every clock, returns the
-//                   model's color one clock later
+//    g4_palette     every palette read returns the model's word in the selected bank
+//                   (the video port is inside ng since Gate 5: ng_palette_tb checks it,
+//                   and ng_gate5_tb through the pixels)
 //    g4_frame       frame starts 264 x 384 x 4 = 405,504 master clocks apart; each
 //                   V-blank at the first pixel of line $1F0, one per frame
 //    g4_timer       in test 5 timer events exactly 4 x 384 x 4 = 6,144 master clocks
@@ -65,8 +65,6 @@ module ng_gate4_tb;
     logic [ 8:0] line, hcnt;
     logic        frame_start, lspc_vblank, lspc_timer;
     logic [ 2:0] auto_anim;
-    logic [11:0] vid_idx = 12'd0;
-    logic [15:0] vid_color;
 
     always #20.69 clk = ~clk;
 
@@ -85,7 +83,10 @@ module ng_gate4_tb;
         .o_p1_out      (          ), .o_p2_out      (          ), .o_crdbank  (          ),
         .o_sys_latch   ( sys_latch),
         .o_mrom_rd     ( mrom_rd  ), .o_mrom_adr    ( mrom_adr ), .i_mrom_dat ( mrom_dat ),
-        .i_pal         ( 1'b0     ), .i_vid_pal_idx ( vid_idx  ), .o_vid_pal_color ( vid_color ),
+        .i_pal         ( 1'b0     ), .o_fixrom_adr  (          ), .i_fixrom_dat ( 8'h00  ),
+        .o_vid_ce      (          ), .o_vid_de      (          ), .o_vid_hs   (          ),
+        .o_vid_vs      (          ), .o_vid_r       (          ), .o_vid_g    (          ),
+        .o_vid_b       (          ),
         .i_irq_vblank  ( 1'b0     ), .i_irq_timer   ( 1'b0     ),
         .o_mon_as_n    ( as_n     ), .o_mon_rd_wr_n ( rd_wr_n  ),
         .o_mon_uds_n   ( uds_n    ), .o_mon_lds_n   ( lds_n    ),
@@ -126,7 +127,7 @@ module ng_gate4_tb;
     logic [15:0] pal [2][4096];
     bit          pal_ok [2][4096];
     bit          m_latch7 = 0;                  // System latch bit 7 (0: bank 1)
-    int          n_vram_rd = 0, n_mode_rd = 0, n_pal_rd = 0, n_vid = 0, n_iack [4];
+    int          n_vram_rd = 0, n_mode_rd = 0, n_pal_rd = 0, n_iack [4];
     longint      last_fs = -1, last_vb = -1, last_te = -1;
     int          n_frames = 0, n_vb = 0, n_te5 = 0, n_te6 = 0, fs_seen = 0;
 
@@ -149,9 +150,6 @@ module ng_gate4_tb;
     //-----------------------------------------------------------------------------------
     // Raster and timer pulses, and the palette video port, every negedge
     //-----------------------------------------------------------------------------------
-    logic [11:0] p_vid_idx = 0;
-    bit          p_vid_bank = 0;
-    bit          pal_wr_cycle = 0;
 
     always @(negedge clk) begin : VIDEO_MONITOR
         clk_n++;
@@ -187,17 +185,6 @@ module ng_gate4_tb;
                 end
                 last_te = clk_n;
             end
-            // Video port: last clock's index, unless a palette write was in progress.
-            if (!pal_wr_cycle && pal_ok[p_vid_bank][p_vid_idx]) begin
-                check(vid_color == pal[p_vid_bank][p_vid_idx], "g4_palette",
-                      $sformatf("video bank %0d index $%03h: %h, want %h", p_vid_bank, p_vid_idx,
-                                vid_color, pal[p_vid_bank][p_vid_idx]));
-                n_vid++;
-            end
-            vid_idx    = (n_vid % 2) ? 12'($urandom) : 12'($urandom_range(0, 15));
-            p_vid_idx  = vid_idx;
-            p_vid_bank = !sys_latch[7];          // the bank ng selects (the CPU reads
-                                                 // check the bank model)
         end
     end : VIDEO_MONITOR
 
@@ -217,7 +204,6 @@ module ng_gate4_tb;
         if (rst_n && !as_n) begin
             if (len == 0) begin
                 a68 = {adr, 1'b0}; rd68 = rd_wr_n; be68 = 2'b00; fc68 = fc;
-                pal_wr_cycle = !rd_wr_n && a68 >= 'h400000 && a68 < 'h800000;
             end
             len++;
             be68 |= {!uds_n, !lds_n};
@@ -226,7 +212,6 @@ module ng_gate4_tb;
         end else if (len > 0) begin
             len = 0;
             end_cycle();
-            pal_wr_cycle = 0;
         end
     end : M68K_MONITOR
 
@@ -325,13 +310,13 @@ module ng_gate4_tb;
                              test_id, clocks);
         $display("[ng_gate4_tb] check g4_vram: %0d VRAM reads", n_vram_rd);
         $display("[ng_gate4_tb] check g4_lspcmode: %0d REG_LSPCMODE reads", n_mode_rd);
-        $display("[ng_gate4_tb] check g4_palette: %0d palette reads, %0d video port reads", n_pal_rd, n_vid);
+        $display("[ng_gate4_tb] check g4_palette: %0d palette reads", n_pal_rd);
         $display("[ng_gate4_tb] check g4_frame: %0d frames of %0d clocks, %0d V-blanks", n_frames,
                  FRAME_CLK, n_vb);
         $display("[ng_gate4_tb] check g4_timer: %0d repeat periods, %0d frame-start events", n_te5, n_te6);
         $display("[ng_gate4_tb] check g4_iack: level 1 %0d, level 2 %0d, level 3 %0d", n_iack[1],
                  n_iack[2], n_iack[3]);
-        check(n_vram_rd > 1000 && n_mode_rd > 1000 && n_pal_rd >= 8 && n_vid > 1000, "g4_pass_pc",
+        check(n_vram_rd > 1000 && n_mode_rd > 1000 && n_pal_rd >= 8, "g4_pass_pc",
               "too few reads");
         check(n_frames >= 8 && n_te5 == 4 && n_te6 == 2, "g4_timer", "too few frames or timer events");
         check(n_iack[1] >= 11 && n_iack[2] >= 7, "g4_iack", "too few interrupts");

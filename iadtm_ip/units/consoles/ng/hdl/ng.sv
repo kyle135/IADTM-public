@@ -11,7 +11,8 @@
 //      ng_watchdog (Gate 2); the Z80 at master / 6 with ng_zmc's banking, latches and
 //      NMI gate, its 2 KiB RAM, and ng_ym2610's registers and timers on its /INT (Gate
 //      3); ng_lspc's registers, VRAM, raster counters, timer and V-blank interrupts,
-//      and ng_palette's two banks with a video read port (Gate 4). The P ROM, M ROM and
+//      and ng_palette's two banks (Gate 4); ng_fix's fix layer from the S ROM and
+//      ng_vout's colors and syncs (Gate 5). The P ROM, M ROM, S ROM and
 //      system ROM are read through synchronous ports (the bench supplies behavioral
 //      models; ng_cart replaces the cartridge ports at Gate 7). The memory card is a
 //      port, so a bench can stand in for it. i_irq_vblank and i_irq_timer add
@@ -91,8 +92,15 @@ module ng
     // Video (ng_lspc, ng_palette)              // Descriptions
     //------------------------------------------//---------------------------------------
     input  wire           i_pal,                // Mode pin: 1 = 312 lines, latched at reset
-    input  wire  [11:0]   i_vid_pal_idx,        // Palette color index {palette, color}
-    output logic [15:0]   o_vid_pal_color,      // Color, one clock after the index
+    output logic [16:0]   o_fixrom_adr,         // S ROM (fix tiles) byte address, 128 KiB
+    input  wire  [ 7:0]   i_fixrom_dat,         // S ROM byte, one clock after the address
+    output logic          o_vid_ce,             // Pulse: the video outputs are a new pixel
+    output logic          o_vid_de,             // Active picture
+    output logic          o_vid_hs,             // Horizontal sync, active high
+    output logic          o_vid_vs,             // Vertical sync, active high
+    output logic [ 7:0]   o_vid_r,              // Red
+    output logic [ 7:0]   o_vid_g,              // Green
+    output logic [ 7:0]   o_vid_b,              // Blue
     //------------------------------------------//---------------------------------------
     // Extra interrupt requests                 // Descriptions
     //------------------------------------------//---------------------------------------
@@ -201,6 +209,14 @@ module ng
     wire          w_lspc_vblank;                // LSPC V-blank interrupt pulse
     wire          w_lspc_timer;                 // LSPC timer interrupt pulse
     wire  [ 7:0]  w_sys_latch;                  // System latch (palette bank: bit 7)
+    wire  [15:0]  w_vr_adr;                     // VRAM read port address (ng_fix)
+    wire  [15:0]  w_vr_dat;                     // VRAM read port data
+    wire          w_pal_mode;                   // 312-line mode
+    wire          w_fix_de;                     // ng_fix: active pixel
+    wire          w_fix_opaque;                 // ng_fix: opaque fix pixel
+    wire  [ 7:0]  w_fix_idx;                    // ng_fix: {palette, color}
+    wire  [11:0]  w_vid_pal_idx;                // ng_vout: palette index
+    wire  [15:0]  w_vid_pal_color;              // ng_palette: video color
 
     //-----------------------------------------------------------------------------------
     // Continuous assignments and combinational logic
@@ -513,6 +529,8 @@ module ng
         .i_adr              ( o_dev_adr[3:1]    ), // [I][3]  Register
         .i_dat              ( w_dat             ), // [I][16] Write data
         .o_dat              ( w_lspc_dat        ), // [O][16] Read data
+        .i_vr_adr           ( w_vr_adr          ), // [I][16] VRAM read port address
+        .o_vr_dat           ( w_vr_dat          ), // [O][16] VRAM read port data
         //-----------------------------------------//------------------------------------
         // Interrupts and status                   //
         //-----------------------------------------//------------------------------------
@@ -522,7 +540,7 @@ module ng
         .o_line             ( o_mon_line        ), // [O][9]  Line counter
         .o_hcnt             ( o_mon_hcnt        ), // [O][9]  Pixel in the line
         .o_frame_start      ( o_mon_frame_start ), // [O][1]  Frame start pulse
-        .o_pal_mode         (                   ), // [O][1]  Latched mode
+        .o_pal_mode         ( w_pal_mode        ), // [O][1]  Latched mode
         .o_auto_anim        ( o_mon_auto_anim   ), // [O][3]  Auto-animation counter
         .o_auto_anim_off    (                   )); // [O][1]  Auto-animation stopped
     /* verilator lint_on PINCONNECTEMPTY */
@@ -540,8 +558,49 @@ module ng
         .i_dat              ( w_dat             ), // [I][16] Write data
         .o_dat              ( w_pal_dat         ), // [O][16] Read data
         .i_bank             ( !w_sys_latch[7]   ), // [I][1]  REG_PALBANK1 = latch bit 7 low
-        .i_vid_idx          ( i_vid_pal_idx     ), // [I][12] Video index
-        .o_vid_color        ( o_vid_pal_color   )); // [O][16] Video color
+        .i_vid_idx          ( w_vid_pal_idx     ), // [I][12] Video index
+        .o_vid_color        ( w_vid_pal_color   )); // [O][16] Video color
+
+    ng_fix u_ng_fix                                //------------------------------------
+    (   //-----------------------------------------//------------------------------------
+        // Ports                                   // Direction, width, description
+        //-----------------------------------------//------------------------------------
+        .i_clk              ( i_clk             ), // [I][1]  Master clock
+        .i_rst_n            ( w_sys_rst_n       ), // [I][1]  System reset, active-low
+        .i_ce_pix           ( o_ce_pix          ), // [I][1]  Master / 4
+        .i_hcnt             ( o_mon_hcnt        ), // [I][9]  Pixel in the line
+        .i_line             ( o_mon_line        ), // [I][9]  Line counter
+        .o_vr_adr           ( w_vr_adr          ), // [O][16] VRAM read address
+        .i_vr_dat           ( w_vr_dat          ), // [I][16] VRAM read data
+        .o_srom_adr         ( o_fixrom_adr      ), // [O][17] S ROM address
+        .i_srom_dat         ( i_fixrom_dat      ), // [I][8]  S ROM data
+        .o_de               ( w_fix_de          ), // [O][1]  Active pixel
+        .o_opaque           ( w_fix_opaque      ), // [O][1]  Opaque fix pixel
+        .o_idx              ( w_fix_idx         )); // [O][8]  {palette, color}
+
+    ng_vout u_ng_vout                              //------------------------------------
+    (   //-----------------------------------------//------------------------------------
+        // Ports                                   // Direction, width, description
+        //-----------------------------------------//------------------------------------
+        .i_clk              ( i_clk             ), // [I][1]  Master clock
+        .i_rst_n            ( w_sys_rst_n       ), // [I][1]  System reset, active-low
+        .i_ce_pix           ( o_ce_pix          ), // [I][1]  Master / 4
+        .i_hcnt             ( o_mon_hcnt        ), // [I][9]  Pixel in the line
+        .i_line             ( o_mon_line        ), // [I][9]  Line counter
+        .i_pal_mode         ( w_pal_mode        ), // [I][1]  312-line mode
+        .i_fix_de           ( w_fix_de          ), // [I][1]  Active pixel
+        .i_fix_opaque       ( w_fix_opaque      ), // [I][1]  Opaque fix pixel
+        .i_fix_idx          ( w_fix_idx         ), // [I][8]  {palette, color}
+        .i_shadow           ( w_sys_latch[0]    ), // [I][1]  REG_SHADOW
+        .o_pal_idx          ( w_vid_pal_idx     ), // [O][12] Palette index
+        .i_pal_color        ( w_vid_pal_color   ), // [I][16] Palette color
+        .o_ce               ( o_vid_ce          ), // [O][1]  New pixel
+        .o_de               ( o_vid_de          ), // [O][1]  Active picture
+        .o_hs               ( o_vid_hs          ), // [O][1]  Horizontal sync
+        .o_vs               ( o_vid_vs          ), // [O][1]  Vertical sync
+        .o_r                ( o_vid_r           ), // [O][8]  Red
+        .o_g                ( o_vid_g           ), // [O][8]  Green
+        .o_b                ( o_vid_b           )); // [O][8]  Blue
 
     // Z80 RAM: 2 KiB, registered read of the current address.
     /* verilator lint_off PINCONNECTEMPTY */
