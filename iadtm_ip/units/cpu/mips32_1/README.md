@@ -161,11 +161,11 @@ port on `program_counter`. CP1 integrates a fixed-point floating-point IP for SP
 The MIPS32 MMU is a 16-entry fully-associative TLB with kseg0/kseg1 direct mapping and
 TLBWI/TLBWR via CP0. Multi-core aggregation through `mips32_1x2` provides per-CPU AHB
 arbiters and a decoder. **Exception Phase 2+ status**: external interrupts, TLB
-miss/invalid/modified dispatch, ALU overflow → OV, TEQ/TNE/TGE/TGEU/TLT/TLTU trap class,
-`cp1_fp_except` → FPE, Reserved Instruction (RI), and TLBR/TLBP are implemented and
-validated in directed assertion flow. Remaining exception-adjacent work is primarily
-verification depth and scoreboard completeness (UVM scoreboard extensions for `wb_c_*`
-and deeper CP1 branch/load-store scenario coverage).
+miss/invalid/modified dispatch, ALU overflow → OV, the TEQ/TNE/TGE/TGEU/TLT/TLTU trap class
+and its immediate forms (TEQI/TNEI/TGEI/TGEIU/TLTI/TLTIU, `BUG-053`), `cp1_fp_except` → FPE,
+Reserved Instruction (RI, including the reserved REGIMM `rt` codes and SPECIAL2 functions),
+and TLBR/TLBP are implemented. The UVM predictor names the exception each instruction
+should take and checks every exception entry against it (`VER-038`, §8.2).
 See **Directed Exception Verification (2026-07-02)** above for per-exception directed results.
 
 ---
@@ -1122,8 +1122,27 @@ left EX with no memory stall and no exception or ERET), with its PC, word and GP
 instruction totals count those commits, each checked against the PC program order predicts
 (branch and jump after the delay slot, ERET to EPC, reset vector); the writeback check pairs
 each commit's write with its prediction. Injected faults in a branch offset, MOVZ, LB sign
-extension and the JAL link address are each caught. The first commit after an exception entry
-is taken as given (`VER-038`).
+extension and the JAL link address are each caught.
+
+Since `VER-038` (2026-11-22, Questa 2021.1) the predictor also checks exceptions. It keeps a
+copy of the instruction memory the driver loads, and at each exception entry looks up the
+instruction program order makes next: the exception must be the one that instruction takes
+with the model's registers (SYSCALL, BREAK, overflow, the register and immediate traps,
+misaligned LW/LH/LHU/LL/LWC1 and SW/SH/SC/SWC1, Reserved Instruction), or an interrupt that the
+model's Status allows (IE set, EXL and ERL clear, IM not zero). EPC and Cause.BD must name
+that instruction, or its branch when it is in a delay slot; address errors must write
+BadVAddr with the address, and no other exception may write it. The handler's first commit
+must be at the vector (BEV and Cause.IV select it), and an instruction that should fault but
+commits is an error. Traps, overflow, address errors and the reserved REGIMM and SPECIAL2
+encodings follow MIPS32 Release 1; elsewhere Reserved Instruction follows the instructions
+this core implements (it raises RI for MOVCI, LDC1/SDC1 and WAIT, and takes SYNCI and
+MFHC1/MTHC1). Coprocessor Unusable (the core has none), FPE and user-mode address errors are
+not predicted. `mips32_1_sequence_exception` adds a taken interrupt through each vector
+(Programs F and F2), 25 instructions (19 that fault) under a handler that returns
+with ERET (Program G), and a SYSCALL in a delay slot (Program H). Full run: 1489 of 1489
+commits, 422 writebacks, 27 exception entries (2 interrupts), 0 errors. Injected faults in
+the general vector, the delay-slot EPC, overflow detection, the SYSCALL ExcCode and BadVAddr
+are each caught.
 
 ### 8.3 How to Run
 
@@ -1318,16 +1337,6 @@ Interpretation:
 All known gaps are tracked here. Items are removed when closed and the closure is recorded in
 [§11 Revision History](#11-revision-history).
 
-### MEDIUM — UVM Predictor Does Not Predict Exceptions
-
-**ID:** `VER-038` ([ISSUES.md](../../../../ISSUES.md))  **Scope:** `hvl/predictor/`
-
-The predictor takes the first commit after an exception entry as given: it checks neither which
-instructions should fault (SYSCALL, BREAK, traps, overflow, misaligned accesses, Reserved
-Instruction) nor the vector, and flags only TLB exceptions. Interrupts depend on timing.
-Predict synchronous exceptions from the instruction at EPC (the driver's instruction memory
-reaches the predictor through `seq_imp`) and the vector from BEV and EXL.
-
 ### LOW — Predictor WB Retire-ID Alignment Needs Full Regression Signoff
 
 **ID:** OI-V5  **Scope:** `hvl/predictor/src/mips32_1_predictor.svh`
@@ -1430,6 +1439,7 @@ after `git commit`.
 
 | Rev | Date | Commit | Summary | Resolved Issues |
 | --- | ---- | ------ | ------- | --------------- |
+| 7.19 | 2026-11-22 | `c1efced9` | **Closed VER-038 (the UVM predictor predicts exceptions) and BUG-053 (REGIMM and SPECIAL2 decode).** (1) Predictor: keeps the driver's instruction memory; at each exception entry checks the ExcCode against the one predicted for the next instruction in program order (or an interrupt Status allows), EPC and Cause.BD, BadVAddr, and the handler's first PC against the vector from BEV, EBase and Cause.IV; flags an instruction that commits but should fault; Status.EXL set on entry, ERET clears ERL or else EXL (it cleared ERL only); Status is BEV \| ERL after every core reset (it was 0 after the first); CP0 moves use `{rd, sel}`, PRId reads `0x00490101` (the full test had failed since FEAT-044), PRId, Config and Random ignore writes, and other selector reads take the core's value. (2) `mips32_1_sequence_exception`: the handler stub ends in a branch to itself; Program F now takes its interrupt (it never cleared ERL or set IE, and ran on into the previous program's code); new F2 (Cause.IV, vector `0xBFC0_0400`), G (25 instructions, 19 of them faulting, under an ERET handler) and H (SYSCALL in a delay slot, BD = 1). The opcode sweep drops SYSCALL, BREAK and TEQ: the first vectored into the sweep's own code and looped until the run ended. (3) BUG-053, found by (1)-(2): `instruction_decoder` made every REGIMM but SYNCI a branch on `rt[0]`, so the trap-immediates and reserved `rt` codes branched (rt = 5 branched to its own delay slot, which ran twice), and `mips32_1` accepted every REGIMM and SPECIAL2 encoding. REGIMM now branches for `rt` = x00xx only, TGEI/TGEIU/TLTI/TLTIU/TEQI/TNEI trap, and other REGIMM `rt` codes and SPECIAL2 functions other than MADD, MADDU, MUL, MSUB, MSUBU, CLZ and CLO raise RI. Results: full UVM test 1489 of 1489 commits, 422 writebacks, 27 exception entries, 0 errors; injected vector, delay-slot EPC, overflow, ExcCode and BadVAddr faults are each caught. `instruction_decoder` UVM and the Verilator lint, exception (79), branch (36), refill (18) and assert benches pass. `mips32_1x1`, `mips32_1x2` (5 of 5), `mips32_1x4` (`verilator_all`, `run_check` 17, `irq_check` 45) and the GX150 `stage0_boot_check_cpu` and `uart_echo_check` pass. No Quartus fit was rerun; the trap-immediate comparator adds logic in RD. | • VER-038 • BUG-053 |
 | 7.18 | 2026-11-21 | `359d65e2` | **FEAT-044: PRId, Config and Config1.** `coprocessor_0` (v2.3) implements PRId `{15,0}` (`PRID` parameter, default `0x00490101`), Config `{16,0}` (`0x80000083` at reset; K0 writable) and Config1 `{16,1}` (16 TLB entries, cache fields from new parameters `ICACHE_CFG`/`DCACHE_CFG`, PC, FP). New CP0 output `o_kseg0_cacheable` (Config.K0 != 2) feeds new MMU input `i_kseg0_cacheable`, so kseg0 is no longer always cached. `mips32_1` passes `ICACHE_CFG`/`DCACHE_CFG` through; `mips32_1x4` sets both to its L1 geometry. The CP0 Verilator bench adds 9 checks (25 of 25); the CP0 UVM sequence reads and writes Config1 and the predictor models all three (a K0-mask mutant gives 16 UVM errors). §2.3 now says little-endian, as the hardware is. | FEAT-044 |
 | 7.17 | 2026-11-21 | `a63514c4` | **FEAT-026: CP0 performance counters.** `coprocessor_0` (v2.2) adds PerfCtl0/PerfCnt0 and PerfCtl1/PerfCnt1 at `{25,0..3}`, with mode qualification (K, S, U, EXL; nothing while ERL = 1) and Cause.PCI merged into IP7. Events 0-3 come from the pipeline (cycles, instructions completed, EX stalls, empty EX); new input `perf_ext[3:0]` carries events 4-7. The CP0 UVM sequence and predictor cover the four registers. Every wrapper and bench ties `perf_ext` to 0 except `mips32_1x4`. | FEAT-026 |
 | 7.16 | 2026-11-19 | `0066a9d7` | **Closed BUG-043: reset follows MIPS32 (Status.ERL set, kuseg unmapped).** `coprocessor_0` sets Status.ERL with BEV at reset, adds ErrorEPC (`{30,0}`, read/write), and ERET returns to ErrorEPC and clears ERL while ERL is set (EPC and EXL otherwise); new output `o_status_erl` and SVA `a_eret_vector_follows_erl`. `memory_management_unit` gains `i_erl`: while it is high, kuseg is unmapped and uncached (paddr = vaddr, no TLB exception); both MMUs take it from CP0. `mips32_1_exception_tb` T0 clears ERL before its kuseg fetch miss; new T12 checks Status = BEV \| ERL after reset, a kuseg store, load and fetch with no TLB, and ERET to ErrorEPC clearing ERL (79 of 79). The UVM predictors (core and CP0) reset Status with ERL and model ErrorEPC; `icache_smc_tb` clears ERL before its TLB setup. The GX150 stage-0 firmware uses kseg1 only and runs unchanged (`stage0_boot_check`, `stage0_boot_check_cpu`, `uart_echo_check` pass). Also removed the stale BUG-032 Open Item (closed in `bdd7cae7`). Not run here: the Questa UVM benches (no `svverification` license on alm8compute). | BUG-043 |

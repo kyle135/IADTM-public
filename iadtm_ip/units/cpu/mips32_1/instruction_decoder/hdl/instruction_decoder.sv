@@ -256,8 +256,10 @@ module instruction_decoder
                              (if_op == BNE)   ||
                              (if_op == BLEZ)  ||
                              (if_op == BGTZ)  ||
-                             // BGEZ, BLTZ, BGEZAL, BLTZAL. REGIMM rt=11111 is SYNCI, not a branch.
-                             ((if_op == REGIMM) && (if_word[B_Loc + B_Siz - 1:B_Loc] != 5'b11111))||
+                             // BLTZ, BGEZ and their L, AL and ALL forms: REGIMM rt = x00xx.
+                             // The other rt codes are the trap-immediates, SYNCI and
+                             // reserved encodings, none of them a branch (BUG-053).
+                             ((if_op == REGIMM) && (if_word[B_Loc + 3:B_Loc + 2] == 2'b00))||
                              (if_op == BEQL)  ||
                              (if_op == BNEL)  ||
                              (if_op == BLEZL) ||

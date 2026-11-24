@@ -638,6 +638,26 @@ module mips32_1
         endcase
     end
 
+    // Trap-immediate decode (REGIMM rt = TGEI 01000, TGEIU 01001, TLTI 01010, TLTIU
+    // 01011, TEQI 01100, TNEI 01110), against the sign-extended immediate; the unsigned
+    // forms compare it unsigned (BUG-053).
+    wire [D-1:0] rd_trap_imm  = {{(D-16){rd_instruction[15]}}, rd_instruction[15:0]};
+    wire rd_is_trap_i = rd_instruction_valid && (rd_op == REGIMM)
+                        && (rd_instruction[20:19] == 2'b01) && (rd_instruction[18:16] != 3'b101)
+                        && (rd_instruction[18:16] != 3'b111);
+    logic rd_trap_i_cond;
+    always_comb begin
+        case (rd_instruction[18:16])
+            3'b000:  rd_trap_i_cond = ($signed(fwd_a_dat) >= $signed(rd_trap_imm)); // TGEI
+            3'b001:  rd_trap_i_cond = (fwd_a_dat >= rd_trap_imm);                   // TGEIU
+            3'b010:  rd_trap_i_cond = ($signed(fwd_a_dat) <  $signed(rd_trap_imm)); // TLTI
+            3'b011:  rd_trap_i_cond = (fwd_a_dat <  rd_trap_imm);                   // TLTIU
+            3'b100:  rd_trap_i_cond = (fwd_a_dat == rd_trap_imm);                   // TEQI
+            3'b110:  rd_trap_i_cond = (fwd_a_dat != rd_trap_imm);                   // TNEI
+            default: rd_trap_i_cond = 1'b0;
+        endcase
+    end
+
     // Reserved-instruction detect for unsupported opcode/funct patterns.
     logic rd_is_reserved_instr;
     always_comb begin
@@ -686,13 +706,25 @@ module mips32_1
                         || (rd_instruction[5:0] == TNE);
                     rd_is_reserved_instr = !special_func_supported;
                 end
-                REGIMM,
+                // REGIMM: the branches (rt = x00xx), the trap-immediates and SYNCI
+                // (rt = 11111); every other rt is reserved (BUG-053).
+                REGIMM: rd_is_reserved_instr = !((rd_instruction[19:18] == 2'b00)
+                                                 || rd_is_trap_i
+                                                 || (rd_instruction[20:16] == 5'b11111));
+                // SPECIAL2: MADD, MADDU, MUL, MSUB, MSUBU, CLZ, CLO. The core has no
+                // EJTAG, so SDBBP is reserved too (BUG-053).
+                SPECIAL2: rd_is_reserved_instr = !((rd_instruction[5:0] == 6'h00)
+                                                   || (rd_instruction[5:0] == 6'h01)
+                                                   || (rd_instruction[5:0] == 6'h02)
+                                                   || (rd_instruction[5:0] == 6'h04)
+                                                   || (rd_instruction[5:0] == 6'h05)
+                                                   || (rd_instruction[5:0] == 6'h20)
+                                                   || (rd_instruction[5:0] == 6'h21));
                 J, JAL,
                 BEQ, BNE, BLEZ, BGTZ,
                 ADDI, ADDIU, SLTI, SLTIU,
                 ANDI, ORI, XORI, LUI,
                 BEQL, BNEL, BLEZL, BGTZL,
-                SPECIAL2,
                 LB, LH, LW_OP, LWL, LWR, LBU, LHU,
                 SB, SH, SWL, SW, SWR,
                 LL, SC,
@@ -931,7 +963,7 @@ module mips32_1
             ex_eret           <= rd_is_eret;
             ex_icache_inval   <= rd_is_synci || rd_is_cache_iinv;
             ex_dcache_inval   <= rd_is_cache_dinv;
-            ex_trap           <= rd_is_trap_r && rd_trap_cond;
+            ex_trap           <= (rd_is_trap_r && rd_trap_cond) || (rd_is_trap_i && rd_trap_i_cond);
             ex_reserved_instr <= rd_is_reserved_instr;
             ex_valid          <= rd_instruction_valid;
             ex_ifault         <= rd_ifault        && rd_instruction_valid;
