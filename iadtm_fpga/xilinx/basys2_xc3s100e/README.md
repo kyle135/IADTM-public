@@ -11,8 +11,8 @@ Xilinx ISE board support for the Basys 2. The attached board's FPGA is an
 
 | Field | Value |
 | --- | --- |
-| **Status** | `blink` completes synthesis, place-and-route, timing, and bitstream generation |
-| **Maturity** | **Timing Closed** for `blink`; the console images and `io_demo` do not fit this device |
+| **Status** | `blink` completes synthesis, place-and-route, timing, and bitstream generation, and runs on the board (2026-11-23) |
+| **Maturity** | **Hardware Validated** for `blink`; the console images and `io_demo` do not fit this device |
 | **Project path** | `iadtm_fpga/xilinx/basys2_xc3s100e/` |
 | **Board** | Digilent Basys 2 |
 | **FPGA** | Xilinx Spartan-3E `XC3S100E-4CPG132` |
@@ -68,12 +68,20 @@ where a TG16 Vivado flow exists and NES/SMS wrappers remain to be added.
 
 | Target | Top | Board result | Constraints |
 | --- | --- | --- | --- |
-| `blink` | `blink_top` | Bitstream and timing pass | [`basys2_blink.ucf`](basys2_blink.ucf) |
+| `blink` | `blink_top` | Bitstream and timing pass; runs on the board (LEDs count) | [`basys2_blink.ucf`](basys2_blink.ucf) |
 | `io_demo` (disabled) | `fpga_top` | Does not fit: its retained XC3S250E result is 1,950 slices; this device has 960 | [`basys2.ucf`](basys2.ucf) |
 
 ## Implementation Results
 
-Re-run on 2026-10-31 from `8bd0f7e7` with `make TARGET=blink bit`.
+Re-run on 2026-11-23 from `1f9f3e0a` with `make TARGET=blink program`; the result
+matches the 2026-10-31 run from `8bd0f7e7`.
+
+### On the board
+
+On 2026-11-23 `make TARGET=blink program` loaded the image into the FPGA (not the
+Platform Flash). `djtgcfg` found the board as `Digilent Basys2-100` with
+the XC3S100E at scan-chain index 0 and the XCF02S at index 1, and reported
+"Programming succeeded". The LEDs count.
 
 | Target | Occupied slices | LUTs | Flip-flops | RAMB16 | Bonded I/O | Timing result |
 | --- | ---: | ---: | ---: | ---: | ---: | --- |
@@ -168,4 +176,5 @@ packages need a newer glibc than the host has. BitGen uses
 
 | Date | Commit | Change | Author |
 | --- | --- | --- | --- |
+| 2026-11-23 | _pending_ | First recorded run on the board: `make TARGET=blink program` loads `blink` over JTAG and the LEDs count. Build re-run from `1f9f3e0a` matches the 2026-10-31 result. | Kyle D. Gilsdorf |
 | 2026-10-31 | _pending_ | Closed `VER-003`. Re-ran the console images on ISE 14.7 for the XC3S250E and the XC3S100E: SMS reproduces its retained XC3S250E result and overfills the XC3S100E; NES and TG16 no longer pass XST. Re-ran `blink`. Updated this README to the XC3S100E and `blink`. | Kyle D. Gilsdorf |
