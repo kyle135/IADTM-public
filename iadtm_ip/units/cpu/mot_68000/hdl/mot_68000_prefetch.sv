@@ -12,10 +12,13 @@
 //      sequential program reads so the next opcode or extension word is already here
 //      when the sequencer asks, as the real chip's prefetch queue does.
 //
-//      Up to two words ahead of the last word served are kept: completed words wait in
-//      a two-entry FIFO, one read may be in flight, and one more may be requested
-//      (held until the arbiter grants it, which is back-to-back with the cycle in
-//      flight). A request is a hit when it matches the FIFO head's address and function
+//      Up to three words ahead of the last word served are kept, counting the read in
+//      flight: completed words wait in a three-entry FIFO, one read may be in flight,
+//      and one more may be requested (held until the arbiter grants it, which is
+//      back-to-back with the cycle in flight). Three, because an instruction is committed
+//      only when its whole prefix (up to three words) is here: with two, an instruction
+//      followed by a three-word one ran past its datasheet time while the third word was
+//      read (BUG-037). A request is a hit when it matches the FIFO head's address and function
 //      code. When the awaited word is still in flight (or requested) the answer waits
 //      for it. Anything else is a miss: the FIFO is flushed, a read in flight is
 //      dropped when it ends, and the requested word is fetched at once (a demand read
@@ -70,11 +73,11 @@ module mot_68000_prefetch
 );
 
     // Completed words, head first
-    logic        r_v0, r_v1;
-    logic [23:0] r_a0, r_a1;
-    logic [ 2:0] r_f0, r_f1;
-    logic        r_e0, r_e1;
-    logic [15:0] r_d0, r_d1;
+    logic        r_v0, r_v1, r_v2;
+    logic [23:0] r_a0, r_a1, r_a2;
+    logic [ 2:0] r_f0, r_f1, r_f2;
+    logic        r_e0, r_e1, r_e2;
+    logic [15:0] r_d0, r_d1, r_d2;
     // The read in flight
     logic        r_if_v, r_if_drop;
     logic [23:0] r_if_adr;
@@ -103,7 +106,7 @@ module mot_68000_prefetch
     logic        r_hit_q, r_hit_err_q;          // Registered answer to a hit
     logic [15:0] r_hit_dat_q;
     logic        w_if_live;                     // The read in flight will deliver a word
-    logic [ 1:0] w_cnt;
+    logic [ 2:0] w_cnt;
 
     logic        w_old_v;                       // A request from an earlier state is still waiting
 
@@ -133,10 +136,11 @@ module mot_68000_prefetch
     assign o_err     = (r_hit_q && r_hit_err_q) || (w_byp && i_bus_err);
     assign o_rdat    = w_byp ? i_bus_rdat : r_hit_dat_q;
 
-    logic        n_v0, n_v1, n_e0, n_e1;
-    logic [23:0] n_a0, n_a1;
-    logic [ 2:0] n_f0, n_f1;
-    logic [15:0] n_d0, n_d1;
+    logic        n_v0, n_v1, n_v2, n_e0, n_e1, n_e2;
+    logic [23:0] n_a0, n_a1, n_a2;
+    logic [ 2:0] n_f0, n_f1, n_f2;
+    logic [15:0] n_d0, n_d1, n_d2;
+    logic [ 2:0] n_cnt;
     logic        n_if_v, n_if_drop;
     logic [23:0] n_if_adr;
     logic [ 2:0] n_if_fc;
@@ -152,6 +156,7 @@ module mot_68000_prefetch
     always_comb begin : NEXT_STATE
         n_v0 = r_v0; n_a0 = r_a0; n_f0 = r_f0; n_e0 = r_e0; n_d0 = r_d0;
         n_v1 = r_v1; n_a1 = r_a1; n_f1 = r_f1; n_e1 = r_e1; n_d1 = r_d1;
+        n_v2 = r_v2; n_a2 = r_a2; n_f2 = r_f2; n_e2 = r_e2; n_d2 = r_d2;
         n_if_v = r_if_v; n_if_drop = r_if_drop; n_if_adr = r_if_adr; n_if_fc = r_if_fc;
         n_rq_v = r_rq_v; n_rq_dem = r_rq_dem; n_rq_adr = r_rq_adr; n_rq_fc = r_rq_fc;
         n_nx_v = r_nx_v; n_nx_adr = r_nx_adr; n_nx_fc = r_nx_fc;
@@ -159,7 +164,8 @@ module mot_68000_prefetch
         // A hit pops the head.
         if (w_hit) begin
             n_v0 = r_v1; n_a0 = r_a1; n_f0 = r_f1; n_e0 = r_e1; n_d0 = r_d1;
-            n_v1 = 1'b0;
+            n_v1 = r_v2; n_a1 = r_a2; n_f1 = r_f2; n_e1 = r_e2; n_d1 = r_d2;
+            n_v2 = 1'b0;
         end
 
         // A read of ours completed: keep its word unless it was dropped.
@@ -170,8 +176,10 @@ module mot_68000_prefetch
                     // Handed straight to the client
                 end else if (!n_v0) begin
                     n_v0 = 1'b1; n_a0 = r_if_adr; n_f0 = r_if_fc; n_e0 = i_bus_err; n_d0 = i_bus_rdat;
-                end else begin
+                end else if (!n_v1) begin
                     n_v1 = 1'b1; n_a1 = r_if_adr; n_f1 = r_if_fc; n_e1 = i_bus_err; n_d1 = i_bus_rdat;
+                end else begin
+                    n_v2 = 1'b1; n_a2 = r_if_adr; n_f2 = r_if_fc; n_e2 = i_bus_err; n_d2 = i_bus_rdat;
                 end
                 if (i_bus_err) n_nx_v = 1'b0;           // Nothing beyond a bad word
             end
@@ -187,9 +195,9 @@ module mot_68000_prefetch
         end
 
         // Hold or stop: withdraw a read-ahead that wasn't granted.
-        w_cnt = {1'b0, r_v0} + {1'b0, r_v1} + {1'b0, w_if_live};
+        w_cnt = {2'b0, r_v0} + {2'b0, r_v1} + {2'b0, r_v2} + {2'b0, w_if_live};
         w_withdraw = r_rq_v && !r_rq_dem && !i_bus_grant &&
-                     (i_stop || (i_hold && w_cnt != 2'd0) || (i_lim_v && r_rq_adr >= i_lim_adr));
+                     (i_stop || (i_hold && w_cnt != 3'd0) || (i_lim_v && r_rq_adr >= i_lim_adr));
         if (w_withdraw) begin
             n_rq_v = 1'b0;
             n_nx_adr = r_rq_adr;
@@ -197,7 +205,7 @@ module mot_68000_prefetch
 
         // A miss flushes everything and demands the word.
         if (w_miss) begin
-            n_v0 = 1'b0; n_v1 = 1'b0;
+            n_v0 = 1'b0; n_v1 = 1'b0; n_v2 = 1'b0;
             if (!i_bus_grant) begin
                 if (n_if_v) n_if_drop = 1'b1;
                 n_rq_v = 1'b1; n_rq_dem = 1'b1; n_rq_adr = w_req_adr; n_rq_fc = w_req_fc;
@@ -205,11 +213,11 @@ module mot_68000_prefetch
             n_nx_v = 1'b1; n_nx_adr = w_req_adr + 24'd2; n_nx_fc = w_req_fc;
         end
 
-        // Read ahead: up to two words beyond the last served, a second only if not held.
+        // Read ahead: up to three words beyond the last served, a second only if not held.
+        n_cnt   = {2'b0, n_v0} + {2'b0, n_v1} + {2'b0, n_v2} + {2'b0, n_if_v && !n_if_drop};
         n_allow = !i_stop && n_nx_v && !n_rq_v && !w_miss &&
                   !(i_lim_v && n_nx_adr >= i_lim_adr) &&
-                  (({1'b0, n_v0} + {1'b0, n_v1} + {1'b0, n_if_v && !n_if_drop}) < 2'd2) &&
-                  (({1'b0, n_v0} + {1'b0, n_v1} + {1'b0, n_if_v && !n_if_drop}) == 2'd0 || !i_hold);
+                  (n_cnt < 3'd3) && (n_cnt == 3'd0 || !i_hold);
         if (n_allow) begin
             n_rq_v = 1'b1; n_rq_dem = 1'b0; n_rq_adr = n_nx_adr; n_rq_fc = n_nx_fc;
             n_nx_adr = n_nx_adr + 24'd2;
@@ -220,6 +228,7 @@ module mot_68000_prefetch
         if (!i_rst_n) begin
             r_v0 <= 1'b0; r_a0 <= '0; r_f0 <= '0; r_e0 <= 1'b0; r_d0 <= '0;
             r_v1 <= 1'b0; r_a1 <= '0; r_f1 <= '0; r_e1 <= 1'b0; r_d1 <= '0;
+            r_v2 <= 1'b0; r_a2 <= '0; r_f2 <= '0; r_e2 <= 1'b0; r_d2 <= '0;
             r_if_v <= 1'b0; r_if_drop <= 1'b0; r_if_adr <= '0; r_if_fc <= '0;
             r_rq_v <= 1'b0; r_rq_dem <= 1'b0; r_rq_adr <= '0; r_rq_fc <= '0;
             r_nx_v <= 1'b0; r_nx_adr <= '0; r_nx_fc <= '0;
@@ -228,6 +237,7 @@ module mot_68000_prefetch
         end else begin
             r_v0 <= n_v0; r_a0 <= n_a0; r_f0 <= n_f0; r_e0 <= n_e0; r_d0 <= n_d0;
             r_v1 <= n_v1; r_a1 <= n_a1; r_f1 <= n_f1; r_e1 <= n_e1; r_d1 <= n_d1;
+            r_v2 <= n_v2; r_a2 <= n_a2; r_f2 <= n_f2; r_e2 <= n_e2; r_d2 <= n_d2;
             r_if_v <= n_if_v; r_if_drop <= n_if_drop; r_if_adr <= n_if_adr; r_if_fc <= n_if_fc;
             r_rq_v <= n_rq_v; r_rq_dem <= n_rq_dem; r_rq_adr <= n_rq_adr; r_rq_fc <= n_rq_fc;
             r_nx_v <= n_nx_v; r_nx_adr <= n_nx_adr; r_nx_fc <= n_nx_fc;

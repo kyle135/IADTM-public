@@ -12,7 +12,3 @@ jmp abs.L | 2
 jsr abs.L | 2
 rtr | 3
 rte | 3
-# A three-word instruction (DIVx abs.L) after a one-word one: only two words are read ahead, so the
-# third is fetched while the short instruction runs, and that takes a little longer than it does.
-divu abs.L | 2
-divs abs.L | 2

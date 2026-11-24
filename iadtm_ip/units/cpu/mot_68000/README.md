@@ -90,12 +90,11 @@ is the history of how each piece landed; this section is the to-do list.
 
 ### 3. Later gates
 
-- **Open from Gates 12 and 13** (both complete; see Gate Definitions). Gate 13 has nine
+- **Open from Gates 12 and 13** (both complete; see Gate Definitions). Gate 13 has seven
   documented
   exceptions to the datasheet table, all listed in `sw/timing_known.txt` and explained under
   [Cycle Timing (Gate 13)](#cycle-timing-gate-13): the instruction's destination can't be
-  fetched early enough for a register-indirect jump or a pulled return address, and a
-  three-word instruction after a one-word one. Exception, interrupt, STOP and RESET
+  fetched early enough for a register-indirect jump or a pulled return address. Exception, interrupt, STOP and RESET
   windows are governed by the table but have no cases in the cycle regression yet.
 - **Gate 14:** prefetch-queue fidelity.
 - **Gate 15:** multi-cause exception priority (e.g. a trace owed by an instruction
@@ -910,7 +909,7 @@ order they should be tackled.
 | Verification | Gate 10 complete. `make regression` runs every unit bench, the EA bench, the `sw/` software regression and `mot_68000_tb` in one target (Verilator). `sw/` assembles self-checking 68000 programs with vasm and runs them on `hvl/mot_68000_program_tb.sv` (pass/fail read from the trap vector fetched): 17 directed tests plus a functional test (all of them in one program) run with zero waits, wait states, and bus-arbitration noise; the bench's I/O window supplies timed interrupts and monitors `/RESET`. The third-party MCL68 opcode test runs clean (Verilator build of the bench, 23 documented errata). | Golden-reference instruction vectors (Gate 17). | Met: one `make` target runs the full suite green; it gates every later change. |
 | Synthesis | Gate 11 complete. `make gate11`: zero-warning Verilator `-Wall` lint; sv2v conversion; Yosys mapped to OSU018 with OpenSTA; ISE 14.7 implementation on the ML505's XC5VLX50T; and the software regression on both sv2v's output and the OSU018 gate-level netlist. Both targets meet a 30 ns `i_clk` (16.67 MHz CPU clock). | Place and route for OSU018; I/O timing once the board wrapper exists (Gate 12). | Met: zero lint warnings; mapped netlists meet timing at the target CPU clock; area and timing documented under [Synthesis Results](#synthesis-results). |
 | System bring-up | Gate 12 complete. `hdl/mot_68000_system.sv` wraps the core in a 68000-style system: ROM `$000000`-`$00FFFF` (writes answer through the `/BERR` watchdog), RAM `$100000`-`$10FFFF`, and an I/O window at `$F00000` (console, GPIO, a timer with a level-5 autovectored interrupt, an external level-2 request, a result register), per-region `/DTACK` wait states, a 32-clock `/BERR` watchdog, and `/VPA` autovector for interrupt acknowledge. `hvl/mot_68000_system_tb.sv` checks the reset-vector reads, the first fetch at the reset PC, PC progress to `STOP`, console text, RAM contents, the GPIO byte lane, the `/BERR` and IACK counts and the pass code. Two programs in `sw/system/` run on it: `sys_smoke` (every kind of access, an interrupt, a bus error) and `sys_primes` (sieve; prints the primes). `make gate12`. | A board wrapper with real I/O timing and constraints (the pad-level work in `iadtm_fpga/`). | Met: both programs reach their pass code with every check (reset vector, PC progress, bus side effects) green. |
-| Cycle timing | Gate 13 complete, with documented exceptions. Every instruction takes the clocks the MC68000 User's Manual (section 8) gives for its form: `hdl/mot_68000_cycle_table.sv` is the table (EA times, MOVE source plus destination, shifts by count, MOVEM by register count, BCHG/BCLR/BSET by bit, MULx and DIVx from the operands through `mot_68000_muldiv.sv`'s J. Cwik cycle counts, DBcc/Bcc/Scc by outcome, and the exception times), and a timing governor in `mot_68000.sv` holds the next instruction until the current one has run its table time. The bus cycles themselves run back to back (`mot_68000_bus_cycle_unit.sv`, `_arbiter`, `_operand_unit`, `_stack_unit`, `_prefetch`, `_fetch_sequencer` request the next cycle in the state the last one ends). `make gate13` measures 1,606 cases. | Nine cases exceed the table by 1-3 clocks (`sw/timing_known.txt`, see [Cycle Timing (Gate 13)](#cycle-timing-gate-13)); cycle cases for exceptions, interrupts, STOP and RESET; Gate 14 (prefetch-queue fidelity); synthesis of the changed RTL (see Remaining Work). | Met except as listed: 1,597 of 1,606 cases equal the datasheet exactly; the other nine are pinned to their measured excess. |
+| Cycle timing | Gate 13 complete, with documented exceptions. Every instruction takes the clocks the MC68000 User's Manual (section 8) gives for its form: `hdl/mot_68000_cycle_table.sv` is the table (EA times, MOVE source plus destination, shifts by count, MOVEM by register count, BCHG/BCLR/BSET by bit, MULx and DIVx from the operands through `mot_68000_muldiv.sv`'s J. Cwik cycle counts, DBcc/Bcc/Scc by outcome, and the exception times), and a timing governor in `mot_68000.sv` holds the next instruction until the current one has run its table time. The bus cycles themselves run back to back (`mot_68000_bus_cycle_unit.sv`, `_arbiter`, `_operand_unit`, `_stack_unit`, `_prefetch`, `_fetch_sequencer` request the next cycle in the state the last one ends). `make gate13` measures 1,606 cases. | Seven cases exceed the table by 1-3 clocks (`sw/timing_known.txt`, see [Cycle Timing (Gate 13)](#cycle-timing-gate-13)); cycle cases for exceptions, interrupts, STOP and RESET; Gate 14 (prefetch-queue fidelity); synthesis of the changed RTL (see Remaining Work). | Met except as listed: 1,599 of 1,606 cases equal the datasheet exactly; the other seven are pinned to their measured excess. |
 
 ### Staged Design Gates
 
@@ -1511,10 +1510,10 @@ combination (e.g. `MOVE.W Dn,Dn` = 4 cycles, `MOVE.L (An)+,Dn` = 12 cycles,
 insertion of `/DTACK` wait states and the read-modify-write cycle's internal
 hold time. Success criteria: a per-instruction cycle-count table, checked
 against the datasheet, matches simulation for every implemented opcode across
-every addressing mode it supports. **Complete, with nine documented exceptions**:
+every addressing mode it supports. **Complete, with seven documented exceptions**:
 `hdl/mot_68000_cycle_table.sv` is the table, `sw/cycle_table.py` the independent
 datasheet model, and `make gate13` (`sw/timing_regression.py`) runs 1,606 cases
-on the program bench; 1,597 equal the datasheet exactly and the nine others
+on the program bench; 1,599 equal the datasheet exactly and the seven others
 (`sw/timing_known.txt`) are pinned to their measured excess of 1-3 clocks. See
 [Cycle Timing (Gate 13)](#cycle-timing-gate-13).
 
@@ -1533,9 +1532,10 @@ check first). `make timing_probe` runs it. It is a diagnosis tool, not part of
 `regression`: it always exits 0 and prints no PASS line. `make gate13` is the pass/fail
 timing check.
 
-On the current RTL, 42 of the 43 cases match. `ADDI.W #imm,Dn` takes 10 clocks
-after `SUBQ.W`, against the datasheet's 8 (`BUG-037`); `make gate13` measures it after
-another `ADDI.W` and gets 8. Until revision 1.23 the bench credited each interval to the
+On the current RTL, all 43 cases match. Until revision 1.24 `ADDI.W #imm,Dn` took 10
+clocks here against the datasheet's 8 (`BUG-037`): it is followed by the three-word
+`ADDI.L`, and the read-ahead, then two words deep, had to read `ADDI.L`'s last word during
+`ADDI.W`. Until revision 1.23 the bench credited each interval to the
 next instruction, so its earlier reports put most results one row late.
 
 The first run of that harness shows the gap Gate 13 has to close: before any
@@ -1757,8 +1757,9 @@ next state:
   its write (the write data comes from the read data in that same state).
 - `mot_68000_stack_unit.sv` requests each next cycle of a push, pop, vector fetch or
   reset load as the last one ends.
-- `mot_68000_prefetch.sv` (new) reads instruction words ahead of the fetch sequencer, two
-  words plus one in flight, hands a waiting client a word the state it arrives, requests a
+- `mot_68000_prefetch.sv` (new) reads instruction words ahead of the fetch sequencer, up to
+  three words counting the one in flight (an instruction is committed only once its whole
+  prefix, up to three words, is here), hands a waiting client a word the state it arrives, requests a
   demand read the state a miss is found, and stops reading ahead past a branch, jump, call
   or return (`o_flow_end` from the fetch controller). `mot_68000_fetch_sequencer.sv`
   requests each word in the state that decides it.
@@ -1775,7 +1776,7 @@ instruction's retire (`+COMMITS`); a case's time is the gap from the third copy 
 fourth. Branches and jumps land past a run of NOPs so that the destination really has to be
 fetched. `sw/timing_known.txt` pins the exceptions.
 
-**Results.** 1,597 of 1,606 cases equal the datasheet exactly. The nine exceptions exceed it
+**Results.** 1,599 of 1,606 cases equal the datasheet exactly. The seven exceptions exceed it
 by 1-3 clocks:
 
 | Case | Datasheet | Measured | Why |
@@ -1784,7 +1785,6 @@ by 1-3 clocks:
 | `jmp abs.L`, `jsr abs.L` | 12, 20 | +2 | The same, with a prefix of three words. |
 | `rtr`, `rte` | 44, 48 | +3 | The return address is only known when it has been pulled. |
 | `bsr.w` + `rts` | 44 | +1 | The same, for the pair. |
-| `divu abs.L`, `divs abs.L` | 140, 154 | +2 | A three-word instruction after a one-word one: only two words are read ahead, and the third is fetched while the one-word instruction runs, which takes a little longer than it does. |
 
 Everything else a jump or call does matches, including `bsr.s` + `rts`, because the
 destination is known from the instruction itself.
@@ -1799,7 +1799,7 @@ destination is known from the instruction itself.
   functionally with 0, 1 and 2 wait states (the cycle cases run with none).
 - Exception, interrupt, STOP and RESET windows follow the table but are not covered by cases
   in the cycle regression yet.
-- The prefetch queue is deeper than the 68000's (two words and one in flight, against one),
+- The prefetch queue is deeper than the 68000's (three words counting the one in flight, against one),
   so self-modifying code that rewrites the next instructions sees stale words for a few more
   instructions than on the chip, and a program that writes each instruction into memory just
   ahead of its fetch needs the core's `READ_AHEAD = 0` parameter (the three oldest benches
@@ -1886,6 +1886,7 @@ after `git commit`.
 
 | Rev | Date | Commit | Summary | Resolved Issues |
 | --- | ---- | ------ | ------- | --------------- |
+| 1.24 | 2026-11-24 | _pending_ | **Closed `BUG-037`: the read-ahead is three words deep.** `ADDI.W #imm,Dn` took 10 clocks in `timing_probe`, not 8, because of the instruction after it, not the one before: an instruction is committed only once its whole prefix has arrived, and the three-word `ADDI.L` that follows needed a third word the two-word read-ahead hadn't fetched yet (with a `NOP` in between, the `NOP` took 6). `mot_68000_prefetch.sv` now keeps three words ahead (a third FIFO entry). `timing_probe` matches all 43 cases; `make gate13` now has `divu abs.L` and `divs abs.L` exact too (the same cause), so `sw/timing_known.txt` drops them: 1,599 of 1,606 exact, seven exceptions. | `BUG-037` |
 | 1.23 | 2026-11-08 | _pending_ | **`timing_probe` attribution fixed.** A retire edge marks the start of an instruction, so `hvl/mot_68000_timing_tb.sv` now uses the first edge only to start the count and credits each later interval to the instruction before it. 42 of 43 cases now match the datasheet; `ADDI.W #imm,Dn` after `SUBQ.W` takes 10 clocks, not 8 (`BUG-037`). |
 | 1.22 | 2026-11-07 | _pending_ | **Restored the passing baseline after merge `6e86a911`.** The merge kept Gate 14 step 2's queue wiring but dropped `FETCH_AHEAD_STATE`, leaving `w_pfq_pop` undriven, so no instruction reached the core and the PC stuck at `$000008`. The queue is now the step 1 pass-through (`w_pfq_pop` = 1, `w_pfq_flush` = 0). The merge also dropped the load of `r_shift_cnt`, so a register shift with a non-zero count never left `X_SHF`; the stall is removed because the Gate 13 cycle table already times shifts. The unused fetch-ahead nets and `u_decoder_early` are removed, which clears `gate11_lint`. `make regression` passes with ccache off and the checked-in vasm run through a newer loader; `gate13` reports 1606 cases, 9 slower and 0 faster than the datasheet. The Makefile now sets `CCACHE_DISABLE`. | `VER-017` |
 | 1.21 | 2026-10-09 | `49d463e9` | **Gate 13 complete: cycle-accurate timing, with nine documented exceptions.** `mot_68000_cycle_table.sv` (the User's Manual's times by opcode, operand and outcome; exception times by vector) and a timing governor in `mot_68000.sv` that holds the next instruction, and any trace, interrupt or address error taken at the boundary, until the instruction has run its table time; `/DTACK` wait clocks add to it. `mot_68000_muldiv.sv` counts MULx/DIVx clocks from the operands (Cwik). The bus now runs back to back: the bus unit accepts a request in S7 and starts the next cycle at once, the arbiter holds and grants in S7, the operand unit chains a read-modify-write or MOVE with no idle clock and a long's two words, the stack unit chains its pushes, pops and vector fetches, and a new `mot_68000_prefetch.sv` reads two words ahead (stopping at the end of a branch), hands a word over the state it arrives and requests a demand read the state a miss is found; the fetch sequencer requests each word in the state that decides it, and a BSR/JSR fetches its destination while the return address is pushed. A fetch takes its function code from the S bit an SR write in the same state is setting (found by the interrupt bench). `sw/cycle_table.py` (the datasheet model, 1,606 cases) and `sw/timing_regression.py` (`make gate13`, measured from the program bench's `+COMMITS` log; `sw/timing_known.txt` pins the nine exceptions of 1-3 clocks: register-indirect and absolute-long `jmp`/`jsr`, `rtr`, `rte`, `bsr.w`+`rts`, `divu`/`divs abs.L`). New core parameter `READ_AHEAD` (the three oldest benches write each instruction just ahead of its fetch and set it to 0). The Gate 11 synthesis flows were not available and have not been re-run; lint is clean. | _none_ |
