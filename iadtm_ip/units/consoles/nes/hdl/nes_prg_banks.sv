@@ -36,11 +36,30 @@ module nes_prg_banks
     // than threaded through as a string parameter from nes_cart/nes_mapper0) because
     // Quartus doesn't reliably propagate string parameter overrides into a $readmemh
     // call across more than one level of instantiation.
+    // The generated macro is a bare file name, and the image sits beside this file.
+    // Quartus looks for it there; Verilator opens it relative to its working
+    // directory, so it is given this file's directory first.
     logic [7:0] r_mem [0:TOTAL_BYTES-1];
 
+`ifdef VERILATOR
+    function automatic string hdl_path(input string name);
+        string here = `__FILE__;
+        if ((name.len() > 0) && (name[0] == "/"))
+            return name;
+        for (int i = here.len() - 1; i >= 0; i--)
+            if (here[i] == "/")
+                return {here.substr(0, i), name};
+        return name;
+    endfunction
+
+    initial begin
+        $readmemh(hdl_path(`NES_CART_PRG_INIT_FILE), r_mem);
+    end
+`else
     initial begin
         $readmemh(`NES_CART_PRG_INIT_FILE, r_mem);
     end
+`endif
 
     // A plain continuous assignment (not always_comb) avoids XST rejecting the
     // memory array r_mem as a sensitivity-list item.

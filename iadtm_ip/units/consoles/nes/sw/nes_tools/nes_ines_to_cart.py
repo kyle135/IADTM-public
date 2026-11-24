@@ -165,8 +165,10 @@ def main() -> int:
         f"`define NES_CART_MIRROR_VERTICAL {int(mirror_vertical)}",
         f"`define NES_CART_FOUR_SCREEN {int(four_screen)}",
         f"`define NES_CART_PRG_RAM_INIT {int(args.save_file is not None or has_trainer)}",
-        f'`define NES_CART_PRG_RAM_INIT_FILE "{prg_ram_hex_output.resolve().as_posix()}"',
-        f'`define NES_CART_PRG_INIT_FILE "{prg_hex_output.resolve().as_posix()}"',
+        # Bare names, so the tracked header is the same in every checkout. The images
+        # sit beside nes_cart.sv and nes_prg_banks.sv, which resolve them there.
+        f'`define NES_CART_PRG_RAM_INIT_FILE "{prg_ram_hex_output.name}"',
+        f'`define NES_CART_PRG_INIT_FILE "{prg_hex_output.name}"',
     ]
     args.output.write_text("\n".join(cart_lines) + "\n", encoding="ascii")
 

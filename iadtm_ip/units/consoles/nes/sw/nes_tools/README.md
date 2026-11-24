@@ -15,6 +15,14 @@ python3 nes_ines_to_cart.py game.nes --save-file game.sav \
   --manifest ../out/nes_rom_manifest.txt
 ```
 
+The PRG images (`nes_prg_data.hex`, `nes_prg_ram_data.hex`) are written beside
+`--output`, and `nes_cart_data.svh` names them without a directory, so the
+tracked header is the same in every checkout. Keep `--output` in
+`iadtm_ip/units/consoles/nes/hdl`: `nes_cart.sv` and `nes_prg_banks.sv` look for
+the images in their own directory. Quartus does that by itself. Under
+Verilator, which opens files relative to its working directory, they prefix the
+directory of their own source file.
+
 `nes_save_ram.py` converts between raw 8 KiB `.sav` data and the exact-size
 readmemh image used by the cartridge RTL:
 

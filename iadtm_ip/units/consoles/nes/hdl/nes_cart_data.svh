@@ -11,5 +11,5 @@
 `define NES_CART_MIRROR_VERTICAL 0
 `define NES_CART_FOUR_SCREEN 0
 `define NES_CART_PRG_RAM_INIT 0
-`define NES_CART_PRG_RAM_INIT_FILE "/NAS/users/kgilsdorf/IADTM/iadtm_ip/units/consoles/nes/hdl/nes_prg_ram_data.hex"
-`define NES_CART_PRG_INIT_FILE "/NAS/users/kgilsdorf/IADTM/iadtm_ip/units/consoles/nes/hdl/nes_prg_data.hex"
+`define NES_CART_PRG_RAM_INIT_FILE "nes_prg_ram_data.hex"
+`define NES_CART_PRG_INIT_FILE "nes_prg_data.hex"

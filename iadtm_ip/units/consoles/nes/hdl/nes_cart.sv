@@ -118,11 +118,31 @@ module nes_cart #(
     //-----------------------------------------------------------------------------------
     // Sequential Logic
     //-----------------------------------------------------------------------------------
+    // The generated default is a bare file name for the image beside this file,
+    // where Quartus looks for it. Verilator opens files relative to its working
+    // directory, so it gets this file's directory first; an override (a bench's
+    // own save image) is used as given.
+`ifdef VERILATOR
+    function automatic string hdl_path(input string name);
+        string here = `__FILE__;
+        if ((name != `NES_CART_PRG_RAM_INIT_FILE) || ((name.len() > 0) && (name[0] == "/")))
+            return name;
+        for (int i = here.len() - 1; i >= 0; i--)
+            if (here[i] == "/")
+                return {here.substr(0, i), name};
+        return name;
+    endfunction
+`endif
+
     initial begin
         for (int idx = 0; idx < 8192; idx = idx + 1)
             r_prg_ram[idx] = 8'h00;
         if (PRG_RAM_INIT)
+`ifdef VERILATOR
+            $readmemh(hdl_path(PRG_RAM_INIT_FILE), r_prg_ram);
+`else
             $readmemh(PRG_RAM_INIT_FILE, r_prg_ram);
+`endif
     end
 
     always_ff @(posedge i_clk) begin

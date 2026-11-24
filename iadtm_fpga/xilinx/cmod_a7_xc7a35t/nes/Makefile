@@ -76,8 +76,44 @@ NES_MATH_HDL_SRCS := $(IADTM_IP_DIRECTORY)/units/math/hdl/math_common_pkg.sv \
 	$(shell find $(IADTM_IP_DIRECTORY)/units/math/fixed_point -type f -path '*/hdl/*.sv' | sort)
 NES_CPU_SW_DIR := $(IADTM_IP_DIRECTORY)/units/cpu/mos_6502/sw
 
+# Files nes_rom writes. nes_cart_data.svh, nes_chr_rom_data.svh,
+# nes_chr_rom_init.svh and nes_prg_data.hex are tracked (bounce_ball.nes).
+NES_GENERATED_FILES := $(NES_ROM_OUT) \
+	$(IADTM_CONSOLE_DIR)/hdl/nes_prg_data.hex \
+	$(IADTM_CONSOLE_DIR)/hdl/nes_prg_ram_data.hex \
+	$(IADTM_CONSOLE_DIR)/hdl/nes_chr_rom_data.svh \
+	$(IADTM_CONSOLE_DIR)/hdl/nes_chr_rom_init.svh \
+	$(NES_ROM_MANIFEST)
+
+# NES_PRESERVE_GENERATED: shell prologue for check targets that embed their
+# own ROM. It copies NES_GENERATED_FILES aside and restores them byte for byte
+# when the recipe's shell exits, pass or fail. Regenerating from
+# bounce_ball.nes instead would write this checkout's absolute path into the
+# tracked nes_cart_data.svh. Each use gets its own backup directory, so nested
+# uses (nes_gate_w_check -> nes_mapper4_integrated_check) do not collide. The
+# restore copies without -p so the files get a new mtime, which makes later
+# incremental builds rebuild against the restored ROM.
+define NES_PRESERVE_GENERATED
+	mkdir -p "$(IADTM_CONSOLE_DIR)/sw/out"; \
+	nes_backup_dir=$$(mktemp -d "$(IADTM_CONSOLE_DIR)/sw/out/.generated_backup.XXXXXX"); \
+	for generated_file in $(NES_GENERATED_FILES); do \
+		if [[ -f "$$generated_file" ]]; then cp "$$generated_file" "$$nes_backup_dir/"; fi; \
+	done; \
+	nes_restore_generated() { \
+		restore_status=0; \
+		for generated_file in $(NES_GENERATED_FILES); do \
+			backup_file="$$nes_backup_dir/$$(basename "$$generated_file")"; \
+			if [[ -f "$$backup_file" ]]; then cp "$$backup_file" "$$generated_file" || restore_status=1; \
+			else rm -f "$$generated_file" || restore_status=1; fi; \
+		done; \
+		rm -rf -- "$${nes_backup_dir:?}" || restore_status=1; \
+		return $$restore_status; \
+	}; \
+	trap 'command_status=$$?; nes_restore_generated || command_status=1; exit $$command_status' EXIT
+endef
+
 .PHONY: all build clean help \
-	nes_build nes_from_src nes_hello nes_color nes_color_video nes_bounce nes_bounce_video nes_level_a nes_level_a_plus nes_level_b nes_level_c nes_level_c_plus nes_level_d nes_level_d_plus nes_level_e nes_level_f nes_level_g nes_level_h nes_level_i nes_level_j nes_level_k nes_level_l nes_level_m nes_level_n nes_level_o nes_level_p nes_level_p_plus nes_level_q nes_gate_s_check nes_gate_t_check nes_gate_u_check nes_gate_v_check nes_gate_w_check nes_gate_w_record nes_compat_check nes_trace_parity_check nes_joypad_check nes_oam_check nes_oam_dma_check nes_dmc_dma_check nes_interrupt_check nes_ppu_regs_check nes_ppu_timing_check nes_four_screen_check nes_cart_persistence_check nes_rom nes_ci nes_sim nes_sim_smoke nes_sim_video nes_sprite_check nes_audio_check nes_cart_check nes_mapper1_check nes_mapper2_check nes_mapper3_check nes_mapper7_check nes_mapper4_integrated_check
+	nes_build nes_from_src nes_hello nes_color nes_color_video nes_bounce nes_bounce_video nes_level_a nes_level_a_plus nes_level_b nes_level_c nes_level_c_plus nes_level_d nes_level_d_plus nes_level_e nes_level_f nes_level_g nes_level_h nes_level_i nes_level_j nes_level_k nes_level_l nes_level_m nes_level_n nes_level_o nes_level_p nes_level_p_plus nes_level_q nes_gate_s_check nes_gate_t_check nes_gate_u_check nes_gate_v_check nes_gate_w_check nes_gate_w_state_check nes_gate_w_record nes_gate_u_window_check nes_compat_check nes_trace_parity_check nes_joypad_check nes_oam_check nes_oam_dma_check nes_dmc_dma_check nes_interrupt_check nes_ppu_regs_check nes_ppu_timing_check nes_four_screen_check nes_cart_persistence_check nes_rom nes_ci nes_sim nes_sim_smoke nes_sim_video nes_sprite_check nes_audio_check nes_cart_check nes_mapper1_check nes_mapper2_check nes_mapper3_check nes_mapper7_check nes_mapper4_integrated_check
 
 nes_dislplay: fpga_display
 
@@ -220,12 +256,18 @@ nes_gate_t_check:
 	$(MAKE) nes_dmc_dma_check
 	$(MAKE) nes_interrupt_check
 
-nes_gate_u_check:
+# nes_gate_u_window_check: the Gate U APU bench alone (frame-sequencer edges,
+# channel units, DMC, mixer, and the fixed 256-cycle pulse-window hash).
+# nes_gate_w_check uses it as its audio-window part.
+nes_gate_u_window_check:
 	@rm -rf obj_dir_nes_gate_u
 	$(VERILATOR_DIRECT) -sv $(VERILATOR_TIMING) -Wno-fatal --Mdir obj_dir_nes_gate_u --top-module nes_apu_gate_u_tb -I$(IADTM_CONSOLE_DIR)/hdl --binary \
 		$(IADTM_CONSOLE_DIR)/hdl/nes_apu.sv \
 		$(IADTM_CONSOLE_DIR)/hvl/nes_apu_gate_u_tb.sv
 	./obj_dir_nes_gate_u/Vnes_apu_gate_u_tb
+
+nes_gate_u_check:
+	$(MAKE) nes_gate_u_window_check
 	$(MAKE) nes_audio_check
 	$(MAKE) nes_dmc_dma_check
 	$(MAKE) nes_interrupt_check
@@ -271,9 +313,15 @@ nes_level_o:
 	$(MAKE) nes_level_n
 	$(MAKE) nes_compat_check
 
-nes_compat_check: nes_hello nes_color nes_bounce
+# The demo ROMs are built here rather than through nes_hello/nes_color/
+# nes_bounce prerequisites: those embed their ROM, and they would run before
+# NES_PRESERVE_GENERATED takes its copy.
+nes_compat_check:
 	@set -e; \
-	trap '$(MAKE) nes_rom NES_ROM="$(abspath $(NES_BOUNCE_ROM))" >/dev/null' EXIT; \
+	$(NES_PRESERVE_GENERATED); \
+	cl65 -t nes -O -o "$(NES_HELLO_ROM)" "$(NES_HELLO_SRC)"; \
+	cl65 -t nes -O -o "$(NES_COLOR_ROM)" "$(NES_COLOR_SRC)"; \
+	cl65 -t nes -O -o "$(NES_BOUNCE_ROM)" "$(NES_BOUNCE_SRC)"; \
 	for rom in "$(abspath $(NES_HELLO_ROM))" \
 	           "$(abspath $(NES_COLOR_ROM))" \
 	           "$(abspath $(NES_PUBLIC_DOMAIN_ROM))" \
@@ -296,7 +344,7 @@ nes_trace_parity_check:
 	@mkdir -p $(IADTM_CONSOLE_DIR)/sw/out
 	cl65 -t nes -O -o "$(NES_SMOKE_ROM)" "$(NES_SMOKE_SRC)"
 	@set -e; \
-	trap '$(MAKE) nes_rom NES_ROM="$(abspath $(NES_BOUNCE_ROM))" >/dev/null' EXIT; \
+	$(NES_PRESERVE_GENERATED); \
 	$(MAKE) nes_sim NES_ROM="$(abspath $(NES_SMOKE_ROM))" \
 		NES_SIM_ARGS="+sim_cycles=$(NES_PARITY_CYCLES) +min_unique_fetches=6 +require_pc_progress=1 +require_ram_write_check=1 +expected_write_addr=0002 +expected_write_data=5A +min_fetches=500000 +min_bus_writes=100000 +reference_trace=$(abspath $(NES_PARITY_TRACE)) +reference_trace_entries=64"
 
@@ -334,7 +382,7 @@ nes_gate_w_record:
 	@mkdir -p $(IADTM_CONSOLE_DIR)/sw/out $(dir $(NES_GATE_W_STATE_TRACE))
 	cl65 -t nes -O -o "$(NES_SMOKE_ROM)" "$(NES_SMOKE_SRC)"
 	@set -e; \
-	trap '$(MAKE) nes_rom NES_ROM="$(abspath $(NES_BOUNCE_ROM))" >/dev/null' EXIT; \
+	$(NES_PRESERVE_GENERATED); \
 	$(MAKE) nes_rom NES_ROM="$(abspath $(NES_SMOKE_ROM))"; \
 	$(NES_GATE_W_BUILD); \
 	NES_RESET_VEC=$$(sed -n 's/^reset_vector=0x//p' "$(NES_ROM_MANIFEST)" | head -n1); \
@@ -351,16 +399,39 @@ nes_gate_w_record:
 		"$(NES_PARITY_CYCLES)" "$(NES_GATE_W_ENTRIES)" "$$frame_crc32" "$$nmi_edges" "$$irq_edges" > $(NES_GATE_W_MANIFEST); \
 	echo "INFO: wrote $(NES_GATE_W_STATE_TRACE) and $(NES_GATE_W_MANIFEST)"
 
-# nes_gate_w_check: Gate W (System Golden Parity). Replays the smoke ROM and
-# compares, in one command, the per-fetch PC/opcode/PPU-dot/PPU-scanline/
-# NMI-edge/IRQ-edge golden-state trace plus the whole-frame CRC32 and total
-# NMI/IRQ edge counts against the committed reference artifacts. A mismatch
-# fails on the first divergent trace entry, identifying the divergent cycle.
+# nes_gate_w_check: Gate W (System Golden Parity), one command for all three
+# golden comparisons. Each part runs even if an earlier one fails; the summary
+# names each failing subsystem, and its log above carries the first divergence.
+#   cpu/ppu/irq  nes_gate_w_state_check: smoke ROM golden-state trace, frame
+#                CRC32, NMI/IRQ edge counts
+#   mapper       nes_mapper4_integrated_check: Gate R MMC3 ROM through the full
+#                nes top (PRG/CHR windows, mirroring, A12 IRQ, vector entry)
+#   audio        nes_gate_u_window_check: Gate U APU bench and fixed 256-cycle
+#                pulse-window hash
 nes_gate_w_check:
+	@failed=""; \
+	echo "GATE_W: [cpu/ppu/irq] nes_gate_w_state_check"; \
+	$(MAKE) nes_gate_w_state_check || failed="$$failed cpu/ppu/irq(nes_gate_w_state_check)"; \
+	echo "GATE_W: [mapper] nes_mapper4_integrated_check"; \
+	$(MAKE) nes_mapper4_integrated_check || failed="$$failed mapper(nes_mapper4_integrated_check)"; \
+	echo "GATE_W: [audio] nes_gate_u_window_check"; \
+	$(MAKE) nes_gate_u_window_check || failed="$$failed audio(nes_gate_u_window_check)"; \
+	if [[ -n "$$failed" ]]; then \
+		echo "FAIL: NES Gate W golden parity; divergent subsystem(s):$$failed"; \
+		exit 1; \
+	fi; \
+	echo "PASS: NES Gate W golden parity (cpu/ppu/irq state trace, mapper, audio window)"
+
+# nes_gate_w_state_check: replays the smoke ROM and compares the per-fetch
+# PC/opcode/PPU-dot/PPU-scanline/NMI-edge/IRQ-edge golden-state trace plus the
+# whole-frame CRC32 and total NMI/IRQ edge counts against the committed
+# reference artifacts. A mismatch fails on the first divergent trace entry,
+# identifying the divergent cycle.
+nes_gate_w_state_check:
 	@mkdir -p $(IADTM_CONSOLE_DIR)/sw/out
 	cl65 -t nes -O -o "$(NES_SMOKE_ROM)" "$(NES_SMOKE_SRC)"
 	@set -e; \
-	trap '$(MAKE) nes_rom NES_ROM="$(abspath $(NES_BOUNCE_ROM))" >/dev/null' EXIT; \
+	$(NES_PRESERVE_GENERATED); \
 	$(MAKE) nes_rom NES_ROM="$(abspath $(NES_SMOKE_ROM))"; \
 	$(NES_GATE_W_BUILD); \
 	NES_RESET_VEC=$$(sed -n 's/^reset_vector=0x//p' "$(NES_ROM_MANIFEST)" | head -n1); \
@@ -378,25 +449,7 @@ nes_gate_w_check:
 
 nes_mapper4_integrated_check:
 	@set -e; \
-	backup_dir="$(IADTM_CONSOLE_DIR)/sw/out/.mmc3_gate_r_backup"; \
-	generated_files="$(NES_ROM_OUT) $(IADTM_CONSOLE_DIR)/hdl/nes_prg_data.hex $(IADTM_CONSOLE_DIR)/hdl/nes_chr_rom_data.svh $(IADTM_CONSOLE_DIR)/hdl/nes_chr_rom_init.svh $(NES_ROM_MANIFEST)"; \
-	rm -rf "$$backup_dir"; \
-	mkdir -p "$$backup_dir"; \
-	for generated_file in $$generated_files; do \
-		if [[ -f "$$generated_file" ]]; then \
-			cp "$$generated_file" "$$backup_dir/$$(basename "$$generated_file")"; \
-		fi; \
-	done; \
-	restore_generated_files() { \
-		restore_status=0; \
-		for generated_file in $$generated_files; do \
-			backup_file="$$backup_dir/$$(basename "$$generated_file")"; \
-			if [[ -f "$$backup_file" ]]; then cp "$$backup_file" "$$generated_file" || restore_status=1; else rm -f "$$generated_file" || restore_status=1; fi; \
-		done; \
-		rm -rf "$$backup_dir" || restore_status=1; \
-		return $$restore_status; \
-	}; \
-	trap 'command_status=$$?; restore_generated_files || command_status=1; exit $$command_status' EXIT; \
+	$(NES_PRESERVE_GENERATED); \
 	echo "[MMC3] Building deterministic Gate R ROM fixture"; \
 	cl65 -C "$(NES_MMC3_GATE_R_CFG)" -o "$(NES_MMC3_GATE_R_ROM)" "$(NES_MMC3_GATE_R_SRC)"; \
 	$(MAKE) nes_rom NES_ROM="$(abspath $(NES_MMC3_GATE_R_ROM))"; \
@@ -737,7 +790,9 @@ help:
 	  '  make nes_compat_check - test local and optional external NROMs for boot progress and VGA activity' \
 	  '  make nes_level_p      - run Level O plus golden fetch-trace and long-run parity checks' \
 	  '  make nes_trace_parity_check - compare smoke ROM fetches to the golden trace during a long run' \
-	  '  make nes_gate_w_check - Gate W: replay smoke ROM and check golden-state trace, frame CRC32, and NMI/IRQ edge counts' \
+	  '  make nes_gate_w_check - Gate W: golden-state trace, Gate R mapper run and Gate U audio window, with a per-subsystem summary' \
+	  '  make nes_gate_w_state_check - replay smoke ROM and check golden-state trace, frame CRC32, and NMI/IRQ edge counts' \
+	  '  make nes_gate_u_window_check - Gate U APU bench and fixed pulse-window hash only' \
 	  '  make nes_gate_w_record - regenerate the Gate W golden-state trace and manifest (only after a reviewed RTL change)' \
 	  '  make nes_oam_dma_check- run directed OAM DMA transfer and stall checks' \
 	  '  make nes_dmc_dma_check- run directed DMC fetch, stall, and open-bus checks' \
