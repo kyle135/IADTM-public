@@ -47,7 +47,7 @@ then builds and runs all 15 benches with Verilator: the system benches `ng_tb`
 (Gate 1), `ng_gate2_tb`, `ng_gate3_tb`, `ng_gate4_tb` and `ng_gate5_tb`, and the unit
 benches `ng_clkgen_tb`, `ng_cpu_map_tb`, `ng_io_tb`, `ng_irq_tb`, `ng_watchdog_tb`,
 `ng_zmc_tb`, `ng_ym2610_tb`, `ng_ssg_tb`, `ng_lspc_tb` and `ng_palette_tb`. Builds use
-one C++ job unless `VERILATOR_BUILD_JOBS` says otherwise; all 15 together took 397 s
+one C++ job unless `VERILATOR_BUILD_JOBS` says otherwise; all 15 together took 401 s
 from clean on 2026-11-24. `sw/ng_gate5_gen.py` and `sw/ng_ssg_gen.py` write the Gate 5
 pictures and data and the SSG reference into `sw/out/` first.
 
