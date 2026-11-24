@@ -2,7 +2,8 @@
 //  System bench for ng (Gate 1). The 68000 boots sw/ng_gate1.s from the system ROM
 //  model (plusarg +SROM=<hex> overrides sw/out/ng_gate1.hex), against a pattern P ROM
 //  model (+PROM=<hex> to load an image instead) and stand-in devices for the regions of
-//  later gates. The program checks the map from software and reports through a bench
+//  later gates. Since Gate 2 the I/O and system latch regions are ng_io, read with the
+//  fixed joypad and status inputs below (ng_gate2_tb checks those devices in depth). The program checks the map from software and reports through a bench
 //  port in unmapped space ($FFFFF0 test id, $FFFFF2 cartridge wait pins, $FFFFF4 fail).
 //  Independently, a monitor checks every bus cycle against ng_map_ref.svh: region code,
 //  device select and offset, the strobe pulses, read data (work RAM against a shadow
@@ -62,6 +63,10 @@ module ng_tb;
     logic [15:0] dat;
     logic [ 3:0] region;
 
+    // ng_io inputs, fixed for this bench (sw/ng_gate1.s test 9 expects these values).
+    localparam logic [7:0] P1_N = 8'hE1, P2_N = 8'hD2, STATUS_A = 8'hC3, REPLY = 8'hB4;
+    localparam logic [1:0] START_N = 2'b10, SELECT_N = 2'b01;
+
     always #20.69 clk = ~clk;                   // 24.167829 MHz master clock
 
     ng dut (
@@ -73,8 +78,6 @@ module ng_tb;
         .o_srom_rd     ( srom_rd  ), .o_srom_adr    ( srom_adr ), .i_srom_dat ( srom_dat ),
         .o_dev_sel     ( dev_sel  ), .o_dev_rd      ( dev_rd   ), .o_dev_wr   ( dev_wr   ),
         .o_dev_adr     ( dev_adr  ), .o_dev_be      ( dev_be   ), .o_dev_dat  ( dev_dat  ),
-        .i_io_dat      ( stub_dat(R_IO, dev_adr)    ),
-        .i_sys_dat     ( stub_dat(R_SYS, dev_adr)   ),
         .i_lspc_dat    ( stub_dat(R_LSPC, dev_adr)  ),
         .i_pal_dat     ( stub_dat(R_PAL, dev_adr)   ),
         .i_mcard_dat   ( stub_dat(R_MCARD, dev_adr) ),
@@ -82,7 +85,14 @@ module ng_tb;
         .o_mon_uds_n   ( uds_n    ), .o_mon_lds_n   ( lds_n    ),
         .o_mon_adr     ( adr      ), .o_mon_fc      ( fc       ), .o_mon_dat ( dat ),
         .o_mon_dtack_n ( dtack_n  ), .o_mon_region  ( region   ),
-        .o_mon_bios_vec( bios_vec ), .o_halted      ( halted   )
+        .i_p1_n        ( P1_N     ), .i_p2_n        ( P2_N     ),
+        .i_start_n     ( START_N  ), .i_select_n    ( SELECT_N ), .i_status_a ( STATUS_A ),
+        .o_p1_out      (          ), .o_p2_out      (          ), .o_crdbank  (          ),
+        .o_sys_latch   (          ),
+        .o_snd_cmd_wr  (          ), .o_snd_cmd     (          ), .i_snd_reply ( REPLY  ),
+        .i_irq_vblank  ( 1'b0     ), .i_irq_timer   ( 1'b0     ),
+        .o_mon_bios_vec( bios_vec ), .o_mon_ipl_n   (          ), .o_mon_irq_pend (      ),
+        .o_mon_rst_n   (          ), .o_mon_wdog_fired (       ), .o_halted   ( halted   )
     );
 
     ng_rom_model #(.AW(16), .INIT_FILE("sw/out/ng_gate1.hex"), .PLUSARG("SROM")) u_srom (
@@ -120,6 +130,9 @@ module ng_tb;
         case (e.region)
             R_PROM, R_PWIN: exp_rdat = u_prom.r_mem[e.off >> 1];
             R_VEC, R_SROM:  exp_rdat = u_srom.r_mem[e.off >> 1];
+            R_IO:           exp_rdat = ref_io_dat(e.dadr, P1_N, P2_N, START_N, SELECT_N,
+                                                  STATUS_A, REPLY);
+            R_SYS:          exp_rdat = 16'hFFFF;
             default:        exp_rdat = stub_dat(e.region, e.dadr);
         endcase
     endfunction

@@ -12,8 +12,11 @@
 ;   BENCH_FAIL  W  a check failed: the test id
 ;
 ; The bench's stand-in devices answer reads with a tag (the region's address nibble) in
-; bits 15-12 and the low 12 bits of the word offset the map gave them. The P ROM model
-; holds pattern(word index) = index[15:0] ^ (index[19:16] << 12).
+; bits 15-12 and the low 12 bits of the word offset the map gave them. Since Gate 2 the
+; I/O and system latch regions are ng_io: tests 9 and 10 read its registers with the
+; joypad and status inputs ng_tb holds fixed (P1 $E1, P2 $D2, REG_STATUS_A $C3, Z80
+; reply $B4, REG_STATUS_B $76). The P ROM model holds pattern(word index) =
+; index[15:0] ^ (index[19:16] << 12).
 ;
 ; Registers: D7 = current test id. No exceptions are expected; every vector but the
 ; reset pair lands on `exception`, which reports test id $EE.
@@ -200,19 +203,25 @@ start:
         move.w  #$0000,(SROM).l         ; ROM: the write is ignored
         CHKW    SROM,$0011
 
-;--- 9: I/O, $300000-$39FFFF ------------------------------------------------------------
+;--- 9: I/O, $300000-$39FFFF (ng_io since Gate 2) ---------------------------------------
         TEST    9
-        STUB    $300000,$3,IO,$FFFFF
-        STUB    $300002,$3,IO,$FFFFF
-        STUB    $3401FE,$3,IO,$FFFFF
-        STUB    $39FFFE,$3,IO,$FFFFF
-        move.b  #0,($300001).l          ; REG_DIPSW (the watchdog kick, Gate 2)
-        move.w  #$1234,($380000).l
+        CHKW    $300000,$E1FF           ; REG_P1CNT, REG_DIPSW ($FF on the AES)
+        CHKW    $300002,$E1FF
+        CHKW    $31FFFE,$E1FF
+        CHKW    $320000,$B4C3           ; REG_SOUND (Z80 reply), REG_STATUS_A
+        CHKW    $3401FE,$D2FF           ; REG_P2CNT
+        CHKW    $360000,$FFFF           ; nothing in $360000-$37FFFF
+        CHKW    $380000,$76FF           ; REG_STATUS_B
+        CHKW    $39FFFE,$76FF
+        CHKB    $300000,$E1
+        CHKB    $300001,$FF
+        move.b  #0,($300001).l          ; REG_DIPSW (the watchdog kick)
+        move.w  #$1234,($380000).l      ; REG_POUTPUT
 
 ;--- 10: system latches, $3A0000-$3A001F ------------------------------------------------
         TEST    10
-        STUB    $3A0000,$A,SYS,$1F
-        STUB    $3A001E,$A,SYS,$1F
+        CHKW    $3A0000,$FFFF           ; write-only latches (ng_io since Gate 2)
+        CHKW    $3A001E,$FFFF
         CHKW    $3A0020,$FFFF           ; past the latches: unmapped
         move.b  #0,($3A0001).l          ; REG_NOSHADOW
         move.b  #0,($3A0011).l          ; REG_SHADOW

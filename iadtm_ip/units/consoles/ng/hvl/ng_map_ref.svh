@@ -40,6 +40,23 @@
         endcase
     endfunction
 
+    // What ng_io answers in $300000-$39FFFF (Gate 2), from the byte offset in that range
+    // with plain comparisons: each register mirrored through its 128 KiB.
+    function automatic logic [15:0] ref_io_dat(input logic [21:1] dadr, input logic [7:0] p1_n,
+                                               input logic [7:0] p2_n, input logic [1:0] start_n,
+                                               input logic [1:0] select_n,
+                                               input logic [7:0] status_a,
+                                               input logic [7:0] reply);
+        int a;
+        a = int'(dadr) * 2;
+        if (a < 'h20000)      ref_io_dat = {p1_n, 8'hFF};
+        else if (a < 'h40000) ref_io_dat = {reply, status_a};
+        else if (a < 'h60000) ref_io_dat = {p2_n, 8'hFF};
+        else if (a < 'h80000) ref_io_dat = 16'hFFFF;
+        else                  ref_io_dat = {4'b0111, select_n[1], start_n[1], select_n[0],
+                                            start_n[0], 8'hFF};
+    endfunction
+
     // a: byte address. bv: vector latch (1 = BIOS vectors).
     function automatic exp_t ref_decode(input int a, input bit bv, input bit romwait,
                                         input logic [1:0] pwait);

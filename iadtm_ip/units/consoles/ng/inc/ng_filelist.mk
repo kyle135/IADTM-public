@@ -14,7 +14,11 @@ NG_DIRECTORY       := $(abspath $(MAKEFILE_DIRECTORY)/..)
 NG_TOPS := \
 	ng \
 	ng_clkgen \
-	ng_cpu_map
+	ng_cpu_map \
+	ng_gate2 \
+	ng_io \
+	ng_irq \
+	ng_watchdog
 #------------------------------------------------------------------------------
 # Localism
 NG_HDL_DIRECTORY := $(abspath $(NG_DIRECTORY)/hdl)
@@ -64,6 +68,9 @@ ALL_VERILOG_HDL_FILES += \
 	$(MEMORY_DIRECTORY)/simple_dual_port_memory/hdl/simple_dual_port_memory.sv \
 	$(NG_HDL_DIRECTORY)/ng_clkgen.sv \
 	$(NG_HDL_DIRECTORY)/ng_cpu_map.sv \
+	$(NG_HDL_DIRECTORY)/ng_io.sv \
+	$(NG_HDL_DIRECTORY)/ng_irq.sv \
+	$(NG_HDL_DIRECTORY)/ng_watchdog.sv \
 	$(NG_HDL_DIRECTORY)/ng.sv
 #------------------------------------------------------------------------------
 # Specify Verilog HVL Files
@@ -71,4 +78,8 @@ ALL_VERILOG_HVL_FILES += \
 	$(NG_HVL_DIRECTORY)/ng_rom_model.sv \
 	$(NG_HVL_DIRECTORY)/ng_clkgen_tb.sv \
 	$(NG_HVL_DIRECTORY)/ng_cpu_map_tb.sv \
+	$(NG_HVL_DIRECTORY)/ng_io_tb.sv \
+	$(NG_HVL_DIRECTORY)/ng_irq_tb.sv \
+	$(NG_HVL_DIRECTORY)/ng_watchdog_tb.sv \
+	$(NG_HVL_DIRECTORY)/ng_gate2_tb.sv \
 	$(NG_HVL_DIRECTORY)/ng_tb.sv

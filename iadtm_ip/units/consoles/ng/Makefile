@@ -27,14 +27,15 @@ VERILOG_HDL_FILES := $(call uniq,$(ALL_VERILOG_HDL_FILES))
 VERILOG_HVL_FILES := $(call uniq,$(ALL_VERILOG_HVL_FILES))
 
 #------------------------------------------------------------------------------
-# Test ROM: sw/ng_gate1.s, assembled with mot_68000's vasm into a 128 KiB system
-# ROM image and converted to 16-bit $readmemh words (sw/out/ng_gate1.hex). The
-# system bench reads it from that path, relative to this directory.
+# Test ROMs: sw/ng_gate1.s (ng_tb) and sw/ng_gate2.s (ng_gate2_tb), assembled with
+# mot_68000's vasm into 128 KiB system ROM images and converted to 16-bit
+# $readmemh words (sw/out/<name>.hex). The system benches read them from those
+# paths, relative to this directory.
 #------------------------------------------------------------------------------
 PYTHON  ?= python3
 NG_VASM ?= $(MOT_68000_DIRECTORY)/sw/bin/vasm
 NG_MKHEX := $(MOT_68000_DIRECTORY)/sw/mkhex.py
-NG_SW_HEX := sw/out/ng_gate1.hex
+NG_SW_HEX := sw/out/ng_gate1.hex sw/out/ng_gate2.hex
 
 sw/out/%.hex: sw/%.s $(NG_MKHEX)
 	@mkdir -p sw/out
@@ -50,12 +51,12 @@ sw/out/%.hex: sw/%.s $(NG_MKHEX)
 
 help:
 	@echo "Targets:"
-	@echo "  verilator_all / sim  - Assemble the test ROM, compile and run: $(NG_TOPS)"
-	@echo "  sw                   - Assemble sw/ng_gate1.s into $(NG_SW_HEX)"
+	@echo "  verilator_all / sim  - Assemble the test ROMs, compile and run: $(NG_TOPS)"
+	@echo "  sw                   - Assemble the test ROMs into $(NG_SW_HEX)"
 	@echo "  clean                - Remove generated build artifacts"
 	@echo ""
 	@echo "Builds use VERILATOR_BUILD_JOBS=$(VERILATOR_BUILD_JOBS) C++ jobs."
-	@echo "ng_tb takes +SROM=<hex> and +PROM=<hex> to run other ROM images."
+	@echo "ng_tb and ng_gate2_tb take +SROM=<hex> and +PROM=<hex> to run other ROM images."
 
 sim: verilator_all
 sw: $(NG_SW_HEX)

@@ -9,10 +9,12 @@ README](../../../../iadtm_fpga/altera/cyclone_iv/qmtech_ep4cgx150/README.md).
 
 This document defines a staged top-level architecture for a Neo Geo AES console target,
 top module `ng`, using existing IADTM IP first and then adding the Neo Geo memory map,
-I/O, LSPC video, cartridge bus and YM2610 sound. Gate 1 is in place: the 68000 boots a
-self-written system ROM on `ng`, through `ng_clkgen` and the full CPU memory map in
-`ng_cpu_map`, with work RAM and behavioral ROM models. Every later device is a port of
-`ng` that a bench stands in for.
+I/O, LSPC video, cartridge bus and YM2610 sound. Gates 1 and 2 are in place: the 68000
+boots a self-written system ROM on `ng`, through `ng_clkgen` and the full CPU memory map
+in `ng_cpu_map`, with work RAM and behavioral ROM models; `ng_io` gives it the joypads,
+status registers and system latches, `ng_irq` its three interrupt levels, and
+`ng_watchdog` resets the system when software stops kicking it. Every later device is a
+port of `ng` that a bench stands in for.
 
 ## Goals
 
@@ -32,15 +34,17 @@ NEO-PVC).
 
 ## Quick Start
 
-Run the Gate 1 benches. This assembles `sw/ng_gate1.s` with the `mot_68000` vasm into
-`sw/out/ng_gate1.hex`, then builds and runs `ng_tb`, `ng_clkgen_tb` and `ng_cpu_map_tb`
-with Verilator. Builds use one C++ job unless `VERILATOR_BUILD_JOBS` says otherwise; all three
-together took 78 s from clean and under 700 MB on 2026-11-08.
+Run the benches. This assembles `sw/ng_gate1.s` and `sw/ng_gate2.s` with the
+`mot_68000` vasm into `sw/out/`, then builds and runs all seven benches with Verilator:
+the system benches `ng_tb` (Gate 1) and `ng_gate2_tb` (Gate 2), and the unit benches
+`ng_clkgen_tb`, `ng_cpu_map_tb`, `ng_io_tb`, `ng_irq_tb` and `ng_watchdog_tb`. Builds use
+one C++ job unless `VERILATOR_BUILD_JOBS` says otherwise; all seven together took
+160 s from clean on 2026-11-24.
 
 ```bash
 cd iadtm_ip/units/consoles/ng
-make verilator_all                          # all three benches; each prints PASS
-make sw                                     # only assemble the test ROM
+make verilator_all                          # all seven benches; each prints PASS
+make sw                                     # only assemble the test ROMs
 ./obj_dir_ng/Vng_tb +SROM=<words.hex> +PROM=<words.hex>   # other images, after a build
 ```
 
@@ -78,20 +82,24 @@ make regression                             # must pass before Gate 1 starts
 | `hdl/ng.sv` | `ng` | System board: `mot_68000` on the master clock, clock enables, map, 64 KiB work RAM (`simple_dual_port_memory`); ROM and later-device ports | 1 |
 | `hdl/ng_clkgen.sv` | `ng_clkgen` | One mod-12 phase counter giving the YM (/3), pixel (/4) and Z80 (/6) enables | 1 |
 | `hdl/ng_cpu_map.sv` | `ng_cpu_map` | Region decode and mirroring, `/DTACK` wait states, read mux, IACK `/VPA`, vector latch | 1 |
+| `hdl/ng_io.sv` | `ng_io` | Joypads, `REG_STATUS_A`/`B`, `REG_POUTPUT`, `REG_CRDBANK`, the Z80 command strobe and reply, the watchdog kick, and the eight-bit system latch | 2 |
+| `hdl/ng_irq.sv` | `ng_irq` | Pending flags for levels 1-3, the priority encoder onto `/IPL`, `REG_IRQACK` | 2 |
+| `hdl/ng_watchdog.sv` | `ng_watchdog` | Kick counter; a 32-clock system reset after `PERIOD` clocks without a kick | 2 |
 | `hvl/ng_rom_model.sv` | `ng_rom_model` | Behavioral ROM: `$readmemh` image or a pattern, registered read | 1 |
 | `hvl/ng_map_ref.svh` | (include) | Reference decode of the memory map table, shared by the benches | 1 |
 | `hvl/ng_clkgen_tb.sv` | `ng_clkgen_tb` | Enable rates, spacing, width, phase alignment, reset | 1 |
 | `hvl/ng_cpu_map_tb.sv` | `ng_cpu_map_tb` | State-by-state bus cycles over the whole 16 MiB space against the reference | 1 |
 | `hvl/ng_tb.sv` | `ng_tb` | System bench: the 68000 runs `sw/ng_gate1.s`; every bus cycle is checked | 1 |
+| `hvl/ng_io_tb.sv`, `hvl/ng_irq_tb.sv`, `hvl/ng_watchdog_tb.sv` | | Unit benches against reference models, every clock | 2 |
+| `hvl/ng_gate2_tb.sv` | `ng_gate2_tb` | System bench: the 68000 runs `sw/ng_gate2.s` with a 20,000-clock watchdog; I/O, interrupts and the watchdog modeled from the bus | 2 |
 | `sw/ng_gate1.s` | | Self-written system ROM: boot, work RAM, every region, every wait setting | 1 |
+| `sw/ng_gate2.s` | | Self-written system ROM: I/O registers, interrupt levels, priority, mask, acknowledge and nesting, the watchdog kicked and then firing | 2 |
 | `inc/ng_filelist.mk`, `Makefile` | | File list (with the `mot_68000` and memory sources) and the unit flow | 1 |
 
 ### Remaining Neo Geo-specific modules
 
 | Module | Replaces | Gate |
 | --- | --- | --- |
-| `ng_io.sv` | Joypads, status, system latches other than the vector latch, watchdog | 2 |
-| `ng_irq.sv` | Interrupt priority encoder and acknowledge | 2 |
 | `ng_zmc.sv` | Z80 decode, banking, 68000 command and reply latches | 3 |
 | `ng_ym2610.sv` | Register file and timers at Gate 3; sound at Gate 8 | 3, 8 |
 | `ng_lspc.sv` | VRAM port, registers, raster counters, timer, auto-animation | 4 |
@@ -209,15 +217,63 @@ this; each is checked by both benches:
   clock per wait. With the real 68000, `/AS` is low for 5 + 2 x waits bus states.
 - **Interrupt acknowledge** (FC = 111) gets `/VPA`, for the autovectors Gate 2 uses.
 
+### Gate 2 I/O registers and decisions
+
+`ng_io` answers the IO and SYS selects of `ng_cpu_map`. It models an AES; the MVS-only
+registers are deferred, as the goals say. Each register is mirrored through its whole
+range, as MAME maps it.
+
+| Range | Read (D15-D8, D7-D0) | Write |
+| --- | --- | --- |
+| `$300000-$31FFFF` | `REG_P1CNT`, `$FF` | D7-D0: `REG_DIPSW`, kicks the watchdog |
+| `$320000-$33FFFF` | `REG_SOUND` (Z80 reply), `REG_STATUS_A` | D15-D8: `REG_SOUND`, a command to the Z80 |
+| `$340000-$35FFFF` | `REG_P2CNT`, `$FF` | ignored |
+| `$360000-$37FFFF` | `$FFFF` | ignored |
+| `$380000-$39FFFF` | `REG_STATUS_B`, `$FF` | D7-D0, register on A6-A4: 0 `REG_POUTPUT`, 1 `REG_CRDBANK`, 2-7 MVS only (ignored); mirrored every `$80` |
+| `$3A0000-$3A001F` | `$FFFF` | system latch: A4 into bit A3-A1 |
+
+Where the sources leave a choice, `ng_io` does this:
+
+- **Byte lanes.** The I/O registers act only on their own half of the bus: a write of
+  the even byte at `$300000` does not kick the watchdog, and a write of the odd byte at
+  `$320001` sends no command. The system latch takes a write on either lane, as the
+  vector latch has since Gate 1. `REG_IRQACK` takes D2-D0 from any write, because the
+  LSPC ignores the data strobes and a 68000 byte write drives its byte on both halves.
+- **AES reads.** The AES has no DIP switches, so `REG_DIPSW` reads `$FF`.
+  `REG_STATUS_B` is {0 (AES), 1 (card write protect), 1, 1 (`/CD2`, `/CD1`: no card),
+  P2 select, P2 start, P1 select, P1 start}; memory cards are deferred.
+  `REG_STATUS_A` and the Z80 reply are inputs of `ng`, since `ng_zmc` (Gate 3) and the
+  board decide them. Write-only registers read `$FFFF`, like unmapped space.
+- **System latch.** The board's 74HC259: reset clears all eight bits (bit 1 is the
+  vector latch, so 0 gives the BIOS vectors, as in Gate 1). The bits, A4 = 0 / A4 = 1:
+  0 `REG_NOSHADOW`/`REG_SHADOW`, 1 `REG_SWPBIOS`/`REG_SWPROM`, 2
+  `REG_CRDUNLOCK1`/`REG_CRDLOCK1`, 3 `REG_CRDLOCK2`/`REG_CRDUNLOCK2`, 4
+  `REG_CRDREGSEL`/`REG_CRDNORMAL`, 5 `REG_BRDFIX`/`REG_CRTFIX`, 6
+  `REG_SRAMLOCK`/`REG_SRAMUNLOCK`, 7 `REG_PALBANK1`/`REG_PALBANK0`. `ng` puts them on
+  `o_sys_latch` for the gates that use them (shadow and palette bank at Gate 4, the fix
+  ROM at Gate 7). `ng_cpu_map` keeps the copy of bit 1 that switches the decode.
+- **Watchdog period.** The wiki marks it unverified, so `ng_watchdog` uses the eight
+  frames MAME uses: 8 x 384 x 264 pixels at master / 4, 3,244,032 master clocks, or
+  134.2 ms on the AES (`WDOG_PERIOD` parameter of `ng`). When it expires it holds the
+  system reset low for 32 clocks. The system reset resets the 68000, the map, `ng_io`
+  and `ng_irq`; work RAM keeps its contents, and `ng_clkgen` keeps its phase.
+
 ### 68000 interrupts
 
-| Level | Source |
-| --- | --- |
-| 1 | V-blank |
-| 2 | LSPC timer, a 32-bit down counter on the pixel clock |
-| 3 | Pending after reset |
+`ng_irq` keeps one pending flag per level and drives `/IPL` with the highest. A flag
+stays set until software acknowledges it; the 68000's acknowledge cycle clears nothing.
+Until the LSPC exists (Gate 4), the V-blank and timer events are one-clock input pulses
+of `ng`.
 
-`REG_IRQACK` acknowledges each one. A write to `REG_DIPSW` kicks the watchdog.
+| Level | Source | Autovector | `REG_IRQACK` bit |
+| --- | --- | --- | --- |
+| 1 | V-blank | `$64` | D2 |
+| 2 | LSPC timer, a 32-bit down counter on the pixel clock | `$68` | D1 |
+| 3 | Pending after reset (board or watchdog) | `$6C` | D0 |
+
+A write to `REG_IRQACK` (`$3C000C`) clears every level whose bit is 1. An event in the
+same clock as the acknowledge of its own level leaves the flag set. A write to
+`REG_DIPSW` kicks the watchdog.
 
 ### Z80 memory map and I/O port decode
 
@@ -282,7 +338,7 @@ SSG, then ADPCM-A, ADPCM-B and FM, each verified before the next.
 
 ## Neo Geo Verification Status
 
-`make verilator_all` runs three benches. Each prints a line per named check and ends
+`make verilator_all` runs seven benches. Each prints a line per named check and ends
 with PASS.
 
 | Bench | Named checks | What they cover |
@@ -301,6 +357,20 @@ with PASS.
 | | `map_waits` | `/DTACK` in exactly state 2 + 2 x waits, for every ROMWAIT, PWAIT and memory card case |
 | | `map_vector_swap`, `map_iack` | Latch set and clear and what must not move it; IACK gets `/VPA` and nothing else |
 | `ng_clkgen_tb` | `clk_reset`, `clk_rates`, `clk_spacing`, `clk_width`, `clk_alignment`, `clk_rereset` | 400, 300 and 200 pulses in 1200 master clocks, evenly spaced, one clock wide, all three together at phase 0 |
+| `ng_gate2_tb` | `g2_io_read` | Every read of `$300000-$39FFFF` against the reference with the inputs the program set; the latches read `$FFFF` |
+| | `g2_outputs`, `g2_latch` | `REG_POUTPUT`, `REG_CRDBANK`, the system latch and the vector latch against a model of the bus writes, after every cycle |
+| | `g2_sound` | One command strobe per `REG_SOUND` write with D15-D8, with its byte; the program's four commands in order |
+| | `g2_irq_pending`, `g2_iack` | Pending levels against a model after every cycle; each acknowledge cycle is for the highest pending level; all three levels taken |
+| | `g2_watchdog` | No reset while kicked; the reset starts exactly 20,000 clocks after the last kick and lasts 32 |
+| | `g2_reset_state` | After the watchdog reset: the BIOS vectors, latches and outputs clear, only level 3 pending |
+| | `g2_pass_pc`, `rom_*` (13) | Tests 1-14 in order, then `PASS_PC`. The ROM's tests: `io_inputs`, `io_outputs`, `sound_command`, `system_latch`, `irq_level3_reset`, `irq_levels`, `irq_priority`, `irq_mask`, `irq_ack` (by bit and by lane), `irq_nesting` (level 2 inside a level 1 handler, not the reverse), `watchdog_kicked`, `watchdog_fires` (writes of the wrong lane or range do not kick), `after_watchdog` (work RAM kept) |
+| `ng_io_tb` | `io_reset`, `io_read`, `io_mirror` | Every 32nd word of `$300000-$39FFFF` and each range edge under 64 random input sets; 1280 mirror copies |
+| | `io_watchdog`, `io_sound`, `io_outputs`, `io_latch`, `io_select` | Random writes by lane against a model; all 16 latch addresses by byte and word; nothing without both select and write pulse |
+| `ng_irq_tb` | `irq_reset`, `irq_level`, `irq_priority`, `irq_ack`, `irq_ack_decode`, `irq_race`, `irq_random` | Against a model every clock: each level, every combination, all 8 acknowledge values, only offset 6 acknowledges, an event beats its own acknowledge, 20,000 random clocks |
+| `ng_watchdog_tb` | `wdog_reset`, `wdog_kick`, `wdog_period`, `wdog_length`, `wdog_repeat`, `wdog_default` | Against a model every clock at `PERIOD` 1000: kicked for 50 periods, fires exactly on time, 32-clock reset that ignores kicks, repeats; the default period fires after 3,244,032 clocks |
+
+`ng_io_tb` and `ng_irq_tb` were checked against injected faults (acknowledge bits
+reversed; a watchdog kick from either lane): both fail.
 
 Prerequisite status:
 
@@ -316,9 +386,9 @@ Prerequisite status:
 
 | Gate | Work | Relative size | Status |
 | --- | --- | --- | --- |
-| 0 | Prerequisites: CPU fixes, Z80 clock enable, toolchain | M | **In progress** |
+| 0 | Prerequisites: CPU fixes, Z80 clock enable, toolchain | M | **Done** (2026-11-08) |
 | 1 | Skeleton, clocks, 68000 memory map | S | **Done** (2026-11-08) |
-| 2 | I/O, interrupts, watchdog | S | Not started |
+| 2 | I/O, interrupts, watchdog | S | **Done** (2026-11-24) |
 | 3 | Z80 sound subsystem without sound | M | Not started |
 | 4 | LSPC registers, VRAM, raster timing, palette | M | Not started |
 | 5 | Fix layer and video output | S | Not started |
@@ -461,8 +531,11 @@ how it would be used here.
 
 ## Immediate Next Actions
 
-1. Start Gate 2: `ng_io` and `ng_irq` behind the `o_dev_sel` I/O and system latch ports,
-   and the `/IPL` inputs `ng` ties off today.
+1. Gate 3: `ng_zmc`, the Z80 and its RAM, behind the `o_snd_cmd_wr`/`o_snd_cmd` and
+   `i_snd_reply` ports of `ng`, with a YM2610 register file and timers.
+2. Gate 4, which can run beside Gate 3: `ng_lspc` and `ng_palette`, driving the
+   `i_irq_vblank` and `i_irq_timer` inputs of `ng` and using the shadow and palette bank
+   bits of `o_sys_latch`.
 
 ## Open Items
 
@@ -471,7 +544,9 @@ how it would be used here.
 - The ngdevkit BIOS license terms, for how it would be used here.
 - The license and YM2610 support of [ymfm](https://github.com/aaronsgiles/ymfm), as a test
   reference.
-- A value for the watchdog period, which the wiki reports as unverified.
+- The watchdog period: 3,244,032 master clocks (eight frames, as MAME has it) is a
+  choice, not a measurement, until a board is timed.
+- Whether reset clears the system latch on the real board; `ng_io` clears it.
 - `zil_z80` omits undocumented forms such as `IXH`/`IXL` and `SLL`, and IM 0 supports only
   an `RST` on the bus. Check whether any target software needs them.
 
@@ -495,3 +570,4 @@ how it would be used here.
 | 2026-11-08 | `56650c17` | 0 | SDCC 4.6.0 usable on `alm8compute`; `zil_z80` `sw_regression` passes. |
 | 2026-11-08 | `220c4b09` | 0 | ZEXDOC passes on `zil_z80` after three decode fixes; `BUG-033` closed, Gate 0 complete. |
 | 2026-11-08 | `0b97722c` | 1 | Gate 1: `ng`, `ng_clkgen`, `ng_cpu_map`, ROM models, the `sw/ng_gate1.s` test ROM and three benches; decode decisions recorded under the memory map. |
+| 2026-11-24 | _pending_ | 2 | Gate 2: `ng_io`, `ng_irq` and `ng_watchdog` inside `ng`, the `sw/ng_gate2.s` test ROM, `ng_gate2_tb` and three unit benches; `ng_tb` and `sw/ng_gate1.s` read the real I/O registers; I/O decisions recorded under the memory map. Gate 0 status corrected to done. |

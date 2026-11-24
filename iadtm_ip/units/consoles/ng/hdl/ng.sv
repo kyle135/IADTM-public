@@ -5,22 +5,29 @@
 //  File:        ng.sv
 //  Module:      ng
 //  Description:
-//      Neo Geo system board, Gate 1 skeleton: the mot_68000 on the master clock,
-//      ng_clkgen's enables, ng_cpu_map's decode and wait states, and the 64 KiB work
-//      RAM. The P ROM and system ROM are read through synchronous ports (the bench
-//      supplies behavioral models; ng_cart replaces the P ROM port at Gate 7). The
-//      devices of later gates (I/O, system latches, LSPC, palette, memory card) are
-//      ports here, so a bench can stand in for them; each gate moves one inside.
-//      Interrupts, /BERR and bus arbitration are idle until Gate 2.
+//      Neo Geo system board: the mot_68000 on the master clock, ng_clkgen's enables,
+//      ng_cpu_map's decode and wait states, and the 64 KiB work RAM (Gate 1); ng_io's
+//      joypads, status and system latches, ng_irq's levels 1-3 with REG_IRQACK, and
+//      ng_watchdog (Gate 2). The P ROM and system ROM are read through synchronous
+//      ports (the bench supplies behavioral models; ng_cart replaces the P ROM port at
+//      Gate 7). The devices of later gates (LSPC, palette, memory card) are ports here,
+//      so a bench can stand in for them; each gate moves one inside. The Z80 command
+//      and reply (ng_zmc, Gate 3) and the V-blank and timer interrupt pulses (ng_lspc,
+//      Gate 4) are ports too. /BERR and bus arbitration are idle.
 //
-//  Date:        2026-11-08
+//      Resets: i_rst_n is the board reset. The system reset, which the 68000, the map,
+//      ng_io and ng_irq take, is i_rst_n or the watchdog's pulse; ng_clkgen and the
+//      watchdog take only i_rst_n, and work RAM keeps its contents across both.
+//
+//  Date:        2026-11-24
 //---------------------------------------------------------------------------------------
 `default_nettype none
 module ng
 #(  //------------------------------------------//---------------------------------------
     // Parameters                               // Descriptions
     //------------------------------------------//---------------------------------------
-    parameter integer MASTER_HZ = 24167829      // Master clock in Hz (AES; MVS is 24 MHz)
+    parameter integer MASTER_HZ   = 24167829,   // Master clock in Hz (AES; MVS is 24 MHz)
+    parameter integer WDOG_PERIOD = 3244032     // Watchdog: master clocks without a kick
 )  (//------------------------------------------//---------------------------------------
     // Clocks and resets                        // Descriptions
     //------------------------------------------//---------------------------------------
@@ -56,11 +63,32 @@ module ng
     output logic [21:1]   o_dev_adr,            // Word offset within the device
     output logic [ 1:0]   o_dev_be,             // Byte enables {even, odd}
     output logic [15:0]   o_dev_dat,            // Write data
-    input  wire  [15:0]   i_io_dat,             // I/O read data
-    input  wire  [15:0]   i_sys_dat,            // System latch read data
     input  wire  [15:0]   i_lspc_dat,           // LSPC read data
     input  wire  [15:0]   i_pal_dat,            // Palette read data
     input  wire  [15:0]   i_mcard_dat,          // Memory card read data
+    //------------------------------------------//---------------------------------------
+    // Joypads and status (ng_io)               // Descriptions
+    //------------------------------------------//---------------------------------------
+    input  wire  [ 7:0]   i_p1_n,               // P1 D, C, B, A, right, left, down, up
+    input  wire  [ 7:0]   i_p2_n,               // P2, as P1
+    input  wire  [ 1:0]   i_start_n,            // Start {P2, P1}
+    input  wire  [ 1:0]   i_select_n,           // Select {P2, P1}
+    input  wire  [ 7:0]   i_status_a,           // REG_STATUS_A
+    output logic [ 2:0]   o_p1_out,             // P1 port outputs (REG_POUTPUT D2-D0)
+    output logic [ 2:0]   o_p2_out,             // P2 port outputs (REG_POUTPUT D5-D3)
+    output logic [ 2:0]   o_crdbank,            // REG_CRDBANK
+    output logic [ 7:0]   o_sys_latch,          // System latch bits (see ng_io)
+    //------------------------------------------//---------------------------------------
+    // Z80 command and reply (ng_zmc, Gate 3)   // Descriptions
+    //------------------------------------------//---------------------------------------
+    output logic          o_snd_cmd_wr,         // Write pulse to REG_SOUND
+    output logic [ 7:0]   o_snd_cmd,            // The command byte
+    input  wire  [ 7:0]   i_snd_reply,          // Z80 reply, read from REG_SOUND
+    //------------------------------------------//---------------------------------------
+    // Interrupt sources (ng_lspc, Gate 4)      // Descriptions
+    //------------------------------------------//---------------------------------------
+    input  wire           i_irq_vblank,         // One-clock pulse: level 1 pending
+    input  wire           i_irq_timer,          // One-clock pulse: level 2 pending
     //------------------------------------------//---------------------------------------
     // Bus monitor                              // Descriptions
     //------------------------------------------//---------------------------------------
@@ -74,6 +102,10 @@ module ng
     output logic          o_mon_dtack_n,        // /DTACK
     output logic [ 3:0]   o_mon_region,         // ng_cpu_map region code
     output logic          o_mon_bios_vec,       // Vector latch
+    output logic [ 2:0]   o_mon_ipl_n,          // /IPL2-0
+    output logic [ 3:1]   o_mon_irq_pend,       // Pending levels {3, 2, 1}
+    output logic          o_mon_rst_n,          // System reset (board or watchdog)
+    output logic          o_mon_wdog_fired,     // Pulse: the watchdog started a reset
     output logic          o_halted              // The 68000 halted (double bus fault)
 );
 
@@ -104,6 +136,12 @@ module ng
     wire          w_wram_wr;                    // Write pulse
     wire  [15:0]  w_wram_dat;                   // Registered read data
     wire  [ 1:0]  w_be;                         // Byte enables
+    // Devices
+    wire  [15:0]  w_io_dat;                     // ng_io I/O read data
+    wire  [15:0]  w_sys_dat;                    // ng_io system latch read data
+    wire          w_wdog_kick;                  // Write to REG_DIPSW
+    wire  [ 2:0]  w_ipl_n;                      // /IPL2-0 from ng_irq
+    wire          w_sys_rst_n;                  // System reset (board or watchdog)
 
     //-----------------------------------------------------------------------------------
     // Continuous assignments and combinational logic
@@ -120,6 +158,8 @@ module ng
     assign o_mon_fc       = w_fc;
     assign o_mon_dat      = w_dat;
     assign o_mon_dtack_n  = w_dtack_n;
+    assign o_mon_ipl_n    = w_ipl_n;
+    assign o_mon_rst_n    = w_sys_rst_n;
 
     //-----------------------------------------------------------------------------------
     // Module instances
@@ -150,7 +190,7 @@ module ng
         // 68000 pins                              // Direction, width, description
         //-----------------------------------------//------------------------------------
         .i_clk              ( i_clk             ), // [I][1]  One bus state per clock
-        .i_rst_n            ( i_rst_n           ), // [I][1]  /RESET
+        .i_rst_n            ( w_sys_rst_n       ), // [I][1]  /RESET
         .o_rst_n            (                   ), // [O][1]  RESET instruction
         .o_as_n             ( w_as_n            ), // [O][1]  /AS
         .o_rd_wr_n          ( w_rd_wr_n         ), // [O][1]  R/W
@@ -160,7 +200,7 @@ module ng
         .o_adr              ( w_adr             ), // [O][23] A23-A1
         .t_dat              ( w_dat             ), // [IO][16] D15-D0
         .o_fc               ( w_fc              ), // [O][3]  FC2-FC0
-        .i_ipl_n            ( 3'b111            ), // [I][3]  No interrupts until Gate 2
+        .i_ipl_n            ( w_ipl_n           ), // [I][3]  ng_irq
         .i_berr_n           ( 1'b1              ), // [I][1]  Every cycle gets /DTACK
         .t_halt_n           ( w_halt_n          ), // [IO][1] /HALT
         .i_br_n             ( 1'b1              ), // [I][1]  No other bus master
@@ -178,7 +218,7 @@ module ng
         // Clocks and resets                       // Direction, width, description
         //-----------------------------------------//------------------------------------
         .i_clk              ( i_clk             ), // [I][1]  Master clock
-        .i_rst_n            ( i_rst_n           ), // [I][1]  Reset, active-low
+        .i_rst_n            ( w_sys_rst_n       ), // [I][1]  System reset, active-low
         //-----------------------------------------//------------------------------------
         // 68000 bus                               //
         //-----------------------------------------//------------------------------------
@@ -220,11 +260,81 @@ module ng
         .o_dev_wr           ( o_dev_wr          ), // [O][1]  Write pulse
         .o_dev_adr          ( o_dev_adr         ), // [O][21] Device offset
         .o_be               ( w_be              ), // [O][2]  Byte enables
-        .i_io_dat           ( i_io_dat          ), // [I][16] I/O data
-        .i_sys_dat          ( i_sys_dat         ), // [I][16] System latch data
+        .i_io_dat           ( w_io_dat          ), // [I][16] I/O data
+        .i_sys_dat          ( w_sys_dat         ), // [I][16] System latch data
         .i_lspc_dat         ( i_lspc_dat        ), // [I][16] LSPC data
         .i_pal_dat          ( i_pal_dat         ), // [I][16] Palette data
         .i_mcard_dat        ( i_mcard_dat       )); // [I][16] Memory card data
+
+    ng_io u_ng_io                                  //------------------------------------
+    (   //-----------------------------------------//------------------------------------
+        // Clocks and resets                       // Direction, width, description
+        //-----------------------------------------//------------------------------------
+        .i_clk              ( i_clk             ), // [I][1]  Master clock
+        .i_rst_n            ( w_sys_rst_n       ), // [I][1]  System reset, active-low
+        //-----------------------------------------//------------------------------------
+        // Device bus                              //
+        //-----------------------------------------//------------------------------------
+        .i_io_sel           ( o_dev_sel[0]      ), // [I][1]  $300000-$39FFFF
+        .i_sys_sel          ( o_dev_sel[1]      ), // [I][1]  $3A0000-$3A001F
+        .i_wr               ( o_dev_wr          ), // [I][1]  Write pulse
+        .i_adr              ( o_dev_adr[19:1]   ), // [I][19] Word offset
+        .i_be               ( w_be              ), // [I][2]  Byte enables
+        .i_dat              ( w_dat             ), // [I][16] Write data
+        .o_io_dat           ( w_io_dat          ), // [O][16] I/O read data
+        .o_sys_dat          ( w_sys_dat         ), // [O][16] System latch read data
+        //-----------------------------------------//------------------------------------
+        // Joypads, status, outputs                //
+        //-----------------------------------------//------------------------------------
+        .i_p1_n             ( i_p1_n            ), // [I][8]  P1 joypad
+        .i_p2_n             ( i_p2_n            ), // [I][8]  P2 joypad
+        .i_start_n          ( i_start_n         ), // [I][2]  Start buttons
+        .i_select_n         ( i_select_n        ), // [I][2]  Select buttons
+        .i_status_a         ( i_status_a        ), // [I][8]  REG_STATUS_A
+        .o_p1_out           ( o_p1_out          ), // [O][3]  P1 port outputs
+        .o_p2_out           ( o_p2_out          ), // [O][3]  P2 port outputs
+        .o_crdbank          ( o_crdbank         ), // [O][3]  REG_CRDBANK
+        //-----------------------------------------//------------------------------------
+        // Z80 and system                          //
+        //-----------------------------------------//------------------------------------
+        .o_snd_cmd_wr       ( o_snd_cmd_wr      ), // [O][1]  REG_SOUND write pulse
+        .o_snd_cmd          ( o_snd_cmd         ), // [O][8]  Command byte
+        .i_snd_reply        ( i_snd_reply       ), // [I][8]  Z80 reply
+        .o_wdog_kick        ( w_wdog_kick       ), // [O][1]  REG_DIPSW write pulse
+        .o_sys_latch        ( o_sys_latch       )); // [O][8]  System latch
+
+    ng_irq u_ng_irq                                //------------------------------------
+    (   //-----------------------------------------//------------------------------------
+        // Clocks and resets                       // Direction, width, description
+        //-----------------------------------------//------------------------------------
+        .i_clk              ( i_clk             ), // [I][1]  Master clock
+        .i_rst_n            ( w_sys_rst_n       ), // [I][1]  System reset, active-low
+        //-----------------------------------------//------------------------------------
+        // Sources, REG_IRQACK and the 68000       //
+        //-----------------------------------------//------------------------------------
+        .i_vblank           ( i_irq_vblank      ), // [I][1]  Level 1 pulse
+        .i_timer            ( i_irq_timer       ), // [I][1]  Level 2 pulse
+        .i_lspc_sel         ( o_dev_sel[2]      ), // [I][1]  $3C0000-$3C000F
+        .i_wr               ( o_dev_wr          ), // [I][1]  Write pulse
+        .i_adr              ( o_dev_adr[3:1]    ), // [I][3]  LSPC word offset
+        .i_dat              ( w_dat[2:0]        ), // [I][3]  D2-D0
+        .o_ipl_n            ( w_ipl_n           ), // [O][3]  /IPL2-0
+        .o_pending          ( o_mon_irq_pend    )); // [O][3]  Pending levels
+
+    ng_watchdog
+    #(  //-----------------------------------------//------------------------------------
+        // Parameters                              // Descriptions
+        //-----------------------------------------//------------------------------------
+        .PERIOD             ( WDOG_PERIOD       )) // Master clocks without a kick
+    u_ng_watchdog                                  //------------------------------------
+    (   //-----------------------------------------//------------------------------------
+        // Ports                                   // Direction, width, description
+        //-----------------------------------------//------------------------------------
+        .i_clk              ( i_clk             ), // [I][1]  Master clock
+        .i_rst_n            ( i_rst_n           ), // [I][1]  Board reset, active-low
+        .i_kick             ( w_wdog_kick       ), // [I][1]  REG_DIPSW write pulse
+        .o_rst_n            ( w_sys_rst_n       ), // [O][1]  System reset
+        .o_fired            ( o_mon_wdog_fired  )); // [O][1]  A reset started
 
     // Work RAM: 64 KiB, byte-lane writes, registered read of the current address.
     /* verilator lint_off PINCONNECTEMPTY */
