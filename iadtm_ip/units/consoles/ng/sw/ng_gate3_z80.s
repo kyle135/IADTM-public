@@ -20,6 +20,8 @@
 ;   $40       write port $00 (clears the command), read it back      $40
 ;   $50       SSG tone A at period 1, level 15, for a while, then     $50
 ;             silence (Gate 8: the bench watches the SSG output)
+;   $60       ADPCM-A channel 0 over V ROM $000000-$0000FF; wait     $60
+;             for its end flag (status 1), reset it through $1C
 ;   others    -                                                      the command, inverted
 ;---------------------------------------------------------------------------------------
 
@@ -66,6 +68,14 @@ YM_MODE         = 0xF803        ; the value of $27 the IRQ handler keeps
         cp      #zx
         ld      d,#id
         jp      nz,failed
+.endm
+
+; Write YM2610 port B register r with v.
+.macro  YMB     r, v
+        ld      a,#r
+        out     (P_YM_A1),a
+        ld      a,#v
+        out     (P_YM_D1),a
 .endm
 
 ; Write YM2610 port A register r with v.
@@ -217,6 +227,8 @@ main:   ld      a,(CMD_FLAG)
         jp      z,c_cmd_clear
         cp      #0x50
         jp      z,c_ssg_tone
+        cp      #0x60
+        jp      z,c_adpcma
         cpl
 reply:  out     (P_REPLY),a
         jr      main
@@ -318,6 +330,31 @@ c_ssg_tone:
         jr      nz,1$
         YMW     0x08, 0x00              ; silence
         ld      a,#0x50
+        jp      reply
+
+;--- $60: ADPCM-A channel 0 ------------------------------------------------------------
+c_adpcma:
+        in      a,(P_YM_A1)             ; no end flag yet
+        or      a
+        ld      d,#19
+        jp      nz,failed
+        YMB     0x10, 0x00              ; start $0000 x 256
+        YMB     0x18, 0x00
+        YMB     0x20, 0x00              ; end $0000 x 256 + 255
+        YMB     0x28, 0x00
+        YMB     0x08, 0xDF              ; both sides, level 31
+        YMB     0x01, 0x3F              ; total level 63
+        YMB     0x00, 0x01              ; key on channel 0
+1$:     in      a,(P_YM_A1)             ; wait for the end flag
+        and     #0x01
+        jr      z,1$
+        YMW     0x1C, 0x01              ; reset it (and mask)
+        in      a,(P_YM_A1)
+        and     #0x01
+        ld      d,#20
+        jp      nz,failed
+        YMW     0x1C, 0x00              ; unmask
+        ld      a,#0x60
         jp      reply
 
 ;--- handlers ---------------------------------------------------------------------------

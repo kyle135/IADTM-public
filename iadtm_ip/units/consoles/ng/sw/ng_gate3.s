@@ -6,7 +6,7 @@
 ; hvl/ng_gate3_tb.sv, which also checks both buses. The bench port sits in unmapped
 ; space:
 ;
-;   BENCH_TEST  $FFFFF0  W  the test now running (1-10; 10 = all done)
+;   BENCH_TEST  $FFFFF0  W  the test now running (1-11; 11 = all done)
 ;   BENCH_FAIL  $FFFFF4  W  a check failed: the test id ($EE: an unexpected exception)
 ;
 ; Registers: D7 = current test id, D1 = the reply SEND waits for.
@@ -116,12 +116,16 @@ start:
         TEST    8
         SEND    $50,$50
 
-;--- 9: a last round trip after everything ----------------------------------------------
+;--- 9: ADPCM-A channel 0 to its end (Gate 8; the bench checks the V ROM reads) --------
         TEST    9
+        SEND    $60,$60
+
+;--- 10: a last round trip after everything ---------------------------------------------
+        TEST    10
         SEND    $3C,$C3
 
 ;--- done -------------------------------------------------------------------------------
-        TEST    10
+        TEST    11
         jmp     (pass).l
 
 ;--- the last words of the 128 KiB image ------------------------------------------------

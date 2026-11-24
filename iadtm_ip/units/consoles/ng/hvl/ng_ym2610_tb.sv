@@ -45,7 +45,9 @@ module ng_ym2610_tb;
         .i_clk ( clk ), .i_rst_n ( rst_n ), .i_ce ( ce ),
         .i_wr ( wr ), .i_a ( a ), .i_dat ( wdat ), .o_dat ( rdat ), .o_irq_n ( irq_n ),
         .o_flags ( flags ), .o_tick_a ( tick_a ), .o_mode ( mode ),
-        .o_ssg_tick ( ), .o_ssg ( ));
+        .o_ssg_tick ( ), .o_ssg ( ),
+        .o_adpcma_tick ( ), .o_adpcma_l ( ), .o_adpcma_r ( ),
+        .o_vrom_rd ( ), .o_vrom_adr ( ), .i_vrom_dat ( 8'h00 ));
 
     //-----------------------------------------------------------------------------------
     // Clock enable, pulse count and flag events

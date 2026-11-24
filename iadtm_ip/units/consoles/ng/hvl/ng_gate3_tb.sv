@@ -19,7 +19,10 @@
 //    g3_ssg          in test 8 the SSG output (Gate 8) alternates between 0 and 8191
 //                    (level 15 is volume 31) every 8 SSG clocks, at least 20 times, and
 //                    is 0 in every other test
-//    g3_pass_pc      tests 1-10 in order, the Z80 never reports a failure, and the
+//    g3_adpcma       in test 9 (Gate 8) ADPCM-A reads V ROM bytes $000000-$0000FF once
+//                    each, in order, and its output is not all 0; no V ROM reads in the
+//                    other tests
+//    g3_pass_pc      tests 1-11 in order, the Z80 never reports a failure, and the
 //                    68000 fetches PASS_PC
 //  plus the program's own tests (names in TEST_NAME). Failures accumulate; a nonzero
 //  count ends with $fatal.
@@ -34,15 +37,16 @@ module ng_gate3_tb;
     localparam int PASS_PC    = 'hC00100;
     localparam int BENCH_TEST = 'hFFFFF0;
     localparam int BENCH_FAIL = 'hFFFFF4;
-    localparam int LAST_TEST  = 10;
+    localparam int LAST_TEST  = 11;
     localparam int TEST_SSG   = 8;
+    localparam int TEST_ADPCMA = 9;
     localparam int TEST_TIMER_A = 4, TEST_TIMER_B = 5;
     localparam int PERIOD_A   = (1024 - 1000) * 144 * 3;   // Master clocks
     localparam int PERIOD_B   = (256 - 254) * 2304 * 3;
     localparam int MAX_CLOCKS = 3000000;
     localparam string TEST_NAME [LAST_TEST+1] = '{"(none)", "z80_ready", "round_trip",
         "command_clear", "timer_a", "timer_b", "timer_poll", "nmi_gate", "ssg_tone",
-        "last_round_trip", "done"};
+        "adpcma", "last_round_trip", "done"};
 
     //-----------------------------------------------------------------------------------
     // DUT
@@ -71,6 +75,10 @@ module ng_gate3_tb;
     logic [ 1:0] ym_flags;
     logic        ssg_tick;
     logic [15:0] ssg_out;
+    logic        a_tick, vrom_rd;
+    logic signed [18:0] a_l, a_r;
+    logic [23:0] vrom_adr;
+    logic [ 7:0] vrom_dat;
     logic        ym_tick;
 
     always #20.69 clk = ~clk;
@@ -89,6 +97,8 @@ module ng_gate3_tb;
         .o_vid_vs      (          ), .o_vid_r       (          ), .o_vid_g    (          ),
         .o_vid_b       (          ),
         .o_snd_ssg_tick ( ssg_tick ), .o_snd_ssg  ( ssg_out    ),
+        .o_snd_adpcma_tick ( a_tick ), .o_snd_adpcma_l ( a_l ), .o_snd_adpcma_r ( a_r ),
+        .o_vrom_rd ( vrom_rd ), .o_vrom_adr ( vrom_adr ), .i_vrom_dat ( vrom_dat ),
         .o_mon_line    (          ), .o_mon_hcnt    (          ), .o_mon_frame_start (  ),
         .o_mon_lspc_vblank (      ), .o_mon_lspc_timer (       ), .o_mon_auto_anim (    ),
         .i_mcard_dat   ( stub_dat(R_MCARD, dev_adr) ),
@@ -113,6 +123,8 @@ module ng_gate3_tb;
         .o_halted      ( halted   )
     );
 
+    ng_rom_model #(.AW(18), .DW(8), .PLUSARG("VROM"), .PATTERN(1'b1)) u_vrom (
+        .i_clk ( clk ), .i_adr ( vrom_adr[17:0] ), .o_dat ( vrom_dat ));
     ng_rom_model #(.AW(16), .INIT_FILE("sw/out/ng_gate3.hex"), .PLUSARG("SROM")) u_srom (
         .i_clk ( clk ), .i_adr ( srom_adr ), .o_dat ( srom_dat ));
     ng_rom_model #(.AW(20), .PLUSARG("PROM"), .PATTERN(1'b1)) u_prom (
@@ -319,6 +331,26 @@ module ng_gate3_tb;
     end : SSG_MONITOR
 
     //-----------------------------------------------------------------------------------
+    // ADPCM-A: V ROM reads $000000-$0000FF in order in test 9 only; output not all 0
+    //-----------------------------------------------------------------------------------
+    int n_vrom_rd = 0, n_adpcma_nz = 0;
+
+    always @(negedge clk) begin : ADPCMA_MONITOR
+        if (rst_n) begin
+            if (vrom_rd) begin
+                check(test_id == TEST_ADPCMA, "g3_adpcma", "a V ROM read outside test 9");
+                check(vrom_adr == 24'(n_vrom_rd), "g3_adpcma",
+                      $sformatf("V ROM read $%06h, want $%06h", vrom_adr, n_vrom_rd));
+                n_vrom_rd++;
+            end
+            if (a_tick && test_id == TEST_ADPCMA && (a_l != 0 || a_r != 0)) begin
+                check(a_l == a_r, "g3_adpcma", "left and right differ with both on");
+                n_adpcma_nz++;
+            end
+        end
+    end : ADPCMA_MONITOR
+
+    //-----------------------------------------------------------------------------------
     // 68000 monitor: one record per /AS assertion
     //-----------------------------------------------------------------------------------
     int          len = 0;
@@ -393,10 +425,13 @@ module ng_gate3_tb;
                  n_irq, n_period[0], n_period[1]);
         check(n_irq >= 6 && n_period[0] >= 2 && n_period[1] >= 2, "g3_irq", "too few timer IRQs");
         $display("[ng_gate3_tb] check g3_ssg: %0d toggles 8 SSG clocks apart", n_ssg_toggle);
+        $display("[ng_gate3_tb] check g3_adpcma: %0d V ROM reads in order, %0d nonzero samples",
+                 n_vrom_rd, n_adpcma_nz);
+        check(n_vrom_rd == 256 && n_adpcma_nz > 100, "g3_adpcma", "V ROM reads or output missing");
         check(n_ssg_toggle >= 20 && n_ssg_odd <= 2, "g3_ssg",
               $sformatf("%0d toggles 8 SSG clocks apart, %0d others", n_ssg_toggle, n_ssg_odd));
         if (failures != 0) $fatal(1, "[ng_gate3_tb] FAIL: %0d check(s) failed", failures);
-        $display("[ng_gate3_tb] PASS: g3_mrom, g3_zram, g3_banks, g3_latches, g3_nmi, g3_irq, g3_ssg, g3_pass_pc, rom tests 1-9");
+        $display("[ng_gate3_tb] PASS: g3_mrom, g3_zram, g3_banks, g3_latches, g3_nmi, g3_irq, g3_ssg, g3_adpcma, g3_pass_pc, rom tests 1-10");
         $finish;
     end : RUN
 

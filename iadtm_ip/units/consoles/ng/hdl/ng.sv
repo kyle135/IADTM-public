@@ -106,6 +106,12 @@ module ng
     //------------------------------------------//---------------------------------------
     output logic          o_snd_ssg_tick,       // Pulse: an SSG clock (2 MHz)
     output logic [15:0]   o_snd_ssg,            // SSG output, unsigned
+    output logic          o_snd_adpcma_tick,    // Pulse: an ADPCM-A sample (18.5 kHz)
+    output logic signed [18:0] o_snd_adpcma_l,  // ADPCM-A left sum
+    output logic signed [18:0] o_snd_adpcma_r,  // ADPCM-A right sum
+    output logic          o_vrom_rd,            // V ROM (ADPCM-A) read
+    output logic [23:0]   o_vrom_adr,           // V ROM byte address
+    input  wire  [ 7:0]   i_vrom_dat,           // V ROM byte, one clock after the address
     //------------------------------------------//---------------------------------------
     // Extra interrupt requests                 // Descriptions
     //------------------------------------------//---------------------------------------
@@ -516,7 +522,13 @@ module ng
         .o_tick_a           ( o_zmon_ym_tick    ), // [O][1]  Timer A count
         .o_mode             (                   ), // [O][8]  Register $27
         .o_ssg_tick         ( o_snd_ssg_tick    ), // [O][1]  SSG clock
-        .o_ssg              ( o_snd_ssg         )); // [O][16] SSG output
+        .o_ssg              ( o_snd_ssg         ), // [O][16] SSG output
+        .o_adpcma_tick      ( o_snd_adpcma_tick ), // [O][1]  ADPCM-A sample
+        .o_adpcma_l         ( o_snd_adpcma_l    ), // [O][19] ADPCM-A left
+        .o_adpcma_r         ( o_snd_adpcma_r    ), // [O][19] ADPCM-A right
+        .o_vrom_rd          ( o_vrom_rd         ), // [O][1]  V ROM read
+        .o_vrom_adr         ( o_vrom_adr        ), // [O][24] V ROM address
+        .i_vrom_dat         ( i_vrom_dat        )); // [I][8]  V ROM data
     /* verilator lint_on PINCONNECTEMPTY */
 
     /* verilator lint_off PINCONNECTEMPTY */

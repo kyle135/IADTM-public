@@ -6,15 +6,17 @@
 //  Module:      ng_ym2610
 //  Description:
 //      YM2610: the two register files, the status ports and the two timers with their
-//      IRQ (Gate 3), and the SSG (ng_ssg, Gate 8), which takes the port A writes to
-//      $00-$0F. The ADPCM and FM channels come later in Gate 8, behind the same ports.
+//      IRQ (Gate 3), and in Gate 8 the SSG (ng_ssg), which takes the port A writes to
+//      $00-$0F, and ADPCM-A (ng_adpcma), which takes the port B writes and port A $1C
+//      and reads the V ROM. ADPCM-B and FM come later in Gate 8, behind the same ports.
 //
 //        Z80 port  A1-A0  Write                    Read
 //        $04       0      port A address           status 0: {busy (0), 0, 0, 0, 0, 0,
 //                                                  timer B flag, timer A flag}
 //        $05       1      port A data              port A register, if its address is
 //                                                  an SSG register ($00-$0F); else $00
-//        $06       2      port B address           status 1 (ADPCM end flags): $00
+//        $06       2      port B address           status 1: D5-D0 the ADPCM-A end
+//                                                  flags (D7, ADPCM-B, is 0 for now)
 //        $07       3      port B data              $00
 //
 //      Timers. The timers count on the sample clock, i_ce (8 MHz) divided by 144: one
@@ -68,7 +70,16 @@ module ng_ym2610
     // Sound                                    // Descriptions
     //------------------------------------------//---------------------------------------
     output logic          o_ssg_tick,           // Pulse: an SSG clock (2 MHz)
-    output logic [15:0]   o_ssg                 // SSG output, the sum of its 3 channels
+    output logic [15:0]   o_ssg,                // SSG output, the sum of its 3 channels
+    output logic          o_adpcma_tick,        // Pulse: an ADPCM-A sample (18.5 kHz)
+    output logic signed [18:0] o_adpcma_l,      // ADPCM-A left sum
+    output logic signed [18:0] o_adpcma_r,      // ADPCM-A right sum
+    //------------------------------------------//---------------------------------------
+    // V ROM (ADPCM-A)                          // Descriptions
+    //------------------------------------------//---------------------------------------
+    output logic          o_vrom_rd,            // A read this clock
+    output logic [23:0]   o_vrom_adr,           // Byte address
+    input  wire  [ 7:0]   i_vrom_dat            // Byte, one clock after the address
 );
 
     //-----------------------------------------------------------------------------------
@@ -81,6 +92,7 @@ module ng_ym2610
     localparam logic [7:0] REG_TB    = 8'h26;
     localparam logic [7:0] REG_MODE  = 8'h27;
     localparam logic [7:0] SSG_LAST  = 8'h0F;   // Port A $00-$0F read back
+    localparam logic [7:0] REG_FLAGS = 8'h1C;   // ADPCM flag mask and reset
 
     //-----------------------------------------------------------------------------------
     // Local nets
@@ -111,6 +123,7 @@ module ng_ym2610
     logic         c_start_b;                    // Load B goes 0 to 1
     logic         c_over_a;                     // Timer A overflows
     logic         c_over_b;                     // Timer B overflows
+    wire  [ 5:0]  w_adpcma_flags;               // ADPCM-A end flags
 
     //-----------------------------------------------------------------------------------
     // Continuous assignments and combinational logic
@@ -128,6 +141,7 @@ module ng_ym2610
     always_comb begin : READ
         case (i_a)
             2'd0:    o_dat = {6'd0, r_flag};
+            2'd2:    o_dat = {2'd0, w_adpcma_flags};
             2'd1:    o_dat = (r_adr_a <= SSG_LAST) ? r_reg_a[r_adr_a] : 8'h00;
             default: o_dat = 8'h00;
         endcase
@@ -228,6 +242,25 @@ module ng_ym2610
         .o_out              ( o_ssg             ), // [O][16] Output
         .o_env              (                   )); // [O][5]  Envelope level
     /* verilator lint_on PINCONNECTEMPTY */
+
+    ng_adpcma u_ng_adpcma                          //------------------------------------
+    (   //-----------------------------------------//------------------------------------
+        // Ports                                   // Direction, width, description
+        //-----------------------------------------//------------------------------------
+        .i_clk              ( i_clk             ), // [I][1]  Master clock
+        .i_rst_n            ( i_rst_n           ), // [I][1]  Reset, active-low
+        .i_ce               ( i_ce              ), // [I][1]  8 MHz
+        .i_wr_b             ( i_wr && (i_a == 2'd3) ), // [I][1] Port B data write
+        .i_adr_b            ( r_adr_b           ), // [I][8]  Port B register
+        .i_wr_flag          ( c_wr_a && (r_adr_a == REG_FLAGS) ), // [I][1] Port A $1C
+        .i_dat              ( i_dat             ), // [I][8]  Data
+        .o_flags            ( w_adpcma_flags    ), // [O][6]  End flags
+        .o_vrom_rd          ( o_vrom_rd         ), // [O][1]  V ROM read
+        .o_vrom_adr         ( o_vrom_adr        ), // [O][24] V ROM address
+        .i_vrom_dat         ( i_vrom_dat        ), // [I][8]  V ROM data
+        .o_tick             ( o_adpcma_tick     ), // [O][1]  New sample
+        .o_l                ( o_adpcma_l        ), // [O][19] Left
+        .o_r                ( o_adpcma_r        )); // [O][19] Right
 
 endmodule : ng_ym2610
 `default_nettype wire

@@ -62,6 +62,13 @@ sw/out/.ng_ssg_gen.stamp: sw/ng_ssg_gen.py
 	@touch $@
 NG_SW_HEX += sw/out/.ng_ssg_gen.stamp
 
+# ADPCM-A reference: the V ROM, the write script and the expected samples.
+sw/out/.ng_adpcma_gen.stamp: sw/ng_adpcma_gen.py
+	@mkdir -p sw/out
+	$(PYTHON) sw/ng_adpcma_gen.py sw/out
+	@touch $@
+NG_SW_HEX += sw/out/.ng_adpcma_gen.stamp
+
 # The Z80 rule is the more specific pattern, so make prefers it for *_z80 sources.
 sw/out/%_z80.hex: sw/%_z80.s $(NG_IHX2HEX)
 	@mkdir -p sw/out
