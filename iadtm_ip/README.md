@@ -43,6 +43,7 @@ Result: ✅ Pass (worked as intended), ⚠️ Partial (ran, but something was wr
 
 | Date | Design | Board (FPGA) | Image | Result | What was checked |
 | ---------- | ------ | ------------ | ----- | ------ | ---------------- |
+| 2026-11-24 | [peripheral/omdazz_vga_sdcard](units/peripheral/omdazz_vga_sdcard/README.md) | RZ-EasyFPGA A2.2 (EP4CE6E22C8) | Quartus 18.0, `omdazz_rzrd_pin_scan.sof` | ⚠️ Partial | JTAG pin-coupling scan with the OMDAZZ adapter on P1/P3 and the VGA & SD module on E2: found the green ladder (FPGA 136, 137, 138, 141, 142, 143) and one 5-bit ladder (1, 2, 3, 10, 144); the other 5-bit channel, the syncs and the SD lines were not found. A bare-board run showed no ladder groups |
 | 2026-11-16 | [peripheral/pmod/sipeed_led8](units/peripheral/pmod/sipeed_led8/README.md) | Digilent Basys 2 (XC3S100E-4CP132) | ISE 14.7, `led8_sipeed.bit` | ✅ Pass | Sipeed PMOD_LEDx8 wired by its silkscreen labels (row L7..L1 in JA, row L8..L2 on JB): the chaser sweeps L1 to L8 in order, confirming the label-based pin file and the active-low LEDs |
 | 2026-11-16 | [peripheral/pmod/iCESugar_led8](units/peripheral/pmod/iCESugar_led8/README.md) | Digilent Basys 2 (XC3S100E-4CP132) | ISE 14.7, `led8_icesugar.bit` | ✅ Pass | iCESugar PMOD-LED v1.1 with row 1 in JA and row 2 on JB by jumpers: the LED patterns work, so all eight LED pins are wired correctly and active-low as expected |
 | 2026-11-15 | [peripheral/pmod/sipeed_dtx2](units/peripheral/pmod/sipeed_dtx2/README.md) | Digilent Basys 2 (XC3S100E-4CP132) | ISE 14.7, `dtx2_demo.bit` | ⚠️ Partial | Only the right digit lights; the left stays dark even with SEL held high (BTN1). Likely cause: the module powers the left digit straight from the SEL pin (it has a single transistor, for the right digit), and the Basys 2's series protection resistor on JA4 limits that current |
@@ -249,6 +250,7 @@ Result: ✅ Pass (worked as intended), ⚠️ Partial (ran, but something was wr
   * ✅ [sdram](units/peripheral/sdram/README.md)
   * ✅ [spi](units/peripheral/spi/README.md)
   * ✅ [uart](units/peripheral/uart/README.md)
+  * 🚧 [omdazz_vga_sdcard](units/peripheral/omdazz_vga_sdcard/README.md) — OMDAZZ VGA (RGB565 ladder) & microSD module on the RZRD EP4CE6 through the OMDAZZ adapter: header map and JTAG pin-coupling scan; green and one 5-bit channel measured, the rest of the mapping open (`BUG-053`)
   * ✅ [pmod](units/peripheral/pmod/CATEGORY.md) — Basys 2 (XC3S100E) demos for add-on Pmod modules. Each unit below is **Timing Closed** with ISE 14.7 against its Basys 2 UCF (full flow rebuilt 2026-11-15) unless marked otherwise.
 
     * ✅ [uart_echo](units/peripheral/pmod/uart_echo/README.md) — CP2102 USB-serial echo

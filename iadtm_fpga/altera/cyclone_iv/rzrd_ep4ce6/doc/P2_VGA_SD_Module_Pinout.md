@@ -4,6 +4,8 @@
 **Module:** "VGA 2.0" combo daughter board (DE-15 VGA + microSD slot), plugs into mainboard header **P2**
 **Header:** 24-pin, dual row (2×12), pin 1/2 marked GND/3V3 on both module and mainboard silkscreen for alignment
 
+> **Wrong for the RZRD (`BUG-053`, 2026-11-23).** This mapping belongs to the `ep4ce6CoreBoard` core board. On the RZRD, FPGA pins 58-83 are the on-board SDRAM (58 = CKE, 59 = A11, 73/74 = BS0/BS1, ...) and 84-87 are the user LEDs; see [`syn/fpga_top.qsf`](../syn/fpga_top.qsf). A VGA test pattern on these pins gave no signal on the module. Do not use the FPGA pin numbers below until Rev B records the real header pins. The module actually reaches the RZRD through the OMDAZZ adapter on headers P1 and P3; the measured pins so far are in [`omdazz_vga_sdcard`](../../../../../iadtm_ip/units/peripheral/omdazz_vga_sdcard/README.md).
+
 ---
 
 ## Revision history
@@ -11,6 +13,7 @@
 | Rev | Date       | Status                          | Notes                                                                                                   |
 |-----|------------|----------------------------------|-----------------------------------------------------------------------------------------------------------|
 | A   | 2026-08-07 | **Unverified against this unit** | Sourced from third-party GitHub repo (see Sources). Board is visually/mechanically identical to the reverse-engineered reference (same P1–P4 header layout, same GND/3V3 alignment marks on VGA/SD module), but signal assignments have not yet been confirmed by direct continuity trace on Kyle's specific unit. |
+| A'  | 2026-11-23 | **Wrong for the RZRD**           | FPGA pins 58-83 are the RZRD's SDRAM and 84-87 its LEDs (`BUG-053`). The header pin order may still hold; the FPGA pin numbers do not. |
 | B   | —          | —                                | *Reserved — update here once GND/3V3 (and ideally a few signal pins) are multimeter-confirmed.*         |
 
 **Before first power-up:** at minimum, verify pins 1 (GND) and 2 (3V3) with a multimeter before seating the module. A reversed GND/3V3 pair is the most common way to damage a cheap module like this.
