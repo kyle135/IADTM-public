@@ -150,13 +150,11 @@ module sprite_engine_tb;
             forever begin
                 Wishbone_ReadRegister(SE_CTRL, ctrl_val);
                 if (ctrl_val[1]) begin
-                    $display("[TB] Frame render complete (SE_CTRL=0x%08X) — PASS", ctrl_val);
+                    $display("[TB] SE_CTRL[1] set (SE_CTRL=0x%08X)", ctrl_val);
                     break;
                 end
-                if (poll_count >= 1000) begin
-                    $display("[TB] TIMEOUT waiting for SE_INT_STAT — FAIL");
-                    $finish;
-                end
+                if (poll_count >= 1000)
+                    $fatal(1, "[TB] TIMEOUT waiting for SE_INT_STAT");
                 poll_count++;
                 repeat (10) @(posedge wb_clk);
             end
@@ -166,10 +164,13 @@ module sprite_engine_tb;
         // Read back the sprite index register to confirm read path works
         //----------------------------------------------------------------------
         Wishbone_ReadRegister(SE_SP_INDX, RegisterReadData);
-        $display("[TB] SE_SP_INDX readback = 0x%08X (expected 0x00000000)",
-                 RegisterReadData);
+        if (RegisterReadData !== 32'h0000_0000)
+            $fatal(1, "[TB] SE_SP_INDX readback = 0x%08X, expected 0x00000000 (the bench drives a stub slave; sprite_engine has no RTL yet)",
+                   RegisterReadData);
+        $display("[TB] SE_SP_INDX readback = 0x%08X", RegisterReadData);
 
         repeat (10) @(posedge wb_clk);
+        $display("[TB] PASS");
         $finish;
     end : TEST
 

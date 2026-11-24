@@ -8,12 +8,14 @@
 // DUT notes:
 //   Both modules share the same port signature:
 //     input  wire clock          — system clock
-//     input  wire reset          — active-HIGH synchronous reset
+//     input  wire reset          — active-HIGH asynchronous reset
 //     input  wire signal         — data input to be edge-detected
 //     output wire pulse          — single-cycle pulse output
 //
 //   Positive detect:  q <= signal on posedge; pulse = signal & ~q  (rises when signal goes 0→1)
 //   Negative detect:  q <= signal on posedge; pulse = ~signal & q  (rises when signal goes 1→0)
+//   The pulse is combinational: high from the input change until the next rising
+//   edge, so one whole cycle for an input that changes just after a rising edge.
 
 `default_nettype none
 
@@ -58,140 +60,103 @@ module edge_detect_tb;
     //=========================================================================
     int fail_count = 0;
 
-    // Sample pulse one propagation-delay after the rising edge
-    task automatic sample_pulse_after_posedge(output logic p_pos, p_neg);
+    task automatic expect_pulses(input string what, input logic e_pos, input logic e_neg);
+        if (pos_pulse !== e_pos || neg_pulse !== e_neg) begin
+            $display("FAIL %s: pos_pulse=%b neg_pulse=%b, expected %b %b",
+                     what, pos_pulse, neg_pulse, e_pos, e_neg);
+            fail_count++;
+        end else
+            $display("PASS %s: pos_pulse=%b neg_pulse=%b", what, pos_pulse, neg_pulse);
+    endtask
+
+    // Inputs change 1 ns after a rising edge, as a signal from a register on this
+    // clock would; the pulse is high from then until the next rising edge.
+    task automatic after_posedge();
         @(posedge clock);
         #1ns;
-        p_pos = pos_pulse;
-        p_neg = neg_pulse;
     endtask
 
     //=========================================================================
     // Test sequence
     //=========================================================================
     initial begin : TEST_SEQUENCE
-        logic p_pos, p_neg;
-
-        //----------------------------------------------------------------------
-        // Release reset
-        //----------------------------------------------------------------------
+        // Reset with both inputs low
         reset = 1'b1;
-        repeat (3) @(posedge clock);
+        repeat (3) after_posedge();
+        expect_pulses("in reset, inputs low", 1'b0, 1'b0);
         reset = 1'b0;
-        @(posedge clock);
-        #1ns;
-        if (pos_pulse !== 1'b0 || neg_pulse !== 1'b0) begin
-            $display("FAIL: pulse(s) asserted during reset (pos=%0b neg=%0b)", pos_pulse, neg_pulse);
-            fail_count++;
-        end else
-            $display("PASS: both pulses de-asserted after reset");
 
-        //----------------------------------------------------------------------
-        // Hold signals low — no pulses expected
-        //----------------------------------------------------------------------
-        repeat (3) @(posedge clock);
-        #1ns;
-        if (pos_pulse !== 1'b0 || neg_pulse !== 1'b0) begin
-            $display("FAIL: spurious pulse with signals stable low");
-            fail_count++;
-        end else
-            $display("PASS: no pulse when signals held low");
+        // Inputs held low: no pulses
+        repeat (3) after_posedge();
+        expect_pulses("inputs held low", 1'b0, 1'b0);
 
-        //----------------------------------------------------------------------
-        // Rising edge on pos_signal → pos_pulse should fire for exactly 1 cycle
-        //----------------------------------------------------------------------
-        @(negedge clock); pos_signal = 1'b1;     // set between clocks
-        sample_pulse_after_posedge(p_pos, p_neg); // clock captures rise
-        if (p_pos !== 1'b1) begin
-            $display("FAIL pos_edge: pos_pulse not asserted on rising edge (got %0b)", p_pos);
-            fail_count++;
-        end else
-            $display("PASS pos_edge: pos_pulse asserted on cycle after rising edge");
+        // pos_signal 0->1: pos_pulse for exactly the one cycle
+        pos_signal = 1'b1;
+        #1ns expect_pulses("pos_signal rises, same cycle", 1'b1, 1'b0);
+        @(negedge clock);
+        expect_pulses("pos_signal rises, mid-cycle", 1'b1, 1'b0);
+        after_posedge();
+        expect_pulses("pos_signal held high, next cycle", 1'b0, 1'b0);
+        after_posedge();
+        expect_pulses("pos_signal held high, two cycles on", 1'b0, 1'b0);
 
-        // Pulse must clear next cycle (signal still high, no new edge)
-        sample_pulse_after_posedge(p_pos, p_neg);
-        if (p_pos !== 1'b0) begin
-            $display("FAIL pos_edge: pos_pulse not de-asserted after 1 cycle (got %0b)", p_pos);
-            fail_count++;
-        end else
-            $display("PASS pos_edge: pos_pulse de-asserted after 1 cycle");
+        // neg_signal 0->1: neg_pulse stays low
+        neg_signal = 1'b1;
+        #1ns expect_pulses("neg_signal rises", 1'b0, 1'b0);
+        after_posedge();
+        expect_pulses("neg_signal held high", 1'b0, 1'b0);
 
-        // No neg_pulse should have fired during this
-        if (p_neg !== 1'b0) begin
-            $display("FAIL neg_edge: neg_pulse spuriously asserted during rising edge test");
-            fail_count++;
-        end
+        // neg_signal 1->0: neg_pulse for exactly the one cycle
+        neg_signal = 1'b0;
+        #1ns expect_pulses("neg_signal falls, same cycle", 1'b0, 1'b1);
+        @(negedge clock);
+        expect_pulses("neg_signal falls, mid-cycle", 1'b0, 1'b1);
+        after_posedge();
+        expect_pulses("neg_signal held low, next cycle", 1'b0, 1'b0);
 
-        //----------------------------------------------------------------------
-        // Rising edge on neg_signal → neg_pulse should NOT fire (that's a rising edge)
-        //----------------------------------------------------------------------
-        @(negedge clock); neg_signal = 1'b1;
-        sample_pulse_after_posedge(p_pos, p_neg);
-        if (p_neg !== 1'b0) begin
-            $display("FAIL neg_edge: neg_pulse asserted on RISING edge (should not, got %0b)", p_neg);
-            fail_count++;
-        end else
-            $display("PASS neg_edge: neg_pulse correctly silent on rising edge");
+        // pos_signal 1->0: pos_pulse stays low
+        pos_signal = 1'b0;
+        #1ns expect_pulses("pos_signal falls", 1'b0, 1'b0);
+        after_posedge();
+        expect_pulses("pos_signal held low", 1'b0, 1'b0);
 
-        //----------------------------------------------------------------------
-        // Falling edge on neg_signal → neg_pulse should fire for exactly 1 cycle
-        //----------------------------------------------------------------------
-        @(negedge clock); neg_signal = 1'b0;
-        sample_pulse_after_posedge(p_pos, p_neg);
-        if (p_neg !== 1'b1) begin
-            $display("FAIL neg_edge: neg_pulse not asserted on falling edge (got %0b)", p_neg);
-            fail_count++;
-        end else
-            $display("PASS neg_edge: neg_pulse asserted on cycle after falling edge");
+        // Both inputs change together: each detector sees only its own edge
+        pos_signal = 1'b1; neg_signal = 1'b1;
+        after_posedge();
+        pos_signal = 1'b0; neg_signal = 1'b0;
+        #1ns expect_pulses("both fall together", 1'b0, 1'b1);
+        after_posedge();
+        pos_signal = 1'b1; neg_signal = 1'b1;
+        #1ns expect_pulses("both rise together", 1'b1, 1'b0);
+        after_posedge();
+        expect_pulses("both held high", 1'b0, 1'b0);
 
-        sample_pulse_after_posedge(p_pos, p_neg);
-        if (p_neg !== 1'b0) begin
-            $display("FAIL neg_edge: neg_pulse not de-asserted after 1 cycle (got %0b)", p_neg);
-            fail_count++;
-        end else
-            $display("PASS neg_edge: neg_pulse de-asserted after 1 cycle");
+        // Asynchronous reset between edges clears the stored samples at once. With
+        // both inputs high the positive detector then reads the input as a new
+        // rising edge, during reset and for one cycle after it; the negative
+        // detector stays low.
+        #2ns reset = 1'b1;
+        #1ns expect_pulses("asynchronous reset, inputs high", 1'b1, 1'b0);
+        after_posedge();
+        expect_pulses("held in reset, inputs high", 1'b1, 1'b0);
+        reset = 1'b0;
+        #1ns expect_pulses("reset released, inputs high", 1'b1, 1'b0);
+        after_posedge();
+        expect_pulses("one cycle after reset, inputs high", 1'b0, 1'b0);
 
-        //----------------------------------------------------------------------
-        // Falling edge on pos_signal → pos_pulse should NOT fire
-        //----------------------------------------------------------------------
-        @(negedge clock); pos_signal = 1'b0;
-        sample_pulse_after_posedge(p_pos, p_neg);
-        if (p_pos !== 1'b0) begin
-            $display("FAIL pos_edge: pos_pulse asserted on FALLING edge (should not, got %0b)", p_pos);
-            fail_count++;
-        end else
-            $display("PASS pos_edge: pos_pulse correctly silent on falling edge");
-
-        //----------------------------------------------------------------------
-        // Re-assert reset mid-run: pulses must clear immediately
-        //----------------------------------------------------------------------
-        @(negedge clock); pos_signal = 1'b1;
-        @(posedge clock); #1ns;                   // rising edge captured
-        reset = 1'b1;
-        @(posedge clock); #1ns;                   // reset active
-        if (pos_pulse !== 1'b0) begin
-            $display("FAIL reset_mid: pos_pulse not cleared by synchronous reset");
-            fail_count++;
-        end else
-            $display("PASS reset_mid: synchronous reset clears pos_pulse");
-        reset = 1'b0; pos_signal = 1'b0;
-
-        //----------------------------------------------------------------------
         // Summary
-        //----------------------------------------------------------------------
-        repeat (4) @(posedge clock);
+        repeat (2) after_posedge();
         if (fail_count == 0)
             $display("[EDGE_DETECT_TB] ALL TESTS PASSED");
         else
-            $display("[EDGE_DETECT_TB] %0d TEST(S) FAILED", fail_count);
+            $fatal(1, "[EDGE_DETECT_TB] %0d TEST(S) FAILED", fail_count);
         $finish;
     end : TEST_SEQUENCE
 
     // Timeout watchdog
     initial begin
         #10us;
-        $display("[EDGE_DETECT_TB] TIMEOUT");
-        $finish;
+        $fatal(1, "[EDGE_DETECT_TB] TIMEOUT");
     end
 
 endmodule : edge_detect_tb

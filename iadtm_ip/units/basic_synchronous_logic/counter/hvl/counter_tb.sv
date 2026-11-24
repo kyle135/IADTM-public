@@ -4,7 +4,7 @@
 // Description: Directed testbench for the `counter` and `binary_behavioral_counter` modules.
 //
 // Notes on DUT behaviour:
-//   - counter:                      asserts `inc` causes count to DECREMENT (cnt <= cnt - 1).
+//   - counter:                      asserting `inc` increments the count (cnt <= cnt + 1).
 //   - binary_behavioral_counter:    active-HIGH synchronous reset; increment has priority over decrement.
 
 `default_nettype none
@@ -72,53 +72,53 @@ module counter_tb;
     //=========================================================================
     // counter tests
     //=========================================================================
+    bit counter_done = 1'b0;
+
+    task automatic check_cnt(input string what, input logic [C-1:0] exp);
+        if (cnt !== exp) begin
+            $display("FAIL counter: cnt=%0d expected %0d %s", cnt, exp, what);
+            fail_count++;
+        end else
+            $display("PASS counter: cnt=%0d %s", cnt, what);
+    endtask
+
+    // Inputs change on the falling edge, away from the counter's rising edge
     initial begin : COUNTER_TESTS
         // --- reset: cnt must be 0 ---
         rst_n = 1'b0; inc = 1'b0;
         cnt_cycles(3);
-        if (cnt !== '0) begin
-            $display("FAIL counter: cnt=%0d expected 0 after reset", cnt);
-            fail_count++;
-        end else
-            $display("PASS counter: cnt=0 after reset");
+        @(negedge clk);
+        check_cnt("in reset", '0);
 
         // --- release reset, hold inc=0: cnt must stay 0 ---
-        @(posedge clk); rst_n = 1'b1;
-        cnt_cycles(4);
-        if (cnt !== '0) begin
-            $display("FAIL counter: cnt=%0d expected 0 when inc=0", cnt);
-            fail_count++;
-        end else
-            $display("PASS counter: cnt held 0 with inc=0");
+        rst_n = 1'b1;
+        repeat (4) @(negedge clk);
+        check_cnt("held with inc=0", '0);
 
-        // --- 8 decrement pulses: cnt wraps from 0 to (0 - 8) = 248 for C=8 ---
+        // --- 8 increments ---
         inc = 1'b1;
-        repeat (8) @(posedge clk);
+        repeat (8) @(negedge clk);
         inc = 1'b0;
-        @(posedge clk);  // let output settle
-        if (cnt !== C'(8'h00 - 8'd8)) begin
-            $display("FAIL counter: cnt=%0d expected %0d after 8 decrements", cnt, 8'h00 - 8'd8);
-            fail_count++;
-        end else
-            $display("PASS counter: cnt=%0d after 8 decrements (inc pulses)", cnt);
+        check_cnt("after 8 increments", C'(8));
+        repeat (2) @(negedge clk);
+        check_cnt("held after inc drops", C'(8));
 
-        // --- mid-run async reset ---
+        // --- asynchronous reset between clock edges ---
         inc = 1'b1;
-        cnt_cycles(3);
-        rst_n = 1'b0;
-        @(posedge clk); rst_n = 1'b1; inc = 1'b0;
-        @(posedge clk);
-        if (cnt !== '0) begin
-            $display("FAIL counter: cnt=%0d expected 0 after mid-run reset", cnt);
-            fail_count++;
-        end else
-            $display("PASS counter: mid-run reset returns cnt to 0");
+        repeat (3) @(negedge clk);
+        #2 rst_n = 1'b0;
+        #1 check_cnt("at once on asynchronous reset", '0);
+        @(negedge clk);
+        check_cnt("held in reset with inc=1", '0);
+        rst_n = 1'b1; inc = 1'b0;
 
-        // --- full wrap: decrement through all 2^C values ---
+        // --- full wrap: 2^C + 2 increments from 0 land on 2 ---
         inc = 1'b1;
-        repeat (2**C + 2) @(posedge clk);
+        repeat (2**C + 2) @(negedge clk);
         inc = 1'b0;
-        $display("PASS counter: full wrap completed (cnt=%0d)", cnt);
+        check_cnt("after a full wrap (2^C + 2 increments)", C'(2));
+
+        counter_done = 1'b1;
     end : COUNTER_TESTS
 
     //=========================================================================
@@ -169,20 +169,20 @@ module counter_tb;
         end else
             $display("PASS binary_behavioral_counter: ptr_out=3 — increment priority confirmed");
 
-        // --- summary ---
+        // --- summary, once both test sequences are done ---
         ptr_cycles(5);
+        wait (counter_done);
         if (fail_count == 0)
             $display("[COUNTER_TB] ALL TESTS PASSED");
         else
-            $display("[COUNTER_TB] %0d TEST(S) FAILED", fail_count);
+            $fatal(1, "[COUNTER_TB] %0d TEST(S) FAILED", fail_count);
         $finish;
     end : PTR_TESTS
 
     // Timeout watchdog
     initial begin
         #500us;
-        $display("[COUNTER_TB] TIMEOUT - simulation did not finish");
-        $finish;
+        $fatal(1, "[COUNTER_TB] TIMEOUT - simulation did not finish");
     end
 
 endmodule : counter_tb

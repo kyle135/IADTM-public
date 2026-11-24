@@ -4,7 +4,7 @@
 //  Author:      Kyle D. Gilsdorf (Kyle.Gilsdor@asu.edu)
 //  File:        counter.sv
 //  Module:      counter
-//  Description: Parameterizable synchronous counter. Counts down on each clock cycle
+//  Description: Parameterizable synchronous counter. Counts up on each clock cycle
 //               when 'inc' is asserted. Supports asynchronous active-low reset.
 //  Date:        2025-07-24
 //---------------------------------------------------------------------------------------
