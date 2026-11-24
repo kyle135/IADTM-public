@@ -407,4 +407,4 @@ paths as parameters, as the PS1's `BIOS_FILE` does.
 
 | Rev | Date | Commit | Summary |
 | --- | --- | --- | --- |
-| 0.1 | 2026-11-24 | (pending) | Created (`FEAT-045`): plan of 22 gates; the rev -008 CPU PROM identified, disassembled (`tools/disprom.py`) and run in a reference model (`tools/ip7sim.py`) through every power-on diagnostic to `Loading Monitor`; hardware map, start-up handshake and the model's findings in [`doc/prom_analysis.md`](doc/prom_analysis.md); the IO board PROM, which holds the command monitor, is the blocker ([`doc/sources.md`](doc/sources.md)). |
+| 0.1 | 2026-11-24 | `e44957f6` | Created (`FEAT-045`): plan of 22 gates; the rev -008 CPU PROM identified, disassembled (`tools/disprom.py`) and run in a reference model (`tools/ip7sim.py`) through every power-on diagnostic to `Loading Monitor`; hardware map, start-up handshake and the model's findings in [`doc/prom_analysis.md`](doc/prom_analysis.md); the IO board PROM, which holds the command monitor, is the blocker ([`doc/sources.md`](doc/sources.md)). |
