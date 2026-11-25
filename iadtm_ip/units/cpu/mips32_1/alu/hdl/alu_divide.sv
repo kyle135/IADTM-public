@@ -17,12 +17,13 @@
 //  Date:        2026-11-18
 //---------------------------------------------------------------------------------------
 `default_nettype none
+import math_common_pkg::clog2;
 module alu_divide
 #(  //------------------------------------------//---------------------------------------
     // Parameters                               // Descriptions
     //------------------------------------------//---------------------------------------
     parameter integer      D = 32,              // Data path width in bits
-    parameter integer      N = $clog2(D + 1)    // Iteration counter width (derived)
+    parameter integer      N = clog2(D + 1)     // Iteration counter width (derived)
 )  (//------------------------------------------//---------------------------------------
     // Clocks and resets                        // Descriptions
     //------------------------------------------//---------------------------------------
@@ -48,7 +49,7 @@ module alu_divide
     //-----------------------------------------------------------------------------------
     //  Local parameters
     //-----------------------------------------------------------------------------------
-    localparam logic [N-1:0] ITERATIONS = N'(D);  // One quotient bit per clock
+    localparam logic [N-1:0] ITERATIONS = D;      // One quotient bit per clock (D fits in N bits)
 
     //-----------------------------------------------------------------------------------
     // Local nets

@@ -16,7 +16,7 @@ Xilinx ISE board support for the ML505 evaluation board.
 | **FPGA** | Virtex-5 `XC5VLX50T-1FFG1136` (confirmed via [fpgadeveloper.com](https://www.fpgadeveloper.com/2011/06/how-to-convert-an-ml505-edk-project-for-the-xupv5.html)) |
 | **Toolchain** | Xilinx ISE 14.7 (last ISE release with Virtex-5 support) plus pinned `sv2v` 0.0.13 |
 | **Clock source** | 100 MHz single-ended oscillator, pin `AH15` (from the stock ML505 EDK base-system UCF) |
-| **Configuration storage** | On-board Platform Flash / System ACE, plus USB-JTAG (Parallel Cable IV compatible) |
+| **Configuration storage** | On-board Platform Flash / System ACE, plus JTAG (Xilinx cable via iMPACT, or Digilent JTAG-HS2 via OpenOCD) |
 
 ## Status / TODO
 
@@ -45,6 +45,8 @@ synthesized or programmed yet.
       chip, so `make program` runs iMPACT directly via `program.cmd` (unlike
       the Basys2 board here, which needs Digilent's `djtgcfg` in a
       container). Not yet tested against physical hardware.
+- [x] Program through a Digilent JTAG-HS2 with OpenOCD: `make program-hs2`
+      (see [Programming](#programming)). Tested on the board.
 
 ## FPGA Gates
 
@@ -57,8 +59,10 @@ listed hardware behavior is demonstrated on the board.
       `make bit` now completes cleanly with the CPU integrated (0 XST errors,
       0 NGDBUILD/MAP/PAR errors, PAR Timing Score 0 - all constraints met
       including the 100 MHz `i_clk` domain, all signals routed; 81% LUT
-      utilization). Gate stays open pending `make program` and hardware
-      bring-up.
+      utilization). `make program-hs2` has loaded the bitstream on the
+      board through a Digilent JTAG-HS2 (2026-11-25; status register
+      `0x01D07DFC`, DONE set, no CRC or ID error). Gate stays open pending
+      `make program` with a Xilinx cable and hardware bring-up.
 - [ ] **Gate 1 - Board shell and GPIO:** Implement clock buffering, reset
       synchronization, button debounce, and a diagnostic shell covering the
       8 DIP switches, 8 user LEDs, 5 push-buttons, reset button, and 5-LED
@@ -306,6 +310,38 @@ Flow mirrors the other ISE-based boards in this repo:
 ```text
 SystemVerilog -> sv2v -> XST -> NGDBuild -> MAP -> PAR -> TRCE -> BitGen
 ```
+
+## Programming
+
+With a Digilent JTAG-HS2 (FT232H, USB `0403:6014`) on the board's JTAG
+header:
+
+```bash
+make program-hs2
+```
+
+This runs OpenOCD with `ml505_openocd.cfg` and loads `build/ml505.bit` into
+the FPGA over JTAG (volatile; the Platform Flash and System ACE are not
+touched). The board's chain, from the device nearest TDO:
+
+| # | Device | IDCODE | IR length |
+| --- | --- | --- | --- |
+| 0 | XC5VLX50T FPGA | `0x22A96093` | 10 |
+| 1 | System ACE CF controller | `0x0A001093` | 8 |
+| 2 | XC95144XL CPLD | `0x59608093` | 8 |
+| 3 | XCF32P Platform Flash | `0xF5059093` | 16 |
+| 4 | XCF32P Platform Flash | `0xF5059093` | 16 |
+
+To check that configuration finished, read the status register (bit 14 is
+DONE):
+
+```bash
+openocd -f ml505_openocd.cfg -c 'init; puts [capture {virtex2 read_stat xc5v.pld}]; shutdown'
+```
+
+An empty scan means the cable has no target power on VREF: check that the
+board is on and the cable's pin 1 (VREF) matches the header. With a Xilinx
+Platform Cable USB, `make program` uses iMPACT instead.
 
 ## Gate 6 - DDR2 MIG pin reference
 

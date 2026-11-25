@@ -112,8 +112,9 @@ PCF := $(BUILD_DIR)/ml505.pcf
 BIT := $(BUILD_DIR)/ml505.bit
 
 IMPACT := $(ISE_BIN)/impact
+OPENOCD := /NAS/tools/oss-cad-suite/bin/openocd
 
-.PHONY: all verilog synth bit timing program clean tool-check display
+.PHONY: all verilog synth bit timing program program-hs2 clean tool-check display
 
 all: bit
 
@@ -171,6 +172,12 @@ $(BIT): $(PAR_NCD)
 # (unlike the Basys2 board in this repo, which needs Digilent's djtgcfg).
 program: $(BIT)
 	cd $(BOARD_ROOT) && $(ISE_ENV) $(IMPACT) -batch program.cmd
+
+# Load the FPGA through a Digilent JTAG-HS2 with OpenOCD (iMPACT cannot drive
+# it). ml505_openocd.cfg declares the board's five-device chain.
+program-hs2: $(BIT)
+	cd $(BOARD_ROOT) && $(OPENOCD) -f ml505_openocd.cfg \
+		-c "init; pld load xc5v.pld build/ml505.bit; shutdown"
 
 clean:
 	rm -rf $(BUILD_DIR)
