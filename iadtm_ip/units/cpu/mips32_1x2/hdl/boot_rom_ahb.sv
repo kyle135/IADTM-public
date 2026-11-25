@@ -52,7 +52,16 @@ module boot_rom_ahb
     //=========================================================================
     reg [D-1:0] rom [0:DEPTH_WORDS-1];
 
-`ifndef SYNTHESIS
+    // Simulation and FPGA synthesis load HEX_FILE; the ASIC flow (SYNTHESIS
+    // without an FPGA vendor macro) leaves the array uninitialized. XST 14.7
+    // (the ML505 build defines both SYNTHESIS and XILINX_ISE) infers an
+    // initialized block RAM from this $readmemh.
+`ifdef XILINX_ISE
+    initial begin
+        $readmemh(HEX_FILE, rom);
+    end
+`elsif SYNTHESIS
+`else
     initial begin
         $readmemh(HEX_FILE, rom);
     end

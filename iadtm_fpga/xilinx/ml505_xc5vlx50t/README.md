@@ -9,7 +9,7 @@ Xilinx ISE board support for the ML505 evaluation board.
 
 | Field | Value |
 | --- | --- |
-| **Status** | Gate 1/2/3/5 RTL written (board shell, UART/I2C BIST, ZBT SRAM BIST, SysACE BIST with unverified register map); pins for reset/UART/IIC/SRAM/SysACE constrained; no build attempted yet |
+| **Status** | On hardware (2026-11-25): JTAG programming, ZBT SRAM at 100 MHz, `mips32_1x1` running boot-ROM firmware, character LCD, VGA output through the CH7301C. UARTs, PS/2 and IIC are wired but untested on the board; DDR2, Ethernet and PCIe are not implemented. Open items: `HW-029`, `BUG-056`. |
 | **Maturity** | **Stub** |
 | **Project path** | `iadtm_fpga/xilinx/ml505_xc5vlx50t/` |
 | **Board** | Xilinx/AMD ML505 evaluation board |
@@ -62,7 +62,9 @@ listed hardware behavior is demonstrated on the board.
       utilization). `make program-hs2` has loaded the bitstream on the
       board through a Digilent JTAG-HS2 (2026-11-25; status register
       `0x01D07DFC`, DONE set, no CRC or ID error). Gate stays open pending
-      `make program` with a Xilinx cable and hardware bring-up.
+      `make program` with a Xilinx cable. Until 2026-11-25 every build's boot
+      ROM was all zeros (see [Firmware](#firmware)), so the CPU had never
+      run code here.
 - [ ] **Gate 1 - Board shell and GPIO:** Implement clock buffering, reset
       synchronization, button debounce, and a diagnostic shell covering the
       8 DIP switches, 8 user LEDs, 5 push-buttons, reset button, and 5-LED
@@ -102,8 +104,11 @@ listed hardware behavior is demonstrated on the board.
       as main memory. **Clock-feedback compensation is explicitly not
       implemented** (`sram_zbt_clk_fb` is wired to a pin but only sunk) - see
       the unit's README for why that's deferred to board-specific I/O
-      primitives. Synthesizes/builds cleanly (see Gate 0); not yet tested on
-      hardware.
+      primitives. **On hardware (2026-11-25):** the BIST and the firmware's
+      960 KB CPU test pass at 100 MHz with timing configuration `0x07`; see
+      [ZBT SRAM timing](#zbt-sram-timing). The BIST now owns the SRAM from
+      reset until it finishes and then hands it to the CPU, so `sw[7]` no
+      longer selects the owner.
 
 ### CPU integration
 
@@ -267,6 +272,12 @@ convention for not-yet-wired resources).
       pending `make program` and hardware bring-up (verifying the color bars
       actually appear on a real DVI monitor, and that the CH7301C I2C init
       completes without a bus error on real silicon).
+      **On hardware (2026-11-25):** the colour bars appear on a VGA monitor
+      through a passive DVI-to-VGA adapter on the DVI-I connector, so the I2C
+      init, the pixel clock, the data lanes and the CH7301C's DACs work. The
+      Xilinx init sequence already enables VGA bypass (`0x21 = 0x09`: DACBP and
+      SYNCO; `0x49 = 0xC0` leaves the DACs on), per the CH7301C datasheet rev
+      2.1. The digital DVI output has not been seen yet.
 - [ ] **Gate 8 - PCI Express:** Integrate the Virtex-5 PCIe endpoint, verify
       link training and enumeration by a host, and demonstrate BAR access plus
       a controlled FPGA-to-host or host-to-FPGA data path.
@@ -342,6 +353,78 @@ openocd -f ml505_openocd.cfg -c 'init; puts [capture {virtex2 read_stat xc5v.pld
 An empty scan means the cable has no target power on VREF: check that the
 board is on and the cable's pin 1 (VREF) matches the header. With a Xilinx
 Platform Cable USB, `make program` uses iMPACT instead.
+
+A button near the System ACE controller makes it reconfigure the FPGA from the
+CompactFlash card (all LEDs go dark while DONE stays set); `make program-hs2`
+loads this design again.
+
+## JTAG debug register
+
+`hdl/ml505_jtag_debug.sv` puts a 1024-bit register on the FPGA's USER1
+instruction (IR `0x3C2`). Read it with
+`irscan xc5v.tap 0x3C2; drscan xc5v.tap 1024 0` (one hex number):
+
+| Bits | Contents |
+| --- | --- |
+| 383:0 | `ml505_sram_probe` DQ samples (sample 0 in 31:0) |
+| 390:384 | probe done, BIST done, pattern pass, pattern fail, walk pass, walk fail, CPU owns the SRAM |
+| 422:391 | last instruction-port address |
+| 455:423 | last data-port address, and whether it was a write |
+| 471:456 | data-port transfers (wraps) |
+| 479:472 | reset-vector fetches (saturates) |
+| 487:480 | CPU reset released, data-port HSEL, HTRANS[1], HREADY, instruction-port HREADY, data-phase selects |
+| 495:488 | SRAM timing configuration |
+| 511:496 | `0x5A3C` |
+| 1023:512 | firmware mailbox words 0-15 (APB slot 3) |
+
+A scan that shifts in `0xA5` (drscan value `...A5`) reruns the SRAM probe, the
+BIST and then the CPU; `0xCCA6` also sets the SRAM timing configuration to
+`0xCC`. The register is read without synchronizers, so live fields are a snapshot.
+
+## ZBT SRAM timing
+
+The SRAM (1 MB, 256K x 32, pipelined ZBT) was measured on the board with
+`hdl/ml505_sram_probe.sv`, which clocks it at 12.5 MHz after reset: write data
+is taken two SRAM clocks after the address, read data comes one SRAM clock after
+it, and the byte enables go with the address. The address bus follows the EDK
+board file's IBM-style numbering (`sram_a[30]` is board line A0, and word-address
+bit k drives line A(k+1)); the data bus is reversed the same way, which a RAM
+does not notice, and the byte enables match the data lanes.
+
+At 100 MHz every SRAM pin is registered in its IOB (`map -pr b`, with
+`equivalent_register_removal = "no"` so XST keeps all 32 DQ tristate flip-flops),
+the forwarded SRAM clock comes from an ODDR, and DQ is captured by an IDDR. The
+JTAG configuration byte (`0xA6`) selects the clock phase and the read sample, so
+one bitstream can try them all. Sweeping all eight on the board with the BIST
+and the firmware's test, only `0x07` (inverted SRAM clock, rising-edge sample
+three cycles after the address, controller `READ_LATENCY` 4) passes; the others
+fail nearly every word. `0x07` is the reset value. Before the pins were
+registered, the result changed from build to build with placement. MAP still
+leaves the DQ output and tristate flip-flops in the fabric (only the address,
+control and IDDR are in IOBs); the configuration above passes with that.
+
+## Firmware
+
+`sw/` builds the boot-ROM image for `mips32_1x1` (`make firmware`, run by
+`make bit`): `startup/crt0.S`, `linker.ld` (code in the 16 KB boot ROM at
+`0xBFC0_0000`, which both CPU ports read; `.data`, `.bss` and the stack in the top
+64 KB of the SRAM), `src/ml505.h` (peripheral map) and `src/main.c`. XST reads
+`sw/boot_rom.hex` while synthesizing, so a firmware change needs a rebuild; the
+image is padded to the full 4K words, because XST ignores a `$readmemh` file
+that does not fill the array.
+
+APB peripherals at physical `0x1000_0000` (kseg1 `0xB000_0000`), 0x40 bytes per
+slot: UART 0 and 1 (`0x000`, `0x040`), IIC (`0x080`), mailbox (`0x0C0`, sixteen
+words, also on the JTAG register), character LCD (`0x100`, `hdl/ml505_apb_lcd.sv`,
+4-bit ST7066U interface through the XC95144XL level shifter) and the PS/2
+keyboard port (`0x140`, `apb_ps2_controller`).
+
+`src/main.c` reports through the mailbox (word 0 `0x600DC0DE`, word 1 the stage
+reached, words 2-3 and 9-14 the SRAM results), runs a 960 KB SRAM test from the
+CPU, writes a banner to the LCD, sends one on both UARTs at 115200 8N1, echoes
+UART 0, and shows PS/2 bytes on the LCD. On the board it passes the SRAM test
+with 0 errors. Its SRAM check also exposed `BUG-056`: the stores in its failure
+branch reach the mailbox even though no word fails.
 
 ## Gate 6 - DDR2 MIG pin reference
 

@@ -7,18 +7,18 @@
 //  Description:
 //      Generic built-in self-test sequencer for a simple synchronous memory
 //      command interface (i_req/i_wr_en/i_addr/i_byte_en/i_wdata, o_rdata +
-//      o_rdata_valid one cycle later) - written against zbt_sram_controller
+//      o_rdata_valid any number of cycles later) - written against zbt_sram_controller
 //      but not specific to it. Two phases:
 //
 //        1. Data-pattern test: writes/reads back a fixed set of bit patterns
 //           (all-0, all-1, alternating, nibble-alternating) at one fixed
 //           address, exercising every data and byte-enable line.
-//        2. Walking-address test: writes address-as-data to WALK_COUNT
-//           addresses spread evenly across the full 2**AW address space
-//           (stride = 2**AW / WALK_COUNT), then reads every one back and
-//           checks it still reads as its own address. Catches stuck-at or
-//           shorted address lines without exhaustively covering every
-//           location, which would take far too long for a power-on BIST.
+//        2. Walking-address test: writes address-as-data to address 0 and to
+//           each single-bit address 1, 2, 4 ... 2**(AW-1) (AW + 1 addresses),
+//           then reads every one back and checks it still reads as its own
+//           address. Each address line is high on its own once, so a stuck,
+//           open, shorted or swapped line makes two of these addresses land
+//           on the same word, without exhaustively covering every location.
 //
 //      Sticky o_pass/o_fail latch until reset; o_done pulses high once and
 //      stays high when the whole program finishes.
@@ -32,8 +32,7 @@ module sram_walking_bist
     //------------------------------------------//---------------------------------------
     parameter integer AW          = 24,          // Memory word-address width (bits)
     parameter integer DW          = 32,          // Memory data width (bits)
-    parameter [AW-1:0] PATTERN_ADDR = '0,        // Fixed address used by the data-pattern phase
-    parameter integer WALK_COUNT  = 64           // Number of addresses exercised by the walking-address phase
+    parameter [AW-1:0] PATTERN_ADDR = '0         // Fixed address used by the data-pattern phase
 )  (//------------------------------------------//---------------------------------------
     // Clocks and resets                        // Descriptions
     //------------------------------------------//---------------------------------------
@@ -63,9 +62,7 @@ module sram_walking_bist
     // Local parameters
     //-----------------------------------------------------------------------------------
     localparam integer NUM_PATTERNS = 6;
-    /* verilator lint_off WIDTH */
-    localparam [AW-1:0] WALK_STRIDE = (({{(32-AW){1'b0}}, {AW{1'b1}}} + 1) / WALK_COUNT); // 2**AW / WALK_COUNT
-    /* verilator lint_on WIDTH */
+    localparam integer WALK_COUNT = AW + 1;     // Address 0, then one address per address bit
 
     function [DW-1:0] pattern_of(input integer idx);
         case (idx)
@@ -102,7 +99,8 @@ module sram_walking_bist
     // parameterized function whose port XST 14.7 refuses to elaborate
     // ("Illegal reference to parameter 'AW' in parameter expression").
     /* verilator lint_off WIDTH */
-    wire [AW-1:0] w_walk_addr = WALK_STRIDE * r_walk_idx;
+    wire [AW-1:0] w_walk_addr = (r_walk_idx == 0) ? {AW{1'b0}}
+                                                  : ({{(AW-1){1'b0}}, 1'b1} << (r_walk_idx - 1));
     /* verilator lint_on WIDTH */
 
     //-----------------------------------------------------------------------------------

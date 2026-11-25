@@ -1,0 +1,50 @@
+/*
+ * ML505 peripheral map for mips32_1x1 firmware.
+ *
+ * fpga_top puts the APB peripheral cluster (hdl/ml505_apb_peripherals.sv) at physical
+ * 0x1000_0000, reached uncached through kseg1 at 0xB000_0000, one 0x40-byte slot each.
+ * The 1 MB ZBT SRAM is at physical 0 (kseg1 0xA000_0000); linker.ld keeps .data, .bss
+ * and the stack in its top 64 KB.
+ */
+#ifndef ML505_H
+#define ML505_H
+
+#include <stdint.h>
+
+#define REG32(addr)        (*(volatile uint32_t *)(addr))
+
+#define ML505_PERIPH       0xB0000000u
+#define ML505_SRAM         0xA0000000u
+#define ML505_SRAM_BYTES   (1024u * 1024u)
+#define ML505_SRAM_FREE    (ML505_SRAM_BYTES - 64u * 1024u)   /* below .data/.bss/stack */
+
+/* Slots 0 and 1: apb_uart (RS232 #1 and #2) */
+#define UART0_BASE         (ML505_PERIPH + 0x000u)
+#define UART1_BASE         (ML505_PERIPH + 0x040u)
+#define UART_TXDATA(b)     REG32((b) + 0x00u)
+#define UART_BAUD(b)       REG32((b) + 0x04u)
+#define UART_CTRL(b)       REG32((b) + 0x08u)
+#define UART_STATUS(b)     REG32((b) + 0x0Cu)
+#define UART_RXDATA(b)     REG32((b) + 0x10u)
+#define UART_STATUS_RX_VALID  (1u << 0)
+#define UART_STATUS_TX_READY  (1u << 3)
+
+/* Slot 3: ml505_apb_mailbox, sixteen words also readable over JTAG */
+#define MBOX(n)            REG32(ML505_PERIPH + 0x0C0u + 4u * (n))
+
+/* Slot 4: ml505_apb_lcd */
+#define LCD_DATA           REG32(ML505_PERIPH + 0x100u)
+#define LCD_STATUS         REG32(ML505_PERIPH + 0x104u)
+#define LCD_RS             (1u << 8)    /* 1 = character, 0 = command          */
+#define LCD_NIBBLE         (1u << 9)    /* send only bits [7:4]                */
+#define LCD_BUSY           (1u << 0)
+
+/* Slot 5: apb_ps2_controller (PS/2 port 2, keyboard) */
+#define PS2_DATA           REG32(ML505_PERIPH + 0x140u)
+#define PS2_STATUS         REG32(ML505_PERIPH + 0x144u)
+#define PS2_CONTROL        REG32(ML505_PERIPH + 0x148u)
+#define PS2_STATUS_RX_VALID   (1u << 0)
+#define PS2_STATUS_ERRORS     (0x7u << 1)  /* parity, framing, overflow          */
+#define PS2_CONTROL_CLEAR_ERR (1u << 1)
+
+#endif /* ML505_H */

@@ -78,6 +78,18 @@ module fpga_top
     output wire [7:0] led,                  // LEDs
     output wire [4:0] led_pos,               // "LED Positions" bank (separate 5-LED group)
     //--------------------------------------//-------------------------------------------
+    // Character LCD (4-bit, through the XC95144XL level shifter)
+    //--------------------------------------//-------------------------------------------
+    output wire [3:0] lcd_db,               // DB7-DB4
+    output wire       lcd_rs,               // Register select
+    output wire       lcd_rw,               // Read/write
+    output wire       lcd_e,                // Enable
+    //--------------------------------------//-------------------------------------------
+    // PS/2 port 2 (keyboard)               // Descriptions
+    //--------------------------------------//-------------------------------------------
+    input  wire       ps2_clk,              // PS/2 clock
+    input  wire       ps2_data,             // PS/2 data
+    //--------------------------------------//-------------------------------------------
     // RS232 UART #1                        // Descriptions
     //--------------------------------------//-------------------------------------------
     output wire       uart1_tx,             // FPGA TX -> RS232 #1
@@ -171,10 +183,24 @@ module fpga_top
     wire        w_cpu_d_HREADY;              // Data HREADY (muxed)
     // Instruction/data address decode
     wire        w_i_bootrom_sel;             // Instruction port targets the boot ROM window
+    wire        w_d_bootrom_sel;             // Data port targets the boot ROM window
     wire        w_d_periph_sel;              // Data port targets the peripheral window
-    // Boot ROM (instruction port only)
-    wire [31:0] w_bootrom_HRDATA;            // Boot ROM read data
-    wire        w_bootrom_HREADY;            // Boot ROM ready (always 1; wired through for clarity)
+    reg         r_i_bootrom_dphase;          // Instruction data phase belongs to the boot ROM
+    reg         r_d_bootrom_dphase;          // Data data phase belongs to the boot ROM
+    reg         r_d_periph_dphase;           // Data data phase belongs to the APB bridge
+    // Boot ROM: one copy per CPU port, so code can read its own constants
+    wire [31:0] w_bootrom_HRDATA;            // Instruction-port boot ROM read data
+    wire        w_bootrom_HREADY;            // Instruction-port boot ROM ready (always 1)
+    wire [31:0] w_d_bootrom_HRDATA;          // Data-port boot ROM read data
+    wire        w_d_bootrom_HREADY;          // Data-port boot ROM ready (always 1)
+    wire        w_cpu_rst_n;                 // CPU reset: held until the SRAM BIST finishes
+    reg         r_cpu_run;                   // SRAM BIST done: the CPU owns the SRAM
+    wire [511:0] w_mailbox;                  // Firmware mailbox words (APB slot 3)
+    reg  [31:0] r_dbg_i_addr;                // Last accepted instruction-port address
+    reg  [31:0] r_dbg_d_addr;                // Last accepted data-port address
+    reg         r_dbg_d_write;               // ... and whether it was a write
+    reg  [15:0] r_dbg_d_count;               // Accepted data-port transfers (wraps)
+    reg  [7:0]  r_dbg_vec_count;             // Fetches of the reset vector 0x1FC0_0000 (saturates)
     // ahb_to_apb_bridge AHB-side outputs (data port only)
     wire [31:0] w_apb_prdata_ahb;            // Bridge HRDATA (AHB side, to CPU d_ port)
     wire        w_apb_hready_ahb;            // Bridge HREADY (AHB side, to CPU d_ port)
@@ -188,8 +214,8 @@ module fpga_top
     wire [23:0] w_arb_addr;                  // Arbiter -> SRAM mux: address
     wire [3:0]  w_arb_byte_en;                // Arbiter -> SRAM mux: byte enable
     wire [31:0] w_arb_wdata;                  // Arbiter -> SRAM mux: write data
-    // BIST/CPU SRAM mode select (sw[7]: 1 = CPU owns SRAM, 0 = sram_walking_bist owns SRAM)
-    wire        w_cpu_sram_mode;             // Mode select, from sw[7]
+    // BIST/CPU SRAM mode select (sram_walking_bist until it finishes, then the CPU)
+    wire        w_cpu_sram_mode;             // 1 = the CPU owns the SRAM (after the BIST)
     // ZBT SRAM controller (command port; source muxed by w_cpu_sram_mode)
     wire        w_sram_req;                 // SRAM request
     wire        w_sram_wr_en;                // SRAM write enable
@@ -203,7 +229,57 @@ module fpga_top
     // sram_walking_bist port (only reaches the physical SRAM when w_cpu_sram_mode=0)
     wire        w_bist_req;                 // BIST request
     wire        w_bist_wr_en;                // BIST write enable
-    wire [23:0] w_bist_addr;                 // BIST address
+    wire [23:0] w_bist_addr;                 // BIST address (zero-extended from w_bist_word_addr)
+    wire [17:0] w_bist_word_addr;            // BIST word address: the 1 MB SRAM is 256K x 32
+    wire [23:0] w_sram_word_a;               // Word address on the pins, before the board pin remap
+    // SRAM IOB registers (see the SRAM I/O timing note below). XST merges
+    // identical registers, which leaves one DQ tristate flip-flop driving all
+    // 32 pins from the fabric (no IOB packing, placement-dependent turnaround),
+    // so these keep every bit and ask for IOB placement.
+    (* IOB = "TRUE" *)                                 reg  [23:0] r_sram_word_a; // Address
+    (* IOB = "TRUE" *)                                 reg         r_sram_cen;    // Chip select (active low)
+    (* IOB = "TRUE" *)                                 reg         r_sram_oen;    // Output enable (active low)
+    (* IOB = "TRUE" *)                                 reg         r_sram_wen;    // Write enable (active low)
+    (* IOB = "TRUE", equivalent_register_removal = "no" *) reg [3:0]  r_sram_ben;    // Byte write enables (active low)
+    (* IOB = "TRUE" *)                                 reg         r_sram_adv;    // ADV/LD# (active low)
+    (* IOB = "TRUE" *)                                 reg  [31:0] r_sram_dq;     // Write data
+    (* IOB = "TRUE", equivalent_register_removal = "no" *) reg [31:0] r_sram_dq_tn;  // DQ tristate, one per bit (1 = released)
+    // Read capture: an IDDR per DQ bit samples both edges; w_sram_cfg[1:0] picks
+    // the sample point and the fabric registers below line every choice up so
+    // the controller (READ_LATENCY 4) takes it at the same edge.
+    wire [31:0] w_dq_rise;                   // IDDR Q1: DQ at each rising edge
+    wire [31:0] w_dq_fall;                   // IDDR Q2: DQ at each falling edge
+    reg  [31:0] r_dq_fall_d1;                // Falling sample, at the next rising edge
+    reg  [31:0] r_dq_fall_d2;                // ... one cycle later
+    reg  [31:0] r_dq_rise_d1;                // Rising sample, one cycle later
+    wire [31:0] w_sram_dq_in;                // Selected read data for the controller
+    wire [7:0]  w_sram_cfg;                  // JTAG configuration: [1:0] read sample, [2] clock inverted
+    // zbt_sram_controller pin-side outputs (reach the pins while the probe is idle)
+    wire [23:0] w_ctl_word_a;                // Controller: word address
+    wire        w_ctl_cen;                   // Controller: chip select (active low)
+    wire        w_ctl_oen;                   // Controller: output enable (active low)
+    wire        w_ctl_wen;                   // Controller: write enable (active low)
+    wire [3:0]  w_ctl_ben;                   // Controller: byte enables (active low)
+    wire        w_ctl_adv;                   // Controller: ADV/LD# (active low)
+    wire [31:0] w_ctl_dq_out;                // Controller: write data
+    wire        w_ctl_dq_oe;                 // Controller: drive DQ
+    // ml505_sram_probe (owns the SRAM pins while w_probe_active)
+    wire        w_probe_active;              // Probe owns the SRAM pins
+    wire        w_probe_done;                // Probe finished
+    wire [383:0] w_probe_samples;            // Probe DQ samples
+    wire        w_probe_clk;                 // Probe SRAM clock level
+    wire [23:0] w_probe_word_a;              // Probe word address
+    wire        w_probe_cen;                 // Probe chip select (active low)
+    wire        w_probe_oen;                 // Probe output enable (active low)
+    wire        w_probe_wen;                 // Probe write enable (active low)
+    wire [3:0]  w_probe_ben;                 // Probe byte enables (active low)
+    wire [31:0] w_probe_dq_out;              // Probe write data
+    wire        w_probe_dq_oe;               // Probe drives DQ
+    // JTAG USER1 debug register
+    wire        w_dbg_cmd;                   // A JTAG scan wrote 0xA5: rerun probe and BIST
+    wire [1023:0] w_dbg_status;              // Debug register contents
+    reg         r_bist_run;                  // Releases sram_walking_bist once the probe is done
+    wire        w_bist_rst_n;                // sram_walking_bist reset
     wire [3:0]  w_bist_byte_en;              // BIST byte enable
     wire [31:0] w_bist_wdata;                 // BIST write data
     // SRAM BIST results                    //-------------------------------------------
@@ -252,12 +328,156 @@ module fpga_top
     //-----------------------------------------------------------------------------------
     assign w_rst_n = r_rst_n_sync[1];
 
-    // ZBT SRAM clock: direct forward of i_clk. A board that needs skew
-    // compensation at a higher clock rate should replace this with a Xilinx
-    // ODDR/OFDDRRSE-based forwarded-clock primitive; see zbt_sram_controller's
-    // README for why that stays out of the vendor-neutral core.
-    assign sram_zbt_clk_out = i_clk;
-    assign sram_dq          = w_sram_dq_oe ? w_sram_dq_out : {32{1'bz}};
+    // ZBT SRAM I/O timing. Every SRAM output is registered in its IOB (map -pr b),
+    // so all leave the FPGA a fixed clock-to-out after the i_clk rising edge, and
+    // the SRAM clock is i_clk inverted (ODDR D1 = 0, D2 = 1): the SRAM samples
+    // half a cycle after its inputs change, with about 4.5 ns of setup and 5.5 ns
+    // of hold at 100 MHz, independent of placement. A command the controller
+    // presents in cycle n is registered at the edge ending it and taken by the
+    // SRAM half a cycle later; write data follows two SRAM edges later, as
+    // before (WRITE_LATENCY 2). Read data is valid at the FPGA pins roughly
+    // 3-11 ns after the rising edge two cycles on, so it is captured in an IOB
+    // register on the falling edge (w_sram_cfg selects the sample; see below) and the controller takes it
+    // at the next rising edge (READ_LATENCY 3). While the probe runs, both ODDR
+    // halves carry its slow clock level instead.
+    // w_sram_cfg (JTAG 0xA6, reset 0x07) chooses the timing on the board:
+    //   [1:0] read sample for a read registered at edge n, all delivered to the
+    //         controller for the edge n + 4: 0 falling n+1.5, 1 rising n+2,
+    //         2 falling n+2.5, 3 rising n+3;
+    //   [2]   1 = SRAM clock inverted (samples mid-cycle), 0 = in phase.
+    // Measured on the board (2026-11-25, all eight settings swept with the BIST
+    // and the firmware's 960 KB test): only 0x07, inverted clock with the rising
+    // n+3 sample, passes; every other setting fails nearly every word. The read
+    // data is valid later than typical SRAM datasheet timing suggests.
+    ODDR #(.DDR_CLK_EDGE("OPPOSITE_EDGE")) u_sram_clk_oddr
+    (   .Q  ( sram_zbt_clk_out ), .C ( i_clk ), .CE ( 1'b1 ), .R ( 1'b0 ), .S ( 1'b0 ),
+        .D1 ( w_probe_active ? w_probe_clk : ~w_sram_cfg[2] ),
+        .D2 ( w_probe_active ? w_probe_clk :  w_sram_cfg[2] ));
+    assign w_sram_dq_in = (w_sram_cfg[1:0] == 2'd0) ? r_dq_fall_d2 :
+                          (w_sram_cfg[1:0] == 2'd1) ? r_dq_rise_d1 :
+                          (w_sram_cfg[1:0] == 2'd2) ? r_dq_fall_d1 : w_dq_rise;
+    assign w_sram_word_a = r_sram_word_a;
+    assign sram_cen      = r_sram_cen;
+    assign sram_oen      = r_sram_oen;
+    assign sram_wen      = r_sram_wen;
+    assign sram_ben      = r_sram_ben;
+    assign sram_adv_ldn  = r_sram_adv;
+    assign w_bist_rst_n  = w_rst_n & r_bist_run;
+    // JTAG debug register: [383:0] probe samples (sample 0 in [31:0]),
+    // [384] probe done, [385] BIST done, [386] pattern pass, [387] pattern
+    // fail, [388] walk pass, [389] walk fail, [390] CPU owns the SRAM,
+    // [422:391] last instruction-port address, [454:423] last data-port
+    // address, [455] it was a write, [471:456] data-port transfer count,
+    // [479:472] reset-vector fetches, [480] CPU reset released, [481] d HSEL,
+    // [482] d HTRANS[1], [483] d HREADY, [484] i HREADY, [487:485] data-phase
+    // selects {i ROM, d ROM, d APB}, [495:488] SRAM timing configuration,
+    // [511:496] 0x5A3C, [1023:512] mailbox words 0-15 (word n at 512 + 32n).
+    assign w_dbg_status = {w_mailbox, 16'h5A3C, w_sram_cfg,
+                           r_i_bootrom_dphase, r_d_bootrom_dphase, r_d_periph_dphase,
+                           w_cpu_i_HREADY, w_cpu_d_HREADY, w_cpu_d_HTRANS[1], w_cpu_d_HSEL, w_cpu_rst_n,
+                           r_dbg_vec_count, r_dbg_d_count, r_dbg_d_write,
+                           r_dbg_d_addr, r_dbg_i_addr, w_cpu_sram_mode,
+                           w_walk_fail, w_walk_pass, w_pattern_fail, w_pattern_pass,
+                           w_sram_bist_done, w_probe_done, w_probe_samples};
+    // Address pins: sram_a[30:7] keep the EDK board file's IBM-style indices,
+    // so sram_a[30] is board line A0 and sram_a[7] is A23. EDK drives A0 with
+    // byte-address bit 1 (emc_addr[30]), so a 32-bit word address bit k goes
+    // on board line A(k+1), sram_a[29-k]; A0 only matters to the 16-bit flash.
+    // The SRAM (1 MB, 256K x 32) uses A1..A18. The data bus is reversed the
+    // same way (sram_dq[0] is board D31), which a RAM does not notice, and
+    // sram_ben[3] gates sram_dq[31:24], so the byte lanes match.
+    assign sram_a = {1'b0,
+                     w_sram_word_a[ 0], w_sram_word_a[ 1], w_sram_word_a[ 2], w_sram_word_a[ 3],
+                     w_sram_word_a[ 4], w_sram_word_a[ 5], w_sram_word_a[ 6], w_sram_word_a[ 7],
+                     w_sram_word_a[ 8], w_sram_word_a[ 9], w_sram_word_a[10], w_sram_word_a[11],
+                     w_sram_word_a[12], w_sram_word_a[13], w_sram_word_a[14], w_sram_word_a[15],
+                     w_sram_word_a[16], w_sram_word_a[17], w_sram_word_a[18], w_sram_word_a[19],
+                     w_sram_word_a[20], w_sram_word_a[21], w_sram_word_a[22]};
+    assign w_bist_addr = {6'd0, w_bist_word_addr};
+    assign w_sram_dq_out = w_probe_active ? w_probe_dq_out : w_ctl_dq_out;
+    assign w_sram_dq_oe  = w_probe_active ? w_probe_dq_oe  : w_ctl_dq_oe;
+    // One tristate register per DQ bit, active low, so each packs into its IOB.
+    assign sram_dq       = {r_sram_dq_tn[31] ? 1'bz : r_sram_dq[31], r_sram_dq_tn[30] ? 1'bz : r_sram_dq[30],
+                            r_sram_dq_tn[29] ? 1'bz : r_sram_dq[29], r_sram_dq_tn[28] ? 1'bz : r_sram_dq[28],
+                            r_sram_dq_tn[27] ? 1'bz : r_sram_dq[27], r_sram_dq_tn[26] ? 1'bz : r_sram_dq[26],
+                            r_sram_dq_tn[25] ? 1'bz : r_sram_dq[25], r_sram_dq_tn[24] ? 1'bz : r_sram_dq[24],
+                            r_sram_dq_tn[23] ? 1'bz : r_sram_dq[23], r_sram_dq_tn[22] ? 1'bz : r_sram_dq[22],
+                            r_sram_dq_tn[21] ? 1'bz : r_sram_dq[21], r_sram_dq_tn[20] ? 1'bz : r_sram_dq[20],
+                            r_sram_dq_tn[19] ? 1'bz : r_sram_dq[19], r_sram_dq_tn[18] ? 1'bz : r_sram_dq[18],
+                            r_sram_dq_tn[17] ? 1'bz : r_sram_dq[17], r_sram_dq_tn[16] ? 1'bz : r_sram_dq[16],
+                            r_sram_dq_tn[15] ? 1'bz : r_sram_dq[15], r_sram_dq_tn[14] ? 1'bz : r_sram_dq[14],
+                            r_sram_dq_tn[13] ? 1'bz : r_sram_dq[13], r_sram_dq_tn[12] ? 1'bz : r_sram_dq[12],
+                            r_sram_dq_tn[11] ? 1'bz : r_sram_dq[11], r_sram_dq_tn[10] ? 1'bz : r_sram_dq[10],
+                            r_sram_dq_tn[ 9] ? 1'bz : r_sram_dq[ 9], r_sram_dq_tn[ 8] ? 1'bz : r_sram_dq[ 8],
+                            r_sram_dq_tn[ 7] ? 1'bz : r_sram_dq[ 7], r_sram_dq_tn[ 6] ? 1'bz : r_sram_dq[ 6],
+                            r_sram_dq_tn[ 5] ? 1'bz : r_sram_dq[ 5], r_sram_dq_tn[ 4] ? 1'bz : r_sram_dq[ 4],
+                            r_sram_dq_tn[ 3] ? 1'bz : r_sram_dq[ 3], r_sram_dq_tn[ 2] ? 1'bz : r_sram_dq[ 2],
+                            r_sram_dq_tn[ 1] ? 1'bz : r_sram_dq[ 1], r_sram_dq_tn[ 0] ? 1'bz : r_sram_dq[ 0]};
+
+    // SRAM IOB registers: outputs on the rising edge, read data on the falling edge.
+    always @(posedge i_clk or negedge w_rst_n) begin
+        if (!w_rst_n) begin
+            r_sram_word_a <= 24'd0;
+            r_sram_cen    <= 1'b1;
+            r_sram_oen    <= 1'b1;
+            r_sram_wen    <= 1'b1;
+            r_sram_ben    <= 4'hF;
+            r_sram_adv    <= 1'b0;
+            r_sram_dq     <= 32'd0;
+            r_sram_dq_tn  <= 32'hFFFF_FFFF;
+        end
+        else begin
+            r_sram_word_a <= w_probe_active ? w_probe_word_a : w_ctl_word_a;
+            r_sram_cen    <= w_probe_active ? w_probe_cen    : w_ctl_cen;
+            r_sram_oen    <= w_probe_active ? w_probe_oen    : w_ctl_oen;
+            r_sram_wen    <= w_probe_active ? w_probe_wen    : w_ctl_wen;
+            r_sram_ben    <= w_probe_active ? w_probe_ben    : w_ctl_ben;
+            r_sram_adv    <= w_probe_active ? 1'b0           : w_ctl_adv;
+            r_sram_dq     <= w_sram_dq_out;
+            r_sram_dq_tn  <= {32{~w_sram_dq_oe}};
+        end
+    end
+
+    // One IDDR per DQ bit, unrolled: XST 14.7 rejects the localparam sv2v puts
+    // inside a genvar generate-for (see the README's CPU integration notes).
+    IDDR #(.DDR_CLK_EDGE("OPPOSITE_EDGE")) u_dq_iddr_00 (.Q1(w_dq_rise[ 0]), .Q2(w_dq_fall[ 0]), .C(i_clk), .CE(1'b1), .D(sram_dq[ 0]), .R(1'b0), .S(1'b0));
+    IDDR #(.DDR_CLK_EDGE("OPPOSITE_EDGE")) u_dq_iddr_01 (.Q1(w_dq_rise[ 1]), .Q2(w_dq_fall[ 1]), .C(i_clk), .CE(1'b1), .D(sram_dq[ 1]), .R(1'b0), .S(1'b0));
+    IDDR #(.DDR_CLK_EDGE("OPPOSITE_EDGE")) u_dq_iddr_02 (.Q1(w_dq_rise[ 2]), .Q2(w_dq_fall[ 2]), .C(i_clk), .CE(1'b1), .D(sram_dq[ 2]), .R(1'b0), .S(1'b0));
+    IDDR #(.DDR_CLK_EDGE("OPPOSITE_EDGE")) u_dq_iddr_03 (.Q1(w_dq_rise[ 3]), .Q2(w_dq_fall[ 3]), .C(i_clk), .CE(1'b1), .D(sram_dq[ 3]), .R(1'b0), .S(1'b0));
+    IDDR #(.DDR_CLK_EDGE("OPPOSITE_EDGE")) u_dq_iddr_04 (.Q1(w_dq_rise[ 4]), .Q2(w_dq_fall[ 4]), .C(i_clk), .CE(1'b1), .D(sram_dq[ 4]), .R(1'b0), .S(1'b0));
+    IDDR #(.DDR_CLK_EDGE("OPPOSITE_EDGE")) u_dq_iddr_05 (.Q1(w_dq_rise[ 5]), .Q2(w_dq_fall[ 5]), .C(i_clk), .CE(1'b1), .D(sram_dq[ 5]), .R(1'b0), .S(1'b0));
+    IDDR #(.DDR_CLK_EDGE("OPPOSITE_EDGE")) u_dq_iddr_06 (.Q1(w_dq_rise[ 6]), .Q2(w_dq_fall[ 6]), .C(i_clk), .CE(1'b1), .D(sram_dq[ 6]), .R(1'b0), .S(1'b0));
+    IDDR #(.DDR_CLK_EDGE("OPPOSITE_EDGE")) u_dq_iddr_07 (.Q1(w_dq_rise[ 7]), .Q2(w_dq_fall[ 7]), .C(i_clk), .CE(1'b1), .D(sram_dq[ 7]), .R(1'b0), .S(1'b0));
+    IDDR #(.DDR_CLK_EDGE("OPPOSITE_EDGE")) u_dq_iddr_08 (.Q1(w_dq_rise[ 8]), .Q2(w_dq_fall[ 8]), .C(i_clk), .CE(1'b1), .D(sram_dq[ 8]), .R(1'b0), .S(1'b0));
+    IDDR #(.DDR_CLK_EDGE("OPPOSITE_EDGE")) u_dq_iddr_09 (.Q1(w_dq_rise[ 9]), .Q2(w_dq_fall[ 9]), .C(i_clk), .CE(1'b1), .D(sram_dq[ 9]), .R(1'b0), .S(1'b0));
+    IDDR #(.DDR_CLK_EDGE("OPPOSITE_EDGE")) u_dq_iddr_10 (.Q1(w_dq_rise[10]), .Q2(w_dq_fall[10]), .C(i_clk), .CE(1'b1), .D(sram_dq[10]), .R(1'b0), .S(1'b0));
+    IDDR #(.DDR_CLK_EDGE("OPPOSITE_EDGE")) u_dq_iddr_11 (.Q1(w_dq_rise[11]), .Q2(w_dq_fall[11]), .C(i_clk), .CE(1'b1), .D(sram_dq[11]), .R(1'b0), .S(1'b0));
+    IDDR #(.DDR_CLK_EDGE("OPPOSITE_EDGE")) u_dq_iddr_12 (.Q1(w_dq_rise[12]), .Q2(w_dq_fall[12]), .C(i_clk), .CE(1'b1), .D(sram_dq[12]), .R(1'b0), .S(1'b0));
+    IDDR #(.DDR_CLK_EDGE("OPPOSITE_EDGE")) u_dq_iddr_13 (.Q1(w_dq_rise[13]), .Q2(w_dq_fall[13]), .C(i_clk), .CE(1'b1), .D(sram_dq[13]), .R(1'b0), .S(1'b0));
+    IDDR #(.DDR_CLK_EDGE("OPPOSITE_EDGE")) u_dq_iddr_14 (.Q1(w_dq_rise[14]), .Q2(w_dq_fall[14]), .C(i_clk), .CE(1'b1), .D(sram_dq[14]), .R(1'b0), .S(1'b0));
+    IDDR #(.DDR_CLK_EDGE("OPPOSITE_EDGE")) u_dq_iddr_15 (.Q1(w_dq_rise[15]), .Q2(w_dq_fall[15]), .C(i_clk), .CE(1'b1), .D(sram_dq[15]), .R(1'b0), .S(1'b0));
+    IDDR #(.DDR_CLK_EDGE("OPPOSITE_EDGE")) u_dq_iddr_16 (.Q1(w_dq_rise[16]), .Q2(w_dq_fall[16]), .C(i_clk), .CE(1'b1), .D(sram_dq[16]), .R(1'b0), .S(1'b0));
+    IDDR #(.DDR_CLK_EDGE("OPPOSITE_EDGE")) u_dq_iddr_17 (.Q1(w_dq_rise[17]), .Q2(w_dq_fall[17]), .C(i_clk), .CE(1'b1), .D(sram_dq[17]), .R(1'b0), .S(1'b0));
+    IDDR #(.DDR_CLK_EDGE("OPPOSITE_EDGE")) u_dq_iddr_18 (.Q1(w_dq_rise[18]), .Q2(w_dq_fall[18]), .C(i_clk), .CE(1'b1), .D(sram_dq[18]), .R(1'b0), .S(1'b0));
+    IDDR #(.DDR_CLK_EDGE("OPPOSITE_EDGE")) u_dq_iddr_19 (.Q1(w_dq_rise[19]), .Q2(w_dq_fall[19]), .C(i_clk), .CE(1'b1), .D(sram_dq[19]), .R(1'b0), .S(1'b0));
+    IDDR #(.DDR_CLK_EDGE("OPPOSITE_EDGE")) u_dq_iddr_20 (.Q1(w_dq_rise[20]), .Q2(w_dq_fall[20]), .C(i_clk), .CE(1'b1), .D(sram_dq[20]), .R(1'b0), .S(1'b0));
+    IDDR #(.DDR_CLK_EDGE("OPPOSITE_EDGE")) u_dq_iddr_21 (.Q1(w_dq_rise[21]), .Q2(w_dq_fall[21]), .C(i_clk), .CE(1'b1), .D(sram_dq[21]), .R(1'b0), .S(1'b0));
+    IDDR #(.DDR_CLK_EDGE("OPPOSITE_EDGE")) u_dq_iddr_22 (.Q1(w_dq_rise[22]), .Q2(w_dq_fall[22]), .C(i_clk), .CE(1'b1), .D(sram_dq[22]), .R(1'b0), .S(1'b0));
+    IDDR #(.DDR_CLK_EDGE("OPPOSITE_EDGE")) u_dq_iddr_23 (.Q1(w_dq_rise[23]), .Q2(w_dq_fall[23]), .C(i_clk), .CE(1'b1), .D(sram_dq[23]), .R(1'b0), .S(1'b0));
+    IDDR #(.DDR_CLK_EDGE("OPPOSITE_EDGE")) u_dq_iddr_24 (.Q1(w_dq_rise[24]), .Q2(w_dq_fall[24]), .C(i_clk), .CE(1'b1), .D(sram_dq[24]), .R(1'b0), .S(1'b0));
+    IDDR #(.DDR_CLK_EDGE("OPPOSITE_EDGE")) u_dq_iddr_25 (.Q1(w_dq_rise[25]), .Q2(w_dq_fall[25]), .C(i_clk), .CE(1'b1), .D(sram_dq[25]), .R(1'b0), .S(1'b0));
+    IDDR #(.DDR_CLK_EDGE("OPPOSITE_EDGE")) u_dq_iddr_26 (.Q1(w_dq_rise[26]), .Q2(w_dq_fall[26]), .C(i_clk), .CE(1'b1), .D(sram_dq[26]), .R(1'b0), .S(1'b0));
+    IDDR #(.DDR_CLK_EDGE("OPPOSITE_EDGE")) u_dq_iddr_27 (.Q1(w_dq_rise[27]), .Q2(w_dq_fall[27]), .C(i_clk), .CE(1'b1), .D(sram_dq[27]), .R(1'b0), .S(1'b0));
+    IDDR #(.DDR_CLK_EDGE("OPPOSITE_EDGE")) u_dq_iddr_28 (.Q1(w_dq_rise[28]), .Q2(w_dq_fall[28]), .C(i_clk), .CE(1'b1), .D(sram_dq[28]), .R(1'b0), .S(1'b0));
+    IDDR #(.DDR_CLK_EDGE("OPPOSITE_EDGE")) u_dq_iddr_29 (.Q1(w_dq_rise[29]), .Q2(w_dq_fall[29]), .C(i_clk), .CE(1'b1), .D(sram_dq[29]), .R(1'b0), .S(1'b0));
+    IDDR #(.DDR_CLK_EDGE("OPPOSITE_EDGE")) u_dq_iddr_30 (.Q1(w_dq_rise[30]), .Q2(w_dq_fall[30]), .C(i_clk), .CE(1'b1), .D(sram_dq[30]), .R(1'b0), .S(1'b0));
+    IDDR #(.DDR_CLK_EDGE("OPPOSITE_EDGE")) u_dq_iddr_31 (.Q1(w_dq_rise[31]), .Q2(w_dq_fall[31]), .C(i_clk), .CE(1'b1), .D(sram_dq[31]), .R(1'b0), .S(1'b0));
+
+    always @(posedge i_clk) begin
+        r_dq_fall_d1 <= w_dq_fall;
+        r_dq_fall_d2 <= r_dq_fall_d1;
+        r_dq_rise_d1 <= w_dq_rise;
+    end
 
     assign w_sysace_bus_clk = r_sysace_clk_div[1];
 
@@ -265,22 +485,26 @@ module fpga_top
     // i_clk, same simplification as the SRAM clock above).
     assign sysace_mpd  = w_sysace_mpd_oe ? w_sysace_mpd_out : {16{1'bz}};
 
-    // CPU address decode. Instruction port: boot ROM is a dedicated 64 KB
-    // window; everything else goes to SRAM (data reads of the boot ROM
-    // region are NOT supported - out of scope for this bring-up). Data port:
-    // peripherals are a dedicated 64 KB window; everything else goes to SRAM.
-    assign w_i_bootrom_sel = w_cpu_i_HSEL & (w_cpu_i_HADDR[31:16] == 16'h1FC0);
+    // CPU address decode. The 16 KB boot ROM (0x1FC0_0000-0x1FC0_3FFF) answers
+    // on both ports; the data port also has the 64 KB peripheral window at
+    // 0x1000_0000; everything else is SRAM. HRDATA and HREADY come from the
+    // slave that owns the current data phase, registered when each address
+    // phase is accepted, not from the live address.
+    assign w_i_bootrom_sel = w_cpu_i_HSEL & (w_cpu_i_HADDR[31:14] == 18'h07F00);
+    assign w_d_bootrom_sel = w_cpu_d_HSEL & (w_cpu_d_HADDR[31:14] == 18'h07F00);
     assign w_d_periph_sel  = w_cpu_d_HSEL & (w_cpu_d_HADDR[31:16] == 16'h1000);
 
-    assign w_cpu_i_HRDATA = w_i_bootrom_sel ? w_bootrom_HRDATA  : w_arb_i_HRDATA;
-    assign w_cpu_i_HREADY = w_i_bootrom_sel ? w_bootrom_HREADY  : w_arb_i_HREADY;
-    assign w_cpu_d_HRDATA = w_d_periph_sel  ? w_apb_prdata_ahb  : w_arb_d_HRDATA;
-    assign w_cpu_d_HREADY = w_d_periph_sel  ? w_apb_hready_ahb  : w_arb_d_HREADY;
+    assign w_cpu_i_HRDATA = r_i_bootrom_dphase ? w_bootrom_HRDATA   : w_arb_i_HRDATA;
+    assign w_cpu_i_HREADY = r_i_bootrom_dphase ? w_bootrom_HREADY   : w_arb_i_HREADY;
+    assign w_cpu_d_HRDATA = r_d_bootrom_dphase ? w_d_bootrom_HRDATA :
+                            r_d_periph_dphase  ? w_apb_prdata_ahb   : w_arb_d_HRDATA;
+    assign w_cpu_d_HREADY = r_d_bootrom_dphase ? w_d_bootrom_HREADY :
+                            r_d_periph_dphase  ? w_apb_hready_ahb   : w_arb_d_HREADY;
+    assign w_cpu_rst_n    = w_rst_n & r_cpu_run;
 
-    // SRAM command-port mux: sw[7] selects whether the CPU's AHB arbiter or
-    // the standalone sram_walking_bist drives the physical SRAM this cycle.
-    // See the module header for the caveat on the deselected source.
-    assign w_cpu_sram_mode = sw[7];
+    // SRAM command-port mux: sram_walking_bist owns the SRAM from reset until it
+    // finishes; then the CPU leaves reset and its AHB arbiter owns the SRAM.
+    assign w_cpu_sram_mode = r_cpu_run;
     assign w_sram_req      = w_cpu_sram_mode ? w_arb_req     : w_bist_req;
     assign w_sram_wr_en    = w_cpu_sram_mode ? w_arb_wr_en   : w_bist_wr_en;
     assign w_sram_adr      = w_cpu_sram_mode ? w_arb_addr    : w_bist_addr;
@@ -308,7 +532,7 @@ module fpga_top
     assign dvi_scl      = w_dvi_scl_oen ? 1'bz : 1'b0;
     assign dvi_sda      = w_dvi_sda_oen ? 1'bz : 1'b0;
 
-    wire w_unused = &{1'b0, w_apb_pslverr, sw[6:2],
+    wire w_unused = &{1'b0, w_apb_pslverr, sw[7:2],
                       sram_zbt_clk_fb, w_sram_bist_done,
                       w_sysace_done, w_sysace_ver, w_sysace_rd_pass,
                       sysace_mpirq, w_cpu_i_HPROT, w_cpu_d_HPROT,
@@ -416,7 +640,7 @@ module fpga_top
         // Global signals                          // Size & Descriptions
         //-----------------------------------------//------------------------------------
         .clk                 ( i_clk            ), // [ 1] CPU clock (matches everything else on this board)
-        .rst_n                ( w_rst_n           ), // [ 1] Active-low reset
+        .rst_n                ( w_cpu_rst_n       ), // [ 1] Active-low reset, released after the SRAM BIST
         //-----------------------------------------//------------------------------------
         // Instruction AHB master                  // Size & Descriptions
         //-----------------------------------------//------------------------------------
@@ -450,8 +674,8 @@ module fpga_top
         //-----------------------------------------//------------------------------------
         .A                   ( 32               ), // AHB address width
         .D                   ( 32               ), // AHB data width
-        .DEPTH_WORDS         ( 16384            ), // 64 KB = 16K x 32-bit words
-        .HEX_FILE            ( "../../../../iadtm_ip/units/cpu/mips32_1x1/hdl/boot_rom.hex" ))
+        .DEPTH_WORDS         ( 4096             ), // 16 KB = 4K x 32-bit words
+        .HEX_FILE            ( "sw/boot_rom.hex" )) // Relative to the board directory, where XST runs
     u_boot_rom                                     //------------------------------------
     (   //-----------------------------------------//------------------------------------
         // Global Signals                          // Size & Descriptions
@@ -469,6 +693,32 @@ module fpga_top
         .HWDATA              ( w_cpu_i_HWDATA   ), // [32] Write data (ignored)
         .HRDATA              ( w_bootrom_HRDATA ), // [32] Read data to master
         .HREADY              ( w_bootrom_HREADY ));// [ 1] Ready (always 1 - single-cycle, no wait states)
+
+    boot_rom_ahb
+    #(  //-----------------------------------------//------------------------------------
+        // Parameters                              // Descriptions
+        //-----------------------------------------//------------------------------------
+        .A                   ( 32               ), // AHB address width
+        .D                   ( 32               ), // AHB data width
+        .DEPTH_WORDS         ( 4096             ), // 16 KB = 4K x 32-bit words
+        .HEX_FILE            ( "sw/boot_rom.hex" )) // Relative to the board directory, where XST runs
+    u_boot_rom_d                                     //------------------------------------
+    (   //-----------------------------------------//------------------------------------
+        // Global Signals                          // Size & Descriptions
+        //-----------------------------------------//------------------------------------
+        .clk                 ( i_clk            ), // [ 1] Clock
+        .rst_n                ( w_rst_n           ), // [ 1] Active-low reset
+        //-----------------------------------------//------------------------------------
+        // AHB-Lite Slave Port                     // Size & Descriptions
+        //-----------------------------------------//------------------------------------
+        .HSEL                ( w_d_bootrom_sel  ), // [ 1] Boot ROM select (decoded from CPU i_ port)
+        .HWRITE              ( w_cpu_d_HWRITE   ), // [ 1] Write enable (ignored - ROM is read-only)
+        .HTRANS              ( w_cpu_d_HTRANS   ), // [ 2] Transfer type
+        .HSIZE               ( w_cpu_d_HSIZE    ), // [ 3] Transfer size
+        .HADDR               ( w_cpu_d_HADDR    ), // [32] Transfer address
+        .HWDATA              ( w_cpu_d_HWDATA   ), // [32] Write data (ignored)
+        .HRDATA              ( w_d_bootrom_HRDATA ), // [32] Read data to master
+        .HREADY              ( w_d_bootrom_HREADY ));// [ 1] Ready (always 1 - single-cycle, no wait states)
 
     ahb_to_apb_bridge
     #(  //-----------------------------------------//------------------------------------
@@ -531,7 +781,7 @@ module fpga_top
         //-----------------------------------------//------------------------------------
         // Data AHB-Lite slave port                 // Size & Descriptions
         //-----------------------------------------//------------------------------------
-        .i_d_HSEL            ( w_cpu_d_HSEL & ~w_d_periph_sel ), // [ 1] Select (SRAM region only)
+        .i_d_HSEL            ( w_cpu_d_HSEL & ~w_d_periph_sel & ~w_d_bootrom_sel ), // [ 1] Select (SRAM region only)
         .i_d_HWRITE          ( w_cpu_d_HWRITE   ), // [ 1] Write enable
         .i_d_HTRANS          ( w_cpu_d_HTRANS   ), // [ 2] Transfer type
         .i_d_HSIZE           ( w_cpu_d_HSIZE    ), // [ 3] Transfer size
@@ -581,14 +831,23 @@ module fpga_top
         .o_uart1_txd         ( uart2_tx         ), // [ 1] UART1 transmit data
         .i_uart1_rxd         ( uart2_rx         ), // [ 1] UART1 receive data
         .t_i2c_scl           ( iic_scl          ), // [ 1] I2C clock
-        .t_i2c_sda           ( iic_sda          ));// [ 1] I2C data
+        .t_i2c_sda           ( iic_sda          ), // [ 1] I2C data
+        .o_mailbox           ( w_mailbox        ), // [512] Mailbox words
+        .o_lcd_db            ( lcd_db           ), // [ 4] LCD DB7-DB4
+        .o_lcd_rs            ( lcd_rs           ), // [ 1] LCD register select
+        .o_lcd_rw            ( lcd_rw           ), // [ 1] LCD read/write
+        .o_lcd_e             ( lcd_e            ), // [ 1] LCD enable
+        .i_ps2_clk           ( ps2_clk          ), // [ 1] PS/2 keyboard clock
+        .i_ps2_data          ( ps2_data         ));// [ 1] PS/2 keyboard data
 
     zbt_sram_controller
     #(  //-----------------------------------------//------------------------------------
         // Parameters                              // Descriptions
         //-----------------------------------------//------------------------------------
         .AW                  ( 24               ), // Address width
-        .DW                  ( 32               )) // Data width
+        .DW                  ( 32               ), // Data width
+        .WRITE_LATENCY       ( 2                ), // Pipelined ZBT late write
+        .READ_LATENCY        ( 4                )) // Up to the n+3 sample, plus the alignment register
     u_sram_controller                              //------------------------------------
     (   //-----------------------------------------//------------------------------------
         // Global Signals                          // Descriptions
@@ -608,36 +867,35 @@ module fpga_top
         //-----------------------------------------//------------------------------------
         // SRAM Physical Interface Signals         // Size & Descriptions
         //-----------------------------------------//------------------------------------
-        .o_sram_a            ( sram_a           ), // [ 1] SRAM address valid signal
-        .o_sram_cen_n        ( sram_cen         ), // [ 1] SRAM chip enable (active low)
-        .o_sram_oen_n        ( sram_oen         ), // [ 1] SRAM output enable (active low)
-        .o_sram_wen_n        ( sram_wen         ), // [ 1] SRAM write enable (active low)
-        .o_sram_ben_n        ( sram_ben         ), // [DW/8] SRAM byte enable (active low)
-        .o_sram_adv_ld_n     ( sram_adv_ldn     ), // [ 1] SRAM address valid/load (active low)
-        .o_sram_dq           ( w_sram_dq_out    ), // [DW] SRAM data output
-        .o_sram_dq_oe        ( w_sram_dq_oe     ), // [ 1] SRAM data output enable
-        .i_sram_dq           ( sram_dq          ));// [DW] SRAM data input
+        .o_sram_a            ( w_ctl_word_a     ), // [AW] SRAM word address (remapped onto sram_a)
+        .o_sram_cen_n        ( w_ctl_cen        ), // [ 1] SRAM chip enable (active low)
+        .o_sram_oen_n        ( w_ctl_oen        ), // [ 1] SRAM output enable (active low)
+        .o_sram_wen_n        ( w_ctl_wen        ), // [ 1] SRAM write enable (active low)
+        .o_sram_ben_n        ( w_ctl_ben        ), // [DW/8] SRAM byte enable (active low)
+        .o_sram_adv_ld_n     ( w_ctl_adv        ), // [ 1] SRAM address valid/load (active low)
+        .o_sram_dq           ( w_ctl_dq_out     ), // [DW] SRAM data output
+        .o_sram_dq_oe        ( w_ctl_dq_oe      ), // [ 1] SRAM data output enable
+        .i_sram_dq           ( w_sram_dq_in     ));// [DW] SRAM data, from the selected IDDR sample
 
     sram_walking_bist
     #(  //-----------------------------------------//------------------------------------
         // Parameters                              // Descriptions
         //-----------------------------------------//------------------------------------
-        .AW                  ( 24               ), // SRAM address width (bits)
+        .AW                  ( 18               ), // SRAM word-address width (256K words)
         .DW                  ( 32               ), // SRAM data width (bits)
-        .PATTERN_ADDR        ( 24'h00_0000      ), // Initial pattern address for the SRAM BIST
-        .WALK_COUNT          ( 64               )) // Number of walking test iterations
+        .PATTERN_ADDR        ( 18'h0_0000       )) // Initial pattern address for the SRAM BIST
     u_sram_bist                                    //------------------------------------
     (   //-----------------------------------------//------------------------------------
         // Global Signals                          // Size & Descriptions
         //-----------------------------------------//------------------------------------
         .i_clk               ( i_clk            ), // [ 1] Clock input
-        .i_rst_n             ( w_rst_n          ), // [ 1] Active-low reset input
+        .i_rst_n             ( w_bist_rst_n     ), // [ 1] Active-low reset input
         //-----------------------------------------//------------------------------------
         // SRAM BIST Interface Signals             // Size & Descriptions
         //-----------------------------------------//------------------------------------
         .o_req               ( w_bist_req       ), // [ 1] Request signal for SRAM BIST
         .o_wr_en             ( w_bist_wr_en     ), // [ 1] Write enable signal for SRAM
-        .o_addr              ( w_bist_addr      ), // [24] Address for SRAM access
+        .o_addr              ( w_bist_word_addr ), // [18] Word address for SRAM access
         .o_byte_en           ( w_bist_byte_en   ), // [ 4] Byte enable signal for SRAM
         .o_wdata             ( w_bist_wdata     ), // [32] Data to be written to SRAM
         .i_rdata             ( w_sram_rdat      ), // [32] Data read from SRAM
@@ -807,6 +1065,77 @@ module fpga_top
         .dvi_scl_in          ( dvi_scl          ), // [ 1] SCL bus value
         .dvi_sda_oen         ( w_dvi_sda_oen    ), // [ 1] SDA drive
         .dvi_sda_in          ( dvi_sda          ));// [ 1] SDA bus value
+
+    //-----------------------------------------------------------------------------------
+    // SRAM latency probe and JTAG debug register
+    //-----------------------------------------------------------------------------------
+    always @(posedge i_clk or negedge w_rst_n) begin
+        if (!w_rst_n) begin
+            r_cpu_run          <= 1'b0;
+            r_i_bootrom_dphase <= 1'b0;
+            r_d_bootrom_dphase <= 1'b0;
+            r_d_periph_dphase  <= 1'b0;
+            r_dbg_i_addr       <= 32'd0;
+            r_dbg_d_addr       <= 32'd0;
+            r_dbg_d_write      <= 1'b0;
+            r_dbg_d_count      <= 16'd0;
+            r_dbg_vec_count    <= 8'd0;
+        end
+        else begin
+            if (w_dbg_cmd)
+                r_cpu_run <= 1'b0;          // JTAG rerun: probe, BIST, then the CPU again
+            else if (w_sram_bist_done)
+                r_cpu_run <= 1'b1;
+            if (w_cpu_i_HSEL && w_cpu_i_HTRANS[1] && w_cpu_i_HREADY) begin
+                r_i_bootrom_dphase <= w_i_bootrom_sel;
+                r_dbg_i_addr       <= w_cpu_i_HADDR;
+                if (w_cpu_i_HADDR == 32'h1FC0_0000 && r_dbg_vec_count != 8'hFF)
+                    r_dbg_vec_count <= r_dbg_vec_count + 8'd1;
+            end
+            if (w_cpu_d_HSEL && w_cpu_d_HTRANS[1] && w_cpu_d_HREADY) begin
+                r_dbg_d_addr       <= w_cpu_d_HADDR;
+                r_dbg_d_write      <= w_cpu_d_HWRITE;
+                r_dbg_d_count      <= r_dbg_d_count + 16'd1;
+                r_d_bootrom_dphase <= w_d_bootrom_sel;
+                r_d_periph_dphase  <= w_d_periph_sel;
+            end
+            else if (w_cpu_d_HREADY) begin
+                r_d_bootrom_dphase <= 1'b0;
+                r_d_periph_dphase  <= 1'b0;
+            end
+        end
+    end
+
+    always @(posedge i_clk or negedge w_rst_n) begin
+        if (!w_rst_n)
+            r_bist_run <= 1'b0;
+        else
+            r_bist_run <= w_probe_done & ~w_dbg_cmd;
+    end
+
+    ml505_sram_probe u_sram_probe
+    (   .i_clk         ( i_clk           ),
+        .i_rst_n       ( w_rst_n         ),
+        .i_start       ( w_dbg_cmd       ),
+        .o_active      ( w_probe_active  ),
+        .o_done        ( w_probe_done    ),
+        .o_samples     ( w_probe_samples ),
+        .o_sram_clk    ( w_probe_clk     ),
+        .o_sram_word_a ( w_probe_word_a  ),
+        .o_sram_cs_n   ( w_probe_cen     ),
+        .o_sram_oe_n   ( w_probe_oen     ),
+        .o_sram_we_n   ( w_probe_wen     ),
+        .o_sram_ben_n  ( w_probe_ben     ),
+        .o_sram_dq     ( w_probe_dq_out  ),
+        .o_sram_dq_oe  ( w_probe_dq_oe   ),
+        .i_sram_dq     ( w_dq_rise       ));
+
+    ml505_jtag_debug #(.W(1024), .CFG_RESET(8'h07)) u_jtag_debug
+    (   .i_clk    ( i_clk        ),
+        .i_rst_n  ( w_rst_n      ),
+        .i_status ( w_dbg_status ),
+        .o_cmd    ( w_dbg_cmd    ),
+        .o_cfg    ( w_sram_cfg   ));
 
 endmodule : fpga_top
 `default_nettype wire

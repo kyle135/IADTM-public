@@ -57,6 +57,25 @@ NET "led_pos[2]" LOC = AG12 | IOSTANDARD = LVCMOS33 | PULLDOWN | SLEW = SLOW | D
 NET "led_pos[3]" LOC = AG23 | IOSTANDARD = LVCMOS33 | PULLDOWN | SLEW = SLOW | DRIVE = 2;
 NET "led_pos[4]" LOC = AF13 | IOSTANDARD = LVCMOS33 | PULLDOWN | SLEW = SLOW | DRIVE = 2;
 
+# Character LCD, 4-bit bus through the XC95144XL level shifter (U3). Pins from
+# the hdl/constraints ML505 Bus.LCDisplay.ucf. That file sets LVCMOS25 on all of
+# them, but only RS is in a 2.5 V bank (3): DB7-DB4 share bank 12 with System ACE
+# and E/RW share bank 22 with the DVI pins, both 3.3 V, so those use LVCMOS33.
+NET "lcd_db[0]" LOC = T9   | IOSTANDARD = LVCMOS33;   # DB4, J8.4
+NET "lcd_db[1]" LOC = G7   | IOSTANDARD = LVCMOS33;   # DB5, J8.3
+NET "lcd_db[2]" LOC = G6   | IOSTANDARD = LVCMOS33;   # DB6, J8.2
+NET "lcd_db[3]" LOC = T11  | IOSTANDARD = LVCMOS33;   # DB7, J8.1
+NET "lcd_e"     LOC = AC9  | IOSTANDARD = LVCMOS33;   # J8.9
+NET "lcd_rs"    LOC = J17  | IOSTANDARD = LVCMOS25;   # J8.11
+NET "lcd_rw"    LOC = AC10 | IOSTANDARD = LVCMOS33;   # J8.10
+NET "lcd_*" TIG;
+
+# PS/2 port 2 (keyboard), from the EDK Xilinx_ML505_v2_2_0.xbd. Inputs only:
+# apb_ps2_controller receives and never drives the bus.
+NET "ps2_clk"  LOC = T26 | IOSTANDARD = LVCMOS18;
+NET "ps2_data" LOC = T25 | IOSTANDARD = LVCMOS18;
+NET "ps2_*" TIG;
+
 # ZBT SRAM (32-bit data, 24-bit word address, byte enables)
 NET "sram_a[30]" LOC = K12  | SLEW = FAST | DRIVE = 8 | IOSTANDARD = LVCMOS33;
 NET "sram_a[29]" LOC = K13  | SLEW = FAST | DRIVE = 8 | IOSTANDARD = LVCMOS33;

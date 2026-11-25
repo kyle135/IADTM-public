@@ -1,0 +1,92 @@
+//---------------------------------------------------------------------------------------
+//  Copyright (c) 2026 It's All Digital to Me
+//  Company:     It's All Digital to Me
+//  Author:      Kyle D. Gilsdorf (Kyle.Gilsdorf@asu.edu)
+//  File:        ml505_jtag_debug.sv
+//  Module:      ml505_jtag_debug
+//  Description:
+//      A W-bit debug register on the FPGA's JTAG USER1 instruction (IR 0x3C2)
+//      through BSCAN_VIRTEX5. Capture-DR loads i_status; the bits leave on TDO
+//      bit 0 first, so an OpenOCD `drscan xc5v.tap W 0` returns i_status as one
+//      hex number. Bits shifted in during that scan are kept: when Update-DR
+//      ends a scan whose first eight bits were 0xA5 (drscan value ...A5), o_cmd
+//      pulses for one i_clk cycle; for 0xA6, o_cfg takes the next eight bits
+//      (drscan value 0xCCA6 sets o_cfg = 0xCC) and o_cmd pulses too.
+//
+//      i_status is meant to be static (results of finished tests), so it crosses
+//      from i_clk to the JTAG clock without synchronizers.
+//
+//  Date:        2026-11-25
+//---------------------------------------------------------------------------------------
+`default_nettype none
+module ml505_jtag_debug
+#(  //------------------------------------------//---------------------------------------
+    // Parameters                               // Descriptions
+    //------------------------------------------//---------------------------------------
+    parameter integer W = 1024,                 // Register width in bits
+    parameter [7:0]   CFG_RESET = 8'h00         // o_cfg after reset
+)  (//------------------------------------------//---------------------------------------
+    // Clocks and resets                        // Descriptions
+    //------------------------------------------//---------------------------------------
+    input  wire            i_clk,               // System clock
+    input  wire            i_rst_n,             // Active-low reset
+    //------------------------------------------//---------------------------------------
+    // Debug data                               // Descriptions
+    //------------------------------------------//---------------------------------------
+    input  wire [W-1:0]    i_status,            // Loaded at Capture-DR
+    output reg             o_cmd,               // One-cycle pulse: a scan wrote 0xA5 or 0xA6
+    output reg  [7:0]      o_cfg                // Configuration byte, set by a 0xA6 scan
+);
+
+    //-----------------------------------------------------------------------------------
+    // Local nets
+    //-----------------------------------------------------------------------------------
+    wire        w_capture;                      // BSCAN: Capture-DR with USER1 selected
+    wire        w_drck;                         // BSCAN: TCK gated to Capture/Shift-DR
+    wire        w_sel;                          // BSCAN: USER1 is the current instruction
+    wire        w_shift;                        // BSCAN: Shift-DR
+    wire        w_tdi;                          // BSCAN: TDI
+    wire        w_update;                       // BSCAN: Update-DR
+    reg [W-1:0] r_shift;                        // The shift register (DRCK domain)
+    reg [2:0]   r_update_sync;                  // Update-DR & SEL, synchronized to i_clk
+
+    //-----------------------------------------------------------------------------------
+    // Module instantiations
+    //-----------------------------------------------------------------------------------
+    BSCAN_VIRTEX5 #(.JTAG_CHAIN(1)) u_bscan
+    (   .CAPTURE ( w_capture ),
+        .DRCK    ( w_drck    ),
+        .RESET   (           ),
+        .SEL     ( w_sel     ),
+        .SHIFT   ( w_shift   ),
+        .TDI     ( w_tdi     ),
+        .UPDATE  ( w_update  ),
+        .TDO     ( r_shift[0] ));
+
+    //-----------------------------------------------------------------------------------
+    // Sequential logic
+    //-----------------------------------------------------------------------------------
+    always @(posedge w_drck) begin
+        if (w_capture)
+            r_shift <= i_status;
+        else if (w_shift)
+            r_shift <= {w_tdi, r_shift[W-1:1]};
+    end
+
+    always @(posedge i_clk or negedge i_rst_n) begin
+        if (!i_rst_n) begin
+            r_update_sync <= 3'd0;
+            o_cmd         <= 1'b0;
+            o_cfg         <= CFG_RESET;
+        end
+        else begin
+            r_update_sync <= {r_update_sync[1:0], w_update & w_sel};
+            o_cmd         <= r_update_sync[1] & ~r_update_sync[2] &
+                             ((r_shift[7:0] == 8'hA5) | (r_shift[7:0] == 8'hA6));
+            if (r_update_sync[1] & ~r_update_sync[2] & (r_shift[7:0] == 8'hA6))
+                o_cfg <= r_shift[15:8];
+        end
+    end
+
+endmodule : ml505_jtag_debug
+`default_nettype wire

@@ -131,8 +131,12 @@ module ml505_ahb_sram_arb
     assign o_d_HREADY = (r_state == S_IDLE) ? ~(w_i_want & w_d_want)
                                              : w_d_owner_done;
 
-    assign o_i_HRDATA = r_i_hrdata;
-    assign o_d_HRDATA = r_d_hrdata;
+    // HREADY rises in the cycle the controller's read data arrives
+    // (w_*_owner_done), so HRDATA must carry that data in the same cycle; the
+    // registered copy only holds it afterwards. Returning only the register made
+    // every SRAM read return the previous read's data.
+    assign o_i_HRDATA = (w_i_owner_done & ~r_write) ? i_rdata : r_i_hrdata;
+    assign o_d_HRDATA = (w_d_owner_done & ~r_write) ? i_rdata : r_d_hrdata;
 
     // Byte-enable decode from HSIZE/HADDR (0=byte,1=halfword,2=word); reads always
     // request all four lanes so the CPU sees the full aligned word regardless of size.
@@ -211,8 +215,8 @@ module ml505_ahb_sram_arb
                 end
 
                 //-----------------------------------------------------------------------
-                // S_READ_WAIT - controller returns o_rdata_valid one cycle after the
-                // read was issued (zbt_sram_controller's own one-cycle read latency).
+                // S_READ_WAIT - wait for the controller's o_rdata_valid pulse
+                // (zbt_sram_controller: READ_LATENCY + 1 cycles after the read).
                 //-----------------------------------------------------------------------
                 S_READ_WAIT: begin
                     if (i_rdata_valid) begin

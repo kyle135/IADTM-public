@@ -15,6 +15,7 @@ IADTM_IP_SOURCES := \
 	$(IADTM_IP)/units/basic_synchronous_logic/debounce/hdl/debounce.sv \
 	$(IADTM_IP)/units/apb/apb_uart/hdl/apb_uart.sv \
 	$(IADTM_IP)/units/apb/apb_i2c/hdl/apb_i2c.sv \
+	$(IADTM_IP)/units/apb/apb_ps2_controller/hdl/apb_ps2_controller.sv \
 	$(IADTM_IP)/units/display/vga/hdl/vga_syn_counters.sv \
 	$(IADTM_IP)/units/peripheral/uart/hdl/uart_timing_generator.sv \
 	$(IADTM_IP)/units/peripheral/uart/hdl/uart_parallel_to_serial.sv \
@@ -111,10 +112,16 @@ PAR_NCD := $(BUILD_DIR)/ml505.ncd
 PCF := $(BUILD_DIR)/ml505.pcf
 BIT := $(BUILD_DIR)/ml505.bit
 
+# Boot ROM image: XST reads sw/boot_rom.hex ($readmemh in boot_rom_ahb), so the
+# netlist depends on the firmware sources.
+FIRMWARE     := $(BOARD_ROOT)/sw/boot_rom.hex
+FIRMWARE_SRC := $(wildcard $(BOARD_ROOT)/sw/src/*) $(wildcard $(BOARD_ROOT)/sw/startup/*) \
+                $(BOARD_ROOT)/sw/linker.ld $(BOARD_ROOT)/sw/Makefile
+
 IMPACT := $(ISE_BIN)/impact
 OPENOCD := /NAS/tools/oss-cad-suite/bin/openocd
 
-.PHONY: all verilog synth bit timing program program-hs2 clean tool-check display
+.PHONY: all verilog synth bit timing program program-hs2 firmware clean tool-check display
 
 all: bit
 
@@ -147,7 +154,12 @@ $(BUILD_V): $(SOURCES) Makefile | tool-check
 	# or are called concurrently within the same time step).
 	sed -i 's/function automatic /function /g' $@
 
-$(BUILD_NGC): $(BUILD_V) $(BOARD_ROOT)/ml505.xst
+firmware: $(FIRMWARE)
+
+$(FIRMWARE): $(FIRMWARE_SRC)
+	$(MAKE) -C $(BOARD_ROOT)/sw all
+
+$(BUILD_NGC): $(BUILD_V) $(BOARD_ROOT)/ml505.xst $(FIRMWARE)
 	printf 'verilog work "build/ml505.v"\n' > $(BUILD_DIR)/ml505.prj
 	cd $(BOARD_ROOT) && $(ISE_ENV) $(ISE_BIN)/xst -ifn ml505.xst -ofn build/ml505.syr
 
@@ -155,7 +167,7 @@ $(BUILD_NGD): $(BUILD_NGC) $(BOARD_ROOT)/ml505.ucf
 	cd $(BOARD_ROOT) && $(ISE_ENV) $(ISE_BIN)/ngdbuild -p $(PART) -uc ml505.ucf build/ml505.ngc build/ml505.ngd
 
 $(MAP_NCD): $(BUILD_NGD)
-	cd $(BOARD_ROOT) && $(ISE_ENV) $(ISE_BIN)/map -p $(PART) -o build/ml505_map.ncd build/ml505.ngd build/ml505.pcf
+	cd $(BOARD_ROOT) && $(ISE_ENV) $(ISE_BIN)/map -w -pr b -p $(PART) -o build/ml505_map.ncd build/ml505.ngd build/ml505.pcf
 
 $(PAR_NCD): $(MAP_NCD)
 	cd $(BOARD_ROOT) && $(ISE_ENV) $(ISE_BIN)/par -w build/ml505_map.ncd build/ml505.ncd build/ml505.pcf
@@ -181,3 +193,4 @@ program-hs2: $(BIT)
 
 clean:
 	rm -rf $(BUILD_DIR)
+	$(MAKE) -C $(BOARD_ROOT)/sw clean
