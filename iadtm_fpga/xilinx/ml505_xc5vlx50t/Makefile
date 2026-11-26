@@ -31,7 +31,6 @@ IADTM_IP_SOURCES := \
 	$(IADTM_IP)/units/apb/hdl/ahb_to_apb_bridge.sv \
 	$(IADTM_IP)/units/math/hdl/math_common_pkg.sv \
 	$(IADTM_IP)/units/cpu/mips32_1x1/hdl/mips32_1x1.sv \
-	$(IADTM_IP)/units/cpu/mips32_1x2/hdl/boot_rom_ahb.sv \
 	$(IADTM_IP)/units/cpu/mips32_1/hdl/mips32_1_hdl_pkg.sv \
 	$(IADTM_IP)/units/cpu/mips32_1/alu/hdl/alu.sv \
 	$(IADTM_IP)/units/cpu/mips32_1/alu/hdl/alu_add_subtract.sv \
@@ -112,7 +111,7 @@ PAR_NCD := $(BUILD_DIR)/ml505.ncd
 PCF := $(BUILD_DIR)/ml505.pcf
 BIT := $(BUILD_DIR)/ml505.bit
 
-# Boot ROM image: XST reads sw/boot_rom.hex ($readmemh in boot_rom_ahb), so the
+# Boot ROM image: XST reads sw/boot_rom.hex ($readmemh in ml505_boot_rom), so the
 # netlist depends on the firmware sources.
 FIRMWARE     := $(BOARD_ROOT)/sw/boot_rom.hex
 FIRMWARE_SRC := $(wildcard $(BOARD_ROOT)/sw/src/*) $(wildcard $(BOARD_ROOT)/sw/startup/*) \

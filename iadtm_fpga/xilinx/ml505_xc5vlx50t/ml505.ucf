@@ -19,13 +19,13 @@ TIMESPEC TS_i_clk_100 = PERIOD "i_clk_100" 100000 kHz;
 # FPU's operands stable while its combinational datapath (about 256 ns here)
 # settles, and writes the result on the last cycle. The qmtech_ep4cgx150 SDC
 # gives the same paths 25 cycles (set_multicycle_path -setup 25). Here every
-# path through the FPU's arithmetic gets 25 system clocks: 2.5 us at 10 MHz.
+# path through the FPU's arithmetic gets 25 system clocks: 1 us at 25 MHz.
 # Update this if the system clock (DCM CLKDV) or FPU_LATENCY changes.
 NET "u_cpu/u_cpu/u_coprocessor_1/u_floating_point/*" TPTHRU = "fpu_datapath";
 NET "u_cpu/u_cpu/u_coprocessor_1/u_fp_sqrt/*"        TPTHRU = "fpu_datapath";
 # The datapath's outputs too: after flattening, many nets inside the divider
 # are not named under u_floating_point/, but every path through the arithmetic
-# leaves by its result or exception flags.
+# leaves by its result or exception flags, which coprocessor_1 marks KEEP.
 NET "u_cpu/u_cpu/u_coprocessor_1/fp_result*"      TPTHRU = "fpu_datapath";
 NET "u_cpu/u_cpu/u_coprocessor_1/fp_sqrt_result*" TPTHRU = "fpu_datapath";
 NET "u_cpu/u_cpu/u_coprocessor_1/fp_overflow*"    TPTHRU = "fpu_datapath";
@@ -33,7 +33,7 @@ NET "u_cpu/u_cpu/u_coprocessor_1/fp_underflow*"   TPTHRU = "fpu_datapath";
 NET "u_cpu/u_cpu/u_coprocessor_1/fp_invalid*"     TPTHRU = "fpu_datapath";
 NET "u_cpu/u_cpu/u_coprocessor_1/fp_div_by_zero*" TPTHRU = "fpu_datapath";
 NET "u_cpu/u_cpu/u_coprocessor_1/fp_sqrt_invalid*" TPTHRU = "fpu_datapath";
-TIMESPEC TS_fpu_multicycle = FROM "FFS" THRU "fpu_datapath" TO "FFS" 2500 ns;
+TIMESPEC TS_fpu_multicycle = FROM "FFS" THRU "fpu_datapath" TO "FFS" 1000 ns;
 
 # Push-buttons (5 total on ML505, not 4)
 NET "btn[0]"   LOC = AJ6 | IOSTANDARD = LVCMOS33 | PULLDOWN | SLEW = SLOW | DRIVE = 2;

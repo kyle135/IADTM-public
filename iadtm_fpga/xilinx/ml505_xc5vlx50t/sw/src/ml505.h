@@ -47,4 +47,16 @@
 #define PS2_STATUS_ERRORS     (0x7u << 1)  /* parity, framing, overflow          */
 #define PS2_CONTROL_CLEAR_ERR (1u << 1)
 
+/* ml505_ahb_framebuffer at physical 0x1100_0000: 320 x 240, 8-bit palette indices,
+   shown pixel-doubled at 640 x 480. Pixels and palette are write-only; FB_CONTROL
+   reads back with the vertical-blank flag and a frame count in [31:16]. */
+#define FB_BASE            0xB1000000u
+#define FB_WIDTH           320u
+#define FB_HEIGHT          240u
+#define FB_PIXELS          ((volatile uint8_t *)FB_BASE)
+#define FB_PALETTE(n)      REG32(FB_BASE + 0x20000u + 4u * (n))   /* [17:12] R [11:6] G [5:0] B */
+#define FB_CONTROL         REG32(FB_BASE + 0x30000u)             /* [0] show the framebuffer  */
+#define FB_STATUS_VBLANK   (1u << 1)                              /* FB_CONTROL read: vertical blank */
+#define FB_RGB(r, g, b)    ((((uint32_t)(r) & 0x3Fu) << 12) | (((uint32_t)(g) & 0x3Fu) << 6) | ((uint32_t)(b) & 0x3Fu))
+
 #endif /* ML505_H */

@@ -9,13 +9,13 @@ Xilinx ISE board support for the ML505 evaluation board.
 
 | Field | Value |
 | --- | --- |
-| **Status** | On hardware (2026-11-25), system clock 10 MHz with timing closed: JTAG programming, ZBT SRAM, `mips32_1x1` running boot-ROM firmware, character LCD, VGA output through the CH7301C. UARTs (the DB9 needs a null modem), PS/2 and IIC are wired but untested on the board; DDR2, Ethernet and PCIe are not implemented. Open items: `HW-029`. |
+| **Status** | On hardware (2026-11-25), system clock 25 MHz with timing closed: JTAG programming, ZBT SRAM, `mips32_1x1` running boot-ROM firmware, character LCD, VGA output through the CH7301C, and a CPU-drawn 320 x 240 framebuffer (Mandelbrot with palette cycling). UARTs (the DB9 needs a null modem), PS/2 and IIC are wired but untested on the board; DDR2, Ethernet and PCIe are not implemented. Open items: `HW-029`. |
 | **Maturity** | **Stub** |
 | **Project path** | `iadtm_fpga/xilinx/ml505_xc5vlx50t/` |
 | **Board** | Xilinx/AMD ML505 evaluation board |
 | **FPGA** | Virtex-5 `XC5VLX50T-1FFG1136` (confirmed via [fpgadeveloper.com](https://www.fpgadeveloper.com/2011/06/how-to-convert-an-ml505-edk-project-for-the-xupv5.html)) |
 | **Toolchain** | Xilinx ISE 14.7 (last ISE release with Virtex-5 support) plus pinned `sv2v` 0.0.13 |
-| **Clock source** | 100 MHz single-ended oscillator, pin `AH15` (from the stock ML505 EDK base-system UCF); the design runs on 10 MHz and 25 MHz clocks from two DCMs (see [Clocks and timing](#clocks-and-timing)) |
+| **Clock source** | 100 MHz single-ended oscillator, pin `AH15` (from the stock ML505 EDK base-system UCF); the design runs on 25 MHz system and pixel clocks from two DCMs (see [Clocks and timing](#clocks-and-timing)) |
 | **Configuration storage** | On-board Platform Flash / System ACE, plus JTAG (Xilinx cable via iMPACT, or Digilent JTAG-HS2 via OpenOCD) |
 
 ## Status / TODO
@@ -400,10 +400,10 @@ flip-flops, DQ output and tristate in OLOGIC (no reset, so MAP packs them;
 map report's register column shows only the IDDR for DQ, so check with
 `xdl -ncd2xdl`), and DQ captured by an IDDR. The forwarded SRAM clock comes from
 an ODDR. The JTAG configuration byte (`0xA6`) selects the clock phase and the
-read sample, so one bitstream can try them all. At 10 MHz the inverted SRAM
-clock with the rising-edge sample two cycles after the address (`0x05`, the
-reset value, controller `READ_LATENCY` 4) passes, and so does the n+3 sample
-(`0x07`). The earlier sweep at 100 MHz, where only `0x07` passed and results
+read sample, so one bitstream can try them all. At 10 MHz and at 25 MHz
+the inverted SRAM clock with the rising-edge sample two cycles after the
+address (`0x05`, the reset value, controller `READ_LATENCY` 4) passes; at
+10 MHz the n+3 sample (`0x07`) also passes. The earlier sweep at 100 MHz, where only `0x07` passed and results
 changed from build to build, ran on an untimed clock.
 
 ## Clocks and timing
@@ -417,20 +417,23 @@ logic. `coprocessor_1` holds an FP op in EX for `FPU_LATENCY` = 25 cycles, so
 nets and its result and exception-flag outputs) 25 system clocks, as the
 `qmtech_ep4cgx150` SDC does with `set_multicycle_path -setup 25`.
 
-Two DCMs divide the 100 MHz oscillator (`i_clk_100`): `u_sys_dcm` CLKDV / 10
-for the 10 MHz system clock `i_clk`, and `u_dvi_dcm` CLKDV / 4 for the 25 MHz
-pixel clock (the earlier CLKFX output was below the DCM's 32 MHz CLKFX minimum).
-Reset waits for the system DCM to lock. With these, timing closes: worst
-single-cycle path 87.2 ns of 100 ns (CP0 to the FPRs, 79 logic levels), pixel
-clock 11.6 ns of 40 ns. Raising the system clock past about 11 MHz needs that
-path shortened. `CLK_FREQ` (UART baud, LCD timing, IIC rate) and the
-firmware's `DELAY_LOOPS_PER_US` follow the 10 MHz clock.
+Two DCMs divide the 100 MHz oscillator (`i_clk_100`) by 4 on CLKDV: `u_sys_dcm`
+for the 25 MHz system clock `i_clk` and `u_dvi_dcm` for the 25 MHz pixel clock
+(the earlier CLKFX output was below the DCM's 32 MHz CLKFX minimum). They are
+separate clocks, crossed in the framebuffer by its dual-clock RAMs. Reset waits
+for the system DCM to lock. The FPU's result and exception-flag nets carry
+`KEEP` in `coprocessor_1`, so the `TPTHRU` group catches every path through the
+arithmetic, and `TS_fpu_multicycle` allows them 1 us (25 cycles). At 10 MHz the
+worst single-cycle path was such an FPU path into the FPRs (87 ns); with it
+constrained and the boot ROM in block RAM, timing closes at 25 MHz: worst path
+35.8 ns of 40 ns, pixel clock 15.1 ns. `CLK_FREQ` (UART baud, LCD timing, IIC
+rate) and the firmware's `DELAY_LOOPS_PER_US` follow the 25 MHz clock.
 
 ## Firmware
 
 `sw/` builds the boot-ROM image for `mips32_1x1` (`make firmware`, run by
 `make bit`): `startup/crt0.S`, `linker.ld` (code in the 16 KB boot ROM at
-`0xBFC0_0000`, which both CPU ports read; `.data`, `.bss` and the stack in the top
+`0xBFC0_0000`, `hdl/ml505_boot_rom.sv`, one block-RAM copy per CPU port; `.data`, `.bss` and the stack in the top
 64 KB of the SRAM), `src/ml505.h` (peripheral map) and `src/main.c`. XST reads
 `sw/boot_rom.hex` while synthesizing, so a firmware change needs a rebuild; the
 image is padded to the full 4K words, because XST ignores a `$readmemh` file
@@ -442,10 +445,21 @@ words, also on the JTAG register), character LCD (`0x100`, `hdl/ml505_apb_lcd.sv
 4-bit ST7066U interface through the XC95144XL level shifter) and the PS/2
 keyboard port (`0x140`, `apb_ps2_controller`).
 
+The framebuffer (`hdl/ml505_ahb_framebuffer.sv`) is an AHB slave on the data
+port at physical `0x1100_0000` (kseg1 `0xB100_0000`): 320 x 240 bytes of palette
+indices (`0x0_0000`), 256 RGB666 palette entries (`0x2_0000`) and a control word
+(`0x3_0000`: write [0] to show it instead of the colour bars; reads return [1]
+vertical blank and [31:16] a frame count). Pixels and palette are write-only.
+It is shown pixel-doubled at 640 x 480; the pixel memory is four byte-lane block
+RAMs (32 RAMB36), because XST 14.7 never finished analyzing one 32-bit array
+written a byte at a time.
+
 `src/main.c` reports through the mailbox (word 0 `0x600DC0DE`, word 1 the stage
 reached, words 2-3 and 9-14 the SRAM results), runs a 960 KB SRAM test from the
 CPU, writes a banner to the LCD, sends one on both UARTs at 115200 8N1, echoes
-UART 0, and shows PS/2 bytes on the LCD. On the board it passes the SRAM test
+UART 0, shows PS/2 bytes on the LCD, draws a Q4.12 fixed-point Mandelbrot set in
+the framebuffer (mailbox word 15 counts rows), and then rotates its palette once
+per frame during vertical blank (word 15 counts on). On the board it passes the SRAM test
 with 0 errors and reaches its main loop. The UART banners are sent, but the
 board's DB9 is wired DCE (UG347 §12), so a straight USB-RS232 cable needs a
 null-modem adapter before they can be seen.

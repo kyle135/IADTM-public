@@ -23,14 +23,17 @@
  *   MBOX(14) errors in pass 0 (pass 1 writes the complement)
  *
  * The LCD shows a banner, then the last PS/2 byte; UART0 and UART1 send a banner at
- * 115200 8N1 and UART0 echoes what it receives.
+ * 115200 8N1 and UART0 echoes what it receives. The framebuffer shows a Mandelbrot
+ * set, drawn in Q4.12 fixed point, whose palette then rotates in the main loop.
+ *
+ *   MBOX(15) Mandelbrot rows drawn (240 when done), then palette rotations
  */
 #include <stdint.h>
 #include "ml505.h"
 
-/* At least `us` microseconds: each iteration takes one or more 100 ns clocks. */
+/* At least `us` microseconds: each iteration takes one or more 40 ns clocks. */
 #ifndef DELAY_LOOPS_PER_US
-#define DELAY_LOOPS_PER_US 10u            /* 10 MHz CPU; simulation builds shorten it */
+#define DELAY_LOOPS_PER_US 25u            /* 25 MHz CPU; simulation builds shorten it */
 #endif
 
 static void delay_us(uint32_t us)
@@ -149,6 +152,58 @@ static void uart_puts(uint32_t base, const char *s)
     }
 }
 
+/* ---------------------------------------------------------------- graphics */
+
+#define MANDEL_ITER 64u
+
+/* Index 0 is black (inside the set); 1-255 a repeating rainbow. */
+static uint32_t rainbow(uint32_t i)
+{
+    const uint32_t seg = (i % 192u) / 32u, t = (i % 32u) * 2u;   /* 6 segments of 32 */
+    switch (seg) {
+    case 0:  return FB_RGB(63, t, 0);
+    case 1:  return FB_RGB(63 - t, 63, 0);
+    case 2:  return FB_RGB(0, 63, t);
+    case 3:  return FB_RGB(0, 63 - t, 63);
+    case 4:  return FB_RGB(t, 0, 63);
+    default: return FB_RGB(63, 0, 63 - t);
+    }
+}
+
+static void palette_set(uint32_t phase)
+{
+    FB_PALETTE(0) = 0;
+    for (uint32_t n = 1; n < 256; n++)
+        FB_PALETTE(n) = rainbow(n * 3u + phase);
+}
+
+/* Q4.12 fixed point: 1.0 = 4096. The view is x -2.5..1.0, y -1.2..1.2. */
+static void mandelbrot(void)
+{
+    const int32_t x0 = -10240, dx = 45;      /* 3.5 / 320 = 0.0109 = 44.8 / 4096 */
+    const int32_t y0 = -4915,  dy = 41;      /* 2.4 / 240 = 0.0100 = 41.0 / 4096 */
+    volatile uint8_t *const fb = FB_PIXELS;
+
+    for (uint32_t py = 0; py < FB_HEIGHT; py++) {
+        const int32_t cy = y0 + (int32_t)py * dy;
+        for (uint32_t px = 0; px < FB_WIDTH; px++) {
+            const int32_t cx = x0 + (int32_t)px * dx;
+            int32_t zx = 0, zy = 0;
+            uint32_t it = 0;
+            while (it < MANDEL_ITER) {
+                const int32_t xx = (zx * zx) >> 12, yy = (zy * zy) >> 12;
+                if (xx + yy > (4 << 12))
+                    break;
+                zy = ((zx * zy) >> 11) + cy;       /* 2 * zx * zy */
+                zx = xx - yy + cx;
+                it++;
+            }
+            fb[py * FB_WIDTH + px] = (it == MANDEL_ITER) ? 0u : (uint8_t)(1u + it * 4u);
+        }
+        MBOX(15) = py + 1u;
+    }
+}
+
 /* ---------------------------------------------------------------- main */
 
 static char hex_digit(uint32_t v)
@@ -181,9 +236,19 @@ int main(void)
     uart_puts(UART1_BASE, "\nIADTM ML505: mips32_1 on UART1\n");
     MBOX(1) = 4;
 
+    palette_set(0);
+    FB_CONTROL = 1;                       /* show the framebuffer while it is drawn */
+    mandelbrot();
     MBOX(1) = 5;
+    uint32_t phase = 0;
     for (uint32_t n = 0;; n++) {
         MBOX(4) = n;
+        if (FB_CONTROL & FB_STATUS_VBLANK) {   /* once per frame, during blanking */
+            palette_set(++phase);
+            MBOX(15) = 240u + phase;
+            while (FB_CONTROL & FB_STATUS_VBLANK)
+                ;
+        }
 
         uint32_t st = PS2_STATUS;
         if (st & PS2_STATUS_ERRORS) {

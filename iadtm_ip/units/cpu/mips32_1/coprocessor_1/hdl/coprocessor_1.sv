@@ -250,8 +250,11 @@ module coprocessor_1
     //   every cycle.  The op field selects which arithmetic result is captured.
     //   Compare outputs (gt/eq/lt/unordered) are always valid regardless of op.
     //-----------------------------------------------------------------------------------
-    wire [D-1:0] fp_result;
-    wire         fp_overflow, fp_underflow, fp_invalid, fp_div_by_zero;
+    // KEEP holds these nets through synthesis so a board's multicycle constraint
+    // can name every path through the FP arithmetic by its outputs (the ML505 UCF
+    // TPTHRU group); flattening otherwise renames the nets those paths use.
+    (* KEEP = "TRUE" *) wire [D-1:0] fp_result;
+    (* KEEP = "TRUE" *) wire         fp_overflow, fp_underflow, fp_invalid, fp_div_by_zero;
     wire         fp_gt, fp_eq, fp_lt, fp_unordered;
 
     floating_point
@@ -292,8 +295,8 @@ module coprocessor_1
     //   Raises `sqrt_invalid` on −x / sNaN / -Inf so FCSR.Cause.V can pick it
     //   up on the same write cycle as the FPU-unit ops.
     //-----------------------------------------------------------------------------------
-    wire [D-1:0] fp_sqrt_result;
-    wire         fp_sqrt_invalid;
+    (* KEEP = "TRUE" *) wire [D-1:0] fp_sqrt_result;
+    (* KEEP = "TRUE" *) wire         fp_sqrt_invalid;
 
     fp_sqrt
     #(  .D              ( D                  ))

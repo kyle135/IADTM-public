@@ -147,7 +147,7 @@ module fpga_top
     // Reset and heartbeat logic            //-------------------------------------------
     wire        w_rst_n;                    // Synchronized active-low reset
     reg  [1:0]  r_rst_n_sync = 2'b00;       // Reset synchronizer shift register
-    reg  [22:0] r_heartbeat_cnt = 23'd0;    // Heartbeat counter (LED7 blink, ~1.2 Hz at 10 MHz)
+    reg  [24:0] r_heartbeat_cnt = 25'd0;    // Heartbeat counter (LED7 blink, ~0.75 Hz at 25 MHz)
     wire [4:0]  w_btn_clean;                // Debounced push-buttons
     // SysACE bus clock (derived from i_clk)//-------------------------------------------
     reg  [1:0]  r_sysace_clk_div = 2'b00;   // SysACE clock divider
@@ -188,6 +188,12 @@ module fpga_top
     reg         r_i_bootrom_dphase;          // Instruction data phase belongs to the boot ROM
     reg         r_d_bootrom_dphase;          // Data data phase belongs to the boot ROM
     reg         r_d_periph_dphase;           // Data data phase belongs to the APB bridge
+    wire        w_d_fb_sel;                  // Data port targets the framebuffer window
+    reg         r_d_fb_dphase;               // Data data phase belongs to the framebuffer
+    wire [31:0] w_fb_HRDATA;                 // Framebuffer read data (always 0)
+    wire        w_fb_HREADY;                 // Framebuffer ready (always 1)
+    wire [5:0]  w_fb_red, w_fb_green, w_fb_blue; // Framebuffer pixel (pixel clock domain)
+    wire        w_fb_enable;                 // Show the framebuffer (pixel clock domain)
     // Boot ROM: one copy per CPU port, so code can read its own constants
     wire [31:0] w_bootrom_HRDATA;            // Instruction-port boot ROM read data
     wire        w_bootrom_HREADY;            // Instruction-port boot ROM ready (always 1)
@@ -306,12 +312,12 @@ module fpga_top
     wire        w_sysace_busy;              // SYSACE busy
     wire [15:0] w_sysace_mpd_out;           // SYSACE MPD output
     wire        w_sysace_mpd_oe;            // SYSACE MPD output enable
-    // System clock: i_clk is 10 MHz, CLKDV of u_sys_dcm (100 MHz / 10). The
+    // System clock: i_clk is 25 MHz, CLKDV of u_sys_dcm (100 MHz / 4). The
     // design had never been timed (the UCF's PERIOD named a timing group no net
     // belonged to), and at 100 MHz the CPU and the SRAM interface failed from
-    // build to build; 10 MHz runs it well inside its real timing while the
-    // constraint, now in place, reports how fast it can go.
-    wire        i_clk;                      // 10 MHz system clock (BUFG'd CLKDV)
+    // build to build. With the clock constrained and the FPU's paths given their
+    // 25 cycles (ml505.ucf), the design closes timing at 25 MHz.
+    wire        i_clk;                      // 25 MHz system clock (BUFG'd CLKDV)
     wire        w_dcm_clkdv;                // System DCM CLKDV (raw, pre-BUFG)
     wire        w_sys_dcm_clk0;             // System DCM CLK0 (raw, pre-BUFG)
     wire        w_sys_dcm_clkfb;            // System DCM feedback (BUFG'd CLK0)
@@ -363,10 +369,10 @@ module fpga_top
     //         controller for the edge n + 4: 0 falling n+1.5, 1 rising n+2,
     //         2 falling n+2.5, 3 rising n+3;
     //   [2]   1 = SRAM clock inverted (samples mid-cycle), 0 = in phase.
-    // At 100 MHz (untimed fabric) only 0x07 passed on the board. At 10 MHz the
-    // read data, out one SRAM clock after edge n + 0.5, is valid from about
-    // edge n+1.6 to n+2.5, so 0x05 (inverted clock, rising n+2 sample) sits in
-    // the middle of it; sweep with ml505_sram_sweep.py to confirm.
+    // At 100 MHz (untimed fabric) only 0x07 passed on the board; at 10 MHz 0x05
+    // and 0x07 pass. At 25 MHz the read data is estimated valid from about 12 ns
+    // before to 25 ns after edge n+2, so 0x05 (inverted clock, rising n+2
+    // sample) is the reset value; sweep with ml505_sram_sweep.py to confirm.
     ODDR #(.DDR_CLK_EDGE("OPPOSITE_EDGE")) u_sram_clk_oddr
     (   .Q  ( sram_zbt_clk_out ), .C ( i_clk ), .CE ( 1'b1 ), .R ( 1'b0 ), .S ( 1'b0 ),
         .D1 ( w_probe_active ? w_probe_clk : ~w_sram_cfg[2] ),
@@ -515,13 +521,16 @@ module fpga_top
     assign w_i_bootrom_sel = w_cpu_i_HSEL & (w_cpu_i_HADDR[31:14] == 18'h07F00);
     assign w_d_bootrom_sel = w_cpu_d_HSEL & (w_cpu_d_HADDR[31:14] == 18'h07F00);
     assign w_d_periph_sel  = w_cpu_d_HSEL & (w_cpu_d_HADDR[31:16] == 16'h1000);
+    assign w_d_fb_sel      = w_cpu_d_HSEL & (w_cpu_d_HADDR[31:18] == 14'h0440); // 0x1100_0000-0x1103_FFFF
 
     assign w_cpu_i_HRDATA = r_i_bootrom_dphase ? w_bootrom_HRDATA   : w_arb_i_HRDATA;
     assign w_cpu_i_HREADY = r_i_bootrom_dphase ? w_bootrom_HREADY   : w_arb_i_HREADY;
     assign w_cpu_d_HRDATA = r_d_bootrom_dphase ? w_d_bootrom_HRDATA :
-                            r_d_periph_dphase  ? w_apb_prdata_ahb   : w_arb_d_HRDATA;
+                            r_d_periph_dphase  ? w_apb_prdata_ahb   :
+                            r_d_fb_dphase      ? w_fb_HRDATA        : w_arb_d_HRDATA;
     assign w_cpu_d_HREADY = r_d_bootrom_dphase ? w_d_bootrom_HREADY :
-                            r_d_periph_dphase  ? w_apb_hready_ahb   : w_arb_d_HREADY;
+                            r_d_periph_dphase  ? w_apb_hready_ahb   :
+                            r_d_fb_dphase      ? w_fb_HREADY        : w_arb_d_HREADY;
     assign w_cpu_rst_n    = w_rst_n & r_cpu_run;
 
     // SRAM command-port mux: sram_walking_bist owns the SRAM from reset until it
@@ -535,7 +544,7 @@ module fpga_top
 
     // LEDs: heartbeat, SRAM-mode indicator, SRAM BIST pass/fail (meaningful
     // only in BIST mode), SysACE gate, debounced-button/switch diagnostic.
-    assign led[7]   = r_heartbeat_cnt[22];
+    assign led[7]   = r_heartbeat_cnt[24];
     assign led[6]   = w_cpu_sram_mode;
     assign led[5]   = w_pattern_pass & w_walk_pass;
     assign led[4]   = w_sysace_dev_detect & ~w_sysace_fail;
@@ -569,7 +578,7 @@ module fpga_top
     end
 
     always @(posedge i_clk) begin
-        r_heartbeat_cnt <= r_heartbeat_cnt + 23'd1;
+        r_heartbeat_cnt <= r_heartbeat_cnt + 25'd1;
     end
 
     always @(posedge i_clk or negedge w_rst_n) begin
@@ -621,7 +630,9 @@ module fpga_top
             r_dvi_blue  <= 6'h00;
         end
         else begin
-            case (w_dvi_h_count[8:6])
+            if (w_fb_enable)
+                {r_dvi_red, r_dvi_green, r_dvi_blue} <= {w_fb_red, w_fb_green, w_fb_blue};
+            else case (w_dvi_h_count[8:6])
                 3'd0: {r_dvi_red, r_dvi_green, r_dvi_blue} <= {6'h3F, 6'h3F, 6'h3F}; // white
                 3'd1: {r_dvi_red, r_dvi_green, r_dvi_blue} <= {6'h3F, 6'h3F, 6'h00}; // yellow
                 3'd2: {r_dvi_red, r_dvi_green, r_dvi_blue} <= {6'h00, 6'h3F, 6'h3F}; // cyan
@@ -690,57 +701,16 @@ module fpga_top
         .d_HREADY            ( w_cpu_d_HREADY   ), // [ 1] Data HREADY
         .d_HRESP             ( 2'b00            ));// [ 2] Data HRESP (no slave reports errors)
 
-    boot_rom_ahb
-    #(  //-----------------------------------------//------------------------------------
-        // Parameters                              // Descriptions
-        //-----------------------------------------//------------------------------------
-        .A                   ( 32               ), // AHB address width
-        .D                   ( 32               ), // AHB data width
-        .DEPTH_WORDS         ( 4096             ), // 16 KB = 4K x 32-bit words
-        .HEX_FILE            ( "sw/boot_rom.hex" )) // Relative to the board directory, where XST runs
-    u_boot_rom                                     //------------------------------------
-    (   //-----------------------------------------//------------------------------------
-        // Global Signals                          // Size & Descriptions
-        //-----------------------------------------//------------------------------------
-        .clk                 ( i_clk            ), // [ 1] Clock
-        .rst_n                ( w_rst_n           ), // [ 1] Active-low reset
-        //-----------------------------------------//------------------------------------
-        // AHB-Lite Slave Port                     // Size & Descriptions
-        //-----------------------------------------//------------------------------------
-        .HSEL                ( w_i_bootrom_sel  ), // [ 1] Boot ROM select (decoded from CPU i_ port)
-        .HWRITE              ( w_cpu_i_HWRITE   ), // [ 1] Write enable (ignored - ROM is read-only)
-        .HTRANS              ( w_cpu_i_HTRANS   ), // [ 2] Transfer type
-        .HSIZE               ( w_cpu_i_HSIZE    ), // [ 3] Transfer size
-        .HADDR               ( w_cpu_i_HADDR    ), // [32] Transfer address
-        .HWDATA              ( w_cpu_i_HWDATA   ), // [32] Write data (ignored)
-        .HRDATA              ( w_bootrom_HRDATA ), // [32] Read data to master
-        .HREADY              ( w_bootrom_HREADY ));// [ 1] Ready (always 1 - single-cycle, no wait states)
+    // Boot ROM, one copy per CPU port (block RAM: ml505_boot_rom reads on the
+    // clock edge, which XST maps onto RAMB36; boot_rom_ahb's register-then-async
+    // read came out in LUTs).
+    ml505_boot_rom #(.DEPTH_WORDS(4096), .AW(12), .HEX_FILE("sw/boot_rom.hex")) u_boot_rom
+    (   .clk ( i_clk ), .HSEL ( w_i_bootrom_sel ), .HTRANS ( w_cpu_i_HTRANS ), .HADDR ( w_cpu_i_HADDR ),
+        .HRDATA ( w_bootrom_HRDATA ), .HREADY ( w_bootrom_HREADY ));
 
-    boot_rom_ahb
-    #(  //-----------------------------------------//------------------------------------
-        // Parameters                              // Descriptions
-        //-----------------------------------------//------------------------------------
-        .A                   ( 32               ), // AHB address width
-        .D                   ( 32               ), // AHB data width
-        .DEPTH_WORDS         ( 4096             ), // 16 KB = 4K x 32-bit words
-        .HEX_FILE            ( "sw/boot_rom.hex" )) // Relative to the board directory, where XST runs
-    u_boot_rom_d                                     //------------------------------------
-    (   //-----------------------------------------//------------------------------------
-        // Global Signals                          // Size & Descriptions
-        //-----------------------------------------//------------------------------------
-        .clk                 ( i_clk            ), // [ 1] Clock
-        .rst_n                ( w_rst_n           ), // [ 1] Active-low reset
-        //-----------------------------------------//------------------------------------
-        // AHB-Lite Slave Port                     // Size & Descriptions
-        //-----------------------------------------//------------------------------------
-        .HSEL                ( w_d_bootrom_sel  ), // [ 1] Boot ROM select (decoded from CPU i_ port)
-        .HWRITE              ( w_cpu_d_HWRITE   ), // [ 1] Write enable (ignored - ROM is read-only)
-        .HTRANS              ( w_cpu_d_HTRANS   ), // [ 2] Transfer type
-        .HSIZE               ( w_cpu_d_HSIZE    ), // [ 3] Transfer size
-        .HADDR               ( w_cpu_d_HADDR    ), // [32] Transfer address
-        .HWDATA              ( w_cpu_d_HWDATA   ), // [32] Write data (ignored)
-        .HRDATA              ( w_d_bootrom_HRDATA ), // [32] Read data to master
-        .HREADY              ( w_d_bootrom_HREADY ));// [ 1] Ready (always 1 - single-cycle, no wait states)
+    ml505_boot_rom #(.DEPTH_WORDS(4096), .AW(12), .HEX_FILE("sw/boot_rom.hex")) u_boot_rom_d
+    (   .clk ( i_clk ), .HSEL ( w_d_bootrom_sel ), .HTRANS ( w_cpu_d_HTRANS ), .HADDR ( w_cpu_d_HADDR ),
+        .HRDATA ( w_d_bootrom_HRDATA ), .HREADY ( w_d_bootrom_HREADY ));
 
     ahb_to_apb_bridge
     #(  //-----------------------------------------//------------------------------------
@@ -803,7 +773,7 @@ module fpga_top
         //-----------------------------------------//------------------------------------
         // Data AHB-Lite slave port                 // Size & Descriptions
         //-----------------------------------------//------------------------------------
-        .i_d_HSEL            ( w_cpu_d_HSEL & ~w_d_periph_sel & ~w_d_bootrom_sel ), // [ 1] Select (SRAM region only)
+        .i_d_HSEL            ( w_cpu_d_HSEL & ~w_d_periph_sel & ~w_d_bootrom_sel & ~w_d_fb_sel ), // [ 1] Select (SRAM region only)
         .i_d_HWRITE          ( w_cpu_d_HWRITE   ), // [ 1] Write enable
         .i_d_HTRANS          ( w_cpu_d_HTRANS   ), // [ 2] Transfer type
         .i_d_HSIZE           ( w_cpu_d_HSIZE    ), // [ 3] Transfer size
@@ -827,7 +797,7 @@ module fpga_top
         // Parameters                              // Descriptions
         //-----------------------------------------//------------------------------------
         .D                   ( 32               ), // Data width
-        .CLK_FREQ            ( 10_000_000       )) // Clock frequency (i_clk)
+        .CLK_FREQ            ( 25_000_000       )) // Clock frequency (i_clk)
     u_apb_peripherals                              //------------------------------------
     (   //-----------------------------------------//------------------------------------
         // Global Signals                          // Size & Descriptions
@@ -1041,8 +1011,8 @@ module fpga_top
     BUFG u_dvi_clkfb_bufg (.I(w_dcm_clk0), .O(w_dcm_clkfb));
     BUFG u_dvi_clkpixel_bufg (.I(w_dcm_clkfx), .O(w_clk_pixel));
 
-    // System clock DCM: 100 MHz / 10 on CLKDV.
-    DCM_ADV #(.CLKDV_DIVIDE(10.0), .CLKIN_PERIOD(10.0)) u_sys_dcm
+    // System clock DCM: 100 MHz / 4 on CLKDV (25 MHz).
+    DCM_ADV #(.CLKDV_DIVIDE(4.0), .CLKIN_PERIOD(10.0)) u_sys_dcm
     (   .CLKIN ( i_clk_100 ), .CLKFB ( w_sys_dcm_clkfb ), .RST ( ~i_rst_n ),
         .CLK0 ( w_sys_dcm_clk0 ), .CLKDV ( w_dcm_clkdv ), .LOCKED ( w_sys_dcm_locked ),
         .CLK90 ( ), .CLK180 ( ), .CLK270 ( ), .CLK2X ( ), .CLK2X180 ( ), .CLKFX ( ), .CLKFX180 ( ),
@@ -1107,6 +1077,7 @@ module fpga_top
             r_i_bootrom_dphase <= 1'b0;
             r_d_bootrom_dphase <= 1'b0;
             r_d_periph_dphase  <= 1'b0;
+            r_d_fb_dphase      <= 1'b0;
             r_dbg_i_addr       <= 32'd0;
             r_dbg_d_addr       <= 32'd0;
             r_dbg_d_write      <= 1'b0;
@@ -1139,10 +1110,12 @@ module fpga_top
                 end
                 r_d_bootrom_dphase <= w_d_bootrom_sel;
                 r_d_periph_dphase  <= w_d_periph_sel;
+                r_d_fb_dphase      <= w_d_fb_sel;
             end
             else if (w_cpu_d_HREADY) begin
                 r_d_bootrom_dphase <= 1'b0;
                 r_d_periph_dphase  <= 1'b0;
+                r_d_fb_dphase      <= 1'b0;
             end
         end
     end
@@ -1153,6 +1126,25 @@ module fpga_top
         else
             r_bist_run <= w_probe_done & ~w_dbg_cmd;
     end
+
+    ml505_ahb_framebuffer u_framebuffer
+    (   .i_clk     ( i_clk          ),
+        .i_rst_n   ( w_rst_n        ),
+        .HSEL      ( w_d_fb_sel     ),
+        .HWRITE    ( w_cpu_d_HWRITE ),
+        .HTRANS    ( w_cpu_d_HTRANS ),
+        .HSIZE     ( w_cpu_d_HSIZE  ),
+        .HADDR     ( w_cpu_d_HADDR  ),
+        .HWDATA    ( w_cpu_d_HWDATA ),
+        .HRDATA    ( w_fb_HRDATA    ),
+        .HREADY    ( w_fb_HREADY    ),
+        .clk_pixel ( w_clk_pixel    ),
+        .h_count   ( w_dvi_h_count  ),
+        .v_count   ( w_dvi_v_count  ),
+        .o_red     ( w_fb_red       ),
+        .o_green   ( w_fb_green     ),
+        .o_blue    ( w_fb_blue      ),
+        .o_enable  ( w_fb_enable    ));
 
     ml505_sram_probe u_sram_probe
     (   .i_clk         ( i_clk           ),
