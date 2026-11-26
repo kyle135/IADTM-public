@@ -33,9 +33,9 @@
 // transmitter chip (confirmed via UG347 and the community ML505 UCF
 // collection's pin list - 12 parallel data pins, not 4 differential TMDS
 // pairs), driven here by this board's ip/ch7301c's ch7301c_dvi_tx.
-// A DCM_ADV generates the ~25 MHz pixel clock (not exact 640x480 timing's
-// 25.175 MHz - DCM_ADV's CLKFX ratio is integer-only; ~0.7% off is within
-// typical monitor tolerance) from i_clk. An 8-band horizontal color-bar
+// A DCM_ADV divides the 100 MHz oscillator by 4 (CLKDV) for a 25 MHz pixel
+// clock (640x480's nominal 25.175 MHz is 0.7% higher, within typical monitor
+// tolerance); a second DCM makes the 10 MHz system clock i_clk. An 8-band horizontal color-bar
 // test pattern (r_dvi_red/green/blue, driven from the core's own h_count
 // output) exercises the clock/data lanes per Gate 7's acceptance criterion;
 // there is no real video source yet. See ch7301c_dvi_tx's own unit README
@@ -62,7 +62,7 @@ module fpga_top
 (   //--------------------------------------//-------------------------------------------
     // Global Signals                       // Descriptions
     //--------------------------------------//-------------------------------------------
-    input  wire       i_clk,                // board clock input
+    input  wire       i_clk_100,            // 100 MHz board oscillator (DCM input only)
     input  wire       i_rst_n,              // reset push-button, active-low
     //--------------------------------------//-------------------------------------------
     // Buttons                              // Descriptions
@@ -147,7 +147,7 @@ module fpga_top
     // Reset and heartbeat logic            //-------------------------------------------
     wire        w_rst_n;                    // Synchronized active-low reset
     reg  [1:0]  r_rst_n_sync = 2'b00;       // Reset synchronizer shift register
-    reg  [25:0] r_heartbeat_cnt = 26'd0;    // Heartbeat counter (LED7 blink)
+    reg  [22:0] r_heartbeat_cnt = 23'd0;    // Heartbeat counter (LED7 blink, ~1.2 Hz at 10 MHz)
     wire [4:0]  w_btn_clean;                // Debounced push-buttons
     // SysACE bus clock (derived from i_clk)//-------------------------------------------
     reg  [1:0]  r_sysace_clk_div = 2'b00;   // SysACE clock divider
@@ -201,6 +201,11 @@ module fpga_top
     reg         r_dbg_d_write;               // ... and whether it was a write
     reg  [15:0] r_dbg_d_count;               // Accepted data-port transfers (wraps)
     reg  [7:0]  r_dbg_vec_count;             // Fetches of the reset vector 0x1FC0_0000 (saturates)
+    // Data-port trace: the last 16 accepted transfers, frozen by a write to mailbox
+    // word 11 (0x1000_00EC). Entry k: {write, address, instruction-port address}.
+    reg  [64*16-1:0] r_trace;                // 16 x {d address, last i address}
+    reg  [15:0]      r_trace_wr;             // 16 x write flag
+    reg              r_trace_frozen;         // Trigger seen
     // ahb_to_apb_bridge AHB-side outputs (data port only)
     wire [31:0] w_apb_prdata_ahb;            // Bridge HRDATA (AHB side, to CPU d_ port)
     wire        w_apb_hready_ahb;            // Bridge HREADY (AHB side, to CPU d_ port)
@@ -242,8 +247,11 @@ module fpga_top
     (* IOB = "TRUE" *)                                 reg         r_sram_wen;    // Write enable (active low)
     (* IOB = "TRUE", equivalent_register_removal = "no" *) reg [3:0]  r_sram_ben;    // Byte write enables (active low)
     (* IOB = "TRUE" *)                                 reg         r_sram_adv;    // ADV/LD# (active low)
-    (* IOB = "TRUE" *)                                 reg  [31:0] r_sram_dq;     // Write data
-    (* IOB = "TRUE", equivalent_register_removal = "no" *) reg [31:0] r_sram_dq_tn;  // DQ tristate, one per bit (1 = released)
+    // No reset on the DQ data and tristate flip-flops (power-on value: bus
+    // released): with an asynchronous clear on one and a preset on the other, MAP
+    // left both in the fabric.
+    (* IOB = "TRUE" *)                                 reg  [31:0] r_sram_dq    = 32'd0;          // Write data
+    (* IOB = "TRUE", equivalent_register_removal = "no" *) reg [31:0] r_sram_dq_tn = 32'hFFFF_FFFF;  // DQ tristate, one per bit (1 = released)
     // Read capture: an IDDR per DQ bit samples both edges; w_sram_cfg[1:0] picks
     // the sample point and the fabric registers below line every choice up so
     // the controller (READ_LATENCY 4) takes it at the same edge.
@@ -277,7 +285,7 @@ module fpga_top
     wire        w_probe_dq_oe;               // Probe drives DQ
     // JTAG USER1 debug register
     wire        w_dbg_cmd;                   // A JTAG scan wrote 0xA5: rerun probe and BIST
-    wire [1023:0] w_dbg_status;              // Debug register contents
+    wire [2064:0] w_dbg_status;              // Debug register contents
     reg         r_bist_run;                  // Releases sram_walking_bist once the probe is done
     wire        w_bist_rst_n;                // sram_walking_bist reset
     wire [3:0]  w_bist_byte_en;              // BIST byte enable
@@ -298,7 +306,17 @@ module fpga_top
     wire        w_sysace_busy;              // SYSACE busy
     wire [15:0] w_sysace_mpd_out;           // SYSACE MPD output
     wire        w_sysace_mpd_oe;            // SYSACE MPD output enable
-    // DVI pixel clock generation (100 MHz i_clk -> ~25 MHz clk_pixel via DCM_ADV)
+    // System clock: i_clk is 10 MHz, CLKDV of u_sys_dcm (100 MHz / 10). The
+    // design had never been timed (the UCF's PERIOD named a timing group no net
+    // belonged to), and at 100 MHz the CPU and the SRAM interface failed from
+    // build to build; 10 MHz runs it well inside its real timing while the
+    // constraint, now in place, reports how fast it can go.
+    wire        i_clk;                      // 10 MHz system clock (BUFG'd CLKDV)
+    wire        w_dcm_clkdv;                // System DCM CLKDV (raw, pre-BUFG)
+    wire        w_sys_dcm_clk0;             // System DCM CLK0 (raw, pre-BUFG)
+    wire        w_sys_dcm_clkfb;            // System DCM feedback (BUFG'd CLK0)
+    wire        w_sys_dcm_locked;           // System DCM locked
+    // DVI pixel clock generation (100 MHz i_clk_100 -> 25 MHz clk_pixel, DCM_ADV CLKDV / 4)
     wire        w_dcm_clkfb;                // DCM feedback (BUFG'd CLK0)
     wire        w_dcm_clk0;                 // DCM CLK0 (raw, pre-BUFG)
     wire        w_dcm_clkfx;                // DCM CLKFX (raw, pre-BUFG)
@@ -340,15 +358,15 @@ module fpga_top
     // register on the falling edge (w_sram_cfg selects the sample; see below) and the controller takes it
     // at the next rising edge (READ_LATENCY 3). While the probe runs, both ODDR
     // halves carry its slow clock level instead.
-    // w_sram_cfg (JTAG 0xA6, reset 0x07) chooses the timing on the board:
+    // w_sram_cfg (JTAG 0xA6, reset 0x05) chooses the timing on the board:
     //   [1:0] read sample for a read registered at edge n, all delivered to the
     //         controller for the edge n + 4: 0 falling n+1.5, 1 rising n+2,
     //         2 falling n+2.5, 3 rising n+3;
     //   [2]   1 = SRAM clock inverted (samples mid-cycle), 0 = in phase.
-    // Measured on the board (2026-11-25, all eight settings swept with the BIST
-    // and the firmware's 960 KB test): only 0x07, inverted clock with the rising
-    // n+3 sample, passes; every other setting fails nearly every word. The read
-    // data is valid later than typical SRAM datasheet timing suggests.
+    // At 100 MHz (untimed fabric) only 0x07 passed on the board. At 10 MHz the
+    // read data, out one SRAM clock after edge n + 0.5, is valid from about
+    // edge n+1.6 to n+2.5, so 0x05 (inverted clock, rising n+2 sample) sits in
+    // the middle of it; sweep with ml505_sram_sweep.py to confirm.
     ODDR #(.DDR_CLK_EDGE("OPPOSITE_EDGE")) u_sram_clk_oddr
     (   .Q  ( sram_zbt_clk_out ), .C ( i_clk ), .CE ( 1'b1 ), .R ( 1'b0 ), .S ( 1'b0 ),
         .D1 ( w_probe_active ? w_probe_clk : ~w_sram_cfg[2] ),
@@ -372,7 +390,10 @@ module fpga_top
     // [482] d HTRANS[1], [483] d HREADY, [484] i HREADY, [487:485] data-phase
     // selects {i ROM, d ROM, d APB}, [495:488] SRAM timing configuration,
     // [511:496] 0x5A3C, [1023:512] mailbox words 0-15 (word n at 512 + 32n).
-    assign w_dbg_status = {w_mailbox, 16'h5A3C, w_sram_cfg,
+    // [2047:1024] data-port trace, entry k (0 = newest) at 1024 + 64k as
+    // {data-port address, instruction-port address}; [2063:2048] the entries'
+    // write flags (bit k); [2064] the trace froze on a write to mailbox word 11.
+    assign w_dbg_status = {r_trace_frozen, r_trace_wr, r_trace, w_mailbox, 16'h5A3C, w_sram_cfg,
                            r_i_bootrom_dphase, r_d_bootrom_dphase, r_d_periph_dphase,
                            w_cpu_i_HREADY, w_cpu_d_HREADY, w_cpu_d_HTRANS[1], w_cpu_d_HSEL, w_cpu_rst_n,
                            r_dbg_vec_count, r_dbg_d_count, r_dbg_d_write,
@@ -423,8 +444,6 @@ module fpga_top
             r_sram_wen    <= 1'b1;
             r_sram_ben    <= 4'hF;
             r_sram_adv    <= 1'b0;
-            r_sram_dq     <= 32'd0;
-            r_sram_dq_tn  <= 32'hFFFF_FFFF;
         end
         else begin
             r_sram_word_a <= w_probe_active ? w_probe_word_a : w_ctl_word_a;
@@ -433,9 +452,12 @@ module fpga_top
             r_sram_wen    <= w_probe_active ? w_probe_wen    : w_ctl_wen;
             r_sram_ben    <= w_probe_active ? w_probe_ben    : w_ctl_ben;
             r_sram_adv    <= w_probe_active ? 1'b0           : w_ctl_adv;
-            r_sram_dq     <= w_sram_dq_out;
-            r_sram_dq_tn  <= {32{~w_sram_dq_oe}};
         end
+    end
+
+    always @(posedge i_clk) begin
+        r_sram_dq    <= w_sram_dq_out;
+        r_sram_dq_tn <= {32{~w_sram_dq_oe}};
     end
 
     // One IDDR per DQ bit, unrolled: XST 14.7 rejects the localparam sv2v puts
@@ -513,7 +535,7 @@ module fpga_top
 
     // LEDs: heartbeat, SRAM-mode indicator, SRAM BIST pass/fail (meaningful
     // only in BIST mode), SysACE gate, debounced-button/switch diagnostic.
-    assign led[7]   = r_heartbeat_cnt[25];
+    assign led[7]   = r_heartbeat_cnt[22];
     assign led[6]   = w_cpu_sram_mode;
     assign led[5]   = w_pattern_pass & w_walk_pass;
     assign led[4]   = w_sysace_dev_detect & ~w_sysace_fail;
@@ -543,11 +565,11 @@ module fpga_top
     // Sequential logic
     //-----------------------------------------------------------------------------------
     always @(posedge i_clk) begin
-        r_rst_n_sync <= {r_rst_n_sync[0], i_rst_n};
+        r_rst_n_sync <= {r_rst_n_sync[0], i_rst_n & w_sys_dcm_locked};
     end
 
     always @(posedge i_clk) begin
-        r_heartbeat_cnt <= r_heartbeat_cnt + 26'd1;
+        r_heartbeat_cnt <= r_heartbeat_cnt + 23'd1;
     end
 
     always @(posedge i_clk or negedge w_rst_n) begin
@@ -805,7 +827,7 @@ module fpga_top
         // Parameters                              // Descriptions
         //-----------------------------------------//------------------------------------
         .D                   ( 32               ), // Data width
-        .CLK_FREQ            ( 100_000_000      )) // Clock frequency
+        .CLK_FREQ            ( 10_000_000       )) // Clock frequency (i_clk)
     u_apb_peripherals                              //------------------------------------
     (   //-----------------------------------------//------------------------------------
         // Global Signals                          // Size & Descriptions
@@ -979,17 +1001,16 @@ module fpga_top
     #(  //-----------------------------------------//------------------------------------
         // Parameters                              // Descriptions
         //-----------------------------------------//------------------------------------
-        .CLKFX_MULTIPLY      ( 2                ), // 100 MHz * 2 / 8 = 25 MHz
-        .CLKFX_DIVIDE        ( 8                ), //
+        .CLKDV_DIVIDE        ( 4.0              ), // 100 MHz / 4 = 25 MHz pixel clock (CLKFX's minimum is 32 MHz)
         .CLKIN_PERIOD        ( 10.0             )) // 100 MHz input period, ns
     u_dvi_dcm                                      //------------------------------------
     (   //-----------------------------------------//------------------------------------
         // Clocks                                  // Size & Descriptions
         //-----------------------------------------//------------------------------------
-        .CLKIN               ( i_clk            ), // [ 1] 100 MHz board clock
+        .CLKIN               ( i_clk_100        ), // [ 1] 100 MHz board clock
         .CLKFB               ( w_dcm_clkfb      ), // [ 1] Feedback (BUFG'd CLK0)
         .CLK0                ( w_dcm_clk0       ), // [ 1] 100 MHz output (feeds CLKFB via BUFG)
-        .CLKFX                ( w_dcm_clkfx      ), // [ 1] ~25 MHz output (feeds clk_pixel via BUFG)
+        .CLKFX                (                  ),
         .RST                 ( ~i_rst_n         ), // [ 1] Reset (active-high; raw button, not w_rst_n - avoids a reset/clock ordering loop)
         .LOCKED               ( w_dcm_locked     ), // [ 1] Locked status
         //-----------------------------------------//------------------------------------
@@ -1000,7 +1021,7 @@ module fpga_top
         .CLK2X               (                  ),
         .CLK2X180            (                  ),
         .CLK90               (                  ),
-        .CLKDV               (                  ),
+        .CLKDV               ( w_dcm_clkfx      ), // [ 1] 25 MHz pixel clock (feeds clk_pixel via BUFG)
         .CLKFX180            (                  ),
         .DO                  (                  ),
         .DRDY                (                  ),
@@ -1019,6 +1040,17 @@ module fpga_top
 
     BUFG u_dvi_clkfb_bufg (.I(w_dcm_clk0), .O(w_dcm_clkfb));
     BUFG u_dvi_clkpixel_bufg (.I(w_dcm_clkfx), .O(w_clk_pixel));
+
+    // System clock DCM: 100 MHz / 10 on CLKDV.
+    DCM_ADV #(.CLKDV_DIVIDE(10.0), .CLKIN_PERIOD(10.0)) u_sys_dcm
+    (   .CLKIN ( i_clk_100 ), .CLKFB ( w_sys_dcm_clkfb ), .RST ( ~i_rst_n ),
+        .CLK0 ( w_sys_dcm_clk0 ), .CLKDV ( w_dcm_clkdv ), .LOCKED ( w_sys_dcm_locked ),
+        .CLK90 ( ), .CLK180 ( ), .CLK270 ( ), .CLK2X ( ), .CLK2X180 ( ), .CLKFX ( ), .CLKFX180 ( ),
+        .DO ( ), .DRDY ( ), .PSDONE ( ),
+        .DADDR ( 7'b0 ), .DCLK ( 1'b0 ), .DEN ( 1'b0 ), .DI ( 16'b0 ), .DWE ( 1'b0 ),
+        .PSCLK ( 1'b0 ), .PSEN ( 1'b0 ), .PSINCDEC ( 1'b0 ));
+    BUFG u_sys_clkfb_bufg (.I(w_sys_dcm_clk0), .O(w_sys_dcm_clkfb));
+    BUFG u_sys_clk_bufg   (.I(w_dcm_clkdv),    .O(i_clk));
 
     ch7301c_dvi_tx
     #(  //-----------------------------------------//------------------------------------
@@ -1080,6 +1112,9 @@ module fpga_top
             r_dbg_d_write      <= 1'b0;
             r_dbg_d_count      <= 16'd0;
             r_dbg_vec_count    <= 8'd0;
+            r_trace            <= {64*16{1'b0}};
+            r_trace_wr         <= 16'd0;
+            r_trace_frozen     <= 1'b0;
         end
         else begin
             if (w_dbg_cmd)
@@ -1096,6 +1131,12 @@ module fpga_top
                 r_dbg_d_addr       <= w_cpu_d_HADDR;
                 r_dbg_d_write      <= w_cpu_d_HWRITE;
                 r_dbg_d_count      <= r_dbg_d_count + 16'd1;
+                if (!r_trace_frozen) begin
+                    r_trace    <= {r_trace[64*15-1:0], w_cpu_d_HADDR, r_dbg_i_addr};
+                    r_trace_wr <= {r_trace_wr[14:0], w_cpu_d_HWRITE};
+                    if (w_cpu_d_HWRITE && w_cpu_d_HADDR == 32'h1000_00EC)
+                        r_trace_frozen <= 1'b1;
+                end
                 r_d_bootrom_dphase <= w_d_bootrom_sel;
                 r_d_periph_dphase  <= w_d_periph_sel;
             end
@@ -1130,7 +1171,7 @@ module fpga_top
         .o_sram_dq_oe  ( w_probe_dq_oe   ),
         .i_sram_dq     ( w_dq_rise       ));
 
-    ml505_jtag_debug #(.W(1024), .CFG_RESET(8'h07)) u_jtag_debug
+    ml505_jtag_debug #(.W(2065), .CFG_RESET(8'h05)) u_jtag_debug
     (   .i_clk    ( i_clk        ),
         .i_rst_n  ( w_rst_n      ),
         .i_status ( w_dbg_status ),

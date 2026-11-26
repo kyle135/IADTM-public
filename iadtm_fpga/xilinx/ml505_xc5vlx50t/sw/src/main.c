@@ -28,9 +28,9 @@
 #include <stdint.h>
 #include "ml505.h"
 
-/* At least `us` microseconds: each iteration takes one or more 10 ns clocks. */
+/* At least `us` microseconds: each iteration takes one or more 100 ns clocks. */
 #ifndef DELAY_LOOPS_PER_US
-#define DELAY_LOOPS_PER_US 100u           /* simulation builds shorten this         */
+#define DELAY_LOOPS_PER_US 10u            /* 10 MHz CPU; simulation builds shorten it */
 #endif
 
 static void delay_us(uint32_t us)

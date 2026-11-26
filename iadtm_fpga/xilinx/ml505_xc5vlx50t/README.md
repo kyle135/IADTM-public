@@ -9,13 +9,13 @@ Xilinx ISE board support for the ML505 evaluation board.
 
 | Field | Value |
 | --- | --- |
-| **Status** | On hardware (2026-11-25): JTAG programming, ZBT SRAM at 100 MHz, `mips32_1x1` running boot-ROM firmware, character LCD, VGA output through the CH7301C. UARTs, PS/2 and IIC are wired but untested on the board; DDR2, Ethernet and PCIe are not implemented. Open items: `HW-029`, `BUG-056`. |
+| **Status** | On hardware (2026-11-25), system clock 10 MHz with timing closed: JTAG programming, ZBT SRAM, `mips32_1x1` running boot-ROM firmware, character LCD, VGA output through the CH7301C. UARTs (the DB9 needs a null modem), PS/2 and IIC are wired but untested on the board; DDR2, Ethernet and PCIe are not implemented. Open items: `HW-029`. |
 | **Maturity** | **Stub** |
 | **Project path** | `iadtm_fpga/xilinx/ml505_xc5vlx50t/` |
 | **Board** | Xilinx/AMD ML505 evaluation board |
 | **FPGA** | Virtex-5 `XC5VLX50T-1FFG1136` (confirmed via [fpgadeveloper.com](https://www.fpgadeveloper.com/2011/06/how-to-convert-an-ml505-edk-project-for-the-xupv5.html)) |
 | **Toolchain** | Xilinx ISE 14.7 (last ISE release with Virtex-5 support) plus pinned `sv2v` 0.0.13 |
-| **Clock source** | 100 MHz single-ended oscillator, pin `AH15` (from the stock ML505 EDK base-system UCF) |
+| **Clock source** | 100 MHz single-ended oscillator, pin `AH15` (from the stock ML505 EDK base-system UCF); the design runs on 10 MHz and 25 MHz clocks from two DCMs (see [Clocks and timing](#clocks-and-timing)) |
 | **Configuration storage** | On-board Platform Flash / System ACE, plus JTAG (Xilinx cable via iMPACT, or Digilent JTAG-HS2 via OpenOCD) |
 
 ## Status / TODO
@@ -57,7 +57,7 @@ listed hardware behavior is demonstrated on the board.
 - [ ] **Gate 0 - Toolchain and configuration:** Verify ISE 14.7, `sv2v`,
       `make bit`, and `make program` with the `XC5VLX50T-1FFG1136` part.
       `make bit` now completes cleanly with the CPU integrated (0 XST errors,
-      0 NGDBUILD/MAP/PAR errors, PAR Timing Score 0 - all constraints met
+      0 NGDBUILD/MAP/PAR errors, PAR Timing Score 0 - all constraints met (that result analyzed no paths: see [Clocks and timing](#clocks-and-timing))
       including the 100 MHz `i_clk` domain, all signals routed; 81% LUT
       utilization). `make program-hs2` has loaded the bitstream on the
       board through a Digilent JTAG-HS2 (2026-11-25; status register
@@ -78,7 +78,7 @@ listed hardware behavior is demonstrated on the board.
       part of the same `fpga_top.sv` that's been building clean since
       Gate 0, so (contrary to this gate's earlier status here) it has been
       run through `sv2v`/XST all along - `make bit` completes cleanly with
-      it (0 XST/NGDBUILD/MAP/PAR errors, PAR Timing Score 0, DRC 0 errors).
+      it (0 XST/NGDBUILD/MAP/PAR errors, PAR Timing Score 0 on an untimed clock, DRC 0 errors).
       Gate stays open pending `make program` and hardware bring-up.
 - [ ] **Gate 2 - Serial and control peripherals:** Bring up both RS232 UARTs
       and the IIC EEPROM, including read/write or loopback diagnostics exposed
@@ -105,7 +105,7 @@ listed hardware behavior is demonstrated on the board.
       implemented** (`sram_zbt_clk_fb` is wired to a pin but only sunk) - see
       the unit's README for why that's deferred to board-specific I/O
       primitives. **On hardware (2026-11-25):** the BIST and the firmware's
-      960 KB CPU test pass at 100 MHz with timing configuration `0x07`; see
+      960 KB CPU test pass at 10 MHz with timing configuration `0x05`; see
       [ZBT SRAM timing](#zbt-sram-timing). The BIST now owns the SRAM from
       reset until it finishes and then hands it to the CPU, so `sw[7]` no
       longer selects the owner.
@@ -194,7 +194,7 @@ convention for not-yet-wired resources).
       bus is a direct byte address) - see that unit's README and
       `sysace_bist.sv`'s file header for the full derivation and what's
       still unverified. `make bit` completes cleanly with the corrected
-      register map (0 XST/NGDBUILD/MAP/PAR errors, PAR Timing Score 0, DRC
+      register map (0 XST/NGDBUILD/MAP/PAR errors, PAR Timing Score 0 on an untimed clock, DRC
       0 errors). There is still no golden data to check the sector-read
       path against, so `led[4]`/`led[2]` (device detect / CF present) and
       `o_read_pass` can only confirm the bus sequenced without locking up,
@@ -266,7 +266,7 @@ convention for not-yet-wired resources).
       [hdl/constraints ML505 board directory](https://github.com/hdl/constraints/tree/main/board/ML505)
       and `partgen`'s per-pin bank data, not guessed.
       `make bit` completes cleanly with Gate 7 integrated (0 XST errors, 0
-      NGDBUILD/MAP/PAR errors, PAR Timing Score 0 - all constraints met,
+      NGDBUILD/MAP/PAR errors, PAR Timing Score 0 - all constraints met (that result analyzed no paths: see [Clocks and timing](#clocks-and-timing)),
       including the DCM_ADV pixel-clock domain; reproduced across two
       independent clean `make clean && make bit` runs). Gate stays open
       pending `make program` and hardware bring-up (verifying the color bars
@@ -360,9 +360,9 @@ loads this design again.
 
 ## JTAG debug register
 
-`hdl/ml505_jtag_debug.sv` puts a 1024-bit register on the FPGA's USER1
+`hdl/ml505_jtag_debug.sv` puts a 2065-bit register on the FPGA's USER1
 instruction (IR `0x3C2`). Read it with
-`irscan xc5v.tap 0x3C2; drscan xc5v.tap 1024 0` (one hex number):
+`irscan xc5v.tap 0x3C2; drscan xc5v.tap 2065 0` (one hex number):
 
 | Bits | Contents |
 | --- | --- |
@@ -376,6 +376,9 @@ instruction (IR `0x3C2`). Read it with
 | 495:488 | SRAM timing configuration |
 | 511:496 | `0x5A3C` |
 | 1023:512 | firmware mailbox words 0-15 (APB slot 3) |
+| 2047:1024 | data-port trace: the last 16 accepted transfers, entry k (0 newest) at 1024 + 64k as {data-port address, instruction-port address} |
+| 2063:2048 | the trace entries' write flags |
+| 2064 | the trace froze on a write to mailbox word 11 (the firmware's clear loop also writes it, so the trigger fires at start-up) |
 
 A scan that shifts in `0xA5` (drscan value `...A5`) reruns the SRAM probe, the
 BIST and then the CPU; `0xCCA6` also sets the SRAM timing configuration to
@@ -391,17 +394,37 @@ board file's IBM-style numbering (`sram_a[30]` is board line A0, and word-addres
 bit k drives line A(k+1)); the data bus is reversed the same way, which a RAM
 does not notice, and the byte enables match the data lanes.
 
-At 100 MHz every SRAM pin is registered in its IOB (`map -pr b`, with
-`equivalent_register_removal = "no"` so XST keeps all 32 DQ tristate flip-flops),
-the forwarded SRAM clock comes from an ODDR, and DQ is captured by an IDDR. The
-JTAG configuration byte (`0xA6`) selects the clock phase and the read sample, so
-one bitstream can try them all. Sweeping all eight on the board with the BIST
-and the firmware's test, only `0x07` (inverted SRAM clock, rising-edge sample
-three cycles after the address, controller `READ_LATENCY` 4) passes; the others
-fail nearly every word. `0x07` is the reset value. Before the pins were
-registered, the result changed from build to build with placement. MAP still
-leaves the DQ output and tristate flip-flops in the fabric (only the address,
-control and IDDR are in IOBs); the configuration above passes with that.
+Every SRAM pin is registered in its I/O cell: address and control in OLOGIC
+flip-flops, DQ output and tristate in OLOGIC (no reset, so MAP packs them;
+`equivalent_register_removal = "no"` keeps all 32 tristate flip-flops; the
+map report's register column shows only the IDDR for DQ, so check with
+`xdl -ncd2xdl`), and DQ captured by an IDDR. The forwarded SRAM clock comes from
+an ODDR. The JTAG configuration byte (`0xA6`) selects the clock phase and the
+read sample, so one bitstream can try them all. At 10 MHz the inverted SRAM
+clock with the rising-edge sample two cycles after the address (`0x05`, the
+reset value, controller `READ_LATENCY` 4) passes, and so does the n+3 sample
+(`0x07`). The earlier sweep at 100 MHz, where only `0x07` passed and results
+changed from build to build, ran on an untimed clock.
+
+## Clocks and timing
+
+Until 2026-11-25 the UCF's `TIMESPEC TS_i_clk = PERIOD "i_clk" ...` named a
+timing group no net belonged to, so TRCE analyzed no paths on the system clock
+and every "Timing Score 0" above was empty. With `TNM_NET` added the design
+needed 256 ns per cycle: the CP1 floating-point datapath is about 250 ns of
+logic. `coprocessor_1` holds an FP op in EX for `FPU_LATENCY` = 25 cycles, so
+`TS_fpu_multicycle` gives every path through the FPU's arithmetic (its internal
+nets and its result and exception-flag outputs) 25 system clocks, as the
+`qmtech_ep4cgx150` SDC does with `set_multicycle_path -setup 25`.
+
+Two DCMs divide the 100 MHz oscillator (`i_clk_100`): `u_sys_dcm` CLKDV / 10
+for the 10 MHz system clock `i_clk`, and `u_dvi_dcm` CLKDV / 4 for the 25 MHz
+pixel clock (the earlier CLKFX output was below the DCM's 32 MHz CLKFX minimum).
+Reset waits for the system DCM to lock. With these, timing closes: worst
+single-cycle path 87.2 ns of 100 ns (CP0 to the FPRs, 79 logic levels), pixel
+clock 11.6 ns of 40 ns. Raising the system clock past about 11 MHz needs that
+path shortened. `CLK_FREQ` (UART baud, LCD timing, IIC rate) and the
+firmware's `DELAY_LOOPS_PER_US` follow the 10 MHz clock.
 
 ## Firmware
 
@@ -423,8 +446,9 @@ keyboard port (`0x140`, `apb_ps2_controller`).
 reached, words 2-3 and 9-14 the SRAM results), runs a 960 KB SRAM test from the
 CPU, writes a banner to the LCD, sends one on both UARTs at 115200 8N1, echoes
 UART 0, and shows PS/2 bytes on the LCD. On the board it passes the SRAM test
-with 0 errors. Its SRAM check also exposed `BUG-056`: the stores in its failure
-branch reach the mailbox even though no word fails.
+with 0 errors and reaches its main loop. The UART banners are sent, but the
+board's DB9 is wired DCE (UG347 §12), so a straight USB-RS232 cable needs a
+null-modem adapter before they can be seen.
 
 ## Gate 6 - DDR2 MIG pin reference
 
