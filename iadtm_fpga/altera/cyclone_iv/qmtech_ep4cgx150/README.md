@@ -324,11 +324,11 @@ an APB peripheral. Pin/electrical planning details continue in the I/O Daughterb
 - **FPGA I/O pins: 6** (`clk`, `cmd`, `dat[3:0]`). **Header pins consumed: 12** (full 2×6).
 
 ### Provisioned (footprints; low-speed)
-- 7-seg (4 dig + 8 seg), buzzer, IR receiver. **(HD44780 LCD removed 2026-07-23.)**
-- **Note (2026-07-23):** the earlier plan drove 7-seg + LCD via an **I²C I/O expander**
-  (PCF8574 / MCP23017), but **I²C and the LCD have been removed**. The remaining footprints
-  (7-seg, buzzer, IR) stay unpopulated and tied off in `fpga_top`; wiring them would need
-  direct FPGA pins.
+- None on the built carrier. The 7-seg, buzzer and IR receiver belonged to the earlier full
+  I/O-board design (`build_io_board.py`); the passive carrier that replaced it (`ffd53967`,
+  2026-10-02, built 2026-11-27) has no footprints for them. `fpga_top` still has unpinned,
+  tied-off `O_BEEP` and `I_IR` ports from that design. **(HD44780 LCD and I²C removed
+  2026-07-23.)**
 
 ---
 
@@ -740,9 +740,8 @@ Resolved and benign-by-design items, with rationale, remain in the
 ## Future Work
 
 1. **Peripheral Implementations:**
-   - Provisioned footprints (beep, IR) — `fpga_top` ports exist but the pins are
-     unassigned; assign/wire them when those peripherals are added (held safe meanwhile by
-     `RESERVE_ALL_UNUSED_PINS`)
+   - The carrier has no beep or IR hardware (withdrawn `HW-015`); the unpinned `O_BEEP` and
+     `I_IR` ports in `fpga_top` are left over from the earlier I/O-board design
 
 2. **Memory:**
    - SDRAM #2 speed: one 2-beat burst command per CPU word instead of two halfword
@@ -824,9 +823,9 @@ J4/J5 = two HDR_32×2 (128 pins). Per the verified map, each carries **54 user I
 | UART (CP2102, 1×5 on odd row) | 5 | CONN A 19–27 |
 | VGA (iCESugar Pmod-VGA, 2× 2×6) | 24 | CONN A 29–52 |
 | **Placed subtotal** | **93** | 52 on CONN B + 41 on CONN A |
-| LEDs[3:2] + buttons[3:0], buzzer, IR | ~8 | *unplaced footprints (Future Work)* |
+| LEDs[3:2] + buttons[3:0] | ~6 | *unplaced (Future Work)* |
 
-**93 of 108 header positions placed → 15 spare** (before the low-speed LED/button/buzzer/IR footprints). SDRAM #2 + VGA dominate. The FPGA-I/O actually driven is fewer — 38 SDRAM + 14 VGA + 6 SF3 + 6 SD + 2 UART data + 1 UART GND, plus LEDs/buttons — the remainder of each footprint is power/GND/NC routed to the carrier.
+**93 of 108 header positions placed → 15 spare** (before the low-speed LEDs and buttons). SDRAM #2 + VGA dominate. The FPGA-I/O actually driven is fewer — 38 SDRAM + 14 VGA + 6 SF3 + 6 SD + 2 UART data + 1 UART GND, plus LEDs/buttons — the remainder of each footprint is power/GND/NC routed to the carrier.
 
 **Assignment (in `fpga_top.qsf`):** SDRAM #2's 38 signals sit contiguously on **CONN B (J5)** alongside microSD (CONN B 49–60) — the single-connector placement its SI wants. **CONN A (J4)** carries SF3 (7–18), the CP2102 UART (19–27), and VGA (29–52). The carrier's CN1 lands on J5 and CN2 on J4 (see the carrier README), which is why the Tang SDRAM and microSD use J5's balls. The CONN A/B pinout section below is the authoritative map.
 
@@ -1072,6 +1071,7 @@ committed (the tracked prepare-commit-msg hook auto-applies only the area tag, n
 
 | Date | Commit | Change | Author |
 |------|--------|--------|--------|
+| 2026-11-27 | (pending) | **Withdrew `HW-015`: the carrier has no buzzer or IR receiver.** `HW-015` asked to wire the beep and IR footprints, which belonged to the earlier full I/O-board design (`build_io_board.py`). The passive carrier that replaced it (`ffd53967`) and was built on 2026-11-27 has 15 fitted parts (headers, module sockets, the AMS1117, capacitors, test points) and no such footprints. README no longer lists them as provisioned; `fpga_top`'s unpinned, tied-off `O_BEEP` and `I_IR` ports are unchanged. | Kyle D. Gilsdorf |
 | 2026-11-27 | `ca51a47e` | **Closed `HW-007`: the GX150 I/O carrier is built.** The five carriers ordered from JLCPCB on 2026-11-19 came assembled except the test points; one is built and stacked on the QMTECH core board, which settles the J4/J5 mechanical fit and the sockets-opposite-the-FPGA orientation the 2026-11-18 pinout fix assumes. Closed on the owner's report; the header VIN capacity and the fitted EPCS density were not recorded, and `FABRICATION_SIGNOFF.md`'s checkboxes are unchanged. | Kyle D. Gilsdorf |
 | 2026-11-21 | `359d65e2` | **`FEAT-044` on the board.** `sw/src/perfcnt.c` gains P10 (PRId, Config and Config1 on all four cores, EBase.CPUNum) and P11 (Config.K0 = 2 makes kseg0 uncached for loads and fetches). `make perfcnt_board_check` now runs all four cores (`+CORES=f`), and `stage0_boot_tb` prints 30 result words. Build: 113,892 LEs, CPU setup +5.499 ns, worst hold +0.075 ns, every corner passes. On the board `perfcnt` passes all eleven tests, three runs out of three, and its values equal simulation's: PRId `0x0049_0101`, Config `0x8000_0083`, Config1 `0x1E98_4C11`, EBase.CPUNum 1-3, and with K0 = 2 no D-cache events or I-cache fills (64/192 and 32 back at K0 = 3). Stage-0 boots and echoes. Every GX150 bench and the `mips32_1`/`mips32_1x4`/`mips32_1x1`/`mips32_1x2`/CP0 benches pass (the CP0 UVM bench under Questa). | KDG |
 | 2026-11-21 | `a63514c4` | **`FEAT-026` on the board; closed `BUG-052`.** New `sw/src/perfcnt.c` and `make perfcnt_board_check` (`stage0_boot_tb` mode `perfcnt`) test the CP0 performance counters. BUG-052: `fpga_top` took `HREADY` from the address on the bus, not the data phase in progress. With several cores, another core's boot ROM fetch (`i_`) or peripheral access (`d_`) completed a waiting SDRAM data phase early: the fetch returned the previous read's word, or the sequencer took the next transfer's write data. `perfcnt` found it, when core 0 ran a handler from SDRAM while core 1 fetched from the ROM. `HREADY` now follows the data phase, and the APB bridge's `HSEL` waits for the SDRAM side (the bridge has no `HREADY` input). The bfm mode checks 16 overlaps on each port; the old logic fails them. `stage0_boot_tb` also gains `+SQTRACE` / `+SQCYC` sequencer traces. Build: 113,252 LEs, CPU setup +6.149 ns, worst hold +0.106 ns, every corner passes. On the board `perfcnt` passes all nine tests, three runs out of three, and its values equal simulation's: 64/192 then 0/256 D-cache events, 32 then 0 I-cache fills, 41 other-core stores, and Cause `0x0400_8000` (PCI, IP7) in the handler. Stage-0 boots and echoes. Every GX150 bench, the `mips32_1`/`mips32_1x4`/CP0 benches (the CP0 UVM bench under Questa) and the `mips32_1x1`/`mips32_1x2` builds pass; `mips32_1` `verilator_all`'s program-counter reset `UVM_ERROR` and `os_smoke`'s DDR probe fail on the previous commit too. | KDG |
