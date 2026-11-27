@@ -583,10 +583,34 @@ module memory_management_unit
     // anyway, so an incomplete list only risks simulation delta-cycle
     // staleness under other tools, never a synthesis correctness issue.
 `ifdef XILINX_ISE
+    // XST 14.7 synthesizes the two-loop form below with hit_pfn stuck at 0: the
+    // entry is found, but every mapped address comes out as {20'b0, offset}
+    // (found on the ML505, 2026-11-27, and reproduced by simulating XST's netlist
+    // of this module alone). Here one loop ORs each entry's masked fields straight
+    // into the results, with no intermediate masked vectors; the logic is the same.
     always @(vaddr or asid) begin
+        hit_match      = '0;
+        hit_pfn_masked = '0;
+        hit_v_masked   = '0;
+        hit_d_masked   = '0;
+        hit_n_masked   = '0;
+        hit_pfn        = '0;
+        hit_v          = 1'b0;
+        hit_d          = 1'b0;
+        hit_n          = 1'b0;
+        for (int i = 0; i < N; i++) begin
+            hit_match[i] = tlb_valid[i]
+                        && (tlb_vpn[i] == vaddr[31:12])
+                        && (tlb_g[i] || (tlb_pid[i] == asid));
+            hit_pfn = hit_pfn | (tlb_pfn[i] & {20{hit_match[i]}});
+            hit_v   = hit_v   | (tlb_v[i] & hit_match[i]);
+            hit_d   = hit_d   | (tlb_d[i] & hit_match[i]);
+            hit_n   = hit_n   | (tlb_n[i] & hit_match[i]);
+        end
+        hit = |hit_match;
+    end
 `else
     always_comb begin
-`endif
         hit_match      = '0;
         hit_pfn_masked = '0;
         hit_v_masked   = '0;
@@ -614,6 +638,7 @@ module memory_management_unit
             hit_n   |= hit_n_masked[i];
         end
     end
+`endif
 
     // TLBR/TLBP sideband for CP0 privileged operations. Explicit sensitivity
     // list under XILINX_ISE - see the TLB lookup block above for why.

@@ -101,6 +101,23 @@ BOARD_IP_SOURCES := \
 	$(BOARD_ROOT)/ip/ch7301c/hdl/ch7301c_dvi_tx.sv
 
 SOURCES := $(wildcard $(BOARD_ROOT)/hdl/*.sv) $(IADTM_IP_SOURCES) $(BOARD_IP_SOURCES)
+
+# Xilinx's Endpoint Block Plus for PCI Express v1.12 (the x1 top,
+# endpoint_blk_plus_v1_12x1), read in place from the ISE install's EDK
+# block_plus_v1_12_a pcore: Xilinx-licensed source, not copied into the
+# repository. These are Verilog-2001 and go to XST directly, not through sv2v
+# (hdl/ml505_pcie.sv instantiates the x1 top). The order is the pcore's .pao.
+PCIE_BLK_DIR := $(XILINX_ISE_HOME)/../EDK/hw/XilinxProcessorIPLib/pcores/block_plus_v1_12_a/hdl/verilog
+PCIE_BLK_FILES := cfg_wr_enable pcie_blk_if pcie_blk_ll pcie_blk_ll_tx pcie_blk_ll_tx_arb \
+	pcie_blk_plus_ll_tx pcie_blk_plus_ll_rx tlm_rx_data_snk tlm_rx_data_snk_mal \
+	tlm_rx_data_snk_bar tlm_rx_data_snk_pwr_mgmt cmm_decoder pcie_blk_ll_oqbqfifo \
+	pcie_blk_ll_arb pcie_blk_ll_credit pcie_blk_cf pcie_blk_cf_mgmt pcie_blk_cf_int \
+	pcie_blk_cf_err pcie_blk_cf_pwr pcie_blk_cf_arb cmm_errman_cnt_en cmm_errman_cnt_nfl_en \
+	cmm_errman_cor cmm_errman_cpl cmm_errman_ftl cmm_errman_nfl cmm_errman_ram4x26 \
+	cmm_errman_ram8x26 cmm_intr pcie_soft_int bram_common pcie_clocking tx_sync_gtx \
+	tx_sync_gtp pcie_gtx_wrapper pcie_gt_wrapper pcie_gt_wrapper_top pcie_mim_wrapper \
+	pcie_reset_logic pcie_top prod_fixes sync_fifo extend_clk pcie_ep endpoint_blk_plus_v1_12x1
+PCIE_BLK_SOURCES := $(addprefix $(PCIE_BLK_DIR)/,$(addsuffix .v,$(PCIE_BLK_FILES)))
 TOP_MODULE := fpga_top
 
 BUILD_V := $(BUILD_DIR)/ml505.v
@@ -159,7 +176,8 @@ $(FIRMWARE): $(FIRMWARE_SRC)
 	$(MAKE) -C $(BOARD_ROOT)/sw all
 
 $(BUILD_NGC): $(BUILD_V) $(BOARD_ROOT)/ml505.xst $(FIRMWARE)
-	printf 'verilog work "build/ml505.v"\n' > $(BUILD_DIR)/ml505.prj
+	printf 'verilog work "%s"\n' $(PCIE_BLK_SOURCES) > $(BUILD_DIR)/ml505.prj
+	printf 'verilog work "build/ml505.v"\n' >> $(BUILD_DIR)/ml505.prj
 	cd $(BOARD_ROOT) && $(ISE_ENV) $(ISE_BIN)/xst -ifn ml505.xst -ofn build/ml505.syr
 
 $(BUILD_NGD): $(BUILD_NGC) $(BOARD_ROOT)/ml505.ucf

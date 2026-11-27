@@ -193,6 +193,7 @@ module coprocessor_1
     logic [D-1:0] fpr_hi [0:FPR_COUNT-1];    // 32 × 32-bit FPR upper halves (MFHC1/MTHC1)
     logic [D-1:0] fcsr;                       // FPU Control/Status Register (ctrl reg 31)
 
+
     //-----------------------------------------------------------------------------------
     // Dual Async FPR Reads — FP Arithmetic Operands
     //
@@ -460,6 +461,39 @@ module coprocessor_1
         1'b0                                                                         // Cause[0] = I (inexact)
     };
 
+`ifdef XILINX_ISE
+    //-----------------------------------------------------------------------------------
+    // FPRs as LUT RAM (XST 14.7)
+    //
+    //   With the reset loop and two write ports in cp1_state, XST made fpr and fpr_hi
+    //   2048 flip-flops with 32:1 read multiplexers. Here they have no reset and one
+    //   write port each, so XST builds them as distributed RAM: zero after
+    //   configuration (the initial block is the INIT value: a
+    //   documented exception to CODING_STANDARDS.md's no-initial rule, since a RAM
+    //   cannot be cleared in a reset branch), not after a later reset.
+    //   fpr's two writers, MTC1/LWC1 and the FP result, are never in the same cycle
+    //   (the result is written while its own instruction holds EX); the FP result
+    //   takes priority, as it does in cp1_state.
+    //-----------------------------------------------------------------------------------
+    initial begin : FPR_INIT
+        for (int fi = 0; fi < FPR_COUNT; fi++) begin
+            fpr[fi]    = '0;
+            fpr_hi[fi] = '0;
+        end
+    end : FPR_INIT
+    wire         c_fpr_fp_wr = fp_done || fp_is_unary;
+    wire         c_fpr_wr    = c_fpr_fp_wr || (cp1_en && cp1_we);
+    wire [O-1:0] c_fpr_wa    = c_fpr_fp_wr ? cp1_fp_fd    : cp1_addr;
+    wire [D-1:0] c_fpr_wd    = c_fpr_fp_wr ? fp_writeback : cp1_wdata;
+    // No reset: RAMs (see above).
+    always_ff @(posedge i_clk) begin : FPR_WRITE
+        if (c_fpr_wr)
+            fpr[c_fpr_wa] <= c_fpr_wd;
+        if (cp1_en && cp1_hi_we)
+            fpr_hi[cp1_addr] <= cp1_wdata;
+    end : FPR_WRITE
+`endif
+
     //-----------------------------------------------------------------------------------
     // Sequential Logic — Clocked State
     //
@@ -472,11 +506,13 @@ module coprocessor_1
     //-----------------------------------------------------------------------------------
     always_ff @(posedge i_clk or negedge i_rst_n) begin : cp1_state
         if (!i_rst_n) begin
+`ifndef XILINX_ISE
             for (int i = 0; i < FPR_COUNT; i = i + 1)
                 begin
                     fpr[i]    <= '0;
                     fpr_hi[i] <= '0;
                 end
+`endif
             fcsr       <= '0;
             cp1_ready  <= 1'b1;
             cp1_usable <= 1'b1;
@@ -494,6 +530,7 @@ module coprocessor_1
                 cp1_ready <= 1'b1;
             end
 
+`ifndef XILINX_ISE                   // (XILINX_ISE: the FPR RAM block above)
             // ── MTC1: GPR → FPR ────────────────────────────────────────────────
             if (cp1_en && cp1_we)
                 fpr[cp1_addr] <= cp1_wdata;
@@ -505,6 +542,7 @@ module coprocessor_1
             // ── FP result writeback: FPR[fd] ← arith / unary result ────────────
             if (fp_done || fp_is_unary)
                 fpr[cp1_fp_fd] <= fp_writeback;
+`endif
 
             // ── FCSR updates — priority chain ──────────────────────────────────
             if (cp1_ctrl_we && (cp1_ctrl_addr == CP1_CTRL_FCSR)) begin

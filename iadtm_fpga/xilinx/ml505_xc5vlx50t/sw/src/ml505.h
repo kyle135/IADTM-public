@@ -19,6 +19,22 @@
 #define ML505_SRAM_FREE    (ML505_SRAM_BYTES - 64u * 1024u)   /* below .data/.bss/stack */
 #define ML505_DDR2         0xA8000000u   /* physical 0x0800_0000: the DDR2's first 128 MB */
 #define ML505_DDR2_BYTES   (128u * 1024u * 1024u)               /* reachable through kseg1 */
+/* All 256 MB are at physical 0x2000_0000 (the first 128 MB again, then the upper
+   128 MB), above kseg1's reach, so firmware maps them through the TLB. */
+#define ML505_DDR2_PHYS_ALL  0x20000000u
+#define ML505_DDR2_ALL_BYTES (256u * 1024u * 1024u)
+
+/* mips32_1's TLB has the R3000 layout: 16 entries, one 4 KB page each (no PageMask
+   or EntryLo1). Index [13:8] entry number; EntryHi [31:12] VPN, [11:6] ASID;
+   EntryLo0 [31:12] PFN, [11] N (uncached), [10] D (writable), [9] V, [8] G. */
+#define TLB_INDEX(n)       ((uint32_t)(n) << 8)
+#define TLB_ENTRIES        16u
+#define TLB_PAGE_BYTES     4096u
+#define TLB_LO_N           (1u << 11)
+#define TLB_LO_D           (1u << 10)
+#define TLB_LO_V           (1u << 9)
+#define TLB_LO_G           (1u << 8)
+#define KSEG2              0xC0000000u   /* kernel mapped */
 
 /* Slots 0 and 1: apb_uart (RS232 #1 and #2) */
 #define UART0_BASE         (ML505_PERIPH + 0x000u)

@@ -33,143 +33,146 @@ NET "u_cpu/u_cpu/u_coprocessor_1/fp_underflow*"   TPTHRU = "fpu_datapath";
 NET "u_cpu/u_cpu/u_coprocessor_1/fp_invalid*"     TPTHRU = "fpu_datapath";
 NET "u_cpu/u_cpu/u_coprocessor_1/fp_div_by_zero*" TPTHRU = "fpu_datapath";
 NET "u_cpu/u_cpu/u_coprocessor_1/fp_sqrt_invalid*" TPTHRU = "fpu_datapath";
-TIMESPEC TS_fpu_multicycle = FROM "FFS" THRU "fpu_datapath" TO "FFS" 1000 ns;
+# The FPU's operands start in the FPRs, which are LUT RAM under XILINX_ISE (2026-11-27),
+# so the multicycle paths start and end at RAMs as well as flip-flops.
+TIMEGRP "fpu_sources" = FFS RAMS;
+TIMESPEC TS_fpu_multicycle = FROM "fpu_sources" THRU "fpu_datapath" TO "fpu_sources" 1000 ns;
 
 # Push-buttons (5 total on ML505, not 4)
-NET "btn[0]"   LOC = AJ6 | IOSTANDARD = LVCMOS33 | PULLDOWN | SLEW = SLOW | DRIVE = 2;
-NET "btn[1]"   LOC = AJ7 | IOSTANDARD = LVCMOS33 | PULLDOWN | SLEW = SLOW | DRIVE = 2;
-NET "btn[2]"   LOC = V8  | IOSTANDARD = LVCMOS33 | PULLDOWN | SLEW = SLOW | DRIVE = 2;
-NET "btn[3]"   LOC = AK7 | IOSTANDARD = LVCMOS33 | PULLDOWN | SLEW = SLOW | DRIVE = 2;
-NET "btn[4]"   LOC = U8  | IOSTANDARD = LVCMOS33 | PULLDOWN | SLEW = SLOW | DRIVE = 2;
+NET "i_btn[0]"   LOC = AJ6 | IOSTANDARD = LVCMOS33 | PULLDOWN | SLEW = SLOW | DRIVE = 2;
+NET "i_btn[1]"   LOC = AJ7 | IOSTANDARD = LVCMOS33 | PULLDOWN | SLEW = SLOW | DRIVE = 2;
+NET "i_btn[2]"   LOC = V8  | IOSTANDARD = LVCMOS33 | PULLDOWN | SLEW = SLOW | DRIVE = 2;
+NET "i_btn[3]"   LOC = AK7 | IOSTANDARD = LVCMOS33 | PULLDOWN | SLEW = SLOW | DRIVE = 2;
+NET "i_btn[4]"   LOC = U8  | IOSTANDARD = LVCMOS33 | PULLDOWN | SLEW = SLOW | DRIVE = 2;
 
 # DIP switches (bank is 1.8V on this board)
-NET "sw[0]"    LOC = U25  | IOSTANDARD = LVCMOS18 | PULLDOWN | SLEW = SLOW | DRIVE = 2;
-NET "sw[1]"    LOC = AG27 | IOSTANDARD = LVCMOS18 | PULLDOWN | SLEW = SLOW | DRIVE = 2;
-NET "sw[2]"    LOC = AF25 | IOSTANDARD = LVCMOS18 | PULLDOWN | SLEW = SLOW | DRIVE = 2;
-NET "sw[3]"    LOC = AF26 | IOSTANDARD = LVCMOS18 | PULLDOWN | SLEW = SLOW | DRIVE = 2;
-NET "sw[4]"    LOC = AE27 | IOSTANDARD = LVCMOS18 | PULLDOWN | SLEW = SLOW | DRIVE = 2;
-NET "sw[5]"    LOC = AE26 | IOSTANDARD = LVCMOS18 | PULLDOWN | SLEW = SLOW | DRIVE = 2;
-NET "sw[6]"    LOC = AC25 | IOSTANDARD = LVCMOS18 | PULLDOWN | SLEW = SLOW | DRIVE = 2;
-NET "sw[7]"    LOC = AC24 | IOSTANDARD = LVCMOS18 | PULLDOWN | SLEW = SLOW | DRIVE = 2;
+NET "i_sw[0]"    LOC = U25  | IOSTANDARD = LVCMOS18 | PULLDOWN | SLEW = SLOW | DRIVE = 2;
+NET "i_sw[1]"    LOC = AG27 | IOSTANDARD = LVCMOS18 | PULLDOWN | SLEW = SLOW | DRIVE = 2;
+NET "i_sw[2]"    LOC = AF25 | IOSTANDARD = LVCMOS18 | PULLDOWN | SLEW = SLOW | DRIVE = 2;
+NET "i_sw[3]"    LOC = AF26 | IOSTANDARD = LVCMOS18 | PULLDOWN | SLEW = SLOW | DRIVE = 2;
+NET "i_sw[4]"    LOC = AE27 | IOSTANDARD = LVCMOS18 | PULLDOWN | SLEW = SLOW | DRIVE = 2;
+NET "i_sw[5]"    LOC = AE26 | IOSTANDARD = LVCMOS18 | PULLDOWN | SLEW = SLOW | DRIVE = 2;
+NET "i_sw[6]"    LOC = AC25 | IOSTANDARD = LVCMOS18 | PULLDOWN | SLEW = SLOW | DRIVE = 2;
+NET "i_sw[7]"    LOC = AC24 | IOSTANDARD = LVCMOS18 | PULLDOWN | SLEW = SLOW | DRIVE = 2;
 
 # 8-bit LED bank (mixed 1.8V/2.5V banks per the stock UCF)
-NET "led[0]"   LOC = AE24 | IOSTANDARD = LVCMOS18 | PULLDOWN | SLEW = SLOW | DRIVE = 2;
-NET "led[1]"   LOC = AD24 | IOSTANDARD = LVCMOS18 | PULLDOWN | SLEW = SLOW | DRIVE = 2;
-NET "led[2]"   LOC = AD25 | IOSTANDARD = LVCMOS18 | PULLDOWN | SLEW = SLOW | DRIVE = 2;
-NET "led[3]"   LOC = G16  | IOSTANDARD = LVCMOS25 | PULLDOWN | SLEW = SLOW | DRIVE = 2;
-NET "led[4]"   LOC = AD26 | IOSTANDARD = LVCMOS18 | PULLDOWN | SLEW = SLOW | DRIVE = 2;
-NET "led[5]"   LOC = G15  | IOSTANDARD = LVCMOS25 | PULLDOWN | SLEW = SLOW | DRIVE = 2;
-NET "led[6]"   LOC = L18  | IOSTANDARD = LVCMOS25 | PULLDOWN | SLEW = SLOW | DRIVE = 2;
-NET "led[7]"   LOC = H18  | IOSTANDARD = LVCMOS25 | PULLDOWN | SLEW = SLOW | DRIVE = 2;
+NET "o_led[0]"   LOC = AE24 | IOSTANDARD = LVCMOS18 | PULLDOWN | SLEW = SLOW | DRIVE = 2;
+NET "o_led[1]"   LOC = AD24 | IOSTANDARD = LVCMOS18 | PULLDOWN | SLEW = SLOW | DRIVE = 2;
+NET "o_led[2]"   LOC = AD25 | IOSTANDARD = LVCMOS18 | PULLDOWN | SLEW = SLOW | DRIVE = 2;
+NET "o_led[3]"   LOC = G16  | IOSTANDARD = LVCMOS25 | PULLDOWN | SLEW = SLOW | DRIVE = 2;
+NET "o_led[4]"   LOC = AD26 | IOSTANDARD = LVCMOS18 | PULLDOWN | SLEW = SLOW | DRIVE = 2;
+NET "o_led[5]"   LOC = G15  | IOSTANDARD = LVCMOS25 | PULLDOWN | SLEW = SLOW | DRIVE = 2;
+NET "o_led[6]"   LOC = L18  | IOSTANDARD = LVCMOS25 | PULLDOWN | SLEW = SLOW | DRIVE = 2;
+NET "o_led[7]"   LOC = H18  | IOSTANDARD = LVCMOS25 | PULLDOWN | SLEW = SLOW | DRIVE = 2;
 
 # Reset push-button (separate from the 5-button bank)
 NET "i_rst_n"  LOC = E9   | IOSTANDARD = LVCMOS33 | PULLUP;
 
 # RS232 UART 1 (DB9)
-NET "uart1_rx" LOC = AG15 | IOSTANDARD = LVCMOS33;
-NET "uart1_tx" LOC = AG20 | IOSTANDARD = LVCMOS33;
+NET "i_uart1_rx" LOC = AG15 | IOSTANDARD = LVCMOS33;
+NET "o_uart1_tx" LOC = AG20 | IOSTANDARD = LVCMOS33;
 
 # RS232 UART 2 (DB9)
-NET "uart2_rx" LOC = G10  | IOSTANDARD = LVCMOS33;
-NET "uart2_tx" LOC = F10  | IOSTANDARD = LVCMOS33;
+NET "i_uart2_rx" LOC = G10  | IOSTANDARD = LVCMOS33;
+NET "o_uart2_tx" LOC = F10  | IOSTANDARD = LVCMOS33;
 
 # IIC EEPROM
-NET "iic_sda"  LOC = F8   | IOSTANDARD = LVCMOS33 | SLEW = SLOW | DRIVE = 6;
-NET "iic_scl"  LOC = F9   | IOSTANDARD = LVCMOS33 | SLEW = SLOW | DRIVE = 6;
+NET "t_iic_sda"  LOC = F8   | IOSTANDARD = LVCMOS33 | SLEW = SLOW | DRIVE = 6;
+NET "t_iic_scl"  LOC = F9   | IOSTANDARD = LVCMOS33 | SLEW = SLOW | DRIVE = 6;
 
 # 5-LED "LED Positions" bank (separate from the 8-LED bank above)
-NET "led_pos[0]" LOC = E8   | IOSTANDARD = LVCMOS33 | PULLDOWN | SLEW = SLOW | DRIVE = 2;
-NET "led_pos[1]" LOC = AF23 | IOSTANDARD = LVCMOS33 | PULLDOWN | SLEW = SLOW | DRIVE = 2;
-NET "led_pos[2]" LOC = AG12 | IOSTANDARD = LVCMOS33 | PULLDOWN | SLEW = SLOW | DRIVE = 2;
-NET "led_pos[3]" LOC = AG23 | IOSTANDARD = LVCMOS33 | PULLDOWN | SLEW = SLOW | DRIVE = 2;
-NET "led_pos[4]" LOC = AF13 | IOSTANDARD = LVCMOS33 | PULLDOWN | SLEW = SLOW | DRIVE = 2;
+NET "o_led_pos[0]" LOC = E8   | IOSTANDARD = LVCMOS33 | PULLDOWN | SLEW = SLOW | DRIVE = 2;
+NET "o_led_pos[1]" LOC = AF23 | IOSTANDARD = LVCMOS33 | PULLDOWN | SLEW = SLOW | DRIVE = 2;
+NET "o_led_pos[2]" LOC = AG12 | IOSTANDARD = LVCMOS33 | PULLDOWN | SLEW = SLOW | DRIVE = 2;
+NET "o_led_pos[3]" LOC = AG23 | IOSTANDARD = LVCMOS33 | PULLDOWN | SLEW = SLOW | DRIVE = 2;
+NET "o_led_pos[4]" LOC = AF13 | IOSTANDARD = LVCMOS33 | PULLDOWN | SLEW = SLOW | DRIVE = 2;
 
 # Character LCD, 4-bit bus through the XC95144XL level shifter (U3). Pins from
 # the hdl/constraints ML505 Bus.LCDisplay.ucf. That file sets LVCMOS25 on all of
 # them, but only RS is in a 2.5 V bank (3): DB7-DB4 share bank 12 with System ACE
 # and E/RW share bank 22 with the DVI pins, both 3.3 V, so those use LVCMOS33.
-NET "lcd_db[0]" LOC = T9   | IOSTANDARD = LVCMOS33;   # DB4, J8.4
-NET "lcd_db[1]" LOC = G7   | IOSTANDARD = LVCMOS33;   # DB5, J8.3
-NET "lcd_db[2]" LOC = G6   | IOSTANDARD = LVCMOS33;   # DB6, J8.2
-NET "lcd_db[3]" LOC = T11  | IOSTANDARD = LVCMOS33;   # DB7, J8.1
-NET "lcd_e"     LOC = AC9  | IOSTANDARD = LVCMOS33;   # J8.9
-NET "lcd_rs"    LOC = J17  | IOSTANDARD = LVCMOS25;   # J8.11
-NET "lcd_rw"    LOC = AC10 | IOSTANDARD = LVCMOS33;   # J8.10
-NET "lcd_*" TIG;
+NET "o_lcd_db[0]" LOC = T9   | IOSTANDARD = LVCMOS33;   # DB4, J8.4
+NET "o_lcd_db[1]" LOC = G7   | IOSTANDARD = LVCMOS33;   # DB5, J8.3
+NET "o_lcd_db[2]" LOC = G6   | IOSTANDARD = LVCMOS33;   # DB6, J8.2
+NET "o_lcd_db[3]" LOC = T11  | IOSTANDARD = LVCMOS33;   # DB7, J8.1
+NET "o_lcd_e"     LOC = AC9  | IOSTANDARD = LVCMOS33;   # J8.9
+NET "o_lcd_rs"    LOC = J17  | IOSTANDARD = LVCMOS25;   # J8.11
+NET "o_lcd_rw"    LOC = AC10 | IOSTANDARD = LVCMOS33;   # J8.10
+NET "o_lcd_*" TIG;
 
 # PS/2 port 2 (keyboard), from the EDK Xilinx_ML505_v2_2_0.xbd. Inputs only:
 # apb_ps2_controller receives and never drives the bus.
-NET "ps2_clk"  LOC = T26 | IOSTANDARD = LVCMOS18;
-NET "ps2_data" LOC = T25 | IOSTANDARD = LVCMOS18;
-NET "ps2_*" TIG;
+NET "i_ps2_clk"  LOC = T26 | IOSTANDARD = LVCMOS18;
+NET "i_ps2_data" LOC = T25 | IOSTANDARD = LVCMOS18;
+NET "i_ps2_*" TIG;
 
 # ZBT SRAM (32-bit data, 24-bit word address, byte enables)
-NET "sram_a[30]" LOC = K12  | SLEW = FAST | DRIVE = 8 | IOSTANDARD = LVCMOS33;
-NET "sram_a[29]" LOC = K13  | SLEW = FAST | DRIVE = 8 | IOSTANDARD = LVCMOS33;
-NET "sram_a[28]" LOC = H23  | SLEW = FAST | DRIVE = 8 | IOSTANDARD = LVCMOS33;
-NET "sram_a[27]" LOC = G23  | SLEW = FAST | DRIVE = 8 | IOSTANDARD = LVCMOS33;
-NET "sram_a[26]" LOC = H12  | SLEW = FAST | DRIVE = 8 | IOSTANDARD = LVCMOS33;
-NET "sram_a[25]" LOC = J12  | SLEW = FAST | DRIVE = 8 | IOSTANDARD = LVCMOS33;
-NET "sram_a[24]" LOC = K22  | SLEW = FAST | DRIVE = 8 | IOSTANDARD = LVCMOS33;
-NET "sram_a[23]" LOC = K23  | SLEW = FAST | DRIVE = 8 | IOSTANDARD = LVCMOS33;
-NET "sram_a[22]" LOC = K14  | SLEW = FAST | DRIVE = 8 | IOSTANDARD = LVCMOS33;
-NET "sram_a[21]" LOC = L14  | SLEW = FAST | DRIVE = 8 | IOSTANDARD = LVCMOS33;
-NET "sram_a[20]" LOC = H22  | SLEW = FAST | DRIVE = 8 | IOSTANDARD = LVCMOS33;
-NET "sram_a[19]" LOC = G22  | SLEW = FAST | DRIVE = 8 | IOSTANDARD = LVCMOS33;
-NET "sram_a[18]" LOC = J15  | SLEW = FAST | DRIVE = 8 | IOSTANDARD = LVCMOS33;
-NET "sram_a[17]" LOC = K16  | SLEW = FAST | DRIVE = 8 | IOSTANDARD = LVCMOS33;
-NET "sram_a[16]" LOC = K21  | SLEW = FAST | DRIVE = 8 | IOSTANDARD = LVCMOS33;
-NET "sram_a[15]" LOC = J22  | SLEW = FAST | DRIVE = 8 | IOSTANDARD = LVCMOS33;
-NET "sram_a[14]" LOC = L16  | SLEW = FAST | DRIVE = 8 | IOSTANDARD = LVCMOS33;
-NET "sram_a[13]" LOC = L15  | SLEW = FAST | DRIVE = 8 | IOSTANDARD = LVCMOS33;
-NET "sram_a[12]" LOC = L20  | SLEW = FAST | DRIVE = 8 | IOSTANDARD = LVCMOS33;
-NET "sram_a[11]" LOC = L21  | SLEW = FAST | DRIVE = 8 | IOSTANDARD = LVCMOS33;
-NET "sram_a[10]" LOC = AE23 | SLEW = FAST | DRIVE = 8 | IOSTANDARD = LVCMOS33;
-NET "sram_a[9]"  LOC = AE22 | SLEW = FAST | DRIVE = 8 | IOSTANDARD = LVCMOS33;
-NET "sram_a[8]"  LOC = AE12 | SLEW = FAST | DRIVE = 8 | IOSTANDARD = LVCMOS33;
-NET "sram_a[7]"  LOC = AE13 | SLEW = FAST | DRIVE = 8 | IOSTANDARD = LVCMOS33;
-NET "sram_cen"   LOC = J10  | IOSTANDARD = LVDCI_33;
-NET "sram_oen"   LOC = B12  | IOSTANDARD = LVDCI_33;
-NET "sram_wen"   LOC = AF20 | SLEW = FAST | DRIVE = 12 | IOSTANDARD = LVCMOS33;
-NET "sram_ben[3]" LOC = J11 | IOSTANDARD = LVDCI_33;
-NET "sram_ben[2]" LOC = K11 | IOSTANDARD = LVDCI_33;
-NET "sram_ben[1]" LOC = D10 | IOSTANDARD = LVDCI_33;
-NET "sram_ben[0]" LOC = D11 | IOSTANDARD = LVDCI_33;
-NET "sram_adv_ldn" LOC = H8 | IOSTANDARD = LVDCI_33;
-NET "sram_dq[0]"  LOC = AG22 | PULLDOWN | SLEW = FAST | DRIVE = 12 | IOSTANDARD = LVCMOS33;
-NET "sram_dq[1]"  LOC = AH22 | PULLDOWN | SLEW = FAST | DRIVE = 12 | IOSTANDARD = LVCMOS33;
-NET "sram_dq[2]"  LOC = AH12 | PULLDOWN | SLEW = FAST | DRIVE = 12 | IOSTANDARD = LVCMOS33;
-NET "sram_dq[3]"  LOC = AG13 | PULLDOWN | SLEW = FAST | DRIVE = 12 | IOSTANDARD = LVCMOS33;
-NET "sram_dq[4]"  LOC = AH20 | PULLDOWN | SLEW = FAST | DRIVE = 12 | IOSTANDARD = LVCMOS33;
-NET "sram_dq[5]"  LOC = AH19 | PULLDOWN | SLEW = FAST | DRIVE = 12 | IOSTANDARD = LVCMOS33;
-NET "sram_dq[6]"  LOC = AH14 | PULLDOWN | SLEW = FAST | DRIVE = 12 | IOSTANDARD = LVCMOS33;
-NET "sram_dq[7]"  LOC = AH13 | PULLDOWN | SLEW = FAST | DRIVE = 12 | IOSTANDARD = LVCMOS33;
-NET "sram_dq[8]"  LOC = AF15 | PULLDOWN | SLEW = FAST | DRIVE = 12 | IOSTANDARD = LVCMOS33;
-NET "sram_dq[9]"  LOC = AE16 | PULLDOWN | SLEW = FAST | DRIVE = 12 | IOSTANDARD = LVCMOS33;
-NET "sram_dq[10]" LOC = AE21 | PULLDOWN | SLEW = FAST | DRIVE = 12 | IOSTANDARD = LVCMOS33;
-NET "sram_dq[11]" LOC = AD20 | PULLDOWN | SLEW = FAST | DRIVE = 12 | IOSTANDARD = LVCMOS33;
-NET "sram_dq[12]" LOC = AF16 | PULLDOWN | SLEW = FAST | DRIVE = 12 | IOSTANDARD = LVCMOS33;
-NET "sram_dq[13]" LOC = AE17 | PULLDOWN | SLEW = FAST | DRIVE = 12 | IOSTANDARD = LVCMOS33;
-NET "sram_dq[14]" LOC = AE19 | PULLDOWN | SLEW = FAST | DRIVE = 12 | IOSTANDARD = LVCMOS33;
-NET "sram_dq[15]" LOC = AD19 | PULLDOWN | SLEW = FAST | DRIVE = 12 | IOSTANDARD = LVCMOS33;
-NET "sram_dq[16]" LOC = J9   | PULLDOWN | IOSTANDARD = LVDCI_33;
-NET "sram_dq[17]" LOC = K8   | PULLDOWN | IOSTANDARD = LVDCI_33;
-NET "sram_dq[18]" LOC = K9   | PULLDOWN | IOSTANDARD = LVDCI_33;
-NET "sram_dq[19]" LOC = B13  | PULLDOWN | IOSTANDARD = LVDCI_33;
-NET "sram_dq[20]" LOC = C13  | PULLDOWN | IOSTANDARD = LVDCI_33;
-NET "sram_dq[21]" LOC = G11  | PULLDOWN | IOSTANDARD = LVDCI_33;
-NET "sram_dq[22]" LOC = G12  | PULLDOWN | IOSTANDARD = LVDCI_33;
-NET "sram_dq[23]" LOC = M8   | PULLDOWN | IOSTANDARD = LVDCI_33;
-NET "sram_dq[24]" LOC = L8   | PULLDOWN | IOSTANDARD = LVDCI_33;
-NET "sram_dq[25]" LOC = F11  | PULLDOWN | IOSTANDARD = LVDCI_33;
-NET "sram_dq[26]" LOC = E11  | PULLDOWN | IOSTANDARD = LVDCI_33;
-NET "sram_dq[27]" LOC = M10  | PULLDOWN | IOSTANDARD = LVDCI_33;
-NET "sram_dq[28]" LOC = L9   | PULLDOWN | IOSTANDARD = LVDCI_33;
-NET "sram_dq[29]" LOC = E12  | PULLDOWN | IOSTANDARD = LVDCI_33;
-NET "sram_dq[30]" LOC = E13  | PULLDOWN | IOSTANDARD = LVDCI_33;
-NET "sram_dq[31]" LOC = N10  | PULLDOWN | IOSTANDARD = LVDCI_33;
-NET "sram_zbt_clk_out" LOC = G8   | SLEW = FAST | DRIVE = 12 | IOSTANDARD = LVCMOS33;
-NET "sram_zbt_clk_fb"  LOC = AG21 | IOSTANDARD = LVCMOS33;
+NET "o_sram_a[30]" LOC = K12  | SLEW = FAST | DRIVE = 8 | IOSTANDARD = LVCMOS33;
+NET "o_sram_a[29]" LOC = K13  | SLEW = FAST | DRIVE = 8 | IOSTANDARD = LVCMOS33;
+NET "o_sram_a[28]" LOC = H23  | SLEW = FAST | DRIVE = 8 | IOSTANDARD = LVCMOS33;
+NET "o_sram_a[27]" LOC = G23  | SLEW = FAST | DRIVE = 8 | IOSTANDARD = LVCMOS33;
+NET "o_sram_a[26]" LOC = H12  | SLEW = FAST | DRIVE = 8 | IOSTANDARD = LVCMOS33;
+NET "o_sram_a[25]" LOC = J12  | SLEW = FAST | DRIVE = 8 | IOSTANDARD = LVCMOS33;
+NET "o_sram_a[24]" LOC = K22  | SLEW = FAST | DRIVE = 8 | IOSTANDARD = LVCMOS33;
+NET "o_sram_a[23]" LOC = K23  | SLEW = FAST | DRIVE = 8 | IOSTANDARD = LVCMOS33;
+NET "o_sram_a[22]" LOC = K14  | SLEW = FAST | DRIVE = 8 | IOSTANDARD = LVCMOS33;
+NET "o_sram_a[21]" LOC = L14  | SLEW = FAST | DRIVE = 8 | IOSTANDARD = LVCMOS33;
+NET "o_sram_a[20]" LOC = H22  | SLEW = FAST | DRIVE = 8 | IOSTANDARD = LVCMOS33;
+NET "o_sram_a[19]" LOC = G22  | SLEW = FAST | DRIVE = 8 | IOSTANDARD = LVCMOS33;
+NET "o_sram_a[18]" LOC = J15  | SLEW = FAST | DRIVE = 8 | IOSTANDARD = LVCMOS33;
+NET "o_sram_a[17]" LOC = K16  | SLEW = FAST | DRIVE = 8 | IOSTANDARD = LVCMOS33;
+NET "o_sram_a[16]" LOC = K21  | SLEW = FAST | DRIVE = 8 | IOSTANDARD = LVCMOS33;
+NET "o_sram_a[15]" LOC = J22  | SLEW = FAST | DRIVE = 8 | IOSTANDARD = LVCMOS33;
+NET "o_sram_a[14]" LOC = L16  | SLEW = FAST | DRIVE = 8 | IOSTANDARD = LVCMOS33;
+NET "o_sram_a[13]" LOC = L15  | SLEW = FAST | DRIVE = 8 | IOSTANDARD = LVCMOS33;
+NET "o_sram_a[12]" LOC = L20  | SLEW = FAST | DRIVE = 8 | IOSTANDARD = LVCMOS33;
+NET "o_sram_a[11]" LOC = L21  | SLEW = FAST | DRIVE = 8 | IOSTANDARD = LVCMOS33;
+NET "o_sram_a[10]" LOC = AE23 | SLEW = FAST | DRIVE = 8 | IOSTANDARD = LVCMOS33;
+NET "o_sram_a[9]"  LOC = AE22 | SLEW = FAST | DRIVE = 8 | IOSTANDARD = LVCMOS33;
+NET "o_sram_a[8]"  LOC = AE12 | SLEW = FAST | DRIVE = 8 | IOSTANDARD = LVCMOS33;
+NET "o_sram_a[7]"  LOC = AE13 | SLEW = FAST | DRIVE = 8 | IOSTANDARD = LVCMOS33;
+NET "o_sram_cen"   LOC = J10  | IOSTANDARD = LVDCI_33;
+NET "o_sram_oen"   LOC = B12  | IOSTANDARD = LVDCI_33;
+NET "o_sram_wen"   LOC = AF20 | SLEW = FAST | DRIVE = 12 | IOSTANDARD = LVCMOS33;
+NET "o_sram_ben[3]" LOC = J11 | IOSTANDARD = LVDCI_33;
+NET "o_sram_ben[2]" LOC = K11 | IOSTANDARD = LVDCI_33;
+NET "o_sram_ben[1]" LOC = D10 | IOSTANDARD = LVDCI_33;
+NET "o_sram_ben[0]" LOC = D11 | IOSTANDARD = LVDCI_33;
+NET "o_sram_adv_ldn" LOC = H8 | IOSTANDARD = LVDCI_33;
+NET "t_sram_dq[0]"  LOC = AG22 | PULLDOWN | SLEW = FAST | DRIVE = 12 | IOSTANDARD = LVCMOS33;
+NET "t_sram_dq[1]"  LOC = AH22 | PULLDOWN | SLEW = FAST | DRIVE = 12 | IOSTANDARD = LVCMOS33;
+NET "t_sram_dq[2]"  LOC = AH12 | PULLDOWN | SLEW = FAST | DRIVE = 12 | IOSTANDARD = LVCMOS33;
+NET "t_sram_dq[3]"  LOC = AG13 | PULLDOWN | SLEW = FAST | DRIVE = 12 | IOSTANDARD = LVCMOS33;
+NET "t_sram_dq[4]"  LOC = AH20 | PULLDOWN | SLEW = FAST | DRIVE = 12 | IOSTANDARD = LVCMOS33;
+NET "t_sram_dq[5]"  LOC = AH19 | PULLDOWN | SLEW = FAST | DRIVE = 12 | IOSTANDARD = LVCMOS33;
+NET "t_sram_dq[6]"  LOC = AH14 | PULLDOWN | SLEW = FAST | DRIVE = 12 | IOSTANDARD = LVCMOS33;
+NET "t_sram_dq[7]"  LOC = AH13 | PULLDOWN | SLEW = FAST | DRIVE = 12 | IOSTANDARD = LVCMOS33;
+NET "t_sram_dq[8]"  LOC = AF15 | PULLDOWN | SLEW = FAST | DRIVE = 12 | IOSTANDARD = LVCMOS33;
+NET "t_sram_dq[9]"  LOC = AE16 | PULLDOWN | SLEW = FAST | DRIVE = 12 | IOSTANDARD = LVCMOS33;
+NET "t_sram_dq[10]" LOC = AE21 | PULLDOWN | SLEW = FAST | DRIVE = 12 | IOSTANDARD = LVCMOS33;
+NET "t_sram_dq[11]" LOC = AD20 | PULLDOWN | SLEW = FAST | DRIVE = 12 | IOSTANDARD = LVCMOS33;
+NET "t_sram_dq[12]" LOC = AF16 | PULLDOWN | SLEW = FAST | DRIVE = 12 | IOSTANDARD = LVCMOS33;
+NET "t_sram_dq[13]" LOC = AE17 | PULLDOWN | SLEW = FAST | DRIVE = 12 | IOSTANDARD = LVCMOS33;
+NET "t_sram_dq[14]" LOC = AE19 | PULLDOWN | SLEW = FAST | DRIVE = 12 | IOSTANDARD = LVCMOS33;
+NET "t_sram_dq[15]" LOC = AD19 | PULLDOWN | SLEW = FAST | DRIVE = 12 | IOSTANDARD = LVCMOS33;
+NET "t_sram_dq[16]" LOC = J9   | PULLDOWN | IOSTANDARD = LVDCI_33;
+NET "t_sram_dq[17]" LOC = K8   | PULLDOWN | IOSTANDARD = LVDCI_33;
+NET "t_sram_dq[18]" LOC = K9   | PULLDOWN | IOSTANDARD = LVDCI_33;
+NET "t_sram_dq[19]" LOC = B13  | PULLDOWN | IOSTANDARD = LVDCI_33;
+NET "t_sram_dq[20]" LOC = C13  | PULLDOWN | IOSTANDARD = LVDCI_33;
+NET "t_sram_dq[21]" LOC = G11  | PULLDOWN | IOSTANDARD = LVDCI_33;
+NET "t_sram_dq[22]" LOC = G12  | PULLDOWN | IOSTANDARD = LVDCI_33;
+NET "t_sram_dq[23]" LOC = M8   | PULLDOWN | IOSTANDARD = LVDCI_33;
+NET "t_sram_dq[24]" LOC = L8   | PULLDOWN | IOSTANDARD = LVDCI_33;
+NET "t_sram_dq[25]" LOC = F11  | PULLDOWN | IOSTANDARD = LVDCI_33;
+NET "t_sram_dq[26]" LOC = E11  | PULLDOWN | IOSTANDARD = LVDCI_33;
+NET "t_sram_dq[27]" LOC = M10  | PULLDOWN | IOSTANDARD = LVDCI_33;
+NET "t_sram_dq[28]" LOC = L9   | PULLDOWN | IOSTANDARD = LVDCI_33;
+NET "t_sram_dq[29]" LOC = E12  | PULLDOWN | IOSTANDARD = LVDCI_33;
+NET "t_sram_dq[30]" LOC = E13  | PULLDOWN | IOSTANDARD = LVDCI_33;
+NET "t_sram_dq[31]" LOC = N10  | PULLDOWN | IOSTANDARD = LVDCI_33;
+NET "o_sram_zbt_clk_out" LOC = G8   | SLEW = FAST | DRIVE = 12 | IOSTANDARD = LVCMOS33;
+NET "i_sram_zbt_clk_fb"  LOC = AG21 | IOSTANDARD = LVCMOS33;
 
 # Ethernet MAC/PHY (MII)
 # NET "eth_tx_clk"    LOC = K17  | IOSTANDARD = LVCMOS25;
@@ -204,119 +207,119 @@ NET "sram_zbt_clk_fb"  LOC = AG21 | IOSTANDARD = LVCMOS33;
 # their byte lanes is harmless.
 # I/O standards are the board file's: SSTL18_II / DIFF_SSTL18_II, no DCI. With
 # the DCI variants U2's read window was narrower (taps 0-30 against 3-39).
-NET "ddr2_a[0]"   LOC = L30    | IOSTANDARD = SSTL18_II;
-NET "ddr2_a[1]"   LOC = M30    | IOSTANDARD = SSTL18_II;
-NET "ddr2_a[2]"   LOC = N29    | IOSTANDARD = SSTL18_II;
-NET "ddr2_a[3]"   LOC = P29    | IOSTANDARD = SSTL18_II;
-NET "ddr2_a[4]"   LOC = K31    | IOSTANDARD = SSTL18_II;
-NET "ddr2_a[5]"   LOC = L31    | IOSTANDARD = SSTL18_II;
-NET "ddr2_a[6]"   LOC = P31    | IOSTANDARD = SSTL18_II;
-NET "ddr2_a[7]"   LOC = P30    | IOSTANDARD = SSTL18_II;
-NET "ddr2_a[8]"   LOC = M31    | IOSTANDARD = SSTL18_II;
-NET "ddr2_a[9]"   LOC = R28    | IOSTANDARD = SSTL18_II;
-NET "ddr2_a[10]"   LOC = J31    | IOSTANDARD = SSTL18_II;
-NET "ddr2_a[11]"   LOC = R29    | IOSTANDARD = SSTL18_II;
-NET "ddr2_a[12]"   LOC = T31    | IOSTANDARD = SSTL18_II;
-NET "ddr2_ba[0]"  LOC = G31    | IOSTANDARD = SSTL18_II;
-NET "ddr2_ba[1]"  LOC = J30    | IOSTANDARD = SSTL18_II;
-NET "ddr2_ras_n"  LOC = H30   | IOSTANDARD = SSTL18_II;
-NET "ddr2_cas_n"  LOC = E31   | IOSTANDARD = SSTL18_II;
-NET "ddr2_we_n"  LOC = K29   | IOSTANDARD = SSTL18_II;
-NET "ddr2_cs_n"  LOC = L29   | IOSTANDARD = SSTL18_II;
-NET "ddr2_cke"  LOC = T28   | IOSTANDARD = SSTL18_II;
-NET "ddr2_odt"  LOC = F31   | IOSTANDARD = SSTL18_II;
-NET "ddr2_clk[0]"   LOC = AK29  | IOSTANDARD = DIFF_SSTL18_II;
-NET "ddr2_clk_n[0]" LOC = AJ29  | IOSTANDARD = DIFF_SSTL18_II;
-NET "ddr2_clk[1]"   LOC = E28   | IOSTANDARD = DIFF_SSTL18_II;
-NET "ddr2_clk_n[1]" LOC = F28   | IOSTANDARD = DIFF_SSTL18_II;
-NET "ddr2_dq[0]"  LOC = AF30  | IOSTANDARD = SSTL18_II;
-NET "ddr2_dq[1]"  LOC = AK31  | IOSTANDARD = SSTL18_II;
-NET "ddr2_dq[2]"  LOC = AF31  | IOSTANDARD = SSTL18_II;
-NET "ddr2_dq[3]"  LOC = AD30  | IOSTANDARD = SSTL18_II;
-NET "ddr2_dq[4]"  LOC = AJ30  | IOSTANDARD = SSTL18_II;
-NET "ddr2_dq[5]"  LOC = AF29  | IOSTANDARD = SSTL18_II;
-NET "ddr2_dq[6]"  LOC = AD29  | IOSTANDARD = SSTL18_II;
-NET "ddr2_dq[7]"  LOC = AE29  | IOSTANDARD = SSTL18_II;
-NET "ddr2_dq[8]"  LOC = AH27  | IOSTANDARD = SSTL18_II;
-NET "ddr2_dq[9]"  LOC = AF28  | IOSTANDARD = SSTL18_II;
-NET "ddr2_dq[10]"  LOC = AH28  | IOSTANDARD = SSTL18_II;
-NET "ddr2_dq[11]"  LOC = AA28  | IOSTANDARD = SSTL18_II;
-NET "ddr2_dq[12]"  LOC = AG25  | IOSTANDARD = SSTL18_II;
-NET "ddr2_dq[13]"  LOC = AJ26  | IOSTANDARD = SSTL18_II;
-NET "ddr2_dq[14]"  LOC = AG28  | IOSTANDARD = SSTL18_II;
-NET "ddr2_dq[15]"  LOC = AB28  | IOSTANDARD = SSTL18_II;
-NET "ddr2_dq[16]"  LOC = AC28  | IOSTANDARD = SSTL18_II;
-NET "ddr2_dq[17]"  LOC = AB25  | IOSTANDARD = SSTL18_II;
-NET "ddr2_dq[18]"  LOC = AC27  | IOSTANDARD = SSTL18_II;
-NET "ddr2_dq[19]"  LOC = AA26  | IOSTANDARD = SSTL18_II;
-NET "ddr2_dq[20]"  LOC = AB26  | IOSTANDARD = SSTL18_II;
-NET "ddr2_dq[21]"  LOC = AA24  | IOSTANDARD = SSTL18_II;
-NET "ddr2_dq[22]"  LOC = AB27  | IOSTANDARD = SSTL18_II;
-NET "ddr2_dq[23]"  LOC = AA25  | IOSTANDARD = SSTL18_II;
-NET "ddr2_dq[24]"  LOC = AC29  | IOSTANDARD = SSTL18_II;
-NET "ddr2_dq[25]"  LOC = AB30  | IOSTANDARD = SSTL18_II;
-NET "ddr2_dq[26]"  LOC = W31   | IOSTANDARD = SSTL18_II;
-NET "ddr2_dq[27]"  LOC = V30   | IOSTANDARD = SSTL18_II;
-NET "ddr2_dq[28]"  LOC = AC30  | IOSTANDARD = SSTL18_II;
-NET "ddr2_dq[29]"  LOC = W29   | IOSTANDARD = SSTL18_II;
-NET "ddr2_dq[30]"  LOC = V27   | IOSTANDARD = SSTL18_II;
-NET "ddr2_dq[31]"  LOC = W27   | IOSTANDARD = SSTL18_II;
-NET "ddr2_dq[32]"  LOC = V29   | IOSTANDARD = SSTL18_II;
-NET "ddr2_dq[33]"  LOC = Y27   | IOSTANDARD = SSTL18_II;
-NET "ddr2_dq[34]"  LOC = Y26   | IOSTANDARD = SSTL18_II;
-NET "ddr2_dq[35]"  LOC = W24   | IOSTANDARD = SSTL18_II;
-NET "ddr2_dq[36]"  LOC = V28   | IOSTANDARD = SSTL18_II;
-NET "ddr2_dq[37]"  LOC = W25   | IOSTANDARD = SSTL18_II;
-NET "ddr2_dq[38]"  LOC = W26   | IOSTANDARD = SSTL18_II;
-NET "ddr2_dq[39]"  LOC = V24   | IOSTANDARD = SSTL18_II;
-NET "ddr2_dq[40]"  LOC = R24   | IOSTANDARD = SSTL18_II;
-NET "ddr2_dq[41]"  LOC = P25   | IOSTANDARD = SSTL18_II;
-NET "ddr2_dq[42]"  LOC = N24   | IOSTANDARD = SSTL18_II;
-NET "ddr2_dq[43]"  LOC = P26   | IOSTANDARD = SSTL18_II;
-NET "ddr2_dq[44]"  LOC = T24   | IOSTANDARD = SSTL18_II;
-NET "ddr2_dq[45]"  LOC = N25   | IOSTANDARD = SSTL18_II;
-NET "ddr2_dq[46]"  LOC = P27   | IOSTANDARD = SSTL18_II;
-NET "ddr2_dq[47]"  LOC = N28   | IOSTANDARD = SSTL18_II;
-NET "ddr2_dq[48]"  LOC = M28   | IOSTANDARD = SSTL18_II;
-NET "ddr2_dq[49]"  LOC = L28   | IOSTANDARD = SSTL18_II;
-NET "ddr2_dq[50]"  LOC = F25   | IOSTANDARD = SSTL18_II;
-NET "ddr2_dq[51]"  LOC = H25   | IOSTANDARD = SSTL18_II;
-NET "ddr2_dq[52]"  LOC = K27   | IOSTANDARD = SSTL18_II;
-NET "ddr2_dq[53]"  LOC = K28   | IOSTANDARD = SSTL18_II;
-NET "ddr2_dq[54]"  LOC = H24   | IOSTANDARD = SSTL18_II;
-NET "ddr2_dq[55]"  LOC = G26   | IOSTANDARD = SSTL18_II;
-NET "ddr2_dq[56]"  LOC = G25   | IOSTANDARD = SSTL18_II;
-NET "ddr2_dq[57]"  LOC = M26   | IOSTANDARD = SSTL18_II;
-NET "ddr2_dq[58]"  LOC = J24   | IOSTANDARD = SSTL18_II;
-NET "ddr2_dq[59]"  LOC = L26   | IOSTANDARD = SSTL18_II;
-NET "ddr2_dq[60]"  LOC = J27   | IOSTANDARD = SSTL18_II;
-NET "ddr2_dq[61]"  LOC = M25   | IOSTANDARD = SSTL18_II;
-NET "ddr2_dq[62]"  LOC = L25   | IOSTANDARD = SSTL18_II;
-NET "ddr2_dq[63]"  LOC = L24   | IOSTANDARD = SSTL18_II;
-NET "ddr2_dm[0]"  LOC = AJ31  | IOSTANDARD = SSTL18_II;
-NET "ddr2_dm[1]"  LOC = AE28  | IOSTANDARD = SSTL18_II;
-NET "ddr2_dm[2]"  LOC = Y24   | IOSTANDARD = SSTL18_II;
-NET "ddr2_dm[3]"  LOC = Y31   | IOSTANDARD = SSTL18_II;
-NET "ddr2_dm[4]"  LOC = V25   | IOSTANDARD = SSTL18_II;
-NET "ddr2_dm[5]"  LOC = P24   | IOSTANDARD = SSTL18_II;
-NET "ddr2_dm[6]"  LOC = F26   | IOSTANDARD = SSTL18_II;
-NET "ddr2_dm[7]"  LOC = J25   | IOSTANDARD = SSTL18_II;
-NET "ddr2_dqs[0]"   LOC = AA29  | IOSTANDARD = DIFF_SSTL18_II;
-NET "ddr2_dqs_n[0]" LOC = AA30  | IOSTANDARD = DIFF_SSTL18_II;
-NET "ddr2_dqs[1]"   LOC = AK28  | IOSTANDARD = DIFF_SSTL18_II;
-NET "ddr2_dqs_n[1]" LOC = AK27  | IOSTANDARD = DIFF_SSTL18_II;
-NET "ddr2_dqs[2]"   LOC = AK26  | IOSTANDARD = DIFF_SSTL18_II;
-NET "ddr2_dqs_n[2]" LOC = AJ27  | IOSTANDARD = DIFF_SSTL18_II;
-NET "ddr2_dqs[3]"   LOC = AB31  | IOSTANDARD = DIFF_SSTL18_II;
-NET "ddr2_dqs_n[3]" LOC = AA31  | IOSTANDARD = DIFF_SSTL18_II;
-NET "ddr2_dqs[4]"   LOC = Y28   | IOSTANDARD = DIFF_SSTL18_II;
-NET "ddr2_dqs_n[4]" LOC = Y29   | IOSTANDARD = DIFF_SSTL18_II;
-NET "ddr2_dqs[5]"   LOC = E26   | IOSTANDARD = DIFF_SSTL18_II;
-NET "ddr2_dqs_n[5]" LOC = E27   | IOSTANDARD = DIFF_SSTL18_II;
-NET "ddr2_dqs[6]"   LOC = H28   | IOSTANDARD = DIFF_SSTL18_II;
-NET "ddr2_dqs_n[6]" LOC = G28   | IOSTANDARD = DIFF_SSTL18_II;
-NET "ddr2_dqs[7]"   LOC = G27   | IOSTANDARD = DIFF_SSTL18_II;
-NET "ddr2_dqs_n[7]" LOC = H27   | IOSTANDARD = DIFF_SSTL18_II;
+NET "o_ddr2_a[0]"   LOC = L30    | IOSTANDARD = SSTL18_II;
+NET "o_ddr2_a[1]"   LOC = M30    | IOSTANDARD = SSTL18_II;
+NET "o_ddr2_a[2]"   LOC = N29    | IOSTANDARD = SSTL18_II;
+NET "o_ddr2_a[3]"   LOC = P29    | IOSTANDARD = SSTL18_II;
+NET "o_ddr2_a[4]"   LOC = K31    | IOSTANDARD = SSTL18_II;
+NET "o_ddr2_a[5]"   LOC = L31    | IOSTANDARD = SSTL18_II;
+NET "o_ddr2_a[6]"   LOC = P31    | IOSTANDARD = SSTL18_II;
+NET "o_ddr2_a[7]"   LOC = P30    | IOSTANDARD = SSTL18_II;
+NET "o_ddr2_a[8]"   LOC = M31    | IOSTANDARD = SSTL18_II;
+NET "o_ddr2_a[9]"   LOC = R28    | IOSTANDARD = SSTL18_II;
+NET "o_ddr2_a[10]"   LOC = J31    | IOSTANDARD = SSTL18_II;
+NET "o_ddr2_a[11]"   LOC = R29    | IOSTANDARD = SSTL18_II;
+NET "o_ddr2_a[12]"   LOC = T31    | IOSTANDARD = SSTL18_II;
+NET "o_ddr2_ba[0]"  LOC = G31    | IOSTANDARD = SSTL18_II;
+NET "o_ddr2_ba[1]"  LOC = J30    | IOSTANDARD = SSTL18_II;
+NET "o_ddr2_ras_n"  LOC = H30   | IOSTANDARD = SSTL18_II;
+NET "o_ddr2_cas_n"  LOC = E31   | IOSTANDARD = SSTL18_II;
+NET "o_ddr2_we_n"  LOC = K29   | IOSTANDARD = SSTL18_II;
+NET "o_ddr2_cs_n"  LOC = L29   | IOSTANDARD = SSTL18_II;
+NET "o_ddr2_cke"  LOC = T28   | IOSTANDARD = SSTL18_II;
+NET "o_ddr2_odt"  LOC = F31   | IOSTANDARD = SSTL18_II;
+NET "o_ddr2_clk[0]"   LOC = AK29  | IOSTANDARD = DIFF_SSTL18_II;
+NET "o_ddr2_clk_n[0]" LOC = AJ29  | IOSTANDARD = DIFF_SSTL18_II;
+NET "o_ddr2_clk[1]"   LOC = E28   | IOSTANDARD = DIFF_SSTL18_II;
+NET "o_ddr2_clk_n[1]" LOC = F28   | IOSTANDARD = DIFF_SSTL18_II;
+NET "t_ddr2_dq[0]"  LOC = AF30  | IOSTANDARD = SSTL18_II;
+NET "t_ddr2_dq[1]"  LOC = AK31  | IOSTANDARD = SSTL18_II;
+NET "t_ddr2_dq[2]"  LOC = AF31  | IOSTANDARD = SSTL18_II;
+NET "t_ddr2_dq[3]"  LOC = AD30  | IOSTANDARD = SSTL18_II;
+NET "t_ddr2_dq[4]"  LOC = AJ30  | IOSTANDARD = SSTL18_II;
+NET "t_ddr2_dq[5]"  LOC = AF29  | IOSTANDARD = SSTL18_II;
+NET "t_ddr2_dq[6]"  LOC = AD29  | IOSTANDARD = SSTL18_II;
+NET "t_ddr2_dq[7]"  LOC = AE29  | IOSTANDARD = SSTL18_II;
+NET "t_ddr2_dq[8]"  LOC = AH27  | IOSTANDARD = SSTL18_II;
+NET "t_ddr2_dq[9]"  LOC = AF28  | IOSTANDARD = SSTL18_II;
+NET "t_ddr2_dq[10]"  LOC = AH28  | IOSTANDARD = SSTL18_II;
+NET "t_ddr2_dq[11]"  LOC = AA28  | IOSTANDARD = SSTL18_II;
+NET "t_ddr2_dq[12]"  LOC = AG25  | IOSTANDARD = SSTL18_II;
+NET "t_ddr2_dq[13]"  LOC = AJ26  | IOSTANDARD = SSTL18_II;
+NET "t_ddr2_dq[14]"  LOC = AG28  | IOSTANDARD = SSTL18_II;
+NET "t_ddr2_dq[15]"  LOC = AB28  | IOSTANDARD = SSTL18_II;
+NET "t_ddr2_dq[16]"  LOC = AC28  | IOSTANDARD = SSTL18_II;
+NET "t_ddr2_dq[17]"  LOC = AB25  | IOSTANDARD = SSTL18_II;
+NET "t_ddr2_dq[18]"  LOC = AC27  | IOSTANDARD = SSTL18_II;
+NET "t_ddr2_dq[19]"  LOC = AA26  | IOSTANDARD = SSTL18_II;
+NET "t_ddr2_dq[20]"  LOC = AB26  | IOSTANDARD = SSTL18_II;
+NET "t_ddr2_dq[21]"  LOC = AA24  | IOSTANDARD = SSTL18_II;
+NET "t_ddr2_dq[22]"  LOC = AB27  | IOSTANDARD = SSTL18_II;
+NET "t_ddr2_dq[23]"  LOC = AA25  | IOSTANDARD = SSTL18_II;
+NET "t_ddr2_dq[24]"  LOC = AC29  | IOSTANDARD = SSTL18_II;
+NET "t_ddr2_dq[25]"  LOC = AB30  | IOSTANDARD = SSTL18_II;
+NET "t_ddr2_dq[26]"  LOC = W31   | IOSTANDARD = SSTL18_II;
+NET "t_ddr2_dq[27]"  LOC = V30   | IOSTANDARD = SSTL18_II;
+NET "t_ddr2_dq[28]"  LOC = AC30  | IOSTANDARD = SSTL18_II;
+NET "t_ddr2_dq[29]"  LOC = W29   | IOSTANDARD = SSTL18_II;
+NET "t_ddr2_dq[30]"  LOC = V27   | IOSTANDARD = SSTL18_II;
+NET "t_ddr2_dq[31]"  LOC = W27   | IOSTANDARD = SSTL18_II;
+NET "t_ddr2_dq[32]"  LOC = V29   | IOSTANDARD = SSTL18_II;
+NET "t_ddr2_dq[33]"  LOC = Y27   | IOSTANDARD = SSTL18_II;
+NET "t_ddr2_dq[34]"  LOC = Y26   | IOSTANDARD = SSTL18_II;
+NET "t_ddr2_dq[35]"  LOC = W24   | IOSTANDARD = SSTL18_II;
+NET "t_ddr2_dq[36]"  LOC = V28   | IOSTANDARD = SSTL18_II;
+NET "t_ddr2_dq[37]"  LOC = W25   | IOSTANDARD = SSTL18_II;
+NET "t_ddr2_dq[38]"  LOC = W26   | IOSTANDARD = SSTL18_II;
+NET "t_ddr2_dq[39]"  LOC = V24   | IOSTANDARD = SSTL18_II;
+NET "t_ddr2_dq[40]"  LOC = R24   | IOSTANDARD = SSTL18_II;
+NET "t_ddr2_dq[41]"  LOC = P25   | IOSTANDARD = SSTL18_II;
+NET "t_ddr2_dq[42]"  LOC = N24   | IOSTANDARD = SSTL18_II;
+NET "t_ddr2_dq[43]"  LOC = P26   | IOSTANDARD = SSTL18_II;
+NET "t_ddr2_dq[44]"  LOC = T24   | IOSTANDARD = SSTL18_II;
+NET "t_ddr2_dq[45]"  LOC = N25   | IOSTANDARD = SSTL18_II;
+NET "t_ddr2_dq[46]"  LOC = P27   | IOSTANDARD = SSTL18_II;
+NET "t_ddr2_dq[47]"  LOC = N28   | IOSTANDARD = SSTL18_II;
+NET "t_ddr2_dq[48]"  LOC = M28   | IOSTANDARD = SSTL18_II;
+NET "t_ddr2_dq[49]"  LOC = L28   | IOSTANDARD = SSTL18_II;
+NET "t_ddr2_dq[50]"  LOC = F25   | IOSTANDARD = SSTL18_II;
+NET "t_ddr2_dq[51]"  LOC = H25   | IOSTANDARD = SSTL18_II;
+NET "t_ddr2_dq[52]"  LOC = K27   | IOSTANDARD = SSTL18_II;
+NET "t_ddr2_dq[53]"  LOC = K28   | IOSTANDARD = SSTL18_II;
+NET "t_ddr2_dq[54]"  LOC = H24   | IOSTANDARD = SSTL18_II;
+NET "t_ddr2_dq[55]"  LOC = G26   | IOSTANDARD = SSTL18_II;
+NET "t_ddr2_dq[56]"  LOC = G25   | IOSTANDARD = SSTL18_II;
+NET "t_ddr2_dq[57]"  LOC = M26   | IOSTANDARD = SSTL18_II;
+NET "t_ddr2_dq[58]"  LOC = J24   | IOSTANDARD = SSTL18_II;
+NET "t_ddr2_dq[59]"  LOC = L26   | IOSTANDARD = SSTL18_II;
+NET "t_ddr2_dq[60]"  LOC = J27   | IOSTANDARD = SSTL18_II;
+NET "t_ddr2_dq[61]"  LOC = M25   | IOSTANDARD = SSTL18_II;
+NET "t_ddr2_dq[62]"  LOC = L25   | IOSTANDARD = SSTL18_II;
+NET "t_ddr2_dq[63]"  LOC = L24   | IOSTANDARD = SSTL18_II;
+NET "o_ddr2_dm[0]"  LOC = AJ31  | IOSTANDARD = SSTL18_II;
+NET "o_ddr2_dm[1]"  LOC = AE28  | IOSTANDARD = SSTL18_II;
+NET "o_ddr2_dm[2]"  LOC = Y24   | IOSTANDARD = SSTL18_II;
+NET "o_ddr2_dm[3]"  LOC = Y31   | IOSTANDARD = SSTL18_II;
+NET "o_ddr2_dm[4]"  LOC = V25   | IOSTANDARD = SSTL18_II;
+NET "o_ddr2_dm[5]"  LOC = P24   | IOSTANDARD = SSTL18_II;
+NET "o_ddr2_dm[6]"  LOC = F26   | IOSTANDARD = SSTL18_II;
+NET "o_ddr2_dm[7]"  LOC = J25   | IOSTANDARD = SSTL18_II;
+NET "t_ddr2_dqs[0]"   LOC = AA29  | IOSTANDARD = DIFF_SSTL18_II;
+NET "t_ddr2_dqs_n[0]" LOC = AA30  | IOSTANDARD = DIFF_SSTL18_II;
+NET "t_ddr2_dqs[1]"   LOC = AK28  | IOSTANDARD = DIFF_SSTL18_II;
+NET "t_ddr2_dqs_n[1]" LOC = AK27  | IOSTANDARD = DIFF_SSTL18_II;
+NET "t_ddr2_dqs[2]"   LOC = AK26  | IOSTANDARD = DIFF_SSTL18_II;
+NET "t_ddr2_dqs_n[2]" LOC = AJ27  | IOSTANDARD = DIFF_SSTL18_II;
+NET "t_ddr2_dqs[3]"   LOC = AB31  | IOSTANDARD = DIFF_SSTL18_II;
+NET "t_ddr2_dqs_n[3]" LOC = AA31  | IOSTANDARD = DIFF_SSTL18_II;
+NET "t_ddr2_dqs[4]"   LOC = Y28   | IOSTANDARD = DIFF_SSTL18_II;
+NET "t_ddr2_dqs_n[4]" LOC = Y29   | IOSTANDARD = DIFF_SSTL18_II;
+NET "t_ddr2_dqs[5]"   LOC = E26   | IOSTANDARD = DIFF_SSTL18_II;
+NET "t_ddr2_dqs_n[5]" LOC = E27   | IOSTANDARD = DIFF_SSTL18_II;
+NET "t_ddr2_dqs[6]"   LOC = H28   | IOSTANDARD = DIFF_SSTL18_II;
+NET "t_ddr2_dqs_n[6]" LOC = G28   | IOSTANDARD = DIFF_SSTL18_II;
+NET "t_ddr2_dqs[7]"   LOC = G27   | IOSTANDARD = DIFF_SSTL18_II;
+NET "t_ddr2_dqs_n[7]" LOC = H27   | IOSTANDARD = DIFF_SSTL18_II;
 # Timing: ml505_ddr2_probe runs on a PLL fed from the system DCM, so its clocks
 # (150 MHz, 150 MHz at 270 degrees, 200 MHz) get PERIOD constraints derived from
 # TS_i_clk_100. Every DDR2 pin is registered in its IOB (ODDR/IDDR or IOB flop),
@@ -325,52 +328,67 @@ NET "ddr2_dqs_n[7]" LOC = H27   | IOSTANDARD = DIFF_SSTL18_II;
 # i_clk (25 MHz) and the 150 MHz DDR2 clock with toggle handshakes; the fields
 # they carry are held still while the toggles cross. The clocks have no fixed
 # phase (PLL with internal feedback), so paths between them are not timed.
-NET "i_clk" TNM_NET = "grp_sys_clk";
+NET "w_clk" TNM_NET = "grp_sys_clk";
 NET "w_ddr2_clk0" TNM_NET = "grp_ddr2_clk0";
 TIMESPEC TS_sys_to_ddr2 = FROM "grp_sys_clk" TO "grp_ddr2_clk0" TIG;
 TIMESPEC TS_ddr2_to_sys = FROM "grp_ddr2_clk0" TO "grp_sys_clk" TIG;
 
 # SysACE CompactFlash
-NET "sysace_mpa[0]" LOC = G5 | IOSTANDARD = LVCMOS33;
-NET "sysace_mpa[1]" LOC = N7 | IOSTANDARD = LVCMOS33;
-NET "sysace_mpa[2]" LOC = N5 | IOSTANDARD = LVCMOS33;
-NET "sysace_mpa[3]" LOC = P5 | IOSTANDARD = LVCMOS33;
-NET "sysace_mpa[4]" LOC = R6 | IOSTANDARD = LVCMOS33;
-NET "sysace_mpa[5]" LOC = M6 | IOSTANDARD = LVCMOS33;
-NET "sysace_mpa[6]" LOC = L6 | IOSTANDARD = LVCMOS33;
-NET "sysace_clk"    LOC = AH17 | IOSTANDARD = LVCMOS33 | PERIOD = 30000 ps;
-NET "sysace_mpirq"  LOC = M7  | IOSTANDARD = LVCMOS33 | TIG;
-NET "sysace_cen"    LOC = M5  | IOSTANDARD = LVCMOS33;
-NET "sysace_oen"    LOC = N8  | IOSTANDARD = LVCMOS33;
-NET "sysace_wen"    LOC = R9  | IOSTANDARD = LVCMOS33;
-NET "sysace_mpd[0]"  LOC = P9 | IOSTANDARD = LVCMOS33;
-NET "sysace_mpd[1]"  LOC = T8 | IOSTANDARD = LVCMOS33;
-NET "sysace_mpd[2]"  LOC = J7 | IOSTANDARD = LVCMOS33;
-NET "sysace_mpd[3]"  LOC = H7 | IOSTANDARD = LVCMOS33;
-NET "sysace_mpd[4]"  LOC = R7 | IOSTANDARD = LVCMOS33;
-NET "sysace_mpd[5]"  LOC = U7 | IOSTANDARD = LVCMOS33;
-NET "sysace_mpd[6]"  LOC = P7 | IOSTANDARD = LVCMOS33;
-NET "sysace_mpd[7]"  LOC = P6 | IOSTANDARD = LVCMOS33;
-NET "sysace_mpd[8]"  LOC = R8 | IOSTANDARD = LVCMOS33;
-NET "sysace_mpd[9]"  LOC = L5 | IOSTANDARD = LVCMOS33;
-NET "sysace_mpd[10]" LOC = L4 | IOSTANDARD = LVCMOS33;
-NET "sysace_mpd[11]" LOC = K6 | IOSTANDARD = LVCMOS33;
-NET "sysace_mpd[12]" LOC = J5 | IOSTANDARD = LVCMOS33;
-NET "sysace_mpd[13]" LOC = T6 | IOSTANDARD = LVCMOS33;
-NET "sysace_mpd[14]" LOC = K7 | IOSTANDARD = LVCMOS33;
-NET "sysace_mpd[15]" LOC = J6 | IOSTANDARD = LVCMOS33;
+NET "o_sysace_mpa[0]" LOC = G5 | IOSTANDARD = LVCMOS33;
+NET "o_sysace_mpa[1]" LOC = N7 | IOSTANDARD = LVCMOS33;
+NET "o_sysace_mpa[2]" LOC = N5 | IOSTANDARD = LVCMOS33;
+NET "o_sysace_mpa[3]" LOC = P5 | IOSTANDARD = LVCMOS33;
+NET "o_sysace_mpa[4]" LOC = R6 | IOSTANDARD = LVCMOS33;
+NET "o_sysace_mpa[5]" LOC = M6 | IOSTANDARD = LVCMOS33;
+NET "o_sysace_mpa[6]" LOC = L6 | IOSTANDARD = LVCMOS33;
+NET "o_sysace_clk"    LOC = AH17 | IOSTANDARD = LVCMOS33 | PERIOD = 30000 ps;
+NET "i_sysace_mpirq"  LOC = M7  | IOSTANDARD = LVCMOS33 | TIG;
+NET "o_sysace_cen"    LOC = M5  | IOSTANDARD = LVCMOS33;
+NET "o_sysace_oen"    LOC = N8  | IOSTANDARD = LVCMOS33;
+NET "o_sysace_wen"    LOC = R9  | IOSTANDARD = LVCMOS33;
+NET "t_sysace_mpd[0]"  LOC = P9 | IOSTANDARD = LVCMOS33;
+NET "t_sysace_mpd[1]"  LOC = T8 | IOSTANDARD = LVCMOS33;
+NET "t_sysace_mpd[2]"  LOC = J7 | IOSTANDARD = LVCMOS33;
+NET "t_sysace_mpd[3]"  LOC = H7 | IOSTANDARD = LVCMOS33;
+NET "t_sysace_mpd[4]"  LOC = R7 | IOSTANDARD = LVCMOS33;
+NET "t_sysace_mpd[5]"  LOC = U7 | IOSTANDARD = LVCMOS33;
+NET "t_sysace_mpd[6]"  LOC = P7 | IOSTANDARD = LVCMOS33;
+NET "t_sysace_mpd[7]"  LOC = P6 | IOSTANDARD = LVCMOS33;
+NET "t_sysace_mpd[8]"  LOC = R8 | IOSTANDARD = LVCMOS33;
+NET "t_sysace_mpd[9]"  LOC = L5 | IOSTANDARD = LVCMOS33;
+NET "t_sysace_mpd[10]" LOC = L4 | IOSTANDARD = LVCMOS33;
+NET "t_sysace_mpd[11]" LOC = K6 | IOSTANDARD = LVCMOS33;
+NET "t_sysace_mpd[12]" LOC = J5 | IOSTANDARD = LVCMOS33;
+NET "t_sysace_mpd[13]" LOC = T6 | IOSTANDARD = LVCMOS33;
+NET "t_sysace_mpd[14]" LOC = K7 | IOSTANDARD = LVCMOS33;
+NET "t_sysace_mpd[15]" LOC = J6 | IOSTANDARD = LVCMOS33;
 
-# PCIe endpoint
-# NET "pcie_rxn"  LOC = AF1 | IOSTANDARD = LVDS_25;
-# NET "pcie_rxp"  LOC = AE1 | IOSTANDARD = LVDS_25;
-# NET "pcie_txn"  LOC = AE2 | IOSTANDARD = LVDS_25;
-# NET "pcie_txp"  LOC = AD2 | IOSTANDARD = LVDS_25;
-# NET "pcie_clk_p" LOC = AF4 | IOSTANDARD = LVDS_25;
-# NET "pcie_clk_n" LOC = AF3 | IOSTANDARD = LVDS_25;
-# PCIe bridge BlockRAM placement and SPLB/Bridge clock-domain-crossing
-# TIMESPECs (TS_PLB_PCIe/TS_PCIe_PLB) are specific to the PCIe bridge core's
-# instance path (e.g. "pcie_bridge/*") — copy them from the core-generated
-# UCF alongside the instantiated pcie_bridge_wrapper, not from this block.
+# PCI Express x1 endpoint (hdl/ml505_pcie.sv, Endpoint Block Plus v1.12).
+# UG347 Table 1-25: edge connector P21 reaches GTP0 of GTP_DUAL_X0Y1 (tile 118);
+# the slot's 100 MHz reference clock is MGTREFCLK_118. Transceiver pins take no
+# IOSTANDARD. PERST# goes to the CPLD, not the FPGA, so the endpoint's reset is
+# the board's own (w_rst_n). The block RAM sites for the core's retry and TLP
+# buffers are the ones EDK's plbv46_pcie uses for C_BOARD = ml505.
+NET "i_pcie_rxn"   LOC = AF1;
+NET "i_pcie_rxp"   LOC = AE1;
+NET "o_pcie_txn"   LOC = AE2;
+NET "o_pcie_txp"   LOC = AD2;
+NET "i_pcie_clk_n" LOC = AF3;
+NET "i_pcie_clk_p" LOC = AF4;
+INST "u_pcie/u_refclk_ibuf" DIFF_TERM = "TRUE";
+INST "*pcie_gt_wrapper_i/GTD[0].GT_i" LOC = GTP_DUAL_X0Y1;
+# (This x1 configuration's transmit buffer is one simple-dual-port RAM, where
+# EDK's bridge used two.)
+INST "*pcie_mim_wrapper_i/bram_tl_rx/generate_tdp2[1].ram_tdp2_inst" LOC = RAMB36_X1Y8;
+INST "*pcie_mim_wrapper_i/bram_tl_tx/generate_sdp.ram_sdp_inst"        LOC = RAMB36_X1Y7;
+INST "*pcie_mim_wrapper_i/bram_tl_rx/generate_tdp2[0].ram_tdp2_inst" LOC = RAMB36_X1Y6;
+INST "*pcie_mim_wrapper_i/bram_retry/generate_sdp.ram_sdp_inst"        LOC = RAMB36_X1Y5;
+# The reference clock; the core's PLL derives its 250 MHz core clock and the
+# 62.5 MHz trn_clk from it. They are unrelated to the board oscillator, so TRCE
+# does not time paths between them and the system clock: ml505_pcie crosses
+# with synchronized toggles and fields held stable while a request is pending.
+NET "*pcie_gt_wrapper_i/gt_refclk_out*" TNM_NET = "MGTCLK";
+TIMESPEC "TS_MGTCLK" = PERIOD "MGTCLK" 100.00 MHz HIGH 50 %;
 
 # DVI (Chrontel CH7301C transmitter, board location U17)
 # Pin locations from hdl/constraints's community ML505 UCF collection
@@ -380,27 +398,29 @@ NET "sysace_mpd[15]" LOC = J6 | IOSTANDARD = LVCMOS33;
 # iadtm_ip/units/display/ch7301c/README.md for how the chip's register
 # sequence and DDR data format were independently sourced (Xilinx's own
 # xps_tft_v2_01_a EDK reference core for this exact chip family).
-NET "dvi_reset_n" LOC = AK6  | IOSTANDARD = LVCMOS33;
-NET "dvi_clk_p"    LOC = AL11 | IOSTANDARD = LVCMOS33 | SLEW = FAST;
-NET "dvi_clk_n"    LOC = AL10 | IOSTANDARD = LVCMOS33 | SLEW = FAST;
-NET "dvi_hsync"    LOC = AM12 | IOSTANDARD = LVCMOS33 | SLEW = FAST;
-NET "dvi_vsync"    LOC = AM11 | IOSTANDARD = LVCMOS33 | SLEW = FAST;
-NET "dvi_de"       LOC = AE8  | IOSTANDARD = LVCMOS33 | SLEW = FAST;
-NET "dvi_data[0]"  LOC = AB8  | IOSTANDARD = LVCMOS33 | SLEW = FAST;
-NET "dvi_data[1]"  LOC = AC8  | IOSTANDARD = LVCMOS33 | SLEW = FAST;
-NET "dvi_data[2]"  LOC = AN12 | IOSTANDARD = LVCMOS33 | SLEW = FAST;
-NET "dvi_data[3]"  LOC = AP12 | IOSTANDARD = LVCMOS33 | SLEW = FAST;
-NET "dvi_data[4]"  LOC = AA9  | IOSTANDARD = LVCMOS33 | SLEW = FAST;
-NET "dvi_data[5]"  LOC = AA8  | IOSTANDARD = LVCMOS33 | SLEW = FAST;
-NET "dvi_data[6]"  LOC = AM13 | IOSTANDARD = LVCMOS33 | SLEW = FAST;
-NET "dvi_data[7]"  LOC = AN13 | IOSTANDARD = LVCMOS33 | SLEW = FAST;
-NET "dvi_data[8]"  LOC = AA10 | IOSTANDARD = LVCMOS33 | SLEW = FAST;
-NET "dvi_data[9]"  LOC = AB10 | IOSTANDARD = LVCMOS33 | SLEW = FAST;
-NET "dvi_data[10]" LOC = AP14 | IOSTANDARD = LVCMOS33 | SLEW = FAST;
-NET "dvi_data[11]" LOC = AN14 | IOSTANDARD = LVCMOS33 | SLEW = FAST;
-NET "dvi_gpio1"    LOC = N30  | IOSTANDARD = LVCMOS18;
-NET "dvi_*" TIG;
+NET "o_dvi_reset_n" LOC = AK6  | IOSTANDARD = LVCMOS33;
+NET "o_dvi_clk_p"    LOC = AL11 | IOSTANDARD = LVCMOS33 | SLEW = FAST;
+NET "o_dvi_clk_n"    LOC = AL10 | IOSTANDARD = LVCMOS33 | SLEW = FAST;
+NET "o_dvi_hsync"    LOC = AM12 | IOSTANDARD = LVCMOS33 | SLEW = FAST;
+NET "o_dvi_vsync"    LOC = AM11 | IOSTANDARD = LVCMOS33 | SLEW = FAST;
+NET "o_dvi_de"       LOC = AE8  | IOSTANDARD = LVCMOS33 | SLEW = FAST;
+NET "o_dvi_data[0]"  LOC = AB8  | IOSTANDARD = LVCMOS33 | SLEW = FAST;
+NET "o_dvi_data[1]"  LOC = AC8  | IOSTANDARD = LVCMOS33 | SLEW = FAST;
+NET "o_dvi_data[2]"  LOC = AN12 | IOSTANDARD = LVCMOS33 | SLEW = FAST;
+NET "o_dvi_data[3]"  LOC = AP12 | IOSTANDARD = LVCMOS33 | SLEW = FAST;
+NET "o_dvi_data[4]"  LOC = AA9  | IOSTANDARD = LVCMOS33 | SLEW = FAST;
+NET "o_dvi_data[5]"  LOC = AA8  | IOSTANDARD = LVCMOS33 | SLEW = FAST;
+NET "o_dvi_data[6]"  LOC = AM13 | IOSTANDARD = LVCMOS33 | SLEW = FAST;
+NET "o_dvi_data[7]"  LOC = AN13 | IOSTANDARD = LVCMOS33 | SLEW = FAST;
+NET "o_dvi_data[8]"  LOC = AA10 | IOSTANDARD = LVCMOS33 | SLEW = FAST;
+NET "o_dvi_data[9]"  LOC = AB10 | IOSTANDARD = LVCMOS33 | SLEW = FAST;
+NET "o_dvi_data[10]" LOC = AP14 | IOSTANDARD = LVCMOS33 | SLEW = FAST;
+NET "o_dvi_data[11]" LOC = AN14 | IOSTANDARD = LVCMOS33 | SLEW = FAST;
+NET "i_dvi_gpio1"    LOC = N30  | IOSTANDARD = LVCMOS18;
+NET "o_dvi_*" TIG;
+NET "i_dvi_*" TIG;
+NET "t_dvi_*" TIG;
 
 # DVI video I2C bus (separate from iic_scl/iic_sda's EEPROM bus)
-NET "dvi_scl" LOC = U27 | IOSTANDARD = LVCMOS18 | PULLUP;
-NET "dvi_sda" LOC = T29 | IOSTANDARD = LVCMOS18 | PULLUP;
+NET "t_dvi_scl" LOC = U27 | IOSTANDARD = LVCMOS18 | PULLUP;
+NET "t_dvi_sda" LOC = T29 | IOSTANDARD = LVCMOS18 | PULLUP;

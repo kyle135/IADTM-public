@@ -9,7 +9,7 @@ Xilinx ISE board support for the ML505 evaluation board.
 
 | Field | Value |
 | --- | --- |
-| **Status** | On hardware (2026-11-25), system clock 25 MHz with timing closed: JTAG programming, ZBT SRAM, `mips32_1x1` running firmware from a block-RAM boot ROM, character LCD, VGA output through the CH7301C, and a CPU-drawn 320 x 240 framebuffer (Mandelbrot with palette cycling). UARTs (no signal reaches the FPGA yet; see [Firmware](#firmware)), PS/2 and IIC are wired but untested on the board. DDR2 (2026-11-26): a hand-written controller at 150 MHz serves the CPU at `0xA800_0000` (the first 128 MB); the firmware's address-line, byte-lane and dense 1 MB tests pass with no errors. Ethernet and PCIe are not implemented. Open items: `HW-029`. |
+| **Status** | On hardware (2026-11-25), system clock 25 MHz with timing closed: JTAG programming, ZBT SRAM, `mips32_1x1` running firmware from a block-RAM boot ROM, character LCD, VGA output through the CH7301C, and a CPU-drawn 320 x 240 framebuffer (Mandelbrot with palette cycling). UARTs (no signal reaches the FPGA yet; see [Firmware](#firmware)), PS/2 and IIC are wired but untested on the board. DDR2 (2026-11-26): a hand-written controller at 150 MHz serves the CPU at `0xA800_0000` (the first 128 MB); the firmware's address-line, byte-lane and dense 1 MB tests pass with no errors, and since 2026-11-27 a continuous soak test of all 256 MB, reached through the TLB, runs with no errors. A PCIe x1 endpoint (BARs onto the peripherals, SRAM and DDR2) is built but not yet tried in a host. Ethernet is not implemented. Open items: `HW-029`. |
 | **Maturity** | **Stub** |
 | **Project path** | `iadtm_fpga/xilinx/ml505_xc5vlx50t/` |
 | **Board** | Xilinx/AMD ML505 evaluation board |
@@ -97,7 +97,7 @@ clock-crossing bridge on its data port.
      RS232 #1  RS232 #2  EEPROM   (also on JTAG)   16 x 2 LCD   keyboard
 
 
- JTAG USER1 (IR 0x3C2) --> ml505_jtag_debug: SRAM probe, BIST, CPU bus state, mailbox, bus trace
+ JTAG USER1 (IR 0x3C2) --> ml505_jtag_debug: SRAM probe, BIST, CPU bus state, mailboxes
  JTAG USER2 (IR 0x3C3) --> ml505_jtag_debug: DDR2 calibration, single accesses, mode registers
 
  Also in fpga_top: button debounce, LEDs and DIP switches, sysace_bist (System ACE MPU port).
@@ -138,7 +138,7 @@ APB peripherals (`hdl/ml505_apb_peripherals.sv`; the slot is address bits
 | `0x0C0` | `0xB000_00C0` | Mailbox (`ml505_apb_mailbox`) | words 0-15 at +4n; also JTAG USER1 bits 1023:512 |
 | `0x100` | `0xB000_0100` | Character LCD (`ml505_apb_lcd`) | +0x00 data ([7:0], [8] RS, [9] send the high nibble only), +0x04 status ([0] busy) |
 | `0x140` | `0xB000_0140` | PS/2 (`apb_ps2_controller`) | +0x00 data, +0x04 status ([0] RX valid, [3:1] errors), +0x08 control ([1] clear errors) |
-| `0x180` | `0xB000_0180` | Mailbox 2 (`ml505_apb_mailbox`) | words 0-15 at +4n (DDR2 test results); also JTAG USER1 bits 2576:2065 |
+| `0x180` | `0xB000_0180` | Mailbox 2 (`ml505_apb_mailbox`) | words 0-15 at +4n (DDR2 test results); also JTAG USER1 bits 1535:1024 |
 | `0x1C0` | | unused | read 0, PSLVERR |
 
 `sw/src/ml505.h` has the same map as C macros.
@@ -313,8 +313,9 @@ a corrected block for the DDR2 controller; see [DDR2](#ddr2)).
       CPU's data port to it; see [DDR2](#ddr2). **On hardware (2026-11-26):** at
       150 MHz the firmware's address-line test (offset 0 and every power of two
       to 64 MB), byte and halfword lanes, and a dense 1 MB test (two passes,
-      262,144 words each) pass with no errors. Open: a cold-start check after a
-      power cycle, sustained and full 256 MB tests, and instruction fetch.
+      262,144 words each) pass with no errors, also from a cold start
+      (2026-11-27). Since 2026-11-27 the firmware also soaks all 256 MB through
+      the TLB, continuously, with no errors. Open: instruction fetch from DDR2.
 - [x] **Gate 7 - DVI video:** Add the ML505 DVI constraints, implement video
       timing and drive the on-board DVI transmitter, then display a known
       test pattern with verified clock and data lanes.
@@ -364,6 +365,11 @@ a corrected block for the DDR2 controller; see [DDR2](#ddr2)).
 - [ ] **Gate 8 - PCI Express:** Integrate the Virtex-5 PCIe endpoint, verify
       link training and enumeration by a host, and demonstrate BAR access plus
       a controlled FPGA-to-host or host-to-FPGA data path.
+      **Built (2026-11-27), not yet tried in a host:** an x1 endpoint (Xilinx's
+      Endpoint Block Plus v1.12 around the hard PCIE_EP block) with three BARs onto
+      the board's address map; see [PCI Express](#pci-express). The image meets
+      timing and the rest of the board works with it; the link has not trained yet
+      because the board has not been in a slot with this design.
 - [ ] **Gate 9 - Full-board regression:** Run all peripheral diagnostics in one
       image, record pass/fail results, and retain the final UCF, generated-core
       constraints, bitstream identity, and hardware test procedure.
@@ -392,6 +398,13 @@ electrical standards, timing exceptions, and any jumper or PHY configuration
 notes from the source file.
 
 ## Build
+
+Since 2026-11-27 the board's RTL follows `iadtm_ip/doc/CODING_STANDARDS.md`: `fpga_top`'s
+ports carry direction prefixes (`i_`, `o_`, `t_`: `o_led`, `t_sram_dq`, `o_ddr2_a`,
+`i_pcie_rxp`...), `ml505.ucf` uses the same names, the system clock net is `w_clk`, and
+every register has a synchronous reset except the documented exceptions (reset
+synchronizers, RAMs, IOB and capture registers, the JTAG shift registers, and the pixel
+clock's video read path).
 
 ```bash
 cd iadtm_fpga/xilinx/ml505_xc5vlx50t
@@ -443,9 +456,11 @@ loads this design again.
 
 ## JTAG debug register
 
-`hdl/ml505_jtag_debug.sv` puts a 2577-bit register on the FPGA's USER1
+`hdl/ml505_jtag_debug.sv` puts a 1536-bit register on the FPGA's USER1
 instruction (IR `0x3C2`). Read it with
-`irscan xc5v.tap 0x3C2; drscan xc5v.tap 2577 0` (one hex number):
+`irscan xc5v.tap 0x3C2; drscan xc5v.tap 1536 0` (one hex number). Until
+2026-11-27 it was 2577 bits, with a 16-entry data-port trace at 2064:1024 and
+mailbox 2 at 2576:2065; the trace was removed to save 1,024 flip-flops.
 
 | Bits | Contents |
 | --- | --- |
@@ -459,10 +474,7 @@ instruction (IR `0x3C2`). Read it with
 | 495:488 | SRAM timing configuration |
 | 511:496 | `0x5A3C` |
 | 1023:512 | firmware mailbox words 0-15 (APB slot 3) |
-| 2047:1024 | data-port trace: the last 16 accepted transfers, entry k (0 newest) at 1024 + 64k as {data-port address, instruction-port address} |
-| 2063:2048 | the trace entries' write flags |
-| 2064 | the trace froze on a write to mailbox word 11 (the firmware's clear loop also writes it, so the trigger fires at start-up) |
-| 2576:2065 | firmware mailbox 2 words 0-15 (APB slot 6, the DDR2 results) |
+| 1535:1024 | firmware mailbox 2 words 0-15 (APB slot 6, the DDR2 results) |
 
 A scan that shifts in `0xA5` (drscan value `...A5`) reruns the SRAM probe, the
 BIST and then the CPU; `0xCCA6` also sets the SRAM timing configuration to
@@ -477,7 +489,7 @@ The SRAM (1 MB, 256K x 32, pipelined ZBT) was measured on the board with
 `hdl/ml505_sram_probe.sv`, which clocks it at 12.5 MHz after reset: write data
 is taken two SRAM clocks after the address, read data comes one SRAM clock after
 it, and the byte enables go with the address. The address bus follows the EDK
-board file's IBM-style numbering (`sram_a[30]` is board line A0, and word-address
+board file's IBM-style numbering (`o_sram_a[30]` is board line A0, and word-address
 bit k drives line A(k+1)); the data bus is reversed the same way, which a RAM
 does not notice, and the byte enables match the data lanes.
 
@@ -493,6 +505,50 @@ address (`0x05`, the reset value, controller `READ_LATENCY` 4) passes; at
 10 MHz the n+3 sample (`0x07`) also passes. The earlier sweep at 100 MHz, where only `0x07` passed and results
 changed from build to build, ran on an untimed clock.
 
+## PCI Express
+
+`hdl/ml505_pcie.sv` is an x1 endpoint on the edge connector (P21): GTP0 of
+`GTP_DUAL_X0Y1`, the slot's 100 MHz reference clock on `MGTREFCLK_118` (AF4/AF3),
+2.5 GT/s. The PCIe logic is Xilinx's Endpoint Block Plus v1.12
+(`endpoint_blk_plus_v1_12x1`), read in place from the ISE install's EDK
+`block_plus_v1_12_a` pcore (Xilinx-licensed source, not copied into the repository;
+the Makefile adds it to the XST project). CoreGen's `pcie_blk_plus_v1_15` would not
+generate HDL in batch mode. The block RAM sites for its buffers are the ones EDK's
+`plbv46_pcie` uses for the ML505.
+
+| BAR | Size | Maps to (physical) | Contents |
+| --- | --- | --- | --- |
+| 0 | 64 KB | `0x1000_0000` | APB peripherals, both mailboxes (CPU mailbox at +0xC0) |
+| 1 | 1 MB | `0x0000_0000` | ZBT SRAM (the top 64 KB is the CPU's `.data`, `.bss` and stack) |
+| 2/3 | 256 MB, 64-bit, prefetchable | `0x2000_0000` | All of the DDR2 |
+
+IDs: vendor `10EE`, device `0007`, subsystem `10EE:0505`, class `0x058000` (memory
+controller, other); 128-byte max payload; no interrupts.
+
+`hdl/ml505_pcie_tlp.sv` serves the BARs on the core's 62.5 MHz TRN interface, one TLP
+at a time: memory writes (byte enables split into word, halfword or byte
+transfers), memory reads up to 32 DW answered with one CplD, a UR completion for
+other non-posted requests, and messages and stray completions dropped. Its accesses
+cross to the system clock with toggle handshakes and become the second master on
+`hdl/ml505_ahb_arb2.sv`, which shares the data bus with the CPU: when the PCIe side
+asks, it lets the CPU's current data phase finish, holds the CPU's next address
+phase aside, runs the PCIe transfer and replays the held one. A testbench with the
+core replaced by a TLP model (3,000 random TLPs per seed, five seeds, against a CPU
+model making back-to-back pipelined transfers into memory with random wait states)
+passes with no errors.
+
+JTAG USER1 bits 1663:1536 hold the endpoint's status: [0] link up, [1] TRN out of
+reset, [2] PLL locked, [3] clock locked, [6:4] link power state, [7] bus master
+enabled, [15:8] bus, [20:16] device, [23:21] function, [39:24] command register,
+[55:40] link status, then counts of memory writes, memory reads, UR completions and
+dropped TLPs, and the signature `0xE5` in [127:120].
+
+In a PC the board takes 5 V from J15 (the disk-drive connector); never connect the
+power brick at the same time (UG347). PERST# goes to the CPLD, not the FPGA, so the
+endpoint uses the board's own reset. The BIOS enumerates once at power-up, so after
+loading the bitstream over JTAG the host must be warm-rebooted (the board stays
+powered and configured) or its PCIe bus rescanned.
+
 ## Clocks and timing
 
 Until 2026-11-25 the UCF's `TIMESPEC TS_i_clk = PERIOD "i_clk" ...` named a
@@ -505,7 +561,7 @@ nets and its result and exception-flag outputs) 25 system clocks, as the
 `qmtech_ep4cgx150` SDC does with `set_multicycle_path -setup 25`.
 
 Two DCMs divide the 100 MHz oscillator (`i_clk_100`) by 4 on CLKDV: `u_sys_dcm`
-for the 25 MHz system clock `i_clk` and `u_dvi_dcm` for the 25 MHz pixel clock
+for the 25 MHz system clock `w_clk` (`i_clk` before 2026-11-27) and `u_dvi_dcm` for the 25 MHz pixel clock
 (the earlier CLKFX output was below the DCM's 32 MHz CLKFX minimum). They are
 separate clocks, crossed in the framebuffer by its dual-clock RAMs. Reset waits
 for the system DCM to lock. The FPU's result and exception-flag nets carry
@@ -516,12 +572,24 @@ constrained and the boot ROM in block RAM, timing closes at 25 MHz: worst path
 35.8 ns of 40 ns, pixel clock 15.1 ns. `CLK_FREQ` (UART baud, LCD timing, IIC
 rate) and the firmware's `DELAY_LOOPS_PER_US` follow the 25 MHz clock.
 
+Since 2026-11-27 the CPU's register files are LUT RAM on ISE builds: the GPRs
+(`registers.sv`, four byte-lane arrays with three read ports) and the FPRs
+(`coprocessor_1.sv`, one write port) had a reset loop that made XST build them as
+3,072 flip-flops with 32:1 read multiplexers. Without the reset they start at zero
+after configuration (their INIT value), not after a later reset. With the palette
+in block RAM and the JTAG bus trace removed, LUT use fell from 25,751 (89%) to
+21,009 (72%); 40 RAMB36 and 5 RAMB18 are used. The FPU's paths now start and end
+at the FPR RAMs as well as flip-flops, so `TS_fpu_multicycle` runs FROM and TO the
+group `fpu_sources` (`FFS RAMS`); with the old `FFS` group those paths were timed
+as single cycles (224 ns). Timing closes at 39.1 ns of 40 on the system clock,
+6.51 ns of 6.67 on the DDR2 clock, and 266.7 ns of 1 us on the FPU paths.
+
 The DDR2 controller has its own clocks from `u_ddr2_pll`, a PLL fed by the
 system DCM's 100 MHz CLK0 (VCO 600 MHz): 150 MHz, the same at 270 degrees, and
 200 MHz for IDELAYCTRL. Their PERIOD constraints are derived from
 `TS_i_clk_100`; the 150 MHz domain closes at 6.5 ns of 6.67. The CPU reaches it
 through `ml505_ahb_ddr2`, whose toggle handshakes cross between the clocks, and
-the UCF ignores timing between `i_clk` and the DDR2 clock (`TS_sys_to_ddr2`,
+the UCF ignores timing between `w_clk` and the DDR2 clock (`TS_sys_to_ddr2`,
 `TS_ddr2_to_sys`).
 
 ## Firmware
@@ -554,8 +622,7 @@ written a byte at a time.
 reached, words 2-3 and 9-14 the SRAM results), runs a 960 KB SRAM test from the
 CPU, then a DDR2 test (results in mailbox 2: word 0 `0xDD220002` when done, word 1
 the failing address lines, words 2-3 the byte and halfword lanes, words 4-6 the
-dense 1 MB test, words 8-13 the first address-line failures), shows `ML505 DDR2
-ok` or `FAIL` on the LCD's first line, writes a banner on its second line, sends one on both UARTs at 115200 8N1, echoes
+dense 1 MB test), shows `ML505 DDR2 ok` or `FAIL` on the LCD's first line, writes a banner on its second line, sends one on both UARTs at 115200 8N1, echoes
 UART 0, shows PS/2 bytes on the LCD, draws a Q4.12 fixed-point Mandelbrot set in
 the framebuffer (mailbox word 15 counts rows), and then rotates its palette once
 per frame during vertical blank (word 15 counts on). On the board it passes the SRAM test
@@ -565,6 +632,21 @@ USB-RS232 cable needs a null-modem adapter. Even with one, a boundary-scan sampl
 showed `uart1_rx` never leaving idle while the PC transmitted, so the fault is
 in the cable path. Parked; the next check is a pin 2-3 loopback on the cable
 alone.
+
+In its main loop the firmware also soaks the whole 256 MB of DDR2, one 4 KB page
+per loop so the palette, PS/2 and UART keep running. Physical `0x2000_0000` is
+above kseg1's reach, so it maps the DDR2 through the TLB: the 16 entries (one 4 KB
+page each, in the R3000 layout: Index [13:8], EntryLo PFN [31:12] and N/D/V/G
+[11:8]) map a 64 KB window at kseg2 `0xC000_0000`, moved every 16 pages. Each pass
+writes every word, then reads every word back, so each word waits about 40 s on
+refresh alone; the pattern depends on the address and the pass, and odd passes
+write the complement. Mailbox 2 words 7-11 hold passes, errors, progress (the byte
+offset, bit 31 set while reading), the first failing offset and the failing bits;
+the LCD's first line shows `DDR2 ok pass N` or `DDR2 FAIL pass N`. The address-line
+test also covers offset 2^27 (the upper 128 MB, through the TLB) and checks that a
+word reads the same through kseg1 and through the TLB (word 1 bit 1). An exception
+now records its vector (`0x200` or `0x380`), BadVAddr, Cause and EPC in mailbox 2
+words 12-15 before the core stops.
 
 ## DDR2
 
@@ -576,7 +658,7 @@ The SODIMM (`MT4HTF3264HY-53EB4`, 256 MB, one rank) is four MT47H32M16 parts
 `$(XILINX_ISE_HOME)/../EDK/board/Xilinx/boards/Xilinx_ML505/data/Xilinx_ML505_v2_2_0.xbd`.
 Its DDR2 address and bank ports use IBM bit numbering (bit 0 = MSB), as its SRAM
 ports do: port `DDR2_DDR_ADDR0` is the DRAM's A12 and `DDR2_DDR_BANKADDR0` is BA1,
-so `ddr2_a[k]` takes port `ADDR(12-k)` and `ddr2_ba[k]` takes `BANKADDR(1-k)`.
+so `o_ddr2_a[k]` takes port `ADDR(12-k)` and `o_ddr2_ba[k]` takes `BANKADDR(1-k)`.
 Taking the port names as A0/BA0 passed every read/write test at column 0, because
 a permuted row address is harmless, but sent mode-register writes to the wrong
 bits (MR `0x0432` arrived with reserved burst length and CAS latency and test mode
@@ -650,18 +732,26 @@ status. Scans that start with:
 | 1319:1312 | JTAG accesses finished (wraps) |
 
 The burst at 1279:1024 is overwritten by every CPU read, so it is only meaningful
-while the CPU is not using the DDR2 (the firmware's DDR2 test runs for a few
-seconds after configuration).
+while the CPU is not using the DDR2. The firmware's soak test now uses the DDR2
+continuously, so with the standard firmware the burst shows whatever the CPU read
+last.
 
 **On the board (2026-11-26).** The calibration reads all eight lanes with no bit
 errors. The firmware's tests pass: the address-line test (offset 0 and every power
 of two to 64 MB, all written before any is read), byte and halfword lanes
 (`0x44332211`, `0xBEEF2211`), and a dense 1 MB test (two passes of 262,144 words,
-the second complemented). Not yet done: a cold-start check after a power cycle
-with this design, sustained or full 256 MB tests, the upper 128 MB (TLB only), and
+the second complemented). They pass from a cold start too (2026-11-27). Since
+2026-11-27 the firmware's soak test covers all 256 MB through the TLB (see
+[Firmware](#firmware)); full passes complete with no errors. Not yet done:
 instruction fetch from DDR2.
 
 Two faults outside the DDR2 path were found on the way: the board file's IBM
 numbering above, and the CPU's shifter, which on ISE builds could only shift by
 0-7 (`fixed_point_shift_rotate` had a fixed 3-bit shift amount meant for an 8-bit
 datapath), so the firmware's `1 << k` addresses aliased for k of 8 or more.
+The soak test then found a third, in XST: on ISE builds every TLB-mapped data
+access went to physical page 0 plus the page offset. The TLB found the entry, but
+XST 14.7 synthesized `memory_management_unit`'s lookup with the physical page
+number stuck at 0 (it reported all 320 PFN register bits of the data MMU as
+unconnected); simulating XST's netlist of the module alone reproduced it, and the
+lookup is now written differently under `XILINX_ISE` (`BUG-061`).

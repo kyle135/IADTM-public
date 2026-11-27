@@ -30,17 +30,26 @@
  *
  * DDR2 results go to the second mailbox (APB slot 6, also on the JTAG register):
  *
- *   MBOX2(0) 0xDD220001 test started, 0xDD220002 finished
- *   MBOX2(1) address-line test: bit k set if the word at byte offset 2^k (k 2-26)
- *            read back wrong; bit 0 if the word at offset 0 did (0 = pass)
+ *   MBOX2(0) 0xDD220001 quick test started, 0xDD220002 quick test finished
+ *            (the soak test then runs in the main loop)
+ *   MBOX2(1) address-line test: bit k set if the word at byte offset 2^k (k 2-27)
+ *            read back wrong; bit 0 if the word at offset 0 did; bit 1 if the same
+ *            word reached through kseg1 and through the TLB differed (0 = pass).
+ *            Offsets up to 2^26 go through kseg1, 2^27 through the TLB.
  *   MBOX2(2) byte lanes: bytes 0x11-0x44 stored one at a time, read as a word
  *            (expect 0x44332211)
  *   MBOX2(3) then halfword 0xBEEF stored to the upper half (expect 0xBEEF2211)
  *   MBOX2(4) dense test errors over the first DDR2_TEST_WORDS words, two passes
  *   MBOX2(5) first failing byte offset, or 0xFFFFFFFF
  *   MBOX2(6) OR of (expected ^ read) over the failing words
- *   MBOX2(7) words tested per pass
- *   MBOX2(8-13) the first three address-line failures: offset, then word read
+ *   MBOX2(7) soak: full 256 MB passes completed (each writes every word, then
+ *            reads every word back; the pattern changes every pass)
+ *   MBOX2(8) soak: errors, all passes
+ *   MBOX2(9) soak: progress, the byte offset being worked on; bit 31 set while reading
+ *   MBOX2(10) soak: first failing byte offset, or 0xFFFFFFFF
+ *   MBOX2(11) soak: OR of (expected ^ read) over the failing words
+ *   MBOX2(12-15) written by an exception (crt0.S): vector 0x200 or 0x380, BadVAddr,
+ *            Cause, EPC
  */
 #include <stdint.h>
 #include "ml505.h"
@@ -54,6 +63,26 @@ static void delay_us(uint32_t us)
 {
     for (volatile uint32_t i = 0; i < us * DELAY_LOOPS_PER_US; i++)
         ;
+}
+
+/* ---------------------------------------------------------------- TLB */
+
+/* Write TLB entry `index`: the 4 KB page at virtual `va` maps to physical `pa`,
+   global, valid, writable and uncached. */
+static void tlb_map(uint32_t index, uint32_t va, uint32_t pa)
+{
+    const uint32_t hi = va & ~(TLB_PAGE_BYTES - 1u);        /* ASID 0 */
+    const uint32_t lo = (pa & ~(TLB_PAGE_BYTES - 1u)) | TLB_LO_N | TLB_LO_D | TLB_LO_V | TLB_LO_G;
+    __asm__ volatile(
+        ".set push\n\t.set noreorder\n\t"
+        "mtc0  %0, $0\n\t"          /* Index    */
+        "mtc0  %1, $10\n\t"         /* EntryHi  */
+        "mtc0  %2, $2\n\t"          /* EntryLo0 */
+        "nop\n\tnop\n\t"
+        "tlbwi\n\t"
+        "nop\n\tnop\n\tnop\n\tnop\n\t"
+        ".set pop"
+        : : "r"(TLB_INDEX(index)), "r"(hi), "r"(lo) : "memory");
 }
 
 /* ---------------------------------------------------------------- DDR2 */
@@ -78,23 +107,26 @@ static void ddr2_test(void)
     d[0] = 0xA5A5A5A5u;
     for (uint32_t k = 2; k < 27; k++)
         d[(1u << k) / 4u] = 0x5A000000u | k;
-    uint32_t nfail = 0;
-    uint32_t got = d[0];
-    if (got != 0xA5A5A5A5u) {
+    /* Offset 2^27, the upper 128 MB, only through the TLB: entry 0 maps it at kseg2,
+       entry 1 maps offset 0 there too. */
+    volatile uint32_t *const hi  = (volatile uint32_t *)KSEG2;
+    volatile uint32_t *const lo0 = (volatile uint32_t *)(KSEG2 + TLB_PAGE_BYTES);
+    tlb_map(0, KSEG2, ML505_DDR2_PHYS_ALL + (1u << 27));
+    tlb_map(1, KSEG2 + TLB_PAGE_BYTES, ML505_DDR2_PHYS_ALL);
+    hi[0] = 0x5A00001Bu;
+    if (d[0] != 0xA5A5A5A5u)
         bad |= 1u;
-        MBOX2(8) = 0; MBOX2(9) = got; nfail = 1;
-    }
-    for (uint32_t k = 2; k < 27; k++) {
-        got = d[(1u << k) / 4u];
-        if (got != (0x5A000000u | k)) {
+    for (uint32_t k = 2; k < 27; k++)
+        if (d[(1u << k) / 4u] != (0x5A000000u | k))
             bad |= 1u << k;
-            if (nfail < 3) {
-                MBOX2(8 + 2u * nfail) = 1u << k;
-                MBOX2(9 + 2u * nfail) = got;
-                nfail++;
-            }
-        }
-    }
+    if (hi[0] != 0x5A00001Bu)
+        bad |= 1u << 27;
+    /* The same word through kseg1 and through the TLB, both ways. */
+    if (lo0[0] != 0xA5A5A5A5u)
+        bad |= 2u;
+    lo0[129] = 0xC3C3A55Au;
+    if (d[129] != 0xC3C3A55Au)
+        bad |= 2u;
     MBOX2(1) = bad;
 
     /* Byte and halfword lanes, at byte offset 64. */
@@ -123,8 +155,66 @@ static void ddr2_test(void)
     MBOX2(4) = errors;
     MBOX2(5) = first;
     MBOX2(6) = diff;
-    MBOX2(7) = DDR2_TEST_WORDS;
+    MBOX2(10) = 0xFFFFFFFFu;
     MBOX2(0) = 0xDD220002u;
+}
+
+/* Soak: all 256 MB through the TLB, one 4 KB page per call so the main loop keeps
+   running (a page takes about 0.6 ms, less than vertical blank). Each pass writes
+   every word, then reads every word back, so each word waits a full half pass
+   (about 40 s) on refresh alone. The pattern depends on the word's address and the
+   pass, and odd passes use the complement, so every bit is written as 0 and 1. */
+#define DDR2_SOAK_PAGES (ML505_DDR2_ALL_BYTES / TLB_PAGE_BYTES)
+
+static uint32_t soak_pass, soak_page, soak_reading, soak_errors, soak_first, soak_diff;
+
+static uint32_t soak_pattern(uint32_t word, uint32_t pass)
+{
+    const uint32_t seed = (pass >> 1) * 0x6D2B79F5u;
+    return ((word * 0x9E3779B1u) ^ seed) ^ ((pass & 1u) ? 0xFFFFFFFFu : 0u);
+}
+
+/* Returns 1 when a pass finishes. */
+static uint32_t ddr2_soak_step(void)
+{
+    const uint32_t slot = soak_page % TLB_ENTRIES;
+    if (slot == 0)                        /* map the next 64 KB window, all 16 entries */
+        for (uint32_t n = 0; n < TLB_ENTRIES; n++)
+            tlb_map(n, KSEG2 + n * TLB_PAGE_BYTES,
+                    ML505_DDR2_PHYS_ALL + (soak_page + n) * TLB_PAGE_BYTES);
+
+    volatile uint32_t *const p = (volatile uint32_t *)(KSEG2 + slot * TLB_PAGE_BYTES);
+    const uint32_t base = soak_page * (TLB_PAGE_BYTES / 4u);
+    MBOX2(9) = (soak_reading << 31) | (soak_page * TLB_PAGE_BYTES);
+    if (!soak_reading) {
+        for (uint32_t j = 0; j < TLB_PAGE_BYTES / 4u; j++)
+            p[j] = soak_pattern(base + j, soak_pass);
+    } else {
+        for (uint32_t j = 0; j < TLB_PAGE_BYTES / 4u; j++) {
+            const uint32_t want = soak_pattern(base + j, soak_pass);
+            const uint32_t got  = p[j];
+            if (got != want) {
+                if (soak_errors == 0)
+                    soak_first = 4u * (base + j);
+                soak_errors++;
+                soak_diff |= got ^ want;
+            }
+        }
+        MBOX2(8) = soak_errors;
+        MBOX2(10) = soak_errors ? soak_first : 0xFFFFFFFFu;
+        MBOX2(11) = soak_diff;
+    }
+
+    if (++soak_page < DDR2_SOAK_PAGES)
+        return 0;
+    soak_page = 0;
+    if (!soak_reading) {
+        soak_reading = 1;
+        return 0;
+    }
+    soak_reading = 0;
+    MBOX2(7) = ++soak_pass;
+    return 1;
 }
 
 /* ---------------------------------------------------------------- SRAM */
@@ -297,6 +387,18 @@ static char hex_digit(uint32_t v)
     return (char)(v < 10u ? '0' + v : 'A' + v - 10u);
 }
 
+static void lcd_dec(uint32_t v)
+{
+    char buf[10];
+    uint32_t n = 0;
+    do {
+        buf[n++] = (char)('0' + v % 10u);
+        v /= 10u;
+    } while (v && n < sizeof buf);
+    while (n)
+        lcd_char(buf[--n]);
+}
+
 int main(void)
 {
     /* A JTAG rerun restarts the CPU but not the mailbox: clear old results. */
@@ -334,6 +436,13 @@ int main(void)
             MBOX(15) = 240u + phase;
             while (FB_CONTROL & FB_STATUS_VBLANK)
                 ;
+        }
+
+        if (ddr2_soak_step()) {             /* a full 256 MB pass finished */
+            lcd_goto(0, 0);
+            lcd_puts((soak_errors | MBOX2(1) | MBOX2(4)) ? "DDR2 FAIL pass " : "DDR2 ok pass ");
+            lcd_dec(soak_pass);
+            lcd_puts("  ");
         }
 
         uint32_t st = PS2_STATUS;

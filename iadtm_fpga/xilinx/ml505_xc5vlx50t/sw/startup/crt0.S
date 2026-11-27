@@ -3,9 +3,26 @@
  *
  * Sets up the stack, copies .data from the ROM to SRAM, zeroes .bss and calls main.
  * The BEV exception vectors sit at fixed offsets from the reset vector, so they are
- * reserved here: an exception stops the core at its vector, and the firmware's
- * mailbox shows how far it got.
+ * reserved here: an exception records which vector it took (0x200 or 0x380),
+ * BadVAddr, Cause and EPC in mailbox 2 words 12-15 (APB slot 6, also on JTAG
+ * USER1), then stops the core at its vector.
  */
+
+/* Mailbox 2 is at kseg1 0xB000_0180; words 12-15 are at +0x30. */
+.macro record_exception vec
+    lui   $k0, 0xB000
+    li    $k1, \vec
+    sw    $k1, 0x1B0($k0)
+    mfc0  $k1, $8               /* BadVAddr */
+    nop
+    sw    $k1, 0x1B4($k0)
+    mfc0  $k1, $13              /* Cause    */
+    nop
+    sw    $k1, 0x1B8($k0)
+    mfc0  $k1, $14              /* EPC      */
+    nop
+    sw    $k1, 0x1BC($k0)
+.endm
 .set noreorder
 .set noat
 
@@ -46,11 +63,15 @@ park:
 .org 0x200                      /* TLB refill (Status.BEV = 1)                 */
 .globl exc_tlb_refill
 exc_tlb_refill:
-    b     exc_tlb_refill
+    record_exception 0x200
+1:
+    b     1b
     nop
 
 .org 0x380                      /* general exception                           */
 .globl exc_general
 exc_general:
-    b     exc_general
+    record_exception 0x380
+1:
+    b     1b
     nop
