@@ -12,7 +12,18 @@
 //      ip/pcie_avmm/gx75_pcie) with BAR0 on gx75_bar0_regs. Stage 3 adds the
 //      hand-written DDR2 controller (gx75_ddr2_controller, 150 MHz), driven
 //      from the host through BAR0, with the 1 GiB DDR2 visible through BAR2
-//      (256 MiB, paged by a BAR0 register) via gx75_ddr2_port. Everything reports through a virtual JTAG
+//      (256 MiB, paged by a BAR0 register) via gx75_ddr2_port. Stage 4 adds a
+//      mips32_1x1 CPU on 12.5 MHz (gx75_pcie_pll c2; see there for why):
+//
+//      CPU physical map (data port; the instruction port sees only the RAMs):
+//          0x0000_0000 - 0x0001_FFFF  128 KiB program RAM (block RAM)
+//          0x0800_0000 - 0x0FFF_FFFF  DDR2, first 128 MiB (kseg1 0xA800_0000)
+//          0x1000_0000 - 0x1000_00FF  mailbox, 64 words (host: BAR0 0x3000)
+//          0x1FC0_0000 - 0x1FC0_3FFF  16 KiB boot ROM (sw/fw/boot_rom.hex)
+//          0x2000_0000 - 0x5FFF_FFFF  DDR2, all 1 GiB (through the TLB)
+//      Anything else reads 0 and ignores writes. The host holds the CPU in
+//      reset with BAR0 0x2038 = 0. The CPU and the host's BAR2 window share the
+//      DDR2 controller through gx75_ddr2_arb. Everything reports through a virtual JTAG
 //      debug register as well.
 //
 //      The J10 oscillator is the reference. The schematic calls it 27 MHz (Y2),
@@ -95,7 +106,7 @@ module gx75_bringup_top
     // Local parameters
     //-----------------------------------------------------------------------------------
     localparam [31:0] MAGIC     = 32'h4758_3735;  // "GX75"
-    localparam [39:0] BUILD_TAG = 40'h04_2026_1127;
+    localparam [39:0] BUILD_TAG = 40'h05_2026_1127;
     localparam [4:0]  LTSSM_L0  = 5'h0F;
 
     //-----------------------------------------------------------------------------------
@@ -157,6 +168,48 @@ module gx75_bringup_top
     wire [29:0]   w_bus_addr;
     wire [63:0]   w_bus_wdata, w_bus_rdata;
     wire [7:0]    w_bus_be;
+    wire          w_bus_done;
+    wire          w_host_valid, w_host_write, w_host_pop, w_host_rvalid;
+    wire [29:0]   w_host_addr;
+    wire [63:0]   w_host_wdata;
+    wire [7:0]    w_host_be;
+
+    //-----------------------------------------------------------------------------------
+    // Local nets: stage 4 (CPU)
+    //-----------------------------------------------------------------------------------
+    wire          w_cpu_clk;                      // 12.5 MHz from u_pcie_pll
+    reg  [2:0]    r_cpu_rst = 3'd0;               // run, synchronized (CPU clock)
+    wire          w_cpu_rst_n = r_cpu_rst[2];
+    wire          w_cpu_run;
+    wire          i_HSEL, i_HWRITE, d_HSEL, d_HWRITE;
+    wire [31:0]   i_HADDR, i_HWDATA, d_HADDR, d_HWDATA;
+    wire [2:0]    i_HSIZE, d_HSIZE;
+    wire [1:0]    i_HTRANS, d_HTRANS;
+    wire [3:0]    i_HPROT, d_HPROT;
+    wire [31:0]   i_HRDATA, d_HRDATA;
+    wire          i_HREADY, d_HREADY;
+    wire [31:0]   w_rom_i_rdata, w_rom_d_rdata, w_ram_i_rdata, w_ram_d_rdata, w_mb_rdata, w_dd_rdata;
+    wire          w_rom_d_ready, w_ram_d_ready, w_mb_ready, w_dd_ready;
+    wire          w_cpu_req, w_cpu_write, w_cpu_ack;
+    wire [29:0]   w_cpu_addr;
+    wire [63:0]   w_cpu_wdata, w_cpu_rdata;
+    wire [7:0]    w_cpu_be;
+    wire [5:0]    w_mb_haddr;
+    wire          w_mb_hwe;
+    wire [31:0]   w_mb_hwdata, w_mb_hq;
+
+    // Address decode (physical addresses)
+    wire w_i_rom = (i_HADDR[31:14] == 18'h07F00);
+    wire w_i_ram = (i_HADDR[31:17] == 15'd0);
+    wire w_d_rom = d_HSEL & (d_HADDR[31:14] == 18'h07F00);
+    wire w_d_ram = d_HSEL & (d_HADDR[31:17] == 15'd0);
+    wire w_d_mb  = d_HSEL & (d_HADDR[31:8]  == 24'h1000_00);
+    wire w_d_lo  = (d_HADDR[31:27] == 5'b0_0001);                 // 0x0800_0000 - 0x0FFF_FFFF
+    wire w_d_hi  = (d_HADDR[31:29] == 3'b001) | (d_HADDR[31:29] == 3'b010); // 0x2000_0000 - 0x5FFF_FFFF
+    wire w_d_dd  = d_HSEL & (w_d_lo | w_d_hi);
+    wire [29:0] w_d_dd_addr = w_d_lo ? {3'd0, d_HADDR[26:0]} : (d_HADDR[29:0] - 30'h2000_0000);
+    reg  [1:0] r_i_sel;                           // Instruction data phase: 1 ROM, 2 RAM
+    reg  [2:0] r_d_sel;                           // Data data phase: 1 ROM, 2 RAM, 3 mailbox, 4 DDR2
     reg  [1:0]    r_ddr_s1 = 2'd0, r_ddr_s2 = 2'd0;   // init done, locked (J10 domain)
 
     // test_in settings from Altera's c4gx_gen1x4 example: FPGA mode, compliance
@@ -202,6 +255,7 @@ module gx75_bringup_top
         .i_areset   ( 1'b0          ),
         .o_clk_50m  ( w_clk_50m     ),
         .o_clk_125m ( w_clk_125m    ),
+        .o_clk_12m5 ( w_cpu_clk     ),
         .o_locked   ( w_pll_locked  ));
 
     altgxb_reconfig u_reconfig
@@ -337,6 +391,7 @@ module gx75_bringup_top
         .i_bus_wdata ( w_bus_wdata     ),
         .i_bus_be    ( w_bus_be        ),
         .o_bus_pop   ( w_bus_pop       ),
+        .o_bus_done  ( w_bus_done      ),
         .o_bus_rvalid( w_bus_rvalid    ),
         .o_bus_rdata ( w_bus_rdata     ),
         .ddr2_a      ( O_DDR2_A        ),
@@ -366,14 +421,109 @@ module gx75_bringup_top
         .o_av_readdatavalid ( w_bar2_readdatavalid ),
         .i_page             ( w_ddr_page           ),
         .i_ddr_clk          ( w_ddr_clk0           ),
-        .o_bus_valid        ( w_bus_valid          ),
-        .o_bus_write        ( w_bus_write          ),
-        .o_bus_addr         ( w_bus_addr           ),
-        .o_bus_wdata        ( w_bus_wdata          ),
-        .o_bus_be           ( w_bus_be             ),
-        .i_bus_pop          ( w_bus_pop            ),
-        .i_bus_rvalid       ( w_bus_rvalid         ),
+        .o_bus_valid        ( w_host_valid         ),
+        .o_bus_write        ( w_host_write         ),
+        .o_bus_addr         ( w_host_addr          ),
+        .o_bus_wdata        ( w_host_wdata         ),
+        .o_bus_be           ( w_host_be            ),
+        .i_bus_pop          ( w_host_pop           ),
+        .i_bus_rvalid       ( w_host_rvalid        ),
         .i_bus_rdata        ( w_bus_rdata          ));
+
+    gx75_ddr2_arb u_ddr2_arb
+    (   .clk0          ( w_ddr_clk0    ),
+        .i_rst_n       ( w_ddr_locked  ),
+        .i_cpu_req     ( w_cpu_req     ),
+        .i_cpu_write   ( w_cpu_write   ),
+        .i_cpu_addr    ( w_cpu_addr    ),
+        .i_cpu_wdata   ( w_cpu_wdata   ),
+        .i_cpu_be      ( w_cpu_be      ),
+        .o_cpu_ack     ( w_cpu_ack     ),
+        .o_cpu_rdata   ( w_cpu_rdata   ),
+        .i_host_valid  ( w_host_valid  ),
+        .i_host_write  ( w_host_write  ),
+        .i_host_addr   ( w_host_addr   ),
+        .i_host_wdata  ( w_host_wdata  ),
+        .i_host_be     ( w_host_be     ),
+        .o_host_pop    ( w_host_pop    ),
+        .o_host_rvalid ( w_host_rvalid ),
+        .o_bus_valid   ( w_bus_valid   ),
+        .o_bus_write   ( w_bus_write   ),
+        .o_bus_addr    ( w_bus_addr    ),
+        .o_bus_wdata   ( w_bus_wdata   ),
+        .o_bus_be      ( w_bus_be      ),
+        .i_bus_pop     ( w_bus_pop     ),
+        .i_bus_done    ( w_bus_done    ),
+        .i_bus_rvalid  ( w_bus_rvalid  ),
+        .i_bus_rdata   ( w_bus_rdata   ));
+
+    //-----------------------------------------------------------------------------------
+    // Module instantiations: CPU
+    //-----------------------------------------------------------------------------------
+    mips32_1x1 #(.ADDR_BITS(32), .DATA_BITS(32)) u_cpu
+    (   .clk      ( w_cpu_clk   ),
+        .rst_n    ( w_cpu_rst_n ),
+        .i_HSEL   ( i_HSEL      ), .i_HADDR ( i_HADDR ), .i_HWRITE ( i_HWRITE ), .i_HSIZE ( i_HSIZE ),
+        .i_HTRANS ( i_HTRANS    ), .i_HPROT ( i_HPROT ), .i_HWDATA ( i_HWDATA ),
+        .i_HRDATA ( i_HRDATA    ), .i_HREADY( i_HREADY), .i_HRESP  ( 2'b00    ),
+        .d_HSEL   ( d_HSEL      ), .d_HADDR ( d_HADDR ), .d_HWRITE ( d_HWRITE ), .d_HSIZE ( d_HSIZE ),
+        .d_HTRANS ( d_HTRANS    ), .d_HPROT ( d_HPROT ), .d_HWDATA ( d_HWDATA ),
+        .d_HRDATA ( d_HRDATA    ), .d_HREADY( d_HREADY), .d_HRESP  ( 2'b00    ));
+
+    gx75_ahb_ram #(.AW(12), .WRITABLE(0), .INIT_FILE("../sw/fw/boot_rom.hex")) u_boot_rom
+    (   .clk ( w_cpu_clk ), .rst_n ( w_cpu_rst_n ),
+        .i_HSEL ( w_i_rom ), .i_HTRANS ( i_HTRANS ), .i_HADDR ( i_HADDR ), .i_HRDATA ( w_rom_i_rdata ),
+        .d_HSEL ( w_d_rom ), .d_HWRITE ( d_HWRITE ), .d_HTRANS ( d_HTRANS ), .d_HSIZE ( d_HSIZE ),
+        .d_HADDR ( d_HADDR ), .d_HWDATA ( d_HWDATA ), .d_HREADY ( d_HREADY ),
+        .d_HRDATA ( w_rom_d_rdata ), .d_HREADYOUT ( w_rom_d_ready ));
+
+    gx75_ahb_ram #(.AW(15), .WRITABLE(1), .INIT_FILE("")) u_prog_ram
+    (   .clk ( w_cpu_clk ), .rst_n ( w_cpu_rst_n ),
+        .i_HSEL ( w_i_ram ), .i_HTRANS ( i_HTRANS ), .i_HADDR ( i_HADDR ), .i_HRDATA ( w_ram_i_rdata ),
+        .d_HSEL ( w_d_ram ), .d_HWRITE ( d_HWRITE ), .d_HTRANS ( d_HTRANS ), .d_HSIZE ( d_HSIZE ),
+        .d_HADDR ( d_HADDR ), .d_HWDATA ( d_HWDATA ), .d_HREADY ( d_HREADY ),
+        .d_HRDATA ( w_ram_d_rdata ), .d_HREADYOUT ( w_ram_d_ready ));
+
+    gx75_mailbox u_mailbox
+    (   .clk ( w_cpu_clk ), .rst_n ( w_cpu_rst_n ),
+        .HSEL ( w_d_mb ), .HWRITE ( d_HWRITE ), .HTRANS ( d_HTRANS ), .HADDR ( d_HADDR ),
+        .HWDATA ( d_HWDATA ), .HREADY ( d_HREADY ), .HRDATA ( w_mb_rdata ), .HREADYOUT ( w_mb_ready ),
+        .h_clk ( w_core_clk ), .h_addr ( w_mb_haddr ), .h_we ( w_mb_hwe ), .h_wdata ( w_mb_hwdata ),
+        .h_q ( w_mb_hq ));
+
+    gx75_ahb_ddr2 u_ahb_ddr2
+    (   .i_clk ( w_cpu_clk ), .i_rst_n ( w_cpu_rst_n ),
+        .HSEL ( w_d_dd ), .HWRITE ( d_HWRITE ), .HTRANS ( d_HTRANS ), .HSIZE ( d_HSIZE ),
+        .HADDR ( w_d_dd_addr ), .HWDATA ( d_HWDATA ), .HREADY ( d_HREADY ),
+        .HRDATA ( w_dd_rdata ), .HREADYOUT ( w_dd_ready ),
+        .clk0 ( w_ddr_clk0 ), .i_rst0_n ( w_ddr_locked ),
+        .o_req ( w_cpu_req ), .o_write ( w_cpu_write ), .o_addr ( w_cpu_addr ),
+        .o_wdata ( w_cpu_wdata ), .o_be ( w_cpu_be ), .i_ack ( w_cpu_ack ), .i_rdata ( w_cpu_rdata ));
+
+    // Data-phase multiplexing: the slave chosen when each address phase was accepted
+    assign i_HRDATA = (r_i_sel == 2'd1) ? w_rom_i_rdata : (r_i_sel == 2'd2) ? w_ram_i_rdata : 32'd0;
+    assign i_HREADY = 1'b1;
+    assign d_HRDATA = (r_d_sel == 3'd1) ? w_rom_d_rdata : (r_d_sel == 3'd2) ? w_ram_d_rdata :
+                      (r_d_sel == 3'd3) ? w_mb_rdata    : (r_d_sel == 3'd4) ? w_dd_rdata    : 32'd0;
+    assign d_HREADY = (r_d_sel == 3'd1) ? w_rom_d_ready : (r_d_sel == 3'd2) ? w_ram_d_ready :
+                      (r_d_sel == 3'd3) ? w_mb_ready    : (r_d_sel == 3'd4) ? w_dd_ready    : 1'b1;
+
+    always @(posedge w_cpu_clk or negedge w_cpu_rst_n) begin
+        if (!w_cpu_rst_n) begin
+            r_i_sel <= 2'd0;
+            r_d_sel <= 3'd0;
+        end
+        else begin
+            if (i_HSEL && i_HTRANS[1])
+                r_i_sel <= w_i_rom ? 2'd1 : w_i_ram ? 2'd2 : 2'd0;
+            if (d_HREADY)
+                r_d_sel <= !(d_HSEL && d_HTRANS[1]) ? 3'd0 :
+                           w_d_rom ? 3'd1 : w_d_ram ? 3'd2 : w_d_mb ? 3'd3 : w_d_dd ? 3'd4 : 3'd0;
+        end
+    end
+
+    always @(posedge w_cpu_clk)
+        r_cpu_rst <= {r_cpu_rst[1:0], w_cpu_run & w_pll_locked};
 
     gx75_bar0_regs u_bar0
     (   .i_clk           ( w_core_clk           ),
@@ -395,6 +545,11 @@ module gx75_bringup_top
         .o_ddr_cfg       ( w_ddr_cfg            ),
         .o_ddr_phase     ( w_ddr_phase_target   ),
         .o_ddr_page      ( w_ddr_page           ),
+        .o_cpu_run       ( w_cpu_run            ),
+        .o_mb_addr       ( w_mb_haddr           ),
+        .o_mb_we         ( w_mb_hwe             ),
+        .o_mb_wdata      ( w_mb_hwdata          ),
+        .i_mb_q          ( w_mb_hq              ),
         .o_ddr_run_tgl   ( w_ddr_run_tgl        ),
         .o_ddr_op_tgl    ( w_ddr_op_tgl         ),
         .i_ddr_status    ( w_ddr_status         ),

@@ -27,3 +27,19 @@ set_false_path -to   [get_ports {O_LED4 O_LED5 O_LED6 O_LED7}]
 # calibrated, not timed; the frozen capture history and the BAR0 status window
 # are read only while static.
 set_false_path -from [get_ports {IO_DDR2_DQ[*]}]
+
+# CPU: CP1 floating-point arithmetic is multi-cycle by design. coprocessor_1
+# holds the op in EX for FPU_LATENCY = 25 cycles while its combinational
+# datapath settles. As on the ML505, only paths through the FPU's arithmetic
+# (cells inside u_floating_point and u_fp_sqrt) get 25 cycles (2 us at the
+# 12.5 MHz CPU clock); MFC1 and other
+# one-cycle CP1 moves stay single-cycle. Quartus drops coprocessor_1's
+# Xilinx-style KEEP nets, so the constraint names the cells' outputs instead
+# (-compatibility_mode lets * cross hierarchy levels). Update this if
+# FPU_LATENCY or the CPU clock changes.
+set fpu_pins [get_pins -nowarn -compatibility_mode {
+    *u_coprocessor_1|u_floating_point|*|combout
+    *u_coprocessor_1|u_fp_sqrt|*|combout
+}]
+set_multicycle_path -setup 25 -through $fpu_pins
+set_multicycle_path -hold  24 -through $fpu_pins

@@ -8,7 +8,10 @@
 //      Avalon-MM target behind PCIe BAR0 (64-bit data, byte address, no bursts,
 //      no wait states, read data one cycle after the read). Runs on the PCIe
 //      core clock. DDR2 control fields cross to the controller as quasi-static
-//      values; the doorbell toggles are written after them.
+//      values; the doorbell toggles are written after them. After reset the
+//      DDR2 configuration holds the calibration measured on the board
+//      (phase 46, slot 6 on every lane), so the CPU can use DDR2 before the
+//      host runs a sweep.
 //
 //      0x0000 - 0x0FFF  4 KiB scratch RAM (byte-enable writes)
 //      0x1000           ID       0x0002_0000_4758_3735 ("GX75", stage 2), read-only
@@ -25,6 +28,8 @@
 //      0x2028           DDR2 state, read-only: [0] initialization done, [1] PLL locked,
 //                       [2] phase stepping, [13:8] capture phase reached
 //      0x2030           BAR2 page [1:0]: DDR2 address bits [29:28] seen through BAR2
+//      0x2038           CPU control [0] run (0 holds the CPU in reset; 1 after reset)
+//      0x3000 - 0x31F8  CPU mailbox: slot k holds word k (bits [31:0]; [63:32] read 0)
 //      0x2100 - 0x21F8  DDR2 status vector, word k = i_ddr_status[64k +: 64] (read only
 //                       after the operation finishes: not synchronized)
 //      others           read 0xDEAD_BEEF_DEAD_BEEF, writes ignored
@@ -64,6 +69,11 @@ module gx75_bar0_regs
     output reg  [63:0] o_ddr_cfg,               // Configuration
     output reg  [5:0]  o_ddr_phase,             // Capture-phase target
     output reg  [1:0]  o_ddr_page,              // BAR2 page
+    output reg         o_cpu_run,               // CPU out of reset
+    output wire [5:0]  o_mb_addr,               // Mailbox word address
+    output wire        o_mb_we,                 // Mailbox write
+    output wire [31:0] o_mb_wdata,              // Mailbox write data
+    input  wire [31:0] i_mb_q,                  // Mailbox read data (next cycle)
     output reg         o_ddr_run_tgl,           // Toggle: calibration run
     output reg         o_ddr_op_tgl,            // Toggle: operation
     input  wire [2047:0] i_ddr_status,          // Status vector (static when read)
@@ -83,6 +93,8 @@ module gx75_bar0_regs
     reg  [63:0] r_ram_q;                        // RAM read data
     reg  [63:0] r_reg_q;                        // Register read data
     reg         r_sel_ram;                      // Last read was from the RAM
+    reg         r_sel_mb;                       // Last read was from the mailbox
+    wire        w_mb = (i_address[15:9] == 7'b0011_000);  // 0x3000 - 0x31FF
     reg  [63:0] r_cycles;                       // Core-clock cycle counter
     reg  [7:0]  r_ev_s1, r_ev_s2;               // Events, synchronized (Gray)
     reg  [7:0]  r_st_s1, r_st_s2;               // DDR2 state, synchronized
@@ -124,14 +136,16 @@ module gx75_bar0_regs
             o_readdatavalid <= 1'b0;
             r_reg_q         <= 64'd0;
             r_sel_ram       <= 1'b0;
+            r_sel_mb        <= 1'b0;
             r_cycles        <= 64'd0;
             o_gp            <= 64'd0;
             o_writes        <= 32'd0;
             o_reads         <= 32'd0;
             o_ddr_op_ctl    <= 64'd0;
             o_ddr_op_wdata  <= 64'd0;
-            o_ddr_cfg       <= 64'd0;
-            o_ddr_phase     <= 6'd0;
+            o_ddr_cfg       <= 64'h0000_0000_6666_6666;
+            o_ddr_phase     <= 6'd46;
+            o_cpu_run       <= 1'b1;
             o_ddr_page      <= 2'd0;
             o_ddr_run_tgl   <= 1'b0;
             o_ddr_op_tgl    <= 1'b0;
@@ -147,6 +161,7 @@ module gx75_bar0_regs
             o_readdatavalid <= i_read;
             if (i_read) begin
                 r_sel_ram <= w_ram;
+                r_sel_mb  <= w_mb;
                 o_reads   <= o_reads + 32'd1;
                 case (i_address[15:3])
                     13'h0200: r_reg_q <= ID;
@@ -161,6 +176,7 @@ module gx75_bar0_regs
                     13'h0404: r_reg_q <= {56'd0, w_ev_bin};
                     13'h0405: r_reg_q <= {50'd0, r_ph_s2, 5'd0, r_st_s2[2:0]};
                     13'h0406: r_reg_q <= {62'd0, o_ddr_page};
+                    13'h0407: r_reg_q <= {63'd0, o_cpu_run};
                     default:  r_reg_q <= (i_address[15:8] == 8'h21) ?
                                          i_ddr_status[64*i_address[7:3] +: 64] :
                                          64'hDEAD_BEEF_DEAD_BEEF;
@@ -181,6 +197,8 @@ module gx75_bar0_regs
                     o_ddr_phase <= i_writedata[5:0];
                 if ((i_address[15:3] == 13'h0406) && i_byteenable[0])
                     o_ddr_page <= i_writedata[1:0];
+                if ((i_address[15:3] == 13'h0407) && i_byteenable[0])
+                    o_cpu_run <= i_writedata[0];
                 if ((i_address[15:3] == 13'h0404) && i_byteenable[0]) begin
                     if (i_writedata[0]) o_ddr_run_tgl <= ~o_ddr_run_tgl;
                     if (i_writedata[1]) o_ddr_op_tgl  <= ~o_ddr_op_tgl;
@@ -189,7 +207,11 @@ module gx75_bar0_regs
         end
     end
 
-    always @(*) o_readdata = r_sel_ram ? r_ram_q : r_reg_q;
+    assign o_mb_addr  = i_address[8:3];
+    assign o_mb_we    = i_write & w_mb & (&i_byteenable[3:0]);
+    assign o_mb_wdata = i_writedata[31:0];
+
+    always @(*) o_readdata = r_sel_ram ? r_ram_q : r_sel_mb ? {32'd0, i_mb_q} : r_reg_q;
 
 endmodule : gx75_bar0_regs
 `default_nettype wire

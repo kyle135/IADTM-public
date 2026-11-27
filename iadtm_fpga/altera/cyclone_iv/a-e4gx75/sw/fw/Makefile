@@ -1,0 +1,73 @@
+#------------------------------------------------------------------------------
+# A-E4GX firmware for mips32_1x1 (copied from the ML505 sw/ flow)
+#
+#   make boot           boot ROM image  -> boot_rom.hex (read by the bring-up
+#                       project at synthesis: hdl/gx75_bringup_top.sv)
+#   make app APP=hello  program-RAM image -> out/hello.bin (load it with
+#                       sw/host/gx75_cpu.py load out/hello.bin)
+#------------------------------------------------------------------------------
+SHELL := /bin/bash
+
+APP ?= hello
+
+CROSS_PREFIX ?=
+ifeq ($(strip $(CROSS_PREFIX)),)
+CROSS_PREFIX := $(shell for p in mips-linux-gnu- mipsel-linux-gnu- mips64-linux-gnu- mips64el-linux-gnu-; do command -v $${p}gcc >/dev/null 2>&1 && { echo $$p; break; }; done)
+endif
+
+CC       := $(CROSS_PREFIX)gcc
+OBJCOPY  := $(CROSS_PREFIX)objcopy
+OBJDUMP  := $(CROSS_PREFIX)objdump
+PYTHON   := python3
+
+# mips32_1 is little-endian and implements MIPS32 Release 1 only (no SEB/SEH/
+# EXT/INS); nothing sets $gp. See the ML505 sw/Makefile for the history.
+ARCHFLAGS := -EL -march=mips32 -mabi=32 -mno-abicalls -fno-pic -G0
+CFLAGS    := $(ARCHFLAGS) -ffreestanding -fno-builtin -O2 -Wall -Wextra -Isrc
+ASFLAGS   := $(ARCHFLAGS) -ffreestanding
+LDCOMMON  := -nostdlib -Wl,--build-id=none -Wl,--orphan-handling=error
+
+ROM_WORDS := 4096
+
+.PHONY: all boot app toolcheck clean disasm
+
+all: boot app
+
+toolcheck:
+	@CROSS_PREFIX="$(CROSS_PREFIX)" tools/check_toolchain.sh
+
+out:
+	@mkdir -p out
+
+out/%.o: src/%.c src/gx75.h Makefile | out
+	$(CC) $(CFLAGS) -c $< -o $@
+
+out/crt0_%.o: startup/crt0_%.S Makefile | out
+	$(CC) $(ASFLAGS) -c $< -o $@
+
+boot: toolcheck boot_rom.hex
+
+out/boot.elf: out/crt0_boot.o out/boot.o boot.ld
+	$(CC) $(ASFLAGS) $(LDCOMMON) -Wl,-T,boot.ld -Wl,-Map,out/boot.map \
+	    out/crt0_boot.o out/boot.o -o $@
+
+boot_rom.hex: out/boot.elf tools/bin_to_word_hex.py
+	$(OBJCOPY) -O binary $< out/boot.bin
+	$(PYTHON) tools/bin_to_word_hex.py --endian little --pad-words $(ROM_WORDS) out/boot.bin $@
+	@echo "[fw] boot ROM: $$(stat -c %s out/boot.bin) bytes -> $@"
+
+app: toolcheck out/$(APP).bin
+
+out/$(APP).elf: out/crt0_app.o out/$(APP).o app.ld
+	$(CC) $(ASFLAGS) $(LDCOMMON) -Wl,-T,app.ld -Wl,-Map,out/$(APP).map \
+	    out/crt0_app.o out/$(APP).o -o $@
+
+out/$(APP).bin: out/$(APP).elf
+	$(OBJCOPY) -O binary $< $@
+	@echo "[fw] $(APP): $$(stat -c %s $@) bytes -> $@ (entry 0x80000000)"
+
+disasm: out/boot.elf
+	$(OBJDUMP) -d $<
+
+clean:
+	rm -rf out

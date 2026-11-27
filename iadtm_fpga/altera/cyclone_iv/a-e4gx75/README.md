@@ -14,7 +14,7 @@ are only present in the RTL or generated-IP plan.
 
 | Field | Value |
 | --- | --- |
-| Status | Hardware bring-up in progress; JTAG, clocks, LEDs, buttons, PCIe Gen1 x4 (BAR0) and 1 GiB DDR2 (hand-written controller) verified on the board |
+| Status | Bring-up image on the board: JTAG, clocks, LEDs, buttons, PCIe Gen1 x4 (BAR0, BAR2 DDR2 window), 1 GiB DDR2 (hand-written controller) and a `mips32_1x1` CPU running firmware loaded by the host |
 | Maturity | **Bring-up**: the stage-1 image runs on the board; the full image cannot elaborate (`BUG-024`) |
 | Board | A-E4GX V3.0 (silkscreen `A-E4GX V30`) |
 | FPGA | Cyclone IV GX `EP4CGX75CF23I7N` |
@@ -342,7 +342,60 @@ needed for more.
 (`qmegawiz`); the Makefile sets it. Without it the generated transceiver PLL
 has zero multiply/divide factors and synthesis fails (Error 15898).
 
+### Stage 4: CPU (`mips32_1x1`)
+
+```bash
+make -C sw/fw boot app            # boot ROM image (read at synthesis) and the demo program
+make bringup program-bringup pcie-rescan
+sw/host/gx75_cpu.py status        # firmware signature, DDR2 self-test, loader heartbeat
+sw/host/gx75_cpu.py load sw/fw/out/hello.bin
+```
+
+A single-core `mips32_1x1` (the ML505's core) runs at 12.5 MHz. CPU physical
+map: 128 KiB program RAM at `0x0000_0000` (`gx75_ahb_ram`, both ports), DDR2
+at `0x0800_0000` (first 128 MiB, kseg1 `0xA800_0000`) and `0x2000_0000`
+(all 1 GiB, through the TLB) via `gx75_ahb_ddr2` and `gx75_ddr2_arb` (shared
+with BAR2), a 64-word mailbox at `0x1000_0000` (`gx75_mailbox`, a dual-clock
+M9K; host side BAR0 `0x3000`), and the 16 KiB boot ROM at `0x1FC0_0000`. The
+board has no UART, so the mailbox is the console. BAR0 `0x2038` holds the CPU
+in reset (0) or lets it run (1, the default).
+
+Firmware ([`sw/fw/`](sw/fw/), copied from the ML505 flow, built with
+`mips64-linux-gnu-gcc -EL -march=mips32 -mabi=32`): the boot ROM writes a
+signature, tests 64 KiB of DDR2, then waits for host commands (DDR2 test over a
+region; load and go: copy an image from DDR2 into the program RAM and jump to
+`0x8000_0000`). Loaded programs run on the loader's stack in the top 8 KiB of
+the program RAM and may return to it. The mailbox layout is in
+[`sw/fw/src/gx75.h`](sw/fw/src/gx75.h).
+
+After reset the BAR0 DDR2 configuration holds the measured calibration (phase
+46, slot 6), so the firmware uses DDR2 without a host sweep.
+
+Results (2026-11-27): the boot ROM firmware runs (signature, version 1.0) and
+its 64 KiB DDR2 test passes; `hello.bin` loaded through BAR2 runs from the
+program RAM (signature, Fibonacci numbers, a count to 1,000,000) and returns
+to the loader; a 1 MiB CPU DDR2 test passes while the host runs a 4 MiB BAR2
+test at the same time. The image uses about 35 k LEs and 2.3 Mbit of block RAM
+and meets timing.
+
+Notes:
+
+- Why 12.5 MHz: `coprocessor_1` runs MOV/NEG/ABS/CVT.W.S/CVT.S.W in one cycle,
+  and the CVT path is about 58.6 ns on this -7 part. Everything else fits
+  25 MHz. Making the two conversions multi-cycle like ADD/SUB/MUL/DIV would
+  allow 25 MHz (see `ISSUES.md`).
+- The FPU's arithmetic is multi-cycle by design (`FPU_LATENCY` = 25). The SDC
+  gives paths through the cells of `u_floating_point` and `u_fp_sqrt` 25
+  cycles; Quartus does not keep `coprocessor_1`'s Xilinx-style `KEEP` nets, so
+  the constraint names cell outputs with `-compatibility_mode`.
+- Without `XILINX_ISE` the CPU uses the configurable adder wrapper (`add.sv`),
+  so the project lists it in addition to the ML505's sources.
+- Under combined host and CPU traffic the card occasionally logs a correctable
+  PCIe error (`CorrErr+` in the device status; the link layer replays the
+  packet and no data error was seen). The core has no AER, so the cause is not
+  yet known.
+
 ### Next stages
 
-1. CPU: `mips32_1x2` on the bus port (boot ROM in block RAM, DDR2 as main
-   memory), with the host loading programs through BAR2.
+1. The second core (`mips32_1x2`) and the CVT timing fix for a 25 MHz CPU.
+2. Move `syn/fpga_top` onto these blocks (`BUG-024`, `BUG-058`).

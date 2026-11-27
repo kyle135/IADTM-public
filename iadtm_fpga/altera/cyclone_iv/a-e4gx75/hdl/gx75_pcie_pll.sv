@@ -5,9 +5,12 @@
 //  File:        gx75_pcie_pll.sv
 //  Module:      gx75_pcie_pll
 //  Description:
-//      PLL for the PCIe hard IP's side clocks, from the 25 MHz oscillator:
-//      c0 = 50 MHz  (GXB calibration block and reconfiguration clock)
-//      c1 = 125 MHz (fixedclk_serdes)
+//      PLL for the PCIe hard IP's side clocks and the CPU, from the 25 MHz
+//      oscillator:
+//      c0 = 50 MHz   (GXB calibration block and reconfiguration clock)
+//      c1 = 125 MHz  (fixedclk_serdes)
+//      c2 = 12.5 MHz (mips32_1x1: its single-cycle CVT.W.S/CVT.S.W path is about
+//                    58.6 ns on the EP4CGX75 -7, too slow for 25 MHz)
 //      Same outputs as Altera's c4gx_gen1x4 example (gpll.v), which used a
 //      50 MHz input.
 //
@@ -19,6 +22,7 @@ module gx75_pcie_pll
     input  wire i_areset,                       // Asynchronous reset (active high)
     output wire o_clk_50m,                      // 50 MHz
     output wire o_clk_125m,                     // 125 MHz
+    output wire o_clk_12m5,                     // 12.5 MHz
     output wire o_locked                        // PLL locked
 );
 
@@ -34,6 +38,10 @@ module gx75_pcie_pll
         .clk1_duty_cycle         ( 50               ),
         .clk1_multiply_by        ( 5                ),
         .clk1_phase_shift        ( "0"              ),
+        .clk2_divide_by          ( 2                ),
+        .clk2_duty_cycle         ( 50               ),
+        .clk2_multiply_by        ( 1                ),
+        .clk2_phase_shift        ( "0"              ),
         .compensate_clock        ( "CLK0"           ),
         .inclk0_input_frequency  ( 40000            ),
         .intended_device_family  ( "Cyclone IV GX"  ),
@@ -45,7 +53,7 @@ module gx75_pcie_pll
         .port_locked             ( "PORT_USED"      ),
         .port_clk0               ( "PORT_USED"      ),
         .port_clk1               ( "PORT_USED"      ),
-        .port_clk2               ( "PORT_UNUSED"    ),
+        .port_clk2               ( "PORT_USED"      ),
         .port_clk3               ( "PORT_UNUSED"    ),
         .port_clk4               ( "PORT_UNUSED"    ),
         .width_clock             ( 5                ))
@@ -57,6 +65,7 @@ module gx75_pcie_pll
 
     assign o_clk_50m  = w_clk[0];
     assign o_clk_125m = w_clk[1];
+    assign o_clk_12m5 = w_clk[2];
 
 endmodule : gx75_pcie_pll
 `default_nettype wire

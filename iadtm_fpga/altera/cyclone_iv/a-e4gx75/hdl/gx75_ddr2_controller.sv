@@ -128,7 +128,8 @@ module gx75_ddr2_controller
     input  wire [63:0]     i_bus_wdata,         // Write data (one beat)
     input  wire [7:0]      i_bus_be,            // Write byte enables
     output reg             o_bus_pop,           // Pulse: request taken
-    output reg             o_bus_rvalid,        // Pulse: read data valid
+    output reg             o_bus_done,          // Pulse: access finished (read or write)
+    output reg             o_bus_rvalid,        // Pulse: read data valid (with o_bus_done)
     output reg  [63:0]     o_bus_rdata,         // Read data
     //------------------------------------------//---------------------------------------
     // DDR2 SODIMM                              // Descriptions
@@ -421,6 +422,7 @@ module gx75_ddr2_controller
             r_bus_act   <= 1'b0;
             r_bus_total <= 16'd0;
             o_bus_pop   <= 1'b0;
+            o_bus_done  <= 1'b0;
             o_bus_rvalid <= 1'b0;
             o_bus_rdata <= 64'd0;
         end
@@ -435,6 +437,7 @@ module gx75_ddr2_controller
             r_dm_l   <= 8'h00;
             o_events <= r_events ^ (r_events >> 1);
             o_bus_pop    <= 1'b0;
+            o_bus_done   <= 1'b0;
             o_bus_rvalid <= 1'b0;
 
             r_run_s <= {r_run_s[1:0], i_run_tgl};
@@ -622,6 +625,7 @@ module gx75_ddr2_controller
                         8'd23: begin
                             if (r_bus_act) begin
                                 r_bus_total  <= r_bus_total + 16'd1;
+                                o_bus_done   <= 1'b1;
                                 o_bus_rvalid <= ~w_write;
                                 o_bus_rdata  <= r_rbeat;
                             end
