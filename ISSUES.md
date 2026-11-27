@@ -28,7 +28,7 @@ resolution in the affected README revision history or the repository changelog.
 ## -P1 - KYLE
 | ID       | Category       | Area         | Open work | Source |
 |----------|----------------|--------------|-----------|--------|
-| KYLE_001 |                |              |           |        |
+| KYLE_001 | Feature | TANG SDRAM V1.1 | **Done** 2026-11-27 (`4a2a4217`): `tang_sdram` unit wraps `sdram_512m16_controller` with the module's P1 header pin names; its bench passes 14/14 under Verilator 5.052. Next: fit the module on the GX150 per [`doc/tang_sdram_pinout.md`](iadtm_ip/units/peripheral/tang_sdram/doc/tang_sdram_pinout.md). | [Unit README](iadtm_ip/units/peripheral/tang_sdram/README.md) |
 
 
 
