@@ -6,7 +6,8 @@
 # completer-only. BAR0 (64 KiB) and BAR2 (256 MiB, the DDR2 window), both
 # 32-bit non-prefetchable, reach the RTL through exported Avalon-MM bridges
 # (64-bit data, byte addresses, span = BAR size). The host's bridge window for
-# the slot is 257 MiB, so BAR2 cannot be larger.
+# the slot is 257 MiB, so BAR2 cannot be larger. AER is on so the host can
+# read which correctable errors the link reports (HW-030).
 # Based on Altera's c4gx_gen1x4 example design.
 # ---------------------------------------------------------------------------
 package require -exact qsys 18.0
@@ -35,6 +36,7 @@ foreach {k v} {
     CG_ENABLE_A2P_INTERRUPT 0
     RXM_DATA_WIDTH 64
     RXM_BEN_WIDTH 8
+    my_advanced_errors true
 } { set_instance_parameter_value pcie $k $v }
 set_instance_parameter_value pcie "BAR Type" {{32 bit Non-Prefetchable} {Not used} {32 bit Non-Prefetchable} {Not used} {Not used} {Not used}}
 

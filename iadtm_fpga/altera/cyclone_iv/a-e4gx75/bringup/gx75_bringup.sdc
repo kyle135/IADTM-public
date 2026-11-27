@@ -43,3 +43,11 @@ set fpu_pins [get_pins -nowarn -compatibility_mode {
 }]
 set_multicycle_path -setup 25 -through $fpu_pins
 set_multicycle_path -hold  24 -through $fpu_pins
+
+# DDR2 read capture: the per-lane slot select r_cfg is loaded only in S_IDLE,
+# together with r_t <= 0, and the capture registers sample the slot multiplexer
+# at r_t = 22, so r_cfg is steady for at least 22 cycles. Two cycles is plenty.
+set ddr2_cfg [get_registers -nowarn {*u_ddr2|r_cfg[*]}]
+set ddr2_cap [get_registers -nowarn {*u_ddr2|r_rbeat[*] *u_ddr2|r_burst[*] *u_ddr2|o_bus_rdata[*]}]
+set_multicycle_path -setup 2 -from $ddr2_cfg -to $ddr2_cap
+set_multicycle_path -hold  1 -from $ddr2_cfg -to $ddr2_cap

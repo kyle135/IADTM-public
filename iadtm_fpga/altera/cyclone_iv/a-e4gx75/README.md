@@ -344,14 +344,25 @@ Notes:
   the constraint names cell outputs with `-compatibility_mode`.
 - Without `XILINX_ISE` the CPU uses the configurable adder wrapper (`add.sv`),
   so the project lists it in addition to the ML505's sources.
-- Under combined host and CPU traffic the card occasionally logs a correctable
-  PCIe error (`CorrErr+` in the device status; the link layer replays the
-  packet and no data error was seen). The core has no AER, so the cause is not
-  yet known.
+- Correctable PCIe errors (`HW-030`). The core now implements AER (capability
+  at `0x800`; correctable status at `0x810`). When the host streams BAR0 reads
+  while the CPU runs its DDR2 test, the card sets Replay Timer Timeout and
+  REPLAY_NUM Rollover (`0x1100`) in every 3 s trial; the link replays and no
+  data error has been seen. Either activity alone is clean: CPU DDR2 test with
+  the host silent, about 2.3 M BAR0 reads with the CPU idle or held, and 4 MiB
+  of BAR2 traffic. The BAR0 target does not matter (ID register, scratch RAM,
+  mailbox), and the card logs no receive errors (`RxErr`, `BadDLLP`), so its
+  completions most likely go unacknowledged at the root port. The next check
+  is the root port's AER status (`00:02.2`, its bits are latched from earlier
+  reloads and need clearing first).
+- The slot select `r_cfg` in `gx75_ddr2_controller` is loaded with `r_t` = 0
+  and sampled by the read-capture registers at `r_t` = 22; the SDC gives those
+  paths two cycles (the AER build missed them by 72 ps at 150 MHz).
 
 ### Next stages
 
 1. Make CVT multi-cycle in `mips32_1` (`BUG-060`) for a 25 MHz CPU; then the
    second core (`mips32_1x2`).
-2. Find the source of the correctable PCIe errors (`HW-030`).
+2. Find the source of the correctable PCIe errors (`HW-030`): root-port AER
+   status next.
 3. GPIO on the expansion header (`HW-002`).
