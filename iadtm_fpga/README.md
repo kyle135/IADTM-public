@@ -38,7 +38,7 @@ The terms used in this document have distinct meanings:
 
 | Lifecycle | Maturity | Board | FPGA | Primary toolchain | Project directory |
 | --- | --- | --- | --- | --- | --- |
-| Active | **Timing Closed** | A-E4GX V3.0 PCIe x4 board | Cyclone IV GX `EP4CGX75CF23I7N` | Quartus Prime 18.0 | [`altera/cyclone_iv/a-e4gx75/`](altera/cyclone_iv/a-e4gx75/README.md) |
+| Active | **Hardware Verified** | A-E4GX V3.0 PCIe x4 board | Cyclone IV GX `EP4CGX75CF23I7N` | Quartus Prime 18.0 | [`altera/cyclone_iv/a-e4gx75/`](altera/cyclone_iv/a-e4gx75/README.md) |
 | Active / bring-up | **Timing Closed** | QMTECH core board | Cyclone IV GX `EP4CGX150DF27I7` | Quartus Prime 18.0 | [`altera/cyclone_iv/qmtech_ep4cgx150/`](altera/cyclone_iv/qmtech_ep4cgx150/README.md) |
 | Active | **Simulation Verified** | RZRD Cyclone IV board V3.0 | Cyclone IV E `EP4CE6E22C8N` | Quartus Prime 18.0 | [`altera/cyclone_iv/rzrd_ep4ce6/`](altera/cyclone_iv/rzrd_ep4ce6/README.md) |
 | Maintained | **Timing Closed** | Digilent Basys 2 | Spartan-3E `XC3S100E-4CPG132` | Xilinx ISE 14.7 | [`xilinx/basys2_xc3s100e/`](xilinx/basys2_xc3s100e/README.md) |
@@ -70,29 +70,31 @@ can be compared without mixing chip resources with board peripherals.
 
 ### A-E4GX V3.0 — Cyclone IV GX EP4CGX75
 
-- **Status:** Active board and PCIe/DDR2 project; the local README records a
-  board/cable/power-side JTAG-chain issue during Linux bring-up.
-- **Maturity:** **Timing Closed**; hardware verification is still blocked by
-  the JTAG-chain issue.
+- **Status:** Active; brought up on 2026-11-27 in a Linux host (PCIe slot,
+  USB-Blaster): PCIe Gen1 x4, 1 GiB DDR2 and a CPU running host-loaded
+  firmware all verified on the board; the image boots from the configuration
+  flash.
+- **Maturity:** **Hardware Verified**, timing closed.
 - **Project:** [`altera/cyclone_iv/a-e4gx75/`](altera/cyclone_iv/a-e4gx75/README.md)
 - **FPGA:** `EP4CGX75CF23I7N`, 484-ball FBGA, industrial temperature grade,
   speed grade -7
-- **Clock sources:** 25 MHz DDR2 reference, 27 MHz GXB/calibration reference,
-  and 100 MHz PCIe reference
+- **Clock sources:** 25 MHz oscillator, a 100 MHz oscillator (marked 27 MHz on
+  the schematic), and the 100 MHz PCIe reference
 - **On-board memory:** 64-bit DDR2 SODIMM socket; supports 1, 2, or 4 GB
-  modules; the current project configuration uses 512 MB
+  modules; the installed module is 1 GiB (two ranks)
 - **Configuration storage:** Micron `M25P128`, 128 Mbit SPI flash
 - **Power:** PCIe slot power or an external 5 V/12 V barrel supply
 - **User I/O:** Four LEDs, two programmable buttons, and one reconfiguration
-  button
+  button; no UART
 - **Interfaces:** PCIe Gen1 x4; optional-board variant with two Marvell
   88E1111 Gigabit Ethernet PHYs
 - **Expansion:** 82 I/O pins from banks 7 and 8, usable as up to 41 LVDS pairs;
   independently selectable bank voltages
 - **Programming:** USB-Blaster/JTAG for volatile configuration and Active
   Serial for configuration flash
-- **Project image:** Dual-core MIPS32 SoC, PCIe Gen1 x4 endpoint, DDR2
-  controller, UART, status LEDs, and BAR0 loopback test path
+- **Project image:** PCIe Gen1 x4 endpoint (BAR0 registers, 256 MiB BAR2 DDR2
+  window), hand-written DDR2 controller, `mips32_1x1` CPU with a boot-ROM
+  loader and a host mailbox
 - **Hardware documents:** [`doc/Schematics/`](altera/cyclone_iv/a-e4gx75/doc/Schematics/)
 
 ### QMTECH Core Board — Cyclone IV GX EP4CGX150

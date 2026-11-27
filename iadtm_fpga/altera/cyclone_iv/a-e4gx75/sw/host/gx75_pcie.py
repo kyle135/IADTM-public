@@ -27,6 +27,10 @@ def sysfs(name):
 def open_bar0():
     if not os.path.exists(DEV):
         sys.exit(f'{BDF} not present: run `make pcie-rescan` after loading an image with PCIe')
+    ids = (sysfs('vendor'), sysfs('device'))
+    if ids != ('0x1172', '0xe075'):
+        sys.exit(f'{BDF} is {ids[0]}:{ids[1]}, not this design (0x1172:0xe075); after a host '
+                 f'power cycle the card runs the image in its flash: `make program pcie-rescan`')
     subprocess.run(['sudo', '-n', 'setpci', '-s', BDF[5:], 'COMMAND=0002:0007'], check=True)
     fd = os.open(f'{DEV}/resource0', os.O_RDWR | os.O_SYNC)
     return mmap.mmap(fd, os.fstat(fd).st_size, mmap.MAP_SHARED, mmap.PROT_READ | mmap.PROT_WRITE)

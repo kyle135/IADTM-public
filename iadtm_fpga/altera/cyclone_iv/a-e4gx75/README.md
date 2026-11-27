@@ -4,25 +4,27 @@
 > [central issue index](../../../../ISSUES.md).
 
 This directory targets the A-E4GX V3.0 PCI Express development board fitted
-with an Intel/Altera Cyclone IV GX EP4CGX75. The current RTL combines a
-dual-core MIPS32 system, DDR2, a PCIe Gen1 x4 endpoint and board-status
-indicators. Hardware bring-up started 2026-11-27 with a separate stage-1 image
-(see **Hardware Bring-Up**). Hardware-specific claims below are separated from features that
-are only present in the RTL or generated-IP plan.
+with an Intel/Altera Cyclone IV GX EP4CGX75. The maintained image (Quartus
+project `bringup/gx75_bringup`) runs on the board with a PCIe Gen1 x4 endpoint,
+1 GiB of DDR2 on a hand-written controller, and a `mips32_1x1` CPU that runs
+firmware the host loads. It grew out of a staged bring-up on 2026-11-27 (see
+**Hardware Bring-Up**). The earlier design in `syn/` (dual-core `mips32_1x2`
+on ALTMEMPHY DDR2 and an Avalon-ST PCIe wrapper) never elaborated and was
+retired on 2026-11-27; it remains in the git history before that date.
 
 ## Platform Summary
 
 | Field | Value |
 | --- | --- |
-| Status | Bring-up image on the board: JTAG, clocks, LEDs, buttons, PCIe Gen1 x4 (BAR0, BAR2 DDR2 window), 1 GiB DDR2 (hand-written controller) and a `mips32_1x1` CPU running firmware loaded by the host |
-| Maturity | **Bring-up**: the stage-1 image runs on the board; the full image cannot elaborate (`BUG-024`) |
+| Status | On the board: JTAG, clocks, LEDs, buttons, PCIe Gen1 x4 (BAR0 registers, BAR2 DDR2 window), 1 GiB DDR2 and a `mips32_1x1` CPU running host-loaded firmware |
+| Maturity | **Hardware verified**, timing closed |
 | Board | A-E4GX V3.0 (silkscreen `A-E4GX V30`) |
 | FPGA | Cyclone IV GX `EP4CGX75CF23I7N` |
 | Package / speed | 484-ball FBGA (`F23`), industrial grade, speed grade -7 |
-| Toolchain | Quartus Prime 18.0 Standard Edition |
-| Top level | [`hdl/fpga_top.sv`](hdl/fpga_top.sv) |
-| Quartus project | [`syn/fpga_top.qpf`](syn/fpga_top.qpf) |
-| Current image | Dual-core MIPS32 SoC with DDR2 and PCIe BAR0 test path |
+| Toolchain | Quartus Prime 18.0 Standard Edition; firmware with `mips64-linux-gnu-gcc` |
+| Top level | [`hdl/gx75_bringup_top.sv`](hdl/gx75_bringup_top.sv) |
+| Quartus project | [`bringup/gx75_bringup.qpf`](bringup/gx75_bringup.qpf) |
+| Open items | `BUG-060` (CPU at 12.5 MHz), `HW-030` (correctable PCIe errors), `HW-002` (expansion-header GPIO) |
 
 The board family was sold with EP4CGX30, EP4CGX50 and EP4CGX75 variants. This
 project's exact Quartus device is `EP4CGX75CF23I7`; do not reuse the constraints
@@ -39,16 +41,16 @@ unchanged for another fitted device.
 | High-speed transceiver channels | Up to 8 |
 
 These are device capacities, not current design utilization. Consult the
-Quartus compilation reports under `syn/output_files/` after a successful local
-build for image-specific use.
+Quartus compilation reports under `bringup/output_files/` after a build;
+the current image uses about 35 k LEs and 2.3 Mbit of block RAM.
 
 ## Board Hardware
 
 | Category | Board resource |
 | --- | --- |
 | Clock sources | Single-ended 3.3 V oscillators: 25 MHz (Y3) on M21 and AA12; Y2 on J10, marked 27 MHz but measured at 100 MHz; an empty "USER SEL" site (Y1) on A9. PCIe 100 MHz HCSL reference on M11/N11 |
-| Main memory | 64-bit DDR2 SODIMM socket; the retained project configuration describes a 512 MB interface |
-| Configuration | Micron `M25P128`, 128 Mbit SPI flash through Active Serial |
+| Main memory | 64-bit DDR2 SODIMM socket; the installed module is 1 GiB (two ranks, see below) |
+| Configuration | 64 Mbit SPI flash through Active Serial; it reports silicon ID `0x16` and programs as an `EPCS64` (the vendor documents name a Micron `M25P128`) |
 | PCI Express | Gen1 x4 edge connector using the Cyclone IV GX hard IP |
 | User I/O | Four active-high LEDs (LED4-7: AB3, W4, Y4, AA4), two active-low buttons with 1.8 V pull-ups (K2: AB12, K3: M22) and a reconfiguration button K1 (reloads the image from flash). No UART |
 | Expansion | 82 I/O pins from banks 7 and 8, usable as up to 41 LVDS pairs; independent bank-voltage selection |
@@ -58,125 +60,69 @@ build for image-specific use.
 
 The 64-bit SODIMM socket was advertised for DDR2-400/533/667/800 modules and
 1, 2 or 4 GB capacities. The installed module measures 1 GiB: two ranks of
-512 MiB built from 512 Mb x8 parts with four banks (see **Stage 3**). The old
-RTL comments and generated-IP interface describe 512 MB, one rank. The SPD
+512 MiB built from 512 Mb x8 parts with four banks (see **Stage 3**). The SPD
 EEPROM is not wired to the FPGA (SDA/SCL only have pull-ups).
 
-## Project Status
-
-### Present in the current source
-
-- Two-core `mips32_1x2` CPU complex
-- 64 KiB instruction boot-ROM window
-- DDR2 ALTMEMPHY controller and CPU/PCIe arbitration path
-- PCIe Gen1 x4 endpoint and a 4 KiB BAR0 scratchpad/loopback path
-- UART, GPIO and timer connections through `periph_top` (the board has no UART;
-  `syn/fpga_top.qsf` puts UART0 on A6/B6, which belong to the optional
-  Ethernet PHY)
-- LEDs for DDR2 initialization, PCIe link state and PHY/reset status
-- Clock-domain crossing and timing constraints for CPU, DDR2 and PCIe domains
-
-### Generated IP required
-
-The top level instantiates vendor-generated blocks that must exist below
-`ip/` before the complete project can compile:
-
-- DDR2 ALTMEMPHY controller
-- PCI Express Gen1 x4 hard-IP wrapper
-- CPU clock PLL and associated generated files
-- Optional `altgx` example design if the disabled SFP path is restored
-
-Generated output is intentionally not treated as portable hand-written RTL.
-Regenerate it with settings that match the installed memory, the selected FPGA
-and Quartus 18.0.
-
-The shared MIPS32 boot-ROM image is tracked at
-`iadtm_ip/units/cpu/mips32_1x2/hdl/boot_rom.hex`; the board top passes its
-project-relative path to both ROM instances so Quartus can resolve it from
-`syn/`. The generated DDR2 and PCIe IP are not in the repository.
-`ip/.gitignore` keeps only the IP
-descriptors and also drops the MegaWizard variation files (`ddr2/DDR2.v`,
-`pcie/PCI_Express.v`) that hold each core's parameters, so the DDR2 controller
-and the PCIe wrapper must be set up again rather than regenerated as they
-were; `ddr2/ddr2_controller_phy.xml` still records the ALTMEMPHY PHY settings
-(25 MHz reference, 200 MHz memory clock). The PLL (`ip/PLL/AlteraPLL.qsys`)
-is generated by Analysis & Synthesis. Until the DDR2 and PCIe IP exists,
-elaboration stops on the undefined entities `DDR2` and `PCI_Express`
-(`BUG-024`).
-
-### Not active or not yet verified
-
-- Quartus cannot complete the project (`BUG-024`) until the DDR2 and PCIe IP
-  is generated (see **Generated IP required**). Fitting and timing (`HW-001`,
-  `HW-003`) wait on it.
-- The remaining GXB channels are reserved for an optional 3.125 Gbit/s SFP
-  design, but the SFP ports and instance are currently commented out.
-- The optional dual-Ethernet board variant is described by retained
-  schematics; the base kit does not populate those PHYs.
-- The full image has not run on the board; only the stage-1 bring-up image has.
-- `syn/fpga_top.qsf` drives the DDR2 rank-1 controls: CKE J22, CS_N R22,
-  ODT AB16. Per `board_PIN_IO.xls`, rank 0 is CKE AB9, CS_N B22, ODT A22, so a
-  single-rank SODIMM would never respond. The other 104 DDR2 pins match the
-  vendor sheet.
-- DDR2 will use a hand-written controller like the ML505's instead of the
-  ALTMEMPHY IP. Cyclone IV has no IODELAY, so read capture is to be tuned with
-  PLL dynamic phase shift.
-- The repository has legacy Windows PCIe utilities but no maintained Linux
-  kernel driver or userspace BAR test program.
-- `syn/fpga_top.qsf` selects the 484-ball `F23` device but retains a stale
-  `DEVICE_FILTER_PIN_COUNT 672` line. The exact device assignment takes
-  precedence; remove or correct that filter during the next constraints pass.
-
-## Current Architecture
+## Architecture
 
 ```text
-                       +--------------------+
-                       | 2-core MIPS32 SoC  |
-                       +----+----------+----+
-                            |          |
-                     boot/periph     AHB data
-                            |          |
-                  +---------+--+   +---v----------------+
-                  | ROM, UART, |   | CPU / PCIe DDR arb |
-                  | GPIO,timer |   +---------+----------+
-                  +------------+             |
-                                      Avalon-MM 64-bit
-                                             |
-                                      +------v-------+
-                                      | DDR2 SODIMM  |
-                                      +--------------+
+ 25 MHz osc --+--> gx75_pcie_pll --> 50 / 125 MHz (GXB) , 12.5 MHz CPU clock
+              +--> gx75_ddr2_pll --> 150 MHz clk0 / clk270 / stepped capture clock
 
-    PCIe Gen1 x4 hard IP <--> BAR0 loopback <--> arbiter / DDR path
+ PCIe x4 <--> hard IP (gx75_pcie, Avalon-MM) --+-- BAR0 64 KiB --> gx75_bar0_regs
+                                               |     registers, scratch RAM, DDR2 control,
+                                               |     CPU run, mailbox (host side)
+                                               +-- BAR2 256 MiB --> gx75_ddr2_port --+
+                                                                                      |
+ mips32_1x1 --+-- boot ROM 16 KiB, program RAM 128 KiB (gx75_ahb_ram)                |
+              +-- mailbox (gx75_mailbox) <--> BAR0 0x3000                             |
+              +-- gx75_ahb_ddr2 -----------------------------> gx75_ddr2_arb <-------+
+                                                                    |
+                                                         gx75_ddr2_controller --> SODIMM
 ```
 
-The J10 board clock (marked 27 MHz, measured 100 MHz) feeds the control/CPU clocking path, the 25 MHz input is
-the DDR2 PLL reference, and the PCIe block consumes the dedicated 100 MHz
-reference. The generated DDR2 PHY and PCIe hard IP create additional clock
-domains covered by [`syn/fpga_top.sdc`](syn/fpga_top.sdc).
+Every clock domain crossing goes through a FIFO (`dcfifo`), a toggle
+handshake, a dual-clock RAM, or a quasi-static register written before its
+doorbell; [`bringup/gx75_bringup.sdc`](bringup/gx75_bringup.sdc) declares the
+domains asynchronous. A virtual JTAG register
+([`hdl/gx75_jtag_debug.sv`](hdl/gx75_jtag_debug.sv)) reports clocks, buttons,
+PCIe and DDR2 state without the host.
 
-## Address Map
+## Address Maps
 
-| Address range | Size | Function | Notes |
-| --- | ---: | --- | --- |
-| `0x1000_0000` - `0x1000_FFFF` | 64 KiB | CPU peripherals | UART, GPIO, timer and interrupt path through `periph_top` |
-| `0x1FC0_0000` - `0x1FC0_FFFF` | 64 KiB | Instruction boot ROM | Initialized from `boot_rom.hex` |
-| `0x8000_0000` - `0x8FFF_FFFF` | 256 MiB | CPU-visible DDR2 window | Current CPU decoder window; smaller than the 512 MB physical-interface description |
-| `0xFE00_0000` - `0xFE00_0FFF` | 4 KiB | PCIe BAR0 test window | Must match the PCIe IP-wizard BAR0 setting |
+Host (PCIe):
 
-The table records the decoder comments in the current RTL. Reconcile the
-256 MiB CPU window, 512 MB controller description and actual SODIMM capacity
-before extending software beyond the first mapped window.
+| BAR / offset | Function |
+| --- | --- |
+| BAR0 `0x0000`-`0x0FFF` | 4 KiB scratch RAM |
+| BAR0 `0x1000`-`0x1020` | ID `0x0002_0000_4758_3735`, core-clock counter, LTSSM, access counters, read/write register |
+| BAR0 `0x2000`-`0x2028` | DDR2 operation, configuration, capture phase, doorbell, state |
+| BAR0 `0x2030` | BAR2 page (DDR2 address bits [29:28]) |
+| BAR0 `0x2038` | CPU run (0 holds the CPU in reset) |
+| BAR0 `0x2100`-`0x21F8` | DDR2 status window |
+| BAR0 `0x3000`-`0x31F8` | Mailbox, 64 words (bits [31:0] of each 64-bit slot) |
+| BAR2 | 256 MiB of DDR2, page selected by BAR0 `0x2030` |
+
+CPU (physical; kseg0/kseg1 add `0x8000_0000`/`0xA000_0000`):
+
+| Range | Function |
+| --- | --- |
+| `0x0000_0000`-`0x0001_FFFF` | Program RAM, 128 KiB (top 8 KiB: boot firmware data and stack) |
+| `0x0800_0000`-`0x0FFF_FFFF` | DDR2, first 128 MiB |
+| `0x1000_0000`-`0x1000_00FF` | Mailbox |
+| `0x1FC0_0000`-`0x1FC0_3FFF` | Boot ROM (reset vector) |
+| `0x2000_0000`-`0x5FFF_FFFF` | DDR2, all 1 GiB (through the TLB) |
 
 ## Repository Layout
 
 | Path | Purpose |
 | --- | --- |
-| `hdl/` | Board top level, DDR arbiter, CDC bridge, PCIe BAR0 loopback and the stage-1 bring-up top (`gx75_*`) |
-| `hvl/` | Retained testbenches for the top level and DDR arbiter |
-| `ip/` | Location for generated Quartus IP |
-| `syn/` | Quartus project, constraints and timing setup |
-| `bringup/` | Stage-1 bring-up Quartus project (no generated IP) |
-| `sw/` | Legacy Windows PCIe driver collateral; `sw/host/` holds the Linux bring-up tools |
+| `hdl/` | Board RTL (`gx75_*`) |
+| `bringup/` | Quartus project, pin assignments and timing constraints |
+| `ip/pcie_avmm/` | Script for the PCIe Platform Designer system (`make pcie-ip`), `altgxb_reconfig.v` |
+| `sw/fw/` | CPU firmware: boot ROM loader and demo program |
+| `sw/host/` | Linux host tools: `gx75_pcie.py`, `gx75_ddr2.py`, `gx75_cpu.py`, `gx75_jtag.py` |
+| `sw/` (rest) | Legacy Windows PCIe driver collateral for the vendor image |
 | `doc/` | Schematics, pin map, datasheets and protocol references |
 
 ## Build and Program
@@ -185,49 +131,59 @@ Tool paths are inherited from [`../../../inc/tools.mk`](../../../inc/tools.mk).
 
 ```bash
 cd iadtm_fpga/altera/cyclone_iv/a-e4gx75
-make synth
-make fit
-make asm
-make sta
+make fw            # boot ROM image and demo program (sw/fw); the image is read at synthesis
+make bit           # generates the PCIe system if needed, then synth, fit, asm, sta
+make program       # removes the card from the host, loads the .sof over JTAG
+make pcie-rescan   # enumerate the card again
+sw/host/gx75_cpu.py status
 ```
 
-Run the complete compile with:
-
-```bash
-make bit
-```
-
-After a successful build, program the volatile `.sof` image with:
-
-```bash
-make program
-```
-
-`make program` uses the `CABLE` Make variable. Override it when the local cable
-name differs from the retained default:
+The USB-Blaster's name follows its USB port and changes across host reboots,
+so the Makefile takes the first cable `jtagconfig` lists. Name one with
+`CABLE`:
 
 ```bash
 make program CABLE='USB-Blaster [1-1]'
 ```
 
-Use `jtagconfig` or `quartus_pgm -l` from the active Quartus installation to
-list the actual cable name. A report of `Unable to read device chain - JTAG
+`jtagconfig` or `quartus_pgm -l` lists the cable names. A report of `Unable to read device chain - JTAG
 chain broken` usually points to board power, cable orientation, header contact
 or another unpowered device in the chain.
 
-Loading an image drops the PCIe link. `make program` and `make program-bringup`
-therefore remove the card from the host first (`make pcie-remove`, slot
-`PCIE_BDF`, default `0000:04:00.0`); run `make pcie-rescan` once an image with
-PCIe is running. Both need the sudo rule described under **Hardware Bring-Up**.
-A host power cycle reloads the image stored in the configuration flash.
+Loading an image drops the PCIe link, so `make program` first removes the card
+from the host (`make pcie-remove`, slot `PCIE_BDF`, default `0000:04:00.0`).
+Both that and `make pcie-rescan` need the sudo rule described under
+**Hardware Bring-Up**. A host power cycle reloads the image stored in the
+configuration flash.
+
+### Configuration flash
+
+Since 2026-11-27 the flash holds this image (compressed, about half of the
+64 Mbit part), so the card enumerates as `1172:e075` at power-up and the CPU
+runs the boot ROM loader with DDR2 at the built-in capture setting (phase 46,
+slot 6).
+
+```bash
+make flash-backup  # read the flash into bringup/flash_backup.jic (git-ignored)
+make flash         # make jic, then write it through the Serial Flash Loader
+                   # press K1 (or power-cycle the host), then:
+make pcie-rescan
+```
+
+Both targets remove the card from the host first, because the Serial Flash
+Loader replaces the running image. The vendor demo image read from the flash
+before the first write is kept at `bringup/flash_backup.jic` on the bring-up
+host; `quartus_pgm --mode=JTAG --operation="ipv;bringup/flash_backup.jic"`
+puts it back.
 
 ## Hardware Bring-Up
 
 Bring-up host: the card sits in PCIe slot 15 (`0000:04:00.0`) with a USB-Blaster
-on `USB-Blaster [3-9.2]`. The JTAG chain reads one device, IDCODE `0x028030DD`
+(`USB-Blaster [3-9.2]`, later `[2-9.2]`). The JTAG chain reads one device, IDCODE `0x028030DD`
 (EP4CGX75).
 
-Image stored in flash (vendor demo, as received): PCI ID `1172:e001`, subsystem
+Image stored in flash as received (vendor demo, replaced on 2026-11-27; see
+**Configuration flash**): PCI ID `1172:e001`, subsystem
 `f127:1440`, BARs of 256 MiB, 256 KiB and 256 KiB; it trains Gen1 x4.
 
 Host access for user-space tests: `/etc/sudoers.d/gx75-pcie` allows `lspci`,
@@ -238,8 +194,7 @@ Host access for user-space tests: `/etc/sudoers.d/gx75-pcie` allows `lspci`,
 ### Stage 1: clocks, buttons, LEDs
 
 ```bash
-make bringup
-make program-bringup
+make bit program
 ```
 
 [`hdl/gx75_bringup_top.sv`](hdl/gx75_bringup_top.sv) measures each clock input
@@ -260,9 +215,8 @@ ML505's `ml505_jtag_debug`). Results (2026-11-27):
 ### Stage 2: PCIe Gen1 x4
 
 ```bash
-make bringup            # also runs `make pcie-ip` when the PCIe system is missing
-make program-bringup
-make pcie-rescan
+make bit                # also runs `make pcie-ip` when the PCIe system is missing
+make program pcie-rescan
 sw/host/gx75_pcie.py test
 ```
 
@@ -314,8 +268,8 @@ Results (2026-11-27):
 | Installed module | **1 GiB: 2 ranks of 512 MiB**, 512 Mb x8 parts: 14 row bits, 10 column bits, **4 banks** (BA2 is ignored and aliases) |
 | Data tests | 32 KiB at the start and end of each rank and 19,999 random beats across both ranks: no errors |
 
-The phase and slots are not stored: after loading the image run
-`gx75_ddr2.py sweep` (or `setcal 46 66666666`).
+Since stage 4 the BAR0 configuration resets to phase 46 and slot 6; run
+`gx75_ddr2.py sweep` to re-centre on another board or temperature.
 
 ### DDR2 window (BAR2)
 
@@ -345,8 +299,8 @@ has zero multiply/divide factors and synthesis fails (Error 15898).
 ### Stage 4: CPU (`mips32_1x1`)
 
 ```bash
-make -C sw/fw boot app            # boot ROM image (read at synthesis) and the demo program
-make bringup program-bringup pcie-rescan
+make fw                           # boot ROM image (read at synthesis) and the demo program
+make bit program pcie-rescan
 sw/host/gx75_cpu.py status        # firmware signature, DDR2 self-test, loader heartbeat
 sw/host/gx75_cpu.py load sw/fw/out/hello.bin
 ```
@@ -397,5 +351,7 @@ Notes:
 
 ### Next stages
 
-1. The second core (`mips32_1x2`) and the CVT timing fix for a 25 MHz CPU.
-2. Move `syn/fpga_top` onto these blocks (`BUG-024`, `BUG-058`).
+1. Make CVT multi-cycle in `mips32_1` (`BUG-060`) for a 25 MHz CPU; then the
+   second core (`mips32_1x2`).
+2. Find the source of the correctable PCIe errors (`HW-030`).
+3. GPIO on the expansion header (`HW-002`).

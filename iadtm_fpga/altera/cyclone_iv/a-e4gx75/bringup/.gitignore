@@ -50,3 +50,4 @@ output_files/
 *.csv
 *.json
 *.log
+flash_backup*.jic

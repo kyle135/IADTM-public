@@ -87,7 +87,7 @@
 //        [1151:1088]  i_cfg used by the last run or read
 //        [1215:1152]  i_op_ctl of the last operation
 //        [1279:1216]  0
-//        [1535:1280]  last burst read (run or operation), beat k at [64k +: 64]
+//        [1535:1280]  last burst read by a run or operation (not bus accesses), beat k at [64k +: 64]
 //        [1599:1536]  last operation's read beat
 //        [2047:1616]  0
 //        [1615:1600]  bus accesses finished
@@ -618,16 +618,22 @@ module gx75_ddr2_controller
                         8'd14: r_odt <= 2'b00;
                         8'd16: if (!w_write) r_hold <= 1'b1;              // Freeze the history
                         8'd17: begin r_cs_n <= 2'b00; r_cmd <= C_PRE; r_a <= 14'h0400; end
+                        // Bus reads return their beat on o_bus_rdata only, so a CPU or
+                        // BAR2 access cannot overwrite the status a host operation
+                        // left for BAR0 to read.
                         8'd22: if (!w_write) begin
-                                   r_burst <= w_sel_burst;
-                                   r_rbeat <= w_sel_burst[64*w_beat_sel +: 64];
+                                   if (r_bus_act)
+                                       o_bus_rdata <= w_sel_burst[64*w_beat_sel +: 64];
+                                   else begin
+                                       r_burst <= w_sel_burst;
+                                       r_rbeat <= w_sel_burst[64*w_beat_sel +: 64];
+                                   end
                                end
                         8'd23: begin
                             if (r_bus_act) begin
                                 r_bus_total  <= r_bus_total + 16'd1;
                                 o_bus_done   <= 1'b1;
                                 o_bus_rvalid <= ~w_write;
-                                o_bus_rdata  <= r_rbeat;
                             end
                             else begin
                                 r_ops    <= r_ops + 16'd1;
