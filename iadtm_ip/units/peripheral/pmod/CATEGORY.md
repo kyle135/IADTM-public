@@ -19,9 +19,9 @@ are recorded in the [FPGA hardware test log](../../../README.md#fpga-hardware-te
 | --- | --- | --- |
 | [`uart_echo`](uart_echo/README.md) | CP2102 USB-to-TTL serial adapter | JA1-JA2 |
 | [`ch376_writer`](ch376_writer/README.md) | CH376S USB host module (writes a file to a FAT flash drive) | JB1-JB2 |
-| [`da3_wavegen`](da3_wavegen/README.md) | Digilent PmodDA3 (AD5541A 16-bit DAC) | JB (plugs in) |
+| [`digilent_da3_wavegen`](digilent_da3_wavegen/README.md) | Digilent PmodDA3 (AD5541A 16-bit DAC) | JB (plugs in) |
 | [`joystick_xy`](joystick_xy/README.md) | KY-023 joystick through a Digilent Pmod AD1 (AD7476A ADCs) | JC (Pmod AD1), JD1 (button) |
-| [`sd_reader`](sd_reader/README.md) | iCESugar PMOD-SDCARD (SD card in SPI mode, read only) | JD1-JD4 |
+| [`iCESugar_sd_reader`](iCESugar_sd_reader/README.md) | iCESugar PMOD-SDCARD (SD card in SPI mode, read only) | JD1-JD4 |
 | [`digilent_oledrgb`](digilent_oledrgb/README.md) 🔌 | Digilent Pmod OLEDrgb (96 x 64 RGB OLED, SSD1331), a 12-pin Pmod | JA (top row), JB (bottom row, jumper wires) |
 | [`digilent_da4_wavegen`](digilent_da4_wavegen/README.md) | Digilent Pmod DA4 (AD5628, eight 12-bit DACs) | JC (plugs in) |
 | [`digilent_kypd`](digilent_kypd/README.md) | Digilent PmodKYPD (16-key hex keypad), a 12-pin Pmod | JA (top row), JB (bottom row, jumper wires) |
@@ -30,6 +30,11 @@ are recorded in the [FPGA hardware test log](../../../README.md#fpga-hardware-te
 | [`sipeed_dtx2`](sipeed_dtx2/README.md) | Sipeed PMOD-DTx2 (two-digit 7-segment display), a 12-pin Pmod | JA (row G D A SEL), JB (row F E B C, jumper wires) |
 | [`sipeed_dvi`](sipeed_dvi/README.md) | Sipeed PMOD DVI (HDMI connector; 640x480 over four TMDS pairs at 250 Mbit/s), a 12-pin Pmod | JA (row D2N..CKN), JB (row D2P..CKP); both rows by equal-length jumpers |
 | [`sipeed_sd_reader`](sipeed_sd_reader/README.md) | Sipeed PMOD_TF-CARD (microSD in SPI mode, read only); RTL and pins from the iCESugar SD reader | JD1-JD4 (jumper wires) |
+
+Schematics for modules that have no unit of their own yet are in [`doc/`](doc/):
+[`pmod-vga-v1.1.pdf`](doc/pmod-vga-v1.1.pdf) is MuseLab's iCESugar PMOD-VGA v1.1 (the
+VGA module the QMTECH EP4CGX150 carrier uses). Each unit keeps its own module's
+documents in its `doc/` folder.
 
 `ch376_writer` and `da3_wavegen` both use JB, and `joystick_xy` and `sd_reader`
 both use JD, as does `sipeed_sd_reader`. `digilent_oledrgb`, `digilent_kypd`,

@@ -248,6 +248,7 @@ Result: ✅ Pass (worked as intended), ⚠️ Partial (ran, but something was wr
 
   * ✅ [i2c](units/peripheral/i2c/README.md)
   * ✅ [sdram](units/peripheral/sdram/README.md)
+  * 🚧 [tang_sdram](units/peripheral/tang_sdram/README.md) — Sipeed TANG SDRAM V1.1 (64 MB, 2x20 header) wrapper over `sdram_512m16_controller`, with the header pinout; bench passes, not yet on hardware (`BUG-023`)
   * ✅ [spi](units/peripheral/spi/README.md)
   * ✅ [uart](units/peripheral/uart/README.md)
   * 🚧 [omdazz_vga_sdcard](units/peripheral/omdazz_vga_sdcard/README.md) — OMDAZZ VGA (RGB565 ladder) & microSD module on the RZRD EP4CE6 through the OMDAZZ adapter: header map and JTAG pin-coupling scan; green and one 5-bit channel measured, the rest of the mapping open (`BUG-053`)

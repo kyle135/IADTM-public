@@ -95,8 +95,8 @@ silkscreen for which pins are **A1**, **A2** and GND.
 ```
 
 Pmods **JA** and **JB** stay free for [uart_echo](../uart_echo/README.md),
-[ch376_writer](../ch376_writer/README.md) or [da3_wavegen](../da3_wavegen/README.md).
-[sd_reader](../sd_reader/README.md) also uses JD, so it can't be wired at the same time.
+[ch376_writer](../ch376_writer/README.md) or [da3_wavegen](../digilent_da3_wavegen/README.md).
+[sd_reader](../iCESugar_sd_reader/README.md) also uses JD, so it can't be wired at the same time.
 
 ## ⚠️ Safety notes
 

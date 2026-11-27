@@ -125,7 +125,7 @@ set_instance_assignment -name IO_STANDARD "3.3-V LVTTL" -to O_LEDS[1]
 # SDRAM #1  -  256 Mbit SDR (16M x 16), bank 6, 3.3 V  (core board, net prefix SD1_*)
 #==============================================================================
 # Top-level ports O_SD_* / T_SD_DQ, driven by u_sdram_controller. SDRAM #2 (the I/O
-# daughterboard SDRAM on J4/CONN A, ports O_SD2_*) is in the expansion section below.
+# daughterboard SDRAM on J5/CONN B, ports O_SD2_*) is in the expansion section below.
 #--- Data bus DQ[15:0] -------------------------------------------------------
 set_location_assignment PIN_B25 -to T_SD_DQ[0]
 set_location_assignment PIN_B26 -to T_SD_DQ[1]
@@ -419,9 +419,11 @@ set_instance_assignment -name PARTITION_HIERARCHY root_partition -to | -section_
 #------------------------------------------------------------------------------
 
 #--- SDRAM #2  (I/O board, ports O_SD2_* / T_SD2_DQ) -------------------------
-#    Sipeed Tang PMOD SDRAM: 256 Mbit (16M x 16) SDR, A0-A12 + BA0/BA1 + DQ0-15
-#    -> use sdram_256m16_controller (ROW_BITS=13, COL_BITS=9). NOTE: CONN A carries
-#    NO CKE pin; the module/daughterboard ties CKE high (>>VERIFY<< on the Pmod).
+#    Sipeed TANG SDRAM V1.1: 64 MB, two 256 Mbit x16 dies, A0-A12 + BA0/BA1 + DQ0-15,
+#    on J5/CONN B pins 7-46 through carrier socket CN3 (module pin N -> CONN B pin N+6).
+#    Driven by sdram_512m16_controller (ROW_BITS=13, COL_BITS=10, A9 = die select).
+#    The module has no CKE pin (tied high on the module). Pinout:
+#    iadtm_ip/units/peripheral/tang_sdram/doc/tang_sdram_pinout.md
 #    Data bus DQ[15:0]
 set_location_assignment PIN_AF24 -to T_SD2_DQ[0]
 set_location_assignment PIN_AF25 -to T_SD2_DQ[1]

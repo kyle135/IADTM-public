@@ -33,6 +33,9 @@ read. Both came from the Cyclone IV GX150 board, which builds them from here
 (`FEAT-034`). The GX150 board directory also keeps its own, different
 `sdram_hy57v641620_controller.sv`.
 
+[`tang_sdram`](../tang_sdram/README.md) wraps `sdram_512m16_controller` with ports named
+after the TANG SDRAM V1.1 header pins.
+
 ## Verification
 
 - `hvl/sdram_hy57v641620_controller_tb.sv`: directed bench for the HY57V641620 engine
