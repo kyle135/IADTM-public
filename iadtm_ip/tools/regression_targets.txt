@@ -46,6 +46,12 @@ iadtm_ip/units/math/fixed_point/add         sim
 iadtm_ip/units/math/fixed_point/compare     sim
 iadtm_ip/units/memory/ddr_arb               verilator_smoke
 
+# UVM benches that fail only under Verilator 5.052. Questa is the reference simulator for
+# UVM benches (2026-11-27), so these run questa_all, and their verilator_all is skipped below.
+iadtm_ip/units/axim/axim_axis_dma               questa_all
+iadtm_ip/units/cpu/mips32_1/instruction_memory  questa_all
+iadtm_ip/units/math/fixed_point/divide          questa_all
+
 # Board and ASIC benches
 iadtm_fpga/altera/cyclone_iv/qmtech_ep4cgx150   hvl_check
 iadtm_fpga/altera/cyclone_iv/qmtech_ep4cgx150   sdram_refresh_check
@@ -95,3 +101,6 @@ skip iadtm_ip/units/cpu/sony_spc700                bench is check above
 skip iadtm_ip/units/consoles/ps1                   bench is sim above
 skip iadtm_ip/units/consoles/snes                  benches are check above
 skip iadtm_ip/units/memory/ddr_arb                 bench is verilator_smoke above
+skip iadtm_ip/units/axim/axim_axis_dma           UVM bench: questa_all above (Verilator: UVM_ERROR 1460)
+skip iadtm_ip/units/cpu/mips32_1/instruction_memory UVM bench: questa_all above (Verilator's solver fails randomize())
+skip iadtm_ip/units/math/fixed_point/divide      UVM bench: questa_all above (Verilator: 6204 FAIL)

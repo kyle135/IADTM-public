@@ -201,7 +201,12 @@ def run_entry(entry, log_dir, timeout, env):
         entry.seconds = round(time.monotonic() - start)
         handle.write(f'\n[run_regression] exit {"timeout" if returncode is None else returncode}'
                      f' after {entry.seconds} s\n')
-    entry.status, entry.evidence = classify(returncode, entry.log.read_text(errors='replace'), timeout)
+    text = entry.log.read_text(errors='replace')
+    entry.status, entry.evidence = classify(returncode, text, timeout)
+    # A simulate stamp newer than its inputs makes make skip the run and exit 0
+    if re.search(rf"^make: Nothing to be done for '{re.escape(entry.target)}'", text, re.M):
+        entry.status = 'FAIL'
+        entry.evidence = f'make ran nothing: {entry.target} is up to date (remove its .*.timestamp)'
 
 
 def available_gb():
