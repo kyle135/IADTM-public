@@ -9,7 +9,8 @@
 //   slot 3  0x0C0  ml505_apb_mailbox   16 words, also on the JTAG debug register
 //   slot 4  0x100  ml505_apb_lcd       16 x 2 character LCD
 //   slot 5  0x140  apb_ps2_controller  PS/2 port 2 (keyboard)
-//   slots 6-7      unused: read 0, PSLVERR
+//   slot 6  0x180  ml505_apb_mailbox   16 more words (DDR2 test results), also on JTAG
+//   slot 7         unused: read 0, PSLVERR
 //---------------------------------------------------------------------------------------
 `default_nettype none
 module ml505_apb_peripherals
@@ -48,6 +49,7 @@ module ml505_apb_peripherals
     inout  wire          t_i2c_sda,              // I2C serial data
     // slot 3: ml505_apb_mailbox                //---------------------------------------
     output wire [511:0]  o_mailbox,              // Mailbox words, for the JTAG debug register
+    output wire [511:0]  o_mailbox2,             // Slot 6 mailbox words, likewise
     // slot 4: ml505_apb_lcd                     //---------------------------------------
     output wire [3:0]    o_lcd_db,               // LCD DB7-DB4
     output wire          o_lcd_rs,               // LCD register select
@@ -79,9 +81,6 @@ module ml505_apb_peripherals
     assign o_apb_prdata  = w_s_prdata[w_apb_slv_idx];
     assign o_apb_pslverr = w_s_pslverr[w_apb_slv_idx];
 
-    assign w_s_pready[6]  = 1'b1;
-    assign w_s_prdata[6]  = {D{1'b0}};
-    assign w_s_pslverr[6] = 1'b1;
     assign w_s_pready[7]  = 1'b1;
     assign w_s_prdata[7]  = {D{1'b0}};
     assign w_s_pslverr[7] = 1'b1;
@@ -181,6 +180,22 @@ module ml505_apb_peripherals
         .o_prdata   ( w_s_prdata[3]     ),
         .o_pslverr  ( w_s_pslverr[3]    ),
         .o_words    ( o_mailbox         ));
+
+    ml505_apb_mailbox
+    #(  .O          ( 8                 ),
+        .I          ( 6                 ))
+    u_mailbox2
+    (   .i_pclk     ( i_clk             ),
+        .i_presetn  ( i_rst_n           ),
+        .i_paddr    ( i_apb_paddr[5:0]  ),
+        .i_pselx    ( w_apb_pselx       ),
+        .i_penable  ( i_apb_penable     ),
+        .i_pwrite   ( i_apb_pwrite      ),
+        .i_pwdata   ( i_apb_pwdata      ),
+        .o_pready   ( w_s_pready[6]     ),
+        .o_prdata   ( w_s_prdata[6]     ),
+        .o_pslverr  ( w_s_pslverr[6]    ),
+        .o_words    ( o_mailbox2        ));
 
     ml505_apb_lcd
     #(  .CLK_FREQ   ( CLK_FREQ          ),

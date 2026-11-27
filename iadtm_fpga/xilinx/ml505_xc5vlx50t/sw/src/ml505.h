@@ -17,6 +17,8 @@
 #define ML505_SRAM         0xA0000000u
 #define ML505_SRAM_BYTES   (1024u * 1024u)
 #define ML505_SRAM_FREE    (ML505_SRAM_BYTES - 64u * 1024u)   /* below .data/.bss/stack */
+#define ML505_DDR2         0xA8000000u   /* physical 0x0800_0000: the DDR2's first 128 MB */
+#define ML505_DDR2_BYTES   (128u * 1024u * 1024u)               /* reachable through kseg1 */
 
 /* Slots 0 and 1: apb_uart (RS232 #1 and #2) */
 #define UART0_BASE         (ML505_PERIPH + 0x000u)
@@ -31,6 +33,7 @@
 
 /* Slot 3: ml505_apb_mailbox, sixteen words also readable over JTAG */
 #define MBOX(n)            REG32(ML505_PERIPH + 0x0C0u + 4u * (n))
+#define MBOX2(n)           REG32(ML505_PERIPH + 0x180u + 4u * (n))   /* second mailbox, APB slot 6 */
 
 /* Slot 4: ml505_apb_lcd */
 #define LCD_DATA           REG32(ML505_PERIPH + 0x100u)

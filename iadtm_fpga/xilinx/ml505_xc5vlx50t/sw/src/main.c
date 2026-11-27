@@ -5,7 +5,7 @@
  * mailbox, so every result can be read with no serial cable:
  *
  *   MBOX(0)  0x600DC0DE once main starts
- *   MBOX(1)  stage reached: 1 started, 2 SRAM tested, 3 LCD initialized,
+ *   MBOX(1)  stage reached: 1 started, 2 SRAM tested (the DDR2 test follows), 3 LCD initialized,
  *            4 UART banners sent, 5 main loop
  *   MBOX(2)  SRAM word-test errors (0 = pass)
  *   MBOX(3)  first failing SRAM byte address, or 0xFFFFFFFF
@@ -27,6 +27,20 @@
  * set, drawn in Q4.12 fixed point, whose palette then rotates in the main loop.
  *
  *   MBOX(15) Mandelbrot rows drawn (240 when done), then palette rotations
+ *
+ * DDR2 results go to the second mailbox (APB slot 6, also on the JTAG register):
+ *
+ *   MBOX2(0) 0xDD220001 test started, 0xDD220002 finished
+ *   MBOX2(1) address-line test: bit k set if the word at byte offset 2^k (k 2-26)
+ *            read back wrong; bit 0 if the word at offset 0 did (0 = pass)
+ *   MBOX2(2) byte lanes: bytes 0x11-0x44 stored one at a time, read as a word
+ *            (expect 0x44332211)
+ *   MBOX2(3) then halfword 0xBEEF stored to the upper half (expect 0xBEEF2211)
+ *   MBOX2(4) dense test errors over the first DDR2_TEST_WORDS words, two passes
+ *   MBOX2(5) first failing byte offset, or 0xFFFFFFFF
+ *   MBOX2(6) OR of (expected ^ read) over the failing words
+ *   MBOX2(7) words tested per pass
+ *   MBOX2(8-13) the first three address-line failures: offset, then word read
  */
 #include <stdint.h>
 #include "ml505.h"
@@ -40,6 +54,77 @@ static void delay_us(uint32_t us)
 {
     for (volatile uint32_t i = 0; i < us * DELAY_LOOPS_PER_US; i++)
         ;
+}
+
+/* ---------------------------------------------------------------- DDR2 */
+
+#ifndef DDR2_TEST_WORDS
+#define DDR2_TEST_WORDS (1024u * 1024u / 4u)   /* 1 MB: every bank, column and 32 rows */
+#endif
+
+static void ddr2_test(void)
+{
+    volatile uint32_t *const d = (volatile uint32_t *)ML505_DDR2;
+    volatile uint8_t  *const b = (volatile uint8_t *)ML505_DDR2;
+    volatile uint16_t *const h = (volatile uint16_t *)ML505_DDR2;
+    uint32_t bad = 0;
+
+    for (uint32_t i = 1; i < 16; i++)
+        MBOX2(i) = 0;
+    MBOX2(0) = 0xDD220001u;
+
+    /* Address lines: write every location first, then check them all, so two
+       addresses that land on the same cell show up. */
+    d[0] = 0xA5A5A5A5u;
+    for (uint32_t k = 2; k < 27; k++)
+        d[(1u << k) / 4u] = 0x5A000000u | k;
+    uint32_t nfail = 0;
+    uint32_t got = d[0];
+    if (got != 0xA5A5A5A5u) {
+        bad |= 1u;
+        MBOX2(8) = 0; MBOX2(9) = got; nfail = 1;
+    }
+    for (uint32_t k = 2; k < 27; k++) {
+        got = d[(1u << k) / 4u];
+        if (got != (0x5A000000u | k)) {
+            bad |= 1u << k;
+            if (nfail < 3) {
+                MBOX2(8 + 2u * nfail) = 1u << k;
+                MBOX2(9 + 2u * nfail) = got;
+                nfail++;
+            }
+        }
+    }
+    MBOX2(1) = bad;
+
+    /* Byte and halfword lanes, at byte offset 64. */
+    b[64] = 0x11; b[65] = 0x22; b[66] = 0x33; b[67] = 0x44;
+    MBOX2(2) = d[16];
+    h[33] = 0xBEEF;
+    MBOX2(3) = d[16];
+
+    /* Dense: a different word at every address, then the complement. */
+    uint32_t errors = 0, first = 0xFFFFFFFFu, diff = 0;
+    for (uint32_t pass = 0; pass < 2; pass++) {
+        const uint32_t flip = pass ? 0xFFFFFFFFu : 0u;
+        for (uint32_t i = 0; i < DDR2_TEST_WORDS; i++)
+            d[i] = (i * 0x9E3779B1u) ^ flip;
+        for (uint32_t i = 0; i < DDR2_TEST_WORDS; i++) {
+            const uint32_t want = (i * 0x9E3779B1u) ^ flip;
+            const uint32_t got  = d[i];
+            if (got != want) {
+                if (errors == 0)
+                    first = 4u * i;
+                errors++;
+                diff |= got ^ want;
+            }
+        }
+    }
+    MBOX2(4) = errors;
+    MBOX2(5) = first;
+    MBOX2(6) = diff;
+    MBOX2(7) = DDR2_TEST_WORDS;
+    MBOX2(0) = 0xDD220002u;
 }
 
 /* ---------------------------------------------------------------- SRAM */
@@ -222,10 +307,11 @@ int main(void)
 
     sram_test();
     MBOX(1) = 2;
+    ddr2_test();
 
     lcd_init();
     lcd_goto(0, 0);
-    lcd_puts("IADTM ML505");
+    lcd_puts((MBOX2(1) | MBOX2(4)) ? "ML505 DDR2 FAIL" : "ML505 DDR2 ok");
     lcd_goto(1, 0);
     lcd_puts(MBOX(2) ? "SRAM FAIL" : "mips32_1 alive");
     MBOX(1) = 3;

@@ -5,13 +5,15 @@
 //  File:        ml505_jtag_debug.sv
 //  Module:      ml505_jtag_debug
 //  Description:
-//      A W-bit debug register on the FPGA's JTAG USER1 instruction (IR 0x3C2)
-//      through BSCAN_VIRTEX5. Capture-DR loads i_status; the bits leave on TDO
+//      A W-bit debug register on one of the FPGA's JTAG user instructions
+//      (CHAIN 1: USER1, IR 0x3C2; CHAIN 2: USER2, IR 0x3C3) through BSCAN_VIRTEX5.
+//      Capture-DR loads i_status; the bits leave on TDO
 //      bit 0 first, so an OpenOCD `drscan xc5v.tap W 0` returns i_status as one
 //      hex number. Bits shifted in during that scan are kept: when Update-DR
 //      ends a scan whose first eight bits were 0xA5 (drscan value ...A5), o_cmd
-//      pulses for one i_clk cycle; for 0xA6, o_cfg takes the next eight bits
-//      (drscan value 0xCCA6 sets o_cfg = 0xCC) and o_cmd pulses too.
+//      pulses for one i_clk cycle; for 0xA6, o_cfg takes the next CW bits
+//      (with CW = 8, drscan value 0xCCA6 sets o_cfg = 0xCC) and o_cmd pulses too;
+//      for 0xA7, o_op_data takes the next OW bits and o_op pulses instead.
 //
 //      i_status is meant to be static (results of finished tests), so it crosses
 //      from i_clk to the JTAG clock without synchronizers.
@@ -23,8 +25,11 @@ module ml505_jtag_debug
 #(  //------------------------------------------//---------------------------------------
     // Parameters                               // Descriptions
     //------------------------------------------//---------------------------------------
-    parameter integer W = 1024,                 // Register width in bits
-    parameter [7:0]   CFG_RESET = 8'h00         // o_cfg after reset
+    parameter integer W = 1024,                 // Register width in bits (>= 8 + CW)
+    parameter integer CHAIN = 1,                // BSCAN user instruction: 1 USER1 (IR 0x3C2), 2 USER2 (0x3C3)
+    parameter integer CW = 8,                   // o_cfg width in bits
+    parameter [CW-1:0] CFG_RESET = {CW{1'b0}},  // o_cfg after reset
+    parameter integer OW = 8                    // o_op_data width in bits (W >= 8 + OW)
 )  (//------------------------------------------//---------------------------------------
     // Clocks and resets                        // Descriptions
     //------------------------------------------//---------------------------------------
@@ -35,15 +40,17 @@ module ml505_jtag_debug
     //------------------------------------------//---------------------------------------
     input  wire [W-1:0]    i_status,            // Loaded at Capture-DR
     output reg             o_cmd,               // One-cycle pulse: a scan wrote 0xA5 or 0xA6
-    output reg  [7:0]      o_cfg                // Configuration byte, set by a 0xA6 scan
+    output reg  [CW-1:0]   o_cfg,               // Configuration, set by a 0xA6 scan
+    output reg             o_op,                // One-cycle pulse: a scan wrote 0xA7
+    output reg  [OW-1:0]   o_op_data            // The OW bits after 0xA7
 );
 
     //-----------------------------------------------------------------------------------
     // Local nets
     //-----------------------------------------------------------------------------------
-    wire        w_capture;                      // BSCAN: Capture-DR with USER1 selected
+    wire        w_capture;                      // BSCAN: Capture-DR with this instruction selected
     wire        w_drck;                         // BSCAN: TCK gated to Capture/Shift-DR
-    wire        w_sel;                          // BSCAN: USER1 is the current instruction
+    wire        w_sel;                          // BSCAN: this instruction is current
     wire        w_shift;                        // BSCAN: Shift-DR
     wire        w_tdi;                          // BSCAN: TDI
     wire        w_update;                       // BSCAN: Update-DR
@@ -53,7 +60,7 @@ module ml505_jtag_debug
     //-----------------------------------------------------------------------------------
     // Module instantiations
     //-----------------------------------------------------------------------------------
-    BSCAN_VIRTEX5 #(.JTAG_CHAIN(1)) u_bscan
+    BSCAN_VIRTEX5 #(.JTAG_CHAIN(CHAIN)) u_bscan
     (   .CAPTURE ( w_capture ),
         .DRCK    ( w_drck    ),
         .RESET   (           ),
@@ -78,13 +85,18 @@ module ml505_jtag_debug
             r_update_sync <= 3'd0;
             o_cmd         <= 1'b0;
             o_cfg         <= CFG_RESET;
+            o_op          <= 1'b0;
+            o_op_data     <= {OW{1'b0}};
         end
         else begin
             r_update_sync <= {r_update_sync[1:0], w_update & w_sel};
             o_cmd         <= r_update_sync[1] & ~r_update_sync[2] &
                              ((r_shift[7:0] == 8'hA5) | (r_shift[7:0] == 8'hA6));
             if (r_update_sync[1] & ~r_update_sync[2] & (r_shift[7:0] == 8'hA6))
-                o_cfg <= r_shift[15:8];
+                o_cfg <= r_shift[CW+7:8];
+            o_op <= r_update_sync[1] & ~r_update_sync[2] & (r_shift[7:0] == 8'hA7);
+            if (r_update_sync[1] & ~r_update_sync[2] & (r_shift[7:0] == 8'hA7))
+                o_op_data <= r_shift[OW+7:8];
         end
     end
 

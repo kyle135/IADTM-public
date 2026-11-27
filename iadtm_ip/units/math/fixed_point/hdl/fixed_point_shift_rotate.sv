@@ -38,7 +38,13 @@ module fixed_point_shift_rotate
     //----------------------------------//-------------------------------------
     parameter int       D = 32,         // Data path width in bits.
 `ifdef XILINX_ISE
-    parameter int       S = 3,          // NES uses an 8-bit datapath
+    // Shift amount width in bits. XST 14.7 cannot call clog2 here, so the width
+    // comes from D directly. This was a fixed 3 (for the NES's 8-bit datapath),
+    // which gave mips32_1's 32-bit ALU, the one user that takes the default, shift
+    // amounts of 0-7 only: every SLL/SRL/SRA/SLLV/SRLV/SRAV by 8 or more was wrong on
+    // ISE builds (found on the ML505, 2026-11-26).
+    parameter int       S = (D <= 2)  ? 1 : (D <= 4)  ? 2 : (D <= 8)   ? 3 :
+                            (D <= 16) ? 4 : (D <= 32) ? 5 : (D <= 64)  ? 6 : 7,
 `else
     parameter int       S = clog2(D),  // Shift amount width in bits
 `endif

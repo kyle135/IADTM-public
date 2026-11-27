@@ -138,7 +138,24 @@ module fpga_top
     output wire         dvi_de,             // DataEnable to the chip
     input  wire         dvi_gpio1,          // CH7301C GPIO1 (hotplug/interrupt; not used yet, sunk)
     inout  wire         dvi_scl,            // Video I2C clock (separate bus from iic_scl's EEPROM bus)
-    inout  wire         dvi_sda             // Video I2C data
+    inout  wire         dvi_sda,            // Video I2C data
+    //------------------------------------------//---------------------------------------
+    // DDR2 SODIMM (ml505_ddr2_probe)          // Descriptions
+    //------------------------------------------//---------------------------------------
+    output wire [12:0]  ddr2_a,             // Address
+    output wire [1:0]   ddr2_ba,            // Bank address
+    output wire         ddr2_ras_n,         // Row address strobe
+    output wire         ddr2_cas_n,         // Column address strobe
+    output wire         ddr2_we_n,          // Write enable
+    output wire         ddr2_cs_n,          // Chip select (rank 0)
+    output wire         ddr2_cke,           // Clock enable
+    output wire         ddr2_odt,           // On-die termination
+    output wire [1:0]   ddr2_clk,           // CK0, CK1
+    output wire [1:0]   ddr2_clk_n,         //
+    output wire [7:0]   ddr2_dm,            // Data mask
+    inout  wire [63:0]  ddr2_dq,            // Data
+    inout  wire [7:0]   ddr2_dqs,           // Data strobe
+    inout  wire [7:0]   ddr2_dqs_n          //
 );
 
     //-----------------------------------------------------------------------------------
@@ -190,6 +207,17 @@ module fpga_top
     reg         r_d_periph_dphase;           // Data data phase belongs to the APB bridge
     wire        w_d_fb_sel;                  // Data port targets the framebuffer window
     reg         r_d_fb_dphase;               // Data data phase belongs to the framebuffer
+    reg         r_d_ddr2_dphase;             // Data data phase belongs to the DDR2 bridge
+    wire        w_d_ddr2_sel;                // Data address phase selects the DDR2
+    wire [31:0] w_ddr2_HRDATA;               // DDR2 bridge read data
+    wire        w_ddr2_HREADY;               // DDR2 bridge HREADYOUT
+    wire        w_ddr2_req;                  // Bridge -> controller: start an access (clk0)
+    wire        w_ddr2_req_write;            // Its fields
+    wire [27:0] w_ddr2_req_addr;             //
+    wire [31:0] w_ddr2_req_wdata;            //
+    wire [3:0]  w_ddr2_req_be;               //
+    wire        w_ddr2_ack;                  // Controller -> bridge: access finished (clk0)
+    wire [31:0] w_ddr2_rdata;                // Controller read data
     wire [31:0] w_fb_HRDATA;                 // Framebuffer read data (always 0)
     wire        w_fb_HREADY;                 // Framebuffer ready (always 1)
     wire [5:0]  w_fb_red, w_fb_green, w_fb_blue; // Framebuffer pixel (pixel clock domain)
@@ -202,6 +230,7 @@ module fpga_top
     wire        w_cpu_rst_n;                 // CPU reset: held until the SRAM BIST finishes
     reg         r_cpu_run;                   // SRAM BIST done: the CPU owns the SRAM
     wire [511:0] w_mailbox;                  // Firmware mailbox words (APB slot 3)
+    wire [511:0] w_mailbox2;                 // Firmware mailbox words (APB slot 6)
     reg  [31:0] r_dbg_i_addr;                // Last accepted instruction-port address
     reg  [31:0] r_dbg_d_addr;                // Last accepted data-port address
     reg         r_dbg_d_write;               // ... and whether it was a write
@@ -291,7 +320,7 @@ module fpga_top
     wire        w_probe_dq_oe;               // Probe drives DQ
     // JTAG USER1 debug register
     wire        w_dbg_cmd;                   // A JTAG scan wrote 0xA5: rerun probe and BIST
-    wire [2064:0] w_dbg_status;              // Debug register contents
+    wire [2576:0] w_dbg_status;              // Debug register contents
     reg         r_bist_run;                  // Releases sram_walking_bist once the probe is done
     wire        w_bist_rst_n;                // sram_walking_bist reset
     wire [3:0]  w_bist_byte_en;              // BIST byte enable
@@ -322,6 +351,21 @@ module fpga_top
     wire        w_sys_dcm_clk0;             // System DCM CLK0 (raw, pre-BUFG)
     wire        w_sys_dcm_clkfb;            // System DCM feedback (BUFG'd CLK0)
     wire        w_sys_dcm_locked;           // System DCM locked
+    // DDR2 clocks and probe                //-------------------------------------------
+    wire        w_ddr2_pll_fb;              // PLL feedback
+    wire        w_ddr2_pll_clk0;            // PLL 150 MHz (raw)
+    wire        w_ddr2_pll_clk270;          // PLL 150 MHz, 270 degrees (raw)
+    wire        w_ddr2_pll_clk200;          // PLL 200 MHz (raw)
+    wire        w_ddr2_pll_locked;          // PLL locked
+    wire        w_ddr2_clk0;                // 150 MHz DDR2 clock (BUFG)
+    wire        w_ddr2_clk270;              // 150 MHz, 270 degrees (BUFG)
+    wire        w_ddr2_clk200;              // 200 MHz IDELAYCTRL reference (BUFG)
+    wire        w_ddr2_rst_n;               // DDR2 probe reset (asynchronous)
+    wire        w_ddr2_run;                 // JTAG USER2: run the probe
+    wire [63:0] w_ddr2_cfg;                 // JTAG USER2: probe configuration
+    wire [1535:0] w_ddr2_status;            // JTAG USER2: controller status
+    wire        w_ddr2_jop;                 // JTAG USER2: one DDR2 access
+    wire [63:0] w_ddr2_jop_data;            // Its address, write flag and data
     // DVI pixel clock generation (100 MHz i_clk_100 -> 25 MHz clk_pixel, DCM_ADV CLKDV / 4)
     wire        w_dcm_clkfb;                // DCM feedback (BUFG'd CLK0)
     wire        w_dcm_clk0;                 // DCM CLK0 (raw, pre-BUFG)
@@ -351,6 +395,7 @@ module fpga_top
     // Continuous assignments and combinational logic
     //-----------------------------------------------------------------------------------
     assign w_rst_n = r_rst_n_sync[1];
+    assign w_ddr2_rst_n = i_rst_n & w_ddr2_pll_locked;
 
     // ZBT SRAM I/O timing. Every SRAM output is registered in its IOB (map -pr b),
     // so all leave the FPGA a fixed clock-to-out after the i_clk rising edge, and
@@ -399,7 +444,7 @@ module fpga_top
     // [2047:1024] data-port trace, entry k (0 = newest) at 1024 + 64k as
     // {data-port address, instruction-port address}; [2063:2048] the entries'
     // write flags (bit k); [2064] the trace froze on a write to mailbox word 11.
-    assign w_dbg_status = {r_trace_frozen, r_trace_wr, r_trace, w_mailbox, 16'h5A3C, w_sram_cfg,
+    assign w_dbg_status = {w_mailbox2, r_trace_frozen, r_trace_wr, r_trace, w_mailbox, 16'h5A3C, w_sram_cfg,
                            r_i_bootrom_dphase, r_d_bootrom_dphase, r_d_periph_dphase,
                            w_cpu_i_HREADY, w_cpu_d_HREADY, w_cpu_d_HTRANS[1], w_cpu_d_HSEL, w_cpu_rst_n,
                            r_dbg_vec_count, r_dbg_d_count, r_dbg_d_write,
@@ -522,15 +567,21 @@ module fpga_top
     assign w_d_bootrom_sel = w_cpu_d_HSEL & (w_cpu_d_HADDR[31:14] == 18'h07F00);
     assign w_d_periph_sel  = w_cpu_d_HSEL & (w_cpu_d_HADDR[31:16] == 16'h1000);
     assign w_d_fb_sel      = w_cpu_d_HSEL & (w_cpu_d_HADDR[31:18] == 14'h0440); // 0x1100_0000-0x1103_FFFF
+    // DDR2: 0x0800_0000-0x0FFF_FFFF (its first 128 MB, reachable through kseg1) and
+    // 0x2000_0000-0x2FFF_FFFF (all 256 MB, through the TLB).
+    assign w_d_ddr2_sel    = w_cpu_d_HSEL & ((w_cpu_d_HADDR[31:27] == 5'b0_0001) |
+                                             (w_cpu_d_HADDR[31:28] == 4'h2));
 
     assign w_cpu_i_HRDATA = r_i_bootrom_dphase ? w_bootrom_HRDATA   : w_arb_i_HRDATA;
     assign w_cpu_i_HREADY = r_i_bootrom_dphase ? w_bootrom_HREADY   : w_arb_i_HREADY;
     assign w_cpu_d_HRDATA = r_d_bootrom_dphase ? w_d_bootrom_HRDATA :
                             r_d_periph_dphase  ? w_apb_prdata_ahb   :
-                            r_d_fb_dphase      ? w_fb_HRDATA        : w_arb_d_HRDATA;
+                            r_d_fb_dphase      ? w_fb_HRDATA        :
+                            r_d_ddr2_dphase    ? w_ddr2_HRDATA      : w_arb_d_HRDATA;
     assign w_cpu_d_HREADY = r_d_bootrom_dphase ? w_d_bootrom_HREADY :
                             r_d_periph_dphase  ? w_apb_hready_ahb   :
-                            r_d_fb_dphase      ? w_fb_HREADY        : w_arb_d_HREADY;
+                            r_d_fb_dphase      ? w_fb_HREADY        :
+                            r_d_ddr2_dphase    ? w_ddr2_HREADY      : w_arb_d_HREADY;
     assign w_cpu_rst_n    = w_rst_n & r_cpu_run;
 
     // SRAM command-port mux: sram_walking_bist owns the SRAM from reset until it
@@ -773,7 +824,7 @@ module fpga_top
         //-----------------------------------------//------------------------------------
         // Data AHB-Lite slave port                 // Size & Descriptions
         //-----------------------------------------//------------------------------------
-        .i_d_HSEL            ( w_cpu_d_HSEL & ~w_d_periph_sel & ~w_d_bootrom_sel & ~w_d_fb_sel ), // [ 1] Select (SRAM region only)
+        .i_d_HSEL            ( w_cpu_d_HSEL & ~w_d_periph_sel & ~w_d_bootrom_sel & ~w_d_fb_sel & ~w_d_ddr2_sel ), // [ 1] Select (SRAM region only)
         .i_d_HWRITE          ( w_cpu_d_HWRITE   ), // [ 1] Write enable
         .i_d_HTRANS          ( w_cpu_d_HTRANS   ), // [ 2] Transfer type
         .i_d_HSIZE           ( w_cpu_d_HSIZE    ), // [ 3] Transfer size
@@ -825,6 +876,7 @@ module fpga_top
         .t_i2c_scl           ( iic_scl          ), // [ 1] I2C clock
         .t_i2c_sda           ( iic_sda          ), // [ 1] I2C data
         .o_mailbox           ( w_mailbox        ), // [512] Mailbox words
+        .o_mailbox2          ( w_mailbox2       ), // [512] Slot 6 mailbox words
         .o_lcd_db            ( lcd_db           ), // [ 4] LCD DB7-DB4
         .o_lcd_rs            ( lcd_rs           ), // [ 1] LCD register select
         .o_lcd_rw            ( lcd_rw           ), // [ 1] LCD read/write
@@ -1022,6 +1074,22 @@ module fpga_top
     BUFG u_sys_clkfb_bufg (.I(w_sys_dcm_clk0), .O(w_sys_dcm_clkfb));
     BUFG u_sys_clk_bufg   (.I(w_dcm_clkdv),    .O(i_clk));
 
+    // DDR2 clocks: PLL on the system DCM's 100 MHz CLK0, VCO 600 MHz.
+    // CLKOUT0 150 MHz, CLKOUT1 150 MHz at 270 degrees, CLKOUT2 200 MHz.
+    PLL_BASE #(.BANDWIDTH("OPTIMIZED"), .CLKIN_PERIOD(10.0), .DIVCLK_DIVIDE(1),
+               .CLKFBOUT_MULT(6), .CLKFBOUT_PHASE(0.0),
+               .CLKOUT0_DIVIDE(4), .CLKOUT0_PHASE(0.0),   .CLKOUT0_DUTY_CYCLE(0.5),
+               .CLKOUT1_DIVIDE(4), .CLKOUT1_PHASE(270.0), .CLKOUT1_DUTY_CYCLE(0.5),
+               .CLKOUT2_DIVIDE(3), .CLKOUT2_PHASE(0.0),   .CLKOUT2_DUTY_CYCLE(0.5),
+               .COMPENSATION("SYSTEM_SYNCHRONOUS")) u_ddr2_pll
+    (   .CLKIN ( w_sys_dcm_clkfb ), .CLKFBIN ( w_ddr2_pll_fb ), .RST ( ~w_sys_dcm_locked ),
+        .CLKFBOUT ( w_ddr2_pll_fb ), .CLKOUT0 ( w_ddr2_pll_clk0 ), .CLKOUT1 ( w_ddr2_pll_clk270 ),
+        .CLKOUT2 ( w_ddr2_pll_clk200 ), .CLKOUT3 ( ), .CLKOUT4 ( ), .CLKOUT5 ( ),
+        .LOCKED ( w_ddr2_pll_locked ));
+    BUFG u_ddr2_clk0_bufg   (.I(w_ddr2_pll_clk0),   .O(w_ddr2_clk0));
+    BUFG u_ddr2_clk270_bufg (.I(w_ddr2_pll_clk270), .O(w_ddr2_clk270));
+    BUFG u_ddr2_clk200_bufg (.I(w_ddr2_pll_clk200), .O(w_ddr2_clk200));
+
     ch7301c_dvi_tx
     #(  //-----------------------------------------//------------------------------------
         // Parameters                              // Descriptions
@@ -1078,6 +1146,7 @@ module fpga_top
             r_d_bootrom_dphase <= 1'b0;
             r_d_periph_dphase  <= 1'b0;
             r_d_fb_dphase      <= 1'b0;
+            r_d_ddr2_dphase    <= 1'b0;
             r_dbg_i_addr       <= 32'd0;
             r_dbg_d_addr       <= 32'd0;
             r_dbg_d_write      <= 1'b0;
@@ -1111,11 +1180,13 @@ module fpga_top
                 r_d_bootrom_dphase <= w_d_bootrom_sel;
                 r_d_periph_dphase  <= w_d_periph_sel;
                 r_d_fb_dphase      <= w_d_fb_sel;
+                r_d_ddr2_dphase    <= w_d_ddr2_sel;
             end
             else if (w_cpu_d_HREADY) begin
                 r_d_bootrom_dphase <= 1'b0;
                 r_d_periph_dphase  <= 1'b0;
                 r_d_fb_dphase      <= 1'b0;
+                r_d_ddr2_dphase    <= 1'b0;
             end
         end
     end
@@ -1163,12 +1234,80 @@ module fpga_top
         .o_sram_dq_oe  ( w_probe_dq_oe   ),
         .i_sram_dq     ( w_dq_rise       ));
 
-    ml505_jtag_debug #(.W(2065), .CFG_RESET(8'h05)) u_jtag_debug
+    ml505_jtag_debug #(.W(2577), .CFG_RESET(8'h05)) u_jtag_debug
     (   .i_clk    ( i_clk        ),
         .i_rst_n  ( w_rst_n      ),
         .i_status ( w_dbg_status ),
         .o_cmd    ( w_dbg_cmd    ),
-        .o_cfg    ( w_sram_cfg   ));
+        .o_cfg    ( w_sram_cfg   ),
+        .o_op     (              ),
+        .o_op_data(              ));
+
+    // DDR2 controller, with its calibration JTAG register on USER2 (IR 0x3C3), in
+    // clk0. The register's configuration starts with IODELAY tap 5 on every lane,
+    // the middle of the read window measured on the board at 150 MHz (2026-11-26).
+    ml505_jtag_debug #(.W(1536), .CHAIN(2), .CW(64), .OW(64), .CFG_RESET(64'h0000145145145145)) u_ddr2_jtag
+    (   .i_clk    ( w_ddr2_clk0     ),
+        .i_rst_n  ( w_ddr2_rst_n    ),
+        .i_status ( w_ddr2_status   ),
+        .o_cmd    ( w_ddr2_run      ),
+        .o_cfg    ( w_ddr2_cfg      ),
+        .o_op     ( w_ddr2_jop      ),
+        .o_op_data( w_ddr2_jop_data ));
+
+    ml505_ahb_ddr2 u_ddr2_bridge
+    (   .i_clk      ( i_clk            ),
+        .i_rst_n    ( w_rst_n          ),
+        .HSEL       ( w_d_ddr2_sel     ),
+        .HWRITE     ( w_cpu_d_HWRITE   ),
+        .HTRANS     ( w_cpu_d_HTRANS   ),
+        .HSIZE      ( w_cpu_d_HSIZE    ),
+        .HADDR      ( {w_cpu_d_HADDR[29] & w_cpu_d_HADDR[27], w_cpu_d_HADDR[26:0]} ),
+        .HWDATA     ( w_cpu_d_HWDATA   ),
+        .HREADY     ( w_cpu_d_HREADY   ),
+        .HRDATA     ( w_ddr2_HRDATA    ),
+        .HREADYOUT  ( w_ddr2_HREADY    ),
+        .clk0       ( w_ddr2_clk0      ),
+        .i_rst0_n   ( w_ddr2_rst_n     ),
+        .o_req      ( w_ddr2_req       ),
+        .o_write    ( w_ddr2_req_write ),
+        .o_addr     ( w_ddr2_req_addr  ),
+        .o_wdata    ( w_ddr2_req_wdata ),
+        .o_be       ( w_ddr2_req_be    ),
+        .i_ack      ( w_ddr2_ack       ),
+        .i_rdata    ( w_ddr2_rdata     ));
+
+    ml505_ddr2_controller u_ddr2_ctrl
+    (   .i_bus_req   ( w_ddr2_req       ),
+        .i_bus_write ( w_ddr2_req_write ),
+        .i_bus_addr  ( w_ddr2_req_addr  ),
+        .i_bus_wdata ( w_ddr2_req_wdata ),
+        .i_bus_be    ( w_ddr2_req_be    ),
+        .o_bus_ack   ( w_ddr2_ack       ),
+        .o_bus_rdata ( w_ddr2_rdata     ),
+        .i_jop       ( w_ddr2_jop       ),
+        .i_jop_data  ( w_ddr2_jop_data  ),
+   .clk0       ( w_ddr2_clk0    ),
+        .clk270     ( w_ddr2_clk270  ),
+        .clk_ref    ( w_ddr2_clk200  ),
+        .i_rst_n    ( w_ddr2_rst_n   ),
+        .i_run      ( w_ddr2_run     ),
+        .i_cfg      ( w_ddr2_cfg     ),
+        .o_status   ( w_ddr2_status  ),
+        .ddr2_a     ( ddr2_a         ),
+        .ddr2_ba    ( ddr2_ba        ),
+        .ddr2_ras_n ( ddr2_ras_n     ),
+        .ddr2_cas_n ( ddr2_cas_n     ),
+        .ddr2_we_n  ( ddr2_we_n      ),
+        .ddr2_cs_n  ( ddr2_cs_n      ),
+        .ddr2_cke   ( ddr2_cke       ),
+        .ddr2_odt   ( ddr2_odt       ),
+        .ddr2_clk   ( ddr2_clk       ),
+        .ddr2_clk_n ( ddr2_clk_n     ),
+        .ddr2_dm    ( ddr2_dm        ),
+        .ddr2_dq    ( ddr2_dq        ),
+        .ddr2_dqs   ( ddr2_dqs       ),
+        .ddr2_dqs_n ( ddr2_dqs_n     ));
 
 endmodule : fpga_top
 `default_nettype wire
