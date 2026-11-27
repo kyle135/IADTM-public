@@ -111,7 +111,11 @@ def has_recipe(directory, target):
                                 stdin=subprocess.DEVNULL)
     except subprocess.TimeoutExpired:
         return False
-    return result.returncode == 0 and f"Nothing to be done for '{target}'" not in result.stdout
+    if result.returncode:
+        # A Makefile that make cannot read (a missing include, say) is broken, not without
+        # a bench: run it, so it fails instead of dropping out of the regression unseen
+        return f"No rule to make target '{target}'" not in result.stderr
+    return f"Nothing to be done for '{target}'" not in result.stdout
 
 
 def discover(manifest):
@@ -249,22 +253,28 @@ def probe(command, pattern=r'\d+\.\d+'):
 
 def tool_inventory():
     verilator_home = os.environ.get('VERILATOR_HOME', '/NAS/tools/verilator/5.052')
-    questa_home = os.environ.get('QUESTA_HOME', '/mnt/c/Microchip/Libero_SoC_2025.1/QuestaSim_Pro')
+    # The same default as iadtm_ip/inc/tools.mk: the Windows Questa 2021.1 when WSL sees it
+    questa_home = os.environ.get('QUESTA_HOME') or next(
+        (h for h in ('/mnt/c/questasim64_2021.1',) if os.path.exists(f'{h}/win64/vsim.exe')),
+        '/mnt/c/Microchip/Libero_SoC_2025.1/QuestaSim_Pro')
     vcs_home = os.environ.get('VCS_HOME', '/tools/synopsys/vcs/X-2025.06-SP2-1')
-    questa = f'{questa_home}/linux_x86_64/vsim'
+    questa = next((v for v in (f'{questa_home}/linux_x86_64/vsim', f'{questa_home}/win64/vsim.exe')
+                   if os.path.exists(v)), 'vsim')
     return [
         ('Verilator', probe([f'{verilator_home}/bin/verilator', '--version'])),
         ('Icarus Verilog', probe(['iverilog', '-V'])),
         ('Yosys', probe(['yosys', '-V'])),
         ('Vivado', probe(['vivado', '-version'], r'v\d{4}\.\d')),
         ('Quartus', probe(['quartus_sh', '--version'], r'^Version')),
-        ('Questa', probe([questa if os.path.exists(questa) else 'vsim', '-version'])),
+        ('Questa', probe([questa, '-version'])),
         ('VCS', probe([f'{vcs_home}/bin/vcs', '-ID'])),
     ]
 
 
-def write_baseline(path, entries, old, only, args):
-    rows = dict(old) if only else {}
+def write_baseline(path, entries, old, only, args, skip):
+    # A directory the manifest now skips drops its verilator_all row
+    rows = {k: r for k, r in old.items()
+            if not (k[1] == DEFAULT_TARGET and k[0] in skip)} if only else {}
     rows.update((e.key, e) for e in entries)
     dirty = [l[3:] for l in git('status', '--porcelain', '--untracked-files=no').splitlines()]
     today = datetime.date.today().isoformat()
@@ -382,7 +392,8 @@ def main():
             (known if old and old.status in FAILING else regressions).append((e, old))
         elif old and old.status == 'PASS':
             regressions.append((e, old))
-    missing = [] if args.only else sorted(set(baseline) - {e.key for e in entries})
+    missing = [] if args.only else sorted(set(baseline) - {e.key for e in entries}
+                                          - {(d, DEFAULT_TARGET) for d in skip})
 
     print()
     for e in sorted(entries, key=lambda e: e.key):
@@ -403,7 +414,7 @@ def main():
     print(f'logs: {run_dir}')
 
     if args.update_baseline:
-        write_baseline(args.baseline, entries, baseline, args.only, args)
+        write_baseline(args.baseline, entries, baseline, args.only, args, skip)
         print(f'baseline written: {args.baseline}')
         return 0
     return 1 if regressions else 0

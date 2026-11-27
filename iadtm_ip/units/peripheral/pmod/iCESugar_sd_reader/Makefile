@@ -13,7 +13,7 @@ XILINX_ISE_SYNTH_PART  := xc3s100e-4-cp132
 LIBRELANE_CLOCK_PORT   := mclk
 LIBRELANE_CLOCK_PERIOD := 20
 include $(abspath $(IADTM_IP_DIRECTORY)/inc/tools.mk)
-include $(abspath $(IADTM_IP_DIRECTORY)/units/$(IP_NAME)/$(UNIT_NAME)/$(SUB_NAME)/inc/$(SUB_NAME)_filelist.mk)
+include $(abspath $(IADTM_IP_DIRECTORY)/units/$(IP_NAME)/$(UNIT_NAME)/iCESugar_sd_reader/inc/$(SUB_NAME)_filelist.mk)
 TOPS              := $(TOP_NAME)
 VERILOG_INCLUDE   := $(sort $(ALL_VERILOG_INCLUDE))
 VERILOG_HDL_FILES := $(sort $(ALL_VERILOG_HDL_FILES))
