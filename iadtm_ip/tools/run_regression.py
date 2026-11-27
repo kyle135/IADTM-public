@@ -56,9 +56,11 @@ FAILURE = re.compile(r'\[FAIL\]|\bFAIL(ED|URE)?\b|\bERROR\b|Error:|UVM_FATAL|UVM
                      r'Assertion failed|\$fatal|[Tt]ime ?out|TIMEOUT|[Mm]ismatch')
 ZERO_FAILURES = re.compile(r'\b0 FAIL|\bFAIL(ED|S)?\s*[:=]\s*0\b|fail=0\b', re.I)
 # A failure a bench reports while still exiting 0: a FAIL or error line, or a non-zero
-# failure count in a summary ("3 FAILED", not the label in "PASS: 574  FAIL: 0")
+# failure count in a summary ("3 FAILED", not the label in "PASS: 574  FAIL: 0"). As in
+# tools.mk, a [FAIL] straight after another tag is not one: axim_master_bfm_tb checks that
+# the BFM it tests reports "[AXI_BFM][FAIL]" for an unexpected SLVERR
 REPORTED_FAILURE = re.compile(
-    r'^\s*(\[[^\]]*\]\s*)?(\[FAIL(ED)?\]|FAIL(ED)?\b|\*+\s*(FAIL|ERROR)|ERROR\b|%Error|Assertion failed)'
+    r'^\s*(\[[^\]]*\](?!\[FAIL)\s*)?(\[FAIL(ED)?\]|FAIL(ED)?\b|\*+\s*(FAIL|ERROR)|ERROR\b|%Error|Assertion failed)'
     r'|\b[1-9]\d*\s+(FAIL(ED|S|URES?)?|ERRORS?)\b(?!\s*[:=])'
     r'|\b(FAIL(ED|S|URES)?|ERRORS?|fail(ed|s|ures)?|errors?)\s*[:=]\s*[1-9]'
     r'|UVM_(ERROR|FATAL)\s*:\s*[1-9]')
