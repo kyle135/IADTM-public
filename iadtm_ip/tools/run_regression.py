@@ -13,7 +13,8 @@ recipe runs it, and tools/regression_targets.txt adds the benches behind other t
 and is compared with tools/regression_baseline.tsv. An entry that passed there and does
 not pass now, or a failing entry the baseline does not list as failing, is a regression,
 and the run exits 1. Known failures (tracked in ISSUES.md) do not fail the run.
---update-baseline rewrites the baseline from this run (with --only, just those rows).
+--update-baseline rewrites the baseline from this run (with --only, just those rows, keeping
+the header and adding an "# update" line for the run).
 
 Entries in one directory run one after another; directories run in parallel (--jobs).
 The compile threads of all of them together (VERILATOR_BUILD_JOBS each) fit in the memory
@@ -266,16 +267,31 @@ def write_baseline(path, entries, old, only, args):
     rows = dict(old) if only else {}
     rows.update((e.key, e) for e in entries)
     dirty = [l[3:] for l in git('status', '--porcelain', '--untracked-files=no').splitlines()]
-    header = [
-        '# Simulation regression baseline: make -C iadtm_ip regression',
-        '# Rewrite with: python3 iadtm_ip/tools/run_regression.py --update-baseline',
-        f'# date      {datetime.date.today().isoformat()}',
-        f'# commit    {git("rev-parse", "--short=8", "HEAD")}'
-        + (f' plus uncommitted changes to {", ".join(dirty)}' if dirty else ''),
-        f'# host      {socket.gethostname()}, {os.cpu_count()} cores, --jobs {args.jobs},'
-        f' --timeout {args.timeout}' + (f', --only {only}' if only else ''),
-    ]
-    header += [f'# tool      {name}: {version}' for name, version in tool_inventory()]
+    today = datetime.date.today().isoformat()
+    commit = (git('rev-parse', '--short=8', 'HEAD')
+              + (f' plus uncommitted changes to {", ".join(dirty)}' if dirty else ''))
+    host = (f'{socket.gethostname()}, {os.cpu_count()} cores, --jobs {args.jobs},'
+            f' --timeout {args.timeout}')
+    tools = [f'{name}: {version}' for name, version in tool_inventory()]
+    kept = [l for l in path.read_text().splitlines() if l.startswith('#')] \
+        if only and path.exists() else []
+    if kept:
+        # The date, commit, host and tool lines still describe every row this run did not
+        # touch, so a partial update keeps them and records itself on an update line
+        header = [l for l in kept if not l.startswith(('# totals', '# status'))]
+        recorded = {l[len('# tool'):].strip() for l in header if l.startswith('# tool ')}
+        changed = [t for t in tools if t not in recorded]
+        header.append(f'# update    {today}: --only {only}, {len(entries)} row{"s" * (len(entries) != 1)}, at {commit}'
+                      f' on {host}' + (f'; tools: {"; ".join(changed)}' if changed else ''))
+    else:
+        header = [
+            '# Simulation regression baseline: make -C iadtm_ip regression',
+            '# Rewrite with: python3 iadtm_ip/tools/run_regression.py --update-baseline',
+            f'# date      {today}',
+            f'# commit    {commit}',
+            f'# host      {host}' + (f', --only {only}' if only else ''),
+        ]
+        header += [f'# tool      {t}' for t in tools]
     counts = {s: sum(r.status == s for r in rows.values()) for s in ('PASS', 'FAIL', 'TIMEOUT', 'NO_BENCH')}
     header.append('# totals    ' + ', '.join(f'{n} {s}' for s, n in counts.items()))
     header.append('# status\ttarget\tpath\tseconds\tevidence')
