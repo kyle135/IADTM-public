@@ -1,0 +1,469 @@
+//---------------------------------------------------------------------------------------
+//  Copyright (c) 2026 It's All Digital to Me
+//  Company:     It's All Digital to Me
+//  Author:      Kyle D. Gilsdorf (Kyle.Gilsdorf@asu.edu)
+//  File:        gx75_bringup_top.sv
+//  Module:      gx75_bringup_top
+//  Description:
+//      Bring-up image for the A-E4GX V3.0 (EP4CGX75) board.
+//
+//      Stage 1 checks the four clock inputs, the buttons, PCIe PERST# and the
+//      LEDs. Stage 2 adds the PCIe Gen1 x4 hard IP (Platform Designer system
+//      ip/pcie_avmm/gx75_pcie) with BAR0 on gx75_bar0_regs. Stage 3 adds the
+//      hand-written DDR2 controller (gx75_ddr2_controller, 150 MHz), driven
+//      from the host through BAR0, with the 1 GiB DDR2 visible through BAR2
+//      (256 MiB, paged by a BAR0 register) via gx75_ddr2_port. Everything reports through a virtual JTAG
+//      debug register as well.
+//
+//      The J10 oscillator is the reference. The schematic calls it 27 MHz (Y2),
+//      but the board measured 100 MHz (2026-11-27). Every 2^24 reference cycles
+//      (~0.168 s) each other clock's edge count over that window is latched;
+//      a 25 MHz clock reads ~4 194 304.
+//
+//      LEDs (active high): LED4 25 MHz heartbeat, LED5 PCIe LTSSM in L0,
+//      LED6 J10 heartbeat, LED7 PCIe core-clock heartbeat. A 0xA6 JTAG scan
+//      with cfg[4] = 1 drives the LEDs from cfg[3:0] instead.
+//
+//      Debug register (384 bits, bit 0 first):
+//          [ 31:  0]  magic 0x47583735 ("GX75")
+//          [ 63: 32]  windows elapsed (J10 domain)
+//          [ 95: 64]  M21  edges per window
+//          [127: 96]  AA12 edges per window
+//          [159:128]  A9   edges per window
+//          [175:160]  inputs: [0] K2, [1] K3, [2] PERST# (levels, 1 = high)
+//                             [4] K2 seen low, [5] K3 seen low, [6] PERST# seen low,
+//                             [7] PERST# seen high (sticky since configuration)
+//          [183:176]  cfg readback
+//          [215:184]  free-running J10 count >> 8 (Gray code, readable even
+//                     while the window logic is stuck)
+//          [255:216]  build tag
+//          [287:256]  PCIe core-clock edges per window (125 MHz reads 20 971 520)
+//          [296:288]  hard-IP test_out: [4:0] LTSSM (0x0F = L0), [8:5] lane activity
+//          [303:297]  [297] core reset_n, [298] side PLL locked,
+//                     [299] GXB reconfig busy, [300] LTSSM has reached L0 (sticky),
+//                     [301] DDR2 initialization done, [302] DDR2 PLL locked
+//          [335:304]  BAR0 writes   (core domain, not synchronized)
+//          [367:336]  BAR0 reads    (core domain, not synchronized)
+//          [383:368]  0
+//
+//  Date:        2026-11-27
+//---------------------------------------------------------------------------------------
+`default_nettype none
+module gx75_bringup_top
+(   //--------------------------------------//-------------------------------------------
+    // Clocks                               // Descriptions
+    //--------------------------------------//-------------------------------------------
+    input  wire        I_CLK_25M_M21,       // 25 MHz oscillator Y3 (HCLK), pin M21
+    input  wire        I_CLK_25M_AA12,      // 25 MHz oscillator Y3 (HCLK), pin AA12
+    input  wire        I_CLK_J10,           // Y2 (GPCLKIN), pin J10: marked 27 MHz, measures 100 MHz
+    input  wire        I_CLK_USER,          // USER SEL oscillator Y1, pin A9
+    //--------------------------------------//-------------------------------------------
+    // PCI Express                          // Descriptions
+    //--------------------------------------//-------------------------------------------
+    input  wire        I_REFCLK,            // 100 MHz HCSL reference, pin M11 (N11)
+    input  wire        I_PCIE_RST,          // PERST# (active low), pin K10
+    input  wire [3:0]  I_PCIE_RX,           // Lanes 0..3 receive (P side)
+    output wire [3:0]  O_PCIE_TX,           // Lanes 0..3 transmit (P side)
+    //--------------------------------------//-------------------------------------------
+    // DDR2 SODIMM                          // Descriptions
+    //--------------------------------------//-------------------------------------------
+    output wire [13:0] O_DDR2_A,            // Address
+    output wire [2:0]  O_DDR2_BA,           // Bank address
+    output wire        O_DDR2_RAS_N,        // Row address strobe
+    output wire        O_DDR2_CAS_N,        // Column address strobe
+    output wire        O_DDR2_WE_N,         // Write enable
+    output wire [1:0]  O_DDR2_CS_N,         // Chip select, rank 0 and 1
+    output wire [1:0]  O_DDR2_CKE,          // Clock enable, rank 0 and 1
+    output wire [1:0]  O_DDR2_ODT,          // On-die termination, rank 0 and 1
+    output wire [1:0]  O_DDR2_CK,           // CK0, CK1
+    output wire [1:0]  O_DDR2_CK_N,         //
+    output wire [7:0]  O_DDR2_DM,           // Data mask
+    inout  wire [63:0] IO_DDR2_DQ,          // Data
+    inout  wire [7:0]  IO_DDR2_DQS,         // Data strobe (single ended)
+    //--------------------------------------//-------------------------------------------
+    // User I/O                             // Descriptions
+    //--------------------------------------//-------------------------------------------
+    input  wire        I_K2,                // Button K2 (active low), pin AB12
+    input  wire        I_K3,                // Button K3 (active low), pin M22
+    output wire        O_LED4,              // LED4 (active high), pin AB3
+    output wire        O_LED5,              // LED5 (active high), pin W4
+    output wire        O_LED6,              // LED6 (active high), pin Y4
+    output wire        O_LED7               // LED7 (active high), pin AA4
+);
+
+    //-----------------------------------------------------------------------------------
+    // Local parameters
+    //-----------------------------------------------------------------------------------
+    localparam [31:0] MAGIC     = 32'h4758_3735;  // "GX75"
+    localparam [39:0] BUILD_TAG = 40'h04_2026_1127;
+    localparam [4:0]  LTSSM_L0  = 5'h0F;
+
+    //-----------------------------------------------------------------------------------
+    // Local nets: stage 1
+    //-----------------------------------------------------------------------------------
+    reg  [23:0]  r_win_cnt  = 24'd0;            // Window timer (J10)
+    reg          r_window   = 1'b0;             // One-cycle window pulse
+    reg  [31:0]  r_windows  = 32'd0;            // Windows elapsed
+    reg  [31:0]  r_free     = 32'd0;            // Free-running J10 counter
+    reg  [23:0]  r_free_gray = 24'd0;           // Gray code of r_free[31:8]
+    reg  [3:0]   r_por      = 4'd0;             // Power-on reset stretch
+    wire         w_rst_n    = r_por[3];
+    reg  [2:0]   r_in_s1    = 3'b111;           // Input synchronizers
+    reg  [2:0]   r_in_s2    = 3'b111;
+    reg  [3:0]   r_seen     = 4'd0;             // Sticky: K2 low, K3 low, PERST# low, PERST# high
+    wire [31:0]  w_cnt_m21, w_cnt_aa12, w_cnt_user, w_cnt_core;
+    wire         w_hb_m21, w_hb_aa12, w_hb_user, w_hb_core;
+    wire [383:0] w_status;
+    wire         w_cmd, w_op;
+    wire [7:0]   w_cfg, w_op_data;
+
+    //-----------------------------------------------------------------------------------
+    // Local nets: stage 2 (PCIe)
+    //-----------------------------------------------------------------------------------
+    wire         w_clk_50m, w_clk_125m, w_pll_locked;
+    wire         w_core_clk, w_core_rst_n;
+    wire [3:0]   w_reconfig_togxb;
+    wire [4:0]   w_reconfig_fromgxb;
+    wire         w_reconfig_busy;
+    wire [8:0]   w_test_out;
+    wire [39:0]  w_test_in;
+    wire [15:0]  w_bar0_address;
+    wire         w_bar0_read, w_bar0_write, w_bar0_readdatavalid, w_bar0_waitrequest;
+    wire [63:0]  w_bar0_writedata, w_bar0_readdata;
+    wire [7:0]   w_bar0_byteenable;
+    wire [63:0]  w_gp;
+    wire [31:0]  w_bar0_writes, w_bar0_reads;
+    reg  [8:0]   r_test_s1 = 9'd0, r_test_s2 = 9'd0;  // test_out synchronized to J10
+    reg  [2:0]   r_pst_s1  = 3'd0, r_pst_s2  = 3'd0;  // reset_n, locked, busy synchronized
+    reg          r_seen_l0 = 1'b0;                    // LTSSM has reached L0
+
+    //-----------------------------------------------------------------------------------
+    // Local nets: stage 3 (DDR2)
+    //-----------------------------------------------------------------------------------
+    wire          w_ddr_clk0, w_ddr_clk270, w_ddr_clk_cap, w_ddr_locked;
+    wire [5:0]    w_ddr_phase_target, w_ddr_phase_now;
+    wire          w_ddr_phase_busy;
+    wire [63:0]   w_ddr_op_ctl, w_ddr_op_wdata, w_ddr_cfg;
+    wire          w_ddr_run_tgl, w_ddr_op_tgl;
+    wire [2047:0] w_ddr_status;
+    wire [7:0]    w_ddr_events;
+    wire          w_ddr_init_done;
+    wire [1:0]    w_ddr_page;
+    wire [27:0]   w_bar2_address;
+    wire          w_bar2_read, w_bar2_write, w_bar2_readdatavalid, w_bar2_waitrequest;
+    wire [63:0]   w_bar2_writedata, w_bar2_readdata;
+    wire [7:0]    w_bar2_byteenable;
+    wire          w_bus_valid, w_bus_write, w_bus_pop, w_bus_rvalid;
+    wire [29:0]   w_bus_addr;
+    wire [63:0]   w_bus_wdata, w_bus_rdata;
+    wire [7:0]    w_bus_be;
+    reg  [1:0]    r_ddr_s1 = 2'd0, r_ddr_s2 = 2'd0;   // init done, locked (J10 domain)
+
+    // test_in settings from Altera's c4gx_gen1x4 example: FPGA mode, compliance
+    // testing off, default PIPE interface.
+    assign w_test_in = {28'd0, 4'd3, 2'b10, 1'b1, 5'b01001};
+
+    //-----------------------------------------------------------------------------------
+    // Module instantiations: clock meters
+    //-----------------------------------------------------------------------------------
+    gx75_clk_meter u_meter_m21
+    (   .i_clk_meas  ( I_CLK_25M_M21  ),
+        .i_clk_ref   ( I_CLK_J10      ),
+        .i_window    ( r_window       ),
+        .o_count     ( w_cnt_m21      ),
+        .o_heartbeat ( w_hb_m21       ));
+
+    gx75_clk_meter u_meter_aa12
+    (   .i_clk_meas  ( I_CLK_25M_AA12 ),
+        .i_clk_ref   ( I_CLK_J10      ),
+        .i_window    ( r_window       ),
+        .o_count     ( w_cnt_aa12     ),
+        .o_heartbeat ( w_hb_aa12      ));
+
+    gx75_clk_meter u_meter_user
+    (   .i_clk_meas  ( I_CLK_USER     ),
+        .i_clk_ref   ( I_CLK_J10      ),
+        .i_window    ( r_window       ),
+        .o_count     ( w_cnt_user     ),
+        .o_heartbeat ( w_hb_user      ));
+
+    gx75_clk_meter #(.HB(26)) u_meter_core
+    (   .i_clk_meas  ( w_core_clk     ),
+        .i_clk_ref   ( I_CLK_J10      ),
+        .i_window    ( r_window       ),
+        .o_count     ( w_cnt_core     ),
+        .o_heartbeat ( w_hb_core      ));
+
+    //-----------------------------------------------------------------------------------
+    // Module instantiations: PCIe
+    //-----------------------------------------------------------------------------------
+    gx75_pcie_pll u_pcie_pll
+    (   .i_clk_25m  ( I_CLK_25M_M21 ),
+        .i_areset   ( 1'b0          ),
+        .o_clk_50m  ( w_clk_50m     ),
+        .o_clk_125m ( w_clk_125m    ),
+        .o_locked   ( w_pll_locked  ));
+
+    altgxb_reconfig u_reconfig
+    (   .offset_cancellation_reset ( ~w_pll_locked      ),
+        .reconfig_clk              ( w_clk_50m          ),
+        .reconfig_fromgxb          ( w_reconfig_fromgxb ),
+        .busy                      ( w_reconfig_busy    ),
+        .reconfig_togxb            ( w_reconfig_togxb   ));
+
+    gx75_pcie u_pcie
+    (   .bar0_m_waitrequest                      ( w_bar0_waitrequest    ),
+        .bar0_m_readdata                         ( w_bar0_readdata       ),
+        .bar0_m_readdatavalid                    ( w_bar0_readdatavalid  ),
+        .bar0_m_burstcount                       (                       ),
+        .bar0_m_writedata                        ( w_bar0_writedata      ),
+        .bar0_m_address                          ( w_bar0_address        ),
+        .bar0_m_write                            ( w_bar0_write          ),
+        .bar0_m_read                             ( w_bar0_read           ),
+        .bar0_m_byteenable                       ( w_bar0_byteenable     ),
+        .bar0_m_debugaccess                      (                       ),
+        .bar2_m_waitrequest                      ( w_bar2_waitrequest    ),
+        .bar2_m_readdata                         ( w_bar2_readdata       ),
+        .bar2_m_readdatavalid                    ( w_bar2_readdatavalid  ),
+        .bar2_m_burstcount                       (                       ),
+        .bar2_m_writedata                        ( w_bar2_writedata      ),
+        .bar2_m_address                          ( w_bar2_address        ),
+        .bar2_m_write                            ( w_bar2_write          ),
+        .bar2_m_read                             ( w_bar2_read           ),
+        .bar2_m_byteenable                       ( w_bar2_byteenable     ),
+        .bar2_m_debugaccess                      (                       ),
+        .core_clk_clk                            ( w_core_clk            ),
+        .core_reset_reset_n                      ( w_core_rst_n          ),
+        .pcie_cal_blk_clk_clk                    ( w_clk_50m             ),
+        .pcie_clocks_sim_clk250_export           (                       ),
+        .pcie_clocks_sim_clk500_export           (                       ),
+        .pcie_clocks_sim_clk125_export           (                       ),
+        .pcie_fixedclk_clk                       ( w_clk_125m            ),
+        .pcie_pcie_rstn_export                   ( I_PCIE_RST            ),
+        .pcie_pipe_ext_pipe_mode                 ( 1'b0                  ),
+        .pcie_pipe_ext_phystatus_ext             ( 1'b0                  ),
+        .pcie_pipe_ext_rate_ext                  (                       ),
+        .pcie_pipe_ext_powerdown_ext             (                       ),
+        .pcie_pipe_ext_txdetectrx_ext            (                       ),
+        .pcie_pipe_ext_rxelecidle0_ext           ( 1'b0                  ),
+        .pcie_pipe_ext_rxdata0_ext               ( 8'd0                  ),
+        .pcie_pipe_ext_rxstatus0_ext             ( 3'd0                  ),
+        .pcie_pipe_ext_rxvalid0_ext              ( 1'b0                  ),
+        .pcie_pipe_ext_rxdatak0_ext              ( 1'b0                  ),
+        .pcie_pipe_ext_txdata0_ext               (                       ),
+        .pcie_pipe_ext_txdatak0_ext              (                       ),
+        .pcie_pipe_ext_rxpolarity0_ext           (                       ),
+        .pcie_pipe_ext_txcompl0_ext              (                       ),
+        .pcie_pipe_ext_txelecidle0_ext           (                       ),
+        .pcie_pipe_ext_rxelecidle1_ext           ( 1'b0                  ),
+        .pcie_pipe_ext_rxdata1_ext               ( 8'd0                  ),
+        .pcie_pipe_ext_rxstatus1_ext             ( 3'd0                  ),
+        .pcie_pipe_ext_rxvalid1_ext              ( 1'b0                  ),
+        .pcie_pipe_ext_rxdatak1_ext              ( 1'b0                  ),
+        .pcie_pipe_ext_txdata1_ext               (                       ),
+        .pcie_pipe_ext_txdatak1_ext              (                       ),
+        .pcie_pipe_ext_rxpolarity1_ext           (                       ),
+        .pcie_pipe_ext_txcompl1_ext              (                       ),
+        .pcie_pipe_ext_txelecidle1_ext           (                       ),
+        .pcie_pipe_ext_rxelecidle2_ext           ( 1'b0                  ),
+        .pcie_pipe_ext_rxdata2_ext               ( 8'd0                  ),
+        .pcie_pipe_ext_rxstatus2_ext             ( 3'd0                  ),
+        .pcie_pipe_ext_rxvalid2_ext              ( 1'b0                  ),
+        .pcie_pipe_ext_rxdatak2_ext              ( 1'b0                  ),
+        .pcie_pipe_ext_txdata2_ext               (                       ),
+        .pcie_pipe_ext_txdatak2_ext              (                       ),
+        .pcie_pipe_ext_rxpolarity2_ext           (                       ),
+        .pcie_pipe_ext_txcompl2_ext              (                       ),
+        .pcie_pipe_ext_txelecidle2_ext           (                       ),
+        .pcie_pipe_ext_rxelecidle3_ext           ( 1'b0                  ),
+        .pcie_pipe_ext_rxdata3_ext               ( 8'd0                  ),
+        .pcie_pipe_ext_rxstatus3_ext             ( 3'd0                  ),
+        .pcie_pipe_ext_rxvalid3_ext              ( 1'b0                  ),
+        .pcie_pipe_ext_rxdatak3_ext              ( 1'b0                  ),
+        .pcie_pipe_ext_txdata3_ext               (                       ),
+        .pcie_pipe_ext_txdatak3_ext              (                       ),
+        .pcie_pipe_ext_rxpolarity3_ext           (                       ),
+        .pcie_pipe_ext_txcompl3_ext              (                       ),
+        .pcie_pipe_ext_txelecidle3_ext           (                       ),
+        .pcie_powerdown_pll_powerdown            ( 1'b0                  ),
+        .pcie_powerdown_gxb_powerdown            ( 1'b0                  ),
+        .pcie_reconfig_busy_busy_altgxb_reconfig ( w_reconfig_busy       ),
+        .pcie_reconfig_fromgxb_0_data            ( w_reconfig_fromgxb    ),
+        .pcie_reconfig_gxbclk_clk                ( w_clk_50m             ),
+        .pcie_reconfig_togxb_data                ( w_reconfig_togxb      ),
+        .pcie_refclk_export                      ( I_REFCLK              ),
+        .pcie_rx_in_rx_datain_0                  ( I_PCIE_RX[0]          ),
+        .pcie_rx_in_rx_datain_1                  ( I_PCIE_RX[1]          ),
+        .pcie_rx_in_rx_datain_2                  ( I_PCIE_RX[2]          ),
+        .pcie_rx_in_rx_datain_3                  ( I_PCIE_RX[3]          ),
+        .pcie_test_in_test_in                    ( w_test_in             ),
+        .pcie_test_out_test_out                  ( w_test_out            ),
+        .pcie_tx_out_tx_dataout_0                ( O_PCIE_TX[0]          ),
+        .pcie_tx_out_tx_dataout_1                ( O_PCIE_TX[1]          ),
+        .pcie_tx_out_tx_dataout_2                ( O_PCIE_TX[2]          ),
+        .pcie_tx_out_tx_dataout_3                ( O_PCIE_TX[3]          ));
+
+    //-----------------------------------------------------------------------------------
+    // Module instantiations: DDR2
+    //-----------------------------------------------------------------------------------
+    gx75_ddr2_pll u_ddr2_pll
+    (   .i_clk_25m      ( I_CLK_25M_M21      ),
+        .i_areset       ( 1'b0               ),
+        .i_scanclk      ( I_CLK_25M_M21      ),
+        .i_phase_target ( w_ddr_phase_target ),
+        .o_clk0         ( w_ddr_clk0         ),
+        .o_clk270       ( w_ddr_clk270       ),
+        .o_clk_cap      ( w_ddr_clk_cap      ),
+        .o_locked       ( w_ddr_locked       ),
+        .o_phase        ( w_ddr_phase_now    ),
+        .o_phase_busy   ( w_ddr_phase_busy   ));
+
+    gx75_ddr2_controller u_ddr2
+    (   .clk0        ( w_ddr_clk0      ),
+        .clk270      ( w_ddr_clk270    ),
+        .clk_cap     ( w_ddr_clk_cap   ),
+        .i_rst_n     ( w_ddr_locked    ),
+        .i_run_tgl   ( w_ddr_run_tgl   ),
+        .i_op_tgl    ( w_ddr_op_tgl    ),
+        .i_cfg       ( w_ddr_cfg       ),
+        .i_op_ctl    ( w_ddr_op_ctl    ),
+        .i_op_wdata  ( w_ddr_op_wdata  ),
+        .o_status    ( w_ddr_status    ),
+        .o_events    ( w_ddr_events    ),
+        .o_init_done ( w_ddr_init_done ),
+        .i_bus_valid ( w_bus_valid     ),
+        .i_bus_write ( w_bus_write     ),
+        .i_bus_addr  ( w_bus_addr      ),
+        .i_bus_wdata ( w_bus_wdata     ),
+        .i_bus_be    ( w_bus_be        ),
+        .o_bus_pop   ( w_bus_pop       ),
+        .o_bus_rvalid( w_bus_rvalid    ),
+        .o_bus_rdata ( w_bus_rdata     ),
+        .ddr2_a      ( O_DDR2_A        ),
+        .ddr2_ba     ( O_DDR2_BA       ),
+        .ddr2_ras_n  ( O_DDR2_RAS_N    ),
+        .ddr2_cas_n  ( O_DDR2_CAS_N    ),
+        .ddr2_we_n   ( O_DDR2_WE_N     ),
+        .ddr2_cs_n   ( O_DDR2_CS_N     ),
+        .ddr2_cke    ( O_DDR2_CKE      ),
+        .ddr2_odt    ( O_DDR2_ODT      ),
+        .ddr2_ck     ( O_DDR2_CK       ),
+        .ddr2_ck_n   ( O_DDR2_CK_N     ),
+        .ddr2_dm     ( O_DDR2_DM       ),
+        .ddr2_dq     ( IO_DDR2_DQ      ),
+        .ddr2_dqs    ( IO_DDR2_DQS     ));
+
+    gx75_ddr2_port u_ddr2_port
+    (   .i_av_clk           ( w_core_clk           ),
+        .i_av_rst_n         ( w_core_rst_n         ),
+        .i_av_address       ( w_bar2_address       ),
+        .i_av_read          ( w_bar2_read          ),
+        .i_av_write         ( w_bar2_write         ),
+        .i_av_writedata     ( w_bar2_writedata     ),
+        .i_av_byteenable    ( w_bar2_byteenable    ),
+        .o_av_waitrequest   ( w_bar2_waitrequest   ),
+        .o_av_readdata      ( w_bar2_readdata      ),
+        .o_av_readdatavalid ( w_bar2_readdatavalid ),
+        .i_page             ( w_ddr_page           ),
+        .i_ddr_clk          ( w_ddr_clk0           ),
+        .o_bus_valid        ( w_bus_valid          ),
+        .o_bus_write        ( w_bus_write          ),
+        .o_bus_addr         ( w_bus_addr           ),
+        .o_bus_wdata        ( w_bus_wdata          ),
+        .o_bus_be           ( w_bus_be             ),
+        .i_bus_pop          ( w_bus_pop            ),
+        .i_bus_rvalid       ( w_bus_rvalid         ),
+        .i_bus_rdata        ( w_bus_rdata          ));
+
+    gx75_bar0_regs u_bar0
+    (   .i_clk           ( w_core_clk           ),
+        .i_rst_n         ( w_core_rst_n         ),
+        .i_address       ( w_bar0_address       ),
+        .i_read          ( w_bar0_read          ),
+        .i_write         ( w_bar0_write         ),
+        .i_writedata     ( w_bar0_writedata     ),
+        .i_byteenable    ( w_bar0_byteenable    ),
+        .o_readdata      ( w_bar0_readdata      ),
+        .o_readdatavalid ( w_bar0_readdatavalid ),
+        .o_waitrequest   ( w_bar0_waitrequest   ),
+        .i_test_out      ( w_test_out           ),
+        .o_gp            ( w_gp                 ),
+        .o_writes        ( w_bar0_writes        ),
+        .o_reads         ( w_bar0_reads         ),
+        .o_ddr_op_ctl    ( w_ddr_op_ctl         ),
+        .o_ddr_op_wdata  ( w_ddr_op_wdata       ),
+        .o_ddr_cfg       ( w_ddr_cfg            ),
+        .o_ddr_phase     ( w_ddr_phase_target   ),
+        .o_ddr_page      ( w_ddr_page           ),
+        .o_ddr_run_tgl   ( w_ddr_run_tgl        ),
+        .o_ddr_op_tgl    ( w_ddr_op_tgl         ),
+        .i_ddr_status    ( w_ddr_status         ),
+        .i_ddr_events    ( w_ddr_events         ),
+        .i_ddr_state     ( {5'd0, w_ddr_phase_busy, w_ddr_locked, w_ddr_init_done} ),
+        .i_ddr_phase_now ( w_ddr_phase_now      ));
+
+    //-----------------------------------------------------------------------------------
+    // Module instantiations: JTAG debug register
+    //-----------------------------------------------------------------------------------
+    gx75_jtag_debug
+    #(  .W  ( 384 ),
+        .CW ( 8   ),
+        .OW ( 8   ))
+    u_debug
+    (   .i_clk     ( I_CLK_J10 ),
+        .i_rst_n   ( w_rst_n   ),
+        .i_status  ( w_status  ),
+        .o_cmd     ( w_cmd     ),
+        .o_cfg     ( w_cfg     ),
+        .o_op      ( w_op      ),
+        .o_op_data ( w_op_data ));
+
+    //-----------------------------------------------------------------------------------
+    // Combinational logic
+    //-----------------------------------------------------------------------------------
+    assign w_status = { 16'd0,
+                        w_bar0_reads,
+                        w_bar0_writes,
+                        1'b0, r_ddr_s2, r_seen_l0, r_pst_s2,
+                        r_test_s2,
+                        w_cnt_core,
+                        BUILD_TAG,
+                        8'd0, r_free_gray,
+                        w_cfg,
+                        8'd0, r_seen, 1'b0, r_in_s2,
+                        w_cnt_user,
+                        w_cnt_aa12,
+                        w_cnt_m21,
+                        r_windows,
+                        MAGIC };
+
+    assign O_LED4 = w_cfg[4] ? w_cfg[0] : w_hb_m21;
+    assign O_LED5 = w_cfg[4] ? w_cfg[1] : (r_test_s2[4:0] == LTSSM_L0);
+    assign O_LED6 = w_cfg[4] ? w_cfg[2] : r_free[24];
+    assign O_LED7 = w_cfg[4] ? w_cfg[3] : w_hb_core;
+
+    //-----------------------------------------------------------------------------------
+    // Sequential logic
+    //-----------------------------------------------------------------------------------
+    always @(posedge I_CLK_J10) begin
+        r_por       <= {r_por[2:0], 1'b1};
+        r_free      <= r_free + 32'd1;
+        r_free_gray <= r_free[31:8] ^ (r_free[31:8] >> 1);
+        r_win_cnt   <= r_win_cnt + 24'd1;
+        r_window    <= &r_win_cnt;
+        if (r_window)
+            r_windows <= r_windows + 32'd1;
+        r_in_s1   <= {I_PCIE_RST, I_K3, I_K2};
+        r_in_s2   <= r_in_s1;
+        r_seen    <= r_seen | {r_in_s2[2], ~r_in_s2[2], ~r_in_s2[1], ~r_in_s2[0]};
+        r_test_s1 <= w_test_out;
+        r_test_s2 <= r_test_s1;
+        r_pst_s1  <= {w_reconfig_busy, w_pll_locked, w_core_rst_n};
+        r_pst_s2  <= r_pst_s1;
+        r_seen_l0 <= r_seen_l0 | (r_test_s2[4:0] == LTSSM_L0);
+        r_ddr_s1  <= {w_ddr_locked, w_ddr_init_done};
+        r_ddr_s2  <= r_ddr_s1;
+    end
+
+endmodule : gx75_bringup_top
+`default_nettype wire
