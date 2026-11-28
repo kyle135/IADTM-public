@@ -37,7 +37,7 @@ QSYS_BIN    := $(QUARTUS_HOME)/sopc_builder/bin
 
 # make flash also needs the card off the host bus while the Serial Flash
 # Loader runs, then a reload from flash (K1, or a host power cycle).
-.PHONY: all build bit synth fit asm sta program flash flash-backup jic fw pcie-ip gxb-reconfig pcie-remove pcie-rescan \
+.PHONY: all build bit synth fit asm sta program flash flash-backup jic fw pcie-ip gxb-reconfig pcie-remove pcie-rescan gxb-pll-bw \
         bringup program-bringup clean help
 
 all: bit
@@ -112,6 +112,16 @@ $(PCIE_IP_QIP): $(PCIE_IP_DIR)/gx75_pcie.tcl
 	cd $(PCIE_IP_DIR) && PATH=$(QUARTUS_BIN):$(QSYS_BIN):$$PATH qsys-script --script=gx75_pcie.tcl
 	cd $(PCIE_IP_DIR) && PATH=$(QUARTUS_BIN):$(QSYS_BIN):$$PATH qsys-generate gx75_pcie.qsys \
 	    --synthesis=VERILOG --part=EP4CGX75CF23I7
+	$(MAKE) gxb-pll-bw
+
+# Transmit PLL (pll0, an MPLL) loop bandwidth. The IP generates "AUTO", which the
+# fitter makes Medium (680-980 kHz); HW-030 is tested with HIGH. Rerun after
+# regenerating the IP (pcie-ip does).
+GXB_TX_PLL_BW ?= HIGH
+GXB_ALTGX_V   := $(PCIE_IP_DIR)/gx75_pcie/synthesis/submodules/gx75_pcie_pcie_altgx_internal.v
+gxb-pll-bw:
+	sed -i 's/\(pll0\.bandwidth_type = \)"[A-Z]*"/\1"$(GXB_TX_PLL_BW)"/' $(GXB_ALTGX_V)
+	@grep -n 'pll0.bandwidth_type' $(GXB_ALTGX_V)
 
 pcie-remove:
 	@if [ -e /sys/bus/pci/devices/$(PCIE_BDF) ]; then \
