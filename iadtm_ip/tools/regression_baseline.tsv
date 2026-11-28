@@ -1,218 +1,211 @@
 # Simulation regression baseline: make -C iadtm_ip regression
 # Rewrite with: python3 iadtm_ip/tools/run_regression.py --update-baseline
-# date      2026-11-04
-# commit    bdd7cae7 plus uncommitted changes to iadtm_ip/units/consoles/nes/hdl/nes_cart_data.svh, iadtm_ip/units/consoles/nes/hdl/nes_chr_rom_init.svh
-# host      alm8compute, 56 cores, --jobs 2, --timeout 1800
+# date      2026-11-27
+# commit    0341f89d (regression_targets.txt was edited after the run read it)
+# host      DESKTOP-AEVN4QH, 24 cores, --jobs 2, --timeout 1800
 # tool      Verilator: Verilator 5.052 2026-09-05 rev v5.052 (/NAS/tools/verilator/5.052/bin/verilator)
-# tool      Icarus Verilog: Icarus Verilog version 14.0 (devel) (s20251012-140-g8d7f5d41c) (/NAS/tools/oss-cad-suite/bin/iverilog)
-# tool      Yosys: Yosys 0.63+161 (/NAS/tools/oss-cad-suite/bin/yosys)
-# tool      Vivado: not installed
+# tool      Icarus Verilog: Icarus Verilog version 11.0 (stable) () (/usr/bin/iverilog)
+# tool      Yosys: Yosys 0.30+1 (/usr/local/bin/yosys)
+# tool      Vivado: vivado v2024.2 (64-bit) (/NAS/tools/Xilinx/Vivado/2024.2/bin/vivado)
 # tool      Quartus: Version 18.0.0 Build 614 04/24/2018 SJ Standard Edition (/NAS/tools/altera/18.0/quartus/bin/quartus_sh)
-# tool      Questa: QuestaSim Pro Microchip Edition-64 vsim 2024.3 Simulator 2024.09 Se... (/NAS/tools/microchip/Libero_SoC_2025.1/Libero_SoC/QuestaSim_Pro/linux_x86_64/vsim)
+# tool      Questa: Questa Sim-64 vsim 2021.1 Simulator 2021.01 Jan 19 2021 (/mnt/c/questasim64_2021.1/win64/vsim.exe)
 # tool      VCS: not installed
-# update    2026-11-08: targeted, from the 2026-11-07 one-job run (2aae62b3 and 56788f6d): FAIL -> PASS rows, new entries, and gate12/gate13 replacing verilator_system_all/verilator_timing_all (d7e764a3). Other rows are from 2026-11-04.
-# update    2026-11-27: --only ^(iadtm_fpga/xilinx/cmod_a7_xc7a35t/nes nes_(compat|gate_v|gate_w|mapper4_integrated|trace_parity)_check|iadtm_fpga/xilinx/cmod_a7_xc7a35t/sms verilator_check_all|iadtm_ip/units/cpu/zil_z80 sw_regression|iadtm_ip/units/(ahb/ahb_arbiter|basic_synchronous_logic/counter|basic_synchronous_logic/edge_detect|display/seven_segment|math/floating_point/add_subtract|cpu/mips32_1|cpu/mips32_1/(alu|data_memory|program_counter)) verilator_all)$, 16 rows, at 517af6c3 plus uncommitted changes to iadtm_ip/tools/run_regression.py on DESKTOP-AEVN4QH, 24 cores, --jobs 1, --timeout 1800; tools: Icarus Verilog: Icarus Verilog version 11.0 (stable) () (/usr/bin/iverilog); Yosys: Yosys 0.30+1 (/usr/local/bin/yosys); Vivado: vivado v2024.2 (64-bit) (/NAS/tools/Xilinx/Vivado/2024.2/bin/vivado); Questa: Questa Sim-64 vsim 2021.1 Simulator 2021.01 Jan 19 2021 (/mnt/c/questasim64_2021.1/win64/vsim.exe)
-# update    2026-11-27: --only ^(iadtm_fpga/altera/cyclone_iv/qmtech_ep4cgx150/snes check|iadtm_ip/units/consoles/snes check|iadtm_ip/units/(consoles/ng|peripheral/pmod/[A-Za-z0-9_]+|peripheral/tang_sdram|cache/direct_mapped_cache_controller) verilator_all)$, 16 rows, at 20f91f8d plus uncommitted changes to iadtm_ip/tools/regression_targets.txt, iadtm_ip/tools/run_regression.py on DESKTOP-AEVN4QH, 24 cores, --jobs 1, --timeout 1800; tools: Icarus Verilog: Icarus Verilog version 11.0 (stable) () (/usr/bin/iverilog); Yosys: Yosys 0.30+1 (/usr/local/bin/yosys); Vivado: vivado v2024.2 (64-bit) (/NAS/tools/Xilinx/Vivado/2024.2/bin/vivado); Questa: Questa Sim-64 vsim 2021.1 Simulator 2021.01 Jan 19 2021 (/mnt/c/questasim64_2021.1/win64/vsim.exe)
-# update    2026-11-27: --only ^iadtm_ip/units/peripheral/pmod/(digilent_da3_wavegen|iCESugar_sd_reader) verilator_all$, 2 rows, at 20f91f8d plus uncommitted changes to iadtm_ip/tools/regression_baseline.tsv, iadtm_ip/tools/regression_targets.txt, iadtm_ip/tools/run_regression.py, iadtm_ip/units/peripheral/pmod/digilent_da3_wavegen/Makefile, iadtm_ip/units/peripheral/pmod/iCESugar_sd_reader/Makefile on DESKTOP-AEVN4QH, 24 cores, --jobs 1, --timeout 1800; tools: Icarus Verilog: Icarus Verilog version 11.0 (stable) () (/usr/bin/iverilog); Yosys: Yosys 0.30+1 (/usr/local/bin/yosys); Vivado: vivado v2024.2 (64-bit) (/NAS/tools/Xilinx/Vivado/2024.2/bin/vivado); Questa: Questa Sim-64 vsim 2021.1 Simulator 2021.01 Jan 19 2021 (/mnt/c/questasim64_2021.1/win64/vsim.exe)
-# update    2026-11-27: --only ^iadtm_ip/units/cpu/mips32_1/coprocessor_0 verilator_all$, 1 row, at 3bd35a10 plus uncommitted changes to iadtm_ip/tools/run_regression.py on DESKTOP-AEVN4QH, 24 cores, --jobs 1, --timeout 1800; tools: Icarus Verilog: Icarus Verilog version 11.0 (stable) () (/usr/bin/iverilog); Yosys: Yosys 0.30+1 (/usr/local/bin/yosys); Vivado: vivado v2024.2 (64-bit) (/NAS/tools/Xilinx/Vivado/2024.2/bin/vivado); Questa: Questa Sim-64 vsim 2021.1 Simulator 2021.01 Jan 19 2021 (/mnt/c/questasim64_2021.1/win64/vsim.exe)
-# update    2026-11-27: --only ^iadtm_ip/units/axim/axim_master_bfm verilator_all$, 1 row, at 6dafff91 plus uncommitted changes to iadtm_ip/tools/run_regression.py on DESKTOP-AEVN4QH, 24 cores, --jobs 1, --timeout 1800; tools: Icarus Verilog: Icarus Verilog version 11.0 (stable) () (/usr/bin/iverilog); Yosys: Yosys 0.30+1 (/usr/local/bin/yosys); Vivado: vivado v2024.2 (64-bit) (/NAS/tools/Xilinx/Vivado/2024.2/bin/vivado); Questa: Questa Sim-64 vsim 2021.1 Simulator 2021.01 Jan 19 2021 (/mnt/c/questasim64_2021.1/win64/vsim.exe)
-# update    2026-11-27: --only ^iadtm_ip/units/(axim/axim_axis_dma|cpu/mips32_1/instruction_memory|math/fixed_point/divide) questa_all$, 3 rows, at 1568ea15 plus uncommitted changes to iadtm_ip/tools/regression_targets.txt, iadtm_ip/tools/run_regression.py on DESKTOP-AEVN4QH, 24 cores, --jobs 1, --timeout 1800; tools: Icarus Verilog: Icarus Verilog version 11.0 (stable) () (/usr/bin/iverilog); Yosys: Yosys 0.30+1 (/usr/local/bin/yosys); Vivado: vivado v2024.2 (64-bit) (/NAS/tools/Xilinx/Vivado/2024.2/bin/vivado); Questa: Questa Sim-64 vsim 2021.1 Simulator 2021.01 Jan 19 2021 (/mnt/c/questasim64_2021.1/win64/vsim.exe)
-# update    2026-11-27: --only ^iadtm_ip/units/graphics/sprite_engine verilator_all$, 1 row, at 1568ea15 plus uncommitted changes to iadtm_ip/tools/regression_baseline.tsv, iadtm_ip/tools/regression_targets.txt, iadtm_ip/tools/run_regression.py on DESKTOP-AEVN4QH, 24 cores, --jobs 1, --timeout 1800; tools: Icarus Verilog: Icarus Verilog version 11.0 (stable) () (/usr/bin/iverilog); Yosys: Yosys 0.30+1 (/usr/local/bin/yosys); Vivado: vivado v2024.2 (64-bit) (/NAS/tools/Xilinx/Vivado/2024.2/bin/vivado); Questa: Questa Sim-64 vsim 2021.1 Simulator 2021.01 Jan 19 2021 (/mnt/c/questasim64_2021.1/win64/vsim.exe)
-# totals    186 PASS, 7 FAIL, 0 TIMEOUT, 22 NO_BENCH
+# update    2026-11-27: --only ( questa_all|^iadtm_ip/units/cpu/ricoh_5a22 regression)$, 37 rows, at 0341f89d plus uncommitted changes to iadtm_ip/tools/regression_baseline.tsv, iadtm_ip/tools/regression_targets.txt, iadtm_ip/units/cpu/ricoh_5a22/sw/build_tb.sh on DESKTOP-AEVN4QH, 24 cores, --jobs 1, --timeout 1800
+# totals    189 PASS, 4 FAIL, 0 TIMEOUT, 22 NO_BENCH
 # status	target	path	seconds	evidence
-PASS	check	iadtm_asic/IADTM_1000	2	[VERILATOR] OK
+PASS	check	iadtm_asic/IADTM_1000	1	[VERILATOR] OK
 NO_BENCH	verilator_all	iadtm_fpga/altera/cyclone_iv/a-e4gx75	0	TOPS is empty
-PASS	hvl_check	iadtm_fpga/altera/cyclone_iv/qmtech_ep4cgx150	61	RESULT: PASS
-PASS	sdram_refresh_check	iadtm_fpga/altera/cyclone_iv/qmtech_ep4cgx150	56	[sdram_refresh_tb] PASS
-PASS	stage0_boot_check	iadtm_fpga/altera/cyclone_iv/qmtech_ep4cgx150	47	[stage0_boot_tb] RESULT: PASS (bfm, cores=0000, 0 failures, 578860 ns)
-PASS	stage0_boot_check_cpu	iadtm_fpga/altera/cyclone_iv/qmtech_ep4cgx150	1	[stage0_boot_tb] RESULT: PASS (dport_test, cores=0001, 0 failures, 735820 ns)
-PASS	check	iadtm_fpga/altera/cyclone_iv/qmtech_ep4cgx150/snes	174	snes_board_tb: 40 PASS, 0 FAIL (picture from line 41, audio swing 0.963)
-PASS	verilator_all	iadtm_fpga/altera/cyclone_iv/rzrd_ep4ce6	17	PASS: EhBASIC simulation complete
+PASS	hvl_check	iadtm_fpga/altera/cyclone_iv/qmtech_ep4cgx150	0	RESULT: PASS
+PASS	sdram_refresh_check	iadtm_fpga/altera/cyclone_iv/qmtech_ep4cgx150	4	[sdram_refresh_tb] PASS
+PASS	stage0_boot_check	iadtm_fpga/altera/cyclone_iv/qmtech_ep4cgx150	0	[stage0_boot_tb] RESULT: PASS (bfm, cores=0000, 0 failures, 634780 ns)
+PASS	stage0_boot_check_cpu	iadtm_fpga/altera/cyclone_iv/qmtech_ep4cgx150	0	[stage0_boot_tb] RESULT: PASS (dport_test, cores=0001, 0 failures, 594300 ns)
+PASS	check	iadtm_fpga/altera/cyclone_iv/qmtech_ep4cgx150/snes	160	snes_board_tb: 40 PASS, 0 FAIL (picture from line 41, audio swing 0.963)
+PASS	verilator_all	iadtm_fpga/altera/cyclone_iv/rzrd_ep4ce6	6	PASS: EhBASIC simulation complete
 NO_BENCH	verilator_all	iadtm_fpga/xilinx/basys2_xc3s100e	0	TOPS is empty
-PASS	nes_audio_check	iadtm_fpga/xilinx/cmod_a7_xc7a35t/nes	11	PASS: nes_apu Level L checks
-PASS	nes_cart_check	iadtm_fpga/xilinx/cmod_a7_xc7a35t/nes	10	PASS: nes_cart directed PRG RAM and PRG mirroring checks
-PASS	nes_cart_persistence_check	iadtm_fpga/xilinx/cmod_a7_xc7a35t/nes	19	PASS: battery-backed PRG RAM survived simulator restart
-PASS	nes_compat_check	iadtm_fpga/xilinx/cmod_a7_xc7a35t/nes	29	PASS: entry point reached, enabled checks passed, VGA active, PPM written
-PASS	nes_dmc_dma_check	iadtm_fpga/xilinx/cmod_a7_xc7a35t/nes	10	PASS: nes_dmc_dma Level M checks (3 stall clocks)
-PASS	nes_four_screen_check	iadtm_fpga/xilinx/cmod_a7_xc7a35t/nes	11	PASS: reference and hardware four-screen VRAM keep four independent pages
-PASS	nes_gate_s_check	iadtm_fpga/xilinx/cmod_a7_xc7a35t/nes	43	PASS: nes_2c02_reference native raster composition checks
-PASS	nes_gate_t_check	iadtm_fpga/xilinx/cmod_a7_xc7a35t/nes	84	PASS: nes_interrupt Level N checks
-PASS	nes_gate_u_check	iadtm_fpga/xilinx/cmod_a7_xc7a35t/nes	24	PASS: nes_interrupt Level N checks
-PASS	nes_gate_v_check	iadtm_fpga/xilinx/cmod_a7_xc7a35t/nes	50	PASS: Gate R integrated MMC3 PRG/CHR banking and CPU IRQ checks
-PASS	nes_gate_w_check	iadtm_fpga/xilinx/cmod_a7_xc7a35t/nes	21	PASS: NES Gate W golden parity (cpu/ppu/irq state trace, mapper, audio window)
-PASS	nes_interrupt_check	iadtm_fpga/xilinx/cmod_a7_xc7a35t/nes	11	PASS: nes_interrupt Level N checks
-PASS	nes_joypad_check	iadtm_fpga/xilinx/cmod_a7_xc7a35t/nes	10	PASS: nes_joypad directed serial behavior checks
-PASS	nes_mapper1_check	iadtm_fpga/xilinx/cmod_a7_xc7a35t/nes	10	PASS: nes_mapper1 MMC1 serial and PRG checks
-PASS	nes_mapper2_check	iadtm_fpga/xilinx/cmod_a7_xc7a35t/nes	10	PASS: nes_mapper2 directed bank-switch checks
-PASS	nes_mapper3_check	iadtm_fpga/xilinx/cmod_a7_xc7a35t/nes	9	PASS: nes_mapper3 CNROM PRG and CHR bank checks
-PASS	nes_mapper4_integrated_check	iadtm_fpga/xilinx/cmod_a7_xc7a35t/nes	9	PASS: Gate R integrated MMC3 PRG/CHR banking and CPU IRQ checks
-PASS	nes_mapper7_check	iadtm_fpga/xilinx/cmod_a7_xc7a35t/nes	9	PASS: nes_mapper7 AxROM PRG and mirroring checks
-PASS	nes_oam_check	iadtm_fpga/xilinx/cmod_a7_xc7a35t/nes	10	PASS: nes_oam directed register semantics checks
-PASS	nes_oam_dma_check	iadtm_fpga/xilinx/cmod_a7_xc7a35t/nes	10	PASS: nes_oam_dma Level M checks (514 transfer clocks)
-PASS	nes_ppu_regs_check	iadtm_fpga/xilinx/cmod_a7_xc7a35t/nes	10	PASS: nes_ppu_regs directed semantics checks
-PASS	nes_ppu_timing_check	iadtm_fpga/xilinx/cmod_a7_xc7a35t/nes	13	PASS: nes_ppu_timing Level J checks
-PASS	nes_sprite_check	iadtm_fpga/xilinx/cmod_a7_xc7a35t/nes	13	PASS: nes_sprite Level K checks
+PASS	nes_audio_check	iadtm_fpga/xilinx/cmod_a7_xc7a35t/nes	0	PASS: nes_apu Level L checks
+PASS	nes_cart_check	iadtm_fpga/xilinx/cmod_a7_xc7a35t/nes	0	PASS: nes_cart directed PRG RAM and PRG mirroring checks
+PASS	nes_cart_persistence_check	iadtm_fpga/xilinx/cmod_a7_xc7a35t/nes	0	PASS: battery-backed PRG RAM survived simulator restart
+PASS	nes_compat_check	iadtm_fpga/xilinx/cmod_a7_xc7a35t/nes	30	PASS: entry point reached, enabled checks passed, VGA active, PPM written
+PASS	nes_dmc_dma_check	iadtm_fpga/xilinx/cmod_a7_xc7a35t/nes	0	PASS: nes_dmc_dma Level M checks (3 stall clocks)
+PASS	nes_four_screen_check	iadtm_fpga/xilinx/cmod_a7_xc7a35t/nes	0	PASS: reference and hardware four-screen VRAM keep four independent pages
+PASS	nes_gate_s_check	iadtm_fpga/xilinx/cmod_a7_xc7a35t/nes	1	PASS: nes_2c02_reference native raster composition checks
+PASS	nes_gate_t_check	iadtm_fpga/xilinx/cmod_a7_xc7a35t/nes	2	PASS: nes_interrupt Level N checks
+PASS	nes_gate_u_check	iadtm_fpga/xilinx/cmod_a7_xc7a35t/nes	6	PASS: nes_interrupt Level N checks
+PASS	nes_gate_v_check	iadtm_fpga/xilinx/cmod_a7_xc7a35t/nes	24	PASS: Gate R integrated MMC3 PRG/CHR banking and CPU IRQ checks
+PASS	nes_gate_w_check	iadtm_fpga/xilinx/cmod_a7_xc7a35t/nes	22	PASS: NES Gate W golden parity (cpu/ppu/irq state trace, mapper, audio window)
+PASS	nes_interrupt_check	iadtm_fpga/xilinx/cmod_a7_xc7a35t/nes	0	PASS: nes_interrupt Level N checks
+PASS	nes_joypad_check	iadtm_fpga/xilinx/cmod_a7_xc7a35t/nes	0	PASS: nes_joypad directed serial behavior checks
+PASS	nes_mapper1_check	iadtm_fpga/xilinx/cmod_a7_xc7a35t/nes	0	PASS: nes_mapper1 MMC1 serial and PRG checks
+PASS	nes_mapper2_check	iadtm_fpga/xilinx/cmod_a7_xc7a35t/nes	0	PASS: nes_mapper2 directed bank-switch checks
+PASS	nes_mapper3_check	iadtm_fpga/xilinx/cmod_a7_xc7a35t/nes	0	PASS: nes_mapper3 CNROM PRG and CHR bank checks
+PASS	nes_mapper4_integrated_check	iadtm_fpga/xilinx/cmod_a7_xc7a35t/nes	10	PASS: Gate R integrated MMC3 PRG/CHR banking and CPU IRQ checks
+PASS	nes_mapper7_check	iadtm_fpga/xilinx/cmod_a7_xc7a35t/nes	0	PASS: nes_mapper7 AxROM PRG and mirroring checks
+PASS	nes_oam_check	iadtm_fpga/xilinx/cmod_a7_xc7a35t/nes	0	PASS: nes_oam directed register semantics checks
+PASS	nes_oam_dma_check	iadtm_fpga/xilinx/cmod_a7_xc7a35t/nes	0	PASS: nes_oam_dma Level M checks (514 transfer clocks)
+PASS	nes_ppu_regs_check	iadtm_fpga/xilinx/cmod_a7_xc7a35t/nes	0	PASS: nes_ppu_regs directed semantics checks
+PASS	nes_ppu_timing_check	iadtm_fpga/xilinx/cmod_a7_xc7a35t/nes	1	PASS: nes_ppu_timing Level J checks
+PASS	nes_sprite_check	iadtm_fpga/xilinx/cmod_a7_xc7a35t/nes	1	PASS: nes_sprite Level K checks
 PASS	nes_trace_parity_check	iadtm_fpga/xilinx/cmod_a7_xc7a35t/nes	8	PASS: entry point reached, enabled checks passed, VGA active, PPM written
-PASS	verilator_check_all	iadtm_fpga/xilinx/cmod_a7_xc7a35t/sms	195	PASS: Frame checker first_nonblack=8 last_nonblack=23 motion_dist2=37612.764026
+PASS	verilator_check_all	iadtm_fpga/xilinx/cmod_a7_xc7a35t/sms	188	PASS: Frame checker first_nonblack=8 last_nonblack=23 motion_dist2=37612.764026
 NO_BENCH	verilator_all	iadtm_fpga/xilinx/ml505_xc5vlx50t	0	TOPS is empty
-PASS	verilator_all	iadtm_fpga/xilinx/ml505_xc5vlx50t/ip/ch7301c	229	[ch7301c_video_if_tb] SIMULATION PASS - 200 trials, DDR bit packing bit-exact
-PASS	verilator_all	iadtm_ip/units/ahb/ahb_arbiter	54	[ahb_arbiter_tb] SIMULATION PASS
-PASS	verilator_all	iadtm_ip/units/ahb/ahb_direct_mapped_cache	110	[ahb_direct_mapped_cache_tb] SIMULATION PASS
-PASS	verilator_all	iadtm_ip/units/ahb/ahb_to_axim	112	ahb_to_axim_tb: 13 PASS, 0 FAIL
-PASS	verilator_all	iadtm_ip/units/ahb/periph_top	117	[TEST] PASSED
-PASS	verilator_all	iadtm_ip/units/apb	308	[SUMMARY] apb_ps2_controller_tb: 13 passed, 0 failed
-NO_BENCH	verilator_all	iadtm_ip/units/apb/apb_bist_sequencer	1	no module apb_bist_sequencer_tb
-PASS	verilator_all	iadtm_ip/units/apb/apb_decoder	121	[TEST] PASSED
-PASS	verilator_all	iadtm_ip/units/apb/apb_i2c	117	[apb_i2c_tb] pass=45 fail=0
-NO_BENCH	verilator_all	iadtm_ip/units/apb/apb_io_decoder	1	no module apb_io_decoder_tb
-PASS	verilator_all	iadtm_ip/units/apb/apb_memory	116	All apb_memory tests PASSED
-PASS	verilator_all	iadtm_ip/units/apb/apb_memory_interface	150	[apb_memory_interface_tb] SIMULATION PASS
-PASS	verilator_all	iadtm_ip/units/apb/apb_ps2_controller	129	[SUMMARY] apb_ps2_controller_tb: 13 passed, 0 failed
-PASS	verilator_all	iadtm_ip/units/apb/apb_sdcard	116	[apb_sdcard_tb] pass=46 fail=0
-PASS	verilator_all	iadtm_ip/units/apb/apb_sdram	115	[apb_sdram_tb] pass=24 fail=0
-NO_BENCH	verilator_all	iadtm_ip/units/apb/apb_seven_segment	1	no module apb_seven_segment_tb
-PASS	verilator_all	iadtm_ip/units/apb/apb_spi	114	[SUMMARY] apb_spi_tb: 48 passed, 0 failed
-PASS	verilator_all	iadtm_ip/units/apb/apb_uart	126	[SUMMARY] apb_uart_tb: 18 passed, 0 failed
-PASS	verilator_all	iadtm_ip/units/apb/apb_vga	118	[TEST] PASSED
-PASS	verilator_all	iadtm_ip/units/avalon/avalon_memory_mapped	111	[TEST] PASSED
-PASS	verilator_all	iadtm_ip/units/avalon/avalon_memory_mapped_traffic_generator	123	[TEST] PASSED
-PASS	verilator_all	iadtm_ip/units/avalon/avalon_stream	115	[TEST] PASSED
-PASS	questa_all	iadtm_ip/units/axim/axim_axis_dma	18	# [axim_axis_dma_tb] SIMULATION PASS
-PASS	verilator_all	iadtm_ip/units/axim/axim_bram	118	[TEST] PASSED
-FAIL	verilator_all	iadtm_ip/units/axim/axim_fifo	116	exit 0, but: [FAIL] T2_beat : got=0xc0de0001dada0001 exp=0xc0de0000dada0000 @3405000 ns
-PASS	verilator_all	iadtm_ip/units/axim/axim_gpio	113	[TEST] PASSED
-PASS	verilator_all	iadtm_ip/units/axim/axim_i2c	125	[TEST] PASSED
+PASS	verilator_all	iadtm_fpga/xilinx/ml505_xc5vlx50t/ip/ch7301c	120	[ch7301c_video_if_tb] SIMULATION PASS - 200 trials, DDR bit packing bit-exact
+PASS	questa_all	iadtm_ip/units/ahb/ahb_arbiter	16	# [ahb_arbiter_tb] SIMULATION PASS
+PASS	verilator_all	iadtm_ip/units/ahb/ahb_direct_mapped_cache	60	[ahb_direct_mapped_cache_tb] SIMULATION PASS
+PASS	verilator_all	iadtm_ip/units/ahb/ahb_to_axim	59	ahb_to_axim_tb: 13 PASS, 0 FAIL
+PASS	verilator_all	iadtm_ip/units/ahb/periph_top	60	[TEST] PASSED
+PASS	questa_all	iadtm_ip/units/apb	25	# [SUMMARY] apb_ps2_controller_tb: 13 passed, 0 failed
+NO_BENCH	verilator_all	iadtm_ip/units/apb/apb_bist_sequencer	0	no module apb_bist_sequencer_tb
+PASS	verilator_all	iadtm_ip/units/apb/apb_decoder	61	[TEST] PASSED
+PASS	verilator_all	iadtm_ip/units/apb/apb_i2c	60	[apb_i2c_tb] pass=45 fail=0
+NO_BENCH	verilator_all	iadtm_ip/units/apb/apb_io_decoder	0	no module apb_io_decoder_tb
+PASS	questa_all	iadtm_ip/units/apb/apb_memory	12	# All apb_memory tests PASSED
+PASS	questa_all	iadtm_ip/units/apb/apb_memory_interface	16	# [apb_memory_interface_tb] SIMULATION PASS
+PASS	questa_all	iadtm_ip/units/apb/apb_ps2_controller	9	# [SUMMARY] apb_ps2_controller_tb: 13 passed, 0 failed
+PASS	verilator_all	iadtm_ip/units/apb/apb_sdcard	59	[apb_sdcard_tb] pass=46 fail=0
+PASS	verilator_all	iadtm_ip/units/apb/apb_sdram	59	[apb_sdram_tb] pass=24 fail=0
+NO_BENCH	verilator_all	iadtm_ip/units/apb/apb_seven_segment	0	no module apb_seven_segment_tb
+PASS	verilator_all	iadtm_ip/units/apb/apb_spi	59	[SUMMARY] apb_spi_tb: 48 passed, 0 failed
+PASS	questa_all	iadtm_ip/units/apb/apb_uart	9	# [SUMMARY] apb_uart_tb: 18 passed, 0 failed
+PASS	verilator_all	iadtm_ip/units/apb/apb_vga	60	[TEST] PASSED
+PASS	verilator_all	iadtm_ip/units/avalon/avalon_memory_mapped	60	[TEST] PASSED
+PASS	verilator_all	iadtm_ip/units/avalon/avalon_memory_mapped_traffic_generator	64	[TEST] PASSED
+PASS	questa_all	iadtm_ip/units/avalon/avalon_stream	9	# [TEST] PASSED
+PASS	questa_all	iadtm_ip/units/axim/axim_axis_dma	16	# [axim_axis_dma_tb] SIMULATION PASS
+PASS	verilator_all	iadtm_ip/units/axim/axim_bram	60	[TEST] PASSED
+FAIL	verilator_all	iadtm_ip/units/axim/axim_fifo	60	[FAIL] T2_beat : got=0xc0de0001dada0001 exp=0xc0de0000dada0000 @3405000 ns
+PASS	verilator_all	iadtm_ip/units/axim/axim_gpio	60	[TEST] PASSED
+PASS	verilator_all	iadtm_ip/units/axim/axim_i2c	62	[TEST] PASSED
 PASS	verilator_all	iadtm_ip/units/axim/axim_master_bfm	4	[axim_master_bfm_tb] SIMULATION PASS
-PASS	verilator_all	iadtm_ip/units/axim/axim_spi	114	[TEST] PASSED
-PASS	verilator_all	iadtm_ip/units/axim/axim_sram	114	[TEST] PASSED
-PASS	verilator_all	iadtm_ip/units/axim/axim_uart	10	[TEST][PASS] All 202 checks passed.
-PASS	verilator_all	iadtm_ip/units/axim/axim_vga	114	[TEST] PASSED
-PASS	verilator_all	iadtm_ip/units/axis/axis_buffer	111	[TEST] PASSED
-PASS	verilator_all	iadtm_ip/units/axis/axis_to_axim_dma	154	axis_to_axim_dma_tb: 7357 PASS, 0 FAIL
-PASS	verilator_all	iadtm_ip/units/axis/axis_to_fifo	111	[TEST] PASSED
-PASS	verilator_all	iadtm_ip/units/basic_combinational_logic/bit_wise	117	=== SUMMARY: 4 PASS, 0 FAIL ===
-PASS	verilator_all	iadtm_ip/units/basic_combinational_logic/code/gray_code	115	[gray_code_tb] SIMULATION PASS
-PASS	verilator_all	iadtm_ip/units/basic_combinational_logic/decoder	118	PASS decoder
-PASS	verilator_all	iadtm_ip/units/basic_combinational_logic/encoder	117	PASS encoder
-PASS	verilator_all	iadtm_ip/units/basic_combinational_logic/logical	136	[logical_tb] SIMULATION PASS
-PASS	verilator_all	iadtm_ip/units/basic_combinational_logic/parallel_in_serial_out	116	PASS parallel_in_serial_out
-PASS	verilator_all	iadtm_ip/units/basic_combinational_logic/serial_in_parallel_out	114	PASS serial_in_parallel_out
-PASS	verilator_all	iadtm_ip/units/basic_combinational_logic/unary	137	[unary_tb] SIMULATION PASS
-PASS	verilator_all	iadtm_ip/units/basic_synchronous_logic/clock_divider	115	PASS clock_divider
-PASS	verilator_all	iadtm_ip/units/basic_synchronous_logic/counter	52	[COUNTER_TB] ALL TESTS PASSED
-NO_BENCH	verilator_all	iadtm_ip/units/basic_synchronous_logic/debounce	1	no module debounce_tb
-PASS	verilator_all	iadtm_ip/units/basic_synchronous_logic/dff	116	[TEST] dff_tb: 16 passed, 0 failed.
-PASS	verilator_all	iadtm_ip/units/basic_synchronous_logic/edge_detect	49	[EDGE_DETECT_TB] ALL TESTS PASSED
-PASS	verilator_all	iadtm_ip/units/basic_synchronous_logic/even_counter	118	PASS even_counter
-PASS	verilator_all	iadtm_ip/units/basic_synchronous_logic/odd_counter	115	PASS odd_counter
-PASS	verilator_all	iadtm_ip/units/basic_synchronous_logic/ring_counter	115	PASS ring_counter
-PASS	verilator_all	iadtm_ip/units/basic_synchronous_logic/shift_register	117	[TEST] PASSED
-PASS	verilator_all	iadtm_ip/units/basic_synchronous_logic/synchronizer/hand_shake_synchronizer	119	[SUMMARY] hand_shake_synchronizer_tb: 52 passed, 0 failed.
-PASS	verilator_all	iadtm_ip/units/basic_synchronous_logic/synchronizer/two_stage_synchronizer	122	[TWO_STAGE_SYNC_TB] ALL TESTS PASSED
-PASS	verilator_all	iadtm_ip/units/basic_synchronous_logic/toggle_dff	116	[TEST] PASSED
-PASS	verilator_all	iadtm_ip/units/cache/direct_mapped_cache_controller	45	[direct_mapped_cache_controller_tb] SIMULATION PASS
-PASS	nes_mapper4_check	iadtm_ip/units/consoles/nes	22	PASS: MMC3 renderer consumes all six CHR registers in both modes
-PASS	verilator_all	iadtm_ip/units/consoles/nes	92	PASS: nes_sprite Level K checks
-PASS	verilator_all	iadtm_ip/units/consoles/ng	116	[ng_zmc_tb] PASS: zmc_reset, zmc_map, zmc_bank, zmc_io_read, zmc_strobes, zmc_nmi, zmc_latches, zmc_race, zmc_iack
-PASS	sim	iadtm_ip/units/consoles/ps1	23	PASS: PS1 RAM byte lanes and BIOS image read verified
-PASS	verilator_all	iadtm_ip/units/consoles/sms	16	PASS: ROM fetch observed and video outputs toggled.
-PASS	check	iadtm_ip/units/consoles/snes	104	snes_ppu_sys_tb: 43 PASS, 0 FAIL
-FAIL	verilator_all	iadtm_ip/units/consoles/tg16	161	%Error: /NAS/users/kgilsdorf/IADTM/iadtm_ip/units/consoles/tg16/hvl/tg16_hucard_compat_tb.sv:52: Verilog $stop
-PASS	verilator_avalon_smoke	iadtm_ip/units/cpu/aor3000	13	[aor3000_avalon_smoke_tb] PASS: reset-vector Avalon fetch observed
-PASS	gate1	iadtm_ip/units/cpu/huc_6280	5	[PASS] huc_6280_regs_tb
-PASS	gate11	iadtm_ip/units/cpu/huc_6280	19	[PASS] huc_6280_gate11_tb
-PASS	gate12	iadtm_ip/units/cpu/huc_6280	8	[PASS] huc_6280_gate12_tb
-PASS	gate2	iadtm_ip/units/cpu/huc_6280	6	[PASS] huc_6280_decode_tb
-PASS	gate3	iadtm_ip/units/cpu/huc_6280	16	73/73 passed
-PASS	gate4	iadtm_ip/units/cpu/huc_6280	7	[PASS] huc_6280_gate4_tb
-PASS	gate5	iadtm_ip/units/cpu/huc_6280	7	[PASS] huc_6280_gate5_tb
-PASS	gate6	iadtm_ip/units/cpu/huc_6280	7	[PASS] huc_6280_gate6_tb
-PASS	gate7	iadtm_ip/units/cpu/huc_6280	13	[PASS] huc_6280_gate7_tb
-PASS	gate8	iadtm_ip/units/cpu/huc_6280	8	[PASS] huc_6280_gate8_tb
-PASS	gate9	iadtm_ip/units/cpu/huc_6280	8	[PASS] huc_6280_functional_tb
-PASS	verilator_all	iadtm_ip/units/cpu/mips32_1	242	UVM_ERROR : 0
+PASS	verilator_all	iadtm_ip/units/axim/axim_spi	60	[TEST] PASSED
+PASS	verilator_all	iadtm_ip/units/axim/axim_sram	61	[TEST] PASSED
+PASS	verilator_all	iadtm_ip/units/axim/axim_uart	5	[TEST][PASS] All 202 checks passed.
+PASS	verilator_all	iadtm_ip/units/axim/axim_vga	59	[TEST] PASSED
+PASS	verilator_all	iadtm_ip/units/axis/axis_buffer	59	[TEST] PASSED
+PASS	verilator_all	iadtm_ip/units/axis/axis_to_axim_dma	75	axis_to_axim_dma_tb: 7357 PASS, 0 FAIL
+PASS	verilator_all	iadtm_ip/units/axis/axis_to_fifo	59	[TEST] PASSED
+PASS	questa_all	iadtm_ip/units/basic_combinational_logic/bit_wise	10	# === SUMMARY: 4 PASS, 0 FAIL ===
+PASS	verilator_all	iadtm_ip/units/basic_combinational_logic/code/gray_code	61	[gray_code_tb] SIMULATION PASS
+PASS	verilator_all	iadtm_ip/units/basic_combinational_logic/decoder	60	PASS decoder
+PASS	verilator_all	iadtm_ip/units/basic_combinational_logic/encoder	60	PASS encoder
+PASS	questa_all	iadtm_ip/units/basic_combinational_logic/logical	17	# [logical_tb] SIMULATION PASS
+PASS	verilator_all	iadtm_ip/units/basic_combinational_logic/parallel_in_serial_out	61	PASS parallel_in_serial_out
+PASS	verilator_all	iadtm_ip/units/basic_combinational_logic/serial_in_parallel_out	59	PASS serial_in_parallel_out
+PASS	questa_all	iadtm_ip/units/basic_combinational_logic/unary	16	# [unary_tb] SIMULATION PASS
+PASS	verilator_all	iadtm_ip/units/basic_synchronous_logic/clock_divider	60	PASS clock_divider
+PASS	verilator_all	iadtm_ip/units/basic_synchronous_logic/counter	60	[COUNTER_TB] ALL TESTS PASSED
+NO_BENCH	verilator_all	iadtm_ip/units/basic_synchronous_logic/debounce	0	no module debounce_tb
+PASS	verilator_all	iadtm_ip/units/basic_synchronous_logic/dff	59	[TEST] dff_tb: 16 passed, 0 failed.
+PASS	verilator_all	iadtm_ip/units/basic_synchronous_logic/edge_detect	60	[EDGE_DETECT_TB] ALL TESTS PASSED
+PASS	verilator_all	iadtm_ip/units/basic_synchronous_logic/even_counter	59	PASS even_counter
+PASS	verilator_all	iadtm_ip/units/basic_synchronous_logic/odd_counter	61	PASS odd_counter
+PASS	verilator_all	iadtm_ip/units/basic_synchronous_logic/ring_counter	60	PASS ring_counter
+PASS	verilator_all	iadtm_ip/units/basic_synchronous_logic/shift_register	60	[TEST] PASSED
+PASS	verilator_all	iadtm_ip/units/basic_synchronous_logic/synchronizer/hand_shake_synchronizer	61	[SUMMARY] hand_shake_synchronizer_tb: 52 passed, 0 failed.
+PASS	verilator_all	iadtm_ip/units/basic_synchronous_logic/synchronizer/two_stage_synchronizer	61	[TWO_STAGE_SYNC_TB] ALL TESTS PASSED
+PASS	verilator_all	iadtm_ip/units/basic_synchronous_logic/toggle_dff	60	[TEST] PASSED
+PASS	questa_all	iadtm_ip/units/cache/direct_mapped_cache_controller	9	# [direct_mapped_cache_controller_tb] SIMULATION PASS
+PASS	nes_mapper4_check	iadtm_ip/units/consoles/nes	9	PASS: MMC3 renderer consumes all six CHR registers in both modes
+PASS	verilator_all	iadtm_ip/units/consoles/nes	37	PASS: nes_sprite Level K checks
+PASS	verilator_all	iadtm_ip/units/consoles/ng	123	[ng_zmc_tb] PASS: zmc_reset, zmc_map, zmc_bank, zmc_io_read, zmc_strobes, zmc_nmi, zmc_latches, zmc_race, zmc_iack
+PASS	sim	iadtm_ip/units/consoles/ps1	46	PASS: system_trace: 44/44 programs match the R3000A reference model
+PASS	verilator_all	iadtm_ip/units/consoles/sms	7	PASS: ROM fetch observed and video outputs toggled.
+PASS	check	iadtm_ip/units/consoles/snes	18	snes_ppu_sys_tb: 43 PASS, 0 FAIL
+FAIL	verilator_all	iadtm_ip/units/consoles/tg16	68	%Error: /NAS/users/kgilsdorf/IADTM/iadtm_ip/units/consoles/tg16/hvl/tg16_hucard_compat_tb.sv:52: Verilog $stop
+PASS	verilator_avalon_smoke	iadtm_ip/units/cpu/aor3000	0	[aor3000_avalon_smoke_tb] PASS: reset-vector Avalon fetch observed
+PASS	gate1	iadtm_ip/units/cpu/huc_6280	2	[PASS] huc_6280_regs_tb
+PASS	gate11	iadtm_ip/units/cpu/huc_6280	9	[PASS] huc_6280_gate11_tb
+PASS	gate12	iadtm_ip/units/cpu/huc_6280	4	[PASS] huc_6280_gate12_tb
+PASS	gate2	iadtm_ip/units/cpu/huc_6280	3	[PASS] huc_6280_decode_tb
+PASS	gate3	iadtm_ip/units/cpu/huc_6280	9	73/73 passed
+PASS	gate4	iadtm_ip/units/cpu/huc_6280	4	[PASS] huc_6280_gate4_tb
+PASS	gate5	iadtm_ip/units/cpu/huc_6280	4	[PASS] huc_6280_gate5_tb
+PASS	gate6	iadtm_ip/units/cpu/huc_6280	4	[PASS] huc_6280_gate6_tb
+PASS	gate7	iadtm_ip/units/cpu/huc_6280	7	[PASS] huc_6280_gate7_tb
+PASS	gate8	iadtm_ip/units/cpu/huc_6280	5	[PASS] huc_6280_gate8_tb
+PASS	gate9	iadtm_ip/units/cpu/huc_6280	5	[PASS] huc_6280_functional_tb
+PASS	questa_all	iadtm_ip/units/cpu/mips32_1	38	# UVM_ERROR : 0
 PASS	verilator_assert_smoke	iadtm_ip/units/cpu/mips32_1	0	[mips32_1_assert_tb] PASS: SYNC-only directed check completed
-FAIL	verilator_os_smoke	iadtm_ip/units/cpu/mips32_1	20	exit 0, but: [mips32_1_os_smoke_tb] FAIL: DDR probe pattern missing (dmem[0]=00000000)
-PASS	verilator_refill_check	iadtm_ip/units/cpu/mips32_1	0	[TEST] PASSED
-PASS	verilator_all	iadtm_ip/units/cpu/mips32_1/alu	118	[alu_tb] SIMULATION PASS
-PASS	verilator_all	iadtm_ip/units/cpu/mips32_1/coprocessor_0	54	[coprocessor_0_tb] SIMULATION PASS
+FAIL	verilator_os_smoke	iadtm_ip/units/cpu/mips32_1	0	exit 0, but: [mips32_1_os_smoke_tb] FAIL: DDR probe pattern missing (dmem[0]=00000000)
+PASS	verilator_refill_check	iadtm_ip/units/cpu/mips32_1	5	[TEST] PASSED
+PASS	questa_all	iadtm_ip/units/cpu/mips32_1/alu	24	# [alu_tb] SIMULATION PASS
+PASS	questa_all	iadtm_ip/units/cpu/mips32_1/coprocessor_0	16	# [coprocessor_0_tb] SIMULATION PASS
 PASS	verilator_interrupt_all	iadtm_ip/units/cpu/mips32_1/coprocessor_0	0	[TEST] PASSED
-FAIL	verilator_all	iadtm_ip/units/cpu/mips32_1/coprocessor_1	32	%Error: 'make -C obj_dir_coprocessor_1 -f Vcoprocessor_1_tb.mk -j 4' exited with 2
-PASS	verilator_all	iadtm_ip/units/cpu/mips32_1/data_memory	59	[data_memory_tb] SIMULATION PASS
+PASS	questa_all	iadtm_ip/units/cpu/mips32_1/coprocessor_1	19	# [coprocessor_1_tb] SIMULATION PASS
+PASS	questa_all	iadtm_ip/units/cpu/mips32_1/data_memory	16	# [data_memory_tb] SIMULATION PASS
 PASS	verilator_phase_smoke	iadtm_ip/units/cpu/mips32_1/data_memory	0	[data_memory_phase_tb] RESULT: PASS
-FAIL	verilator_all	iadtm_ip/units/cpu/mips32_1/instruction_decoder	3	%Error: /NAS/users/kgilsdorf/IADTM/iadtm_ip/units/cpu/mips32_1/instruction_decoder/hvl/instruction_decoder_tb.sv:113:103: Virtual interface argument 'value' ...
-PASS	questa_all	iadtm_ip/units/cpu/mips32_1/instruction_memory	16	# [instruction_memory_tb] SIMULATION PASS
-PASS	verilator_all	iadtm_ip/units/cpu/mips32_1/memory_management_unit	141	[memory_management_unit_tb] SIMULATION PASS
-PASS	verilator_all	iadtm_ip/units/cpu/mips32_1/program_counter	60	[program_counter_tb] SIMULATION PASS
-FAIL	verilator_all	iadtm_ip/units/cpu/mips32_1/registers	2	%Error: /NAS/users/kgilsdorf/IADTM/iadtm_ip/units/cpu/mips32_1/registers/hvl/registers_hvl_pkg.sv:16:12: Import package not found: 'mips32_1_hdl_pkg'
-PASS	verilator_all	iadtm_ip/units/cpu/mips32_1x1	120	PASS: mips32_1x1 reset, fetch, and wait-state smoke
-PASS	verilator_all	iadtm_ip/units/cpu/mips32_1x2	160	[TEST] PASSED
+PASS	questa_all	iadtm_ip/units/cpu/mips32_1/instruction_decoder	16	# [instruction_decoder_tb] SIMULATION PASS
+PASS	questa_all	iadtm_ip/units/cpu/mips32_1/instruction_memory	15	# [instruction_memory_tb] SIMULATION PASS
+PASS	questa_all	iadtm_ip/units/cpu/mips32_1/memory_management_unit	18	# [memory_management_unit_tb] SIMULATION PASS
+PASS	questa_all	iadtm_ip/units/cpu/mips32_1/program_counter	15	# [program_counter_tb] SIMULATION PASS
+PASS	questa_all	iadtm_ip/units/cpu/mips32_1/registers	16	# [registers_tb] SIMULATION PASS
+PASS	verilator_all	iadtm_ip/units/cpu/mips32_1x1	61	PASS: mips32_1x1 reset, fetch, and wait-state smoke
+PASS	verilator_all	iadtm_ip/units/cpu/mips32_1x2	62	[TEST] PASSED
 PASS	verilator_decoder_all	iadtm_ip/units/cpu/mips32_1x2	0	=== SUMMARY: 10 PASS, 0 FAIL ===
 PASS	boot_rom_check	iadtm_ip/units/cpu/mips32_1x4	0	[boot_rom_ahb_tb] RESULT: PASS
-PASS	irq_check	iadtm_ip/units/cpu/mips32_1x4	32	PASS: mips32_1x4_irq_tb
-PASS	irq_ctrl_check	iadtm_ip/units/cpu/mips32_1x4	29	PASS: mips32_1x4_irq_ctrl_tb
-PASS	verilator_all	iadtm_ip/units/cpu/mips32_1x4	142	PASS: mips32_1x4 four-client fairness and wait-state smoke
+PASS	irq_check	iadtm_ip/units/cpu/mips32_1x4	15	PASS: mips32_1x4_irq_tb
+PASS	irq_ctrl_check	iadtm_ip/units/cpu/mips32_1x4	14	PASS: mips32_1x4_irq_ctrl_tb
+PASS	verilator_all	iadtm_ip/units/cpu/mips32_1x4	64	PASS: mips32_1x4 four-client fairness and wait-state smoke
 PASS	verilator_arbiter_phase_smoke	iadtm_ip/units/cpu/mips32_1x4	0	[ahb_4_to_1_arbiter_tb] RESULT: PASS
-PASS	verilator_all	iadtm_ip/units/cpu/mos_6502	121	[mos_6502_tb] SMOKE TEST PASS
-PASS	gate12	iadtm_ip/units/cpu/mot_68000	1	[PASS] primes (90417 bus states = 45208 CPU clocks, 5779 bus cycles, 91 console bytes)
-PASS	gate13	iadtm_ip/units/cpu/mot_68000	2	1606 cases: 1606 ok, 9 slower and 0 faster than the datasheet
-PASS	sw_regression	iadtm_ip/units/cpu/mot_68000	58	21/21 passed
-PASS	verilator_all	iadtm_ip/units/cpu/mot_68000	374	[mot_68000_tb] PASS: fetch sequencing, MOVEQ, SWAP, register-direct MOVE/MOVEA, EXG, MOVE SR/CCR, MOVE USP, LEA, ADDQ/SUBQ, register-direct ALU, ADDA/SUBA/CM...
-PASS	verilator_ea_all	iadtm_ip/units/cpu/mot_68000	5	[mot_68000_ea_tb] PASS: all 14 addressing modes verified
-PASS	verilator_gate7_unit_all	iadtm_ip/units/cpu/mot_68000	606	[mot_68000_instruction_prefix_tb] PASS: atomic prefix commit and error suppression
-PASS	regression	iadtm_ip/units/cpu/ricoh_5a22	8	283/283 passed
-PASS	verilator_all	iadtm_ip/units/cpu/ricoh_5a22	336	[PASS] ricoh_5a22_alu_tb (2879296 checks)
-PASS	check	iadtm_ip/units/cpu/sony_spc700	11	sony_spc700_cycles_tb: 712 PASS, 0 FAIL
-PASS	sw_regression	iadtm_ip/units/cpu/zil_z80	3	[sw-regress] PASS
-PASS	verilator_all	iadtm_ip/units/cpu/zil_z80	117	[z80_tb] BUSRQ BUSAK TEST PASS
-PASS	verilator_all	iadtm_ip/units/crypto/common	112	SIMULATION PASS (183 checks)
-PASS	verilator_all	iadtm_ip/units/crypto/crc	117	[TEST] PASSED
-PASS	verilator_all	iadtm_ip/units/crypto/sha256_hmac	357	[TEST] PASSED
-PASS	verilator_all	iadtm_ip/units/display/display_port	253	PASS: dp_aux_ctrl_tb
-PASS	verilator_all	iadtm_ip/units/display/dvi	235	[dvi_serializer_tb] SIMULATION PASS - 50 words verified bit-exact
-PASS	verilator_all	iadtm_ip/units/display/hdmi	116	PASS: hdmi_tb
-PASS	verilator_all	iadtm_ip/units/display/seven_segment	46	PASS
-PASS	verilator_all	iadtm_ip/units/display/vga	116	[SUMMARY] vga_syn_counters_tb: 25 passed, 0 failed.
-PASS	verilator_all	iadtm_ip/units/dsp/dds	129	[PASS] DDS tone mode emitted known, nonzero AXI-stream frames
-PASS	verilator_all	iadtm_ip/units/dsp/phase_generator	119	PASS phase_generator
-PASS	verilator_all	iadtm_ip/units/dsp/sat_res	119	[TEST] PASSED
-PASS	verilator_all	iadtm_ip/units/ethernet	119	[TEST] PASSED
-PASS	verilator_all	iadtm_ip/units/fifo/fifo_asynchronous	128	[TEST] PASSED
-PASS	verilator_all	iadtm_ip/units/fifo/fifo_synchronous	145	[fifo_synchronous_uvm_tb] SIMULATION PASS
-PASS	verilator_all	iadtm_ip/units/fifo/fifo_to_axim	112	[TEST] PASSED
-PASS	verilator_all	iadtm_ip/units/fifo/fifo_to_axis	117	[TEST] PASSED
-PASS	verilator_all	iadtm_ip/units/fifo/fifo_to_bram	115	[TEST] PASSED
-FAIL	verilator_all	iadtm_ip/units/graphics/sprite_engine	45	%Error: /NAS/users/kgilsdorf/IADTM/iadtm_ip/units/graphics/sprite_engine/hvl/sprite_engine_tb.sv:168: Verilog $stop
-PASS	verilator_all	iadtm_ip/units/math/fixed_point	6	[fixed_point_alu_tb] SIMULATION PASS
-PASS	sim	iadtm_ip/units/math/fixed_point/add	6	SIMULATION PASS
-PASS	verilator_all	iadtm_ip/units/math/fixed_point/add	133	[add_tb] SIMULATION PASS
-PASS	sim	iadtm_ip/units/math/fixed_point/compare	5	SIMULATION PASS
-PASS	verilator_all	iadtm_ip/units/math/fixed_point/compare	127	[compare_tb] SIMULATION PASS
-PASS	verilator_all	iadtm_ip/units/math/fixed_point/cordic	117	[cordic_rotation_tb] SIMULATION PASS (6 cases)
-PASS	verilator_all	iadtm_ip/units/math/fixed_point/count_leading	132	[count_leading_tb] SIMULATION PASS
+PASS	verilator_all	iadtm_ip/units/cpu/mos_6502	60	[mos_6502_tb] SMOKE TEST PASS
+PASS	gate12	iadtm_ip/units/cpu/mot_68000	4	[PASS] primes (90163 bus states = 45081 CPU clocks, 5787 bus cycles, 91 console bytes)
+PASS	gate13	iadtm_ip/units/cpu/mot_68000	1	1606 cases: 1606 ok, 7 slower and 0 faster than the datasheet
+PASS	sw_regression	iadtm_ip/units/cpu/mot_68000	26	21/21 passed
+PASS	verilator_all	iadtm_ip/units/cpu/mot_68000	57	[mot_68000_tb] PASS: fetch sequencing, MOVEQ, SWAP, register-direct MOVE/MOVEA, EXG, MOVE SR/CCR, MOVE USP, LEA, ADDQ/SUBQ, register-direct ALU, ADDA/SUBA/CM...
+PASS	verilator_ea_all	iadtm_ip/units/cpu/mot_68000	2	[mot_68000_ea_tb] PASS: all 14 addressing modes verified
+PASS	verilator_gate7_unit_all	iadtm_ip/units/cpu/mot_68000	104	[mot_68000_instruction_prefix_tb] PASS: atomic prefix commit and error suppression
+PASS	regression	iadtm_ip/units/cpu/ricoh_5a22	3	313/313 passed
+PASS	verilator_all	iadtm_ip/units/cpu/ricoh_5a22	174	[PASS] ricoh_5a22_alu_tb (2879296 checks)
+PASS	check	iadtm_ip/units/cpu/sony_spc700	4	sony_spc700_cycles_tb: 712 PASS, 0 FAIL
+PASS	sw_regression	iadtm_ip/units/cpu/zil_z80	0	[sw-regress] PASS
+PASS	verilator_all	iadtm_ip/units/cpu/zil_z80	60	[z80_tb] BUSRQ BUSAK TEST PASS
+PASS	verilator_all	iadtm_ip/units/crypto/common	61	SIMULATION PASS (183 checks)
+PASS	verilator_all	iadtm_ip/units/crypto/crc	60	[TEST] PASSED
+PASS	verilator_all	iadtm_ip/units/crypto/sha256_hmac	151	[TEST] PASSED
+PASS	verilator_all	iadtm_ip/units/display/display_port	127	PASS: dp_aux_ctrl_tb
+PASS	verilator_all	iadtm_ip/units/display/dvi	120	[dvi_serializer_tb] SIMULATION PASS - 50 words verified bit-exact
+PASS	questa_all	iadtm_ip/units/display/hdmi	9	# PASS: hdmi_tb
+PASS	verilator_all	iadtm_ip/units/display/seven_segment	60	PASS
+PASS	questa_all	iadtm_ip/units/display/vga	11	# [SUMMARY] vga_syn_counters_tb: 25 passed, 0 failed.
+PASS	verilator_all	iadtm_ip/units/dsp/dds	68	[PASS] DDS tone mode emitted known, nonzero AXI-stream frames
+PASS	verilator_all	iadtm_ip/units/dsp/phase_generator	60	PASS phase_generator
+PASS	verilator_all	iadtm_ip/units/dsp/sat_res	61	[TEST] PASSED
+PASS	questa_all	iadtm_ip/units/ethernet	9	# [TEST] PASSED
+PASS	questa_all	iadtm_ip/units/fifo/fifo_asynchronous	10	# [TEST] PASSED
+PASS	questa_all	iadtm_ip/units/fifo/fifo_synchronous	16	# [fifo_synchronous_uvm_tb] SIMULATION PASS
+PASS	verilator_all	iadtm_ip/units/fifo/fifo_to_axim	59	[TEST] PASSED
+PASS	questa_all	iadtm_ip/units/fifo/fifo_to_axis	9	# [TEST] PASSED
+PASS	questa_all	iadtm_ip/units/fifo/fifo_to_bram	9	# [TEST] PASSED
+FAIL	verilator_all	iadtm_ip/units/graphics/sprite_engine	58	%Error: /NAS/users/kgilsdorf/IADTM/iadtm_ip/units/graphics/sprite_engine/hvl/sprite_engine_tb.sv:168: Verilog $stop
+PASS	questa_all	iadtm_ip/units/math/fixed_point	14	# [fixed_point_alu_tb] SIMULATION PASS
+PASS	questa_all	iadtm_ip/units/math/fixed_point/add	17	# [add_tb] SIMULATION PASS
+PASS	sim	iadtm_ip/units/math/fixed_point/add	0	SIMULATION PASS
+PASS	questa_all	iadtm_ip/units/math/fixed_point/compare	16	# [compare_tb] SIMULATION PASS
+PASS	sim	iadtm_ip/units/math/fixed_point/compare	0	SIMULATION PASS
+PASS	verilator_all	iadtm_ip/units/math/fixed_point/cordic	59	[cordic_rotation_tb] SIMULATION PASS (6 cases)
+PASS	questa_all	iadtm_ip/units/math/fixed_point/count_leading	16	# [count_leading_tb] SIMULATION PASS
 PASS	questa_all	iadtm_ip/units/math/fixed_point/divide	10	# �?? All tests PASSED!
-PASS	verilator_all	iadtm_ip/units/math/fixed_point/exponentiate	117	SIMULATION PASS
-PASS	verilator_all	iadtm_ip/units/math/fixed_point/fused_multiply_add	115	[fused_multiply_add_tb] SIMULATION PASS (2008 cases)
-PASS	verilator_all	iadtm_ip/units/math/fixed_point/multiply	133	[multiply_tb] SIMULATION PASS
-PASS	verilator_all	iadtm_ip/units/math/fixed_point/shift_rotate	138	[shift_rotate_tb] SIMULATION PASS
-PASS	verilator_all	iadtm_ip/units/math/fixed_point/square_root	118	PASS square_root
-PASS	verilator_all	iadtm_ip/units/math/fixed_point/trigonometric	257	SIMULATION PASS
-PASS	verilator_all	iadtm_ip/units/math/fixed_point/trigonometric/cos_wave	114	PASS cos_wave
-PASS	verilator_all	iadtm_ip/units/math/fixed_point/trigonometric/sin_wave	110	PASS sin_wave
-PASS	verilator_all	iadtm_ip/units/math/floating_point	7	ALL TESTS PASSED
-PASS	verilator_all	iadtm_ip/units/math/floating_point/add_subtract	77	[TEST] PASSED
-PASS	verilator_all	iadtm_ip/units/math/floating_point/compare	187	[TEST] PASSED
-PASS	verilator_all	iadtm_ip/units/math/floating_point/divide	182	[TEST] PASSED
-PASS	verilator_all	iadtm_ip/units/math/floating_point/multiply	178	[TEST] PASSED
-PASS	verilator_all	iadtm_ip/units/math/vector/vector_rotation	114	PASS vector_rotation
-PASS	verilator_all	iadtm_ip/units/math/vector/vectoring	112	PASS vectoring
-PASS	verilator_all	iadtm_ip/units/memory/bram_to_fifo	112	[TB][PASS] All tests passed at 18795.000 ns
+PASS	verilator_all	iadtm_ip/units/math/fixed_point/exponentiate	59	SIMULATION PASS
+PASS	verilator_all	iadtm_ip/units/math/fixed_point/fused_multiply_add	60	[fused_multiply_add_tb] SIMULATION PASS (2008 cases)
+PASS	questa_all	iadtm_ip/units/math/fixed_point/multiply	16	# [multiply_tb] SIMULATION PASS
+PASS	questa_all	iadtm_ip/units/math/fixed_point/shift_rotate	16	# [shift_rotate_tb] SIMULATION PASS
+PASS	verilator_all	iadtm_ip/units/math/fixed_point/square_root	61	PASS square_root
+PASS	verilator_all	iadtm_ip/units/math/fixed_point/trigonometric	118	SIMULATION PASS
+PASS	verilator_all	iadtm_ip/units/math/fixed_point/trigonometric/cos_wave	59	PASS cos_wave
+PASS	verilator_all	iadtm_ip/units/math/fixed_point/trigonometric/sin_wave	60	PASS sin_wave
+PASS	verilator_all	iadtm_ip/units/math/floating_point	3	ALL TESTS PASSED
+PASS	verilator_all	iadtm_ip/units/math/floating_point/add_subtract	101	[TEST] PASSED
+PASS	verilator_all	iadtm_ip/units/math/floating_point/compare	97	[TEST] PASSED
+PASS	verilator_all	iadtm_ip/units/math/floating_point/divide	98	[TEST] PASSED
+PASS	verilator_all	iadtm_ip/units/math/floating_point/multiply	92	[TEST] PASSED
+PASS	verilator_all	iadtm_ip/units/math/vector/vector_rotation	60	PASS vector_rotation
+PASS	verilator_all	iadtm_ip/units/math/vector/vectoring	60	PASS vectoring
+PASS	verilator_all	iadtm_ip/units/memory/bram_to_fifo	60	[TB][PASS] All tests passed at 18795.000 ns
 PASS	verilator_smoke	iadtm_ip/units/memory/ddr_arb	0	=== SUMMARY: 29 passed / 0 failed ===
-PASS	verilator_all	iadtm_ip/units/memory/ecc_memory	20	[TEST][PASS] All tests passed at 75255.000 ns
-PASS	verilator_all	iadtm_ip/units/memory/simple_dual_port_memory	114	[TEST] PASSED
-PASS	verilator_all	iadtm_ip/units/memory/true_dual_port_memory	122	[TEST] PASSED
-NO_BENCH	verilator_all	iadtm_ip/units/memory/zbt_sram_controller	1	no module zbt_sram_controller_tb
-PASS	verilator_all	iadtm_ip/units/peripheral/i2c	113	[i2c_master_tb] SIMULATION PASS
+PASS	verilator_all	iadtm_ip/units/memory/ecc_memory	9	[TEST][PASS] All tests passed at 75255.000 ns
+PASS	verilator_all	iadtm_ip/units/memory/simple_dual_port_memory	60	[TEST] PASSED
+PASS	verilator_all	iadtm_ip/units/memory/true_dual_port_memory	62	[TEST] PASSED
+NO_BENCH	verilator_all	iadtm_ip/units/memory/zbt_sram_controller	0	no module zbt_sram_controller_tb
+PASS	verilator_all	iadtm_ip/units/peripheral/i2c	60	[i2c_master_tb] SIMULATION PASS
 NO_BENCH	verilator_all	iadtm_ip/units/peripheral/pmod/ch376_writer	0	no module ch376_writer_tb
 NO_BENCH	verilator_all	iadtm_ip/units/peripheral/pmod/digilent_da3_wavegen	0	no module da3_wavegen_tb
 NO_BENCH	verilator_all	iadtm_ip/units/peripheral/pmod/digilent_da4_wavegen	0	no module da4_wavegen_tb
@@ -226,12 +219,12 @@ NO_BENCH	verilator_all	iadtm_ip/units/peripheral/pmod/sipeed_dvi	0	no module dvi
 NO_BENCH	verilator_all	iadtm_ip/units/peripheral/pmod/sipeed_led8	0	no module led8_demo_tb
 NO_BENCH	verilator_all	iadtm_ip/units/peripheral/pmod/sipeed_sd_reader	0	no module sd_reader_tb
 NO_BENCH	verilator_all	iadtm_ip/units/peripheral/pmod/uart_echo	0	no module uart_echo_tb
-PASS	verilator_all	iadtm_ip/units/peripheral/sdram	111	[sdram_hy57v641620_controller_tb] SIMULATION PASS
-PASS	verilator_all	iadtm_ip/units/peripheral/spi	139	[spi_master_tb] SIMULATION PASS
-NO_BENCH	verilator_all	iadtm_ip/units/peripheral/sysace	1	no module sysace_mpu_controller_tb
-PASS	verilator_all	iadtm_ip/units/peripheral/tang_sdram	47	RESULT: PASS
-PASS	verilator_all	iadtm_ip/units/peripheral/uart	26	PASS: UART serial-to-parallel byte and handshake
-PASS	verilator_all	iadtm_ip/units/wishbone	11	[wish_bone_interface_tb] SIMULATION PASS
-PASS	verilator_all	iadtm_ip/units/wishbone/wishbone_arbiter	111	[SUMMARY] wishbone_arbiter_tb: 102 passed, 0 failed.
-PASS	verilator_all	iadtm_ip/units/wishbone/wishbone_bus_arbiter	120	[wishbone_bus_arbiter_tb] SIMULATION PASS
-PASS	verilator_all	iadtm_ip/units/wishbone/wishbone_generic_master	181	[wishbone_generic_master_tb] SIMULATION PASS
+PASS	verilator_all	iadtm_ip/units/peripheral/sdram	63	[sdram_hy57v641620_controller_tb] SIMULATION PASS
+PASS	verilator_all	iadtm_ip/units/peripheral/spi	70	[spi_master_tb] SIMULATION PASS
+NO_BENCH	verilator_all	iadtm_ip/units/peripheral/sysace	0	no module sysace_mpu_controller_tb
+PASS	verilator_all	iadtm_ip/units/peripheral/tang_sdram	60	RESULT: PASS
+PASS	verilator_all	iadtm_ip/units/peripheral/uart	11	PASS: UART serial-to-parallel byte and handshake
+PASS	verilator_all	iadtm_ip/units/wishbone	5	[wish_bone_interface_tb] SIMULATION PASS
+PASS	verilator_all	iadtm_ip/units/wishbone/wishbone_arbiter	59	[SUMMARY] wishbone_arbiter_tb: 102 passed, 0 failed.
+PASS	verilator_all	iadtm_ip/units/wishbone/wishbone_bus_arbiter	63	[wishbone_bus_arbiter_tb] SIMULATION PASS
+PASS	verilator_all	iadtm_ip/units/wishbone/wishbone_generic_master	94	[wishbone_generic_master_tb] SIMULATION PASS

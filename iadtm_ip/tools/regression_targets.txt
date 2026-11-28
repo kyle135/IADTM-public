@@ -46,11 +46,44 @@ iadtm_ip/units/math/fixed_point/add         sim
 iadtm_ip/units/math/fixed_point/compare     sim
 iadtm_ip/units/memory/ddr_arb               verilator_smoke
 
-# UVM benches that fail only under Verilator 5.052. Questa is the reference simulator for
-# UVM benches (2026-11-27), so these run questa_all, and their verilator_all is skipped below.
-iadtm_ip/units/axim/axim_axis_dma               questa_all
-iadtm_ip/units/cpu/mips32_1/instruction_memory  questa_all
-iadtm_ip/units/math/fixed_point/divide          questa_all
+# UVM benches. Questa is the reference simulator for UVM benches (2026-11-27), so these run
+# questa_all, and their verilator_all is skipped below.
+iadtm_ip/units/ahb/ahb_arbiter                          questa_all
+iadtm_ip/units/apb                                      questa_all
+iadtm_ip/units/apb/apb_memory                           questa_all
+iadtm_ip/units/apb/apb_memory_interface                 questa_all
+iadtm_ip/units/apb/apb_ps2_controller                   questa_all
+iadtm_ip/units/apb/apb_uart                             questa_all
+iadtm_ip/units/avalon/avalon_stream                     questa_all
+iadtm_ip/units/axim/axim_axis_dma                       questa_all
+iadtm_ip/units/basic_combinational_logic/bit_wise       questa_all
+iadtm_ip/units/basic_combinational_logic/logical        questa_all
+iadtm_ip/units/basic_combinational_logic/unary          questa_all
+iadtm_ip/units/cache/direct_mapped_cache_controller     questa_all
+iadtm_ip/units/cpu/mips32_1                             questa_all
+iadtm_ip/units/cpu/mips32_1/alu                         questa_all
+iadtm_ip/units/cpu/mips32_1/coprocessor_0               questa_all
+iadtm_ip/units/cpu/mips32_1/coprocessor_1               questa_all
+iadtm_ip/units/cpu/mips32_1/data_memory                 questa_all
+iadtm_ip/units/cpu/mips32_1/instruction_decoder         questa_all
+iadtm_ip/units/cpu/mips32_1/instruction_memory          questa_all
+iadtm_ip/units/cpu/mips32_1/memory_management_unit      questa_all
+iadtm_ip/units/cpu/mips32_1/program_counter             questa_all
+iadtm_ip/units/cpu/mips32_1/registers                   questa_all
+iadtm_ip/units/display/hdmi                             questa_all
+iadtm_ip/units/display/vga                              questa_all
+iadtm_ip/units/ethernet                                 questa_all
+iadtm_ip/units/fifo/fifo_asynchronous                   questa_all
+iadtm_ip/units/fifo/fifo_synchronous                    questa_all
+iadtm_ip/units/fifo/fifo_to_axis                        questa_all
+iadtm_ip/units/fifo/fifo_to_bram                        questa_all
+iadtm_ip/units/math/fixed_point                         questa_all
+iadtm_ip/units/math/fixed_point/add                     questa_all
+iadtm_ip/units/math/fixed_point/compare                 questa_all
+iadtm_ip/units/math/fixed_point/count_leading           questa_all
+iadtm_ip/units/math/fixed_point/divide                  questa_all
+iadtm_ip/units/math/fixed_point/multiply                questa_all
+iadtm_ip/units/math/fixed_point/shift_rotate            questa_all
 
 # Board and ASIC benches
 iadtm_fpga/altera/cyclone_iv/qmtech_ep4cgx150   hvl_check
@@ -101,6 +134,40 @@ skip iadtm_ip/units/cpu/sony_spc700                bench is check above
 skip iadtm_ip/units/consoles/ps1                   bench is sim above
 skip iadtm_ip/units/consoles/snes                  benches are check above
 skip iadtm_ip/units/memory/ddr_arb                 bench is verilator_smoke above
-skip iadtm_ip/units/axim/axim_axis_dma           UVM bench: questa_all above (Verilator: UVM_ERROR 1460)
-skip iadtm_ip/units/cpu/mips32_1/instruction_memory UVM bench: questa_all above (Verilator's solver fails randomize())
-skip iadtm_ip/units/math/fixed_point/divide      UVM bench: questa_all above (Verilator: 6204 FAIL)
+# UVM benches run questa_all (above)
+skip iadtm_ip/units/ahb/ahb_arbiter                          UVM bench: questa_all above
+skip iadtm_ip/units/apb                                      UVM bench: questa_all above
+skip iadtm_ip/units/apb/apb_memory                           UVM bench: questa_all above
+skip iadtm_ip/units/apb/apb_memory_interface                 UVM bench: questa_all above
+skip iadtm_ip/units/apb/apb_ps2_controller                   UVM bench: questa_all above
+skip iadtm_ip/units/apb/apb_uart                             UVM bench: questa_all above
+skip iadtm_ip/units/avalon/avalon_stream                     UVM bench: questa_all above
+skip iadtm_ip/units/axim/axim_axis_dma                       UVM bench: questa_all above
+skip iadtm_ip/units/basic_combinational_logic/bit_wise       UVM bench: questa_all above
+skip iadtm_ip/units/basic_combinational_logic/logical        UVM bench: questa_all above
+skip iadtm_ip/units/basic_combinational_logic/unary          UVM bench: questa_all above
+skip iadtm_ip/units/cache/direct_mapped_cache_controller     UVM bench: questa_all above
+skip iadtm_ip/units/cpu/mips32_1                             UVM bench: questa_all above
+skip iadtm_ip/units/cpu/mips32_1/alu                         UVM bench: questa_all above
+skip iadtm_ip/units/cpu/mips32_1/coprocessor_0               UVM bench: questa_all above
+skip iadtm_ip/units/cpu/mips32_1/coprocessor_1               UVM bench: questa_all above
+skip iadtm_ip/units/cpu/mips32_1/data_memory                 UVM bench: questa_all above
+skip iadtm_ip/units/cpu/mips32_1/instruction_decoder         UVM bench: questa_all above
+skip iadtm_ip/units/cpu/mips32_1/instruction_memory          UVM bench: questa_all above
+skip iadtm_ip/units/cpu/mips32_1/memory_management_unit      UVM bench: questa_all above
+skip iadtm_ip/units/cpu/mips32_1/program_counter             UVM bench: questa_all above
+skip iadtm_ip/units/cpu/mips32_1/registers                   UVM bench: questa_all above
+skip iadtm_ip/units/display/hdmi                             UVM bench: questa_all above
+skip iadtm_ip/units/display/vga                              UVM bench: questa_all above
+skip iadtm_ip/units/ethernet                                 UVM bench: questa_all above
+skip iadtm_ip/units/fifo/fifo_asynchronous                   UVM bench: questa_all above
+skip iadtm_ip/units/fifo/fifo_synchronous                    UVM bench: questa_all above
+skip iadtm_ip/units/fifo/fifo_to_axis                        UVM bench: questa_all above
+skip iadtm_ip/units/fifo/fifo_to_bram                        UVM bench: questa_all above
+skip iadtm_ip/units/math/fixed_point                         UVM bench: questa_all above
+skip iadtm_ip/units/math/fixed_point/add                     UVM bench: questa_all above
+skip iadtm_ip/units/math/fixed_point/compare                 UVM bench: questa_all above
+skip iadtm_ip/units/math/fixed_point/count_leading           UVM bench: questa_all above
+skip iadtm_ip/units/math/fixed_point/divide                  UVM bench: questa_all above
+skip iadtm_ip/units/math/fixed_point/multiply                UVM bench: questa_all above
+skip iadtm_ip/units/math/fixed_point/shift_rotate            UVM bench: questa_all above
