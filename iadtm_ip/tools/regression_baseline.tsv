@@ -11,7 +11,8 @@
 # tool      Questa: Questa Sim-64 vsim 2021.1 Simulator 2021.01 Jan 19 2021 (/mnt/c/questasim64_2021.1/win64/vsim.exe)
 # tool      VCS: not installed
 # update    2026-11-27: --only ( questa_all|^iadtm_ip/units/cpu/ricoh_5a22 regression)$, 37 rows, at 0341f89d plus uncommitted changes to iadtm_ip/tools/regression_baseline.tsv, iadtm_ip/tools/regression_targets.txt, iadtm_ip/units/cpu/ricoh_5a22/sw/build_tb.sh on DESKTOP-AEVN4QH, 24 cores, --jobs 1, --timeout 1800
-# totals    189 PASS, 4 FAIL, 0 TIMEOUT, 22 NO_BENCH
+# update    2026-11-27: --only ^iadtm_ip/units/axim/axim_fifo verilator_all$, 1 row, at 945ce957 plus uncommitted changes to iadtm_ip/units/axim/axim_fifo/hvl/axim_fifo_tb.sv on DESKTOP-AEVN4QH, 24 cores, --jobs 1, --timeout 1800
+# totals    190 PASS, 3 FAIL, 0 TIMEOUT, 22 NO_BENCH
 # status	target	path	seconds	evidence
 PASS	check	iadtm_asic/IADTM_1000	1	[VERILATOR] OK
 NO_BENCH	verilator_all	iadtm_fpga/altera/cyclone_iv/a-e4gx75	0	TOPS is empty
@@ -72,7 +73,7 @@ PASS	verilator_all	iadtm_ip/units/avalon/avalon_memory_mapped_traffic_generator	
 PASS	questa_all	iadtm_ip/units/avalon/avalon_stream	9	# [TEST] PASSED
 PASS	questa_all	iadtm_ip/units/axim/axim_axis_dma	16	# [axim_axis_dma_tb] SIMULATION PASS
 PASS	verilator_all	iadtm_ip/units/axim/axim_bram	60	[TEST] PASSED
-FAIL	verilator_all	iadtm_ip/units/axim/axim_fifo	60	[FAIL] T2_beat : got=0xc0de0001dada0001 exp=0xc0de0000dada0000 @3405000 ns
+PASS	verilator_all	iadtm_ip/units/axim/axim_fifo	45	[TEST] PASSED
 PASS	verilator_all	iadtm_ip/units/axim/axim_gpio	60	[TEST] PASSED
 PASS	verilator_all	iadtm_ip/units/axim/axim_i2c	62	[TEST] PASSED
 PASS	verilator_all	iadtm_ip/units/axim/axim_master_bfm	4	[axim_master_bfm_tb] SIMULATION PASS
