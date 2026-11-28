@@ -121,6 +121,11 @@ module nes_apu
     logic [3:0]  w_triangle_sample;
     logic [3:0]  w_noise_sample;
     logic [7:0]  w_mixed_sample;
+    logic [7:0]  r_pulse_curve [32];        // Mixer curve ROM for pulse index 0-31
+    logic [7:0]  r_tnd_curve [256];         // Mixer curve ROM for triangle/noise/DMC index 0-255
+    logic [4:0]  w_pulse_index;             // Pulse 1 + pulse 2 level (0-30)
+    logic [7:0]  w_tnd_index;               // 3 * triangle + 2 * noise + DMC (0-202)
+    logic [8:0]  w_mix_sum;                 // Both curves, before saturation
     logic [8:0]  w_mixed_with_expansion;
 
     //----------------------------------------------------------------------------------
@@ -169,24 +174,32 @@ module nes_apu
         end
     endfunction
 
+    // Non-linear mixer curves (the 2A03 DAC approximation). Each divides by a value
+    // that depends on its index, so they are evaluated only at elaboration, with
+    // constant arguments, to fill the lookup tables r_pulse_curve and r_tnd_curve
+    // below: XST cannot synthesize a division by a run-time value (Xst:870).
+    function automatic integer f_pulse_curve(input integer i_pulse);
+        f_pulse_curve = (i_pulse == 0) ? 0 : (24449 * i_pulse) / (8128 + (100 * i_pulse));
+    endfunction
+
+    function automatic integer f_tnd_curve(input integer i_tnd_index);
+        f_tnd_curve = (i_tnd_index == 0) ? 0 :
+                      (40746 * i_tnd_index) / (24329 + (100 * i_tnd_index));
+    endfunction
+
+    // The whole mix as a function (the benches' reference model; the hardware
+    // uses the tables).
     function automatic [7:0] f_nonlinear_mix(
         input logic [4:0] i_pulse,
         input logic [3:0] i_triangle,
         input logic [3:0] i_noise,
         input logic [6:0] i_dmc
     );
-        integer pulse_curve;
-        integer tnd_index;
-        integer tnd_curve;
         integer total;
         begin
-            pulse_curve = (i_pulse == 0) ? 0 :
-                          (24449 * i_pulse) / (8128 + (100 * i_pulse));
-            tnd_index = (3 * integer'(i_triangle)) +
-                        (2 * integer'(i_noise)) + integer'(i_dmc);
-            tnd_curve = (tnd_index == 0) ? 0 :
-                        (40746 * tnd_index) / (24329 + (100 * tnd_index));
-            total = pulse_curve + tnd_curve;
+            total = f_pulse_curve(integer'(i_pulse)) +
+                    f_tnd_curve((3 * integer'(i_triangle)) + (2 * integer'(i_noise)) +
+                                integer'(i_dmc));
             f_nonlinear_mix = (total > 255) ? 8'hFF : total[7:0];
         end
     endfunction
@@ -321,12 +334,21 @@ module nes_apu
                                 (r_triangle_linear != 7'd0)) ? r_triangle_step : 4'd0;
     assign w_noise_sample = (r_sts_ena[3] && (r_noise_len != 8'd0) && !r_noise_lfsr[0]) ?
                             (r_noise_ctrl[4] ? r_noise_ctrl[3:0] : r_noise_env_decay) : 4'd0;
-    assign w_mixed_sample = f_nonlinear_mix(
-        {1'b0, w_pulse0_sample} + {1'b0, w_pulse1_sample},
-        w_triangle_sample,
-        w_noise_sample,
-        r_dmc_level
-    );
+    // Mixer: pulse index 0-30 and triangle/noise/DMC index 3*t + 2*n + d (0-202)
+    // look up their curves (r_pulse_curve, r_tnd_curve); the sum saturates at 255
+    // (it peaks at 250).
+    // The tables are filled at elaboration and never written, so they are ROMs.
+    initial begin
+        for (int idx = 0; idx < 32; idx = idx + 1)
+            r_pulse_curve[idx] = 8'(f_pulse_curve(idx));
+        for (int idx = 0; idx < 256; idx = idx + 1)
+            r_tnd_curve[idx] = 8'(f_tnd_curve(idx));
+    end
+    assign w_pulse_index  = {1'b0, w_pulse0_sample} + {1'b0, w_pulse1_sample};
+    assign w_tnd_index    = (8'(w_triangle_sample) * 8'd3) + (8'(w_noise_sample) * 8'd2) +
+                            8'(r_dmc_level);
+    assign w_mix_sum      = {1'b0, r_pulse_curve[w_pulse_index]} + {1'b0, r_tnd_curve[w_tnd_index]};
+    assign w_mixed_sample = w_mix_sum[8] ? 8'hFF : w_mix_sum[7:0];
     assign w_mixed_with_expansion = {1'b0, w_mixed_sample} + {1'b0, i_exp_audio};
     
     always_comb begin

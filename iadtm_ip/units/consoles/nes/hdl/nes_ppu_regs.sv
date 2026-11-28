@@ -103,6 +103,7 @@ module nes_ppu_regs
     logic        r_prev_ppu_vblank;         // Previous vblank level for rising-edge detect
     logic        r_sts7_clear_pend;         // Deferred clear: r_sts[7] clears one cycle after read
     logic [7:0]  r_oam_mem [0:255];         // Object attribute memory backing store for OAMDATA reads/writes
+    wire  [7:0]  w_oam_rdat;                // OAM byte at the current OAM address
     wire  [13:0] w_ppu_adr_next;
 
 
@@ -127,12 +128,16 @@ module nes_ppu_regs
     assign o_nmi_n = ~(o_ppu_ctrl[7] & r_sts_vblank);
 
 
+    // OAMDATA is read in a continuous assignment: XST rejects a memory read inside
+    // a combinational always block (Xst:902, the array in its sensitivity list).
+    assign w_oam_rdat = r_oam_mem[o_oam_adr];
+
     always_comb begin
         // Read-data mux for CPU reads into mirrored $2000-$3FFF region.
         o_cpu_rdat = i_cpu_open_bus;
         unique case (i_cpu_reg_adr)                     // CPU register address decoding
             3'd2: o_cpu_rdat = {r_sts_vblank, i_ppu_sprite0_hit, i_ppu_sprite_overflow, i_cpu_open_bus[4:0]}; // PPUSTATUS
-            3'd4: o_cpu_rdat = r_oam_mem[o_oam_adr];    // OAMDATA reads return the byte at the current OAM address
+            3'd4: o_cpu_rdat = w_oam_rdat;              // OAMDATA reads return the byte at the current OAM address
             3'd7: begin
                 if ((r_ppu_adr >= 14'h3F00) && (r_ppu_adr <= 14'h3FFF))
                     o_cpu_rdat = {i_cpu_open_bus[7:6], i_ppu_dat_in[5:0]};

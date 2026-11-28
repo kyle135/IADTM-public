@@ -56,8 +56,10 @@ module nes_prg_banks
         $readmemh(hdl_path(`NES_CART_PRG_INIT_FILE), r_mem);
     end
 `else
+    // The address range is given explicitly: without it XST 14.7 reads the file but
+    // leaves the ROM empty when it is read asynchronously (as here).
     initial begin
-        $readmemh(`NES_CART_PRG_INIT_FILE, r_mem);
+        $readmemh(`NES_CART_PRG_INIT_FILE, r_mem, 0, TOTAL_BYTES - 1);
     end
 `endif
 

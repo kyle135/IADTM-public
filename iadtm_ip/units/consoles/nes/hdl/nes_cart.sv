@@ -57,6 +57,7 @@ module nes_cart #(
     // Internal Signals
     //-----------------------------------------------------------------------------------
     logic [7:0] r_prg_ram [0:8191];
+    wire  [7:0] w_prg_ram_rdat;                         // PRG RAM byte at the CPU address
     logic [7:0] w_prg_rdat;
     wire        w_prg_ram_sel;
     wire        w_prg_rom_sel;
@@ -106,9 +107,13 @@ module nes_cart #(
     assign o_cpu_sel = w_prg_ram_sel || w_prg_rom_sel;  // CPU select signal, active when either PRG RAM or PRG ROM is selected
 
 
+    // The array is read in a continuous assignment: XST rejects a memory read
+    // inside a combinational always block (Xst:902, the array in its sensitivity list).
+    assign w_prg_ram_rdat = r_prg_ram[i_cpu_adr[12:0]];
+
     always_comb begin
         if (w_prg_ram_sel)                              // Read from PRG RAM if selected
-            o_cpu_rdat = r_prg_ram[i_cpu_adr[12:0]];    // Read data from the selected PRG RAM location
+            o_cpu_rdat = w_prg_ram_rdat;                // Read data from the selected PRG RAM location
         else if (w_prg_rom_sel)                         // Read from PRG ROM if selected
             o_cpu_rdat = w_prg_rdat;                    // Read data from the selected PRG ROM location
         else                                            // Default case when neither PRG RAM nor PRG ROM is selected
@@ -141,7 +146,7 @@ module nes_cart #(
 `ifdef VERILATOR
             $readmemh(hdl_path(PRG_RAM_INIT_FILE), r_prg_ram);
 `else
-            $readmemh(PRG_RAM_INIT_FILE, r_prg_ram);
+            $readmemh(PRG_RAM_INIT_FILE, r_prg_ram, 0, 8191);  // range given for XST (see nes_prg_banks)
 `endif
     end
 

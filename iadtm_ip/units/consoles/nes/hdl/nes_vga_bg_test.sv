@@ -10,6 +10,9 @@
 //---------------------------------------------------------------------------------------
 `default_nettype none
 `include "nes_chr_rom_data.svh"
+`ifndef NES_CHR_ROM_HEX_FILE
+`define NES_CHR_ROM_HEX_FILE "nes_chr_rom_data.hex"
+`endif
 `ifdef NES_CART_CHR_BANKS
 `define NES_DEFAULT_CHR_STORAGE_BANKS `NES_CART_CHR_BANKS
 `else
@@ -969,6 +972,15 @@ module nes_vga_bg_test #(
             r_pal[idx] = idx[7:0];
         for (int idx = 0; idx < (FOUR_SCREEN ? 4096 : 2048); idx = idx + 1)
             r_nametable[idx] = 8'h00;
+`ifdef XILINX_ISE
+        // XST 14.7 keeps none of this array's contents when they come from the
+        // assignments below (the cartridge CHR ROM rendered as all zeros), so ISE
+        // builds load the same bytes with $readmemh, whose address range XST also
+        // needs, from NES_CHR_ROM_HEX_FILE (the board build writes it from
+        // NES_CHR_ROM_INIT_FILE). Without cartridge CHR data the array stays zero.
+        if (`NES_CHR_ROM_HAS_DATA)
+            $readmemh(`NES_CHR_ROM_HEX_FILE, r_chr, 0, (CHR_STORAGE_BANKS * 8192) - 1);
+`else
         for (int bank = 0; bank < CHR_STORAGE_BANKS; bank = bank + 1) begin
             for (int idx = 0; idx < 4096; idx = idx + 1)
                 r_chr[(bank * 8192) + idx] = 8'h00;
@@ -1009,6 +1021,7 @@ module nes_vga_bg_test #(
                 r_chr[(7 * 16) + row + 8]  = 8'hFF;
             end
         end
+`endif
         for (int idx = 0; idx < 256; idx = idx + 1)
             r_oam[idx] = 8'hFF;
     end
