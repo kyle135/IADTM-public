@@ -279,3 +279,7 @@ set_instance_assignment -name OUTPUT_ENABLE_GROUP 1 -to IO_DDR2_DQ[*]
 set_instance_assignment -name OUTPUT_ENABLE_GROUP 1 -to IO_DDR2_DQS[*]
 
 set_global_assignment -name LAST_QUARTUS_VERSION "18.0.0 Standard Edition"
+# HW-030 experiment: let synthesis and the fitter power down unselected M9K
+# blocks, so a program-RAM access does not read all 128 blocks of a copy.
+set_global_assignment -name OPTIMIZE_POWER_DURING_SYNTHESIS "EXTRA EFFORT"
+set_global_assignment -name OPTIMIZE_POWER_DURING_FITTING "EXTRA EFFORT"
