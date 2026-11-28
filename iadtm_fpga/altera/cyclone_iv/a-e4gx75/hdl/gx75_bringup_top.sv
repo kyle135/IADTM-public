@@ -162,6 +162,17 @@ module gx75_bringup_top
     wire          w_ddr_run_tgl, w_ddr_op_tgl;
     wire [2047:0] w_ddr_status;
     wire [7:0]    w_ddr_events;
+    // Calibration control: the CPU's (gx75_ddr2_csr) replaces the host's (BAR0)
+    // while the CPU owns it and the host has not taken it back; run toggles from
+    // either side start a run.
+    wire [63:0]   w_host_ddr_cfg, w_cpu_ddr_cfg;
+    wire [5:0]    w_host_ddr_phase, w_cpu_ddr_phase;
+    wire          w_host_ddr_run_tgl, w_cpu_ddr_run_tgl;
+    wire          w_cpu_ddr_own, w_host_ddr_take;
+    wire          w_cpu_ddr_ctl = w_cpu_ddr_own & ~w_host_ddr_take;
+    assign w_ddr_cfg          = w_cpu_ddr_ctl ? w_cpu_ddr_cfg   : w_host_ddr_cfg;
+    assign w_ddr_phase_target = w_cpu_ddr_ctl ? w_cpu_ddr_phase : w_host_ddr_phase;
+    assign w_ddr_run_tgl      = w_host_ddr_run_tgl ^ w_cpu_ddr_run_tgl;
     wire          w_ddr_init_done;
     wire [1:0]    w_ddr_page;
     wire [27:0]   w_bar2_address;
@@ -193,7 +204,8 @@ module gx75_bringup_top
     wire [31:0]   i_HRDATA, d_HRDATA;
     wire          i_HREADY, d_HREADY;
     wire [31:0]   w_rom_i_rdata, w_rom_d_rdata, w_ram_i_rdata, w_ram_d_rdata, w_mb_rdata, w_dd_rdata;
-    wire          w_rom_d_ready, w_ram_d_ready, w_mb_ready, w_dd_ready;
+    wire [31:0]   w_csr_rdata;
+    wire          w_rom_d_ready, w_ram_d_ready, w_mb_ready, w_dd_ready, w_csr_ready;
     wire          w_cpu_req, w_cpu_write, w_cpu_ack;
     wire [29:0]   w_cpu_addr;
     wire [63:0]   w_cpu_wdata, w_cpu_rdata;
@@ -208,6 +220,7 @@ module gx75_bringup_top
     wire w_d_rom = d_HSEL & (d_HADDR[31:14] == 18'h07F00);
     wire w_d_ram = d_HSEL & (d_HADDR[31:17] == 15'd0);
     wire w_d_mb  = d_HSEL & (d_HADDR[31:8]  == 24'h1000_00);
+    wire w_d_csr = d_HSEL & (d_HADDR[31:8]  == 24'h1001_00);       // DDR2 calibration
     wire w_d_lo  = (d_HADDR[31:27] == 5'b0_0001);                 // 0x0800_0000 - 0x0FFF_FFFF
     wire w_d_hi  = (d_HADDR[31:29] == 3'b001) | (d_HADDR[31:29] == 3'b010); // 0x2000_0000 - 0x5FFF_FFFF
     wire w_d_dd  = d_HSEL & (w_d_lo | w_d_hi);
@@ -501,6 +514,19 @@ module gx75_bringup_top
         .h_clk ( w_core_clk ), .h_addr ( w_mb_haddr ), .h_we ( w_mb_hwe ), .h_wdata ( w_mb_hwdata ),
         .h_q ( w_mb_hq ));
 
+    gx75_ddr2_csr u_ddr2_csr
+    (   .clk ( w_cpu_clk ), .rst_n ( w_cpu_rst_n ),
+        .HSEL ( w_d_csr ), .HWRITE ( d_HWRITE ), .HTRANS ( d_HTRANS ), .HADDR ( d_HADDR ),
+        .HWDATA ( d_HWDATA ), .HREADY ( d_HREADY ), .HRDATA ( w_csr_rdata ), .HREADYOUT ( w_csr_ready ),
+        .o_own       ( w_cpu_ddr_own      ),
+        .o_phase     ( w_cpu_ddr_phase    ),
+        .o_cfg       ( w_cpu_ddr_cfg      ),
+        .o_run_tgl   ( w_cpu_ddr_run_tgl  ),
+        .i_hist      ( w_ddr_status[1023:0] ),
+        .i_events    ( w_ddr_events       ),
+        .i_state     ( {w_ddr_phase_busy, w_ddr_locked, w_ddr_init_done} ),
+        .i_phase_now ( w_ddr_phase_now    ));
+
     gx75_ahb_ddr2 u_ahb_ddr2
     (   .i_clk ( w_cpu_clk ), .i_rst_n ( w_cpu_rst_n ),
         .HSEL ( w_d_dd ), .HWRITE ( d_HWRITE ), .HTRANS ( d_HTRANS ), .HSIZE ( d_HSIZE ),
@@ -514,9 +540,11 @@ module gx75_bringup_top
     assign i_HRDATA = (r_i_sel == 2'd1) ? w_rom_i_rdata : (r_i_sel == 2'd2) ? w_ram_i_rdata : 32'd0;
     assign i_HREADY = 1'b1;
     assign d_HRDATA = (r_d_sel == 3'd1) ? w_rom_d_rdata : (r_d_sel == 3'd2) ? w_ram_d_rdata :
-                      (r_d_sel == 3'd3) ? w_mb_rdata    : (r_d_sel == 3'd4) ? w_dd_rdata    : 32'd0;
+                      (r_d_sel == 3'd3) ? w_mb_rdata    : (r_d_sel == 3'd4) ? w_dd_rdata    :
+                      (r_d_sel == 3'd5) ? w_csr_rdata   : 32'd0;
     assign d_HREADY = (r_d_sel == 3'd1) ? w_rom_d_ready : (r_d_sel == 3'd2) ? w_ram_d_ready :
-                      (r_d_sel == 3'd3) ? w_mb_ready    : (r_d_sel == 3'd4) ? w_dd_ready    : 1'b1;
+                      (r_d_sel == 3'd3) ? w_mb_ready    : (r_d_sel == 3'd4) ? w_dd_ready    :
+                      (r_d_sel == 3'd5) ? w_csr_ready   : 1'b1;
 
     always @(posedge w_cpu_clk or negedge w_cpu_rst_n) begin
         if (!w_cpu_rst_n) begin
@@ -528,7 +556,8 @@ module gx75_bringup_top
                 r_i_sel <= w_i_rom ? 2'd1 : w_i_ram ? 2'd2 : 2'd0;
             if (d_HREADY)
                 r_d_sel <= !(d_HSEL && d_HTRANS[1]) ? 3'd0 :
-                           w_d_rom ? 3'd1 : w_d_ram ? 3'd2 : w_d_mb ? 3'd3 : w_d_dd ? 3'd4 : 3'd0;
+                           w_d_rom ? 3'd1 : w_d_ram ? 3'd2 : w_d_mb ? 3'd3 : w_d_dd ? 3'd4 :
+                           w_d_csr ? 3'd5 : 3'd0;
         end
     end
 
@@ -552,8 +581,9 @@ module gx75_bringup_top
         .o_reads         ( w_bar0_reads         ),
         .o_ddr_op_ctl    ( w_ddr_op_ctl         ),
         .o_ddr_op_wdata  ( w_ddr_op_wdata       ),
-        .o_ddr_cfg       ( w_ddr_cfg            ),
-        .o_ddr_phase     ( w_ddr_phase_target   ),
+        .o_ddr_cfg       ( w_host_ddr_cfg       ),
+        .o_ddr_phase     ( w_host_ddr_phase     ),
+        .o_ddr_take      ( w_host_ddr_take      ),
         .o_ddr_page      ( w_ddr_page           ),
         .o_cpu_run       ( w_cpu_run            ),
         .o_gxb_vod       ( w_gxb_vod            ),
@@ -565,11 +595,11 @@ module gx75_bringup_top
         .o_mb_we         ( w_mb_hwe             ),
         .o_mb_wdata      ( w_mb_hwdata          ),
         .i_mb_q          ( w_mb_hq              ),
-        .o_ddr_run_tgl   ( w_ddr_run_tgl        ),
+        .o_ddr_run_tgl   ( w_host_ddr_run_tgl   ),
         .o_ddr_op_tgl    ( w_ddr_op_tgl         ),
         .i_ddr_status    ( w_ddr_status         ),
         .i_ddr_events    ( w_ddr_events         ),
-        .i_ddr_state     ( {5'd0, w_ddr_phase_busy, w_ddr_locked, w_ddr_init_done} ),
+        .i_ddr_state     ( {4'd0, w_cpu_ddr_ctl, w_ddr_phase_busy, w_ddr_locked, w_ddr_init_done} ),
         .i_ddr_phase_now ( w_ddr_phase_now      ));
 
     //-----------------------------------------------------------------------------------

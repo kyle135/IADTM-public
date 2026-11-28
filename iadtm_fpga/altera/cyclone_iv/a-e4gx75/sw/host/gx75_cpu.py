@@ -17,6 +17,7 @@ from gx75_pcie import open_bar0, rd, wr  # noqa: E402
 MBOX, CPU_CTL, PAGE = 0x3000, 0x2038, 0x2030
 MB_MAGIC, MB_VERSION, MB_HEARTBEAT, MB_STATE = 0, 1, 2, 3
 MB_TEST_ERRORS, MB_TEST_ADDR, MB_TEST_GOT, MB_TEST_WORDS, MB_ACK, MB_APP = 4, 5, 6, 7, 8, 16
+MB_CAL, MB_CAL_SLOTS, MB_CAL_START = 9, 10, 11
 MB_CMD_SEQ, MB_CMD, MB_ARG0, MB_ARG1, MB_ARG2 = 32, 33, 34, 35, 36
 CMD_TEST, CMD_LOAD_GO = 1, 2
 STATES = {0: 'none', 1: 'boot', 2: 'DDR2 test', 3: 'idle (loader)', 4: 'loading', 5: 'running program'}
@@ -43,6 +44,14 @@ def status():
     hb1 = mb(MB_HEARTBEAT)
     print(f"  state {STATES.get(mb(MB_STATE), mb(MB_STATE))}  heartbeat {hb1} "
           f"(+{(hb1 - hb0) & 0xFFFFFFFF} in 0.1 s)  ack {mb(MB_ACK)} / seq {mb(MB_CMD_SEQ)}")
+    cal = mb(MB_CAL)
+    if not cal >> 16 & 1:
+        print('  DDR2 calibration: not run (firmware before 1.1)')
+    elif cal >> 17 & 1:
+        print('  DDR2 calibration: FAILED, built-in setting in use (phase 46, slot 6)')
+    else:
+        print(f"  DDR2 calibration: phase {cal & 63}, window {cal >> 8 & 127} steps from phase "
+              f"{mb(MB_CAL_START)}, slots {mb(MB_CAL_SLOTS):08x}")
     print(f"  DDR2 test: {mb(MB_TEST_WORDS)} words, {mb(MB_TEST_ERRORS)} errors"
           + (f", first at {mb(MB_TEST_ADDR):08x} read {mb(MB_TEST_GOT):08x}" if mb(MB_TEST_ERRORS) else ''))
     print('  app words 16-31: ' + ' '.join(f'{mb(MB_APP + i):08x}' for i in range(16)))

@@ -37,6 +37,7 @@ set_global_assignment -name SYSTEMVERILOG_FILE ../hdl/gx75_ahb_ram.sv
 set_global_assignment -name SYSTEMVERILOG_FILE ../hdl/gx75_ahb_ddr2.sv
 set_global_assignment -name SYSTEMVERILOG_FILE ../hdl/gx75_ddr2_arb.sv
 set_global_assignment -name SYSTEMVERILOG_FILE ../hdl/gx75_mailbox.sv
+set_global_assignment -name SYSTEMVERILOG_FILE ../hdl/gx75_ddr2_csr.sv
 # CPU (stage 4): mips32_1x1. The ML505 source list without its peripherals, plus
 # add.sv: without XILINX_ISE the CPU uses the configurable adder wrapper.
 set_global_assignment -name SYSTEMVERILOG_FILE ../../../../../iadtm_ip/units/math/hdl/math_common_pkg.sv

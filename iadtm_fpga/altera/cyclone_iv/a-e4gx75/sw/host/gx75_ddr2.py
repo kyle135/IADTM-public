@@ -14,6 +14,10 @@
     gx75_ddr2.py window <base> <bytes>      bulk write/read through BAR2 (1 GiB map), timed
     gx75_ddr2.py pages                      check that the four BAR2 pages are distinct
 
+The boot firmware calibrates the capture phase and then owns phase and
+configuration (state shows "cpu"); run, sweep and setcal first take control
+back for the host (BAR0 0x2028 [16]) until the FPGA reloads.
+
 Addresses are byte addresses: [4:3] beat, [12:3] column, [15:13] bank,
 [29:16] row, [30] rank. Settings persist in the FPGA until it is reloaded.
 BAR2 (window, pages) uses the module's 1 GiB map instead: [14:13] bank,
@@ -45,8 +49,15 @@ def status_bits(lo, w):
 
 def state():
     s = rd(m, STATE)
-    return {'init': s & 1, 'locked': s >> 1 & 1, 'busy': s >> 2 & 1, 'phase': s >> 8 & 63,
-            'events': rd(m, DOORBELL) & 0xFF}
+    return {'init': s & 1, 'locked': s >> 1 & 1, 'busy': s >> 2 & 1, 'cpu': s >> 3 & 1,
+            'phase': s >> 8 & 63, 'take': s >> 16 & 1, 'events': rd(m, DOORBELL) & 0xFF}
+
+
+def host_take():
+    """Make the host's phase and configuration registers apply (the CPU's otherwise)."""
+    if state()['cpu']:
+        print('taking DDR2 calibration control from the CPU', file=sys.stderr)
+        wr(m, STATE, 1 << 16)
 
 
 def wait_event(before, timeout=1.0):
@@ -57,6 +68,7 @@ def wait_event(before, timeout=1.0):
 
 
 def set_phase(p):
+    host_take()
     wr(m, PHASE, p & 63)
     t = time.time()
     while True:
@@ -76,6 +88,7 @@ def get_cfg():
 
 
 def run(rank=0, bank=0, row=0):
+    host_take()
     slots = get_cfg() & 0xFFFFFFFF
     wr(m, CFG, cfg_value(slots, rank, bank, row))
     ev = rd(m, DOORBELL) & 0xFF
@@ -118,10 +131,10 @@ def write_beat(addr, data, be=0xFF):
 def cmd_state():
     s = state()
     print(f"init={s['init']} pll_locked={s['locked']} phase={s['phase']} busy={s['busy']} "
-          f"events={s['events']}")
+          f"events={s['events']} control={'cpu' if s['cpu'] else 'host'}")
     print(f"signature {status_bits(1072, 16):04x}  state {status_bits(1028, 4)}  runs {status_bits(1032, 8)}  "
           f"refreshes {status_bits(1040, 16)}  ops {status_bits(1056, 16)}")
-    print(f"cfg {get_cfg():016x}")
+    print(f"cfg {get_cfg():016x}" + ('  (host register; the CPU\'s values apply)' if s['cpu'] else ''))
 
 
 def cmd_run(args):

@@ -1,10 +1,115 @@
 /*
- * A-E4GX boot ROM firmware: DDR2 self-test, then a loader driven by the host
- * through the mailbox (the board has no UART). See gx75.h for the layout.
+ * A-E4GX boot ROM firmware: DDR2 read calibration, DDR2 self-test, then a
+ * loader driven by the host through the mailbox (the board has no UART). See
+ * gx75.h for the layout.
  */
 #include "gx75.h"
 
-#define FW_VERSION 0x00010000u
+#define FW_VERSION 0x00010100u
+
+/* Bytes of the calibration burst (gx75_ddr2_controller, row 0): beat b, lane L */
+static const uint8_t cal_base[4] = { 0xA5u, 0x5Au, 0xF0u, 0x0Fu };
+
+static int wait_phase(uint32_t p)
+{
+    for (uint32_t t = 0; t < 1000000u; t++) {
+        uint32_t s = DCAL_STATE;
+        if (((s >> 8) & 63u) == p && !(s & 4u))
+            return 1;
+    }
+    return 0;
+}
+
+#define CAL_NONE 0xFFFFFFFFu            /* no slot vector (a lane's slot is at most 12) */
+
+/* One calibration run at the current phase. Returns the read slot of every lane
+ * packed 4 bits per lane, or CAL_NONE when some lane does not show the four
+ * beats at exactly one slot. */
+static uint32_t cal_run(void)
+{
+    uint32_t ev = DCAL_RUN & 0xFFu, hist[32], slots = 0;
+    DCAL_RUN = 1u;
+    for (uint32_t t = 0; (DCAL_RUN & 0xFFu) == ev; t++)
+        if (t > 100000u)
+            return CAL_NONE;
+    for (uint32_t k = 0; k < 32u; k++)
+        hist[k] = DCAL_HIST(k);
+    for (uint32_t lane = 0; lane < 8u; lane++) {
+        uint32_t found = 0, at = 0;
+        for (uint32_t s = 0; s < 13u; s++) {
+            uint32_t ok = 1;
+            for (uint32_t b = 0; b < 4u && ok; b++) {
+                uint32_t w = hist[2u * (s + b) + (lane >> 2)];
+                ok = ((w >> (8u * (lane & 3u))) & 0xFFu) == (uint32_t)(cal_base[b] ^ lane);
+            }
+            if (ok) {
+                found++;
+                at = s;
+            }
+        }
+        if (found != 1u)
+            return CAL_NONE;
+        slots |= at << (4u * lane);
+    }
+    return slots;
+}
+
+/* Sweep the 64 capture phases (104 ps each) and settle in the middle of the
+ * longest run of phases where every lane reads at one slot and the slots stay
+ * the same, as sw/host/gx75_ddr2.py sweep does. On failure the CPU gives
+ * control back, so the built-in setting (phase 46, slot 6) applies. */
+static void ddr2_calibrate(void)
+{
+    uint32_t key[64];
+    uint32_t best_len = 0, best_start = 0, start = 0, in_run = 0;
+
+    MBOX(MB_CAL) = 0;
+    for (uint32_t t = 0; !(DCAL_STATE & 1u); t++)
+        if (t > 10000000u)
+            goto fail;
+    DCAL_ADDR = 0;                      /* rank 0, bank 0, row 0 */
+    DCAL_SLOTS = 0x66666666u;
+    DCAL_OWN = 1u;
+    for (uint32_t p = 0; p < 64u; p++) {
+        DCAL_PHASE = p;
+        key[p] = wait_phase(p) ? cal_run() : CAL_NONE;
+    }
+    /* Runs may wrap from phase 63 to 0, so walk twice round */
+    for (uint32_t p = 0; p < 128u; p++) {
+        uint32_t k = key[p & 63u];
+        if (k != CAL_NONE && in_run && k == key[start & 63u] && p - start < 64u)
+            ;
+        else if (k != CAL_NONE) {
+            start = p;
+            in_run = 1;
+        }
+        else
+            in_run = 0;
+        if (in_run && p - start + 1u > best_len) {
+            best_len = p - start + 1u;
+            best_start = start;
+        }
+    }
+    if (best_len == 0)
+        goto fail;
+    if (best_len > 64u)
+        best_len = 64u;
+    {
+        uint32_t mid = (best_start + best_len / 2u) & 63u;
+        uint32_t slots = key[mid];
+        DCAL_PHASE = mid;
+        if (!wait_phase(mid))
+            goto fail;
+        DCAL_SLOTS = slots;
+        MBOX(MB_CAL_SLOTS) = slots;
+        MBOX(MB_CAL_START) = best_start & 63u;
+        MBOX(MB_CAL) = mid | (best_len << 8) | (1u << 16);
+    }
+    return;
+fail:
+    DCAL_OWN = 0;
+    MBOX(MB_CAL) = (1u << 16) | (1u << 17);
+}
 
 static uint32_t pattern(uint32_t a) { return (a * 0x9E3779B1u) ^ 0x5A5A0F0Fu; }
 
@@ -59,6 +164,7 @@ int main(void)
     MBOX(MB_ACK) = seq;
     MBOX(MB_MAGIC) = GX75_MAGIC;
 
+    ddr2_calibrate();                           /* writes DDR2 bytes 0-31 */
     ddr2_test(0x00100000u, 0x00010000u);        /* 64 KiB at 1 MiB */
 
     for (;;) {

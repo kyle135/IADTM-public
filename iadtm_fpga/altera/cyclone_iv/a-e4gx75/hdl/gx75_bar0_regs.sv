@@ -23,10 +23,14 @@
 //      0x2008           DDR2 operation write data, read/write
 //      0x2010           DDR2 configuration (i_cfg: read slots, calibration address), read/write
 //      0x2018           DDR2 capture-phase target [5:0], read/write
+//                       (0x2010 and 0x2018 apply while the CPU does not own calibration:
+//                       see 0x2028 [3])
 //      0x2020           write: doorbell, [0] calibration run, [1] operation;
 //                       read: runs + operations finished (wraps at 256)
-//      0x2028           DDR2 state, read-only: [0] initialization done, [1] PLL locked,
-//                       [2] phase stepping, [13:8] capture phase reached
+//      0x2028           DDR2 state: [0] initialization done, [1] PLL locked, [2] phase
+//                       stepping, [3] the CPU's phase and configuration are in use
+//                       (gx75_ddr2_csr), [13:8] capture phase reached, [16] host take;
+//                       write [16]: 1 = the host's 0x2010 / 0x2018 apply again
 //      0x2030           BAR2 page [1:0]: DDR2 address bits [29:28] seen through BAR2
 //      0x2038           CPU control [0] run (0 holds the CPU in reset; 1 after reset)
 //      0x2040           Transceiver TX analog settings (gx75_gxb_analog), all four lanes:
@@ -75,6 +79,7 @@ module gx75_bar0_regs
     output reg  [63:0] o_ddr_op_wdata,          // Operation write data
     output reg  [63:0] o_ddr_cfg,               // Configuration
     output reg  [5:0]  o_ddr_phase,             // Capture-phase target
+    output reg         o_ddr_take,              // Host takes calibration back from the CPU
     output reg  [1:0]  o_ddr_page,              // BAR2 page
     output reg         o_cpu_run,               // CPU out of reset
     output reg  [2:0]  o_gxb_vod,               // TX VOD request (quasi-static)
@@ -91,7 +96,7 @@ module gx75_bar0_regs
     input  wire [2047:0] i_ddr_status,          // Status vector (static when read)
     input  wire [7:0]  i_ddr_events,            // Events finished, Gray code (clk0)
     input  wire [7:0]  i_ddr_state,             // [0] init done, [1] PLL locked, [2] phase
-                                                // stepping, [7:3] unused (other domains)
+                                                // stepping, [3] CPU control, [7:4] unused
     input  wire [5:0]  i_ddr_phase_now          // Phase reached (scanclk domain)
 );
 
@@ -158,6 +163,7 @@ module gx75_bar0_regs
             o_ddr_op_wdata  <= 64'd0;
             o_ddr_cfg       <= 64'h0000_0000_6666_6666;
             o_ddr_phase     <= 6'd46;
+            o_ddr_take      <= 1'b0;
             o_cpu_run       <= 1'b1;
             o_ddr_page      <= 2'd0;
             o_gxb_vod       <= 3'd4;
@@ -193,7 +199,7 @@ module gx75_bar0_regs
                     13'h0402: r_reg_q <= o_ddr_cfg;
                     13'h0403: r_reg_q <= {58'd0, o_ddr_phase};
                     13'h0404: r_reg_q <= {56'd0, w_ev_bin};
-                    13'h0405: r_reg_q <= {50'd0, r_ph_s2, 5'd0, r_st_s2[2:0]};
+                    13'h0405: r_reg_q <= {47'd0, o_ddr_take, 2'd0, r_ph_s2, 4'd0, r_st_s2[3:0]};
                     13'h0406: r_reg_q <= {62'd0, o_ddr_page};
                     13'h0407: r_reg_q <= {63'd0, o_cpu_run};
                     13'h0408: r_reg_q <= {3'd0, o_gxb_preemp, 5'd0, o_gxb_vod, 8'd0, r_gxb_s2};
@@ -215,6 +221,8 @@ module gx75_bar0_regs
                         endcase
                 if ((i_address[15:3] == 13'h0403) && i_byteenable[0])
                     o_ddr_phase <= i_writedata[5:0];
+                if ((i_address[15:3] == 13'h0405) && i_byteenable[2])
+                    o_ddr_take <= i_writedata[16];
                 if ((i_address[15:3] == 13'h0406) && i_byteenable[0])
                     o_ddr_page <= i_writedata[1:0];
                 if ((i_address[15:3] == 13'h0407) && i_byteenable[0])

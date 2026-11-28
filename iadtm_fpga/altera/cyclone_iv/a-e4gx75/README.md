@@ -97,7 +97,7 @@ Host (PCIe):
 | --- | --- |
 | BAR0 `0x0000`-`0x0FFF` | 4 KiB scratch RAM |
 | BAR0 `0x1000`-`0x1020` | ID `0x0002_0000_4758_3735`, core-clock counter, LTSSM, access counters, read/write register |
-| BAR0 `0x2000`-`0x2028` | DDR2 operation, configuration, capture phase, doorbell, state |
+| BAR0 `0x2000`-`0x2028` | DDR2 operation, configuration, capture phase, doorbell, state (`0x2028` [3]: the CPU owns calibration; write [16] takes it back) |
 | BAR0 `0x2030` | BAR2 page (DDR2 address bits [29:28]) |
 | BAR0 `0x2038` | CPU run (0 holds the CPU in reset) |
 | BAR0 `0x2040` | Transceiver TX settings: VOD, pre-emphasis, apply / read back (`gx75_gxb.py`) |
@@ -112,6 +112,7 @@ CPU (physical; kseg0/kseg1 add `0x8000_0000`/`0xA000_0000`):
 | `0x0000_0000`-`0x0001_FFFF` | Program RAM, 128 KiB (top 8 KiB: boot firmware data and stack) |
 | `0x0800_0000`-`0x0FFF_FFFF` | DDR2, first 128 MiB |
 | `0x1000_0000`-`0x1000_00FF` | Mailbox |
+| `0x1001_0000`-`0x1001_00FF` | DDR2 calibration registers (`gx75_ddr2_csr`) |
 | `0x1FC0_0000`-`0x1FC0_3FFF` | Boot ROM (reset vector) |
 | `0x2000_0000`-`0x5FFF_FFFF` | DDR2, all 1 GiB (through the TLB) |
 
@@ -271,8 +272,9 @@ Results (2026-11-27):
 | Installed module | **1 GiB: 2 ranks of 512 MiB**, 512 Mb x8 parts: 14 row bits, 10 column bits, **4 banks** (BA2 is ignored and aliases) |
 | Data tests | 32 KiB at the start and end of each rank and 19,999 random beats across both ranks: no errors |
 
-Since stage 4 the BAR0 configuration resets to phase 46 and slot 6; run
-`gx75_ddr2.py sweep` to re-centre on another board or temperature.
+The boot firmware sweeps the capture phase at every start (see **Stage 4**);
+`gx75_ddr2.py sweep` still works from the host and takes control back from
+the CPU first.
 
 ### DDR2 window (BAR2)
 
@@ -325,8 +327,23 @@ region; load and go: copy an image from DDR2 into the program RAM and jump to
 the program RAM and may return to it. The mailbox layout is in
 [`sw/fw/src/gx75.h`](sw/fw/src/gx75.h).
 
-After reset the BAR0 DDR2 configuration holds the measured calibration (phase
-46, slot 6), so the firmware uses DDR2 without a host sweep.
+DDR2 read calibration at boot (firmware 1.1): `gx75_ddr2_csr` gives the CPU
+the capture-phase target, the per-lane read slots, the calibration-run doorbell
+and the capture history. While the CPU owns them (its `own` bit set and the
+host has not written BAR0 `0x2028` [16]), its phase and configuration replace
+BAR0's, and run requests from either side start a run. `ddr2_calibrate()` in
+[`sw/fw/src/boot.c`](sw/fw/src/boot.c) waits for DDR2 initialization, runs the
+calibration burst at all 64 phases, and settles in the middle of the longest
+run of phases where every lane reads its four beats at one slot and the slots
+stay the same (the rule of `gx75_ddr2.py sweep`). It reports phase, window and
+slots in mailbox words 9-11 (`gx75_cpu.py status`); with no usable phase it
+gives control back, and BAR0's reset values (phase 46, slot 6) apply. The
+burst overwrites DDR2 bytes 0-31.
+
+Results (2026-11-27, firmware 1.1): phase 45, a 27-step window from phase 32,
+slot 6 on every lane; a host sweep right after found 28 steps from phase 33,
+centre 47. At the CPU's setting 16 MiB and 4 MiB (top page) through BAR2 and
+4 MiB by the CPU tested clean.
 
 Results (2026-11-27): the boot ROM firmware runs (signature, version 1.0) and
 its 64 KiB DDR2 test passes; `hello.bin` loaded through BAR2 runs from the

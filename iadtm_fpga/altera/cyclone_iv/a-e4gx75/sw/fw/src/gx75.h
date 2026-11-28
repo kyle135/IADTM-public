@@ -14,9 +14,19 @@
 #define DDR2_BASE       0xA8000000u     /* DDR2 first 128 MiB, physical 0x0800_0000 */
 #define DDR2_LO_SIZE    0x08000000u
 #define MBOX_BASE       0xB0000000u     /* mailbox, physical 0x1000_0000            */
+#define DCAL_BASE       0xB0010000u     /* DDR2 calibration (gx75_ddr2_csr), physical 0x1001_0000 */
 
 #define REG32(a)        (*(volatile uint32_t *)(uintptr_t)(a))
 #define MBOX(n)         REG32(MBOX_BASE + 4u * (n))
+
+/* DDR2 calibration registers (hdl/gx75_ddr2_csr.sv) */
+#define DCAL_OWN        REG32(DCAL_BASE + 0x00u)    /* [0] 1 = these settings apply    */
+#define DCAL_PHASE      REG32(DCAL_BASE + 0x04u)    /* capture-phase target [5:0]     */
+#define DCAL_SLOTS      REG32(DCAL_BASE + 0x08u)    /* read slot per lane, 4 bits each */
+#define DCAL_ADDR       REG32(DCAL_BASE + 0x0Cu)    /* calibration burst row/bank/rank */
+#define DCAL_RUN        REG32(DCAL_BASE + 0x10u)    /* write 1: run; read: events      */
+#define DCAL_STATE      REG32(DCAL_BASE + 0x14u)    /* [0] init, [1] locked, [2] stepping, [13:8] phase */
+#define DCAL_HIST(k)    REG32(DCAL_BASE + 0x80u + 4u * (k))  /* capture history, 32 words */
 
 /* Mailbox: words 0-31 are written by the CPU, words 32-63 by the host
  * (host: BAR0 0x3000 + 8 * word, bits [31:0]). */
@@ -29,6 +39,10 @@
 #define MB_TEST_GOT     6               /*   data read there                         */
 #define MB_TEST_WORDS   7               /*   words tested                            */
 #define MB_ACK          8               /* last host command sequence handled        */
+#define MB_CAL          9               /* DDR2 calibration at boot: [5:0] phase,
+                                           [14:8] window (steps), [16] done, [17] failed */
+#define MB_CAL_SLOTS    10              /*   read slot per lane (as DCAL_SLOTS)      */
+#define MB_CAL_START    11              /*   first phase of the window               */
 #define MB_APP          16              /* words 16-31: free for loaded programs     */
 
 #define MB_CMD_SEQ      32              /* host: bump to issue MB_CMD                */
