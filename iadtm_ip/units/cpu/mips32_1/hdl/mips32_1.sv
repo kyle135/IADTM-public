@@ -173,7 +173,9 @@ module mips32_1
     parameter int       CORE_ID = 0,   // Per-core CPUNum for EBase — must be unique across SoC instances
     parameter bit       LINE_PORT = 1'b0, // 1: an I-cache answers the o_iline_* line port (FEAT-039)
     parameter logic [8:0] ICACHE_CFG = 9'd0, // Config1 {IS, IL, IA} of the I-cache outside the core; 0 = none (FEAT-044)
-    parameter logic [8:0] DCACHE_CFG = 9'd0  // Config1 {DS, DL, DA} of the D-cache outside the core; 0 = none
+    parameter logic [8:0] DCACHE_CFG = 9'd0, // Config1 {DS, DL, DA} of the D-cache outside the core; 0 = none
+    parameter bit       FPU_ENABLE = 1'b1 // 0: no CP1 (FPU); CP1 encodings raise Coprocessor Unusable
+                                          //    (CE = 1), Config1.FP = 0, and synthesis drops u_coprocessor_1
 )  (//---------------------------------//------------------------------------------------
     // Global Signals                  // Description(s)
     //---------------------------------//------------------------------------------------
@@ -685,7 +687,7 @@ module mips32_1
     wire rd_cu2_op = rd_instruction_valid && ((rd_op == 6'h12) || (rd_op == 6'h32) || (rd_op == 6'h36)
                      || (rd_op == 6'h3A) || (rd_op == 6'h3E));
     wire rd_cpu_unusable = (rd_cu0_op && cp0_user_mode && !cp0_status_cu[0])
-                         || (rd_cu1_op && !cp0_status_cu[1]) || rd_cu2_op;
+                         || (rd_cu1_op && (!cp0_status_cu[1] || !FPU_ENABLE)) || rd_cu2_op;
     wire [1:0] rd_cpu_ce = rd_cu2_op ? 2'd2 : (rd_cu1_op ? 2'd1 : 2'd0);
 
     // Reserved-instruction detect for unsupported opcode/funct patterns.
@@ -1693,7 +1695,8 @@ module mips32_1
         .PIPELINED_READ      ( 1'b1                ), // Register CP0 read data before WB forwarding
         .CORE_ID             ( CORE_ID             ), // This core's CPUNum for EBase[9:0]
         .ICACHE_CFG          ( ICACHE_CFG          ), // Config1 I-cache fields
-        .DCACHE_CFG          ( DCACHE_CFG          )) // Config1 D-cache fields
+        .DCACHE_CFG          ( DCACHE_CFG          ), // Config1 D-cache fields
+        .FPU                 ( FPU_ENABLE          )) // Config1.FP
     u_coprocessor_0                                   //---------------------------------
     (   //--------------------------------------------//---------------------------------
         // Global Signals                             // Direction, Size & Description(s)
@@ -1751,6 +1754,19 @@ module mips32_1
     wire         cp1_core_we    = ex_cp1_we || cp1_lwc1_we;
     wire [D-1:0] cp1_core_wdata = cp1_lwc1_we ? memory_read_data : ex_cp1_wdata;
 
+    // CP1 outputs. With FPU_ENABLE = 0 nothing reads u_coprocessor_1, so synthesis removes
+    // it; every CP1 encoding raises Coprocessor Unusable in RD, so no CP1 control reaches it.
+    wire [D-1:0] cp1_rdata_fpu, cp1_ctrl_rdata_fpu;
+    wire [7:0]   cp1_fcc_fpu;
+    wire         cp1_ready_fpu, cp1_hold_fpu, cp1_usable_fpu, cp1_fp_except_fpu;
+    assign cp1_rdata      = FPU_ENABLE ? cp1_rdata_fpu      : {D{1'b0}};
+    assign cp1_ctrl_rdata = FPU_ENABLE ? cp1_ctrl_rdata_fpu : {D{1'b0}};
+    assign cp1_fcc        = FPU_ENABLE ? cp1_fcc_fpu        : 8'd0;
+    assign cp1_ready      = FPU_ENABLE ? cp1_ready_fpu      : 1'b1;
+    assign cp1_hold       = FPU_ENABLE ? cp1_hold_fpu       : 1'b0;
+    assign cp1_usable     = FPU_ENABLE ? cp1_usable_fpu     : 1'b0;
+    assign cp1_fp_except  = FPU_ENABLE ? cp1_fp_except_fpu  : 1'b0;
+
     coprocessor_1
     #(  //--------------------------------------------//---------------------------------
         // Parameters                                 // Description(s)
@@ -1772,17 +1788,17 @@ module mips32_1
         .cp1_hi_read         ( ex_cp1_hi_read      ), // [I][1] FPR upper-half read select (MFHC1)
         .cp1_addr            ( ex_cp1_adr          ), // [I][O] FPR address: instr[15:11] (fs)
         .cp1_wdata           ( cp1_core_wdata      ), // [I][D] FPR write data (GPR[rt] or memory)
-        .cp1_rdata           ( cp1_rdata           ), // [O][D] FPR read data → write-back mux (MFC1)
-        .cp1_ready           ( cp1_ready           ), // [O][1] CP1 result ready
-        .cp1_hold            ( cp1_hold            ), // [O][1] Hold the FP arithmetic op in EX
-        .cp1_usable          ( cp1_usable          ), // [O][1] CP1 available (Status.CU1)
+        .cp1_rdata           ( cp1_rdata_fpu       ), // [O][D] FPR read data → write-back mux (MFC1)
+        .cp1_ready           ( cp1_ready_fpu       ), // [O][1] CP1 result ready
+        .cp1_hold            ( cp1_hold_fpu        ), // [O][1] Hold the FP arithmetic op in EX
+        .cp1_usable          ( cp1_usable_fpu      ), // [O][1] CP1 available (Status.CU1)
         //--------------------------------------------//---------------------------------
         // Control-Register Interface (CFC1 / CTC1)   // Direction, Size & Description(s)
         //--------------------------------------------//---------------------------------
         .cp1_ctrl_we         ( ex_cp1_ctrl_we      ), // [I][1] Ctrl-reg write enable (CTC1)
         .cp1_ctrl_addr       ( ex_cp1_ctrl_adr     ), // [I][O] Ctrl-reg address: instr[15:11] (fs)
         .cp1_ctrl_wdata      ( ex_cp1_ctrl_wdata   ), // [I][D] Ctrl-reg write data (GPR[rt])
-        .cp1_ctrl_rdata      ( cp1_ctrl_rdata      ), // [O][D] Ctrl-reg read data → write-back (CFC1)
+        .cp1_ctrl_rdata      ( cp1_ctrl_rdata_fpu  ), // [O][D] Ctrl-reg read data → write-back (CFC1)
         //--------------------------------------------//---------------------------------
         // FP Arithmetic Interface                    // Direction, Size & Description(s)
         //--------------------------------------------//---------------------------------
@@ -1794,8 +1810,8 @@ module mips32_1
         .cp1_fp_fd           ( ex_fp_fd            ), // [I][O] Dest FPR fd
         .cp1_fp_cc           ( ex_fp_cc            ), // [I][3] Condition code index
         .cp1_fp_cond         ( ex_fp_cond          ), // [I][4] Condition type
-        .cp1_fcc             ( cp1_fcc             ), // [O][8] FCC[7:0] for BC1T/BC1F
-        .cp1_fp_except       ( cp1_fp_except       ));// [O][1] Enabled FP exception
+        .cp1_fcc             ( cp1_fcc_fpu         ), // [O][8] FCC[7:0] for BC1T/BC1F
+        .cp1_fp_except       ( cp1_fp_except_fpu   ));// [O][1] Enabled FP exception
 
     // ── Instruction MMU ─────────────────────────────────────────────────────────────────
     // Translates the virtual PC to a physical address before instruction_memory sees it.

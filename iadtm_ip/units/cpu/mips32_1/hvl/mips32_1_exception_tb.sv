@@ -45,6 +45,10 @@
 //   USER_CP0   : MFC0 in user mode: Coprocessor Unusable, CE = 0.
 //   FETCH_ALIGN: JR to a misaligned address: AdEL, EPC = BadVAddr = that address.
 //   CPU_MTC1   : MTC1 with Status.CU1 clear: Coprocessor Unusable, CE = 1, $f1 not written.
+//   NO_FPU     : a core built with FPU_ENABLE = 0: with Status.CU1 set, Config1.FP reads 0
+//                and MTC1 still raises Coprocessor Unusable, CE = 1.
+//   FPU_CU1    : the same program on the default core: Config1.FP reads 1 and MTC1
+//                writes $f1 with no exception.
 // The handlers copy EPC / BadVAddr / Cause into t1 / t2 / t3 and spin, except the
 // interrupt handler, which copies EPC and Cause and returns.
 // ============================================================================
@@ -130,7 +134,7 @@ module mips32_1_exception_env #(parameter int TEST = 0) (
     always @(posedge clk) if (rst_n && u_dut.exception_req) exc_count <= exc_count + 1;
     always @(posedge clk) if (rst_n && d_HSEL && d_HTRANS[1]) dbus_count <= dbus_count + 1;
 
-    mips32_1 #(.A(32), .D(32), .O(5)) u_dut (
+    mips32_1 #(.A(32), .D(32), .O(5), .FPU_ENABLE(TEST != 22)) u_dut (
         .i_clk(clk), .i_rst_n(rst_n), .ll_invalidate(1'b0),
         .i_HSEL(i_HSEL), .i_HWRITE(i_HWRITE), .i_HTRANS(i_HTRANS), .i_HSIZE(i_HSIZE),
         .i_HPROT(i_HPROT), .i_HADDR(i_HADDR), .i_HWDATA(i_HWDATA), .i_HRDATA(i_HRDATA),
@@ -381,6 +385,18 @@ module mips32_1_exception_env #(parameter int TEST = 0) (
                 rom[1] = 32'h4489_0800;        // mtc1 t1, $f1 (Status.CU1 clear)
                 load_handler(224);
             end
+            22, 23: begin
+                rom[0] = 32'h3C08_2040;        // lui  t0, 0x2040 (CU1, BEV)
+                rom[1] = 32'h4088_6000;        // mtc0 t0, Status
+                rom[2] = 32'h0000_0000;        // nop (Status hazard)
+                rom[3] = 32'h4011_8001;        // mfc0 s1, Config1
+                rom[4] = 32'h3C0C_3F80;        // lui  t4, 0x3F80 (1.0f)
+                rom[5] = 32'h448C_0800;        // mtc1 t4, $f1
+                rom[6] = 32'h2405_0077;        // addiu a1, zero, 0x77
+                rom[7] = 32'h1000_FFFF;        // b .
+                rom[8] = 32'h0000_0000;        //  nop
+                load_handler(224);
+            end
             default: begin
                 rom[0] = 32'h2404_1234;        // addiu a0, zero, 0x1234
                 rom[1] = 32'h2406_0055;        // addiu a2, zero, 0x55
@@ -560,6 +576,19 @@ module mips32_1_exception_env #(parameter int TEST = 0) (
                 check(gpr(11)[29:28] == 2'd1,   $sformatf("mtc1 CU1=0: Cause.CE = 1 (%0d)", gpr(11)[29:28]));
                 check(u_dut.u_coprocessor_1.fpr[1] != 32'h3F80_0000, $sformatf("mtc1 CU1=0: $f1 not written (%08h)", u_dut.u_coprocessor_1.fpr[1]));
             end
+            22: begin
+                check(gpr(17)[0] == 1'b0,       $sformatf("no FPU: Config1.FP = 0 (Config1 %08h)", gpr(17)));
+                check(exc_count == 1,           $sformatf("no FPU: MTC1 with CU1 set takes one exception (%0d)", exc_count));
+                check(gpr(11)[6:2] == 5'd11,    $sformatf("no FPU: ExcCode = CpU (%0d)", gpr(11)[6:2]));
+                check(gpr(11)[29:28] == 2'd1,   $sformatf("no FPU: Cause.CE = 1 (%0d)", gpr(11)[29:28]));
+                check(gpr(9)  == 32'hBFC0_0014, $sformatf("no FPU: EPC = the MTC1 (%08h)", gpr(9)));
+            end
+            23: begin
+                check(gpr(17)[0] == 1'b1,       $sformatf("FPU: Config1.FP = 1 (Config1 %08h)", gpr(17)));
+                check(exc_count == 0,           $sformatf("FPU: MTC1 with CU1 set, no exception (%0d)", exc_count));
+                check(u_dut.u_coprocessor_1.fpr[1] == 32'h3F80_0000, $sformatf("FPU: $f1 = 1.0 (%08h)", u_dut.u_coprocessor_1.fpr[1]));
+                check(gpr(5) == 32'h77,         $sformatf("FPU: next instruction runs (a1 = %08h)", gpr(5)));
+            end
             7: begin
                 check(exc_count == 1,           $sformatf("break: one exception taken (%0d)", exc_count));
                 check(gpr(9)  == 32'hBFC0_0000, $sformatf("break: EPC = BREAK PC (%08h)", gpr(9)));
@@ -577,7 +606,7 @@ module mips32_1_exception_env #(parameter int TEST = 0) (
 endmodule
 
 module mips32_1_exception_tb;
-    localparam int N = 22;
+    localparam int N = 24;
     logic [N-1:0] done;
     int           pass [N];
     int           fail [N];
@@ -604,6 +633,8 @@ module mips32_1_exception_tb;
     mips32_1_exception_env #(.TEST(19)) u_env_user_cp0    (done[19], pass[19], fail[19]);
     mips32_1_exception_env #(.TEST(20)) u_env_fetch_align (done[20], pass[20], fail[20]);
     mips32_1_exception_env #(.TEST(21)) u_env_cpu_mtc1    (done[21], pass[21], fail[21]);
+    mips32_1_exception_env #(.TEST(22)) u_env_no_fpu      (done[22], pass[22], fail[22]);
+    mips32_1_exception_env #(.TEST(23)) u_env_fpu_cu1     (done[23], pass[23], fail[23]);
 
     initial begin
         wait (&done);
