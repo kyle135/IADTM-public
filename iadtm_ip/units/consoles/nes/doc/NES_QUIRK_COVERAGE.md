@@ -32,8 +32,8 @@ Status values:
 | Decimal flag kept, BCD arithmetic disabled | `mos_6502` (`DECIMAL_ENABLE=0`) | `nes_gate_t_check` (`twoa03_decimal_test`) | `instr_test-v5` | | Covered |
 | Indexed page-cross and branch dummy cycles | `mos_6502` | `nes_gate_t_check` (`bus_cycle_test`: `LDA abs,X` crossing, branch crossing) | `cpu_dummy_reads`, `branch_timing_tests` | | Covered |
 | Read-modify-write original and final writes | `mos_6502` | `nes_gate_t_check` (`bus_cycle_test`: `ASL abs`) | `cpu_dummy_writes` | | Covered |
-| `JSR`, `PLA`, `RTI`, `RTS` cycle counts and dummy reads | `mos_6502` | none: `bus_cycle_test` does not cover them | `nestest` cycle log, `cpu_timing_test6` | system event trace | Blocked (`BUG-064`) |
-| IRQ entry pushes P with B clear | `mos_6502_bus_interface` | none | `cpu_interrupts_v2` | system event trace | Blocked (`BUG-064`) |
+| Official-instruction cycle counts (`JSR`, `PLA`, `RTI`, `RTS`, `BRK`, `JMP`, RMW, `(zp,X)`) | `mos_6502` | none directed | `nestest` cycle log and `instr_timing` pass; `cpu_timing_test6` times out | system event trace | Covered by public ROMs (`BUG-064` fixed these 2026-11-28) |
+| IRQ entry pushes P with B clear | `mos_6502` (`r_hw_interrupt`) | none directed | `cpu_interrupts_v2` 2-5 still fail on polling and hijacking | system event trace | Partial (`BUG-064`) |
 | Undocumented opcodes | | | `instr_test-v5` (part) | | Unsupported |
 | CPU runs one cycle per three PPU dots | `nes.sv` (CPU clock from the dot tick) | none | `ppu_vbl_nmi`, `cpu_timing_test6` | system event trace (vblank at CPU cycles 27,397 and 86,959) | Golden only |
 | Work RAM read returns data in the same cycle | `nes_cpu_ram`, `nes_cpu_map` | `nes_oam_dma_check` (CPU read-back of `$0200-$02FF`) | every ROM | system event trace | Covered (`BUG-062`) |

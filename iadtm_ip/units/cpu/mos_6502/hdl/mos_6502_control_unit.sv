@@ -115,7 +115,8 @@ module mos_6502_control_unit
         S_IND_LOAD    = 5'd27,   // JMP indirect: load PC with target
         S_IZ_PTR_LO   = 5'd28,   // (zp,X)/(zp),Y: read pointer low
         S_IZ_PTR_HI   = 5'd29,   // (zp,X)/(zp),Y: read pointer high
-        S_IZ_DATA     = 5'd30    // (zp,X)/(zp),Y: final data read/write
+        S_IZ_DATA     = 5'd30,   // (zp,X)/(zp),Y: final data read/write
+        S_STACK_DUMMY = 5'd31    // RTS/PLA/PLP: dummy read of the stack at S
     } state_t;
 
     //-----------------------------------------------------------------------------------
@@ -126,6 +127,7 @@ module mos_6502_control_unit
     logic   w_ready_stall;              // READY-driven core stall qualifier
     logic   r_reset_vector_active;      // Startup reset-vector sequencing flag
     logic   r_nmi_vector_active;        // Latched interrupt service type
+    logic   r_int_service;              // IRQ/NMI accepted, service sequence running
     logic   w_unused;                   // Sink for unused input ports
 
     //-----------------------------------------------------------------------------------
@@ -148,7 +150,10 @@ module mos_6502_control_unit
             case (r_state)
                 // On reset, fetch reset vector bytes at FFFC/FFFD via BRK vector
                 // microstates, then load PC and continue with normal fetch.
-                S_RESET:      c_state_nxt = S_BRK_VEC_LO;
+                // Reset is the BRK sequence with its three pushes turned into
+                // reads (S still decrements, from $00 to $FD), then the vector:
+                // 7 cycles before the first opcode fetch, as on the NMOS 6502.
+                S_RESET:      c_state_nxt = S_BRK_PUSH_HI;
                 S_FETCH: begin
                     if (i_nmi_pending || i_irq_pending)
                         c_state_nxt = S_BRK_PUSH_HI;
@@ -162,8 +167,16 @@ module mos_6502_control_unit
                     if ((i_opcode == 8'h00) || (i_opcode == 8'h48) || (i_opcode == 8'h08) ||
                         (i_opcode == 8'h68) || (i_opcode == 8'h28) || (i_opcode == 8'h60) ||
                         (i_opcode == 8'h40)) begin
+                        // NMOS 6502 cycle counts: PHA/PHP 3, PLA/PLP 4, RTS 6, RTI 6.
+                        // PLA, PLP and RTS read the stack at S once (a dummy read)
+                        // before pulling; RTI goes straight to its three pulls and
+                        // S_RTI_LOAD; none of them runs S_EXECUTE_0's ALU write of P.
                         if (i_opcode == 8'h00)
                             c_state_nxt = S_BRK_PUSH_HI;
+                        else if ((i_opcode == 8'h68) || (i_opcode == 8'h28) || (i_opcode == 8'h60))
+                            c_state_nxt = S_STACK_DUMMY;
+                        else if (i_opcode == 8'h40)
+                            c_state_nxt = S_RTI_POP_P;
                         else
                             c_state_nxt = S_EXECUTE_0;
                     end
@@ -185,7 +198,21 @@ module mos_6502_control_unit
                 end
 
                 S_OP_LO:     c_state_nxt = S_EXECUTE_0;
-                S_OP_HI:      c_state_nxt = S_EXECUTE_0;
+                // JSR is 6 cycles: opcode, low byte, high byte, push PCH, push PCL,
+                // load PC. It skips S_EXECUTE_0, whose ALU write would change P.
+                // JMP abs (3 cycles) loads PC from {high byte, low byte} in this
+                // cycle; JMP (ind) (5) goes straight to its pointer reads.
+                S_OP_HI: begin
+                    if (i_opcode == 8'h20)
+                        c_state_nxt = S_JSR_PUSH_HI;
+                    else if (i_opcode == 8'h4C)
+                        c_state_nxt = S_FETCH;
+                    else if (i_opcode == 8'h6C)
+                        c_state_nxt = S_IND_READ_LO;
+                    else
+                        c_state_nxt = S_EXECUTE_0;
+                end
+                S_STACK_DUMMY: c_state_nxt = (i_opcode == 8'h60) ? S_RTS_POP_LO : S_EXECUTE_0;
 
                 S_EXECUTE_0: begin
                     if (i_is_branch) begin
@@ -212,8 +239,7 @@ module mos_6502_control_unit
                         c_state_nxt = S_WRITEBACK;
                     else if (i_is_store)
                         c_state_nxt = S_FETCH;
-                    else if (i_is_rmw && (i_abs_indexed || (i_addr_mode == AM_ZPX) ||
-                                         (i_addr_mode == AM_ZPY)))
+                    else if (i_is_rmw && i_abs_indexed)
                         c_state_nxt = S_WRITEBACK;
                     else if (i_is_rmw)
                         c_state_nxt = S_RMW_EXECUTE;
@@ -239,7 +265,10 @@ module mos_6502_control_unit
                 S_BRK_PUSH_LO: c_state_nxt = S_BRK_PUSH_P;
                 S_BRK_PUSH_P:  c_state_nxt = S_BRK_VEC_LO;
                 S_BRK_VEC_LO:  c_state_nxt = S_BRK_VEC_HI;
-                S_BRK_VEC_HI:  c_state_nxt = S_BRK_LOAD;
+                // BRK (7 cycles) loads PC from the vector in this cycle; an IRQ or
+                // NMI, which spent its first cycle on the accept, and reset use
+                // S_BRK_LOAD, keeping 7 cycles.
+                S_BRK_VEC_HI:  c_state_nxt = (r_int_service || r_reset_vector_active) ? S_BRK_LOAD : S_FETCH;
                 S_BRK_LOAD:    c_state_nxt = S_FETCH;
                 S_RTI_POP_P:   c_state_nxt = S_RTI_POP_LO;
                 S_RTI_POP_LO:  c_state_nxt = S_RTI_POP_HI;
@@ -248,13 +277,15 @@ module mos_6502_control_unit
                 S_RMW_EXECUTE: c_state_nxt = S_RMW_WRITE;
                 S_RMW_WRITE:   c_state_nxt = S_FETCH;
                 S_IND_READ_LO: c_state_nxt = S_IND_READ_HI;
-                S_IND_READ_HI: c_state_nxt = S_IND_LOAD;
+                S_IND_READ_HI: c_state_nxt = S_FETCH;     // loads PC from {high, low}
                 S_IND_LOAD:    c_state_nxt = S_FETCH;
                 S_IZ_PTR_LO:   c_state_nxt = S_IZ_PTR_HI;
                 S_IZ_PTR_HI:   c_state_nxt = S_IZ_DATA;
 
                 S_IZ_DATA: begin
-                    if (i_is_store || (i_izy_mode && i_page_cross))
+                    if (i_is_store && (i_addr_mode == AM_IZX))
+                        c_state_nxt = S_FETCH;            // STA (zp,X) writes here: 6 cycles
+                    else if (i_is_store || (i_izy_mode && i_page_cross))
                         c_state_nxt = S_WRITEBACK;
                     else if (i_is_rmw)
                         c_state_nxt = S_RMW_EXECUTE;
@@ -339,11 +370,16 @@ module mos_6502_control_unit
             S_OP_LO: begin
                 o_mem_read   = i_m2;
             end
+            S_STACK_DUMMY: begin
+                o_addr_mode  = AM_IMPLIED;
+                o_mem_read   = i_m2;
+            end
 
             S_OP_HI: begin
                 o_addr_mode  = AM_IMPLIED;
                 o_mem_read   = i_m2;
-                o_pc_inc     = i_m2;
+                o_pc_inc     = i_m2 && (i_opcode != 8'h4C);
+                o_pc_load    = i_m2 && (i_opcode == 8'h4C);
                 o_op_hi_load = i_m2;
             end
 
@@ -366,7 +402,10 @@ module mos_6502_control_unit
                     o_we_p      = i_m2;
                     o_we_sp     = i_m2;
                 end else if (i_is_store) begin
-                    if (i_abs_indexed)
+                    // abs,X/abs,Y read before the page fix and (zp,X) reads the
+                    // zero-page base while adding X; both write later. Writing here
+                    // made STA (zp,X) overwrite its own pointer's low byte.
+                    if (i_abs_indexed || (i_addr_mode == AM_IZX))
                         o_mem_read = i_m2;
                     else
                         o_mem_write = i_m2;
@@ -445,7 +484,8 @@ module mos_6502_control_unit
             S_BRK_PUSH_HI,
             S_BRK_PUSH_LO,
             S_BRK_PUSH_P: begin
-                o_mem_write = i_m2;
+                o_mem_write = i_m2 && !r_reset_vector_active;
+                o_mem_read  = i_m2 && r_reset_vector_active;
                 o_we_sp     = i_m2;
                 o_we_p      = (r_state == S_BRK_PUSH_P) ? i_m2 : 1'b0;
             end
@@ -486,6 +526,7 @@ module mos_6502_control_unit
             S_BRK_VEC_HI: begin
                 o_mem_read   = i_m2;
                 o_op_hi_load = i_m2;
+                o_pc_load    = i_m2 && !(r_int_service || r_reset_vector_active);
             end
 
             S_RMW_EXECUTE: begin
@@ -505,6 +546,7 @@ module mos_6502_control_unit
             S_IND_READ_HI: begin
                 o_mem_read    = i_m2;
                 o_ind_hi_load = i_m2;
+                o_pc_load     = i_m2;
             end
 
             S_IZ_PTR_LO: begin
@@ -518,7 +560,9 @@ module mos_6502_control_unit
             end
 
             S_IZ_DATA: begin
-                if (i_is_store)
+                if (i_is_store && (i_addr_mode == AM_IZX))
+                    o_mem_write = i_m2;
+                else if (i_is_store)
                     o_mem_read = i_m2;
                 else begin
                     o_mem_read  = i_m2;
@@ -582,5 +626,13 @@ module mos_6502_control_unit
             r_nmi_vector_active <= 1'b0;
     end : NMI_VECTOR_MODE_REG
 
+    always_ff @(posedge i_clk, negedge i_rst_n) begin : INT_SERVICE_REG
+        if (!i_rst_n)
+            r_int_service <= 1'b0;
+        else if ((r_state == S_FETCH) && i_m2 && !w_ready_stall && (i_nmi_pending || i_irq_pending))
+            r_int_service <= 1'b1;
+        else if (r_state == S_BRK_LOAD)
+            r_int_service <= 1'b0;
+    end : INT_SERVICE_REG
 endmodule : mos_6502_control_unit
 `default_nettype wire

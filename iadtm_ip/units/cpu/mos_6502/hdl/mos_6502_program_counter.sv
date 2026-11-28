@@ -49,6 +49,7 @@ module mos_6502_program_counter
     // Inputs and outputs                       // Descriptions
     //------------------------------------------//---------------------------------------
     input  wire  [A-1:0] i_next_pc,             // External next PC (for compatibility)
+    input  wire  [7:0]   i_read_data,           // Data bus byte (JMP abs/ind and BRK load PC from it)
     output logic [A-1:0] o_pc                   // Current program counter
 );
 
@@ -77,9 +78,12 @@ module mos_6502_program_counter
             5'd6:  begin
                 if (i_is_branch) w_pc_next = r_branch_target;
             end
+            5'd4:  w_pc_next = {i_read_data, i_op_lo};  // JMP abs: high byte arrives now
             5'd9:  w_pc_next = i_eff_addr_final;  // JSR target
+            5'd17: w_pc_next = {i_read_data, i_op_lo};  // BRK: vector high byte arrives now
             5'd12: w_pc_next = i_is_rts ? (i_pc_return + PC_ONE) : i_pc_return;  // RTS adds 1; RTI uses exact return
             5'd18, 5'd22: w_pc_next = {i_op_hi, i_op_lo};  // Vector/indirect read
+            5'd26: w_pc_next = {i_read_data, i_ind_lo};    // JMP (ind): target high byte arrives now
             5'd27: w_pc_next = {i_ind_hi, i_ind_lo};       // Indirect jump pointer
             default: w_pc_next = o_pc + PC_ONE;
         endcase

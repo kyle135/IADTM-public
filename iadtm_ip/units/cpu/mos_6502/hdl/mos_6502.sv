@@ -132,6 +132,7 @@ module mos_6502
     logic         w_nmi_pending;                // NMI pending flag
     logic [D-1:0] w_reg_a_d;                    // Data to write to accumulator (from ALU or bus for PLA)
     logic [A-1:0] w_pc_stack_base;              // PC value for stack push (JSR/BRK)
+    logic         r_hw_interrupt;               // IRQ/NMI service in progress (P pushed with B clear)
     logic [D-1:0] w_p_next;                     // Next P value from status register
     logic         w_we_p;                       // P write-enable from status register
     // Operand latch outputs                     //---------------------------------------
@@ -259,6 +260,7 @@ module mos_6502
         .i_ind_lo           ( w_ind_lo               ), // [D] Indirect low byte
         .i_ind_hi           ( w_ind_hi               ), // [D] Indirect high byte
         .i_next_pc          ( A'(16'd0)              ), // [A] Not used (for compatibility)
+        .i_read_data        ( w_bus_rdata            ), // [8] Data bus byte (JMP, BRK PC loads)
         .o_pc               ( w_pc_q                 )); // [A] Current program counter
 
     mos_6502_instruction_register
@@ -554,7 +556,8 @@ module mos_6502
         .i_ctrl_state       ( w_ctrl_state           ), // [5] Control FSM state
         .i_reset_vector_active( w_ctrl_reset_vector_active ), // [1] Reset vector mode
         .i_nmi_vector_active( w_ctrl_nmi_vector_active ), // [1] Select NMI vector
-        .i_hardware_interrupt( w_ctrl_nmi_vector_active || w_ctrl_interrupt_accept ), // [1] B flag clear
+        .i_hardware_interrupt( w_ctrl_nmi_vector_active || w_ctrl_interrupt_accept ||
+                               r_hw_interrupt         ), // [1] B flag clear
         .i_is_pha           ( w_is_pha               ), // [1] PHA instruction
         .i_is_php           ( w_is_php               ), // [1] PHP instruction
         .i_is_pla           ( w_is_pla               ), // [1] PLA instruction
@@ -635,6 +638,19 @@ module mos_6502
         //----------------------------------------------//-------------------------------
         .o_p_next           ( w_p_next               ), // [D] Next P value
         .o_we_p             ( w_we_p                 ));// [1] P write-enable
+
+    // An IRQ or NMI pushes P with B clear, BRK with B set. The accept pulse
+    // lasts one cycle and the push comes four cycles later, so hold the
+    // service type until the vector load (S_BRK_LOAD); NMI also has
+    // w_ctrl_nmi_vector_active, IRQ had nothing and pushed B set.
+    always_ff @(posedge i_clk, negedge i_rst_n) begin : HW_INTERRUPT_REG
+        if (!i_rst_n)
+            r_hw_interrupt <= 1'b0;
+        else if (w_ctrl_interrupt_accept)
+            r_hw_interrupt <= 1'b1;
+        else if (w_ctrl_state == 5'd18)
+            r_hw_interrupt <= 1'b0;
+    end : HW_INTERRUPT_REG
 
 endmodule : mos_6502
 `default_nettype wire

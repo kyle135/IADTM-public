@@ -121,11 +121,13 @@ module mos_6502_control_unit_tb;
         reg_dest = 3'd0;
         fails = 0;
 
-        // Release reset, traverse the two vector reads/load, and check FETCH.
+        // Release reset, traverse the reset sequence (S_RESET, three dummy stack
+        // reads, two vector reads, load: 7 cycles as on the NMOS 6502), and
+        // check FETCH.
         repeat (2) @(posedge clk);
         @(negedge clk);
         rst_n = 1'b1;
-        repeat (4) @(posedge clk);
+        repeat (7) @(posedge clk);
         #1;
         check_ok(ctrl_state == 5'd1, 17);
         check_ok(mem_read == 1'b1, 1);
@@ -166,7 +168,7 @@ module mos_6502_control_unit_tb;
         addr_mode = AM_ABSOLUTE;
         dec_alu_op = 4'hF;
 
-        repeat (4) @(posedge clk); // Reset vector sequence -> FETCH
+        repeat (7) @(posedge clk); // 7-cycle reset sequence -> FETCH
         @(posedge clk); // DECODE captures low byte
         #1;
         check_ok(op_lo_load == 1'b1, 12);

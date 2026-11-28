@@ -212,7 +212,7 @@ module nes_fpga_rom_tb;
     string     reference_trace_path;
     int        reference_trace_entries;
     int        reference_trace_count;
-    int        sim_cycles;
+    longint    sim_cycles;                 // 64-bit: long public-ROM runs exceed 2^31 board cycles
     reg        require_mapper4_integration;
     reg [4:0]  mapper4_milestones;
     reg        mapper4_active_seen;

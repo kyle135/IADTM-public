@@ -101,6 +101,9 @@ module mos_6502_bus_interface
                  i_ctrl_state == 5'd13 || i_ctrl_state == 5'd14 ||
                  i_ctrl_state == 5'd15)
             o_addr = {8'h01, i_reg_sp};
+        // RTS/PLA/PLP: dummy read of the stack at S before the pull
+        else if (i_ctrl_state == 5'd31)
+            o_addr = {8'h01, i_reg_sp};
         // RTS/RTI pop
         else if (i_ctrl_state == 5'd10 || i_ctrl_state == 5'd11 ||
                  i_ctrl_state == 5'd19 || i_ctrl_state == 5'd20 ||

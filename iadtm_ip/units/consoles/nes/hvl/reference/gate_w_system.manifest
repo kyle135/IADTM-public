@@ -1,5 +1,5 @@
 source=gate_w_system.s
 sim_cycles=14000000
-frame_crc32=0c2d2697
-nmi_edges=13
-irq_edges=14
+frame_crc32=b07aea74
+nmi_edges=12
+irq_edges=13

@@ -55,7 +55,7 @@ module mos_6502_register_file
             o_a  <= '0;                             // On reset, initialize A to 0
             o_x  <= '0;                             // On reset, initialize X to 0
             o_y  <= '0;                             // On reset, initialize Y to 0
-            o_sp <= 8'hFD;                          // On reset, initialize SP to 0xFD (as per 6502 reset behavior)
+            o_sp <= 8'h00;                          // Reset sequence decrements S three times, to 0xFD
             o_p  <= 8'h24;                          // On reset, initialize P to 0x24 (IRQ disabled, bit 5 set, other bits clear)
         end
         else begin
