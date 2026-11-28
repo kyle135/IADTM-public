@@ -6,9 +6,10 @@
 //  Module:      ml505_pcie
 //  Description:
 //      The ML505's PCI Express x1 endpoint (edge connector P21, GTP0 of GTP_DUAL_X0Y1,
-//      reference clock on MGTREFCLK_118). Xilinx's Endpoint Block Plus v1.12
-//      (endpoint_blk_plus_v1_12x1, read from the ISE install: EDK's block_plus_v1_12_a
-//      pcore) wraps the hard PCIE_EP block; ml505_pcie_tlp serves the BARs; this
+//      reference clock on MGTREFCLK_118). Xilinx's Endpoint Block Plus v1.13
+//      (endpoint_blk_plus_v1_13x1, EDK's block_plus_v1_13_a pcore, copied from the ISE
+//      install into build/ by scripts/pcie_blk_fix.py, which fixes its TXBUFFCTRL
+//      typo) wraps the hard PCIE_EP block; ml505_pcie_tlp serves the BARs; this
 //      module crosses its accesses from trn_clk (62.5 MHz) to the system clock, where
 //      they are the second master on ml505_ahb_arb2.
 //
@@ -61,13 +62,15 @@ module ml505_pcie
     //------------------------------------------//---------------------------------------
     // Status (quasi-static; read over JTAG)    // Descriptions
     //------------------------------------------//---------------------------------------
-    output wire  [127:0]  o_status              // See the assignment below
+    output wire  [127:0]  o_status,             // See the assignment below
+    output wire  [95:0]   o_clk_status          // Endpoint diagnostics (see below)
 );
     //-----------------------------------------------------------------------------------
     //  Local parameters
     //-----------------------------------------------------------------------------------
     localparam logic [7:0]  STATUS_SIG = 8'hE5;                    // Status signature
     localparam logic [63:0] DSN        = 64'h0000_0000_0000_0505;  // Device serial number
+    localparam int          WIN_BITS   = 20;    // Measuring window: 2^20 system clocks
 
     //-----------------------------------------------------------------------------------
     // Local nets
@@ -88,6 +91,15 @@ module ml505_pcie
     logic          r_s_ack_tog;                 // Equals the request toggle when served
     logic          r_s_busy;                    // Transfer on the bus
     logic [31:0]   r_s_rdata;                   // Read data (stable at acknowledge)
+
+    // Registered signals: clock measurement
+    logic [WIN_BITS-1:0] r_win_cnt;             // System-clock window counter
+    logic          r_win;                       // Measuring window (system clock)
+    logic [7:0]    r_t_rst_count;               // TRN resets released (trn_clk)
+    logic          r_t_rst_prev;                // c_t_rst_n, one trn_clk earlier
+    logic [2:0]    r_trn_win;                   // r_win in trn_clk's domain
+    logic [23:0]   r_trn_cnt;
+    logic [23:0]   r_trn_hold;
 
     // Combinational signals
     logic          c_t_rst_n;                   // TRN-side synchronous reset
@@ -137,13 +149,6 @@ module ml505_pcie
     wire  [15:0]   w_cfg_dcommand;
     wire  [15:0]   w_cfg_lstatus;
     wire  [15:0]   w_cfg_lcommand;
-    wire           w_gtpclk_bufg;               // Core clock outputs (unused)
-    wire           w_refclk_out_bufg;
-    wire           w_link_up;
-    wire           w_clock_lock;                // Clocking locked
-    wire           w_pll_lock;                  // Core PLL locked
-    wire           w_core_clk;
-    wire           w_user_clk;
     wire           w_refclkout;
     // Wire / connectivity signals: TLP engine
     wire           w_t_req;                     // Engine wants an access
@@ -166,16 +171,25 @@ module ml505_pcie
     assign o_size     = r_t_size;
     assign o_wdata    = r_t_wdata;
 
-    // [0] link up, [1] TRN out of reset, [2] PLL locked, [3] clock locked,
+    // [0] link up, [1] TRN out of reset, [3:2] 0 (were the core's clock locks),
     // [6:4] link power state (cfg_pcie_link_state_n), [7] bus master enabled,
     // [15:8] bus, [20:16] device, [23:21] function, [39:24] command register,
     // [55:40] link status, [71:56] memory writes, [87:72] memory reads,
     // [103:88] UR completions, [119:104] dropped TLPs, [127:120] 0xE5.
+    // o_clk_status (endpoint diagnostics): [15:0] cfg_dstatus, [31:16] cfg_status,
+    // [35:32] trn_tbuf_av, [36] trn_tdst_rdy_n, [37] trn_tsrc_rdy_n,
+    // [38] cfg_err_cpl_rdy_n, [39] cfg_to_turnoff_n, [47:40] TRN resets released,
+    // [71:48] trn_clk edges in one window of 2^20 system clocks (41.94 ms at 25 MHz;
+    // 0 if trn_clk is not running), [79:72] 0xC2, [95:80] cfg_dcommand. v1.13 has no
+    // clock-status outputs, so o_status [3:2] read 0.
     assign o_status = {STATUS_SIG, w_drop_count, w_ur_count, w_rd_count, w_wr_count,
                        w_cfg_lstatus, w_cfg_command, w_cfg_function_number,
                        w_cfg_device_number, w_cfg_bus_number, w_cfg_command[2],
-                       w_cfg_pcie_link_state_n, w_clock_lock, w_pll_lock, c_t_rst_n,
+                       w_cfg_pcie_link_state_n, 2'b00, c_t_rst_n,
                        ~w_trn_lnk_up_n};
+    assign o_clk_status = {w_cfg_dcommand, 8'hC2, r_trn_hold, r_t_rst_count,
+                           w_cfg_to_turnoff_n, w_cfg_err_cpl_rdy_n, w_trn_tsrc_rdy_n,
+                           w_trn_tdst_rdy_n, w_trn_tbuf_av, w_cfg_status, w_cfg_dstatus};
 
     //-----------------------------------------------------------------------------------
     // Sequential logic
@@ -250,6 +264,37 @@ module ml505_pcie
         end
     end : SYS_CROSSING
 
+    // Clock measurement. The system clock opens a window of 2^WIN_BITS cycles every
+    // other 2^WIN_BITS cycles; each measured clock synchronizes the window, counts its
+    // own edges while it is open and holds the count when it closes. The held counts
+    // change only every 84 ms, so the JTAG register reads them without synchronizers.
+    // The measured-domain registers have no reset: those clocks may not be running,
+    // and each window starts the count again.
+    always_ff @(posedge i_clk) begin : MEASURE_WINDOW
+        if (!i_rst_n) begin
+            r_win_cnt <= '0;
+            r_win     <= 1'b0;
+        end
+        else begin
+            r_win_cnt <= r_win_cnt + 1'b1;
+            if (&r_win_cnt) r_win <= ~r_win;
+        end
+    end : MEASURE_WINDOW
+
+    // TRN resets released since configuration (no reset: it counts the resets; the
+    // flip-flops start at 0 after configuration).
+    always_ff @(posedge w_trn_clk) begin : COUNT_TRN_RESETS
+        r_t_rst_prev <= c_t_rst_n;
+        if (c_t_rst_n && !r_t_rst_prev) r_t_rst_count <= r_t_rst_count + 1'b1;
+    end : COUNT_TRN_RESETS
+
+    always_ff @(posedge w_trn_clk) begin : MEASURE_TRN_CLK
+        r_trn_win <= {r_trn_win[1:0], r_win};
+        if (r_trn_win[1] && !r_trn_win[2])      r_trn_cnt  <= '0;
+        else if (r_trn_win[1])                  r_trn_cnt  <= r_trn_cnt + 1'b1;
+        if (!r_trn_win[1] && r_trn_win[2])      r_trn_hold <= r_trn_cnt;
+    end : MEASURE_TRN_CLK
+
     //-----------------------------------------------------------------------------------
     // Module instances
     //-----------------------------------------------------------------------------------
@@ -258,7 +303,7 @@ module ml505_pcie
         .IB                         ( i_refclk_n                ), // [I][1] Reference clock -
         .O                          ( w_refclk                  )); // [O][1] To the GTP
 
-    endpoint_blk_plus_v1_12x1
+    endpoint_blk_plus_v1_13x1
     #(  //---------------------------------------------------------//------------------------
         // Parameters                                              // Descriptions
         //---------------------------------------------------------//------------------------
@@ -286,16 +331,6 @@ module ml505_pcie
         .pci_exp_txn                ( o_txn                     ), // [O][1]
         .pci_exp_rxp                ( i_rxp                     ), // [I][1]
         .pci_exp_rxn                ( i_rxn                     ), // [I][1]
-        //---------------------------------------------------------//------------------------
-        // Clocking status                                         // Direction, size
-        //---------------------------------------------------------//------------------------
-        .GTPCLK_bufg                ( w_gtpclk_bufg             ), // [O][1]
-        .REFCLK_OUT_bufg            ( w_refclk_out_bufg         ), // [O][1]
-        .LINK_UP                    ( w_link_up                 ), // [O][1]
-        .clock_lock                 ( w_clock_lock              ), // [O][1]
-        .pll_lock                   ( w_pll_lock                ), // [O][1]
-        .core_clk                   ( w_core_clk                ), // [O][1]
-        .user_clk                   ( w_user_clk                ), // [O][1]
         //---------------------------------------------------------//------------------------
         // Transaction (TRN) interface                             // Direction, size
         //---------------------------------------------------------//------------------------

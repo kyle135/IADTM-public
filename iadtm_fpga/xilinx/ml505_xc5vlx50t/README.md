@@ -509,12 +509,16 @@ changed from build to build, ran on an untimed clock.
 
 `hdl/ml505_pcie.sv` is an x1 endpoint on the edge connector (P21): GTP0 of
 `GTP_DUAL_X0Y1`, the slot's 100 MHz reference clock on `MGTREFCLK_118` (AF4/AF3),
-2.5 GT/s. The PCIe logic is Xilinx's Endpoint Block Plus v1.12
-(`endpoint_blk_plus_v1_12x1`), read in place from the ISE install's EDK
-`block_plus_v1_12_a` pcore (Xilinx-licensed source, not copied into the repository;
-the Makefile adds it to the XST project). CoreGen's `pcie_blk_plus_v1_15` would not
-generate HDL in batch mode. The block RAM sites for its buffers are the ones EDK's
-`plbv46_pcie` uses for the ML505.
+2.5 GT/s. The PCIe logic is Xilinx's Endpoint Block Plus v1.13
+(`endpoint_blk_plus_v1_13x1`) from the ISE install's EDK `block_plus_v1_13_a` pcore
+(Xilinx-licensed source, not copied into the repository). `scripts/pcie_blk_fix.py`
+copies it to `build/pcie_blk` and fixes one line: the x1 top connects the GTP's TX
+pre-driver swing (`TXBUFDIFFCTRL`) to `TXBUFFCTRL`, a net that is never declared, so
+XST tied it to 0; it now gets the `TXBUFDIFFCTRL` parameter (3'b100). v1.12 is not
+used: its TX credit-calibration ROMs have no reset, and on hardware its config
+completions were queued but never sent. CoreGen's `pcie_blk_plus_v1_15` delivers only
+its documentation in batch mode (no example design). The block RAM sites for the
+core's buffers match Xilinx's example UCF for the XC5VLX50T-FF1136.
 
 | BAR | Size | Maps to (physical) | Contents |
 | --- | --- | --- | --- |
@@ -538,16 +542,33 @@ model making back-to-back pipelined transfers into memory with random wait state
 passes with no errors.
 
 JTAG USER1 bits 1663:1536 hold the endpoint's status: [0] link up, [1] TRN out of
-reset, [2] PLL locked, [3] clock locked, [6:4] link power state, [7] bus master
+reset, [3:2] 0, [6:4] link power state, [7] bus master
 enabled, [15:8] bus, [20:16] device, [23:21] function, [39:24] command register,
 [55:40] link status, then counts of memory writes, memory reads, UR completions and
-dropped TLPs, and the signature `0xE5` in [127:120].
+dropped TLPs, and the signature `0xE5` in [127:120]. Bits 1759:1664 hold the core's
+`cfg_dstatus`, `cfg_status`, `cfg_dcommand`, `trn_tbuf_av` and TX handshake, a count
+of TRN resets released and the measured `trn_clk` (signature `0xC2`). `host/ml505_debug.py`
+reads and decodes the whole register through OpenOCD, and `host/ml505_host.py` reads
+and writes the BARs through `/sys` once the card enumerates.
 
 In a PC the board takes 5 V from J15 (the disk-drive connector); never connect the
 power brick at the same time (UG347). PERST# goes to the CPLD, not the FPGA, so the
-endpoint uses the board's own reset. The BIOS enumerates once at power-up, so after
-loading the bitstream over JTAG the host must be warm-rebooted (the board stays
-powered and configured) or its PCIe bus rescanned.
+endpoint uses the board's own reset. The FPGA loses its configuration when the PC
+reboots, so for the BIOS to see the card at power-up it must load from the Platform
+Flash: `host/ml505_prom.sh` writes `build/ml505.bit` to both XCF32P PROMs, and SW3
+must be set to Config Address 000 (positions 1-3 down; address 001 selects an empty
+revision and the FPGA waits forever with no CRC error) and MODE 110, Slave SelectMAP
+(4 up, 5 up, 6 down), with 7 and 8 down (ON is up). SW3 is the configuration DIP
+switch, not SW8 next to the user buttons. A JTAG `JPROGRAM` (`irscan xc5v.tap 0x3CB`)
+reloads the FPGA from the PROM, as the PROG button does.
+
+**Status (2026-11-28): the card does not enumerate yet (`HW-031`).** In the test PC
+(root port `00:1c.3`, a chipset x1 slot) the link trains at x1, 2.5 GT/s, and stays up
+with no receive errors, but the hard block's data link layer never finishes flow-control
+initialisation: `l0_dl_up_down` shows InitFC2, `l0_dll_vc_status` stays 0, and the core
+advertises no receive credits. Only the two TLPs that arrive right after link-up are
+received (and rejected as unsupported); the host's configuration reads never reach the
+card and come back as all ones. `ISSUES.md` lists what has been ruled out.
 
 ## Clocks and timing
 

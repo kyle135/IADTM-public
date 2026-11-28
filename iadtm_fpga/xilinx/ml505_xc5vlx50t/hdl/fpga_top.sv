@@ -228,6 +228,7 @@ module fpga_top
     wire [2:0]  w_pcie_size;
     wire [31:0] w_pcie_adr, w_pcie_wdata, w_pcie_rdata;
     wire [127:0] w_pcie_status;
+    wire [95:0]  w_pcie_clk_status;           // PCIe endpoint diagnostics
     // Instruction/data address decode
     wire        w_i_bootrom_sel;             // Instruction port targets the boot ROM window
     wire        w_d_bootrom_sel;             // Data port targets the boot ROM window
@@ -345,7 +346,7 @@ module fpga_top
     wire        w_probe_dq_oe;               // Probe drives DQ
     // JTAG USER1 debug register
     wire        w_dbg_cmd;                   // A JTAG scan wrote 0xA5: rerun probe and BIST
-    wire [1663:0] w_dbg_status;              // Debug register contents
+    wire [1759:0] w_dbg_status;              // Debug register contents
     reg         r_bist_run;                  // Releases sram_walking_bist once the probe is done
     wire        w_bist_rst_n;                // sram_walking_bist reset
     wire [3:0]  w_bist_byte_en;              // BIST byte enable
@@ -475,8 +476,9 @@ module fpga_top
     // selects {i ROM, d ROM, d APB}, [495:488] SRAM timing configuration,
     // [511:496] 0x5A3C, [1023:512] mailbox words 0-15 (word n at 512 + 32n).
     // [1535:1024] mailbox 2 words 0-15 (word n at 1024 + 32n); [1663:1536] the
-    // PCIe endpoint status (ml505_pcie o_status).
-    assign w_dbg_status = {w_pcie_status, w_mailbox2, w_mailbox, 16'h5A3C, w_sram_cfg,
+    // PCIe endpoint status (ml505_pcie o_status); [1759:1664] its diagnostics
+    // (o_clk_status).
+    assign w_dbg_status = {w_pcie_clk_status, w_pcie_status, w_mailbox2, w_mailbox, 16'h5A3C, w_sram_cfg,
                            r_i_bootrom_dphase, r_d_bootrom_dphase, r_d_periph_dphase,
                            w_cpu_i_HREADY, w_cpu_d_HREADY, w_cpu_d_HTRANS[1], w_cpu_d_HSEL, w_cpu_rst_n,
                            r_dbg_vec_count, r_dbg_d_count, r_dbg_d_wr,
@@ -823,7 +825,8 @@ module fpga_top
         .i_clk      ( w_clk           ), .i_rst_n    ( w_rst_n          ), .i_pcie_rst_n ( w_rst_n ),
         .o_req      ( w_pcie_req      ), .o_adr     ( w_pcie_adr      ), .o_wr    ( w_pcie_wr    ),
         .o_size     ( w_pcie_size     ), .o_wdata    ( w_pcie_wdata     ), .i_done     ( w_pcie_done     ),
-        .i_rdata    ( w_pcie_rdata    ), .o_status   ( w_pcie_status    ));
+        .i_rdata    ( w_pcie_rdata    ), .o_status   ( w_pcie_status    ),
+        .o_clk_status ( w_pcie_clk_status ));
 
     // Boot ROM, one copy per CPU port (block RAM: ml505_boot_rom reads on the
     // clock edge, which XST maps onto RAMB36; boot_rom_ahb's register-then-async
@@ -1298,7 +1301,7 @@ module fpga_top
         .o_sram_dq_oe  ( w_probe_dq_oe   ),
         .i_sram_dq     ( w_dq_rise       ));
 
-    ml505_jtag_debug #(.W(1664), .CFG_RESET(8'h05)) u_jtag_debug
+    ml505_jtag_debug #(.W(1760), .CFG_RESET(8'h05)) u_jtag_debug
     (   .i_clk    ( w_clk        ),
         .i_rst_n  ( w_rst_n      ),
         .i_status ( w_dbg_status ),
