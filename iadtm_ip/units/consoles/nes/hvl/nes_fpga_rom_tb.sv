@@ -87,8 +87,8 @@ module nes_fpga_rom_tb;
 
     always @(posedge clk) begin : PIXEL_BFM
         automatic bit pix_rising;
-        pix_rising      = (dut.w_cpu_clk === 1'b1) && (bfm_prev_pixclk === 1'b0);
-        bfm_prev_pixclk = dut.w_cpu_clk;
+        pix_rising      = (dut.w_sys_clk === 1'b1) && (bfm_prev_pixclk === 1'b0);
+        bfm_prev_pixclk = dut.w_sys_clk;
 
         if (!rst_n) begin
             vsync_count    = 0;

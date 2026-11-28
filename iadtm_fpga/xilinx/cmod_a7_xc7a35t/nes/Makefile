@@ -353,13 +353,18 @@ nes_level_p:
 	$(MAKE) nes_level_o
 	$(MAKE) nes_trace_parity_check
 
+# NES_PARITY_CYCLES board cycles are about 214,000 CPU cycles at the 2A03
+# rate (one CPU cycle per three PPU dots); the smoke ROM makes about 47,700
+# fetches in them. The minimums were 500,000 fetches and 100,000 writes when
+# the CPU ran one cycle per system clock (BUG-063), and are scaled by the
+# same 13.97.
 nes_trace_parity_check:
 	@mkdir -p $(IADTM_CONSOLE_DIR)/sw/out
 	cl65 -t nes -O -o "$(NES_SMOKE_ROM)" "$(NES_SMOKE_SRC)"
 	@set -e; \
 	$(NES_PRESERVE_GENERATED); \
 	$(MAKE) nes_sim NES_ROM="$(abspath $(NES_SMOKE_ROM))" \
-		NES_SIM_ARGS="+sim_cycles=$(NES_PARITY_CYCLES) +min_unique_fetches=6 +require_pc_progress=1 +require_ram_write_check=1 +expected_write_addr=0002 +expected_write_data=5A +min_fetches=500000 +min_bus_writes=100000 +reference_trace=$(abspath $(NES_PARITY_TRACE)) +reference_trace_entries=64"
+		NES_SIM_ARGS="+sim_cycles=$(NES_PARITY_CYCLES) +min_unique_fetches=6 +require_pc_progress=1 +require_ram_write_check=1 +expected_write_addr=0002 +expected_write_data=5A +min_fetches=35000 +min_bus_writes=7000 +reference_trace=$(abspath $(NES_PARITY_TRACE)) +reference_trace_entries=64"
 
 # Gate W shared sources: nes_gate_w_record/nes_gate_w_check build the
 # fpga_rom_tb standalone (dedicated --Mdir) instead of routing through the
@@ -408,11 +413,12 @@ NES_FULL_CART_SIM_SRCS := "$(NES_SIM_TB)" \
 # its event trace (first divergent CPU cycle), frame CRC32 and NMI/IRQ edge
 # counts against hvl/reference. NES_GATE_W_SYSTEM_RECORD=1 writes them instead.
 # Verilator regenerates the model on every run, so its own --Mdir is enough.
-# The nes top advances one PPU dot per w_ppu_tick, about 0.215 per CPU clock
-# (a real 2A03/2C02 pair runs 3 dots per CPU cycle; BUG-063), so a frame is
-# about 416,000 CPU cycles. 14M board cycles (7M CPU cycles, about 17 frames)
-# cover the ROM's two vblank waits, its two counted frames and 13 more frames
-# of NMIs and IRQs.
+# A frame is 29,781 CPU cycles, about 832,000 board cycles (the PPU dot
+# rate is 5.37 MHz of the 25 MHz system clock, the CPU one third of it).
+# 14M board cycles (about 16.8 frames, 501,000 CPU cycles) cover the ROM's
+# two vblank waits, its two counted frames and a dozen more frames of NMIs
+# and IRQs. VGA frames are 420,000 system clocks; frame 8 is captured, well
+# after the ROM turns rendering on (about 87,000 CPU cycles in).
 NES_GATE_W_SYSTEM_CYCLES ?= 14000000
 NES_GATE_W_SYSTEM_RECORD ?= 0
 # NES_GATE_W_SYSTEM_ARGS: extra plusargs, e.g. +debug_bus_from=N +debug_bus_to=M
@@ -427,7 +433,7 @@ nes_gate_w_system_check:
 		-I$(IADTM_CONSOLE_DIR)/hdl --binary -o Vnes_gate_w_system \
 		$(NES_FULL_CART_SIM_SRCS); \
 	reset_vector=$$(sed -n 's/^reset_vector=0x//p' "$(NES_ROM_MANIFEST)" | head -n1); \
-	common="+expected_reset_vector=$$reset_vector +sim_cycles=$(NES_GATE_W_SYSTEM_CYCLES) +min_unique_fetches=6 +require_pc_progress=1 +require_ram_write_check=1 +expected_write_addr=001F +expected_write_data=57 +capture_frame=2 +bmp_file=$(NES_SIM_PPM) $(NES_GATE_W_SYSTEM_ARGS)"; \
+	common="+expected_reset_vector=$$reset_vector +sim_cycles=$(NES_GATE_W_SYSTEM_CYCLES) +min_unique_fetches=6 +require_pc_progress=1 +require_ram_write_check=1 +expected_write_addr=001F +expected_write_data=57 +capture_frame=8 +bmp_file=$(NES_SIM_PPM) $(NES_GATE_W_SYSTEM_ARGS)"; \
 	log="$(IADTM_CONSOLE_DIR)/sw/out/gate_w_system.log"; \
 	if [[ "$(NES_GATE_W_SYSTEM_RECORD)" == 1 ]]; then \
 		./obj_dir_nes_gate_w_system/Vnes_gate_w_system $$common \

@@ -23,7 +23,7 @@ No console has run on a physical board.
 
 | Console | CPU cores | Maturity of the current RTL | Board image | Open issues |
 | --- | --- | --- | --- | --- |
-| [NES](nes/README.md) | `mos_6502` | Simulation Verified: Levels A-Q and Gates R-W | None builds | `HW-026`, `VER-032`, `BUG-063`, `BUG-064`, `HW-021`, `HW-027` |
+| [NES](nes/README.md) | `mos_6502` | Simulation Verified: Levels A-Q and Gates R-W | None builds | `HW-026`, `VER-032`, `BUG-064`, `HW-021`, `HW-027` |
 | [SMS](sms/README.md) | `zil_z80` | Simulation Verified: phases P0-P4 | Last fits predate the 2026-11-07 Z80 rework | `HW-009`, `HW-008`, `HW-027`, `FEAT-041` |
 | [TG16](tg16/README.md) | `huc_6280` | Synthesized (unit level, 2026-10-13); Gates A-O pass in simulation | None matches the current RTL | `HW-025`, `FEAT-041` |
 | [SNES](snes/README.md) | `ricoh_5a22`, `sony_spc700` | Timing Closed on the QMTECH EP4CGX150; Gates 10-14 complete | Built and timed, never run | `HW-028`, `HW-004`, `FEAT-035` |
@@ -48,9 +48,8 @@ No console has run on a physical board.
   synthesis of `hdl/nes_vga_bg_test.sv`, ISE 14.7 stops in XST, and the Cmod A7
   has no NES wrapper. The EP4CE6 and XC3S250E fits on record predate Gates J-V.
 - Open: Gates X (public conformance ROMs), Y (clean-checkout CI) and Z
-  (qualification). No public test suite or game has been run. X is blocked by
-  `BUG-063` (the CPU runs about 14 times too fast against the PPU) and `BUG-064`
-  (6502 bus-cycle sequences).
+  (qualification). No public test suite or game has been run. X's CPU timing
+  tests are blocked by `BUG-064` (6502 bus-cycle sequences).
 
 ### SMS
 

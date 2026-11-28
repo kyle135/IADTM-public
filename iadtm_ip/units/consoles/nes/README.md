@@ -65,9 +65,9 @@ timing constraints were met.
 
 The NES path has executable subsystem accuracy through Gate V and whole-system
 golden parity (Gate W). It is not yet a production-qualified NES: public
-conformance, reproducible CI and current FPGA closure remain, the CPU runs about
-14 times too fast against the PPU (`BUG-063`), and several 6502 bus-cycle
-sequences differ from the NMOS part's (`BUG-064`).
+conformance, reproducible CI and current FPGA closure remain, and several 6502
+bus-cycle sequences differ from the NMOS part's (`BUG-064`). The CPU runs one
+cycle per three PPU dots, as the 2A03 does (`BUG-063`, fixed 2026-11-28).
 
 ### Implemented and build-proven
 
@@ -220,8 +220,8 @@ still requires Gates X-Y and qualification Gate Z.
 
 | Gate | Status | Scope | Exit Criteria |
 | --- | --- | --- | --- |
-| W: System Golden Parity | Complete (2026-11-28); `make nes_gate_w_check` runs four golden comparisons from one command, names each failing subsystem, and each reports the first divergent CPU cycle: `nes_gate_w_state_check` (smoke ROM: PC/opcode fetch trace, PPU dot/scanline, NMI/IRQ edges and whole-frame CRC32), `nes_mapper4_integrated_check` (Gate R MMC3 ROM through the full `nes` top, with its event trace), `nes_gate_u_window_check` (the Gate U APU bench; the 256-cycle pulse window compared sample by sample) and `nes_gate_w_system_check` (`sw/nes_examples/gate_w_system.s` runs NMI, PPU writes, OAM DMA, the joypad, three APU channels and MMC3 scanline IRQs with mid-frame CHR switching together; event trace, frame CRC32 and NMI/IRQ edge counts). The event trace in `nes_fpga_rom_tb` logs, stamped with the CPU cycle, every CPU write from `$2000` up, every PPU or APU/joypad register read whose value changed, every change of mapper state and every NMI/IRQ line change; `+debug_bus_from`/`+debug_bus_to` then print each bus cycle around a divergence. `make nes_gate_w_record` regenerates every golden after a reviewed change. The goldens pin current behaviour, including `BUG-063` and `BUG-064`. | Extend fetch-trace parity to include PPU dot/scanline state, NMI and IRQ edges, mapper state, frame CRCs, and fixed audio sample windows. | Deterministic golden artifacts are versioned or reproducibly generated, comparisons run from one command, and mismatches identify the first divergent cycle and subsystem. |
-| X: Public Conformance | Open; broad public suite not established, and blocked by `BUG-063` (CPU-to-PPU clock ratio) and `BUG-064` (6502 bus-cycle sequences) | Run licensed `nestest`, Blargg CPU/APU/PPU suites, `instr_test`, `cpu_dummy_reads`, `cpu_interrupts_v2`, `ppu_vbl_nmi`, `sprite_hit`, `sprite_overflow`, `oam_read`, `oam_stress`, `scanline`, and mapper-specific IRQ/banking tests. | The supported public suite passes with recorded ROM provenance, expected signatures, emulator configuration, and no manually waived failures. |
+| W: System Golden Parity | Complete (2026-11-28); `make nes_gate_w_check` runs four golden comparisons from one command, names each failing subsystem, and each reports the first divergent CPU cycle: `nes_gate_w_state_check` (smoke ROM: PC/opcode fetch trace, PPU dot/scanline, NMI/IRQ edges and whole-frame CRC32), `nes_mapper4_integrated_check` (Gate R MMC3 ROM through the full `nes` top, with its event trace), `nes_gate_u_window_check` (the Gate U APU bench; the 256-cycle pulse window compared sample by sample) and `nes_gate_w_system_check` (`sw/nes_examples/gate_w_system.s` runs NMI, PPU writes, OAM DMA, the joypad, three APU channels and MMC3 scanline IRQs with mid-frame CHR switching together; event trace, frame CRC32 and NMI/IRQ edge counts). The event trace in `nes_fpga_rom_tb` logs, stamped with the CPU cycle, every CPU write from `$2000` up, every PPU or APU/joypad register read whose value changed, every change of mapper state and every NMI/IRQ line change; `+debug_bus_from`/`+debug_bus_to` then print each bus cycle around a divergence. `make nes_gate_w_record` regenerates every golden after a reviewed change. The goldens pin current behaviour, including `BUG-064`. | Extend fetch-trace parity to include PPU dot/scanline state, NMI and IRQ edges, mapper state, frame CRCs, and fixed audio sample windows. | Deterministic golden artifacts are versioned or reproducibly generated, comparisons run from one command, and mismatches identify the first divergent cycle and subsystem. |
+| X: Public Conformance | Open; broad public suite not established, and the CPU timing tests are blocked by `BUG-064` (6502 bus-cycle sequences) | Run licensed `nestest`, Blargg CPU/APU/PPU suites, `instr_test`, `cpu_dummy_reads`, `cpu_interrupts_v2`, `ppu_vbl_nmi`, `sprite_hit`, `sprite_overflow`, `oam_read`, `oam_stress`, `scanline`, and mapper-specific IRQ/banking tests. | The supported public suite passes with recorded ROM provenance, expected signatures, emulator configuration, and no manually waived failures. |
 | Y: Reproducible CI and Coverage | Partial; local gates are reproducible | Promote ROM-dependent APU, DMA, interrupt, cartridge, mapper, and full-ROM tests into self-contained CI. Maintain a matrix from each hardware-visible quirk to its RTL owner, directed test, public ROM, golden reference, and last pass. | A clean checkout generates required legal fixtures, runs all prior gates without WSL-specific commands, publishes logs and coverage artifacts, and reports every requirement as covered, blocked, or intentionally unsupported. |
 | Z: Production Qualification | Blocked by Gates X-Y | Combine Gates W-Y with target-FPGA synthesis, fit, timing, resource, and hardware-output evidence. | All prior gates are closed; supported ROMs run reproducibly on simulation and hardware; timing closes on each supported target; and remaining deviations are documented as explicit compatibility limits. Only then may the design be described as production-accurate. |
 
@@ -328,8 +328,10 @@ Current high-level dataflow:
 
 ```mermaid
 flowchart LR
-    CLK[50 MHz board clk/reset] --> DIV[Simple CPU clock divide]
-    DIV --> CPUCLK[6502 clock]
+    CLK[50 MHz board clk/reset] --> DIV[Divide by 2: 25 MHz system clock]
+    DIV --> TICK[PPU dot tick, 5.37 MHz]
+    TICK --> TIMING[nes_2c02_timing]
+    TICK --> CPUCLK[6502 clock: one edge per three dots]
 
     CPU[mos_6502] --> MAP[nes_cpu_map]
     MAP --> RAM[2 KB internal RAM]
@@ -409,7 +411,7 @@ from elaboration results.
 | FPGA | Cyclone IV E `EP4CE6E22C8` |
 | Quartus | 18.0.0 Build 614 Standard Edition |
 | Board clock | 50 MHz (`20.000 ns`) |
-| Generated CPU clock | 25 MHz (board clock divided by 2) |
+| Generated clocks | 25 MHz system clock (board clock / 2: PPU timing, VGA); CPU clock one rising edge per three PPU dots, 1.79 MHz on average (since 2026-11-28, `BUG-063`; the recorded elaboration predates it, when the CPU ran on the 25 MHz clock) |
 | Analysis and elaboration | Successful (recorded with `make synth_check`, which the board Makefile no longer defines) |
 | Logic elements / registers / memory bits / multipliers | Unavailable until synthesis reaches Partition Merge |
 | Setup slack / hold slack / Fmax | Unavailable until fit and TimeQuest complete |
@@ -713,8 +715,8 @@ not substitute for game-level compatibility or target-hardware qualification.
 
 | Gate | Production Risk Still Open | Required Evidence |
 | --- | --- | --- |
-| W: System Golden Parity | Closed 2026-11-28. A divergence inside the CPU shows at the next bus event, not on the cycle it happens; the bus debug window covers the gap. The goldens record a core with `BUG-063` and `BUG-064`, so fixing either means re-recording them. | None for the gate; re-record with `make nes_gate_w_record` after each reviewed timing change. |
-| X: Public Conformance | Repository fixtures do not establish broad compatibility with licensed public CPU/APU/PPU and mapper suites or known games, and `BUG-063` and `BUG-064` would fail most timing tests today. | Recorded ROM provenance, expected signatures, repeatable commands, and no unreviewed failures. |
+| W: System Golden Parity | Closed 2026-11-28. A divergence inside the CPU shows at the next bus event, not on the cycle it happens; the bus debug window covers the gap. The goldens record a core with `BUG-064`, so fixing it means re-recording them. | None for the gate; re-record with `make nes_gate_w_record` after each reviewed timing change. |
+| X: Public Conformance | Repository fixtures do not establish broad compatibility with licensed public CPU/APU/PPU and mapper suites or known games, and `BUG-064` would fail the CPU timing tests today. | Recorded ROM provenance, expected signatures, repeatable commands, and no unreviewed failures. |
 | Y: Reproducible CI and Coverage | Several ROM-dependent and board flows still rely on local generated artifacts and manually selected targets. | Clean-checkout CI producing legal fixtures, running all prior gates, publishing logs/coverage, and mapping every hardware quirk to evidence. |
 | Z: FPGA Qualification | Current post-U fit, timing, resources, audio output, controller input, and sustained video behavior are unverified on every supported board. | Reproducible synthesis/fit/STA reports and hardware captures for each supported target, with deviations documented as compatibility limits. |
 
@@ -773,3 +775,4 @@ and board evidence; analysis/elaboration alone is not closure.
 | 2026-11-01 | (pending) | 2C02 Native Raster/BUG-012 | Corrected the attribute fetch address to 12 bits, placing the attribute table at page offset `0x3C0` with the coarse-tile quadrant offset. Sprite-0 hit now requires the pipelined visible signal and a dot from 1 through 255, excluding x=255 and post-visible dots. The renderer test checks the `0x3C0` base, opaque overlaps at dots 256-263 and on vblank scanline 240, and the absence of hits there. `make -C iadtm_ip/units/consoles/nes verilator_all TOPS=nes_2c02_background` passes under Verilator 5.052. `BUG-012` is removed from `ISSUES.md`. |
 | 2026-11-01 | (pending) | ASIC Preparation | `nes_ppu_regs.sv` clears OAM in its reset loop with nonblocking assignments (it used blocking `=` inside the clocked block), so `make librelane_prepare` passes. The `nes_ppu_regs` bench and the Cmod A7 `nes_ppu_regs_check` pass. Part of VER-018. |
 | 2026-11-28 | f386c443 | Gate W: System Golden Parity / BUG-062 | CPU reads of work RAM returned the byte from two cycles earlier: `nes_cpu_map` registered the read address and `nes_cpu_ram` registered the data, while the 6502 core takes read data in the cycle it drives the address. Programs that read RAM back, and every `RTI`, went wrong; no fixture read RAM, so nothing failed. Work RAM now reads and writes on the falling edge of the CPU clock with the unregistered bus address, and OAM DMA latches the byte in its get cycle instead of relying on the two-cycle delay. Added the CPU-cycle-stamped event trace and bus debug window to `nes_fpga_rom_tb`, a sample-by-sample Gate U audio window, the `gate_w_system.s` fixture and `nes_gate_w_system_check`, and a same-cycle RAM read check to `nes_oam_dma_tb`; Gate W is complete. Opened `BUG-063` (CPU-to-PPU clock ratio) and `BUG-064` (6502 bus-cycle sequences). |
+| 2026-11-28 | (pending) | CPU/PPU Clock Ratio / BUG-063 | The CPU ran one cycle per 25 MHz system clock while the PPU advanced 0.215 dots per clock, about 14 times too fast against the PPU (a frame was about 416,000 CPU cycles). `nes.sv` now keeps the PPU dot tick, `nes_2c02_timing` and the VGA renderer on the 25 MHz system clock and derives the CPU clock from the dot tick, one rising edge per three dots (1.79 MHz on average); the CPU side (the 6502 and `nes_cpu_map` with the APU, DMA, mappers and work RAM) runs on it and leaves reset after three of its edges. A frame is 29,781 CPU cycles. `nes_fpga_rom_tb` captures pixels on the system clock; the Gate W goldens are re-recorded (the smoke ROM's PC/opcode stream is unchanged; the MMC3 scanline IRQ now arrives at CPU cycle 789, not 1,498), and `nes_trace_parity_check`'s fetch and write minimums are scaled to the real CPU rate. |

@@ -21,7 +21,7 @@
 ; until the simulation ends. A failed self-check writes $EE to $000F.
 ; Built with the mmc3_gate_r.cfg memory map (mapper 4, 32 KB PRG, 8 KB CHR).
 
-FRAMES      = 2           ; a frame is ~416,000 CPU cycles here (BUG-063)
+FRAMES      = 2
 DONE_VALUE  = $57           ; "W"
 IRQ_LINE    = $20           ; MMC3 latch: IRQ about 32 scanlines into the frame
 
