@@ -12,7 +12,8 @@
 # tool      VCS: not installed
 # update    2026-11-27: --only ( questa_all|^iadtm_ip/units/cpu/ricoh_5a22 regression)$, 37 rows, at 0341f89d plus uncommitted changes to iadtm_ip/tools/regression_baseline.tsv, iadtm_ip/tools/regression_targets.txt, iadtm_ip/units/cpu/ricoh_5a22/sw/build_tb.sh on DESKTOP-AEVN4QH, 24 cores, --jobs 1, --timeout 1800
 # update    2026-11-27: --only ^iadtm_ip/units/axim/axim_fifo verilator_all$, 1 row, at 945ce957 plus uncommitted changes to iadtm_ip/units/axim/axim_fifo/hvl/axim_fifo_tb.sv on DESKTOP-AEVN4QH, 24 cores, --jobs 1, --timeout 1800
-# totals    190 PASS, 3 FAIL, 0 TIMEOUT, 22 NO_BENCH
+# update    2026-11-27: --only ^iadtm_ip/units/consoles/tg16 verilator_all$, 1 row, at 72f6e37d plus uncommitted changes to iadtm_ip/units/consoles/tg16/hvl/reference/huc6280_system_smoke.trace, iadtm_ip/units/consoles/tg16/hvl/tg16_hucard_compat_tb.sv on DESKTOP-AEVN4QH, 24 cores, --jobs 1, --timeout 1800
+# totals    191 PASS, 2 FAIL, 0 TIMEOUT, 22 NO_BENCH
 # status	target	path	seconds	evidence
 PASS	check	iadtm_asic/IADTM_1000	1	[VERILATOR] OK
 NO_BENCH	verilator_all	iadtm_fpga/altera/cyclone_iv/a-e4gx75	0	TOPS is empty
@@ -111,7 +112,7 @@ PASS	verilator_all	iadtm_ip/units/consoles/ng	123	[ng_zmc_tb] PASS: zmc_reset, z
 PASS	sim	iadtm_ip/units/consoles/ps1	46	PASS: system_trace: 44/44 programs match the R3000A reference model
 PASS	verilator_all	iadtm_ip/units/consoles/sms	7	PASS: ROM fetch observed and video outputs toggled.
 PASS	check	iadtm_ip/units/consoles/snes	18	snes_ppu_sys_tb: 43 PASS, 0 FAIL
-FAIL	verilator_all	iadtm_ip/units/consoles/tg16	68	%Error: /NAS/users/kgilsdorf/IADTM/iadtm_ip/units/consoles/tg16/hvl/tg16_hucard_compat_tb.sv:52: Verilog $stop
+PASS	verilator_all	iadtm_ip/units/consoles/tg16	62	[PASS] tg16_wram_mirror_tb
 PASS	verilator_avalon_smoke	iadtm_ip/units/cpu/aor3000	0	[aor3000_avalon_smoke_tb] PASS: reset-vector Avalon fetch observed
 PASS	gate1	iadtm_ip/units/cpu/huc_6280	2	[PASS] huc_6280_regs_tb
 PASS	gate11	iadtm_ip/units/cpu/huc_6280	9	[PASS] huc_6280_gate11_tb
