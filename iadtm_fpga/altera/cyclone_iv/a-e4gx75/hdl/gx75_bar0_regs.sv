@@ -29,6 +29,13 @@
 //                       [2] phase stepping, [13:8] capture phase reached
 //      0x2030           BAR2 page [1:0]: DDR2 address bits [29:28] seen through BAR2
 //      0x2038           CPU control [0] run (0 holds the CPU in reset; 1 after reset)
+//      0x2040           Transceiver TX analog settings (gx75_gxb_analog), all four lanes:
+//                       write [2:0] VOD, [12:8] pre-emphasis (after reset 4 and 0:
+//                       gx75_gxb_analog applies them when the core leaves reset); a
+//                       later write with [16] set applies them (write_all), [17]
+//                       reads the lanes back.
+//                       Read: [39:0] gx75_gxb_analog status, [50:48] VOD and
+//                       [60:56] pre-emphasis requested
 //      0x3000 - 0x31F8  CPU mailbox: slot k holds word k (bits [31:0]; [63:32] read 0)
 //      0x2100 - 0x21F8  DDR2 status vector, word k = i_ddr_status[64k +: 64] (read only
 //                       after the operation finishes: not synchronized)
@@ -70,6 +77,11 @@ module gx75_bar0_regs
     output reg  [5:0]  o_ddr_phase,             // Capture-phase target
     output reg  [1:0]  o_ddr_page,              // BAR2 page
     output reg         o_cpu_run,               // CPU out of reset
+    output reg  [2:0]  o_gxb_vod,               // TX VOD request (quasi-static)
+    output reg  [4:0]  o_gxb_preemp,            // TX pre-emphasis request (quasi-static)
+    output reg         o_gxb_wr_tgl,            // Toggle: apply the TX settings
+    output reg         o_gxb_rd_tgl,            // Toggle: read the TX settings back
+    input  wire [39:0] i_gxb_status,            // gx75_gxb_analog status (50 MHz domain)
     output wire [5:0]  o_mb_addr,               // Mailbox word address
     output wire        o_mb_we,                 // Mailbox write
     output wire [31:0] o_mb_wdata,              // Mailbox write data
@@ -99,6 +111,7 @@ module gx75_bar0_regs
     reg  [7:0]  r_ev_s1, r_ev_s2;               // Events, synchronized (Gray)
     reg  [7:0]  r_st_s1, r_st_s2;               // DDR2 state, synchronized
     reg  [5:0]  r_ph_s1, r_ph_s2;               // Phase reached, synchronized
+    reg  [39:0] r_gxb_s1, r_gxb_s2;             // Transceiver status, synchronized
     reg  [7:0]  w_ev_bin;
     wire        w_ram  = (i_address[15:12] == 4'h0);
 
@@ -147,6 +160,11 @@ module gx75_bar0_regs
             o_ddr_phase     <= 6'd46;
             o_cpu_run       <= 1'b1;
             o_ddr_page      <= 2'd0;
+            o_gxb_vod       <= 3'd4;
+            o_gxb_preemp    <= 5'd0;
+            o_gxb_wr_tgl    <= 1'b0;
+            o_gxb_rd_tgl    <= 1'b0;
+            r_gxb_s1 <= 40'd0; r_gxb_s2 <= 40'd0;
             o_ddr_run_tgl   <= 1'b0;
             o_ddr_op_tgl    <= 1'b0;
             r_ev_s1 <= 8'd0; r_ev_s2 <= 8'd0;
@@ -158,6 +176,7 @@ module gx75_bar0_regs
             r_ev_s1 <= i_ddr_events;    r_ev_s2 <= r_ev_s1;
             r_st_s1 <= i_ddr_state;     r_st_s2 <= r_st_s1;
             r_ph_s1 <= i_ddr_phase_now; r_ph_s2 <= r_ph_s1;
+            r_gxb_s1 <= i_gxb_status;   r_gxb_s2 <= r_gxb_s1;
             o_readdatavalid <= i_read;
             if (i_read) begin
                 r_sel_ram <= w_ram;
@@ -177,6 +196,7 @@ module gx75_bar0_regs
                     13'h0405: r_reg_q <= {50'd0, r_ph_s2, 5'd0, r_st_s2[2:0]};
                     13'h0406: r_reg_q <= {62'd0, o_ddr_page};
                     13'h0407: r_reg_q <= {63'd0, o_cpu_run};
+                    13'h0408: r_reg_q <= {3'd0, o_gxb_preemp, 5'd0, o_gxb_vod, 8'd0, r_gxb_s2};
                     default:  r_reg_q <= (i_address[15:8] == 8'h21) ?
                                          i_ddr_status[64*i_address[7:3] +: 64] :
                                          64'hDEAD_BEEF_DEAD_BEEF;
@@ -199,6 +219,12 @@ module gx75_bar0_regs
                     o_ddr_page <= i_writedata[1:0];
                 if ((i_address[15:3] == 13'h0407) && i_byteenable[0])
                     o_cpu_run <= i_writedata[0];
+                if (i_address[15:3] == 13'h0408) begin
+                    if (i_byteenable[0]) o_gxb_vod    <= i_writedata[2:0];
+                    if (i_byteenable[1]) o_gxb_preemp <= i_writedata[12:8];
+                    if (i_byteenable[2] && i_writedata[16]) o_gxb_wr_tgl <= ~o_gxb_wr_tgl;
+                    if (i_byteenable[2] && i_writedata[17]) o_gxb_rd_tgl <= ~o_gxb_rd_tgl;
+                end
                 if ((i_address[15:3] == 13'h0404) && i_byteenable[0]) begin
                     if (i_writedata[0]) o_ddr_run_tgl <= ~o_ddr_run_tgl;
                     if (i_writedata[1]) o_ddr_op_tgl  <= ~o_ddr_op_tgl;

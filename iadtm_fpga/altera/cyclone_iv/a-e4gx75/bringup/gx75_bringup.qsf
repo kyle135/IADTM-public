@@ -28,6 +28,7 @@ set_global_assignment -name SDC_FILE gx75_bringup.sdc
 set_global_assignment -name SYSTEMVERILOG_FILE ../hdl/gx75_jtag_debug.sv
 set_global_assignment -name SYSTEMVERILOG_FILE ../hdl/gx75_clk_meter.sv
 set_global_assignment -name SYSTEMVERILOG_FILE ../hdl/gx75_bar0_regs.sv
+set_global_assignment -name SYSTEMVERILOG_FILE ../hdl/gx75_gxb_analog.sv
 set_global_assignment -name SYSTEMVERILOG_FILE ../hdl/gx75_pcie_pll.sv
 set_global_assignment -name SYSTEMVERILOG_FILE ../hdl/gx75_ddr2_pll.sv
 set_global_assignment -name SYSTEMVERILOG_FILE ../hdl/gx75_ddr2_controller.sv
@@ -105,7 +106,7 @@ set_global_assignment -name SYSTEMVERILOG_FILE ../../../../../iadtm_ip/units/cpu
 set_global_assignment -name SYSTEMVERILOG_FILE ../../../../../iadtm_ip/units/cpu/mips32_1/coprocessor_1/hdl/coprocessor_1_hdl_pkg.sv
 set_global_assignment -name SYSTEMVERILOG_FILE ../../../../../iadtm_ip/units/math/fixed_point/add/hdl/carry_look_ahead_generator.sv
 set_global_assignment -name SYSTEMVERILOG_FILE ../hdl/gx75_bringup_top.sv
-set_global_assignment -name VERILOG_FILE ../ip/pcie_avmm/altgxb_reconfig.v
+set_global_assignment -name VERILOG_FILE ../ip/pcie_avmm/gx75_gxb_reconfig.v
 set_global_assignment -name QIP_FILE ../ip/pcie_avmm/gx75_pcie/synthesis/gx75_pcie.qip
 
 # Clocks: single-ended 3.3 V oscillators through 27R series resistors

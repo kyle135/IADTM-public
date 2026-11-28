@@ -1,0 +1,29 @@
+# clearbox parameters for gx75_gxb_reconfig.v (ALTGX_RECONFIG with offset
+# cancellation plus TX analog controls on all four channels).
+# Regenerate: make gxb-reconfig
+BASE_PORT_WIDTH=4
+READ_BASE_PORT_WIDTH=4
+CBX_BLACKBOX_LIST=-lpm_mux
+ENABLE_CHL_ADDR_FOR_ANALOG_CTRL=FALSE
+DEVICE_FAMILY="Cyclone IV GX"
+NUMBER_OF_CHANNELS=4
+NUMBER_OF_RECONFIG_PORTS=1
+ENABLE_BUF_CAL=true
+RECONFIG_FROMGXB_WIDTH=5
+RECONFIG_TOGXB_WIDTH=4
+TX_PREEMP_PORT_WIDTH=5
+CBX_FILE=gx75_gxb_reconfig.v
+offset_cancellation_reset
+reconfig_clk
+reconfig_fromgxb
+reconfig_togxb
+reconfig_mode_sel
+busy
+write_all
+read
+data_valid
+error
+tx_vodctrl
+tx_preemp
+tx_vodctrl_out
+tx_preemp_out

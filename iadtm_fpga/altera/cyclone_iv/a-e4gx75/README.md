@@ -70,8 +70,9 @@ EEPROM is not wired to the FPGA (SDA/SCL only have pull-ups).
               +--> gx75_ddr2_pll --> 150 MHz clk0 / clk270 / stepped capture clock
 
  PCIe x4 <--> hard IP (gx75_pcie, Avalon-MM) --+-- BAR0 64 KiB --> gx75_bar0_regs
-                                               |     registers, scratch RAM, DDR2 control,
-                                               |     CPU run, mailbox (host side)
+       ^                                       |     registers, scratch RAM, DDR2 control,
+       +-- gx75_gxb_analog (offset cancel,     |     CPU run, TX settings, mailbox (host side)
+           TX VOD / pre-emphasis)              |
                                                +-- BAR2 256 MiB --> gx75_ddr2_port --+
                                                                                       |
  mips32_1x1 --+-- boot ROM 16 KiB, program RAM 128 KiB (gx75_ahb_ram)                |
@@ -99,6 +100,7 @@ Host (PCIe):
 | BAR0 `0x2000`-`0x2028` | DDR2 operation, configuration, capture phase, doorbell, state |
 | BAR0 `0x2030` | BAR2 page (DDR2 address bits [29:28]) |
 | BAR0 `0x2038` | CPU run (0 holds the CPU in reset) |
+| BAR0 `0x2040` | Transceiver TX settings: VOD, pre-emphasis, apply / read back (`gx75_gxb.py`) |
 | BAR0 `0x2100`-`0x21F8` | DDR2 status window |
 | BAR0 `0x3000`-`0x31F8` | Mailbox, 64 words (bits [31:0] of each 64-bit slot) |
 | BAR2 | 256 MiB of DDR2, page selected by BAR0 `0x2030` |
@@ -119,9 +121,9 @@ CPU (physical; kseg0/kseg1 add `0x8000_0000`/`0xA000_0000`):
 | --- | --- |
 | `hdl/` | Board RTL (`gx75_*`) |
 | `bringup/` | Quartus project, pin assignments and timing constraints |
-| `ip/pcie_avmm/` | Script for the PCIe Platform Designer system (`make pcie-ip`), `altgxb_reconfig.v` |
+| `ip/pcie_avmm/` | Script for the PCIe Platform Designer system (`make pcie-ip`); transceiver reconfiguration block `gx75_gxb_reconfig.v` and its clearbox parameters (`make gxb-reconfig`) |
 | `sw/fw/` | CPU firmware: boot ROM loader and demo program |
-| `sw/host/` | Linux host tools: `gx75_pcie.py`, `gx75_ddr2.py`, `gx75_cpu.py`, `gx75_jtag.py` |
+| `sw/host/` | Linux host tools: `gx75_pcie.py`, `gx75_ddr2.py`, `gx75_cpu.py`, `gx75_gxb.py`, `gx75_jtag.py` |
 | `sw/` (rest) | Legacy Windows PCIe driver collateral for the vendor image |
 | `doc/` | Schematics, pin map, datasheets and protocol references |
 
@@ -230,7 +232,8 @@ bridge: 4 KiB scratch RAM at `0x0000`, ID at `0x1000`
 `0x1010`, access counters at `0x1018`, and a read/write register at `0x1020`.
 [`hdl/gx75_pcie_pll.sv`](hdl/gx75_pcie_pll.sv) makes the 50 MHz calibration/
 reconfiguration and 125 MHz fixed clocks from the 25 MHz oscillator;
-`ip/pcie_avmm/altgxb_reconfig.v` (from the example) runs offset cancellation.
+the transceiver reconfiguration block (then `ip/pcie_avmm/altgxb_reconfig.v`
+from the example, now `gx75_gxb_analog`) runs offset cancellation.
 LED5 shows LTSSM L0 and LED7 blinks from the PCIe core clock.
 
 Results (2026-11-27): the image uses 4,107 LEs and meets timing. The link
@@ -344,17 +347,25 @@ Notes:
   the constraint names cell outputs with `-compatibility_mode`.
 - Without `XILINX_ISE` the CPU uses the configurable adder wrapper (`add.sv`),
   so the project lists it in addition to the ML505's sources.
-- Correctable PCIe errors (`HW-030`). The core now implements AER (capability
-  at `0x800`; correctable status at `0x810`). When the host streams BAR0 reads
-  while the CPU runs its DDR2 test, the card sets Replay Timer Timeout and
-  REPLAY_NUM Rollover (`0x1100`) in every 3 s trial; the link replays and no
-  data error has been seen. Either activity alone is clean: CPU DDR2 test with
-  the host silent, about 2.3 M BAR0 reads with the CPU idle or held, and 4 MiB
-  of BAR2 traffic. The BAR0 target does not matter (ID register, scratch RAM,
-  mailbox), and the card logs no receive errors (`RxErr`, `BadDLLP`), so its
-  completions most likely go unacknowledged at the root port. The next check
-  is the root port's AER status (`00:02.2`, its bits are latched from earlier
-  reloads and need clearing first).
+- Correctable PCIe errors (`HW-030`). The core implements AER (capability at
+  `0x800`; correctable status at `0x810`). With the generated transmitter
+  settings, host BAR0 reads streamed while the CPU runs its DDR2 test made the
+  card log Replay Timer Timeout and REPLAY_NUM Rollover (`0x1100`) in nearly
+  every 3 s trial, and the root port (`00:02.2`) logged RxErr, BadTLP and
+  BadDLLP: the card's transmitted symbols were corrupted. Either activity alone
+  was clean. `gx75_gxb_analog` (ALTGX_RECONFIG with analog controls) lets the
+  host set VOD and 1st post-tap pre-emphasis on all four lanes at run time
+  (`sw/host/gx75_gxb.py`). On that build, with settings interleaved, VOD 4
+  with pre-emphasis 1 (the generated value) failed 6 of 12 and 2 of 8 windows,
+  while pre-emphasis 0, 5 and 9 failed none (0 of 12, 0 of 8 each).
+  Pre-emphasis codes are sparse: 2-4 encode the same as 0. VOD code 6 drops
+  the link. The image now writes VOD 4, pre-emphasis 0 after offset
+  cancellation and after every PCIe core reset (a link-down restores the
+  generated values), and has shown no error since: 0 of 40, 0 of 48 and 0 of
+  130 windows (10 min), and six combined CPU and host DDR2 rounds. On this
+  build, though, pre-emphasis 1 no longer brings the errors back either (0 of
+  20 windows), so the setting may not be the whole cause; `HW-030` stays open
+  while the image is watched.
 - The slot select `r_cfg` in `gx75_ddr2_controller` is loaded with `r_t` = 0
   and sampled by the read-capture registers at `r_t` = 22; the SDC gives those
   paths two cycles (the AER build missed them by 72 ps at 150 MHz).
@@ -363,6 +374,6 @@ Notes:
 
 1. Make CVT multi-cycle in `mips32_1` (`BUG-060`) for a 25 MHz CPU; then the
    second core (`mips32_1x2`).
-2. Find the source of the correctable PCIe errors (`HW-030`): root-port AER
-   status next.
+2. Keep watching for correctable PCIe errors with the new TX settings
+   (`HW-030`).
 3. GPIO on the expansion header (`HW-002`).

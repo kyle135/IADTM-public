@@ -136,6 +136,10 @@ module gx75_bringup_top
     wire [3:0]   w_reconfig_togxb;
     wire [4:0]   w_reconfig_fromgxb;
     wire         w_reconfig_busy;
+    wire [2:0]   w_gxb_vod;
+    wire [4:0]   w_gxb_preemp;
+    wire         w_gxb_wr_tgl, w_gxb_rd_tgl;
+    wire [39:0]  w_gxb_status;
     wire [8:0]   w_test_out;
     wire [39:0]  w_test_in;
     wire [15:0]  w_bar0_address;
@@ -258,12 +262,18 @@ module gx75_bringup_top
         .o_clk_12m5 ( w_cpu_clk     ),
         .o_locked   ( w_pll_locked  ));
 
-    altgxb_reconfig u_reconfig
-    (   .offset_cancellation_reset ( ~w_pll_locked      ),
-        .reconfig_clk              ( w_clk_50m          ),
-        .reconfig_fromgxb          ( w_reconfig_fromgxb ),
-        .busy                      ( w_reconfig_busy    ),
-        .reconfig_togxb            ( w_reconfig_togxb   ));
+    gx75_gxb_analog u_gxb_analog
+    (   .i_clk              ( w_clk_50m          ),
+        .i_rst              ( ~w_pll_locked      ),
+        .i_core_rst_n       ( w_core_rst_n       ),
+        .i_vod              ( w_gxb_vod          ),
+        .i_preemp           ( w_gxb_preemp       ),
+        .i_wr_tgl           ( w_gxb_wr_tgl       ),
+        .i_rd_tgl           ( w_gxb_rd_tgl       ),
+        .o_status           ( w_gxb_status       ),
+        .i_reconfig_fromgxb ( w_reconfig_fromgxb ),
+        .o_reconfig_togxb   ( w_reconfig_togxb   ),
+        .o_busy             ( w_reconfig_busy    ));
 
     gx75_pcie u_pcie
     (   .bar0_m_waitrequest                      ( w_bar0_waitrequest    ),
@@ -546,6 +556,11 @@ module gx75_bringup_top
         .o_ddr_phase     ( w_ddr_phase_target   ),
         .o_ddr_page      ( w_ddr_page           ),
         .o_cpu_run       ( w_cpu_run            ),
+        .o_gxb_vod       ( w_gxb_vod            ),
+        .o_gxb_preemp    ( w_gxb_preemp         ),
+        .o_gxb_wr_tgl    ( w_gxb_wr_tgl         ),
+        .o_gxb_rd_tgl    ( w_gxb_rd_tgl         ),
+        .i_gxb_status    ( w_gxb_status         ),
         .o_mb_addr       ( w_mb_haddr           ),
         .o_mb_we         ( w_mb_hwe             ),
         .o_mb_wdata      ( w_mb_hwdata          ),
