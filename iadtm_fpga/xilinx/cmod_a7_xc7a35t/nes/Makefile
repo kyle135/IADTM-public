@@ -126,7 +126,7 @@ define NES_PRESERVE_GENERATED
 endef
 
 .PHONY: all build clean help \
-	nes_build nes_from_src nes_hello nes_color nes_color_video nes_bounce nes_bounce_video nes_level_a nes_level_a_plus nes_level_b nes_level_c nes_level_c_plus nes_level_d nes_level_d_plus nes_level_e nes_level_f nes_level_g nes_level_h nes_level_i nes_level_j nes_level_k nes_level_l nes_level_m nes_level_n nes_level_o nes_level_p nes_level_p_plus nes_level_q nes_gate_s_check nes_gate_t_check nes_gate_u_check nes_gate_v_check nes_gate_w_check nes_gate_w_state_check nes_gate_w_system_check nes_gate_w_record nes_sim_all nes_gate_u_window_check nes_compat_check nes_trace_parity_check nes_joypad_check nes_oam_check nes_oam_dma_check nes_dmc_dma_check nes_interrupt_check nes_ppu_regs_check nes_ppu_timing_check nes_four_screen_check nes_cart_persistence_check nes_rom nes_ci nes_sim nes_sim_smoke nes_sim_video nes_sprite_check nes_audio_check nes_cart_check nes_mapper1_check nes_mapper2_check nes_mapper3_check nes_mapper7_check nes_mapper4_integrated_check
+	nes_build nes_from_src nes_hello nes_color nes_color_video nes_bounce nes_bounce_video nes_level_a nes_level_a_plus nes_level_b nes_level_c nes_level_c_plus nes_level_d nes_level_d_plus nes_level_e nes_level_f nes_level_g nes_level_h nes_level_i nes_level_j nes_level_k nes_level_l nes_level_m nes_level_n nes_level_o nes_level_p nes_level_p_plus nes_level_q nes_gate_s_check nes_gate_t_check nes_gate_u_check nes_gate_v_check nes_gate_w_check nes_gate_w_state_check nes_gate_w_system_check nes_gate_w_record nes_sim_all nes_public_rom_check nes_gate_u_window_check nes_compat_check nes_trace_parity_check nes_joypad_check nes_oam_check nes_oam_dma_check nes_dmc_dma_check nes_interrupt_check nes_ppu_regs_check nes_ppu_timing_check nes_four_screen_check nes_cart_persistence_check nes_rom nes_ci nes_sim nes_sim_smoke nes_sim_video nes_sprite_check nes_audio_check nes_cart_check nes_mapper1_check nes_mapper2_check nes_mapper3_check nes_mapper7_check nes_mapper4_integrated_check
 
 nes_dislplay: fpga_display
 
@@ -453,6 +453,42 @@ nes_gate_w_system_check:
 			+event_trace=$(NES_GATE_W_SYSTEM_TRACE) \
 			+expected_frame_crc32=$$frame_crc32 +expected_nmi_edges=$$nmi_edges +expected_irq_edges=$$irq_edges; \
 	fi
+
+# nes_public_rom_check: Gate X, one public test ROM. The ROM's generated
+# headers and PRG image go to NES_PUBLIC_DIR (absolute paths, that directory
+# ahead of hdl/ on the include path), so runs of different ROMs do not touch
+# the tracked headers or each other and can run in parallel. The bench judges
+# the result by NES_PUBLIC_PROTOCOL (6000, f8, screen or nestest; see GATE_X
+# in hvl/nes_fpga_rom_tb.sv) and gives up after NES_PUBLIC_FRAMES frames of
+# about 832,000 board cycles. run_gate_x.py drives it over the whole suite.
+NES_PUBLIC_ROM ?=
+NES_PUBLIC_PROTOCOL ?= 6000
+NES_PUBLIC_FRAMES ?= 600
+NES_PUBLIC_NAME ?= $(basename $(notdir $(NES_PUBLIC_ROM)))
+NES_PUBLIC_DIR ?= $(IADTM_CONSOLE_DIR)/sw/out/public/$(NES_PUBLIC_NAME)
+NES_PUBLIC_ARGS ?=
+NES_PUBLIC_SIM_SRCS := $(NES_FULL_CART_SIM_SRCS) $(IADTM_CONSOLE_DIR)/hdl/nes_mapper7.sv
+nes_public_rom_check:
+	@set -e; \
+	if [[ ! -f "$(NES_PUBLIC_ROM)" ]]; then \
+		echo "ERROR: NES_PUBLIC_ROM='$(NES_PUBLIC_ROM)' not found (python3 $(IADTM_CONSOLE_DIR)/sw/nes_tools/fetch_test_roms.py)"; \
+		exit 2; \
+	fi; \
+	mkdir -p "$(NES_PUBLIC_DIR)"; \
+	python3 $(NES_ROM_GEN) "$(abspath $(NES_PUBLIC_ROM))" --absolute-paths \
+		--output "$(NES_PUBLIC_DIR)/nes_cart_data.svh" --manifest "$(NES_PUBLIC_DIR)/rom_manifest.txt"; \
+	if ! CCACHE_DISABLE=1 $(VERILATOR_DIRECT) -sv $(VERILATOR_TIMING) -Wno-fatal \
+		--top-module nes_fpga_rom_tb --Mdir "$(NES_PUBLIC_DIR)/obj" \
+		-I"$(NES_PUBLIC_DIR)" -I$(IADTM_CONSOLE_DIR)/hdl --binary -o Vpublic \
+		$(NES_PUBLIC_SIM_SRCS) > "$(NES_PUBLIC_DIR)/build.log" 2>&1; then \
+		tail -n 30 "$(NES_PUBLIC_DIR)/build.log"; \
+		echo "FAIL: build of $(NES_PUBLIC_NAME)"; \
+		exit 1; \
+	fi; \
+	reset_vector=$$(sed -n 's/^reset_vector=0x//p' "$(NES_PUBLIC_DIR)/rom_manifest.txt" | head -n1); \
+	"$(NES_PUBLIC_DIR)/obj/Vpublic" +public_rom=$(NES_PUBLIC_PROTOCOL) \
+		+sim_cycles=$$(( $(NES_PUBLIC_FRAMES) * 832000 )) +expected_reset_vector=$$reset_vector \
+		+bmp_file=$(NES_PUBLIC_DIR)/frame.ppm $(NES_PUBLIC_ARGS)
 
 # nes_gate_w_record: (re)generate the Gate W golden state trace + manifest
 # (frame CRC32, NMI/IRQ edge counts) from the deterministic smoke ROM. Run

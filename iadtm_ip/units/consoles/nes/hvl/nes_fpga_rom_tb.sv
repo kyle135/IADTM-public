@@ -25,6 +25,9 @@
 //   +record_event_trace=path          write the observed event trace instead of comparing (Gate W regen)
 //   +event_trace_min_adr=XXXX         lowest CPU write address logged as an event (default 2000)
 //   +debug_bus_from=N +debug_bus_to=M print every CPU bus cycle in that CPU-cycle window
+//   +public_rom=PROTOCOL              Gate X: run a public test ROM and judge its result
+//                                     (6000, f8, screen or nestest; see GATE_X below)
+//   +nestest_log=path                 nestest expected states (nestest_log_to_hex.py output)
 //                                     (needs +event_trace or +record_event_trace)
 // ============================================================================
 
@@ -330,7 +333,7 @@ module nes_fpga_rom_tb;
             event_fetch_count = 32'd0;
             event_prev_valid  = 1'b0;
             for (int i = 0; i < 64; i++) event_last_read_valid[i] = 1'b0;
-        end else if (event_trace_record || event_trace_compare) begin
+        end else if (event_trace_record || event_trace_compare || public_enabled) begin
             state = event_state();
             // PPU registers $2000-$3FFF (eight, mirrored) and $4000-$401F.
             io_index = -1;
@@ -364,7 +367,7 @@ module nes_fpga_rom_tb;
     end : GATE_W_EVENT_TRACE
 
     always @(posedge dut.w_cpu_clk) begin
-        if (mapper4_irq_ack_pending) begin
+        if (require_mapper4_integration && mapper4_irq_ack_pending) begin
             if (!dut.w_cpu_irq_n)
                 $fatal(1, "FAIL: MMC3 IRQ did not deassert one cycle after $E000 acknowledge");
             mapper4_irq_ack_pending = 1'b0;
@@ -455,7 +458,8 @@ module nes_fpga_rom_tb;
                 24'h000442: mapper4_milestones[2] = 1'b1;
                 24'h000543: mapper4_milestones[3] = 1'b1;
                 24'h000644: mapper4_milestones[4] = 1'b1;
-                24'h000FEE: $fatal(1, "FAIL: MMC3 Gate R ROM reported a bank-window mismatch");
+                24'h000FEE: if (require_mapper4_integration)
+                                $fatal(1, "FAIL: MMC3 Gate R ROM reported a bank-window mismatch");
                 default: begin
                 end
             endcase
@@ -477,6 +481,238 @@ module nes_fpga_rom_tb;
             endcase
         end
     end
+
+
+    // =========================================================================
+    // GATE_X: public test ROMs (+public_rom=PROTOCOL)
+    // =========================================================================
+    // The run ends when the ROM reports, and the verdict follows PROTOCOL:
+    //   6000     blargg's newer shell: $6001-$6003 = DE B0 61, text from
+    //            $6004, and a status byte at $6000 ($80 running, $81 press
+    //            reset, below $80 the result: 0 passes).
+    //   f8       blargg's 2005 shell: the result code is zero-page $F8 (1
+    //            passes) when the ROM reaches its final loop.
+    //   screen   the nametable text (blargg's console writes ASCII as tiles)
+    //            says "PASSED" and not "FAIL" when the ROM reaches its final
+    //            loop.
+    //   code01   blargg's 2005 PPU and APU tests print only a result code;
+    //            the screen shows "$01" (all passed) at the final loop.
+    //   nestest  every instruction fetch matches nestest.log's PC, A, X, Y,
+    //            P and SP through the official-opcode section, and its CPU
+    //            cycle count; zero page $02 and $03 end at 0. P is compared
+    //            without bits 4 and 5: a 6502 has no flip-flops there (PHP and
+    //            BRK push 1 in bit 4, IRQ and NMI 0; bit 5 is always 1) and
+    //            the log shows 0 and 1, while this core's register keeps what
+    //            PLP or RTI pulled.
+    // The final loop is a JMP to itself fetched three times running with the
+    // I flag set and PPUCTRL bit 7 clear, which is how these shells stop; a
+    // JMP-to-self that waits for an interrupt does not count. Every run
+    // prints all the evidence (status, text, $F8, screen) whatever PROTOCOL
+    // is, so a log shows what the ROM reported.
+    bit          public_enabled;
+    string       public_protocol;
+    reg  [7:0]   blargg_sig [0:2];
+    reg  [7:0]   blargg_status;
+    bit          blargg_status_seen;
+    reg  [7:0]   blargg_text [0:1023];
+    int          blargg_text_len;
+    int          public_resets;
+    bit          public_reset_pending;
+    reg  [15:0]  public_prev_pc;
+    reg  [7:0]   public_prev_op;
+    int          public_self_loops;
+    bit          public_done;
+    // nestest
+    typedef struct packed { logic [15:0] pc; logic [7:0] a, x, y, p, sp; logic [31:0] cyc; } nestest_state_t;
+    nestest_state_t nestest_expected [$];
+    int          nestest_index;
+    int          nestest_cycle_base;
+    int          nestest_first_cycle_mismatch;
+    string       nestest_cycle_note;
+
+    function automatic bit blargg_signature_ok();
+        return (blargg_sig[0] == 8'hDE) && (blargg_sig[1] == 8'hB0) && (blargg_sig[2] == 8'h61);
+    endfunction
+
+    function automatic string blargg_text_string();
+        string text;
+        text = "";
+        for (int i = 0; (i < blargg_text_len) && (i < 1024); i++) begin
+            if (blargg_text[i] == 8'h00)
+                break;
+            text = {text, string'(blargg_text[i])};
+        end
+        return text;
+    endfunction
+
+    // Nametable 0 as text: tiles $20-$7E are blargg's ASCII font.
+    function automatic string screen_text();
+        string text;
+        string line;
+        bit    blank;
+        text = "";
+        for (int row = 0; row < 30; row++) begin
+            line  = "";
+            blank = 1'b1;
+            for (int col = 0; col < 32; col++) begin
+                automatic logic [7:0] tile = dut.u_nes_vga_bg_test.r_nametable[row * 32 + col];
+                if ((tile >= 8'h20) && (tile < 8'h7F)) begin
+                    line = {line, string'(tile)};
+                    if (tile != 8'h20)
+                        blank = 1'b0;
+                end else begin
+                    line = {line, " "};
+                end
+            end
+            if (!blank)
+                text = {text, line, "\n"};
+        end
+        return text;
+    endfunction
+
+    function automatic string upper(input string text);
+        string result;
+        result = text;
+        for (int i = 0; i < result.len(); i++)
+            if ((result[i] >= "a") && (result[i] <= "z"))
+                result[i] = result[i] - 8'd32;
+        return result;
+    endfunction
+
+    function automatic bit contains(input string haystack, input string needle);
+        if (needle.len() == 0)
+            return 1'b1;
+        for (int i = 0; i + needle.len() <= haystack.len(); i++)
+            if (haystack.substr(i, i + needle.len() - 1) == needle)
+                return 1'b1;
+        return 1'b0;
+    endfunction
+
+    task automatic public_report(input string reason);
+        string screen;
+        string text;
+        logic [7:0] zp_f8;
+        bit    passed;
+        screen = screen_text();
+        text   = blargg_text_string();
+        zp_f8  = dut.u_nes_cpu_map.u_cpu_ram.mem[11'h0F8];
+        $display("GATE_X: protocol=%s reason=%s cpu_cycles=%0d resets=%0d", public_protocol, reason,
+                 event_cpu_cycle, public_resets);
+        $display("GATE_X: $6000 signature=%02h%02h%02h status=%02h%s", blargg_sig[0], blargg_sig[1],
+                 blargg_sig[2], blargg_status, blargg_status_seen ? "" : " (never written)");
+        $display("GATE_X: $6004 text:\n%s", text);
+        $display("GATE_X: zero page $F8=%02h $02=%02h $03=%02h", zp_f8,
+                 dut.u_nes_cpu_map.u_cpu_ram.mem[11'h002], dut.u_nes_cpu_map.u_cpu_ram.mem[11'h003]);
+        $display("GATE_X: screen:\n%s", screen);
+        case (public_protocol)
+            "6000":    passed = blargg_signature_ok() && blargg_status_seen && (blargg_status == 8'h00);
+            "f8":      passed = (reason == "final loop") && (zp_f8 == 8'h01);
+            "screen":  passed = (reason == "final loop") && contains(upper(screen), "PASSED") &&
+                                !contains(upper(screen), "FAIL");
+            "code01":  passed = (reason == "final loop") && contains(screen, "$01");
+            "nestest": passed = (reason == "nestest log end") && (nestest_first_cycle_mismatch < 0) &&
+                                (dut.u_nes_cpu_map.u_cpu_ram.mem[11'h002] == 8'h00) &&
+                                (dut.u_nes_cpu_map.u_cpu_ram.mem[11'h003] == 8'h00);
+            default:   passed = 1'b0;
+        endcase
+        if (public_protocol == "nestest")
+            $display("GATE_X: nestest matched %0d/%0d states; %s", nestest_index, nestest_expected.size(),
+                     nestest_cycle_note);
+        public_done = 1'b1;
+        if (passed) begin
+            $display("PASS: public ROM (%s, %s)", public_protocol, reason);
+            $finish;
+        end else begin
+            $fatal(1, "FAIL: public ROM (%s, %s)", public_protocol, reason);
+        end
+    endtask
+
+    always @(posedge dut.w_cpu_clk) begin : GATE_X_MONITOR
+        if (public_enabled && rst_n && !public_done) begin
+            if (!dut.w_cpu_rd_wr_n) begin
+                if (dut.w_cpu_adr >= 16'h6001 && dut.w_cpu_adr <= 16'h6003)
+                    blargg_sig[dut.w_cpu_adr - 16'h6001] = dut.w_cpu_dat_o;
+                if (dut.w_cpu_adr >= 16'h6004 && dut.w_cpu_adr < 16'h6404) begin
+                    blargg_text[dut.w_cpu_adr - 16'h6004] = dut.w_cpu_dat_o;
+                    if (int'(dut.w_cpu_adr - 16'h6004) >= blargg_text_len)
+                        blargg_text_len = int'(dut.w_cpu_adr - 16'h6004) + 1;
+                end
+                if ((dut.w_cpu_adr == 16'h6000) && blargg_signature_ok()) begin
+                    blargg_status      = dut.w_cpu_dat_o;
+                    blargg_status_seen = 1'b1;
+                    if (dut.w_cpu_dat_o == 8'h81)
+                        public_reset_pending = 1'b1;
+                    else if ((dut.w_cpu_dat_o < 8'h80) && (public_protocol == "6000"))
+                        public_report("$6000 status");
+                end
+            end
+            if (dut.w_cpu_sync) begin
+                if ((dut.w_cpu_dat_i == 8'h4C) && (public_prev_op == 8'h4C) &&
+                    (dut.w_cpu_adr == public_prev_pc) &&
+                    dut.u_cpu.u_register_file.o_p[2] && !dut.w_ppu_ctrl[7])
+                    public_self_loops = public_self_loops + 1;
+                else
+                    public_self_loops = 0;
+                public_prev_pc = dut.w_cpu_adr;
+                public_prev_op = dut.w_cpu_dat_i;
+                if ((public_self_loops >= 3) && (public_protocol != "6000") &&
+                    (public_protocol != "nestest"))
+                    public_report("final loop");
+                if (public_protocol == "nestest")
+                    nestest_check();
+            end
+        end
+    end : GATE_X_MONITOR
+
+    // nestest: compare the state at each instruction fetch with the log line
+    // for that instruction. The log's registers are the values before the
+    // instruction runs, which is what the register file holds at its fetch.
+    task automatic nestest_check();
+        nestest_state_t want;
+        if (nestest_index >= nestest_expected.size()) begin
+            public_report("nestest log end");
+            return;
+        end
+        want = nestest_expected[nestest_index];
+        if (nestest_index == 0)
+            nestest_cycle_base = int'(event_cpu_cycle) - int'(want.cyc);
+        if ((dut.w_cpu_adr !== want.pc) ||
+            (dut.u_cpu.u_register_file.o_a  !== want.a) ||
+            (dut.u_cpu.u_register_file.o_x  !== want.x) ||
+            (dut.u_cpu.u_register_file.o_y  !== want.y) ||
+            ((dut.u_cpu.u_register_file.o_p & 8'hCF) !== (want.p & 8'hCF)) ||
+            (dut.u_cpu.u_register_file.o_sp !== want.sp)) begin
+            $display("GATE_X: nestest line %0d differs: expected PC:%04h A:%02h X:%02h Y:%02h P:%02h SP:%02h, got PC:%04h A:%02h X:%02h Y:%02h P:%02h SP:%02h",
+                     nestest_index + 1, want.pc, want.a, want.x, want.y, want.p, want.sp,
+                     dut.w_cpu_adr, dut.u_cpu.u_register_file.o_a, dut.u_cpu.u_register_file.o_x,
+                     dut.u_cpu.u_register_file.o_y, dut.u_cpu.u_register_file.o_p,
+                     dut.u_cpu.u_register_file.o_sp);
+            public_report("nestest register mismatch");
+            return;
+        end
+        if ((nestest_first_cycle_mismatch < 0) &&
+            (int'(event_cpu_cycle) - nestest_cycle_base != int'(want.cyc))) begin
+            nestest_first_cycle_mismatch = nestest_index;
+            $sformat(nestest_cycle_note,
+                     "cycle counts first differ at line %0d (PC %04h): log CYC:%0d, this core %0d",
+                     nestest_index + 1, want.pc, want.cyc, int'(event_cpu_cycle) - nestest_cycle_base);
+        end
+        nestest_index = nestest_index + 1;
+    endtask
+
+    // A ROM that writes $81 to $6000 asks for the reset button. Press it
+    // after about 100 ms (blargg's minimum) and keep RAM, as a console does.
+    always @(posedge clk) begin : GATE_X_RESET
+        if (public_enabled && public_reset_pending && !public_done) begin
+            public_reset_pending = 1'b0;
+            blargg_status_seen   = 1'b0;
+            repeat (5000000) @(posedge clk);
+            rst_n = 1'b0;
+            repeat (200) @(posedge clk);
+            rst_n = 1'b1;
+            public_resets = public_resets + 1;
+        end
+    end : GATE_X_RESET
 
     // =========================================================================
     // Main stimulus + pass/fail
@@ -618,10 +854,46 @@ module nes_fpga_rom_tb;
             event_trace_record = 1'b1;
         end
 
+        // Gate X: public test ROM mode.
+        public_enabled       = $value$plusargs("public_rom=%s", public_protocol);
+        public_done          = 1'b0;
+        public_resets        = 0;
+        public_reset_pending = 1'b0;
+        blargg_status        = 8'h00;
+        blargg_status_seen   = 1'b0;
+        blargg_text_len      = 0;
+        public_prev_pc       = 16'h0000;
+        public_prev_op       = 8'h00;
+        public_self_loops    = 0;
+        nestest_index        = 0;
+        nestest_cycle_base   = 0;
+        nestest_first_cycle_mismatch = -1;
+        nestest_cycle_note   = "cycle counts match the log";
+        for (int i = 0; i < 3; i++) blargg_sig[i] = 8'h00;
+        for (int i = 0; i < 1024; i++) blargg_text[i] = 8'h00;
+        if (public_enabled && (public_protocol == "nestest")) begin
+            string          nestest_path;
+            integer         nestest_fd;
+            nestest_state_t nestest_word;
+            if (!$value$plusargs("nestest_log=%s", nestest_path))
+                $fatal(1, "FAIL: +public_rom=nestest needs +nestest_log");
+            nestest_fd = $fopen(nestest_path, "r");
+            if (nestest_fd == 0)
+                $fatal(1, "FAIL: cannot open nestest_log file: %s", nestest_path);
+            while ($fscanf(nestest_fd, "%h\n", nestest_word) == 1)
+                nestest_expected.push_back(nestest_word);
+            $fclose(nestest_fd);
+            if (nestest_expected.size() == 0)
+                $fatal(1, "FAIL: nestest_log holds no states: %s", nestest_path);
+        end
+
         repeat (20) @(posedge clk);
         rst_n = 1'b1;
 
         repeat (sim_cycles) @(posedge clk);
+
+        if (public_enabled)
+            public_report("timeout");
 
         write_ppm(bmp_path);
 

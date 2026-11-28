@@ -38,6 +38,13 @@ def parse_args() -> argparse.Namespace:
         type=Path,
         help="Optional raw battery-backed 8 KiB PRG RAM image",
     )
+    parser.add_argument(
+        "--absolute-paths",
+        action="store_true",
+        help="Name the PRG and PRG RAM images by absolute path, for a build that "
+        "puts --output's directory ahead of hdl/ on the include path (one "
+        "directory per ROM, as nes_public_rom_check does)",
+    )
     return parser.parse_args()
 
 
@@ -132,6 +139,9 @@ def main() -> int:
 
     args.output.parent.mkdir(parents=True, exist_ok=True)
 
+    def image_name(path: Path) -> str:
+        return str(path.resolve()) if args.absolute_paths else path.name
+
     prg_hex_output = args.output.with_name("nes_prg_data.hex")
     prg_hex_output.write_text(
         "\n".join(f"{byte:02X}" for byte in raw_prg) + "\n", encoding="ascii"
@@ -167,8 +177,8 @@ def main() -> int:
         f"`define NES_CART_PRG_RAM_INIT {int(args.save_file is not None or has_trainer)}",
         # Bare names, so the tracked header is the same in every checkout. The images
         # sit beside nes_cart.sv and nes_prg_banks.sv, which resolve them there.
-        f'`define NES_CART_PRG_RAM_INIT_FILE "{prg_ram_hex_output.name}"',
-        f'`define NES_CART_PRG_INIT_FILE "{prg_hex_output.name}"',
+        f'`define NES_CART_PRG_RAM_INIT_FILE "{image_name(prg_ram_hex_output)}"',
+        f'`define NES_CART_PRG_INIT_FILE "{image_name(prg_hex_output)}"',
     ]
     args.output.write_text("\n".join(cart_lines) + "\n", encoding="ascii")
 

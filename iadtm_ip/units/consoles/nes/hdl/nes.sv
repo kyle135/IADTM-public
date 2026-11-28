@@ -290,7 +290,11 @@ module nes
         end
     end
 
-    always_ff @(posedge w_sys_clk) begin
+    // Reset synchronizer: asserts as soon as i_rst_n falls (the system clock
+    // divider stops while i_rst_n is low, so a synchronous clear would never
+    // see it and a second reset would not reach the CPU) and releases after
+    // two system clocks.
+    always_ff @(posedge w_sys_clk or negedge i_rst_n) begin
         if (!i_rst_n) begin
             r_rst_n_sync <= 2'b00;
         end else begin
