@@ -16,16 +16,16 @@ Recorded on 2026-11-08 at `c38acf67` from the console and board READMEs,
 [`ISSUES.md`](../../../ISSUES.md) and the regression baseline
 (`iadtm_ip/tools/regression_baseline.tsv`, run on 2026-11-04). Nothing was rerun
 for this summary. Maturity is the highest level on the
-[root README's scale](../../../README.md#evidence-based-maturity-levels) shown for
+[scale in `iadtm_ip/README.md`](../../README.md#unit-maturity-summary) shown for
 the current RTL; results for earlier revisions are given separately.
 
 No console has run on a physical board.
 
 | Console | CPU cores | Maturity of the current RTL | Board image | Open issues |
 | --- | --- | --- | --- | --- |
-| [NES](nes/README.md) | `mos_6502` | Simulation Verified: Levels A-Q and Gates R-V, Gate W partial | None builds | `HW-026`, `VER-032`, `HW-021`, `HW-027` |
+| [NES](nes/README.md) | `mos_6502` | Simulation Verified: Levels A-Q and Gates R-W | None builds | `HW-026`, `VER-032`, `BUG-064`, `HW-021`, `HW-027` |
 | [SMS](sms/README.md) | `zil_z80` | Simulation Verified: phases P0-P4 | Last fits predate the 2026-11-07 Z80 rework | `HW-009`, `HW-008`, `HW-027`, `FEAT-041` |
-| [TG16](tg16/README.md) | `huc_6280` | Synthesized (unit level, 2026-10-13); Gates A-M pass, the Gate N and O benches fail | None matches the current RTL | `VER-023`, `HW-025`, `FEAT-041` |
+| [TG16](tg16/README.md) | `huc_6280` | Synthesized (unit level, 2026-10-13); Gates A-O pass in simulation | None matches the current RTL | `HW-025`, `FEAT-041` |
 | [SNES](snes/README.md) | `ricoh_5a22`, `sony_spc700` | Timing Closed on the QMTECH EP4CGX150; Gates 10-14 complete | Built and timed, never run | `HW-028`, `HW-004`, `FEAT-035` |
 | [PS1](ps1/README.md) | `aor3000` (vendored, PS1 options) | Stub, apart from the CPU (Gate 1 trace suite) and memory smokes | None | `FEAT-040`, `HW-020` |
 | [Neo Geo](ng/README.md) | `mot_68000`, `zil_z80` | No RTL; Gate 0 (prerequisites) in progress | None | `FEAT-038`, `BUG-033`, `BUG-037` |
@@ -37,8 +37,9 @@ No console has run on a physical board.
   official-opcode bus timing and DMA alignment (Gate T), a sample-accurate APU
   (Gate U), mappers 0, 1, 2, 3, 4 and 7 with battery saves and four-screen VRAM
   (Gate V), and a native 2C02 path to a 256x240 framebuffer. `make
-  nes_gate_w_check` compares fetch trace, raster state, interrupt edges and frame
-  CRCs in one run.
+  nes_gate_w_check` compares four golden runs (CPU/PPU state, MMC3, the APU
+  window and a whole-system ROM) in one command, each naming the first
+  divergent CPU cycle (Gate W, 2026-11-28).
 - Regression: the unit's `verilator_all` and 19 of the 24 board targets pass in
   the 2026-11-04 baseline. The other five (Levels O and P, Gates R, V and W) stopped
   at elaboration there because the board Makefile left out `math_common_pkg`; with
@@ -46,9 +47,9 @@ No console has run on a physical board.
 - Board: none. Quartus 18.0 elaborates the EP4CE6 project but does not finish
   synthesis of `hdl/nes_vga_bg_test.sv`, ISE 14.7 stops in XST, and the Cmod A7
   has no NES wrapper. The EP4CE6 and XC3S250E fits on record predate Gates J-V.
-- Open: Gates W (one fused comparison), X (public conformance ROMs), Y
-  (clean-checkout CI) and Z (qualification). No public test suite or game has
-  been run.
+- Open: Gates X (public conformance ROMs), Y (clean-checkout CI runs every
+  check through Gate W; closes with X) and Z (qualification). No public test suite or game has been run. X's CPU timing
+  tests are blocked by `BUG-064` (6502 bus-cycle sequences).
 
 ### SMS
 
@@ -71,14 +72,13 @@ No console has run on a physical board.
 
 ### TG16
 
-- Verified in simulation (Gates A-M): HuC6280 system decode, mirrored WRAM, exact
+- Verified in simulation (Gates A-O): HuC6280 system decode, mirrored WRAM, exact
   clocking, two- and six-button and multitap controllers, the VDC with SATB and
   VRAM DMA, background and sprite renderers fed from the shared 64 KiB VRAM
   through a raster engine and line buffer, the VCE, the six-channel PSG,
   interrupt and bus quirks, and an integrated demo driven by CPU register
-  writes. The optional external cartridge bus passes `tg16_external_cart_tb`.
-- Failing: `tg16_hucard_compat` (Gate N) and `tg16_trace_parity` (Gate O),
-  tracked in `VER-023`.
+  writes, a HuCard bank and decode matrix (Gate N), and 512-fetch trace parity
+  (Gate O). The optional external cartridge bus passes `tg16_external_cart_tb`.
 - Board: none matches the current RTL. The unit completes `altera_synth` and
   `xilinx_synth` (2026-10-13). The EP4CE6 Quartus project was deleted on
   2026-09-07 (`25e40b63`), and its last fit (79% of the EP4CE6's LEs,

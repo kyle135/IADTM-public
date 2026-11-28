@@ -1,0 +1,93 @@
+name: nes_ci_gate
+
+# NES Gate Y: every NES simulation check from a clean checkout. Needs
+# Verilator 5.052 (the regression baseline's version; Ubuntu's 5.020 stops
+# with an internal error, "Multiple Write refs on LHS of NBA", on
+# nes_2c02_background.sv and nes_vga_bg_test.sv), built from its tag and
+# cached, plus Ubuntu's cc65 and Python 3. The ROM fixtures are assembled from
+# source by cc65; the check targets restore the tracked generated headers, and
+# a step fails if any tracked file changed.
+
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - 'iadtm_ip/units/consoles/nes/**'
+      - 'iadtm_fpga/xilinx/cmod_a7_xc7a35t/nes/**'
+      - 'iadtm_ip/units/cpu/mos_6502/hdl/**'
+      - 'iadtm_ip/units/math/hdl/**'
+      - 'iadtm_ip/units/math/fixed_point/**'
+      - 'iadtm_ip/inc/tools.mk'
+      - 'iadtm_fpga/inc/tools.mk'
+      - '.github/workflows/nes_ci_gate.yml'
+  pull_request:
+    paths:
+      - 'iadtm_ip/units/consoles/nes/**'
+      - 'iadtm_fpga/xilinx/cmod_a7_xc7a35t/nes/**'
+      - 'iadtm_ip/units/cpu/mos_6502/hdl/**'
+      - 'iadtm_ip/units/math/hdl/**'
+      - 'iadtm_ip/units/math/fixed_point/**'
+      - 'iadtm_ip/inc/tools.mk'
+      - 'iadtm_fpga/inc/tools.mk'
+      - '.github/workflows/nes_ci_gate.yml'
+
+jobs:
+  nes-gate:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    env:
+      VERILATOR_VERSION: v5.052
+      VERILATOR_ROOT_DIR: /home/runner/verilator
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Install dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y cc65 python3 git make autoconf g++ flex bison \
+            help2man perl libfl2 libfl-dev zlib1g zlib1g-dev ccache
+          cl65 --version
+
+      - name: Cache Verilator
+        id: verilator-cache
+        uses: actions/cache@v4
+        with:
+          path: ${{ env.VERILATOR_ROOT_DIR }}
+          key: verilator-${{ env.VERILATOR_VERSION }}-${{ runner.os }}-ubuntu-latest
+
+      - name: Build Verilator
+        if: steps.verilator-cache.outputs.cache-hit != 'true'
+        run: |
+          git clone --depth 1 --branch "$VERILATOR_VERSION" https://github.com/verilator/verilator.git /tmp/verilator-src
+          cd /tmp/verilator-src
+          autoconf
+          ./configure --prefix="$VERILATOR_ROOT_DIR"
+          make -j"$(nproc)"
+          make install
+
+      - name: Put Verilator on PATH
+        run: |
+          echo "$VERILATOR_ROOT_DIR/bin" >> "$GITHUB_PATH"
+          "$VERILATOR_ROOT_DIR/bin/verilator" --version
+
+      - name: NES unit benches
+        run: make -C iadtm_ip/units/consoles/nes verilator_all nes_mapper4_check
+
+      - name: NES board checks (Levels A-Q, Gates R-W, mappers, DMA, audio, cartridge)
+        run: make -C iadtm_fpga/xilinx/cmod_a7_xc7a35t/nes nes_sim_all
+
+      - name: Tracked files unchanged
+        run: |
+          git status --short --untracked-files=no
+          test -z "$(git status --porcelain --untracked-files=no)"
+
+      - name: Upload logs
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: nes-sim-logs
+          path: |
+            iadtm_ip/units/consoles/nes/sw/out/sim_all/*.log
+            iadtm_ip/units/consoles/nes/*.log
+          if-no-files-found: warn

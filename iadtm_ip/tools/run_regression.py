@@ -13,7 +13,8 @@ recipe runs it, and tools/regression_targets.txt adds the benches behind other t
 and is compared with tools/regression_baseline.tsv. An entry that passed there and does
 not pass now, or a failing entry the baseline does not list as failing, is a regression,
 and the run exits 1. Known failures (tracked in ISSUES.md) do not fail the run.
---update-baseline rewrites the baseline from this run (with --only, just those rows).
+--update-baseline rewrites the baseline from this run (with --only, just those rows, keeping
+the header and adding an "# update" line for the run).
 
 Entries in one directory run one after another; directories run in parallel (--jobs).
 The compile threads of all of them together (VERILATOR_BUILD_JOBS each) fit in the memory
@@ -55,10 +56,12 @@ FAILURE = re.compile(r'\[FAIL\]|\bFAIL(ED|URE)?\b|\bERROR\b|Error:|UVM_FATAL|UVM
                      r'Assertion failed|\$fatal|[Tt]ime ?out|TIMEOUT|[Mm]ismatch')
 ZERO_FAILURES = re.compile(r'\b0 FAIL|\bFAIL(ED|S)?\s*[:=]\s*0\b|fail=0\b', re.I)
 # A failure a bench reports while still exiting 0: a FAIL or error line, or a non-zero
-# failure count in a summary
+# failure count in a summary ("3 FAILED", not the label in "PASS: 574  FAIL: 0"). As in
+# tools.mk, a [FAIL] straight after another tag is not one: axim_master_bfm_tb checks that
+# the BFM it tests reports "[AXI_BFM][FAIL]" for an unexpected SLVERR
 REPORTED_FAILURE = re.compile(
-    r'^\s*(\[[^\]]*\]\s*)?(\[FAIL(ED)?\]|FAIL(ED)?\b|\*+\s*(FAIL|ERROR)|ERROR\b|%Error|Assertion failed)'
-    r'|\b[1-9]\d*\s+(FAIL(ED|S|URES?)?|ERRORS?)\b'
+    r'^\s*(\[[^\]]*\](?!\[FAIL)\s*)?(\[FAIL(ED)?\]|FAIL(ED)?\b|\*+\s*(FAIL|ERROR)|ERROR\b|%Error|Assertion failed)'
+    r'|\b[1-9]\d*\s+(FAIL(ED|S|URES?)?|ERRORS?)\b(?!\s*[:=])'
     r'|\b(FAIL(ED|S|URES)?|ERRORS?|fail(ed|s|ures)?|errors?)\s*[:=]\s*[1-9]'
     r'|UVM_(ERROR|FATAL)\s*:\s*[1-9]')
 SUMMARY = re.compile(r'summary|\bpass(ed)?\b|\bresult\b|UVM_ERROR\s*:\s*0\b|\bOK\b', re.I)
@@ -110,7 +113,11 @@ def has_recipe(directory, target):
                                 stdin=subprocess.DEVNULL)
     except subprocess.TimeoutExpired:
         return False
-    return result.returncode == 0 and f"Nothing to be done for '{target}'" not in result.stdout
+    if result.returncode:
+        # A Makefile that make cannot read (a missing include, say) is broken, not without
+        # a bench: run it, so it fails instead of dropping out of the regression unseen
+        return f"No rule to make target '{target}'" not in result.stderr
+    return f"Nothing to be done for '{target}'" not in result.stdout
 
 
 def discover(manifest):
@@ -194,7 +201,12 @@ def run_entry(entry, log_dir, timeout, env):
         entry.seconds = round(time.monotonic() - start)
         handle.write(f'\n[run_regression] exit {"timeout" if returncode is None else returncode}'
                      f' after {entry.seconds} s\n')
-    entry.status, entry.evidence = classify(returncode, entry.log.read_text(errors='replace'), timeout)
+    text = entry.log.read_text(errors='replace')
+    entry.status, entry.evidence = classify(returncode, text, timeout)
+    # A simulate stamp newer than its inputs makes make skip the run and exit 0
+    if re.search(rf"^make: Nothing to be done for '{re.escape(entry.target)}'", text, re.M):
+        entry.status = 'FAIL'
+        entry.evidence = f'make ran nothing: {entry.target} is up to date (remove its .*.timestamp)'
 
 
 def available_gb():
@@ -248,34 +260,55 @@ def probe(command, pattern=r'\d+\.\d+'):
 
 def tool_inventory():
     verilator_home = os.environ.get('VERILATOR_HOME', '/NAS/tools/verilator/5.052')
-    questa_home = os.environ.get('QUESTA_HOME', '/mnt/c/Microchip/Libero_SoC_2025.1/QuestaSim_Pro')
+    # The same default as iadtm_ip/inc/tools.mk: the Windows Questa 2021.1 when WSL sees it
+    questa_home = os.environ.get('QUESTA_HOME') or next(
+        (h for h in ('/mnt/c/questasim64_2021.1',) if os.path.exists(f'{h}/win64/vsim.exe')),
+        '/mnt/c/Microchip/Libero_SoC_2025.1/QuestaSim_Pro')
     vcs_home = os.environ.get('VCS_HOME', '/tools/synopsys/vcs/X-2025.06-SP2-1')
-    questa = f'{questa_home}/linux_x86_64/vsim'
+    questa = next((v for v in (f'{questa_home}/linux_x86_64/vsim', f'{questa_home}/win64/vsim.exe')
+                   if os.path.exists(v)), 'vsim')
     return [
         ('Verilator', probe([f'{verilator_home}/bin/verilator', '--version'])),
         ('Icarus Verilog', probe(['iverilog', '-V'])),
         ('Yosys', probe(['yosys', '-V'])),
         ('Vivado', probe(['vivado', '-version'], r'v\d{4}\.\d')),
         ('Quartus', probe(['quartus_sh', '--version'], r'^Version')),
-        ('Questa', probe([questa if os.path.exists(questa) else 'vsim', '-version'])),
+        ('Questa', probe([questa, '-version'])),
         ('VCS', probe([f'{vcs_home}/bin/vcs', '-ID'])),
     ]
 
 
-def write_baseline(path, entries, old, only, args):
-    rows = dict(old) if only else {}
+def write_baseline(path, entries, old, only, args, skip):
+    # A directory the manifest now skips drops its verilator_all row
+    rows = {k: r for k, r in old.items()
+            if not (k[1] == DEFAULT_TARGET and k[0] in skip)} if only else {}
     rows.update((e.key, e) for e in entries)
     dirty = [l[3:] for l in git('status', '--porcelain', '--untracked-files=no').splitlines()]
-    header = [
-        '# Simulation regression baseline: make -C iadtm_ip regression',
-        '# Rewrite with: python3 iadtm_ip/tools/run_regression.py --update-baseline',
-        f'# date      {datetime.date.today().isoformat()}',
-        f'# commit    {git("rev-parse", "--short=8", "HEAD")}'
-        + (f' plus uncommitted changes to {", ".join(dirty)}' if dirty else ''),
-        f'# host      {socket.gethostname()}, {os.cpu_count()} cores, --jobs {args.jobs},'
-        f' --timeout {args.timeout}' + (f', --only {only}' if only else ''),
-    ]
-    header += [f'# tool      {name}: {version}' for name, version in tool_inventory()]
+    today = datetime.date.today().isoformat()
+    commit = (git('rev-parse', '--short=8', 'HEAD')
+              + (f' plus uncommitted changes to {", ".join(dirty)}' if dirty else ''))
+    host = (f'{socket.gethostname()}, {os.cpu_count()} cores, --jobs {args.jobs},'
+            f' --timeout {args.timeout}')
+    tools = [f'{name}: {version}' for name, version in tool_inventory()]
+    kept = [l for l in path.read_text().splitlines() if l.startswith('#')] \
+        if only and path.exists() else []
+    if kept:
+        # The date, commit, host and tool lines still describe every row this run did not
+        # touch, so a partial update keeps them and records itself on an update line
+        header = [l for l in kept if not l.startswith(('# totals', '# status'))]
+        recorded = {l[len('# tool'):].strip() for l in header if l.startswith('# tool ')}
+        changed = [t for t in tools if t not in recorded]
+        header.append(f'# update    {today}: --only {only}, {len(entries)} row{"s" * (len(entries) != 1)}, at {commit}'
+                      f' on {host}' + (f'; tools: {"; ".join(changed)}' if changed else ''))
+    else:
+        header = [
+            '# Simulation regression baseline: make -C iadtm_ip regression',
+            '# Rewrite with: python3 iadtm_ip/tools/run_regression.py --update-baseline',
+            f'# date      {today}',
+            f'# commit    {commit}',
+            f'# host      {host}' + (f', --only {only}' if only else ''),
+        ]
+        header += [f'# tool      {t}' for t in tools]
     counts = {s: sum(r.status == s for r in rows.values()) for s in ('PASS', 'FAIL', 'TIMEOUT', 'NO_BENCH')}
     header.append('# totals    ' + ', '.join(f'{n} {s}' for s, n in counts.items()))
     header.append('# status\ttarget\tpath\tseconds\tevidence')
@@ -366,7 +399,8 @@ def main():
             (known if old and old.status in FAILING else regressions).append((e, old))
         elif old and old.status == 'PASS':
             regressions.append((e, old))
-    missing = [] if args.only else sorted(set(baseline) - {e.key for e in entries})
+    missing = [] if args.only else sorted(set(baseline) - {e.key for e in entries}
+                                          - {(d, DEFAULT_TARGET) for d in skip})
 
     print()
     for e in sorted(entries, key=lambda e: e.key):
@@ -387,7 +421,7 @@ def main():
     print(f'logs: {run_dir}')
 
     if args.update_baseline:
-        write_baseline(args.baseline, entries, baseline, args.only, args)
+        write_baseline(args.baseline, entries, baseline, args.only, args, skip)
         print(f'baseline written: {args.baseline}')
         return 0
     return 1 if regressions else 0

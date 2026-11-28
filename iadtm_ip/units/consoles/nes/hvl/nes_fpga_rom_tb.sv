@@ -21,6 +21,11 @@
 //   +expected_frame_crc32=XXXXXXXX   expected CRC-32 of the captured frame (Gate W)
 //   +expected_nmi_edges=N             expected count of NMI assertions during the run (Gate W)
 //   +expected_irq_edges=N             expected count of IRQ assertions during the run (Gate W)
+//   +event_trace=path                 golden system event trace to compare, CPU cycle by CPU cycle (Gate W)
+//   +record_event_trace=path          write the observed event trace instead of comparing (Gate W regen)
+//   +event_trace_min_adr=XXXX         lowest CPU write address logged as an event (default 2000)
+//   +debug_bus_from=N +debug_bus_to=M print every CPU bus cycle in that CPU-cycle window
+//                                     (needs +event_trace or +record_event_trace)
 // ============================================================================
 
 module nes_fpga_rom_tb;
@@ -82,8 +87,8 @@ module nes_fpga_rom_tb;
 
     always @(posedge clk) begin : PIXEL_BFM
         automatic bit pix_rising;
-        pix_rising      = (dut.w_cpu_clk === 1'b1) && (bfm_prev_pixclk === 1'b0);
-        bfm_prev_pixclk = dut.w_cpu_clk;
+        pix_rising      = (dut.w_sys_clk === 1'b1) && (bfm_prev_pixclk === 1'b0);
+        bfm_prev_pixclk = dut.w_sys_clk;
 
         if (!rst_n) begin
             vsync_count    = 0;
@@ -252,6 +257,111 @@ module nes_fpga_rom_tb;
             gate_w_prev_irq_n = dut.w_cpu_irq_n;
         end
     end : GATE_W_EDGE_COUNTERS
+
+    // Gate W: system event trace. One 160-bit word per CPU cycle on which
+    // something outside the CPU and work RAM is touched or changes: a CPU write
+    // at or above event_trace_min_adr (PPU, APU, joypad, cartridge registers),
+    // a read of a PPU or APU/joypad register that returns a different value
+    // from the last read of that register (so a $2002 polling loop logs each
+    // change of the status, not every poll), a change of the cartridge's
+    // mapper state (MMC3 CHR banks, CHR mode, mirroring, active), or a change
+    // of the CPU's NMI or IRQ line.
+    //   [159:128] CPU cycle since reset     [127:96] instruction fetches so far
+    //   [ 95: 80] CPU address               [ 79: 72] 01 write, 02 read, 00 state change
+    //   [ 71: 64] data written or read (or 00)      [ 63: 56] {3'b0, active, chr_2k_mode, mirror[1:0], 1'b0}
+    //   [ 55: 48] {6'b0, nmi_n, irq_n}      [ 47:  0] CHR bank registers 0-5
+    // Compared word by word against a golden file; the first mismatch names the
+    // CPU cycle, so a divergence is located even when the run's end state
+    // (milestones, frame CRC) only says that something went wrong.
+    typedef logic [159:0] event_word_t;
+    event_word_t event_golden [$];
+    string       event_trace_path;
+    string       record_event_trace_path;
+    bit          event_trace_compare;
+    bit          event_trace_record;
+    integer      event_trace_fd;
+    int          event_trace_count;
+    reg [15:0]   event_trace_min_adr;
+    reg [31:0]   event_cpu_cycle;
+    reg [31:0]   event_fetch_count;
+    reg [63:0]   event_prev_state;
+    bit          event_prev_valid;
+    reg [7:0]    event_last_read [0:63];
+    int          debug_bus_from;
+    int          debug_bus_to;
+    bit          event_last_read_valid [0:63];
+
+    function automatic logic [63:0] event_state();
+        return {3'b000, dut.w_cart_mapper4_active, dut.w_cart_mapper4_chr_2k_mode,
+                dut.w_cart_mirror_mode, 1'b0,
+                6'b000000, dut.w_cpu_nmi_n, dut.w_cpu_irq_n,
+                dut.w_cart_mapper4_chr_bank0_2k, dut.w_cart_mapper4_chr_bank1_2k,
+                dut.w_cart_mapper4_chr_bank2_1k, dut.w_cart_mapper4_chr_bank3_1k,
+                dut.w_cart_mapper4_chr_bank4_1k, dut.w_cart_mapper4_chr_bank5_1k};
+    endfunction
+
+    task automatic event_emit(input event_word_t word);
+        if (event_trace_record) begin
+            $fwrite(event_trace_fd, "%040h\n", word);
+        end else if (event_trace_compare) begin
+            if (event_trace_count >= event_golden.size())
+                $fatal(1, "FAIL: event trace[%0d] at CPU cycle %0d: unexpected event %040h; the golden trace ends after %0d events",
+                       event_trace_count, word[159:128], word, event_golden.size());
+            if (word !== event_golden[event_trace_count])
+                $fatal(1, "FAIL: event trace[%0d] first diverges at CPU cycle %0d (golden cycle %0d)\n  expected %040h\n  actual   %040h\n  fields: fetches %0d/%0d adr %04h/%04h wr %0d/%0d data %02h/%02h mapper %02h/%02h nmi_irq %02h/%02h chr %012h/%012h (expected/actual)",
+                       event_trace_count, word[159:128], event_golden[event_trace_count][159:128],
+                       event_golden[event_trace_count], word,
+                       event_golden[event_trace_count][127:96], word[127:96],
+                       event_golden[event_trace_count][95:80], word[95:80],
+                       event_golden[event_trace_count][79:72], word[79:72],
+                       event_golden[event_trace_count][71:64], word[71:64],
+                       event_golden[event_trace_count][63:56], word[63:56],
+                       event_golden[event_trace_count][55:48], word[55:48],
+                       event_golden[event_trace_count][47:0], word[47:0]);
+        end
+        event_trace_count = event_trace_count + 1;
+    endtask
+
+    always @(posedge dut.w_cpu_clk) begin : GATE_W_EVENT_TRACE
+        automatic logic [63:0] state;
+        automatic int          io_index;
+        if (!rst_n) begin
+            event_cpu_cycle   = 32'd0;
+            event_fetch_count = 32'd0;
+            event_prev_valid  = 1'b0;
+            for (int i = 0; i < 64; i++) event_last_read_valid[i] = 1'b0;
+        end else if (event_trace_record || event_trace_compare) begin
+            state = event_state();
+            // PPU registers $2000-$3FFF (eight, mirrored) and $4000-$401F.
+            io_index = -1;
+            if ((dut.w_cpu_adr >= 16'h2000) && (dut.w_cpu_adr < 16'h4000))
+                io_index = int'(dut.w_cpu_adr[2:0]);
+            else if ((dut.w_cpu_adr >= 16'h4000) && (dut.w_cpu_adr < 16'h4020))
+                io_index = 32 + int'(dut.w_cpu_adr[4:0]);
+            if (dut.w_cpu_adr < event_trace_min_adr)
+                io_index = -1;
+            if (!dut.w_cpu_rd_wr_n && (dut.w_cpu_adr >= event_trace_min_adr))
+                event_emit({event_cpu_cycle, event_fetch_count, dut.w_cpu_adr, 8'h01, dut.w_cpu_dat_o, state});
+            else if (dut.w_cpu_rd_wr_n && (io_index >= 0) &&
+                     (!event_last_read_valid[io_index] || (event_last_read[io_index] !== dut.w_cpu_dat_i))) begin
+                event_emit({event_cpu_cycle, event_fetch_count, dut.w_cpu_adr, 8'h02, dut.w_cpu_dat_i, state});
+                event_last_read[io_index]       = dut.w_cpu_dat_i;
+                event_last_read_valid[io_index] = 1'b1;
+            end else if (!event_prev_valid || (state !== event_prev_state))
+                event_emit({event_cpu_cycle, event_fetch_count, dut.w_cpu_adr, 8'h00, 8'h00, state});
+            event_prev_state = state;
+            event_prev_valid = 1'b1;
+            if ((int'(event_cpu_cycle) >= debug_bus_from) && (int'(event_cpu_cycle) <= debug_bus_to))
+                $display("BUS %0d %s adr=%04h %s %02h nmi_n=%0b irq_n=%0b",
+                         event_cpu_cycle, dut.w_cpu_sync ? "SYNC" : "    ", dut.w_cpu_adr,
+                         dut.w_cpu_rd_wr_n ? "rd" : "WR",
+                         dut.w_cpu_rd_wr_n ? dut.w_cpu_dat_i : dut.w_cpu_dat_o,
+                         dut.w_cpu_nmi_n, dut.w_cpu_irq_n);
+            if (dut.w_cpu_sync)
+                event_fetch_count = event_fetch_count + 32'd1;
+            event_cpu_cycle = event_cpu_cycle + 32'd1;
+        end
+    end : GATE_W_EVENT_TRACE
 
     always @(posedge dut.w_cpu_clk) begin
         if (mapper4_irq_ack_pending) begin
@@ -475,6 +585,39 @@ module nes_fpga_rom_tb;
                 $fatal(1, "FAIL: cannot open record_golden_state_trace file: %s", record_golden_state_path);
         end
 
+        // Gate W: system event trace, compared (+event_trace) or recorded (+record_event_trace).
+        event_trace_compare = 1'b0;
+        event_trace_record  = 1'b0;
+        event_trace_fd      = 0;
+        event_trace_count   = 0;
+        event_trace_min_adr = 16'h2000;
+        debug_bus_from      = -1;
+        debug_bus_to        = -2;
+        void'($value$plusargs("debug_bus_from=%d", debug_bus_from));
+        void'($value$plusargs("debug_bus_to=%d", debug_bus_to));
+        void'($value$plusargs("event_trace_min_adr=%h", event_trace_min_adr));
+        if ($value$plusargs("event_trace=%s", event_trace_path)) begin
+            event_word_t golden_word;
+            event_trace_fd = $fopen(event_trace_path, "r");
+            if (event_trace_fd == 0)
+                $fatal(1, "FAIL: cannot open event_trace file: %s", event_trace_path);
+            while ($fscanf(event_trace_fd, "%h\n", golden_word) == 1)
+                event_golden.push_back(golden_word);
+            $fclose(event_trace_fd);
+            event_trace_fd = 0;
+            if (event_golden.size() == 0)
+                $fatal(1, "FAIL: event_trace file holds no events: %s", event_trace_path);
+            event_trace_compare = 1'b1;
+        end
+        if ($value$plusargs("record_event_trace=%s", record_event_trace_path)) begin
+            if (event_trace_compare)
+                $fatal(1, "FAIL: record_event_trace cannot be combined with event_trace");
+            event_trace_fd = $fopen(record_event_trace_path, "w");
+            if (event_trace_fd == 0)
+                $fatal(1, "FAIL: cannot open record_event_trace file: %s", record_event_trace_path);
+            event_trace_record = 1'b1;
+        end
+
         repeat (20) @(posedge clk);
         rst_n = 1'b1;
 
@@ -484,6 +627,16 @@ module nes_fpga_rom_tb;
 
         if (record_golden_state_enabled && (record_golden_state_fd != 0))
             $fclose(record_golden_state_fd);
+        if (event_trace_record)
+            $fclose(event_trace_fd);
+        if (event_trace_record || event_trace_compare)
+            $display("GATE_W: event_trace=%0d/%0d (%s) cpu_cycles=%0d",
+                     event_trace_count, event_trace_compare ? event_golden.size() : event_trace_count,
+                     event_trace_compare ? "compare" : "record", event_cpu_cycle);
+        if (event_trace_compare && (event_trace_count != event_golden.size()))
+            $fatal(1, "FAIL: event trace ended early: %0d of %0d events; the next golden event is at CPU cycle %0d: %040h",
+                   event_trace_count, event_golden.size(),
+                   event_golden[event_trace_count][159:128], event_golden[event_trace_count]);
 
         computed_frame_crc32 = frame_crc32();
         $display("GATE_W: frame_crc32=%08h nmi_edges=%0d irq_edges=%0d golden_state_trace=%0d/%0d",

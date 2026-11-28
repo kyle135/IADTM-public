@@ -78,12 +78,17 @@ module nes
     //-----------------------------------------------------------------------------------
     // Internal signals
     //-----------------------------------------------------------------------------------
-    reg         r_cpu_clk_div = 1'b0;   // Simple clock divider to generate CPU clock from board clock (25 MHz)
-    reg  [ 1:0] r_rst_n_sync  = 2'b00;  // Reset synchronizer shift register (active low)
+    reg         r_sys_clk_div = 1'b0;   // Board clock / 2: the 25 MHz system clock (PPU timing, VGA)
+    reg  [ 1:0] r_rst_n_sync  = 2'b00;  // System-clock reset synchronizer (active low)
+    reg  [ 1:0] r_ppu_dot_phase = 2'd0; // PPU dots since the last CPU clock edge (0-2)
+    reg         r_cpu_clk     = 1'b0;   // CPU clock: one rising edge per three PPU dots
+    reg  [ 1:0] r_cpu_rst_cnt = 2'd0;   // CPU clock edges seen since system reset released
     reg  [24:0] r_heartbeat   = 25'd0;  // Free-running counter to indicate system heartbeat (for LED blinking)
-    // Global signals for CPU           //-----------------------------------------------
-    wire        w_cpu_clk;              // CPU clock signal (derived from board clock)
-    wire        w_cpu_rst_n;            // CPU reset signal (synchronized to CPU clock, active low)
+    // Global signals                   //-----------------------------------------------
+    wire        w_sys_clk;              // 25 MHz system clock (PPU timing, VGA output)
+    wire        w_sys_rst_n;            // Reset synchronized to the system clock (active low)
+    wire        w_cpu_clk;              // CPU clock: 1/3 of the PPU dot rate (NTSC 1.79 MHz)
+    wire        w_cpu_rst_n;            // CPU-side reset, held for three CPU clock edges (active low)
     // CPU register interface           //-----------------------------------------------
     wire [ 7:0] w_cpu_dat_i;            // CPU data bus input (to CPU)
     wire [ 7:0] w_cpu_dat_o;            // CPU data bus output (from CPU)
@@ -169,26 +174,53 @@ module nes
     // Audio output signal (from APU test module)        //-------------------------------
     assign o_beep      = w_apu_beep;                    // Audio beep output (active high)
     // CPU clock and reset signals                      //-------------------------------
-    assign w_cpu_clk  = r_cpu_clk_div;                  // CPU clock signal (derived from board clock)
-    assign w_cpu_rst_n = r_rst_n_sync[1];               // CPU reset signal (synchronized to CPU clock, active low)
+    assign w_sys_clk   = r_sys_clk_div;                 // 25 MHz system clock (board clock / 2)
+    assign w_sys_rst_n = r_rst_n_sync[1];               // Reset synchronized to the system clock
+    assign w_cpu_clk   = r_cpu_clk;                     // CPU clock (1/3 of the PPU dot rate)
+    assign w_cpu_rst_n = (r_cpu_rst_cnt == 2'd3);       // CPU side leaves reset after three CPU edges
 
-    localparam integer CPU_CLOCK_HZ = 25000000;
+    // PPU dot tick: a phase accumulator on the 25 MHz system clock asserts
+    // w_ppu_tick at the NTSC dot rate, 5,369,318 per second (about 0.215 per
+    // system clock), and nes_2c02_timing advances one dot per tick.
+    localparam integer SYS_CLOCK_HZ = 25000000;
     localparam integer NTSC_PPU_HZ  = 5369318;
     reg [24:0] r_ppu_phase;
-    assign w_ppu_tick = (r_ppu_phase + NTSC_PPU_HZ >= CPU_CLOCK_HZ);
-    always_ff @(posedge w_cpu_clk) begin
-        if (!w_cpu_rst_n)
+    assign w_ppu_tick = (r_ppu_phase + NTSC_PPU_HZ >= SYS_CLOCK_HZ);
+    always_ff @(posedge w_sys_clk) begin
+        if (!w_sys_rst_n)
             r_ppu_phase <= 25'd0;
         else if (w_ppu_tick)
-            r_ppu_phase <= r_ppu_phase + NTSC_PPU_HZ - CPU_CLOCK_HZ;
+            r_ppu_phase <= r_ppu_phase + NTSC_PPU_HZ - SYS_CLOCK_HZ;
         else
             r_ppu_phase <= r_ppu_phase + NTSC_PPU_HZ;
     end
 
+    // CPU clock: the 2A03 runs one cycle per three 2C02 dots (BUG-063: the
+    // CPU used to run one cycle per system clock, about 14 times too fast).
+    // r_cpu_clk rises on every third dot tick and falls on the next one, so a
+    // CPU cycle is three dots (about 14 system clocks), high for one dot and
+    // low for two. Everything on the CPU side (mos_6502, nes_cpu_map with the
+    // APU, DMA, mappers and work RAM) runs on it; the PPU timing and the VGA
+    // renderer stay on w_sys_clk. The CPU side reads the PPU's levels (vblank,
+    // A12, sprite flags) and the renderer sees each CPU write strobe for a
+    // whole CPU cycle, writing the same address and data on each system clock.
+    always_ff @(posedge w_sys_clk) begin
+        if (!w_sys_rst_n) begin
+            r_ppu_dot_phase <= 2'd0;
+            r_cpu_clk       <= 1'b0;
+            r_cpu_rst_cnt   <= 2'd0;
+        end else if (w_ppu_tick) begin
+            r_ppu_dot_phase <= (r_ppu_dot_phase == 2'd2) ? 2'd0 : r_ppu_dot_phase + 2'd1;
+            r_cpu_clk       <= (r_ppu_dot_phase == 2'd2);
+            if ((r_ppu_dot_phase == 2'd2) && (r_cpu_rst_cnt != 2'd3))
+                r_cpu_rst_cnt <= r_cpu_rst_cnt + 2'd1;
+        end
+    end
+
     nes_2c02_timing u_nes_2c02_timing
     (
-        .i_clk               ( w_cpu_clk              ),
-        .i_rst_n             ( w_cpu_rst_n            ),
+        .i_clk               ( w_sys_clk              ),
+        .i_rst_n             ( w_sys_rst_n            ),
         .i_ppu_tick          ( w_ppu_tick             ),
         .i_rendering_enabled ( w_ppu_mask[3] | w_ppu_mask[4] ),
         .i_pattern_table_high( w_ppu_ctrl[4]              ),
@@ -252,13 +284,13 @@ module nes
     //-----------------------------------------------------------------------------------
     always_ff @(posedge i_clk) begin
         if (!i_rst_n) begin
-            r_cpu_clk_div <= 1'b0;
+            r_sys_clk_div <= 1'b0;
         end else begin
-            r_cpu_clk_div <= ~r_cpu_clk_div;
+            r_sys_clk_div <= ~r_sys_clk_div;
         end
     end
 
-    always_ff @(posedge w_cpu_clk) begin
+    always_ff @(posedge w_sys_clk) begin
         if (!i_rst_n) begin
             r_rst_n_sync <= 2'b00;
         end else begin
@@ -383,8 +415,8 @@ module nes
     (   //-----------------------------------------//------------------------------------
         // Global signals                          // Size & Descriptions
         //-----------------------------------------//------------------------------------
-        .i_pix_clk          ( w_cpu_clk         ), // Using CPU clock for pixel timing in this test module, since it doesn't need to run at full VGA rates.
-        .i_rst_n            ( w_cpu_rst_n       ), // Global reset signal (active low)
+        .i_pix_clk          ( w_sys_clk         ), // 25 MHz system clock: the VGA pixel clock
+        .i_rst_n            ( w_sys_rst_n       ), // System reset (active low)
         //-----------------------------------------//------------------------------------
         // PPU register interface                  // Size & Descriptions
         //-----------------------------------------//------------------------------------

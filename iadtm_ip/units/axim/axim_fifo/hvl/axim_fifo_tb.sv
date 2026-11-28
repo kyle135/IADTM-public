@@ -344,14 +344,17 @@ module axim_fifo_tb;
         while (dma_read_busy) @(posedge axi_clk);
         repeat(20) @(posedge axi_clk);
 
-        // Drain FIFO and compare
+        // Drain FIFO and compare. The FIFO is first-word-fall-through, so the head word
+        // is on fifo_rdata while it is not empty: check it before popping it. Sampling
+        // after the popping edge raced the FIFO's rd_ptr update (Verilator saw the next
+        // word, Questa this one), and a blocking fifo_rena raced the FIFO's read of it.
         for (i = 0; i < N_BEATS; i = i + 1) begin
             @(posedge axi_clk);
             while (fifo_empty) @(posedge axi_clk);
-            fifo_rena = 1'b1;
-            @(posedge axi_clk);
-            fifo_rena = 1'b0;
             check_eq("T2_beat", fifo_rdata, expected[i]);
+            fifo_rena <= 1'b1;
+            @(posedge axi_clk);
+            fifo_rena <= 1'b0;
         end
 
         // ------------------------------------------------------------------
