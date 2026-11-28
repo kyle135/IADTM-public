@@ -2,6 +2,14 @@
 //  File:        nes_cpu_ram.sv
 //  Module:      nes_cpu_ram
 //  Description: NES CPU RAM model
+//
+//      2 KB work RAM with a synchronous read and write, both on the falling
+//      edge of i_clk (the CPU clock). The CPU drives its address after the
+//      rising edge; the RAM samples it half a cycle later and its output is
+//      valid before the next rising edge, where the 6502 core takes read data.
+//      A read therefore returns data in the same CPU cycle, as the 2A03's
+//      asynchronous work RAM does, while the array stays a block RAM (M9K or
+//      RAMB16) with an unreset output register.
 //---------------------------------------------------------------------------------------
 `default_nettype none
 module nes_cpu_ram
@@ -37,9 +45,9 @@ module nes_cpu_ram
     (   //----------------------------------//-------------------------------------------
         // Port A                           // Size & Descriptions
         //----------------------------------//-------------------------------------------
-        .CLKA         ( i_clk            ), // [ 1] Clock
+        .CLKA         ( ~i_clk           ), // [ 1] Clock (falling edge of the CPU clock)
         .ENA          ( 1'b1             ), // [ 1] Enable
-        .SSRA         ( !i_rst_n         ), // [ 1] Synchronous Set/Reset
+        .SSRA         ( 1'b0             ), // [ 1] Synchronous Set/Reset
         .WEA          ( 1'b0             ), // [ 1] Write Enable
         .ADDRA        ( i_rd_adr         ), // [12] Address
         .DIA          ( 8'h00            ), // [ 8] Data Input
@@ -49,7 +57,7 @@ module nes_cpu_ram
         //----------------------------------//-------------------------------------------
         // Port B                           // Size & Descriptions
         //----------------------------------//-------------------------------------------
-        .CLKB         ( i_clk            ), // [ 1] Clock
+        .CLKB         ( ~i_clk           ), // [ 1] Clock (falling edge of the CPU clock)
         .ENB          ( i_wr             ), // [ 1] Enable
         .SSRB         ( 1'b0             ), // [ 1] Synchronous Set/Reset
         .WEB          ( i_wr             ), // [ 1] Write Enable
@@ -64,14 +72,12 @@ module nes_cpu_ram
 
     assign o_rdat = rdata;
 
-    always @(posedge i_clk) begin
-        if (!i_rst_n)
-            rdata <= 8'h00;
-        else begin
-            rdata <= mem[i_rd_adr];
-            if (i_wr)
-                mem[i_wr_adr] <= i_wdat;
-        end
+    wire unused_rst_n = i_rst_n;
+
+    always @(negedge i_clk) begin
+        rdata <= mem[i_rd_adr];
+        if (i_wr)
+            mem[i_wr_adr] <= i_wdat;
     end
 `endif
 endmodule

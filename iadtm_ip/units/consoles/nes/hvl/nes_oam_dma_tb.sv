@@ -90,6 +90,20 @@ module nes_oam_dma_tb;
         for (int offset = 0; offset < 256; offset = offset + 1)
             cpu_write(16'h0200 + 16'(offset), source_pattern(offset[7:0]));
 
+        // A CPU read of work RAM returns its data in the same cycle, before the
+        // next rising edge, which is where the 6502 core samples it.
+        for (int offset = 0; offset < 256; offset = offset + 1) begin
+            cpu_addr = 16'h0200 + 16'(offset);
+            cpu_rd_wr_n = 1'b1;
+            @(negedge clk);
+            #1;
+            if (cpu_rdata !== source_pattern(offset[7:0]))
+                $fatal(1, "FAIL: CPU read of $%04h got=%02h exp=%02h in the same cycle",
+                       cpu_addr, cpu_rdata, source_pattern(offset[7:0]));
+            @(posedge clk);
+            #1;
+        end
+
         cpu_write(16'h2003, 8'hF0);
 
         cpu_addr = 16'h4014;

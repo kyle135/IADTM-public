@@ -13,6 +13,7 @@
 # update    2026-11-27: --only ( questa_all|^iadtm_ip/units/cpu/ricoh_5a22 regression)$, 37 rows, at 0341f89d plus uncommitted changes to iadtm_ip/tools/regression_baseline.tsv, iadtm_ip/tools/regression_targets.txt, iadtm_ip/units/cpu/ricoh_5a22/sw/build_tb.sh on DESKTOP-AEVN4QH, 24 cores, --jobs 1, --timeout 1800
 # update    2026-11-27: --only ^iadtm_ip/units/axim/axim_fifo verilator_all$, 1 row, at 945ce957 plus uncommitted changes to iadtm_ip/units/axim/axim_fifo/hvl/axim_fifo_tb.sv on DESKTOP-AEVN4QH, 24 cores, --jobs 1, --timeout 1800
 # update    2026-11-27: --only ^iadtm_ip/units/consoles/tg16 verilator_all$, 1 row, at 72f6e37d plus uncommitted changes to iadtm_ip/units/consoles/tg16/hvl/reference/huc6280_system_smoke.trace, iadtm_ip/units/consoles/tg16/hvl/tg16_hucard_compat_tb.sv on DESKTOP-AEVN4QH, 24 cores, --jobs 1, --timeout 1800
+# update    2026-11-28: --only consoles/nes|cmod_a7_xc7a35t/nes, 26 rows, at 780f1503 plus uncommitted changes to iadtm_fpga/xilinx/cmod_a7_xc7a35t/nes/Makefile, iadtm_ip/units/consoles/nes/hdl/nes_cpu_map.sv, iadtm_ip/units/consoles/nes/hdl/nes_cpu_ram.sv, iadtm_ip/units/consoles/nes/hdl/nes_oam_dma.sv, iadtm_ip/units/consoles/nes/hvl/nes_apu_gate_u_tb.sv, iadtm_ip/units/consoles/nes/hvl/nes_fpga_rom_tb.sv, iadtm_ip/units/consoles/nes/hvl/nes_oam_dma_tb.sv, iadtm_ip/units/consoles/nes/hvl/reference/smoke_progress_state.manifest, iadtm_ip/units/consoles/nes/hvl/reference/smoke_progress_state.trace on DESKTOP-AEVN4QH, 24 cores, --jobs 2, --timeout 1800
 # totals    191 PASS, 2 FAIL, 0 TIMEOUT, 22 NO_BENCH
 # status	target	path	seconds	evidence
 PASS	check	iadtm_asic/IADTM_1000	1	[VERILATOR] OK
@@ -27,27 +28,27 @@ NO_BENCH	verilator_all	iadtm_fpga/xilinx/basys2_xc3s100e	0	TOPS is empty
 PASS	nes_audio_check	iadtm_fpga/xilinx/cmod_a7_xc7a35t/nes	0	PASS: nes_apu Level L checks
 PASS	nes_cart_check	iadtm_fpga/xilinx/cmod_a7_xc7a35t/nes	0	PASS: nes_cart directed PRG RAM and PRG mirroring checks
 PASS	nes_cart_persistence_check	iadtm_fpga/xilinx/cmod_a7_xc7a35t/nes	0	PASS: battery-backed PRG RAM survived simulator restart
-PASS	nes_compat_check	iadtm_fpga/xilinx/cmod_a7_xc7a35t/nes	30	PASS: entry point reached, enabled checks passed, VGA active, PPM written
+PASS	nes_compat_check	iadtm_fpga/xilinx/cmod_a7_xc7a35t/nes	40	PASS: entry point reached, enabled checks passed, VGA active, PPM written
 PASS	nes_dmc_dma_check	iadtm_fpga/xilinx/cmod_a7_xc7a35t/nes	0	PASS: nes_dmc_dma Level M checks (3 stall clocks)
 PASS	nes_four_screen_check	iadtm_fpga/xilinx/cmod_a7_xc7a35t/nes	0	PASS: reference and hardware four-screen VRAM keep four independent pages
 PASS	nes_gate_s_check	iadtm_fpga/xilinx/cmod_a7_xc7a35t/nes	1	PASS: nes_2c02_reference native raster composition checks
-PASS	nes_gate_t_check	iadtm_fpga/xilinx/cmod_a7_xc7a35t/nes	2	PASS: nes_interrupt Level N checks
-PASS	nes_gate_u_check	iadtm_fpga/xilinx/cmod_a7_xc7a35t/nes	6	PASS: nes_interrupt Level N checks
-PASS	nes_gate_v_check	iadtm_fpga/xilinx/cmod_a7_xc7a35t/nes	24	PASS: Gate R integrated MMC3 PRG/CHR banking and CPU IRQ checks
-PASS	nes_gate_w_check	iadtm_fpga/xilinx/cmod_a7_xc7a35t/nes	22	PASS: NES Gate W golden parity (cpu/ppu/irq state trace, mapper, audio window)
+PASS	nes_gate_t_check	iadtm_fpga/xilinx/cmod_a7_xc7a35t/nes	10	PASS: nes_interrupt Level N checks
+PASS	nes_gate_u_check	iadtm_fpga/xilinx/cmod_a7_xc7a35t/nes	11	PASS: nes_interrupt Level N checks
+PASS	nes_gate_v_check	iadtm_fpga/xilinx/cmod_a7_xc7a35t/nes	22	PASS: Gate R integrated MMC3 PRG/CHR banking and CPU IRQ checks
+PASS	nes_gate_w_check	iadtm_fpga/xilinx/cmod_a7_xc7a35t/nes	41	PASS: NES Gate W golden parity (cpu/ppu/irq state trace, mapper, audio window, system event trace)
 PASS	nes_interrupt_check	iadtm_fpga/xilinx/cmod_a7_xc7a35t/nes	0	PASS: nes_interrupt Level N checks
 PASS	nes_joypad_check	iadtm_fpga/xilinx/cmod_a7_xc7a35t/nes	0	PASS: nes_joypad directed serial behavior checks
 PASS	nes_mapper1_check	iadtm_fpga/xilinx/cmod_a7_xc7a35t/nes	0	PASS: nes_mapper1 MMC1 serial and PRG checks
 PASS	nes_mapper2_check	iadtm_fpga/xilinx/cmod_a7_xc7a35t/nes	0	PASS: nes_mapper2 directed bank-switch checks
 PASS	nes_mapper3_check	iadtm_fpga/xilinx/cmod_a7_xc7a35t/nes	0	PASS: nes_mapper3 CNROM PRG and CHR bank checks
-PASS	nes_mapper4_integrated_check	iadtm_fpga/xilinx/cmod_a7_xc7a35t/nes	10	PASS: Gate R integrated MMC3 PRG/CHR banking and CPU IRQ checks
+PASS	nes_mapper4_integrated_check	iadtm_fpga/xilinx/cmod_a7_xc7a35t/nes	9	PASS: Gate R integrated MMC3 PRG/CHR banking and CPU IRQ checks
 PASS	nes_mapper7_check	iadtm_fpga/xilinx/cmod_a7_xc7a35t/nes	0	PASS: nes_mapper7 AxROM PRG and mirroring checks
 PASS	nes_oam_check	iadtm_fpga/xilinx/cmod_a7_xc7a35t/nes	0	PASS: nes_oam directed register semantics checks
 PASS	nes_oam_dma_check	iadtm_fpga/xilinx/cmod_a7_xc7a35t/nes	0	PASS: nes_oam_dma Level M checks (514 transfer clocks)
 PASS	nes_ppu_regs_check	iadtm_fpga/xilinx/cmod_a7_xc7a35t/nes	0	PASS: nes_ppu_regs directed semantics checks
 PASS	nes_ppu_timing_check	iadtm_fpga/xilinx/cmod_a7_xc7a35t/nes	1	PASS: nes_ppu_timing Level J checks
 PASS	nes_sprite_check	iadtm_fpga/xilinx/cmod_a7_xc7a35t/nes	1	PASS: nes_sprite Level K checks
-PASS	nes_trace_parity_check	iadtm_fpga/xilinx/cmod_a7_xc7a35t/nes	8	PASS: entry point reached, enabled checks passed, VGA active, PPM written
+PASS	nes_trace_parity_check	iadtm_fpga/xilinx/cmod_a7_xc7a35t/nes	12	PASS: entry point reached, enabled checks passed, VGA active, PPM written
 PASS	verilator_check_all	iadtm_fpga/xilinx/cmod_a7_xc7a35t/sms	188	PASS: Frame checker first_nonblack=8 last_nonblack=23 motion_dist2=37612.764026
 NO_BENCH	verilator_all	iadtm_fpga/xilinx/ml505_xc5vlx50t	0	TOPS is empty
 PASS	verilator_all	iadtm_fpga/xilinx/ml505_xc5vlx50t/ip/ch7301c	120	[ch7301c_video_if_tb] SIMULATION PASS - 200 trials, DDR bit packing bit-exact

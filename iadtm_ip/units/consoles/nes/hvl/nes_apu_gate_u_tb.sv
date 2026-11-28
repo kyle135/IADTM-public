@@ -18,6 +18,12 @@ module nes_apu_gate_u_tb;
     logic audio_beep;
     logic [7:0] audio_level;
     logic [31:0] audio_hash;
+    logic [7:0]  window_golden [0:255];
+    string       window_path;
+    bit          window_compare;
+    bit          window_record;
+    integer      window_fd;
+    int          window_cycle;
 
     nes_apu dut (
         .i_clk(clk),
@@ -78,6 +84,29 @@ module nes_apu_gate_u_tb;
     endtask
 
     initial begin
+        window_compare = 1'b0;
+        window_record  = 1'b0;
+        window_fd      = 0;
+        if ($value$plusargs("window_trace=%s", window_path)) begin
+            // Read with $fscanf, not $readmemh, so a short file is caught under
+            // two-state simulators too.
+            window_fd = $fopen(window_path, "r");
+            if (window_fd == 0)
+                $fatal(1, "FAIL: cannot open window_trace file: %s", window_path);
+            window_cycle = 0;
+            while ((window_cycle < 256) && ($fscanf(window_fd, "%h\n", window_golden[window_cycle]) == 1))
+                window_cycle = window_cycle + 1;
+            $fclose(window_fd);
+            window_fd = 0;
+            if (window_cycle != 256)
+                $fatal(1, "FAIL: window_trace %s holds %0d samples, not 256", window_path, window_cycle);
+            window_compare = 1'b1;
+        end else if ($value$plusargs("record_window_trace=%s", window_path)) begin
+            window_fd = $fopen(window_path, "w");
+            if (window_fd == 0)
+                $fatal(1, "FAIL: cannot open record_window_trace file: %s", window_path);
+            window_record = 1'b1;
+        end
         repeat (4) @(posedge clk);
         rst_n = 1'b1;
 
@@ -169,14 +198,30 @@ module nes_apu_gate_u_tb;
         write_reg(5'h00, 8'hBF);
         write_reg(5'h02, 8'h03);
         write_reg(5'h03, 8'h00);
+        // Gate W audio window: 256 cycles of audio_level, compared cycle by
+        // cycle against +window_trace (the first mismatch names the cycle) or
+        // written to +record_window_trace. The FNV-1a hash stays as a check
+        // that needs no file.
         audio_hash = 32'h811C9DC5;
+        window_cycle = 0;
         repeat (256) begin
             @(posedge clk);
             #1;
+            if (window_record)
+                $fwrite(window_fd, "%02h\n", audio_level);
+            else if (window_compare && (audio_level !== window_golden[window_cycle]))
+                $fatal(1, "FAIL: pulse window first diverges at cycle %0d of 256: audio_level expected %02h, got %02h (pulse1 duty step and timer at that cycle are the place to look)",
+                       window_cycle, window_golden[window_cycle], audio_level);
             audio_hash = (audio_hash ^ audio_level) * 32'h01000193;
+            window_cycle = window_cycle + 1;
         end
-        if (audio_hash != 32'hE6A1D1C5)
+        if (window_record) begin
+            $fclose(window_fd);
+            $display("INFO: wrote %0d-cycle pulse window to %s (hash %08h)", window_cycle, window_path, audio_hash);
+        end else if (audio_hash != 32'hE6A1D1C5)
             $fatal(1, "FAIL: pulse window hash got=%08h exp=e6a1d1c5", audio_hash);
+        if (window_compare)
+            $display("GATE_W: pulse window matched %0d/256 cycles of %s", window_cycle, window_path);
 
         $display("PASS: NES Gate U sample-accurate APU checks");
         $finish;

@@ -99,7 +99,6 @@ module nes_cpu_map
     logic        w_cart_chr_4k_mode;
     logic [4:0]  w_cart_mapper3_chr_bank;
     logic        w_cart_mapper3_active;
-    logic [10:0] r_ram_adr_q;                       // Registered RAM address for synchronous read access
     logic [15:0] w_bus_adr;                         // CPU bus address after DMA overrides
     logic [ 7:0] w_bus_rdat;                        // CPU bus read data after DMA overrides
     // CPU read/write split signals                 //------------------------------------
@@ -227,21 +226,16 @@ module nes_cpu_map
     //-----------------------------------------------------------------------------------
     // Sequential Logic
     //-----------------------------------------------------------------------------------
-    // Register the RAM address for synchronous read access.
+    // Bus-side registers: DMA write hold, CPU cycle parity, open bus, joypad strobe.
     always_ff @(posedge i_clk) begin
         if (!i_rst_n) begin
             w_joy_strobe <= 1'b0;
             r_dma_wr_held <= 1'b0;
             r_cpu_cycle_odd <= 1'b0;
-            r_ram_adr_q <= 11'h000;
             r_open_bus   <= 8'h00;
         end else begin
             r_dma_wr_held <= w_cpu_raw_wr && (i_cpu_adr == 16'h4014);
             r_cpu_cycle_odd <= ~r_cpu_cycle_odd;
-
-            // Use registered addresses and registered data to keep read access
-            // strictly synchronous for Quartus RAM inference.
-            r_ram_adr_q <= w_bus_adr[10:0];
 
             if (w_cpu_wr)
                 r_open_bus <= i_cpu_wdat;
@@ -303,7 +297,7 @@ module nes_cpu_map
         //-------------------------------------------//----------------------------------
         // CPU Interface                             // Size & Descriptions
         //-------------------------------------------//----------------------------------
-        .i_rd_adr          ( r_ram_adr_q          ), // [11] Read address bus (registered) 
+        .i_rd_adr          ( w_bus_adr[10:0]      ), // [11] Read address (CPU or DMA); the RAM samples it on the falling edge
         .i_wr_adr          ( i_cpu_adr[10:0]      ), // [11] Write address bus (unregistered)
         .i_wr              ( w_cpu_wr &&             // [ 1] Write strobe (1=write, 0=read)
                            (i_cpu_adr <= 16'h1FFF)), //

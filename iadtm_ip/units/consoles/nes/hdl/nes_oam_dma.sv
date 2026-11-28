@@ -50,17 +50,20 @@ module nes_oam_dma
     logic [7:0] r_offset;                           // Offset into the DMA source page address
     logic [7:0] r_oam_start_adr;                    // DMA OAM start address
     logic       r_need_align;                       // Add one cycle for odd start parity
+    logic [7:0] r_dat;                              // Byte read in DMA_RD, written in DMA_WR
 
     //-----------------------------------------------------------------------------------
     // Continuous Assignments and Combinational Logic
     //-----------------------------------------------------------------------------------
     always_comb begin
         o_act = (r_state != DMA_IDLE);
-        o_src_adr = {r_page, ((r_state == DMA_WR) && (r_offset != 8'hFF))
-                     ? (r_offset + 8'd1) : r_offset};
+        // Get cycle (DMA_RD) reads page:offset; the put cycle (DMA_WR) writes
+        // the byte latched at its end. Read data arrives in the same cycle
+        // (work RAM reads on the falling clock edge, PRG reads are direct).
+        o_src_adr = {r_page, r_offset};
         o_oam_wr = (r_state == DMA_WR);
         o_oam_adr = r_oam_start_adr + r_offset;
-        o_oam_dat = i_src_dat;
+        o_oam_dat = r_dat;
     end
 
     //-----------------------------------------------------------------------------------
@@ -73,6 +76,7 @@ module nes_oam_dma
             r_offset         <= 8'h00;
             r_oam_start_adr <= 8'h00;
             r_need_align     <= 1'b0;
+            r_dat            <= 8'h00;
         end else begin
             case (r_state)
                 DMA_IDLE: begin
@@ -86,7 +90,10 @@ module nes_oam_dma
                 end
                 DMA_HALT: r_state <= r_need_align ? DMA_ALIGN : DMA_RD;
                 DMA_ALIGN: r_state <= DMA_RD;
-                DMA_RD: r_state <= DMA_WR;
+                DMA_RD: begin
+                    r_dat   <= i_src_dat;
+                    r_state <= DMA_WR;
+                end
                 DMA_WR: begin
                     if (r_offset == 8'hFF) begin
                         r_state <= DMA_IDLE;

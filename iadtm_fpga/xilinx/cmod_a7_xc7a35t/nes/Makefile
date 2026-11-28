@@ -68,6 +68,19 @@ NES_PARITY_TRACE := $(IADTM_CONSOLE_DIR)/hvl/reference/smoke_progress_fetch.trac
 NES_GATE_W_STATE_TRACE := $(IADTM_CONSOLE_DIR)/hvl/reference/smoke_progress_state.trace
 NES_GATE_W_MANIFEST := $(IADTM_CONSOLE_DIR)/hvl/reference/smoke_progress_state.manifest
 NES_GATE_W_ENTRIES ?= 64
+# Gate W golden event traces (CPU-cycle-stamped writes, mapper state and
+# NMI/IRQ edges) and the Gate U audio window, one sample per cycle. The
+# *_ARG variables select compare (default) or record; nes_gate_w_record
+# overrides them.
+NES_GATE_W_EVENT_TRACE := $(IADTM_CONSOLE_DIR)/hvl/reference/smoke_progress_events.trace
+NES_MMC3_EVENT_TRACE := $(IADTM_CONSOLE_DIR)/hvl/reference/mmc3_gate_r_events.trace
+NES_GATE_U_WINDOW_TRACE := $(IADTM_CONSOLE_DIR)/hvl/reference/gate_u_pulse_window.trace
+NES_MMC3_EVENT_ARG ?= +event_trace=$(NES_MMC3_EVENT_TRACE)
+NES_GATE_W_SYSTEM_SRC := $(IADTM_CONSOLE_DIR)/sw/nes_examples/gate_w_system.s
+NES_GATE_W_SYSTEM_ROM := $(IADTM_CONSOLE_DIR)/sw/out/gate_w_system.nes
+NES_GATE_W_SYSTEM_TRACE := $(IADTM_CONSOLE_DIR)/hvl/reference/gate_w_system_events.trace
+NES_GATE_W_SYSTEM_MANIFEST := $(IADTM_CONSOLE_DIR)/hvl/reference/gate_w_system.manifest
+NES_GATE_U_WINDOW_ARG ?= +window_trace=$(NES_GATE_U_WINDOW_TRACE)
 NES_PPM_TO_PNG := $(IADTM_CONSOLE_DIR)/sw/nes_tools/ppm_to_png.py
 NES_SIM_TB := $(IADTM_CONSOLE_DIR)/hvl/nes_fpga_rom_tb.sv
 NES_CPU_HDL_SRCS := $(shell find $(IADTM_IP_DIRECTORY)/units/cpu/mos_6502 -type f -path '*/hdl/*.sv' | sort)
@@ -113,7 +126,7 @@ define NES_PRESERVE_GENERATED
 endef
 
 .PHONY: all build clean help \
-	nes_build nes_from_src nes_hello nes_color nes_color_video nes_bounce nes_bounce_video nes_level_a nes_level_a_plus nes_level_b nes_level_c nes_level_c_plus nes_level_d nes_level_d_plus nes_level_e nes_level_f nes_level_g nes_level_h nes_level_i nes_level_j nes_level_k nes_level_l nes_level_m nes_level_n nes_level_o nes_level_p nes_level_p_plus nes_level_q nes_gate_s_check nes_gate_t_check nes_gate_u_check nes_gate_v_check nes_gate_w_check nes_gate_w_state_check nes_gate_w_record nes_gate_u_window_check nes_compat_check nes_trace_parity_check nes_joypad_check nes_oam_check nes_oam_dma_check nes_dmc_dma_check nes_interrupt_check nes_ppu_regs_check nes_ppu_timing_check nes_four_screen_check nes_cart_persistence_check nes_rom nes_ci nes_sim nes_sim_smoke nes_sim_video nes_sprite_check nes_audio_check nes_cart_check nes_mapper1_check nes_mapper2_check nes_mapper3_check nes_mapper7_check nes_mapper4_integrated_check
+	nes_build nes_from_src nes_hello nes_color nes_color_video nes_bounce nes_bounce_video nes_level_a nes_level_a_plus nes_level_b nes_level_c nes_level_c_plus nes_level_d nes_level_d_plus nes_level_e nes_level_f nes_level_g nes_level_h nes_level_i nes_level_j nes_level_k nes_level_l nes_level_m nes_level_n nes_level_o nes_level_p nes_level_p_plus nes_level_q nes_gate_s_check nes_gate_t_check nes_gate_u_check nes_gate_v_check nes_gate_w_check nes_gate_w_state_check nes_gate_w_system_check nes_gate_w_record nes_gate_u_window_check nes_compat_check nes_trace_parity_check nes_joypad_check nes_oam_check nes_oam_dma_check nes_dmc_dma_check nes_interrupt_check nes_ppu_regs_check nes_ppu_timing_check nes_four_screen_check nes_cart_persistence_check nes_rom nes_ci nes_sim nes_sim_smoke nes_sim_video nes_sprite_check nes_audio_check nes_cart_check nes_mapper1_check nes_mapper2_check nes_mapper3_check nes_mapper7_check nes_mapper4_integrated_check
 
 nes_dislplay: fpga_display
 
@@ -264,7 +277,7 @@ nes_gate_u_window_check:
 	$(VERILATOR_DIRECT) -sv $(VERILATOR_TIMING) -Wno-fatal --Mdir obj_dir_nes_gate_u --top-module nes_apu_gate_u_tb -I$(IADTM_CONSOLE_DIR)/hdl --binary \
 		$(IADTM_CONSOLE_DIR)/hdl/nes_apu.sv \
 		$(IADTM_CONSOLE_DIR)/hvl/nes_apu_gate_u_tb.sv
-	./obj_dir_nes_gate_u/Vnes_apu_gate_u_tb
+	./obj_dir_nes_gate_u/Vnes_apu_gate_u_tb $(NES_GATE_U_WINDOW_ARG)
 
 nes_gate_u_check:
 	$(MAKE) nes_gate_u_window_check
@@ -373,6 +386,68 @@ define NES_GATE_W_BUILD
 		$(NES_CPU_HDL_SRCS) $(NES_MATH_HDL_SRCS)
 endef
 
+# Sources for a full-cartridge nes top (every mapper), used by the Gate W
+# system fixture.
+NES_FULL_CART_SIM_SRCS := "$(NES_SIM_TB)" \
+	$(IADTM_CONSOLE_DIR)/hdl/nes.sv \
+	$(IADTM_CONSOLE_DIR)/hdl/nes_cart.sv \
+	$(IADTM_CONSOLE_DIR)/hdl/nes_mapper0.sv \
+	$(IADTM_CONSOLE_DIR)/hdl/nes_mapper1.sv \
+	$(IADTM_CONSOLE_DIR)/hdl/nes_mapper2.sv \
+	$(IADTM_CONSOLE_DIR)/hdl/nes_mapper3.sv \
+	$(IADTM_CONSOLE_DIR)/hdl/nes_mapper4.sv \
+	$(IADTM_CONSOLE_DIR)/hdl/nes_prg_banks.sv \
+	$(IADTM_CONSOLE_DIR)/hdl/nes_cpu_map.sv \
+	$(IADTM_CONSOLE_DIR)/hdl/nes_ppu_regs.sv \
+	$(IADTM_CONSOLE_DIR)/hdl/nes_joypad.sv \
+	$(IADTM_CONSOLE_DIR)/hdl/nes_vga_bg_test.sv \
+	$(NES_CPU_HDL_SRCS) $(NES_MATH_HDL_SRCS)
+
+# nes_gate_w_system_check: the Gate W system fixture (gate_w_system.s, MMC3)
+# keeps CPU, PPU, OAM DMA, joypad, APU and mapper busy together, and compares
+# its event trace (first divergent CPU cycle), frame CRC32 and NMI/IRQ edge
+# counts against hvl/reference. NES_GATE_W_SYSTEM_RECORD=1 writes them instead.
+# Verilator regenerates the model on every run, so its own --Mdir is enough.
+# The nes top advances one PPU dot per w_ppu_tick, about 0.215 per CPU clock
+# (a real 2A03/2C02 pair runs 3 dots per CPU cycle; BUG-063), so a frame is
+# about 416,000 CPU cycles. 14M board cycles (7M CPU cycles, about 17 frames)
+# cover the ROM's two vblank waits, its two counted frames and 13 more frames
+# of NMIs and IRQs.
+NES_GATE_W_SYSTEM_CYCLES ?= 14000000
+NES_GATE_W_SYSTEM_RECORD ?= 0
+# NES_GATE_W_SYSTEM_ARGS: extra plusargs, e.g. +debug_bus_from=N +debug_bus_to=M
+NES_GATE_W_SYSTEM_ARGS ?=
+nes_gate_w_system_check:
+	@set -e; \
+	$(NES_PRESERVE_GENERATED); \
+	cl65 -C "$(NES_MMC3_GATE_R_CFG)" -o "$(NES_GATE_W_SYSTEM_ROM)" "$(NES_GATE_W_SYSTEM_SRC)"; \
+	$(MAKE) nes_rom NES_ROM="$(abspath $(NES_GATE_W_SYSTEM_ROM))"; \
+	CCACHE_DISABLE=1 $(VERILATOR_DIRECT) -sv $(VERILATOR_TIMING) -Wno-fatal \
+		--top-module nes_fpga_rom_tb --Mdir obj_dir_nes_gate_w_system \
+		-I$(IADTM_CONSOLE_DIR)/hdl --binary -o Vnes_gate_w_system \
+		$(NES_FULL_CART_SIM_SRCS); \
+	reset_vector=$$(sed -n 's/^reset_vector=0x//p' "$(NES_ROM_MANIFEST)" | head -n1); \
+	common="+expected_reset_vector=$$reset_vector +sim_cycles=$(NES_GATE_W_SYSTEM_CYCLES) +min_unique_fetches=6 +require_pc_progress=1 +require_ram_write_check=1 +expected_write_addr=001F +expected_write_data=57 +capture_frame=2 +bmp_file=$(NES_SIM_PPM) $(NES_GATE_W_SYSTEM_ARGS)"; \
+	log="$(IADTM_CONSOLE_DIR)/sw/out/gate_w_system.log"; \
+	if [[ "$(NES_GATE_W_SYSTEM_RECORD)" == 1 ]]; then \
+		./obj_dir_nes_gate_w_system/Vnes_gate_w_system $$common \
+			+record_event_trace=$(NES_GATE_W_SYSTEM_TRACE) 2>&1 | tee "$$log"; \
+		[[ $${PIPESTATUS[0]} == 0 ]]; \
+		frame_crc32=$$(sed -n 's/^GATE_W: frame_crc32=\([0-9a-f]*\).*/\1/p' "$$log" | head -n1); \
+		nmi_edges=$$(sed -n 's/^GATE_W: frame_crc32=.* nmi_edges=\([0-9]*\).*/\1/p' "$$log" | head -n1); \
+		irq_edges=$$(sed -n 's/^GATE_W: frame_crc32=.* irq_edges=\([0-9]*\).*/\1/p' "$$log" | head -n1); \
+		printf 'source=gate_w_system.s\nsim_cycles=%s\nframe_crc32=%s\nnmi_edges=%s\nirq_edges=%s\n' \
+			"$(NES_GATE_W_SYSTEM_CYCLES)" "$$frame_crc32" "$$nmi_edges" "$$irq_edges" > $(NES_GATE_W_SYSTEM_MANIFEST); \
+		echo "INFO: wrote $(NES_GATE_W_SYSTEM_TRACE) and $(NES_GATE_W_SYSTEM_MANIFEST)"; \
+	else \
+		frame_crc32=$$(sed -n 's/^frame_crc32=//p' "$(NES_GATE_W_SYSTEM_MANIFEST)"); \
+		nmi_edges=$$(sed -n 's/^nmi_edges=//p' "$(NES_GATE_W_SYSTEM_MANIFEST)"); \
+		irq_edges=$$(sed -n 's/^irq_edges=//p' "$(NES_GATE_W_SYSTEM_MANIFEST)"); \
+		./obj_dir_nes_gate_w_system/Vnes_gate_w_system $$common \
+			+event_trace=$(NES_GATE_W_SYSTEM_TRACE) \
+			+expected_frame_crc32=$$frame_crc32 +expected_nmi_edges=$$nmi_edges +expected_irq_edges=$$irq_edges; \
+	fi
+
 # nes_gate_w_record: (re)generate the Gate W golden state trace + manifest
 # (frame CRC32, NMI/IRQ edge counts) from the deterministic smoke ROM. Run
 # this only when a deliberate, reviewed RTL/timing change moves the golden
@@ -390,6 +465,7 @@ nes_gate_w_record:
 		+expected_reset_vector=$$NES_RESET_VEC \
 		+sim_cycles=$(NES_PARITY_CYCLES) +min_unique_fetches=6 +require_pc_progress=1 +require_ram_write_check=1 +expected_write_addr=0002 +expected_write_data=5A \
 		+record_golden_state_trace=$(abspath $(NES_GATE_W_STATE_TRACE)) \
+		+record_event_trace=$(NES_GATE_W_EVENT_TRACE) \
 		+bmp_file=$(NES_SIM_PPM) \
 		2>&1 | tee $(IADTM_CONSOLE_DIR)/sw/out/gate_w_record.log; \
 	frame_crc32=$$(sed -n 's/^GATE_W: frame_crc32=\([0-9a-f]*\).*/\1/p' $(IADTM_CONSOLE_DIR)/sw/out/gate_w_record.log | head -n1); \
@@ -397,7 +473,11 @@ nes_gate_w_record:
 	irq_edges=$$(sed -n 's/.*irq_edges=\([0-9]*\).*/\1/p' $(IADTM_CONSOLE_DIR)/sw/out/gate_w_record.log | head -n1); \
 	printf 'source=smoke_progress.s\nsim_cycles=%s\nentries=%s\nframe_crc32=%s\nnmi_edges=%s\nirq_edges=%s\n' \
 		"$(NES_PARITY_CYCLES)" "$(NES_GATE_W_ENTRIES)" "$$frame_crc32" "$$nmi_edges" "$$irq_edges" > $(NES_GATE_W_MANIFEST); \
-	echo "INFO: wrote $(NES_GATE_W_STATE_TRACE) and $(NES_GATE_W_MANIFEST)"
+	echo "INFO: wrote $(NES_GATE_W_STATE_TRACE), $(NES_GATE_W_EVENT_TRACE) and $(NES_GATE_W_MANIFEST)"
+	$(MAKE) nes_mapper4_integrated_check NES_MMC3_EVENT_ARG=+record_event_trace=$(NES_MMC3_EVENT_TRACE)
+	$(MAKE) nes_gate_u_window_check NES_GATE_U_WINDOW_ARG=+record_window_trace=$(NES_GATE_U_WINDOW_TRACE)
+	$(MAKE) nes_gate_w_system_check NES_GATE_W_SYSTEM_RECORD=1
+	@echo "INFO: wrote $(NES_MMC3_EVENT_TRACE), $(NES_GATE_U_WINDOW_TRACE) and $(NES_GATE_W_SYSTEM_TRACE)"
 
 # nes_gate_w_check: Gate W (System Golden Parity), one command for all three
 # golden comparisons. Each part runs even if an earlier one fails; the summary
@@ -405,9 +485,15 @@ nes_gate_w_record:
 #   cpu/ppu/irq  nes_gate_w_state_check: smoke ROM golden-state trace, frame
 #                CRC32, NMI/IRQ edge counts
 #   mapper       nes_mapper4_integrated_check: Gate R MMC3 ROM through the full
-#                nes top (PRG/CHR windows, mirroring, A12 IRQ, vector entry)
-#   audio        nes_gate_u_window_check: Gate U APU bench and fixed 256-cycle
-#                pulse-window hash
+#                nes top (PRG/CHR windows, mirroring, A12 IRQ, vector entry),
+#                plus its event trace
+#   audio        nes_gate_u_window_check: Gate U APU bench and the 256-cycle
+#                pulse window, compared sample by sample
+#   system       nes_gate_w_system_check: gate_w_system.s runs CPU, PPU, OAM
+#                DMA, joypad, APU and MMC3 together; event trace, frame CRC32
+#                and NMI/IRQ edge counts
+# The mapper and system parts compare a CPU-cycle-stamped event trace, so each
+# part's mismatch names the first divergent cycle.
 nes_gate_w_check:
 	@failed=""; \
 	echo "GATE_W: [cpu/ppu/irq] nes_gate_w_state_check"; \
@@ -416,11 +502,13 @@ nes_gate_w_check:
 	$(MAKE) nes_mapper4_integrated_check || failed="$$failed mapper(nes_mapper4_integrated_check)"; \
 	echo "GATE_W: [audio] nes_gate_u_window_check"; \
 	$(MAKE) nes_gate_u_window_check || failed="$$failed audio(nes_gate_u_window_check)"; \
+	echo "GATE_W: [system] nes_gate_w_system_check"; \
+	$(MAKE) nes_gate_w_system_check || failed="$$failed system(nes_gate_w_system_check)"; \
 	if [[ -n "$$failed" ]]; then \
 		echo "FAIL: NES Gate W golden parity; divergent subsystem(s):$$failed"; \
 		exit 1; \
 	fi; \
-	echo "PASS: NES Gate W golden parity (cpu/ppu/irq state trace, mapper, audio window)"
+	echo "PASS: NES Gate W golden parity (cpu/ppu/irq state trace, mapper, audio window, system event trace)"
 
 # nes_gate_w_state_check: replays the smoke ROM and compares the per-fetch
 # PC/opcode/PPU-dot/PPU-scanline/NMI-edge/IRQ-edge golden-state trace plus the
@@ -444,6 +532,7 @@ nes_gate_w_state_check:
 		+expected_reset_vector=$$NES_RESET_VEC \
 		+sim_cycles=$$sim_cycles +min_unique_fetches=6 +require_pc_progress=1 +require_ram_write_check=1 +expected_write_addr=0002 +expected_write_data=5A \
 		+golden_state_trace=$(abspath $(NES_GATE_W_STATE_TRACE)) +golden_state_trace_entries=$$entries \
+		+event_trace=$(NES_GATE_W_EVENT_TRACE) \
 		+expected_frame_crc32=$$frame_crc32 +expected_nmi_edges=$$nmi_edges +expected_irq_edges=$$irq_edges \
 		+bmp_file=$(NES_SIM_PPM)
 
@@ -476,7 +565,7 @@ nes_mapper4_integrated_check:
 	./obj_dir_nes_mapper4_integrated/Vnes_mapper4_integrated_tb \
 		+expected_reset_vector=$$reset_vector +expected_irq_vector=$$irq_vector \
 		+sim_cycles=$(NES_COMPAT_CYCLES) +min_unique_fetches=6 +require_pc_progress=1 \
-		+require_mapper4_integration=1 +bmp_file=$(NES_SIM_PPM)
+		+require_mapper4_integration=1 $(NES_MMC3_EVENT_ARG) +bmp_file=$(NES_SIM_PPM)
 
 nes_oam_dma_check:
 	$(VERILATOR_DIRECT) -sv $(VERILATOR_TIMING) -Wno-fatal --top-module nes_oam_dma_tb -I$(IADTM_CONSOLE_DIR)/hdl --binary \
@@ -790,10 +879,11 @@ help:
 	  '  make nes_compat_check - test local and optional external NROMs for boot progress and VGA activity' \
 	  '  make nes_level_p      - run Level O plus golden fetch-trace and long-run parity checks' \
 	  '  make nes_trace_parity_check - compare smoke ROM fetches to the golden trace during a long run' \
-	  '  make nes_gate_w_check - Gate W: golden-state trace, Gate R mapper run and Gate U audio window, with a per-subsystem summary' \
+	  '  make nes_gate_w_check - Gate W: golden-state trace, Gate R mapper run, Gate U audio window and the system fixture, with a per-subsystem summary' \
+	  '  make nes_gate_w_system_check - gate_w_system.s (CPU, PPU, OAM DMA, joypad, APU, MMC3 together): event trace, frame CRC32, NMI/IRQ edges' \
 	  '  make nes_gate_w_state_check - replay smoke ROM and check golden-state trace, frame CRC32, and NMI/IRQ edge counts' \
-	  '  make nes_gate_u_window_check - Gate U APU bench and fixed pulse-window hash only' \
-	  '  make nes_gate_w_record - regenerate the Gate W golden-state trace and manifest (only after a reviewed RTL change)' \
+	  '  make nes_gate_u_window_check - Gate U APU bench and the 256-cycle pulse window, compared sample by sample' \
+	  '  make nes_gate_w_record - regenerate every Gate W golden trace and manifest (only after a reviewed RTL change)' \
 	  '  make nes_oam_dma_check- run directed OAM DMA transfer and stall checks' \
 	  '  make nes_dmc_dma_check- run directed DMC fetch, stall, and open-bus checks' \
 	  '  make nes_level_p_plus - run compatibility-focused regression checks plus ROM/Quartus validation' \
