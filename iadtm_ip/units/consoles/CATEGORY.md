@@ -47,8 +47,8 @@ No console has run on a physical board.
 - Board: none. Quartus 18.0 elaborates the EP4CE6 project but does not finish
   synthesis of `hdl/nes_vga_bg_test.sv`, ISE 14.7 stops in XST, and the Cmod A7
   has no NES wrapper. The EP4CE6 and XC3S250E fits on record predate Gates J-V.
-- Open: Gates X (public conformance ROMs), Y (clean-checkout CI) and Z
-  (qualification). No public test suite or game has been run. X's CPU timing
+- Open: Gates X (public conformance ROMs), Y (clean-checkout CI runs every
+  check through Gate W; closes with X) and Z (qualification). No public test suite or game has been run. X's CPU timing
   tests are blocked by `BUG-064` (6502 bus-cycle sequences).
 
 ### SMS
