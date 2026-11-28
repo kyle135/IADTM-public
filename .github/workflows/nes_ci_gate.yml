@@ -1,9 +1,12 @@
 name: nes_ci_gate
 
-# NES Gate Y: every NES simulation check from a clean checkout, with only
-# Ubuntu packages (Verilator, cc65, Python 3). The ROM fixtures are assembled
-# from source by cc65; the check targets restore the tracked generated
-# headers, and the last step fails if any tracked file changed.
+# NES Gate Y: every NES simulation check from a clean checkout. Needs
+# Verilator 5.052 (the regression baseline's version; Ubuntu's 5.020 stops
+# with an internal error, "Multiple Write refs on LHS of NBA", on
+# nes_2c02_background.sv and nes_vga_bg_test.sv), built from its tag and
+# cached, plus Ubuntu's cc65 and Python 3. The ROM fixtures are assembled from
+# source by cc65; the check targets restore the tracked generated headers, and
+# a step fails if any tracked file changed.
 
 on:
   workflow_dispatch:
@@ -31,7 +34,10 @@ on:
 jobs:
   nes-gate:
     runs-on: ubuntu-latest
-    timeout-minutes: 60
+    timeout-minutes: 90
+    env:
+      VERILATOR_VERSION: v5.052
+      VERILATOR_ROOT_DIR: /home/runner/verilator
     steps:
       - name: Checkout
         uses: actions/checkout@v4
@@ -39,9 +45,31 @@ jobs:
       - name: Install dependencies
         run: |
           sudo apt-get update
-          sudo apt-get install -y verilator cc65 python3
-          verilator --version
+          sudo apt-get install -y cc65 python3 git make autoconf g++ flex bison \
+            help2man perl libfl2 libfl-dev zlib1g zlib1g-dev ccache
           cl65 --version
+
+      - name: Cache Verilator
+        id: verilator-cache
+        uses: actions/cache@v4
+        with:
+          path: ${{ env.VERILATOR_ROOT_DIR }}
+          key: verilator-${{ env.VERILATOR_VERSION }}-${{ runner.os }}-ubuntu-latest
+
+      - name: Build Verilator
+        if: steps.verilator-cache.outputs.cache-hit != 'true'
+        run: |
+          git clone --depth 1 --branch "$VERILATOR_VERSION" https://github.com/verilator/verilator.git /tmp/verilator-src
+          cd /tmp/verilator-src
+          autoconf
+          ./configure --prefix="$VERILATOR_ROOT_DIR"
+          make -j"$(nproc)"
+          make install
+
+      - name: Put Verilator on PATH
+        run: |
+          echo "$VERILATOR_ROOT_DIR/bin" >> "$GITHUB_PATH"
+          "$VERILATOR_ROOT_DIR/bin/verilator" --version
 
       - name: NES unit benches
         run: make -C iadtm_ip/units/consoles/nes verilator_all nes_mapper4_check
