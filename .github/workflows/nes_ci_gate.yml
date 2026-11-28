@@ -1,0 +1,65 @@
+name: nes_ci_gate
+
+# NES Gate Y: every NES simulation check from a clean checkout, with only
+# Ubuntu packages (Verilator, cc65, Python 3). The ROM fixtures are assembled
+# from source by cc65; the check targets restore the tracked generated
+# headers, and the last step fails if any tracked file changed.
+
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - 'iadtm_ip/units/consoles/nes/**'
+      - 'iadtm_fpga/xilinx/cmod_a7_xc7a35t/nes/**'
+      - 'iadtm_ip/units/cpu/mos_6502/hdl/**'
+      - 'iadtm_ip/units/math/hdl/**'
+      - 'iadtm_ip/units/math/fixed_point/**'
+      - 'iadtm_ip/inc/tools.mk'
+      - 'iadtm_fpga/inc/tools.mk'
+      - '.github/workflows/nes_ci_gate.yml'
+  pull_request:
+    paths:
+      - 'iadtm_ip/units/consoles/nes/**'
+      - 'iadtm_fpga/xilinx/cmod_a7_xc7a35t/nes/**'
+      - 'iadtm_ip/units/cpu/mos_6502/hdl/**'
+      - 'iadtm_ip/units/math/hdl/**'
+      - 'iadtm_ip/units/math/fixed_point/**'
+      - 'iadtm_ip/inc/tools.mk'
+      - 'iadtm_fpga/inc/tools.mk'
+      - '.github/workflows/nes_ci_gate.yml'
+
+jobs:
+  nes-gate:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Install dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y verilator cc65 python3
+          verilator --version
+          cl65 --version
+
+      - name: NES unit benches
+        run: make -C iadtm_ip/units/consoles/nes verilator_all nes_mapper4_check
+
+      - name: NES board checks (Levels A-Q, Gates R-W, mappers, DMA, audio, cartridge)
+        run: make -C iadtm_fpga/xilinx/cmod_a7_xc7a35t/nes nes_sim_all
+
+      - name: Tracked files unchanged
+        run: |
+          git status --short --untracked-files=no
+          test -z "$(git status --porcelain --untracked-files=no)"
+
+      - name: Upload logs
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: nes-sim-logs
+          path: |
+            iadtm_ip/units/consoles/nes/sw/out/sim_all/*.log
+            iadtm_ip/units/consoles/nes/*.log
+          if-no-files-found: warn

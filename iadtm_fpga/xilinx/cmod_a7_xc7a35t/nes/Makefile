@@ -126,7 +126,7 @@ define NES_PRESERVE_GENERATED
 endef
 
 .PHONY: all build clean help \
-	nes_build nes_from_src nes_hello nes_color nes_color_video nes_bounce nes_bounce_video nes_level_a nes_level_a_plus nes_level_b nes_level_c nes_level_c_plus nes_level_d nes_level_d_plus nes_level_e nes_level_f nes_level_g nes_level_h nes_level_i nes_level_j nes_level_k nes_level_l nes_level_m nes_level_n nes_level_o nes_level_p nes_level_p_plus nes_level_q nes_gate_s_check nes_gate_t_check nes_gate_u_check nes_gate_v_check nes_gate_w_check nes_gate_w_state_check nes_gate_w_system_check nes_gate_w_record nes_gate_u_window_check nes_compat_check nes_trace_parity_check nes_joypad_check nes_oam_check nes_oam_dma_check nes_dmc_dma_check nes_interrupt_check nes_ppu_regs_check nes_ppu_timing_check nes_four_screen_check nes_cart_persistence_check nes_rom nes_ci nes_sim nes_sim_smoke nes_sim_video nes_sprite_check nes_audio_check nes_cart_check nes_mapper1_check nes_mapper2_check nes_mapper3_check nes_mapper7_check nes_mapper4_integrated_check
+	nes_build nes_from_src nes_hello nes_color nes_color_video nes_bounce nes_bounce_video nes_level_a nes_level_a_plus nes_level_b nes_level_c nes_level_c_plus nes_level_d nes_level_d_plus nes_level_e nes_level_f nes_level_g nes_level_h nes_level_i nes_level_j nes_level_k nes_level_l nes_level_m nes_level_n nes_level_o nes_level_p nes_level_p_plus nes_level_q nes_gate_s_check nes_gate_t_check nes_gate_u_check nes_gate_v_check nes_gate_w_check nes_gate_w_state_check nes_gate_w_system_check nes_gate_w_record nes_sim_all nes_gate_u_window_check nes_compat_check nes_trace_parity_check nes_joypad_check nes_oam_check nes_oam_dma_check nes_dmc_dma_check nes_interrupt_check nes_ppu_regs_check nes_ppu_timing_check nes_four_screen_check nes_cart_persistence_check nes_rom nes_ci nes_sim nes_sim_smoke nes_sim_video nes_sprite_check nes_audio_check nes_cart_check nes_mapper1_check nes_mapper2_check nes_mapper3_check nes_mapper7_check nes_mapper4_integrated_check
 
 nes_dislplay: fpga_display
 
@@ -484,6 +484,39 @@ nes_gate_w_record:
 	$(MAKE) nes_gate_u_window_check NES_GATE_U_WINDOW_ARG=+record_window_trace=$(NES_GATE_U_WINDOW_TRACE)
 	$(MAKE) nes_gate_w_system_check NES_GATE_W_SYSTEM_RECORD=1
 	@echo "INFO: wrote $(NES_MMC3_EVENT_TRACE), $(NES_GATE_U_WINDOW_TRACE) and $(NES_GATE_W_SYSTEM_TRACE)"
+
+# nes_sim_all: every NES simulation check on this board Makefile, in the
+# order iadtm_ip/tools/regression_targets.txt lists them (Levels A-Q, Gates
+# R-W, mappers, DMA, audio, cartridge). Each runs even if an earlier one
+# fails; its output goes to NES_SIM_ALL_LOG_DIR/<target>.log and the summary
+# names every failing target. Needs only Verilator 5, cc65 and Python 3 on
+# PATH (CI: .github/workflows/nes_ci_gate.yml); the ROM-embedding targets
+# restore the tracked generated headers, so the tree is clean afterwards.
+NES_SIM_ALL_TARGETS := nes_ppu_regs_check nes_joypad_check nes_oam_check \
+	nes_sprite_check nes_ppu_timing_check nes_gate_s_check nes_gate_t_check \
+	nes_gate_u_check nes_gate_v_check nes_gate_w_check nes_interrupt_check \
+	nes_compat_check nes_trace_parity_check nes_mapper1_check nes_mapper2_check \
+	nes_mapper3_check nes_mapper4_integrated_check nes_mapper7_check \
+	nes_four_screen_check nes_oam_dma_check nes_dmc_dma_check nes_audio_check \
+	nes_cart_check nes_cart_persistence_check
+NES_SIM_ALL_LOG_DIR ?= $(IADTM_CONSOLE_DIR)/sw/out/sim_all
+nes_sim_all:
+	@mkdir -p "$(NES_SIM_ALL_LOG_DIR)"; \
+	failed=""; passed=0; \
+	for target in $(NES_SIM_ALL_TARGETS); do \
+		log="$(NES_SIM_ALL_LOG_DIR)/$$target.log"; \
+		start=$$(date +%s); \
+		if $(MAKE) --no-print-directory $$target > "$$log" 2>&1; then \
+			passed=$$((passed + 1)); verdict=PASS; \
+		else \
+			failed="$$failed $$target"; verdict=FAIL; \
+		fi; \
+		printf '%-4s %4ss  %s\n' "$$verdict" "$$(( $$(date +%s) - start ))" "$$target"; \
+		if [[ "$$verdict" == FAIL ]]; then tail -n 20 "$$log" | sed 's/^/    /'; fi; \
+	done; \
+	echo "NES_SIM_ALL: $$passed passed; logs in $(NES_SIM_ALL_LOG_DIR)"; \
+	if [[ -n "$$failed" ]]; then echo "FAIL: NES simulation checks:$$failed"; exit 1; fi; \
+	echo "PASS: all $$passed NES simulation checks"
 
 # nes_gate_w_check: Gate W (System Golden Parity), one command for all three
 # golden comparisons. Each part runs even if an earlier one fails; the summary
@@ -885,6 +918,7 @@ help:
 	  '  make nes_compat_check - test local and optional external NROMs for boot progress and VGA activity' \
 	  '  make nes_level_p      - run Level O plus golden fetch-trace and long-run parity checks' \
 	  '  make nes_trace_parity_check - compare smoke ROM fetches to the golden trace during a long run' \
+	  '  make nes_sim_all - every NES simulation check (Levels A-Q, Gates R-W, mappers, DMA, audio, cartridge) with a summary' \
 	  '  make nes_gate_w_check - Gate W: golden-state trace, Gate R mapper run, Gate U audio window and the system fixture, with a per-subsystem summary' \
 	  '  make nes_gate_w_system_check - gate_w_system.s (CPU, PPU, OAM DMA, joypad, APU, MMC3 together): event trace, frame CRC32, NMI/IRQ edges' \
 	  '  make nes_gate_w_state_check - replay smoke ROM and check golden-state trace, frame CRC32, and NMI/IRQ edge counts' \
