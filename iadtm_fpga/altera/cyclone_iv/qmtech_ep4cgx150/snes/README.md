@@ -1,7 +1,7 @@
 # SNES on the QMTECH EP4CGX150 core board
 
 > **Repository tracker:** Task status, category, and priority are maintained in the
-> [central issue index](../../../../../ISSUES.md) (`FEAT-035`).
+> [central issue index](../../../../../ISSUES.md) (`HW-028`).
 
 The [SNES core](../../../../../iadtm_ip/units/consoles/snes/README.md) on the board described in the
 [platform README](../README.md), with a line-doubled VGA picture, 1-bit audio, two controller ports, and

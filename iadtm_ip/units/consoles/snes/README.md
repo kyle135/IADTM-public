@@ -1,7 +1,7 @@
 # Super Nintendo Entertainment System
 
 > **Repository tracker:** Task status, category, and priority are maintained in the
-> [central issue index](../../../../ISSUES.md) (`FEAT-035`).
+> [central issue index](../../../../ISSUES.md) (`HW-028`).
 
 SNES-specific hardware that surrounds the Ricoh 5A22 CPU core
 ([`cpu/ricoh_5a22`](../../cpu/ricoh_5a22/README.md), Gates 0-9). The core unit holds
