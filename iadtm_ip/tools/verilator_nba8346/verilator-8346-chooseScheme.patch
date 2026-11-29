@@ -1,0 +1,45 @@
+diff --git a/src/V3Delayed.cpp b/src/V3Delayed.cpp
+index f2ed71e..8241c77 100644
+--- a/src/V3Delayed.cpp
++++ b/src/V3Delayed.cpp
+@@ -433,8 +433,19 @@ class DelayedVisitor final : public VNVisitor {
+                 if (vscpInfo.m_partial) return Scheme::ValueQueuePartial;
+                 return Scheme::ValueQueueWhole;
+             }
+-            // In a suspendable of fork, we must use the unique flag scheme, TODO: why?
+-            if (vscpInfo.m_inSuspOrFork) return Scheme::FlagUnique;
++            // In a suspendable or fork, the NBAs of one process can run in any order in a
++            // time step (#8346), so they must commit in execution order: use the dynamic
++            // commit queue if the element type allows it, else the unique flag scheme
++            if (vscpInfo.m_inSuspOrFork) {
++                if (basicp
++                    && (basicp->isIntegralOrPacked()  //
++                        || basicp->isDouble()  //
++                        || basicp->isString())) {
++                    if (vscpInfo.m_partial) return Scheme::ValueQueuePartial;
++                    return Scheme::ValueQueueWhole;
++                }
++                return Scheme::FlagUnique;
++            }
+             // Otherwise if an array of packed/basic elements, use the shared flag scheme
+             if (basicp) return Scheme::FlagShared;
+             // Finally fall back on the shadow variable scheme, e.g. for
+@@ -443,10 +454,15 @@ class DelayedVisitor final : public VNVisitor {
+             return Scheme::ShadowVar;
+         }
+ 
+-        // In a suspendable of fork, we must use the unique flag scheme, TODO: why?
+-        if (vscpInfo.m_inSuspOrFork) return Scheme::FlagUnique;
+-
+         const bool isIntegralOrPacked = dtypep->isIntegralOrPacked();
++
++        // In a suspendable or fork, the NBAs of one process can run in any order in a time
++        // step (#8346). The unique flag scheme commits them in source order, so use the masked
++        // shadow variable, whose last write wins, wherever a masked update is possible
++        if (vscpInfo.m_inSuspOrFork) {
++            if (isIntegralOrPacked) return Scheme::ShadowVarMasked;
++            return Scheme::FlagUnique;
++        }
+         // Check for mixed usage (this also warns if not OK)
+         if (checkMixedUsage(vscp, isIntegralOrPacked)) {
+             // If it's a variable updated by both blocking and non-blocking
