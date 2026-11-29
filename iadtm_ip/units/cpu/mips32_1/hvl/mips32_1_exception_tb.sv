@@ -49,6 +49,12 @@
 //                and MTC1 still raises Coprocessor Unusable, CE = 1.
 //   FPU_CU1    : the same program on the default core: Config1.FP reads 1 and MTC1
 //                writes $f1 with no exception.
+//   FPU_CVT    : CVT.S.W and CVT.W.S (BUG-060) are held in EX for the FPU latency like
+//                MUL.S, each with an MFC1 of its result right behind it: -7 -> -7.0,
+//                3.14159 -> 3, -2.5 -> -2 (round toward zero), 0x7FFFFFFF -> 0x4EFFFFFF
+//                with FCSR still 0 (that word is a NaN, which MUL.S's flags, sharing the
+//                op field, used to report), and 1.0e10 -> 0x7FFFFFFF with Invalid in
+//                Cause and Flags.
 // The handlers copy EPC / BadVAddr / Cause into t1 / t2 / t3 and spin, except the
 // interrupt handler, which copies EPC and Cause and returns.
 // ============================================================================
@@ -298,6 +304,37 @@ module mips32_1_exception_env #(parameter int TEST = 0) (
                 rom[13] = 32'h4602_08C0;       // add.s $f3, $f1, $f2 (2.0 + 2.0)
                 rom[14] = 32'h440D_1800;       // mfc1  t5, $f3
                 rom[15] = 32'h1000_FFFF;       // b .
+                load_handler(224);
+            end
+            24: begin
+                rom[0]  = 32'h3C08_2040;       // lui   t0, 0x2040 (CU1, BEV)
+                rom[1]  = 32'h4088_6000;       // mtc0  t0, Status
+                rom[2]  = 32'h2409_FFF9;       // addiu t1, zero, -7
+                rom[3]  = 32'h4489_0800;       // mtc1  t1, $f1
+                rom[5]  = 32'h4680_08A0;       // cvt.s.w $f2, $f1
+                rom[6]  = 32'h440A_1000;       // mfc1  t2, $f2 (right behind it)
+                rom[7]  = 32'h3C10_4049;       // lui   s0, 0x4049
+                rom[8]  = 32'h3610_0FDB;       // ori   s0, s0, 0x0FDB (3.14159f)
+                rom[9]  = 32'h4490_1800;       // mtc1  s0, $f3
+                rom[11] = 32'h4600_1924;       // cvt.w.s $f4, $f3
+                rom[12] = 32'h4411_2000;       // mfc1  s1, $f4
+                rom[13] = 32'h3C12_C020;       // lui   s2, 0xC020 (-2.5f)
+                rom[14] = 32'h4492_2800;       // mtc1  s2, $f5
+                rom[16] = 32'h4600_29A4;       // cvt.w.s $f6, $f5
+                rom[17] = 32'h4413_3000;       // mfc1  s3, $f6
+                rom[18] = 32'h3C14_7FFF;       // lui   s4, 0x7FFF
+                rom[19] = 32'h3694_FFFF;       // ori   s4, s4, 0xFFFF (a NaN as a single)
+                rom[20] = 32'h4494_3800;       // mtc1  s4, $f7
+                rom[22] = 32'h4680_3A20;       // cvt.s.w $f8, $f7
+                rom[23] = 32'h4415_4000;       // mfc1  s5, $f8
+                rom[24] = 32'h4456_F800;       // cfc1  s6, FCSR
+                rom[25] = 32'h3C17_5015;       // lui   s7, 0x5015
+                rom[26] = 32'h36F7_02F9;       // ori   s7, s7, 0x02F9 (1.0e10f)
+                rom[27] = 32'h4497_4800;       // mtc1  s7, $f9
+                rom[29] = 32'h4600_4AA4;       // cvt.w.s $f10, $f9
+                rom[30] = 32'h4418_5000;       // mfc1  t8, $f10
+                rom[31] = 32'h4459_F800;       // cfc1  t9, FCSR
+                rom[32] = 32'h1000_FFFF;       // b .
                 load_handler(224);
             end
             11: begin
@@ -583,6 +620,17 @@ module mips32_1_exception_env #(parameter int TEST = 0) (
                 check(gpr(11)[29:28] == 2'd1,   $sformatf("no FPU: Cause.CE = 1 (%0d)", gpr(11)[29:28]));
                 check(gpr(9)  == 32'hBFC0_0014, $sformatf("no FPU: EPC = the MTC1 (%08h)", gpr(9)));
             end
+            24: begin
+                check(exc_count == 0,           $sformatf("cvt: no exception (%0d taken, Cause %08h)", exc_count, gpr(11)));
+                check(gpr(10) == 32'hC0E0_0000, $sformatf("cvt.s.w: -7 -> -7.0, mfc1 right behind it (%08h)", gpr(10)));
+                check(gpr(17) == 32'd3,         $sformatf("cvt.w.s: 3.14159 -> 3 (%08h)", gpr(17)));
+                check(gpr(19) == 32'hFFFF_FFFE, $sformatf("cvt.w.s: -2.5 -> -2 (%08h)", gpr(19)));
+                check(gpr(21) == 32'h4EFF_FFFF, $sformatf("cvt.s.w: 0x7FFFFFFF -> 0x4EFFFFFF, round toward zero (%08h)", gpr(21)));
+                check(gpr(22) == 32'h0,         $sformatf("cvt.s.w: FCSR stays 0, no flags from the MUL.S slot (%08h)", gpr(22)));
+                check(gpr(24) == 32'h7FFF_FFFF, $sformatf("cvt.w.s: 1.0e10 saturates to 0x7FFFFFFF (%08h)", gpr(24)));
+                check(gpr(25) == 32'h0001_0040, $sformatf("cvt.w.s: FCSR Cause.V and Flags.V only (%08h)", gpr(25)));
+                check(fp_hold_cycles == 5 * 24, $sformatf("cvt: 5 conversions held in EX for 24 cycles plus their last (%0d)", fp_hold_cycles));
+            end
             23: begin
                 check(gpr(17)[0] == 1'b1,       $sformatf("FPU: Config1.FP = 1 (Config1 %08h)", gpr(17)));
                 check(exc_count == 0,           $sformatf("FPU: MTC1 with CU1 set, no exception (%0d)", exc_count));
@@ -606,7 +654,7 @@ module mips32_1_exception_env #(parameter int TEST = 0) (
 endmodule
 
 module mips32_1_exception_tb;
-    localparam int N = 24;
+    localparam int N = 25;
     logic [N-1:0] done;
     int           pass [N];
     int           fail [N];
@@ -635,6 +683,7 @@ module mips32_1_exception_tb;
     mips32_1_exception_env #(.TEST(21)) u_env_cpu_mtc1    (done[21], pass[21], fail[21]);
     mips32_1_exception_env #(.TEST(22)) u_env_no_fpu      (done[22], pass[22], fail[22]);
     mips32_1_exception_env #(.TEST(23)) u_env_fpu_cu1     (done[23], pass[23], fail[23]);
+    mips32_1_exception_env #(.TEST(24)) u_env_fpu_cvt     (done[24], pass[24], fail[24]);
 
     initial begin
         wait (&done);

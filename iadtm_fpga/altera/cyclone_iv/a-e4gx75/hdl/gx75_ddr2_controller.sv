@@ -212,7 +212,11 @@ module gx75_ddr2_controller
 
     // p stage: one more clk0 register on every pin path
     reg  [2:0]   p_cmd;
-    reg  [1:0]   p_cs_n, p_cke, p_odt;
+    reg  [1:0]   p_cs_n, p_odt;
+    // One register per rank: the two CKE bits always match, and merged into one
+    // register it fed pins AB9 and J22, at opposite corners, in the half cycle to
+    // the falling-edge pin stage (-0.05 to -0.13 ns with the 25 MHz CPU, BUG-060).
+    (* preserve *) reg [1:0] p_cke;
     reg  [13:0]  p_a;
     reg  [2:0]   p_ba;
     reg          p_dqs_h, p_dqs_oe, p_dq_oe;

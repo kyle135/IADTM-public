@@ -291,6 +291,7 @@ set_global_assignment -name SYSTEMVERILOG_FILE ../../../../../iadtm_ip/units/mat
 set_global_assignment -name SYSTEMVERILOG_FILE ../../../../../iadtm_ip/units/cpu/mips32_1/coprocessor_0/hdl/coprocessor_0.sv
 set_global_assignment -name SYSTEMVERILOG_FILE ../../../../../iadtm_ip/units/cpu/mips32_1/coprocessor_1/hdl/coprocessor_1.sv
 set_global_assignment -name SYSTEMVERILOG_FILE ../../../../../iadtm_ip/units/cpu/mips32_1/coprocessor_1/hdl/fp_sqrt.sv
+set_global_assignment -name SYSTEMVERILOG_FILE ../../../../../iadtm_ip/units/cpu/mips32_1/coprocessor_1/hdl/fp_convert.sv
 set_global_assignment -name SYSTEMVERILOG_FILE ../../../../../iadtm_ip/units/math/fixed_point/count_leading/hdl/count_leading_ones.sv
 set_global_assignment -name SYSTEMVERILOG_FILE ../../../../../iadtm_ip/units/math/fixed_point/count_leading/hdl/count_leading_zeros.sv
 set_global_assignment -name SYSTEMVERILOG_FILE ../../../../../iadtm_ip/units/cpu/mips32_1/data_memory/hdl/data_memory.sv

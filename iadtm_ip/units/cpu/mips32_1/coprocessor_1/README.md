@@ -93,6 +93,14 @@ The package [`hdl/coprocessor_1_hdl_pkg.sv`](hdl/coprocessor_1_hdl_pkg.sv) now i
 2. CVT.W.S
 3. CFC1 / CTC1 (FCSR transfer)
 
+The conversions live in [`hdl/fp_convert.sv`](hdl/fp_convert.sv) (`u_fp_convert`)
+and, like ADD/SUB/MUL/DIV/SQRT, are held in EX for `FPU_LATENCY` cycles (`BUG-060`,
+2026-11-29): as one-cycle ops their path (negate, leading-one search, shift; about
+58.6 ns on an EP4CGX75 -7) limited the GX75 CPU to 12.5 MHz. Board constraints give
+paths through `u_fp_convert` the same multicycle allowance as `u_floating_point` and
+`u_fp_sqrt`. MOV.S/NEG.S/ABS.S stay single-cycle. `mips32_1_exception_tb` test 24
+(`FPU_CVT`) checks results, rounding toward zero, saturation, FCSR and hold cycles.
+
 ### Stage D (expanded IEEE behavior)
 
 1. DIV.S

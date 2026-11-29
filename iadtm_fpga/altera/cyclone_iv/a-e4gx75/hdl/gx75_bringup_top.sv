@@ -13,7 +13,7 @@
 //      hand-written DDR2 controller (gx75_ddr2_controller, 150 MHz), driven
 //      from the host through BAR0, with the 1 GiB DDR2 visible through BAR2
 //      (256 MiB, paged by a BAR0 register) via gx75_ddr2_port. Stage 4 adds a
-//      mips32_1x1 CPU on 12.5 MHz (gx75_pcie_pll c2; see there for why):
+//      mips32_1x1 CPU on 25 MHz (gx75_pcie_pll c2):
 //
 //      CPU physical map (data port; the instruction port sees only the RAMs):
 //          0x0000_0000 - 0x0001_FFFF  128 KiB program RAM (block RAM)
@@ -192,7 +192,7 @@ module gx75_bringup_top
     //-----------------------------------------------------------------------------------
     // Local nets: stage 4 (CPU)
     //-----------------------------------------------------------------------------------
-    wire          w_cpu_clk;                      // 12.5 MHz from u_pcie_pll
+    wire          w_cpu_clk;                      // 25 MHz from u_pcie_pll
     reg  [2:0]    r_cpu_rst = 3'd0;               // run, synchronized (CPU clock)
     wire          w_cpu_rst_n = r_cpu_rst[2];
     wire          w_cpu_run;
@@ -272,7 +272,7 @@ module gx75_bringup_top
         .i_areset   ( 1'b0          ),
         .o_clk_50m  ( w_clk_50m     ),
         .o_clk_125m ( w_clk_125m    ),
-        .o_clk_12m5 ( w_cpu_clk     ),
+        .o_clk_cpu  ( w_cpu_clk     ),
         .o_locked   ( w_pll_locked  ));
 
     gx75_gxb_analog u_gxb_analog

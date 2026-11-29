@@ -9,8 +9,8 @@
 //      oscillator:
 //      c0 = 50 MHz   (GXB calibration block and reconfiguration clock)
 //      c1 = 125 MHz  (fixedclk_serdes)
-//      c2 = 12.5 MHz (mips32_1x1: its single-cycle CVT.W.S/CVT.S.W path is about
-//                    58.6 ns on the EP4CGX75 -7, too slow for 25 MHz)
+//      c2 = 25 MHz   (mips32_1x1; 12.5 MHz until BUG-060 made CVT.W.S/CVT.S.W
+//                    multi-cycle: their one-cycle path was about 58.6 ns)
 //      Same outputs as Altera's c4gx_gen1x4 example (gpll.v), which used a
 //      50 MHz input.
 //
@@ -22,7 +22,7 @@ module gx75_pcie_pll
     input  wire i_areset,                       // Asynchronous reset (active high)
     output wire o_clk_50m,                      // 50 MHz
     output wire o_clk_125m,                     // 125 MHz
-    output wire o_clk_12m5,                     // 12.5 MHz
+    output wire o_clk_cpu,                      // 25 MHz (CPU)
     output wire o_locked                        // PLL locked
 );
 
@@ -38,7 +38,7 @@ module gx75_pcie_pll
         .clk1_duty_cycle         ( 50               ),
         .clk1_multiply_by        ( 5                ),
         .clk1_phase_shift        ( "0"              ),
-        .clk2_divide_by          ( 2                ),
+        .clk2_divide_by          ( 1                ),
         .clk2_duty_cycle         ( 50               ),
         .clk2_multiply_by        ( 1                ),
         .clk2_phase_shift        ( "0"              ),
@@ -65,7 +65,7 @@ module gx75_pcie_pll
 
     assign o_clk_50m  = w_clk[0];
     assign o_clk_125m = w_clk[1];
-    assign o_clk_12m5 = w_clk[2];
+    assign o_clk_cpu  = w_clk[2];
 
 endmodule : gx75_pcie_pll
 `default_nettype wire

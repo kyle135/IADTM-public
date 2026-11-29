@@ -24,7 +24,7 @@ retired on 2026-11-27; it remains in the git history before that date.
 | Toolchain | Quartus Prime 18.0 Standard Edition; firmware with `mips64-linux-gnu-gcc` |
 | Top level | [`hdl/gx75_bringup_top.sv`](hdl/gx75_bringup_top.sv) |
 | Quartus project | [`bringup/gx75_bringup.qpf`](bringup/gx75_bringup.qpf) |
-| Open items | `BUG-060` (CPU at 12.5 MHz), `HW-030` (correctable PCIe errors), `HW-002` (expansion-header GPIO) |
+| Open items | `HW-030` (correctable PCIe errors), `HW-002` (expansion-header GPIO) |
 
 The board family was sold with EP4CGX30, EP4CGX50 and EP4CGX75 variants. This
 project's exact Quartus device is `EP4CGX75CF23I7`; do not reuse the constraints
@@ -66,7 +66,7 @@ EEPROM is not wired to the FPGA (SDA/SCL only have pull-ups).
 ## Architecture
 
 ```text
- 25 MHz osc --+--> gx75_pcie_pll --> 50 / 125 MHz (GXB) , 12.5 MHz CPU clock
+ 25 MHz osc --+--> gx75_pcie_pll --> 50 / 125 MHz (GXB) , 25 MHz CPU clock
               +--> gx75_ddr2_pll --> 150 MHz clk0 / clk270 / stepped capture clock
 
  PCIe x4 <--> hard IP (gx75_pcie, Avalon-MM) --+-- BAR0 64 KiB --> gx75_bar0_regs
@@ -310,7 +310,7 @@ sw/host/gx75_cpu.py status        # firmware signature, DDR2 self-test, loader h
 sw/host/gx75_cpu.py load sw/fw/out/hello.bin
 ```
 
-A single-core `mips32_1x1` (the ML505's core) runs at 12.5 MHz. CPU physical
+A single-core `mips32_1x1` (the ML505's core) runs at 25 MHz. CPU physical
 map: 128 KiB program RAM at `0x0000_0000` (`gx75_ahb_ram`, both ports), DDR2
 at `0x0800_0000` (first 128 MiB, kseg1 `0xA800_0000`) and `0x2000_0000`
 (all 1 GiB, through the TLB) via `gx75_ahb_ddr2` and `gx75_ddr2_arb` (shared
@@ -354,10 +354,17 @@ and meets timing.
 
 Notes:
 
-- Why 12.5 MHz: `coprocessor_1` runs MOV/NEG/ABS/CVT.W.S/CVT.S.W in one cycle,
-  and the CVT path is about 58.6 ns on this -7 part. Everything else fits
-  25 MHz. Making the two conversions multi-cycle like ADD/SUB/MUL/DIV would
-  allow 25 MHz (see `ISSUES.md`).
+- 25 MHz since 2026-11-29 (`BUG-060`): the CPU ran at 12.5 MHz while
+  `coprocessor_1` did CVT.W.S/CVT.S.W in one cycle (about 58.6 ns on this -7
+  part). They are now multi-cycle like ADD.S (`u_fp_convert`, in the SDC's
+  FPU multicycle group), and the CPU clock has 4.62 ns of setup slack. The
+  faster fit pushed two marginal paths over: `p_cke` in `gx75_ddr2_controller`
+  is now one register per rank (`preserve`; merged, it fed CKE pins at opposite
+  corners in a half cycle), and with that the default seed closes (worst setup
+  slack 0.066 ns, the BAR0 read decode at 125 MHz). On the board: boot
+  firmware, DDR2 calibration (phase 45, 27-step window), its 64 KiB test,
+  `hello.bin` (count to 1,000,000, back to the loader) and a 4 MiB CPU DDR2
+  test, 0 errors.
 - The FPU's arithmetic is multi-cycle by design (`FPU_LATENCY` = 25). The SDC
   gives paths through the cells of `u_floating_point` and `u_fp_sqrt` 25
   cycles; Quartus does not keep `coprocessor_1`'s Xilinx-style `KEEP` nets, so
@@ -389,8 +396,7 @@ Notes:
 
 ### Next stages
 
-1. Make CVT multi-cycle in `mips32_1` (`BUG-060`) for a 25 MHz CPU; then the
-   second core (`mips32_1x2`).
+1. The second core (`mips32_1x2`).
 2. Keep watching for correctable PCIe errors with the new TX settings
    (`HW-030`).
 3. GPIO on the expansion header (`HW-002`).
