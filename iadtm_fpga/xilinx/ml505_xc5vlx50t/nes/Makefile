@@ -21,6 +21,10 @@
 # in reset after configuration, and `make load` writes the PRG ROM into the SRAM over
 # JTAG, checks it and starts the console (scripts/nes_load_prg.py).
 #
+# The picture goes through two frame buffers (NES_FRAME_BUFFER, default on; set
+# NES_FRAME_BUFFER=0 for the core's direct, tearing VGA output): the core's raster is
+# locked to the NES frame and a 640x480 scanout shows the last finished frame.
+#
 # The CHR ROM is in block RAM: the core is built with NES_SYNC_CHR, which splits the
 # pattern tables into two dual-port planes read synchronously (nes_chr_lo.hex and
 # nes_chr_hi.hex, written by scripts/chr_init_to_hex.py), so a 128 KB CHR ROM takes
@@ -46,7 +50,8 @@ CART_GEN := $(IADTM_ROOT)/iadtm_ip/units/consoles/nes/sw/nes_tools/nes_ines_to_c
 CART_ROM := $(CART_DIR)/rom.txt
 # PRG ROM in the SRAM when it is larger than 32 KB (iNES header byte 4 = 16 KB units).
 NES_EXT_PRG ?= $(shell python3 -c "import sys; print(1 if open(sys.argv[1],'rb').read(16)[4] > 2 else 0)" $(NES_ROM))
-EXT_DEFINE  := $(if $(filter 1,$(NES_EXT_PRG)),-D NES_EXTERNAL_PRG,) -D NES_SYNC_CHR
+EXT_DEFINE  := $(if $(filter 1,$(NES_EXT_PRG)),-D NES_EXTERNAL_PRG,) -D NES_SYNC_CHR \
+               $(if $(filter 0,$(NES_FRAME_BUFFER)),,-D NES_FRAME_BUFFER)
 UCF_ALL     := $(BUILD_DIR)/ml505_nes_all.ucf
 SOURCES := \
 	$(NES_ROOT)/hdl/ml505_nes_top.sv \
@@ -61,6 +66,8 @@ SOURCES := \
 	$(BOARD_ROOT)/ip/ch7301c/hdl/ch7301c_init.sv \
 	$(BOARD_ROOT)/ip/ch7301c/hdl/ch7301c_video_if.sv \
 	$(NES_ROOT)/hdl/ml505_nes_prg_sram.sv \
+	$(NES_ROOT)/hdl/ml505_nes_frame_buffer.sv \
+	$(NES_ROOT)/hdl/ml505_nes_palette.sv \
 	$(BOARD_ROOT)/hdl/ml505_jtag_debug.sv
 CART_SVH := $(CART_DIR)/nes_cart_data.svh
 NES_SRC  := $(BUILD_DIR)/nes_src

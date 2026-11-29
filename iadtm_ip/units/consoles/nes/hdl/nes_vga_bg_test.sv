@@ -77,6 +77,16 @@ module nes_vga_bg_test #(
 
     output logic       o_sprite0_hit,       // PPU sprite 0 hit status (active high)
     output logic       o_sprite_overflow    // PPU sprite overflow status (active high)
+`ifdef NES_FRAME_BUFFER
+    //--------------------------------------//-------------------------------------------
+    // Frame buffer output (NES_FRAME_BUFFER) // Descriptions
+    //--------------------------------------//-------------------------------------------
+    ,input  wire       i_frame_sync,        // NES frame start (2C02 scanline 0, dot 0)
+    output wire        o_fb_we,             // One NES pixel this clock
+    output wire [7:0]  o_fb_x,              // ... its x (0-255)
+    output wire [7:0]  o_fb_y,              // ... its y (0-239)
+    output wire [5:0]  o_fb_idx             // ... its NES palette index
+`endif
 );
 
     //-----------------------------------------------------------------------------------
@@ -116,7 +126,11 @@ module nes_vga_bg_test #(
     localparam integer V_VISIBLE = 480;                 // 480 line visible area
     localparam integer V_FRONT   = 10;                  // 10 line front porch
     localparam integer V_SYNC    = 2;                   // 2 line sync pulse
+`ifdef NES_FRAME_BUFFER
+    localparam integer V_BACK    = 8;                   // 500 lines in all (see NES_FRAME_BUFFER)
+`else
     localparam integer V_BACK    = 33;                  // 33 line back porch
+`endif
     localparam integer V_TOTAL   = V_VISIBLE + V_FRONT + V_SYNC + V_BACK;
     // NES display parameters                           //-------------------------------
     localparam integer NES_W      = 256;                // NES horizontal pixel width 
@@ -1064,6 +1078,57 @@ module nes_vga_bg_test #(
                            8'h00;
     assign o_ppu_dat_underlay = o_ppu_dat_in;
 
+`ifdef NES_FRAME_BUFFER
+`ifndef NES_SYNC_CHR
+    NES_FRAME_BUFFER_needs_NES_SYNC_CHR u_check ();   // the outputs use the r_d_* signals
+`endif
+    // NES_FRAME_BUFFER: the raster is locked to the NES frame. Its 500 lines take
+    // 16.0 ms, the NES frame 16.64 ms, so the last line repeats until the 2C02's
+    // frame start and the raster then begins with it; a line pair (64 us) is close to
+    // an NES scanline (63.6 us), so the raster tracks the NES picture to within about
+    // two scanlines. Each NES pixel (the first of its 2x2 VGA pixels) is then put out
+    // for a frame buffer as its palette index, from the same one-clock-late signals as
+    // o_r/o_g/o_b (greyscale as f_nes_rgb_masked applies it; colour emphasis is not
+    // carried).
+    reg         r_frame_sync_d;                     // i_frame_sync, one clock earlier
+    reg         r_frame_go;                         // The NES frame has started
+    reg         r_d_fb_we;
+    reg  [ 7:0] r_d_fb_x;
+    reg  [ 7:0] r_d_fb_y;
+    reg  [ 5:0] r_d_spr_idx6;
+    reg         r_d_grey;
+    wire [ 5:0] w_fb_idx_raw;
+
+    always_ff @(posedge i_pix_clk) begin : FRAME_SYNC
+        if (!i_rst_n) begin
+            r_frame_sync_d <= 1'b0;
+            r_frame_go     <= 1'b0;
+        end
+        else begin
+            r_frame_sync_d <= i_frame_sync;
+            if (i_frame_sync && !r_frame_sync_d)
+                r_frame_go <= 1'b1;
+            else if ((r_h == (H_TOTAL - 1)) && (r_v == (V_TOTAL - 1)))
+                r_frame_go <= 1'b0;
+        end
+    end : FRAME_SYNC
+
+    always_ff @(posedge i_pix_clk) begin : FRAME_BUFFER_PIXEL
+        r_d_fb_we    <= w_visible && w_in_nes_view && !w_src_x[0] && !r_v[0];
+        r_d_fb_x     <= w_nes_x;
+        r_d_fb_y     <= w_nes_y;
+        r_d_spr_idx6 <= w_spr_pal_byte[w_sprite_idx][5:0];
+        r_d_grey     <= i_ppu_mask[0];
+    end : FRAME_BUFFER_PIXEL
+
+    assign w_fb_idx_raw = (r_d_spr_vis && (!r_d_spr_behind || !w_bg_visible)) ? r_d_spr_idx6 :
+                          w_bg_visible ? w_bg_palette_byte[5:0] : 6'h0F;
+    assign o_fb_we  = r_d_fb_we;
+    assign o_fb_x   = r_d_fb_x;
+    assign o_fb_y   = r_d_fb_y;
+    assign o_fb_idx = r_d_grey ? {w_fb_idx_raw[5:2], 2'b00} : w_fb_idx_raw;
+`endif
+
 `ifdef NES_SYNC_CHR
     // Sprite fetch address (the same as fet_adr in the evaluation block above).
     wire [ 7:0] w_fet_tile = r_sec_tile[w_spr_fetch_slot];
@@ -1223,7 +1288,7 @@ module nes_vga_bg_test #(
             r_fine_x     <= 3'd0;
             r_sprite0_hit_status <= 1'b0;
         end else begin
-            if ((r_v == 10'd522) && (r_h == 10'd0))
+            if ((r_v == 10'(V_TOTAL - 3)) && (r_h == 10'd0))
                 r_sprite0_hit_status <= 1'b0;
             else if (w_sprite0_hit_event)
                 r_sprite0_hit_status <= 1'b1;
@@ -1249,8 +1314,14 @@ module nes_vga_bg_test #(
             // Horizontal and vertical counters update logic.                               //----------------------
             if (r_h == (H_TOTAL - 1)) begin                                                 // If the horizontal counter reaches the end of the line,
                 r_h <= 10'd0;                                                               // reset the horizontal counter to 0
-                if (r_v == (V_TOTAL - 1))                                                   // If the vertical counter reaches the end of the frame,
+                if (r_v == (V_TOTAL - 1)) begin                                             // If the vertical counter reaches the end of the frame,
+`ifdef NES_FRAME_BUFFER
+                    if (r_frame_go)                                                         // start the next one with the NES frame
+                        r_v <= 10'd0;                                                       // (until then the last line repeats).
+`else
                     r_v <= 10'd0;                                                           // reset the vertical counter to 0.
+`endif
+                end
                 else                                                                        // Otherwise, 
                     r_v <= r_v + 10'd1;                                                     // increment the vertical counter.
             end else begin                                                                  // Otherwise, if the horizontal counter has not reached the end of the line,
@@ -1258,7 +1329,7 @@ module nes_vga_bg_test #(
             end
 
             // Update the vertical frame register 
-            if (r_v == 10'd522 && r_h == 10'd0) // Are we at the end of the last scanline of the frame? (scanline 261 in 0-based counting)
+            if (r_v == 10'(V_TOTAL - 3) && r_h == 10'd0) // Are we at the end of the last scanline of the frame? (scanline 261 in 0-based counting; line 522 of 525)
                 r_v_frame <= w_t_reg; // Update the vertical frame register with the temporary register value (w_t_reg) at the end of the last scanline of the frame.
 
             // Update the vertical scanline register and fine X scroll at the start of each visible scanline.

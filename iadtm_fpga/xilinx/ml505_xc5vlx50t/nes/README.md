@@ -6,8 +6,9 @@
 A separate ML505 bitstream that runs the repository's NES console
 ([`iadtm_ip/units/consoles/nes`](../../../../iadtm_ip/units/consoles/nes/README.md))
 instead of the MIPS design. It shows the NES picture on the DVI connector (the
-supplied DVI-to-VGA adapter gives analog VGA as well). Super Mario Bros. 3 (MMC3,
-256 KB PRG + 128 KB CHR) runs on it.
+supplied DVI-to-VGA adapter gives analog VGA as well) at 640x480 60 Hz, through two
+frame buffers, so it does not tear. Super Mario Bros. 3 (MMC3, 256 KB PRG + 128 KB CHR)
+runs on it.
 
 ## Build and load
 
@@ -57,6 +58,15 @@ connected).
   the two in phase. The core's RGB (top 6 bits per channel), syncs and a data-enable
   counted from its syncs are registered together and sent through `../ip/ch7301c`
   (`ch7301c_video_if`, `ch7301c_init`).
+- `hdl/ml505_nes_frame_buffer.sv`, `hdl/ml505_nes_palette.sv` (`NES_FRAME_BUFFER`,
+  default; `NES_FRAME_BUFFER=0` restores the core's direct VGA output): the core's
+  renderer runs a 500-line raster locked to the NES frame (it repeats its last line
+  until the 2C02's frame start) and puts out each NES pixel as a palette index. Two
+  256x240 buffers (6 bits per pixel, 24 RAMB36 together) take turns: the core writes
+  the one not on screen, and the 640x480 scanout takes a finished frame only at the
+  start of its own frame. The NES (60.1 Hz) is faster than the scanout (59.5 Hz), so
+  when a finished frame is still waiting the core's next one is not written (about
+  one in a hundred). The palette is the core's own table.
 - `hdl/ml505_nes_prg_sram.sv` (external PRG): one PRG byte per SRAM word on board
   lines A1..A18 (`o_sram_a[29:12]`, word bit k on `o_sram_a[29-k]`, as the MIPS
   design), with that design's 25 MHz timing (IOB registers, SRAM clock inverted, read
@@ -91,6 +101,12 @@ Quartus and Verilator results unchanged (all 24 `nes_sim_all` checks pass):
 - `NES_EXTERNAL_PRG` (`hdl/nes_ext_prg.svh`): `nes_prg_banks` passes the PRG byte
   address out and returns the board's byte, through two ports added to every level
   (`nes`, `nes_cpu_map`, `nes_cart`, the mappers). Without the define nothing changes.
+- `NES_FRAME_BUFFER`: the renderer's raster becomes 500 lines and waits at its last
+  line for the 2C02's frame start (`nes_2c02_timing` `o_frame_start`), so each rendered
+  frame is one whole NES frame; a line pair (64 us) is close to an NES scanline (63.6
+  us), so mid-frame effects land within about two scanlines. Four outputs (`o_fb_we`,
+  `o_fb_x`, `o_fb_y`, `o_fb_idx`) give each NES pixel's palette index. Requires
+  `NES_SYNC_CHR`.
 - `NES_SYNC_CHR` (this build always sets it): the pattern tables are two dual-port
   block RAMs, the low and high planes (address bit 3), read synchronously; port A
   serves the current tile and the sprite fetch, port B the next tile and the CPU,
@@ -108,11 +124,11 @@ scrambled (fixed 2026-11-28; the Gate W system golden frame CRC was re-recorded)
 | Cartridge | Image | Result (2026-11-28) |
 | --- | --- | --- |
 | `hello_nes.nes` | 32 KB PRG in LUTs (or in the SRAM, as a test) | Runs; the picture looks the same as the core's simulation frame, garbled text included (the core's renderer) |
-| Super Mario Bros. 3 | PRG in SRAM, CHR in block RAM; 9,230 LUTs, 33 RAMB36, timing met | Runs: title screen as in simulation |
+| Super Mario Bros. 3 | PRG in SRAM, CHR and two frame buffers in block RAM; 8,386 LUTs, 57 of 60 RAMB36, timing met | Runs: title screen, no tearing |
 
-Known problems, all in the core's renderer and visible in simulation too: the
-picture sits about a quarter-screen right and SMB3's curtain is missing, and the
-image tears, because the renderer draws every VGA pixel live from the PPU state
-while the VGA frame (59.5 Hz) and the NES frame (60.1 Hz) drift. `bounce_ball.nes`,
+Before the frame buffers the picture tore and, in SMB3, sat about a quarter-screen
+right without its curtain: the renderer drew every VGA pixel live while the VGA
+frame (59.5 Hz) and the NES frame (60.1 Hz) drifted. Locked to the NES frame, the
+simulated title screen is centred with its checkered border. `bounce_ball.nes`,
 the core's tracked cartridge, has an empty CHR ROM and draws nothing on this
 renderer.

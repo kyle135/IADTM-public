@@ -15,8 +15,11 @@
 //      same flip-flop with the same reset, so the pixel clock driving the CH7301C
 //      is in phase with the core's video (XST may merge the two).
 //
-//      Video: ch7301c_video_if takes the core's HSync, VSync and RGB (top 6 bits of
-//      each 8-bit channel), registered together one pixel later. The core has no data-enable output, so DE comes from a
+//      Video: with NES_FRAME_BUFFER (the Makefile's default) the core renders each NES
+//      frame into one of two frame buffers and ml505_nes_frame_buffer scans the other
+//      out at 640x480 60 Hz, so the picture does not tear. Without it,
+//      ch7301c_video_if takes the core's HSync, VSync and RGB (top 6 bits of each
+//      8-bit channel) directly, registered together one pixel later. The core has no data-enable output, so DE comes from a
 //      pixel and line count kept in step with its syncs: HSync falls at pixel 656
 //      and VSync at line 490 (640x480 at 60 Hz, 800 x 525 in all).
 //
@@ -117,6 +120,16 @@ module ml505_nes_top
     wire  [7:0]    w_r;
     wire  [7:0]    w_g;
     wire  [7:0]    w_b;
+`ifdef NES_FRAME_BUFFER
+    wire           w_fb_we;                     // Core frame-buffer pixels
+    wire  [7:0]    w_fb_x;
+    wire  [7:0]    w_fb_y;
+    wire  [5:0]    w_fb_idx;
+    wire  [17:0]   w_scan_rgb;                  // Frame-buffer scanout
+    wire           w_scan_hsync;
+    wire           w_scan_vsync;
+    wire           w_scan_de;
+`endif
     wire           w_beep;                      // Core audio (not connected yet)
     wire           w_dvi_scl_oen;               // Video I2C drives (0 = pull low)
     wire           w_dvi_sda_oen;
@@ -299,7 +312,29 @@ module ml505_nes_top
         ,.o_ext_prg_adr      ( w_ext_prg_adr    ), // [O][20] PRG byte address
         .i_ext_prg_rdat      ( w_ext_prg_rdat   )  // [I][8] PRG byte
 `endif
+`ifdef NES_FRAME_BUFFER
+        ,.o_fb_we            ( w_fb_we          ), // [O][1] Frame-buffer pixel
+        .o_fb_x              ( w_fb_x           ), // [O][8]
+        .o_fb_y              ( w_fb_y           ), // [O][8]
+        .o_fb_idx            ( w_fb_idx         )  // [O][6]
+`endif
         );
+
+`ifdef NES_FRAME_BUFFER
+    // Two frame buffers and a standard 640x480 scanout (no tearing; the core's raster
+    // is locked to the NES frame and is not a monitor timing).
+    ml505_nes_frame_buffer u_frame_buffer
+    (   .i_clk               ( w_clk_pix        ), // [I][1] 25 MHz
+        .i_rst_n             ( c_pix_rst_n      ), // [I][1]
+        .i_we                ( w_fb_we          ), // [I][1]
+        .i_x                 ( w_fb_x           ), // [I][8]
+        .i_y                 ( w_fb_y           ), // [I][8]
+        .i_idx               ( w_fb_idx         ), // [I][6]
+        .o_rgb               ( w_scan_rgb       ), // [O][18]
+        .o_hsync             ( w_scan_hsync     ), // [O][1]
+        .o_vsync             ( w_scan_vsync     ), // [O][1]
+        .o_de                ( w_scan_de        )); // [O][1]
+`endif
 
 `ifdef NES_EXTERNAL_PRG
     // PRG ROM loader and SRAM. USER1 register (1064 bits): Capture-DR returns
@@ -337,12 +372,21 @@ module ml505_nes_top
     ch7301c_video_if #(.TECHNOLOGY("VIRTEX5")) u_video_if
     (   .clk_pixel           ( w_clk_pix        ), // [I][1] 25 MHz
         .rst_n               ( c_pix_rst_n      ), // [I][1]
+`ifdef NES_FRAME_BUFFER
+        .red_i               ( w_scan_rgb[17:12] ), // [I][6]
+        .green_i             ( w_scan_rgb[11:6]  ), // [I][6]
+        .blue_i              ( w_scan_rgb[5:0]   ), // [I][6]
+        .hsync_i             ( w_scan_hsync      ), // [I][1]
+        .vsync_i             ( w_scan_vsync      ), // [I][1]
+        .de_i                ( w_scan_de         ), // [I][1]
+`else
         .red_i               ( r_rgb[17:12]     ), // [I][6]
         .green_i             ( r_rgb[11:6]      ), // [I][6]
         .blue_i              ( r_rgb[5:0]       ), // [I][6]
         .hsync_i             ( r_hsync          ), // [I][1]
         .vsync_i             ( r_vsync          ), // [I][1]
         .de_i                ( r_de             ), // [I][1]
+`endif
         .dvi_clk_p           ( o_dvi_clk_p      ), // [O][1]
         .dvi_clk_n           ( o_dvi_clk_n      ), // [O][1]
         .dvi_data            ( o_dvi_data       ), // [O][12]

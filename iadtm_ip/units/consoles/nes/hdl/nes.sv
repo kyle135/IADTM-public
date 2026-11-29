@@ -75,6 +75,13 @@ module nes
     output wire [7:0] o_vga_g,          // VGA green signal (8-bit)
     output wire [7:0] o_vga_b           // VGA blue signal (8-bit)
     `NES_EXT_PRG_PORTS
+`ifdef NES_FRAME_BUFFER
+    // Frame buffer pixels (NES_FRAME_BUFFER; see nes_vga_bg_test), on the system clock.
+    ,output wire      o_fb_we,          // One NES pixel this clock
+    output wire [7:0] o_fb_x,           // ... x (0-255)
+    output wire [7:0] o_fb_y,           // ... y (0-239)
+    output wire [5:0] o_fb_idx          // ... NES palette index
+`endif
 );
 
     //-----------------------------------------------------------------------------------
@@ -123,6 +130,9 @@ module nes
     // PPU register interface and MMC3 fetch clock //-----------------------------------
     wire        w_ppu_vblank;           // CPU-visible 2C02 vertical blank signal
     wire        w_vga_vblank;           // Legacy VGA transport timing signal
+`ifdef NES_FRAME_BUFFER
+    wire        w_frame_start;          // 2C02 frame start (scanline 0, dot 0)
+`endif
     wire [8:0]  w_ppu_dot;
     wire [8:0]  w_ppu_scanline;
     wire        w_ppu_odd_frame;
@@ -239,7 +249,11 @@ module nes
         .o_mapper_a12        ( w_ppu_a12               ),
         .o_pixel_x           ( w_ppu_pixel_x           ),
         .o_pixel_y           ( w_ppu_pixel_y           ),
+`ifdef NES_FRAME_BUFFER
+        .o_frame_start       ( w_frame_start          ),
+`else
         .o_frame_start       ( ),
+`endif
         .o_scanline_start    ( )
     );
     // Map board-visible inputs into the full 8-button NES controller shape.
@@ -464,7 +478,15 @@ module nes
         .o_b                ( o_vga_b           ), // [ 1] VGA blue signal (active high)
         .o_ppu_vblank       ( w_vga_vblank      ), // [ 1] Legacy VGA transport vblank signal
         .o_sprite0_hit      ( w_sprite0_hit     ), // [ 1] Sprite 0 hit indicator
-        .o_sprite_overflow  ( w_sprite_overflow  ));// [ 1] Sprite overflow indicator
+        .o_sprite_overflow  ( w_sprite_overflow  )  // [ 1] Sprite overflow indicator
+`ifdef NES_FRAME_BUFFER
+        ,.i_frame_sync      ( w_frame_start      ), // [ 1] NES frame start
+        .o_fb_we            ( o_fb_we            ), // [ 1] Frame buffer pixel
+        .o_fb_x             ( o_fb_x             ), // [ 8]
+        .o_fb_y             ( o_fb_y             ), // [ 8]
+        .o_fb_idx           ( o_fb_idx           )  // [ 6]
+`endif
+        );
 
 endmodule : nes
 `default_nettype wire
