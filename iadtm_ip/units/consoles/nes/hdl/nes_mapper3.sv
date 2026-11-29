@@ -5,6 +5,7 @@
 //              by any CPU write in the cartridge address range.
 //---------------------------------------------------------------------------------------
 `default_nettype none
+`include "nes_ext_prg.svh"
 `include "nes_cart_data.svh"
 
 module nes_mapper3
@@ -20,6 +21,7 @@ module nes_mapper3
     output logic [7:0]             o_cpu_prg_rdat,
     output logic [4:0]             o_chr_bank,
     output logic                  o_mapper3_active
+    `NES_EXT_PRG_PORTS
 );
 
     logic [4:0] r_chr_bank;
@@ -41,8 +43,7 @@ module nes_mapper3
         .TOTAL_BYTES(PRG_BANKS * 16384),
         .ADDR_WIDTH (ADDR_WIDTH)
     ) u_prg_banks (
-        .i_clk(i_clk), .i_rd_adr(w_prg_adr), .o_rdat(o_cpu_prg_rdat)
-    );
+        .i_clk(i_clk), .i_rd_adr(w_prg_adr), .o_rdat(o_cpu_prg_rdat) `NES_EXT_PRG_CONN);
 
 endmodule
 `default_nettype wire

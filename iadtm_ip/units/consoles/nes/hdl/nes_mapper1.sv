@@ -7,6 +7,7 @@
 //              are retained for the PPU cartridge path to consume next.
 //---------------------------------------------------------------------------------------
 `default_nettype none
+`include "nes_ext_prg.svh"
 `include "nes_cart_data.svh"
 
 module nes_mapper1
@@ -27,6 +28,7 @@ module nes_mapper1
     output logic [1:0]             o_mirror_mode,
     output logic                   o_chr_4k_mode,
     output logic                   o_mapper1_active
+    `NES_EXT_PRG_PORTS
 );
 
     localparam logic [BANK_BITS-1:0] BANK_MASK = PRG_BANKS - 1;
@@ -100,8 +102,7 @@ module nes_mapper1
     ) u_prg_banks (
         .i_clk   (i_clk),
         .i_rd_adr(w_prg_adr),
-        .o_rdat  (o_cpu_prg_rdat)
-    );
+        .o_rdat  (o_cpu_prg_rdat) `NES_EXT_PRG_CONN);
 
 endmodule
 `default_nettype wire

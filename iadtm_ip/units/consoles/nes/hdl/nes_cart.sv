@@ -10,6 +10,7 @@
 //      signaling are exposed to the surrounding CPU/PPU paths.
 //---------------------------------------------------------------------------------------
 `default_nettype none
+`include "nes_ext_prg.svh"
 `include "nes_cart_data.svh"
 module nes_cart #(
     parameter bit HAS_BATTERY = `NES_CART_HAS_BATTERY,
@@ -46,6 +47,7 @@ module nes_cart #(
     output logic        o_mapper4_chr_2k_mode,
     output logic        o_mapper4_active,
     output logic        o_mapper4_irq_n
+    `NES_EXT_PRG_PORTS
 );
 
     //-----------------------------------------------------------------------------------
@@ -191,7 +193,7 @@ module nes_cart #(
                 .i_cpu_prg_adr ( i_cpu_adr[13:0]      ), // [15] CPU address for PRG ROM/RAM
                 .i_cpu_wr      ( i_cpu_wr             ), // [ 1] CPU write enable (active high)
                 .i_cpu_wdat    ( i_cpu_wdat           ), // [ 8] CPU write data
-                .o_cpu_prg_rdat( w_prg_rdat           ));// [ 8] CPU read data from PRG ROM/RAM
+                .o_cpu_prg_rdat( w_prg_rdat           ) `NES_EXT_PRG_CONN);// [ 8] CPU read data from PRG ROM/RAM
         end else if (MAPPER_NUM == 1) begin : g_mapper1
             nes_mapper1 u_mapper
             (
@@ -205,8 +207,7 @@ module nes_cart #(
                 .o_chr_bank1   (w_chr_bank1),
                 .o_mirror_mode (w_mirror_mode),
                 .o_mapper1_active(w_mapper1_active),
-                .o_chr_4k_mode (w_chr_4k_mode)
-            );
+                .o_chr_4k_mode (w_chr_4k_mode) `NES_EXT_PRG_CONN);
             assign w_mapper3_chr_bank = 5'd0;
             assign w_mapper3_active = 1'b0;
             assign w_mapper4_irq_n = 1'b1;
@@ -247,7 +248,7 @@ module nes_cart #(
                 .i_cpu_wr      ( i_cpu_wr &&             // [ 1] CPU write enable (active high)
                                  w_prg_rom_sel        ), // and Program ROM select
                 .i_cpu_wdat    ( i_cpu_wdat           ), // [ 8] CPU write data
-                .o_cpu_prg_rdat( w_prg_rdat           ));// [ 8] CPU read data from PRG ROM/RAM
+                .o_cpu_prg_rdat( w_prg_rdat           ) `NES_EXT_PRG_CONN);// [ 8] CPU read data from PRG ROM/RAM
         end else if (MAPPER_NUM == 3) begin : g_mapper3
             assign w_chr_bank0 = 5'd0;
             assign w_chr_bank1 = 5'd0;
@@ -262,8 +263,7 @@ module nes_cart #(
                 .i_cpu_wdat(i_cpu_wdat),
                 .o_cpu_prg_rdat(w_prg_rdat),
                 .o_chr_bank(w_mapper3_chr_bank),
-                .o_mapper3_active(w_mapper3_active)
-            );
+                .o_mapper3_active(w_mapper3_active) `NES_EXT_PRG_CONN);
         end else if (MAPPER_NUM == 4) begin : g_mapper4
             nes_mapper4 u_mapper (
                 .i_clk(i_clk),
@@ -284,8 +284,7 @@ module nes_cart #(
                 .o_chr_2k_mode(w_mapper4_chr_2k_mode),
                 .o_mirror_mode(w_mapper4_mirror_mode),
                 .o_mapper4_active(w_mapper4_active),
-                .o_irq_n(w_mapper4_irq_n)
-            );
+                .o_irq_n(w_mapper4_irq_n) `NES_EXT_PRG_CONN);
             assign w_chr_bank0 = w_mapper4_chr_bank0;
             assign w_chr_bank1 = w_mapper4_chr_bank1;
             assign w_mirror_mode = w_mapper4_mirror_mode;
@@ -302,8 +301,7 @@ module nes_cart #(
                 .i_cpu_wdat(i_cpu_wdat),
                 .o_cpu_prg_rdat(w_prg_rdat),
                 .o_mirror_mode(w_mirror_mode),
-                .o_mapper7_active(w_mapper1_active)
-            );
+                .o_mapper7_active(w_mapper1_active) `NES_EXT_PRG_CONN);
             assign w_chr_bank0 = 5'd0;
             assign w_chr_bank1 = 5'd0;
             assign w_chr_4k_mode = 1'b0;

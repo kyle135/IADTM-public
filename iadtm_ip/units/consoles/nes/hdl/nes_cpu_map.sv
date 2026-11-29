@@ -21,6 +21,7 @@
 //
 //---------------------------------------------------------------------------------------
 `default_nettype none
+`include "nes_ext_prg.svh"
 module nes_cpu_map
 (   //----------------------------------------------//-----------------------------------
     // Global Signals                               // Descriptions
@@ -82,6 +83,7 @@ module nes_cpu_map
     ,output logic [7:0] o_cart_mapper4_chr_bank5_1k
     ,output logic       o_cart_mapper4_chr_2k_mode
     ,output logic       o_cart_mapper4_active
+    `NES_EXT_PRG_PORTS
 );
 
     //-----------------------------------------------------------------------------------
@@ -285,7 +287,7 @@ module nes_cpu_map
         .o_mapper4_chr_bank5_1k(w_cart_mapper4_chr_bank5_1k),
         .o_mapper4_chr_2k_mode(w_cart_mapper4_chr_2k_mode),
         .o_mapper4_active  ( w_cart_mapper4_active),
-        .o_mapper4_irq_n   ( w_cart_mapper4_irq_n  ));
+        .o_mapper4_irq_n   ( w_cart_mapper4_irq_n  ) `NES_EXT_PRG_CONN);
 
     // Dedicated CPU RAM module handles internal RAM storage and read/write operations.
     nes_cpu_ram u_cpu_ram

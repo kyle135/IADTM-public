@@ -6,6 +6,7 @@
 //              control aligned to the real cartridge behavior.
 //---------------------------------------------------------------------------------------
 `default_nettype none
+`include "nes_ext_prg.svh"
 `include "nes_cart_data.svh"
 
 module nes_mapper4
@@ -32,13 +33,16 @@ module nes_mapper4
     output logic [1:0]             o_mirror_mode,
     output logic                   o_mapper4_active,
     output logic                   o_irq_n
+    `NES_EXT_PRG_PORTS
 );
 
     localparam int PRG_8K_BANKS = PRG_BANKS * 2;
     localparam int BANK_BITS = (ADDR_WIDTH > 13) ? (ADDR_WIDTH - 13) : 1;
-    localparam logic [BANK_BITS-1:0] BANK_MASK = BANK_BITS'(PRG_8K_BANKS - 1);
-    localparam logic [BANK_BITS-1:0] LAST_BANK = BANK_BITS'(PRG_8K_BANKS - 1);
-    localparam logic [BANK_BITS-1:0] SECOND_LAST_BANK = BANK_BITS'(PRG_8K_BANKS - 2);
+    // Plain assignments truncate to BANK_BITS: XST 14.7 rejects the width-cast function
+    // sv2v makes of BANK_BITS'(...) (a localparam in its parameter expression).
+    localparam logic [BANK_BITS-1:0] BANK_MASK = PRG_8K_BANKS - 1;
+    localparam logic [BANK_BITS-1:0] LAST_BANK = PRG_8K_BANKS - 1;
+    localparam logic [BANK_BITS-1:0] SECOND_LAST_BANK = PRG_8K_BANKS - 2;
 
     logic [7:0] r_bank_select;
     logic [7:0] r_bank_data [0:7];
@@ -69,15 +73,18 @@ module nes_mapper4
     assign o_mapper4_active = 1'b1;
     assign o_irq_n = ~r_irq_pending;
 
+    // R6 and R7 read in continuous assignments: XST rejects a memory read inside a
+    // combinational always block (Xst:902, the array in its sensitivity list).
+    wire [BANK_BITS-1:0] w_bank_r6 = r_bank_data[6][BANK_BITS-1:0] & BANK_MASK;
+    wire [BANK_BITS-1:0] w_bank_r7 = r_bank_data[7][BANK_BITS-1:0] & BANK_MASK;
+
     always_comb begin
         // The mapper input is the offset from CPU $8000. Its top two bits select
         // the four 8 KB MMC3 windows; the low 13 bits select a byte in that bank.
         case (i_cpu_prg_adr[14:13])
-            2'b00: w_selected_bank = r_prg_mode ? SECOND_LAST_BANK :
-                                      (r_bank_data[6][BANK_BITS-1:0] & BANK_MASK);
-            2'b01: w_selected_bank = r_bank_data[7][BANK_BITS-1:0] & BANK_MASK;
-            2'b10: w_selected_bank = r_prg_mode ?
-                                      (r_bank_data[6][BANK_BITS-1:0] & BANK_MASK) : SECOND_LAST_BANK;
+            2'b00: w_selected_bank = r_prg_mode ? SECOND_LAST_BANK : w_bank_r6;
+            2'b01: w_selected_bank = w_bank_r7;
+            2'b10: w_selected_bank = r_prg_mode ? w_bank_r6 : SECOND_LAST_BANK;
             default: w_selected_bank = LAST_BANK;
         endcase
 
@@ -98,8 +105,11 @@ module nes_mapper4
             r_irq_pending <= 1'b0;
             r_ppu_a12_q   <= 1'b0;
             r_a12_low_count <= 4'd0;
-            for (int idx = 0; idx < 8; idx++)
-                r_bank_data[idx] <= 8'd0;
+            // Unrolled: XST 14.7 rejected this reset as a for loop (Xst:2634).
+            r_bank_data[0] <= 8'd0;  r_bank_data[1] <= 8'd0;
+            r_bank_data[2] <= 8'd0;  r_bank_data[3] <= 8'd0;
+            r_bank_data[4] <= 8'd0;  r_bank_data[5] <= 8'd0;
+            r_bank_data[6] <= 8'd0;  r_bank_data[7] <= 8'd0;
         end else begin
             if (!i_ppu_a12)
                 r_a12_low_count <= (r_a12_low_count == 4'd15) ? 4'd15 : r_a12_low_count + 4'd1;
@@ -161,8 +171,7 @@ module nes_mapper4
     ) u_prg_banks (
         .i_clk   (i_clk),
         .i_rd_adr(w_prg_adr),
-        .o_rdat  (o_cpu_prg_rdat)
-    );
+        .o_rdat  (o_cpu_prg_rdat) `NES_EXT_PRG_CONN);
 
 endmodule
 `default_nettype wire

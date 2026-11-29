@@ -6,6 +6,7 @@
 //      $8000-$BFFF. The final 16KB PRG bank is fixed at $C000-$FFFF.
 //---------------------------------------------------------------------------------------
 `default_nettype none
+`include "nes_ext_prg.svh"
 `include "nes_cart_data.svh"
 module nes_mapper2
 #(
@@ -25,6 +26,7 @@ module nes_mapper2
     input  wire                    i_cpu_wr,          // Mapper register write strobe
     input  wire [ 7:0]             i_cpu_wdat,        // Mapper register write data
     output logic [ 7:0]            o_cpu_prg_rdat     // PRG read data
+    `NES_EXT_PRG_PORTS
 );
 
     localparam logic [BANK_BITS-1:0] BANK_MASK  = PRG_BANKS - 1;
@@ -51,8 +53,7 @@ module nes_mapper2
     ) u_prg_banks (
         .i_clk   (i_clk),
         .i_rd_adr(w_prg_adr),
-        .o_rdat  (o_cpu_prg_rdat)
-    );
+        .o_rdat  (o_cpu_prg_rdat) `NES_EXT_PRG_CONN);
 
 endmodule : nes_mapper2
 `default_nettype wire

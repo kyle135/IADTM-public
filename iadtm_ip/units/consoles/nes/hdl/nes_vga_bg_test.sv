@@ -10,6 +10,12 @@
 //---------------------------------------------------------------------------------------
 `default_nettype none
 `include "nes_chr_rom_data.svh"
+`ifndef NES_CHR_LO_HEX_FILE
+`define NES_CHR_LO_HEX_FILE "nes_chr_lo.hex"
+`endif
+`ifndef NES_CHR_HI_HEX_FILE
+`define NES_CHR_HI_HEX_FILE "nes_chr_hi.hex"
+`endif
 `ifndef NES_CHR_ROM_HEX_FILE
 `define NES_CHR_ROM_HEX_FILE "nes_chr_rom_data.hex"
 `endif
@@ -137,7 +143,48 @@ module nes_vga_bg_test #(
     // Minimal PPU-visible storage for staged demos.//-----------------------------------
     reg  [ 7:0] r_pal [0:31];                       // Palette RAM (32 bytes)
     reg  [ 7:0] r_nametable [0:(FOUR_SCREEN ? 4095 : 2047)];
+`ifndef NES_SYNC_CHR
     reg  [ 7:0] r_chr [0:(CHR_STORAGE_BANKS * 8192) - 1]; // Character ROM/RAM
+`else
+    // NES_SYNC_CHR: the pattern tables in block RAM. A tile row's low and high
+    // bytes are 8 apart, so the low plane (address bit 3 = 0) and the high plane
+    // are separate dual-port memories, each read at {adr[17:4], adr[2:0]}: port A
+    // fetches the current tile's two bytes (the sprite fetch in horizontal
+    // blanking), port B the next tile's (the CPU's PPUDATA access outside the
+    // NES window, and CHR RAM writes). The reads are registered, so the per-pixel
+    // signals they combine with are delayed one clock (r_d_*) to stay aligned. A
+    // cartridge with CHR ROM gets only the space its ROM needs.
+`ifdef NES_CART_CHR_BANKS
+    localparam integer CHR_ROM_BANKS = `NES_CART_CHR_BANKS;
+`else
+    localparam integer CHR_ROM_BANKS = CHR_STORAGE_BANKS;
+`endif
+    localparam integer CHR_BYTES     = (`NES_CHR_ROM_HAS_DATA ? CHR_ROM_BANKS : CHR_STORAGE_BANKS) * 8192;
+    // log2 of the plane size, spelled out: XST 14.7 does not take $clog2.
+    localparam integer CHR_PLANE_AW  = (CHR_BYTES > 131072) ? 17 : (CHR_BYTES > 65536) ? 16 :
+                                       (CHR_BYTES > 32768)  ? 15 : (CHR_BYTES > 16384) ? 14 :
+                                       (CHR_BYTES > 8192)   ? 13 : 12;
+    reg  [ 7:0] r_chr_lo [0:(CHR_BYTES / 2) - 1];   // Low pattern plane
+    reg  [ 7:0] r_chr_hi [0:(CHR_BYTES / 2) - 1];   // High pattern plane
+    reg  [ 7:0] r_chr_a_lo, r_chr_a_hi;             // Port A read data
+    reg  [ 7:0] r_chr_b_lo, r_chr_b_hi;             // Port B read data
+    reg         r_d_use_nxt;                        // Per-pixel signals, one clock late
+    reg  [ 2:0] r_d_bit_sel;
+    reg  [ 1:0] r_d_attr_bits;
+    reg         r_d_x_ok;
+    reg         r_d_view;
+    reg         r_d_spr_vis;
+    reg         r_d_spr_behind;
+    reg  [23:0] r_d_spr_rgb;
+    reg         r_d_spr0;
+    reg         r_d_x_not255;
+    reg         r_d_hsync;
+    reg         r_d_vsync;
+    reg         r_d_fetch_act;                      // Sprite fetch, one clock late
+    reg         r_d_fetch_valid;
+    reg  [ 2:0] r_d_fetch_slot;
+    reg         r_d_cpu_plane;                      // CPU read: high plane
+`endif
     reg  [ 7:0] r_oam [0:255];                      // OAM RAM (256 bytes)
     reg         r_sprite_overflow_status;           // Latched PPUSTATUS overflow bit
     reg         r_sprite0_hit_status;               // Latched PPUSTATUS sprite-0-hit bit
@@ -392,6 +439,9 @@ module nes_vga_bg_test #(
         end
     endfunction
 
+    // i_adr is a PPU pattern address: [12] table, [11:4] tile, [3] plane, [2:0] row.
+    // (The background's two calls passed {table, tile, row} without the plane bit
+    // until 2026-11-28, which shifted the tile number and made +8 the next tile.)
     function automatic [17:0] f_mapper4_chr_adr;
         input [13:0] i_adr;
         reg [7:0] bank;
@@ -442,8 +492,13 @@ module nes_vga_bg_test #(
     // and sync pulse width. The sync signals are used to synchronize the VGA display
     // with the pixel clock and ensure proper timing for rendering the NES background
     // and sprites. The sync signals are active low, meaning they are asserted when low.
+`ifndef NES_SYNC_CHR
     assign o_hsync = w_sync_h;
-    assign o_vsync = w_sync_v;  
+    assign o_vsync = w_sync_v;
+`else
+    assign o_hsync = r_d_hsync;
+    assign o_vsync = r_d_vsync;
+`endif
     assign w_sync_h = ~((r_h >= (H_VISIBLE + H_FRONT)) && (r_h < (H_VISIBLE + H_FRONT + H_SYNC)));
     assign w_sync_v = ~((r_v >= (V_VISIBLE + V_FRONT)) && (r_v < (V_VISIBLE + V_FRONT + V_SYNC)));
     // NES window area and source coordinates.
@@ -511,17 +566,27 @@ module nes_vga_bg_test #(
     assign w_nt_tile_nxt    = r_nametable[w_v_nt_idx_nxt];
     // Pattern table address calculations for the next tile. 
     assign w_pat_adr0_nxt  = i_cart_mapper4_active ?
-                             f_mapper4_chr_adr({i_ppu_ctrl[4], w_nt_tile_nxt, w_v_fine_y}) :
+                             f_mapper4_chr_adr({i_ppu_ctrl[4], w_nt_tile_nxt, 1'b0, w_v_fine_y}) :
                              w_bg_pattern_base + {w_nt_tile_nxt, 4'b0000} + {14'b0, w_v_fine_y};
     assign w_pat_adr1_nxt  = w_pat_adr0_nxt + 18'd8;
+`ifndef NES_SYNC_CHR
     assign w_pat_lo_nxt     = r_chr[w_pat_adr0_nxt];
     assign w_pat_hi_nxt     = r_chr[w_pat_adr1_nxt];
+`else
+    assign w_pat_lo_nxt     = r_chr_b_lo;           // Read at the previous clock's address
+    assign w_pat_hi_nxt     = r_chr_b_hi;
+`endif
     // Fine X pixel selection and pattern byte selection for background rendering.
     assign w_fine_x_sel    = {1'b0, w_nes_x[2:0]} + {1'b0, r_fine_x};
     assign w_use_nxt_tile = w_fine_x_sel[3];
     assign w_bit_sel       = w_fine_x_sel[2:0];
+`ifndef NES_SYNC_CHR
     assign w_sel_lo        = w_use_nxt_tile ? w_pat_lo_nxt : w_bg_pattern_low;
     assign w_sel_hi        = w_use_nxt_tile ? w_pat_hi_nxt : w_bg_pattern_high;
+`else
+    assign w_sel_lo        = r_d_use_nxt ? w_pat_lo_nxt : w_bg_pattern_low;
+    assign w_sel_hi        = r_d_use_nxt ? w_pat_hi_nxt : w_bg_pattern_high;
+`endif
     // Background pattern table base address selection based on PPU control register.
     assign w_bg_pattern_base = i_cart_mapper3_active ?
                                 {1'b0, i_cart_mapper3_chr_bank, 12'b0} :
@@ -532,15 +597,26 @@ module nes_vga_bg_test #(
                                  {1'b0, i_cart_chr_bank0[4:1], 13'b0}) :
                                 (i_ppu_ctrl[4] ? 18'h01000 : 18'h00000);
     assign w_bg_pattern_adr0 = i_cart_mapper4_active ?
-                                f_mapper4_chr_adr({i_ppu_ctrl[4], w_nt_tile, w_bg_fine_y}) :
+                                f_mapper4_chr_adr({i_ppu_ctrl[4], w_nt_tile, 1'b0, w_bg_fine_y}) :
                                 w_bg_pattern_base + {w_nt_tile, 4'b0000} + {14'b0, w_bg_fine_y};
     assign w_bg_pattern_adr1 = w_bg_pattern_adr0 + 18'd8;
+`ifndef NES_SYNC_CHR
     assign w_bg_pattern_low   = r_chr[w_bg_pattern_adr0];
     assign w_bg_pattern_high  = r_chr[w_bg_pattern_adr1];
+`else
+    assign w_bg_pattern_low   = r_chr_a_lo;         // Read at the previous clock's address
+    assign w_bg_pattern_high  = r_chr_a_hi;
+`endif
     // Background pixel bits and palette index calculations.
+`ifndef NES_SYNC_CHR
     assign w_bg_pixel_bits = {w_sel_hi[7 - w_bit_sel], w_sel_lo[7 - w_bit_sel]};
     assign w_bg_opaque = (w_bg_pixel_bits != 2'b00);
     assign w_bg_palette_idx = (w_bg_pixel_bits == 2'b00) ? 4'h0 : {w_bg_attr_bits, w_bg_pixel_bits};
+`else
+    assign w_bg_pixel_bits = {w_sel_hi[7 - r_d_bit_sel], w_sel_lo[7 - r_d_bit_sel]};
+    assign w_bg_opaque = (w_bg_pixel_bits != 2'b00);
+    assign w_bg_palette_idx = (w_bg_pixel_bits == 2'b00) ? 4'h0 : {r_d_attr_bits, w_bg_pixel_bits};
+`endif
     assign w_bg_palette_adr  = f_pal_adr({1'b0, w_bg_palette_idx});
     assign w_bg_palette_byte  = r_pal[w_bg_palette_adr];
     assign w_bg_rgb24 = f_nes_rgb_masked(w_bg_palette_byte[5:0], i_ppu_mask);
@@ -571,14 +647,28 @@ module nes_vga_bg_test #(
     assign w_nes_x9 = {1'b0, w_nes_x};
     assign w_nes_y9 = {1'b0, w_nes_y};
     // VGA output assignments for rendering.
+`ifndef NES_SYNC_CHR
     assign o_hsync = w_sync_h;
     assign o_vsync = w_sync_v;
+`else
+    assign o_hsync = r_d_hsync;
+    assign o_vsync = r_d_vsync;
+`endif
+`ifndef NES_SYNC_CHR
     assign o_r     = (w_visible && w_in_nes_view && w_sprite_visible && (!w_sprite_behind_bg || !w_bg_visible)) ? w_sprite_rgb[23:16] :
                      (w_visible && w_in_nes_view && w_bg_visible) ? w_bg_r8 : 8'h00;
     assign o_g     = (w_visible && w_in_nes_view && w_sprite_visible && (!w_sprite_behind_bg || !w_bg_visible)) ? w_sprite_rgb[15:8] :
                      (w_visible && w_in_nes_view && w_bg_visible) ? w_bg_g8 : 8'h00;
     assign o_b     = (w_visible && w_in_nes_view && w_sprite_visible && (!w_sprite_behind_bg || !w_bg_visible)) ? w_sprite_rgb[7:0] :
                      (w_visible && w_in_nes_view && w_bg_visible) ? w_bg_b8 : 8'h00;
+`else
+    assign o_r     = (r_d_view && r_d_spr_vis && (!r_d_spr_behind || !w_bg_visible)) ? r_d_spr_rgb[23:16] :
+                     (r_d_view && w_bg_visible) ? w_bg_r8 : 8'h00;
+    assign o_g     = (r_d_view && r_d_spr_vis && (!r_d_spr_behind || !w_bg_visible)) ? r_d_spr_rgb[15:8] :
+                     (r_d_view && w_bg_visible) ? w_bg_g8 : 8'h00;
+    assign o_b     = (r_d_view && r_d_spr_vis && (!r_d_spr_behind || !w_bg_visible)) ? r_d_spr_rgb[7:0] :
+                     (r_d_view && w_bg_visible) ? w_bg_b8 : 8'h00;
+`endif
     assign o_ppu_vblank = w_vblank;
 
     // NES attribute bytes encode a 2-bit palette selector for each 2x2 tile quadrant.
@@ -590,7 +680,11 @@ module nes_vga_bg_test #(
             default: w_bg_attr_bits = w_bg_attr_byte[7:6]; // Bottom-right quadrant (tiles 2,2 to 3,3)
         endcase
 
+`ifndef NES_SYNC_CHR
         w_bg_visible = w_bg_opaque && i_ppu_mask[3] && ((w_nes_x >= 8'd8) || i_ppu_mask[1]);
+`else
+        w_bg_visible = w_bg_opaque && i_ppu_mask[3] && r_d_x_ok;
+`endif
     end
 
     // Sprite rendering on the pixel path. Evaluation and pattern fetch happen
@@ -850,10 +944,14 @@ module nes_vga_bg_test #(
 
     assign o_sprite_overflow = r_sprite_overflow_status;
     // Sprite zero hit detection (first sprite in OAM).
+`ifndef NES_SYNC_CHR
     wire w_sprite0_hit_event = w_sprite_visible &&                // A sprite pixel is showing here.
                     w_sprite_is_spr0 &&                     // It came from OAM sprite 0.
                     w_bg_visible &&                         // The background pixel is visible and opaque.
                     (w_nes_x != 8'd255);                    // Sprite zero hit never fires at x=255.
+`else
+    wire w_sprite0_hit_event = r_d_spr_vis && r_d_spr0 && w_bg_visible && r_d_x_not255;
+`endif
     assign o_sprite0_hit = r_sprite0_hit_status | w_sprite0_hit_event;
 
     //-----------------------------------------------------------------------------------
@@ -930,6 +1028,7 @@ module nes_vga_bg_test #(
 
             fet_adr = fet_adr + {15'b0, fet_row[2:0]};
 
+`ifndef NES_SYNC_CHR
             if ({1'b0, w_spr_fetch_slot} < r_sec_cnt) begin
                 r_sec_pat_lo[w_spr_fetch_slot] <= r_chr[fet_adr];
                 r_sec_pat_hi[w_spr_fetch_slot] <= r_chr[fet_adr + 18'd8];
@@ -937,6 +1036,7 @@ module nes_vga_bg_test #(
                 r_sec_pat_lo[w_spr_fetch_slot] <= 8'h00;
                 r_sec_pat_hi[w_spr_fetch_slot] <= 8'h00;
             end
+`endif
         end
     end
 
@@ -954,11 +1054,87 @@ module nes_vga_bg_test #(
                                                    {1'b0, i_cart_chr_bank0, w_ppu_adr[11:0]}) :
                                   {1'b0, i_cart_chr_bank0[4:1], w_ppu_adr[12:0]}) :
                                  {4'b0000, w_ppu_adr};
+`ifndef NES_SYNC_CHR
     assign o_ppu_dat_in = ((w_ppu_adr >= 14'h0000) && (w_ppu_adr <= 14'h1FFF)) ? r_chr[w_chr_cpu_adr] :          // Pattern table range
+`else
+    assign o_ppu_dat_in = ((w_ppu_adr >= 14'h0000) && (w_ppu_adr <= 14'h1FFF)) ? (r_d_cpu_plane ? r_chr_b_hi : r_chr_b_lo) :
+`endif
                            ((w_ppu_adr >= 14'h3F00) && (w_ppu_adr <= 14'h3FFF)) ? r_pal[f_pal_adr(w_ppu_adr[4:0])] : // Palette range
                            ((w_ppu_adr >= 14'h2000) && (w_ppu_adr <= 14'h2FFF)) ? r_nametable[w_ppu_nt_adr] :      // Nametable range
                            8'h00;
     assign o_ppu_dat_underlay = o_ppu_dat_in;
+
+`ifdef NES_SYNC_CHR
+    // Sprite fetch address (the same as fet_adr in the evaluation block above).
+    wire [ 7:0] w_fet_tile = r_sec_tile[w_spr_fetch_slot];
+    wire [ 3:0] w_fet_row  = r_sec_row [w_spr_fetch_slot];
+    wire [17:0] w_fet_base = i_ppu_ctrl[5] ?
+                             (i_cart_mapper4_active ?
+                              f_mapper4_chr_adr({1'b0, w_fet_tile[0], w_fet_tile[7:1], w_fet_row[3], 4'b0000}) :
+                              i_cart_mapper3_active ? {i_cart_mapper3_chr_bank, w_fet_tile, 4'b0000} :
+                              i_cart_mapper1_active ?
+                              {(w_fet_tile[0] ? i_cart_chr_bank1 : i_cart_chr_bank0),
+                               w_fet_tile[7:1], w_fet_row[3], 4'b0000} :
+                              {5'b00000, w_fet_tile[0], w_fet_tile[7:1], w_fet_row[3], 4'b0000}) :
+                             (i_cart_mapper4_active ?
+                              f_mapper4_chr_adr({1'b0, i_ppu_ctrl[3], w_fet_tile, 4'b0000}) :
+                              i_cart_mapper3_active ? {i_cart_mapper3_chr_bank, w_fet_tile, 4'b0000} :
+                              i_cart_mapper1_active ?
+                              (i_ppu_ctrl[3] ? {i_cart_chr_bank1, w_fet_tile, 4'b0000} :
+                               {i_cart_chr_bank0, w_fet_tile, 4'b0000}) :
+                              {3'b000, i_ppu_ctrl[3], w_fet_tile, 4'b0000});
+    wire [17:0] w_fet_adr  = w_fet_base + {15'b0, w_fet_row[2:0]};
+
+    // Plane address: drop address bit 3 (the plane) and keep what the planes hold.
+    wire [16:0] w_chr_a_full = w_spr_fetch_act ? {w_fet_adr[17:4], w_fet_adr[2:0]}
+                                               : {w_bg_pattern_adr0[17:4], w_bg_pattern_adr0[2:0]};
+    wire        w_chr_wr     = i_ppu_dat_wr && !`NES_CHR_ROM_HAS_DATA && (w_ppu_adr <= 14'h1FFF);
+    wire        w_chr_b_cpu  = !w_in_nes_view || w_chr_wr;
+    wire [16:0] w_chr_b_full = w_chr_b_cpu ? {w_chr_cpu_adr[17:4], w_chr_cpu_adr[2:0]}
+                                           : {w_pat_adr0_nxt[17:4], w_pat_adr0_nxt[2:0]};
+    wire [CHR_PLANE_AW-1:0] w_chr_a_adr = w_chr_a_full[CHR_PLANE_AW-1:0];
+    wire [CHR_PLANE_AW-1:0] w_chr_b_adr = w_chr_b_full[CHR_PLANE_AW-1:0];
+
+    always_ff @(posedge i_pix_clk) begin : CHR_PORT_A
+        r_chr_a_lo <= r_chr_lo[w_chr_a_adr];
+        r_chr_a_hi <= r_chr_hi[w_chr_a_adr];
+    end : CHR_PORT_A
+
+    always_ff @(posedge i_pix_clk) begin : CHR_PORT_B
+        if (w_chr_wr && !w_chr_cpu_adr[3]) r_chr_lo[w_chr_b_adr] <= i_ppu_dat_out;
+        if (w_chr_wr &&  w_chr_cpu_adr[3]) r_chr_hi[w_chr_b_adr] <= i_ppu_dat_out;
+        r_chr_b_lo <= r_chr_lo[w_chr_b_adr];
+        r_chr_b_hi <= r_chr_hi[w_chr_b_adr];
+    end : CHR_PORT_B
+
+    // The per-pixel signals that meet the pattern bytes, one clock late with them.
+    always_ff @(posedge i_pix_clk) begin : CHR_PIXEL_DELAY
+        r_d_use_nxt     <= w_use_nxt_tile;
+        r_d_bit_sel     <= w_bit_sel;
+        r_d_attr_bits   <= w_bg_attr_bits;
+        r_d_x_ok        <= (w_nes_x >= 8'd8) || i_ppu_mask[1];
+        r_d_view        <= w_visible && w_in_nes_view;
+        r_d_spr_vis     <= w_sprite_visible;
+        r_d_spr_behind  <= w_sprite_behind_bg;
+        r_d_spr_rgb     <= w_sprite_rgb;
+        r_d_spr0        <= w_sprite_is_spr0;
+        r_d_x_not255    <= (w_nes_x != 8'd255);
+        r_d_hsync       <= w_sync_h;
+        r_d_vsync       <= w_sync_v;
+        r_d_fetch_act   <= w_spr_fetch_act;
+        r_d_fetch_valid <= ({1'b0, w_spr_fetch_slot} < r_sec_cnt);
+        r_d_fetch_slot  <= w_spr_fetch_slot;
+        r_d_cpu_plane   <= w_chr_cpu_adr[3];
+    end : CHR_PIXEL_DELAY
+
+    // Sprite patterns, from port A one clock after their fetch address.
+    always_ff @(posedge i_pix_clk) begin : SPRITE_PATTERN_STORE
+        if (r_d_fetch_act) begin
+            r_sec_pat_lo[r_d_fetch_slot] <= r_d_fetch_valid ? r_chr_a_lo : 8'h00;
+            r_sec_pat_hi[r_d_fetch_slot] <= r_d_fetch_valid ? r_chr_a_hi : 8'h00;
+        end
+    end : SPRITE_PATTERN_STORE
+`endif
 
 
     //-----------------------------------------------------------------------------------
@@ -972,7 +1148,12 @@ module nes_vga_bg_test #(
             r_pal[idx] = idx[7:0];
         for (int idx = 0; idx < (FOUR_SCREEN ? 4096 : 2048); idx = idx + 1)
             r_nametable[idx] = 8'h00;
-`ifdef XILINX_ISE
+`ifdef NES_SYNC_CHR
+        if (`NES_CHR_ROM_HAS_DATA) begin
+            $readmemh(`NES_CHR_LO_HEX_FILE, r_chr_lo, 0, (CHR_BYTES / 2) - 1);
+            $readmemh(`NES_CHR_HI_HEX_FILE, r_chr_hi, 0, (CHR_BYTES / 2) - 1);
+        end
+`elsif XILINX_ISE
         // XST 14.7 keeps none of this array's contents when they come from the
         // assignments below (the cartridge CHR ROM rendered as all zeros), so ISE
         // builds load the same bytes with $readmemh, whose address range XST also
@@ -1047,9 +1228,11 @@ module nes_vga_bg_test #(
             else if (w_sprite0_hit_event)
                 r_sprite0_hit_status <= 1'b1;
 
+`ifndef NES_SYNC_CHR
             if (i_ppu_dat_wr && !`NES_CHR_ROM_HAS_DATA && (w_ppu_adr >= 14'h0000) && (w_ppu_adr <= 14'h1FFF)) begin // Pattern table range (0x0000 - 0x1FFF)
                 r_chr[w_chr_cpu_adr] <= i_ppu_dat_out;                            // Write the data to the CHR ROM/RAM based on the PPU address.
             end
+`endif
 
             if (i_ppu_dat_wr && (w_ppu_adr >= 14'h3F00) && (w_ppu_adr <= 14'h3FFF)) begin   // Palette range (0x3F00 - 0x3FFF)
                 r_pal[f_pal_adr(w_ppu_adr[4:0])] <= i_ppu_dat_out;                          // Write the data to the palette RAM based on the PPU address, using the palette address function to handle mirroring.

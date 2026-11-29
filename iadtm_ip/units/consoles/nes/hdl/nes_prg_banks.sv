@@ -12,6 +12,7 @@
 //      by the preprocessor limit this change actually fixes.
 //---------------------------------------------------------------------------------------
 `default_nettype none
+`include "nes_ext_prg.svh"
 `include "nes_cart_data.svh"
 module nes_prg_banks
 #(
@@ -30,6 +31,7 @@ module nes_prg_banks
     //--------------------------------------//-------------------------------------------
     input  wire [ADDR_WIDTH-1:0]           i_rd_adr,// Byte offset into the PRG image
     output logic [7:0]                     o_rdat   // Combinational read data
+    `NES_EXT_PRG_PORTS
 );
 
     // The generated NES_CART_PRG_INIT_FILE macro is referenced directly here (rather
@@ -39,6 +41,12 @@ module nes_prg_banks
     // The generated macro is a bare file name, and the image sits beside this file.
     // Quartus looks for it there; Verilator opens it relative to its working
     // directory, so it is given this file's directory first.
+`ifdef NES_EXTERNAL_PRG
+    // The PRG ROM is outside the FPGA (nes_ext_prg.svh): pass the byte address out
+    // and return the board's data.
+    assign o_ext_prg_adr = 20'(i_rd_adr);
+    assign o_rdat        = i_ext_prg_rdat;
+`else
     logic [7:0] r_mem [0:TOTAL_BYTES-1];
 
 `ifdef VERILATOR
@@ -66,6 +74,7 @@ module nes_prg_banks
     // A plain continuous assignment (not always_comb) avoids XST rejecting the
     // memory array r_mem as a sensitivity-list item.
     assign o_rdat = r_mem[i_rd_adr];
+`endif
 
 endmodule : nes_prg_banks
 `default_nettype wire

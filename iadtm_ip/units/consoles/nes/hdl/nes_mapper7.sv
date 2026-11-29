@@ -5,6 +5,7 @@
 //              data bit 4 selects one-screen lower or upper nametable mirroring.
 //---------------------------------------------------------------------------------------
 `default_nettype none
+`include "nes_ext_prg.svh"
 `include "nes_cart_data.svh"
 
 module nes_mapper7
@@ -20,6 +21,7 @@ module nes_mapper7
     output logic [7:0]              o_cpu_prg_rdat,
     output logic [1:0]              o_mirror_mode,
     output logic                    o_mapper7_active
+    `NES_EXT_PRG_PORTS
 );
 
     localparam int BANK_BITS = (ADDR_WIDTH > 15) ? (ADDR_WIDTH - 15) : 1;
@@ -46,8 +48,7 @@ module nes_mapper7
         .TOTAL_BYTES(PRG_BANKS * 16384),
         .ADDR_WIDTH (ADDR_WIDTH)
     ) u_prg_banks (
-        .i_clk(i_clk), .i_rd_adr(w_prg_adr), .o_rdat(o_cpu_prg_rdat)
-    );
+        .i_clk(i_clk), .i_rd_adr(w_prg_adr), .o_rdat(o_cpu_prg_rdat) `NES_EXT_PRG_CONN);
 
 endmodule
 `default_nettype wire

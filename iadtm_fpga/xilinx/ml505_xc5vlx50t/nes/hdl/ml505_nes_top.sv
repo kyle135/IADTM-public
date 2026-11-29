@@ -54,6 +54,19 @@ module ml505_nes_top
     input  wire           i_dvi_gpio1,          // CH7301C GPIO1 (unused)
     inout  wire           t_dvi_scl,            // Video I2C clock
     inout  wire           t_dvi_sda             // Video I2C data
+`ifdef NES_EXTERNAL_PRG
+    //------------------------------------------//---------------------------------------
+    // ZBT SRAM (the PRG ROM; NES_EXTERNAL_PRG) // Descriptions
+    //------------------------------------------//---------------------------------------
+    ,output wire [30:7]   o_sram_a,             // Address
+    output wire           o_sram_cen,           // Chip enable (active low)
+    output wire           o_sram_oen,           // Output enable (active low)
+    output wire           o_sram_wen,           // Write enable (active low)
+    output wire  [3:0]    o_sram_ben,           // Byte enables (active low)
+    output wire           o_sram_adv_ldn,       // Advance/load (active low)
+    inout  wire  [31:0]   t_sram_dq,            // Data
+    output wire           o_sram_zbt_clk_out    // SRAM clock
+`endif
 );
     //-----------------------------------------------------------------------------------
     //  Local parameters
@@ -109,6 +122,18 @@ module ml505_nes_top
     wire           w_dvi_sda_oen;
     wire           w_init_done;                 // CH7301C configured
     wire           w_init_bus_err;              // CH7301C I2C error
+    logic          r_nes_rst_n;                 // The console's reset (50 MHz domain)
+`ifdef NES_EXTERNAL_PRG
+    logic [1:0]    r_run_sync;                  // Loader's run bit, synchronized to 50 MHz
+    wire  [19:0]   w_ext_prg_adr;               // PRG byte address from the core
+    wire  [7:0]    w_ext_prg_rdat;              // PRG byte from the SRAM
+    wire           w_dbg_cmd;                   // JTAG register outputs
+    wire  [7:0]    w_dbg_cfg;                   // [0] run: release the console
+    wire           w_dbg_op;                    // 0xA7: a loader block
+    wire  [1055:0] w_dbg_op_data;
+    wire  [1023:0] w_readback;                  // Loader read-back block
+    wire           w_loader_busy;               // Loader block running
+`endif
 
     //-----------------------------------------------------------------------------------
     // Continuous assignments and combinational logic
@@ -141,6 +166,25 @@ module ml505_nes_top
         if (!c_rst_n) r_pix_div <= 1'b0;
         else          r_pix_div <= ~r_pix_div;
     end : PIXEL_DIVIDER
+
+    // The console's reset. With the PRG ROM in the SRAM the console waits for the
+    // loader's run bit. The core's divide-by-2 is held at 0 in reset while
+    // r_pix_div keeps toggling, so the reset is released only on an edge where
+    // r_pix_div is 1: both are then 0 after that edge and toggle together.
+    always_ff @(posedge w_clk_50) begin : CONSOLE_RESET
+`ifdef NES_EXTERNAL_PRG
+        r_run_sync <= {r_run_sync[0], w_dbg_cfg[0]};
+        if (!c_rst_n || !r_run_sync[1])
+            r_nes_rst_n <= 1'b0;
+        else if (r_pix_div)
+            r_nes_rst_n <= 1'b1;
+`else
+        if (!c_rst_n)
+            r_nes_rst_n <= 1'b0;
+        else if (r_pix_div)
+            r_nes_rst_n <= 1'b1;
+`endif
+    end : CONSOLE_RESET
 
     // Synchronizers for the buttons and switches (no reset: §11's exception for
     // synchronizers; they settle within two clocks).
@@ -228,7 +272,7 @@ module ml505_nes_top
 
     nes u_nes
     (   .i_clk               ( w_clk_50         ), // [I][1] 50 MHz
-        .i_rst_n             ( c_rst_n          ), // [I][1] Synchronous reset
+        .i_rst_n             ( r_nes_rst_n      ), // [I][1] Synchronous reset
         .i_btn1_a_n          ( ~c_pad[0]        ), // [I][1] Player 1 (active low)
         .i_btn1_b_n          ( ~c_pad[1]        ),
         .i_btn1_sel_n        ( ~c_pad[2]        ),
@@ -250,7 +294,45 @@ module ml505_nes_top
         .o_vga_vsync         ( w_vsync          ), // [O][1] VSync (active low)
         .o_vga_r             ( w_r              ), // [O][8]
         .o_vga_g             ( w_g              ), // [O][8]
-        .o_vga_b             ( w_b              )); // [O][8]
+        .o_vga_b             ( w_b              )  // [O][8]
+`ifdef NES_EXTERNAL_PRG
+        ,.o_ext_prg_adr      ( w_ext_prg_adr    ), // [O][20] PRG byte address
+        .i_ext_prg_rdat      ( w_ext_prg_rdat   )  // [I][8] PRG byte
+`endif
+        );
+
+`ifdef NES_EXTERNAL_PRG
+    // PRG ROM loader and SRAM. USER1 register (1064 bits): Capture-DR returns
+    // {read-back block, 24'b0, flags, 0x4E}; 0xA6 sets cfg (bit 0 runs the console);
+    // 0xA7 runs a 128-byte block (ml505_nes_prg_sram).
+    ml505_jtag_debug #(.W(1064), .CHAIN(1), .CW(8), .OW(1056)) u_loader_jtag
+    (   .i_clk               ( w_clk_pix        ), // [I][1]
+        .i_rst_n             ( c_pix_rst_n      ), // [I][1]
+        .i_status            ( {w_readback, 24'd0, 6'd0, w_dbg_cfg[0], w_loader_busy, 8'h4E} ),
+        .o_cmd               ( w_dbg_cmd        ), // [O][1]
+        .o_cfg               ( w_dbg_cfg        ), // [O][8]
+        .o_op                ( w_dbg_op         ), // [O][1]
+        .o_op_data           ( w_dbg_op_data    )); // [O][1056]
+
+    ml505_nes_prg_sram u_prg_sram
+    (   .i_clk               ( w_clk_pix        ), // [I][1] 25 MHz
+        .i_rst_n             ( c_pix_rst_n      ), // [I][1]
+        .i_run               ( w_dbg_cfg[0]     ), // [I][1]
+        .i_nes_adr           ( w_ext_prg_adr    ), // [I][20]
+        .o_nes_rdat          ( w_ext_prg_rdat   ), // [O][8]
+        .i_op                ( w_dbg_op         ), // [I][1]
+        .i_op_data           ( w_dbg_op_data    ), // [I][1056]
+        .o_readback          ( w_readback       ), // [O][1024]
+        .o_busy              ( w_loader_busy    ), // [O][1]
+        .o_sram_a            ( o_sram_a         ),
+        .o_sram_cen          ( o_sram_cen       ),
+        .o_sram_oen          ( o_sram_oen       ),
+        .o_sram_wen          ( o_sram_wen       ),
+        .o_sram_ben          ( o_sram_ben       ),
+        .o_sram_adv_ldn      ( o_sram_adv_ldn   ),
+        .t_sram_dq           ( t_sram_dq        ),
+        .o_sram_zbt_clk_out  ( o_sram_zbt_clk_out ));
+`endif
 
     ch7301c_video_if #(.TECHNOLOGY("VIRTEX5")) u_video_if
     (   .clk_pixel           ( w_clk_pix        ), // [I][1] 25 MHz

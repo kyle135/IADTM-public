@@ -10,6 +10,7 @@
 //      decided at ROM-conversion time by sw/nes_tools/nes_ines_to_cart.py, not here.
 //---------------------------------------------------------------------------------------
 `default_nettype none
+`include "nes_ext_prg.svh"
 module nes_mapper0
 (   //--------------------------------------//-------------------------------------------
     // Global Signals                       // Descriptions
@@ -23,6 +24,7 @@ module nes_mapper0
     input  wire         i_cpu_wr,           // CPU write strobe (unused; mapper 0 has no registers)
     input  wire  [7:0]  i_cpu_wdat,         // CPU write data (unused)
     output logic [7:0]  o_cpu_prg_rdat      // PRG read data
+    `NES_EXT_PRG_PORTS
 );
 
     // i_rst_n/i_cpu_wr/i_cpu_wdat are unused on mapper 0: NROM has no bank-select
@@ -37,7 +39,7 @@ module nes_mapper0
         //-------------------------------------------//----------------------------------
         .i_clk    ( i_clk          ),
         .i_rd_adr ( i_cpu_prg_adr  ),
-        .o_rdat   ( o_cpu_prg_rdat ));
+        .o_rdat   ( o_cpu_prg_rdat ) `NES_EXT_PRG_CONN);
 
 endmodule : nes_mapper0
 `default_nettype wire

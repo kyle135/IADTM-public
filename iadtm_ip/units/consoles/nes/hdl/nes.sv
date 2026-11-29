@@ -32,6 +32,7 @@
 // ┌────────────────┐
 //---------------------------------------------------------------------------------------
 `default_nettype none
+`include "nes_ext_prg.svh"
 `include "nes_cart_data.svh"
 module nes
 (   //----------------------------------//-----------------------------------------------
@@ -73,6 +74,7 @@ module nes
     output wire [7:0] o_vga_r,          // VGA red signal (8-bit)
     output wire [7:0] o_vga_g,          // VGA green signal (8-bit)
     output wire [7:0] o_vga_b           // VGA blue signal (8-bit)
+    `NES_EXT_PRG_PORTS
 );
 
     //-----------------------------------------------------------------------------------
@@ -409,7 +411,7 @@ module nes
         .o_cart_mapper4_chr_2k_mode(w_cart_mapper4_chr_2k_mode),
         .o_cart_mapper4_active(w_cart_mapper4_active),
         .o_apu_beep         ( w_apu_beep        ), // [ 1] Audio beep output
-        .o_apu_level        ( w_apu_level       ));// [ 8] Audio level debug output
+        .o_apu_level        ( w_apu_level       ) `NES_EXT_PRG_CONN);// [ 8] Audio level debug output
 
     // VGA Background Test Module
     // - Provides a test pattern for the VGA background using PPU register inputs
