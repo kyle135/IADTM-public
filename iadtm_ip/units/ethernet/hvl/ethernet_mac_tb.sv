@@ -7,10 +7,10 @@
 // monitor; the top runs one env with the FCS on (64-entry RX FIFO) and one with it
 // off (16-entry RX FIFO).
 //
-//   T1  Reset: outputs idle
+//   T1  Reset: outputs idle, MDIO released and not busy
 //   T2  TX frame format at length boundaries (1, 59, 60, 64, 1500, 1514 bytes):
-//       7 preamble bytes, SFD, payload, FCS against a reference CRC-32, tx_en
-//       continuous, tx_er low
+//       7 preamble bytes, SFD, payload (with CRC_EN, padded with zeros to 60 bytes),
+//       FCS against a reference CRC-32, tx_en continuous, tx_er low
 //   T3  TX inter-packet gap between back-to-back frames: 13 bytes (the 12-byte IFG
 //       and one idle cycle), after every frame
 //   T4  TX with the source idle between 30 random frames, and its tvalid held while
@@ -32,8 +32,18 @@
 //       or dropped, and with tready back high 6 more frames arrive good
 //   T13 RX with tready low throughout: the first frame fills the FIFO and is marked
 //       bad, the next two find it full and are dropped whole; then frames arrive good
+//   T14 TX underrun (tvalid low before tlast) twice: the frame so far, then one byte
+//       with tx_er and tx_en high, then tx_en low; the rest of the frame is taken and
+//       never sent; the next frame goes out whole
+//   T15 RX VLAN tags (CRC_EN): 1522-byte frames tagged 0x8100 and 0x88A8 good; a
+//       1523-byte tagged frame and a 1522-byte untagged one bad
+//   T16 MDIO against a Clause 22 PHY model (address 5, answering after MDC rising
+//       edges with a random delay): write then read back, a preset register, an
+//       absent PHY (0xFFFF), a start while busy ignored, 12 random operations; MDC
+//       half period 64 clocks, mdio_o never changes as MDC rises, no bus contention,
+//       every frame well formed
 //   Throughout: RX tvalid holds and tdata/tlast/tuser stay stable until accepted,
-//   tuser is set only with tlast, and TX tx_er stays low.
+//   tuser is set only with tlast, and TX tx_er only with tx_en.
 // ============================================================================
 `timescale 1ns/1ps
 
@@ -57,7 +67,9 @@ module mac_env #(
     logic       rst_n;
     logic [7:0] gmii_txd, gmii_rxd;
     logic       gmii_tx_en, gmii_tx_er, gmii_rx_dv, gmii_rx_er, mdc;
-    wire        mdio;
+    logic       mdio_i, mdio_o, mdio_oe, mdio_start, mdio_write, mdio_busy;
+    logic [4:0] mdio_phy_addr, mdio_reg_addr;
+    logic [15:0] mdio_wdata, mdio_rdata;
     logic [7:0] tx_tdata, rx_tdata;
     logic       tx_tvalid, tx_tready, tx_tlast;
     logic       rx_tvalid, rx_tready, rx_tlast, rx_tuser;
@@ -66,7 +78,10 @@ module mac_env #(
         .clk           (clk       ), .rst_n         (rst_n     ),
         .gmii_txd      (gmii_txd  ), .gmii_tx_en    (gmii_tx_en), .gmii_tx_er(gmii_tx_er),
         .gmii_rxd      (gmii_rxd  ), .gmii_rx_dv    (gmii_rx_dv), .gmii_rx_er(gmii_rx_er),
-        .mdc           (mdc       ), .mdio          (mdio      ),
+        .mdc           (mdc       ), .mdio_i        (mdio_i    ), .mdio_o    (mdio_o    ),
+        .mdio_oe       (mdio_oe   ), .mdio_start    (mdio_start), .mdio_write(mdio_write),
+        .mdio_phy_addr (mdio_phy_addr), .mdio_reg_addr(mdio_reg_addr),
+        .mdio_wdata    (mdio_wdata), .mdio_rdata    (mdio_rdata), .mdio_busy (mdio_busy ),
         .axis_tx_tdata (tx_tdata  ), .axis_tx_tvalid(tx_tvalid ), .axis_tx_tready(tx_tready),
         .axis_tx_tlast (tx_tlast  ),
         .axis_rx_tdata (rx_tdata  ), .axis_rx_tvalid(rx_tvalid ), .axis_rx_tready(rx_tready),
@@ -124,9 +139,17 @@ module mac_env #(
     bytes_t tx_frames[$];
     int     tx_gaps[$];                 // idle cycles before each frame after the first
     bytes_t tx_cur;
-    int     tx_idle = 0, tx_er_cycles = 0;
+    int     tx_idle = 0, tx_er_cycles = 0, tx_er_wo_en = 0;
+    int     tx_er_frame[$], tx_er_byte[$];  // where each tx_er byte was (frame, byte index)
     always @(posedge clk) if (rst_n) begin
-        if (gmii_tx_er) tx_er_cycles++;
+        if (gmii_tx_er) begin
+            tx_er_cycles++;
+            if (!gmii_tx_en) tx_er_wo_en++;
+            else begin
+                tx_er_frame.push_back(tx_frames.size());
+                tx_er_byte.push_back(tx_cur.size());
+            end
+        end
         if (gmii_tx_en) begin
             if (tx_cur.size() == 0 && tx_frames.size() > 0) tx_gaps.push_back(tx_idle);
             tx_cur.push_back(gmii_txd);
@@ -140,10 +163,14 @@ module mac_env #(
         end
     end
 
-    // The frame expected on GMII for a payload
+    // The frame expected on GMII for a payload: with CRC_EN the MAC pads it with zero
+    // bytes to 60 before the FCS
     function automatic bytes_t tx_wire(input bytes_t p);
         bytes_t w = {8'h55, 8'h55, 8'h55, 8'h55, 8'h55, 8'h55, 8'h55, 8'hD5};
-        bytes_t f = CRC_EN ? with_fcs(p) : p;
+        bytes_t d = p;
+        bytes_t f;
+        if (CRC_EN) while (d.size() < 60) d.push_back(8'h00);
+        f = CRC_EN ? with_fcs(d) : d;
         foreach (f[i]) w.push_back(f[i]);
         return w;
     endfunction
@@ -161,6 +188,23 @@ module mac_env #(
             tx_tvalid <= 1'b0;
             tx_tlast  <= 1'b0;
         end
+    endtask
+
+    // A frame with an underrun: tvalid low for gap_len cycles before byte gap_at
+    task automatic tx_send_gap(input bytes_t p, input int gap_at, input int gap_len);
+        foreach (p[i]) begin
+            if (i == gap_at) begin
+                tx_tvalid <= 1'b0;
+                tx_tlast  <= 1'b0;
+                repeat (gap_len) @(posedge clk);
+            end
+            tx_tdata  <= p[i];
+            tx_tvalid <= 1'b1;
+            tx_tlast  <= (i == p.size() - 1);
+            do @(posedge clk); while (!tx_tready);
+        end
+        tx_tvalid <= 1'b0;
+        tx_tlast  <= 1'b0;
     endtask
 
     task automatic tx_drain(input int n);
@@ -260,6 +304,116 @@ module mac_env #(
     endtask
 
     //---------------------------------------------------------------------------------
+    // MDIO: the pad (pulled up), a Clause 22 PHY model at address 5 and a monitor.
+    // The PHY samples the line on MDC rising edges and changes its output 1-20 clocks
+    // after a rising edge, as a PHY may; it answers reads of its address only.
+    //---------------------------------------------------------------------------------
+    localparam logic [4:0] PHY_ADDR = 5'd5;
+    logic        phy_oe = 1'b0, phy_o = 1'b1;
+    assign mdio_i = mdio_oe ? mdio_o : (phy_oe ? phy_o : 1'b1);
+    logic [15:0] phy_regs [32];
+    logic        mdc_q = 1'b0, mdio_o_q = 1'b1, mdio_oe_q = 1'b0;
+    logic        phy_in = 1'b0, phy_rd = 1'b0, phy_me = 1'b0, phy_drv_oe = 1'b0, phy_drv_o = 1'b1;
+    logic [31:0] phy_bits = '0;
+    logic [4:0]  phy_reg_q = '0;
+    int          phy_ones = 0, phy_k = 0, phy_drv_cnt = -1;
+    int          phy_frames = 0, phy_errors = 0, mdio_contention = 0, mdio_change_at_rise = 0;
+    int          mdc_last_edge = 0, mdc_bad_half = 0, mdc_cycle = 0;
+    // Each signal is written once per time step (VER-022): the PHY's next output change
+    // is worked out in d_cnt / d_oe / d_o and written at the end.
+    always @(posedge clk) if (!rst_n) begin
+        for (int i = 0; i < 32; i++) phy_regs[i] <= (i == 2) ? 16'h0141 : 16'($urandom);
+    end else begin
+        automatic logic [31:0] b = {phy_bits[30:0], mdio_i};
+        automatic int          k = phy_k + 1;
+        automatic int          d_cnt = (phy_drv_cnt > 0) ? phy_drv_cnt - 1 : -1;
+        automatic logic        d_oe = phy_drv_oe, d_o = phy_drv_o;
+        mdc_q     <= mdc;
+        mdio_o_q  <= mdio_o;
+        mdio_oe_q <= mdio_oe;
+        mdc_cycle <= mdc_cycle + 1;
+        if (mdio_oe && phy_oe) mdio_contention++;
+        if (mdc != mdc_q) begin
+            if (mdc_last_edge != 0 && mdc_cycle - mdc_last_edge != 64) mdc_bad_half++;
+            mdc_last_edge <= mdc_cycle;
+        end
+        // The PHY's delayed output change
+        if (phy_drv_cnt == 0) begin
+            phy_oe <= phy_drv_oe;
+            phy_o  <= phy_drv_o;
+        end
+        if (mdc && !mdc_q) begin                        // MDC rising edge
+            if (mdio_o != mdio_o_q || mdio_oe != mdio_oe_q) mdio_change_at_rise++;
+            if (!phy_in) begin                          // preamble: 32 or more ones, then ST
+                if (mdio_i) phy_ones <= phy_ones + 1;
+                else if (phy_ones >= 32) begin
+                    phy_in   <= 1'b1;
+                    phy_k    <= 1;                      // ST[0] = 0 taken
+                    phy_bits <= 32'h0;
+                end else phy_ones <= 0;
+            end else begin
+                phy_bits <= b;
+                phy_k    <= k;
+                // k counts bits from ST: ST 1-2, OP 3-4, PHYAD 5-9, REGAD 10-14, TA 15-16, data 17-32
+                if (k == 14) begin
+                    if (b[13:12] != 2'b01 || !(b[11:10] inside {2'b01, 2'b10})) phy_errors++;
+                    phy_rd    <= (b[11:10] == 2'b10);
+                    phy_me    <= (b[9:5] == PHY_ADDR);
+                    phy_reg_q <= b[4:0];
+                end
+                if (k == 15 && phy_rd && phy_me) begin  // TA[0] was released: drive TA[1] = 0
+                    d_oe = 1'b1; d_o = 1'b0; d_cnt = $urandom_range(0, 19);
+                end
+                if (k >= 16 && k < 32 && phy_rd && phy_me) begin   // the next data bit
+                    d_oe = 1'b1; d_o = phy_regs[phy_reg_q][15 - (k - 16)];
+                    d_cnt = $urandom_range(0, 19);
+                end
+                if (k == 32) begin
+                    if (phy_rd && phy_me) begin
+                        d_oe = 1'b0; d_o = 1'b1; d_cnt = $urandom_range(0, 19);
+                    end
+                    if (!phy_rd) begin
+                        if (b[17:16] != 2'b10) phy_errors++;          // write turnaround
+                        if (phy_me) phy_regs[phy_reg_q] <= b[15:0];
+                    end
+                    phy_frames <= phy_frames + 1;
+                    phy_in     <= 1'b0;
+                    phy_ones   <= 0;
+                end
+            end
+        end
+        phy_drv_cnt <= d_cnt;
+        phy_drv_oe  <= d_oe;
+        phy_drv_o   <= d_o;
+    end
+
+    // One management frame; a second start while busy (dup) must be ignored
+    task automatic mdio_xfer(input bit wr, input logic [4:0] pa, input logic [4:0] ra,
+                             input logic [15:0] wd, output logic [15:0] rd, input bit dup = 0);
+        int t = 0;
+        mdio_write    <= wr;
+        mdio_phy_addr <= pa;
+        mdio_reg_addr <= ra;
+        mdio_wdata    <= wd;
+        mdio_start    <= 1'b1;
+        @(posedge clk);
+        mdio_start    <= 1'b0;
+        if (dup) begin
+            repeat (3000) @(posedge clk);
+            mdio_write    <= 1'b1;
+            mdio_phy_addr <= PHY_ADDR;
+            mdio_reg_addr <= 5'd31;
+            mdio_wdata    <= 16'hDEAD;
+            mdio_start    <= 1'b1;
+            @(posedge clk);
+            mdio_start    <= 1'b0;
+        end
+        while (mdio_busy && t < 20000) begin @(posedge clk); t++; end
+        rd = mdio_rdata;
+        repeat ($urandom_range(1, 200)) @(posedge clk);
+    endtask
+
+    //---------------------------------------------------------------------------------
     // Tests
     //---------------------------------------------------------------------------------
     initial begin
@@ -267,9 +421,11 @@ module mac_env #(
         done = 0; pass_count = 0; fail_count = 0;
         rst_n = 0; gmii_rxd = 0; gmii_rx_dv = 0; gmii_rx_er = 0;
         tx_tdata = 0; tx_tvalid = 0; tx_tlast = 0;
+        mdio_start = 0; mdio_write = 0; mdio_phy_addr = 0; mdio_reg_addr = 0; mdio_wdata = 0;
         repeat (4) @(posedge clk);
         // T1
         check(!gmii_tx_en && !gmii_tx_er && !rx_tvalid && !tx_tready, "T1 reset: outputs idle");
+        check(!mdio_oe && !mdio_busy, "T1 reset: MDIO released, not busy");
         rst_n <= 1;
         repeat (4) @(posedge clk);
 
@@ -281,7 +437,8 @@ module mac_env #(
             tx_send(p);
             tx_drain(1);
             check(tx_frames.size() == 1 && same(tx_frames[0], tx_wire(p)),
-                  $sformatf("T2 TX %0d-byte payload: preamble, SFD, payload%s", len,
+                  $sformatf("T2 TX %0d-byte payload: preamble, SFD, payload%s%s", len,
+                            (CRC_EN && len < 60) ? ", zero padding to 60" : "",
                             CRC_EN ? ", FCS" : ""));
         end
 
@@ -465,6 +622,79 @@ module mac_env #(
             ok = (rx_frames.size() == 2);
             if (ok) foreach (r[i]) if (!same(rx_frames[i].data, rx_expect(r[i])) || rx_frames[i].user) ok = 0;
             check(ok, "T13 RX after tready returns: 2 frames good");
+        end
+
+        // T14: TX underrun
+        begin
+            bytes_t q[2], g, w;
+            automatic int ok = 1;
+            for (int rep_i = 0; rep_i < 2; rep_i++) begin
+                automatic int at = (rep_i == 0) ? 15 : 1;
+                tx_frames = {}; tx_er_frame = {}; tx_er_byte = {};
+                q[0] = random_bytes(40);
+                q[1] = random_bytes(70);
+                tx_send_gap(q[0], at, 3 + rep_i * 5);
+                tx_send(q[1]);
+                tx_drain(2);
+                w = {8'h55, 8'h55, 8'h55, 8'h55, 8'h55, 8'h55, 8'h55, 8'hD5};
+                for (int i = 0; i < at; i++) w.push_back(q[0][i]);
+                w.push_back(8'h00);                         // the error byte
+                ok = (tx_frames.size() == 2) && same(tx_frames[0], w) &&
+                     same(tx_frames[1], tx_wire(q[1])) &&
+                     (tx_er_frame.size() == 1) && (tx_er_frame[0] == 0) && (tx_er_byte[0] == 8 + at);
+                check(ok, $sformatf("T14 TX underrun after %0d bytes: frame cut with one tx_er byte, rest dropped, next frame whole (%0d frames)",
+                                    at, tx_frames.size()));
+            end
+            check(tx_er_wo_en == 0, "T14 TX tx_er only with tx_en");
+        end
+
+        // T15: RX VLAN-tagged frames (CRC_EN)
+        if (CRC_EN) begin
+            f = random_bytes(1518); f[12] = 8'h81; f[13] = 8'h00;
+            rx_one(with_fcs(f), 0, "T15 RX 1522-byte frame tagged 0x8100: tuser 0");
+            f = random_bytes(1518); f[12] = 8'h88; f[13] = 8'hA8;
+            rx_one(with_fcs(f), 0, "T15 RX 1522-byte frame tagged 0x88A8: tuser 0");
+            f = random_bytes(1519); f[12] = 8'h81; f[13] = 8'h00;
+            rx_one(with_fcs(f), 1, "T15 RX 1523-byte tagged frame: tuser 1");
+            f = random_bytes(1518); f[12] = 8'h08; f[13] = 8'h00;
+            rx_one(with_fcs(f), 1, "T15 RX 1522-byte untagged frame: tuser 1");
+        end
+
+        // T16: MDIO
+        begin
+            logic [15:0] rd, shadow [32];
+            automatic int frames0, ok = 1;
+            foreach (shadow[i]) shadow[i] = phy_regs[i];
+            frames0 = phy_frames;
+            mdio_xfer(1, PHY_ADDR, 5'd4, 16'h1234, rd);
+            shadow[4] = 16'h1234;
+            check(phy_regs[4] == 16'h1234, $sformatf("T16 MDIO write: PHY register 4 = 1234 (%04h)", phy_regs[4]));
+            mdio_xfer(0, PHY_ADDR, 5'd4, 16'h0, rd);
+            check(rd == 16'h1234, $sformatf("T16 MDIO read back register 4 (%04h)", rd));
+            mdio_xfer(0, PHY_ADDR, 5'd2, 16'h0, rd);
+            check(rd == 16'h0141, $sformatf("T16 MDIO read preset register 2 = 0141 (%04h)", rd));
+            mdio_xfer(0, 5'd7, 5'd2, 16'h0, rd);
+            check(rd == 16'hFFFF, $sformatf("T16 MDIO read of an absent PHY: FFFF (%04h)", rd));
+            mdio_xfer(1, PHY_ADDR, 5'd9, 16'hBEEF, rd, 1);     // a second start while busy
+            shadow[9] = 16'hBEEF;
+            check(phy_frames == frames0 + 5 && phy_regs[31] == shadow[31] && phy_regs[9] == 16'hBEEF,
+                  $sformatf("T16 MDIO start while busy ignored (%0d frames)", phy_frames - frames0));
+            for (int i = 0; i < 12; i++) begin
+                automatic bit          wr = $urandom_range(0, 1);
+                automatic logic [4:0]  ra = 5'($urandom);
+                automatic logic [15:0] wd = 16'($urandom);
+                mdio_xfer(wr, PHY_ADDR, ra, wd, rd);
+                if (wr) shadow[ra] = wd;
+                else if (rd != shadow[ra]) ok = 0;
+            end
+            foreach (shadow[i]) if (phy_regs[i] != shadow[i]) ok = 0;
+            check(ok, "T16 MDIO 12 random reads and writes match a register model");
+            check(phy_frames == frames0 + 17 && phy_errors == 0,
+                  $sformatf("T16 MDIO every frame well formed (%0d frames, %0d malformed)",
+                            phy_frames - frames0, phy_errors));
+            check(mdio_contention == 0 && mdio_change_at_rise == 0 && mdc_bad_half == 0,
+                  $sformatf("T16 MDIO timing: %0d contention cycles, %0d changes at MDC rise, %0d bad MDC half periods",
+                            mdio_contention, mdio_change_at_rise, mdc_bad_half));
         end
 
         check(rx_axis_errors == 0, $sformatf("RX tvalid/tdata/tlast/tuser held until accepted (%0d violations)",

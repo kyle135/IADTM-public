@@ -5,20 +5,37 @@
 // Module:      ethernet_mac
 // Description: Ethernet MAC (IEEE 802.3) datapath, GMII to AXI-Stream.
 //
-//              TX: an AXI-Stream frame (the source supplies at least 60 bytes for a
-//              legal frame; the MAC does not pad) goes out as 7 preamble bytes, the
-//              SFD, the payload and, with CRC_EN, the 4-byte FCS, then at least
-//              IFG_BYTES idle cycles. axis_tx_tready is high only while the payload is
-//              sent, and the source must keep tvalid high until tlast.
+//              TX: an AXI-Stream frame goes out as 7 preamble bytes, the SFD, the
+//              payload and, with CRC_EN, the 4-byte FCS, then at least IFG_BYTES idle
+//              cycles. With CRC_EN and TX_PAD, a payload shorter than 60 bytes is padded
+//              with zero bytes to 60 (the FCS covers the padding), so every frame is at
+//              least 64 bytes. axis_tx_tready is high while the payload is sent. The
+//              source must keep tvalid high until tlast: a gap (an underrun) aborts the
+//              frame on the wire with one byte of gmii_tx_er (tx_en still high, so the
+//              PHY sends an error symbol and the receiver drops the frame), then the MAC
+//              takes and discards the rest of that frame up to tlast and waits IFG_BYTES.
 //
 //              RX: after the preamble and SFD, the bytes of a frame go through an
 //              RX_FIFO_DEPTH-entry FIFO to an AXI-Stream master; tlast marks the last
 //              byte and axis_rx_tuser, on that beat, marks a bad frame. With CRC_EN the
 //              FCS is checked and stripped, and a frame shorter than 64 or longer than
-//              1518 bytes (FCS included) is bad; without it, frame bytes pass through
+//              1518 bytes (FCS included; 1522 with a VLAN tag, TPID 0x8100 or 0x88A8
+//              at bytes 12-13) is bad; without it, frame bytes pass through
 //              unchecked. A GMII receive error marks the frame bad, and so does a full
 //              FIFO: GMII cannot pause, so under sustained backpressure a frame arrives
 //              marked bad (cut short) or is dropped whole, never corrupted unmarked.
+//
+//              MDIO: an IEEE 802.3 Clause 22 management master. A pulse on mdio_start
+//              while mdio_busy is low starts a write (mdio_write = 1: mdio_wdata to
+//              register mdio_reg_addr of PHY mdio_phy_addr) or a read (the register into
+//              mdio_rdata, valid when mdio_busy falls). The frame is 32 preamble ones,
+//              ST 01, OP (01 write, 10 read), PHYAD, REGAD, TA and 16 data bits, MSB
+//              first. MDC is clk / 128 and runs freely; mdio_o changes on MDC falling
+//              edges and mdio_i is sampled (through a two-flop synchroniser) just before
+//              MDC rises. The pad is tri-state at the top level:
+//              mdio = mdio_oe ? mdio_o : 1'bz, mdio_i = mdio, with a pull-up; during a
+//              read the MAC releases it from the first turnaround bit. A PHY that does
+//              not answer reads as 0xFFFF.
 //
 // Standard Ethernet frame
 // ┌──────────────────────────────┬───────────────┬────────────────────────────────────────────────┐
@@ -41,7 +58,8 @@ module ethernet_mac
     //--------------------------------//-------------------------------------------------
     parameter integer GMII   = 1,     // Enable GMII interface
     parameter integer CRC_EN = 1,     // Enable the FCS: TX appends it, RX checks and strips it
-    parameter integer RX_FIFO_DEPTH = 64 // RX FIFO entries (a power of 2, at least 4)
+    parameter integer RX_FIFO_DEPTH = 64, // RX FIFO entries (a power of 2, at least 4)
+    parameter integer TX_PAD = 1      // With CRC_EN: pad short TX payloads to 60 bytes
 )  (//--------------------------------//-------------------------------------------------
     // Global Signals                 // Descriptions
     //--------------------------------//-------------------------------------------------
@@ -56,8 +74,20 @@ module ethernet_mac
     input  wire [7:0] gmii_rxd,       // PHY → MAC Received data byte recovered from the Ethernet connection.
     input  wire       gmii_rx_dv,     // PHY → MAC Receive data valid.
     input  wire       gmii_rx_er,     // PHY → MAC Receive error.
-    output reg        mdc,            // Management clock
-    inout  wire       mdio,           // Management data.
+    output reg        mdc,            // Management clock (clk / 128)
+    input  wire       mdio_i,         // Management data in (from the MDIO pad)
+    output reg        mdio_o,         // Management data out (to the MDIO pad)
+    output reg        mdio_oe,        // Management data output enable (drive the pad)
+    //--------------------------------//-------------------------------------------------
+    // MDIO Master Control            // Descriptions
+    //--------------------------------//-------------------------------------------------
+    input  wire       mdio_start,     // Start a management frame (ignored while busy)
+    input  wire       mdio_write,     // 1 = write, 0 = read (sampled with mdio_start)
+    input  wire [4:0] mdio_phy_addr,  // PHY address (sampled with mdio_start)
+    input  wire [4:0] mdio_reg_addr,  // Register address (sampled with mdio_start)
+    input  wire [15:0] mdio_wdata,    // Write data (sampled with mdio_start)
+    output reg  [15:0] mdio_rdata,    // Read data, valid when mdio_busy falls
+    output wire       mdio_busy,      // A management frame is pending or in progress
     //--------------------------------//-------------------------------------------------
     // AXI-Stream                     // Descriptions
     //--------------------------------//-------------------------------------------------
@@ -84,6 +114,9 @@ module ethernet_mac
     localparam integer FCS_LEN    = (CRC_EN != 0) ? 4 : 0; // RX bytes held back as a possible FCS
     localparam integer RX_MIN_LEN = 64;          // Shortest legal frame, FCS included (CRC_EN)
     localparam integer RX_MAX_LEN = 1518;        // Longest legal untagged frame, FCS included (CRC_EN)
+    localparam integer RX_MAX_TAG = 1522;        // Longest legal VLAN-tagged frame (CRC_EN)
+    localparam integer TX_MIN_LEN = 60;          // Shortest TX payload with padding (64 with the FCS)
+    localparam bit     PAD_ON     = (CRC_EN != 0) && (TX_PAD != 0);
     localparam integer RX_AW      = $clog2(RX_FIFO_DEPTH); // RX FIFO address width
 
     //-----------------------------------------------------------------------------------
@@ -95,7 +128,9 @@ module ethernet_mac
         TX_SFD      = 3'd2,                     // Transmitting start frame delimiter
         TX_PAYLOAD  = 3'd3,                     // Transmitting payload
         TX_FCS      = 3'd4,                     // Transmitting frame check sequence
-        TX_IFG      = 3'd5                      // Inter-frame gap
+        TX_IFG      = 3'd5,                     // Inter-frame gap
+        TX_PAD      = 3'd6,                     // Padding a short payload with zero bytes
+        TX_DISCARD  = 3'd7                      // After an underrun: drop the frame's rest
     } tx_state_t;
 
     typedef enum logic [1:0] {                  // Receive state machine states
@@ -114,6 +149,8 @@ module ethernet_mac
     reg [31:0] tx_crc;                  // Transmit CRC register
     reg [1:0]  fcs_byte_cnt;            // FCS byte counter
     reg [31:0] crc_tx_next;             // Next value of the transmit CRC
+    wire [7:0] tx_crc_byte;             // Byte the transmit CRC takes this cycle
+    reg [5:0]  tx_len;                  // Payload and pad bytes sent, saturating at 63
     // RX (Receive) Internal Signals    //------------------------------------
     rx_state_t rx_state;                // Receive state machine current state
     reg [31:0] rx_crc;                  // Receive CRC register, over every frame byte
@@ -124,6 +161,8 @@ module ethernet_mac
     reg        rx_hold_v;               // rx_hold holds a byte
     reg        rx_err;                  // Frame bad so far: GMII receive error or FIFO full
     reg [10:0] rx_len;                  // Frame bytes after the SFD, saturating at 2047
+    reg [7:0]  rx_tpid_hi;              // Frame byte 12 (first byte of a possible VLAN TPID)
+    reg        rx_tag;                  // Bytes 12-13 are a VLAN TPID: 1522-byte limit
     wire [7:0] rx_emerge;               // Byte leaving rx_dly (or gmii_rxd, without the FCS)
     wire       rx_emerge_v;             // rx_emerge is valid this cycle
     wire       rx_bad;                  // Frame ending now is bad
@@ -141,16 +180,23 @@ module ethernet_mac
     // Loop Variables                   //--------------------------------
     integer    crc_i;                   // Loop variable for CRC calculation
     // MDIO (Management Data Input/Output) Internal Signals   //--------------------------------
-    reg [5:0] mdc_div;                  // MDC clock divider
-    reg       mdio_oe;                  // MDIO output enable
-    reg       mdio_out;                 // MDIO output data
+    reg [5:0]  mdc_div;                 // MDC clock divider: MDC toggles when it is all ones
+    wire       mdc_rise = (&mdc_div) && !mdc;   // MDC rises at the end of this cycle
+    wire       mdc_fall = (&mdc_div) &&  mdc;   // MDC falls at the end of this cycle
+    reg [1:0]  mdio_sync;               // mdio_i synchroniser
+    reg        mdio_pend;               // Frame accepted, waiting for an MDC falling edge
+    reg        mdio_act;                // Frame on the wire
+    reg        mdio_rd;                 // The frame is a read
+    reg [63:0] mdio_sh;                 // Frame bits, MSB first
+    reg [5:0]  mdio_bit;                // Bit on the wire (0-63)
 
     //-----------------------------------------------------------------------------------
     // Continuous Assignments and Combinational Logic
     //-----------------------------------------------------------------------------------
-    // Transmit CRC Calculation
+    // Transmit CRC Calculation: the payload byte, or a zero pad byte
+    assign tx_crc_byte = (tx_state == TX_PAD) ? 8'h00 : axis_tx_tdata;
     always @* begin
-        crc_tx_next = tx_crc ^ {24'h0, axis_tx_tdata};
+        crc_tx_next = tx_crc ^ {24'h0, tx_crc_byte};
         for (crc_i = 0; crc_i < 8; crc_i = crc_i + 1) begin
             if (crc_tx_next[0])
                 crc_tx_next = (crc_tx_next >> 1) ^ CRC32_POLY;
@@ -169,10 +215,10 @@ module ethernet_mac
                 crc_rx_next = crc_rx_next >> 1;
         end
     end
-    // AXI-Stream Transmit Ready Signal Assignment
-    assign axis_tx_tready = (tx_state == TX_PAYLOAD);
-    // MDIO Tri-state Assignment
-    assign mdio = mdio_oe ? mdio_out : 1'bz;                  // Tri-state MDIO line based on output enable
+    // AXI-Stream Transmit Ready: payload bytes, and the rest of a frame after an underrun
+    assign axis_tx_tready = (tx_state == TX_PAYLOAD) || (tx_state == TX_DISCARD);
+    // MDIO master busy
+    assign mdio_busy = mdio_pend || mdio_act;
 
     // A received frame byte leaves the FCS delay line once FCS_LEN newer bytes are in it,
     // so the FCS is never forwarded
@@ -180,8 +226,8 @@ module ethernet_mac
     assign rx_emerge_v = (rx_state == RX_PAYLOAD) && gmii_rx_dv &&
                          ((FCS_LEN == 0) || (rx_dly_n == 3'(FCS_LEN)));
     assign rx_bad      = rx_err ||
-                         (CRC_EN != 0 && (rx_crc != CRC32_RESIDUE ||
-                                          rx_len < 11'(RX_MIN_LEN) || rx_len > 11'(RX_MAX_LEN)));
+                         (CRC_EN != 0 && (rx_crc != CRC32_RESIDUE || rx_len < 11'(RX_MIN_LEN) ||
+                                          rx_len > (rx_tag ? 11'(RX_MAX_TAG) : 11'(RX_MAX_LEN))));
 
     // RX AXI-Stream master: the FIFO head
     assign axis_rx_tvalid = (rx_count != '0);
@@ -200,6 +246,7 @@ module ethernet_mac
             ifg_cnt      <= 5'd0;
             fcs_byte_cnt <= 2'd0;
             tx_crc       <= 32'hFFFFFFFF;
+            tx_len       <= 6'd0;
         end else begin
             case (tx_state)
                 TX_IDLE: begin                                      // Idle state, waiting for payload to transmit
@@ -209,6 +256,7 @@ module ethernet_mac
                         tx_state     <= TX_PREAMBLE;                // Move to preamble transmission state
                         preamble_cnt <= 3'd0;                       // Reset preamble counter
                         tx_crc       <= 32'hFFFFFFFF;               // Reset transmit CRC
+                        tx_len       <= 6'd0;                       // No payload bytes sent yet
                     end                                             //
                 end                                                 //
                 TX_PREAMBLE: begin                                  // Transmitting preamble
@@ -226,15 +274,36 @@ module ethernet_mac
                         gmii_txd <= axis_tx_tdata;                  // Transmit payload byte on GMII
                         if (CRC_EN)                                 // Update transmit CRC if enabled
                             tx_crc <= crc_tx_next;                  // Update the CRC with the next value
-                        if (axis_tx_tlast) begin                    // Last byte of the payload, move to FCS or IFG
-                            tx_state <= CRC_EN ? TX_FCS : TX_IFG;   // Move to FCS if CRC is enabled, otherwise move to IFG
+                        if (tx_len != 6'h3F) tx_len <= tx_len + 1'b1;
+                        if (axis_tx_tlast) begin                    // Last byte of the payload: pad, FCS or IFG
                             fcs_byte_cnt <= 2'd0;                   // Reset FCS byte counter for FCS transmission
                             ifg_cnt      <= 5'd0;                   // Reset the IFG counter for a frame without FCS
+                            if (PAD_ON && tx_len < 6'(TX_MIN_LEN - 1))
+                                tx_state <= TX_PAD;                 // Fewer than 60 bytes: pad first
+                            else
+                                tx_state <= CRC_EN ? TX_FCS : TX_IFG;
                         end                                         //
-                    end else begin                                  // No valid payload byte, move to IFG
-                        gmii_tx_en <= 1'b0;                         // Disable GMII transmit enable
-                        tx_state   <= TX_IFG;                       // Move to Inter-Frame Gap (IFG) state
-                        ifg_cnt    <= 5'd0;                         // Reset Inter-Frame Gap (IFG) counter
+                    end else begin                                  // Underrun: tvalid fell before tlast
+                        gmii_tx_er <= 1'b1;                         // One error byte with tx_en still high,
+                        gmii_txd   <= 8'h00;                        // so the receiver drops the frame
+                        tx_state   <= TX_DISCARD;                   // Then drop the frame's remaining bytes
+                    end                                             //
+                end                                                 //
+                TX_PAD: begin                                       // Zero bytes up to 60 (CRC_EN, TX_PAD)
+                    gmii_txd <= 8'h00;                              //
+                    tx_crc   <= crc_tx_next;                        // tx_crc_byte is 0 here
+                    tx_len   <= tx_len + 1'b1;                      //
+                    if (tx_len == 6'(TX_MIN_LEN - 1)) begin         // This is byte 60
+                        tx_state     <= TX_FCS;                     //
+                        fcs_byte_cnt <= 2'd0;                       //
+                    end                                             //
+                end                                                 //
+                TX_DISCARD: begin                                   // Underrun: end the frame, then
+                    gmii_tx_en <= 1'b0;                             // take and drop the source's bytes
+                    gmii_tx_er <= 1'b0;                             // up to its tlast
+                    if (axis_tx_tvalid && axis_tx_tlast) begin      //
+                        tx_state <= TX_IFG;                         //
+                        ifg_cnt  <= 5'd0;                           //
                     end                                             //
                 end                                                 //
                 TX_FCS: begin                                       // Transmitting Frame Check Sequence (FCS)
@@ -277,6 +346,8 @@ module ethernet_mac
             rx_hold_v    <= 1'b0;
             rx_err       <= 1'b0;
             rx_len       <= 11'd0;
+            rx_tpid_hi   <= 8'h00;
+            rx_tag       <= 1'b0;
             rx_push      <= 1'b0;
             rx_push_last <= 1'b0;
             rx_push_user <= 1'b0;
@@ -299,6 +370,7 @@ module ethernet_mac
                         rx_hold_v <= 1'b0;
                         rx_err    <= 1'b0;
                         rx_len    <= 11'd0;
+                        rx_tag    <= 1'b0;
                     end
                 end
                 RX_PAYLOAD: begin
@@ -306,6 +378,11 @@ module ethernet_mac
                         rx_crc <= crc_rx_next;
                         if (rx_len != 11'h7FF) rx_len <= rx_len + 1'b1;
                         if (gmii_rx_er) rx_err <= 1'b1;
+                        // A VLAN tag (TPID 0x8100, or 0x88A8 for a service tag) after the
+                        // two addresses raises the size limit to 1522 bytes
+                        if (rx_len == 11'd12) rx_tpid_hi <= gmii_rxd;
+                        if (rx_len == 11'd13) rx_tag <= ({rx_tpid_hi, gmii_rxd} == 16'h8100) ||
+                                                        ({rx_tpid_hi, gmii_rxd} == 16'h88A8);
                         if (FCS_LEN != 0) begin             // Shift it into the FCS delay line
                             if (rx_dly_n == 3'(FCS_LEN)) begin
                                 for (int i = 0; i < 3; i++) rx_dly[i] <= rx_dly[i+1];
@@ -362,15 +439,63 @@ module ethernet_mac
         end
     end
 
+    //-----------------------------------------------------------------------------------
+    // MDIO master (Clause 22). Bit k of a frame is driven from the MDC falling edge that
+    // starts its slot; the PHY samples it on the next rising edge, 64 clocks later. A
+    // read releases the pad from bit 46 (the first turnaround bit); the PHY drives the
+    // second turnaround bit and the data after MDC rising edges, and the MAC samples
+    // data bits 48-63 just before the rising edge in their slots.
+    //-----------------------------------------------------------------------------------
     always @(posedge clk or negedge rst_n) begin
         if (!rst_n) begin
-            mdc      <= 1'b0;
-            mdc_div  <= 6'd0;
-            mdio_oe  <= 1'b0;
-            mdio_out <= 1'b1;
+            mdc        <= 1'b0;
+            mdc_div    <= 6'd0;
+            mdio_oe    <= 1'b0;
+            mdio_o     <= 1'b1;
+            mdio_sync  <= 2'b11;
+            mdio_pend  <= 1'b0;
+            mdio_act   <= 1'b0;
+            mdio_rd    <= 1'b0;
+            mdio_sh    <= 64'h0;
+            mdio_bit   <= 6'd0;
+            mdio_rdata <= 16'h0;
         end else begin
-            mdc_div <= mdc_div + 1'b1;
+            mdc_div   <= mdc_div + 1'b1;
             if (&mdc_div) mdc <= ~mdc;
+            mdio_sync <= {mdio_sync[0], mdio_i};
+
+            if (mdio_start && !mdio_pend && !mdio_act) begin    // Accept a frame
+                mdio_pend <= 1'b1;
+                mdio_rd   <= !mdio_write;
+                mdio_sh   <= mdio_write ? {32'hFFFF_FFFF, 2'b01, 2'b01, mdio_phy_addr,
+                                           mdio_reg_addr, 2'b10, mdio_wdata}
+                                        : {32'hFFFF_FFFF, 2'b01, 2'b10, mdio_phy_addr,
+                                           mdio_reg_addr, 18'h3_FFFF};
+            end
+
+            if (mdc_rise && mdio_act && mdio_rd && (mdio_bit >= 6'd48))
+                mdio_rdata <= {mdio_rdata[14:0], mdio_sync[1]};  // Read data, MSB first
+
+            if (mdc_fall) begin
+                if (mdio_pend) begin                            // Bit 0 of the frame
+                    mdio_pend <= 1'b0;
+                    mdio_act  <= 1'b1;
+                    mdio_bit  <= 6'd0;
+                    mdio_o    <= mdio_sh[63];
+                    mdio_oe   <= 1'b1;
+                end else if (mdio_act) begin
+                    if (mdio_bit == 6'd63) begin                // Frame done: release the pad
+                        mdio_act <= 1'b0;
+                        mdio_oe  <= 1'b0;
+                        mdio_o   <= 1'b1;
+                    end else begin                              // Next bit
+                        mdio_bit <= mdio_bit + 1'b1;
+                        mdio_sh  <= {mdio_sh[62:0], 1'b1};
+                        mdio_o   <= mdio_sh[62];
+                        mdio_oe  <= !(mdio_rd && (mdio_bit + 1'b1 >= 6'd46));
+                    end
+                end
+            end
         end
     end
 
