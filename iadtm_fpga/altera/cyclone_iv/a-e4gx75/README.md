@@ -388,8 +388,43 @@ Notes:
   generated values), and has shown no error since: 0 of 40, 0 of 48 and 0 of
   130 windows (10 min), and six combined CPU and host DDR2 rounds. On this
   build, though, pre-emphasis 1 no longer brings the errors back either (0 of
-  20 windows), so the setting may not be the whole cause; `HW-030` stays open
-  while the image is watched.
+  20 windows), so the setting may not be the whole cause.
+
+  It returned after a host reboot (2026-11-28, 2.13 image booted from flash):
+  every window fails at every setting (VOD 2-5 x pre-emphasis 0/1/5/9/13), and
+  with DDR2 capture phase 43 or 46; host reads alone and an idle link are clean,
+  and even light host polling during the CPU DDR2 test logs it. So the
+  transmitter settings are not the fix. DDR2 traffic alone is not either: the
+  DRAM's drive strength and ODT (EMR 0x0004/0x0006/0x0040/0x0042/0x0000,
+  confirmed applied by the read window moving) change nothing, and host-driven
+  DDR2 traffic through BAR2 (more operations per second than the CPU test, with
+  heavy card TX) is clean. A CPU load generator (`sw/fw/src/stress.c`, loaded
+  with `gx75_cpu.py load`) then showed CPU DDR2 word writes fail 4/4 windows
+  even at about 1,200 writes/s, while CPU DDR2 reads, mailbox spinning,
+  register-only work and program-RAM writes were clean, and host BAR2 writes
+  (64-, 32- and 16-bit, so byte-masked too, about 1.6 M/s) were clean. Within
+  the next hour it got worse: the mailbox-spin and read modes failed too, and
+  the link went down about 11 times in one run (surprise down, completion
+  timeouts; recover with `make pcie-remove pcie-rescan`). With the CPU back in
+  the loader, idle and host-only reads are still clean. The drift with time
+  suggests a marginal or thermal hardware cause (card on slot power only).
+  Errors are replayed until the link drops. A fan and a fresh configuration (K1)
+  did not help. With the root port's AER status cleared, it logs RxErr, BadTLP,
+  BadDLLP and a replay timeout (`0x10c1`) whenever the CPU runs code from
+  program RAM, even register-only code, and never with the CPU in the boot-ROM
+  idle loop. The program RAM is 2 x 128 M9Ks and each access read a whole copy;
+  with power optimization during synthesis and fitting (CHANGELOG 2.23),
+  program-RAM code fails 1 to 2 of 8 windows instead of 4 of 4 and the link
+  stayed up, but the firmware DDR2 test (run from the boot ROM) still fails 10
+  of 10. With 40 windows of 0.5 s per case, every kind of CPU activity shows a
+  low rate (program RAM 2-5%, firmware DDR2 test 15%) and only the boot-ROM idle
+  loop is clean, so it tracks core switching rather than one bus path. Raising
+  the transmit PLL's bandwidth from 680-980 kHz to 1.35-1.97 MHz (CHANGELOG
+  2.27) cut the 3 s trigger from 10 of 10 windows to 14 of 20; TX VOD and
+  pre-emphasis have no effect, which points to jitter on the transmit PLL rather
+  than amplitude.
+  Next: the supply checks (external 12 V; scope 3.3 V, 1.2 V and 2.5 V).
+  `HW-030` stays open.
 - The slot select `r_cfg` in `gx75_ddr2_controller` is loaded with `r_t` = 0
   and sampled by the read-capture registers at `r_t` = 22; the SDC gives those
   paths two cycles (the AER build missed them by 72 ps at 150 MHz).
@@ -397,6 +432,6 @@ Notes:
 ### Next stages
 
 1. The second core (`mips32_1x2`).
-2. Keep watching for correctable PCIe errors with the new TX settings
-   (`HW-030`).
+2. Supply checks for the correctable PCIe errors (`HW-030`): external 12 V;
+   scope 3.3 V, 1.2 V and 2.5 V.
 3. GPIO on the expansion header (`HW-002`).

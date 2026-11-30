@@ -492,8 +492,11 @@ class data_memory_score_board extends uvm_scoreboard;
         `uvm_info(get_name(), $sformatf("  FAIL:                 %0d", fail_count),          UVM_LOW)
         `uvm_info(get_name(), $sformatf("  TOTAL CHECKED:        %0d", pass_count + fail_count), UVM_LOW)
         `uvm_info(get_name(), "============================================================", UVM_LOW)
+        // A run that checks nothing must not pass (as instruction_memory and VER-040).
         if (fail_count > 0)
             `uvm_error(get_name(), $sformatf("TEST FAILED with %0d errors", fail_count))
+        else if (load_count == 0 || store_count == 0)
+            `uvm_error(get_name(), "TEST FAILED: no load or no store was checked")
         else
             `uvm_info(get_name(), "TEST PASSED", UVM_LOW)
     endfunction : report_phase
