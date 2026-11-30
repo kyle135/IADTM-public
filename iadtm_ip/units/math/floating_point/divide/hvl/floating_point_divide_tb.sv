@@ -27,7 +27,7 @@
 //   T7: 0.0  / 1.0 = 0.0            (zero numerator)
 //   T8: Inf  / Inf → invalid=1       (IEEE 754 indeterminate)
 //   TREF: reference vectors from tools/gen_fp_vectors.py (all rounding modes,
-//         denormals, overflow, zeros, specials), result and flags exact
+//         denormals, overflow, zeros, specials), result and flags (inexact included) exact
 //---------------------------------------------------------------------------------------
 `default_nettype none
 `timescale 1ns/1ps
@@ -60,6 +60,7 @@ module floating_point_divide_tb;
     wire         underflow;
     wire         invalid;
     wire         div_by_zero;
+    wire         inexact;
 
     //-----------------------------------------------------------------------------------
     // Scorecard
@@ -85,7 +86,8 @@ module floating_point_divide_tb;
         .overflow    ( overflow    ),
         .underflow   ( underflow   ),
         .invalid     ( invalid     ),
-        .div_by_zero ( div_by_zero ));
+        .div_by_zero ( div_by_zero ),
+        .inexact     ( inexact     ));
 
     //-----------------------------------------------------------------------------------
     // Check helpers
@@ -198,14 +200,14 @@ module floating_point_divide_tb;
             int ref_fail = 0;
             load_vectors();
             for (int i = 0; i < NVEC; i++) begin
-                rm = vec[i][101:100];
-                a  = vec[i][99:68];
-                b  = vec[i][67:36];
+                rm = vec[i][105:104];
+                a  = vec[i][103:72];
+                b  = vec[i][71:40];
                 #10ns;
-                if (result !== vec[i][35:4] || {invalid, overflow, underflow, div_by_zero} !== vec[i][3:0]) begin
+                if (result !== vec[i][39:8] || {inexact, invalid, overflow, underflow, div_by_zero} !== vec[i][4:0]) begin
                     if (ref_fail < 10)
                         $display("[FAIL] TREF #%0d: rm=%0d %08h / %08h = %08h flags %b, expected %08h flags %b",
-                                 i, rm, a, b, result, {invalid, overflow, underflow, div_by_zero}, vec[i][35:4], vec[i][3:0]);
+                                 i, rm, a, b, result, {inexact, invalid, overflow, underflow, div_by_zero}, vec[i][39:8], vec[i][4:0]);
                     ref_fail++;
                 end
             end

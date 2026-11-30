@@ -574,11 +574,12 @@ Each core instantiates a CP1 floating-point coprocessor implementing a single-pr
 | Feature | Status |
 |---|---|
 | FPR file | yes (low and high lanes: MTC1/MFC1, MTHC1/MFHC1) |
-| FCSR | partial: Cause/Enable/Flags for V, Z, O, U, FCC and RM; E and I never set |
+| FCSR | yes: Cause/Enable/Flags for V, Z, O, U, I; Cause.E for unimplemented S/W ops (FPE); FCC and RM |
 | MFC1/MTC1, CFC1/CTC1, LWC1/SWC1 | yes |
 | ADD.S, SUB.S, MUL.S, DIV.S | yes, correctly rounded in FCSR.RM, with denormals |
-| SQRT.S | yes, rounds toward zero (`BUG-066`) |
-| CVT.W.S, CVT.S.W | yes (CVT.W.S rounds toward zero) |
+| SQRT.S | yes, correctly rounded in FCSR.RM, denormal operands included |
+| CVT.W.S, CVT.S.W | yes, rounded in FCSR.RM |
+| Other S/W-format ops (ROUND/TRUNC/CEIL/FLOOR.W.S, RECIP, RSQRT, ...) | no: Unimplemented Operation (FCSR.Cause.E, FPE) |
 | ABS.S, NEG.S, MOV.S | yes |
 | C.cond.S (all 16 conditions) | yes |
 | Condition codes FCC[7:0], BC1T/BC1F | yes |

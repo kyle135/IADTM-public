@@ -33,7 +33,7 @@
 //        simulator's double arithmetic rounded to single (53 >= 2*24+2 bits, so that
 //        is the correctly rounded single result): exact (BUG-066).
 //   TREF: reference vectors from tools/gen_fp_vectors.py (all rounding modes,
-//        denormals, overflow, ties, zeros, specials), result and flags exact.
+//        denormals, overflow, ties, zeros, specials), result and flags (inexact included) exact.
 //---------------------------------------------------------------------------------------
 `default_nettype none
 `timescale 1ns/1ps
@@ -66,6 +66,7 @@ module floating_point_add_subtract_tb;
     wire         overflow;
     wire         underflow;
     wire         invalid;
+    wire         inexact;
 
     //-----------------------------------------------------------------------------------
     // Scorecard
@@ -91,7 +92,8 @@ module floating_point_add_subtract_tb;
         .result   ( result   ),
         .overflow ( overflow ),
         .underflow( underflow),
-        .invalid  ( invalid  ));
+        .invalid  ( invalid  ),
+        .inexact  ( inexact  ));
 
     //-----------------------------------------------------------------------------------
     // Check helpers
@@ -288,15 +290,15 @@ module floating_point_add_subtract_tb;
             int ref_fail = 0;
             load_vectors();
             for (int i = 0; i < NVEC; i++) begin
-                subtract = vec[i][104];
-                rm = vec[i][101:100];
-                a  = vec[i][99:68];
-                b  = vec[i][67:36];
+                subtract = vec[i][108];
+                rm = vec[i][105:104];
+                a  = vec[i][103:72];
+                b  = vec[i][71:40];
                 #10ns;
-                if (result !== vec[i][35:4] || {invalid, overflow, underflow} !== vec[i][3:1]) begin
+                if (result !== vec[i][39:8] || {inexact, invalid, overflow, underflow} !== vec[i][4:1]) begin
                     if (ref_fail < 10)
                         $display("[FAIL] TREF #%0d: rm=%0d %08h +/- %08h = %08h flags %b, expected %08h flags %b",
-                                 i, rm, a, b, result, {invalid, overflow, underflow}, vec[i][35:4], vec[i][3:1]);
+                                 i, rm, a, b, result, {inexact, invalid, overflow, underflow}, vec[i][39:8], vec[i][4:1]);
                     ref_fail++;
                 end
             end

@@ -21,7 +21,7 @@
 //                    overflow to inf or the largest finite value, and the flags.
 //
 //               Exceptions: invalid for a NaN operand or 0 * inf (the result is
-//               0xFFC00000); overflow and underflow from fp_round.
+//               0xFFC00000); overflow, underflow and inexact from fp_round.
 //
 // Parameters:
 //   D — Operand and result width in bits (must be 32 for IEEE 754 SP).
@@ -44,7 +44,8 @@ module floating_point_multiply
     output wire [D-1:0]  result,        // IEEE 754 SP product
     output wire          overflow,      // Overflow exception flag
     output wire          underflow,     // Underflow exception flag
-    output wire          invalid        // Invalid / NaN exception flag
+    output wire          invalid,       // Invalid / NaN exception flag
+    output wire          inexact        // Inexact: the rounded result differs from the exact one
 );
 
     //-----------------------------------------------------------------------------------
@@ -186,6 +187,7 @@ module floating_point_multiply
     assign overflow  = normal & rnd[32];
     assign underflow = normal & rnd[33];
     assign invalid   = is_invalid;
+    assign inexact   = normal & rnd[34];
 
 endmodule : floating_point_multiply
 `default_nettype wire

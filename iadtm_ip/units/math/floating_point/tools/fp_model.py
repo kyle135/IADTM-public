@@ -8,6 +8,7 @@ bit 26 (24 bits, guard, round) and a sticky bit; fp_round() is the shared roundi
 Rounding modes are MIPS FCSR.RM: 0 nearest-even, 1 toward zero, 2 toward +inf, 3 toward -inf.
 Flags: overflow  = the result rounded with unbounded exponent is >= 2^128
        underflow = tiny before rounding (|exact| < 2^-126, nonzero) and inexact
+       inexact   = the delivered result differs from the exact one (includes overflow)
        invalid   = any NaN operand, inf-inf, 0*inf, 0/0, inf/inf (existing behaviour)
        div_by_zero = finite nonzero / 0
 NaN result: 0xFFC00000 (existing behaviour; any NaN counts as a match against numpy).
@@ -85,9 +86,9 @@ def fp_addsub(a, b, sub, rm):
     sb, eb, sigb, nanb, infb, zerob = unpack(b)
     sb ^= sub
     invalid = nana or nanb or (infa and infb and sa != sb)
-    if invalid: return QNAN, 0, 0, 1
-    if infa or infb: return ((sa if infa else sb) << 31) | (255 << 23), 0, 0, 0
-    if zeroa and zerob: return zero_sign_exact(sa, sb, rm) << 31, 0, 0, 0
+    if invalid: return QNAN, 0, 0, 1, 0, 0
+    if infa or infb: return ((sa if infa else sb) << 31) | (255 << 23), 0, 0, 0, 0, 0
+    if zeroa and zerob: return zero_sign_exact(sa, sb, rm) << 31, 0, 0, 0, 0, 0
     # order by magnitude: compare {exponent, fraction} of the encodings
     if (a & 0x7FFFFFFF) >= (b & 0x7FFFFFFF):
         sl, el, sigl, ss, es, sigs = sa, ea, siga, sb, eb, sigb
@@ -104,39 +105,39 @@ def fp_addsub(a, b, sub, rm):
     eff_sub = sl != ss
     s = big - small if eff_sub else big + small  # 28 bits
     if s == 0:
-        return zero_sign_exact(sl, ss, rm) << 31, 0, 0, 0
+        return zero_sign_exact(sl, ss, rm) << 31, 0, 0, 0, 0, 0
     if s >> 27:                                 # carry: shift right 1, keep sticky
         mant = (s >> 1) | (s & 1); e = el + 1
     else:
         lz = clz(s, 27)                         # leading 1 to bit 26
         mant = (s << lz) & MASK27; e = el - lz
-    r, ov, un, _ = fp_round(sl, e, mant, 0, rm)
-    return r, int(ov), int(un), 0
+    r, ov, un, nx = fp_round(sl, e, mant, 0, rm)
+    return r, int(ov), int(un), 0, 0, int(nx)
 
 def fp_mul(a, b, rm):
     sa, ea, siga, nana, infa, zeroa = unpack(a)
     sb, eb, sigb, nanb, infb, zerob = unpack(b)
     sr = sa ^ sb
-    if nana or nanb or (infa and zerob) or (zeroa and infb): return QNAN, 0, 0, 1
-    if infa or infb: return (sr << 31) | (255 << 23), 0, 0, 0
-    if zeroa or zerob: return sr << 31, 0, 0, 0
+    if nana or nanb or (infa and zerob) or (zeroa and infb): return QNAN, 0, 0, 1, 0, 0
+    if infa or infb: return (sr << 31) | (255 << 23), 0, 0, 0, 0, 0
+    if zeroa or zerob: return sr << 31, 0, 0, 0, 0, 0
     p = siga * sigb                             # 48 bits
     lz = clz(p, 48)
     pn = (p << lz) & ((1 << 48) - 1)            # leading 1 at bit 47
     mant = pn >> 21; st = (pn & ((1 << 21) - 1)) != 0
     e = ea + eb - 127 + 1 - lz
-    r, ov, un, _ = fp_round(sr, e, mant, int(st), rm)
-    return r, int(ov), int(un), 0
+    r, ov, un, nx = fp_round(sr, e, mant, int(st), rm)
+    return r, int(ov), int(un), 0, 0, int(nx)
 
 def fp_div(a, b, rm):
     sa, ea, siga, nana, infa, zeroa = unpack(a)
     sb, eb, sigb, nanb, infb, zerob = unpack(b)
     sr = sa ^ sb
-    if nana or nanb or (infa and infb) or (zeroa and zerob): return QNAN, 0, 0, 1, 0
-    if infa: return (sr << 31) | (255 << 23), 0, 0, 0, 0
-    if infb: return sr << 31, 0, 0, 0, 0
-    if zerob: return (sr << 31) | (255 << 23), 0, 0, 0, 1
-    if zeroa: return sr << 31, 0, 0, 0, 0
+    if nana or nanb or (infa and infb) or (zeroa and zerob): return QNAN, 0, 0, 1, 0, 0
+    if infa: return (sr << 31) | (255 << 23), 0, 0, 0, 0, 0
+    if infb: return sr << 31, 0, 0, 0, 0, 0
+    if zerob: return (sr << 31) | (255 << 23), 0, 0, 0, 1, 0
+    if zeroa: return sr << 31, 0, 0, 0, 0, 0
     la = clz(siga, 24); lb = clz(sigb, 24)      # normalise denormal operands
     na = siga << la; nb = sigb << lb
     q, rem = divmod(na << 27, nb)               # q in (2^26, 2^28)
@@ -144,8 +145,8 @@ def fp_div(a, b, rm):
         mant = q >> 1; st = (q & 1) | (rem != 0); e = (ea - la) - (eb - lb) + 127
     else:
         mant = q; st = rem != 0; e = (ea - la) - (eb - lb) + 127 - 1
-    r, ov, un, _ = fp_round(sr, e, mant & MASK27, int(st), rm)
-    return r, int(ov), int(un), 0, 0
+    r, ov, un, nx = fp_round(sr, e, mant & MASK27, int(st), rm)
+    return r, int(ov), int(un), 0, 0, int(nx)
 
 # ---------------------------------------------------------------------------------------
 # Exact reference
@@ -157,7 +158,7 @@ def to_frac(x):
     return -v if s else v
 
 def ref_round(v, rm):
-    """Round exact rational v to binary32. Returns (bits, overflow, underflow)."""
+    """Round exact rational v to binary32. Returns (bits, overflow, underflow, inexact)."""
     if v == 0: raise AssertionError
     sign = 1 if v < 0 else 0
     m = -v if sign else v
@@ -181,7 +182,7 @@ def ref_round(v, rm):
     if overflow:
         to_inf = (rm == 0) or (rm == 2 and not sign) or (rm == 3 and sign)
         bits = (255 << 23) if to_inf else ((254 << 23) | 0x7FFFFF)
-        return (sign << 31) | bits, True, False
+        return (sign << 31) | bits, True, False, True
     # encode r
     if r < Fraction(2) ** -126:
         enc = int(r / Fraction(2) ** -149)
@@ -191,7 +192,7 @@ def ref_round(v, rm):
         if Fraction(2) ** (kk + 1) <= r: kk += 1
         frac = int(r / Fraction(2) ** (kk - 23)) - (1 << 23)
         enc = ((kk + 127) << 23) | frac
-    return (sign << 31) | enc, False, bool(tiny and inexact)
+    return (sign << 31) | enc, False, bool(tiny and inexact), inexact
 
 def ref_op(op, a, b, rm):
     sa, ea, fa = fields(a); sb, eb, fb = fields(b)
@@ -199,39 +200,39 @@ def ref_op(op, a, b, rm):
     inf = lambda e, f: e == 255 and f == 0
     if op in ('add', 'sub'):
         sb2 = sb ^ (op == 'sub')
-        if nan(ea, fa) or nan(eb, fb) or (inf(ea, fa) and inf(eb, fb) and sa != sb2): return QNAN, 0, 0, 1, 0
-        if inf(ea, fa): return a & 0xFF800000, 0, 0, 0, 0
-        if inf(eb, fb): return (sb2 << 31) | (255 << 23), 0, 0, 0, 0
+        if nan(ea, fa) or nan(eb, fb) or (inf(ea, fa) and inf(eb, fb) and sa != sb2): return QNAN, 0, 0, 1, 0, 0
+        if inf(ea, fa): return a & 0xFF800000, 0, 0, 0, 0, 0
+        if inf(eb, fb): return (sb2 << 31) | (255 << 23), 0, 0, 0, 0, 0
         v = to_frac(a) + (to_frac(b) if op == 'add' else -to_frac(b))
         if v == 0:
             za = (a & 0x7FFFFFFF) == 0 and (b & 0x7FFFFFFF) == 0
-            if za and sa == sb2: return sa << 31, 0, 0, 0, 0
-            return (1 if rm == 3 else 0) << 31, 0, 0, 0, 0
+            if za and sa == sb2: return sa << 31, 0, 0, 0, 0, 0
+            return (1 if rm == 3 else 0) << 31, 0, 0, 0, 0, 0
     elif op == 'mul':
         if nan(ea, fa) or nan(eb, fb) or (inf(ea, fa) and (b & 0x7FFFFFFF) == 0) or \
-           (inf(eb, fb) and (a & 0x7FFFFFFF) == 0): return QNAN, 0, 0, 1, 0
+           (inf(eb, fb) and (a & 0x7FFFFFFF) == 0): return QNAN, 0, 0, 1, 0, 0
         s = sa ^ sb
-        if inf(ea, fa) or inf(eb, fb): return (s << 31) | (255 << 23), 0, 0, 0, 0
+        if inf(ea, fa) or inf(eb, fb): return (s << 31) | (255 << 23), 0, 0, 0, 0, 0
         v = to_frac(a) * to_frac(b)
-        if v == 0: return s << 31, 0, 0, 0, 0
+        if v == 0: return s << 31, 0, 0, 0, 0, 0
     else:
         s = sa ^ sb
         za = (a & 0x7FFFFFFF) == 0; zb = (b & 0x7FFFFFFF) == 0
-        if nan(ea, fa) or nan(eb, fb) or (inf(ea, fa) and inf(eb, fb)) or (za and zb): return QNAN, 0, 0, 1, 0
-        if inf(ea, fa): return (s << 31) | (255 << 23), 0, 0, 0, 0
-        if inf(eb, fb): return s << 31, 0, 0, 0, 0
-        if zb: return (s << 31) | (255 << 23), 0, 0, 0, 1
+        if nan(ea, fa) or nan(eb, fb) or (inf(ea, fa) and inf(eb, fb)) or (za and zb): return QNAN, 0, 0, 1, 0, 0
+        if inf(ea, fa): return (s << 31) | (255 << 23), 0, 0, 0, 0, 0
+        if inf(eb, fb): return s << 31, 0, 0, 0, 0, 0
+        if zb: return (s << 31) | (255 << 23), 0, 0, 0, 1, 0
         v = to_frac(a) / to_frac(b)
-        if v == 0: return s << 31, 0, 0, 0, 0
-    bits, ov, un = ref_round(v, rm)
-    return bits, int(ov), int(un), 0, 0
+        if v == 0: return s << 31, 0, 0, 0, 0, 0
+    bits, ov, un, nx = ref_round(v, rm)
+    return bits, int(ov), int(un), 0, 0, int(nx)
 
 def model_op(op, a, b, rm):
-    if op == 'add': r = fp_addsub(a, b, 0, rm) + (0,)
-    elif op == 'sub': r = fp_addsub(a, b, 1, rm) + (0,)
-    elif op == 'mul': r = fp_mul(a, b, rm) + (0,)
-    else: r = fp_div(a, b, rm)
-    return r
+    """(result, overflow, underflow, invalid, div_by_zero, inexact)"""
+    if op == 'add': return fp_addsub(a, b, 0, rm)
+    if op == 'sub': return fp_addsub(a, b, 1, rm)
+    if op == 'mul': return fp_mul(a, b, rm)
+    return fp_div(a, b, rm)
 
 def is_nan(x): return ((x >> 23) & 0xFF) == 255 and (x & 0x7FFFFF) != 0
 
@@ -279,7 +280,7 @@ def check(n, seed, ops=('add', 'sub', 'mul', 'div')):
                 bad[op] += 1
                 if shown < 12:
                     shown += 1
-                    print(f'  MISMATCH {op} a={a:08X} b={b:08X} rm={rm}: model {m[0]:08X} ov{m[1]} un{m[2]} inv{m[3]} dz{m[4]}  ref {r[0]:08X} ov{r[1]} un{r[2]} inv{r[3]} dz{r[4]}')
+                    print(f'  MISMATCH {op} a={a:08X} b={b:08X} rm={rm}: model {m[0]:08X} ov{m[1]} un{m[2]} inv{m[3]} dz{m[4]} nx{m[5]}  ref {r[0]:08X} ov{r[1]} un{r[2]} inv{r[3]} dz{r[4]} nx{r[5]}')
     return cnt, bad
 
 def numpy_check(n, seed):

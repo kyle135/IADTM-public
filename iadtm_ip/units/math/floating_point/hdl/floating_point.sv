@@ -53,7 +53,7 @@
 //                                                    └─┬───┬───┬───────────────┘
 //                                                      │   │   │
 //                                                result│   │   │ overflow/underflow
-//                                                      ▼   ▼   ▼  invalid/div_by_zero
+//                                                      ▼   ▼   ▼  invalid/div_by_zero/inexact
 //
 // ── Exception Flag Semantics ─────────────────────────────────────────────────────────
 //
@@ -75,6 +75,11 @@
 //
 //   div_by_zero — Active only for FP_DIV when a finite non-zero dividend is
 //                 divided by zero (result → ±Inf).  Always 0 for all other ops.
+//
+//   inexact     — Active when the delivered result differs from the exact one: the
+//                 rounding discarded non-zero bits, or the result overflowed. Special
+//                 results (NaN, Inf from an Inf operand, exact zeros, divide by zero)
+//                 are exact. Always 0 for FP_CMP.
 //
 // ── Parameters ───────────────────────────────────────────────────────────────────────
 //   D — Operand and result width in bits.  Must equal 32 for IEEE 754 SP.
@@ -103,6 +108,7 @@ module floating_point
     output logic         underflow,     // Underflow (ADD/SUB/MUL/DIV)
     output logic         invalid,       // Invalid / NaN (ADD/SUB/MUL/DIV)
     output logic         div_by_zero,   // Divide-by-zero (DIV only)
+    output logic         inexact,       // Inexact (ADD/SUB/MUL/DIV; includes overflow)
     //----------------------------------//---------------------------------------------
     // Comparison Outputs               // Descriptions
     //----------------------------------//---------------------------------------------
@@ -125,13 +131,13 @@ module floating_point
     // Internal Nets — Per-Unit Results and Flags
     //-----------------------------------------------------------------------------------
     wire [D-1:0] add_sub_result;
-    wire         add_sub_overflow, add_sub_underflow, add_sub_invalid;
+    wire         add_sub_overflow, add_sub_underflow, add_sub_invalid, add_sub_inexact;
 
     wire [D-1:0] mul_result;
-    wire         mul_overflow, mul_underflow, mul_invalid;
+    wire         mul_overflow, mul_underflow, mul_invalid, mul_inexact;
 
     wire [D-1:0] div_result;
-    wire         div_overflow, div_underflow, div_invalid, div_div_by_zero;
+    wire         div_overflow, div_underflow, div_invalid, div_div_by_zero, div_inexact;
 
     //-----------------------------------------------------------------------------------
     // Combinational Logic — Result / Flag Mux
@@ -148,6 +154,7 @@ module floating_point
                 underflow   = add_sub_underflow;
                 invalid     = add_sub_invalid;
                 div_by_zero = 1'b0;
+                inexact     = add_sub_inexact;
             end
             FP_MUL: begin
                 result      = mul_result;
@@ -155,6 +162,7 @@ module floating_point
                 underflow   = mul_underflow;
                 invalid     = mul_invalid;
                 div_by_zero = 1'b0;
+                inexact     = mul_inexact;
             end
             FP_DIV: begin
                 result      = div_result;
@@ -162,6 +170,7 @@ module floating_point
                 underflow   = div_underflow;
                 invalid     = div_invalid;
                 div_by_zero = div_div_by_zero;
+                inexact     = div_inexact;
             end
             default: begin  // FP_CMP and reserved encodings
                 result      = '0;
@@ -169,6 +178,7 @@ module floating_point
                 underflow   = 1'b0;
                 invalid     = 1'b0;
                 div_by_zero = 1'b0;
+                inexact     = 1'b0;
             end
         endcase
     end : fp_output_mux
@@ -198,7 +208,8 @@ module floating_point
         .result         ( add_sub_result    ), // [O][D]   IEEE 754 SP result
         .overflow       ( add_sub_overflow  ), // [O][1]   Overflow exception
         .underflow      ( add_sub_underflow ), // [O][1]   Underflow exception
-        .invalid        ( add_sub_invalid   ));// [O][1]   Invalid / NaN exception
+        .invalid        ( add_sub_invalid   ), // [O][1]   Invalid / NaN exception
+        .inexact        ( add_sub_inexact   ));// [O][1]   Inexact
 
     //-----------------------------------------------------------------------------------
     // Module Instantiation — floating_point_multiply
@@ -221,7 +232,8 @@ module floating_point
         .result         ( mul_result        ), // [O][D]   IEEE 754 SP product
         .overflow       ( mul_overflow      ), // [O][1]   Overflow exception
         .underflow      ( mul_underflow     ), // [O][1]   Underflow exception
-        .invalid        ( mul_invalid       ));// [O][1]   Invalid / NaN exception
+        .invalid        ( mul_invalid       ), // [O][1]   Invalid / NaN exception
+        .inexact        ( mul_inexact       ));// [O][1]   Inexact
 
     //-----------------------------------------------------------------------------------
     // Module Instantiation — floating_point_divide
@@ -245,7 +257,8 @@ module floating_point
         .overflow       ( div_overflow      ), // [O][1]   Overflow exception
         .underflow      ( div_underflow     ), // [O][1]   Underflow exception
         .invalid        ( div_invalid       ), // [O][1]   Invalid / NaN exception
-        .div_by_zero    ( div_div_by_zero   ));// [O][1]   Divide-by-zero exception
+        .div_by_zero    ( div_div_by_zero   ), // [O][1]   Divide-by-zero exception
+        .inexact        ( div_inexact       ));// [O][1]   Inexact
 
     //-----------------------------------------------------------------------------------
     // Module Instantiation — floating_point_compare

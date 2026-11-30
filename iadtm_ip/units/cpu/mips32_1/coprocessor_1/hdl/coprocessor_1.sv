@@ -22,7 +22,11 @@
 //      │  31  │ FCSR — FPU Control/Status Register (read-write)         │
 //      └──────┴──────────────────────────────────────────────────────────┘
 //      FCSR Cause and Flags bits are updated after every arithmetic
-//      instruction; FCC bits are updated after every C.cond.S.
+//      instruction; FCC bits are updated after every C.cond.S. An enabled
+//      exception (Cause & Enable, or E) raises cp1_fp_except (CP0 FPE) on the
+//      instruction's last EX cycle; it then sets Cause only, leaving Flags and
+//      FPR[fd] unchanged. An FP operation the unit does not implement (FP_UNIMP)
+//      sets Cause = E only and always traps.
 //
 //   3. FP Arithmetic Unit — instantiates floating_point, which internally
 //      instantiates floating_point_add_subtract, floating_point_multiply,
@@ -88,8 +92,8 @@
 //  └──────┴───┴───┴──────┴────────┴────────┴───────┴──────┘
 //
 //  Exception bit positions (per CP1_EXC_* from package):
-//    Cause[17:12]:  {E=0, V=fp_invalid, Z=fp_div_by_zero, O=fp_overflow, U=fp_underflow, I=0}
-//    Flags[6:2]:    sticky OR of the same (no E/I for now)
+//    Cause[17:12]:  {E=unimplemented op, V=invalid, Z=div_by_zero, O=overflow, U=underflow, I=inexact}
+//    Flags[6:2]:    sticky OR of V/Z/O/U/I, for exceptions that do not trap (E has no flag)
 //    FCC[7:0]:      condition codes from C.cond.S; FCC[0]=fcsr[23], FCC[7:1]=fcsr[31:25]
 //
 // ── C.cond.S Condition Encoding (func[3:0]) ─────────────────────────────────
@@ -111,10 +115,11 @@
 //   3. [DONE] CVT.W.S, CVT.S.W, ABS.S, NEG.S, MOV.S, SQRT.S (this commit).
 //   4. [DONE] LWC1/SWC1: load/store FPR via data_memory.
 //   5. [DONE] BC1T/BC1F: branch on cp1_fcc[cc] in RD-stage branch decoder.
-//   6. IEEE 754 rounding: [DONE] guard/round/sticky in FCSR.RM in the floating_point
-//      sub-units (ADD/SUB/MUL/DIV, BUG-066); fp_sqrt and fp_convert still round toward
-//      zero.
-//   7. Exception propagation: cp1_fp_except → CP0.Cause.FPE → exception PC.
+//   6. [DONE] IEEE 754 rounding (BUG-066): guard/round/sticky in FCSR.RM in the
+//      floating_point sub-units (ADD/SUB/MUL/DIV), fp_sqrt and fp_convert, with the
+//      Inexact flag; FP functs the unit does not implement raise E.
+//   7. [DONE] Exception propagation: cp1_fp_except → CP0.Cause.FPE → exception PC
+//      (on the last EX cycle, with Cause set and FPR[fd] and Flags unchanged).
 //   8. [DONE] MFHC1/MTHC1 upper-half move path (fpr_hi bank).
 //---------------------------------------------------------------------------------------
 import coprocessor_1_hdl_pkg::*;
@@ -164,7 +169,7 @@ module coprocessor_1
     input  wire [2:0]    cp1_fp_cc,          // Condition code index (C.cond.S instr[10:8])
     input  wire [3:0]    cp1_fp_cond,        // Condition type (C.cond.S func[3:0])
     output wire [7:0]    cp1_fcc,            // FCC[7:0] consumed by BC1T/BC1F branch decode
-    output wire          cp1_fp_except       // Enabled FP exception raised → CP0.Cause.FPE (future)
+    output wire          cp1_fp_except       // Enabled FP exception or E → CP0.Cause.FPE
 );
 
     //-----------------------------------------------------------------------------------
@@ -186,6 +191,7 @@ module coprocessor_1
     localparam logic [3:0] FP_MOV    = 4'h8;  // MOV.S    — copy FPR[fs] → FPR[fd]
     localparam logic [3:0] FP_CVT_WS = 4'h9;  // CVT.W.S  — fp_convert sub-module
     localparam logic [3:0] FP_CVT_SW = 4'hA;  // CVT.S.W  — fp_convert sub-module
+    localparam logic [3:0] FP_UNIMP  = 4'hB;  // any other S/W-format funct: Cause.E, FPE
 
     //-----------------------------------------------------------------------------------
     // Internal Storage
@@ -215,6 +221,8 @@ module coprocessor_1
     //                     path (~58.6 ns on an EP4CGX75 -7) limited the CPU clock.
     //   * fp_is_unary   — MOV/NEG/ABS; single-cycle, writes FPR[fd] directly with
     //                     no FPU_LATENCY stall
+    //   * fp_is_unimp   — an S/W-format funct the unit does not implement; single
+    //                     cycle, sets FCSR.Cause = E and traps, writes nothing else
     //-----------------------------------------------------------------------------------
     wire fp_is_cmp   = cp1_fp_en && (cp1_fp_op == FP_CMP);
     wire fp_is_arith = cp1_fp_en && (
@@ -225,6 +233,7 @@ module coprocessor_1
     wire fp_is_unary = cp1_fp_en && (
         (cp1_fp_op == FP_MOV)    || (cp1_fp_op == FP_NEG) ||
         (cp1_fp_op == FP_ABS));
+    wire fp_is_unimp = cp1_fp_en && (cp1_fp_op == FP_UNIMP);
 
     //-----------------------------------------------------------------------------------
     // FPU Multi-Cycle Latency Control
@@ -258,7 +267,7 @@ module coprocessor_1
     // can name every path through the FP arithmetic by its outputs (the ML505 UCF
     // TPTHRU group); flattening otherwise renames the nets those paths use.
     (* KEEP = "TRUE" *) wire [D-1:0] fp_result;
-    (* KEEP = "TRUE" *) wire         fp_overflow, fp_underflow, fp_invalid, fp_div_by_zero;
+    (* KEEP = "TRUE" *) wire         fp_overflow, fp_underflow, fp_invalid, fp_div_by_zero, fp_inexact;
     wire         fp_gt, fp_eq, fp_lt, fp_unordered;
 
     floating_point
@@ -285,6 +294,7 @@ module coprocessor_1
         .underflow      ( fp_underflow      ), // [O][1]   Underflow exception
         .invalid        ( fp_invalid        ), // [O][1]   Invalid / NaN exception
         .div_by_zero    ( fp_div_by_zero    ), // [O][1]   Divide-by-zero exception
+        .inexact        ( fp_inexact        ), // [O][1]   Inexact exception
         //------------------------------------//----------------------------------------
         // Comparison Outputs (always valid)  // Direction, Size & Descriptions
         //------------------------------------//----------------------------------------
@@ -297,18 +307,21 @@ module coprocessor_1
     // SQRT.S — IEEE 754 single-precision square root (see fp_sqrt.sv).
     //
     //   Combinational; settles within the FPU_LATENCY window managed below.
-    //   Raises `sqrt_invalid` on −x / sNaN / -Inf so FCSR.Cause.V can pick it
-    //   up on the same write cycle as the FPU-unit ops.
+    //   Rounded in FCSR.RM (BUG-066). Raises `invalid` on −x / sNaN / -Inf and
+    //   `inexact` on a root that is not exact, for FCSR.Cause.V and .I.
     //-----------------------------------------------------------------------------------
     (* KEEP = "TRUE" *) wire [D-1:0] fp_sqrt_result;
     (* KEEP = "TRUE" *) wire         fp_sqrt_invalid;
+    (* KEEP = "TRUE" *) wire         fp_sqrt_inexact;
 
     fp_sqrt
     #(  .D              ( D                  ))
     u_fp_sqrt
     (   .a              ( fpr_a_dat          ),
+        .rm             ( fcsr[CP1_FCSR_RM_MSB:CP1_FCSR_RM_LSB] ),
         .result         ( fp_sqrt_result     ),
-        .invalid        ( fp_sqrt_invalid    ));
+        .invalid        ( fp_sqrt_invalid    ),
+        .inexact        ( fp_sqrt_inexact    ));
 
     //-----------------------------------------------------------------------------------
     // Single-cycle unary ops — MOV.S / NEG.S / ABS.S: pure bit manipulation of
@@ -321,18 +334,24 @@ module coprocessor_1
     //-----------------------------------------------------------------------------------
     // CVT.W.S / CVT.S.W — fp_convert (see fp_convert.sv). Combinational; issued as
     // arithmetic ops, so they settle within the FPU_LATENCY window (BUG-060).
+    // Both round in FCSR.RM (BUG-066).
     //-----------------------------------------------------------------------------------
     (* KEEP = "TRUE" *) wire [D-1:0] fp_cvt_ws_result;
     (* KEEP = "TRUE" *) wire         fp_cvt_ws_invalid;
+    (* KEEP = "TRUE" *) wire         fp_cvt_ws_inexact;
     (* KEEP = "TRUE" *) wire [D-1:0] fp_cvt_sw_result;
+    (* KEEP = "TRUE" *) wire         fp_cvt_sw_inexact;
 
     fp_convert
     #(  .D              ( D                  ))
     u_fp_convert
     (   .a              ( fpr_a_dat          ),
+        .rm             ( fcsr[CP1_FCSR_RM_MSB:CP1_FCSR_RM_LSB] ),
         .ws_result      ( fp_cvt_ws_result   ),
         .ws_invalid     ( fp_cvt_ws_invalid  ),
-        .sw_result      ( fp_cvt_sw_result   ));
+        .ws_inexact     ( fp_cvt_ws_inexact  ),
+        .sw_result      ( fp_cvt_sw_result   ),
+        .sw_inexact     ( fp_cvt_sw_inexact  ));
 
     //-----------------------------------------------------------------------------------
     // Unified FPR-write result mux — selects which sub-unit's output is
@@ -397,9 +416,9 @@ module coprocessor_1
     //-----------------------------------------------------------------------------------
     // Continuous Assignments — Exception Cause Vector
     //
-    //   Maps the four floating_point exception outputs to the MIPS32 FCSR exception
-    //   bit positions: {E=0, V=invalid, Z=div_by_zero, O=overflow, U=underflow, I=0}.
-    //   E (unimplemented) and I (inexact) are reserved until full rounding is added.
+    //   Maps the exception outputs to the MIPS32 FCSR exception bit positions:
+    //   {E, V=invalid, Z=div_by_zero, O=overflow, U=underflow, I=inexact}. E is 0 here:
+    //   an unimplemented op (FP_UNIMP) never reaches fp_done and sets Cause = E itself.
     //-----------------------------------------------------------------------------------
     //   The "V" (invalid) bit is the OR of the FPU-tree invalid, fp_sqrt's
     //   own invalid flag (SQRT.S), and CVT.W.S's saturation/NaN-input flag
@@ -416,8 +435,18 @@ module coprocessor_1
         fp_tree_op & fp_div_by_zero,                                                 // Cause[3] = Z
         fp_tree_op & fp_overflow,                                                    // Cause[2] = O
         fp_tree_op & fp_underflow,                                                   // Cause[1] = U
-        1'b0                                                                         // Cause[0] = I (inexact)
+        (fp_tree_op & fp_inexact)
+                   | (cp1_fp_op == FP_SQRT   ? fp_sqrt_inexact   : 1'b0)
+                   | (cp1_fp_op == FP_CVT_WS ? fp_cvt_ws_inexact : 1'b0)
+                   | (cp1_fp_op == FP_CVT_SW ? fp_cvt_sw_inexact : 1'b0)            // Cause[0] = I
     };
+
+    //   An arithmetic op traps when a Cause bit it sets is enabled (Enable[4:0] =
+    //   {V, Z, O, U, I} lines up with Cause[4:0]). The trap is taken on its last EX
+    //   cycle (fp_done), when the multicycle result and flags have settled; Cause is
+    //   written and FPR[fd] and Flags are left unchanged.
+    wire fp_trap = fp_done &&
+        |(fp_cause_vec[CP1_EXC_V:CP1_EXC_I] & fcsr[CP1_FCSR_ENABLE_MSB:CP1_FCSR_ENABLE_LSB]);
 
 `ifdef XILINX_ISE
     //-----------------------------------------------------------------------------------
@@ -439,7 +468,7 @@ module coprocessor_1
             fpr_hi[fi] = '0;
         end
     end : FPR_INIT
-    wire         c_fpr_fp_wr = fp_done || fp_is_unary;
+    wire         c_fpr_fp_wr = (fp_done && !fp_trap) || fp_is_unary;
     wire         c_fpr_wr    = c_fpr_fp_wr || (cp1_en && cp1_we);
     wire [O-1:0] c_fpr_wa    = c_fpr_fp_wr ? cp1_fp_fd    : cp1_addr;
     wire [D-1:0] c_fpr_wd    = c_fpr_fp_wr ? fp_writeback : cp1_wdata;
@@ -498,7 +527,8 @@ module coprocessor_1
                 fpr_hi[cp1_addr] <= cp1_wdata;
 
             // ── FP result writeback: FPR[fd] ← arith / unary result ────────────
-            if (fp_done || fp_is_unary)
+            //    (not when the op traps: the destination keeps its value)
+            if ((fp_done && !fp_trap) || fp_is_unary)
                 fpr[cp1_fp_fd] <= fp_writeback;
 `endif
 
@@ -507,10 +537,15 @@ module coprocessor_1
                 // CTC1: software full-write (highest priority)
                 fcsr <= cp1_ctrl_wdata;
             end else if (fp_done) begin
-                // FP arithmetic (incl. SQRT and the conversions): update Cause / Flags
+                // FP arithmetic (incl. SQRT and the conversions): update Cause, and the
+                // Flags unless the op traps
                 fcsr[CP1_FCSR_CAUSE_MSB:CP1_FCSR_CAUSE_LSB] <= fp_cause_vec;
-                fcsr[CP1_FCSR_FLAGS_MSB:CP1_FCSR_FLAGS_LSB] <=
-                    fcsr[CP1_FCSR_FLAGS_MSB:CP1_FCSR_FLAGS_LSB] | fp_cause_vec[4:0];
+                if (!fp_trap)
+                    fcsr[CP1_FCSR_FLAGS_MSB:CP1_FCSR_FLAGS_LSB] <=
+                        fcsr[CP1_FCSR_FLAGS_MSB:CP1_FCSR_FLAGS_LSB] | fp_cause_vec[4:0];
+            end else if (fp_is_unimp) begin
+                // Unimplemented operation: Cause = E only (E has no Enable or Flag bit)
+                fcsr[CP1_FCSR_CAUSE_MSB:CP1_FCSR_CAUSE_LSB] <= 6'b10_0000;
             end else if (fp_is_cmp) begin
                 // C.cond.S: set or clear the addressed FCC bit
                 if (fp_cond_true)
@@ -532,12 +567,13 @@ module coprocessor_1
     //-----------------------------------------------------------------------------------
     // Continuous Assignments — FP Exception Output
     //
-    //   An enabled exception is one where the corresponding Enable bit in FCSR is set.
-    //   This signal is available for future routing to CP0.Cause.FPE.
+    //   An enabled exception of an arithmetic op (fp_trap, on its last EX cycle), or an
+    //   unimplemented operation (always enabled). mips32_1 takes it as CP0 FPE.
+    //   (Before BUG-066 this compared the 4-bit Cause[V:U] with the 5-bit Enable field,
+    //   so each cause met the enable of the next lower exception, and it fired on the
+    //   op's first EX cycle, before the multicycle flags had settled.)
     //-----------------------------------------------------------------------------------
-    assign cp1_fp_except = cp1_fp_en &&
-        |(fp_cause_vec[CP1_EXC_V:CP1_EXC_U] & // V/Z/O/U subset of cause
-          fcsr[CP1_FCSR_ENABLE_MSB:CP1_FCSR_ENABLE_LSB]);
+    assign cp1_fp_except = fp_trap || fp_is_unimp;
 
     //-----------------------------------------------------------------------------------
     // Combinational Logic — FPR Read (MFC1)

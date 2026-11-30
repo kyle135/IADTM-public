@@ -25,6 +25,7 @@ multiplication. It computes `result = a * b`.
 | `overflow`  | Output    | 1     | Result exceeds max finite value    |
 | `underflow` | Output    | 1     | Result magnitude too small         |
 | `invalid`   | Output    | 1     | NaN input or Inf*0                 |
+| `inexact`   | Output    | 1     | Rounded result differs from exact  |
 
 ## Algorithm
 
@@ -43,11 +44,12 @@ guard, round) and a sticky bit in mode `rm`, gives a correctly rounded denormal 
 the exponent is below 1, and on overflow gives inf, or the largest finite value when
 the mode rounds toward zero for that sign. `overflow`: the result rounded with
 unbounded exponent is 2^128 or more. `underflow`: tiny before rounding (below 2^-126)
-and inexact. An invalid operation gives `0xFFC00000`.
+and inexact. `inexact`: the delivered result differs from the exact one (overflow
+included; special results are exact). An invalid operation gives `0xFFC00000`.
 
 `hvl/floating_point_multiply_tb.sv` runs 8 directed cases and 2,000 reference
 vectors from `../tools/gen_fp_vectors.py` (all rounding modes, exact ties, denormals,
-overflow), result and flags exact (`BUG-066`).
+overflow), result and flags (inexact included) exact (`BUG-066`).
 
 ## Build
 

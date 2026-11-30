@@ -46,7 +46,7 @@ module floating_point_tb;
     logic [2:0]  op;
     logic [31:0] a, b;
     logic [31:0] result;
-    logic        overflow, underflow, invalid, div_by_zero;
+    logic        overflow, underflow, invalid, div_by_zero, inexact;
     logic        gt, eq, lt, unordered;
 
     //-----------------------------------------------------------------------------------
@@ -79,6 +79,7 @@ module floating_point_tb;
         .underflow      ( underflow         ), // [O][1]   Underflow flag
         .invalid        ( invalid           ), // [O][1]   Invalid / NaN flag
         .div_by_zero    ( div_by_zero       ), // [O][1]   Divide-by-zero flag
+        .inexact        ( inexact           ), // [O][1]   Inexact flag
         .gt             ( gt                ), // [O][1]   a > b
         .eq             ( eq                ), // [O][1]   a == b
         .lt             ( lt                ), // [O][1]   a < b
@@ -90,21 +91,22 @@ module floating_point_tb;
     task automatic check_arith;
         input string     tname;
         input logic [31:0] exp_result;
-        input logic        exp_of, exp_uf, exp_inv, exp_dbz;
+        input logic        exp_of, exp_uf, exp_inv, exp_dbz, exp_nx;
     begin
         #1;
         if (result    !== exp_result ||
             overflow  !== exp_of     ||
             underflow !== exp_uf     ||
             invalid   !== exp_inv    ||
-            div_by_zero !== exp_dbz) begin
-            $error("[FAIL] %-20s  got result=%08h of=%b uf=%b inv=%b dbz=%b  exp result=%08h of=%b uf=%b inv=%b dbz=%b",
-                   tname, result, overflow, underflow, invalid, div_by_zero,
-                   exp_result, exp_of, exp_uf, exp_inv, exp_dbz);
+            div_by_zero !== exp_dbz  ||
+            inexact   !== exp_nx) begin
+            $error("[FAIL] %-20s  got result=%08h of=%b uf=%b inv=%b dbz=%b nx=%b  exp result=%08h of=%b uf=%b inv=%b dbz=%b nx=%b",
+                   tname, result, overflow, underflow, invalid, div_by_zero, inexact,
+                   exp_result, exp_of, exp_uf, exp_inv, exp_dbz, exp_nx);
             fail_count++;
         end else begin
-            $display("[PASS] %-20s  result=%08h of=%b uf=%b inv=%b dbz=%b",
-                     tname, result, overflow, underflow, invalid, div_by_zero);
+            $display("[PASS] %-20s  result=%08h of=%b uf=%b inv=%b dbz=%b nx=%b",
+                     tname, result, overflow, underflow, invalid, div_by_zero, inexact);
             pass_count++;
         end
     end
@@ -146,46 +148,60 @@ module floating_point_tb;
         // ── ADD ──────────────────────────────────────────────────────────────────
         $display("--- ADD ---");
         op = FP_ADD; a = FP_ONE;   b = FP_TWO;
-        check_arith("1.0 + 2.0 = 3.0",   FP_THREE, 0, 0, 0, 0);
+        check_arith("1.0 + 2.0 = 3.0",   FP_THREE, 0, 0, 0, 0, 0);
 
         op = FP_ADD; a = FP_TWO;   b = FP_ONE;
-        check_arith("2.0 + 1.0 = 3.0",   FP_THREE, 0, 0, 0, 0);
+        check_arith("2.0 + 1.0 = 3.0",   FP_THREE, 0, 0, 0, 0, 0);
 
         op = FP_ADD; a = FP_ONE;   b = FP_ZERO;
-        check_arith("1.0 + 0.0 = 1.0",   FP_ONE,   0, 0, 0, 0);
+        check_arith("1.0 + 0.0 = 1.0",   FP_ONE,   0, 0, 0, 0, 0);
 
         // ── SUB ──────────────────────────────────────────────────────────────────
         $display("--- SUB ---");
         op = FP_SUB; a = FP_THREE; b = FP_ONE;
-        check_arith("3.0 - 1.0 = 2.0",   FP_TWO,   0, 0, 0, 0);
+        check_arith("3.0 - 1.0 = 2.0",   FP_TWO,   0, 0, 0, 0, 0);
 
         op = FP_SUB; a = FP_THREE; b = FP_TWO;
-        check_arith("3.0 - 2.0 = 1.0",   FP_ONE,   0, 0, 0, 0);
+        check_arith("3.0 - 2.0 = 1.0",   FP_ONE,   0, 0, 0, 0, 0);
 
         // ── MUL ──────────────────────────────────────────────────────────────────
         $display("--- MUL ---");
         op = FP_MUL; a = FP_TWO;   b = FP_THREE;
-        check_arith("2.0 * 3.0 = 6.0",   FP_SIX,   0, 0, 0, 0);
+        check_arith("2.0 * 3.0 = 6.0",   FP_SIX,   0, 0, 0, 0, 0);
 
         op = FP_MUL; a = FP_ONE;   b = FP_NEG1;
-        check_arith("1.0 * -1.0 = -1.0", FP_NEG1,  0, 0, 0, 0);
+        check_arith("1.0 * -1.0 = -1.0", FP_NEG1,  0, 0, 0, 0, 0);
 
         op = FP_MUL; a = FP_ONE;   b = FP_ONE;
-        check_arith("1.0 * 1.0 = 1.0",   FP_ONE,   0, 0, 0, 0);
+        check_arith("1.0 * 1.0 = 1.0",   FP_ONE,   0, 0, 0, 0, 0);
 
         // ── DIV ──────────────────────────────────────────────────────────────────
         $display("--- DIV ---");
         op = FP_DIV; a = FP_SIX;   b = FP_TWO;
-        check_arith("6.0 / 2.0 = 3.0",   FP_THREE, 0, 0, 0, 0);
+        check_arith("6.0 / 2.0 = 3.0",   FP_THREE, 0, 0, 0, 0, 0);
 
         op = FP_DIV; a = FP_TWO;   b = FP_ONE;
-        check_arith("2.0 / 1.0 = 2.0",   FP_TWO,   0, 0, 0, 0);
+        check_arith("2.0 / 1.0 = 2.0",   FP_TWO,   0, 0, 0, 0, 0);
 
         op = FP_DIV; a = FP_ONE;   b = FP_ZERO;
-        check_arith("1.0 / 0 = +Inf",    FP_PINF,  0, 0, 0, 1);
+        check_arith("1.0 / 0 = +Inf",    FP_PINF,  0, 0, 0, 1, 0);
 
         op = FP_DIV; a = FP_QNAN;  b = FP_QNAN;
-        check_arith("NaN / NaN = inv",    32'hFFC00000, 0, 0, 1, 0);
+        check_arith("NaN / NaN = inv",    32'hFFC00000, 0, 0, 1, 0, 0);
+
+        // ── Inexact (BUG-066) ────────────────────────────────────────────────────
+        $display("--- Inexact ---");
+        op = FP_DIV; a = FP_ONE;   b = FP_THREE;
+        check_arith("1.0 / 3.0 inexact",  32'h3EAAAAAB, 0, 0, 0, 0, 1);
+
+        op = FP_ADD; a = FP_ONE;   b = 32'h33800000;   // 2^-24: a tie, to even
+        check_arith("1 + 2^-24 inexact",  FP_ONE,   0, 0, 0, 0, 1);
+
+        op = FP_MUL; a = 32'h7F7FFFFF; b = FP_TWO;
+        check_arith("max * 2 overflow",   FP_PINF,  1, 0, 0, 0, 1);
+
+        op = FP_SUB; a = FP_TWO;   b = FP_TWO;
+        check_arith("2.0 - 2.0 exact",    FP_ZERO,  0, 0, 0, 0, 0);
 
         // ── CMP ──────────────────────────────────────────────────────────────────
         $display("--- CMP ---");

@@ -37,6 +37,10 @@ NET "u_cpu/u_cpu/u_coprocessor_1/fp_sqrt_invalid*" TPTHRU = "fpu_datapath";
 NET "u_cpu/u_cpu/u_coprocessor_1/fp_cvt_ws_result*"  TPTHRU = "fpu_datapath";
 NET "u_cpu/u_cpu/u_coprocessor_1/fp_cvt_ws_invalid*" TPTHRU = "fpu_datapath";
 NET "u_cpu/u_cpu/u_coprocessor_1/fp_cvt_sw_result*"  TPTHRU = "fpu_datapath";
+NET "u_cpu/u_cpu/u_coprocessor_1/fp_inexact*"        TPTHRU = "fpu_datapath";
+NET "u_cpu/u_cpu/u_coprocessor_1/fp_sqrt_inexact*"   TPTHRU = "fpu_datapath";
+NET "u_cpu/u_cpu/u_coprocessor_1/fp_cvt_ws_inexact*" TPTHRU = "fpu_datapath";
+NET "u_cpu/u_cpu/u_coprocessor_1/fp_cvt_sw_inexact*" TPTHRU = "fpu_datapath";
 # The FPU's operands start in the FPRs, which are LUT RAM under XILINX_ISE (2026-11-27),
 # so the multicycle paths start and end at RAMs as well as flip-flops.
 TIMEGRP "fpu_sources" = FFS RAMS;

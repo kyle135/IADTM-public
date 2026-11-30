@@ -27,6 +27,7 @@ when `subtract=1` it computes `result = a - b`.
 | `overflow`  | Output    | 1       | Result exceeds max finite value    |
 | `underflow` | Output    | 1       | Result magnitude too small         |
 | `invalid`   | Output    | 1       | NaN input or Inf-Inf               |
+| `inexact`   | Output    | 1       | Rounded result differs from exact  |
 
 ## Algorithm
 
@@ -51,7 +52,8 @@ guard, round) and a sticky bit in mode `rm`, gives a correctly rounded denormal 
 the exponent is below 1, and on overflow gives inf, or the largest finite value when
 the mode rounds toward zero for that sign. `overflow`: the result rounded with
 unbounded exponent is 2^128 or more. `underflow`: tiny before rounding (below 2^-126)
-and inexact. An invalid operation gives `0xFFC00000`.
+and inexact. `inexact`: the delivered result differs from the exact one (overflow
+included; special results are exact). An invalid operation gives `0xFFC00000`.
 
 ## Verification
 
@@ -62,8 +64,8 @@ checked against the simulator's double arithmetic rounded to single (53 >= 2*24+
 bits, so that is the correctly rounded result), exactly; and 3,000 reference vectors
 (`hvl/floating_point_add_subtract_vectors.svh`, written by `../tools/gen_fp_vectors.py`
 from an exact rational reference) in all four rounding modes, with ties, denormal
-operands and results, overflow, zeros and specials, result and flags exact. It exits
-non-zero on any failure.
+operands and results, overflow, zeros and specials, result and flags (inexact
+included) exact. It exits non-zero on any failure.
 
 2026-11-30 (`BUG-066`): the unit truncated, mishandled denormal operands (exponent 0
 instead of 1), wrapped on overflow and on denormal results, and ignored the rounding

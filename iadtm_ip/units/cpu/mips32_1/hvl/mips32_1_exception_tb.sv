@@ -50,11 +50,18 @@
 //   FPU_CU1    : the same program on the default core: Config1.FP reads 1 and MTC1
 //                writes $f1 with no exception.
 //   FPU_CVT    : CVT.S.W and CVT.W.S (BUG-060) are held in EX for the FPU latency like
-//                MUL.S, each with an MFC1 of its result right behind it: -7 -> -7.0,
-//                3.14159 -> 3, -2.5 -> -2 (round toward zero), 0x7FFFFFFF -> 0x4EFFFFFF
-//                with FCSR still 0 (that word is a NaN, which MUL.S's flags, sharing the
-//                op field, used to report), and 1.0e10 -> 0x7FFFFFFF with Invalid in
-//                Cause and Flags.
+//                MUL.S, each with an MFC1 of its result right behind it. In FCSR.RM =
+//                nearest (BUG-066): -7 -> -7.0, 3.14159 -> 3, -2.5 -> -2 (tie to even),
+//                0x7FFFFFFF -> 0x4F000000 (2^31) with FCSR = Cause.I and Flags.I only
+//                (that word is a NaN as a single, which MUL.S's flags, sharing the op
+//                field, used to report), and 1.0e10 -> 0x7FFFFFFF with Cause = V and
+//                Flags = V | I. Then with RM = +inf, 3.14159 -> 4 and SQRT.S 2.0 ->
+//                0x3FB504F4; after CTC1 clears FCSR, SQRT.S 2.0 -> 0x3FB504F3 in RM =
+//                nearest, with Cause.I and Flags.I.
+//   FPU_UNIMP  : ROUND.W.S, which this FPU does not implement: FPE (ExcCode 15) at its
+//                PC, FCSR.Cause = E only, Flags unchanged, $f2 not written, no FPU stall.
+//   FPU_TRAP   : SQRT.S of -1.0 with FCSR.Enable.V set: FPE on the SQRT.S after its FPU
+//                latency, Cause = V, Flags.V not set, $f2 not written.
 // The handlers copy EPC / BadVAddr / Cause into t1 / t2 / t3 and spin, except the
 // interrupt handler, which copies EPC and Cause and returns.
 // ============================================================================
@@ -334,7 +341,41 @@ module mips32_1_exception_env #(parameter int TEST = 0) (
                 rom[29] = 32'h4600_4AA4;       // cvt.w.s $f10, $f9
                 rom[30] = 32'h4418_5000;       // mfc1  t8, $f10
                 rom[31] = 32'h4459_F800;       // cfc1  t9, FCSR
-                rom[32] = 32'h1000_FFFF;       // b .
+                rom[32] = 32'h2404_0002;       // addiu a0, zero, 2 (RM = toward +inf)
+                rom[33] = 32'h44C4_F800;       // ctc1  a0, FCSR
+                rom[35] = 32'h4600_1B24;       // cvt.w.s $f12, $f3 (3.14159 -> 4)
+                rom[36] = 32'h4405_6000;       // mfc1  a1, $f12
+                rom[37] = 32'h3C06_4000;       // lui   a2, 0x4000 (2.0f)
+                rom[38] = 32'h4486_6800;       // mtc1  a2, $f13
+                rom[40] = 32'h4600_6B84;       // sqrt.s $f14, $f13 (RM = +inf)
+                rom[41] = 32'h4407_7000;       // mfc1  a3, $f14
+                rom[42] = 32'h44C0_F800;       // ctc1  zero, FCSR (RM = nearest, flags clear)
+                rom[44] = 32'h4600_6BC4;       // sqrt.s $f15, $f13 (RM = nearest)
+                rom[45] = 32'h4402_7800;       // mfc1  v0, $f15
+                rom[46] = 32'h4443_F800;       // cfc1  v1, FCSR
+                rom[47] = 32'h1000_FFFF;       // b .
+                load_handler(224);
+            end
+            25: begin
+                rom[0]  = 32'h3C08_2040;       // lui   t0, 0x2040 (CU1, BEV)
+                rom[1]  = 32'h4088_6000;       // mtc0  t0, Status
+                rom[2]  = 32'h3C10_3F80;       // lui   s0, 0x3F80 (1.0f)
+                rom[3]  = 32'h4490_0800;       // mtc1  s0, $f1
+                rom[5]  = 32'h4600_088C;       // round.w.s $f2, $f1 (not implemented)
+                rom[6]  = 32'h2405_0077;       // addiu a1, zero, 0x77 (must not run)
+                rom[7]  = 32'h1000_FFFF;       // b .
+                load_handler(224);
+            end
+            26: begin
+                rom[0]  = 32'h3C08_2040;       // lui   t0, 0x2040 (CU1, BEV)
+                rom[1]  = 32'h4088_6000;       // mtc0  t0, Status
+                rom[2]  = 32'h3C10_BF80;       // lui   s0, 0xBF80 (-1.0f)
+                rom[3]  = 32'h4490_0800;       // mtc1  s0, $f1
+                rom[4]  = 32'h2404_0800;       // addiu a0, zero, 0x800 (FCSR.Enable.V)
+                rom[5]  = 32'h44C4_F800;       // ctc1  a0, FCSR
+                rom[7]  = 32'h4600_0884;       // sqrt.s $f2, $f1 (invalid: traps)
+                rom[8]  = 32'h2405_0077;       // addiu a1, zero, 0x77 (must not run)
+                rom[9]  = 32'h1000_FFFF;       // b .
                 load_handler(224);
             end
             11: begin
@@ -624,12 +665,34 @@ module mips32_1_exception_env #(parameter int TEST = 0) (
                 check(exc_count == 0,           $sformatf("cvt: no exception (%0d taken, Cause %08h)", exc_count, gpr(11)));
                 check(gpr(10) == 32'hC0E0_0000, $sformatf("cvt.s.w: -7 -> -7.0, mfc1 right behind it (%08h)", gpr(10)));
                 check(gpr(17) == 32'd3,         $sformatf("cvt.w.s: 3.14159 -> 3 (%08h)", gpr(17)));
-                check(gpr(19) == 32'hFFFF_FFFE, $sformatf("cvt.w.s: -2.5 -> -2 (%08h)", gpr(19)));
-                check(gpr(21) == 32'h4EFF_FFFF, $sformatf("cvt.s.w: 0x7FFFFFFF -> 0x4EFFFFFF, round toward zero (%08h)", gpr(21)));
-                check(gpr(22) == 32'h0,         $sformatf("cvt.s.w: FCSR stays 0, no flags from the MUL.S slot (%08h)", gpr(22)));
+                check(gpr(19) == 32'hFFFF_FFFE, $sformatf("cvt.w.s: -2.5 -> -2, tie to even (%08h)", gpr(19)));
+                check(gpr(21) == 32'h4F00_0000, $sformatf("cvt.s.w: 0x7FFFFFFF -> 0x4F000000, round to nearest (%08h)", gpr(21)));
+                check(gpr(22) == 32'h0000_1004, $sformatf("cvt.s.w: FCSR Cause.I and Flags.I only, no flags from the MUL.S slot (%08h)", gpr(22)));
                 check(gpr(24) == 32'h7FFF_FFFF, $sformatf("cvt.w.s: 1.0e10 saturates to 0x7FFFFFFF (%08h)", gpr(24)));
-                check(gpr(25) == 32'h0001_0040, $sformatf("cvt.w.s: FCSR Cause.V and Flags.V only (%08h)", gpr(25)));
-                check(fp_hold_cycles == 5 * 24, $sformatf("cvt: 5 conversions held in EX for 24 cycles plus their last (%0d)", fp_hold_cycles));
+                check(gpr(25) == 32'h0001_0044, $sformatf("cvt.w.s: FCSR Cause.V only, Flags.V and the earlier Flags.I (%08h)", gpr(25)));
+                check(gpr(5)  == 32'd4,         $sformatf("cvt.w.s: 3.14159 -> 4 toward +inf (%08h)", gpr(5)));
+                check(gpr(7)  == 32'h3FB5_04F4, $sformatf("sqrt.s: sqrt(2) toward +inf (%08h)", gpr(7)));
+                check(gpr(2)  == 32'h3FB5_04F3, $sformatf("sqrt.s: sqrt(2) to nearest (%08h)", gpr(2)));
+                check(gpr(3)  == 32'h0000_1004, $sformatf("sqrt.s: FCSR Cause.I and Flags.I only (%08h)", gpr(3)));
+                check(fp_hold_cycles == 8 * 24, $sformatf("cvt/sqrt: 8 operations held in EX for 24 cycles plus their last (%0d)", fp_hold_cycles));
+            end
+            25: begin
+                check(exc_count == 1,           $sformatf("unimp: one exception taken (%0d)", exc_count));
+                check(gpr(11)[6:2] == 5'd15,    $sformatf("unimp: ExcCode = FPE (%0d)", gpr(11)[6:2]));
+                check(gpr(9)  == 32'hBFC0_0014, $sformatf("unimp: EPC = the ROUND.W.S (%08h)", gpr(9)));
+                check(u_dut.u_coprocessor_1.fcsr == 32'h0002_0000, $sformatf("unimp: FCSR = Cause.E only (%08h)", u_dut.u_coprocessor_1.fcsr));
+                check(u_dut.u_coprocessor_1.fpr[2] == 32'h0, $sformatf("unimp: $f2 not written (%08h)", u_dut.u_coprocessor_1.fpr[2]));
+                check(gpr(5)  == 32'h0,         $sformatf("unimp: next instruction does not run (a1 = %08h)", gpr(5)));
+                check(fp_hold_cycles == 0,      $sformatf("unimp: no FPU stall (%0d)", fp_hold_cycles));
+            end
+            26: begin
+                check(exc_count == 1,           $sformatf("trap: one exception taken (%0d)", exc_count));
+                check(gpr(11)[6:2] == 5'd15,    $sformatf("trap: ExcCode = FPE (%0d)", gpr(11)[6:2]));
+                check(gpr(9)  == 32'hBFC0_001C, $sformatf("trap: EPC = the SQRT.S (%08h)", gpr(9)));
+                check(u_dut.u_coprocessor_1.fcsr == 32'h0001_0800, $sformatf("trap: FCSR = Cause.V and Enable.V, Flags.V not set (%08h)", u_dut.u_coprocessor_1.fcsr));
+                check(u_dut.u_coprocessor_1.fpr[2] == 32'h0, $sformatf("trap: $f2 not written (%08h)", u_dut.u_coprocessor_1.fpr[2]));
+                check(gpr(5)  == 32'h0,         $sformatf("trap: next instruction does not run (a1 = %08h)", gpr(5)));
+                check(fp_hold_cycles == 24,     $sformatf("trap: the SQRT.S held in EX for its latency first (%0d)", fp_hold_cycles));
             end
             23: begin
                 check(gpr(17)[0] == 1'b1,       $sformatf("FPU: Config1.FP = 1 (Config1 %08h)", gpr(17)));
@@ -654,7 +717,7 @@ module mips32_1_exception_env #(parameter int TEST = 0) (
 endmodule
 
 module mips32_1_exception_tb;
-    localparam int N = 25;
+    localparam int N = 27;
     logic [N-1:0] done;
     int           pass [N];
     int           fail [N];
@@ -684,6 +747,8 @@ module mips32_1_exception_tb;
     mips32_1_exception_env #(.TEST(22)) u_env_no_fpu      (done[22], pass[22], fail[22]);
     mips32_1_exception_env #(.TEST(23)) u_env_fpu_cu1     (done[23], pass[23], fail[23]);
     mips32_1_exception_env #(.TEST(24)) u_env_fpu_cvt     (done[24], pass[24], fail[24]);
+    mips32_1_exception_env #(.TEST(25)) u_env_fpu_unimp   (done[25], pass[25], fail[25]);
+    mips32_1_exception_env #(.TEST(26)) u_env_fpu_trap    (done[26], pass[26], fail[26]);
 
     initial begin
         wait (&done);

@@ -30,7 +30,7 @@
 //                    overflow to inf or the largest finite value, and the flags.
 //
 //               Exceptions: invalid for a NaN operand or inf - inf (the result is
-//               0xFFC00000); overflow and underflow from fp_round (underflow: tiny
+//               0xFFC00000); overflow, underflow and inexact from fp_round (underflow: tiny
 //               before rounding and inexact).
 //
 // Parameters:
@@ -55,7 +55,8 @@ module floating_point_add_subtract
     output wire [D-1:0]  result,        // IEEE 754 SP result
     output wire          overflow,      // Overflow exception flag
     output wire          underflow,     // Underflow exception flag
-    output wire          invalid        // Invalid / NaN exception flag
+    output wire          invalid,       // Invalid / NaN exception flag
+    output wire          inexact        // Inexact: the rounded result differs from the exact one
 );
 
     //-----------------------------------------------------------------------------------
@@ -218,6 +219,7 @@ module floating_point_add_subtract
     assign overflow  = normal & rnd[32];
     assign underflow = normal & rnd[33];
     assign invalid   = is_invalid;
+    assign inexact   = normal & rnd[34];
 
 endmodule : floating_point_add_subtract
 `default_nettype wire

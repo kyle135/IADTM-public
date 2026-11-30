@@ -30,7 +30,9 @@ Implemented in [`hdl/coprocessor_1.sv`](hdl/coprocessor_1.sv):
    Cause/Flags are written once, in the last cycle
 4. `ABS.S`, `NEG.S` and `MOV.S` in one cycle
 5. `C.cond.S` sets or clears `FCC[cc]` (all 16 conditions); `cp1_fcc` feeds `BC1T`/`BC1F`
-6. `cp1_fp_except`: an exception whose FCSR Enable bit is set; the core raises it as FPE
+6. `cp1_fp_except`: an exception whose FCSR Enable bit is set (taken on the
+   instruction's last EX cycle), or an FP operation this unit does not implement
+   (Cause.E); the core raises it as FPE
 7. `cp1_usable` is always 1 here: the core itself raises Coprocessor Unusable from
    Status.CU1 (`BUG-055`), and `FPU_ENABLE = 0` in `mips32_1` removes CP1 altogether
 
@@ -76,11 +78,22 @@ Recommendation: enforce even-indexed base register for 64-bit operations to matc
 FCSR (control register 31) holds, from bit 31 down: FCC[7:1] (31-25), FS (24),
 FCC[0] (23), Cause (17-12), Enable (11-7), Flags (6-2) and RM (1-0); the field
 constants are in [`hdl/coprocessor_1_hdl_pkg.sv`](hdl/coprocessor_1_hdl_pkg.sv). CTC1
-writes the whole register. An arithmetic instruction sets Cause to its V, Z, O and U
-results and ORs them into Flags; E and I are never set. `C.cond.S` sets or clears its
-FCC bit. RM selects the rounding of `ADD.S`, `SUB.S`, `MUL.S` and `DIV.S`, which are
-correctly rounded with denormal operands and results; `SQRT.S`, `CVT.S.W` and
-`CVT.W.S` still round toward zero whatever RM holds (`BUG-066`).
+writes the whole register. An arithmetic instruction (`ADD.S` to `DIV.S`, `SQRT.S` and
+the conversions) sets Cause to its V, Z, O, U and I results and ORs them into Flags.
+`C.cond.S` sets or clears its FCC bit. RM selects the rounding of every arithmetic
+instruction (`BUG-066`): `ADD.S`, `SUB.S`, `MUL.S` and `DIV.S` are correctly rounded with
+denormal operands and results, `SQRT.S` is correctly rounded (a denormal operand
+included), `CVT.W.S` rounds to an integer in RM and `CVT.S.W` rounds a word that needs
+more than 24 bits. I (inexact) is set when the delivered result differs from the exact
+one, overflow included, and never together with V.
+
+An S- or W-format funct this unit does not implement (ROUND/TRUNC/CEIL/FLOOR.W.S,
+CVT.D.S, MOVCF, MOVZ/MOVN, RECIP, RSQRT, and every W-format funct but CVT.S.W) is
+decoded as `FP_UNIMP`: Cause is set to E only, nothing else changes, and the instruction
+traps (E has no Enable bit). Before `BUG-066` these executed as `ADD.S`.
+
+When an instruction's Cause bit is enabled (Enable[4:0] = V, Z, O, U, I), it traps on its
+last EX cycle: Cause is written, but Flags and FPR[fd] keep their values.
 
 ## 5. Instruction Taxonomy and Staged Enablement
 
@@ -109,22 +122,30 @@ and, like ADD/SUB/MUL/DIV/SQRT, are held in EX for `FPU_LATENCY` cycles (`BUG-06
 58.6 ns on an EP4CGX75 -7) limited the GX75 CPU to 12.5 MHz. Board constraints give
 paths through `u_fp_convert` the same multicycle allowance as `u_floating_point` and
 `u_fp_sqrt`. MOV.S/NEG.S/ABS.S stay single-cycle. `mips32_1_exception_tb` test 24
-(`FPU_CVT`) checks results, rounding toward zero, saturation, FCSR and hold cycles.
+(`FPU_CVT`) checks results in RM nearest and toward +inf, ties to even, saturation,
+FCSR (Cause and Flags, I included) and hold cycles, and `SQRT.S` in both modes; test 25
+(`FPU_UNIMP`) checks that `ROUND.W.S` traps with Cause.E, and test 26 (`FPU_TRAP`) that
+an enabled Invalid traps after the latency with Flags and FPR[fd] unchanged.
 
 ### Stage D (expanded IEEE behavior)
 
 1. DIV.S (done), SQRT.S (done)
-2. guard/round/sticky rounding under FCSR.RM and denormals: done for ADD/SUB/MUL/DIV
-   in `floating_point`; SQRT.S, CVT.S.W and CVT.W.S still round toward zero (`BUG-066`)
-3. the E (unimplemented) and I (inexact) Cause bits
+2. guard/round/sticky rounding under FCSR.RM and denormals (done, `BUG-066`): ADD/SUB/
+   MUL/DIV in `floating_point`, SQRT.S in `fp_sqrt`, CVT.S.W and CVT.W.S in `fp_convert`
+3. the E (unimplemented) and I (inexact) Cause bits (done, `BUG-066`)
 4. double precision (`.D` formats on even/odd FPR pairs)
 
 ## 6. CP1-CP0 Interaction Model
 
-CP1 exports one signal, `cp1_fp_except`: the instruction's V, Z, O or U result with its
-FCSR Enable bit set. `mips32_1` raises it as the FPE exception (`exc_fpe`), and CP0 sets
-`Cause.ExcCode` and EPC as for any other exception. Coprocessor Unusable comes from the
-core's own Status.CU1 check, not from CP1.
+CP1 exports one signal, `cp1_fp_except`: on an arithmetic instruction's last EX cycle,
+a V, Z, O, U or I result whose FCSR Enable bit is set; or, on its only EX cycle, an
+unimplemented operation (Cause.E, always enabled). `mips32_1` raises it as the FPE
+exception (`exc_fpe`, ExcCode 15), and CP0 sets `Cause.ExcCode` and EPC (the FP
+instruction) as for any other exception; the handler reads FCSR.Cause to see why.
+Before `BUG-066` the check compared Cause[V:U] with the five Enable bits one place
+apart (V met the Z enable, and so on) and fired on the first EX cycle, before the
+multicycle result had settled. Coprocessor Unusable comes from the core's own
+Status.CU1 check, not from CP1.
 
 ## 7. Microarchitecture Blueprint
 
@@ -183,25 +204,33 @@ This keeps verification modular and easier to debug.
 2. constrained random addressing including boundary registers F0/F31
 3. mixed integer and CP1 transfer instruction streams
 
-### 9.3 FPU Math Tests Still to Add (`BUG-066`)
+### 9.3 FPU Math Checks (`BUG-066`)
 
-1. golden-model compare versus software IEEE reference
-2. NaN/Inf/zero sign corner cases
-3. exception flag transitions and sticky semantics
+1. The arithmetic units' benches compare reference vectors from
+   `math/floating_point/tools/gen_fp_vectors.py` exactly: result and flags, inexact
+   included, in all four rounding modes.
+2. [`tools/fp_unary_model.py`](tools/fp_unary_model.py) models `fp_sqrt` and
+   `fp_convert` bit for bit and checks them against exact references (rational
+   arithmetic and integer square roots) in all four modes, and against numpy float32 in
+   round to nearest: 200,000 cases per operation and 1,000,000 against numpy, no
+   mismatches; seeded faults in the model (sticky, tie rule, range check, exponent
+   parity) are caught.
+3. Still to add: a unit bench for `coprocessor_1`'s FP path with vectors from that
+   model (the UVM bench ties `cp1_fp_en` low); the core-level checks are in
+   `mips32_1_exception_tb` tests 24-26.
 
 ## 10. Known Gaps
 
-1. `SQRT.S`, `CVT.S.W` and `CVT.W.S` round toward zero whatever FCSR.RM holds
-   (`BUG-066`; `ADD.S`, `SUB.S`, `MUL.S` and `DIV.S` are correctly rounded in RM)
-2. the E and I Cause/Flags bits are never set
-3. no double precision: no `.D` formats; MTHC1/MFHC1 move the high lane only
+1. no double precision: no `.D` formats; MTHC1/MFHC1 move the high lane only
+2. the unimplemented S-format operations (ROUND/TRUNC/CEIL/FLOOR.W.S, RECIP, RSQRT,
+   MOVZ/MOVN, MOVCF, CVT.D.S) trap with Cause.E for software emulation
+3. no FP unit bench drives `coprocessor_1`'s FP path directly (section 9.3)
 
 ## 11. Implementation Roadmap
 
-1. FCSR.RM rounding for SQRT.S and the conversions (`BUG-066`; the arithmetic's
-   reference model and vectors are in `math/floating_point/tools/`)
-2. Inexact and unimplemented-operation flags
-3. Double-precision register pair policy and `.D` operations, with tests
+1. A unit bench for the FP path with vectors from `tools/fp_unary_model.py` and
+   `math/floating_point/tools/fp_model.py`
+2. Double-precision register pair policy and `.D` operations, with tests
 
 ## 12. Mental Model
 
@@ -211,5 +240,6 @@ CP1 is not just a storage block; it is a three-layer subsystem:
 2. arithmetic layer (FPU datapath)
 3. architecture layer (instruction semantics, traps, exception contract)
 
-The state and architecture layers are in place; the arithmetic layer needs IEEE rounding
-and double precision (sections 10 and 11).
+The state and architecture layers are in place; the arithmetic layer is IEEE 754
+single precision with all four rounding modes and needs double precision (sections 10
+and 11).

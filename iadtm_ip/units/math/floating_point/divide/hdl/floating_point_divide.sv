@@ -24,7 +24,7 @@
 //
 //               Exceptions: invalid for a NaN operand, 0/0 or inf/inf (the result is
 //               0xFFC00000); div_by_zero for a finite non-zero dividend over zero (the
-//               result is inf); overflow and underflow from fp_round.
+//               result is inf); overflow, underflow and inexact from fp_round.
 //
 // Parameters:
 //   D — Operand and result width in bits (must be 32 for IEEE 754 SP).
@@ -48,7 +48,8 @@ module floating_point_divide
     output wire          overflow,      // Overflow exception flag
     output wire          underflow,     // Underflow exception flag
     output wire          invalid,       // Invalid / NaN exception flag
-    output wire          div_by_zero    // Divide-by-zero exception flag
+    output wire          div_by_zero,   // Divide-by-zero exception flag
+    output wire          inexact        // Inexact: the rounded result differs from the exact one
 );
 
     //-----------------------------------------------------------------------------------
@@ -217,6 +218,7 @@ module floating_point_divide
     assign underflow   = normal & rnd[33];
     assign invalid     = is_invalid;
     assign div_by_zero = is_div_zero;
+    assign inexact     = normal & rnd[34];
 
 endmodule : floating_point_divide
 `default_nettype wire

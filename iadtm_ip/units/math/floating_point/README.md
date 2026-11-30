@@ -12,8 +12,9 @@
 The **floating_point** IP implements the four core IEEE 754 single-precision
 (binary32) arithmetic operations as fully combinational RTL. Add, subtract, multiply
 and divide are correctly rounded in the four IEEE rounding modes, selected by `rm`
-(FCSR.RM in `mips32_1`), with denormal operands and results (`BUG-066`); the
-reference model and vector generator are in `tools/`:
+(FCSR.RM in `mips32_1`), with denormal operands and results, and report overflow,
+underflow, invalid, divide by zero and inexact (`BUG-066`); the reference model and
+vector generator are in `tools/`:
 
 | Operation    | Wrapper Module                   | Sub-Module        |
 |--------------|----------------------------------|-------------------|
@@ -122,7 +123,7 @@ Each operation is implemented as a pair:
         ├─ {sig_a, 27'b0} / sig_b  (52-bit restoring division)
         ├─ Normalise: quotient in (2^26, 2^28); remainder → sticky
         ├─ Round: fp_round in mode rm
-        └─ Pack → result / overflow / underflow / invalid / div_by_zero
+        └─ Pack → result / overflow / underflow / invalid / div_by_zero / inexact
 ```
 
 ---

@@ -126,7 +126,8 @@
 //   · TLBR / TLBP instructions in CP0.
 //   · [DONE] CP1 FP arithmetic pipeline (ADD.S/SUB.S/MUL.S/DIV.S/C.cond.S).
 //   · [DONE] CP1 LWC1/SWC1 load-store path and BC1T/BC1F branch decode.
-//   · cp1_fp_except → CP0.Cause.FPE exception dispatch.
+//   · [DONE] cp1_fp_except → CP0.Cause.FPE exception dispatch (enabled FP exceptions on
+//     the op's last EX cycle, and Unimplemented Operation; BUG-066).
 //   · Load-use stall for MFC0/MFC1 (currently relies on software NOP padding).
 //   · Privileged-mode gating via CP0 Status (KSU, CU0/CU1 bits).
 //   · [DONE] MFHC1 / MTHC1 upper-32-bit access path in CP1 (fpr_hi bank).
@@ -597,9 +598,14 @@ module mips32_1
     wire rd_is_fpop_w = rd_is_cop1 && (rd_cop_rs == 5'b10100);
     wire rd_is_fpop   = rd_is_fpop_s || rd_is_fpop_w;
     wire [5:0] rd_fp_func = rd_instruction[5:0];
+    // Any other funct in either format (ROUND/TRUNC/CEIL/FLOOR.W.S, CVT.D.S, MOVCF,
+    // MOVZ/MOVN, RECIP, RSQRT, and every W-format funct but CVT.S.W) is FP_UNIMP:
+    // CP1 sets FCSR.Cause.E and raises FPE (Unimplemented Operation) without writing
+    // FPR[fd]. Before BUG-066 these fell through to ADD.S and wrote fs + ft to fd.
     wire [3:0] rd_fp_op   =
-        (rd_is_fpop_w && (rd_fp_func == 6'b100000)) ? 4'hA :  // CVT.S.W → FP_CVT_SW
-        // The remaining decode lines all assume S-fmt (rd_is_fpop_s).
+        rd_is_fpop_w ? ((rd_fp_func == 6'b100000) ? 4'hA       // CVT.S.W → FP_CVT_SW
+                                                  : 4'hB) :    // other W  → FP_UNIMP
+        // The remaining decode lines are S-fmt (rd_is_fpop_s).
         (rd_fp_func == 6'b000000)                   ? 4'h0 :  // ADD.S  → FP_ADD
         (rd_fp_func == 6'b000001)                   ? 4'h1 :  // SUB.S  → FP_SUB
         (rd_fp_func == 6'b000010)                   ? 4'h2 :  // MUL.S  → FP_MUL
@@ -610,7 +616,7 @@ module mips32_1
         (rd_fp_func == 6'b000111)                   ? 4'h7 :  // NEG.S  → FP_NEG
         (rd_fp_func == 6'b100100)                   ? 4'h9 :  // CVT.W.S → FP_CVT_WS
         (rd_fp_func[5:4] == 2'b11)                  ? 4'h4 :  // C.cond.S → FP_CMP
-        4'h0;
+        4'hB;                                                 // other S  → FP_UNIMP
     wire [O-1:0] rd_fp_fs   = rd_instruction[15:11];  // fs: first source FPR
     wire [O-1:0] rd_fp_ft   = rd_instruction[20:16];  // ft: second source FPR
     wire [O-1:0] rd_fp_fd   = rd_instruction[10:6];   // fd: dest FPR (arithmetic)
