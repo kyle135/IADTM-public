@@ -19,7 +19,9 @@ module mos_6502
     //------------------------------------------//---------------------------------------
     parameter integer A = 16,                   // Address bus width in bits
     parameter integer D = 8,                    // Data bus width in bits
-    parameter bit     DECIMAL_ENABLE = 1'b1     // 1=MOS 6502 BCD ADC/SBC, 0=NES 2A03 binary ADC/SBC
+    parameter bit     DECIMAL_ENABLE = 1'b1,    // 1=MOS 6502 BCD ADC/SBC, 0=NES 2A03 binary ADC/SBC
+    parameter bit     RW_DURING_STALL = 1'b0    // 1: o_rd_wr_n reads 0 through a stalled write cycle
+                                                //    (0: it reads 1 until i_ready_n releases the core)
 )  (//------------------------------------------//---------------------------------------
     // Clocks and resets                        // Descriptions
     //------------------------------------------//---------------------------------------
@@ -332,7 +334,7 @@ module mos_6502
         .o_is_stx           ( w_dec_is_stx           ), // [1] STX store X
         .o_is_sty           ( w_dec_is_sty           ));// [1] STY store Y
 
-    mos_6502_control_unit u_control_unit
+    mos_6502_control_unit #(.RW_DURING_STALL(RW_DURING_STALL)) u_control_unit
     (   //----------------------------------------------//-------------------------------
         // Ports                                        // Size & Descriptions
         //----------------------------------------------//-------------------------------

@@ -206,6 +206,7 @@ module fpga_top
     wire [31:0] w_d_HWDATA;             // AHB write data bus (replicated byte across lanes)
     wire [31:0] w_bridge_HRDATA;        // AHB read data bus (peripheral window only, low 8 bits matter)
     wire        w_bridge_HREADY;        // AHB ready signal (peripheral window only)
+    reg         r_apb_busy;             // The bridge holds this CPU cycle's APB transfer
     // APB interface to the peripheral cluster
     wire        w_apb_psel;             // APB select signal
     wire        w_apb_penable;          // APB enable signal
@@ -237,7 +238,10 @@ module fpga_top
     // slot decode uses paddr[8:6] and per-slave paddr[5:0], so only the low 9
     // address bits matter - the window base ($BE00) is implicit in w_periph_sel.
     assign w_d_HWRITE = ~w_cpu_rd_wr_n;
-    assign w_d_HTRANS = w_periph_sel ? 2'b10 : 2'b00;    // NONSEQ when accessing a slot
+    // One NONSEQ per CPU access: in the access's first cycle only. The CPU is stalled
+    // (and holds its address, R/W and write data) until the bridge finishes, so later
+    // cycles of the same access must not start a second transfer.
+    assign w_d_HTRANS = (w_periph_sel && !r_apb_busy) ? 2'b10 : 2'b00;
     assign w_d_HSIZE  = 3'b000;                          // byte
     assign w_d_HADDR  = {23'd0, w_cpu_adr[8:0]};
     assign w_d_HWDATA = {4{w_cpu_dat_o}};                // replicate byte across lanes
@@ -249,9 +253,14 @@ module fpga_top
                        : w_sdram_sel  ? w_sdram_rdata
                        :                8'h00;
 
-    // Wait-states: low RAM/ROM are same-cycle (2x clock); peripherals stall until
-    // HREADY; SDRAM stalls until the adapter reports the access complete.
-    assign w_cpu_ready   = w_periph_sel ? w_bridge_HREADY
+    // Wait-states: low RAM/ROM are same-cycle (2x clock); SDRAM stalls until the adapter
+    // reports the access complete. A peripheral access stalls until its own APB transfer
+    // has finished (BUG-016): the bridge's HREADY is a register that also reads 1 while
+    // the bridge is idle, so on its own it released the CPU in the access's first cycle,
+    // before the transfer had started, and a read returned the previous transfer's data.
+    // r_apb_busy marks that the bridge took this access's address phase; HREADY high
+    // after that is this transfer's completion, with HRDATA holding its read data.
+    assign w_cpu_ready   = w_periph_sel ? (r_apb_busy && w_bridge_HREADY)
                          : w_sdram_sel  ? w_sdram_ready
                          :                1'b1;
     // NOTE: mos_6502 i_ready_n is effectively ACTIVE-HIGH "advance" despite the
@@ -300,6 +309,20 @@ module fpga_top
         else              r_heartbeat <= r_heartbeat + 25'd1;
     end : HEARTBEAT_COUNTER
 
+    // APB access tracking (BUG-016). Set on the edge where the bridge takes the
+    // address phase of a peripheral access; cleared on the edge that releases the CPU.
+    // Writes stall too: the core runs with RW_DURING_STALL = 1, so o_rd_wr_n is valid
+    // when the bridge samples HWRITE, and the stalled core still drives the write data
+    // when the bridge samples HWDATA a cycle later.
+    always_ff @(posedge w_cpu_clk or negedge w_cpu_rst_n) begin : APB_ACCESS
+        if (!w_cpu_rst_n)
+            r_apb_busy <= 1'b0;
+        else if (!r_apb_busy)
+            r_apb_busy <= w_periph_sel;
+        else if (w_bridge_HREADY)
+            r_apb_busy <= 1'b0;
+    end : APB_ACCESS
+
     //-----------------------------------------------------------------------------------
     // Module instances
     //-----------------------------------------------------------------------------------
@@ -308,7 +331,8 @@ module fpga_top
         // Parameters                              // Descriptions
         //-----------------------------------------//------------------------------------
         .A               ( 16                   ), // Address width (bits)
-        .D               (  8                   )) // Data width (bits)
+        .D               (  8                   ), // Data width (bits)
+        .RW_DURING_STALL ( 1'b1                 )) // R/W valid while stalled (APB writes wait-state)
     u_cpu                                          //------------------------------------
     (   //-----------------------------------------//------------------------------------
         // Global Signals                          // Size & Descriptions  

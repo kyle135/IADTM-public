@@ -12,7 +12,11 @@
 //---------------------------------------------------------------------------------------
 `default_nettype none
 module mos_6502_control_unit
-(   //------------------------------------------//---------------------------------------
+#(  //------------------------------------------//---------------------------------------
+    // Parameters                               // Descriptions
+    //------------------------------------------//---------------------------------------
+    parameter bit RW_DURING_STALL = 1'b0        // 1: o_mem_write stays high through an i_ready_n stall
+)  (//------------------------------------------//---------------------------------------
     // Clocks and resets                        // Descriptions
     //------------------------------------------//---------------------------------------
     input  wire        i_clk,                   // System clock
@@ -584,7 +588,11 @@ module mos_6502_control_unit
             o_pc_load     = 1'b0;
             o_ir_load     = 1'b0;
             o_mem_read    = 1'b0;
-            o_mem_write   = 1'b0;
+            // o_mem_write only drives the R/W pin. With RW_DURING_STALL the pin shows a
+            // write for the whole stalled cycle, so a wait-stating bus can tell a write
+            // from a read before it releases the core; nothing inside the core commits.
+            if (!RW_DURING_STALL)
+                o_mem_write = 1'b0;
             o_we_a        = 1'b0;
             o_we_x        = 1'b0;
             o_we_y        = 1'b0;

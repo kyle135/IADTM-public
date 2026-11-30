@@ -356,7 +356,9 @@ module top_tb;
                  && (dut.w_cpu_adr == 16'h1080))
                 seen_apb_write_1080 <= 1'b1;
 
-                if (!dut.w_cpu_rd_wr_n && dut.w_periph_sel
+                // A peripheral access stalls the CPU until its APB transfer finishes
+                // (BUG-016), so count a write once, in the cycle that completes it.
+                if (!dut.w_cpu_rd_wr_n && dut.w_periph_sel && dut.w_cpu_ready
                  && (dut.w_cpu_adr == 16'h1080)) begin
                      cpu_uart_tx_write_count <= cpu_uart_tx_write_count + 1;
                      uart_tx_tail <= {uart_tx_tail[8*10-1:0], dut.w_cpu_dat_o};
@@ -438,11 +440,9 @@ module top_tb;
                        seen_led_fetch_low, cpu_uart_tx_write_count);
             end
 
-            // Send 'C' for Cold start via PS/2 so EhBASIC initializes
-            // PS/2 scan code for 'C' (make code $21). The monitor compares the
-            // byte against ASCII 'C'/'W' and peripheral reads return the
-            // previous APB transaction's data, so this does not yet reach the
-            // cold start (BUG-016).
+            // Send 'C' for Cold start via PS/2 so EhBASIC initializes:
+            // scan code set 2 make code $21. The monitor translates it to 'c'
+            // (PS2_xlat) and forces upper case (BUG-016).
             ps2_send_byte(8'h21, 1'b0, 1'b0);
             repeat (5000) @(posedge dut.w_cpu_clk);
 

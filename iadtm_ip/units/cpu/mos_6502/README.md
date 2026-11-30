@@ -553,6 +553,8 @@ control signals to the output pins.
 |-----------|---------|-------------|
 | `A` | `16` | Address bus width (bits). |
 | `D` | `8`  | Data bus width (bits). |
+| `DECIMAL_ENABLE` | `1` | 1 = MOS 6502 BCD `ADC`/`SBC`; 0 = NES 2A03 binary arithmetic. |
+| `RW_DURING_STALL` | `0` | 1 = `o_rd_wr_n` reads 0 for the whole of a write cycle that `i_ready_n` stalls, so a wait-stating bus can stall writes as well as reads. 0 = it reads 1 until the core is released (the write strobe is masked with the rest of the core). The RZRD board sets 1 (`BUG-016`). |
 
 Defaults match `hdl/mos_6502.sv`. The 6502 architecture fixes the address space at 64 KB and
 the data path at 8 bits, so these parameters exist for port-width clarity rather than
@@ -586,7 +588,7 @@ Port names carry the `i_`/`o_`/`t_` prefix exactly as declared, per
 | `i_dat`          | in  | `[D-1:0]` | Read data from memory/peripheral. |
 | `o_dat`          | out | `[D-1:0]` | Write data to memory/peripheral. |
 | `o_adr`          | out | `[A-1:0]` | Address bus. |
-| `o_rd_wr_n`      | out | 1         | Read/write pin: 0 = write, 1 = read. |
+| `o_rd_wr_n`      | out | 1         | Read/write pin: 0 = write, 1 = read. While `i_ready_n` stalls a write it reads 1 unless `RW_DURING_STALL` = 1. |
 | `o_sync`         | out | 1         | High during opcode fetch cycle (= `ir_load`). |
 | `o_phi2_stopped` | out | 1         | Clock-stopped (wait-state) signal asserted while `i_ready_n` is low. |
 
