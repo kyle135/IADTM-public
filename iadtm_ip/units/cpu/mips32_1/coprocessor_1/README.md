@@ -12,19 +12,29 @@ CP1 is the floating-point coprocessor subsystem in MIPS32. In a full implementat
 3. floating-point exception and condition-code state
 4. architectural interface for COP1 transfer and compute instructions
 
-In the current project, CP1 is intentionally implemented as a register-file stub to enable clean MFC1/MTC1 datapath bring-up first.
+In this project CP1 holds the FPR file and FCSR and executes the single-precision
+(`.S`) arithmetic, compare, conversion and move instructions. Double precision and full
+IEEE 754 rounding are not implemented yet (section 10).
 
 ## 2. Current RTL Status
 
 Implemented in [`hdl/coprocessor_1.sv`](hdl/coprocessor_1.sv):
 
-1. 32x32 FPR array (`fpr[0:31]`)
-2. synchronous writes via `cp1_en && cp1_we`
-3. combinational read mux via `cp1_addr`
-4. fixed-ready interface (`cp1_ready=1`)
-5. fixed-usable interface (`cp1_usable=1`)
+1. 32 FPRs, each with a low lane (MTC1/MFC1, arithmetic results) and a high lane
+   (MTHC1/MFHC1); MFC1/MFHC1 reads are combinational
+2. FIR (control register 0, read-only `0x0000_2600`) and FCSR (31) through CFC1/CTC1;
+   other control registers read 0 and ignore writes
+3. `ADD.S`, `SUB.S`, `MUL.S`, `DIV.S` (the `floating_point` unit), `SQRT.S`
+   (`fp_sqrt`) and `CVT.W.S`/`CVT.S.W` (`fp_convert`), held in EX for `FPU_LATENCY` = 25
+   cycles: `cp1_ready` drops and `cp1_hold` stalls the core, and the result and FCSR
+   Cause/Flags are written once, in the last cycle
+4. `ABS.S`, `NEG.S` and `MOV.S` in one cycle
+5. `C.cond.S` sets or clears `FCC[cc]` (all 16 conditions); `cp1_fcc` feeds `BC1T`/`BC1F`
+6. `cp1_fp_except`: an exception whose FCSR Enable bit is set; the core raises it as FPE
+7. `cp1_usable` is always 1 here: the core itself raises Coprocessor Unusable from
+   Status.CU1 (`BUG-055`), and `FPU_ENABLE = 0` in `mips32_1` removes CP1 altogether
 
-This is architecturally sufficient for controlled MFC1/MTC1 register movement tests but not for IEEE-754 execution.
+LWC1/SWC1 go through `data_memory`.
 
 ## 3. Architectural Context in mips32_1
 
@@ -32,16 +42,17 @@ This is architecturally sufficient for controlled MFC1/MTC1 register movement te
 flowchart LR
     RD[Decode/RD stage] -->|MTC1| CP1W[CP1 Write Path]
     CP1R[CP1 Read Path] -->|MFC1| WB[Writeback Mux]
-    FPUOPS[Floating Op Decode] --> FPUEX[Future FPU Execute Path]
-    FPUEX --> FCSR[Future FCSR Update]
-    FCSR --> EXC[Future FPE exception hook to CP0]
+    FPUOPS[Floating Op Decode] --> FPUEX[FPU Execute, held in EX]
+    FPUEX --> FCSR[FCSR Cause/Flags/FCC update]
+    FCSR --> EXC[cp1_fp_except to CP0 as FPE]
 ```
 
 Interpretation:
 
 1. MTC1 writes GPR data into CP1 register state
 2. MFC1 reads CP1 register state back to GPR writeback
-3. floating execution and exception behavior are future stages
+3. FP arithmetic runs in EX for `FPU_LATENCY` cycles, updates FCSR in its last cycle,
+   and an enabled exception reaches CP0 as FPE
 
 ## 4. CP1 Register Model
 
@@ -60,26 +71,24 @@ For double-precision support, logical 64-bit values are represented as paired re
 
 Recommendation: enforce even-indexed base register for 64-bit operations to match common MIPS toolchain assumptions.
 
-### 4.2 FCSR (Future)
+### 4.2 FCSR
 
-A complete CP1 implementation should add an FCSR control register containing:
-
-1. rounding mode (RM)
-2. exception flags (sticky)
-3. exception enable/mask bits
-4. cause bits
-5. condition-code bits (FCC)
-
-The package [`hdl/coprocessor_1_hdl_pkg.sv`](hdl/coprocessor_1_hdl_pkg.sv) now includes starter constants for FCSR field regions.
+FCSR (control register 31) holds, from bit 31 down: FCC[7:1] (31-25), FS (24),
+FCC[0] (23), Cause (17-12), Enable (11-7), Flags (6-2) and RM (1-0); the field
+constants are in [`hdl/coprocessor_1_hdl_pkg.sv`](hdl/coprocessor_1_hdl_pkg.sv). CTC1
+writes the whole register. An arithmetic instruction sets Cause to its V, Z, O and U
+results and ORs them into Flags; E and I are never set. `C.cond.S` sets or clears its
+FCC bit. RM is stored but not used: the arithmetic does not round to nearest
+(`BUG-066`).
 
 ## 5. Instruction Taxonomy and Staged Enablement
 
-### Stage A (already practical)
+### Stage A (done)
 
 1. MFC1 (CP1 -> GPR)
 2. MTC1 (GPR -> CP1)
 
-### Stage B (minimal execution path)
+### Stage B (done)
 
 1. ADD.S
 2. SUB.S
@@ -87,7 +96,7 @@ The package [`hdl/coprocessor_1_hdl_pkg.sv`](hdl/coprocessor_1_hdl_pkg.sv) now i
 4. MOV.S
 5. C.EQ.S / C.LT.S (sets FCC)
 
-### Stage C (control + conversion)
+### Stage C (done)
 
 1. CVT.S.W
 2. CVT.W.S
@@ -103,22 +112,17 @@ paths through `u_fp_convert` the same multicycle allowance as `u_floating_point`
 
 ### Stage D (expanded IEEE behavior)
 
-1. DIV.S
-2. denormal and NaN policy
-3. masked/unmasked exception semantics
+1. DIV.S (done), SQRT.S (done)
+2. guard/round/sticky rounding under FCSR.RM, and denormal operands (`BUG-066`)
+3. the E (unimplemented) and I (inexact) Cause bits
+4. double precision (`.D` formats on even/odd FPR pairs)
 
 ## 6. CP1-CP0 Interaction Model
 
-Floating exceptions should not be silently dropped. CP1 should export a structured exception indication toward CP0.
-
-Recommended minimal handshake:
-
-1. `cp1_exc_valid`
-2. `cp1_exc_code`
-3. `cp1_exc_bd`
-4. `cp1_exc_epc`
-
-Then CP0 maps that into `Cause.ExcCode = FPE` and updates EPC/EXL policy.
+CP1 exports one signal, `cp1_fp_except`: the instruction's V, Z, O or U result with its
+FCSR Enable bit set. `mips32_1` raises it as the FPE exception (`exc_fpe`), and CP0 sets
+`Cause.ExcCode` and EPC as for any other exception. Coprocessor Unusable comes from the
+core's own Status.CU1 check, not from CP1.
 
 ## 7. Microarchitecture Blueprint
 
@@ -177,28 +181,25 @@ This keeps verification modular and easier to debug.
 2. constrained random addressing including boundary registers F0/F31
 3. mixed integer and CP1 transfer instruction streams
 
-### 9.3 Future FPU Math Tests
+### 9.3 FPU Math Tests Still to Add (`BUG-066`)
 
 1. golden-model compare versus software IEEE reference
 2. NaN/Inf/zero sign corner cases
 3. exception flag transitions and sticky semantics
 
-## 10. Known Gaps (Current Stub)
+## 10. Known Gaps
 
-1. no FCSR state yet
-2. no COP1 arithmetic execution path
-3. no CP1 exception output path to CP0
-4. no cp1_usable privilege gating policy
-5. no 64-bit pair register view semantics
+1. no IEEE 754 rounding: `ADD.S`/`SUB.S` truncate, `MUL.S`/`DIV.S` round on the guard
+   bit only, FCSR.RM is ignored, and denormal operands are not handled (`BUG-066`)
+2. the E and I Cause/Flags bits are never set
+3. no double precision: no `.D` formats; MTHC1/MFHC1 move the high lane only
 
 ## 11. Implementation Roadmap
 
-1. Add FCSR register and software transfer path (CFC1/CTC1)
-2. Add minimal ADD.S/SUB.S execution pipeline
-3. Add compare + FCC handling
-4. Add CP1 unusable trap and CU1 privilege integration
-5. Add floating exception pipeline and CP0 hook
-6. Add double-precision register pair policy and tests
+1. Guard/round/sticky rounding under FCSR.RM and denormal handling, with exact
+   comparison against an IEEE reference (`BUG-066`)
+2. Inexact and unimplemented-operation flags
+3. Double-precision register pair policy and `.D` operations, with tests
 
 ## 12. Mental Model
 
@@ -208,4 +209,5 @@ CP1 is not just a storage block; it is a three-layer subsystem:
 2. arithmetic layer (FPU datapath)
 3. architecture layer (instruction semantics, traps, exception contract)
 
-Current work has completed the state-layer skeleton. The next milestone is to close the architecture layer before expanding arithmetic coverage.
+The state and architecture layers are in place; the arithmetic layer needs IEEE rounding
+and double precision (sections 10 and 11).

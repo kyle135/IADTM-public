@@ -724,7 +724,7 @@ No known functional issues. Optional enhancements parked for later:
 - **Sky130 macro scrub path not simulated.** With `SKY130_SRAM` and `SCRUB_ENABLE = 1` the
       scrubber reads through port 0 of `sky130_sram_1kbyte_1rw1r_8x1024_8` (`web0` high). The
       macro's behavioural model is not installed on the verification host, so this path is
-      lint-checked only.
+      lint-checked only (`VER-044`).
 - **Vivado xsim call-argument miscompile (tool, worked around).** Vivado 2024.2 xsim returns X
       for a function call whose arguments are a variable-index part-select and another function
       call, such as `gf_mul(cw[pos*SYM +: SYM], gf_alpha(e))`, in functions and `always` blocks

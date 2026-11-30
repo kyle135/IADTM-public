@@ -120,10 +120,9 @@ through `sv2v` + Xilinx XST 14.7 for the `xc5vlx50t-1-ff1136` part with
 
 ## Known Issues / TODO
 
-- Not tested on physical hardware - the register sequence and DDR format
-  are cross-checked against real Xilinx reference source (see above), and
-  the driving logic is simulation-verified, but neither substitutes for an
-  actual monitor lighting up.
+- Runs on the ML505: colour bars and the firmware's Mandelbrot through the
+  CH7301C's analog VGA output (2026-11-25), and the NES image (2026-11-28).
+  The digital DVI output has not been checked (`HW-029`).
 - No `PLL`/`DCM`/`MMCM` is provided for `clk_pixel` generation - inherently
   technology-specific and left to the board integration.
 - No video source is provided - `red_i`/`green_i`/`blue_i` must come from

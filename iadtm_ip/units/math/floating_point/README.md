@@ -73,7 +73,7 @@ Each operation is implemented as a pair:
               [Normalise (count leading zeros)]
                         │
                         ▼
-              [Round to nearest-even (GRS bits)]
+              [Round: truncate (BUG-066)]
                         │
                         ▼
               [Pack {sign, exp[7:0], man[22:0]}]
@@ -106,7 +106,7 @@ Each operation is implemented as a pair:
         ├─ sig_a = {1, man_a},  sig_b = {1, man_b}
         ├─ product[47:0] = sig_a * sig_b  (48-bit)
         ├─ Normalise (bit47 → shift right, E+1)
-        ├─ Round to nearest-even
+        ├─ Round up on guard & LSB (no sticky; BUG-066)
         └─ Pack → result / overflow / underflow / invalid
 ```
 
@@ -120,7 +120,7 @@ Each operation is implemented as a pair:
         ├─ sig_a = {1, man_a},  sig_b = {1, man_b}
         ├─ Restoring division: 25 iterations → 25-bit quotient
         ├─ Normalise (quotient[24] = 1 → mantissa = quotient[23:1])
-        ├─ Round to nearest-even
+        ├─ Round up on guard & LSB (no sticky; BUG-066)
         └─ Pack → result / overflow / underflow / invalid / div_by_zero
 ```
 

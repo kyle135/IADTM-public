@@ -9,9 +9,9 @@
 //      built around a WDC 65C816 16-bit core with an 8-bit external data bus and a
 //      24-bit bank:offset address bus. It exposes the 65C816 bus-status signalling
 //      (VDA/VPA cycle qualifiers, VPB vector pull, MLB memory lock, and the M/X and
-//      E mode-status pins) and instantiates ricoh_5a22_core, which currently runs
-//      emulation mode. The SNES integration blocks (clock divider, DMA/HDMA,
-//      interrupt timing, joypad auto-read) are added incrementally as sub-modules.
+//      E mode-status pins) and instantiates ricoh_5a22_core. The SNES integration
+//      blocks (clocking, math, timers, joypad auto-read, DMA/HDMA) are not in this
+//      unit: they are in consoles/snes (Gates 10 and 11).
 //
 //  Date:        2026-07-21
 //---------------------------------------------------------------------------------------
@@ -89,8 +89,8 @@ module rico_5a22
         .o_e       (o_e)
     );
 
-    // TODO: 5A22 SNES integration blocks (clock divider, DMA/HDMA, interrupt timing,
-    //       joypad auto-read) as they are implemented.
+    // The SNES integration blocks (clocking, math, timers, joypad auto-read, DMA/HDMA)
+    // are in consoles/snes, not here (Gates 10 and 11).
 
 endmodule : rico_5a22
 `default_nettype wire

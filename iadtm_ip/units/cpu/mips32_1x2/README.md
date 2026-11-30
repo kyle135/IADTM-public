@@ -485,10 +485,15 @@ Performance optimization should wait until correctness of TLB refill, exception 
 
 #### 3.5.4 Current Limitations
 
-- No dual-page EntryLo0/EntryLo1 pairing
-- No cache implementation yet
-- No hardware refill walker
-- TLB exception orchestration incomplete
+- No dual-page EntryLo0/EntryLo1 pairing: each TLB entry maps one page from EntryLo0,
+  and EntryLo1 is not used
+- No hardware refill walker: a TLB miss takes the refill exception and software fills
+  the entry, as on MIPS32
+
+The TLB exceptions (refill, TLBL, TLBS, Mod) are raised and pass `mips32_1`'s directed
+exception and refill benches, and the I-side and D-side caches
+(`ahb_direct_mapped_cache` ×2, listed in the HDL file table) sit between the bus
+arbiters and the external ports.
 
 ### 3.6 CP0 — System Control Coprocessor
 
@@ -568,15 +573,15 @@ Each core instantiates a CP1 floating-point coprocessor implementing a single-pr
 
 | Feature | Status |
 |---|---|
-| FPR file | yes |
-| FCSR | partial |
-| MFC1/MTC1 | yes |
-| ADD.S | yes |
-| SUB.S | yes |
-| MUL.S | yes |
-| DIV.S | yes |
-| Compare instructions | partial |
-| Condition codes | partial |
+| FPR file | yes (low and high lanes: MTC1/MFC1, MTHC1/MFHC1) |
+| FCSR | partial: Cause/Enable/Flags for V, Z, O, U and FCC; RM ignored, E and I never set |
+| MFC1/MTC1, CFC1/CTC1, LWC1/SWC1 | yes |
+| ADD.S, SUB.S, MUL.S, DIV.S, SQRT.S | yes, but not IEEE-rounded (`BUG-066`) |
+| CVT.W.S, CVT.S.W | yes (CVT.W.S rounds toward zero) |
+| ABS.S, NEG.S, MOV.S | yes |
+| C.cond.S (all 16 conditions) | yes |
+| Condition codes FCC[7:0], BC1T/BC1F | yes |
+| Double precision (`.D`) | no |
 
 #### 3.7.2 Design Notes
 
@@ -588,7 +593,9 @@ over
 performance optimization
 ```
 
-All FP datapaths are currently combinational.
+The FP datapaths are combinational, but an arithmetic instruction is held in EX for
+`FPU_LATENCY` = 25 cycles (`cp1_hold`), and the board constraints give those paths a
+matching multicycle allowance.
 
 Future revisions may pipeline:
 
@@ -605,7 +612,6 @@ The following limitations currently affect floating-point architectural compatib
 |---|---|
 | No FP exception restart | Linux limitation |
 | No lazy FPU switching | SMP limitation |
-| Software-managed interlocks | compiler sensitivity |
 | Incomplete NaN handling | libm risk |
 
 ### 3.8 AHB Architecture

@@ -73,7 +73,8 @@ checks: the last FCS byte sent with `tx_en` low, the gap counter left stale with
 
 ## Known Issues / TODO
 
-- The MAC does not pad TX frames to the 64-byte minimum.
+- The MAC does not pad TX frames to the 64-byte minimum (`BUG-068`, which covers this
+  list).
 - A TX underrun (`tvalid` low before `tlast`) ends the frame without its FCS and without
   `gmii_tx_er`.
 - RX applies the untagged 1518-byte limit, so a VLAN-tagged 1522-byte frame is marked bad.

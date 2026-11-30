@@ -36,8 +36,9 @@ items below are kept for the record.
 - [x] Write an initial `hdl/fpga_top.sv` I/O demo (clock heartbeat + LEDs +
       DIP switches + push-buttons), following the pattern used in
       [`../basys2_xc3s100e/`](../basys2_xc3s100e/README.md).
-- [ ] Verify the ISE 14.7 toolchain accepts the Virtex-5 device files
-      installed at `$(XILINX_ISE_HOME)` (see `../../inc/tools.mk`).
+- [x] Verify the ISE 14.7 toolchain accepts the Virtex-5 device files
+      installed at `$(XILINX_ISE_HOME)` (see `../../inc/tools.mk`): the ML505
+      images build with it and meet timing.
 - [x] Wire up JTAG programming: ML505 uses a standard Xilinx cable (Platform
       Cable USB / Parallel Cable IV), not Digilent's proprietary USB-JTAG
       chip, so `make program` runs iMPACT directly via `program.cmd` (unlike

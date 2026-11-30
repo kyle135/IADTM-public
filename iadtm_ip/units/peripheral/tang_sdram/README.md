@@ -66,7 +66,8 @@ chained reads are covered by the GX150 benches (`make hvl_check`), which test
 ## Known Issues / TODO
 
 - The A9 die select has not run on hardware (`BUG-023`).
-- The pinout is taken from Sipeed's drawing and has not been checked with a meter.
+- The pinout is taken from Sipeed's drawing and has not been checked with a meter
+  (`HW-033`).
 - No board in the repository instantiates `tang_sdram` yet. The QMTECH EP4CGX150 drives
   the same module through `apb_sdram` with `SD_512M16`.
 

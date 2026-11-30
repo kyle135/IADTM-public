@@ -59,7 +59,7 @@ with `cfg_enable = 1`. The encoding is defined in `inc/rtl_common.vh`.
 | `3'd1` | `TRANSACTION_READ_CONTINUOUSLY` | Read bursts back to back |
 | `3'd2` | `TRANSACTION_WRITE_CONTINUOUSLY` | Write bursts back to back |
 | `3'd3` | `TRANSACTION_WRITE_READ_CONTINUOUSLY` | Alternate a write burst and a read burst, starting with a write |
-| `3'd4` | `TRANSACTION_MEMORY_TEST` | Same traffic as `3'd3` (write, read, write, read ...). There is no read-back compare yet, so this mode does not check memory contents |
+| `3'd4` | `TRANSACTION_MEMORY_TEST` | Same traffic as `3'd3` (write, read, write, read ...). There is no read-back compare yet, so this mode does not check memory contents (`VER-043`) |
 | `3'd5` - `3'd7` | reserved | Treated like `3'd0`: no traffic. Do not rely on them; they may gain a meaning later |
 
 - A burst that is already running always completes. A different `cfg_transaction` value

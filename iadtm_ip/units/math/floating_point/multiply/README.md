@@ -33,7 +33,8 @@ multiplication. It computes `result = a * b`.
 3. sig_a = {1, man_a},  sig_b = {1, man_b}  (24-bit significands)
 4. product = sig_a * sig_b  (48-bit)
 5. Normalise: bit47 set → shift right; E_res++
-6. Round to nearest-even
+6. Round:    up when the guard bit and the LSB are both set; no round or sticky
+             bit, so not round-to-nearest-even (`BUG-066`)
 7. Pack {sign_res, E_res[7:0], man[22:0]}
 ```
 

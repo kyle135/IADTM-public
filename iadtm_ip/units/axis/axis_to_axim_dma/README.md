@@ -262,11 +262,12 @@ the `TVALID` gate on `TLAST` (`TLAST` is not meaningful while `TVALID` is low).
 ## Known Issues / TODO
 
 - The AXI responses (`BRESP`, `RRESP`) are not interpreted; a burst completes on any
-  response and errors are not reported.
+  response and errors are not reported (`BUG-067`).
 - One burst in flight per direction: the next start waits for the previous burst's write
   response, or for the last beat of the previous read.
-- `TKEEP` is not used: partial last beats are written as full words, and the read-back
-  stream has no `TKEEP`.
+- `TKEEP` is not used: partial last beats are written as full words, overwriting the
+  bytes after the stream's end in that word, and the read-back stream has no `TKEEP`
+  (`BUG-067`).
 
 ---
 

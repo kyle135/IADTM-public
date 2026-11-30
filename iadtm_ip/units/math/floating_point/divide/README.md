@@ -36,7 +36,8 @@ finite nonzero value by zero.
 3. sig_a = {1, man_a},  sig_b = {1, man_b}  (24-bit significands)
 4. Restoring division: 25 iterations produce 25-bit quotient
 5. Normalise: quotient[24]=1 → mantissa = quotient[23:1]
-6. Round to nearest-even
+6. Round:    up when the guard bit and the LSB are both set; no sticky bit from
+             the remainder, so not round-to-nearest-even (`BUG-066`)
 7. Pack {sign_res, E_res[7:0], man[22:0]}
 ```
 

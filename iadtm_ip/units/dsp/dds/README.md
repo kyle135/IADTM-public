@@ -368,7 +368,7 @@ dds/
 │   ├── nsin_pcos.vh                           # -sin+cos LUT
 │   └── nsin_ncos.vh                           # -sin-cos LUT
 ├── syn/
-│   └── non_commensurate_sample_mapper.prj         # Synthesis project file
+│   └── non_commensurate_sample_mapper.prj         # Legacy project file; lists missing sources (BUG-070)
 ├── Makefile                                   # Build and simulation orchestration
 └── README.md                                  # This file
 ```

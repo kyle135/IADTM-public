@@ -289,7 +289,7 @@ data from the live bus instead of the holding register fail both.
 
 - A locked sequence is not atomic if one of its requests is answered with `err_i` or
   `rty_i`: the cycle ends for one clock and an arbiter may hand the bus over. The
-  requester is not told when that happens.
+  requester is not told when that happens (`BUG-069`).
 
 ---
 

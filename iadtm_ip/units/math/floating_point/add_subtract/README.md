@@ -38,7 +38,7 @@ when `subtract=1` it computes `result = a - b`.
 5. Add/Sub:  26-bit mantissa addition; a carry out becomes the new leading 1
 6. Normalise: count leading zeros; shift left; adjust exponent; exact zero gives +0
 7. Round:    truncate (no sticky bit yet), so results are within 1 ulp of
-             round-to-nearest-even
+             round-to-nearest-even (`BUG-066`)
 8. Pack:     {sign, exp[7:0], mantissa[22:0]}
 ```
 

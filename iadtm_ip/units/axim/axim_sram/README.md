@@ -164,7 +164,7 @@ word.
 
 - `iadtm_asic/IADTM_1000` has no `LB#`/`UB#` pins, so there a write with only one strobe
   of a half set also overwrites the other byte of that SRAM word. Its AXI side is tied
-  off until the Phase-3 fabric exists.
+  off until the Phase-3 fabric exists (`FEAT-046`).
 - Pin timing is one clock per access: the address and the write enable assert on the
   same clock edge (an SRAM that needs address setup before `WE#` falls needs an added
   setup clock), and a read must have its data on the bus by the end of the access clock.

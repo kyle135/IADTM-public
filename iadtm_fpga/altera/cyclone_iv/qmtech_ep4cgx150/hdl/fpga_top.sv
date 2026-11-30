@@ -78,10 +78,10 @@
 //          UART, SPI-NOR + microSD slots, 256 Mbit controller). Reconcile every
 //          line tagged >>VERIFY<< against your actual module port lists.
 //
-//      Still TODO:
+//      Status (this list was a TODO list; the first two items are done):
 //        - 256 Mbit SDRAM controller = sdram_256m16_controller (re-param of the
-//          controller engine: ROW_BITS=13, COL_BITS=9, T_REFI_NS=7800).
-//        - New IP: 12-bit VGA. apb_sdcard (disk, 4-bit SDIO) at slot 7
+//          controller engine: ROW_BITS=13, COL_BITS=9, T_REFI_NS=7800). Done.
+//        - 12-bit VGA: apb_vga at slot 0. Done. apb_sdcard (disk, 4-bit SDIO) at slot 7
 //          and apb_sdram (SDRAM #2, 64 MB dual-particle) at slot 6 are both implemented and wired.
 //          apb_spi_nor (BIOS) drives the Pmod SF3 flash pins (assigned on J4/CONN A) via
 //          an apb_spi master at slot 3 (single-lane or quad I/O).

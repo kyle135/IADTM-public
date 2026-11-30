@@ -190,7 +190,12 @@ The Makefile sources file lists from `inc/alu_filelist.mk` and tool recipes from
 
 ## Known Limitations
 
-- **I-type result routing**: I-type instructions (ADDI, ADDIU, ANDI, ORI, SLTI, SLTIU, XORI) compute their result into the sub-block's `gpr_b` output, but the top-level alu only routes `gpr_c` to `ex_c_dat`. As a result, these instructions execute internally but `ex_c_val` is not asserted. This must be addressed in the pipeline integration or alu top-level mux.
+- None open. I-type instructions (ADDI, ADDIU, ANDI, ORI, SLTI, SLTIU, XORI) produce
+  their result on the sub-blocks' `gpr_b` outputs; `alu.sv` merges each block's `gpr_b`
+  and `gpr_c` results (`*_w_val`, `*_w_dat`), so they write back through `ex_c_dat` with
+  `ex_c_val` like R-type results.
+- `syn/alu.tcl` is a legacy Yosys script that lists sources by names that no longer
+  exist (`BUG-070`).
 
 ## License
 

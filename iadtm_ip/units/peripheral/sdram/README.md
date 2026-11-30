@@ -54,4 +54,4 @@ after the TANG SDRAM V1.1 header pins.
 ## Known Issues / TODO
 
 - The 512m16 engine's dual-die A9 mapping follows the Sipeed reference and the module
-  pinout; it has not run on hardware yet (`BUG-023`).
+  pinout; it has not run on hardware yet (`HW-033`).
