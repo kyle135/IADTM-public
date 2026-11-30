@@ -587,7 +587,7 @@ module bram_to_fifo_tb;
     // FIFO interface
     wire             fifo_wena;
     wire  [D-1:0]    fifo_wdat;
-    reg              fifo_full;
+    wire             fifo_full;                 // = force_fifo_full | model_full
 
     //-----------------------------------------------------------------------------------
     // Testbench state
@@ -679,22 +679,25 @@ module bram_to_fifo_tb;
             bram_rdata <= bram_model[bram_addr];
     end : BRAM_MODEL
 
-    // Behavioral FIFO — captures writes, manages full flag.
-    // `always` (not `always_ff`) because the test sequences below force
-    // fifo_full from procedural code to exercise back-pressure paths; SV
-    // LRM forbids multi-drive of an always_ff'd variable and vopt-7061
-    // trips on it.
+    // Behavioral FIFO — captures writes and raises model_full near FIFO_DEPTH.
+    // fifo_full has a single driver: injected backpressure (force_fifo_full) ORed with the
+    // model's own full flag. The stimulus below drives every DUT input with nonblocking
+    // assignments, so the DUT and this model sample the same values at each clock edge in
+    // every simulator. With blocking writes at the edge the order of the processes decided
+    // which of them saw a change first, and under xsim the model pushed a word that the
+    // DUT then wrote again (FIFO depth 17 for 16 words, VER-025).
+    reg              model_full;                // Model FIFO is full
+
+    assign fifo_full = force_fifo_full | model_full;
+
     always @(posedge clk) begin : FIFO_MODEL
         if (!rst_n) begin
-            fifo_full <= 1'b0;
+            model_full <= 1'b0;
         end
         else begin
             if (fifo_wena)
                 fifo_queue.push_back(fifo_wdat);
-            if (force_fifo_full)
-                fifo_full <= 1'b1;
-            else
-                fifo_full <= (fifo_queue.size() >= FIFO_DEPTH - 1);
+            model_full <= (fifo_queue.size() >= FIFO_DEPTH - 1);
         end
     end : FIFO_MODEL
 
@@ -704,15 +707,15 @@ module bram_to_fifo_tb;
 
     // Set all stimulus signals to their idle state
     task automatic t_idle_all();
-        arm             = 1'b0;
-        force_fifo_full = 1'b0;
+        arm             <= 1'b0;
+        force_fifo_full <= 1'b0;
         t_set_xfer(0, N);
     endtask : t_idle_all
 
     // Program the transfer window and the values the checks expect
     task automatic t_set_xfer(input int s, input int l);
-        start_addr = A'(s);
-        length     = LW'(l);
+        start_addr <= A'(s);
+        length     <= LW'(l);
         exp_start  = s;
         exp_len    = l;
     endtask : t_set_xfer
@@ -740,7 +743,7 @@ module bram_to_fifo_tb;
         guard       = 0;
         seen_done   = 1'b0;
         @(posedge clk);
-        arm = 1'b1;
+        arm <= 1'b1;
         while (!seen_done && guard < exp_len * 4 + 40) begin
             @(posedge clk);
             guard++;
@@ -749,11 +752,11 @@ module bram_to_fifo_tb;
             if (fifo_wena) writes++;
             if (done) begin
                 seen_done = 1'b1;
-                arm       = 1'b0;
+                arm       <= 1'b0;
             end
         end
         if (!seen_done) begin
-            arm = 1'b0;
+            arm <= 1'b0;
             $display("[TEST %0d][ERROR] no o_done within %0d cycles at %t",
                      test_number, guard, $realtime());
         end
@@ -793,9 +796,9 @@ module bram_to_fifo_tb;
 
     // Assert async reset for 5 cycles, then release
     task automatic t_apply_reset();
-        rst_n = 1'b0;
+        rst_n <= 1'b0;
         repeat (5) @(posedge clk);
-        rst_n = 1'b1;
+        rst_n <= 1'b1;
         @(posedge clk);
     endtask : t_apply_reset
 
@@ -808,8 +811,7 @@ module bram_to_fifo_tb;
     // Empty the behavioral FIFO and release backpressure
     task automatic t_clear_fifo();
         fifo_queue.delete();
-        fifo_full       = 1'b0;
-        force_fifo_full = 1'b0;
+        force_fifo_full <= 1'b0;
     endtask : t_clear_fifo
 
     // Arm the DUT, wait for all exp_len words to be written, then deassert arm.
@@ -819,7 +821,7 @@ module bram_to_fifo_tb;
         cycles      = 0;
         write_count = 0;
         @(posedge clk);
-        arm = 1'b1;
+        arm <= 1'b1;
         while (write_count < exp_len) begin
             @(posedge clk);
             cycles++;
@@ -833,7 +835,7 @@ module bram_to_fifo_tb;
         // Allow DONE → IDLE transition
         repeat (2) @(posedge clk);
         cycles += 2;
-        arm = 1'b0;
+        arm <= 1'b0;
         @(posedge clk);
     endtask : t_arm_and_wait
 
@@ -909,7 +911,7 @@ module bram_to_fifo_tb;
             t_load_bram(32'hCAFE_0000);
             t_apply_reset();
             @(posedge clk);
-            arm = 1'b1;
+            arm <= 1'b1;
             wc  = 0;
             bp_done = 1'b0;  // one-shot: only assert backpressure once
             while (wc < N) begin
@@ -917,11 +919,9 @@ module bram_to_fifo_tb;
                 if (fifo_wena) wc++;
                 if (wc == N / 2 && !bp_done) begin
                     $display("[TEST 2][INFO] Asserting backpressure at write %0d", wc);
-                    force_fifo_full = 1'b1;
-                    fifo_full       = 1'b1;
+                    force_fifo_full <= 1'b1;
                     repeat (10) @(posedge clk);
-                    force_fifo_full = 1'b0;
-                    fifo_full       = 1'b0;
+                    force_fifo_full <= 1'b0;
                     bp_done         = 1'b1;
                     $display("[TEST 2][INFO] Releasing backpressure");
                 end
@@ -933,7 +933,7 @@ module bram_to_fifo_tb;
             // Drop arm immediately to keep the DUT from auto-rearming (S_IDLE
             // re-enters S_PREFETCH if i_arm is still high), which would
             // double the FIFO count and trip the depth check below.
-            arm = 1'b0;
+            arm <= 1'b0;
             repeat (4) @(posedge clk);
             t_verify_fifo(32'hCAFE_0000, "(backpressure)");
         end
@@ -949,9 +949,9 @@ module bram_to_fifo_tb;
             t_load_bram(32'hDEAD_0000);
             t_apply_reset();
             @(posedge clk);
-            arm = 1'b1;
+            arm <= 1'b1;
             repeat (6) @(posedge clk);
-            arm = 1'b0;
+            arm <= 1'b0;
             $display("[TEST 3][INFO] Aborted: %0d FIFO entries queued at %t",
                      fifo_queue.size(), $realtime());
             repeat (4) @(posedge clk);
@@ -972,7 +972,7 @@ module bram_to_fifo_tb;
             t_load_bram(32'h1234_0000);
             t_apply_reset();
             @(posedge clk);
-            arm = 1'b1;
+            arm <= 1'b1;
             repeat (5) @(posedge clk);
             if (bram_wdata === {D{1'b0}}) begin
                 pass_count++;
@@ -999,7 +999,7 @@ module bram_to_fifo_tb;
                 end
             end
             repeat (4) @(posedge clk);
-            arm = 1'b0;
+            arm <= 1'b0;
             @(posedge clk);
         end
 
@@ -1033,18 +1033,16 @@ module bram_to_fifo_tb;
             t_load_bram(32'hAAAA_0000);
             t_apply_reset();
             @(posedge clk);
-            arm = 1'b1;
+            arm <= 1'b1;
             wc  = 0;
             while (wc < N) begin
                 @(posedge clk);
                 if (fifo_wena) begin
                     wc++;
                     if (wc < N) begin
-                        force_fifo_full = 1'b1;
-                        fifo_full       = 1'b1;
+                        force_fifo_full <= 1'b1;
                         repeat (3) @(posedge clk);
-                        force_fifo_full = 1'b0;
-                        fifo_full       = 1'b0;
+                        force_fifo_full <= 1'b0;
                     end
                 end
                 if ($time > 500_000) begin
@@ -1053,7 +1051,7 @@ module bram_to_fifo_tb;
                 end
             end
             // Drop arm immediately — same auto-rearm avoidance as TEST 2/7.
-            arm = 1'b0;
+            arm <= 1'b0;
             repeat (4) @(posedge clk);
             t_verify_fifo(32'hAAAA_0000, "(every-other stall)");
         end
@@ -1088,7 +1086,7 @@ module bram_to_fifo_tb;
 
             // Arm and monitor busy/done throughout transfer.
             @(posedge clk);
-            arm = 1'b1;
+            arm <= 1'b1;
             // Wait one cycle so the FSM has actually left S_IDLE before the
             // loop's first !busy check (the FSM samples i_arm via NBA so
             // busy is still 0 on the same cycle arm rises).
@@ -1108,7 +1106,7 @@ module bram_to_fifo_tb;
             // returns from S_DONE, which would re-enter S_PREFETCH on the
             // very next cycle and look like "o_busy still asserted /
             // o_done never pulsed" from the outside.
-            arm = 1'b0;
+            arm <= 1'b0;
 
             // Advance one cycle into S_DONE so we can latch the o_done pulse.
             @(posedge clk);
@@ -1206,7 +1204,7 @@ module bram_to_fifo_tb;
             t_apply_reset();
             t_set_xfer(8, 0);
             @(posedge clk);
-            arm = 1'b1;
+            arm <= 1'b1;
             repeat (20) begin
                 @(posedge clk);
                 if (busy || done) idle_flags++;
@@ -1235,18 +1233,18 @@ module bram_to_fifo_tb;
             t_apply_reset();
             t_set_xfer(40, 6);
             @(posedge clk);
-            arm = 1'b1;
+            arm <= 1'b1;
             while (wc < exp_len && cyc < 100) begin
                 @(posedge clk);
                 cyc++;
                 if (fifo_wena) wc++;
                 if (cyc == 3) begin
-                    start_addr = A'(200);
-                    length     = LW'(3);
+                    start_addr <= A'(200);
+                    length     <= LW'(3);
                 end
             end
             repeat (2) @(posedge clk);
-            arm = 1'b0;
+            arm <= 1'b0;
             @(posedge clk);
             t_verify_fifo(32'h1111_0000, "(start=40 len=6 despite later changes)");
         end
@@ -1287,15 +1285,15 @@ module bram_to_fifo_tb;
             t_apply_reset();
             t_set_xfer(21, 19);
             @(posedge clk);
-            arm = 1'b1;
+            arm <= 1'b1;
             while (wc < exp_len && cyc < 2000) begin
                 @(posedge clk);
                 cyc++;
                 if (fifo_wena) wc++;
-                force_fifo_full = ($urandom_range(0, 2) == 0);
+                force_fifo_full <= ($urandom_range(0, 2) == 0);
             end
-            force_fifo_full = 1'b0;
-            arm = 1'b0;
+            force_fifo_full <= 1'b0;
+            arm <= 1'b0;
             repeat (4) @(posedge clk);
             t_check(cyc < 2000, "random backpressure: transfer finished");
             t_verify_fifo(32'h1313_0000, "(random stalls, start=21 len=19)");
@@ -1313,9 +1311,9 @@ module bram_to_fifo_tb;
             t_apply_reset();
             t_set_xfer(10, 12);
             @(posedge clk);
-            arm = 1'b1;
+            arm <= 1'b1;
             repeat (6) @(posedge clk);
-            arm = 1'b0;
+            arm <= 1'b0;
             repeat (4) @(posedge clk);
             t_clear_fifo();
             t_set_xfer(77, 5);

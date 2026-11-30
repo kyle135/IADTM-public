@@ -76,7 +76,7 @@ module apb_sdram_tb;
     // the write/read loop for an APB-level regression.
     //-------------------------------------------------------------------------------
     logic [15:0] tb_mem;
-    logic [3:0]  tb_rd_hold;
+    logic [3:0]  tb_rd_hold = 4'd0;      // starts 0: X here drove X onto DQ under four-state xsim (VER-025)
     always @(negedge pclk) begin
         if (sd_ras_n && !sd_cs_n && !sd_cas_n && !sd_we_n) begin
             tb_mem <= sd_dq;
@@ -108,7 +108,7 @@ module apb_sdram_tb;
         wire  [12:0] e_a;
         tri   [15:0] e_dq;
         logic [15:0] e_mem;
-        logic [3:0]  e_rd_hold;
+        logic [3:0]  e_rd_hold = 4'd0;                  // starts 0 (see tb_rd_hold)
         logic [14:0] e_act;                                 // {bank, row} of the last ACTIVE
         logic [24:0] e_wr_addr;
 
@@ -364,7 +364,7 @@ module apb_sdram_tb;
 
     // Same minimal DQ bus model as the sync DUT, on the sdclk_b domain.
     logic [15:0] tb_mem_b;
-    logic [3:0]  tb_rd_hold_b;
+    logic [3:0]  tb_rd_hold_b = 4'd0;    // starts 0 (see tb_rd_hold)
     always @(negedge sdclk_b) begin
         if (sd_ras_n_b && !sd_cs_n_b && !sd_cas_n_b && !sd_we_n_b) begin
             tb_mem_b <= sd_dq_b;

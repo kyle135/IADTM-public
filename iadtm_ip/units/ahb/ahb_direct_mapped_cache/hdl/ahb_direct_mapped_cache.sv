@@ -152,7 +152,14 @@ module ahb_direct_mapped_cache
     logic [D-1:0] mb_wdata_r;
 
     always_ff @(posedge i_clk or negedge i_rst_n) begin
-        if (!i_rst_n) mb_state <= MB_IDLE;
+        if (!i_rst_n) begin
+            // The request registers drive m_HADDR/m_HWRITE/m_HWDATA, so reset them too:
+            // otherwise those outputs are X until the first fill (VER-025, mips32_1x2 T1).
+            mb_state   <= MB_IDLE;
+            mb_addr_r  <= '0;
+            mb_we_r    <= 1'b0;
+            mb_wdata_r <= '0;
+        end
         else unique case (mb_state)
             MB_IDLE:
                 if (mem_req) begin

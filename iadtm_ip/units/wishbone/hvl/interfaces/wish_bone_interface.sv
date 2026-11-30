@@ -63,8 +63,8 @@ interface WishBone_if
 )  (//------------------------------------------//---------------------------------------
     // Global signals                           // Descriptions
     //------------------------------------------//---------------------------------------
-    input  logic                clk_i,          // Clock
-    input  logic                rst_i           // Synchronous reset, active-high
+    input  wire logic           clk_i,          // Clock (explicit net type: `default_nettype none)
+    input  wire logic           rst_i           // Synchronous reset, active-high
 );
 
     //-----------------------------------------------------------------------------------

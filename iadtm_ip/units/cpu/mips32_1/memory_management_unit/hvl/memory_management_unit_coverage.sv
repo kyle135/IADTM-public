@@ -98,11 +98,10 @@ class memory_management_unit_coverage
         cx_seg_x_result: cross cp_segment, cp_result;
 `else
         cx_seg_x_result: cross cp_segment, cp_result {
-            // Direct-mapped segments can only produce RESULT_OK.
-            ignore_bins kseg0_non_ok = cx_seg_x_result
-                with (cp_segment == 4'b0010 && cp_result != RESULT_OK);
-            ignore_bins kseg1_non_ok = cx_seg_x_result
-                with (cp_segment == 4'b0011 && cp_result != RESULT_OK);
+            // Direct-mapped segments can only produce RESULT_OK. binsof() names the
+            // segment bins directly (xvlog rejects a cross that refers to itself).
+            ignore_bins kseg0_non_ok = binsof(cp_segment.kseg0) && !binsof(cp_result.ok);
+            ignore_bins kseg1_non_ok = binsof(cp_segment.kseg1) && !binsof(cp_result.ok);
         }
 `endif
 

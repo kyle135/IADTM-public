@@ -68,16 +68,16 @@ interface apb_interface
     output logic timeout;
     logic timeout_hit;
     begin
+        // IEEE 1800-2017 13.5.2 forbids ref arguments inside fork-join_any/join_none,
+        // and xvlog enforces it, so only the timer is forked; `signal` is waited on here.
         timeout_hit = 1'b0;
         fork : wait_or_timeout
             begin
                 #timeout_value;
                 timeout_hit = 1'b1;
             end
-            begin
-                wait(signal === value);
-            end
-        join_any
+        join_none
+        wait ((signal === value) || timeout_hit);
         disable wait_or_timeout;
         timeout = timeout_hit;
     end
