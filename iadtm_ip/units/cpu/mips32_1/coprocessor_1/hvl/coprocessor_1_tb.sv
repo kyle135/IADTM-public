@@ -58,6 +58,7 @@ module coprocessor_1_tb
         .cp1_wdata      ( cp1_intf.cp1_wdata       ), // [I][D]
         .cp1_rdata      ( cp1_intf.cp1_rdata       ), // [O][D]
         .cp1_ready      ( cp1_intf.cp1_ready       ), // [O][1]
+        .cp1_hold       ( cp1_intf.cp1_hold        ), // [O][1]
         .cp1_usable     ( cp1_intf.cp1_usable      ), // [O][1]
         //-----------------------------------------//----------------------------
         // Control-register interface              //
@@ -65,7 +66,19 @@ module coprocessor_1_tb
         .cp1_ctrl_we    ( cp1_intf.cp1_ctrl_we     ), // [I][1]
         .cp1_ctrl_addr  ( cp1_intf.cp1_ctrl_addr   ), // [I][O]
         .cp1_ctrl_wdata ( cp1_intf.cp1_ctrl_wdata  ), // [I][D]
-        .cp1_ctrl_rdata ( cp1_intf.cp1_ctrl_rdata  )); // [O][D]
+        .cp1_ctrl_rdata ( cp1_intf.cp1_ctrl_rdata  ), // [O][D]
+        // FP arithmetic: not exercised by this bench (mips32_1_exception_tb and the core
+        // benches cover it). Tied off so these inputs are not left floating at Z.
+        .cp1_fp_en      ( 1'b0                     ), // [I][1]
+        .cp1_fp_first   ( 1'b0                     ), // [I][1]
+        .cp1_fp_op      ( 4'd0                     ), // [I][4]
+        .cp1_fp_fs      ( {O{1'b0}}                ), // [I][O]
+        .cp1_fp_ft      ( {O{1'b0}}                ), // [I][O]
+        .cp1_fp_fd      ( {O{1'b0}}                ), // [I][O]
+        .cp1_fp_cc      ( 3'd0                     ), // [I][3]
+        .cp1_fp_cond    ( 4'd0                     ), // [I][4]
+        .cp1_fcc        ( cp1_intf.cp1_fcc         ), // [O][8]
+        .cp1_fp_except  ( cp1_intf.cp1_fp_except   )); // [O][1]
 
     //-------------------------------------------------------------------------
     // Clock & Reset

@@ -29,7 +29,8 @@ class registers_sequence extends uvm_sequence #(registers_sequence_item);
     task body();
     registers_sequence_item item;
     begin
-        super.body();
+        // No super.body(): uvm_sequence_base::body() only prints the
+        // "Body definition undefined" warning (VER-040).
         item = registers_sequence_item::type_id::create("item");
 
         `include "registers_sequence_gpr_write_read.svh"

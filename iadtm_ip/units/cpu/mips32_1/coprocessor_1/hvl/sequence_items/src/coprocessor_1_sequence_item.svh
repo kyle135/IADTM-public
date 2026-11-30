@@ -36,6 +36,9 @@ class coprocessor_1_sequence_item extends uvm_sequence_item;
     logic         cp1_ready;
     logic         cp1_usable;
     logic [D-1:0] cp1_ctrl_rdata;
+    logic         cp1_hold;
+    logic [7:0]   cp1_fcc;
+    logic         cp1_fp_except;
 
     `uvm_object_utils_begin(coprocessor_1_sequence_item)
         `uvm_field_int(cp1_en,         UVM_ALL_ON)
@@ -49,6 +52,9 @@ class coprocessor_1_sequence_item extends uvm_sequence_item;
         `uvm_field_int(cp1_ready,      UVM_ALL_ON)
         `uvm_field_int(cp1_usable,     UVM_ALL_ON)
         `uvm_field_int(cp1_ctrl_rdata, UVM_ALL_ON)
+        `uvm_field_int(cp1_hold,       UVM_ALL_ON)
+        `uvm_field_int(cp1_fcc,        UVM_ALL_ON)
+        `uvm_field_int(cp1_fp_except,  UVM_ALL_ON)
     `uvm_object_utils_end
 
     //-------------------------------------------------------------------------
@@ -90,6 +96,9 @@ class coprocessor_1_sequence_item extends uvm_sequence_item;
         returnString = {returnString, $sformatf("| cp1_ready         | %01b                            |\n", this.cp1_ready)};
         returnString = {returnString, $sformatf("| cp1_usable        | %01b                            |\n", this.cp1_usable)};
         returnString = {returnString, $sformatf("| cp1_ctrl_rdata    | %08Xh                     |\n", this.cp1_ctrl_rdata)};
+        returnString = {returnString, $sformatf("| cp1_hold          | %01b                            |\n", this.cp1_hold)};
+        returnString = {returnString, $sformatf("| cp1_fcc           | %02Xh                          |\n", this.cp1_fcc)};
+        returnString = {returnString, $sformatf("| cp1_fp_except     | %01b                            |\n", this.cp1_fp_except)};
         returnString = {returnString, $sformatf("'-----------------------------'---------------------'\n")};
         return returnString;
     end

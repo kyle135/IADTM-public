@@ -36,28 +36,38 @@ class coprocessor_1_predictor extends uvm_subscriber #(coprocessor_1_sequence_it
     end
     endfunction : build_phase
 
+    // One call per clock (the monitor's input sample). The reads are combinational, so
+    // the expected outputs come from the state before this cycle's writes, which then
+    // take effect at the next edge, as in the RTL:
+    //   MTC1  cp1_en && cp1_we           FPR[cp1_addr] <= cp1_wdata
+    //   CTC1  cp1_ctrl_we, addr 31       FCSR <= cp1_ctrl_wdata (cp1_en not needed)
+    //         any other address          ignored (FIR is read-only)
+    //   MFC1  cp1_rdata      = FPR[cp1_addr]        (every cycle, whatever cp1_en)
+    //   CFC1  cp1_ctrl_rdata = FIR / FCSR / 0 by cp1_ctrl_addr
+    // With no FP arithmetic issued: ready 1, usable 1, hold 0, fp_except 0, and
+    // FCC[7:0] = {FCSR[31:25], FCSR[23]}.
     virtual function void write(coprocessor_1_sequence_item t);
     coprocessor_1_sequence_item expected;
     begin
         if (!$cast(expected, t.clone())) begin
             `uvm_fatal(get_type_name(), "Illegal rhs argument (cast failed)")
         end else begin
-            if (t.cp1_en && t.cp1_we) begin
-                shadow_fpr[t.cp1_addr] = t.cp1_wdata;
-            end
-            if (t.cp1_en) begin
-                expected.cp1_rdata = shadow_fpr[t.cp1_addr];
-            end
-
-            if (t.cp1_ctrl_we && (t.cp1_ctrl_addr == 5'd31)) begin
-                shadow_fcsr = t.cp1_ctrl_wdata;
-            end
-
+            expected.cp1_rdata     = shadow_fpr[t.cp1_addr];
             case (t.cp1_ctrl_addr)
                 5'd0:    expected.cp1_ctrl_rdata = 32'h0000_2600;
                 5'd31:   expected.cp1_ctrl_rdata = shadow_fcsr;
                 default: expected.cp1_ctrl_rdata = 32'h0;
             endcase
+            expected.cp1_ready     = 1'b1;
+            expected.cp1_usable    = 1'b1;
+            expected.cp1_hold      = 1'b0;
+            expected.cp1_fp_except = 1'b0;
+            expected.cp1_fcc       = {shadow_fcsr[31:25], shadow_fcsr[23]};
+
+            if (t.cp1_en && t.cp1_we)
+                shadow_fpr[t.cp1_addr] = t.cp1_wdata;
+            if (t.cp1_ctrl_we && (t.cp1_ctrl_addr == 5'd31))
+                shadow_fcsr = t.cp1_ctrl_wdata;
 
             expected_port.write(expected);
         end

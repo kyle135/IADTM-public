@@ -23,6 +23,9 @@ class instruction_decoder_scoreboard extends uvm_scoreboard;
     uvm_analysis_imp_driver  #(instruction_decoder_sequence_item, instruction_decoder_scoreboard) analysis_in;
     instruction_decoder_sequence_item seq_item_queue[$];
     instruction_decoder_config       idec_cfg;
+    int unsigned pass_count   = 0;      // Comparisons that matched
+    int unsigned fail_count   = 0;      // Comparisons that mismatched
+    int unsigned active_count = 0;      // Of those, a valid instruction decoded (no stall, no flush)
 
     //-------------------------------------------------------------------------
     // Class Methods
@@ -74,9 +77,13 @@ class instruction_decoder_scoreboard extends uvm_scoreboard;
             output_item.rd_flush         = input_item.rd_flush;
 
             // compare predicted vs actual using do_compare
+            if (input_item.instruction_valid && !input_item.rd_stall && !input_item.rd_flush)
+                active_count++;
             if (output_item.compare(input_item)) begin
+                pass_count++;
                 `uvm_info("instruction_decoder_scoreboard", "PASS", UVM_HIGH)
             end else begin
+                fail_count++;
                 `uvm_error("instruction_decoder_scoreboard", "MISMATCH detected!")
                 `uvm_info("expected", input_item.convert2string(), UVM_LOW)
                 `uvm_info("actual",   output_item.convert2string(), UVM_LOW)
@@ -84,9 +91,21 @@ class instruction_decoder_scoreboard extends uvm_scoreboard;
         end
     endfunction : write_monitor
 
-    virtual function void report();
-        uvm_report_info(get_type_name(), $sformatf("Scoreboard Report %s", this.sprint()), UVM_LOW);
-    endfunction : report
+    // A run that compares nothing must fail (VER-040): it used to print SIMULATION PASS.
+    function void check_phase(uvm_phase phase);
+        super.check_phase(phase);
+        if (pass_count + fail_count == 0)
+            `uvm_error("instruction_decoder_scoreboard", "No transactions compared: the bench checked nothing")
+        else if (active_count == 0)
+            `uvm_error("instruction_decoder_scoreboard", "No valid instruction was decoded: only stalled, flushed or invalid cycles compared")
+    endfunction : check_phase
+
+    function void report_phase(uvm_phase phase);
+        super.report_phase(phase);
+        `uvm_info("instruction_decoder_scoreboard",
+            $sformatf("Scoreboard Report — PASS: %0d  FAIL: %0d  ACTIVE: %0d", pass_count, fail_count, active_count),
+            UVM_LOW)
+    endfunction : report_phase
 
 endclass : instruction_decoder_scoreboard
 `endif // __INSTRUCTION_DECODER_SCOREBOARD__SVH

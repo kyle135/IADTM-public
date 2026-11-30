@@ -40,52 +40,43 @@ class coprocessor_1_monitor extends uvm_monitor;
     end
     endfunction : build_phase
 
+    // One sample per clock, 1 ns after the edge, once the driver has applied the
+    // cycle's inputs: the inputs go to the predictor and, in the same cycle, the
+    // outputs they produce go to the scoreboard. cp1_rdata and cp1_ctrl_rdata are
+    // combinational reads of state written by earlier cycles, so the predictor reads
+    // before it applies the cycle's writes. (VER-040: the outputs used to be sampled a
+    // cycle later than their inputs, and both tasks reused a single item object.)
     task run_phase(uvm_phase phase);
+        coprocessor_1_sequence_item in_item;
+        coprocessor_1_sequence_item out_item;
         wait(cp1_intf.i_rst_n === 1'b1);
         @(posedge cp1_intf.i_clk);
-        fork
-            monitor_inputs();
-            monitor_outputs();
-        join
-    endtask : run_phase
-
-    virtual task monitor_inputs();
-    coprocessor_1_sequence_item item;
-    begin
-        item = coprocessor_1_sequence_item::type_id::create("input_item");
         forever begin
+            in_item  = coprocessor_1_sequence_item::type_id::create("input_item");
+            out_item = coprocessor_1_sequence_item::type_id::create("output_item");
             cp1_intf.capture_inputs(
-                .o_cp1_en(item.cp1_en),
-                .o_cp1_we(item.cp1_we),
-                .o_cp1_addr(item.cp1_addr),
-                .o_cp1_wdata(item.cp1_wdata),
-                .o_cp1_ctrl_we(item.cp1_ctrl_we),
-                .o_cp1_ctrl_addr(item.cp1_ctrl_addr),
-                .o_cp1_ctrl_wdata(item.cp1_ctrl_wdata)
+                .o_cp1_en(in_item.cp1_en),
+                .o_cp1_we(in_item.cp1_we),
+                .o_cp1_addr(in_item.cp1_addr),
+                .o_cp1_wdata(in_item.cp1_wdata),
+                .o_cp1_ctrl_we(in_item.cp1_ctrl_we),
+                .o_cp1_ctrl_addr(in_item.cp1_ctrl_addr),
+                .o_cp1_ctrl_wdata(in_item.cp1_ctrl_wdata)
             );
-            drv_ap.write(item);
-            @(posedge cp1_intf.i_clk);
-        end
-    end
-    endtask : monitor_inputs
-
-    virtual task monitor_outputs();
-    coprocessor_1_sequence_item item;
-    begin
-        item = coprocessor_1_sequence_item::type_id::create("output_item");
-        forever begin
-            @(posedge cp1_intf.i_clk);
-            #1ns;
             cp1_intf.capture_outputs(
-                .o_cp1_rdata(item.cp1_rdata),
-                .o_cp1_ready(item.cp1_ready),
-                .o_cp1_usable(item.cp1_usable),
-                .o_cp1_ctrl_rdata(item.cp1_ctrl_rdata)
+                .o_cp1_rdata(out_item.cp1_rdata),
+                .o_cp1_ready(out_item.cp1_ready),
+                .o_cp1_usable(out_item.cp1_usable),
+                .o_cp1_ctrl_rdata(out_item.cp1_ctrl_rdata),
+                .o_cp1_hold(out_item.cp1_hold),
+                .o_cp1_fcc(out_item.cp1_fcc),
+                .o_cp1_fp_except(out_item.cp1_fp_except)
             );
-            mon_ap.write(item);
+            drv_ap.write(in_item);   // To the predictor, which feeds the scoreboard first
+            mon_ap.write(out_item);  // Then the DUT's outputs for the same cycle
+            @(posedge cp1_intf.i_clk);
         end
-    end
-    endtask : monitor_outputs
+    endtask : run_phase
 
 endclass : coprocessor_1_monitor
 `endif // __COPROCESSOR_1_MONITOR__SVH

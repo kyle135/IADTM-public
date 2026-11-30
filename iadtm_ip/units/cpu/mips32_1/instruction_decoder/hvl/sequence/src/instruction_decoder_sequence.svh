@@ -27,7 +27,8 @@ class instruction_decoder_sequence extends uvm_sequence #(instruction_decoder_se
     task body();
     instruction_decoder_sequence_item item;
     begin
-        super.body();
+        // No super.body(): uvm_sequence_base::body() only prints the
+        // "Body definition undefined" warning (VER-040).
         item = instruction_decoder_sequence_item::type_id::create("item");
 
         `include "instruction_decoder_sequence_r_type.svh"

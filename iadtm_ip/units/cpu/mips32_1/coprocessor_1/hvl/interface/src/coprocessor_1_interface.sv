@@ -36,6 +36,12 @@ interface coprocessor_1_interface
     logic [D-1:0] cp1_ctrl_wdata;
     // Control-register interface outputs
     logic [D-1:0] cp1_ctrl_rdata;
+    // FP arithmetic outputs. The bench issues no FP arithmetic (cp1_fp_* inputs are
+    // tied off in coprocessor_1_tb), so these are checked for their idle values and
+    // FCC[7:0] against FCSR.
+    logic         cp1_hold;
+    logic [7:0]   cp1_fcc;
+    logic         cp1_fp_except;
 
     //-------------------------------------------------------------------------
     // Interface Tasks
@@ -79,17 +85,24 @@ interface coprocessor_1_interface
     end
     endtask : capture_inputs
 
+    // No delay: call right after capture_inputs, so the outputs sampled are the ones
+    // for the inputs just captured (cp1_rdata and cp1_ctrl_rdata are combinational).
     task capture_outputs;
     output logic [D-1:0] o_cp1_rdata;
     output logic         o_cp1_ready;
     output logic         o_cp1_usable;
     output logic [D-1:0] o_cp1_ctrl_rdata;
+    output logic         o_cp1_hold;
+    output logic [7:0]   o_cp1_fcc;
+    output logic         o_cp1_fp_except;
     begin
-        #1ns;
         o_cp1_rdata      = cp1_rdata;
         o_cp1_ready      = cp1_ready;
         o_cp1_usable     = cp1_usable;
         o_cp1_ctrl_rdata = cp1_ctrl_rdata;
+        o_cp1_hold       = cp1_hold;
+        o_cp1_fcc        = cp1_fcc;
+        o_cp1_fp_except  = cp1_fp_except;
     end
     endtask : capture_outputs
 
