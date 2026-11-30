@@ -35,6 +35,10 @@ module sha256_hmac_tb;
 
     typedef byte unsigned bytes_t[$];
 
+    // Cycles per compression: sha256_compress runs one round per clock, and the engine
+    // acts on its result 66 cycles after entering a compression state (HW-022).
+    localparam int C_CYC = 66;
+
     //-----------------------------------------------------------------------------------
     // DUT
     //-----------------------------------------------------------------------------------
@@ -422,7 +426,7 @@ module sha256_hmac_tb;
         int     nb_last = extra ? 0 : len - 4 * ((len + 3) / 4 - 1);
         int     wpos   = (nbeats - 1) % 16;
         bit     fits   = (nb_last < 4) ? (wpos + 1 <= 14) : (wpos + 1 <= 13);
-        int     want   = 1 + nbeats + (nbeats - 1) / 16 + (fits ? 1 : 2) + (hmac ? 1 : 0);
+        int     want   = 1 + nbeats + C_CYC * ((nbeats - 1) / 16 + (fits ? 1 : 2) + (hmac ? 1 : 0));
         repeat (4) @(posedge i_clk);
         send_msg(m, hmac, $sformatf("latency len %0d hmac %0d", len, hmac), 0, empty_last);
         wait_done();
@@ -553,9 +557,9 @@ module sha256_hmac_tb;
         //-------------------------------------------------------------------------------
         $display("[R] reset");
         n_start = n_pass;
-        // During a message
+        // During a message (once the key's two compressions are done, so the words go in)
         load_key(rand_bytes(25));
-        @(negedge i_clk);
+        repeat (2 * C_CYC + 4) @(negedge i_clk);
         for (int i = 0; i < 6; i++) begin
             i_msg_valid = 1'b1; i_msg_data = $urandom; i_msg_last = 1'b0; i_msg_hmac = 1'b1;
             @(negedge i_clk);
@@ -573,9 +577,12 @@ module sha256_hmac_tb;
         send_msg_exp(str_bytes("abc"), 1'b1, HMAC_EMPTY_KEY_ABC, "HMAC after reset during a key");
         send_msg(rand_bytes(90), 1'b0, "SHA-256 after reset during a key");
         wait_done();
-        // After the inner hash, before the outer one: no digest
+        // After the inner hash, before the outer one: no digest. The last word goes in,
+        // the inner hash takes one compression and the outer one more; reset half-way
+        // through the outer compression.
         load_key(rand_bytes(25));
         send(1'b0, rand_bytes(5), 1'b1, 0, 1'b0, 1'b0);
+        repeat (C_CYC + C_CYC / 2) @(negedge i_clk);
         reset_dut();
         repeat (6) @(posedge i_clk);
         send_msg(rand_bytes(64), 1'b1, "HMAC after reset before the outer hash");

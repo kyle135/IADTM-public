@@ -14,7 +14,7 @@
 //      64-byte block K0; a longer key is hashed first (K0 = SHA-256(key), zero-padded).
 //      The engine then compresses K0 ^ ipad and K0 ^ opad once and keeps the two
 //      chaining values for every later message, so loading a key costs the key's own
-//      hashing plus two cycles. After reset the key is empty (K0 = 0).
+//      hashing plus two compressions. After reset the key is empty (K0 = 0).
 //
 //      Message stream: hashes one message. i_msg_hmac is sampled with the message's
 //      first word (it travels with that word: hold it with i_msg_valid until the word
@@ -26,18 +26,19 @@
 //      One stream is open at a time. In idle the engine starts the key stream if
 //      i_key_valid is high, else the message stream if i_msg_valid is high, and
 //      takes one word per cycle from it until its last word: the other stream waits.
-//      A stream is accepted one cycle after it is first seen valid, a full 64-byte
-//      block costs one extra cycle (the compression), and the padding one or two.
-//      o_digest_valid pulses for one cycle with each message's digest, and o_digest
-//      holds it until the next one.
+//      A stream is accepted one cycle after it is first seen valid, each full 64-byte
+//      block costs one compression, and the padding one or two. o_digest_valid pulses
+//      for one cycle with each message's digest, and o_digest holds it until the next
+//      one.
 //
-//      Each compression is the fully unrolled 64-round sha256_compress in one cycle.
+//      Each compression is sha256_compress, one round per clock: a compression state
+//      starts it, waits while its 64 rounds run, and acts on its result, 66 cycles
+//      after entering the state (HW-022). Both streams wait meanwhile.
 //
 //   Submodule topology:
 //     sha256_compress (×1)       — shared by the key, inner and outer hashes
 //       sha256_hmac_k            — 64 K constants (ROM)
-//       sha256_hmac_w            — W[0..63] message schedule expander
-//       sha256_hmac_rnd (×64)    — single compression round
+//       sha256_hmac_sigma0/1     — upper sigma 0 and 1
 //---------------------------------------------------------------------------------------
 `default_nettype none
 module sha256_hmac
@@ -159,6 +160,12 @@ module sha256_hmac
 
     logic [0:15][31:0] w_block;
     logic [255:0]      w_h_out;
+    wire               w_c_busy;     // compression rounds running
+    wire               w_c_done;     // compression result in w_h_out this cycle
+    // The compression states start the core once, then act on w_h_out when it is done
+    wire               w_c_state = (r_state == S_KEY_IPAD) || (r_state == S_KEY_OPAD) ||
+                                   (r_state == S_FULL)     || (r_state == S_PAD);
+    wire               w_c_start = w_c_state && !w_c_busy && !w_c_done;
     always_comb begin
         w_block = r_blk;
         case (r_state)
@@ -178,9 +185,14 @@ module sha256_hmac
     sha256_compress
     u_SHA256_COMPRESS
     (
-        .h_in  (r_h),
-        .block (w_block),
-        .h_out (w_h_out)
+        .i_clk   (i_clk),
+        .i_rst_n (i_rst_n),
+        .i_start (w_c_start),
+        .i_h     (r_h),
+        .i_block (w_block),
+        .o_busy  (w_c_busy),
+        .o_done  (w_c_done),
+        .o_h     (w_h_out)
     );
 
     // -------------------------------------------------------------------------
@@ -205,12 +217,16 @@ module sha256_hmac
             o_digest_valid <= 1'b0;
             case (r_state)
                 S_KEY_IPAD: begin
-                    r_ipad_h <= w_h_out;
-                    r_state  <= S_KEY_OPAD;
+                    if (w_c_done) begin
+                        r_ipad_h <= w_h_out;
+                        r_state  <= S_KEY_OPAD;
+                    end
                 end
                 S_KEY_OPAD: begin
-                    r_opad_h <= w_h_out;
-                    r_state  <= S_IDLE;
+                    if (w_c_done) begin
+                        r_opad_h <= w_h_out;
+                        r_state  <= S_IDLE;
+                    end
                 end
                 S_IDLE: begin
                     r_widx  <= '0;
@@ -251,12 +267,16 @@ module sha256_hmac
                     end
                 end
                 S_FULL: begin
-                    r_h     <= w_h_out;
-                    r_widx  <= '0;
-                    r_state <= S_ABSORB;
+                    if (w_c_done) begin
+                        r_h     <= w_h_out;
+                        r_widx  <= '0;
+                        r_state <= S_ABSORB;
+                    end
                 end
                 S_PAD: begin
-                    if (!w_fits) begin
+                    if (!w_c_done) begin
+                        // compression running
+                    end else if (!w_fits) begin
                         r_h      <= w_h_out;
                         r_blk    <= '0;
                         r_widx   <= '0;

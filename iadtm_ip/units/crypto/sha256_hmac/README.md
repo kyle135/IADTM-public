@@ -13,9 +13,10 @@ message of any length. The key and the message arrive on two valid/ready streams
 outer padded keys, and adds the SHA-256 padding and length itself, so the caller sends
 only the key bytes and the message bytes.
 
-Every compression goes through one `sha256_compress`, the fully unrolled 64-round
-datapath, which takes one 512-bit block per cycle. The key hash, the inner hash and
-the outer hash share it.
+Every compression goes through one `sha256_compress`, which runs one round per clock
+and takes 66 cycles per 512-bit block (`HW-022`; it was a fully unrolled 64-round
+datapath, one block per cycle at 2.45 MHz). The key hash, the inner hash and the
+outer hash share it.
 
 ## Interface
 
@@ -74,26 +75,25 @@ message waits for that message to finish.
 
 With no gaps on the bus, a message's `o_digest_valid` comes
 
-    1 + B + floor((B - 1) / 16) + P   cycles (+ 1 for HMAC)
+    1 + B + 66 * (floor((B - 1) / 16) + P + H)   cycles
 
 after its first word is presented, where B is the number of words, counting a 0-byte
-last word. The first cycle is the one in which the engine sees the word in idle, and
-each 64 bytes before the last word add one compression cycle, so a long message
-streams at 64 bytes per 17 cycles. P is 2 when the message length mod 64 is 56 or more
-(the length needs a further block), or when the length is a non-zero multiple of 64
-sent without a 0-byte last word (the last data block is compressed in the padding
-step); otherwise P is 1. Loading a key takes one cycle per word, the hash of a key
-longer than 64 bytes, and two cycles for the padded-key chaining values; a message
-presented meanwhile waits.
+last word, and H is 1 for HMAC (the outer hash) and 0 for SHA-256. The first cycle is
+the one in which the engine sees the word in idle; each compression takes 66 cycles,
+in which neither stream is ready, and each 64 bytes before the last word need one, so
+a long message streams at 64 bytes per 82 cycles. P is 2 when the message length mod
+64 is 56 or more (the length needs a further block), or when the length is a non-zero
+multiple of 64 sent without a 0-byte last word (the last data block is compressed in
+the padding step); otherwise P is 1. Loading a key takes one cycle per word, the hash
+of a key longer than 64 bytes, and two compressions (132 cycles) for the padded-key
+chaining values, which the reset also runs; a message presented meanwhile waits.
 
 ## HDL Files
 
 | File | Module | Function | Status |
 |------|--------|----------|--------|
 | `hdl/sha256_hmac.sv` | `sha256_hmac` | Streaming SHA-256 / HMAC-SHA-256 engine: key normalization, padding, inner and outer hash | Implemented |
-| `hdl/sha256_compress.sv` | `sha256_compress` | One-block compression from any chaining value | Implemented |
-| `hdl/sha256_hmac_w.sv` | `sha256_hmac_w` | 64-word message schedule | Implemented |
-| `hdl/sha256_hmac_rnd.sv` | `sha256_hmac_rnd` | Compression round | Implemented |
+| `hdl/sha256_compress.sv` | `sha256_compress` | One-block compression from any chaining value, one round per clock, with its 16-word message-schedule window (start/busy/done) | Implemented |
 | `hdl/sha256_hmac_k.sv` | `sha256_hmac_k` | Round constants | Implemented |
 | `hdl/sha256_hmac_sigma0.sv` | `sha256_hmac_sigma0` | Upper sigma 0 | Implemented |
 | `hdl/sha256_hmac_sigma1.sv` | `sha256_hmac_sigma1` | Upper sigma 1 | Implemented |
@@ -118,7 +118,7 @@ published vector:
 - **Arbitration:** a key and a message valid together (the key goes first), a key
   presented during a message (it waits, and the message keeps the old key),
   back-to-back messages and keys with no idle cycle.
-- **Reset:** during a message, during a key and before an HMAC outer hash. No digest
+- **Reset:** during a message, during a key and during an HMAC outer hash. No digest
   appears, and the key is empty again.
 - **Random:** 800 keys and messages (about 15% keys), random modes, lengths up to 400
   bytes, valid gaps and stream switches.
@@ -126,16 +126,23 @@ published vector:
 Throughout, the bytes past `i_*_bytes`, the byte count on words before the last, the
 data on idle cycles and `i_msg_hmac` after the first word are random. The bench also
 checks that `o_digest` holds between digests and that the two readies are never both
-high. All 1,618 checks pass, as they do with other seeds (`+verilator+seed+N`), and
-each of 23 single-change mutants of `sha256_hmac.sv` fails the bench.
+high. With the unrolled compression all 1,618 checks passed, as they did with other
+seeds (`+verilator+seed+N`), and each of 23 single-change mutants of `sha256_hmac.sv`
+failed the bench. The iterative compression (`HW-022`) has not been run on the bench
+yet: a cycle-accurate Python model of the engine and core, written register by
+register from the RTL (`tools/sha256_hmac_cycle_model.py`, about 10 s), gives the right digest for every message length 0-200, every
+padding case, keys of 0-200 bytes and one million `a`, and the latency formula above
+in every case (the same model with a one-cycle compression gives the old formula).
 
 `inc/crypto_sha256_hmac_filelist.mk` provides the reusable source list.
 
 ## Implementation
 
-The 64 rounds of a compression are one combinational path, as they were in the
-single-block core before this engine, so a block per cycle comes at a long clock
-period:
+`sha256_compress` holds the working variables a-h, the starting chaining value and a
+16-word schedule window in registers and computes one round per clock, so the logic is
+one round, one schedule step and the final eight additions, and the longest path is
+one round. It has not been synthesized yet. Before `HW-022` the 64 rounds were one
+combinational path, one block per cycle at a long clock period:
 
 | Flow | Device | Result |
 |------|--------|--------|
@@ -145,8 +152,6 @@ period:
 
 ## Known Issues / TODO
 
-- **Clock rate and size.** The single-cycle compression limits the engine to 2.45 MHz on
-  an Artix-7, and it does not fit the default `xc7a35t` (see Implementation). An
-  iterative compression, one round per cycle behind the same stream interface, would
-  cut the logic to about one round and the path to one round's delay, at about 65
-  cycles per block.
+- **Size and clock rate after `HW-022`.** Run `make xilinx_synth` and `make
+  altera_synth` on the iterative compression and record its size and Fmax under
+  Implementation, replacing the unrolled results there.

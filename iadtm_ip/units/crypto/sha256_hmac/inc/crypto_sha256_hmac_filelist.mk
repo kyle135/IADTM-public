@@ -20,8 +20,6 @@ include $(abspath $(IADTM_IP_DIRECTORY)/units/crypto/common/inc/crypto_common_fi
 #----------------------------------------------------------------------------------------
 ALL_VERILOG_HDL_FILES += \
 	$(CRYPTO_SHA256HMAC_HDL_DIRECTORY)/sha256_hmac_k.sv \
-	$(CRYPTO_SHA256HMAC_HDL_DIRECTORY)/sha256_hmac_w.sv \
-	$(CRYPTO_SHA256HMAC_HDL_DIRECTORY)/sha256_hmac_rnd.sv \
 	$(CRYPTO_SHA256HMAC_HDL_DIRECTORY)/sha256_hmac_sigma0.sv \
 	$(CRYPTO_SHA256HMAC_HDL_DIRECTORY)/sha256_hmac_sigma1.sv \
 	$(CRYPTO_SHA256HMAC_HDL_DIRECTORY)/sha256_compress.sv \
