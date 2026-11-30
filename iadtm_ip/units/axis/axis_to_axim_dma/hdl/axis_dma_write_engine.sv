@@ -25,10 +25,19 @@
 //      With USE_TLAST = 0, fifo_rlast is ignored and every burst moves write_length + 1
 //      words.
 //
+//      TKEEP: fifo_rkeep is the TKEEP of the word in fifo_rdata and drives WSTRB on data
+//      beats, so only the bytes the stream kept are written (a partial last beat leaves
+//      the rest of its memory word unchanged). Padding beats have WSTRB = 0. The top
+//      level ties fifo_rkeep to all ones when TKEEP is not carried (USE_TKEEP = 0).
+//
+//      Response: write_resp is the BRESP of the burst (OKAY 2'b00, EXOKAY 2'b01, SLVERR
+//      2'b10, DECERR 2'b11; bit 1 set = the slave reported an error). The burst
+//      completes on any response; an error is reported, not retried.
+//
 //      write_busy is high from an accepted start until the response; write_done is its
 //      complement (high when idle), so its rising edge marks completion. A start while
-//      busy is ignored. write_beats and write_tlast are valid while write_done is high
-//      and clear when the next burst starts.
+//      busy is ignored. write_beats, write_tlast and write_resp are valid while
+//      write_done is high and clear when the next burst starts.
 //---------------------------------------------------------------------------------------
 `default_nettype none
 module axis_dma_write_engine
@@ -54,6 +63,7 @@ module axis_dma_write_engine
     output wire            fifo_rena,           // FIFO read enable
     input  wire [AXD-1:0]  fifo_rdata,          // FIFO read data (valid the clock after fifo_rena)
     input  wire            fifo_rlast,          // TLAST flag of fifo_rdata (USE_TLAST)
+    input  wire [AXB-1:0]  fifo_rkeep,          // TKEEP of fifo_rdata (all ones without TKEEP)
     input  wire            fifo_empty,          // FIFO empty
     //------------------------------------------//---------------------------------------
     // Control                                  // Descriptions
@@ -65,6 +75,7 @@ module axis_dma_write_engine
     output wire            write_done,          // Idle; rising edge = burst complete
     output reg  [AXL:0]    write_beats,         // Data beats transferred (excludes padding)
     output reg             write_tlast,         // Burst ended on a TLAST beat
+    output reg  [AXR-1:0]  write_resp,          // BRESP of the burst (bit 1 = error)
     //------------------------------------------//---------------------------------------
     // AXI Write Address Channel                // Descriptions
     //------------------------------------------//---------------------------------------
@@ -85,7 +96,7 @@ module axis_dma_write_engine
     //------------------------------------------//---------------------------------------
     // AXI Write Response Channel               // Descriptions
     //------------------------------------------//---------------------------------------
-    input  wire [AXR-1:0]  m_axim_bresp,        // Write response (not used)
+    input  wire [AXR-1:0]  m_axim_bresp,        // Write response
     input  wire            m_axim_bvalid,       // Write response valid
     output wire            m_axim_bready        // Write response ready
 );
@@ -141,7 +152,7 @@ module axis_dma_write_engine
     assign m_axim_wvalid  = w_wvalid;
     assign m_axim_wlast   = w_wvalid && w_last_beat;
     assign m_axim_wdata   = w_pad_beat ? {AXD{1'b0}} : fifo_rdata;
-    assign m_axim_wstrb   = w_pad_beat ? {AXB{1'b0}} : {AXB{1'b1}};
+    assign m_axim_wstrb   = w_pad_beat ? {AXB{1'b0}} : fifo_rkeep;
     assign m_axim_bready  = (r_state == S_RESP);
 
     //-----------------------------------------------------------------------------------
@@ -159,6 +170,7 @@ module axis_dma_write_engine
             r_padding   <= 1'b0;
             write_beats <= '0;
             write_tlast <= 1'b0;
+            write_resp  <= '0;
         end else begin
             if (m_axim_awready) r_aw_pend <= 1'b0;
 
@@ -174,6 +186,7 @@ module axis_dma_write_engine
                         r_padding   <= 1'b0;
                         write_beats <= '0;
                         write_tlast <= 1'b0;
+                        write_resp  <= '0;
                         r_state     <= S_DATA;
                     end
                 end
@@ -201,7 +214,10 @@ module axis_dma_write_engine
                 end
 
                 S_RESP: begin
-                    if (m_axim_bvalid) r_state <= S_IDLE;
+                    if (m_axim_bvalid) begin
+                        write_resp <= m_axim_bresp;
+                        r_state    <= S_IDLE;
+                    end
                 end
 
                 default: r_state <= S_IDLE;
@@ -209,8 +225,6 @@ module axis_dma_write_engine
         end
     end : ENGINE
 
-    // m_axim_bresp is not interpreted; the burst completes on any response.
-    wire unused_bresp = &{1'b0, m_axim_bresp};
 
 endmodule : axis_dma_write_engine
 `default_nettype wire

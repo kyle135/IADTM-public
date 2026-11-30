@@ -19,10 +19,17 @@
 //      beat of the burst is marked as the end of the packet (fifo_wlast), so one packet
 //      may span several bursts. With USE_TLAST = 0, fifo_wlast is held low.
 //
+//      Response: read_resp is OKAY (2'b00) when no beat of the burst carried an error, or
+//      the RRESP of the first beat that did (SLVERR 2'b10, DECERR 2'b11; bit 1 set = an
+//      error). EXOKAY is treated as OKAY. Every beat, including one with an error, is
+//      still written to the FIFO and sent on the stream, so the stream keeps its length;
+//      software checks read_resp before trusting the data.
+//
 //      read_busy is high from an accepted start until the last beat is in the FIFO;
 //      read_done is its complement (high when idle), so its rising edge marks completion.
 //      The stream side may still be sending the burst when read_done rises. A start while
-//      busy is ignored.
+//      busy is ignored. read_resp is valid while read_done is high and clears when the
+//      next burst starts.
 //---------------------------------------------------------------------------------------
 `default_nettype none
 module axis_dma_read_engine
@@ -57,6 +64,7 @@ module axis_dma_read_engine
     input  wire            read_tlast,          // End the packet with this burst (USE_TLAST)
     output wire            read_busy,           // Burst in progress
     output wire            read_done,           // Idle; rising edge = burst complete
+    output reg  [AXR-1:0]  read_resp,           // First error RRESP of the burst, else OKAY
     //------------------------------------------//---------------------------------------
     // AXI Read Address Channel                 // Descriptions
     //------------------------------------------//---------------------------------------
@@ -70,7 +78,7 @@ module axis_dma_read_engine
     // AXI Read Data Channel                    // Descriptions
     //------------------------------------------//---------------------------------------
     input  wire [AXD-1:0]  m_axim_rdata,        // Read data
-    input  wire [AXR-1:0]  m_axim_rresp,        // Read response (not used)
+    input  wire [AXR-1:0]  m_axim_rresp,        // Read response
     input  wire            m_axim_rlast,        // Last beat of the burst (not used)
     input  wire            m_axim_rvalid,       // Read data valid
     output wire            m_axim_rready        // Read data ready
@@ -128,6 +136,7 @@ module axis_dma_read_engine
             r_ar_pend  <= 1'b0;
             r_beat_cnt <= '0;
             r_tlast    <= 1'b0;
+            read_resp  <= '0;
         end else begin
             if (m_axim_arready) r_ar_pend <= 1'b0;
 
@@ -139,6 +148,7 @@ module axis_dma_read_engine
                         r_ar_pend  <= 1'b1;
                         r_beat_cnt <= '0;
                         r_tlast    <= read_tlast;
+                        read_resp  <= '0;
                         r_state    <= S_DATA;
                     end
                 end
@@ -146,6 +156,7 @@ module axis_dma_read_engine
                 S_DATA: begin
                     if (w_accept) begin
                         r_beat_cnt <= r_beat_cnt + 1'b1;
+                        if (m_axim_rresp[AXR-1] && !read_resp[AXR-1]) read_resp <= m_axim_rresp;
                         if (w_last_beat) r_state <= S_IDLE;
                     end
                 end
@@ -155,9 +166,8 @@ module axis_dma_read_engine
         end
     end : ENGINE
 
-    // m_axim_rresp is not interpreted and m_axim_rlast is not needed: the beat count ends
-    // the burst.
-    wire unused_r = &{1'b0, m_axim_rresp, m_axim_rlast};
+    // m_axim_rlast is not needed: the beat count ends the burst.
+    wire unused_r = &{1'b0, m_axim_rlast};
 
 endmodule : axis_dma_read_engine
 `default_nettype wire
