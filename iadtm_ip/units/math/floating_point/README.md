@@ -10,7 +10,10 @@
 ## Overview
 
 The **floating_point** IP implements the four core IEEE 754 single-precision
-(binary32) arithmetic operations as fully combinational RTL:
+(binary32) arithmetic operations as fully combinational RTL. Add, subtract, multiply
+and divide are correctly rounded in the four IEEE rounding modes, selected by `rm`
+(FCSR.RM in `mips32_1`), with denormal operands and results (`BUG-066`); the
+reference model and vector generator are in `tools/`:
 
 | Operation    | Wrapper Module                   | Sub-Module        |
 |--------------|----------------------------------|-------------------|
@@ -73,7 +76,7 @@ Each operation is implemented as a pair:
               [Normalise (count leading zeros)]
                         │
                         ▼
-              [Round: truncate (BUG-066)]
+              [Round: fp_round in mode rm]
                         │
                         ▼
               [Pack {sign, exp[7:0], man[22:0]}]
@@ -102,11 +105,10 @@ Each operation is implemented as a pair:
    a[31:0], b[31:0]
         │
         ├─ sign_res = sign_a ^ sign_b
-        ├─ E_res = E_a + E_b - 127  (9-bit)
-        ├─ sig_a = {1, man_a},  sig_b = {1, man_b}
+        ├─ sig = {1, man}, or {0, man} with exponent 1 (denormal)
         ├─ product[47:0] = sig_a * sig_b  (48-bit)
-        ├─ Normalise (bit47 → shift right, E+1)
-        ├─ Round up on guard & LSB (no sticky; BUG-066)
+        ├─ Normalise: leading 1 to bit 47; E = E_a + E_b - 126 - shift
+        ├─ Round: fp_round in mode rm (sticky = product[20:0])
         └─ Pack → result / overflow / underflow / invalid
 ```
 
@@ -116,11 +118,10 @@ Each operation is implemented as a pair:
    a[31:0], b[31:0]
         │
         ├─ sign_res = sign_a ^ sign_b
-        ├─ E_res = E_a - E_b + 127  (9-bit)
-        ├─ sig_a = {1, man_a},  sig_b = {1, man_b}
-        ├─ Restoring division: 25 iterations → 25-bit quotient
-        ├─ Normalise (quotient[24] = 1 → mantissa = quotient[23:1])
-        ├─ Round up on guard & LSB (no sticky; BUG-066)
+        ├─ sig = {1, man}, or {0, man} with exponent 1; normalise both to bit 23
+        ├─ {sig_a, 27'b0} / sig_b  (52-bit restoring division)
+        ├─ Normalise: quotient in (2^26, 2^28); remainder → sticky
+        ├─ Round: fp_round in mode rm
         └─ Pack → result / overflow / underflow / invalid / div_by_zero
 ```
 

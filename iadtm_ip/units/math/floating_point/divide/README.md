@@ -20,6 +20,7 @@ finite nonzero value by zero.
 
 | Port          | Direction | Width | Description                        |
 |---------------|-----------|-------|------------------------------------|
+| `rm`          | Input     | 2     | Rounding mode (FCSR.RM): 0 nearest-even, 1 toward zero, 2 toward +inf, 3 toward -inf |
 | `a`           | Input     | `D`   | Dividend (IEEE 754 SP)             |
 | `b`           | Input     | `D`   | Divisor  (IEEE 754 SP)             |
 | `result`      | Output    | `D`   | IEEE 754 SP quotient               |
@@ -32,14 +33,26 @@ finite nonzero value by zero.
 
 ```
 1. sign_res = sign_a XOR sign_b
-2. E_res = E_a - E_b + 127  (9-bit to detect over/underflow)
-3. sig_a = {1, man_a},  sig_b = {1, man_b}  (24-bit significands)
-4. Restoring division: 25 iterations produce 25-bit quotient
-5. Normalise: quotient[24]=1 → mantissa = quotient[23:1]
-6. Round:    up when the guard bit and the LSB are both set; no sticky bit from
-             the remainder, so not round-to-nearest-even (`BUG-066`)
-7. Pack {sign_res, E_res[7:0], man[22:0]}
+2. sig = {1, man} (or {0, man} with exponent 1 for a denormal); shift each left
+   until bit 23 is 1, lowering its exponent by the shift
+3. {sig_a, 27 zeros} / sig_b  (52-bit fixed_point_divide): quotient in
+   (2^26, 2^28), remainder non-zero = sticky
+4. A quotient of 2^27 or more drops its LSB into sticky; otherwise E is one lower.
+   E = (E_a - shift_a) - (E_b - shift_b) + 127, any value
+5. Round:    fp_round in mode rm
 ```
+
+`fp_round`, the rounding stage, is the same function in the add/subtract, multiply
+and divide units (keep the three in step): it rounds a 27-bit significand (24 bits,
+guard, round) and a sticky bit in mode `rm`, gives a correctly rounded denormal when
+the exponent is below 1, and on overflow gives inf, or the largest finite value when
+the mode rounds toward zero for that sign. `overflow`: the result rounded with
+unbounded exponent is 2^128 or more. `underflow`: tiny before rounding (below 2^-126)
+and inexact. An invalid operation gives `0xFFC00000`.
+
+`hvl/floating_point_divide_tb.sv` runs 8 directed cases and 2,000 reference vectors
+from `../tools/gen_fp_vectors.py` (all rounding modes, denormals, overflow,
+division by zero), result and flags exact (`BUG-066`).
 
 ## Build
 

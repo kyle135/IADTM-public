@@ -68,6 +68,7 @@ module floating_point_tb;
         // Inputs                             // Direction, Size & Descriptions
         //------------------------------------//----------------------------------------
         .op             ( op                ), // [I][3]   Operation selector
+        .rm             ( 2'd0              ), // [I][2]   Rounding mode: nearest-even
         .a              ( a                 ), // [I][D]   Operand A (IEEE 754 SP)
         .b              ( b                 ), // [I][D]   Operand B (IEEE 754 SP)
         //------------------------------------//----------------------------------------

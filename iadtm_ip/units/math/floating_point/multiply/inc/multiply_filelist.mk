@@ -24,6 +24,8 @@ include $(IADTM_IP_DIRECTORY)/units/math/fixed_point/inc/fixed_point_filelist.mk
 #------------------------------------------------------------------------------
 # Verilog Include Directories
 ALL_VERILOG_INCLUDE += $(FP_MULTIPLY_INC_DIRECTORY)
+# The bench includes its reference vectors (tools/gen_fp_vectors.py, BUG-066)
+ALL_VERILOG_INCLUDE += $(FP_MULTIPLY_HVL_DIRECTORY)
 #------------------------------------------------------------------------------
 # HDL Files
 # This unit's HDL imports math_common_pkg::clog2.

@@ -5,60 +5,28 @@
 // Engineer:     Kyle D. Gilsdorf (Kyle.Gilsdorf@asu.edu)
 // IP Name:      floating_point_arithmetic
 // Unit Name:    floating_point_multiply
-// Modeling:     Structural
-// Description:  IEEE 754 single-precision floating-point multiplier.
-//               This module owns the IEEE 754 sign, exponent, and special-case
-//               management.  The 24-bit significand multiplication is delegated to
-//               fixed_point_multiply; exponent arithmetic to fixed_point_add_subtract;
-//               normalization leading-zero detection to fixed_point_count_leading_zeros.
+// Modeling:     Mixed (fixed_point_multiply for the significand product)
+// Description:  IEEE 754 single-precision floating-point multiplier, correctly rounded
+//               in the four IEEE rounding modes (BUG-066).
 //
-//               Algorithm (placeholder — core arithmetic via fixed_point library):
-//                 1. Extract sign, biased exponent, mantissa from each operand.
-//                 2. Classify special cases: NaN, Inf, zero.
-//                 3. Result sign = sign_a XOR sign_b.
-//                 4. Compute biased exponent sum: E_a + E_b − 127 (bias correction).
-//                    Uses two fixed_point_add_subtract instances (9-bit).
-//                 5. Build 24-bit significands (prepend implicit 1 for normals).
-//                    Delegate 24×24→48 multiply to fixed_point_multiply.
-//                 6. Detect normalisation via fixed_point_count_leading_zeros on
-//                    48-bit product.
-//                 7. Round to nearest-even (TODO: improve with guard/round/sticky).
-//                 8. Pack special-case and normal results via output mux.
+//               Algorithm:
+//                 1. Extract sign, exponent and significand; a denormal has no implicit
+//                    1 and exponent 1. Classify NaN, inf and zero.
+//                 2. Multiply the 24-bit significands (fixed_point_multiply, 48 bits).
+//                 3. Shift the product left until its leading 1 is at bit 47 (more than
+//                    one place only for a denormal operand); bits 47:21 are the 27-bit
+//                    significand with guard and round, bits 20:0 the sticky bit.
+//                 4. Biased exponent: exp_a + exp_b - 127 + 1 - shift, any value.
+//                 5. fp_round: round to 24 bits in mode rm, with denormal results,
+//                    overflow to inf or the largest finite value, and the flags.
 //
-// ── Datapath Diagram ─────────────────────────────────────────────────────────────────
-//
-//   a[31:0] ──► sign_a | exp_a | man_a ──────────────────────────────┐
-//   b[31:0] ──► sign_b | exp_b | man_b ────────────────────────────┐ │
-//                        │                                           │ │
-//              sign_a XOR sign_b = sign_res                         │ │
-//                               ┌────────────────────────┐          │ │
-//                               │ fixed_point_add_subtract│          │ │
-//                               │ D=9: exp_a + exp_b     │          │ │
-//                               └──────────┬─────────────┘          │ │
-//                                          │ exp_ab[8:0]             │ │
-//                               ┌──────────▼─────────────┐          │ │
-//                               │ fixed_point_add_subtract│          │ │
-//                               │ D=9: exp_ab − 127      │          │ │
-//                               └──────────┬─────────────┘          │ │
-//                                          │ exp_sum[8:0]    sig_b──┘ │
-//                                          │                 sig_a────┘
-//                               ┌──────────┴──────────────────────────┐
-//                               │ fixed_point_multiply  D=24, R=48    │
-//                               └──────────┬──────────────────────────┘
-//                                          │ product[47:0]
-//                               ┌──────────▼──────────────────────────┐
-//                               │ fixed_point_count_leading_zeros D=48│
-//                               └──────────┬──────────────────────────┘
-//                                          │ prod_lzc[5:0]
-//                                 Normalise, round, pack (SV logic)
-//                                          │
-//                                        result
+//               Exceptions: invalid for a NaN operand or 0 * inf (the result is
+//               0xFFC00000); overflow and underflow from fp_round.
 //
 // Parameters:
 //   D — Operand and result width in bits (must be 32 for IEEE 754 SP).
 //---------------------------------------------------------------------------------------
 `default_nettype wire
-import math_common_pkg::clog2;
 module floating_point_multiply
 #(  //----------------------------------//---------------------------------------------
     // Parameters                       // Descriptions
@@ -67,6 +35,7 @@ module floating_point_multiply
 )  (//----------------------------------//---------------------------------------------
     // Inputs                           // Descriptions
     //----------------------------------//---------------------------------------------
+    input  wire [1:0]    rm,            // Rounding mode (FCSR.RM): 0 RN, 1 RZ, 2 RP, 3 RM
     input  wire [D-1:0]  a,             // Multiplicand A (IEEE 754 SP)
     input  wire [D-1:0]  b,             // Multiplier   B (IEEE 754 SP)
     //----------------------------------//---------------------------------------------
@@ -79,201 +48,143 @@ module floating_point_multiply
 );
 
     //-----------------------------------------------------------------------------------
-    // Local Parameters
+    // fp_round — rounding stage (BUG-066). The same function is in
+    // floating_point_add_subtract, floating_point_multiply and floating_point_divide:
+    // keep the three in step.
+    //
+    //   mant  : 27 bits with the leading 1 at bit 26: 24 significant bits, guard, round
+    //   sticky: OR of every bit below mant
+    //   e     : biased exponent of mant[26], any value (below 1 gives a denormal)
+    //   rm    : FCSR.RM: 0 nearest-even, 1 toward zero, 2 toward +inf, 3 toward -inf
+    //
+    //   Returns {inexact, underflow, overflow, result[31:0]}. Overflow: the result rounded
+    //   with unbounded exponent is 2^128 or more; it becomes inf, or the largest finite
+    //   value when the mode rounds toward zero for that sign. Underflow: tiny before
+    //   rounding (e < 1) and inexact.
     //-----------------------------------------------------------------------------------
-    localparam int EXP_W = 8;           // Exponent field width
-    localparam int MAN_W = 23;          // Mantissa fraction field width
-    localparam int SIG_W = 24;          // Significand width (1 implicit + 23 fraction)
-    localparam int PRD_W = 48;          // Full product width (2 × SIG_W)
-    localparam int CLZ_W = 6;           // clog2(48)=6 leading-zero count width
-    localparam int EXP9  = 9;           // 9-bit extended exponent for over/underflow detect
+    function automatic logic [34:0] fp_round(
+        input logic               sign,
+        input logic signed [10:0] e,
+        input logic        [26:0] mant,
+        input logic               sticky,
+        input logic        [1:0]  rm
+    );
+        logic        [26:0] m;
+        logic               st;
+        logic        [7:0]  exp_field;
+        logic signed [10:0] sh;
+        logic               g;
+        logic               rs;
+        logic               inexact;
+        logic               inc;
+        logic        [31:0] packed_r;
+        logic               ovf;
+        logic               to_inf;
+        logic        [31:0] res;
+        m  = mant;
+        st = sticky;
+        if (e < 11'sd1) begin
+            // Denormal: shift right by 1 - e, into the sticky bit
+            sh = 11'sd1 - e;
+            if (sh >= 11'sd27) begin
+                st = st | (|m);
+                m  = '0;
+            end else begin
+                st = st | (|(m & ~(27'h7FF_FFFF << sh[4:0])));
+                m  = m >> sh[4:0];
+            end
+            exp_field = 8'd0;
+        end else begin
+            exp_field = (e > 11'sd254) ? 8'd255 : e[7:0];
+        end
+        g       = m[2];
+        rs      = m[1] | m[0] | st;
+        inexact = g | rs;
+        case (rm)
+            2'd0:    inc = g & (rs | m[3]);           // nearest, ties to even
+            2'd1:    inc = 1'b0;                      // toward zero
+            2'd2:    inc = ~sign & inexact;           // toward +inf
+            default: inc =  sign & inexact;           // toward -inf
+        endcase
+        // {exponent, fraction} + increment: a carry out of the fraction bumps the
+        // exponent, and a denormal that rounds up to 2^-126 becomes exponent 1
+        packed_r = {1'b0, exp_field, m[25:3]} + 32'(inc);
+        ovf      = (e > 11'sd254) || (packed_r[30:23] == 8'hFF);
+        to_inf   = (rm == 2'd0) || ((rm == 2'd2) && !sign) || ((rm == 2'd3) && sign);
+        if (ovf)
+            res = to_inf ? {sign, 8'hFF, 23'h0} : {sign, 8'hFE, 23'h7F_FFFF};
+        else
+            res = {sign, packed_r[30:0]};
+        return {inexact | ovf, (e < 11'sd1) & inexact, ovf, res};
+    endfunction : fp_round
 
     //-----------------------------------------------------------------------------------
-    // Field Extraction
+    // Field extraction and classification
     //-----------------------------------------------------------------------------------
-    wire              sign_a = a[31];
-    wire              sign_b = b[31];
-    wire [EXP_W-1:0]  exp_a  = a[30:23];
-    wire [EXP_W-1:0]  exp_b  = b[30:23];
-    wire [MAN_W-1:0]  man_a  = a[22:0];
-    wire [MAN_W-1:0]  man_b  = b[22:0];
+    wire        sign_a = a[31];
+    wire        sign_b = b[31];
+    wire [7:0]  exp_a  = a[30:23];
+    wire [7:0]  exp_b  = b[30:23];
+    wire [22:0] man_a  = a[22:0];
+    wire [22:0] man_b  = b[22:0];
 
-    //-----------------------------------------------------------------------------------
-    // Special-Case Flags
-    //-----------------------------------------------------------------------------------
-    wire nan_a      = (exp_a == 8'hFF) && (man_a != 23'h0);
-    wire nan_b      = (exp_b == 8'hFF) && (man_b != 23'h0);
-    wire inf_a      = (exp_a == 8'hFF) && (man_a == 23'h0);
-    wire inf_b      = (exp_b == 8'hFF) && (man_b == 23'h0);
-    wire zero_a     = (exp_a == 8'h00) && (man_a == 23'h0);
-    wire zero_b     = (exp_b == 8'h00) && (man_b == 23'h0);
+    wire nan_a  = (exp_a == 8'hFF) && (man_a != 23'h0);
+    wire nan_b  = (exp_b == 8'hFF) && (man_b != 23'h0);
+    wire inf_a  = (exp_a == 8'hFF) && (man_a == 23'h0);
+    wire inf_b  = (exp_b == 8'hFF) && (man_b == 23'h0);
+    wire zero_a = (a[30:0] == 31'h0);
+    wire zero_b = (b[30:0] == 31'h0);
 
     wire is_invalid = nan_a | nan_b | (inf_a & zero_b) | (zero_a & inf_b);
     wire is_inf     = (inf_a | inf_b) & ~is_invalid;
-    wire is_zero_r  = (zero_a | zero_b) & ~is_invalid;
+    wire is_zero_r  = (zero_a | zero_b) & ~is_invalid & ~is_inf;
+    wire sign_res   = sign_a ^ sign_b;
+
+    // A denormal has exponent 1 and no implicit 1
+    wire [7:0]  eexp_a = (exp_a == 8'h00) ? 8'd1 : exp_a;
+    wire [7:0]  eexp_b = (exp_b == 8'h00) ? 8'd1 : exp_b;
+    wire [23:0] sig_a  = {(exp_a != 8'h00), man_a};
+    wire [23:0] sig_b  = {(exp_b != 8'h00), man_b};
 
     //-----------------------------------------------------------------------------------
-    // Result Sign
+    // Significand product (24 x 24 -> 48 bits)
     //-----------------------------------------------------------------------------------
-    wire sign_res = sign_a ^ sign_b;
-
-    //-----------------------------------------------------------------------------------
-    // Significands (24-bit: implicit leading 1 for normal numbers)
-    //-----------------------------------------------------------------------------------
-    wire [SIG_W-1:0] sig_a = {(exp_a != 8'h00) ? 1'b1 : 1'b0, man_a};
-    wire [SIG_W-1:0] sig_b = {(exp_b != 8'h00) ? 1'b1 : 1'b0, man_b};
-
-    //-----------------------------------------------------------------------------------
-    // Module Instantiation — fixed_point_add_subtract (exp_a + exp_b)
-    //-----------------------------------------------------------------------------------
-    wire [EXP9-1:0] exp_ab;
-
-    fixed_point_add_subtract
-    #(  //------------------------------------//----------------------------------------
-        // Parameters                         // Descriptions
-        //------------------------------------//----------------------------------------
-        .D              ( EXP9              )) // 9-bit extended exponent
-    u_exp_add                                  //----------------------------------------
-    (   //------------------------------------//----------------------------------------
-        // Inputs                             // Direction, Size & Descriptions
-        //------------------------------------//----------------------------------------
-        .subtract       ( 1'b0              ), // [I][1]   Addition
-        .a              ( {1'b0, exp_a}     ), // [I][9]   Biased exponent A
-        .b              ( {1'b0, exp_b}     ), // [I][9]   Biased exponent B
-        .ci             ( 1'b0              ), // [I][1]   No carry-in
-        .signed_unsigned( 1'b0              ), // [I][1]   Unsigned
-        //------------------------------------//----------------------------------------
-        // Outputs                            // Direction, Size & Descriptions
-        //------------------------------------//----------------------------------------
-        .c              ( exp_ab            ), // [O][9]   exp_a + exp_b
-        .co             (                   ));// [O][1]   (unused)
-
-    //-----------------------------------------------------------------------------------
-    // Module Instantiation — fixed_point_add_subtract (exp_ab − 127 bias correction)
-    //-----------------------------------------------------------------------------------
-    wire [EXP9-1:0] exp_sum;
-
-    fixed_point_add_subtract
-    #(  //------------------------------------//----------------------------------------
-        // Parameters                         // Descriptions
-        //------------------------------------//----------------------------------------
-        .D              ( EXP9              )) // 9-bit extended exponent
-    u_exp_sub_bias                             //----------------------------------------
-    (   //------------------------------------//----------------------------------------
-        // Inputs                             // Direction, Size & Descriptions
-        //------------------------------------//----------------------------------------
-        .subtract       ( 1'b1              ), // [I][1]   Subtraction (remove bias once)
-        .a              ( exp_ab            ), // [I][9]   exp_a + exp_b
-        .b              ( 9'd127            ), // [I][9]   IEEE 754 SP bias
-        .ci             ( 1'b0              ), // [I][1]   No borrow-in
-        .signed_unsigned( 1'b0              ), // [I][1]   Unsigned
-        //------------------------------------//----------------------------------------
-        // Outputs                            // Direction, Size & Descriptions
-        //------------------------------------//----------------------------------------
-        .c              ( exp_sum           ), // [O][9]   Biased result exponent
-        .co             (                   ));// [O][1]   (unused)
-
-    //-----------------------------------------------------------------------------------
-    // Module Instantiation — fixed_point_multiply (24×24 → 48-bit significand product)
-    //-----------------------------------------------------------------------------------
-    wire [PRD_W-1:0] product;
-
+    wire [47:0] product;
     fixed_point_multiply
-    #(  //------------------------------------//----------------------------------------
-        // Parameters                         // Descriptions
-        //------------------------------------//----------------------------------------
-        .D              ( SIG_W             ), // 24-bit significand operands
-        .R              ( PRD_W             )) // 48-bit full product
-    u_sig_mul                                  //----------------------------------------
-    (   //------------------------------------//----------------------------------------
-        // Inputs                             // Direction, Size & Descriptions
-        //------------------------------------//----------------------------------------
-        .a              ( sig_a             ), // [I][24]  Significand A
-        .b              ( sig_b             ), // [I][24]  Significand B
-        .signed_unsigned( 1'b0              ), // [I][1]   Unsigned multiply
-        //------------------------------------//----------------------------------------
-        // Outputs                            // Direction, Size & Descriptions
-        //------------------------------------//----------------------------------------
-        .c              ( product           ));// [O][48]  Full significand product
+    #(  .D               ( 24                ), // 24-bit significands
+        .R               ( 48                )) // 48-bit product
+    u_sig_mul
+    (   .a               ( sig_a             ), // [I][24]  Significand A
+        .b               ( sig_b             ), // [I][24]  Significand B
+        .signed_unsigned ( 1'b0              ), // [I][1]   Unsigned
+        .c               ( product           ));// [O][48]  Product
 
     //-----------------------------------------------------------------------------------
-    // Module Instantiation — fixed_point_count_leading_zeros (normalisation detection)
-    //
-    //   For normal inputs product is in [2^46, 2^48):
-    //     prod_lzc == 0 → bit 47 set → right-shift by 1, exp+1
-    //     prod_lzc == 1 → bit 46 set → already normalised
+    // Normalise and round
     //-----------------------------------------------------------------------------------
-    wire [CLZ_W-1:0] prod_lzc;
-
-    fixed_point_count_leading_zeros
-    #(  //------------------------------------//----------------------------------------
-        // Parameters                         // Descriptions
-        //------------------------------------//----------------------------------------
-        .D              ( PRD_W             ), // 48-bit product
-        .C              ( CLZ_W             )) // 6-bit count (clog2(48) = 6)
-    u_prod_clz                                 //----------------------------------------
-    (   //------------------------------------//----------------------------------------
-        // Inputs                             // Direction, Size & Descriptions
-        //------------------------------------//----------------------------------------
-        .a              ( product           ), // [I][48]  Product to inspect
-        //------------------------------------//----------------------------------------
-        // Outputs                            // Direction, Size & Descriptions
-        //------------------------------------//----------------------------------------
-        .c              ( prod_lzc          ));// [O][6]   Leading-zero count
+    logic [5:0]          lz;                         // leading zeros of the product
+    logic [47:0]         prod_n;
+    logic signed [10:0]  e_norm;
+    logic [34:0]         rnd;
+    always_comb begin : NORMALISE
+        lz = 6'd48;
+        for (int i = 0; i <= 47; i++)
+            if (product[i]) lz = 6'(47 - i);
+        prod_n = product << lz;
+        e_norm = 11'(eexp_a) + 11'(eexp_b) - 11'sd126 - 11'(lz);
+        rnd    = fp_round(sign_res, e_norm, prod_n[47:21], |prod_n[20:0], rm);
+    end : NORMALISE
 
     //-----------------------------------------------------------------------------------
-    // Combinational Logic — Normalise, Round (nearest-even), Pack
-    //
-    //   TODO: add full guard/round/sticky rounding; full denormal handling.
+    // Output mux (special cases first)
     //-----------------------------------------------------------------------------------
-    logic [MAN_W-1:0] man_norm;
-    logic             guard_bit;
-    logic [EXP9-1:0]  exp_norm;
-    logic [23:0]       man_rounded;
-    logic [EXP9-1:0]  exp_final;
-    logic [MAN_W-1:0] man_final;
-    logic [D-1:0]      result_normal;
-
-    always_comb begin : fp_mul_norm_round_pack
-        // Default: prod_lzc == 1 (bit 46 set — normalised)
-        man_norm  = product[45:23];
-        guard_bit = product[22];
-        exp_norm  = exp_sum;
-
-        if (prod_lzc == 6'd0) begin
-            man_norm  = product[46:24];
-            guard_bit = product[23];
-            exp_norm  = exp_sum + 9'd1;
-        end
-        // prod_lzc >= 2: denormal inputs — placeholder uses default above
-
-        // Round to nearest-even (TODO: full guard/round/sticky)
-        if (guard_bit && man_norm[0])
-            man_rounded = {1'b0, man_norm} + 24'd1;
-        else
-            man_rounded = {1'b0, man_norm};
-
-        if (man_rounded[23]) begin
-            exp_final = exp_norm + 9'd1;
-            man_final = man_rounded[23:1];
-        end else begin
-            exp_final = exp_norm;
-            man_final = man_rounded[22:0];
-        end
-
-        result_normal = {sign_res, exp_final[7:0], man_final};
-    end : fp_mul_norm_round_pack
-
-    //-----------------------------------------------------------------------------------
-    // Continuous Assignments — Output Mux (special cases take priority)
-    //-----------------------------------------------------------------------------------
-    assign result    = is_invalid ? 32'hFFC00000                   :
-                       is_inf     ? {sign_res, 8'hFF, 23'h0}       :
-                       is_zero_r  ? {sign_res, 31'h0}              :
-                                     result_normal;
-
-    assign overflow  = (~is_invalid) & (~is_inf)    & (exp_final >= 9'd255);
-    assign underflow = (~is_invalid) & (~is_zero_r) & (exp_final == 9'd0);
+    wire normal = ~is_invalid & ~is_inf & ~is_zero_r;
+    assign result    = is_invalid ? 32'hFFC0_0000            :
+                       is_inf     ? {sign_res, 8'hFF, 23'h0} :
+                       is_zero_r  ? {sign_res, 31'h0}        :
+                                    rnd[31:0];
+    assign overflow  = normal & rnd[32];
+    assign underflow = normal & rnd[33];
     assign invalid   = is_invalid;
 
 endmodule : floating_point_multiply

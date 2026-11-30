@@ -26,6 +26,8 @@
 //   T6: NaN  / 1.0 → invalid=1       (NaN propagation)
 //   T7: 0.0  / 1.0 = 0.0            (zero numerator)
 //   T8: Inf  / Inf → invalid=1       (IEEE 754 indeterminate)
+//   TREF: reference vectors from tools/gen_fp_vectors.py (all rounding modes,
+//         denormals, overflow, zeros, specials), result and flags exact
 //---------------------------------------------------------------------------------------
 `default_nettype none
 `timescale 1ns/1ps
@@ -50,6 +52,7 @@ module floating_point_divide_tb;
     //-----------------------------------------------------------------------------------
     // DUT I/O
     //-----------------------------------------------------------------------------------
+    logic [1:0]  rm = 2'd0;               // FCSR.RM: 0 nearest-even (the directed tests)
     logic [31:0] a = '0;
     logic [31:0] b = '0;
     wire  [31:0] result;
@@ -65,12 +68,18 @@ module floating_point_divide_tb;
     int fail_count = 0;
 
     //-----------------------------------------------------------------------------------
+    // Reference vectors (BUG-066): NVEC, vec[] and load_vectors()
+    //-----------------------------------------------------------------------------------
+    `include "floating_point_divide_vectors.svh"
+
+    //-----------------------------------------------------------------------------------
     // DUT
     //-----------------------------------------------------------------------------------
     floating_point_divide
     #(  .D ( 32 ))
     u_dut
-    (   .a           ( a           ),
+    (   .rm          ( rm          ),
+        .a           ( a           ),
         .b           ( b           ),
         .result      ( result      ),
         .overflow    ( overflow    ),
@@ -177,6 +186,37 @@ module floating_point_divide_tb;
         $display("--- T8: +Inf / +Inf -> invalid ---");
         a = FP_POS_INF; b = FP_POS_INF; #10ns;
         check_result("T8_inf_div_inf", result, 32'hX, 1'b1, 1'b0);
+
+        // ------------------------------------------------------------------
+        // TREF: reference vectors from tools/gen_fp_vectors.py (exact rational
+        // reference): all four rounding modes, ties, denormal operands and
+        // results, overflow, zeros and specials. Result and flags must match
+        // exactly (BUG-066).
+        // ------------------------------------------------------------------
+        $display("--- TREF: %0d reference vectors ---", NVEC);
+        begin : REFERENCE
+            int ref_fail = 0;
+            load_vectors();
+            for (int i = 0; i < NVEC; i++) begin
+                rm = vec[i][101:100];
+                a  = vec[i][99:68];
+                b  = vec[i][67:36];
+                #10ns;
+                if (result !== vec[i][35:4] || {invalid, overflow, underflow, div_by_zero} !== vec[i][3:0]) begin
+                    if (ref_fail < 10)
+                        $display("[FAIL] TREF #%0d: rm=%0d %08h / %08h = %08h flags %b, expected %08h flags %b",
+                                 i, rm, a, b, result, {invalid, overflow, underflow, div_by_zero}, vec[i][35:4], vec[i][3:0]);
+                    ref_fail++;
+                end
+            end
+            if (ref_fail == 0) begin
+                $display("[PASS] TREF_reference : %0d vectors exact", NVEC);
+                pass_count++;
+            end else begin
+                $display("[FAIL] TREF_reference : %0d of %0d vectors wrong", ref_fail, NVEC);
+                fail_count++;
+            end
+        end : REFERENCE
 
         // ------------------------------------------------------------------
         // Summary

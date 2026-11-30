@@ -57,13 +57,17 @@
 //
 // ── Exception Flag Semantics ─────────────────────────────────────────────────────────
 //
-//   overflow    — Active when the selected operation yields a result exceeding
-//                 the maximum finite IEEE 754 SP value (≈ 3.4 × 10^38).
-//                 Always 0 for FP_CMP.
+//   overflow    — Active when the result rounded with unbounded exponent is 2^128 or
+//                 more; the result is then inf, or the largest finite value when rm
+//                 rounds toward zero for its sign. Always 0 for FP_CMP.
 //
-//   underflow   — Active when the selected operation yields a denormal or zero
-//                 result due to magnitude falling below 2^−126.
-//                 Always 0 for FP_CMP.
+//   underflow   — Active when the exact result is tiny (below 2^−126 in magnitude,
+//                 non-zero) before rounding and the result is inexact; the result is
+//                 a correctly rounded denormal or zero. Always 0 for FP_CMP.
+//
+//   ADD, SUB, MUL and DIV are correctly rounded in the mode rm (FCSR.RM: 0 nearest
+//   even, 1 toward zero, 2 toward +inf, 3 toward -inf), with denormal operands and
+//   results (BUG-066).
 //
 //   invalid     — Active when the selected operation is undefined:
 //                 NaN input, Inf − Inf, Inf * 0, 0 / 0, Inf / Inf.
@@ -85,6 +89,7 @@ module floating_point
     // Inputs                           // Descriptions
     //----------------------------------//---------------------------------------------
     input  wire [2:0]   op,             // Operation selector (FP_ADD/SUB/MUL/DIV/CMP)
+    input  wire [1:0]   rm,             // Rounding mode (FCSR.RM): 0 RN, 1 RZ, 2 RP, 3 RM
     input  wire [D-1:0] a,              // Operand A (IEEE 754 SP)
     input  wire [D-1:0] b,              // Operand B (IEEE 754 SP)
     //----------------------------------//---------------------------------------------
@@ -184,6 +189,7 @@ module floating_point
         // Inputs                             // Direction, Size & Descriptions
         //------------------------------------//----------------------------------------
         .subtract       ( op[0]             ), // [I][1]   0=add, 1=subtract (op LSB)
+        .rm             ( rm                ), // [I][2]   Rounding mode
         .a              ( a                 ), // [I][D]   Operand A (IEEE 754 SP)
         .b              ( b                 ), // [I][D]   Operand B (IEEE 754 SP)
         //------------------------------------//----------------------------------------
@@ -206,6 +212,7 @@ module floating_point
     (   //------------------------------------//----------------------------------------
         // Inputs                             // Direction, Size & Descriptions
         //------------------------------------//----------------------------------------
+        .rm             ( rm                ), // [I][2]   Rounding mode
         .a              ( a                 ), // [I][D]   Multiplicand A (IEEE 754 SP)
         .b              ( b                 ), // [I][D]   Multiplier   B (IEEE 754 SP)
         //------------------------------------//----------------------------------------
@@ -228,6 +235,7 @@ module floating_point
     (   //------------------------------------//----------------------------------------
         // Inputs                             // Direction, Size & Descriptions
         //------------------------------------//----------------------------------------
+        .rm             ( rm                ), // [I][2]   Rounding mode
         .a              ( a                 ), // [I][D]   Dividend  (IEEE 754 SP)
         .b              ( b                 ), // [I][D]   Divisor   (IEEE 754 SP)
         //------------------------------------//----------------------------------------

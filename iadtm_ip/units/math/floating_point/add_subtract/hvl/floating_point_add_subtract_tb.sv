@@ -30,8 +30,10 @@
 //        1.0 - 1.5 = -0.5 and 1.5 - 1.0 = 0.5 (equal exponents, either order),
 //        -1.0 + -1.0 = -2.0, 3.0 - 3.0 = +0 exactly, 0.75 + 0.75 = 1.5
 //   T16: 4000 random sums and differences (exponents 100-154, both signs) against the
-//        simulator's double arithmetic rounded to single: within 1 ulp (this unit
-//        truncates; round to nearest is a TODO), same sign.
+//        simulator's double arithmetic rounded to single (53 >= 2*24+2 bits, so that
+//        is the correctly rounded single result): exact (BUG-066).
+//   TREF: reference vectors from tools/gen_fp_vectors.py (all rounding modes,
+//        denormals, overflow, ties, zeros, specials), result and flags exact.
 //---------------------------------------------------------------------------------------
 `default_nettype none
 `timescale 1ns/1ps
@@ -57,6 +59,7 @@ module floating_point_add_subtract_tb;
     // DUT I/O
     //-----------------------------------------------------------------------------------
     logic        subtract = 1'b0;
+    logic [1:0]  rm       = 2'd0;          // FCSR.RM: 0 nearest-even (the directed tests)
     logic [31:0] a        = '0;
     logic [31:0] b        = '0;
     wire  [31:0] result;
@@ -71,12 +74,18 @@ module floating_point_add_subtract_tb;
     int fail_count = 0;
 
     //-----------------------------------------------------------------------------------
+    // Reference vectors (BUG-066): NVEC, vec[] and load_vectors()
+    //-----------------------------------------------------------------------------------
+    `include "floating_point_add_subtract_vectors.svh"
+
+    //-----------------------------------------------------------------------------------
     // DUT
     //-----------------------------------------------------------------------------------
     floating_point_add_subtract
     #(  .D ( 32 ))
     u_dut
     (   .subtract ( subtract ),
+        .rm       ( rm       ),
         .a        ( a        ),
         .b        ( b        ),
         .result   ( result   ),
@@ -252,7 +261,7 @@ module floating_point_add_subtract_tb;
                 rr = subtract ? (ra - rb) : (ra + rb);
                 expect_bits = real_to_sp(rr);
                 ulps = int'(result[30:0]) - int'(expect_bits[30:0]);
-                if (rr == 0.0 || result[31] !== expect_bits[31] || ulps > 1 || ulps < -1) begin
+                if (rr == 0.0 || result !== expect_bits) begin
                     if (rnd_fail < 10)
                         $display("[FAIL] T16 #%0d: %08h %s %08h = %08h, expected %08h (%0d ulp)",
                                  i, a, subtract ? "-" : "+", b, result, expect_bits, ulps);
@@ -260,13 +269,45 @@ module floating_point_add_subtract_tb;
                 end
             end
             if (rnd_fail == 0) begin
-                $display("[PASS] T16_random : 4000 within 1 ulp");
+                $display("[PASS] T16_random : 4000 exact");
                 pass_count++;
             end else begin
-                $display("[FAIL] T16_random : %0d of 4000 off by more than 1 ulp", rnd_fail);
+                $display("[FAIL] T16_random : %0d of 4000 not correctly rounded", rnd_fail);
                 fail_count++;
             end
         end : RANDOM
+
+        // ------------------------------------------------------------------
+        // TREF: reference vectors from tools/gen_fp_vectors.py (exact rational
+        // reference): all four rounding modes, ties, denormal operands and
+        // results, overflow, zeros and specials. Result and flags must match
+        // exactly (BUG-066).
+        // ------------------------------------------------------------------
+        $display("--- TREF: %0d reference vectors ---", NVEC);
+        begin : REFERENCE
+            int ref_fail = 0;
+            load_vectors();
+            for (int i = 0; i < NVEC; i++) begin
+                subtract = vec[i][104];
+                rm = vec[i][101:100];
+                a  = vec[i][99:68];
+                b  = vec[i][67:36];
+                #10ns;
+                if (result !== vec[i][35:4] || {invalid, overflow, underflow} !== vec[i][3:1]) begin
+                    if (ref_fail < 10)
+                        $display("[FAIL] TREF #%0d: rm=%0d %08h +/- %08h = %08h flags %b, expected %08h flags %b",
+                                 i, rm, a, b, result, {invalid, overflow, underflow}, vec[i][35:4], vec[i][3:1]);
+                    ref_fail++;
+                end
+            end
+            if (ref_fail == 0) begin
+                $display("[PASS] TREF_reference : %0d vectors exact", NVEC);
+                pass_count++;
+            end else begin
+                $display("[FAIL] TREF_reference : %0d of %0d vectors wrong", ref_fail, NVEC);
+                fail_count++;
+            end
+        end : REFERENCE
 
         // ------------------------------------------------------------------
         // Summary

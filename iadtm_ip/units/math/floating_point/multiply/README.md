@@ -18,6 +18,7 @@ multiplication. It computes `result = a * b`.
 
 | Port        | Direction | Width | Description                        |
 |-------------|-----------|-------|------------------------------------|
+| `rm`        | Input     | 2     | Rounding mode (FCSR.RM): 0 nearest-even, 1 toward zero, 2 toward +inf, 3 toward -inf |
 | `a`         | Input     | `D`   | Operand A (IEEE 754 SP)            |
 | `b`         | Input     | `D`   | Operand B (IEEE 754 SP)            |
 | `result`    | Output    | `D`   | IEEE 754 SP product                |
@@ -29,14 +30,24 @@ multiplication. It computes `result = a * b`.
 
 ```
 1. sign_res = sign_a XOR sign_b
-2. E_res = E_a + E_b - 127  (9-bit to detect overflow)
-3. sig_a = {1, man_a},  sig_b = {1, man_b}  (24-bit significands)
-4. product = sig_a * sig_b  (48-bit)
-5. Normalise: bit47 set → shift right; E_res++
-6. Round:    up when the guard bit and the LSB are both set; no round or sticky
-             bit, so not round-to-nearest-even (`BUG-066`)
-7. Pack {sign_res, E_res[7:0], man[22:0]}
+2. sig = {1, man} (or {0, man} with exponent 1 for a denormal), 24 bits each
+3. product = sig_a * sig_b  (48-bit, fixed_point_multiply)
+4. Normalise: shift left until bit 47 is 1 (more than one place only for a
+   denormal operand); E = E_a + E_b - 127 + 1 - shift, any value
+5. Round:    fp_round on product[47:21] with sticky = |product[20:0], in mode rm
 ```
+
+`fp_round`, the rounding stage, is the same function in the add/subtract, multiply
+and divide units (keep the three in step): it rounds a 27-bit significand (24 bits,
+guard, round) and a sticky bit in mode `rm`, gives a correctly rounded denormal when
+the exponent is below 1, and on overflow gives inf, or the largest finite value when
+the mode rounds toward zero for that sign. `overflow`: the result rounded with
+unbounded exponent is 2^128 or more. `underflow`: tiny before rounding (below 2^-126)
+and inexact. An invalid operation gives `0xFFC00000`.
+
+`hvl/floating_point_multiply_tb.sv` runs 8 directed cases and 2,000 reference
+vectors from `../tools/gen_fp_vectors.py` (all rounding modes, exact ties, denormals,
+overflow), result and flags exact (`BUG-066`).
 
 ## Build
 

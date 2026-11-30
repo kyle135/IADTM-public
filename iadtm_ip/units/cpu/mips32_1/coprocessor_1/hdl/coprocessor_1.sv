@@ -111,8 +111,9 @@
 //   3. [DONE] CVT.W.S, CVT.S.W, ABS.S, NEG.S, MOV.S, SQRT.S (this commit).
 //   4. [DONE] LWC1/SWC1: load/store FPR via data_memory.
 //   5. [DONE] BC1T/BC1F: branch on cp1_fcc[cc] in RD-stage branch decoder.
-//   6. Full IEEE 754 rounding: guard/round/sticky in floating_point sub-units
-//      and round-to-nearest-even / etc. in fp_sqrt and CVT.W.S.
+//   6. IEEE 754 rounding: [DONE] guard/round/sticky in FCSR.RM in the floating_point
+//      sub-units (ADD/SUB/MUL/DIV, BUG-066); fp_sqrt and fp_convert still round toward
+//      zero.
 //   7. Exception propagation: cp1_fp_except → CP0.Cause.FPE → exception PC.
 //   8. [DONE] MFHC1/MTHC1 upper-half move path (fpr_hi bank).
 //---------------------------------------------------------------------------------------
@@ -270,6 +271,7 @@ module coprocessor_1
         // Inputs                             // Direction, Size & Descriptions
         //------------------------------------//----------------------------------------
         .op             ( cp1_fp_op[2:0]    ), // [I][3]   ADD/SUB/MUL/DIV/CMP slot
+        .rm             ( fcsr[CP1_FCSR_RM_MSB:CP1_FCSR_RM_LSB] ), // [I][2] FCSR.RM (BUG-066)
         .a              ( fpr_a_dat         ), // [I][D]   FPR[fs] — operand A
         .b              ( fpr_b_dat         ), // [I][D]   FPR[ft] — operand B
         //------------------------------------//----------------------------------------

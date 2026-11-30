@@ -20,6 +20,7 @@ when `subtract=1` it computes `result = a - b`.
 | Port        | Direction | Width   | Description                        |
 |-------------|-----------|---------|-------------------------------------|
 | `subtract`  | Input     | 1       | 0 = add, 1 = subtract              |
+| `rm`        | Input     | 2       | Rounding mode (FCSR.RM): 0 nearest-even, 1 toward zero, 2 toward +inf, 3 toward -inf |
 | `a`         | Input     | `D`     | Operand A (IEEE 754 SP)            |
 | `b`         | Input     | `D`     | Operand B (IEEE 754 SP)            |
 | `result`    | Output    | `D`     | IEEE 754 SP result                 |
@@ -30,28 +31,46 @@ when `subtract=1` it computes `result = a - b`.
 ## Algorithm
 
 ```
-1. Extract:  sign[31], exp[30:23], mantissa[22:0]
+1. Extract:  sign[31], exp[30:23], mantissa[22:0]; a denormal has exponent 1 and
+             no implicit 1
 2. Classify: NaN (E=0xFF, M!=0), Inf (E=0xFF, M=0), Zero (E=0, M=0)
-3. Order:   the larger magnitude {exponent, fraction} is the minuend, so a
+3. Order:    the larger magnitude {exponent, fraction} is the minuend, so a
              subtraction never borrows; the result takes its sign
-4. Align:    shift the smaller mantissa right by |E_a - E_b| (2 extra low bits)
-5. Add/Sub:  26-bit mantissa addition; a carry out becomes the new leading 1
-6. Normalise: count leading zeros; shift left; adjust exponent; exact zero gives +0
-7. Round:    truncate (no sticky bit yet), so results are within 1 ulp of
-             round-to-nearest-even (`BUG-066`)
-8. Pack:     {sign, exp[7:0], mantissa[22:0]}
+4. Align:    extend both significands by guard, round and sticky (27 bits) and
+             shift the smaller right by |E_a - E_b|; shifted-out bits go to sticky
+5. Add/Sub:  28 bits with the carry
+6. Normalise: a carry shifts right 1 (keeping the sticky); otherwise shift left to
+             bring the leading 1 to bit 26. An exact zero is +0 (-0 for two -0
+             operands, or for opposite signs when rm rounds toward -inf)
+7. Round:    fp_round in mode rm (below)
 ```
 
-Denormal results and exponent underflow are not handled; the bench keeps operands
-in the normal range.
+`fp_round`, the rounding stage, is the same function in the add/subtract, multiply
+and divide units (keep the three in step): it rounds a 27-bit significand (24 bits,
+guard, round) and a sticky bit in mode `rm`, gives a correctly rounded denormal when
+the exponent is below 1, and on overflow gives inf, or the largest finite value when
+the mode rounds toward zero for that sign. `overflow`: the result rounded with
+unbounded exponent is 2^128 or more. `underflow`: tiny before rounding (below 2^-126)
+and inexact. An invalid operation gives `0xFFC00000`.
 
 ## Verification
 
 `make verilator_all` runs `hvl/floating_point_add_subtract_tb.sv`: 15 directed cases
 (signs, zeros, infinities, NaN, the carry into the exponent, equal-exponent
-subtraction in either order, exact cancellation) and 4,000 random sums and
-differences checked against the simulator's double arithmetic rounded to single,
-within 1 ulp. It exits non-zero on any failure.
+subtraction in either order, exact cancellation); 4,000 random sums and differences
+checked against the simulator's double arithmetic rounded to single (53 >= 2*24+2
+bits, so that is the correctly rounded result), exactly; and 3,000 reference vectors
+(`hvl/floating_point_add_subtract_vectors.svh`, written by `../tools/gen_fp_vectors.py`
+from an exact rational reference) in all four rounding modes, with ties, denormal
+operands and results, overflow, zeros and specials, result and flags exact. It exits
+non-zero on any failure.
+
+2026-11-30 (`BUG-066`): the unit truncated, mishandled denormal operands (exponent 0
+instead of 1), wrapped on overflow and on denormal results, and ignored the rounding
+mode. `../tools/fp_model.py`, a bit-level Python model of the new datapath, matches
+the exact reference in 200,000 cases per operation in all rounding modes and numpy's
+float32 in 1,000,000 per operation, and every planted rounding bug it was tried with
+fails it.
 
 2026-11-19 (`BUG-050`): the carry case packed the carry bit as the top fraction bit
 and skipped bit 23, so 1.0 + 1.0 gave 3.0 (`ADD.S` in `mips32_1`); the operand order

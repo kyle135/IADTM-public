@@ -78,8 +78,9 @@ FCC[0] (23), Cause (17-12), Enable (11-7), Flags (6-2) and RM (1-0); the field
 constants are in [`hdl/coprocessor_1_hdl_pkg.sv`](hdl/coprocessor_1_hdl_pkg.sv). CTC1
 writes the whole register. An arithmetic instruction sets Cause to its V, Z, O and U
 results and ORs them into Flags; E and I are never set. `C.cond.S` sets or clears its
-FCC bit. RM is stored but not used: the arithmetic does not round to nearest
-(`BUG-066`).
+FCC bit. RM selects the rounding of `ADD.S`, `SUB.S`, `MUL.S` and `DIV.S`, which are
+correctly rounded with denormal operands and results; `SQRT.S`, `CVT.S.W` and
+`CVT.W.S` still round toward zero whatever RM holds (`BUG-066`).
 
 ## 5. Instruction Taxonomy and Staged Enablement
 
@@ -113,7 +114,8 @@ paths through `u_fp_convert` the same multicycle allowance as `u_floating_point`
 ### Stage D (expanded IEEE behavior)
 
 1. DIV.S (done), SQRT.S (done)
-2. guard/round/sticky rounding under FCSR.RM, and denormal operands (`BUG-066`)
+2. guard/round/sticky rounding under FCSR.RM and denormals: done for ADD/SUB/MUL/DIV
+   in `floating_point`; SQRT.S, CVT.S.W and CVT.W.S still round toward zero (`BUG-066`)
 3. the E (unimplemented) and I (inexact) Cause bits
 4. double precision (`.D` formats on even/odd FPR pairs)
 
@@ -189,15 +191,15 @@ This keeps verification modular and easier to debug.
 
 ## 10. Known Gaps
 
-1. no IEEE 754 rounding: `ADD.S`/`SUB.S` truncate, `MUL.S`/`DIV.S` round on the guard
-   bit only, FCSR.RM is ignored, and denormal operands are not handled (`BUG-066`)
+1. `SQRT.S`, `CVT.S.W` and `CVT.W.S` round toward zero whatever FCSR.RM holds
+   (`BUG-066`; `ADD.S`, `SUB.S`, `MUL.S` and `DIV.S` are correctly rounded in RM)
 2. the E and I Cause/Flags bits are never set
 3. no double precision: no `.D` formats; MTHC1/MFHC1 move the high lane only
 
 ## 11. Implementation Roadmap
 
-1. Guard/round/sticky rounding under FCSR.RM and denormal handling, with exact
-   comparison against an IEEE reference (`BUG-066`)
+1. FCSR.RM rounding for SQRT.S and the conversions (`BUG-066`; the arithmetic's
+   reference model and vectors are in `math/floating_point/tools/`)
 2. Inexact and unimplemented-operation flags
 3. Double-precision register pair policy and `.D` operations, with tests
 
