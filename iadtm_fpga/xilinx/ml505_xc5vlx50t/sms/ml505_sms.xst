@@ -1,0 +1,13 @@
+run
+-ifn ml505_sms.prj
+-ifmt mixed
+-ofn ml505_sms.ngc
+-ofmt NGC
+-p xc5vlx50t-1-ff1136
+-top ml505_sms_top
+-opt_mode Speed
+-opt_level 1
+-iobuf YES
+-keep_hierarchy No
+-equivalent_register_removal NO
+-rom_style Block

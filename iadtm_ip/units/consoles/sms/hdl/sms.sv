@@ -52,7 +52,8 @@
 `default_nettype none
 module sms #(
     parameter int ROM_DEPTH = 524288,
-    parameter int ROM_ADDR_BITS = 19
+    parameter int ROM_ADDR_BITS = 19,
+    parameter int CPU_DIV = 14                  // i_clk cycles per CPU clock (50 MHz / 14 = 3.571 MHz)
 )
 (   //------------------------------------------//---------------------------------------
     // Clocks and resets                        // Descriptions
@@ -82,13 +83,29 @@ module sms #(
     output wire         o_sd_cs_n,              // SD SPI chip select (active-low)
     input  wire         i_sd_miso,              // SD SPI card-out/controller-in
     output wire         o_sd_clk                // SD SPI clock
+`ifdef SMS_EXTERNAL_ROM
+    //------------------------------------------//---------------------------------------
+    // Cartridge ROM on the board (SMS_EXTERNAL_ROM) // Descriptions
+    //------------------------------------------//---------------------------------------
+    ,output wire [18:0] o_ext_rom_adr,          // ROM byte address (after the Sega mapper)
+    input  wire [7:0]   i_ext_rom_rdat          // ROM byte at o_ext_rom_adr
+`endif
+`ifdef SMS_EXTERNAL_PAD
+    //------------------------------------------//---------------------------------------
+    // Controller from the board (SMS_EXTERNAL_PAD) // Descriptions
+    //------------------------------------------//---------------------------------------
+    ,input  wire [7:0]  i_pad1_n,               // Port $DC byte (0 = pressed): [0] Up [1] Down
+                                                // [2] Left [3] Right [4] Button 1 [5] Button 2
+                                                // [6] P2 Up [7] P2 Down
+    input  wire         i_pause_n               // Pause button (NMI, active low)
+`endif
 );
 
     //-----------------------------------------------------------------------------------
     // Local nets
     //-----------------------------------------------------------------------------------
     // Clock divider for CPU clock (~3.58 MHz)  //---------------------------------------
-    reg  [ 2:0] r_div_cnt    = 3'd0;            // 3-bit clock divider counter
+    reg  [ 3:0] r_div_cnt    = 4'd0;            // Clock divider counter (0 .. CPU_DIV-1)
     reg         r_cpu_clk    = 1'b0;            // CPU clock output
     reg  [ 1:0] r_rst_n_sync = 2'b00;           // Synchronized CPU reset (active-low)
     reg  [24:0] r_heartbeat  = 25'd0;           // Heartbeat counter for LED toggling
@@ -168,7 +185,11 @@ module sms #(
     // Board keys are active-low (0 = pressed) -- the same convention as real SMS
     // $DC/$DD -- so pass them straight through. Low nibble = P1 up/down/left/right;
     // upper nibble (P1 buttons, P2 up/down) tied to 1 = released.
+`ifdef SMS_EXTERNAL_PAD
+    assign w_joypad1_state = i_pad1_n;
+`else
     assign w_joypad1_state = {6'b111111, i_ckey[1], i_ckey[0]};
+`endif
     assign w_joypad2_state = 8'hFF;
     // Board LEDs are active-low.                       //-------------------------------
     assign o_leds[0] = ~r_heartbeat[24];                // LED0: heartbeat blink (~0.1 Hz)
@@ -196,15 +217,17 @@ module sms #(
     // the closest integer division to the 3.579545 MHz NTSC Z80A rate.
     always_ff @(posedge i_clk, negedge i_rst_n) begin : CLK_DIVIDER
         if (!i_rst_n) begin
-            r_div_cnt <= 3'd0;
+            r_div_cnt <= 4'd0;
             r_cpu_clk <= 1'b0;
         end
-        else if (r_div_cnt == 3'd6) begin
-            r_div_cnt <= 3'd0;
-            r_cpu_clk <= ~r_cpu_clk;
-        end
         else begin
-            r_div_cnt <= r_div_cnt + 3'd1;
+            // Low for the first CPU_DIV/2 counts, high for the rest (an odd CPU_DIV
+            // gives the longer half high); CPU_DIV = 14 is the 7-low, 7-high waveform.
+            r_div_cnt <= (r_div_cnt == 4'(CPU_DIV - 1)) ? 4'd0 : r_div_cnt + 4'd1;
+            if (r_div_cnt == 4'(CPU_DIV / 2 - 1))
+                r_cpu_clk <= 1'b1;
+            else if (r_div_cnt == 4'(CPU_DIV - 1))
+                r_cpu_clk <= 1'b0;
         end
     end : CLK_DIVIDER
 
@@ -251,7 +274,11 @@ module sms #(
         //-----------------------------------------//------------------------------------
         .i_wait_n           ( 1'b1              ), // [ 1] WAIT inactive
         .i_int_n            ( w_cpu_int_n       ), // [ 1] INT input
+`ifdef SMS_EXTERNAL_PAD
+        .i_nmi_n            ( i_pause_n         ), // [ 1] Pause button
+`else
         .i_nmi_n            ( 1'b1              ), // [ 1] NMI inactive
+`endif
         .i_busrq_n          ( 1'b1              ), // [ 1] BUSRQ inactive
         .i_dat              ( w_cpu_dat_i       ), // [ 8] Read data bus
         .o_dat              ( w_cpu_dat_o       ), // [ 8] Write data bus
@@ -302,7 +329,12 @@ module sms #(
         .o_vdp_wdata        ( w_vdp_wdata       ), // [ 8] VDP write data
         .o_psg_wr           ( w_psg_wr          ), // [ 1] PSG write pulse
         .o_psg_wdata        ( w_psg_wdata       ), // [ 8] PSG write data
-        .o_cpu_int_n        ( w_map_int_n       ));// [ 1] INT passthrough from VDP int_n
+        .o_cpu_int_n        ( w_map_int_n       ) // [ 1] INT passthrough from VDP int_n
+`ifdef SMS_EXTERNAL_ROM
+        ,.o_ext_rom_adr     ( o_ext_rom_adr     ), // [19] ROM byte address
+        .i_ext_rom_rdat     ( i_ext_rom_rdat    )  // [ 8] ROM byte
+`endif
+        );
 
     sms_psg u_sms_psg
     (   //-----------------------------------------//------------------------------------
@@ -372,7 +404,14 @@ module sms #(
         .o_reg9             ( w_vdp_reg9        ), // [ 8] VDP register 9
         .o_reg10            ( w_vdp_reg10       ));// [ 8] VDP register 10
 
+    // Under XILINX_ISE the Basys 2's 1-bit stub renderer (sms_vdp_render_ise) is used
+    // unless SMS_FULL_RENDER asks for the Mode-4 renderer (the ML505 image).
 `ifdef XILINX_ISE
+`ifndef SMS_FULL_RENDER
+`define SMS_RENDER_STUB
+`endif
+`endif
+`ifdef SMS_RENDER_STUB
     sms_vdp_render_ise u_sms_vdp_render
 `else
     sms_vdp_render u_sms_vdp_render

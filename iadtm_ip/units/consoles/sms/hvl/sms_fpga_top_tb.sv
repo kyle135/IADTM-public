@@ -383,7 +383,9 @@ module sms_fpga_top_tb;
                 seen_status_ovr = 1'b1;
             if (dut.u_sms_vdp_regs.r_status_col == 1'b1)
                 seen_status_col = 1'b1;
-            if (((dut.w_vdp_ctrl_rdata & expect_status_bus_mask[7:0]) == expect_status_bus_value_bits[7:0]))
+            // The live status flags (the ctrl port itself shows the byte the last read latched)
+            if ((({dut.u_sms_vdp_regs.r_status_vblank, dut.u_sms_vdp_regs.r_status_ovr,
+                   dut.u_sms_vdp_regs.r_status_col, 5'b0} & expect_status_bus_mask[7:0]) == expect_status_bus_value_bits[7:0]))
                 seen_status_bus_value_match = 1'b1;
             if (dut.w_vdp_ctrl_rd == 1'b1) begin
                 seen_any_status_read = 1'b1;

@@ -124,6 +124,13 @@ module sms_cpu_map
     output wire        o_psg_wr,               // PSG write pulse
     output wire [7:0]  o_psg_wdata,            // PSG write data
     output wire        o_cpu_int_n             // CPU interrupt output (active-low)
+`ifdef SMS_EXTERNAL_ROM
+    //------------------------------------------//---------------------------------------
+    // Cartridge ROM on the board (SMS_EXTERNAL_ROM) // Descriptions
+    //------------------------------------------//---------------------------------------
+    ,output wire [18:0] o_ext_rom_adr,         // ROM byte address (after the Sega mapper)
+    input  wire [7:0]   i_ext_rom_rdat         // ROM byte at o_ext_rom_adr
+`endif
 );
 
     //-----------------------------------------------------------------------------------
@@ -134,7 +141,9 @@ module sms_cpu_map
     //-----------------------------------------------------------------------------------
     // Local nets
     //-----------------------------------------------------------------------------------
+`ifndef SMS_EXTERNAL_ROM
     logic [ 7:0] r_cart_rom [0:ROM_DEPTH-1];    // Cartridge ROM image
+`endif
     wire  [ 7:0] r_wram_rdata;                  // Registered WRAM read data
     // Mapper and I/O registers                 //---------------------------------------
     logic [ 7:0] r_mapper_ram_ctrl;             // Mapper RAM control register
@@ -251,6 +260,21 @@ module sms_cpu_map
     // never be banked out. The page field is 5 bits, so at most 32 x 16 KB = 512 KB
     // of ROM is reachable regardless of ROM_DEPTH.
     // Out-of-range physical addresses return 8'hFF.
+`ifdef SMS_EXTERNAL_ROM
+    // SMS_EXTERNAL_ROM: the same mapping as f_cart_rom_byte, as a continuous
+    // address out to the board's ROM; its byte comes back on i_ext_rom_rdat. The
+    // board decides what lies past the cartridge's size (mirrors, for a loader that
+    // repeats the image).
+    assign o_ext_rom_adr = (i_cpu_addr < 16'h0400) ? {9'b0, i_cpu_addr[9:0]} :
+                           (i_cpu_addr < 16'h4000) ? {r_mapper_slot0[4:0], i_cpu_addr[13:0]} :
+                           (i_cpu_addr < 16'h8000) ? {r_mapper_slot1[4:0], i_cpu_addr[13:0]} :
+                                                     {r_mapper_slot2[4:0], i_cpu_addr[13:0]};
+
+    function automatic [7:0] f_cart_rom_byte;
+        input [15:0] i_addr;
+        f_cart_rom_byte = i_ext_rom_rdat;
+    endfunction
+`else
     function automatic [7:0] f_cart_rom_byte;
         input [15:0] i_addr;
         // Sega mapper: first 1 KB always from page 0; slots select 16 KB pages.
@@ -266,6 +290,9 @@ module sms_cpu_map
         end
     endfunction
 
+`endif
+
+`ifndef SMS_EXTERNAL_ROM
     initial begin : CART_ROM_INIT
 `ifndef SYNTHESIS
         for (r_rom_idx = 0; r_rom_idx < ROM_DEPTH; r_rom_idx = r_rom_idx + 1) begin
@@ -285,6 +312,7 @@ module sms_cpu_map
         end
 `endif
     end : CART_ROM_INIT
+`endif
 
     // CPU read mux behavior
     // =====================

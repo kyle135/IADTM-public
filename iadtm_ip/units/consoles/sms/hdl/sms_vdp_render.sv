@@ -229,6 +229,19 @@ module sms_vdp_render
     logic [ 7:0] r_spr_row [0:7];            // Pixel row within tile (y - sy - 1)
     logic        r_spr_valid [0:7];          // Active-line validity bit per sprite slot
     logic [ 7:0] r_prev_sms_y;               // Previous SMS Y used for new-line detect
+    // Sprite evaluation (one SAT entry per clock, in the blanking before each SMS line)
+    logic [ 7:0] r_stg_x [0:7];              // Staged sprite X for the next SMS line
+    logic [ 7:0] r_stg_tile [0:7];           // Staged sprite tile number for the next SMS line
+    logic [ 7:0] r_stg_row [0:7];            // Staged pixel row within tile
+    logic        r_stg_valid [0:7];          // Staged validity bit per sprite slot
+    logic [ 3:0] r_stg_count;                // Active sprites found, saturating at 9
+    logic        r_scan_busy;                // Evaluation in progress
+    logic [ 5:0] r_scan_idx;                 // SAT entry being evaluated
+    logic [ 7:0] r_scan_y;                   // SMS line being evaluated for
+    logic [10:0] c_next_v;                   // Next VGA line
+    logic [10:0] c_next_v_rel;               // Next VGA line relative to the SMS window
+    logic        c_scan_start;               // Start evaluating for the next SMS line
+    logic [ 7:0] c_scan_sy;                  // Y of the SAT entry being evaluated
     // Sprite pixel computation                 //---------------------------------------
     logic [ 7:0] c_in_x;                     // Per-slot in-range mask for current X
     logic [ 8:0] c_sms_x_spr9;                // c_sms_x with Sprite-Shift (reg0[3]) applied
@@ -1021,13 +1034,22 @@ module sms_vdp_render
     //         |
     //         +--> [c_sat_xn_base .. +127] odd     --> r_sat_n_shadow[0..63]
     //
-    // 2) On each new SMS scanline (c_new_sms_line), cache 8 sprite candidates
+    // 2) In the horizontal blanking of the VGA line before each new SMS line
+    //    (h_count H_SPR_SCAN..H_SPR_SCAN+63), evaluate one SAT entry per clock for
+    //    that line and stage the first 8 active sprites:
     //
-    //     For si = 0..7:
-    //       r_spr_x[si]    <= r_sat_x_shadow[si]
-    //       r_spr_tile[si] <= r_sat_n_shadow[si]
-    //       r_spr_row[si]  <= sms_y - sat_y - 1
-    //       r_spr_valid[si]<= f_act(sat_y, sms_y, sprite_height)
+    //     For each active SAT entry si, in order, while fewer than 8 are staged:
+    //       r_stg_x[n]     <= r_sat_x_shadow[si]
+    //       r_stg_tile[n]  <= r_sat_n_shadow[si]
+    //       r_stg_row[n]   <= sms_y - sat_y - 1
+    //       r_stg_valid[n] <= 1
+    //
+    //    On the new SMS line (c_new_sms_line) the staged slots become the cache
+    //    (r_spr_*), on the same clock as when the whole scan was done in that one
+    //    clock. A SAT write in the 80 clocks between the start of the evaluation and
+    //    the new line takes effect one SMS line later, as on the real VDP, which also
+    //    evaluates sprites during the line before. One entry per clock keeps the scan
+    //    small enough for XST (the single-clock 64-entry scan exhausted its memory).
     //
     // 3) Later in pixel stage, c_in_x[] and priority select use this cache
     //    (lowest-index visible sprite wins).
@@ -1509,11 +1531,66 @@ module sms_vdp_render
         end
     end : NT_FETCH
 
+    // Sprite evaluation runs in the horizontal blanking (h_count 640..799 with the
+    // default 800-clock line) of the VGA line before each new SMS line: 64 clocks
+    // from H_SPR_SCAN, done by h_count 784.
+    localparam logic [10:0] H_SPR_SCAN = 11'd720;
+
+    assign c_next_v     = i_v_count + 11'd1;
+    assign c_next_v_rel = c_next_v - 11'(SMS_YOFF);
+    assign c_scan_start = (i_h_count == H_SPR_SCAN) && (c_next_v >= 11'(SMS_YOFF)) &&
+                          (c_next_v < 11'(SMS_YOFF + SMS_YH)) && !c_next_v_rel[0];
+    assign c_scan_sy    = r_sat_y_shadow[r_scan_idx];
+
+    always_ff @(posedge i_clk) begin : SPRITE_EVAL
+        int si;                                  // Loop index for staged-slot clears
+        if (!i_rst_n) begin
+            for (si = 0; si < 8; si++) begin
+                r_stg_x[si]     <= 8'h00;
+                r_stg_tile[si]  <= 8'h00;
+                r_stg_row[si]   <= 8'h00;
+                r_stg_valid[si] <= 1'b0;
+            end
+            r_stg_count <= 4'd0;
+            r_scan_busy <= 1'b0;
+            r_scan_idx  <= 6'd0;
+            r_scan_y    <= 8'h00;
+        end
+        else if (c_scan_start) begin
+            for (si = 0; si < 8; si++) begin
+                r_stg_x[si]     <= 8'h00;
+                r_stg_tile[si]  <= 8'h00;
+                r_stg_row[si]   <= 8'h00;
+                r_stg_valid[si] <= 1'b0;
+            end
+            r_stg_count <= 4'd0;
+            r_scan_busy <= 1'b1;
+            r_scan_idx  <= 6'd0;
+            r_scan_y    <= c_next_v_rel[8:1];
+        end
+        else if (r_scan_busy) begin
+            if (c_scan_sy == 8'hD0) begin       // end of the sprite list
+                r_scan_busy <= 1'b0;
+            end
+            else begin
+                if (f_act(c_scan_sy, r_scan_y, c_spr_h)) begin
+                    if (r_stg_count < 4'd8) begin
+                        r_stg_x[r_stg_count[2:0]]     <= r_sat_x_shadow[r_scan_idx];
+                        r_stg_tile[r_stg_count[2:0]]  <= r_sat_n_shadow[r_scan_idx];
+                        r_stg_row[r_stg_count[2:0]]   <= r_scan_y - c_scan_sy - 8'd1;
+                        r_stg_valid[r_stg_count[2:0]] <= 1'b1;
+                    end
+                    if (r_stg_count < 4'd9)
+                        r_stg_count <= r_stg_count + 4'd1;
+                end
+                if (r_scan_idx == 6'd63)
+                    r_scan_busy <= 1'b0;
+                r_scan_idx <= r_scan_idx + 6'd1;
+            end
+        end
+    end : SPRITE_EVAL
+
     always_ff @(posedge i_clk) begin : SPRITE_CACHE
-        int     active_count;                    // Count of active sprites found on this line
-        int     cache_idx;                       // Next cache slot index (0..7)
-        logic scan_stop;                         // Terminator-seen flag for SAT scan
-        logic sprite_active;                     // Per-entry active result from f_act()
         int     si;                              // Loop index for sprite cache/shadow updates
         if (!i_rst_n) begin
             for (si = 0; si < 64; si++) begin
@@ -1548,35 +1625,13 @@ module sms_vdp_render
 
             r_prev_sms_y <= c_sms_y;
             if (c_new_sms_line) begin
-                active_count = 0;
-                cache_idx = 0;
-                scan_stop = 1'b0;
                 for (si = 0; si < 8; si = si + 1) begin
-                    r_spr_x[si] <= 8'h00;
-                    r_spr_tile[si] <= 8'h00;
-                    r_spr_row[si] <= 8'h00;
-                    r_spr_valid[si] <= 1'b0;
+                    r_spr_x[si]     <= r_stg_x[si];
+                    r_spr_tile[si]  <= r_stg_tile[si];
+                    r_spr_row[si]   <= r_stg_row[si];
+                    r_spr_valid[si] <= r_stg_valid[si];
                 end
-                for (si = 0; si < 64; si = si + 1) begin
-                    if (!scan_stop) begin
-                        if (r_sat_y_shadow[si] == 8'hD0) begin
-                            scan_stop = 1'b1;
-                        end else begin
-                            sprite_active = f_act(r_sat_y_shadow[si], c_sms_y, c_spr_h);
-                            if (sprite_active) begin
-                                active_count = active_count + 1;
-                                if (cache_idx < 8) begin
-                                    r_spr_x[cache_idx] <= r_sat_x_shadow[si];
-                                    r_spr_tile[cache_idx] <= r_sat_n_shadow[si];
-                                    r_spr_row[cache_idx] <= c_sms_y - r_sat_y_shadow[si] - 8'd1;
-                                    r_spr_valid[cache_idx] <= 1'b1;
-                                    cache_idx = cache_idx + 1;
-                                end
-                            end
-                        end
-                    end
-                end
-                if (active_count > 8)
+                if (r_stg_count > 4'd8)
                     r_sprite_ovr <= 1'b1;
             end
         end

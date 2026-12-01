@@ -86,6 +86,15 @@
 #define SPRITE_SOLID_TILES 0
 #endif
 
+// The plain two-sprite ball (slot 0 left half, slot 1 right half, side by side). 8x16
+// sprites (R1 = 0x42) take only even base tiles, so the left half is copied into tile 6:
+// tile 1, the left half the BG modes use, is odd and would show tile 0 instead. The
+// overlap, solid-tile and other slot-count variants keep their tiles as they were.
+#define BALL_PAIR ((SPRITE_ACTIVE_COUNT == 2) && (SPRITE_OVERLAP_MODE == 0) && (SPRITE_SOLID_TILES == 0))
+#define SPRITE_TILE(slot) ((SPRITE_SOLID_TILES != 0) ? (((slot) == 0u) ? 0x04u : 0x06u) \
+                         : (BALL_PAIR && ((slot) == 0u)) ? 0x06u \
+                         : (((slot) & 1u) ? 0x04u : 0x02u))
+
 /*
  * SMS VDP command cheat sheet for this file:
  *
@@ -495,6 +504,19 @@ void main(void)
     vdp_data_out(0x00u); vdp_data_out(0xFEu); vdp_data_out(0x00u); vdp_data_out(0x00u);
     vdp_data_out(0x00u); vdp_data_out(0xFCu); vdp_data_out(0x00u); vdp_data_out(0x00u);
     vdp_data_out(0x00u); vdp_data_out(0xF0u); vdp_data_out(0x00u); vdp_data_out(0x00u);
+#if BALL_PAIR
+    // Tile 6 (VRAM 0x00C0): tile 1's left half, at an even tile for 8x16 sprite slot 0
+    vdp_ctrl_out(0xC0u);   // First control byte: VRAM address low byte (tile 6 = 0x00C0).
+    vdp_ctrl_out(0x40u);   // Second control byte: VRAM write command.
+    vdp_data_out(0x00u); vdp_data_out(0x07u); vdp_data_out(0x00u); vdp_data_out(0x00u);
+    vdp_data_out(0x00u); vdp_data_out(0x1Fu); vdp_data_out(0x00u); vdp_data_out(0x00u);
+    vdp_data_out(0x00u); vdp_data_out(0x3Fu); vdp_data_out(0x00u); vdp_data_out(0x00u);
+    vdp_data_out(0x00u); vdp_data_out(0x7Fu); vdp_data_out(0x00u); vdp_data_out(0x00u);
+    vdp_data_out(0x00u); vdp_data_out(0x7Fu); vdp_data_out(0x00u); vdp_data_out(0x00u);
+    vdp_data_out(0x00u); vdp_data_out(0x3Fu); vdp_data_out(0x00u); vdp_data_out(0x00u);
+    vdp_data_out(0x00u); vdp_data_out(0x1Fu); vdp_data_out(0x00u); vdp_data_out(0x00u);
+    vdp_data_out(0x00u); vdp_data_out(0x07u); vdp_data_out(0x00u); vdp_data_out(0x00u);
+#endif
 #endif
 
     // Clear name table (0x0800..0x0EFF) so background is fully black.
@@ -556,7 +578,7 @@ void main(void)
     // Step 15.4: Write active sprite X/tile entries.
     for (sprite_slot = 0u; sprite_slot < sprite_active_count; sprite_slot++) {
         vdp_data_out((SPRITE_OVERLAP_MODE != 0) ? g_x : (uint8_t)(g_x + (uint8_t)(sprite_slot << 3)));
-        vdp_data_out((SPRITE_SOLID_TILES != 0) ? ((sprite_slot == 0u) ? 0x04u : 0x06u) : ((sprite_slot & 1u) ? 0x04u : 0x02u));
+        vdp_data_out(SPRITE_TILE(sprite_slot));
     }
 
 #if (STATUS_READ_PRELOOP != 0)
@@ -659,7 +681,7 @@ void main(void)
         }
         for (sprite_slot = 0u; sprite_slot < sprite_active_count; sprite_slot++) {
             vdp_data_out((SPRITE_OVERLAP_MODE != 0) ? g_x : (uint8_t)(g_x + (uint8_t)(sprite_slot << 3)));
-            vdp_data_out((SPRITE_SOLID_TILES != 0) ? ((sprite_slot == 0u) ? 0x04u : 0x06u) : ((sprite_slot & 1u) ? 0x04u : 0x02u));
+            vdp_data_out(SPRITE_TILE(sprite_slot));
         }
 
 #if (STATUS_READ_ONCE != 0)

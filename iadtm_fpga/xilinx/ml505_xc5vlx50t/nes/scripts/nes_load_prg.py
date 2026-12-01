@@ -10,9 +10,11 @@ and Capture-DR returns {read-back block (1024 bits), 24'b0, flags, 0x4E}.
 The script holds the console in reset, writes the whole image in 128-byte blocks,
 reads every block back and compares, and only then sets run.
 
-Usage: nes_load_prg.py PRG_HEX [--verify-only]
+Usage: nes_load_prg.py PRG_HEX [--verify-only] [--sig 0xNN]
   PRG_HEX: one byte per line, as nes_ines_to_cart.py writes it
   --verify-only: read the SRAM back and compare, without writing or starting
+  --sig: the image's register signature (default 0x4E, the NES image; the SMS
+         image, ../sms, uses this loader with 0x53)
 """
 import pathlib
 import re
@@ -51,6 +53,7 @@ def openocd(lines):
 
 def main():
     verify_only = "--verify-only" in sys.argv[2:]
+    sig = int(sys.argv[sys.argv.index("--sig") + 1], 16) if "--sig" in sys.argv else 0x4E
     image = bytes(int(x, 16) for x in pathlib.Path(sys.argv[1]).read_text().split())
     image += bytes(-len(image) % BLOCK)
     blocks = len(image) // BLOCK
@@ -69,9 +72,9 @@ def main():
     for m in re.finditer(r"^RB (\d+) ([0-9a-fA-F]+)", log, re.M):
         i, v = int(m.group(1)), int(m.group(2), 16)
         found += 1
-        if v & 0xFF != 0x4E:
-            sys.exit(f"nes_load_prg: block {i}: register signature 0x{v & 0xFF:02X}, not 0x4E "
-                     "(is the NES image with NES_EXT_PRG=1 loaded?)")
+        if v & 0xFF != sig:
+            sys.exit(f"nes_load_prg: block {i}: register signature 0x{v & 0xFF:02X}, not 0x{sig:02X} "
+                     "(is the right image loaded: NES with NES_EXT_PRG=1 is 0x4E, SMS 0x53?)")
         rb = (v >> 40) & ((1 << (8 * BLOCK)) - 1)
         got = bytes((rb >> (8 * k)) & 0xFF for k in range(BLOCK))
         want = image[i * BLOCK:(i + 1) * BLOCK]

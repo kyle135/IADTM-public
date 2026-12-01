@@ -41,7 +41,7 @@ module sms_vdp_regs
     input  wire        i_vdp_ctrl_wr,          // Pulse: CPU write to ctrl port (0xBF)
     input  wire        i_vdp_ctrl_rd,          // Pulse: CPU read from ctrl port (0xBF)
     input  wire [7:0]  i_vdp_wdata,            // Write data from CPU
-    output logic [7:0] o_vdp_data_rdata,       // Read data for data port (0xBE)
+    output wire  [7:0] o_vdp_data_rdata,       // Read data for data port (0xBE)
     output wire  [7:0] o_vdp_ctrl_rdata,       // Read data for ctrl port (0xBF) = status
     //-----------------------------------------//---------------------------------------
     // VRAM CPU access path                    // Descriptions
@@ -142,7 +142,8 @@ module sms_vdp_regs
     logic        r_status_vblank;              // Status: vblank flag
     logic        r_status_ovr;                 // Status: sprite overflow
     logic        r_status_col;                 // Status: sprite collision
-    logic [7:0]  r_last_ctrl_status_read;      // Debug/test: latched status byte returned on last ctrl read
+    logic [7:0]  r_last_ctrl_status_read;      // Status byte latched by the last ctrl read (the CPU reads it)
+    logic [7:0]  r_data_rd_byte;               // Data byte latched by the last data-port read (the CPU reads it)
 
     logic        r_int_pending;                // Interrupt pending
     logic        r_vsync_prev;                 // Previous vsync level
@@ -162,12 +163,12 @@ module sms_vdp_regs
     //
     //   0xBE DATA PORT
     //     write: sends data to VRAM/CRAM based on current mode, then addr++
-    //     read : returns VRAM byte only in MODE_VRAM_RD, then addr++
+    //     read : returns VRAM byte only in MODE_VRAM_RD (latched), then addr++
     //
     //   0xBF CTRL PORT
     //     write #1: latch cmd_lo
     //     write #2: decode mode/address, optional register write
-    //     read    : return status and clear sticky status/interrupt bits
+    //     read    : latch status for the CPU, clear sticky status/interrupt bits
     //
     // Command-sequence timing sketch:
     //
@@ -186,15 +187,15 @@ module sms_vdp_regs
     //          |                        |
     //   MODE_VRAM_RD             other modes
     //          |                        |
-    //   o_vdp_data_rdata       o_vdp_data_rdata
-    //   = i_vram_cpu_rdata     = 8'hFF
+    //   r_data_rd_byte         r_data_rd_byte
+    //   <= i_vram_cpu_rdata    <= 8'hFF       (on the data-port read pulse)
     // VSYNC rising edge: vblank active this cycle and inactive last cycle.
     assign w_vsync_rise = (~i_vsync_n) & ~r_vsync_prev;     // VSYNC rising edge detected this cycle
     assign w_ie         = r_vdp_reg[1][5];                  // Interrupt enable (reg1 bit5)
     assign w_ctrl_wr_pulse = i_vdp_ctrl_wr & ~r_ctrl_wr_prev;// Ctrl write edge-qualified to one pulse per command byte
 
     assign o_vdp_int_n      = ~(r_int_pending & w_ie);  // Active-low VDP interrupt output
-    assign o_vdp_ctrl_rdata = {r_status_vblank, r_status_ovr, r_status_col, 5'b0}; // Status register output for ctrl-port read
+    assign o_vdp_ctrl_rdata = r_last_ctrl_status_read;   // Status byte the read pulse latched
     assign o_vram_cpu_rd_addr = r_vdp_addr; // Read address for CPU access to VRAM
 
     // Status register bit map (returned on ctrl-port read):
@@ -204,15 +205,17 @@ module sms_vdp_regs
     //   bit5 : sprite collision sticky flag
     //   bit4:0 : zero in this bring-up shell
 
-    // Data-port read has no read-ahead buffer: it returns VRAM at the current
-    // address combinationally (external VRAM must present rdata the same cycle);
-    // the sequential block then increments the address for the next access.
-    always_comb begin
-        if (r_vdp_mode == MODE_VRAM_RD)
-            o_vdp_data_rdata = i_vram_cpu_rdata;
-        else
-            o_vdp_data_rdata = 8'hFF;
-    end
+    // Port reads are atomic. sms_cpu_map raises i_vdp_ctrl_rd / i_vdp_data_rd one clock
+    // after IORQ and RD go low, but the Z80 takes the byte only at the end of the
+    // I/O cycle (T4), after the side effect has happened. So the read pulse latches
+    // the byte being returned and does the side effect in the same clock: a status
+    // read clears what it returned, a data read moves to the next address. The port
+    // then shows the latched byte until the Z80 takes it. (Reading the live flags
+    // gave the CPU an already-cleared status byte, so a vblank poll never ended, and
+    // a VRAM read returned the byte after the one addressed.)
+    // VRAM read data must be valid for r_vdp_addr in the clock of the read pulse;
+    // the address is stable for the whole I/O cycle before it.
+    assign o_vdp_data_rdata = r_data_rd_byte;
 
     // VDP Registers
     //     +-------+-------+-------+-------+-------+-------+-------+-------+
@@ -309,7 +312,7 @@ module sms_vdp_regs
     //            v
     //      ctrl-port read --> return status, clear sticky flags + r_int_pending
     //                         (so reading status also deasserts o_vdp_int_n)
-    always_ff @(posedge i_clk, negedge i_rst_n) begin : VDP_REGS_FF
+    always_ff @(posedge i_clk) begin : VDP_REGS_FF
         if (!i_rst_n) begin
             // VDP register power-on defaults (Sega Mk3 manual values):
             //   R0=$36 mode1    R1=$A0 mode2*   R2=$FF screen-map base
@@ -346,6 +349,7 @@ module sms_vdp_regs
             r_status_ovr    <= 1'b0;
             r_status_col    <= 1'b0;
             r_last_ctrl_status_read <= 8'h00;
+            r_data_rd_byte  <= 8'hFF;
             r_int_pending   <= 1'b0;
             r_vsync_prev    <= 1'b0;
             r_ctrl_wr_prev  <= 1'b0;
@@ -356,7 +360,18 @@ module sms_vdp_regs
             o_cram_wr <= 1'b0;
             r_ctrl_wr_prev <= i_vdp_ctrl_wr;
 
-            // VSYNC edge detection and vblank interrupt
+            // Status + interrupt clear on ctrl port read: latch the byte the CPU will
+            // take, and clear the flags it reports
+            if (i_vdp_ctrl_rd) begin
+                r_last_ctrl_status_read <= {r_status_vblank, r_status_ovr, r_status_col, 5'b0};
+                r_status_vblank <= 1'b0;
+                r_status_ovr    <= 1'b0;
+                r_status_col    <= 1'b0;
+                r_int_pending   <= 1'b0;
+            end
+
+            // VSYNC edge detection and vblank interrupt. After the clear above, so an
+            // event in the same clock as a status read stays set for the next read.
             r_vsync_prev <= ~i_vsync_n;
             if (w_vsync_rise) begin
                 r_status_vblank <= 1'b1;
@@ -367,15 +382,6 @@ module sms_vdp_regs
                 r_status_ovr <= 1'b1;
             if (i_sprite_col)
                 r_status_col <= 1'b1;
-
-            // Status + interrupt clear on ctrl port read
-            if (i_vdp_ctrl_rd) begin
-                r_last_ctrl_status_read <= {r_status_vblank, r_status_ovr, r_status_col, 5'b0};
-                r_status_vblank <= 1'b0;
-                r_status_ovr    <= 1'b0;
-                r_status_col    <= 1'b0;
-                r_int_pending   <= 1'b0;
-            end
 
             // A $BE access means the CPU has left the command phase, so re-arm the $BF
             // sequencer to treat its next write as command byte 1. Priority: a data-port
@@ -399,10 +405,11 @@ module sms_vdp_regs
                     default: r_vdp_addr <= r_vdp_addr + 14'd1;
                 endcase
             end
-            // Data port read: auto-increment address
+            // Data port read: latch the byte for the CPU, then auto-increment address
             else if (i_vdp_data_rd) begin
-                r_cmd_first <= 1'b1;
-                r_vdp_addr  <= r_vdp_addr + 14'd1;
+                r_cmd_first    <= 1'b1;
+                r_data_rd_byte <= (r_vdp_mode == MODE_VRAM_RD) ? i_vram_cpu_rdata : 8'hFF;
+                r_vdp_addr     <= r_vdp_addr + 14'd1;
             end
             // Ctrl port write: two-byte command protocol
             else if (w_ctrl_wr_pulse) begin

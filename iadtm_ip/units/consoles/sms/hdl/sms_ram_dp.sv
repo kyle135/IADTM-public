@@ -38,6 +38,25 @@ module sms_ram_dp
     //-----------------------------------------------------------------------------------
     localparam int STRB_W = (DATA_W + 7) / 8;
 
+`ifdef XILINX_ISE
+    //-----------------------------------------------------------------------------------
+    // Sequential logic (XILINX_ISE)
+    //-----------------------------------------------------------------------------------
+    // XST 14.7 cannot read true_dual_port_memory (it uses $clog2 and localparams in
+    // generate blocks), so the same RAM is inferred here: two ports, one clock,
+    // registered reads (read-first).
+    logic [DATA_W-1:0] r_mem [0:DEPTH-1];
+
+    always_ff @(posedge i_clk) begin : PORT_A
+        if (i_we_a) r_mem[i_addr_a] <= i_wdata_a;
+        o_rdata_a <= r_mem[i_addr_a];
+    end : PORT_A
+
+    always_ff @(posedge i_clk) begin : PORT_B
+        if (i_we_b) r_mem[i_addr_b] <= i_wdata_b;
+        o_rdata_b <= r_mem[i_addr_b];
+    end : PORT_B
+`else
     //-----------------------------------------------------------------------------------
     // Module Instances
     //-----------------------------------------------------------------------------------
@@ -74,6 +93,7 @@ module sms_ram_dp
         .i_bwstrb   ( {STRB_W{1'b1} }   ), // [STRB_W] Write strobe
         .i_bwdat    ( i_wdata_b         ), // [DATA_W] Write data input
         .o_brdat    ( o_rdata_b         ));// [DATA_W] Read data output
+`endif
 
 endmodule : sms_ram_dp
 `default_nettype wire
