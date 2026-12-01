@@ -11,7 +11,7 @@ buttons, LEDs, and seven-segment display. Apart from `sipeed_dvi`, which needs a
 DCM and ODDR2 cells for its 250 Mbit/s outputs, the RTL uses no vendor
 primitives. The only constraints so far are for the Basys 2
 (`syn/<unit>_basys2.ucf`), and
-`make xilinx_ise_synth` targets its XC3S100E-4CP132. None of the units has a
+`make xilinx_ise_synth` targets its XC3S100E-4CP132. Only `iCESugar_microphone` has a
 checked-in simulation bench. 🔌 marks a unit that has worked on the board; runs
 are recorded in the [FPGA hardware test log](../../../README.md#fpga-hardware-test-log).
 
@@ -22,6 +22,7 @@ are recorded in the [FPGA hardware test log](../../../README.md#fpga-hardware-te
 | [`digilent_da3_wavegen`](digilent_da3_wavegen/README.md) | Digilent PmodDA3 (AD5541A 16-bit DAC) | JB (plugs in) |
 | [`joystick_xy`](joystick_xy/README.md) | KY-023 joystick through a Digilent Pmod AD1 (AD7476A ADCs) | JC (Pmod AD1), JD1 (button) |
 | [`iCESugar_sd_reader`](iCESugar_sd_reader/README.md) | iCESugar PMOD-SDCARD (SD card in SPI mode, read only) | JD1-JD4 |
+| [`iCESugar_microphone`](iCESugar_microphone/README.md) | MuseLab PMOD-Microphone v1.0 (MSM261S4030H0R, I2S), a 12-pin Pmod | JD (signal row), JC (power row, optional) |
 | [`digilent_oledrgb`](digilent_oledrgb/README.md) 🔌 | Digilent Pmod OLEDrgb (96 x 64 RGB OLED, SSD1331), a 12-pin Pmod | JA (top row), JB (bottom row, jumper wires) |
 | [`digilent_da4_wavegen`](digilent_da4_wavegen/README.md) | Digilent Pmod DA4 (AD5628, eight 12-bit DACs) | JC (plugs in) |
 | [`digilent_kypd`](digilent_kypd/README.md) | Digilent PmodKYPD (16-key hex keypad), a 12-pin Pmod | JA (top row), JB (bottom row, jumper wires) |
@@ -37,7 +38,7 @@ VGA module the QMTECH EP4CGX150 carrier uses). Each unit keeps its own module's
 documents in its `doc/` folder.
 
 `ch376_writer` and `da3_wavegen` both use JB, and `joystick_xy` and `sd_reader`
-both use JD, as does `sipeed_sd_reader`. `digilent_oledrgb`, `digilent_kypd`,
+both use JD, as do `sipeed_sd_reader` and `iCESugar_microphone`. `digilent_oledrgb`, `digilent_kypd`,
 `iCESugar_led8`, `sipeed_led8`, `sipeed_dtx2` and `sipeed_dvi` all use JA and JB (with the same jumper
 wiring), so they overlap each other, `uart_echo`,
 `ch376_writer` and `da3_wavegen`. `digilent_da4_wavegen` and `joystick_xy` both

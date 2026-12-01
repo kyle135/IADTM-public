@@ -1,0 +1,44 @@
+# mic_level_demo_basys2.ucf - pin constraints for hdl/mic_level_demo.sv on the Digilent Basys 2
+# Check these against Digilent's Basys 2 master UCF for your board revision.
+
+# 50 MHz system clock
+NET "i_clk" LOC = "B8";
+NET "i_clk" TNM_NET = "i_clk";
+TIMESPEC "TS_i_clk" = PERIOD "i_clk" 20 ns HIGH 50%;
+
+# Controls
+NET "i_btn0" LOC = "G12";    # BTN0: clear peak hold
+NET "i_btn3" LOC = "A7";     # BTN3: reset
+NET "i_sw0"  LOC = "P11";    # SW0: display envelope (down) / peak hold (up)
+
+# PMOD-Microphone v1.0: signal row (J1 pins 1-6) on header JD,
+# NC/GND/3V3 row (J1 pins 7-12) on header JC - see README
+NET "o_mic_ws"  LOC = "C12" | IOSTANDARD = LVCMOS33;   # JD1 -> J1 pin 1 WS
+                                                       # JD2 (A13) -  J1 pin 2 NC, unused
+NET "i_mic_sd"  LOC = "C13" | IOSTANDARD = LVCMOS33;   # JD3 <- J1 pin 3 SD
+NET "o_mic_sck" LOC = "D12" | IOSTANDARD = LVCMOS33;   # JD4 -> J1 pin 4 SCK
+NET "i_mic_sd"  PULLDOWN;    # module also has a 100k pull-down
+
+# LEDs (level bar)
+NET "o_led<0>" LOC = "M5";
+NET "o_led<1>" LOC = "M11";
+NET "o_led<2>" LOC = "P7";
+NET "o_led<3>" LOC = "P6";
+NET "o_led<4>" LOC = "N5";
+NET "o_led<5>" LOC = "N4";
+NET "o_led<6>" LOC = "P4";
+NET "o_led<7>" LOC = "G1";
+
+# 7-segment display (segments and anodes active low)
+NET "o_seg<0>" LOC = "L14";    # CA
+NET "o_seg<1>" LOC = "H12";    # CB
+NET "o_seg<2>" LOC = "N14";    # CC
+NET "o_seg<3>" LOC = "N11";    # CD
+NET "o_seg<4>" LOC = "P12";    # CE
+NET "o_seg<5>" LOC = "L13";    # CF
+NET "o_seg<6>" LOC = "M12";    # CG
+NET "o_dp"     LOC = "N13";    # DP
+NET "o_an<0>"  LOC = "F12";    # rightmost digit
+NET "o_an<1>"  LOC = "J12";
+NET "o_an<2>"  LOC = "M13";
+NET "o_an<3>"  LOC = "K14";    # leftmost digit
