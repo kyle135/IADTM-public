@@ -24,6 +24,12 @@
 //    0x1FFE_0000 .. 0x1FFE_00FF   Interrupt control, IPI and run-control registers
 //                                 (mips32_1x4_irq_ctrl; served here, not on d_*)
 //
+//  JTAG debug (HW-017, DEBUG_ENABLE = 1):
+//    - mips32_1x4_debug is a fifth master on the data bus (after the cores) driven from a
+//      virtual JTAG node on the dbg_* ports: memory and register reads and writes, a
+//      per-core debug hold (core 0 included) and each core's last fetch address
+//    - With DEBUG_ENABLE = 0 the dbg_* inputs are unused and dbg_tdo is 0
+//
 //  Date: 2026-07-03
 //---------------------------------------------------------------------------------------
 
@@ -40,7 +46,10 @@ module mips32_1x4 #(
     parameter bit DCACHE_ENABLE = 1'b1,
     // CORE_RUN after reset: bit n = 1 lets core n run from reset; a 0 holds it in reset until
     // core 0 releases it through mips32_1x4_irq_ctrl. Bit 0 is always 1.
-    parameter logic [3:0] CORE_RUN_RESET = 4'b1111
+    parameter logic [3:0] CORE_RUN_RESET = 4'b1111,
+    // JTAG debug block (HW-017): 1 builds mips32_1x4_debug as a data-bus master behind the
+    // dbg_* virtual JTAG node ports; 0 leaves it out (and the data arbiter at NUM_CORES)
+    parameter bit DEBUG_ENABLE = 1'b0
 ) (
     // Global signals
     input  wire                   clk,
@@ -69,7 +78,16 @@ module mips32_1x4 #(
     input  wire                   d_HREADY,
 
     // External interrupt lines, routed to each core by mips32_1x4_irq_ctrl
-    input  wire [5:0]             hw_irq
+    input  wire [5:0]             hw_irq,
+
+    // JTAG debug: a virtual JTAG node's signals (sld_virtual_jtag tck, tdi, tdo and
+    // virtual_state_cdr/sdr/udr); used only when DEBUG_ENABLE = 1, else tie to 0
+    input  wire                   dbg_tck,
+    input  wire                   dbg_tdi,
+    output wire                   dbg_tdo,
+    input  wire                   dbg_cdr,
+    input  wire                   dbg_sdr,
+    input  wire                   dbg_udr
 );
 
     //-----------------------------------------------------------------------------------
@@ -117,10 +135,15 @@ module mips32_1x4 #(
     wire [ADDR_BITS-1:0]   w_iline_addr [NUM_CORES-1:0];
     wire [4*DATA_BITS-1:0] w_iline_data [NUM_CORES-1:0];
 
+    // Data-bus masters: the cores, then the debug master when DEBUG_ENABLE = 1
+    localparam int D_MASTERS = NUM_CORES + (DEBUG_ENABLE ? 1 : 0);
+    localparam int D_GW      = (D_MASTERS > 4) ? 3 : (D_MASTERS > 2) ? 2 : 1;
+
     // Snoop (FEAT-015 step 5): a store accepted on the shared data bus, the same event that
     // clears LL reservations. Every I-cache takes it; a D-cache skips its own core's
-    // stores, which have already updated its line.
-    wire [1:0]             w_d_master;           // Arbiter grant: whose address phase is on d_*
+    // stores, which have already updated its line. The debug master's stores (master
+    // NUM_CORES) are snooped by every D-cache.
+    wire [D_GW-1:0]        w_d_master;           // Arbiter grant: whose address phase is on d_*
     wire                   w_snoop = d_HSEL && d_HWRITE && d_HTRANS[1] && d_HREADY;
 
     // I-cache outputs (to instruction arbiter)
@@ -143,6 +166,21 @@ module mips32_1x4 #(
     wire [NUM_CORES-1:0][5:0] w_core_irq;
     wire [NUM_CORES-1:0]      w_core_run;                // mips32_1x4_irq_ctrl CORE_RUN: low holds a core in reset
     wire [NUM_CORES-1:0]      w_icache_invalidate;  // Core CACHE/SYNCI → its own I-cache
+
+    // JTAG debug (HW-017)
+    wire [NUM_CORES-1:0]      w_dbg_hold;           // Debug hold: low holds that core in reset
+    wire [NUM_CORES-1:0]      w_core_rst_n;         // Each core's reset: system, CORE_RUN, debug hold
+    wire [NUM_CORES-1:0][ADDR_BITS-1:0] w_fetch_addr; // Each core's last fetch address
+
+    // Data arbiter master ports (index = master: cores, then the debug master)
+    wire [D_MASTERS-1:0][ADDR_BITS-1:0] w_dm_HADDR;
+    wire [D_MASTERS-1:0]                w_dm_HWRITE;
+    wire [D_MASTERS-1:0][2:0]           w_dm_HSIZE;
+    wire [D_MASTERS-1:0][1:0]           w_dm_HTRANS;
+    wire [D_MASTERS-1:0][3:0]           w_dm_HPROT;
+    wire [D_MASTERS-1:0][DATA_BITS-1:0] w_dm_HWDATA;
+    wire [D_MASTERS-1:0][DATA_BITS-1:0] w_dm_HRDATA;
+    wire [D_MASTERS-1:0]                w_dm_HREADY;
 
     //-----------------------------------------------------------------------------------
     // CPU Core Instantiation Loop
@@ -168,7 +206,7 @@ module mips32_1x4 #(
                 .DCACHE_CFG(DCACHE_ENABLE ? L1_CONFIG1 : 9'd0)
             ) u_cpu (
                 .i_clk          (clk),
-                .i_rst_n         (rst_n & w_core_run[core_id]),
+                .i_rst_n         (w_core_rst_n[core_id]),
                 .ll_invalidate  (w_snoop),
                 
                 // Instruction port (to I-cache)
@@ -198,7 +236,7 @@ module mips32_1x4 #(
 
                 // Performance-counter events 4-7 (FEAT-026): I-cache fills, D-cache load
                 // misses, D-cache load hits, other cores' stores on the shared data bus
-                .perf_ext       ({w_snoop && (w_d_master != 2'(core_id)), w_dc_load_hit[core_id],
+                .perf_ext       ({w_snoop && (w_d_master != D_GW'(core_id)), w_dc_load_hit[core_id],
                                   w_dc_load_miss[core_id], w_ic_fill[core_id]}),
 
                 // Cache maintenance (CACHE I-invalidate / SYNCI)
@@ -224,7 +262,7 @@ module mips32_1x4 #(
                 .clk            (clk),
                 .rst_n          (rst_n),
                 .i_invalidate   (w_dcache_invalidate[core_id]),
-                .i_snoop        (w_snoop && (w_d_master != 2'(core_id))),
+                .i_snoop        (w_snoop && (w_d_master != D_GW'(core_id))),
                 .i_snoop_addr   (d_HADDR),
 
                 // From CPU
@@ -291,6 +329,19 @@ module mips32_1x4 #(
                 .o_fill_start   (w_ic_fill[core_id])
             );
 
+            // Reset: system reset, CORE_RUN (mips32_1x4_irq_ctrl) and the debug hold
+            assign w_core_rst_n[core_id] = rst_n & w_core_run[core_id] & ~w_dbg_hold[core_id];
+
+            // Data arbiter master port of this core
+            assign w_dm_HADDR [core_id] = w_dc_HADDR [core_id];
+            assign w_dm_HWRITE[core_id] = w_dc_HWRITE[core_id];
+            assign w_dm_HSIZE [core_id] = w_dc_HSIZE [core_id];
+            assign w_dm_HTRANS[core_id] = w_dc_HTRANS[core_id];
+            assign w_dm_HPROT [core_id] = w_dc_HPROT [core_id];
+            assign w_dm_HWDATA[core_id] = w_dc_HWDATA[core_id];
+            assign w_dc_HRDATA[core_id] = w_dm_HRDATA[core_id];
+            assign w_dc_HREADY[core_id] = w_dm_HREADY[core_id];
+
         end
     endgenerate
 
@@ -356,17 +407,19 @@ module mips32_1x4 #(
     );
 
     //-----------------------------------------------------------------------------------
-    // Data Bus Arbiter (4 cores → 1 data port)
+    // Data Bus Arbiter (cores, then the debug master → 1 data port)
     //-----------------------------------------------------------------------------------
 
-    ahb_4_to_1_arbiter #(
+    ahb_n_to_1_arbiter #(
+        .NUM_MASTERS(D_MASTERS),
         .ADDR_BITS(ADDR_BITS),
-        .DATA_BITS(DATA_BITS)
+        .DATA_BITS(DATA_BITS),
+        .GW(D_GW)
     ) u_d_arbiter (
         .clk        (clk),
-        .rst_n       (rst_n),
-        
-        // Slave port (to external data bus)
+        .rst_n      (rst_n),
+
+        // Slave port (to mips32_1x4_irq_ctrl and the external data bus)
         .s_HSEL     (w_arb_d_HSEL),
         .s_HADDR    (d_HADDR),
         .s_HWRITE   (d_HWRITE),
@@ -377,44 +430,90 @@ module mips32_1x4 #(
         .s_HRDATA   (w_arb_d_HRDATA),
         .s_HREADY   (w_arb_d_HREADY),
         .s_master   (w_d_master),
-        
-        // Master ports (from cores 0-3)
-        .m0_HADDR   (w_dc_HADDR[0]),
-        .m0_HWRITE  (w_dc_HWRITE[0]),
-        .m0_HSIZE   (w_dc_HSIZE[0]),
-        .m0_HTRANS  (w_dc_HTRANS[0]),
-        .m0_HPROT   (w_dc_HPROT[0]),
-        .m0_HWDATA  (w_dc_HWDATA[0]),
-        .m0_HRDATA  (w_dc_HRDATA[0]),
-        .m0_HREADY  (w_dc_HREADY[0]),
-        
-        .m1_HADDR   (w_dc_HADDR[1]),
-        .m1_HWRITE  (w_dc_HWRITE[1]),
-        .m1_HSIZE   (w_dc_HSIZE[1]),
-        .m1_HTRANS  (w_dc_HTRANS[1]),
-        .m1_HPROT   (w_dc_HPROT[1]),
-        .m1_HWDATA  (w_dc_HWDATA[1]),
-        .m1_HRDATA  (w_dc_HRDATA[1]),
-        .m1_HREADY  (w_dc_HREADY[1]),
-        
-        .m2_HADDR   (w_dc_HADDR[2]),
-        .m2_HWRITE  (w_dc_HWRITE[2]),
-        .m2_HSIZE   (w_dc_HSIZE[2]),
-        .m2_HTRANS  (w_dc_HTRANS[2]),
-        .m2_HPROT   (w_dc_HPROT[2]),
-        .m2_HWDATA  (w_dc_HWDATA[2]),
-        .m2_HRDATA  (w_dc_HRDATA[2]),
-        .m2_HREADY  (w_dc_HREADY[2]),
-        
-        .m3_HADDR   (w_dc_HADDR[3]),
-        .m3_HWRITE  (w_dc_HWRITE[3]),
-        .m3_HSIZE   (w_dc_HSIZE[3]),
-        .m3_HTRANS  (w_dc_HTRANS[3]),
-        .m3_HPROT   (w_dc_HPROT[3]),
-        .m3_HWDATA  (w_dc_HWDATA[3]),
-        .m3_HRDATA  (w_dc_HRDATA[3]),
-        .m3_HREADY  (w_dc_HREADY[3])
+
+        // Master ports
+        .m_HADDR    (w_dm_HADDR),
+        .m_HWRITE   (w_dm_HWRITE),
+        .m_HSIZE    (w_dm_HSIZE),
+        .m_HTRANS   (w_dm_HTRANS),
+        .m_HPROT    (w_dm_HPROT),
+        .m_HWDATA   (w_dm_HWDATA),
+        .m_HRDATA   (w_dm_HRDATA),
+        .m_HREADY   (w_dm_HREADY)
     );
+
+    //-----------------------------------------------------------------------------------
+    // JTAG debug (HW-017): data-bus master NUM_CORES, debug hold, fetch-address samples
+    //-----------------------------------------------------------------------------------
+
+    generate
+        if (DEBUG_ENABLE) begin : DEBUG
+
+            // Each core's last instruction-fetch address: an I-cache line lookup or an
+            // address phase accepted on its instruction port
+            logic [NUM_CORES-1:0][ADDR_BITS-1:0] r_fetch_addr;
+
+            always_ff @(posedge clk) begin
+                if (!rst_n)
+                    r_fetch_addr <= '0;
+                else
+                    for (int c = 0; c < NUM_CORES; c++) begin
+                        if (w_iline_req[c])
+                            r_fetch_addr[c] <= w_iline_addr[c];
+                        else if (w_cpu_i_HTRANS[c][1] && w_cpu_i_HREADY[c])
+                            r_fetch_addr[c] <= w_cpu_i_HADDR[c];
+                    end
+            end
+
+            assign w_fetch_addr = r_fetch_addr;
+
+            mips32_1x4_debug
+            #(  //---------------------------------//------------------------------------
+                // Parameters                      // Descriptions
+                //---------------------------------//------------------------------------
+                .NUM_CORES      ( NUM_CORES     ), // Cores
+                .ADDR_BITS      ( ADDR_BITS     ), // Address bus width
+                .DATA_BITS      ( DATA_BITS     )) // Data bus width
+            u_debug                                //------------------------------------
+            (   //---------------------------------//------------------------------------
+                // JTAG node (TCK domain)          // Direction, width, description
+                //---------------------------------//------------------------------------
+                .i_tck          ( dbg_tck       ), // [I][1]   TCK
+                .i_tdi          ( dbg_tdi       ), // [I][1]   TDI
+                .o_tdo          ( dbg_tdo       ), // [O][1]   TDO
+                .i_cdr          ( dbg_cdr       ), // [I][1]   Capture-DR
+                .i_sdr          ( dbg_sdr       ), // [I][1]   Shift-DR
+                .i_udr          ( dbg_udr       ), // [I][1]   Update-DR
+                //---------------------------------//------------------------------------
+                // Clocks and resets               // Direction, width, description
+                //---------------------------------//------------------------------------
+                .i_clk          ( clk           ), // [I][1]   System clock
+                .i_rst_n        ( rst_n         ), // [I][1]   Reset active-low
+                //---------------------------------//------------------------------------
+                // AHB master (data arbiter port)  // Direction, width, description
+                //---------------------------------//------------------------------------
+                .o_HADDR        ( w_dm_HADDR [NUM_CORES] ), // [O][A] Address
+                .o_HWRITE       ( w_dm_HWRITE[NUM_CORES] ), // [O][1] Write enable
+                .o_HSIZE        ( w_dm_HSIZE [NUM_CORES] ), // [O][3] Transfer size
+                .o_HTRANS       ( w_dm_HTRANS[NUM_CORES] ), // [O][2] Transfer type
+                .o_HPROT        ( w_dm_HPROT [NUM_CORES] ), // [O][4] Protection
+                .o_HWDATA       ( w_dm_HWDATA[NUM_CORES] ), // [O][D] Write data
+                .i_HRDATA       ( w_dm_HRDATA[NUM_CORES] ), // [I][D] Read data
+                .i_HREADY       ( w_dm_HREADY[NUM_CORES] ), // [I][1] Transfer ready
+                //---------------------------------//------------------------------------
+                // Cores                           // Direction, width, description
+                //---------------------------------//------------------------------------
+                .o_hold         ( w_dbg_hold    ), // [O][N]   Debug hold
+                .i_running      ( w_core_rst_n  ), // [I][N]   Out of reset
+                .i_fetch_addr   ( w_fetch_addr  )); // [I][NxA] Last fetch addresses
+
+        end
+        else begin : NO_DEBUG
+            assign w_dbg_hold   = '0;
+            assign w_fetch_addr = '0;
+            assign dbg_tdo      = 1'b0;
+        end
+    endgenerate
 
     //-----------------------------------------------------------------------------------
     // Interrupt control and IPI registers (between the data arbiter and d_*)

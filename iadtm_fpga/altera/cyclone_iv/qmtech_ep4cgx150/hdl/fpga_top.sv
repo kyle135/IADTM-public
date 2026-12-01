@@ -23,6 +23,11 @@
 //          0x1000_0000 .. 0x1000_01FF   APB peripheral window (8 x 64 B slots; see below)
 //          0x1FC0_0000 .. 0x1FC0_3FFF   boot ROM  (16 KB, M9K)  reset vector; stage-0 loader
 //
+//      JTAG debug (HW-017, DEBUG_ENABLE): virtual JTAG node 0 on the USB-Blaster drives
+//      mips32_1x4_debug, a data-bus master that reads and writes any of the above, holds
+//      or releases each core, and samples each core's fetch address. Host tool:
+//      iadtm_ip/units/cpu/mips32_1x4/host/mips32_1x4_dbg.py.
+//
 //      Memory / storage tiers:
 //        Block RAM (M9K) - boot ROM @ 0x1FC0_0000 (16 KB; fastest). One 16-M9K copy per
 //                          CPU port: the i_ port fetches stage-0, the d_ port reads its
@@ -99,7 +104,8 @@ module fpga_top
     parameter SYS_CLK_HZ = 50_000_000,      // System clock frequency in Hz (from the on-board oscillator)
     parameter CPU_CLK_HZ = 25_000_000,      // CPU clock frequency in Hz (PLL-derived: 50 MHz ÷ 2 for all 4 cores)
     parameter BOOT_ROM_HEX = "../../../../../iadtm_ip/units/cpu/mips32_1x4/hdl/boot_rom.hex", // Stage-0 image for both boot ROM ports ($readmemh; relative to syn/ for Quartus)
-    parameter bit DCACHE_ENABLE = 1'b1      // Per-core D-caches (mips32_1x4 DCACHE_ENABLE); syn/fpga_top_nodc.qsf sets 0
+    parameter bit DCACHE_ENABLE = 1'b1,     // Per-core D-caches (mips32_1x4 DCACHE_ENABLE); syn/fpga_top_nodc.qsf sets 0
+    parameter bit DEBUG_ENABLE = 1'b1       // JTAG debug block (mips32_1x4 DEBUG_ENABLE, HW-017) on virtual JTAG node 0
 )  (//--------------------------------------//-------------------------------------------
     // Clocks and reset                     // DescriptionS
     //--------------------------------------//-------------------------------------------
@@ -310,6 +316,12 @@ module fpga_top
     reg         r_sdram_done_d     = 1'b0;          // Done signal for the CPU d_ port
     sdram_arb_state_t r_sdram_state = ST_SDRAM_IDLE;// State register for the shared i_/d_ to SDRAM arbiter/sequencer.
     wire [ 7:0] w_cpu_irq;                          // CPU interrupt request lines
+    wire        w_dbg_tck;                          // Virtual JTAG node 0 (mips32_1x4 debug): TCK
+    wire        w_dbg_tdi;                          //   TDI
+    wire        w_dbg_tdo;                          //   TDO
+    wire        w_dbg_cdr;                          //   Capture-DR
+    wire        w_dbg_sdr;                          //   Shift-DR
+    wire        w_dbg_udr;                          //   Update-DR
     wire        w_periph_irq;                       // microSD (apb_sdcard) IRQ
     wire        w_flash_cs_n;                       // SPI-NOR (apb_spi_nor) chip select
     wire        w_flash_sclk;                       // SPI-NOR serial clock
@@ -762,6 +774,40 @@ module fpga_top
 	    .c2              ( w_clk_25mhz      ), // [ 1] PLL output clock 2
 	    .locked          ( w_pll_locked     ));// [ 1] PLL locked indicator
 
+    // JTAG debug (HW-017): virtual JTAG node 0 on the USB-Blaster cable, served by
+    // mips32_1x4_debug (host tool: iadtm_ip/units/cpu/mips32_1x4/host/mips32_1x4_dbg.py)
+    generate
+        if (DEBUG_ENABLE) begin : JTAG_DEBUG
+            wire [0:0] w_dbg_ir;                   // Virtual IR (1 bit, unused)
+
+            sld_virtual_jtag
+            #(  .sld_auto_instance_index ( "NO" ),
+                .sld_instance_index      ( 0    ),
+                .sld_ir_width            ( 1    ))
+            u_dbg_vjtag
+            (   .tck                ( w_dbg_tck  ),
+                .tdi                ( w_dbg_tdi  ),
+                .tdo                ( w_dbg_tdo  ),
+                .ir_in              ( w_dbg_ir   ),
+                .ir_out             ( w_dbg_ir   ),
+                .virtual_state_cdr  ( w_dbg_cdr  ),
+                .virtual_state_sdr  ( w_dbg_sdr  ),
+                .virtual_state_e1dr (            ),
+                .virtual_state_pdr  (            ),
+                .virtual_state_e2dr (            ),
+                .virtual_state_udr  ( w_dbg_udr  ),
+                .virtual_state_cir  (            ),
+                .virtual_state_uir  (            ));
+        end
+        else begin : NO_JTAG_DEBUG
+            assign w_dbg_tck = 1'b0;
+            assign w_dbg_tdi = 1'b0;
+            assign w_dbg_cdr = 1'b0;
+            assign w_dbg_sdr = 1'b0;
+            assign w_dbg_udr = 1'b0;
+        end
+    endgenerate
+
     mips32_1x4                                 //----------------------------------------
     #(  //-------------------------------------//----------------------------------------
         // Parameters                          // Descriptions
@@ -770,7 +816,8 @@ module fpga_top
         .DATA_BITS       ( 32               ), // Data width of AHB interfaces
         .NUM_CORES       ( 4                ), // Number of CPU cores (quad-core)
         .DCACHE_ENABLE   ( DCACHE_ENABLE    ), // Per-core D-caches on (1) or built as wires (0)
-        .CORE_RUN_RESET  ( 4'b0001          )) // Cores 1-3 held in reset until core 0 releases them
+        .CORE_RUN_RESET  ( 4'b0001          ), // Cores 1-3 held in reset until core 0 releases them
+        .DEBUG_ENABLE    ( DEBUG_ENABLE     )) // JTAG debug block (HW-017)
     u_cpu                                      //----------------------------------------
     (   //-------------------------------------//----------------------------------------
         // Global signals                      // Size & Descriptions
@@ -804,7 +851,16 @@ module fpga_top
         //-------------------------------------//----------------------------------------
         // Interrupts                          // Size & Descriptions
         // ------------------------------------//----------------------------------------
-        .hw_irq          ( w_cpu_irq[5:0]   ));// [ 6] Routed per core by IRQ_MASK
+        .hw_irq          ( w_cpu_irq[5:0]   ), // [ 6] Routed per core by IRQ_MASK
+        //-------------------------------------//----------------------------------------
+        // JTAG debug (virtual JTAG node 0)    // Size & Descriptions
+        //-------------------------------------//----------------------------------------
+        .dbg_tck         ( w_dbg_tck        ), // [ 1] TCK
+        .dbg_tdi         ( w_dbg_tdi        ), // [ 1] TDI
+        .dbg_tdo         ( w_dbg_tdo        ), // [ 1] TDO
+        .dbg_cdr         ( w_dbg_cdr        ), // [ 1] Capture-DR
+        .dbg_sdr         ( w_dbg_sdr        ), // [ 1] Shift-DR
+        .dbg_udr         ( w_dbg_udr        ));// [ 1] Update-DR
 
     boot_rom_ahb                               //----------------------------------------
     #(  //-------------------------------------//----------------------------------------

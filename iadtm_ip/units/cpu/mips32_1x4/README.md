@@ -17,6 +17,7 @@
 - **Shared AHB instruction and data arbiters** (held round-robin grants)
 - **Unified clock domain** with flexible reset
 - **Per-core interrupt routing and inter-processor interrupts** ([`mips32_1x4_irq_ctrl`](#interrupt-control-registers))
+- **JTAG debug** ([`mips32_1x4_debug`](#jtag-debug), `DEBUG_ENABLE`): memory and register access, per-core hold and fetch-address samples over the USB-Blaster
 
 This unit is intended for multi-core FPGA research, embedded Linux SoCs, and heterogeneous compute systems.
 
@@ -37,7 +38,8 @@ mips32_1x4 (top)
 ├── mips32_1[3]  (core 3, instruction port)
 ├── icache_4kb[3]
 ├── ahb_4_to_1_arbiter (instruction bus)
-├── ahb_4_to_1_arbiter (data bus)
+├── ahb_n_to_1_arbiter (data bus: the cores, then the debug master)
+├── mips32_1x4_debug (DEBUG_ENABLE = 1: data-bus master NUM_CORES, behind the dbg_* JTAG node)
 └── mips32_1x4_irq_ctrl (between the data arbiter and the d_* port)
 ```
 
@@ -54,6 +56,7 @@ mips32_1x4 (top)
 | **Interrupts** | 6 external lines routed per core; IPIs on HW4 (IP6) |
 | **Clock** | Single unified domain |
 | **Reset** | Active-low asynchronous reset (async to clock) |
+| **Debug** | Optional JTAG debug block (`DEBUG_ENABLE`): bus access, per-core hold, fetch samples |
 
 ### Memory Map (Per-Core View)
 
@@ -123,6 +126,67 @@ In the same window, for core 0 to start the others (added 2026-11-19):
     sw    k0, 0x28(t0)      # clear the bits just read
 ```
 
+### JTAG Debug
+
+`HW-017`, added 2026-12-01. With `DEBUG_ENABLE = 1`, `mips32_1x4_debug` is a fifth master on
+the data bus (after the four cores) and reads its commands from a JTAG data register. It
+does not stop or single-step a core and cannot read core registers; it gives:
+
+- **Bus access:** single byte, halfword or word reads and writes of any physical address
+  on the data bus: SDRAM, peripherals, the boot ROM and this complex's interrupt and
+  run-control window (`0x1FFE_0000`). Its stores are snooped by every I- and D-cache and
+  clear LL reservations, like another core's; its reads see memory, which the
+  write-through D-caches keep current. So a program loaded into SDRAM while cores run
+  cached code is fetched fresh.
+- **Hold:** a per-core debug hold, ANDed into each core's reset with `CORE_RUN`. Unlike
+  `CORE_RUN` it can stop core 0. A released core restarts at the boot ROM; the GX150
+  `crt0.S` then jumps to a nonzero `START_PC[n]`, for core 0 too. To run a loaded
+  program on core n: hold it, write `START_PC[n]`, set its `CORE_RUN` bit (n > 0),
+  release it. Like clearing `CORE_RUN`, holding a core mid-transfer abandons the transfer.
+- **Fetch samples:** each core's last instruction-fetch address (physical; exact for
+  uncached fetches, the I-cache line for cached ones), to see where a core is running or
+  stuck.
+
+**Ports:** `dbg_tck`, `dbg_tdi`, `dbg_tdo`, `dbg_cdr`, `dbg_sdr`, `dbg_udr` are a virtual
+JTAG node's signals (Altera `sld_virtual_jtag`: `tck`, `tdi`, `tdo`,
+`virtual_state_cdr/sdr/udr`), so the block itself is vendor-neutral and the board
+instantiates the node (GX150: node 0). With `DEBUG_ENABLE = 0` (the default) nothing is
+built, the inputs are unused and `dbg_tdo` is 0.
+
+**Scan protocol:** one data register of `80 + 32 * NUM_CORES` bits (208). Capture-DR loads
+the status; the bits shifted in are the next command, which runs once Update-DR ends the
+scan. The full layout is in the [`mips32_1x4_debug.sv`](hdl/mips32_1x4_debug.sv) header:
+
+| Command bits | Field | | Status bits | Field |
+| --- | --- | --- | --- | --- |
+| `[3:0]` | 0 NOP, 1 READ, 2 WRITE, 3 HOLD | | `[7:0]`, `[11:8]`, `[15:12]` | ID `0x4D`, version 1, `NUM_CORES` |
+| `[7:4]` | key `0xD` (else a NOP) | | `[16]`, `[17]`, `[23:20]` | BUSY, DROPPED, SEQ (completed commands mod 16) |
+| `[9:8]` | size: byte, half, word | | `[31:24]`, `[39:32]` | hold mask, cores out of reset |
+| `[47:16]` | address, or the hold mask | | `[79:48]` | RDATA: the bus word of the last READ |
+| `[79:48]` | write data | | `[80+32n +: 32]` | FETCH[n] |
+
+A command that arrives while a transfer is pending is dropped and flagged. The command
+crosses to the CPU clock through a toggle synchronizer; the status is read unsynchronized,
+because its fields change only when a command arrives or a transfer ends, and RDATA is
+written a cycle before BUSY clears. The board SDC makes `altera_reserved_tck` asynchronous
+to every other clock.
+
+**Host tool:** [`host/mips32_1x4_dbg.py`](host/mips32_1x4_dbg.py), with Quartus 18.0
+`quartus_stp` and the USB-Blaster (on the Windows host, attach the blaster to WSL first).
+It keeps one `quartus_stp` session open ([`host/mips32_1x4_dbg.tcl`](host/mips32_1x4_dbg.tcl))
+and pipelines commands, each scan's capture confirming the previous command:
+
+```bash
+cd iadtm_ip/units/cpu/mips32_1x4/host
+./mips32_1x4_dbg.py status                     # hold/run state and each core's fetch address
+./mips32_1x4_dbg.py read 0xBFFE00C0            # CORE_RUN (kseg addresses map to physical)
+./mips32_1x4_dbg.py hold 0x1                   # stop core 0
+./mips32_1x4_dbg.py load prog.bin 0x00100000   # write, then read back and verify
+./mips32_1x4_dbg.py run 0 0x80100000           # core 0 restarts there through crt0
+./mips32_1x4_dbg.py write --size b 0x00100003 0x5A   # one byte (reads return the whole word)
+./mips32_1x4_dbg.py selftest                   # encoding and batching, no hardware
+```
+
 ### Boot Sequence
 
 1. **Reset** → core 0 starts at 0x1FC0_0000 (boot ROM). With `CORE_RUN_RESET = 4'b0001` (GX150),
@@ -140,13 +204,22 @@ In the same window, for core 0 to start the others (added 2026-11-19):
 
 | File | Purpose | Lines |
 |------|---------|-------|
-| **mips32_1x4.sv** | Top-level quad-core wrapper with generate loops for core instantiation | ~200 |
-| **ahb_4_to_1_arbiter.sv** | Held round-robin 4-to-1 AHB arbiter | ~150 |
+| **mips32_1x4.sv** | Top-level quad-core wrapper with generate loops for core instantiation | ~500 |
+| **ahb_4_to_1_arbiter.sv** | Held round-robin 4-to-1 AHB arbiter (instruction bus) | ~240 |
+| **ahb_n_to_1_arbiter.sv** | The same arbiter for 2-8 masters (packed-array ports); the data bus, with the debug master as master `NUM_CORES` | ~170 |
+| **mips32_1x4_debug.sv** | JTAG debug (`HW-017`): virtual JTAG data register, single-transfer AHB master, per-core hold, fetch-address samples | ~290 |
 | **mips32_1x4_irq_ctrl.sv** | Per-core interrupt routing and IPI registers; taps the data bus after the arbiter | ~180 |
 | **icache_4kb.sv** | Per-core direct-mapped I-cache: tags in M9K, data in four 256 x 32 M9K banks (one per word of a line), valid bits in flip-flops; AHB slave for refills plus a line port that returns a whole line the cycle after a lookup (FEAT-039); snoops every store on the shared data bus | ~300 |
 | **dcache_4kb.sv** | Per-core direct-mapped write-through D-cache: tags and data in M9K, valid bits in flip-flops; no write allocate, 4-beat line fills, byte-lane store merge; stores and uncached requests pass straight to the arbiter; snoops other cores' stores; `ENABLE = 0` builds it as wires | ~330 |
 | **boot_rom_ahb.sv** | AHB-Lite boot ROM (`DEPTH_WORDS` x 32, `$readmemh` image); synchronous read, so it maps to M9K | ~90 |
 | **boot_rom.hex** | Stage-0 image, written by the GX150 board's `make bootrom_sync` (generated; not tracked) | — |
+
+### Host tools (`host/`)
+
+| File | Purpose |
+|------|---------|
+| **mips32_1x4_dbg.py** | JTAG debug CLI: `status`, `read`, `write`, `dump`, `load`, `hold`, `run`, `selftest` |
+| **mips32_1x4_dbg.tcl** | `quartus_stp` scan server the CLI keeps open (`S <hex>` in, `R <hex>` out) |
 
 ### Build (`inc/`)
 
@@ -163,6 +236,8 @@ In the same window, for core 0 to start the others (added 2026-11-19):
 | **mips32_1x4_run_tb.sv** | Run control with four real cores and `CORE_RUN_RESET = 4'b0001` (`make run_check`, with and without random stalls): held cores make no fetch, clearing `CORE_RUN` does not stop core 0, released cores start at their `START_PC`, a zero `START_PC` parks, a byte store leaves `START_PC` unchanged; a mutant without the reset gating fails it |
 | **mips32_1x4_irq_tb.sv** | Four real cores, with and without random bus stalls: IPI ring, an external line re-routed by each handler, simultaneous IPIs to one core, and main-loop counts that must rise by exactly one across every interrupt. `make irq_check` |
 | **ahb_4_to_1_arbiter_tb.sv** | Arbiter address and data phases, including write data that follows the data-phase owner. `make verilator_arbiter_phase_smoke` |
+| **ahb_n_to_1_arbiter_tb.sv** | `ahb_n_to_1_arbiter` at four masters against `ahb_4_to_1_arbiter`, every output every cycle under random inputs and resets; then five legal masters with slave wait states: each served, data phases and read data attributed to the right master. `make arbiter_n_check` |
+| **mips32_1x4_debug_tb.sv** | JTAG debug through scans, as the hub drives them, with four real cores: identity, reads under contention, ROM and window reads, byte/halfword/word lanes, hold of core 0, program load and readback, `START_PC`/`CORE_RUN` through the bus, fetch samples, D- and I-cache coherence with the debugger's stores, dropped commands, the key. `make debug_check` runs it with and without stalls and at a fast TCK; mutants whose D- or I-caches ignore debug stores must fail |
 | **boot_rom_ahb_tb.sv** | `boot_rom_ahb` against a reference model that reads the image itself: sequential fetches, holds through IDLE/BUSY/deselect/reset, top word and wrap, ignored writes, 20,000 random cycles. `make boot_rom_check` runs it at 4 K and 16 K words on the fixture and, when it exists, on `hdl/boot_rom.hex` |
 | **icache_smc_tb.sv** | Self-modifying code through a real core and `icache_4kb`: SYNCI and CACHE must make a rewritten line run; HPROT[3] on every fetch and store (kseg1, kseg0, TLB N=1 and N=0); mutants must fail (`make icache_smc_check`) |
 | **dcache_4kb_tb.sv** | `dcache_4kb` against a reference model: every load must return memory's value; hit/miss, downstream beats and hit timing predicted; sweeps, poisoned fills, unaligned and uncached stores; random traffic with wait states and refused address phases; three mutants must fail (`make dcache_check`) |
@@ -221,7 +296,15 @@ mips32_1x4 #(
     .d_HREADY   (d_HREADY),
     
     // External interrupt lines (routed per core by IRQ_MASK)
-    .hw_irq     (hw_irq[5:0])
+    .hw_irq     (hw_irq[5:0]),
+
+    // JTAG debug node (DEBUG_ENABLE = 1; tie the inputs to 0 otherwise)
+    .dbg_tck    (vjtag_tck),
+    .dbg_tdi    (vjtag_tdi),
+    .dbg_tdo    (vjtag_tdo),
+    .dbg_cdr    (vjtag_cdr),
+    .dbg_sdr    (vjtag_sdr),
+    .dbg_udr    (vjtag_udr)
 );
 ```
 
@@ -455,7 +538,10 @@ Other:
   caches (`L1_CONFIG1`: 256 sets, 16-byte lines, direct mapped; no D-cache fields while
   `DCACHE_ENABLE = 0`), through `mips32_1`'s `ICACHE_CFG`/`DCACHE_CFG` parameters.
   Config.K0 = 2 makes kseg0 uncached for that core's fetches and loads.
-- JTAG debug interface
+- JTAG debug: bus access, per-core hold and fetch samples done (`HW-017`, 2026-12-01; see
+  [JTAG Debug](#jtag-debug)). Not done: halting a core in place, single-step, breakpoints
+  and register access (a debug mode in `mips32_1`, or MIPS EJTAG behind a TAP that
+  OpenOCD and GDB can drive).
 
 ---
 
@@ -474,6 +560,10 @@ make verilator_all
 # Check the interrupt controller alone, then four cores through it
 make irq_ctrl_check
 make irq_check
+
+# JTAG debug (HW-017): the data-bus arbiter, then the debug block with four cores
+make arbiter_n_check
+make debug_check
 
 # Lint with Verilator
 make verilator_lint
@@ -518,6 +608,7 @@ is marked **Complete**; pending gates and the enhancements from
 - Gate 5 — EP4CGX150 synthesis, fit, assembly, and STA closure. **Complete** (100,849 LEs; worst setup +4.709 ns, worst hold +0.087 ns; 2026-11-07).
 - Gate 6 — FPGA bring-up on EP4CGX150 (in progress). **Pending**.
 - Gate 7 — per-core interrupt control and IPIs (`FEAT-003`). **Complete** in simulation (`make irq_ctrl_check`, `make irq_check`); not run on hardware.
+- Gate 8 — JTAG debug (`HW-017`). **Complete** in simulation (`make arbiter_n_check`, `make debug_check`) and in the GX150 fit (2026-12-01: 104,300 LEs, timing met); not run on hardware.
 
 ### Completed Gates
 
@@ -530,7 +621,7 @@ is marked **Complete**; pending gates and the enhancements from
 ### Roadmap Ladder
 
 - Gate 6 — EP4CGX150 FPGA bring-up.
-- Enhancement gates (see [Future Work](#future-enhancements)): per-core L1 D-cache, shared L2, cache coherency, performance counters, and a JTAG debug interface.
+- Enhancement gates (see [Future Work](#future-enhancements)): shared L2, and halt/step/register access over JTAG.
 
 ---
 
@@ -538,6 +629,7 @@ is marked **Complete**; pending gates and the enhancements from
 
 | Date | Change | Engineer |
 | --- | --- | --- |
+| 2026-12-01 | `HW-017`: JTAG debug. New `mips32_1x4_debug` (parameter `DEBUG_ENABLE`, default 0; ports `dbg_*` for a virtual JTAG node): system-bus reads and writes as data-bus master `NUM_CORES`, a per-core debug hold that also stops core 0, and per-core fetch-address samples. The data bus moves to the new `ahb_n_to_1_arbiter`, proved cycle-equivalent to `ahb_4_to_1_arbiter` at four masters (`make arbiter_n_check`); the snoop source widens with it, so every D-cache snoops the debugger's stores. Host tool in `host/`. New `make debug_check` (34 checks at three settings; D- and I-cache snoop mutants caught). The GX150 board enables it (node 0) and its `crt0.S` honours `START_PC[0]`. `irq_check`, `run_check`, `perf_report`/`coh_check`, `verilator_all`, `dcache_core_check`, `icache_core_check`, `icache_smc_check` and `verilator_arbiter_phase_smoke` pass unchanged. GX150 fit (Quartus 18.0): 104,300 LEs (+1,205: debug block 551, data arbiter 728, SLD hub 132), worst setup +5.743 ns, worst hold +0.104 ns, every corner passes. Not yet run on the board. | Kyle D. Gilsdorf |
 | 2026-11-21 | `FEAT-044` closed: each core's PRId, Config and Config1 read real values (`mips32_1` README rev 7.18). `mips32_1x4` passes its L1 geometry to the cores' Config1 (`L1_CONFIG1`, D-cache fields 0 while `DCACHE_ENABLE = 0`). Config.K0 = 2 makes kseg0 uncached. Checked on the GX150 by `sw/src/perfcnt.c` P10-P11. | Kyle D. Gilsdorf |
 | 2026-11-21 | `FEAT-026` closed: per-core performance counters. Each core's CP0 gains PerfCtl0/PerfCnt0 and PerfCtl1/PerfCnt1 (`mips32_1` README rev 7.17). `mips32_1x4` drives events 4-7: `icache_4kb` gains `o_fill_start`, `dcache_4kb` gains `o_load_hit` and `o_load_miss`, and event 7 is another core's store on the shared data bus. Checked on the GX150 by `sw/src/perfcnt.c`, in simulation (`make perfcnt_board_check`) and on the board. | Kyle D. Gilsdorf |
 | 2026-11-21 | `FEAT-042` closed. `qmtech_ep4cgx150`'s new `make fetchcpi_board_check` reproduces the board's `fetchcpi` cycles in simulation. The K4 gap comes from the two benches using different kernels (about 6 cycles per link in both). Uncached code pays `fpga_top`'s 19-cycle SDRAM word read (`fetch_cpi_tb +LAT=19` matches the board within 1%). Faster SDRAM transactions are now `FEAT-043`. | Kyle D. Gilsdorf |

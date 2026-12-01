@@ -40,6 +40,18 @@ verilator_arbiter_phase_smoke:
 	    hdl/ahb_4_to_1_arbiter.sv hvl/ahb_4_to_1_arbiter_tb.sv
 	./obj_dir_arbiter_phase/sim
 
+# ahb_n_to_1_arbiter (data bus, HW-017): cycle-equivalent to ahb_4_to_1_arbiter at four
+# masters, and five legal masters (the cores plus the debug master) all served correctly
+arbiter_n_check:
+	@rm -rf obj_dir_arbiter_n arbiter_n_check.log
+	@CCACHE_DISABLE=1 $(VERILATOR) --binary --timing -j $(VERILATOR_BUILD_JOBS) -Wno-fatal -Wno-lint -Wno-style -sv \
+	    --top-module ahb_n_to_1_arbiter_tb --Mdir obj_dir_arbiter_n -o sim \
+	    $(MIPS32_1X4_HDL_DIRECTORY)/ahb_4_to_1_arbiter.sv $(MIPS32_1X4_HDL_DIRECTORY)/ahb_n_to_1_arbiter.sv \
+	    $(MIPS32_1X4_HVL_DIRECTORY)/ahb_n_to_1_arbiter_tb.sv \
+	    > obj_dir_arbiter_n.log 2>&1 || { cat obj_dir_arbiter_n.log; exit 1; }
+	@./obj_dir_arbiter_n/sim | tee arbiter_n_check.log | grep -E '^INFO|^PASS|^FAIL'
+	@grep -q '^PASS: ahb_n_to_1_arbiter_tb' arbiter_n_check.log
+
 #----------------------------------------------------------------------------------------
 # Boot ROM check (Verilator): hvl/boot_rom_ahb_tb.sv reads each image through
 # boot_rom_ahb at the GX150 depth (4 K words) and at the module default (16 K words).
@@ -284,6 +296,41 @@ run_check:
 		./obj_dir_run_tb/sim +WAITS=$$w | tee -a run_check.log | grep -E '^INFO|^----|^PASS|^FAIL'; \
 	done
 	@test "$$(grep -c '^PASS: mips32_1x4_run_tb' run_check.log)" -eq $(words $(IRQ_CHECK_WAITS))
+
+# JTAG debug (HW-017): mips32_1x4 with DEBUG_ENABLE = 1 driven through scans, as the host
+# tool drives it. Runs at each DEBUG_CHECK_RUNS entry (plusargs, comma separated); then two
+# source mutants, whose debug stores the D-caches or the I-caches do not snoop, must fail.
+DEBUG_CHECK_RUNS ?= +WAITS=0 +WAITS=3 +WAITS=0,+TCK_HALF=20
+DEBUG_TB_CMD = CCACHE_DISABLE=1 $(VERILATOR) --binary --timing -j $(VERILATOR_BUILD_JOBS) -Wno-fatal -Wno-lint -Wno-style -Wno-TIMESCALEMOD -Wno-MULTITOP -sv \
+	    --top-module mips32_1x4_debug_tb $(addprefix -I,$(VERILOG_INCLUDE)) -o sim
+
+debug_check:
+	@rm -rf obj_dir_debug_tb obj_dir_debug_mut_* debug_check.log
+	@$(DEBUG_TB_CMD) --Mdir obj_dir_debug_tb $(VERILOG_HDL_FILES) $(MIPS32_1X4_HVL_DIRECTORY)/mips32_1x4_debug_tb.sv \
+	    > obj_dir_debug_tb.log 2>&1 || { cat obj_dir_debug_tb.log; exit 1; }
+	@for r in $(DEBUG_CHECK_RUNS); do \
+		./obj_dir_debug_tb/sim $$(echo $$r | tr ',' ' ') | tee -a debug_check.log | grep -E '^INFO|^----|^PASS|^FAIL'; \
+	done
+	@test "$$(grep -c '^PASS: mips32_1x4_debug_tb' debug_check.log)" -eq $(words $(DEBUG_CHECK_RUNS))
+	@for mut in dcache icache; do \
+		echo "[debug_check] mutant: $$mut ignores debug stores (must fail)"; \
+		mkdir -p obj_dir_debug_mut_$$mut; \
+		if [ $$mut = dcache ]; then \
+			sed 's/^\( *\.i_snoop *(w_snoop\) && (w_d_master != D_GW.(core_id))),/\1 \&\& (w_d_master < D_GW'"'"'(NUM_CORES)) \&\& (w_d_master != D_GW'"'"'(core_id))),/' \
+			    $(MIPS32_1X4_HDL_DIRECTORY)/mips32_1x4.sv > obj_dir_debug_mut_$$mut/mips32_1x4.sv; \
+		else \
+			sed 's/^\( *\.i_snoop *(w_snoop\)),/\1 \&\& (w_d_master < D_GW'"'"'(NUM_CORES))),/' \
+			    $(MIPS32_1X4_HDL_DIRECTORY)/mips32_1x4.sv > obj_dir_debug_mut_$$mut/mips32_1x4.sv; \
+		fi; \
+		grep -q "w_snoop && (w_d_master < D_GW'(NUM_CORES))" obj_dir_debug_mut_$$mut/mips32_1x4.sv || { echo "FAIL: $$mut mutant not applied"; exit 1; }; \
+		$(DEBUG_TB_CMD) --Mdir obj_dir_debug_mut_$$mut \
+		    $(filter-out $(MIPS32_1X4_HDL_DIRECTORY)/mips32_1x4.sv,$(VERILOG_HDL_FILES)) obj_dir_debug_mut_$$mut/mips32_1x4.sv \
+		    $(MIPS32_1X4_HVL_DIRECTORY)/mips32_1x4_debug_tb.sv > obj_dir_debug_mut_$$mut.log 2>&1 \
+		    || { cat obj_dir_debug_mut_$$mut.log; exit 1; }; \
+		if ./obj_dir_debug_mut_$$mut/sim 2>&1 | tee -a debug_check.log | grep -E '^FAIL' | head -3 | grep -q .; then :; \
+		else echo "FAIL: $$mut mutant not caught"; exit 1; fi; \
+	done
+	@echo "PASS: debug_check"
 
 #----------------------------------------------------------------------------------------
 # Help target

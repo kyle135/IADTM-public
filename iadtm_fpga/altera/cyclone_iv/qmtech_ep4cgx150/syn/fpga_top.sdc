@@ -97,6 +97,18 @@ set_multicycle_path -hold 24 \
 
 
 #*************************************************************
+# JTAG (HW-017)
+#*************************************************************
+
+# The USB-Blaster TCK clocks the SLD hub and the mips32_1x4_debug scan register
+# (virtual JTAG node 0). Commands reach the 25 MHz domain through a toggle
+# synchronizer and the status is static while it is captured, so TCK is
+# asynchronous to every PLL clock.
+create_clock -name altera_reserved_tck -period 100.000 [get_ports {altera_reserved_tck}]
+set_clock_groups -asynchronous -group [get_clocks {altera_reserved_tck}]
+
+
+#*************************************************************
 # I/O Timing  (set when PCB trace delays are known)
 #*************************************************************
 

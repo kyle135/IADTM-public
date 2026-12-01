@@ -92,7 +92,8 @@
 //          holds it in reset (fpga_top sets CORE_RUN_RESET = 0001);
 //        - core 0 executes +MAIN; every data-port read it completes returns the image
 //          word (boot ROM window) or the bytes last written there (SDRAM #1); every
-//          access is to the boot ROM, SDRAM #1 or the APB window;
+//          access is to the boot ROM, SDRAM #1 or the APB window, or crt0's read of its
+//          own START_PC (mips32_1x4_irq_ctrl, 0 since reset: main still runs);
 //        - sdram_model reports no protocol or timing violation.
 //
 //      The bench holds KEY0 (I_RST_N) down for KEY0_HOLD_NS from power-up, longer than
@@ -450,7 +451,8 @@ module stage0_boot_tb
                 end
                 if (!xw && xa == UART_STATUS) n_status_rd++;
             end else if (xa[31:8] == START_PC_BASE[31:8]) begin
-                if (mode != "dcache" && mode != "perfcnt")  // only dctest and perfcnt release cores
+                // crt0 reads START_PC[0] (HW-017); only dctest and perfcnt release cores
+                if (mode != "dcache" && mode != "perfcnt" && !(xa == START_PC_BASE && !xw))
                     fail($sformatf("access to mips32_1x4_irq_ctrl at %08h outside +MODE=dcache", xa));
             end else
                 fail($sformatf("data access to %08h, outside the boot ROM, SDRAM #1, SDRAM #2, APB and mips32_1x4_irq_ctrl", xa));

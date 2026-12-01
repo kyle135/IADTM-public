@@ -181,7 +181,8 @@ hvl_check:
 
 # ----------------------------------------------------------------------
 # Stage-0 boot check (Verilator): hvl/stage0_boot_tb.sv runs fpga_top, built from the
-# Quartus project's source list, with hvl/sys_pll_model.sv for the ALTPLL and
+# Quartus project's source list, with hvl/sys_pll_model.sv for the ALTPLL,
+# hvl/sld_virtual_jtag_model.sv (idle) for the debug node, and
 # hvl/sdram_model.sv on SDRAM #1 (see the bench header). stage0_boot_check drives the
 # CPU-side buses with bus-functional models and checks the boot ROM decode on both
 # ports. stage0_boot_check_cpu boots the cores instead: the stage-0 image on core 0 and
@@ -203,7 +204,7 @@ stage0_boot_check:
 	done
 	$(VERILATOR) --binary --timing -Wno-fatal -Wno-lint -Wno-style -sv +define+ALTERA_DUAL_PORT_RAM=1 \
 	    --top-module stage0_boot_tb -GHEX_FILE='"$(abspath $(STAGE0_OBJ))/boot_rom.hex"' $(STAGE0_VFLAGS) \
-	    --Mdir $(STAGE0_OBJ) -o sim $(STAGE0_RTL_SRCS) hvl/sys_pll_model.sv hvl/sdram_model.sv \
+	    --Mdir $(STAGE0_OBJ) -o sim $(STAGE0_RTL_SRCS) hvl/sys_pll_model.sv hvl/sld_virtual_jtag_model.sv hvl/sdram_model.sv \
 	    hvl/stage0_boot_tb.sv > $(STAGE0_OBJ).log 2>&1 || { cat $(STAGE0_OBJ).log; exit 1; }
 	@set -e; for run in $(STAGE0_RUNS); do \
 		prog=$${run%%:*}; rest=$${run#*:}; mode=$${rest%%:*}; cores=$${rest#*:}; \

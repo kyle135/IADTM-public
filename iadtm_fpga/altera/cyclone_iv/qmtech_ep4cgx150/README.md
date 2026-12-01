@@ -33,7 +33,7 @@ J4/J5 through the passive power carrier documented below.
 | Resource | Capacity and current fit |
 | --- | --- |
 | **Device** | Cyclone IV GX EP4CGX150DF27I7 (672-FBGA) |
-| **Logic Elements** | 149,760 (69% utilized: 103,095 LEs) |
+| **Logic Elements** | 149,760 (70% utilized: 104,300 LEs) |
 | **Registers** | 151,755 (21% utilized: 31,609 registers) |
 | **18 x 18 multipliers** | 360, equivalent to 720 9-bit elements (13% utilized: 96 9-bit elements) |
 | **PLLs** | 8 (13% utilized: 1 used) |
@@ -71,9 +71,14 @@ board and the VGA module, and has not been run on a board.
 
 - **Build:** Quartus 18.0 synthesis, fit and TimeQuest (`make synth fit sta`)
   completed on 2026-12-01 with the correctly rounded FPU (`BUG-066`), its
-  28-step significand divider and the D-caches on. Every corner meets timing:
-  worst setup slack +6.107 ns on the 25 MHz CPU clock (Slow 1200mV 100C),
-  worst hold slack +0.088 ns; see **Timing Closure Results**.
+  28-step significand divider, the D-caches on and the JTAG debug block
+  (`HW-017`). Every corner meets timing: worst setup slack +5.743 ns on the
+  25 MHz CPU clock (Slow 1200mV 100C), worst hold slack +0.104 ns; see
+  **Timing Closure Results**.
+- **JTAG debug (`HW-017`, not yet run on the board):** virtual JTAG node 0 drives
+  `mips32_1x4_debug`: memory and register reads and writes on the data bus, a
+  per-core hold (core 0 included) and each core's last fetch address, from
+  `iadtm_ip/units/cpu/mips32_1x4/host/mips32_1x4_dbg.py`; see **Programming**.
 - **CPU and memory:** The RTL contains four MIPS32 cores, 32 MB of on-board
   SDRAM, a 16 KiB boot ROM and a 64 MB Tang SDRAM APB path.
 - **Peripherals:** VGA, CP2102 UART, Pmod SF3 SPI NOR, Tang SDRAM and microSD
@@ -467,21 +472,25 @@ read is `ADDR`, `CTRL = LEN_LOG2 << 2 | 1`, poll, then `L` × `RDATA`. Do not wr
 - FPU multi-cycle paths: 25 setup / 24 hold
 - CP0 read path is registered at the RD/EX boundary; no false path is applied
 
-**Timing Analysis (post-fit; `make synth fit sta`, 2026-12-01 with the correctly rounded FPU of `BUG-066` and its 28-step significand divider, Quartus Prime 18.0.0 Build 614, `DCACHE_ENABLE = 1`):**
+**Timing Analysis (post-fit; `make bit`, 2026-12-01 with the correctly rounded FPU of `BUG-066`, its 28-step significand divider and the JTAG debug block of `HW-017`, Quartus Prime 18.0.0 Build 614, `DCACHE_ENABLE = 1`, `DEBUG_ENABLE = 1`):**
 
-| Corner | CPU setup / hold | SDRAM #2 setup / hold | CPU TNS | Status |
-| --- | --- | --- | --- | --- |
-| **Slow 1200mV 100C** (worst setup) | +6.107 / +0.249 ns | +14.016 / +0.398 ns | 0.000 | PASS |
-| Slow 1200mV -40C | +9.694 / +0.266 ns | +14.657 / +0.327 ns | 0.000 | PASS |
-| Fast 1200mV -40C (worst hold) | +24.031 / +0.088 ns | +17.162 / +0.169 ns | 0.000 | PASS |
+| Corner | CPU setup / hold | SDRAM #2 setup / hold | JTAG TCK setup / hold | CPU TNS | Status |
+| --- | --- | --- | --- | --- | --- |
+| **Slow 1200mV 100C** (worst setup) | +5.743 / +0.282 ns | +13.966 / +0.395 ns | +46.167 / +0.398 ns | 0.000 | PASS |
+| Slow 1200mV -40C | +9.500 / +0.294 ns | +14.611 / +0.325 ns | +46.663 / +0.327 ns | 0.000 | PASS |
+| Fast 1200mV -40C (worst hold) | +23.892 / +0.104 ns | +17.130 / +0.167 ns | +48.700 / +0.169 ns | 0.000 | PASS |
 
-The CPU clock (`clk[2]`) has a fitted Fmax of 29.5 MHz (Slow 1200mV 100C)
+The CPU clock (`clk[2]`) has a fitted Fmax of 29.19 MHz (Slow 1200mV 100C)
 against its 25 MHz target; SDRAM #2's 50 MHz controller clock (`clk[1]`) has
-an Fmax of 167.11 MHz. The fit uses 103,095 LEs (69 %), 31,609 registers,
-96 9-bit multipliers, 73 M9Ks and 118 of 426 pins. The worst CPU path starts at
-`coprocessor_1` `fcsr[1:0]` (FCSR.RM, the rounding mode the FPU has read since
-`BUG-066`) and ends at the ALU result `ex_c_dat`: 33.79 ns. It is timed as a
-single-cycle path, because the FPU multi-cycle constraint covers paths from the
+an Fmax of 165.73 MHz, and the USB-Blaster's `altera_reserved_tck` (constrained
+at 10 MHz, asynchronous to the PLL clocks) 121.91 MHz. The fit uses 104,300 LEs
+(70 %), 32,327 registers, 96 9-bit multipliers, 73 M9Ks and 118 of 426 pins; the
+debug block is 551 LEs, the five-master data arbiter 728 and the SLD hub 132
+(1,205 LEs more than without them). The worst CPU path starts at a core's CP0
+EntryHi and ends at its ALU result `ex_c_dat` (slack +5.743 ns); before the debug
+block it ran from `coprocessor_1` `fcsr[1:0]` to the same ALU result (+6.107 ns),
+so the difference is placement. FCSR paths are timed as single-cycle paths,
+because the FPU multi-cycle constraint covers paths from the
 FP registers and the `ex_fp_*`/`ex_cp1_*` registers, not from FCSR. Per core,
 `coprocessor_1` is 10,707 LEs, of which `floating_point` is 3,704 and its
 divider 2,067. Eight pins have no location assignment
@@ -687,6 +696,23 @@ make quartus_check_ep4cgx150
 make program
 ```
 
+**JTAG debug (`HW-017`, not yet run on the board):** the image carries
+`mips32_1x4_debug` on virtual JTAG node 0, on the same USB-Blaster that programs it.
+With the image loaded (on the Windows host, attach the blaster to WSL first):
+
+```bash
+cd ../../../../iadtm_ip/units/cpu/mips32_1x4/host
+./mips32_1x4_dbg.py status                     # hold/run state, each core's fetch address
+./mips32_1x4_dbg.py read 0x1FC00000 4          # boot ROM words
+./mips32_1x4_dbg.py load prog.bin 0x00100000   # into SDRAM #1, verified
+./mips32_1x4_dbg.py run 0 0x80100000           # core 0 restarts there (crt0 START_PC)
+```
+
+`crt0.S` jumps every core, core 0 included, to a nonzero `START_PC[CPUNum]`;
+`START_PC[0]` resets to 0 and stage-0 never writes it, so only the debugger
+starts core 0 elsewhere. Commands and status are in the unit README's
+**JTAG Debug** section.
+
 **Hardware status (2026-11-19):** power the board from its **DC5V POWER** barrel jack.
 The USB-C connector marked "USB POWER & USART" (an on-board CH340, `1a86:7523`) does not
 power the FPGA core by itself: with only that cable, `jtagconfig` reports a broken chain and
@@ -769,6 +795,8 @@ Resolved and benign-by-design items, with rationale, remain in the
 3. **Debug Features:**
    - JTAG UART (`altera_avalon_jtag_uart` / virtual-JTAG) — serial console over the USB-Blaster
    - Signal Tap real-time analyzer (logic analyzer via JTAG)
+   - JTAG bus access, core hold and fetch samples: built (`HW-017`, virtual JTAG node 0);
+     run it on the board. Halt/step/register access is not built
 
 ---
 
@@ -1087,6 +1115,7 @@ committed (the tracked prepare-commit-msg hook auto-applies only the area tag, n
 
 | Date | Commit | Change | Author |
 |------|--------|--------|--------|
+| 2026-12-01 | _pending_ | **JTAG debug (`HW-017`).** `fpga_top` instantiates `sld_virtual_jtag` (node 0) for `mips32_1x4_debug` (`DEBUG_ENABLE = 1`, a new parameter); the SDC constrains `altera_reserved_tck` and makes it asynchronous; the QSFs add `ahb_n_to_1_arbiter.sv` and `mips32_1x4_debug.sv`; `crt0.S` jumps core 0 to a nonzero `START_PC[0]` too; the stage-0 bench builds with an idle `hvl/sld_virtual_jtag_model.sv` and accepts core 0's `START_PC` read. `make bit`: 104,300 LEs (70 %, +1,205), worst setup +5.743 ns at Slow 1200mV 100C (CPU Fmax 29.19 MHz), worst hold +0.104 ns at Fast 1200mV -40C. `stage0_boot_check`, `stage0_boot_check_cpu`, `uart_echo_check`, `dcache_board_check` and `perfcnt_board_check` pass. Updated **FPGA Resources**, **Project Status**, **Timing Closure Results** and **Programming**. | Kyle D. Gilsdorf |
 | 2026-12-01 | `6db6a1a6` | **The FPU's divider is 28 steps, not 52 bits: 22,223 fewer LEs.** `floating_point_divide`'s significand divide is now a 28-step restoring recurrence on a 25-bit remainder in place of a 52-bit `fixed_point_divide`: 2,067 LEs per core instead of 7,533. The fit drops from 125,318 LEs (84 %) to 103,095 (69 %); worst setup +6.107 ns at Slow 1200mV 100C (CPU Fmax 29.5 MHz), worst hold +0.088 ns at Fast 1200mV -40C. Updated **FPGA Resources**, **Project Status** and **Timing Closure Results**. | Kyle D. Gilsdorf |
 | 2026-12-01 | `dbfb4087` | **Quad-core fit with the correctly rounded FPU (`BUG-066`).** Quartus 18.0 synthesis, fit and TimeQuest at `a519793f` (`DCACHE_ENABLE = 1`): 125,318 LEs (84 %, from 105,567 on 2026-11-19 with the D-caches off), 31,609 registers, 73 M9Ks, 96 9-bit multipliers. Every corner meets timing: worst setup +5.545 ns at Slow 1200mV 100C (CPU Fmax 29.02 MHz), worst hold +0.081 ns at Fast 1200mV -40C. The worst CPU path now starts at FCSR.RM (`coprocessor_1` `fcsr[1:0]`) and ends at the ALU result. Per core the FPU is 9,160 LEs, 7,533 of them the 52-bit divider. Updated **FPGA Resources**, **Project Status** and **Timing Closure Results**. | Kyle D. Gilsdorf |
 | 2026-11-27 | `a63fb2a8` | **Withdrew `HW-015`: the carrier has no buzzer or IR receiver.** `HW-015` asked to wire the beep and IR footprints, which belonged to the earlier full I/O-board design (`build_io_board.py`). The passive carrier that replaced it (`ffd53967`) and was built on 2026-11-27 has 15 fitted parts (headers, module sockets, the AMS1117, capacitors, test points) and no such footprints. README no longer lists them as provisioned; `fpga_top`'s unpinned, tied-off `O_BEEP` and `I_IR` ports are unchanged. | Kyle D. Gilsdorf |
