@@ -408,6 +408,9 @@ module mac_env #(
             @(posedge clk);
             mdio_start    <= 1'b0;
         end
+        // mdio_busy rises in the NBA region of the edge that took the start pulse, after
+        // this process resumed on that edge; wait one more edge so the loop can see it
+        @(posedge clk);
         while (mdio_busy && t < 20000) begin @(posedge clk); t++; end
         rd = mdio_rdata;
         repeat ($urandom_range(1, 200)) @(posedge clk);

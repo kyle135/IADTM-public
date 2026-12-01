@@ -69,9 +69,9 @@ module wba_slave
     output wire         err_o,
     output wire         rty_o,
     output wire         stall_o,
-    input  integer      stall_pct,              // chance (%) of STALL_O in a clock
-    input  integer      lat_min,                // response latency, clocks; 0 answers in the
-    input  integer      lat_max                 // accept clock when nothing else is pending
+    input  var integer  stall_pct,              // chance (%) of STALL_O in a clock
+    input  var integer  lat_min,                // response latency, clocks; 0 answers in the
+    input  var integer  lat_max                 // accept clock when nothing else is pending
 );
 
     reg  [D-1:0] mem [0:255];
@@ -184,12 +184,12 @@ module wba_master
     input  wire              clk_i,
     input  wire              rst_i,
     input  wire              go,
-    input  integer           n_cyc,
-    input  integer           max_req,
-    input  integer           gap_max,
-    input  integer           wgap_max,
-    input  integer           lock_pct,
-    input  integer           fault_pct,
+    input  var integer       n_cyc,
+    input  var integer       max_req,
+    input  var integer       gap_max,
+    input  var integer       wgap_max,
+    input  var integer       lock_pct,
+    input  var integer       fault_pct,
     output reg               done,
     output integer           n_err,             // wrong, unexpected or extra responses (all runs)
     output integer           n_issued,          // requests accepted in the last run

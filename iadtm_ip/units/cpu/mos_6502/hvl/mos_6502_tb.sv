@@ -112,13 +112,21 @@ module mos_6502_tb;
         rst_n = 1'b1;
         $display("[mos_6502_tb] reset released at t=%0t", $time);
 
-        // 1) After reset release, first fetch should point at FFFC.
-        @(posedge clk);
-        #1;
-        $display("[mos_6502_tb] first fetch adr=%h pc=%h a=%h", adr_o, dut.w_pc_q, dut.w_reg_a_q);
-        if (adr_o !== 16'hFFFC) begin
-            $error("Reset vector fetch address mismatch. Expected FFFC, got %h", adr_o);
-            $finish;
+        // 1) After reset release, the vector fetch at FFFC follows the NMOS reset sequence
+        //    (BUG-064: 7 cycles, the first ones dummy reads on the stack page).
+        begin
+            int rst_cyc = 0;
+            do begin
+                @(posedge clk);
+                #1;
+                rst_cyc++;
+            end while (adr_o !== 16'hFFFC && rst_cyc < 7);
+            $display("[mos_6502_tb] vector fetch after %0d cycles adr=%h pc=%h a=%h",
+                     rst_cyc, adr_o, dut.w_pc_q, dut.w_reg_a_q);
+            if (adr_o !== 16'hFFFC) begin
+                $error("Reset vector fetch address mismatch. Expected FFFC within 7 cycles, got %h", adr_o);
+                $finish;
+            end
         end
 
         // READY stall check: force wait-state and ensure PC/outputs hold.

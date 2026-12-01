@@ -129,7 +129,7 @@ module ethernet_mac
         TX_PAYLOAD  = 3'd3,                     // Transmitting payload
         TX_FCS      = 3'd4,                     // Transmitting frame check sequence
         TX_IFG      = 3'd5,                     // Inter-frame gap
-        TX_PAD      = 3'd6,                     // Padding a short payload with zero bytes
+        TX_PADDING  = 3'd6,                     // Padding a short payload with zero bytes
         TX_DISCARD  = 3'd7                      // After an underrun: drop the frame's rest
     } tx_state_t;
 
@@ -194,7 +194,7 @@ module ethernet_mac
     // Continuous Assignments and Combinational Logic
     //-----------------------------------------------------------------------------------
     // Transmit CRC Calculation: the payload byte, or a zero pad byte
-    assign tx_crc_byte = (tx_state == TX_PAD) ? 8'h00 : axis_tx_tdata;
+    assign tx_crc_byte = (tx_state == TX_PADDING) ? 8'h00 : axis_tx_tdata;
     always @* begin
         crc_tx_next = tx_crc ^ {24'h0, tx_crc_byte};
         for (crc_i = 0; crc_i < 8; crc_i = crc_i + 1) begin
@@ -279,7 +279,7 @@ module ethernet_mac
                             fcs_byte_cnt <= 2'd0;                   // Reset FCS byte counter for FCS transmission
                             ifg_cnt      <= 5'd0;                   // Reset the IFG counter for a frame without FCS
                             if (PAD_ON && tx_len < 6'(TX_MIN_LEN - 1))
-                                tx_state <= TX_PAD;                 // Fewer than 60 bytes: pad first
+                                tx_state <= TX_PADDING;             // Fewer than 60 bytes: pad first
                             else
                                 tx_state <= CRC_EN ? TX_FCS : TX_IFG;
                         end                                         //
@@ -289,7 +289,7 @@ module ethernet_mac
                         tx_state   <= TX_DISCARD;                   // Then drop the frame's remaining bytes
                     end                                             //
                 end                                                 //
-                TX_PAD: begin                                       // Zero bytes up to 60 (CRC_EN, TX_PAD)
+                TX_PADDING: begin                                   // Zero bytes up to 60 (CRC_EN, TX_PAD)
                     gmii_txd <= 8'h00;                              //
                     tx_crc   <= crc_tx_next;                        // tx_crc_byte is 0 here
                     tx_len   <= tx_len + 1'b1;                      //

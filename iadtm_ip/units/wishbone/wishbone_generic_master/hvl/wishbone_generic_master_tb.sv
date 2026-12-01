@@ -1329,8 +1329,10 @@ module wgm_env
             // C3: req_tgc_i changes every clock during a burst; each cycle takes the value from
             // the clock before it opens and holds it (checked by the monitor)
             clear_faults();  rsp_lat = 2;  init_mem(32'h7100_0000);  clear_stats();  new_burst();
+            // 32 write/read pairs: with 16, env8 opened 5 cycles on xsim's default seed
+            // (11-25 on other seeds and on Verilator), under the >= 8 the check needs
             w_gap = 2;  r_gap = 3;
-            for (int k = 0; k < 16; k++) begin
+            for (int k = 0; k < 32; k++) begin
                 add_op(1'b1, addr_w(k), $urandom(), 4'hF);
                 add_op(1'b0, addr_r(k), 32'h0, 4'h0);
                 random_faults(k);
@@ -1347,7 +1349,7 @@ module wgm_env
                 end
             join
             score_burst("C3 burst with req_tgc_i changing every clock");
-            check("C3 many cycles opened", cyc_starts >= 8);
+            check($sformatf("C3 many cycles opened (%0d)", cyc_starts), cyc_starts >= 8);
         end
     endtask
 

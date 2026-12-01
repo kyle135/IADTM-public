@@ -124,7 +124,7 @@ module fp_sqrt
     end : ROUND
 
     wire [8:0]  eb     = 9'(ue + 10'sd127);     // 52 .. 190
-    wire [30:0] packed = {eb[7:0], sig24[22:0]} + 31'(inc);
+    wire [30:0] mag     = {eb[7:0], sig24[22:0]} + 31'(inc);
 
     //-----------------------------------------------------------------------------------
     // Special-case dispatch.
@@ -144,7 +144,7 @@ module fp_sqrt
         end else if (a_is_inf) begin
             result  = POS_INF;
         end else begin
-            result  = {1'b0, packed};     // normal or denormal operand
+            result  = {1'b0, mag};        // normal or denormal operand
             inexact = g | st;
         end
     end

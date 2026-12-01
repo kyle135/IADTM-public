@@ -273,8 +273,10 @@ module dma_env
                     s_tvalid <= 1'b1;
                     s_tdata  <= st_data[st_sent];
                     s_tlast  <= st_last[st_sent];
-                    // Without USE_TKEEP the DMA must ignore TKEEP: drive noise
-                    s_tkeep  <= (USE_TKEEP != 0) ? st_keep[st_sent] : AXB'($urandom);
+                    // Without USE_TKEEP the DMA must ignore TKEEP: drive noise. if/else, not
+                    // ?: -- Questa 2021.1 drove X here from the conditional (BUG-067 run)
+                    if (USE_TKEEP != 0) s_tkeep <= st_keep[st_sent];
+                    else                s_tkeep <= AXB'($urandom);
                 end else begin
                     s_tvalid <= 1'b0;
                 end
@@ -786,6 +788,7 @@ module dma_env
     integer i, j, nb, addr_i, rem, want, pk;
     integer pk_len [0:11];
     integer rc0, rs0, rst0, g0;
+    reg     [AXB-1:0] sparse_keep;      // TK: xsim 2024.2 passed 8'($urandom_range(..)) to st_add_k as X
 
     initial begin : SUITE
         done = 1'b0;
@@ -980,8 +983,10 @@ module dma_env
                 for (j = 0; j < want; j = j + 1) begin
                     if (j == want - 1)                    // partial last beat: low bytes
                         st_add_k(rnd64(), 1'b1, 8'hFF >> $urandom_range(0, 7));
-                    else if ($urandom_range(0, 3) == 0)   // sparse, non-zero
-                        st_add_k(rnd64(), 1'b0, 8'($urandom_range(1, 255)));
+                    else if ($urandom_range(0, 3) == 0) begin   // sparse, non-zero
+                        sparse_keep = AXB'($urandom_range(1, 255));
+                        st_add_k(rnd64(), 1'b0, sparse_keep);
+                    end
                     else
                         st_add(rnd64(), 1'b0);
                 end

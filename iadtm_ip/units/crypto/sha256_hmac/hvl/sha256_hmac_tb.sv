@@ -93,8 +93,8 @@ module sha256_hmac_tb;
     //-----------------------------------------------------------------------------------
     // Reference model (FIPS 180-4, FIPS 198-1)
     //-----------------------------------------------------------------------------------
-    // Packed constant tables: under Vivado 2023.2 xsim the model's digests came out all X
-    // with these as unpacked-array localparams (VER-025). Index 0 is the leftmost word.
+    // Packed constant tables (index 0 is the leftmost word). These were thought to cause
+    // the all-X model digests under xsim (VER-025); the cause was the schedule loops below.
     localparam logic [0:63][31:0] KT = {
         32'h428a2f98, 32'h71374491, 32'hb5c0fbcf, 32'he9b5dba5, 32'h3956c25b, 32'h59f111f1, 32'h923f82a4, 32'hab1c5ed5,
         32'hd807aa98, 32'h12835b01, 32'h243185be, 32'h550c7dc3, 32'h72be5d74, 32'h80deb1fe, 32'h9bdc06a7, 32'hc19bf174,
@@ -127,11 +127,15 @@ module sha256_hmac_tb;
         for (int i = 7; i >= 0; i--) p.push_back(8'(nbits >> (8 * i)));
         for (int i = 0; i < 8; i++) h[i] = IV_W[i];
         for (int blk = 0; blk < p.size() / 64; blk++) begin
-            for (int t = 0; t < 16; t++)
+            // begin/end on both loops: without them Vivado 2024.2 xsim computed w[16..63]
+            // as X (each loop declares its own t), so every model digest was X (VER-025)
+            for (int t = 0; t < 16; t++) begin
                 w[t] = {p[64*blk + 4*t], p[64*blk + 4*t + 1], p[64*blk + 4*t + 2], p[64*blk + 4*t + 3]};
-            for (int t = 16; t < 64; t++)
+            end
+            for (int t = 16; t < 64; t++) begin
                 w[t] = (rotr(w[t-2], 17) ^ rotr(w[t-2], 19) ^ (w[t-2] >> 10)) + w[t-7]
                      + (rotr(w[t-15], 7) ^ rotr(w[t-15], 18) ^ (w[t-15] >> 3)) + w[t-16];
+            end
             a = h[0]; b = h[1]; c = h[2]; d = h[3]; e = h[4]; f = h[5]; g = h[6]; hh = h[7];
             for (int t = 0; t < 64; t++) begin
                 t1 = hh + (rotr(e, 6) ^ rotr(e, 11) ^ rotr(e, 25)) + ((e & f) ^ (~e & g)) + KT[t] + w[t];
@@ -151,7 +155,10 @@ module sha256_hmac_tb;
 
     function automatic logic [255:0] ref_hmac(input bytes_t key, input bytes_t msg);
         bytes_t k0, inner, outer, ih;
-        k0 = (key.size() > 64) ? digest_bytes(ref_sha256(key)) : key;
+        // if/else, not ?: -- Vivado 2024.2 xsim gave an empty k0 from the conditional
+        // operator on queues, so every HMAC from the model was wrong (VER-025)
+        if (key.size() > 64) k0 = digest_bytes(ref_sha256(key));
+        else                 k0 = key;
         while (k0.size() < 64) k0.push_back(8'h00);
         for (int i = 0; i < 64; i++) inner.push_back(k0[i] ^ 8'h36);
         foreach (msg[i]) inner.push_back(msg[i]);
@@ -509,7 +516,10 @@ module sha256_hmac_tb;
         //-------------------------------------------------------------------------------
         $display("[L] latency");
         n_start = n_pass;
+        // Wait out the key's two compressions: first_cyc is taken when the first word is
+        // offered, so a message sent while they run would count them as its own latency
         load_key(rand_bytes(33));
+        repeat (2 * C_CYC + 4) @(negedge i_clk);
         foreach (LAT_LENS[i]) begin
             for (int hm = 0; hm <= 1; hm++) begin
                 check_latency(LAT_LENS[i], hm[0], 1'b0);
