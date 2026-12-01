@@ -17,6 +17,7 @@ NG_TOPS := \
 	ng_adpcmb \
 	ng_clkgen \
 	ng_cpu_map \
+	ng_fm \
 	ng_gate2 \
 	ng_gate3 \
 	ng_gate4 \
@@ -99,6 +100,7 @@ ALL_VERILOG_HDL_FILES += \
 	$(NG_HDL_DIRECTORY)/ng_ssg.sv \
 	$(NG_HDL_DIRECTORY)/ng_adpcma.sv \
 	$(NG_HDL_DIRECTORY)/ng_adpcmb.sv \
+	$(NG_HDL_DIRECTORY)/ng_fm.sv \
 	$(NG_HDL_DIRECTORY)/ng_ym2610.sv \
 	$(NG_HDL_DIRECTORY)/ng_zmc.sv \
 	$(NG_HDL_DIRECTORY)/ng.sv
@@ -120,6 +122,7 @@ ALL_VERILOG_HVL_FILES += \
 	$(NG_HVL_DIRECTORY)/ng_ssg_tb.sv \
 	$(NG_HVL_DIRECTORY)/ng_adpcma_tb.sv \
 	$(NG_HVL_DIRECTORY)/ng_adpcmb_tb.sv \
+	$(NG_HVL_DIRECTORY)/ng_fm_tb.sv \
 	$(NG_HVL_DIRECTORY)/ng_ym2610_tb.sv \
 	$(NG_HVL_DIRECTORY)/ng_zmc_tb.sv \
 	$(NG_HVL_DIRECTORY)/ng_tb.sv

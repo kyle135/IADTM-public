@@ -76,6 +76,36 @@ sw/out/.ng_adpcmb_gen.stamp: sw/ng_adpcmb_gen.py
 	@touch $@
 NG_SW_HEX += sw/out/.ng_adpcmb_gen.stamp
 
+# FM reference: the event script and the expected samples.
+sw/out/.ng_fm_gen.stamp: sw/ng_fm_gen.py
+	@mkdir -p sw/out
+	$(PYTHON) sw/ng_fm_gen.py sw/out
+	@touch $@
+NG_SW_HEX += sw/out/.ng_fm_gen.stamp
+
+# FM against ymfm (BSD-3-Clause, https://github.com/aaronsgiles/ymfm; not stored here).
+# For each seed, sw/ng_fm_gen.py writes a script and its model's samples, sw/ng_fm_ref.cpp
+# plays the script on ymfm's OPNA engine, and ng_fm_tb runs ng_fm against ymfm's samples;
+# the model's must equal ymfm's too. YMFM is ymfm's top directory.
+FM_SEEDS   ?= 1 2 3
+FM_REF_DIR ?= /tmp/ng_fm_ref
+fm_ref_check:
+	@test -n "$(YMFM)" || (echo "usage: make fm_ref_check YMFM=<ymfm source dir>"; exit 2)
+	mkdir -p $(FM_REF_DIR)
+	g++ -std=c++14 -O2 -w -I$(YMFM)/src sw/ng_fm_ref.cpp $(YMFM)/src/ymfm_adpcm.cpp \
+	    $(YMFM)/src/ymfm_ssg.cpp -o $(FM_REF_DIR)/ng_fm_ref
+	$(VERILATOR) --binary --sv --timing --top-module ng_fm_tb -Wno-fatal -Wno-lint -Wno-style -Wno-TIMESCALEMOD \
+	    $(addprefix -I,$(VERILOG_INCLUDE)) --Mdir $(FM_REF_DIR)/obj -o sim \
+	    $(NG_HDL_DIRECTORY)/ng_fm.sv $(NG_HVL_DIRECTORY)/ng_fm_tb.sv
+	@set -e; set -o pipefail; for seed in $(FM_SEEDS); do \
+	    d=$(FM_REF_DIR)/seed_$$seed; \
+	    $(PYTHON) sw/ng_fm_gen.py $$d $$seed; \
+	    $(FM_REF_DIR)/ng_fm_ref $$d/ng_fm_writes.hex $$(wc -l < $$d/ng_fm_expect.hex) > $$d/ymfm.hex; \
+	    cmp $$d/ng_fm_expect.hex $$d/ymfm.hex; \
+	    echo "seed $$seed: the model equals ymfm in all $$(wc -l < $$d/ymfm.hex) samples"; \
+	    $(FM_REF_DIR)/obj/sim +WRITES=$$d/ng_fm_writes.hex +EXPECT=$$d/ymfm.hex | grep -E 'check|PASS|FAIL'; \
+	done
+
 # The Z80 rule is the more specific pattern, so make prefers it for *_z80 sources.
 sw/out/%_z80.hex: sw/%_z80.s $(NG_IHX2HEX)
 	@mkdir -p sw/out
@@ -90,15 +120,16 @@ sw/out/%.hex: sw/%.s $(NG_MKHEX)
 
 # Rebuild the benches when a source changes, and assemble the ROM before the run.
 .verilator.compile.timestamp: $(VERILOG_HDL_FILES) $(VERILOG_HVL_FILES) \
-	$(NG_HVL_DIRECTORY)/ng_map_ref.svh
+	$(NG_HVL_DIRECTORY)/ng_map_ref.svh $(NG_HDL_DIRECTORY)/ng_fm_tables.svh
 .verilator.simulate.timestamp: $(NG_SW_HEX)
 
-.PHONY: help sim sw verilator_compile_for_simulation verilator_all clean
+.PHONY: help sim sw verilator_compile_for_simulation verilator_all fm_ref_check clean
 
 help:
 	@echo "Targets:"
 	@echo "  verilator_all / sim  - Assemble the test ROMs, compile and run: $(NG_TOPS)"
 	@echo "  sw                   - Assemble the test ROMs into $(NG_SW_HEX)"
+	@echo "  fm_ref_check YMFM=<dir> - ng_fm and the FM model against ymfm, seeds FM_SEEDS"
 	@echo "  clean                - Remove generated build artifacts"
 	@echo ""
 	@echo "Builds use VERILATOR_BUILD_JOBS=$(VERILATOR_BUILD_JOBS) C++ jobs."

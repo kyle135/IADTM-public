@@ -6,7 +6,7 @@
 ; hvl/ng_gate3_tb.sv, which also checks both buses. The bench port sits in unmapped
 ; space:
 ;
-;   BENCH_TEST  $FFFFF0  W  the test now running (1-12; 12 = all done)
+;   BENCH_TEST  $FFFFF0  W  the test now running (1-13; 13 = all done)
 ;   BENCH_FAIL  $FFFFF4  W  a check failed: the test id ($EE: an unexpected exception)
 ;
 ; Registers: D7 = current test id, D1 = the reply SEND waits for.
@@ -124,12 +124,16 @@ start:
         TEST    10
         SEND    $70,$70
 
-;--- 11: a last round trip after everything ---------------------------------------------
+;--- 11: FM on channels 1 and 5 (Gate 8; the bench checks the FM output) --------------
         TEST    11
+        SEND    $90,$90
+
+;--- 12: a last round trip after everything ---------------------------------------------
+        TEST    12
         SEND    $3C,$C3
 
 ;--- done -------------------------------------------------------------------------------
-        TEST    12
+        TEST    13
         jmp     (pass).l
 
 ;--- the last words of the 128 KiB image ------------------------------------------------

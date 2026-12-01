@@ -8,8 +8,11 @@
 //      YM2610: the two register files, the status ports and the two timers with their
 //      IRQ (Gate 3), and in Gate 8 the SSG (ng_ssg), which takes the port A writes to
 //      $00-$0F, and ADPCM-A (ng_adpcma), which takes the port B writes and port A $1C
-//      and reads the V ROM, and ADPCM-B (ng_adpcmb), which takes port A $10-$1C and
-//      reads its own ROM port. FM comes later in Gate 8, behind the same ports.
+//      and reads the V ROM, ADPCM-B (ng_adpcmb), which takes port A $10-$1C and reads
+//      its own ROM port, and FM (ng_fm), which takes the FM registers of both ports
+//      ($22, $28 and $30-$B6 of port A, $30-$B6 of port B) and $27's mode bits, starts
+//      a sample at each timer A count and keys channel 2 on at a timer A overflow in
+//      CSM mode.
 //
 //        Z80 port  A1-A0  Write                    Read
 //        $04       0      port A address           status 0: {busy (0), 0, 0, 0, 0, 0,
@@ -29,7 +32,7 @@
 //        $24       timer A value N A, bits 9-2
 //        $25       timer A value N A, bits 1-0 (D1-D0)
 //        $26       timer B value N B
-//        $27       D7-D6 mode (stored; CSM needs the FM channels, Gate 8), D5 reset
+//        $27       D7-D6 mode (to ng_fm: 1 multi-frequency, 2 CSM), D5 reset
 //                  flag B, D4 reset flag A, D3 enable B, D2 enable A, D1 load B,
 //                  D0 load A
 //
@@ -89,7 +92,13 @@ module ng_ym2610
     input  wire  [ 7:0]   i_vromb_dat,          // Byte, one clock after the address
     output logic          o_adpcmb_tick,        // Pulse: an ADPCM-B sample (55.5 kHz)
     output logic signed [15:0] o_adpcmb_l,      // ADPCM-B left
-    output logic signed [15:0] o_adpcmb_r       // ADPCM-B right
+    output logic signed [15:0] o_adpcmb_r,      // ADPCM-B right
+    //------------------------------------------//---------------------------------------
+    // FM                                       // Descriptions
+    //------------------------------------------//---------------------------------------
+    output logic          o_fm_tick,            // Pulse: an FM sample (55.5 kHz)
+    output logic signed [17:0] o_fm_l,          // FM left, the sum of the channels
+    output logic signed [17:0] o_fm_r           // FM right
 );
 
     //-----------------------------------------------------------------------------------
@@ -290,6 +299,23 @@ module ng_ym2610
         .o_tick             ( o_adpcmb_tick     ), // [O][1]  New sample
         .o_l                ( o_adpcmb_l        ), // [O][16] Left
         .o_r                ( o_adpcmb_r        )); // [O][16] Right
+
+    ng_fm u_ng_fm                                  //------------------------------------
+    (   //-----------------------------------------//------------------------------------
+        // Ports                                   // Direction, width, description
+        //-----------------------------------------//------------------------------------
+        .i_clk              ( i_clk             ), // [I][1]  Master clock
+        .i_rst_n            ( i_rst_n           ), // [I][1]  Reset, active-low
+        .i_sample           ( c_tick_a          ), // [I][1]  A sample: a timer A count
+        .i_wr               ( c_wr_a || (i_wr && (i_a == 2'd3)) ), // [I][1] Data write
+        .i_port             ( i_a[1]            ), // [I][1]  Port B
+        .i_adr              ( i_a[1] ? r_adr_b : r_adr_a ), // [I][8] Register
+        .i_dat              ( i_dat             ), // [I][8]  Data
+        .i_mode             ( r_mode[7:6]       ), // [I][2]  Multi-frequency, CSM
+        .i_csm              ( c_over_a          ), // [I][1]  Timer A overflow
+        .o_tick             ( o_fm_tick         ), // [O][1]  New sample
+        .o_l                ( o_fm_l            ), // [O][18] Left
+        .o_r                ( o_fm_r            )); // [O][18] Right
 
 endmodule : ng_ym2610
 `default_nettype wire

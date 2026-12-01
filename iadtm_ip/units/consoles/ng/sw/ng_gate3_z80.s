@@ -24,6 +24,9 @@
 ;             for its end flag (status 1), reset it through $1C
 ;   $70       ADPCM-B over its ROM $000000-$0000FF at Delta-N $FFFF;  $70
 ;             wait for its end flag (status 1 D7), reset it
+;   $90       FM: channel 1 (port A, right only) and channel 5 (port   $90
+;             B, left only), algorithm 7, keyed on for a while, then
+;             off; waits out the release (the bench watches the FM)
 ;   others    -                                                      the command, inverted
 ;---------------------------------------------------------------------------------------
 
@@ -233,6 +236,8 @@ main:   ld      a,(CMD_FLAG)
         jp      z,c_adpcma
         cp      #0x70
         jp      z,c_adpcmb
+        cp      #0x90
+        jp      z,c_fm
         cpl
 reply:  out     (P_REPLY),a
         jr      main
@@ -382,6 +387,45 @@ c_adpcmb:
         jp      nz,failed
         YMW     0x1C, 0x00              ; unmask
         ld      a,#0x70
+        jp      reply
+
+;--- $90: FM ----------------------------------------------------------------------------
+; Channel 1 is port A offset 1, channel 5 port B offset 1: four operators each at
+; multiple 1, TL 0, AR 31 and RR 15, algorithm 7 (all four to the output).
+c_fm:
+        YMW     0xB1, 0x07              ; algorithm 7, no feedback
+        YMW     0xB5, 0x40              ; right only
+        YMB     0xB1, 0x07
+        YMB     0xB5, 0x80              ; left only
+        .irp    s, 0x00, 0x04, 0x08, 0x0C
+        YMW     0x31+s, 0x01            ; multiple 1
+        YMW     0x41+s, 0x00            ; TL 0
+        YMW     0x51+s, 0x1F            ; AR 31
+        YMW     0x81+s, 0x0F            ; SL 0, RR 15
+        YMB     0x31+s, 0x01
+        YMB     0x41+s, 0x00
+        YMB     0x51+s, 0x1F
+        YMB     0x81+s, 0x0F
+        .endm
+        YMW     0xA5, 0x22              ; block 4, FNUM $269 (the latch, then A1)
+        YMW     0xA1, 0x69
+        YMB     0xA5, 0x1A              ; block 3, FNUM $200
+        YMB     0xA1, 0x00
+        YMW     0x28, 0xF1              ; key on channel 1
+        YMW     0x28, 0xF5              ; key on channel 5
+        ld      bc,#2000
+1$:     dec     bc
+        ld      a,b
+        or      c
+        jr      nz,1$
+        YMW     0x28, 0x01              ; key off
+        YMW     0x28, 0x05
+        ld      bc,#1500                ; release: RR 15 reaches silence in ~350 samples
+2$:     dec     bc
+        ld      a,b
+        or      c
+        jr      nz,2$
+        ld      a,#0x90
         jp      reply
 
 ;--- handlers ---------------------------------------------------------------------------

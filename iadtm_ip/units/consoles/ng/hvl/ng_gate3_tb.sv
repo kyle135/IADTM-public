@@ -24,7 +24,11 @@
 //                    other tests
 //    g3_adpcmb       in test 10 (Gate 8) ADPCM-B reads its ROM bytes $000000-$0000FF once
 //                    each, in order, and its output is not all 0; no reads elsewhere
-//    g3_pass_pc      tests 1-12 in order, the Z80 never reports a failure, and the
+//    g3_fm           in test 11 (Gate 8) FM samples come every 432 master clocks, the
+//                    left output (port B's channel 5) and the right (port A's channel 1)
+//                    are each nonzero in at least 300 samples, and both are 0 again
+//                    before the test ends; the FM output is 0 in every other test
+//    g3_pass_pc      tests 1-13 in order, the Z80 never reports a failure, and the
 //                    68000 fetches PASS_PC
 //  plus the program's own tests (names in TEST_NAME). Failures accumulate; a nonzero
 //  count ends with $fatal.
@@ -39,17 +43,18 @@ module ng_gate3_tb;
     localparam int PASS_PC    = 'hC00100;
     localparam int BENCH_TEST = 'hFFFFF0;
     localparam int BENCH_FAIL = 'hFFFFF4;
-    localparam int LAST_TEST  = 12;
+    localparam int LAST_TEST  = 13;
     localparam int TEST_SSG   = 8;
     localparam int TEST_ADPCMA = 9;
     localparam int TEST_ADPCMB = 10;
+    localparam int TEST_FM    = 11;
     localparam int TEST_TIMER_A = 4, TEST_TIMER_B = 5;
     localparam int PERIOD_A   = (1024 - 1000) * 144 * 3;   // Master clocks
     localparam int PERIOD_B   = (256 - 254) * 2304 * 3;
     localparam int MAX_CLOCKS = 3000000;
     localparam string TEST_NAME [LAST_TEST+1] = '{"(none)", "z80_ready", "round_trip",
         "command_clear", "timer_a", "timer_b", "timer_poll", "nmi_gate", "ssg_tone",
-        "adpcma", "adpcmb", "last_round_trip", "done"};
+        "adpcma", "adpcmb", "fm", "last_round_trip", "done"};
 
     //-----------------------------------------------------------------------------------
     // DUT
@@ -84,6 +89,8 @@ module ng_gate3_tb;
     logic [ 7:0] vrom_dat;
     logic        b_tick, vromb_rd;
     logic signed [15:0] b_l, b_r;
+    logic        fm_tick;
+    logic signed [17:0] fm_l, fm_r;
     logic [23:0] vromb_adr;
     logic [ 7:0] vromb_dat;
     logic        ym_tick;
@@ -108,6 +115,7 @@ module ng_gate3_tb;
         .o_vrom_rd ( vrom_rd ), .o_vrom_adr ( vrom_adr ), .i_vrom_dat ( vrom_dat ),
         .o_snd_adpcmb_tick ( b_tick ), .o_snd_adpcmb_l ( b_l ), .o_snd_adpcmb_r ( b_r ),
         .o_vromb_rd ( vromb_rd ), .o_vromb_adr ( vromb_adr ), .i_vromb_dat ( vromb_dat ),
+        .o_snd_fm_tick ( fm_tick ), .o_snd_fm_l ( fm_l ), .o_snd_fm_r ( fm_r ),
         .o_mon_line    (          ), .o_mon_hcnt    (          ), .o_mon_frame_start (  ),
         .o_mon_lspc_vblank (      ), .o_mon_lspc_timer (       ), .o_mon_auto_anim (    ),
         .i_mcard_dat   ( stub_dat(R_MCARD, dev_adr) ),
@@ -379,6 +387,31 @@ module ng_gate3_tb;
     end : ADPCMB_MONITOR
 
     //-----------------------------------------------------------------------------------
+    // FM: in test 11 port B's channel on the left and port A's on the right, silent
+    // again before the test ends; silent in every other test
+    //-----------------------------------------------------------------------------------
+    int          n_fm_l_nz = 0, n_fm_r_nz = 0, n_fm_tick = 0, fm_last_tick = -1;
+    logic        fm_quiet = 1'b1;               // The last sample was 0 on both sides
+
+    always @(negedge clk) begin : FM_MONITOR
+        if (rst_n && fm_tick) begin
+            if (fm_last_tick >= 0)
+                check(clk_n - fm_last_tick == 432, "g3_fm",
+                      $sformatf("FM samples %0d master clocks apart", clk_n - fm_last_tick));
+            fm_last_tick = clk_n;
+            n_fm_tick++;
+            if (test_id != TEST_FM)
+                check(fm_l == 0 && fm_r == 0, "g3_fm",
+                      $sformatf("FM output %0d / %0d in test %0d", fm_l, fm_r, test_id));
+            else begin
+                if (fm_l != 0) n_fm_l_nz++;
+                if (fm_r != 0) n_fm_r_nz++;
+            end
+            fm_quiet = (fm_l == 0) && (fm_r == 0);
+        end
+    end : FM_MONITOR
+
+    //-----------------------------------------------------------------------------------
     // 68000 monitor: one record per /AS assertion
     //-----------------------------------------------------------------------------------
     int          len = 0;
@@ -404,6 +437,8 @@ module ng_gate3_tb;
                     n_snd_rd++;
                 end
                 if (!rd68 && a68 == BENCH_TEST) begin
+                    if (test_id == TEST_FM)
+                        check(fm_quiet, "g3_fm", "FM output still nonzero when test 11 ends");
                     check(int'(d68) == test_id + 1, "g3_pass_pc",
                           $sformatf("test %0d after test %0d", d68, test_id));
                     if (test_id > 0) $display("[ng_gate3_tb] check rom_%s (test %0d) passed at clock %0d",
@@ -459,10 +494,13 @@ module ng_gate3_tb;
         $display("[ng_gate3_tb] check g3_adpcmb: %0d ROM reads in order, %0d nonzero samples",
                  n_vromb_rd, n_adpcmb_nz);
         check(n_vromb_rd == 256 && n_adpcmb_nz > 100, "g3_adpcmb", "ROM reads or output missing");
+        $display("[ng_gate3_tb] check g3_fm: %0d samples, %0d left and %0d right nonzero in test 11",
+                 n_fm_tick, n_fm_l_nz, n_fm_r_nz);
+        check(n_fm_l_nz >= 300 && n_fm_r_nz >= 300, "g3_fm", "FM output missing on a side");
         check(n_ssg_toggle >= 20 && n_ssg_odd <= 2, "g3_ssg",
               $sformatf("%0d toggles 8 SSG clocks apart, %0d others", n_ssg_toggle, n_ssg_odd));
         if (failures != 0) $fatal(1, "[ng_gate3_tb] FAIL: %0d check(s) failed", failures);
-        $display("[ng_gate3_tb] PASS: g3_mrom, g3_zram, g3_banks, g3_latches, g3_nmi, g3_irq, g3_ssg, g3_adpcma, g3_adpcmb, g3_pass_pc, rom tests 1-11");
+        $display("[ng_gate3_tb] PASS: g3_mrom, g3_zram, g3_banks, g3_latches, g3_nmi, g3_irq, g3_ssg, g3_adpcma, g3_adpcmb, g3_fm, g3_pass_pc, rom tests 1-12");
         $finish;
     end : RUN
 
