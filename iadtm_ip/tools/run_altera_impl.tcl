@@ -66,6 +66,14 @@ foreach include [read_path_list $include_list] {
 foreach define $defines {
     set_global_assignment -name VERILOG_MACRO $define
 }
+# ALTERA_IMPL_VIRTUAL_PINS: port name patterns made virtual pins (kept in the netlist,
+# not placed on package pins), for a top with more ports than the device has pins
+# (sha256_hmac's 256-bit digest). Empty by default.
+if {[info exists ::env(ALTERA_IMPL_VIRTUAL_PINS)]} {
+    foreach pattern $::env(ALTERA_IMPL_VIRTUAL_PINS) {
+        set_instance_assignment -name VIRTUAL_PIN ON -to $pattern
+    }
+}
 
 foreach module {map fit} {
     if {[catch {execute_module -tool $module} result]} {

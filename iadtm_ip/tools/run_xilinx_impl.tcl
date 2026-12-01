@@ -62,6 +62,11 @@ foreach include [read_path_list $include_list] {
 set_msg_config -id {Synth 8-4445} -new_severity ERROR
 
 set command [list synth_design -top $top -part $part]
+# XILINX_IMPL_OOC=1: out-of-context, no I/O buffers or pin placement, for a top with more
+# ports than the package has pins (sha256_hmac's 256-bit digest). Off by default.
+if {[info exists ::env(XILINX_IMPL_OOC)] && $::env(XILINX_IMPL_OOC) ni {"" 0}} {
+    lappend command -mode out_of_context
+}
 if {[llength $includes]} {
     lappend command -include_dirs $includes
 }

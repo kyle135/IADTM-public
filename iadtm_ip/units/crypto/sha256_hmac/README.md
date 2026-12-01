@@ -15,7 +15,8 @@ only the key bytes and the message bytes.
 
 Every compression goes through one `sha256_compress`, which runs one round per clock
 and takes 66 cycles per 512-bit block (`HW-022`; it was a fully unrolled 64-round
-datapath, one block per cycle at 2.45 MHz). The key hash, the inner hash and the
+datapath, one block per cycle at 2.45 MHz). It now closes at 111 MHz on an Artix-7 -1
+and 83 MHz on a Cyclone IV GX -7 (see Implementation). The key hash, the inner hash and the
 outer hash share it.
 
 ## Interface
@@ -141,8 +142,23 @@ in every case (the same model with a one-cycle compression gives the old formula
 `sha256_compress` holds the working variables a-h, the starting chaining value and a
 16-word schedule window in registers and computes one round per clock, so the logic is
 one round, one schedule step and the final eight additions, and the longest path is
-one round. It has not been synthesized yet. Before `HW-022` the 64 rounds were one
-combinational path, one block per cycle at a long clock period:
+one round: 15 logic levels (8 of them CARRY4) from the round counter through the K
+lookup and the round adders into the schedule window. Results on 2026-11-30 (Vivado
+2024.2, Quartus 18.0):
+
+| Flow | Device | Result |
+|------|--------|--------|
+| `make xilinx_synth` | Artix-7 `xc7a35tcpg236-1` (the default part) | 2,816 LUTs (13.5%), 2,668 registers, 120 CARRY4, no block RAM or DSP |
+| `make xilinx_impl` (out of context, `XILINX_IMPL_OOC`) | Artix-7 `xc7a35tcpg236-1` | Meets 10 ns (WNS +0.331 ns); against a 6.667 ns target the worst path is 8.95 ns: Fmax 111.1 MHz, about 87 MB/s for long messages (64 bytes per 82 cycles) |
+| `make altera_synth` | Cyclone IV GX `EP4CGX75CF23I7` | 4,197 logic elements of 73,920, 2,645 registers |
+| `make altera_impl` (data buses and digest as virtual pins) | Cyclone IV GX `EP4CGX75CF23I7` | Fmax 82.85 MHz at the slow 100 C corner (95.37 MHz slow -40 C, 175.62 MHz fast), about 65 MB/s for long messages |
+
+The top has 337 ports (the 256-bit digest), more than either default part has pins, so
+the place-and-route targets run Vivado out of context and give Quartus the data buses
+and the digest as virtual pins (`syn/sha256_hmac.xdc`, `syn/sha256_hmac.sdc`).
+
+Before `HW-022` the 64 rounds were one combinational path, one block per cycle at a long
+clock period:
 
 | Flow | Device | Result |
 |------|--------|--------|
@@ -152,6 +168,4 @@ combinational path, one block per cycle at a long clock period:
 
 ## Known Issues / TODO
 
-- **Size and clock rate after `HW-022`.** Run `make xilinx_synth` and `make
-  altera_synth` on the iterative compression and record its size and Fmax under
-  Implementation, replacing the unrolled results there.
+None open.

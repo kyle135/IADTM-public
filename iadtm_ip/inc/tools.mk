@@ -610,6 +610,9 @@ XILINX_IMPL_PART        ?= $(XILINX_SYNTH_PART)
 XILINX_IMPL_TOP         ?= $(XILINX_SYNTH_TOP)
 XILINX_IMPL_SCRIPT      ?= $(IADTM_IP_DIRECTORY)/tools/run_xilinx_impl.tcl
 XILINX_IMPL_DIR         ?= .xilinx_impl
+# 1: synthesize out of context (no I/O placement) for a top with more ports than pins
+XILINX_IMPL_OOC         ?=
+export XILINX_IMPL_OOC
 
 ALTERA_IMPL_SDC         ?=
 ALTERA_IMPL_FAMILY      ?= $(ALTERA_SYNTH_FAMILY)
@@ -619,6 +622,9 @@ ALTERA_IMPL_SCRIPT      ?= $(IADTM_IP_DIRECTORY)/tools/run_altera_impl.tcl
 ALTERA_IMPL_STA_SCRIPT  ?= $(IADTM_IP_DIRECTORY)/tools/run_altera_sta.tcl
 ALTERA_IMPL_QUARTUS_STA ?= $(dir $(ALTERA_SYNTH_QUARTUS_SH))quartus_sta
 ALTERA_IMPL_DIR         ?= .altera_impl
+# Port name patterns made virtual pins, for a top with more ports than the device has pins
+ALTERA_IMPL_VIRTUAL_PINS ?=
+export ALTERA_IMPL_VIRTUAL_PINS
 
 # iCE40 converts the SystemVerilog with sv2v, as xilinx_ise_synth does, then runs Yosys
 # (synth_ice40), nextpnr-ice40 and icetime from PATH (the Ubuntu nextpnr-ice40 and

@@ -11,6 +11,13 @@ LIBRELANE_TOP := $(TOP_NAME)
 include $(abspath $(IADTM_IP_DIRECTORY)/inc/tools.mk)
 include $(abspath $(IADTM_IP_DIRECTORY)/units/crypto/sha256_hmac/inc/crypto_sha256_hmac_filelist.mk)
 TOPS := $(TOP_NAME)
+# Constraints for the vendor place-and-route targets (make xilinx_impl / altera_impl). The
+# top has 337 ports (the 256-bit digest), more than either default part has pins: Vivado
+# runs out of context, and Quartus keeps the data buses and the digest as virtual pins.
+XILINX_IMPL_XDC := $(THIS_MAKEFILE_DIRECTORY)syn/sha256_hmac.xdc
+ALTERA_IMPL_SDC := $(THIS_MAKEFILE_DIRECTORY)syn/sha256_hmac.sdc
+XILINX_IMPL_OOC := 1
+ALTERA_IMPL_VIRTUAL_PINS := i_key_data* i_msg_data* o_digest*
 VERILOG_INCLUDE := $(sort $(ALL_VERILOG_INCLUDE))
 VERILOG_HDL_FILES := $(sort $(ALL_VERILOG_HDL_FILES))
 # The crypto/common filelist also brings in that unit's own bench
