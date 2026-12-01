@@ -98,6 +98,7 @@ These changes in the core keep the Quartus and Verilator builds unchanged (all
 | --- | --- |
 | `build/ball_bounce_vsync.sms` (the default) | Runs on the board: the ball moves smoothly, one pixel per 59.5 Hz frame, and bounces off the edges; the picture matches the simulated frames |
 | `ball_bounce_sprite.sms` (the core's test ROM) | Runs on the board, the ball moving many pixels per frame, as the ROM is built to |
+| Alex Kidd in Miracle World (128 KB, the user's cartridge) | Runs on the board: the game's picture comes up and a button press scrolls it. In simulation (the core's bench with the ROM inside) it services the frame interrupt every frame through about 10 s of title and demo. Not played further: with the board in a PCIe slot most of its buttons cannot be reached. No sound |
 
 Bring-up found that a CPU read of the VDP status port always returned 0: the read
 cleared the flags a clock before the Z80 took the byte, so a vblank poll never ended
