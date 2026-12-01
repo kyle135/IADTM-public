@@ -17,7 +17,8 @@
 //      length in the same block or a further one) is hit for the message, the key
 //      hash and the inner hash. Lengths that are a multiple of 4 are also sent with
 //      an extra 0-byte last word, including the 64-byte key that must not be hashed.
-//   L: latency of the documented 1 + B + floor((B-1)/16) + P (+1 for HMAC) cycles.
+//   L: latency of the documented 1 + min(B, 16) + 66 * (floor((B-1)/16) + P (+1 for
+//      HMAC)) cycles: words after the first 16 arrive while full blocks compress.
 //   C: a key and a message valid together (the key goes first), a key presented
 //      during a message (it waits; the message keeps the old key), back-to-back
 //      messages and keys with no idle cycle.
@@ -433,7 +434,8 @@ module sha256_hmac_tb;
         int     nb_last = extra ? 0 : len - 4 * ((len + 3) / 4 - 1);
         int     wpos   = (nbeats - 1) % 16;
         bit     fits   = (nb_last < 4) ? (wpos + 1 <= 14) : (wpos + 1 <= 13);
-        int     want   = 1 + nbeats + C_CYC * ((nbeats - 1) / 16 + (fits ? 1 : 2) + (hmac ? 1 : 0));
+        int     want   = 1 + ((nbeats < 16) ? nbeats : 16)
+                       + C_CYC * ((nbeats - 1) / 16 + (fits ? 1 : 2) + (hmac ? 1 : 0));
         repeat (4) @(posedge i_clk);
         send_msg(m, hmac, $sformatf("latency len %0d hmac %0d", len, hmac), 0, empty_last);
         wait_done();

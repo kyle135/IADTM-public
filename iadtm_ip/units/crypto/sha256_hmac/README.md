@@ -15,16 +15,17 @@ only the key bytes and the message bytes.
 
 Every compression goes through one `sha256_compress`, which runs one round per clock
 and takes 66 cycles per 512-bit block (`HW-022`; it was a fully unrolled 64-round
-datapath, one block per cycle at 2.45 MHz). It now closes at 111 MHz on an Artix-7 -1
-and 83 MHz on a Cyclone IV GX -7 (see Implementation). The key hash, the inner hash and the
-outer hash share it.
+datapath, one block per cycle at 2.45 MHz). While a full block of stream words is
+compressed the engine takes the next block's words, so a long message streams at 64
+bytes per 66 cycles. It closes at 151 MHz on an Artix-7 -1 and 110 MHz on a Cyclone IV
+GX -7 (see Implementation). The key hash, the inner hash and the outer hash share it.
 
 ## Interface
 
 | Port | Direction | Description |
 |------|-----------|-------------|
 | `i_clk` | input | Clock |
-| `i_rst_n` | input | Active-low asynchronous reset; afterwards the key is empty |
+| `i_rst_n` | input | Active-low synchronous reset; afterwards the key is empty |
 | `i_key_valid` / `o_key_ready` | input / output | Key stream handshake: a word moves on a cycle with both high |
 | `i_key_data[31:0]` | input | Key word, big-endian |
 | `i_key_last` | input | Last key word |
@@ -76,13 +77,16 @@ message waits for that message to finish.
 
 With no gaps on the bus, a message's `o_digest_valid` comes
 
-    1 + B + 66 * (floor((B - 1) / 16) + P + H)   cycles
+    1 + min(B, 16) + 66 * (floor((B - 1) / 16) + P + H)   cycles
 
 after its first word is presented, where B is the number of words, counting a 0-byte
 last word, and H is 1 for HMAC (the outer hash) and 0 for SHA-256. The first cycle is
-the one in which the engine sees the word in idle; each compression takes 66 cycles,
-in which neither stream is ready, and each 64 bytes before the last word need one, so
-a long message streams at 64 bytes per 82 cycles. P is 2 when the message length mod
+the one in which the engine sees the word in idle, and the first 16 words take one
+cycle each. Each compression takes 66 cycles; a full block of stream words starts
+compressing as soon as the previous one is done, and the engine takes the next 16
+words meanwhile, so each 64 bytes before the last word cost 66 cycles and a long
+message streams at 64 bytes per 66 cycles. The padding blocks and the HMAC outer hash
+follow one at a time, with neither stream ready. P is 2 when the message length mod
 64 is 56 or more (the length needs a further block), or when the length is a non-zero
 multiple of 64 sent without a 0-byte last word (the last data block is compressed in
 the padding step); otherwise P is 1. Loading a key takes one cycle per word, the hash
@@ -95,11 +99,15 @@ chaining values, which the reset also runs; a message presented meanwhile waits.
 |------|--------|----------|--------|
 | `hdl/sha256_hmac.sv` | `sha256_hmac` | Streaming SHA-256 / HMAC-SHA-256 engine: key normalization, padding, inner and outer hash | Implemented |
 | `hdl/sha256_compress.sv` | `sha256_compress` | One-block compression from any chaining value, one round per clock, with its 16-word message-schedule window (start/busy/done) | Implemented |
+| `hdl/sha256_hmac_rnd.sv` | `sha256_hmac_rnd` | Compression round (takes h + K[t] + W[t] already summed) | Implemented |
 | `hdl/sha256_hmac_k.sv` | `sha256_hmac_k` | Round constants | Implemented |
 | `hdl/sha256_hmac_sigma0.sv` | `sha256_hmac_sigma0` | Upper sigma 0 | Implemented |
 | `hdl/sha256_hmac_sigma1.sv` | `sha256_hmac_sigma1` | Upper sigma 1 | Implemented |
 
-The rounds use `ch`, `maj` and `ror` from [`crypto/common`](../common/README.md).
+The rounds use `ch` and `maj` from [`crypto/common`](../common/README.md). The Sigma
+rotations are fixed bit selects, so `ror`, `shl` and `shr` (whose `$clog2` parameter
+defaults XST cannot parse) are not in the filelist, and the unit builds with ISE for
+the ML505.
 
 ## Verification
 
@@ -127,13 +135,16 @@ published vector:
 Throughout, the bytes past `i_*_bytes`, the byte count on words before the last, the
 data on idle cycles and `i_msg_hmac` after the first word are random. The bench also
 checks that `o_digest` holds between digests and that the two readies are never both
-high. With the unrolled compression all 1,618 checks passed, as they did with other
-seeds (`+verilator+seed+N`), and each of 23 single-change mutants of `sha256_hmac.sv`
-failed the bench. The iterative compression (`HW-022`) has not been run on the bench
-yet: a cycle-accurate Python model of the engine and core, written register by
-register from the RTL (`tools/sha256_hmac_cycle_model.py`, about 10 s), gives the right digest for every message length 0-200, every
-padding case, keys of 0-200 bytes and one million `a`, and the latency formula above
-in every case (the same model with a one-cycle compression gives the old formula).
+high. On 2026-12-01 all 1,618 checks pass in Verilator 5.052 (`make verilator_all`),
+as do 1,632 in Vivado 2023.2 xsim (`make xilinx_all`) and 1,631 in Questa
+(`QUESTA_HOME=<Libero>/QuestaSim_Pro`); the counts differ because the random section
+draws from each simulator's seed. The 23 single-change mutants were run against the
+earlier unrolled `sha256_hmac.sv`; the iterative engine has not been mutated.
+
+`tools/sha256_hmac_cycle_model.py` models the engine and core register by register
+from the RTL. It gives the right digest for every padding case, messages after keys of
+0-200 bytes and, with `--long`, one million `a` (about 10 s), and the latency formula
+above in every case.
 
 `inc/crypto_sha256_hmac_filelist.mk` provides the reusable source list.
 
@@ -141,17 +152,23 @@ in every case (the same model with a one-cycle compression gives the old formula
 
 `sha256_compress` holds the working variables a-h, the starting chaining value and a
 16-word schedule window in registers and computes one round per clock, so the logic is
-one round, one schedule step and the final eight additions, and the longest path is
-one round: 15 logic levels (8 of them CARRY4) from the round counter through the K
-lookup and the round adders into the schedule window. Results on 2026-11-30 (Vivado
-2024.2, Quartus 18.0):
+one round, one schedule step and the final eight additions. The sum h + K[t] + W[t] is
+registered a round ahead (the next round's h is this round's g), which takes the K
+lookup and two additions out of the round path. The round is then no longer the worst
+path: on the Artix-7 that is now the engine's stream control, 5 LUT levels from
+`r_key` to the clock enables of `r_blk`, mostly routing. Results on 2026-12-01
+(Vivado 2023.2, Quartus 18.0, ISE 14.7):
 
 | Flow | Device | Result |
 |------|--------|--------|
-| `make xilinx_synth` | Artix-7 `xc7a35tcpg236-1` (the default part) | 2,816 LUTs (13.5%), 2,668 registers, 120 CARRY4, no block RAM or DSP |
-| `make xilinx_impl` (out of context, `XILINX_IMPL_OOC`) | Artix-7 `xc7a35tcpg236-1` | Meets 10 ns (WNS +0.331 ns); against a 6.667 ns target the worst path is 8.95 ns: Fmax 111.1 MHz, about 87 MB/s for long messages (64 bytes per 82 cycles) |
-| `make altera_synth` | Cyclone IV GX `EP4CGX75CF23I7` | 4,197 logic elements of 73,920, 2,645 registers |
-| `make altera_impl` (data buses and digest as virtual pins) | Cyclone IV GX `EP4CGX75CF23I7` | Fmax 82.85 MHz at the slow 100 C corner (95.37 MHz slow -40 C, 175.62 MHz fast), about 65 MB/s for long messages |
+| `make xilinx_impl` (out of context, `XILINX_IMPL_OOC`) | Artix-7 `xc7a35tcpg236-1` | 2,808 LUTs (13.5%), 2,699 registers, 120 CARRY4, no block RAM or DSP. Meets the 10 ns `syn/sha256_hmac.xdc` (WNS +1.837 ns), and a 6.667 ns target (WNS +0.056 ns): Fmax 151.3 MHz, about 147 MB/s for long messages |
+| `make altera_impl` (data buses and digest as virtual pins) | Cyclone IV GX `EP4CGX75CF23I7` | 4,694 logic elements of 73,920, 2,679 registers. Fmax 109.58 MHz at the slow 100 C corner (125.69 MHz slow -40 C, 234.58 MHz fast), about 106 MB/s for long messages |
+| `make xilinx_ise_synth FPGA_SYNTH_MEMORY_KB=` | Virtex-5 `xc5vlx50t-1-ff1136` (ML505) | 3,017 LUTs (10%), 2,423 registers; XST's estimate 5.725 ns (174.7 MHz), before place and route. sv2v needs more address space than the flow's default `ulimit`, hence the empty `FPGA_SYNTH_MEMORY_KB` |
+
+The first iterative version (2026-11-30, Vivado 2024.2) took no words while a block
+compressed (64 bytes per 82 cycles) and had the K lookup in the round: 111.1 MHz on the
+Artix-7 (8.95 ns, 15 levels from the round counter into the schedule window, against
+6.667 ns) and 82.85 MHz on the Cyclone IV, about 87 and 65 MB/s.
 
 The top has 337 ports (the 256-bit digest), more than either default part has pins, so
 the place-and-route targets run Vivado out of context and give Quartus the data buses
@@ -168,4 +185,5 @@ clock period:
 
 ## Known Issues / TODO
 
-None open.
+None open in `ISSUES.md`. The engine has not run on hardware yet; the ML505
+(`ml505_xc5vlx50t`) is the board for that test.

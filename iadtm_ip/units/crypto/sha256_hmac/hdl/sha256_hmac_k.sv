@@ -10,8 +10,7 @@ module sha256_hmac_k
     // Parameter(s)                         // Description(s)
     //--------------------------------------//---------------------------------
     parameter int N  = 32,                  // Datapath width in bits
-    parameter int R  = 64,                  // Rounds per hash
-    parameter int Rs = $clog2(R)            // Iterator width in bits
+    parameter int R  = 64                   // Rounds per hash
 )  (//--------------------------------------//---------------------------------
     // Output(s)                            // Description(s)
     //--------------------------------------//---------------------------------

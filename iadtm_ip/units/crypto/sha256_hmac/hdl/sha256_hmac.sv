@@ -26,19 +26,21 @@
 //      One stream is open at a time. In idle the engine starts the key stream if
 //      i_key_valid is high, else the message stream if i_msg_valid is high, and
 //      takes one word per cycle from it until its last word: the other stream waits.
-//      A stream is accepted one cycle after it is first seen valid, each full 64-byte
-//      block costs one compression, and the padding one or two. o_digest_valid pulses
-//      for one cycle with each message's digest, and o_digest holds it until the next
-//      one.
+//      A stream is accepted one cycle after it is first seen valid.
+//      o_digest_valid pulses for one cycle with each message's digest, and o_digest
+//      holds it until the next one.
 //
-//      Each compression is sha256_compress, one round per clock: a compression state
-//      starts it, waits while its 64 rounds run, and acts on its result, 66 cycles
-//      after entering the state (HW-022). Both streams wait meanwhile.
+//      Each compression is sha256_compress, one round per cycle: 66 cycles from one
+//      block's start to the next. A full 64-byte block of stream words starts its
+//      compression and the engine goes on taking the next block's words meanwhile
+//      (the compressor keeps its own copy of the block); the next compression waits
+//      for it. The padding blocks, the key blocks and the outer hash each wait for
+//      their own compression to finish.
 //
 //   Submodule topology:
 //     sha256_compress (×1)       — shared by the key, inner and outer hashes
 //       sha256_hmac_k            — 64 K constants (ROM)
-//       sha256_hmac_sigma0/1     — upper sigma 0 and 1
+//       sha256_hmac_rnd (×1)     — one compression round
 //---------------------------------------------------------------------------------------
 `default_nettype none
 module sha256_hmac
@@ -46,7 +48,7 @@ module sha256_hmac
     // Global                               // Descriptions
     //--------------------------------------//-------------------------------------------
     input  wire          i_clk,             // Clock
-    input  wire          i_rst_n,           // Active-low asynchronous reset
+    input  wire          i_rst_n,           // Active-low synchronous reset
     //--------------------------------------//-------------------------------------------
     // Key stream                           // Descriptions
     //--------------------------------------//-------------------------------------------
@@ -86,7 +88,7 @@ module sha256_hmac
         S_KEY_OPAD,                  // compress K0 ^ opad
         S_IDLE,                      // wait for a key or a message
         S_ABSORB,                    // take words from the open stream
-        S_FULL,                      // compress a full block of stream words
+        S_FULL,                      // start compressing a full block of stream words
         S_PAD                        // compress the padded last block(s)
     } state_t;
 
@@ -108,6 +110,8 @@ module sha256_hmac
     logic [255:0]      r_h;          // chaining value
     logic [255:0]      r_ipad_h;     // compression of K0 ^ ipad from IV
     logic [255:0]      r_opad_h;     // compression of K0 ^ opad from IV
+    logic              r_wait;       // S_KEY_IPAD/S_KEY_OPAD/S_PAD: compression started
+    logic              r_chain;      // S_FULL's compression is running, result to r_h
 
     // -------------------------------------------------------------------------
     // Open stream
@@ -136,19 +140,26 @@ module sha256_hmac
 
     // A key of at most 64 bytes is K0 itself: it ends with this word and is not
     // padded or hashed. After exactly 64 bytes r_blk holds all of it (S_FULL leaves
-    // r_blk alone), so a 0-byte last word is not written.
-    wire w_short_key = r_key && w_last && ((r_len + 61'(w_nbytes)) <= 61'd64);
-    wire w_skip      = w_short_key && (r_len == 61'd64);
+    // r_blk alone), so a 0-byte last word is not written. The key words before the
+    // last carry 4 bytes each, so r_len is a multiple of 4 here and
+    // r_len + w_nbytes <= 64 needs no adder.
+    wire w_len_lt64  = (r_len[60:6] == '0);
+    wire w_len_eq64  = (r_len == 61'd64);
+    wire w_short_key = r_key && w_last && (w_len_lt64 || (w_len_eq64 && w_nbytes == 3'd0));
+    wire w_skip      = w_short_key && w_len_eq64;
 
     wire [31:0] w_word = (w_data & w_mask) | ((w_last && !w_short_key) ? w_pad : 32'h0);
 
-    // r_blk with this word written; word 0 starts a new block, so clear the others
+    // r_blk with this word written; word 0 starts a new block, so clear the others.
+    // Built word by word: XST takes no variable index on the left of an assignment,
+    // and sv2v's genvar loops (localparams in generate blocks) do not parse in XST.
     logic [0:15][31:0] w_blk_wr;
-    always_comb begin
-        w_blk_wr = (r_widx == 5'd0) ? '0 : r_blk;
-        w_blk_wr[r_widx[3:0]] = w_word;
-    end
-
+    always_comb begin : BLK_WR
+        for (int i = 0; i < 16; i++) begin
+            w_blk_wr[i] = (r_widx[3:0] == 4'(i)) ? w_word :
+                          (r_widx == 5'd0)       ? 32'h0  : r_blk[i];
+        end
+    end : BLK_WR
     // -------------------------------------------------------------------------
     // Compression input
     // -------------------------------------------------------------------------
@@ -158,47 +169,53 @@ module sha256_hmac
     wire        w_fits     = r_placed ? (r_widx <= 5'd14) : (r_widx <= 5'd13);
     wire [63:0] w_len_bits = {r_len, 3'b000};
 
-    logic [0:15][31:0] w_block;
-    logic [255:0]      w_h_out;
-    wire               w_c_busy;     // compression rounds running
-    wire               w_c_done;     // compression result in w_h_out this cycle
-    // The compression states start the core once, then act on w_h_out when it is done
-    wire               w_c_state = (r_state == S_KEY_IPAD) || (r_state == S_KEY_OPAD) ||
-                                   (r_state == S_FULL)     || (r_state == S_PAD);
-    wire               w_c_start = w_c_state && !w_c_busy && !w_c_done;
-    always_comb begin
-        w_block = r_blk;
-        case (r_state)
-            S_KEY_IPAD: w_block = r_blk ^ IPAD;
-            S_KEY_OPAD: w_block = r_blk ^ OPAD;
-            S_PAD: begin
-                if (!r_placed && r_widx != 5'd16) w_block[r_widx[3:0]] = 32'h8000_0000;
-                if (w_fits) begin
-                    w_block[14] = w_len_bits[63:32];
-                    w_block[15] = w_len_bits[31:0];
-                end
-            end
-            default: ;
-        endcase
-    end
+    logic [0:15][31:0] c_pad_blk;
+    wire  [0:15][31:0] w_block;
+    wire  [255:0]      w_h_out;
+    wire               w_busy;
+    wire               w_done;
+
+    // The padded-key blocks are compressed from IV, the others from r_h
+    wire         w_key_blk = (r_state == S_KEY_IPAD) || (r_state == S_KEY_OPAD);
+    wire [255:0] w_h_in    = w_key_blk ? IV : r_h;
+
+    // S_FULL starts and moves on; the other compressing states start, then wait
+    wire w_start = !w_busy && ((r_state == S_FULL) ||
+                               ((w_key_blk || r_state == S_PAD) && !r_wait));
+    wire w_mine  = r_wait && w_done;     // this state's compression has finished
+
+    always_comb begin : PAD_BLK
+        for (int i = 0; i < 16; i++) begin
+            c_pad_blk[i] = (!r_placed && r_widx == 5'(i)) ? 32'h8000_0000 : r_blk[i];
+        end
+        if (w_fits) begin
+            c_pad_blk[14] = w_len_bits[63:32];
+            c_pad_blk[15] = w_len_bits[31:0];
+        end
+    end : PAD_BLK
+
+    assign w_block = (r_state == S_KEY_IPAD) ? (r_blk ^ IPAD) :
+                     (r_state == S_KEY_OPAD) ? (r_blk ^ OPAD) :
+                     (r_state == S_PAD)      ? c_pad_blk      : r_blk;
 
     sha256_compress
-    u_SHA256_COMPRESS
-    (
-        .i_clk   (i_clk),
-        .i_rst_n (i_rst_n),
-        .i_start (w_c_start),
-        .i_h     (r_h),
-        .i_block (w_block),
-        .o_busy  (w_c_busy),
-        .o_done  (w_c_done),
-        .o_h     (w_h_out)
-    );
+    u_SHA256_COMPRESS                       //-------------------------------------------
+    (   //----------------------------------//-------------------------------------------
+        // Compressor                       // Direction, width, description
+        //----------------------------------//-------------------------------------------
+        .i_clk      ( i_clk     ),          // [I][1]   Clock
+        .i_rst_n    ( i_rst_n   ),          // [I][1]   Synchronous reset, active-low
+        .i_start    ( w_start   ),          // [I][1]   Capture w_h_in and w_block
+        .i_h        ( w_h_in    ),          // [I][256] Chaining value
+        .i_block    ( w_block   ),          // [I][512] Block
+        .o_busy     ( w_busy    ),          // [O][1]   Compressing
+        .o_done     ( w_done    ),          // [O][1]   w_h_out valid
+        .o_h        ( w_h_out   ));         // [O][256] Chaining value after the block
 
     // -------------------------------------------------------------------------
     // Sequencer
     // -------------------------------------------------------------------------
-    always_ff @(posedge i_clk or negedge i_rst_n) begin
+    always_ff @(posedge i_clk) begin : SEQUENCER
         if (!i_rst_n) begin
             r_state        <= S_KEY_IPAD;          // derive the empty-key states (K0 = 0)
             r_key          <= 1'b0;
@@ -211,19 +228,29 @@ module sha256_hmac
             r_h            <= IV;
             r_ipad_h       <= '0;
             r_opad_h       <= '0;
+            r_wait         <= 1'b0;
+            r_chain        <= 1'b0;
             o_digest       <= '0;
             o_digest_valid <= 1'b0;
         end else begin
             o_digest_valid <= 1'b0;
+            if (w_start && r_state != S_FULL) r_wait <= 1'b1;
+            if (w_mine)  r_wait <= 1'b0;
+            // A full block's result arrives in whatever state the stream is in. No
+            // other compression runs meanwhile, and no state below writes r_h then.
+            if (r_chain && w_done) begin
+                r_h     <= w_h_out;
+                r_chain <= 1'b0;
+            end
             case (r_state)
                 S_KEY_IPAD: begin
-                    if (w_c_done) begin
+                    if (w_mine) begin
                         r_ipad_h <= w_h_out;
                         r_state  <= S_KEY_OPAD;
                     end
                 end
                 S_KEY_OPAD: begin
-                    if (w_c_done) begin
+                    if (w_mine) begin
                         r_opad_h <= w_h_out;
                         r_state  <= S_IDLE;
                     end
@@ -252,7 +279,6 @@ module sha256_hmac
                             if (!w_skip) begin
                                 r_blk <= w_blk_wr;
                             end
-                            r_h     <= IV;
                             r_state <= S_KEY_IPAD;
                         end else begin
                             r_blk  <= w_blk_wr;
@@ -267,15 +293,15 @@ module sha256_hmac
                     end
                 end
                 S_FULL: begin
-                    if (w_c_done) begin
-                        r_h     <= w_h_out;
+                    if (w_start) begin
+                        r_chain <= 1'b1;
                         r_widx  <= '0;
                         r_state <= S_ABSORB;
                     end
                 end
                 S_PAD: begin
-                    if (!w_c_done) begin
-                        // compression running
+                    if (!w_mine) begin
+                        // compression not started or not finished
                     end else if (!w_fits) begin
                         r_h      <= w_h_out;
                         r_blk    <= '0;
@@ -284,7 +310,6 @@ module sha256_hmac
                     end else if (r_key) begin
                         // Key longer than 64 bytes: K0 = SHA-256(key), zero-padded
                         r_blk   <= {w_h_out, 256'h0};
-                        r_h     <= IV;
                         r_state <= S_KEY_IPAD;
                     end else if (r_hmac && !r_outer) begin
                         // Inner hash done: outer = SHA-256((K0 ^ opad) || inner), whose
@@ -304,7 +329,7 @@ module sha256_hmac
                 default: r_state <= S_IDLE;
             endcase
         end
-    end
+    end : SEQUENCER
 
     /* verilator lint_on ASCRANGE */
 
