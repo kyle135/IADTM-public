@@ -423,8 +423,9 @@ module nes_vga_bg_test #(
     endfunction
 
     // Apply PPUMASK grayscale and emphasis to the digital palette approximation.
-    // Grayscale masks the low two palette-index bits; emphasis attenuates the
-    // two non-emphasized channels as the 2C02 output matrix does.
+    // Grayscale keeps only the palette index's row (AND $30), as the 2C02 does;
+    // emphasis attenuates the two non-emphasized channels as the 2C02 output
+    // matrix does.
     function automatic [23:0] f_nes_rgb_masked;
         input [5:0] i_idx;
         input [7:0] i_mask;
@@ -433,7 +434,7 @@ module nes_vga_bg_test #(
         reg [7:0] green;
         reg [7:0] blue;
             begin
-            rgb = f_nes_rgb(i_mask[0] ? {i_idx[5:2], 2'b00} : i_idx);
+            rgb = f_nes_rgb(i_mask[0] ? {i_idx[5:4], 4'b0000} : i_idx);
             red = rgb[23:16];
             green = rgb[15:8];
             blue = rgb[7:0];
@@ -1126,7 +1127,7 @@ module nes_vga_bg_test #(
     assign o_fb_we  = r_d_fb_we;
     assign o_fb_x   = r_d_fb_x;
     assign o_fb_y   = r_d_fb_y;
-    assign o_fb_idx = r_d_grey ? {w_fb_idx_raw[5:2], 2'b00} : w_fb_idx_raw;
+    assign o_fb_idx = r_d_grey ? {w_fb_idx_raw[5:4], 4'b0000} : w_fb_idx_raw;
 `endif
 
 `ifdef NES_SYNC_CHR

@@ -49,7 +49,8 @@ module nes_2c02_reference_tb;
         @(negedge clk);
         rst_n = 1'b1;
         dut.u_background.r_nametable[0] = 8'd1;
-        dut.u_background.r_chr[17'h02010] = 8'h80;
+        // CHR byte 0x2010: bit 3 clear, so the low plane at 0x2010 without bit 3.
+        dut.u_background.r_chr_lo[16'h1010] = 8'h80;
         dut.u_background.r_palette[0] = 6'h20;
         repeat (341 * 240) @(posedge clk);
         #1;

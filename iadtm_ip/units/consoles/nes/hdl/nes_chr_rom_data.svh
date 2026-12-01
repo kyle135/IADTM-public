@@ -5,3 +5,4 @@
 `define NES_CART_MIRROR_VERTICAL 0
 `define NES_CART_FOUR_SCREEN 0
 `define NES_CHR_ROM_INIT_FILE "nes_chr_rom_init.svh"
+`define NES_CHR_ROM_PLANES_FILE "nes_chr_rom_planes.svh"

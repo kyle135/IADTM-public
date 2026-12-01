@@ -16,8 +16,17 @@
 //                  scanned for the first eight sprites on the next scanline, and
 //                  from dot 257 their pattern bytes are fetched. The prepared set
 //                  takes effect at dot 0.
+//              The pattern storage is two memories, one per bit plane (address bit
+//              3), each with one write port and one registered read port, so both
+//              Vivado and Quartus map them to block RAM. The sprite fetch borrows
+//              the background's read ports from dot 257, when the background
+//              pixels being read are off screen.
+//              With cartridge CHR ROM (NES_CHR_ROM_HAS_DATA) the pattern storage
+//              starts with the ROM's contents and is not written; it holds at least
+//              the whole ROM, whatever CHR_STORAGE_BANKS says.
 //--------------------------------------------------------------------------------------
 `default_nettype none
+`include "nes_cart_data.svh"
 `include "nes_chr_rom_data.svh"
 
 module nes_2c02_background #(
@@ -50,6 +59,7 @@ module nes_2c02_background #(
     output logic       o_pixel_valid,
     output logic [7:0] o_pixel_x,
     output logic [7:0] o_pixel_y,
+    output logic [8:0]  o_pixel_color,  // {emphasis, palette index}; see nes_2c02_rgb.svh
     output logic [23:0] o_pixel_rgb,
     output logic        o_sprite0_hit,
     output logic        o_sprite_overflow
@@ -64,9 +74,21 @@ module nes_2c02_background #(
         SPRITE_X         = 3'd5     // X available: the sprite is complete
     } sprite_state_t;
 
-    localparam integer CHR_ADDRESS_WIDTH = $clog2(CHR_STORAGE_BANKS * 8192);
+`ifdef NES_CART_CHR_BANKS
+    localparam integer CHR_ROM_BANKS = `NES_CART_CHR_BANKS;
+`else
+    localparam integer CHR_ROM_BANKS = 0;
+`endif
+    // 8 KB banks of pattern storage: CHR_STORAGE_BANKS, or the whole CHR ROM.
+    localparam integer CHR_BANKS = (`NES_CHR_ROM_HAS_DATA && (CHR_ROM_BANKS > CHR_STORAGE_BANKS)) ?
+                                   CHR_ROM_BANKS : CHR_STORAGE_BANKS;
+    localparam integer CHR_ADDRESS_WIDTH = $clog2(CHR_BANKS * 8192);
+    localparam integer CHR_PLANE_ADDRESS_WIDTH = CHR_ADDRESS_WIDTH - 1;
 
-    logic [7:0] r_chr [0:(CHR_STORAGE_BANKS * 8192) - 1];
+    // Pattern bytes with address bit 3 clear (r_chr_lo) and set (r_chr_hi), at
+    // the address with bit 3 removed.
+    logic [7:0] r_chr_lo [0:(CHR_BANKS * 4096) - 1];
+    logic [7:0] r_chr_hi [0:(CHR_BANKS * 4096) - 1];
     logic [7:0] r_nametable [0:(FOUR_SCREEN ? 4095 : 2047)];
     logic [7:0] r_palette [0:31];
     logic [7:0] r_oam [0:255];
@@ -98,12 +120,11 @@ module nes_2c02_background #(
     logic        r1_mapper3_active;
     logic [1:0]  w_palette_select;
     logic [17:0] w_chr_address;
-    logic [17:0] w_chr_address_high;
+    logic [17:0] w_chr_read_address;
+    logic [CHR_PLANE_ADDRESS_WIDTH-1:0] w_chr_plane_address;
     // Clock 3: pattern data and pixel composition
-    logic [CHR_ADDRESS_WIDTH-1:0] r_chr_address_low;
-    logic [CHR_ADDRESS_WIDTH-1:0] r_chr_address_high;
-    logic [7:0]  w_pattern_low;
-    logic [7:0]  w_pattern_high;
+    logic [7:0]  r_pattern_low;
+    logic [7:0]  r_pattern_high;
     logic [2:0]  r2_fine_x;
     logic [1:0]  r2_palette_select;
     logic [8:0]  r2_dot;
@@ -137,11 +158,9 @@ module nes_2c02_background #(
     logic        w_eval_in_range;
     // Sprite pattern fetch for the next scanline
     logic        r_fetch_active;
-    logic [3:0]  r_fetch_step;
+    logic [2:0]  r_fetch_step;
     logic        r_fetch_data_valid;
-    logic [3:0]  r_fetch_data_step;
-    logic [CHR_ADDRESS_WIDTH-1:0] r_chr_address_sprite;
-    logic [7:0]  w_sprite_pattern;
+    logic [2:0]  r_fetch_data_step;
     logic [2:0]  w_fetch_slot;
     logic [3:0]  w_fetch_row;
     logic [17:0] w_sprite_chr_address;
@@ -207,94 +226,7 @@ module nes_2c02_background #(
         end
     endfunction
 
-    function automatic [23:0] f_rgb(input [5:0] index);
-        begin
-            case (index)
-                6'h00: f_rgb = 24'h757575;
-                6'h01: f_rgb = 24'h271B8F;
-                6'h02: f_rgb = 24'h0000AB;
-                6'h03: f_rgb = 24'h47009F;
-                6'h04: f_rgb = 24'h8F0077;
-                6'h05: f_rgb = 24'hAB0013;
-                6'h06: f_rgb = 24'hA70000;
-                6'h07: f_rgb = 24'h7F0B00;
-                6'h08: f_rgb = 24'h432F00;
-                6'h09: f_rgb = 24'h004700;
-                6'h0A: f_rgb = 24'h005100;
-                6'h0B: f_rgb = 24'h003F17;
-                6'h0C: f_rgb = 24'h1B3F5F;
-                6'h0D, 6'h0E, 6'h0F: f_rgb = 24'h000000;
-                6'h10: f_rgb = 24'hBCBCBC;
-                6'h11: f_rgb = 24'h0073EF;
-                6'h12: f_rgb = 24'h233BEF;
-                6'h13: f_rgb = 24'h8300F3;
-                6'h14: f_rgb = 24'hBF00BF;
-                6'h15: f_rgb = 24'hE7005B;
-                6'h16: f_rgb = 24'hDB2B00;
-                6'h17: f_rgb = 24'hCB4F0F;
-                6'h18: f_rgb = 24'h8B7300;
-                6'h19: f_rgb = 24'h009700;
-                6'h1A: f_rgb = 24'h00AB00;
-                6'h1B: f_rgb = 24'h00933B;
-                6'h1C: f_rgb = 24'h00838B;
-                6'h1D, 6'h1E, 6'h1F: f_rgb = 24'h000000;
-                6'h20: f_rgb = 24'hFFFFFF;
-                6'h21: f_rgb = 24'h3FBFFF;
-                6'h22: f_rgb = 24'h5F97FF;
-                6'h23: f_rgb = 24'hA78BFD;
-                6'h24: f_rgb = 24'hF77BFF;
-                6'h25: f_rgb = 24'hFF77B7;
-                6'h26: f_rgb = 24'hFF7763;
-                6'h27: f_rgb = 24'hFF9B3B;
-                6'h28: f_rgb = 24'hF3BF3F;
-                6'h29: f_rgb = 24'h83D313;
-                6'h2A: f_rgb = 24'h4FDF4B;
-                6'h2B: f_rgb = 24'h58F898;
-                6'h2C: f_rgb = 24'h00EBDB;
-                6'h2D, 6'h2E, 6'h2F: f_rgb = 24'h000000;
-                6'h30: f_rgb = 24'hFFFFFF;
-                6'h31: f_rgb = 24'hABE7FF;
-                6'h32: f_rgb = 24'hC7D7FF;
-                6'h33: f_rgb = 24'hD7CBFF;
-                6'h34: f_rgb = 24'hFFC7FF;
-                6'h35: f_rgb = 24'hFFC7DB;
-                6'h36: f_rgb = 24'hFFBFB3;
-                6'h37: f_rgb = 24'hFFDBAB;
-                6'h38: f_rgb = 24'hFFE7A3;
-                6'h39: f_rgb = 24'hE3FFA3;
-                6'h3A: f_rgb = 24'hABF3BF;
-                6'h3B: f_rgb = 24'hB3FFCF;
-                6'h3C: f_rgb = 24'h9FFFF3;
-                default: f_rgb = 24'h000000;
-            endcase
-        end
-    endfunction
-
-    function automatic [23:0] f_rgb_masked(input [5:0] index, input [7:0] mask);
-        reg [23:0] rgb;
-        reg [7:0] red;
-        reg [7:0] green;
-        reg [7:0] blue;
-        begin
-            rgb = f_rgb(mask[0] ? {index[5:2], 2'b00} : index);
-            red = rgb[23:16];
-            green = rgb[15:8];
-            blue = rgb[7:0];
-            if (mask[5]) begin
-                green = (green * 10'd3) >> 2;
-                blue = (blue * 10'd3) >> 2;
-            end
-            if (mask[6]) begin
-                red = (red * 10'd3) >> 2;
-                blue = (blue * 10'd3) >> 2;
-            end
-            if (mask[7]) begin
-                red = (red * 10'd3) >> 2;
-                green = (green * 10'd3) >> 2;
-            end
-            f_rgb_masked = {red, green, blue};
-        end
-    endfunction
+    `include "nes_2c02_rgb.svh"
 
     //-----------------------------------------------------------------------------------
     // Clock 1: nametable and attribute addresses
@@ -330,14 +262,18 @@ module nes_2c02_background #(
                          {r1_chr_bank0[4:1], r1_pattern_table, r_tile, 4'b0000}) :
                         {3'b000, r1_pattern_table, r_tile, 4'b0000};
         w_chr_address = w_chr_address + {14'b0, r1_fine_y};
-        w_chr_address_high = w_chr_address + 18'd8;
+        // Address bit 3 is clear here and in the sprite address: it selects the
+        // plane, and each plane memory is read at the address without it.
+        w_chr_read_address = r_fetch_active ? w_sprite_chr_address : w_chr_address;
+        w_chr_plane_address = {w_chr_read_address[CHR_ADDRESS_WIDTH-1:4],
+                               w_chr_read_address[2:0]};
     end
 
     //-----------------------------------------------------------------------------------
     // Clock 3: background and sprite pixel composition
     //-----------------------------------------------------------------------------------
     always_comb begin
-        w_bg_bits = {w_pattern_high[3'd7 - r2_fine_x], w_pattern_low[3'd7 - r2_fine_x]};
+        w_bg_bits = {r_pattern_high[3'd7 - r2_fine_x], r_pattern_low[3'd7 - r2_fine_x]};
         w_bg_opaque = (w_bg_bits != 2'b00);
         w_palette_address = {1'b0, r2_palette_select, w_bg_bits};
         w_bg_visible = r2_ppu_mask[3] && ((r2_dot > 9'd8) || r2_ppu_mask[1]);
@@ -377,7 +313,8 @@ module nes_2c02_background #(
         else
             w_pixel_palette_address = f_palette_address(
                                       w_bg_visible && w_bg_opaque ? w_palette_address : 5'h00);
-        o_pixel_rgb = f_rgb_masked(r_palette[w_pixel_palette_address][5:0], r2_ppu_mask);
+        o_pixel_color = f_color(r_palette[w_pixel_palette_address][5:0], r2_ppu_mask);
+        o_pixel_rgb = f_rgb_color(o_pixel_color);
     end
 
     assign o_sprite0_hit = r_sprite0_hit_status | w_sprite0_hit_event;
@@ -458,9 +395,9 @@ module nes_2c02_background #(
             r_slot_valid <= 8'h00;
             r_slot_sprite0 <= 1'b0;
             r_fetch_active <= 1'b0;
-            r_fetch_step <= 4'd0;
+            r_fetch_step <= 3'd0;
             r_fetch_data_valid <= 1'b0;
-            r_fetch_data_step <= 4'd0;
+            r_fetch_data_step <= 3'd0;
         end else begin
             if (i_ppu_tick && (i_dot == 9'd0)) begin
                 r_slot_valid <= r_next_valid;
@@ -507,14 +444,16 @@ module nes_2c02_background #(
                 endcase
             end
 
-            // Pattern fetch: two reads per slot, the low plane and then the high.
+            // Pattern fetch: one read of both planes per slot. It takes the
+            // background's read ports for eight clocks from dot 257; the
+            // background pixels read then (dot 257 onwards) are not visible.
             if (i_ppu_tick && (i_dot == 9'd257)) begin
                 r_fetch_active <= 1'b1;
-                r_fetch_step <= 4'd0;
+                r_fetch_step <= 3'd0;
             end else if (r_fetch_active) begin
-                if (r_fetch_step == 4'd15)
+                if (r_fetch_step == 3'd7)
                     r_fetch_active <= 1'b0;
-                r_fetch_step <= r_fetch_step + 4'd1;
+                r_fetch_step <= r_fetch_step + 3'd1;
             end
             r_fetch_data_valid <= r_fetch_active;
             r_fetch_data_step <= r_fetch_step;
@@ -535,10 +474,8 @@ module nes_2c02_background #(
             r_next_x[r_eval_count[2:0]] <= r_oam_data;
         end
         if (r_fetch_data_valid) begin
-            if (r_fetch_data_step[0])
-                r_next_pattern_high[r_fetch_data_step[3:1]] <= w_sprite_pattern;
-            else
-                r_next_pattern_low[r_fetch_data_step[3:1]] <= w_sprite_pattern;
+            r_next_pattern_low[r_fetch_data_step] <= r_pattern_low;
+            r_next_pattern_high[r_fetch_data_step] <= r_pattern_high;
         end
         if (i_ppu_tick && (i_dot == 9'd0)) begin
             for (int slot = 0; slot < 8; slot = slot + 1) begin
@@ -551,7 +488,7 @@ module nes_2c02_background #(
     end
 
     always_comb begin
-        w_fetch_slot = r_fetch_step[3:1];
+        w_fetch_slot = r_fetch_step;
         w_fetch_row = r_target_scanline[3:0] - r_next_y[w_fetch_slot][3:0] - 4'd1;
         if (!i_ppu_ctrl[5])
             w_fetch_row = {1'b0, w_fetch_row[2:0]};
@@ -571,8 +508,6 @@ module nes_2c02_background #(
             w_sprite_chr_address = {i_mapper3_chr_bank, 13'd0} +
                                    {6'd0, r_next_tile[w_fetch_slot], 4'd0} +
                                    {15'd0, w_fetch_row[2:0]};
-        if (r_fetch_step[0])
-            w_sprite_chr_address = w_sprite_chr_address + 18'd8;
     end
 
     //-----------------------------------------------------------------------------------
@@ -586,21 +521,56 @@ module nes_2c02_background #(
         r_attribute <= r_nametable[w_attribute_address];
     end
 
-    always_ff @(posedge i_clk) begin
-        if (i_ppu_dat_wr && !`NES_CHR_ROM_HAS_DATA && (i_ppu_adr <= 14'h1FFF))
-            r_chr[CHR_ADDRESS_WIDTH'(i_ppu_adr[12:0])] <= i_ppu_dat_out;
-        r_chr_address_low <= w_chr_address[CHR_ADDRESS_WIDTH-1:0];
-        r_chr_address_high <= w_chr_address_high[CHR_ADDRESS_WIDTH-1:0];
-        r_chr_address_sprite <= w_sprite_chr_address[CHR_ADDRESS_WIDTH-1:0];
+    // Pattern storage: one write port and one registered read port per plane. The
+    // read address is cut to the storage's width, so it wraps at the storage size.
+    logic                               w_chr_wr;
+    logic [CHR_PLANE_ADDRESS_WIDTH-1:0] w_chr_wr_address;
+
+    assign w_chr_wr = i_ppu_dat_wr && !`NES_CHR_ROM_HAS_DATA && (i_ppu_adr <= 14'h1FFF);
+    assign w_chr_wr_address = CHR_PLANE_ADDRESS_WIDTH'({i_ppu_adr[12:4], i_ppu_adr[2:0]});
+
+    // Plain always, not always_ff: the initial block below also writes the planes.
+    always @(posedge i_clk) begin
+        if (w_chr_wr && !i_ppu_adr[3])
+            r_chr_lo[w_chr_wr_address] <= i_ppu_dat_out;
+        r_pattern_low <= r_chr_lo[w_chr_plane_address];
     end
 
-    // The pattern storage has three read ports. Quartus maps all three to block
-    // RAM only in this form: the address is registered, cut to the storage's
-    // address width (so it wraps at the storage size), and the read follows it.
-    // Vivado maps this form to LUT RAM.
-    assign w_pattern_low = r_chr[r_chr_address_low];
-    assign w_pattern_high = r_chr[r_chr_address_high];
-    assign w_sprite_pattern = r_chr[r_chr_address_sprite];
+    always @(posedge i_clk) begin
+        if (w_chr_wr && i_ppu_adr[3])
+            r_chr_hi[w_chr_wr_address] <= i_ppu_dat_out;
+        r_pattern_high <= r_chr_hi[w_chr_plane_address];
+    end
+
+    // Initial contents: zero, then the cartridge's CHR ROM. The cart generator
+    // writes the ROM as plane assignments (NES_CHR_ROM_PLANES_FILE): synthesis keeps
+    // only constant initial values, so the planes cannot be filled by copying from
+    // the byte-addressed NES_CHR_ROM_INIT_FILE. Quartus stops a constant loop after
+    // 5000 iterations, so the zero fill runs 4096 at a time.
+    initial begin
+        for (int bank = 0; bank < CHR_BANKS; bank = bank + 1)
+            for (int offset = 0; offset < 4096; offset = offset + 1) begin
+                r_chr_lo[(bank * 4096) + offset] = 8'h00;
+                r_chr_hi[(bank * 4096) + offset] = 8'h00;
+            end
+`ifdef NES_CHR_ROM_PLANES_FILE
+        if (`NES_CHR_ROM_HAS_DATA) begin
+            `include `NES_CHR_ROM_PLANES_FILE
+        end
+`endif
+    end
+
+`ifndef NES_CHR_ROM_PLANES_FILE
+    // A cart header from before the planes file: regenerate it with
+    // sw/nes_tools/nes_ines_to_cart.py rather than render blank patterns. The
+    // elaboration $fatal stops synthesis; Verilator demotes it under -Wno-fatal,
+    // so the initial one stops the simulation.
+    if (`NES_CHR_ROM_HAS_DATA) begin : g_chr_rom_planes_missing
+        $fatal(1, "nes_2c02_background: NES_CHR_ROM_PLANES_FILE is not defined; regenerate the cartridge headers");
+        initial
+            $fatal(1, "nes_2c02_background: NES_CHR_ROM_PLANES_FILE is not defined; regenerate the cartridge headers");
+    end
+`endif
 
     always_ff @(posedge i_clk) begin
         if (i_oam_wr)

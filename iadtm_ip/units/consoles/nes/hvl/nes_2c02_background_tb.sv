@@ -1,5 +1,6 @@
 `timescale 1ns/1ps
 `default_nettype none
+`include "nes_chr_rom_data.svh"
 
 module nes_2c02_background_tb;
     logic clk;
@@ -76,6 +77,14 @@ module nes_2c02_background_tb;
                    pixel_x, pixel_y, pixel_rgb);
     endtask
 
+    // The pattern storage is split by bit plane (address bit 3).
+    task automatic chr_poke(input logic [16:0] address, input logic [7:0] data);
+        if (address[3])
+            dut.r_chr_hi[{address[16:4], address[2:0]}] = data;
+        else
+            dut.r_chr_lo[{address[16:4], address[2:0]}] = data;
+    endtask
+
     task automatic clock_pixel;
       @(posedge clk);
       #1;
@@ -108,10 +117,41 @@ module nes_2c02_background_tb;
         rst_n = 1'b1;
         ppu_tick = 1'b1;
 
+        // The pattern storage starts with the cartridge's CHR ROM (zero without
+        // one), split by bit plane. Rebuild the ROM from the same init file and
+        // compare every byte, then clear the storage for the directed checks.
+        begin : CHR_ROM_CHECK
+            logic [7:0] r_chr [0:(32 * 8192) - 1];
+            int bytes;
+            int nonzero;
+            bytes = 2 * $size(dut.r_chr_lo);
+            nonzero = 0;
+            for (int address = 0; address < 32 * 8192; address++)
+                r_chr[address] = 8'h00;
+            if (`NES_CHR_ROM_HAS_DATA) begin
+                `include `NES_CHR_ROM_INIT_FILE
+            end
+            for (int address = 0; address < bytes; address++) begin
+                logic [7:0] stored;
+                stored = address[3] ? dut.r_chr_hi[((address >> 4) << 3) + (address & 7)] :
+                                      dut.r_chr_lo[((address >> 4) << 3) + (address & 7)];
+                if (stored !== r_chr[address])
+                    $fatal(1, "FAIL [CHR ROM load] byte %05h is %02h, ROM has %02h",
+                           address, stored, r_chr[address]);
+                if (r_chr[address] != 8'h00)
+                    nonzero++;
+            end
+            $display("CHR storage matches the cartridge CHR ROM: %0d bytes, %0d nonzero", bytes, nonzero);
+            for (int index = 0; index < $size(dut.r_chr_lo); index++) begin
+                dut.r_chr_lo[index] = 8'h00;
+                dut.r_chr_hi[index] = 8'h00;
+            end
+        end
+
         dut.r_nametable[0] = 8'd1;
         dut.r_nametable[12'h3C0] = 8'h00;
-        dut.r_chr[17'h00010] = 8'h80;
-        dut.r_chr[17'h00011] = 8'hC0;
+        chr_poke(17'h00010, 8'h80);
+        chr_poke(17'h00011, 8'hC0);
         dut.r_palette[0] = 6'h20;
         dut.r_oam[0] = 8'hFF;
         dut.r_oam[1] = 8'h00;
@@ -132,8 +172,8 @@ module nes_2c02_background_tb;
           check(pixel_rgb == 24'hFFFFFF,
               "PPUMASK grayscale reduces the palette index to its base color");
 
-          dut.r_chr[17'h00000] = 8'h80;
-          dut.r_chr[17'h00008] = 8'h00;
+          chr_poke(17'h00000, 8'h80);
+          chr_poke(17'h00008, 8'h00);
           dut.r_palette[17] = 6'h21;
           dut.r_oam[0] = 8'h00;
           dut.r_oam[1] = 8'h00;
@@ -183,10 +223,10 @@ module nes_2c02_background_tb;
               dut.r_nametable[0] = 8'd1;
               dut.r_nametable[12'h3C0] = 8'h00;
               for (int row = 0; row < 8; row++) begin
-              dut.r_chr[17'h00000 + row] = 8'hFF;
-              dut.r_chr[17'h00008 + row] = 8'h00;
-              dut.r_chr[17'h00010 + row] = 8'hFF;
-              dut.r_chr[17'h00018 + row] = 8'h00;
+              chr_poke(17'h00000 + row, 8'hFF);
+              chr_poke(17'h00008 + row, 8'h00);
+              chr_poke(17'h00010 + row, 8'hFF);
+              chr_poke(17'h00018 + row, 8'h00);
               end
               ppu_mask = 8'h1E;
               next_frame();
@@ -226,6 +266,10 @@ module nes_2c02_background_tb;
           goto_output(9'd20, 9'd20);
         check(pixel_rgb == 24'hFFFFFF,
               "grayscale masks palette index low bits against reference palette");
+          // Greyscale keeps only the palette row (AND $30): $16 shows as $10.
+          dut.r_palette[0] = 8'h16;
+          goto_output(9'd20, 9'd20);
+        check(pixel_rgb == 24'hBCBCBC, "grayscale keeps only the palette row (AND $30)");
           dut.r_palette[0] = 8'h20;
           ppu_mask = 8'h20;
           goto_output(9'd20, 9'd20);
@@ -243,15 +287,15 @@ module nes_2c02_background_tb;
           mapper3_active = 1'b1;
           mapper3_chr_bank = 5'd0;
         dut.r_palette[1] = 6'h21;
-        dut.r_chr[17'h00010] = 8'hC0;
-        dut.r_chr[17'h02010] = 8'h00;
+        chr_poke(17'h00010, 8'hC0);
+        chr_poke(17'h02010, 8'h00);
           goto_output(9'd0, 9'd1);
-        check(chr_address_d1 == 18'h00010 && dut.w_pattern_low == 8'hC0 &&
+        check(chr_address_d1 == 18'h00010 && dut.r_pattern_low == 8'hC0 &&
               pixel_rgb == 24'h3FBFFF,
               "CNROM bank zero supplies the background pattern");
           mapper3_chr_bank = 5'd1;
           goto_output(9'd0, 9'd1);
-        check(chr_address_d1 == 18'h02010 && dut.w_pattern_low == 8'h00 &&
+        check(chr_address_d1 == 18'h02010 && dut.r_pattern_low == 8'h00 &&
               pixel_rgb == 24'hFFFFFF,
               "CNROM bank one supplies the background pattern");
 

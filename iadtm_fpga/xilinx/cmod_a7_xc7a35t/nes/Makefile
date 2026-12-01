@@ -90,12 +90,14 @@ NES_MATH_HDL_SRCS := $(IADTM_IP_DIRECTORY)/units/math/hdl/math_common_pkg.sv \
 NES_CPU_SW_DIR := $(IADTM_IP_DIRECTORY)/units/cpu/mos_6502/sw
 
 # Files nes_rom writes. nes_cart_data.svh, nes_chr_rom_data.svh,
-# nes_chr_rom_init.svh and nes_prg_data.hex are tracked (bounce_ball.nes).
+# nes_chr_rom_init.svh, nes_chr_rom_planes.svh and nes_prg_data.hex are tracked
+# (bounce_ball.nes).
 NES_GENERATED_FILES := $(NES_ROM_OUT) \
 	$(IADTM_CONSOLE_DIR)/hdl/nes_prg_data.hex \
 	$(IADTM_CONSOLE_DIR)/hdl/nes_prg_ram_data.hex \
 	$(IADTM_CONSOLE_DIR)/hdl/nes_chr_rom_data.svh \
 	$(IADTM_CONSOLE_DIR)/hdl/nes_chr_rom_init.svh \
+	$(IADTM_CONSOLE_DIR)/hdl/nes_chr_rom_planes.svh \
 	$(NES_ROM_MANIFEST)
 
 # NES_PRESERVE_GENERATED: shell prologue for check targets that embed their

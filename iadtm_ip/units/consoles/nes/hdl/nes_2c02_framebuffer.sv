@@ -7,6 +7,9 @@
 //              producer to a display timing model. The read is registered, so
 //              o_read_rgb follows i_read_x / i_read_y by one clock and the pixel
 //              store maps to block RAM.
+//              Each pixel is stored as its 9-bit 2C02 colour ({emphasis, palette
+//              index}, see nes_2c02_rgb.svh) and converted to RGB on read: 553 Kbit
+//              instead of 1.47 Mbit of 24-bit RGB.
 //--------------------------------------------------------------------------------------
 `default_nettype none
 
@@ -20,17 +23,19 @@ module nes_2c02_framebuffer #(
     input  wire        i_pixel_valid,
     input  wire [7:0]  i_pixel_x,
     input  wire [7:0]  i_pixel_y,
-    input  wire [23:0] i_pixel_rgb,
+    input  wire [8:0]  i_pixel_color,
     input  wire [7:0]  i_read_x,
     input  wire [7:0]  i_read_y,
     output logic [23:0] o_read_rgb,
     output logic        o_frame_ready
 );
 
+    `include "nes_2c02_rgb.svh"
+
     localparam integer PIXEL_COUNT = WIDTH * HEIGHT;
     localparam integer INDEX_WIDTH = $clog2(PIXEL_COUNT);
-    logic [23:0] r_pixels [0:PIXEL_COUNT-1];
-    logic [23:0] r_read_rgb;
+    logic [8:0]  r_pixels [0:PIXEL_COUNT-1];
+    logic [8:0]  r_read_color;
     logic        r_read_in_range;
     logic        w_write_enable;
     integer write_index;
@@ -41,7 +46,7 @@ module nes_2c02_framebuffer #(
                          (i_pixel_x < WIDTH) && (i_pixel_y < HEIGHT);
         write_index = i_pixel_y * WIDTH + i_pixel_x;
         read_index = (i_read_y < HEIGHT) ? (i_read_y * WIDTH + i_read_x) : 0;
-        o_read_rgb = r_read_in_range ? r_read_rgb : 24'h000000;
+        o_read_rgb = r_read_in_range ? f_rgb_color(r_read_color) : 24'h000000;
     end
 
     always_ff @(posedge i_clk) begin
@@ -59,8 +64,8 @@ module nes_2c02_framebuffer #(
     // the store to block RAM.
     always_ff @(posedge i_clk) begin
         if (w_write_enable)
-            r_pixels[write_index[INDEX_WIDTH-1:0]] <= i_pixel_rgb;
-        r_read_rgb <= r_pixels[read_index[INDEX_WIDTH-1:0]];
+            r_pixels[write_index[INDEX_WIDTH-1:0]] <= i_pixel_color;
+        r_read_color <= r_pixels[read_index[INDEX_WIDTH-1:0]];
         r_read_in_range <= (i_read_x < WIDTH);
     end
 

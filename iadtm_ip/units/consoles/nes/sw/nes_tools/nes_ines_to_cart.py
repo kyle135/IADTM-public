@@ -186,6 +186,10 @@ def main() -> int:
     # owns CHR storage directly via an `include`d init block.
     chr_output = args.output.with_name("nes_chr_rom_data.svh")
     chr_init_output = args.output.with_name("nes_chr_rom_init.svh")
+    # nes_2c02_background keeps its pattern storage as two bit planes (address bit
+    # 3 clear and set), and synthesis keeps only constant initial values, so it gets
+    # the same bytes as direct plane assignments.
+    chr_planes_output = args.output.with_name("nes_chr_rom_planes.svh")
     chr_lines = []
     chr_lines.append("// Auto-generated CHR ROM data table for nes_vga_bg_test")
     chr_lines.append(f"// Source ROM: {args.input_nes.name}")
@@ -206,6 +210,7 @@ def main() -> int:
         chr_init_lines.append("    end")
     else:
         chr_lines.append("`define NES_CHR_ROM_INIT_FILE \"nes_chr_rom_init.svh\"")
+        chr_raw = b""
         chr_init_lines = [
             "// Auto-generated CHR ROM init block for nes_vga_bg_test",
             f"// Source ROM: {args.input_nes.name}",
@@ -213,8 +218,21 @@ def main() -> int:
             "    end",
         ]
 
+    chr_lines.append("`define NES_CHR_ROM_PLANES_FILE \"nes_chr_rom_planes.svh\"")
+    chr_planes_lines = [
+        "// Auto-generated CHR ROM init block for nes_2c02_background: byte address A",
+        "// is in r_chr_lo (A[3] clear) or r_chr_hi (A[3] set) at A without bit 3.",
+        f"// Source ROM: {args.input_nes.name}",
+        "    begin",
+    ]
+    for addr, byte in enumerate(chr_raw):
+        plane = "r_chr_hi" if addr & 8 else "r_chr_lo"
+        chr_planes_lines.append(f"        {plane}['h{((addr >> 4) << 3) | (addr & 7):04X}] = 8'h{byte:02X};")
+    chr_planes_lines.append("    end")
+
     chr_output.write_text("\n".join(chr_lines) + "\n", encoding="ascii")
     chr_init_output.write_text("\n".join(chr_init_lines) + "\n", encoding="ascii")
+    chr_planes_output.write_text("\n".join(chr_planes_lines) + "\n", encoding="ascii")
 
     manifest_lines = [
         "NES ROM Manifest",
