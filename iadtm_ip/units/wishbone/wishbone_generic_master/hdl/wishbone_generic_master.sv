@@ -21,6 +21,9 @@
 //                 USE_LOCK  req_lock_i, registered, holds CYC_O and drives
 //                           LOCK_O, so an arbiter keeps the bus across
 //                           requests (for example a read-modify-write).
+//                           While LOCK_O is high one request is in flight
+//                           at a time, so err_i / rty_i on a locked request
+//                           leave CYC_O and LOCK_O high.
 //                 USE_TGA   TGA_O carries the AXI AxPROT of the request on
 //                           the bus (AWPROT for writes, ARPROT for reads).
 //                 USE_TGC   TGC_O carries req_tgc_i as sampled in the clock
@@ -29,7 +32,8 @@
 //               Wishbone cycle rules: `err_i` and `rty_i` terminate the cycle,
 //               so CYC_O drops for one clock and every request behind the
 //               failed one is re-issued afterwards. The slave must not respond
-//               to those younger requests.
+//               to those younger requests. Under LOCK_O with no younger request
+//               in flight CYC_O stays high instead; only STB_O idles a clock.
 //-----------------------------------------------------------------------------
 `default_nettype none
 module wishbone_generic_master
@@ -149,7 +153,9 @@ module wishbone_generic_master
     logic [IW-1:0]    is_ptr;       // next entry to present on Wishbone
     logic [CW-1:0]    q_cnt;        // entries held
     logic [CW-1:0]    if_cnt;       // entries issued and unanswered
-    logic             flush_r;      // CYC_O low for one clock after err_i / rty_i
+    logic             flush_r;      // STB_O low for one clock after err_i / rty_i
+    logic             drop_r;       // CYC_O low for one clock after err_i / rty_i (not held by a lock)
+    logic             hold_stb_r;   // STB_O was stalled in the last clock and must stay up
     logic [RW-1:0]    retry_cnt_r;  // retries already spent on the oldest entry
     logic [CW-1:0]    n_wr_out;     // write entries queued or waiting for B
     logic [CW-1:0]    n_rd_out;     // read entries queued or waiting for R
@@ -223,17 +229,21 @@ module wishbone_generic_master
     //-------------------------------------------------------------------------
     // Wishbone issue
     //-------------------------------------------------------------------------
-    // A held lock keeps CYC_O up between requests; err_i / rty_i still end the cycle.
+    // A held lock keeps CYC_O up between requests. While locked, a request is issued only
+    // with nothing in flight, so err_i / rty_i on a locked request has no younger request
+    // to abandon and need not end the cycle (BUG-069). A request already stalled on the
+    // bus when the lock takes effect stays there until it is taken (B4 3.1.3).
     wire iss_avail = (q_cnt != if_cnt);                         // queued but not yet issued
-    assign stb_o   = ~flush_r & iss_avail & (if_cnt != CW'(OUT_LIM));
-    assign cyc_o   = ~flush_r & ((if_cnt != CW'(0)) | stb_o | lock_r);
+    wire lock_iss  = ~lock_r | (if_cnt == CW'(0)) | hold_stb_r;
+    assign stb_o   = ~flush_r & iss_avail & (if_cnt != CW'(OUT_LIM)) & lock_iss;
+    assign cyc_o   = ~drop_r & ((if_cnt != CW'(0)) | stb_o | lock_r);
 
     assign addr_o  = iss_avail ? q_addr[is_ptr]  : '0;
     assign dat_o   = iss_avail ? q_wdata[is_ptr] : '0;
     assign we_o    = iss_avail & q_we[is_ptr];
     // For reads, byte-strobe defaults to all-ones (full-width read).
     assign sel_o   = ~iss_avail ? '0 : (q_we[is_ptr] ? q_wstrb[is_ptr] : {B{1'b1}});
-    assign lock_o  = ~flush_r & lock_r;
+    assign lock_o  = ~drop_r & lock_r;
     assign tga_o   = (USE_TGA != 0 && iss_avail) ? q_prot[is_ptr] : 3'b000;
     assign tgc_o   = (USE_TGC != 0) ? tgc_r : 3'b000;
 
@@ -264,6 +274,9 @@ module wishbone_generic_master
     wire retry    = r_rty & ~giveup;
     wire resolve  = r_ack | r_err | giveup;                      // oldest entry answered
     wire flush_ev = r_err | r_rty;                               // cycle terminated by the slave
+    // Requests younger than the answered one: issued earlier, or taken in this clock.
+    wire younger  = (if_cnt > CW'(1)) | ((if_cnt != CW'(0)) & accept);
+    wire drop_ev  = flush_ev & (~lock_r | younger);              // younger ones must be abandoned
     wire [1:0] resolve_resp = (r_err | giveup) ? AXI_RESP_SLVERR : AXI_RESP_OKAY;
 
     wire head_we = q_we[hd_ptr];
@@ -280,6 +293,8 @@ module wishbone_generic_master
             q_cnt       <= '0;
             if_cnt      <= '0;
             flush_r     <= 1'b0;
+            drop_r      <= 1'b0;
+            hold_stb_r  <= 1'b0;
             retry_cnt_r <= '0;
             n_wr_out    <= '0;
             n_rd_out    <= '0;
@@ -288,6 +303,8 @@ module wishbone_generic_master
             if (resolve) hd_ptr <= f_inc(hd_ptr);
             q_cnt    <= q_cnt + CW'(push) - CW'(resolve);
             flush_r  <= flush_ev;
+            drop_r   <= drop_ev;
+            hold_stb_r <= stb_o & stall_i & ~flush_ev;
             if (flush_ev) begin
                 // Younger requests in flight are abandoned and re-issued after the idle clock.
                 if_cnt <= '0;
@@ -363,4 +380,7 @@ endmodule : wishbone_generic_master
 //                                   holds CYC_O), TGA_O = AxPROT (USE_TGA)
 //                                   and TGC_O = req_tgc_i per cycle
 //                                   (USE_TGC). Defaults keep the tags at 0.
+//   v3.5  2026-12-01  (pending) KDG BUG-069: one request in flight while
+//                                   locked; err_i / rty_i on a locked
+//                                   request keep CYC_O and LOCK_O high.
 //-----------------------------------------------------------------------------

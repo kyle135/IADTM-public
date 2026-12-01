@@ -25,14 +25,16 @@
 //     a give-up ahead of younger pipelined requests, and random scoreboard runs with
 //     paired and with independent AW / W timing.
 //   3 (USE_LOCK, optionally USE_TGA / USE_TGC): LOCK_O and a held CYC_O while idle, a
-//     locked read-modify-write, err and rty inside a lock (CYC_O and LOCK_O drop for
-//     one clock per termination), a locked pipelined burst with faults, TGA_O = AxPROT
-//     for every prot value and across re-issued requests, and TGC_O sampled before
-//     CYC_O rises and held through a locked cycle.
-//   Every configuration: a disabled tag stays 0 while req_lock_i, req_tgc_i and AxPROT
-//   change at random, LOCK_O is only high inside a cycle, and CYC_O is only high with
-//   nothing to do while LOCK_O is. A WishBone_if instance checks the Wishbone port
-//   against the shared B4 protocol assertions.
+//     locked read-modify-write, err and rty inside a lock (CYC_O and LOCK_O stay up),
+//     a locked burst with faults (one request in flight), a lock raised while unlocked
+//     requests are in flight, TGA_O = AxPROT for every prot value and across re-issued
+//     requests, and TGC_O sampled before CYC_O rises and held through a locked cycle.
+//   Every configuration: CYC_O drops for one clock after err_i / rty_i exactly when no
+//   lock is held or younger requests are abandoned, a disabled tag stays 0 while
+//   req_lock_i, req_tgc_i and AxPROT change at random, LOCK_O is only high inside a
+//   cycle, CYC_O is only high with nothing to do while LOCK_O is, and a locked sequence
+//   keeps CYC_O and LOCK_O from its first request until req_lock_i falls. A WishBone_if
+//   instance checks the Wishbone port against the shared B4 protocol assertions.
 //-----------------------------------------------------------------------------
 `default_nettype none
 `timescale 1ns/1ps
@@ -177,9 +179,13 @@ module wgm_env
     int          exec_w_total, exec_r_total;
     int          max_inflight;
     int          x_cnt;
-    int          cyc_viol;                  // CYC_O high the clock after err_i / rty_i
+    int          cyc_viol;                  // CYC_O after err_i / rty_i not as required
+    int          lk_drop_cnt;               // terminations under LOCK_O that ended the cycle
+    int          lk_hold_cnt;               // terminations under LOCK_O that kept the cycle
     int          stb_viol;                  // STB_O withdrawn while stalled
     reg          term_prev = 1'b0;
+    reg          drop_prev = 1'b0;          // the last termination must end the cycle
+    reg          young_sched = 1'b0;        // younger requests pending when err / rty was scheduled
     reg          hold_prev = 1'b0;
     int          cyc_n;
 
@@ -240,7 +246,7 @@ module wgm_env
     endtask
 
     always @(posedge clk_i) begin : SLAVE
-        bit term_now;
+        bit term_now, drop_now;
         int i;
         int stall_n;
         if (rst_i) begin
@@ -254,13 +260,24 @@ module wgm_env
             pq_cnt     <= 0;
             stall_left <= stall_cycles;
             term_prev  = 1'b0;
+            drop_prev  = 1'b0;
+            young_sched = 1'b0;
             hold_prev  = 1'b0;
         end else begin
             ack_r <= 1'b0;
             err_r <= 1'b0;
             rty_r <= 1'b0;
             term_now = err_i | rty_i;
-            if (term_prev && cyc_o)                    cyc_viol = cyc_viol + 1;
+            // A termination ends the cycle unless LOCK_O is up and no younger request is
+            // in flight: none pending here when it was scheduled, and none taken by the
+            // master in the termination clock. A kept cycle keeps LOCK_O too.
+            drop_now = term_now && (!lock_o || young_sched || (stb_o && !stall_i));
+            if (term_now && lock_o) begin
+                if (drop_now) lk_drop_cnt = lk_drop_cnt + 1;
+                else          lk_hold_cnt = lk_hold_cnt + 1;
+            end
+            if (term_prev && (drop_prev ? cyc_o : !(cyc_o && lock_o))) cyc_viol = cyc_viol + 1;
+            drop_prev = drop_now;
             if (hold_prev && !stb_o && !term_prev)     stb_viol = stb_viol + 1;
             term_prev = term_now;
             hold_prev = stb_o && stall_i;
@@ -295,10 +312,12 @@ module wgm_env
                 i = widx(pq_addr[pq_head]);
                 if (f_kind[i] == 2'd1) begin
                     err_r   <= 1'b1;
+                    young_sched = (pq_n > 1);
                     pq_head = 0;  pq_tail = 0;  pq_n = 0;
                 end else if (f_kind[i] == 2'd2 && f_left[i] > 0) begin
                     f_left[i] = f_left[i] - 1;
                     rty_r   <= 1'b1;
+                    young_sched = (pq_n > 1);
                     pq_head = 0;  pq_tail = 0;  pq_n = 0;
                 end else begin
                     slv_exec(pq_addr[pq_head], pq_we[pq_head], pq_wd[pq_head], pq_ws[pq_head]);
@@ -377,13 +396,17 @@ module wgm_env
 
     //-------------------------------------------------------------------------
     // Lock and tag monitor. lock_win (set through <= by the suite) marks a span in which
-    // req_lock_i has been high for at least two clocks: CYC_O and LOCK_O may only drop
-    // there for one clock after each err_i / rty_i (term_cnt).
+    // req_lock_i has been high for at least two clocks; lock_gap and lock_low count the
+    // clocks in it with CYC_O or LOCK_O low, and term_cnt the terminations. A locked
+    // sequence starts with a request taken under LOCK_O with nothing else in flight;
+    // from then until req_lock_i falls CYC_O and LOCK_O must stay high (lkseq_viol).
     //-------------------------------------------------------------------------
     int  lock_viol;                         // LOCK_O when disabled or outside a cycle
     int  tgc_viol;                          // TGC_O not sampled before CYC_O rose, changed
                                             // inside a cycle, or not 0 when disabled
     int  idle_viol;                         // CYC_O high with nothing to do and no LOCK_O
+    int  lkseq_viol;                        // CYC_O or LOCK_O low inside a locked sequence
+    reg  lk_seq      = 1'b0;
     int  cyc_starts;
     int  lock_gap, lock_low, term_cnt;
     reg  lock_win    = 1'b0;
@@ -404,6 +427,15 @@ module wgm_env
             if (lock_win && !cyc_o)    lock_gap   = lock_gap + 1;
             if (lock_win && !lock_o)   lock_low   = lock_low + 1;
             if (lock_win && (err_i | rty_i)) term_cnt = term_cnt + 1;
+            if (!req_lock_i) begin
+                lk_seq = 1'b0;
+            end else begin
+                if (lk_seq && !(cyc_o && lock_o)) lkseq_viol = lkseq_viol + 1;
+                if (lock_o && cyc_o && stb_o && !stall_i &&
+                    pq_cnt == 0 && !ack_r && !err_r && !rty_r) lk_seq = 1'b1;
+            end
+        end else begin
+            lk_seq = 1'b0;
         end
         cyc_prev    = cyc_o;
         tgc_prev    = tgc_o;
@@ -424,6 +456,7 @@ module wgm_env
         ex_n = 0;  exec_w_total = 0;  exec_r_total = 0;  max_inflight = 0;
         aw_hs = 0;  w_hs = 0;  cov_aw_first = 0;  cov_w_first = 0;  cov_same = 0;
         tga_seen = '0;  lock_gap = 0;  lock_low = 0;  term_cnt = 0;  cyc_starts = 0;
+        lk_drop_cnt = 0;  lk_hold_cnt = 0;
     endtask
 
     task automatic slave_defaults();
@@ -1229,7 +1262,7 @@ module wgm_env
         check("L2 LOCK_O never dropped in the lock", lock_low == 0);
         check("L2 one cycle for both requests",   cyc_starts == 1);
 
-        // L3: rty_i inside a lock ends the cycle for one clock per rty, then the lock resumes
+        // L3: rty_i inside a lock keeps CYC_O and LOCK_O up; STB_O idles a clock per rty
         clear_stats();
         set_mem(addr_x(1), 32'h0000_0100);
         set_fault(addr_x(1), 2, 2);
@@ -1240,12 +1273,13 @@ module wgm_env
         check("L3 read OKAY after two rty",       rresp == OKAY && rdata === 32'h0000_0100);
         check("L3 write OKAY",                    bresp == OKAY);
         check("L3 value incremented",             mem[widx(addr_x(1))] === 32'h0000_0101);
-        check("L3 two terminations",              term_cnt == 2);
-        check("L3 CYC_O dropped one clock per rty",  lock_gap == term_cnt);
-        check("L3 LOCK_O dropped one clock per rty", lock_low == term_cnt);
+        check("L3 two terminations",              term_cnt == 2 && lk_hold_cnt == 2);
+        check("L3 CYC_O held through each rty",   lock_gap == 0);
+        check("L3 LOCK_O held through each rty",  lock_low == 0);
+        check("L3 one cycle for the sequence",    cyc_starts == 1);
         clear_faults();
 
-        // L4: err_i inside a lock
+        // L4: err_i inside a lock keeps CYC_O and LOCK_O up
         clear_stats();
         set_mem(addr_x(2), 32'h0BAD_0BAD);
         set_fault(addr_x(2), 1, 0);
@@ -1256,11 +1290,14 @@ module wgm_env
         check("L4 read SLVERR",                   rresp == SLVERR);
         check("L4 write SLVERR",                  bresp == SLVERR);
         check("L4 write not executed",            mem[widx(addr_x(2))] === 32'h0BAD_0BAD);
-        check("L4 CYC_O dropped one clock per err",  term_cnt == 2 && lock_gap == term_cnt);
-        check("L4 LOCK_O dropped one clock per err", lock_low == term_cnt);
+        check("L4 two terminations",              term_cnt == 2 && lk_hold_cnt == 2);
+        check("L4 CYC_O held through each err",   lock_gap == 0);
+        check("L4 LOCK_O held through each err",  lock_low == 0);
+        check("L4 one cycle for the sequence",    cyc_starts == 1);
         clear_faults();
 
-        // L5: locked pipelined burst with random faults, stall and latency
+        // L5: locked burst with random faults, stall and latency: one request in flight,
+        // and the bus is never given up
         for (int rnd = 0; rnd < 2; rnd++) begin
             clear_faults();  stall_cycles = rnd;  rsp_lat = 3;
             init_mem(32'h5000_0000 + rnd * 32'h0100_0000);  clear_stats();  new_burst();
@@ -1273,8 +1310,45 @@ module wgm_env
             run_burst();
             lock_off();
             score_burst($sformatf("L5 locked burst %0d", rnd));
-            check($sformatf("L5 round %0d CYC_O drops only after a termination", rnd),  lock_gap == term_cnt);
-            check($sformatf("L5 round %0d LOCK_O drops only after a termination", rnd), lock_low == term_cnt);
+            check($sformatf("L5 round %0d one request in flight", rnd),  max_inflight == 1);
+            check($sformatf("L5 round %0d CYC_O never dropped", rnd),    lock_gap == 0);
+            check($sformatf("L5 round %0d LOCK_O never dropped", rnd),   lock_low == 0);
+            check($sformatf("L5 round %0d no termination dropped the lock", rnd), lk_drop_cnt == 0);
+        end
+
+        // L6: req_lock_i rises while unlocked requests are in flight, and the oldest is
+        // retried. With younger requests in flight (MAX_OUTSTANDING > 1) the cycle must still
+        // end; they were issued before the lock and are re-issued under it one at a time.
+        // Terminations of requests issued under the lock keep the bus.
+        for (int rnd = 0; rnd < 2; rnd++) begin
+            clear_faults();  stall_cycles = rnd;  rsp_lat = 8;
+            init_mem(32'h5800_0000 + rnd * 32'h0100_0000);  clear_stats();  new_burst();
+            for (int k = 0; k < 8; k++) begin
+                add_op(1'b1, addr_w(k), $urandom(), 4'hF);
+                add_op(1'b0, addr_r(k), 32'h0, 4'h0);
+            end
+            set_fault(addr_w(0), 2, 1);               // the oldest request, whichever goes first
+            set_fault(addr_r(0), 2, 1);
+            set_fault(addr_w(5), 2, 2);               // issued under the lock
+            set_fault(addr_r(6), 1, 0);
+            tgc_run = 1'b1;
+            fork
+                begin
+                    run_burst();
+                    tgc_run = 1'b0;
+                end
+                begin
+                    do @(cb); while (tgc_run && max_inflight < ((OUT_EFF > 1) ? 2 : 1));
+                    req_lock_i <= 1'b1;
+                end
+            join
+            lock_off();
+            score_burst($sformatf("L6 lock raised mid-burst %0d", rnd));
+            if (OUT_EFF > 1)
+                check($sformatf("L6 round %0d termination with younger requests ended the cycle", rnd),
+                      lk_drop_cnt >= 1);
+            check($sformatf("L6 round %0d terminations of locked requests kept the bus", rnd),
+                  lk_hold_cnt >= 3);
         end
 
         // G1: every AxPROT value on writes and reads reaches TGA_O (0 when USE_TGA = 0)
@@ -1363,6 +1437,7 @@ module wgm_env
         drv_timeouts = 0;
         x_cnt        = 0;
         cyc_viol     = 0;
+        lkseq_viol   = 0;
         stb_viol     = 0;
         cyc_n        = 0;
         ex_n         = 0;
@@ -1388,7 +1463,8 @@ module wgm_env
             default: suite3();
         endcase
         check("no X on Wishbone request signals", x_cnt == 0);
-        check("CYC_O drops for a clock after err_i / rty_i", cyc_viol == 0);
+        check("CYC_O drops after err_i / rty_i unless held by a lock", cyc_viol == 0);
+        check("a locked sequence keeps CYC_O and LOCK_O until release", lkseq_viol == 0);
         check("STB_O held until accepted", stb_viol == 0);
         check("LOCK_O only when enabled and inside a cycle", lock_viol == 0);
         check("TGA_O is the request's AxPROT, or 0 when disabled", tga_viol == 0);

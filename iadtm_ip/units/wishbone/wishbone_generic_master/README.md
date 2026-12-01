@@ -80,13 +80,13 @@ slowed by the intake.
 | `we_o`  | 1 | out | Write-enable (1=write, 0=read) |
 | `sel_o` | `B` | out | Byte select. Reads drive all-ones. |
 | `stb_o` | 1 | out | Strobe — held until `!stall_i` |
-| `cyc_o` | 1 | out | Cycle in progress; drops for one clock after `err_i` / `rty_i`; held by a lock |
+| `cyc_o` | 1 | out | Cycle in progress; drops for one clock after `err_i` / `rty_i` unless a lock holds it; held by a lock |
 | `lock_o` | 1 | out | `USE_LOCK`: registered `req_lock_i`, low with `cyc_o`; else 0 |
 | `tga_o` | 3 | out | Address tag: `USE_TGA`: request's `AxPROT`; else 0 |
 | `tgc_o` | 3 | out | Cycle tag: `USE_TGC`: `req_tgc_i` for the cycle; else 0 |
 | `ack_i` | 1 | in | Request completed normally |
-| `err_i` | 1 | in | Request completed with error; terminates the cycle |
-| `rty_i` | 1 | in | Slave requests retry; terminates the cycle |
+| `err_i` | 1 | in | Request completed with error; terminates the cycle (see [Tags and lock](#tags-and-lock)) |
+| `rty_i` | 1 | in | Slave requests retry; terminates the cycle (see [Tags and lock](#tags-and-lock)) |
 | `stall_i` | 1 | in | Slave back-pressure on STB |
 
 ---
@@ -133,6 +133,8 @@ slowed by the intake.
 - **`err_i` and `rty_i` terminate the cycle.** `cyc_o` drops for one clock, the
   requests behind the failed one are abandoned and re-issued afterwards, and the
   slave must not answer those younger requests (Wishbone B4 cycle termination).
+  Under a lock with no younger request in flight, `cyc_o` stays high and only
+  `stb_o` is idle for that clock (see [Tags and lock](#tags-and-lock)).
 - **`rty_i` retries the request.** It is re-issued after the idle clock, at most
   `MAX_RETRIES` times when that is non-zero. The next `rty_i` after that completes
   the request with `SLVERR`, so a request is attempted at most `MAX_RETRIES + 1` times;
@@ -159,10 +161,21 @@ Each is off by default, and off means the output is 0 and its input is ignored.
   [`wishbone_bus_arbiter`](../wishbone_bus_arbiter/README.md), then lets no other master
   in, so a requester can make a read-modify-write atomic: raise `req_lock_i` no later
   than the AXI handshake of the read, and lower it after the write's B response. The
-  read's `STB_O` comes at least one clock after `lock_o`. `err_i` and `rty_i` still end
-  the cycle (`cyc_o` and `lock_o` drop for one clock), and an arbiter may hand the bus
-  to another master in that clock, so a locked sequence is only atomic if none of its
-  requests is answered with `err_i` or `rty_i`. Keeping `req_lock_i` high keeps the bus.
+  read's `STB_O` comes at least one clock after `lock_o`. Keeping `req_lock_i` high keeps
+  the bus.
+
+  While `lock_o` is high the master issues a request only when nothing is in flight,
+  so a locked sequence runs one request at a time (`MAX_OUTSTANDING` is effectively 1).
+  A request answered with `err_i` or `rty_i` then has no younger request to abandon, so
+  `cyc_o` and `lock_o` stay high: `stb_o` is idle for one clock, a retried request is
+  re-issued in the same cycle, and a failed one returns `SLVERR` while the bus is kept.
+  The bus is still released for a clock when younger requests are in flight. That only
+  happens with requests issued before `lock_o` rose, which may still be pipelined when
+  the lock takes effect (a request already stalled on the bus stays there until taken).
+  Those requests are abandoned and re-issued under the lock, so no request issued under
+  the lock has been answered when the bus is released. From the first request issued under
+  the lock until `req_lock_i` falls the cycle is never broken, so the requester needs no
+  report of a lost lock.
 - **`USE_TGA`.** `tga_o` is the `AxPROT` that came with the request on `addr_o`
   (`s_axi_awprot` for writes, `s_axi_arprot` for reads: bit 0 privileged, bit 1
   non-secure, bit 2 instruction). It travels through the request FIFO, so a re-issued
@@ -178,9 +191,9 @@ Each is off by default, and off means the output is 0 and its input is ignored.
 
 | File | What it does |
 |------|--------------|
-| `hvl/wishbone_generic_master_tb.sv` | Self-checking bench (1199 checks). `wgm_env` pairs one DUT configuration with a pipelined Wishbone B4 slave model (stall cycles, response latency, combinational ack, per-word `err_i` / `rty_i` faults, word memory, B4 protocol checks), AXI-Lite drivers, a lock and tag monitor and the shared `WishBone_if` protocol checker; the top level runs eleven configurations in turn. |
+| `hvl/wishbone_generic_master_tb.sv` | Self-checking bench (1283 checks). `wgm_env` pairs one DUT configuration with a pipelined Wishbone B4 slave model (stall cycles, response latency, combinational ack, per-word `err_i` / `rty_i` faults, word memory, B4 protocol checks), AXI-Lite drivers, a lock and tag monitor and the shared `WishBone_if` protocol checker; the top level runs eleven configurations in turn. |
 
-Run with `make verilator_all` (Verilator 5.052: 1199 PASS, 0 FAIL). The drivers read the DUT
+Run with `make verilator_all` (Verilator 5.052: 1283 PASS, 0 FAIL). The drivers read the DUT
 through a clocking block (`cb`, `#1step` input skew), so every check sees the value from just
 before the clock edge. The burst drivers also write each AXI signal at most once per time step:
 a beat that ends on the clock where the next beat starts leaves VALID or READY high. Verilator
@@ -188,8 +201,11 @@ a beat that ends on the clock where the next beat starts leaves VALID or READY h
 last ([verilator#8346](https://github.com/verilator/verilator/issues/8346)). Under the old
 "drop VALID, then raise it" drivers, every write and read after the first in T13 timed out.
 
-The slave model checks, on every clock, that `STB_O` is held while stalled, that `CYC_O`
-drops the clock after `err_i` / `rty_i`, and that request signals are never X.
+The slave model checks, on every clock, that `STB_O` is held while stalled, that request
+signals are never X, and what `CYC_O` does the clock after `err_i` / `rty_i`: it must drop
+if `LOCK_O` was low or a younger request was in flight (pending in the slave when the
+termination was scheduled, or taken by the master in the termination clock), and
+otherwise stay high with `LOCK_O`.
 
 In every configuration a [`WishBone_if`](../README.md#shared-interface-wishbone_if)
 instance also checks the Wishbone port against the shared B4 protocol assertions; it must
@@ -205,7 +221,9 @@ The lock and tag monitor checks, in every configuration, that a disabled tag sta
 random `AxPROT`), that `lock_o` is only high inside a cycle, that `cyc_o` is only high with
 nothing to do while `lock_o` is, that `tga_o` on every accepted request is that request's
 `AxPROT`, and that `tgc_o` is the `req_tgc_i` of the clock before `cyc_o` rose and does not
-change inside a cycle.
+change inside a cycle. It also checks that a locked sequence, which starts with a request
+taken under `lock_o` with nothing else in flight, keeps `cyc_o` and `lock_o` high until
+`req_lock_i` falls.
 
 The burst driver can present a write's address and data together (the default) or drive the
 AW and W channels as independent processes: each starts after its own delay, waits a random
@@ -259,9 +277,11 @@ retry counts around the limit; R8 two random rounds with independent AW / W timi
 Suite 3 (lock and tags): L1 `req_lock_i` while idle raises `lock_o` and `cyc_o` exactly one clock
 later with no `stb_o`, holds them, and drops them one clock after release; L2 a locked
 read-modify-write keeps `cyc_o` and `lock_o` up from before the read to after the write (one
-cycle); L3 and L4 two `rty_i` or two `err_i` inside a lock drop `cyc_o` and `lock_o` for exactly one
-clock each; L5 two locked pipelined bursts with random faults, stall and latency, where `cyc_o`
-and `lock_o` drop only after a termination; G1 every `AxPROT` value on writes and reads reaches
+cycle); L3 and L4 two `rty_i` or two `err_i` inside a lock keep `cyc_o` and `lock_o` up (one
+cycle); L5 two locked bursts with random faults, stall and latency keep one request in flight
+and never drop `cyc_o` or `lock_o`; L6 `req_lock_i` raised while unlocked requests are in
+flight and the oldest is retried: with `MAX_OUTSTANDING` > 1 that termination still ends the
+cycle, and the later faults on requests issued under the lock keep it; G1 every `AxPROT` value on writes and reads reaches
 `tga_o`; G2 random `AxPROT` in a burst with AW and W apart and faults (re-issued requests keep
 their tag); C1 `tgc_o` carries `req_tgc_i`; C2 a tag changed inside a locked cycle waits for the
 next cycle; C3 `req_tgc_i` changing every clock during a burst. In the configuration without
@@ -287,9 +307,7 @@ data from the live bus instead of the holding register fail both.
 
 ## Known Issues / TODO
 
-- A locked sequence is not atomic if one of its requests is answered with `err_i` or
-  `rty_i`: the cycle ends for one clock and an arbiter may hand the bus over. The
-  requester is not told when that happens (`BUG-069`).
+None open; see the [central issue index](../../../../ISSUES.md).
 
 ---
 
@@ -310,3 +328,4 @@ Kyle D. Gilsdorf (Kyle.Gilsdorf@asu.edu)
 | v3.2    | 2026-10-26 | (pending) | KDG    | Bench moved from Icarus to Verilator 5.052 (`make verilator_all`): DUT outputs read through a clocking block, and the burst drivers write each AXI signal at most once per time step (verilator#8346). 831 PASS, 0 FAIL, the same as under Icarus. |
 | v3.3    | 2026-10-30 | (pending) | KDG    | Optional Wishbone tags, all off by default: `USE_LOCK` (`req_lock_i`, registered, holds `cyc_o` and drives `lock_o`), `USE_TGA` (`tga_o` = the request's `AxPROT`, carried through the request FIFO) and `USE_TGC` (`tgc_o` = `req_tgc_i` sampled before `cyc_o` rises, held for the cycle). New ports `req_lock_i`, `req_tgc_i`. Bench: suite 3 and three configurations, a lock and tag monitor in every configuration, random `AxPROT` on every request (1177 checks). FEAT-032. |
 | v3.4    | 2026-10-31 | (pending) | KDG    | Bench: a `WishBone_if` instance checks the Wishbone port against the shared B4 protocol assertions in every configuration (1199 checks). Two RTL mutants that only it catches: `sel_o` changed while stalled, `cyc_o` falling before the last `ack_i`. VER-015. |
+| v3.5    | 2026-12-01 | (pending) | KDG    | `BUG-069`: while `lock_o` is high one request is in flight at a time, and `err_i` / `rty_i` on a locked request keep `cyc_o` and `lock_o` high (only `stb_o` idles a clock), so a locked sequence keeps the bus through retries and errors. The cycle still ends when younger requests, issued before the lock, must be abandoned. A request stalled on the bus when the lock takes effect stays there. Bench: exact `cyc_o` check after every termination, locked-sequence monitor, L3-L5 updated, new L6 (1283 checks). The previous RTL fails 48 checks, all in the three lock configurations; dropping the stalled-request hold fails R_HOLD. |
