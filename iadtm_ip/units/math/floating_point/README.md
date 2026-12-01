@@ -120,7 +120,7 @@ Each operation is implemented as a pair:
         │
         ├─ sign_res = sign_a ^ sign_b
         ├─ sig = {1, man}, or {0, man} with exponent 1; normalise both to bit 23
-        ├─ {sig_a, 27'b0} / sig_b  (52-bit restoring division)
+        ├─ {sig_a, 27'b0} / sig_b  (28-step restoring division, 25-bit remainder)
         ├─ Normalise: quotient in (2^26, 2^28); remainder → sticky
         ├─ Round: fp_round in mode rm
         └─ Pack → result / overflow / underflow / invalid / div_by_zero / inexact

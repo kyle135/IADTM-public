@@ -36,12 +36,21 @@ finite nonzero value by zero.
 1. sign_res = sign_a XOR sign_b
 2. sig = {1, man} (or {0, man} with exponent 1 for a denormal); shift each left
    until bit 23 is 1, lowering its exponent by the shift
-3. {sig_a, 27 zeros} / sig_b  (52-bit fixed_point_divide): quotient in
-   (2^26, 2^28), remainder non-zero = sticky
+3. {sig_a, 27 zeros} / sig_b  (28-step restoring recurrence, 25-bit partial
+   remainder): quotient in (2^26, 2^28), remainder non-zero = sticky
 4. A quotient of 2^27 or more drops its LSB into sticky; otherwise E is one lower.
    E = (E_a - shift_a) - (E_b - shift_b) + 127, any value
 5. Round:    fp_round in mode rm
 ```
+
+Step 3 needs only 28 quotient bits: with both significands normalised to
+[2^23, 2^24) the partial remainder stays below 2 * sig_b < 2^25, so a 28-step
+restoring recurrence on a 25-bit remainder gives the same quotient and remainder as a
+52-bit divide of {sig_a, 27 zeros} by sig_b. Until 2026-12-01 the unit used a 52-bit
+`fixed_point_divide`: `make altera_synth` (Cyclone IV GX `EP4CGX75CF23I7`) gives
+2,106 logic elements now against 7,825 then, all combinational. `coprocessor_1`
+still holds every FP op for `FPU_LATENCY` cycles, so the timing constraints are
+unchanged.
 
 `fp_round`, the rounding stage, is the same function in the add/subtract, multiply
 and divide units (keep the three in step): it rounds a 27-bit significand (24 bits,

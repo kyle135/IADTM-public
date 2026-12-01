@@ -33,7 +33,7 @@ J4/J5 through the passive power carrier documented below.
 | Resource | Capacity and current fit |
 | --- | --- |
 | **Device** | Cyclone IV GX EP4CGX150DF27I7 (672-FBGA) |
-| **Logic Elements** | 149,760 (84% utilized: 125,318 LEs) |
+| **Logic Elements** | 149,760 (69% utilized: 103,095 LEs) |
 | **Registers** | 151,755 (21% utilized: 31,609 registers) |
 | **18 x 18 multipliers** | 360, equivalent to 720 9-bit elements (13% utilized: 96 9-bit elements) |
 | **PLLs** | 8 (13% utilized: 1 used) |
@@ -70,10 +70,10 @@ board and the VGA module, and has not been run on a board.
 ## Project Status
 
 - **Build:** Quartus 18.0 synthesis, fit and TimeQuest (`make synth fit sta`)
-  completed on 2026-12-01 at `a519793f`, with the correctly rounded FPU
-  (`BUG-066`) and the D-caches on. Every corner meets timing: worst setup slack
-  +5.545 ns on the 25 MHz CPU clock (Slow 1200mV 100C), worst hold slack
-  +0.081 ns; see **Timing Closure Results**.
+  completed on 2026-12-01 with the correctly rounded FPU (`BUG-066`), its
+  28-step significand divider and the D-caches on. Every corner meets timing:
+  worst setup slack +6.107 ns on the 25 MHz CPU clock (Slow 1200mV 100C),
+  worst hold slack +0.088 ns; see **Timing Closure Results**.
 - **CPU and memory:** The RTL contains four MIPS32 cores, 32 MB of on-board
   SDRAM, a 16 KiB boot ROM and a 64 MB Tang SDRAM APB path.
 - **Peripherals:** VGA, CP2102 UART, Pmod SF3 SPI NOR, Tang SDRAM and microSD
@@ -467,28 +467,31 @@ read is `ADDR`, `CTRL = LEN_LOG2 << 2 | 1`, poll, then `L` × `RDATA`. Do not wr
 - FPU multi-cycle paths: 25 setup / 24 hold
 - CP0 read path is registered at the RD/EX boundary; no false path is applied
 
-**Timing Analysis (post-fit; `make synth fit sta`, 2026-12-01 at `a519793f` with the correctly rounded FPU of `BUG-066`, Quartus Prime 18.0.0 Build 614, `DCACHE_ENABLE = 1`):**
+**Timing Analysis (post-fit; `make synth fit sta`, 2026-12-01 with the correctly rounded FPU of `BUG-066` and its 28-step significand divider, Quartus Prime 18.0.0 Build 614, `DCACHE_ENABLE = 1`):**
 
 | Corner | CPU setup / hold | SDRAM #2 setup / hold | CPU TNS | Status |
 | --- | --- | --- | --- | --- |
-| **Slow 1200mV 100C** (worst setup) | +5.545 / +0.260 ns | +13.632 / +0.399 ns | 0.000 | PASS |
-| Slow 1200mV -40C | +9.296 / +0.266 ns | +14.264 / +0.330 ns | 0.000 | PASS |
-| Fast 1200mV -40C (worst hold) | +23.544 / +0.081 ns | +16.949 / +0.171 ns | 0.000 | PASS |
+| **Slow 1200mV 100C** (worst setup) | +6.107 / +0.249 ns | +14.016 / +0.398 ns | 0.000 | PASS |
+| Slow 1200mV -40C | +9.694 / +0.266 ns | +14.657 / +0.327 ns | 0.000 | PASS |
+| Fast 1200mV -40C (worst hold) | +24.031 / +0.088 ns | +17.162 / +0.169 ns | 0.000 | PASS |
 
-The CPU clock (`clk[2]`) has a fitted Fmax of 29.02 MHz (Slow 1200mV 100C)
+The CPU clock (`clk[2]`) has a fitted Fmax of 29.5 MHz (Slow 1200mV 100C)
 against its 25 MHz target; SDRAM #2's 50 MHz controller clock (`clk[1]`) has
-an Fmax of 157.04 MHz. The fit uses 125,318 LEs (84 %), 31,609 registers,
+an Fmax of 167.11 MHz. The fit uses 103,095 LEs (69 %), 31,609 registers,
 96 9-bit multipliers, 73 M9Ks and 118 of 426 pins. The worst CPU path starts at
 `coprocessor_1` `fcsr[1:0]` (FCSR.RM, the rounding mode the FPU has read since
-`BUG-066`) and ends at the ALU result `ex_c_dat`: 34.37 ns. It is timed as a
+`BUG-066`) and ends at the ALU result `ex_c_dat`: 33.79 ns. It is timed as a
 single-cycle path, because the FPU multi-cycle constraint covers paths from the
 FP registers and the `ex_fp_*`/`ex_cp1_*` registers, not from FCSR. Per core,
-`coprocessor_1` is 16,100 LEs, of which `floating_point` is 9,160: the 52-bit
-divider 7,533, `fp_sqrt` 1,561, add/subtract 847, multiply 706, `fp_convert`
-688. Each D-cache is 1,289 LEs. Eight pins have no location assignment
+`coprocessor_1` is 10,707 LEs, of which `floating_point` is 3,704 and its
+divider 2,067. Eight pins have no location assignment
 (`O_LEDS[3:2]`, `I_CKEY[3:0]`, `O_BEEP`, `I_IR`, the planned expansion
 I/O), so the fitter places them on arbitrary free balls; assign or remove
 them before driving the outputs on hardware.
+
+Earlier on 2026-12-01, at `a519793f` with the FPU's 52-bit divider (7,533 LEs per
+core): 125,318 LEs (84 %), worst setup +5.545 ns at Slow 1200mV 100C, hold
++0.081 ns at Fast 1200mV -40C, CPU Fmax 29.02 MHz.
 
 The 2026-11-19 results, kept for reference (`make bit`, before `BUG-066`,
 `DCACHE_ENABLE = 0`): worst setup +5.513 ns at Slow 1200mV 100C, hold +0.110 ns
@@ -1084,6 +1087,7 @@ committed (the tracked prepare-commit-msg hook auto-applies only the area tag, n
 
 | Date | Commit | Change | Author |
 |------|--------|--------|--------|
+| 2026-12-01 | (pending) | **The FPU's divider is 28 steps, not 52 bits: 22,223 fewer LEs.** `floating_point_divide`'s significand divide is now a 28-step restoring recurrence on a 25-bit remainder in place of a 52-bit `fixed_point_divide`: 2,067 LEs per core instead of 7,533. The fit drops from 125,318 LEs (84 %) to 103,095 (69 %); worst setup +6.107 ns at Slow 1200mV 100C (CPU Fmax 29.5 MHz), worst hold +0.088 ns at Fast 1200mV -40C. Updated **FPGA Resources**, **Project Status** and **Timing Closure Results**. | Kyle D. Gilsdorf |
 | 2026-12-01 | `dbfb4087` | **Quad-core fit with the correctly rounded FPU (`BUG-066`).** Quartus 18.0 synthesis, fit and TimeQuest at `a519793f` (`DCACHE_ENABLE = 1`): 125,318 LEs (84 %, from 105,567 on 2026-11-19 with the D-caches off), 31,609 registers, 73 M9Ks, 96 9-bit multipliers. Every corner meets timing: worst setup +5.545 ns at Slow 1200mV 100C (CPU Fmax 29.02 MHz), worst hold +0.081 ns at Fast 1200mV -40C. The worst CPU path now starts at FCSR.RM (`coprocessor_1` `fcsr[1:0]`) and ends at the ALU result. Per core the FPU is 9,160 LEs, 7,533 of them the 52-bit divider. Updated **FPGA Resources**, **Project Status** and **Timing Closure Results**. | Kyle D. Gilsdorf |
 | 2026-11-27 | `a63fb2a8` | **Withdrew `HW-015`: the carrier has no buzzer or IR receiver.** `HW-015` asked to wire the beep and IR footprints, which belonged to the earlier full I/O-board design (`build_io_board.py`). The passive carrier that replaced it (`ffd53967`) and was built on 2026-11-27 has 15 fitted parts (headers, module sockets, the AMS1117, capacitors, test points) and no such footprints. README no longer lists them as provisioned; `fpga_top`'s unpinned, tied-off `O_BEEP` and `I_IR` ports are unchanged. | Kyle D. Gilsdorf |
 | 2026-11-27 | `ca51a47e` | **Closed `HW-007`: the GX150 I/O carrier is built.** The five carriers ordered from JLCPCB on 2026-11-19 came assembled except the test points; one is built and stacked on the QMTECH core board, which settles the J4/J5 mechanical fit and the sockets-opposite-the-FPGA orientation the 2026-11-18 pinout fix assumes. Closed on the owner's report; the header VIN capacity and the fitted EPCS density were not recorded, and `FABRICATION_SIGNOFF.md`'s checkboxes are unchanged. | Kyle D. Gilsdorf |
