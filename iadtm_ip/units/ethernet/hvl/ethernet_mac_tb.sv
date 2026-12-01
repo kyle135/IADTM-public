@@ -264,7 +264,14 @@ module mac_env #(
         if (rx_tvalid && rx_tready) begin
             rx_cur.push_back(rx_tdata);
             if (rx_tlast) begin
-                rx_frames.push_back('{data: rx_cur, user: rx_tuser});
+                // Field by field: xsim 2024.2 xelab crashed (SIGSEGV) on an assignment
+                // pattern with a queue member here (VER-025)
+                begin
+                    rx_frame_t fr;
+                    fr.data = rx_cur;
+                    fr.user = rx_tuser;
+                    rx_frames.push_back(fr);
+                end
                 rx_cur = {};
             end
         end

@@ -38,7 +38,9 @@ class axim_axis_dma_sequence_item extends uvm_sequence_item;
     //-------------------------------------------------------------------------
     // Constraints
     //-------------------------------------------------------------------------
-    constraint c_addr_aligned   { addr[ADDR_LSB-1:0] == '0; }
+    // addr % 2^ADDR_LSB, not addr[ADDR_LSB-1:0] == '0: with the soft constraint below,
+    // Vivado 2024.2 xsim's solver hung on some draws of the part-select form (VER-025)
+    constraint c_addr_aligned   { addr % (1 << ADDR_LSB) == 0; }
     constraint c_mem_data_size  { mem_data.size() == int'(length) + 1; }
     constraint c_default_tready { soft axis_tready == 1'b1; }
 

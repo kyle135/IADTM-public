@@ -110,20 +110,26 @@ class axim_axis_dma_score_board extends uvm_scoreboard;
                     seq_item_queue.size()))
             fail_count += seq_item_queue.size();
         end
+        // A run that compares nothing must not pass (VER-040's rule)
+        if (pass_count == 0)
+            `uvm_error("axim_axis_dma_score_board", "no AXI-Stream beat was compared")
     endfunction : check_phase
 
     //-------------------------------------------------------------------------
     // report_phase — Print summary statistics
     //-------------------------------------------------------------------------
     virtual function void report_phase(uvm_phase phase);
-        `uvm_info(get_type_name(), $sformatf(
-            "\n.----------------------------------------------.\n" ,
-              "| axim_axis_dma ScoreBoard Summary          |\n" ,
-              ":----------------------------------------------:\n" ,
-              "| Total Beats: %5d                           |\n"  ,  total_beats,
-              "| Pass       : %5d                           |\n"  ,  pass_count,
-              "| Fail       : %5d                           |\n"  ,  fail_count,
-              "'----------------------------------------------'\n"),
+        // One format string: the lines were separate arguments, so only the first
+        // (the top border) was printed and the counts never appeared
+        `uvm_info(get_type_name(), $sformatf({
+            "\n.----------------------------------------------.\n",
+              "| axim_axis_dma ScoreBoard Summary          |\n",
+              ":----------------------------------------------:\n",
+              "| Total Beats: %5d                           |\n",
+              "| Pass       : %5d                           |\n",
+              "| Fail       : %5d                           |\n",
+              "'----------------------------------------------'\n"},
+              total_beats, pass_count, fail_count),
             UVM_LOW)
     endfunction : report_phase
 

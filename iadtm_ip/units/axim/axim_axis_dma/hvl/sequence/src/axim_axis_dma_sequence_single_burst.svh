@@ -24,7 +24,7 @@ begin
     assert(item.randomize() with {
         addr   == 32'h0000_0000;
         length == 8'd3;     // 4 beats
-        foreach (mem_data[i]) mem_data[i] == {32'hDEAD_0000 + i[31:0], 32'hBEEF_0000 + i[31:0]};
+        foreach (mem_data[i]) mem_data[i] == {32'hDEAD_0000 + 32'(i), 32'hBEEF_0000 + 32'(i)};
     }) else `uvm_error("SEQUENCE", "Randomization failed for small burst")
     finish_item(item);
 end
