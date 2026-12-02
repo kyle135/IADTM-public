@@ -22,7 +22,7 @@ class fixed_point_count_leading_config extends uvm_object;
     //-------------------------------------------------------------------------
     string    DUT       = "FixedPointCountLeading";
     integer   D         = 32;
-    integer   C         = 5;
+    integer   C         = 6;
     integer   num_tests = 1000;
     uvm_event capture;
 

@@ -14,10 +14,10 @@
 //                4. Samples a functional covergroup.
 //              A summary report is printed during the UVM report_phase.
 //
-//              Note: For D=32, $clog2(32)=5, so the output is 5 bits wide
-//              (range 0..31). An all-zeros input gives CLZ=32 which
-//              overflows to 0 in 5 bits — this is a known hardware
-//              limitation that the scoreboard accounts for.
+//              Note: the output is clog2(D+1) bits wide, 6 bits for D=32
+//              (range 0..32), so an all-zeros input checks CLZ=32 and an
+//              all-ones input checks CLO=32. Until 2026-12-02 the output was
+//              clog2(D) = 5 bits and both counts wrapped to 0.
 //-----------------------------------------------------------------------------
 `uvm_analysis_imp_decl(_monitor)
 `uvm_analysis_imp_decl(_driver)
@@ -102,8 +102,8 @@ class CountLeadingScoreboard extends uvm_scoreboard;
     // Called by the monitor's analysis port — compare both DUT outputs.
     virtual function void write_monitor(input count_leading_sequence_item output_item);
         count_leading_sequence_item input_item;
-        bit [4:0] clz_exp;
-        bit [4:0] clo_exp;
+        bit [5:0] clz_exp;
+        bit [5:0] clo_exp;
 
         if (seq_item_queue.size() == 0) begin
             `uvm_error("CountLeadingScoreboard", "Monitor fired but no stimulus queued")

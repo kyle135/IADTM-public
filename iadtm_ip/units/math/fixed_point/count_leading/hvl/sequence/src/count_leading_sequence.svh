@@ -37,8 +37,8 @@ class CountLeadingDirectedSequence extends uvm_sequence #(count_leading_sequence
 
     virtual task body();
         // ── All zeros / all ones ────────────────────────────────
-        send(32'h00000000);   // CLZ=32(overflow->0), CLO=0
-        send(32'hFFFFFFFF);   // CLZ=0, CLO=32(overflow->0)
+        send(32'h00000000);   // CLZ=32, CLO=0
+        send(32'hFFFFFFFF);   // CLZ=0, CLO=32
 
         // ── Single-bit patterns ─────────────────────────────────
         send(32'h80000000);   // MSB set:     CLZ=0,  CLO=1

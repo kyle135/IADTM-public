@@ -34,7 +34,7 @@ module fixed_point_alu
 	//------------------------------------------//---------------------------------------
 	parameter int D = 32,                       // Datapath width in bits
 	parameter int S = $clog2(D),                // Shift amount width in bits
-	parameter int C = $clog2(D),                // Leading-count width in bits
+	parameter int C = $clog2(D+1),              // Leading-count width in bits (0..D)
 	parameter int R = 2 * D                     // Multiply result width in bits
 )  (//------------------------------------------//---------------------------------------
 	// Control(s)                               // Direction, Size & Description(s)

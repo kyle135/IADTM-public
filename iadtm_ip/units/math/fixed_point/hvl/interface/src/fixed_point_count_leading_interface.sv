@@ -16,7 +16,7 @@
 interface fixed_point_count_leading_interface;
 
     parameter int D = 32;
-    parameter int C = $clog2(D);
+    parameter int C = $clog2(D+1);
 
     //-------------------------------------------------------------------------
     // Stimulus Signals

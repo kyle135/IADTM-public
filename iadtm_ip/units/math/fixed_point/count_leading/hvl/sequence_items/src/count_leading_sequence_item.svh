@@ -21,8 +21,8 @@ class count_leading_sequence_item extends uvm_sequence_item;
     //-------------------------------------------------------------------------
     // DUT Results (filled by monitor)
     //-------------------------------------------------------------------------
-    bit [4:0] c_clz;    // count_leading_zeros result
-    bit [4:0] c_clo;    // count_leading_ones  result
+    bit [5:0] c_clz;    // count_leading_zeros result
+    bit [5:0] c_clo;    // count_leading_ones  result
 
     `uvm_object_utils_begin(count_leading_sequence_item)
         `uvm_field_int(a,     UVM_ALL_ON)

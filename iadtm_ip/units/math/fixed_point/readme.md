@@ -137,7 +137,7 @@ ci_to_Add = subtract ^ ci
 | Port | Dir | Width | Description |
 |------|-----|-------|-------------|
 | `a` | In | `D` | Input vector |
-| `c` | Out | `C` | Count of leading zeros (CLZ) or ones (CLO) |
+| `c` | Out | `C` | Count of leading zeros (CLZ) or ones (CLO), 0 to D; `C` = clog2(D+1), 6 bits for D = 32 |
 
 ## fixed_point_divide
 
@@ -199,7 +199,7 @@ overflow, without truncating the product before addition.
 | **add** | 7 adder architectures (RippleCarry, CarryLookAhead, BlockCLA, CarrySkip, CarrySave, CarrySelect, CLAGenerator) | Yes | Yes |
 | **compare** | Signed/unsigned comparator producing gt/eq/lt | Yes | Yes |
 | **cordic** | Iterative circular vector rotation using binary angles | Directed | Yes |
-| **count_leading** | Hierarchical leading-zero and leading-one counters | Yes (dual-DUT) | Yes |
+| **count_leading** | Leading-zero and leading-one counters (MSB-first scan) | Yes (dual-DUT) | Yes |
 | **divide** | Signed/unsigned integer divider | Yes | Yes |
 | **exponentiate** | Signed/unsigned-base integer exponentiation | Directed | Yes |
 | **fused_multiply_add** | Signed/unsigned full-product multiply-add | Directed + random | Yes |
@@ -445,3 +445,4 @@ Creative Commons Attribution 4.0 International — Kyle D. Gilsdorf
 | 17 | `fixed_point_shift_rotate.sv` | `.TOP("RTL")` hardcoded — wrapper's `TOP` parameter ignored | Changed to `.TOP(TOP)` | 2026-05-08 | `addaad13` |
 | 18 | `fixed_point_shift_rotate.sv` | Missing file header documentation | Added comprehensive header | 2026-05-08 | `addaad13` |
 | 19 | `inc/fixed_point_filelist.mk`, `count_leading/inc/count_leading_filelist.mk`, `divide/inc/divide_hdl_filelist.mk`, `shift_rotate/inc/shift_rotate_filelist.mk` | `math_common_pkg.sv`, imported for `clog2` since `8ae22b1f`, was in no filelist, so the units did not elaborate from their own filelists | Added `units/math/hdl/math_common_pkg.sv` to each filelist whose HDL imports it | 2026-10-13 | `407431e6` |
+| 20 | `fixed_point_count_leading_*.sv`, `count_leading/hdl/*.sv`, `fixed_point_alu.sv`, `mips32_1/alu/hdl/alu_count.sv` | The count width was clog2(D), 5 bits for D = 32, so a count of 32 (all-zero input to CLZ, all-one input to CLO) wrapped to 0; the benches' 5-bit expected values accepted it | Width is clog2(D+1) (6 bits for D = 32); benches widened and expect 32 | 2026-12-02 | _pending_ |

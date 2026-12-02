@@ -6,8 +6,7 @@
 ## Overview
 
 The **count_leading** unit provides two parameterized D-bit combinational
-modules that count leading zeros or leading ones using a hierarchical
-encode-and-assemble tree. Useful for normalisation in floating-point units,
+modules that count leading zeros or leading ones, from 0 to D. Useful for normalisation in floating-point units,
 priority encoders, and DSP pipelines.
 
 ## Block Diagram
@@ -32,34 +31,34 @@ graph LR
 
 | Parameter | Type | Default      | Description                              |
 |-----------|------|--------------|------------------------------------------|
-| `D`       | int  | 32           | Input operand width (bits, must be even, ≥ 2) |
-| `S`       | int  | `$clog2(D)`  | Output width (auto-derived, do not override)  |
+| `D`       | int  | 32             | Input operand width in bits (≥ 1)                    |
+| `S`       | int  | `clog2(D + 1)` | Output width, 6 for D = 32 (auto-derived, do not override) |
 
 ## Ports
 
 | Port | Direction | Width | Description                              |
 |------|-----------|-------|------------------------------------------|
 | `a`  | Input     | `D`   | Input vector                             |
-| `c`  | Output    | `S`   | Count of leading zeros (CLZ) or ones (CLO) |
+| `c`  | Output    | `S`   | Count of leading zeros (CLZ) or ones (CLO), 0 to D |
 
 ## Functional Description
 
-Both modules use a four-stage hierarchical tree (optimised for D = 32):
+Each module scans `a` from the MSB down and counts bits until the first bit
+that differs (a 1 for CLZ, a 0 for CLO). The scan is a `for` loop inside a
+function, so it works for any `D` and synthesizes to a priority-style
+combinational network; it avoids generate-for and `$clog2`, which XST 14.7
+does not accept.
 
-1. **Bit-pair encode** (D/2 pairs): Encode each pair of bits into a 2-bit
-   count (0, 1, or 2 leading zeros/ones).
-2. **Assemble ×2** (D/4 results): Merge adjacent 2-bit counts into 3-bit
-   counts.
-3. **Assemble ×4** (D/8 results): Merge adjacent 3-bit counts into 4-bit
-   counts.
-4. **Assemble ×8** (D/16 results): Merge adjacent 4-bit counts into 5-bit
-   final result.
+The count ranges from 0 to `D`: an all-zero input gives CLZ = `D` and an
+all-one input gives CLO = `D`. That is why `S` is `clog2(D + 1)` rather than
+`clog2(D)`; for D = 32 the output is 6 bits.
 
-The final output is: if the upper half is all-zeros/ones (count = 16), add
-the lower half count; otherwise use the upper half count.
-
-> **Note:** The four-level hierarchy is hardcoded for D = 32. Widths other
-> than 32 require additional hierarchy levels or a different approach.
+> **History:** the first version was a four-stage pair-encode-and-assemble
+> tree (bit pairs encoded as 11 → 2, 10 → 1, else 0, then merged in pairs).
+> Its last stage was hardcoded for D = 32, so it lost information for other
+> widths (D = 48 in `floating_point_multiply`), and it was replaced by the
+> scan. Until 2026-12-02 the output was `clog2(D)` bits, so a count of D
+> wrapped to 0.
 
 ## Verification Environment
 
@@ -127,8 +126,8 @@ count_leading_ones  #(.D(D)) u_clo (.a(intf.a), .c(intf.c_clo));
 
 | Input | Expected CLZ | Expected CLO |
 |-------|-------------|-------------|
-| `32'h00000000` | 0 (overflow) | 0 (overflow) |
-| `32'hFFFFFFFF` | 0 | 0 (overflow) |
+| `32'h00000000` | 32 | 0 |
+| `32'hFFFFFFFF` | 0 | 32 |
 | `32'h80000000` | 0 | 1 |
 | `32'h00000001` | 31 | 0 |
 | `32'hAAAAAAAA` | 0 | 1 |

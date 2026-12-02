@@ -18,7 +18,7 @@ class count_leading_config extends uvm_object;
     //-------------------------------------------------------------------------
     string    DUT       = "count_leading";
     integer   D         = 32;
-    integer   S         = 5;
+    integer   S         = 6;
     integer   num_tests = 1000;
     uvm_event capture;
 

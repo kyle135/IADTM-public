@@ -28,7 +28,7 @@ module fixed_point_count_leading_tb;
     // Local Parameters
     //-------------------------------------------------------------------------
     parameter int D = 32;
-    parameter int C = $clog2(D);
+    parameter int C = $clog2(D+1);
 
     //-------------------------------------------------------------------------
     // Interface

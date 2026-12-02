@@ -23,7 +23,7 @@ module count_leading_tb;
     // Local Parameters
     //-------------------------------------------------------------------------
     parameter int D = 32;
-    parameter int S = $clog2(D);
+    parameter int S = $clog2(D+1);
 
     //-------------------------------------------------------------------------
     // Interface

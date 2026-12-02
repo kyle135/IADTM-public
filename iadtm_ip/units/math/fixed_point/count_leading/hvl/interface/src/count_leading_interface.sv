@@ -11,7 +11,7 @@
 interface count_leading_interface;
 
     parameter int D = 32;
-    parameter int S = $clog2(D);
+    parameter int S = $clog2(D+1);
 
     //-------------------------------------------------------------------------
     // Stimulus Signals

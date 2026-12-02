@@ -18,7 +18,7 @@ module count_leading_ones_tb();
     //------------------------------------------------------------------------------------
     localparam int D = 32;                  // Data path width in bits
     localparam int R = 2 * D;               // Result width in bits
-    localparam int S = $clog2(D);           // Shift amount width in bits
+    localparam int S = $clog2(D+1);         // Count width in bits (count is 0..D)
     localparam int T = 1000;                // Number of test cases
 
     //------------------------------------------------------------------------------------
@@ -95,8 +95,10 @@ module count_leading_ones_tb();
         clk = 1;                            // Clock signal
         a = {D{1'b0}};                      // Initial value for operand A
         // Test                             //-------------------------------------------
-        repeat(T) begin                     // Generate T test cases
-            a = $random();                  // Randomize input
+        repeat(T+2) begin                   // All zeros, all ones, then T random cases
+            if      (pass_count + error_count == 0) a = {D{1'b0}}; // CLO = 0
+            else if (pass_count + error_count == 1) a = {D{1'b1}}; // CLO = D
+            else                                a = $random();  // Randomize input
             c_exp = count_leading_ones_32(a); // Get expected output from C function
 
             @(posedge clk);

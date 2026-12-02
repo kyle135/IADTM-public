@@ -11,7 +11,8 @@
 //
 // Parameters:
 //   D — Input width in bits (default 32).
-//   C — Result width in bits (auto-derived: clog2(D)).
+//   C — Result width in bits (auto-derived: clog2(D+1), so the count can reach D;
+//       with clog2(D) a count of 32 for D=32 wrapped to 0).
 //
 // Ports:
 //   a [D-1:0] — Input vector
@@ -26,7 +27,7 @@ module fixed_point_count_leading_ones
     // Parameter(s)                             // Descriptions
     //------------------------------------------//---------------------------------------
     parameter int D = 32,                       // Data path width in bits
-    parameter int C = clog2(D)                 // Result width in bits
+    parameter int C = clog2(D+1)               // Result width in bits
 )  (//------------------------------------------//---------------------------------------
     // Input(s)                                 // Descriptions
     //------------------------------------------//---------------------------------------

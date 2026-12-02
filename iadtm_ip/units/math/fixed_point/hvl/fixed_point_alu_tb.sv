@@ -16,7 +16,7 @@ module fixed_point_alu_tb;
     //-----------------------------------------------------------------------------
     localparam int D = 32;
     localparam int S = $clog2(D);
-    localparam int C = $clog2(D);
+    localparam int C = $clog2(D+1);
     localparam int R = 2 * D;
 
     localparam logic [3:0] ALU_OP_ADD_SUB  = 4'h0;

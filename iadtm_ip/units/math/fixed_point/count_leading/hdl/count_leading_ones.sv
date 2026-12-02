@@ -19,9 +19,13 @@
 //  XST-compatible pattern used by math_common_pkg::clog2): genuinely correct for
 //  any D, not just D=32, and avoids generate-for/genvar entirely.
 //
+//  Output width: S = clog2(D+1), not clog2(D). The count can be D itself (an all-zero
+//  or all-one input), which needs one more bit than clog2(D) when D is a power of two;
+//  with clog2(D) a count of 32 for D=32 wrapped to 0.
+//
 //  Parameters:  D                - Input width in bits (default: 32)
 //  Inputs:      a [D-1:0]        - Input vector
-//  Outputs:     c [S-1:0]        - Number of leading ones (S = clog2(D))
+//  Outputs:     c [S-1:0]        - Number of leading ones (S = clog2(D+1), 0..D)
 //
 //  Copyright (c) 2025 It's All Digital to Me
 //  Company:     It's All Digital to Me
@@ -35,7 +39,7 @@ module count_leading_ones                 //
     // Parameter(s)                     // Descriptions
     //----------------------------------//-------------------------------------
     parameter int D = 32,               // Integer Width in bits.
-    parameter int S = clog2(D)         //
+    parameter int S = clog2(D+1)       //
 )  (//----------------------------------//-------------------------------------
     // Inputs                           // Descriptions
     //----------------------------------//-------------------------------------
@@ -74,8 +78,8 @@ module count_leading_ones                 //
             $error("Error: Parameter D must be at least 1. Current value: %0d", D);
             $finish;
         end
-        if (S != clog2(D)) begin
-            $error("Error: Parameter S must be equal to clog2(D). Current value: S=%0d, D=%0d", S, D);
+        if (S != clog2(D+1)) begin
+            $error("Error: Parameter S must be equal to clog2(D+1). Current value: S=%0d, D=%0d", S, D);
             $finish;
         end
     end

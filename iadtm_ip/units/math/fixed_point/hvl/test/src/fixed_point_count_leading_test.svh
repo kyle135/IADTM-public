@@ -43,7 +43,7 @@ class fixed_point_count_leading_test extends uvm_test;
         cfg = fixed_point_count_leading_config::type_id::create("cfg");
         cfg.DUT       = "FixedPointCountLeading";
         cfg.D         = 32;
-        cfg.C         = 5;
+        cfg.C         = 6;
         cfg.num_tests = 1000;
 
         uvm_config_db#(fixed_point_count_leading_config)::set(this, "*", "fixed_point_count_leading_config", cfg);
