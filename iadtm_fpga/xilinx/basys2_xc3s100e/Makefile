@@ -23,11 +23,8 @@ PART    := xc3s100e-4-cp132
 
 # Xilinx iMPACT can't talk to the Basys2's Digilent USB-JTAG interface on this
 # host (no windrvr6/Digilent plugin), so programming goes through Digilent's
-# own djtgcfg instead, run from a container since the vendor RPMs require
-# glibc >= 2.34 (newer than this host's glibc 2.28). See /NAS/tools/digilent/adept.
-ADEPT_DOCKER_ROOT := /NAS/tools/digilent/adept
-ADEPT_IMAGE       := adept-djtgcfg
-DOCKER            := docker
+# own djtgcfg (Adept Runtime + Utilities, installed natively on this host).
+DJTGCFG ?= djtgcfg
 
 MEMORY_TDP := $(IP_ROOT)/units/memory/true_dual_port_memory/hdl/true_dual_port_memory.sv
 VGA_COUNTERS := $(IP_ROOT)/units/display/vga/hdl/vga_syn_counters.sv
@@ -111,7 +108,7 @@ ifeq ($(filter $(TARGET),$(TARGETS)),)
 $(error TARGET must be one of: $(TARGETS))
 endif
 
-.PHONY: all verilog synth bit timing program adept-image clean tool-check $(addsuffix -verilog,$(TARGETS)) $(addsuffix -bit,$(TARGETS)) $(addsuffix -program,$(TARGETS))
+.PHONY: all verilog synth bit timing program clean tool-check $(addsuffix -verilog,$(TARGETS)) $(addsuffix -bit,$(TARGETS)) $(addsuffix -program,$(TARGETS))
 
 
 
@@ -158,16 +155,10 @@ $(BIT): $(PAR_NCD)
 	cd $(TARGET_ROOT) && $(ISE_ENV) $(ISE_BIN)/trce -v 10 -o build/basys2.twr build/basys2.ncd build/basys2.pcf
 	cd $(TARGET_ROOT) && $(ISE_ENV) $(ISE_BIN)/bitgen -w -g StartupClk:JtagClk build/basys2.ncd build/basys2.bit
 
-# Builds (if needed) the djtgcfg container used to program the board; see
-# /NAS/tools/digilent/adept/Dockerfile for why this runs in a container.
-adept-image:
-	@$(DOCKER) image inspect $(ADEPT_IMAGE) >/dev/null 2>&1 || $(DOCKER) build -t $(ADEPT_IMAGE) $(ADEPT_DOCKER_ROOT)
-
 # Downloads the bitstream over JTAG (USB) to the Basys2 board via djtgcfg.
 # Scan chain index 0 is the FPGA; index 1 is the XCF02S config PROM.
-program: $(BIT) adept-image
-	$(DOCKER) run --rm --device=/dev/bus/usb -v $(BUILD_DIR):/build \
-		$(ADEPT_IMAGE) prog -d Basys2 -i 0 -f /build/basys2.bit
+program: $(BIT)
+	$(DJTGCFG) prog -d Basys2 -i 0 -f $(BIT)
 
 $(addsuffix -verilog,$(TARGETS)):
 	$(MAKE) TARGET=$(patsubst %-verilog,%,$@) verilog

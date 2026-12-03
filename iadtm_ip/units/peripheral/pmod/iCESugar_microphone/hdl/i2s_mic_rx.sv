@@ -42,15 +42,40 @@ module i2s_mic_rx
 );
 
     //-----------------------------------------------------------------------------------
+    // clog2: XST 14.7's Spartan-3E Verilog parser rejects $clog2 in a parameter
+    // expression, so this constant function stands in for it (ceil(log2(value)),
+    // matches $clog2 semantics; same form as seven_segment and apb_vga).
+    //-----------------------------------------------------------------------------------
+    function integer clog2;
+        input integer value;
+        integer v;
+        begin
+            v = value - 1;
+            for (clog2 = 0; v > 0; clog2 = clog2 + 1)
+                v = v >> 1;
+        end
+    endfunction
+
+    //-----------------------------------------------------------------------------------
     //  Local parameters
     //-----------------------------------------------------------------------------------
     localparam integer HALF         = CLK_DIV / 2;          // i_clk cycles per SCK phase
-    localparam integer DW           = $clog2(CLK_DIV);      // Divider counter width
+    localparam integer DW           = clog2(CLK_DIV);       // Divider counter width
     localparam integer SAMPLE_PHASE = HALF + 1;             // Divider count to read SD
     localparam integer BITS         = 24;                   // Mic word length
     localparam integer SLOT_OFFSET  = (CHANNEL != 0) ? 32 : 0;
     localparam integer FIRST_SLOT   = SLOT_OFFSET + 1;      // Slot carrying the MSB
     localparam integer LAST_SLOT    = SLOT_OFFSET + BITS;   // Slot carrying the LSB
+
+    // Unsigned, sized compare values. A size cast of an integer (DW'(CLK_DIV - 1))
+    // stays signed, and sv2v emits it as a signed function; XST 14.7 then sign-extends
+    // the 4-bit 15 to -1 in the compare, c_fall never fires, and the receiver is
+    // optimised away. Typed localparams keep every compare unsigned.
+    localparam logic [DW-1:0] DIV_LAST     = CLK_DIV - 1;       // r_div at SCK fall
+    localparam logic [DW-1:0] DIV_RISE     = HALF - 1;          // r_div at SCK rise
+    localparam logic [DW-1:0] DIV_SAMPLE   = SAMPLE_PHASE;      // r_div to read SD
+    localparam logic [5:0]    SLOT_FIRST   = FIRST_SLOT;
+    localparam logic [5:0]    SLOT_LAST    = LAST_SLOT;
 
     //-----------------------------------------------------------------------------------
     // Local nets
@@ -74,11 +99,11 @@ module i2s_mic_rx
     //-----------------------------------------------------------------------------------
     // r_sd_sync lags the pin by two edges, so at r_div == HALF + 1 it holds the value
     // the pin had on the edge that raised SCK (r_div == HALF - 1).
-    assign c_fall     = (r_div == DW'(CLK_DIV - 1));
-    assign c_rise     = (r_div == DW'(HALF - 1));
-    assign c_sample   = (r_div == DW'(SAMPLE_PHASE));
-    assign c_in_word  = (r_slot >= 6'(FIRST_SLOT)) && (r_slot <= 6'(LAST_SLOT));
-    assign c_last_bit = (r_slot == 6'(LAST_SLOT));
+    assign c_fall     = (r_div == DIV_LAST);
+    assign c_rise     = (r_div == DIV_RISE);
+    assign c_sample   = (r_div == DIV_SAMPLE);
+    assign c_in_word  = (r_slot >= SLOT_FIRST) && (r_slot <= SLOT_LAST);
+    assign c_last_bit = (r_slot == SLOT_LAST);
 
     //-----------------------------------------------------------------------------------
     // Sequential logic
@@ -104,7 +129,7 @@ module i2s_mic_rx
                 o_ws   <= (r_slot + 6'd1) >= 6'd32;   // WS changes with SCK falling
             end
             else begin
-                r_div  <= r_div + DW'(1);
+                r_div  <= r_div + 1'b1;
                 if (c_rise)
                     o_sck <= 1'b1;
             end

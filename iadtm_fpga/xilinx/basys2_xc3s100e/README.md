@@ -182,10 +182,10 @@ reproducible Verilog conversion.
 ## Programming
 
 `make program` downloads `<target>/build/basys2.bit` to scan-chain index 0 (the
-FPGA) with Digilent's `djtgcfg`. It runs in a Docker container built from
-`/NAS/tools/digilent/adept` (`make adept-image`), because Xilinx iMPACT cannot
-drive the Basys 2's Digilent USB/JTAG interface on this host and the Adept
-packages need a newer glibc than the host has. BitGen uses
+FPGA) with Digilent's `djtgcfg` (Adept Runtime and Utilities, installed on the
+host; Xilinx iMPACT cannot drive the Basys 2's Digilent USB/JTAG interface). It
+runs `djtgcfg` with `LD_LIBRARY_PATH` unset, because ISE's `settings64.sh` puts
+ISE's older `libstdc++` ahead of the one the Adept libraries need. BitGen uses
 `-g StartupClk:JtagClk`, which JTAG programming requires.
 
 [`program.cmd`](program.cmd) is a retained iMPACT batch template; its relative
@@ -195,6 +195,7 @@ packages need a newer glibc than the host has. BitGen uses
 
 | Date | Commit | Change | Author |
 | --- | --- | --- | --- |
+| 2026-12-02 | _pending_ | `make program` runs `djtgcfg` directly on the host instead of in the `adept-djtgcfg` Docker image (`adept-image` removed). | Kyle D. Gilsdorf |
 | 2026-11-23 | _pending_ | New `seg7` target: the seven-segment display shows the switches and a counter, and the buttons light the decimal points; runs on the board. | Kyle D. Gilsdorf |
 | 2026-11-23 | `e19f9ab3` | First recorded run on the board: `make TARGET=blink program` loads `blink` over JTAG and the LEDs count. Build re-run from `1f9f3e0a` matches the 2026-10-31 result. | Kyle D. Gilsdorf |
 | 2026-10-31 | _pending_ | Closed `VER-003`. Re-ran the console images on ISE 14.7 for the XC3S250E and the XC3S100E: SMS reproduces its retained XC3S250E result and overfills the XC3S100E; NES and TG16 no longer pass XST. Re-ran `blink`. Updated this README to the XC3S100E and `blink`. | Kyle D. Gilsdorf |

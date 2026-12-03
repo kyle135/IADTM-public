@@ -104,21 +104,20 @@ design uses JC.
 
 ## Building and running
 
-1. **Project:** in Xilinx ISE 14.7, create a project for your Basys 2's FPGA
-   (XC3S100E or XC3S250E, CP132 package). Add `hdl/i2s_mic_rx.sv`,
-   `hdl/mic_level_demo.sv` and `syn/mic_level_demo_basys2.ucf`. ISE's XST reads
-   only Verilog-2001, so convert the two `.sv` files first with `sv2v` (this is
-   what `make xilinx_ise_synth` does), or add the `sv2v` output to the project.
-2. **Startup clock:** in *Generate Programming File → Properties → Startup
-   Options*, set **FPGA Start-Up Clock** to **JTAG Clock**.
-3. **Build**, then program the `.bit` file with Digilent Adept from Windows:
+From this directory, with ISE 14.7, `sv2v` 0.0.13 and Digilent Adept installed:
 
 ```
-djtgcfg prog -d Basys2 -i 0 -f mic_level_demo.bit
+make xilinx_ise_bit       # sv2v -> XST -> NGDBuild -> MAP -> PAR -> TRCE -> BitGen
+make xilinx_ise_program   # djtgcfg prog -d Basys2 -i 0 (FPGA, not the Platform Flash)
 ```
 
-4. Set **SW0 down**. Talk near the mic: the LEDs light from LD0 upwards, and the
-   display shows a changing hex level.
+`xilinx_ise_bit` uses `syn/mic_level_demo_basys2.ucf` and writes
+`.xilinx_ise_synth/mic_level_demo/mic_level_demo.bit`, with BitGen's
+`-g StartupClk:JtagClk` as JTAG programming requires. `xilinx_ise_program` loads
+it over the board's USB/JTAG port; the image is lost at power-off.
+
+Then set **SW0 down** and talk near the mic: the LEDs light from LD0 upwards,
+and the display shows a changing hex level.
 
 ## Reading the outputs
 
@@ -228,16 +227,34 @@ make verilator_all    # Verilator 5 (needs --timing support)
 make questa_all       # QuestaSim
 ```
 
-Last result (2026-12-01, Icarus Verilog 11.0):
+Last result (2026-12-02, Icarus Verilog 12.0):
 `SIMULATION PASS - 3184 samples exact, 3184 sent`.
-The RTL is lint-clean under `verilator --lint-only -Wall`.
+The RTL is lint-clean under `verilator --lint-only -Wall` (checked 2026-12-01).
+
+XST's netlist (`netgen -sim`, with the bench's parameters) was also run against
+the RTL with a port-only bench on 2026-12-02: silence, a DC offset and the sine
+give the same LED bar (`00`, `01`, `7F`) from both.
 
 ## Synthesis
 
+ISE 14.7 (`make xilinx_ise_bit`, 2026-12-02) for the XC3S100E-4CP132: **203 / 960
+slices (21%)**, 239 flip-flops, 358 LUTs at synthesis; no block RAM or
+multipliers; all constraints met at 50 MHz (XST estimate 66.4 MHz). The image runs
+on the Basys 2: the LED bar and the display follow sound at the mic.
+
+XST 14.7 needed three source changes, each found on the board or in its report:
+
+- `$clog2` in a parameter is a parse error, so `i2s_mic_rx` uses a local
+  `clog2` function (the `seven_segment` form).
+- A size cast of an integer (`DW'(CLK_DIV - 1)`) stays signed; sv2v emits it as a
+  signed function and XST sign-extends it in the compare, so `c_fall` never fired
+  and the receiver was optimised away. The compares use unsigned typed
+  localparams.
+- sv2v writes `'1` as `{N{1'sb1}}`, which XST compares the same way, so the
+  display never updated; the hold counter compares with `{HOLD_BITS{1'b1}}`.
+
 Yosys 0.30 (`synth_xilinx -family xc3se -top mic_level_demo`) maps the design to
-about **280 LUTs and 260 flip-flops**, around 15% of an XC3S100E's 1,920 LUTs,
-with no block RAM or multipliers. It has not yet been through ISE place-and-route
-or run on the board.
+about 280 LUTs and 260 flip-flops.
 
 ## Notes
 

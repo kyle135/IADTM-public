@@ -11,6 +11,11 @@ FPGA_SYNTH_TOP := $(TOP_NAME)
 # Basys 2 (syn/mic_level_demo_basys2.ucf), so `make xilinx_ise_synth` targets that
 # board's part.
 XILINX_ISE_SYNTH_PART  := xc3s100e-4-cp132
+# `make xilinx_ise_bit` places and routes it with the Basys 2 UCF and writes
+# .xilinx_ise_synth/mic_level_demo/mic_level_demo.bit; `make xilinx_ise_program`
+# loads that into the FPGA (scan-chain index 0) over the board's USB/JTAG port.
+XILINX_ISE_UCF         := $(abspath $(THIS_MAKEFILE_DIRECTORY)/syn/mic_level_demo_basys2.ucf)
+XILINX_ISE_DJTG_DEVICE := Basys2
 LIBRELANE_CLOCK_PORT   := i_clk
 LIBRELANE_CLOCK_PERIOD := 20
 include $(abspath $(IADTM_IP_DIRECTORY)/inc/tools.mk)

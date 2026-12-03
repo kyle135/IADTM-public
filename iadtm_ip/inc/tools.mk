@@ -345,7 +345,7 @@ C_FILES           ?= $(ALL_C_FILES)
         display_design_information open_waveforms \
 	verilator_all questa_all xilinx_all vcs_all vcs_gui synthesize_design \
 		librelane_inputs librelane_prepare librelane_synth librelane clean_librelane \
-		xilinx_synth xilinx_ise_synth altera_synth fpga_synth clean_fpga_synth \
+		xilinx_synth xilinx_ise_synth xilinx_ise_bit xilinx_ise_program altera_synth fpga_synth clean_fpga_synth \
 		xilinx_impl altera_impl ice40_impl fpga_impl clean_fpga_impl \
 		verilator_uvm_smoke layout \
         rdl-regblock rdl-header rdl-html rdl-ipxact rdl-all rdl-clean
@@ -504,6 +504,16 @@ XILINX_ISE_SYNTH_PART   ?= xc5vlx50t-1-ff1136
 XILINX_ISE_SYNTH_DEFINES ?= $(FPGA_SYNTH_DEFINES) XILINX_ISE
 XILINX_ISE_SYNTH_TOP    ?= $(FPGA_SYNTH_TOP)
 XILINX_ISE_SYNTH_DIR    ?= .xilinx_ise_synth
+# xilinx_ise_bit carries a unit's xilinx_ise_synth netlist through NGDBuild, MAP,
+# PAR, TRCE and BitGen with the unit's UCF (XILINX_ISE_UCF), as the Basys 2 board
+# flow does; the bitstream is $(XILINX_ISE_SYNTH_DIR)/<top>/<top>.bit.
+# xilinx_ise_program loads it over a Digilent USB/JTAG cable with djtgcfg.
+XILINX_ISE_UCF          ?=
+XILINX_ISE_BITGEN_OPTS  ?= -g StartupClk:JtagClk
+XILINX_ISE_DJTGCFG      ?= djtgcfg
+XILINX_ISE_DJTG_DEVICE  ?=
+XILINX_ISE_DJTG_INDEX   ?= 0
+XILINX_ISE_ENV           = env -u LD_LIBRARY_PATH XILINX=$(XILINX_ISE_HOME) $(if $(wildcard $(XILINX_ISE_LICENSE)),LM_LICENSE_FILE=$(XILINX_ISE_LICENSE):$$LM_LICENSE_FILE)
 
 ALTERA_HOME             ?= /NAS/tools/altera/18.0
 ALTERA_SYNTH_QUARTUS_SH ?= $(firstword $(wildcard $(ALTERA_HOME)/quartus/bin/quartus_sh) $(shell which quartus_sh 2>/dev/null))
@@ -571,6 +581,35 @@ xilinx_ise_synth:
 			|| failed="$$failed $$top"; \
 	done; \
 	if [ -n "$$failed" ]; then echo "[xilinx_ise_synth] FAILED:$$failed" 1>&2; exit 1; fi
+
+xilinx_ise_bit: xilinx_ise_synth
+	@test -n "$(XILINX_ISE_UCF)" && test -f "$(XILINX_ISE_UCF)" || { \
+		echo "[xilinx_ise_bit] ERROR: no constraints. Set XILINX_ISE_UCF to the unit's .ucf." 1>&2; \
+		exit 1; \
+	}
+	@failed=; for top in $(if $(strip $(FPGA_SYNTH_HDL_FILES)),$(XILINX_ISE_SYNTH_TOP)); do \
+		echo "[xilinx_ise_bit] $$top ($(XILINX_ISE_SYNTH_PART), $(notdir $(XILINX_ISE_UCF)))"; \
+		( cd $(XILINX_ISE_SYNTH_DIR)/$$top \
+			&& $(XILINX_ISE_ENV) $(XILINX_ISE_BIN)/ngdbuild -p $(XILINX_ISE_SYNTH_PART) -uc $(abspath $(XILINX_ISE_UCF)) $$top.ngc $$top.ngd \
+			&& $(XILINX_ISE_ENV) $(XILINX_ISE_BIN)/map -w -p $(XILINX_ISE_SYNTH_PART) -o $${top}_map.ncd $$top.ngd $$top.pcf \
+			&& $(XILINX_ISE_ENV) $(XILINX_ISE_BIN)/par -w $${top}_map.ncd $$top.ncd $$top.pcf \
+			&& $(XILINX_ISE_ENV) $(XILINX_ISE_BIN)/trce -v 10 -o $$top.twr $$top.ncd $$top.pcf \
+			&& $(XILINX_ISE_ENV) $(XILINX_ISE_BIN)/bitgen -w $(XILINX_ISE_BITGEN_OPTS) $$top.ncd $$top.bit ) \
+			|| failed="$$failed $$top"; \
+	done; \
+	if [ -n "$$failed" ]; then echo "[xilinx_ise_bit] FAILED:$$failed" 1>&2; exit 1; fi
+
+xilinx_ise_program:
+	@test -n "$(XILINX_ISE_DJTG_DEVICE)" || { \
+		echo "[xilinx_ise_program] ERROR: Set XILINX_ISE_DJTG_DEVICE (see djtgcfg enum)." 1>&2; \
+		exit 1; \
+	}
+	@test -f "$(XILINX_ISE_SYNTH_DIR)/$(XILINX_ISE_SYNTH_TOP)/$(XILINX_ISE_SYNTH_TOP).bit" || { \
+		echo "[xilinx_ise_program] ERROR: no bitstream. Run make xilinx_ise_bit first." 1>&2; \
+		exit 1; \
+	}
+	env -u LD_LIBRARY_PATH $(XILINX_ISE_DJTGCFG) prog -d $(XILINX_ISE_DJTG_DEVICE) -i $(XILINX_ISE_DJTG_INDEX) \
+		-f $(XILINX_ISE_SYNTH_DIR)/$(XILINX_ISE_SYNTH_TOP)/$(XILINX_ISE_SYNTH_TOP).bit
 
 altera_synth:
 	$(call check_fpga_synth_inputs,altera_synth,$(ALTERA_SYNTH_TOP))

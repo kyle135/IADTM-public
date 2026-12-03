@@ -206,7 +206,9 @@ module mic_level_demo
         end
         else begin
             r_hold_cnt <= r_hold_cnt + 1'b1;
-            if (r_hold_cnt == '1) begin
+            // {HOLD_BITS{1'b1}}, not '1: sv2v writes '1 as {N{1'sb1}}, which XST 14.7
+            // sign-extends in the compare, so the display never updated.
+            if (r_hold_cnt == {HOLD_BITS{1'b1}}) begin
                 r_disp_peak  <= r_sw0_sync[1];
                 r_disp_value <= r_sw0_sync[1] ? r_peak[SW-1 -: 16] : r_env[SW-1 -: 16];
             end
