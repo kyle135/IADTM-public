@@ -248,4 +248,4 @@ The load is volatile. Booting the PL from QSPI or SD needs a boot image
 
 | Date | Commit | Change | Author |
 | --- | --- | --- | --- |
-| 2026-12-03 | _pending_ | New platform: PL-only board shell (heartbeat, switch/button LEDs, 640 x 480 VGA test patterns), XDC from the master XDC, Vivado non-project scripts with a timing gate, JTAG programming, and a Verilator smoke bench. Not yet built, simulated or run on the board. | Kyle D. Gilsdorf |
+| 2026-12-03 | `016b32cf` | New platform: PL-only board shell (heartbeat, switch/button LEDs, 640 x 480 VGA test patterns), XDC from the master XDC, Vivado non-project scripts with a timing gate, JTAG programming, and a Verilator smoke bench. Not yet built, simulated or run on the board. | Kyle D. Gilsdorf |
