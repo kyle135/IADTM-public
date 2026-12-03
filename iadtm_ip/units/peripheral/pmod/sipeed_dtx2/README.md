@@ -194,5 +194,4 @@ wire in the wrong place.
   lights, and the left stays dark even while BTN1 holds SEL high. The module has
   one transistor (Sipeed's photo), so it most likely switches the right digit
   through it and powers the left digit straight from the SEL pin. Every Basys 2
-  Pmod pin has a series protection resistor, which limits that current. Recorded
-  in the [FPGA hardware test log](../../../../README.md#fpga-hardware-test-log).
+  Pmod pin has a series protection resistor, which limits that current.

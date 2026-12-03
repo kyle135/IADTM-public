@@ -133,4 +133,3 @@ on JC can stay plugged in.
   slices, with a worst path of 7.2 ns against the 20 ns clock constraint.
 - **Hardware Verified (🔌), 2026-11-16** on the Basys 2 (XC3S100E-4CP132),
   wired by the silkscreen labels as above: the chaser sweeps L1 to L8 in order.
-  Recorded in the [FPGA hardware test log](../../../../README.md#fpga-hardware-test-log).
