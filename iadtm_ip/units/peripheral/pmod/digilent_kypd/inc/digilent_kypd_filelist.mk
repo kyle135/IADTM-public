@@ -14,4 +14,5 @@ ALL_VERILOG_INCLUDE += \
 #----------------------------------------------------------------------------------------
 # Specify Verilog HDL Files
 ALL_VERILOG_HDL_FILES += \
-	$(DIGILENT_KYPD_HDL_DIRECTORY)/kypd_demo.v
+	$(DIGILENT_KYPD_HDL_DIRECTORY)/kypd_demo.v \
+	$(DIGILENT_KYPD_HDL_DIRECTORY)/kypd_zedboard.sv

@@ -242,7 +242,7 @@ Whole-system recreations built on the CPU cores above. Board images live under `
     * ✅ [joystick_xy](units/peripheral/pmod/joystick_xy/README.md) — KY-023 joystick through a Pmod AD1
     * ✅ [digilent_da3_wavegen](units/peripheral/pmod/digilent_da3_wavegen/README.md) — PmodDA3 function generator
     * ✅ [digilent_da4_wavegen](units/peripheral/pmod/digilent_da4_wavegen/README.md) — Pmod DA4 eight-channel signal generator
-    * ✅ [digilent_kypd](units/peripheral/pmod/digilent_kypd/README.md) — PmodKYPD hex keypad reader
+    * ✅🔌 [digilent_kypd](units/peripheral/pmod/digilent_kypd/README.md) — **Hardware Verified** on the ZedBoard, 2026-12-04: PmodKYPD hex keypad reader in JA, LEDs show the key (keys 0-7 checked; 1 and 4 on this keypad need a hard press); Vivado 2024.2, timing met at 100 MHz
     * ✅🔌 [digilent_oledrgb](units/peripheral/pmod/digilent_oledrgb/README.md) — **Hardware Verified** on the Basys 2, 2026-11-15: Pmod OLEDrgb test patterns with switch-set brightness
     * ✅🔌 [iCESugar_led8](units/peripheral/pmod/iCESugar_led8/README.md) — **Hardware Verified** on the Basys 2, 2026-11-16: iCESugar PMOD-LED patterns
     * ✅🔌 [iCESugar_microphone](units/peripheral/pmod/iCESugar_microphone/README.md) — **Hardware Verified** on the Basys 2, 2026-12-02: MuseLab PMOD-Microphone v1.0 (I2S) sound-level meter on the LEDs and 7-segment display, with a reusable `i2s_mic_rx`; Timing Closed with ISE 14.7 (203 / 960 slices, 50 MHz); the first Pmod unit with a bench (passes under Icarus Verilog)

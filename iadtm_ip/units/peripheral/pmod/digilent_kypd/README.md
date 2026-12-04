@@ -1,4 +1,4 @@
-# digilent_kypd: Basys 2 Hex Keypad Reader with a PmodKYPD
+# digilent_kypd: Hex Keypad Reader with a PmodKYPD (Basys 2, ZedBoard)
 
 > **Repository tracker:** Task status, category, and priority are maintained in the
 > [central issue index](../../../../../ISSUES.md).
@@ -16,8 +16,10 @@ low.
 | File | Purpose |
 |---|---|
 | `hdl/kypd_demo.v` | Top module: column scanner, debounce, key decode, typed entry, LEDs, 7-segment |
+| `hdl/kypd_zedboard.sv` | ZedBoard wrapper: `kypd_demo` at 100 MHz, LEDs only |
+| `syn/kypd_zedboard.xdc` | ZedBoard pins: the module plugged straight into JA (pull-ups), BTNC, LEDs |
 | `syn/kypd_demo_basys2.ucf` | Basys 2 pin constraints: clock, BTN0, keypad on JA and JB with pull-ups, LEDs, 7-segment |
-| `inc/digilent_kypd_filelist.mk`, `Makefile` | Repository build entry point (`make xilinx_ise_synth`) |
+| `inc/digilent_kypd_filelist.mk`, `Makefile` | Repository build entry point: `make xilinx_ise_synth` (Basys 2), `make xilinx_bit` / `xilinx_program` (ZedBoard) |
 | `README.md` | This file |
 
 ## Hardware
@@ -155,6 +157,46 @@ key isn't typed.
   is a property of any keypad matrix without diodes. Those presses show as
   multiple keys (LD6) and are ignored.
 
+## ZedBoard
+
+The PmodKYPD plugs straight into **JA**: the ZedBoard's headers are 12-pin, so
+no jumper wires are needed. `hdl/kypd_zedboard.sv` runs `kypd_demo` unchanged
+at 100 MHz (`COL_CLKS = 50_000`: 0.5 ms per column, 2 ms per scan, 10 ms
+debounce). The ZedBoard has no 7-segment display, so the LEDs are the output.
+
+| JA pin | FPGA pin | Signal | Keys |
+|---|---|---|---|
+| JA1 | Y11 | COL4 | A B C D |
+| JA2 | AA11 | COL3 | 3 6 9 E |
+| JA3 | Y10 | COL2 | 2 5 8 F |
+| JA4 | AA9 | COL1 | 1 4 7 0 |
+| JA7 | AB11 | ROW4 | 0 F E D |
+| JA8 | AB10 | ROW3 | 7 8 9 C |
+| JA9 | AB9 | ROW2 | 4 5 6 B |
+| JA10 | AA8 | ROW1 | 1 2 3 A |
+
+All eight lines have the FPGA's pull-ups on.
+
+| Indicator / control | Meaning |
+|---|---|
+| LD3-LD0 | Value of the last key typed, in binary |
+| LD6 | More than one key held. That press is ignored. |
+| LD7 | Any key held |
+| BTNC | Clear |
+
+```
+make xilinx_bit        # Vivado: synthesis, place and route, bitstream (timing must be met)
+make xilinx_program    # load it over the J17 USB-JTAG port
+```
+
+**Hardware Verified on the ZedBoard** (2026-12-04, Vivado 2024.2, setup slack
+4.7 ns at 100 MHz):
+- 0, 2, 3, 5 and 6 typed the right values; 7 was seen (LD7).
+- 1 and 4 registered only when pressed hard. Their row and column wires carry
+  other keys correctly, so it's those two key switches on this keypad, not the
+  design.
+- 8 to F were not tried.
+
 ## Troubleshooting
 
 | Symptom | Likely cause |
@@ -187,4 +229,5 @@ key isn't typed.
   - the BTN0 clear.
 
   The bench is not checked in.
-- The design has not been tested on hardware.
+- Not tested on hardware on the Basys 2. Hardware Verified on the ZedBoard
+  (2026-12-04; see [ZedBoard](#zedboard)).
