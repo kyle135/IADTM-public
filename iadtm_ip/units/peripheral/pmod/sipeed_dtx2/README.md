@@ -184,8 +184,9 @@ switch drives one pin, and the pins were mapped one at a time (2026-12-04):
 |---|---|---|---|---|---|---|---|---|
 | Module signal | C | B | E | F | G | A | D | SEL |
 
-**SEL low lights the left digit** (`dtx2_mux` `SEL_LEFT = 0`), the opposite of
-Sipeed's Tang example ("SEL high = tens digit"). Both digits light from JA
+**SEL high lights the left digit** (`dtx2_mux` `SEL_LEFT = 1`), as in Sipeed's
+Tang example ("SEL high = tens digit"). This was first recorded the other way
+round; the key and SD tests, which put a letter on one digit, showed it. Both digits light from JA
 (brightness not compared).
 
 ### Controls
@@ -194,7 +195,7 @@ BTNU steps the mode; LD7-LD5 show the mode number. BTNC resets to mode 0.
 
 | Mode | Module shows |
 |---|---|
-| 0 raw | No multiplexing: SW7 sets the SEL pin's level (down = left digit), SW6-SW0 drive G-A (up = on) |
+| 0 raw | No multiplexing: SW7 sets the SEL pin's level (up = left digit), SW6-SW0 drive G-A (up = on) |
 | 1 hex | SW7-SW4 on the left digit, SW3-SW0 on the right |
 | 2 count | 00 to 99, four steps a second |
 | 3 walk | Segments A to G one at a time on both digits |
@@ -248,7 +249,7 @@ digits.
   through it and powers the left digit straight from the SEL pin. Every Basys 2
   Pmod pin has a series protection resistor, which limits that current.
   *Later finding (2026-12-04):* on the ZedBoard the module's pins did not follow
-  the silkscreen, and SEL low lit the left digit; both digits light there. The Basys 2 result is more likely the same pin-order mistake than a
+  the silkscreen; with the right pins, both digits light there. The Basys 2 result is more likely the same pin-order mistake than a
   current limit. `syn/dtx2_demo_basys2.ucf` is unchanged until the module is
   re-mapped on the Basys 2 (raw-mode style), since which row plugs straight in
   there depends on how it was wired.

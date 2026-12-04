@@ -184,8 +184,8 @@ module btn4_zedboard
         end
     end
 
-    // On the ZedBoard's JA, SEL low lights the left digit (mapped on the board).
-    dtx2_mux #(.SEL_LEFT(1'b0)) u_dtx2_mux (
+    // SEL high lights the left digit (dtx2_mux default; checked on the board).
+    dtx2_mux u_dtx2_mux (
         .i_clk          ( i_clk_100      ), // [I][1] Clock
         .i_rst          ( w_rst          ), // [I][1] Reset
         .i_glyph_l      ( c_glyph_l      ), // [I][7] Left digit

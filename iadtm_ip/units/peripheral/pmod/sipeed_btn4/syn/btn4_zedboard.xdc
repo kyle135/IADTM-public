@@ -39,8 +39,8 @@ set_property -dict { PACKAGE_PIN M15  IOSTANDARD LVCMOS18 } [get_ports { i_sw[7]
 
 ## Sipeed PMOD-DTx2 on JA (bank 13). Mapped on the board one pin at a time
 ## (2026-12-04, raw mode of dtx2_zedboard): with the module plugged straight in,
-## JA1-JA4 carry C B E F and JA7-JA10 carry G A D SEL. SEL low lights the left digit
-## (dtx2_mux SEL_LEFT = 0). This is not the order the module's silkscreen suggests.
+## JA1-JA4 carry C B E F and JA7-JA10 carry G A D SEL. SEL high lights the left digit
+## (dtx2_mux SEL_LEFT = 1). This is not the order the module's silkscreen suggests.
 set_property -dict { PACKAGE_PIN Y11  IOSTANDARD LVCMOS33 } [get_ports { o_dt_seg[2] }] ; # JA1  C
 set_property -dict { PACKAGE_PIN AA11 IOSTANDARD LVCMOS33 } [get_ports { o_dt_seg[1] }] ; # JA2  B
 set_property -dict { PACKAGE_PIN Y10  IOSTANDARD LVCMOS33 } [get_ports { o_dt_seg[4] }] ; # JA3  E

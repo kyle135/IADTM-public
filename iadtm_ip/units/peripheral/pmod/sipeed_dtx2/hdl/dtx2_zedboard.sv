@@ -8,7 +8,7 @@
 //      Sipeed PMOD-DTx2 test for the Avnet/Digilent ZedBoard, the counterpart of
 //      dtx2_demo (Basys 2). The module plugs straight into JA (both rows). BTNU steps
 //      the mode (reset starts at 0); LD7-LD5 show the mode number:
-//        0  raw: no multiplexing; SW7 drives the SEL pin's level (down = left
+//        0  raw: no multiplexing; SW7 drives the SEL pin's level (up = left
 //           digit on the ZedBoard), SW6-SW0 drive segments G-A (switch up =
 //           segment on), to map each pin by hand
 //        1  hex value of SW7-SW4 (left) and SW3-SW0 (right)
@@ -121,8 +121,8 @@ module dtx2_zedboard
         endcase
     end
 
-    // On the ZedBoard's JA, SEL low lights the left digit (mapped on the board).
-    dtx2_mux #(.SEL_LEFT(1'b0)) u_dtx2_mux (
+    // SEL high lights the left digit (dtx2_mux default; checked on the board).
+    dtx2_mux u_dtx2_mux (
         .i_clk          ( i_clk_100      ), // [I][1] Clock
         .i_rst          ( w_rst          ), // [I][1] Reset
         .i_glyph_l      ( c_glyph_l      ), // [I][7] Left digit
