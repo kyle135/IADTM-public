@@ -5,6 +5,10 @@
 > **Repository tracker:** Task status, category, and priority are maintained in the
 > [central issue index](../../../../ISSUES.md).
 
+## Hardware status
+
+**Hardware Verified** (`vga_syn_counters`): it times the ZedBoard board shell's 640 x 480 VGA output, test patterns shown on a monitor on 2026-12-04 ([ZedBoard README](../../../../iadtm_fpga/xilinx/zedboard_xc7z020/README.md), CHANGELOG 2.50), and the ML505's CH7301C DVI transmitter (`ch7301c_dvi_tx`), which the NES and SMS images run on. `vga_controller` and `vga_pixel_ram` have not been recorded on hardware.
+
 ## Overview
 
 VGA display controller. Contains a VGA sync counter module and a pixel RAM, plus a UVM

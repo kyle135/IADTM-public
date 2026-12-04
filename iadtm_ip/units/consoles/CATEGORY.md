@@ -19,14 +19,14 @@ for this summary. Maturity is the highest level on the
 [scale in `iadtm_ip/README.md`](../../README.md#unit-maturity-summary) shown for
 the current RTL; results for earlier revisions are given separately.
 
-No console has run on a physical board.
+The NES and SMS have run on the ML505, and the SNES on the ZedBoard (2026-12-04).
 
 | Console | CPU cores | Maturity of the current RTL | Board image | Open issues |
 | --- | --- | --- | --- | --- |
 | [NES](nes/README.md) | `mos_6502` | Simulation Verified: Levels A-Q and Gates R-W | None builds | `HW-026`, `VER-032`, `BUG-064`, `HW-021`, `HW-027` |
 | [SMS](sms/README.md) | `zil_z80` | Simulation Verified: phases P0-P4 | Last fits predate the 2026-11-07 Z80 rework | `HW-009`, `HW-008`, `HW-027`, `FEAT-041` |
 | [TG16](tg16/README.md) | `huc_6280` | Synthesized (unit level, 2026-10-13); Gates A-O pass in simulation | None matches the current RTL | `HW-025`, `FEAT-041` |
-| [SNES](snes/README.md) | `ricoh_5a22`, `sony_spc700` | Timing Closed on the QMTECH EP4CGX150; Gates 10-14 complete | Built and timed, never run | `HW-028` |
+| [SNES](snes/README.md) | `ricoh_5a22`, `sony_spc700` | Hardware Verified on the ZedBoard (VGA, pad 1, ROMs up to 128 KB from block RAM or a PmodSD); Timing Closed on the QMTECH EP4CGX150; Gates 10-14 complete | ZedBoard: runs (no audio yet). QMTECH: built and timed, never run | `HW-028` |
 | [PS1](ps1/README.md) | `aor3000` (vendored, PS1 options) | Stub, apart from the CPU (Gate 1 trace suite) and memory smokes | None | `FEAT-040`, `HW-020` |
 | [Neo Geo](ng/README.md) | `mot_68000`, `zil_z80` | No RTL; Gate 0 (prerequisites) in progress | None | `FEAT-038`, `BUG-033`, `BUG-037` |
 
@@ -103,8 +103,15 @@ No console has run on a physical board.
 - Board: the QMTECH EP4CGX150 image (line-doubled VGA, 1-bit audio, two pads,
   cartridges of up to 4 MB loaded over the UART into SDRAM) fits in 19,573 LEs
   and meets timing (master clock 30.34 MHz against 21.48 MHz, 1.88 ns of slack on
-  the SDRAM clock). It has never run, and the board does not configure yet
-  (`HW-004`).
+  the SDRAM clock). It has never run there (`HW-028`).
+- Board: Hardware Verified on the ZedBoard (2026-12-04,
+  `iadtm_fpga/xilinx/zedboard_xc7z020/snes`): the same `snes_board` with a 32 KB
+  cartridge in block RAM, VGA, and pad 1 on the buttons and switches. The
+  built-in demo and the PeterLemon `RotZoom`, `Rings` and `Mode7HDMA` ROMs, and
+  `Perspective` loaded at reset from a Digilent PmodSD into a 128 KB block-RAM
+  ROM, show the right pictures and answer every pad button. `Mode7HDMA` exposed a
+  CPU read ending as HDMA lets go with a 1-clock cartridge (fixed by `snes`'s
+  `CART_LAT`, 3 in `snes_board`). No audio, UART loader or SDRAM there.
 - Limits: no ExHiROM or coprocessor cartridges, SRAM is lost at power-off,
   interlace shows at half its vertical detail on the board, and the README lists
   several timing approximations. Nothing has been compared with a real console.
@@ -162,4 +169,5 @@ No console has run on a physical board.
 | Basys 2 | XC3S100E (installed) | None | No console image fits or passes XST (`VER-003`, 2026-10-31); its Makefile builds only `blink` |
 | Cmod A7-35T | XC7A35T | TG16 wrapper and Vivado scripts | No recorded result; NES and SMS not ported (`HW-027`) |
 | RZRD EP4CE6 | EP4CE6E22C8 | SMS and NES Quartus projects, kept under `iadtm_fpga/xilinx/cmod_a7_xc7a35t/{sms,nes}/syn` | SMS built on 2026-07-04; NES elaborates only; the P2 module mapping is unverified (`HW-008`) |
-| QMTECH EP4CGX150 | EP4CGX150DF27I7 | SNES; Neo Geo planned | SNES fitted and timed; the board does not configure (`HW-004`) |
+| QMTECH EP4CGX150 | EP4CGX150DF27I7 | SNES; Neo Geo planned | SNES fitted and timed, not yet loaded (`HW-028`) |
+| ZedBoard | XC7Z020 | SNES | SNES Hardware Verified (2026-12-04): VGA, pad 1, ROMs up to 128 KB (built in or from a PmodSD); no audio yet |

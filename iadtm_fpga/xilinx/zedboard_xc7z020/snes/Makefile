@@ -41,12 +41,30 @@ SOURCES := \
 	$(QMTECH)/hdl/snes_board.sv \
 	$(QMTECH)/hdl/snes_cart_sdram.sv \
 	$(QMTECH)/hdl/snes_uart_loader.sv \
+	$(SNES_ROOT)/hdl/snes_sd_loader.sv \
 	$(SNES_ROOT)/hdl/snes_zedboard_top.sv
 INCLUDES := $(IP_ROOT)/units/cpu/ricoh_5a22/inc $(BUILD_DIR)
 
 BIT := $(BUILD_DIR)/$(TOP)/$(TOP).bit
 
-.PHONY: rom bit program clean
+.PHONY: rom bit program clean sd_check
+
+# The SD loader against a modelled card: an SDHC card with a LoROM image, a v1 card with a
+# HiROM image, and a card without the marker (the loader must leave the ROM alone)
+SD_SIM := $(BUILD_DIR)/sd_sim
+sd_check:
+	mkdir -p $(SD_SIM)
+	$(VERILATOR) --binary --sv --timing --top-module snes_sd_loader_tb -Wall -Wno-fatal \
+		--Mdir $(SD_SIM) -o sim $(SNES_ROOT)/hdl/snes_sd_loader.sv $(SNES_ROOT)/hvl/snes_sd_loader_tb.sv
+	python3 $(QMTECH)/sw/snes_demo_rom.py --sfc $(SD_SIM)/lorom.sfc --size 131072
+	python3 $(QMTECH)/sw/snes_demo_rom.py --sfc $(SD_SIM)/hirom.sfc --hirom --size 131072
+	python3 $(SNES_ROOT)/sw/snes_sd_image.py $(SD_SIM)/lorom.sfc $(SD_SIM)/lorom.img
+	python3 $(SNES_ROOT)/sw/snes_sd_image.py $(SD_SIM)/hirom.sfc $(SD_SIM)/hirom.img
+	head -c 131584 /dev/zero > $(SD_SIM)/blank.img
+	for i in lorom hirom blank; do python3 -c 'import sys; open(sys.argv[2],"w").write("\n".join("%02x" % b for b in open(sys.argv[1],"rb").read()) + "\n")' $(SD_SIM)/$$i.img $(SD_SIM)/$$i.hex; done
+	$(SD_SIM)/sim +IMG=$(SD_SIM)/lorom.hex +EXPECT=loaded
+	$(SD_SIM)/sim +IMG=$(SD_SIM)/hirom.hex +EXPECT=loaded +V1
+	$(SD_SIM)/sim +IMG=$(SD_SIM)/blank.hex +EXPECT=none
 
 # The ROM, and an include naming it for snes_board's $readmemh
 rom:

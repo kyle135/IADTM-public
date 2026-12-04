@@ -12,6 +12,10 @@ the system around it, is tracked here as Gates 10-14.
 
 ## Current State
 
+**Hardware Verified** on the ZedBoard (2026-12-04, [board README](../../../../iadtm_fpga/xilinx/zedboard_xc7z020/snes/README.md)): picture and pad 1 with the built-in demo and the PeterLemon `RotZoom`, `Rings`, `Mode7HDMA` and (loaded from an SD card) `Perspective` ROMs.
+
+**`CART_LAT`** (parameter of `snes`, default 0): the clocks a cartridge takes to answer a new address. The CPU's read data is registered, so after a DMA burst the CPU is held for `CART_LAT` + 1 clocks before RDY can rise; with too small a value a CPU read ending as DMA lets go gets the last DMA byte. The default keeps the benches' combinational cartridge and their clock counts; `snes_board` uses 3 (block RAM answers in 1, its SDRAM in up to 3). On the ZedBoard, `Mode7HDMA` crashed with 0 and runs with 3; `snes_rom_tb` takes the core's value as `-GDUT_CART_LAT=` and the cartridge's as `+CART_LAT=`, and with both at 1, or with the core at 3 and the cartridge at 1 or 3, its picture matches the reference exactly, against 44% of pixels wrong with the core at 0 and the cartridge at 1.
+
 Gates 10-14 are complete (`snes` top level, `$2180-$2183` WRAM port, smoke-ROM checks, `snes_ppu` with its renderer, `snes_apu`, third-party test ROMs).  The 5A22 core runs against `snes_cpu_io` (clocking, math, timers, joypad), and `snes_dma` adds general DMA and HDMA that stall the CPU while they own the buses.
 
 | Module | Registers | Bench |

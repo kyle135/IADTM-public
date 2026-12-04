@@ -52,5 +52,11 @@ set_property -dict { PACKAGE_PIN Y19  IOSTANDARD LVCMOS33 } [get_ports { o_vga_v
 
 ## Board I/O: buttons and switches are synchronised; LEDs and the VGA ladder have no
 ## external timing requirement.
-set_false_path -from [get_ports { i_btn_c i_btn[*] i_sw[*] }]
-set_false_path -to   [get_ports { o_led[*] o_vga_r[*] o_vga_g[*] o_vga_b[*] o_vga_hs o_vga_vs }]
+## Digilent PmodSD in JA (bank 13, 3.3 V): Digilent's order, as found on the board in JC
+set_property -dict { PACKAGE_PIN Y11  IOSTANDARD LVCMOS33 } [get_ports { o_sd_cs }]   ; # JA1 CS
+set_property -dict { PACKAGE_PIN AA11 IOSTANDARD LVCMOS33 } [get_ports { o_sd_mosi }] ; # JA2 MOSI
+set_property -dict { PACKAGE_PIN Y10  IOSTANDARD LVCMOS33 PULLUP true } [get_ports { i_sd_miso }] ; # JA3 MISO
+set_property -dict { PACKAGE_PIN AA9  IOSTANDARD LVCMOS33 } [get_ports { o_sd_sclk }] ; # JA4 SCLK
+
+set_false_path -from [get_ports { i_btn_c i_btn[*] i_sw[*] i_sd_miso }]
+set_false_path -to   [get_ports { o_led[*] o_vga_r[*] o_vga_g[*] o_vga_b[*] o_vga_hs o_vga_vs o_sd_cs o_sd_mosi o_sd_sclk }]

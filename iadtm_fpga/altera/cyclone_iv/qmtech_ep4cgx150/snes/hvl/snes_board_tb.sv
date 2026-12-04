@@ -81,7 +81,7 @@ module snes_board_tb #(parameter int CPB = 23);
         .i_clk(clk), .i_clk2(clk2), .i_rst_n(rst_n), .o_hsync(hsync), .o_vsync(vsync), .o_r(r),
         .o_g(g), .o_b(b), .o_audio_l(audio_l), .o_audio_r(audio_r), .o_joy_latch(joy_latch),
         .o_joy_clk1(joy_clk1), .o_joy_clk2(joy_clk2), .i_joy_d1_n(joy_d1_n), .i_joy_d2_n(joy_d2_n),
-        .o_frame(frame), .o_overrun(overrun), .o_loading(loading), .i_rxd(rxd), .o_txd(txd),
+        .o_frame(frame), .o_overrun(overrun), .o_loading(loading), .i_rom_we(1'b0), .i_rom_wadr('0), .i_rom_wdat(8'h00), .i_rom_hirom(1'b0), .i_rxd(rxd), .o_txd(txd),
         .o_sd_clk(sd_clk), .o_sd_cke(sd_cke), .o_sd_cs_n(sd_cs_n), .o_sd_ras_n(sd_ras_n),
         .o_sd_cas_n(sd_cas_n), .o_sd_we_n(sd_we_n), .o_sd_dqm(sd_dqm), .o_sd_ba(sd_ba),
         .o_sd_a(sd_a), .o_sd_dq(sd_dq_out), .o_sd_dq_oe(sd_dq_oe), .i_sd_dq(sd_dq_in)

@@ -52,6 +52,13 @@ module snes_board
     output wire           o_overrun,            // A line ran out of time (sticky)
     output wire           o_loading,            // A ROM is arriving over the UART
     //------------------------------------------//---------------------------------------
+    // Built-in ROM write port (e.g. an SD loader; hold i_rst_n low while writing)
+    //------------------------------------------//---------------------------------------
+    input  wire           i_rom_we,             // Write a byte of the built-in ROM
+    input  wire  [DEMO_ADR-1:0] i_rom_wadr,     // Byte
+    input  wire  [7:0]    i_rom_wdat,           // Data
+    input  wire           i_rom_hirom,          // The built-in ROM is HiROM
+    //------------------------------------------//---------------------------------------
     // UART                                     // Descriptions
     //------------------------------------------//---------------------------------------
     input  wire           i_rxd,                // From the PC
@@ -160,6 +167,7 @@ module snes_board
     //-----------------------------------------------------------------------------------
     always_ff @(posedge i_clk) begin : ROM_READ
         r_rom_q <= r_rom[w_rom_adr[DEMO_ADR-1:0]];
+        if (i_rom_we) r_rom[i_rom_wadr] <= i_rom_wdat;
     end : ROM_READ
 
     always_ff @(posedge i_clk) begin : SRAM_ACCESS
@@ -193,7 +201,7 @@ module snes_board
         // Ports                                   // Direction, width, description
         //-----------------------------------------//------------------------------------
         .i_adr              ( w_cart_adr        ), // [I][24]  A-bus address
-        .i_hirom            ( w_loaded && w_hirom ), // [I][1] HiROM
+        .i_hirom            ( w_loaded ? w_hirom : i_rom_hirom ), // [I][1] HiROM
         .i_rom_mask         ( w_loaded ? w_rom_mask : 22'((1 << DEMO_ADR) - 1) ), // [I][22] ROM size
         .i_sram_en          ( w_loaded && w_sram_en ), // [I][1] SRAM present
         .i_sram_mask        ( w_sram_mask       ), // [I][17]  SRAM size
@@ -260,7 +268,11 @@ module snes_board
         .o_sram_mask        ( w_sram_mask       )); // [O][17]  SRAM size
 
     snes
-    u_snes
+    #(  //-----------------------------------------//------------------------------------
+        // Parameters                              // Descriptions
+        //-----------------------------------------//------------------------------------
+        .CART_LAT           ( 3                 )) // ROM answers in 1 clock (block RAM) or up
+    u_snes                                         // to 3 (SDRAM): hold the CPU after DMA
     (   //-----------------------------------------//------------------------------------
         // Ports                                   // Direction, width, description
         //-----------------------------------------//------------------------------------

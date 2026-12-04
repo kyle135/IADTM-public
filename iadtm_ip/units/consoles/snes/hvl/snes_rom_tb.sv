@@ -20,7 +20,7 @@
 // clocks later. 0, the default, reads the ROM at once.
 // With +PROBES=<n> as well, at frame +FRAME_AT WRAM $40 on must hold the markers $A0, $A1 ... and
 // $4F the $5A written to SRAM: the far reads of an image from snes_demo_rom.py --sfc.
-module snes_rom_tb;
+module snes_rom_tb #(parameter int DUT_CART_LAT = 0);   // The core's CART_LAT (-GDUT_CART_LAT=)
     localparam int ROM_MAX_BYTES  = 4194304;
     localparam int CLOCKS_PER_LINE = 1364;
     localparam int LINES_PER_FRAME = 262;
@@ -103,7 +103,7 @@ module snes_rom_tb;
 
     always #5 clk = ~clk;
 
-    snes dut (
+    snes #(.CART_LAT(DUT_CART_LAT)) dut (
         .i_clk(clk), .i_rst_n(rst_n), .i_port1({1'b0, joy_a || pad1_sh[15]}), .i_port2(2'b00),
         .i_overscan(regs[8*8'h33 + 2]), .i_interlace(regs[8*8'h33]), .o_field(field), .i_cart_dat(cart_dat),
         .i_bbus_dat(ppu_hit ? ppu_dat : 8'h00), .i_abort_n(1'b1), .i_apu_from(apu_from),

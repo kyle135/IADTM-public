@@ -20,8 +20,14 @@
 //      Not connected on this board: the UART loader (the ZedBoard's USB-UART is on the
 //      PS side; i_rxd is held idle), the SDRAM (none on the PL side), and the 1-bit audio.
 //
+//      ROM: after each reset (power-up or BTNC) snes_sd_loader looks for a ROM image on a
+//      Digilent PmodSD in JA (written by sw/snes_sd_image.py) and copies it into the 128 KB
+//      built-in ROM; the SNES is held in reset until it has finished. Without an image the
+//      built-in ROM (the demo, or SNES_ROM) is left as it was.
+//
 //      LEDs: LD0 blinks every 30 frames (about once a second), LD1 a line ran out of
-//      time (sticky), LD7 MMCM locked.
+//      time (sticky), LD4-LD2 SD error code (0 = none; 1 CMD0 ... 6 data token), LD5 the
+//      card has no ROM image, LD6 a ROM was loaded from the card, LD7 MMCM locked.
 //
 //  Date:        2026-12-04
 //---------------------------------------------------------------------------------------
@@ -43,10 +49,18 @@ module snes_zedboard_top
     output wire  [3:0]    o_vga_g,
     output wire  [3:0]    o_vga_b,
     output wire           o_vga_hs,
-    output wire           o_vga_vs
+    output wire           o_vga_vs,
+    //------------------------------------------//---------------------------------------
+    // Digilent PmodSD in JA (SPI mode)         // Descriptions
+    //------------------------------------------//---------------------------------------
+    output wire           o_sd_cs,              // JA1 CS
+    output wire           o_sd_mosi,            // JA2 MOSI (card CMD)
+    input  wire           i_sd_miso,            // JA3 MISO (card DAT0)
+    output wire           o_sd_sclk             // JA4 SCLK
 );
 
     localparam int BLINK_FRAMES = 30;           // LD0 half period, in frames
+    localparam int ROM_ADR      = 17;           // Built-in ROM: 128 KB of block RAM
 
     //-----------------------------------------------------------------------------------
     // Clocks
@@ -83,6 +97,7 @@ module snes_zedboard_top
     logic [3:0]           r_rst_sr;
     logic [1:0][11:0]     r_pad_s;              // Buttons and switches, synchronised
     wire                  w_rst_n = r_rst_sr[3];
+    wire                  w_snes_rst_n;         // Released once the SD loader has finished
 
     always_ff @(posedge w_clk) begin
         if (i_btn_c || !w_locked) r_rst_sr <= '0;
@@ -117,17 +132,40 @@ module snes_zedboard_top
     end
 
     //-----------------------------------------------------------------------------------
+    // ROM from the SD card: after each reset (power-up or BTNC) the loader reads the card;
+    // the SNES starts when it has finished, with the card's ROM or, without one, as before
+    //-----------------------------------------------------------------------------------
+    wire                  w_rom_we, w_rom_hirom, w_sd_busy, w_sd_loaded, w_sd_none, w_sd_err;
+    wire  [ROM_ADR-1:0]   w_rom_wadr;
+    wire  [7:0]           w_rom_wdat;
+    wire  [2:0]           w_sd_err_code;
+
+    snes_sd_loader #(
+        .ADR_W      ( ROM_ADR       )
+    ) u_sd (
+        .i_clk      ( w_clk         ), .i_rst_n    ( w_rst_n       ),
+        .o_cs       ( o_sd_cs       ), .o_sclk     ( o_sd_sclk     ),
+        .o_mosi     ( o_sd_mosi     ), .i_miso     ( i_sd_miso     ),
+        .o_we       ( w_rom_we      ), .o_wadr     ( w_rom_wadr    ), .o_wdat ( w_rom_wdat ),
+        .o_hirom    ( w_rom_hirom   ), .o_busy     ( w_sd_busy     ),
+        .o_loaded   ( w_sd_loaded   ), .o_none     ( w_sd_none     ),
+        .o_err      ( w_sd_err      ), .o_err_code ( w_sd_err_code ));
+
+    assign w_snes_rst_n = w_rst_n && !w_sd_busy;
+
+    //-----------------------------------------------------------------------------------
     // The SNES
     //-----------------------------------------------------------------------------------
     wire                  w_frame, w_overrun, w_loading;
     wire  [4:0]           w_r, w_g, w_b;
 
     snes_board #(
+        .DEMO_ADR           ( ROM_ADR           ),
         .ROM_HEX            ( `SNES_ROM_HEX     )
     ) u_board (
         .i_clk              ( w_clk             ), // [I][1]   Master clock
         .i_clk2             ( w_clk2            ), // [I][1]   Twice the master clock
-        .i_rst_n            ( w_rst_n           ), // [I][1]   Reset active-low
+        .i_rst_n            ( w_snes_rst_n      ), // [I][1]   Reset active-low
         .o_hsync            ( o_vga_hs          ), // [O][1]
         .o_vsync            ( o_vga_vs          ), // [O][1]
         .o_r                ( w_r               ), // [O][5]
@@ -143,6 +181,10 @@ module snes_zedboard_top
         .o_frame            ( w_frame           ), // [O][1]
         .o_overrun          ( w_overrun         ), // [O][1]
         .o_loading          ( w_loading         ), // [O][1]
+        .i_rom_we           ( w_rom_we          ), // [I][1]   From the SD loader
+        .i_rom_wadr         ( w_rom_wadr        ), // [I][17]
+        .i_rom_wdat         ( w_rom_wdat        ), // [I][8]
+        .i_rom_hirom        ( w_rom_hirom       ), // [I][1]
         .i_rxd              ( 1'b1              ), // [I][1]   UART idle: no loads
         .o_txd              (                   ), // [O][1]
         .o_sd_clk           (                   ), // [O][1]   No SDRAM
@@ -177,7 +219,8 @@ module snes_zedboard_top
             end else
                 r_blink_cnt <= r_blink_cnt + 6'd1;
         end
-        o_led <= {w_locked, 5'b00000, w_overrun || w_loading, r_blink};
+        o_led <= {w_locked, w_sd_loaded, w_sd_none, w_sd_err ? w_sd_err_code : 3'b000,
+                  w_overrun, r_blink};
     end
 
 endmodule

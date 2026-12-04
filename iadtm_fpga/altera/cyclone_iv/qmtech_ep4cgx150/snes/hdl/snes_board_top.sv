@@ -173,6 +173,10 @@ module snes_board_top
         .o_frame            ( w_frame           ), // [O][1]   Frame toggle
         .o_overrun          ( w_overrun         ), // [O][1]   Line overrun
         .o_loading          ( w_loading         ), // [O][1]   Loading a ROM
+        .i_rom_we           ( 1'b0              ), // [I][1]   Built-in ROM: no writes
+        .i_rom_wadr         ( '0                ), // [I][15]
+        .i_rom_wdat         ( 8'h00             ), // [I][8]
+        .i_rom_hirom        ( 1'b0              ), // [I][1]   LoROM
         .i_rxd              ( I_UART_RXD        ), // [I][1]   UART in
         .o_txd              ( O_UART_TXD        ), // [O][1]   UART out
         .o_sd_clk           ( O_SD_CLK          ), // [O][1]   SDRAM clock
