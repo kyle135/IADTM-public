@@ -225,6 +225,9 @@ can be compared without mixing chip resources with board peripherals.
   Digilent USB-JTAG (J17); generated image is `build/zedboard.bit`
 - **Project image:** PL board shell: 1 Hz heartbeat, switch and button LEDs,
   640 x 480 VGA test patterns
+- **Other images:** [`snes/`](xilinx/zedboard_xc7z020/snes/README.md), the SNES
+  console on VGA with the buttons and switches as pad 1 (Hardware Verified,
+  2026-12-04)
 - **Hardware documents:** [platform README](xilinx/zedboard_xc7z020/README.md) and
   [`zedboard.xdc`](xilinx/zedboard_xc7z020/zedboard.xdc), from the ZedBoard master
   XDC

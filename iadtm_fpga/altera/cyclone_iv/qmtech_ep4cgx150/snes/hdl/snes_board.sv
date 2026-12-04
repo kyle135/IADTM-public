@@ -23,7 +23,9 @@ module snes_board
     //------------------------------------------//---------------------------------------
     parameter int          DEMO_ADR     = 15,   // Built-in ROM bytes, log 2
     parameter int          CLKS_PER_BIT = 23,   // UART: 21.477 MHz / 921,600 baud
-    parameter int          T_PU_US      = 200   // SDRAM power-up wait [us]
+    parameter int          T_PU_US      = 200,  // SDRAM power-up wait [us]
+    parameter              ROM_HEX      = ""    // Built-in ROM contents for $readmemh; empty:
+                                                // ram_init_file (Quartus) or the bench loads it
 )
 (   //------------------------------------------//---------------------------------------
     // Clocks and resets                        // Descriptions
@@ -83,6 +85,9 @@ module snes_board
     // Registered signals (flip-flop outputs)
     (* ramstyle = "M9K, no_rw_check", ram_init_file = "snes_rom.mif" *)
     logic [7:0]  r_rom [0:(1<<DEMO_ADR)-1];     // Built-in ROM
+    if (ROM_HEX != "") begin : g_rom_init      // Vivado and other tools without ram_init_file
+        initial $readmemh(ROM_HEX, r_rom);
+    end
     logic [7:0]  r_rom_q;
     (* ramstyle = "M9K, no_rw_check" *)
     logic [7:0]  r_sram [0:131071];             // Cartridge SRAM

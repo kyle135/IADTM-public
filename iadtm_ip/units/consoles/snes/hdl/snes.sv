@@ -82,7 +82,8 @@ module snes
     logic [23:0] w_dma_a_adr, w_bus_adr;
     logic        w_dma_a_rd, w_dma_a_wr, w_dma_b_rd, w_dma_b_wr;
     logic        w_bus_rd, w_bus_wr, w_cpu_cycle, w_cpu_wr_strobe, w_dma_re, w_dma_we;
-    logic [16:0] w_wram_adr, w_wram_rd_adr, r_wmadd;
+    logic [16:0] w_wram_adr, w_wram_rd_adr, w_wram_wr_adr, r_wmadd;
+    logic        w_wram_wr;
     logic [7:0]  w_b_adr, w_b_din;
     logic [7:0]  w_bb_dat;
     logic        w_bb_rd_own, w_bb_wr_own, w_b_rd_stb, r_brd_q;
@@ -124,10 +125,16 @@ module snes
     assign w_b_din     = w_wm_rd ? r_wram_q : w_bb_rd_own ? w_bb_dat : i_bbus_dat;
     assign w_wram_rd_adr = w_wm_rd ? r_wmadd : w_wram_adr;
 
+    // One write port: the $2180 port takes priority over a CPU or DMA write. Written as a
+    // single write so that tools infer one block RAM (Vivado made two write statements
+    // with different addresses into LUT RAM).
+    assign w_wram_wr     = (w_wm_wr_stb && w_wm_data) ||
+                           (w_wram_sel && (w_dma_busy ? w_dma_a_wr : w_cpu_wr_strobe));
+    assign w_wram_wr_adr = (w_wm_wr_stb && w_wm_data) ? r_wmadd : w_wram_adr;
+
     always_ff @(posedge i_clk) begin : WRAM
         r_wram_q <= r_wram[w_wram_rd_adr];
-        if (w_wm_wr_stb && w_wm_data) r_wram[r_wmadd] <= o_wdat;
-        else if (w_wram_sel && (w_dma_busy ? w_dma_a_wr : w_cpu_wr_strobe)) r_wram[w_wram_adr] <= o_wdat;
+        if (w_wram_wr) r_wram[w_wram_wr_adr] <= o_wdat;
     end : WRAM
 
     // The CPU's read data is registered, so it needs one clock with the CPU's address back on
