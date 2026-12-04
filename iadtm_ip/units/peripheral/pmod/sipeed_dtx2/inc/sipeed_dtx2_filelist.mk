@@ -14,4 +14,6 @@ ALL_VERILOG_INCLUDE += \
 #----------------------------------------------------------------------------------------
 # Specify Verilog HDL Files
 ALL_VERILOG_HDL_FILES += \
-	$(SIPEED_DTX2_HDL_DIRECTORY)/dtx2_demo.v
+	$(SIPEED_DTX2_HDL_DIRECTORY)/dtx2_demo.v \
+	$(SIPEED_DTX2_HDL_DIRECTORY)/dtx2_mux.sv \
+	$(SIPEED_DTX2_HDL_DIRECTORY)/dtx2_zedboard.sv

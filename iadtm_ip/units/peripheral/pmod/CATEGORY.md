@@ -6,16 +6,18 @@ has its own file list (`inc/`), constraints (`syn/`), build entry point, and
 README. Most also own their RTL (`hdl/`). The two Sipeed units reuse the RTL of
 their iCESugar counterparts (see their `NO_HDL.md`).
 
-Each top runs from a 50 MHz `mclk` and drives the Digilent Basys 2's switches,
-buttons, LEDs, and seven-segment display. Apart from `sipeed_dvi`, which needs a
+Each Basys 2 top runs from a 50 MHz `mclk` and drives the Digilent Basys 2's
+switches, buttons, LEDs, and seven-segment display. `sipeed_dtx2` also has a
+ZedBoard (Zynq-7000) top, and `sipeed_btn4` is ZedBoard-only; both run at 100 MHz
+and build with `make xilinx_bit` (Vivado) and load with `make xilinx_program`. Apart from `sipeed_dvi`, which needs a
 DCM and ODDR2 cells for its 250 Mbit/s outputs, the RTL uses no vendor
-primitives. The only constraints so far are for the Basys 2
-(`syn/<unit>_basys2.ucf`), and
-`make xilinx_ise_synth` targets its XC3S100E-4CP132. Only `iCESugar_microphone` has a
+primitives. Basys 2 constraints are `syn/<unit>_basys2.ucf`, and
+`make xilinx_ise_synth` targets its XC3S100E-4CP132; ZedBoard constraints are
+`syn/<top>_zedboard.xdc`. Only `iCESugar_microphone` has a
 checked-in simulation bench. 🔌 marks a unit that has worked on the board; each unit's README records its
 hardware results.
 
-| Unit | Add-on module | Basys 2 header |
+| Unit | Add-on module | Header (Basys 2 unless noted) |
 | --- | --- | --- |
 | [`uart_echo`](uart_echo/README.md) | CP2102 USB-to-TTL serial adapter | JA1-JA2 |
 | [`ch376_writer`](ch376_writer/README.md) | CH376S USB host module (writes a file to a FAT flash drive) | JB1-JB2 |
@@ -28,7 +30,8 @@ hardware results.
 | [`digilent_kypd`](digilent_kypd/README.md) | Digilent PmodKYPD (16-key hex keypad), a 12-pin Pmod | JA (top row), JB (bottom row, jumper wires) |
 | [`iCESugar_led8`](iCESugar_led8/README.md) 🔌 | iCESugar PMOD-LED v1.1 (eight LEDs), a 12-pin Pmod | JA (row 1), JB (row 2, jumper wires) |
 | [`sipeed_led8`](sipeed_led8/README.md) 🔌 | Sipeed PMOD_LEDx8 (eight LEDs), a 12-pin Pmod; RTL from `iCESugar_led8` | JA (row L7..L1), JB (row L8..L2, jumper wires) |
-| [`sipeed_dtx2`](sipeed_dtx2/README.md) | Sipeed PMOD-DTx2 (two-digit 7-segment display), a 12-pin Pmod | JA (row G D A SEL), JB (row F E B C, jumper wires) |
+| [`sipeed_dtx2`](sipeed_dtx2/README.md) 🔌 | Sipeed PMOD-DTx2 (two-digit 7-segment display), a 12-pin Pmod; 🔌 on the ZedBoard (pin order found on the board) | Basys 2: JA, JB (jumper wires); ZedBoard: JA |
+| [`sipeed_btn4`](sipeed_btn4/README.md) 🔌 | Sipeed Tang PMOD-BTN (four keys); a PMOD-DTx2 is its display | ZedBoard: JB (keys), JA (DTx2) |
 | [`sipeed_dvi`](sipeed_dvi/README.md) | Sipeed PMOD DVI (HDMI connector; 640x480 over four TMDS pairs at 250 Mbit/s), a 12-pin Pmod | JA (row D2N..CKN), JB (row D2P..CKP); both rows by equal-length jumpers |
 | [`sipeed_sd_reader`](sipeed_sd_reader/README.md) | Sipeed PMOD_TF-CARD (microSD in SPI mode, read only); RTL and pins from the iCESugar SD reader | JD1-JD4 (jumper wires) |
 

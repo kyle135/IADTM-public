@@ -357,7 +357,7 @@ C_FILES           ?= $(ALL_C_FILES)
 	verilator_all questa_all xilinx_all vcs_all vcs_gui synthesize_design \
 		librelane_inputs librelane_prepare librelane_synth librelane clean_librelane \
 		xilinx_synth xilinx_ise_synth xilinx_ise_bit xilinx_ise_program altera_synth fpga_synth clean_fpga_synth \
-		xilinx_impl altera_impl ice40_impl fpga_impl clean_fpga_impl \
+		xilinx_impl xilinx_bit xilinx_program altera_impl ice40_impl fpga_impl clean_fpga_impl \
 		verilator_uvm_smoke layout \
         rdl-regblock rdl-header rdl-html rdl-ipxact rdl-all rdl-clean
 
@@ -716,6 +716,26 @@ xilinx_impl:
 			-tclargs $(XILINX_IMPL_TOP) $(XILINX_IMPL_PART) sources.f includes.f \
 				$(abspath $(XILINX_IMPL_XDC)) $(XILINX_SYNTH_DEFINES) ); \
 	fi
+
+# xilinx_bit runs xilinx_impl and writes $(XILINX_IMPL_DIR)/<top>/<top>.bit when timing
+# is met; the unit's XILINX_IMPL_XDC must then place every I/O, as a board XDC does.
+# xilinx_program loads that bitstream over JTAG (Vivado hardware manager; hw_server at
+# XILINX_PROGRAM_HW_SERVER) into the device matching XILINX_IMPL_PART.
+XILINX_PROGRAM_SCRIPT    ?= $(IADTM_IP_DIRECTORY)/tools/run_xilinx_program.tcl
+XILINX_PROGRAM_HW_SERVER ?= localhost:3121
+
+xilinx_bit: export XILINX_IMPL_BIT := 1
+xilinx_bit: xilinx_impl
+
+xilinx_program:
+	@test -f $(XILINX_IMPL_DIR)/$(XILINX_IMPL_TOP)/$(XILINX_IMPL_TOP).bit || { \
+		echo "[xilinx_program] ERROR: no $(XILINX_IMPL_DIR)/$(XILINX_IMPL_TOP)/$(XILINX_IMPL_TOP).bit; run make xilinx_bit." 1>&2; \
+		exit 1; \
+	}
+	cd $(XILINX_IMPL_DIR)/$(XILINX_IMPL_TOP) && $(XILINX_SYNTH_VIVADO) \
+		-mode batch -nojournal -notrace -log $(XILINX_IMPL_TOP)_program.log \
+		-source $(XILINX_PROGRAM_SCRIPT) \
+		-tclargs $(XILINX_IMPL_TOP).bit $(XILINX_IMPL_PART) $(XILINX_PROGRAM_HW_SERVER)
 
 altera_impl:
 	$(call check_fpga_synth_inputs,altera_impl,$(ALTERA_IMPL_TOP))

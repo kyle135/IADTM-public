@@ -134,3 +134,20 @@ foreach line [split [read $handle] "\n"] {
     }
 }
 close $handle
+
+# xilinx_bit sets XILINX_IMPL_BIT: write <top>.bit, but only when setup and hold are
+# met, so a bitstream beside the reports always met timing. The XDC must then place
+# every I/O (PACKAGE_PIN and IOSTANDARD); write_bitstream refuses unplaced ports.
+if {[info exists ::env(XILINX_IMPL_BIT)] && $::env(XILINX_IMPL_BIT) ni {"" 0}} {
+    set wns [get_property SLACK [get_timing_paths -setup -max_paths 1 -nworst 1]]
+    set whs [get_property SLACK [get_timing_paths -hold  -max_paths 1 -nworst 1]]
+    if {$wns eq "" || $whs eq ""} {
+        error "\[xilinx_bit\] no timed paths; check the create_clock in the XDC"
+    }
+    if {$wns < 0 || $whs < 0} {
+        error "\[xilinx_bit\] timing not met (setup $wns ns, hold $whs ns); no bitstream written"
+    }
+    report_drc -file ${top}_drc.rpt
+    write_bitstream -force ${top}.bit
+    puts "\[xilinx_bit\] wrote [file normalize ${top}.bit]"
+}

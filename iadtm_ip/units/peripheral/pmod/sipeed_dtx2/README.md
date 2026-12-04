@@ -1,10 +1,13 @@
-# sipeed_dtx2: Basys 2 Two-Digit Display with a Sipeed PMOD-DTx2
+# sipeed_dtx2: Two-Digit Display with a Sipeed PMOD-DTx2 (Basys 2, ZedBoard)
 
 > **Repository tracker:** Task status, category, and priority are maintained in the
 > [central issue index](../../../../../ISSUES.md).
 
-A test design for the Digilent **Basys 2** (Spartan-3E) FPGA board that drives
-a Sipeed **PMOD-DTx2**, a two-digit 7-segment display module. It shows the
+Test designs that drive a Sipeed **PMOD-DTx2**, a two-digit 7-segment display
+module: `dtx2_demo` for the Digilent **Basys 2** (Spartan-3E) and `dtx2_zedboard`
+for the Avnet/Digilent **ZedBoard** (Zynq-7000), which shares its digit multiplexer,
+`dtx2_mux`, with other designs ([`sipeed_btn4`](../sipeed_btn4/README.md)). The
+Basys 2 design is described first. It shows the
 switches in hex, a decimal counter, a segment-by-segment wiring check, or
 "88". The Basys 2's own display shows a copy, so you can compare the two.
 
@@ -21,7 +24,10 @@ Photos: Sipeed wiki, MIT License. See [`doc/media/SOURCES.md`](doc/media/SOURCES
 | File | Purpose |
 |---|---|
 | `doc/media/` | Photos of the module, front and back (Sipeed wiki, MIT License; see `SOURCES.md`) |
-| `hdl/dtx2_demo.v` | Top module: mode button, digit multiplexing, glyphs, board display |
+| `hdl/dtx2_demo.v` | Basys 2 top: mode button, digit multiplexing, glyphs, board display |
+| `hdl/dtx2_mux.sv` | Reusable digit multiplexer (SEL switching, blanking, hold-one-digit) |
+| `hdl/dtx2_zedboard.sv` | ZedBoard top: raw pin mode, hex, count, segment walk, "88" |
+| `syn/dtx2_zedboard.xdc` | ZedBoard pin constraints, module on JA (pin order found on the board) |
 | `syn/dtx2_demo_basys2.ucf` | Basys 2 pin constraints: clock, BTN0, switches, the module on JA and JB, LEDs, 7-segment |
 | `inc/sipeed_dtx2_filelist.mk`, `Makefile` | Repository build entry point (`make xilinx_ise_synth`) |
 | `README.md` | This file |
@@ -43,7 +49,9 @@ From the module's silkscreen and Sipeed's `pmod_digitalTube-2bit` example:
 - **SEL** picks the digit: **high lights the left (tens) digit**, low lights
   the right one. To show two different digits, the FPGA switches SEL back and
   forth and changes the segments to match. This is called multiplexing.
-- **Labels:** the back of the board names every pin. Read from the signal
+- **Labels:** the back of the board names every pin. **On the ZedBoard the
+  pins did not follow these labels** (see [ZedBoard](#zedboard)); map the pins on
+  your board before trusting them. Read from the signal
   end, the two rows are:
 
 ```
@@ -157,6 +165,50 @@ wire in the wrong place.
   display, because both are common anode and both have A on bit 0.
 - **Mode button:** BTN0 is sampled every 10 ms, which debounces it.
 
+## ZedBoard
+
+`dtx2_zedboard` runs at 100 MHz on the ZedBoard with the module plugged straight
+into **JA** (both rows; the ZedBoard's Pmod headers are 2 x 6).
+
+```
+make xilinx_bit       # Vivado: synthesis, place and route, timing gate, bitstream
+make xilinx_program   # load .xilinx_impl/dtx2_zedboard/dtx2_zedboard.bit over JTAG (J17)
+```
+
+### Pin order (found on the board)
+
+The silkscreen order gave a scrambled display. In the design's raw mode each
+switch drives one pin, and the pins were mapped one at a time (2026-12-04):
+
+| ZedBoard | JA1 | JA2 | JA3 | JA4 | JA7 | JA8 | JA9 | JA10 |
+|---|---|---|---|---|---|---|---|---|
+| Module signal | C | B | E | F | G | A | D | SEL |
+
+**SEL low lights the left digit** (`dtx2_mux` `SEL_LEFT = 0`), the opposite of
+Sipeed's Tang example ("SEL high = tens digit"). Both digits light from JA
+(brightness not compared).
+
+### Controls
+
+BTNU steps the mode; LD7-LD5 show the mode number. BTNC resets to mode 0.
+
+| Mode | Module shows |
+|---|---|
+| 0 raw | No multiplexing: SW7 sets the SEL pin's level (down = left digit), SW6-SW0 drive G-A (up = on) |
+| 1 hex | SW7-SW4 on the left digit, SW3-SW0 on the right |
+| 2 count | 00 to 99, four steps a second |
+| 3 walk | Segments A to G one at a time on both digits |
+| 4 all on | `88` |
+
+BTNL / BTNR held: left / right digit only (modes 1-4). LD4-LD0 mirror SW4-SW0.
+
+### Result
+
+**Hardware Verified (🔌), 2026-12-04** on the ZedBoard (XC7Z020-1CLG484C, Vivado
+2024.2, timing met at 100 MHz): with the pin order above, raw mode lights each
+segment and digit as expected and the multiplexed modes display correctly on both
+digits.
+
 ## Troubleshooting
 
 | Symptom | Likely cause |
@@ -195,3 +247,8 @@ wire in the wrong place.
   one transistor (Sipeed's photo), so it most likely switches the right digit
   through it and powers the left digit straight from the SEL pin. Every Basys 2
   Pmod pin has a series protection resistor, which limits that current.
+  *Later finding (2026-12-04):* on the ZedBoard the module's pins did not follow
+  the silkscreen, and SEL low lit the left digit; both digits light there. The Basys 2 result is more likely the same pin-order mistake than a
+  current limit. `syn/dtx2_demo_basys2.ucf` is unchanged until the module is
+  re-mapped on the Basys 2 (raw-mode style), since which row plugs straight in
+  there depends on how it was wired.

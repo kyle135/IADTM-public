@@ -247,7 +247,8 @@ Whole-system recreations built on the CPU cores above. Board images live under `
     * ✅🔌 [iCESugar_led8](units/peripheral/pmod/iCESugar_led8/README.md) — **Hardware Verified** on the Basys 2, 2026-11-16: iCESugar PMOD-LED patterns
     * ✅🔌 [iCESugar_microphone](units/peripheral/pmod/iCESugar_microphone/README.md) — **Hardware Verified** on the Basys 2, 2026-12-02: MuseLab PMOD-Microphone v1.0 (I2S) sound-level meter on the LEDs and 7-segment display, with a reusable `i2s_mic_rx`; Timing Closed with ISE 14.7 (203 / 960 slices, 50 MHz); the first Pmod unit with a bench (passes under Icarus Verilog)
     * ✅ [iCESugar_sd_reader](units/peripheral/pmod/iCESugar_sd_reader/README.md) — reads block 0 of an SD card (iCESugar PMOD-SDCARD)
-    * ✅ [sipeed_dtx2](units/peripheral/pmod/sipeed_dtx2/README.md) — Sipeed PMOD-DTx2 two-digit display
+    * ✅🔌 [sipeed_btn4](units/peripheral/pmod/sipeed_btn4/README.md) — **Hardware Verified** on the ZedBoard, 2026-12-04: Sipeed Tang PMOD-BTN key test (keys on JB1, JB2, JB9, JB10), shown on a PMOD-DTx2; Vivado 2024.2, timing met at 100 MHz
+    * ✅🔌 [sipeed_dtx2](units/peripheral/pmod/sipeed_dtx2/README.md) — **Hardware Verified** on the ZedBoard, 2026-12-04: Sipeed PMOD-DTx2 two-digit display (pin order and SEL polarity found on the board; reusable `dtx2_mux`). The Basys 2 run (2026-11-15) lit only one digit
     * ✅ [sipeed_dvi](units/peripheral/pmod/sipeed_dvi/README.md) — 640×480 test patterns over HDMI through a Sipeed PMOD DVI (DCM + ODDR2, reuses `display/dvi`'s TMDS encoder)
     * ✅🔌 [sipeed_led8](units/peripheral/pmod/sipeed_led8/README.md) — **Hardware Verified** on the Basys 2, 2026-11-16: Sipeed PMOD_LEDx8 patterns (RTL shared with `iCESugar_led8`)
     * ✅ [sipeed_sd_reader](units/peripheral/pmod/sipeed_sd_reader/README.md) — SD block reader on a Sipeed PMOD_TF-CARD (RTL shared with `iCESugar_sd_reader`)
