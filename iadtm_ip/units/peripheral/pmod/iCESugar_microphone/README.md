@@ -239,8 +239,11 @@ give the same LED bar (`00`, `01`, `7F`) from both.
 
 ISE 14.7 (`make xilinx_ise_bit`, 2026-12-02) for the XC3S100E-4CP132: **203 / 960
 slices (21%)**, 239 flip-flops, 358 LUTs at synthesis; no block RAM or
-multipliers; all constraints met at 50 MHz (XST estimate 66.4 MHz). The image runs
-on the Basys 2: the LED bar and the display follow sound at the mic.
+multipliers; all constraints met at 50 MHz (XST estimate 66.4 MHz).
+
+**Hardware Verified (🔌), 2026-12-02** on the Basys 2 (XC3S100E-4CP132), wired as
+above: the LED bar and the display follow sound at the mic. Recorded in the
+[FPGA hardware test log](../../../../README.md#fpga-hardware-test-log).
 
 XST 14.7 needed three source changes, each found on the board or in its report:
 
