@@ -82,10 +82,6 @@ and JB4, so the UCF uses **C5** for LDAC.
      pin1    pin2    pin3    pin4    pin5    pin6
 ```
 
-> **Sharing JB with [ch376_writer](../ch376_writer/README.md):** the CH376S
-> design also uses JB1 and JB2. If you want both connected at once, move one of them to another header
-> and update its `.ucf`.
-
 ## Notes on safety
 
 - Everything is 3.3 V logic. The PmodDA3 runs from the Pmod's 3.3 V supply,

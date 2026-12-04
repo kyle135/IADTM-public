@@ -213,19 +213,16 @@ PASS	verilator_all	iadtm_ip/units/memory/simple_dual_port_memory	60	[TEST] PASSE
 PASS	verilator_all	iadtm_ip/units/memory/true_dual_port_memory	62	[TEST] PASSED
 NO_BENCH	verilator_all	iadtm_ip/units/memory/zbt_sram_controller	0	no module zbt_sram_controller_tb
 PASS	verilator_all	iadtm_ip/units/peripheral/i2c	60	[i2c_master_tb] SIMULATION PASS
-NO_BENCH	verilator_all	iadtm_ip/units/peripheral/pmod/ch376_writer	0	no module ch376_writer_tb
 NO_BENCH	verilator_all	iadtm_ip/units/peripheral/pmod/digilent_da3_wavegen	0	no module da3_wavegen_tb
 NO_BENCH	verilator_all	iadtm_ip/units/peripheral/pmod/digilent_da4_wavegen	0	no module da4_wavegen_tb
 NO_BENCH	verilator_all	iadtm_ip/units/peripheral/pmod/digilent_kypd	0	no module kypd_demo_tb
 NO_BENCH	verilator_all	iadtm_ip/units/peripheral/pmod/digilent_oledrgb	0	no module oledrgb_demo_tb
 NO_BENCH	verilator_all	iadtm_ip/units/peripheral/pmod/iCESugar_led8	0	no module led8_demo_tb
 NO_BENCH	verilator_all	iadtm_ip/units/peripheral/pmod/iCESugar_sd_reader	0	no module sd_reader_tb
-NO_BENCH	verilator_all	iadtm_ip/units/peripheral/pmod/joystick_xy	0	no module joystick_xy_tb
 NO_BENCH	verilator_all	iadtm_ip/units/peripheral/pmod/sipeed_dtx2	0	no module dtx2_demo_tb
 NO_BENCH	verilator_all	iadtm_ip/units/peripheral/pmod/sipeed_dvi	0	no module dvi_demo_tb
 NO_BENCH	verilator_all	iadtm_ip/units/peripheral/pmod/sipeed_led8	0	no module led8_demo_tb
 NO_BENCH	verilator_all	iadtm_ip/units/peripheral/pmod/sipeed_sd_reader	0	no module sd_zedboard_tb
-NO_BENCH	verilator_all	iadtm_ip/units/peripheral/pmod/uart_echo	0	no module uart_echo_tb
 PASS	verilator_all	iadtm_ip/units/peripheral/sdram	63	[sdram_hy57v641620_controller_tb] SIMULATION PASS
 PASS	verilator_all	iadtm_ip/units/peripheral/spi	70	[spi_master_tb] SIMULATION PASS
 NO_BENCH	verilator_all	iadtm_ip/units/peripheral/sysace	0	no module sysace_mpu_controller_tb

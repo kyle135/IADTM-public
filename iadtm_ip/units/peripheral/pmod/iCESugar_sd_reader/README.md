@@ -123,9 +123,9 @@ so it **can't plug straight in**. Use six jumper wires to Pmod header **JD**:
      pin1   pin2   pin3   pin4   pin5   pin6
 ```
 
-> **Sharing JD with [joystick_xy](../joystick_xy/README.md):** the joystick design also uses JD
-> (JD1 for its button, plus JD5/JD6 for power). If you want both wired up at
-> once, move one of them to a free header and update its `.ucf`.
+> **Sharing JD with [iCESugar_microphone](../iCESugar_microphone/README.md):** the
+> microphone design also uses JD. If you want both wired up at once, move one of
+> them to a free header and update its `.ucf`.
 
 ## Notes on safety
 

@@ -19,10 +19,7 @@ hardware results.
 
 | Unit | Add-on module | Header (Basys 2 unless noted) |
 | --- | --- | --- |
-| [`uart_echo`](uart_echo/README.md) | CP2102 USB-to-TTL serial adapter | JA1-JA2 |
-| [`ch376_writer`](ch376_writer/README.md) | CH376S USB host module (writes a file to a FAT flash drive) | JB1-JB2 |
 | [`digilent_da3_wavegen`](digilent_da3_wavegen/README.md) | Digilent PmodDA3 (AD5541A 16-bit DAC) | JB (plugs in) |
-| [`joystick_xy`](joystick_xy/README.md) | KY-023 joystick through a Digilent Pmod AD1 (AD7476A ADCs) | JC (Pmod AD1), JD1 (button) |
 | [`iCESugar_sd_reader`](iCESugar_sd_reader/README.md) | iCESugar PMOD-SDCARD (SD card in SPI mode, read only) | JD1-JD4 |
 | [`iCESugar_microphone`](iCESugar_microphone/README.md) 🔌 | MuseLab PMOD-Microphone v1.0 (MSM261S4030H0R, I2S), a 12-pin Pmod | JD (signal row), JC (power row, optional) |
 | [`digilent_oledrgb`](digilent_oledrgb/README.md) 🔌 | Digilent Pmod OLEDrgb (96 x 64 RGB OLED, SSD1331), a 12-pin Pmod | JA (top row), JB (bottom row, jumper wires) |
@@ -40,10 +37,8 @@ Schematics for modules that have no unit of their own yet are in [`doc/`](doc/):
 VGA module the QMTECH EP4CGX150 carrier uses). Each unit keeps its own module's
 documents in its `doc/` folder.
 
-`ch376_writer` and `da3_wavegen` both use JB, and `joystick_xy` and `sd_reader`
-both use JD, as does `iCESugar_microphone`. `digilent_oledrgb`, `digilent_kypd`,
-`iCESugar_led8`, `sipeed_led8`, `sipeed_dtx2` and `sipeed_dvi` all use JA and JB (with the same jumper
-wiring), so they overlap each other, `uart_echo`,
-`ch376_writer` and `da3_wavegen`. `digilent_da4_wavegen` and `joystick_xy` both
-use JC. To wire two of them at once, move one to a free header and edit its
+On the Basys 2, `sd_reader` and `iCESugar_microphone` both use JD.
+`digilent_oledrgb`, `digilent_kypd`, `iCESugar_led8`, `sipeed_led8`, `sipeed_dtx2` and
+`sipeed_dvi` all use JA and JB (with the same jumper wiring), so they overlap each other
+and `da3_wavegen`. To wire two of them at once, move one to a free header and edit its
 UCF.

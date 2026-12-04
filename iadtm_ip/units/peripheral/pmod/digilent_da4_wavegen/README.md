@@ -64,10 +64,6 @@ header, **J2**. Check the module's silkscreen or Digilent's reference manual
 for which J2 pin carries which channel. The staircase mode below also
 identifies each channel with a multimeter.
 
-> **Sharing JC with [joystick_xy](../joystick_xy/README.md):** the joystick
-> design uses JC for its Pmod AD1. Only one of the two can be plugged in at a
-> time.
-
 ## Notes on safety
 
 - Everything is 3.3 V logic, powered from the Basys 2's Pmod supply.

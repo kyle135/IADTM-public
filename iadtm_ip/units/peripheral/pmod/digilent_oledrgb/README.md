@@ -81,10 +81,8 @@ row.
 | 11 | GND | JB5 | — | — |
 | 12 | VCC | JB6 (3.3 V) | — | — |
 
-> **Sharing headers:** [uart_echo](../uart_echo/README.md) uses JA1–JA2, and
-> [ch376_writer](../ch376_writer/README.md) and the DA3 function generator use
-> JB. Only one of them can be wired at a time unless you move one to a free
-> header and edit its `.ucf`.
+> **Sharing headers:** the DA3 function generator uses JB. Only one of them can
+> be wired at a time unless you move one to a free header and edit its `.ucf`.
 
 ## Notes on safety
 

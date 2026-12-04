@@ -237,9 +237,6 @@ Whole-system recreations built on the CPU cores above. Board images live under `
   * ✅ [uart](units/peripheral/uart/README.md)
   * 🚧 [omdazz_vga_sdcard](units/peripheral/omdazz_vga_sdcard/README.md) — OMDAZZ VGA (RGB565 ladder) & microSD module on the RZRD EP4CE6 through the OMDAZZ adapter: header map and JTAG pin-coupling scan; green and one 5-bit channel measured, the rest of the mapping open (`BUG-053`)
   * ✅ [pmod](units/peripheral/pmod/CATEGORY.md) — Basys 2 (XC3S100E) demos for add-on Pmod modules. Each unit below is **Timing Closed** with ISE 14.7 against its Basys 2 UCF (full flow rebuilt 2026-11-15) unless marked otherwise.
-    * ✅ [uart_echo](units/peripheral/pmod/uart_echo/README.md) — CP2102 USB-serial echo
-    * ✅ [ch376_writer](units/peripheral/pmod/ch376_writer/README.md) — writes a file to a USB flash drive through a CH376S
-    * ✅ [joystick_xy](units/peripheral/pmod/joystick_xy/README.md) — KY-023 joystick through a Pmod AD1
     * ✅ [digilent_da3_wavegen](units/peripheral/pmod/digilent_da3_wavegen/README.md) — PmodDA3 function generator
     * ✅ [digilent_da4_wavegen](units/peripheral/pmod/digilent_da4_wavegen/README.md) — Pmod DA4 eight-channel signal generator
     * ✅🔌 [digilent_kypd](units/peripheral/pmod/digilent_kypd/README.md) — **Hardware Verified** on the ZedBoard, 2026-12-04: PmodKYPD hex keypad reader in JA, LEDs show the key (keys 0-7 checked; 1 and 4 on this keypad need a hard press); Vivado 2024.2, timing met at 100 MHz

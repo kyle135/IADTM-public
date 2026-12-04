@@ -96,7 +96,6 @@ for either module:
 | 12 | VCC | | JB6 (3.3 V) | — | — |
 
 > **Sharing headers:** JA and JB are also used by
-> [uart_echo](../uart_echo/README.md), [ch376_writer](../ch376_writer/README.md),
 > the DA3 function generator and the OLEDrgb demo. The
 > [Pmod DA4](../digilent_da4_wavegen/README.md) on JC can stay plugged in.
 
