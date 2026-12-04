@@ -97,8 +97,7 @@ design uses JC.
 > with the board unpowered, a multimeter shows continuity from pin 6 to pin 7
 > (both 3V3).
 
-> **Sharing JD:** [iCESugar_sd_reader](../iCESugar_sd_reader/README.md),
-> [sipeed_sd_reader](../sipeed_sd_reader/README.md) and
+> **Sharing JD:** [iCESugar_sd_reader](../iCESugar_sd_reader/README.md) and
 > [joystick_xy](../joystick_xy/README.md) also use JD. To wire two at once, move
 > one to a free header and edit its `.ucf`.
 

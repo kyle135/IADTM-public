@@ -36,6 +36,15 @@ if {$device eq ""} {
 current_hw_device $device
 refresh_hw_device -update_hw_probes false $device
 set_property PROGRAM.FILE $bit_file $device
+# A probe file beside the bitstream (debug cores, written by xilinx_bit) is loaded too.
+set ltx_file "[file rootname $bit_file].ltx"
+if {[file isfile $ltx_file]} {
+    set_property PROBES.FILE $ltx_file $device
+    set_property FULL_PROBES.FILE $ltx_file $device
+} else {
+    set_property PROBES.FILE {} $device
+    set_property FULL_PROBES.FILE {} $device
+}
 program_hw_devices $device
 refresh_hw_device -update_hw_probes false $device
 puts "\[xilinx_program\] programmed $device with $bit_file"

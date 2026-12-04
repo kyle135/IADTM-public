@@ -75,6 +75,13 @@ foreach define $defines {
 }
 {*}$command
 
+# XILINX_IMPL_DEBUG_TCL: a script sourced after synthesis, before opt_design, that adds
+# debug cores (create_debug_core, connect_debug_port) to the synthesized netlist. With
+# xilinx_bit the probe file <top>.ltx is written beside <top>.bit.
+if {[info exists ::env(XILINX_IMPL_DEBUG_TCL)] && $::env(XILINX_IMPL_DEBUG_TCL) ne ""} {
+    source $::env(XILINX_IMPL_DEBUG_TCL)
+}
+
 opt_design
 place_design
 phys_opt_design
@@ -150,4 +157,9 @@ if {[info exists ::env(XILINX_IMPL_BIT)] && $::env(XILINX_IMPL_BIT) ni {"" 0}} {
     report_drc -file ${top}_drc.rpt
     write_bitstream -force ${top}.bit
     puts "\[xilinx_bit\] wrote [file normalize ${top}.bit]"
+    file delete -force ${top}.ltx
+    if {[llength [get_debug_cores -quiet]]} {
+        write_debug_probes -force ${top}.ltx
+        puts "\[xilinx_bit\] wrote [file normalize ${top}.ltx]"
+    }
 }

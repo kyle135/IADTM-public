@@ -17,4 +17,6 @@ ALL_VERILOG_INCLUDE += \
 # Specify Verilog HDL Files
 ALL_VERILOG_HDL_FILES += \
 	$(SIPEED_SD_READER_SHARED_HDL)/sd_reader.v \
-	$(SIPEED_SD_READER_SHARED_HDL)/spi_byte.v
+	$(SIPEED_SD_READER_SHARED_HDL)/spi_byte.v \
+	$(abspath $(SIPEED_SD_READER_DIRECTORY)/../sipeed_dtx2/hdl)/dtx2_mux.sv \
+	$(SIPEED_SD_READER_HDL_DIRECTORY)/sd_zedboard.sv

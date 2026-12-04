@@ -1,20 +1,17 @@
-# sipeed_sd_reader: Basys 2 SD Card Reader with a Sipeed PMOD_TF-CARD
+# sipeed_sd_reader: ZedBoard SD Card Reader with a Sipeed PMOD_TF-CARD
 
 > **Repository tracker:** Task status, category, and priority are maintained in the
 > [central issue index](../../../../../ISSUES.md).
 
-The [iCESugar_sd_reader](../iCESugar_sd_reader/README.md) design, wired to a
-Sipeed **PMOD_TF-CARD** (microSD) module. It reads block 0 of the card in SPI
-mode and shows it on the 7-segment display. It is **read only**: nothing is
-ever written to the card.
+Reads block 0 of a microSD card in SPI mode through a Sipeed **PMOD_TF-CARD**
+plugged into the ZedBoard's JC, and shows it on a Sipeed PMOD-DTx2 in JA. It
+is **read only**: nothing is ever written to the card.
 
-This unit has no RTL of its own: its file list uses
-`../iCESugar_sd_reader/hdl/sd_reader.v` and `spi_byte.v`. The FPGA pins are also
-the same as in the iCESugar version, so **the same bitstream works for both
-modules**. Only the module end of the wires changes.
+`hdl/sd_zedboard.sv` wraps `sd_reader` and `spi_byte` from
+[iCESugar_sd_reader](../iCESugar_sd_reader/README.md) with a 50 MHz clock, a
+search for the module's pin order, the DTx2 display and logic analyser taps.
 
-For how to use it (BTN0 to read, `55AA` on success, the switches, the error
-codes), see the [iCESugar_sd_reader README](../iCESugar_sd_reader/README.md).
+**Hardware Verified on the ZedBoard** (2026-12-04): block 0 read, `55AA` shown.
 
 ## Pictures
 
@@ -28,15 +25,16 @@ Photos: Sipeed wiki, MIT License. See [`doc/media/SOURCES.md`](doc/media/SOURCES
 
 | File | Purpose |
 |---|---|
-| `doc/media/` | Photos of the module, front and back (Sipeed wiki, MIT License; see `SOURCES.md`) |
-| `syn/sd_reader_sipeed_basys2.ucf` | Basys 2 pin constraints. Identical pins to the iCESugar version, with comments naming the Sipeed labels. |
-| `inc/sipeed_sd_reader_filelist.mk`, `Makefile` | Repository build entry point (`make xilinx_ise_synth`). The file list points at `../iCESugar_sd_reader/hdl`. |
-| `NO_HDL.md` | Says where the RTL lives |
+| `hdl/sd_zedboard.sv` | ZedBoard top: 50 MHz MMCM, pin search on JC, `sd_reader`, DTx2 display, logic analyser taps |
+| `syn/sd_zedboard.xdc` | ZedBoard pins: GCLK, buttons, switches, LEDs, DTx2 on JA, the module on JC (pull-ups on) |
+| `syn/sd_zedboard_debug.tcl` | Adds an ILA on the `r_dbg_*` taps (`make xilinx_bit ILA=1`) |
+| `inc/sipeed_sd_reader_filelist.mk`, `Makefile` | Build entry point: `make xilinx_bit`, `make xilinx_program`. The file list points at `../iCESugar_sd_reader/hdl` and `../sipeed_dtx2/hdl/dtx2_mux.sv`. |
+| `doc/media/` | Photos of the module (Sipeed wiki, MIT License; see `SOURCES.md`) |
 | `README.md` | This file |
 
 ## The module
 
-The back of the module names every pin. With the header at the top, the two
+The back of the module labels every pin. With the header at the top, the two
 rows read:
 
 ```
@@ -44,86 +42,127 @@ rows read:
    D2   CMD  D0   D1   GND  3V3
 ```
 
-- **D0–D3, CMD, CLK:** the card's data, command and clock lines.
-- **DET:** the card-detect switch.
-- **NC:** not connected.
-
 These labels match the pins Sipeed's Tang Primer 25K NES example uses for this
 module (`sd_clk`, `sd_cmd`, `sd_dat0`–`sd_dat3`).
 
-In SPI mode, four of the card's pins take on new jobs:
+> **The labels did not match on the board.** In the ZedBoard's JC the signals
+> came out in the standard Pmod SD order by position: pin 1 CS, pin 2 MOSI,
+> pin 3 MISO, pin 4 SCLK (top row, pin 1 at the end away from GND and 3V3). The
+> row above says D3, CLK, NC, DET. The same happened with the
+> [PMOD-DTx2](../sipeed_dtx2/README.md). Go by position, not by label.
 
-| Module label | SD name | SPI role |
-|---|---|---|
-| D3 | DAT3 | **CS** (chip select) |
-| CLK | CLK | **SCLK** |
-| CMD | CMD | **MOSI** (FPGA → card) |
-| D0 | DAT0 | **MISO** (card → FPGA) |
-| D1, D2 | DAT1, DAT2 | not used |
-| DET | card detect | not used by this design |
+In SPI mode the card's DAT3 is CS, CLK is SCLK, CMD is MOSI and DAT0 is MISO.
 
 ## Wiring
 
-Use **six jumper wires** to header **JD**, exactly as for the iCESugar module:
+The module plugs straight into **JC**, top row in JC1-JC6, and a
+[Sipeed PMOD-DTx2](../sipeed_dtx2/README.md) into **JA** is the display. The
+ZedBoard's own buttons, switches and LEDs do the rest.
+
+| JC pin | FPGA pin | Signal (found on the board) |
+|---|---|---|
+| JC1 | AB7 | CS (card DAT3) |
+| JC2 | AB6 | MOSI (card CMD) |
+| JC3 | Y4 | MISO (card DAT0) |
+| JC4 | AA4 | SCLK (card CLK) |
+| JC5, JC11 | | GND |
+| JC6, JC12 | | 3.3 V |
+| JC7-JC10 | R6, T6, T4, U4 | not used |
+
+All eight JC lines have the FPGA's pull-ups on.
+
+## Pin search
+
+`sd_zedboard` doesn't assume the module's pin order. After reset or **BTNC**:
+
+1. JC's eight lines float on their pull-ups for 10 ms. Lines that read low are
+   left out of the first pass, and are shown on the LEDs during the search.
+2. Every way of putting CS, SCLK, MOSI and MISO on four of the remaining lines
+   (up to 1,680) gets 80 clocks with CS high, then CMD0 at 250 kHz. A reply of
+   `01` (R1, idle) on the MISO candidate counts as an answer. The first
+   arrangement that answers three tries in a row is kept.
+3. If nothing answers, the DTx2 shows `no`. **BTNU** then searches again with
+   every line, including any that read low.
+
+When the card is found the DTx2 goes blank, and `sd_reader` takes over the pins.
+With the module seated properly, the search finds the table above in about a
+second.
+
+## Using it
+
+Start with all switches down.
+
+| Control | Action |
+|---|---|
+| BTNC | Reset and search again |
+| BTNU | Search found: read block 0. Otherwise: search again with every line |
+| SW7-SW0 | Word select: bytes 2×SW and 2×SW+1. All up = bytes 510-511 |
+| (nothing held) | DTx2: byte 2×SW+1, or `r` and the error code after an error |
+| BTND held | DTx2: byte 2×SW. After an error: the first reply byte other than `FF` the card sent during the run (`FF`: none) |
+| BTNR held | DTx2: JC pins of CS (left) and SCLK (right): `1`-`4`, `7`-`9`, `A` = JC10 |
+| BTNL held | DTx2: JC pins of MOSI (left) and MISO (right) |
+
+DTx2 while searching: `--`; nothing answered: `no`.
+
+LEDs once the card is found are `sd_reader`'s: LD7 done, LD6 error, LD5 busy,
+LD4 SDHC/SDXC, LD3 SD v2, LD2-LD0 step (see the
+[iCESugar README](../iCESugar_sd_reader/README.md)). On an error, LD7 shows
+whether the card ever pulled MISO low.
+
+A good read with all switches up: right digits `AA`, BTND held `55`. LEDs
+LD7, LD4, LD3, LD2, LD1 for an SDHC card.
+
+## Building
 
 ```
-        Sipeed PMOD_TF-CARD                   Basys 2
-   ┌────────────────────────────┐
-   │  D3     ◄──────────────────┼──────────── JD1  (C12) sd_cs
-   │  CLK    ◄──────────────────┼──────────── JD2  (A13) sd_sclk
-   │  NC     not connected      │
-   │  DET    not connected      │
-   │  GND    ───────────────────┼──────────── JD5  GND
-   │  3V3    ◄──────────────────┼──────────── JD6  3.3 V
-   │                            │
-   │  D2     not connected      │
-   │  CMD    ◄──────────────────┼──────────── JD3  (C13) sd_mosi
-   │  D0     ───────────────────┼───────────► JD4  (D12) sd_miso
-   │  D1     not connected      │
-   │  GND    not connected      │
-   │  3V3    not connected      │
-   └────────────────────────────┘
-
-   Labels as printed on the back. Six jumper wires to JD (one GND and one
-   3V3 are enough).
+make xilinx_bit        # Vivado: synthesis, place and route, bitstream (timing must be met)
+make xilinx_program    # load it over the J17 USB-JTAG port
 ```
 
-### Connection table
+## Logic analyser
 
-| Module label | Basys 2 | FPGA pin | Verilog signal |
-|---|---|---|---|
-| D3 | JD1 | **C12** | `sd_cs` |
-| CLK | JD2 | **A13** | `sd_sclk` |
-| CMD | JD3 | **C13** | `sd_mosi` |
-| D0 | JD4 | **D12** | `sd_miso` (FPGA pull-up on) |
-| GND (either) | JD5 | — | — |
-| 3V3 (either) | JD6 | — | — |
+`make xilinx_bit ILA=1` adds an ILA. It stores a sample only when a JC line, the
+search state or the LEDs change, so its 16,384 samples hold several whole SPI
+commands. Each sample carries a 24-bit timestamp in 20 ns steps. `xilinx_program`
+loads the probe file with the bitstream. To capture without the GUI:
 
-Leave D1, D2, DET and NC unconnected. Wire with the Basys 2 unplugged.
-JA, JB and JC stay free, so the [Pmod DA4](../digilent_da4_wavegen/README.md)
-on JC can stay plugged in.
+```
+vivado -mode batch -source $IADTM/iadtm_ip/tools/run_xilinx_ila.tcl -tclargs \
+    .xilinx_impl/sd_zedboard/sd_zedboard.ltx xc7z020clg484-1 out.csv \
+    <timeout_min> <trigger_position> r_dbg_chg <probe>=<compare> ...
+```
 
-## Building and running
+Useful triggers: `r_dbg_resp_low=eq1'b1` (the card pulled MISO low during a
+search reply), `r_dbg_ps=eq4'h2` (first try of a search), `r_dbg_led=eq8'h21`
+(`sd_reader` starts CMD0).
 
-- `make xilinx_ise_synth` in this directory synthesizes it for the
-  XC3S100E-4CP132.
-- **Program:** `djtgcfg prog -d Basys2 -i 0 -f sd_reader_sipeed.bit`.
-  `sd_reader.bit` from the iCESugar unit is equivalent.
-- Insert a card, press **BTN0**, and look for `55AA` with all switches up.
+## Results (2026-12-04)
+
+- Vivado 2024.2, `xc7z020clg484-1`: timing met at 50 MHz (setup slack 13.1 ns,
+  hold 0.10 ns; 11.0 ns with the ILA).
+- First runs failed: the module wasn't fully seated in JC. The ILA showed JC3
+  held low at rest and the card never answering. Once it was seated, a capture
+  of `sd_reader`'s run decoded as:
+
+  | Command | Reply |
+  |---|---|
+  | CMD0 `40 00 00 00 00 95` | `01` |
+  | CMD8 `48 00 00 01 AA 87` | `01 00 00 01 AA` (SD v2) |
+  | CMD55 / ACMD41 `69 40 00 00 00` | `01`, then `00` |
+
+  Then CMD58 (SDHC) and CMD17. Block 0 read; `55AA` shown.
 
 ## Notes
 
-- I couldn't find a schematic for this module, so whether it has pull-up
-  resistors on CMD and the data lines is unknown. The design turns on the
-  FPGA's pull-up on D0 (MISO). SD cards have their own pull-up on DAT3. The
-  unused DAT1 and DAT2 are left as they are on the module.
+- I couldn't find a schematic for this module, so whether it has its own
+  pull-ups is unknown. The design turns on the FPGA's pull-ups on all eight JC
+  lines.
 - Sources: the PMOD_TF-CARD entry and photos in the Sipeed wiki
   (`docs/hardware/en/tang/tang-PMOD/FPGA_PMOD.md` in
   [sipeed/sipeed_wiki](https://github.com/sipeed/sipeed_wiki)), and
   `nestang-25k/src/nestang.cst` in
   [sipeed/TangPrimer-25K-example](https://github.com/sipeed/TangPrimer-25K-example).
-- On 2026-11-14 the full ISE flow placed and routed it in 331 of 960 slices,
-  with a worst path of 11.0 ns against 20 ns, the same as the iCESugar build.
 - The known issue in the iCESugar README applies here too: a CMD8 timeout is
   reported as Err3 instead of Err2.
-- Not tested on hardware with this module.
+- There used to be a Basys 2 build of this unit (jumper wires to JD, wired by
+  the silkscreen labels). It was never tested and was removed on 2026-12-04.

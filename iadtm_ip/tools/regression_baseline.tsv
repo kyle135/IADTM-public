@@ -224,7 +224,7 @@ NO_BENCH	verilator_all	iadtm_ip/units/peripheral/pmod/joystick_xy	0	no module jo
 NO_BENCH	verilator_all	iadtm_ip/units/peripheral/pmod/sipeed_dtx2	0	no module dtx2_demo_tb
 NO_BENCH	verilator_all	iadtm_ip/units/peripheral/pmod/sipeed_dvi	0	no module dvi_demo_tb
 NO_BENCH	verilator_all	iadtm_ip/units/peripheral/pmod/sipeed_led8	0	no module led8_demo_tb
-NO_BENCH	verilator_all	iadtm_ip/units/peripheral/pmod/sipeed_sd_reader	0	no module sd_reader_tb
+NO_BENCH	verilator_all	iadtm_ip/units/peripheral/pmod/sipeed_sd_reader	0	no module sd_zedboard_tb
 NO_BENCH	verilator_all	iadtm_ip/units/peripheral/pmod/uart_echo	0	no module uart_echo_tb
 PASS	verilator_all	iadtm_ip/units/peripheral/sdram	63	[sdram_hy57v641620_controller_tb] SIMULATION PASS
 PASS	verilator_all	iadtm_ip/units/peripheral/spi	70	[spi_master_tb] SIMULATION PASS

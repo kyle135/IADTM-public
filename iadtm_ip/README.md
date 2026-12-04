@@ -251,7 +251,7 @@ Whole-system recreations built on the CPU cores above. Board images live under `
     * ✅🔌 [sipeed_dtx2](units/peripheral/pmod/sipeed_dtx2/README.md) — **Hardware Verified** on the ZedBoard, 2026-12-04: Sipeed PMOD-DTx2 two-digit display (pin order and SEL polarity found on the board; reusable `dtx2_mux`). The Basys 2 run (2026-11-15) lit only one digit
     * ✅ [sipeed_dvi](units/peripheral/pmod/sipeed_dvi/README.md) — 640×480 test patterns over HDMI through a Sipeed PMOD DVI (DCM + ODDR2, reuses `display/dvi`'s TMDS encoder)
     * ✅🔌 [sipeed_led8](units/peripheral/pmod/sipeed_led8/README.md) — **Hardware Verified** on the Basys 2, 2026-11-16: Sipeed PMOD_LEDx8 patterns (RTL shared with `iCESugar_led8`)
-    * ✅ [sipeed_sd_reader](units/peripheral/pmod/sipeed_sd_reader/README.md) — SD block reader on a Sipeed PMOD_TF-CARD (RTL shared with `iCESugar_sd_reader`)
+    * ✅🔌 [sipeed_sd_reader](units/peripheral/pmod/sipeed_sd_reader/README.md) — **Hardware Verified** on the ZedBoard, 2026-12-04: reads block 0 of a microSD card through a Sipeed PMOD_TF-CARD in JC (`55AA` shown on a PMOD-DTx2); pin order found on the board; RTL shared with `iCESugar_sd_reader`; Vivado 2024.2, timing met at 50 MHz
 * ✅ [wishbone](units/wishbone/README.md)
   * ✅ [wishbone_arbiter](units/wishbone/wishbone_arbiter/README.md)
   * ✅ [wishbone_bus_arbiter](units/wishbone/wishbone_bus_arbiter/README.md) — **Simulation Verified** N-master Wishbone B4 shared-bus arbiter (round-robin or fixed priority; the owner keeps the bus while its `CYC_O` is high)
