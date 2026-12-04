@@ -164,7 +164,7 @@ GATE11_SV2V       ?= $(firstword $(wildcard /NAS/tools/sv2v/bin/sv2v) $(SV2V))
 GATE11_LIBERTY    ?= /usr/share/qflow/tech/osu018/osu018_stdcells.lib
 GATE11_YOSYS      ?= $(shell which yosys 2>/dev/null)
 GATE11_OPENSTA    ?= $(shell which sta 2>/dev/null)
-GATE11_ISE_HOME   ?= /NAS/tools/xilinx/14.7/ISE_DS/ISE
+GATE11_ISE_HOME   ?= $(XILINX_ISE_HOME)
 GATE11_ISE        := env -u LD_LIBRARY_PATH XILINX=$(GATE11_ISE_HOME)
 GATE11_ISE_BIN    := $(GATE11_ISE_HOME)/bin/lin64
 GATE11_ML505      := $(GATE11_OUT)/ml505

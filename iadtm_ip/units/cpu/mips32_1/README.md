@@ -1163,8 +1163,8 @@ Install the MIPS32_1 simulation/compiler chain used by this flow.
 sudo apt-get update
 sudo apt-get install -y make python3 gcc-mips-linux-gnu binutils-mips-linux-gnu
 
-# Vivado 2023.2 simulator chain (xvlog/xelab/xsim)
-export PATH=/NAS/tools/xilinx/Vivado/2023.2/bin:$PATH
+# Vivado simulator chain (xvlog/xelab/xsim)
+export PATH=/NAS/tools/xilinx/Vivado/2024.2/Vivado/2024.2/bin:$PATH
 ```
 
 Software build scripts for this CPU are kept in `sw/`:

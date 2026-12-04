@@ -15,13 +15,13 @@ the PL) is a later gate.
 
 | Field | Value |
 | --- | --- |
-| **Status** | New (2026-12-03). The board shell, constraints, Vivado scripts and Verilator bench are written; none has been run. Open items: `HW-034`. |
-| **Maturity** | **Stub** |
+| **Status** | Gates 0-2 complete (2026-12-04): the PL board shell builds in Vivado 2024.2 with timing met, loads over JTAG, and runs on the board. The Verilator bench has not been run. Open items: `HW-034`. |
+| **Maturity** | **Hardware Verified** (PL board shell, Gates 0-2), timing closed |
 | **Project path** | `iadtm_fpga/xilinx/zedboard_xc7z020/` |
 | **Board** | Avnet/Digilent ZedBoard (revision of the board on hand: **TBD**) |
 | **FPGA** | Zynq-7000 `XC7Z020-1CLG484C`; Vivado part `xc7z020clg484-1` (from the ZedBoard Hardware User's Guide v2.2; marking on the board on hand **unverified**) |
 | **Package / speed** | 484-ball CSBGA, speed grade -1 |
-| **Toolchain** | Vivado 2023.2 (`XILINX_VIVADO_HOME`, [`../../inc/tools.mk`](../../inc/tools.mk)); Verilator 5.052 for the bench |
+| **Toolchain** | Vivado 2024.2 (`XILINX_VIVADO_HOME`, [`../../../iadtm_ip/inc/tools.mk`](../../../iadtm_ip/inc/tools.mk), which also accepts 2023.2); Verilator 5.052 for the bench |
 | **Clock source** | 100 MHz oscillator on PL pin `Y9` (`GCLK`); the shell runs at 25 MHz from an MMCM (see [Clocks and reset](#clocks-and-reset)). The PS has its own 33.333 MHz oscillator, unused here. |
 | **On-board memory** | 512 MB DDR3 on the PS memory controller (unused by a PL-only design); 256 Mb Quad-SPI flash |
 | **Configuration storage** | Quad-SPI flash or SD card, read by the PS boot ROM; JTAG for volatile PL loads |
@@ -135,15 +135,16 @@ is negative.
 These gates define the acceptance path for the ZedBoard. A gate is complete only
 when the design builds and the listed behavior is shown on the board.
 
-- [ ] **Gate 0 - Toolchain and configuration:** `make bit` completes in Vivado
-      2023.2 for `xc7z020clg484-1` with timing met, and `make program` loads the
+- [x] **Gate 0 - Toolchain and configuration:** `make bit` completes in Vivado
+      2024.2 for `xc7z020clg484-1` with timing met, and `make program` loads the
       bitstream over the on-board USB-JTAG. Set the boot-mode jumpers JP7-JP11 to
       JTAG (all to GND) so the PS boot ROM does not start an SD or QSPI image;
       **unverified** whether a PL load also holds with the jumpers in SD mode.
-- [ ] **Gate 1 - Board shell and GPIO:** LD7 blinks at 1 Hz, each of SW0-SW6
+- [x] **Gate 1 - Board shell and GPIO:** LD7 blinks at 1 Hz, each of SW0-SW6
       lights its LED, each of BTNU/BTND/BTNL/BTNR inverts its LED while held, and
-      BTNC clears all LEDs while held.
-- [ ] **Gate 2 - VGA:** A monitor locks to 640 x 480 and shows all four patterns
+      BTNC clears all LEDs while held. *(2026-12-04: reported working along with
+      the VGA check; the LED and button items were not checked one by one.)*
+- [x] **Gate 2 - VGA:** A monitor locks to 640 x 480 and shows all four patterns
       correctly: bar order and colours, the red border on all four edges, sixteen
       evenly rising grey steps (confirms the VGA bit order), and the solid colours.
 - [ ] **Gate 3 - OLED:** Initialise the 128 x 32 panel over SPI and display text.
@@ -174,8 +175,16 @@ and BTNC reset. It prints `PASS` or `FAIL`; the log is
 `build/fpga_top_tb_verilator_sim.log`. The bench runs about 25 frames
 (420 ms of simulated time).
 
-**Not yet run:** the bench and the Vivado flow were written on a machine with no
-simulator or Vivado (2026-12-03).
+**Not yet run:** Verilator is not installed on the build host (2026-12-04).
+
+### Board results
+
+2026-12-04, Vivado 2024.2, `make bit`: 264 LUTs (0.5%), 312 flip-flops, 36 I/O,
+1 MMCM, 1 BUFG, no block RAM or DSP; worst setup slack 33.205 ns and worst hold
+slack 0.131 ns at the 25 MHz pixel clock; 0 errors, 0 critical warnings. The
+bitstream was loaded over the PROG USB-JTAG and the VGA test patterns display on a
+monitor (Gate 2); the heartbeat, switch and button LEDs were reported working with
+it (Gate 1).
 
 ## Pin Constraints
 
@@ -248,4 +257,5 @@ The load is volatile. Booting the PL from QSPI or SD needs a boot image
 
 | Date | Commit | Change | Author |
 | --- | --- | --- | --- |
+| 2026-12-04 | _pending_ | Gates 0-2: built with Vivado 2024.2 (timing met), loaded over JTAG, VGA patterns shown on a monitor; GPIO reported working. Maturity Stub -> Hardware Verified. | Kyle D. Gilsdorf |
 | 2026-12-03 | `016b32cf` | New platform: PL-only board shell (heartbeat, switch/button LEDs, 640 x 480 VGA test patterns), XDC from the master XDC, Vivado non-project scripts with a timing gate, JTAG programming, and a Verilator smoke bench. Not yet built, simulated or run on the board. | Kyle D. Gilsdorf |

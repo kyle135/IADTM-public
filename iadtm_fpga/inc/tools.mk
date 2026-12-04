@@ -42,10 +42,8 @@ QUARTUS_EDA := $(QUARTUS)/quartus_eda
 #----------------------------------------------------------------------------------------
 # Xilinx Tools
 #----------------------------------------------------------------------------------------
-export XILINX_HOME           := /NAS/tools/xilinx
-export XILINX_VIVADO_HOME := $(XILINX_HOME)/2023.2/Vivado
-export XILINX_ISE_HOME    := $(XILINX_HOME)/14.7/ISE_DS/ISE
-# Vivado's bin/ is already on PATH from iadtm_ip/inc/tools.mk (XILINX_VIVADO_BIN).
+# XILINX_HOME, XILINX_ISE_HOME, XILINX_VIVADO_HOME (the installed Vivado release)
+# and Vivado's bin/ on PATH come from iadtm_ip/inc/tools.mk.
 
 
 #----------------------------------------------------------
@@ -56,8 +54,7 @@ export MICROCHIP_COMMON_HOME := /NAS/tools/microchip/Common
 export LIBERO_HOME           := /NAS/tools/microchip/Libero_SoC_2025.1
 
 export LM_LICENSE_FILE      := $(ALTERA_HOME)/Lic_Q18+IP.dat:
-export LM_LICENSE_FILE      += $(XILINX_HOME)/2023.2/Xlnx_2023_2.lic:
-export LM_LICENSE_FILE      += $(XILINX_HOME)/14.7/xilinx_ise.lic
+export LM_LICENSE_FILE      += $(XILINX_ISE_ROOT)/xilinx_ise.lic
 
 
 all: quartus_all

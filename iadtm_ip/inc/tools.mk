@@ -1,3 +1,8 @@
+# Included by unit Makefiles and again by iadtm_fpga/inc/tools.mk; the guard keeps
+# a second include from redefining every rule (make's "overriding recipe" warnings).
+ifndef IADTM_IP_TOOLS_MK
+IADTM_IP_TOOLS_MK := 1
+
 #----------------------------------------------------------------------------------------
 # Time-Stamp Generation
 #----------------------------------------------------------------------------------------
@@ -22,14 +27,20 @@ space := $(empty) $(empty)
 #----------------------------------------------------------------------------------------
 # Xilinx Tools
 #----------------------------------------------------------------------------------------
-export XILINX_VERSION     := 2023.2
-XILINX_HOME_CANDIDATES    := /NAS/tools/xilinx /NAS/tools/Xilinx
-XILINX_HOME_FOUND         := $(firstword $(foreach _d,$(XILINX_HOME_CANDIDATES),$(if $(wildcard $(_d)),$(_d))))
-export XILINX_HOME        := $(if $(XILINX_HOME_FOUND),$(XILINX_HOME_FOUND),/NAS/tools/xilinx)
-# This host installs Vivado as <home>/<version>/Vivado/<version>; the installer's default
-# is <home>/Vivado/<version>.
-XILINX_VIVADO_CANDIDATES  := $(XILINX_HOME)/$(XILINX_VERSION)/Vivado/$(XILINX_VERSION) $(XILINX_HOME)/Vivado/$(XILINX_VERSION)
-export XILINX_VIVADO_HOME := $(firstword $(wildcard $(XILINX_VIVADO_CANDIDATES)) $(lastword $(XILINX_VIVADO_CANDIDATES)))
+# Every Xilinx tool lives under XILINX_HOME, by tool and then release:
+#   $(XILINX_HOME)/ISE/<version>/ISE_DS/ISE           ISE (and its .lic files in ISE/<version>)
+#   $(XILINX_HOME)/Vivado/<version>/Vivado/<version>  the unified installer's tree, unchanged
+#                                                     (Vitis, Vitis_HLS, SharedData beside it)
+export XILINX_HOME        ?= /NAS/tools/xilinx
+export XILINX_ISE_VERSION ?= 14.7
+export XILINX_ISE_ROOT    ?= $(XILINX_HOME)/ISE/$(XILINX_ISE_VERSION)
+export XILINX_ISE_HOME    ?= $(XILINX_ISE_ROOT)/ISE_DS/ISE
+# Vivado releases to look for, preferred first; the first one installed is used, and
+# XILINX_VERSION names it.
+XILINX_VIVADO_VERSIONS    ?= 2024.2 2023.2
+XILINX_VIVADO_CANDIDATES  := $(foreach _v,$(XILINX_VIVADO_VERSIONS),$(XILINX_HOME)/Vivado/$(_v)/Vivado/$(_v))
+export XILINX_VIVADO_HOME := $(firstword $(foreach _c,$(XILINX_VIVADO_CANDIDATES),$(if $(wildcard $(_c)/bin/vivado),$(_c))) $(firstword $(XILINX_VIVADO_CANDIDATES)))
+export XILINX_VERSION     := $(notdir $(XILINX_VIVADO_HOME))
 export XILINX_VIVADO_BIN  := $(XILINX_VIVADO_HOME)/bin
 export PATH               := $(PATH):$(XILINX_VIVADO_BIN)
 
@@ -496,9 +507,8 @@ XILINX_SYNTH_DIR        ?= .xilinx_synth
 
 # Virtex-5 (the ML505's XC5VLX50T) is ISE-only, so xilinx_ise_synth runs sv2v
 # then XST as the ml505_xc5vlx50t board flow does; xilinx_synth stays on Vivado.
-XILINX_ISE_HOME         ?= $(XILINX_HOME)/14.7/ISE_DS/ISE
 XILINX_ISE_BIN          ?= $(XILINX_ISE_HOME)/bin/lin64
-XILINX_ISE_LICENSE      ?= $(XILINX_HOME)/14.7/xilinx_ise.lic
+XILINX_ISE_LICENSE      ?= $(XILINX_ISE_ROOT)/xilinx_ise.lic
 XILINX_ISE_SYNTH_SV2V   ?= $(firstword $(wildcard /NAS/tools/sv2v/bin/sv2v) $(SV2V))
 XILINX_ISE_SYNTH_PART   ?= xc5vlx50t-1-ff1136
 XILINX_ISE_SYNTH_DEFINES ?= $(FPGA_SYNTH_DEFINES) XILINX_ISE
@@ -1199,3 +1209,5 @@ open_waveforms:
 		--cpu=8 \
 		--dump="$(TOP_NAME).vcd" \
 		--save="doc/debug.gtkw"
+
+endif # IADTM_IP_TOOLS_MK

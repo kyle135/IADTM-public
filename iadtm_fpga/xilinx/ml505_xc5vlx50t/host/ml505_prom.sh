@@ -10,7 +10,7 @@
 # This replaces whatever the PROMs held (the factory demos).
 set -euo pipefail
 cd "$(dirname "$0")/.."
-ISE=/NAS/tools/xilinx/14.7/ISE_DS/ISE
+ISE=/NAS/tools/xilinx/ISE/14.7/ISE_DS/ISE
 OPENOCD=/NAS/tools/oss-cad-suite/bin/openocd
 env -u LD_LIBRARY_PATH XILINX=$ISE $ISE/bin/lin64/promgen -w -p bin -u 0 build/ml505.bit -o build/ml505_prom.bin > build/promgen.log
 # promgen's .bin is already in PROM (SelectMAP) bit order: sync word 55 99 AA 66. The xcf

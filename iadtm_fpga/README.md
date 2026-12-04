@@ -48,7 +48,7 @@ The terms used in this document have distinct meanings:
 | Maintained | **Timing Closed** | Digilent Basys 2 | Spartan-3E `XC3S100E-4CPG132` | Xilinx ISE 14.7 | [`xilinx/basys2_xc3s100e/`](xilinx/basys2_xc3s100e/README.md) |
 | Active migration | **TG16 Timing Flow** | Digilent Cmod A7-35T | Artix-7 `XC7A35T-1CPG236C` | Vivado | [`xilinx/cmod_a7_xc7a35t/`](xilinx/cmod_a7_xc7a35t/README.md) |
 | New | **Stub** | Xilinx/AMD ML505 | Virtex-5 `XC5VLX50T-1FFG1136` | Xilinx ISE 14.7 | [`xilinx/ml505_xc5vlx50t/`](xilinx/ml505_xc5vlx50t/README.md) |
-| New | **Stub** | Avnet/Digilent ZedBoard | Zynq-7000 `XC7Z020-1CLG484C` | Vivado 2023.2 | [`xilinx/zedboard_xc7z020/`](xilinx/zedboard_xc7z020/README.md) |
+| Active | **Hardware Verified** | Avnet/Digilent ZedBoard | Zynq-7000 `XC7Z020-1CLG484C` | Vivado 2024.2 | [`xilinx/zedboard_xc7z020/`](xilinx/zedboard_xc7z020/README.md) |
 
 Maturity uses the repository-wide evidence ladder: **Stub**, **Behavioral**,
 **Simulation Verified**, **Synthesized**, **Timing Closed**, and **Hardware
@@ -202,10 +202,11 @@ can be compared without mixing chip resources with board peripherals.
 
 ### Avnet/Digilent ZedBoard — Zynq-7000 XC7Z020
 
-- **Status:** New (2026-12-03). A PL-only board shell (no processing system),
-  its constraints, Vivado non-project scripts and a Verilator bench are written;
-  none has been built, simulated or run on the board yet (`HW-034`).
-- **Maturity:** **Stub**.
+- **Status:** Active. The PL-only board shell (no processing system) builds in
+  Vivado 2024.2, loads over JTAG and runs on the board: VGA test patterns shown,
+  heartbeat and switch/button LEDs reported working (2026-12-04). The Verilator
+  bench has not been run; the PS and other peripherals are later gates (`HW-034`).
+- **Maturity:** **Hardware Verified** (PL board shell), timing closed.
 - **Project:** [`xilinx/zedboard_xc7z020/`](xilinx/zedboard_xc7z020/README.md)
 - **FPGA:** `XC7Z020-1CLG484C` (Vivado part `xc7z020clg484-1`), 484-ball CSBGA,
   speed grade -1; marking on the board on hand **unverified**
