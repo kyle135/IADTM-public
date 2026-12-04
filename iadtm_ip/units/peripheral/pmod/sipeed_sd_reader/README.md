@@ -12,6 +12,8 @@ is **read only**: nothing is ever written to the card.
 search for the module's pin order, the DTx2 display and logic analyser taps.
 
 **Hardware Verified on the ZedBoard** (2026-12-04): block 0 read, `55AA` shown.
+The same build also reads a **Digilent PmodSD** in JC (see
+[Digilent PmodSD](#digilent-pmodsd)).
 
 ## Pictures
 
@@ -151,6 +153,22 @@ search reply), `r_dbg_ps=eq4'h2` (first try of a search), `r_dbg_led=eq8'h21`
   | CMD55 / ACMD41 `69 40 00 00 00` | `01`, then `00` |
 
   Then CMD58 (SDHC) and CMD17. Block 0 read; `55AA` shown.
+
+## Digilent PmodSD
+
+The same bitstream works with a Digilent **PmodSD** in JC, checked on
+2026-12-04. The search found Digilent's documented pinout: CS JC1, MOSI JC2,
+MISO JC3, SCLK JC4 (JC7/JC8 DAT1/DAT2, JC9 card detect, JC10 write protect,
+not used).
+
+- On this module JC2 and JC3 read low at rest, and JC10 (write protect)
+  too. The first pass of the search leaves out lines that rest low, so it
+  found nothing. **BTNU** ran the second pass with every line, which found the
+  card. Expect that step with a PmodSD.
+- The card was an SD v1 card, LEDs LD7, LD2 and LD1 after the read. The DTx2
+  wasn't plugged in (JA had the keypad), so block 0 was checked with the ILA
+  instead. It's an MBR: boot code `FA 33 C0 8E D0 BC 00 7C`, partition 1 type
+  `06` (FAT16), ending `55 AA`.
 
 ## Notes
 

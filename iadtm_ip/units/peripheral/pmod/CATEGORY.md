@@ -30,7 +30,7 @@ hardware results.
 | [`sipeed_dtx2`](sipeed_dtx2/README.md) 🔌 | Sipeed PMOD-DTx2 (two-digit 7-segment display), a 12-pin Pmod; 🔌 on the ZedBoard (pin order found on the board) | Basys 2: JA, JB (jumper wires); ZedBoard: JA |
 | [`sipeed_btn4`](sipeed_btn4/README.md) 🔌 | Sipeed Tang PMOD-BTN (four keys); a PMOD-DTx2 is its display | ZedBoard: JB (keys), JA (DTx2) |
 | [`sipeed_dvi`](sipeed_dvi/README.md) | Sipeed PMOD DVI (HDMI connector; 640x480 over four TMDS pairs at 250 Mbit/s), a 12-pin Pmod | JA (row D2N..CKN), JB (row D2P..CKP); both rows by equal-length jumpers |
-| [`sipeed_sd_reader`](sipeed_sd_reader/README.md) 🔌 | Sipeed PMOD_TF-CARD (microSD in SPI mode, read only), ZedBoard only: the iCESugar SD reader's `sd_reader` with a pin search (order found on the board) and a PMOD-DTx2 as its display | ZedBoard: JC (module), JA (DTx2) |
+| [`sipeed_sd_reader`](sipeed_sd_reader/README.md) 🔌 | Sipeed PMOD_TF-CARD (microSD in SPI mode, read only), ZedBoard only: the iCESugar SD reader's `sd_reader` with a pin search (order found on the board) and a PMOD-DTx2 as its display; the same build reads a Digilent PmodSD | ZedBoard: JC (module), JA (DTx2) |
 
 Schematics for modules that have no unit of their own yet are in [`doc/`](doc/):
 [`pmod-vga-v1.1.pdf`](doc/pmod-vga-v1.1.pdf) is MuseLab's iCESugar PMOD-VGA v1.1 (the
