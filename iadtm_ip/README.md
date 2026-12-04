@@ -471,7 +471,7 @@ The linked Ethernet category now holds a Simulation Verified GMII MAC with an MD
 
 ### Peripheral Controllers
 
-Reuse existing GPIO/UART/timer functionality in `periph_top`, `axim_gpio`, and the APB/AXI wrappers. Reuse `peripheral/spi`, `peripheral/i2c`, `peripheral/uart`, `apb_sdcard`, and its reported `sd_sdio_core`. The existing I2C link has been relabeled `i2c`; I2S/SAI is a separate placeholder.
+Reuse existing GPIO/UART/timer functionality in `periph_top`, `axim_gpio`, and the APB/AXI wrappers. Reuse `peripheral/spi`, `peripheral/i2c`, `peripheral/uart`, `apb_sdcard`, and its reported `sd_sdio_core`. The existing I2C link has been relabeled `i2c`; I2S/SAI is a separate placeholder; `i2s_mic_rx` (in `pmod/iCESugar_microphone`) is a receive-only start on it.
 
 | Proposed unit path                | Priority | Function / dependencies                                                                                         | Roadmap IDs   |
 | --------------------------------- | -------- | --------------------------------------------------------------------------------------------------------------- | ------------- |
@@ -487,7 +487,7 @@ Reuse existing GPIO/UART/timer functionality in `periph_top`, `axim_gpio`, and t
 | `peripheral/usb_pd_controller`    | P2       | Selected USB-C Power Delivery policy/protocol split and external power-management interface.                    | EXT-IO-01     |
 | `peripheral/sd_emmc_controller`   | P2       | Reuse SD-card logic; allocate SD/SDIO/eMMC capabilities, command/data modes, rates, and DMA separately.         | EXT-IO-02     |
 | `peripheral/i3c`                  | P2       | Selected I3C roles/rates, dynamic addressing, in-band interrupts, and legacy-I2C interaction.                   | EXT-IO-02     |
-| `peripheral/i2s_sai`              | P2       | Audio framing, channels/slots, word widths, clocking, FIFO/DMA, and selected serial formats.                    | EXT-IO-02     |
+| `peripheral/i2s_sai`              | P2       | Audio framing, channels/slots, word widths, clocking, FIFO/DMA, and selected serial formats. **Existing (Dec 2026):** `i2s_mic_rx` in [`pmod/iCESugar_microphone`](units/peripheral/pmod/iCESugar_microphone/README.md), a receive-only I2S master (24-bit, one slot, SCK/WS generated); Hardware Verified on the Basys 2. | EXT-IO-02     |
 
 ### Graphics, Display, and Imaging
 
