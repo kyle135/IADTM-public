@@ -7,9 +7,9 @@ README. Most also own their RTL (`hdl/`). The two Sipeed units reuse the RTL of
 their iCESugar counterparts (see their `NO_HDL.md`).
 
 Each Basys 2 top runs from a 50 MHz `mclk` and drives the Digilent Basys 2's
-switches, buttons, LEDs, and seven-segment display. `sipeed_dtx2` also has a
-ZedBoard (Zynq-7000) top, and `sipeed_btn4` and `sipeed_sd_reader` are ZedBoard-only
-(100 MHz GCLK; `sipeed_sd_reader` makes 50 MHz with an MMCM). They build with `make xilinx_bit` (Vivado) and load with `make xilinx_program`. Apart from `sipeed_dvi`, which needs a
+switches, buttons, LEDs, and seven-segment display. `sipeed_dtx2` and `digilent_kypd`
+also have a ZedBoard (Zynq-7000) top, and `sipeed_btn4`, `sipeed_sd_reader` and
+`digilent_sd` are ZedBoard-only (100 MHz GCLK; the SD top makes 50 MHz with an MMCM). They build with `make xilinx_bit` (Vivado) and load with `make xilinx_program`. Apart from `sipeed_dvi`, which needs a
 DCM and ODDR2 cells for its 250 Mbit/s outputs, and `sipeed_sd_reader`'s MMCM, the RTL
 uses no vendor primitives. Basys 2 constraints are `syn/<unit>_basys2.ucf`, and
 `make xilinx_ise_synth` targets its XC3S100E-4CP132; ZedBoard constraints are
@@ -30,7 +30,8 @@ hardware results.
 | [`sipeed_dtx2`](sipeed_dtx2/README.md) 🔌 | Sipeed PMOD-DTx2 (two-digit 7-segment display), a 12-pin Pmod; 🔌 on the ZedBoard (pin order found on the board) | Basys 2: JA, JB (jumper wires); ZedBoard: JA |
 | [`sipeed_btn4`](sipeed_btn4/README.md) 🔌 | Sipeed Tang PMOD-BTN (four keys); a PMOD-DTx2 is its display | ZedBoard: JB (keys), JA (DTx2) |
 | [`sipeed_dvi`](sipeed_dvi/README.md) | Sipeed PMOD DVI (HDMI connector; 640x480 over four TMDS pairs at 250 Mbit/s), a 12-pin Pmod | JA (row D2N..CKN), JB (row D2P..CKP); both rows by equal-length jumpers |
-| [`sipeed_sd_reader`](sipeed_sd_reader/README.md) 🔌 | Sipeed PMOD_TF-CARD (microSD in SPI mode, read only), ZedBoard only: the iCESugar SD reader's `sd_reader` with a pin search (order found on the board) and a PMOD-DTx2 as its display; the same build reads a Digilent PmodSD | ZedBoard: JC (module), JA (DTx2) |
+| [`sipeed_sd_reader`](sipeed_sd_reader/README.md) 🔌 | Sipeed PMOD_TF-CARD (microSD in SPI mode, read only), ZedBoard only: the iCESugar SD reader's `sd_reader` with a pin search (order found on the board) and a PMOD-DTx2 as its display | ZedBoard: JC (module), JA (DTx2) |
+| [`digilent_sd`](digilent_sd/README.md) 🔌 | Digilent PmodSD (microSD in SPI mode, read only), ZedBoard only; the `sipeed_sd_reader` design with its own constraints | ZedBoard: JC (module), JA (DTx2, optional) |
 
 Schematics for modules that have no unit of their own yet are in [`doc/`](doc/):
 [`pmod-vga-v1.1.pdf`](doc/pmod-vga-v1.1.pdf) is MuseLab's iCESugar PMOD-VGA v1.1 (the
