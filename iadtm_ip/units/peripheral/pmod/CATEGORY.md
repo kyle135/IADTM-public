@@ -12,8 +12,8 @@ DCM and ODDR2 cells for its 250 Mbit/s outputs, the RTL uses no vendor
 primitives. The only constraints so far are for the Basys 2
 (`syn/<unit>_basys2.ucf`), and
 `make xilinx_ise_synth` targets its XC3S100E-4CP132. Only `iCESugar_microphone` has a
-checked-in simulation bench. 🔌 marks a unit that has worked on the board; runs
-are recorded in the [FPGA hardware test log](../../../README.md#fpga-hardware-test-log).
+checked-in simulation bench. 🔌 marks a unit that has worked on the board; each unit's README records its
+hardware results.
 
 | Unit | Add-on module | Basys 2 header |
 | --- | --- | --- |

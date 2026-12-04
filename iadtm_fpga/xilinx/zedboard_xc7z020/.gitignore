@@ -1,0 +1,5 @@
+build/
+.Xil/
+*.jou
+vivado*.log
+usage_statistics_webtalk.*

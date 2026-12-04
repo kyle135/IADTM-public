@@ -4,7 +4,9 @@
 
 This repository contains reusable RTL and verification components for the IADTM IP library.
 
-**Catalog update:** October 30, 2026. The inventory below adds IP placeholders for the four-core MIPS IADTM_1000 roadmap, including its expansion candidates. Existing unit links and reported evidence are retained from the supplied catalog; no RTL, regressions, or physical results were revalidated for this document update.
+**Catalog update:** December 3, 2026. Unit statuses, 🔌 hardware markers and the placeholder notes are brought up to date with the repository at `b48f2a66` (CHANGELOG 2.46, 2026-12-02), and units added since the last update are listed: the `consoles/` and `computer/` categories, `cpu/aor3000`, `apb_bist_sequencer`, `apb_io_decoder`, `apb_seven_segment`, `debounce`, `zbt_sram_controller`, `sysace` and the `iCESugar_microphone` Pmod. The evidence comes from the unit and board READMEs, [`ISSUES.md`](../ISSUES.md) and the [changelog](../CHANGELOG.md); nothing was rerun for this update.
+
+**Earlier update:** October 30, 2026. Added IP placeholders for the four-core MIPS IADTM_1000 roadmap, including its expansion candidates. Existing unit links and reported evidence were retained from the supplied catalog; no RTL, regressions, or physical results were revalidated for that update.
 
 ## Catalog Conventions
 
@@ -33,30 +35,13 @@ Maturity records the highest evidence demonstrated for a unit:
 
 A documentation placeholder alone has maturity **Unassessed**, not Stub. Entries without an explicit maturity label are Unassessed. Legacy planning markers do not establish verification evidence: ✅ implementation tracked as complete; 🚧 in progress; 🔧 partial; ❌ not started. The source also uses 🧪 for a regression-backed entry; its explicit maturity label governs the evidence claim.
 
-**🔌 Tested on an FPGA.** A 🔌 after a unit's marker (for example ✅🔌) means the design has run successfully on a physical FPGA board, as recorded in the [FPGA hardware test log](#fpga-hardware-test-log). It is the catalog's shorthand for **Hardware Verified** on that board. A unit without 🔌 has not been recorded as working on hardware, whatever its other markers say.
-
-## FPGA Hardware Test Log
-
-Record every run of a library design on a physical FPGA here, newest first, including runs that failed or were only partly checked. A unit earns 🔌 in the catalog once it has a ✅ Pass row. Board-level images in `iadtm_fpga/` record their own bring-up in their board READMEs.
-
-Result: ✅ Pass (worked as intended), ⚠️ Partial (ran, but something was wrong or unchecked), ❌ Fail (did not work).
-
-| Date | Design | Board (FPGA) | Image | Result | What was checked |
-| ---------- | ------ | ------------ | ----- | ------ | ---------------- |
-| 2026-12-02 | [peripheral/pmod/iCESugar_microphone](units/peripheral/pmod/iCESugar_microphone/README.md) | Digilent Basys 2 (XC3S100E-4CP132) | ISE 14.7, `mic_level_demo.bit` (`make xilinx_ise_bit`) | ✅ Pass | MuseLab PMOD-Microphone v1.0 on JD: the LED bar and the 7-segment level follow talking and claps, so SCK/WS reach the mic and the I2S receiver, envelope and display path work |
-| 2026-12-02 | [peripheral/pmod/iCESugar_microphone](units/peripheral/pmod/iCESugar_microphone/README.md) | Digilent Basys 2 (XC3S100E-4CP132) | ISE 14.7, earlier `mic_level_demo.bit` builds | ❌ Fail | No response to sound. First XST had optimised the receiver away (signed sv2v compares, since fixed); then a diagnostic image showed SD never went high, traced to the mic's wiring, which was fixed before the passing run |
-| 2026-11-24 | [peripheral/omdazz_vga_sdcard](units/peripheral/omdazz_vga_sdcard/README.md) | RZ-EasyFPGA A2.2 (EP4CE6E22C8) | Quartus 18.0, `omdazz_rzrd_pin_scan.sof` | ⚠️ Partial | JTAG pin-coupling scan with the OMDAZZ adapter on P1/P3 and the VGA & SD module on E2: found the green ladder (FPGA 136, 137, 138, 141, 142, 143) and one 5-bit ladder (1, 2, 3, 10, 144); the other 5-bit channel, the syncs and the SD lines were not found. A bare-board run showed no ladder groups |
-| 2026-11-16 | [peripheral/pmod/sipeed_led8](units/peripheral/pmod/sipeed_led8/README.md) | Digilent Basys 2 (XC3S100E-4CP132) | ISE 14.7, `led8_sipeed.bit` | ✅ Pass | Sipeed PMOD_LEDx8 wired by its silkscreen labels (row L7..L1 in JA, row L8..L2 on JB): the chaser sweeps L1 to L8 in order, confirming the label-based pin file and the active-low LEDs |
-| 2026-11-16 | [peripheral/pmod/iCESugar_led8](units/peripheral/pmod/iCESugar_led8/README.md) | Digilent Basys 2 (XC3S100E-4CP132) | ISE 14.7, `led8_icesugar.bit` | ✅ Pass | iCESugar PMOD-LED v1.1 with row 1 in JA and row 2 on JB by jumpers: the LED patterns work, so all eight LED pins are wired correctly and active-low as expected |
-| 2026-11-15 | [peripheral/pmod/sipeed_dtx2](units/peripheral/pmod/sipeed_dtx2/README.md) | Digilent Basys 2 (XC3S100E-4CP132) | ISE 14.7, `dtx2_demo.bit` | ⚠️ Partial | Only the right digit lights; the left stays dark even with SEL held high (BTN1). Likely cause: the module powers the left digit straight from the SEL pin (it has a single transistor, for the right digit), and the Basys 2's series protection resistor on JA4 limits that current |
-| 2026-11-15 | [peripheral/pmod/digilent_oledrgb](units/peripheral/pmod/digilent_oledrgb/README.md) | Digilent Basys 2 (XC3S100E-4CP132) | ISE 14.7, `oledrgb_demo.bit` | ✅ Pass | Pmod OLEDrgb power-up sequence and SPI link; the test patterns display with the right colours and orientation; full brightness after the master current was raised from Digilent's 7/16 to 16/16 (now set by SW6–SW3) |
+**🔌 Tested on an FPGA.** A 🔌 after a unit's marker (for example ✅🔌) means the design has run successfully on a physical FPGA board. It is the catalog's shorthand for **Hardware Verified** on that board. A unit without 🔌 has not been recorded as working on hardware, whatever its other markers say.
 
 ## Existing and Previously Tracked Units
 
 ### AHB
 
 * ✅ [ahb](units/ahb/README.md)
-
   * ✅ [ahb_arbiter](units/ahb/ahb_arbiter/README.md)
   * ✅ [ahb_to_axim](units/ahb/ahb_to_axim/README.md) — AHB-Lite slave to AXI4-Lite master bridge; directed regression now passes with 13/13 checks under Verilator 5.052, including word/byte/halfword writes, reads, and back-to-back transactions
   * ✅ [periph_top](units/ahb/periph_top/README.md)
@@ -65,22 +50,23 @@ Result: ✅ Pass (worked as intended), ⚠️ Partial (ran, but something was wr
 ### APB
 
 * ✅ [apb](units/apb/README.md)
-
+  * 🔧 [apb_bist_sequencer](units/apb/apb_bist_sequencer/README.md) — **Behavioral**; free-running APB master that runs a fixed UART-loopback and I2C-EEPROM self-test for CPU-less boards. No bench (`VER-042`); retired from the ML505, whose CPU is now the bus master, and never run on hardware
   * ✅ [apb_decoder](units/apb/apb_decoder/README.md) — **Simulation Verified** parameterized one-master, N-slave APB decoder (base/mask windows, board-compatible default map, SLVERR for unmapped addresses)
+  * 🔧 [apb_io_decoder](units/apb/apb_io_decoder/README.md) — **Behavioral**; combinational APB decoder and response mux for the seven-segment, PS/2 and VGA slaves, used by the Basys 2 top. No bench (`VER-042`)
   * ✅ [apb_memory](units/apb/apb_memory/README.md)
   * ✅ [apb_memory_interface](units/apb/apb_memory_interface/README.md)
   * ✅ [apb_ps2_controller](units/apb/apb_ps2_controller/README.md)
+  * 🔧 [apb_seven_segment](units/apb/apb_seven_segment/README.md) — **Behavioral**; APB register wrapper around `display/seven_segment`, used by the Basys 2 top. No bench (`VER-042`)
   * ✅ [apb_spi](units/apb/apb_spi/README.md)
   * ✅ [apb_uart](units/apb/apb_uart/README.md)
   * ✅ [apb_vga](units/apb/apb_vga/README.md)
   * ✅ [apb_i2c](units/apb/apb_i2c/README.md) — Register map and interrupt behavior documented; protocol-level WRITE/READ regression against a companion `i2c_slave` model added alongside the APB register smoke test; the core stops on a NACK, with address and data NACK cases in the regression
   * ✅ [apb_sdram](units/apb/apb_sdram/README.md) — Register map, command lifecycle, and `SD_ASYNC` CDC modes documented; protocol-level WRITE/READ regression plus a second `SD_ASYNC=1` instance exercising the toggle-handshake crossing added alongside the APB register smoke test
-  * ✅ [apb_sdcard](units/apb/apb_sdcard/README.md) — Protocol-level regression added against an in-testbench SD-card model (real CRC7/CRC16): R48/R136 command responses and CMD17/CMD24 4-bit data blocks; found and fixed a response-CRC7 bit-range bug in `sd_sdio_core`
+  * ✅ [apb_sdcard](units/apb/apb_sdcard/README.md) — Protocol-level regression added against an in-testbench SD-card model (real CRC7/CRC16): R48/R136 command responses and CMD17/CMD24 4-bit data blocks; found and fixed a response-CRC7 bit-range bug in `sd_sdio_core`. Passes under Vivado xsim too (46/46, `VER-025` closed 2026-12-01); a physical microSD card is still to be tried (`HW-006`)
 
 ### Avalon
 
 * ✅ avalon
-
   * ✅ [avalon_memory_mapped](units/avalon/avalon_memory_mapped/README.md)
   * ✅ [avalon_stream](units/avalon/avalon_stream/README.md)
   * 🔧 [avalon_memory_mapped_traffic_generator](units/avalon/avalon_memory_mapped_traffic_generator/README.md) — **Behavioral**; Avalon-MM read and write bursts of 1-128 beats, performance counters and the `cfg_transaction` encoding are implemented and tested against a bursting slave with back-pressure; no read-back compare yet
@@ -88,10 +74,9 @@ Result: ✅ Pass (worked as intended), ⚠️ Partial (ran, but something was wr
 ### AXI / AXI-Stream
 
 * ✅ axim
-
-  * ✅ [axim_axis_dma](units/axim/axim_axis_dma/README.md)
+  * ✅ [axim_axis_dma](units/axim/axim_axis_dma/README.md) — UVM bench passes under Vivado xsim (1,474 beats compared) and Questa (1,461), 0 FAIL (`VER-025` closed 2026-12-01)
   * ✅ [axim_bram](units/axim/axim_bram/README.md)
-  * ✅ [axim_fifo](units/axim/axim_fifo/README.md)
+  * ✅ [axim_fifo](units/axim/axim_fifo/README.md) — bench passes again (2026-11-27); the failure was a race in the bench, not the RTL
   * ✅ [axim_gpio](units/axim/axim_gpio/README.md)
   * ✅ [axim_i2c](units/axim/axim_i2c/README.md)
   * ✅ [axim_spi](units/axim/axim_spi/README.md)
@@ -100,15 +85,13 @@ Result: ✅ Pass (worked as intended), ⚠️ Partial (ran, but something was wr
   * ✅ [axim_vga](units/axim/axim_vga/README.md)
   * ✅ [axim_master_bfm](units/axim/axim_master_bfm/README.md)
 * ✅ axis
-
   * ✅ [axis_buffer](units/axis/axis_buffer/README.md)
-  * ✅ [axis_to_axim_dma](units/axis/axis_to_axim_dma/README.md)
+  * ✅ [axis_to_axim_dma](units/axis/axis_to_axim_dma/README.md) — honors TKEEP and reports BRESP/RRESP (`BUG-067`, closed 2026-11-30); passes in Verilator, xsim and Questa
   * ✅ [axis_to_fifo](units/axis/axis_to_fifo/README.md)
 
 ### Basic Logic
 
 * ✅ [basic_combinational_logic](units/basic_combinational_logic/README.md)
-
   * ✅ [bit_wise](units/basic_combinational_logic/bit_wise/README.md)
   * ✅ [gray_code](units/basic_combinational_logic/code/gray_code/README.md)
   * ✅ [decoder](units/basic_combinational_logic/decoder/README.md)
@@ -118,17 +101,16 @@ Result: ✅ Pass (worked as intended), ⚠️ Partial (ran, but something was wr
   * ✅ [serial_in_parallel_out](units/basic_combinational_logic/serial_in_parallel_out/README.md)
   * ✅ [unary](units/basic_combinational_logic/unary/README.md)
 * ✅ basic_synchronous_logic
-
   * ✅ [clock_divider](units/basic_synchronous_logic/clock_divider/README.md)
-  * ✅ [counter](units/basic_synchronous_logic/counter/README.md)
+  * ✅ [counter](units/basic_synchronous_logic/counter/README.md) — bench passes (2026-11-24, `VER-023`)
+  * 🔧 [debounce](units/basic_synchronous_logic/debounce/README.md) — **Behavioral**; synchronizer plus saturating-counter filter for one board input, used for the ML505's buttons. No bench (`VER-042`)
   * ✅ [dff](units/basic_synchronous_logic/dff/README.md)
-  * ✅ [edge_detect](units/basic_synchronous_logic/edge_detect/README.md)
+  * ✅ [edge_detect](units/basic_synchronous_logic/edge_detect/README.md) — bench passes (2026-11-24, `VER-023`)
   * ✅ [even_counter](units/basic_synchronous_logic/even_counter/README.md)
   * ✅ [odd_counter](units/basic_synchronous_logic/odd_counter/README.md)
   * ✅ [ring_counter](units/basic_synchronous_logic/ring_counter/README.md)
   * ✅ [shift_register](units/basic_synchronous_logic/shift_register/README.md)
   * ✅ synchronizer
-
     * ✅ [hand_shake_synchronizer](units/basic_synchronous_logic/synchronizer/hand_shake_synchronizer/README.md)
     * ✅ [two_stage_synchronizer](units/basic_synchronous_logic/synchronizer/two_stage_synchronizer/README.md)
   * ✅ [toggle_dff](units/basic_synchronous_logic/toggle_dff/README.md)
@@ -136,12 +118,9 @@ Result: ✅ Pass (worked as intended), ⚠️ Partial (ran, but something was wr
 ### Cache / CPU / Crypto
 
 * ✅ [cache](units/cache/README.md)
-
   * ✅ [direct_mapped_cache_controller](units/cache/direct_mapped_cache_controller/README.md)
 * ✅ cpu
-
-  * ✅ [mips32_1](units/cpu/mips32_1/README.md)
-
+  * ✅ [mips32_1](units/cpu/mips32_1/README.md) — runs firmware on three boards inside `mips32_1x1` and `mips32_1x4`. Since the last update: branch-likely annulment, Coprocessor Unusable and the missing address errors (`BUG-055`); correctly rounded single-precision FPU in FCSR.RM with denormals (`BUG-066`); multi-cycle CVT.W.S/CVT.S.W; an `FPU_ENABLE` parameter to build without CP1; a 28-step iterative FPU divider; CP0 PRId/Config/Config1 and per-core performance counters. Open: the OS smoke bench fails (`VER-041`)
     * ✅ [alu](units/cpu/mips32_1/alu/README.md)
     * ✅ [coprocessor_0](units/cpu/mips32_1/coprocessor_0/README.md)
     * ✅ [coprocessor_1](units/cpu/mips32_1/coprocessor_1/README.md)
@@ -152,62 +131,68 @@ Result: ✅ Pass (worked as intended), ⚠️ Partial (ran, but something was wr
     * ✅ [program_counter](units/cpu/mips32_1/program_counter/README.md)
     * ✅ [registers](units/cpu/mips32_1/registers/README.md)
     * ✅ [sw](units/cpu/mips32_1/sw/README.md)
-  * 🔧 [mips32_1x1](units/cpu/mips32_1x1/README.md)
-  * 🚧 [mips32_1x2](units/cpu/mips32_1x2/README.md)
-  * 🚧 [mips32_1x4](units/cpu/mips32_1x4/README.md)
-  * ✅ [mos_6502](units/cpu/mos_6502/README.md)
-
+  * 🔧🔌 [mips32_1x1](units/cpu/mips32_1x1/README.md) — **Hardware Verified**: runs firmware on the ML505 (ZBT SRAM, LCD, VGA framebuffer, 256 MB DDR2 soak; `HW-029` for the rest) and on the A-E4GX GX75 at 25 MHz next to PCIe and DDR2 (`HW-030` open)
+  * 🚧 [mips32_1x2](units/cpu/mips32_1x2/README.md) — its `boot_rom_ahb` now loads `HEX_FILE` under ISE and serves the ML505 image
+  * 🚧🔌 [mips32_1x4](units/cpu/mips32_1x4/README.md) — **Hardware Verified** on the QMTECH EP4CGX150 (programs run since 2026-11-19; per-core run control, I-caches and write-through D-caches with snoop invalidation, on by default). Interrupt controller with 8 IPI bits per core; JTAG debug (`mips32_1x4_debug`, `HW-017`) built, simulated and fitted (104,300 LEs, CPU Fmax 29.19 MHz), not yet run on the board. Shared L2 and hardware coherency open (`FEAT-015`)
+  * ✅ [mos_6502](units/cpu/mos_6502/README.md) — official instructions take their NMOS cycle counts and `nestest` passes (2026-11-28); the remaining timing and bus-access deviations reported by the NES Gate X ROMs are `BUG-064`
     * ✅ [sw](units/cpu/mos_6502/sw/README.md)
-  * ✅ [zil_z80](units/cpu/zil_z80/README.md)
-  * 🔧 [mot_68000](units/cpu/mot_68000/README.md) — **Timing Closed** on the ML505's XC5VLX50T-1 (ISE 14.7) at a 16.67 MHz CPU clock; Gates 0-11 complete, passing under Icarus and Verilator. Every 68000 instruction executes in every addressing mode, checked by a vasm-assembled self-checking suite (`make regression`) and by the third-party MCL68 opcode test (23 documented EASy68K errata). The core includes the full exception and interrupt model (Gate 8: vector-table reset, long bus/address-error frames, 7-level interrupts with IACK/autovector/spurious, trace, user/supervisor) and bus fidelity at half-clock resolution (Gate 9: S0-S7 cycles with wait states and byte lanes, /BERR+/HALT rerun, M6800 E/VMA, /BR-/BG-/BGACK arbitration, double bus fault). Gate 11: zero-warning Verilator lint; OSU018 standard cells meet timing pre-layout, and the gate-level netlist passes the software regression. Next: Gate 12 system bring-up; see the unit README's Remaining Work.
-  * 🚧 [ricoh_5a22](units/cpu/ricoh_5a22/README.md) — **Simulation Verified** 65C816-based SNES CPU core; Gates 0-9 complete (the full 65816 instruction set in emulation and native mode, all addressing modes, interrupts, and cycle-exact bus timing). Passes a 313-check directed regression, the Klaus Dormann 6502 functional test, and the third-party `cputest-full` 65816 ROM (1,610 tests); Quartus on the EP4CGX150 gives 3,440 LEs at 43.34 MHz. The SNES hardware around it lives in [consoles/snes](units/consoles/snes/README.md): clocking, math, timers, joypad, DMA/HDMA, the WRAM port, an APU with an S-DSP, and a PPU with a renderer (Gates 10-14, `FEAT-035`). Interlace is not modelled. A QMTECH EP4CGX150 image with VGA and audio builds but has not run on a board.
-  * 🚧 [sony_spc700](units/cpu/sony_spc700/README.md) — **Simulation Verified** SPC700 core of the SNES APU: all 256 opcodes, cycle counts checked against a reference table (712 checks), and the third-party `spctest` ROM (1,368 tests) passes on the full system. Quartus on the EP4CGX150 gives 1,968 LEs at 57.60 MHz. Dummy reads are not modelled (`FEAT-035`).
-  * ✅ [huc_6280](units/cpu/huc_6280/README.md) (core complete; board-level PC Engine integration pending)
+  * ✅ [zil_z80](units/cpu/zil_z80/README.md) — full instruction set; ZEXDOC passes (`BUG-033`, closed). Runs on the ML505 inside the SMS image (2026-12-01)
+  * 🔧 [mot_68000](units/cpu/mot_68000/README.md) — **Timing Closed**. Since the last update: reads three words ahead like the real part (`BUG-037`, closed 2026-11-24), and serves as the Neo Geo's main CPU in simulation. Previously recorded: on the ML505's XC5VLX50T-1 (ISE 14.7) at a 16.67 MHz CPU clock; Gates 0-11 complete, passing under Icarus and Verilator. Every 68000 instruction executes in every addressing mode, checked by a vasm-assembled self-checking suite (`make regression`) and by the third-party MCL68 opcode test (23 documented EASy68K errata). The core includes the full exception and interrupt model (Gate 8: vector-table reset, long bus/address-error frames, 7-level interrupts with IACK/autovector/spurious, trace, user/supervisor) and bus fidelity at half-clock resolution (Gate 9: S0-S7 cycles with wait states and byte lanes, /BERR+/HALT rerun, M6800 E/VMA, /BR-/BG-/BGACK arbitration, double bus fault). Gate 11: zero-warning Verilator lint; OSU018 standard cells meet timing pre-layout, and the gate-level netlist passes the software regression. Next: Gate 12 system bring-up; see the unit README's Remaining Work.
+  * 🚧 [ricoh_5a22](units/cpu/ricoh_5a22/README.md) — **Simulation Verified** 65C816-based SNES CPU core; Gates 0-9 complete (the full 65816 instruction set in emulation and native mode, all addressing modes, interrupts, and cycle-exact bus timing). Passes a 313-check directed regression, the Klaus Dormann 6502 functional test, and the third-party `cputest-full` 65816 ROM (1,610 tests); Quartus on the EP4CGX150 gives 3,440 LEs at 43.34 MHz. The SNES hardware around it lives in [consoles/snes](units/consoles/snes/README.md): clocking, math, timers, joypad, DMA/HDMA, the WRAM port, an APU with an S-DSP, and a PPU with a renderer (Gates 10-14, `FEAT-035`). Interlace is not modelled. A QMTECH EP4CGX150 image with VGA and audio builds but has not run on a board. All 5A22 and SNES gates are complete (`FEAT-035`, closed 2026-11-29); board bring-up is `HW-028`.
+  * 🚧 [sony_spc700](units/cpu/sony_spc700/README.md) — **Simulation Verified** SPC700 core of the SNES APU: all 256 opcodes, cycle counts checked against a reference table (712 checks), and the third-party `spctest` ROM (1,368 tests) passes on the full system. Quartus on the EP4CGX150 gives 1,968 LEs at 57.60 MHz. Dummy reads are not modelled. The SNES gates closed with `FEAT-035` on 2026-11-29; running it on a board is `HW-028`.
+  * ✅ [huc_6280](units/cpu/huc_6280/README.md) (core complete; board-level PC Engine integration pending, `HW-025`)
+  * 🔧 [aor3000](units/cpu/aor3000/README.md) — vendored BSD-licensed aoR3000 MIPS I (R3000A) core with seven PS1 options and four COP0 fixes. **Simulation Verified** in its PS1 configuration, instruction by instruction against an R3000A reference by the PS1 unit's `make cpu_trace`; the upstream configuration has only a reset-fetch smoke test. Lint-clean under Verilator
 * ✅ crypto
-
   * ✅ [crc](units/crypto/crc/README.md)
-  * ✅ [sha_256_hmac](units/crypto/sha256_hmac/README.md)
+  * ✅ [sha_256_hmac](units/crypto/sha256_hmac/README.md) — **Timing Closed** on Artix-7 (`xc7a35tcpg236-1`, Vivado 2023.2): iterative, one round per clock, 2,808 LUTs, Fmax 151 MHz; Quartus `EP4CGX75` Fmax 110 MHz; builds with XST for the ML505 (`HW-022`, closed 2026-11-30). Passes in Verilator, xsim and Questa. Not yet run on hardware
   * ✅ [common](units/crypto/common/README.md)
+
+### Computer / Consoles
+
+Whole-system recreations built on the CPU cores above. Board images live under `iadtm_fpga/`. The status tables in the two `CATEGORY.md` files are older than the entries here.
+
+* 🚧 [computer](units/computer/CATEGORY.md)
+  * 🚧 [sgi_iris_4d340](units/computer/sgi_iris_4d340/README.md) — SGI IRIS 4D/340 (IP7) for the GX150; **Unassessed**, no RTL yet. Planning: Gate 0 mostly done, Gates 1-2 under way; a Python reference model runs the CPU PROM through its power-on diagnostics (`FEAT-045`)
+* 🚧 [consoles](units/consoles/CATEGORY.md)
+  * 🚧🔌 [nes](units/consoles/nes/README.md) — **Hardware Verified** on the ML505 (2026-11-28: `hello_nes`, Super Mario Bros. 3 with MMC3, double-buffered video). Gates up to W pass in simulation; Gate X runs 86 public test ROMs, 27 passing (`VER-032`, `BUG-064`). Board images: `HW-026`, `HW-027`
+  * 🚧 [ng](units/consoles/ng/README.md) — Neo Geo AES on `mot_68000` and `zil_z80`; **Simulation Verified** through Gate 5 (68000 boot, I/O, interrupts, watchdog, Z80 sound CPU, LSPC, palette, fix layer and video out). Gate 8 under way: the YM2610's SSG, ADPCM-A, ADPCM-B and FM channels are in, each matched against a self-written model (`FEAT-038`)
+  * 🚧 [ps1](units/consoles/ps1/README.md) — PlayStation on `aor3000`; Gates 0, 1 and 3 complete (CPU trace suite against an R3000A reference; COP0, exceptions and the interrupt controller). Gate 4 has all 22 GTE commands; Gate 5 GPU draws flat, Gouraud and textured primitives. Main RAM is on-chip, so synthesis needs a large part (`HW-020`, `FEAT-040`)
+  * 🚧🔌 [sms](units/consoles/sms/README.md) — **Hardware Verified** on the ML505 (2026-12-01): ball demo on DVI/VGA, cartridge loaded into the ZBT SRAM over JTAG; VDP port reads fixed on the way. Phases P0-P4 pass in simulation. Run-time cartridge loading is `FEAT-041`
+  * 🚧 [snes](units/consoles/snes/README.md) — **Timing Closed** on the QMTECH EP4CGX150 (19,573 LEs, 30.34 MHz master clock against 21.48 MHz needed); Gates 10-14 complete (`FEAT-035`, closed 2026-11-29). Never loaded on the board (`HW-028`)
+  * 🚧 [tg16](units/consoles/tg16/README.md) — TurboGrafx-16 on `huc_6280`; **Synthesized** at unit level (2026-10-13), Gates A-O pass in simulation again (benches updated 2026-11-27). No board image matches the current RTL (`HW-025`); cartridge loading is `FEAT-041`
 
 ### Display / DSP / Ethernet
 
 * ✅ display
-
-  * ✅ [seven_segment](units/display/seven_segment/README.md)
+  * ✅🔌 [seven_segment](units/display/seven_segment/README.md) — **Hardware Verified** on the Basys 2 and the RZRD EP4CE6 (2026-11-23); bench passes
   * ✅ [vga](units/display/vga/README.md)
   * 🔧 [hdmi](units/display/hdmi/README.md) — **Behavioral** video/TMDS prototype (DVI mode, persistent DC-balance via the `dvi` TMDS encoder, self-checking bench); pseudo-serial output and no data islands
   * 🔧 [display_port](units/display/display_port/README.md) — **Behavioral** link prototype with standard 8b/10b lane encoding, an AUX transaction engine, DPCD exchange, sink-driven link training and two self-checking benches; scrambling and a physical transceiver remain incomplete
   * ✅ [dvi](units/display/dvi/README.md) — **Synthesized**; real TMDS encoder (DC-balance/running-disparity) plus a 10:1 serializer, passing simulation regression and clean under XST. Not the right unit for boards (e.g. ml505) whose DVI connector is fed by a Chrontel CH7301C rather than raw TMDS - that driver is board-local (chip-specific, not reusable IP): see `iadtm_fpga/xilinx/ml505_xc5vlx50t/ip/ch7301c`
 * ✅ dsp
-
   * ✅ [dds](units/dsp/dds/README.md)
   * ✅ [phase_generator](units/dsp/phase_generator/README.md)
   * ✅ [sat_res](units/dsp/sat_res/README.md) — **Simulation Verified** signed resize
-* ✅ [ethernet](units/ethernet/README.md)
+* ✅ [ethernet](units/ethernet/README.md) — **Simulation Verified** MAC datapath (8-bit GMII side, AXI-Stream payload) with a Clause 22 MDIO master; TX padding, underrun abort and 1522-byte VLAN frames added (`BUG-068`, closed 2026-11-30). 87/87 in Verilator, Vivado xsim and Questa. No PHY or board integration yet
 
 ### FIFO / Graphics / Math / Memory
 
 * ✅ fifo
-
   * ✅ [fifo_asynchronous](units/fifo/fifo_asynchronous/README.md)
   * ✅ [fifo_synchronous](units/fifo/fifo_synchronous/README.md)
   * ✅ [fifo_to_axim](units/fifo/fifo_to_axim/README.md)
   * ✅ [fifo_to_axis](units/fifo/fifo_to_axis/README.md)
   * ✅ [fifo_to_bram](units/fifo/fifo_to_bram/README.md)
 * ❌ graphics
-
-  * ❌ [sprite_engine](units/graphics/sprite_engine/README.md) — **Stub**
+  * ❌ [sprite_engine](units/graphics/sprite_engine/README.md) — **Stub**; its bench now checks readback and fails instead of reporting a false PASS (`VER-023`)
 * ✅ math
-
   * ✅ [fixed_point](units/math/fixed_point/readme.md)
-
     * ✅ [add](units/math/fixed_point/add/readme.md)
     * ✅ [compare](units/math/fixed_point/compare/readme.md)
     * ✅ [cordic](units/math/fixed_point/cordic/README.md)
-
       * ✅ `cordic_stage` - Single-Stage rotation
       * ✅ `cordic_rotate` - Multi-Stage rotation
-    * ✅ [count_leading](units/math/fixed_point/count_leading/readme.md)
+    * ✅ [count_leading](units/math/fixed_point/count_leading/readme.md) — count output widened to `clog2(D+1)` bits so a count of D no longer wraps to 0 (2026-12-02; not yet simulated)
     * ✅ [divide](units/math/fixed_point/divide/readme.md)
     * ✅ [exponentiate](units/math/fixed_point/exponentiate/readme.md)
     * ✅ [fused_multiply_add](units/math/fixed_point/fused_multiply_add/README.md)
@@ -215,7 +200,6 @@ Result: ✅ Pass (worked as intended), ⚠️ Partial (ran, but something was wr
     * ✅ [shift_rotate](units/math/fixed_point/shift_rotate/readme.md)
     * ✅ [square_root](units/math/fixed_point/square_root/README.md)
     * ✅ [trigonometric](units/math/fixed_point/trigonometric/README.md)
-
       * ✅ `sine`
       * ✅ `cosine`
       * ✅ `tangent`
@@ -227,35 +211,32 @@ Result: ✅ Pass (worked as intended), ⚠️ Partial (ran, but something was wr
       * ✅ [cos_wave](units/math/fixed_point/trigonometric/cos_wave/README.md)
       * ✅ [sin_wave](units/math/fixed_point/trigonometric/sin_wave/README.md)
   * ✅ [floating_point](units/math/floating_point/README.md)
-
     * ✅ [add_subtract](units/math/floating_point/add_subtract/README.md)
     * ✅ [compare](units/math/floating_point/compare/README.md)
-    * ✅ [divide](units/math/floating_point/divide/README.md)
+    * ✅ [divide](units/math/floating_point/divide/README.md) — 28-step restoring recurrence instead of a 52-bit divide: 7,825 to 2,106 LEs, same ports and results (2026-12-01)
     * ✅ [multiply](units/math/floating_point/multiply/README.md)
   * ✅ vector
-
     * ✅ [vector_rotation](units/math/vector/vector_rotation/README.md)
     * ✅ [vectoring](units/math/vector/vectoring/README.md)
 * ✅ memory
-
   * 🧪 [ddr_arb](units/memory/ddr_arb/README.md) — **Simulation Verified** by a 21-test directed regression
   * ✅ [bram_to_fifo](units/memory/bram_to_fifo/README.md)
   * ✅ [ecc_memory](units/memory/ecc_memory/README.md)
   * ✅ [simple_dual_port_memory](units/memory/simple_dual_port_memory/README.md)
   * ✅ [true_dual_port_memory](units/memory/true_dual_port_memory/README.md)
+  * ✅🔌 [zbt_sram_controller](units/memory/zbt_sram_controller/README.md) — **Hardware Verified** on the ML505 (2026-11-25): random-access ZBT/NoBL SRAM controller and `sram_walking_bist`, passing at 25 MHz. No simulation bench (`VER-042`)
 
 ### Peripheral / Wishbone
 
 * ✅ peripheral
-
   * ✅ [i2c](units/peripheral/i2c/README.md)
   * ✅ [sdram](units/peripheral/sdram/README.md)
-  * 🚧 [tang_sdram](units/peripheral/tang_sdram/README.md) — Sipeed TANG SDRAM V1.1 (64 MB, 2x20 header) wrapper over `sdram_512m16_controller`, with the header pinout; bench passes, not yet on hardware (`BUG-023`)
+  * 🚧 [tang_sdram](units/peripheral/tang_sdram/README.md) — Sipeed TANG SDRAM V1.1 (64 MB, 2x20 header) wrapper over `sdram_512m16_controller`, with the header pinout; bench passes, not yet on hardware; the pinout has not been metered and no board instantiates it (`HW-033`)
   * ✅ [spi](units/peripheral/spi/README.md)
+  * 🔧 [sysace](units/peripheral/sysace/README.md) — **Behavioral**; async MPU bus master and a detection/read BIST for the Xilinx SystemACE CompactFlash controller, register map cross-derived from Xilinx EDK 14.7 sources. Built into the ML505 image; Gate 5 not yet checked on the board. No bench (`VER-042`)
   * ✅ [uart](units/peripheral/uart/README.md)
   * 🚧 [omdazz_vga_sdcard](units/peripheral/omdazz_vga_sdcard/README.md) — OMDAZZ VGA (RGB565 ladder) & microSD module on the RZRD EP4CE6 through the OMDAZZ adapter: header map and JTAG pin-coupling scan; green and one 5-bit channel measured, the rest of the mapping open (`BUG-053`)
   * ✅ [pmod](units/peripheral/pmod/CATEGORY.md) — Basys 2 (XC3S100E) demos for add-on Pmod modules. Each unit below is **Timing Closed** with ISE 14.7 against its Basys 2 UCF (full flow rebuilt 2026-11-15) unless marked otherwise.
-
     * ✅ [uart_echo](units/peripheral/pmod/uart_echo/README.md) — CP2102 USB-serial echo
     * ✅ [ch376_writer](units/peripheral/pmod/ch376_writer/README.md) — writes a file to a USB flash drive through a CH376S
     * ✅ [joystick_xy](units/peripheral/pmod/joystick_xy/README.md) — KY-023 joystick through a Pmod AD1
@@ -264,17 +245,16 @@ Result: ✅ Pass (worked as intended), ⚠️ Partial (ran, but something was wr
     * ✅ [digilent_kypd](units/peripheral/pmod/digilent_kypd/README.md) — PmodKYPD hex keypad reader
     * ✅🔌 [digilent_oledrgb](units/peripheral/pmod/digilent_oledrgb/README.md) — **Hardware Verified** on the Basys 2, 2026-11-15: Pmod OLEDrgb test patterns with switch-set brightness
     * ✅🔌 [iCESugar_led8](units/peripheral/pmod/iCESugar_led8/README.md) — **Hardware Verified** on the Basys 2, 2026-11-16: iCESugar PMOD-LED patterns
-    * ✅🔌 [iCESugar_microphone](units/peripheral/pmod/iCESugar_microphone/README.md) — **Hardware Verified** on the Basys 2, 2026-12-02: MuseLab PMOD-Microphone (I2S) sound-level meter on the LEDs and 7-segment display; **Simulation Verified** (self-checking bench)
+    * ✅🔌 [iCESugar_microphone](units/peripheral/pmod/iCESugar_microphone/README.md) — **Hardware Verified** on the Basys 2, 2026-12-02: MuseLab PMOD-Microphone v1.0 (I2S) sound-level meter on the LEDs and 7-segment display, with a reusable `i2s_mic_rx`; Timing Closed with ISE 14.7 (203 / 960 slices, 50 MHz); the first Pmod unit with a bench (passes under Icarus Verilog)
     * ✅ [iCESugar_sd_reader](units/peripheral/pmod/iCESugar_sd_reader/README.md) — reads block 0 of an SD card (iCESugar PMOD-SDCARD)
     * ✅ [sipeed_dtx2](units/peripheral/pmod/sipeed_dtx2/README.md) — Sipeed PMOD-DTx2 two-digit display
     * ✅ [sipeed_dvi](units/peripheral/pmod/sipeed_dvi/README.md) — 640×480 test patterns over HDMI through a Sipeed PMOD DVI (DCM + ODDR2, reuses `display/dvi`'s TMDS encoder)
     * ✅🔌 [sipeed_led8](units/peripheral/pmod/sipeed_led8/README.md) — **Hardware Verified** on the Basys 2, 2026-11-16: Sipeed PMOD_LEDx8 patterns (RTL shared with `iCESugar_led8`)
     * ✅ [sipeed_sd_reader](units/peripheral/pmod/sipeed_sd_reader/README.md) — SD block reader on a Sipeed PMOD_TF-CARD (RTL shared with `iCESugar_sd_reader`)
 * ✅ [wishbone](units/wishbone/README.md)
-
   * ✅ [wishbone_arbiter](units/wishbone/wishbone_arbiter/README.md)
   * ✅ [wishbone_bus_arbiter](units/wishbone/wishbone_bus_arbiter/README.md) — **Simulation Verified** N-master Wishbone B4 shared-bus arbiter (round-robin or fixed priority; the owner keeps the bus while its `CYC_O` is high)
-  * ✅ [wishbone_generic_master](units/wishbone/wishbone_generic_master/README.md)
+  * ✅ [wishbone_generic_master](units/wishbone/wishbone_generic_master/README.md) — a locked sequence keeps the bus through `err_i` and `rty_i` (`BUG-069`, closed 2026-12-01); 1,283 checks pass
 
 ## RTL and Integration Placeholders
 
@@ -283,7 +263,7 @@ Every row below is **⬜ Placeholder**. The role column identifies the intended 
 The following **❌ not-started planning markers** are carried forward from the source at the feature-group level. Their newly decomposed unit slots remain Unassessed until reconciled with repository evidence:
 
 * **DSP:** FIR/IIR, rate conversion, NCO/mixer, FFT/IFFT, adaptive filters, FEC, and application-specific processing chains.
-* **Connectivity/peripherals:** Gigabit Ethernet MAC, GPIO, timers, USB, TSN/PTP, PCIe/SFP, CAN-XL, CAN-FD, and I3C.
+* **Connectivity/peripherals:** Gigabit Ethernet MAC (a GMII MAC with MDIO now exists in `units/ethernet`; see the Ethernet table), GPIO, timers, USB, TSN/PTP, PCIe/SFP, CAN-XL, CAN-FD, and I3C.
 * **Crypto:** `ecc_math_engine`, `aes_gcm1`, `aes_gcm2`, and `aes_gcm3`.
 
 The source also marked DSP CRC ❌ while listing `crypto/crc` ✅. Preserve that distinction as an open integration task: inspect the existing core's capabilities before closing the `crc_stream` wrapper slot. Existing `axim_gpio` and `periph_top` likewise provide reuse candidates for the broadly marked GPIO/timer tasks. SD/eMMC had no usable planning marker in the source and remains Unassessed.
@@ -310,11 +290,11 @@ Reuse `cpu/mips32_1` and its existing CP0/CP1/MMU units. Both `mips32_1x2` and `
 
 | Proposed unit path         | Priority | Function / dependencies                                                                                     | Roadmap IDs         |
 | -------------------------- | -------- | ----------------------------------------------------------------------------------------------------------- | ------------------- |
-| `cpu/cluster_control`      | P0       | Four-core IDs, reset/hold/release, boot addresses, startup handshakes, and per-core status.                 | CPU-01, CPU-03      |
-| `cpu/interrupt_controller` | P0       | Interrupt routing, priorities, masks, acknowledgements, and per-core pending state.                         | CPU-04              |
-| `cpu/ipi_mailbox`          | P0       | Interprocessor interrupt/mailbox channels and ownership-safe message exchange.                              | CPU-04, CPU-05      |
+| `cpu/cluster_control`      | P0       | Four-core IDs, reset/hold/release, boot addresses, startup handshakes, and per-core status. **Existing (Dec 2026):** `mips32_1x4_irq_ctrl` gives per-core run control (core 0 releases cores 1-3) and per-core `START_PC`; on the GX150.                 | CPU-01, CPU-03      |
+| `cpu/interrupt_controller` | P0       | Interrupt routing, priorities, masks, acknowledgements, and per-core pending state. **Existing (Dec 2026):** `mips32_1x4_irq_ctrl` gives each core an external-line mask and status (`irq_check`).                         | CPU-04              |
+| `cpu/ipi_mailbox`          | P0       | Interprocessor interrupt/mailbox channels and ownership-safe message exchange. **Existing (Dec 2026):** `mips32_1x4_irq_ctrl` carries 8 IPI message bits per core on HW4.                              | CPU-04, CPU-05      |
 | `cpu/hardware_semaphore`   | P0       | Shared lock/atomic synchronization support if required by the chosen ISA and execution model.               | CPU-02, CPU-05      |
-| `cpu/debug_controller`     | P1       | Per-core debug transport, halt/resume, register access, breakpoints, and selected trace support.            | CPU-06, SEC-06      |
+| `cpu/debug_controller`     | P1       | Per-core debug transport, halt/resume, register access, breakpoints, and selected trace support. **Existing (Dec 2026):** `mips32_1x4_debug` over virtual JTAG: physical reads/writes, per-core hold, last fetch addresses (`HW-017`, not yet run on the board).            | CPU-06, SEC-06      |
 | `cpu/fpu_integration`      | P2       | CP1/per-core or shared-FPU instruction integration, exception state, arbitration, and context save/restore. | EXT-CPU-01, MATH-01 |
 | `cpu/dsp_simd`             | P2       | Selected MIPS-compatible packed arithmetic, saturation, MAC operations, and vector lane controls.           | EXT-CPU-01          |
 | `cpu/lockstep_monitor`     | P2       | Optional core pairing, comparison, divergence detection, and fault escalation.                              | EXT-REL-01          |
@@ -331,7 +311,7 @@ Reuse the existing synchronizers, counters, edge detectors, and FIFO CDC primiti
 | `system/clock_gating_wrapper`                                   | P1       | Technology-aware clock gating with test bypass and safe enable behavior.                               | REL-04, ASIC-03 |
 | `system/watchdog`                                               | P1       | Configurable watchdog, service protocol, timeout escalation, and reset-cause reporting.                | REL-02          |
 | `system/fault_manager`                                          | P1       | Central capture/interrupt routing for bus, memory, accelerator, clock, and security faults.            | REL-02, FAB-07  |
-| `system/performance_counters`                                   | P1       | Activity/stall/byte/queue/error counters, timestamps, rollover, and atomic snapshots.                  | REL-03          |
+| `system/performance_counters`                                   | P1       | Activity/stall/byte/queue/error counters, timestamps, rollover, and atomic snapshots. **Existing (Dec 2026):** per-core CP0 performance counters in `mips32_1` (`FEAT-026`, closed).                  | REL-03          |
 | `system/power_manager`                                          | P1       | Quiesce, low-power entry/exit, retention policy, and DMA/interconnect coordination.                    | REL-04          |
 | `system/safety_supervisor`                                      | P2       | Selected safe-state outputs, fault escalation, diagnostic scheduling, and independent supervision.     | EXT-REL-01      |
 
@@ -345,13 +325,13 @@ Reuse `ecc_memory`, dual-port memories, `ddr_arb`, the SRAM interface, and the d
 | `memory/onchip_sram`           | P0       | Allocated SRAM banks, byte enables, arbitration, initialization, and implementation abstraction.                               | MEM-02                   |
 | `memory/tcm_controller`        | P0       | Local instruction/data memory access, address windows, ownership, and bounded latency.                                         | MEM-02, MEM-03           |
 | `memory/sram_macro_wrapper`    | P0       | Functional and technology views for selected SRAM macros; ECC/parity and test-port adaptation.                                 | MEM-02, ASIC-02, ASIC-03 |
-| `cache/instruction_cache`      | P1       | Selected instruction-cache configuration and CPU integration using reusable cache components.                                  | MEM-04                   |
-| `cache/data_cache`             | P1       | Selected data-cache configuration, write policy, evictions, byte writes, and CPU integration.                                  | MEM-04                   |
+| `cache/instruction_cache`      | P1       | Selected instruction-cache configuration and CPU integration using reusable cache components. **Existing (Dec 2026):** block-RAM L1 I-cache in `mips32_1`/`mips32_1x4` with early restart, on the GX150.                                  | MEM-04                   |
+| `cache/data_cache`             | P1       | Selected data-cache configuration, write policy, evictions, byte writes, and CPU integration. **Existing (Dec 2026):** write-through L1 D-caches with snoop invalidation, on by default and passing on the GX150 (`FEAT-015`).                                  | MEM-04                   |
 | `cache/cache_maintenance`      | P1       | Flush/invalidate/clean controls and completion ordering for CPU, DMA, and executable-memory updates.                           | MEM-04, FAB-06           |
-| `cache/coherency_controller`   | P1       | Conditional hardware coherency/snoop function if software maintenance is not the selected approach.                            | MEM-04, FAB-06           |
+| `cache/coherency_controller`   | P1       | Conditional hardware coherency/snoop function if software maintenance is not the selected approach. **Existing (Dec 2026):** snoop invalidation of the write-through L1s; shared L2 and full coherency still open (`FEAT-015`).                            | MEM-04, FAB-06           |
 | `memory/memory_scrubber`       | P1       | Background ECC checking/correction, arbitration, rate control, and error reporting; reuse `ecc_memory`.                        | MEM-07                   |
 | `memory/memory_fault_injector` | P1       | Controlled parity/ECC fault injection and diagnostic access with production restrictions.                                      | MEM-07, VER-02           |
-| `memory/ddr2_controller`       | P1       | DDR2 initialization, refresh, commands, scheduling, and compatible PHY interface; assess LiteDRAM integration.                 | MEM-06, ASIC-03          |
+| `memory/ddr2_controller`       | P1       | DDR2 initialization, refresh, commands, scheduling, and compatible PHY interface; assess LiteDRAM integration. **Existing (Dec 2026):** board-local hand-written controllers serve the CPU on the ML505 (150 MHz, 256 MB soak) and the GX75 (1 GiB, self-calibrating); not yet library units.                 | MEM-06, ASIC-03          |
 | `memory/hyperram_controller`   | P2       | Selected HyperRAM device/protocol, timing, bursts, refresh interaction, and I/O interface.                                     | EXT-MEM-01               |
 | `memory/memory_encryption`     | P2       | Inline range/key selection, XTS/CTR handling, partial writes, reset state, and separately specified integrity/replay controls. | EXT-MEM-02               |
 
@@ -472,13 +452,13 @@ Security control must cover CPU and DMA requesters. Physical entropy, provisioni
 
 ### Ethernet, Network Security, PCIe, and Serial Links
 
-The linked Ethernet category is retained, but the supplied catalog marks the Gigabit MAC as not started. External PHY/transceiver choices are tracked separately. SFP identifies a module interface/form factor; select its carried protocol before implementation.
+The linked Ethernet category now holds a Simulation Verified GMII MAC with an MDIO master (December 2026); the `gigabit_mac` slot remains open for PHY and SoC integration. External PHY/transceiver choices are tracked separately. SFP identifies a module interface/form factor; select its carried protocol before implementation.
 
 | Proposed unit path           | Priority | Function / dependencies                                                                              | Roadmap IDs   |
 | ---------------------------- | -------- | ---------------------------------------------------------------------------------------------------- | ------------- |
-| `ethernet/gigabit_mac`       | P1       | Ethernet TX/RX, FCS, filtering, frame/error handling, and selected MAC-to-PHY interface.             | IO-04         |
+| `ethernet/gigabit_mac`       | P1       | Ethernet TX/RX, FCS, filtering, frame/error handling, and selected MAC-to-PHY interface. **Existing (Dec 2026):** `units/ethernet` MAC (8-bit GMII side, FCS, padding, VLAN), Simulation Verified; no PHY integration.             | IO-04         |
 | `ethernet/packet_dma`        | P1       | Packet buffers/descriptors, ownership, drops, completions, and interrupts; reuse common DMA engines. | IO-04, FAB-03 |
-| `ethernet/mdio_controller`   | P1       | PHY management access, initialization/status support, and selected management protocol.              | IO-04         |
+| `ethernet/mdio_controller`   | P1       | PHY management access, initialization/status support, and selected management protocol. **Existing (Dec 2026):** Clause 22 MDIO master inside `units/ethernet`.              | IO-04         |
 | `ethernet/ptp_timestamp`     | P2       | RX/TX event timestamps, time counter, adjustment, and defined accuracy boundary.                     | EXT-IO-03     |
 | `ethernet/tsn_scheduler`     | P2       | Selected traffic scheduling/shaping, queueing, gate control, and timestamp integration.              | EXT-IO-03     |
 | `ethernet/tenbase_t1s_mac`   | P2       | Selected 10BASE-T1S MAC/coordination functions and PHY interface.                                    | EXT-IO-03     |
@@ -486,7 +466,7 @@ The linked Ethernet category is retained, but the supplied catalog marks the Gig
 | `security/ipsec_esp`         | P2       | Selected ESP packet processing, security-association context, replay checks, and crypto offload.     | EXT-SEC-04    |
 | `security/tls13_record`      | P2       | Selected TLS record protection; handshake responsibility and software/session split remain explicit. | EXT-SEC-04    |
 | `security/cellular_security` | P2       | Conditional 5G AES/SNOW 3G/ZUC suite support and selected protocol integration.                      | EXT-SEC-04    |
-| `pcie/pcie_endpoint`         | P2       | Endpoint protocol/controller, configuration space, BARs, DMA/interrupts, and PHY integration.        | EXT-IO-04     |
+| `pcie/pcie_endpoint`         | P2       | Endpoint protocol/controller, configuration space, BARs, DMA/interrupts, and PHY integration. **Existing (Dec 2026):** board-level vendor endpoints: GX75 Gen1 x4 hard IP (`HW-030`) and ML505 Block Plus x1, which links but is not enumerated (`HW-031`).        | EXT-IO-04     |
 | `network/sfp_link`           | P2       | Selected SFP-carried protocol, link management, coding/framing, and SerDes interface.                | EXT-IO-04     |
 
 ### Peripheral Controllers

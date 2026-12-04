@@ -31,6 +31,10 @@ The terms used in this document have distinct meanings:
   XC3S100E Basys 2 bring-up (`blink`)
 - [`xilinx/cmod_a7_xc7a35t/`](xilinx/cmod_a7_xc7a35t/README.md) — Artix-7
   Cmod A7 console migration target
+- [`xilinx/ml505_xc5vlx50t/`](xilinx/ml505_xc5vlx50t/README.md) — Virtex-5
+  XC5VLX50T ML505 evaluation board
+- [`xilinx/zedboard_xc7z020/`](xilinx/zedboard_xc7z020/README.md) — Zynq-7000
+  XC7Z020 ZedBoard PL board shell
 - [`inc/`](inc/) — shared toolchain discovery, helper scripts, and Make
   fragments
 
@@ -44,6 +48,7 @@ The terms used in this document have distinct meanings:
 | Maintained | **Timing Closed** | Digilent Basys 2 | Spartan-3E `XC3S100E-4CPG132` | Xilinx ISE 14.7 | [`xilinx/basys2_xc3s100e/`](xilinx/basys2_xc3s100e/README.md) |
 | Active migration | **TG16 Timing Flow** | Digilent Cmod A7-35T | Artix-7 `XC7A35T-1CPG236C` | Vivado | [`xilinx/cmod_a7_xc7a35t/`](xilinx/cmod_a7_xc7a35t/README.md) |
 | New | **Stub** | Xilinx/AMD ML505 | Virtex-5 `XC5VLX50T-1FFG1136` | Xilinx ISE 14.7 | [`xilinx/ml505_xc5vlx50t/`](xilinx/ml505_xc5vlx50t/README.md) |
+| New | **Stub** | Avnet/Digilent ZedBoard | Zynq-7000 `XC7Z020-1CLG484C` | Vivado 2023.2 | [`xilinx/zedboard_xc7z020/`](xilinx/zedboard_xc7z020/README.md) |
 
 Maturity uses the repository-wide evidence ladder: **Stub**, **Behavioral**,
 **Simulation Verified**, **Synthesized**, **Timing Closed**, and **Hardware
@@ -62,6 +67,7 @@ were identical units.
 | A-E4GX V3.0 | `EP4CGX75CF23I7N` | 73,920 LEs | 4,257,792 bits (462 M9K) | 198 × 18×18 multipliers | Up to 8 |
 | QMTECH EP4CGX150 | `EP4CGX150DF27I7` | 149,760 LEs | 6,635,520 bits (720 M9K) | 360 × 18×18 multipliers | Up to 8 |
 | Digilent Basys 2 | `XC3S250E-4CPG132` | 2,448 slices; 4,896 4-input LUTs | 216 Kbit (12 RAMB16) | 12 × 18×18 multipliers | None |
+| Avnet/Digilent ZedBoard | `XC7Z020-1CLG484C` | 85,000 logic cells; 53,200 6-input LUTs | 4.9 Mbit (140 RAMB36) | 220 DSP48E1 | None (PL); dual Cortex-A9 PS |
 
 ## Platform Details
 
@@ -194,6 +200,34 @@ can be compared without mixing chip resources with board peripherals.
 - **User I/O:** Two buttons, two LEDs, two external controller inputs, and an
   external 8-bit VGA resistor ladder on Pmod JA
 
+### Avnet/Digilent ZedBoard — Zynq-7000 XC7Z020
+
+- **Status:** New (2026-12-03). A PL-only board shell (no processing system),
+  its constraints, Vivado non-project scripts and a Verilator bench are written;
+  none has been built, simulated or run on the board yet (`HW-034`).
+- **Maturity:** **Stub**.
+- **Project:** [`xilinx/zedboard_xc7z020/`](xilinx/zedboard_xc7z020/README.md)
+- **FPGA:** `XC7Z020-1CLG484C` (Vivado part `xc7z020clg484-1`), 484-ball CSBGA,
+  speed grade -1; marking on the board on hand **unverified**
+- **Clock sources:** 100 MHz PL oscillator (`Y9`); 33.333 MHz PS oscillator
+- **On-board memory:** 512 MB DDR3 on the PS memory controller
+- **Configuration storage:** 256 Mbit Quad-SPI flash or SD card through the PS
+  boot ROM; JTAG for volatile PL loads
+- **Power:** 12 V barrel jack
+- **User I/O:** Eight LEDs, eight slide switches, five push-buttons (PL); one LED
+  and two buttons on the PS
+- **Interfaces:** 12-bit VGA, HDMI (ADV7511), 128 x 32 OLED, ADAU1761 audio;
+  Gigabit Ethernet, USB-UART, USB OTG and SD card on the PS
+- **Expansion:** Pmod JA-JD (PL) and JE (PS MIO), FMC-LPC, XADC header; banks 34
+  and 35 run from VADJ (jumper J18)
+- **Programming:** `make program`: Vivado hardware manager over the on-board
+  Digilent USB-JTAG (J17); generated image is `build/zedboard.bit`
+- **Project image:** PL board shell: 1 Hz heartbeat, switch and button LEDs,
+  640 x 480 VGA test patterns
+- **Hardware documents:** [platform README](xilinx/zedboard_xc7z020/README.md) and
+  [`zedboard.xdc`](xilinx/zedboard_xc7z020/zedboard.xdc), from the ZedBoard master
+  XDC
+
 ## Shared Console Targets
 
 The console source trees live under
@@ -220,6 +254,13 @@ Build the current Cmod A7 console target:
 ```bash
 cd xilinx/cmod_a7_xc7a35t
 make TARGET=tg16 bit
+```
+
+Build the ZedBoard board shell:
+
+```bash
+cd xilinx/zedboard_xc7z020
+make bit
 ```
 
 Run a retained EP4CE6 Quartus build from the target directory:

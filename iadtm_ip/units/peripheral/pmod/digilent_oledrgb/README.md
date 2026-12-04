@@ -233,8 +233,7 @@ writer puts each bit on MOSI while SCK is low, giving 100 ns of setup and
   order and delays, all 44 init and clear bytes, the window and brightness
   commands (including dimming from SW6–SW3), byte framing on CS, the colour-bar
   and grey-ramp pixel values, and the power-down order. The bench is not checked in.
-- **Hardware Verified (🔌), 2026-11-15** on the Basys 2 (XC3S100E-4CP132),
-  recorded in the [FPGA hardware test log](../../../../README.md#fpga-hardware-test-log):
+- **Hardware Verified (🔌), 2026-11-15** on the Basys 2 (XC3S100E-4CP132):
   - The module powers up and the test patterns display with the right colours
     and orientation.
   - The first run was dim with Digilent's master current setting (7/16). That
