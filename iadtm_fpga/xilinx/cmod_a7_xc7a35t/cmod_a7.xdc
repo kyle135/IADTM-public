@@ -23,7 +23,7 @@ set_property -dict { PACKAGE_PIN A18 IOSTANDARD LVCMOS33 } [get_ports { btn0 }]
 set_property -dict { PACKAGE_PIN M3 IOSTANDARD LVCMOS33 PULLUP true } [get_ports { ckey_n[0] }] ; # pio1
 set_property -dict { PACKAGE_PIN L3 IOSTANDARD LVCMOS33 PULLUP true } [get_ports { ckey_n[1] }] ; # pio2
 
-## LEDs (active-high; core drives them active-low, inverted in cmod_a7_top.sv)
+## LEDs (active-high): LED0 blinks every 30 frames, LED1 MMCM locked
 set_property -dict { PACKAGE_PIN A17 IOSTANDARD LVCMOS33 } [get_ports { led[0] }]
 set_property -dict { PACKAGE_PIN C16 IOSTANDARD LVCMOS33 } [get_ports { led[1] }]
 

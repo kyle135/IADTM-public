@@ -22,9 +22,8 @@ module tg16_hucard_compat_tb #(
         .i_irq2_n(1'b1),
         .i_nmi_n(1'b1),
         .i_controller(8'hFF),
-        // Bank $FF's first page is the VDC, read over the video bus. Drive it with $EA so
-        // the bank $FF read below proves the access went there: the cartridge holds $99
-        // at $1FE000, and an unconnected bus reads $00.
+        // Bank $FF's first page is the VDC, read over the video bus: driving it with $EA
+        // shows the bank $FF read went there (the cartridge is banks $00-$7F only).
         .i_video_rdat(8'hEA),
         .o_gpio(),
         .o_phy_adr(physical_address),
@@ -55,8 +54,9 @@ module tg16_hucard_compat_tb #(
             if (dut.u_work_ram.mem[3] === 8'h3C) begin
                 if (dut.u_work_ram.mem[0] !== 8'h3C)
                     $fatal(1, "bank $01 read failed: %02h", dut.u_work_ram.mem[0]);
-                if (dut.u_work_ram.mem[1] !== 8'hA7)
-                    $fatal(1, "bank $FE read failed: %02h", dut.u_work_ram.mem[1]);
+                if (dut.u_work_ram.mem[1] !== 8'hFF)
+                    $fatal(1, "bank $FE read %02h, not open bus FF (A7: the cartridge, which is banks $00-$7F only)",
+                           dut.u_work_ram.mem[1]);
                 if (dut.u_work_ram.mem[2] !== 8'hEA)
                     $fatal(1, "bank $FF read %02h, not the video bus's EA (99: the cartridge)",
                            dut.u_work_ram.mem[2]);
@@ -70,7 +70,7 @@ module tg16_hucard_compat_tb #(
                    physical_address, read_n, write_n,
                    dut.u_work_ram.mem[0], dut.u_work_ram.mem[1],
                    dut.u_work_ram.mem[2], dut.u_work_ram.mem[3]);
-        $display("[PASS] tg16_hucard_compat_tb banks=01,FE vdc=FF wram=F8");
+        $display("[PASS] tg16_hucard_compat_tb bank 01=cart FE=open FF=vdc F8=wram");
         $finish;
     end
 endmodule : tg16_hucard_compat_tb

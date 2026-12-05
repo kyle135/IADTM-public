@@ -22,7 +22,6 @@ TG16_SOURCES := \
 	$(wildcard $(IP_ROOT)/units/cpu/huc_6280/hdl/*.sv) \
 	$(IP_ROOT)/units/memory/simple_dual_port_memory/hdl/simple_dual_port_memory.sv \
 	$(IP_ROOT)/units/memory/true_dual_port_memory/hdl/true_dual_port_memory.sv \
-	$(IP_ROOT)/units/display/vga/hdl/vga_syn_counters.sv \
 	$(wildcard $(TG16_CONSOLE_ROOT)/hdl/*.sv) \
 	$(wildcard $(BOARD_ROOT)/tg16/hdl/*.sv)
 

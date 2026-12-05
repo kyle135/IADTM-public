@@ -56,7 +56,7 @@ module tg16_wram_mirror_tb;
                 if (debug_wram0 !== 8'h44)
                     $fatal(1, "WRAM aliases did not share storage: %02h",
                            debug_wram0);
-                if (debug_wram1 !== 8'hEA)
+                if (debug_wram1 !== 8'hFF)
                     $fatal(1, "Bank FC aliased WRAM instead of returning open bus: %02h",
                            debug_wram1);
                 test_passed = 1'b1;

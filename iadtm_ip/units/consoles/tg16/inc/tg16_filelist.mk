@@ -12,24 +12,18 @@ TG16_DIRECTORY      := $(abspath $(MAKEFILE_DIRECTORY)/..)
 
 # One TOPS entry per hvl/*_tb.sv testbench (base name, tools.mk appends _tb).
 TG16_TOPS := \
-	tg16_bg_renderer \
 	tg16_bus_control \
 	tg16_cart \
 	tg16_clocking \
 	tg16_controller_port \
-	 tg16_external_cart \
+	tg16_external_cart \
 	tg16_fpga_top \
 	tg16_hucard_compat \
-	tg16_integrated_demo \
-	tg16_line_buffer \
 	tg16_psg \
-	tg16_raster_engine \
-	tg16_sprite_renderer \
 	tg16_system \
 	tg16_trace_parity \
 	tg16_vce \
 	tg16_vdc \
-	tg16_vdc_timing_dma \
 	tg16_video_bus \
 	tg16_wram_mirror
 #------------------------------------------------------------------------------
@@ -61,21 +55,15 @@ ALL_VERILOG_HDL_FILES += \
 	$(HUC_6280_DIRECTORY)/hdl/huc6280.sv \
 	$(MEMORY_DIRECTORY)/simple_dual_port_memory/hdl/simple_dual_port_memory.sv \
 	$(MEMORY_DIRECTORY)/true_dual_port_memory/hdl/true_dual_port_memory.sv \
-	$(VGA_DIRECTORY)/hdl/vga_syn_counters.sv \
 	$(TG16_HDL_DIRECTORY)/tg16_controller_port.sv \
+	$(TG16_HDL_DIRECTORY)/tg16_vdc_render.sv \
 	$(TG16_HDL_DIRECTORY)/tg16_vdc.sv \
 	$(TG16_HDL_DIRECTORY)/tg16_vce.sv \
-	$(TG16_HDL_DIRECTORY)/tg16_bg_renderer.sv \
-	$(TG16_HDL_DIRECTORY)/tg16_sprite_renderer.sv \
-	$(TG16_HDL_DIRECTORY)/tg16_line_buffer.sv \
-	$(TG16_HDL_DIRECTORY)/tg16_raster_engine.sv \
-	$(TG16_HDL_DIRECTORY)/tg16_board_io.sv \
 	$(TG16_HDL_DIRECTORY)/tg16_system.sv \
 	$(TG16_HDL_DIRECTORY)/tg16.sv
 #------------------------------------------------------------------------------
 # Specify Verilog HVL Files
 ALL_VERILOG_HVL_FILES += \
-	$(TG16_HVL_DIRECTORY)/tg16_bg_renderer_tb.sv \
 	$(TG16_HVL_DIRECTORY)/tg16_bus_control_tb.sv \
 	$(TG16_HVL_DIRECTORY)/tg16_cart_tb.sv \
 	$(TG16_HVL_DIRECTORY)/tg16_clocking_tb.sv \
@@ -83,15 +71,10 @@ ALL_VERILOG_HVL_FILES += \
 	$(TG16_HVL_DIRECTORY)/tg16_external_cart_tb.sv \
 	$(TG16_HVL_DIRECTORY)/tg16_fpga_top_tb.sv \
 	$(TG16_HVL_DIRECTORY)/tg16_hucard_compat_tb.sv \
-	$(TG16_HVL_DIRECTORY)/tg16_integrated_demo_tb.sv \
-	$(TG16_HVL_DIRECTORY)/tg16_line_buffer_tb.sv \
 	$(TG16_HVL_DIRECTORY)/tg16_psg_tb.sv \
-	$(TG16_HVL_DIRECTORY)/tg16_raster_engine_tb.sv \
-	$(TG16_HVL_DIRECTORY)/tg16_sprite_renderer_tb.sv \
 	$(TG16_HVL_DIRECTORY)/tg16_system_tb.sv \
 	$(TG16_HVL_DIRECTORY)/tg16_trace_parity_tb.sv \
 	$(TG16_HVL_DIRECTORY)/tg16_vce_tb.sv \
 	$(TG16_HVL_DIRECTORY)/tg16_vdc_tb.sv \
-	$(TG16_HVL_DIRECTORY)/tg16_vdc_timing_dma_tb.sv \
 	$(TG16_HVL_DIRECTORY)/tg16_video_bus_tb.sv \
 	$(TG16_HVL_DIRECTORY)/tg16_wram_mirror_tb.sv

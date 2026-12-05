@@ -12,7 +12,10 @@ module huc_6280_gate5_tb;
     logic high_speed_seen;
     integer index;
 
-    assign read_data = memory[address];
+    // The HuC6280's zero page ($2000) and stack ($2100) are kept at $0000 and $0100 of
+    // this flat memory, so the 6502-style checks of $00xx / $01xx hold.
+    wire [15:0] mem_address = (address[15:9] == 7'b0010000) ? {7'd0, address[8:0]} : address;
+    assign read_data = memory[mem_address];
 
     huc_6280_core dut (
         .i_clk(clk), .i_rst_n(rst_n), .i_rdy(1'b1), .i_data(read_data),
@@ -24,7 +27,7 @@ module huc_6280_gate5_tb;
     always #5 clk = ~clk;
     always @(posedge clk) begin
         if (write_enable)
-            memory[address] <= write_data;
+            memory[mem_address] <= write_data;
         if (hsm)
             high_speed_seen <= 1'b1;
     end

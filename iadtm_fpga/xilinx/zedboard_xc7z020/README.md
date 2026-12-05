@@ -31,7 +31,7 @@ the PL) is a later gate.
 | **Expansion** | Five Pmod headers (JA-JD on the PL, JE on PS MIO), one FMC-LPC connector, XADC header |
 | **Programming** | `make program`: Vivado hardware manager over the on-board Digilent USB-JTAG (micro-USB J17, "PROG"); image is `build/zedboard.bit` |
 | **Image** | PL board shell (`hdl/fpga_top.sv`): heartbeat, switch/button LEDs, 640 x 480 VGA test patterns |
-| **Other images** | [`snes/`](snes/README.md): the SNES console on VGA, buttons and switches as pad 1 (Hardware Verified) |
+| **Other images** | [`snes/`](snes/README.md): the SNES console on VGA, buttons and switches as pad 1 (Hardware Verified). [`tg16/`](tg16/README.md): the TurboGrafx-16 with a HuCard of up to 384 KB in block RAM (built, timing met; not yet run) |
 
 ## FPGA Resources
 

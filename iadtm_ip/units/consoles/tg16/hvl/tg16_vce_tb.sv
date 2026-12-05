@@ -1,169 +1,97 @@
 `timescale 1ns/1ps
 `default_nettype none
+
+// tg16_vce through its CPU port:
+//  - control register and o_dot_div
+//  - all 512 colors written (low then high, the address stepping on the high write) and
+//    read back (the address stepping on the high read); the address registers read back
+//  - a low write alone stores nothing
+//  - the pixel path: each index's color, widened to 8 bits, two clocks later; black when
+//    i_active was low
 module tg16_vce_tb;
-    logic clk;
-    logic rst_n;
-    logic cpu_access;
-    logic cpu_write;
-    logic [2:0] cpu_addr;
-    logic [7:0] cpu_wdata;
-    wire [7:0] cpu_rdata;
-    logic [8:0] pixel;
-    logic active;
-    wire pixel_ce;
-    wire [7:0] red;
-    wire [7:0] green;
-    wire [7:0] blue;
+    logic clk = 1'b0, rst_n = 1'b0;
+    always #23.28 clk = ~clk;
 
-    tg16_vce dut (
-        .i_clk(clk),
-        .i_pixel_clk(clk),
-        .i_rst_n(rst_n),
-        .i_cpu_acc(cpu_access),
-        .i_cpu_wr(cpu_write),
-        .i_cpu_adr(cpu_addr),
-        .i_cpu_wdat(cpu_wdata),
-        .o_cpu_rdat(cpu_rdata),
-        .i_pixel(pixel),
-        .i_active(active),
-        .o_pixel_ce(pixel_ce),
-        .o_red(red),
-        .o_green(green),
-        .o_blue(blue)
-    );
+    logic       acc = 1'b0, wr = 1'b0, active = 1'b0;
+    logic [2:0] adr = 3'd0;
+    logic [7:0] wdat = 8'h00;
+    logic [8:0] pixel = 9'd0;
+    wire  [7:0] rdat, red, green, blue;
+    wire  [1:0] dot_div;
+    int pass_count = 0, fail_count = 0;
 
-    always #5 clk = ~clk;
+    tg16_vce dut (.i_clk(clk), .i_rst_n(rst_n), .i_cpu_acc(acc), .i_cpu_wr(wr), .i_cpu_adr(adr),
+                  .i_cpu_wdat(wdat), .o_cpu_rdat(rdat), .o_dot_div(dot_div), .i_pixel(pixel),
+                  .i_active(active), .o_red(red), .o_green(green), .o_blue(blue));
 
-    task automatic cpu_write_reg(input logic [2:0] address,
-                                 input logic [7:0] data);
-        begin
-            @(negedge clk);
-            cpu_access = 1'b1;
-            cpu_write = 1'b1;
-            cpu_addr = address;
-            cpu_wdata = data;
-            @(posedge clk);
-            #1;
-            cpu_access = 1'b0;
-        end
+    task automatic check(input string what, input bit ok, input string detail = "");
+        if (ok) pass_count++;
+        else begin fail_count++; if (fail_count < 20) $display("FAIL: %s %s", what, detail); end
     endtask
-
-    task automatic cpu_read_reg(input logic [2:0] address,
-                                output logic [7:0] data);
-        begin
-            @(negedge clk);
-            cpu_access = 1'b1;
-            cpu_write = 1'b0;
-            cpu_addr = address;
-            @(posedge clk);
-            #1;
-            data = cpu_rdata;
-            cpu_access = 1'b0;
-        end
+    task automatic port_wr(input logic [2:0] a, input logic [7:0] d);
+        @(negedge clk); acc = 1'b1; wr = 1'b1; adr = a; wdat = d;
+        @(negedge clk); acc = 1'b0; wr = 1'b0;
+        @(negedge clk);
     endtask
-
-    task automatic set_palette_address(input logic [8:0] address);
-        begin
-            cpu_write_reg(3'd2, address[7:0]);
-            cpu_write_reg(3'd3, {7'h7F, address[8]});
-        end
+    task automatic port_rd(input logic [2:0] a, output logic [7:0] d);
+        @(negedge clk); acc = 1'b1; wr = 1'b0; adr = a; #1 d = rdat;
+        @(negedge clk); acc = 1'b0;
+        @(negedge clk);
     endtask
+    function automatic logic [23:0] widen(input logic [8:0] c);
+        return {c[5:3], c[5:3], c[5:4], c[8:6], c[8:6], c[8:7], c[2:0], c[2:0], c[2:1]};
+    endfunction
 
-    task automatic write_color(input logic [8:0] color);
-        begin
-            cpu_write_reg(3'd4, color[7:0]);
-            cpu_write_reg(3'd5, {7'h00, color[8]});
-        end
-    endtask
+    logic [8:0] colors [0:511];
 
-    task automatic check_dot_divisor(input logic [1:0] mode,
-                                     input integer expected_divisor);
-        integer cycles;
-        integer pulses;
-        integer last_pulse;
-        begin
-            cpu_write_reg(3'd0, {6'd0, mode});
-            cycles = 0;
-            pulses = 0;
-            last_pulse = -1;
-            while (pulses < 4) begin
-                @(posedge clk);
-                #1;
-                cycles = cycles + 1;
-                if (pixel_ce) begin
-                    if ((last_pulse >= 0) &&
-                        ((cycles - last_pulse) != expected_divisor))
-                        $fatal(1, "dot-clock mode %0d interval=%0d expected=%0d",
-                               mode, cycles - last_pulse, expected_divisor);
-                    last_pulse = cycles;
-                    pulses = pulses + 1;
-                end
-            end
-        end
-    endtask
-
-    logic [7:0] read_data;
     initial begin
-        clk = 1'b0;
-        rst_n = 1'b0;
-        cpu_access = 1'b0;
-        cpu_write = 1'b0;
-        cpu_addr = 3'd0;
-        cpu_wdata = 8'h00;
-        pixel = 9'h000;
-        active = 1'b1;
-
-        repeat (4) @(posedge clk);
+        logic [7:0] lo, hi;
+        int okc;
+        repeat (3) @(posedge clk);
         rst_n = 1'b1;
-
-        set_palette_address(9'h1FE);
-        write_color(9'b101_011_110);
-        write_color(9'b010_111_001);
-        cpu_read_reg(3'd2, read_data);
-        if (read_data !== 8'h00)
-            $fatal(1, "palette address did not wrap: low=%02h", read_data);
-        cpu_read_reg(3'd3, read_data);
-        if (read_data[0] !== 1'b0)
-            $fatal(1, "palette address did not wrap: high=%02h", read_data);
-
-        pixel = 9'h1FE;
-        @(posedge clk);
-        #1;
-        if ({green, red, blue} !== {8'hB6, 8'h6D, 8'hDB})
-            $fatal(1, "GRB expansion failed: g=%02h r=%02h b=%02h",
-                   green, red, blue);
-        active = 1'b0;
-        #1;
-        if ({red, green, blue} !== 24'h000000)
-            $fatal(1, "blanking failed");
-        active = 1'b1;
-
-        set_palette_address(9'h1FE);
-        cpu_read_reg(3'd4, read_data);
-        if (read_data !== 8'b0101_1110)
-            $fatal(1, "palette low read failed: %02h", read_data);
-        cpu_read_reg(3'd2, read_data);
-        if (read_data !== 8'hFE)
-            $fatal(1, "low data read incorrectly incremented address");
-        cpu_read_reg(3'd5, read_data);
-        if (read_data[0] !== 1'b1)
-            $fatal(1, "palette high read failed: %02h", read_data);
-        cpu_read_reg(3'd2, read_data);
-        if (read_data !== 8'hFF)
-            $fatal(1, "high data read did not increment address");
-
-        cpu_write_reg(3'd3, 8'hFE);
-        cpu_read_reg(3'd3, read_data);
-        if (read_data[0] !== 1'b0)
-            $fatal(1, "palette address high-byte mask failed: %02h", read_data);
-
-        check_dot_divisor(2'b00, 4);
-        check_dot_divisor(2'b01, 3);
-        check_dot_divisor(2'b10, 2);
-        check_dot_divisor(2'b11, 2);
-
-        $display("[PASS] tg16_vce_tb palette=512x9 dot_clocks=/4,/3,/2,/2 rgb=GRB");
+        for (int i = 0; i < 4; i++) begin
+            port_wr(3'd0, 8'(i));
+            port_rd(3'd0, lo);
+            check($sformatf("control %0d", i), lo == 8'(i) && dot_div == 2'(i), $sformatf("%02h %0d", lo, dot_div));
+        end
+        port_wr(3'd0, 8'h00);
+        // Colors
+        for (int i = 0; i < 512; i++) colors[i] = 9'($urandom);
+        port_wr(3'd2, 8'h00); port_wr(3'd3, 8'h00);
+        for (int i = 0; i < 512; i++) begin
+            port_wr(3'd4, colors[i][7:0]); port_wr(3'd5, {7'd0, colors[i][8]});
+        end
+        port_rd(3'd2, lo); port_rd(3'd3, hi);
+        check("address wrapped to 0 after 512 writes", lo == 8'h00 && hi[0] == 1'b0, $sformatf("%02h %02h", hi, lo));
+        port_wr(3'd2, 8'h00); port_wr(3'd3, 8'h00);
+        okc = 0;
+        for (int i = 0; i < 512; i++) begin
+            port_rd(3'd4, lo); port_rd(3'd5, hi);
+            if ({hi[0], lo} == colors[i] && hi[7:1] == 7'h7F) okc++;
+        end
+        check("512 colors read back", okc == 512, $sformatf("%0d", okc));
+        port_wr(3'd2, 8'h34); port_wr(3'd3, 8'h01);
+        port_rd(3'd2, lo); port_rd(3'd3, hi);
+        check("address reads back", {hi[0], lo} == 9'h134, $sformatf("%0d%02h", hi[0], lo));
+        port_wr(3'd4, 8'hAA);                             // Low write only
+        port_rd(3'd4, lo); port_rd(3'd5, hi);
+        check("a low write alone stores nothing", {hi[0], lo} == colors[9'h134], $sformatf("%03h", {hi[0], lo}));
+        // Pixel path: index i at clock c, its color at c + 2
+        okc = 0;
+        @(negedge clk); active = 1'b1;
+        for (int i = 0; i < 513; i++) begin             // Index in clock i, color in clock i + 2
+            if (i < 512) pixel = 9'(i);
+            @(posedge clk); #1;
+            if (i >= 1 && {red, green, blue} == widen(colors[i - 1])) okc++;
+            @(negedge clk);
+        end
+        check("pixel colors, two clocks after the index", okc == 512, $sformatf("%0d of 512", okc));
+        pixel = 9'd5; active = 1'b0;
+        repeat (3) @(posedge clk); #1;
+        check("black outside the picture", {red, green, blue} == 24'h000000, $sformatf("%06h", {red, green, blue}));
+        $display("tg16_vce_tb: %0d PASS, %0d FAIL", pass_count, fail_count);
+        if (fail_count != 0) $fatal(1, "tg16_vce_tb failed");
         $finish;
     end
-endmodule : tg16_vce_tb
+endmodule
 `default_nettype wire

@@ -14,7 +14,11 @@ module tg16_system
     parameter bit CARTRIDGE_ENA = 1'b0,
     parameter bit EXTERNAL_CART_ENA = 1'b0,
     parameter CARTRIDGE_HEX = "",
-    parameter integer TIMER_PRESCALE_CYCLES = 3072
+    parameter integer TIMER_PRESCALE_CYCLES = 3072,
+    // HuCard ROM in block RAM: a power of two up to 1 MB (mirrored over banks $00-$7F),
+    // or 393216 (384 KB: banks $00-$3F the first 256 KB mirrored, $40-$7F the last 128 KB)
+    parameter integer CART_BYTES = 1048576,
+    localparam integer CART_A = (CART_BYTES == 393216) ? 19 : $clog2(CART_BYTES)
 )  (//--------------------------------------//-------------------------------------------
     // Global Signals                       // Descriptions
     //--------------------------------------//-------------------------------------------
@@ -51,6 +55,9 @@ module tg16_system
     output wire [7:0]  o_cart_wdat,         // External Cartridge Write Data Bus
     input  wire [7:0]  i_cart_rdat,         // External Cartridge Read Data Bus
     input  wire        i_cart_ready,        // External Cartridge Ready Signal
+    input  wire        i_cart_we,           // Internal cartridge ROM write (a loader)
+    input  wire [CART_A-1:0] i_cart_wadr,   // Its ROM byte address
+    input  wire [7:0]  i_cart_wdat,         // Its data
     output wire        o_sync,              // CPU Sync Signal
     output wire        o_high_speed,        // CPU High Speed Signal
     output wire [9:0]  o_audio,             // Audio Bus
@@ -81,9 +88,7 @@ module tg16_system
     //-----------------------------------------------------------------------------------
     assign w_boot_rom_sel = !CARTRIDGE_ENA &&
                                  (o_phy_adr[20:13] == 8'h00);
-    assign w_cart_sel = CARTRIDGE_ENA && !w_work_ram_sel &&
-                             !(o_phy_adr[20:13] == 8'hFF &&
-                               o_phy_adr[12:0] <= 13'h07FF);
+    assign w_cart_sel = CARTRIDGE_ENA && !o_phy_adr[20];       // Banks $00-$7F
     assign w_work_ram_sel = (o_phy_adr[20:13] >= 8'hF8) &&
                                  (o_phy_adr[20:13] <= 8'hFB);
     assign w_vdc_sel = (o_phy_adr[20:10] == 11'h7F8);
@@ -100,7 +105,7 @@ module tg16_system
                          w_cart_sel ? w_cart_rdat :
                          w_work_ram_sel ? w_work_ram_rdat :
                          (w_vdc_sel || w_vce_sel) ? i_video_rdat :
-                         8'hEA) : 8'hZZ;
+                         8'hFF) : 8'hZZ;
     assign w_cart_rdat = EXTERNAL_CART_ENA ? i_cart_rdat : w_cart_rom_rdat;
     assign o_video_acc = w_cpu_ena &&
                             (w_vdc_sel || w_vce_sel) &&
@@ -200,36 +205,33 @@ module tg16_system
 
     generate
         if (CARTRIDGE_ENA && !EXTERNAL_CART_ENA) begin : GEN_CART_ROM
+            // The ROM byte for the CPU's bank: 384 KB as a real 3 Mbit HuCard, otherwise
+            // the address mirrored to the ROM's size
+            wire [CART_A-1:0] w_cart_rom_adr = (CART_BYTES == 393216) ?
+                CART_A'(o_phy_adr[19] ? {2'b10, o_phy_adr[16:0]} : {1'b0, o_phy_adr[17:0]}) :
+                o_phy_adr[CART_A-1:0];
+
             simple_dual_port_memory
             #(  //---------------------------------//------------------------------------
                 // Parameters                      // Descriptions
                 //---------------------------------//------------------------------------
                 .D            ( 8               ), // Data Width
-                .N            ( 2097152         ), // Number of Elements in the ROM
-                .A            ( 21              ), // Address Width
-                .REGISTERED   ( 1'b0            ), // Output Not Registered
+                .N            ( CART_BYTES      ), // Number of Elements in the ROM
+                .A            ( CART_A          ), // Address Width
+                .REGISTERED   ( 1'b1            ), // Registered, on the memory clock as the RAM
                 .MEM_INIT_FILE( CARTRIDGE_HEX   )) // Initialization File
             u_cart_rom                             //------------------------------------
-            (   //---------------------------------//------------------------------------
-                // Global Signals                  // Size & Descriptions
-                //---------------------------------//------------------------------------
-                .i_clk        ( i_clk           ), // [ 1] Memory Clock
-                .i_rst_n       ( 1'b1            ), // [ 1] Asynchronous Reset (Active Low)
-                //---------------------------------//------------------------------------
-                // Port A Signals                  // Size & Descriptions
-                //---------------------------------//------------------------------------
-                .i_wadr       ( 21'd0           ), // [21] Write Address
-                .i_wena       ( 1'b0            ), // [ 1] Write Enable (Active High)
-                .i_wstrb      ( 1'b0            ), // [ 1] Write Strobe (Active High)
-                .i_wdat       ( 8'd0            ), // [ 8] Write Data
-                //---------------------------------//------------------------------------
-                // Port B Signals                  // Size & Descriptions
-                //  -------------------------------//------------------------------------
-                .i_radr       ( o_phy_adr       ), // [21] Read Address
-                .i_rena       ( 1'b1            ), // [ 1] Read Enable (Active High)
-                .i_rstrb      ( 1'b1            ), // [ 1] Read byte enable (READ_STRB=0: unused)
-                .i_einj_mask  ( 8'd0            ), // [ 8] Error injection mask (INJECT_PORT=0: unused)
-                .o_rdat       ( w_cart_rom_rdat ));// [ 8] Read Data
+            (   .i_clk        ( w_memory_clk    ),
+                .i_rst_n      ( 1'b1            ),
+                .i_wadr       ( i_cart_wadr     ),
+                .i_wena       ( i_cart_we       ),
+                .i_wstrb      ( 1'b1            ),
+                .i_wdat       ( i_cart_wdat     ),
+                .i_radr       ( w_cart_rom_adr  ),
+                .i_rena       ( 1'b1            ),
+                .i_rstrb      ( 1'b1            ),
+                .i_einj_mask  ( 8'd0            ),
+                .o_rdat       ( w_cart_rom_rdat ));
         end
         else begin : GEN_CART_ROM_UNUSED
             assign w_cart_rom_rdat = 8'hEA;

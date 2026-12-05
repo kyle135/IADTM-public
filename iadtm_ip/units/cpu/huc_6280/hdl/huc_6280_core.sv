@@ -130,6 +130,10 @@ module huc_6280_core (
 
     localparam logic [3:0] AM_NONE = 4'd0;
     localparam logic [3:0] AM_IMM  = 4'd1;
+    // The HuC6280's zero page and stack are logical $2000-$20FF and $2100-$21FF (MPR1's
+    // bank, the work RAM), not $0000 and $0100 as on a 6502: page 0 is the I/O page.
+    localparam logic [7:0] ZP_PAGE    = 8'h20;
+    localparam logic [7:0] STACK_PAGE = 8'h21;
     localparam logic [3:0] AM_ZP   = 4'd2;
     localparam logic [3:0] AM_ZPX  = 4'd3;
     localparam logic [3:0] AM_ZPY  = 4'd4;
@@ -138,6 +142,7 @@ module huc_6280_core (
     localparam logic [3:0] AM_ABSY = 4'd7;
     localparam logic [3:0] AM_IZX  = 4'd8;
     localparam logic [3:0] AM_IZY  = 4'd9;
+    localparam logic [3:0] AM_IZP  = 4'd10;   // (zp): the 65C02 zero-page indirect
 
     function [3:0] address_mode(input [7:0] opcode);
         case (opcode)
@@ -166,6 +171,8 @@ module huc_6280_core (
                 address_mode = AM_IZX;
             8'h11,8'h31,8'h51,8'h71,8'h91,8'hB1,8'hD1,8'hF1:
                 address_mode = AM_IZY;
+            8'h12,8'h32,8'h52,8'h72,8'h92,8'hB2,8'hD2,8'hF2:
+                address_mode = AM_IZP;
             default: begin
                 if (opcode[3:0] == 4'hF)
                     address_mode = AM_ZP;
@@ -177,7 +184,7 @@ module huc_6280_core (
 
     function is_store(input [7:0] opcode);
         case (opcode)
-            8'h64,8'h74,8'h81,8'h84,8'h85,8'h86,8'h8C,8'h8D,8'h8E,8'h91,
+            8'h64,8'h74,8'h81,8'h84,8'h85,8'h86,8'h8C,8'h8D,8'h8E,8'h91,8'h92,
             8'h94,8'h95,8'h96,8'h99,8'h9C,8'h9D,8'h9E: is_store = 1'b1;
             default: is_store = 1'b0;
         endcase
@@ -204,7 +211,8 @@ module huc_6280_core (
             8'h01,8'h05,8'h09,8'h0D,8'h11,8'h15,8'h19,8'h1D,
             8'h21,8'h25,8'h29,8'h2D,8'h31,8'h35,8'h39,8'h3D,
             8'h41,8'h45,8'h49,8'h4D,8'h51,8'h55,8'h59,8'h5D,
-            8'h61,8'h65,8'h69,8'h6D,8'h71,8'h75,8'h79,8'h7D:
+            8'h61,8'h65,8'h69,8'h6D,8'h71,8'h75,8'h79,8'h7D,
+            8'h12,8'h32,8'h52,8'h72:
                 is_t_alu = 1'b1;
             default: is_t_alu = 1'b0;
         endcase
@@ -336,18 +344,19 @@ module huc_6280_core (
         w_effective_addr = {r_operand_hi, r_operand_lo};
 
         case (address_mode(w_opcode))
-            AM_ZP:   w_effective_addr = {8'h00, r_operand_lo};
-            AM_ZPX:  w_effective_addr = {8'h00, r_operand_lo + w_x};
-            AM_ZPY:  w_effective_addr = {8'h00, r_operand_lo + w_y};
+            AM_ZP:   w_effective_addr = {ZP_PAGE, r_operand_lo};
+            AM_ZPX:  w_effective_addr = {ZP_PAGE, r_operand_lo + w_x};
+            AM_ZPY:  w_effective_addr = {ZP_PAGE, r_operand_lo + w_y};
             AM_ABSX: w_effective_addr = {r_operand_hi, r_operand_lo} + {8'h00, w_x};
             AM_ABSY: w_effective_addr = {r_operand_hi, r_operand_lo} + {8'h00, w_y};
             AM_IZX:  w_effective_addr = {r_pointer_hi, r_pointer_lo};
             AM_IZY:  w_effective_addr = {r_pointer_hi, r_pointer_lo} + {8'h00, w_y};
+            AM_IZP:  w_effective_addr = {r_pointer_hi, r_pointer_lo};
             default: begin end
         endcase
         if (is_tst(w_opcode)) begin
             if (w_opcode == 8'h83 || w_opcode == 8'hA3)
-                w_effective_addr = {8'h00, r_operand_hi + ((w_opcode == 8'hA3) ? w_x : 8'd0)};
+                w_effective_addr = {ZP_PAGE, r_operand_hi + ((w_opcode == 8'hA3) ? w_x : 8'd0)};
             else
                 w_effective_addr = {r_pointer_lo, r_operand_hi} +
                                    ((w_opcode == 8'hB3) ? {8'h00, w_x} : 16'd0);
@@ -431,14 +440,14 @@ module huc_6280_core (
                 w_pc_inc = i_rdy;
             end
             S_POINTER_LO: begin
-                o_addr = {8'h00, is_izx(w_opcode) ? (r_operand_lo + w_x) : r_operand_lo};
+                o_addr = {ZP_PAGE, is_izx(w_opcode) ? (r_operand_lo + w_x) : r_operand_lo};
             end
             S_POINTER_HI: begin
-                o_addr = {8'h00, is_izx(w_opcode) ? (r_operand_lo + w_x + 8'd1)
+                o_addr = {ZP_PAGE, is_izx(w_opcode) ? (r_operand_lo + w_x + 8'd1)
                                                    : (r_operand_lo + 8'd1)};
             end
             S_MEMORY_READ: o_addr = w_effective_addr;
-            S_T_READ: o_addr = {8'h00, w_x};
+            S_T_READ: o_addr = {ZP_PAGE, w_x};
             S_BMT_READ: begin
                 o_addr = r_bmt_src + ((r_bmt_opcode == 8'hF3 && r_bmt_alternate) ? 16'd1 : 16'd0);
             end
@@ -448,7 +457,7 @@ module huc_6280_core (
                 o_write = i_rdy;
             end
             S_T_WRITE: begin
-                o_addr  = {8'h00, w_x};
+                o_addr  = {ZP_PAGE, w_x};
                 o_data  = w_t_result;
                 o_write = i_rdy;
                 w_p_next = status_nz(w_p, w_t_result);
@@ -474,7 +483,7 @@ module huc_6280_core (
                          ((w_opcode == 8'h7C) ? {8'h00, w_x} : 16'd0) + 16'd1;
             end
             S_STACK_PUSH: begin
-                o_addr  = {8'h01, w_s};
+                o_addr  = {STACK_PAGE, w_s};
                 case (w_opcode)
                     8'h08: o_data = w_p | 8'h30;
                     8'hDA: o_data = w_x;
@@ -486,7 +495,7 @@ module huc_6280_core (
                 w_we_s = i_rdy;
             end
             S_STACK_PULL: begin
-                o_addr   = {8'h01, w_s + 8'd1};
+                o_addr   = {STACK_PAGE, w_s + 8'd1};
                 w_s_next = w_s + 8'd1;
                 w_we_s   = i_rdy;
                 if (w_opcode == 8'h68) begin
@@ -513,7 +522,7 @@ module huc_6280_core (
                 end
             end
             S_JSR_PUSH_HI, S_JSR_PUSH_LO: begin
-                o_addr = {8'h01, w_s};
+                o_addr = {STACK_PAGE, w_s};
                 o_data = (r_state == S_JSR_PUSH_HI) ? w_jsr_return_addr[15:8]
                                                     : w_jsr_return_addr[7:0];
                 o_write = i_rdy;
@@ -522,7 +531,7 @@ module huc_6280_core (
             end
             S_RTS_PULL_LO, S_RTS_PULL_HI,
             S_RTI_PULL_P, S_RTI_PULL_LO, S_RTI_PULL_HI: begin
-                o_addr   = {8'h01, w_s + 8'd1};
+                o_addr   = {STACK_PAGE, w_s + 8'd1};
                 w_s_next = w_s + 8'd1;
                 w_we_s   = i_rdy;
                 if (r_state == S_RTI_PULL_P) begin
@@ -531,7 +540,7 @@ module huc_6280_core (
                 end
             end
             S_BRK_PUSH_HI, S_BRK_PUSH_LO, S_BRK_PUSH_P: begin
-                o_addr = {8'h01, w_s};
+                o_addr = {STACK_PAGE, w_s};
                 case (r_state)
                     S_BRK_PUSH_HI: o_data = w_brk_return_addr[15:8];
                     S_BRK_PUSH_LO: o_data = w_brk_return_addr[7:0];
@@ -547,7 +556,7 @@ module huc_6280_core (
                 end
             end
             S_INT_PUSH_HI, S_INT_PUSH_LO, S_INT_PUSH_P: begin
-                o_addr = {8'h01, w_s};
+                o_addr = {STACK_PAGE, w_s};
                 case (r_state)
                     S_INT_PUSH_HI: o_data = w_pc[15:8];
                     S_INT_PUSH_LO: o_data = w_pc[7:0];
@@ -581,7 +590,7 @@ module huc_6280_core (
                         w_we_a = i_rdy;
                     end
                     8'h53: o_mpr_write = i_rdy;
-                    8'hA9,8'hA5,8'hB5,8'hAD,8'hBD,8'hB9,8'hA1,8'hB1: begin
+                    8'hA9,8'hA5,8'hB5,8'hAD,8'hBD,8'hB9,8'hA1,8'hB1,8'hB2: begin
                         w_a_next = w_operand;
                         w_we_a   = i_rdy;
                         w_p_next = status_nz(w_p, w_operand);
@@ -601,7 +610,8 @@ module huc_6280_core (
                     end
                     8'h09,8'h05,8'h15,8'h0D,8'h1D,8'h19,8'h01,8'h11,
                     8'h29,8'h25,8'h35,8'h2D,8'h3D,8'h39,8'h21,8'h31,
-                    8'h49,8'h45,8'h55,8'h4D,8'h5D,8'h59,8'h41,8'h51: begin
+                    8'h49,8'h45,8'h55,8'h4D,8'h5D,8'h59,8'h41,8'h51,
+                    8'h12,8'h32,8'h52: begin
                         if (!w_p[5]) begin
                             if (w_opcode[7:5] == 3'b000) w_a_next = w_a | w_operand;
                             else if (w_opcode[7:5] == 3'b001) w_a_next = w_a & w_operand;
@@ -611,7 +621,7 @@ module huc_6280_core (
                             w_we_p   = i_rdy;
                         end
                     end
-                    8'h69,8'h65,8'h75,8'h6D,8'h7D,8'h79,8'h61,8'h71: begin
+                    8'h69,8'h65,8'h75,8'h6D,8'h7D,8'h79,8'h61,8'h71,8'h72: begin
                         if (!w_p[5]) begin
                             {w_p_next[0], w_a_next} = adc_value(w_a, w_operand, w_p[0], w_p[3]);
                             w_p_next[6] = (~(w_a[7] ^ w_operand[7])) &
@@ -621,7 +631,7 @@ module huc_6280_core (
                             w_we_p = i_rdy;
                         end
                     end
-                    8'hE9,8'hE5,8'hF5,8'hED,8'hFD,8'hF9,8'hE1,8'hF1: begin
+                    8'hE9,8'hE5,8'hF5,8'hED,8'hFD,8'hF9,8'hE1,8'hF1,8'hF2: begin
                         {w_p_next[0], w_a_next} = sbc_value(w_a, w_operand, w_p[0], w_p[3]);
                         w_p_next[6] = (w_a[7] ^ w_operand[7]) &
                                       (w_a[7] ^ w_binary_diff[7]);
@@ -629,12 +639,13 @@ module huc_6280_core (
                         w_we_a = i_rdy;
                         w_we_p = i_rdy;
                     end
-                    8'hC9,8'hC5,8'hD5,8'hCD,8'hDD,8'hD9,8'hC1,8'hD1,
+                    8'hC9,8'hC5,8'hD5,8'hCD,8'hDD,8'hD9,8'hC1,8'hD1,8'hD2,
                     8'hE0,8'hE4,8'hEC,8'hC0,8'hC4,8'hCC: begin
                         if (w_opcode[4:0] == 5'h09 || w_opcode[4:0] == 5'h05 ||
                             w_opcode[4:0] == 5'h15 || w_opcode[4:0] == 5'h0D ||
                             w_opcode[4:0] == 5'h1D || w_opcode[4:0] == 5'h19 ||
-                            w_opcode[4:0] == 5'h01 || w_opcode[4:0] == 5'h11)
+                            w_opcode[4:0] == 5'h01 || w_opcode[4:0] == 5'h11 ||
+                            w_opcode[4:0] == 5'h12)
                             w_a_next = w_a - w_operand;
                         else if (w_opcode == 8'hE0 || w_opcode == 8'hE4 || w_opcode == 8'hEC)
                             w_a_next = w_x - w_operand;
@@ -693,7 +704,7 @@ module huc_6280_core (
                     end
                     8'h07,8'h17,8'h27,8'h37,8'h47,8'h57,8'h67,8'h77,
                     8'h87,8'h97,8'hA7,8'hB7,8'hC7,8'hD7,8'hE7,8'hF7: begin end
-                    8'h81,8'h85,8'h8D,8'h91,8'h95,8'h99,8'h9D: begin
+                    8'h81,8'h85,8'h8D,8'h91,8'h92,8'h95,8'h99,8'h9D: begin
                         o_addr  = w_effective_addr;
                         o_data  = w_a;
                         o_write = i_rdy;
@@ -898,7 +909,7 @@ module huc_6280_core (
                     else begin
                         case (address_mode(w_opcode))
                             AM_ABS, AM_ABSX, AM_ABSY: r_state <= S_OPERAND_HI;
-                            AM_IZX, AM_IZY: r_state <= S_POINTER_LO;
+                            AM_IZX, AM_IZY, AM_IZP: r_state <= S_POINTER_LO;
                             AM_ZP, AM_ZPX, AM_ZPY: r_state <= is_store(w_opcode) ? S_EXECUTE : S_MEMORY_READ;
                             default: r_state <= S_EXECUTE;
                         endcase

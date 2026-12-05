@@ -19,7 +19,10 @@ module huc_6280_gate8_tb;
     integer interrupt_order;
     logic interrupt_armed;
 
-    assign read_data = memory[address];
+    // The HuC6280's zero page ($2000) and stack ($2100) are kept at $0000 and $0100 of
+    // this flat memory, so the 6502-style checks of $00xx / $01xx hold.
+    wire [15:0] mem_address = (address[15:9] == 7'b0010000) ? {7'd0, address[8:0]} : address;
+    assign read_data = memory[mem_address];
 
     huc_6280_core dut (
         .i_clk(clk), .i_rst_n(rst_n), .i_rdy(rdy), .i_data(read_data),
@@ -31,7 +34,7 @@ module huc_6280_gate8_tb;
     always #5 clk = ~clk;
     always @(posedge clk) begin
         if (write_enable)
-            memory[address] <= write_data;
+            memory[mem_address] <= write_data;
 
         case (scenario)
             1: begin
@@ -72,7 +75,7 @@ module huc_6280_gate8_tb;
                     irq1_n <= 1'b1;
             end
             4: begin
-                if (write_enable && address == 16'h2000 && !interrupt_armed) begin
+                if (write_enable && address == 16'h3000 && !interrupt_armed) begin
                     irq1_n <= 1'b0;
                     interrupt_armed <= 1'b1;
                 end
@@ -185,16 +188,16 @@ module huc_6280_gate8_tb;
         memory[16'h8000] = 8'h58;
         memory[16'h8001] = 8'h73;
         memory[16'h8002] = 8'h00; memory[16'h8003] = 8'h10;
-        memory[16'h8004] = 8'h00; memory[16'h8005] = 8'h20;
+        memory[16'h8004] = 8'h00; memory[16'h8005] = 8'h30;
         memory[16'h8006] = 8'h04; memory[16'h8007] = 8'h00;
         memory[16'h8008] = 8'hA9; memory[16'h8009] = 8'h5A;
         memory[16'h800A] = 8'h8D; memory[16'h800B] = 8'h31; memory[16'h800C] = 8'h02;
         load_handler(16'h9000, 16'h0230, 8'h77);
         start_and_run(300);
-        if ({memory[16'h2000], memory[16'h2001], memory[16'h2002], memory[16'h2003]} !== 32'h11223344 ||
+        if ({memory[16'h3000], memory[16'h3001], memory[16'h3002], memory[16'h3003]} !== 32'h11223344 ||
             memory[16'h0230] !== 8'h77 || memory[16'h0231] !== 8'h5A)
             $fatal(1, "block transfer interrupt resume failed: data=%02h%02h%02h%02h irq=%02h main=%02h",
-                   memory[16'h2000], memory[16'h2001], memory[16'h2002], memory[16'h2003],
+                   memory[16'h3000], memory[16'h3001], memory[16'h3002], memory[16'h3003],
                    memory[16'h0230], memory[16'h0231]);
 
         initialize_memory(5);

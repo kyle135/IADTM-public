@@ -121,8 +121,9 @@ module tg16_external_cart_tb;
                     $fatal(1, "external cartridge vector fetch was not observed");
                 if (dut.u_work_ram.mem[0] !== 8'h3C)
                     $fatal(1, "external bank $01 read failed: %02h", dut.u_work_ram.mem[0]);
-                if (dut.u_work_ram.mem[1] !== 8'hA7)
-                    $fatal(1, "external bank $FE read failed: %02h", dut.u_work_ram.mem[1]);
+                if (dut.u_work_ram.mem[1] !== 8'hFF)
+                    $fatal(1, "bank $FE read %02h, not open bus FF (the cartridge is banks $00-$7F only)",
+                           dut.u_work_ram.mem[1]);
                 if (dut.u_work_ram.mem[2] !== 8'hEA)
                     $fatal(1, "external bank $FF VDC aperture was not isolated from cartridge: %02h",
                            dut.u_work_ram.mem[2]);
@@ -136,7 +137,7 @@ module tg16_external_cart_tb;
                    physical_address, cart_address, cart_cs_n, cart_rd_n, cart_wr_n,
                    dut.u_work_ram.mem[0], dut.u_work_ram.mem[1],
                    dut.u_work_ram.mem[2], dut.u_work_ram.mem[3]);
-        $display("[PASS] tg16_external_cart_tb external bus banks=01,FE vdc=FF wram=F8");
+        $display("[PASS] tg16_external_cart_tb bank 01=external cart FE=open FF=vdc F8=wram");
         $finish;
     end
 endmodule : tg16_external_cart_tb

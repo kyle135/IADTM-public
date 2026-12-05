@@ -25,7 +25,7 @@ The NES and SMS have run on the ML505, and the SNES on the ZedBoard (2026-12-04)
 | --- | --- | --- | --- | --- |
 | [NES](nes/README.md) | `mos_6502` | Simulation Verified: Levels A-Q and Gates R-W | None builds | `HW-026`, `VER-032`, `BUG-064`, `HW-021`, `HW-027` |
 | [SMS](sms/README.md) | `zil_z80` | Simulation Verified: phases P0-P4 | Last fits predate the 2026-11-07 Z80 rework | `HW-009`, `HW-008`, `HW-027`, `FEAT-041` |
-| [TG16](tg16/README.md) | `huc_6280` | Synthesized (unit level, 2026-10-13); Gates A-O pass in simulation | None matches the current RTL | `HW-025`, `FEAT-041` |
+| [TG16](tg16/README.md) | `huc_6280` | Timing Closed on the ZedBoard (2026-12-04); every bench passes, and `Bonk's Adventure` reaches gameplay in simulation | ZedBoard: built with a 384 KB HuCard in block RAM, not yet run. Cmod A7: wrapper only | `HW-025`, `FEAT-041` |
 | [SNES](snes/README.md) | `ricoh_5a22`, `sony_spc700` | Hardware Verified on the ZedBoard (VGA, pad 1, ROMs up to 128 KB from block RAM or a PmodSD); Timing Closed on the QMTECH EP4CGX150; Gates 10-14 complete | ZedBoard: runs (no audio yet). QMTECH: built and timed, never run | `HW-028` |
 | [PS1](ps1/README.md) | `aor3000` (vendored, PS1 options) | Stub, apart from the CPU (Gate 1 trace suite) and memory smokes | None | `FEAT-040`, `HW-020` |
 | [Neo Geo](ng/README.md) | `mot_68000`, `zil_z80` | No RTL; Gate 0 (prerequisites) in progress | None | `FEAT-038`, `BUG-033`, `BUG-037` |
@@ -72,21 +72,19 @@ The NES and SMS have run on the ML505, and the SNES on the ZedBoard (2026-12-04)
 
 ### TG16
 
-- Verified in simulation (Gates A-O): HuC6280 system decode, mirrored WRAM, exact
-  clocking, two- and six-button and multitap controllers, the VDC with SATB and
-  VRAM DMA, background and sprite renderers fed from the shared 64 KiB VRAM
-  through a raster engine and line buffer, the VCE, the six-channel PSG,
-  interrupt and bus quirks, and an integrated demo driven by CPU register
-  writes, a HuCard bank and decode matrix (Gate N), and 512-fetch trace parity
-  (Gate O). The optional external cartridge bus passes `tg16_external_cart_tb`.
-- Board: none matches the current RTL. The unit completes `altera_synth` and
-  `xilinx_synth` (2026-10-13). The EP4CE6 Quartus project was deleted on
-  2026-09-07 (`25e40b63`), and its last fit (79% of the EP4CE6's LEs,
-  2026-08-05) was of the diagnostic-scene design that the renderer pipeline
-  replaced on 2026-08-31. The Cmod A7 has a wrapper and Vivado scripts but no
-  recorded result. Every Gate P hardware observation is pending.
-- Open: `HW-025`, a cartridge loader on the external bus (`FEAT-041`),
-  full-frame comparisons, and wider HuCard compatibility.
+- Rewritten on 2026-12-04 to one 21.477 MHz clock: the HuC6270 VDC (real
+  register map, a line renderer with internal SAT, raster compare and BYR timing
+  as the chip's), the HuC6260 VCE, the standard pad, HuCards of up to 1 MB with
+  the 384 KB mapping, and line-doubled VGA. `make verilator_all` runs 14 benches,
+  all passing; `tg16_vdc` compares random frames with a model pixel for pixel.
+  `Bonk's Adventure` reaches level 1-1 in `tg16_rom_tb`, after two HuC6280 fixes
+  (zero page and stack at `$2000`/`$2100`, `(zp)` addressing).
+- Board: the ZedBoard build (`iadtm_fpga/xilinx/zedboard_xc7z020/tg16`) with
+  `Bonk's Adventure` in block RAM meets timing (2,734 LUTs, 117.5 of 140 block
+  RAM tiles, setup slack 6.1 ns); it has not been run. The Cmod A7 wrapper runs
+  the test card and has never been built.
+- Open: the ZedBoard board test (`HW-025`), audio, a run-time HuCard loader
+  (`FEAT-041`), sprite 0 collision, and wider HuCard compatibility.
 
 ### SNES
 
@@ -167,7 +165,7 @@ The NES and SMS have run on the ML505, and the SNES on the ZedBoard (2026-12-04)
 | Board | Device | Console projects | State |
 | --- | --- | --- | --- |
 | Basys 2 | XC3S100E (installed) | None | No console image fits or passes XST (`VER-003`, 2026-10-31); its Makefile builds only `blink` |
-| Cmod A7-35T | XC7A35T | TG16 wrapper and Vivado scripts | No recorded result; NES and SMS not ported (`HW-027`) |
+| Cmod A7-35T | XC7A35T | TG16 wrapper (test card) and Vivado scripts | No recorded result; NES and SMS not ported (`HW-027`) |
 | RZRD EP4CE6 | EP4CE6E22C8 | SMS and NES Quartus projects, kept under `iadtm_fpga/xilinx/cmod_a7_xc7a35t/{sms,nes}/syn` | SMS built on 2026-07-04; NES elaborates only; the P2 module mapping is unverified (`HW-008`) |
 | QMTECH EP4CGX150 | EP4CGX150DF27I7 | SNES; Neo Geo planned | SNES fitted and timed, not yet loaded (`HW-028`) |
-| ZedBoard | XC7Z020 | SNES | SNES Hardware Verified (2026-12-04): VGA, pad 1, ROMs up to 128 KB (built in or from a PmodSD); no audio yet |
+| ZedBoard | XC7Z020 | SNES, TG16 | SNES Hardware Verified (2026-12-04): VGA, pad 1, ROMs up to 128 KB (built in or from a PmodSD); no audio yet. TG16 built and timed with a 384 KB HuCard, not yet run |

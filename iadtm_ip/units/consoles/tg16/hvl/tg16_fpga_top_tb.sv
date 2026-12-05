@@ -1,112 +1,133 @@
 `timescale 1ns/1ps
 `default_nettype none
+
+// The whole console (tg16) running sw/tg16_test_card.hex from the HuCard ROM.
+//  - VGA timing on the outputs: 682 clocks a line with 82 of sync, 526 lines a frame with
+//    2 of sync, 512 x 480 picture clocks (o_vga_de)
+//  - The card's picture: red overscan around a 448-clock window of stripes, 8 clocks of
+//    color 1 then 8 of blue
+//  - The pad: color 1 is the direction bits the program reads (Up, Right, Down, Left = 0
+//    when pressed), so it changes as i_pad changes
 module tg16_fpga_top_tb #(
-    parameter [8*256-1:0] ROM_HEX = "../../../../iadtm_ip/units/consoles/tg16/sw/huc6280_system_smoke.hex"
+    parameter CARTRIDGE_HEX = "../../../../iadtm_ip/units/consoles/tg16/sw/tg16_test_card.hex"
 );
-    logic clk;
-    logic rst_n;
-    logic [1:0] keys_n;
-    wire [1:0] leds;
-    wire [3:0] dig;
-    wire [7:0] seg;
-    wire beep;
-    wire hsync;
-    wire vsync;
-    wire [4:0] red;
-    wire [5:0] green;
-    wire [4:0] blue;
-    wire sd_mosi;
-    wire sd_cs_n;
-    logic sd_miso;
-    wire sd_clk;
-    wire [20:0] cart_address;
-    wire cart_cs_n;
-    wire cart_rd_n;
-    wire cart_wr_n;
-    wire [7:0] cart_write_data;
-    logic seen_red;
-    logic seen_green;
-    logic seen_blue;
-    logic seen_beep_high;
-    logic seen_beep_low;
-    logic seen_irq;
-    integer cycles;
+    logic clk = 1'b0, rst_n = 1'b0;
+    always #23.28 clk = ~clk;                       // 21.477 MHz
 
-    tg16 #(
-        .ROM_HEX(ROM_HEX)
-    ) dut (
-        .i_clk(clk),
-        .i_rst_n(rst_n),
-        .o_leds(leds),
-        .i_ckey(keys_n),
-        .o_dig(dig),
-        .o_seg(seg),
-        .o_beep(beep),
-        .o_vga_hsync(hsync),
-        .o_vga_vsync(vsync),
-        .o_vga_r(red),
-        .o_vga_g(green),
-        .o_vga_b(blue),
-        .o_sd_mosi(sd_mosi),
-        .o_sd_cs_n(sd_cs_n),
-        .i_sd_miso(sd_miso),
-        .o_sd_clk(sd_clk),
-        .o_cart_adr(cart_address),
-        .o_cart_cs_n(cart_cs_n),
-        .o_cart_rd_n(cart_rd_n),
-        .o_cart_wr_n(cart_wr_n),
-        .o_cart_wdat(cart_write_data),
-        .i_cart_rdat(8'hEA),
-        .i_cart_ready(1'b1)
-    );
+    logic [7:0] pad = 8'h00;
+    wire        hs, vs, de, frame;
+    wire  [7:0] r, g, b, gpio;
+    wire  [9:0] audio;
 
-    always #10 clk = ~clk;
+    tg16 #(.CARTRIDGE_ENA(1'b1), .CARTRIDGE_HEX(CARTRIDGE_HEX), .CART_BYTES(8192)) dut (
+        .i_clk(clk), .i_rst_n(rst_n), .i_pad(pad),
+        .i_cart_we(1'b0), .i_cart_wadr(13'd0), .i_cart_wdat(8'h00),
+        .o_vga_hsync(hs), .o_vga_vsync(vs), .o_vga_de(de), .o_vga_r(r), .o_vga_g(g), .o_vga_b(b),
+        .o_audio(audio), .o_frame(frame), .o_gpio(gpio));
+
+    int pass_count = 0, fail_count = 0;
+    task automatic check(input string what, input bit ok, input string detail = "");
+        if (ok) pass_count++;
+        else begin fail_count++; $display("FAIL: %s %s", what, detail); end
+    endtask
+
+    // Clock counters on the outputs
+    longint n = 0;
+    always @(posedge clk) n++;
+
+    logic [23:0] line_rgb [0:511];
+    task automatic grab_line(input int want);       // Picture line 'want' of the next frame
+        int pl = -1, p = 0;
+        logic prev = 0;
+        @(negedge vs);
+        forever begin
+            @(posedge clk);
+            if (de && !prev) begin pl++; p = 0; end
+            if (de && pl == want) begin line_rgb[p] = {r, g, b}; p++; end
+            if (!de && prev && pl == want) break;
+            prev = de;
+        end
+    endtask
+
+    function automatic string rgb(input logic [23:0] c);
+        return $sformatf("%06h", c);
+    endfunction
+
+    task automatic check_stripes(input string what, input logic [23:0] c1);
+        int okc = 0;
+        for (int p = 0; p < 32; p++) okc += (line_rgb[p] == 24'hFF0000);
+        for (int p = 480; p < 512; p++) okc += (line_rgb[p] == 24'hFF0000);
+        check({what, ": red borders"}, okc == 64, $sformatf("%0d of 64; col 0 %s", okc, rgb(line_rgb[0])));
+        okc = 0;
+        for (int p = 32; p < 480; p++)
+            okc += (line_rgb[p] == ((((p - 32) / 8) % 2 == 0) ? c1 : 24'h0000FF));
+        check({what, ": stripes"}, okc == 448,
+              $sformatf("%0d of 448; cols 32 %s, 40 %s, expected color 1 %s",
+                        okc, rgb(line_rgb[32]), rgb(line_rgb[40]), rgb(c1)));
+    endtask
 
     initial begin
-        clk = 1'b0;
-        rst_n = 1'b0;
-        keys_n = 2'b11;
-        sd_miso = 1'b1;
-        seen_red = 1'b0;
-        seen_green = 1'b0;
-        seen_blue = 1'b0;
-        seen_beep_high = 1'b0;
-        seen_beep_low = 1'b0;
-        seen_irq = 1'b0;
-        repeat (4) @(posedge clk);
+        longint t0, t1, t2, t3;
+        int lines, de_lines, de_clk, hs_low;
+        repeat (10) @(posedge clk);
         rst_n = 1'b1;
 
-        for (cycles = 0; cycles < 450000; cycles = cycles + 1) begin
-            @(posedge clk);
-            seen_red |= red;
-            seen_green |= green;
-            seen_blue |= blue;
-            seen_beep_high |= beep;
-            seen_beep_low |= !beep;
-            seen_irq |= !dut.w_vdc_irq1_n;
-            if (cycles == 1000)
-                keys_n = 2'b10;
-        end
+        // Timing
+        @(negedge hs); t0 = n;
+        @(posedge hs); t1 = n;
+        @(negedge hs); t2 = n;
+        check("hsync: 682-clock line", t2 - t0 == 682, $sformatf("%0d", t2 - t0));
+        check("hsync: 82 clocks low", t1 - t0 == 82, $sformatf("%0d", t1 - t0));
+        @(negedge vs); t0 = n;
+        @(posedge vs); t1 = n;
+        de_lines = 0; de_clk = 0;
+        fork
+            begin @(negedge vs); t2 = n; end
+            begin
+                logic prev = 0;
+                while (1) begin
+                    @(posedge clk);
+                    if (de) de_clk++;
+                    if (de && !prev) de_lines++;
+                    prev = de;
+                end
+            end
+        join_any
+        disable fork;
+        check("vsync: 526 lines", t2 - t0 == 682 * 526, $sformatf("%0d clocks", t2 - t0));
+        check("vsync: 2 lines low", t1 - t0 == 2 * 682, $sformatf("%0d clocks", t1 - t0));
+        check("picture: 480 lines", de_lines == 480, $sformatf("%0d", de_lines));
+        check("picture: 512 x 480 clocks", de_clk == 512 * 480, $sformatf("%0d", de_clk));
 
-        // The board CPU/VDC/VCE/renderer chain composes real BAT/pattern/
-        // palette content; the checked-in smoke ROM is a CPU baseline test
-        // that never writes any of that, so the screen is correctly black
-        // here. RGB path continuity is covered instead by tg16_video_bus_tb
-        // (VDC/VCE decode) and tg16_vce_tb (palette-to-RGB conversion).
-        if (!(seen_beep_high && seen_beep_low))
-            $fatal(1, "board PSG PWM activity missing: high=%0d low=%0d",
-                   seen_beep_high, seen_beep_low);
-        if (!seen_irq)
-            $fatal(1, "board VDC raster IRQ activity missing");
-        if (dut.w_controller_dat_n === 4'hF)
-            $fatal(1, "board controller path did not reflect key input");
-        if ({sd_cs_n, sd_clk, sd_mosi} !== 3'b101)
-            $fatal(1, "SD interface not parked in SPI idle");
-        if ({cart_cs_n, cart_rd_n, cart_wr_n} !== 3'b111)
-            $fatal(1, "external cartridge interface not idle by default");
+        // The card's picture, nothing pressed: color 1 = $00F (red 1, blue 7)
+        repeat (3) @(negedge vs);
+        grab_line(100);
+        check_stripes("nothing pressed", 24'h2400FF);
+        grab_line(479);
+        check_stripes("last line", 24'h2400FF);
 
-        $display("[PASS] tg16_fpga_top_tb VCE+PSG+controller+VDC board paths");
+        // Up: $00E (blue 6)
+        pad = 8'h01;
+        repeat (2) @(negedge vs);
+        grab_line(200);
+        check_stripes("Up", 24'h2400DB);
+        // Right and Left: $005 (red 0, blue 5)
+        pad = 8'h0A;
+        repeat (2) @(negedge vs);
+        grab_line(10);
+        check_stripes("Right + Left", 24'h0000B6);
+        // Run, Select, II, I are not read with SEL = 1
+        pad = 8'hF0;
+        repeat (2) @(negedge vs);
+        grab_line(300);
+        check_stripes("buttons with SEL high", 24'h2400FF);
+        check("output port: SEL 1, CLR 0", gpio[1:0] == 2'b01, $sformatf("%02h", gpio));
+
+        $display("tg16_fpga_top_tb: %0d PASS, %0d FAIL", pass_count, fail_count);
+        if (fail_count != 0) $fatal(1, "tg16_fpga_top_tb failed");
         $finish;
     end
-endmodule : tg16_fpga_top_tb
+
+    initial begin #1s; $fatal(1, "tg16_fpga_top_tb: timeout"); end
+endmodule
 `default_nettype wire

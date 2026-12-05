@@ -48,6 +48,14 @@ mapped synthesis/timing closure. Gates 11-12 add the integrated timer, PSG and
 parallel I/O blocks plus a wrapper-level PC Engine-style system smoke ROM. The
 NMOS indirect-JMP wrap case is replaced by a directed CMOS-correct expectation.
 
+On 2026-12-04 the TurboGrafx-16 core's first commercial HuCard showed two gaps that
+every bench had missed, because they all ran on a flat memory: zero page and the
+stack were at logical `$0000`/`$0100`, not the HuC6280's `$2000`/`$2100`, and the
+65C02 `(zp)` mode (`$12`, `$32`, `$52`, `$72`, `$92`, `$B2`, `$D2`, `$F2`) was not
+decoded. Both are fixed, and Gate 13 (`hvl/huc_6280_zp_tb.sv`) checks them. The
+flat-memory benches now mirror `$2000-$21FF` onto `$0000-$01FF`, and the Gate 6
+and 8 block-transfer destinations moved from `$2000` to `$3000`.
+
 ### Implemented and build-proven
 
 - `hdl/huc6280.sv` — stable external interface integrating the owned core and
@@ -165,6 +173,10 @@ order they should be tackled.
   and reaches a stable pass PC. The harness checks reset-vector reads, PC
   progress, physical bus writes, and memory/GPIO side effects. **Complete.**
 
+- Gate 13: zero page at `$20xx` and the stack at `$21xx` (zp stores, `PHA`,
+  `JSR`, `PHP`), and `LDA`, `ORA`, `AND`, `EOR`, `ADC`, `SBC`, `CMP` and `STA`
+  through a `(zp)` pointer, each two bytes long (15 checks). **Complete.**
+
 ### Roadmap Ladder
 
 - Gate 1: architectural state.
@@ -179,6 +191,7 @@ order they should be tackled.
 - Gate 10: synthesis closure.
 - Gate 11: integrated peripherals.
 - Gate 12: system bring-up.
+- Gate 13: zero page, stack page and `(zp)` addressing.
 
 ## Gate Definitions
 
@@ -275,10 +288,11 @@ HuC6280 functional ROM, lint, mapped synthesis, and pre-layout timing.
 |---|---|
 | `hvl/huc_6280_*_tb.sv` | Register, decode, extension, MMU, interrupt, and functional-ROM testbenches. |
 | `sw/` | Directed ROM generation, functional ROM, and system smoke-ROM artifacts. |
-| `make gates` | Aggregate Gates 1-12 behavioral and synthesis-closure regression. |
+| `make gates` | Aggregate Gates 1-13 behavioral and synthesis-closure regression. |
 | `make gate10` | Zero-warning lint, OSU018 mapped synthesis, and 7.16 MHz OpenSTA timing. |
 | `make gate11` | Timer, PSG/GPIO, and instruction-level peripheral/TIQ integration tests. |
 | `make gate12` | Wrapper-level PC Engine-style ROM, work-RAM, and physical-bus bring-up. |
+| `make gate13` | Zero page at `$2000`, stack at `$2100`, and `(zp)` addressing. |
 
 ### 8.2 Test Cases / Workloads
 
@@ -341,10 +355,11 @@ directory:
 
 ```bash
 cd iadtm_ip/units/cpu/huc_6280
-make gates          # Gates 1-12
+make gates          # Gates 1-13
 make gate10         # Lint, mapped synthesis, and timing only
 make gate11         # Integrated peripheral and TIQ tests
 make gate12         # System-map smoke ROM
+make gate13         # Zero page, stack page and (zp) addressing
 make gate10_lint    # Verilator lint only
 make gate10_synth   # Mapped synthesis only
 make gate10_sta     # Mapped synthesis plus OpenSTA
@@ -352,7 +367,9 @@ make clean
 ```
 
 Gate 10 uses OSU018 pre-layout estimates rather than placed-and-routed signoff.
-The latest result is 7,380 cells, 302 flip-flops, 225,837 um2 cell area,
+On 2026-12-04 `gate10_lint` stops on six Verilator warnings, the same six with
+the core as it was before that day's fixes, and the mapped synthesis has not been
+rerun since them. The latest result, from before them, is 7,380 cells, 302 flip-flops, 225,837 um2 cell area,
 123.6213 ns worst setup slack at a 139.665 ns period, and zero TNS.
 
 ## Revision History
@@ -368,3 +385,4 @@ The latest result is 7,380 cells, 302 flip-flops, 225,837 um2 cell area,
 | 2026-08-02 | `87cd4299` | Gate 11 | Added the interval timer, PSG, GPIO, translated wrapper decode, and unit/instruction-level peripheral coverage. |
 | 2026-08-02 | `87cd4299` | Gate 12 | Added wrapper-level PC Engine-style ROM/work-RAM bring-up with reset-vector, PC-progress, and bus-side-effect checks. |
 | 2026-10-13 | `37f72ad5` | FPGA synthesis | `huc_6280_psg.sv`: the LFO temporaries (`lfo_sample`, `lfo_delta`, `effective_frequency`) get defaults at the top of the period `always_comb`. Assigned only inside the LFO branch they inferred latches, which Quartus rejects. They are read only where they are assigned, so behaviour is unchanged; `gate3_smoke` and `gate3_regression` pass, and the unit completes `xilinx_synth` and `altera_synth`. |
+| 2026-12-04 | _pending_ | Gate 13 | Zero page and the stack moved to logical `$2000`/`$2100` (`ZP_PAGE`, `STACK_PAGE`) for every zp, zp-indexed, `TST`, pointer, `T`-mode and stack access; the 65C02 `(zp)` mode (`AM_IZP`) decoded for its eight opcodes. New Gate 13 bench; the flat-memory benches mirror `$2000-$21FF` onto `$0000-$01FF`. Gates 3-9 and 11-13 pass. Found running `Bonk's Adventure` on the TG-16 core. |

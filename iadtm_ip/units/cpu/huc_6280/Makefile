@@ -32,7 +32,7 @@ vl_build = $(VERILATOR) --binary --timing -sv -Wno-fatal -j $(VERILATOR_BUILD_JO
 vl_bin   = ./obj_dir_$(1)/V$(1)
 
 help:
-	@echo "Targets: gate1 gate2 gate3 gate4 gate5 gate6 gate7 gate8 gate9 gate10 gate11 gate12"
+	@echo "Targets: gate1 gate2 gate3 gate4 gate5 gate6 gate7 gate8 gate9 gate10 gate11 gate12 gate13"
 	@echo "         gate3_check gate3_smoke gate3_regression gate3_klaus_compile gates"
 
 gate1:
@@ -212,7 +212,15 @@ gate12:
 		hvl/huc_6280_gate12_tb.sv)
 	$(call vl_bin,huc_6280_gate12_tb)
 
-gates: gate1 gate2 gate3 gate4 gate5 gate6 gate7 gate8 gate9 gate10 gate11 gate12
+gate13:
+	$(call vl_build,huc_6280_zp_tb,\
+		hdl/huc_6280_regs.sv \
+		hdl/huc_6280_inst.sv \
+		hdl/huc_6280_core.sv \
+		hvl/huc_6280_zp_tb.sv)
+	$(call vl_bin,huc_6280_zp_tb)
+
+gates: gate1 gate2 gate3 gate4 gate5 gate6 gate7 gate8 gate9 gate10 gate11 gate12 gate13
 
 clean:
 	-rm -rf obj_dir_*

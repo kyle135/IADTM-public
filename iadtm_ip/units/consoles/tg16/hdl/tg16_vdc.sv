@@ -1,478 +1,338 @@
 //---------------------------------------------------------------------------------------
-// File Name: tg16_vdc.sv
-// Company:   IADTM (Its All Digital To Me)
-// Engineer:  Kyle Gilsdorf
-// Project:   TurboGrafx-16 FPGA
-// Description: Video Display Controller (VDC) Module
+//  Copyright (c) 2026 It's All Digital to Me
+//  Company:     It's All Digital to Me
+//  Author:      Kyle D. Gilsdorf (Kyle.Gilsdorf@asu.edu)
+//  File:        tg16_vdc.sv
+//  Module:      tg16_vdc
+//  Description:
+//      HuC6270 video display controller, on the 21.477 MHz master clock, with its picture
+//      line-doubled for a VGA monitor (as snes_vga_out): one TG16 line of 1,364 clocks is
+//      two VGA lines of 682, 31.5 kHz, 263 lines a frame (59.9 Hz), no second clock domain.
+//
+//      CPU side (as the real chip): A1:A0 = 0/1 register select (write) or status (read),
+//      2 data low, 3 data high. Registers: 00 MAWR, 01 MARR, 02 VWR/VRR, 05 CR, 06 RCR,
+//      07 BXR, 08 BYR, 09 MWR, 0A HSR, 0B HDR, 0C VPR, 0D VDW, 0E VCR, 0F DCR, 10 SOUR,
+//      11 DESR, 12 LENR, 13 DVSSR. A high-byte write to VWR writes VRAM[MAWR] and steps
+//      MAWR, to MARR reads VRAM[MARR] into the read latch, to LENR starts a VRAM-VRAM DMA of
+//      LENR + 1 words, to DVSSR asks for a SATB DMA at the next vertical blank. A high-byte
+//      read of VRR steps MARR and reads ahead. Steps are CR[12:11]: 1, 32, 64 or 128.
+//      Status: bit 0 sprite 0 collision (not modelled, reads 0), 1 sprite overflow, 2 raster
+//      compare, 3 SATB DMA done, 4 VRAM DMA done, 5 vertical blank, 6 busy (DMA). A flag is
+//      set only when its interrupt is enabled (CR[3:0], DCR[1:0]); IRQ1 is their OR, and a
+//      status read clears them.
+//
+//      Display: (HDR[6:0] + 1) x 8 dots wide at the VCE's dot clock (i_dot_div: 0 = /4,
+//      1 = /3, 2/3 = /2), VDW + 1 lines (at most 240) tall, centered in the VGA picture; the
+//      rest of the picture shows the overscan color (VCE entry $100). The raster counter is
+//      64 on the first display line. A display line is composed during the line before it,
+//      so its raster compare interrupt is raised one line before that (the CPU then has a
+//      line to change BXR, BYR or CR, which are latched when the line is composed).
+//      Vertical blank starts after the last display line has been shown; a requested (or,
+//      with DCR[4], repeated) SATB DMA runs then. BYR: the BG row counter is loaded with
+//      BYR at the start of the frame and on a BYR write, and steps before each line, so
+//      the first display line (or the next after a write) shows row BYR + 1.
+//      HSR, VPR and VCR are kept but the window is placed by HDR and VDW alone.
+//
+//  Date:        2026-12-04
 //---------------------------------------------------------------------------------------
 `default_nettype none
 module tg16_vdc
-#(  //--------------------------------------//-------------------------------------------
-    // Parameters                           // Descriptions
-    //--------------------------------------//-------------------------------------------
-    parameter integer VRAM_ADR_W = 15       // VRAM Address Width (Number of Address Bits)
-)  (//--------------------------------------//-------------------------------------------
-    // Global Signals                       // Descriptions
-    //--------------------------------------//-------------------------------------------
-    input  wire        i_clk,               // Clock (CPU/Master Domain)
-    input  wire        i_rst_n,              // Asynchronous Reset (Active Low, Master Domain)
-    input  wire        i_pixel_clk,         // Pixel Clock (Raster Engine Domain)
-    input  wire        i_pixel_rst_n,        // Asynchronous Reset (Active Low, Pixel Domain)
-    //--------------------------------------//-------------------------------------------
-    // VDC Signals                          // Descriptions
-    //--------------------------------------//-------------------------------------------
-    input  wire        i_cs,                // Chip Select (Active High)
-    input  wire        i_write,             //  Write Enable (Active High)
-    input  wire [VRAM_ADR_W-1:0] i_adr,     // Address Bus
-    input  wire [7:0]  i_wdata,             // Write Data Bus
-    input  wire        i_hsync_stb,         // HSync Strobe (Active High)
-    input  wire        i_vblank_stb,        // VBlank Strobe (Active High)
-    output logic [7:0] o_rdat,              // Read Data Bus
-    output logic       o_irq1_n,            // Interrupt Request 1 (Active Low)
-    //--------------------------------------//-------------------------------------------
-    // Raster Read Port (Pixel Clock Domain) // Descriptions
-    //--------------------------------------//-------------------------------------------
-    input  wire [VRAM_ADR_W-1:0] i_raster_adr, // Raster-Side VRAM Read Address
-    input  wire        i_raster_ena,        // Raster-Side VRAM Read Enable
-    output wire [15:0] o_raster_rdat,       // Raster-Side VRAM Read Data (1-Cycle Latency)
-    //--------------------------------------//-------------------------------------------
-    // Background Scroll/Map Signals        // Descriptions
-    //--------------------------------------//-------------------------------------------
-    output logic [9:0] o_scroll_x,          // Background Scroll X (BXR), Master Domain
-    output logic [9:0] o_scroll_y,          // Background Scroll Y (BYR), Master Domain
-    output logic [1:0] o_bat_size,          // Background Tilemap Size (MWR), Master Domain
-    output logic [15:0] o_sat_base          // SAT Base Address (DVSSR), Master Domain
+(   //------------------------------------------//---------------------------------------
+    // Clock and reset                          // Descriptions
+    //------------------------------------------//---------------------------------------
+    input  wire           i_clk,                // [CLK] 21.477 MHz master clock
+    input  wire           i_rst_n,              // Active-low synchronous reset
+    //------------------------------------------//---------------------------------------
+    // CPU port                                 // Descriptions
+    //------------------------------------------//---------------------------------------
+    input  wire           i_cs,                 // One clock per CPU access
+    input  wire           i_write,              // The access is a write
+    input  wire  [1:0]    i_adr,                // A1:A0
+    input  wire  [7:0]    i_wdata,              // Write data
+    output logic [7:0]    o_rdat,               // Read data
+    output wire           o_irq1_n,             // IRQ1, active low
+    //------------------------------------------//---------------------------------------
+    // Video                                    // Descriptions
+    //------------------------------------------//---------------------------------------
+    input  wire  [1:0]    i_dot_div,            // VCE dot clock: 0 /4, 1 /3, 2/3 /2
+    output wire  [8:0]    o_pixel,              // VCE palette index
+    output wire           o_pixel_active,       // Inside the VGA picture area
+    output wire           o_hsync,              // Active low, aligned with o_pixel
+    output wire           o_vsync,              // Active low, aligned with o_pixel
+    output wire           o_frame               // Toggles at each vertical blank
 );
 
     //-----------------------------------------------------------------------------------
-    // Local Parameters
+    //  Local parameters
     //-----------------------------------------------------------------------------------
-    // Register Addresses                    //------------------------------------------
-    localparam [4:0] REG_MAWR = 5'd0;        // Memory Address Write Register
-    localparam [4:0] REG_MARR = 5'd1;        // Memory Address Read Register
-    localparam [4:0] REG_VWR  = 5'd2;        // Memory Data Write Register
-    localparam [4:0] REG_VRR  = 5'd3;        // Memory Data Read Register
-    localparam [4:0] REG_RR   = 5'd4;        // Raster Register
-    localparam [4:0] REG_CR   = 5'd5;        // Control Register
-    localparam [4:0] REG_RCR  = 5'd6;        // Raster Compare Register
-    localparam [4:0] REG_DVSSR = 5'd7;       // Display Vertical Sync Start Register
-    localparam [4:0] REG_DCR  = 5'd8;        // DMA Control Register
-    localparam [4:0] REG_SOUR = 5'd9;        // DMA Source Address Register
-    localparam [4:0] REG_DESR = 5'd10;       // DMA Destination Address Register
-    localparam [4:0] REG_LENR = 5'd11;       // DMA Length Register
-    localparam [4:0] REG_BXR  = 5'd12;       // Background Scroll X Register
-    localparam [4:0] REG_BYR  = 5'd13;       // Background Scroll Y Register
-    localparam [4:0] REG_MWR  = 5'd14;       // Background Map Width Register
-    // DMA Control Register Bits             //------------------------------------------
-    localparam [7:0] DCR_SATB_START = 8'h01; // DMA Control Register: SATB DMA Start Bit
-    localparam [7:0] DCR_VRAM_START = 8'h02; // DMA Control Register: VRAM DMA Start Bit
-    localparam [5:0] SATB_DMA_CYCLES = 6'd32;// Number of Cycles for SATB DMA Transfer
+    localparam logic [9:0] H_LAST     = 10'd681;    // VGA line: 682 clocks
+    localparam logic [9:0] V_LAST     = 10'd525;    // 526 VGA lines = 263 TG16 lines
+    localparam logic [8:0] DISP_MAX   = 9'd240;     // TG16 lines in the VGA picture
+    localparam logic [9:0] VSYNC_LINE = 10'd490;    // VGA lines 490-491: vertical sync
 
-    localparam integer VRAM_WORDS = 1 << VRAM_ADR_W;
+    localparam logic [4:0] R_MAWR = 5'h00, R_MARR = 5'h01, R_VWR = 5'h02, R_CR = 5'h05,
+                           R_RCR  = 5'h06, R_BXR  = 5'h07, R_BYR = 5'h08, R_MWR = 5'h09,
+                           R_HSR  = 5'h0A, R_HDR  = 5'h0B, R_VPR = 5'h0C, R_VDW = 5'h0D,
+                           R_VCR  = 5'h0E, R_DCR  = 5'h0F, R_SOUR = 5'h10, R_DESR = 5'h11,
+                           R_LENR = 5'h12, R_DVSSR = 5'h13;
 
     //-----------------------------------------------------------------------------------
-    // Internal Signals
+    //  Registers
     //-----------------------------------------------------------------------------------
-    logic [4:0]  r_reg_sel;                 // Selected Register Address
-    logic [15:0] r_mawr;                    // Memory Address Write Register
-    logic [15:0] r_marr;                    // Memory Address Read Register
-    logic [15:0] r_vrr_prefetch;            // Prefetched Data for VRR Register
-    logic        r_vrr_prefetch_pending;    // A Port-A Prefetch Read is Outstanding
-    logic [7:0]  r_vwr_low_latch;           // Low Byte Latch for VWR Register
-    logic [7:0]  r_vrr_rdat;                // Read Data for VRR Register
-    logic        r_byte_phase;              // Byte Phase for Register Access (0=Low Byte, 1=High Byte)
-    logic        r_rd_phase;                // Read Phase for VRR Register (0=First Read, 1=Second Read)
-    logic        r_vrr_phase;               // VRR Register Phase (0=First Read, 1=Second Read)
-    logic        r_vrr_first_read;          // Flag to Indicate First Read of VRR Register
-    logic        r_irq_pending;             // Flag to Indicate Pending Interrupt Request
-    logic [7:0]  r_status;                  // Status Register
-    logic [7:0]  r_cr;                      // Control Register
-    logic [8:0]  r_raster;                  // Raster Register
-    logic [8:0]  r_rcr;                     // Raster Compare Register
-    logic [15:0] r_dvssr;                   // Display Vertical Sync Start Register
-    logic [7:0]  r_dcr;                     // DMA Control Register
-    logic [15:0] r_dma_src;                 // DMA Source Address Register
-    logic [15:0] r_dma_dst;                 // DMA Destination Address Register
-    logic [15:0] r_dma_len;                 // DMA Length Register
-    logic        r_satb_dma_busy;           // Flag to Indicate SATB DMA Transfer in Progress
-    logic [5:0]  r_satb_dma_count;          // Counter for SATB DMA Transfer Cycles
-    logic        r_vram_dma_busy;           // Flag to Indicate VRAM DMA Transfer in Progress
-    logic        r_dma_phase;               // VRAM DMA Micro-Phase (0=Read Source, 1=Write Destination)
-    logic [9:0]  r_bxr;                     // Background Scroll X Register
-    logic [9:0]  r_byr;                     // Background Scroll Y Register
-    logic [1:0]  r_mwr;                     // Background Map Width Register
+    logic [4:0]  r_ar;                          // Register select
+    logic [15:0] r_mawr, r_marr, r_vwr, r_vrr, r_cr, r_rcr, r_bxr, r_byr, r_mwr;
+    logic [15:0] r_hsr, r_hdr, r_vpr, r_vdw, r_vcr, r_dcr, r_sour, r_desr, r_lenr, r_dvssr;
+    logic [5:0]  r_status;                      // VD DV DS RR OR CR
+    logic        r_satb_req;                    // DVSSR written: SATB DMA at the next vblank
+    logic        r_byr_wr;                      // BYR written since the last line
+    logic        r_frame;
 
-    // Port A (CPU-Side) Drive Signals       //------------------------------------------
-    logic [VRAM_ADR_W-1:0] w_a_adr;         // Port A Address
-    logic        w_a_wena;                  // Port A Write Enable
-    logic [15:0] w_a_wdat;                  // Port A Write Data
-    wire  [15:0] w_a_rdat;                  // Port A Read Data (1-Cycle Latency, READ_FIRST)
-    wire         w_vwr_complete_trig;       // VWR High-Byte Write Completes This Cycle
-    wire         w_marr_prefetch_trig;      // MARR High-Byte Write Triggers a Prefetch Read
-    wire         w_vrr_readahead_trig;      // VRR Continuing Read Triggers a Read-Ahead
-    wire         w_prefetch_trig;           // Either Prefetch Trigger is Active
-    logic [VRAM_ADR_W-1:0] w_prefetch_adr;  // Address for the Prefetch/Read-Ahead Trigger
+    // VRAM port A (CPU and VRAM DMA)
+    logic        r_pf_req;                      // A read-ahead of VRAM[MARR] is wanted
+    logic        r_pf_q;                        // The port read last clock was a read-ahead
+    logic        r_dma;                         // VRAM DMA running
+    logic        r_dma_wr;                      // Its next step writes (else reads)
+    logic        r_dma_q;                       // The port read last clock was a DMA read
+    logic [15:0] r_dma_dat;
+    logic [16:0] r_dma_left;                    // Words still to copy
+    logic [14:0] w_a_adr;
+    logic        w_a_we;
+    logic [15:0] w_a_wdat;
+    wire  [15:0] w_a_rdat;
+    wire         w_cpu_vwr;                     // VWR high byte written this clock
+
+    // Timing
+    logic [9:0]  r_h;                           // Clock in the VGA line
+    logic [9:0]  r_vl;                          // VGA line
+    wire  [8:0]  w_t = r_vl[9:1];               // TG16 line
+    wire         w_line_start = (r_h == 10'd0) && !r_vl[0];
+    logic [9:0]  r_yoff;                        // BG row of the line being composed
+
+    // Renderer
+    wire  [14:0] w_b_adr;
+    wire         w_b_en;
+    wire  [15:0] w_b_rdat;
+    wire         w_satb_done, w_overflow;
+    logic        r_satb_go, r_comp_go;
+    logic [8:0]  r_comp_k;
+    logic [9:0]  r_comp_y, r_comp_bxr;
 
     //-----------------------------------------------------------------------------------
-    // Functions and Tasks
+    //  Display window
     //-----------------------------------------------------------------------------------
-    function automatic [VRAM_ADR_W-1:0] vram_index(
-        input logic [VRAM_ADR_W-1:0] address
-    );
-        vram_index = address[VRAM_ADR_W-1:0];
-    endfunction
+    wire  [9:0]  w_vdw1   = {1'b0, r_vdw[8:0]} + 10'd1;
+    wire  [8:0]  w_disp_h = (w_vdw1 > {1'b0, DISP_MAX}) ? DISP_MAX : w_vdw1[8:0];
+    wire  [8:0]  w_ws     = (DISP_MAX - w_disp_h) >> 1;        // First TG16 line shown
+    wire  [10:0] w_width  = ({4'd0, r_hdr[6:0]} + 11'd1) << 3;  // Dots
+    wire  [8:0]  w_t1     = (w_t == 9'd262) ? 9'd0 : w_t + 9'd1; // Next TG16 line
+    wire  [8:0]  w_t2     = (w_t1 == 9'd262) ? 9'd0 : w_t1 + 9'd1;
+    wire  [8:0]  w_k_comp = 9'(w_t1 - w_ws);                   // Line composed now
+    wire  [8:0]  w_k_rcr  = 9'(w_t2 - w_ws);                   // Line whose RCR is checked now
+    wire  [15:0] w_inc    = (r_cr[12:11] == 2'd0) ? 16'd1  : (r_cr[12:11] == 2'd1) ? 16'd32 :
+                            (r_cr[12:11] == 2'd2) ? 16'd64 : 16'd128;
 
     //-----------------------------------------------------------------------------------
-    // Continuous Assignments and Combinational Logic
+    //  CPU reads
     //-----------------------------------------------------------------------------------
-    always_comb begin
-        o_rdat = 8'h00;
-        if (i_cs && !i_write) begin
-            if (!i_adr)
-                o_rdat = r_status;
-            else begin
-                case (r_reg_sel)
-                    REG_RR: begin
-                        if (!r_rd_phase)
-                            o_rdat = r_raster[7:0];
-                        else
-                            o_rdat = {7'd0, r_raster[8]};
-                    end
-                    REG_VRR: o_rdat = r_vrr_rdat;
-                    default: o_rdat = 8'h00;
-                endcase
-            end
+    always_comb begin : READ
+        case (i_adr)
+            2'd0, 2'd1: o_rdat = {1'b0, r_dma, r_status};
+            2'd2:       o_rdat = (r_ar == R_VWR) ? r_vrr[7:0]  : 8'h00;
+            default:    o_rdat = (r_ar == R_VWR) ? r_vrr[15:8] : 8'h00;
+        endcase
+    end : READ
+
+    assign o_irq1_n = ~|r_status;
+    assign o_frame  = r_frame;
+
+    //-----------------------------------------------------------------------------------
+    //  VRAM port A: a CPU write first, then a read-ahead, then the DMA
+    //-----------------------------------------------------------------------------------
+    assign w_cpu_vwr = i_cs && i_write && (i_adr == 2'd3) && (r_ar == R_VWR);
+
+    always_comb begin : PORT_A
+        w_a_adr  = r_marr[14:0];
+        w_a_we   = 1'b0;
+        w_a_wdat = r_dma_dat;
+        if (w_cpu_vwr) begin
+            w_a_adr = r_mawr[14:0]; w_a_we = 1'b1; w_a_wdat = {i_wdata, r_vwr[7:0]};
+        end else if (r_pf_req) begin
+            w_a_adr = r_marr[14:0];
+        end else if (r_dma && !r_dma_wr) begin
+            w_a_adr = r_sour[14:0];
+        end else if (r_dma && r_dma_wr) begin
+            w_a_adr = r_desr[14:0]; w_a_we = 1'b1;
         end
-    end
-
-    assign o_irq1_n = ~r_irq_pending;
-    assign o_scroll_x = r_bxr;
-    assign o_scroll_y = r_byr;
-    assign o_bat_size = r_mwr;
-    assign o_sat_base = r_dvssr;
-
-    // Port A request classification. Priority: an in-flight VRAM DMA owns the
-    // port exclusively (matches real hardware stalling CPU-side VRAM access
-    // while a DMA is active); otherwise a completing VWR write; otherwise a
-    // MARR/VRR prefetch read. The memory primitive is a registered (1-cycle,
-    // READ_FIRST) port, so a read issued this cycle is only valid on o_ardat
-    // the *next* cycle -- r_vrr_prefetch_pending tracks that latency.
-    assign w_vwr_complete_trig  = i_cs && i_write && i_adr && (r_reg_sel == REG_VWR) && r_byte_phase;
-    assign w_marr_prefetch_trig = i_cs && i_write && i_adr && (r_reg_sel == REG_MARR) && r_byte_phase;
-    assign w_vrr_readahead_trig = i_cs && !i_write && i_adr && (r_reg_sel == REG_VRR) &&
-                                   !r_vrr_first_read && r_vrr_phase;
-    assign w_prefetch_trig = w_marr_prefetch_trig || w_vrr_readahead_trig;
-
-    always_comb begin
-        w_prefetch_adr = {VRAM_ADR_W{1'b0}};
-        if (w_marr_prefetch_trig)
-            w_prefetch_adr = vram_index({i_wdata[6:0], r_marr[7:0]});
-        else if (w_vrr_readahead_trig)
-            w_prefetch_adr = vram_index(r_marr[VRAM_ADR_W-1:0] + 1'b1);
-    end
-
-    always_comb begin
-        w_a_adr  = {VRAM_ADR_W{1'b0}};
-        w_a_wena = 1'b0;
-        w_a_wdat = 16'h0000;
-
-        if (r_vram_dma_busy) begin
-            if (!r_dma_phase) begin
-                w_a_adr = vram_index(r_dma_src[VRAM_ADR_W-1:0]);
-            end
-            else begin
-                w_a_adr  = vram_index(r_dma_dst[VRAM_ADR_W-1:0]);
-                w_a_wena = 1'b1;
-                w_a_wdat = w_a_rdat;
-            end
-        end
-        else if (w_vwr_complete_trig) begin
-            w_a_adr  = vram_index(r_mawr[VRAM_ADR_W-1:0]);
-            w_a_wena = 1'b1;
-            w_a_wdat = {i_wdata, r_vwr_low_latch};
-        end
-        else if (w_prefetch_trig) begin
-            w_a_adr = w_prefetch_adr;
-        end
-    end
+    end : PORT_A
 
     //-----------------------------------------------------------------------------------
-    // Sequential Logic
+    //  Registers, DMA, interrupts, timing
     //-----------------------------------------------------------------------------------
-    always_ff @(posedge i_clk or negedge i_rst_n) begin
+    always_ff @(posedge i_clk) begin : REGS
         if (!i_rst_n) begin
-            r_reg_sel <= 5'd0;
-            r_mawr <= 16'h0000;
-            r_marr <= 16'h0000;
-            r_vrr_prefetch <= 16'h0000;
-            r_vrr_prefetch_pending <= 1'b0;
-            r_vwr_low_latch <= 8'h00;
-            r_vrr_rdat <= 8'h00;
-            r_byte_phase <= 1'b0;
-            r_rd_phase <= 1'b0;
-            r_vrr_phase <= 1'b0;
-            r_vrr_first_read <= 1'b1;
-            r_irq_pending <= 1'b0;
-            r_status <= 8'h00;
-            r_cr <= 8'h01;
-            r_raster <= 9'd0;
-            r_rcr <= 9'd0;
-            r_dvssr <= 16'h0000;
-            r_dcr <= 8'h00;
-            r_dma_src <= 16'h0000;
-            r_dma_dst <= 16'h0000;
-            r_dma_len <= 16'h0000;
-            r_satb_dma_busy <= 1'b0;
-            r_satb_dma_count <= 6'd0;
-            r_vram_dma_busy <= 1'b0;
-            r_dma_phase <= 1'b0;
-            r_bxr <= 10'd0;
-            r_byr <= 10'd0;
-            r_mwr <= 2'd0;
-        end
-        else begin
-            if (i_hsync_stb)
-                r_raster <= r_raster + 9'd1;
+            r_ar <= '0; r_mawr <= '0; r_marr <= '0; r_vwr <= '0; r_vrr <= '0; r_cr <= '0;
+            r_rcr <= '0; r_bxr <= '0; r_byr <= '0; r_mwr <= '0; r_hsr <= 16'h0202;
+            r_hdr <= 16'h031F; r_vpr <= 16'h0F02; r_vdw <= 16'h00EF; r_vcr <= 16'h0004;
+            r_dcr <= '0; r_sour <= '0; r_desr <= '0; r_lenr <= '0; r_dvssr <= '0;
+            r_status <= '0; r_satb_req <= 1'b0; r_byr_wr <= 1'b0; r_frame <= 1'b0;
+            r_pf_req <= 1'b0; r_pf_q <= 1'b0; r_dma <= 1'b0; r_dma_wr <= 1'b0; r_dma_q <= 1'b0;
+            r_dma_dat <= '0; r_dma_left <= '0;
+            r_h <= '0; r_vl <= '0; r_yoff <= '0;
+            r_satb_go <= 1'b0; r_comp_go <= 1'b0; r_comp_k <= '0; r_comp_y <= '0; r_comp_bxr <= '0;
+        end else begin
+            r_satb_go <= 1'b0;
+            r_comp_go <= 1'b0;
 
-            if (i_vblank_stb)
-                r_raster <= 9'd0;
-
-            if (r_satb_dma_busy) begin
-                if (r_satb_dma_count == 6'd0)
-                    r_satb_dma_busy <= 1'b0;
-                else
-                    r_satb_dma_count <= r_satb_dma_count - 6'd1;
-            end
-
-            // VRAM DMA: 2 cycles per word (Phase 0 issues the source read on
-            // Port A; Phase 1 writes the just-registered read data to the
-            // destination). A single physical port can't present two
-            // different addresses in one cycle, so the old single-cycle
-            // behavioral "vram[dst] <= vram[src]" becomes this micro-sequence.
-            if (r_vram_dma_busy) begin
-                if (!r_dma_phase) begin
-                    r_dma_phase <= 1'b1;
-                end
-                else begin
-                    r_dma_phase <= 1'b0;
-                    if (r_dma_len != 16'd0) begin
-                        r_dma_src <= r_dma_src + 16'd1;
-                        r_dma_dst <= r_dma_dst + 16'd1;
-                        r_dma_len <= r_dma_len - 16'd1;
-                        if (r_dma_len == 16'd1)
-                            r_vram_dma_busy <= 1'b0;
-                    end
-                    else begin
-                        r_vram_dma_busy <= 1'b0;
+            //---------------------------------------------------------------------------
+            // Port A results
+            //---------------------------------------------------------------------------
+            r_pf_q  <= !w_cpu_vwr && r_pf_req;
+            r_dma_q <= !w_cpu_vwr && !r_pf_req && r_dma && !r_dma_wr;
+            if (r_pf_q) r_vrr <= w_a_rdat;
+            if (!w_cpu_vwr && r_pf_req) r_pf_req <= 1'b0;
+            if (r_dma_q) r_dma_dat <= w_a_rdat;
+            if (r_dma && !w_cpu_vwr && !r_pf_req) begin
+                if (!r_dma_wr) begin
+                    r_dma_wr <= 1'b1;
+                    r_sour   <= r_dcr[2] ? r_sour - 16'd1 : r_sour + 16'd1;
+                end else if (!r_dma_q) begin             // The read's data is in r_dma_dat
+                    r_dma_wr   <= 1'b0;
+                    r_desr     <= r_dcr[3] ? r_desr - 16'd1 : r_desr + 16'd1;
+                    r_dma_left <= r_dma_left - 17'd1;
+                    if (r_dma_left == 17'd1) begin
+                        r_dma <= 1'b0;
+                        if (r_dcr[1]) r_status[4] <= 1'b1;
                     end
                 end
             end
 
-            // Port-A prefetch capture: the read issued last cycle (tagged by
-            // r_vrr_prefetch_pending) is valid on w_a_rdat this cycle.
-            r_vrr_prefetch_pending <= w_prefetch_trig;
-            if (r_vrr_prefetch_pending)
-                r_vrr_prefetch <= w_a_rdat;
-
-            r_status[0] <= 1'b0;
-            r_status[1] <= ~(r_satb_dma_busy | r_vram_dma_busy);
-            r_status[2] <= r_irq_pending;
-            r_status[3] <= r_satb_dma_busy;
-            r_status[4] <= r_vram_dma_busy;
-            r_status[7:5] <= 3'b000;
-
-            if (i_vblank_stb && r_cr[0])
-                r_irq_pending <= 1'b1;
-
-            if (i_hsync_stb && (r_raster == r_rcr) && r_cr[1])
-                r_irq_pending <= 1'b1;
-
-            if (i_cs && !i_write && !i_adr) begin
-                r_status[0] <= 1'b1;
-                r_irq_pending <= 1'b0;
+            //---------------------------------------------------------------------------
+            // CPU accesses
+            //---------------------------------------------------------------------------
+            if (i_cs && !i_write && (i_adr[1] == 1'b0))
+                r_status <= '0;                         // (a flag raised this clock is lost)
+            if (i_cs && !i_write && (i_adr == 2'd3) && (r_ar == R_VWR)) begin
+                r_marr   <= r_marr + w_inc;
+                r_pf_req <= 1'b1;
             end
-
             if (i_cs && i_write) begin
-                if (!i_adr) begin
-                    r_reg_sel <= i_wdata[4:0];
-                    r_byte_phase <= 1'b0;
-                    r_rd_phase <= 1'b0;
-                    r_vrr_phase <= 1'b0;
-                    r_vrr_first_read <= 1'b1;
-                end
+                if (i_adr[1] == 1'b0) r_ar <= i_wdata[4:0];
                 else begin
-                    case (r_reg_sel)
-                        REG_MAWR: begin
-                            if (!r_byte_phase)
-                                r_mawr[7:0] <= i_wdata;
-                            else
-                                r_mawr[15:8] <= i_wdata;
-                            r_byte_phase <= ~r_byte_phase;
-                        end
-
-                        REG_MARR: begin
-                            if (!r_byte_phase)
-                                r_marr[7:0] <= i_wdata;
-                            else begin
-                                r_marr[15:8] <= i_wdata;
-                                r_vrr_first_read <= 1'b1;
-                                r_vrr_phase <= 1'b0;
-                            end
-                            r_byte_phase <= ~r_byte_phase;
-                        end
-
-                        REG_VWR: begin
-                            if (!r_byte_phase)
-                                r_vwr_low_latch <= i_wdata;
-                            else begin
-                                r_mawr <= r_mawr + 16'd1;
-                            end
-                            r_byte_phase <= ~r_byte_phase;
-                        end
-
-                        REG_CR: begin
-                            r_cr <= i_wdata;
-                            r_byte_phase <= 1'b0;
-                        end
-
-                        REG_RCR: begin
-                            if (!r_byte_phase)
-                                r_rcr[7:0] <= i_wdata;
-                            else
-                                r_rcr[8] <= i_wdata[0];
-                            r_byte_phase <= ~r_byte_phase;
-                        end
-
-                        REG_DVSSR: begin
-                            if (!r_byte_phase)
-                                r_dvssr[7:0] <= i_wdata;
-                            else
-                                r_dvssr[15:8] <= i_wdata;
-                            r_byte_phase <= ~r_byte_phase;
-                        end
-
-                        REG_DCR: begin
-                            r_dcr <= i_wdata;
-                            if ((i_wdata & DCR_SATB_START) != 8'h00 && !r_satb_dma_busy) begin
-                                r_satb_dma_busy <= 1'b1;
-                                r_satb_dma_count <= SATB_DMA_CYCLES;
-                            end
-
-                            if ((i_wdata & DCR_VRAM_START) != 8'h00 && !r_vram_dma_busy && (r_dma_len != 16'd0)) begin
-                                r_vram_dma_busy <= 1'b1;
-                                r_dma_phase <= 1'b0;
-                            end
-                            r_byte_phase <= 1'b0;
-                        end
-
-                        REG_SOUR: begin
-                            if (!r_byte_phase)
-                                r_dma_src[7:0] <= i_wdata;
-                            else
-                                r_dma_src[15:8] <= i_wdata;
-                            r_byte_phase <= ~r_byte_phase;
-                        end
-
-                        REG_DESR: begin
-                            if (!r_byte_phase)
-                                r_dma_dst[7:0] <= i_wdata;
-                            else
-                                r_dma_dst[15:8] <= i_wdata;
-                            r_byte_phase <= ~r_byte_phase;
-                        end
-
-                        REG_LENR: begin
-                            if (!r_byte_phase)
-                                r_dma_len[7:0] <= i_wdata;
-                            else
-                                r_dma_len[15:8] <= i_wdata;
-                            r_byte_phase <= ~r_byte_phase;
-                        end
-
-                        REG_BXR: begin
-                            if (!r_byte_phase)
-                                r_bxr[7:0] <= i_wdata;
-                            else
-                                r_bxr[9:8] <= i_wdata[1:0];
-                            r_byte_phase <= ~r_byte_phase;
-                        end
-
-                        REG_BYR: begin
-                            if (!r_byte_phase)
-                                r_byr[7:0] <= i_wdata;
-                            else
-                                r_byr[9:8] <= i_wdata[1:0];
-                            r_byte_phase <= ~r_byte_phase;
-                        end
-
-                        REG_MWR: begin
-                            r_mwr <= i_wdata[1:0];
-                            r_byte_phase <= 1'b0;
-                        end
-
-                        default: begin
-                            r_byte_phase <= 1'b0;
-                        end
+                    if (r_ar == R_BYR) r_byr_wr <= 1'b1;
+                    case (r_ar)
+                        R_MAWR:  if (i_adr[0]) r_mawr[15:8] <= i_wdata; else r_mawr[7:0] <= i_wdata;
+                        R_MARR:  if (i_adr[0]) begin r_marr[15:8] <= i_wdata; r_pf_req <= 1'b1; end
+                                 else r_marr[7:0] <= i_wdata;
+                        R_VWR:   if (i_adr[0]) begin r_vwr[15:8] <= i_wdata; r_mawr <= r_mawr + w_inc; end
+                                 else r_vwr[7:0] <= i_wdata;
+                        R_CR:    if (i_adr[0]) r_cr[15:8]   <= i_wdata; else r_cr[7:0]   <= i_wdata;
+                        R_RCR:   if (i_adr[0]) r_rcr[15:8]  <= i_wdata; else r_rcr[7:0]  <= i_wdata;
+                        R_BXR:   if (i_adr[0]) r_bxr[15:8]  <= i_wdata; else r_bxr[7:0]  <= i_wdata;
+                        R_BYR:   if (i_adr[0]) r_byr[15:8]  <= i_wdata; else r_byr[7:0]  <= i_wdata;
+                        R_MWR:   if (i_adr[0]) r_mwr[15:8]  <= i_wdata; else r_mwr[7:0]  <= i_wdata;
+                        R_HSR:   if (i_adr[0]) r_hsr[15:8]  <= i_wdata; else r_hsr[7:0]  <= i_wdata;
+                        R_HDR:   if (i_adr[0]) r_hdr[15:8]  <= i_wdata; else r_hdr[7:0]  <= i_wdata;
+                        R_VPR:   if (i_adr[0]) r_vpr[15:8]  <= i_wdata; else r_vpr[7:0]  <= i_wdata;
+                        R_VDW:   if (i_adr[0]) r_vdw[15:8]  <= i_wdata; else r_vdw[7:0]  <= i_wdata;
+                        R_VCR:   if (i_adr[0]) r_vcr[15:8]  <= i_wdata; else r_vcr[7:0]  <= i_wdata;
+                        R_DCR:   if (i_adr[0]) r_dcr[15:8]  <= i_wdata; else r_dcr[7:0]  <= i_wdata;
+                        R_SOUR:  if (i_adr[0]) r_sour[15:8] <= i_wdata; else r_sour[7:0] <= i_wdata;
+                        R_DESR:  if (i_adr[0]) r_desr[15:8] <= i_wdata; else r_desr[7:0] <= i_wdata;
+                        R_LENR:  if (i_adr[0]) begin
+                                     r_lenr[15:8] <= i_wdata;
+                                     r_dma <= 1'b1; r_dma_wr <= 1'b0;
+                                     r_dma_left <= {1'b0, i_wdata, r_lenr[7:0]} + 17'd1;
+                                 end else r_lenr[7:0] <= i_wdata;
+                        R_DVSSR: if (i_adr[0]) begin r_dvssr[15:8] <= i_wdata; r_satb_req <= 1'b1; end
+                                 else r_dvssr[7:0] <= i_wdata;
+                        default: ;
                     endcase
                 end
             end
 
-            if (i_cs && !i_write && i_adr && r_reg_sel == REG_VRR) begin
-                if (r_vrr_first_read) begin
-                    r_vrr_rdat <= r_vrr_prefetch[7:0];
-                    r_vrr_first_read <= 1'b0;
-                    r_vrr_phase <= 1'b1;
+            //---------------------------------------------------------------------------
+            // Timing: 682 clocks a VGA line, two VGA lines a TG16 line
+            //---------------------------------------------------------------------------
+            if (r_h == H_LAST) begin
+                r_h  <= '0;
+                r_vl <= (r_vl == V_LAST) ? 10'd0 : r_vl + 10'd1;
+            end else
+                r_h <= r_h + 10'd1;
+
+            if (w_line_start) begin
+                // Raster compare, one line ahead of the composition
+                if (r_cr[2] && ({1'b0, w_k_rcr} + 10'd64 == r_rcr[9:0])) r_status[2] <= 1'b1;
+                // Compose the next display line
+                if (w_k_comp < w_disp_h) begin
+                    r_comp_go  <= 1'b1;
+                    r_comp_k   <= w_k_comp;
+                    r_comp_bxr <= r_bxr[9:0];
+                    if (w_k_comp == 9'd0 || r_byr_wr) r_comp_y <= r_byr[9:0] + 10'd1;
+                    else                   r_comp_y <= r_comp_y + 10'd1;
+                    r_byr_wr <= 1'b0;
                 end
-                else if (r_vrr_phase) begin
-                    r_vrr_rdat <= r_vrr_prefetch[15:8];
-                    r_marr <= r_marr + 16'd1;
-                    r_vrr_phase <= 1'b0;
-                end
-                else begin
-                    r_vrr_rdat <= r_vrr_prefetch[7:0];
-                    r_vrr_phase <= 1'b1;
+                // Vertical blank: after the last display line has been shown
+                if (w_t == w_ws + w_disp_h) begin
+                    r_frame <= !r_frame;
+                    if (r_cr[3]) r_status[5] <= 1'b1;
+                    if (r_satb_req || r_dcr[4]) begin
+                        r_satb_go  <= 1'b1;
+                        r_satb_req <= 1'b0;
+                    end
                 end
             end
-
-            if (i_cs && !i_write && i_adr && r_reg_sel == REG_RR)
-                r_rd_phase <= ~r_rd_phase;
+            if (w_satb_done && r_dcr[0]) r_status[3] <= 1'b1;
+            if (w_overflow  && r_cr[1])  r_status[1] <= 1'b1;
         end
-    end
+    end : REGS
 
     //-----------------------------------------------------------------------------------
-    // Module Instantiations
+    //  VRAM: 32K words, port A for the CPU and DMA, port B for the renderer
     //-----------------------------------------------------------------------------------
     true_dual_port_memory
-    #(  //---------------------------------//--------------------------------------------
-        // Parameters                      // Descriptions
-        //---------------------------------//--------------------------------------------
-        .D          ( 16                ), // Data Width
-        .N          ( VRAM_WORDS        ), // Number of Entries
-        .A          ( VRAM_ADR_W        ), // Address Width
-        .REGISTERED ( 1'b1              )) // Registered Output
-    u_vram                                 //-------------------------------------------
-    (   //---------------------------------//-------------------------------------------
-        // Port A: CPU/DMA Access          // Size & Descriptions
-        //---------------------------------//-------------------------------------------
-        .i_aclk     ( i_clk             ), // [ 1] Clock
-        .i_arst_n    ( i_rst_n            ), // [ 1] Asynchronous Reset (Active Low)
-        .i_aadr     ( w_a_adr           ), // [A] Address
-        .i_aena     ( 1'b1              ), // [ 1] Enable
-        .i_awena    ( w_a_wena          ), // [ 1] Write Enable
-        .i_awstrb   ( 2'b11             ), // [ 2] Write Strobe
-        .i_awdat    ( w_a_wdat          ), // [16] Write Data
-        .o_ardat    ( w_a_rdat          ), // [16] Read Data
-        //---------------------------------//--------------------------------------------
-        // Port B: Raster-Side Read        // Size & Descriptions
-        //---------------------------------//--------------------------------------------
-        .i_bclk     ( i_pixel_clk       ), // [ 1] Clock (Pixel/Raster Engine Domain)
-        .i_brst_n    ( i_pixel_rst_n      ), // [ 1] Asynchronous Reset (Active Low)
-        .i_badr     ( i_raster_adr      ), // [A] Address
-        .i_bena     ( i_raster_ena      ), // [ 1] Enable
-        .i_bwena    ( 1'b0              ), // [ 1] Write Enable (Read-Only Port)
-        .i_bwstrb   ( 2'b00             ), // [ 2] Write Strobe
-        .i_bwdat    ( 16'h0000          ), // [16] Write Data (Unused)
-        .o_brdat    ( o_raster_rdat     ));// [16] Read Data
+    #(  .D          ( 16                ),
+        .N          ( 32768             ),
+        .A          ( 15                ),
+        .REGISTERED ( 1'b1              ))
+    u_vram
+    (   .i_aclk     ( i_clk             ), .i_arst_n ( 1'b1 ),
+        .i_aadr     ( w_a_adr           ), .i_aena   ( 1'b1 ), .i_awena ( w_a_we ),
+        .i_awstrb   ( 2'b11             ), .i_awdat  ( w_a_wdat ), .o_ardat ( w_a_rdat ),
+        .i_bclk     ( i_clk             ), .i_brst_n ( 1'b1 ),
+        .i_badr     ( w_b_adr           ), .i_bena   ( w_b_en ), .i_bwena ( 1'b0 ),
+        .i_bwstrb   ( 2'b00             ), .i_bwdat  ( 16'h0000 ), .o_brdat ( w_b_rdat ));
 
-endmodule : tg16_vdc
+    //-----------------------------------------------------------------------------------
+    //  Renderer and scan-out
+    //-----------------------------------------------------------------------------------
+    tg16_vdc_render u_render
+    (   .i_clk          ( i_clk             ),
+        .i_rst_n        ( i_rst_n           ),
+        .i_comp_go      ( r_comp_go         ),
+        .i_comp_k       ( r_comp_k          ),
+        .i_comp_y       ( r_comp_y          ),
+        .i_comp_bxr     ( r_comp_bxr        ),
+        .i_mwr          ( r_mwr[6:4]        ),
+        .i_bg_en        ( r_cr[7]           ),
+        .i_spr_en       ( r_cr[6]           ),
+        .i_width        ( w_width           ),
+        .i_satb_go      ( r_satb_go         ),
+        .i_satb_adr     ( r_dvssr[14:0]     ),
+        .o_satb_done    ( w_satb_done       ),
+        .o_overflow     ( w_overflow        ),
+        .o_vram_adr     ( w_b_adr           ),
+        .o_vram_en      ( w_b_en            ),
+        .i_vram_dat     ( w_b_rdat          ),
+        .i_h            ( r_h               ),
+        .i_vl           ( r_vl              ),
+        .i_ws           ( w_ws              ),
+        .i_disp_h       ( w_disp_h          ),
+        .i_dot_div      ( i_dot_div         ),
+        .i_vsync_line   ( VSYNC_LINE        ),
+        .o_pixel        ( o_pixel           ),
+        .o_pixel_active ( o_pixel_active    ),
+        .o_hsync        ( o_hsync           ),
+        .o_vsync        ( o_vsync           ));
+
+endmodule
 `default_nettype wire
