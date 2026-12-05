@@ -4,8 +4,12 @@
 // Engineer:  Kyle Gilsdorf
 // Project:   PS1 FPGA
 // Description: PS1 SPU (Sound Processing Unit)
-//      24-voice ADPCM synthesizer with its own 512 KB sound RAM (ps1_spu_ram, private
-//      to this module). Registers live at 0x1F801C00-0x1F801FFF and are 16 bits wide.
+//      24-voice ADPCM synthesizer with its own 512 KB sound RAM: ps1_spu_ram inside
+//      this module, or with EXT_RAM = 1 outside on the o_ram/i_ram port (a board's
+//      DDR through ps1_ddr). That port holds each request until i_ram_rdy; the
+//      sequencer waits in the state that made it and a 1DA8h write is acknowledged only
+//      once taken, so a slow RAM only stretches a frame. A frame still running when the
+//      next is due is lost and sets o_late (sticky). Registers live at 0x1F801C00-0x1F801FFF and are 16 bits wide.
 //      The CPU bus reaches this block as a word address and byte enables: lanes 0-1 are
 //      the halfword at +0, lanes 2-3 the one at +2.
 //
@@ -55,7 +59,8 @@
 `default_nettype none
 module ps1_spu
 #(
-    parameter int RAM_WORDS = 262144    // sound RAM halfwords (ps1_spu_ram); 512 KB
+    parameter int RAM_WORDS = 262144,   // sound RAM halfwords (ps1_spu_ram); 512 KB
+    parameter bit EXT_RAM   = 1'b0      // 1: sound RAM outside, on the o_ram/i_ram port
 )
 (   //----------------------------------//-----------------------------------------------
     // Global signals                   // Descriptions
@@ -91,6 +96,18 @@ module ps1_spu
     output logic [15:0] o_aud_l,        // Left channel PCM sample (signed)
     output logic [15:0] o_aud_r,        // Right channel PCM sample (signed)
     output logic        o_aud_valid,    // One cycle per frame, with the sample
+    output logic        o_late,         // A frame was still running at its next start
+                                        // (sticky; only a slow external RAM does it)
+    //----------------------------------//-----------------------------------------------
+    // External sound RAM (EXT_RAM = 1) // Descriptions
+    //----------------------------------//-----------------------------------------------
+    output logic        o_ram_we,       // Write request (held until i_ram_rdy)
+    output logic        o_ram_re,       // Read request (held until i_ram_rdy)
+    output logic [17:0] o_ram_addr,     // Halfword address
+    output logic [15:0] o_ram_wdat,     // Write data
+    input  wire  [15:0] i_ram_rdat,     // Read data, the cycle after the read is taken,
+                                        // held until the next read is taken
+    input  wire         i_ram_rdy,      // The request in this cycle is taken
     //----------------------------------//-----------------------------------------------
     // Interrupt                        // Descriptions
     //----------------------------------//-----------------------------------------------
@@ -333,23 +350,43 @@ module ps1_spu
     //-----------------------------------------------------------------------------------
     // Sound RAM
     //-----------------------------------------------------------------------------------
+    // A request is held until it is taken (always at once on chip); the sequencer waits
+    // in the state that makes it, and a 1DA8h write is not acknowledged until then.
     logic        w_ram_we, w_ram_re;
     logic [17:0] w_ram_addr;
     logic [15:0] w_ram_wdat, w_ram_rdat;
+    logic        w_ram_rdy;
 
-    ps1_spu_ram #(.WORDS(RAM_WORDS)) u_ram (
-        .i_clk  ( i_clk      ),
-        .i_we   ( w_ram_we   ),
-        .i_re   ( w_ram_re   ),
-        .i_addr ( w_ram_addr ),
-        .i_wdat ( w_ram_wdat ),
-        .o_rdat ( w_ram_rdat ));
+    assign o_ram_we   = w_ram_we;
+    assign o_ram_re   = w_ram_re;
+    assign o_ram_addr = w_ram_addr;
+    assign o_ram_wdat = w_ram_wdat;
+
+    generate
+        if (EXT_RAM) begin : g_ext_ram
+            assign w_ram_rdat = i_ram_rdat;
+            assign w_ram_rdy  = i_ram_rdy;
+        end else begin : g_ram
+            ps1_spu_ram #(.WORDS(RAM_WORDS)) u_ram (
+                .i_clk  ( i_clk      ),
+                .i_we   ( w_ram_we   ),
+                .i_re   ( w_ram_re   ),
+                .i_addr ( w_ram_addr ),
+                .i_wdat ( w_ram_wdat ),
+                .o_rdat ( w_ram_rdat ));
+            assign w_ram_rdy = 1'b1;
+            wire w_unused_ext = &{1'b0, i_ram_rdat, i_ram_rdy};
+        end
+    endgenerate
 
     //-----------------------------------------------------------------------------------
     // Bus decode
     //-----------------------------------------------------------------------------------
     wire         w_access = i_sel && (i_we || i_re);
-    wire         w_commit = w_access && !o_ack && !r_busy;
+    // 1DA8h: a transfer write, requested before it commits
+    wire         w_xfer   = w_access && !o_ack && !r_busy && i_we && i_adr == 8'h6A
+                         && |i_byte_en[1:0];
+    wire         w_commit = w_access && !o_ack && !r_busy && (!w_xfer || w_ram_rdy);
     wire         w_write  = w_commit && i_we;
     wire  [ 7:0] w_word   = i_adr;                      // word index, 0-255
     wire  [ 4:0] w_cv     = w_word[6:2];                // voice of a voice register
@@ -410,7 +447,7 @@ module ps1_spu
                     w_ram_addr = w_hdr_adr;
                 end
                 E_DCHK: begin
-                    w_ram_re   = 1'b1;
+                    w_ram_re   = (x_done <= w_si);  // only when E_DEC follows
                     w_ram_addr = w_dat_adr;
                 end
                 E_CAP: begin
@@ -425,7 +462,7 @@ module ps1_spu
                 end
                 default: ;
             endcase
-        end else if (w_write && i_adr == 8'h6A && w_lo) begin
+        end else if (w_xfer) begin
             w_ram_we   = 1'b1;                  // 1DA8h: a transfer write
             w_ram_addr = r_taddr[18:1];
             w_ram_wdat = w_val_lo;
@@ -554,6 +591,7 @@ module ps1_spu
             r_prev  <= 18'sd0;  r_cap1  <= 18'sd0;  r_cap3 <= 18'sd0;
             r_kon_go <= 32'd0;  r_koff_go <= 32'd0;
             o_aud_l <= 16'd0;   o_aud_r <= 16'd0;   o_aud_valid <= 1'b0;
+            o_late  <= 1'b0;
             x_addr <= 16'd0; x_rep <= 16'd0; x_cnt <= 17'd0; x_acnt <= 17'd0;
             x_phase <= 3'd0; x_dly <= 3'd0; x_flags <= 3'd0; x_avol <= 16'sd0;
             x_ign <= 1'b0; x_has <= 1'b0; x_shift <= 4'd0; x_filt <= 4'd0; x_done <= 5'd0;
@@ -685,7 +723,11 @@ module ps1_spu
             //---------------------------------------------------------------------------
             // The frame sequencer
             //---------------------------------------------------------------------------
-            case (r_es)
+            if (r_p == PERIOD_LAST && r_es != E_IDLE) o_late <= 1'b1;
+
+            if (r_busy && (w_ram_re || w_ram_we) && !w_ram_rdy) begin
+                // Waiting for the sound RAM to take this state's request
+            end else case (r_es)
                 E_IDLE: if (r_p == PERIOD_LAST) begin
                     r_busy  <= 1'b1;
                     r_v     <= 5'd0;

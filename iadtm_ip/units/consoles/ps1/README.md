@@ -294,6 +294,34 @@ states; `cpu_trace` covers those. On 2026-11-14 all 19 programs match; with
 `ps1_ram`'s lane-2 write enable taken from lane 1, `memory` and five of five random
 programs fail.
 
+#### Memories in external DDR
+
+A board without room for the memories on chip builds `ps1` with `EXT_MEM = 1`: the
+CPU's main RAM and BIOS accesses leave the top on `o_mem_*` (any latency; the CPU waits
+for `i_mem_ack`), and `ps1_spu`'s sound RAM on `o_sram_*`, a port that holds each
+request until `i_sram_rdy`. The SPU's sequencer waits for its RAM and a 1DA8h write is
+acknowledged only once taken, so a slow RAM stretches a frame without changing a sample;
+a frame still running when the next is due is lost and sets `o_spu_late`. `VRAM_ROWS`
+passes to `ps1_gpu`.
+
+`hdl/ps1_ddr.sv` serves both from one AXI3 master (64 bits), such as the Zynq's
+`S_AXI_HP0` (`iadtm_fpga/xilinx/zedboard_xc7z020/hdl/zedboard_ps7_hp0.sv`): main RAM at
+`0100_0000h`, the BIOS at `0120_0000h` and sound RAM at `0140_0000h`, one transaction at
+a time, the SPU first. Each CPU access is one 8-byte beat. Sound RAM goes through a
+direct-mapped cache of 256 lines of 16 bytes (one ADPCM block each), filled with a
+two-beat burst; a hit is taken at once, writes go through to the DDR. A non-OKAY
+response or a timeout (the DDR not set up) sets `o_err`.
+
+`make ddr_trace` (in `make sim`) builds `ps1_trace_tb` with `+define+PS1_DDR`: `ps1_ddr`
+in front of `hvl/ps1_axi_mem_model.sv`, an AXI memory that waits a random 0-12 cycles
+at every handshake, preloaded with the BIOS and RAM images. It runs the directed
+programs except `timers` and `gpu_timing` (their self-checks count timer ticks against
+spin loops sized for fast memory, and here every uncached BIOS fetch goes to the DDR)
+and five random and two GTE programs, with the reference comparison, and stops on an AXI
+error or an SPU frame overrun. Two broken `ps1_ddr` variants fail it: a cache hit
+without the tag compare (`spu`) and a CPU write strobed into the wrong half of the beat
+(`memory`).
+
 #### Peripheral registers
 
 Every peripheral acknowledges each access a cycle later (the same registered
@@ -1184,6 +1212,7 @@ after `git commit`.
 
 | Rev | Date | Commit | Summary | Resolved Issues |
 | --- | ---- | ------ | ------- | --------------- |
+| 1.26 | 2026-12-05 | _pending_ | **Memories in external DDR.** `ps1` gains `EXT_MEM` (main RAM, BIOS and sound RAM leave the top on `o_mem_*` and `o_sram_*`) and `VRAM_ROWS`; `ps1_spu` gains `EXT_RAM`, a sound RAM port that waits for its RAM, and `o_late`. New `ps1_ddr` serves them from one AXI3 master with a 256-line cache of ADPCM blocks for the SPU; `make ddr_trace` runs the trace programs (all but `timers` and `gpu_timing`) through it and a random-latency AXI memory, and catches two broken variants. `make sim`: `cpu_trace` 65/65, `system_trace` 50/50, `ddr_trace` 40/40. | Gate 6 (part) |
 | 1.25 | 2026-12-05 | `69567698` | **SPU voices.** `ps1_spu` plays all 24 voices without reverb, one stereo sample every 768 clocks: ADPCM decode (shift above 12 as 9, filters 0-4), Gaussian interpolation (psx-spx's table, `hdl/ps1_spu_gauss.hex`), DuckStation's ADSR and swept-volume envelopes, pitch modulation, psx-spx's noise, the four-frame key-on delay, loop start/end/repeat and ENDX, mute, CD volume, the main volume and the capture buffers; key on/off applied every other frame. Sound RAM is the new `ps1_spu_ram` (512 KB, its own module for boards with external memory), written through 1DA6h/1DA8h. A sequencer computes each frame in a few hundred clocks while register accesses wait. The trace benches log every sample (`A`) and the end-of-test cycle (`E`), and the reference interpreter's new `Spu` must make the same samples; `sw/cpu/spu.S` and `sw/cpu/spu_random.S` catch all 18 broken variants tried. `make sim`: `cpu_trace` 65/65, `system_trace` 50/50. | Gate 6 (part) |
 | 1.24 | 2026-12-05 | `0c342c20` | **VGA scan-out.** New `ps1_gpu_scanout`: 640 x 480 at 60 Hz on `ps1_gpu`'s new `i_vclk`, showing the display area at the GP1(08h) width (doubled up to 368, centred; 240-line modes line-doubled), black while the display is off, the display registers synchronised and taken once a frame. `ps1_vram` gains a scan-out read port and `ROWS` (`ps1_gpu`'s `VRAM_ROWS`). The ZedBoard GPU demo (`iadtm_fpga/xilinx/zedboard_xc7z020/ps1_gpu`, 256 VRAM rows, a command ROM and no CPU) matches the reference model's picture on all 307,200 pixels of a simulated VGA frame, and the monitor shows it on the board. `make sim`: `cpu_trace` 63/63, `system_trace` 48/48. | Gate 5 (part) |
 | 1.23 | 2026-12-05 | `e894dba6` | **Lines.** `ps1_gpu` draws GP0 40h-5Fh with DuckStation's `DrawLine`: offset added untruncated, |dx| >= 1024 or |dy| >= 512 culled, k + 1 pixels, the ends swapped when x0 >= x1, x and y in 11.32 stepped by (d << 32 +/- (k - 1)) / k with the 2^-22 biases, colours by (d << 12) / k truncated, dithering whenever E1h bit 9 is set; polylines a vertex at a time to the 5xxx5xxx terminator. The FIFO-skipping logic for undrawn commands is gone. The reference interpreter models the same. New `sw/cpu/lines.S` and `sw/cpu/lines_random.S`; 10 of 11 broken variants fail them (the 11th cannot differ). `make sim`: `cpu_trace` 63/63, `system_trace` 48/48. | Gate 5 (GP0 drawing complete) |

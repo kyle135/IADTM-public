@@ -62,11 +62,25 @@ SYSTEM_SIM         := obj_dir_$(SYSTEM_TB_NAME)/V$(SYSTEM_TB_NAME)
 SYSTEM_BUILD       := obj_dir_$(SYSTEM_TB_NAME)/programs
 SYSTEM_TRACE_SEEDS ?= 1-10
 SYSTEM_TRACE_GTE_SEEDS ?= 1-5
+# The same bench with main RAM, BIOS and sound RAM behind ps1_ddr and an AXI memory
+# with random latency (the board's DDR path)
+DDR_DIR            := obj_dir_$(SYSTEM_TB_NAME)_ddr
+DDR_SIM            := $(DDR_DIR)/V$(SYSTEM_TB_NAME)
+DDR_BUILD          := $(DDR_DIR)/programs
+DDR_MODEL_FILE     := $(PS1_DIRECTORY)/hvl/ps1_axi_mem_model.sv
+DDR_TRACE_SEEDS    ?= 1-5
+DDR_TRACE_GTE_SEEDS ?= 1-2
+# timers and gpu_timing self-check counts against spin loops sized for fast memory;
+# behind DDR every (uncached BIOS) fetch is slow, so they run in cpu_trace and
+# system_trace only. The trace comparison would still match.
+DDR_TRACE_TESTS    := $(filter-out timers gpu_timing,$(CPU_TRACE_TESTS))
+DDR_TRACE_DIRECTED  = $(addprefix $(PS1_DIRECTORY)/sw/cpu/,$(addsuffix .S,$(DDR_TRACE_TESTS)))
 
 .PHONY: cpu_smoke memory_smoke cpu_trace_build cpu_trace system_trace_build system_trace \
+	ddr_trace_build ddr_trace \
 	top_lint sim clean
 
-sim: top_lint cpu_smoke memory_smoke cpu_trace system_trace
+sim: top_lint cpu_smoke memory_smoke cpu_trace system_trace ddr_trace
 
 cpu_smoke:
 	$(VERILATOR) --binary --sv --timing --top-module $(CPU_TB_NAME) \
@@ -111,6 +125,20 @@ system_trace: system_trace_build
 		--length $(CPU_TRACE_LENGTH) --seeds $(SYSTEM_TRACE_SEEDS) --gte-seeds $(SYSTEM_TRACE_GTE_SEEDS) \
 		--directed $(CPU_TRACE_DIRECTED)
 
+ddr_trace_build:
+	$(VERILATOR) --binary --sv --timing --top-module $(SYSTEM_TB_NAME) +define+PS1_DDR \
+		-Wno-fatal -Wno-TIMESCALEMOD -Wno-MULTITOP -j $(VERILATOR_BUILD_JOBS) \
+		$(addprefix -I,$(VERILOG_INCLUDE)) \
+		--Mdir $(DDR_DIR) -o V$(SYSTEM_TB_NAME) \
+		$(VERILOG_HDL_FILES) $(PS1_HDL_FILES) $(TRACE_MONITOR_FILE) $(DDR_MODEL_FILE) \
+		$(SYSTEM_TB_FILE)
+
+ddr_trace: ddr_trace_build
+	$(PYTHON) $(PS1_DIRECTORY)/sw/tools/run_cpu_trace.py --sim $(DDR_SIM) \
+		--build $(DDR_BUILD) --cross $(MIPS_CROSS) --bios-file ps1_trace_bios.hex --label ddr_trace \
+		--max-cycles 8000000 --length $(CPU_TRACE_LENGTH) --seeds $(DDR_TRACE_SEEDS) --gte-seeds $(DDR_TRACE_GTE_SEEDS) \
+		--directed $(DDR_TRACE_DIRECTED)
+
 # An undriven signal anywhere under the top is an error (BUG-047: the peripheral stubs
 # once left their acknowledgements and interrupt lines undriven)
 top_lint:
@@ -124,3 +152,4 @@ clean:
 	-rm -rf obj_dir_$(MEMORY_TB_NAME)
 	-rm -rf obj_dir_$(TRACE_TB_NAME)
 	-rm -rf obj_dir_$(SYSTEM_TB_NAME)
+	-rm -rf $(DDR_DIR)

@@ -99,9 +99,12 @@ def run_reference(bios_hex, ram_hex, trace_path, irq_points=(), replay=False, ti
     return cpu, problems
 
 
-def run_rtl(sim, bios_hex, ram_hex, trace_path, log_path, seed, wait_max, bios_file):
+def run_rtl(sim, bios_hex, ram_hex, trace_path, log_path, seed, wait_max, bios_file,
+            max_cycles=None):
     command = [os.path.abspath(sim), f"+TRACE={os.path.abspath(trace_path)}",
                f"+SEED={seed}", f"+WAIT_MAX={wait_max}"]
+    if max_cycles:
+        command.append(f"+MAX_CYCLES={max_cycles}")
     if ram_hex:
         command.append(f"+RAM_HEX={os.path.abspath(ram_hex)}")
     if bios_file:
@@ -142,7 +145,7 @@ def run_one(test, args):
     ref_trace, rtl_trace = f"{prefix}.ref.trace", f"{prefix}.rtl.trace"
     seed = test.get("seed", 1)
     done, rtl_problems = run_rtl(args.sim, bios_hex, ram_hex, rtl_trace, f"{prefix}.rtl.log",
-                                 seed, args.wait_max, args.bios_file)
+                                 seed, args.wait_max, args.bios_file, args.max_cycles)
     have_rtl = os.path.exists(rtl_trace)
     irq_points = interrupt_points(rtl_trace) if have_rtl else []
     timing = timing_records(rtl_trace) if have_rtl else None
@@ -188,6 +191,8 @@ def main():
     parser.add_argument("--bios-file", help="BIOS image name the bench's BIOS_FILE expects "
                         "(the simulator then runs in a per-test directory)")
     parser.add_argument("--jobs", type=int, default=4)
+    parser.add_argument("--max-cycles", type=int, help="the bench's cycle limit "
+                        "(+MAX_CYCLES; the monitor's default is 2,000,000)")
     args = parser.parse_args()
     os.makedirs(args.build, exist_ok=True)
 

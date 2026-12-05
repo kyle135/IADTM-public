@@ -18,6 +18,12 @@
 //      GPU drives them, as in ps1_cpu_trace_tb. The monitor runs on the top level's
 //      synchronized reset, so its cycle count matches the timers' and the GPU's.
 //
+//      Built with +define+PS1_DDR (make ddr_trace), ps1 has EXT_MEM = 1 and its main
+//      RAM, BIOS and sound RAM are ps1_ddr in front of ps1_axi_mem_model, an AXI memory
+//      with random latency (+SEED) preloaded with the BIOS image (at 0120_0000h) and the
+//      RAM image (at 0100_0000h); the PS1 stays in reset until ps1_ddr has cleared its
+//      cache tags, and an AXI error or an SPU frame overrun stops the run.
+//
 //      Plusargs: +RAM_HEX=<file>, and the monitor's +TRACE=<file>, +MAX_CYCLES=<n>
 //---------------------------------------------------------------------------------------
 `timescale 1ns/1ps
@@ -54,11 +60,78 @@ module ps1_trace_tb #(
     logic [31:0] ram_image [0:RAM_WORDS-1];
     string       ram_hex;
 
+`ifdef PS1_DDR
+    // Main RAM, BIOS and sound RAM in an AXI memory with random latency (ps1_ddr)
+    localparam logic [31:0] DDR_BASE = 32'h0100_0000;
+    wire         ps1_rst_n;
+    wire         ddr_busy, ddr_err, spu_late;
+    wire         mem_sel, mem_bios, mem_we, mem_re, mem_ack;
+    wire  [20:0] mem_adr;
+    wire  [31:0] mem_wdat, mem_rdat;
+    wire  [ 3:0] mem_byte_en;
+    wire         sram_we, sram_re, sram_rdy;
+    wire  [17:0] sram_addr;
+    wire  [15:0] sram_wdat, sram_rdat;
+    wire  [31:0] araddr, awaddr;
+    wire  [ 5:0] arid, rid, awid, wid, bid;
+    wire  [ 3:0] arlen, awlen;
+    wire  [ 1:0] arsize, arburst, rresp, awsize, awburst, bresp;
+    wire         arvalid, arready, rlast, rvalid, rready;
+    wire         awvalid, awready, wlast, wvalid, wready, bvalid, bready;
+    wire  [63:0] rdata, wdata;
+    wire  [ 7:0] wstrb;
+    logic        ddr_ready;
+    logic [31:0] bios_image [0:131071];
+
+    always_ff @(posedge clk) ddr_ready <= rst_n && (ddr_ready || !ddr_busy);
+    assign ps1_rst_n = rst_n && ddr_ready;
+
+    ps1_ddr u_ddr (
+        .i_clk ( clk ), .i_rst_n ( rst_n ), .o_busy ( ddr_busy ), .o_err ( ddr_err ),
+        .i_mem_sel ( mem_sel ), .i_mem_bios ( mem_bios ), .i_mem_adr ( mem_adr ),
+        .i_mem_wdat ( mem_wdat ), .i_mem_byte_en ( mem_byte_en ), .i_mem_we ( mem_we ),
+        .i_mem_re ( mem_re ), .o_mem_rdat ( mem_rdat ), .o_mem_ack ( mem_ack ),
+        .i_sram_we ( sram_we ), .i_sram_re ( sram_re ), .i_sram_addr ( sram_addr ),
+        .i_sram_wdat ( sram_wdat ), .o_sram_rdat ( sram_rdat ), .o_sram_rdy ( sram_rdy ),
+        .o_araddr ( araddr ), .o_arid ( arid ), .o_arlen ( arlen ), .o_arsize ( arsize ),
+        .o_arburst ( arburst ), .o_arvalid ( arvalid ), .i_arready ( arready ),
+        .i_rdata ( rdata ), .i_rid ( rid ), .i_rresp ( rresp ), .i_rlast ( rlast ),
+        .i_rvalid ( rvalid ), .o_rready ( rready ),
+        .o_awaddr ( awaddr ), .o_awid ( awid ), .o_awlen ( awlen ), .o_awsize ( awsize ),
+        .o_awburst ( awburst ), .o_awvalid ( awvalid ), .i_awready ( awready ),
+        .o_wdata ( wdata ), .o_wid ( wid ), .o_wstrb ( wstrb ), .o_wlast ( wlast ),
+        .o_wvalid ( wvalid ), .i_wready ( wready ),
+        .i_bid ( bid ), .i_bresp ( bresp ), .i_bvalid ( bvalid ), .o_bready ( bready ));
+
+    ps1_axi_mem_model #(.BASE ( DDR_BASE ), .WORDS ( 1 << 20 )) u_axi (
+        .i_clk ( clk ), .i_rst_n ( rst_n ),
+        .i_araddr ( araddr ), .i_arid ( arid ), .i_arlen ( arlen ), .i_arsize ( arsize ),
+        .i_arburst ( arburst ), .i_arvalid ( arvalid ), .o_arready ( arready ),
+        .o_rdata ( rdata ), .o_rid ( rid ), .o_rresp ( rresp ), .o_rlast ( rlast ),
+        .o_rvalid ( rvalid ), .i_rready ( rready ),
+        .i_awaddr ( awaddr ), .i_awid ( awid ), .i_awlen ( awlen ), .i_awsize ( awsize ),
+        .i_awburst ( awburst ), .i_awvalid ( awvalid ), .o_awready ( awready ),
+        .i_wdata ( wdata ), .i_wid ( wid ), .i_wstrb ( wstrb ), .i_wlast ( wlast ),
+        .i_wvalid ( wvalid ), .o_wready ( wready ),
+        .o_bid ( bid ), .o_bresp ( bresp ), .o_bvalid ( bvalid ), .i_bready ( bready ));
+
+    always_ff @(posedge clk) begin
+        if (ddr_err)  begin $display("ERROR: ps1_ddr reported an AXI error");  $finish; end
+        if (spu_late) begin $display("ERROR: an SPU frame overran");           $finish; end
+    end
+`else
+    wire ps1_rst_n = rst_n;
+    wire spu_late;
+`endif
+
     ps1 #(
         .BIOS_FILE    ( BIOS_FILE  )
+`ifdef PS1_DDR
+       ,.EXT_MEM      ( 1'b1       )
+`endif
     ) dut (
         .i_clk        ( clk        ),
-        .i_rst_n      ( rst_n      ),
+        .i_rst_n      ( ps1_rst_n  ),
         .i_vga_clk    ( clk        ),
         .o_vga_hsync  ( vga_hsync  ),
         .o_vga_vsync  ( vga_vsync  ),
@@ -68,6 +141,40 @@ module ps1_trace_tb #(
         .o_aud_l      ( aud_l      ),
         .o_aud_r      ( aud_r      ),
         .o_aud_valid  ( aud_valid  ),
+        .o_spu_late   ( spu_late   ),
+`ifdef PS1_DDR
+        .o_mem_sel    ( mem_sel    ),
+        .o_mem_bios   ( mem_bios   ),
+        .o_mem_adr    ( mem_adr    ),
+        .o_mem_wdat   ( mem_wdat   ),
+        .o_mem_byte_en( mem_byte_en),
+        .o_mem_we     ( mem_we     ),
+        .o_mem_re     ( mem_re     ),
+        .i_mem_rdat   ( mem_rdat   ),
+        .i_mem_ack    ( mem_ack    ),
+        .o_sram_we    ( sram_we    ),
+        .o_sram_re    ( sram_re    ),
+        .o_sram_addr  ( sram_addr  ),
+        .o_sram_wdat  ( sram_wdat  ),
+        .i_sram_rdat  ( sram_rdat  ),
+        .i_sram_rdy   ( sram_rdy   ),
+`else
+        .o_mem_sel    (            ),
+        .o_mem_bios   (            ),
+        .o_mem_adr    (            ),
+        .o_mem_wdat   (            ),
+        .o_mem_byte_en(            ),
+        .o_mem_we     (            ),
+        .o_mem_re     (            ),
+        .i_mem_rdat   ( 32'd0      ),
+        .i_mem_ack    ( 1'b0       ),
+        .o_sram_we    (            ),
+        .o_sram_re    (            ),
+        .o_sram_addr  (            ),
+        .o_sram_wdat  (            ),
+        .i_sram_rdat  ( 16'd0      ),
+        .i_sram_rdy   ( 1'b1       ),
+`endif
         .o_ctl1_cmd   ( ctl1_cmd   ),
         .i_ctl1_dat   ( 1'b1       ),
         .o_ctl1_att_n ( ctl1_att_n ),
@@ -146,12 +253,22 @@ module ps1_trace_tb #(
         if ($value$plusargs("RAM_HEX=%s", ram_hex)) begin
             $readmemh(ram_hex, ram_image);
         end
+`ifdef PS1_DDR
+        // Main RAM at 0100_0000h, BIOS at 0120_0000h (64-bit words of the model)
+        for (int i = 0; i < 131072; i++) bios_image[i] = 32'd0;
+        $readmemh(BIOS_FILE, bios_image);
+        for (int i = 0; i < RAM_WORDS / 2; i++)
+            u_axi.mem[i] = {ram_image[2*i+1], ram_image[2*i]};
+        for (int i = 0; i < 65536; i++)
+            u_axi.mem[(32'h0020_0000 >> 3) + i] = {bios_image[2*i+1], bios_image[2*i]};
+`else
         for (int i = 0; i < RAM_WORDS; i++) begin
-            dut.u_ps1_ram.r_mem0[i] = ram_image[i][ 7: 0];
-            dut.u_ps1_ram.r_mem1[i] = ram_image[i][15: 8];
-            dut.u_ps1_ram.r_mem2[i] = ram_image[i][23:16];
-            dut.u_ps1_ram.r_mem3[i] = ram_image[i][31:24];
+            dut.g_mem.u_ps1_ram.r_mem0[i] = ram_image[i][ 7: 0];
+            dut.g_mem.u_ps1_ram.r_mem1[i] = ram_image[i][15: 8];
+            dut.g_mem.u_ps1_ram.r_mem2[i] = ram_image[i][23:16];
+            dut.g_mem.u_ps1_ram.r_mem3[i] = ram_image[i][31:24];
         end
+`endif
 
         #20;
         rst_n = 1'b1;

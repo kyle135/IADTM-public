@@ -198,6 +198,13 @@ module ps1_cpu_trace_tb;
         .o_aud_l          (                ),
         .o_aud_r          (                ),
         .o_aud_valid      (                ),
+        .o_late           (                ),
+        .o_ram_we         (                ),
+        .o_ram_re         (                ),
+        .o_ram_addr       (                ),
+        .o_ram_wdat       (                ),
+        .i_ram_rdat       ( 16'd0          ),
+        .i_ram_rdy        ( 1'b1           ),
         .o_irq            (                )
     );
 

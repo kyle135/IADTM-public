@@ -54,6 +54,11 @@
 // its interrupt source is tied low. The GPU's video timing drives VBLANK (IRQ0) and
 // the hblank, vblank and dot clock the timers count and synchronize to.)
 //
+// EXT_MEM = 1 takes main RAM, the BIOS and sound RAM out of the top level: the CPU's
+// accesses to them leave on o_mem_* (answered on i_mem_rdat/i_mem_ack, any latency) and
+// ps1_spu's sound RAM port on o_sram_*/i_sram_*. ps1_ddr serves both from one AXI3
+// master (a Zynq's PS DDR on the ZedBoard). VRAM_ROWS passes to ps1_gpu.
+//
 // NOTE: real hardware derives the CPU (33.8688 MHz), GPU dot clock, and
 // SPU sample clock (44.1 kHz) from a shared master clock through separate
 // dividers/PLLs. This sketch runs every block from i_clk directly; real
@@ -62,7 +67,10 @@
 `default_nettype none
 module ps1
 #(
-    parameter BIOS_FILE = ""
+    parameter BIOS_FILE = "",
+    parameter bit EXT_MEM   = 1'b0,     // 1: main RAM, BIOS and sound RAM outside (o_mem_*,
+                                        //    o_sram_*), e.g. in a board's DDR
+    parameter int VRAM_ROWS = 512       // ps1_gpu's VRAM rows (a board may hold fewer)
 )
 (   //----------------------------------//-----------------------------------------------
     // Global signals                   // Descriptions
@@ -84,6 +92,28 @@ module ps1
     output wire [15:0] o_aud_l,         // Left channel PCM sample (signed)
     output wire [15:0] o_aud_r,         // Right channel PCM sample (signed)
     output wire        o_aud_valid,     // Sample-rate strobe (~44.1 kHz)
+    output wire        o_spu_late,      // An SPU frame overran (sticky; slow sound RAM)
+    //----------------------------------//-----------------------------------------------
+    // External memories (EXT_MEM = 1)  // Descriptions
+    //----------------------------------//-----------------------------------------------
+    // Main RAM and BIOS: the CPU bus while it addresses them (a BIOS write is not
+    // passed on). Answer like ps1_ram: i_mem_ack for one cycle, i_mem_rdat with it.
+    output wire        o_mem_sel,       // Main RAM or BIOS access
+    output wire        o_mem_bios,      // 1: BIOS (byte o_mem_adr[18:0]), 0: main RAM
+    output wire [20:0] o_mem_adr,       // Byte address within the RAM, word-aligned
+    output wire [31:0] o_mem_wdat,      // Write data
+    output wire [ 3:0] o_mem_byte_en,   // Byte-lane enables
+    output wire        o_mem_we,        // Write enable (main RAM only)
+    output wire        o_mem_re,        // Read enable
+    input  wire [31:0] i_mem_rdat,      // Read data, with i_mem_ack
+    input  wire        i_mem_ack,       // Access complete
+    // Sound RAM: ps1_spu's port (see ps1_spu.sv)
+    output wire        o_sram_we,       // Write request (held until i_sram_rdy)
+    output wire        o_sram_re,       // Read request (held until i_sram_rdy)
+    output wire [17:0] o_sram_addr,     // Halfword address
+    output wire [15:0] o_sram_wdat,     // Write data
+    input  wire [15:0] i_sram_rdat,     // Read data, the cycle after the read is taken
+    input  wire        i_sram_rdy,      // The request in this cycle is taken
     //----------------------------------//-----------------------------------------------
     // Controller / memory card port 1  // Descriptions
     //----------------------------------//-----------------------------------------------
@@ -396,44 +426,65 @@ module ps1
         //-----------------------------------------//------------------------------------
         .o_irq              ( w_timer_irq       ));// [ 3] IRQ4-6
 
-    // Main RAM: 2 MB at 0x00000000, mirrored up to 0x007FFFFF (i_adr keeps 21 bits).
-    ps1_ram u_ps1_ram
-    (   //-----------------------------------------//------------------------------------
-        // Global signals                          // Size & Descriptions
-        //-----------------------------------------//------------------------------------
-        .i_clk              ( i_clk             ), // [ 1] System bus clock
-        .i_rst_n            ( w_rst_n           ), // [ 1] Active-low reset
-        //-----------------------------------------//------------------------------------
-        // CPU system bus (slave)                  // Size & Descriptions
-        //-----------------------------------------//------------------------------------
-        .i_sel              ( w_ram_sel         ), // [ 1] Chip select
-        .i_adr              ( w_cpu_adr[20:0]   ), // [21] Byte address within RAM
-        .i_wdat             ( w_cpu_wdat        ), // [32] Write data
-        .i_byte_en          ( w_cpu_byte_en     ), // [ 4] Byte-lane enables
-        .i_we               ( w_cpu_we          ), // [ 1] Write enable
-        .i_re               ( w_cpu_re          ), // [ 1] Read enable
-        .o_rdat             ( w_ram_rdat        ), // [32] Read data
-        .o_ack              ( w_ram_ack         ));// [ 1] Access-complete strobe
+    // Main RAM and BIOS: on chip, or outside on the o_mem_* port
+    assign o_mem_sel     = w_ram_sel || (w_bios_sel && !w_cpu_we);
+    assign o_mem_bios    = w_bios_sel;
+    assign o_mem_adr     = w_cpu_adr[20:0];
+    assign o_mem_wdat    = w_cpu_wdat;
+    assign o_mem_byte_en = w_cpu_byte_en;
+    assign o_mem_we      = w_cpu_we && w_ram_sel;
+    assign o_mem_re      = w_cpu_re;
 
-    // BIOS: 512 KB mask ROM, mapped at 0x1FC00000.
-    ps1_bios #(
-        .BIOS_FILE         ( BIOS_FILE         )
-    ) u_ps1_bios
-    (   //-----------------------------------------//------------------------------------
-        // Global signals                          // Size & Descriptions
-        //-----------------------------------------//------------------------------------
-        .i_clk              ( i_clk             ), // [ 1] System bus clock
-        //-----------------------------------------//------------------------------------
-        // CPU system bus (slave, read-only)       // Size & Descriptions
-        //-----------------------------------------//------------------------------------
-        .i_sel              ( w_bios_sel        ), // [ 1] Chip select
-        .i_adr              ( w_cpu_adr[18:0]   ), // [19] Byte address within ROM
-        .i_re               ( w_cpu_re          ), // [ 1] Read enable
-        .o_rdat             ( w_bios_rdat       ), // [32] Read data
-        .o_ack              ( w_bios_ack        ));// [ 1] Access-complete strobe
+    generate
+        if (EXT_MEM) begin : g_ext_mem
+            assign w_ram_rdat  = i_mem_rdat;
+            assign w_ram_ack   = i_mem_ack;
+            assign w_bios_rdat = i_mem_rdat;
+            assign w_bios_ack  = i_mem_ack;
+        end else begin : g_mem
+        // Main RAM: 2 MB at 0x00000000, mirrored up to 0x007FFFFF (i_adr keeps 21 bits).
+        ps1_ram u_ps1_ram
+        (   //-----------------------------------------//------------------------------------
+            // Global signals                          // Size & Descriptions
+            //-----------------------------------------//------------------------------------
+            .i_clk              ( i_clk             ), // [ 1] System bus clock
+            .i_rst_n            ( w_rst_n           ), // [ 1] Active-low reset
+            //-----------------------------------------//------------------------------------
+            // CPU system bus (slave)                  // Size & Descriptions
+            //-----------------------------------------//------------------------------------
+            .i_sel              ( w_ram_sel         ), // [ 1] Chip select
+            .i_adr              ( w_cpu_adr[20:0]   ), // [21] Byte address within RAM
+            .i_wdat             ( w_cpu_wdat        ), // [32] Write data
+            .i_byte_en          ( w_cpu_byte_en     ), // [ 4] Byte-lane enables
+            .i_we               ( w_cpu_we          ), // [ 1] Write enable
+            .i_re               ( w_cpu_re          ), // [ 1] Read enable
+            .o_rdat             ( w_ram_rdat        ), // [32] Read data
+            .o_ack              ( w_ram_ack         ));// [ 1] Access-complete strobe
+
+        // BIOS: 512 KB mask ROM, mapped at 0x1FC00000.
+        ps1_bios #(
+            .BIOS_FILE         ( BIOS_FILE         )
+        ) u_ps1_bios
+        (   //-----------------------------------------//------------------------------------
+            // Global signals                          // Size & Descriptions
+            //-----------------------------------------//------------------------------------
+            .i_clk              ( i_clk             ), // [ 1] System bus clock
+            //-----------------------------------------//------------------------------------
+            // CPU system bus (slave, read-only)       // Size & Descriptions
+            //-----------------------------------------//------------------------------------
+            .i_sel              ( w_bios_sel        ), // [ 1] Chip select
+            .i_adr              ( w_cpu_adr[18:0]   ), // [19] Byte address within ROM
+            .i_re               ( w_cpu_re          ), // [ 1] Read enable
+            .o_rdat             ( w_bios_rdat       ), // [32] Read data
+            .o_ack              ( w_bios_ack        ));// [ 1] Access-complete strobe
+            wire w_unused_mem = &{1'b0, i_mem_rdat, i_mem_ack};
+        end
+    endgenerate
 
     // GPU: 2D/3D rasterizer, 1 MB VRAM, GP0/GP1 register interface.
-    ps1_gpu u_ps1_gpu
+    ps1_gpu #(
+        .VRAM_ROWS          ( VRAM_ROWS         )
+    ) u_ps1_gpu
     (   //-----------------------------------------//------------------------------------
         // Global signals                          // Size & Descriptions
         //-----------------------------------------//------------------------------------
@@ -476,7 +527,9 @@ module ps1
         .o_irq              ( w_gpu_irq         ));// [ 1] GPU interrupt request (IRQ1)
 
     // SPU: 24-channel ADPCM, 512 KB dedicated sound RAM.
-    ps1_spu u_ps1_spu
+    ps1_spu #(
+        .EXT_RAM            ( EXT_MEM           )
+    ) u_ps1_spu
     (   //-----------------------------------------//------------------------------------
         // Global signals                          // Size & Descriptions
         //-----------------------------------------//------------------------------------
@@ -511,6 +564,16 @@ module ps1
         .o_aud_l            ( o_aud_l           ), // [16] Left channel PCM sample
         .o_aud_r            ( o_aud_r           ), // [16] Right channel PCM sample
         .o_aud_valid        ( o_aud_valid       ), // [ 1] Sample-rate strobe
+        .o_late             ( o_spu_late        ), // [ 1] A frame overran (sticky)
+        //-----------------------------------------//------------------------------------
+        // External sound RAM (EXT_MEM = 1)        // Size & Descriptions
+        //-----------------------------------------//------------------------------------
+        .o_ram_we           ( o_sram_we         ), // [ 1] Write request
+        .o_ram_re           ( o_sram_re         ), // [ 1] Read request
+        .o_ram_addr         ( o_sram_addr       ), // [18] Halfword address
+        .o_ram_wdat         ( o_sram_wdat       ), // [16] Write data
+        .i_ram_rdat         ( i_sram_rdat       ), // [16] Read data
+        .i_ram_rdy          ( i_sram_rdy        ), // [ 1] Request taken
         //-----------------------------------------//------------------------------------
         // Interrupt                               // Size & Descriptions
         //-----------------------------------------//------------------------------------
