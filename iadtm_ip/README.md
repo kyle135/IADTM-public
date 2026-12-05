@@ -175,7 +175,7 @@ Whole-system recreations built on the CPU cores above. Board images live under `
   * ✅ [dds](units/dsp/dds/README.md)
   * ✅ [phase_generator](units/dsp/phase_generator/README.md)
   * ✅ [sat_res](units/dsp/sat_res/README.md) — **Simulation Verified** signed resize
-* ✅ [ethernet](units/ethernet/README.md) — **Simulation Verified** MAC datapath (8-bit GMII side, AXI-Stream payload) with a Clause 22 MDIO master; TX padding, underrun abort and 1522-byte VLAN frames added (`BUG-068`, closed 2026-11-30). 87/87 in Verilator, Vivado xsim and Questa. No PHY or board integration yet
+* ✅🔌 [ethernet](units/ethernet/README.md) — **Hardware Verified** (2026-12-05, ZedBoard, through the 10BASE-T PHY in `pmod/iCESugar_ethernet`: ARP, ping and UDP with a PC) MAC datapath (8-bit GMII side, AXI-Stream payload) with a Clause 22 MDIO master; TX padding, underrun abort and 1522-byte VLAN frames added (`BUG-068`, closed 2026-11-30). 87/87 in Verilator, Vivado xsim and Questa. GMII clock enables (`gmii_tx_ce`, `gmii_rx_ce`) added 2026-12-05 for slower PHYs (87/87 in xsim with them tied high)
 
 ### FIFO / Graphics / Math / Memory
 
@@ -246,6 +246,7 @@ Whole-system recreations built on the CPU cores above. Board images live under `
     * ✅🔌 [digilent_sd](units/peripheral/pmod/digilent_sd/README.md) — **Hardware Verified** on the ZedBoard, 2026-12-04: reads block 0 of a microSD card through a Digilent PmodSD in JC (an MBR ending `55 AA`); the `sipeed_sd_reader` design, pins found on the board in Digilent's documented order
     * ✅🔌 [digilent_oledrgb](units/peripheral/pmod/digilent_oledrgb/README.md) — **Hardware Verified** on the Basys 2, 2026-11-15: Pmod OLEDrgb test patterns with switch-set brightness
     * ✅🔌 [iCESugar_led8](units/peripheral/pmod/iCESugar_led8/README.md) — **Hardware Verified** on the Basys 2, 2026-11-16: iCESugar PMOD-LED patterns
+    * ✅🔌 [iCESugar_ethernet](units/peripheral/pmod/iCESugar_ethernet/README.md) — **Hardware Verified** on the ZedBoard, 2026-12-05: 10BASE-T from FPGA pins through the iCESugar PMOD-Ethernet (RJ45 jack and magnetics, no PHY) in JB, cabled to a PC: answers ARP and ping (150/150, up to 1514-byte frames), sends a UDP status beacon. A Manchester PHY with GMII byte strobes on the repository's `ethernet` MAC; self-checking Icarus bench
     * ✅🔌 [iCESugar_microphone](units/peripheral/pmod/iCESugar_microphone/README.md) — **Hardware Verified** on the Basys 2, 2026-12-02: MuseLab PMOD-Microphone v1.0 (I2S) sound-level meter on the LEDs and 7-segment display, with a reusable `i2s_mic_rx`; Timing Closed with ISE 14.7 (203 / 960 slices, 50 MHz); the first Pmod unit with a bench (passes under Icarus Verilog)
     * ✅ [iCESugar_sd_reader](units/peripheral/pmod/iCESugar_sd_reader/README.md) — reads block 0 of an SD card (iCESugar PMOD-SDCARD)
     * ✅🔌 [sipeed_btn4](units/peripheral/pmod/sipeed_btn4/README.md) — **Hardware Verified** on the ZedBoard, 2026-12-04: Sipeed Tang PMOD-BTN key test (keys on JB1, JB2, JB9, JB10), shown on a PMOD-DTx2; Vivado 2024.2, timing met at 100 MHz

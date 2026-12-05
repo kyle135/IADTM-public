@@ -54,6 +54,16 @@ The AXI-Stream receive side is `axis_rx_tdata`, `axis_rx_tvalid`, `axis_rx_tread
 `axis_rx_tlast` and `axis_rx_tuser` (bad frame, valid with `tlast`); the transmit side is
 `axis_tx_tdata`, `axis_tx_tvalid`, `axis_tx_tready` and `axis_tx_tlast`.
 
+`gmii_tx_ce` and `gmii_rx_ce` are GMII clock enables. The TX side moves one byte on each
+clock with `gmii_tx_ce` high, and `axis_tx_tready` is high only on those clocks. The RX
+side samples `gmii_rxd`, `gmii_rx_dv` and `gmii_rx_er` only when `gmii_rx_ce` is high.
+**Tie both high for GMII.** A slower PHY pulses them once per byte. The RX side then also
+needs a strobe with `gmii_rx_dv` low to end a frame, and the IFG becomes 12 TX strobes.
+The 10BASE-T PHY in
+[`peripheral/pmod/iCESugar_ethernet`](../peripheral/pmod/iCESugar_ethernet/README.md)
+pulses both once every 800 ns. The RX FIFO's read side, the AXI-Stream receive port and
+MDIO run on every clock.
+
 The MDIO pad is split into `mdio_i`, `mdio_o` and `mdio_oe` for a tri-state buffer at the
 top level, with a pull-up on the board or in the pad:
 
@@ -112,6 +122,16 @@ expectations, and catches seeded faults in the padding threshold and CRC, the `t
 the discard, the turnaround release and the MDC edge used. Each of these RTL faults fails
 checks: the last FCS byte sent with `tx_en` low, the gap counter left stale without the FCS
 (33-byte gaps), the FCS check disabled, and the FIFO's reserved last-beat entry removed.
+
+`make xilinx_all` (Vivado 2024.2 xsim), 2026-12-05: **87 PASS, 0 FAIL**, both
+before and after the GMII clock enables were added (the bench ties them high). This run
+includes the padding, underrun, VLAN and MDIO checks. The enables themselves, at one
+strobe per 80 clocks, are exercised by the iCESugar_ethernet bench, and by its board
+test.
+
+**On hardware:** on 2026-12-05 the MAC carried ARP, ping and UDP traffic between a PC
+and the ZedBoard through the 10BASE-T PHY in `iCESugar_ethernet`: 150 / 150 pings of up
+to 1514-byte frames, with no bad frames at either end.
 
 ## Known Issues / TODO
 

@@ -78,6 +78,7 @@ module mac_env #(
         .clk           (clk       ), .rst_n         (rst_n     ),
         .gmii_txd      (gmii_txd  ), .gmii_tx_en    (gmii_tx_en), .gmii_tx_er(gmii_tx_er),
         .gmii_rxd      (gmii_rxd  ), .gmii_rx_dv    (gmii_rx_dv), .gmii_rx_er(gmii_rx_er),
+        .gmii_tx_ce    (1'b1      ), .gmii_rx_ce    (1'b1      ),
         .mdc           (mdc       ), .mdio_i        (mdio_i    ), .mdio_o    (mdio_o    ),
         .mdio_oe       (mdio_oe   ), .mdio_start    (mdio_start), .mdio_write(mdio_write),
         .mdio_phy_addr (mdio_phy_addr), .mdio_reg_addr(mdio_reg_addr),

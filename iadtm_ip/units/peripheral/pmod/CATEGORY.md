@@ -13,7 +13,7 @@ also have a ZedBoard (Zynq-7000) top, and `sipeed_btn4`, `sipeed_sd_reader` and
 DCM and ODDR2 cells for its 250 Mbit/s outputs, and `sipeed_sd_reader`'s MMCM, the RTL
 uses no vendor primitives. Basys 2 constraints are `syn/<unit>_basys2.ucf`, and
 `make xilinx_ise_synth` targets its XC3S100E-4CP132; ZedBoard constraints are
-`syn/<top>_zedboard.xdc`. Only `iCESugar_microphone` has a
+`syn/<top>_zedboard.xdc`. Only `iCESugar_microphone` and `iCESugar_ethernet` have a
 checked-in simulation bench. 🔌 marks a unit that has worked on the board; each unit's README records its
 hardware results.
 
@@ -21,6 +21,7 @@ hardware results.
 | --- | --- | --- |
 | [`digilent_da3_wavegen`](digilent_da3_wavegen/README.md) | Digilent PmodDA3 (AD5541A 16-bit DAC) | JB (plugs in) |
 | [`iCESugar_sd_reader`](iCESugar_sd_reader/README.md) | iCESugar PMOD-SDCARD (SD card in SPI mode, read only) | JD1-JD4 |
+| [`iCESugar_ethernet`](iCESugar_ethernet/README.md) 🔌 | iCESugar PMOD-Ethernet v1.0 (RJ45 jack with magnetics, no PHY), a 12-pin Pmod; 10BASE-T from FPGA pins on the `ethernet` MAC, ZedBoard only | ZedBoard: JB |
 | [`iCESugar_microphone`](iCESugar_microphone/README.md) 🔌 | MuseLab PMOD-Microphone v1.0 (MSM261S4030H0R, I2S), a 12-pin Pmod | JD (signal row), JC (power row, optional) |
 | [`digilent_oledrgb`](digilent_oledrgb/README.md) 🔌 | Digilent Pmod OLEDrgb (96 x 64 RGB OLED, SSD1331), a 12-pin Pmod | JA (top row), JB (bottom row, jumper wires) |
 | [`digilent_da4_wavegen`](digilent_da4_wavegen/README.md) | Digilent Pmod DA4 (AD5628, eight 12-bit DACs) | JC (plugs in) |

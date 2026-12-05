@@ -25,6 +25,13 @@
 //              FIFO: GMII cannot pause, so under sustained backpressure a frame arrives
 //              marked bad (cut short) or is dropped whole, never corrupted unmarked.
 //
+//              GMII clock enables: the TX side moves one GMII byte on each clock with
+//              gmii_tx_ce high (axis_tx_tready is high only on those clocks), and the RX
+//              side samples gmii_rxd, gmii_rx_dv and gmii_rx_er only when gmii_rx_ce is
+//              high. Tie both high for GMII. A slower PHY (10BASE-T: a byte every 80
+//              clocks at 100 MHz) pulses them once per byte; the RX side then needs a
+//              strobe with gmii_rx_dv low to end a frame. The IFG is 12 TX strobes.
+//
 //              MDIO: an IEEE 802.3 Clause 22 management master. A pulse on mdio_start
 //              while mdio_busy is low starts a write (mdio_write = 1: mdio_wdata to
 //              register mdio_reg_addr of PHY mdio_phy_addr) or a read (the register into
@@ -74,6 +81,8 @@ module ethernet_mac
     input  wire [7:0] gmii_rxd,       // PHY → MAC Received data byte recovered from the Ethernet connection.
     input  wire       gmii_rx_dv,     // PHY → MAC Receive data valid.
     input  wire       gmii_rx_er,     // PHY → MAC Receive error.
+    input  wire       gmii_tx_ce,     // TX byte strobe: the TX side moves on these clocks (tie high for GMII)
+    input  wire       gmii_rx_ce,     // RX byte strobe: gmii_rxd/rx_dv/rx_er sampled on these clocks (tie high for GMII)
     output reg        mdc,            // Management clock (clk / 128)
     input  wire       mdio_i,         // Management data in (from the MDIO pad)
     output reg        mdio_o,         // Management data out (to the MDIO pad)
@@ -216,14 +225,14 @@ module ethernet_mac
         end
     end
     // AXI-Stream Transmit Ready: payload bytes, and the rest of a frame after an underrun
-    assign axis_tx_tready = (tx_state == TX_PAYLOAD) || (tx_state == TX_DISCARD);
+    assign axis_tx_tready = gmii_tx_ce && ((tx_state == TX_PAYLOAD) || (tx_state == TX_DISCARD));
     // MDIO master busy
     assign mdio_busy = mdio_pend || mdio_act;
 
     // A received frame byte leaves the FCS delay line once FCS_LEN newer bytes are in it,
     // so the FCS is never forwarded
     assign rx_emerge   = (FCS_LEN == 0) ? gmii_rxd : rx_dly[0];
-    assign rx_emerge_v = (rx_state == RX_PAYLOAD) && gmii_rx_dv &&
+    assign rx_emerge_v = gmii_rx_ce && (rx_state == RX_PAYLOAD) && gmii_rx_dv &&
                          ((FCS_LEN == 0) || (rx_dly_n == 3'(FCS_LEN)));
     assign rx_bad      = rx_err ||
                          (CRC_EN != 0 && (rx_crc != CRC32_RESIDUE || rx_len < 11'(RX_MIN_LEN) ||
@@ -247,7 +256,7 @@ module ethernet_mac
             fcs_byte_cnt <= 2'd0;
             tx_crc       <= 32'hFFFFFFFF;
             tx_len       <= 6'd0;
-        end else begin
+        end else if (gmii_tx_ce) begin
             case (tx_state)
                 TX_IDLE: begin                                      // Idle state, waiting for payload to transmit
                     gmii_tx_en <= 1'b0;                             // Disable GMII transmit enable in idle state
@@ -355,7 +364,7 @@ module ethernet_mac
             for (int i = 0; i < 4; i++) rx_dly[i] <= 8'h00;
         end else begin
             rx_push <= 1'b0;
-            case (rx_state)
+            if (gmii_rx_ce) case (rx_state)
                 RX_IDLE: begin                              // Waiting for the preamble
                     if (gmii_rx_dv && gmii_rxd == PREAMBLE)
                         rx_state <= RX_PREAMBLE;
