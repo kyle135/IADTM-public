@@ -22,7 +22,7 @@ the `ps1` top level, through its address decode, `ps1_ram`, and `ps1_bios` loade
 through `BIOS_FILE`; see [Gate 2 system trace](#gate-2-system-trace). Both include the
 Gate 3 COP0, exception and interrupt programs; see [Gate 3 programs](#gate-3-programs).
 The interrupt controller, root counters and the GPU's display control and video timing
-work; the GPU draws every GP0 primitive and displays nothing yet, the SPU and CD-ROM have only their
+work; the GPU draws every GP0 primitive and shows the display area as 640 x 480 VGA, the SPU and CD-ROM have only their
 command-free registers, and the controller I/O block is a stub — see
 [Emulation Gates](#emulation-gates) below for the staged path forward.
 
@@ -640,8 +640,10 @@ signal.
       timers, and GP1 display control, the GP0 rendering attributes and GPU info
       behave as on a v2 GPU (`sw/cpu/gpu.S`, `sw/cpu/gpu_timing.S`, 2026-11-16). See
       [Display control and video timing](#display-control-and-video-timing).
-- [ ] `o_vga_hsync`/`vsync`/`r`/`g`/`b` produce a locked, correctly-timed
-      picture on real VGA hardware.
+- [x] `o_vga_hsync`/`vsync`/`r`/`g`/`b` produce a locked, correctly-timed
+      picture on real VGA hardware: the ZedBoard GPU demo's scene on a monitor,
+      matching the reference model's picture (2026-12-05; see
+      [VGA scan-out](#vga-scan-out)).
 - [ ] The BIOS boot logo renders correctly — the traditional first visual
       milestone for any PS1 reimplementation.
 
@@ -974,6 +976,33 @@ undithered, culling only above 1024, no colour half bias), 10 fail them; the ele
 cannot draw differently, because k is held in 10 bits and a 1024-wide segment would
 wrap to a single pixel outside the drawing area.
 
+#### VGA scan-out
+
+`hdl/ps1_gpu_scanout.sv` shows the display area on a VGA monitor rather than making the
+PS1's NTSC or PAL signal: 640 x 480 at 60 Hz (800 x 525 clocks, both syncs active low)
+on its own clock, `ps1_gpu`'s `i_vclk` (25 MHz or 25.175 MHz). It reads VRAM through a
+second port of `ps1_vram`, on that clock.
+
+- The width comes from GP1(08h): 256, 320, 368, 512 or 640. Widths up to 368 are shown
+  at two VGA pixels a VRAM pixel, the others at one. The picture is centred and cut to
+  640. 240-line modes repeat each line; 480-line interlace shows 480 rows one to one.
+- Pixel (display x + column, display y + row) from GP1(05h), wrapping at 1024 x 512. Each
+  5-bit channel goes out as 8 bits (c << 3 | c >> 2). 24-bit colour mode is shown as
+  15-bit pixels.
+- Black outside the picture, in blanking, and while GP1(03h) has the display off.
+- The display registers cross from the GPU clock through two flip-flops. The scan-out
+  takes a new set once a frame, after the last visible line.
+
+`ps1_gpu`'s `VRAM_ROWS` parameter (default 512) gives `ps1_vram` fewer rows for a board
+that cannot hold 1 MB on chip; rows then wrap. The ZedBoard GPU demo
+([`iadtm_fpga/xilinx/zedboard_xc7z020/ps1_gpu`](../../../../iadtm_fpga/xilinx/zedboard_xc7z020/ps1_gpu/README.md))
+uses 256 rows. It plays a command ROM into the GPU with no CPU and shows the result.
+Its `make sim` captures one VGA frame from the RTL and compares all 307,200 pixels with
+the picture the reference model's GPU draws from the same ROM; they match. On the board
+(2026-12-05) the monitor shows the same picture. The trace
+benches clock `i_vclk` from the system clock; `make sim` still passes (`cpu_trace`
+63/63, `system_trace` 48/48).
+
 ### Gate 6 — First sound out
 
 Goal: `ps1_spu` generates audio the BIOS itself exercises before any game
@@ -1083,6 +1112,7 @@ after `git commit`.
 
 | Rev | Date | Commit | Summary | Resolved Issues |
 | --- | ---- | ------ | ------- | --------------- |
+| 1.24 | 2026-12-05 | _pending_ | **VGA scan-out.** New `ps1_gpu_scanout`: 640 x 480 at 60 Hz on `ps1_gpu`'s new `i_vclk`, showing the display area at the GP1(08h) width (doubled up to 368, centred; 240-line modes line-doubled), black while the display is off, the display registers synchronised and taken once a frame. `ps1_vram` gains a scan-out read port and `ROWS` (`ps1_gpu`'s `VRAM_ROWS`). The ZedBoard GPU demo (`iadtm_fpga/xilinx/zedboard_xc7z020/ps1_gpu`, 256 VRAM rows, a command ROM and no CPU) matches the reference model's picture on all 307,200 pixels of a simulated VGA frame, and the monitor shows it on the board. `make sim`: `cpu_trace` 63/63, `system_trace` 48/48. | Gate 5 (part) |
 | 1.23 | 2026-12-05 | `e894dba6` | **Lines.** `ps1_gpu` draws GP0 40h-5Fh with DuckStation's `DrawLine`: offset added untruncated, |dx| >= 1024 or |dy| >= 512 culled, k + 1 pixels, the ends swapped when x0 >= x1, x and y in 11.32 stepped by (d << 32 +/- (k - 1)) / k with the 2^-22 biases, colours by (d << 12) / k truncated, dithering whenever E1h bit 9 is set; polylines a vertex at a time to the 5xxx5xxx terminator. The FIFO-skipping logic for undrawn commands is gone. The reference interpreter models the same. New `sw/cpu/lines.S` and `sw/cpu/lines_random.S`; 10 of 11 broken variants fail them (the 11th cannot differ). `make sim`: `cpu_trace` 63/63, `system_trace` 48/48. | Gate 5 (GP0 drawing complete) |
 | 1.22 | 2026-12-05 | `08838931` | **Textured polygons.** `ps1_gpu` draws GP0 24h-27h, 2Ch-2Fh, 34h-37h and 3Ch-3Fh: the CLUT from the first UV word, the texture page (E1h bits 0-8 and 11) from the second, U and V interpolated as the Gouraud colours are (four more divisions), no flips, the window, and modulation ((texel x colour) >> 4 plus the dither offset) >> 3 with the interpolated colour when shaded. Parameters become an 11-word array. The reference interpreter models the same. New `sw/cpu/texpoly.S` and `sw/cpu/texpoly_random.S`; all 10 broken variants fail them. `run_cpu_trace.py` builds the directed programs with binutils alone where there is no cross gcc. `make sim`: `cpu_trace` 61/61, `system_trace` 46/46. | Gate 5 (part) |
 | 1.21 | 2026-11-21 | `f787abd8` | **Textured rectangles.** `ps1_gpu` draws GP0 64h-7Fh: E1h's texture page and flips, the E2h window, 4-bit and 8-bit CLUT texels through a 256-entry CLUT cache with DuckStation's reload rule, 15-bit direct texels, transparent 0000h texels, per-texel semi-transparency and (texel x colour) >> 7 modulation. The reference interpreter models the same, cache included. New `sw/cpu/texrect.S`; all 13 broken variants fail it. `rect.S` waits for idle after its textured rectangle, which is drawn now. `make sim`: `cpu_trace` 59/59, `system_trace` 44/44. | Gate 5 (part) |

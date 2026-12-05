@@ -156,6 +156,7 @@ module ps1_cpu_trace_tb;
     ps1_gpu u_gpu (
         .i_clk            ( clk            ),
         .i_rst_n          ( rst_n          ),
+        .i_vclk           ( clk            ),
         .i_sel            ( gpu_sel        ),
         .i_gp1            ( bus_adr[2]     ),
         .i_wdat           ( bus_wdat       ),

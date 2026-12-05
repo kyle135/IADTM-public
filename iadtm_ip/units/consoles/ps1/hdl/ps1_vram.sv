@@ -4,32 +4,53 @@
 // Engineer:  Kyle Gilsdorf
 // Project:   PS1 FPGA
 // Description: PS1 GPU VRAM
-//      1 MB as 1024 x 512 16-bit pixels, addressed {y[8:0], x[9:0]}, with one write
-//      port and one synchronous read port (read data the cycle after the address).
-//      Its own module so a board can put it in external memory; on chip it is 256
-//      RAMB36 (HW-020). Contents start at 0 and reset does not clear them.
+//      1024 x ROWS 16-bit pixels (ROWS = 512: the PS1's 1 MB), addressed {y, x}; a
+//      smaller ROWS keeps the low y bits, so rows wrap at ROWS (a board build that
+//      cannot hold 1 MB on chip, such as the ZedBoard GPU demo). Port A is the GPU's:
+//      a write, or a synchronous read (read data the cycle after i_re, held otherwise;
+//      ps1_gpu never asks for both in one cycle, and a write wins). Port B is the
+//      scan-out's read, on its own clock. Its own module so a board can put it in
+//      external memory; on chip, 1 MB is 256 RAMB36 (HW-020). Contents start at 0 and
+//      reset does not clear them.
 //---------------------------------------------------------------------------------------
 `default_nettype none
 module ps1_vram
+#(
+    parameter int ROWS = 512            // 512, 256, 128, ...: VRAM rows held
+)
 (
-    input  wire         i_clk,          // System clock
+    input  wire         i_clk,          // System clock (port A)
     input  wire         i_we,           // Write enable
     input  wire  [18:0] i_waddr,        // Write address {y, x}
     input  wire  [15:0] i_wdat,         // Write data
     input  wire         i_re,           // Read enable
     input  wire  [18:0] i_raddr,        // Read address {y, x}
-    output logic [15:0] o_rdat          // Read data, the cycle after i_re
+    output logic [15:0] o_rdat,         // Read data, the cycle after i_re
+    input  wire         i_vclk,         // Scan-out clock (port B)
+    input  wire  [18:0] i_vaddr,        // Scan-out read address {y, x}, every cycle
+    output logic [15:0] o_vdat          // Scan-out read data, the cycle after i_vaddr
 );
 
-    logic [15:0] r_mem [0:524287];
+    localparam int YBITS = $clog2(ROWS);
+    localparam int DEPTH = 1024 * ROWS;
+
+    logic [15:0] r_mem [0:DEPTH-1];
 
     initial begin
-        for (int i = 0; i < 524288; i++) r_mem[i] = 16'd0;
+        for (int i = 0; i < DEPTH; i++) r_mem[i] = 16'd0;
     end
 
+    wire  [YBITS+9:0] w_aaddr = i_we ? {i_waddr[10 +: YBITS], i_waddr[9:0]}
+                                     : {i_raddr[10 +: YBITS], i_raddr[9:0]};
+    wire  [YBITS+9:0] w_baddr = {i_vaddr[10 +: YBITS], i_vaddr[9:0]};
+
     always_ff @(posedge i_clk) begin
-        if (i_we) r_mem[i_waddr] <= i_wdat;
-        if (i_re) o_rdat <= r_mem[i_raddr];
+        if (i_we)      r_mem[w_aaddr] <= i_wdat;
+        else if (i_re) o_rdat <= r_mem[w_aaddr];
+    end
+
+    always_ff @(posedge i_vclk) begin
+        o_vdat <= r_mem[w_baddr];
     end
 
 endmodule : ps1_vram

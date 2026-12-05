@@ -90,7 +90,7 @@ cpu_trace_build:
 		--Mdir obj_dir_$(TRACE_TB_NAME) -o V$(TRACE_TB_NAME) \
 		$(VERILOG_HDL_FILES) $(CPU_DUT_FILE) $(PS1_DIRECTORY)/hdl/ps1_irq.sv $(PS1_DIRECTORY)/hdl/ps1_timers.sv \
 		$(PS1_DIRECTORY)/hdl/ps1_spu.sv $(PS1_DIRECTORY)/hdl/ps1_cdrom.sv $(PS1_DIRECTORY)/hdl/ps1_gpu.sv \
-		$(PS1_DIRECTORY)/hdl/ps1_vram.sv \
+		$(PS1_DIRECTORY)/hdl/ps1_vram.sv $(PS1_DIRECTORY)/hdl/ps1_gpu_scanout.sv \
 		$(PS1_DIRECTORY)/hdl/ps1_cpu_coprocessor_2.sv \
 		$(TRACE_MONITOR_FILE) $(TRACE_TB_FILE)
 

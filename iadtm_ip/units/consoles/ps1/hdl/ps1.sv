@@ -69,11 +69,12 @@ module ps1
     //----------------------------------//-----------------------------------------------
     input  wire        i_clk,           // Board clock
     input  wire        i_rst_n,         // Active-low reset
+    input  wire        i_vga_clk,       // VGA pixel clock (25.175 MHz) for the GPU scan-out
     //----------------------------------//-----------------------------------------------
     // Video (from GPU)                 // Descriptions
     //----------------------------------//-----------------------------------------------
-    output wire        o_vga_hsync,     // VGA horizontal sync (active high)
-    output wire        o_vga_vsync,     // VGA vertical sync (active high)
+    output wire        o_vga_hsync,     // VGA horizontal sync (active low)
+    output wire        o_vga_vsync,     // VGA vertical sync (active low)
     output wire [ 7:0] o_vga_r,         // VGA red signal (8-bit)
     output wire [ 7:0] o_vga_g,         // VGA green signal (8-bit)
     output wire [ 7:0] o_vga_b,         // VGA blue signal (8-bit)
@@ -457,6 +458,7 @@ module ps1
         //-----------------------------------------//------------------------------------
         // Video timing / pixel output              // Size & Descriptions
         //-----------------------------------------//------------------------------------
+        .i_vclk             ( i_vga_clk         ), // [ 1] VGA pixel clock
         .o_vga_hsync        ( o_vga_hsync       ), // [ 1] VGA horizontal sync
         .o_vga_vsync        ( o_vga_vsync       ), // [ 1] VGA vertical sync
         .o_vga_r            ( o_vga_r           ), // [ 8] VGA red signal

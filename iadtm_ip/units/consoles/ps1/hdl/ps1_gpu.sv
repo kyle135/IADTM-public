@@ -15,8 +15,9 @@
 //      separate write-only port so a future DMA controller can drive it
 //      without going through the programmed-I/O bus slave port.
 //
-//      Gate 5 so far: display control, video timing, VRAM (ps1_vram) and every GP0
-//      drawing command; nothing is displayed yet. The
+//      Gate 5 so far: display control, video timing, VRAM (ps1_vram), every GP0
+//      drawing command, and a VGA scan-out of the display area (ps1_gpu_scanout,
+//      640 x 480 on i_vclk; VRAM_ROWS cuts VRAM for a board that cannot hold 1 MB). The
 //      registers follow psx-spx and DuckStation for a v2 GPU (GPU info index 7
 //      reads 2; GPUSTAT bit 13 reads 1 while interlace is off):
 //        * GP0 words go through a 16-word FIFO (a word that finds it full is
@@ -97,6 +98,9 @@
 //---------------------------------------------------------------------------------------
 `default_nettype none
 module ps1_gpu
+#(
+    parameter int VRAM_ROWS = 512       // VRAM rows held (ps1_vram); 512 is the PS1's
+)
 (   //----------------------------------//-----------------------------------------------
     // Global signals                   // Descriptions
     //----------------------------------//-----------------------------------------------
@@ -121,8 +125,9 @@ module ps1_gpu
     //----------------------------------//-----------------------------------------------
     // Video timing / pixel output      // Descriptions
     //----------------------------------//-----------------------------------------------
-    output wire         o_vga_hsync,    // VGA horizontal sync (active high)
-    output wire         o_vga_vsync,    // VGA vertical sync (active high)
+    input  wire         i_vclk,         // VGA pixel clock (25.175 MHz) for the scan-out
+    output wire         o_vga_hsync,    // VGA horizontal sync (active low)
+    output wire         o_vga_vsync,    // VGA vertical sync (active low)
     output wire  [ 7:0] o_vga_r,        // VGA red signal (8-bit)
     output wire  [ 7:0] o_vga_g,        // VGA green signal (8-bit)
     output wire  [ 7:0] o_vga_b,        // VGA blue signal (8-bit)
@@ -820,14 +825,43 @@ module ps1_gpu
         endcase
     end
 
-    ps1_vram u_vram (
+    logic [18:0] w_scan_addr;
+    logic [15:0] w_scan_dat;
+    ps1_vram #( .ROWS ( VRAM_ROWS ) ) u_vram (
         .i_clk   ( i_clk        ),
         .i_we    ( w_vram_we    ),
         .i_waddr ( w_vram_waddr ),
         .i_wdat  ( w_vram_wdat  ),
         .i_re    ( w_vram_re    ),
         .i_raddr ( w_vram_raddr ),
-        .o_rdat  ( w_vram_rdat  )
+        .o_rdat  ( w_vram_rdat  ),
+        .i_vclk  ( i_vclk       ),
+        .i_vaddr ( w_scan_addr  ),
+        .o_vdat  ( w_scan_dat   )
+    );
+
+    // Scan-out: the display area on 640 x 480 VGA, in the i_vclk domain, with a reset
+    // asserted with i_rst_n and released on i_vclk
+    (* ASYNC_REG = "TRUE" *) logic [1:0] r_vrst;
+    always_ff @(posedge i_vclk or negedge i_rst_n) begin
+        if (!i_rst_n) r_vrst <= 2'b00;
+        else          r_vrst <= {r_vrst[0], 1'b1};
+    end
+    ps1_gpu_scanout u_scanout (
+        .i_vclk        ( i_vclk        ),
+        .i_vrst_n      ( r_vrst[1]     ),
+        .i_disp_x      ( r_disp_x      ),
+        .i_disp_y      ( r_disp_y      ),
+        .i_mode        ( r_mode        ),
+        .i_display_off ( r_display_off ),
+        .o_vaddr       ( w_scan_addr   ),
+        .i_vdat        ( w_scan_dat    ),
+        .o_hsync_n     ( o_vga_hsync   ),
+        .o_vsync_n     ( o_vga_vsync   ),
+        .o_de          (               ),
+        .o_r           ( o_vga_r       ),
+        .o_g           ( o_vga_g       ),
+        .o_b           ( o_vga_b       )
     );
 
     //-----------------------------------------------------------------------------------
@@ -1433,11 +1467,6 @@ module ps1_gpu
     assign o_vblank    = r_vblank;
     assign o_dot       = r_dot;
     assign o_dma_req   = 1'b0;
-    assign o_vga_hsync = 1'b0;
-    assign o_vga_vsync = 1'b0;
-    assign o_vga_r     = 8'd0;
-    assign o_vga_g     = 8'd0;
-    assign o_vga_b     = 8'd0;
     assign o_irq       = r_irq;
 
 endmodule : ps1_gpu

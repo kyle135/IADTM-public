@@ -59,6 +59,7 @@ module ps1_trace_tb #(
     ) dut (
         .i_clk        ( clk        ),
         .i_rst_n      ( rst_n      ),
+        .i_vga_clk    ( clk        ),
         .o_vga_hsync  ( vga_hsync  ),
         .o_vga_vsync  ( vga_vsync  ),
         .o_vga_r      ( vga_r      ),
