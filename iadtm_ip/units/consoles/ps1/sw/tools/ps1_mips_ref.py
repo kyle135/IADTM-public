@@ -426,10 +426,11 @@ class Gpu:
 
     # Executor states, as in ps1_gpu.sv
     (IDLE, PARAM, SETUP, FILL, WRITE_LO, WRITE_HI, READ_A, READ_B, READ_C, READ_W,
-     COPY_R, COPY_W, SKIP, RECT_R, RECT_W, PREP, EDGE0, EDGE1, EDGE2, ROW, STEP,
-     GRAD, CLUT, TEX_A, TEX_B, TEX_W) = range(26)
+     COPY_R, COPY_W, LSETUP, RECT_R, RECT_W, PREP, EDGE0, EDGE1, EDGE2, ROW, STEP,
+     GRAD, CLUT, TEX_A, TEX_B, TEX_W, LDIV, LPIX, LNEXT, LNEXTV) = range(30)
     BUSY = (FILL, COPY_R, COPY_W, READ_A, READ_B, READ_C, READ_W, RECT_R, RECT_W, PREP, EDGE0,
-            EDGE1, EDGE2, ROW, STEP, GRAD, CLUT, TEX_A, TEX_B, TEX_W)
+            EDGE1, EDGE2, ROW, STEP, GRAD, CLUT, TEX_A, TEX_B, TEX_W, LSETUP, LDIV, LPIX)
+    LINE_DIV_CYCLES = 46                 # ps1_gpu.sv's line divider, per division
     DITHER = ((-4, 0, -3, 1), (2, -2, 3, -1), (-3, 1, -4, 0), (3, -1, 2, -2))
     READING = (READ_A, READ_B, READ_C, READ_W)
 
@@ -452,7 +453,10 @@ class Gpu:
         self.row = 0
         self.color = self.x0 = self.y0 = self.sx0 = self.sy0 = 0
         self.width = self.cx = self.cy = self.left = self.hi = self.rd_lo = 0
-        self.skip = self.polyline = self.poly_shaded = self.poly_slot = self.semi = 0
+        self.polyline = self.is_line = self.semi = 0
+        self.la = self.lb = self.lca = self.lcb = 0     # segment vertex words and colours
+        self.lcur = self.lstep = None                    # [x, y, r, g, b] and their steps
+        self.lleft = self.lwait = self.lrgb = 0
         self.frac, self.tick, self.line, self.field = 0, 0, 16, 0
         self.vblank, self.hblank, self.dot = 0, 1, 0
 
@@ -615,14 +619,22 @@ class Gpu:
             raddr = ((self.sy0 + self.cy) & 0x1FF) * 1024 + ((self.sx0 + self.cx) & 0x3FF)
         elif st == self.COPY_W:
             we, wdat = True, self.vram_rdat | mask_bit
-        elif st == self.SKIP:
+        elif st in (self.LNEXT, self.LNEXTV):
             pop = have
         elif st == self.RECT_R:
             re = True
         elif st == self.RECT_W:                  # E6h bit 1: leave masked pixels alone
             dest = self.vram_rdat
             we = not (self.mask & 2 and dest & 0x8000)
-            color = self.shade_color(px, self.row) if self.poly and self.shaded else self.color
+            if self.is_line:                     # lines dither with E1h bit 9, flat or not
+                d = self.DITHER[py & 3][px & 3] if self.draw_mode & 0x200 else 0
+                color = 0
+                for c in range(3):
+                    color |= min(max(((self.lrgb >> (8 * c)) & 0xFF) + d, 0) >> 3, 31) << (5 * c)
+            elif self.poly and self.shaded:
+                color = self.shade_color(px, self.row)
+            else:
+                color = self.color
             if self.semi:
                 wdat = blend(dest, color, (self.draw_mode >> 5) & 3) | mask_bit
             else:
@@ -678,10 +690,12 @@ class Gpu:
                 self.c0, self.shaded = head & 0xFFFFFF, (head >> 28) & 1
                 self.tex, self.raw = (head >> 26) & 1, (head >> 24) & 1
                 self.semi, self.state = (head >> 25) & 1, self.PARAM
-            elif 0x40 <= cmd <= 0x5F:            # lines, not drawn yet
-                self.skip = 3 if cmd & 0x10 else 2
-                self.polyline, self.poly_shaded, self.poly_slot = cmd & 0x08, cmd & 0x10, 1
-                self.state = self.SKIP
+            elif 0x40 <= cmd <= 0x5F:            # line or polyline
+                self.color = (((head >> 3) & 0x1F) | (((head >> 11) & 0x1F) << 5)
+                              | (((head >> 19) & 0x1F) << 10))
+                self.c0, self.shaded = head & 0xFFFFFF, (head >> 28) & 1
+                self.semi, self.polyline = (head >> 25) & 1, (cmd >> 3) & 1
+                self.state = self.PARAM
             elif 0x60 <= cmd <= 0x7F and not cmd & 0x04:      # flat rectangle
                 self.color = (((head >> 3) & 0x1F) | (((head >> 11) & 0x1F) << 5)
                               | (((head >> 19) & 0x1F) << 10))
@@ -716,6 +730,8 @@ class Gpu:
                         self.clut = head >> 16
                     if self.pidx == stride + 1:
                         self.draw_mode = (self.draw_mode & ~0x9FF) | ((head >> 16) & 0x9FF)
+            elif self.cmd >> 5 == 2:
+                last = 2 if self.cmd & 0x10 else 1
             else:
                 if rect:
                     last = (0 if (self.cmd >> 3) & 3 else 1) + ((self.cmd >> 2) & 1)
@@ -726,8 +742,12 @@ class Gpu:
             self.pidx = (self.pidx + 1) & 15
         elif st == self.SETUP:
             p0, p1, p2 = self.params[:3]
-            self.cx = self.cy = self.poly = 0
-            if self.cmd >> 5 == 1:                   # triangle or quad (CLUT first)
+            self.cx = self.cy = self.poly = self.is_line = 0
+            if self.cmd >> 5 == 2:                   # line: the first segment
+                self.la, self.lca = p0, self.c0
+                self.lb, self.lcb = (p2, p1 & 0xFFFFFF) if self.shaded else (p1, self.c0)
+                self.state = self.LSETUP
+            elif self.cmd >> 5 == 1:                   # triangle or quad (CLUT first)
                 self.tri, self.cl_idx = 0, 0
                 self.state = self.CLUT if self.tex and self.clut_needs_load() else self.PREP
             elif self.cmd >> 5 == 3:               # flat rectangle, clipped to the area
@@ -769,7 +789,7 @@ class Gpu:
                 else:
                     self.x0, self.y0 = p0 & 0x3FF, (p0 >> 16) & 0x1FF
                     self.state = self.WRITE_LO if self.cmd == 0xA0 else self.READ_A
-            if self.cmd >> 5 != 1:               # polygons set up their spans per row
+            if self.cmd >> 5 not in (1, 2):      # polygons and lines set up their own
                 self.width, self.left = width, width * height
         elif st in (self.FILL, self.WRITE_HI, self.COPY_W):
             self.state = self.IDLE if last else {self.FILL: self.FILL, self.WRITE_HI: self.WRITE_LO,
@@ -790,7 +810,8 @@ class Gpu:
         elif st == self.RECT_R:
             self.state = self.RECT_W
         elif st == self.RECT_W:
-            self.state = (self.STEP if self.poly else self.IDLE) if last else self.RECT_R
+            self.state = ((self.LPIX if self.is_line else self.STEP if self.poly else self.IDLE)
+                          if last else self.RECT_R)
         elif st == self.CLUT:
             if self.cl_idx == self.clut_size():
                 self.clut_valid, self.clut_cached = 1, self.clut
@@ -840,17 +861,48 @@ class Gpu:
                     self.state = self.IDLE
             else:
                 self.state = self.ROW
-        elif st == self.SKIP and have:
-            if self.skip > 1:
-                self.skip -= 1
-            elif self.skip == 1:
-                self.skip, self.poly_slot = 0, 1
-                if not self.polyline:
-                    self.state = self.IDLE
-            else:                                # polyline tail
-                if self.poly_slot and head & 0xF000F000 == 0x50005000:
-                    self.state = self.IDLE
-                self.poly_slot = (not self.poly_slot) if self.poly_shaded else 1
+        elif st == self.LSETUP:
+            seg = self.line_setup()
+            done = self.LNEXT if self.polyline else self.IDLE
+            if seg is None:
+                self.state = done
+            else:
+                k, self.lcur, self.lstep = seg
+                self.lleft = k + 1
+                if k == 0:
+                    self.state = self.LPIX
+                else:
+                    self.state = self.LDIV
+                    self.lwait = self.LINE_DIV_CYCLES * (5 if self.shaded else 2)
+        elif st == self.LDIV:
+            self.lwait -= 1
+            if self.lwait == 0:
+                self.state = self.LPIX
+        elif st == self.LPIX:
+            if self.lleft == 0:
+                self.state = self.LNEXT if self.polyline else self.IDLE
+            else:
+                self.lleft -= 1
+                cur = self.lcur
+                x, y = (cur[0] >> 32) & 2047, (cur[1] >> 32) & 2047
+                rgb = sum(((cur[2 + c] >> 12) & 0xFF) << (8 * c) for c in range(3))
+                self.lcur = [a + b for a, b in zip(cur, self.lstep)]
+                tl, br = self.area_tl, self.area_br
+                if tl & 0x3FF <= x <= br & 0x3FF and (tl >> 10) & 0x3FF <= y <= (br >> 10) & 0x3FF:
+                    self.x0, self.y0, self.width, self.left = x & 0x3FF, y & 0x1FF, 1, 1
+                    self.cx = self.cy = 0
+                    self.is_line, self.lrgb, self.state = 1, rgb, self.RECT_R
+        elif st == self.LNEXT and have:
+            if head & 0xF000F000 == 0x50005000:
+                self.state = self.IDLE
+            else:
+                self.la, self.lca = self.lb, self.lcb
+                if self.shaded:
+                    self.lcb, self.state = head & 0xFFFFFF, self.LNEXTV
+                else:
+                    self.lb, self.state = head, self.LSETUP
+        elif st == self.LNEXTV and have:
+            self.lb, self.state = head, self.LSETUP
         if we or st in (self.READ_A, self.READ_B, self.RECT_W, self.TEX_W):    # raster order, VRAM wraps
             if self.cx + 1 == self.width:
                 self.cx, self.cy = 0, (self.cy + 1) & 0x3FF
@@ -912,6 +964,37 @@ class Gpu:
         ct, xt, yt, g = self.shade
         acc = (((ct >> (8 * c)) & 0xFF) << 24) + (1 << 23) + g[c] * (x - xt) + g[c + 5] * (y - yt)
         return (acc & M32) >> 24
+
+    def line_setup(self):
+        """The segment la-lb as DuckStation's DrawLine sets it up: None if culled, else
+        k and the start [x, y, r, g, b] (32 and 12 fraction bits) and the steps."""
+        ox, oy = sext(self.offset & 0x7FF, 11), sext((self.offset >> 11) & 0x7FF, 11)
+        p = [(sext(w & 0x7FF, 11) + ox, sext((w >> 16) & 0x7FF, 11) + oy, c)
+             for w, c in ((self.la, self.lca), (self.lb, self.lcb))]
+        dx, dy = abs(p[1][0] - p[0][0]), abs(p[1][1] - p[0][1])
+        if dx >= 1024 or dy >= 512:
+            return None
+        k = max(dx, dy)
+        if p[0][0] >= p[1][0] and k > 0:
+            p = p[::-1]
+        (x0, y0, c0), (x1, y1, c1) = p
+
+        def cdiv(a, b):                          # C division, truncating toward zero
+            q = abs(a) // b
+            return -q if a < 0 else q
+
+        def div_xy(d):
+            return cdiv((d << 32) + (k - 1 if d > 0 else -(k - 1) if d < 0 else 0), k)
+
+        chans = [((c0 >> (8 * c)) & 0xFF, (c1 >> (8 * c)) & 0xFF) for c in range(3)]
+        step = [0] * 5
+        if k:
+            step[0], step[1] = div_xy(x1 - x0), div_xy(y1 - y0)
+            if self.shaded:
+                step[2:] = [cdiv((b - a) << 12, k) for a, b in chans]
+        cur = [(x0 << 32) + (1 << 31) - 1024, (y0 << 32) + (1 << 31) - (1024 if step[1] < 0 else 0)]
+        cur += [(a << 12) + (1 << 11) for a, _ in chans]
+        return k, cur, step
 
     def shade_color(self, x, y):
         """A Gouraud pixel's 15-bit colour, from the origin's colour and the gradients."""

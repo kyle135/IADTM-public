@@ -14,7 +14,7 @@ external bus. `make cpu_smoke` verifies BIOS fetch,
 integer arithmetic and logic, fixed and variable shifts, HI/LO multiply, R0
 immutability, taken and not-taken branches, direct and register jump delay
 slots, signed/unsigned sub-word RAM accesses, and CPU bus wait-state handling.
-`make cpu_trace` (Gate 1) runs thirty-one directed programs, 20 constrained-random and 10 GTE-mode random
+`make cpu_trace` (Gate 1) runs thirty-three directed programs, 20 constrained-random and 10 GTE-mode random
 programs on `ps1_cpu` and on an R3000A reference interpreter, and their instruction,
 register-write and store traces must match; see [Gate 1 trace suite](#gate-1-trace-suite).
 `make system_trace` (Gate 2) runs the same directed programs and 10 random ones on
@@ -22,7 +22,7 @@ the `ps1` top level, through its address decode, `ps1_ram`, and `ps1_bios` loade
 through `BIOS_FILE`; see [Gate 2 system trace](#gate-2-system-trace). Both include the
 Gate 3 COP0, exception and interrupt programs; see [Gate 3 programs](#gate-3-programs).
 The interrupt controller, root counters and the GPU's display control and video timing
-work; the GPU draws everything but lines and displays nothing yet, the SPU and CD-ROM have only their
+work; the GPU draws every GP0 primitive and displays nothing yet, the SPU and CD-ROM have only their
 command-free registers, and the controller I/O block is a stub — see
 [Emulation Gates](#emulation-gates) below for the staged path forward.
 
@@ -616,8 +616,8 @@ belongs with BIOS bring-up.
 Goal: `ps1_gpu` accepts GP0/GP1 commands and produces a stable video
 signal.
 
-- [ ] GP0 command decode for at least flat-shaded polygons/rectangles and
-      VRAM fill. VRAM fill, CPU-to-VRAM, VRAM-to-CPU and VRAM-to-VRAM copy work
+- [x] GP0 command decode for at least flat-shaded polygons/rectangles and
+      VRAM fill; every drawing command now works. VRAM fill, CPU-to-VRAM, VRAM-to-CPU and VRAM-to-VRAM copy work
       through a 16-word command FIFO (`sw/cpu/vram.S`, 2026-11-20), and so do flat
       rectangles with the draw offset, drawing area, mask bits and
       semi-transparency (`sw/cpu/rect.S`, 2026-11-20), and flat triangles and quads
@@ -625,11 +625,12 @@ signal.
       with dithering (`sw/cpu/shade.S`, `sw/cpu/shade_random.S`, 2026-11-21);
       and textured rectangles (`sw/cpu/texrect.S`, 2026-11-21) and textured
       triangles and quads, flat or shaded (`sw/cpu/texpoly.S`,
-      `sw/cpu/texpoly_random.S`, 2026-12-05); lines remain. See
+      `sw/cpu/texpoly_random.S`, 2026-12-05) and lines and polylines, flat or
+      shaded (`sw/cpu/lines.S`, `sw/cpu/lines_random.S`, 2026-12-05). See
       [VRAM and transfers](#vram-and-transfers), [Flat rectangles](#flat-rectangles),
       [Flat triangles](#flat-triangles), [Gouraud shading](#gouraud-shading),
-      [Textured rectangles](#textured-rectangles) and
-      [Textured polygons](#textured-polygons).
+      [Textured rectangles](#textured-rectangles),
+      [Textured polygons](#textured-polygons) and [Lines](#lines).
 - [ ] GPUSTAT reflects real timing (ready-for-command, ready-for-DMA,
       display-enable bits). The display-enable, interlace-field and odd-line bits
       do (2026-11-16), and the ready bits follow the FIFO and the executor
@@ -931,6 +932,48 @@ the dither, the page not taken from the second UV word, the CLUT taken from it, 
 wrong dy gradient for U and V, the command's colour on a shaded polygon, U and V not
 stepped per pixel, the window ignored) fail one of them, and 8 fail `texpoly.S`.
 
+#### Lines
+
+GP0 40h-5Fh draw a line: the command word's colour, vertex 0, and vertex 1 (with its
+colour word before it if shaded, 50h-5Fh). A polyline (48h-4Fh, 58h-5Fh) goes on a
+vertex at a time, each segment from the last vertex to the new one, until a word with
+(word & F000F000h) = 50005000h where a vertex (for a shaded polyline, its colour word)
+would start; DuckStation tests it from the third vertex on. The rules are DuckStation's
+`DrawLine`:
+
+- Each end is its vertex plus the E5h offset, not truncated. A segment with |dx| >=
+  1024 or |dy| >= 512 is not drawn (a polyline goes on to the next one).
+- k = max(|dx|, |dy|), and k + 1 pixels are stepped. When x0 >= x1 and k > 0 the ends
+  swap, vertical lines included, so they are drawn from the lower vertex up.
+- x and y step by ((d << 32) + (k - 1)) / k for d > 0, ((d << 32) - (k - 1)) / k for
+  d < 0 (truncated toward zero), from x0 + 1/2 - 1024/2^32 and y0 + 1/2, less
+  1024/2^32 when dy < 0. Colours step by (d << 12) / k, truncated, with no such
+  adjustment, from c0 + 1/2 (12 fraction bits). A flat line's colour is the command's.
+- A pixel is at the integer parts of x and y (11 bits) and is drawn when inside the
+  drawing area, with the rectangles' mask and semi-transparency rules. Lines are
+  dithered whenever E1h bit 9 is set, flat or shaded (DuckStation sets the line
+  command's dither flag from the draw mode alone; flat polygons are never dithered).
+
+The RTL sets each segment up in a cycle, divides x and y (and R, G, B if shaded) on a
+44-bit restoring divider (46 cycles each, this design's figure), then steps one pixel
+a cycle and draws each pixel inside the area as a 1 x 1 rectangle (two more cycles).
+While a polyline waits for its next vertex the GPU is not busy, so GPUSTAT's ready
+bits let the CPU send it. The reference interpreter computes the same in 64-bit
+integers. `sw/cpu/lines.S` checks against hand-worked values: both ends of a
+horizontal line, the swap, a 45-degree diagonal, slope 1/2 down and up (the dy < 0
+bias moves the up line's second pixel a row), a shaded ramp, a dithered flat line, a
+semi-transparent line, a polyline followed by a one-pixel line, a shaded polyline
+whose vertical segment swaps, |dx| = 1024 culled and 1023 drawn, clipping to the
+drawing area, and a vertical shaded line whose swap changes a truncated colour.
+`sw/cpu/lines_random.S` draws 48 random lines and polylines (every command 40h-5Fh,
+two to five vertices, random blend mode and colours, dithering on every other one)
+and compares every pixel. Both pass on both benches. Of 11 broken variants (no x
+bias, the y bias always or never, no swap, swapping only when x0 > x1, colour steps
+rounded like x and y, x and y steps truncated, k pixels instead of k + 1, flat lines
+undithered, culling only above 1024, no colour half bias), 10 fail them; the eleventh
+cannot draw differently, because k is held in 10 bits and a 1024-wide segment would
+wrap to a single pixel outside the drawing area.
+
 ### Gate 6 — First sound out
 
 Goal: `ps1_spu` generates audio the BIOS itself exercises before any game
@@ -1040,6 +1083,7 @@ after `git commit`.
 
 | Rev | Date | Commit | Summary | Resolved Issues |
 | --- | ---- | ------ | ------- | --------------- |
+| 1.23 | 2026-12-05 | _pending_ | **Lines.** `ps1_gpu` draws GP0 40h-5Fh with DuckStation's `DrawLine`: offset added untruncated, |dx| >= 1024 or |dy| >= 512 culled, k + 1 pixels, the ends swapped when x0 >= x1, x and y in 11.32 stepped by (d << 32 +/- (k - 1)) / k with the 2^-22 biases, colours by (d << 12) / k truncated, dithering whenever E1h bit 9 is set; polylines a vertex at a time to the 5xxx5xxx terminator. The FIFO-skipping logic for undrawn commands is gone. The reference interpreter models the same. New `sw/cpu/lines.S` and `sw/cpu/lines_random.S`; 10 of 11 broken variants fail them (the 11th cannot differ). `make sim`: `cpu_trace` 63/63, `system_trace` 48/48. | Gate 5 (GP0 drawing complete) |
 | 1.22 | 2026-12-05 | `08838931` | **Textured polygons.** `ps1_gpu` draws GP0 24h-27h, 2Ch-2Fh, 34h-37h and 3Ch-3Fh: the CLUT from the first UV word, the texture page (E1h bits 0-8 and 11) from the second, U and V interpolated as the Gouraud colours are (four more divisions), no flips, the window, and modulation ((texel x colour) >> 4 plus the dither offset) >> 3 with the interpolated colour when shaded. Parameters become an 11-word array. The reference interpreter models the same. New `sw/cpu/texpoly.S` and `sw/cpu/texpoly_random.S`; all 10 broken variants fail them. `run_cpu_trace.py` builds the directed programs with binutils alone where there is no cross gcc. `make sim`: `cpu_trace` 61/61, `system_trace` 46/46. | Gate 5 (part) |
 | 1.21 | 2026-11-21 | `f787abd8` | **Textured rectangles.** `ps1_gpu` draws GP0 64h-7Fh: E1h's texture page and flips, the E2h window, 4-bit and 8-bit CLUT texels through a 256-entry CLUT cache with DuckStation's reload rule, 15-bit direct texels, transparent 0000h texels, per-texel semi-transparency and (texel x colour) >> 7 modulation. The reference interpreter models the same, cache included. New `sw/cpu/texrect.S`; all 13 broken variants fail it. `rect.S` waits for idle after its textured rectangle, which is drawn now. `make sim`: `cpu_trace` 59/59, `system_trace` 44/44. | Gate 5 (part) |
 | 1.20 | 2026-11-21 | `525038fc` | **Gouraud shading.** `ps1_gpu` draws GP0 30h-33h and 38h-3Bh with DuckStation's colour rule (origin vertex by x, steps of (N * 4096 / det) << 12 from a shared restoring divider, the half-LSB bias, the 4 x 4 dither when E1h bit 9 is set) and splits quads as (v0, v1, v2), (v2, v1, v3). The reference interpreter evaluates the colour in closed form per pixel. New `sw/cpu/shade.S` and `sw/cpu/shade_random.S`; all 12 broken variants fail them. `make sim`: `cpu_trace` 58/58, `system_trace` 43/43. | Gate 5 (part) |

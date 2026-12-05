@@ -16,7 +16,7 @@
 //      without going through the programmed-I/O bus slave port.
 //
 //      Gate 5 so far: display control, video timing, VRAM (ps1_vram) and every GP0
-//      drawing command but lines; nothing is displayed yet. The
+//      drawing command; nothing is displayed yet. The
 //      registers follow psx-spx and DuckStation for a v2 GPU (GPU info index 7
 //      reads 2; GPUSTAT bit 13 reads 1 while interlace is off):
 //        * GP0 words go through a 16-word FIFO (a word that finds it full is
@@ -64,9 +64,15 @@
 //          >> 4, plus the dither offset when E1h bit 9 is set) >> 3, clamped, with the
 //          interpolated colour on a shaded polygon. A CLUT reload runs before the first
 //          triangle.
-//        * Lines are not drawn yet but take their parameter words (a polyline runs to
-//          a 5xxx5xxx word where a vertex, or a shaded vertex's colour, starts), so the
-//          FIFO stays in step. Other GP0 words are one-word no-ops.
+//        * Lines and polylines (40h-5Fh), as DuckStation's DrawLine: vertex + offset;
+//          a segment 1024 or more wide or 512 or more high is not drawn; k = max(|dx|,
+//          |dy|), k + 1 pixels; the ends swap when x0 >= x1; x and y step in 11.32 by
+//          ((d << 32) +/- (k - 1)) / k from x0 + 1/2 - 2^-22 and y0 + 1/2 (- 2^-22 if
+//          dy < 0), colours by (d << 12) / k truncated (two or five divisions on a
+//          46-cycle divider); a pixel inside the drawing area is drawn as a 1 x 1
+//          rectangle, dithered whenever E1h bit 9 is set. A polyline takes a vertex at
+//          a time until a 5xxx5xxx word where a vertex (or a shaded one's colour)
+//          starts. Other GP0 words are one-word no-ops.
 //        * GP1 00h resets the registers (GPUSTAT 14802000h, display ranges
 //          200h-C00h and 10h-100h) but not the timing, GPUREAD or 09h; 02h
 //          acknowledges the interrupt; 03h-09h set the display enable, DMA
@@ -185,11 +191,12 @@ module ps1_gpu
     localparam logic [4:0] S_IDLE = 5'd0, S_PARAM = 5'd1, S_SETUP = 5'd2, S_FILL = 5'd3,
                            S_WRITE_LO = 5'd4, S_WRITE_HI = 5'd5, S_READ_A = 5'd6,
                            S_READ_B = 5'd7, S_READ_C = 5'd8, S_READ_W = 5'd9,
-                           S_COPY_R = 5'd10, S_COPY_W = 5'd11, S_SKIP = 5'd12,
+                           S_COPY_R = 5'd10, S_COPY_W = 5'd11, S_LINE = 5'd12,
                            S_RECT_R = 5'd13, S_RECT_W = 5'd14, S_PREP = 5'd15,
                            S_EDGE0 = 5'd16, S_EDGE1 = 5'd17, S_EDGE2 = 5'd18,
                            S_ROW = 5'd19, S_STEP = 5'd20, S_GRAD = 5'd21,
-                           S_CLUT = 5'd22, S_TEX_A = 5'd23, S_TEX_B = 5'd24, S_TEX_W = 5'd25;
+                           S_CLUT = 5'd22, S_TEX_A = 5'd23, S_TEX_B = 5'd24, S_TEX_W = 5'd25,
+                           S_LDIV = 5'd26, S_LPIX = 5'd27, S_LNEXT = 5'd28, S_LNEXTV = 5'd29;
     logic [31:0] r_fifo [0:15];
     logic [ 3:0] r_rptr;
     logic [ 3:0] r_wptr;
@@ -251,10 +258,25 @@ module ps1_gpu
     logic [19:0] r_left;                // pixels still to write, or to fetch
     logic [15:0] r_hi;                  // CPU-to-VRAM: the word's second pixel
     logic [15:0] r_rd_lo;               // VRAM-to-CPU: the word's first pixel
-    logic [ 3:0] r_skip;                // parameter words of a command not drawn yet
-    logic        r_polyline;            // ... then words up to a 5xxx5xxx terminator
-    logic        r_poly_shaded;         // ... a shaded polyline checks every other word
-    logic        r_poly_slot;           // the next word starts a vertex
+    // Lines: the segment's two vertex words and colours (a polyline moves on a vertex
+    // at a time), the swapped start, its deltas and steps, the position (11.32, mod
+    // 2^43) and colour (top byte, as r_acc) at the next pixel, and the line divider
+    logic        r_polyline;            // runs to a 5xxx5xxx word where a vertex starts
+    logic        r_is_line;             // the pixel being drawn belongs to a line
+    logic [31:0] r_la, r_lb;
+    logic [23:0] r_lca, r_lcb;
+    logic signed [12:0] r_ldxv, r_ldyv;       // p1 - p0 after the swap
+    logic [23:0] r_lc0, r_lc1;                // colours of p0 and p1
+    logic [ 9:0] r_lk;                        // max(|dx|, |dy|)
+    logic [10:0] r_lleft;                     // pixels still to step (k + 1)
+    logic [42:0] r_lcx, r_lcy, r_ldx, r_ldy;
+    logic [31:0] r_lc  [0:2];
+    logic [31:0] r_ldc [0:2];
+    logic [ 2:0] r_ldi;                       // division: x, y, then R G B if shaded
+    logic [ 5:0] r_lgi;                       // divider step
+    logic [43:0] r_lnum;
+    logic [ 9:0] r_lrem;
+    logic        r_lneg;
     logic        r_semi;                // semi-transparent rectangle
 
     //-----------------------------------------------------------------------------------
@@ -277,7 +299,7 @@ module ps1_gpu
     wire         w_reading = w_fetching || (r_state == S_READ_W);
     wire         w_busy    = w_reading || (r_state == S_FILL) || (r_state == S_COPY_R)
                              || (r_state == S_COPY_W) || (r_state == S_RECT_R)
-                             || (r_state >= S_PREP)
+                             || (r_state >= S_PREP && r_state <= S_LPIX) || (r_state == S_LINE)
                              || (r_state == S_RECT_W);
     logic        w_pop;
 
@@ -518,7 +540,59 @@ module ps1_gpu
             w_shade[5*c +: 5] = (v < 10'sd0) ? 5'd0 : (v > 10'sd255) ? 5'd31 : v[7:3];
         end
     end
-    wire  [15:0] w_draw_color = (r_poly && r_shaded) ? w_shade : r_color;
+    // Lines are dithered whenever E1h bit 9 is set (DuckStation), flat or shaded; a
+    // flat line's r_acc holds its colour with no steps
+    wire  [15:0] w_draw_color = (r_is_line || (r_poly && r_shaded)) ? w_shade : r_color;
+
+    //-----------------------------------------------------------------------------------
+    // Lines (DuckStation's DrawLine): vertex + offset, not truncated; not drawn if
+    // |dx| >= 1024 or |dy| >= 512; k = max(|dx|, |dy|); p0 and p1 swap when x0 >= x1
+    // and k > 0; x and y step by ((d << 32) +/- (k - 1), away from zero) / k from
+    // x0 + 1/2 - 1024/2^32 and y0 + 1/2 (- 1024/2^32 if dy < 0); colours by (d << 12) / k
+    // truncated, from c0 + 1/2; k + 1 pixels, each at the integer parts (11 bits) and
+    // drawn when inside the drawing area.
+    //-----------------------------------------------------------------------------------
+    logic signed [12:0] w_lax, w_lay, w_lbx, w_lby;
+    logic [10:0] w_ladx, w_lady;
+    logic        w_lswap, w_lcull;
+    logic [ 9:0] w_lk;
+    always_comb begin
+        logic signed [12:0] dx, dy;
+        w_lax = sext11(r_la[10:0])  + sext11(r_offset[10:0]);
+        w_lay = sext11(r_la[26:16]) + sext11(r_offset[21:11]);
+        w_lbx = sext11(r_lb[10:0])  + sext11(r_offset[10:0]);
+        w_lby = sext11(r_lb[26:16]) + sext11(r_offset[21:11]);
+        dx = w_lbx - w_lax;
+        dy = w_lby - w_lay;
+        w_ladx  = dx[12] ? 11'(-dx) : 11'(dx);
+        w_lady  = dy[12] ? 11'(-dy) : 11'(dy);
+        w_lcull = (w_ladx >= 11'd1024) || (w_lady >= 11'd512);
+        w_lk    = 10'((w_ladx > w_lady) ? w_ladx : w_lady);
+        w_lswap = (w_lax >= w_lbx) && (w_lk != 10'd0);
+    end
+    // The division r_ldi's numerator: |d| << 32 plus k - 1 (x, y), or |d| << 12 (colour)
+    logic [43:0] w_lmag;
+    logic        w_lnegd;
+    always_comb begin
+        logic signed [12:0] d;
+        logic [1:0] ch;
+        ch = 2'(r_ldi - 3'd2);
+        case (r_ldi)
+            3'd0:    d = r_ldxv;
+            3'd1:    d = r_ldyv;
+            default: d = 13'(10'(r_lc1[8*ch +: 8])) - 13'(10'(r_lc0[8*ch +: 8]));
+        endcase
+        w_lnegd = d[12];
+        if (r_ldi < 3'd2) w_lmag = {1'b0, 11'(d[12] ? -d : d), 32'd0}
+                                  + ((d != 13'sd0) ? 44'(r_lk) - 44'd1 : 44'd0);
+        else              w_lmag = 44'(11'(d[12] ? -d : d)) << 12;
+    end
+    wire         w_lend  = (r_lgi == 6'd45) && (r_ldi == (r_shaded ? 3'd4 : 3'd1));
+    wire  [10:0] w_lpx = r_lcx[42:32];
+    wire  [10:0] w_lpy = r_lcy[42:32];
+    wire         w_lin = (w_lpx >= {1'b0, r_area_tl[9:0]})  && (w_lpx <= {1'b0, r_area_br[9:0]})
+                      && (w_lpy >= {1'b0, r_area_tl[19:10]}) && (w_lpy <= {1'b0, r_area_br[19:10]});
+    wire         w_lterm = (w_head & 32'hF000_F000) == 32'h5000_5000;
 
     //-----------------------------------------------------------------------------------
     // Textures (DuckStation's rules): the page from E1h (x base bits 0-3 * 64, y base
@@ -720,7 +794,7 @@ module ps1_gpu
                 w_vram_we   = 1'b1;
                 w_vram_wdat = w_vram_rdat | w_mask_bit;
             end
-            S_SKIP: w_pop = w_have;
+            S_LNEXT, S_LNEXTV: w_pop = w_have;
             S_RECT_R: w_vram_re = 1'b1;
             S_CLUT: begin
                 w_vram_re    = (r_cl_idx < w_clut_size);
@@ -820,10 +894,13 @@ module ps1_gpu
             r_left        <= 20'd0;
             r_hi          <= 16'd0;
             r_rd_lo       <= 16'd0;
-            r_skip        <= 4'd0;
             r_polyline    <= 1'b0;
-            r_poly_shaded <= 1'b0;
-            r_poly_slot   <= 1'b0;
+            r_is_line     <= 1'b0;
+            r_la <= '0; r_lb <= '0; r_lca <= '0; r_lcb <= '0;
+            r_ldxv <= '0; r_ldyv <= '0; r_lc0 <= '0; r_lc1 <= '0; r_lk <= '0; r_lleft <= '0;
+            r_lcx <= '0; r_lcy <= '0; r_ldx <= '0; r_ldy <= '0;
+            for (int i = 0; i < 3; i++) begin r_lc[i] <= '0; r_ldc[i] <= '0; end
+            r_ldi <= '0; r_lgi <= '0; r_lnum <= '0; r_lrem <= '0; r_lneg <= 1'b0;
             r_semi        <= 1'b0;
             r_raw         <= 1'b0;
             r_u0          <= 8'd0;
@@ -889,13 +966,14 @@ module ps1_gpu
                         8'h48, 8'h49, 8'h4A, 8'h4B, 8'h4C, 8'h4D, 8'h4E, 8'h4F,
                         8'h50, 8'h51, 8'h52, 8'h53, 8'h54, 8'h55, 8'h56, 8'h57,
                         8'h58, 8'h59, 8'h5A, 8'h5B, 8'h5C, 8'h5D, 8'h5E, 8'h5F: begin
-                            // lines (not drawn yet): two vertices (and a colour); a
-                            // polyline then runs to a 5xxx5xxx word where a vertex starts
-                            r_skip        <= w_head[28] ? 4'd3 : 4'd2;
-                            r_polyline    <= w_head[27];
-                            r_poly_shaded <= w_head[28];
-                            r_poly_slot   <= 1'b1;
-                            r_state       <= S_SKIP;
+                            // line: two vertices (a colour before the second if
+                            // shaded); a polyline then takes a vertex at a time
+                            r_color    <= {1'b0, w_head[23:19], w_head[15:11], w_head[7:3]};
+                            r_c0       <= w_head[23:0];
+                            r_semi     <= w_head[25];
+                            r_shaded   <= w_head[28];
+                            r_polyline <= w_head[27];
+                            r_state    <= S_PARAM;
                         end
                         8'h60, 8'h61, 8'h62, 8'h63, 8'h68, 8'h69, 8'h6A, 8'h6B,
                         8'h70, 8'h71, 8'h72, 8'h73, 8'h78, 8'h79, 8'h7A, 8'h7B: begin
@@ -938,6 +1016,7 @@ module ps1_gpu
                     end
                     if (r_pidx == ((r_cmd == 8'h80) ? 4'd2 :
                                    (r_cmd[7:5] == 3'b001) ? w_poly_last :
+                                   (r_cmd[7:5] == 3'b010) ? (r_cmd[4] ? 4'd2 : 4'd1) :
                                    (r_cmd[7:5] == 3'b011) ? ((r_cmd[4:3] == 2'd0 ? 4'd1 : 4'd0) + 4'(r_cmd[2])) : 4'd1))
                         r_state <= S_SETUP;
                 end
@@ -947,7 +1026,14 @@ module ps1_gpu
                     r_cx   <= 11'd0;
                     r_cy   <= 10'd0;
                     r_poly <= 1'b0;
-                    if (r_cmd[7:5] == 3'b001) begin
+                    r_is_line <= 1'b0;
+                    if (r_cmd[7:5] == 3'b010) begin
+                        r_la    <= r_p[0];
+                        r_lb    <= r_cmd[4] ? r_p[2] : r_p[1];
+                        r_lca   <= r_c0;
+                        r_lcb   <= r_cmd[4] ? r_p[1][23:0] : r_c0;
+                        r_state <= S_LINE;
+                    end else if (r_cmd[7:5] == 3'b001) begin
                         // a textured polygon loads its CLUT first, if the cache misses
                         r_tri    <= 1'b0;
                         r_cl_idx <= 9'd0;
@@ -1044,7 +1130,7 @@ module ps1_gpu
                 end
                 S_READ_W: if (w_gpuread) r_state <= (r_left == 20'd0) ? S_IDLE : S_READ_A;
                 S_RECT_R: r_state <= S_RECT_W;
-                S_RECT_W: r_state <= w_last ? (r_poly ? S_STEP : S_IDLE) : S_RECT_R;
+                S_RECT_W: r_state <= w_last ? (r_is_line ? S_LPIX : r_poly ? S_STEP : S_IDLE) : S_RECT_R;
                 S_CLUT: begin                   // one entry a cycle, written a cycle later
                     r_cl_idx <= r_cl_idx + 9'd1;
                     if (r_cl_idx == w_clut_size) begin
@@ -1150,18 +1236,104 @@ module ps1_gpu
                         r_state <= S_ROW;
                     end
                 end
-                S_SKIP: if (w_have) begin
-                    if (r_skip > 4'd1) begin
-                        r_skip <= r_skip - 4'd1;
-                    end else if (r_skip == 4'd1) begin
-                        r_skip <= 4'd0;
-                        if (!r_polyline) r_state <= S_IDLE;
-                        r_poly_slot <= 1'b1;
-                    end else begin              // polyline tail
-                        if (r_poly_slot && (w_head & 32'hF000_F000) == 32'h5000_5000)
-                            r_state <= S_IDLE;
-                        r_poly_slot <= r_poly_shaded ? !r_poly_slot : 1'b1;
+                S_LINE: begin                   // set up a segment
+                    logic signed [12:0] x0, y0;
+                    logic [23:0] c0;
+                    x0 = w_lswap ? w_lbx : w_lax;
+                    y0 = w_lswap ? w_lby : w_lay;
+                    c0 = w_lswap ? r_lcb : r_lca;
+                    r_ldxv <= w_lswap ? w_lax - w_lbx : w_lbx - w_lax;
+                    r_ldyv <= w_lswap ? w_lay - w_lby : w_lby - w_lay;
+                    r_lc0  <= c0;
+                    r_lc1  <= w_lswap ? r_lca : r_lcb;
+                    r_lk   <= w_lk;
+                    r_lleft <= 11'(w_lk) + 11'd1;
+                    r_lcx  <= {x0[10:0], 32'h8000_0000} - 43'd1024;
+                    r_lcy  <= {y0[10:0], 32'h8000_0000}
+                              - (((w_lswap ? w_lay - w_lby : w_lby - w_lay) < 13'sd0) ? 43'd1024 : 43'd0);
+                    r_ldx  <= '0;
+                    r_ldy  <= '0;
+                    for (int c = 0; c < 3; c++) begin
+                        r_lc[c]  <= {c0[8*c +: 8], 24'h800000};
+                        r_ldc[c] <= '0;
                     end
+                    r_ldi  <= 3'd0;
+                    r_lgi  <= 6'd0;
+                    if (w_lcull)                r_state <= r_polyline ? S_LNEXT : S_IDLE;
+                    else if (w_lk == 10'd0)     r_state <= S_LPIX;
+                    else                        r_state <= S_LDIV;
+                end
+                S_LDIV: begin                   // two or five divisions, 46 cycles each
+                    if (r_lgi == 6'd0) begin
+                        r_lnum <= w_lmag;
+                        r_lrem <= 10'd0;
+                        r_lneg <= w_lnegd;
+                    end else if (r_lgi <= 6'd44) begin
+                        logic [10:0] trial;
+                        trial = {r_lrem, r_lnum[43]};
+                        if (trial >= 11'(r_lk)) begin
+                            r_lrem <= 10'(trial - 11'(r_lk));
+                            r_lnum <= {r_lnum[42:0], 1'b1};
+                        end else begin
+                            r_lrem <= trial[9:0];
+                            r_lnum <= {r_lnum[42:0], 1'b0};
+                        end
+                    end else begin
+                        logic [43:0] q;
+                        q = r_lneg ? -r_lnum : r_lnum;
+                        case (r_ldi)
+                            3'd0:    r_ldx <= q[42:0];
+                            3'd1:    r_ldy <= q[42:0];
+                            default: r_ldc[2'(r_ldi - 3'd2)] <= q[31:0] << 12;
+                        endcase
+                    end
+                    if (r_lgi == 6'd45) begin
+                        r_lgi <= 6'd0;
+                        r_ldi <= r_ldi + 3'd1;
+                        if (w_lend) r_state <= S_LPIX;
+                    end else begin
+                        r_lgi <= r_lgi + 6'd1;
+                    end
+                end
+                S_LPIX: begin                   // the next pixel: draw it if inside, step
+                    if (r_lleft == 11'd0) begin
+                        r_state <= r_polyline ? S_LNEXT : S_IDLE;
+                    end else begin
+                        r_lleft <= r_lleft - 11'd1;
+                        r_lcx   <= r_lcx + r_ldx;
+                        r_lcy   <= r_lcy + r_ldy;
+                        for (int c = 0; c < 3; c++) r_lc[c] <= r_lc[c] + r_ldc[c];
+                        if (w_lin) begin
+                            r_x0   <= w_lpx[9:0];
+                            r_y0   <= w_lpy[8:0];
+                            r_w    <= 11'd1;
+                            r_left <= 20'd1;
+                            r_cx   <= 11'd0;
+                            r_cy   <= 10'd0;
+                            r_is_line <= 1'b1;
+                            for (int c = 0; c < 3; c++) r_acc[c] <= r_lc[c];
+                            r_state <= S_RECT_R;
+                        end
+                    end
+                end
+                S_LNEXT: if (w_have) begin      // polyline: a terminator, or the next vertex
+                    if (w_lterm) begin
+                        r_state <= S_IDLE;
+                    end else begin
+                        r_la  <= r_lb;
+                        r_lca <= r_lcb;
+                        if (r_shaded) begin
+                            r_lcb   <= w_head[23:0];
+                            r_state <= S_LNEXTV;
+                        end else begin
+                            r_lb    <= w_head;
+                            r_state <= S_LINE;
+                        end
+                    end
+                end
+                S_LNEXTV: if (w_have) begin
+                    r_lb    <= w_head;
+                    r_state <= S_LINE;
                 end
                 default: r_state <= S_IDLE;
             endcase
