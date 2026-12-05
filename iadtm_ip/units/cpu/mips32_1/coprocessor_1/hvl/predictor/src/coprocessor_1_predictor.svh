@@ -54,7 +54,7 @@ class coprocessor_1_predictor extends uvm_subscriber #(coprocessor_1_sequence_it
         end else begin
             expected.cp1_rdata     = shadow_fpr[t.cp1_addr];
             case (t.cp1_ctrl_addr)
-                5'd0:    expected.cp1_ctrl_rdata = 32'h0000_2600;
+                5'd0:    expected.cp1_ctrl_rdata = coprocessor_1_hdl_pkg::CP1_FIR_VALUE;
                 5'd31:   expected.cp1_ctrl_rdata = shadow_fcsr;
                 default: expected.cp1_ctrl_rdata = 32'h0;
             endcase

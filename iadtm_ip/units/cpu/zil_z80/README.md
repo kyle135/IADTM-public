@@ -125,8 +125,8 @@ a bare-metal C software-image regression, all run under Verilator.
 
 **Last verification result (2026-11-08, Verilator 5.052):** ZEXDOC PASS (all 67 groups,
 run one group per image on one build); `isa_check` PASS (228 of 228 cases at CE_DIV 1
-and 6); `sw_regression` PASS (4 of 4, SDCC 4.6.0); `cmod_a7_xc7a35t/sms`
-`verilator_check_all` PASS.
+and 6); `sw_regression` PASS (4 of 4, SDCC 4.6.0); `cmod_a7_xc7a35t/sms` (now
+`qmtech_ep4cgx150/sms`) `verilator_check_all` PASS.
 
 ---
 

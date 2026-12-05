@@ -6,13 +6,13 @@ PROJECT_DIR := syn
 # ----------------------------------------------------------------------
 EP4CE6_USB_PATH := 3-2.3
 EP4CE6_ID        := 0x020f10dd
-OPENOCD_PATH     := ../../../inc/openocd-usb-path
+OPENOCD_PATH     := ../../../../inc/openocd-usb-path
 SVF              ?= syn/output_files/$(PROJECT).svf
 
 
 THIS_MAKEFILE           := $(word $(words $(MAKEFILE_LIST)),$(MAKEFILE_LIST))
 THIS_MAKEFILE_DIRECTORY := $(dir $(THIS_MAKEFILE))
-IADTM_ROOT              := $(abspath $(THIS_MAKEFILE_DIRECTORY)/../../../..)
+IADTM_ROOT              := $(abspath $(THIS_MAKEFILE_DIRECTORY)/../../../../..)
 IADTM_FPGA_DIRECTORY    := $(abspath $(IADTM_ROOT)/iadtm_fpga)
 IADTM_CONSOLE_DIR       := $(abspath $(IADTM_ROOT)/iadtm_ip/units/consoles/sms)
 

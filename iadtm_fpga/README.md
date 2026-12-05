@@ -29,8 +29,6 @@ The terms used in this document have distinct meanings:
 - [`altera/boards/`](altera/boards/) — KiCad carrier-board projects
 - [`xilinx/basys2_xc3s100e/`](xilinx/basys2_xc3s100e/README.md) — Spartan-3E
   XC3S100E Basys 2 bring-up (`blink`)
-- [`xilinx/cmod_a7_xc7a35t/`](xilinx/cmod_a7_xc7a35t/README.md) — Artix-7
-  Cmod A7 console migration target
 - [`xilinx/ml505_xc5vlx50t/`](xilinx/ml505_xc5vlx50t/README.md) — Virtex-5
   XC5VLX50T ML505 evaluation board
 - [`xilinx/zedboard_xc7z020/`](xilinx/zedboard_xc7z020/README.md) — Zynq-7000
@@ -46,7 +44,6 @@ The terms used in this document have distinct meanings:
 | Active / bring-up | **Timing Closed** | QMTECH core board | Cyclone IV GX `EP4CGX150DF27I7` | Quartus Prime 18.0 | [`altera/cyclone_iv/qmtech_ep4cgx150/`](altera/cyclone_iv/qmtech_ep4cgx150/README.md) |
 | Active | **Simulation Verified** | RZRD Cyclone IV board V3.0 | Cyclone IV E `EP4CE6E22C8N` | Quartus Prime 18.0 | [`altera/cyclone_iv/rzrd_ep4ce6/`](altera/cyclone_iv/rzrd_ep4ce6/README.md) |
 | Maintained | **Timing Closed** | Digilent Basys 2 | Spartan-3E `XC3S100E-4CPG132` | Xilinx ISE 14.7 | [`xilinx/basys2_xc3s100e/`](xilinx/basys2_xc3s100e/README.md) |
-| Active migration | **TG16 Timing Flow** | Digilent Cmod A7-35T | Artix-7 `XC7A35T-1CPG236C` | Vivado | [`xilinx/cmod_a7_xc7a35t/`](xilinx/cmod_a7_xc7a35t/README.md) |
 | New | **Stub** | Xilinx/AMD ML505 | Virtex-5 `XC5VLX50T-1FFG1136` | Xilinx ISE 14.7 | [`xilinx/ml505_xc5vlx50t/`](xilinx/ml505_xc5vlx50t/README.md) |
 | Active | **Hardware Verified** | Avnet/Digilent ZedBoard | Zynq-7000 `XC7Z020-1CLG484C` | Vivado 2024.2 | [`xilinx/zedboard_xc7z020/`](xilinx/zedboard_xc7z020/README.md) |
 
@@ -169,8 +166,7 @@ can be compared without mixing chip resources with board peripherals.
   supported `blink` bring-up image completes synthesis, place-and-route,
   timing, and bitstream generation. SMS, NES, TG16, and `io_demo` do not fit
   this device.
-- **Maturity:** **Timing Closed** for `blink`; console migration is in
-  progress on the Cmod A7.
+- **Maturity:** **Timing Closed** for `blink`.
 - **Project:** [`xilinx/basys2_xc3s100e/`](xilinx/basys2_xc3s100e/README.md)
 - **FPGA:** `XC3S100E-4CPG132`, 132-pin CPBGA, speed grade -4
 - **Clock sources:** Board-selectable 25, 50, or 100 MHz oscillator; current
@@ -188,17 +184,6 @@ can be compared without mixing chip resources with board peripherals.
 - **Project image:** `blink` LED counter
 - **Hardware documents:** [`blink` UCF constraints](xilinx/basys2_xc3s100e/basys2_blink.ucf)
   and [platform README](xilinx/basys2_xc3s100e/README.md)
-
-### Digilent Cmod A7-35T — Artix-7 XC7A35T
-
-- **Status:** Console migration platform. TG16 has a Vivado wrapper and
-  constraints; NES and SMS wrappers are not yet present.
-- **Maturity:** **TG16 Vivado flow available**; NES/SMS migration remains open.
-- **Project:** [`xilinx/cmod_a7_xc7a35t/`](xilinx/cmod_a7_xc7a35t/README.md)
-- **FPGA:** `XC7A35T-1CPG236C`
-- **Clock:** 12 MHz onboard oscillator
-- **User I/O:** Two buttons, two LEDs, two external controller inputs, and an
-  external 8-bit VGA resistor ladder on Pmod JA
 
 ### Avnet/Digilent ZedBoard — Zynq-7000 XC7Z020
 
@@ -238,11 +223,11 @@ The console source trees live under
 [`iadtm_ip/units/consoles/`](../iadtm_ip/units/consoles/). Board wrappers select
 the target-specific pins and clocking:
 
-| Target | CPU | Basys 2 status | Cmod A7 status |
-| --- | --- | --- | --- |
-| Sega Master System | Zilog Z80-compatible `zil_z80` | Not supported; overfills the XC3S100E | Not yet ported |
-| Nintendo Entertainment System | MOS 6502-compatible `mos_6502` | Not supported; overfills the XC3S100E and no longer passes XST 14.7 | Not yet ported |
-| TurboGrafx-16 / PC Engine | Hudson Soft HuC6280-compatible `huc_6280` | Not supported; overfills the XC3S100E and no longer passes XST 14.7 | Vivado target present |
+| Target | CPU | Basys 2 status |
+| --- | --- | --- |
+| Sega Master System | Zilog Z80-compatible `zil_z80` | Not supported; overfills the XC3S100E |
+| Nintendo Entertainment System | MOS 6502-compatible `mos_6502` | Not supported; overfills the XC3S100E and no longer passes XST 14.7 |
+| TurboGrafx-16 / PC Engine | Hudson Soft HuC6280-compatible `huc_6280` | Not supported; overfills the XC3S100E and no longer passes XST 14.7 |
 
 The 2026-10-31 ISE 14.7 results behind the Basys 2 column are in the
 [Basys 2 README](xilinx/basys2_xc3s100e/README.md#console-images-on-ise-147-ver-003).
@@ -253,13 +238,6 @@ cd xilinx/basys2_xc3s100e
 make TARGET=blink bit
 ```
 
-Build the current Cmod A7 console target:
-
-```bash
-cd xilinx/cmod_a7_xc7a35t
-make TARGET=tg16 bit
-```
-
 Build the ZedBoard board shell:
 
 ```bash
@@ -267,10 +245,12 @@ cd xilinx/zedboard_xc7z020
 make bit
 ```
 
-Run a retained EP4CE6 Quartus build from the target directory:
+Run a retained EP4CE6 Quartus build from the target directory (the NES and SMS
+simulation flows and their RZRD EP4CE6 Quartus projects live under the QMTECH
+EP4CGX150 tree):
 
 ```bash
-cd xilinx/cmod_a7_xc7a35t/sms
+cd altera/cyclone_iv/qmtech_ep4cgx150/sms
 make bit
 ```
 

@@ -104,6 +104,10 @@ In the same window, for core 0 to start the others (added 2026-11-19):
 - **Parameter:** `CORE_RUN_RESET` (default `4'b1111`) is `CORE_RUN` after reset. With the default
   every core runs from reset, as before. The GX150 build sets `4'b0001`, so cores 1-3 stay in
   reset and make no bus requests until core 0 releases them. `NUM_CORES` is at most 8.
+- **Parameter:** `FPU_ENABLE` (default `4'b1111`): bit n = 1 gives core n its own CP1 (FPRs,
+  FCSR and FP datapath); 0 builds it without one (Config1.FP = 0, CP1 encodings raise
+  Coprocessor Unusable, CE = 1). CP1 is per core, never shared, so there is no FPU arbitration;
+  software saves FP state per thread (see the `coprocessor_1` README §6.1).
 - **Release:** core 0 writes `START_PC[n]`, then sets bit n of `CORE_RUN`. Core n leaves reset at
   the boot ROM, where the GX150 `crt0.S` reads `START_PC[CPUNum]` and jumps there, or spins at
   `park` if it is 0. Clearing the bit again puts the core back in reset.
@@ -233,6 +237,7 @@ cd iadtm_ip/units/cpu/mips32_1x4/host
 |------|--------|
 | **mips32_1x4_tb.sv** | Directed four-client fairness, reset, and AHB wait-state regression |
 | **mips32_1x4_irq_ctrl_tb.sv** | `mips32_1x4_irq_ctrl` against a reference model: every register, routing, sub-word stores, stalled address and data phases, and 60,000 random bus operations. `make irq_ctrl_check` |
+| **mips32_1x4_fpu_tb.sv** | Per-core FPU with `FPU_ENABLE = 4'b0111` (`make fpu_check`, with and without random stalls): all four cores run at once, each sets FCSR.RM to its CPUNum and divides 1.0 by 3.0, so cores 0-2 log 1/3 rounded in their own mode, 2·(CPUNum + 1) from their own FPRs and their own FCSR; core 3 logs Config1.FP = 0 and takes Coprocessor Unusable (CE = 1) on its CTC1 |
 | **mips32_1x4_run_tb.sv** | Run control with four real cores and `CORE_RUN_RESET = 4'b0001` (`make run_check`, with and without random stalls): held cores make no fetch, clearing `CORE_RUN` does not stop core 0, released cores start at their `START_PC`, a zero `START_PC` parks, a byte store leaves `START_PC` unchanged; a mutant without the reset gating fails it |
 | **mips32_1x4_irq_tb.sv** | Four real cores, with and without random bus stalls: IPI ring, an external line re-routed by each handler, simultaneous IPIs to one core, and main-loop counts that must rise by exactly one across every interrupt. `make irq_check` |
 | **ahb_4_to_1_arbiter_tb.sv** | Arbiter address and data phases, including write data that follows the data-phase owner. `make verilator_arbiter_phase_smoke` |
@@ -629,6 +634,7 @@ is marked **Complete**; pending gates and the enhancements from
 
 | Date | Change | Engineer |
 | --- | --- | --- |
+| 2026-12-05 | `cpu/fpu_integration`: per-core FPU chosen (no shared FPU, no arbitration). New parameter `FPU_ENABLE` (default `4'b1111`) passes each core's `mips32_1` `FPU_ENABLE`. New `mips32_1x4_fpu_tb` (`make fpu_check`, 23 checks at `WAITS` 0 and 3) passes; `run_check` passes unchanged. | Kyle D. Gilsdorf |
 | 2026-12-01 | `HW-017`: JTAG debug. New `mips32_1x4_debug` (parameter `DEBUG_ENABLE`, default 0; ports `dbg_*` for a virtual JTAG node): system-bus reads and writes as data-bus master `NUM_CORES`, a per-core debug hold that also stops core 0, and per-core fetch-address samples. The data bus moves to the new `ahb_n_to_1_arbiter`, proved cycle-equivalent to `ahb_4_to_1_arbiter` at four masters (`make arbiter_n_check`); the snoop source widens with it, so every D-cache snoops the debugger's stores. Host tool in `host/`. New `make debug_check` (34 checks at three settings; D- and I-cache snoop mutants caught). The GX150 board enables it (node 0) and its `crt0.S` honours `START_PC[0]`. `irq_check`, `run_check`, `perf_report`/`coh_check`, `verilator_all`, `dcache_core_check`, `icache_core_check`, `icache_smc_check` and `verilator_arbiter_phase_smoke` pass unchanged. GX150 fit (Quartus 18.0): 104,300 LEs (+1,205: debug block 551, data arbiter 728, SLD hub 132), worst setup +5.743 ns, worst hold +0.104 ns, every corner passes. Not yet run on the board. | Kyle D. Gilsdorf |
 | 2026-11-21 | `FEAT-044` closed: each core's PRId, Config and Config1 read real values (`mips32_1` README rev 7.18). `mips32_1x4` passes its L1 geometry to the cores' Config1 (`L1_CONFIG1`, D-cache fields 0 while `DCACHE_ENABLE = 0`). Config.K0 = 2 makes kseg0 uncached. Checked on the GX150 by `sw/src/perfcnt.c` P10-P11. | Kyle D. Gilsdorf |
 | 2026-11-21 | `FEAT-026` closed: per-core performance counters. Each core's CP0 gains PerfCtl0/PerfCnt0 and PerfCtl1/PerfCnt1 (`mips32_1` README rev 7.17). `mips32_1x4` drives events 4-7: `icache_4kb` gains `o_fill_start`, `dcache_4kb` gains `o_load_hit` and `o_load_miss`, and event 7 is another core's store on the shared data bus. Checked on the GX150 by `sw/src/perfcnt.c`, in simulation (`make perfcnt_board_check`) and on the board. | Kyle D. Gilsdorf |

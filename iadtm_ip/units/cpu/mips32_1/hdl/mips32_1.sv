@@ -372,6 +372,7 @@ module mips32_1
     wire         cp0_kseg0_cacheable;   // CP0 → MMU: Config.K0 != 2 (FEAT-044)
     wire         cp0_user_mode;         // CP0 → MMU/decode: user mode (BUG-055)
     wire [  1:0] cp0_status_cu;         // CP0 → decode: Status.CU1, CU0 (BUG-055)
+    wire         cp0_status_fr;         // CP0 → CP1: Status.FR (FPR mode for MTHC1/MFHC1)
     wire         i_addr_error;          // IMMU: user-mode fetch from a kernel address
     wire         d_addr_error;          // DMMU: user-mode access to a kernel address
     // MMU translation results          //-----------------------------------------------
@@ -598,10 +599,14 @@ module mips32_1
     wire rd_is_fpop_w = rd_is_cop1 && (rd_cop_rs == 5'b10100);
     wire rd_is_fpop   = rd_is_fpop_s || rd_is_fpop_w;
     wire [5:0] rd_fp_func = rd_instruction[5:0];
-    // Any other funct in either format (ROUND/TRUNC/CEIL/FLOOR.W.S, CVT.D.S, MOVCF,
-    // MOVZ/MOVN, RECIP, RSQRT, and every W-format funct but CVT.S.W) is FP_UNIMP:
-    // CP1 sets FCSR.Cause.E and raises FPE (Unimplemented Operation) without writing
-    // FPR[fd]. Before BUG-066 these fell through to ADD.S and wrote fs + ft to fd.
+    // ROUND/TRUNC/CEIL/FLOOR.W.S (funct 0x0C-0x0F) are FP_RND_WS: CVT.W.S rounded in
+    // funct[1:0] (RN, RZ, RP, RM) instead of FCSR.RM; CP1 reads funct[3:0] on
+    // cp1_fp_cond. MOVF/MOVT.S, MOVZ.S and MOVN.S (funct 0x11-0x13) are FP_MOVC: MOV.S
+    // that writes only when FCC[cc] = tf, GPR[rt] = 0 or GPR[rt] != 0 (GPR[rt] reaches
+    // CP1 forwarded, on cp1_wdata). Any other funct in either format (CVT.D.S, RECIP,
+    // RSQRT, and every W-format funct but CVT.S.W) is FP_UNIMP: CP1 sets
+    // FCSR.Cause.E and raises FPE (Unimplemented Operation) without writing FPR[fd].
+    // Before BUG-066 these fell through to ADD.S and wrote fs + ft to fd.
     wire [3:0] rd_fp_op   =
         rd_is_fpop_w ? ((rd_fp_func == 6'b100000) ? 4'hA       // CVT.S.W → FP_CVT_SW
                                                   : 4'hB) :    // other W  → FP_UNIMP
@@ -615,6 +620,10 @@ module mips32_1
         (rd_fp_func == 6'b000110)                   ? 4'h8 :  // MOV.S  → FP_MOV
         (rd_fp_func == 6'b000111)                   ? 4'h7 :  // NEG.S  → FP_NEG
         (rd_fp_func == 6'b100100)                   ? 4'h9 :  // CVT.W.S → FP_CVT_WS
+        (rd_fp_func[5:2] == 4'b0011)                ? 4'hC :  // ROUND/TRUNC/CEIL/FLOOR.W.S → FP_RND_WS
+        ((rd_fp_func == 6'b010001) && !rd_instruction[17]) ||  // MOVF/MOVT.S (ft[1] = 0)
+        (rd_fp_func == 6'b010010) ||                           // MOVZ.S
+        (rd_fp_func == 6'b010011)                   ? 4'hD :  // MOVN.S → FP_MOVC
         (rd_fp_func[5:4] == 2'b11)                  ? 4'h4 :  // C.cond.S → FP_CMP
         4'hB;                                                 // other S  → FP_UNIMP
     wire [O-1:0] rd_fp_fs   = rd_instruction[15:11];  // fs: first source FPR
@@ -1753,7 +1762,8 @@ module mips32_1
         .o_status_erl        ( cp0_status_erl      ), // [O][1]  Status.ERL → u_immu/u_dmmu
         .o_kseg0_cacheable   ( cp0_kseg0_cacheable ), // [O][1] Config.K0 != 2 → u_immu/u_dmmu
         .o_user_mode         ( cp0_user_mode       ), // [O][1]  User mode → u_immu/u_dmmu, decode
-        .o_status_cu         ( cp0_status_cu       )); // [O][2] Status.CU1, CU0 → decode
+        .o_status_cu         ( cp0_status_cu       ), // [O][2] Status.CU1, CU0 → decode
+        .o_status_fr         ( cp0_status_fr       )); // [O][1] Status.FR → CP1
 
     wire         cp1_lwc1_we    = ex_cp1_lwc1 && ex_mem_read && !memory_stall && !exception_taken;
     wire         cp1_core_en    = ex_cp1_en || ex_cp1_lwc1;
@@ -1817,7 +1827,8 @@ module mips32_1
         .cp1_fp_cc           ( ex_fp_cc            ), // [I][3] Condition code index
         .cp1_fp_cond         ( ex_fp_cond          ), // [I][4] Condition type
         .cp1_fcc             ( cp1_fcc_fpu         ), // [O][8] FCC[7:0] for BC1T/BC1F
-        .cp1_fp_except       ( cp1_fp_except_fpu   ));// [O][1] Enabled FP exception
+        .cp1_fp_except       ( cp1_fp_except_fpu   ), // [O][1] Enabled FP exception
+        .cp1_fr              ( cp0_status_fr       ));// [I][1] Status.FR: FPR mode
 
     // ── Instruction MMU ─────────────────────────────────────────────────────────────────
     // Translates the virtual PC to a physical address before instruction_memory sees it.

@@ -61,9 +61,8 @@ These are XC3S100E device capacities.
 
 The Makefile builds `blink` and `seg7`. The SMS, NES, TG16, and `io_demo` targets
 were sized for an XC3S250E and are left commented out in the
-[`Makefile`](Makefile) in case an XC3S250E board is used later. The console
-migration target is [`../cmod_a7_xc7a35t/`](../cmod_a7_xc7a35t/README.md),
-where a TG16 Vivado flow exists and NES/SMS wrappers remain to be added.
+[`Makefile`](Makefile) in case an XC3S250E board is used later. The consoles run
+on the ZedBoard and the ML505 instead.
 
 ### Project Images
 
@@ -107,7 +106,8 @@ was a fault in `seven_segment`, now fixed (see its README).
 ### Console images on ISE 14.7 (`VER-003`)
 
 The Makefile no longer has the console targets, and the target directories
-moved to the Cmod A7 tree in `25e40b63`. To refresh the retained results, the
+moved to the Cmod A7 tree in `25e40b63` (the NES and SMS directories now live under
+`iadtm_fpga/altera/cyclone_iv/qmtech_ep4cgx150`). To refresh the retained results, the
 console flow was rebuilt outside the repository from a `git archive` of
 `8bd0f7e7` and run on both parts:
 
@@ -117,8 +117,8 @@ console flow was rebuilt outside the repository from a `git archive` of
 - Constraints: the console UCF from `1285ceea^` (the `clk_50mhz` pin set, 50 MHz
   period), without its `CONFIG PART` line.
 - Wrappers: `basys2_top.sv` from
-  [`../cmod_a7_xc7a35t/sms/hdl/`](../cmod_a7_xc7a35t/sms/hdl/basys2_top.sv) and
-  [`../cmod_a7_xc7a35t/nes/hdl/`](../cmod_a7_xc7a35t/nes/hdl/basys2_top.sv); the
+  [`../../altera/cyclone_iv/qmtech_ep4cgx150/sms/hdl`](../../altera/cyclone_iv/qmtech_ep4cgx150/sms/hdl/basys2_top.sv) and
+  [`../../altera/cyclone_iv/qmtech_ep4cgx150/nes/hdl`](../../altera/cyclone_iv/qmtech_ep4cgx150/nes/hdl/basys2_top.sv); the
   TG16 wrapper, deleted in `25e40b63`, from `25e40b63^`.
 - Cores: the current `iadtm_ip/units/consoles/` sources and their CPU and
   memory units.

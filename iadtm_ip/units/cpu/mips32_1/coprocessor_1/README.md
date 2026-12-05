@@ -13,27 +13,34 @@ CP1 is the floating-point coprocessor subsystem in MIPS32. In a full implementat
 4. architectural interface for COP1 transfer and compute instructions
 
 In this project CP1 holds the FPR file and FCSR and executes the single-precision
-(`.S`) arithmetic, compare, conversion and move instructions. Double precision and full
-IEEE 754 rounding are not implemented yet (section 10).
+(`.S`) arithmetic, compare, conversion and move instructions, rounded per IEEE 754.
+Double precision is not implemented yet (section 10).
 
 ## 2. Current RTL Status
 
 Implemented in [`hdl/coprocessor_1.sv`](hdl/coprocessor_1.sv):
 
-1. 32 FPRs, each with a low lane (MTC1/MFC1, arithmetic results) and a high lane
-   (MTHC1/MFHC1); MFC1/MFHC1 reads are combinational
-2. FIR (control register 0, read-only `0x0000_2600`) and FCSR (31) through CFC1/CTC1;
-   other control registers read 0 and ignore writes
+1. 32 FPRs, each with a low lane (MTC1/MFC1, arithmetic results) and a high lane;
+   MFC1/MFHC1 reads are combinational. `cp1_fr` (CP0 Status.FR) selects where
+   MTHC1/MFHC1 go: FR = 1, the high lane of FPR[fs]; FR = 0 (reset), FPR[fs | 1], the
+   odd register of an even/odd pair, with the high lanes unused
+2. FIR (control register 0, read-only `0x0051_0000`: F64, W, S) and FCSR (31) through
+   CFC1/CTC1; other control registers read 0 and ignore writes
 3. `ADD.S`, `SUB.S`, `MUL.S`, `DIV.S` (the `floating_point` unit), `SQRT.S`
    (`fp_sqrt`) and `CVT.W.S`/`CVT.S.W` (`fp_convert`), held in EX for `FPU_LATENCY` = 25
    cycles: `cp1_ready` drops and `cp1_hold` stalls the core, and the result and FCSR
    Cause/Flags are written once, in the last cycle
-4. `ABS.S`, `NEG.S` and `MOV.S` in one cycle
-5. `C.cond.S` sets or clears `FCC[cc]` (all 16 conditions); `cp1_fcc` feeds `BC1T`/`BC1F`
-6. `cp1_fp_except`: an exception whose FCSR Enable bit is set (taken on the
+4. `ROUND.W.S`, `TRUNC.W.S`, `CEIL.W.S` and `FLOOR.W.S` (`FP_RND_WS`): `fp_convert`'s
+   CVT.W.S path rounded in the mode funct[1:0] names (nearest, zero, +inf, -inf), not
+   FCSR.RM; held in EX like CVT.W.S, with the same Invalid and Inexact
+5. `ABS.S`, `NEG.S` and `MOV.S` in one cycle, and the conditional moves (`FP_MOVC`):
+   `MOVF.S`/`MOVT.S` write when FCC[cc] = tf, `MOVZ.S`/`MOVN.S` when the forwarded
+   GPR[rt] (on `cp1_wdata`) is zero / non-zero; they never change FCSR
+6. `C.cond.S` sets or clears `FCC[cc]` (all 16 conditions); `cp1_fcc` feeds `BC1T`/`BC1F`
+7. `cp1_fp_except`: an exception whose FCSR Enable bit is set (taken on the
    instruction's last EX cycle), or an FP operation this unit does not implement
    (Cause.E); the core raises it as FPE
-7. `cp1_usable` is always 1 here: the core itself raises Coprocessor Unusable from
+8. `cp1_usable` is always 1 here: the core itself raises Coprocessor Unusable from
    Status.CU1 (`BUG-055`), and `FPU_ENABLE = 0` in `mips32_1` removes CP1 altogether
 
 LWC1/SWC1 go through `data_memory`.
@@ -87,9 +94,8 @@ included), `CVT.W.S` rounds to an integer in RM and `CVT.S.W` rounds a word that
 more than 24 bits. I (inexact) is set when the delivered result differs from the exact
 one, overflow included, and never together with V.
 
-An S- or W-format funct this unit does not implement (ROUND/TRUNC/CEIL/FLOOR.W.S,
-CVT.D.S, MOVCF, MOVZ/MOVN, RECIP, RSQRT, and every W-format funct but CVT.S.W) is
-decoded as `FP_UNIMP`: Cause is set to E only, nothing else changes, and the instruction
+An S- or W-format funct this unit does not implement (CVT.D.S, RECIP, RSQRT, and every
+W-format funct but CVT.S.W) is decoded as `FP_UNIMP`: Cause is set to E only, nothing else changes, and the instruction
 traps (E has no Enable bit). Before `BUG-066` these executed as `ADD.S`.
 
 When an instruction's Cause bit is enabled (Enable[4:0] = V, Z, O, U, I), it traps on its
@@ -146,6 +152,31 @@ Before `BUG-066` the check compared Cause[V:U] with the five Enable bits one pla
 apart (V met the Z enable, and so on) and fired on the first EX cycle, before the
 multicycle result had settled. Coprocessor Unusable comes from the core's own
 Status.CU1 check, not from CP1.
+
+### 6.1 Multicore Topology and FP Context Switching (`cpu/fpu_integration`)
+
+Decided 2026-12-05: **every core has its own CP1**. CP1 is never shared between
+cores, so there is no FPU arbitration. `mips32_1x2` and `mips32_1x4` take a per-core
+`FPU_ENABLE` mask (default all ones). A 0 bit builds that core with `FPU_ENABLE = 0`, so
+its Config1.FP reads 0 and every CP1 encoding raises Coprocessor Unusable (CE = 1) for
+software emulation.
+
+FP context belongs to the thread, not the core. The hardware supports lazy switching:
+the kernel clears Status.CU1 when it switches threads instead of saving the FPU; the
+next thread's first CP1 instruction takes Coprocessor Unusable with Cause.CE = 1 and
+EPC pointing at it. The handler then:
+
+1. sets Status.CU1 (keeping EXL)
+2. saves the previous owner's `$f0`-`$f31` with SWC1 and FCSR with CFC1 + SW
+3. loads the new thread's FPRs with LWC1 and FCSR with LW + CTC1
+4. returns with ERET, and the trapping instruction runs again on the restored state
+
+The save set depends on Status.FR. With FR = 0 it is the 32 low lanes (SWC1/LWC1).
+With FR = 1 the high lanes are architectural too, so a handler for FR = 1 threads also
+saves them with MFHC1 + SW and restores them with LW + MTHC1. Status.FR is part of each
+thread's CP0 state and must be restored before its FPRs. Verified by `mips32_1_exception_tb` test 27
+(`FPU_CTXSW`) and `mips32_1x4`'s `make fpu_check` (four concurrent cores, each rounding
+in its own FCSR.RM; a core built without CP1 traps).
 
 ## 7. Microarchitecture Blueprint
 
@@ -217,13 +248,13 @@ This keeps verification modular and easier to debug.
    parity) are caught.
 3. Still to add: a unit bench for `coprocessor_1`'s FP path with vectors from that
    model (the UVM bench ties `cp1_fp_en` low); the core-level checks are in
-   `mips32_1_exception_tb` tests 24-26.
+   `mips32_1_exception_tb` tests 24-29.
 
 ## 10. Known Gaps
 
-1. no double precision: no `.D` formats; MTHC1/MFHC1 move the high lane only
-2. the unimplemented S-format operations (ROUND/TRUNC/CEIL/FLOOR.W.S, RECIP, RSQRT,
-   MOVZ/MOVN, MOVCF, CVT.D.S) trap with Cause.E for software emulation
+1. no double precision: no `.D` formats and no LDC1/SDC1; FIR.D reads 0
+2. the unimplemented S-format operations (RECIP, RSQRT, CVT.D.S) trap with Cause.E for
+   software emulation
 3. no FP unit bench drives `coprocessor_1`'s FP path directly (section 9.3)
 
 ## 11. Implementation Roadmap

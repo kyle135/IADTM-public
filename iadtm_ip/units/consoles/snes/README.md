@@ -207,7 +207,7 @@ HDMA table-walk tests pass; CPU provably pauses and resumes around transfers.
 Define Gate 12 as the system bring-up gate: integrate the core into an
 SNES-style memory map (the analog of `nes_cpu_map`) and run real test ROMs,
 following the staged bring-up pattern of the NES board ladder (Levels A-Q in
-`iadtm_fpga/xilinx/cmod_a7_xc7a35t/nes`). This definition first cited
+`iadtm_fpga/altera/cyclone_iv/qmtech_ep4cgx150/nes`). This definition first cited
 `iadtm_fpga/altera/cyclone_iv_ep4ce6_nes`; no such project exists. Success
 criteria: a smoke ROM reaches its pass PC with reset-vector, PC-progress, and
 bus-side-effect checks — the entry point for a future SNES board-level ladder.

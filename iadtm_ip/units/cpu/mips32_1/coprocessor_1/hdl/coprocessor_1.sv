@@ -18,7 +18,7 @@
 //      ┌──────┬──────────────────────────────────────────────────────────┐
 //      │ Addr │ Register                                                 │
 //      ├──────┼──────────────────────────────────────────────────────────┤
-//      │   0  │ FIR  — Implementation Register (read-only, 0x0000_2600) │
+//      │   0  │ FIR  — Implementation Register (read-only, 0x0051_0000) │
 //      │  31  │ FCSR — FPU Control/Status Register (read-write)         │
 //      └──────┴──────────────────────────────────────────────────────────┘
 //      FCSR Cause and Flags bits are updated after every arithmetic
@@ -121,6 +121,9 @@
 //   7. [DONE] Exception propagation: cp1_fp_except → CP0.Cause.FPE → exception PC
 //      (on the last EX cycle, with Cause set and FPR[fd] and Flags unchanged).
 //   8. [DONE] MFHC1/MTHC1 upper-half move path (fpr_hi bank).
+//   9. [DONE] ROUND/TRUNC/CEIL/FLOOR.W.S, MOVF/MOVT/MOVZ/MOVN.S and Status.FR
+//      (cpu/fpu_integration, 2026-12-05). With FR = 1 MTHC1/MFHC1 use the high lane
+//      of FPR[fs]; with FR = 0 they use FPR[fs | 1], the odd register of the pair.
 //---------------------------------------------------------------------------------------
 import coprocessor_1_hdl_pkg::*;
 `default_nettype wire
@@ -169,7 +172,12 @@ module coprocessor_1
     input  wire [2:0]    cp1_fp_cc,          // Condition code index (C.cond.S instr[10:8])
     input  wire [3:0]    cp1_fp_cond,        // Condition type (C.cond.S func[3:0])
     output wire [7:0]    cp1_fcc,            // FCC[7:0] consumed by BC1T/BC1F branch decode
-    output wire          cp1_fp_except       // Enabled FP exception or E → CP0.Cause.FPE
+    output wire          cp1_fp_except,      // Enabled FP exception or E → CP0.Cause.FPE
+    //---------------------------------------//------------------------------------------
+    // Mode                                  // Description(s)
+    //---------------------------------------//------------------------------------------
+    input  wire          cp1_fr              // Status.FR: 1 = 64-bit FPRs (MTHC1/MFHC1 use
+                                             // the high lane), 0 = pairs (they use fs | 1)
 );
 
     //-----------------------------------------------------------------------------------
@@ -192,6 +200,8 @@ module coprocessor_1
     localparam logic [3:0] FP_CVT_WS = 4'h9;  // CVT.W.S  — fp_convert sub-module
     localparam logic [3:0] FP_CVT_SW = 4'hA;  // CVT.S.W  — fp_convert sub-module
     localparam logic [3:0] FP_UNIMP  = 4'hB;  // any other S/W-format funct: Cause.E, FPE
+    localparam logic [3:0] FP_RND_WS = 4'hC;  // ROUND/TRUNC/CEIL/FLOOR.W.S: CVT.W.S in RM = funct[1:0]
+    localparam logic [3:0] FP_MOVC   = 4'hD;  // MOVF/MOVT.S (funct[1:0] = 1), MOVZ.S (2), MOVN.S (3)
 
     //-----------------------------------------------------------------------------------
     // Internal Storage
@@ -211,6 +221,17 @@ module coprocessor_1
     wire [D-1:0] fpr_a_dat = fpr[cp1_fp_fs];  // FPR[fs] — first  source operand
     wire [D-1:0] fpr_b_dat = fpr[cp1_fp_ft];  // FPR[ft] — second source operand
 
+    //   Status.FR (cpu/fpu_integration): with FR = 1 the 32 FPRs are 64 bits wide and
+    //   MTHC1/MFHC1 move the high lane of FPR[fs] (fpr_hi). With FR = 0 a 64-bit value
+    //   lives in an even/odd pair, so they move FPR[fs | 1] in the low bank (an odd fs is
+    //   UNPREDICTABLE in MIPS32; here it names itself) and fpr_hi is unused.
+    wire         hi_to_pair = !cp1_fr;
+    wire [O-1:0] cp1_pair_addr = {cp1_addr[O-1:1], 1'b1};
+    wire [O-1:0] cp1_lo_addr   = (cp1_hi_read && hi_to_pair) ? cp1_pair_addr : cp1_addr;
+    wire         cp1_lo_we     = cp1_en && (cp1_we || (cp1_hi_we && hi_to_pair));
+    wire [O-1:0] cp1_lo_wa     = cp1_hi_we ? cp1_pair_addr : cp1_addr;
+    wire         cp1_hi_lane_we = cp1_en && cp1_hi_we && !hi_to_pair;
+
     //-----------------------------------------------------------------------------------
     // FP Operation Classification
     //
@@ -229,10 +250,25 @@ module coprocessor_1
         (cp1_fp_op == FP_ADD) || (cp1_fp_op == FP_SUB) ||
         (cp1_fp_op == FP_MUL) || (cp1_fp_op == FP_DIV) ||
         (cp1_fp_op == FP_SQRT) ||
-        (cp1_fp_op == FP_CVT_WS) || (cp1_fp_op == FP_CVT_SW));
+        (cp1_fp_op == FP_CVT_WS) || (cp1_fp_op == FP_CVT_SW) || (cp1_fp_op == FP_RND_WS));
     wire fp_is_unary = cp1_fp_en && (
         (cp1_fp_op == FP_MOV)    || (cp1_fp_op == FP_NEG) ||
-        (cp1_fp_op == FP_ABS));
+        (cp1_fp_op == FP_ABS)    || (cp1_fp_op == FP_MOVC));
+
+    //   FP_MOVC moves FPR[fs] to FPR[fd] only when its condition holds (cp1_fp_cond =
+    //   funct[3:0]): MOVF/MOVT.S compare FCC[ft[4:2]] with tf = ft[0]; MOVZ.S/MOVN.S test
+    //   GPR[rt], which the core forwards on cp1_wdata as for MTC1. Otherwise nothing is
+    //   written; no conditional move changes FCSR.
+    logic fp_movc_true;
+    always_comb begin : fp_movc_eval
+        unique case (cp1_fp_cond[1:0])
+            2'd1:    fp_movc_true = (cp1_fcc[cp1_fp_ft[4:2]] == cp1_fp_ft[0]); // MOVF/MOVT.S
+            2'd2:    fp_movc_true = (cp1_wdata == '0);                          // MOVZ.S
+            2'd3:    fp_movc_true = (cp1_wdata != '0);                          // MOVN.S
+            default: fp_movc_true = 1'b0;
+        endcase
+    end : fp_movc_eval
+    wire fp_unary_wr = fp_is_unary && ((cp1_fp_op != FP_MOVC) || fp_movc_true);
     wire fp_is_unimp = cp1_fp_en && (cp1_fp_op == FP_UNIMP);
 
     //-----------------------------------------------------------------------------------
@@ -334,8 +370,13 @@ module coprocessor_1
     //-----------------------------------------------------------------------------------
     // CVT.W.S / CVT.S.W — fp_convert (see fp_convert.sv). Combinational; issued as
     // arithmetic ops, so they settle within the FPU_LATENCY window (BUG-060).
-    // Both round in FCSR.RM (BUG-066).
+    // Both round in FCSR.RM (BUG-066). ROUND/TRUNC/CEIL/FLOOR.W.S (FP_RND_WS) use the
+    // CVT.W.S path with the mode in funct[1:0] instead: 0x0C ROUND = nearest, 0x0D
+    // TRUNC = zero, 0x0E CEIL = +inf, 0x0F FLOOR = -inf. ex_fp_cond holds it stable
+    // for the whole multicycle window.
     //-----------------------------------------------------------------------------------
+    wire [1:0] fp_cvt_rm = (cp1_fp_op == FP_RND_WS) ? cp1_fp_cond[1:0]
+                                                     : fcsr[CP1_FCSR_RM_MSB:CP1_FCSR_RM_LSB];
     (* KEEP = "TRUE" *) wire [D-1:0] fp_cvt_ws_result;
     (* KEEP = "TRUE" *) wire         fp_cvt_ws_invalid;
     (* KEEP = "TRUE" *) wire         fp_cvt_ws_inexact;
@@ -346,7 +387,7 @@ module coprocessor_1
     #(  .D              ( D                  ))
     u_fp_convert
     (   .a              ( fpr_a_dat          ),
-        .rm             ( fcsr[CP1_FCSR_RM_MSB:CP1_FCSR_RM_LSB] ),
+        .rm             ( fp_cvt_rm          ),
         .ws_result      ( fp_cvt_ws_result   ),
         .ws_invalid     ( fp_cvt_ws_invalid  ),
         .ws_inexact     ( fp_cvt_ws_inexact  ),
@@ -366,7 +407,9 @@ module coprocessor_1
             FP_ABS   : fp_writeback = fp_abs_result;
             FP_NEG   : fp_writeback = fp_neg_result;
             FP_MOV   : fp_writeback = fp_mov_result;
+            FP_MOVC  : fp_writeback = fp_mov_result;
             FP_CVT_WS: fp_writeback = fp_cvt_ws_result;
+            FP_RND_WS: fp_writeback = fp_cvt_ws_result;
             FP_CVT_SW: fp_writeback = fp_cvt_sw_result;
             default  : fp_writeback = fp_result;          // ADD/SUB/MUL/DIV
         endcase
@@ -431,13 +474,15 @@ module coprocessor_1
         1'b0,                                                                       // Cause[5] = E (unimplemented)
         (fp_tree_op & fp_invalid)
                    | (cp1_fp_op == FP_SQRT   ? fp_sqrt_invalid   : 1'b0)
-                   | (cp1_fp_op == FP_CVT_WS ? fp_cvt_ws_invalid : 1'b0),           // Cause[4] = V
+                   | (cp1_fp_op == FP_CVT_WS ? fp_cvt_ws_invalid : 1'b0)
+                   | (cp1_fp_op == FP_RND_WS ? fp_cvt_ws_invalid : 1'b0),           // Cause[4] = V
         fp_tree_op & fp_div_by_zero,                                                 // Cause[3] = Z
         fp_tree_op & fp_overflow,                                                    // Cause[2] = O
         fp_tree_op & fp_underflow,                                                   // Cause[1] = U
         (fp_tree_op & fp_inexact)
                    | (cp1_fp_op == FP_SQRT   ? fp_sqrt_inexact   : 1'b0)
                    | (cp1_fp_op == FP_CVT_WS ? fp_cvt_ws_inexact : 1'b0)
+                   | (cp1_fp_op == FP_RND_WS ? fp_cvt_ws_inexact : 1'b0)
                    | (cp1_fp_op == FP_CVT_SW ? fp_cvt_sw_inexact : 1'b0)            // Cause[0] = I
     };
 
@@ -468,15 +513,15 @@ module coprocessor_1
             fpr_hi[fi] = '0;
         end
     end : FPR_INIT
-    wire         c_fpr_fp_wr = (fp_done && !fp_trap) || fp_is_unary;
-    wire         c_fpr_wr    = c_fpr_fp_wr || (cp1_en && cp1_we);
-    wire [O-1:0] c_fpr_wa    = c_fpr_fp_wr ? cp1_fp_fd    : cp1_addr;
+    wire         c_fpr_fp_wr = (fp_done && !fp_trap) || fp_unary_wr;
+    wire         c_fpr_wr    = c_fpr_fp_wr || cp1_lo_we;
+    wire [O-1:0] c_fpr_wa    = c_fpr_fp_wr ? cp1_fp_fd    : cp1_lo_wa;
     wire [D-1:0] c_fpr_wd    = c_fpr_fp_wr ? fp_writeback : cp1_wdata;
     // No reset: RAMs (see above).
     always_ff @(posedge i_clk) begin : FPR_WRITE
         if (c_fpr_wr)
             fpr[c_fpr_wa] <= c_fpr_wd;
-        if (cp1_en && cp1_hi_we)
+        if (cp1_hi_lane_we)
             fpr_hi[cp1_addr] <= cp1_wdata;
     end : FPR_WRITE
 `endif
@@ -518,17 +563,17 @@ module coprocessor_1
             end
 
 `ifndef XILINX_ISE                   // (XILINX_ISE: the FPR RAM block above)
-            // ── MTC1: GPR → FPR ────────────────────────────────────────────────
-            if (cp1_en && cp1_we)
-                fpr[cp1_addr] <= cp1_wdata;
+            // ── MTC1/LWC1: GPR → FPR; MTHC1 with FR = 0: GPR → FPR[fs | 1] ─────
+            if (cp1_lo_we)
+                fpr[cp1_lo_wa] <= cp1_wdata;
 
-            // ── MTHC1: GPR → FPR upper half (FR=1 style high word access) ──────
-            if (cp1_en && cp1_hi_we)
+            // ── MTHC1 with FR = 1: GPR → high lane of FPR[fs] ──────────────────
+            if (cp1_hi_lane_we)
                 fpr_hi[cp1_addr] <= cp1_wdata;
 
             // ── FP result writeback: FPR[fd] ← arith / unary result ────────────
             //    (not when the op traps: the destination keeps its value)
-            if ((fp_done && !fp_trap) || fp_is_unary)
+            if ((fp_done && !fp_trap) || fp_unary_wr)
                 fpr[cp1_fp_fd] <= fp_writeback;
 `endif
 
@@ -588,7 +633,7 @@ module coprocessor_1
     // ("Unexpected fpr event in always block sensitivity list"), confirmed
     // while bringing up ml505_xc5vlx50t. An assign has no sensitivity list
     // to get wrong and is semantically identical for a pure combinational mux.
-    assign cp1_rdata = cp1_hi_read ? fpr_hi[cp1_addr] : fpr[cp1_addr];
+    assign cp1_rdata = (cp1_hi_read && !hi_to_pair) ? fpr_hi[cp1_addr] : fpr[cp1_lo_addr];
 
     //-----------------------------------------------------------------------------------
     // Combinational Logic — Control-Register Read (CFC1)

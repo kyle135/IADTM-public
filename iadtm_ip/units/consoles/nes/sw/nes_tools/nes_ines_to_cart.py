@@ -70,12 +70,14 @@ def main() -> int:
     mirror_vertical = bool(flags6 & 0x01)
     four_screen = bool(flags6 & 0x08)
 
-    if mapper not in (0, 1, 2, 3, 4, 7):
-        raise SystemExit(f"Supported mappers are 0, 1, 2, 3, 4, and 7; got mapper {mapper}")
+    if mapper not in (0, 1, 2, 3, 4, 5, 7):
+        raise SystemExit(f"Supported mappers are 0, 1, 2, 3, 4, 5, and 7; got mapper {mapper}")
     if mapper == 0 and prg_banks not in (1, 2):
         raise SystemExit(f"Mapper 0 supports 16KB/32KB PRG, got {prg_banks * 16}KB")
     if mapper in (1, 2, 3, 4) and prg_banks not in (2, 4, 8, 16, 32):
         raise SystemExit(f"Mapper {mapper} supports 32KB through 512KB PRG in powers of two, got {prg_banks * 16}KB")
+    if mapper == 5 and prg_banks not in (2, 4, 8, 16, 32, 64):
+        raise SystemExit(f"Mapper 5 supports 32KB through 1MB PRG in powers of two, got {prg_banks * 16}KB")
     if mapper == 7 and prg_banks not in (2, 4, 8, 16, 32):
         raise SystemExit(f"Mapper 7 supports 32KB through 512KB PRG in powers of two, got {prg_banks * 16}KB")
     if args.save_file is not None and not has_battery:

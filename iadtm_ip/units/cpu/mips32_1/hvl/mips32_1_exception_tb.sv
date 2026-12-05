@@ -58,10 +58,25 @@
 //                Flags = V | I. Then with RM = +inf, 3.14159 -> 4 and SQRT.S 2.0 ->
 //                0x3FB504F4; after CTC1 clears FCSR, SQRT.S 2.0 -> 0x3FB504F3 in RM =
 //                nearest, with Cause.I and Flags.I.
-//   FPU_UNIMP  : ROUND.W.S, which this FPU does not implement: FPE (ExcCode 15) at its
-//                PC, FCSR.Cause = E only, Flags unchanged, $f2 not written, no FPU stall.
+//   FPU_UNIMP  : CVT.D.S, which this FPU does not implement (no .D): FPE (ExcCode 15) at
+//                its PC, FCSR.Cause = E only, Flags unchanged, $f2 not written, no FPU
+//                stall. (ROUND.W.S served here until it was implemented, 2026-12-05.)
 //   FPU_TRAP   : SQRT.S of -1.0 with FCSR.Enable.V set: FPE on the SQRT.S after its FPU
 //                latency, Cause = V, Flags.V not set, $f2 not written.
+//   FPU_CTXSW  : lazy FP context switch (cpu/fpu_integration). Thread A loads $f1 = 3.0,
+//                $f2 = 5.0 and FCSR = Flags.V (RM nearest); the kernel clears Status.CU1
+//                and thread B's ADD.S traps (CpU, CE = 1). The handler sets CU1, saves
+//                A's $f1, $f2 and FCSR to memory (SWC1, CFC1 + SW), loads B's (LWC1,
+//                LW + CTC1: 1.0, 2^-24, RM = +inf) and ERETs. The ADD.S runs again on
+//                B's state: the tie 1.0 + 2^-24 rounds up to 0x3F800001 only under B's
+//                RM, FCSR = B's RM with Cause.I and Flags.I, and A's Flags.V is gone.
+//   FPU_OPS    : with FCSR.RM = +inf, ROUND/TRUNC/CEIL/FLOOR.W.S round in their own mode
+//                (2.5 -> 2, -2.75 -> -2, 2.5 -> 3, -2.75 -> -3; FLOOR of 3.0e9 saturates
+//                with V); MOVT/MOVF.S on FCC1 and FCC0, MOVZ/MOVN.S on zero and on GPRs
+//                forwarded from EX and WB move only when their condition holds and leave
+//                FCSR alone; MTHC1/MFHC1 with Status.FR = 0 use $f21 for $f20, and with
+//                FR = 1 the high lane of $f20; Status reads FR back; FIR = 0x00510000.
+//   NO_FPU_FR  : a core built with FPU_ENABLE = 0: Status.FR stays 0 when written.
 // The handlers copy EPC / BadVAddr / Cause into t1 / t2 / t3 and spin, except the
 // interrupt handler, which copies EPC and Cause and returns.
 // ============================================================================
@@ -147,7 +162,7 @@ module mips32_1_exception_env #(parameter int TEST = 0) (
     always @(posedge clk) if (rst_n && u_dut.exception_req) exc_count <= exc_count + 1;
     always @(posedge clk) if (rst_n && d_HSEL && d_HTRANS[1]) dbus_count <= dbus_count + 1;
 
-    mips32_1 #(.A(32), .D(32), .O(5), .FPU_ENABLE(TEST != 22)) u_dut (
+    mips32_1 #(.A(32), .D(32), .O(5), .FPU_ENABLE((TEST != 22) && (TEST != 29))) u_dut (
         .i_clk(clk), .i_rst_n(rst_n), .ll_invalidate(1'b0),
         .i_HSEL(i_HSEL), .i_HWRITE(i_HWRITE), .i_HTRANS(i_HTRANS), .i_HSIZE(i_HSIZE),
         .i_HPROT(i_HPROT), .i_HADDR(i_HADDR), .i_HWDATA(i_HWDATA), .i_HRDATA(i_HRDATA),
@@ -361,7 +376,7 @@ module mips32_1_exception_env #(parameter int TEST = 0) (
                 rom[1]  = 32'h4088_6000;       // mtc0  t0, Status
                 rom[2]  = 32'h3C10_3F80;       // lui   s0, 0x3F80 (1.0f)
                 rom[3]  = 32'h4490_0800;       // mtc1  s0, $f1
-                rom[5]  = 32'h4600_088C;       // round.w.s $f2, $f1 (not implemented)
+                rom[5]  = 32'h4600_08A1;       // cvt.d.s $f2, $f1 (not implemented)
                 rom[6]  = 32'h2405_0077;       // addiu a1, zero, 0x77 (must not run)
                 rom[7]  = 32'h1000_FFFF;       // b .
                 load_handler(224);
@@ -376,6 +391,104 @@ module mips32_1_exception_env #(parameter int TEST = 0) (
                 rom[7]  = 32'h4600_0884;       // sqrt.s $f2, $f1 (invalid: traps)
                 rom[8]  = 32'h2405_0077;       // addiu a1, zero, 0x77 (must not run)
                 rom[9]  = 32'h1000_FFFF;       // b .
+                load_handler(224);
+            end
+            27: begin
+                // Thread B's FP context, saved earlier by the kernel at 0x110.
+                dmem[4] = 32'h3F80_0000;       // $f1 = 1.0
+                dmem[5] = 32'h3380_0000;       // $f2 = 2^-24
+                dmem[6] = 32'h0000_0002;       // FCSR: RM = toward +inf
+                // Thread A owns the FPU.
+                rom[0]  = 32'h3C08_2040;       // lui   t0, 0x2040 (CU1, BEV)
+                rom[1]  = 32'h4088_6000;       // mtc0  t0, Status
+                rom[3]  = 32'h3C09_4040;       // lui   t1, 0x4040 (3.0f)
+                rom[4]  = 32'h4489_0800;       // mtc1  t1, $f1
+                rom[5]  = 32'h3C09_40A0;       // lui   t1, 0x40A0 (5.0f)
+                rom[6]  = 32'h4489_1000;       // mtc1  t1, $f2
+                rom[7]  = 32'h240A_0040;       // addiu t2, zero, 0x40 (Flags.V, RM nearest)
+                rom[8]  = 32'h44CA_F800;       // ctc1  t2, FCSR
+                // Switch to thread B: the kernel clears CU1 instead of saving the FPU.
+                rom[10] = 32'h3C08_0040;       // lui   t0, 0x0040 (BEV, CU1 clear)
+                rom[11] = 32'h4088_6000;       // mtc0  t0, Status
+                rom[14] = 32'h4602_08C0;       // add.s $f3, $f1, $f2 (CpU, then runs again)
+                rom[15] = 32'h440B_1800;       // mfc1  t3, $f3
+                rom[16] = 32'h444C_F800;       // cfc1  t4, FCSR
+                rom[17] = 32'h2406_0066;       // addiu a2, zero, 0x66
+                rom[18] = 32'h1000_FFFF;       // b .
+                // CpU handler (BFC0_0380): take the FPU for thread B.
+                rom[224] = 32'h4009_7000;      // mfc0  t1, EPC
+                rom[225] = 32'h4010_6800;      // mfc0  s0, Cause
+                rom[226] = 32'h3C1B_2040;      // lui   k1, 0x2040
+                rom[227] = 32'h377B_0002;      // ori   k1, k1, 0x0002 (CU1, BEV, EXL)
+                rom[228] = 32'h409B_6000;      // mtc0  k1, Status
+                rom[229] = 32'h3C1A_A000;      // lui   k0, 0xA000 (kseg1: no TLB)
+                rom[231] = 32'hE741_0100;      // swc1  $f1, 0x100(k0) (save A)
+                rom[232] = 32'hE742_0104;      // swc1  $f2, 0x104(k0)
+                rom[233] = 32'h445B_F800;      // cfc1  k1, FCSR
+                rom[234] = 32'hAF5B_0108;      // sw    k1, 0x108(k0)
+                rom[235] = 32'hC741_0110;      // lwc1  $f1, 0x110(k0) (restore B)
+                rom[236] = 32'hC742_0114;      // lwc1  $f2, 0x114(k0)
+                rom[237] = 32'h8F5B_0118;      // lw    k1, 0x118(k0)
+                rom[239] = 32'h44DB_F800;      // ctc1  k1, FCSR
+                rom[241] = 32'h4200_0018;      // eret  (to the ADD.S, CU1 still set)
+            end
+            28: begin
+                rom[0]  = 32'h3C08_2040;    // lui   t0, 0x2040 (CU1, BEV; FR = 0)
+                rom[1]  = 32'h4088_6000;    // mtc0  t0, Status
+                rom[3]  = 32'h3C09_4020;    // lui   t1, 0x4020 (2.5f)
+                rom[4]  = 32'h4489_0800;    // mtc1  t1, $f1
+                rom[5]  = 32'h3C09_C030;    // lui   t1, 0xC030 (-2.75f)
+                rom[6]  = 32'h4489_1000;    // mtc1  t1, $f2
+                rom[7]  = 32'h240A_0002;    // addiu t2, zero, 2 (RM = toward +inf)
+                rom[8]  = 32'h44CA_F800;    // ctc1  t2, FCSR
+                rom[9]  = 32'h4600_08CC;    // round.w.s $f3, $f1 (2.5 -> 2, not FCSR.RM's 3)
+                rom[10] = 32'h4600_110D;    // trunc.w.s $f4, $f2 (-2.75 -> -2)
+                rom[11] = 32'h4600_094E;    // ceil.w.s  $f5, $f1 (2.5 -> 3)
+                rom[12] = 32'h4600_118F;    // floor.w.s $f6, $f2 (-2.75 -> -3)
+                rom[13] = 32'h4450_F800;    // cfc1  s0, FCSR
+                rom[14] = 32'h3C0B_3F80;    // lui   t3, 0x3F80 (1.0f: not-moved marker)
+                rom[15] = 32'h448B_4000;    // mtc1  t3, $f8
+                rom[16] = 32'h448B_5800;    // mtc1  t3, $f11
+                rom[17] = 32'h448B_6800;    // mtc1  t3, $f13
+                rom[18] = 32'h448B_7000;    // mtc1  t3, $f14
+                rom[19] = 32'h4601_0932;    // c.eq.s cc1, $f1, $f1 (FCC1 = 1)
+                rom[20] = 32'h4605_09D1;    // movt.s $f7, $f1, cc1 (moves)
+                rom[21] = 32'h4604_0A11;    // movf.s $f8, $f1, cc1 (does not move)
+                rom[22] = 32'h4600_0A51;    // movf.s $f9, $f1, cc0 (FCC0 = 0: moves)
+                rom[23] = 32'h4600_1292;    // movz.s $f10, $f2, zero (moves)
+                rom[24] = 32'h4600_12D3;    // movn.s $f11, $f2, zero (does not move)
+                rom[25] = 32'h240C_0005;    // addiu t4, zero, 5
+                rom[26] = 32'h460C_1313;    // movn.s $f12, $f2, t4 (EX-forwarded 5: moves)
+                rom[27] = 32'h460C_1352;    // movz.s $f13, $f2, t4 (WB-forwarded 5: does not move)
+                rom[28] = 32'h240C_0000;    // addiu t4, zero, 0
+                rom[29] = 32'h460C_1393;    // movn.s $f14, $f2, t4 (EX-forwarded 0: does not move)
+                rom[30] = 32'h4451_F800;    // cfc1  s1, FCSR (unchanged by the moves)
+                rom[31] = 32'h3C0D_4F32;    // lui   t5, 0x4F32
+                rom[32] = 32'h35AD_D05E;    // ori   t5, t5, 0xD05E (3.0e9f)
+                rom[33] = 32'h448D_7800;    // mtc1  t5, $f15
+                rom[34] = 32'h4600_7C0F;    // floor.w.s $f16, $f15 (out of range: 0x7FFFFFFF, V)
+                rom[35] = 32'h4452_F800;    // cfc1  s2, FCSR
+                rom[36] = 32'h3C0E_1234;    // lui   t6, 0x1234
+                rom[37] = 32'h35CE_5678;    // ori   t6, t6, 0x5678
+                rom[38] = 32'h44EE_A000;    // mthc1 t6, $f20 (FR = 0: writes $f21)
+                rom[39] = 32'h4473_A000;    // mfhc1 s3, $f20 (reads $f21)
+                rom[40] = 32'h3C08_2440;    // lui   t0, 0x2440 (CU1, FR, BEV)
+                rom[41] = 32'h4088_6000;    // mtc0  t0, Status
+                rom[44] = 32'h4014_6000;    // mfc0  s4, Status
+                rom[45] = 32'h3C0E_9ABC;    // lui   t6, 0x9ABC
+                rom[46] = 32'h35CE_DEF0;    // ori   t6, t6, 0xDEF0
+                rom[47] = 32'h44EE_A000;    // mthc1 t6, $f20 (FR = 1: high lane of $f20)
+                rom[48] = 32'h4475_A000;    // mfhc1 s5, $f20
+                rom[49] = 32'h4416_A800;    // mfc1  s6, $f21 (still the FR = 0 write)
+                rom[50] = 32'h4457_0000;    // cfc1  s7, FIR
+                rom[51] = 32'h1000_FFFF;    // b .
+                load_handler(224);
+            end
+            29: begin
+                rom[0]  = 32'h3C08_2440;       // lui   t0, 0x2440 (CU1, FR, BEV)
+                rom[1]  = 32'h4088_6000;       // mtc0  t0, Status
+                rom[4]  = 32'h4012_6000;       // mfc0  s2, Status
+                rom[5]  = 32'h1000_FFFF;       // b .
                 load_handler(224);
             end
             11: begin
@@ -679,7 +792,7 @@ module mips32_1_exception_env #(parameter int TEST = 0) (
             25: begin
                 check(exc_count == 1,           $sformatf("unimp: one exception taken (%0d)", exc_count));
                 check(gpr(11)[6:2] == 5'd15,    $sformatf("unimp: ExcCode = FPE (%0d)", gpr(11)[6:2]));
-                check(gpr(9)  == 32'hBFC0_0014, $sformatf("unimp: EPC = the ROUND.W.S (%08h)", gpr(9)));
+                check(gpr(9)  == 32'hBFC0_0014, $sformatf("unimp: EPC = the CVT.D.S (%08h)", gpr(9)));
                 check(u_dut.u_coprocessor_1.fcsr == 32'h0002_0000, $sformatf("unimp: FCSR = Cause.E only (%08h)", u_dut.u_coprocessor_1.fcsr));
                 check(u_dut.u_coprocessor_1.fpr[2] == 32'h0, $sformatf("unimp: $f2 not written (%08h)", u_dut.u_coprocessor_1.fpr[2]));
                 check(gpr(5)  == 32'h0,         $sformatf("unimp: next instruction does not run (a1 = %08h)", gpr(5)));
@@ -693,6 +806,52 @@ module mips32_1_exception_env #(parameter int TEST = 0) (
                 check(u_dut.u_coprocessor_1.fpr[2] == 32'h0, $sformatf("trap: $f2 not written (%08h)", u_dut.u_coprocessor_1.fpr[2]));
                 check(gpr(5)  == 32'h0,         $sformatf("trap: next instruction does not run (a1 = %08h)", gpr(5)));
                 check(fp_hold_cycles == 24,     $sformatf("trap: the SQRT.S held in EX for its latency first (%0d)", fp_hold_cycles));
+            end
+            27: begin
+                check(exc_count == 1,           $sformatf("ctxsw: one exception taken (%0d)", exc_count));
+                check(gpr(16)[6:2] == 5'd11,    $sformatf("ctxsw: ExcCode = CpU (%0d)", gpr(16)[6:2]));
+                check(gpr(16)[29:28] == 2'd1,   $sformatf("ctxsw: Cause.CE = 1 (%0d)", gpr(16)[29:28]));
+                check(gpr(9)  == 32'hBFC0_0038, $sformatf("ctxsw: EPC = the ADD.S (%08h)", gpr(9)));
+                check(dmem[0] == 32'h4040_0000, $sformatf("ctxsw: thread A $f1 = 3.0 saved (%08h)", dmem[0]));
+                check(dmem[1] == 32'h40A0_0000, $sformatf("ctxsw: thread A $f2 = 5.0 saved (%08h)", dmem[1]));
+                check(dmem[2] == 32'h0000_0040, $sformatf("ctxsw: thread A FCSR = Flags.V saved (%08h)", dmem[2]));
+                check(gpr(11) == 32'h3F80_0001, $sformatf("ctxsw: ADD.S on B's state, 1.0 + 2^-24 toward +inf (%08h)", gpr(11)));
+                check(gpr(12) == 32'h0000_1006, $sformatf("ctxsw: FCSR = B's RM, Cause.I, Flags.I only (%08h)", gpr(12)));
+                check(gpr(6)  == 32'h66,        $sformatf("ctxsw: thread B continues (a2 = %08h)", gpr(6)));
+                check(fp_hold_cycles == 24,     $sformatf("ctxsw: the ADD.S ran once, after the switch (%0d)", fp_hold_cycles));
+            end
+            28: begin
+                automatic logic [31:0] f [32];
+                foreach (f[i]) f[i] = u_dut.u_coprocessor_1.fpr[i];
+                check(exc_count == 0,           $sformatf("fpu ops: no exception (%0d taken, Cause %08h)", exc_count, gpr(11)));
+                check(f[3] == 32'd2,            $sformatf("round.w.s: 2.5 -> 2, ties to even despite RM = +inf (%08h)", f[3]));
+                check(f[4] == 32'hFFFF_FFFE,    $sformatf("trunc.w.s: -2.75 -> -2 (%08h)", f[4]));
+                check(f[5] == 32'd3,            $sformatf("ceil.w.s: 2.5 -> 3 (%08h)", f[5]));
+                check(f[6] == 32'hFFFF_FFFD,    $sformatf("floor.w.s: -2.75 -> -3 (%08h)", f[6]));
+                check(gpr(16) == 32'h0000_1006, $sformatf("round..floor: FCSR = Cause.I, Flags.I, RM kept (%08h)", gpr(16)));
+                check(f[7]  == 32'h4020_0000,   $sformatf("movt.s cc1 (FCC1 = 1): moves (%08h)", f[7]));
+                check(f[8]  == 32'h3F80_0000,   $sformatf("movf.s cc1 (FCC1 = 1): does not move (%08h)", f[8]));
+                check(f[9]  == 32'h4020_0000,   $sformatf("movf.s cc0 (FCC0 = 0): moves (%08h)", f[9]));
+                check(f[10] == 32'hC030_0000,   $sformatf("movz.s rt = zero: moves (%08h)", f[10]));
+                check(f[11] == 32'h3F80_0000,   $sformatf("movn.s rt = zero: does not move (%08h)", f[11]));
+                check(f[12] == 32'hC030_0000,   $sformatf("movn.s rt = 5 forwarded from EX: moves (%08h)", f[12]));
+                check(f[13] == 32'h3F80_0000,   $sformatf("movz.s rt = 5 forwarded from WB: does not move (%08h)", f[13]));
+                check(f[14] == 32'h3F80_0000,   $sformatf("movn.s rt = 0 forwarded from EX: does not move (%08h)", f[14]));
+                check(gpr(17) == 32'h0200_1006, $sformatf("moves: FCSR unchanged but FCC1 (%08h)", gpr(17)));
+                check(f[16] == 32'h7FFF_FFFF,   $sformatf("floor.w.s 3.0e9: saturates (%08h)", f[16]));
+                check(gpr(18) == 32'h0201_0046, $sformatf("floor.w.s 3.0e9: Cause = V, Flags V | I (%08h)", gpr(18)));
+                check(fp_hold_cycles == 5 * 24, $sformatf("round..floor: 5 operations held in EX like CVT.W.S (%0d)", fp_hold_cycles));
+                check(gpr(19) == 32'h1234_5678, $sformatf("FR = 0: mfhc1 $f20 reads $f21 (%08h)", gpr(19)));
+                check(gpr(20) == 32'h2440_0000, $sformatf("Status reads FR = 1 back (%08h)", gpr(20)));
+                check(gpr(21) == 32'h9ABC_DEF0, $sformatf("FR = 1: mfhc1 $f20 reads its high lane (%08h)", gpr(21)));
+                check(u_dut.u_coprocessor_1.fpr_hi[20] == 32'h9ABC_DEF0, $sformatf("FR = 1: mthc1 wrote $f20's high lane (%08h)", u_dut.u_coprocessor_1.fpr_hi[20]));
+                check(gpr(22) == 32'h1234_5678 && u_dut.u_coprocessor_1.fpr_hi[21] == 32'h0,
+                      $sformatf("FR = 0: mthc1 $f20 wrote $f21, no high lane (%08h, hi %08h)", gpr(22), u_dut.u_coprocessor_1.fpr_hi[21]));
+                check(gpr(23) == 32'h0051_0000, $sformatf("FIR = F64 | W | S (%08h)", gpr(23)));
+            end
+            29: begin
+                check(exc_count == 0,           $sformatf("no FPU: no exception (%0d)", exc_count));
+                check(gpr(18) == 32'h2040_0000, $sformatf("no FPU: Status.FR stays 0 (%08h)", gpr(18)));
             end
             23: begin
                 check(gpr(17)[0] == 1'b1,       $sformatf("FPU: Config1.FP = 1 (Config1 %08h)", gpr(17)));
@@ -717,7 +876,7 @@ module mips32_1_exception_env #(parameter int TEST = 0) (
 endmodule
 
 module mips32_1_exception_tb;
-    localparam int N = 27;
+    localparam int N = 30;
     logic [N-1:0] done;
     int           pass [N];
     int           fail [N];
@@ -749,6 +908,9 @@ module mips32_1_exception_tb;
     mips32_1_exception_env #(.TEST(24)) u_env_fpu_cvt     (done[24], pass[24], fail[24]);
     mips32_1_exception_env #(.TEST(25)) u_env_fpu_unimp   (done[25], pass[25], fail[25]);
     mips32_1_exception_env #(.TEST(26)) u_env_fpu_trap    (done[26], pass[26], fail[26]);
+    mips32_1_exception_env #(.TEST(27)) u_env_fpu_ctxsw   (done[27], pass[27], fail[27]);
+    mips32_1_exception_env #(.TEST(28)) u_env_fpu_ops     (done[28], pass[28], fail[28]);
+    mips32_1_exception_env #(.TEST(29)) u_env_no_fpu_fr   (done[29], pass[29], fail[29]);
 
     initial begin
         wait (&done);

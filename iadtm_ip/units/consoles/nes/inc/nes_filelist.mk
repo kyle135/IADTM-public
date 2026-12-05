@@ -15,7 +15,7 @@ NES_DIRECTORY       := $(abspath $(MAKEFILE_DIRECTORY)/..)
 # nes_oam_dma/nes_fpga_rom are NOT included here: their DUT pulls in
 # nes_cpu_map.sv -> nes_cart.sv, which needs a generated hdl/nes_cart_data.svh
 # and hdl/nes_prg_data.hex (produced by `make nes_rom` from a board target's
-# Makefile, e.g. iadtm_fpga/xilinx/cmod_a7_xc7a35t/nes) before it will elaborate.
+# Makefile, e.g. iadtm_fpga/altera/cyclone_iv/qmtech_ep4cgx150/nes) before it will elaborate.
 NES_TOPS := \
 	nes_2c02_timing \
 	nes_2c02_framebuffer \

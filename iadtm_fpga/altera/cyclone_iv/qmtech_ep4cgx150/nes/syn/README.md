@@ -50,7 +50,7 @@ The wrapper already connects:
 
 The board Makefile has no `verilator_lint` target. The Verilator simulation runs
 through `make nes_sim` (and the `nes_level_*` and `nes_*_check` gates) from
-`iadtm_fpga/xilinx/cmod_a7_xc7a35t/nes`.
+`iadtm_fpga/altera/cyclone_iv/qmtech_ep4cgx150/nes`.
 
 ## ROM Manifest
 

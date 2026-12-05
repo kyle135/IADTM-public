@@ -11,7 +11,7 @@
 # the two "VADJ" IOSTANDARD lines below to LVCMOS25 or LVCMOS33 to match.
 #
 # Zynq configures the PL through the PS, so the CFGBVS / CONFIG_VOLTAGE properties
-# that the Cmod A7 XDC sets do not apply to this part.
+# that 7-series XDCs usually set do not apply to this part.
 
 ## Clock: 100 MHz GCLK oscillator (bank 13, IO_L12P_T1_MRCC_13)
 set_property -dict { PACKAGE_PIN Y9   IOSTANDARD LVCMOS33 } [get_ports { i_clk_100 }]

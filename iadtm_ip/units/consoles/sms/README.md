@@ -7,9 +7,8 @@
 **Platforms:** Hardware Verified on the ML505
 ([`ml505_xc5vlx50t/sms`](../../../../iadtm_fpga/xilinx/ml505_xc5vlx50t/sms/README.md),
 2026-12-01). The RZRD Cyclone IV EP4CE6 Quartus project in
-`iadtm_fpga/xilinx/cmod_a7_xc7a35t/sms` last completed `make bit` on 2026-07-04,
-before the 2026-11-07 Z80 rework (`HW-008`). The SMS is not
-ported to the Cmod A7 (`HW-027`), and the installed Basys 2 (XC3S100E) has no
+`iadtm_fpga/altera/cyclone_iv/qmtech_ep4cgx150/sms` last completed `make bit` on 2026-07-04,
+before the 2026-11-07 Z80 rework (`HW-008`). The installed Basys 2 (XC3S100E) has no
 console targets (`VER-003`). See the
 [console status](../CATEGORY.md#console-status).
 
@@ -32,10 +31,8 @@ The P2 mapping is Rev A and remains unverified against this specific unit; see
 [`P2_VGA_SD_Module_Pinout.md`](../../../../iadtm_fpga/altera/cyclone_iv/rzrd_ep4ce6/doc/P2_VGA_SD_Module_Pinout.md) before
 first power-up.
 
-No Makefile builds the Basys 2 wrapper (`hdl/basys2_top.sv`). The parent
-directory `iadtm_fpga/xilinx/cmod_a7_xc7a35t` builds only TG16;
-`make TARGET=sms bit` there stops with an error (`HW-027`). The board Makefile
-in `iadtm_fpga/xilinx/cmod_a7_xc7a35t/sms` runs the EP4CE6 Quartus and
+No Makefile builds the Basys 2 wrapper (`hdl/basys2_top.sv`). The board Makefile
+in `iadtm_fpga/altera/cyclone_iv/qmtech_ep4cgx150/sms` runs the EP4CE6 Quartus and
 Verilator flows.
 
 The board's expansion-header pinout (previously kept here) now lives in
@@ -85,14 +82,14 @@ sudo apt-get update && sudo apt-get install -y \
 2. Run map-level simulation smoke test:
 
 ```bash
-cd iadtm_fpga/xilinx/cmod_a7_xc7a35t/sms
+cd iadtm_fpga/altera/cyclone_iv/qmtech_ep4cgx150/sms
 make verilator_sim_map
 ```
 
 3. Run top-level simulation with a Sega Master System ROM:
 
 ```bash
-cd iadtm_fpga/xilinx/cmod_a7_xc7a35t/sms
+cd iadtm_fpga/altera/cyclone_iv/qmtech_ep4cgx150/sms
 make verilator_sim_top_sms SMS_ROM=/path/to/rom.sms
 ```
 
@@ -102,7 +99,7 @@ This converts `.sms` to `sw/out/sms_rom.hex` and runs `sms_fpga_top_tb` with
 4. Run top-level simulation with VCD waveform capture:
 
 ```bash
-cd iadtm_fpga/xilinx/cmod_a7_xc7a35t/sms
+cd iadtm_fpga/altera/cyclone_iv/qmtech_ep4cgx150/sms
 make verilator_sim_top_sms_vcd SMS_ROM=/path/to/rom.sms
 gtkwave sms_fpga_top_tb.vcd
 ```
@@ -110,7 +107,7 @@ gtkwave sms_fpga_top_tb.vcd
 5. Run full Quartus build:
 
 ```bash
-cd iadtm_fpga/xilinx/cmod_a7_xc7a35t/sms
+cd iadtm_fpga/altera/cyclone_iv/qmtech_ep4cgx150/sms
 make bit
 ```
 
@@ -289,7 +286,7 @@ visible motion and targeted sprite-status correctness checks.
 
 ### Main verification targets
 
-Run from `iadtm_fpga/xilinx/cmod_a7_xc7a35t/sms`:
+Run from `iadtm_fpga/altera/cyclone_iv/qmtech_ep4cgx150/sms`:
 
 ```bash
 make verilator_check_bg
@@ -387,7 +384,7 @@ This unit (`iadtm_ip/units/consoles/sms`) holds the board-independent SMS core:
 	- `out/` — generated hex and VCD output (gitignored)
 	- `README.md` ✓
 
-Board directory (`iadtm_fpga/xilinx/cmod_a7_xc7a35t/sms`):
+Board directory (`iadtm_fpga/altera/cyclone_iv/qmtech_ep4cgx150/sms`):
 
 - `hdl/basys2_top.sv` — Basys 2 XC3S250E pin-level top wrapper around `sms`
 - `syn/`

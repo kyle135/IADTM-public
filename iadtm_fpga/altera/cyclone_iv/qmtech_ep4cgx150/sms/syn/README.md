@@ -17,7 +17,7 @@ System bring-up target.
 
 ## Build Entry
 
-From `iadtm_fpga/xilinx/cmod_a7_xc7a35t/sms`:
+From `iadtm_fpga/altera/cyclone_iv/qmtech_ep4cgx150/sms`:
 
 ```bash
 make bit

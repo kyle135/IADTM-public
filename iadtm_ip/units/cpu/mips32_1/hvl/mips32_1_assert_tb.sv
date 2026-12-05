@@ -144,7 +144,9 @@ module mips32_1_assert_tb;
     begin
         case_fail_start = fail_count;
 
-        // Hold EX-stage CP1 controls while we drive directed writes/reads.
+        // Hold EX-stage CP1 controls while we drive directed writes/reads. Status.FR = 1
+        // (64-bit FPRs): MTHC1/MFHC1 use the high lane of FPR[fs].
+        force u_dut.cp0_status_fr  = 1'b1;
         force u_dut.ex_cp1_en      = 1'b1;
         force u_dut.ex_cp1_we      = 1'b0;
         force u_dut.ex_cp1_hi_we   = 1'b0;
@@ -193,6 +195,29 @@ module mips32_1_assert_tb;
             fail_count++;
         end
 
+        // Status.FR = 0 (even/odd pairs): MTHC1 $f6 writes FPR[7], MFHC1 $f6 reads it, and
+        // the high lane of FPR[6] and FPR[7] is not touched.
+        force u_dut.cp0_status_fr = 1'b0;
+        force u_dut.ex_cp1_adr    = 5'd6;
+        force u_dut.ex_cp1_wdata  = 32'h5566_7788;
+        force u_dut.ex_cp1_hi_we  = 1'b1;
+        @(posedge i_clk);
+        #1step;
+        force u_dut.ex_cp1_hi_we   = 1'b0;
+        force u_dut.ex_cp1_hi_read = 1'b1;
+        #1step;
+        if (u_dut.cp1_rdata !== 32'h5566_7788 || u_dut.u_coprocessor_1.fpr[7] !== 32'h5566_7788) begin
+            $display("[mips32_1_assert_tb] FAIL: FR=0 MTHC1/MFHC1 $f6 -> FPR[7] (read 0x%08x, FPR[7] 0x%08x)",
+                     u_dut.cp1_rdata, u_dut.u_coprocessor_1.fpr[7]);
+            fail_count++;
+        end
+        if (u_dut.u_coprocessor_1.fpr_hi[7] !== 32'hAABB_CCDD || u_dut.u_coprocessor_1.fpr_hi[6] !== 32'h0) begin
+            $display("[mips32_1_assert_tb] FAIL: FR=0 MTHC1 wrote a high lane (hi[6] 0x%08x, hi[7] 0x%08x)",
+                     u_dut.u_coprocessor_1.fpr_hi[6], u_dut.u_coprocessor_1.fpr_hi[7]);
+            fail_count++;
+        end
+
+        release u_dut.cp0_status_fr;
         release u_dut.ex_cp1_wdata;
         release u_dut.ex_cp1_adr;
         release u_dut.ex_cp1_hi_read;
@@ -201,7 +226,7 @@ module mips32_1_assert_tb;
         release u_dut.ex_cp1_en;
 
         if (fail_count == case_fail_start)
-            $display("[mips32_1_assert_tb] PASS: MFHC1/MTHC1 upper-half semantics");
+            $display("[mips32_1_assert_tb] PASS: MFHC1/MTHC1 upper-half semantics (FR = 1 and FR = 0)");
     end
     endtask
 

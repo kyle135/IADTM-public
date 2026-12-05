@@ -19,7 +19,7 @@ module da3_wavegen (
     input  wire [7:0] sw,
     input  wire       btn1,          // hold: mid-scale
     input  wire       btn2,          // hold: full-scale
-    // PmodDA3 on JB
+    // PmodDA3 on JD
     output reg        da_cs_n  = 1'b1,
     output reg        da_din   = 1'b0,
     output wire       da_ldac_n,

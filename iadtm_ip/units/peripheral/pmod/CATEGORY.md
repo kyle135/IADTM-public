@@ -19,7 +19,7 @@ hardware results.
 
 | Unit | Add-on module | Header (Basys 2 unless noted) |
 | --- | --- | --- |
-| [`digilent_da3_wavegen`](digilent_da3_wavegen/README.md) | Digilent PmodDA3 (AD5541A 16-bit DAC) | JB (plugs in) |
+| [`digilent_da3_wavegen`](digilent_da3_wavegen/README.md) | Digilent PmodDA3 (AD5541A 16-bit DAC) | JD (plugs in) |
 | [`iCESugar_sd_reader`](iCESugar_sd_reader/README.md) | iCESugar PMOD-SDCARD (SD card in SPI mode, read only) | JD1-JD4 |
 | [`iCESugar_ethernet`](iCESugar_ethernet/README.md) 🔌 | iCESugar PMOD-Ethernet v1.0 (RJ45 jack with magnetics, no PHY), a 12-pin Pmod; 10BASE-T from FPGA pins on the `ethernet` MAC, ZedBoard only | ZedBoard: JB |
 | [`iCESugar_microphone`](iCESugar_microphone/README.md) 🔌 | MuseLab PMOD-Microphone v1.0 (MSM261S4030H0R, I2S), a 12-pin Pmod | JD (signal row), JC (power row, optional) |
@@ -39,8 +39,7 @@ Schematics for modules that have no unit of their own yet are in [`doc/`](doc/):
 VGA module the QMTECH EP4CGX150 carrier uses). Each unit keeps its own module's
 documents in its `doc/` folder.
 
-On the Basys 2, `sd_reader` and `iCESugar_microphone` both use JD.
+On the Basys 2, `da3_wavegen`, `sd_reader` and `iCESugar_microphone` all use JD.
 `digilent_oledrgb`, `digilent_kypd`, `iCESugar_led8`, `sipeed_led8`, `sipeed_dtx2` and
-`sipeed_dvi` all use JA and JB (with the same jumper wiring), so they overlap each other
-and `da3_wavegen`. To wire two of them at once, move one to a free header and edit its
-UCF.
+`sipeed_dvi` all use JA and JB (with the same jumper wiring), so they overlap each other.
+To wire two of them at once, move one to a free header and edit its UCF.

@@ -443,14 +443,17 @@ passes its 4 KB direct-mapped caches with 16-byte lines ({2, 3, 0}, and no D-cac
 `DCACHE_ENABLE = 0`).
 
 **CP1 — Floating-Point Coprocessor.** 32 floating-point registers (FPRs F0–F31) plus two CP1
-control registers: the read-only FIR (`0x0000_2600`, reporting S/D/W capability) at address 0,
+control registers: the read-only FIR (`0x0051_0000`: F64, W and S; no D) at address 0,
 and the read-write FCSR (FCC condition codes, FS flush-to-zero, Cause/Enable/Flags exception
 fields, and RM rounding mode) at address 31. MFC1/MTC1 access FPRs; CFC1/CTC1 access the
 control registers. Both paths are decoded in the RD stage, registered through
 `ex_cp1_{mfc,we}` / `ex_cp1_ctrl_{mfc,we}` pipeline registers, and resolved in the WB mux.
-The FP arithmetic (`ADD.S` to `DIV.S`, `SQRT.S`, `CVT.W.S`/`CVT.S.W`, rounded in FCSR.RM) is
-held in EX for the FPU latency; an enabled FP exception, or an S/W-format funct CP1 does not
-implement (FCSR.Cause.E), is taken as FPE. See the
+The FP arithmetic (`ADD.S` to `DIV.S`, `SQRT.S`, `CVT.W.S`/`CVT.S.W`, rounded in FCSR.RM, and
+`ROUND`/`TRUNC`/`CEIL`/`FLOOR.W.S` in their own modes) is held in EX for the FPU latency;
+`MOV`/`NEG`/`ABS.S` and the conditional moves `MOVF`/`MOVT`/`MOVZ`/`MOVN.S` take one cycle. An
+enabled FP exception, or an S/W-format funct CP1 does not implement (FCSR.Cause.E), is taken as
+FPE. Status.FR (writable only with an FPU) selects where `MTHC1`/`MFHC1` go: the high lane of
+FPR[fs] (FR = 1) or FPR[fs | 1] (FR = 0, the reset value). See the
 [coprocessor_1 README](coprocessor_1/README.md).
 
 ### 3.5 Memory Management Unit
@@ -1054,6 +1057,10 @@ conditional moves are listed here too; `alu_logical` executes them (`BUG-039`, 2
 | `CTC1` | `CP1ctrl[fs] ← rt` | Writes a GPR into a CP1 control register (FCSR). | Yes | Yes | `mips32_1.sv` rd_is_ctc1 + `coprocessor_1`; `mips32_1_sequence_coprocessor` (CTC1 $7,FCSR) |
 | `MOVN` | `if rt!=0: rd ← rs` | GPR conditional move (non-zero). | Yes | Yes | `alu_logical`; `alu` UVM `alu_sequence_move`; `mips32_1_exception_tb` T6; `mips32_1_sequence_opcode_sweep` |
 | `MOVZ` | `if rt==0: rd ← rs` | GPR conditional move (zero). | Yes | Yes | `alu_logical`; `alu` UVM `alu_sequence_move`; `mips32_1_exception_tb` T6; `mips32_1_sequence_opcode_sweep` |
+| `MTHC1` / `MFHC1` | `FPRhi[fs] ↔ rt` (FR = 1), `FPR[fs\|1] ↔ rt` (FR = 0) | Upper word of a 64-bit FP value. | Yes | Yes | `coprocessor_1` `cp1_fr`; `mips32_1_assert_tb` `check_mfhc1_mthc1`; `mips32_1_exception_tb` T28 |
+| `MOVF.S` / `MOVT.S` | `if FCC[cc]==tf: fd ← fs` | FP conditional move on a condition code. | Yes | Yes | `coprocessor_1` `FP_MOVC`; `mips32_1_exception_tb` T28 |
+| `MOVZ.S` / `MOVN.S` | `if rt==0 / rt!=0: fd ← fs` | FP conditional move on a GPR (forwarded). | Yes | Yes | `coprocessor_1` `FP_MOVC`; `mips32_1_exception_tb` T28 |
+| `ROUND`/`TRUNC`/`CEIL`/`FLOOR.W.S` | `fd ← int32(fs)` in RN/RZ/RP/RM | Float to word in a fixed rounding mode (FCSR.RM ignored). | Yes | Yes | `coprocessor_1` `FP_RND_WS` + `fp_convert`; `mips32_1_exception_tb` T28 |
 
 #### TLB Management
 CP0 software-managed TLB writes. The TLB-write path is exercised by opcode sweep.
@@ -1447,6 +1454,7 @@ after `git commit`.
 
 | Rev | Date | Commit | Summary | Resolved Issues |
 | --- | ---- | ------ | ------- | --------------- |
+| 7.29 | 2026-12-05 | _pending_ | **`cpu/fpu_integration`: `ROUND`/`TRUNC`/`CEIL`/`FLOOR.W.S`, `MOVF`/`MOVT`/`MOVZ`/`MOVN.S`, Status.FR; FIR corrected.** (1) Funct 0x0C-0x0F decode as `FP_RND_WS`: CVT.W.S through `fp_convert` with the mode in funct[1:0] (RN, RZ, RP, RM) instead of FCSR.RM; same latency, Invalid and Inexact. (2) Funct 0x11-0x13 decode as `FP_MOVC`: a one-cycle MOV.S that writes only when FCC[cc] = tf (MOVF/MOVT) or the forwarded GPR[rt] is zero / non-zero (MOVZ/MOVN); FCSR is unchanged. Both used to trap with Cause.E. (3) CP0 Status.FR (bit 26) is writable when `FPU_ENABLE = 1` and reads 0 otherwise; `cp0_status_fr` drives `coprocessor_1.cp1_fr`. With FR = 1 MTHC1/MFHC1 use the high lane of FPR[fs] (the old behaviour); with FR = 0, the reset value, they use FPR[fs \| 1]. (4) FIR read `0x0000_2600`, its S, D and W bits at 9, 10 and 13; MIPS32r2 (and Linux's `MIPS_FPIR_*`) put them at 16, 17 and 20, so software saw ProcessorID 0x26 and no single precision. FIR is now `0x0051_0000` (F64, W, S; D = 0 until `.D` exists). `mips32_1_exception_tb`: new tests 28 (`FPU_OPS`) and 29 (`NO_FPU_FR`), test 25 now uses CVT.D.S; 194 checks pass. `mips32_1_assert_tb`'s MTHC1/MFHC1 check forces FR = 1 and adds an FR = 0 pair check. | |
 | 7.28 | 2026-11-30 | _pending_ | **`BUG-066` (rest): `SQRT.S`, `CVT.W.S` and `CVT.S.W` round in FCSR.RM; FCSR.Cause.I and .E; FPE taken correctly.** (1) `fp_sqrt` is correctly rounded (26 root bits and the remainder as sticky) and takes denormal operands, which it flushed to zero; `fp_convert` rounds CVT.W.S to an integer and CVT.S.W to 24 bits in RM, and -2^31 converts without Invalid. (2) Inexact comes from the `floating_point` units, `fp_sqrt` and `fp_convert` into Cause.I and Flags.I. (3) The decoder sent every S/W-format funct it did not know (ROUND/TRUNC/CEIL/FLOOR.W.S, CVT.D.S, MOVZ/MOVN, RECIP, RSQRT, W-format ops other than CVT.S.W) to ADD.S, which wrote fs + ft to fd; they now decode as `FP_UNIMP`: Cause = E and FPE, nothing written. (4) `cp1_fp_except` compared Cause[V:U] with Enable one bit apart (V met the Z enable) and fired on the op's first EX cycle, before the multicycle flags settled and before Cause was written; it now fires on the last cycle, with Cause written and Flags and FPR[fd] unchanged. `mips32_1_exception_tb`: test 24 (`FPU_CVT`) updated for round to nearest and extended with RM = +inf and `SQRT.S`; new tests 25 (`FPU_UNIMP`) and 26 (`FPU_TRAP`). Not yet run. | |
 | 7.27 | 2026-11-29 | `ee4e3ce3` | **`BUG-060`: CVT.W.S and CVT.S.W are multi-cycle; CVT.W.S gave results 2^23 too large; the conversions no longer report MUL.S/SUB.S flags.** (1) The conversions move to `coprocessor_1/hdl/fp_convert.sv` (`u_fp_convert`) and are issued as arithmetic ops, held in EX for `FPU_LATENCY` cycles like ADD.S; their one-cycle path (about 58.6 ns on the EP4CGX75 -7) held the GX75 CPU at 12.5 MHz. MOV.S/NEG.S/ABS.S stay single-cycle. The GX75 SDC and the ML505 UCF give paths through `u_fp_convert` the FPU's multicycle allowance (the GX150 SDC already covers every path from the FPRs). (2) CVT.W.S shifted the implicit 1 to bit 23 + exponent instead of bit exponent, so every in-range result was 2^23 too large (3.14159 gave `0x01921FB6`); now 3. (3) The `floating_point` tree's flags count only for its own op codes: MOV/CVT.W.S/CVT.S.W share op[2:0] with ADD/SUB/MUL and picked up their flags on fs and ft (CVT.S.W of `0x7FFFFFFF`, a NaN as a single, set Cause.V). `mips32_1_exception_tb` test 24 (`FPU_CVT`) checks all three; 139 checks pass. | `BUG-060` |
 | 7.26 | 2026-11-28 | `11b9bb2b` | **`FPU_ENABLE` parameter (default 1).** With 0, every CP1 encoding (COP1, LWC1/SWC1/LDC1/SDC1, COP1X, MOVCI) raises Coprocessor Unusable with CE = 1 whatever Status.CU1 holds, Config1.FP reads 0, and the CP1 outputs are tied off so synthesis removes `u_coprocessor_1` (13,245 of 24,041 LEs on the EP4CGX75). The instance is always present under the same name, so constraints on its datapath still match when it is enabled. `mips32_1_exception_tb` T22/T23 check both builds. |

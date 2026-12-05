@@ -27,7 +27,7 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 CONSOLE = HERE.parent.parent
 REPO_ROOT = CONSOLE.parents[3]
-BOARD = REPO_ROOT / "iadtm_fpga" / "xilinx" / "cmod_a7_xc7a35t" / "nes"
+BOARD = REPO_ROOT / "iadtm_fpga" / "altera" / "cyclone_iv" / "qmtech_ep4cgx150" / "nes"
 OUT = HERE.parent / "out" / "public"
 
 LOG_LINE = re.compile(

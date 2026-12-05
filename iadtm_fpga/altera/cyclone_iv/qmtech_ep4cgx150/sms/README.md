@@ -1,19 +1,19 @@
-# SMS — Board Directory Under the Cmod A7 Tree
+# SMS — Board Directory Under the QMTECH EP4CGX150 Tree
 
 > **Repository tracker:** Task status, category, and priority are maintained in the
-> [central issue index](../../../../ISSUES.md).
+> [central issue index](../../../../../ISSUES.md).
 
 This directory holds the board-level simulation flow and an RZRD EP4CE6
 Quartus project for the shared SMS core in
-[`iadtm_ip/units/consoles/sms`](../../../../iadtm_ip/units/consoles/sms/README.md) —
+[`iadtm_ip/units/consoles/sms`](../../../../../iadtm_ip/units/consoles/sms/README.md) —
 see that README for the console implementation, design docs, ROM tooling, and
 verification status.
 
-It sits under the Cmod A7 tree, but the SMS is not ported to the Cmod A7:
-there is no Cmod A7 wrapper, and `make TARGET=sms bit` in the parent directory
-stops with an error (`HW-027`). The EP4CE6 project last completed `make bit`
+It sits under the QMTECH EP4CGX150 tree (moved from the retired Cmod A7 tree on
+2026-12-05), but there is no EP4CGX150 SMS wrapper yet: the Quartus project in
+`syn/` still targets the RZRD EP4CE6. The EP4CE6 project last completed `make bit`
 on 2026-07-04, before the Z80 rework of 2026-11-07 (`HW-008`). The SMS runs on
-the [ML505](../../ml505_xc5vlx50t/sms/README.md).
+the [ML505](../../../../xilinx/ml505_xc5vlx50t/sms/README.md).
 
 ## What lives here
 
@@ -34,7 +34,7 @@ the [ML505](../../ml505_xc5vlx50t/sms/README.md).
 ## Quick start
 
 ```bash
-cd iadtm_fpga/xilinx/cmod_a7_xc7a35t/sms
+cd iadtm_fpga/altera/cyclone_iv/qmtech_ep4cgx150/sms
 make verilator_sim_map                          # map-level smoke test
 make verilator_sim_top_sms SMS_ROM=/path/to/rom.sms
 make verilator_check_all                         # full checker regression

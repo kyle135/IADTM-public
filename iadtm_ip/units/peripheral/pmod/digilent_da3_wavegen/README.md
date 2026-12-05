@@ -17,7 +17,7 @@ simple SPI-style link, 250,000 times per second.
 | File | Purpose |
 |---|---|
 | `hdl/da3_wavegen.v` | Top module: phase accumulator, sine table, waveform select, DAC serial writer, 7-segment |
-| `syn/da3_wavegen_basys2.ucf` | Basys 2 pin constraints: clock, buttons, switches, PmodDA3 on JB, LEDs, 7-segment |
+| `syn/da3_wavegen_basys2.ucf` | Basys 2 pin constraints: clock, buttons, switches, PmodDA3 on JD, LEDs, 7-segment |
 | `inc/da3_wavegen_filelist.mk`, `Makefile` | Repository build entry point (`make xilinx_ise_synth`) |
 | `README.md` | This file |
 
@@ -31,52 +31,47 @@ simple SPI-style link, 250,000 times per second.
 
 ## Wiring
 
-The PmodDA3 is a standard 6-pin Pmod, so it plugs **directly into header JB**,
-with the components facing up and pin 1 lined up with JB1.
+The PmodDA3 is a standard 6-pin Pmod, so it plugs **directly into header JD**,
+with the components facing up and pin 1 lined up with JD1.
 
 ```
               PmodDA3 J1                        Basys 2
    ┌──────────────────────────────┐
-   │  1 ~CS    ◄──────────────────┼──────────── JB1  (C6)  da_cs_n
-   │  2 DIN    ◄──────────────────┼──────────── JB2  (B6)  da_din
-   │  3 ~LDAC  ◄──────────────────┼──────────── JB3  (C5)  da_ldac_n
-   │  4 SCLK   ◄──────────────────┼──────────── JB4  (B7)  da_sclk
-   │  5 GND    ───────────────────┼──────────── JB5  GND
-   │  6 VCC    ◄──────────────────┼──────────── JB6  3.3 V
+   │  1 ~CS    ◄──────────────────┼──────────── JD1  (C12)  da_cs_n
+   │  2 DIN    ◄──────────────────┼──────────── JD2  (A13)  da_din
+   │  3 ~LDAC  ◄──────────────────┼──────────── JD3  (C13)  da_ldac_n
+   │  4 SCLK   ◄──────────────────┼──────────── JD4  (D12)  da_sclk
+   │  5 GND    ───────────────────┼──────────── JD5  GND
+   │  6 VCC    ◄──────────────────┼──────────── JD6  3.3 V
    └──────────────────────────────┘
 
-   Plugs straight into JB. The output (0-2.5 V) is the SMA jack.
+   Plugs straight into JD. The output (0-2.5 V) is the SMA jack.
 ```
 
 ### Connection table
 
 | PmodDA3 pin | Signal | Basys 2 | FPGA pin | Verilog signal |
 |---|---|---|---|---|
-| 1 | ~CS (chip select, active low) | JB1 | **C6** | `da_cs_n` |
-| 2 | DIN (serial data) | JB2 | **B6** | `da_din` |
-| 3 | ~LDAC (load DAC, active low) | JB3 | **C5** ⚠️ | `da_ldac_n` |
-| 4 | SCLK (serial clock) | JB4 | **B7** | `da_sclk` |
-| 5 | GND | JB5 | — | — |
-| 6 | VCC | JB6 (3.3 V) | — | — |
+| 1 | ~CS (chip select, active low) | JD1 | **C12** | `da_cs_n` |
+| 2 | DIN (serial data) | JD2 | **A13** | `da_din` |
+| 3 | ~LDAC (load DAC, active low) | JD3 | **C13** | `da_ldac_n` |
+| 4 | SCLK (serial clock) | JD4 | **D12** | `da_sclk` |
+| 5 | GND | JD5 | — | — |
+| 6 | VCC | JD6 (3.3 V) | — | — |
 
-### ⚠️ About LDAC: A7 vs C5
+### LDAC pin
 
-The pin list this design started from put **LDAC_N on A7**. On the Basys 2,
-**A7 is pushbutton BTN3** and header **JB3 is C5** (see the repository's
-[`basys2.ucf`](../../../../../iadtm_fpga/xilinx/basys2_xc3s100e/basys2.ucf)). The other three pins (C6, B6, B7) are JB1, JB2
-and JB4, so the UCF uses **C5** for LDAC.
+The pin list this design started from put LDAC_N on A7, which is pushbutton
+BTN3 on the Basys 2. The module is now on JD, where JD3 is **C13** (see the
+repository's [`basys2.ucf`](../../../../../iadtm_fpga/xilinx/basys2_xc3s100e/basys2.ucf)).
+If LDAC is left unconnected the DAC output may not update.
 
-- If you plug the PmodDA3 into JB and constrain LDAC to A7, the DAC's LDAC pin
-  is left floating, and the output may not update.
-- If your board's documentation shows a different pin for JB3, change that one
-  line in `syn/da3_wavegen_basys2.ucf`.
-
-### Pmod JB header map
+### Pmod JD header map
 
 ```
    ┌───────┬───────┬───────┬───────┬───────┬───────┐
-   │  JB1  │  JB2  │  JB3  │  JB4  │  GND  │  VCC  │
-   │  C6   │  B6   │  C5   │  B7   │       │ 3.3V  │
+   │  JD1  │  JD2  │  JD3  │  JD4  │  GND  │  VCC  │
+   │  C12  │  A13  │  C13  │  D12  │       │ 3.3V  │
    │ ~CS   │ DIN   │ ~LDAC │ SCLK  │  GND  │  VCC  │
    └───────┴───────┴───────┴───────┴───────┴───────┘
      pin1    pin2    pin3    pin4    pin5    pin6

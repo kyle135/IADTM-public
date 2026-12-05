@@ -12,6 +12,7 @@
 `default_nettype none
 `include "nes_ext_prg.svh"
 `include "nes_cart_data.svh"
+`include "nes_mmc5.svh"
 module nes_cart #(
     parameter bit HAS_BATTERY = `NES_CART_HAS_BATTERY,
     parameter bit PRG_RAM_INIT = `NES_CART_PRG_RAM_INIT,
@@ -29,6 +30,12 @@ module nes_cart #(
     input  wire         i_cpu_wr,          // CPU write strobe
     input  wire  [7:0]  i_cpu_wdat,        // CPU write data bus
     input wire         i_ppu_a12,         // PPU pattern-fetch A12 for MMC3 IRQ clocking
+    input  wire         i_cpu_rd,          // CPU read cycle (MMC5 $5204 acknowledge)
+    input  wire  [8:0]  i_ppu_scanline,    // 2C02 scanline (MMC5 scanline IRQ)
+    input  wire         i_ppu_rendering,   // PPUMASK bit 3 or 4 (MMC5)
+    input  wire  [7:0]  i_exram_rdat,      // MMC5 ExRAM byte at i_cpu_adr[9:0]
+    output wire         o_exram_wr,        // MMC5: write i_cpu_wdat to ExRAM
+    output wire  [`NES_MMC5_W-1:0] o_mmc5, // MMC5 state bus (nes_mmc5.svh); 0 otherwise
     output logic [7:0]  o_cpu_rdat,        // CPU read data bus
     output logic        o_cpu_sel,         // 1 = cart claims this cycle's read data
     output logic [4:0]  o_chr_bank0,
@@ -82,6 +89,8 @@ module nes_cart #(
     logic [1:0] w_mapper4_mirror_mode;
     logic w_mapper4_active;
     logic w_mapper4_irq_n;
+    logic w_mmc5_sel;                                   // MMC5 drives this read
+    logic [7:0] w_mmc5_rdat;
 
     assign o_chr_bank0 = w_chr_bank0;
     assign o_chr_bank1 = w_chr_bank1;
@@ -106,7 +115,8 @@ module nes_cart #(
     assign w_prg_ram_sel = (i_cpu_adr >= 16'h6000) &&   // PRG RAM address range start
                            (i_cpu_adr <= 16'h7FFF);     // PRG RAM address range end
     assign w_prg_rom_sel = (i_cpu_adr >= 16'h8000);     // PRG ROM address range start
-    assign o_cpu_sel = w_prg_ram_sel || w_prg_rom_sel;  // CPU select signal, active when either PRG RAM or PRG ROM is selected
+    assign o_cpu_sel = (MAPPER_NUM == 5) ? w_mmc5_sel :  // MMC5 decodes $5000-$FFFF itself
+                       (w_prg_ram_sel || w_prg_rom_sel); // CPU select signal, active when either PRG RAM or PRG ROM is selected
 
 
     // The array is read in a continuous assignment: XST rejects a memory read
@@ -114,7 +124,9 @@ module nes_cart #(
     assign w_prg_ram_rdat = r_prg_ram[i_cpu_adr[12:0]];
 
     always_comb begin
-        if (w_prg_ram_sel)                              // Read from PRG RAM if selected
+        if (MAPPER_NUM == 5)                            // MMC5: its own RAM, ROM and registers
+            o_cpu_rdat = w_mmc5_rdat;
+        else if (w_prg_ram_sel)                         // Read from PRG RAM if selected
             o_cpu_rdat = w_prg_ram_rdat;                // Read data from the selected PRG RAM location
         else if (w_prg_rom_sel)                         // Read from PRG ROM if selected
             o_cpu_rdat = w_prg_rdat;                    // Read data from the selected PRG ROM location
@@ -164,6 +176,12 @@ module nes_cart #(
     // So that the NES was not memory limited by the base hardware, mappers were 
     // introduced to extend the addressable memory space.
     generate
+        if (MAPPER_NUM != 5) begin : g_no_mmc5
+            assign o_exram_wr  = 1'b0;
+            assign o_mmc5      = '0;
+            assign w_mmc5_sel  = 1'b0;
+            assign w_mmc5_rdat = 8'h00;
+        end
         if (MAPPER_NUM == 0) begin : g_mapper0
             assign w_chr_bank0 = 5'd0;
             assign w_chr_bank1 = 5'd0;
@@ -315,6 +333,38 @@ module nes_cart #(
             assign w_mapper4_chr_bank4_1k = 8'd0;
             assign w_mapper4_chr_bank5_1k = 8'd0;
             assign w_mapper4_chr_2k_mode = 1'b0;
+        end else if (MAPPER_NUM == 5) begin : g_mapper5
+            nes_mapper5 u_mapper (
+                .i_clk          ( i_clk           ),
+                .i_rst_n        ( i_rst_n         ),
+                .i_cpu_adr      ( i_cpu_adr       ),
+                .i_cpu_wr       ( i_cpu_wr        ),
+                .i_cpu_rd       ( i_cpu_rd        ),
+                .i_cpu_wdat     ( i_cpu_wdat      ),
+                .o_cpu_rdat     ( w_mmc5_rdat     ),
+                .o_cpu_sel      ( w_mmc5_sel      ),
+                .i_ppu_scanline ( i_ppu_scanline  ),
+                .i_ppu_rendering( i_ppu_rendering ),
+                .i_exram_rdat   ( i_exram_rdat    ),
+                .o_exram_wr     ( o_exram_wr      ),
+                .o_mmc5         ( o_mmc5          ),
+                .o_irq_n        ( w_mapper4_irq_n ) `NES_EXT_PRG_CONN);
+            assign w_prg_rdat = 8'h00;
+            assign w_chr_bank0 = 5'd0;
+            assign w_chr_bank1 = 5'd0;
+            assign w_mirror_mode = 2'b00;
+            assign w_mapper1_active = 1'b0;
+            assign w_chr_4k_mode = 1'b0;
+            assign w_mapper3_chr_bank = 5'd0;
+            assign w_mapper3_active = 1'b0;
+            assign w_mapper4_active = 1'b0;
+            assign w_mapper4_chr_bank0_2k = 8'd0;
+            assign w_mapper4_chr_bank1_2k = 8'd0;
+            assign w_mapper4_chr_bank2_1k = 8'd0;
+            assign w_mapper4_chr_bank3_1k = 8'd0;
+            assign w_mapper4_chr_bank4_1k = 8'd0;
+            assign w_mapper4_chr_bank5_1k = 8'd0;
+            assign w_mapper4_chr_2k_mode = 1'b0;
         end else begin : g_unsupported_mapper
             assign w_chr_bank0 = 5'd0;
             assign w_chr_bank1 = 5'd0;
@@ -336,7 +386,7 @@ module nes_cart #(
             assign w_mapper4_chr_2k_mode = 1'b0;
                         assign w_mapper4_irq_n = 1'b1;
             initial begin
-                $fatal(1, "nes_cart: unsupported NES_CART_MAPPER_NUM %0d (supported: 0,1,2,3,4,7)", MAPPER_NUM);
+                $fatal(1, "nes_cart: unsupported NES_CART_MAPPER_NUM %0d (supported: 0,1,2,3,4,5,7)", MAPPER_NUM);
             end
             assign w_prg_rdat = 8'h00;
         end

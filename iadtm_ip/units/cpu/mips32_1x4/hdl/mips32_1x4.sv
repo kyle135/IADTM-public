@@ -7,6 +7,7 @@
 //    - Instruction-bus AHB arbiter (4 cores → single i_* master port)
 //    - Data-bus AHB arbiter (4 cores → single d_* master port)
 //    - Private 4KB I-cache per core (reduces SDRAM contention)
+//    - Private CP1 (FPU) per core, selected by FPU_ENABLE; never shared or arbitrated
 //    - Shared boot ROM (64 KB @ 0x1FC0_0000)
 //    - Shared SDRAM controller window
 //    - Priority: CPU0 > CPU1 > CPU2 > CPU3 (staggered boot)
@@ -47,6 +48,11 @@ module mips32_1x4 #(
     // CORE_RUN after reset: bit n = 1 lets core n run from reset; a 0 holds it in reset until
     // core 0 releases it through mips32_1x4_irq_ctrl. Bit 0 is always 1.
     parameter logic [3:0] CORE_RUN_RESET = 4'b1111,
+    // Per-core FPU (cpu/fpu_integration): bit n = 1 gives core n its own CP1 (FPRs, FCSR
+    // and FP datapath); 0 builds core n with mips32_1 FPU_ENABLE = 0 (Config1.FP = 0, every
+    // CP1 encoding raises Coprocessor Unusable, CE = 1). CP1 is never shared between
+    // cores, so there is no FPU arbitration; software saves FP state per thread.
+    parameter logic [3:0] FPU_ENABLE = 4'b1111,
     // JTAG debug block (HW-017): 1 builds mips32_1x4_debug as a data-bus master behind the
     // dbg_* virtual JTAG node ports; 0 leaves it out (and the data arbiter at NUM_CORES)
     parameter bit DEBUG_ENABLE = 1'b0
@@ -201,6 +207,7 @@ module mips32_1x4 #(
                 .A(ADDR_BITS),
                 .D(DATA_BITS),
                 .CORE_ID(core_id),
+                .FPU_ENABLE(FPU_ENABLE[core_id]),
                 .LINE_PORT(1'b1),
                 .ICACHE_CFG(L1_CONFIG1),
                 .DCACHE_CFG(DCACHE_ENABLE ? L1_CONFIG1 : 9'd0)

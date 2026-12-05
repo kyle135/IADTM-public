@@ -11,7 +11,7 @@ is line-doubled to VGA (512 x 480 clocks of a 640 x 480-class mode) from the sam
 | Field | Value |
 | --- | --- |
 | Status | Simulation: every bench passes (14 in `make verilator_all`), and `Bonk's Adventure` reaches gameplay in `tg16_rom_tb` |
-| Boards | [ZedBoard](../../../../iadtm_fpga/xilinx/zedboard_xc7z020/tg16/README.md): **Hardware Verified** (2026-12-04) with `Bonk's Adventure`: picture and every pad input; sound Hardware Verified 2026-12-05. [Cmod A7-35T](../../../../iadtm_fpga/xilinx/cmod_a7_xc7a35t/tg16/README.md): wrapper only, never built |
+| Boards | [ZedBoard](../../../../iadtm_fpga/xilinx/zedboard_xc7z020/tg16/README.md): **Hardware Verified** (2026-12-04) with `Bonk's Adventure`: picture and every pad input; sound Hardware Verified 2026-12-05. |
 | Top level | [`hdl/tg16.sv`](hdl/tg16.sv) |
 | Clock | One 21.477 MHz clock from the board; memories read on its falling edge |
 | Not modelled | Sprite 0 collision (status bit 0 reads 0), HSR/VPR/VCR window placement, the six-button pad and multitap at the top level, CD-ROM, the SuperGrafx |
@@ -119,8 +119,6 @@ pauses. Its title music, recorded with `+WAV`, is in tune: the pitches found are
   TG16_ROM=<game.pce>` builds a HuCard of up to 384 KB into block RAM. With `Bonk's
   Adventure` (384 KB): 2,734 LUTs, 117.5 of 140 block RAM tiles, setup slack 6.1 ns; it
   plays on the board as in simulation.
-- [Cmod A7-35T](../../../../iadtm_fpga/xilinx/cmod_a7_xc7a35t/tg16/README.md): the test card,
-  2 bits a color on a Pmod; never built.
 
 ## Open items
 

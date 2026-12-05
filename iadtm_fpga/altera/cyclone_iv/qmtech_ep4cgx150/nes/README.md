@@ -1,18 +1,18 @@
-# NES — Board Directory Under the Cmod A7 Tree
+# NES — Board Directory Under the QMTECH EP4CGX150 Tree
 
 > **Repository tracker:** Task status, category, and priority are maintained in the
-> [central issue index](../../../../ISSUES.md).
+> [central issue index](../../../../../ISSUES.md).
 
 This directory holds the board-level simulation flow and an RZRD EP4CE6
 Quartus project for the shared NES core in
-[`iadtm_ip/units/consoles/nes`](../../../../iadtm_ip/units/consoles/nes/README.md) —
+[`iadtm_ip/units/consoles/nes`](../../../../../iadtm_ip/units/consoles/nes/README.md) —
 see that README for the console implementation, design docs, ROM tooling, and
 staged bring-up ladder (Levels A-Q, Gates R-W).
 
-It sits under the Cmod A7 tree, but the NES is not ported to the Cmod A7:
-there is no Cmod A7 wrapper, and `make TARGET=nes bit` in the parent directory
-stops with an error (`HW-027`). No NES board image builds from this directory
-(`HW-026`).
+It sits under the QMTECH EP4CGX150 tree (moved from the retired Cmod A7 tree on
+2026-12-05), but there is no EP4CGX150 NES wrapper yet: the Quartus project in
+`syn/` still targets the RZRD EP4CE6. No NES board image builds from this
+directory (`HW-026`).
 
 ## What lives here
 
@@ -29,7 +29,7 @@ stops with an error (`HW-027`). No NES board image builds from this directory
 ## Quick start
 
 ```bash
-cd iadtm_fpga/xilinx/cmod_a7_xc7a35t/nes
+cd iadtm_fpga/altera/cyclone_iv/qmtech_ep4cgx150/nes
 make nes_hello        # build the bundled hello-world ROM
 make nes_sim NES_ROM=/path/to/rom.nes
 make nes_ci NES_ROM=/path/to/rom.nes   # ROM validation + EP4CE6 Quartus compile

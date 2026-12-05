@@ -13,7 +13,7 @@ on:
   push:
     paths:
       - 'iadtm_ip/units/consoles/nes/**'
-      - 'iadtm_fpga/xilinx/cmod_a7_xc7a35t/nes/**'
+      - 'iadtm_fpga/altera/cyclone_iv/qmtech_ep4cgx150/nes/**'
       - 'iadtm_ip/units/cpu/mos_6502/hdl/**'
       - 'iadtm_ip/units/math/hdl/**'
       - 'iadtm_ip/units/math/fixed_point/**'
@@ -23,7 +23,7 @@ on:
   pull_request:
     paths:
       - 'iadtm_ip/units/consoles/nes/**'
-      - 'iadtm_fpga/xilinx/cmod_a7_xc7a35t/nes/**'
+      - 'iadtm_fpga/altera/cyclone_iv/qmtech_ep4cgx150/nes/**'
       - 'iadtm_ip/units/cpu/mos_6502/hdl/**'
       - 'iadtm_ip/units/math/hdl/**'
       - 'iadtm_ip/units/math/fixed_point/**'
@@ -75,7 +75,7 @@ jobs:
         run: make -C iadtm_ip/units/consoles/nes verilator_all nes_mapper4_check
 
       - name: NES board checks (Levels A-Q, Gates R-W, mappers, DMA, audio, cartridge)
-        run: make -C iadtm_fpga/xilinx/cmod_a7_xc7a35t/nes nes_sim_all
+        run: make -C iadtm_fpga/altera/cyclone_iv/qmtech_ep4cgx150/nes nes_sim_all
 
       - name: Tracked files unchanged
         run: |

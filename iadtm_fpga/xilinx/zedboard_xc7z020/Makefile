@@ -1,7 +1,6 @@
 #----------------------------------------------------------------------------------------
 # Avnet/Digilent ZedBoard (Zynq-7000 XC7Z020-1CLG484C): PL board shell, Vivado
-# non-project flow. Same layout as ../cmod_a7_xc7a35t (tcl/ scripts, one XDC) with
-# the image at the board root, as in ../ml505_xc5vlx50t. Vivado runs inside build/,
+# non-project flow: tcl/ scripts and one XDC, with the image at the board root, as in ../ml505_xc5vlx50t. Vivado runs inside build/,
 # so its .Xil/, logs and journals stay out of the source tree.
 #----------------------------------------------------------------------------------------
 SHELL      := /bin/bash

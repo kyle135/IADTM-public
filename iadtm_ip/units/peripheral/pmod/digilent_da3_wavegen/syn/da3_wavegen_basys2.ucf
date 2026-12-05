@@ -18,13 +18,11 @@ NET "sw<5>" LOC = "F3";
 NET "sw<6>" LOC = "E2";
 NET "sw<7>" LOC = "N3";
 
-# PmodDA3 plugged into header JB
-NET "da_cs_n"   LOC = "C6";   # JB1 -> DA3 pin 1 ~CS
-NET "da_din"    LOC = "B6";   # JB2 -> DA3 pin 2 DIN
-NET "da_ldac_n" LOC = "C5";   # JB3 -> DA3 pin 3 ~LDAC
-                              #   NOTE: not A7. On the Basys 2, A7 is BTN3 and
-                              #   JB3 is C5 (see README.md).
-NET "da_sclk"   LOC = "B7";   # JB4 -> DA3 pin 4 SCLK
+# PmodDA3 plugged into header JD
+NET "da_cs_n"   LOC = "C12";  # JD1 -> DA3 pin 1 ~CS
+NET "da_din"    LOC = "A13";  # JD2 -> DA3 pin 2 DIN
+NET "da_ldac_n" LOC = "C13";  # JD3 -> DA3 pin 3 ~LDAC
+NET "da_sclk"   LOC = "D12";  # JD4 -> DA3 pin 4 SCLK
 NET "da_cs_n"   SLEW = FAST;
 NET "da_din"    SLEW = FAST;
 NET "da_sclk"   SLEW = FAST;

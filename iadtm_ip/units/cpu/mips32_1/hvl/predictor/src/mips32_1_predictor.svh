@@ -964,7 +964,7 @@ class mips32_1_predictor extends uvm_subscriber #(mips32_1_sequence_item);
                     5'd0: write_gpr(rt, cp1_fpr[rd]);
                     5'd2: begin
                         if (rd == 5'd0)
-                            write_gpr(rt, 32'h0000_2600);   // FIR (coprocessor_1 CP1_FIR_VALUE)
+                            write_gpr(rt, coprocessor_1_hdl_pkg::CP1_FIR_VALUE);   // FIR
                         else
                             write_gpr(rt, cp1_fcsr);
                     end

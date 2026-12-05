@@ -297,6 +297,19 @@ run_check:
 	done
 	@test "$$(grep -c '^PASS: mips32_1x4_run_tb' run_check.log)" -eq $(words $(IRQ_CHECK_WAITS))
 
+# Per-core FPU (cpu/fpu_integration): FPU_ENABLE = 4'b0111, every core rounds 1/3 in its
+# own FCSR.RM at the same time; core 3 has no CP1 and takes Coprocessor Unusable
+fpu_check:
+	@rm -rf obj_dir_fpu_tb fpu_check.log
+	@CCACHE_DISABLE=1 $(VERILATOR) --binary --timing -Wno-fatal -Wno-lint -Wno-style -Wno-TIMESCALEMOD -Wno-MULTITOP -sv \
+	    --top-module mips32_1x4_fpu_tb $(addprefix -I,$(VERILOG_INCLUDE)) --Mdir obj_dir_fpu_tb -o sim \
+	    $(VERILOG_HDL_FILES) $(MIPS32_1X4_HVL_DIRECTORY)/mips32_1x4_fpu_tb.sv \
+	    > obj_dir_fpu_tb.log 2>&1 || { cat obj_dir_fpu_tb.log; exit 1; }
+	@for w in $(IRQ_CHECK_WAITS); do \
+		./obj_dir_fpu_tb/sim +WAITS=$$w | tee -a fpu_check.log | grep -E '^INFO|^----|^PASS|^FAIL'; \
+	done
+	@test "$$(grep -c '^PASS: mips32_1x4_fpu_tb' fpu_check.log)" -eq $(words $(IRQ_CHECK_WAITS))
+
 # JTAG debug (HW-017): mips32_1x4 with DEBUG_ENABLE = 1 driven through scans, as the host
 # tool drives it. Runs at each DEBUG_CHECK_RUNS entry (plusargs, comma separated); then two
 # source mutants, whose debug stores the D-caches or the I-caches do not snoop, must fail.

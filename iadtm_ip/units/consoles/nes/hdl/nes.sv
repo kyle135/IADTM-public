@@ -34,6 +34,7 @@
 `default_nettype none
 `include "nes_ext_prg.svh"
 `include "nes_cart_data.svh"
+`include "nes_mmc5.svh"
 module nes
 (   //----------------------------------//-----------------------------------------------
     // Global signals                   // Descriptions
@@ -66,6 +67,7 @@ module nes
     // Audio                            // Descriptions
     //----------------------------------//-----------------------------------------------
     output wire       o_beep,           // Audio beep output (active high)
+    output wire [7:0] o_audio_level,    // APU mix, 0-255 unsigned (CPU clock domain)
     //----------------------------------//-----------------------------------------------
     // VGA                              // Descriptions
     //----------------------------------//-----------------------------------------------
@@ -174,6 +176,11 @@ module nes
     wire [7:0]  w_cart_mapper4_chr_bank5_1k;
     wire        w_cart_mapper4_chr_2k_mode;
     wire        w_cart_mapper4_active;
+    wire        w_cart_exram_wr;        // MMC5 ExRAM write strobe (CPU clock)
+    wire [ 9:0] w_cart_exram_adr;       // MMC5 ExRAM address
+    wire [ 7:0] w_cart_exram_wdat;      // MMC5 ExRAM write data
+    wire [ 7:0] w_cart_exram_rdat;      // MMC5 ExRAM read data (from the renderer)
+    wire [`NES_MMC5_W-1:0] w_cart_mmc5; // MMC5 state bus (nes_mmc5.svh)
     // Audio output signals (from APU)  //-----------------------------------------------
     wire        w_apu_beep;             // APU beep output signal (active high)
     wire [7:0]  w_apu_level;            // APU output level (8-bit)
@@ -185,6 +192,7 @@ module nes
     //-----------------------------------------------------------------------------------
     // Audio output signal (from APU test module)        //-------------------------------
     assign o_beep      = w_apu_beep;                    // Audio beep output (active high)
+    assign o_audio_level = w_apu_level;                 // APU mix level
     // CPU clock and reset signals                      //-------------------------------
     assign w_sys_clk   = r_sys_clk_div;                 // 25 MHz system clock (board clock / 2)
     assign w_sys_rst_n = r_rst_n_sync[1];               // Reset synchronized to the system clock
@@ -424,6 +432,12 @@ module nes
         .o_cart_mapper4_chr_bank5_1k(w_cart_mapper4_chr_bank5_1k),
         .o_cart_mapper4_chr_2k_mode(w_cart_mapper4_chr_2k_mode),
         .o_cart_mapper4_active(w_cart_mapper4_active),
+        .i_ppu_scanline     ( w_ppu_scanline    ), // [ 9] MMC5 scanline IRQ
+        .i_cart_exram_rdat  ( w_cart_exram_rdat ), // [ 8] MMC5 ExRAM
+        .o_cart_exram_wr    ( w_cart_exram_wr   ),
+        .o_cart_exram_adr   ( w_cart_exram_adr  ),
+        .o_cart_exram_wdat  ( w_cart_exram_wdat ),
+        .o_cart_mmc5        ( w_cart_mmc5       ), // [146] MMC5 state bus
         .o_apu_beep         ( w_apu_beep        ), // [ 1] Audio beep output
         .o_apu_level        ( w_apu_level       ) `NES_EXT_PRG_CONN);// [ 8] Audio level debug output
 
@@ -431,7 +445,8 @@ module nes
     // - Provides a test pattern for the VGA background using PPU register inputs
     // - Useful for debugging and verifying PPU behavior without a full VGA implementation
     // - Does not generate actual VGA signals, only a test pattern for background verification
-    nes_vga_bg_test #(.CHR_STORAGE_BANKS(`NES_CART_MAPPER_NUM == 4 ? 32 : 1)) u_nes_vga_bg_test
+    nes_vga_bg_test #(.CHR_STORAGE_BANKS((`NES_CART_MAPPER_NUM == 4 || `NES_CART_MAPPER_NUM == 5) ? 32 : 1),
+                      .MMC5(`NES_CART_MAPPER_NUM == 5)) u_nes_vga_bg_test
     (   //-----------------------------------------//------------------------------------
         // Global signals                          // Size & Descriptions
         //-----------------------------------------//------------------------------------
@@ -450,6 +465,11 @@ module nes
         .i_cart_mapper3_chr_bank(w_cart_mapper3_chr_bank),
         .i_cart_mapper3_active(w_cart_mapper3_active),
         .i_cart_mapper4_active(w_cart_mapper4_active),
+        .i_cart_mmc5        ( w_cart_mmc5       ), // [146] MMC5 state bus
+        .i_exram_wr         ( w_cart_exram_wr   ), // [ 1] MMC5 ExRAM write (CPU clock strobe)
+        .i_exram_adr        ( w_cart_exram_adr  ), // [10]
+        .i_exram_wdat       ( w_cart_exram_wdat ), // [ 8]
+        .o_exram_rdat       ( w_cart_exram_rdat ), // [ 8]
         .i_cart_mapper4_chr_2k_mode(w_cart_mapper4_chr_2k_mode),
         .i_cart_mapper4_chr_bank0_2k(w_cart_mapper4_chr_bank0_2k),
         .i_cart_mapper4_chr_bank1_2k(w_cart_mapper4_chr_bank1_2k),

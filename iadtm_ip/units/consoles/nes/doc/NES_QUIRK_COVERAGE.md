@@ -6,7 +6,7 @@ the directed check that proves it, the public test ROM that will confirm it
 Gate Y in the [NES README](../README.md) and `VER-032` in
 [ISSUES.md](../../../../../ISSUES.md).
 
-All directed checks below run in `make -C iadtm_fpga/xilinx/cmod_a7_xc7a35t/nes
+All directed checks below run in `make -C iadtm_fpga/altera/cyclone_iv/qmtech_ep4cgx150/nes
 nes_sim_all` and `make -C iadtm_ip/units/consoles/nes verilator_all
 nes_mapper4_check`. All of them last passed on 2026-11-28 on DESKTOP-AEVN4QH
 with Verilator 5.052: `nes_sim_all` at `7c979439`, the unit targets at

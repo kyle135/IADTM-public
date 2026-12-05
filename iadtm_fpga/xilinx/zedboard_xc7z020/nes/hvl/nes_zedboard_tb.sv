@@ -1,0 +1,79 @@
+//---------------------------------------------------------------------------------------
+//  File:        nes_zedboard_tb.sv
+//  Module:      nes_zedboard_tb
+//  Description:
+//      Smoke bench for nes_zedboard_top (Verilator, `make sim`): runs the whole top with
+//      its behavioural 50 MHz clock (no MMCM) and the cartridge make converted, then
+//      writes the VGA scanout of the last frame as a PPM, 640x480 at 4 bits a colour.
+//      It also reports what reached the audio path: the sample's range after the volume (switches
+//      all down: -18 dB) and the LRCLK frames sent. The codec is absent, so its I2C set-up ends in o_error.
+//
+//      Plusargs: +frames=N   scanout frames to run (default 4); the last is written
+//                +ppm=path   output picture (default frame.ppm)
+//  Date:        2026-12-05
+//---------------------------------------------------------------------------------------
+`timescale 1ns/1ps
+`default_nettype none
+module nes_zedboard_tb;
+    logic [3:0]  btn = '0;
+    logic [7:0]  sw  = '0;
+    logic        btn_c = 1'b0;
+    wire  [7:0]  led;
+    wire  [3:0]  vga_r, vga_g, vga_b;
+    wire         vga_hs, vga_vs;
+    wire         ac_mclk, ac_bclk, ac_lrclk, ac_sdata, ac_adr0, ac_adr1;
+    tri1         ac_scl, ac_sda;                // Board pull-ups
+
+    nes_zedboard_top dut (
+        .i_clk_100 ( 1'b0 ), .i_btn_c ( btn_c ), .i_btn ( btn ), .i_sw ( sw ), .o_led ( led ),
+        .o_vga_r ( vga_r ), .o_vga_g ( vga_g ), .o_vga_b ( vga_b ),
+        .o_vga_hs ( vga_hs ), .o_vga_vs ( vga_vs ),
+        .o_ac_mclk ( ac_mclk ), .o_ac_bclk ( ac_bclk ), .o_ac_lrclk ( ac_lrclk ),
+        .o_ac_sdata ( ac_sdata ), .o_ac_adr0 ( ac_adr0 ), .o_ac_adr1 ( ac_adr1 ),
+        .io_ac_scl ( ac_scl ), .io_ac_sda ( ac_sda ));
+
+    int          frames = 4;
+    string       ppm;
+    logic [11:0] pic [0:479][0:639];
+    int          frame = 0, x = 0, y = 0, lr_frames = 0;
+    logic        vs_q = 1'b1, hs_q = 1'b1, de_q = 1'b0, lr_q = 1'b0;
+    logic signed [15:0] s_min = 16'sh7FFF, s_max = -16'sh8000;
+
+    initial begin
+        void'($value$plusargs("frames=%d", frames));
+    end
+
+    // Scanout capture on the 25 MHz clock: DE marks the 640x480 picture
+    always @(posedge dut.w_clk_pix) begin
+        vs_q <= vga_vs; de_q <= dut.w_scan_de; lr_q <= ac_lrclk;
+        if (vs_q && !vga_vs) begin
+            frame <= frame + 1; y <= 0;
+            if (frame % 100 == 0) $display("[nes_zedboard_tb] scanout frame %0d  LEDs %08b", frame, led);
+        end
+        if (dut.w_scan_de) begin
+            if (frame == frames && y < 480 && x < 640) pic[y][x] = {vga_r, vga_g, vga_b};
+            x <= x + 1;
+        end else if (de_q) begin
+            x <= 0; y <= y + 1;
+        end
+        if (ac_lrclk && !lr_q) lr_frames <= lr_frames + 1;
+        if (frame > 1) begin
+            if (dut.r_audio < s_min) s_min <= dut.r_audio;
+            if (dut.r_audio > s_max) s_max <= dut.r_audio;
+        end
+        if (frame == frames + 1) begin
+            int fd;
+            if (!$value$plusargs("ppm=%s", ppm)) ppm = "frame.ppm";
+            fd = $fopen(ppm, "w");
+            $fwrite(fd, "P3\n640 480\n15\n");
+            for (int j = 0; j < 480; j++)
+                for (int i = 0; i < 640; i++)
+                    $fwrite(fd, "%0d %0d %0d\n", pic[j][i][11:8], pic[j][i][7:4], pic[j][i][3:0]);
+            $fclose(fd);
+            $display("[nes_zedboard_tb] wrote %s (scanout frame %0d); audio sample %0d..%0d, %0d LRCLK frames; LEDs %08b",
+                     ppm, frames, s_min, s_max, lr_frames, led);
+            $finish;
+        end
+    end
+endmodule
+`default_nettype wire

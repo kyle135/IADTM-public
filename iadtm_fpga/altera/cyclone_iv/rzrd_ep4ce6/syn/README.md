@@ -63,7 +63,7 @@ The local `nes_rom` and `nes_ci` Makefile targets and the
 `sw/nes_tools/nes_nrom_to_svh.py` converter they called were removed (the
 converter is not present in this tree). ROM conversion and manifest
 generation now live in the
-[shared NES target](../../../../xilinx/cmod_a7_xc7a35t/nes/README.md).
+[shared NES target](../../qmtech_ep4cgx150/nes/README.md).
 
 Current visual phase-1 path uses `hdl/nes_vga_bg_test.sv` (wired in
 `nes_fpga_top.sv`) to generate a deterministic VGA background pattern while PPU

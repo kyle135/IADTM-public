@@ -10,6 +10,7 @@
 //---------------------------------------------------------------------------------------
 `default_nettype none
 `include "nes_chr_rom_data.svh"
+`include "nes_mmc5.svh"
 `ifndef NES_CHR_LO_HEX_FILE
 `define NES_CHR_LO_HEX_FILE "nes_chr_lo.hex"
 `endif
@@ -26,7 +27,8 @@
 `endif
 module nes_vga_bg_test #(
     parameter integer CHR_STORAGE_BANKS = `NES_DEFAULT_CHR_STORAGE_BANKS,
-    parameter bit FOUR_SCREEN = `NES_CART_FOUR_SCREEN
+    parameter bit FOUR_SCREEN = `NES_CART_FOUR_SCREEN,
+    parameter bit MMC5 = 1'b0                    // Mapper 5: ExRAM, fill, MMC5 CHR banking
 )
 (   //--------------------------------------//-------------------------------------------
     // Global signals                       // Descriptions
@@ -53,6 +55,11 @@ module nes_vga_bg_test #(
     input wire [7:0]  i_cart_mapper4_chr_bank3_1k,
     input wire [7:0]  i_cart_mapper4_chr_bank4_1k,
     input wire [7:0]  i_cart_mapper4_chr_bank5_1k,
+    input wire [`NES_MMC5_W-1:0] i_cart_mmc5, // MMC5 state bus (nes_mmc5.svh)
+    input wire        i_exram_wr,          // MMC5 ExRAM write strobe (CPU clock)
+    input wire [9:0]  i_exram_adr,         // ... address ($5C00-$5FFF offset)
+    input wire [7:0]  i_exram_wdat,        // ... data
+    output wire [7:0] o_exram_rdat,        // ExRAM byte at i_exram_adr
     input  wire [7:0]  i_oam_adr,           // OAM address register (0x2003)
     input  wire [7:0]  i_oam_dat,           // OAM data bus (0x2004)
     input  wire [7:0]  i_ppu_scroll_x,      // PPU scroll X register (0x2005)
@@ -157,6 +164,7 @@ module nes_vga_bg_test #(
     // Minimal PPU-visible storage for staged demos.//-----------------------------------
     reg  [ 7:0] r_pal [0:31];                       // Palette RAM (32 bytes)
     reg  [ 7:0] r_nametable [0:(FOUR_SCREEN ? 4095 : 2047)];
+    reg  [ 7:0] r_exram [0:1023];                   // MMC5 ExRAM (MMC5 builds only)
 `ifndef NES_SYNC_CHR
     reg  [ 7:0] r_chr [0:(CHR_STORAGE_BANKS * 8192) - 1]; // Character ROM/RAM
 `else
@@ -313,6 +321,19 @@ module nes_vga_bg_test #(
         end
     endfunction
 
+    wire        w_mmc5_on       = MMC5 && i_cart_mmc5[`NES_MMC5_ACTIVE];
+    wire [1:0]  w_mmc5_chr_mode = i_cart_mmc5[`NES_MMC5_CHR_MODE];
+    wire        w_mmc5_last_b   = i_cart_mmc5[`NES_MMC5_LAST_B];
+    wire [7:0]  w_mmc5_nt_map   = i_cart_mmc5[`NES_MMC5_NT_MAP];
+    wire [7:0]  w_mmc5_fill_tile= i_cart_mmc5[`NES_MMC5_FILL_TILE];
+    wire [1:0]  w_mmc5_fill_attr= i_cart_mmc5[`NES_MMC5_FILL_ATTR];
+    wire [1:0]  w_mmc5_exram_mode = i_cart_mmc5[`NES_MMC5_EXRAM_MODE];
+    wire [1:0]  w_mmc5_chr_hi   = i_cart_mmc5[`NES_MMC5_CHR_HI];
+    wire        w_mmc5_ext_attr = w_mmc5_on && (w_mmc5_exram_mode == 2'd1);
+    // The background set ($5128-$512B) applies to background fetches only with 8x16
+    // sprites and rendering on; otherwise everything uses the sprite set.
+    wire        w_mmc5_bg_b     = i_ppu_ctrl[5] && (i_ppu_mask[3] || i_ppu_mask[4]);
+
     // Resolves a raw 2-bit logical nametable select (from PPUCTRL/scroll-derived
     // state, or from a CPU $2007 address's top two nametable-relative bits) to the
     // single physical page bit that indexes r_nametable's real 2KB of storage.
@@ -336,6 +357,8 @@ module nes_vga_bg_test #(
         begin
             if (FOUR_SCREEN)
                 f_cart_nt_page = i_raw;
+            else if (MMC5 && w_mmc5_on)                 // $5105: 0/1 CIRAM, 2 ExRAM, 3 fill
+                f_cart_nt_page = w_mmc5_nt_map[2*i_raw +: 2];
             else if (!i_cart_mapper1_active && !i_cart_mapper4_active)
                 f_cart_nt_page = {1'b0, f_nt_page(i_raw, `NES_CART_MIRROR_VERTICAL)};
             else begin
@@ -346,6 +369,64 @@ module nes_vga_bg_test #(
                     default: f_cart_nt_page = {1'b0, i_raw[1]};
                 endcase
             end
+        end
+    endfunction
+
+    //-----------------------------------------------------------------------------------
+    // MMC5 (mapper 5): CHR banking, nametable quadrants, ExRAM, fill, extended attributes
+    //-----------------------------------------------------------------------------------
+    // CHR byte address for PPU pattern address i_adr ([12] table, [11:4] tile, [3] plane,
+    // [2:0] row) through bank set A (sprites) or B (background, 8x16 mode).
+    function automatic [17:0] f_mmc5_chr_adr;
+        input [13:0] i_adr;
+        input        i_set_b;
+        reg   [3:0]  idx;
+        reg   [9:0]  bank;
+        reg   [19:0] adr;
+        begin
+            case (w_mmc5_chr_mode)
+                2'd3:    idx = i_set_b ? {2'b10, i_adr[11:10]} : {1'b0, i_adr[12:10]};
+                2'd2:    idx = i_set_b ? {2'b10, i_adr[11], 1'b1} : {1'b0, i_adr[12:11], 1'b1};
+                2'd1:    idx = i_set_b ? 4'd11 : {1'b0, i_adr[12], 2'b11};
+                default: idx = i_set_b ? 4'd11 : 4'd7;
+            endcase
+            bank = i_cart_mmc5[`NES_MMC5_BANK_LSB + 10*idx +: 10];
+            case (w_mmc5_chr_mode)
+                2'd3:    adr = {bank, i_adr[9:0]};
+                2'd2:    adr = {bank[8:0], i_adr[10:0]};
+                2'd1:    adr = {bank[7:0], i_adr[11:0]};
+                default: adr = {bank[6:0], i_adr[12:0]};
+            endcase
+            f_mmc5_chr_adr = adr[17:0];
+        end
+    endfunction
+
+    // Extended attributes: a 4 KB bank from the tile's ExRAM byte (bits 5-0) under $5130.
+    function automatic [17:0] f_mmc5_ext_adr;
+        input [7:0]  i_ex;
+        input [11:0] i_adr;
+        reg   [19:0] adr;
+        begin
+            adr = {w_mmc5_chr_hi, i_ex[5:0], i_adr};
+            f_mmc5_ext_adr = adr[17:0];
+        end
+    endfunction
+
+    // What a resolved nametable page is: 0 CIRAM, 1 fill, 2 ExRAM (MMC5 only).
+    function automatic [1:0] f_mmc5_nt_sel;
+        input [1:0] i_page;
+        begin
+            if (!(MMC5 && w_mmc5_on) || !i_page[1]) f_mmc5_nt_sel = 2'd0;
+            else if (i_page[0])                     f_mmc5_nt_sel = 2'd1;
+            else                                    f_mmc5_nt_sel = 2'd2;
+        end
+    endfunction
+
+    // CIRAM index: with MMC5 the page's top bit means ExRAM/fill, not a third page.
+    function automatic [11:0] f_nt_idx;
+        input [11:0] i_idx;
+        begin
+            f_nt_idx = MMC5 ? {1'b0, i_idx[10:0]} : i_idx;
         end
     endfunction
 
@@ -534,6 +615,23 @@ module nes_vga_bg_test #(
     // background tiles, while the PPU nametable address is used by the PPU to fetch the
     // data.
     assign w_ppu_nt_adr = {f_cart_nt_page(w_ppu_adr[11:10]), w_ppu_adr[9:0]};
+    // MMC5 ExRAM: the current and next tile's bytes (nametable or extended attributes),
+    // and the CPU's PPUDATA view of a nametable mapped to ExRAM or fill. In ExRAM modes
+    // 2 and 3 an ExRAM nametable reads as zero.
+    wire [9:0]  w_ex_cur_idx     = {w_v_coarse_y, w_v_coarse_x};
+    wire [9:0]  w_ex_nxt_idx     = {w_v_coarse_y, w_v_coarse_x_nxt};
+    wire [7:0]  w_exram_ext_cur  = r_exram[w_ex_cur_idx];
+    wire [7:0]  w_exram_ext_nxt  = r_exram[w_ex_nxt_idx];
+    wire [7:0]  w_exram_tile     = w_mmc5_exram_mode[1] ? 8'h00 : w_exram_ext_cur;
+    wire [7:0]  w_exram_tile_nxt = w_mmc5_exram_mode[1] ? 8'h00 : w_exram_ext_nxt;
+    wire [7:0]  w_exram_attr     = w_mmc5_exram_mode[1] ? 8'h00 :
+                                   r_exram[{4'b1111, w_v_coarse_y[4:2], w_v_coarse_x[4:2]}];
+    wire [7:0]  w_ppu_nt_rdat    = f_mmc5_nt_sel(w_ppu_nt_adr[11:10]) == 2'd1 ?
+                                   ((w_ppu_adr[9:6] == 4'hF) ? {4{w_mmc5_fill_attr}} : w_mmc5_fill_tile) :
+                                   f_mmc5_nt_sel(w_ppu_nt_adr[11:10]) == 2'd2 ?
+                                   (w_mmc5_exram_mode[1] ? 8'h00 : r_exram[w_ppu_adr[9:0]]) :
+                                   r_nametable[f_nt_idx(w_ppu_nt_adr)];
+    assign o_exram_rdat = r_exram[i_exram_adr];
     // The coarse X scroll is derived from the lower 5 bits of the temporary register, 
     // while the coarse Y scroll is derived from the upper 5 bits of the temporary 
     // register.
@@ -565,7 +663,9 @@ module nes_vga_bg_test #(
                             w_v_coarse_y,  // Coarse Y scroll (5 bits)
                             w_v_coarse_x}; // Coarse X scroll (5 bits)
     assign w_bg_attr_idx = {w_bg_nt_page, 4'b1111, w_v_coarse_y[4:2], w_v_coarse_x[4:2]};
-    assign w_bg_attr_byte  = r_nametable[w_bg_attr_idx];
+    assign w_bg_attr_byte  = f_mmc5_nt_sel(w_bg_nt_page) == 2'd1 ? {4{w_mmc5_fill_attr}} :
+                             f_mmc5_nt_sel(w_bg_nt_page) == 2'd2 ? w_exram_attr :
+                             r_nametable[f_nt_idx(w_bg_attr_idx)];
     // The next coarse X scroll is calculated by incrementing the current coarse X sum and
     // handling any potential carry into the nametable page.
     assign w_v_cx_nxt_sum   = w_v_cx_sum + 6'd1;
@@ -578,9 +678,15 @@ module nes_vga_bg_test #(
     assign w_v_nt_raw_nxt   = {r_v_scanline[11], r_v_scanline[10] ^ w_v_cx_nxt_sum[5]};
     assign w_v_nt_page_nxt  = f_cart_nt_page(w_v_nt_raw_nxt);
     assign w_v_nt_idx_nxt   = {w_v_nt_page_nxt, w_v_coarse_y, w_v_coarse_x_nxt};
-    assign w_nt_tile_nxt    = r_nametable[w_v_nt_idx_nxt];
+    assign w_nt_tile_nxt    = f_mmc5_nt_sel(w_v_nt_page_nxt) == 2'd1 ? w_mmc5_fill_tile :
+                              f_mmc5_nt_sel(w_v_nt_page_nxt) == 2'd2 ? w_exram_tile_nxt :
+                              r_nametable[f_nt_idx(w_v_nt_idx_nxt)];
     // Pattern table address calculations for the next tile. 
-    assign w_pat_adr0_nxt  = i_cart_mapper4_active ?
+    assign w_pat_adr0_nxt  = w_mmc5_on ?
+                             (w_mmc5_ext_attr ?
+                              f_mmc5_ext_adr(w_exram_ext_nxt, {w_nt_tile_nxt, 1'b0, w_v_fine_y}) :
+                              f_mmc5_chr_adr({i_ppu_ctrl[4], w_nt_tile_nxt, 1'b0, w_v_fine_y}, w_mmc5_bg_b)) :
+                             i_cart_mapper4_active ?
                              f_mapper4_chr_adr({i_ppu_ctrl[4], w_nt_tile_nxt, 1'b0, w_v_fine_y}) :
                              w_bg_pattern_base + {w_nt_tile_nxt, 4'b0000} + {14'b0, w_v_fine_y};
     assign w_pat_adr1_nxt  = w_pat_adr0_nxt + 18'd8;
@@ -611,7 +717,11 @@ module nes_vga_bg_test #(
                                                   {1'b0, i_cart_chr_bank0, 12'b0}) :
                                  {1'b0, i_cart_chr_bank0[4:1], 13'b0}) :
                                 (i_ppu_ctrl[4] ? 18'h01000 : 18'h00000);
-    assign w_bg_pattern_adr0 = i_cart_mapper4_active ?
+    assign w_bg_pattern_adr0 = w_mmc5_on ?
+                                (w_mmc5_ext_attr ?
+                                 f_mmc5_ext_adr(w_exram_ext_cur, {w_nt_tile, 1'b0, w_bg_fine_y}) :
+                                 f_mmc5_chr_adr({i_ppu_ctrl[4], w_nt_tile, 1'b0, w_bg_fine_y}, w_mmc5_bg_b)) :
+                                i_cart_mapper4_active ?
                                 f_mapper4_chr_adr({i_ppu_ctrl[4], w_nt_tile, 1'b0, w_bg_fine_y}) :
                                 w_bg_pattern_base + {w_nt_tile, 4'b0000} + {14'b0, w_bg_fine_y};
     assign w_bg_pattern_adr1 = w_bg_pattern_adr0 + 18'd8;
@@ -640,7 +750,9 @@ module nes_vga_bg_test #(
     assign w_bg_b8 = w_bg_rgb24[7:0];
     // Output assignments for rendering.
     assign w_nt_idx = w_bg_nt_idx;
-    assign w_nt_tile = r_nametable[w_bg_nt_idx];
+    assign w_nt_tile = f_mmc5_nt_sel(w_bg_nt_page) == 2'd1 ? w_mmc5_fill_tile :
+                       f_mmc5_nt_sel(w_bg_nt_page) == 2'd2 ? w_exram_tile :
+                       r_nametable[f_nt_idx(w_bg_nt_idx)];
     assign w_pal_adr = w_bg_palette_adr;
     assign w_pal_dat = w_bg_palette_byte;
     assign w_rgb24 = w_bg_rgb24;
@@ -694,6 +806,8 @@ module nes_vga_bg_test #(
             2'b10: w_bg_attr_bits = w_bg_attr_byte[5:4];   // Bottom-left quadrant (tiles 0,2 to 1,3)
             default: w_bg_attr_bits = w_bg_attr_byte[7:6]; // Bottom-right quadrant (tiles 2,2 to 3,3)
         endcase
+        if (w_mmc5_ext_attr)                                // MMC5 extended attributes: the tile's own ExRAM byte
+            w_bg_attr_bits = w_use_nxt_tile ? w_exram_ext_nxt[7:6] : w_exram_ext_cur[7:6];
 
 `ifndef NES_SYNC_CHR
         w_bg_visible = w_bg_opaque && i_ppu_mask[3] && ((w_nes_x >= 8'd8) || i_ppu_mask[1]);
@@ -1022,7 +1136,11 @@ module nes_vga_bg_test #(
             fet_tile = r_sec_tile[w_spr_fetch_slot];
             fet_row  = r_sec_row [w_spr_fetch_slot];
 
-            if (i_ppu_ctrl[5])                                  // 8x16 sprite mode
+            if (w_mmc5_on)                                      // MMC5: sprite set
+                fet_adr = i_ppu_ctrl[5] ?
+                          f_mmc5_chr_adr({1'b0, fet_tile[0], fet_tile[7:1], fet_row[3], 4'b0000}, 1'b0) :
+                          f_mmc5_chr_adr({1'b0, i_ppu_ctrl[3], fet_tile, 4'b0000}, 1'b0);
+            else if (i_ppu_ctrl[5])                             // 8x16 sprite mode
                 fet_adr = i_cart_mapper4_active ?
                           f_mapper4_chr_adr({1'b0, fet_tile[0], fet_tile[7:1], fet_row[3], 4'b0000}) :
                           i_cart_mapper3_active ?
@@ -1059,7 +1177,9 @@ module nes_vga_bg_test #(
     // Maintain minimal PPUDATA read contract for palette + nametable data. Continuous
     // assigns (not always_comb) for the same XST memory-array-in-sensitivity-list
     // reason as the sprite priority mux above.
-    wire [17:0] w_chr_cpu_adr = i_cart_mapper4_active ?
+    wire [17:0] w_chr_cpu_adr = w_mmc5_on ?
+                                 f_mmc5_chr_adr(w_ppu_adr, i_ppu_ctrl[5] && w_mmc5_last_b) :
+                                i_cart_mapper4_active ?
                                  f_mapper4_chr_adr(w_ppu_adr) :
                                 i_cart_mapper3_active ?
                                  {1'b0, i_cart_mapper3_chr_bank, w_ppu_adr[11:0]} :
@@ -1075,7 +1195,7 @@ module nes_vga_bg_test #(
     assign o_ppu_dat_in = ((w_ppu_adr >= 14'h0000) && (w_ppu_adr <= 14'h1FFF)) ? (r_d_cpu_plane ? r_chr_b_hi : r_chr_b_lo) :
 `endif
                            ((w_ppu_adr >= 14'h3F00) && (w_ppu_adr <= 14'h3FFF)) ? r_pal[f_pal_adr(w_ppu_adr[4:0])] : // Palette range
-                           ((w_ppu_adr >= 14'h2000) && (w_ppu_adr <= 14'h2FFF)) ? r_nametable[w_ppu_nt_adr] :      // Nametable range
+                           ((w_ppu_adr >= 14'h2000) && (w_ppu_adr <= 14'h2FFF)) ? w_ppu_nt_rdat :                  // Nametable range
                            8'h00;
     assign o_ppu_dat_underlay = o_ppu_dat_in;
 
@@ -1134,7 +1254,11 @@ module nes_vga_bg_test #(
     // Sprite fetch address (the same as fet_adr in the evaluation block above).
     wire [ 7:0] w_fet_tile = r_sec_tile[w_spr_fetch_slot];
     wire [ 3:0] w_fet_row  = r_sec_row [w_spr_fetch_slot];
-    wire [17:0] w_fet_base = i_ppu_ctrl[5] ?
+    wire [17:0] w_fet_base = w_mmc5_on ?
+                             (i_ppu_ctrl[5] ?
+                              f_mmc5_chr_adr({1'b0, w_fet_tile[0], w_fet_tile[7:1], w_fet_row[3], 4'b0000}, 1'b0) :
+                              f_mmc5_chr_adr({1'b0, i_ppu_ctrl[3], w_fet_tile, 4'b0000}, 1'b0)) :
+                             i_ppu_ctrl[5] ?
                              (i_cart_mapper4_active ?
                               f_mapper4_chr_adr({1'b0, w_fet_tile[0], w_fet_tile[7:1], w_fet_row[3], 4'b0000}) :
                               i_cart_mapper3_active ? {i_cart_mapper3_chr_bank, w_fet_tile, 4'b0000} :
@@ -1158,8 +1282,11 @@ module nes_vga_bg_test #(
     wire        w_chr_b_cpu  = !w_in_nes_view || w_chr_wr;
     wire [16:0] w_chr_b_full = w_chr_b_cpu ? {w_chr_cpu_adr[17:4], w_chr_cpu_adr[2:0]}
                                            : {w_pat_adr0_nxt[17:4], w_pat_adr0_nxt[2:0]};
-    wire [CHR_PLANE_AW-1:0] w_chr_a_adr = w_chr_a_full[CHR_PLANE_AW-1:0];
-    wire [CHR_PLANE_AW-1:0] w_chr_b_adr = w_chr_b_full[CHR_PLANE_AW-1:0];
+    // keep: one net per address bit. Vivado otherwise builds the address logic again for
+    // each RAMB36 of a 64K-deep plane's cascaded pair, and place_design rejects a pair
+    // whose ADDR15 pins are not the same net (DRC REQP-1962).
+    (* keep = "true" *) wire [CHR_PLANE_AW-1:0] w_chr_a_adr = w_chr_a_full[CHR_PLANE_AW-1:0];
+    (* keep = "true" *) wire [CHR_PLANE_AW-1:0] w_chr_b_adr = w_chr_b_full[CHR_PLANE_AW-1:0];
 
     always_ff @(posedge i_pix_clk) begin : CHR_PORT_A
         r_chr_a_lo <= r_chr_lo[w_chr_a_adr];
@@ -1212,6 +1339,8 @@ module nes_vga_bg_test #(
     initial begin
         for (int idx = 0; idx < 32; idx = idx + 1)
             r_pal[idx] = idx[7:0];
+        for (int idx = 0; idx < 1024; idx = idx + 1)
+            r_exram[idx] = 8'h00;
         for (int idx = 0; idx < (FOUR_SCREEN ? 4096 : 2048); idx = idx + 1)
             r_nametable[idx] = 8'h00;
 `ifdef NES_SYNC_CHR
@@ -1305,8 +1434,15 @@ module nes_vga_bg_test #(
             end     
 
             if (i_ppu_dat_wr && (w_ppu_adr >= 14'h2000) && (w_ppu_adr <= 14'h2FFF)) begin   // Nametable range (0x2000 - 0x2FFF)
-                r_nametable[w_ppu_nt_adr] <= i_ppu_dat_out;                                 // Write the data to the nametable RAM based on the PPU address.
+                if (f_mmc5_nt_sel(w_ppu_nt_adr[11:10]) == 2'd0)                             // CIRAM (MMC5: not ExRAM or fill)
+                    r_nametable[f_nt_idx(w_ppu_nt_adr)] <= i_ppu_dat_out;                   // Write the data to the nametable RAM based on the PPU address.
             end
+
+            if (MMC5 && i_exram_wr)                                                         // MMC5 ExRAM, CPU $5C00-$5FFF
+                r_exram[i_exram_adr] <= i_exram_wdat;
+            else if (MMC5 && i_ppu_dat_wr && (w_ppu_adr >= 14'h2000) && (w_ppu_adr <= 14'h2FFF) &&
+                     (f_mmc5_nt_sel(w_ppu_nt_adr[11:10]) == 2'd2) && !w_mmc5_exram_mode[1])
+                r_exram[w_ppu_adr[9:0]] <= i_ppu_dat_out;                                   // PPUDATA into an ExRAM nametable
 
             if (i_oam_wr) begin                                                             // OAM write operation
                 r_oam[i_oam_adr] <= i_oam_dat;                                              // Write the data to the OAM based on the OAM address.

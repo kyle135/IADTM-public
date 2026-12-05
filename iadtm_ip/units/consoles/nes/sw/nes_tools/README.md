@@ -50,7 +50,7 @@ SystemVerilog include consumed by `nes_cpu_map.sv`:
 
 `nes_nrom_to_svh.py` is no longer in this directory, so the command below does
 not run. `make nes_rom NES_ROM=/path/to/rom.nes`, run from
-`iadtm_fpga/xilinx/cmod_a7_xc7a35t/nes`, converts ROMs with
+`iadtm_fpga/altera/cyclone_iv/qmtech_ep4cgx150/nes`, converts ROMs with
 `nes_ines_to_cart.py` instead (see above). The original usage was:
 
 ```bash

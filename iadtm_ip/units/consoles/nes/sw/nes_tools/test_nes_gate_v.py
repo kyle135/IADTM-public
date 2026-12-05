@@ -80,10 +80,10 @@ class GateVConverterTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as temp_dir:
             root = Path(temp_dir)
             rom = root / "unsupported.nes"
-            make_rom(rom, mapper=5, prg_banks=2)
+            make_rom(rom, mapper=9, prg_banks=2)
             result = self.run_converter(rom, root / "cart.svh", root / "manifest.txt")
             self.assertNotEqual(result.returncode, 0)
-            self.assertIn("Supported mappers are 0, 1, 2, 3, 4, and 7", result.stderr)
+            self.assertIn("Supported mappers are 0, 1, 2, 3, 4, 5, and 7", result.stderr)
 
 
 if __name__ == "__main__":

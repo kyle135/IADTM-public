@@ -21,18 +21,23 @@ package coprocessor_1_hdl_pkg;
     //-------------------------------------------------------------------------
     // FIR — FPU Implementation Register (CP1 control reg 0, read-only).
     //
-    // Bit layout (MIPS32):
-    //   [31:16]  ProcessorID          (0x0000 — implementation-defined)
-    //   [15]     F64 = 0              no 64-bit FPU register mode
-    //   [14]     L   = 0              no 64-bit fixed-point
-    //   [13]     W   = 1              32-bit fixed-point convert supported
-    //   [12]     3D  = 0              no MIPS-3D extension
-    //   [11]     PS  = 0              no paired-single
-    //   [10]     D   = 1              double-precision supported
-    //   [9]      S   = 1              single-precision supported
-    //   [8:0]    ProcessorRevision    (0x000)
+    // Bit layout (MIPS32 Release 2, the bits Linux's MIPS_FPIR_* masks test):
+    //   [31:25]  0
+    //   [24]     FC  = 0              no FCCR/FEXR/FENR control registers
+    //   [23]     Has2008 = 0
+    //   [22]     F64 = 1              64-bit FPRs: Status.FR is writable
+    //   [21]     L   = 0              no 64-bit fixed-point
+    //   [20]     W   = 1              32-bit fixed-point (CVT/ROUND/TRUNC/CEIL/FLOOR.W.S)
+    //   [19]     3D  = 0              no MIPS-3D extension
+    //   [18]     PS  = 0              no paired-single
+    //   [17]     D   = 0              no double precision (.D traps with Cause.E)
+    //   [16]     S   = 1              single precision
+    //   [15:8]   ProcessorID          (0x00)
+    //   [7:0]    Revision             (0x00)
+    // Until 2026-12-05 this read 0x0000_2600 (W, D, S at bits 13, 10, 9), which software
+    // decodes as ProcessorID 0x26 with no S or D.
     //-------------------------------------------------------------------------
-    localparam logic [D-1:0] CP1_FIR_VALUE = 32'h0000_2600;
+    localparam logic [D-1:0] CP1_FIR_VALUE = 32'h0051_0000;
 
     //-------------------------------------------------------------------------
     // FCSR — FPU Control/Status Register (CP1 control reg 31).

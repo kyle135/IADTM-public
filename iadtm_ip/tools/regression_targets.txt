@@ -91,42 +91,41 @@ iadtm_fpga/altera/cyclone_iv/qmtech_ep4cgx150   sdram_refresh_check
 iadtm_fpga/altera/cyclone_iv/qmtech_ep4cgx150   stage0_boot_check
 iadtm_fpga/altera/cyclone_iv/qmtech_ep4cgx150   stage0_boot_check_cpu
 iadtm_fpga/altera/cyclone_iv/qmtech_ep4cgx150/snes  check
-iadtm_fpga/xilinx/cmod_a7_xc7a35t/sms           verilator_check_all
-iadtm_fpga/xilinx/cmod_a7_xc7a35t/nes           nes_ppu_regs_check
-iadtm_fpga/xilinx/cmod_a7_xc7a35t/nes           nes_joypad_check
-iadtm_fpga/xilinx/cmod_a7_xc7a35t/nes           nes_oam_check
-iadtm_fpga/xilinx/cmod_a7_xc7a35t/nes           nes_sprite_check
-iadtm_fpga/xilinx/cmod_a7_xc7a35t/nes           nes_ppu_timing_check
-iadtm_fpga/xilinx/cmod_a7_xc7a35t/nes           nes_gate_s_check
-iadtm_fpga/xilinx/cmod_a7_xc7a35t/nes           nes_gate_t_check
-iadtm_fpga/xilinx/cmod_a7_xc7a35t/nes           nes_gate_u_check
-iadtm_fpga/xilinx/cmod_a7_xc7a35t/nes           nes_gate_v_check
-iadtm_fpga/xilinx/cmod_a7_xc7a35t/nes           nes_gate_w_check
-iadtm_fpga/xilinx/cmod_a7_xc7a35t/nes           nes_interrupt_check
-iadtm_fpga/xilinx/cmod_a7_xc7a35t/nes           nes_compat_check
-iadtm_fpga/xilinx/cmod_a7_xc7a35t/nes           nes_trace_parity_check
-iadtm_fpga/xilinx/cmod_a7_xc7a35t/nes           nes_mapper1_check
-iadtm_fpga/xilinx/cmod_a7_xc7a35t/nes           nes_mapper2_check
-iadtm_fpga/xilinx/cmod_a7_xc7a35t/nes           nes_mapper3_check
-iadtm_fpga/xilinx/cmod_a7_xc7a35t/nes           nes_mapper4_integrated_check
-iadtm_fpga/xilinx/cmod_a7_xc7a35t/nes           nes_mapper7_check
-iadtm_fpga/xilinx/cmod_a7_xc7a35t/nes           nes_four_screen_check
-iadtm_fpga/xilinx/cmod_a7_xc7a35t/nes           nes_oam_dma_check
-iadtm_fpga/xilinx/cmod_a7_xc7a35t/nes           nes_dmc_dma_check
-iadtm_fpga/xilinx/cmod_a7_xc7a35t/nes           nes_audio_check
-iadtm_fpga/xilinx/cmod_a7_xc7a35t/nes           nes_cart_check
-iadtm_fpga/xilinx/cmod_a7_xc7a35t/nes           nes_cart_persistence_check
+iadtm_fpga/altera/cyclone_iv/qmtech_ep4cgx150/sms           verilator_check_all
+iadtm_fpga/altera/cyclone_iv/qmtech_ep4cgx150/nes           nes_ppu_regs_check
+iadtm_fpga/altera/cyclone_iv/qmtech_ep4cgx150/nes           nes_joypad_check
+iadtm_fpga/altera/cyclone_iv/qmtech_ep4cgx150/nes           nes_oam_check
+iadtm_fpga/altera/cyclone_iv/qmtech_ep4cgx150/nes           nes_sprite_check
+iadtm_fpga/altera/cyclone_iv/qmtech_ep4cgx150/nes           nes_ppu_timing_check
+iadtm_fpga/altera/cyclone_iv/qmtech_ep4cgx150/nes           nes_gate_s_check
+iadtm_fpga/altera/cyclone_iv/qmtech_ep4cgx150/nes           nes_gate_t_check
+iadtm_fpga/altera/cyclone_iv/qmtech_ep4cgx150/nes           nes_gate_u_check
+iadtm_fpga/altera/cyclone_iv/qmtech_ep4cgx150/nes           nes_gate_v_check
+iadtm_fpga/altera/cyclone_iv/qmtech_ep4cgx150/nes           nes_gate_w_check
+iadtm_fpga/altera/cyclone_iv/qmtech_ep4cgx150/nes           nes_interrupt_check
+iadtm_fpga/altera/cyclone_iv/qmtech_ep4cgx150/nes           nes_compat_check
+iadtm_fpga/altera/cyclone_iv/qmtech_ep4cgx150/nes           nes_trace_parity_check
+iadtm_fpga/altera/cyclone_iv/qmtech_ep4cgx150/nes           nes_mapper1_check
+iadtm_fpga/altera/cyclone_iv/qmtech_ep4cgx150/nes           nes_mapper2_check
+iadtm_fpga/altera/cyclone_iv/qmtech_ep4cgx150/nes           nes_mapper3_check
+iadtm_fpga/altera/cyclone_iv/qmtech_ep4cgx150/nes           nes_mapper4_integrated_check
+iadtm_fpga/altera/cyclone_iv/qmtech_ep4cgx150/nes           nes_mapper7_check
+iadtm_fpga/altera/cyclone_iv/qmtech_ep4cgx150/nes           nes_four_screen_check
+iadtm_fpga/altera/cyclone_iv/qmtech_ep4cgx150/nes           nes_oam_dma_check
+iadtm_fpga/altera/cyclone_iv/qmtech_ep4cgx150/nes           nes_dmc_dma_check
+iadtm_fpga/altera/cyclone_iv/qmtech_ep4cgx150/nes           nes_audio_check
+iadtm_fpga/altera/cyclone_iv/qmtech_ep4cgx150/nes           nes_cart_check
+iadtm_fpga/altera/cyclone_iv/qmtech_ep4cgx150/nes           nes_cart_persistence_check
 iadtm_asic/IADTM_1000                           check
 
 # Directories whose verilator_all names no bench (an empty TOPS or no <top>_tb) and
 # that need none: left out rather than counted as NO_BENCH on every run
-skip iadtm_fpga/xilinx/cmod_a7_xc7a35t             board Makefile with no bench; the consoles are nes/ and sms/
 skip iadtm_ip/units/ahb                            category Makefile with no bench; each unit has its own
 skip iadtm_ip/units/basic_synchronous_logic        category Makefile with no bench; each unit has its own
 skip iadtm_ip/units/cache                          category Makefile with no bench; each unit has its own
 skip iadtm_ip/units/memory                         category Makefile with no bench; each unit has its own
-skip iadtm_fpga/xilinx/cmod_a7_xc7a35t/nes         benches are the nes_*_check targets above
-skip iadtm_fpga/xilinx/cmod_a7_xc7a35t/sms         bench is verilator_check_all above
+skip iadtm_fpga/altera/cyclone_iv/qmtech_ep4cgx150/nes         benches are the nes_*_check targets above
+skip iadtm_fpga/altera/cyclone_iv/qmtech_ep4cgx150/sms         bench is verilator_check_all above
 skip iadtm_fpga/altera/cyclone_iv/qmtech_ep4cgx150 benches are hvl_check and the other targets above
 skip iadtm_ip/units/cpu/aor3000                    bench is verilator_avalon_smoke above
 skip iadtm_ip/units/cpu/huc_6280                   benches are the gate targets above

@@ -103,7 +103,7 @@ These are device capacities, not utilization results for the current image.
   same pins has not been checked.
 - The local `nes_rom` and `nes_ci` Makefile targets were removed because their
   `sw/nes_tools/nes_nrom_to_svh.py` generator does not exist. The maintained NES
-  ROM flow is the [shared NES target](../../../xilinx/cmod_a7_xc7a35t/nes/README.md).
+  ROM flow is the [shared NES target](../qmtech_ep4cgx150/nes/README.md).
 
 ### Recorded Results
 

@@ -4,7 +4,7 @@ SHELL       := /bin/bash
 
 THIS_MAKEFILE           := $(word $(words $(MAKEFILE_LIST)),$(MAKEFILE_LIST))
 THIS_MAKEFILE_DIRECTORY := $(dir $(THIS_MAKEFILE))
-IADTM_ROOT              := $(abspath $(THIS_MAKEFILE_DIRECTORY)/../../../..)
+IADTM_ROOT              := $(abspath $(THIS_MAKEFILE_DIRECTORY)/../../../../..)
 IADTM_IP_DIRECTORY      := $(abspath $(IADTM_ROOT)/iadtm_ip)
 IADTM_FPGA_DIRECTORY    := $(abspath $(IADTM_ROOT)/iadtm_fpga)
 IADTM_CONSOLE_DIR       := $(abspath $(IADTM_IP_DIRECTORY)/units/consoles/nes)

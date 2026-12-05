@@ -34,8 +34,8 @@ help:
 	@echo ""
 	@echo "For a single testbench: make verilator_all TOPS=tg16_vdc"
 	@echo ""
-	@echo "For a board build (Cmod A7, Vivado):"
-	@echo "  cd ../../../../iadtm_fpga/xilinx/cmod_a7_xc7a35t && make TARGET=tg16 bit"
+	@echo "For a board build (ZedBoard, Vivado):"
+	@echo "  cd ../../../../iadtm_fpga/xilinx/zedboard_xc7z020/tg16 && make bit TG16_ROM=<game.pce>"
 
 sim: verilator_all
 

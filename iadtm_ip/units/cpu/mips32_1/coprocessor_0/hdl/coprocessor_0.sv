@@ -53,6 +53,9 @@
 //                    v2.4  2026-11-24  KDG  BUG-055: exc_ce writes Cause.CE on entry;
 //                                           o_user_mode and o_status_cu for Coprocessor
 //                                           Unusable and user-mode address errors.
+//                    v2.5  2026-12-05  KDG  cpu/fpu_integration: Status.FR is writable
+//                                           when FPU = 1 (reads 0 without one);
+//                                           o_status_fr selects CP1's FPR mode.
 //---------------------------------------------------------------------------------------
 import coprocessor_0_hdl_pkg::*;
 `default_nettype wire
@@ -127,7 +130,8 @@ module coprocessor_0
     output logic         o_status_erl,           // Status.ERL: kuseg unmapped and uncached
     output logic         o_kseg0_cacheable,      // Config.K0 != 2: kseg0 is cacheable (FEAT-044)
     output logic         o_user_mode,            // KSU = user with EXL and ERL clear (BUG-055)
-    output logic [  1:0] o_status_cu             // Status.CU1, CU0: coprocessors usable (BUG-055)
+    output logic [  1:0] o_status_cu,            // Status.CU1, CU0: coprocessors usable (BUG-055)
+    output logic         o_status_fr             // Status.FR: CP1 64-bit FPR mode (0 without an FPU)
 );
 
     //-----------------------------------------------------------------------------------
@@ -348,7 +352,11 @@ module coprocessor_0
                     `CP0(9,  0): r_cp0.r_count    <= cp0_wdata;
                     `CP0(10, 0): r_cp0.r_entryhi  <= cp0_wdata;
                     `CP0(11, 0): r_cp0.r_compare  <= cp0_wdata;
-                    `CP0(12, 0): r_cp0.r_status   <= cp0_wdata;
+                    // FR is writable only with an FPU (FIR.F64 = 1); without one it reads 0
+                    `CP0(12, 0): begin
+                        r_cp0.r_status <= cp0_wdata;
+                        r_cp0.r_status[CP0_STATUS_FR_BIT] <= FPU & cp0_wdata[CP0_STATUS_FR_BIT];
+                    end
                     `CP0(12, 1): r_cp0.r_intctl   <= cp0_wdata;
                     // IP[7:2] are hardware-driven (hw_irq); only IP[1:0] and other fields are SW-writable
                     `CP0(13, 0): begin
@@ -567,6 +575,7 @@ module coprocessor_0
         o_user_mode = (r_cp0.r_status[CP0_STATUS_KSU_MSB:CP0_STATUS_KSU_LSB] == 2'b10)
                       && !r_cp0.r_status[CP0_STATUS_EXL_BIT] && !r_cp0.r_status[CP0_STATUS_ERL_BIT];
         o_status_cu = r_cp0.r_status[29:28];
+        o_status_fr = r_cp0.r_status[CP0_STATUS_FR_BIT];
 
         // TLBWI uses CP0.Index[13:8]; TLBWR uses CP0.Random[13:8].
         // This output is 5 bits wide, so pass the low 5 bits of the CP0 field.

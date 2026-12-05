@@ -1054,6 +1054,7 @@ VERILATOR_UVM_SMOKE_FAIL_REGEX ?= ^UVM_(ERROR|FATAL) +: *[1-9]|\[PH_TIMEOUT\]|RU
 			--trace \
 			-j $(VERILATOR_BUILD_JOBS) \
 			$(if $(strip $(VERILATOR_CFLAGS)),-CFLAGS "$(VERILATOR_CFLAGS)",) \
+			$(if $(strip $(VERILATOR_EXTRA_SRCS)),$(if $(strip $(C_INCLUDE)),-CFLAGS "$(addprefix -I,$(C_INCLUDE))",),) \
 			$(addprefix -I,$(VERILOG_INCLUDE)) \
 			$(VERILATOR_UVM_INC) \
 			$(VERILATOR_DEFINES) \

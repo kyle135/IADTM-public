@@ -4,10 +4,9 @@
 > [central issue index](../../../../ISSUES.md).
 
 **Platforms:** none builds a current board image (`HW-026`). The board
-directory `iadtm_fpga/xilinx/cmod_a7_xc7a35t/nes` holds the board-level
-simulation flow and an RZRD Cyclone IV EP4CE6 Quartus project. The NES is not
-ported to the Cmod A7 (`HW-027`), and the installed Basys 2 (XC3S100E) has no
-console targets (`VER-003`). See the
+directory `iadtm_fpga/altera/cyclone_iv/qmtech_ep4cgx150/nes` holds the board-level
+simulation flow and an RZRD Cyclone IV EP4CE6 Quartus project. The installed
+Basys 2 (XC3S100E) has no console targets (`VER-003`). See the
 [console status](../CATEGORY.md#console-status).
 
 ![NES on FPGA — Top-Level Block Diagram](doc/nes_fpga_top.png)
@@ -25,9 +24,9 @@ and a Basys 2 wrapper (`hdl/basys2_top.sv`); neither builds a current image.
 This unit (`iadtm_ip/units/consoles/nes`) holds the board-independent NES
 core: `hdl/`, `hvl/`, `sw/` (ROM tooling and examples), and `doc/`. Board
 integration — the pin-level top wrapper, Quartus synthesis project, and
-`Makefile` — lives in `iadtm_fpga/xilinx/cmod_a7_xc7a35t/nes/`, and pulls
+`Makefile` — lives in `iadtm_fpga/altera/cyclone_iv/qmtech_ep4cgx150/nes/`, and pulls
 these sources in by path (see `IADTM_CONSOLE_DIR` in that Makefile). Run the
-board-level `make` targets from `iadtm_fpga/xilinx/cmod_a7_xc7a35t/nes`.
+board-level `make` targets from `iadtm_fpga/altera/cyclone_iv/qmtech_ep4cgx150/nes`.
 
 ## Basys 2 Implementation Results (Historical)
 
@@ -238,21 +237,21 @@ sudo apt-get update && sudo apt-get install -y \
 2. Build the bundled hello-world NES example:
 
 ```bash
-cd iadtm_fpga/xilinx/cmod_a7_xc7a35t/nes
+cd iadtm_fpga/altera/cyclone_iv/qmtech_ep4cgx150/nes
 make nes_hello
 ```
 
 3. Run NES ROM simulation:
 
 ```bash
-cd iadtm_fpga/xilinx/cmod_a7_xc7a35t/nes
+cd iadtm_fpga/altera/cyclone_iv/qmtech_ep4cgx150/nes
 make nes_sim NES_ROM=/path/to/rom.nes
 ```
 
 4. Run VGA frame-capture simulation:
 
 ```bash
-cd iadtm_fpga/xilinx/cmod_a7_xc7a35t/nes
+cd iadtm_fpga/altera/cyclone_iv/qmtech_ep4cgx150/nes
 make nes_sim_video NES_ROM=/path/to/rom.nes
 ```
 
@@ -260,7 +259,7 @@ make nes_sim_video NES_ROM=/path/to/rom.nes
    finish synthesis of the current design; see `HW-026`):
 
 ```bash
-cd iadtm_fpga/xilinx/cmod_a7_xc7a35t/nes
+cd iadtm_fpga/altera/cyclone_iv/qmtech_ep4cgx150/nes
 make nes_ci NES_ROM=/path/to/rom.nes
 ```
 
@@ -286,7 +285,7 @@ This unit (`iadtm_ip/units/consoles/nes`):
   - `nes_examples/` — hello-world and demo ROM sources (6502 ASM / C via cc65)
   - `out/` — generated ROM and build artifacts
 
-Board directory (`iadtm_fpga/xilinx/cmod_a7_xc7a35t/nes`):
+Board directory (`iadtm_fpga/altera/cyclone_iv/qmtech_ep4cgx150/nes`):
 
 - `hdl/basys2_top.sv` — Basys 2 XC3S250E pin-level top wrapper around
   `fpga_top`; no flow in the tree reads it

@@ -36,7 +36,10 @@ module mips32_1x2
     parameter int A = 32,            // AHB address width
     parameter int D = 32,            // AHB data width
     parameter int O = 5,             // GPR / coprocessor register address width
-    parameter BOOT_ROM_HEX_FILE = "hdl/boot_rom.hex"
+    parameter BOOT_ROM_HEX_FILE = "hdl/boot_rom.hex",
+    // Per-core FPU (cpu/fpu_integration): bit n = 1 gives core n its own CP1; 0 builds it
+    // without one (CP1 encodings raise Coprocessor Unusable). CP1 is never shared.
+    parameter logic [NUM_CORES-1:0] FPU_ENABLE = '1
 )(  //-------------------------------//------------------------------------------------
     // Global Signals                // Descriptions
     //-------------------------------//------------------------------------------------
@@ -176,7 +179,8 @@ module mips32_1x2
                 .A        ( A 						 ), // AHB address width
                 .D        ( D 						 ), // AHB data width
                 .O  	  ( O 						 ), // GPR address width
-                .CORE_ID  ( ci						 ))// Per-core CPUNum for EBase[9:0]
+                .CORE_ID  ( ci						 ), // Per-core CPUNum for EBase[9:0]
+                .FPU_ENABLE ( FPU_ENABLE[ci]		 ))// Per-core CP1 (FPU)
             u_core
 			(	//--------------------------------------//-------------------------------
 				// Global Signals

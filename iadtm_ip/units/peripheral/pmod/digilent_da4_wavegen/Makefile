@@ -10,6 +10,8 @@ FPGA_SYNTH_TOP := $(TOP_NAME)
 # Board-level demo with a 50 MHz mclk. Its only constraints are for the Digilent
 # Basys 2 (syn/da4_wavegen_basys2.ucf), so `make xilinx_ise_synth` targets that board's part.
 XILINX_ISE_SYNTH_PART  := xc3s100e-4-cp132
+XILINX_ISE_UCF         := $(abspath $(THIS_MAKEFILE_DIRECTORY)/syn/da4_wavegen_basys2.ucf)
+XILINX_ISE_DJTG_DEVICE := Basys2
 LIBRELANE_CLOCK_PORT   := mclk
 LIBRELANE_CLOCK_PERIOD := 20
 include $(abspath $(IADTM_IP_DIRECTORY)/inc/tools.mk)

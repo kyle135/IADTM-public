@@ -78,6 +78,7 @@ module coprocessor_1_tb
         .cp1_fp_cc      ( 3'd0                     ), // [I][3]
         .cp1_fp_cond    ( 4'd0                     ), // [I][4]
         .cp1_fcc        ( cp1_intf.cp1_fcc         ), // [O][8]
+        .cp1_fr         ( 1'b1                     ), // [I][1] Status.FR: MTHC1/MFHC1 path unused here
         .cp1_fp_except  ( cp1_intf.cp1_fp_except   )); // [O][1]
 
     //-------------------------------------------------------------------------

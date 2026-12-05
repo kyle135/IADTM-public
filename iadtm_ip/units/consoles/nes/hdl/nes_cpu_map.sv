@@ -22,6 +22,7 @@
 //---------------------------------------------------------------------------------------
 `default_nettype none
 `include "nes_ext_prg.svh"
+`include "nes_mmc5.svh"
 module nes_cpu_map
 (   //----------------------------------------------//-----------------------------------
     // Global Signals                               // Descriptions
@@ -83,6 +84,13 @@ module nes_cpu_map
     ,output logic [7:0] o_cart_mapper4_chr_bank5_1k
     ,output logic       o_cart_mapper4_chr_2k_mode
     ,output logic       o_cart_mapper4_active
+    // MMC5 (mapper 5; zero for other mappers)
+    ,input  wire  [8:0] i_ppu_scanline              // 2C02 scanline, for the MMC5 scanline IRQ
+    ,input  wire  [7:0] i_cart_exram_rdat           // ExRAM byte at o_cart_exram_adr
+    ,output wire        o_cart_exram_wr             // ExRAM write strobe (CPU clock)
+    ,output wire  [9:0] o_cart_exram_adr            // ExRAM address (CPU bus)
+    ,output wire  [7:0] o_cart_exram_wdat           // ExRAM write data
+    ,output wire  [`NES_MMC5_W-1:0] o_cart_mmc5     // MMC5 state bus
     `NES_EXT_PRG_PORTS
 );
 
@@ -168,6 +176,8 @@ module nes_cpu_map
     assign o_cart_mapper4_chr_bank5_1k = w_cart_mapper4_chr_bank5_1k;
     assign o_cart_mapper4_chr_2k_mode = w_cart_mapper4_chr_2k_mode;
     assign o_cart_mapper4_active = w_cart_mapper4_active;
+    assign o_cart_exram_adr  = w_bus_adr[9:0];
+    assign o_cart_exram_wdat = i_cpu_wdat;
 
     //-----------------------------------------------------------------------------------
     // Continuous Assignments and Combinational Logic
@@ -270,6 +280,12 @@ module nes_cpu_map
         .i_cpu_wr          ( w_cpu_wr             ), // [ 1] CPU write strobe
         .i_cpu_wdat        ( i_cpu_wdat           ), // [ 8] CPU write data bus
         .i_ppu_a12         ( i_ppu_a12            ), // [ 1] PPU pattern-fetch A12
+        .i_cpu_rd          ( w_cpu_rd             ), // [ 1] CPU read cycle
+        .i_ppu_scanline    ( i_ppu_scanline       ), // [ 9] 2C02 scanline
+        .i_ppu_rendering   ( o_ppu_mask[3] | o_ppu_mask[4] ), // [ 1] Rendering enabled
+        .i_exram_rdat      ( i_cart_exram_rdat    ), // [ 8] MMC5 ExRAM read data
+        .o_exram_wr        ( o_cart_exram_wr      ), // [ 1] MMC5 ExRAM write
+        .o_mmc5            ( o_cart_mmc5          ), // [146] MMC5 state bus
         .o_cpu_rdat        ( r_prg_rdat           ), // [ 8] Cartridge read data bus
         .o_cpu_sel         ( w_cart_sel           ), // [ 1] Cart owns PRG RAM/ROM read data
         .o_chr_bank0       ( w_cart_chr_bank0     ),
