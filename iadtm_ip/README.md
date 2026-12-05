@@ -4,7 +4,7 @@
 
 This repository contains reusable RTL and verification components for the IADTM IP library.
 
-**Catalog update:** December 4, 2026. `snes` and `vga` marked 🔌 (CHANGELOG 2.58-2.59). Pmod units brought up to date with CHANGELOG 2.48-2.57: new `sipeed_btn4` and `digilent_sd`; `digilent_kypd`, `sipeed_dtx2`, `sipeed_sd_reader` and `digilent_sd` marked 🔌 on the ZedBoard; `ch376_writer`, `joystick_xy` and `uart_echo` removed (not Pmod modules). The previous update (December 3, at `b48f2a66`, CHANGELOG 2.46) brought unit statuses, 🔌 markers and placeholder notes up to date and listed the `consoles/` and `computer/` categories, `cpu/aor3000`, `apb_bist_sequencer`, `apb_io_decoder`, `apb_seven_segment`, `debounce`, `zbt_sram_controller`, `sysace` and the `iCESugar_microphone` Pmod. The evidence comes from the unit and board READMEs, [`ISSUES.md`](../ISSUES.md) and the [changelog](../CHANGELOG.md); nothing was rerun for this update.
+**Catalog update:** December 5, 2026: new units `system/clock_reset_controller` and `basic_synchronous_logic/synchronizer/reset_synchronizer` (`REL-01`, CHANGELOG 2.64) and `pulse_event_synchronizer` (`REL-01`, `CPU-04`, CHANGELOG 2.65) and `system/watchdog` (`REL-02`, CHANGELOG 2.66). December 4, 2026: `snes` and `vga` marked 🔌 (CHANGELOG 2.58-2.59). Pmod units brought up to date with CHANGELOG 2.48-2.57: new `sipeed_btn4` and `digilent_sd`; `digilent_kypd`, `sipeed_dtx2`, `sipeed_sd_reader` and `digilent_sd` marked 🔌 on the ZedBoard; `ch376_writer`, `joystick_xy` and `uart_echo` removed (not Pmod modules). The previous update (December 3, at `b48f2a66`, CHANGELOG 2.46) brought unit statuses, 🔌 markers and placeholder notes up to date and listed the `consoles/` and `computer/` categories, `cpu/aor3000`, `apb_bist_sequencer`, `apb_io_decoder`, `apb_seven_segment`, `debounce`, `zbt_sram_controller`, `sysace` and the `iCESugar_microphone` Pmod. The evidence comes from the unit and board READMEs, [`ISSUES.md`](../ISSUES.md) and the [changelog](../CHANGELOG.md); nothing was rerun for this update.
 
 **Earlier update:** October 30, 2026. Added IP placeholders for the four-core MIPS IADTM_1000 roadmap, including its expansion candidates. Existing unit links and reported evidence were retained from the supplied catalog; no RTL, regressions, or physical results were revalidated for that update.
 
@@ -113,6 +113,8 @@ A documentation placeholder alone has maturity **Unassessed**, not Stub. Entries
   * ✅ synchronizer
     * ✅ [hand_shake_synchronizer](units/basic_synchronous_logic/synchronizer/hand_shake_synchronizer/README.md)
     * ✅ [two_stage_synchronizer](units/basic_synchronous_logic/synchronizer/two_stage_synchronizer/README.md)
+    * ✅ [pulse_event_synchronizer](units/basic_synchronous_logic/synchronizer/pulse_event_synchronizer/README.md) — **Simulation Verified**; single-cycle events across clock domains with no silent loss (busy/drop report every refused event): toggle, 4-phase handshake, or Gray-coded counter for back-to-back events; `REL-01`, `CPU-04` (2026-12-05)
+    * ✅ [reset_synchronizer](units/basic_synchronous_logic/synchronizer/reset_synchronizer/README.md) — **Simulation Verified**; asynchronous assertion, release after `STAGES` clock edges; the reset-domain crossing contract for `REL-01` (2026-12-05)
   * ✅ [toggle_dff](units/basic_synchronous_logic/toggle_dff/README.md)
 
 ### Cache / CPU / Crypto
@@ -256,6 +258,12 @@ Whole-system recreations built on the CPU cores above. Board images live under `
   * ✅ [wishbone_bus_arbiter](units/wishbone/wishbone_bus_arbiter/README.md) — **Simulation Verified** N-master Wishbone B4 shared-bus arbiter (round-robin or fixed priority; the owner keeps the bus while its `CYC_O` is high)
   * ✅ [wishbone_generic_master](units/wishbone/wishbone_generic_master/README.md) — a locked sequence keeps the bus through `err_i` and `rty_i` (`BUG-069`, closed 2026-12-01); 1,283 checks pass
 
+### System
+
+* ✅ [system](units/system/CATEGORY.md)
+  * 🚧 [clock_reset_controller](units/system/clock_reset_controller/README.md) — **Simulation Verified** (74 checks, Verilator 5.052); `REL-01` clock and reset controller: glitch-free choice of system clock with fail-over on loss of lock, per-domain resets released in order, quiesce handshake before software/debug resets, sticky reset causes, APB registers. Synthesizes out of context with Vivado 2024.2 (xc7a35t, 186 LUTs). Not yet constrained for a board or run on hardware (2026-12-05)
+  * 🚧 [watchdog](units/system/watchdog/README.md) — **Simulation Verified** (33 checks, Verilator 5.052); `REL-02` watchdog on the always-on clock: bark interrupt then bite reset request, keyed two-write service, window mode, debug freeze, lock, sticky bite reasons and a bite counter; bench includes a hung system reset through `clock_reset_controller` (cause WDT). Vivado 2024.2: 170 LUTs (2026-12-05)
+
 ## RTL and Integration Placeholders
 
 Every row below is **⬜ Placeholder**. The role column identifies the intended function and reuse/dependency boundaries. Proposed paths are relative to `units/`; final interfaces, directories, and module names require repository review.
@@ -305,11 +313,11 @@ Reuse the existing synchronizers, counters, edge detectors, and FIFO CDC primiti
 
 | Proposed unit path                                              | Priority | Function / dependencies                                                                                | Roadmap IDs     |
 | --------------------------------------------------------------- | -------- | ------------------------------------------------------------------------------------------------------ | --------------- |
-| `system/clock_reset_controller`                                 | P0       | Clock-source selection, domain resets, reset-cause capture, and controlled reset sequencing.           | REL-01          |
-| `basic_synchronous_logic/synchronizer/reset_synchronizer`       | P0       | Per-domain reset assertion/release implementation and reset-domain crossing contract.                  | REL-01          |
-| `basic_synchronous_logic/synchronizer/pulse_event_synchronizer` | P0       | Loss-controlled pulse/event transfer; select handshake/toggle/counter method for required event rates. | REL-01, CPU-04  |
+| `system/clock_reset_controller`                                 | P0       | Clock-source selection, domain resets, reset-cause capture, and controlled reset sequencing. **Existing (Dec 2026):** [`system/clock_reset_controller`](units/system/clock_reset_controller/README.md), Simulation Verified. | REL-01          |
+| `basic_synchronous_logic/synchronizer/reset_synchronizer`       | P0       | Per-domain reset assertion/release implementation and reset-domain crossing contract. **Existing (Dec 2026):** [`reset_synchronizer`](units/basic_synchronous_logic/synchronizer/reset_synchronizer/README.md), Simulation Verified. | REL-01          |
+| `basic_synchronous_logic/synchronizer/pulse_event_synchronizer` | P0       | Loss-controlled pulse/event transfer; select handshake/toggle/counter method for required event rates. **Existing (Dec 2026):** [`pulse_event_synchronizer`](units/basic_synchronous_logic/synchronizer/pulse_event_synchronizer/README.md), Simulation Verified; `MODE` picks toggle, handshake or counter. | REL-01, CPU-04  |
 | `system/clock_gating_wrapper`                                   | P1       | Technology-aware clock gating with test bypass and safe enable behavior.                               | REL-04, ASIC-03 |
-| `system/watchdog`                                               | P1       | Configurable watchdog, service protocol, timeout escalation, and reset-cause reporting.                | REL-02          |
+| `system/watchdog`                                               | P1       | Configurable watchdog, service protocol, timeout escalation, and reset-cause reporting. **Existing (Dec 2026):** [`system/watchdog`](units/system/watchdog/README.md), Simulation Verified. | REL-02          |
 | `system/fault_manager`                                          | P1       | Central capture/interrupt routing for bus, memory, accelerator, clock, and security faults.            | REL-02, FAB-07  |
 | `system/performance_counters`                                   | P1       | Activity/stall/byte/queue/error counters, timestamps, rollover, and atomic snapshots. **Existing (Dec 2026):** per-core CP0 performance counters in `mips32_1` (`FEAT-026`, closed).                  | REL-03          |
 | `system/power_manager`                                          | P1       | Quiesce, low-power entry/exit, retention policy, and DMA/interconnect coordination.                    | REL-04          |
