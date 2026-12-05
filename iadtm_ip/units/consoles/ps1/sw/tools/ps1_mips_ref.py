@@ -430,7 +430,6 @@ class Gpu:
      GRAD, CLUT, TEX_A, TEX_B, TEX_W) = range(26)
     BUSY = (FILL, COPY_R, COPY_W, READ_A, READ_B, READ_C, READ_W, RECT_R, RECT_W, PREP, EDGE0,
             EDGE1, EDGE2, ROW, STEP, GRAD, CLUT, TEX_A, TEX_B, TEX_W)
-    GRAD_CYCLES = 6 * 33                 # ps1_gpu.sv's six divisions
     DITHER = ((-4, 0, -3, 1), (2, -2, 3, -1), (-3, 1, -4, 0), (3, -1, 2, -2))
     READING = (READ_A, READ_B, READ_C, READ_W)
 
@@ -442,8 +441,8 @@ class Gpu:
         self.vram_rdat = 0
         self.fifo = [0] * 16
         self.cmd = self.pidx = 0
-        self.params = [0] * 7
-        self.shaded = self.c0 = self.grad_wait = 0
+        self.params = [0] * 11
+        self.shaded = self.tex = self.c0 = self.grad_wait = 0
         self.shade = None                        # origin colour, x, y and gradients
         self.raw = self.u0 = self.v0 = self.clut = self.cl_idx = self.texw = 0
         self.clut_mem = [0] * 256                # the CLUT cache
@@ -486,10 +485,15 @@ class Gpu:
                              or (mode == 1 and not self.clut_8bit))
 
     def texel_uv(self):
-        """The windowed texel coordinate of the current pixel."""
+        """The windowed texel coordinate of the current pixel: a rectangle's steps from its
+        first texel (flipped by E1h bits 12-13), a polygon's is interpolated."""
         dm, win = self.draw_mode, self.tex_window
-        u = (self.u0 - self.cx if dm & 0x1000 else self.u0 + self.cx) & 0xFF
-        v = (self.v0 - self.cy if dm & 0x2000 else self.v0 + self.cy) & 0xFF
+        if self.poly:
+            x = (self.x0 + self.cx) & 0x3FF
+            u, v = self.attr(3, x, self.row), self.attr(4, x, self.row)
+        else:
+            u = (self.u0 - self.cx if dm & 0x1000 else self.u0 + self.cx) & 0xFF
+            v = (self.v0 - self.cy if dm & 0x2000 else self.v0 + self.cy) & 0xFF
         mx, my, ox, oy = win & 0x1F, (win >> 5) & 0x1F, (win >> 10) & 0x1F, (win >> 15) & 0x1F
         u = (u & ~(mx << 3) & 0xFF) | ((ox & mx) << 3)
         v = (v & ~(my << 3) & 0xFF) | ((oy & my) << 3)
@@ -501,14 +505,18 @@ class Gpu:
         x = xbase + (u >> 2 if self.tmode() == 0 else u >> 1 if self.tmode() == 1 else u)
         return ((ybase + v) & 0x1FF) * 1024 + (x & 0x3FF)
 
-    def tex_color(self, texel):
-        """(texel * colour) >> 7 per channel, clamped, unless raw; bit 15 kept."""
+    def tex_color(self, texel, x, y):
+        """Unless raw, ((texel * colour) >> 4 plus the dither offset) >> 3 per channel,
+        clamped; bit 15 kept. The colour is the command's, or interpolated on a shaded
+        polygon; polygons are dithered with E1h bit 9, rectangles never."""
         if self.raw:
             return texel
+        d = self.DITHER[y & 3][x & 3] if self.poly and self.draw_mode & 0x200 else 0
         out = texel & 0x8000
         for c in range(3):
-            t, col = (texel >> (5 * c)) & 0x1F, (self.c0 >> (8 * c)) & 0xFF
-            out |= min((t * col) >> 7, 31) << (5 * c)
+            t = (texel >> (5 * c)) & 0x1F
+            col = self.attr(c, x, y) if self.poly and self.shaded else (self.c0 >> (8 * c)) & 0xFF
+            out |= min(max(((t * col) >> 4) + d, 0) >> 3, 31) << (5 * c)
         return out
 
     def outputs(self):
@@ -631,7 +639,7 @@ class Gpu:
             texel = self.texw if self.tmode() >= 2 else self.clut_rdat
             dest = self.vram_rdat
             we = texel != 0 and not (self.mask & 2 and dest & 0x8000)
-            color = self.tex_color(texel)
+            color = self.tex_color(texel, px, py)
             if self.semi and texel & 0x8000:
                 wdat = 0x8000 | blend(dest, color, (self.draw_mode >> 5) & 3) | mask_bit
             else:
@@ -664,15 +672,12 @@ class Gpu:
                 self.state = self.PARAM
             elif cmd in (0x80, 0xA0, 0xC0):
                 self.state = self.PARAM
-            elif cmd & 0xE4 == 0x20:              # flat or shaded polygon, untextured
+            elif 0x20 <= cmd <= 0x3F:            # triangle or quad
                 self.color = (((head >> 3) & 0x1F) | (((head >> 11) & 0x1F) << 5)
                               | (((head >> 19) & 0x1F) << 10))
                 self.c0, self.shaded = head & 0xFFFFFF, (head >> 28) & 1
+                self.tex, self.raw = (head >> 26) & 1, (head >> 24) & 1
                 self.semi, self.state = (head >> 25) & 1, self.PARAM
-            elif 0x20 <= cmd <= 0x3F:            # other polygons, not drawn yet
-                corners = 4 if cmd & 0x08 else 3
-                self.skip = corners * (2 if cmd & 0x04 else 1) + (corners - 1 if cmd & 0x10 else 0)
-                self.polyline, self.state = 0, self.SKIP
             elif 0x40 <= cmd <= 0x5F:            # lines, not drawn yet
                 self.skip = 3 if cmd & 0x10 else 2
                 self.polyline, self.poly_shaded, self.poly_slot = cmd & 0x08, cmd & 0x10, 1
@@ -704,7 +709,13 @@ class Gpu:
             self.params[self.pidx] = head
             rect = self.cmd >> 5 == 3
             if self.cmd >> 5 == 1:
-                last = (6 if self.cmd & 0x08 else 4) if self.cmd & 0x10 else (3 if self.cmd & 0x08 else 2)
+                stride = 1 + ((self.cmd >> 4) & 1) + ((self.cmd >> 2) & 1)
+                last = (4 if self.cmd & 0x08 else 3) * stride - ((self.cmd >> 4) & 1) - 1
+                if self.cmd & 0x04:              # CLUT from UV0, page (bits 0-8, 11) from UV1
+                    if self.pidx == 1:
+                        self.clut = head >> 16
+                    if self.pidx == stride + 1:
+                        self.draw_mode = (self.draw_mode & ~0x9FF) | ((head >> 16) & 0x9FF)
             else:
                 if rect:
                     last = (0 if (self.cmd >> 3) & 3 else 1) + ((self.cmd >> 2) & 1)
@@ -712,12 +723,13 @@ class Gpu:
                     last = 2 if self.cmd == 0x80 else 1
             if self.pidx == last:
                 self.state = self.SETUP
-            self.pidx = (self.pidx + 1) & 7
+            self.pidx = (self.pidx + 1) & 15
         elif st == self.SETUP:
             p0, p1, p2 = self.params[:3]
-            self.cx = self.cy = 0
-            if self.cmd >> 5 == 1:                   # flat triangle or quad
-                self.tri, self.state = 0, self.PREP
+            self.cx = self.cy = self.poly = 0
+            if self.cmd >> 5 == 1:                   # triangle or quad (CLUT first)
+                self.tri, self.cl_idx = 0, 0
+                self.state = self.CLUT if self.tex and self.clut_needs_load() else self.PREP
             elif self.cmd >> 5 == 3:               # flat rectangle, clipped to the area
                 x = sext(sext(p0 & 0x7FF, 11) + sext(self.offset & 0x7FF, 11), 11)
                 y = sext(sext((p0 >> 16) & 0x7FF, 11) + sext((self.offset >> 11) & 0x7FF, 11), 11)
@@ -782,14 +794,15 @@ class Gpu:
         elif st == self.CLUT:
             if self.cl_idx == self.clut_size():
                 self.clut_valid, self.clut_cached = 1, self.clut
-                self.clut_8bit, self.state = int(self.tmode() == 1), self.TEX_A
+                self.clut_8bit = int(self.tmode() == 1)
+                self.state = self.PREP if self.cmd >> 5 == 1 else self.TEX_A
             self.cl_idx += 1
         elif st == self.TEX_A:
             self.state = self.TEX_B
         elif st == self.TEX_B:
             self.texw, self.state = rdat, self.TEX_W
         elif st == self.TEX_W:
-            self.state = self.IDLE if last else self.TEX_A
+            self.state = (self.STEP if self.poly else self.IDLE) if last else self.TEX_A
         elif st == self.PREP:
             tri = self.triangle()
             if tri:
@@ -802,7 +815,8 @@ class Gpu:
         elif st in (self.EDGE0, self.EDGE1):
             self.state += 1
         elif st == self.EDGE2:
-            self.state, self.grad_wait = (self.GRAD, self.GRAD_CYCLES) if self.shaded else (self.ROW, 0)
+            divisions = 2 * (3 * self.shaded + 2 * self.tex)
+            self.state, self.grad_wait = (self.GRAD, 33 * divisions) if divisions else (self.ROW, 0)
         elif st == self.GRAD:
             self.grad_wait -= 1
             if self.grad_wait == 0:
@@ -813,7 +827,7 @@ class Gpu:
                 x0, width = span
                 self.x0, self.y0, self.width, self.left = x0 & 0x3FF, self.row & 0x1FF, width, width
                 self.cx = self.cy = 0
-                self.poly, self.state = 1, self.RECT_R
+                self.poly, self.state = 1, (self.TEX_A if self.tex else self.RECT_R)
             else:
                 self.state = self.STEP
         elif st == self.STEP:
@@ -848,15 +862,17 @@ class Gpu:
     def triangle(self):
         """The current triangle's vertices (offset added, sorted by y), or None if it is
         culled (1024 or more wide, 512 or more high) or has no area."""
-        w = self.params
-        if self.shaded:                          # c0 v0 c1 v1 c2 v2 (c3 v3)
-            words = [(w[0], self.c0), (w[2], w[1]), (w[4], w[3]), (w[6], w[5])]
-        else:
-            words = [(w[i], self.c0) for i in range(4)]
+        w = self.params + [0]
+        stride = 1 + self.shaded + self.tex      # per corner: (colour) vertex (UV)
+        words = []
+        for k in range(4):
+            col = w[stride * k - 1] if self.shaded and k else self.c0
+            uv = w[stride * k + 1] & 0xFFFF if self.tex else 0
+            words.append((w[stride * k], (col & 0xFFFFFF) | (uv << 24)))
         # A quad is (v0, v1, v2), then (v2, v1, v3) as DuckStation splits it
         p = [words[2], words[1], words[3]] if self.tri else words[:3]
         ox, oy = sext(self.offset & 0x7FF, 11), sext((self.offset >> 11) & 0x7FF, 11)
-        v = [[sext(pos & 0x7FF, 11) + ox, sext((pos >> 16) & 0x7FF, 11) + oy, col & 0xFFFFFF]
+        v = [[sext(pos & 0x7FF, 11) + ox, sext((pos >> 16) & 0x7FF, 11) + oy, col]
              for pos, col in p]
         xs = [vx for vx, _, _ in v]
         ys = [vy for _, vy, _ in v]
@@ -878,8 +894,8 @@ class Gpu:
         if y0 == y2 or det == 0:
             return None
         grads = []
-        for axis in (0, 1):
-            for shift in (0, 8, 16):
+        for axis in (0, 1):                      # R G B U V, by x then by y
+            for shift in (0, 8, 16, 24, 32):
                 a0, a1, a2 = (c0 >> shift) & 0xFF, (c1 >> shift) & 0xFF, (c2 >> shift) & 0xFF
                 if axis == 0:
                     n = (a1 - a0) * (y2 - y1) - (a2 - a1) * (y1 - y0)
@@ -890,15 +906,19 @@ class Gpu:
         xt, yt, ct = v[origin]
         return [(x, y) for x, y, _ in v], (ct, xt, yt, grads)
 
+    def attr(self, c, x, y):
+        """Attribute c (R G B U V) at a polygon pixel: the top byte of C_tl * 2^24 + 2^23
+        + dC/dx (x - x_tl) + dC/dy (y - y_tl), mod 2^32."""
+        ct, xt, yt, g = self.shade
+        acc = (((ct >> (8 * c)) & 0xFF) << 24) + (1 << 23) + g[c] * (x - xt) + g[c + 5] * (y - yt)
+        return (acc & M32) >> 24
+
     def shade_color(self, x, y):
         """A Gouraud pixel's 15-bit colour, from the origin's colour and the gradients."""
-        ct, xt, yt, g = self.shade
         d = self.DITHER[y & 3][x & 3] if self.draw_mode & 0x200 else 0
         out = 0
-        for c, shift in enumerate((0, 8, 16)):
-            acc = (((ct >> shift) & 0xFF) << 24) + (1 << 23) + g[c] * (x - xt) + g[c + 3] * (y - yt)
-            value = ((acc & M32) >> 24) + d
-            out |= min(max(value, 0) >> 3, 31) << (5 * c)
+        for c in range(3):
+            out |= min(max(self.attr(c, x, y) + d, 0) >> 3, 31) << (5 * c)
         return out
 
     def span(self):

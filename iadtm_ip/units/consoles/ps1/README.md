@@ -14,7 +14,7 @@ external bus. `make cpu_smoke` verifies BIOS fetch,
 integer arithmetic and logic, fixed and variable shifts, HI/LO multiply, R0
 immutability, taken and not-taken branches, direct and register jump delay
 slots, signed/unsigned sub-word RAM accesses, and CPU bus wait-state handling.
-`make cpu_trace` (Gate 1) runs twenty-nine directed programs, 20 constrained-random and 10 GTE-mode random
+`make cpu_trace` (Gate 1) runs thirty-one directed programs, 20 constrained-random and 10 GTE-mode random
 programs on `ps1_cpu` and on an R3000A reference interpreter, and their instruction,
 register-write and store traces must match; see [Gate 1 trace suite](#gate-1-trace-suite).
 `make system_trace` (Gate 2) runs the same directed programs and 10 random ones on
@@ -22,7 +22,7 @@ the `ps1` top level, through its address decode, `ps1_ram`, and `ps1_bios` loade
 through `BIOS_FILE`; see [Gate 2 system trace](#gate-2-system-trace). Both include the
 Gate 3 COP0, exception and interrupt programs; see [Gate 3 programs](#gate-3-programs).
 The interrupt controller, root counters and the GPU's display control and video timing
-work; the GPU draws and displays nothing yet, the SPU and CD-ROM have only their
+work; the GPU draws everything but lines and displays nothing yet, the SPU and CD-ROM have only their
 command-free registers, and the controller I/O block is a stub — see
 [Emulation Gates](#emulation-gates) below for the staged path forward.
 
@@ -149,7 +149,9 @@ instruction that produced it, even if nothing reads it again.
   cross-check belongs to Gate 11). It stops on what it does not model: the COP0 debug
   and TLB registers, undefined GTE opcodes, and the rest of kseg2.
 - **Directed programs** (`sw/cpu/*.S`, built with `MIPS_CROSS`, default
-  `mips-linux-gnu-`): `alu`, `shift`, `muldiv`, `branch`, `memory`, `hazards`,
+  `mips-linux-gnu-`; where there is no cross gcc, as on Ubuntu 26.04, which ships only
+  `binutils-mips-linux-gnu`, `run_cpu_trace.py` preprocesses with the host's gcc and
+  assembles and links with `MIPS_CROSS`'s `as` and `ld`): `alu`, `shift`, `muldiv`, `branch`, `memory`, `hazards`,
   `load_delay`, `hilo_overlap`, `memory_map`. Each
   checks its own results against values worked out from the R3000A rules and ends
   by storing a status to the bench's control port at physical `0x1F802100`, so a
@@ -621,10 +623,13 @@ signal.
       semi-transparency (`sw/cpu/rect.S`, 2026-11-20), and flat triangles and quads
       (`sw/cpu/tri.S`, `sw/cpu/tri_random.S`, 2026-11-20) and Gouraud-shaded ones
       with dithering (`sw/cpu/shade.S`, `sw/cpu/shade_random.S`, 2026-11-21);
-      and textured rectangles (`sw/cpu/texrect.S`, 2026-11-21); textured polygons
-      and lines remain. See [VRAM and transfers](#vram-and-transfers),
-      [Flat rectangles](#flat-rectangles), [Flat triangles](#flat-triangles),
-      [Gouraud shading](#gouraud-shading) and [Textured rectangles](#textured-rectangles).
+      and textured rectangles (`sw/cpu/texrect.S`, 2026-11-21) and textured
+      triangles and quads, flat or shaded (`sw/cpu/texpoly.S`,
+      `sw/cpu/texpoly_random.S`, 2026-12-05); lines remain. See
+      [VRAM and transfers](#vram-and-transfers), [Flat rectangles](#flat-rectangles),
+      [Flat triangles](#flat-triangles), [Gouraud shading](#gouraud-shading),
+      [Textured rectangles](#textured-rectangles) and
+      [Textured polygons](#textured-polygons).
 - [ ] GPUSTAT reflects real timing (ready-for-command, ready-for-DMA,
       display-enable bits). The display-enable, interlace-field and odd-line bits
       do (2026-11-16), and the ready bits follow the FIFO and the executor
@@ -882,6 +887,50 @@ blending, the CLUT x not scaled) fail it. Writing it showed how easily a program
 overrun the 16-word FIFO behind a long command (words are then dropped); `rect.S` and
 `texrect.S` now wait for idle after long commands.
 
+#### Textured polygons
+
+GP0 24h-27h, 2Ch-2Fh (flat) and 34h-37h, 3Ch-3Fh (shaded) draw a textured triangle or
+quad: each corner's vertex is followed by a UV word (U in bits 0-7, V in 8-15), so a
+shaded textured quad takes 11 parameter words. Coverage, the quad split and the
+shading are as for untextured polygons. The rules are DuckStation's:
+
+- The first UV word's upper half is the CLUT word; the second's is the texture page,
+  written into E1h bits 0-8 and 11 (DuckStation's `POLYGON_TEXPAGE_MASK`), so it also
+  shows in GPUSTAT. E1h bits 9-10 and the flips (12-13) are left alone. The page is
+  taken as its word arrives, and a CLUT reload, if the cache misses, runs before the
+  first triangle.
+- U and V are interpolated exactly as the colours are: dT/dx and dT/dy from the same
+  determinant, and the coordinate at a pixel is the top byte of T_tl * 2^24 + 2^23 +
+  dT/dx (x - x_tl) + dT/dy (y - y_tl), mod 2^32. The flips do not apply to polygons;
+  the E2h window does.
+- Texels are fetched and looked up as for rectangles. Unless raw, each channel is
+  ((texel x colour) >> 4, plus the dither offset when E1h bit 9 is set) >> 3,
+  clamped to 0-31 (DuckStation's dither table indexed by the modulated value); with
+  no dither this is the rectangles' (texel x colour) >> 7. The colour is the
+  command's, or on a shaded polygon the interpolated one. Raw polygons are never
+  dithered or modulated. A 0000h texel is not drawn, and semi-transparency (its mode
+  from the page word) applies only to texels with bit 15.
+
+The RTL divides only what a polygon needs on its restoring divider, 33 cycles each: U
+and V (4 divisions), R, G and B (6), or all five (10), so untextured shaded polygons
+keep their 198 cycles. Each span's first U and V are set with the colour's multiply
+and stepped by dT/dx per pixel; each pixel takes the textured rectangles' three
+cycles. `sw/cpu/texpoly.S` checks against hand-worked values: a raw 15-bit triangle
+with E1h's flip, dither and another page set (u follows x, not flipped or dithered,
+and GPUSTAT shows the new page with the dither bit kept, while a rectangle afterwards
+still flips); a 4-bit CLUT triangle; modulation by 808080h with and without dithering;
+shaded modulation of a red ramp; an 8-bit CLUT triangle; an 8 x 8 raw quad across its
+two triangles; a shaded raw semi-transparent quad (12 words) whose page word sets the
+blend mode; and the window. `sw/cpu/texpoly_random.S` draws 48 random textured
+primitives (every command 24h-3Fh with the texture bit, random colour mode and blend
+mode, random colours, UVs and vertices clipped by the drawing area, dithering on every
+other one) over random texels and a random CLUT and compares every pixel. Both pass
+on both benches. All 10 broken variants (no half bias on U and V, flips applied to
+polygons, no dithering of textured polygons, the modulated value shifted by 7 before
+the dither, the page not taken from the second UV word, the CLUT taken from it, the
+wrong dy gradient for U and V, the command's colour on a shaded polygon, U and V not
+stepped per pixel, the window ignored) fail one of them, and 8 fail `texpoly.S`.
+
 ### Gate 6 — First sound out
 
 Goal: `ps1_spu` generates audio the BIOS itself exercises before any game
@@ -991,6 +1040,7 @@ after `git commit`.
 
 | Rev | Date | Commit | Summary | Resolved Issues |
 | --- | ---- | ------ | ------- | --------------- |
+| 1.22 | 2026-12-05 | _pending_ | **Textured polygons.** `ps1_gpu` draws GP0 24h-27h, 2Ch-2Fh, 34h-37h and 3Ch-3Fh: the CLUT from the first UV word, the texture page (E1h bits 0-8 and 11) from the second, U and V interpolated as the Gouraud colours are (four more divisions), no flips, the window, and modulation ((texel x colour) >> 4 plus the dither offset) >> 3 with the interpolated colour when shaded. Parameters become an 11-word array. The reference interpreter models the same. New `sw/cpu/texpoly.S` and `sw/cpu/texpoly_random.S`; all 10 broken variants fail them. `run_cpu_trace.py` builds the directed programs with binutils alone where there is no cross gcc. `make sim`: `cpu_trace` 61/61, `system_trace` 46/46. | Gate 5 (part) |
 | 1.21 | 2026-11-21 | `f787abd8` | **Textured rectangles.** `ps1_gpu` draws GP0 64h-7Fh: E1h's texture page and flips, the E2h window, 4-bit and 8-bit CLUT texels through a 256-entry CLUT cache with DuckStation's reload rule, 15-bit direct texels, transparent 0000h texels, per-texel semi-transparency and (texel x colour) >> 7 modulation. The reference interpreter models the same, cache included. New `sw/cpu/texrect.S`; all 13 broken variants fail it. `rect.S` waits for idle after its textured rectangle, which is drawn now. `make sim`: `cpu_trace` 59/59, `system_trace` 44/44. | Gate 5 (part) |
 | 1.20 | 2026-11-21 | `525038fc` | **Gouraud shading.** `ps1_gpu` draws GP0 30h-33h and 38h-3Bh with DuckStation's colour rule (origin vertex by x, steps of (N * 4096 / det) << 12 from a shared restoring divider, the half-LSB bias, the 4 x 4 dither when E1h bit 9 is set) and splits quads as (v0, v1, v2), (v2, v1, v3). The reference interpreter evaluates the colour in closed form per pixel. New `sw/cpu/shade.S` and `sw/cpu/shade_random.S`; all 12 broken variants fail them. `make sim`: `cpu_trace` 58/58, `system_trace` 43/43. | Gate 5 (part) |
 | 1.19 | 2026-11-20 | `5990e9c8` | **Flat triangles and quads.** `ps1_gpu` draws GP0 20h-23h and 28h-2Bh with DuckStation's coverage (rows top-inclusive and bottom-exclusive, spans from ceil of the left crossing to ceil of the right), exact integer edge walkers, culling at 1024 x 512 and zero area, drawing-area clipping, mask bits and semi-transparency. The reference interpreter computes the spans from exact fractions. New `sw/cpu/tri.S` and `sw/cpu/tri_random.S` (48 random triangles, every pixel compared); 12 of 13 broken variants fail them (the 13th is equivalent). `make sim`: `cpu_trace` 56/56, `system_trace` 41/41. | Gate 5 (part) |

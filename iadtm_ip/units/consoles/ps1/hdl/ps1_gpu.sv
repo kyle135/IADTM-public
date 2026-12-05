@@ -15,8 +15,8 @@
 //      separate write-only port so a future DMA controller can drive it
 //      without going through the programmed-I/O bus slave port.
 //
-//      Gate 5 so far: display control, video timing, VRAM (ps1_vram) and the GP0
-//      commands that need no rasterizer; nothing is drawn or displayed yet. The
+//      Gate 5 so far: display control, video timing, VRAM (ps1_vram) and every GP0
+//      drawing command but lines; nothing is displayed yet. The
 //      registers follow psx-spx and DuckStation for a v2 GPU (GPU info index 7
 //      reads 2; GPUSTAT bit 13 reads 1 while interlace is off):
 //        * GP0 words go through a 16-word FIFO (a word that finds it full is
@@ -56,10 +56,17 @@
 //          empty it) or 15-bit direct; a 0000h texel is not drawn, semi-transparency
 //          applies only to texels with bit 15, modulation is (texel * colour) >> 7
 //          clamped unless raw, and bit 15 is the texel's. Three cycles a pixel.
-//        * Textured polygons and lines are not drawn yet but take their
-//          parameter words (a polyline runs to a 5xxx5xxx word where a vertex, or a
-//          shaded vertex's colour, starts), so the FIFO stays in step. Other GP0
-//          words are one-word no-ops.
+//        * Textured triangles and quads (24h-27h, 2Ch-2Fh, 34h-37h, 3Ch-3Fh): a UV
+//          word after each vertex; the first carries the CLUT, the second the texture
+//          page (E1h bits 0-8 and 11; 9-10 and the flips stay). U and V are
+//          interpolated as the colours are (four more divisions), never flipped, then
+//          windowed; texels as for rectangles, but modulation is ((texel * colour)
+//          >> 4, plus the dither offset when E1h bit 9 is set) >> 3, clamped, with the
+//          interpolated colour on a shaded polygon. A CLUT reload runs before the first
+//          triangle.
+//        * Lines are not drawn yet but take their parameter words (a polyline runs to
+//          a 5xxx5xxx word where a vertex, or a shaded vertex's colour, starts), so the
+//          FIFO stays in step. Other GP0 words are one-word no-ops.
 //        * GP1 00h resets the registers (GPUSTAT 14802000h, display ranges
 //          200h-C00h and 10h-100h) but not the timing, GPUREAD or 09h; 02h
 //          acknowledges the interrupt; 03h-09h set the display enable, DMA
@@ -189,27 +196,23 @@ module ps1_gpu
     logic [ 4:0] r_count;               // words in the FIFO (0-16)
     logic [ 4:0] r_state;
     logic [ 7:0] r_cmd;
-    logic [ 2:0] r_pidx;                // parameter being collected
-    logic [31:0] r_p0;                  // parameters
-    logic [31:0] r_p1;
-    logic [31:0] r_p2;
-    logic [31:0] r_p3;
-    logic [31:0] r_p4;
-    logic [31:0] r_p5;
-    logic [31:0] r_p6;
-    // Gouraud shading: vertex 0's colour (the command word), the sorted vertices'
-    // colours, the origin vertex, the gradients and the colour at the current pixel
+    logic [ 3:0] r_pidx;                // parameter being collected
+    logic [31:0] r_p [0:10];            // parameters (up to 11: a shaded textured quad)
+    // Gouraud shading and texture coordinates: vertex 0's colour (the command word), the
+    // sorted vertices' attributes {V, U, B, G, R}, the origin vertex, the gradients and
+    // the attributes at the current pixel
     logic        r_shaded;
+    logic        r_tex;                 // textured polygon
     logic [23:0] r_c0;
-    logic [23:0] r_tc0, r_tc1, r_tc2;
+    logic [39:0] r_tc0, r_tc1, r_tc2;
     logic [ 1:0] r_tl;
-    logic [31:0] r_grad [0:5];          // dR/dx, dG/dx, dB/dx, dR/dy, dG/dy, dB/dy
-    logic [ 2:0] r_gk;                  // gradient being divided
+    logic [31:0] r_grad [0:9];          // d/dx of R G B U V, then d/dy of R G B U V
+    logic [ 3:0] r_gk;                  // gradient being divided
     logic [ 5:0] r_gi;                  // divider step
     logic [30:0] r_gnum;                // |N * 4096|, shifted out as the quotient forms
     logic [21:0] r_grem;
     logic        r_gneg;
-    logic [31:0] r_acc [0:2];           // colour at the current pixel, R G B
+    logic [31:0] r_acc [0:4];           // attributes at the current pixel, R G B U V
     // Textures: the primitive's first texel coordinate (at the clipped origin), its CLUT,
     // and the CLUT cache (reloaded only when the CLUT word changes, or when an 8-bit
     // texture finds a 4-bit load; GP0 01h and GP1 00h/01h empty it)
@@ -323,27 +326,38 @@ module ps1_gpu
     // shading origin).
     logic signed [12:0] w_vx [0:2];
     logic signed [12:0] w_vy [0:2];
-    logic [23:0] w_vc [0:2];
+    logic [39:0] w_vc [0:2];
     logic signed [12:0] w_sx0, w_sx1, w_sx2, w_sy0, w_sy1, w_sy2;
-    logic [23:0] w_sc0, w_sc1, w_sc2;
+    logic [39:0] w_sc0, w_sc1, w_sc2;
+    // Words per corner (a colour after the first if shaded, a vertex, a UV word if
+    // textured) and the index of the command's last parameter
+    wire  [ 3:0] w_stride    = 4'd1 + 4'(r_cmd[4]) + 4'(r_cmd[2]);
+    wire  [ 3:0] w_poly_last = 4'((r_cmd[3] ? 4'd4 : 4'd3) * w_stride) - 4'(r_cmd[4]) - 4'd1;
     logic [ 1:0] w_tl;
     logic        w_tri_draw;
     logic        w_tri_right;
     always_comb begin
         logic [31:0] v [0:2];
         logic signed [12:0] tx, ty, minx, maxx, miny, maxy;
-        logic [23:0] tc;
+        logic [39:0] tc;
         logic [ 2:0] tl;
+        logic [ 1:0] k [0:2];
+        logic [ 3:0] pi;
+        logic [23:0] col;
+        logic [15:0] uv;
         logic signed [25:0] cross_a, cross_b;
         tx = '0;  ty = '0;  tc = '0;
-        if (r_shaded) begin
-            v[0] = r_tri ? r_p4 : r_p0;   w_vc[0] = r_tri ? r_p3[23:0] : r_c0;
-            v[1] = r_tri ? r_p2 : r_p2;   w_vc[1] = r_p1[23:0];
-            v[2] = r_tri ? r_p6 : r_p4;   w_vc[2] = r_tri ? r_p5[23:0] : r_p3[23:0];
-        end else begin
-            v[0] = r_tri ? r_p2 : r_p0;   w_vc[0] = r_c0;
-            v[1] = r_p1;                  w_vc[1] = r_c0;
-            v[2] = r_tri ? r_p3 : r_p2;   w_vc[2] = r_c0;
+        // corner k's vertex is parameter stride * k, its colour the one before, its UV
+        // word the one after
+        k[0] = r_tri ? 2'd2 : 2'd0;
+        k[1] = 2'd1;
+        k[2] = r_tri ? 2'd3 : 2'd2;
+        for (int i = 0; i < 3; i++) begin
+            pi    = 4'(w_stride * 4'(k[i]));
+            v[i]  = r_p[pi];
+            col   = (r_shaded && k[i] != 2'd0) ? r_p[pi - 4'd1][23:0] : r_c0;
+            uv    = r_tex ? r_p[pi + 4'd1][15:0] : 16'd0;
+            w_vc[i] = {uv, col};
         end
         for (int i = 0; i < 3; i++) begin
             w_vx[i] = sext11(v[i][10:0])  + sext11(r_offset[10:0]);
@@ -389,21 +403,27 @@ module ps1_gpu
         w_tri_right = (w_sy1 == w_sy0) ? (w_sx1 > w_sx0) : (cross_a > cross_b);
     end
 
-    // Gouraud gradients: det = (x1-x0)(y2-y1) - (x2-x1)(y1-y0); per channel
+    // Gouraud and texture gradients: det = (x1-x0)(y2-y1) - (x2-x1)(y1-y0); per channel
     // NX = (C1-C0)(y2-y1) - (C2-C1)(y1-y0), NY = (x1-x0)(C2-C1) - (x2-x1)(C1-C0); the
-    // step is (N * 4096 / det, truncated) << 12, mod 2^32
+    // step is (N * 4096 / det, truncated) << 12, mod 2^32. Shaded polygons divide for
+    // R, G and B, textured ones for U and V: r_gk runs 0-2, 5-7 (shaded), 3-4, 8-9
+    // (textured) or 0-9 (both).
     logic signed [31:0] w_det;
     logic signed [31:0] w_gn;           // N * 4096 for the gradient r_gk
+    wire  [ 3:0] w_gk_first = r_shaded ? 4'd0 : 4'd3;
+    wire  [ 3:0] w_gk_last  = r_tex ? 4'd9 : 4'd7;
+    wire  [ 3:0] w_gk_next  = (r_gk == 4'd2 && !r_tex) ? 4'd5 : (r_gk == 4'd4 && !r_shaded) ? 4'd8
+                                                                  : r_gk + 4'd1;
     always_comb begin
         logic signed [9:0] c0, c1, c2;
         logic signed [31:0] n;
-        logic [1:0] ch;
-        ch = 2'((r_gk >= 3'd3) ? r_gk - 3'd3 : r_gk);
+        logic [2:0] ch;
+        ch = 3'((r_gk >= 4'd5) ? r_gk - 4'd5 : r_gk);
         c0 = 10'(r_tc0[8*ch +: 8]);
         c1 = 10'(r_tc1[8*ch +: 8]);
         c2 = 10'(r_tc2[8*ch +: 8]);
         w_det = 32'(r_tx1 - r_tx0) * 32'(r_ty2 - r_ty1) - 32'(r_tx2 - r_tx1) * 32'(r_ty1 - r_ty0);
-        if (r_gk < 3'd3) n = 32'(c1 - c0) * 32'(r_ty2 - r_ty1) - 32'(c2 - c1) * 32'(r_ty1 - r_ty0);
+        if (r_gk < 4'd5) n = 32'(c1 - c0) * 32'(r_ty2 - r_ty1) - 32'(c2 - c1) * 32'(r_ty1 - r_ty0);
         else             n = 32'(r_tx1 - r_tx0) * 32'(c2 - c1) - 32'(r_tx2 - r_tx1) * 32'(c1 - c0);
         w_gn = n <<< 12;
     end
@@ -458,37 +478,40 @@ module ps1_gpu
                       && (r_row <= $signed({3'b000, r_area_br[19:10]}));
     end
 
-    // Colour at the span's first pixel: C_tl * 2^24 + 2^23 + dC/dx (x - x_tl)
-    // + dC/dy (y - y_tl), mod 2^32 (the channel is the top byte)
-    logic [31:0] w_span_acc [0:2];
+    // Attributes at the span's first pixel: C_tl * 2^24 + 2^23 + dC/dx (x - x_tl)
+    // + dC/dy (y - y_tl), mod 2^32 (the channel, or coordinate, is the top byte)
+    logic [31:0] w_span_acc [0:4];
     always_comb begin
         logic signed [12:0] xt, yt;
-        logic [23:0] ct;
+        logic [39:0] ct;
         case (r_tl)
             2'd0:    begin xt = r_tx0; yt = r_ty0; ct = r_tc0; end
             2'd1:    begin xt = r_tx1; yt = r_ty1; ct = r_tc1; end
             default: begin xt = r_tx2; yt = r_ty2; ct = r_tc2; end
         endcase
-        for (int c = 0; c < 3; c++) begin
+        for (int c = 0; c < 5; c++) begin
             w_span_acc[c] = {ct[8*c +: 8], 24'h800000}
                             + r_grad[c]     * 32'(w_span_x0 - xt)
-                            + r_grad[c + 3] * 32'(r_row - yt);
+                            + r_grad[c + 5] * 32'(r_row - yt);
         end
     end
 
     // The shaded pixel's colour: each top byte plus the dither offset for (x & 3, y & 3)
     // when E1h bit 9 is set, shifted down to 5 bits and clamped to 0-31
+    logic signed [3:0] w_dither;        // the offset at (x & 3, y & 3)
+    always_comb begin
+        case ({w_py[1:0], w_px[1:0]})
+            4'h0: w_dither = -4'sd4;  4'h1: w_dither =  4'sd0;  4'h2: w_dither = -4'sd3;  4'h3: w_dither =  4'sd1;
+            4'h4: w_dither =  4'sd2;  4'h5: w_dither = -4'sd2;  4'h6: w_dither =  4'sd3;  4'h7: w_dither = -4'sd1;
+            4'h8: w_dither = -4'sd3;  4'h9: w_dither =  4'sd1;  4'hA: w_dither = -4'sd4;  4'hB: w_dither =  4'sd0;
+            4'hC: w_dither =  4'sd3;  4'hD: w_dither = -4'sd1;  4'hE: w_dither =  4'sd2;  default: w_dither = -4'sd2;
+        endcase
+    end
     logic [15:0] w_shade;
     always_comb begin
         logic signed [3:0] d;
         logic signed [9:0] v;
-        case ({w_py[1:0], w_px[1:0]})
-            4'h0: d = -4'sd4;  4'h1: d =  4'sd0;  4'h2: d = -4'sd3;  4'h3: d =  4'sd1;
-            4'h4: d =  4'sd2;  4'h5: d = -4'sd2;  4'h6: d =  4'sd3;  4'h7: d = -4'sd1;
-            4'h8: d = -4'sd3;  4'h9: d =  4'sd1;  4'hA: d = -4'sd4;  4'hB: d =  4'sd0;
-            4'hC: d =  4'sd3;  4'hD: d = -4'sd1;  4'hE: d =  4'sd2;  default: d = -4'sd2;
-        endcase
-        if (!r_draw_mode[9]) d = 4'sd0;
+        d = r_draw_mode[9] ? w_dither : 4'sd0;
         w_shade = 16'd0;
         for (int c = 0; c < 3; c++) begin
             v = 10'(r_acc[c][31:24]) + 10'(d);
@@ -515,8 +538,13 @@ module ps1_gpu
     always_comb begin
         logic [7:0] u, v;
         logic [9:0] xbase;
-        u = r_draw_mode[12] ? r_u0 - r_cx[7:0] : r_u0 + r_cx[7:0];
-        v = r_draw_mode[13] ? r_v0 - r_cy[7:0] : r_v0 + r_cy[7:0];
+        if (r_poly) begin                   // polygons: interpolated, never flipped
+            u = r_acc[3][31:24];
+            v = r_acc[4][31:24];
+        end else begin
+            u = r_draw_mode[12] ? r_u0 - r_cx[7:0] : r_u0 + r_cx[7:0];
+            v = r_draw_mode[13] ? r_v0 - r_cy[7:0] : r_v0 + r_cy[7:0];
+        end
         w_tu = (u & ~{r_tex_window[4:0],   3'd0}) | ({r_tex_window[14:10] & r_tex_window[4:0],  3'd0});
         w_tv = (v & ~{r_tex_window[9:5],   3'd0}) | ({r_tex_window[19:15] & r_tex_window[9:5],  3'd0});
         xbase = {r_draw_mode[3:0], 6'd0};
@@ -530,19 +558,26 @@ module ps1_gpu
                                      : 8'(w_vram_rdat >> {w_tu[0], 3'b000});
     end
 
-    // The texel, and its colour: (texel * colour) >> 7 per channel, clamped, unless raw;
-    // bit 15 is the texel's. A texel of 0 is not drawn; semi-transparency applies only
-    // when the texel's bit 15 is set. Rectangles are not dithered.
+    // The texel, and its colour unless raw: ((texel * colour) >> 4, plus the dither
+    // offset, shifted down 3 and clamped per channel; bit 15 is the texel's. The colour is
+    // the command's, or the interpolated one on a shaded polygon. Polygons are dithered
+    // when E1h bit 9 is set, rectangles never. A texel of 0 is not drawn; semi-
+    // transparency applies only when the texel's bit 15 is set.
     wire  [15:0] w_texel = (w_tmode >= 2'd2) ? r_texw : r_clut_rdat;
     logic [15:0] w_tex_color;
     always_comb begin
-        logic [5:0] q;
+        logic        [ 7:0] col;
+        logic signed [ 3:0] d;
+        logic signed [10:0] q;
         w_tex_color = w_texel;
-        q = 6'd0;
+        col = 8'd0;
+        q   = 11'sd0;
+        d   = (r_poly && r_draw_mode[9]) ? w_dither : 4'sd0;
         if (!r_raw) begin
             for (int c = 0; c < 3; c++) begin
-                q = 6'((13'(w_texel[5*c +: 5]) * 13'(r_c0[8*c +: 8])) >> 7);
-                w_tex_color[5*c +: 5] = (q > 6'd31) ? 5'd31 : q[4:0];
+                col = (r_poly && r_shaded) ? r_acc[c][31:24] : r_c0[8*c +: 8];
+                q   = 11'((13'(w_texel[5*c +: 5]) * 13'(col)) >> 4) + 11'(d);
+                w_tex_color[5*c +: 5] = (q < 11'sd0) ? 5'd0 : (q > 11'sd255) ? 5'd31 : q[7:3];
             end
         end
     end
@@ -757,19 +792,14 @@ module ps1_gpu
             r_count       <= 5'd0;
             r_state       <= S_IDLE;
             r_cmd         <= 8'd0;
-            r_pidx        <= 3'd0;
-            r_p0          <= 32'd0;
-            r_p1          <= 32'd0;
-            r_p2          <= 32'd0;
-            r_p3          <= 32'd0;
-            r_p4          <= 32'd0;
-            r_p5          <= 32'd0;
-            r_p6          <= 32'd0;
+            r_pidx        <= 4'd0;
+            for (int i = 0; i < 11; i++) r_p[i] <= 32'd0;
             r_shaded      <= 1'b0;
+            r_tex         <= 1'b0;
             r_c0          <= 24'd0;
             r_tc0 <= '0; r_tc1 <= '0; r_tc2 <= '0; r_tl <= '0;
-            for (int i = 0; i < 6; i++) r_grad[i] <= 32'd0;
-            for (int i = 0; i < 3; i++) r_acc[i] <= 32'd0;
+            for (int i = 0; i < 10; i++) r_grad[i] <= 32'd0;
+            for (int i = 0; i < 5; i++) r_acc[i] <= 32'd0;
             r_gk <= '0; r_gi <= '0; r_gnum <= '0; r_grem <= '0; r_gneg <= 1'b0;
             r_tri         <= 1'b0;
             r_poly        <= 1'b0;
@@ -834,31 +864,26 @@ module ps1_gpu
             case (r_state)
                 S_IDLE: if (w_have) begin
                     r_cmd  <= w_head[31:24];
-                    r_pidx <= 3'd0;
+                    r_pidx <= 4'd0;
                     case (w_head[31:24])
                         8'h02: begin            // fill: 24-bit colour to 15-bit
                             r_color <= {1'b0, w_head[23:19], w_head[15:11], w_head[7:3]};
                             r_state <= S_PARAM;
                         end
                         8'h80, 8'hA0, 8'hC0: r_state <= S_PARAM;
-                        8'h20, 8'h21, 8'h22, 8'h23, 8'h28, 8'h29, 8'h2A, 8'h2B,
-                        8'h30, 8'h31, 8'h32, 8'h33, 8'h38, 8'h39, 8'h3A, 8'h3B: begin
-                            // flat or shaded triangle or quad: three or four vertices,
-                            // a colour before each after the first if shaded
+                        8'h20, 8'h21, 8'h22, 8'h23, 8'h24, 8'h25, 8'h26, 8'h27,
+                        8'h28, 8'h29, 8'h2A, 8'h2B, 8'h2C, 8'h2D, 8'h2E, 8'h2F,
+                        8'h30, 8'h31, 8'h32, 8'h33, 8'h34, 8'h35, 8'h36, 8'h37,
+                        8'h38, 8'h39, 8'h3A, 8'h3B, 8'h3C, 8'h3D, 8'h3E, 8'h3F: begin
+                            // triangle or quad: per corner a colour (after the first, if
+                            // shaded), a vertex and a UV word (if textured)
                             r_color  <= {1'b0, w_head[23:19], w_head[15:11], w_head[7:3]};
                             r_c0     <= w_head[23:0];
                             r_semi   <= w_head[25];
+                            r_raw    <= w_head[24];
+                            r_tex    <= w_head[26];
                             r_shaded <= w_head[28];
                             r_state  <= S_PARAM;
-                        end
-                        8'h24, 8'h25, 8'h26, 8'h27, 8'h2C, 8'h2D, 8'h2E, 8'h2F,
-                        8'h34, 8'h35, 8'h36, 8'h37, 8'h3C, 8'h3D, 8'h3E, 8'h3F: begin
-                            // polygons (not drawn yet): a vertex (and a texture word)
-                            // per corner, and a colour per corner after the first if shaded
-                            r_skip  <= (w_head[27] ? 4'd4 : 4'd3) * (w_head[26] ? 4'd2 : 4'd1)
-                                       + (w_head[28] ? (w_head[27] ? 4'd3 : 4'd2) : 4'd0);
-                            r_polyline <= 1'b0;
-                            r_state <= S_SKIP;
                         end
                         8'h40, 8'h41, 8'h42, 8'h43, 8'h44, 8'h45, 8'h46, 8'h47,
                         8'h48, 8'h49, 8'h4A, 8'h4B, 8'h4C, 8'h4D, 8'h4E, 8'h4F,
@@ -900,42 +925,45 @@ module ps1_gpu
                     endcase
                 end
                 S_PARAM: if (w_have) begin
-                    case (r_pidx)
-                        3'd0:    r_p0 <= w_head;
-                        3'd1:    r_p1 <= w_head;
-                        3'd2:    r_p2 <= w_head;
-                        3'd3:    r_p3 <= w_head;
-                        3'd4:    r_p4 <= w_head;
-                        3'd5:    r_p5 <= w_head;
-                        default: r_p6 <= w_head;
-                    endcase
-                    r_pidx <= r_pidx + 3'd1;
-                    if (r_pidx == ((r_cmd == 8'h80) ? 3'd2 :
-                                   (r_cmd[7:5] == 3'b001) ? (r_cmd[4] ? (r_cmd[3] ? 3'd6 : 3'd4)
-                                                                      : (r_cmd[3] ? 3'd3 : 3'd2)) :
-                                   (r_cmd[7:5] == 3'b011) ? ((r_cmd[4:3] == 2'd0 ? 3'd1 : 3'd0) + 3'(r_cmd[2])) : 3'd1))
+                    r_p[r_pidx] <= w_head;
+                    r_pidx <= r_pidx + 4'd1;
+                    // a textured polygon takes its CLUT from the first UV word and its
+                    // texture page (E1h bits 0-8 and 11) from the second
+                    if (r_cmd[7:5] == 3'b001 && r_cmd[2]) begin
+                        if (r_pidx == 4'd1) r_clut <= w_head[31:16];
+                        if (r_pidx == w_stride + 4'd1) begin
+                            r_draw_mode[8:0] <= w_head[24:16];
+                            r_draw_mode[11]  <= w_head[27];
+                        end
+                    end
+                    if (r_pidx == ((r_cmd == 8'h80) ? 4'd2 :
+                                   (r_cmd[7:5] == 3'b001) ? w_poly_last :
+                                   (r_cmd[7:5] == 3'b011) ? ((r_cmd[4:3] == 2'd0 ? 4'd1 : 4'd0) + 4'(r_cmd[2])) : 4'd1))
                         r_state <= S_SETUP;
                 end
                 S_SETUP: begin
                     logic [10:0] width;
                     logic [ 9:0] height;
-                    r_cx <= 11'd0;
-                    r_cy <= 10'd0;
+                    r_cx   <= 11'd0;
+                    r_cy   <= 10'd0;
+                    r_poly <= 1'b0;
                     if (r_cmd[7:5] == 3'b001) begin
-                        r_tri   <= 1'b0;
-                        r_state <= S_PREP;
+                        // a textured polygon loads its CLUT first, if the cache misses
+                        r_tri    <= 1'b0;
+                        r_cl_idx <= 9'd0;
+                        r_state  <= (r_tex && w_clut_load) ? S_CLUT : S_PREP;
                     end else if (r_cmd[7:5] == 3'b011) begin
                         // flat rectangle: vertex + offset, truncated to 11 bits, then
                         // clipped to the drawing area (E3h/E4h, inclusive)
                         logic signed [12:0] x, y, x1, y1, cx0, cy0, cx1, cy1, tlx, tly, brx, bry;
                         logic [10:0] rw;
                         logic [ 9:0] rh;
-                        x  = sext11(11'(sext11(r_p0[10:0]) + sext11(r_offset[10:0])));
-                        y  = sext11(11'(sext11(r_p0[26:16]) + sext11(r_offset[21:11])));
+                        x  = sext11(11'(sext11(r_p[0][10:0]) + sext11(r_offset[10:0])));
+                        y  = sext11(11'(sext11(r_p[0][26:16]) + sext11(r_offset[21:11])));
                         case (r_cmd[4:3])
                             2'd0: begin
-                                rw = {1'b0, r_cmd[2] ? r_p2[9:0]   : r_p1[9:0]};
-                                rh = {1'b0, r_cmd[2] ? r_p2[24:16] : r_p1[24:16]};
+                                rw = {1'b0, r_cmd[2] ? r_p[2][9:0]   : r_p[1][9:0]};
+                                rh = {1'b0, r_cmd[2] ? r_p[2][24:16] : r_p[1][24:16]};
                             end
                             2'd1: begin rw = 11'd1;  rh = 10'd1;  end
                             2'd2: begin rw = 11'd8;  rh = 10'd8;  end
@@ -959,9 +987,9 @@ module ps1_gpu
                         r_left <= 20'(width) * 20'(height);
                         // the first texel: UV + (clipped origin - origin), or minus it when
                         // flipped (E1h bits 12-13), mod 256
-                        r_clut <= r_p1[31:16];
-                        r_u0   <= r_draw_mode[12] ? r_p1[7:0]  - 8'(cx0 - x) : r_p1[7:0]  + 8'(cx0 - x);
-                        r_v0   <= r_draw_mode[13] ? r_p1[15:8] - 8'(cy0 - y) : r_p1[15:8] + 8'(cy0 - y);
+                        r_clut <= r_p[1][31:16];
+                        r_u0   <= r_draw_mode[12] ? r_p[1][7:0]  - 8'(cx0 - x) : r_p[1][7:0]  + 8'(cx0 - x);
+                        r_v0   <= r_draw_mode[13] ? r_p[1][15:8] - 8'(cy0 - y) : r_p[1][15:8] + 8'(cy0 - y);
                         r_cl_idx <= 9'd0;
                         if (rw == 11'd0 || rh == 10'd0 || cx0 > cx1 || cy0 > cy1) r_state <= S_IDLE;
                         else if (!r_cmd[2])  r_state <= S_RECT_R;
@@ -969,29 +997,29 @@ module ps1_gpu
                         else                 r_state <= S_TEX_A;
                     end else if (r_cmd == 8'h02) begin
                         // fill: x to 16 pixels, width rounded up to 16, as DuckStation
-                        width  = (11'(r_p1[9:0]) + 11'd15) & 11'h7F0;
-                        height = {1'b0, r_p1[24:16]};
-                        r_x0   <= {r_p0[9:4], 4'd0};
-                        r_y0   <= r_p0[24:16];
+                        width  = (11'(r_p[1][9:0]) + 11'd15) & 11'h7F0;
+                        height = {1'b0, r_p[1][24:16]};
+                        r_x0   <= {r_p[0][9:4], 4'd0};
+                        r_y0   <= r_p[0][24:16];
                         r_w    <= width;
                         r_left <= 20'(width) * 20'(height);
                         r_state <= (width == 11'd0 || height == 10'd0) ? S_IDLE : S_FILL;
                     end else begin
                         logic [31:0] size;
-                        size   = (r_cmd == 8'h80) ? r_p2 : r_p1;
+                        size   = (r_cmd == 8'h80) ? r_p[2] : r_p[1];
                         width  = 11'((size[15:0] - 16'd1) & 16'h3FF) + 11'd1;
                         height = 10'((size[31:16] - 16'd1) & 16'h1FF) + 10'd1;
                         r_w    <= width;
                         r_left <= 20'(width) * 20'(height);
                         if (r_cmd == 8'h80) begin
-                            r_sx0   <= r_p0[9:0];
-                            r_sy0   <= r_p0[24:16];
-                            r_x0    <= r_p1[9:0];
-                            r_y0    <= r_p1[24:16];
+                            r_sx0   <= r_p[0][9:0];
+                            r_sy0   <= r_p[0][24:16];
+                            r_x0    <= r_p[1][9:0];
+                            r_y0    <= r_p[1][24:16];
                             r_state <= S_COPY_R;
                         end else begin
-                            r_x0    <= r_p0[9:0];
-                            r_y0    <= r_p0[24:16];
+                            r_x0    <= r_p[0][9:0];
+                            r_y0    <= r_p[0][24:16];
                             r_state <= (r_cmd == 8'hA0) ? S_WRITE_LO : S_READ_A;
                         end
                     end
@@ -1023,7 +1051,7 @@ module ps1_gpu
                         r_clut_valid  <= 1'b1;
                         r_clut_cached <= r_clut;
                         r_clut_8bit   <= (r_draw_mode[8:7] == 2'd1);
-                        r_state       <= S_TEX_A;
+                        r_state       <= (r_cmd[7:5] == 3'b001) ? S_PREP : S_TEX_A;
                     end
                 end
                 S_TEX_A: r_state <= S_TEX_B;
@@ -1031,7 +1059,7 @@ module ps1_gpu
                     r_texw  <= w_vram_rdat;
                     r_state <= S_TEX_W;
                 end
-                S_TEX_W: r_state <= w_last ? S_IDLE : S_TEX_A;
+                S_TEX_W: r_state <= w_last ? (r_poly ? S_STEP : S_IDLE) : S_TEX_A;
                 S_PREP: begin
                     if (w_tri_draw) begin
                         r_tx0 <= w_sx0;  r_ty0 <= w_sy0;
@@ -1058,11 +1086,11 @@ module ps1_gpu
                 end
                 S_EDGE2: begin                  // lower short edge v1-v2, from row y1
                     r_bx <= r_tx1;  r_br <= 9'd0;  r_bq <= w_div_q;  r_bm <= w_div_r;  r_bd <= w_div_d;
-                    r_gk <= 3'd0;
+                    r_gk <= w_gk_first;
                     r_gi <= 6'd0;
-                    r_state <= r_shaded ? S_GRAD : S_ROW;
+                    r_state <= (r_shaded || r_tex) ? S_GRAD : S_ROW;
                 end
-                S_GRAD: begin                   // six divisions, 33 cycles each
+                S_GRAD: begin                   // four, six or ten divisions, 33 cycles each
                     if (r_gi == 6'd0) begin
                         r_gnum <= w_gn[31] ? 31'(-w_gn) : w_gn[30:0];
                         r_grem <= 22'd0;
@@ -1084,8 +1112,8 @@ module ps1_gpu
                     end
                     if (r_gi == 6'd32) begin
                         r_gi <= 6'd0;
-                        r_gk <= r_gk + 3'd1;
-                        if (r_gk == 3'd5) r_state <= S_ROW;
+                        r_gk <= w_gk_next;
+                        if (r_gk == w_gk_last) r_state <= S_ROW;
                     end else begin
                         r_gi <= r_gi + 6'd1;
                     end
@@ -1099,8 +1127,8 @@ module ps1_gpu
                         r_cx    <= 11'd0;
                         r_cy    <= 10'd0;
                         r_poly  <= 1'b1;
-                        r_state <= S_RECT_R;
-                        for (int c = 0; c < 3; c++) r_acc[c] <= w_span_acc[c];
+                        r_state <= r_tex ? S_TEX_A : S_RECT_R;
+                        for (int c = 0; c < 5; c++) r_acc[c] <= w_span_acc[c];
                     end else begin
                         r_state <= S_STEP;
                     end
@@ -1147,8 +1175,8 @@ module ps1_gpu
                     r_cx <= r_cx + 11'd1;
                 end
                 if (r_left != 20'd0) r_left <= r_left - 20'd1;
-                if (r_state == S_RECT_W && r_poly && r_shaded)
-                    for (int c = 0; c < 3; c++) r_acc[c] <= r_acc[c] + r_grad[c];
+                if ((r_state == S_RECT_W || r_state == S_TEX_W) && r_poly)
+                    for (int c = 0; c < 5; c++) r_acc[c] <= r_acc[c] + r_grad[c];
             end
 
             // GP1: display control
@@ -1225,9 +1253,9 @@ module ps1_gpu
 
     // Inputs and state the display control does not use yet (drawing, scan-out, DMA)
     wire w_unused = &{1'b0, i_dma_wr, i_dma_wdat, r_draw_mode[13:12], r_disp_x, r_disp_y[9:1],
-                      r_h1, r_h2, r_vram_2mb, r_p0[31:27], r_p0[15:11], w_span_x0[12:10],
-                      r_p1[31:27], r_p1[15:11], r_p2[31:27], r_p2[15:11], r_p3[31:27], r_p3[15:11],
-                      r_p5[31:24]};
+                      r_h1, r_h2, r_vram_2mb, r_p[0][31:27], r_p[0][15:11], w_span_x0[12:10],
+                      r_p[1][31:27], r_p[1][15:11], r_p[2][31:27], r_p[2][15:11], r_p[3][31:27], r_p[3][15:11],
+                      r_p[5][31:24]};
 
     assign o_hblank    = r_hblank;
     assign o_vblank    = r_vblank;

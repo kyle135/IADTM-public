@@ -38,9 +38,23 @@ CROSS_FLAGS = ["-EL", "-march=r3000", "-mfp32", "-msoft-float", "-mabi=32", "-mn
                "-Wl,-Ttext=0xBFC00000", "-Wl,-e,_start", "-Wl,--build-id=none"]
 
 
+# Without a cross gcc (Ubuntu 26.04 ships binutils-mips-linux-gnu but no gcc for MIPS),
+# the host's C preprocessor and the cross assembler and linker build the same image
+CROSS_AS_FLAGS = ["-EL", "-march=r3000", "-mfp32", "-msoft-float", "-mabi=32"]
+CROSS_LD_FLAGS = ["-EL", "-Ttext=0xBFC00000", "-e", "_start", "--build-id=none"]
+
+
 def assemble(source, prefix, cross):
     elf, binary = f"{prefix}.elf", f"{prefix}.bin"
-    subprocess.run([f"{cross}gcc", *CROSS_FLAGS, "-o", elf, source], check=True)
+    if shutil.which(f"{cross}gcc"):
+        subprocess.run([f"{cross}gcc", *CROSS_FLAGS, "-o", elf, source], check=True)
+    else:
+        preprocessed, obj = f"{prefix}.s", f"{prefix}.o"
+        subprocess.run([os.environ.get("HOST_CPP_CC", "gcc"), "-E", "-P", "-x", "assembler-with-cpp",
+                        "-I", os.path.dirname(os.path.abspath(source)), "-o", preprocessed, source],
+                       check=True)
+        subprocess.run([f"{cross}as", *CROSS_AS_FLAGS, "-o", obj, preprocessed], check=True)
+        subprocess.run([f"{cross}ld", *CROSS_LD_FLAGS, "-o", elf, obj], check=True)
     subprocess.run([f"{cross}objcopy", "-O", "binary", "-j", ".text", elf, binary], check=True)
     with open(f"{prefix}.lst", "w", encoding="ascii") as listing:
         subprocess.run([f"{cross}objdump", "-d", elf], check=True, stdout=listing)
