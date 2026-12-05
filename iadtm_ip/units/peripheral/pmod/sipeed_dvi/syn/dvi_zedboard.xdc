@@ -31,17 +31,18 @@ set_property -dict { PACKAGE_PIN M15  IOSTANDARD LVCMOS18 } [get_ports { i_sw[7]
 ## JA (PmodSD) is not used by this design.
 
 ## Sipeed PMOD DVI on JD (bank 13), plugged straight in. JD1-JD4 are JD1_P, JD1_N,
-## JD2_P, JD2_N and JD7-JD10 are JD3_P, JD3_N, JD4_P, JD4_N. Each line is an LVCMOS33
-## output; the design picks which TMDS wire goes on which line (SW7-SW5).
-set_property -dict { PACKAGE_PIN V7   IOSTANDARD LVCMOS33 SLEW FAST DRIVE 16 } [get_ports { o_jd[0] }] ; # JD1
-set_property -dict { PACKAGE_PIN W7   IOSTANDARD LVCMOS33 SLEW FAST DRIVE 16 } [get_ports { o_jd[1] }] ; # JD2
-set_property -dict { PACKAGE_PIN V5   IOSTANDARD LVCMOS33 SLEW FAST DRIVE 16 } [get_ports { o_jd[2] }] ; # JD3
-set_property -dict { PACKAGE_PIN V4   IOSTANDARD LVCMOS33 SLEW FAST DRIVE 16 } [get_ports { o_jd[3] }] ; # JD4
-set_property -dict { PACKAGE_PIN W6   IOSTANDARD LVCMOS33 SLEW FAST DRIVE 16 } [get_ports { o_jd[4] }] ; # JD7
-set_property -dict { PACKAGE_PIN W5   IOSTANDARD LVCMOS33 SLEW FAST DRIVE 16 } [get_ports { o_jd[5] }] ; # JD8
-set_property -dict { PACKAGE_PIN U6   IOSTANDARD LVCMOS33 SLEW FAST DRIVE 16 } [get_ports { o_jd[6] }] ; # JD9
-set_property -dict { PACKAGE_PIN U5   IOSTANDARD LVCMOS33 SLEW FAST DRIVE 16 } [get_ports { o_jd[7] }] ; # JD10
+## JD2_P, JD2_N and JD7-JD10 are JD3_P, JD3_N, JD4_P, JD4_N. Each TMDS wire is an
+## LVCMOS33 output from its own ODDR; the module's silkscreen order (N row on top),
+## confirmed on the board: JD1-JD4 = D2-, D1-, D0-, CK-; JD7-JD10 = D2+, D1+, D0+, CK+.
+set_property -dict { PACKAGE_PIN V7   IOSTANDARD LVCMOS33 SLEW FAST DRIVE 16 } [get_ports { o_tmds_d_n[2] }] ; # JD1  D2- (red)
+set_property -dict { PACKAGE_PIN W7   IOSTANDARD LVCMOS33 SLEW FAST DRIVE 16 } [get_ports { o_tmds_d_n[1] }] ; # JD2  D1- (green)
+set_property -dict { PACKAGE_PIN V5   IOSTANDARD LVCMOS33 SLEW FAST DRIVE 16 } [get_ports { o_tmds_d_n[0] }] ; # JD3  D0- (blue)
+set_property -dict { PACKAGE_PIN V4   IOSTANDARD LVCMOS33 SLEW FAST DRIVE 16 } [get_ports { o_tmds_clk_n  }] ; # JD4  CK-
+set_property -dict { PACKAGE_PIN W6   IOSTANDARD LVCMOS33 SLEW FAST DRIVE 16 } [get_ports { o_tmds_d_p[2] }] ; # JD7  D2+ (red)
+set_property -dict { PACKAGE_PIN W5   IOSTANDARD LVCMOS33 SLEW FAST DRIVE 16 } [get_ports { o_tmds_d_p[1] }] ; # JD8  D1+ (green)
+set_property -dict { PACKAGE_PIN U6   IOSTANDARD LVCMOS33 SLEW FAST DRIVE 16 } [get_ports { o_tmds_d_p[0] }] ; # JD9  D0+ (blue)
+set_property -dict { PACKAGE_PIN U5   IOSTANDARD LVCMOS33 SLEW FAST DRIVE 16 } [get_ports { o_tmds_clk_p  }] ; # JD10 CK+
 
 ## Board I/O is slow or static: no I/O timing.
 set_false_path -from [get_ports { i_sw[*] }]
-set_false_path -to   [get_ports { o_led[*] o_jd[*] }]
+set_false_path -to   [get_ports { o_led[*] o_tmds_* }]

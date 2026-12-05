@@ -24,7 +24,7 @@ module dvi_serializer_tb;
     reg        clk_5x    = 1'b0;
     reg        rst_n;
     reg  [9:0] tmds_word;
-    wire       serial_out;
+    wire       serial_out, serial_out_n;
 
     always #25 clk_pixel = ~clk_pixel; // reference only - not timing-critical here
     always #5  clk_5x    = ~clk_5x;    // 2 serial bits per clk_5x period (DDR)
@@ -34,7 +34,8 @@ module dvi_serializer_tb;
         .clk_5x     ( clk_5x     ),
         .rst_n      ( rst_n      ),
         .tmds_word  ( tmds_word  ),
-        .serial_out ( serial_out )
+        .serial_out   ( serial_out   ),
+        .serial_out_n ( serial_out_n )
     );
 
     reg [9:0] captured;

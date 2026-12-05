@@ -7,8 +7,10 @@ MAKEFILE_DIRECTORY := $(dir $(CURRENT_MAKEFILE))
 SIPEED_DVI_DIRECTORY     := $(abspath $(MAKEFILE_DIRECTORY)/..)
 SIPEED_DVI_HDL_DIRECTORY := $(abspath $(SIPEED_DVI_DIRECTORY)/hdl)
 SIPEED_DVI_INCLUDE       := $(abspath $(SIPEED_DVI_DIRECTORY)/inc)
-# The TMDS encoder is the verified one from display/dvi.
+# dvi_zedboard is built on display/dvi (dvi_tx, its serializer and TMDS encoder),
+# which uses display/vga's timing counters; dvi_demo uses the TMDS encoder.
 SIPEED_DVI_TMDS_HDL      := $(abspath $(SIPEED_DVI_DIRECTORY)/../../../display/dvi/hdl)
+SIPEED_DVI_VGA_HDL       := $(abspath $(SIPEED_DVI_DIRECTORY)/../../../display/vga/hdl)
 #----------------------------------------------------------------------------------------
 # Specify Verilog Include Directories
 ALL_VERILOG_INCLUDE += \
@@ -18,4 +20,7 @@ ALL_VERILOG_INCLUDE += \
 ALL_VERILOG_HDL_FILES += \
 	$(SIPEED_DVI_HDL_DIRECTORY)/dvi_demo.v \
 	$(SIPEED_DVI_TMDS_HDL)/tmds_encoder.sv \
+	$(SIPEED_DVI_TMDS_HDL)/dvi_serializer.sv \
+	$(SIPEED_DVI_TMDS_HDL)/dvi_tx.sv \
+	$(SIPEED_DVI_VGA_HDL)/vga_syn_counters.sv \
 	$(SIPEED_DVI_HDL_DIRECTORY)/dvi_zedboard.sv

@@ -26,4 +26,5 @@ ALL_VERILOG_HDL_FILES += \
 # Specify Verilog HVL Files
 ALL_VERILOG_HVL_FILES += \
 	$(DVI_HVL_DIRECTORY)/tmds_encoder_tb.sv \
-	$(DVI_HVL_DIRECTORY)/dvi_serializer_tb.sv
+	$(DVI_HVL_DIRECTORY)/dvi_serializer_tb.sv \
+	$(DVI_HVL_DIRECTORY)/dvi_tx_tb.sv

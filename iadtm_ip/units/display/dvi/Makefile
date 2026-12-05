@@ -8,7 +8,7 @@ TOP_NAME   := dvi_tx
 FPGA_SYNTH_TOP := $(TOP_NAME)
 include $(abspath $(IADTM_IP_DIRECTORY)/inc/tools.mk)
 include $(abspath $(IADTM_IP_DIRECTORY)/units/$(IP_NAME)/$(UNIT_NAME)/inc/$(UNIT_NAME)_filelist.mk)
-TOPS              := tmds_encoder dvi_serializer
+TOPS              := tmds_encoder dvi_serializer dvi_tx
 VERILOG_INCLUDE   := $(sort $(ALL_VERILOG_INCLUDE))
 VERILOG_HDL_FILES := $(sort $(ALL_VERILOG_HDL_FILES))
 VERILOG_HVL_FILES := $(sort $(ALL_VERILOG_HVL_FILES))

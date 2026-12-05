@@ -30,6 +30,16 @@
 //                  the GENERIC path's known-good serial stream before
 //                  trusting this on a board.
 //
+//                "SERIES7" - the GENERIC phase logic feeding Xilinx 7-series
+//                  ODDR cells (SAME_EDGE), one for serial_out and one, fed
+//                  the inverse, for serial_out_n, so both wires of a
+//                  pseudo-differential pair leave from their own I/O
+//                  register. Hardware Verified 2026-12-05 on the ZedBoard
+//                  with the Sipeed PMOD DVI (peripheral/pmod/sipeed_dvi,
+//                  dvi_zedboard), simulation-verified in hvl/dvi_tx_tb. Outside
+//                  Vivado synthesis (no XILINX_VIVADO define) the ODDRs are
+//                  modelled behaviourally, so it simulates anywhere.
+//
 //              Both paths take clk_5x (5x the pixel clock) and clk_pixel,
 //              and output one serial bit per clk_5x edge (DDR: both edges
 //              toggle, hence 5x clock -> 10 bits per pixel period).
@@ -39,7 +49,7 @@ module dvi_serializer
 #(  //----------------------------------//-----------------------------------------------
     // Parameters                       // Descriptions
     //----------------------------------//-----------------------------------------------
-    parameter TECHNOLOGY = "GENERIC"    // "GENERIC" (verified) or "VIRTEX5" (unverified)
+    parameter TECHNOLOGY = "GENERIC"    // "GENERIC", "SERIES7" (verified) or "VIRTEX5" (unverified)
 )  (//----------------------------------//-----------------------------------------------
     // Global Signals                   // Descriptions
     //----------------------------------//-----------------------------------------------
@@ -53,7 +63,8 @@ module dvi_serializer
     //----------------------------------//-----------------------------------------------
     // Serial output                    // Descriptions
     //----------------------------------//-----------------------------------------------
-    output wire        serial_out       // Serial bit stream, one bit per clk_5x edge
+    output wire        serial_out,      // Serial bit stream, one bit per clk_5x edge
+    output wire        serial_out_n     // Its inverse (the N wire of a pseudo-differential pair)
 );
 
     generate
@@ -106,7 +117,63 @@ module dvi_serializer
                 end
             end
 
-            assign serial_out = clk_5x ? r_pair[0] : r_pair[1];
+            assign serial_out   = clk_5x ? r_pair[0] : r_pair[1];
+            assign serial_out_n = ~serial_out;
+        end
+        else if (TECHNOLOGY == "SERIES7") begin : GEN_SERIES7
+            //-----------------------------------------------------------------------
+            // Same phase/pair logic as GENERIC; the pair goes to ODDR cells.
+            // SAME_EDGE: D1 and D2 are taken on the rising edge, D1 is driven
+            // while the clock is high and D2 while it is low, so tmds_word[0]
+            // still leaves first (one clk_5x later than GENERIC).
+            //-----------------------------------------------------------------------
+            reg [2:0]  r_phase;
+            reg [9:0]  r_hold;
+            reg [1:0]  r_pair;
+
+            always @(posedge clk_5x or negedge rst_n) begin
+                if (!rst_n) begin
+                    r_phase <= 3'd0;
+                    r_hold  <= 10'd0;
+                    r_pair  <= 2'd0;
+                end
+                else begin
+                    case (r_phase)
+                        3'd0: r_pair <= r_hold[1:0];
+                        3'd1: r_pair <= r_hold[3:2];
+                        3'd2: r_pair <= r_hold[5:4];
+                        3'd3: r_pair <= r_hold[7:6];
+                        default: r_pair <= r_hold[9:8];
+                    endcase
+                    if (r_phase == 3'd4) begin
+                        r_phase <= 3'd0;
+                        r_hold  <= tmds_word;
+                    end
+                    else begin
+                        r_phase <= r_phase + 3'd1;
+                    end
+                end
+            end
+
+`ifdef XILINX_VIVADO
+            ODDR #( .DDR_CLK_EDGE ( "SAME_EDGE" ), .INIT ( 1'b0 ), .SRTYPE ( "SYNC" ) ) u_oddr_p (
+                .Q ( serial_out ), .C ( clk_5x ), .CE ( 1'b1 ),
+                .D1 ( r_pair[0] ), .D2 ( r_pair[1] ), .R ( 1'b0 ), .S ( 1'b0 ));
+            ODDR #( .DDR_CLK_EDGE ( "SAME_EDGE" ), .INIT ( 1'b1 ), .SRTYPE ( "SYNC" ) ) u_oddr_n (
+                .Q ( serial_out_n ), .C ( clk_5x ), .CE ( 1'b1 ),
+                .D1 ( ~r_pair[0] ), .D2 ( ~r_pair[1] ), .R ( 1'b0 ), .S ( 1'b0 ));
+`else
+            // Behavioural ODDR (SAME_EDGE): both bits registered on the rising
+            // edge, the second held over to the falling edge.
+            reg r_q1, r_q2, r_q2_neg;
+            always @(posedge clk_5x) begin
+                r_q1 <= r_pair[0];
+                r_q2 <= r_pair[1];
+            end
+            always @(negedge clk_5x) r_q2_neg <= r_q2;
+            assign serial_out   = clk_5x ? r_q1 : r_q2_neg;
+            assign serial_out_n = ~serial_out;
+`endif
         end
         else if (TECHNOLOGY == "VIRTEX5") begin : GEN_VIRTEX5
             //-----------------------------------------------------------------------
@@ -114,6 +181,7 @@ module dvi_serializer
             // MASTER/SLAVE OSERDES2 cascade for DATA_WIDTH=5, DDR mode.
             //-----------------------------------------------------------------------
             wire w_shiftout1_m, w_shiftout2_m, w_shiftout3_m, w_shiftout4_m;
+            assign serial_out_n = ~serial_out; // dvi_tx uses OBUFDS on serial_out instead
 
             OSERDES2 #(
                 .DATA_RATE_OQ ( "DDR"    ),

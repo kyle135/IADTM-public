@@ -17,6 +17,13 @@
 //              existing display/hdmi unit feeds h_sync/v_sync into all three
 //              channels identically, which is not spec-correct - fixed here.
 //
+//              Pixel position: pixel_x_o / pixel_y_o / pixel_de_o give the
+//              raster position the timing generator is at. The colour for
+//              that pixel is expected on red_i/green_i/blue_i PIXEL_LATENCY
+//              clk_pixel cycles later (0: combinational from x/y; 1, the
+//              default: one register stage, and so on); sync and DE are
+//              delayed by the same amount inside, so they stay aligned.
+//
 //              clk_5x must be a real 5x clk_pixel (e.g. via a PLL/DCM/MMCM
 //              external to this module - not generated here, since that is
 //              inherently technology-specific).
@@ -34,7 +41,8 @@ module dvi_tx
     parameter int V_FP       = 10,      // Vertical front porch
     parameter int V_SYNC     = 2,       // Vertical sync pulse width
     parameter int V_BP       = 33,      // Vertical back porch
-    parameter     TECHNOLOGY = "GENERIC" // "GENERIC" (verified, portable) or "VIRTEX5" (unverified, see dvi_serializer.sv)
+    parameter int PIXEL_LATENCY = 1,    // clk_pixel cycles from pixel_x/y_o to red/green/blue_i
+    parameter     TECHNOLOGY = "GENERIC" // "GENERIC" (portable), "SERIES7" (ODDR outputs) or "VIRTEX5" (unverified)
 )  (//----------------------------------//-----------------------------------------------
     // Global Signals                   // Descriptions
     //----------------------------------//-----------------------------------------------
@@ -48,6 +56,12 @@ module dvi_tx
     input  wire [7:0]  green_i,         // Green channel (8-bit)
     input  wire [7:0]  blue_i,          // Blue channel (8-bit)
     //----------------------------------//-----------------------------------------------
+    // Pixel position                   // Descriptions
+    //----------------------------------//-----------------------------------------------
+    output wire [10:0] pixel_x_o,       // Horizontal position (0..H_TOTAL-1)
+    output wire [10:0] pixel_y_o,       // Vertical position (0..V_TOTAL-1)
+    output wire        pixel_de_o,      // pixel_x/y_o is inside the active area
+    //----------------------------------//-----------------------------------------------
     // DVI-D TMDS differential output   // Descriptions
     //----------------------------------//-----------------------------------------------
     output wire        tmds_clk_p,      // TMDS clock+ (fixed 10-bit training pattern)
@@ -60,7 +74,9 @@ module dvi_tx
     // Local nets
     //-----------------------------------------------------------------------------------
     wire        w_h_sync, w_v_sync, w_active_video;
-    wire [10:0] w_h_count, w_v_count; // unused, required by vga_syn_counters' port list
+    wire [10:0] w_h_count, w_v_count;
+    wire        w_hs, w_vs, w_de;     // Delayed to match the pixel pipeline
+    wire        w_ser_red_n, w_ser_green_n, w_ser_blue_n, w_ser_clk_n;
     wire [9:0]  w_tmds_red, w_tmds_green, w_tmds_blue;
     wire        w_ser_red, w_ser_green, w_ser_blue, w_ser_clk;
 
@@ -95,47 +111,71 @@ module dvi_tx
         //-----------------------------------------//------------------------------------
         // Outputs                                 // Size & Descriptions
         //-----------------------------------------//------------------------------------
-        .o_h_count           ( w_h_count        ), // [11] Horizontal pixel counter (unused)
-        .o_v_count            ( w_v_count        ), // [11] Vertical line counter (unused)
+        .o_h_count           ( w_h_count        ), // [11] Horizontal pixel counter
+        .o_v_count           ( w_v_count        ), // [11] Vertical line counter
         .o_h_sync            ( w_h_sync         ), // [ 1] Horizontal sync
         .o_v_sync            ( w_v_sync         ), // [ 1] Vertical sync
         .o_h_blank           (                  ), // [ 1] Horizontal blanking (unused)
         .o_v_blank           (                  ), // [ 1] Vertical blanking (unused)
         .o_active_video      ( w_active_video   ));// [ 1] Active display area indicator
 
+    assign pixel_x_o  = w_h_count;
+    assign pixel_y_o  = w_v_count;
+    assign pixel_de_o = w_active_video;
+
+    // Sync and DE delayed PIXEL_LATENCY cycles, to meet the colour for the same pixel
+    generate
+        if (PIXEL_LATENCY == 0) begin : GEN_NO_DELAY
+            assign {w_hs, w_vs, w_de} = {w_h_sync, w_v_sync, w_active_video};
+        end
+        else begin : GEN_DELAY
+            reg [2:0] r_ctl [0:PIXEL_LATENCY-1];
+            always @(posedge clk_pixel or negedge rst_n) begin
+                if (!rst_n) begin
+                    for (int k = 0; k < PIXEL_LATENCY; k++) r_ctl[k] <= 3'b110; // syncs idle (active-low)
+                end
+                else begin
+                    r_ctl[0] <= {w_h_sync, w_v_sync, w_active_video};
+                    for (int k = 1; k < PIXEL_LATENCY; k++) r_ctl[k] <= r_ctl[k-1];
+                end
+            end
+            assign {w_hs, w_vs, w_de} = r_ctl[PIXEL_LATENCY-1];
+        end
+    endgenerate
+
     // Channel 2 (Red): control bits fixed 0,0 per DVI 1.0 table 3-2.
     tmds_encoder u_tmds_red
     (   .clk  ( clk_pixel ), .rst_n ( rst_n ),
-        .data ( red_i     ), .c0 ( 1'b0 ), .c1 ( 1'b0 ), .de ( w_active_video ),
+        .data ( red_i     ), .c0 ( 1'b0 ), .c1 ( 1'b0 ), .de ( w_de ),
         .tmds ( w_tmds_red ));
 
     // Channel 1 (Green): control bits fixed 0,0 per DVI 1.0 table 3-2.
     tmds_encoder u_tmds_green
     (   .clk  ( clk_pixel ), .rst_n ( rst_n ),
-        .data ( green_i   ), .c0 ( 1'b0 ), .c1 ( 1'b0 ), .de ( w_active_video ),
+        .data ( green_i   ), .c0 ( 1'b0 ), .c1 ( 1'b0 ), .de ( w_de ),
         .tmds ( w_tmds_green ));
 
     // Channel 0 (Blue): carries HSYNC (c0) and VSYNC (c1) per DVI 1.0 table 3-2.
     tmds_encoder u_tmds_blue
     (   .clk  ( clk_pixel ), .rst_n ( rst_n ),
-        .data ( blue_i    ), .c0 ( w_h_sync ), .c1 ( w_v_sync ), .de ( w_active_video ),
+        .data ( blue_i    ), .c0 ( w_hs ), .c1 ( w_vs ), .de ( w_de ),
         .tmds ( w_tmds_blue ));
 
     dvi_serializer #( .TECHNOLOGY ( TECHNOLOGY ) ) u_ser_red
     (   .clk_pixel ( clk_pixel ), .clk_5x ( clk_5x ), .rst_n ( rst_n ),
-        .tmds_word ( w_tmds_red ), .serial_out ( w_ser_red ) );
+        .tmds_word ( w_tmds_red ), .serial_out ( w_ser_red ), .serial_out_n ( w_ser_red_n ) );
 
     dvi_serializer #( .TECHNOLOGY ( TECHNOLOGY ) ) u_ser_green
     (   .clk_pixel ( clk_pixel ), .clk_5x ( clk_5x ), .rst_n ( rst_n ),
-        .tmds_word ( w_tmds_green ), .serial_out ( w_ser_green ) );
+        .tmds_word ( w_tmds_green ), .serial_out ( w_ser_green ), .serial_out_n ( w_ser_green_n ) );
 
     dvi_serializer #( .TECHNOLOGY ( TECHNOLOGY ) ) u_ser_blue
     (   .clk_pixel ( clk_pixel ), .clk_5x ( clk_5x ), .rst_n ( rst_n ),
-        .tmds_word ( w_tmds_blue ), .serial_out ( w_ser_blue ) );
+        .tmds_word ( w_tmds_blue ), .serial_out ( w_ser_blue ), .serial_out_n ( w_ser_blue_n ) );
 
     dvi_serializer #( .TECHNOLOGY ( TECHNOLOGY ) ) u_ser_clk
     (   .clk_pixel ( clk_pixel ), .clk_5x ( clk_5x ), .rst_n ( rst_n ),
-        .tmds_word ( CLOCK_PATTERN ), .serial_out ( w_ser_clk ) );
+        .tmds_word ( CLOCK_PATTERN ), .serial_out ( w_ser_clk ), .serial_out_n ( w_ser_clk_n ) );
 
     //-----------------------------------------------------------------------------------
     // Differential output buffering
@@ -146,6 +186,19 @@ module dvi_tx
             OBUFDS u_obufds_data0 (.O(tmds_data_p[0]), .OB(tmds_data_n[0]), .I(w_ser_blue));
             OBUFDS u_obufds_data1 (.O(tmds_data_p[1]), .OB(tmds_data_n[1]), .I(w_ser_green));
             OBUFDS u_obufds_data2 (.O(tmds_data_p[2]), .OB(tmds_data_n[2]), .I(w_ser_red));
+        end
+        else if (TECHNOLOGY == "SERIES7") begin : GEN_SERIES7_PSEUDO_DIFF
+            // Pseudo-differential (two LVCMOS33 outputs per pair, as the Sipeed
+            // PMOD DVI expects): each wire comes straight from its own ODDR in
+            // dvi_serializer, so P and N switch together.
+            assign tmds_clk_p     = w_ser_clk;
+            assign tmds_clk_n     = w_ser_clk_n;
+            assign tmds_data_p[0] = w_ser_blue;
+            assign tmds_data_n[0] = w_ser_blue_n;
+            assign tmds_data_p[1] = w_ser_green;
+            assign tmds_data_n[1] = w_ser_green_n;
+            assign tmds_data_p[2] = w_ser_red;
+            assign tmds_data_n[2] = w_ser_red_n;
         end
         else begin : GEN_GENERIC_PSEUDO_DIFF
             // Portable fallback: complementary single-ended pair, not a true

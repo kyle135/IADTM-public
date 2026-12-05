@@ -3,7 +3,9 @@
 **Unit path:** `iadtm_ip/units/display/dvi`
 
 > **Repository tracker:** Task status, category, and priority are maintained in the
-> [central issue index](../../../../ISSUES.md).
+> [central issue index](../../../../ISSUES.md). `FEAT-033` (a clk_5x source and a
+> board integration) closed on 2026-12-05 with the ZedBoard build; see the
+> repository changelog, rev 2.69.
 
 ## Overview
 
@@ -17,10 +19,14 @@ channels (its filelist pulls in that one file) so the DC-balance gap its README 
 is closed there too. `hdmi` remains a behavioral DVI-mode prototype (pseudo-serial output,
 no data islands); this unit supplies the real 10:1 serializer.
 
-**Maturity:** **TMDS encoding and the GENERIC serializer path are simulation-
-verified (see Verification below) and confirmed to synthesize with 0 XST
-errors on a Virtex-5 target. The VIRTEX5/OSERDES2 serializer path is
-unverified - see its own section below before trusting it on hardware.**
+**Maturity:** **Hardware Verified (2026-12-05)** with `TECHNOLOGY="SERIES7"`:
+`dvi_tx` drives 640x480 test patterns to an HDMI monitor through a Sipeed PMOD
+DVI in the ZedBoard's JD (`peripheral/pmod/sipeed_dvi`, top `dvi_zedboard`).
+TMDS encoding, the GENERIC and SERIES7 serializer paths and the whole `dvi_tx`
+are simulation-verified (see Verification below); the GENERIC top level also
+synthesizes with 0 XST errors on a Virtex-5 target. The VIRTEX5/OSERDES2
+serializer path is unverified - see its own section below before trusting it
+on hardware.**
 
 ---
 
@@ -29,8 +35,8 @@ unverified - see its own section below before trusting it on hardware.**
 | File | Module | Status |
 |------|--------|--------|
 | `hdl/tmds_encoder.sv` | `tmds_encoder` | Verified (simulation + XST synthesis) |
-| `hdl/dvi_serializer.sv` | `dvi_serializer` | `GENERIC` path verified; `VIRTEX5` path unverified (see below) |
-| `hdl/dvi_tx.sv` | `dvi_tx` | Top-level transmitter; synthesizes clean (0 XST errors) with `TECHNOLOGY="GENERIC"` |
+| `hdl/dvi_serializer.sv` | `dvi_serializer` | `GENERIC` path verified; `SERIES7` (ODDR) path verified and Hardware Verified; `VIRTEX5` path unverified (see below) |
+| `hdl/dvi_tx.sv` | `dvi_tx` | Top-level transmitter; verified end to end (`hvl/dvi_tx_tb.sv`); Hardware Verified with `TECHNOLOGY="SERIES7"` on the ZedBoard; synthesizes clean (0 XST errors) with `"GENERIC"` |
 
 ---
 
@@ -43,13 +49,30 @@ unverified - see its own section below before trusting it on hardware.**
 | `clk_pixel` | input | Pixel clock (e.g. 25.175 MHz for 640x480) |
 | `clk_5x` | input | 5x pixel clock for TMDS serialization (external PLL/DCM/MMCM - not generated here) |
 | `rst_n` | input | Active-low reset |
-| `red_i`, `green_i`, `blue_i` | input | RGB pixel data (8 bits per channel) |
+| `red_i`, `green_i`, `blue_i` | input | RGB pixel data (8 bits per channel), for the pixel that `pixel_x_o`/`pixel_y_o` showed `PIXEL_LATENCY` clocks earlier |
+| `pixel_x_o`, `pixel_y_o` | output | Raster position the timing generator is at (11 bits each, `0..H_TOTAL-1` / `0..V_TOTAL-1`) |
+| `pixel_de_o` | output | `pixel_x_o`/`pixel_y_o` is inside the active area |
 | `tmds_clk_p/n` | output | TMDS clock pair (fixed training pattern) |
 | `tmds_data_p/n[2:0]` | output | Three TMDS data pairs: `[0]`=Blue, `[1]`=Green, `[2]`=Red |
 
 Parameters: `H_ACTIVE/H_FP/H_SYNC/H_BP/V_ACTIVE/V_FP/V_SYNC/V_BP` (video
-timing, passed to `vga_syn_counters`; default 640x480@60), `TECHNOLOGY`
-(`"GENERIC"` default, or `"VIRTEX5"`).
+timing, passed to `vga_syn_counters`; default 640x480@60), `PIXEL_LATENCY`
+(default 1: clocks from the position outputs to the colour inputs; sync and DE
+are delayed by the same amount inside, so a pattern with that many register
+stages lines up), `TECHNOLOGY` (`"GENERIC"` default, `"SERIES7"` or
+`"VIRTEX5"`).
+
+### Technology options
+
+| `TECHNOLOGY` | Serializer | Outputs | Status |
+|---|---|---|---|
+| `"GENERIC"` | Phase-indexed pair, clock-level mux | P and `~P` (pseudo-differential) | Simulation-verified; portable |
+| `"SERIES7"` | Same pair logic into Xilinx 7-series `ODDR` cells (`SAME_EDGE`) | P and N each from its own `ODDR` (pseudo-differential, e.g. two LVCMOS33 pins) | Simulation-verified, **Hardware Verified** (ZedBoard + Sipeed PMOD DVI) |
+| `"VIRTEX5"` | `OSERDES2` MASTER/SLAVE cascade | `OBUFDS` | Unverified (see below) |
+
+`SERIES7` uses the `ODDR` primitive only when `XILINX_VIVADO` is defined (the
+repository's Vivado synthesis flow defines it); otherwise it simulates with a
+behavioural `ODDR` model.
 
 ### DVI Channel/Control-Bit Assignment
 
@@ -73,7 +96,7 @@ control-period control bits; channels 1 (Green) and 2 (Red) carry fixed
 
 ## Verification
 
-Two direct (non-UVM) self-checking testbenches - not a full UVM environment
+Three direct (non-UVM) self-checking testbenches - not a full UVM environment
 like `cpu/mips32_1`'s; that level of infrastructure wasn't built out here
 given the unit's size, matching the lighter-weight convention some other
 small units in this repo use instead of `NO_HVL.md`-style omission.
@@ -91,8 +114,20 @@ small units in this repo use instead of `NO_HVL.md`-style omission.
   `GENERIC` path, each captured bit-by-bit (5 `clk_5x` periods x 2 bits,
   DDR) and checked against the source word in order (bit 0 first).
   **Result: 50/50 words bit-exact.**
+- `hvl/dvi_tx_tb.sv`: the whole transmitter, end to end. Four `dvi_tx`
+  instances run side by side on a small raster (25 x 11 total, 16 x 6
+  active): `GENERIC` and `SERIES7`, with `PIXEL_LATENCY` 0, 1 and 3, each fed a
+  colour computed from its own `pixel_x_o`/`pixel_y_o` through that many
+  registers. A receiver model per instance samples the four lanes mid-bit,
+  aligns words on the clock lane, TMDS-decodes them and checks every active
+  pixel against its x, y; active line and frame sizes; HSYNC width, line
+  length and VSYNC height; red/green control tokens; `pixel_de_o`; and that
+  every N wire is the inverse of its P wire. Deliberately setting every
+  latency off by one makes all 1,536 pixels fail, so the check has teeth.
+  **Result: 4 frames x 96 pixels per instance, 0 errors.**
 
-Run both with `make verilator_all` from this directory.
+Run all three with `make xilinx_all` (xsim) from this directory (2026-12-05:
+all pass). `make verilator_all` runs them where Verilator is installed.
 
 Both a standalone `tmds_encoder`/`dvi_serializer` build and the full
 `dvi_tx` top level (with `TECHNOLOGY="GENERIC"`, the default) were also run
@@ -152,8 +187,12 @@ same input word - they must match bit-for-bit.
 
 - Verify the `VIRTEX5`/`OSERDES2` path per the section above before hardware
   use.
-- No `PLL`/`DCM`/`MMCM` is provided for `clk_5x` generation - inherently
-  technology-specific and left to the board integration.
+- `clk_5x` comes from the board design, since the clock primitive is
+  technology-specific. `peripheral/pmod/sipeed_dvi/hdl/dvi_zedboard.sv` is a
+  working example: a 7-series `MMCME2_BASE` makes 25 MHz and 125 MHz from a
+  100 MHz input.
 - No HDCP, no data-island (audio/InfoFrame) support - this is DVI-D video
   only, not HDMI's superset.
-- Not yet integrated into any board's `fpga_top.sv` (e.g. ml505's Gate 7).
+- Integrated in `peripheral/pmod/sipeed_dvi`'s ZedBoard top (Hardware Verified).
+  The ml505's DVI connector is fed by a Chrontel CH7301C, not raw TMDS, so it
+  uses the board-local `ch7301c` driver rather than this unit.

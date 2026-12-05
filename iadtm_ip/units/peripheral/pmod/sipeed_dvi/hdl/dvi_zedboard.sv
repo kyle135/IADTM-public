@@ -6,29 +6,26 @@
 //  Module:      dvi_zedboard
 //  Description:
 //      Sipeed PMOD DVI in the ZedBoard's JD: 640x480 test patterns to an HDMI/DVI
-//      monitor. Status is on the LEDs (JA is left alone: the PmodSD lives there).
+//      monitor, built on the repository's DVI transmitter (display/dvi, dvi_tx with
+//      TECHNOLOGY "SERIES7"). Status is on the LEDs (JA is left alone: the PmodSD
+//      lives there).
 //
-//      Each TMDS pair is driven pseudo-differentially, as in Sipeed's example
-//      (LVCMOS33D): two LVCMOS33 outputs, N the inverse of P. An MMCM makes the 25 MHz
-//      pixel clock and a 125 MHz bit clock from GCLK; each 10-bit word goes out two
-//      bits per 125 MHz cycle through ODDR cells (250 Mbit/s per pair), LSB first.
+//      An MMCM makes the 25 MHz pixel clock and the 125 MHz bit clock from GCLK.
+//      dvi_tx runs the 640x480 timing, gives the pixel position to the pattern logic
+//      here, TMDS-encodes the colour (blue carries the syncs) and sends each 10-bit
+//      word two bits per 125 MHz cycle from ODDR cells (250 Mbit/s per pair), LSB
+//      first. Each pair is pseudo-differential, as in Sipeed's example (LVCMOS33D):
+//      two LVCMOS33 outputs, N the inverse of P, each from its own ODDR.
 //
-//      The module's pin order is not assumed (the silkscreen did not hold for the DTx2
-//      or the PMOD_TF-CARD). SW7-SW5 pick one of eight layouts for JD's eight lines,
-//      lanes L0-L3 being red (D2), green (D1), blue (D0) and clock (CK):
-//        SW5 down: pairs split across the rows, JD1-JD4 one wire of L0-L3 and
-//                  JD7-JD10 the other (the silkscreen: N row on top, P row below)
-//        SW5 up:   pairs side by side: JD1/JD2 L0, JD3/JD4 L1, JD7/JD8 L2, JD9/JD10 L3
-//        SW6 up:   lane order reversed (CK, D0, D1, D2)
-//        SW7 up:   P and N swapped
-//      All down is the silkscreen. The layout can be changed while running.
+//      Pins follow the module's silkscreen, confirmed on the board: JD1-JD4 carry
+//      the N wires of D2 (red), D1 (green), D0 (blue) and CK, JD7-JD10 the P wires.
 //
 //      SW1-SW0: pattern (00 colour bars over a grey ramp, 01 gradient, 10 scrolling
 //      checkerboard, 11 bouncing square). SW2: freeze the animation.
 //      LD0: MMCM locked. LD1: heartbeat (toggles every 32 frames, about 0.54 s).
-//      LD7-LD5: layout in use (SW7-SW5 as seen by the bit clock). LD4: DE seen.
+//      LD4: DE seen.
 //
-//  Date:        2026-12-04
+//  Date:        2026-12-05
 //---------------------------------------------------------------------------------------
 `default_nettype none
 module dvi_zedboard
@@ -41,7 +38,10 @@ module dvi_zedboard
     //------------------------------------------//---------------------------------------
     // Sipeed PMOD DVI on JD                    // Descriptions
     //------------------------------------------//---------------------------------------
-    output wire  [7:0]    o_jd                  // {JD10,JD9,JD8,JD7,JD4,JD3,JD2,JD1}
+    output wire           o_tmds_clk_p,         // JD10: CK+
+    output wire           o_tmds_clk_n,         // JD4:  CK-
+    output wire  [2:0]    o_tmds_d_p,           // JD9/JD8/JD7: D0+ (blue), D1+ (green), D2+ (red)
+    output wire  [2:0]    o_tmds_d_n            // JD3/JD2/JD1: D0-, D1-, D2-
 );
 
     //-----------------------------------------------------------------------------------
@@ -79,32 +79,47 @@ module dvi_zedboard
     assign w_locked  = 1'b1;
 `endif
 
-    logic [1:0]           r_rst_pix = 2'b11, r_rst_5x = 2'b11;
+    logic [1:0]           r_rst_pix = 2'b11;
     always_ff @(posedge w_clk_pix) r_rst_pix <= {r_rst_pix[0], ~w_locked};
-    always_ff @(posedge w_clk_5x)  r_rst_5x  <= {r_rst_5x[0],  ~w_locked};
     wire                  w_rst_p = r_rst_pix[1];
-    wire                  w_rst_s = r_rst_5x[1];
 
     //-----------------------------------------------------------------------------------
-    // Switches (pixel domain for the pattern, bit domain for the layout)
+    // Switches (pixel domain)
     //-----------------------------------------------------------------------------------
     logic [1:0][7:0]      r_sw_p;
-    logic [1:0][2:0]      r_lay_s;
-    always_ff @(posedge w_clk_pix) r_sw_p  <= {r_sw_p[0], i_sw};
-    always_ff @(posedge w_clk_5x)  r_lay_s <= {r_lay_s[0], i_sw[7:5]};
+    always_ff @(posedge w_clk_pix) r_sw_p <= {r_sw_p[0], i_sw};
     wire  [7:0]           w_sw = r_sw_p[1];
 
     //-----------------------------------------------------------------------------------
-    // 640x480 timing: 800 x 525 total, both syncs active low (59.5 Hz at 25 MHz)
+    // Transmitter: 640x480, 800 x 525 total, both syncs active low (59.5 Hz at 25 MHz).
+    // The colour for pixel (x, y) arrives one clock after the position (PIXEL_LATENCY 1).
     //-----------------------------------------------------------------------------------
-    localparam int H_ACTIVE = 640, H_FP = 16, H_SYNC = 96, H_TOTAL = 800;
-    localparam int V_ACTIVE = 480, V_FP = 10, V_SYNC = 2,  V_TOTAL = 525;
+    localparam int H_ACTIVE = 640, H_FP = 16, H_SYNC = 96, H_BP = 48, H_TOTAL = 800;
+    localparam int V_ACTIVE = 480, V_FP = 10, V_SYNC = 2,  V_BP = 33, V_TOTAL = 525;
 
-    logic [9:0]           r_x, r_y;
-    logic [6:0]           r_bx;                 // 0..79 within a colour bar
-    logic [2:0]           r_bar;
-    logic [4:0]           r_rx;                 // 0..19 within a ramp step
-    logic [4:0]           r_ramp;
+    wire  [10:0]          w_x11, w_y11;
+    wire                  w_de;
+    logic [7:0]           r_r, r_g, r_b;
+
+    dvi_tx #(
+        .H_ACTIVE      ( H_ACTIVE  ), .H_FP ( H_FP ), .H_SYNC ( H_SYNC ), .H_BP ( H_BP ),
+        .V_ACTIVE      ( V_ACTIVE  ), .V_FP ( V_FP ), .V_SYNC ( V_SYNC ), .V_BP ( V_BP ),
+        .PIXEL_LATENCY ( 1         ),
+        .TECHNOLOGY    ( "SERIES7" )
+    ) u_dvi (
+        .clk_pixel   ( w_clk_pix    ), .clk_5x      ( w_clk_5x     ), .rst_n ( ~w_rst_p ),
+        .red_i       ( r_r          ), .green_i     ( r_g          ), .blue_i ( r_b     ),
+        .pixel_x_o   ( w_x11        ), .pixel_y_o   ( w_y11        ), .pixel_de_o ( w_de ),
+        .tmds_clk_p  ( o_tmds_clk_p ), .tmds_clk_n  ( o_tmds_clk_n ),
+        .tmds_data_p ( o_tmds_d_p   ), .tmds_data_n ( o_tmds_d_n   ));
+
+    //-----------------------------------------------------------------------------------
+    // Per-frame state: pattern select, animation, bouncing square
+    //-----------------------------------------------------------------------------------
+    wire  [9:0]           w_x = w_x11[9:0];
+    wire  [9:0]           w_y = w_y11[9:0];
+    wire                  w_frame_end = (w_x11 == 11'(H_TOTAL - 1)) && (w_y11 == 11'(V_TOTAL - 1));
+
     logic [8:0]           r_anim;
     logic [7:0]           r_frames;
     logic [1:0]           r_pat;
@@ -112,60 +127,47 @@ module dvi_zedboard
     logic                 r_dx, r_dy;
     logic [2:0]           r_hue;
 
-    wire                  w_line_end  = (r_x == 10'(H_TOTAL - 1));
-    wire                  w_frame_end = w_line_end && (r_y == 10'(V_TOTAL - 1));
-
     always_ff @(posedge w_clk_pix) begin
         if (w_rst_p) begin
-            r_x <= '0; r_y <= '0; r_bx <= '0; r_bar <= '0; r_rx <= '0; r_ramp <= '0;
             r_anim <= '0; r_frames <= '0; r_pat <= '0;
             r_box_x <= 10'd100; r_box_y <= 10'd100; r_dx <= 1'b1; r_dy <= 1'b1; r_hue <= 3'd4;
-        end else begin
-            if (w_line_end) begin
-                r_x <= '0;
-                r_y <= (r_y == 10'(V_TOTAL - 1)) ? '0 : r_y + 10'd1;
-                r_bx <= '0; r_bar <= '0; r_rx <= '0; r_ramp <= '0;
-            end else begin
-                r_x <= r_x + 10'd1;
-                if (r_bx == 7'd79) begin r_bx <= '0; r_bar <= r_bar + 3'd1; end else r_bx <= r_bx + 7'd1;
-                if (r_rx == 5'd19) begin r_rx <= '0; r_ramp <= r_ramp + 5'd1; end else r_rx <= r_rx + 5'd1;
-            end
-            if (w_frame_end) begin              // Once per frame: latch, animate
-                r_pat    <= w_sw[1:0];
-                r_frames <= r_frames + 8'd1;
-                if (!w_sw[2]) begin
-                    r_anim <= r_anim + 9'd1;
-                    if (r_dx) begin if (r_box_x >= 10'd574) r_dx <= 1'b0; r_box_x <= r_box_x + 10'd2; end
-                    else      begin if (r_box_x <= 10'd2)   r_dx <= 1'b1; r_box_x <= r_box_x - 10'd2; end
-                    if (r_dy) begin if (r_box_y >= 10'd414) r_dy <= 1'b0; r_box_y <= r_box_y + 10'd2; end
-                    else      begin if (r_box_y <= 10'd2)   r_dy <= 1'b1; r_box_y <= r_box_y - 10'd2; end
-                    if ((r_dx && r_box_x >= 10'd574) || (!r_dx && r_box_x <= 10'd2) ||
-                        (r_dy && r_box_y >= 10'd414) || (!r_dy && r_box_y <= 10'd2))
-                        r_hue <= (r_hue == 3'd7) ? 3'd1 : r_hue + 3'd1;
-                end
+        end else if (w_frame_end) begin         // Once per frame: latch, animate
+            r_pat    <= w_sw[1:0];
+            r_frames <= r_frames + 8'd1;
+            if (!w_sw[2]) begin
+                r_anim <= r_anim + 9'd1;
+                if (r_dx) begin if (r_box_x >= 10'd574) r_dx <= 1'b0; r_box_x <= r_box_x + 10'd2; end
+                else      begin if (r_box_x <= 10'd2)   r_dx <= 1'b1; r_box_x <= r_box_x - 10'd2; end
+                if (r_dy) begin if (r_box_y >= 10'd414) r_dy <= 1'b0; r_box_y <= r_box_y + 10'd2; end
+                else      begin if (r_box_y <= 10'd2)   r_dy <= 1'b1; r_box_y <= r_box_y - 10'd2; end
+                if ((r_dx && r_box_x >= 10'd574) || (!r_dx && r_box_x <= 10'd2) ||
+                    (r_dy && r_box_y >= 10'd414) || (!r_dy && r_box_y <= 10'd2))
+                    r_hue <= (r_hue == 3'd7) ? 3'd1 : r_hue + 3'd1;
             end
         end
     end
 
     //-----------------------------------------------------------------------------------
-    // Pattern (8 bits per colour)
+    // Pattern (8 bits per colour), registered: one clock after the position
     //-----------------------------------------------------------------------------------
-    wire  [7:0]           w_grey   = {r_ramp, r_ramp[4:2]};
+    wire  [2:0]           w_bar    = 3'(w_x / 10'd80);  // Eight 80-pixel colour bars
+    wire  [4:0]           w_ramp   = 5'(w_x / 10'd20);  // 32 grey steps of 20 pixels
+    wire  [7:0]           w_grey   = {w_ramp, w_ramp[4:2]};
     wire  [7:0]           w_tri    = r_anim[8] ? ~r_anim[7:0] : r_anim[7:0];
-    wire  [9:0]           w_cx     = r_x - {r_anim, 1'b0};
-    wire  [9:0]           w_cy     = r_y - {r_anim, 1'b0};
-    wire                  w_in_box = (r_x >= r_box_x) && (r_x < r_box_x + 10'd64) &&
-                                     (r_y >= r_box_y) && (r_y < r_box_y + 10'd64);
+    wire  [9:0]           w_cx     = w_x - {r_anim, 1'b0};
+    wire  [9:0]           w_cy     = w_y - {r_anim, 1'b0};
+    wire                  w_in_box = (w_x >= r_box_x) && (w_x < r_box_x + 10'd64) &&
+                                     (w_y >= r_box_y) && (w_y < r_box_y + 10'd64);
 
     logic [7:0]           c_r, c_g, c_b;
     always_comb begin
         case (r_pat)
-            2'd0: if (r_y >= 10'd360) begin       // Grey ramp, bottom quarter
+            2'd0: if (w_y >= 10'd360) begin       // Grey ramp, bottom quarter
                       c_r = w_grey; c_g = w_grey; c_b = w_grey;
                   end else begin                  // White yellow cyan green magenta red blue black
-                      c_r = {8{~r_bar[1]}}; c_g = {8{~r_bar[2]}}; c_b = {8{~r_bar[0]}};
+                      c_r = {8{~w_bar[1]}}; c_g = {8{~w_bar[2]}}; c_b = {8{~w_bar[0]}};
                   end
-            2'd1: begin c_r = w_grey; c_g = r_y[8:1]; c_b = w_tri; end
+            2'd1: begin c_r = w_grey; c_g = w_y[8:1]; c_b = w_tri; end
             2'd2: begin
                       c_r = (w_cx[5] ^ w_cy[5]) ? 8'hFF : 8'h00;
                       c_g = c_r;
@@ -179,76 +181,8 @@ module dvi_zedboard
         endcase
     end
 
-    logic [7:0]           r_r, r_g, r_b;
-    logic                 r_de, r_hs, r_vs;
     always_ff @(posedge w_clk_pix) begin
-        r_r  <= c_r; r_g <= c_g; r_b <= c_b;
-        r_de <= !w_rst_p && (r_x < 10'(H_ACTIVE)) && (r_y < 10'(V_ACTIVE));
-        r_hs <= !((r_x >= 10'(H_ACTIVE + H_FP)) && (r_x < 10'(H_ACTIVE + H_FP + H_SYNC)));
-        r_vs <= !((r_y >= 10'(V_ACTIVE + V_FP)) && (r_y < 10'(V_ACTIVE + V_FP + V_SYNC)));
-    end
-
-    //-----------------------------------------------------------------------------------
-    // TMDS encoders (display/dvi); blue carries HSYNC and VSYNC
-    //-----------------------------------------------------------------------------------
-    wire  [9:0]           w_tmds_r, w_tmds_g, w_tmds_b;
-    tmds_encoder u_enc_b (.clk(w_clk_pix), .rst_n(~w_rst_p), .data(r_b), .c0(r_hs), .c1(r_vs), .de(r_de), .tmds(w_tmds_b));
-    tmds_encoder u_enc_g (.clk(w_clk_pix), .rst_n(~w_rst_p), .data(r_g), .c0(1'b0), .c1(1'b0), .de(r_de), .tmds(w_tmds_g));
-    tmds_encoder u_enc_r (.clk(w_clk_pix), .rst_n(~w_rst_p), .data(r_r), .c0(1'b0), .c1(1'b0), .de(r_de), .tmds(w_tmds_r));
-
-    //-----------------------------------------------------------------------------------
-    // 10:1 serialisers (125 MHz, 2 bits per cycle, LSB first). The two clocks come
-    // from one MMCM, locked 1:5, so a word is loaded every fifth cycle.
-    //-----------------------------------------------------------------------------------
-    logic [2:0]           r_ph;
-    logic [3:0][9:0]      r_sh;                 // Lanes: [0] red, [1] green, [2] blue, [3] clock
-    always_ff @(posedge w_clk_5x) begin
-        if (w_rst_s) begin
-            r_ph <= '0; r_sh <= '0;
-        end else if (r_ph == 3'd4) begin
-            r_ph <= '0;
-            r_sh <= {10'b00000_11111, w_tmds_b, w_tmds_g, w_tmds_r};
-        end else begin
-            r_ph <= r_ph + 3'd1;
-            for (int l = 0; l < 4; l++) r_sh[l] <= {2'b00, r_sh[l][9:2]};
-        end
-    end
-
-    //-----------------------------------------------------------------------------------
-    // Layout: which lane and which wire (P or N) each JD line carries
-    //-----------------------------------------------------------------------------------
-    wire                  w_side = r_lay_s[1][0];   // SW5: pairs side by side
-    wire                  w_rev  = r_lay_s[1][1];   // SW6: lanes reversed
-    wire                  w_swap = r_lay_s[1][2];   // SW7: P and N swapped
-
-    logic [7:0]           r_q0, r_q1;           // First and second bit per JD line
-    always_ff @(posedge w_clk_5x) begin
-        for (int k = 0; k < 8; k++) begin
-            logic [1:0] lane;
-            logic       inv;
-            if (!w_side) begin                  // Across the rows: top row N (silkscreen)
-                lane = 2'(k % 4);
-                inv  = (k < 4);
-            end else begin                      // Side by side: even line P
-                lane = 2'(k / 2);
-                inv  = (k % 2 == 1);
-            end
-            if (w_rev) lane = 2'd3 - lane;
-            inv = inv ^ w_swap;
-            r_q0[k] <= r_sh[lane][0] ^ inv;
-            r_q1[k] <= r_sh[lane][1] ^ inv;
-        end
-    end
-
-    // SAME_EDGE: D1 goes out while the clock is high, D2 while it is low.
-    for (genvar gk = 0; gk < 8; gk++) begin : g_oddr
-`ifdef XILINX_VIVADO
-        ODDR #(.DDR_CLK_EDGE("SAME_EDGE"), .INIT(1'b0), .SRTYPE("SYNC")) u_oddr (
-            .Q ( o_jd[gk] ), .C ( w_clk_5x ), .CE ( 1'b1 ),
-            .D1 ( r_q0[gk] ), .D2 ( r_q1[gk] ), .R ( 1'b0 ), .S ( 1'b0 ));
-`else
-        assign o_jd[gk] = w_clk_5x ? r_q0[gk] : r_q1[gk];
-`endif
+        r_r <= c_r; r_g <= c_g; r_b <= c_b;
     end
 
     //-----------------------------------------------------------------------------------
@@ -256,10 +190,10 @@ module dvi_zedboard
     //-----------------------------------------------------------------------------------
     logic                 r_de_seen;
     always_ff @(posedge w_clk_pix)
-        if (w_rst_p) r_de_seen <= 1'b0; else if (r_de) r_de_seen <= 1'b1;
+        if (w_rst_p) r_de_seen <= 1'b0; else if (w_de) r_de_seen <= 1'b1;
 
     always_ff @(posedge w_clk_pix)
-        o_led <= {w_sw[7:5], r_de_seen, 2'b00, r_frames[5], w_locked};
+        o_led <= {3'b000, r_de_seen, 2'b00, r_frames[5], w_locked};
 
 endmodule
 `default_nettype wire
