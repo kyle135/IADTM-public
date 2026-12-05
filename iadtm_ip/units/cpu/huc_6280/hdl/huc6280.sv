@@ -61,6 +61,8 @@ module huc6280
     output logic         o_hsm,                 // [HSM] High-speed mode active (7.16 MHz)
     output logic         o_sync,                // [SYNC] Asserted during opcode fetch
     output wire  [  9:0] o_audio,               // Unsigned PSG mix for board conversion
+    output wire signed [15:0] o_audio_left,     // PSG left, signed, after balance
+    output wire signed [15:0] o_audio_right,    // PSG right
     input  wire          i_rdy                  // [RDY] Ready; low halts the CPU
 );
 
@@ -111,10 +113,12 @@ module huc6280
     assign o_hsm     = w_cpu_hsm;
     assign o_sync    = w_cpu_sync;
     assign o_audio   = w_psg_audio;
+    assign o_audio_left  = w_psg_audio_left;
+    assign o_audio_right = w_psg_audio_right;
 
     // Sink driven-but-unread inputs to silence UNUSED lint (no functional effect;
     // removed as the datapath consumes each signal).
-    assign w_unused  = &{1'b0, i_eat, w_psg_audio_left, w_psg_audio_right};
+    assign w_unused  = &{1'b0, i_eat};
 
     assign t_dat = w_external_write ? w_cpu_wdata : {D{1'bz}};
 

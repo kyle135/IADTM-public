@@ -52,6 +52,8 @@ module tg16
     output wire  [7:0]       o_vga_g,
     output wire  [7:0]       o_vga_b,
     output wire  [9:0]       o_audio,           // PSG, unsigned
+    output wire signed [15:0] o_audio_left,     // PSG left, signed (+/-24,575 at full volume)
+    output wire signed [15:0] o_audio_right,    // PSG right
     output wire              o_frame,           // Toggles at each vertical blank
     output wire  [7:0]       o_gpio             // CPU output port
 );
@@ -109,6 +111,8 @@ module tg16
         .o_sync             (                   ),
         .o_high_speed       (                   ),
         .o_audio            ( o_audio           ),
+        .o_audio_left       ( o_audio_left      ),
+        .o_audio_right      ( o_audio_right     ),
         .o_debug_wram0      (                   ),
         .o_debug_wram1      (                   ));
 

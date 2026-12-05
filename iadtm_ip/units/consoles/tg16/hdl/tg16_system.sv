@@ -61,6 +61,8 @@ module tg16_system
     output wire        o_sync,              // CPU Sync Signal
     output wire        o_high_speed,        // CPU High Speed Signal
     output wire [9:0]  o_audio,             // Audio Bus
+    output wire signed [15:0] o_audio_left, // PSG left, signed
+    output wire signed [15:0] o_audio_right,// PSG right
     output wire [7:0]  o_debug_wram0,       // Debug Work RAM 0
     output wire [7:0]  o_debug_wram1        // Debug Work RAM 1
 );
@@ -269,6 +271,8 @@ module tg16_system
         .o_hsm                ( o_high_speed    ), // [ 1] CPU High Speed Mode
         .o_sync               ( o_sync          ), // [ 1] CPU Sync Signal
         .o_audio              ( o_audio         ), // [10] CPU Audio Bus
+        .o_audio_left         ( o_audio_left    ), // [16] PSG left
+        .o_audio_right        ( o_audio_right   ), // [16] PSG right
         .i_rdy                ( w_cpu_ena          // [ 1] CPU Ready Signal (Active High)
                     && i_ready
                     && (!w_external_cart_cycle || i_cart_ready) ));//

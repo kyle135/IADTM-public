@@ -181,8 +181,10 @@ module huc_6280_psg (
                         r_balance[mix_index][3:0]));
             end
         end
-        o_audio_left = left_accum[30:15];
-        o_audio_right = right_accum[30:15];
+        // Six channels of (code - 16) x gain stay within +/-3,145,632 (23 bits signed):
+        // bits 22:7 use the whole 16-bit range (+/-24,575 at full volume).
+        o_audio_left = left_accum[22:7];
+        o_audio_right = right_accum[22:7];
     end
 
     always_ff @(posedge i_clk) begin

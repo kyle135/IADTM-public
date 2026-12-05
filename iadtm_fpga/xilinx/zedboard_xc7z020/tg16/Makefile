@@ -34,6 +34,8 @@ SOURCES := \
 	$(MEM)/true_dual_port_memory/hdl/true_dual_port_memory.sv \
 	$(addprefix $(TGH)/, tg16_controller_port.sv tg16_vdc_render.sv tg16_vdc.sv tg16_vce.sv \
 		tg16_system.sv tg16.sv) \
+	$(IP_ROOT)/units/peripheral/i2c/hdl/i2c_master.sv \
+	$(IP_ROOT)/units/peripheral/adau1761/hdl/adau1761_out.sv \
 	$(TG16_ROOT)/hdl/tg16_zedboard_top.sv
 INCLUDES := $(BUILD_DIR)
 

@@ -15,6 +15,8 @@
 //   +TRACE_AT=<f>             start the +TRACE_CPU fetches at vertical blank f instead of reset
 //   +DEBUG                    every 60 frames, the VDC registers, CPU accesses to the VDC
 //                             and VCE, and the CPU address
+//   +WAV=<file>               record the PSG to a 16-bit stereo WAV file, each sample the
+//                             mean of 512 clocks (41.95 kHz), as the ZedBoard's codec gets it
 // Prints the frame count every 60 frames, and fails if the picture stays one color.
 module tg16_rom_tb #(parameter int CART_BYTES = 1048576);
     localparam int CART_A = (CART_BYTES == 393216) ? 19 : $clog2(CART_BYTES);
@@ -65,6 +67,37 @@ module tg16_rom_tb #(parameter int CART_BYTES = 1048576);
         trace_cpu--;
         $display("  fetch %06h: %02h", dut.u_system.o_phy_adr, dut.u_system.w_dat_bus);
     end
+
+    // Sound: the mean of each 512 clocks, as adau1761_out sends it
+    int wav_fd = 0, wav_n = 0, acc_n = 0;
+    longint acc_l = 0, acc_r = 0;
+    string wav_name = "";
+    initial if ($value$plusargs("WAV=%s", wav_name)) begin
+        wav_fd = $fopen(wav_name, "wb");
+        repeat (44) $fwrite(wav_fd, "%c", 8'h00);           // Header, written at the end
+    end
+    always @(posedge clk) if (wav_fd != 0 && rst_n) begin
+        acc_l += longint'(dut.o_audio_left); acc_r += longint'(dut.o_audio_right); acc_n++;
+        if (acc_n == 512) begin
+            automatic logic [15:0] l = 16'((acc_l + 256) >>> 9), r = 16'((acc_r + 256) >>> 9);
+            $fwrite(wav_fd, "%c%c%c%c", l[7:0], l[15:8], r[7:0], r[15:8]);
+            wav_n++; acc_n = 0; acc_l = 0; acc_r = 0;
+        end
+    end
+    task automatic le32(input int fd, input int v);
+        $fwrite(fd, "%c%c%c%c", v[7:0], v[15:8], v[23:16], v[31:24]);
+    endtask
+    task automatic finish_wav();
+        int rate = 41948, bytes = wav_n * 4;
+        if (wav_fd == 0) return;
+        void'($fseek(wav_fd, 0, 0));
+        $fwrite(wav_fd, "RIFF"); le32(wav_fd, 36 + bytes); $fwrite(wav_fd, "WAVEfmt ");
+        le32(wav_fd, 16); $fwrite(wav_fd, "%c%c%c%c", 8'd1, 8'd0, 8'd2, 8'd0);
+        le32(wav_fd, rate); le32(wav_fd, rate * 4); $fwrite(wav_fd, "%c%c%c%c", 8'd4, 8'd0, 8'd16, 8'd0);
+        $fwrite(wav_fd, "data"); le32(wav_fd, bytes);
+        $fclose(wav_fd);
+        $display("wrote %s: %0d samples", wav_name, wav_n);
+    endtask
 
     function automatic void parse_list(input string s, ref int q [$]);
         int v = 0; bit any = 0;
@@ -139,6 +172,7 @@ module tg16_rom_tb #(parameter int CART_BYTES = 1048576);
         end
         if (out_prefix != "" && at_list.size() > 0 && !varied)
             $fatal(1, "tg16_rom_tb: every saved picture is one color");
+        finish_wav();
         $display("tg16_rom_tb: ran %0d frames: PASS", nframe);
         $finish;
     end

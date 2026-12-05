@@ -14,8 +14,11 @@
 //      Pad: BTNU / BTND / BTNL / BTNR the directions, SW0 I, SW1 II, SW6 Select, SW7 Run
 //      (up = held). BTNC: reset.
 //      LEDs: LD0 blinks every 30 frames (about once a second), LD7 MMCM locked; LD1 shows
-//      the pad's SEL line (the game reading the pad makes it glow).
-//      Not connected yet: audio (o_audio), the PmodSD loader.
+//      the pad's SEL line (the game reading the pad makes it glow); LD2 the audio codec
+//      is set up, LD3 the codec never answered.
+//      Audio: the PSG's stereo samples through the ADAU1761 codec (adau1761_out) to the
+//      headphone and line-out jacks, 41.95 kHz; MCLK is the master clock.
+//      Not connected yet: the PmodSD loader.
 //  Date:        2026-12-04
 //---------------------------------------------------------------------------------------
 `default_nettype none
@@ -36,7 +39,18 @@ module tg16_zedboard_top
     output wire  [3:0]    o_vga_g,
     output wire  [3:0]    o_vga_b,
     output wire           o_vga_hs,
-    output wire           o_vga_vs
+    output wire           o_vga_vs,
+    //------------------------------------------//---------------------------------------
+    // ADAU1761 audio codec                     // Descriptions
+    //------------------------------------------//---------------------------------------
+    output wire           o_ac_mclk,            // Master clock, forwarded
+    output wire           o_ac_bclk,
+    output wire           o_ac_lrclk,
+    output wire           o_ac_sdata,           // To the DACs
+    output wire           o_ac_adr0,            // I2C address bits: 1, 1 = 0x3B
+    output wire           o_ac_adr1,
+    inout  wire           io_ac_scl,
+    inout  wire           io_ac_sda
 );
 
     localparam int BLINK_FRAMES = 30;
@@ -91,6 +105,7 @@ module tg16_zedboard_top
     //-----------------------------------------------------------------------------------
     wire  [7:0]           w_r, w_g, w_b, w_gpio;
     wire                  w_frame, w_de;
+    wire signed [15:0]    w_audio_l, w_audio_r;
 
     tg16 #(
         .CARTRIDGE_ENA  ( 1'b1              ),
@@ -110,12 +125,47 @@ module tg16_zedboard_top
         .o_vga_g        ( w_g               ),
         .o_vga_b        ( w_b               ),
         .o_audio        (                   ),
+        .o_audio_left   ( w_audio_l         ),
+        .o_audio_right  ( w_audio_r         ),
         .o_frame        ( w_frame           ),
         .o_gpio         ( w_gpio            ));
 
     assign o_vga_r = w_r[7:4];                  // 4 bits per colour on the ZedBoard
     assign o_vga_g = w_g[7:4];
     assign o_vga_b = w_b[7:4];
+
+    //-----------------------------------------------------------------------------------
+    // Audio
+    //-----------------------------------------------------------------------------------
+    wire                  w_scl_oen, w_sda_oen, w_ac_ready, w_ac_error;
+
+    adau1761_out u_codec (
+        .i_clk          ( w_clk             ),
+        .i_rst_n        ( w_rst_n           ),
+        .i_left         ( w_audio_l         ),
+        .i_right        ( w_audio_r         ),
+        .o_bclk         ( o_ac_bclk         ),
+        .o_lrclk        ( o_ac_lrclk        ),
+        .o_sdata        ( o_ac_sdata        ),
+        .o_scl_oen      ( w_scl_oen         ),
+        .i_scl          ( io_ac_scl         ),
+        .o_sda_oen      ( w_sda_oen         ),
+        .i_sda          ( io_ac_sda         ),
+        .o_ready        ( w_ac_ready        ),
+        .o_error        ( w_ac_error        ));
+
+    assign io_ac_scl = w_scl_oen ? 1'bz : 1'b0;     // Open drain (board and pin pull-ups)
+    assign io_ac_sda = w_sda_oen ? 1'bz : 1'b0;
+    assign o_ac_adr0 = 1'b1;
+    assign o_ac_adr1 = 1'b1;
+
+`ifdef XILINX_VIVADO
+    ODDR #(.DDR_CLK_EDGE("SAME_EDGE")) u_mclk (     // MCLK = the master clock
+        .C ( w_clk ), .CE ( 1'b1 ), .D1 ( 1'b1 ), .D2 ( 1'b0 ), .R ( 1'b0 ), .S ( 1'b0 ),
+        .Q ( o_ac_mclk ));
+`else
+    assign o_ac_mclk = w_clk;
+`endif
 
     //-----------------------------------------------------------------------------------
     // LEDs
@@ -132,7 +182,7 @@ module tg16_zedboard_top
             end else
                 r_blink_cnt <= r_blink_cnt + 6'd1;
         end
-        o_led <= {w_locked, 5'd0, w_gpio[0], r_blink};
+        o_led <= {w_locked, 3'd0, w_ac_error, w_ac_ready, w_gpio[0], r_blink};
     end
 
 endmodule

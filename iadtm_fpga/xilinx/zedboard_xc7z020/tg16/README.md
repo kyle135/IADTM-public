@@ -2,18 +2,19 @@
 
 The [TurboGrafx-16 core](../../../../iadtm_ip/units/consoles/tg16/README.md) on the ZedBoard's programmable logic (no
 processing system). The HuCard ROM is built into block RAM, the line-doubled picture goes to the board's 12-bit VGA
-port, and the buttons and switches act as the pad.
+port, the sound goes through the board's ADAU1761 codec to the headphone and line-out jacks, and the buttons and
+switches act as the pad.
 
 | Field | Value |
 | --- | --- |
-| Status | **Hardware Verified** (2026-12-04): `Bonk's Adventure` built in; picture and every pad input |
+| Status | **Hardware Verified** (2026-12-04): `Bonk's Adventure` built in; picture and every pad input. Sound added the same day: built, timing met, not yet heard |
 | FPGA | Zynq-7000 `XC7Z020-1CLG484C` (Vivado part `xc7z020clg484-1`) |
 | Toolchain | Vivado 2024.2, non-project flow (`iadtm_ip/tools/run_xilinx_impl.tcl`) |
 | Top level | [`hdl/tg16_zedboard_top.sv`](hdl/tg16_zedboard_top.sv) |
 | Constraints | [`syn/tg16_zedboard.xdc`](syn/tg16_zedboard.xdc) |
 | Master clock | 100 MHz x 47.25 / 5 / 44 = 21.4773 MHz (MMCM, VCO 945 MHz), as the SNES build |
-| Resources (384 KB HuCard) | 2,734 LUTs (5%), 1,501 registers, 117.5 / 140 block RAM tiles (84%), no DSPs |
-| Timing | Setup slack 6.1 ns, hold 0.034 ns at 21.477 MHz |
+| Resources (384 KB HuCard) | 4,258 LUTs (8%), 117.5 / 140 block RAM tiles (84%), no DSPs. With the sound connected the PSG is kept; without it (the first build) Vivado removed it: 2,734 LUTs |
+| Timing | Setup slack 6.8 ns, hold 0.045 ns at 21.477 MHz |
 
 ## Build and run
 
@@ -42,6 +43,7 @@ HuCard image and saves frames.
 | Board | Use |
 | --- | --- |
 | VGA | Picture: the core's 8 bits per color, top 4 bits used; 512 x 480 picture clocks, 31.5 kHz, 59.9 Hz |
+| HPH OUT, LINE OUT | Sound: the PSG's stereo mix, 16 bits at 41.95 kHz, through the ADAU1761 ([`adau1761_out`](../../../../iadtm_ip/units/peripheral/adau1761/README.md)), both outputs at 0 dB |
 | BTNU / BTND / BTNL / BTNR | Pad Up / Down / Left / Right |
 | SW0 / SW1 (up = held) | Pad I / II |
 | SW6 / SW7 (up = held) | Pad Select / Run |
@@ -49,12 +51,18 @@ HuCard image and saves frames.
 | BTNC | Reset |
 | LD0 | Blinks every 30 frames (about once a second) |
 | LD1 | The pad's SEL line: lit or glowing while the game reads the pad |
+| LD2 | The audio codec is set up (every I2C write acknowledged), a fraction of a second after reset |
+| LD3 | The codec never answered (three attempts); should stay off |
 | LD7 | MMCM locked |
 
 The pad is the real one's multiplexer: SEL picks the directions or the four buttons, CLR reads all four as pressed.
 The slide switches stay where they are put, so "press Run" means switch SW7 up, then back down.
 
-Not connected: audio (the PSG's `o_audio`), and a HuCard loader (a PmodSD, as the SNES build has, is the next step).
+The codec gets the master clock as MCLK (512 x fs, no codec PLL), BCLK and LRCLK from the FPGA, and is set up over
+I2C at address 0x3B (both address pins driven high). Each sample is the mean of 512 PSG outputs. Its pins are from the
+ZedBoard master XDC (bank 13).
+
+Not connected: a HuCard loader (a PmodSD, as the SNES build has, is the next step).
 
 ## Board test
 
@@ -71,7 +79,18 @@ With `Bonk's Adventure`, built with `make bit TG16_ROM=<path to the .pce> BUILD_
 7. SW7 up, then down during play: the game pauses; again: it carries on.
 8. BTNC: back to the title screen.
 
-Result on 2026-12-04: every step as above.
+Result on 2026-12-04: every step as above (before the sound was connected).
+
+### Sound
+
+1. All switches down. Headphones in HPH OUT, held away from your ears for the first try (the output is at 0 dB), or
+   powered speakers in LINE OUT, turned down.
+2. `make program BUILD_DIR=$PWD/build/bonk`.
+3. LD2 on a fraction of a second after programming, LD3 off.
+4. The title music plays, in both ears.
+5. SW7 up, then down (Run): the music goes on through the intro and level 1-1; SW0 up, then down (I): a jump sound.
+6. Move to the other jack (LINE OUT or HPH OUT): the same sound.
+7. BTNC: LD2 goes off, then back on as the codec is set up again, and the title music starts over.
 
 If the picture is missing or wrong, try the test card (`make bit`, then `make program`, both with no `BUILD_DIR`):
 1. All switches down.

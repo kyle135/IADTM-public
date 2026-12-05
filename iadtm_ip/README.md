@@ -230,6 +230,7 @@ Whole-system recreations built on the CPU cores above. Board images live under `
 
 * ✅ peripheral
   * ✅ [i2c](units/peripheral/i2c/README.md)
+  * 🚧 [adau1761](units/peripheral/adau1761/README.md) — ADAU1761 audio codec (the ZedBoard's): I2C setup through `i2c_master`, then 16-bit stereo I2S playback, MCLK = 512 x fs, no codec PLL; bench passes (35 checks), first used by the ZedBoard TG-16, not yet heard on the board
   * ✅ [sdram](units/peripheral/sdram/README.md)
   * 🚧 [tang_sdram](units/peripheral/tang_sdram/README.md) — Sipeed TANG SDRAM V1.1 (64 MB, 2x20 header) wrapper over `sdram_512m16_controller`, with the header pinout; bench passes, not yet on hardware; the pinout has not been metered and no board instantiates it (`HW-033`)
   * ✅ [spi](units/peripheral/spi/README.md)
