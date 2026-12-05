@@ -7,7 +7,7 @@ switches act as the pad.
 
 | Field | Value |
 | --- | --- |
-| Status | **Hardware Verified** (2026-12-04): `Bonk's Adventure` built in; picture and every pad input. Sound added the same day: built, timing met, not yet heard |
+| Status | **Hardware Verified** (2026-12-04): `Bonk's Adventure` built in; picture and every pad input. Sound Hardware Verified 2026-12-05: title music in both ears, music and effects in play |
 | FPGA | Zynq-7000 `XC7Z020-1CLG484C` (Vivado part `xc7z020clg484-1`) |
 | Toolchain | Vivado 2024.2, non-project flow (`iadtm_ip/tools/run_xilinx_impl.tcl`) |
 | Top level | [`hdl/tg16_zedboard_top.sv`](hdl/tg16_zedboard_top.sv) |
@@ -91,6 +91,10 @@ Result on 2026-12-04: every step as above (before the sound was connected).
 5. SW7 up, then down (Run): the music goes on through the intro and level 1-1; SW0 up, then down (I): a jump sound.
 6. Move to the other jack (LINE OUT or HPH OUT): the same sound.
 7. BTNC: LD2 goes off, then back on as the codec is set up again, and the title music starts over.
+
+Result on 2026-12-05 (the 2026-12-04 build, `Bonk's Adventure`): the title music played in both ears (step 4); the
+music went on through the intro and level 1-1, and SW0 gave the jump sound (step 5). Steps 3 (LEDs), 6 (the other
+jack) and 7 (BTNC) were not checked.
 
 If the picture is missing or wrong, try the test card (`make bit`, then `make program`, both with no `BUILD_DIR`):
 1. All switches down.

@@ -11,7 +11,7 @@ is line-doubled to VGA (512 x 480 clocks of a 640 x 480-class mode) from the sam
 | Field | Value |
 | --- | --- |
 | Status | Simulation: every bench passes (14 in `make verilator_all`), and `Bonk's Adventure` reaches gameplay in `tg16_rom_tb` |
-| Boards | [ZedBoard](../../../../iadtm_fpga/xilinx/zedboard_xc7z020/tg16/README.md): **Hardware Verified** (2026-12-04) with `Bonk's Adventure`: picture and every pad input. [Cmod A7-35T](../../../../iadtm_fpga/xilinx/cmod_a7_xc7a35t/tg16/README.md): wrapper only, never built |
+| Boards | [ZedBoard](../../../../iadtm_fpga/xilinx/zedboard_xc7z020/tg16/README.md): **Hardware Verified** (2026-12-04) with `Bonk's Adventure`: picture and every pad input; sound Hardware Verified 2026-12-05. [Cmod A7-35T](../../../../iadtm_fpga/xilinx/cmod_a7_xc7a35t/tg16/README.md): wrapper only, never built |
 | Top level | [`hdl/tg16.sv`](hdl/tg16.sv) |
 | Clock | One 21.477 MHz clock from the board; memories read on its falling edge |
 | Not modelled | Sprite 0 collision (status bit 0 reads 0), HSR/VPR/VCR window placement, the six-button pad and multitap at the top level, CD-ROM, the SuperGrafx |
@@ -124,8 +124,6 @@ pauses. Its title music, recorded with `+WAV`, is in tune: the pitches found are
 
 ## Open items
 
-- Sound on the board: the ZedBoard build sends the PSG through the ADAU1761 codec
-  (2026-12-04); not yet heard.
 - Loading HuCards at run time, for example from a PmodSD as the ZedBoard SNES does (`FEAT-041`).
 - Sprite 0 collision, HSR/VPR/VCR, and wider game compatibility.
 
@@ -145,3 +143,4 @@ pauses. Its title music, recorded with `+WAV`, is in tune: the pitches found are
 | 2026-12-04 | `a60e9c4b` | VDC rewrite, ZedBoard | The VDC and VCE are rewritten to the real HuC6270/HuC6260 on one master clock: real register map and status, a line renderer (`tg16_vdc_render.sv`) with internal SAT, BYR/raster-compare timing as the chip's, and line-doubled VGA. The raster engine, line buffer, BG/sprite renderers and board I/O blocks and their benches are deleted; new benches compare whole frames with a model. The cartridge occupies banks `$00-$7F` with the 384 KB mapping, open bus reads `$FF`, and the pad port is the real SEL/CLR multiplexer. With two HuC6280 fixes (zero page and stack at `$2000`/`$2100`, the `(zp)` addressing mode), `Bonk's Adventure` reaches gameplay. New ZedBoard build. |
 | 2026-12-04 | `55d5a7cf` | Board test | The ZedBoard build runs `Bonk's Adventure` on the board: title screen, Run, level 1-1, walking and scrolling, I and II, pause, reset. Hardware Verified. |
 | 2026-12-04 | `255285bd` | Sound | `tg16` (and `tg16_system`, `huc6280`) bring out the PSG's signed stereo samples; the PSG's are 256 times larger (bits 22:7 of the mix, not 30:15), so they use the 16-bit range. The ZedBoard build plays them through the ADAU1761 codec. `tg16_rom_tb` gains `+WAV`. |
+| 2026-12-05 | pending | Sound board test | The ZedBoard build's sound is heard: the title music in both ears, and the music and the jump sound in play. Sound Hardware Verified. |

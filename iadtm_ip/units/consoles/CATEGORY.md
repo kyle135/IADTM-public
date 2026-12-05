@@ -25,7 +25,7 @@ The NES and SMS have run on the ML505, and the SNES and TG16 on the ZedBoard (20
 | --- | --- | --- | --- | --- |
 | [NES](nes/README.md) | `mos_6502` | Simulation Verified: Levels A-Q and Gates R-W | None builds | `HW-026`, `VER-032`, `BUG-064`, `HW-021`, `HW-027` |
 | [SMS](sms/README.md) | `zil_z80` | Hardware Verified on the ML505 (2026-12-01: test ROMs and Alex Kidd from the ZBT SRAM, DVI/VGA); phases P0-P4 pass in simulation | ML505: runs (no sound). RZRD EP4CE6: last built 2026-07-04, before the Z80 rework | `HW-008`, `HW-027`, `FEAT-041` |
-| [TG16](tg16/README.md) | `huc_6280` | Hardware Verified on the ZedBoard (2026-12-04: `Bonk's Adventure`, VGA, every pad input); every bench passes | ZedBoard: runs, HuCards up to 384 KB in block RAM; sound built, not yet heard. Cmod A7: wrapper only | `FEAT-041` |
+| [TG16](tg16/README.md) | `huc_6280` | Hardware Verified on the ZedBoard (2026-12-04: `Bonk's Adventure`, VGA, every pad input; sound 2026-12-05); every bench passes | ZedBoard: runs, HuCards up to 384 KB in block RAM; sound Hardware Verified (2026-12-05). Cmod A7: wrapper only | `FEAT-041` |
 | [SNES](snes/README.md) | `ricoh_5a22`, `sony_spc700` | Hardware Verified on the ZedBoard (VGA, pad 1, ROMs up to 128 KB from block RAM or a PmodSD); Timing Closed on the QMTECH EP4CGX150; Gates 10-14 complete | ZedBoard: runs (no audio yet). QMTECH: built and timed, never run | `HW-028` |
 | [PS1](ps1/README.md) | `aor3000` (vendored, PS1 options) | Stub, apart from the CPU (Gate 1 trace suite) and memory smokes | None | `FEAT-040`, `HW-020` |
 | [Neo Geo](ng/README.md) | `mot_68000`, `zil_z80` | No RTL; Gate 0 (prerequisites) in progress | None | `FEAT-038`, `BUG-033`, `BUG-037` |

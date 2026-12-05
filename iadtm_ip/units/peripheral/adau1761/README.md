@@ -9,7 +9,7 @@ sends it 16-bit samples over I2S. No PS, no AXI, no codec PLL.
 
 | Field | Value |
 | --- | --- |
-| Status | Simulation Verified against a behavioural codec (35 checks); first used by the [ZedBoard TG-16](../../../../iadtm_fpga/xilinx/zedboard_xc7z020/tg16/README.md) |
+| Status | **Hardware Verified** (2026-12-05): the ZedBoard TG-16 plays its stereo sound through the board's ADAU1761. Simulation Verified against a behavioural codec (35 checks); first used by the [ZedBoard TG-16](../../../../iadtm_fpga/xilinx/zedboard_xc7z020/tg16/README.md) |
 | Top level | [`hdl/adau1761_out.sv`](hdl/adau1761_out.sv) |
 | Bench | [`hvl/adau1761_out_tb.sv`](hvl/adau1761_out_tb.sv) |
 
@@ -77,6 +77,6 @@ on its bus must raise `o_error`.
 
 ## Open items
 
-- Hardware: the setup and the I2S format are checked only against the bench's model of the
-  codec, not yet against the chip.
+- Hardware: heard on the ZedBoard (2026-12-05, TG-16 title music in both ears and in-game
+  sound, one output jack). The other jack and the LD2/LD3 setup indicators were not checked.
 - No volume control or record path.

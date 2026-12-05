@@ -161,7 +161,7 @@ Whole-system recreations built on the CPU cores above. Board images live under `
   * 🚧 [ps1](units/consoles/ps1/README.md) — PlayStation on `aor3000`; Gates 0, 1 and 3 complete (CPU trace suite against an R3000A reference; COP0, exceptions and the interrupt controller). Gate 4 has all 22 GTE commands; Gate 5 GPU draws flat, Gouraud and textured primitives. Main RAM is on-chip, so synthesis needs a large part (`HW-020`, `FEAT-040`)
   * 🚧🔌 [sms](units/consoles/sms/README.md) — **Hardware Verified** on the ML505 (2026-12-01): ball demo on DVI/VGA, cartridge loaded into the ZBT SRAM over JTAG; VDP port reads fixed on the way. Phases P0-P4 pass in simulation. Run-time cartridge loading is `FEAT-041`
   * 🚧🔌 [snes](units/consoles/snes/README.md) — **Hardware Verified** on the ZedBoard (2026-12-04, [`zedboard_xc7z020/snes`](../iadtm_fpga/xilinx/zedboard_xc7z020/snes/README.md)): VGA picture and pad 1 from the board's buttons and switches, running the built-in demo, the PeterLemon `RotZoom`, `Rings` and `Mode7HDMA` test ROMs, and `Perspective` (128 KB) loaded from a Digilent PmodSD into block RAM at reset; no audio or cartridges over 128 KB there yet. New parameter `CART_LAT` fixes a CPU read ending as HDMA lets go with a slow cartridge. **Timing Closed** on the QMTECH EP4CGX150 (19,573 LEs, 30.34 MHz master clock against 21.48 MHz needed), never loaded on that board (`HW-028`). Gates 10-14 complete (`FEAT-035`, closed 2026-11-29)
-  * 🚧🔌 [tg16](units/consoles/tg16/README.md) — TurboGrafx-16 on `huc_6280`; **Hardware Verified** on the ZedBoard (2026-12-04, [`zedboard_xc7z020/tg16`](../iadtm_fpga/xilinx/zedboard_xc7z020/tg16/README.md)): `Bonk's Adventure` (384 KB, built into block RAM) plays with VGA picture and every pad input; no audio yet. VDC and VCE rewritten to the real chips on one clock (2026-12-04); every bench passes. Run-time cartridge loading is `FEAT-041`
+  * 🚧🔌 [tg16](units/consoles/tg16/README.md) — TurboGrafx-16 on `huc_6280`; **Hardware Verified** on the ZedBoard (2026-12-04, [`zedboard_xc7z020/tg16`](../iadtm_fpga/xilinx/zedboard_xc7z020/tg16/README.md)): `Bonk's Adventure` (384 KB, built into block RAM) plays with VGA picture and every pad input, and stereo sound through the ADAU1761 (2026-12-05). VDC and VCE rewritten to the real chips on one clock (2026-12-04); every bench passes. Run-time cartridge loading is `FEAT-041`
 
 ### Display / DSP / Ethernet
 
@@ -232,7 +232,7 @@ Whole-system recreations built on the CPU cores above. Board images live under `
 
 * ✅ peripheral
   * ✅ [i2c](units/peripheral/i2c/README.md)
-  * 🚧 [adau1761](units/peripheral/adau1761/README.md) — ADAU1761 audio codec (the ZedBoard's): I2C setup through `i2c_master`, then 16-bit stereo I2S playback, MCLK = 512 x fs, no codec PLL; bench passes (35 checks), first used by the ZedBoard TG-16, not yet heard on the board
+  * ✅🔌 [adau1761](units/peripheral/adau1761/README.md) — **Hardware Verified** on the ZedBoard (2026-12-05, TG-16 sound); ADAU1761 audio codec (the ZedBoard's): I2C setup through `i2c_master`, then 16-bit stereo I2S playback, MCLK = 512 x fs, no codec PLL; bench passes (35 checks), first used by the ZedBoard TG-16
   * ✅ [sdram](units/peripheral/sdram/README.md)
   * 🚧 [tang_sdram](units/peripheral/tang_sdram/README.md) — Sipeed TANG SDRAM V1.1 (64 MB, 2x20 header) wrapper over `sdram_512m16_controller`, with the header pinout; bench passes, not yet on hardware; the pinout has not been metered and no board instantiates it (`HW-033`)
   * ✅ [spi](units/peripheral/spi/README.md)
