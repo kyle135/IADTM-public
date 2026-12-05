@@ -29,7 +29,7 @@ hardware results.
 | [`sipeed_led8`](sipeed_led8/README.md) 🔌 | Sipeed PMOD_LEDx8 (eight LEDs), a 12-pin Pmod; RTL from `iCESugar_led8` | JA (row L7..L1), JB (row L8..L2, jumper wires) |
 | [`sipeed_dtx2`](sipeed_dtx2/README.md) 🔌 | Sipeed PMOD-DTx2 (two-digit 7-segment display), a 12-pin Pmod; 🔌 on the ZedBoard (pin order found on the board) | Basys 2: JA, JB (jumper wires); ZedBoard: JA |
 | [`sipeed_btn4`](sipeed_btn4/README.md) 🔌 | Sipeed Tang PMOD-BTN (four keys); a PMOD-DTx2 is its display | ZedBoard: JB (keys), JA (DTx2) |
-| [`sipeed_dvi`](sipeed_dvi/README.md) | Sipeed PMOD DVI (HDMI connector; 640x480 over four TMDS pairs at 250 Mbit/s), a 12-pin Pmod | JA (row D2N..CKN), JB (row D2P..CKP); both rows by equal-length jumpers |
+| [`sipeed_dvi`](sipeed_dvi/README.md) 🔌 | Sipeed PMOD DVI (HDMI connector; 640x480 over four TMDS pairs at 250 Mbit/s), a 12-pin Pmod; 🔌 on the ZedBoard | Basys 2: JA (row D2N..CKN), JB (row D2P..CKP), both rows by equal-length jumpers; ZedBoard: JD (plugged straight in) |
 | [`sipeed_sd_reader`](sipeed_sd_reader/README.md) 🔌 | Sipeed PMOD_TF-CARD (microSD in SPI mode, read only), ZedBoard only: the iCESugar SD reader's `sd_reader` with a pin search (order found on the board) and a PMOD-DTx2 as its display | ZedBoard: JC (module), JA (DTx2) |
 | [`digilent_sd`](digilent_sd/README.md) 🔌 | Digilent PmodSD (microSD in SPI mode, read only), ZedBoard only; the `sipeed_sd_reader` design with its own constraints | ZedBoard: JC (module), JA (DTx2, optional) |
 
