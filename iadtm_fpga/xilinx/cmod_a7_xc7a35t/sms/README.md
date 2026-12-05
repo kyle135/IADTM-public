@@ -12,7 +12,8 @@ verification status.
 It sits under the Cmod A7 tree, but the SMS is not ported to the Cmod A7:
 there is no Cmod A7 wrapper, and `make TARGET=sms bit` in the parent directory
 stops with an error (`HW-027`). The EP4CE6 project last completed `make bit`
-on 2026-07-04, before the Z80 rework of 2026-11-07 (`HW-009`).
+on 2026-07-04, before the Z80 rework of 2026-11-07 (`HW-008`). The SMS runs on
+the [ML505](../../ml505_xc5vlx50t/sms/README.md).
 
 ## What lives here
 

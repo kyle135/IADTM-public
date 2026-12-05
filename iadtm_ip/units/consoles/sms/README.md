@@ -4,9 +4,11 @@
 > **Repository tracker:** Task status, category, and priority are maintained in the
 > [central issue index](../../../../ISSUES.md).
 
-**Platforms:** RZRD Cyclone IV EP4CE6 through the Quartus project in
-`iadtm_fpga/xilinx/cmod_a7_xc7a35t/sms`. Its last completed `make bit`
-(2026-07-04) predates the 2026-11-07 Z80 rework (`HW-009`). The SMS is not
+**Platforms:** Hardware Verified on the ML505
+([`ml505_xc5vlx50t/sms`](../../../../iadtm_fpga/xilinx/ml505_xc5vlx50t/sms/README.md),
+2026-12-01). The RZRD Cyclone IV EP4CE6 Quartus project in
+`iadtm_fpga/xilinx/cmod_a7_xc7a35t/sms` last completed `make bit` on 2026-07-04,
+before the 2026-11-07 Z80 rework (`HW-008`). The SMS is not
 ported to the Cmod A7 (`HW-027`), and the installed Basys 2 (XC3S100E) has no
 console targets (`VER-003`). See the
 [console status](../CATEGORY.md#console-status).

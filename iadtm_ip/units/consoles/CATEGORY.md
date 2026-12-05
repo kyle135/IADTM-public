@@ -24,7 +24,7 @@ The NES and SMS have run on the ML505, and the SNES and TG16 on the ZedBoard (20
 | Console | CPU cores | Maturity of the current RTL | Board image | Open issues |
 | --- | --- | --- | --- | --- |
 | [NES](nes/README.md) | `mos_6502` | Simulation Verified: Levels A-Q and Gates R-W | None builds | `HW-026`, `VER-032`, `BUG-064`, `HW-021`, `HW-027` |
-| [SMS](sms/README.md) | `zil_z80` | Simulation Verified: phases P0-P4 | Last fits predate the 2026-11-07 Z80 rework | `HW-009`, `HW-008`, `HW-027`, `FEAT-041` |
+| [SMS](sms/README.md) | `zil_z80` | Hardware Verified on the ML505 (2026-12-01: test ROMs and Alex Kidd from the ZBT SRAM, DVI/VGA); phases P0-P4 pass in simulation | ML505: runs (no sound). RZRD EP4CE6: last built 2026-07-04, before the Z80 rework | `HW-008`, `HW-027`, `FEAT-041` |
 | [TG16](tg16/README.md) | `huc_6280` | Hardware Verified on the ZedBoard (2026-12-04: `Bonk's Adventure`, VGA, every pad input); every bench passes | ZedBoard: runs, HuCards up to 384 KB in block RAM (no audio yet). Cmod A7: wrapper only | `FEAT-041` |
 | [SNES](snes/README.md) | `ricoh_5a22`, `sony_spc700` | Hardware Verified on the ZedBoard (VGA, pad 1, ROMs up to 128 KB from block RAM or a PmodSD); Timing Closed on the QMTECH EP4CGX150; Gates 10-14 complete | ZedBoard: runs (no audio yet). QMTECH: built and timed, never run | `HW-028` |
 | [PS1](ps1/README.md) | `aor3000` (vendored, PS1 options) | Stub, apart from the CPU (Gate 1 trace suite) and memory smokes | None | `FEAT-040`, `HW-020` |
@@ -61,14 +61,15 @@ The NES and SMS have run on the ML505, and the SNES and TG16 on the ZedBoard (20
   failed only because SDCC was missing.
 - The Z80 gained the full documented instruction set on 2026-11-07 (`BUG-033`).
   ZEXDOC has no completed run.
-- Board: the EP4CE6 Quartus project (`iadtm_fpga/xilinx/cmod_a7_xc7a35t/sms/syn`)
-  last completed `make bit` on 2026-07-04, and an XC3S250E ISE build met timing
-  on 2026-10-31 (82% of slices, 134 MHz against 50 MHz). Both predate the Z80
-  rework. The installed Basys 2 is an XC3S100E, which the SMS overfills (198% of
-  slices).
-- Open: a refit and a first board run (`HW-009`), commercial or public test ROMs,
-  a cartridge loader (the microSD pins are wired and held idle), and a joypad
-  module.
+- Board: Hardware Verified on the ML505 (2026-12-01,
+  `iadtm_fpga/xilinx/ml505_xc5vlx50t/sms`): the ball tests and Alex Kidd in
+  Miracle World run from the ZBT SRAM, loaded over JTAG, on DVI/VGA; no sound.
+  The EP4CE6 Quartus project (`iadtm_fpga/xilinx/cmod_a7_xc7a35t/sms/syn`) last
+  completed `make bit` on 2026-07-04, before the Z80 rework, and the RZRD's
+  VGA/microSD mapping is wrong (`BUG-053`). The installed Basys 2 is an
+  XC3S100E, which the SMS overfills (198% of slices).
+- Open: sound on a board, an EP4CE6 refit (`HW-008`), a run-time cartridge
+  loader (`FEAT-041`), and a joypad module.
 
 ### TG16
 
