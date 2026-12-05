@@ -10,6 +10,11 @@ FPGA_SYNTH_TOP := $(TOP_NAME)
 # Board-level demo with a 50 MHz mclk. Its only constraints are for the Digilent
 # Basys 2 (syn/dvi_demo_basys2.ucf), so `make xilinx_ise_synth` targets that board's part.
 XILINX_ISE_SYNTH_PART  := xc3s100e-4-cp132
+# ZedBoard (Zynq-7000) test, dvi_zedboard: the module in JD, status on the LEDs.
+# `make xilinx_bit` builds it with Vivado, `make xilinx_program` loads it over JTAG.
+XILINX_IMPL_TOP        := dvi_zedboard
+XILINX_IMPL_PART       := xc7z020clg484-1
+XILINX_IMPL_XDC        := $(abspath $(THIS_MAKEFILE_DIRECTORY)/syn/dvi_zedboard.xdc)
 LIBRELANE_CLOCK_PORT   := mclk
 LIBRELANE_CLOCK_PERIOD := 20
 include $(abspath $(IADTM_IP_DIRECTORY)/inc/tools.mk)

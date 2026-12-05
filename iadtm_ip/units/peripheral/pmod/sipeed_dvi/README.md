@@ -13,6 +13,11 @@ checkerboard, or a bouncing square.
 simulation decodes a full frame correctly, as a monitor would, but whether a
 real monitor locks on depends on the wiring. See [Will it work?](#will-it-work)
 
+**On the ZedBoard it works.** A second top, `dvi_zedboard`, drives the same
+patterns from the module plugged straight into the ZedBoard's JD. It was
+**Hardware Verified** on 2026-12-05: the monitor locked on, and all four patterns
+were correct. See [ZedBoard](#zedboard-hardware-verified).
+
 ## Pictures
 
 | Front | Back (pin labels) |
@@ -28,7 +33,9 @@ Photos: Sipeed wiki, MIT License. See [`doc/media/SOURCES.md`](doc/media/SOURCES
 | `doc/media/` | Photos of the module, front and back (Sipeed wiki, MIT License; see `SOURCES.md`) |
 | `hdl/dvi_demo.v` | Top module: clock manager, 640×480 timing, test patterns, three TMDS encoders, 10:1 serializers, DDR output cells |
 | `syn/dvi_demo_basys2.ucf` | Basys 2 pin constraints: clock, switches, the module on JA and JB (fast slew), LEDs, 7-segment |
-| `inc/sipeed_dvi_filelist.mk`, `Makefile` | Repository build entry point (`make xilinx_ise_synth`). The file list also pulls in `display/dvi/hdl/tmds_encoder.sv`. |
+| `hdl/dvi_zedboard.sv` | ZedBoard top: MMCM (25 MHz pixel clock, 125 MHz bit clock), the same timing and patterns, ODDR outputs, and a pin layout chosen by switch |
+| `syn/dvi_zedboard.xdc` | ZedBoard pin constraints: GCLK, switches, LEDs, and the module on JD (fast slew, 16 mA) |
+| `inc/sipeed_dvi_filelist.mk`, `Makefile` | Repository build entry point: `make xilinx_ise_synth` for the Basys 2, and `make xilinx_bit` / `make xilinx_program` (Vivado) for the ZedBoard. The file list also pulls in `display/dvi/hdl/tmds_encoder.sv`. |
 | `README.md` | This file |
 
 The TMDS encoder is the simulation-verified one from
@@ -203,6 +210,36 @@ from black to white.
 | One colour missing or noisy | That colour's P or N wire |
 | Monitor wakes up only sometimes | It may want +5 V on the HDMI connector, which this setup may not provide |
 
+## ZedBoard (Hardware Verified)
+
+`hdl/dvi_zedboard.sv` with `syn/dvi_zedboard.xdc`, for the Avnet/Digilent
+ZedBoard (XC7Z020). The module plugs straight into **JD**, with no jumpers.
+Nothing else is used: JA (where the PmodSD usually sits) is not driven.
+
+- **Clocks:** an MMCM turns the 100 MHz GCLK into 25 MHz (pixel) and 125 MHz
+  (bit). Each lane sends two bits per 125 MHz cycle through an ODDR
+  (`SAME_EDGE`), LSB first, so 250 Mbit/s per pair. Each pair is driven
+  pseudo-differentially: two LVCMOS33 outputs, with N the inverse of P.
+- **Build:** `make xilinx_bit`, then `make xilinx_program`. With Vivado 2024.2,
+  timing is met with 4.66 ns of setup slack (the pixel-to-bit-clock path) and
+  0.139 ns of hold slack.
+- **Pin layout:** SW7–SW5 choose one of eight ways to put the four lanes on
+  JD's eight lines (SW5: pairs split across the two rows / side by side; SW6:
+  lane order reversed; SW7: P and N swapped). You can change it while the test
+  runs. **Layout 0 (all down) is correct:** it matches the module's silkscreen,
+  with JD1–JD4 carrying D2N, D1N, D0N, CKN and JD7–JD10 carrying D2P, D1P, D0P,
+  CKP.
+- **Controls:** SW1–SW0 choose the pattern and SW2 freezes the animation, as on
+  the Basys 2.
+- **LEDs:** LD0 MMCM locked; LD1 heartbeat (toggles every 32 frames); LD4 video
+  timing running; LD7–LD5 the layout in use.
+
+**Result (2026-12-05):** all switches down, cable to an HDMI monitor. The
+monitor locked on at 640 × 480. The colour bars came out white, yellow, cyan,
+green, magenta, red, blue, black, with the grey ramp below. The gradient, the
+scrolling checkerboard and the bouncing square were all correct, and SW2 froze
+the animation.
+
 ## Notes
 
 - The pin numbers in `syn/dvi_demo_basys2.ucf` match the repository's Basys 2
@@ -233,4 +270,5 @@ from black to white.
     its P pin.
 
   The bench is not checked in.
-- The design has not been tested on hardware.
+- The Basys 2 design has not been tested on hardware. The ZedBoard top has
+  (see [ZedBoard](#zedboard-hardware-verified)).
