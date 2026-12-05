@@ -33,5 +33,5 @@ The bitstream is written to `tg16/build/cmod_a7.bit`.
 
 The [ZedBoard build](../../zedboard_xc7z020/tg16/README.md) of the same core
 is the reference board image. No result of this build is recorded: there are no fit, utilization or timing
-numbers for it, and it has not been run on a board (`HW-025`). See the
+numbers for it, and it has not been run on a board. See the
 [console status](../../../../iadtm_ip/units/consoles/CATEGORY.md#console-status).

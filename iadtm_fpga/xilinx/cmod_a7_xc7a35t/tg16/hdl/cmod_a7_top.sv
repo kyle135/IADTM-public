@@ -5,7 +5,7 @@
 // Project:   TurboGrafx-16 FPGA
 // Description: Top-Level Module for the Digilent Cmod A7-35T Board: the shared tg16 core
 //              running the 8 KB test card, its master clock from an MMCM, 2 bits a color
-//              of the VGA picture on the JA Pmod. Not yet built or run (HW-025).
+//              of the VGA picture on the JA Pmod. Not yet built or run.
 //---------------------------------------------------------------------------------------
 `default_nettype none
 module cmod_a7_top

@@ -19,13 +19,13 @@ for this summary. Maturity is the highest level on the
 [scale in `iadtm_ip/README.md`](../../README.md#unit-maturity-summary) shown for
 the current RTL; results for earlier revisions are given separately.
 
-The NES and SMS have run on the ML505, and the SNES on the ZedBoard (2026-12-04).
+The NES and SMS have run on the ML505, and the SNES and TG16 on the ZedBoard (2026-12-04).
 
 | Console | CPU cores | Maturity of the current RTL | Board image | Open issues |
 | --- | --- | --- | --- | --- |
 | [NES](nes/README.md) | `mos_6502` | Simulation Verified: Levels A-Q and Gates R-W | None builds | `HW-026`, `VER-032`, `BUG-064`, `HW-021`, `HW-027` |
 | [SMS](sms/README.md) | `zil_z80` | Simulation Verified: phases P0-P4 | Last fits predate the 2026-11-07 Z80 rework | `HW-009`, `HW-008`, `HW-027`, `FEAT-041` |
-| [TG16](tg16/README.md) | `huc_6280` | Timing Closed on the ZedBoard (2026-12-04); every bench passes, and `Bonk's Adventure` reaches gameplay in simulation | ZedBoard: built with a 384 KB HuCard in block RAM, not yet run. Cmod A7: wrapper only | `HW-025`, `FEAT-041` |
+| [TG16](tg16/README.md) | `huc_6280` | Hardware Verified on the ZedBoard (2026-12-04: `Bonk's Adventure`, VGA, every pad input); every bench passes | ZedBoard: runs, HuCards up to 384 KB in block RAM (no audio yet). Cmod A7: wrapper only | `FEAT-041` |
 | [SNES](snes/README.md) | `ricoh_5a22`, `sony_spc700` | Hardware Verified on the ZedBoard (VGA, pad 1, ROMs up to 128 KB from block RAM or a PmodSD); Timing Closed on the QMTECH EP4CGX150; Gates 10-14 complete | ZedBoard: runs (no audio yet). QMTECH: built and timed, never run | `HW-028` |
 | [PS1](ps1/README.md) | `aor3000` (vendored, PS1 options) | Stub, apart from the CPU (Gate 1 trace suite) and memory smokes | None | `FEAT-040`, `HW-020` |
 | [Neo Geo](ng/README.md) | `mot_68000`, `zil_z80` | No RTL; Gate 0 (prerequisites) in progress | None | `FEAT-038`, `BUG-033`, `BUG-037` |
@@ -81,9 +81,10 @@ The NES and SMS have run on the ML505, and the SNES on the ZedBoard (2026-12-04)
   (zero page and stack at `$2000`/`$2100`, `(zp)` addressing).
 - Board: the ZedBoard build (`iadtm_fpga/xilinx/zedboard_xc7z020/tg16`) with
   `Bonk's Adventure` in block RAM meets timing (2,734 LUTs, 117.5 of 140 block
-  RAM tiles, setup slack 6.1 ns); it has not been run. The Cmod A7 wrapper runs
-  the test card and has never been built.
-- Open: the ZedBoard board test (`HW-025`), audio, a run-time HuCard loader
+  RAM tiles, setup slack 6.1 ns) and is Hardware Verified (2026-12-04): the game
+  plays with picture and every pad input right. The Cmod A7 wrapper runs the
+  test card and has never been built.
+- Open: audio, a run-time HuCard loader
   (`FEAT-041`), sprite 0 collision, and wider HuCard compatibility.
 
 ### SNES
@@ -168,4 +169,4 @@ The NES and SMS have run on the ML505, and the SNES on the ZedBoard (2026-12-04)
 | Cmod A7-35T | XC7A35T | TG16 wrapper (test card) and Vivado scripts | No recorded result; NES and SMS not ported (`HW-027`) |
 | RZRD EP4CE6 | EP4CE6E22C8 | SMS and NES Quartus projects, kept under `iadtm_fpga/xilinx/cmod_a7_xc7a35t/{sms,nes}/syn` | SMS built on 2026-07-04; NES elaborates only; the P2 module mapping is unverified (`HW-008`) |
 | QMTECH EP4CGX150 | EP4CGX150DF27I7 | SNES; Neo Geo planned | SNES fitted and timed, not yet loaded (`HW-028`) |
-| ZedBoard | XC7Z020 | SNES, TG16 | SNES Hardware Verified (2026-12-04): VGA, pad 1, ROMs up to 128 KB (built in or from a PmodSD); no audio yet. TG16 built and timed with a 384 KB HuCard, not yet run |
+| ZedBoard | XC7Z020 | SNES, TG16 | SNES Hardware Verified (2026-12-04): VGA, pad 1, ROMs up to 128 KB (built in or from a PmodSD); no audio yet. TG16 Hardware Verified (2026-12-04) with a 384 KB HuCard in block RAM; no audio yet |

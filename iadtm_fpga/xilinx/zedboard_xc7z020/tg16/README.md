@@ -6,7 +6,7 @@ port, and the buttons and switches act as the pad.
 
 | Field | Value |
 | --- | --- |
-| Status | **Built** (2026-12-04) with `Bonk's Adventure`, timing met; board test pending. In simulation the same ROM reaches level 1-1, walks, scrolls, jumps and headbutts |
+| Status | **Hardware Verified** (2026-12-04): `Bonk's Adventure` built in; picture and every pad input |
 | FPGA | Zynq-7000 `XC7Z020-1CLG484C` (Vivado part `xc7z020clg484-1`) |
 | Toolchain | Vivado 2024.2, non-project flow (`iadtm_ip/tools/run_xilinx_impl.tcl`) |
 | Top level | [`hdl/tg16_zedboard_top.sv`](hdl/tg16_zedboard_top.sv) |
@@ -70,6 +70,8 @@ With `Bonk's Adventure`, built with `make bit TG16_ROM=<path to the .pce> BUILD_
 6. SW0 up, then down (I): Bonk jumps. SW1 up, then down (II): he headbutts.
 7. SW7 up, then down during play: the game pauses; again: it carries on.
 8. BTNC: back to the title screen.
+
+Result on 2026-12-04: every step as above.
 
 If the picture is missing or wrong, try the test card (`make bit`, then `make program`, both with no `BUILD_DIR`):
 1. All switches down.
