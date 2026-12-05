@@ -4,27 +4,59 @@
 // Engineer:  Kyle Gilsdorf
 // Project:   PS1 FPGA
 // Description: PS1 SPU (Sound Processing Unit)
-//      24-voice ADPCM synthesizer with its own dedicated 512 KB sound RAM
-//      (private to this module, not shared with ps1_ram). Registers live at
-//      0x1F801C00-0x1F801FFF and are 16 bits wide. The CPU bus reaches this block
-//      as a word address and byte enables: lanes 0-1 are the halfword at +0, lanes
-//      2-3 the one at +2, so a halfword access touches one register and a word
-//      access two (as the PS1 splits a 32-bit access into two 16-bit ones).
+//      24-voice ADPCM synthesizer with its own 512 KB sound RAM (ps1_spu_ram, private
+//      to this module). Registers live at 0x1F801C00-0x1F801FFF and are 16 bits wide.
+//      The CPU bus reaches this block as a word address and byte enables: lanes 0-1 are
+//      the halfword at +0, lanes 2-3 the one at +2.
 //
-//      Reference: https://github.com/stenzek/duckstation/tree/master/src/core
-//      (voice/ADSR/reverb register layouts, see DuckStation's spu.cpp/.h)
-//
-//      Until Gate 6 the registers are a plain file: each of the 512 halfwords
-//      reads back what was last written (0 from power-up; reset does not clear
-//      them), except SPUSTAT (0x1F801DAE), which is read only and reads SPUCNT's
-//      bits 5-0 (the current mode; psx-spx says they follow SPUCNT "a bit
-//      delayed", here at once) and 0 above. A byte write changes its own byte.
-//      Sound, the sound RAM, transfers and the interrupt are not modeled, and
-//      every other output holds its inactive level. An access commits on its
-//      first cycle and is acknowledged on its second, as ps1_ram's are.
+//      Behaviour follows DuckStation's SPU (src/core/spu.cpp) except where noted, with
+//      the Gaussian table from psx-spx (ps1_spu_gauss.hex). Gate 6 so far:
+//        * Frames: one stereo sample every 768 clocks (44.1 kHz at 33.8688 MHz). A
+//          frame starts at the edge that ends cycle 767 of each period (the period
+//          counter starts at 0 out of reset), after any register access committed at
+//          that edge, and is computed by a sequencer in a few hundred clocks. While it
+//          runs, register accesses wait (no acknowledgement), so the CPU only ever sees
+//          whole frames. o_aud_valid pulses for a cycle with the sample when it is done.
+//        * Voices (in order 0-23; an off voice is skipped and gives the next voice's
+//          pitch modulation 0): key-on delay of four frames (the first clears ENDX, the
+//          first three check the block's loop-start flag), then ADPCM blocks (shift > 12
+//          as 9, filters 0-4, loop start/end/repeat, ENDX, an end without repeat turning
+//          the voice off unless it is a noise voice), decoded lazily, a sample at a time
+//          as the pitch counter needs it; 4-point Gaussian interpolation; noise; ADSR
+//          (attack, decay, sustain, release, linear and exponential, DuckStation's rate
+//          table); pitch with modulation from the previous voice, at most 3FFFh; left and
+//          right volumes, fixed or swept.
+//        * Mix: SPUCNT bit 14 (unmute) gates the voices; noise (psx-spx's generator,
+//          SPUCNT bits 8-13) steps once a frame after the voices; CD audio (SPUCNT bit 0,
+//          1DB0h/1DB2h) is added; the sum is clamped to 16 bits, scaled by the main
+//          volume (fixed or swept) and truncated to 16 bits.
+//        * Capture: each frame writes the CD inputs and voices 1 and 3 (clamped) to sound
+//          RAM 000h/400h/800h/C00h + position; SPUSTAT bit 11 is the second half.
+//        * Key on/off (1D88h-1D8Eh) are latched and applied after the capture, on
+//          frames where the new capture position has bit 1 clear: key off, then key on,
+//          per voice. Key on: address from the start register, pitch counter 3000h,
+//          ADSR volume 0, history 0, attack.
+//        * Transfers: 1DA6h sets the transfer address (x 8); each write to 1DA8h stores
+//          a halfword there and steps it by 2, in any mode. No DMA, no reads.
+//        * Read back: the voices' ADSR volume (+0Ch) and repeat address (+0Eh), KON,
+//          KOFF, ENDX, SPUSTAT (SPUCNT bits 5-0, bit 11), the current main volumes
+//          (1DB8h/1DBAh) and the voices' current volumes (1E00h-1E5Fh); every other
+//          halfword reads back what was last written (0 from power-up).
+//        * Writes act on the bytes written, the other byte taken as 0, while the stored
+//          halfword keeps the unwritten byte: a volume write sets the level (fixed) or
+//          starts its envelope (swept); an ADSR write restarts the envelope's counter if
+//          the voice is on; +0Ch sets the ADSR volume; +0Eh sets the repeat address and
+//          ignores loop-start flags until the next key on; 1DB8h/1DBAh set the current
+//          main volume; clearing SPUCNT bit 15 turns every voice off.
+//      Not modelled yet: reverb (its registers are stored only), the sound RAM
+//      interrupt, DMA, transfer reads and SPUSTAT's DMA bits, external audio; an off
+//      voice does not run even with the interrupt enabled.
 //---------------------------------------------------------------------------------------
 `default_nettype none
 module ps1_spu
+#(
+    parameter int RAM_WORDS = 262144    // sound RAM halfwords (ps1_spu_ram); 512 KB
+)
 (   //----------------------------------//-----------------------------------------------
     // Global signals                   // Descriptions
     //----------------------------------//-----------------------------------------------
@@ -56,73 +88,876 @@ module ps1_spu
     //----------------------------------//-----------------------------------------------
     // Audio output                     // Descriptions
     //----------------------------------//-----------------------------------------------
-    output wire  [15:0] o_aud_l,        // Left channel PCM sample (signed)
-    output wire  [15:0] o_aud_r,        // Right channel PCM sample (signed)
-    output wire          o_aud_valid,   // Sample-rate strobe (~44.1 kHz)
+    output logic [15:0] o_aud_l,        // Left channel PCM sample (signed)
+    output logic [15:0] o_aud_r,        // Right channel PCM sample (signed)
+    output logic        o_aud_valid,    // One cycle per frame, with the sample
     //----------------------------------//-----------------------------------------------
     // Interrupt                        // Descriptions
     //----------------------------------//-----------------------------------------------
-    output wire          o_irq          // SPU interrupt request (IRQ9, active high)
+    output wire         o_irq           // SPU interrupt request (IRQ9, active high)
 );
 
-    // SPUCNT is the halfword at +2 of word 0x6A (0x1F801DAA), SPUSTAT at +2 of 0x6B
-    localparam logic [7:0] SPUCNT_WORD  = 8'h6A;
-    localparam logic [7:0] SPUSTAT_WORD = 8'h6B;
+    localparam logic [9:0] PERIOD_LAST = 10'd767;
+    localparam logic [2:0] PH_OFF = 3'd0, PH_ATTACK = 3'd1, PH_DECAY = 3'd2,
+                           PH_SUSTAIN = 3'd3, PH_RELEASE = 3'd4;
 
-    // One byte-wide memory per lane, as in ps1_ram, so the file maps to block RAM
+    //-----------------------------------------------------------------------------------
+    // Arithmetic helpers (each mirrors ps1_mips_ref.py)
+    //-----------------------------------------------------------------------------------
+    function automatic logic signed [15:0] clamp16(input logic signed [35:0] x);
+        if (x < -36'sd32768)     return -16'sd32768;
+        else if (x > 36'sd32767) return 16'sd32767;
+        else                     return x[15:0];
+    endfunction
+
+    // DuckStation's VolumeEnvelope::Reset: the counter increment and the step
+    function automatic logic [16:0] env_inc(input logic [6:0] rate, input logic [6:0] mask);
+        logic [16:0] inc;
+        inc = 17'h08000;
+        if (rate >= 7'd48) begin
+            inc = 17'h08000 >> (rate[6:2] - 5'd11);
+            if ((rate & mask) != mask && inc == 17'd0) inc = 17'd1;
+        end
+        return inc;
+    endfunction
+
+    function automatic logic signed [17:0] env_step(input logic [6:0] rate, input logic dec,
+                                                    input logic exp, input logic inv);
+        logic signed [17:0] base, step;
+        base = 18'sd7 - $signed({16'd0, rate[1:0]});
+        step = ((dec ^ inv) | (dec & exp)) ? ~base : base;
+        if (rate < 7'd44) step = step <<< (5'd11 - rate[6:2]);
+        return step;
+    endfunction
+
+    // One envelope tick: {active, counter, level}
+    function automatic logic [32:0] env_tick(input logic [16:0] counter,
+                                             input logic signed [15:0] level,
+                                             input logic [6:0] rate, input logic [6:0] mask,
+                                             input logic dec, input logic exp, input logic inv);
+        logic [16:0]        inc, cnt;
+        logic signed [17:0] st;
+        logic signed [35:0] prod;
+        logic signed [19:0] nw;
+        logic signed [15:0] lv;
+        logic               act;
+        inc = env_inc(rate, mask);
+        st  = env_step(rate, dec, exp, inv);
+        if (exp) begin
+            if (dec) begin
+                prod = st * level;
+                st   = 18'(prod >>> 15);
+            end else if (level >= 16'sh6000) begin
+                if (rate < 7'd40)       st  = st >>> 2;
+                else if (rate >= 7'd44) inc = inc >> 2;
+                else begin
+                    st  = st >>> 1;
+                    inc = inc >> 1;
+                end
+            end
+        end
+        cnt = counter + inc;
+        if (!cnt[15]) return {1'b1, cnt[15:0], level};
+        nw = 20'(level) + 20'(st);
+        if (!dec) begin
+            lv  = clamp16(36'(nw));
+            act = (lv != ((st < 0) ? -16'sd32768 : 16'sd32767));
+        end else if (inv && (!exp || level < 0)) begin
+            lv  = (nw < -20'sd32768) ? -16'sd32768 : (nw > 20'sd0) ? 16'sd0 : nw[15:0];
+            act = (lv < 0) && (st != 0);
+        end else begin
+            lv  = (nw < 20'sd0) ? 16'sd0 : nw[15:0];
+            act = (lv > 0);
+        end
+        return {act, 16'd0, lv};
+    endfunction
+
+    //-----------------------------------------------------------------------------------
+    // Register file (plain read-back), period counter, sequencer state
+    //-----------------------------------------------------------------------------------
     logic [ 7:0] r_mem0 [0:255];
     logic [ 7:0] r_mem1 [0:255];
     logic [ 7:0] r_mem2 [0:255];
     logic [ 7:0] r_mem3 [0:255];
-    logic [ 5:0] r_mode;                // SPUCNT bits 5-0, for SPUSTAT
-
-    wire         w_access = i_sel && (i_we || i_re);
-    wire         w_commit = w_access && !o_ack;
-    wire         w_write  = w_commit && i_we;
-    wire         w_status = (i_adr == SPUSTAT_WORD);
-
-    // Inputs the placeholder ignores
-    wire w_unused = &{1'b0, i_dma_wr, i_dma_wdat, i_cdda_l, i_cdda_r, i_cdda_valid};
+    logic [31:0] r_bdat;                // register-file read data
 
     initial begin
         for (int i = 0; i < 256; i++) begin
-            r_mem0[i] = 8'd0;
-            r_mem1[i] = 8'd0;
-            r_mem2[i] = 8'd0;
-            r_mem3[i] = 8'd0;
+            r_mem0[i] = 8'd0;  r_mem1[i] = 8'd0;  r_mem2[i] = 8'd0;  r_mem3[i] = 8'd0;
         end
     end
 
-    // Acknowledge from the second cycle of an access; SPUSTAT's mode follows SPUCNT
-    always_ff @(posedge i_clk or negedge i_rst_n) begin
-        if (!i_rst_n) begin
-            o_ack  <= 1'b0;
-            r_mode <= 6'd0;
-        end else begin
-            o_ack <= w_access;
-            if (w_write && i_adr == SPUCNT_WORD && i_byte_en[2]) begin
-                r_mode <= i_wdat[21:16];
+    typedef enum logic [4:0] {
+        E_IDLE, E_VSTART, E_RA, E_RB, E_RC, E_RD, E_DLY, E_DLY2, E_HDR, E_HDR2, E_DCHK,
+        E_DEC, E_SMP, E_VOL, E_ADSR, E_ADV, E_OUT, E_WB, E_NEXT, E_MIX, E_CAP, E_KON,
+        E_KA, E_KB, E_DONE
+    } eng_t;
+    eng_t        r_es;
+    logic [ 9:0] r_p;                   // clock within the 768-clock period
+    logic        r_busy;                // a frame is being computed
+    logic [ 4:0] r_v;                   // the voice being worked on
+    logic [ 1:0] r_ci;                  // capture write
+
+    //-----------------------------------------------------------------------------------
+    // Copies of the registers the sequencer needs every frame (stored as merged)
+    //-----------------------------------------------------------------------------------
+    logic [15:0] r_spucnt, r_mreg_l, r_mreg_r, r_cdvol_l, r_cdvol_r;
+    logic [23:0] r_pmon, r_non;
+
+    //-----------------------------------------------------------------------------------
+    // Per-voice state
+    //-----------------------------------------------------------------------------------
+    logic        [15:0] v_addr  [0:23];         // current block, 8-byte units
+    logic        [16:0] v_cnt   [0:23];         // pitch counter: 16-12 sample, 11-4 interp
+    logic        [ 2:0] v_phase [0:23];
+    logic signed [15:0] v_avol  [0:23];         // ADSR volume (+0Ch)
+    logic        [16:0] v_acnt  [0:23];         // ADSR envelope counter
+    logic               v_ign   [0:23];         // ignore loop-start flags
+    logic        [ 2:0] v_dly   [0:23];         // key-on delay
+    logic               v_has   [0:23];         // block header read
+    logic        [ 3:0] v_shift [0:23];
+    logic        [ 3:0] v_filt  [0:23];
+    logic        [ 2:0] v_flags [0:23];         // block flags: 2 loop start, 1 repeat, 0 end
+    logic        [ 4:0] v_done  [0:23];         // samples of the block decoded
+    logic signed [15:0] v_w     [0:23][0:3];    // last four decoded samples, oldest first
+    logic        [15:0] v_rep   [0:23];         // repeat address (+0Eh)
+    logic signed [15:0] v_lvl   [0:23][0:1];    // current volume, left and right
+    logic        [16:0] v_scnt  [0:23][0:1];    // volume envelope counter
+    logic               v_sact  [0:23][0:1];    // volume envelope running
+
+    // Global state
+    logic [31:0] r_kon, r_koff;
+    logic [23:0] r_endx;
+    logic [18:0] r_taddr;                       // transfer address, bytes
+    logic [ 9:0] r_cap;                         // capture position, bytes
+    logic [15:0] r_noise;
+    logic signed [19:0] r_ntimer;
+    logic signed [15:0] r_mlvl [0:1];           // current main volume
+    logic        [16:0] r_mcnt [0:1];
+    logic               r_mact [0:1];
+
+    // Working copy of the voice being worked on
+    logic        [15:0] x_addr, x_rep;
+    logic        [16:0] x_cnt, x_acnt;
+    logic        [ 2:0] x_phase, x_dly, x_flags;
+    logic signed [15:0] x_avol;
+    logic               x_ign, x_has;
+    logic        [ 3:0] x_shift, x_filt;
+    logic        [ 4:0] x_done;
+    logic signed [15:0] x_w [0:3];
+    logic signed [15:0] x_lvl [0:1];
+    logic        [16:0] x_scnt [0:1];
+    logic               x_sact [0:1];
+    logic        [31:0] x_adsr, x_volreg;
+    logic        [15:0] x_pitch;
+    logic signed [17:0] x_smp, x_vol;
+    logic        [15:0] x_step;
+
+    // Frame accumulators
+    logic signed [31:0] r_sum_l, r_sum_r;
+    logic signed [17:0] r_prev, r_cap1, r_cap3;
+    logic [31:0] r_kon_go, r_koff_go;
+
+    //-----------------------------------------------------------------------------------
+    // Gaussian table
+    //-----------------------------------------------------------------------------------
+    // Gaussian table (psx-spx), generated from ps1_spu_gauss.hex, which the reference
+    // model reads
+    localparam logic [15:0] GAUSS [0:511] = '{
+        16'hFFFF, 16'hFFFF, 16'hFFFF, 16'hFFFF, 16'hFFFF, 16'hFFFF, 16'hFFFF, 16'hFFFF,
+        16'hFFFF, 16'hFFFF, 16'hFFFF, 16'hFFFF, 16'hFFFF, 16'hFFFF, 16'hFFFF, 16'hFFFF,
+        16'h0000, 16'h0000, 16'h0000, 16'h0000, 16'h0000, 16'h0000, 16'h0000, 16'h0001,
+        16'h0001, 16'h0001, 16'h0001, 16'h0002, 16'h0002, 16'h0002, 16'h0003, 16'h0003,
+        16'h0003, 16'h0004, 16'h0004, 16'h0005, 16'h0005, 16'h0006, 16'h0007, 16'h0007,
+        16'h0008, 16'h0009, 16'h0009, 16'h000A, 16'h000B, 16'h000C, 16'h000D, 16'h000E,
+        16'h000F, 16'h0010, 16'h0011, 16'h0012, 16'h0013, 16'h0015, 16'h0016, 16'h0018,
+        16'h0019, 16'h001B, 16'h001C, 16'h001E, 16'h0020, 16'h0021, 16'h0023, 16'h0025,
+        16'h0027, 16'h0029, 16'h002C, 16'h002E, 16'h0030, 16'h0033, 16'h0035, 16'h0038,
+        16'h003A, 16'h003D, 16'h0040, 16'h0043, 16'h0046, 16'h0049, 16'h004D, 16'h0050,
+        16'h0054, 16'h0057, 16'h005B, 16'h005F, 16'h0063, 16'h0067, 16'h006B, 16'h006F,
+        16'h0074, 16'h0078, 16'h007D, 16'h0082, 16'h0087, 16'h008C, 16'h0091, 16'h0096,
+        16'h009C, 16'h00A1, 16'h00A7, 16'h00AD, 16'h00B3, 16'h00BA, 16'h00C0, 16'h00C7,
+        16'h00CD, 16'h00D4, 16'h00DB, 16'h00E3, 16'h00EA, 16'h00F2, 16'h00FA, 16'h0101,
+        16'h010A, 16'h0112, 16'h011B, 16'h0123, 16'h012C, 16'h0135, 16'h013F, 16'h0148,
+        16'h0152, 16'h015C, 16'h0166, 16'h0171, 16'h017B, 16'h0186, 16'h0191, 16'h019C,
+        16'h01A8, 16'h01B4, 16'h01C0, 16'h01CC, 16'h01D9, 16'h01E5, 16'h01F2, 16'h0200,
+        16'h020D, 16'h021B, 16'h0229, 16'h0237, 16'h0246, 16'h0255, 16'h0264, 16'h0273,
+        16'h0283, 16'h0293, 16'h02A3, 16'h02B4, 16'h02C4, 16'h02D6, 16'h02E7, 16'h02F9,
+        16'h030B, 16'h031D, 16'h0330, 16'h0343, 16'h0356, 16'h036A, 16'h037E, 16'h0392,
+        16'h03A7, 16'h03BC, 16'h03D1, 16'h03E7, 16'h03FC, 16'h0413, 16'h042A, 16'h0441,
+        16'h0458, 16'h0470, 16'h0488, 16'h04A0, 16'h04B9, 16'h04D2, 16'h04EC, 16'h0506,
+        16'h0520, 16'h053B, 16'h0556, 16'h0572, 16'h058E, 16'h05AA, 16'h05C7, 16'h05E4,
+        16'h0601, 16'h061F, 16'h063E, 16'h065C, 16'h067C, 16'h069B, 16'h06BB, 16'h06DC,
+        16'h06FD, 16'h071E, 16'h0740, 16'h0762, 16'h0784, 16'h07A7, 16'h07CB, 16'h07EF,
+        16'h0813, 16'h0838, 16'h085D, 16'h0883, 16'h08A9, 16'h08D0, 16'h08F7, 16'h091E,
+        16'h0946, 16'h096F, 16'h0998, 16'h09C1, 16'h09EB, 16'h0A16, 16'h0A40, 16'h0A6C,
+        16'h0A98, 16'h0AC4, 16'h0AF1, 16'h0B1E, 16'h0B4C, 16'h0B7A, 16'h0BA9, 16'h0BD8,
+        16'h0C07, 16'h0C38, 16'h0C68, 16'h0C99, 16'h0CCB, 16'h0CFD, 16'h0D30, 16'h0D63,
+        16'h0D97, 16'h0DCB, 16'h0E00, 16'h0E35, 16'h0E6B, 16'h0EA1, 16'h0ED7, 16'h0F0F,
+        16'h0F46, 16'h0F7F, 16'h0FB7, 16'h0FF1, 16'h102A, 16'h1065, 16'h109F, 16'h10DB,
+        16'h1116, 16'h1153, 16'h118F, 16'h11CD, 16'h120B, 16'h1249, 16'h1288, 16'h12C7,
+        16'h1307, 16'h1347, 16'h1388, 16'h13C9, 16'h140B, 16'h144D, 16'h1490, 16'h14D4,
+        16'h1517, 16'h155C, 16'h15A0, 16'h15E6, 16'h162C, 16'h1672, 16'h16B9, 16'h1700,
+        16'h1747, 16'h1790, 16'h17D8, 16'h1821, 16'h186B, 16'h18B5, 16'h1900, 16'h194B,
+        16'h1996, 16'h19E2, 16'h1A2E, 16'h1A7B, 16'h1AC8, 16'h1B16, 16'h1B64, 16'h1BB3,
+        16'h1C02, 16'h1C51, 16'h1CA1, 16'h1CF1, 16'h1D42, 16'h1D93, 16'h1DE5, 16'h1E37,
+        16'h1E89, 16'h1EDC, 16'h1F2F, 16'h1F82, 16'h1FD6, 16'h202A, 16'h207F, 16'h20D4,
+        16'h2129, 16'h217F, 16'h21D5, 16'h222C, 16'h2282, 16'h22DA, 16'h2331, 16'h2389,
+        16'h23E1, 16'h2439, 16'h2492, 16'h24EB, 16'h2545, 16'h259E, 16'h25F8, 16'h2653,
+        16'h26AD, 16'h2708, 16'h2763, 16'h27BE, 16'h281A, 16'h2876, 16'h28D2, 16'h292E,
+        16'h298B, 16'h29E7, 16'h2A44, 16'h2AA1, 16'h2AFF, 16'h2B5C, 16'h2BBA, 16'h2C18,
+        16'h2C76, 16'h2CD4, 16'h2D33, 16'h2D91, 16'h2DF0, 16'h2E4F, 16'h2EAE, 16'h2F0D,
+        16'h2F6C, 16'h2FCC, 16'h302B, 16'h308B, 16'h30EA, 16'h314A, 16'h31AA, 16'h3209,
+        16'h3269, 16'h32C9, 16'h3329, 16'h3389, 16'h33E9, 16'h3449, 16'h34A9, 16'h3509,
+        16'h3569, 16'h35C9, 16'h3629, 16'h3689, 16'h36E8, 16'h3748, 16'h37A8, 16'h3807,
+        16'h3867, 16'h38C6, 16'h3926, 16'h3985, 16'h39E4, 16'h3A43, 16'h3AA2, 16'h3B00,
+        16'h3B5F, 16'h3BBD, 16'h3C1B, 16'h3C79, 16'h3CD7, 16'h3D35, 16'h3D92, 16'h3DEF,
+        16'h3E4C, 16'h3EA9, 16'h3F05, 16'h3F62, 16'h3FBD, 16'h4019, 16'h4074, 16'h40D0,
+        16'h412A, 16'h4185, 16'h41DF, 16'h4239, 16'h4292, 16'h42EB, 16'h4344, 16'h439C,
+        16'h43F4, 16'h444C, 16'h44A3, 16'h44FA, 16'h4550, 16'h45A6, 16'h45FC, 16'h4651,
+        16'h46A6, 16'h46FA, 16'h474E, 16'h47A1, 16'h47F4, 16'h4846, 16'h4898, 16'h48E9,
+        16'h493A, 16'h498A, 16'h49D9, 16'h4A29, 16'h4A77, 16'h4AC5, 16'h4B13, 16'h4B5F,
+        16'h4BAC, 16'h4BF7, 16'h4C42, 16'h4C8D, 16'h4CD7, 16'h4D20, 16'h4D68, 16'h4DB0,
+        16'h4DF7, 16'h4E3E, 16'h4E84, 16'h4EC9, 16'h4F0E, 16'h4F52, 16'h4F95, 16'h4FD7,
+        16'h5019, 16'h505A, 16'h509A, 16'h50DA, 16'h5118, 16'h5156, 16'h5194, 16'h51D0,
+        16'h520C, 16'h5247, 16'h5281, 16'h52BA, 16'h52F3, 16'h532A, 16'h5361, 16'h5397,
+        16'h53CC, 16'h5401, 16'h5434, 16'h5467, 16'h5499, 16'h54CA, 16'h54FA, 16'h5529,
+        16'h5558, 16'h5585, 16'h55B2, 16'h55DE, 16'h5609, 16'h5632, 16'h565B, 16'h5684,
+        16'h56AB, 16'h56D1, 16'h56F6, 16'h571B, 16'h573E, 16'h5761, 16'h5782, 16'h57A3,
+        16'h57C3, 16'h57E2, 16'h57FF, 16'h581C, 16'h5838, 16'h5853, 16'h586D, 16'h5886,
+        16'h589E, 16'h58B5, 16'h58CB, 16'h58E0, 16'h58F4, 16'h5907, 16'h5919, 16'h592A,
+        16'h593A, 16'h5949, 16'h5958, 16'h5965, 16'h5971, 16'h597C, 16'h5986, 16'h598F,
+        16'h5997, 16'h599E, 16'h59A4, 16'h59A9, 16'h59AD, 16'h59B0, 16'h59B2, 16'h59B3
+    };
+
+    //-----------------------------------------------------------------------------------
+    // Sound RAM
+    //-----------------------------------------------------------------------------------
+    logic        w_ram_we, w_ram_re;
+    logic [17:0] w_ram_addr;
+    logic [15:0] w_ram_wdat, w_ram_rdat;
+
+    ps1_spu_ram #(.WORDS(RAM_WORDS)) u_ram (
+        .i_clk  ( i_clk      ),
+        .i_we   ( w_ram_we   ),
+        .i_re   ( w_ram_re   ),
+        .i_addr ( w_ram_addr ),
+        .i_wdat ( w_ram_wdat ),
+        .o_rdat ( w_ram_rdat ));
+
+    //-----------------------------------------------------------------------------------
+    // Bus decode
+    //-----------------------------------------------------------------------------------
+    wire         w_access = i_sel && (i_we || i_re);
+    wire         w_commit = w_access && !o_ack && !r_busy;
+    wire         w_write  = w_commit && i_we;
+    wire  [ 7:0] w_word   = i_adr;                      // word index, 0-255
+    wire  [ 4:0] w_cv     = w_word[6:2];                // voice of a voice register
+    wire         w_vreg   = (i_adr < 8'h60);
+    wire         w_lo     = |i_byte_en[1:0];
+    wire         w_hi     = |i_byte_en[3:2];
+    // The written halfwords, unwritten byte 0, and merged into a copy
+    wire  [15:0] w_val_lo = {i_byte_en[1] ? i_wdat[15: 8] : 8'd0, i_byte_en[0] ? i_wdat[ 7: 0] : 8'd0};
+    wire  [15:0] w_val_hi = {i_byte_en[3] ? i_wdat[31:24] : 8'd0, i_byte_en[2] ? i_wdat[23:16] : 8'd0};
+    function automatic logic [15:0] merge(input logic [15:0] old, input logic [1:0] be,
+                                          input logic [15:0] new_val);
+        return {be[1] ? new_val[15:8] : old[15:8], be[0] ? new_val[7:0] : old[7:0]};
+    endfunction
+    wire  [15:0] w_cnt_new = merge(r_spucnt, i_byte_en[3:2], i_wdat[31:16]);
+
+    // Sweep set-up from a written value: {active, level-valid, level}
+    function automatic logic [17:0] sweep_set(input logic [15:0] value);
+        if (value[15]) return {(env_inc(value[6:0], 7'h7F) != 17'd0), 1'b0, 16'd0};
+        else           return {1'b0, 1'b1, value[14:0], 1'b0};
+    endfunction
+
+    //-----------------------------------------------------------------------------------
+    // CPU read data: the register file, or a value the SPU keeps elsewhere
+    //-----------------------------------------------------------------------------------
+    logic [15:0] r_ov_lo, r_ov_hi;
+    logic        r_ov_lo_en, r_ov_hi_en;
+    always_comb begin
+        o_rdat = {r_ov_hi_en ? r_ov_hi : r_bdat[31:16], r_ov_lo_en ? r_ov_lo : r_bdat[15:0]};
+    end
+
+    //-----------------------------------------------------------------------------------
+    // Sequencer: register-file and sound RAM addresses
+    //-----------------------------------------------------------------------------------
+    logic [ 7:0] w_badr;
+    always_comb begin
+        case (r_es)
+            E_RA:    w_badr = {1'b0, r_v, 2'd2};    // ADSR
+            E_RB:    w_badr = {1'b0, r_v, 2'd1};    // pitch
+            E_RC:    w_badr = {1'b0, r_v, 2'd0};    // volumes
+            E_KA:    w_badr = {1'b0, r_v, 2'd1};    // start address
+            default: w_badr = i_adr;
+        endcase
+    end
+
+    wire  [ 4:0] w_si      = x_cnt[16:12];
+    wire  [17:0] w_hdr_adr = {x_addr, 2'b00};
+    wire  [17:0] w_dat_adr = {x_addr, 2'b00} + 18'd1 + {15'd0, x_done[4:2]};
+
+    always_comb begin
+        w_ram_we   = 1'b0;
+        w_ram_re   = 1'b0;
+        w_ram_addr = 18'd0;
+        w_ram_wdat = 16'd0;
+        if (r_busy) begin
+            case (r_es)
+                E_DLY, E_HDR: begin
+                    w_ram_re   = 1'b1;
+                    w_ram_addr = w_hdr_adr;
+                end
+                E_DCHK: begin
+                    w_ram_re   = 1'b1;
+                    w_ram_addr = w_dat_adr;
+                end
+                E_CAP: begin
+                    w_ram_we   = 1'b1;
+                    w_ram_addr = {7'd0, r_ci, r_cap[9:1]};
+                    case (r_ci)
+                        2'd0:    w_ram_wdat = i_cdda_l;
+                        2'd1:    w_ram_wdat = i_cdda_r;
+                        2'd2:    w_ram_wdat = clamp16(36'(r_cap1));
+                        default: w_ram_wdat = clamp16(36'(r_cap3));
+                    endcase
+                end
+                default: ;
+            endcase
+        end else if (w_write && i_adr == 8'h6A && w_lo) begin
+            w_ram_we   = 1'b1;                  // 1DA8h: a transfer write
+            w_ram_addr = r_taddr[18:1];
+            w_ram_wdat = w_val_lo;
+        end
+    end
+
+    //-----------------------------------------------------------------------------------
+    // Sequencer arithmetic for the voice being worked on
+    //-----------------------------------------------------------------------------------
+    // ADPCM decode of sample x_done from the data halfword
+    logic signed [15:0] w_dec;
+    always_comb begin
+        logic [3:0]         nib;
+        logic signed [15:0] d;
+        logic signed [ 7:0] pos, neg;
+        logic signed [35:0] acc;
+        nib = w_ram_rdat[{x_done[1:0], 2'b00} +: 4];
+        d   = $signed({nib, 12'd0}) >>> ((x_shift > 4'd12) ? 4'd9 : x_shift);
+        case (x_filt)
+            4'd1:    begin pos = 8'sd60;  neg = 8'sd0;   end
+            4'd2:    begin pos = 8'sd115; neg = -8'sd52; end
+            4'd3:    begin pos = 8'sd98;  neg = -8'sd55; end
+            4'd4:    begin pos = 8'sd122; neg = -8'sd60; end
+            default: begin pos = 8'sd0;   neg = 8'sd0;   end
+        endcase
+        acc   = 36'(d) + ((36'(x_w[3]) * 36'(pos)) >>> 6) + ((36'(x_w[2]) * 36'(neg)) >>> 6);
+        w_dec = clamp16(acc);
+    end
+
+    // Gaussian interpolation (or the noise level)
+    logic signed [17:0] w_interp;
+    always_comb begin
+        logic [7:0]         i;
+        logic signed [35:0] acc;
+        i   = x_cnt[11:4];
+        acc = ((36'(x_w[0]) * 36'($signed(GAUSS[{1'b0, 8'hFF - i}]))) >>> 14)
+            + ((36'(x_w[1]) * 36'($signed(GAUSS[{1'b1, 8'hFF - i}]))) >>> 14)
+            + ((36'(x_w[2]) * 36'($signed(GAUSS[{1'b1, i}])))         >>> 14)
+            + ((36'(x_w[3]) * 36'($signed(GAUSS[{1'b0, i}])))         >>> 14);
+        w_interp = 18'(acc >>> 1);
+    end
+
+    // ADSR envelope parameters for the working phase
+    logic [ 6:0] w_ar, w_am;
+    logic        w_ad, w_ae;
+    logic signed [15:0] w_at;
+    always_comb begin
+        case (x_phase)
+            PH_ATTACK: begin
+                w_ar = x_adsr[14:8]; w_am = 7'h7F; w_ad = 1'b0; w_ae = x_adsr[15];
+                w_at = 16'sh7FFF;
             end
-        end
+            PH_DECAY: begin
+                w_ar = {1'b0, x_adsr[7:4], 2'b00}; w_am = 7'h7C; w_ad = 1'b1; w_ae = 1'b1;
+                w_at = (x_adsr[3:0] == 4'hF) ? 16'sh7FFF : $signed({1'b0, x_adsr[3:0] + 4'd1, 11'd0});
+            end
+            PH_SUSTAIN: begin
+                w_ar = x_adsr[28:22]; w_am = 7'h7F; w_ad = x_adsr[30]; w_ae = x_adsr[31];
+                w_at = 16'sd0;
+            end
+            default: begin
+                w_ar = {x_adsr[20:16], 2'b00}; w_am = 7'h7C; w_ad = 1'b1; w_ae = x_adsr[21];
+                w_at = 16'sd0;
+            end
+        endcase
     end
 
-    // The file: SPUSTAT's halfword is read only and reads the mode
+    // Pitch step: modulation by the previous voice, at most 3FFFh
+    logic [15:0] w_step;
+    always_comb begin
+        logic signed [35:0] prod;
+        logic [15:0]        st;
+        st   = x_pitch;
+        prod = 36'sd0;
+        if (r_v != 5'd0 && r_pmon[r_v]) begin
+            prod = 36'($signed(x_pitch)) * (36'(clamp16(36'(r_prev))) + 36'sd32768);
+            st   = prod[30:15];
+        end
+        w_step = (st > 16'h3FFF) ? 16'h3FFF : st;
+    end
+
+    //-----------------------------------------------------------------------------------
+    // Sequential logic
+    //-----------------------------------------------------------------------------------
     always_ff @(posedge i_clk) begin
+        // Register file: the CPU's writes (SPUSTAT's halfword is read only) and a read
+        // every cycle, from the CPU's address or the sequencer's
         if (w_write && i_byte_en[0]) r_mem0[i_adr] <= i_wdat[ 7: 0];
         if (w_write && i_byte_en[1]) r_mem1[i_adr] <= i_wdat[15: 8];
-        if (w_write && i_byte_en[2] && !w_status) r_mem2[i_adr] <= i_wdat[23:16];
-        if (w_write && i_byte_en[3] && !w_status) r_mem3[i_adr] <= i_wdat[31:24];
-        if (w_commit && i_re) begin
-            o_rdat <= {w_status ? {10'd0, r_mode} : {r_mem3[i_adr], r_mem2[i_adr]},
-                       r_mem1[i_adr], r_mem0[i_adr]};
+        if (w_write && i_byte_en[2] && i_adr != 8'h6B) r_mem2[i_adr] <= i_wdat[23:16];
+        if (w_write && i_byte_en[3] && i_adr != 8'h6B) r_mem3[i_adr] <= i_wdat[31:24];
+        r_bdat <= {r_mem3[w_badr], r_mem2[w_badr], r_mem1[w_badr], r_mem0[w_badr]};
+    end
+
+    always_ff @(posedge i_clk or negedge i_rst_n) begin
+        if (!i_rst_n) begin
+            o_ack       <= 1'b0;
+            r_ov_lo     <= 16'd0;  r_ov_hi    <= 16'd0;
+            r_ov_lo_en  <= 1'b0;   r_ov_hi_en <= 1'b0;
+            r_p         <= 10'd0;
+            r_busy      <= 1'b0;
+            r_es        <= E_IDLE;
+            r_v         <= 5'd0;
+            r_ci        <= 2'd0;
+            r_spucnt    <= 16'd0;  r_mreg_l   <= 16'd0;  r_mreg_r <= 16'd0;
+            r_cdvol_l   <= 16'd0;  r_cdvol_r  <= 16'd0;
+            r_pmon      <= 24'd0;  r_non      <= 24'd0;
+            r_kon       <= 32'd0;  r_koff     <= 32'd0;  r_endx   <= 24'd0;
+            r_taddr     <= 19'd0;  r_cap      <= 10'd0;
+            r_noise     <= 16'd1;  r_ntimer   <= 20'sd0;
+            for (int c = 0; c < 2; c++) begin
+                r_mlvl[c] <= 16'sd0;  r_mcnt[c] <= 17'd0;  r_mact[c] <= 1'b0;
+            end
+            for (int v = 0; v < 24; v++) begin
+                v_addr[v] <= 16'd0;  v_cnt[v] <= 17'd0;  v_phase[v] <= PH_OFF;
+                v_avol[v] <= 16'sd0; v_acnt[v] <= 17'd0; v_ign[v] <= 1'b0;
+                v_dly[v] <= 3'd0;    v_has[v] <= 1'b0;   v_shift[v] <= 4'd0;
+                v_filt[v] <= 4'd0;   v_flags[v] <= 3'd0; v_done[v] <= 5'd0;
+                v_rep[v] <= 16'd0;
+                for (int k = 0; k < 4; k++) v_w[v][k] <= 16'sd0;
+                for (int c = 0; c < 2; c++) begin
+                    v_lvl[v][c] <= 16'sd0;  v_scnt[v][c] <= 17'd0;  v_sact[v][c] <= 1'b0;
+                end
+            end
+            r_sum_l <= 32'sd0;  r_sum_r <= 32'sd0;
+            r_prev  <= 18'sd0;  r_cap1  <= 18'sd0;  r_cap3 <= 18'sd0;
+            r_kon_go <= 32'd0;  r_koff_go <= 32'd0;
+            o_aud_l <= 16'd0;   o_aud_r <= 16'd0;   o_aud_valid <= 1'b0;
+            x_addr <= 16'd0; x_rep <= 16'd0; x_cnt <= 17'd0; x_acnt <= 17'd0;
+            x_phase <= 3'd0; x_dly <= 3'd0; x_flags <= 3'd0; x_avol <= 16'sd0;
+            x_ign <= 1'b0; x_has <= 1'b0; x_shift <= 4'd0; x_filt <= 4'd0; x_done <= 5'd0;
+            for (int k = 0; k < 4; k++) x_w[k] <= 16'sd0;
+            for (int c = 0; c < 2; c++) begin
+                x_lvl[c] <= 16'sd0; x_scnt[c] <= 17'd0; x_sact[c] <= 1'b0;
+            end
+            x_adsr <= 32'd0; x_volreg <= 32'd0; x_pitch <= 16'd0;
+            x_smp <= 18'sd0; x_vol <= 18'sd0; x_step <= 16'd0;
+        end else begin
+            o_ack       <= w_commit;
+            o_aud_valid <= 1'b0;
+            r_p         <= (r_p == PERIOD_LAST) ? 10'd0 : r_p + 10'd1;
+
+            //---------------------------------------------------------------------------
+            // CPU accesses (never while a frame is computed)
+            //---------------------------------------------------------------------------
+            if (w_commit && i_re) begin
+                r_ov_lo_en <= 1'b0;
+                r_ov_hi_en <= 1'b0;
+                if (w_vreg && w_word[1:0] == 2'd3) begin
+                    r_ov_lo <= v_avol[w_cv];  r_ov_lo_en <= 1'b1;
+                    r_ov_hi <= v_rep[w_cv];   r_ov_hi_en <= 1'b1;
+                end
+                case (i_adr)
+                    8'h62: begin r_ov_lo <= r_kon[15:0];  r_ov_hi <= r_kon[31:16];
+                                 r_ov_lo_en <= 1'b1; r_ov_hi_en <= 1'b1; end
+                    8'h63: begin r_ov_lo <= r_koff[15:0]; r_ov_hi <= r_koff[31:16];
+                                 r_ov_lo_en <= 1'b1; r_ov_hi_en <= 1'b1; end
+                    8'h67: begin r_ov_lo <= r_endx[15:0]; r_ov_hi <= {8'd0, r_endx[23:16]};
+                                 r_ov_lo_en <= 1'b1; r_ov_hi_en <= 1'b1; end
+                    8'h6B: begin r_ov_hi <= {4'd0, r_cap[9], 5'd0, r_spucnt[5:0]};
+                                 r_ov_hi_en <= 1'b1; end
+                    8'h6E: begin r_ov_lo <= r_mlvl[0]; r_ov_hi <= r_mlvl[1];
+                                 r_ov_lo_en <= 1'b1; r_ov_hi_en <= 1'b1; end
+                    default: ;
+                endcase
+                if (i_adr >= 8'h80 && i_adr < 8'h98) begin
+                    r_ov_lo <= v_lvl[w_word[4:0]][0];  r_ov_lo_en <= 1'b1;
+                    r_ov_hi <= v_lvl[w_word[4:0]][1];  r_ov_hi_en <= 1'b1;
+                end
+            end
+
+            if (w_write) begin
+                if (w_vreg) begin
+                    case (w_word[1:0])
+                        2'd0: begin                         // volumes
+                            if (w_lo) begin
+                                {v_sact[w_cv][0]} <= sweep_set(w_val_lo)[17];
+                                v_scnt[w_cv][0] <= 17'd0;
+                                if (sweep_set(w_val_lo)[16]) v_lvl[w_cv][0] <= sweep_set(w_val_lo)[15:0];
+                            end
+                            if (w_hi) begin
+                                v_sact[w_cv][1] <= sweep_set(w_val_hi)[17];
+                                v_scnt[w_cv][1] <= 17'd0;
+                                if (sweep_set(w_val_hi)[16]) v_lvl[w_cv][1] <= sweep_set(w_val_hi)[15:0];
+                            end
+                        end
+                        2'd2: if (v_phase[w_cv] != PH_OFF) v_acnt[w_cv] <= 17'd0;   // ADSR
+                        2'd3: begin
+                            if (w_lo) v_avol[w_cv] <= w_val_lo;
+                            if (w_hi) begin
+                                v_rep[w_cv] <= w_val_hi;
+                                v_ign[w_cv] <= 1'b1;
+                            end
+                        end
+                        default: ;
+                    endcase
+                end
+                case (i_adr)
+                    8'h60: begin                            // main volume
+                        if (w_lo) begin
+                            r_mreg_l  <= merge(r_mreg_l, i_byte_en[1:0], i_wdat[15:0]);
+                            r_mact[0] <= sweep_set(w_val_lo)[17];
+                            r_mcnt[0] <= 17'd0;
+                            if (sweep_set(w_val_lo)[16]) r_mlvl[0] <= sweep_set(w_val_lo)[15:0];
+                        end
+                        if (w_hi) begin
+                            r_mreg_r  <= merge(r_mreg_r, i_byte_en[3:2], i_wdat[31:16]);
+                            r_mact[1] <= sweep_set(w_val_hi)[17];
+                            r_mcnt[1] <= 17'd0;
+                            if (sweep_set(w_val_hi)[16]) r_mlvl[1] <= sweep_set(w_val_hi)[15:0];
+                        end
+                    end
+                    8'h62: begin
+                        if (w_lo) r_kon[15:0]  <= w_val_lo;
+                        if (w_hi) r_kon[31:16] <= w_val_hi;
+                    end
+                    8'h63: begin
+                        if (w_lo) r_koff[15:0]  <= w_val_lo;
+                        if (w_hi) r_koff[31:16] <= w_val_hi;
+                    end
+                    8'h64: begin
+                        r_pmon[15:0]  <= merge(r_pmon[15:0], i_byte_en[1:0], i_wdat[15:0]);
+                        r_pmon[23:16] <= i_byte_en[2] ? i_wdat[23:16] : r_pmon[23:16];
+                    end
+                    8'h65: begin
+                        r_non[15:0]  <= merge(r_non[15:0], i_byte_en[1:0], i_wdat[15:0]);
+                        r_non[23:16] <= i_byte_en[2] ? i_wdat[23:16] : r_non[23:16];
+                    end
+                    8'h69: if (w_hi) r_taddr <= {w_val_hi, 3'd0};
+                    8'h6A: begin
+                        if (w_lo) r_taddr <= r_taddr + 19'd2;          // 1DA8h written above
+                        if (w_hi) begin
+                            r_spucnt <= w_cnt_new;
+                            if (r_spucnt[15] && !w_cnt_new[15]) begin
+                                for (int v = 0; v < 24; v++) begin
+                                    v_dly[v] <= 3'd0;
+                                    if (v_phase[v] != PH_OFF) begin
+                                        v_avol[v]  <= 16'sd0;
+                                        v_phase[v] <= PH_OFF;
+                                    end
+                                end
+                            end
+                        end
+                    end
+                    8'h6C: begin
+                        if (w_lo) r_cdvol_l <= merge(r_cdvol_l, i_byte_en[1:0], i_wdat[15:0]);
+                        if (w_hi) r_cdvol_r <= merge(r_cdvol_r, i_byte_en[3:2], i_wdat[31:16]);
+                    end
+                    8'h6E: begin
+                        if (w_lo) r_mlvl[0] <= w_val_lo;
+                        if (w_hi) r_mlvl[1] <= w_val_hi;
+                    end
+                    default: ;
+                endcase
+            end
+
+            //---------------------------------------------------------------------------
+            // The frame sequencer
+            //---------------------------------------------------------------------------
+            case (r_es)
+                E_IDLE: if (r_p == PERIOD_LAST) begin
+                    r_busy  <= 1'b1;
+                    r_v     <= 5'd0;
+                    r_sum_l <= 32'sd0;  r_sum_r <= 32'sd0;
+                    r_prev  <= 18'sd0;  r_cap1  <= 18'sd0;  r_cap3 <= 18'sd0;
+                    r_es    <= E_VSTART;
+                end
+
+                E_VSTART: begin
+                    x_addr  <= v_addr[r_v];   x_rep   <= v_rep[r_v];   x_cnt  <= v_cnt[r_v];
+                    x_acnt  <= v_acnt[r_v];   x_phase <= v_phase[r_v]; x_dly  <= v_dly[r_v];
+                    x_flags <= v_flags[r_v];  x_avol  <= v_avol[r_v];  x_ign  <= v_ign[r_v];
+                    x_has   <= v_has[r_v];    x_shift <= v_shift[r_v]; x_filt <= v_filt[r_v];
+                    x_done  <= v_done[r_v];
+                    for (int k = 0; k < 4; k++) x_w[k] <= v_w[r_v][k];
+                    for (int c = 0; c < 2; c++) begin
+                        x_lvl[c] <= v_lvl[r_v][c];  x_scnt[c] <= v_scnt[r_v][c];
+                        x_sact[c] <= v_sact[r_v][c];
+                    end
+                    if (v_phase[r_v] == PH_OFF) begin
+                        r_prev <= 18'sd0;
+                        r_es   <= E_NEXT;
+                    end else begin
+                        r_es   <= E_RA;
+                    end
+                end
+                E_RA: r_es <= E_RB;
+                E_RB: begin x_adsr  <= r_bdat;        r_es <= E_RC; end
+                E_RC: begin x_pitch <= r_bdat[15:0];  r_es <= E_RD; end
+                E_RD: begin
+                    x_volreg <= r_bdat;
+                    if (!x_has && x_dly != 3'd0) r_es <= E_DLY;
+                    else if (!x_has)             r_es <= E_HDR;
+                    else                         r_es <= E_DCHK;
+                end
+
+                // Key-on delay: no sound, nothing advances
+                E_DLY: begin
+                    if (x_dly == 3'd4) r_endx[r_v] <= 1'b0;
+                    r_es <= E_DLY2;
+                end
+                E_DLY2: begin
+                    if (x_dly >= 3'd2) begin
+                        x_ign <= 1'b0;
+                        if (w_ram_rdat[10]) x_rep <= x_addr;
+                    end
+                    x_dly  <= x_dly - 3'd1;
+                    r_prev <= 18'sd0;
+                    r_es   <= E_WB;
+                end
+
+                // Block header
+                E_HDR: r_es <= E_HDR2;
+                E_HDR2: begin
+                    x_shift <= w_ram_rdat[3:0];
+                    x_filt  <= w_ram_rdat[7:4];
+                    x_flags <= w_ram_rdat[10:8];
+                    x_has   <= 1'b1;
+                    x_done  <= 5'd0;
+                    if (w_ram_rdat[10] && !x_ign) x_rep <= x_addr;
+                    r_es    <= E_DCHK;
+                end
+
+                // Decode up to the sample the counter is on
+                E_DCHK: r_es <= (x_done <= w_si) ? E_DEC : E_SMP;
+                E_DEC: begin
+                    x_w[0] <= x_w[1];  x_w[1] <= x_w[2];  x_w[2] <= x_w[3];  x_w[3] <= w_dec;
+                    x_done <= x_done + 5'd1;
+                    r_es   <= E_DCHK;
+                end
+
+                E_SMP: begin
+                    x_smp <= r_non[r_v] ? 18'($signed(r_noise)) : w_interp;
+                    r_es  <= E_VOL;
+                end
+                E_VOL: begin
+                    x_vol <= (x_avol != 16'sd0) ? 18'((36'(x_smp) * 36'(x_avol)) >>> 15) : 18'sd0;
+                    r_es  <= E_ADSR;
+                end
+
+                // ADSR tick and phase change; the pitch step
+                E_ADSR: begin
+                    logic [32:0]        t;
+                    logic signed [15:0] lv;
+                    logic               reached;
+                    lv = x_avol;
+                    if (env_inc(w_ar, w_am) != 17'd0) begin
+                        t      = env_tick(x_acnt, x_avol, w_ar, w_am, w_ad, w_ae, 1'b0);
+                        x_acnt <= {1'b0, t[31:16]};
+                        lv     = t[15:0];
+                    end
+                    x_avol <= lv;
+                    if (x_phase != PH_SUSTAIN) begin
+                        if (x_phase == PH_DECAY) reached = (lv < w_at);
+                        else                     reached = w_ad ? (lv <= w_at) : (lv >= w_at);
+                        if (reached) begin
+                            x_acnt  <= 17'd0;
+                            x_phase <= (x_phase == PH_ATTACK) ? PH_DECAY
+                                     : (x_phase == PH_DECAY)  ? PH_SUSTAIN : PH_OFF;
+                        end
+                    end
+                    x_step <= w_step;
+                    r_es   <= E_ADV;
+                end
+
+                // Pitch counter and block end
+                E_ADV: begin
+                    logic [16:0] c;
+                    c = x_cnt + {1'b0, x_step};
+                    if (c[16:12] >= 5'd28) begin
+                        x_cnt <= c - {5'd28, 12'd0};
+                        x_has <= 1'b0;
+                        if (x_flags[0]) begin
+                            r_endx[r_v] <= 1'b1;
+                            x_addr <= {x_rep[15:1], 1'b0};
+                            if (!x_flags[1] && !r_non[r_v]) begin
+                                x_dly <= 3'd0;
+                                if (x_phase != PH_OFF) begin
+                                    x_avol  <= 16'sd0;
+                                    x_phase <= PH_OFF;
+                                end
+                            end
+                        end else begin
+                            x_addr <= x_addr + 16'd2;
+                        end
+                    end else begin
+                        x_cnt <= c;
+                    end
+                    r_es <= E_OUT;
+                end
+
+                // Left and right, and their volume envelopes
+                E_OUT: begin
+                    logic [32:0] t;
+                    r_sum_l <= r_sum_l + 32'((36'(x_vol) * 36'(x_lvl[0])) >>> 15);
+                    r_sum_r <= r_sum_r + 32'((36'(x_vol) * 36'(x_lvl[1])) >>> 15);
+                    if (x_sact[0]) begin
+                        t = env_tick(x_scnt[0], x_lvl[0], x_volreg[6:0], 7'h7F, x_volreg[13],
+                                     x_volreg[14], x_volreg[12]);
+                        x_sact[0] <= t[32];  x_scnt[0] <= {1'b0, t[31:16]};  x_lvl[0] <= t[15:0];
+                    end
+                    if (x_sact[1]) begin
+                        t = env_tick(x_scnt[1], x_lvl[1], x_volreg[22:16], 7'h7F, x_volreg[29],
+                                     x_volreg[30], x_volreg[28]);
+                        x_sact[1] <= t[32];  x_scnt[1] <= {1'b0, t[31:16]};  x_lvl[1] <= t[15:0];
+                    end
+                    r_prev <= x_vol;
+                    if (r_v == 5'd1) r_cap1 <= x_vol;
+                    if (r_v == 5'd3) r_cap3 <= x_vol;
+                    r_es <= E_WB;
+                end
+
+                E_WB: begin
+                    v_addr[r_v]  <= x_addr;   v_rep[r_v]   <= x_rep;    v_cnt[r_v]  <= x_cnt;
+                    v_acnt[r_v]  <= x_acnt;   v_phase[r_v] <= x_phase;  v_dly[r_v]  <= x_dly;
+                    v_flags[r_v] <= x_flags;  v_avol[r_v]  <= x_avol;   v_ign[r_v]  <= x_ign;
+                    v_has[r_v]   <= x_has;    v_shift[r_v] <= x_shift;  v_filt[r_v] <= x_filt;
+                    v_done[r_v]  <= x_done;
+                    for (int k = 0; k < 4; k++) v_w[r_v][k] <= x_w[k];
+                    for (int c = 0; c < 2; c++) begin
+                        v_lvl[r_v][c] <= x_lvl[c];  v_scnt[r_v][c] <= x_scnt[c];
+                        v_sact[r_v][c] <= x_sact[c];
+                    end
+                    r_es <= E_NEXT;
+                end
+
+                E_NEXT: begin
+                    if (r_v == 5'd23) r_es <= E_MIX;
+                    else begin
+                        r_v  <= r_v + 5'd1;
+                        r_es <= E_VSTART;
+                    end
+                end
+
+                // The mix, noise and main volume
+                E_MIX: begin
+                    logic signed [31:0] l, r;
+                    logic               parity;
+                    logic signed [19:0] tm, period;
+                    logic [32:0]        t;
+                    l = r_spucnt[14] ? r_sum_l : 32'sd0;
+                    r = r_spucnt[14] ? r_sum_r : 32'sd0;
+                    period = 20'sh20000 >>> r_spucnt[13:10];
+                    tm     = r_ntimer - 20'($signed({1'b0, r_spucnt[9:8]})) - 20'sd4;
+                    parity = r_noise[15] ^ r_noise[12] ^ r_noise[11] ^ r_noise[10] ^ 1'b1;
+                    if (tm < 0) begin
+                        r_noise <= {r_noise[14:0], parity};
+                        tm = tm + period;
+                        if (tm < 0) tm = tm + period;
+                    end
+                    r_ntimer <= tm;
+                    if (r_spucnt[0]) begin
+                        l = l + 32'((36'($signed(i_cdda_l)) * 36'($signed(r_cdvol_l))) >>> 15);
+                        r = r + 32'((36'($signed(i_cdda_r)) * 36'($signed(r_cdvol_r))) >>> 15);
+                    end
+                    o_aud_l <= 16'((36'(clamp16(36'(l))) * 36'(r_mlvl[0])) >>> 15);
+                    o_aud_r <= 16'((36'(clamp16(36'(r))) * 36'(r_mlvl[1])) >>> 15);
+                    if (r_mact[0]) begin
+                        t = env_tick(r_mcnt[0], r_mlvl[0], r_mreg_l[6:0], 7'h7F, r_mreg_l[13],
+                                     r_mreg_l[14], r_mreg_l[12]);
+                        r_mact[0] <= t[32];  r_mcnt[0] <= {1'b0, t[31:16]};  r_mlvl[0] <= t[15:0];
+                    end
+                    if (r_mact[1]) begin
+                        t = env_tick(r_mcnt[1], r_mlvl[1], r_mreg_r[6:0], 7'h7F, r_mreg_r[13],
+                                     r_mreg_r[14], r_mreg_r[12]);
+                        r_mact[1] <= t[32];  r_mcnt[1] <= {1'b0, t[31:16]};  r_mlvl[1] <= t[15:0];
+                    end
+                    r_ci <= 2'd0;
+                    r_es <= E_CAP;
+                end
+
+                // Capture buffers: CD left, CD right, voice 1, voice 3
+                E_CAP: begin
+                    r_ci <= r_ci + 2'd1;
+                    if (r_ci == 2'd3) begin
+                        r_cap <= r_cap + 10'd2;
+                        r_es  <= E_KON;
+                    end
+                end
+
+                // Key on and off, on frames where the position's bit 1 is clear
+                E_KON: begin
+                    if (!r_cap[1] && (r_kon != 32'd0 || r_koff != 32'd0)) begin
+                        r_kon_go  <= r_kon;
+                        r_koff_go <= r_koff;
+                        r_kon     <= 32'd0;
+                        r_koff    <= 32'd0;
+                        r_v       <= 5'd0;
+                        r_es      <= E_KA;
+                    end else begin
+                        r_es      <= E_DONE;
+                    end
+                end
+                E_KA: r_es <= E_KB;
+                E_KB: begin
+                    if (r_koff_go[r_v] && v_phase[r_v] != PH_OFF && v_phase[r_v] != PH_RELEASE) begin
+                        v_phase[r_v] <= PH_RELEASE;
+                        v_acnt[r_v]  <= 17'd0;
+                    end
+                    if (r_kon_go[r_v]) begin
+                        v_addr[r_v]  <= {r_bdat[31:17], 1'b0};
+                        v_cnt[r_v]   <= {5'd3, 12'd0};
+                        v_avol[r_v]  <= 16'sd0;
+                        v_acnt[r_v]  <= 17'd0;
+                        for (int k = 0; k < 4; k++) v_w[r_v][k] <= 16'sd0;
+                        v_has[r_v]   <= 1'b0;
+                        v_ign[r_v]   <= 1'b0;
+                        v_dly[r_v]   <= 3'd4;
+                        v_phase[r_v] <= PH_ATTACK;
+                    end
+                    if (r_v == 5'd23) r_es <= E_DONE;
+                    else begin
+                        r_v  <= r_v + 5'd1;
+                        r_es <= E_KA;
+                    end
+                end
+
+                E_DONE: begin
+                    o_aud_valid <= 1'b1;
+                    r_busy      <= 1'b0;
+                    r_es        <= E_IDLE;
+                end
+                default: r_es <= E_IDLE;
+            endcase
         end
     end
 
-    assign o_dma_req   = 1'b0;
-    assign o_aud_l     = 16'd0;
-    assign o_aud_r     = 16'd0;
-    assign o_aud_valid = 1'b0;
-    assign o_irq       = 1'b0;
+    assign o_dma_req = 1'b0;
+    assign o_irq     = 1'b0;
+
+    wire w_unused = &{1'b0, i_dma_wr, i_dma_wdat, i_cdda_valid, x_volreg[31], x_volreg[15],
+                      x_adsr[29]};
 
 endmodule : ps1_spu
 `default_nettype wire

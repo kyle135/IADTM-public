@@ -106,6 +106,9 @@ module ps1_trace_tb #(
         .i_bus_we          ( dut.w_cpu_we                                               ),
         .i_bus_re          ( dut.w_cpu_re                                               ),
         .i_bus_ack         ( dut.w_cpu_ack                                              ),
+        .i_aud_valid       ( aud_valid                                                  ),
+        .i_aud_l           ( aud_l                                                      ),
+        .i_aud_r           ( aud_r                                                      ),
         .i_wait_cycles     ( 32'd0                                                      )
     );
 

@@ -79,6 +79,9 @@ def run_reference(bios_hex, ram_hex, trace_path, irq_points=(), replay=False, ti
     error = None
     try:
         cpu.run(2_000_000)
+        if timing is not None and timing[2] is not None:
+            cpu.bus.advance(timing[2] + 1)       # the SPU's frames up to the end
+            cpu.events.extend(("A", left, right) for left, right in cpu.bus.spu.samples)
     except CpuError as exc:
         error = str(exc)
     with open(trace_path, "w", encoding="ascii") as handle:

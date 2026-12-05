@@ -244,6 +244,9 @@ module ps1_cpu_trace_tb;
         .i_bus_we          ( bus_we                                           ),
         .i_bus_re          ( bus_re                                           ),
         .i_bus_ack         ( bus_ack                                          ),
+        .i_aud_valid       ( u_spu.o_aud_valid                                ),
+        .i_aud_l           ( u_spu.o_aud_l                                    ),
+        .i_aud_r           ( u_spu.o_aud_r                                    ),
         .i_wait_cycles     ( wait_cycles                                      )
     );
 

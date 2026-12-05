@@ -22,8 +22,8 @@ the `ps1` top level, through its address decode, `ps1_ram`, and `ps1_bios` loade
 through `BIOS_FILE`; see [Gate 2 system trace](#gate-2-system-trace). Both include the
 Gate 3 COP0, exception and interrupt programs; see [Gate 3 programs](#gate-3-programs).
 The interrupt controller, root counters and the GPU's display control and video timing
-work; the GPU draws every GP0 primitive and shows the display area as 640 x 480 VGA, the SPU and CD-ROM have only their
-command-free registers, and the controller I/O block is a stub — see
+work; the GPU draws every GP0 primitive and shows the display area as 640 x 480 VGA, the SPU plays 24 ADPCM voices (no reverb
+yet), the CD-ROM has only its command-free registers, and the controller I/O block is a stub — see
 [Emulation Gates](#emulation-gates) below for the staged path forward.
 
 `make memory_smoke` verifies the synchronous RAM and BIOS slave behavior:
@@ -311,12 +311,11 @@ and passed data through the low lanes only, so registers 1-3 and every +2 halfwo
 were out of reach. Until Gates 6 and 8 the two blocks have the registers that need no
 sound or commands:
 
-- **SPU** (`0x1F801C00`-`0x1F801FFF`): the 512 halfword registers read back what was
-  last written (0 from power-up; reset does not clear them), except SPUSTAT
-  (`0x1F801DAE`), which is read only and reads SPUCNT's bits 5-0 (psx-spx: the
-  current mode, applied "a bit delayed"; here at once). Lanes 0-1 are the halfword at
-  +0 and lanes 2-3 the one at +2, so a word access reaches two registers, as on the
-  PS1; a byte write changes its own byte.
+- **SPU** (`0x1F801C00`-`0x1F801FFF`): since 2026-12-05 the voices of Gate 6 (see
+  [SPU voices](#spu-voices)). Lanes 0-1 are the halfword at +0 and lanes 2-3 the one
+  at +2, so a word access reaches two registers, as on the PS1. SPUSTAT (`0x1F801DAE`)
+  is read only and reads SPUCNT's bits 5-0 (psx-spx: the current mode, applied "a bit
+  delayed"; here at once) and the capture half in bit 11.
 - **CD-ROM** (`0x1F801800`-`0x1F801803`, per psx-spx's I/O port list): the index
   (bits 0-1) and status (parameter FIFO empty and not full; nothing busy, no
   response, no data), the parameter FIFO's count (16 bytes, the bytes themselves
@@ -1008,12 +1007,85 @@ benches clock `i_vclk` from the system clock; `make sim` still passes (`cpu_trac
 Goal: `ps1_spu` generates audio the BIOS itself exercises before any game
 does.
 
-- [ ] Voice ADSR envelope and ADPCM decode implemented for at least one
-      channel.
-- [ ] The private 512 KB sound RAM read/write path is correct.
+- [x] Voice ADSR envelope and ADPCM decode implemented for at least one
+      channel: all 24 voices, with interpolation, volumes, noise and pitch
+      modulation (2026-12-05; see [SPU voices](#spu-voices)).
+- [x] The private 512 KB sound RAM read/write path is correct: written through
+      1DA6h/1DA8h, read by the voices, written by the capture buffers. DMA and
+      transfer reads are not done yet.
+- [ ] Reverb, the sound RAM interrupt and SPU DMA.
 - [ ] The BIOS startup chime plays correctly on `o_aud_l`/`o_aud_r`.
 
-Modules: `ps1_spu`.
+Modules: `ps1_spu`, `ps1_spu_ram`.
+
+#### SPU voices
+
+`hdl/ps1_spu.sv` follows DuckStation's SPU (`src/core/spu.cpp`) for the voices and the
+mix, with the 4-point Gaussian table from psx-spx (`hdl/ps1_spu_gauss.hex`, embedded in
+the RTL; every group of four entries sums to 7F7Fh-7F81h as psx-spx says). Sound RAM
+is `hdl/ps1_spu_ram.sv`, its own module so a board can put it in external memory.
+
+- **Frames.** One stereo sample every 768 clocks. A frame starts at the edge that ends
+  cycle 767 of each period (counted from 0 out of reset; in the trace's edge numbering,
+  which starts at 1, edges 768, 1536 and so on), after any register access committed
+  at that edge. A sequencer computes it in a few hundred clocks (about 20 a sounding
+  voice); register accesses wait for it, so the CPU only ever sees whole frames and
+  the reference model can compute a frame in one step. `o_aud_valid` pulses with the
+  sample when it is done.
+- **Voices**, 0 to 23 in turn; an off voice is skipped and gives the next voice's
+  pitch modulation 0. After a key on, four silent frames: the first clears the
+  voice's ENDX bit, the first three check the first block's loop-start flag. Then
+  ADPCM: shift above 12 as 9, filters 0-4 (5-15 as 0), each term `>> 6` separately,
+  clamped to 16 bits; loop start sets the repeat address (unless +0Eh was written
+  since the key on), loop end sets ENDX and jumps to it, and without repeat turns the
+  voice off (not a noise voice). Samples are decoded as the pitch counter reaches them,
+  at most four a frame, not a block at a time as DuckStation does; the result is the
+  same unless sound RAM changes under a playing block. Interpolation sums the four
+  products `>> 14`, then `>> 1`. The sample (or the noise level) times the ADSR
+  volume `>> 15`, then times each side's volume `>> 15`.
+- **Envelopes.** ADSR and swept volumes use DuckStation's envelope: step 7 - (rate &
+  3), shifted by 11 - rate / 4 below rate 44, the counter increment 8000h shifted by
+  rate / 4 - 11 from rate 48; exponential decrease scales the step by the level,
+  exponential increase above 6000h slows by 4 (or 2 for rates 40-43). Attack to
+  7FFFh, decay to (sustain level + 1) x 800h, sustain until key off, release to 0 and
+  off. Pitch modulation multiplies the step by (the previous voice's volume + 8000h)
+  `>> 15`; the step is at most 3FFFh.
+- **Mix.** The voices' sum is zeroed unless SPUCNT bit 14 is set; noise (psx-spx's
+  16-bit generator, period 20000h >> shift, steps of 4-7) steps once a frame after
+  the voices; CD audio is added when SPUCNT bit 0 is set; the sum is clamped, scaled
+  by the main volume and truncated. Then the main volumes' envelopes tick, the capture
+  buffers are written (CD left and right, voices 1 and 3) and the position steps by
+  2; key off and key on, latched from 1D88h-1D8Eh, are applied when the new position
+  has bit 1 clear.
+- **Registers.** Voices' ADSR volume and repeat address, KON, KOFF, ENDX, SPUSTAT, the
+  current main volume and the voices' current volumes read their live values; every
+  other halfword reads back what was last written. A write acts on the bytes written
+  with the other byte as 0, while the stored halfword keeps the unwritten byte.
+  1DA6h sets the transfer address (x 8) and each 1DA8h write stores a halfword there
+  and steps it by 2. Clearing SPUCNT bit 15 turns every voice off.
+- **Not done:** reverb (its registers are stored only), the sound RAM interrupt (an off
+  voice never runs, even with it enabled), DMA, transfer reads, SPUSTAT's transfer
+  bits and external audio.
+
+The trace benches log each sample as an `A` record, and the reference interpreter
+(`Spu` in `sw/tools/ps1_mips_ref.py`, stepped with the other timed devices) must make
+the same samples up to the end-of-test store; SPU accesses are timed (`T`). Every
+program now checks the audio, silence included. `sw/cpu/spu.S` fills sound RAM with
+five blocks (filters 0-4, shifts 0, 2, 4, 9 and 13, loop start, end with and without
+repeat) and plays four voices: an exponential attack with decay and decreasing
+sustain, a swept volume, pitch modulation and noise; then key off, a pitch above
+3FFFh, direct ADSR-volume and repeat-address writes, a main volume sweep, a second key
+on and SPUCNT bit 15 cleared, reading the live registers on the way.
+`sw/cpu/spu_random.S` writes 32 random blocks and runs 16 rounds of eight voices with
+random registers, mute, key on and off sets and waits. In `make sim` they compare 453
+and 1,821 samples on the CPU bench (with wait states) and 324 and 1,304 on the system
+bench. All 18 broken variants fail them: shift 13 not taken as 9, a wrong filter coefficient, two
+Gaussian weights swapped, a 3-frame key-on delay, no ENDX at a loop end, loop starts
+ignored, a step limit of 4000h, pitch modulation ignored, no exponential slowdown
+above 6000h, decay to sustain level x 800h, volume sweeps never ticking, mute
+ignored, key on every frame, key off ignored, the noise feedback without its xor, an
+end without repeat leaving the voice on, decoding one sample short, and an ADSR write
+keeping the envelope counter.
 
 ### Gate 7 — Controller I/O
 
@@ -1112,6 +1184,7 @@ after `git commit`.
 
 | Rev | Date | Commit | Summary | Resolved Issues |
 | --- | ---- | ------ | ------- | --------------- |
+| 1.25 | 2026-12-05 | _pending_ | **SPU voices.** `ps1_spu` plays all 24 voices without reverb, one stereo sample every 768 clocks: ADPCM decode (shift above 12 as 9, filters 0-4), Gaussian interpolation (psx-spx's table, `hdl/ps1_spu_gauss.hex`), DuckStation's ADSR and swept-volume envelopes, pitch modulation, psx-spx's noise, the four-frame key-on delay, loop start/end/repeat and ENDX, mute, CD volume, the main volume and the capture buffers; key on/off applied every other frame. Sound RAM is the new `ps1_spu_ram` (512 KB, its own module for boards with external memory), written through 1DA6h/1DA8h. A sequencer computes each frame in a few hundred clocks while register accesses wait. The trace benches log every sample (`A`) and the end-of-test cycle (`E`), and the reference interpreter's new `Spu` must make the same samples; `sw/cpu/spu.S` and `sw/cpu/spu_random.S` catch all 18 broken variants tried. `make sim`: `cpu_trace` 65/65, `system_trace` 50/50. | Gate 6 (part) |
 | 1.24 | 2026-12-05 | `0c342c20` | **VGA scan-out.** New `ps1_gpu_scanout`: 640 x 480 at 60 Hz on `ps1_gpu`'s new `i_vclk`, showing the display area at the GP1(08h) width (doubled up to 368, centred; 240-line modes line-doubled), black while the display is off, the display registers synchronised and taken once a frame. `ps1_vram` gains a scan-out read port and `ROWS` (`ps1_gpu`'s `VRAM_ROWS`). The ZedBoard GPU demo (`iadtm_fpga/xilinx/zedboard_xc7z020/ps1_gpu`, 256 VRAM rows, a command ROM and no CPU) matches the reference model's picture on all 307,200 pixels of a simulated VGA frame, and the monitor shows it on the board. `make sim`: `cpu_trace` 63/63, `system_trace` 48/48. | Gate 5 (part) |
 | 1.23 | 2026-12-05 | `e894dba6` | **Lines.** `ps1_gpu` draws GP0 40h-5Fh with DuckStation's `DrawLine`: offset added untruncated, |dx| >= 1024 or |dy| >= 512 culled, k + 1 pixels, the ends swapped when x0 >= x1, x and y in 11.32 stepped by (d << 32 +/- (k - 1)) / k with the 2^-22 biases, colours by (d << 12) / k truncated, dithering whenever E1h bit 9 is set; polylines a vertex at a time to the 5xxx5xxx terminator. The FIFO-skipping logic for undrawn commands is gone. The reference interpreter models the same. New `sw/cpu/lines.S` and `sw/cpu/lines_random.S`; 10 of 11 broken variants fail them (the 11th cannot differ). `make sim`: `cpu_trace` 63/63, `system_trace` 48/48. | Gate 5 (GP0 drawing complete) |
 | 1.22 | 2026-12-05 | `08838931` | **Textured polygons.** `ps1_gpu` draws GP0 24h-27h, 2Ch-2Fh, 34h-37h and 3Ch-3Fh: the CLUT from the first UV word, the texture page (E1h bits 0-8 and 11) from the second, U and V interpolated as the Gouraud colours are (four more divisions), no flips, the window, and modulation ((texel x colour) >> 4 plus the dither offset) >> 3 with the interpolated colour when shaded. Parameters become an 11-word array. The reference interpreter models the same. New `sw/cpu/texpoly.S` and `sw/cpu/texpoly_random.S`; all 10 broken variants fail them. `run_cpu_trace.py` builds the directed programs with binutils alone where there is no cross gcc. `make sim`: `cpu_trace` 61/61, `system_trace` 46/46. | Gate 5 (part) |

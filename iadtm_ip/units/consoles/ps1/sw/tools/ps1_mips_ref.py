@@ -144,15 +144,17 @@ Memory map (physical), matching the trace bench:
   0x1F801800-0x1F801803  CD-ROM: index/status, parameter FIFO count, interrupt enable
                          and flags, per hdl/ps1_cdrom.sv; each enabled byte lane is an
                          access to that offset's register, with the index from before
-  0x1F801C00-0x1F801FFF  SPU: 512 halfword registers that read back what was written,
-                         except SPUSTAT (0x1F801DAE: SPUCNT bits 5-0, read only); lanes
-                         0-1 are the halfword at +0, lanes 2-3 the one at +2
+  0x1F801C00-0x1F801FFF  SPU: per hdl/ps1_spu.sv (24 ADPCM voices, no reverb), stepped
+                         with the other timed devices; its audio samples are compared
+                         with the RTL's A records. Lanes 0-1 are the halfword at +0,
+                         lanes 2-3 the one at +2
 Inside the CPU (no bus traffic):
   0x1F800000-0x1F8003FF  scratchpad
   0xFFFE0130             cache-control register (stored and read back)
 """
 
 import argparse
+import os
 import sys
 
 M32 = 0xFFFFFFFF
@@ -1057,7 +1059,7 @@ class Gpu:
 
 
 class Bus:
-    """The devices that need the system clock: the root counters and the GPU.
+    """The devices that need the system clock: the root counters, the GPU and the SPU.
 
     The counters sample the GPU's timing outputs as they stood after the previous
     edge, unless the bench's GPU-timing port (bit 3) has taken them over; its value
@@ -1067,6 +1069,7 @@ class Bus:
     def __init__(self):
         self.timers = Timers()
         self.gpu = Gpu()
+        self.spu = Spu()
         self.edge = 0                    # the last edge applied
         self.port = 0                    # the bench's GPU-timing port, as the counters see it
         self.changes = []                # (first edge that sees it, port value)
@@ -1079,7 +1082,7 @@ class Bus:
         for edge in range(self.edge + 1, cycle):
             self.step(edge)
 
-    def step(self, edge, timer_access=None, gpu_access=None):
+    def step(self, edge, timer_access=None, gpu_access=None, spu_access=None):
         while self.changes and self.changes[0][0] <= edge:
             self.port = self.changes.pop(0)[1]
         if self.port & 8:
@@ -1088,12 +1091,16 @@ class Bus:
             levels = self.gpu.outputs()
         self.timers.step(edge, levels, self.rises, timer_access)
         self.gpu.step(edge, self.rises, gpu_access)
+        self.spu.step(edge, spu_access)
         self.edge = edge
 
     def access(self, cycle, phys, write=None):
-        """A timer or GPU access committed at cycle; returns what a read returns."""
+        """A timer, GPU or SPU access committed at cycle; returns what a read returns."""
         self.advance(cycle)
-        if TIMER_BASE <= phys <= TIMER_TOP:
+        if SPU_BASE <= phys <= SPU_TOP:
+            value = self.spu.read(phys)
+            self.step(cycle, spu_access=(phys, write))
+        elif TIMER_BASE <= phys <= TIMER_TOP:
             value = self.timers.read(phys)
             self.step(cycle, timer_access=(phys, write))
         else:
@@ -1133,29 +1140,371 @@ class CdromRegs:
                 self.params = 0
 
 
-class SpuRegs:
-    """The SPU's 512 halfword registers as a plain file, SPUSTAT aside."""
+def s16v(value):
+    """Low 16 bits as a signed integer."""
+    value &= 0xFFFF
+    return value - 0x10000 if value & 0x8000 else value
+
+
+def clamp16(value):
+    return -0x8000 if value < -0x8000 else 0x7FFF if value > 0x7FFF else value
+
+
+def load_gauss():
+    path = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "hdl",
+                        "ps1_spu_gauss.hex")
+    table = []
+    with open(path, encoding="ascii") as handle:
+        for line in handle:
+            line = line.strip()
+            if line and not line.startswith("//"):
+                table.append(s16v(int(line, 16)))
+    assert len(table) == 512
+    return table
+
+
+def env_params(rate, mask, dec, exp, inv):
+    """An envelope's counter increment and step (DuckStation's VolumeEnvelope::Reset)."""
+    inc = 0x8000
+    base = 7 - (rate & 3)
+    step = ~base if ((dec ^ inv) | (dec & exp)) else base
+    if rate < 44:
+        step <<= 11 - (rate >> 2)
+    elif rate >= 48:
+        inc >>= (rate >> 2) - 11
+        if (rate & mask) != mask:
+            inc = max(inc, 1)
+    return inc, step
+
+
+def env_tick(counter, level, rate, dec, exp, inv, inc, step):
+    """One envelope tick: (counter, level, still active)."""
+    if exp:
+        if dec:
+            step = (step * level) >> 15
+        elif level >= 0x6000:
+            if rate < 40:
+                step >>= 2
+            elif rate >= 44:
+                inc >>= 2
+            else:
+                step >>= 1
+                inc >>= 1
+    counter += inc
+    if not counter & 0x8000:
+        return counter, level, True
+    new = level + step
+    if not dec:
+        level = clamp16(new)
+        return 0, level, level != (-0x8000 if step < 0 else 0x7FFF)
+    if inv and (not exp or level < 0):
+        level = min(max(new, -0x8000), 0)
+        return 0, level, level < 0 and step != 0
+    level = s16v(max(new, 0))
+    return 0, level, level > 0
+
+
+class Sweep:
+    """A voice or main volume: fixed, or swept by an envelope. A register write sets it
+    up from the written value; each tick takes its envelope from the register."""
 
     def __init__(self):
-        self.mem = [0] * 512
+        self.level = self.counter = 0
+        self.active = False
 
-    def half(self, index):
-        if index == SPUSTAT_HALF:
-            return self.mem[SPUCNT_HALF] & 0x3F
-        return self.mem[index]
+    @staticmethod
+    def params(r):
+        return r & 0x7F, (r >> 13) & 1, (r >> 14) & 1, (r >> 12) & 1
+
+    def set(self, value):
+        self.counter = 0
+        if value & 0x8000:
+            rate, dec, exp, inv = self.params(value)
+            self.active = env_params(rate, 0x7F, dec, exp, inv)[0] > 0
+        else:
+            self.level, self.active = s16v(value << 1), False
+
+    def tick(self, reg):
+        if self.active:
+            rate, dec, exp, inv = self.params(reg)
+            inc, step = env_params(rate, 0x7F, dec, exp, inv)
+            self.counter, self.level, self.active = env_tick(
+                self.counter, self.level, rate, dec, exp, inv, inc, step)
+
+
+class Voice:
+    OFF, ATTACK, DECAY, SUSTAIN, RELEASE = range(5)
+
+    def __init__(self):
+        self.addr = self.counter = self.adsr_vol = self.adsr_counter = 0
+        self.phase = self.OFF
+        self.ignore = self.delay = self.has = 0
+        self.shift = self.filt = self.flags = self.done = 0
+        self.win = [0, 0, 0, 0]                  # last four decoded samples, oldest first
+        self.repeat = 0
+        self.vol = [Sweep(), Sweep()]
+
+
+class Spu:
+    """ps1_spu (see its header): registers, sound RAM, 24 ADPCM voices without reverb.
+
+    A frame (one stereo sample) is computed at every edge e with e % 768 == 0 (edges
+    count from 1, so that is the edge ending the RTL's period cycle 767), after that
+    edge's register access; the RTL holds off register accesses while it computes
+    one, so the frame is atomic as far as the CPU can see."""
+
+    PERIOD = 768
+    POS = (0, 60, 115, 98, 122)
+    NEG = (0, 0, -52, -55, -60)
+
+    def __init__(self):
+        self.gauss = load_gauss()
+        self.regs = [0] * 512
+        self.ram = [0] * 0x40000
+        self.voices = [Voice() for _ in range(24)]
+        self.main = [Sweep(), Sweep()]
+        self.kon = self.koff = self.endx = 0
+        self.taddr = self.cap = 0
+        self.noise, self.noise_timer = 1, 0
+        self.samples = []
+
+    # Register access -----------------------------------------------------------------
+    def half(self, h):
+        if h < 0xC0:
+            v, r = self.voices[h >> 3], h & 7
+            if r == 6:
+                return v.adsr_vol & 0xFFFF
+            if r == 7:
+                return v.repeat
+            return self.regs[h]
+        if h in (0xC4, 0xC5):
+            return (self.kon >> (16 * (h & 1))) & 0xFFFF
+        if h in (0xC6, 0xC7):
+            return (self.koff >> (16 * (h & 1))) & 0xFFFF
+        if h in (0xCE, 0xCF):
+            return (self.endx >> (16 * (h & 1))) & 0xFFFF
+        if h == 0xD7:
+            return (self.regs[0xD5] & 0x3F) | (int(self.cap >= 0x200) << 11)
+        if h in (0xDC, 0xDD):
+            return self.main[h & 1].level & 0xFFFF
+        if 0x100 <= h < 0x130:
+            return self.voices[(h - 0x100) >> 1].vol[h & 1].level & 0xFFFF
+        return self.regs[h]
 
     def read(self, phys):
-        index = (phys - SPU_BASE) >> 1
-        return self.half(index) | (self.half(index + 1) << 16)
+        h = (phys - SPU_BASE) >> 1
+        return self.half(h) | (self.half(h + 1) << 16)
 
     def write(self, phys, data, byte_enable):
-        index = (phys - SPU_BASE) >> 1
-        for lane in range(4):
-            target = index + (lane >> 1)
-            if byte_enable & (1 << lane) and target != SPUSTAT_HALF:
-                shift = 8 * (lane & 1)
-                byte = (data >> (8 * lane)) & 0xFF
-                self.mem[target] = (self.mem[target] & ~(0xFF << shift)) | (byte << shift)
+        h = (phys - SPU_BASE) >> 1
+        for k in range(2):
+            lanes = (byte_enable >> (2 * k)) & 3
+            if not lanes:
+                continue
+            keep = (0 if lanes & 1 else 0x00FF) | (0 if lanes & 2 else 0xFF00)
+            word = (data >> (16 * k)) & 0xFFFF & ~keep
+            self.write_half(h + k, (self.regs[h + k] & keep) | word, word)
+
+    def write_half(self, h, merged, value):
+        """Store merged (the halfword with the unwritten byte kept); act on value (the
+        written bytes, the other byte 0)."""
+        old = self.regs[h]
+        self.regs[h] = merged
+        if h < 0xC0:
+            v, r = self.voices[h >> 3], h & 7
+            if r < 2:
+                v.vol[r].set(value)
+            elif r in (4, 5) and v.phase != Voice.OFF:
+                v.adsr_counter = 0
+            elif r == 6:
+                v.adsr_vol = s16v(value)
+            elif r == 7:
+                v.repeat, v.ignore = value, 1
+        elif h in (0xC0, 0xC1):
+            self.main[h & 1].set(value)
+        elif h in (0xC4, 0xC5):
+            shift = 16 * (h & 1)
+            self.kon = (self.kon & ~(0xFFFF << shift)) | (value << shift)
+        elif h in (0xC6, 0xC7):
+            shift = 16 * (h & 1)
+            self.koff = (self.koff & ~(0xFFFF << shift)) | (value << shift)
+        elif h == 0xD3:
+            self.taddr = (value << 3) & 0x7FFFF
+        elif h == 0xD4:
+            self.ram[self.taddr >> 1] = value
+            self.taddr = (self.taddr + 2) & 0x7FFFF
+        elif h == 0xD5:
+            if old & 0x8000 and not merged & 0x8000:
+                for v in self.voices:
+                    self.force_off(v)
+        elif h in (0xDC, 0xDD):
+            self.main[h & 1].level = s16v(value)
+
+    def step(self, edge, access=None):
+        """Apply edge: a register access, then a frame if one is due."""
+        if access:
+            phys, write = access
+            if write is not None:
+                self.write(phys, write[0], write[1])
+        if edge % self.PERIOD == 0 and edge:
+            self.frame()
+
+    # Voices ---------------------------------------------------------------------------
+    def force_off(self, v):
+        v.delay = 0
+        if v.phase != Voice.OFF:
+            v.adsr_vol, v.phase = 0, Voice.OFF
+
+    def adsr_params(self, i, v):
+        """rate, mask, decreasing, exponential, target for the voice's phase."""
+        lo, hi = self.regs[8 * i + 4], self.regs[8 * i + 5]
+        if v.phase == Voice.ATTACK:
+            return (lo >> 8) & 0x7F, 0x7F, 0, (lo >> 15) & 1, 0x7FFF
+        if v.phase == Voice.DECAY:
+            return ((lo >> 4) & 0xF) << 2, 0x7C, 1, 1, min(((lo & 0xF) + 1) * 0x800, 0x7FFF)
+        if v.phase == Voice.SUSTAIN:
+            return (hi >> 6) & 0x7F, 0x7F, (hi >> 14) & 1, (hi >> 15) & 1, 0
+        return (hi & 0x1F) << 2, 0x7C, 1, (hi >> 5) & 1, 0         # release (and off)
+
+    def tick_adsr(self, i, v):
+        rate, mask, dec, exp, target = self.adsr_params(i, v)
+        inc, step = env_params(rate, mask, dec, exp, 0)
+        if inc > 0:
+            v.adsr_counter, v.adsr_vol, _ = env_tick(v.adsr_counter, v.adsr_vol, rate, dec,
+                                                     exp, 0, inc, step)
+        if v.phase != Voice.SUSTAIN:
+            if v.phase == Voice.DECAY:
+                reached = v.adsr_vol < target
+            else:
+                reached = v.adsr_vol <= target if dec else v.adsr_vol >= target
+            if reached:
+                v.phase = {Voice.ATTACK: Voice.DECAY, Voice.DECAY: Voice.SUSTAIN,
+                           Voice.RELEASE: Voice.OFF}[v.phase]
+                v.adsr_counter = 0
+
+    def key_on(self, i, v):
+        v.addr = self.regs[8 * i + 3] & ~1
+        v.counter = 3 << 12
+        v.adsr_vol = v.adsr_counter = 0
+        v.win = [0, 0, 0, 0]
+        v.has, v.ignore, v.delay = 0, 0, 4
+        v.phase = Voice.ATTACK
+
+    def key_off(self, v):
+        if v.phase not in (Voice.OFF, Voice.RELEASE):
+            v.phase, v.adsr_counter = Voice.RELEASE, 0
+
+    def decode(self, v):
+        """Decode the voice's next sample of its block into the window."""
+        j = v.done
+        word = self.ram[(v.addr * 4 + 1 + (j >> 2)) & 0x3FFFF]
+        shift = 9 if v.shift > 12 else v.shift
+        d = s16v(((word >> (4 * (j & 3))) & 0xF) << 12) >> shift
+        f = v.filt
+        pos, neg = (self.POS[f], self.NEG[f]) if f < 5 else (0, 0)
+        x = clamp16(d + ((v.win[3] * pos) >> 6) + ((v.win[2] * neg) >> 6))
+        v.win = v.win[1:] + [x]
+        v.done += 1
+
+    def interpolate(self, v):
+        i, g, w = (v.counter >> 4) & 0xFF, self.gauss, v.win
+        return (((w[0] * g[0xFF - i]) >> 14) + ((w[1] * g[0x1FF - i]) >> 14)
+                + ((w[2] * g[0x100 + i]) >> 14) + ((w[3] * g[i]) >> 14)) >> 1
+
+    def voice(self, i, prev):
+        """One voice's sample: (left, right, volume), or None for an off voice."""
+        v = self.voices[i]
+        if v.phase == Voice.OFF:
+            return None
+        if not v.has:
+            if v.delay:
+                if v.delay == 4:
+                    self.endx &= ~(1 << i)
+                if v.delay >= 2:
+                    v.ignore = 0
+                    if (self.ram[(v.addr * 4) & 0x3FFFF] >> 8) & 4:
+                        v.repeat = v.addr
+                v.delay -= 1
+                return 0, 0, 0
+            word = self.ram[(v.addr * 4) & 0x3FFFF]
+            v.shift, v.filt, v.flags = word & 0xF, (word >> 4) & 0xF, (word >> 8) & 7
+            v.has, v.done = 1, 0
+            if v.flags & 4 and not v.ignore:
+                v.repeat = v.addr
+        while v.done <= (v.counter >> 12):
+            self.decode(v)
+        noise = (self.regs[0xCA] | (self.regs[0xCB] << 16)) >> i & 1
+        if v.adsr_vol:
+            sample = s16v(self.noise) if noise else self.interpolate(v)
+            volume = (sample * v.adsr_vol) >> 15
+        else:
+            volume = 0
+        self.tick_adsr(i, v)
+        step = self.regs[8 * i + 2]
+        if i and (self.regs[0xC8] | (self.regs[0xC9] << 16)) >> i & 1:
+            step = ((s16v(step) * (clamp16(prev) + 0x8000)) >> 15) & 0xFFFF
+        v.counter += min(step, 0x3FFF)
+        if (v.counter >> 12) >= 28:
+            v.counter -= 28 << 12
+            v.has = 0
+            v.addr = (v.addr + 2) & 0xFFFF
+            if v.flags & 1:
+                self.endx |= 1 << i
+                v.addr = v.repeat & ~1
+                if not v.flags & 2 and not noise:
+                    self.force_off(v)
+        left = (volume * v.vol[0].level) >> 15
+        right = (volume * v.vol[1].level) >> 15
+        v.vol[0].tick(self.regs[8 * i])
+        v.vol[1].tick(self.regs[8 * i + 1])
+        return left, right, volume
+
+    def frame(self, cd=(0, 0)):
+        left = right = prev = cap1 = cap3 = 0
+        for i in range(24):
+            result = self.voice(i, prev)
+            if result is None:
+                prev = 0
+                continue
+            left += result[0]
+            right += result[1]
+            prev = result[2]
+            if i == 1:
+                cap1 = prev
+            elif i == 3:
+                cap3 = prev
+        cnt = self.regs[0xD5]
+        if not cnt & 0x4000:
+            left = right = 0
+        # Noise (psx-spx): a 16-bit LFSR clocked at 20000h >> shift samples per step
+        self.noise_timer -= ((cnt >> 8) & 3) + 4
+        parity = ((self.noise >> 15) ^ (self.noise >> 12) ^ (self.noise >> 11)
+                  ^ (self.noise >> 10) ^ 1) & 1
+        if self.noise_timer < 0:
+            self.noise = ((self.noise << 1) | parity) & 0xFFFF
+            self.noise_timer += 0x20000 >> ((cnt >> 10) & 0xF)
+            if self.noise_timer < 0:
+                self.noise_timer += 0x20000 >> ((cnt >> 10) & 0xF)
+        if cnt & 1:
+            left += (cd[0] * s16v(self.regs[0xD8])) >> 15
+            right += (cd[1] * s16v(self.regs[0xD9])) >> 15
+        out_l = ((clamp16(left) * self.main[0].level) >> 15) & 0xFFFF
+        out_r = ((clamp16(right) * self.main[1].level) >> 15) & 0xFFFF
+        self.samples.append((out_l, out_r))
+        self.main[0].tick(self.regs[0xC0])
+        self.main[1].tick(self.regs[0xC1])
+        for base, value in ((0x000, cd[0]), (0x400, cd[1]), (0x800, clamp16(cap1)),
+                            (0xC00, clamp16(cap3))):
+            self.ram[(base | self.cap) >> 1] = value & 0xFFFF
+        self.cap = (self.cap + 2) & 0x3FF
+        if not self.cap & 2 and (self.kon or self.koff):
+            kon, koff = self.kon, self.koff
+            self.kon = self.koff = 0
+            for i, v in enumerate(self.voices):
+                if koff >> i & 1:
+                    self.key_off(v)
+                if kon >> i & 1:
+                    self.key_on(i, v)
 
 
 #--------------------------------------------------------------------------------------
@@ -1196,7 +1545,7 @@ class Cpu:
         self.irq_src = 0
         self.bus = Bus()                 # root counters and GPU
         self.cdrom = CdromRegs()
-        self.spu = SpuRegs()
+        self.spu = self.bus.spu
         # Timing from the RTL trace: the cycle of each timed access (T records, None
         # when there is no RTL trace) and of each interrupt taken (Q records)
         self.stamps = None
@@ -1339,7 +1688,11 @@ class Cpu:
         if phys == CDROM:
             return self.cdrom.read()
         if SPU_BASE <= phys <= SPU_TOP:
-            return self.spu.read(phys)
+            cycle = self.next_stamp(phys)
+            if cycle is None:
+                raise CpuError(f"reading {phys:08x} (SPU) needs the RTL's cycles")
+            self.sync(cycle)
+            return self.bus.access(cycle, phys)
         target = self.internal(vaddr)
         if target == "spad":
             offset = Memory.translate(vaddr) & (SCRATCHPAD_SIZE - 4)
@@ -1427,7 +1780,11 @@ class Cpu:
             self.cdrom.write(data, byte_enable)
             return
         if SPU_BASE <= phys <= SPU_TOP:
-            self.spu.write(phys, data, byte_enable)
+            cycle = self.next_stamp(phys)
+            if cycle is None:
+                raise CpuError(f"writing {phys:08x} (SPU) needs the RTL's cycles")
+            self.sync(cycle)
+            self.bus.access(cycle, phys, (data, byte_enable))
             return
         self.mem.write_word(phys, data, byte_enable)
 
@@ -2121,6 +2478,8 @@ def format_event(event):
         return f"R {event[1]:02d} {event[2]:08x} {event[3]:08x}"
     if event[0] == "X":
         return f"X {event[1]:02d} {event[2]} {event[3]:08x} {event[4]:08x}"
+    if event[0] == "A":
+        return f"A {event[1]:04x} {event[2]:04x}"
     return f"S {event[1]:08x} {event[2]:x} {event[3]:08x} {event[4]:08x}"
 
 
@@ -2141,8 +2500,9 @@ def interrupt_points(path):
 
 
 def timing_records(path):
-    """The RTL trace's T cycles, in order, and its Q cycles by instruction count."""
-    stamps, cycles, count = [], {}, 0
+    """The RTL trace's T cycles, in order, its Q cycles by instruction count, and the
+    cycle of its end-of-test store (E; None if there is none)."""
+    stamps, cycles, count, end = [], {}, 0, None
     with open(path, encoding="ascii") as handle:
         for line in handle:
             if line.startswith("I "):
@@ -2151,12 +2511,14 @@ def timing_records(path):
                 stamps.append(int(line.split()[1]))
             elif line.startswith("Q "):
                 cycles[count] = int(line.split()[1])
-    return stamps, cycles
+            elif line.startswith("E "):
+                end = int(line.split()[1])
+    return stamps, cycles, end
 
 
 def read_trace(path):
     """Return the I, R and S streams of a trace file as lists of tuples."""
-    streams = {"I": [], "R": [], "S": [], "X": []}
+    streams = {"I": [], "R": [], "S": [], "X": [], "A": []}
     with open(path, encoding="ascii") as handle:
         for number, line in enumerate(handle, 1):
             fields = line.split()
@@ -2176,7 +2538,9 @@ def read_trace(path):
                 pc = int(fields[4], 16) if len(fields) > 4 else None
                 streams["S"].append((int(fields[1], 16), int(fields[2], 16),
                                      int(fields[3], 16), pc))
-            elif kind not in ("T", "Q"):                # timing records: not compared
+            elif kind == "A":
+                streams["A"].append((int(fields[1], 16), int(fields[2], 16)))
+            elif kind not in ("T", "Q", "E"):           # timing records: not compared
                 raise SystemExit(f"{path}:{number}: unknown trace record {kind!r}")
     return streams
 
@@ -2260,6 +2624,19 @@ def compare_traces(ref_path, rtl_path, context=6):
             failures.append(f"X stream: exception #{k} differs\n"
                             f"    reference: {describe_x(ref_x)}\n"
                             f"    RTL:       {describe_x(rtl['X'][k])}")
+            break
+
+    # Audio: the RTL logs a sample when its frame is finished, so one the reference
+    # computed by the end-of-test store may not have been logged yet
+    ref_a, rtl_a = ref["A"], rtl["A"]
+    if not 0 <= len(ref_a) - len(rtl_a) <= 1:
+        failures.append(f"A stream: the RTL gives {len(rtl_a)} audio samples, the reference "
+                        f"{len(ref_a)}")
+    for k, sample in enumerate(rtl_a[:len(ref_a)]):
+        if sample != ref_a[k]:
+            failures.append(f"A stream: sample #{k} differs\n"
+                            f"    reference: L {ref_a[k][0]:04x} R {ref_a[k][1]:04x}\n"
+                            f"    RTL:       L {sample[0]:04x} R {sample[1]:04x}")
             break
 
     if not rtl["S"] or rtl["S"][-1][0] != TB_CTRL:

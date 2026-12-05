@@ -15,13 +15,16 @@
 //          Q <cycle>             before the X record of an interrupt: the cycle whose
 //                                closing edge the CPU took it at
 //          T <cycle>             an access to the root counters, the interrupt
-//                                controller, the GPU or the GPU-timing port,
+//                                controller, the GPU, the SPU or the GPU-timing port,
 //                                committed at the closing edge of this cycle (the
 //                                first of the access)
+//          A <left> <right>      the SPU finished a frame: its stereo sample
+//          E <cycle>             the cycle of the end-of-test store (the last record)
 //      Cycles count clock edges from reset (the first edge is 1). The reference model
 //      cannot know when things happen, so it reads the Q and T records to step the root
-//      counters and the interrupt controller to the right edge; the comparison ignores
-//      them.
+//      counters, the interrupt controller, the GPU and the SPU to the right edge; the
+//      comparison ignores them. It compares the A records with the samples its own SPU
+//      makes up to the E cycle.
 //      A word store to physical 0x1F802100 ends the run; the stored value is the
 //      program's status (0 = pass). Stores to 0x1F802104 are the benches' interrupt
 //      port. The monitor also reports a bus access outside main RAM (8 MB mirror), the
@@ -58,6 +61,10 @@ module ps1_cpu_trace_monitor
     input wire         i_bus_we,
     input wire         i_bus_re,
     input wire         i_bus_ack,
+    // SPU audio: a frame's stereo sample
+    input wire         i_aud_valid,
+    input wire  [15:0] i_aud_l,
+    input wire  [15:0] i_aud_r,
     // Extra figure for the end-of-run line
     input wire  [31:0] i_wait_cycles
 );
@@ -94,9 +101,14 @@ module ps1_cpu_trace_monitor
         return adr == 32'h1F80_1810 || adr == 32'h1F80_1814;
     endfunction
 
+    function automatic logic is_spu(input logic [31:0] adr);
+        return (adr >= 32'h1F80_1C00) && (adr <= 32'h1F80_1FFF);
+    endfunction
+
     // Accesses whose cycle the reference model needs
     function automatic logic is_timed(input logic [31:0] adr);
-        return is_timer(adr) || is_irq(adr) || is_gpu(adr) || {adr[31:2], 2'b00} == TB_GPU;
+        return is_timer(adr) || is_irq(adr) || is_gpu(adr) || is_spu(adr)
+            || {adr[31:2], 2'b00} == TB_GPU;
     endfunction
 
     // ps1.sv's controller I/O, CD-ROM, GPU and SPU windows
@@ -146,6 +158,10 @@ module ps1_cpu_trace_monitor
                           i_badvaddr);
             end
 
+            if (i_aud_valid) begin
+                $fdisplay(trace_fd, "A %04h %04h", i_aud_l, i_aud_r);
+            end
+
             if (i_wb_index != 5'd0) begin
                 $fdisplay(trace_fd, "R %02d %08h", i_wb_index, i_wb_value);
             end
@@ -170,6 +186,7 @@ module ps1_cpu_trace_monitor
                 $fdisplay(trace_fd, "S %08h %h %08h", {i_bus_adr[31:2], 2'b00}, i_bus_byte_en,
                           i_bus_wdat & lane_mask(i_bus_byte_en));
                 if ({i_bus_adr[31:2], 2'b00} == TB_CTRL) begin
+                    $fdisplay(trace_fd, "E %0d", cycle);
                     $display("TRACE_DONE status=%08h cycles=%0d instructions=%0d wait_cycles=%0d",
                              i_bus_wdat, cycle, instructions, i_wait_cycles);
                     $fclose(trace_fd);
