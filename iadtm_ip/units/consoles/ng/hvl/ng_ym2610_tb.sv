@@ -47,8 +47,9 @@ module ng_ym2610_tb;
         .o_flags ( flags ), .o_tick_a ( tick_a ), .o_mode ( mode ),
         .o_ssg_tick ( ), .o_ssg ( ),
         .o_adpcma_tick ( ), .o_adpcma_l ( ), .o_adpcma_r ( ),
-        .o_vrom_rd ( ), .o_vrom_adr ( ), .i_vrom_dat ( 8'h00 ),
-        .o_vromb_rd ( ), .o_vromb_adr ( ), .i_vromb_dat ( 8'h00 ),
+        .o_vrom_req ( ), .o_vrom_adr ( ), .i_vrom_ack ( 1'b0 ), .i_vrom_dat ( 8'h00 ),
+        .o_vromb_req ( ), .o_vromb_adr ( ), .i_vromb_ack ( 1'b0 ), .i_vromb_dat ( 8'h00 ),
+        .o_adpcma_late ( ), .o_adpcmb_late ( ),
         .o_adpcmb_tick ( ), .o_adpcmb_l ( ), .o_adpcmb_r ( ),
         .o_fm_tick ( ), .o_fm_l ( ), .o_fm_r ( ));
 

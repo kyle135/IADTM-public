@@ -82,8 +82,9 @@ module ng_gate2_tb;
     logic [ 1:0] start_n = 2'b11, select_n = 2'b11;
     logic        irq_vblank = 1'b0, irq_timer = 1'b0;
 
-    logic        mrom_rd;
+    logic        mrom_req;
     logic [18:0] mrom_adr;
+    logic        mrom_ack = 1'b0;
     logic [ 7:0] mrom_dat;
 
     always #20.69 clk = ~clk;
@@ -103,17 +104,17 @@ module ng_gate2_tb;
         .o_srom_rd     ( srom_rd  ), .o_srom_adr    ( srom_adr ), .i_srom_dat ( srom_dat ),
         .o_dev_sel     ( dev_sel  ), .o_dev_rd      ( dev_rd   ), .o_dev_wr   ( dev_wr   ),
         .o_dev_adr     ( dev_adr  ), .o_dev_be      ( dev_be   ), .o_dev_dat  ( dev_dat  ),
-        .i_pal         ( 1'b0     ), .o_fixrom_adr  (          ), .i_fixrom_dat ( 8'h00  ),
+        .i_pal         ( 1'b0     ), .o_fixrom_req ( ), .o_fixrom_adr  ( ), .i_fixrom_ack ( 1'b0 ), .i_fixrom_dat ( 32'h0 ),
         .o_vid_ce      (          ), .o_vid_de      (          ), .o_vid_hs   (          ),
         .o_vid_vs      (          ), .o_vid_r       (          ), .o_vid_g    (          ),
         .o_vid_b       (          ),
         .o_snd_ssg_tick (         ), .o_snd_ssg   (            ),
         .o_snd_adpcma_tick ( ), .o_snd_adpcma_l ( ), .o_snd_adpcma_r ( ),
-        .o_vrom_rd ( ), .o_vrom_adr ( ), .i_vrom_dat ( 8'h00 ),
+        .o_vrom_req ( ), .o_vrom_adr ( ), .i_vrom_ack ( 1'b0 ), .i_vrom_dat ( 8'h00 ),
         .o_snd_adpcmb_tick ( ), .o_snd_adpcmb_l ( ), .o_snd_adpcmb_r ( ),
         .o_snd_fm_tick ( ), .o_snd_fm_l ( ), .o_snd_fm_r ( ),
         .o_snd_tick ( ), .o_snd_l ( ), .o_snd_r ( ),
-        .o_vromb_rd ( ), .o_vromb_adr ( ), .i_vromb_dat ( 8'h00 ),
+        .o_vromb_req ( ), .o_vromb_adr ( ), .i_vromb_ack ( 1'b0 ), .i_vromb_dat ( 8'h00 ),
         .o_mon_line    (          ), .o_mon_hcnt    (          ), .o_mon_frame_start (  ),
         .o_mon_lspc_vblank (      ), .o_mon_lspc_timer (       ), .o_mon_auto_anim (    ),
         .i_mcard_dat   ( stub_dat(R_MCARD, dev_adr) ),
@@ -121,19 +122,21 @@ module ng_gate2_tb;
         .i_start_n     ( start_n  ), .i_select_n    ( select_n ), .i_status_a ( status_a ),
         .o_p1_out      ( p1_out   ), .o_p2_out      ( p2_out   ), .o_crdbank  ( crdbank  ),
         .o_sys_latch   ( sys_latch),
-        .o_mrom_rd     ( mrom_rd  ), .o_mrom_adr    ( mrom_adr ), .i_mrom_dat ( mrom_dat ),
+        .o_mrom_req    ( mrom_req ), .o_mrom_adr    ( mrom_adr ), .i_mrom_ack ( mrom_ack ),
+        .i_mrom_dat    ( mrom_dat ),
         .o_mon_snd_cmd_wr ( snd_cmd_wr ), .o_mon_snd_cmd ( snd_cmd  ),
         .o_zmon_adr    (          ), .o_zmon_rdat   (          ), .o_zmon_wdat (         ),
         .o_zmon_m1_n   (          ), .o_zmon_mreq_n (          ), .o_zmon_iorq_n (       ),
         .o_zmon_rd_n   (          ), .o_zmon_wr_n   (          ), .o_zmon_nmi_n (        ),
-        .o_zmon_int_n  (          ), .o_zmon_halt_n (          ), .o_zmon_reply (        ),
+        .o_zmon_int_n  (          ), .o_zmon_halt_n (          ),
+        .o_zmon_wait_n (          ), .o_zmon_reply (        ),
         .o_zmon_banks  (          ), .o_zmon_ym_flags (        ), .o_zmon_ym_tick (      ),
         .i_irq_vblank  ( irq_vblank ), .i_irq_timer ( irq_timer ),
         .o_mon_as_n    ( as_n     ), .o_mon_rd_wr_n ( rd_wr_n  ),
         .o_mon_uds_n   ( uds_n    ), .o_mon_lds_n   ( lds_n    ),
         .o_mon_adr     ( adr      ), .o_mon_fc      ( fc       ), .o_mon_dat ( dat ),
         .o_mon_dtack_n ( dtack_n  ), .o_mon_region  ( region   ),
-        .o_mon_pbank   (          ),
+        .o_mon_pbank   (          ), .o_mon_fix_late ( ), .o_mon_vrom_late ( ),
         .o_mon_bios_vec( bios_vec ), .o_mon_ipl_n   ( ipl_n    ), .o_mon_irq_pend ( irq_pend ),
         .o_mon_rst_n   ( sys_rst_n), .o_mon_wdog_fired ( wdog_fired ), .o_halted ( halted )
     );
@@ -142,6 +145,7 @@ module ng_gate2_tb;
     ng_rom_model #(.AW(19), .DW(8), .INIT_FILE("sw/out/ng_idle_z80.hex"), .PLUSARG("MROM"),
                    .PATTERN(1'b1)) u_mrom (
         .i_clk ( clk ), .i_adr ( mrom_adr ), .o_dat ( mrom_dat ));
+    always_ff @(posedge clk) mrom_ack <= mrom_req;    // M ROM: ack 1 clock after
 
     ng_rom_model #(.AW(16), .INIT_FILE("sw/out/ng_gate2.hex"), .PLUSARG("SROM")) u_srom (
         .i_clk ( clk ), .i_adr ( srom_adr ), .o_dat ( srom_dat ));

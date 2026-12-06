@@ -14,13 +14,15 @@
 //      and ng_palette's two banks (Gate 4); ng_fix's fix layer from the S ROM and
 //      ng_vout's colors and syncs (Gate 5); ng_snd_mix's stereo mix of the YM2610's
 //      FM, ADPCM-A, ADPCM-B and SSG (Gate 8); ng_cart's P ROM bank latch and request and
-//      acknowledge P ROM port (Gate 7). The P ROM, M ROM, S ROM and
-//      system ROM are read through synchronous ports (the bench supplies behavioral
-//      models; ng_cart replaces the cartridge ports at Gate 7). The memory card is a
+//      acknowledge P ROM port, ng_fix's request and acknowledge S ROM port, one tile
+//      row a request, ng_zmc's request and acknowledge M ROM port, which holds the
+//      Z80 in /WAIT until the byte comes, and the YM2610's request and acknowledge V ROM
+//      ports for ADPCM-A and ADPCM-B, whose outputs come late in each sample (Gate 7). The system ROM is read through a
+//      synchronous port (the bench supplies behavioral models). The memory card is a
 //      port, so a bench can stand in for it. i_irq_vblank and i_irq_timer add
 //      interrupt requests to the LSPC's (a board ties them low; the Gate 2 bench uses
-//      them). /BERR and bus arbitration are idle, and the Z80's /WAIT and /BUSRQ are
-//      never asserted.
+//      them). /BERR and bus arbitration are idle, and the Z80's /BUSRQ is never
+//      asserted.
 //
 //      Resets: i_rst_n is the board reset. The system reset, which the 68000, the map,
 //      ng_io, ng_irq, the Z80, ng_zmc, ng_ym2610 and ng_lspc take, is i_rst_n or the
@@ -89,15 +91,18 @@ module ng
     //------------------------------------------//---------------------------------------
     // M ROM (Z80 program, cartridge)           // Descriptions
     //------------------------------------------//---------------------------------------
-    output logic          o_mrom_rd,            // M ROM read cycle
-    output logic [18:0]   o_mrom_adr,           // M ROM byte address (512 KiB)
-    input  wire  [ 7:0]   i_mrom_dat,           // M ROM data, one clock after the address
+    output logic          o_mrom_req,           // Pulse: read the byte at o_mrom_adr
+    output logic [18:0]   o_mrom_adr,           // M ROM byte address (512 KiB), held
+    input  wire           i_mrom_ack,           // Pulse: byte ready, 1+ clocks after
+    input  wire  [ 7:0]   i_mrom_dat,           // M ROM byte, valid with i_mrom_ack
     //------------------------------------------//---------------------------------------
     // Video (ng_lspc, ng_palette)              // Descriptions
     //------------------------------------------//---------------------------------------
     input  wire           i_pal,                // Mode pin: 1 = 312 lines, latched at reset
-    output logic [16:0]   o_fixrom_adr,         // S ROM (fix tiles) byte address, 128 KiB
-    input  wire  [ 7:0]   i_fixrom_dat,         // S ROM byte, one clock after the address
+    output logic          o_fixrom_req,         // S ROM (fix tiles): read a tile row
+    output logic [14:0]   o_fixrom_adr,         // S ROM row: {tile, row}
+    input  wire           i_fixrom_ack,         // S ROM row ready, 1-29 clocks after
+    input  wire  [31:0]   i_fixrom_dat,         // The row's 4 bytes (see ng_fix)
     output logic          o_vid_ce,             // Pulse: the video outputs are a new pixel
     output logic          o_vid_de,             // Active picture
     output logic          o_vid_hs,             // Horizontal sync, active high
@@ -113,15 +118,17 @@ module ng
     output logic          o_snd_adpcma_tick,    // Pulse: an ADPCM-A sample (18.5 kHz)
     output logic signed [18:0] o_snd_adpcma_l,  // ADPCM-A left sum
     output logic signed [18:0] o_snd_adpcma_r,  // ADPCM-A right sum
-    output logic          o_vrom_rd,            // V ROM (ADPCM-A) read
-    output logic [23:0]   o_vrom_adr,           // V ROM byte address
-    input  wire  [ 7:0]   i_vrom_dat,           // V ROM byte, one clock after the address
+    output logic          o_vrom_req,           // V ROM (ADPCM-A): pulse, read a byte
+    output logic [23:0]   o_vrom_adr,           // V ROM byte address, held until the ack
+    input  wire           i_vrom_ack,           // Byte ready, 1-198 clocks after
+    input  wire  [ 7:0]   i_vrom_dat,           // V ROM byte, valid with i_vrom_ack
     output logic          o_snd_adpcmb_tick,    // Pulse: an ADPCM-B sample (55.5 kHz)
     output logic signed [15:0] o_snd_adpcmb_l,  // ADPCM-B left
     output logic signed [15:0] o_snd_adpcmb_r,  // ADPCM-B right
-    output logic          o_vromb_rd,           // ADPCM-B ROM read (the board may share
-    output logic [23:0]   o_vromb_adr,          // the V ROM); byte address
-    input  wire  [ 7:0]   i_vromb_dat,          // Its byte, one clock after the address
+    output logic          o_vromb_req,          // ADPCM-B ROM (the board may share the
+    output logic [23:0]   o_vromb_adr,          // V ROM): pulse, read the byte; held
+    input  wire           i_vromb_ack,          // Byte ready, 1-382 clocks after
+    input  wire  [ 7:0]   i_vromb_dat,          // Its byte, valid with i_vromb_ack
     output logic          o_snd_fm_tick,        // Pulse: an FM sample (55.5 kHz)
     output logic signed [17:0] o_snd_fm_l,      // FM left, the sum of its 4 channels
     output logic signed [17:0] o_snd_fm_r,      // FM right
@@ -147,6 +154,8 @@ module ng
     output logic [ 3:0]   o_mon_region,         // ng_cpu_map region code
     output logic          o_mon_bios_vec,       // Vector latch
     output logic [ 2:0]   o_mon_pbank,          // P ROM bank latch (ng_cart)
+    output logic          o_mon_fix_late,       // Pulse: an S ROM row came too late
+    output logic          o_mon_vrom_late,      // Pulse: an ADPCM sample's reads were late
     output logic [ 2:0]   o_mon_ipl_n,          // /IPL2-0
     output logic [ 3:1]   o_mon_irq_pend,       // Pending levels {3, 2, 1}
     output logic          o_mon_rst_n,          // System reset (board or watchdog)
@@ -170,6 +179,7 @@ module ng
     output logic          o_zmon_nmi_n,         // Z80 /NMI
     output logic          o_zmon_int_n,         // Z80 /INT (YM2610 /IRQ)
     output logic          o_zmon_halt_n,        // Z80 /HALT
+    output logic          o_zmon_wait_n,        // Z80 /WAIT (an M ROM read awaits its ack)
     output logic [ 7:0]   o_zmon_reply,         // Reply latch
     output logic [31:0]   o_zmon_banks,         // ng_zmc banks {3, 2, 1, 0}
     output logic [ 1:0]   o_zmon_ym_flags,      // YM2610 timer flags {B, A}
@@ -227,6 +237,9 @@ module ng
     wire          w_z_wr_n;                     // /WR
     wire          w_z_halt_n;                   // /HALT
     wire          w_z_nmi_n;                    // /NMI from ng_zmc
+    wire          w_z_wait_n;                   // /WAIT from ng_zmc (M ROM reads)
+    wire          w_adpcma_late;                // ADPCM-A missed its output time
+    wire          w_adpcmb_late;                // ADPCM-B missed its output time
     wire          w_z_int_n;                    // /INT from ng_ym2610
     wire  [10:0]  w_zram_adr;                   // Z80 RAM address
     wire          w_zram_wr;                    // Z80 RAM write pulse
@@ -281,6 +294,8 @@ module ng
     assign o_zmon_nmi_n   = w_z_nmi_n;
     assign o_zmon_int_n   = w_z_int_n;
     assign o_zmon_halt_n  = w_z_halt_n;
+    assign o_zmon_wait_n  = w_z_wait_n;
+    assign o_mon_vrom_late = w_adpcma_late | w_adpcmb_late;
     assign o_zmon_reply   = w_snd_reply;
 
     //-----------------------------------------------------------------------------------
@@ -489,7 +504,7 @@ module ng
         .i_clk              ( i_clk             ), // [I][1]  Master clock
         .i_rst_n            ( w_sys_rst_n       ), // [I][1]  System reset
         .i_ce               ( o_ce_z80          ), // [I][1]  Master / 6
-        .i_wait_n           ( 1'b1              ), // [I][1]  No wait states
+        .i_wait_n           ( w_z_wait_n        ), // [I][1]  ng_zmc: M ROM reads
         .i_int_n            ( w_z_int_n         ), // [I][1]  YM2610 /IRQ
         .i_nmi_n            ( w_z_nmi_n         ), // [I][1]  ng_zmc
         .i_busrq_n          ( 1'b1              ), // [I][1]  No other bus master
@@ -528,9 +543,11 @@ module ng
         //-----------------------------------------//------------------------------------
         // Memories and YM2610                     //
         //-----------------------------------------//------------------------------------
-        .o_mrom_rd          ( o_mrom_rd         ), // [O][1]  M ROM read
+        .o_mrom_req         ( o_mrom_req        ), // [O][1]  M ROM read request
         .o_mrom_adr         ( o_mrom_adr        ), // [O][19] M ROM byte address
+        .i_mrom_ack         ( i_mrom_ack        ), // [I][1]  M ROM byte ready
         .i_mrom_dat         ( i_mrom_dat        ), // [I][8]  M ROM data
+        .o_wait_n           ( w_z_wait_n        ), // [O][1]  /WAIT to the Z80
         .o_zram_adr         ( w_zram_adr        ), // [O][11] Z80 RAM address
         .o_zram_wr          ( w_zram_wr         ), // [O][1]  Z80 RAM write pulse
         .i_zram_dat         ( w_zram_dat        ), // [I][8]  Z80 RAM data
@@ -568,12 +585,16 @@ module ng
         .o_adpcma_tick      ( o_snd_adpcma_tick ), // [O][1]  ADPCM-A sample
         .o_adpcma_l         ( o_snd_adpcma_l    ), // [O][19] ADPCM-A left
         .o_adpcma_r         ( o_snd_adpcma_r    ), // [O][19] ADPCM-A right
-        .o_vrom_rd          ( o_vrom_rd         ), // [O][1]  V ROM read
+        .o_vrom_req         ( o_vrom_req        ), // [O][1]  V ROM read request
         .o_vrom_adr         ( o_vrom_adr        ), // [O][24] V ROM address
+        .i_vrom_ack         ( i_vrom_ack        ), // [I][1]  V ROM byte ready
         .i_vrom_dat         ( i_vrom_dat        ), // [I][8]  V ROM data
-        .o_vromb_rd         ( o_vromb_rd        ), // [O][1]  ADPCM-B ROM read
+        .o_adpcma_late      ( w_adpcma_late     ), // [O][1]  ADPCM-A sample late
+        .o_vromb_req        ( o_vromb_req       ), // [O][1]  ADPCM-B ROM read request
         .o_vromb_adr        ( o_vromb_adr       ), // [O][24] ADPCM-B ROM address
+        .i_vromb_ack        ( i_vromb_ack       ), // [I][1]  ADPCM-B ROM byte ready
         .i_vromb_dat        ( i_vromb_dat       ), // [I][8]  ADPCM-B ROM data
+        .o_adpcmb_late      ( w_adpcmb_late     ), // [O][1]  ADPCM-B sample late
         .o_adpcmb_tick      ( o_snd_adpcmb_tick ), // [O][1]  ADPCM-B sample
         .o_adpcmb_l         ( o_snd_adpcmb_l    ), // [O][16] ADPCM-B left
         .o_adpcmb_r         ( o_snd_adpcmb_r    ), // [O][16] ADPCM-B right
@@ -662,11 +683,14 @@ module ng
         .i_line             ( o_mon_line        ), // [I][9]  Line counter
         .o_vr_adr           ( w_vr_adr          ), // [O][16] VRAM read address
         .i_vr_dat           ( w_vr_dat          ), // [I][16] VRAM read data
-        .o_srom_adr         ( o_fixrom_adr      ), // [O][17] S ROM address
-        .i_srom_dat         ( i_fixrom_dat      ), // [I][8]  S ROM data
+        .o_srom_req         ( o_fixrom_req      ), // [O][1]  S ROM row request
+        .o_srom_adr         ( o_fixrom_adr      ), // [O][15] S ROM row: {tile, row}
+        .i_srom_ack         ( i_fixrom_ack      ), // [I][1]  S ROM row ready
+        .i_srom_dat         ( i_fixrom_dat      ), // [I][32] S ROM row bytes
         .o_de               ( w_fix_de          ), // [O][1]  Active pixel
         .o_opaque           ( w_fix_opaque      ), // [O][1]  Opaque fix pixel
-        .o_idx              ( w_fix_idx         )); // [O][8]  {palette, color}
+        .o_idx              ( w_fix_idx         ), // [O][8]  {palette, color}
+        .o_late             ( o_mon_fix_late    )); // [O][1]  Row too late
 
     ng_vout u_ng_vout                              //------------------------------------
     (   //-----------------------------------------//------------------------------------

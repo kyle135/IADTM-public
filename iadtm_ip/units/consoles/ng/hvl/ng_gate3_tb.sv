@@ -7,6 +7,11 @@
 //  checks:
 //    g3_mrom         every Z80 M ROM read: the M ROM address the bank model gives, and
 //                    the byte the Z80 receives
+//    g3_mrom_port    the M ROM port (Gate 7) under random acknowledge latency: one
+//                    request at a time, /WAIT low exactly from each request to its
+//                    acknowledge, and each read stretched by exactly the Z80 clocks its
+//                    latency needs (none within 4 clocks); every latency 1-MROM_MAX_LAT
+//                    seen, at least 10000 requests and 1000 stretched reads
 //    g3_zram         every Z80 RAM read returns what the Z80 last wrote there
 //    g3_banks        ng_zmc's banks against the model, every clock; every window moved,
 //                    through both IN A,(n) and IN r,(C) bank bytes and port mirrors
@@ -24,6 +29,9 @@
 //                    other tests
 //    g3_adpcmb       in test 10 (Gate 8) ADPCM-B reads its ROM bytes $000000-$0000FF once
 //                    each, in order, and its output is not all 0; no reads elsewhere
+//    g3_vrom_port    the V ROM ports (Gate 7) answer ADPCM-A after a random 1-198 clocks
+//                    and ADPCM-B after 1-382, their budgets: one read at a time on each,
+//                    and no sample late
 //    g3_fm           in test 11 (Gate 8) FM samples come every 432 master clocks, the
 //                    left output (port B's channel 5) and the right (port A's channel 1)
 //                    are each nonzero in at least 300 samples, and both are 0 again
@@ -66,12 +74,14 @@ module ng_gate3_tb;
     //-----------------------------------------------------------------------------------
     logic        clk = 1'b0;
     logic        rst_n = 1'b0;
-    logic        prom_rd, srom_rd, mrom_rd;
+    logic        prom_rd, srom_rd, mrom_req;
     logic [23:1] prom_adr;
     logic [16:1] srom_adr;
     logic [18:0] mrom_adr;
+    logic        mrom_ack = 1'b0;
     logic [15:0] prom_dat, srom_dat;
-    logic [ 7:0] mrom_dat;
+    logic [ 7:0] mrom_dat, mrom_q, mrom_junk = 8'h00;
+    logic        ce_z80, z_wait_n;
     logic [ 4:0] dev_sel;
     logic        dev_rd, dev_wr;
     logic [21:1] dev_adr;
@@ -88,16 +98,16 @@ module ng_gate3_tb;
     logic [ 1:0] ym_flags;
     logic        ssg_tick;
     logic [15:0] ssg_out;
-    logic        a_tick, vrom_rd;
+    logic        a_tick, vrom_req, vrom_ack = 1'b0, vrom_late;
     logic signed [18:0] a_l, a_r;
     logic [23:0] vrom_adr;
-    logic [ 7:0] vrom_dat;
-    logic        b_tick, vromb_rd;
+    logic [ 7:0] vrom_dat, vrom_q, vrom_junk = 8'h00;
+    logic        b_tick, vromb_req, vromb_ack = 1'b0;
     logic signed [15:0] b_l, b_r;
     logic        fm_tick;
     logic signed [17:0] fm_l, fm_r;
     logic [23:0] vromb_adr;
-    logic [ 7:0] vromb_dat;
+    logic [ 7:0] vromb_dat, vromb_q;
     logic        ym_tick;
     logic        snd_tick;
     logic signed [15:0] snd_l, snd_r;
@@ -111,7 +121,7 @@ module ng_gate3_tb;
 
     ng dut (
         .i_clk         ( clk      ), .i_rst_n       ( rst_n    ),
-        .o_ce_ym       (          ), .o_ce_pix      (          ), .o_ce_z80 (        ),
+        .o_ce_ym       (          ), .o_ce_pix      (          ), .o_ce_z80 ( ce_z80 ),
         .i_romwait     ( 1'b0     ), .i_pwait       ( 2'd0     ),
         .o_prom_rd     ( prom_rd  ), .o_prom_adr    ( prom_adr ), .i_prom_dat ( prom_dat ),
         .o_prom_req    ( prom_req ), .i_prom_ack    ( prom_ack ),
@@ -119,15 +129,17 @@ module ng_gate3_tb;
         .o_srom_rd     ( srom_rd  ), .o_srom_adr    ( srom_adr ), .i_srom_dat ( srom_dat ),
         .o_dev_sel     ( dev_sel  ), .o_dev_rd      ( dev_rd   ), .o_dev_wr   ( dev_wr   ),
         .o_dev_adr     ( dev_adr  ), .o_dev_be      (          ), .o_dev_dat  (          ),
-        .i_pal         ( 1'b0     ), .o_fixrom_adr  (          ), .i_fixrom_dat ( 8'h00  ),
+        .i_pal         ( 1'b0     ), .o_fixrom_req ( ), .o_fixrom_adr  ( ), .i_fixrom_ack ( 1'b0 ), .i_fixrom_dat ( 32'h0 ),
         .o_vid_ce      (          ), .o_vid_de      (          ), .o_vid_hs   (          ),
         .o_vid_vs      (          ), .o_vid_r       (          ), .o_vid_g    (          ),
         .o_vid_b       (          ),
         .o_snd_ssg_tick ( ssg_tick ), .o_snd_ssg  ( ssg_out    ),
         .o_snd_adpcma_tick ( a_tick ), .o_snd_adpcma_l ( a_l ), .o_snd_adpcma_r ( a_r ),
-        .o_vrom_rd ( vrom_rd ), .o_vrom_adr ( vrom_adr ), .i_vrom_dat ( vrom_dat ),
+        .o_vrom_req ( vrom_req ), .o_vrom_adr ( vrom_adr ), .i_vrom_ack ( vrom_ack ),
+        .i_vrom_dat ( vrom_dat ),
         .o_snd_adpcmb_tick ( b_tick ), .o_snd_adpcmb_l ( b_l ), .o_snd_adpcmb_r ( b_r ),
-        .o_vromb_rd ( vromb_rd ), .o_vromb_adr ( vromb_adr ), .i_vromb_dat ( vromb_dat ),
+        .o_vromb_req ( vromb_req ), .o_vromb_adr ( vromb_adr ), .i_vromb_ack ( vromb_ack ),
+        .i_vromb_dat ( vromb_dat ),
         .o_snd_fm_tick ( fm_tick ), .o_snd_fm_l ( fm_l ), .o_snd_fm_r ( fm_r ),
         .o_snd_tick ( snd_tick ), .o_snd_l ( snd_l ), .o_snd_r ( snd_r ),
         .o_mon_line    (          ), .o_mon_hcnt    (          ), .o_mon_frame_start (  ),
@@ -137,35 +149,38 @@ module ng_gate3_tb;
         .i_start_n     ( 2'b11    ), .i_select_n    ( 2'b11    ), .i_status_a ( 8'hFF    ),
         .o_p1_out      (          ), .o_p2_out      (          ), .o_crdbank  (          ),
         .o_sys_latch   (          ),
-        .o_mrom_rd     ( mrom_rd  ), .o_mrom_adr    ( mrom_adr ), .i_mrom_dat ( mrom_dat ),
+        .o_mrom_req    ( mrom_req ), .o_mrom_adr    ( mrom_adr ), .i_mrom_ack ( mrom_ack ),
+        .i_mrom_dat    ( mrom_dat ),
         .i_irq_vblank  ( 1'b0     ), .i_irq_timer   ( 1'b0     ),
         .o_mon_as_n    ( as_n     ), .o_mon_rd_wr_n ( rd_wr_n  ),
         .o_mon_uds_n   ( uds_n    ), .o_mon_lds_n   ( lds_n    ),
         .o_mon_adr     ( adr      ), .o_mon_fc      ( fc       ), .o_mon_dat ( dat ),
         .o_mon_dtack_n (          ), .o_mon_region  (          ),
-        .o_mon_pbank   (          ),
+        .o_mon_pbank   (          ), .o_mon_fix_late ( ),
+        .o_mon_vrom_late ( vrom_late ),
         .o_mon_bios_vec(          ), .o_mon_ipl_n   (          ), .o_mon_irq_pend (      ),
         .o_mon_rst_n   (          ), .o_mon_wdog_fired (       ),
         .o_mon_snd_cmd_wr ( snd_cmd_wr ), .o_mon_snd_cmd ( snd_cmd ),
         .o_zmon_adr    ( z_adr    ), .o_zmon_rdat   ( z_rdat   ), .o_zmon_wdat ( z_wdat  ),
         .o_zmon_m1_n   ( z_m1_n   ), .o_zmon_mreq_n ( z_mreq_n ), .o_zmon_iorq_n ( z_iorq_n ),
         .o_zmon_rd_n   ( z_rd_n   ), .o_zmon_wr_n   ( z_wr_n   ), .o_zmon_nmi_n ( z_nmi_n ),
-        .o_zmon_int_n  ( z_int_n  ), .o_zmon_halt_n ( z_halt_n ), .o_zmon_reply ( z_reply ),
+        .o_zmon_int_n  ( z_int_n  ), .o_zmon_halt_n ( z_halt_n ),
+        .o_zmon_wait_n ( z_wait_n ), .o_zmon_reply ( z_reply ),
         .o_zmon_banks  ( z_banks  ), .o_zmon_ym_flags ( ym_flags ), .o_zmon_ym_tick ( ym_tick ),
         .o_halted      ( halted   )
     );
 
     ng_rom_model #(.AW(18), .DW(8), .PLUSARG("VROMB"), .PATTERN(1'b1)) u_vromb (
-        .i_clk ( clk ), .i_adr ( vromb_adr[17:0] ), .o_dat ( vromb_dat ));
+        .i_clk ( clk ), .i_adr ( vromb_adr[17:0] ), .o_dat ( vromb_q ));
     ng_rom_model #(.AW(18), .DW(8), .PLUSARG("VROM"), .PATTERN(1'b1)) u_vrom (
-        .i_clk ( clk ), .i_adr ( vrom_adr[17:0] ), .o_dat ( vrom_dat ));
+        .i_clk ( clk ), .i_adr ( vrom_adr[17:0] ), .o_dat ( vrom_q ));
     ng_rom_model #(.AW(16), .INIT_FILE("sw/out/ng_gate3.hex"), .PLUSARG("SROM")) u_srom (
         .i_clk ( clk ), .i_adr ( srom_adr ), .o_dat ( srom_dat ));
     ng_rom_model #(.AW(20), .PLUSARG("PROM"), .PATTERN(1'b1)) u_prom (
         .i_clk ( clk ), .i_adr ( prom_adr[20:1] ), .o_dat ( prom_dat ));
     ng_rom_model #(.AW(19), .DW(8), .INIT_FILE("sw/out/ng_gate3_z80.hex"), .PLUSARG("MROM"),
                    .PATTERN(1'b1)) u_mrom (
-        .i_clk ( clk ), .i_adr ( mrom_adr ), .o_dat ( mrom_dat ));
+        .i_clk ( clk ), .i_adr ( mrom_adr ), .o_dat ( mrom_q ));
 
     //-----------------------------------------------------------------------------------
     // Model and bookkeeping
@@ -194,6 +209,69 @@ module ng_gate3_tb;
                                         name, msg, $time, test_id, TEST_NAME[test_id]);
         end
     endtask
+
+    // Questa 2021.1 with +acc can give X/Z bits for a size cast applied straight to
+    // $urandom (or $urandom_range); a cast of this wrapper's result is safe.
+    function automatic logic [31:0] urand();
+        return $urandom;
+    endfunction
+
+    //-----------------------------------------------------------------------------------
+    // M ROM port: each request is acknowledged a random 1 to MROM_MAX_LAT clocks later
+    // (+MROM_MAX_LAT=<n>, default 16), half of them within the 4 clocks that cost the
+    // Z80 no time; the data bus carries junk except in the acknowledge clock. g3_mrom_port
+    // checks /WAIT every clock (low from the request to the acknowledge, high otherwise)
+    // and counts the Z80 clock enables that see it low in each read: ceil((L - 4) / 6)
+    // for latency L > 4, none for L <= 4.
+    //-----------------------------------------------------------------------------------
+    localparam int MROM_FREE = 4;
+    int          mrom_max_lat = 16;
+    int          mrom_lat = 0, mrom_left = 0, mrom_waits = 0;
+    int          n_mrom_req = 0, n_mrom_waited = 0, n_mrom_wait_clk = 0;
+    bit          mrom_lat_seen [1:64];
+
+    assign mrom_dat = mrom_ack ? mrom_q : mrom_junk;
+
+    function automatic int mrom_want_waits(input int lat);
+        return (lat <= MROM_FREE) ? 0 : (lat - MROM_FREE + 5) / 6;
+    endfunction
+
+    task automatic mrom_close;
+        if (mrom_lat != 0)
+            check(mrom_waits == mrom_want_waits(mrom_lat), "g3_mrom_port",
+                  $sformatf("latency %0d: the Z80 waited %0d clocks, want %0d", mrom_lat,
+                            mrom_waits, mrom_want_waits(mrom_lat)));
+        if (mrom_waits != 0) n_mrom_waited++;
+        n_mrom_wait_clk += mrom_waits;
+        mrom_lat = 0; mrom_waits = 0;
+    endtask
+
+    always @(posedge clk) begin : MROM_PORT
+        bit ack_next;
+        ack_next = 1'b0;
+        mrom_junk <= 8'(urand());
+        if (!rst_n) begin
+            mrom_left = 0; mrom_lat = 0; mrom_waits = 0;
+        end else begin
+            check(z_wait_n == !(mrom_req || mrom_left != 0 || mrom_ack), "g3_mrom_port",
+                  $sformatf("/WAIT %0d, request %0d, %0d clocks to the acknowledge", z_wait_n,
+                            mrom_req, mrom_left));
+            if (ce_z80 && !z_wait_n) mrom_waits++;
+            if (mrom_req) begin
+                check(mrom_left == 0, "g3_mrom_port", "a request before the last one's acknowledge");
+                mrom_close();
+                mrom_lat  = 1 + int'(urand() % ((urand() % 2) ? MROM_FREE : mrom_max_lat));
+                mrom_left = mrom_lat;
+                mrom_lat_seen[mrom_lat] = 1;
+                n_mrom_req++;
+            end
+            if (mrom_left != 0) begin
+                mrom_left--;
+                ack_next = (mrom_left == 0);
+            end
+        end
+        mrom_ack <= ack_next;
+    end : MROM_PORT
 
     function automatic int ref_mrom(input int z);
         if (z < 'h8000)      return z;
@@ -263,7 +341,7 @@ module ng_gate3_tb;
             if (mem_rd && !p_mem_rd) begin
                 c_zadr = z_adr;
                 if (z_adr < 16'hF800) begin
-                    check(mrom_adr == 19'(ref_mrom(int'(z_adr))) && mrom_rd, "g3_mrom",
+                    check(mrom_adr == 19'(ref_mrom(int'(z_adr))), "g3_mrom",
                           $sformatf("Z80 $%04h: M ROM $%05h, want $%05h", z_adr, mrom_adr,
                                     ref_mrom(int'(z_adr))));
                 end
@@ -369,9 +447,52 @@ module ng_gate3_tb;
     //-----------------------------------------------------------------------------------
     int n_vrom_rd = 0, n_adpcma_nz = 0;
 
+    //-----------------------------------------------------------------------------------
+    // V ROM ports (Gate 7): ADPCM-A's reads answered a random 1-198 clocks later and
+    // ADPCM-B's 1-382 (their budgets), junk on the data buses otherwise; g3_vrom_port
+    // checks one read at a time on each port and no late sample.
+    //-----------------------------------------------------------------------------------
+    int          vrom_left = 0, vromb_left = 0, n_vrom_late = 0, n_vrom_wait = 0;
+
+    assign vrom_dat  = vrom_ack  ? vrom_q  : vrom_junk;
+    assign vromb_dat = vromb_ack ? vromb_q : ~vrom_junk;
+
+    // Each acknowledge is one nonblocking assignment a clock, of a value worked out with
+    // blocking ones: Questa 2021.1 was seen to drop a 1 assigned after a default 0 to
+    // the same variable in the same process and clock.
+    always @(posedge clk) begin : VROM_PORTS
+        bit a_next, b_next;
+        a_next = 1'b0;
+        b_next = 1'b0;
+        vrom_junk <= 8'(urand());
+        if (rst_n) begin
+            if (vrom_late) n_vrom_late++;
+            if (vrom_req) begin
+                check(vrom_left == 0, "g3_vrom_port", "a V ROM read before the last acknowledge");
+                vrom_left = 1 + int'(urand() % 198);
+                n_vrom_wait += vrom_left;
+            end
+            if (vromb_req) begin
+                check(vromb_left == 0, "g3_vrom_port", "an ADPCM-B read before the last acknowledge");
+                vromb_left = 1 + int'(urand() % 382);
+                n_vrom_wait += vromb_left;
+            end
+            if (vrom_left != 0) begin
+                vrom_left--;
+                a_next = (vrom_left == 0);
+            end
+            if (vromb_left != 0) begin
+                vromb_left--;
+                b_next = (vromb_left == 0);
+            end
+        end
+        vrom_ack  <= a_next;
+        vromb_ack <= b_next;
+    end : VROM_PORTS
+
     always @(negedge clk) begin : ADPCMA_MONITOR
         if (rst_n) begin
-            if (vrom_rd) begin
+            if (vrom_req) begin
                 check(test_id == TEST_ADPCMA, "g3_adpcma", "a V ROM read outside test 9");
                 check(vrom_adr == 24'(n_vrom_rd), "g3_adpcma",
                       $sformatf("V ROM read $%06h, want $%06h", vrom_adr, n_vrom_rd));
@@ -388,7 +509,7 @@ module ng_gate3_tb;
 
     always @(negedge clk) begin : ADPCMB_MONITOR
         if (rst_n) begin
-            if (vromb_rd) begin
+            if (vromb_req) begin
                 check(test_id == TEST_ADPCMB, "g3_adpcmb", "an ADPCM-B ROM read outside test 10");
                 check(vromb_adr == 24'(n_vromb_rd), "g3_adpcmb",
                       $sformatf("ADPCM-B ROM read $%06h, want $%06h", vromb_adr, n_vromb_rd));
@@ -528,6 +649,8 @@ module ng_gate3_tb;
     //-----------------------------------------------------------------------------------
     initial begin : RUN
         int clocks;
+        void'($value$plusargs("MROM_MAX_LAT=%d", mrom_max_lat));
+        if (mrom_max_lat < 1 || mrom_max_lat > 64) $fatal(1, "[ng_gate3_tb] MROM_MAX_LAT must be 1-64");
         repeat (8) @(negedge clk);
         rst_n = 1'b1;
         clocks = 0;
@@ -541,6 +664,17 @@ module ng_gate3_tb;
         if (passed) $display("[ng_gate3_tb] check g3_pass_pc: PASS_PC fetched after test %0d, %0d clocks",
                              test_id, clocks);
         $display("[ng_gate3_tb] check g3_mrom: %0d M ROM reads", n_mrom);
+        mrom_close();
+        begin
+            int n_seen;
+            n_seen = 0;
+            for (int l = 1; l <= mrom_max_lat; l++) n_seen += mrom_lat_seen[l];
+            $display("[ng_gate3_tb] check g3_mrom_port: %0d requests, %0d of %0d latencies seen, %0d reads waited %0d Z80 clocks",
+                     n_mrom_req, n_seen, mrom_max_lat, n_mrom_waited, n_mrom_wait_clk);
+            check(n_seen == mrom_max_lat && n_mrom_req >= 10000 &&
+                  (mrom_max_lat <= MROM_FREE || n_mrom_waited >= 1000), "g3_mrom_port",
+                  "too few requests, latencies or waited reads");
+        end
         $display("[ng_gate3_tb] check g3_zram: %0d RAM reads of written bytes", n_zram);
         $display("[ng_gate3_tb] check g3_banks: selects per window %0d %0d %0d %0d, %0d through a port mirror",
                  n_sel[0], n_sel[1], n_sel[2], n_sel[3], n_sel_mirror);
@@ -558,6 +692,9 @@ module ng_gate3_tb;
         $display("[ng_gate3_tb] check g3_adpcma: %0d V ROM reads in order, %0d nonzero samples",
                  n_vrom_rd, n_adpcma_nz);
         check(n_vrom_rd == 256 && n_adpcma_nz > 100, "g3_adpcma", "V ROM reads or output missing");
+        $display("[ng_gate3_tb] check g3_vrom_port: %0d reads, %0d clocks of latency in all, %0d late samples",
+                 n_vrom_rd + n_vromb_rd, n_vrom_wait, n_vrom_late);
+        check(n_vrom_late == 0, "g3_vrom_port", "late ADPCM samples");
         $display("[ng_gate3_tb] check g3_adpcmb: %0d ROM reads in order, %0d nonzero samples",
                  n_vromb_rd, n_adpcmb_nz);
         check(n_vromb_rd == 256 && n_adpcmb_nz > 100, "g3_adpcmb", "ROM reads or output missing");
@@ -579,7 +716,7 @@ module ng_gate3_tb;
             check(n_mix_nz[i] >= 100, "g3_mix", $sformatf("%0d nonzero samples in test %0d", n_mix_nz[i], i));
         check(n_mix > 1000, "g3_mix", "too few mixed samples");
         if (failures != 0) $fatal(1, "[ng_gate3_tb] FAIL: %0d check(s) failed", failures);
-        $display("[ng_gate3_tb] PASS: g3_mrom, g3_zram, g3_banks, g3_latches, g3_nmi, g3_irq, g3_ssg, g3_adpcma, g3_adpcmb, g3_fm, g3_mix, g3_pass_pc, rom tests 1-12");
+        $display("[ng_gate3_tb] PASS: g3_mrom, g3_mrom_port, g3_zram, g3_banks, g3_latches, g3_nmi, g3_irq, g3_ssg, g3_adpcma, g3_adpcmb, g3_vrom_port, g3_fm, g3_mix, g3_pass_pc, rom tests 1-12");
         $finish;
     end : RUN
 

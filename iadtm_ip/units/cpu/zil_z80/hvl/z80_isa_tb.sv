@@ -13,13 +13,22 @@
 //   CE_DIV sets the clock-enable rate: 1 holds i_ce high, and 6 runs the core on
 //   one clock in six, as the Neo Geo does. Every case must give the same result.
 //
+//   WAIT_MAX > 0 makes the memory and I/O slow: each bus cycle (opcode fetch,
+//   memory, I/O, interrupt acknowledge) holds /WAIT low for 0 to WAIT_MAX enabled
+//   clocks from its start, chosen at random. Until then a read returns a garbage
+//   byte and a write is not done; the address, and a write's data, must not change
+//   during the cycle (wait_errors). Every case must still give the same result, so
+//   the core takes data only after /WAIT and holds the bus while it waits.
+//
 //   Not covered: undocumented opcodes and T-state counts.
 //------------------------------------------------------------------------------
 `timescale 1ns / 1ps
 `default_nettype wire
 module z80_isa_tb;
 
-    parameter int CE_DIV = 1;
+    parameter int CE_DIV   = 1;
+    parameter int WAIT_MAX = 0;                 // 0: no wait states
+    localparam int SLOW    = WAIT_MAX + 1;      // Run-time scale for waits
 
     localparam int TIMEOUT_CYCLES = 8000;
     localparam int IO_LOG_DEPTH   = 8;
@@ -58,12 +67,72 @@ module z80_isa_tb;
         ce       = (ce_count == 0);
     end
 
-    assign dat_i = (!iorq_n && !m1_n) ? int_vector :
+    //--------------------------------------------------------------------------
+    // Slow memory (WAIT_MAX > 0): /WAIT from the start of each bus cycle until it
+    // is ready; garbage before that; the cycle's address and write data held, and
+    // no cycle may end at an enable that saw /WAIT low. State changes are
+    // nonblocking, so the Z80 samples /WAIT as it was before the edge.
+    //--------------------------------------------------------------------------
+    logic        wait_n;
+    logic        cyc_q = 1'b0;                  // A bus cycle was active at the last enable
+    int          cyc_age = 0;                   // Enabled clocks since it started
+    int          cyc_need = 0;                  // ... it needs before it is ready
+    logic [15:0] cyc_adr;
+    logic [7:0]  cyc_wdat, garbage = 8'h00;
+    logic        cyc_wait_n_q = 1'b1;           // /WAIT at the cycle's last enable
+    int          wait_errors = 0, wait_ticks = 0, wait_cycles = 0;
+    wire         cyc_now = (!mreq_n && (!rd_n || !wr_n)) || (!iorq_n && (!rd_n || !wr_n || !m1_n));
+    wire         ready   = (WAIT_MAX == 0) || (cyc_q && cyc_age >= cyc_need);
+
+    assign wait_n = !(cyc_now && !ready);
+
+    always @(posedge clk) begin : SLOW_MEMORY
+        if (!rst_n) begin
+            cyc_q        <= 1'b0;
+            cyc_wait_n_q <= 1'b1;
+        end else if (ce) begin
+            if (cyc_q && !cyc_now && !cyc_wait_n_q) begin
+                wait_errors++;
+                if (wait_errors < 10) $display("  FAIL %s: the cycle at %04x ended while /WAIT was low",
+                                               test_name, cyc_adr);
+            end
+            if (cyc_now && !cyc_q) begin            // A new cycle
+                int need;
+                need      = (WAIT_MAX == 0) ? 0 : $urandom_range(0, WAIT_MAX);
+                cyc_need <= need;
+                cyc_age  <= 1;
+                cyc_adr  <= adr;
+                cyc_wdat <= dat_o;
+                garbage  <= $urandom_range(0, 255);
+                if (need > 0) wait_cycles++;
+            end else if (cyc_now) begin
+                if (adr !== cyc_adr) begin
+                    wait_errors++;
+                    if (wait_errors < 10) $display("  FAIL %s: address %04x changed to %04x in a cycle",
+                                                   test_name, cyc_adr, adr);
+                end
+                if (!wr_n && dat_o !== cyc_wdat) begin
+                    wait_errors++;
+                    if (wait_errors < 10) $display("  FAIL %s: write data %02x changed to %02x at %04x",
+                                                   test_name, cyc_wdat, dat_o, adr);
+                end
+            end
+            if (cyc_now) begin
+                if (cyc_q) cyc_age <= cyc_age + 1;
+                cyc_wait_n_q <= wait_n;
+                if (!wait_n) wait_ticks++;
+            end
+            cyc_q <= cyc_now;
+        end
+    end : SLOW_MEMORY
+
+    assign dat_i = !ready              ? garbage :
+                   (!iorq_n && !m1_n) ? int_vector :
                    (!iorq_n)          ? IO_READ_VALUE :
                                         mem[adr];
 
     always @(posedge clk) begin
-        if (ce && !mreq_n && !wr_n)
+        if (ce && !mreq_n && !wr_n && ready)
             mem[adr] = dat_o;
         if (ce) begin
             if (!iorq_n && (!rd_n || !wr_n)) begin
@@ -87,7 +156,7 @@ module z80_isa_tb;
         .i_clk     ( clk     ),
         .i_rst_n   ( rst_n   ),
         .i_ce      ( ce      ),
-        .i_wait_n  ( 1'b1    ),
+        .i_wait_n  ( wait_n  ),
         .i_int_n   ( int_n   ),
         .i_nmi_n   ( nmi_n   ),
         .i_busrq_n ( 1'b1    ),
@@ -163,7 +232,7 @@ module z80_isa_tb;
     task automatic run();
         int cycles = 0;
         release_reset();
-        while (halt_n && (cycles < TIMEOUT_CYCLES * CE_DIV)) begin
+        while (halt_n && (cycles < TIMEOUT_CYCLES * CE_DIV * SLOW)) begin
             @(negedge clk);
             cycles = cycles + 1;
         end
@@ -176,7 +245,7 @@ module z80_isa_tb;
     endtask
 
     task automatic run_cycles(input int cycles);
-        repeat (cycles * CE_DIV) @(negedge clk);
+        repeat (cycles * CE_DIV * SLOW) @(negedge clk);
     endtask
 
     task automatic ck8(input string label, input logic [7:0] actual, input logic [7:0] expected);
@@ -230,7 +299,50 @@ module z80_isa_tb;
         end
     endtask
 
+    // Interrupts at random master-clock phases while the program runs a loop of memory,
+    // I/O and fetch cycles: `shots` requests, each 150-300 Z80 clocks (times the wait
+    // scale) after the last. An NMI is a short low pulse; /INT is held low until the
+    // Z80 acknowledges it. The program halts once its handler has counted them all.
+    task automatic irq_shots(input bit nmi, input int shots);
+        int cycles = 0;
+        release_reset();
+        for (int k = 0; k < shots; k++) begin
+            repeat ($urandom_range(150 * CE_DIV * SLOW, 300 * CE_DIV * SLOW)) @(negedge clk);
+            if (nmi) begin
+                nmi_n = 1'b0;
+                repeat (2 * CE_DIV) @(negedge clk);
+                nmi_n = 1'b1;
+            end else begin
+                int wait_ack;
+                wait_ack = 0;
+                int_n = 1'b0;
+                while ((iorq_n || m1_n) && wait_ack < TIMEOUT_CYCLES * CE_DIV * SLOW) begin
+                    @(negedge clk);
+                    wait_ack++;
+                end
+                int_n = 1'b1;
+                if (wait_ack >= TIMEOUT_CYCLES * CE_DIV * SLOW) begin
+                    $display("  FAIL %s: interrupt %0d never acknowledged", test_name, k);
+                    test_errors = test_errors + 1;
+                    break;
+                end
+            end
+        end
+        while (halt_n && (cycles < TIMEOUT_CYCLES * CE_DIV * SLOW)) begin
+            @(negedge clk);
+            cycles = cycles + 1;
+        end
+        if (halt_n) begin
+            $display("  FAIL %s: no HALT within %0d cycles of the last request (PC=%04x)",
+                     test_name, TIMEOUT_CYCLES, dut.r_pc_q);
+            test_errors = test_errors + 1;
+        end
+        repeat (8 * CE_DIV) @(negedge clk);
+    endtask
+
     task automatic finish_test();
+        test_errors = test_errors + wait_errors;
+        wait_errors = 0;
         if (test_errors == 0) tests_passed = tests_passed + 1;
         else                  tests_failed = tests_failed + 1;
     endtask
@@ -465,6 +577,7 @@ module z80_isa_tb;
     // Test sequence
     //--------------------------------------------------------------------------
     initial begin
+        void'($urandom(32'h5A80_0000 + WAIT_MAX));
         foreach (mem[i]) mem[i] = 8'h00;
 
         //----------------------------------------------------------------------
@@ -1260,8 +1373,36 @@ module z80_isa_tb;
         ck16("SP", sp, 16'h4000);
         finish_test();
 
-        $display("[z80_isa_tb] CE_DIV=%0d: %0d passed, %0d failed",
-                 CE_DIV, tests_passed, tests_failed);
+        // The loop: (2000) and DE count passes; it ends when the handler's count at
+        // 2001 (NMI) or 2002 (INT) reaches 40. A request that cut a bus cycle short, was
+        // lost, or returned to the wrong place breaks a count or the stack.
+        start("NMI at random bus phases");
+        load(16'h0000, "31 00 40 11 00 00 3A 00 20 3C 32 00 20 13 D3 10 DB 11 3A 01 20 FE 28 20 ED 76");
+        load(16'h0066, "F5 3A 01 20 3C 32 01 20 F1 ED 45");
+        irq_shots(1'b1, 40);
+        ckm(16'h2001, 8'd40);
+        ck8("E", de[7:0], mem[16'h2000]);
+        ck16("SP", sp, 16'h4000);
+        finish_test();
+
+        start("INT in IM 1 at random bus phases");
+        load(16'h0000, "31 00 40 ED 56 FB 11 00 00 3A 00 20 3C 32 00 20 13 D3 10 DB 11 3A 02 20 FE 28 20 ED 76");
+        load(16'h0038, "F5 3A 02 20 3C 32 02 20 F1 FB ED 4D");
+        irq_shots(1'b0, 40);
+        ckm(16'h2002, 8'd40);
+        ck8("E", de[7:0], mem[16'h2000]);
+        ck16("SP", sp, 16'h4000);
+        finish_test();
+
+        $display("[z80_isa_tb] CE_DIV=%0d WAIT_MAX=%0d: %0d passed, %0d failed",
+                 CE_DIV, WAIT_MAX, tests_passed, tests_failed);
+        if (WAIT_MAX > 0) begin
+            $display("[z80_isa_tb] %0d bus cycles waited, %0d wait clocks", wait_cycles, wait_ticks);
+            if (wait_cycles < 1000) begin
+                $display("  FAIL: too few bus cycles with wait states");
+                tests_failed = tests_failed + 1;
+            end
+        end
         if (tests_failed != 0)
             $fatal(1, "[z80_isa_tb] FAIL");
         $display("[z80_isa_tb] PASS");

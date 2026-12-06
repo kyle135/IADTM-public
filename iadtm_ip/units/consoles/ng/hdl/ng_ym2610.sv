@@ -81,15 +81,19 @@ module ng_ym2610
     //------------------------------------------//---------------------------------------
     // V ROM (ADPCM-A)                          // Descriptions
     //------------------------------------------//---------------------------------------
-    output logic          o_vrom_rd,            // A read this clock
-    output logic [23:0]   o_vrom_adr,           // Byte address
-    input  wire  [ 7:0]   i_vrom_dat,           // Byte, one clock after the address
+    output logic          o_vrom_req,           // Pulse: read the byte at o_vrom_adr
+    output logic [23:0]   o_vrom_adr,           // Byte address, held until the ack
+    input  wire           i_vrom_ack,           // Pulse: i_vrom_dat holds the byte
+    input  wire  [ 7:0]   i_vrom_dat,           // Byte, valid with i_vrom_ack
+    output logic          o_adpcma_late,        // Pulse: an ADPCM-A sample's reads were late
     //------------------------------------------//---------------------------------------
     // ADPCM-B                                  // Descriptions
     //------------------------------------------//---------------------------------------
-    output logic          o_vromb_rd,           // A read this clock
-    output logic [23:0]   o_vromb_adr,          // Byte address
-    input  wire  [ 7:0]   i_vromb_dat,          // Byte, one clock after the address
+    output logic          o_vromb_req,          // Pulse: read the byte at o_vromb_adr
+    output logic [23:0]   o_vromb_adr,          // Byte address, held until the ack
+    input  wire           i_vromb_ack,          // Pulse: i_vromb_dat holds the byte
+    input  wire  [ 7:0]   i_vromb_dat,          // Byte, valid with i_vromb_ack
+    output logic          o_adpcmb_late,        // Pulse: an ADPCM-B sample's read was late
     output logic          o_adpcmb_tick,        // Pulse: an ADPCM-B sample (55.5 kHz)
     output logic signed [15:0] o_adpcmb_l,      // ADPCM-B left
     output logic signed [15:0] o_adpcmb_r,      // ADPCM-B right
@@ -275,9 +279,11 @@ module ng_ym2610
         .i_wr_flag          ( c_wr_a && (r_adr_a == REG_FLAGS) ), // [I][1] Port A $1C
         .i_dat              ( i_dat             ), // [I][8]  Data
         .o_flags            ( w_adpcma_flags    ), // [O][6]  End flags
-        .o_vrom_rd          ( o_vrom_rd         ), // [O][1]  V ROM read
+        .o_vrom_req         ( o_vrom_req        ), // [O][1]  V ROM read request
         .o_vrom_adr         ( o_vrom_adr        ), // [O][24] V ROM address
+        .i_vrom_ack         ( i_vrom_ack        ), // [I][1]  V ROM byte ready
         .i_vrom_dat         ( i_vrom_dat        ), // [I][8]  V ROM data
+        .o_late             ( o_adpcma_late     ), // [O][1]  Late sample
         .o_tick             ( o_adpcma_tick     ), // [O][1]  New sample
         .o_l                ( o_adpcma_l        ), // [O][19] Left
         .o_r                ( o_adpcma_r        )); // [O][19] Right
@@ -293,9 +299,11 @@ module ng_ym2610
         .i_adr              ( r_adr_a           ), // [I][8]  Port A register
         .i_dat              ( i_dat             ), // [I][8]  Data
         .o_flag             ( w_adpcmb_flag     ), // [O][1]  End flag
-        .o_rom_rd           ( o_vromb_rd        ), // [O][1]  ROM read
+        .o_rom_req          ( o_vromb_req       ), // [O][1]  ROM read request
         .o_rom_adr          ( o_vromb_adr       ), // [O][24] ROM address
+        .i_rom_ack          ( i_vromb_ack       ), // [I][1]  ROM byte ready
         .i_rom_dat          ( i_vromb_dat       ), // [I][8]  ROM data
+        .o_late             ( o_adpcmb_late     ), // [O][1]  Late sample
         .o_tick             ( o_adpcmb_tick     ), // [O][1]  New sample
         .o_l                ( o_adpcmb_l        ), // [O][16] Left
         .o_r                ( o_adpcmb_r        )); // [O][16] Right

@@ -125,7 +125,7 @@ a bare-metal C software-image regression, all run under Verilator.
 
 **Last verification result (2026-11-08, Verilator 5.052):** ZEXDOC PASS (all 67 groups,
 run one group per image on one build); `isa_check` PASS (228 of 228 cases at CE_DIV 1
-and 6); `sw_regression` PASS (4 of 4, SDCC 4.6.0); `cmod_a7_xc7a35t/sms` (now
+and 6; on 2026-12-06, 230 of 230, also with up to 6 random wait states a bus cycle); `sw_regression` PASS (4 of 4, SDCC 4.6.0); `cmod_a7_xc7a35t/sms` (now
 `qmtech_ep4cgx150/sms`) `verilator_check_all` PASS.
 
 ---
@@ -264,9 +264,15 @@ are timed to specific T-states within each state. The `r_tstate_q[1:0]` counter 
 #### WAIT Signal Insertion
 
 When `i_wait_n` is asserted (active low), the state machine remains in T2 until WAIT is
-deasserted. This prolongs all memory and I/O cycles that reach T2. Formally,
-`w_ctrl_wait_stall = !w_tstate_last | (r_tstate_q == 2'd1 & w_wait_stall)`, where
-`w_wait_stall = ~i_wait_n`. The state advance is gated by `!w_ctrl_wait_stall`.
+deasserted. This prolongs every bus cycle: opcode fetches (M1), memory, stack and I/O
+reads and writes. An interrupt acknowledge is the exception: IORQ falls only in T3, so a
+device cannot ask for wait states earlier, and WAIT holds T3 instead (since 2026-12-06;
+before, the acknowledge could not be extended). Formally,
+`w_ctrl_wait_stall = !w_tstate_last | (r_tstate_q == w_wait_tstate & w_wait_stall)`, where
+`w_wait_stall = ~i_wait_n` and `w_wait_tstate` is T3 in `S_INT_ACK` and T2 otherwise. The
+state advance is gated by `!w_ctrl_wait_stall`. No bus cycle ends at a clock enable that
+sees WAIT low: an interrupt cannot cut a held fetch short (see below). `isa_check` runs
+every case with random wait states.
 
 #### Refresh (RFSH) Strobe and R-Register Increment
 
@@ -284,19 +290,24 @@ memory access, or internal-operation states.
 **Known simplifications:**
 - Currently addresses RFSH with `i_pc` during T3–T4 (not {0,R}); infrastructure (`i_r` port)
   is ready for future enhancement
-- M1 cycles always succeed without WAIT extension (refresh cycle cannot be interrupted)
 
 #### Interrupt Interception and Timing
 
 During S_FETCH at T1, if an interrupt (INT or NMI) is pending, the state machine is
-rerouted to S_STACK_WR1 (save PC to stack, then jump to the interrupt vector) instead of
-proceeding to S_DECODE. This prevents M1 and RD strobes from being asserted; the opcode
-fetch is abandoned and the interrupt handler is entered immediately.
+rerouted to S_STACK_WR1 (NMI: save PC to stack, then jump to `$0066`) or S_INT_ACK
+(INT) instead of proceeding to S_DECODE. This prevents MREQ and RD from being asserted;
+the opcode fetch is abandoned before it reaches the bus and the interrupt is entered
+immediately. T1 is the only place a fetch takes an interrupt (`w_irq_window` in
+`z80.sv`): a request that arrives in T2-T4 waits for the next instruction's T1, so a
+fetch on the bus always completes. Before 2026-12-06 such a request forced the fetch's
+last T-state and cut it short even while a device held WAIT low; with no wait states
+that only re-fetched the opcode after the handler, but a memory still serving the read
+saw its cycle vanish.
 
 **Priority:**
 1. NMI (non-maskable interrupt) takes precedence over INT (maskable)
 2. INT is gated by `IFF1 && !r_ei_delay_q` (one-instruction grace period after EI)
-3. WAIT has no effect on interrupt acceptance (checked at S_FETCH T1)
+3. Interrupts are accepted only at S_FETCH T1 (or to wake HALT), so WAIT is never cut short
 
 #### Control/Writeback Data Muxing
 
@@ -348,7 +359,7 @@ sw/
 | `hdl/z80_register_file.sv`       | `z80_register_file`       | Architectural register/state storage: 8-bit `A F B C D E H L I R`; 16-bit `SP`; interrupt state `IFF1 IFF2 IM`. | **Scaffold** |
 | `hdl/z80_writeback_unit.sv`      | `z80_writeback_unit`      | Centralized writeback policy; applies execute/memory-read outcomes to register-file write ports and keeps `R`-increment behavior in one place. | **Scaffold** |
 | `hvl/z80_tb.sv`                  | `z80_tb`                  | Directed HVL testbench (smoke + multi-program directed regression, SW-image runner). | **Scaffold** |
-| `hvl/z80_isa_tb.sv`              | `z80_isa_tb`              | Self-checking test of every documented instruction family, 228 cases, at CE_DIV 1 and 6 (`make isa_check`). | Passing |
+| `hvl/z80_isa_tb.sv`              | `z80_isa_tb`              | Self-checking test of every documented instruction family, 230 cases (with NMIs and IM 1 interrupts at random bus phases), at CE_DIV 1 and 6, each with no wait states and with 0-6 random wait states a bus cycle from a slow memory (`make isa_check`). | Passing |
 | `hvl/z80_zex_tb.sv`              | `z80_zex_tb`              | CP/M harness for ZEXDOC and similar `.COM` exercisers, with a heartbeat (`make zex_check ZEX_IMAGE=<path>`). | ZEXDOC PASS, 67 of 67 (2026-11-08) |
 
 #### `z80.sv`
@@ -452,7 +463,17 @@ This section separates:
 - **Tested**: exercised by automated tests that currently pass in this workspace.
 
 Validation run summary (2026-11-08, Verilator 5.052):
-- `make isa_check`: **PASS**, 228 of 228 cases in `hvl/z80_isa_tb.sv` at CE_DIV 1 and 6.
+- `make isa_check`: **PASS**, 230 of 230 cases in `hvl/z80_isa_tb.sv` at CE_DIV 1 and 6, with
+  no wait states and with `WAIT_MAX` = 6 (2026-12-06): each bus cycle, opcode fetches and
+  interrupt acknowledges included, holds `/WAIT` low for 0-6 enabled clocks from its start,
+  reads give a garbage byte until then, writes wait for the end, the address and write
+  data must hold, and no cycle may end at an enable that saw `/WAIT` low (18,653 cycles
+  waited at CE_DIV 1). Two cases fire 40 NMIs and 40 IM 1 interrupts at random master
+  clocks into a loop of fetch, memory and I/O cycles and check the handler's count, the
+  loop's two counters and the stack. At CE_DIV 1 and `WAIT_MAX` = 6 it fails all 230
+  cases with `/WAIT` ignored and with opcode fetches not waiting, and the two interrupt
+  cases with interrupts accepted mid-fetch (which pass without wait states, where
+  cutting a fetch short was harmless).
   Before `1286e829` (`BUG-033`), 112 of 227 cases failed. Flags are checked except the
   undocumented bits 5 and 3; T-state counts are not checked.
 - `make verilator_all`: **PASS** (`hvl/z80_tb.sv`).
@@ -716,7 +737,7 @@ makebin --help
 ```bash
 cd iadtm_ip/units/cpu/zil_z80
 make verilator_all    # Verilator directed HVL regression
-make isa_check        # every documented instruction family, at CE_DIV 1 and 6
+make isa_check        # every documented instruction family, at CE_DIV 1 and 6, with and without wait states
 make zex_check ZEX_IMAGE=/path/to/zexdoc.com   # CP/M exerciser; the image is not in the repo
 make sw_all           # build C software images
 make sw_ci_gate       # software CI gate (cb_rotates_shifts, alu_16bit, ld_nn_hl_roundtrip)
@@ -832,7 +853,7 @@ All known gaps are tracked here. Items are removed when closed and recorded in
 |------|--------|
 | Undocumented `DD CB` register-copy forms and flag bits 5 and 3 | Not implemented. ZEXDOC masks them; ZEXALL would check them. |
 | IM 0 with an instruction other than `RST` on the bus | Not implemented; vectors to `$0038`. |
-| Interrupt acknowledge length | 4 T-states; a real Z80 takes 6, with two automatic wait states. |
+| Interrupt acknowledge length | 4 T-states; a real Z80 takes 6, with two automatic wait states. WAIT extends T3, after IORQ falls. |
 | Refresh address | RFSH drives `i_pc` during T3–T4, not `{8'h00, R}`. |
 | T-state counts per instruction | Not checked by any bench. |
 
@@ -894,6 +915,7 @@ hash after `git commit`.
 
 | Rev | Date | Commit | Summary | Resolved Issues |
 |-----|------|--------|---------|------------------|
+| 1.3 | 2026-12-06 | _pending_ | **`/WAIT` verified, and the interrupt acknowledge made extendable.** `z80_isa_tb` gains `WAIT_MAX`: a slow memory holds `/WAIT` low for 0 to `WAIT_MAX` enabled clocks from the start of every bus cycle, returns a garbage byte until then, does writes only at the end, and checks that the address and write data hold. `isa_check` now also runs all 228 cases at CE_DIV 1 and 6 with `WAIT_MAX` = 6, and they pass: opcode fetches, memory, stack and I/O cycles all wait (the README's note that M1 cycles were never extended was stale). The interrupt acknowledge could not be extended, since WAIT was sampled in T2 and IORQ falls in T3; WAIT now holds T3 there (`w_wait_tstate` in `z80.sv`), which fixed IM 0 with `RST` under wait states. The bench fails with `/WAIT` ignored and with opcode fetches not waiting. The Neo Geo's M ROM port then found a second fault: an NMI or INT arriving in T2-T4 of a fetch forced its last T-state and cut it short, even with `/WAIT` low. Interrupts are now accepted only at T1 of a fetch (`w_irq_window`); the bench's slow memory became race-free (nonblocking state) and flags any cycle that ends while `/WAIT` is low, and two cases fire NMIs and IM 1 interrupts at random bus phases (230 cases), which fail with interrupts accepted mid-fetch. `z80_tb` and `sw_ci_gate` pass. Needed by the Neo Geo's M ROM port (`FEAT-038`). | — |
 | 1.2 | 2026-11-08 | `220c4b09` | **BUG-033 closed: ZEXDOC passes, 67 of 67 groups.** ZEXDOC found three faults. (1) After `CB` or `ED`, a byte with a prefix value was taken as another prefix, so `CB CB`/`DD`/`ED`/`FD` (SET 1,E; SET 3,L; SET 5,L; SET 7,L) ran wrong; now only `DD` and `FD` chain (`z80_control_unit.sv`, `z80_instruction_decode.sv`). (2) `SLL` (`CB 30`-`37`) decoded as a no-op; added `X_SLL_R`. (3) `DD`/`FD` before an opcode with no index form ran as a no-op; it now runs unprefixed, with `H`/`L` meaning `IXH`/`IXL` or `IYH`/`IYL` in register-only forms (`w_hl_idx` in `z80.sv`, `i_hl_idx` in `z80_register_file.sv`). `isa_check` (228 cases at CE_DIV 1 and 6), `sw_regression` and the `sms` `verilator_check_all` pass. | `BUG-033` |
 | 1.1 | 2026-11-08 | `3ef2f900` | README brought in line with `1286e829`: `i_ce` in the port list, the new FSM states, instruction tables pointing at `z80_isa_tb`, and the open items listed in §10. | `BUG-033` (README part) |
 | 1.0 | 2026-11-07 | `1286e829` | **BUG-033: documented instruction set and clock enable.** Many documented opcodes decoded as no-ops or had no effect: 112 of 227 cases in the new `hvl/z80_isa_tb.sv` failed. Added conditional `CALL`/`RET`, `ADC`/`SBC A`, `DAA`, the shadow registers, `RST`, block search and block I/O, `IN A,(n)`/`OUT (n),A`, `(HL)` and `DD`/`FD CB` bit operations, IM 0 and IM 2 dispatch, and the `i_ce` clock enable. All 228 cases pass at CE_DIV 1 and 6; `z80_tb` and the `sms` benches pass. Added the ZEXDOC harness `hvl/z80_zex_tb.sv`. | `BUG-033` (RTL part) |

@@ -1,9 +1,11 @@
 //---------------------------------------------------------------------------------------
 //  System bench for ng, Gate 5: the fix layer and video output. The 68000 boots
 //  sw/ng_gate5.s (+SROM=<hex> overrides it), which loads a palette and a text screen
-//  into the fix map; the S ROM model holds sw/out/ng_gate5_srom.hex. Both, and the two
-//  pictures this bench expects, come from sw/ng_gate5_gen.py, which decodes the fix
-//  layer with its own code. Named checks:
+//  into the fix map; the S ROM model holds sw/out/ng_gate5_srom.hex and answers each
+//  row request after 1 to FIX_MAX_LAT clocks (+FIX_MAX_LAT=<n>, default 29, the most
+//  ng_fix allows), 1 in about a third of them. Both images, and the two pictures this
+//  bench expects, come from sw/ng_gate5_gen.py, which decodes the fix layer with its
+//  own code. Named checks:
 //    g5_frame_plain  the first frame that starts in test 2 matches
 //                    sw/out/ng_gate5_frame0.hex pixel for pixel (320 x 224, 24-bit RGB)
 //    g5_frame_shadow the first frame that starts in test 3 (REG_SHADOW set) matches
@@ -13,6 +15,9 @@
 //                    active picture on lines 24-247 after vertical sync starts, pixels
 //                    30-349 after horizontal sync starts; RGB 0 outside it
 //    g5_pass_pc      tests 1-4 in order, then PASS_PC
+//    g5_fix_port     every S ROM request answered with its row's four bytes; never two
+//                    outstanding; no late row (o_mon_fix_late); every delay from 1 to
+//                    FIX_MAX_LAT seen
 //  Failures accumulate; a nonzero count ends with $fatal.
 //---------------------------------------------------------------------------------------
 `timescale 1ns/1ps
@@ -36,13 +41,17 @@ module ng_gate5_tb;
     //-----------------------------------------------------------------------------------
     logic        clk = 1'b0;
     logic        rst_n = 1'b0;
-    logic        prom_rd, srom_rd, mrom_rd;
+    logic        prom_rd, srom_rd, mrom_req;
     logic [23:1] prom_adr;
     logic [16:1] srom_adr;
     logic [18:0] mrom_adr;
-    logic [16:0] fix_adr;
+    logic        mrom_ack = 1'b0;
+    logic [14:0] fix_adr;
+    logic        fix_req, fix_ack = 1'b0;
+    logic [31:0] fix_dat = '0;
+    logic        fix_late;
     logic [15:0] prom_dat, srom_dat;
-    logic [ 7:0] mrom_dat, fix_dat;
+    logic [ 7:0] mrom_dat, fix_byte_unused;
     logic [21:1] dev_adr;
     logic        as_n, rd_wr_n, halted;
     logic [23:1] adr;
@@ -73,24 +82,26 @@ module ng_gate5_tb;
         .i_start_n     ( 2'b11    ), .i_select_n    ( 2'b11    ), .i_status_a ( 8'hFF    ),
         .o_p1_out      (          ), .o_p2_out      (          ), .o_crdbank  (          ),
         .o_sys_latch   (          ),
-        .o_mrom_rd     ( mrom_rd  ), .o_mrom_adr    ( mrom_adr ), .i_mrom_dat ( mrom_dat ),
-        .i_pal         ( 1'b0     ), .o_fixrom_adr  ( fix_adr  ), .i_fixrom_dat ( fix_dat ),
+        .o_mrom_req    ( mrom_req ), .o_mrom_adr    ( mrom_adr ), .i_mrom_ack ( mrom_ack ),
+        .i_mrom_dat    ( mrom_dat ),
+        .i_pal         ( 1'b0     ), .o_fixrom_req ( fix_req ), .o_fixrom_adr  ( fix_adr  ),
+        .i_fixrom_ack  ( fix_ack  ), .i_fixrom_dat ( fix_dat ),
         .o_vid_ce      ( vce      ), .o_vid_de      ( vde      ), .o_vid_hs   ( vhs      ),
         .o_vid_vs      ( vvs      ), .o_vid_r       ( vr       ), .o_vid_g    ( vg       ),
         .o_vid_b       ( vb       ),
         .o_snd_ssg_tick (         ), .o_snd_ssg   (            ),
         .o_snd_adpcma_tick ( ), .o_snd_adpcma_l ( ), .o_snd_adpcma_r ( ),
-        .o_vrom_rd ( ), .o_vrom_adr ( ), .i_vrom_dat ( 8'h00 ),
+        .o_vrom_req ( ), .o_vrom_adr ( ), .i_vrom_ack ( 1'b0 ), .i_vrom_dat ( 8'h00 ),
         .o_snd_adpcmb_tick ( ), .o_snd_adpcmb_l ( ), .o_snd_adpcmb_r ( ),
         .o_snd_fm_tick ( ), .o_snd_fm_l ( ), .o_snd_fm_r ( ),
         .o_snd_tick ( ), .o_snd_l ( ), .o_snd_r ( ),
-        .o_vromb_rd ( ), .o_vromb_adr ( ), .i_vromb_dat ( 8'h00 ),
+        .o_vromb_req ( ), .o_vromb_adr ( ), .i_vromb_ack ( 1'b0 ), .i_vromb_dat ( 8'h00 ),
         .i_irq_vblank  ( 1'b0     ), .i_irq_timer   ( 1'b0     ),
         .o_mon_as_n    ( as_n     ), .o_mon_rd_wr_n ( rd_wr_n  ),
         .o_mon_uds_n   (          ), .o_mon_lds_n   (          ),
         .o_mon_adr     ( adr      ), .o_mon_fc      ( fc       ), .o_mon_dat ( dat ),
         .o_mon_dtack_n (          ), .o_mon_region  (          ),
-        .o_mon_pbank   (          ),
+        .o_mon_pbank   (          ), .o_mon_fix_late ( fix_late ), .o_mon_vrom_late ( ),
         .o_mon_bios_vec(          ), .o_mon_ipl_n   (          ), .o_mon_irq_pend (      ),
         .o_mon_rst_n   (          ), .o_mon_wdog_fired (       ),
         .o_mon_line    (          ), .o_mon_hcnt    (          ), .o_mon_frame_start (  ),
@@ -99,7 +110,8 @@ module ng_gate5_tb;
         .o_zmon_adr    (          ), .o_zmon_rdat   (          ), .o_zmon_wdat (         ),
         .o_zmon_m1_n   (          ), .o_zmon_mreq_n (          ), .o_zmon_iorq_n (       ),
         .o_zmon_rd_n   (          ), .o_zmon_wr_n   (          ), .o_zmon_nmi_n (        ),
-        .o_zmon_int_n  (          ), .o_zmon_halt_n (          ), .o_zmon_reply (        ),
+        .o_zmon_int_n  (          ), .o_zmon_halt_n (          ),
+        .o_zmon_wait_n (          ), .o_zmon_reply (        ),
         .o_zmon_banks  (          ), .o_zmon_ym_flags (        ), .o_zmon_ym_tick (      ),
         .o_halted      ( halted   )
     );
@@ -111,8 +123,9 @@ module ng_gate5_tb;
     ng_rom_model #(.AW(19), .DW(8), .INIT_FILE("sw/out/ng_idle_z80.hex"), .PLUSARG("MROM"),
                    .PATTERN(1'b1)) u_mrom (
         .i_clk ( clk ), .i_adr ( mrom_adr ), .o_dat ( mrom_dat ));
+    always_ff @(posedge clk) mrom_ack <= mrom_req;    // M ROM: ack 1 clock after
     ng_rom_model #(.AW(17), .DW(8), .INIT_FILE("sw/out/ng_gate5_srom.hex"), .PLUSARG("FIXROM"))
-        u_fixrom (.i_clk ( clk ), .i_adr ( fix_adr ), .o_dat ( fix_dat ));
+        u_fixrom (.i_clk ( clk ), .i_adr ( 17'd0 ), .o_dat ( fix_byte_unused ));
 
     //-----------------------------------------------------------------------------------
     // Expected pictures and bookkeeping
@@ -135,6 +148,57 @@ module ng_gate5_tb;
                                         $time, test_id);
         end
     endtask
+
+    //-----------------------------------------------------------------------------------
+    // S ROM: each row request answered after 1 to FIX_MAX_LAT clocks with the bytes at
+    // tile offsets $10, $18, $00 and $08 plus the row (u_fixrom holds the image)
+    //-----------------------------------------------------------------------------------
+    int          fix_max_lat = 29;
+    initial void'($value$plusargs("FIX_MAX_LAT=%d", fix_max_lat));
+
+    function automatic logic [31:0] fix_row(input logic [14:0] a);
+        logic [16:0] b;
+        b = {a[14:3], 5'd0} + 17'(a[2:0]);
+        return {u_fixrom.r_mem[b + 17'h08], u_fixrom.r_mem[b + 17'h00],
+                u_fixrom.r_mem[b + 17'h18], u_fixrom.r_mem[b + 17'h10]};
+    endfunction
+
+    bit          fix_pend = 1'b0;
+    int          fix_cnt = 0, n_fix_req = 0, n_fix_late = 0;
+    int          n_fix_lat [1:64];
+    logic [14:0] fix_lat_adr;
+    initial for (int i = 1; i <= 64; i++) n_fix_lat[i] = 0;
+
+    always @(posedge clk) begin : FIX_ROM
+        int l;
+        fix_ack <= 1'b0;
+        if (fix_pend) begin
+            if (fix_cnt == 1) begin
+                fix_ack  <= 1'b1;
+                fix_dat  <= fix_row(fix_lat_adr);
+                fix_pend <= 1'b0;
+            end
+            fix_cnt <= fix_cnt - 1;
+        end
+        if (rst_n && fix_req) begin
+            check(!fix_pend, "g5_fix_port", "an S ROM request while one is outstanding");
+            l = ($urandom_range(0, 2) == 0) ? 1 : int'($urandom_range(2, fix_max_lat));
+            n_fix_lat[l]++;
+            n_fix_req++;
+            if (l == 1) begin
+                fix_ack <= 1'b1;
+                fix_dat <= fix_row(fix_adr);
+            end else begin
+                fix_pend    <= 1'b1;
+                fix_cnt     <= l - 1;
+                fix_lat_adr <= fix_adr;
+            end
+        end
+        if (rst_n && fix_late) begin
+            n_fix_late++;
+            check(0, "g5_fix_port", "a row came too late (o_mon_fix_late)");
+        end
+    end : FIX_ROM
 
     //-----------------------------------------------------------------------------------
     // Video monitor: one sample per o_vid_ce. Positions count from the rising edges of
@@ -252,6 +316,7 @@ module ng_gate5_tb;
     //-----------------------------------------------------------------------------------
     initial begin : RUN
         int clocks;
+        void'($urandom(32'h4E47_0505));
         repeat (8) @(negedge clk);
         rst_n = 1'b1;
         clocks = 0;
@@ -264,8 +329,15 @@ module ng_gate5_tb;
         check(cap_done[0], "g5_frame_plain", "the plain frame was not captured whole and equal");
         check(cap_done[1], "g5_frame_shadow", "the shadow frame was not captured whole and equal");
         $display("[ng_gate5_tb] check g5_sync: %0d frames, %0d lines", frames, lines_seen);
+        begin
+            int seen = 0;
+            for (int i = 1; i <= fix_max_lat; i++) if (n_fix_lat[i] > 0) seen++;
+            $display("[ng_gate5_tb] check g5_fix_port: %0d S ROM requests, %0d of %0d delays seen (%0d at 1 clock), %0d late",
+                     n_fix_req, seen, fix_max_lat, n_fix_lat[1], n_fix_late);
+            check(seen == fix_max_lat && n_fix_req > 10000, "g5_fix_port", "not every delay seen, or too few requests");
+        end
         if (failures != 0) $fatal(1, "[ng_gate5_tb] FAIL: %0d check(s) failed", failures);
-        $display("[ng_gate5_tb] PASS: g5_frame_plain, g5_frame_shadow, g5_sync, g5_pass_pc");
+        $display("[ng_gate5_tb] PASS: g5_frame_plain, g5_frame_shadow, g5_sync, g5_pass_pc, g5_fix_port");
         $finish;
     end : RUN
 

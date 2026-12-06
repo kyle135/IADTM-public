@@ -38,8 +38,13 @@
 //      The interpolation and the level scale are this design's choices, after ymfm's
 //      approach; the decoder is the delta-T ADPCM of the YM2608's documentation.
 //
-//      ROM: a byte address and the byte one master clock later, at most one read a
-//      sample. The output comes 8 YM2610 clocks into each sample, with o_tick.
+//      ROM port (Gate 7): at most one read a sample. A read pulses o_rom_req with the
+//      byte address on o_rom_adr, held until the system answers with one i_rom_ack
+//      pulse, 1 or more clocks later, the byte on i_rom_dat in that clock. The output
+//      comes OUT_CE (128) YM2610 clocks into each sample, with o_tick, which leaves the
+//      read 382 master clocks from request to ack. A sample whose read is not done by
+//      then is late, a broken contract: o_late pulses and the output comes when the
+//      read finishes.
 //
 //  Date:        2026-11-24
 //---------------------------------------------------------------------------------------
@@ -61,9 +66,11 @@ module ng_adpcmb
     //------------------------------------------//---------------------------------------
     // ROM                                      // Descriptions
     //------------------------------------------//---------------------------------------
-    output logic          o_rom_rd,             // A read this clock
-    output logic [23:0]   o_rom_adr,            // Byte address
-    input  wire  [ 7:0]   i_rom_dat,            // Byte, one clock after the address
+    output logic          o_rom_req,            // Pulse: read the byte at o_rom_adr
+    output logic [23:0]   o_rom_adr,            // Byte address, held until the ack
+    input  wire           i_rom_ack,            // Pulse: i_rom_dat holds the byte
+    input  wire  [ 7:0]   i_rom_dat,            // Byte, valid with i_rom_ack
+    output logic          o_late,               // Pulse: the sample's read missed OUT_CE
     //------------------------------------------//---------------------------------------
     // Output                                   // Descriptions
     //------------------------------------------//---------------------------------------
@@ -76,7 +83,10 @@ module ng_adpcmb
     //  Local parameters
     //-----------------------------------------------------------------------------------
     localparam int          SAMPLE_CE = 144;          // YM2610 clocks a sample
-    localparam logic [7:0]  OUT_CE    = 8'd8;         // Output this far into the sample
+    localparam logic [7:0]  OUT_CE    = 8'd128;       // Output this far into the sample:
+                                                      // S_OUT by clock 5 + L for the
+                                                      // output at 3 (OUT_CE + 1), so
+                                                      // L <= 382 clocks
     localparam logic [14:0] STEP_MIN  = 15'd127;
     localparam logic [14:0] STEP_MAX  = 15'd24576;
     localparam logic [7:0]  M [8]     = '{8'd57, 8'd57, 8'd57, 8'd57,
@@ -86,10 +96,10 @@ module ng_adpcmb
         S_IDLE = 3'd0,                          // Waiting for the sample time
         S_CTRL = 3'd1,                          // Start or stop; advance the position
         S_CHK  = 3'd2,                          // A nibble is due: low, or a new byte
-        S_ADR  = 3'd3,                          // The ROM address is out
-        S_RD   = 3'd4,                          // The byte arrives
+        S_ADR  = 3'd3,                          // The request goes out
+        S_RD   = 3'd4,                          // Wait for the ack and its byte
         S_DEC  = 3'd5,                          // Decode r_nib
-        S_OUT  = 3'd6                           // Output at OUT_CE
+        S_OUT  = 3'd6                           // Output at OUT_CE (or now, if late)
     } state_t;
 
     //-----------------------------------------------------------------------------------
@@ -115,6 +125,7 @@ module ng_adpcmb
     logic signed [15:0] r_l;                    // Outputs
     logic signed [15:0] r_r;
     logic         r_tick;
+    logic         r_late;                       // OUT_CE passed before the read was done
 
     // Combinational signals
     logic [16:0]  c_pos;                        // Position plus Delta-N
@@ -129,6 +140,7 @@ module ng_adpcmb
     logic signed [16:0] c_mix;                  // Interpolated value
     logic signed [25:0] c_lev;                  // Times the level
     logic signed [15:0] c_out;                  // Output
+    logic         c_out_time;                   // The output time, OUT_CE into the sample
 
     //-----------------------------------------------------------------------------------
     // Continuous assignments and combinational logic
@@ -157,7 +169,9 @@ module ng_adpcmb
     end : OUTPUT_VALUE
 
     assign o_flag    = r_flag;
-    assign o_rom_rd  = (r_state == S_ADR);
+    assign c_out_time = i_ce && (r_cnt == OUT_CE);
+    assign o_rom_req = (r_state == S_ADR);
+    assign o_late    = c_out_time && (r_state != S_IDLE) && (r_state != S_OUT);
     assign o_rom_adr = r_adr;
     assign o_tick    = r_tick;
     assign o_l       = r_l;
@@ -196,9 +210,11 @@ module ng_adpcmb
             r_l     <= '0;
             r_r     <= '0;
             r_tick  <= 1'b0;
+            r_late  <= 1'b0;
         end
         else begin
             r_tick <= 1'b0;
+            if (o_late) r_late <= 1'b1;
             if (i_wr && (i_adr == 8'h10)) begin
                 r_start <= i_dat[7];
                 r_stop  <= i_dat[0];
@@ -250,7 +266,7 @@ module ng_adpcmb
                         r_state <= S_ADR;
                 end
                 S_ADR: r_state <= S_RD;
-                S_RD: begin
+                S_RD: if (i_rom_ack) begin
                     r_lo_nib <= i_rom_dat[3:0];
                     r_nib   <= i_rom_dat[7:4];
                     r_adr   <= r_adr + 24'd1;
@@ -264,10 +280,11 @@ module ng_adpcmb
                     r_state <= S_OUT;
                 end
                 default: begin                  // S_OUT
-                    if (i_ce && (r_cnt == OUT_CE)) begin
+                    if (c_out_time || r_late) begin
                         r_l     <= (r_play && r_reg[1][7]) ? c_out : 16'sd0;
                         r_r     <= (r_play && r_reg[1][6]) ? c_out : 16'sd0;
                         r_tick  <= 1'b1;
+                        r_late  <= 1'b0;
                         r_state <= S_IDLE;
                     end
                 end

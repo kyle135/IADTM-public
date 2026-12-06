@@ -101,8 +101,10 @@ module z80
     logic [1:0]   r_op_bytes_next;
     z80_rrpair_sel_t r_rrpair_sel_next;    // Next register pair selector
     logic         w_wait_stall;                 // Wait-state request (active when low)
+    logic [1:0]   w_wait_tstate;                // T-state that WAIT extends
     logic         w_int_request;                // Maskable interrupt request
     logic         w_nmi_request;                // Non-maskable interrupt request
+    logic         w_irq_window;                 // Interrupts may be taken: not mid-fetch
     logic         w_busrq_request;              // Bus request request
     logic         r_busak_q;                    // Latched BUSAK state (held while BUSRQ asserted)
     logic [7:0]   w_src_val;
@@ -194,12 +196,19 @@ module z80
     // NMI: edge-triggered (falling edge latched into r_nmi_edge_q)
     assign w_nmi_request    = r_nmi_edge_q;
 
+    // Interrupts are taken only at T1 of a fetch, before MREQ falls: one that arrives
+    // later in the fetch waits for the next instruction, so a fetch already on the bus
+    // always completes (it is never cut short while a device holds WAIT low). Outside
+    // S_FETCH the window is open (HALT wakes on a request).
+    assign w_irq_window = (r_state_q != S_FETCH) | (r_tstate_q == 2'd0);
+
     // T-state last: high on the final T-state of the current M-cycle.
-    // For S_FETCH the interrupt-pending condition forces tstate_last high
-    // so the CPU can take the interrupt at T1 (before MREQ is ever asserted).
+    // For S_FETCH the interrupt-pending condition at T1 forces tstate_last high
+    // so the CPU takes the interrupt there (before MREQ is ever asserted).
     always @* begin
         case (r_state_q)
-            S_FETCH:                        w_tstate_last = (r_tstate_q == 2'd3) | w_nmi_request | w_int_request;
+            S_FETCH:                        w_tstate_last = (r_tstate_q == 2'd3) |
+                                                            (w_irq_window & (w_nmi_request | w_int_request));
             S_PREFIX, S_INT_ACK:            w_tstate_last = (r_tstate_q == 2'd3);
             S_IDX_D, S_IDX_OP,
             S_OP_FETCH1, S_OP_FETCH2,
@@ -210,8 +219,11 @@ module z80
             default:                         w_tstate_last = 1'b1; // 1-cycle internal states
         endcase
     end
-    // Combined wait: prevent state advance at non-last T-states; also extend T2 on WAIT
-    assign w_ctrl_wait_stall = !w_tstate_last | (r_tstate_q == 2'd1 & w_wait_stall);
+    // WAIT is sampled in T2, except in an interrupt acknowledge, where IORQ only falls in
+    // T3: a device cannot ask for wait states before it sees IORQ, so WAIT extends T3.
+    assign w_wait_tstate     = (r_state_q == S_INT_ACK) ? 2'd2 : 2'd1;
+    // Combined wait: prevent state advance at non-last T-states; also extend on WAIT
+    assign w_ctrl_wait_stall = !w_tstate_last | (r_tstate_q == w_wait_tstate & w_wait_stall);
     // During S_FETCH/S_PREFIX the control unit decides decode when the M1 cycle ends
     // (T3/T4). At that point the external data bus is no longer guaranteed to hold
     // the opcode byte because M1 has moved into refresh. Use the value sampled at T2.
@@ -382,8 +394,8 @@ module z80
         .i_im            ( w_im_q              ),
         .i_wait_stall    ( w_ctrl_wait_stall  ),
         .i_busrq_request ( w_busrq_request     ),
-        .i_int_request   ( w_int_request       ),
-        .i_nmi_request   ( w_nmi_request       ),
+        .i_int_request   ( w_int_request & w_irq_window ),
+        .i_nmi_request   ( w_nmi_request & w_irq_window ),
         .i_dec_exec      ( w_dec_exec          ),
         .i_dec_dst_sel   ( w_dec_dst_sel       ),
         .i_dec_src_sel   ( w_dec_src_sel       ),
@@ -757,11 +769,11 @@ module z80
             // held until BUSRQ released. Provides clean bus handoff to external device.
             r_busak_q <= w_busak_next;
 
-            // T-state counter: reset at end of M-cycle, extend T2 on WAIT, else advance
+            // T-state counter: reset at end of M-cycle, hold on WAIT, else advance
             if (w_tstate_last)
                 r_tstate_q <= 2'd0;
-            else if (r_tstate_q == 2'd1 && w_wait_stall)
-                r_tstate_q <= 2'd1;  // WAIT: hold at T2
+            else if (r_tstate_q == w_wait_tstate && w_wait_stall)
+                r_tstate_q <= r_tstate_q;  // WAIT: hold (T2; T3 in an interrupt acknowledge)
             else
                 r_tstate_q <= r_tstate_q + 2'd1;
         end

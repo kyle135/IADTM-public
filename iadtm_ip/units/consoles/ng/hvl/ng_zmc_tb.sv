@@ -2,8 +2,10 @@
 //  Self-checking testbench for ng_zmc. The bench drives Z80 bus cycles as zil_z80 does,
 //  each strobe held for several master clocks, and compares the outputs every clock
 //  with a reference model written from the tables in ng_zmc's header. The M ROM, RAM
-//  and YM2610 read data are functions of the address the bench can recompute. Named
-//  checks:
+//  and YM2610 read data are functions of the address the bench can recompute; the M
+//  ROM answers each request after a random 1-8 clocks, with junk on its data bus in
+//  every other clock, and the bench, like the Z80, holds its strobes while /WAIT is low.
+//  Named checks:
 //    zmc_reset      linear banks, NMI off and none pending, both latches 0
 //    zmc_map        every Z80 address under 64 random bank sets: M ROM address, the
 //                   M ROM or RAM select and the read data
@@ -19,6 +21,9 @@
 //                   reply set by a port $0C write
 //    zmc_race       a command in the first clock of a port $00 read stays pending
 //    zmc_iack       an interrupt acknowledge reads $FF and changes nothing
+//    zmc_mrom_port  one M ROM request per M ROM read, in its first clock, and none from
+//                   RAM reads, writes, I/O or acknowledges; /WAIT low exactly from each
+//                   request to its acknowledge; every latency 1-8 seen
 //  Failures accumulate; a nonzero count ends with $fatal.
 //---------------------------------------------------------------------------------------
 `timescale 1ns/1ps
@@ -36,7 +41,8 @@ module ng_zmc_tb;
     logic        m1_n = 1'b1, mreq_n = 1'b1, iorq_n = 1'b1, rd_n = 1'b1, wr_n = 1'b1;
     logic [ 7:0] rdat;
     logic        nmi_n;
-    logic        mrom_rd, zram_wr, ym_wr;
+    logic        mrom_req, zram_wr, ym_wr, wait_n;
+    logic        mrom_ack = 1'b0;
     logic [18:0] mrom_adr;
     logic [10:0] zram_adr;
     logic [ 1:0] ym_a;
@@ -46,11 +52,13 @@ module ng_zmc_tb;
     logic        nmi_en, nmi_pend;
     logic [31:0] banks;
     logic [ 7:0] mrom_dat, zram_dat, ym_dat;
+    logic [ 7:0] mrom_q, mrom_junk = 8'h00;
 
     always #20.69 clk = ~clk;
 
-    // Memory and YM2610 stand-ins: data from the address one clock earlier (registered
-    // memories), the YM2610 combinational from its port.
+    // Memory and YM2610 stand-ins: RAM data from the address one clock earlier (a
+    // registered memory), M ROM data only in its acknowledge clock (MROM_PORT below),
+    // the YM2610 combinational from its port.
     function automatic logic [7:0] rom_byte(input logic [18:0] a);
         return a[7:0] ^ a[15:8] ^ {5'd0, a[18:16]} ^ 8'h5C;
     endfunction
@@ -58,9 +66,10 @@ module ng_zmc_tb;
         return a[7:0] ^ {5'd0, a[10:8]} ^ 8'hA3;
     endfunction
     always @(posedge clk) begin
-        mrom_dat <= rom_byte(mrom_adr);
+        mrom_q   <= rom_byte(mrom_adr);
         zram_dat <= ram_byte(zram_adr);
     end
+    assign mrom_dat = mrom_ack ? mrom_q : mrom_junk;
     assign ym_dat = {6'h2B, ym_a};
 
     ng_zmc dut (
@@ -68,7 +77,8 @@ module ng_zmc_tb;
         .i_adr ( adr ), .i_dat ( wdat ), .i_m1_n ( m1_n ), .i_mreq_n ( mreq_n ),
         .i_iorq_n ( iorq_n ), .i_rd_n ( rd_n ), .i_wr_n ( wr_n ),
         .o_dat ( rdat ), .o_nmi_n ( nmi_n ),
-        .o_mrom_rd ( mrom_rd ), .o_mrom_adr ( mrom_adr ), .i_mrom_dat ( mrom_dat ),
+        .o_mrom_req ( mrom_req ), .o_mrom_adr ( mrom_adr ), .i_mrom_ack ( mrom_ack ),
+        .i_mrom_dat ( mrom_dat ), .o_wait_n ( wait_n ),
         .o_zram_adr ( zram_adr ), .o_zram_wr ( zram_wr ), .i_zram_dat ( zram_dat ),
         .o_ym_wr ( ym_wr ), .o_ym_a ( ym_a ), .i_ym_dat ( ym_dat ),
         .i_cmd_wr ( cmd_wr ), .i_cmd ( cmd_in ), .o_reply ( reply ),
@@ -97,6 +107,39 @@ module ng_zmc_tb;
     function automatic logic [31:0] urand();
         return $urandom;
     endfunction
+
+    //-----------------------------------------------------------------------------------
+    // M ROM port: acknowledge each request a random 1-8 clocks later; /WAIT must be low
+    // from the request to the acknowledge and high in every other clock.
+    //-----------------------------------------------------------------------------------
+    int          mrom_left = 0, n_mrom_req = 0;
+    bit          mrom_lat_seen [1:8];
+
+    always @(posedge clk) begin : MROM_PORT
+        bit ack_next;
+        int lat;
+        ack_next = 1'b0;
+        mrom_junk <= 8'(urand());
+        if (!rst_n) begin
+            mrom_left = 0;
+        end else begin
+            check(wait_n == !(mrom_req || mrom_left != 0 || mrom_ack), "zmc_mrom_port",
+                  $sformatf("/WAIT %0d, request %0d, %0d clocks to the acknowledge", wait_n,
+                            mrom_req, mrom_left));
+            if (mrom_req) begin
+                check(mrom_left == 0, "zmc_mrom_port", "a request before the last acknowledge");
+                lat = $urandom_range(1, 8);
+                mrom_lat_seen[lat] = 1;
+                mrom_left = lat;
+                n_mrom_req++;
+            end
+            if (mrom_left != 0) begin
+                mrom_left--;
+                ack_next = (mrom_left == 0);
+            end
+        end
+        mrom_ack <= ack_next;
+    end : MROM_PORT
 
     task automatic model_reset;
         m_bank = '{'h1E, 'h0E, 'h06, 'h02};
@@ -136,9 +179,10 @@ module ng_zmc_tb;
     end : COMPARE
 
     //-----------------------------------------------------------------------------------
-    // Bus cycles. T1 sets the address; the strobes are held `hold` clocks; the bench
-    // samples the read data and the pulses meanwhile. The model changes once the cycle
-    // ends (the DUT has acted on the first clock of the strobe by then).
+    // Bus cycles. T1 sets the address; the strobes are held `hold` clocks, and longer
+    // while /WAIT is low; the bench samples the read data and the pulses meanwhile. The
+    // model changes once the cycle ends (the DUT has acted on the first clock of the
+    // strobe by then). Every cycle but an M ROM read must give no M ROM request.
     //-----------------------------------------------------------------------------------
     task automatic idle_bus;
         m1_n = 1; mreq_n = 1; iorq_n = 1; rd_n = 1; wr_n = 1;
@@ -147,18 +191,29 @@ module ng_zmc_tb;
     task automatic cycle(input bit io, input bit is_wr, input logic [15:0] a, input logic [7:0] d,
                          input int hold, output logic [7:0] got, output int pulses_ym,
                          output int pulses_ram);
+        int k, pulses_req;
+        bit rom_rd;
+        rom_rd = !io && !is_wr && a < 16'hF800;
         @(negedge clk);
         adr = a; wdat = d; idle_bus();
         @(negedge clk);
         if (io) iorq_n = 0; else mreq_n = 0;
         if (is_wr) wr_n = 0; else rd_n = 0;
-        pulses_ym = 0; pulses_ram = 0;
-        for (int k = 0; k < hold; k++) begin
+        pulses_ym = 0; pulses_ram = 0; pulses_req = 0;
+        k = 0;
+        while (k < hold || !wait_n) begin
             @(posedge clk);
-            pulses_ym += ym_wr; pulses_ram += zram_wr;
+            pulses_ym += ym_wr; pulses_ram += zram_wr; pulses_req += mrom_req;
+            if (k == 0) check(mrom_req == rom_rd, "zmc_mrom_port",
+                              $sformatf("%s $%04h: request %0d in the first clock",
+                                        io ? "I/O" : "memory", a, mrom_req));
             @(negedge clk);
+            k++;
         end
         #1 got = rdat;
+        check(pulses_req == int'(rom_rd), "zmc_mrom_port",
+              $sformatf("%s %s $%04h: %0d M ROM requests", io ? "I/O" : "memory",
+                        is_wr ? "write" : "read", a, pulses_req));
         idle_bus();
     endtask
 
@@ -326,7 +381,8 @@ module ng_zmc_tb;
             iorq_n = 0;
             repeat (4) begin
                 @(posedge clk);
-                check(!ym_wr && !zram_wr, "zmc_iack", "a pulse during IACK");
+                check(!ym_wr && !zram_wr && !mrom_req && wait_n, "zmc_iack",
+                      "a pulse, request or /WAIT during IACK");
                 @(negedge clk);
             end
             #1 check(rdat == 8'hFF, "zmc_iack", $sformatf("IACK read %h", rdat));
@@ -342,8 +398,17 @@ module ng_zmc_tb;
         @(negedge clk) rst_n = 1'b1;
         repeat (2) @(negedge clk);
 
+        begin
+            int n_seen;
+            n_seen = 0;
+            foreach (mrom_lat_seen[l]) n_seen += mrom_lat_seen[l];
+            $display("[ng_zmc_tb] check zmc_mrom_port: %0d requests, %0d of 8 latencies seen",
+                     n_mrom_req, n_seen);
+            check(n_seen == 8 && n_mrom_req >= 60000, "zmc_mrom_port", "too few requests or latencies");
+        end
+
         if (failures != 0) $fatal(1, "[ng_zmc_tb] FAIL: %0d check(s) failed", failures);
-        $display("[ng_zmc_tb] PASS: zmc_reset, zmc_map, zmc_bank, zmc_io_read, zmc_strobes, zmc_nmi, zmc_latches, zmc_race, zmc_iack");
+        $display("[ng_zmc_tb] PASS: zmc_reset, zmc_map, zmc_bank, zmc_io_read, zmc_strobes, zmc_nmi, zmc_latches, zmc_race, zmc_iack, zmc_mrom_port");
         $finish;
     end : RUN
 

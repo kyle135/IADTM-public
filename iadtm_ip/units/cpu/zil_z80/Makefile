@@ -45,16 +45,19 @@ help:
 verilator_compile_for_simulation: .verilator.compile.timestamp
 verilator_all: .verilator.simulate.timestamp
 
-# $(call z80_isa_run,<CE_DIV>) builds and runs z80_isa_tb with that clock-enable divider.
+# $(call z80_isa_run,<CE_DIV>,<WAIT_MAX>) builds and runs z80_isa_tb with that clock-enable
+# divider and up to WAIT_MAX random wait states a bus cycle (0: none).
 define z80_isa_run
-	$(VERILATOR) --binary --sv --timing -Wno-fatal -Wno-lint --top-module z80_isa_tb -GCE_DIV=$(1) \
-	    --Mdir obj_dir_isa_$(1) -o sim $(VERILOG_HDL_FILES) hvl/z80_isa_tb.sv
-	obj_dir_isa_$(1)/sim
+	$(VERILATOR) --binary --sv --timing -Wno-fatal -Wno-lint --top-module z80_isa_tb \
+	    -GCE_DIV=$(1) -GWAIT_MAX=$(2) --Mdir obj_dir_isa_$(1)_$(2) -o sim $(VERILOG_HDL_FILES) hvl/z80_isa_tb.sv
+	obj_dir_isa_$(1)_$(2)/sim
 endef
 
 isa_check:
-	$(call z80_isa_run,1)
-	$(call z80_isa_run,6)
+	$(call z80_isa_run,1,0)
+	$(call z80_isa_run,6,0)
+	$(call z80_isa_run,1,6)
+	$(call z80_isa_run,6,6)
 
 # Runs a CP/M exerciser such as ZEXDOC, which is not in this repository:
 #   make zex_check ZEX_IMAGE=<path to zexdoc.com>

@@ -127,7 +127,7 @@ make regression                             # must pass before Gate 1 starts
 | `hdl/ng_ym2610.sv` | `ng_ym2610` | YM2610 port A and B register files, status, timers A and B and `/IRQ`; since Gate 8 the SSG, ADPCM-A, ADPCM-B and FM inside it | 3 |
 | `hdl/ng_lspc.sv` | `ng_lspc` | LSPC registers, 64 KiB slow and 4 KiB fast VRAM, raster counters in both line modes, timer, V-blank, auto-animation | 4 |
 | `hdl/ng_palette.sv` | `ng_palette` | Two palette banks of 4096 colors: a 68000 port with byte lanes and a video read port | 4 |
-| `hdl/ng_fix.sv` | `ng_fix` | Fix layer: the map from VRAM `$7000-$74FF` and its tiles from the S ROM, one pixel per pixel clock | 5 |
+| `hdl/ng_fix.sv` | `ng_fix` | Fix layer: the map from VRAM `$7000-$74FF` and its tiles from the S ROM, one pixel per pixel clock; one S ROM request a tile row, answered within 29 clocks (Gate 7) | 5, 7 |
 | `hdl/ng_ssg.sv` | `ng_ssg` | YM2610 SSG: three tone channels, 17-bit noise, the 32-step envelope with all 16 shapes, the mixer and a 1.5 dB volume table | 8 |
 | `hdl/ng_adpcma.sv` | `ng_adpcma` | YM2610 ADPCM-A: six channels of 4-bit ADPCM from the V ROM at 18.5 kHz, key on and off, levels, pan, end flags | 8 |
 | `hdl/ng_adpcmb.sv` | `ng_adpcmb` | YM2610 ADPCM-B: one channel of delta-T ADPCM from its own ROM port at a Delta-N rate, repeat, level, pan, end flag | 8 |
@@ -144,7 +144,7 @@ make regression                             # must pass before Gate 1 starts
 | `hvl/ng_gate2_tb.sv` | `ng_gate2_tb` | System bench: the 68000 runs `sw/ng_gate2.s` with a 20,000-clock watchdog; I/O, interrupts and the watchdog modeled from the bus | 2 |
 | `sw/ng_gate1.s` | | Self-written system ROM: boot, work RAM, every region, every wait setting | 1 |
 | `sw/ng_gate2.s` | | Self-written system ROM: I/O registers, interrupt levels, priority, mask, acknowledge and nesting, the watchdog kicked and then firing | 2 |
-| `hvl/ng_zmc_tb.sv`, `hvl/ng_ym2610_tb.sv` | | Unit benches: `ng_zmc` against a reference model every clock; `ng_ym2610`'s timer periods against the formula | 3 |
+| `hvl/ng_zmc_tb.sv`, `hvl/ng_ym2610_tb.sv` | | Unit benches: `ng_zmc` against a reference model every clock, its M ROM answering after a random 1-8 clocks (since Gate 7); `ng_ym2610`'s timer periods against the formula | 3 |
 | `hvl/ng_gate3_tb.sv` | `ng_gate3_tb` | System bench: both CPUs run their Gate 3 programs; both buses checked against a model of `ng_zmc` | 3 |
 | `sw/ng_gate3.s`, `sw/ng_gate3_z80.s` | | Self-written system ROM and M ROM: the Z80's boot checks (RAM, every bank window, YM2610 read-back), round trips, timer IRQs at `$38`, the NMI gate | 3 |
 | `sw/ng_idle_z80.s` | | M ROM of the Gate 1 and 2 benches: the Z80 disables interrupts and halts | 3 |
@@ -172,7 +172,7 @@ make regression                             # must pass before Gate 1 starts
 | --- | --- | --- |
 | `ng_sprite.sv` | Line sprite list, shrink, tile fetch | 6 |
 | `ng_linebuf.sv` | Line buffers (NEO-B1) | 6 |
-| `ng_cart.sv` | Request and acknowledge ports for the S, M and V ROMs (the C ROM with Gate 6) | 7 |
+| `ng_cart.sv` | Request and acknowledge ports for the M and V ROMs (the C ROM with Gate 6; the S ROM's is in `ng_fix`) | 7 |
 
 ## Proposed Top Module
 
@@ -346,7 +346,8 @@ same clock as the acknowledge of its own level leaves the flag set. A write to
 ### Z80 memory map and I/O port decode
 
 `ng_zmc` implements this contract. The Z80 runs from the master clock at master / 6,
-with no wait states.
+with no wait states while the M ROM answers within 4 clocks (see the M ROM port under
+the Gate 7 decisions).
 
 | Range | Function | M ROM byte address |
 | --- | --- | --- |
@@ -395,7 +396,7 @@ sends a command. Port mirrors follow MAME's map. Where the sources leave a choic
 ### Gate 7 cartridge decisions
 
 `ng_cart` sits between `ng_cpu_map` and the cartridge's P ROM. Its first step
-(2026-12-06) is the 68000 side; the S, M, V and C ROM ports follow. Where the sources
+(2026-12-06) is the 68000 side; the S, M and V ROM ports followed (in `ng_fix`, `ng_zmc`, `ng_adpcma` and `ng_adpcmb`), and the C ROM port comes with Gate 6. Where the sources
 leave a choice, it does this:
 
 - **Bank latch.** A standard cartridge, as MAME's `write_banksel` has it: a write
@@ -426,6 +427,45 @@ leave a choice, it does this:
   covers less than a commercial BIOS's would. The cartridge is self-written
   (`sw/ng_boot_cart.s`), not an ngdevkit example: the examples need the S, M and C ROM
   ports and Gate 6's sprites to display, which the gate's success criterion asks for.
+- **S ROM port (2026-12-06).** `ng_fix` asks for one tile row a request: `o_fixrom_req`
+  with {tile, row} (15 bits) on `o_fixrom_adr`, answered by `i_fixrom_ack` with the
+  row's four bytes on `i_fixrom_dat`, columns 0-1 (tile byte `$10` + row) in [7:0],
+  then 2-3 (`$18`), 4-5 (`$00`) and 6-7 (`$08`). The four bytes are not adjacent in the
+  ROM, and four byte reads would not fit an SDRAM's latency in the 32 master clocks a
+  group of 8 pixels lasts, so the memory behind the port gathers them (Gate 10 can
+  store the S ROM in that order when it loads it). The request goes out 2 clocks
+  after the fetch starts and the group shows 32 clocks after it, so the ack must come
+  1 to 29 clocks after the request; one request is outstanding at most. A late row is
+  a broken contract: the group is drawn transparent and `o_mon_fix_late` pulses. An
+  ack one clock after the request keeps Gate 5's timing. The port leaves `ng` directly
+  from `ng_fix`, not through `ng_cart`, which is the 68000's side.
+- **M ROM port (2026-12-06).** `ng_zmc` pulses `o_mrom_req` in the first clock of each
+  Z80 M ROM read, with the byte address on `o_mrom_adr` until the read ends; the system
+  answers with one `i_mrom_ack` pulse, 1 or more clocks later, the byte on
+  `i_mrom_dat` in that clock. `ng_zmc` holds the Z80's `/WAIT` low from the request
+  until the clock after the ack, and latches the byte. `zil_z80` drives its strobes
+  from T2 and samples `/WAIT` and the opcode at the clock enable ending T2, 6 master
+  clocks later, so an ack within 4 clocks costs no time (the benches' 1-clock ack keeps
+  Gate 3's timing exactly), and each Z80 clock of wait gives 6 more. A slower memory
+  only slows the Z80, which the YM2610's timers and the 68000 handshakes tolerate; the
+  original's M ROM never waits. An ack is required: without one the Z80 waits for
+  ever. Before this port `zil_z80`'s `/WAIT` was never used, and verifying it found two
+  faults, both fixed in `zil_z80`: an IM 0 or IM 2 acknowledge sampled `/WAIT` at T2,
+  before `/IORQ` falls, and an interrupt arriving mid-fetch cut the fetch short, even
+  with `/WAIT` low (now an interrupt is taken only at T1 of a fetch).
+- **V ROM ports (2026-12-06).** ADPCM-A (`o_vrom_req`) and ADPCM-B (`o_vromb_req`) each
+  pulse a request with the byte address on `o_vrom_adr` / `o_vromb_adr`, held until one
+  `i_vrom_ack` / `i_vromb_ack` pulse 1 or more clocks later brings the byte; one read is
+  outstanding on each port at most. Their reads stay sequential, and their outputs move
+  later in the sample to make room: ADPCM-A's sums come out 400 YM2610 clocks into its
+  432-clock sample (was 16), which leaves each of up to six reads 198 master clocks;
+  ADPCM-B's output 128 clocks into its 144 (was 8), which leaves its one read 382. The
+  outputs stay evenly spaced, and only reach the mix up to one sample later, which
+  cannot be heard. The memory behind the ports may serve both (the board may share the
+  V ROM) as long as each read meets its budget. A sample whose reads miss the output
+  time is a broken contract: `o_mon_vrom_late` pulses and the output comes when the
+  reads finish. Acks one clock after the request read the same bytes as before, so the
+  samples are unchanged; only `o_tick`'s place in the sample moved.
 - **`nullbios` on an AES.** Its SYSTEM_IO reads and writes backup RAM (`$D00000` up)
   even in the AES build. In `ng` that is unmapped space (reads `$FFFF`, writes
   ignored), so its coin logic sees no coins and nothing breaks.
@@ -496,7 +536,8 @@ Where the sources leave a choice, `ng_lspc` and `ng_palette` do this:
 
 Done: `ng_fix` and `ng_vout`. `ng_lspc` gained a VRAM read port (both VRAMs are now
 true dual-port memories), so drawing never delays the 68000. `ng` has an S ROM port
-(17-bit byte address, 128 KiB) and the video outputs `o_vid_*`. Where the sources leave
+(at Gate 7 a request and acknowledge port, one tile row a request; see the Gate 7
+decisions) and the video outputs `o_vid_*`. Where the sources leave
 a choice, they do this:
 
 - **Fix map.** 40 x 32 entries at VRAM `$7000-$74FF`, by columns (column c, row r at
@@ -508,8 +549,8 @@ a choice, they do this:
   the pair order and the nibble order are from memory of MAME's decoder and want
   confirming against a real S ROM at Gate 7. 0 is transparent.
 - **Fetch.** Each tile is fetched in the 8 pixels before it shows: the map entry from
-  the VRAM read port, then four S ROM bytes, one master clock each. The real LSPC's
-  slot timing is not modeled.
+  the VRAM read port, then the tile row from the S ROM (until Gate 7, four bytes one
+  master clock each). The real LSPC's slot timing is not modeled.
 - **Picture.** Pixels 30-349 of lines `$110-$1EF` are the 320 x 224 active picture
   (pixel 30 is x = 0). An opaque fix pixel shows its color; every other active pixel
   shows the backdrop (index `$FFF`).
@@ -565,7 +606,7 @@ not the chip: it checks that the RTL does what is written here.
 
 ADPCM-A is done too: `ng_adpcma`, inside `ng_ym2610`, takes the port B writes and port A
 `$1C`, reads the V ROM through `ng`'s new `o_vrom_*` port (24-bit byte address, the byte
-one master clock later), puts its end flags in status 1, and gives its left and right
+one master clock later; a request and acknowledge port since Gate 7), puts its end flags in status 1, and gives its left and right
 sums on `o_snd_adpcma_l` and `o_snd_adpcma_r` once a sample (`o_snd_adpcma_tick`, 18.5
 kHz: 432 YM2610 clocks). Where the sources leave a choice, it does this:
 
@@ -582,9 +623,10 @@ kHz: 432 YM2610 clocks). Where the sources leave a choice, it does this:
   a 12-bit accumulator that wraps; delta = (2 (n & 7) + 1) x step / 8.
 - **Volume.** Attenuation (63 - TL) + (31 - IL) in 0.75 dB steps, applied to the 12-bit
   accumulator shifted left 4. This curve is this design's approximation of the chip's.
-- **Timing.** The six channels take at most 20 master clocks a sample; the sums come out
-  16 YM2610 clocks into the sample, so the outputs are evenly spaced. A real V ROM is
-  slower: Gate 10's SDRAM path will need a request and acknowledge on the port.
+- **Timing.** The six channels take at most 20 master clocks a sample with a one-clock
+  V ROM; the sums come out at a fixed point in the sample, so the outputs are evenly
+  spaced: 16 YM2610 clocks in until Gate 7's V ROM port moved it to 400 (see the Gate 7
+  decisions).
 
 `sw/ng_adpcma_gen.py`'s model is, again, of the behavior above.
 
@@ -710,16 +752,19 @@ with PASS.
 | `ng_watchdog_tb` | `wdog_reset`, `wdog_kick`, `wdog_period`, `wdog_length`, `wdog_repeat`, `wdog_default` | Against a model every clock at `PERIOD` 1000: kicked for 50 periods, fires exactly on time, 32-clock reset that ignores kicks, repeats; the default period fires after 3,244,032 clocks |
 
 | `ng_gate3_tb` | `g3_mrom`, `g3_zram` | Every Z80 M ROM read at the address the bank model gives, with the right byte; every RAM read returns the byte last written |
+| | `g3_mrom_port` | The M ROM answers each of 56,469 requests after 1-16 clocks (every latency seen, half within 4) with junk on its bus otherwise: `/WAIT` low exactly from each request to its ack, and each of the 21,233 stretched reads stretched by exactly ceil((L - 4) / 6) Z80 clocks |
 | | `g3_banks`, `g3_latches` | Banks, command, reply and `/NMI` against a model of `ng_zmc` every clock; every window moved, bank `$FF` included, through port mirrors too; every `REG_SOUND` read gives the last reply |
 | | `g3_nmi`, `g3_irq` | Each `/NMI` followed by a fetch at `$0066`, none while disabled; each IRQ acknowledge followed by a fetch at `$0038`; timer flags exactly 10,368 (A, N = 1000) and 13,824 (B, N = 254) master clocks apart |
 | | `g3_ssg` | Since Gate 8: the Z80's SSG tone (command `$50`) comes out of `o_snd_ssg` as a square wave of 0 and 8191, every edge 8 SSG clocks apart (340 edges); silence in every other test |
 | | `g3_adpcma` | Since Gate 8: the Z80 keys ADPCM-A channel 0 over V ROM `$000000-$0000FF` (command `$60`); the bench sees the 256 bytes read once each, in order, and 512 nonzero samples; the Z80 sees the end flag in status 1 and resets it through `$1C` |
 | | `g3_adpcmb` | Since Gate 8: the Z80 plays ADPCM-B over its ROM `$000000-$0000FF` at Delta-N `$FFFF` (command `$70`); 256 bytes read once each, in order, 512 nonzero samples; the end flag in status 1 D7 seen and reset |
+| | `g3_vrom_port` | Since Gate 7: the V ROM ports answer ADPCM-A after a random 1-198 clocks and ADPCM-B after 1-382, their budgets, with junk on the buses otherwise; all 512 reads one at a time on each port, no sample late, and tests 9 and 10 still pass |
 | | `g3_fm` | Since Gate 8: the Z80 plays FM channel 1 through port A, panned right, and channel 5 through port B, panned left (command `$90`); FM samples 432 master clocks apart, 1,007 nonzero on the left and 1,038 on the right, both 0 again before the test ends; the FM output is 0 in every other test |
 | | `g3_mix` | Since Gate 8: `ng_snd_mix`'s output one clock after each of 4,330 FM samples equals the mix rule, written again in the bench, applied to `ng`'s FM, ADPCM-A and ADPCM-B outputs and to exactly 36 SSG samples a window; 0 in tests 1-7, nonzero in 77, 1,536, 512 and 1,042 samples of tests 8-11 (test 8's tone lasts 76 windows) |
 | | `g3_pass_pc`, `rom_*` (12) | `z80_ready` (the Z80's RAM, bank and YM2610 read-back checks), `round_trip` (8 commands), `command_clear`, `timer_a`, `timer_b`, `timer_poll`, `nmi_gate`, `ssg_tone`, `adpcma`, `adpcmb`, `fm`, `last_round_trip`, then `PASS_PC` |
 | `ng_zmc_tb` | `zmc_reset`, `zmc_map`, `zmc_bank` | All 65,536 Z80 addresses under random banks; every port low byte as a bank select, with truncation; bank ports written and memory at `$xx08` read change nothing |
 | | `zmc_io_read`, `zmc_strobes`, `zmc_nmi`, `zmc_latches`, `zmc_race`, `zmc_iack` | Port data; one write pulse per cycle however long the strobe; the NMI gate, latches, a command racing a port `$00` read, and IACK, against the model every clock |
+| | `zmc_mrom_port` | One M ROM request in the first clock of each of 64,573 M ROM reads and none from other cycles; `/WAIT` low exactly from request to ack under random 1-8 clock latency, all 8 seen |
 | `ng_ym2610_tb` | `ym_reset`, `ym_regs`, `ym_status` | All 256 port A registers, SSG read-back, ports kept apart; `/IRQ` follows the flags every clock |
 | | `ym_timer_a`, `ym_timer_b`, `ym_enable`, `ym_flag_reset`, `ym_stop`, `ym_reload`, `ym_both` | Periods against the formula for N A = 1023, 1000, 513, 0 and N B = 255, 254, 250, exact from the second period; enable, reset bits, stop and restart, a new N from the next overflow, both timers at once |
 
@@ -728,6 +773,7 @@ with PASS.
 | | `g4_frame`, `g4_timer`, `g4_iack` | 13 frames of 405,504 master clocks with V-blank at line `$1F0`; timer events exactly 6,144 clocks apart (every 4 lines) and 36,864 clocks after frame start (reload at frame start); each acknowledge for the highest level |
 | | `g4_pass_pc`, `rom_*` (9) | `vram_modulo_1`, `vram_modulo`, `line_counter` (264 lines, in order), `vblank_auto_anim`, `timer_repeat`, `timer_frame_reload` (the interrupt at line `$110`), `auto_anim_speed`, `palette`, `timer_stop_mirrors` |
 | `ng_gate5_tb` | `g5_frame_plain`, `g5_frame_shadow` | The first whole frame of each test, captured from the video outputs, equals the generator's picture in all 71,680 pixels: a text screen with pattern tiles in every palette, and the same with REG_SHADOW |
+| | `g5_fix_port` | The S ROM answers each of 35,840 row requests after 1-29 clocks (every delay seen, a third at 1): both frames still equal the generator's, no request while one is outstanding, no late row |
 | | `g5_sync`, `g5_pass_pc` | Every frame: 264 lines of 384 pixels, horizontal sync 29 pixels, vertical sync 8 lines, the active picture 224 lines of 320 pixels at its place after the syncs, RGB 0 outside it |
 | `ng_gate7_tb` | `g7_request`, `g7_address` | With ROMWAIT = 1 and PWAIT = 2: one request in each of 300 P ROM reads, in its first state, none elsewhere and never two outstanding; every request's banked word address against a bank model from the bus, and `o_mon_pbank` equal to the model between cycles, over 15 latch writes |
 | | `g7_dtack`, `g7_data`, `g7_pass_pc` | `/DTACK` only after the acknowledge and the wait states, with acknowledge delays of every value from 1 to 16 clocks; every read's word on its byte lanes; tests 1-7 (reset bank, every bank with 32 words each, byte and word latch writes, ignored writes, long and MOVEM reads, byte reads, the fixed MiB), then PASS_PC. |
@@ -735,7 +781,9 @@ with PASS.
 | | `boot_vblank`, `boot_prom`, `boot_pass_pc`, `cart_*` (5) | 4 level 1 acknowledges, all after `REG_SWPROM`, each followed by the cartridge's handler, which calls SYSTEM_IO; no watchdog reset; all 102,980 P ROM reads right at delays of 1-4 clocks; the cartridge's `system_init`, `game_entry`, `vblank`, `fix_clear` (all 1,280 fix map entries) and `lsp_1st` (SCB2-SCB4 and sprite 0's tiles), then PASS_PC at 1,621,711 clocks |
 | `ng_ssg_tb` | `ssg_samples`, `ssg_envelope`, `ssg_tick` | All 275,568 samples and envelope levels of a 546-write script equal the reference: tones on each channel at periods 0-4095 and every level, noise at periods 0-31, all 16 envelope shapes at two periods, a restart mid-cycle, random period and mixer changes while counting |
 | `ng_adpcma_tb` | `adpcma_samples`, `adpcma_flags`, `adpcma_tick`, `adpcma_vrom` | All 50,069 left and right sums and end flags of a 1,113-write script equal the reference (47,217 of them nonzero): each channel alone and all six, crafted and random data, every pan, level sweeps, key off and on mid-sample, restarts, masked and reset flags, the 20-bit end compare, random traffic; at most 6 V ROM reads a sample |
+| | `adpcma_port` | Since Gate 7: the V ROM answers each of 81,690 reads after a random 1-198 clocks (every latency seen, a third at 1, two samples in 16 all at 198, so six reads take 1,188 clocks), junk on its bus otherwise: every sample still equals the reference, on time; with every read at 199 clocks samples go late |
 | `ng_adpcmb_tb` | `adpcmb_samples`, `adpcmb_flag`, `adpcmb_tick`, `adpcmb_rom` | All 63,601 outputs and end flags of a 1,010-write script equal the reference (32,741 nonzero, reaching both clamps): crafted and random data at Delta-N 0 to `$FFFF`, a level sweep, every pan, repeat, stop, restart, masked and reset flags, random traffic; at most one ROM read a sample |
+| | `adpcmb_port` | Since Gate 7: the ROM answers each of 10,327 reads after a random 1-382 clocks (every latency seen), junk on its bus otherwise: every output still equals the reference, on time; at 383 clocks samples go late |
 | `ng_fm_tb` | `fm_samples`, `fm_tick`, `fm_writes` | All 136,922 left and right outputs of a 15,862-event script equal the reference (130,848 of them nonzero): each channel alone and all four with every pan, every algorithm with every feedback level, envelope rates with every key scale, sustain levels and partial key-ons, SSG-EG in all eight modes and switched mid-note, the LFO at every rate, AMS and PMS (and AM with the LFO off), multi-frequency and CSM, the shared frequency latches, detune and multiple at their ends, and 2,500 bursts of random register traffic; a sample every 432 master clocks; every write in before its sample |
 | `ng_snd_mix_tb` | `mix_samples`, `mix_tick` | All 7,901 left and right outputs of 268,279 source events equal the reference (3,264 samples with a side at a limit): silence, each source alone, `ng`'s timing with the FM tick 5 or 7 clocks after an SSG tick and in the same clock, the blocks' ranges and the ports' full ranges, both clamps on both sides, 1,500 windows of 0 to 80 SSG ticks at random gaps, and a window that saturates the SSG sum; `o_tick` one clock after each FM tick and the outputs held between. |
 | `ng_lspc_tb` | `lspc_reset`, `lspc_raster`, `lspc_vblank`, `lspc_mode_read` | Two instances, 264 and 312 lines, against the bench's own pixel count every clock: 3 frames of 264 x 384 and 312 x 384 pixels, V-blank once per frame at `$1F0` |
@@ -766,7 +814,10 @@ MiB bank instead of bank + 1, and the latch decoded on A19-A5 (`$2FFFE0` up);
 `ng_boot_tb` with `REG_SWPROM` ignored (`boot_swprom`), the VRAM modulo stuck at 1 (the
 cartridge's `lsp_1st`) and the LSPC's V-blank on level 2 (an exception in `vblank`);
 `ng_gate5_tb` with the column pairs swapped (24,428
-pixels differ), the nibbles swapped (49,080) and the dark bit inverted (all 71,680).
+pixels differ), the nibbles swapped (49,080) and the dark bit inverted (all 71,680),
+and since Gate 7's S ROM port with `ng_fix` not waiting for the acknowledge, the row's
+bytes in reverse order (frame pixels differ) and acknowledges up to 30 clocks late
+(`g5_fix_port`: late rows). Since Gate 7's M ROM port, `ng_zmc_tb` and `ng_gate3_tb` each fail with each of five faults in the M ROM port: `/WAIT` never asserted, the bus byte passed through unlatched, a request every clock of the read instead of a pulse, the ack flag never cleared, and `/WAIT` a clock late. Since its V ROM ports, `ng_adpcma_tb` and `ng_adpcmb_tb` fail with each of seven faults: the read state not waiting for the acknowledge (A and B), the output left at its old early time (A at 16, B at 8), the output a few clocks short of the budget (A at 395, B at 127), and ADPCM-A's request held through the read instead of pulsed.
 
 Prerequisite status:
 
@@ -789,7 +840,7 @@ Prerequisite status:
 | 4 | LSPC registers, VRAM, raster timing, palette | M | **Done** (2026-11-24) |
 | 5 | Fix layer and video output | S | **Done** (2026-11-24) |
 | 6 | Sprites | L | Not started |
-| 7 | Cartridge bus and BIOS boot | M | **In progress**: the P ROM bank latch and request and acknowledge port done (2026-12-06); `nullbios` boots a test cartridge (2026-12-06); the S, M and V ROM ports, then an ngdevkit example, next |
+| 7 | Cartridge bus and BIOS boot | M | **In progress**: the P ROM bank latch and request and acknowledge port done (2026-12-06); `nullbios` boots a test cartridge (2026-12-06); the S ROM port, one tile row a request (2026-12-06); the M ROM port with the Z80's `/WAIT` (2026-12-06); the V ROM ports, outputs later in each sample (2026-12-06); an ngdevkit example next, with Gate 6 |
 | 8 | YM2610 sound | L | **Done** (2026-12-06): SSG, ADPCM-A and ADPCM-B (2026-11-24), FM (2026-12-01), the stereo mix (2026-12-06) |
 | 9 | Compatibility against a reference | M | Not started |
 | 10 | Fit and board bring-up | L | Not started |
@@ -949,10 +1000,9 @@ ngdevkit's own SDCC and gdb are not needed; the AES has no BIOS sound ROM.
    through the LSPC's read port, fetches C ROM tiles, and draws into `ng_linebuf`;
    `ng_vout` puts them between the backdrop and the fix layer. The LO shrink table
    needs a source first (see Open Items).
-2. Gate 7 continues: request and acknowledge ports for the S ROM (`ng_fix` fetches
-   ahead, so it needs a bounded latency), the M ROM (the Z80's `/WAIT`) and the V ROM
-   (ADPCM-A and B, which have slack in each sample). Then boot an ngdevkit example
-   through `nullbios`, which also needs Gate 6 for its sprites.
+2. Gate 7 finishes with an ngdevkit example booted through `nullbios`, which needs
+   Gate 6's sprites and C ROM port; every other cartridge ROM (P, S, M, V) now has a
+   request and acknowledge port.
 
 ## Open Items
 
@@ -978,8 +1028,7 @@ ngdevkit's own SDCC and gdb are not needed; the AES has no BIOS sound ROM.
 - The mix's levels follow ymfm and MAME's routing, not a board: the SSG's weight
   against FM, ADPCM-A 0.56 dB above ymfm's, and the DC offset an SSG tone adds (see
   the Gate 8 decisions). A board recording would settle them.
-- The ADPCM-A volume curve, and the V ROM port's fixed one-clock latency, which Gate
-  10's SDRAM will not meet (see the Gate 8 decisions).
+- The ADPCM-A volume curve (see the Gate 8 decisions).
 - The SSG's levels and clock divider (see the Gate 8 decisions) are from the YM2149's
   documentation, not measured on a YM2610.
 - The fix tile format's pair and nibble order, and the color conversion (see the Gate 5
@@ -1021,3 +1070,6 @@ ngdevkit's own SDCC and gdb are not needed; the AES has no BIOS sound ROM.
 | 2026-12-06 | `dbb268e4` | 7 | Gate 7, first step: `ng_cart` in `ng` with the P ROM bank latch (`$2FFFF0-$2FFFFF`, D2-D0) and a request and acknowledge P ROM port (`o_prom_req`, `i_prom_ack`); `ng_cpu_map` holds `/DTACK` for the acknowledge; the system benches answer one clock after each request; `sw/ng_gate7.s` and `ng_gate7_tb` with random acknowledge delays; cartridge decisions, `REG_BRDFIX` on an AES and the ngdevkit findings recorded. |
 | 2026-12-06 | `dbb268e4` | 7 | Questa: `make questa_all` passes all 20 benches; `ng_io_tb`, `ng_irq_tb`, `ng_lspc_tb`, `ng_palette_tb`, `ng_ym2610_tb` and `ng_zmc_tb` avoid a Questa 2021.1 `+acc` fault on size casts of `$urandom`; `ng_lspc_tb` connects the VRAM read port. |
 | 2026-12-06 | `dbb268e4` | 7 | Gate 7, BIOS boot: `make bios_boot_check NGDEVKIT=<dir>` boots ngdevkit's `nullbios` (built outside, byte-swapped into `sw/out/`) in the new `ng_boot_tb` with the self-written cartridge `sw/ng_boot_cart.s`: SystemInit, `REG_SWPROM`, Game entry, VBlank through SYSTEM_IO, FIX_CLEAR and LSP_1ST; ngdevkit toolchain and build recorded under Software Setup. |
+| 2026-12-06 | (pending) | 7 | Gate 7, S ROM port: `ng_fix` asks for one tile row a request (`o_fixrom_req`, {tile, row}) and takes its four bytes with `i_fixrom_ack` within 29 clocks; `o_mon_fix_late` flags a late row; `ng_gate5_tb` answers after 1-29 clocks and its frames still match (`g5_fix_port`). |
+| 2026-12-06 | (pending) | 7 | Gate 7, M ROM port: `ng_zmc` asks for each M ROM byte (`o_mrom_req`) and holds the Z80's `/WAIT` low until `i_mrom_ack`, which costs no time within 4 clocks; `ng_gate3_tb` answers after 1-16 clocks (`g3_mrom_port`), `ng_zmc_tb` after 1-8 (`zmc_mrom_port`); `zil_z80` takes an interrupt only at T1 of a fetch, so a fetch held by `/WAIT` is never cut short. |
+| 2026-12-06 | (pending) | 7 | Gate 7, V ROM ports: ADPCM-A and ADPCM-B ask for each byte (`o_vrom_req`, `o_vromb_req`) and take it with an ack; their outputs move to 400 of 432 and 128 of 144 YM2610 clocks into the sample, which gives each read 198 and 382 master clocks; `o_mon_vrom_late` flags a late sample. `ng_adpcma_tb`, `ng_adpcmb_tb` (`adpcma_port`, `adpcmb_port`) and `ng_gate3_tb` (`g3_vrom_port`) answer at random latencies up to the budgets. Bench responders make one nonblocking assignment a clock to each acknowledge (a Questa 2021.1 quirk). |

@@ -39,10 +39,20 @@
 //      Bus: the Z80 runs on a clock enable, so its strobes last several master clocks.
 //      Each device action happens once, in the first master clock of a strobe: an I/O
 //      read or write (/IORQ with /RD or /WR, /M1 high), or a memory write (/MREQ with
-//      /WR). Read data is combinational from the address, with the M ROM and RAM data
-//      one master clock behind their address (registered memories), long before the
-//      Z80 samples it. During an interrupt acknowledge (/M1 with /IORQ) the bus reads
-//      $FF, which IM 1 ignores.
+//      /WR). Read data is combinational from the address, with the RAM data one master
+//      clock behind its address (a registered memory), long before the Z80 samples it.
+//      During an interrupt acknowledge (/M1 with /IORQ) the bus reads $FF, which IM 1
+//      ignores.
+//
+//      M ROM port: the first master clock of an M ROM read (/MREQ with /RD below $F800)
+//      pulses o_mrom_req with o_mrom_adr, which holds until the cycle ends. The system
+//      answers with one i_mrom_ack pulse, 1 or more clocks after the request, with the
+//      byte on i_mrom_dat in that clock; ng_zmc latches it and returns it until the next
+//      request. /WAIT (o_wait_n) is low from the request until the clock after the
+//      ack. zil_z80 drops its strobes at T2 and samples /WAIT and the opcode byte at the
+//      clock enable that ends T2, 6 master clocks later, so an ack at most 4 clocks after
+//      the request costs no time; each Z80 clock of wait adds 6 clocks to that budget.
+//      An ack is required: without one the Z80 waits forever.
 //
 //  Date:        2026-11-24
 //---------------------------------------------------------------------------------------
@@ -68,9 +78,11 @@ module ng_zmc
     //------------------------------------------//---------------------------------------
     // M ROM and Z80 RAM                        // Descriptions
     //------------------------------------------//---------------------------------------
-    output logic          o_mrom_rd,            // A memory read of the M ROM
-    output logic [18:0]   o_mrom_adr,           // M ROM byte address
-    input  wire  [ 7:0]   i_mrom_dat,           // M ROM data, one clock after the address
+    output logic          o_mrom_req,           // Pulse: an M ROM read starts
+    output logic [18:0]   o_mrom_adr,           // M ROM byte address, held until the cycle ends
+    input  wire           i_mrom_ack,           // Pulse: i_mrom_dat holds the byte
+    input  wire  [ 7:0]   i_mrom_dat,           // M ROM data, valid with i_mrom_ack
+    output logic          o_wait_n,             // /WAIT to the Z80: low until the ack
     output logic [10:0]   o_zram_adr,           // Z80 RAM address
     output logic          o_zram_wr,            // Z80 RAM write pulse
     input  wire  [ 7:0]   i_zram_dat,           // Z80 RAM data, one clock after the address
@@ -124,6 +136,9 @@ module ng_zmc
     logic         r_io_rd_q;                    // I/O read strobe last clock
     logic         r_io_wr_q;                    // I/O write strobe last clock
     logic         r_mem_wr_q;                   // Memory write strobe last clock
+    logic         r_mrom_rd_q;                  // M ROM read strobe last clock
+    logic         r_mrom_ok;                    // This M ROM read has had its ack
+    logic [ 7:0]  r_mrom_dat;                   // The byte of the last ack
 
     // Combinational signals
     logic         c_io_rd;                      // I/O read strobe
@@ -134,6 +149,7 @@ module ng_zmc
     logic         c_io_rd_p;                    // First clock of an I/O read
     logic         c_io_wr_p;                    // First clock of an I/O write
     logic         c_mem_wr_p;                   // First clock of a memory write
+    logic         c_mrom_rd;                    // M ROM read strobe
     logic [ 7:0]  c_port;                       // A7-A0
     logic         c_is_ram;                     // $F800-$FFFF
     logic         c_is_ym;                      // Ports $04-$07
@@ -184,11 +200,13 @@ module ng_zmc
         else if (c_is_ram)
             o_dat = i_zram_dat;
         else
-            o_dat = i_mrom_dat;
+            o_dat = r_mrom_dat;
     end : READ_MUX
 
     assign o_nmi_n    = !(r_nmi_en && r_nmi_pend);
-    assign o_mrom_rd  = c_mem_rd && !c_is_ram;
+    assign c_mrom_rd  = c_mem_rd && !c_is_ram;
+    assign o_mrom_req = c_mrom_rd && !r_mrom_rd_q;
+    assign o_wait_n   = !(c_mrom_rd && !r_mrom_ok);
     assign o_mrom_adr = c_mrom_adr;
     assign o_zram_adr = i_adr[10:0];
     assign o_zram_wr  = c_mem_wr_p && c_is_ram;
@@ -205,16 +223,34 @@ module ng_zmc
     //-----------------------------------------------------------------------------------
     always_ff @(posedge i_clk) begin : STROBES
         if (!i_rst_n) begin
-            r_io_rd_q  <= 1'b0;
-            r_io_wr_q  <= 1'b0;
-            r_mem_wr_q <= 1'b0;
+            r_io_rd_q   <= 1'b0;
+            r_io_wr_q   <= 1'b0;
+            r_mem_wr_q  <= 1'b0;
+            r_mrom_rd_q <= 1'b0;
         end
         else begin
-            r_io_rd_q  <= c_io_rd;
-            r_io_wr_q  <= c_io_wr;
-            r_mem_wr_q <= c_mem_wr;
+            r_io_rd_q   <= c_io_rd;
+            r_io_wr_q   <= c_io_wr;
+            r_mem_wr_q  <= c_mem_wr;
+            r_mrom_rd_q <= c_mrom_rd;
         end
     end : STROBES
+
+    always_ff @(posedge i_clk) begin : MROM_PORT
+        if (!i_rst_n) begin
+            r_mrom_ok  <= 1'b0;
+            r_mrom_dat <= OPEN_BUS;
+        end
+        else begin
+            if (!c_mrom_rd)
+                r_mrom_ok <= 1'b0;
+            else if (i_mrom_ack)
+                r_mrom_ok <= 1'b1;
+
+            if (c_mrom_rd && i_mrom_ack)
+                r_mrom_dat <= i_mrom_dat;
+        end
+    end : MROM_PORT
 
     always_ff @(posedge i_clk) begin : BANKS
         if (!i_rst_n) begin

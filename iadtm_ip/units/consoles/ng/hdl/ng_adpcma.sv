@@ -37,10 +37,14 @@
 //          whose pan bits are set.
 //      The volume curve is this design's choice, an approximation of the chip's.
 //
-//      V ROM: a byte address and the byte one master clock later, at most one read a
-//      channel a sample (Gate 10's SDRAM path will need a request and acknowledge).
-//      The sums of a sample come out 16 YM2610 clocks after the sample starts, with
-//      o_tick, so the outputs are evenly spaced.
+//      V ROM port (Gate 7): at most one read a channel a sample, one at a time. A read
+//      pulses o_vrom_req with the byte address on o_vrom_adr, held until the system
+//      answers with one i_vrom_ack pulse, 1 or more clocks later, the byte on i_vrom_dat
+//      in that clock. The sums of a sample come out OUT_CE (400) YM2610 clocks after
+//      the sample starts, with o_tick, so the outputs are evenly spaced; that leaves
+//      each read 198 master clocks from request to ack when all six channels read. A
+//      sample whose reads are not done by then is late, a broken contract: o_late
+//      pulses and the sums come out when the reads finish.
 //
 //  Date:        2026-11-24
 //---------------------------------------------------------------------------------------
@@ -63,9 +67,11 @@ module ng_adpcma
     //------------------------------------------//---------------------------------------
     // V ROM                                    // Descriptions
     //------------------------------------------//---------------------------------------
-    output logic          o_vrom_rd,            // A read this clock
-    output logic [23:0]   o_vrom_adr,           // Byte address
-    input  wire  [ 7:0]   i_vrom_dat,           // Byte, one clock after the address
+    output logic          o_vrom_req,           // Pulse: read the byte at o_vrom_adr
+    output logic [23:0]   o_vrom_adr,           // Byte address, held until the ack
+    input  wire           i_vrom_ack,           // Pulse: i_vrom_dat holds the byte
+    input  wire  [ 7:0]   i_vrom_dat,           // Byte, valid with i_vrom_ack
+    output logic          o_late,               // Pulse: a sample's reads missed OUT_CE
     //------------------------------------------//---------------------------------------
     // Output                                   // Descriptions
     //------------------------------------------//---------------------------------------
@@ -78,9 +84,10 @@ module ng_adpcma
     //  Local parameters
     //-----------------------------------------------------------------------------------
     localparam int          SAMPLE_CE = 432;          // YM2610 clocks a sample
-    localparam logic [8:0]  OUT_CE    = 9'd16;        // Output this far into the sample
-                                                      // (the channels take at most 20
-                                                      // master clocks, 7 YM2610 clocks)
+    localparam logic [8:0]  OUT_CE    = 9'd400;       // Output this far into the sample:
+                                                      // S_OUT by clock 2 + 6 (2 + L) for
+                                                      // the output at 3 (OUT_CE + 1), so
+                                                      // L <= 198 clocks a read
     localparam logic [10:0] STEP [49] = '{
         11'd16,   11'd17,   11'd19,   11'd21,   11'd23,   11'd25,   11'd28,   11'd31,
         11'd34,   11'd37,   11'd41,   11'd45,   11'd50,   11'd55,   11'd60,   11'd66,
@@ -98,9 +105,9 @@ module ng_adpcma
         S_IDLE = 3'd0,                          // Waiting for the sample time
         S_KEY  = 3'd1,                          // Apply key on and off
         S_CH   = 3'd2,                          // Look at channel r_ch
-        S_RD   = 3'd3,                          // The byte arrives
+        S_RD   = 3'd3,                          // Wait for the ack and its byte
         S_DEC  = 3'd4,                          // Decode r_nib_dat, add the output
-        S_OUT  = 3'd5                           // Register the sums at OUT_CE
+        S_OUT  = 3'd5                           // Register the sums at OUT_CE (or now, if late)
     } state_t;
 
     //-----------------------------------------------------------------------------------
@@ -127,6 +134,7 @@ module ng_adpcma
     logic signed [18:0] r_l;                    // Outputs
     logic signed [18:0] r_r;
     logic         r_tick;
+    logic         r_late;                       // OUT_CE passed before the reads were done
 
     // Combinational signals
     logic [15:0]  c_end;                        // End unit of r_ch
@@ -140,6 +148,8 @@ module ng_adpcma
     logic signed [15:0] c_s16;                  // Accumulator, sign-extended, x 16
     logic signed [25:0] c_prod;                 // Times MUL
     logic signed [18:0] c_chv;                  // Channel output
+    logic         c_out_time;                   // The output time, OUT_CE into the sample
+    logic         c_busy;                       // The sample's channels are not done
 
     //-----------------------------------------------------------------------------------
     // Continuous assignments and combinational logic
@@ -161,8 +171,11 @@ module ng_adpcma
         c_chv    = 19'(c_prod >>> 8) >>> c_att[6:3];
     end : DECODE
 
+    assign c_out_time = i_ce && (r_cnt == OUT_CE);
+    assign c_busy     = (r_state != S_IDLE) && (r_state != S_OUT);
     assign o_flags    = r_flag;
-    assign o_vrom_rd  = (r_state == S_CH) && r_play[r_ch] && !r_low[r_ch] && !c_at_end;
+    assign o_vrom_req = (r_state == S_CH) && r_play[r_ch] && !r_low[r_ch] && !c_at_end;
+    assign o_late     = c_out_time && c_busy;
     assign o_vrom_adr = r_adr[r_ch];
     assign o_tick     = r_tick;
     assign o_l        = r_l;
@@ -198,12 +211,14 @@ module ng_adpcma
             r_l       <= '0;
             r_r       <= '0;
             r_tick    <= 1'b0;
+            r_late    <= 1'b0;
             for (int i = 0; i < 6; i++) begin
                 r_adr[i] <= 24'd0; r_byte[i] <= 8'd0; r_acc[i] <= 12'd0; r_idx[i] <= 6'd0;
             end
         end
         else begin
             r_tick <= 1'b0;
+            if (o_late) r_late <= 1'b1;
             // Key on and off wait for the next sample; flags clear by port A $1C.
             if (i_wr_b && (i_adr_b == 8'h00)) begin
                 if (i_dat[7]) r_koff <= r_koff | i_dat[5:0];
@@ -255,7 +270,7 @@ module ng_adpcma
                     else
                         r_state <= S_RD;
                 end
-                S_RD: begin
+                S_RD: if (i_vrom_ack) begin
                     r_byte[r_ch] <= i_vrom_dat;
                     r_nib_dat    <= i_vrom_dat[7:4];
                     r_adr[r_ch]  <= r_adr[r_ch] + 24'd1;
@@ -271,10 +286,11 @@ module ng_adpcma
                     r_ch    <= r_ch + 3'd1;
                 end
                 default: begin                  // S_OUT: at a fixed time in the sample
-                    if (i_ce && (r_cnt == OUT_CE)) begin
+                    if (c_out_time || r_late) begin
                         r_l     <= r_sum_l;
                         r_r     <= r_sum_r;
                         r_tick  <= 1'b1;
+                        r_late  <= 1'b0;
                         r_state <= S_IDLE;
                     end
                 end
