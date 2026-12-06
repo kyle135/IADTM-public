@@ -13,8 +13,8 @@ through the ADAU1761 codec.
 | Top level | [`hdl/ps1_zedboard_top.sv`](hdl/ps1_zedboard_top.sv) |
 | Constraints | [`syn/ps1_zedboard.xdc`](syn/ps1_zedboard.xdc) |
 | Clocks | [`hdl/ps1_zedboard_clk.sv`](hdl/ps1_zedboard_clk.sv): one MMCM, 100 MHz x 40.625 / 4 = VCO 1015.625 MHz. PS1 and HP0 33.854 MHz (/30); codec MCLK 22.569 MHz (/45); VGA 25.155 MHz (/40.375) |
-| Resources | 25,083 LUTs (47%), 14,768 flip-flops, 140 / 140 block RAM tiles (VRAM 128), 114 DSPs |
-| Timing | PS1 clock: setup slack 0.47 ns, hold 0.016 ns at 33.854 MHz (Fmax 34.4 MHz). VGA and codec clocks: 22.4 ns and 36.8 ns of setup slack |
+| Resources | 26,391 LUTs (50%), 15,469 flip-flops, 140 / 140 block RAM tiles (VRAM 128), 114 DSPs |
+| Timing | PS1 clock: setup slack 2.19 ns, hold 0.058 ns at 33.854 MHz (Fmax 36.6 MHz). VGA and codec clocks: 22.4 ns and 35.6 ns of setup slack |
 
 ## Build and run
 
@@ -129,3 +129,4 @@ What a failure points to:
 | --- | --- | --- |
 | 1.0 | 2026-12-06 | First version: the PS1 at 33.854 MHz with its memories in the PS DDR, the demo, the bench; built and timed, not yet run on the board |
 | 1.1 | 2026-12-06 | `ps1_ddr` and the PS1 wait for FCLK_RESET0_N; SW0 shows `ps1_ddr`'s debug byte on the LEDs; picture and sound verified on the board |
+| 1.2 | 2026-12-06 | The PS1 includes its DMA controller (`ps1_dma`; the demo does not use it). Built and timed (figures above), `make sim` passes; on the board the picture and sound are as before |

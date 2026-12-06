@@ -22,15 +22,17 @@
 // register/DMA/IRQ/CD-audio interfaces the real controller exposes. See
 // ps1_cdrom.sv for details.
 //
-// System bus: ps1_cpu is the sole bus master. Address decode below routes
-// each access to exactly one slave; slaves drive o_rdat/o_ack only while
-// selected (top level muxes/ORs them onto the CPU's read/ack inputs). This
-// mirrors the nes/nes_cpu_map split, just flattened into the top level
-// since no dedicated ps1_bus/ps1_cpu_map unit exists yet.
+// System bus: ps1_cpu is the bus master except while ps1_dma owns it (o_own), when the
+// DMA controller's main RAM accesses take its place and the CPU's access waits, unseen
+// by the slaves. Address decode below routes each access to exactly one slave; slaves
+// drive o_rdat/o_ack only while selected (top level muxes them onto the master's read
+// and ack inputs). This mirrors the nes/nes_cpu_map split, just flattened into the top
+// level since no dedicated ps1_bus/ps1_cpu_map unit exists yet.
 //
 //   0x0000_0000 - 0x007F_FFFF : ps1_ram   (2 MB main RAM, mirrored four times)
 //   0x1F80_1040 - 0x1F80_105F : ps1_io    (JOY_*/SIO1 registers)
 //   0x1F80_1070 - 0x1F80_1077 : ps1_irq   (I_STAT, I_MASK)
+//   0x1F80_1080 - 0x1F80_10FF : ps1_dma   (channels 0-6, DPCR, DICR)
 //   0x1F80_1100 - 0x1F80_112F : ps1_timers (root counters 0-2)
 //   0x1F80_1800 - 0x1F80_1803 : ps1_cdrom (index/command/parameter/response/data)
 //   0x1F80_1810, 0x1F80_1814  : ps1_gpu   (GP0, GP1)
@@ -50,8 +52,8 @@
 // and read 0); the SPU and CD-ROM have the registers that need no sound or commands.
 //
 // (Scratchpad at 0x1F80_0000 and the instruction cache are private to
-// ps1_cpu and never reach this bus. The DMA register block is not modeled yet and
-// its interrupt source is tied low. The GPU's video timing drives VBLANK (IRQ0) and
+// ps1_cpu and never reach this bus. ps1_dma raises IRQ3. The GPU's video timing drives
+// VBLANK (IRQ0) and
 // the hblank, vblank and dot clock the timers count and synchronize to.)
 //
 // EXT_MEM = 1 takes main RAM, the BIOS and sound RAM out of the top level: the CPU's
@@ -158,7 +160,29 @@ module ps1
     wire [ 3:0] w_cpu_byte_en;           // CPU byte-lane enables
     wire        w_cpu_we;                // CPU write enable
     wire        w_cpu_re;                // CPU read enable
-    wire        w_cpu_ack;               // CPU access-complete strobe (OR'd from slaves)
+    wire        w_cpu_ack;               // CPU access-complete strobe (0 while ps1_dma owns the bus)
+    // System bus (the CPU's, or ps1_dma's while it owns it)
+    wire [31:0] w_bus_adr;               // Physical address
+    wire [31:0] w_bus_wdat;              // Write data
+    wire [31:0] w_bus_rdat;              // Read data (muxed from the selected slave)
+    wire [ 3:0] w_bus_byte_en;           // Byte-lane enables
+    wire        w_bus_we;                // Write enable
+    wire        w_bus_re;                // Read enable
+    wire        w_bus_ack;               // Access-complete strobe
+    // DMA controller                    //-----------------------------------------------
+    wire        w_dma_sel;               // ps1_dma's registers selected
+    wire [31:0] w_dma_rdat;              // ps1_dma read data
+    wire        w_dma_ack;               // ps1_dma access-complete strobe
+    wire        w_dma_irq;               // IRQ3
+    wire        w_dma_own;               // ps1_dma owns the bus
+    wire [31:0] w_dma_adr, w_dma_wdat;   // its RAM accesses
+    wire        w_dma_we, w_dma_re;
+    wire        w_gpu_dreq, w_gpu_wrdy, w_gpu_rrdy, w_gpu_dma_wr, w_gpu_dma_rd;
+    wire [31:0] w_gpu_dma_wdat, w_gpu_dma_rdat;
+    wire        w_cd_dreq, w_cd_dma_rd;
+    wire [31:0] w_cd_dma_rdat;
+    wire        w_spu_wreq, w_spu_rreq, w_spu_dma_wr, w_spu_dma_rd, w_spu_dma_ack;
+    wire [15:0] w_spu_dma_wdat, w_spu_dma_rdat;
     wire        w_cpu_irq;               // CPU aggregate interrupt request
     // COP2 (GTE) interface              //-----------------------------------------------
     wire [ 4:0] w_cop2_reg_adr;          // GTE register index
@@ -231,6 +255,8 @@ module ps1
     localparam ADR_IO_TOP    = 32'h1F80_105F;
     localparam ADR_IRQ_BASE  = 32'h1F80_1070;
     localparam ADR_IRQ_TOP   = 32'h1F80_1077;
+    localparam ADR_DMA_BASE  = 32'h1F80_1080;
+    localparam ADR_DMA_TOP   = 32'h1F80_10FF;
     localparam ADR_TIMER_BASE= 32'h1F80_1100;
     localparam ADR_TIMER_TOP = 32'h1F80_112F;
     localparam ADR_CDROM_BASE= 32'h1F80_1800;
@@ -245,29 +271,40 @@ module ps1
     //-----------------------------------------------------------------------------------
     // Continuous assignments and combinational logic
     //-----------------------------------------------------------------------------------
-    assign w_ram_sel   = (w_cpu_adr <= ADR_RAM_TOP);
-    assign w_io_sel    = (w_cpu_adr >= ADR_IO_BASE)  && (w_cpu_adr <= ADR_IO_TOP);
-    assign w_cdrom_sel = (w_cpu_adr >= ADR_CDROM_BASE) && (w_cpu_adr <= ADR_CDROM_TOP);
-    assign w_gpu_gp1   = (w_cpu_adr == ADR_GPU_GP1);
-    assign w_gpu_sel   = (w_cpu_adr == ADR_GPU_GP0) || w_gpu_gp1;
-    assign w_spu_sel   = (w_cpu_adr >= ADR_SPU_BASE) && (w_cpu_adr <= ADR_SPU_TOP);
-    assign w_bios_sel  = (w_cpu_adr >= ADR_BIOS_BASE) && (w_cpu_adr <= ADR_BIOS_TOP);
-    assign w_irq_sel   = (w_cpu_adr >= ADR_IRQ_BASE) && (w_cpu_adr <= ADR_IRQ_TOP);
-    assign w_timer_sel = (w_cpu_adr >= ADR_TIMER_BASE) && (w_cpu_adr <= ADR_TIMER_TOP);
-    assign w_open_sel  = !(w_ram_sel || w_bios_sel || w_gpu_sel || w_spu_sel || w_cdrom_sel || w_io_sel
-                           || w_irq_sel || w_timer_sel)
-                      || (w_bios_sel && w_cpu_we);
+    // The bus: ps1_dma's RAM accesses while it owns it, else the CPU's
+    assign w_bus_adr     = w_dma_own ? w_dma_adr  : w_cpu_adr;
+    assign w_bus_wdat    = w_dma_own ? w_dma_wdat : w_cpu_wdat;
+    assign w_bus_byte_en = w_dma_own ? 4'hF       : w_cpu_byte_en;
+    assign w_bus_we      = w_dma_own ? w_dma_we   : w_cpu_we;
+    assign w_bus_re      = w_dma_own ? w_dma_re   : w_cpu_re;
+    assign w_cpu_rdat    = w_bus_rdat;
+    assign w_cpu_ack     = w_bus_ack && !w_dma_own;
 
-    assign w_cpu_rdat  = w_ram_sel   ? w_ram_rdat  :
+    assign w_ram_sel   = (w_bus_adr <= ADR_RAM_TOP);
+    assign w_io_sel    = (w_bus_adr >= ADR_IO_BASE)  && (w_bus_adr <= ADR_IO_TOP);
+    assign w_cdrom_sel = (w_bus_adr >= ADR_CDROM_BASE) && (w_bus_adr <= ADR_CDROM_TOP);
+    assign w_gpu_gp1   = (w_bus_adr == ADR_GPU_GP1);
+    assign w_gpu_sel   = (w_bus_adr == ADR_GPU_GP0) || w_gpu_gp1;
+    assign w_spu_sel   = (w_bus_adr >= ADR_SPU_BASE) && (w_bus_adr <= ADR_SPU_TOP);
+    assign w_bios_sel  = (w_bus_adr >= ADR_BIOS_BASE) && (w_bus_adr <= ADR_BIOS_TOP);
+    assign w_irq_sel   = (w_bus_adr >= ADR_IRQ_BASE) && (w_bus_adr <= ADR_IRQ_TOP);
+    assign w_dma_sel   = (w_bus_adr >= ADR_DMA_BASE) && (w_bus_adr <= ADR_DMA_TOP);
+    assign w_timer_sel = (w_bus_adr >= ADR_TIMER_BASE) && (w_bus_adr <= ADR_TIMER_TOP);
+    assign w_open_sel  = !(w_ram_sel || w_bios_sel || w_gpu_sel || w_spu_sel || w_cdrom_sel || w_io_sel
+                           || w_irq_sel || w_dma_sel || w_timer_sel)
+                      || (w_bios_sel && w_bus_we);
+
+    assign w_bus_rdat  = w_ram_sel   ? w_ram_rdat  :
                          w_bios_sel  ? w_bios_rdat :
                          w_gpu_sel   ? w_gpu_rdat  :
                          w_spu_sel   ? w_spu_rdat  :
                          w_cdrom_sel ? w_cdrom_rdat :
                          w_io_sel    ? w_io_rdat   :
                          w_irq_sel   ? w_irq_rdat  :
+                         w_dma_sel   ? w_dma_rdat  :
                          w_timer_sel ? w_timer_rdat : 32'hFFFF_FFFF;
 
-    assign w_cpu_ack   = w_open_sel  ? r_open_ack :
+    assign w_bus_ack   = w_open_sel  ? r_open_ack :
                          w_ram_sel   ? w_ram_ack  :
                          w_bios_sel  ? w_bios_ack :
                          w_gpu_sel   ? w_gpu_ack  :
@@ -275,11 +312,12 @@ module ps1
                          w_cdrom_sel ? w_cdrom_ack :
                          w_io_sel    ? w_io_ack   :
                          w_irq_sel   ? w_irq_ack  :
+                         w_dma_sel   ? w_dma_ack  :
                          w_timer_sel ? w_timer_ack : 1'b0;
 
     // I_STAT bits: 0 VBLANK, 1 GPU, 2 CD-ROM, 3 DMA, 4-6 timers, 7 controller,
     // 8 SIO, 9 SPU, 10 lightpen/PIO
-    assign w_irq_src   = {1'b0, w_spu_irq, w_io_irq_sio1, w_io_irq_pad, w_timer_irq, 1'b0,
+    assign w_irq_src   = {1'b0, w_spu_irq, w_io_irq_sio1, w_io_irq_pad, w_timer_irq, w_dma_irq,
                           w_cdrom_irq, w_gpu_irq, w_gpu_vblank};
     // The timers count and synchronize to the GPU's video timing
     assign w_timer_dot    = w_gpu_dot;
@@ -304,7 +342,7 @@ module ps1
         if (!w_rst_n) begin
             r_open_ack <= 1'b0;
         end else begin
-            r_open_ack <= w_open_sel && (w_cpu_we || w_cpu_re);
+            r_open_ack <= w_open_sel && (w_bus_we || w_bus_re);
         end
     end
 
@@ -383,11 +421,11 @@ module ps1
         // CPU system bus (slave)                  // Size & Descriptions
         //-----------------------------------------//------------------------------------
         .i_sel              ( w_irq_sel         ), // [ 1] Chip select
-        .i_adr              ( w_cpu_adr[2]      ), // [ 1] 0 = I_STAT, 1 = I_MASK
-        .i_wdat             ( w_cpu_wdat        ), // [32] Write data
-        .i_byte_en          ( w_cpu_byte_en     ), // [ 4] Byte-lane enables
-        .i_we               ( w_cpu_we          ), // [ 1] Write enable
-        .i_re               ( w_cpu_re          ), // [ 1] Read enable
+        .i_adr              ( w_bus_adr[2]      ), // [ 1] 0 = I_STAT, 1 = I_MASK
+        .i_wdat             ( w_bus_wdat        ), // [32] Write data
+        .i_byte_en          ( w_bus_byte_en     ), // [ 4] Byte-lane enables
+        .i_we               ( w_bus_we          ), // [ 1] Write enable
+        .i_re               ( w_bus_re          ), // [ 1] Read enable
         .o_rdat             ( w_irq_rdat        ), // [32] Read data
         .o_ack              ( w_irq_ack         ), // [ 1] Access-complete strobe
         //-----------------------------------------//------------------------------------
@@ -408,11 +446,11 @@ module ps1
         // CPU system bus (slave)                  // Size & Descriptions
         //-----------------------------------------//------------------------------------
         .i_sel              ( w_timer_sel       ), // [ 1] Chip select
-        .i_adr              ( w_cpu_adr[5:2]    ), // [ 4] Word offset from 0x1F801100
-        .i_wdat             ( w_cpu_wdat        ), // [32] Write data
-        .i_byte_en          ( w_cpu_byte_en     ), // [ 4] Byte-lane enables
-        .i_we               ( w_cpu_we          ), // [ 1] Write enable
-        .i_re               ( w_cpu_re          ), // [ 1] Read enable
+        .i_adr              ( w_bus_adr[5:2]    ), // [ 4] Word offset from 0x1F801100
+        .i_wdat             ( w_bus_wdat        ), // [32] Write data
+        .i_byte_en          ( w_bus_byte_en     ), // [ 4] Byte-lane enables
+        .i_we               ( w_bus_we          ), // [ 1] Write enable
+        .i_re               ( w_bus_re          ), // [ 1] Read enable
         .o_rdat             ( w_timer_rdat      ), // [32] Read data
         .o_ack              ( w_timer_ack       ), // [ 1] Access-complete strobe
         //-----------------------------------------//------------------------------------
@@ -427,13 +465,13 @@ module ps1
         .o_irq              ( w_timer_irq       ));// [ 3] IRQ4-6
 
     // Main RAM and BIOS: on chip, or outside on the o_mem_* port
-    assign o_mem_sel     = w_ram_sel || (w_bios_sel && !w_cpu_we);
+    assign o_mem_sel     = w_ram_sel || (w_bios_sel && !w_bus_we);
     assign o_mem_bios    = w_bios_sel;
-    assign o_mem_adr     = w_cpu_adr[20:0];
-    assign o_mem_wdat    = w_cpu_wdat;
-    assign o_mem_byte_en = w_cpu_byte_en;
-    assign o_mem_we      = w_cpu_we && w_ram_sel;
-    assign o_mem_re      = w_cpu_re;
+    assign o_mem_adr     = w_bus_adr[20:0];
+    assign o_mem_wdat    = w_bus_wdat;
+    assign o_mem_byte_en = w_bus_byte_en;
+    assign o_mem_we      = w_bus_we && w_ram_sel;
+    assign o_mem_re      = w_bus_re;
 
     generate
         if (EXT_MEM) begin : g_ext_mem
@@ -453,11 +491,11 @@ module ps1
             // CPU system bus (slave)                  // Size & Descriptions
             //-----------------------------------------//------------------------------------
             .i_sel              ( w_ram_sel         ), // [ 1] Chip select
-            .i_adr              ( w_cpu_adr[20:0]   ), // [21] Byte address within RAM
-            .i_wdat             ( w_cpu_wdat        ), // [32] Write data
-            .i_byte_en          ( w_cpu_byte_en     ), // [ 4] Byte-lane enables
-            .i_we               ( w_cpu_we          ), // [ 1] Write enable
-            .i_re               ( w_cpu_re          ), // [ 1] Read enable
+            .i_adr              ( w_bus_adr[20:0]   ), // [21] Byte address within RAM
+            .i_wdat             ( w_bus_wdat        ), // [32] Write data
+            .i_byte_en          ( w_bus_byte_en     ), // [ 4] Byte-lane enables
+            .i_we               ( w_bus_we          ), // [ 1] Write enable
+            .i_re               ( w_bus_re          ), // [ 1] Read enable
             .o_rdat             ( w_ram_rdat        ), // [32] Read data
             .o_ack              ( w_ram_ack         ));// [ 1] Access-complete strobe
 
@@ -473,13 +511,68 @@ module ps1
             // CPU system bus (slave, read-only)       // Size & Descriptions
             //-----------------------------------------//------------------------------------
             .i_sel              ( w_bios_sel        ), // [ 1] Chip select
-            .i_adr              ( w_cpu_adr[18:0]   ), // [19] Byte address within ROM
-            .i_re               ( w_cpu_re          ), // [ 1] Read enable
+            .i_adr              ( w_bus_adr[18:0]   ), // [19] Byte address within ROM
+            .i_re               ( w_bus_re          ), // [ 1] Read enable
             .o_rdat             ( w_bios_rdat       ), // [32] Read data
             .o_ack              ( w_bios_ack        ));// [ 1] Access-complete strobe
             wire w_unused_mem = &{1'b0, i_mem_rdat, i_mem_ack};
         end
     endgenerate
+
+    // DMA controller: channels 2 (GPU), 3 (CD-ROM), 4 (SPU) and 6 (OTC) move words
+    // between main RAM and the devices while the CPU waits.
+    ps1_dma u_ps1_dma
+    (   //-----------------------------------------//------------------------------------
+        // Global signals                          // Size & Descriptions
+        //-----------------------------------------//------------------------------------
+        .i_clk              ( i_clk             ), // [ 1] System bus clock
+        .i_rst_n            ( w_rst_n           ), // [ 1] Active-low reset
+        //-----------------------------------------//------------------------------------
+        // CPU system bus (slave)                  // Size & Descriptions
+        //-----------------------------------------//------------------------------------
+        .i_sel              ( w_dma_sel         ), // [ 1] Chip select
+        .i_adr              ( w_bus_adr[6:2]    ), // [ 5] Word offset from 0x1F801080
+        .i_wdat             ( w_bus_wdat        ), // [32] Write data
+        .i_byte_en          ( w_bus_byte_en     ), // [ 4] Byte-lane enables
+        .i_we               ( w_bus_we          ), // [ 1] Write enable
+        .i_re               ( w_bus_re          ), // [ 1] Read enable
+        .o_rdat             ( w_dma_rdat        ), // [32] Read data
+        .o_ack              ( w_dma_ack         ), // [ 1] Access-complete strobe
+        //-----------------------------------------//------------------------------------
+        // System bus (master)                     // Size & Descriptions
+        //-----------------------------------------//------------------------------------
+        .i_cpu_active       ( w_cpu_we || w_cpu_re ), // [ 1] The CPU has an access on
+        .o_own              ( w_dma_own         ), // [ 1] The DMA owns the bus
+        .o_mst_adr          ( w_dma_adr         ), // [32] RAM address
+        .o_mst_wdat         ( w_dma_wdat        ), // [32] Write data
+        .o_mst_we           ( w_dma_we          ), // [ 1] Write enable
+        .o_mst_re           ( w_dma_re          ), // [ 1] Read enable
+        .i_mst_rdat         ( w_bus_rdat        ), // [32] Read data
+        .i_mst_ack          ( w_bus_ack && w_dma_own ), // [ 1] Access complete
+        //-----------------------------------------//------------------------------------
+        // Devices                                 // Size & Descriptions
+        //-----------------------------------------//------------------------------------
+        .i_gpu_dreq         ( w_gpu_dreq        ), // [ 1] GPUSTAT 25
+        .i_gpu_wrdy         ( w_gpu_wrdy        ), // [ 1] GP0 FIFO has room
+        .i_gpu_rrdy         ( w_gpu_rrdy        ), // [ 1] GPUREAD holds a word
+        .o_gpu_wr           ( w_gpu_dma_wr      ), // [ 1] Push a word
+        .o_gpu_wdat         ( w_gpu_dma_wdat    ), // [32] The word
+        .o_gpu_rd           ( w_gpu_dma_rd      ), // [ 1] Take GPUREAD
+        .i_gpu_rdat         ( w_gpu_dma_rdat    ), // [32] GPUREAD
+        .i_cd_dreq          ( w_cd_dreq         ), // [ 1] CD-ROM data ready
+        .o_cd_rd            ( w_cd_dma_rd       ), // [ 1] Take a word
+        .i_cd_rdat          ( w_cd_dma_rdat     ), // [32] The word
+        .i_spu_wreq         ( w_spu_wreq        ), // [ 1] SPU transfer mode: DMA write
+        .i_spu_rreq         ( w_spu_rreq        ), // [ 1] SPU transfer mode: DMA read
+        .o_spu_wr           ( w_spu_dma_wr      ), // [ 1] Write a halfword
+        .o_spu_wdat         ( w_spu_dma_wdat    ), // [16] The halfword
+        .o_spu_rd           ( w_spu_dma_rd      ), // [ 1] Read a halfword
+        .i_spu_rdat         ( w_spu_dma_rdat    ), // [16] The halfword
+        .i_spu_ack          ( w_spu_dma_ack     ), // [ 1] Done
+        //-----------------------------------------//------------------------------------
+        // Interrupt                               // Size & Descriptions
+        //-----------------------------------------//------------------------------------
+        .o_irq              ( w_dma_irq         ));// [ 1] IRQ3 (DICR bit 31)
 
     // GPU: 2D/3D rasterizer, 1 MB VRAM, GP0/GP1 register interface.
     ps1_gpu #(
@@ -495,17 +588,21 @@ module ps1
         //-----------------------------------------//------------------------------------
         .i_sel              ( w_gpu_sel         ), // [ 1] Chip select
         .i_gp1              ( w_gpu_gp1         ), // [ 1] GP0 (data) vs GP1 (control) access
-        .i_wdat             ( w_cpu_wdat        ), // [32] Write data
-        .i_we               ( w_cpu_we          ), // [ 1] Write enable
-        .i_re               ( w_cpu_re          ), // [ 1] Read enable
+        .i_wdat             ( w_bus_wdat        ), // [32] Write data
+        .i_we               ( w_bus_we          ), // [ 1] Write enable
+        .i_re               ( w_bus_re          ), // [ 1] Read enable
         .o_rdat             ( w_gpu_rdat        ), // [32] Read data
         .o_ack              ( w_gpu_ack         ), // [ 1] Access-complete strobe
         //-----------------------------------------//------------------------------------
         // DMA2 (GPU) FIFO feed                    // Size & Descriptions
         //-----------------------------------------//------------------------------------
-        .i_dma_wr           ( 1'b0              ), // [ 1] TODO: DMA controller not yet implemented
-        .i_dma_wdat         ( 32'h0000_0000     ), // [32] TODO: DMA controller not yet implemented
-        .o_dma_req          (                   ), // [ 1] Unused until a DMA controller exists
+        .i_dma_wr           ( w_gpu_dma_wr      ), // [ 1] Push a word into the GP0 FIFO
+        .i_dma_wdat         ( w_gpu_dma_wdat    ), // [32] The word
+        .o_dma_wrdy         ( w_gpu_wrdy        ), // [ 1] The FIFO has room
+        .i_dma_rd           ( w_gpu_dma_rd      ), // [ 1] Take GPUREAD
+        .o_dma_rdat         ( w_gpu_dma_rdat    ), // [32] GPUREAD
+        .o_dma_rrdy         ( w_gpu_rrdy        ), // [ 1] GPUREAD holds a word
+        .o_dma_req          ( w_gpu_dreq        ), // [ 1] GPUSTAT 25
         //-----------------------------------------//------------------------------------
         // Video timing / pixel output              // Size & Descriptions
         //-----------------------------------------//------------------------------------
@@ -539,19 +636,23 @@ module ps1
         // CPU system bus (slave)                  // Size & Descriptions
         //-----------------------------------------//------------------------------------
         .i_sel              ( w_spu_sel         ), // [ 1] Chip select
-        .i_adr              ( w_cpu_adr[9:2]    ), // [ 8] Word offset from 0x1F801C00
-        .i_wdat             ( w_cpu_wdat        ), // [32] Write data
-        .i_byte_en          ( w_cpu_byte_en     ), // [ 4] Byte-lane enables
-        .i_we               ( w_cpu_we          ), // [ 1] Write enable
-        .i_re               ( w_cpu_re          ), // [ 1] Read enable
+        .i_adr              ( w_bus_adr[9:2]    ), // [ 8] Word offset from 0x1F801C00
+        .i_wdat             ( w_bus_wdat        ), // [32] Write data
+        .i_byte_en          ( w_bus_byte_en     ), // [ 4] Byte-lane enables
+        .i_we               ( w_bus_we          ), // [ 1] Write enable
+        .i_re               ( w_bus_re          ), // [ 1] Read enable
         .o_rdat             ( w_spu_rdat        ), // [32] Read data
         .o_ack              ( w_spu_ack         ), // [ 1] Access-complete strobe
         //-----------------------------------------//------------------------------------
         // DMA4 (SPU) transfer FIFO                // Size & Descriptions
         //-----------------------------------------//------------------------------------
-        .i_dma_wr           ( 1'b0              ), // [ 1] TODO: DMA controller not yet implemented
-        .i_dma_wdat         ( 16'h0000          ), // [16] TODO: DMA controller not yet implemented
-        .o_dma_req          (                   ), // [ 1] Unused until a DMA controller exists
+        .i_dma_wr           ( w_spu_dma_wr      ), // [ 1] Write a halfword (held)
+        .i_dma_wdat         ( w_spu_dma_wdat    ), // [16] The halfword
+        .i_dma_rd           ( w_spu_dma_rd      ), // [ 1] Read a halfword (held)
+        .o_dma_rdat         ( w_spu_dma_rdat    ), // [16] The halfword
+        .o_dma_ack          ( w_spu_dma_ack     ), // [ 1] Done
+        .o_dma_req          ( w_spu_wreq        ), // [ 1] Transfer mode: DMA write
+        .o_dma_rreq         ( w_spu_rreq        ), // [ 1] Transfer mode: DMA read
         //-----------------------------------------//------------------------------------
         // CD digital audio (from ps1_cdrom)       // Size & Descriptions
         //-----------------------------------------//------------------------------------
@@ -590,18 +691,18 @@ module ps1
         // CPU system bus (slave)                  // Size & Descriptions
         //-----------------------------------------//------------------------------------
         .i_sel              ( w_cdrom_sel       ), // [ 1] Chip select
-        .i_wdat             ( w_cpu_wdat        ), // [32] Write data (register n in lane n)
-        .i_byte_en          ( w_cpu_byte_en     ), // [ 4] Byte-lane enables
-        .i_we               ( w_cpu_we          ), // [ 1] Write enable
-        .i_re               ( w_cpu_re          ), // [ 1] Read enable
+        .i_wdat             ( w_bus_wdat        ), // [32] Write data (register n in lane n)
+        .i_byte_en          ( w_bus_byte_en     ), // [ 4] Byte-lane enables
+        .i_we               ( w_bus_we          ), // [ 1] Write enable
+        .i_re               ( w_bus_re          ), // [ 1] Read enable
         .o_rdat             ( w_cdrom_rdat      ), // [32] Read data
         .o_ack              ( w_cdrom_ack       ), // [ 1] Access-complete strobe
         //-----------------------------------------//------------------------------------
         // DMA3 (CDROM) sector readout             // Size & Descriptions
         //-----------------------------------------//------------------------------------
-        .i_dma_rd           ( 1'b0              ), // [ 1] TODO: DMA controller not yet implemented
-        .o_dma_rdat         (                   ), // [32] Unused until a DMA controller exists
-        .o_dma_req          (                   ), // [ 1] Unused until a DMA controller exists
+        .i_dma_rd           ( w_cd_dma_rd       ), // [ 1] Take a word
+        .o_dma_rdat         ( w_cd_dma_rdat     ), // [32] The word
+        .o_dma_req          ( w_cd_dreq         ), // [ 1] Data ready
         //-----------------------------------------//------------------------------------
         // CD digital audio (to SPU mixer)         // Size & Descriptions
         //-----------------------------------------//------------------------------------
@@ -632,11 +733,11 @@ module ps1
         // CPU system bus (slave)                  // Size & Descriptions
         //-----------------------------------------//------------------------------------
         .i_sel              ( w_io_sel          ), // [ 1] Chip select
-        .i_adr              ( w_cpu_adr[4:2]    ), // [ 3] Word offset from 0x1F801040
-        .i_wdat             ( w_cpu_wdat        ), // [32] Write data
-        .i_byte_en          ( w_cpu_byte_en     ), // [ 4] Byte-lane enables
-        .i_we               ( w_cpu_we          ), // [ 1] Write enable
-        .i_re               ( w_cpu_re          ), // [ 1] Read enable
+        .i_adr              ( w_bus_adr[4:2]    ), // [ 3] Word offset from 0x1F801040
+        .i_wdat             ( w_bus_wdat        ), // [32] Write data
+        .i_byte_en          ( w_bus_byte_en     ), // [ 4] Byte-lane enables
+        .i_we               ( w_bus_we          ), // [ 1] Write enable
+        .i_re               ( w_bus_re          ), // [ 1] Read enable
         .o_rdat             ( w_io_rdat         ), // [32] Read data
         .o_ack              ( w_io_ack          ), // [ 1] Access-complete strobe
         //-----------------------------------------//------------------------------------

@@ -10,10 +10,10 @@
 //                            VRAM readback / "GPUREAD" (read)
 //        GP1 (0x1F801814) - display control commands (write),
 //                            GPUSTAT status register (read)
-//      DMA channel 2 (GPU) feeds the GP0 command FIFO directly from main RAM
-//      for fast polygon/image transfers; that path is exposed here as a
-//      separate write-only port so a future DMA controller can drive it
-//      without going through the programmed-I/O bus slave port.
+//      DMA channel 2 (ps1_dma) has its own port: i_dma_wr pushes a word into the GP0
+//      FIFO as a GP0 write would (only while o_dma_wrdy, the FIFO not full), i_dma_rd
+//      takes GPUREAD (o_dma_rdat) as a GP0 read would (only while o_dma_rrdy, no VRAM
+//      word being fetched), and o_dma_req is GPUSTAT 25.
 //
 //      Gate 5 so far: display control, video timing, VRAM (ps1_vram), every GP0
 //      drawing command, and a VGA scan-out of the display area (ps1_gpu_scanout,
@@ -119,9 +119,13 @@ module ps1_gpu
     //----------------------------------//-----------------------------------------------
     // DMA2 (GPU) FIFO feed             // Descriptions
     //----------------------------------//-----------------------------------------------
-    input  wire         i_dma_wr,       // DMA write strobe direct into the GP0 FIFO
-    input  wire  [31:0] i_dma_wdat,     // DMA write data direct into the GP0 FIFO
-    output logic        o_dma_req,      // FIFO has room / ready for next DMA word
+    input  wire         i_dma_wr,       // Push i_dma_wdat into the GP0 FIFO (o_dma_wrdy only)
+    input  wire  [31:0] i_dma_wdat,     // The word
+    output logic        o_dma_wrdy,     // The GP0 FIFO has room
+    input  wire         i_dma_rd,       // Take GPUREAD (o_dma_rrdy only)
+    output logic [31:0] o_dma_rdat,     // GPUREAD
+    output logic        o_dma_rrdy,     // GPUREAD holds a word (none being fetched)
+    output logic        o_dma_req,      // GPUSTAT 25: the DMA request by direction
     //----------------------------------//-----------------------------------------------
     // Video timing / pixel output      // Descriptions
     //----------------------------------//-----------------------------------------------
@@ -292,9 +296,9 @@ module ps1_gpu
     wire         w_fetching = (r_state == S_READ_A) || (r_state == S_READ_B) || (r_state == S_READ_C);
     wire         w_hold    = i_re && !i_gp1 && w_fetching;
     wire         w_commit  = w_access && !o_ack && !w_hold;
-    wire         w_gp0     = w_commit && i_we && !i_gp1;
+    wire         w_gp0     = (w_commit && i_we && !i_gp1) || i_dma_wr;
     wire         w_gp1     = w_commit && i_we && i_gp1;
-    wire         w_gpuread = w_commit && i_re && !i_gp1;
+    wire         w_gpuread = (w_commit && i_re && !i_gp1) || i_dma_rd;
     wire  [ 7:0] w_cmd     = i_wdat[31:24];
 
     // GP0 FIFO: a word that arrives with 16 waiting is dropped
@@ -1010,7 +1014,7 @@ module ps1_gpu
 
             // GP0 FIFO
             if (w_push) begin
-                r_fifo[r_wptr] <= i_wdat;
+                r_fifo[r_wptr] <= i_dma_wr ? i_dma_wdat : i_wdat;
                 r_wptr         <= r_wptr + 4'd1;
             end
             if (w_pop) r_rptr <= r_rptr + 4'd1;
@@ -1509,7 +1513,7 @@ module ps1_gpu
     end
 
     // Inputs and state the display control does not use yet (drawing, scan-out, DMA)
-    wire w_unused = &{1'b0, i_dma_wr, i_dma_wdat, r_draw_mode[13:12], r_disp_x, r_disp_y[9:1],
+    wire w_unused = &{1'b0, r_draw_mode[13:12], r_disp_x, r_disp_y[9:1],
                       r_h1, r_h2, r_vram_2mb, r_p[0][31:27], r_p[0][15:11], w_span_x0[12:10],
                       r_p[1][31:27], r_p[1][15:11], r_p[2][31:27], r_p[2][15:11], r_p[3][31:27], r_p[3][15:11],
                       r_p[5][31:24]};
@@ -1517,7 +1521,10 @@ module ps1_gpu
     assign o_hblank    = r_hblank;
     assign o_vblank    = r_vblank;
     assign o_dot       = r_dot;
-    assign o_dma_req   = 1'b0;
+    assign o_dma_req   = w_dreq;
+    assign o_dma_wrdy  = (r_count != 5'd16);
+    assign o_dma_rrdy  = !w_fetching;
+    assign o_dma_rdat  = r_gpuread;
     assign o_irq       = r_irq;
 
 endmodule : ps1_gpu

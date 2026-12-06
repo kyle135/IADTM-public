@@ -44,6 +44,8 @@ CPU_TRACE_TESTS    := alu shift muldiv branch memory hazards load_delay hilo_ove
                       peripherals cdrom_spu gpu gpu_timing vram rect tri tri_random shade \
                       shade_random texrect texpoly texpoly_random lines lines_random spu spu_random cop0 exceptions \
                       interrupts irq_controller timers icache gte_regs gte_cmds gte_colour
+# Programs for the ps1 top level only: the DMA controller is not in ps1_cpu_trace_tb
+SYSTEM_ONLY_TESTS  := dma
 CPU_TRACE_SEEDS    ?= 1-20
 CPU_TRACE_GTE_SEEDS ?= 1-10
 CPU_TRACE_LENGTH   ?= 2000
@@ -56,6 +58,7 @@ CPU_TRACE_DIRECTED  = $(addprefix $(PS1_DIRECTORY)/sw/cpu/,$(addsuffix .S,$(CPU_
 
 # Gate 2 system trace: the same programs on the ps1 top level (ps1.sv decode, ps1_ram,
 # ps1_bios loaded through BIOS_FILE)
+SYSTEM_TRACE_DIRECTED = $(addprefix $(PS1_DIRECTORY)/sw/cpu/,$(addsuffix .S,$(CPU_TRACE_TESTS) $(SYSTEM_ONLY_TESTS)))
 SYSTEM_TB_NAME     := ps1_trace_tb
 SYSTEM_TB_FILE     := $(PS1_DIRECTORY)/hvl/$(SYSTEM_TB_NAME).sv
 SYSTEM_SIM         := obj_dir_$(SYSTEM_TB_NAME)/V$(SYSTEM_TB_NAME)
@@ -73,7 +76,7 @@ DDR_TRACE_GTE_SEEDS ?= 1-2
 # timers and gpu_timing self-check counts against spin loops sized for fast memory;
 # behind DDR every (uncached BIOS) fetch is slow, so they run in cpu_trace and
 # system_trace only. The trace comparison would still match.
-DDR_TRACE_TESTS    := $(filter-out timers gpu_timing,$(CPU_TRACE_TESTS))
+DDR_TRACE_TESTS    := $(filter-out timers gpu_timing,$(CPU_TRACE_TESTS)) $(SYSTEM_ONLY_TESTS)
 DDR_TRACE_DIRECTED  = $(addprefix $(PS1_DIRECTORY)/sw/cpu/,$(addsuffix .S,$(DDR_TRACE_TESTS)))
 
 .PHONY: cpu_smoke memory_smoke cpu_trace_build cpu_trace system_trace_build system_trace \
@@ -123,7 +126,7 @@ system_trace: system_trace_build
 	$(PYTHON) $(PS1_DIRECTORY)/sw/tools/run_cpu_trace.py --sim $(SYSTEM_SIM) \
 		--build $(SYSTEM_BUILD) --cross $(MIPS_CROSS) --bios-file ps1_trace_bios.hex --label system_trace \
 		--length $(CPU_TRACE_LENGTH) --seeds $(SYSTEM_TRACE_SEEDS) --gte-seeds $(SYSTEM_TRACE_GTE_SEEDS) \
-		--directed $(CPU_TRACE_DIRECTED)
+		--directed $(SYSTEM_TRACE_DIRECTED)
 
 ddr_trace_build:
 	$(VERILATOR) --binary --sv --timing --top-module $(SYSTEM_TB_NAME) +define+PS1_DDR \

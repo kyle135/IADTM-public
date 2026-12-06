@@ -1,0 +1,346 @@
+//---------------------------------------------------------------------------------------
+// dma.S - Gate 9: the DMA controller (ps1_dma)
+//
+// Registers (masks, DPCR's reset value, DICR's flags and bit 31, IRQ3), channel 6 (the
+// ordering-table clear), channel 2 to the GPU in blocks (a CPU-to-VRAM image) and as a
+// linked list (a fill, an empty node and a drawing-area command), channel 2 from the GPU
+// (VRAM-to-CPU through GPUREAD into RAM), channel 4 to and from sound RAM, and two
+// channels started together by DPCR, run in priority order. The CPU waits while a
+// channel runs, so a transfer is over by the next instruction that touches the bus; the
+// trace comparison checks every word a device took or gave against the reference model
+// and the channel order against its priorities.
+//---------------------------------------------------------------------------------------
+#include "ps1_cpu_test.inc"
+
+// Offsets from $s0 = 0xBF801000
+#define I_STAT  0x070
+#define MADR(n) (0x080 + 0x10 * (n))
+#define BCR(n)  (0x084 + 0x10 * (n))
+#define CHCR(n) (0x088 + 0x10 * (n))
+#define DPCR    0x0F0
+#define DICR    0x0F4
+#define GP0     0x810
+#define GP1     0x814
+#define SPU_TADDR 0xDA6
+#define SPU_FIFO  0xDA8
+#define SPU_CNT   0xDAA
+#define SPU_STAT  0xDAE
+
+// RAM areas (kseg1 views)
+#define OT      0xA0001000
+#define IMG     0xA0002000
+#define LIST    0xA0003000
+#define BACK    0xA0004000
+#define SND     0xA0005000
+#define SNDB    0xA0005100
+
+.macro W off, value
+    li    $t0, \value
+    sw    $t0, \off($s0)
+.endm
+.macro R reg, off
+    lw    \reg, \off($s0)
+    nop
+.endm
+.macro RAMW base, index, value
+    li    $t0, \value
+    sw    $t0, (4 * \index)($s2)
+.endm
+.macro RAMCHECK index, value, id
+    lw    $t1, (4 * \index)($s2)
+    nop
+    CHECK $t1, \value, \id
+.endm
+
+// Wait for GPUSTAT bit 26 (idle). Clobbers $t1, $t2.
+.macro IDLE id
+    li    $t2, 100000
+1:  lw    $t1, GP1($s0)
+    addiu $t2, $t2, -1
+    beq   $t2, $zero, fail
+    addiu $k1, $zero, \id
+    srl   $t1, $t1, 26
+    andi  $t1, $t1, 1
+    beq   $t1, $zero, 1b
+    nop
+.endm
+
+_start:
+    li    $s0, 0xBF801000
+
+    //-----------------------------------------------------------------------------------
+    // Registers
+    //-----------------------------------------------------------------------------------
+    R     $t1, DPCR
+    CHECK $t1, 0x07654321, 1
+    W     MADR(0), 0xFFFFFFFF          // bits 0-23
+    R     $t1, MADR(0)
+    CHECK $t1, 0x00FFFFFF, 2
+    W     BCR(0), 0x12345678
+    R     $t1, BCR(0)
+    CHECK $t1, 0x12345678, 3
+    W     CHCR(0), 0xFFFFFFFF          // channel 0 is not enabled in DPCR: nothing runs
+    R     $t1, CHCR(0)
+    CHECK $t1, 0x71770703, 4
+    W     CHCR(0), 0
+    W     CHCR(6), 0xFFFFFFFF          // 24, 28, 30; bit 1 always set
+    R     $t1, CHCR(6)
+    CHECK $t1, 0x51000002, 5
+    W     CHCR(6), 0
+    R     $t1, CHCR(6)
+    CHECK $t1, 0x00000002, 6
+    R     $t1, 0x0F8
+    CHECK $t1, 0x7FFAC68B, 7
+    R     $t1, 0x0FC
+    CHECK $t1, 0x00FFFFF7, 8
+    li    $t0, 0x00000008              // byte write to MADR's top lane: masked away
+    sb    $t0, (MADR(1) + 3)($s0)
+    R     $t1, MADR(1)
+    CHECK $t1, 0x00000000, 9
+
+    // DICR: stored bits, bit 15 sets bit 31, whose rise latches IRQ3 in I_STAT
+    W     I_STAT, 0
+    W     DICR, 0x7FFFFFFF             // flags are write-1-to-clear: none set
+    R     $t1, DICR
+    CHECK $t1, 0x80FF807F, 10
+    R     $t1, I_STAT
+    andi  $t1, $t1, 8
+    CHECK $t1, 8, 11
+    W     I_STAT, 0
+    W     DICR, 0x00800000             // master enable alone: no flag, bit 31 clear
+    R     $t1, DICR
+    CHECK $t1, 0x00800000, 12
+    W     DICR, 0
+
+    //-----------------------------------------------------------------------------------
+    // Channel 6: clear an ordering table of 8 entries, 1000h-101Ch
+    //-----------------------------------------------------------------------------------
+    li    $s2, OT
+    W     DPCR, 0x0F654321             // enable channel 6
+    W     MADR(6), 0x0000101C
+    W     BCR(6), 8
+    W     CHCR(6), 0x11000002          // start, trigger
+    R     $t1, CHCR(6)                 // over by now: busy and trigger clear
+    CHECK $t1, 0x00000002, 20
+    RAMCHECK 7, 0x00001018, 21
+    RAMCHECK 6, 0x00001014, 22
+    RAMCHECK 1, 0x00001000, 23
+    RAMCHECK 0, 0x00FFFFFF, 24
+    R     $t1, MADR(6)                 // SyncMode 0: MADR and BCR stay
+    CHECK $t1, 0x0000101C, 25
+    R     $t1, BCR(6)
+    CHECK $t1, 8, 26
+
+    // Again with its interrupt enabled: the flag, bit 31 and IRQ3
+    W     I_STAT, 0
+    W     DICR, 0x00C00000             // channel 6 enable, master enable
+    W     MADR(6), 0x00001008
+    W     BCR(6), 3
+    W     CHCR(6), 0x11000002
+    R     $t1, DICR
+    CHECK $t1, 0xC0C00000, 27
+    R     $t1, I_STAT
+    andi  $t1, $t1, 8
+    CHECK $t1, 8, 28
+    W     DICR, 0x40C00000             // acknowledge the flag
+    R     $t1, DICR
+    CHECK $t1, 0x00C00000, 29
+    W     DICR, 0x00400000             // channel 6 enabled, master enable clear: no flag
+    W     CHCR(6), 0x11000002
+    W     DICR, 0x00C00000             // and none appears when master is then enabled
+    R     $t1, DICR
+    CHECK $t1, 0x00C00000, 19
+    W     DICR, 0
+    W     I_STAT, 0
+
+    //-----------------------------------------------------------------------------------
+    // Channel 2 to the GPU in blocks: an 8 x 2 image at (40h, 40h), two blocks of 4 words
+    //-----------------------------------------------------------------------------------
+    li    $s2, IMG
+    RAMW  IMG, 0, 0x11110000
+    RAMW  IMG, 1, 0x33332222
+    RAMW  IMG, 2, 0x55554444
+    RAMW  IMG, 3, 0x77776666
+    RAMW  IMG, 4, 0x99998888
+    RAMW  IMG, 5, 0xBBBBAAAA
+    RAMW  IMG, 6, 0xDDDDCCCC
+    RAMW  IMG, 7, 0xFFFFEEEE
+    W     GP1, 0x04000002              // DMA direction: CPU to GP0
+    W     GP0, 0xA0000000
+    W     GP0, 0x00400040
+    W     GP0, 0x00020008
+    W     DPCR, 0x07654B21             // enable channel 2
+    W     MADR(2), 0x00002000
+    W     BCR(2), 0x00020004
+    W     CHCR(2), 0x01000201          // to the device, SyncMode 1, start
+    R     $t1, CHCR(2)
+    CHECK $t1, 0x00000201, 30
+    R     $t1, MADR(2)                 // the end address
+    CHECK $t1, 0x00002020, 31
+    R     $t1, BCR(2)                  // no blocks left
+    CHECK $t1, 0x00000004, 32
+    IDLE  33
+    W     GP0, 0xC0000000              // read the image back by the CPU
+    W     GP0, 0x00400040
+    W     GP0, 0x00020008
+    R     $t1, GP0
+    CHECK $t1, 0x11110000, 34
+    R     $t1, GP0
+    CHECK $t1, 0x33332222, 35
+    R     $t1, GP0
+    R     $t1, GP0
+    R     $t1, GP0
+    CHECK $t1, 0x99998888, 36
+    R     $t1, GP0
+    R     $t1, GP0
+    R     $t1, GP0
+    CHECK $t1, 0xFFFFEEEE, 37
+    IDLE  38
+
+    //-----------------------------------------------------------------------------------
+    // Channel 2 linked list: a fill (3 words), an empty node, a drawing-area command
+    //-----------------------------------------------------------------------------------
+    li    $s2, LIST
+    RAMW  LIST, 0, 0x03003100          // 3 words, next 3100h
+    RAMW  LIST, 1, 0x02123456          // fill, colour 123456h
+    RAMW  LIST, 2, 0x00800050          // at (50h, 80h)
+    RAMW  LIST, 3, 0x00020010          // 16 x 2
+    li    $s2, LIST + 0x100
+    RAMW  LIST, 0, 0x00403200          // no words, next 3200h through the mirror (bit 22)
+    li    $s2, LIST + 0x200
+    RAMW  LIST, 0, 0x01800000          // 1 word, then the end (bit 23 alone)
+    RAMW  LIST, 1, 0xE3012C05          // drawing area top-left (5, 4Bh)
+    W     MADR(2), 0x00003000
+    W     BCR(2), 0
+    W     CHCR(2), 0x01000401          // SyncMode 2, start
+    R     $t1, CHCR(2)
+    CHECK $t1, 0x00000401, 40
+    R     $t1, MADR(2)                 // the end marker
+    CHECK $t1, 0x00800000, 41
+    IDLE  42
+    W     GP1, 0x10000003              // GPU info: drawing area top-left
+    R     $t1, GP0
+    CHECK $t1, 0x00012C05, 43
+    W     GP0, 0xC0000000              // the fill
+    W     GP0, 0x00810058
+    W     GP0, 0x00010002
+    R     $t1, GP0
+    CHECK $t1, 0x08CA08CA, 44          // 123456h as 15-bit: B 12h>>3, G 34h>>3, R 56h>>3
+    IDLE  45
+
+    //-----------------------------------------------------------------------------------
+    // Channel 2 from the GPU: the image back into RAM at 4000h, two blocks of 4 words
+    //-----------------------------------------------------------------------------------
+    // The C0h command waits in the FIFO behind a fill (64 x 16, away from the image),
+    // so the channel is waiting for DREQ when the GPU starts fetching the first word
+    W     GP1, 0x04000003              // DMA direction: GPUREAD to CPU
+    W     GP0, 0x02000000
+    W     GP0, 0x01000100
+    W     GP0, 0x00100040
+    W     GP0, 0xC0000000
+    W     GP0, 0x00400040
+    W     GP0, 0x00020008
+    W     MADR(2), 0x00004000
+    W     BCR(2), 0x00020004
+    W     CHCR(2), 0x01000200          // to RAM, SyncMode 1, start
+    R     $t1, CHCR(2)
+    CHECK $t1, 0x00000200, 50
+    li    $s2, BACK
+    RAMCHECK 0, 0x11110000, 51
+    RAMCHECK 3, 0x77776666, 52
+    RAMCHECK 4, 0x99998888, 53
+    RAMCHECK 7, 0xFFFFEEEE, 54
+    IDLE  55
+    W     GP1, 0x04000000
+
+    //-----------------------------------------------------------------------------------
+    // Channel 4: four words into sound RAM at 1000h, then back into RAM at 5100h
+    //-----------------------------------------------------------------------------------
+    li    $s2, SND
+    RAMW  SND, 0, 0x0123ABCD
+    RAMW  SND, 1, 0x4567EF01
+    RAMW  SND, 2, 0x89AB2345
+    RAMW  SND, 3, 0xCDEF6789
+    li    $t0, 0x0020                  // transfer mode 2: DMA write
+    sh    $t0, SPU_CNT($s0)
+    lhu   $t1, SPU_STAT($s0)           // bits 7 (SPUCNT 5), 8 (DMA write), 5 (mode)
+    nop
+    andi  $t1, $t1, 0x07FF             // bit 11 is the capture half
+    CHECK $t1, 0x01A0, 60
+    li    $t0, 0x0200                  // transfer address 1000h
+    sh    $t0, SPU_TADDR($s0)
+    W     DPCR, 0x076D4321             // enable channel 4
+    W     MADR(4), 0x00005000
+    W     BCR(4), 0x00010004
+    W     CHCR(4), 0x01000201
+    R     $t1, CHCR(4)
+    CHECK $t1, 0x00000201, 61
+    li    $t0, 0x0030                  // transfer mode 3: DMA read
+    sh    $t0, SPU_CNT($s0)
+    lhu   $t1, SPU_STAT($s0)           // bits 7, 9 (DMA read), 5-4
+    nop
+    andi  $t1, $t1, 0x07FF
+    CHECK $t1, 0x02B0, 62
+    li    $t0, 0x0200
+    sh    $t0, SPU_TADDR($s0)
+    W     MADR(4), 0x00005100
+    W     BCR(4), 0x00010004
+    W     CHCR(4), 0x01000200
+    R     $t1, CHCR(4)
+    CHECK $t1, 0x00000200, 63
+    li    $s2, SNDB
+    RAMCHECK 0, 0x0123ABCD, 64
+    RAMCHECK 1, 0x4567EF01, 65
+    RAMCHECK 2, 0x89AB2345, 66
+    RAMCHECK 3, 0xCDEF6789, 67
+    li    $t0, 0x0000
+    sh    $t0, SPU_CNT($s0)
+
+    //-----------------------------------------------------------------------------------
+    // Two channels started together by DPCR: channel 6 (priority 1) before channel 2
+    // (priority 3), each setting its flag; then the reverse, and a tie (the higher
+    // channel first). The trace comparison checks the order.
+    //-----------------------------------------------------------------------------------
+    W     DPCR, 0
+    W     GP1, 0x04000001              // DMA direction: FIFO
+    li    $s2, IMG
+    RAMW  IMG, 0, 0xE4012C10           // drawing area bottom-right
+    RAMW  IMG, 1, 0xE5000801           // offset
+    W     MADR(2), 0x00002000
+    W     BCR(2), 2
+    W     CHCR(2), 0x01000001          // SyncMode 0 to the GPU (DREQ: FIFO not full)
+    W     MADR(6), 0x00001004
+    W     BCR(6), 2
+    W     CHCR(6), 0x11000002
+    W     DICR, 0x00C40000             // flags for channels 2 and 6
+    W     DPCR, 0x09000B00             // channel 6 priority 1, channel 2 priority 3
+    R     $t1, DICR
+    CHECK $t1, 0xC4C40000, 70
+    R     $t1, CHCR(2)
+    CHECK $t1, 0x00000001, 71
+    W     GP1, 0x10000004
+    R     $t1, GP0
+    CHECK $t1, 0x00012C10, 72
+    W     GP1, 0x10000005
+    R     $t1, GP0
+    CHECK $t1, 0x00000801, 73
+    W     DICR, 0x44C40000
+    W     DPCR, 0
+    W     CHCR(2), 0x01000001
+    W     CHCR(6), 0x11000002
+    W     DPCR, 0x0F000900             // channel 2 priority 1, channel 6 priority 7
+    R     $t1, DICR
+    CHECK $t1, 0xC4C40000, 74
+    W     DICR, 0x44C40000
+    W     DPCR, 0
+    W     CHCR(2), 0x01000001
+    W     CHCR(6), 0x11000002
+    W     DPCR, 0x0C000C00             // both priority 4: channel 6 first
+    R     $t1, CHCR(6)
+    CHECK $t1, 0x00000002, 75
+    W     DICR, 0
+    W     DPCR, 0x07654321
+    W     I_STAT, 0
+    W     GP1, 0x04000000
+
+    END_TEST

@@ -15,15 +15,20 @@
 //          Q <cycle>             before the X record of an interrupt: the cycle whose
 //                                closing edge the CPU took it at
 //          T <cycle>             an access to the root counters, the interrupt
-//                                controller, the GPU, the SPU or the GPU-timing port,
+//                                controller, the DMA controller, the GPU, the SPU or
+//                                the GPU-timing port,
 //                                committed at the closing edge of this cycle (the
 //                                first of the access)
 //          A <left> <right>      the SPU finished a frame: its stereo sample
+//          D <cycle> <ch> <data> a DMA device transfer committed at the closing edge of
+//                                this cycle: a word into the GP0 FIFO or from GPUREAD,
+//                                an SPU halfword, a CD-ROM word
+//          C <cycle> <ch>        a DMA channel's transfer ended at this edge
 //          E <cycle>             the cycle of the end-of-test store (the last record)
 //      Cycles count clock edges from reset (the first edge is 1). The reference model
-//      cannot know when things happen, so it reads the Q and T records to step the root
-//      counters, the interrupt controller, the GPU and the SPU to the right edge; the
-//      comparison ignores them. It compares the A records with the samples its own SPU
+//      cannot know when things happen, so it reads the Q, T, D and C records to step the
+//      root counters, the interrupt controller, the DMA controller, the GPU and the SPU
+//      to the right edge; the comparison ignores them (the model checks D's data). It compares the A records with the samples its own SPU
 //      makes up to the E cycle.
 //      A word store to physical 0x1F802100 ends the run; the stored value is the
 //      program's status (0 = pass). Stores to 0x1F802104 are the benches' interrupt
@@ -65,6 +70,11 @@ module ps1_cpu_trace_monitor
     input wire         i_aud_valid,
     input wire  [15:0] i_aud_l,
     input wire  [15:0] i_aud_r,
+    // DMA: a device transfer and a channel's end (tied off without ps1_dma)
+    input wire         i_dma_ev,
+    input wire  [ 2:0] i_dma_ch,
+    input wire  [31:0] i_dma_data,
+    input wire         i_dma_done,
     // Extra figure for the end-of-run line
     input wire  [31:0] i_wait_cycles
 );
@@ -97,6 +107,10 @@ module ps1_cpu_trace_monitor
         return (adr >= 32'h1F80_1100) && (adr < 32'h1F80_1130);
     endfunction
 
+    function automatic logic is_dma(input logic [31:0] adr);
+        return (adr >= 32'h1F80_1080) && (adr < 32'h1F80_1100);
+    endfunction
+
     function automatic logic is_gpu(input logic [31:0] adr);
         return adr == 32'h1F80_1810 || adr == 32'h1F80_1814;
     endfunction
@@ -107,7 +121,7 @@ module ps1_cpu_trace_monitor
 
     // Accesses whose cycle the reference model needs
     function automatic logic is_timed(input logic [31:0] adr);
-        return is_timer(adr) || is_irq(adr) || is_gpu(adr) || is_spu(adr)
+        return is_timer(adr) || is_irq(adr) || is_dma(adr) || is_gpu(adr) || is_spu(adr)
             || {adr[31:2], 2'b00} == TB_GPU;
     endfunction
 
@@ -158,6 +172,14 @@ module ps1_cpu_trace_monitor
                           i_badvaddr);
             end
 
+            // The device side commits at this edge: cycle + 1 is its number
+            if (i_dma_ev) begin
+                $fdisplay(trace_fd, "D %0d %0d %08h", cycle + 1, i_dma_ch, i_dma_data);
+            end
+            if (i_dma_done) begin
+                $fdisplay(trace_fd, "C %0d %0d", cycle + 1, i_dma_ch);
+            end
+
             if (i_aud_valid) begin
                 $fdisplay(trace_fd, "A %04h %04h", i_aud_l, i_aud_r);
             end
@@ -167,7 +189,7 @@ module ps1_cpu_trace_monitor
             end
 
             if ((i_bus_re || i_bus_we) && i_bus_ack && !is_ram(i_bus_adr) && !is_bios(i_bus_adr)
-                && !is_irq(i_bus_adr) && !is_timer(i_bus_adr) && !is_peripheral(i_bus_adr)
+                && !is_irq(i_bus_adr) && !is_dma(i_bus_adr) && !is_timer(i_bus_adr) && !is_peripheral(i_bus_adr)
                 && !(i_bus_we && ({i_bus_adr[31:2], 2'b00} == TB_CTRL
                                   || {i_bus_adr[31:2], 2'b00} == TB_IRQ
                                   || {i_bus_adr[31:2], 2'b00} == TB_GPU))) begin

@@ -166,6 +166,10 @@ module ps1_cpu_trace_tb;
         .o_ack            ( gpu_ack        ),
         .i_dma_wr         ( 1'b0           ),
         .i_dma_wdat       ( 32'd0          ),
+        .o_dma_wrdy       (                ),
+        .i_dma_rd         ( 1'b0           ),
+        .o_dma_rdat       (                ),
+        .o_dma_rrdy       (                ),
         .o_dma_req        (                ),
         .o_vga_hsync      (                ),
         .o_vga_vsync      (                ),
@@ -191,7 +195,11 @@ module ps1_cpu_trace_tb;
         .o_ack            ( spu_ack        ),
         .i_dma_wr         ( 1'b0           ),
         .i_dma_wdat       ( 16'd0          ),
+        .i_dma_rd         ( 1'b0           ),
+        .o_dma_rdat       (                ),
+        .o_dma_ack        (                ),
         .o_dma_req        (                ),
+        .o_dma_rreq       (                ),
         .i_cdda_l         ( 16'd0          ),
         .i_cdda_r         ( 16'd0          ),
         .i_cdda_valid     ( 1'b0           ),
@@ -254,6 +262,10 @@ module ps1_cpu_trace_tb;
         .i_aud_valid       ( u_spu.o_aud_valid                                ),
         .i_aud_l           ( u_spu.o_aud_l                                    ),
         .i_aud_r           ( u_spu.o_aud_r                                    ),
+        .i_dma_ev          ( 1'b0                                             ),
+        .i_dma_ch          ( 3'd0                                             ),
+        .i_dma_data        ( 32'd0                                            ),
+        .i_dma_done        ( 1'b0                                             ),
         .i_wait_cycles     ( wait_cycles                                      )
     );
 

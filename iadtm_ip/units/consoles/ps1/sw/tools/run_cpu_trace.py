@@ -76,6 +76,7 @@ def run_reference(bios_hex, ram_hex, trace_path, irq_points=(), replay=False, ti
     if timing is not None:
         cpu.stamps = collections.deque(timing[0])
         cpu.interrupt_cycles = dict(timing[1])
+        cpu.bus.dma.records = collections.deque(timing[3])
     error = None
     try:
         cpu.run(2_000_000)

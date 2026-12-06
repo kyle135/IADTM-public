@@ -216,6 +216,10 @@ module ps1_trace_tb #(
         .i_aud_valid       ( aud_valid                                                  ),
         .i_aud_l           ( aud_l                                                      ),
         .i_aud_r           ( aud_r                                                      ),
+        .i_dma_ev          ( dut.u_ps1_dma.w_ev                                         ),
+        .i_dma_ch          ( dut.u_ps1_dma.r_ch                                         ),
+        .i_dma_data        ( dut.u_ps1_dma.w_ev_data                                    ),
+        .i_dma_done        ( dut.u_ps1_dma.w_done                                       ),
         .i_wait_cycles     ( 32'd0                                                      )
     );
 
@@ -236,7 +240,8 @@ module ps1_trace_tb #(
     end
 
     initial begin
-        force dut.w_irq_src      = irq_src | {4'd0, dut.w_timer_irq, 2'd0, dut.w_gpu_irq, dut.w_gpu_vblank};
+        force dut.w_irq_src      = irq_src | {4'd0, dut.w_timer_irq, dut.w_dma_irq, 1'b0, dut.w_gpu_irq,
+                                              dut.w_gpu_vblank};
         force dut.w_timer_hblank = gpu_lines[3] ? gpu_lines[0] : dut.w_gpu_hblank;
         force dut.w_timer_vblank = gpu_lines[3] ? gpu_lines[1] : dut.w_gpu_vblank;
         force dut.w_timer_dot    = gpu_lines[3] ? gpu_lines[2] : dut.w_gpu_dot;

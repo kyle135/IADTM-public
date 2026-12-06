@@ -130,6 +130,11 @@ Memory map (physical), matching the trace bench:
   0x1F802100             test-bench control port: a word store ends the run, and the
                          stored value is the program's status (0 = pass)
   0x1F801070, 0x1F801074 interrupt controller: I_STAT, I_MASK
+  0x1F801080-0x1F8010FF  DMA controller, per hdl/ps1_dma.sv: the registers, and each
+                         transfer worked out by the model and applied at the edges the
+                         RTL trace's D (a device transfer, with its data) and C (a
+                         channel's end) records give; the CPU waits while a channel can
+                         run, so its next bus access comes after the transfer
   0x1F801100-0x1F80112F  root counters 0-2
   0x1F802108             test-bench GPU-timing port: a word store with bit 3 set drives
                          the timers' hblank, vblank and dot clock from bits 0-2 in
@@ -154,6 +159,7 @@ Inside the CPU (no bus traffic):
 """
 
 import argparse
+import collections
 import os
 import sys
 
@@ -1063,6 +1069,204 @@ class Gpu:
                 self.gpuread = info[data & 0xF]
 
 
+
+#--------------------------------------------------------------------------------------
+# DMA controller
+#--------------------------------------------------------------------------------------
+class Dma:
+    """ps1_dma (see its header): the registers, and each transfer's words.
+
+    When a transfer happens depends on the devices' and the memory's timing, which the
+    benches' memory models make random, so the RTL trace gives it: a D record for each
+    word or halfword a device takes or gives (with its data) and a C record when a
+    channel's transfer ends. The model works out the transfer itself (which RAM words,
+    in what order, what goes to or comes from the device, the registers at the end),
+    applies each device transfer at its D record's edge, checks the RTL moved the same
+    data and that the channel is the one it would have run, and ends it at the C record.
+    The CPU waits while a channel can run, so before the CPU's next bus access the
+    model runs the transfer to its end."""
+
+    BASE = 0x1F801080
+    TOP = 0x1F8010FC
+    CHCR_MASK = 0x71770703
+
+    def __init__(self, bus, memory):
+        self.bus = bus
+        self.mem = memory
+        self.madr = [0] * 7
+        self.bcr = [0] * 7
+        self.chcr = [0] * 6 + [2]
+        self.dpcr = 0x07654321
+        self.dicr = 0                    # bits 0-6, 15, 16-23 and the flags 24-30
+        self.records = collections.deque()
+        self.gen = None                  # the running transfer and its channel
+        self.gen_ch = None
+        self.req = None                  # the device transfer it waits for
+
+    # Registers -----------------------------------------------------------------------
+    def master(self):
+        flags = (self.dicr >> 24) & 0x7F
+        return int(bool(self.dicr & 0x8000) or (bool(self.dicr & 0x800000) and bool(flags)))
+
+    def read(self, phys):
+        index = (phys - self.BASE) >> 2
+        ch, reg = index >> 2, index & 3
+        if ch < 7:
+            return (self.madr[ch], self.bcr[ch], self.chcr[ch], 0)[reg]
+        return (self.dpcr, self.dicr | (self.master() << 31), 0x7FFAC68B, 0x00FFFFF7)[reg]
+
+    def write(self, phys, data, byte_enable):
+        index = (phys - self.BASE) >> 2
+        ch, reg = index >> 2, index & 3
+        mask = sum(0xFF << (8 * lane) for lane in range(4) if byte_enable & (1 << lane))
+        def merge(old):
+            return (old & ~mask) | (data & mask)
+        if ch < 7:
+            if reg == 0:
+                self.madr[ch] = merge(self.madr[ch]) & 0xFFFFFF
+            elif reg == 1:
+                self.bcr[ch] = merge(self.bcr[ch])
+            elif reg == 2:
+                if ch == 6:
+                    self.chcr[6] = (merge(self.chcr[6]) & 0x51000000) | 2
+                else:
+                    self.chcr[ch] = merge(self.chcr[ch]) & self.CHCR_MASK
+        elif reg == 0:
+            self.dpcr = merge(self.dpcr)
+        elif reg == 1:
+            keep = (mask & 0x00FF807F) | 0      # stored bits in the written lanes
+            value = (self.dicr & ~keep) | (data & keep)
+            if byte_enable & 8:
+                value &= ~(data & 0x7F000000)
+            self.dicr = value & 0x7FFF807F
+
+    def runnable(self, ch):
+        return bool(self.chcr[ch] & 0x01000000) and bool(self.dpcr & (8 << (4 * ch)))
+
+    def any_runnable(self):
+        return any(self.runnable(ch) for ch in range(7))
+
+    def pick(self):
+        best = None
+        for ch in range(7):
+            if self.runnable(ch):
+                prio = (self.dpcr >> (4 * ch)) & 7
+                if best is None or prio <= best[1]:
+                    best = (ch, prio)
+        return None if best is None else best[0]
+
+    # Transfers -----------------------------------------------------------------------
+    def transfer(self, ch):
+        """The transfer as ps1_dma runs it; yields each device transfer it waits for and
+        is sent what a device read gave."""
+        cc = self.chcr[ch]
+        mode = (cc >> 9) & 3
+        to_dev = bool(cc & 1) or mode == 2
+        step = -4 if (cc & 2) and mode != 2 else 4
+        addr = self.madr[ch] & 0xFFFFFC
+
+        def word(addr, last):
+            if to_dev:
+                value = self.mem.read_word(addr & 0x1FFFFC)
+                if ch == 2:
+                    yield ("gpu_w", value)
+                elif ch == 4:
+                    yield ("spu_w", value & 0xFFFF)
+                    yield ("spu_w", value >> 16)
+                return
+            if ch == 6:
+                value = 0x00FFFFFF if last else (addr - 4) & 0x1FFFFF
+            elif ch == 2:
+                value = yield ("gpu_r",)
+            elif ch == 4:
+                low = yield ("spu_r",)
+                value = low | ((yield ("spu_r",)) << 16)
+            elif ch == 3:
+                value = yield ("cd_r",)
+            else:
+                value = 0
+            self.mem.write_word(addr & 0x1FFFFC, value, 0xF)
+
+        if mode == 3:
+            return
+        if mode == 2:
+            if self.madr[ch] & 0x800000:
+                return
+            self.chcr[ch] &= ~0x10000000
+            while True:
+                header = self.mem.read_word(addr & 0x1FFFFC)
+                addr = (addr + 4) & 0xFFFFFF
+                for _ in range(header >> 24):
+                    yield from word(addr, False)
+                    addr = (addr + 4) & 0xFFFFFF
+                nxt = header & 0xFFFFFF
+                self.madr[ch] = nxt
+                addr = nxt & 0xFFFFFC
+                if nxt & 0x800000:
+                    return
+        self.chcr[ch] &= ~0x10000000
+        size = (self.bcr[ch] & 0xFFFF) or 0x10000
+        if mode == 0:
+            for i in range(size):
+                yield from word(addr, i == size - 1)
+                addr = (addr + step) & 0xFFFFFF
+            return
+        blocks = (self.bcr[ch] >> 16) or 0x10000
+        for left in range(blocks - 1, -1, -1):
+            for i in range(size):
+                yield from word(addr, i == size - 1)
+                addr = (addr + step) & 0xFFFFFF
+            self.madr[ch] = addr
+            self.bcr[ch] = (self.bcr[ch] & 0xFFFF) | ((left & 0xFFFF) << 16)
+
+    def start(self, ch, edge):
+        expected = self.pick()
+        if expected != ch:
+            raise CpuError(f"DMA channel {ch} runs at edge {edge}, where the model would run "
+                           f"{expected}")
+        self.gen, self.gen_ch = self.transfer(ch), ch
+        self.resume(None, first=True)
+
+    def resume(self, value, first=False):
+        try:
+            self.req = next(self.gen) if first else self.gen.send(value)
+        except StopIteration:
+            self.req = None
+
+    def next_cycle(self):
+        return self.records[0][0] if self.records else None
+
+    def event(self, edge, rises):
+        """The RTL's DMA record at this edge, if any: returns the device access to apply
+        (kind, value) after checking it."""
+        if not self.records or self.records[0][0] > edge:
+            return None
+        cycle, kind, ch, data = self.records.popleft()
+        if cycle < edge:
+            raise CpuError(f"DMA record at edge {cycle} was passed over")
+        if self.gen is None:
+            self.start(ch, edge)
+        if ch != self.gen_ch:
+            raise CpuError(f"DMA channel {ch} acts at edge {edge} while channel "
+                           f"{self.gen_ch} is running")
+        if kind == "C":
+            if self.req is not None:
+                raise CpuError(f"DMA channel {ch} ends at edge {edge}, but the model still "
+                               f"expects {self.req}")
+            old = self.master()
+            self.chcr[ch] &= ~0x01000000
+            if self.dicr & (0x10000 << ch) and self.dicr & 0x800000:
+                self.dicr |= 0x1000000 << ch
+            if self.master() and not old:
+                rises.append((edge, 3))
+            self.gen = self.gen_ch = None
+            return None
+        if self.req is None:
+            raise CpuError(f"DMA channel {ch} moves {data:08x} at edge {edge}, where the "
+                           "model's transfer has nothing left for the device")
+        return self.req, data
+
+
 class Bus:
     """The devices that need the system clock: the root counters, the GPU and the SPU.
 
@@ -1071,10 +1275,11 @@ class Bus:
     reaches the counters two edges after the store's cycle. rises collects (edge,
     I_STAT bit) for every interrupt line that rose."""
 
-    def __init__(self):
+    def __init__(self, memory=None):
         self.timers = Timers()
         self.gpu = Gpu()
         self.spu = Spu()
+        self.dma = Dma(self, memory)
         self.edge = 0                    # the last edge applied
         self.port = 0                    # the bench's GPU-timing port, as the counters see it
         self.changes = []                # (first edge that sees it, port value)
@@ -1088,6 +1293,32 @@ class Bus:
             self.step(edge)
 
     def step(self, edge, timer_access=None, gpu_access=None, spu_access=None):
+        dma = self.dma.event(edge, self.rises)
+        if dma is not None:
+            (kind, *want), data = dma
+            if gpu_access or spu_access or timer_access:
+                raise CpuError(f"a DMA transfer and a CPU access at the same edge {edge}")
+            got = None
+            if kind == "gpu_w":
+                if self.gpu.count == 16:
+                    raise CpuError(f"DMA writes GP0 at edge {edge} with the FIFO full")
+                got = want[0]
+                gpu_access = (GPU_GP0, (want[0], 0xF))
+            elif kind == "gpu_r":
+                got = self.gpu.gpuread
+                gpu_access = (GPU_GP0, None)
+            elif kind == "spu_w":
+                got = want[0]
+                spu_access = ("dma", want[0])
+            elif kind == "spu_r":
+                got = self.spu.ram[self.spu.taddr >> 1]
+                self.spu.taddr = (self.spu.taddr + 2) & 0x7FFFF
+            else:                                        # the CD-ROM has no data yet
+                got = 0
+            if got != data:
+                raise CpuError(f"DMA {kind} at edge {edge}: the RTL moved {data:08x}, the "
+                               f"model {got:08x}")
+            self.dma.resume(got if kind in ("gpu_r", "spu_r", "cd_r") else None)
         while self.changes and self.changes[0][0] <= edge:
             self.port = self.changes.pop(0)[1]
         if self.port & 8:
@@ -1100,9 +1331,18 @@ class Bus:
         self.edge = edge
 
     def access(self, cycle, phys, write=None):
-        """A timer, GPU or SPU access committed at cycle; returns what a read returns."""
+        """A timer, DMA, GPU or SPU access committed at cycle; returns what a read
+        returns."""
         self.advance(cycle)
-        if SPU_BASE <= phys <= SPU_TOP:
+        if Dma.BASE <= phys <= Dma.TOP:
+            value = self.dma.read(phys)
+            if write is not None:
+                old = self.dma.master()
+                self.dma.write(phys, write[0], write[1])
+                if self.dma.master() and not old:
+                    self.rises.append((cycle, 3))
+            self.step(cycle)
+        elif SPU_BASE <= phys <= SPU_TOP:
             value = self.spu.read(phys)
             self.step(cycle, spu_access=(phys, write))
         elif TIMER_BASE <= phys <= TIMER_TOP:
@@ -1289,7 +1529,10 @@ class Spu:
         if h in (0xCE, 0xCF):
             return (self.endx >> (16 * (h & 1))) & 0xFFFF
         if h == 0xD7:
-            return (self.regs[0xD5] & 0x3F) | (int(self.cap >= 0x200) << 11)
+            cnt = self.regs[0xD5]
+            mode = (cnt >> 4) & 3
+            return ((cnt & 0x3F) | (((cnt >> 5) & 1) << 7) | (int(mode == 2) << 8)
+                    | (int(mode == 3) << 9) | (int(self.cap >= 0x200) << 11))
         if h in (0xDC, 0xDD):
             return self.main[h & 1].level & 0xFFFF
         if 0x100 <= h < 0x130:
@@ -1349,7 +1592,10 @@ class Spu:
         """Apply edge: a register access, then a frame if one is due."""
         if access:
             phys, write = access
-            if write is not None:
+            if phys == "dma":                            # a DMA halfword, like 1DA8h
+                self.ram[self.taddr >> 1] = write
+                self.taddr = (self.taddr + 2) & 0x7FFFF
+            elif write is not None:
                 self.write(phys, write[0], write[1])
         if edge % self.PERIOD == 0 and edge:
             self.frame()
@@ -1548,7 +1794,7 @@ class Cpu:
         self.irq_stat = 0                # interrupt controller
         self.irq_mask = 0
         self.irq_src = 0
-        self.bus = Bus()                 # root counters and GPU
+        self.bus = Bus(memory)           # root counters, DMA, GPU and SPU
         self.cdrom = CdromRegs()
         self.spu = self.bus.spu
         # Timing from the RTL trace: the cycle of each timed access (T records, None
@@ -1658,6 +1904,17 @@ class Cpu:
         self.bus.advance(cycle)
         self.latch_irqs(lambda edge: edge + 1 <= cycle - 1)
 
+    def dma_wait(self):
+        """The CPU waits on the bus while a DMA channel can run: run the transfers to
+        their ends (at the RTL's C records) before its next access."""
+        dma = self.bus.dma
+        while dma.any_runnable():
+            cycle = dma.next_cycle()
+            if cycle is None:
+                raise CpuError("a DMA channel can run but the RTL trace has no more D or C "
+                               "records")
+            self.bus.advance(cycle + 1)
+
     def latch_irqs(self, due):
         kept = []
         for edge, bit in self.bus.rises:
@@ -1671,11 +1928,19 @@ class Cpu:
         if self.sr & 0x10000:
             raise CpuError(f"load from {vaddr:08x} with SR.IsC set is not modeled")
         phys = Memory.translate(vaddr) & ~3
+        if self.internal(vaddr) is None:
+            self.dma_wait()
         if phys in (I_STAT, I_MASK):
             cycle = self.next_stamp(phys)
             if cycle is not None:
                 self.sync(cycle)
             return self.irq_stat if phys == I_STAT else self.irq_mask
+        if Dma.BASE <= phys <= Dma.TOP:
+            cycle = self.next_stamp(phys)
+            if cycle is None:
+                raise CpuError(f"reading {phys:08x} (DMA) needs the RTL's cycles")
+            self.sync(cycle)
+            return self.bus.access(cycle, phys)
         if TIMER_BASE <= phys <= TIMER_TOP:
             cycle = self.next_stamp(phys)
             if cycle is None:
@@ -1730,6 +1995,7 @@ class Cpu:
                 if byte_enable & (1 << lane):
                     self.scratchpad[offset + lane] = (data >> (8 * lane)) & 0xFF
             return
+        self.dma_wait()
         self.events.append(("S", phys, byte_enable, data & mask, self.cur_pc))
         if phys == TB_CTRL:
             if byte_enable != 0xF:
@@ -1764,6 +2030,13 @@ class Cpu:
                 self.irq_mask = ((self.irq_mask & ~mask) | (data & mask)) & 0x7FF
             if cycle is not None:                     # rises latched at the same edge
                 self.latch_irqs(lambda edge: edge + 1 == cycle)
+            return
+        if Dma.BASE <= phys <= Dma.TOP:
+            cycle = self.next_stamp(phys)
+            if cycle is None:
+                raise CpuError(f"writing {phys:08x} (DMA) needs the RTL's cycles")
+            self.sync(cycle)
+            self.bus.access(cycle, phys, (data, byte_enable))
             return
         if TIMER_BASE <= phys <= TIMER_TOP:
             cycle = self.next_stamp(phys)
@@ -2505,9 +2778,10 @@ def interrupt_points(path):
 
 
 def timing_records(path):
-    """The RTL trace's T cycles, in order, its Q cycles by instruction count, and the
-    cycle of its end-of-test store (E; None if there is none)."""
-    stamps, cycles, count, end = [], {}, 0, None
+    """The RTL trace's T cycles, in order, its Q cycles by instruction count, the
+    cycle of its end-of-test store (E; None if there is none) and its DMA records
+    (cycle, "D" or "C", channel, data)."""
+    stamps, cycles, count, end, dma = [], {}, 0, None, []
     with open(path, encoding="ascii") as handle:
         for line in handle:
             if line.startswith("I "):
@@ -2518,7 +2792,13 @@ def timing_records(path):
                 cycles[count] = int(line.split()[1])
             elif line.startswith("E "):
                 end = int(line.split()[1])
-    return stamps, cycles, end
+            elif line.startswith("D "):
+                fields = line.split()
+                dma.append((int(fields[1]), "D", int(fields[2]), int(fields[3], 16)))
+            elif line.startswith("C "):
+                fields = line.split()
+                dma.append((int(fields[1]), "C", int(fields[2]), None))
+    return stamps, cycles, end, dma
 
 
 def read_trace(path):
@@ -2545,7 +2825,7 @@ def read_trace(path):
                                      int(fields[3], 16), pc))
             elif kind == "A":
                 streams["A"].append((int(fields[1], 16), int(fields[2], 16)))
-            elif kind not in ("T", "Q", "E"):           # timing records: not compared
+            elif kind not in ("T", "Q", "E", "D", "C"):  # timing records: not compared
                 raise SystemExit(f"{path}:{number}: unknown trace record {kind!r}")
     return streams
 
