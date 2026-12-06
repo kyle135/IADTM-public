@@ -7,8 +7,9 @@
 //  Description:
 //      Neo Geo video output (Gate 5): picks each pixel's palette color, reads it from
 //      ng_palette's video port, converts it to 8-bit RGB and gives it with the syncs.
-//      An opaque fix pixel shows its color; any other active pixel shows the backdrop,
-//      the last color of the bank (index $FFF). Gate 6 adds the sprites between the two.
+//      An opaque fix pixel shows its color; else a sprite pixel (ng_sprite, Gate 6)
+//      shows its color; any other active pixel shows the backdrop, the last color of
+//      the bank (index $FFF).
 //
 //      Color: a palette word is {dark, R0, G0, B0, R4-R1, G4-G1, B4-B1}. Each channel is
 //      the six bits {X4-X1, X0, !dark}, widened to eight by repeating its top two bits:
@@ -27,7 +28,7 @@
 //      previous enable, so every output (colors and syncs alike) is one pixel behind the
 //      raster. o_ce pulses in the master clock after each change.
 //
-//  Date:        2026-11-24
+//  Date:        2026-11-24 (sprites 2026-12-06)
 //---------------------------------------------------------------------------------------
 `default_nettype none
 module ng_vout
@@ -46,6 +47,8 @@ module ng_vout
     input  wire           i_fix_de,             // ng_fix: active (registered at the enable)
     input  wire           i_fix_opaque,         // ng_fix: an opaque fix pixel
     input  wire  [ 7:0]   i_fix_idx,            // ng_fix: {palette, color}
+    input  wire           i_spr_opaque,         // ng_sprite: a sprite pixel
+    input  wire  [11:0]   i_spr_idx,            // ng_sprite: {palette, color}
     input  wire           i_shadow,             // REG_SHADOW (system latch bit 0)
     //------------------------------------------//---------------------------------------
     // Palette video port                       // Descriptions
@@ -100,7 +103,7 @@ module ng_vout
     // Continuous assignments and combinational logic
     //-----------------------------------------------------------------------------------
     assign c_first   = i_pal_mode ? FIRST_P : FIRST_N;
-    assign o_pal_idx = i_fix_opaque ? {4'd0, i_fix_idx} : BACKDROP;
+    assign o_pal_idx = i_fix_opaque ? {4'd0, i_fix_idx} : i_spr_opaque ? i_spr_idx : BACKDROP;
     assign c_r6      = {i_pal_color[11:8], i_pal_color[14], !i_pal_color[15]};
     assign c_g6      = {i_pal_color[ 7:4], i_pal_color[13], !i_pal_color[15]};
     assign c_b6      = {i_pal_color[ 3:0], i_pal_color[12], !i_pal_color[15]};

@@ -12,7 +12,8 @@
 //      NMI gate, its 2 KiB RAM, and ng_ym2610's registers and timers on its /INT (Gate
 //      3); ng_lspc's registers, VRAM, raster counters, timer and V-blank interrupts,
 //      and ng_palette's two banks (Gate 4); ng_fix's fix layer from the S ROM and
-//      ng_vout's colors and syncs (Gate 5); ng_snd_mix's stereo mix of the YM2610's
+//      ng_vout's colors and syncs (Gate 5); ng_sprite's sprites, from the C ROM through
+//      a request and acknowledge port, one tile row a request (Gate 6); ng_snd_mix's stereo mix of the YM2610's
 //      FM, ADPCM-A, ADPCM-B and SSG (Gate 8); ng_cart's P ROM bank latch and request and
 //      acknowledge P ROM port, ng_fix's request and acknowledge S ROM port, one tile
 //      row a request, ng_zmc's request and acknowledge M ROM port, which holds the
@@ -103,6 +104,10 @@ module ng
     output logic [14:0]   o_fixrom_adr,         // S ROM row: {tile, row}
     input  wire           i_fixrom_ack,         // S ROM row ready, 1-29 clocks after
     input  wire  [31:0]   i_fixrom_dat,         // The row's 4 bytes (see ng_fix)
+    output logic          o_crom_req,           // C ROM (sprite tiles): read a tile row
+    output logic [23:0]   o_crom_adr,           // C ROM row: {tile number, row}
+    input  wire           i_crom_ack,           // C ROM row ready, 1-12 clocks after
+    input  wire  [63:0]   i_crom_dat,           // The row's 8 bytes (see ng_sprite)
     output logic          o_vid_ce,             // Pulse: the video outputs are a new pixel
     output logic          o_vid_de,             // Active picture
     output logic          o_vid_hs,             // Horizontal sync, active high
@@ -155,6 +160,7 @@ module ng
     output logic          o_mon_bios_vec,       // Vector latch
     output logic [ 2:0]   o_mon_pbank,          // P ROM bank latch (ng_cart)
     output logic          o_mon_fix_late,       // Pulse: an S ROM row came too late
+    output logic          o_mon_spr_late,       // Pulse: a sprite line was not finished
     output logic          o_mon_vrom_late,      // Pulse: an ADPCM sample's reads were late
     output logic [ 2:0]   o_mon_ipl_n,          // /IPL2-0
     output logic [ 3:1]   o_mon_irq_pend,       // Pending levels {3, 2, 1}
@@ -253,8 +259,16 @@ module ng
     wire          w_lspc_vblank;                // LSPC V-blank interrupt pulse
     wire          w_lspc_timer;                 // LSPC timer interrupt pulse
     wire  [ 7:0]  w_sys_latch;                  // System latch (palette bank: bit 7)
-    wire  [15:0]  w_vr_adr;                     // VRAM read port address (ng_fix)
-    wire  [15:0]  w_vr_dat;                     // VRAM read port data
+    wire  [15:0]  w_vr_adr;                     // Slow VRAM read port address
+    wire  [15:0]  w_vr_dat;                     // Slow VRAM read port data
+    wire          w_fix_vr_req;                 // ng_fix takes the slow port this clock
+    wire  [15:0]  w_fix_vr_adr;                 // ng_fix: its address
+    wire  [14:0]  w_spr_vs_adr;                 // ng_sprite: slow VRAM address
+    wire  [10:0]  w_vf_adr;                     // Fast VRAM read port address (ng_sprite)
+    wire  [15:0]  w_vf_dat;                     // Fast VRAM read port data
+    wire          w_auto_anim_off;              // REG_LSPCMODE D3
+    wire          w_spr_opaque;                 // ng_sprite: a sprite pixel
+    wire  [11:0]  w_spr_idx;                    // ng_sprite: {palette, color}
     wire          w_pal_mode;                   // 312-line mode
     wire          w_fix_de;                     // ng_fix: active pixel
     wire          w_fix_opaque;                 // ng_fix: opaque fix pixel
@@ -296,6 +310,8 @@ module ng
     assign o_zmon_halt_n  = w_z_halt_n;
     assign o_zmon_wait_n  = w_z_wait_n;
     assign o_mon_vrom_late = w_adpcma_late | w_adpcmb_late;
+    // The slow VRAM read port: ng_fix in its map clock, ng_sprite in the others.
+    assign w_vr_adr       = w_fix_vr_req ? w_fix_vr_adr : {1'b0, w_spr_vs_adr};
     assign o_zmon_reply   = w_snd_reply;
 
     //-----------------------------------------------------------------------------------
@@ -640,8 +656,10 @@ module ng
         .i_adr              ( o_dev_adr[3:1]    ), // [I][3]  Register
         .i_dat              ( w_dat             ), // [I][16] Write data
         .o_dat              ( w_lspc_dat        ), // [O][16] Read data
-        .i_vr_adr           ( w_vr_adr          ), // [I][16] VRAM read port address
-        .o_vr_dat           ( w_vr_dat          ), // [O][16] VRAM read port data
+        .i_vr_adr           ( w_vr_adr          ), // [I][16] Slow VRAM read address
+        .o_vr_dat           ( w_vr_dat          ), // [O][16] Slow VRAM read data
+        .i_vf_adr           ( w_vf_adr          ), // [I][11] Fast VRAM read address
+        .o_vf_dat           ( w_vf_dat          ), // [O][16] Fast VRAM read data
         //-----------------------------------------//------------------------------------
         // Interrupts and status                   //
         //-----------------------------------------//------------------------------------
@@ -653,7 +671,7 @@ module ng
         .o_frame_start      ( o_mon_frame_start ), // [O][1]  Frame start pulse
         .o_pal_mode         ( w_pal_mode        ), // [O][1]  Latched mode
         .o_auto_anim        ( o_mon_auto_anim   ), // [O][3]  Auto-animation counter
-        .o_auto_anim_off    (                   )); // [O][1]  Auto-animation stopped
+        .o_auto_anim_off    ( w_auto_anim_off   )); // [O][1]  Auto-animation stopped
     /* verilator lint_on PINCONNECTEMPTY */
 
     ng_palette u_ng_palette                        //------------------------------------
@@ -681,7 +699,8 @@ module ng
         .i_ce_pix           ( o_ce_pix          ), // [I][1]  Master / 4
         .i_hcnt             ( o_mon_hcnt        ), // [I][9]  Pixel in the line
         .i_line             ( o_mon_line        ), // [I][9]  Line counter
-        .o_vr_adr           ( w_vr_adr          ), // [O][16] VRAM read address
+        .o_vr_req           ( w_fix_vr_req      ), // [O][1]  Slow port needed
+        .o_vr_adr           ( w_fix_vr_adr      ), // [O][16] VRAM read address
         .i_vr_dat           ( w_vr_dat          ), // [I][16] VRAM read data
         .o_srom_req         ( o_fixrom_req      ), // [O][1]  S ROM row request
         .o_srom_adr         ( o_fixrom_adr      ), // [O][15] S ROM row: {tile, row}
@@ -691,6 +710,33 @@ module ng
         .o_opaque           ( w_fix_opaque      ), // [O][1]  Opaque fix pixel
         .o_idx              ( w_fix_idx         ), // [O][8]  {palette, color}
         .o_late             ( o_mon_fix_late    )); // [O][1]  Row too late
+
+    /* verilator lint_off PINCONNECTEMPTY */
+    ng_sprite u_ng_sprite                          //------------------------------------
+    (   //-----------------------------------------//------------------------------------
+        // Ports                                   // Direction, width, description
+        //-----------------------------------------//------------------------------------
+        .i_clk              ( i_clk             ), // [I][1]  Master clock
+        .i_rst_n            ( w_sys_rst_n       ), // [I][1]  System reset, active-low
+        .i_ce_pix           ( o_ce_pix          ), // [I][1]  Master / 4
+        .i_hcnt             ( o_mon_hcnt        ), // [I][9]  Pixel in the line
+        .i_line             ( o_mon_line        ), // [I][9]  Line counter
+        .i_auto_anim        ( o_mon_auto_anim   ), // [I][3]  Auto-animation counter
+        .i_auto_anim_off    ( w_auto_anim_off   ), // [I][1]  Auto-animation stopped
+        .o_vf_adr           ( w_vf_adr          ), // [O][11] Fast VRAM read address
+        .i_vf_dat           ( w_vf_dat          ), // [I][16] Fast VRAM read data
+        .o_vs_adr           ( w_spr_vs_adr      ), // [O][15] Slow VRAM read address
+        .i_vs_gnt           ( !w_fix_vr_req     ), // [I][1]  Slow port granted
+        .i_vs_dat           ( w_vr_dat          ), // [I][16] Slow VRAM read data
+        .o_crom_req         ( o_crom_req        ), // [O][1]  C ROM row request
+        .o_crom_adr         ( o_crom_adr        ), // [O][24] C ROM row: {tile, row}
+        .i_crom_ack         ( i_crom_ack        ), // [I][1]  C ROM row ready
+        .i_crom_dat         ( i_crom_dat        ), // [I][64] C ROM row bytes
+        .o_de               (                   ), // [O][1]  Active pixel (as ng_fix's)
+        .o_opaque           ( w_spr_opaque      ), // [O][1]  A sprite pixel
+        .o_idx              ( w_spr_idx         ), // [O][12] {palette, color}
+        .o_late             ( o_mon_spr_late    )); // [O][1]  Line not finished
+    /* verilator lint_on PINCONNECTEMPTY */
 
     ng_vout u_ng_vout                              //------------------------------------
     (   //-----------------------------------------//------------------------------------
@@ -705,6 +751,8 @@ module ng
         .i_fix_de           ( w_fix_de          ), // [I][1]  Active pixel
         .i_fix_opaque       ( w_fix_opaque      ), // [I][1]  Opaque fix pixel
         .i_fix_idx          ( w_fix_idx         ), // [I][8]  {palette, color}
+        .i_spr_opaque       ( w_spr_opaque      ), // [I][1]  A sprite pixel
+        .i_spr_idx          ( w_spr_idx         ), // [I][12] {palette, color}
         .i_shadow           ( w_sys_latch[0]    ), // [I][1]  REG_SHADOW
         .o_pal_idx          ( w_vid_pal_idx     ), // [O][12] Palette index
         .i_pal_color        ( w_vid_pal_color   ), // [I][16] Palette color

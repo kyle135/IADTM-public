@@ -94,6 +94,10 @@ module ng_gate2_tb;
     logic        prom_req, prom_ack = 1'b0;
     always @(posedge clk) prom_ack <= prom_req;
 
+    // C ROM (Gate 6): no sprite graphics; each row is answered one clock later, blank.
+    logic        crom_req, crom_ack = 1'b0;
+    always_ff @(posedge clk) crom_ack <= crom_req;
+
     ng #(.WDOG_PERIOD(PERIOD)) dut (
         .i_clk         ( clk      ), .i_rst_n       ( rst_n    ),
         .o_ce_ym       (          ), .o_ce_pix      (          ), .o_ce_z80 (        ),
@@ -105,6 +109,7 @@ module ng_gate2_tb;
         .o_dev_sel     ( dev_sel  ), .o_dev_rd      ( dev_rd   ), .o_dev_wr   ( dev_wr   ),
         .o_dev_adr     ( dev_adr  ), .o_dev_be      ( dev_be   ), .o_dev_dat  ( dev_dat  ),
         .i_pal         ( 1'b0     ), .o_fixrom_req ( ), .o_fixrom_adr  ( ), .i_fixrom_ack ( 1'b0 ), .i_fixrom_dat ( 32'h0 ),
+        .o_crom_req    ( crom_req ), .o_crom_adr ( ), .i_crom_ack ( crom_ack ), .i_crom_dat ( 64'h0 ),
         .o_vid_ce      (          ), .o_vid_de      (          ), .o_vid_hs   (          ),
         .o_vid_vs      (          ), .o_vid_r       (          ), .o_vid_g    (          ),
         .o_vid_b       (          ),
@@ -136,7 +141,7 @@ module ng_gate2_tb;
         .o_mon_uds_n   ( uds_n    ), .o_mon_lds_n   ( lds_n    ),
         .o_mon_adr     ( adr      ), .o_mon_fc      ( fc       ), .o_mon_dat ( dat ),
         .o_mon_dtack_n ( dtack_n  ), .o_mon_region  ( region   ),
-        .o_mon_pbank   (          ), .o_mon_fix_late ( ), .o_mon_vrom_late ( ),
+        .o_mon_pbank   (          ), .o_mon_fix_late ( ), .o_mon_spr_late ( ), .o_mon_vrom_late ( ),
         .o_mon_bios_vec( bios_vec ), .o_mon_ipl_n   ( ipl_n    ), .o_mon_irq_pend ( irq_pend ),
         .o_mon_rst_n   ( sys_rst_n), .o_mon_wdog_fired ( wdog_fired ), .o_halted ( halted )
     );

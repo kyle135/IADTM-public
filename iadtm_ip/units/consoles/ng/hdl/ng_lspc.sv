@@ -7,10 +7,12 @@
 //  Description:
 //      Neo Geo LSPC: the 68000 registers at $3C0000-$3C000F, the 68 KiB of VRAM behind
 //      them, the raster counters, the timer interrupt, the V-blank interrupt and the
-//      auto-animation counter (Gate 4), and a VRAM read port for the layers that draw
-//      (the fix layer, ng_fix, since Gate 5). The read port takes a 16-bit VRAM address
-//      with the same slow and fast map and gives the word one clock later; it is a
-//      separate memory port, so it never delays the 68000.
+//      auto-animation counter (Gate 4), and VRAM read ports for the layers that draw.
+//      The slow VRAM read port (ng_fix since Gate 5, shared with ng_sprite since Gate 6)
+//      takes a slow VRAM address in A14-A0 (A15 is ignored) and gives the word one clock
+//      later; the fast VRAM read port (ng_sprite, Gate 6) takes a fast VRAM address in
+//      A10-A0 ($8000 + A10-A0) the same way. They are separate memory ports, so they
+//      never delay the 68000.
 //
 //        A3-A1  Address   Read                     Write
 //        0      $3C0000   VRAM word at the address REG_VRAMADDR: the VRAM address
@@ -54,7 +56,7 @@
 //      Reset clears every register and starts the raster at the first pixel of the
 //      first line; the timer is stopped and auto-animation at 0.
 //
-//  Date:        2026-11-24
+//  Date:        2026-11-24 (fast VRAM read port 2026-12-06)
 //---------------------------------------------------------------------------------------
 `default_nettype none
 module ng_lspc
@@ -74,10 +76,12 @@ module ng_lspc
     input  wire  [15:0]   i_dat,                // Write data
     output logic [15:0]   o_dat,                // Read data
     //------------------------------------------//---------------------------------------
-    // VRAM read port (ng_fix)                  // Descriptions
+    // VRAM read ports (ng_fix, ng_sprite)      // Descriptions
     //------------------------------------------//---------------------------------------
-    input  wire  [15:0]   i_vr_adr,             // VRAM address
-    output logic [15:0]   o_vr_dat,             // VRAM word, one clock after the address
+    input  wire  [15:0]   i_vr_adr,             // Slow VRAM address (A15 ignored)
+    output logic [15:0]   o_vr_dat,             // Slow VRAM word, one clock after the address
+    input  wire  [10:0]   i_vf_adr,             // Fast VRAM address ($8000 + this)
+    output logic [15:0]   o_vf_dat,             // Fast VRAM word, one clock after the address
     //------------------------------------------//---------------------------------------
     // Interrupts and status                    // Descriptions
     //------------------------------------------//---------------------------------------
@@ -129,7 +133,6 @@ module ng_lspc
     logic         r_vblank_p;                   // V-blank pulse
     logic         r_frame_p;                    // Frame start pulse
     logic         r_tev_p;                      // Timer event pulse
-    logic         r_vr_fast;                    // The read port's last address was fast
 
     // Combinational signals
     logic         c_wr;                         // A register write
@@ -145,8 +148,6 @@ module ng_lspc
     logic [15:0]  c_slow_dat;                   // Slow VRAM read data
     logic [15:0]  c_fast_dat;                   // Fast VRAM read data
     logic [15:0]  c_vram_dat;                   // VRAM word at r_vadr
-    logic [15:0]  c_vr_slow;                    // Read port, slow VRAM
-    logic [15:0]  c_vr_fast;                    // Read port, fast VRAM
 
     //-----------------------------------------------------------------------------------
     // Continuous assignments and combinational logic
@@ -164,7 +165,6 @@ module ng_lspc
                            (c_frame_start && r_tmode[3]);
     assign c_tzero       = i_ce_pix && r_trun && !c_tstopped && (r_tcnt == 32'd0);
     assign c_vram_dat    = r_vadr[15] ? c_fast_dat : c_slow_dat;
-    assign o_vr_dat      = r_vr_fast ? c_vr_fast : c_vr_slow;
 
     always_comb begin : READ
         case (i_adr[2:1])
@@ -242,13 +242,6 @@ module ng_lspc
         end
     end : RASTER
 
-    always_ff @(posedge i_clk) begin : READ_PORT
-        if (!i_rst_n)
-            r_vr_fast <= 1'b0;
-        else
-            r_vr_fast <= i_vr_adr[15];
-    end : READ_PORT
-
     // The timer value written in this same clock counts: a REG_TIMERLOW write with D5
     // loads the new low half.
     always_ff @(posedge i_clk) begin : TIMER
@@ -277,7 +270,7 @@ module ng_lspc
     //-----------------------------------------------------------------------------------
     // Module instances
     //-----------------------------------------------------------------------------------
-    // Port A: the 68000 (write, and the word at the address). Port B: the read port.
+    // Port A: the 68000 (write, and the word at the address). Port B: a read port.
     true_dual_port_memory
     #(  //-----------------------------------------//------------------------------------
         // Parameters                              // Descriptions
@@ -305,7 +298,7 @@ module ng_lspc
         .i_bwena            ( 1'b0              ), // [I][1]  Read only
         .i_bwstrb           ( 2'b00             ), // [I][2]  Read only
         .i_bwdat            ( 16'h0000          ), // [I][16] Read only
-        .o_brdat            ( c_vr_slow         )); // [O][16] Read port data
+        .o_brdat            ( o_vr_dat          )); // [O][16] Read port data
 
     true_dual_port_memory
     #(  //-----------------------------------------//------------------------------------
@@ -329,12 +322,12 @@ module ng_lspc
         .o_ardat            ( c_fast_dat        ), // [O][16] Word at the address
         .i_bclk             ( i_clk             ), // [I][1]  Master clock
         .i_brst_n           ( i_rst_n           ), // [I][1]  Unused (RESET_RDAT = 0)
-        .i_badr             ( i_vr_adr[10:0]    ), // [I][11] Read port address
+        .i_badr             ( i_vf_adr          ), // [I][11] Read port address
         .i_bena             ( 1'b1              ), // [I][1]  Always enabled
         .i_bwena            ( 1'b0              ), // [I][1]  Read only
         .i_bwstrb           ( 2'b00             ), // [I][2]  Read only
         .i_bwdat            ( 16'h0000          ), // [I][16] Read only
-        .o_brdat            ( c_vr_fast         )); // [O][16] Read port data
+        .o_brdat            ( o_vf_dat          )); // [O][16] Read port data
 
 endmodule : ng_lspc
 `default_nettype wire

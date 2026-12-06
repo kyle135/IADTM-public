@@ -22,12 +22,14 @@ NG_TOPS := \
 	ng_gate3 \
 	ng_gate4 \
 	ng_gate5 \
+	ng_gate6 \
 	ng_gate7 \
 	ng_io \
 	ng_irq \
 	ng_lspc \
 	ng_palette \
 	ng_snd_mix \
+	ng_sprite \
 	ng_ssg \
 	ng_watchdog \
 	ng_ym2610 \
@@ -98,6 +100,7 @@ ALL_VERILOG_HDL_FILES += \
 	$(NG_HDL_DIRECTORY)/ng_lspc.sv \
 	$(NG_HDL_DIRECTORY)/ng_palette.sv \
 	$(NG_HDL_DIRECTORY)/ng_fix.sv \
+	$(NG_HDL_DIRECTORY)/ng_sprite.sv \
 	$(NG_HDL_DIRECTORY)/ng_vout.sv \
 	$(NG_HDL_DIRECTORY)/ng_watchdog.sv \
 	$(NG_HDL_DIRECTORY)/ng_ssg.sv \
@@ -121,9 +124,11 @@ ALL_VERILOG_HVL_FILES += \
 	$(NG_HVL_DIRECTORY)/ng_gate3_tb.sv \
 	$(NG_HVL_DIRECTORY)/ng_gate4_tb.sv \
 	$(NG_HVL_DIRECTORY)/ng_gate5_tb.sv \
+	$(NG_HVL_DIRECTORY)/ng_gate6_tb.sv \
 	$(NG_HVL_DIRECTORY)/ng_gate7_tb.sv \
 	$(NG_HVL_DIRECTORY)/ng_lspc_tb.sv \
 	$(NG_HVL_DIRECTORY)/ng_palette_tb.sv \
+	$(NG_HVL_DIRECTORY)/ng_sprite_tb.sv \
 	$(NG_HVL_DIRECTORY)/ng_ssg_tb.sv \
 	$(NG_HVL_DIRECTORY)/ng_adpcma_tb.sv \
 	$(NG_HVL_DIRECTORY)/ng_adpcmb_tb.sv \

@@ -125,16 +125,17 @@ make regression                             # must pass before Gate 1 starts
 | `hdl/ng_watchdog.sv` | `ng_watchdog` | Kick counter; a 32-clock system reset after `PERIOD` clocks without a kick | 2 |
 | `hdl/ng_zmc.sv` | `ng_zmc` | Z80 memory decode, the four NEO-ZMC bank windows, the I/O ports, the command and reply latches and the NMI gate | 3 |
 | `hdl/ng_ym2610.sv` | `ng_ym2610` | YM2610 port A and B register files, status, timers A and B and `/IRQ`; since Gate 8 the SSG, ADPCM-A, ADPCM-B and FM inside it | 3 |
-| `hdl/ng_lspc.sv` | `ng_lspc` | LSPC registers, 64 KiB slow and 4 KiB fast VRAM, raster counters in both line modes, timer, V-blank, auto-animation | 4 |
+| `hdl/ng_lspc.sv` | `ng_lspc` | LSPC registers, 64 KiB slow and 4 KiB fast VRAM, raster counters in both line modes, timer, V-blank, auto-animation; a slow VRAM read port (Gate 5) and a fast one (Gate 6) | 4, 6 |
 | `hdl/ng_palette.sv` | `ng_palette` | Two palette banks of 4096 colors: a 68000 port with byte lanes and a video read port | 4 |
-| `hdl/ng_fix.sv` | `ng_fix` | Fix layer: the map from VRAM `$7000-$74FF` and its tiles from the S ROM, one pixel per pixel clock; one S ROM request a tile row, answered within 29 clocks (Gate 7) | 5, 7 |
+| `hdl/ng_fix.sv` | `ng_fix` | Fix layer: the map from VRAM `$7000-$74FF` and its tiles from the S ROM, one pixel per pixel clock; one S ROM request a tile row, answered within 29 clocks (Gate 7); the slow VRAM port in one clock of 32, `ng_sprite` in the rest (Gate 6) | 5, 6, 7 |
+| `hdl/ng_sprite.sv` | `ng_sprite` | Sprites: the line lists, chaining, vertical shrink by the LO formula, horizontal shrink, wrap, flips, auto-animation, two line buffers; one C ROM request a sprite row, answered within 12 clocks | 6 |
 | `hdl/ng_ssg.sv` | `ng_ssg` | YM2610 SSG: three tone channels, 17-bit noise, the 32-step envelope with all 16 shapes, the mixer and a 1.5 dB volume table | 8 |
 | `hdl/ng_adpcma.sv` | `ng_adpcma` | YM2610 ADPCM-A: six channels of 4-bit ADPCM from the V ROM at 18.5 kHz, key on and off, levels, pan, end flags | 8 |
 | `hdl/ng_adpcmb.sv` | `ng_adpcmb` | YM2610 ADPCM-B: one channel of delta-T ADPCM from its own ROM port at a Delta-N rate, repeat, level, pan, end flag | 8 |
 | `hdl/ng_fm.sv`, `hdl/ng_fm_tables.svh` | `ng_fm` | YM2610 FM: four channels of four operators, eight algorithms, feedback, the envelope generator with SSG-EG, the LFO, multi-frequency and CSM; one operator at a time, 154 master clocks a sample. The log-sine and exponent tables are generated from their formulas | 8 |
 | `hdl/ng_snd_mix.sv` | `ng_snd_mix` | The board's mix: FM, ADPCM-A and ADPCM-B clamped to 16 bits as on the chip, then the SSG averaged to the FM rate, to signed 16-bit stereo at 55.5 kHz | 8 |
 | `hdl/ng_cart.sv` | `ng_cart` | Cartridge side of the 68000 bus: the P ROM bank latch (`$2FFFF0-$2FFFFF`, D2-D0) and a request and acknowledge P ROM port that holds `/DTACK` until the word arrives | 7 |
-| `hdl/ng_vout.sv` | `ng_vout` | Backdrop and fix pixels through the palette to 8-bit RGB, shadow, syncs and active picture | 5 |
+| `hdl/ng_vout.sv` | `ng_vout` | Backdrop, sprite (Gate 6) and fix pixels through the palette to 8-bit RGB, shadow, syncs and active picture | 5, 6 |
 | `hvl/ng_rom_model.sv` | `ng_rom_model` | Behavioral ROM of 16-bit words or bytes (the M ROM, since Gate 3): `$readmemh` image over a pattern, registered read | 1 |
 | `hvl/ng_map_ref.svh` | (include) | Reference decode of the memory map table, shared by the benches | 1 |
 | `hvl/ng_clkgen_tb.sv` | `ng_clkgen_tb` | Enable rates, spacing, width, phase alignment, reset | 1 |
@@ -153,6 +154,9 @@ make regression                             # must pass before Gate 1 starts
 | `hvl/ng_gate4_tb.sv` | `ng_gate4_tb` | System bench: VRAM and palette models from the 68000's bus, the raster and interrupts timed in master clocks | 4 |
 | `sw/ng_gate4.s` | | Self-written system ROM: VRAM by modulo, the line counter over a frame, V-blank and timer interrupts, auto-animation, palette banks | 4 |
 | `hvl/ng_gate5_tb.sv` | `ng_gate5_tb` | System bench: two frames captured from the video outputs and compared pixel for pixel; the syncs checked frame by frame | 5 |
+| `hvl/ng_sprite_tb.sv`, `hvl/ng_spr_ref.svh` | `ng_sprite_tb` | Unit bench: the raster, both VRAMs and the C ROM around `ng_sprite`, every active pixel of 12 frames against a reference written from MAME's sprite code (the include, shared with `ng_gate6_tb`) | 6 |
+| `hvl/ng_gate6_tb.sv` | `ng_gate6_tb` | System bench: every active pixel's palette index against the fix and sprite references, from the VRAM read out of `ng_lspc` | 6 |
+| `sw/ng_gate6.s` | | Self-written system ROM: 128 sprites of random control blocks and a band of fix tiles, then frames with auto-animation running and stopped | 6 |
 | `hvl/ng_gate7_tb.sv` | `ng_gate7_tb` | System bench: a 16 MiB P ROM computed from the address, answering each request after 1-16 clocks with ROMWAIT and PWAIT on; requests, banked addresses, `/DTACK` and data checked every cycle | 7 |
 | `sw/ng_gate7.s` | | Self-written system ROM: the window after reset, every bank, byte and word latch writes, ignored writes, long, MOVEM and byte reads, the fixed MiB | 7 |
 | `hvl/ng_boot_tb.sv` | `ng_boot_tb` | System bench for `make bios_boot_check`: an outside BIOS image (`+SROM`) boots the cartridge (`+PROM`), answered after 1-4 clocks; the reset fetch, the vector switch, the USER calls, the VBlank interrupts and every P ROM read checked | 7 |
@@ -170,9 +174,7 @@ make regression                             # must pass before Gate 1 starts
 
 | Module | Replaces | Gate |
 | --- | --- | --- |
-| `ng_sprite.sv` | Line sprite list, shrink, tile fetch | 6 |
-| `ng_linebuf.sv` | Line buffers (NEO-B1) | 6 |
-| `ng_cart.sv` | Request and acknowledge ports for the M and V ROMs (the C ROM with Gate 6; the S ROM's is in `ng_fix`) | 7 |
+| (none) | Every module of the plan exists since Gate 6: the line buffers (NEO-B1) are inside `ng_sprite`, and each ROM's port is in the module that reads it. Gate 10 adds the board's: the SDRAM arbiter, a ROM loader and the scan doubler | 10 |
 
 ## Proposed Top Module
 
@@ -213,9 +215,9 @@ flowchart LR
     LSPC --> SPR[ng_sprite]
     FIX --> CART
     SPR --> CART
-    FIX --> LB[ng_linebuf]
-    SPR --> LB
-    LB --> PAL
+    FIX --> VOUT[ng_vout]
+    SPR --> VOUT
+    VOUT --> PAL
     PAL --> VIDEO[RGB and sync]
     YM --> AUDIO[Stereo samples]
 ```
@@ -396,7 +398,7 @@ sends a command. Port mirrors follow MAME's map. Where the sources leave a choic
 ### Gate 7 cartridge decisions
 
 `ng_cart` sits between `ng_cpu_map` and the cartridge's P ROM. Its first step
-(2026-12-06) is the 68000 side; the S, M and V ROM ports followed (in `ng_fix`, `ng_zmc`, `ng_adpcma` and `ng_adpcmb`), and the C ROM port comes with Gate 6. Where the sources
+(2026-12-06) is the 68000 side; the S, M and V ROM ports followed (in `ng_fix`, `ng_zmc`, `ng_adpcma` and `ng_adpcmb`), and the C ROM port came with Gate 6 (in `ng_sprite`; see Phase 3 below). Where the sources
 leave a choice, it does this:
 
 - **Bank latch.** A standard cartridge, as MAME's `write_banksel` has it: a write
@@ -563,7 +565,55 @@ a choice, they do this:
 
 ### Phase 3 (sprites) - Gate 6
 
-Line sprite lists, shrink, chaining and line buffers, compared with a reference.
+Done (2026-12-06): `ng_sprite`, with the line buffers inside it. `ng_lspc` gained a fast
+VRAM read port for it; `ng_fix` keeps the slow VRAM read port only in the one clock of
+32 in which it reads its map (`o_vr_req`), and `ng_sprite` has it in the others;
+`ng_vout` puts sprite pixels between the backdrop and the fix layer. Where the sources
+leave a choice, they do this:
+
+- **Reference.** MAME's `neosprite_base_device` (`src/mame/snk/neogeo_spr.cpp`, read
+  2026-12-06): `parse_sprites` builds a line's list and `draw_sprites` draws it.
+  `ng_sprite` draws what they draw, with one difference: it draws all 96 slots of every
+  line, the empty ones as sprite 0, which MAME's comment says the hardware does (MAME
+  stops after the last listed sprite and one more, for speed). That shows only when
+  sprite 0 is on the line, or sticky. Comparing with MAME itself running the same
+  ROMs is Gate 9's.
+- **Lists.** During line L the list of line L + 2 is built from SCB3 of sprites 0-380:
+  a sticky sprite takes Y and size from the last that was not, size 0 is never listed,
+  size 32 or more is on every line, and the list stops at 96. The even and odd lists
+  are kept inside `ng_sprite`, not written back to VRAM `$8600-$86FF` as the LSPC does.
+- **Drawing.** During line L, line L + 1 is drawn into one line buffer while line L
+  shows from the other: chaining, the skipped X range `$140-$1F0`, the sprite line and
+  its inverted half, the wrap above size 32, flips, auto-animation and the 20-bit tile
+  number (MAME's `$F0000` mask) all as MAME has them. Later slots draw on top.
+- **LO.** No copy of the lookup ROM: `ng_sprite` computes ngdevkit's `zoom-rom.py`
+  formula. Level n holds the source lines s (0-255) whose bit-reversed s XOR `$88` is
+  at most n, in increasing order, and 255 after them; the byte is {tile, row}. An
+  8-step rank select gives the byte for any level and line; it equals all 131,072
+  bytes the script writes, and `ng_sprite_tb` builds its own table the script's way.
+- **Horizontal shrink.** MAME's 16 masks (MAME notes them as verified on hardware):
+  level h keeps h + 1 of the 16 pixels.
+- **C ROM port.** One request a sprite row: `o_crom_req` with {tile number, row}
+  (24 bits) on `o_crom_adr`, answered by `i_crom_ack` with the row's 8 bytes on
+  `i_crom_dat`: in a C ROM image with C1 on the even bytes and C2 on the odd (128 bytes
+  a tile), [31:0] is bytes `$40` + 4 row to `$43` + 4 row (pixels 0-7) and [63:32] bytes
+  4 row to 4 row + 3 (pixels 8-15), MAME's `draw_pixel` layout. As with the S ROM, the
+  memory behind the port gathers the bytes. One request is outstanding at most, and
+  the ack must come 1 to 12 clocks after it: measured, 13 still finishes 96 drawn slots
+  a line with the fix layer taking the slow port in one clock of 8, and 14 does not. A
+  line not finished when the next starts is dropped from there on and
+  `o_mon_spr_late` pulses.
+- **Timing.** The parser reads the fast VRAM in the clocks the renderer leaves it (381
+  reads a line). A drawn slot takes 12 clocks of attribute fetch (a skipped one 6),
+  overlapped with its C ROM read and its drawing (two pixels a clock), so 96 drawn
+  slots take about 1,200 of a line's 1,536 clocks. Against MAME, which parses at the
+  start of a line and draws at its end, a program that changes sprite blocks
+  mid-frame sees the change 1 or 2 lines earlier; the LSPC's own slots are not
+  modeled.
+- **Line buffers.** Two lines of 320 pixels, each split into even and odd x so two
+  pixels go in a clock: 12 bits {palette, color}, color 0 meaning no sprite. Pixels at
+  x 320-511 are never shown, as in MAME, so they are not stored. Each pixel is cleared
+  as it is shown.
 
 ### Phase 4 (board video) - Gate 10
 
@@ -720,7 +770,7 @@ again on `ng`'s own outputs while the Z80 plays each source.
 
 ## Neo Geo Verification Status
 
-`make verilator_all` runs 20 benches. Each prints a line per named check and ends
+`make verilator_all` runs 22 benches. Each prints a line per named check and ends
 with PASS.
 
 | Bench | Named checks | What they cover |
@@ -775,9 +825,14 @@ with PASS.
 | `ng_gate5_tb` | `g5_frame_plain`, `g5_frame_shadow` | The first whole frame of each test, captured from the video outputs, equals the generator's picture in all 71,680 pixels: a text screen with pattern tiles in every palette, and the same with REG_SHADOW |
 | | `g5_fix_port` | The S ROM answers each of 35,840 row requests after 1-29 clocks (every delay seen, a third at 1): both frames still equal the generator's, no request while one is outstanding, no late row |
 | | `g5_sync`, `g5_pass_pc` | Every frame: 264 lines of 384 pixels, horizontal sync 29 pixels, vertical sync 8 lines, the active picture 224 lines of 320 pixels at its place after the syncs, RGB 0 outside it |
+| `ng_sprite_tb` | `spr_pixels` | Every active pixel (931,840; 350,904 with a sprite under Questa, 345,243 under Verilator, whose random frames differ) of 12 frames, each set in V-blank, equals the MAME-derived reference: empty; directed frames for flips, palettes, sticky sprite 0 drawn in the empty slots, chains with every shrink, sizes up to 33 with the wrap and auto-animation at 4 and 8 steps, X wrap and the skipped range; 6 random frames |
+| | `spr_slots` | On every line, one C ROM request for each slot the reference draws (229,342 requests under Questa), so skipped slots read nothing |
+| | `spr_full`, `spr_port` | A frame with 96 drawn slots on every line and every C ROM read at 12 clocks, finished on time (1,204 full lines in all); one request outstanding, answered after a random 1-12 clocks (all 12 seen) with junk on the bus otherwise, the fix layer taking the slow VRAM port in a random clock of 8, and no line late |
+| `ng_gate6_tb` | `g6_pixels` | The 68000 runs `sw/ng_gate6.s`: 128 sprites of random control blocks and a band of fix tiles. Every active pixel's palette index from `ng_vout` equals the fix reference where the fix is opaque, else the sprite reference, else the backdrop, from the VRAM read out of `ng_lspc`: 5 frames (3 with auto-animation running, 2 stopped), 358,400 pixels, 31,090 of them fix and 253,265 sprite |
+| | `g6_late`, `g6_pass_pc` | 273,697 C ROM requests answered after 1-12 clocks and S ROM requests after 1-29, one at a time, with no line or row late; tests 1-4 in order, then PASS_PC at 6,082,995 clocks (Questa; 6,082,996 under Verilator) |
 | `ng_gate7_tb` | `g7_request`, `g7_address` | With ROMWAIT = 1 and PWAIT = 2: one request in each of 300 P ROM reads, in its first state, none elsewhere and never two outstanding; every request's banked word address against a bank model from the bus, and `o_mon_pbank` equal to the model between cycles, over 15 latch writes |
 | | `g7_dtack`, `g7_data`, `g7_pass_pc` | `/DTACK` only after the acknowledge and the wait states, with acknowledge delays of every value from 1 to 16 clocks; every read's word on its byte lanes; tests 1-7 (reset bank, every bank with 32 words each, byte and word latch writes, ignored writes, long and MOVEM reads, byte reads, the fixed MiB), then PASS_PC. |
-| `ng_boot_tb` (`make bios_boot_check`, not in the 20) | `boot_reset`, `boot_swprom`, `boot_user` | With `nullbios` (ngdevkit `6962480b`): the first fetch past the vectors at its reset PC (`$C04300`); 8 vector-area reads from the system ROM before `REG_SWPROM` and 12 from the P ROM after, with `o_mon_bios_vec` matching; USER entered once on each side of the write |
+| `ng_boot_tb` (`make bios_boot_check`, not in the 22) | `boot_reset`, `boot_swprom`, `boot_user` | With `nullbios` (ngdevkit `6962480b`): the first fetch past the vectors at its reset PC (`$C04300`); 8 vector-area reads from the system ROM before `REG_SWPROM` and 12 from the P ROM after, with `o_mon_bios_vec` matching; USER entered once on each side of the write |
 | | `boot_vblank`, `boot_prom`, `boot_pass_pc`, `cart_*` (5) | 4 level 1 acknowledges, all after `REG_SWPROM`, each followed by the cartridge's handler, which calls SYSTEM_IO; no watchdog reset; all 102,980 P ROM reads right at delays of 1-4 clocks; the cartridge's `system_init`, `game_entry`, `vblank`, `fix_clear` (all 1,280 fix map entries) and `lsp_1st` (SCB2-SCB4 and sprite 0's tiles), then PASS_PC at 1,621,711 clocks |
 | `ng_ssg_tb` | `ssg_samples`, `ssg_envelope`, `ssg_tick` | All 275,568 samples and envelope levels of a 546-write script equal the reference: tones on each channel at periods 0-4095 and every level, noise at periods 0-31, all 16 envelope shapes at two periods, a restart mid-cycle, random period and mixer changes while counting |
 | `ng_adpcma_tb` | `adpcma_samples`, `adpcma_flags`, `adpcma_tick`, `adpcma_vrom` | All 50,069 left and right sums and end flags of a 1,113-write script equal the reference (47,217 of them nonzero): each channel alone and all six, crafted and random data, every pan, level sweeps, key off and on mid-sample, restarts, masked and reset flags, the 20-bit end compare, random traffic; at most 6 V ROM reads a sample |
@@ -817,7 +872,7 @@ cartridge's `lsp_1st`) and the LSPC's V-blank on level 2 (an exception in `vblan
 pixels differ), the nibbles swapped (49,080) and the dark bit inverted (all 71,680),
 and since Gate 7's S ROM port with `ng_fix` not waiting for the acknowledge, the row's
 bytes in reverse order (frame pixels differ) and acknowledges up to 30 clocks late
-(`g5_fix_port`: late rows). Since Gate 7's M ROM port, `ng_zmc_tb` and `ng_gate3_tb` each fail with each of five faults in the M ROM port: `/WAIT` never asserted, the bus byte passed through unlatched, a request every clock of the read instead of a pulse, the ack flag never cleared, and `/WAIT` a clock late. Since its V ROM ports, `ng_adpcma_tb` and `ng_adpcmb_tb` fail with each of seven faults: the read state not waiting for the acknowledge (A and B), the output left at its old early time (A at 16, B at 8), the output a few clocks short of the budget (A at 395, B at 127), and ADPCM-A's request held through the read instead of pulsed.
+(`g5_fix_port`: late rows). Since Gate 7's M ROM port, `ng_zmc_tb` and `ng_gate3_tb` each fail with each of five faults in the M ROM port: `/WAIT` never asserted, the bus byte passed through unlatched, a request every clock of the read instead of a pulse, the ack flag never cleared, and `/WAIT` a clock late. Since its V ROM ports, `ng_adpcma_tb` and `ng_adpcmb_tb` fail with each of seven faults: the read state not waiting for the acknowledge (A and B), the output left at its old early time (A at 16, B at 8), the output a few clocks short of the budget (A at 395, B at 127), and ADPCM-A's request held through the read instead of pulsed. `ng_sprite_tb` fails with each of 13 faults in `ng_sprite`: LO as a plain scale, horizontal flip ignored, a chained X not advanced, empty slots left undrawn, the wrap from size 32 instead of 33, auto-animation's 8-step bit ignored, two bit planes swapped, the inverted half's tile number only 4 bits flipped, skipped slots read from the C ROM (`spr_slots`), vertical flip ignored, line buffers not cleared, a list of 95, and the C ROM stage not waiting for the acknowledge. A fourteenth, size 33 instead of 32 for every line, is equivalent: size 32 already covers all 512. `ng_gate6_tb` fails with the fix and sprite priority swapped in `ng_vout` and with `ng_sprite` given the slow VRAM port in the fix layer's clock.
 
 Prerequisite status:
 
@@ -839,8 +894,8 @@ Prerequisite status:
 | 3 | Z80 sound subsystem without sound | M | **Done** (2026-11-24) |
 | 4 | LSPC registers, VRAM, raster timing, palette | M | **Done** (2026-11-24) |
 | 5 | Fix layer and video output | S | **Done** (2026-11-24) |
-| 6 | Sprites | L | Not started |
-| 7 | Cartridge bus and BIOS boot | M | **In progress**: the P ROM bank latch and request and acknowledge port done (2026-12-06); `nullbios` boots a test cartridge (2026-12-06); the S ROM port, one tile row a request (2026-12-06); the M ROM port with the Z80's `/WAIT` (2026-12-06); the V ROM ports, outputs later in each sample (2026-12-06); an ngdevkit example next, with Gate 6 |
+| 6 | Sprites | L | **Done** (2026-12-06): `ng_sprite`: line lists, chaining, shrink (the LO formula), wrap, flips, auto-animation, line buffers, and the C ROM port |
+| 7 | Cartridge bus and BIOS boot | M | **In progress**: the P ROM bank latch and request and acknowledge port done (2026-12-06); `nullbios` boots a test cartridge (2026-12-06); the S ROM port, one tile row a request (2026-12-06); the M ROM port with the Z80's `/WAIT` (2026-12-06); the V ROM ports, outputs later in each sample (2026-12-06); the C ROM port, with Gate 6 (2026-12-06); an ngdevkit example next |
 | 8 | YM2610 sound | L | **Done** (2026-12-06): SSG, ADPCM-A and ADPCM-B (2026-11-24), FM (2026-12-01), the stereo mix (2026-12-06) |
 | 9 | Compatibility against a reference | M | Not started |
 | 10 | Fit and board bring-up | L | Not started |
@@ -891,7 +946,8 @@ limits, vertical and horizontal shrink with the LO lookup, chaining, wrap, the s
 special case, auto-animation, and line buffers cleared to the backdrop. Success criteria:
 directed frame checks for each feature, including a line with more than 96 sprites, and
 matching images for the same ROMs on the reference. LO is a lookup ROM from the original
-system, so confirm how it can be supplied before committing anything derived from it.
+system, so confirm how it can be supplied before committing anything derived from it
+(resolved: `ng_sprite` computes it from ngdevkit's formula; see Phase 3).
 
 Define Gate 7 as the cartridge gate: request and acknowledge ports for all five ROMs, P
 ROM bank latch, and `REG_BRDFIX` behavior; the `REG_SWPBIOS` latch comes from Gate 1 and is
@@ -996,24 +1052,27 @@ ngdevkit's own SDCC and gdb are not needed; the AES has no BIOS sound ROM.
 
 ## Immediate Next Actions
 
-1. Gate 6: sprites. `ng_sprite` builds each line's sprite list from the fast VRAM
-   through the LSPC's read port, fetches C ROM tiles, and draws into `ng_linebuf`;
-   `ng_vout` puts them between the backdrop and the fix layer. The LO shrink table
-   needs a source first (see Open Items).
-2. Gate 7 finishes with an ngdevkit example booted through `nullbios`, which needs
-   Gate 6's sprites and C ROM port; every other cartridge ROM (P, S, M, V) now has a
-   request and acknowledge port.
+1. Gate 7 finishes with an ngdevkit example booted through `nullbios`: every
+   cartridge ROM (P, S, M, V, C) now has a request and acknowledge port, and Gate 6's
+   sprites are done.
+2. Gate 9: compare frames with MAME running the same ROMs, which also settles the
+   sprite timing and empty-slot questions under Open Items.
 
 ## Open Items
 
-- How to supply the LO shrink lookup ROM without committing anything derived from the
-  original.
+- The LO shrink table: resolved 2026-12-06. `ng_sprite` computes ngdevkit's
+  `zoom-rom.py` formula (see Phase 3), so nothing derived from the original is
+  committed.
+- Sprite timing against the LSPC: `ng_sprite` builds line L + 2's list during line L
+  and keeps the lists to itself instead of writing them to VRAM `$8600-$86FF`, so a
+  program that changes sprite blocks mid-frame, or reads `$8600`, can see a
+  difference from MAME of a line or two (see Phase 3). Gate 9 should check.
+- Sprite 0 in the empty slots follows MAME's comment on the hardware, not a board.
+- The C ROM must answer within 12 clocks (13 still works, 14 does not); Gate 10's SDRAM
+  arbiter has to meet that with the other ports.
 - The ngdevkit BIOS: decided 2026-12-06. `nullbios` (LGPL-3.0, commit `6962480b`) is
   used as an outside bench image only, built with ngdevkit's toolchain (see Software
   Setup); nothing of it is committed.
-- ngdevkit's `nullbios/zoom-rom.py` generates the LO shrink table from a formula (a
-  fixed order of the 256 offsets, level n holding the first n), which bears on the
-  Gate 6 item above: a formula, as with the FM tables, rather than a copy.
 - The FM registers are flip-flops (16 operators x 7 registers, and their state);
   Gate 10 should move the operator registers and state to block RAM, which the
   one-operator-at-a-time sequencer allows.
@@ -1073,3 +1132,4 @@ ngdevkit's own SDCC and gdb are not needed; the AES has no BIOS sound ROM.
 | 2026-12-06 | `940e6a27` | 7 | Gate 7, S ROM port: `ng_fix` asks for one tile row a request (`o_fixrom_req`, {tile, row}) and takes its four bytes with `i_fixrom_ack` within 29 clocks; `o_mon_fix_late` flags a late row; `ng_gate5_tb` answers after 1-29 clocks and its frames still match (`g5_fix_port`). |
 | 2026-12-06 | `940e6a27` | 7 | Gate 7, M ROM port: `ng_zmc` asks for each M ROM byte (`o_mrom_req`) and holds the Z80's `/WAIT` low until `i_mrom_ack`, which costs no time within 4 clocks; `ng_gate3_tb` answers after 1-16 clocks (`g3_mrom_port`), `ng_zmc_tb` after 1-8 (`zmc_mrom_port`); `zil_z80` takes an interrupt only at T1 of a fetch, so a fetch held by `/WAIT` is never cut short. |
 | 2026-12-06 | `940e6a27` | 7 | Gate 7, V ROM ports: ADPCM-A and ADPCM-B ask for each byte (`o_vrom_req`, `o_vromb_req`) and take it with an ack; their outputs move to 400 of 432 and 128 of 144 YM2610 clocks into the sample, which gives each read 198 and 382 master clocks; `o_mon_vrom_late` flags a late sample. `ng_adpcma_tb`, `ng_adpcmb_tb` (`adpcma_port`, `adpcmb_port`) and `ng_gate3_tb` (`g3_vrom_port`) answer at random latencies up to the budgets. Bench responders make one nonblocking assignment a clock to each acknowledge (a Questa 2021.1 quirk). |
+| 2026-12-06 | (pending) | 6 | Gate 6: `ng_sprite` in `ng` (line lists, chaining, the LO formula, horizontal shrink, wrap, flips, auto-animation, line buffers) with a C ROM port (`o_crom_req`, {tile, row}, 8 bytes within 12 clocks) and `o_mon_spr_late`; a fast VRAM read port in `ng_lspc`, the slow one shared with `ng_fix`; sprites in `ng_vout` between the backdrop and the fix layer; `ng_sprite_tb` and `ng_gate6_tb` against a MAME-derived reference (`hvl/ng_spr_ref.svh`), every pixel; `sw/ng_gate6.s`; sprite decisions recorded under the LSPC plan. |

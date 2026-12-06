@@ -49,14 +49,16 @@ module ng_lspc_tb;
         .i_sel ( sel && !use_p ), .i_wr ( wr ), .i_adr ( adr ), .i_dat ( wdat ), .o_dat ( rdat_n ),
         .o_irq_vblank ( vb_n ), .o_irq_timer ( ti_n ), .o_timer_event ( te_n ),
         .o_line ( line_n ), .o_hcnt ( h_n ), .o_frame_start ( fs_n ), .o_pal_mode ( pm_n ),
-        .o_auto_anim ( aa_n ), .o_auto_anim_off ( ao_n ), .i_vr_adr ( 16'd0 ), .o_vr_dat ( ));
+        .o_auto_anim ( aa_n ), .o_auto_anim_off ( ao_n ), .i_vr_adr ( 16'd0 ), .o_vr_dat ( ),
+        .i_vf_adr ( 11'd0 ), .o_vf_dat ( ));
 
     ng_lspc dut_p (
         .i_clk ( clk ), .i_rst_n ( rst_n ), .i_ce_pix ( ce_pix ), .i_pal ( 1'b1 ),
         .i_sel ( sel && use_p ), .i_wr ( wr ), .i_adr ( adr ), .i_dat ( wdat ), .o_dat ( rdat_p ),
         .o_irq_vblank ( vb_p ), .o_irq_timer ( ti_p ), .o_timer_event ( te_p ),
         .o_line ( line_p ), .o_hcnt ( h_p ), .o_frame_start ( fs_p ), .o_pal_mode ( pm_p ),
-        .o_auto_anim ( aa_p ), .o_auto_anim_off ( ao_p ), .i_vr_adr ( 16'd0 ), .o_vr_dat ( ));
+        .o_auto_anim ( aa_p ), .o_auto_anim_off ( ao_p ), .i_vr_adr ( 16'd0 ), .o_vr_dat ( ),
+        .i_vf_adr ( 11'd0 ), .o_vf_dat ( ));
 
     //-----------------------------------------------------------------------------------
     // Pixel enable and the bench's own raster count

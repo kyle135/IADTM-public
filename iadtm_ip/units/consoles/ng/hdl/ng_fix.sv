@@ -21,6 +21,8 @@
 //      Each tile is fetched during the 8 pixels before it is shown, from the pixel
 //      enable that starts the previous group: the map entry from the VRAM read port
 //      (one clock after the address), then one S ROM request for the tile's row.
+//      o_vr_req marks the clock in which o_vr_adr must be read (Gate 6: ng_sprite has
+//      the port in the others).
 //
 //      S ROM port (Gate 7). o_srom_req pulses for one clock, two clocks after the fetch
 //      starts, with {tile, row} on o_srom_adr; the cartridge answers with a one-clock
@@ -36,7 +38,7 @@
 //      (active), o_opaque (a fix pixel other than 0) and o_idx ({palette, color}, valid
 //      with o_opaque). ng_vout turns them into colors.
 //
-//  Date:        2026-11-24 (S ROM request and acknowledge port 2026-12-06)
+//  Date:        2026-11-24 (S ROM request and acknowledge port, o_vr_req 2026-12-06)
 //---------------------------------------------------------------------------------------
 `default_nettype none
 module ng_fix
@@ -54,6 +56,7 @@ module ng_fix
     //------------------------------------------//---------------------------------------
     // Memories                                 // Descriptions
     //------------------------------------------//---------------------------------------
+    output logic          o_vr_req,             // o_vr_adr must be read this clock
     output logic [15:0]   o_vr_adr,             // VRAM read address
     input  wire  [15:0]   i_vr_dat,             // VRAM word, one clock after the address
     output logic          o_srom_req,           // Pulse: read the row at o_srom_adr
@@ -130,6 +133,7 @@ module ng_fix
     assign c_byte     = c_load ? (c_late ? 8'd0 : r_nb[c_fx[2:1]]) : r_cb[c_fx[2:1]];
     assign c_nib      = c_fx[0] ? c_byte[7:4] : c_byte[3:0];
 
+    assign o_vr_req   = (r_state == S_MAP);
     assign o_vr_adr   = MAP_BASE + {5'd0, r_col, r_row};
     assign o_srom_req = (r_state == S_ENT);
     assign o_srom_adr = {i_vr_dat[11:0], r_fy};

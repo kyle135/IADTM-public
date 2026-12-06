@@ -42,7 +42,7 @@ NG_SDASZ80 ?= sdasz80
 NG_SDLDZ80 ?= sdldz80
 NG_IHX2HEX := sw/ihx2hex.py
 NG_SW_HEX := sw/out/ng_gate1.hex sw/out/ng_gate2.hex sw/out/ng_gate3.hex sw/out/ng_gate4.hex \
-	sw/out/ng_gate5.hex sw/out/ng_gate7.hex \
+	sw/out/ng_gate5.hex sw/out/ng_gate6.hex sw/out/ng_gate7.hex \
 	sw/out/ng_idle_z80.hex sw/out/ng_gate3_z80.hex
 
 # Gate 5 data: the S ROM image, the 68000 program's tables and the expected frames,
@@ -118,10 +118,8 @@ fm_ref_check:
 # built with the m68k-neogeo-elf toolchain. Its words are byte-swapped, as BIOS dumps are;
 # dd swaps them back and mkhex turns them into $readmemh words under BOOT_DIR (in the
 # ignored sw/out/). ng_boot_tb then boots it in Questa, with sw/ng_boot_cart.s as the
-# cartridge. Not part of questa_all, as it needs the outside image; nor in the shared
-# filelist, since the Verilator flow builds every top in one shell command, which one more
-# file pushes past the kernel's limit on one argument. It is compiled here instead, into
-# the same Questa library.
+# cartridge. Not part of questa_all, as it needs the outside image, nor in the shared
+# filelist: it is compiled here instead, into the same Questa library.
 BOOT_DIR ?= sw/out/nullbios
 bios_boot_check: .questa.comp_sv.timestamp sw/out/ng_boot_cart.hex sw/out/ng_idle_z80.hex
 	@test -n "$(NGDEVKIT)" || (echo "usage: make bios_boot_check NGDEVKIT=<ngdevkit tree with nullbios built>"; exit 2)
@@ -152,12 +150,25 @@ sw/out/%.hex: sw/%.s $(NG_MKHEX)
 
 # Rebuild the benches when a source changes, and assemble the ROM before the run.
 .verilator.compile.timestamp: $(VERILOG_HDL_FILES) $(VERILOG_HVL_FILES) \
-	$(NG_HVL_DIRECTORY)/ng_map_ref.svh $(NG_HDL_DIRECTORY)/ng_fm_tables.svh
+	$(NG_HVL_DIRECTORY)/ng_map_ref.svh $(NG_HVL_DIRECTORY)/ng_spr_ref.svh $(NG_HDL_DIRECTORY)/ng_fm_tables.svh
 .verilator.simulate.timestamp: $(NG_SW_HEX)
+
+# tools.mk's Verilator recipe builds every top in one shell command, and each top's part
+# names every source: with 22 tops that passes the kernel's 128 KiB limit on one argument.
+# Verilator reads the sources from a file list (-f) instead, written here; `private`
+# keeps the file list's own rule on the real lists.
+NG_VERILATOR_SRCS := $(VERILOG_HDL_FILES) $(VERILOG_HVL_FILES)
+NG_VERILATOR_F    := obj_dir_filelist/verilator.f
+$(NG_VERILATOR_F): $(MAKEFILE_LIST)
+	@mkdir -p $(@D)
+	@printf '%s\n' $(NG_VERILATOR_SRCS) > $@
+.verilator.compile.timestamp: $(NG_VERILATOR_F)
+.verilator.compile.timestamp: private VERILOG_HDL_FILES := -f $(abspath $(NG_VERILATOR_F))
+.verilator.compile.timestamp: private VERILOG_HVL_FILES :=
 
 # The same for Questa (tools.mk's .questa.* flow, which units reach through questa_all).
 .questa.comp_sv.timestamp: $(VERILOG_HDL_FILES) $(VERILOG_HVL_FILES) \
-	$(NG_HVL_DIRECTORY)/ng_map_ref.svh $(NG_HDL_DIRECTORY)/ng_fm_tables.svh
+	$(NG_HVL_DIRECTORY)/ng_map_ref.svh $(NG_HVL_DIRECTORY)/ng_spr_ref.svh $(NG_HDL_DIRECTORY)/ng_fm_tables.svh
 .questa.simulate.timestamp: $(NG_SW_HEX)
 
 .PHONY: help sim sw verilator_compile_for_simulation verilator_all questa_all fm_ref_check bios_boot_check clean

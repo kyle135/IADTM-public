@@ -67,6 +67,10 @@ module ng_gate5_tb;
     logic        prom_req, prom_ack = 1'b0;
     always @(posedge clk) prom_ack <= prom_req;
 
+    // C ROM (Gate 6): no sprite graphics; each row is answered one clock later, blank.
+    logic        crom_req, crom_ack = 1'b0;
+    always_ff @(posedge clk) crom_ack <= crom_req;
+
     ng dut (
         .i_clk         ( clk      ), .i_rst_n       ( rst_n    ),
         .o_ce_ym       (          ), .o_ce_pix      (          ), .o_ce_z80 (        ),
@@ -86,6 +90,7 @@ module ng_gate5_tb;
         .i_mrom_dat    ( mrom_dat ),
         .i_pal         ( 1'b0     ), .o_fixrom_req ( fix_req ), .o_fixrom_adr  ( fix_adr  ),
         .i_fixrom_ack  ( fix_ack  ), .i_fixrom_dat ( fix_dat ),
+        .o_crom_req    ( crom_req ), .o_crom_adr ( ), .i_crom_ack ( crom_ack ), .i_crom_dat ( 64'h0 ),
         .o_vid_ce      ( vce      ), .o_vid_de      ( vde      ), .o_vid_hs   ( vhs      ),
         .o_vid_vs      ( vvs      ), .o_vid_r       ( vr       ), .o_vid_g    ( vg       ),
         .o_vid_b       ( vb       ),
@@ -101,7 +106,7 @@ module ng_gate5_tb;
         .o_mon_uds_n   (          ), .o_mon_lds_n   (          ),
         .o_mon_adr     ( adr      ), .o_mon_fc      ( fc       ), .o_mon_dat ( dat ),
         .o_mon_dtack_n (          ), .o_mon_region  (          ),
-        .o_mon_pbank   (          ), .o_mon_fix_late ( fix_late ), .o_mon_vrom_late ( ),
+        .o_mon_pbank   (          ), .o_mon_fix_late ( fix_late ), .o_mon_spr_late ( ), .o_mon_vrom_late ( ),
         .o_mon_bios_vec(          ), .o_mon_ipl_n   (          ), .o_mon_irq_pend (      ),
         .o_mon_rst_n   (          ), .o_mon_wdog_fired (       ),
         .o_mon_line    (          ), .o_mon_hcnt    (          ), .o_mon_frame_start (  ),
