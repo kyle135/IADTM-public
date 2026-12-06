@@ -2,19 +2,19 @@
 
 The whole [PS1](../../../../iadtm_ip/units/consoles/ps1/README.md) on the ZedBoard: the CPU, the GPU and the SPU in the
 programmable logic. Main RAM, BIOS and sound RAM are in the Zynq PS's DDR, reached over the PS's `S_AXI_HP0` port. A
-small demo program runs as the BIOS. It draws a picture with the GPU and plays a four-chord arpeggio on two SPU voices
-through the ADAU1761 codec.
+small demo program runs as the BIOS. It spins a textured, lit cube (the GTE, DMA and the GPU) and plays a four-chord
+arpeggio with reverb on two SPU voices through the ADAU1761 codec.
 
 | Field | Value |
 | --- | --- |
-| Status | **Hardware verified (2026-12-06):** the monitor shows the demo's picture, the tune plays, and the LEDs read as the board test expects. `make sim` passes: the whole top against a modelled DDR with random latency |
+| Status | **Hardware verified (2026-12-06)** with the first demo (a still picture and the tune). The cube demo (rev 1.4) passes `make sim`, the whole top against a modelled DDR with random latency, but has not yet run on the board |
 | FPGA | Zynq-7000 `XC7Z020-1CLG484C` (Vivado part `xc7z020clg484-1`) |
 | Toolchain | Vivado 2024.2, non-project flow (`iadtm_ip/tools/run_xilinx_impl.tcl`); xsdb for `make program`; Verilator 5.052; MIPS binutils (`mips-linux-gnu-`) for the demo |
 | Top level | [`hdl/ps1_zedboard_top.sv`](hdl/ps1_zedboard_top.sv) |
 | Constraints | [`syn/ps1_zedboard.xdc`](syn/ps1_zedboard.xdc) |
 | Clocks | [`hdl/ps1_zedboard_clk.sv`](hdl/ps1_zedboard_clk.sv): one MMCM, 100 MHz x 40.625 / 4 = VCO 1015.625 MHz. PS1 and HP0 33.854 MHz (/30); codec MCLK 22.569 MHz (/45); VGA 25.155 MHz (/40.375) |
-| Resources | 26,591 LUTs (50%), 15,551 flip-flops, 140 / 140 block RAM tiles (VRAM 128), 114 DSPs |
-| Timing | PS1 clock: setup slack 2.62 ns, hold 0.024 ns at 33.854 MHz (Fmax 37.2 MHz). VGA and codec clocks: 19.1 ns and 36.6 ns of setup slack |
+| Resources | 29,222 LUTs (55%), 19,616 flip-flops, 140 / 140 block RAM tiles (VRAM 128), 133 DSPs |
+| Timing | PS1 clock: setup slack 1.97 ns, hold 0.044 ns at 33.854 MHz (Fmax 36.3 MHz). VGA and codec clocks: 23.5 ns and 35.8 ns of setup slack |
 
 ## Build and run
 
@@ -33,8 +33,9 @@ DDR) with Vivado's ZedBoard `ps7_init.tcl`. It then writes `build/ps1_zed_demo.b
 
 `make sim` runs [`hvl/ps1_zedboard_tb.sv`](hvl/ps1_zedboard_tb.sv). It is built with
 [`hvl/zedboard_ps7_hp0_model.sv`](hvl/zedboard_ps7_hp0_model.sv) in place of the PS7: the PS1's AXI memory model, with
-random handshake delays, preloaded with the demo as `ps7_program.tcl` would. The bench saves one VGA frame once the
-display is on. It collects 6,000 samples as the codec clock takes them, and at least a tenth must be non-silent. A
+random handshake delays, preloaded with the demo as `ps7_program.tcl` would. The bench saves the third VGA frame after
+the display comes on (`+FRAMES=n` on the simulator's command line saves n frames from there, the later ones to
+`frame.ppm.1`, `.2`, ...). It collects 6,000 samples as the codec clock takes them, and at least a tenth must be non-silent. A
 modelled codec acknowledges every I2C byte, and the codec setup must have finished by the end. It fails on an AXI
 error, an SPU frame overrun or a VGA line of the wrong length.
 
@@ -61,17 +62,27 @@ error, an SPU frame overrun or a VGA line of the wrong length.
 - **Video.** The GPU's 640 x 480 scan-out on its own 25.155 MHz clock (59.9 Hz) on the 12-bit VGA port, 4 bits per
   colour. VRAM is dual-clock, and the scan-out synchronises the display settings it takes from the PS1 clock.
 
-The demo, [`sw/ps1_zed_demo.S`](sw/ps1_zed_demo.S), draws once:
+The demo, [`sw/ps1_zed_demo.S`](sw/ps1_zed_demo.S), spins a cube about two axes as it bobs up and down, at 60 frames a
+second. Each frame:
 
-- a navy-to-plum shaded background
-- a red-green-blue triangle
-- a dotted yellow frame
-- four step bars
-- a chord square
+- DMA channel 6 clears a 64-entry ordering table in main RAM.
+- The CPU builds the rotation matrix from a sine table. The GTE rotates and projects the eight corners (three RTPTs).
+- For each face, NCLIP drops it if it faces away, and AVSZ4 picks its ordering-table entry from its depth. The face
+  becomes a textured, Gouraud-shaded quad (GP0 3Ch): brighter the more squarely it faces the viewer, darker with depth.
+- A shaded background goes in the deepest entry and four step bars in entry 0.
+- DMA channel 2 sends the list to the GPU as a linked list. At the next vblank (polled in I_STAT) that buffer goes on
+  show.
 
-Then it loops forever. Voice 0 plays an arpeggio of C, Am, F and G, four steps per chord; voice 1 plays each chord's
-bass note. Both voices play one looping ADPCM square-wave block. Each step lights its bar yellow, and each chord gives
-the square a new colour. A step is 10 vblanks, about a sixth of a second.
+There are three frame buffers, at VRAM x = 0, 320 and 640. The VGA scan-out runs on its own clock and takes a new display
+start only at the end of its frame, so it may still show the previous buffer for up to a frame after a swap. With two
+buffers, the GPU would redraw it while it was on screen. The texture is 64 x 64 at 4 bits (a check, rings in the middle
+and a light border). The CPU builds it at start and writes it to VRAM (960, 0); each face has its own palette.
+
+The tune is the first demo's. Voice 0 plays an arpeggio of C, Am, F and G, four steps per chord; voice 1 plays each
+chord's bass note. Both voices play one looping ADPCM square-wave block, now through the SPU's reverb (a 16 KB buffer at
+the top of sound RAM, cleared first, since the DDR holds garbage at power-on). The main volume is low (1000h; the
+samples peak near -23 dBFS). Each step lights its bar yellow, and each chord colours the background's lower edge. A
+step is 10 vblanks, about a sixth of a second.
 
 ## Board connections
 
@@ -100,10 +111,11 @@ the square a new colour. A step is 10 vblanks, about a sixth of a second.
 2. `make program`. xsdb prints `ps7_init done`, `wrote .../ps1_zed_demo.bin (... bytes) to 0x01200000`, `programmed
    the PL` and `ps7_post_config done`.
 3. LEDs: LD7, LD1, LD2 and LD6 on; LD0 blinking about once a second; LD3, LD4 and LD5 off.
-4. The monitor shows `build/sim/frame.png` (from `make sim`), except that the lit bar and the square's colour change
-   with the tune.
-5. The headphones play a repeating C, Am, F, G arpeggio over a bass note, about six notes a second.
-6. Press BTNC: the picture blanks for a moment and the tune starts again from C.
+4. The monitor shows a textured cube turning smoothly and bobbing over a navy background, as in `build/sim/frame.png`
+   (from `make sim`), with no tearing. The lit bar and the background's lower edge change with the tune.
+5. The headphones play a quiet, repeating C, Am, F, G arpeggio over a bass note, about six notes a second, with a
+   short room echo.
+6. Press BTNC: the picture blanks for a moment, then the cube and the tune start again from the beginning.
 
 What a failure points to:
 
@@ -130,4 +142,5 @@ What a failure points to:
 | 1.0 | 2026-12-06 | First version: the PS1 at 33.854 MHz with its memories in the PS DDR, the demo, the bench; built and timed, not yet run on the board |
 | 1.1 | 2026-12-06 | `ps1_ddr` and the PS1 wait for FCLK_RESET0_N; SW0 shows `ps1_ddr`'s debug byte on the LEDs; picture and sound verified on the board |
 | 1.2 | 2026-12-06 | The PS1 includes its DMA controller (`ps1_dma`; the demo does not use it). Built and timed (figures above), `make sim` passes; on the board the picture and sound are as before |
-| 1.3 | 2026-12-06 | `ps1_dma` gains chopping, the CPU running between DMA segments and the slice interrupt mode (the demo still uses no DMA). Rebuilt and timed (figures above), `make sim` passes; not yet run on the board |
+| 1.3 | 2026-12-06 | `ps1_dma` gains chopping, the CPU running between DMA segments and the slice interrupt mode (the demo still uses no DMA). Rebuilt and timed, `make sim` passes; not yet run on the board |
+| 1.4 | 2026-12-06 | `ps1_spu` gains reverb and IRQ9; rebuilt and timed (figures above). The demo becomes a spinning textured cube (GTE, DMA channels 2 and 6, an ordering table, three frame buffers) at 60 frames a second, with the tune through the reverb at a low volume. The bench can save several frames (`+FRAMES=n`). `make sim` passes; not yet run on the board |

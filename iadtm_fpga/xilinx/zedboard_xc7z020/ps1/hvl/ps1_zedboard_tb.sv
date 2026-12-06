@@ -64,13 +64,14 @@ module ps1_zedboard_tb;
     localparam int BIOS_WORD = (32'h0120_0000 - 32'h0100_0000) >> 3;
     logic [63:0] bios [0:65535];
     string       bios_hex, frame_path, audio_path;
-    int          max_cycles = 8_000_000, want_samples = 6000;
+    int          max_cycles = 8_000_000, want_samples = 6000, n_frames = 1;
     initial begin
         if (!$value$plusargs("BIOS_HEX=%s", bios_hex)) $fatal(1, "+BIOS_HEX=<file> missing");
         if (!$value$plusargs("FRAME=%s", frame_path)) frame_path = "frame.ppm";
         if (!$value$plusargs("AUDIO=%s", audio_path)) audio_path = "audio.txt";
         void'($value$plusargs("MAX_CYCLES=%d", max_cycles));
         void'($value$plusargs("SAMPLES=%d", want_samples));
+        void'($value$plusargs("FRAMES=%d", n_frames));
         fd_audio = $fopen(audio_path, "w");
         for (int i = 0; i < 65536; i++) bios[i] = 64'd0;
         $readmemh(bios_hex, bios);
@@ -81,7 +82,7 @@ module ps1_zedboard_tb;
     //-----------------------------------------------------------------------------------
     // VGA (on the pixel clock): line length, and one frame to a PPM
     //-----------------------------------------------------------------------------------
-    int          errors = 0, cycles = 0, frames_on = 0, h_cnt = 0, px = 0;
+    int          errors = 0, cycles = 0, frames_on = 0, h_cnt = 0, px = 0, n_saved = 0;
     logic        line_ok = 1'b0, hs_q = 1'b1, vs_q = 1'b1, captured = 1'b0, capturing = 1'b0;
     int          fd_frame;
     always @(posedge clk_vga) begin
@@ -97,15 +98,18 @@ module ps1_zedboard_tb;
             if (capturing) begin
                 $fclose(fd_frame);
                 capturing = 1'b0;
-                captured  = 1'b1;
+                n_saved++;
+                captured  = (n_saved >= n_frames);
                 if (px != 640 * 480) begin
                     errors++; $display("ERROR: frame of %0d visible pixels", px);
                 end
-                $display("ps1_zedboard_tb: frame written to %s at cycle %0d", frame_path, cycles);
+                $display("ps1_zedboard_tb: frame %0d written at cycle %0d", n_saved, cycles);
             end
             if (pic_on) frames_on++;
-            if (frames_on == 3 && !captured) begin
-                fd_frame  = $fopen(frame_path, "w");
+            // The third frame with the picture on (+FRAMES=n: n frames from there, the
+            // later ones to <FRAME>.1, .2, ...)
+            if (frames_on >= 3 && !captured) begin
+                fd_frame  = $fopen(n_saved == 0 ? frame_path : $sformatf("%s.%0d", frame_path, n_saved), "w");
                 $fwrite(fd_frame, "P3\n640 480\n15\n");
                 capturing = 1'b1;
                 px = 0;
