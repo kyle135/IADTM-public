@@ -44,6 +44,10 @@ module ps1_ddr
     input  wire         i_rst_n,        // Active-low synchronous reset
     output logic        o_busy,         // Clearing the cache tags after reset
     output logic        o_err,          // AXI error or timeout (sticky)
+    output logic [ 7:0] o_dbg,          // For a board's LEDs: {first error's cause (1 timeout,
+                                        // 2 RRESP, 3 BRESP), its state, its access kind
+                                        // (0 CPU, 1 fill, 2 SPU write)}, bit 0 a
+                                        // transaction has completed with OKAY
     //----------------------------------//-----------------------------------------------
     // ps1 main RAM and BIOS            // Descriptions
     //----------------------------------//-----------------------------------------------
@@ -116,7 +120,6 @@ module ps1_ddr
     //-----------------------------------------------------------------------------------
     // Sound RAM cache
     //-----------------------------------------------------------------------------------
-    logic [15:0]     r_data [0:LINES*8-1];  // halfwords (block RAM)
     logic [TAGW:0]   r_tag  [0:LINES-1];    // {valid, tag} (distributed)
     logic [SRAM_LINES-1:0] r_clr;
 
@@ -138,14 +141,25 @@ module ps1_ddr
     assign o_sram_rdy = w_srd_hit || w_swr_go;
     assign o_busy     = (r_st == S_CLEAR);
 
-    always_ff @(posedge i_clk) begin
-        if (w_srd_hit) o_sram_rdat <= r_data[i_sram_addr[SRAM_LINES+2:0]];
-        if (w_swr_go && w_hit) r_data[i_sram_addr[SRAM_LINES+2:0]] <= i_sram_wdat;
-        if (r_st == S_R && r_kind == K_FILL && i_rvalid) begin
-            for (int k = 0; k < 4; k++)
-                r_data[{r_saddr[SRAM_LINES+2:3], r_beat, 2'(k)}] <= i_rdata[16*k +: 16];
-        end
+    // The cached halfwords: four lane memories (halfword address bits 1:0), each 64-bit
+    // word of a line across them, so each has one write port: a fill beat writes all
+    // four, a write hit one. Distributed RAM: no block RAM is left beside the VRAM on
+    // the XC7Z020. A fill and a write hit never meet (a write goes only from S_IDLE).
+    wire                   w_fill_wr = (r_st == S_R) && (r_kind == K_FILL) && i_rvalid;
+    wire                   w_cpu_wr  = w_swr_go && w_hit;
+    wire  [SRAM_LINES:0]   w_widx    = w_fill_wr ? {r_saddr[SRAM_LINES+2:3], r_beat}
+                                                 : i_sram_addr[SRAM_LINES+2:2];
+    wire  [15:0]           w_lane_rd [0:3];
+    for (genvar k = 0; k < 4; k++) begin : g_lane
+        (* ram_style = "distributed" *) logic [15:0] r_mem [0:LINES*2-1];
+        always_ff @(posedge i_clk)
+            if (w_fill_wr || (w_cpu_wr && i_sram_addr[1:0] == 2'(k)))
+                r_mem[w_widx] <= w_fill_wr ? i_rdata[16*k +: 16] : i_sram_wdat;
+        assign w_lane_rd[k] = r_mem[i_sram_addr[SRAM_LINES+2:2]];
     end
+
+    always_ff @(posedge i_clk)
+        if (w_srd_hit) o_sram_rdat <= w_lane_rd[i_sram_addr[1:0]];
 
     //-----------------------------------------------------------------------------------
     // AXI
@@ -303,6 +317,24 @@ module ps1_ddr
                 end
                 r_st <= S_IDLE;
             end
+        end
+    end
+
+    //-----------------------------------------------------------------------------------
+    // Debug: the first error, and whether any transaction has completed
+    //-----------------------------------------------------------------------------------
+    wire  w_ev_rresp = (r_st == S_R) && i_rvalid && (i_rresp != 2'b00);
+    wire  w_ev_bresp = (r_st == S_B) && i_bvalid && (i_bresp != 2'b00);
+    wire  w_ev_tmo   = (r_st != S_IDLE) && (r_st != S_CLEAR) && (r_tmo == TIMEOUT[31:0]);
+    always_ff @(posedge i_clk) begin
+        if (!i_rst_n) begin
+            o_dbg <= 8'd0;
+        end else begin
+            if (o_dbg[7:6] == 2'd0 && (w_ev_tmo || w_ev_rresp || w_ev_bresp))
+                o_dbg[7:1] <= {w_ev_tmo ? 2'd1 : w_ev_rresp ? 2'd2 : 2'd3, r_st, r_kind};
+            if (((r_st == S_R) && i_rvalid && (i_rresp == 2'b00)) ||
+                ((r_st == S_B) && i_bvalid && (i_bresp == 2'b00)))
+                o_dbg[0] <= 1'b1;
         end
     end
 

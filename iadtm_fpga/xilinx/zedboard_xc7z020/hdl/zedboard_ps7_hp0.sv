@@ -12,6 +12,10 @@
 //      up by ps7_init, not by the bitstream: run tcl/ps7_program.tcl (xsdb) to load a
 //      bitstream that uses this, or the HP port never answers.
 //      i_aclk is any PL clock (the port has its own clock crossing inside the PS).
+//      o_fclk_resetn is the PS's FCLK_RESET0_N, low until ps7_post_config has turned the
+//      PS-PL level shifters on: an AXI master that starts at once after configuration
+//      should stay in reset until it is high, or its first requests go to a port that
+//      cannot see them (seen with the PS1, 2026-12-06).
 //      Outside Vivado (simulation, lint) nothing answers: valid/ready outputs stay low.
 //
 //  Date:        2026-12-05
@@ -51,10 +55,15 @@ module zedboard_ps7_hp0
     output wire  [5:0]    o_bid,
     output wire  [1:0]    o_bresp,
     output wire           o_bvalid,
-    input  wire           i_bready
+    input  wire           i_bready,
+    //------------------------------------------//---------------------------------------
+    // PS to PL                                 // Descriptions
+    //------------------------------------------//---------------------------------------
+    output wire           o_fclk_resetn         // FCLK_RESET0_N: low until ps7_post_config
 );
 
 `ifdef XILINX_VIVADO
+    wire  [3:0]           w_fclk_resetn;
     PS7 u_ps7 (
         .SAXIHP0ACLK          ( i_aclk      ),
         .SAXIHP0ARADDR        ( i_araddr    ), .SAXIHP0ARBURST ( i_arburst ), .SAXIHP0ARCACHE ( 4'b0011 ),
@@ -73,12 +82,15 @@ module zedboard_ps7_hp0
         .SAXIHP0BREADY        ( i_bready    ),
         .SAXIHP0RDISSUECAP1EN ( 1'b0        ), .SAXIHP0WRISSUECAP1EN ( 1'b0 ),
         .SAXIHP0ARESETN       (             ), .SAXIHP0RACOUNT ( ), .SAXIHP0RCOUNT ( ),
-        .SAXIHP0WACOUNT       (             ), .SAXIHP0WCOUNT  ( ));
+        .SAXIHP0WACOUNT       (             ), .SAXIHP0WCOUNT  ( ),
+        .FCLKRESETN           ( w_fclk_resetn ));
+    assign o_fclk_resetn = w_fclk_resetn[0];
 `else
     assign o_arready = 1'b0;  assign o_rdata  = '0;   assign o_rid   = '0;
     assign o_rresp   = 2'b00; assign o_rlast  = 1'b0; assign o_rvalid = 1'b0;
     assign o_awready = 1'b0;  assign o_wready = 1'b0;
     assign o_bid     = '0;    assign o_bresp  = 2'b00; assign o_bvalid = 1'b0;
+    assign o_fclk_resetn = 1'b1;
 `endif
 
 endmodule

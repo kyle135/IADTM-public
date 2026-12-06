@@ -1,0 +1,302 @@
+//---------------------------------------------------------------------------------------
+//  Copyright (c) 2026 It's All Digital to Me
+//  Company:     It's All Digital to Me
+//  Author:      Kyle D. Gilsdorf (Kyle.Gilsdorf@asu.edu)
+//  File:        ps1_zedboard_top.sv
+//  Module:      ps1_zedboard_top
+//  Description:
+//      The PS1 (iadtm_ip/units/consoles/ps1: CPU, GPU, SPU and the rest) on the ZedBoard,
+//      with its main RAM, BIOS and sound RAM in the Zynq PS's DDR:
+//        * ps1 #(EXT_MEM = 1) hands those memories to ps1_ddr, an AXI3 master on the
+//          PS's S_AXI_HP0 port (zedboard_ps7_hp0). DDR map: main RAM 0100_0000h, BIOS
+//          0120_0000h, sound RAM 0140_0000h. The BIOS image (the demo program,
+//          sw/ps1_zed_demo.S) is written there by tcl/ps7_program.tcl before the
+//          bitstream is loaded. The PS1 leaves reset once ps1_ddr has cleared its cache.
+//        * VRAM stays in block RAM, cut to 256 rows (the PS1's 512 do not fit).
+//        * Clocks (ps1_zedboard_clk): 33.854 MHz for the PS1 and HP0; 22.569 MHz,
+//          exactly 2/3 of it, for the codec's MCLK; 25.155 MHz for the VGA scan-out.
+//          The SPU's sample rate is 33.854 MHz / 768 = 44.08 kHz, equal to the codec's
+//          frame rate.
+//        * Audio: each SPU sample is held in a register and a toggle crosses to the
+//          codec clock (two flip-flops), which then takes the held sample; it stays
+//          stable for 768 PS1 clocks, so the crossing never sees it change.
+//          adau1761_out sets up the ADAU1761 over I2C (SCL and SDA synchronised here
+//          first) and plays the samples over I2S.
+//        * Video: the GPU's 640 x 480 scan-out on the 12-bit VGA port (4 bits a colour).
+//      BTNC resets the PS1 and the codec (the DDR keeps its contents, so the demo starts
+//      again). LEDs: LD0 blinks about once a second (vsync count), LD1 the PS1 is out of
+//      reset, LD2 the codec is set up, LD3 the codec never answered, LD4 an AXI error or
+//      timeout in ps1_ddr, LD5 an SPU frame overran, LD6 the audio is not silent,
+//      LD7 MMCM locked. With SW0 up the LEDs show ps1_ddr's debug byte instead: LD7-LD6
+//      the first DDR error's cause (1 timeout, 2 read response, 3 write response),
+//      LD5-LD3 ps1_ddr's state then (2 address read, 3 read data, 4 write, 5 write
+//      response), LD2-LD1 the access (0 CPU, 1 SPU cache fill, 2 SPU write), LD0 a DDR
+//      transaction has completed.
+//      ps1_ddr and the PS1 stay in reset until the PS releases FCLK_RESET0_N
+//      (ps7_post_config, after the level shifters are on).
+//  Date:        2026-12-05
+//---------------------------------------------------------------------------------------
+`default_nettype none
+module ps1_zedboard_top
+#(
+    parameter int        CODEC_WAIT = 270000    // MCLKs before the codec setup (12 ms)
+)
+(   //------------------------------------------//---------------------------------------
+    // Clock and board I/O                      // Descriptions
+    //------------------------------------------//---------------------------------------
+    input  wire           i_clk_100,            // 100 MHz GCLK (Y9)
+    input  wire           i_btn_c,              // BTNC: reset
+    input  wire           i_sw0,                // SW0 up: the LEDs show ps1_ddr's debug byte
+    output logic [7:0]    o_led,                // LD7-LD0
+    //------------------------------------------//---------------------------------------
+    // VGA                                      // Descriptions
+    //------------------------------------------//---------------------------------------
+    output wire  [3:0]    o_vga_r,
+    output wire  [3:0]    o_vga_g,
+    output wire  [3:0]    o_vga_b,
+    output wire           o_vga_hs,
+    output wire           o_vga_vs,
+    //------------------------------------------//---------------------------------------
+    // ADAU1761 audio codec                     // Descriptions
+    //------------------------------------------//---------------------------------------
+    output wire           o_ac_mclk,            // Master clock, forwarded
+    output wire           o_ac_bclk,
+    output wire           o_ac_lrclk,
+    output wire           o_ac_sdata,           // To the DACs
+    output wire           o_ac_adr0,            // I2C address bits: 1, 1 = 0x3B
+    output wire           o_ac_adr1,
+    inout  wire           io_ac_scl,
+    inout  wire           io_ac_sda
+);
+
+    localparam int BLINK = 30;                  // vsyncs a blink half-period
+
+    //-----------------------------------------------------------------------------------
+    // Clocks and resets
+    //-----------------------------------------------------------------------------------
+    wire                  w_clk, w_rst_n, w_clk_aud, w_rst_aud_n, w_clk_vga, w_locked;
+
+    ps1_zedboard_clk u_clk (
+        .i_clk_100   ( i_clk_100   ), .i_rst_btn   ( i_btn_c     ),
+        .o_clk       ( w_clk       ), .o_rst_n     ( w_rst_n     ),
+        .o_clk_aud   ( w_clk_aud   ), .o_rst_aud_n ( w_rst_aud_n ),
+        .o_clk_vga   ( w_clk_vga   ), .o_locked    ( w_locked    ));
+
+    // ps1_ddr and the PS1 wait for the PS's FCLK_RESET0_N, which ps7_post_config releases
+    // after turning the PS-PL level shifters on: before that HP0 cannot see a request.
+    // The PS1 then waits for ps1_ddr to clear its cache tags.
+    wire                  w_fclk_resetn;
+    (* ASYNC_REG = "TRUE" *) logic [1:0] r_fclk_sync;
+    always_ff @(posedge w_clk) r_fclk_sync <= {r_fclk_sync[0], w_fclk_resetn};
+    wire                  w_sys_rst_n = w_rst_n && r_fclk_sync[1];
+    wire                  w_ddr_busy, w_ddr_err;
+    wire  [7:0]           w_ddr_dbg;
+    logic                 r_ddr_ready;
+    always_ff @(posedge w_clk) r_ddr_ready <= w_sys_rst_n && (r_ddr_ready || !w_ddr_busy);
+    wire                  w_ps1_rst_n = w_sys_rst_n && r_ddr_ready;
+
+    //-----------------------------------------------------------------------------------
+    // The PS1
+    //-----------------------------------------------------------------------------------
+    wire  [7:0]           w_r, w_g, w_b;
+    wire  [15:0]          w_aud_l, w_aud_r;
+    wire                  w_aud_valid, w_spu_late;
+    wire                  w_mem_sel, w_mem_bios, w_mem_we, w_mem_re, w_mem_ack;
+    wire  [20:0]          w_mem_adr;
+    wire  [31:0]          w_mem_wdat, w_mem_rdat;
+    wire  [3:0]           w_mem_byte_en;
+    wire                  w_sram_we, w_sram_re, w_sram_rdy;
+    wire  [17:0]          w_sram_addr;
+    wire  [15:0]          w_sram_wdat, w_sram_rdat;
+
+    ps1 #(
+        .EXT_MEM        ( 1'b1              ),
+        .VRAM_ROWS      ( 256               )
+    ) u_ps1 (
+        .i_clk          ( w_clk             ), .i_rst_n        ( w_ps1_rst_n       ),
+        .i_vga_clk      ( w_clk_vga         ),
+        .o_vga_hsync    ( o_vga_hs          ), .o_vga_vsync    ( o_vga_vs          ),
+        .o_vga_r        ( w_r               ), .o_vga_g        ( w_g               ),
+        .o_vga_b        ( w_b               ),
+        .o_aud_l        ( w_aud_l           ), .o_aud_r        ( w_aud_r           ),
+        .o_aud_valid    ( w_aud_valid       ), .o_spu_late     ( w_spu_late        ),
+        .o_mem_sel      ( w_mem_sel         ), .o_mem_bios     ( w_mem_bios        ),
+        .o_mem_adr      ( w_mem_adr         ), .o_mem_wdat     ( w_mem_wdat        ),
+        .o_mem_byte_en  ( w_mem_byte_en     ), .o_mem_we       ( w_mem_we          ),
+        .o_mem_re       ( w_mem_re          ), .i_mem_rdat     ( w_mem_rdat        ),
+        .i_mem_ack      ( w_mem_ack         ),
+        .o_sram_we      ( w_sram_we         ), .o_sram_re      ( w_sram_re         ),
+        .o_sram_addr    ( w_sram_addr       ), .o_sram_wdat    ( w_sram_wdat       ),
+        .i_sram_rdat    ( w_sram_rdat       ), .i_sram_rdy     ( w_sram_rdy        ),
+        .o_ctl1_cmd     (                   ), .i_ctl1_dat     ( 1'b1              ),
+        .o_ctl1_att_n   (                   ), .o_ctl1_clk     (                   ),
+        .i_ctl1_ack_n   ( 1'b1              ),
+        .o_ctl2_cmd     (                   ), .i_ctl2_dat     ( 1'b1              ),
+        .o_ctl2_att_n   (                   ), .o_ctl2_clk     (                   ),
+        .i_ctl2_ack_n   ( 1'b1              ),
+        .o_sio1_tx      (                   ), .i_sio1_rx      ( 1'b1              ),
+        .o_sd_sclk      (                   ), .o_sd_mosi      (                   ),
+        .i_sd_miso      ( 1'b1              ), .o_sd_cs_n      (                   ),
+        .i_sd_cd_n      ( 1'b1              ));
+
+    assign o_vga_r = w_r[7:4];
+    assign o_vga_g = w_g[7:4];
+    assign o_vga_b = w_b[7:4];
+
+    //-----------------------------------------------------------------------------------
+    // Main RAM, BIOS and sound RAM in the PS DDR
+    //-----------------------------------------------------------------------------------
+    wire  [31:0]          w_araddr, w_awaddr;
+    wire  [5:0]           w_arid, w_rid, w_awid, w_wid, w_bid;
+    wire  [3:0]           w_arlen, w_awlen;
+    wire  [1:0]           w_arsize, w_arburst, w_rresp, w_awsize, w_awburst, w_bresp;
+    wire                  w_arvalid, w_arready, w_rlast, w_rvalid, w_rready;
+    wire                  w_awvalid, w_awready, w_wlast, w_wvalid, w_wready, w_bvalid, w_bready;
+    wire  [63:0]          w_rdata, w_wdata;
+    wire  [7:0]           w_wstrb;
+
+    ps1_ddr u_ddr (
+        .i_clk         ( w_clk         ), .i_rst_n       ( w_sys_rst_n   ),
+        .o_busy        ( w_ddr_busy    ), .o_err         ( w_ddr_err     ),
+        .o_dbg         ( w_ddr_dbg     ),
+        .i_mem_sel     ( w_mem_sel     ), .i_mem_bios    ( w_mem_bios    ),
+        .i_mem_adr     ( w_mem_adr     ), .i_mem_wdat    ( w_mem_wdat    ),
+        .i_mem_byte_en ( w_mem_byte_en ), .i_mem_we      ( w_mem_we      ),
+        .i_mem_re      ( w_mem_re      ), .o_mem_rdat    ( w_mem_rdat    ),
+        .o_mem_ack     ( w_mem_ack     ),
+        .i_sram_we     ( w_sram_we     ), .i_sram_re     ( w_sram_re     ),
+        .i_sram_addr   ( w_sram_addr   ), .i_sram_wdat   ( w_sram_wdat   ),
+        .o_sram_rdat   ( w_sram_rdat   ), .o_sram_rdy    ( w_sram_rdy    ),
+        .o_araddr ( w_araddr ), .o_arid ( w_arid ), .o_arlen ( w_arlen ), .o_arsize ( w_arsize ),
+        .o_arburst ( w_arburst ), .o_arvalid ( w_arvalid ), .i_arready ( w_arready ),
+        .i_rdata ( w_rdata ), .i_rid ( w_rid ), .i_rresp ( w_rresp ), .i_rlast ( w_rlast ),
+        .i_rvalid ( w_rvalid ), .o_rready ( w_rready ),
+        .o_awaddr ( w_awaddr ), .o_awid ( w_awid ), .o_awlen ( w_awlen ), .o_awsize ( w_awsize ),
+        .o_awburst ( w_awburst ), .o_awvalid ( w_awvalid ), .i_awready ( w_awready ),
+        .o_wdata ( w_wdata ), .o_wid ( w_wid ), .o_wstrb ( w_wstrb ), .o_wlast ( w_wlast ),
+        .o_wvalid ( w_wvalid ), .i_wready ( w_wready ),
+        .i_bid ( w_bid ), .i_bresp ( w_bresp ), .i_bvalid ( w_bvalid ), .o_bready ( w_bready ));
+
+    zedboard_ps7_hp0 u_ps7 (
+        .i_aclk    ( w_clk     ),
+        .i_araddr  ( w_araddr  ), .i_arid    ( w_arid    ), .i_arlen   ( w_arlen   ),
+        .i_arsize  ( w_arsize  ), .i_arburst ( w_arburst ), .i_arvalid ( w_arvalid ),
+        .o_arready ( w_arready ), .o_rdata   ( w_rdata   ), .o_rid     ( w_rid     ),
+        .o_rresp   ( w_rresp   ), .o_rlast   ( w_rlast   ), .o_rvalid  ( w_rvalid  ),
+        .i_rready  ( w_rready  ),
+        .i_awaddr  ( w_awaddr  ), .i_awid    ( w_awid    ), .i_awlen   ( w_awlen   ),
+        .i_awsize  ( w_awsize  ), .i_awburst ( w_awburst ), .i_awvalid ( w_awvalid ),
+        .o_awready ( w_awready ), .i_wdata   ( w_wdata   ), .i_wid     ( w_wid     ),
+        .i_wstrb   ( w_wstrb   ), .i_wlast   ( w_wlast   ), .i_wvalid  ( w_wvalid  ),
+        .o_wready  ( w_wready  ), .o_bid     ( w_bid     ), .o_bresp   ( w_bresp   ),
+        .o_bvalid  ( w_bvalid  ), .i_bready  ( w_bready  ),
+        .o_fclk_resetn ( w_fclk_resetn ));
+
+    //-----------------------------------------------------------------------------------
+    // Audio: SPU samples to the codec clock
+    //-----------------------------------------------------------------------------------
+    logic [31:0]          r_aud_hold;           // PS1 clock: the last sample, {left, right}
+    logic                 r_aud_tgl;            // PS1 clock: toggles with each sample
+    always_ff @(posedge w_clk) begin
+        if (!w_ps1_rst_n) begin
+            r_aud_hold <= '0;
+            r_aud_tgl  <= 1'b0;
+        end else if (w_aud_valid) begin
+            r_aud_hold <= {w_aud_l, w_aud_r};
+            r_aud_tgl  <= !r_aud_tgl;
+        end
+    end
+
+    (* ASYNC_REG = "TRUE" *) logic [1:0] r_tgl_sync;
+    logic                 r_tgl_q;
+    logic signed [15:0]   r_left, r_right;      // codec clock
+    always_ff @(posedge w_clk_aud) begin
+        r_tgl_sync <= {r_tgl_sync[0], r_aud_tgl};
+        r_tgl_q    <= r_tgl_sync[1];
+        if (!w_rst_aud_n) begin
+            r_left  <= '0;
+            r_right <= '0;
+        end else if (r_tgl_sync[1] != r_tgl_q) begin
+            r_left  <= r_aud_hold[31:16];
+            r_right <= r_aud_hold[15:0];
+        end
+    end
+
+    wire                  w_scl_oen, w_sda_oen, w_ac_ready, w_ac_error;
+
+    // SCL and SDA from the pins, two flip-flops on the codec clock before the I2C master
+    // (its state machine takes them directly)
+    (* ASYNC_REG = "TRUE" *) logic [1:0] r_scl_sync = 2'b11, r_sda_sync = 2'b11;
+    always_ff @(posedge w_clk_aud) begin
+        r_scl_sync <= {r_scl_sync[0], io_ac_scl};
+        r_sda_sync <= {r_sda_sync[0], io_ac_sda};
+    end
+
+    adau1761_out #(
+        .WAIT_CLKS      ( CODEC_WAIT        ),
+        .SCL_DIV        ( 136               )   // 83 kHz SCL at 22.57 MHz
+    ) u_codec (
+        .i_clk          ( w_clk_aud         ), .i_rst_n        ( w_rst_aud_n       ),
+        .i_left         ( r_left            ), .i_right        ( r_right           ),
+        .o_bclk         ( o_ac_bclk         ), .o_lrclk        ( o_ac_lrclk        ),
+        .o_sdata        ( o_ac_sdata        ),
+        .o_scl_oen      ( w_scl_oen         ), .i_scl          ( r_scl_sync[1]     ),
+        .o_sda_oen      ( w_sda_oen         ), .i_sda          ( r_sda_sync[1]     ),
+        .o_ready        ( w_ac_ready        ), .o_error        ( w_ac_error        ));
+
+    assign io_ac_scl = w_scl_oen ? 1'bz : 1'b0;     // Open drain (board and pin pull-ups)
+    assign io_ac_sda = w_sda_oen ? 1'bz : 1'b0;
+    assign o_ac_adr0 = 1'b1;
+    assign o_ac_adr1 = 1'b1;
+
+`ifdef XILINX_VIVADO
+    ODDR #(.DDR_CLK_EDGE("SAME_EDGE")) u_mclk (     // MCLK = the codec clock
+        .C ( w_clk_aud ), .CE ( 1'b1 ), .D1 ( 1'b1 ), .D2 ( 1'b0 ), .R ( 1'b0 ), .S ( 1'b0 ),
+        .Q ( o_ac_mclk ));
+`else
+    assign o_ac_mclk = w_clk_aud;
+`endif
+
+    //-----------------------------------------------------------------------------------
+    // LEDs
+    //-----------------------------------------------------------------------------------
+    logic [5:0]           r_blink_cnt;
+    logic                 r_blink, r_vs_q, r_loud;
+    (* ASYNC_REG = "TRUE" *) logic [1:0] r_vs_sync;     // VSYNC (VGA clock) on the PS1 clock
+    logic [15:0]          r_loud_cnt;           // samples since the last loud one
+    logic [1:0]           r_sw0;                // SW0, synchronised
+    always_ff @(posedge w_clk) begin
+        r_vs_sync <= {r_vs_sync[0], o_vga_vs};
+        r_vs_q    <= r_vs_sync[1];
+        if (!w_rst_n) begin
+            r_blink_cnt <= '0;
+            r_blink     <= 1'b0;
+            r_loud      <= 1'b0;
+            r_loud_cnt  <= '0;
+        end else begin
+            if (r_vs_q && !r_vs_sync[1]) begin
+                if (r_blink_cnt == 6'(BLINK - 1)) begin
+                    r_blink_cnt <= '0;
+                    r_blink     <= !r_blink;
+                end else
+                    r_blink_cnt <= r_blink_cnt + 6'd1;
+            end
+            // LD6: a sample above 1/64 of full scale in the last 2^15 samples (1 s)
+            if (w_aud_valid) begin
+                if ((w_aud_l[15:9] != {7{w_aud_l[15]}}) || (w_aud_r[15:9] != {7{w_aud_r[15]}})) begin
+                    r_loud     <= 1'b1;
+                    r_loud_cnt <= '0;
+                end else if (r_loud_cnt[15])
+                    r_loud     <= 1'b0;
+                else
+                    r_loud_cnt <= r_loud_cnt + 16'd1;
+            end
+        end
+        r_sw0 <= {r_sw0[0], i_sw0};
+        o_led <= r_sw0[1] ? w_ddr_dbg
+                          : {w_locked, r_loud, w_spu_late, w_ddr_err, w_ac_error, w_ac_ready,
+                             w_ps1_rst_n, r_blink};
+    end
+
+endmodule : ps1_zedboard_top
+`default_nettype wire

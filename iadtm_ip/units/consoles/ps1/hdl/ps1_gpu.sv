@@ -455,28 +455,73 @@ module ps1_gpu
         w_gn = n <<< 12;
     end
 
-    // The edge divider: floor(dx / dy) and dx mod dy for the edge being set up
+    // The edge divider: floor(dx / dy) and dx mod dy for the edge being set up, over the
+    // edge state's two cycles (restoring division of |dx| by dy, 12 by 9 bits): the
+    // first (r_ehalf = 0) quotient bits 11-6 into r_dv_*, the second bits 5-0 and the
+    // floor of a negative dx. dy = 0 gives 0, 0.
+    function automatic logic [14:0] div_half(input logic [8:0] rem_in, input logic [5:0] bits,
+                                             input logic [8:0] d);
+        logic [9:0] rem;                        // {quotient 6, remainder 9}
+        logic [5:0] q;
+        rem = {1'b0, rem_in};
+        for (int i = 5; i >= 0; i--) begin
+            rem = {rem[8:0], bits[i]};
+            q[i] = (rem >= {1'b0, d});
+            if (q[i]) rem = rem - {1'b0, d};
+        end
+        return {q, rem[8:0]};
+    endfunction
+
+    logic signed [12:0] w_div_dx;
+    logic [ 8:0] w_div_dy;
+    always_comb begin
+        case (r_state)
+            S_EDGE0: begin w_div_dx = r_tx2 - r_tx0; w_div_dy = 9'(r_ty2 - r_ty0); end
+            S_EDGE1: begin w_div_dx = r_tx1 - r_tx0; w_div_dy = 9'(r_ty1 - r_ty0); end
+            default: begin w_div_dx = r_tx2 - r_tx1; w_div_dy = 9'(r_ty2 - r_ty1); end
+        endcase
+    end
+
+    logic        r_ehalf;                   // second cycle of an edge state
+    logic        r_dv_neg;                  // dx < 0
+    logic [ 5:0] r_dv_qhi, r_dv_lo;         // quotient bits 11-6; |dx| bits 5-0
+    logic [ 8:0] r_dv_rem;                  // remainder after bits 11-6
+    logic [ 8:0] r_dv_d;                    // dy
+    wire  [11:0] w_div_mag = w_div_dx[12] ? 12'(-w_div_dx) : 12'(w_div_dx);
+    wire  [14:0] w_div_hi  = div_half(9'd0, w_div_mag[11:6], w_div_dy);
+    wire  [14:0] w_div_lo  = div_half(r_dv_rem, r_dv_lo, r_dv_d);
+
+    // Set in an edge state's second cycle; clear outside them, so an edge state
+    // stopped by GP1(00h/01h) leaves it clear
+    always_ff @(posedge i_clk)
+        if (!i_rst_n) r_ehalf <= 1'b0;
+        else          r_ehalf <= !r_ehalf && (r_state == S_EDGE0 || r_state == S_EDGE1 ||
+                                              r_state == S_EDGE2);
+
+    always_ff @(posedge i_clk)
+        if (!r_ehalf) begin
+            r_dv_neg <= w_div_dx[12];
+            r_dv_qhi <= w_div_hi[14:9];
+            r_dv_rem <= w_div_hi[8:0];
+            r_dv_lo  <= w_div_mag[5:0];
+            r_dv_d   <= w_div_dy;
+        end
+
     logic signed [12:0] w_div_q;
     logic [ 8:0] w_div_r;
     logic [ 8:0] w_div_d;
     always_comb begin
-        logic signed [12:0] dx;
-        logic [11:0] mag, quo;
+        logic [11:0] quo;
         logic [ 8:0] rem;
-        case (r_state)
-            S_EDGE0: begin dx = r_tx2 - r_tx0; w_div_d = 9'(r_ty2 - r_ty0); end
-            S_EDGE1: begin dx = r_tx1 - r_tx0; w_div_d = 9'(r_ty1 - r_ty0); end
-            default: begin dx = r_tx2 - r_tx1; w_div_d = 9'(r_ty2 - r_ty1); end
-        endcase
-        mag = dx[12] ? 12'(-dx) : 12'(dx);
-        if (w_div_d == 9'd0) begin
+        w_div_d = r_dv_d;
+        if (r_dv_d == 9'd0) begin
             quo = 12'd0;  rem = 9'd0;
         end else begin
-            quo = mag / 12'(w_div_d);
-            rem = 9'(mag % 12'(w_div_d));
+            quo = {r_dv_qhi, w_div_lo[14:9]};
+            rem = w_div_lo[8:0];
         end
-        if (!dx[12] || rem == 9'd0) begin
-            w_div_q = dx[12] ? -13'(quo) : 13'(quo);
+        if (!r_dv_neg || rem == 9'd0) begin
+            w_div_q = r_dv_neg ? -13'(quo) : 13'(quo);
             w_div_r = rem;
         end else begin
             w_div_q = -13'(quo) - 13'sd1;
@@ -1197,18 +1242,24 @@ module ps1_gpu
                     end
                 end
                 S_EDGE0: begin                  // long edge v0-v2
-                    r_lx <= r_tx0;  r_lr <= 9'd0;  r_lq <= w_div_q;  r_lm <= w_div_r;  r_ld <= w_div_d;
-                    r_state <= S_EDGE1;
+                    if (r_ehalf) begin
+                        r_lx <= r_tx0;  r_lr <= 9'd0;  r_lq <= w_div_q;  r_lm <= w_div_r;  r_ld <= w_div_d;
+                        r_state <= S_EDGE1;
+                    end
                 end
                 S_EDGE1: begin                  // upper short edge v0-v1
-                    r_ux <= r_tx0;  r_ur <= 9'd0;  r_uq <= w_div_q;  r_um <= w_div_r;  r_ud <= w_div_d;
-                    r_state <= S_EDGE2;
+                    if (r_ehalf) begin
+                        r_ux <= r_tx0;  r_ur <= 9'd0;  r_uq <= w_div_q;  r_um <= w_div_r;  r_ud <= w_div_d;
+                        r_state <= S_EDGE2;
+                    end
                 end
                 S_EDGE2: begin                  // lower short edge v1-v2, from row y1
-                    r_bx <= r_tx1;  r_br <= 9'd0;  r_bq <= w_div_q;  r_bm <= w_div_r;  r_bd <= w_div_d;
-                    r_gk <= w_gk_first;
-                    r_gi <= 6'd0;
-                    r_state <= (r_shaded || r_tex) ? S_GRAD : S_ROW;
+                    if (r_ehalf) begin
+                        r_bx <= r_tx1;  r_br <= 9'd0;  r_bq <= w_div_q;  r_bm <= w_div_r;  r_bd <= w_div_d;
+                        r_gk <= w_gk_first;
+                        r_gi <= 6'd0;
+                        r_state <= (r_shaded || r_tex) ? S_GRAD : S_ROW;
+                    end
                 end
                 S_GRAD: begin                   // four, six or ten divisions, 33 cycles each
                     if (r_gi == 6'd0) begin

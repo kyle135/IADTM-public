@@ -407,6 +407,9 @@ module ps1_spu
         if (value[15]) return {(env_inc(value[6:0], 7'h7F) != 17'd0), 1'b0, 16'd0};
         else           return {1'b0, 1'b1, value[14:0], 1'b0};
     endfunction
+    // A volume write's sweep settings, as wires (Vivado selects no bits of a call)
+    wire  [17:0] w_sweep_lo = sweep_set(w_val_lo);
+    wire  [17:0] w_sweep_hi = sweep_set(w_val_hi);
 
     //-----------------------------------------------------------------------------------
     // CPU read data: the register file, or a value the SPU keeps elsewhere
@@ -640,14 +643,14 @@ module ps1_spu
                     case (w_word[1:0])
                         2'd0: begin                         // volumes
                             if (w_lo) begin
-                                {v_sact[w_cv][0]} <= sweep_set(w_val_lo)[17];
+                                v_sact[w_cv][0] <= w_sweep_lo[17];
                                 v_scnt[w_cv][0] <= 17'd0;
-                                if (sweep_set(w_val_lo)[16]) v_lvl[w_cv][0] <= sweep_set(w_val_lo)[15:0];
+                                if (w_sweep_lo[16]) v_lvl[w_cv][0] <= w_sweep_lo[15:0];
                             end
                             if (w_hi) begin
-                                v_sact[w_cv][1] <= sweep_set(w_val_hi)[17];
+                                v_sact[w_cv][1] <= w_sweep_hi[17];
                                 v_scnt[w_cv][1] <= 17'd0;
-                                if (sweep_set(w_val_hi)[16]) v_lvl[w_cv][1] <= sweep_set(w_val_hi)[15:0];
+                                if (w_sweep_hi[16]) v_lvl[w_cv][1] <= w_sweep_hi[15:0];
                             end
                         end
                         2'd2: if (v_phase[w_cv] != PH_OFF) v_acnt[w_cv] <= 17'd0;   // ADSR
@@ -665,15 +668,15 @@ module ps1_spu
                     8'h60: begin                            // main volume
                         if (w_lo) begin
                             r_mreg_l  <= merge(r_mreg_l, i_byte_en[1:0], i_wdat[15:0]);
-                            r_mact[0] <= sweep_set(w_val_lo)[17];
+                            r_mact[0] <= w_sweep_lo[17];
                             r_mcnt[0] <= 17'd0;
-                            if (sweep_set(w_val_lo)[16]) r_mlvl[0] <= sweep_set(w_val_lo)[15:0];
+                            if (w_sweep_lo[16]) r_mlvl[0] <= w_sweep_lo[15:0];
                         end
                         if (w_hi) begin
                             r_mreg_r  <= merge(r_mreg_r, i_byte_en[3:2], i_wdat[31:16]);
-                            r_mact[1] <= sweep_set(w_val_hi)[17];
+                            r_mact[1] <= w_sweep_hi[17];
                             r_mcnt[1] <= 17'd0;
-                            if (sweep_set(w_val_hi)[16]) r_mlvl[1] <= sweep_set(w_val_hi)[15:0];
+                            if (w_sweep_hi[16]) r_mlvl[1] <= w_sweep_hi[15:0];
                         end
                     end
                     8'h62: begin

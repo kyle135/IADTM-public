@@ -228,7 +228,7 @@ module ps1_cpu_coprocessor_2
     logic [1:0]  r_mx;
     logic [1:0]  r_vx;
     logic [1:0]  r_cv;
-    logic [1:0]  r_phase;           // RTPS/RTPT: 0 rows, 1 divide, 2 screen XY
+    logic [1:0]  r_phase;           // RTPS/RTPT: 0 rows, 1 divide (4 steps), 2 screen XY
     logic [1:0]  r_vertex;          // RTPT: 0-2
     logic [16:0] r_n;               // RTPS/RTPT: H / SZ3
     logic signed [31:0] r_in [0:2]; // depth cue: the start values, for its second half
@@ -403,32 +403,40 @@ module ps1_cpu_coprocessor_2
     end
 
     //-----------------------------------------------------------------------------------
-    // RTPS/RTPT division: the hardware's UNR algorithm (psx-spx)
+    // RTPS/RTPT division: the hardware's UNR algorithm (psx-spx), over phase 1's four
+    // steps (r_dstep), one multiply each, so no step is a long path:
+    //   0: normalise SZ3 and H by SZ3's leading zeros; the table's reciprocal estimate u
+    //   1: d1 = (2000080h - d x u) >> 8
+    //   2: d2 = (80h + d1 x u) >> 8
+    //   3: n = (H' x d2 + 8000h) >> 16, saturated to 1FFFFh (also on overflow)
     //-----------------------------------------------------------------------------------
+    logic [1:0]  r_dstep;
+    logic [31:0] r_dv_n, r_dv_d1, r_dv_d2;
+    logic [15:0] r_dv_d;
+    logic [9:0]  r_dv_u;
+    logic        r_dv_ovf;
+
     logic [15:0] w_div_h;
     logic [15:0] w_div_sz3;
     logic        w_div_ovf;
+    logic [4:0]  w_div_z;
+    logic [15:0] w_div_dn;
+    logic [9:0]  w_div_u;
+    logic [31:0] w_div_d1, w_div_d2;
+    logic [63:0] w_div_q;
     logic [16:0] w_div_n;
 
     always_comb begin
-        logic [4:0]  z;
-        logic [31:0] n;
-        logic [15:0] d;
-        logic [9:0]  u;
-        logic [31:0] d1;
-        logic [31:0] d2;
-        logic [63:0] q;
         w_div_h   = r_ctrl[26][15:0];
         w_div_sz3 = r_data[19][15:0];
         w_div_ovf = !({1'b0, w_div_h} < {w_div_sz3, 1'b0});
-        z  = leading_zeros16(w_div_sz3);
-        n  = {16'd0, w_div_h} << z;
-        d  = w_div_sz3 << z;
-        u  = {2'd0, unr_table(9'((d - 16'h7FC0) >> 7))} + 10'h101;
-        d1 = (32'h0200_0080 - 32'(d) * 32'(u)) >> 8;
-        d2 = (32'h0000_0080 + d1 * 32'(u)) >> 8;
-        q  = (64'(n) * 64'(d2) + 64'h8000) >> 16;
-        w_div_n = w_div_ovf ? 17'h1FFFF : (q > 64'h1FFFF ? 17'h1FFFF : q[16:0]);
+        w_div_z   = leading_zeros16(w_div_sz3);
+        w_div_dn  = w_div_sz3 << w_div_z;
+        w_div_u   = {2'd0, unr_table(9'((w_div_dn - 16'h7FC0) >> 7))} + 10'h101;
+        w_div_d1  = (32'h0200_0080 - 32'(r_dv_d) * 32'(r_dv_u)) >> 8;
+        w_div_d2  = (32'h0000_0080 + r_dv_d1 * 32'(r_dv_u)) >> 8;
+        w_div_q   = (64'(r_dv_n) * 64'(r_dv_d2) + 64'h8000) >> 16;
+        w_div_n   = r_dv_ovf ? 17'h1FFFF : (w_div_q > 64'h1FFFF ? 17'h1FFFF : w_div_q[16:0]);
     end
 
     //-----------------------------------------------------------------------------------
@@ -574,6 +582,9 @@ module ps1_cpu_coprocessor_2
             r_phase  <= 2'd0;
             r_vertex <= 2'd0;
             r_n      <= 17'd0;
+            r_dstep  <= 2'd0;
+            r_dv_n   <= 32'd0;  r_dv_d1 <= 32'd0;  r_dv_d2 <= 32'd0;
+            r_dv_d   <= 16'd0;  r_dv_u  <= 10'd0;  r_dv_ovf <= 1'b0;
             for (int k = 0; k < 3; k++) r_in[k] <= 32'sd0;
         end else if (r_busy) begin
             r_count <= r_count - 6'd1;
@@ -597,9 +608,22 @@ module ps1_cpu_coprocessor_2
                             r_phase    <= 2'd1;
                         end
                         2'd1: begin
-                            r_n        <= w_div_n;
-                            r_ctrl[31] <= r_ctrl[31] | {14'd0, w_div_ovf, 17'd0};
-                            r_phase    <= 2'd2;
+                            r_dstep <= r_dstep + 2'd1;
+                            case (r_dstep)
+                                2'd0: begin
+                                    r_dv_n   <= {16'd0, w_div_h} << w_div_z;
+                                    r_dv_d   <= w_div_dn;
+                                    r_dv_u   <= w_div_u;
+                                    r_dv_ovf <= w_div_ovf;
+                                end
+                                2'd1: r_dv_d1 <= w_div_d1;
+                                2'd2: r_dv_d2 <= w_div_d2;
+                                default: begin
+                                    r_n        <= w_div_n;
+                                    r_ctrl[31] <= r_ctrl[31] | {14'd0, r_dv_ovf, 17'd0};
+                                    r_phase    <= 2'd2;
+                                end
+                            endcase
                         end
                         default: begin
                             r_data[12] <= r_data[13];
@@ -710,6 +734,7 @@ module ps1_cpu_coprocessor_2
                 r_vx       <= i_cmd[16:15];
                 r_cv       <= i_cmd[14:13];
                 r_phase    <= 2'd0;
+                r_dstep    <= 2'd0;
                 r_vertex   <= 2'd0;
                 r_ctrl[31] <= 32'd0;
             end

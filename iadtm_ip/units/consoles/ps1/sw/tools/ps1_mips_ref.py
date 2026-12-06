@@ -476,6 +476,7 @@ class Gpu:
         """Empty the GP0 FIFO, stop the command and the CLUT cache (GP1 00h, 01h)."""
         self.rptr = self.wptr = self.count = 0
         self.state = self.IDLE
+        self.edge_half = 0
         self.clut_valid = self.clut_8bit = self.clut_cached = 0
 
     # Textures ---------------------------------------------------------------------------
@@ -835,9 +836,13 @@ class Gpu:
                 self.tri = 1
             else:
                 self.state = self.IDLE
+        elif st in (self.EDGE0, self.EDGE1, self.EDGE2) and not self.edge_half:
+            self.edge_half = 1          # the edge divider's first cycle
         elif st in (self.EDGE0, self.EDGE1):
+            self.edge_half = 0
             self.state += 1
         elif st == self.EDGE2:
+            self.edge_half = 0
             divisions = 2 * (3 * self.shaded + 2 * self.tex)
             self.state, self.grad_wait = (self.GRAD, 33 * divisions) if divisions else (self.ROW, 0)
         elif st == self.GRAD:

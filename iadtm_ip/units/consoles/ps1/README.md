@@ -309,7 +309,9 @@ passes to `ps1_gpu`.
 `0100_0000h`, the BIOS at `0120_0000h` and sound RAM at `0140_0000h`, one transaction at
 a time, the SPU first. Each CPU access is one 8-byte beat. Sound RAM goes through a
 direct-mapped cache of 256 lines of 16 bytes (one ADPCM block each), filled with a
-two-beat burst; a hit is taken at once, writes go through to the DDR. A non-OKAY
+two-beat burst; a hit is taken at once, writes go through to the DDR. The cached data is
+four halfword-lane memories with one write port each, so synthesis puts them in
+distributed RAM (as one 16-bit array with a four-halfword fill it was 45,000 LUTs). A non-OKAY
 response or a timeout (the DDR not set up) sets `o_err`.
 
 `make ddr_trace` (in `make sim`) builds `ps1_trace_tb` with `+define+PS1_DDR`: `ps1_ddr`
@@ -321,6 +323,12 @@ and five random and two GTE programs, with the reference comparison, and stops o
 error or an SPU frame overrun. Two broken `ps1_ddr` variants fail it: a cache hit
 without the tag compare (`spu`) and a CPU write strobed into the wrong half of the beat
 (`memory`).
+
+The whole PS1 runs this way on the ZedBoard at 33.854 MHz
+(`iadtm_fpga/xilinx/zedboard_xc7z020/ps1`): its memories in the PS DDR, VRAM cut to 256
+rows, a demo program as the BIOS that draws and plays a tune through the ADAU1761 at
+44.08 kHz. It meets timing, passes its simulation, and on the board (2026-12-06) shows
+the picture and plays the tune.
 
 #### Peripheral registers
 
@@ -564,7 +572,8 @@ written, so programs write LZCS first.
 `ps1_cpu_coprocessor_2` runs all 22 GTE commands, following psx-spx:
 
 - geometry: RTPS and RTPT (rotation, translation and perspective, with the hardware's
-  UNR division and depth cueing), NCLIP, AVSZ3, AVSZ4, SQR, OP, and MVMVA with every
+  UNR division over four steps, one multiply each, inside the command's cycles, and
+  depth cueing), NCLIP, AVSZ3, AVSZ4, SQR, OP, and MVMVA with every
   matrix (including psx-spx's garbage matrix for mx=3), vector and translation,
   including the bugged far-colour translation (cv=2);
 - colour and lighting: NCS, NCT, NCCS, NCCT, NCDS, NCDT, CC, CDP, DCPL, DPCS, DPCT,
@@ -825,8 +834,9 @@ and the mask bit. Flat polygons are not dithered (DuckStation dithers only shade
 texture-blended ones). Not yet applied: the 480i rule that skips the rows of the field
 on display when E1h bit 10 is clear, and vertices beyond the 11-bit range after the
 offset (DuckStation wraps them). Cycle cost, this design's own: a cycle to prepare each
-triangle, three to set up its edges, then per row a cycle, two per pixel drawn and a
-cycle to step.
+triangle, six to set up its edges (each edge's division takes two cycles, quotient bits
+11-6 then 5-0, so no path is too long for 33.87 MHz on an XC7Z020), then per row a
+cycle, two per pixel drawn and a cycle to step.
 
 The reference interpreter computes each row's span from exact fractions rather than
 from edge walkers, so it checks the RTL against the rule, not against itself.
@@ -1212,6 +1222,7 @@ after `git commit`.
 
 | Rev | Date | Commit | Summary | Resolved Issues |
 | --- | ---- | ------ | ------- | --------------- |
+| 1.27 | 2026-12-06 | — | **The whole PS1 on the ZedBoard, at 33.854 MHz.** New board build `iadtm_fpga/xilinx/zedboard_xc7z020/ps1`: `ps1` with `EXT_MEM`, `ps1_ddr` on the PS's HP0 port, VRAM at 256 rows, the codec at 44.08 kHz (exactly 2/3 of the PS1 clock), and a demo program as the BIOS; its bench runs the whole top against a random-latency DDR model. For timing, the GPU's edge-slope division takes two cycles (six edge-setup cycles a triangle, mirrored in `ps1_mips_ref.py`) and the GTE's UNR division four steps inside RTPS/RTPT's cycle counts; `ps1_ddr`'s cache data moved to four lane memories (distributed RAM); `ps1_spu` computes its volume-sweep settings into wires (Vivado selects no bits of a function call). `sw/cpu/gte_cmds.S` adds four RTPS divides that need the UNR rounding, which no test reached before. `ps1_ddr` gains `o_dbg`, its first AXI error for the board's LEDs. On the board the demo shows its picture and plays its tune. `make sim`: `cpu_trace` 65/65, `system_trace` 50/50, `ddr_trace` 40/40. | Gate 6 (part) |
 | 1.26 | 2026-12-05 | `c200fb79` | **Memories in external DDR.** `ps1` gains `EXT_MEM` (main RAM, BIOS and sound RAM leave the top on `o_mem_*` and `o_sram_*`) and `VRAM_ROWS`; `ps1_spu` gains `EXT_RAM`, a sound RAM port that waits for its RAM, and `o_late`. New `ps1_ddr` serves them from one AXI3 master with a 256-line cache of ADPCM blocks for the SPU; `make ddr_trace` runs the trace programs (all but `timers` and `gpu_timing`) through it and a random-latency AXI memory, and catches two broken variants. `make sim`: `cpu_trace` 65/65, `system_trace` 50/50, `ddr_trace` 40/40. | Gate 6 (part) |
 | 1.25 | 2026-12-05 | `69567698` | **SPU voices.** `ps1_spu` plays all 24 voices without reverb, one stereo sample every 768 clocks: ADPCM decode (shift above 12 as 9, filters 0-4), Gaussian interpolation (psx-spx's table, `hdl/ps1_spu_gauss.hex`), DuckStation's ADSR and swept-volume envelopes, pitch modulation, psx-spx's noise, the four-frame key-on delay, loop start/end/repeat and ENDX, mute, CD volume, the main volume and the capture buffers; key on/off applied every other frame. Sound RAM is the new `ps1_spu_ram` (512 KB, its own module for boards with external memory), written through 1DA6h/1DA8h. A sequencer computes each frame in a few hundred clocks while register accesses wait. The trace benches log every sample (`A`) and the end-of-test cycle (`E`), and the reference interpreter's new `Spu` must make the same samples; `sw/cpu/spu.S` and `sw/cpu/spu_random.S` catch all 18 broken variants tried. `make sim`: `cpu_trace` 65/65, `system_trace` 50/50. | Gate 6 (part) |
 | 1.24 | 2026-12-05 | `0c342c20` | **VGA scan-out.** New `ps1_gpu_scanout`: 640 x 480 at 60 Hz on `ps1_gpu`'s new `i_vclk`, showing the display area at the GP1(08h) width (doubled up to 368, centred; 240-line modes line-doubled), black while the display is off, the display registers synchronised and taken once a frame. `ps1_vram` gains a scan-out read port and `ROWS` (`ps1_gpu`'s `VRAM_ROWS`). The ZedBoard GPU demo (`iadtm_fpga/xilinx/zedboard_xc7z020/ps1_gpu`, 256 VRAM rows, a command ROM and no CPU) matches the reference model's picture on all 307,200 pixels of a simulated VGA frame, and the monitor shows it on the board. `make sim`: `cpu_trace` 63/63, `system_trace` 48/48. | Gate 5 (part) |

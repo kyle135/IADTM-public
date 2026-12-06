@@ -5,10 +5,11 @@
 // Cases whose results can be worked out by hand: an identity rotation, a point at
 // depth 0x400 seen with H = 0x200 (screen X/Y halve), a right triangle's NCLIP, Z
 // averages, squares with one IR saturating, a cross product against RT's diagonal,
-// a MAC1 overflow, a divide overflow, and MVMVA's bugged FC translation (cv=2), whose
-// discarded first part still sets flags. Each command is read back straight away, so
-// every read also waits out the GTE's busy time. The trace comparison checks every
-// register and FLAG bit the commands write.
+// a MAC1 overflow, a divide overflow, divides that need the UNR algorithm's rounding,
+// and MVMVA's bugged FC translation (cv=2), whose discarded first part still sets
+// flags. Each command is read back straight away, so every read also waits out the
+// GTE's busy time. The trace comparison checks every register and FLAG bit the
+// commands write.
 //---------------------------------------------------------------------------------------
 #include "ps1_cpu_test.inc"
 #include "ps1_gte_test.inc"
@@ -139,6 +140,31 @@ _start:
     li    $t2, 0x80020000
     and   $t1, $t1, $t2
     CHECK $t1, 0x80020000, 61
+
+    // RTPS divides whose result needs the UNR algorithm's rounding of d2 (80h before
+    // the >> 8; without it each n would be one less): identity rotation, V0 = 0,
+    // translation (0, 0, SZ3) (VZ0 is signed, TRZ is not limited to 7FFFh),
+    // DQA = 1 and DQB = 0, so MAC0 = n. The trace compares each MAC0 with the
+    // reference model's.
+    SETC  0, 0x1000
+    SETC  1, 0
+    SETC  2, 0x1000
+    SETC  3, 0
+    SETC  4, 0x1000
+    SETC  5, 0
+    SETC  6, 0
+    SETC  7, 0
+    SETC  27, 1                      // DQA
+    SETC  28, 0                      // DQB
+    SETD  0, 0
+    SETD  1, 0
+.irp hz, 0xA6E36553, 0x02910C9C, 0x8227E922, 0xF2DD957F
+    SETC  26, (\hz >> 16)            // H
+    SETC  7, (\hz & 0xFFFF)          // TRZ = SZ3
+    GTECMD (SF | 0x01)
+    mfc2  $t1, $24                   // MAC0 = n
+    nop
+.endr
 
     // MVMVA with the bugged FC translation (cv=2): each row's FC << 12 + first product
     // only sets flags, and MAC/IR come from the other two products.

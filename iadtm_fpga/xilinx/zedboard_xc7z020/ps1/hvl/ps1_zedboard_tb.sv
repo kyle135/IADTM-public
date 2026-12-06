@@ -1,0 +1,164 @@
+//---------------------------------------------------------------------------------------
+//  Copyright (c) 2026 It's All Digital to Me
+//  Company:     It's All Digital to Me
+//  Author:      Kyle D. Gilsdorf (Kyle.Gilsdorf@asu.edu)
+//  File:        ps1_zedboard_tb.sv
+//  Module:      ps1_zedboard_tb
+//  Description:
+//      The bench (Verilator) for ps1_zedboard_top, built with hvl/zedboard_ps7_hp0_model.sv in
+//      place of the PS7 (an AXI memory with random latency) and the behavioural clocks.
+//      The demo's BIOS image (+BIOS_HEX=<file>, one 64-bit word a line) is preloaded at
+//      the BIOS's DDR address (0120_0000h), as ps7_program.tcl does on the board.
+//      Then:
+//        * once the display is on and two more frames have passed, one VGA frame's
+//          640 x 480 visible pixels (the 4-bit pins) go to +FRAME=<file> as a PPM;
+//        * the samples the codec clock takes from the SPU are written, one a line
+//          (left right, decimal), to +AUDIO=<file> until +SAMPLES=<n> (default 6000)
+//          have arrived; at least a tenth must be non-zero;
+//        * a modelled codec acknowledges every I2C byte: the codec setup must have
+//          finished (LD2 on, LD3 off) by the end;
+//        * fails on an AXI error or timeout (LD4), an SPU frame overrun (LD5), a VGA
+//          line other than 800 clocks, or no finish within +MAX_CYCLES (default 8 M
+//          PS1 clocks).
+//  Date:        2026-12-05
+//---------------------------------------------------------------------------------------
+`timescale 1ns/1ps
+`default_nettype none
+module ps1_zedboard_tb;
+
+    logic        clk_100 = 1'b0;
+    always #5 clk_100 = !clk_100;
+
+    wire  [7:0]  led;
+    wire  [3:0]  vga_r, vga_g, vga_b;
+    wire         vga_hs, vga_vs;
+    wire         ac_mclk, ac_bclk, ac_lrclk, ac_sdata, ac_adr0, ac_adr1;
+    tri1         ac_scl, ac_sda;                // board pull-ups
+
+    // The codec's I2C side: acknowledges every byte (pulls SDA low through the ninth
+    // clock of each byte after a START), so adau1761_out can finish its setup
+    logic        ack_low = 1'b0;
+    int          i2c_bit = 0;
+    assign ac_sda = ack_low ? 1'b0 : 1'bz;
+    always @(negedge ac_sda) if (ac_scl) i2c_bit = 0;          // START
+    always @(posedge ac_scl) i2c_bit++;
+    always @(negedge ac_scl) ack_low = (i2c_bit % 9 == 8);
+
+    ps1_zedboard_top #(.CODEC_WAIT(1000)) u_top (
+        .i_clk_100  ( clk_100   ), .i_btn_c    ( 1'b0      ), .i_sw0 ( 1'b0 ), .o_led      ( led       ),
+        .o_vga_r    ( vga_r     ), .o_vga_g    ( vga_g     ), .o_vga_b    ( vga_b     ),
+        .o_vga_hs   ( vga_hs    ), .o_vga_vs   ( vga_vs    ),
+        .o_ac_mclk  ( ac_mclk   ), .o_ac_bclk  ( ac_bclk   ), .o_ac_lrclk ( ac_lrclk  ),
+        .o_ac_sdata ( ac_sdata  ), .o_ac_adr0  ( ac_adr0   ), .o_ac_adr1  ( ac_adr1   ),
+        .io_ac_scl  ( ac_scl    ), .io_ac_sda  ( ac_sda    ));
+
+    wire         clk     = u_top.w_clk;
+    wire         clk_aud = u_top.w_clk_aud;
+    wire         clk_vga = u_top.w_clk_vga;
+    wire         de      = u_top.u_ps1.u_ps1_gpu.u_scanout.o_de;
+    wire         pic_on  = !u_top.u_ps1.u_ps1_gpu.u_scanout.r_off;
+
+    //-----------------------------------------------------------------------------------
+    // The BIOS image into the modelled DDR
+    //-----------------------------------------------------------------------------------
+    localparam int BIOS_WORD = (32'h0120_0000 - 32'h0100_0000) >> 3;
+    logic [63:0] bios [0:65535];
+    string       bios_hex, frame_path, audio_path;
+    int          max_cycles = 8_000_000, want_samples = 6000;
+    initial begin
+        if (!$value$plusargs("BIOS_HEX=%s", bios_hex)) $fatal(1, "+BIOS_HEX=<file> missing");
+        if (!$value$plusargs("FRAME=%s", frame_path)) frame_path = "frame.ppm";
+        if (!$value$plusargs("AUDIO=%s", audio_path)) audio_path = "audio.txt";
+        void'($value$plusargs("MAX_CYCLES=%d", max_cycles));
+        void'($value$plusargs("SAMPLES=%d", want_samples));
+        fd_audio = $fopen(audio_path, "w");
+        for (int i = 0; i < 65536; i++) bios[i] = 64'd0;
+        $readmemh(bios_hex, bios);
+        #1;
+        for (int i = 0; i < 65536; i++) u_top.u_ps7.u_mem.mem[BIOS_WORD + i] = bios[i];
+    end
+
+    //-----------------------------------------------------------------------------------
+    // VGA (on the pixel clock): line length, and one frame to a PPM
+    //-----------------------------------------------------------------------------------
+    int          errors = 0, cycles = 0, frames_on = 0, h_cnt = 0, px = 0;
+    logic        line_ok = 1'b0, hs_q = 1'b1, vs_q = 1'b1, captured = 1'b0, capturing = 1'b0;
+    int          fd_frame;
+    always @(posedge clk_vga) begin
+        h_cnt++;
+        if (hs_q && !vga_hs) begin
+            if (pic_on && line_ok && h_cnt != 800) begin
+                errors++; $display("ERROR: VGA line of %0d clocks at cycle %0d", h_cnt, cycles);
+            end
+            h_cnt = 0;
+            line_ok = 1'b1;             // the next line is a whole one
+        end
+        if (vs_q && !vga_vs) begin
+            if (capturing) begin
+                $fclose(fd_frame);
+                capturing = 1'b0;
+                captured  = 1'b1;
+                if (px != 640 * 480) begin
+                    errors++; $display("ERROR: frame of %0d visible pixels", px);
+                end
+                $display("ps1_zedboard_tb: frame written to %s at cycle %0d", frame_path, cycles);
+            end
+            if (pic_on) frames_on++;
+            if (frames_on == 3 && !captured) begin
+                fd_frame  = $fopen(frame_path, "w");
+                $fwrite(fd_frame, "P3\n640 480\n15\n");
+                capturing = 1'b1;
+                px = 0;
+            end
+        end
+        if (capturing && de) begin
+            $fwrite(fd_frame, "%0d %0d %0d\n", vga_r, vga_g, vga_b);
+            px++;
+        end
+        hs_q = vga_hs;
+        vs_q = vga_vs;
+    end
+
+    // Errors the LEDs show, and the cycle limit (PS1 clocks)
+    always @(posedge clk) begin
+        cycles++;
+        if (led[4]) begin $display("FAIL: ps1_ddr reports an AXI error or timeout"); $finish; end
+        if (led[5]) begin $display("FAIL: an SPU frame overran"); $finish; end
+        if (cycles >= max_cycles) begin
+            $display("FAIL: %0d cycles: frame %s, %0d samples", cycles,
+                     captured ? "captured" : "not captured", samples);
+            $finish;
+        end
+    end
+
+    //-----------------------------------------------------------------------------------
+    // Audio, as the codec clock takes it
+    //-----------------------------------------------------------------------------------
+    int          samples = 0, loud = 0, fd_audio;
+    logic        tgl_q = 1'b0;
+    always @(posedge clk_aud) begin
+        if (u_top.r_tgl_q != tgl_q) begin   // a new sample went into r_left/r_right
+            samples++;
+            $fwrite(fd_audio, "%0d %0d\n", u_top.r_left, u_top.r_right);
+            if (u_top.r_left != 0 || u_top.r_right != 0) loud++;
+        end
+        tgl_q = u_top.r_tgl_q;
+        if (samples >= want_samples && captured) begin
+            $fclose(fd_audio);
+            if (!led[2] || led[3]) begin
+                errors++; $display("ERROR: the codec setup did not finish (LD2 %b, LD3 %b)", led[2], led[3]);
+            end
+            if (loud * 10 < samples) begin
+                errors++; $display("ERROR: only %0d of %0d samples are not silent", loud, samples);
+            end
+            if (errors == 0)
+                $display("PASS: ps1_zedboard_tb: %0d samples (%0d not silent) in %s, %0d cycles",
+                         samples, loud, audio_path, cycles);
+            else
+                $display("FAIL: ps1_zedboard_tb: %0d errors", errors);
+            $finish;
+        end
+    end
+
+endmodule
+`default_nettype wire
