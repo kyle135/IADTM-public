@@ -241,8 +241,8 @@ module ps1_trace_tb #(
     end
 
     initial begin
-        force dut.w_irq_src      = irq_src | {4'd0, dut.w_timer_irq, dut.w_dma_irq, 1'b0, dut.w_gpu_irq,
-                                              dut.w_gpu_vblank};
+        force dut.w_irq_src      = irq_src | {1'b0, dut.w_spu_irq, 2'd0, dut.w_timer_irq, dut.w_dma_irq,
+                                              1'b0, dut.w_gpu_irq, dut.w_gpu_vblank};
         force dut.w_timer_hblank = gpu_lines[3] ? gpu_lines[0] : dut.w_gpu_hblank;
         force dut.w_timer_vblank = gpu_lines[3] ? gpu_lines[1] : dut.w_gpu_vblank;
         force dut.w_timer_dot    = gpu_lines[3] ? gpu_lines[2] : dut.w_gpu_dot;

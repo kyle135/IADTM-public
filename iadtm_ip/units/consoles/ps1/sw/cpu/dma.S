@@ -316,7 +316,10 @@ _start:
     RAMW  SND, 1, 0x4567EF01
     RAMW  SND, 2, 0x89AB2345
     RAMW  SND, 3, 0xCDEF6789
-    li    $t0, 0x0020                  // transfer mode 2: DMA write
+    li    $t0, 0x0201                  // SPU interrupt address 1008h: the DMA hits it
+    sh    $t0, 0xDA4($s0)
+    W     I_STAT, 0
+    li    $t0, 0x8060                  // enabled, interrupt, transfer mode 2: DMA write
     sh    $t0, SPU_CNT($s0)
     lhu   $t1, SPU_STAT($s0)           // bits 7 (SPUCNT 5), 8 (DMA write), 5 (mode)
     nop
@@ -330,7 +333,17 @@ _start:
     W     CHCR(4), 0x01000201
     WAITCH 4, 61
     CHECK $t1, 0x00000201, 61
-    li    $t0, 0x0030                  // transfer mode 3: DMA read
+    lhu   $t1, SPU_STAT($s0)           // the DMA write raised the SPU interrupt
+    nop
+    andi  $t1, $t1, 0x0040
+    CHECK $t1, 0x0040, 68
+    R     $t1, I_STAT
+    andi  $t1, $t1, 0x0200
+    CHECK $t1, 0x0200, 69
+    W     I_STAT, 0
+    li    $t0, 0x8030                  // acknowledge
+    sh    $t0, SPU_CNT($s0)
+    li    $t0, 0x8070                  // interrupt again, transfer mode 3: DMA read
     sh    $t0, SPU_CNT($s0)
     lhu   $t1, SPU_STAT($s0)           // bits 7, 9 (DMA read), 5-4
     nop
@@ -343,6 +356,14 @@ _start:
     W     CHCR(4), 0x01000200
     WAITCH 4, 63
     CHECK $t1, 0x00000200, 63
+    lhu   $t1, SPU_STAT($s0)           // and so did the DMA read
+    nop
+    andi  $t1, $t1, 0x0040
+    CHECK $t1, 0x0040, 58
+    R     $t1, I_STAT
+    andi  $t1, $t1, 0x0200
+    CHECK $t1, 0x0200, 59
+    W     I_STAT, 0
     li    $s2, SNDB
     RAMCHECK 0, 0x0123ABCD, 64
     RAMCHECK 1, 0x4567EF01, 65

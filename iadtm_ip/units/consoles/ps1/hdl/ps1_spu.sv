@@ -57,9 +57,31 @@
 //          the voice is on; +0Ch sets the ADSR volume; +0Eh sets the repeat address and
 //          ignores loop-start flags until the next key on; 1DB8h/1DBAh set the current
 //          main volume; clearing SPUCNT bit 15 turns every voice off.
-//      Not modelled yet: reverb (its registers are stored only), the sound RAM
-//      interrupt, CPU transfer reads, SPUSTAT's busy bit, external audio; an off
-//      voice does not run even with the interrupt enabled.
+//        * Reverb (psx-spx's formula; where psx-spx is silent, this design's choices,
+//          which the reference model shares): the input is the sum of the EON voices'
+//          left and right contributions (zero while muted) plus CD audio when SPUCNT
+//          bits 0 and 2 are set, clamped. Each frame pushes it into a 64-entry history
+//          per side; reverb runs one side a frame, left on even frames and right on odd
+//          ones (22.05 kHz each), the buffer address stepping after the right side.
+//          The side's input comes down through psx-spx's 39-tap filter (>> 15); its
+//          formula reads and writes the buffer in psx-spx's order of accesses (m - 2
+//          is one halfword back; addresses are the buffer address plus register x 4
+//          halfwords, wrapped into ESA x 4 .. 3FFFFh by one subtraction; written values
+//          are clamped; every product is >> 15; with SPUCNT bit 7 clear a write is a
+//          read and nothing is stored). Its output goes back up through the filter's
+//          even taps (>> 14); the other side's output is its sample of nine 22.05 kHz
+//          samples ago (the centre tap). Each side times its output volume (1D84h/
+//          1D86h) is added to the mix before the clamp and the main volume. Writing ESA
+//          sets the buffer address. vIIR = -8000h is not treated specially.
+//        * Interrupt (IRQ9): any sound RAM access in the 8-byte unit at 1DA4h while
+//          SPUCNT bits 15 and 6 are set: voices' header and data reads, capture writes
+//          (only while RAM_CTRL 1DACh bits 3-2 are not both 0), reverb accesses,
+//          1DA8h writes and DMA writes and reads. A hit in a frame raises the flag at the
+//          next frame's start (the reference model computes a frame in one step); a
+//          transfer raises it at once (a DMA read with its acknowledgement). The flag is
+//          SPUSTAT bit 6 and o_irq; clearing SPUCNT bit 6 clears it.
+//      Not modelled yet: CPU transfer reads, SPUSTAT's busy bit, external audio; an off
+//      voice does not run, so it reads nothing and raises no interrupt.
 //---------------------------------------------------------------------------------------
 `default_nettype none
 module ps1_spu
@@ -215,8 +237,8 @@ module ps1_spu
 
     typedef enum logic [4:0] {
         E_IDLE, E_VSTART, E_RA, E_RB, E_RC, E_RD, E_DLY, E_DLY2, E_HDR, E_HDR2, E_DCHK,
-        E_DEC, E_SMP, E_VOL, E_ADSR, E_ADV, E_OUT, E_WB, E_NEXT, E_MIX, E_CAP, E_KON,
-        E_KA, E_KB, E_DONE
+        E_DEC, E_SMP, E_VOL, E_ADSR, E_ADV, E_OUT, E_WB, E_NEXT, E_RIN, E_RFD, E_RV,
+        E_RFU, E_MIX, E_CAP, E_KON, E_KA, E_KB, E_DONE
     } eng_t;
     eng_t        r_es;
     logic [ 9:0] r_p;                   // clock within the 768-clock period
@@ -229,6 +251,12 @@ module ps1_spu
     //-----------------------------------------------------------------------------------
     logic [15:0] r_spucnt, r_mreg_l, r_mreg_r, r_cdvol_l, r_cdvol_r;
     logic [23:0] r_pmon, r_non;
+    logic [23:0] r_eon;                 // 1D98h/1D9Ah: voices into the reverb
+    logic [15:0] r_evol_l, r_evol_r;    // 1D84h/1D86h: reverb output volumes
+    logic [15:0] r_esa;                 // 1DA2h: the reverb buffer's start (x 8 bytes)
+    logic [15:0] r_irqa;                // 1DA4h: the interrupt address (x 8 bytes)
+    logic [15:0] r_ramctl;              // 1DACh: sound RAM control
+    logic [15:0] r_rv [0:31];           // 1DC0h-1DFEh: the reverb registers
 
     //-----------------------------------------------------------------------------------
     // Per-voice state
@@ -279,10 +307,60 @@ module ps1_spu
     logic signed [17:0] x_smp, x_vol;
     logic        [15:0] x_step;
 
+    // Reverb (see the header): inputs every frame, outputs at 22.05 kHz, both per side
+    logic signed [15:0] r_rin [0:1][0:63];
+    logic        [ 5:0] r_rpos;
+    logic               r_rside;                // the side computed this frame (1 right)
+    logic signed [15:0] r_ry  [0:1][0:31];
+    logic        [ 4:0] r_rk  [0:1];
+    logic        [17:0] r_rba;                  // the buffer address, halfwords
+    logic signed [31:0] r_rsum_l, r_rsum_r;     // this frame's reverb voices
+    logic signed [15:0] r_rout [0:1];           // this frame's reverb outputs
+    logic        [ 4:0] r_rs;                   // reverb step, or filter tap
+    logic signed [39:0] r_racc;                 // filter accumulator
+    logic signed [15:0] r_rdown, r_rw;
+    logic signed [19:0] r_rlin;                 // the input times vLIN or vRIN
+    logic signed [15:0] r_q [0:9];              // buffer values read
+    logic signed [19:0] r_rt;                   // reverb temporary
+
+    // The sound RAM interrupt
+    logic        r_irq_flag;                    // SPUSTAT bit 6, o_irq
+    logic        r_irq_pend;                    // a hit in this frame
+    logic        r_dma_rhit;                    // the DMA read being acknowledged hit
+
     // Frame accumulators
     logic signed [31:0] r_sum_l, r_sum_r;
     logic signed [17:0] r_prev, r_cap1, r_cap3;
     logic [31:0] r_kon_go, r_koff_go;
+
+    //-----------------------------------------------------------------------------------
+    // Reverb resampling filter (psx-spx), tap i of 39: symmetric about tap 19 (4000h),
+    // zero at the other odd taps
+    //-----------------------------------------------------------------------------------
+    function automatic logic signed [15:0] fir(input logic [5:0] i);
+        logic [5:0] k;
+        k = (i > 6'd19) ? 6'd38 - i : i;
+        case (k)
+            6'd0:    return -16'sh0001;
+            6'd2:    return  16'sh0002;
+            6'd4:    return -16'sh000A;
+            6'd6:    return  16'sh0023;
+            6'd8:    return -16'sh0067;
+            6'd10:   return  16'sh010A;
+            6'd12:   return -16'sh0268;
+            6'd14:   return  16'sh0534;
+            6'd16:   return -16'sh0B90;
+            6'd18:   return  16'sh2806;
+            6'd19:   return  16'sh4000;
+            default: return  16'sh0000;
+        endcase
+    endfunction
+
+    // (a * b) >> 15
+    function automatic logic signed [35:0] mul15(input logic signed [19:0] a,
+                                                 input logic signed [15:0] b);
+        return (36'(a) * 36'(b)) >>> 15;
+    endfunction
 
     //-----------------------------------------------------------------------------------
     // Gaussian table
@@ -447,6 +525,50 @@ module ps1_spu
         endcase
     end
 
+    //-----------------------------------------------------------------------------------
+    // Reverb buffer accesses: each step's address, wrapped into ESA x 4 .. 3FFFFh
+    //-----------------------------------------------------------------------------------
+    wire  [17:0] w_rbase = {r_esa, 2'b00};
+    function automatic logic [17:0] rwrap(input logic [17:0] ba, input logic [17:0] off,
+                                          input logic m1, input logic [17:0] base);
+        logic [18:0] t;
+        logic [17:0] a;
+        t = {1'b0, ba} + {1'b0, off};
+        if (t[18]) t = t - 19'h40000 + {1'b0, base};
+        a = t[17:0];
+        if (m1) a = (a <= base) ? a - 18'd1 - base : a - 18'd1;
+        return a;
+    endfunction
+
+    logic        w_rv_rd, w_rv_wr, w_rv_m1;
+    logic [15:0] w_rv_reg;
+    always_comb begin
+        logic s;
+        s        = r_rside;
+        w_rv_rd  = 1'b0;
+        w_rv_wr  = 1'b0;
+        w_rv_m1  = 1'b0;
+        w_rv_reg = 16'd0;
+        case (r_rs)
+            5'd1:  begin w_rv_rd = 1'b1; w_rv_reg = r_rv[{4'b1000, s}]; end              // dSAME
+            5'd2:  begin w_rv_rd = 1'b1; w_rv_reg = r_rv[{4'b0101, s}]; w_rv_m1 = 1'b1; end // mSAME-2
+            5'd3:  begin w_rv_rd = 1'b1; w_rv_reg = r_rv[{4'b1100, !s}]; end             // dDIFF (other)
+            5'd6:  begin w_rv_wr = 1'b1; w_rv_reg = r_rv[{4'b0101, s}]; end              // mSAME
+            5'd7:  begin w_rv_rd = 1'b1; w_rv_reg = r_rv[{4'b1001, s}]; w_rv_m1 = 1'b1; end // mDIFF-2
+            5'd8:  begin w_rv_rd = 1'b1; w_rv_reg = r_rv[{4'b0110, s}]; end              // mCOMB1
+            5'd11: begin w_rv_wr = 1'b1; w_rv_reg = r_rv[{4'b1001, s}]; end              // mDIFF
+            5'd12: begin w_rv_rd = 1'b1; w_rv_reg = r_rv[{4'b0111, s}]; end              // mCOMB2
+            5'd13: begin w_rv_rd = 1'b1; w_rv_reg = r_rv[{4'b1010, s}]; end              // mCOMB3
+            5'd14: begin w_rv_rd = 1'b1; w_rv_reg = r_rv[{4'b1011, s}]; end              // mCOMB4
+            5'd15: begin w_rv_rd = 1'b1; w_rv_reg = r_rv[{4'b1101, s}] - r_rv[0]; end    // mAPF1-dAPF1
+            5'd16: begin w_rv_rd = 1'b1; w_rv_reg = r_rv[{4'b1110, s}] - r_rv[1]; end    // mAPF2-dAPF2
+            5'd22: begin w_rv_wr = 1'b1; w_rv_reg = r_rv[{4'b1101, s}]; end              // mAPF1
+            5'd24: begin w_rv_wr = 1'b1; w_rv_reg = r_rv[{4'b1110, s}]; end              // mAPF2
+            default: ;
+        endcase
+    end
+    wire  [17:0] w_rv_adr = rwrap(r_rba, {w_rv_reg, 2'b00}, w_rv_m1, w_rbase);
+
     wire  [ 4:0] w_si      = x_cnt[16:12];
     wire  [17:0] w_hdr_adr = {x_addr, 2'b00};
     wire  [17:0] w_dat_adr = {x_addr, 2'b00} + 18'd1 + {15'd0, x_done[4:2]};
@@ -465,6 +587,13 @@ module ps1_spu
                 E_DCHK: begin
                     w_ram_re   = (x_done <= w_si);  // only when E_DEC follows
                     w_ram_addr = w_dat_adr;
+                end
+                // Reverb: with SPUCNT bit 7 clear a write is a read
+                E_RV: if (w_rv_rd || w_rv_wr) begin
+                    w_ram_we   = w_rv_wr && r_spucnt[7];
+                    w_ram_re   = w_rv_rd || (w_rv_wr && !r_spucnt[7]);
+                    w_ram_addr = w_rv_adr;
+                    w_ram_wdat = r_rw;
                 end
                 E_CAP: begin
                     w_ram_we   = 1'b1;
@@ -491,6 +620,18 @@ module ps1_spu
             w_ram_addr = r_taddr[18:1];
         end
     end
+
+    //-----------------------------------------------------------------------------------
+    // The sound RAM interrupt: an access in the 8-byte unit at 1DA4h while SPUCNT bits 15
+    // and 6 are set. In a frame (capture writes only with RAM_CTRL bits 3-2 nonzero) it
+    // is held until the next frame's edge; a transfer raises the flag at once.
+    //-----------------------------------------------------------------------------------
+    wire         w_irq_en = r_spucnt[15] && r_spucnt[6];
+    wire         w_hit    = r_busy && (w_ram_re || w_ram_we) && w_ram_rdy && w_irq_en
+                         && (w_ram_addr[17:2] == r_irqa)
+                         && !(r_es == E_CAP && r_ramctl[3:2] == 2'd0);
+    wire         w_thit   = w_irq_en && (r_taddr[18:3] == r_irqa);
+    wire  [15:0] w_cnt_eff = (w_write && i_adr == 8'h6A && w_hi) ? w_cnt_new : r_spucnt;
 
     //-----------------------------------------------------------------------------------
     // Sequencer arithmetic for the voice being worked on
@@ -594,6 +735,22 @@ module ps1_spu
             r_spucnt    <= 16'd0;  r_mreg_l   <= 16'd0;  r_mreg_r <= 16'd0;
             r_cdvol_l   <= 16'd0;  r_cdvol_r  <= 16'd0;
             r_pmon      <= 24'd0;  r_non      <= 24'd0;
+            r_eon       <= 24'd0;  r_evol_l   <= 16'd0;  r_evol_r <= 16'd0;
+            r_esa       <= 16'd0;  r_irqa     <= 16'd0;  r_ramctl <= 16'd0;
+            for (int k = 0; k < 32; k++) r_rv[k] <= 16'd0;
+            for (int c = 0; c < 2; c++) begin
+                for (int k = 0; k < 64; k++) r_rin[c][k] <= 16'sd0;
+                for (int k = 0; k < 32; k++) r_ry[c][k]  <= 16'sd0;
+                r_rk[c]   <= 5'd0;
+                r_rout[c] <= 16'sd0;
+            end
+            r_rpos      <= 6'd0;   r_rside    <= 1'b0;   r_rba    <= 18'd0;
+            r_rsum_l    <= 32'sd0; r_rsum_r   <= 32'sd0;
+            r_rs        <= 5'd0;   r_racc     <= 40'sd0;
+            r_rdown     <= 16'sd0; r_rlin     <= 20'sd0; r_rw     <= 16'sd0;
+            for (int k = 0; k < 10; k++) r_q[k] <= 16'sd0;
+            r_rt        <= 20'sd0;
+            r_irq_flag  <= 1'b0;   r_irq_pend <= 1'b0;   r_dma_rhit <= 1'b0;
             r_kon       <= 32'd0;  r_koff     <= 32'd0;  r_endx   <= 24'd0;
             r_taddr     <= 19'd0;  r_cap      <= 10'd0;
             r_noise     <= 16'd1;  r_ntimer   <= 20'sd0;
@@ -649,7 +806,8 @@ module ps1_spu
                     8'h67: begin r_ov_lo <= r_endx[15:0]; r_ov_hi <= {8'd0, r_endx[23:16]};
                                  r_ov_lo_en <= 1'b1; r_ov_hi_en <= 1'b1; end
                     8'h6B: begin r_ov_hi <= {4'd0, r_cap[9], 1'b0, r_spucnt[5:4] == 2'd3,
-                                             r_spucnt[5:4] == 2'd2, r_spucnt[5], 1'b0, r_spucnt[5:0]};
+                                             r_spucnt[5:4] == 2'd2, r_spucnt[5], r_irq_flag,
+                                             r_spucnt[5:0]};
                                  r_ov_hi_en <= 1'b1; end
                     8'h6E: begin r_ov_lo <= r_mlvl[0]; r_ov_hi <= r_mlvl[1];
                                  r_ov_lo_en <= 1'b1; r_ov_hi_en <= 1'b1; end
@@ -702,6 +860,19 @@ module ps1_spu
                             if (w_sweep_hi[16]) r_mlvl[1] <= w_sweep_hi[15:0];
                         end
                     end
+                    8'h61: begin
+                        if (w_lo) r_evol_l <= merge(r_evol_l, i_byte_en[1:0], i_wdat[15:0]);
+                        if (w_hi) r_evol_r <= merge(r_evol_r, i_byte_en[3:2], i_wdat[31:16]);
+                    end
+                    8'h66: begin
+                        r_eon[15:0]  <= merge(r_eon[15:0], i_byte_en[1:0], i_wdat[15:0]);
+                        r_eon[23:16] <= i_byte_en[2] ? i_wdat[23:16] : r_eon[23:16];
+                    end
+                    8'h68: if (w_hi) begin                  // ESA, and the buffer address
+                        r_esa <= merge(r_esa, i_byte_en[3:2], i_wdat[31:16]);
+                        r_rba <= {w_val_hi, 2'b00};
+                    end
+                    8'h6B: if (w_lo) r_ramctl <= merge(r_ramctl, i_byte_en[1:0], i_wdat[15:0]);
                     8'h62: begin
                         if (w_lo) r_kon[15:0]  <= w_val_lo;
                         if (w_hi) r_kon[31:16] <= w_val_hi;
@@ -718,11 +889,18 @@ module ps1_spu
                         r_non[15:0]  <= merge(r_non[15:0], i_byte_en[1:0], i_wdat[15:0]);
                         r_non[23:16] <= i_byte_en[2] ? i_wdat[23:16] : r_non[23:16];
                     end
-                    8'h69: if (w_hi) r_taddr <= {w_val_hi, 3'd0};
+                    8'h69: begin
+                        if (w_lo) r_irqa  <= merge(r_irqa, i_byte_en[1:0], i_wdat[15:0]);
+                        if (w_hi) r_taddr <= {w_val_hi, 3'd0};
+                    end
                     8'h6A: begin
                         if (w_lo) r_taddr <= r_taddr + 19'd2;          // 1DA8h written above
                         if (w_hi) begin
                             r_spucnt <= w_cnt_new;
+                            if (!w_cnt_new[6]) begin        // acknowledge the interrupt
+                                r_irq_flag <= 1'b0;
+                                r_irq_pend <= 1'b0;
+                            end
                             if (r_spucnt[15] && !w_cnt_new[15]) begin
                                 for (int v = 0; v < 24; v++) begin
                                     v_dly[v] <= 3'd0;
@@ -744,10 +922,22 @@ module ps1_spu
                     end
                     default: ;
                 endcase
+                if (i_adr >= 8'h70) begin                   // the reverb registers
+                    if (w_lo) r_rv[{w_word[3:0], 1'b0}] <= merge(r_rv[{w_word[3:0], 1'b0}],
+                                                                i_byte_en[1:0], i_wdat[15:0]);
+                    if (w_hi) r_rv[{w_word[3:0], 1'b1}] <= merge(r_rv[{w_word[3:0], 1'b1}],
+                                                                i_byte_en[3:2], i_wdat[31:16]);
+                end
             end
 
             // DMA: the transfer address steps with each halfword (the CPU waits meanwhile)
             if (w_dma_wc || w_dma_rc) r_taddr <= r_taddr + 19'd2;
+
+            // The interrupt: transfers at once, a frame's accesses at the next frame
+            if ((w_commit && w_xfer || w_dma_wc) && w_thit) r_irq_flag <= 1'b1;
+            if (w_dma_rc) r_dma_rhit <= w_thit;
+            if (r_dma_rack && r_dma_rhit) r_irq_flag <= 1'b1;
+            if (w_hit) r_irq_pend <= 1'b1;
 
             //---------------------------------------------------------------------------
             // The frame sequencer
@@ -758,9 +948,12 @@ module ps1_spu
                 // Waiting for the sound RAM to take this state's request
             end else case (r_es)
                 E_IDLE: if (r_p == PERIOD_LAST) begin
+                    if (r_irq_pend && w_cnt_eff[6]) r_irq_flag <= 1'b1;
+                    r_irq_pend <= 1'b0;
                     r_busy  <= 1'b1;
                     r_v     <= 5'd0;
                     r_sum_l <= 32'sd0;  r_sum_r <= 32'sd0;
+                    r_rsum_l <= 32'sd0; r_rsum_r <= 32'sd0;
                     r_prev  <= 18'sd0;  r_cap1  <= 18'sd0;  r_cap3 <= 18'sd0;
                     r_es    <= E_VSTART;
                 end
@@ -893,6 +1086,10 @@ module ps1_spu
                     logic [32:0] t;
                     r_sum_l <= r_sum_l + 32'((36'(x_vol) * 36'(x_lvl[0])) >>> 15);
                     r_sum_r <= r_sum_r + 32'((36'(x_vol) * 36'(x_lvl[1])) >>> 15);
+                    if (r_eon[r_v]) begin
+                        r_rsum_l <= r_rsum_l + 32'((36'(x_vol) * 36'(x_lvl[0])) >>> 15);
+                        r_rsum_r <= r_rsum_r + 32'((36'(x_vol) * 36'(x_lvl[1])) >>> 15);
+                    end
                     if (x_sact[0]) begin
                         t = env_tick(x_scnt[0], x_lvl[0], x_volreg[6:0], 7'h7F, x_volreg[13],
                                      x_volreg[14], x_volreg[12]);
@@ -924,11 +1121,104 @@ module ps1_spu
                 end
 
                 E_NEXT: begin
-                    if (r_v == 5'd23) r_es <= E_MIX;
+                    if (r_v == 5'd23) r_es <= E_RIN;
                     else begin
                         r_v  <= r_v + 5'd1;
                         r_es <= E_VSTART;
                     end
+                end
+
+                // Reverb input: the reverb voices (muted with the others) and CD audio
+                E_RIN: begin
+                    logic signed [31:0] il, ir;
+                    il = r_spucnt[14] ? r_rsum_l : 32'sd0;
+                    ir = r_spucnt[14] ? r_rsum_r : 32'sd0;
+                    if (r_spucnt[0] && r_spucnt[2]) begin
+                        il = il + 32'((36'($signed(i_cdda_l)) * 36'($signed(r_cdvol_l))) >>> 15);
+                        ir = ir + 32'((36'($signed(i_cdda_r)) * 36'($signed(r_cdvol_r))) >>> 15);
+                    end
+                    r_rin[0][r_rpos] <= clamp16(36'(il));
+                    r_rin[1][r_rpos] <= clamp16(36'(ir));
+                    r_racc <= 40'sd0;
+                    r_rs   <= 5'd0;
+                    r_es   <= E_RFD;
+                end
+
+                // Down to 22.05 kHz: the filter over this side's last 39 inputs (21 taps
+                // are not zero)
+                E_RFD: if (r_rs <= 5'd20) begin
+                    logic [5:0] ti, xi;
+                    ti = (r_rs == 5'd20) ? 6'd19 : {r_rs, 1'b0};
+                    xi = r_rpos - 6'd38 + ti;
+                    r_racc <= r_racc + 40'(32'(fir(ti)) * 32'(r_rin[r_rside][xi]));
+                    r_rs   <= r_rs + 5'd1;
+                end else begin
+                    r_rdown <= clamp16(36'(r_racc >>> 15));
+                    r_rs    <= 5'd0;
+                    r_es    <= E_RV;
+                end
+
+                // One side of psx-spx's reverb formula, in its order of buffer accesses
+                E_RV: begin
+                    logic s;
+                    s = r_rside;
+                    r_rs <= r_rs + 5'd1;
+                    case (r_rs)
+                        5'd0:  r_rlin <= 20'(mul15(20'(r_rdown), $signed(r_rv[{4'b1111, s}])));
+                        5'd2:  r_q[0] <= w_ram_rdat;
+                        5'd3:  r_q[1] <= w_ram_rdat;
+                        5'd4:  begin
+                            r_q[2] <= w_ram_rdat;
+                            r_rt   <= 20'(36'(r_rlin) + mul15(20'(r_q[0]), $signed(r_rv[7])) - 36'(r_q[1]));
+                        end
+                        5'd5:  r_rw <= clamp16(mul15(r_rt, $signed(r_rv[2])) + 36'(r_q[1]));
+                        5'd8:  r_q[3] <= w_ram_rdat;
+                        5'd9:  begin
+                            r_q[4] <= w_ram_rdat;
+                            r_rt   <= 20'(36'(r_rlin) + mul15(20'(r_q[2]), $signed(r_rv[7])) - 36'(r_q[3]));
+                        end
+                        5'd10: r_rw <= clamp16(mul15(r_rt, $signed(r_rv[2])) + 36'(r_q[3]));
+                        5'd13: r_q[5] <= w_ram_rdat;
+                        5'd14: r_q[6] <= w_ram_rdat;
+                        5'd15: r_q[7] <= w_ram_rdat;
+                        5'd16: r_q[8] <= w_ram_rdat;
+                        5'd17: begin
+                            r_q[9] <= w_ram_rdat;
+                            r_rt   <= 20'(mul15(20'(r_q[4]), $signed(r_rv[3])));
+                        end
+                        5'd18: r_rt <= 20'(36'(r_rt) + mul15(20'(r_q[5]), $signed(r_rv[4])));
+                        5'd19: r_rt <= 20'(36'(r_rt) + mul15(20'(r_q[6]), $signed(r_rv[5])));
+                        5'd20: r_rt <= 20'(36'(r_rt) + mul15(20'(r_q[7]), $signed(r_rv[6])));
+                        5'd21: r_rw <= clamp16(36'(r_rt) - mul15(20'(r_q[8]), $signed(r_rv[8])));
+                        5'd22: r_rt <= 20'(mul15(20'(r_rw), $signed(r_rv[8])) + 36'(r_q[8]));
+                        5'd23: r_rw <= clamp16(36'(r_rt) - mul15(20'(r_q[9]), $signed(r_rv[9])));
+                        5'd24: r_rt <= 20'(mul15(20'(r_rw), $signed(r_rv[9])) + 36'(r_q[9]));
+                        5'd25: begin
+                            r_ry[s][r_rk[s] + 5'd1] <= clamp16(36'(r_rt));
+                            r_rk[s] <= r_rk[s] + 5'd1;
+                            r_racc  <= 40'sd0;
+                            r_rs    <= 5'd0;
+                            r_es    <= E_RFU;
+                        end
+                        default: ;
+                    endcase
+                end
+
+                // Up to 44.1 kHz: this side's new output through the filter's even taps;
+                // the other side's output of nine 22.05 kHz samples ago (tap 19)
+                E_RFU: if (r_rs <= 5'd19) begin
+                    r_racc <= r_racc + 40'(32'(fir({r_rs, 1'b0}))
+                                         * 32'(r_ry[r_rside][r_rk[r_rside] - r_rs]));
+                    r_rs   <= r_rs + 5'd1;
+                end else begin
+                    logic [17:0] n;
+                    r_rout[r_rside]  <= clamp16(36'(r_racc >>> 14));
+                    r_rout[!r_rside] <= r_ry[!r_rside][r_rk[!r_rside] - 5'd9];
+                    n = r_rba + 18'd1;
+                    if (r_rside) r_rba <= (n < w_rbase) ? w_rbase : n;
+                    r_rside <= !r_rside;
+                    r_rpos  <= r_rpos + 6'd1;
+                    r_es    <= E_MIX;
                 end
 
                 // The mix, noise and main volume
@@ -952,6 +1242,8 @@ module ps1_spu
                         l = l + 32'((36'($signed(i_cdda_l)) * 36'($signed(r_cdvol_l))) >>> 15);
                         r = r + 32'((36'($signed(i_cdda_r)) * 36'($signed(r_cdvol_r))) >>> 15);
                     end
+                    l = l + 32'(mul15(20'(r_rout[0]), $signed(r_evol_l)));
+                    r = r + 32'(mul15(20'(r_rout[1]), $signed(r_evol_r)));
                     o_aud_l <= 16'((36'(clamp16(36'(l))) * 36'(r_mlvl[0])) >>> 15);
                     o_aud_r <= 16'((36'(clamp16(36'(r))) * 36'(r_mlvl[1])) >>> 15);
                     if (r_mact[0]) begin
@@ -1028,7 +1320,7 @@ module ps1_spu
     assign o_dma_rreq = (r_spucnt[5:4] == 2'd3);
     assign o_dma_ack  = w_dma_wc || r_dma_rack;
     assign o_dma_rdat = w_ram_rdat;
-    assign o_irq      = 1'b0;
+    assign o_irq      = r_irq_flag;
 
     wire w_unused = &{1'b0, i_cdda_valid, x_volreg[31], x_volreg[15],
                       x_adsr[29]};

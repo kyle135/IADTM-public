@@ -57,6 +57,7 @@ module ps1_cpu_trace_tb;
     logic        gpu_vblank;
     logic        gpu_dot;
     logic        gpu_irq;
+    logic        spu_irq;
     logic        spu_sel;
     logic [31:0] spu_rdat;
     logic        spu_ack;
@@ -132,7 +133,7 @@ module ps1_cpu_trace_tb;
         .i_re             ( bus_re         ),
         .o_rdat           ( irq_rdat       ),
         .o_ack            ( irq_ack        ),
-        .i_irq_src        ( irq_src | {4'd0, timer_irq, 2'd0, gpu_irq, gpu_vblank} ),
+        .i_irq_src        ( irq_src | {1'b0, spu_irq, 2'd0, timer_irq, 2'd0, gpu_irq, gpu_vblank} ),
         .o_irq            ( irq            )
     );
 
@@ -213,7 +214,7 @@ module ps1_cpu_trace_tb;
         .o_ram_wdat       (                ),
         .i_ram_rdat       ( 16'd0          ),
         .i_ram_rdy        ( 1'b1           ),
-        .o_irq            (                )
+        .o_irq            ( spu_irq        )
     );
 
     ps1_cdrom u_cdrom (

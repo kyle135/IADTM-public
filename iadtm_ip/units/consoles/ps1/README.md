@@ -22,8 +22,8 @@ the `ps1` top level, through its address decode, `ps1_ram`, and `ps1_bios` loade
 through `BIOS_FILE`; see [Gate 2 system trace](#gate-2-system-trace). Both include the
 Gate 3 COP0, exception and interrupt programs; see [Gate 3 programs](#gate-3-programs).
 The interrupt controller, root counters and the GPU's display control and video timing
-work; the GPU draws every GP0 primitive and shows the display area as 640 x 480 VGA, the SPU plays 24 ADPCM voices (no reverb
-yet), the DMA controller moves words between main RAM and the GPU, SPU and CD-ROM and clears
+work; the GPU draws every GP0 primitive and shows the display area as 640 x 480 VGA, the SPU plays 24 ADPCM voices with reverb
+and raises its sound RAM interrupt, the DMA controller moves words between main RAM and the GPU, SPU and CD-ROM and clears
 ordering tables (chopping included, the CPU running between segments), the CD-ROM has only its command-free registers, and the controller I/O block is a stub — see
 [Emulation Gates](#emulation-gates) below for the staged path forward.
 
@@ -1052,7 +1052,8 @@ does.
 - [x] The private 512 KB sound RAM read/write path is correct: written through
       1DA6h/1DA8h, read by the voices, written by the capture buffers, written and
       read by DMA channel 4 (2026-12-06, [Gate 9](#gate-9--dma-controller)).
-- [ ] Reverb and the sound RAM interrupt (SPU DMA is done).
+- [x] Reverb and the sound RAM interrupt (SPU DMA is done): 2026-12-06, see
+      [Reverb and the interrupt](#reverb-and-the-interrupt).
 - [ ] The BIOS startup chime plays correctly on `o_aud_l`/`o_aud_r`.
 
 Modules: `ps1_spu`, `ps1_spu_ram`.
@@ -1105,9 +1106,9 @@ is `hdl/ps1_spu_ram.sv`, its own module so a board can put it in external memory
   frame is being computed) and steps it the same way. SPUSTAT bit 7 is SPUCNT bit 5,
   bits 8 and 9 are transfer modes 2 (DMA write) and 3 (DMA read), which are also the
   DMA requests. Clearing SPUCNT bit 15 turns every voice off.
-- **Not done:** reverb (its registers are stored only), the sound RAM interrupt (an off
-  voice never runs, even with it enabled), CPU transfer reads, SPUSTAT's busy bit and
-  external audio.
+- **Not done:** CPU transfer reads, SPUSTAT's busy bit and external audio. An off voice
+  never runs, so it reads no sound RAM and raises no interrupt (on the PS1 every voice
+  reads all the time).
 
 The trace benches log each sample as an `A` record, and the reference interpreter
 (`Spu` in `sw/tools/ps1_mips_ref.py`, stepped with the other timed devices) must make
@@ -1128,6 +1129,60 @@ above 6000h, decay to sustain level x 800h, volume sweeps never ticking, mute
 ignored, key on every frame, key off ignored, the noise feedback without its xor, an
 end without repeat leaving the voice on, decoding one sample short, and an ADSR write
 keeping the envelope counter.
+
+#### Reverb and the interrupt
+
+Reverb follows psx-spx's formula and its order of buffer accesses. psx-spx leaves
+some points open, and for those `ps1_spu` and the reference model share these choices:
+- **Input.** The EON voices' left and right contributions (zero while SPUCNT bit 14
+  mutes the voices), plus CD audio when SPUCNT bits 0 and 2 are both set, clamped.
+- **Rate.** One side a frame: left on even frames, right on odd ones, each at 22.05
+  kHz. The buffer address steps by a halfword after the right side, and goes back to
+  the start (ESA x 8) at the top of sound RAM. Writing ESA sets it.
+- **Resampling.** psx-spx's 39-tap filter. Down to 22.05 kHz: the side's last 39
+  inputs, `>> 15`. Up to 44.1 kHz: on the side's own frame, its outputs through the
+  even taps, `>> 14`; on the other frame, its output of nine samples ago (the centre
+  tap, 4000h).
+- **Addresses.** The buffer address plus the register x 4 halfwords, wrapped into the
+  buffer by one subtraction; "- 2" is one halfword back, wrapping below the start.
+- **Arithmetic.** Every product is `>> 15`; values written to the buffer are clamped.
+  With SPUCNT bit 7 clear, writes become reads and nothing is stored; the output still
+  comes from what is read.
+- **Mix.** Each side's output times its output volume (1D84h, 1D86h) is added before
+  the clamp and the main volume.
+- **Not done.** vIIR = -8000h is not treated specially (psx-spx says the stored value
+  comes out negated).
+
+The interrupt (IRQ9):
+- **Hit.** Any sound RAM access in the 8-byte unit at 1DA4h while SPUCNT bits 15 and
+  6 are set: the voices' header and data reads, capture writes (only while RAM_CTRL
+  bits 3-2 are not both 0, as psx-spx says), reverb reads and writes, 1DA8h writes, and
+  DMA writes and reads.
+- **When.** A hit during a frame raises the flag at the next frame's start, so the
+  reference model can still compute a frame in one step. A transfer raises it at once.
+- **Flag.** SPUSTAT bit 6 and `o_irq`; clearing SPUCNT bit 6 clears it.
+
+Each frame now takes about 90 clocks more: 14 buffer accesses and 41 filter taps.
+Behind `ps1_ddr`, each buffer access is a DDR transaction outside the ADPCM cache, so
+reverb with many voices may overrun a frame (`o_late`).
+
+`sw/cpu/spu_reverb.S` sets every reverb register for a 256-halfword buffer, so the
+buffer address wraps every 512 frames. Its offsets leave a read between each write and
+the next write below it, so each value written is read before it is covered and both
+inputs reach the output. (A first layout let the left side's writes be covered
+unread, which hid a broken mute.) It uses a negative vRIN and one m register of 0,
+whose "- 2" wraps below the buffer's start. It plays two voices into the reverb and
+one dry, then a key off, the master enable off, the voices muted and an ESA write that
+moves the buffer; every audio sample is compared. Its interrupt checks cover:
+- a capture write, not counted with RAM_CTRL 0, then counted, in the odd 8-byte half
+  of a 16-byte block;
+- a 1DA8h write;
+- a voice's block;
+- the reverb buffer;
+- the acknowledge;
+- SPUCNT bit 6 without bit 15.
+
+`sw/cpu/dma.S` checks a DMA write and a DMA read that hit the address.
 
 ### Gate 7 — Controller I/O
 
@@ -1334,6 +1389,7 @@ after `git commit`.
 
 | Rev | Date | Commit | Summary | Resolved Issues |
 | --- | ---- | ------ | ------- | --------------- |
+| 1.30 | 2026-12-06 | `TBD` | **Reverb and the sound RAM interrupt.** `ps1_spu` runs psx-spx's reverb after the voices: the EON voices (muted with the others) and CD audio in, one side a frame through the 39-tap filter down to 22.05 kHz, the buffer accesses in psx-spx's order (14 a side, wrapped into the buffer from ESA), back up to 44.1 kHz, and each side's output times 1D84h/1D86h into the mix; with SPUCNT bit 7 clear the writes become reads. IRQ9: any sound RAM access in the 8-byte unit at IRQA while SPUCNT bits 15 and 6 are set (voices, counted capture writes, reverb, 1DA8h, DMA) sets SPUSTAT bit 6 and `o_irq`, at the next frame's start for frame accesses and at once for transfers; clearing SPUCNT bit 6 acknowledges. Choices psx-spx leaves open are listed under Gate 6. The reference interpreter models the same, and both trace benches wire IRQ9 into I_STAT. New `sw/cpu/spu_reverb.S`; `sw/cpu/dma.S` adds a DMA write and read that hit IRQA. All 25 broken `ps1_spu` variants fail them (a first buffer layout hid three: covered writes, the 16-byte unit and the ESA write). A frame takes about 90 clocks more. `make sim`: `cpu_trace` 66/66, `system_trace` 52/52, `ddr_trace` 42/42. | Gate 6 (reverb, IRQ9) |
 | 1.29 | 2026-12-06 | `0053ca5c` | **DMA: chopping, and the CPU between segments.** `ps1_dma` picks only a ready channel (DREQ, bit 28, a chopped transfer whose CPU window is over, or one that ends at once) and gives the bus back after each SyncMode 1 block, list node and chopping window, so the CPU runs while channels wait for DREQ and gets an access between segments. SyncMode 0 chopping (CHCR bit 8: windows of 1 << CHCR[18:16] words, 1 << CHCR[22:20] CPU cycles after each; MADR follows and BCR counts to 0, per psx-spx) and the slice interrupt mode (DICR bits 0-6: a flag after each block and node) work. The monitor adds a `B` record when a segment begins; the reference interpreter keeps a transfer per channel, applies it a segment at a time, checks that segments do not overlap, and no longer runs transfers to their end before the CPU's next access. `sw/cpu/dma.S` polls CHCR before it checks results, and adds a channel started before its DREQ, a list the CPU runs beside, a channel that never gets DREQ, chopping on the GPU and on channel 5, and the slice mode; nineteen of twenty broken `ps1_dma` variants fail it (the twentieth cannot show at this timing). The ZedBoard build: 26,591 LUTs, setup slack 2.62 ns. `make sim`: `cpu_trace` 65/65, `system_trace` 51/51, `ddr_trace` 41/41. | Gate 9 (all but a game) |
 | 1.28 | 2026-12-06 | `b17f09d3` | **The DMA controller.** New `hdl/ps1_dma.sv` (psx-spx): the registers of channels 0-6, DPCR and DICR with IRQ3; SyncModes 0, 1 and 2 (the GPU's linked list); channel 6's ordering-table clear; priorities by DPCR. It takes the bus from the CPU between accesses and keeps it while a channel can run; `ps1.sv` muxes the system bus. `ps1_gpu` gains a DMA port (FIFO push, GPUREAD, GPUSTAT 25 as DREQ); `ps1_spu` gains DMA writes and reads of sound RAM through the transfer address, and SPUSTAT bits 7-9 (`sw/cpu/cdrom_spu.S` now expects them). The monitor writes `D` (a device transfer) and `C` (a channel's end) records; the reference interpreter's new `Dma` works out each transfer and checks it at those edges. New `sw/cpu/dma.S` (system and DDR benches), which all ten broken `ps1_dma` variants fail. Chopping and the slice interrupt are stored only; the CPU waits through DREQ waits. The ZedBoard build: 26,391 LUTs, setup slack 2.19 ns. `make sim`: `cpu_trace` 65/65, `system_trace` 51/51, `ddr_trace` 41/41. | Gate 9 (part) |
 | 1.27 | 2026-12-06 | `07f3a8f8` | **The whole PS1 on the ZedBoard, at 33.854 MHz.** New board build `iadtm_fpga/xilinx/zedboard_xc7z020/ps1`: `ps1` with `EXT_MEM`, `ps1_ddr` on the PS's HP0 port, VRAM at 256 rows, the codec at 44.08 kHz (exactly 2/3 of the PS1 clock), and a demo program as the BIOS; its bench runs the whole top against a random-latency DDR model. For timing, the GPU's edge-slope division takes two cycles (six edge-setup cycles a triangle, mirrored in `ps1_mips_ref.py`) and the GTE's UNR division four steps inside RTPS/RTPT's cycle counts; `ps1_ddr`'s cache data moved to four lane memories (distributed RAM); `ps1_spu` computes its volume-sweep settings into wires (Vivado selects no bits of a function call). `sw/cpu/gte_cmds.S` adds four RTPS divides that need the UNR rounding, which no test reached before. `ps1_ddr` gains `o_dbg`, its first AXI error for the board's LEDs. On the board the demo shows its picture and plays its tune. `make sim`: `cpu_trace` 65/65, `system_trace` 50/50, `ddr_trace` 40/40. | Gate 6 (part) |

@@ -150,7 +150,7 @@ Memory map (physical), matching the trace bench:
   0x1F801800-0x1F801803  CD-ROM: index/status, parameter FIFO count, interrupt enable
                          and flags, per hdl/ps1_cdrom.sv; each enabled byte lane is an
                          access to that offset's register, with the index from before
-  0x1F801C00-0x1F801FFF  SPU: per hdl/ps1_spu.sv (24 ADPCM voices, no reverb), stepped
+  0x1F801C00-0x1F801FFF  SPU: per hdl/ps1_spu.sv (24 ADPCM voices, reverb, IRQ9), stepped
                          with the other timed devices; its audio samples are compared
                          with the RTL's A records. Lanes 0-1 are the halfword at +0,
                          lanes 2-3 the one at +2
@@ -1354,7 +1354,7 @@ class Bus:
                 spu_access = ("dma", want[0])
             elif kind == "spu_r":
                 got = self.spu.ram[self.spu.taddr >> 1]
-                self.spu.taddr = (self.spu.taddr + 2) & 0x7FFFF
+                spu_access = ("dma_r", None)
             else:                                        # the CD-ROM has no data yet
                 got = 0
             if got != data:
@@ -1369,7 +1369,7 @@ class Bus:
             levels = self.gpu.outputs()
         self.timers.step(edge, levels, self.rises, timer_access)
         self.gpu.step(edge, self.rises, gpu_access)
-        self.spu.step(edge, spu_access)
+        self.spu.step(edge, spu_access, self.rises)
         self.edge = edge
 
     def access(self, cycle, phys, write=None):
@@ -1533,16 +1533,23 @@ class Voice:
 
 
 class Spu:
-    """ps1_spu (see its header): registers, sound RAM, 24 ADPCM voices without reverb.
+    """ps1_spu (see its header): registers, sound RAM, 24 ADPCM voices, reverb and the
+    sound RAM interrupt.
 
     A frame (one stereo sample) is computed at every edge e with e % 768 == 0 (edges
     count from 1, so that is the edge ending the RTL's period cycle 767), after that
     edge's register access; the RTL holds off register accesses while it computes
-    one, so the frame is atomic as far as the CPU can see."""
+    one, so the frame is atomic as far as the CPU can see. A sound RAM access in a frame
+    that hits the interrupt address raises the flag at the next frame's edge; a transfer
+    that hits it raises the flag at its own edge."""
 
     PERIOD = 768
     POS = (0, 60, 115, 98, 122)
     NEG = (0, 0, -52, -55, -60)
+    # psx-spx's 39-tap reverb resampling filter
+    FIR = (-0x0001, 0, 0x0002, 0, -0x000A, 0, 0x0023, 0, -0x0067, 0, 0x010A, 0, -0x0268, 0,
+           0x0534, 0, -0x0B90, 0, 0x2806, 0x4000, 0x2806, 0, -0x0B90, 0, 0x0534, 0, -0x0268,
+           0, 0x010A, 0, -0x0067, 0, 0x0023, 0, -0x000A, 0, 0x0002, 0, -0x0001)
 
     def __init__(self):
         self.gauss = load_gauss()
@@ -1554,6 +1561,15 @@ class Spu:
         self.taddr = self.cap = 0
         self.noise, self.noise_timer = 1, 0
         self.samples = []
+        self.rin = [[0] * 64, [0] * 64]          # reverb inputs, every frame, per side
+        self.rpos = 0                            # their position (6 bits)
+        self.rside = 0                           # the side reverb computes this frame
+        self.ry = [[0] * 32, [0] * 32]           # reverb outputs at 22.05 kHz, per side
+        self.rk = [0, 0]                         # the latest of each
+        self.rba = 0                             # the reverb buffer address, halfwords
+        self.irq_flag = self.irq_pend = 0
+        self.rises = None
+        self.edge = 0
 
     # Register access -----------------------------------------------------------------
     def half(self, h):
@@ -1573,8 +1589,9 @@ class Spu:
         if h == 0xD7:
             cnt = self.regs[0xD5]
             mode = (cnt >> 4) & 3
-            return ((cnt & 0x3F) | (((cnt >> 5) & 1) << 7) | (int(mode == 2) << 8)
-                    | (int(mode == 3) << 9) | (int(self.cap >= 0x200) << 11))
+            return ((cnt & 0x3F) | (self.irq_flag << 6) | (((cnt >> 5) & 1) << 7)
+                    | (int(mode == 2) << 8) | (int(mode == 3) << 9)
+                    | (int(self.cap >= 0x200) << 11))
         if h in (0xDC, 0xDD):
             return self.main[h & 1].level & 0xFFFF
         if 0x100 <= h < 0x130:
@@ -1618,28 +1635,61 @@ class Spu:
         elif h in (0xC6, 0xC7):
             shift = 16 * (h & 1)
             self.koff = (self.koff & ~(0xFFFF << shift)) | (value << shift)
+        elif h == 0xD1:
+            self.rba = (value << 2) & 0x3FFFF
         elif h == 0xD3:
             self.taddr = (value << 3) & 0x7FFFF
         elif h == 0xD4:
+            self.transfer_touch()
             self.ram[self.taddr >> 1] = value
             self.taddr = (self.taddr + 2) & 0x7FFFF
         elif h == 0xD5:
             if old & 0x8000 and not merged & 0x8000:
                 for v in self.voices:
                     self.force_off(v)
+            if not merged & 0x40:                        # acknowledge
+                self.irq_flag = self.irq_pend = 0
         elif h in (0xDC, 0xDD):
             self.main[h & 1].level = s16v(value)
 
-    def step(self, edge, access=None):
+    # The sound RAM interrupt ------------------------------------------------------------
+    def irq_enabled(self):
+        return self.regs[0xD5] & 0x8040 == 0x8040
+
+    def touch(self, addr):
+        """A sound RAM access in a frame (halfword address)."""
+        if self.irq_enabled() and (addr & 0x3FFFF) >> 2 == self.regs[0xD2]:
+            self.irq_pend = 1
+
+    def raise_irq(self):
+        if not self.irq_flag:
+            self.irq_flag = 1
+            if self.rises is not None:
+                self.rises.append((self.edge, 9))
+
+    def transfer_touch(self):
+        """A transfer (1DA8h or DMA) at the transfer address, at this edge."""
+        if self.irq_enabled() and self.taddr >> 3 == self.regs[0xD2]:
+            self.raise_irq()
+
+    def step(self, edge, access=None, rises=None):
         """Apply edge: a register access, then a frame if one is due."""
+        self.edge, self.rises = edge, rises
         if access:
             phys, write = access
             if phys == "dma":                            # a DMA halfword, like 1DA8h
+                self.transfer_touch()
                 self.ram[self.taddr >> 1] = write
+                self.taddr = (self.taddr + 2) & 0x7FFFF
+            elif phys == "dma_r":                        # a DMA read's acknowledgement
+                self.transfer_touch()
                 self.taddr = (self.taddr + 2) & 0x7FFFF
             elif write is not None:
                 self.write(phys, write[0], write[1])
         if edge % self.PERIOD == 0 and edge:
+            if self.irq_pend and self.regs[0xD5] & 0x40:
+                self.raise_irq()
+            self.irq_pend = 0
             self.frame()
 
     # Voices ---------------------------------------------------------------------------
@@ -1690,6 +1740,7 @@ class Spu:
     def decode(self, v):
         """Decode the voice's next sample of its block into the window."""
         j = v.done
+        self.touch(v.addr * 4 + 1 + (j >> 2))
         word = self.ram[(v.addr * 4 + 1 + (j >> 2)) & 0x3FFFF]
         shift = 9 if v.shift > 12 else v.shift
         d = s16v(((word >> (4 * (j & 3))) & 0xF) << 12) >> shift
@@ -1710,6 +1761,7 @@ class Spu:
         if v.phase == Voice.OFF:
             return None
         if not v.has:
+            self.touch(v.addr * 4)
             if v.delay:
                 if v.delay == 4:
                     self.endx &= ~(1 << i)
@@ -1752,8 +1804,77 @@ class Spu:
         v.vol[1].tick(self.regs[8 * i + 1])
         return left, right, volume
 
+    # Reverb ---------------------------------------------------------------------------
+    def raddr(self, off, minus1=False):
+        """A reverb buffer address: off halfwords from the buffer address, wrapped into
+        the buffer (ESA x 4 to 3FFFFh) by one subtraction, then one halfword back."""
+        base = (self.regs[0xD1] << 2) & 0x3FFFF
+        a = self.rba + (off & 0x3FFFF)
+        if a >= 0x40000:
+            a = a - 0x40000 + base
+        a &= 0x3FFFF
+        if minus1:
+            a = (a - 1 + (0x40000 - base)) & 0x3FFFF if a <= base else a - 1
+        return a
+
+    def reverb(self, in_l, in_r):
+        """One frame of reverb: the side due runs at 22.05 kHz; returns both sides'
+        44.1 kHz outputs (before the output volumes)."""
+        fir, s, o = self.FIR, self.rside, 1 - self.rside
+        self.rin[0][self.rpos], self.rin[1][self.rpos] = in_l, in_r
+        x = self.rin[s]
+        down = clamp16(sum(fir[i] * x[(self.rpos - 38 + i) & 63] for i in range(39)) >> 15)
+        reg = lambda k: self.regs[0xE0 + k]
+        vol = lambda k: s16v(self.regs[0xE0 + k])
+        mul = lambda a, b: (a * b) >> 15
+        master = bool(self.regs[0xD5] & 0x80)
+
+        def rd(a):
+            self.touch(a)
+            return s16v(self.ram[a])
+
+        def wr(a, value):
+            self.touch(a)
+            if master:
+                self.ram[a] = clamp16(value) & 0xFFFF
+
+        lin = mul(down, vol(30 + s))
+        q0 = rd(self.raddr(reg(16 + s) * 4))                     # dSAME
+        q1 = rd(self.raddr(reg(10 + s) * 4, True))               # mSAME - 2
+        q2 = rd(self.raddr(reg(24 + o) * 4))                     # the other side's dDIFF
+        wr(self.raddr(reg(10 + s) * 4), mul(lin + mul(q0, vol(7)) - q1, vol(2)) + q1)
+        q3 = rd(self.raddr(reg(18 + s) * 4, True))               # mDIFF - 2
+        q4 = rd(self.raddr(reg(12 + s) * 4))                     # mCOMB1
+        wr(self.raddr(reg(18 + s) * 4), mul(lin + mul(q2, vol(7)) - q3, vol(2)) + q3)
+        q5 = rd(self.raddr(reg(14 + s) * 4))                     # mCOMB2
+        q6 = rd(self.raddr(reg(20 + s) * 4))                     # mCOMB3
+        q7 = rd(self.raddr(reg(22 + s) * 4))                     # mCOMB4
+        q8 = rd(self.raddr(((reg(26 + s) - reg(0)) & 0xFFFF) * 4))    # mAPF1 - dAPF1
+        q9 = rd(self.raddr(((reg(28 + s) - reg(1)) & 0xFFFF) * 4))    # mAPF2 - dAPF2
+        comb = mul(vol(3), q4) + mul(vol(4), q5) + mul(vol(5), q6) + mul(vol(6), q7)
+        t1 = clamp16(comb - mul(vol(8), q8))
+        wr(self.raddr(reg(26 + s) * 4), t1)
+        t2 = clamp16(mul(t1, vol(8)) + q8 - mul(vol(9), q9))
+        wr(self.raddr(reg(28 + s) * 4), t2)
+        y = clamp16(mul(t2, vol(9)) + q9)
+
+        self.rk[s] = (self.rk[s] + 1) & 31
+        self.ry[s][self.rk[s]] = y
+        out = [0, 0]
+        out[s] = clamp16(sum(fir[2 * j] * self.ry[s][(self.rk[s] - j) & 31]
+                             for j in range(20)) >> 14)
+        out[o] = self.ry[o][(self.rk[o] - 9) & 31]
+        if s == 1:
+            base = (self.regs[0xD1] << 2) & 0x3FFFF
+            self.rba = max((self.rba + 1) & 0x3FFFF, base)
+        self.rside = o
+        self.rpos = (self.rpos + 1) & 63
+        return out
+
     def frame(self, cd=(0, 0)):
         left = right = prev = cap1 = cap3 = 0
+        rev_l = rev_r = 0
+        eon = self.regs[0xCC] | ((self.regs[0xCD] & 0xFF) << 16)
         for i in range(24):
             result = self.voice(i, prev)
             if result is None:
@@ -1761,6 +1882,9 @@ class Spu:
                 continue
             left += result[0]
             right += result[1]
+            if eon >> i & 1:
+                rev_l += result[0]
+                rev_r += result[1]
             prev = result[2]
             if i == 1:
                 cap1 = prev
@@ -1768,7 +1892,7 @@ class Spu:
                 cap3 = prev
         cnt = self.regs[0xD5]
         if not cnt & 0x4000:
-            left = right = 0
+            left = right = rev_l = rev_r = 0
         # Noise (psx-spx): a 16-bit LFSR clocked at 20000h >> shift samples per step
         self.noise_timer -= ((cnt >> 8) & 3) + 4
         parity = ((self.noise >> 15) ^ (self.noise >> 12) ^ (self.noise >> 11)
@@ -1779,8 +1903,16 @@ class Spu:
             if self.noise_timer < 0:
                 self.noise_timer += 0x20000 >> ((cnt >> 10) & 0xF)
         if cnt & 1:
-            left += (cd[0] * s16v(self.regs[0xD8])) >> 15
-            right += (cd[1] * s16v(self.regs[0xD9])) >> 15
+            cd_l = (cd[0] * s16v(self.regs[0xD8])) >> 15
+            cd_r = (cd[1] * s16v(self.regs[0xD9])) >> 15
+            left += cd_l
+            right += cd_r
+            if cnt & 4:
+                rev_l += cd_l
+                rev_r += cd_r
+        out = self.reverb(clamp16(rev_l), clamp16(rev_r))
+        left += (out[0] * s16v(self.regs[0xC2])) >> 15
+        right += (out[1] * s16v(self.regs[0xC3])) >> 15
         out_l = ((clamp16(left) * self.main[0].level) >> 15) & 0xFFFF
         out_r = ((clamp16(right) * self.main[1].level) >> 15) & 0xFFFF
         self.samples.append((out_l, out_r))
@@ -1788,6 +1920,8 @@ class Spu:
         self.main[1].tick(self.regs[0xC1])
         for base, value in ((0x000, cd[0]), (0x400, cd[1]), (0x800, clamp16(cap1)),
                             (0xC00, clamp16(cap3))):
+            if self.regs[0xD6] & 0xC:                    # RAM_CTRL bits 3-2
+                self.touch((base | self.cap) >> 1)
             self.ram[(base | self.cap) >> 1] = value & 0xFFFF
         self.cap = (self.cap + 2) & 0x3FF
         if not self.cap & 2 and (self.kon or self.koff):
