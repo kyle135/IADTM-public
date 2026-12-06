@@ -1,8 +1,10 @@
 #!/usr/bin/env python3
 """Run the Gate X public test ROMs (gate_x_roms.tsv) through the NES bench.
 
-Each ROM runs as `make nes_public_rom_check` in its own directory under
-sw/out/public/, several at a time. The bench judges each result by the ROM's
+Each ROM runs as `make nes_public_rom_check` (Verilator) in its own directory
+under sw/out/public/, several at a time; with --sim questa it runs as
+`make nes_public_rom_questa` (Questa, 4-state) under sw/out/public_questa/
+instead, against the same known-failures list. The bench judges each result by the ROM's
 protocol (GATE_X in hvl/nes_fpga_rom_tb.sv). Results are compared with
 gate_x_known_failures.tsv, which names the issue behind each failure that is
 understood; the run fails if a ROM fails without an entry there, or passes
@@ -28,7 +30,10 @@ HERE = Path(__file__).resolve().parent
 CONSOLE = HERE.parent.parent
 REPO_ROOT = CONSOLE.parents[3]
 BOARD = REPO_ROOT / "iadtm_fpga" / "altera" / "cyclone_iv" / "qmtech_ep4cgx150" / "nes"
-OUT = HERE.parent / "out" / "public"
+OUT = HERE.parent / "out" / "public"   # per simulator; main() sets it from --sim
+SIM_TARGETS = {"verilator": ("nes_public_rom_check", "public"),
+               "questa": ("nes_public_rom_questa", "public_questa")}
+TARGET = SIM_TARGETS["verilator"][0]
 
 LOG_LINE = re.compile(
     r"^([0-9A-F]{4})\s+(?:[0-9A-F]{2} ){1,3}\s*(\*?)[A-Z]{3}.*?"
@@ -109,7 +114,7 @@ def run_one(row: list[str], rom_dir: Path, extra: dict[str, str]) -> dict[str, s
     name = rom_name(path)
     rom = Path(extra.get("rom", rom_dir / path))
     args = extra.get("args", "")
-    cmd = ["make", "-C", str(BOARD), "--no-print-directory", "nes_public_rom_check",
+    cmd = ["make", "-C", str(BOARD), "--no-print-directory", TARGET,
            f"NES_PUBLIC_ROM={rom}", f"NES_PUBLIC_PROTOCOL={protocol}",
            f"NES_PUBLIC_FRAMES={frames}", f"NES_PUBLIC_NAME={name}",
            f"NES_PUBLIC_ARGS={args}"]
@@ -138,7 +143,12 @@ def main() -> int:
     parser.add_argument("--roms", type=Path, default=HERE.parent / "test_roms")
     parser.add_argument("-j", "--jobs", type=int, default=4)
     parser.add_argument("--only", default="", help="regular expression on the ROM path")
+    parser.add_argument("--sim", choices=sorted(SIM_TARGETS), default="verilator",
+                        help="simulator (questa: Windows Questa from WSL, see the board Makefile)")
     args = parser.parse_args()
+    global OUT, TARGET
+    TARGET, out_name = SIM_TARGETS[args.sim]
+    OUT = HERE.parent / "out" / out_name
 
     rows = [r for r in read_tsv(args.manifest, 5) if r[2] != "data"]
     if args.only:
@@ -156,10 +166,13 @@ def main() -> int:
     for row in rows:
         if row[2] == "nestest":
             rom, expected, count = prepare_nestest(args.roms)
+            if args.sim == "questa":     # vsim.exe is a Windows program: give it a Windows path
+                expected = subprocess.run(["wslpath", "-m", str(expected)], check=True,
+                                          stdout=subprocess.PIPE, text=True).stdout.strip()
             extras[row[0]] = {"rom": str(rom), "args": f"+nestest_log={expected}"}
             print(f"nestest: {count} official-opcode states from nestest.log, reset vector $C000")
 
-    print(f"Gate X: {len(rows)} ROMs, {args.jobs} at a time; logs in {OUT}")
+    print(f"Gate X ({args.sim}): {len(rows)} ROMs, {args.jobs} at a time; logs in {OUT}")
     results = []
     with concurrent.futures.ThreadPoolExecutor(max_workers=args.jobs) as pool:
         futures = {pool.submit(run_one, row, args.roms, extras.get(row[0], {})): row for row in rows}

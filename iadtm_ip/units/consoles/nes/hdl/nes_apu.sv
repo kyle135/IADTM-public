@@ -445,6 +445,24 @@ module nes_apu
             o_audio_beep        <= 1'b0;
             o_audio_level       <= 8'h00;
         end else begin
+            // $4017 write delay. This comes before the register writes so that a $4017
+            // write in the cycle the previous write's delay expires restarts the delay
+            // (the later nonblocking assignment wins) instead of being dropped: the
+            // expiring write still applies its mode and, in 5-step mode, its quarter-
+            // and half-frame clock this cycle, and the new write applies 3 or 4 cycles
+            // on. blargg's 01.len_ctr (test 4) writes $80 twice, 4 cycles apart, and
+            // expects two length clocks; with a delay of 4 the second write landed on
+            // the first one's expiry cycle and was lost.
+            if (r_frame_reset_delay != 3'd0) begin
+                if (r_frame_reset_delay == 3'd1) begin
+                    r_frame_ctrl <= r_frame_pending_ctrl;
+                    r_frame_step <= 3'd0;
+                    r_frame_reset_delay <= 3'd0;
+                end else begin
+                    r_frame_reset_delay <= r_frame_reset_delay - 3'd1;
+                end
+            end
+
             if (i_cpu_wr) begin
                 unique case (i_cpu_reg_adr)                         // CPU register address decoding                    
                     5'h00: r_pulse0_ctrl     <= i_cpu_wdat;         // CPU register 0x00 (pulse 0 control)
@@ -633,16 +651,6 @@ module nes_apu
                     default: begin
                     end
                 endcase
-            end
-
-            if (r_frame_reset_delay != 3'd0) begin
-                if (r_frame_reset_delay == 3'd1) begin
-                    r_frame_ctrl <= r_frame_pending_ctrl;
-                    r_frame_step <= 3'd0;
-                    r_frame_reset_delay <= 3'd0;
-                end else begin
-                    r_frame_reset_delay <= r_frame_reset_delay - 3'd1;
-                end
             end
 
             if (i_dmc_dma_val) begin

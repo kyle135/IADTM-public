@@ -128,7 +128,7 @@ define NES_PRESERVE_GENERATED
 endef
 
 .PHONY: all build clean help \
-	nes_build nes_from_src nes_hello nes_color nes_color_video nes_bounce nes_bounce_video nes_level_a nes_level_a_plus nes_level_b nes_level_c nes_level_c_plus nes_level_d nes_level_d_plus nes_level_e nes_level_f nes_level_g nes_level_h nes_level_i nes_level_j nes_level_k nes_level_l nes_level_m nes_level_n nes_level_o nes_level_p nes_level_p_plus nes_level_q nes_gate_s_check nes_gate_t_check nes_gate_u_check nes_gate_v_check nes_gate_w_check nes_gate_w_state_check nes_gate_w_system_check nes_gate_w_record nes_sim_all nes_public_rom_check nes_gate_u_window_check nes_compat_check nes_trace_parity_check nes_joypad_check nes_oam_check nes_oam_dma_check nes_dmc_dma_check nes_interrupt_check nes_ppu_regs_check nes_ppu_timing_check nes_four_screen_check nes_cart_persistence_check nes_rom nes_ci nes_sim nes_sim_smoke nes_sim_video nes_sprite_check nes_audio_check nes_cart_check nes_mapper1_check nes_mapper2_check nes_mapper3_check nes_mapper7_check nes_mapper4_integrated_check
+	nes_build nes_from_src nes_hello nes_color nes_color_video nes_bounce nes_bounce_video nes_level_a nes_level_a_plus nes_level_b nes_level_c nes_level_c_plus nes_level_d nes_level_d_plus nes_level_e nes_level_f nes_level_g nes_level_h nes_level_i nes_level_j nes_level_k nes_level_l nes_level_m nes_level_n nes_level_o nes_level_p nes_level_p_plus nes_level_q nes_gate_s_check nes_gate_t_check nes_gate_u_check nes_gate_v_check nes_gate_w_check nes_gate_w_state_check nes_gate_w_system_check nes_gate_w_record nes_sim_all nes_public_rom_check nes_public_rom_questa nes_gate_u_window_check nes_compat_check nes_trace_parity_check nes_joypad_check nes_oam_check nes_oam_dma_check nes_dmc_dma_check nes_interrupt_check nes_ppu_regs_check nes_ppu_timing_check nes_four_screen_check nes_cart_persistence_check nes_rom nes_ci nes_sim nes_sim_smoke nes_sim_video nes_sprite_check nes_audio_check nes_cart_check nes_mapper1_check nes_mapper2_check nes_mapper3_check nes_mapper7_check nes_mapper4_integrated_check
 
 nes_dislplay: fpga_display
 
@@ -491,6 +491,52 @@ nes_public_rom_check:
 	"$(NES_PUBLIC_DIR)/obj/Vpublic" +public_rom=$(NES_PUBLIC_PROTOCOL) \
 		+sim_cycles=$$(( $(NES_PUBLIC_FRAMES) * 832000 )) +expected_reset_vector=$$reset_vector \
 		+bmp_file=$(NES_PUBLIC_DIR)/frame.ppm $(NES_PUBLIC_ARGS)
+
+# nes_public_rom_questa: nes_public_rom_check on Questa (QUESTA_HOME, tools.mk),
+# with the same ROM variables; run_gate_x.py --sim questa drives it over the
+# suite. vlog compiles the design in seconds, so there is no per-ROM C++ build.
+# Questa is 4-state: memories start at 0 (NES_QUESTA_VOPTARGS, +initmem+0, as
+# FPGA block RAM powers up and as Verilator models it) and registers start at
+# X, so a missing reset or an undriven net shows instead of reading as 0.
+# The Windows Questa binaries need Windows paths: the generated headers'
+# absolute paths are rewritten, and path-valued NES_PUBLIC_ARGS must already
+# be Windows paths (wslpath -m). The licence comes from Windows' own
+# LM_LICENSE_FILE (WSL's, set for Quartus, is not passed through). Its log is
+# vsim's with the "# " prefix and CRs stripped, so it reads like the Verilator
+# run's; the target fails unless the bench prints PASS.
+NES_PUBLIC_QUESTA_DIR ?= $(IADTM_CONSOLE_DIR)/sw/out/public_questa/$(NES_PUBLIC_NAME)
+NES_QUESTA_VOPTARGS ?= +initmem+0
+nes_public_rom_questa:
+	@set -e; \
+	if [[ "$(QUESTA_AVAILABLE)" == "0" ]]; then \
+		echo "ERROR: QuestaSim not found; set QUESTA_HOME"; exit 2; \
+	fi; \
+	if [[ ! -f "$(NES_PUBLIC_ROM)" ]]; then \
+		echo "ERROR: NES_PUBLIC_ROM='$(NES_PUBLIC_ROM)' not found (python3 $(IADTM_CONSOLE_DIR)/sw/nes_tools/fetch_test_roms.py)"; \
+		exit 2; \
+	fi; \
+	rm -rf "$(NES_PUBLIC_QUESTA_DIR)"; mkdir -p "$(NES_PUBLIC_QUESTA_DIR)"; \
+	python3 $(NES_ROM_GEN) "$(abspath $(NES_PUBLIC_ROM))" --absolute-paths \
+		--output "$(NES_PUBLIC_QUESTA_DIR)/nes_cart_data.svh" --manifest "$(NES_PUBLIC_QUESTA_DIR)/rom_manifest.txt"; \
+	win_dir=$$(wslpath -m "$(NES_PUBLIC_QUESTA_DIR)"); \
+	sed -i "s|$(NES_PUBLIC_QUESTA_DIR)|$$win_dir|g" "$(NES_PUBLIC_QUESTA_DIR)"/*.svh; \
+	"$(VLIB)" "$$win_dir/work" > /dev/null; \
+	if ! "$(VLOG)" -sv -suppress 7061 -work "$$win_dir/work" \
+		+incdir+$$win_dir +incdir+$(call to_win,$(IADTM_CONSOLE_DIR)/hdl) \
+		-y $(call to_win,$(IADTM_CONSOLE_DIR)/hdl) +libext+.sv \
+		$(call to_win_list,$(subst ",,$(NES_PUBLIC_SIM_SRCS))) > "$(NES_PUBLIC_QUESTA_DIR)/vlog.log" 2>&1; then \
+		grep -E '\*\* (Error|Fatal)' "$(NES_PUBLIC_QUESTA_DIR)/vlog.log" | head -n 20; \
+		echo "FAIL: build of $(NES_PUBLIC_NAME)"; \
+		exit 1; \
+	fi; \
+	reset_vector=$$(sed -n 's/^reset_vector=0x//p' "$(NES_PUBLIC_QUESTA_DIR)/rom_manifest.txt" | head -n1); \
+	"$(VSIM)" -c -lib "$$win_dir/work" $(if $(strip $(NES_QUESTA_VOPTARGS)),-voptargs="$(NES_QUESTA_VOPTARGS)") \
+		nes_fpga_rom_tb +public_rom=$(NES_PUBLIC_PROTOCOL) \
+		+sim_cycles=$$(( $(NES_PUBLIC_FRAMES) * 832000 )) +expected_reset_vector=$$reset_vector \
+		+bmp_file=$$win_dir/frame.ppm $(NES_PUBLIC_ARGS) \
+		-do "onerror {quit -f}; run -all; quit -f" < /dev/null 2>&1 \
+		| tr -d '\r' | sed 's/^# //' | tee "$(NES_PUBLIC_QUESTA_DIR)/vsim.log"; \
+	grep -q '^PASS: public ROM' "$(NES_PUBLIC_QUESTA_DIR)/vsim.log"
 
 # nes_gate_w_record: (re)generate the Gate W golden state trace + manifest
 # (frame CRC32, NMI/IRQ edge counts) from the deterministic smoke ROM. Run

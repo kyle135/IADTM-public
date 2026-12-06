@@ -7,6 +7,13 @@ name: nes_ci_gate
 # cached, plus Ubuntu's cc65 and Python 3. The ROM fixtures are assembled from
 # source by cc65; the check targets restore the tracked generated headers, and
 # a step fails if any tracked file changed.
+#
+# nes-gate-x runs the Gate X public test ROMs alongside: fetch_test_roms.py
+# downloads the ROMs in gate_x_roms.tsv from a pinned commit of the
+# nes-test-roms mirror and checks each SHA-256 (they are cached, never
+# committed), and run_gate_x.py fails if any ROM's result differs from
+# gate_x_known_failures.tsv in either direction (a new failure, or a listed
+# failure that now passes).
 
 on:
   workflow_dispatch:
@@ -90,4 +97,72 @@ jobs:
           path: |
             iadtm_ip/units/consoles/nes/sw/out/sim_all/*.log
             iadtm_ip/units/consoles/nes/*.log
+          if-no-files-found: warn
+
+  nes-gate-x:
+    runs-on: ubuntu-latest
+    # 87 ROMs, each its own Verilator build: about 57 CPU-minutes, of which
+    # instr_test-v5/official_only alone simulates for about 9 minutes.
+    timeout-minutes: 90
+    env:
+      VERILATOR_VERSION: v5.052
+      VERILATOR_ROOT_DIR: /home/runner/verilator
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Install dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y python3 git make autoconf g++ flex bison \
+            help2man perl libfl2 libfl-dev zlib1g zlib1g-dev ccache
+
+      - name: Cache Verilator
+        id: verilator-cache
+        uses: actions/cache@v4
+        with:
+          path: ${{ env.VERILATOR_ROOT_DIR }}
+          key: verilator-${{ env.VERILATOR_VERSION }}-${{ runner.os }}-ubuntu-latest
+
+      - name: Build Verilator
+        if: steps.verilator-cache.outputs.cache-hit != 'true'
+        run: |
+          git clone --depth 1 --branch "$VERILATOR_VERSION" https://github.com/verilator/verilator.git /tmp/verilator-src
+          cd /tmp/verilator-src
+          autoconf
+          ./configure --prefix="$VERILATOR_ROOT_DIR"
+          make -j"$(nproc)"
+          make install
+
+      - name: Put Verilator on PATH
+        run: |
+          echo "$VERILATOR_ROOT_DIR/bin" >> "$GITHUB_PATH"
+          "$VERILATOR_ROOT_DIR/bin/verilator" --version
+
+      - name: Cache test ROMs
+        uses: actions/cache@v4
+        with:
+          path: iadtm_ip/units/consoles/nes/sw/test_roms
+          key: nes-test-roms-${{ hashFiles('iadtm_ip/units/consoles/nes/sw/nes_tools/gate_x_roms.tsv') }}
+
+      - name: Fetch test ROMs (pinned commit, SHA-256 checked)
+        run: python3 iadtm_ip/units/consoles/nes/sw/nes_tools/fetch_test_roms.py
+
+      - name: Gate X public test ROMs
+        run: python3 iadtm_ip/units/consoles/nes/sw/nes_tools/run_gate_x.py -j "$(nproc)"
+
+      - name: Tracked files unchanged
+        run: |
+          git status --short --untracked-files=no
+          test -z "$(git status --porcelain --untracked-files=no)"
+
+      - name: Upload Gate X results
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: nes-gate-x-logs
+          path: |
+            iadtm_ip/units/consoles/nes/sw/out/public/gate_x_results.tsv
+            iadtm_ip/units/consoles/nes/sw/out/public/*/run.log
+            iadtm_ip/units/consoles/nes/sw/out/public/*/build.log
           if-no-files-found: warn

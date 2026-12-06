@@ -1091,6 +1091,13 @@ module nes_vga_bg_test #(
     // buffer is single-ported in time -- evaluation starts only after the visible window
     // closes, and the results are consumed by the pixel path on the following line.
     always_ff @(posedge i_pix_clk) begin
+        // PPUSTATUS sprite overflow clears at the pre-render line, with sprite 0 hit
+        // (the same point r_sprite0_hit_status clears). It used to have no reset and no
+        // clear: once a scanline overflowed it stayed set for good (and was X from power-
+        // on in a 4-state simulator, which is how Questa found it).
+        if (!i_rst_n || ((r_v == 10'(V_TOTAL - 3)) && (r_h == 10'd0)))
+            r_sprite_overflow_status <= 1'b0;
+
         if (!i_rst_n) begin
             r_sec_cnt      <= 4'd0;
             r_sec_overflow <= 1'b0;

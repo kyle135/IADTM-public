@@ -13,10 +13,11 @@ create_generated_clock -name nes_sys -source [get_pins u_nes/r_sys_clk_div_reg/C
     [get_pins u_nes/r_sys_clk_div_reg/Q]
 create_generated_clock -name nes_pix -source [get_pins r_pix_div_reg/C] -divide_by 2 \
     [get_pins r_pix_div_reg/Q]
-## The CPU clock: a register on the system clock, high for one PPU dot (4 or 5 system
-## clocks) every three dots (13 or 14 system clocks). Modelled at its shortest: high 4,
-## period 13 system clocks (edges 1, 9 and 27 of the system clock's edges).
-create_generated_clock -name nes_cpu -source [get_pins u_nes/r_cpu_clk_reg/C] -edges {1 9 27} \
+## The CPU clock: a register on the system clock's falling edge, high for one PPU dot
+## (4 or 5 system clocks) every three dots (13 or 14 system clocks). Modelled at its
+## shortest: high 4, period 13 system clocks (edges 2, 10 and 28 of the system clock's
+## edges; falling-edge register, so one edge after the rising-edge 1, 9 and 27).
+create_generated_clock -name nes_cpu -source [get_pins u_nes/r_cpu_clk_reg/C] -edges {2 10 28} \
     [get_pins u_nes/r_cpu_clk_reg/Q]
 
 ## LEDs LD0-LD7 (bank 33)

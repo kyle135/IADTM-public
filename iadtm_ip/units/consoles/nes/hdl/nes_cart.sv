@@ -183,6 +183,12 @@ module nes_cart #(
             assign w_mmc5_rdat = 8'h00;
         end
         if (MAPPER_NUM == 0) begin : g_mapper0
+            // MMC3 outputs not driven by this mapper: tied off (undriven, they were Z, i.e.
+            // X downstream in a 4-state simulator, and 0 only by Verilator/synthesis default).
+            assign w_mapper4_active = 1'b0;
+            assign w_mapper4_chr_bank0 = 5'd0;
+            assign w_mapper4_chr_bank1 = 5'd0;
+            assign w_mapper4_mirror_mode = 2'b00;
             assign w_chr_bank0 = 5'd0;
             assign w_chr_bank1 = 5'd0;
             assign w_mirror_mode = 2'b00;
@@ -213,6 +219,12 @@ module nes_cart #(
                 .i_cpu_wdat    ( i_cpu_wdat           ), // [ 8] CPU write data
                 .o_cpu_prg_rdat( w_prg_rdat           ) `NES_EXT_PRG_CONN);// [ 8] CPU read data from PRG ROM/RAM
         end else if (MAPPER_NUM == 1) begin : g_mapper1
+            // MMC3 outputs not driven by this mapper: tied off (undriven, they were Z, i.e.
+            // X downstream in a 4-state simulator, and 0 only by Verilator/synthesis default).
+            assign w_mapper4_active = 1'b0;
+            assign w_mapper4_chr_bank0 = 5'd0;
+            assign w_mapper4_chr_bank1 = 5'd0;
+            assign w_mapper4_mirror_mode = 2'b00;
             nes_mapper1 u_mapper
             (
                 .i_clk         (i_clk),
@@ -237,6 +249,12 @@ module nes_cart #(
             assign w_mapper4_chr_bank5_1k = 8'd0;
             assign w_mapper4_chr_2k_mode = 1'b0;
         end else if (MAPPER_NUM == 2) begin : g_mapper2
+            // MMC3 outputs not driven by this mapper: tied off (undriven, they were Z, i.e.
+            // X downstream in a 4-state simulator, and 0 only by Verilator/synthesis default).
+            assign w_mapper4_active = 1'b0;
+            assign w_mapper4_chr_bank0 = 5'd0;
+            assign w_mapper4_chr_bank1 = 5'd0;
+            assign w_mapper4_mirror_mode = 2'b00;
             assign w_chr_bank0 = 5'd0;
             assign w_chr_bank1 = 5'd0;
             assign w_mirror_mode = 2'b00;
@@ -268,6 +286,19 @@ module nes_cart #(
                 .i_cpu_wdat    ( i_cpu_wdat           ), // [ 8] CPU write data
                 .o_cpu_prg_rdat( w_prg_rdat           ) `NES_EXT_PRG_CONN);// [ 8] CPU read data from PRG ROM/RAM
         end else if (MAPPER_NUM == 3) begin : g_mapper3
+            // MMC3 outputs not driven by this mapper: tied off (undriven, they were Z, i.e.
+            // X downstream in a 4-state simulator, and 0 only by Verilator/synthesis default).
+            assign w_mapper4_active = 1'b0;
+            assign w_mapper4_chr_bank0 = 5'd0;
+            assign w_mapper4_chr_bank1 = 5'd0;
+            assign w_mapper4_mirror_mode = 2'b00;
+            assign w_mapper4_chr_2k_mode = 1'b0;
+            assign w_mapper4_chr_bank0_2k = 8'd0;
+            assign w_mapper4_chr_bank1_2k = 8'd0;
+            assign w_mapper4_chr_bank2_1k = 8'd0;
+            assign w_mapper4_chr_bank3_1k = 8'd0;
+            assign w_mapper4_chr_bank4_1k = 8'd0;
+            assign w_mapper4_chr_bank5_1k = 8'd0;
             assign w_chr_bank0 = 5'd0;
             assign w_chr_bank1 = 5'd0;
             assign w_mirror_mode = 2'b00;
@@ -311,6 +342,12 @@ module nes_cart #(
             assign w_mapper3_chr_bank = 5'd0;
             assign w_mapper3_active = 1'b0;
         end else if (MAPPER_NUM == 7) begin : g_mapper7
+            // MMC3 outputs not driven by this mapper: tied off (undriven, they were Z, i.e.
+            // X downstream in a 4-state simulator, and 0 only by Verilator/synthesis default).
+            assign w_mapper4_active = 1'b0;
+            assign w_mapper4_chr_bank0 = 5'd0;
+            assign w_mapper4_chr_bank1 = 5'd0;
+            assign w_mapper4_mirror_mode = 2'b00;
             nes_mapper7 u_mapper (
                 .i_clk(i_clk),
                 .i_rst_n(i_rst_n),
@@ -334,6 +371,11 @@ module nes_cart #(
             assign w_mapper4_chr_bank5_1k = 8'd0;
             assign w_mapper4_chr_2k_mode = 1'b0;
         end else if (MAPPER_NUM == 5) begin : g_mapper5
+            // MMC3 outputs not driven by this mapper: tied off (undriven, they were Z, i.e.
+            // X downstream in a 4-state simulator, and 0 only by Verilator/synthesis default).
+            assign w_mapper4_chr_bank0 = 5'd0;
+            assign w_mapper4_chr_bank1 = 5'd0;
+            assign w_mapper4_mirror_mode = 2'b00;
             nes_mapper5 u_mapper (
                 .i_clk          ( i_clk           ),
                 .i_rst_n        ( i_rst_n         ),

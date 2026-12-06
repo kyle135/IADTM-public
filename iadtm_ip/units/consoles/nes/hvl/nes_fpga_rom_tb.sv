@@ -282,11 +282,15 @@ module nes_fpga_rom_tb;
     string       record_event_trace_path;
     bit          event_trace_compare;
     bit          event_trace_record;
+    bit          public_enabled;               // Gate X public-ROM mode (declared before GATE_W_EVENT_TRACE uses it)
     integer      event_trace_fd;
     int          event_trace_count;
     reg [15:0]   event_trace_min_adr;
-    reg [31:0]   event_cpu_cycle;
-    reg [31:0]   event_fetch_count;
+    // Start at zero: GATE_W_EVENT_TRACE clears these only on a CPU clock edge during
+    // reset, and the CPU clock is held low through the bench's 20-cycle power-on reset,
+    // so a 4-state simulator would otherwise count from X.
+    reg [31:0]   event_cpu_cycle   = 32'd0;
+    reg [31:0]   event_fetch_count = 32'd0;
     reg [63:0]   event_prev_state;
     bit          event_prev_valid;
     reg [7:0]    event_last_read [0:63];
@@ -508,8 +512,8 @@ module nes_fpga_rom_tb;
     // I flag set and PPUCTRL bit 7 clear, which is how these shells stop; a
     // JMP-to-self that waits for an interrupt does not count. Every run
     // prints all the evidence (status, text, $F8, screen) whatever PROTOCOL
-    // is, so a log shows what the ROM reported.
-    bit          public_enabled;
+    // is, so a log shows what the ROM reported. public_enabled is declared with
+    // the event-trace state above.
     string       public_protocol;
     reg  [7:0]   blargg_sig [0:2];
     reg  [7:0]   blargg_status;
@@ -610,9 +614,14 @@ module nes_fpga_rom_tb;
             "screen":  passed = (reason == "final loop") && contains(upper(screen), "PASSED") &&
                                 !contains(upper(screen), "FAIL");
             "code01":  passed = (reason == "final loop") && contains(screen, "$01");
+            // nestest writes an error code to $02/$03 only on a failure; the official
+            // section never writes them otherwise, so unwritten (X in a 4-state
+            // simulator, power-on garbage on a console) counts as no error.
             "nestest": passed = (reason == "nestest log end") && (nestest_first_cycle_mismatch < 0) &&
-                                (dut.u_nes_cpu_map.u_cpu_ram.mem[11'h002] == 8'h00) &&
-                                (dut.u_nes_cpu_map.u_cpu_ram.mem[11'h003] == 8'h00);
+                                ((dut.u_nes_cpu_map.u_cpu_ram.mem[11'h002] === 8'h00) ||
+                                 $isunknown(dut.u_nes_cpu_map.u_cpu_ram.mem[11'h002])) &&
+                                ((dut.u_nes_cpu_map.u_cpu_ram.mem[11'h003] === 8'h00) ||
+                                 $isunknown(dut.u_nes_cpu_map.u_cpu_ram.mem[11'h003]));
             default:   passed = 1'b0;
         endcase
         if (public_protocol == "nestest")
@@ -890,7 +899,11 @@ module nes_fpga_rom_tb;
         repeat (20) @(posedge clk);
         rst_n = 1'b1;
 
-        repeat (sim_cycles) @(posedge clk);
+        // Not repeat (sim_cycles): Verilator truncates a repeat count to 32 bits, so a
+        // budget above 2^31 cycles (instr_test-v5/official_only: 3000 frames) went
+        // negative and the run ended at once.
+        for (longint cycle = 0; cycle < sim_cycles; cycle++)
+            @(posedge clk);
 
         if (public_enabled)
             public_report("timeout");

@@ -92,7 +92,8 @@ module nes
     reg         r_sys_clk_div = 1'b0;   // Board clock / 2: the 25 MHz system clock (PPU timing, VGA)
     reg  [ 1:0] r_rst_n_sync  = 2'b00;  // System-clock reset synchronizer (active low)
     reg  [ 1:0] r_ppu_dot_phase = 2'd0; // PPU dots since the last CPU clock edge (0-2)
-    reg         r_cpu_clk     = 1'b0;   // CPU clock: one rising edge per three PPU dots
+    reg         r_cpu_clk_pre = 1'b0;   // CPU clock waveform on the system clock's rising edge
+    reg         r_cpu_clk     = 1'b0;   // CPU clock: r_cpu_clk_pre on the falling edge (one rising edge per three PPU dots)
     reg  [ 1:0] r_cpu_rst_cnt = 2'd0;   // CPU clock edges seen since system reset released
     reg  [24:0] r_heartbeat   = 25'd0;  // Free-running counter to indicate system heartbeat (for LED blinking)
     // Global signals                   //-----------------------------------------------
@@ -224,18 +225,32 @@ module nes
     // renderer stay on w_sys_clk. The CPU side reads the PPU's levels (vblank,
     // A12, sprite flags) and the renderer sees each CPU write strobe for a
     // whole CPU cycle, writing the same address and data on each system clock.
+    //
+    // r_cpu_clk_pre is that waveform on the system clock's rising edge, the edge
+    // on which the PPU timing (vblank, dot, A12) also changes; r_cpu_clk copies it
+    // on the falling edge, half a system clock later. A CPU edge therefore never
+    // coincides with a PPU-side change: the CPU side samples PPU signals settled
+    // since the rising edge, and its own outputs change mid-cycle and are taken by
+    // the PPU side on the next rising edge, as before. With the CPU clock on the
+    // rising edge, CPU-side flops sampled PPU signals as they changed: Verilator
+    // took the new value and Questa the old (vblank at scanline 241 dot 1, so
+    // apu_reset/4017_written synced a frame apart), and on an FPGA it is a hold
+    // race between two clock-to-out paths.
     always_ff @(posedge w_sys_clk) begin
         if (!w_sys_rst_n) begin
             r_ppu_dot_phase <= 2'd0;
-            r_cpu_clk       <= 1'b0;
+            r_cpu_clk_pre   <= 1'b0;
             r_cpu_rst_cnt   <= 2'd0;
         end else if (w_ppu_tick) begin
             r_ppu_dot_phase <= (r_ppu_dot_phase == 2'd2) ? 2'd0 : r_ppu_dot_phase + 2'd1;
-            r_cpu_clk       <= (r_ppu_dot_phase == 2'd2);
+            r_cpu_clk_pre   <= (r_ppu_dot_phase == 2'd2);
             if ((r_ppu_dot_phase == 2'd2) && (r_cpu_rst_cnt != 2'd3))
                 r_cpu_rst_cnt <= r_cpu_rst_cnt + 2'd1;
         end
     end
+
+    always_ff @(negedge w_sys_clk)
+        r_cpu_clk <= r_cpu_clk_pre;
 
     nes_2c02_timing u_nes_2c02_timing
     (

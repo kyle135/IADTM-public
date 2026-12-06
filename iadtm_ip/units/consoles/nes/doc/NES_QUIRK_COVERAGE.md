@@ -11,8 +11,11 @@ nes_sim_all` and `make -C iadtm_ip/units/consoles/nes verilator_all
 nes_mapper4_check`. All of them last passed on 2026-11-28 on DESKTOP-AEVN4QH
 with Verilator 5.052: `nes_sim_all` at `7c979439`, the unit targets at
 `04285920` (no NES RTL or bench changed between the two). CI (`.github/workflows/nes_ci_gate.yml`)
-runs the same targets from a clean checkout. No public ROM has been run yet,
-so the Public ROM column lists planned evidence.
+runs the same targets from a clean checkout, and since 2026-12-06 its `nes-gate-x`
+job runs the Gate X public ROMs. Each ROM's current result is in
+`sw/nes_tools/gate_x_known_failures.tsv` (a listed ROM fails, an unlisted one passes:
+30 of 87 on 2026-12-06); the Public ROM column below still names the planned evidence
+per row, and its statuses have not yet been revised against those results.
 
 Status values:
 

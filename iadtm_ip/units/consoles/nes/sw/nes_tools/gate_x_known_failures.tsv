@@ -1,8 +1,10 @@
 # Gate X ROMs that fail today, each with the issue that owns it and the area. run_gate_x.py
 # fails if a ROM fails without a line here or passes with one, so this list is the open Gate X
 # work. First full run: 2026-11-28, 24 of 86 pass; after the BUG-064 cycle-count fixes, 27.
+# 2026-12-06, 30 of 87 pass (Verilator 5.052, cross-checked on Questa 2021.1): official_only
+# had never run (the bench truncated its 3000-frame budget to 32 bits), cpu_dummy_writes_oam
+# and 04-nmi_control already passed, and 01.len_ctr passes with the $4017 write-delay fix.
 # path	issue	area
-instr_test-v5/official_only.nes	BUG-064	CPU cycle counts, dummy accesses and flags
 instr_misc/rom_singles/03-dummy_reads.nes	BUG-064	CPU cycle counts, dummy accesses and flags
 cpu_interrupts_v2/rom_singles/2-nmi_and_brk.nes	BUG-064	CPU interrupt polling and hijacking
 instr_misc/rom_singles/04-dummy_reads_apu.nes	BUG-064	CPU cycle counts, dummy accesses and flags
@@ -15,9 +17,7 @@ branch_timing_tests/1.Branch_Basics.nes	BUG-064	CPU cycle counts, dummy accesses
 branch_timing_tests/2.Backward_Branch.nes	BUG-064	CPU cycle counts, dummy accesses and flags
 branch_timing_tests/3.Forward_Branch.nes	BUG-064	CPU cycle counts, dummy accesses and flags
 instr_timing/rom_singles/1-instr_timing.nes	BUG-064	CPU cycle counts, dummy accesses and flags
-cpu_dummy_writes/cpu_dummy_writes_oam.nes	BUG-064	CPU cycle counts, dummy accesses and flags
 ppu_vbl_nmi/rom_singles/01-vbl_basics.nes	VER-032	PPU vblank/NMI timing and even/odd frames
-ppu_vbl_nmi/rom_singles/04-nmi_control.nes	VER-032	PPU vblank/NMI timing and even/odd frames
 ppu_vbl_nmi/rom_singles/02-vbl_set_time.nes	VER-032	PPU vblank/NMI timing and even/odd frames
 ppu_vbl_nmi/rom_singles/03-vbl_clear_time.nes	VER-032	PPU vblank/NMI timing and even/odd frames
 ppu_vbl_nmi/rom_singles/05-nmi_timing.nes	VER-032	PPU vblank/NMI timing and even/odd frames
