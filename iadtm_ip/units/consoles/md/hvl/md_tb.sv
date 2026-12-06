@@ -1,7 +1,10 @@
 //---------------------------------------------------------------------------------------
 //  System bench for md (Gate 1). The 68000, at MCLK/7 on md_clkgen's enable, boots
 //  sw/md_gate1.s from the cartridge model (+ROM=<hex> loads another image) against
-//  stand-in devices for the regions of later gates. The program checks the map from
+//  stand-in devices for the regions of later gates. The I/O region is md_io inside
+//  md (Gate 2): the bench checks its decode and timing (no device select, no wait)
+//  and the program checks its data. No controller is attached and no interrupt
+//  source is enabled; md_gate2_tb covers those. The program checks the map from
 //  software and reports through a bench port in unmapped space ($BFFFF0 test id,
 //  $BFFFF2 ready delays, $BFFFF4 fail). Independently, a monitor checks every bus cycle
 //  against md_map_ref.svh at each bus state (each enabled MCLK edge): region code,
@@ -80,11 +83,13 @@ module md_tb;
         .o_dev_adr     ( dev_adr    ), .o_dev_be      ( dev_be    ), .o_dev_dat ( dev_dat ),
         .i_dev_ready   ( dev_ready  ),
         .i_z80_dat     ( stub_dat(R_Z80,  dev_adr) ),
-        .i_io_dat      ( stub_dat(R_IO,   dev_adr) ),
         .i_ctrl_dat    ( stub_dat(R_CTRL, dev_adr) ),
         .i_time_dat    ( stub_dat(R_TIME, dev_adr) ),
         .i_vdp_dat     ( stub_dat(R_VDP,  dev_adr) ),
-        .i_ipl_n       ( 3'b111     ),
+        .i_vint        ( 1'b0       ), .i_hint        ( 1'b0      ), .i_ie ( 3'b000 ),
+        .i_pad1_type   ( 2'd0       ), .i_pad1        ( 12'h000   ),
+        .i_pad2_type   ( 2'd0       ), .i_pad2        ( 12'h000   ), .i_th ( 3'b111 ),
+        .o_mon_ipl_n   (            ),
         .o_mon_as_n    ( as_n       ), .o_mon_rd_wr_n ( rd_wr_n   ),
         .o_mon_uds_n   ( uds_n      ), .o_mon_lds_n   ( lds_n     ),
         .o_mon_adr     ( adr        ), .o_mon_fc      ( fc        ), .o_mon_dat ( dat ),
@@ -157,6 +162,7 @@ module md_tb;
             if (len == 0 && ce_68k) begin
                 c_adr = {adr, 1'b0}; c_fc = fc; c_rd = rd_wr_n;
                 e = ref_decode(c_adr);
+                if (e.region == R_IO) e.sel = 5'd0;     // Inside md, never waits
                 c_be = 2'b00; c_rdp = 0; c_wrp = 0; c_cart_wr = 0; c_cart_rd = 0;
                 c_sel_ok = 1; c_adr_ok = 1; c_reg_ok = 1;
                 c_cd = cart_delay; c_dd = dev_delay;
@@ -242,7 +248,7 @@ module md_tb;
                 check(c_be != 0, "sys_wram_byte_word", {where, ": no data strobe"});
                 check((c_dat & mask) === (want & mask), "sys_wram_byte_word",
                       $sformatf("%s: read %h, want %h (lanes %b)", where, c_dat, want, c_be));
-            end else begin
+            end else if (e.region != R_IO) begin
                 want = (e.region == R_CART) ? u_rom.r_mem[e.off >> 1] : stub_dat(e.region, e.dadr);
                 check((c_dat & mask) === (want & mask), "sys_decode",
                       $sformatf("%s: read %h, want %h", where, c_dat, want));

@@ -5,16 +5,21 @@
 //  File:        md.sv
 //  Module:      md
 //  Description:
-//      Mega Drive / Genesis system board (Gate 1): md_clkgen's enables, the mot_68000
-//      at MCLK/7 on its clock enable, md_cpu_map's decode and /DTACK, and the 64 KiB
-//      work RAM. The cartridge is a synchronous read port with a ready input, and the
-//      devices of later gates (Z80 space, I/O, BUSREQ/RESET, /TIME, VDP) are ports a
+//      Mega Drive / Genesis system board (Gates 1-2): md_clkgen's enables, the
+//      mot_68000 at MCLK/7 on its clock enable, md_cpu_map's decode and /DTACK, the
+//      64 KiB work RAM, md_io (version register and controller ports) and md_irq (the
+//      interrupt encoder). The cartridge is a synchronous read port with a ready input,
+//      and the devices of later gates (Z80 space, BUSREQ/RESET, /TIME, VDP) are ports a
 //      bench stands in for. The 68000 boots from the cartridge: there is no BIOS and
 //      no TMSS, as on an early model 1.
 //
-//      i_ipl_n is /IPL until Gate 2 gives the board its interrupt sources. /BERR and
-//      bus arbitration are idle (Gate 3 adds the Z80's use of the 68000 bus, Gate 7 the
-//      VDP's DMA).
+//      The I/O region is served inside md: it never waits, and the device port's
+//      select bit for it (bit 1) stays low. Until the VDP (Gate 4), the V- and
+//      H-interrupt requests and the three interrupt enables are ports; the TH
+//      interrupt comes from md_io. md_irq's acknowledge is a one-clock pulse at the
+//      first bus state of each interrupt acknowledge cycle, with the level on A3-A1.
+//      /BERR and bus arbitration are idle (Gate 3 adds the Z80's use of the 68000 bus,
+//      Gate 7 the VDP's DMA).
 //
 //      Resets: i_rst_n is the board reset; everything but the work RAM takes it, and
 //      the work RAM keeps its contents.
@@ -26,7 +31,9 @@ module md
 #(  //------------------------------------------//---------------------------------------
     // Parameters                               // Descriptions
     //------------------------------------------//---------------------------------------
-    parameter integer MASTER_HZ = 53693175      // Master clock in Hz (NTSC)
+    parameter integer     MASTER_HZ    = 53693175, // Master clock in Hz (NTSC)
+    parameter logic [7:0] VERSION      = 8'hA0, // Version register: export, NTSC
+    parameter integer     PAD_TIMEOUT  = 80540  // 6-button timeout in MCLK (1.5 ms)
 )  (//------------------------------------------//---------------------------------------
     // Clocks and resets                        // Descriptions
     //------------------------------------------//---------------------------------------
@@ -50,7 +57,7 @@ module md
     //------------------------------------------//---------------------------------------
     // Devices of later gates                   // Descriptions
     //------------------------------------------//---------------------------------------
-    output logic [ 4:0]   o_dev_sel,            // One-hot {VDP, TIME, CTRL, IO, Z80}
+    output logic [ 4:0]   o_dev_sel,            // One-hot {VDP, TIME, CTRL, 0, Z80}
     output logic          o_dev_rd,             // Read pulse
     output logic          o_dev_wr,             // Write pulse
     output logic [15:1]   o_dev_adr,            // Word offset within the device
@@ -58,14 +65,23 @@ module md
     output logic [15:0]   o_dev_dat,            // Write data (also the cartridge's)
     input  wire           i_dev_ready,          // The selected device can finish
     input  wire  [15:0]   i_z80_dat,            // Z80 space read data
-    input  wire  [15:0]   i_io_dat,             // I/O read data
     input  wire  [15:0]   i_ctrl_dat,           // BUSREQ/RESET read data
     input  wire  [15:0]   i_time_dat,           // /TIME read data
     input  wire  [15:0]   i_vdp_dat,            // VDP read data
     //------------------------------------------//---------------------------------------
     // Interrupts                               // Descriptions
     //------------------------------------------//---------------------------------------
-    input  wire  [ 2:0]   i_ipl_n,              // /IPL2-0 (Gate 2 makes these internal)
+    input  wire           i_vint,               // V-interrupt request (pulse; VDP stand-in)
+    input  wire           i_hint,               // H-interrupt request (pulse; VDP stand-in)
+    input  wire  [ 2:0]   i_ie,                 // Enables {IE2 ext, IE1 H, IE0 V} (stand-in)
+    //------------------------------------------//---------------------------------------
+    // Controllers                              // Descriptions
+    //------------------------------------------//---------------------------------------
+    input  wire  [ 1:0]   i_pad1_type,          // Port 1: 0 none, 1 3-button, 2 6-button
+    input  wire  [11:0]   i_pad1,               // {MODE,X,Y,Z,START,A,C,B,R,L,D,U}, high = pressed
+    input  wire  [ 1:0]   i_pad2_type,          // Port 2: as port 1
+    input  wire  [11:0]   i_pad2,               // Port 2 buttons
+    input  wire  [ 2:0]   i_th,                 // TH driven by a device per port (1 = idle)
     //------------------------------------------//---------------------------------------
     // Bus monitor                              // Descriptions
     //------------------------------------------//---------------------------------------
@@ -78,6 +94,7 @@ module md
     output logic [15:0]   o_mon_dat,            // Resolved data bus
     output logic          o_mon_dtack_n,        // /DTACK
     output logic [ 3:0]   o_mon_region,         // md_cpu_map region code
+    output logic [ 2:0]   o_mon_ipl_n,          // /IPL2-0 from md_irq
     output logic          o_halted              // The 68000 halted (double bus fault)
 );
 
@@ -109,6 +126,17 @@ module md
     wire          w_wram_wr;                    // Write pulse
     wire  [15:0]  w_wram_dat;                   // Registered read data
     wire  [ 1:0]  w_be;                         // Byte enables
+    // Devices
+    wire  [ 4:0]  w_dev_sel;                    // md_cpu_map's select, I/O included
+    wire          w_dev_rd;                     // Read pulse
+    wire          w_dev_wr;                     // Write pulse
+    wire          w_io_sel;                     // The I/O region
+    wire  [15:0]  w_io_dat;                     // md_io read data
+    wire          w_ext_int;                    // TH interrupt pulse
+    // Interrupts
+    wire  [ 2:0]  w_ipl_n;                      // /IPL2-0
+    wire          w_iack;                       // Acknowledge pulse
+    logic         r_iack_q;                     // Last bus state was an acknowledge
 
     //-----------------------------------------------------------------------------------
     // Continuous assignments
@@ -116,6 +144,12 @@ module md
     assign w_dat          = w_map_oe ? w_map_dat : 16'hzzzz;
     assign o_ce_68k       = w_ce_68k;
     assign o_dev_be       = w_be;
+    assign w_io_sel       = w_dev_sel[1];
+    assign o_dev_sel      = w_dev_sel & 5'b11101;
+    assign o_dev_rd       = w_dev_rd && !w_io_sel;
+    assign o_dev_wr       = w_dev_wr && !w_io_sel;
+    assign w_iack         = w_ce_68k && (o_mon_region == 4'd9) && !r_iack_q;
+    assign o_mon_ipl_n    = w_ipl_n;
     assign o_dev_dat      = w_dat;
     assign o_halted       = !w_halt_n;
     assign o_mon_as_n     = w_as_n;
@@ -169,7 +203,7 @@ module md
         .o_adr              ( w_adr             ), // [O][23] A23-A1
         .t_dat              ( w_dat             ), // [IO][16] D15-D0
         .o_fc               ( w_fc              ), // [O][3]  FC2-FC0
-        .i_ipl_n            ( i_ipl_n           ), // [I][3]  /IPL2-0
+        .i_ipl_n            ( w_ipl_n           ), // [I][3]  /IPL2-0 from md_irq
         .i_berr_n           ( 1'b1              ), // [I][1]  Every cycle gets /DTACK
         .t_halt_n           ( w_halt_n          ), // [IO][1] /HALT
         .i_br_n             ( 1'b1              ), // [I][1]  No other bus master
@@ -217,14 +251,14 @@ module md
         //-----------------------------------------//------------------------------------
         // Devices                                 //
         //-----------------------------------------//------------------------------------
-        .o_dev_sel          ( o_dev_sel         ), // [O][5]  Device select
-        .o_dev_rd           ( o_dev_rd          ), // [O][1]  Read pulse
-        .o_dev_wr           ( o_dev_wr          ), // [O][1]  Write pulse
+        .o_dev_sel          ( w_dev_sel         ), // [O][5]  Device select
+        .o_dev_rd           ( w_dev_rd          ), // [O][1]  Read pulse
+        .o_dev_wr           ( w_dev_wr          ), // [O][1]  Write pulse
         .o_dev_adr          ( o_dev_adr         ), // [O][15] Device offset
         .o_be               ( w_be              ), // [O][2]  Byte enables
-        .i_dev_ready        ( i_dev_ready       ), // [I][1]  Device ready
+        .i_dev_ready        ( w_io_sel || i_dev_ready ), // [I][1]  I/O never waits
         .i_z80_dat          ( i_z80_dat         ), // [I][16] Z80 space data
-        .i_io_dat           ( i_io_dat          ), // [I][16] I/O data
+        .i_io_dat           ( w_io_dat          ), // [I][16] I/O data
         .i_ctrl_dat         ( i_ctrl_dat        ), // [I][16] BUSREQ/RESET data
         .i_time_dat         ( i_time_dat        ), // [I][16] /TIME data
         .i_vdp_dat          ( i_vdp_dat         )); // [I][16] VDP data
@@ -256,6 +290,58 @@ module md
         .i_einj_mask        ( 16'h0000          ), // [I][16] Unused (INJECT_PORT = 0)
         .o_rdat             ( w_wram_dat        )); // [O][16] Read data
     /* verilator lint_on PINCONNECTEMPTY */
+
+    md_io
+    #(  //-----------------------------------------//------------------------------------
+        // Parameters                              // Descriptions
+        //-----------------------------------------//------------------------------------
+        .VERSION            ( VERSION           ), // Version register
+        .TIMEOUT_MCLK       ( PAD_TIMEOUT       )) // 6-button timeout
+    u_md_io                                        //------------------------------------
+    (   //-----------------------------------------//------------------------------------
+        // Ports                                   // Direction, width, description
+        //-----------------------------------------//------------------------------------
+        .i_clk              ( i_clk             ), // [I][1]  Master clock
+        .i_rst_n            ( i_rst_n           ), // [I][1]  Reset, active-low
+        .i_wr               ( w_dev_wr && w_io_sel ), // [I][1]  Write pulse
+        .i_adr              ( o_dev_adr[4:1]    ), // [I][4]  Register, A4-A1
+        .i_be               ( w_be              ), // [I][2]  Byte enables
+        .i_dat              ( w_dat             ), // [I][16] Data bus
+        .o_dat              ( w_io_dat          ), // [O][16] Read data
+        .i_pad1_type        ( i_pad1_type       ), // [I][2]  Port 1 controller
+        .i_pad1             ( i_pad1            ), // [I][12] Port 1 buttons
+        .i_pad2_type        ( i_pad2_type       ), // [I][2]  Port 2 controller
+        .i_pad2             ( i_pad2            ), // [I][12] Port 2 buttons
+        .i_th               ( i_th              ), // [I][3]  TH from devices
+        .o_ext_int          ( w_ext_int         )); // [O][1]  TH interrupt
+
+    /* verilator lint_off PINCONNECTEMPTY */
+    md_irq u_md_irq                                //------------------------------------
+    (   //-----------------------------------------//------------------------------------
+        // Ports                                   // Direction, width, description
+        //-----------------------------------------//------------------------------------
+        .i_clk              ( i_clk             ), // [I][1]  Master clock
+        .i_rst_n            ( i_rst_n           ), // [I][1]  Reset, active-low
+        .i_vint             ( i_vint            ), // [I][1]  V-interrupt request
+        .i_hint             ( i_hint            ), // [I][1]  H-interrupt request
+        .i_ext              ( w_ext_int         ), // [I][1]  TH interrupt
+        .i_ie0              ( i_ie[0]           ), // [I][1]  V enable
+        .i_ie1              ( i_ie[1]           ), // [I][1]  H enable
+        .i_ie2              ( i_ie[2]           ), // [I][1]  External enable
+        .i_iack             ( w_iack            ), // [I][1]  Acknowledge pulse
+        .i_iack_level       ( w_adr[3:1]        ), // [I][3]  Level acknowledged
+        .o_ipl_n            ( w_ipl_n           ), // [O][3]  /IPL2-0
+        .o_vint_pend        (                   ), // [O][1]  For the VDP status (Gate 4)
+        .o_hint_pend        (                   ), // [O][1]  Bench visibility only
+        .o_ext_pend         (                   )); // [O][1]  Bench visibility only
+    /* verilator lint_on PINCONNECTEMPTY */
+
+    always_ff @(posedge i_clk) begin : IACK_EDGE
+        if (!i_rst_n)
+            r_iack_q <= 1'b0;
+        else if (w_ce_68k)
+            r_iack_q <= (o_mon_region == 4'd9);
+    end : IACK_EDGE
 
 endmodule : md
 `default_nettype wire

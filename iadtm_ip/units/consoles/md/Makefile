@@ -34,7 +34,7 @@ VERILOG_HVL_FILES := $(call uniq,$(ALL_VERILOG_HVL_FILES))
 PYTHON  ?= python3
 MD_VASM ?= $(MOT_68000_DIRECTORY)/sw/bin/vasm
 MD_MKHEX := $(MOT_68000_DIRECTORY)/sw/mkhex.py
-MD_SW_HEX := sw/out/md_gate1.hex
+MD_SW_HEX := sw/out/md_gate1.hex sw/out/md_gate2.hex
 
 sw/out/%.hex: sw/%.s $(MD_MKHEX)
 	@mkdir -p sw/out

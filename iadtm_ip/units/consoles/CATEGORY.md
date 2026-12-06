@@ -29,7 +29,7 @@ The NES and SMS have run on the ML505, and the SNES and TG16 on the ZedBoard (20
 | [SNES](snes/README.md) | `ricoh_5a22`, `sony_spc700` | Hardware Verified on the ZedBoard (VGA, pad 1, ROMs up to 128 KB from block RAM or a PmodSD); Timing Closed on the QMTECH EP4CGX150; Gates 10-14 complete | ZedBoard: runs (no audio yet). QMTECH: built and timed, never run | `HW-028` |
 | [PS1](ps1/README.md) | `aor3000` (vendored, PS1 options) | Stub, apart from the CPU (Gate 1 trace suite) and memory smokes | None | `FEAT-040`, `HW-020` |
 | [Neo Geo](ng/README.md) | `mot_68000`, `zil_z80` | No RTL; Gate 0 (prerequisites) in progress | None | `FEAT-038`, `BUG-033`, `BUG-037` |
-| [Mega Drive](md/README.md) | `mot_68000`, `zil_z80` | Gate 1 done 2026-12-06: the 68000 boots a test cartridge at MCLK/7; clock enables and memory map pass three benches | None (ZedBoard planned) | `FEAT-047` |
+| [Mega Drive](md/README.md) | `mot_68000`, `zil_z80` | Gate 2 done 2026-12-06: the 68000 boots test cartridges at MCLK/7, reads 3- and 6-button pads and takes V, H and TH interrupts; six benches pass | None (ZedBoard planned) | `FEAT-047` |
 
 ### NES
 
@@ -166,10 +166,10 @@ The NES and SMS have run on the ML505, and the SNES and TG16 on the ZedBoard (20
 ### Mega Drive
 
 - `FEAT-047` (2026-12-06): Gates 0-10 for an NTSC Mega Drive / Genesis core on the
-  ZedBoard, cartridge ROM in the PS DDR. Gate 1 is done: `md`, `md_clkgen` and
-  `md_cpu_map` run a self-written cartridge from its reset vector, and `make
-  verilator_all` checks the enables, every memory region's decode, mirrors and `/DTACK`
-  timing. Gate 2 (I/O, pads, interrupts) is next.
+  ZedBoard, cartridge ROM in the PS DDR. Gates 1 and 2 are done: `md`, `md_clkgen` and
+  `md_cpu_map` run self-written cartridges from their reset vectors; `md_io` gives the
+  version register and 3- and 6-button pads, and `md_irq` the V, H and TH interrupts.
+  `make verilator_all` runs six benches. Gate 3 (the Z80 subsystem) is next.
 - Reuse: `mot_68000`, `zil_z80`, `ng_fm` as the base of the YM2612, and `sms_psg`. The
   VDP is the main new work. Gate 0 is done: `mot_68000` has a clock enable (`i_ce`)
   and passes its regression with it pulsing at MCLK/7.

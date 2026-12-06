@@ -13,8 +13,8 @@
 ;   BENCH_FAIL   W  a check failed: the test id
 ;
 ; The bench's stand-in devices answer reads with a tag in bits 15-12 and the low 12
-; bits of the word offset the map gave them: Z80 $A, I/O $1, BUSREQ/RESET $2, /TIME
-; $3, VDP $C. The cartridge model holds this image, and every word past it holds
+; bits of the word offset the map gave them: Z80 $A, BUSREQ/RESET $2, /TIME $3, VDP
+; $C. The I/O region is md_io itself (Gate 2). The cartridge model holds this image, and every word past it holds
 ; pattern(word index) = index[15:0] ^ (index[20:16] << 11).
 ;
 ; Registers: D7 = current test id. No exceptions are expected; every vector but the
@@ -165,13 +165,23 @@ start:
         move.b  #$12,(Z80+$0001).l
         move.w  #$3456,(Z80+$8000).l
 
-        ; 7: I/O, A4-A1.
+        ; 7: I/O (md_io since Gate 2): the version on both lanes, reset values, and
+        ; registers at A4-A1 written by byte and read back. No controller is attached,
+        ; so input pins read high.
         TEST    7
-        STUB    IO,$1,IO,$1F,1
-        STUB    IO+$02,$1,IO,$1F,1
-        STUB    IO+$08,$1,IO,$1F,1
-        STUB    IO+$1E,$1,IO,$1F,1
-        move.b  #$40,(IO+$09).l
+        CHKW    IO,$A0A0
+        CHKB    IO+$01,$A0
+        CHKB    IO+$09,$00
+        CHKB    IO+$0F,$FF
+        CHKB    IO+$13,$00
+        CHKB    IO+$07,$7F              ; port 3: data 0, every pin an input, high
+        move.b  #$40,(IO+$09).l         ; port 1 TH an output
+        CHKB    IO+$09,$40
+        move.b  #$00,(IO+$03).l
+        CHKB    IO+$03,$3F              ; TH (output) low, the rest pulled high
+        move.b  #$5A,(IO+$1B).l         ; port 3 TxData
+        CHKW    IO+$1A,$5A5A
+        move.b  #$00,(IO+$09).l
 
         ; 8: memory mode, BUSREQ and RESET: A9-A8, each mirrored through $100 bytes.
         TEST    8

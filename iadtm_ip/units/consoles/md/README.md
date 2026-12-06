@@ -3,9 +3,10 @@
 > **Repository tracker:** Task status, category, and priority are maintained in the
 > [central issue index](../../../../ISSUES.md) (`FEAT-047`).
 
-**Status:** Gate 1 done (2026-12-06): `md` boots a self-written cartridge from its reset
-vector with the 68000 at MCLK/7, and the clock enables and the 68000 memory map are
-checked by three benches. Gate 2 (I/O, pads, interrupts) is next.
+**Status:** Gate 2 done (2026-12-06): `md` boots self-written cartridges with the 68000
+at MCLK/7, reads 3- and 6-button pads through the I/O registers, and takes the V, H and
+external interrupts through `md_irq`. Six benches pass. Gate 3 (the Z80 subsystem) is
+next.
 
 **Platform:** ZedBoard (`XC7Z020`), with cartridge ROM in the PS DDR through the shared
 `zedboard_ps7_hp0` port the PS1 and SNES images use. See the [ZedBoard
@@ -61,6 +62,7 @@ serial/extension port, the Sega CD and the 32X.
 | `md_clkgen` | Enables from the master clock: the 68000's two bus states per MCLK/7 (3 and 4 clocks apart), Z80 and PSG /15, FM /7, pixel /10 (H32) or /8 (H40, /10 during horizontal sync, so both modes have 3,420-clock lines) | 1 | S |
 | `md_cpu_map` | 68000 decode, mirroring, `/DTACK`, read mux, interrupt acknowledge | 1 | S |
 | `md_io` | Version register, the three controller ports (data and control), 3- and 6-button pad protocol on TH | 2 | S |
+| `md_irq` | Interrupt flags, enables and the `/IPL` encoder (the VDP's interrupt side; the VDP takes it over in Gate 4) | 2 | S |
 | `md_zbus` | Z80 decode, 8 KiB RAM, the bank register, the `$8000-$FFFF` window into 68000 space, BUSREQ/RESET from the 68000 side, and bus arbitration both ways | 3 | M |
 | `md_vdp` | The 315-5313: ports, registers, FIFO, memories, timing, interrupts, HV counter | 4 | M |
 | `md_vdp_render` | Planes A and B, the window, scroll modes, priority, shadow/highlight, video out | 5 | L |
@@ -140,7 +142,7 @@ The Z80 takes the VDP's V-interrupt on `/INT` (mode 1, `$38`).
 | --- | --- | --- | --- |
 | 0 | Prerequisites: `mot_68000` clock enable | M | **Done** (2026-12-06) |
 | 1 | Skeleton, clocks, 68000 memory map | S | **Done** (2026-12-06) |
-| 2 | I/O, pads, interrupts | S | Not started |
+| 2 | I/O, pads, interrupts | S | **Done** (2026-12-06) |
 | 3 | Z80 subsystem without sound | M | Not started |
 | 4 | VDP ports, registers, memories, raster timing | M | Not started |
 | 5 | VDP planes, window, scroll, video output | L | Not started |
@@ -216,6 +218,53 @@ pulse counter and timeout, and the 68000 interrupt priority encoder with stand-i
 requests. Success criteria: register-level directed tests and a ROM reading both pad
 types.
 
+Gate 2 results (2026-12-06): `md_io` and `md_irq` are in `md`. `md` serves the I/O region
+itself, with no wait, and `md_cpu_map` is unchanged. Until Gate 4, the V and H requests and
+the three enables are ports of `md`. Three new benches pass, and so do the three from
+Gate 1:
+
+- `md_io_tb` checks every register's reset value and byte-lane writes, and data-port
+  reads mixing outputs and pins on all three ports. It checks the 3-button pad for every
+  button and random sets. For the 6-button pad it checks the eight reads of the TH
+  sequence, the restart on the fifth fall, and the timeout (with a 300-clock timeout for
+  speed). It also checks ports with no pad and the TH interrupt, which fires only on a
+  falling input with its enable set.
+- `md_irq_tb` checks every combination of flags and enables. It checks that a flag set
+  while its source is disabled interrupts when enabled, that each acknowledge clears
+  only its own level, and 20,000 random clocks against a reference model.
+- `md_gate2_tb` runs `sw/md_gate2.s` with a 3-button pad on port 1 and a 6-button pad on
+  port 2, both set from the program through a bench port.
+  - The program reads the version (`$A0`), 20 button sets on the 3-button pad, and the
+    full TH sequence for 12 sets on the 6-button pad, waiting out the real 1.5 ms timeout
+    between them. It reads ports with no pad, and takes the interrupts: V under the mask,
+    V before H, H masked at level 4, a V flag latched while disabled, and the TH
+    interrupt from a light-gun stand-in on port 2.
+  - The bench checks that every acknowledge cycle names the level on `/IPL`, ends on
+    `/VPA`, and comes in the expected order (6, 6, 4, 4, 6, 2). It also checks that every
+    I/O cycle runs with no wait and never reaches the device port.
+  - The run takes 2.0 million master clocks.
+
+The I/O changed the Gate 1 ROM's test 7, which now reads the real registers instead of
+the stand-in's tags.
+
+Breaking the encoder or the pad shows the benches catch faults:
+- An acknowledge of level 4 that clears level 6 fails `irq_ack` and `g2_iack`.
+- Putting H above V fails `irq_priority` and `g2_iack`. The program's own log can't see
+  this, because V preempts the H handler before it logs.
+- A 6-button pad that never shows MODE, X, Y and Z fails `io_pad6` and the program's test 3.
+
+Choices for later gates to revisit:
+
+- **Pad latency.** The pins follow TH at once, and the 6-button phase one master clock
+  later. A real pad takes on the order of a microsecond, so a game that reads too soon
+  after moving TH sees the old value on the console. Gate 9 may need that delay.
+- **Serial registers** are storage only: no serial link, and RxData and the status bits
+  read 0.
+- **The version register** is a parameter, `VERSION` = `$A0` (export, NTSC, no expansion
+  unit, no TMSS). A Japanese console is `$20`.
+- **The TH interrupt** fires on any port whose TH is an input with control bit 7 set. On
+  the console it goes through the VDP's IE2, as here.
+
 Define Gate 3 as the Z80 gate: `md_zbus`, its RAM, BUSREQ and RESET from the 68000, the
 bank register, the 68000 window with bus arbitration, and a YM2612 register file with
 working timers (`ng_ym2610`'s). Success criteria: a 68000 and Z80 round-trip ROM, the Z80
@@ -283,25 +332,31 @@ switches. Success criteria: timing closure at 53.69 MHz, then a ROM running on t
 
 | Path | Contents |
 | --- | --- |
-| `hdl/md.sv` | System board: clock enables, `mot_68000`, `md_cpu_map`, work RAM, device ports |
+| `hdl/md.sv` | System board: clock enables, `mot_68000`, `md_cpu_map`, work RAM, `md_io`, `md_irq`, device ports |
 | `hdl/md_clkgen.sv` | Clock enables from the master clock |
 | `hdl/md_cpu_map.sv` | 68000 decode, mirrors, `/DTACK`, `/VPA`, read mux |
-| `hvl/md_tb.sv` | System bench: runs a cartridge image (`+ROM=<hex>`) and checks every bus cycle |
+| `hdl/md_io.sv` | Version, controller and serial registers; 3- and 6-button pads; TH interrupt |
+| `hdl/md_irq.sv` | V, H and external interrupt flags and the `/IPL` encoder |
+| `hvl/md_tb.sv` | Gate 1 system bench: runs a cartridge image (`+ROM=<hex>`) and checks every bus cycle |
+| `hvl/md_gate2_tb.sv` | Gate 2 system bench: pads, interrupts and acknowledge cycles |
+| `hvl/md_io_tb.sv` | `md_io` bench |
+| `hvl/md_irq_tb.sv` | `md_irq` bench |
 | `hvl/md_cpu_map_tb.sv` | `md_cpu_map` bench |
 | `hvl/md_clkgen_tb.sv` | `md_clkgen` bench |
 | `hvl/md_map_ref.svh` | Reference decoder shared by the two map benches |
 | `hvl/md_rom_model.sv` | Behavioral cartridge: the image, then a pattern word at every address up to 4 MiB |
 | `sw/md_gate1.s` | Gate 1 test cartridge (vasm) |
+| `sw/md_gate2.s` | Gate 2 test cartridge (vasm) |
 | `inc/md_filelist.mk` | Sources and bench tops |
 
 ## Quick Start
 
 ```sh
 cd iadtm_ip/units/consoles/md
-make verilator_all       # assemble sw/md_gate1.s, build and run the three benches
+make verilator_all       # assemble the test ROMs, build and run the six benches
 make verilator_all MD_TOPS=md_cpu_map   # one bench
 make clean
 ```
 
-The `mot_68000` build uses one C++ job (`VERILATOR_BUILD_JOBS=1`); the full run takes
-about a minute.
+The `mot_68000` build uses one C++ job (`VERILATOR_BUILD_JOBS=1`); a clean run of all
+six takes about two minutes.

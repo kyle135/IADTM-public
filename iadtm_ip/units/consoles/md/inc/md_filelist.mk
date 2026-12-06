@@ -14,7 +14,10 @@ MD_DIRECTORY       := $(abspath $(MAKEFILE_DIRECTORY)/..)
 MD_TOPS := \
 	md \
 	md_clkgen \
-	md_cpu_map
+	md_cpu_map \
+	md_gate2 \
+	md_io \
+	md_irq
 #------------------------------------------------------------------------------
 # Localism
 MD_HDL_DIRECTORY := $(abspath $(MD_DIRECTORY)/hdl)
@@ -66,6 +69,8 @@ ALL_VERILOG_HDL_FILES += \
 	$(MEMORY_DIRECTORY)/simple_dual_port_memory/hdl/simple_dual_port_memory.sv \
 	$(MD_HDL_DIRECTORY)/md_clkgen.sv \
 	$(MD_HDL_DIRECTORY)/md_cpu_map.sv \
+	$(MD_HDL_DIRECTORY)/md_io.sv \
+	$(MD_HDL_DIRECTORY)/md_irq.sv \
 	$(MD_HDL_DIRECTORY)/md.sv
 #------------------------------------------------------------------------------
 # Specify Verilog HVL Files
@@ -73,4 +78,7 @@ ALL_VERILOG_HVL_FILES += \
 	$(MD_HVL_DIRECTORY)/md_rom_model.sv \
 	$(MD_HVL_DIRECTORY)/md_clkgen_tb.sv \
 	$(MD_HVL_DIRECTORY)/md_cpu_map_tb.sv \
-	$(MD_HVL_DIRECTORY)/md_tb.sv
+	$(MD_HVL_DIRECTORY)/md_io_tb.sv \
+	$(MD_HVL_DIRECTORY)/md_irq_tb.sv \
+	$(MD_HVL_DIRECTORY)/md_tb.sv \
+	$(MD_HVL_DIRECTORY)/md_gate2_tb.sv
