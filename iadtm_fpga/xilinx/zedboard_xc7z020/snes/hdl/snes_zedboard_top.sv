@@ -7,29 +7,44 @@
 //  Description:
 //      The SNES on the ZedBoard's PL: snes_board (from the QMTECH EP4CGX150 build) with
 //      its built-in 32 KB cartridge in block RAM, the line-doubled picture on the
-//      ZedBoard's 12-bit VGA port, and the board's buttons and switches as pad 1.
+//      ZedBoard's 12-bit VGA port, the sound through the ADAU1761 codec, and the board's
+//      buttons and switches as pad 1.
+//      Cartridges of up to 4 MB come from an SD card into the PS DDR (snes_ddr_cart, over
+//      S_AXI_HP0 on the master clock), so the PS must have been set up by ps7_init
+//      (make program does it over JTAG with xsdb) before the bitstream is used.
 //
 //      Clocks: an MMCM makes the 21.477 MHz master clock and twice that from GCLK
 //      (100 MHz x 47.25 / 5 = 945 MHz VCO, / 44 and / 22, both exact).
 //
 //      Pad 1 is a model of a standard pad's shift register, fed by:
 //        BTNU/BTND/BTNL/BTNR  Up/Down/Left/Right
-//        SW0 A, SW1 B, SW2 X, SW3 Y, SW4 L, SW5 R, SW6 Select, SW7 Start (up = held)
-//      Pad 2 reads as nothing pressed. BTNC: reset.
+//        SW0 A, SW1 B, SW4 L, SW5 R, SW6 Select, SW7 Start (up = held)
+//      X and Y are never pressed: SW3-SW2 are the volume, as on the NES build. Pad 2 reads
+//      as nothing pressed. BTNC: reset.
+//
+//      Audio: the DSP's 16-bit stereo samples (32 kHz, held between samples) through
+//      adau1761_out to the headphone and line-out jacks; MCLK is the master clock, so the
+//      codec runs at 41.95 kHz and averages each 512-clock frame. The codec's outputs are
+//      fixed at 0 dB; SW3-SW2 set the level in the FPGA, 6 dB a step: down-down -18 dB
+//      (the quiet default), down-up -12 dB, up-down -6 dB, up-up 0 dB.
 //
 //      Not connected on this board: the UART loader (the ZedBoard's USB-UART is on the
-//      PS side; i_rxd is held idle), the SDRAM (none on the PL side), and the 1-bit audio.
+//      PS side; i_rxd is held idle), the SDRAM (none on the PL side), and the 1-bit audio
+//      (the codec takes the samples instead).
 //
 //      ROM: after each reset (power-up or BTNC) snes_sd_loader looks for a ROM image on a
-//      Digilent PmodSD in JA (written by sw/snes_sd_image.py) and copies it into the 128 KB
-//      built-in ROM; the SNES is held in reset until it has finished. Without an image the
-//      built-in ROM (the demo, or SNES_ROM) is left as it was.
+//      Digilent PmodSD in JA (written by sw/snes_sd_image.py) and copies it into the PS DDR
+//      through snes_ddr_cart; the SNES is held in reset until it has finished, then runs
+//      that ROM through the cache, with the SRAM its header asks for (up to 32 KB, block
+//      RAM, lost at power-off). Without an image the built-in ROM (the demo, or SNES_ROM)
+//      runs.
 //
 //      LEDs: LD0 blinks every 30 frames (about once a second), LD1 a line ran out of
-//      time (sticky), LD4-LD2 SD error code (0 = none; 1 CMD0 ... 6 data token), LD5 the
-//      card has no ROM image, LD6 a ROM was loaded from the card, LD7 MMCM locked.
+//      time (sticky), LD4-LD2 error code (0 = none; SD: 1 CMD0 ... 6 data token; 7 the
+//      DDR did not answer or answered an error: has ps7_init run?), LD5 the card has no
+//      ROM image, LD6 a ROM was loaded from the card, LD7 MMCM locked.
 //
-//  Date:        2026-12-04
+//  Date:        2026-12-04 (PS DDR cartridge 2026-12-05, sound 2026-12-06)
 //---------------------------------------------------------------------------------------
 `default_nettype none
 `include "snes_rom_path.svh"                    // `define SNES_ROM_HEX, written by make
@@ -56,11 +71,25 @@ module snes_zedboard_top
     output wire           o_sd_cs,              // JA1 CS
     output wire           o_sd_mosi,            // JA2 MOSI (card CMD)
     input  wire           i_sd_miso,            // JA3 MISO (card DAT0)
-    output wire           o_sd_sclk             // JA4 SCLK
+    output wire           o_sd_sclk,            // JA4 SCLK
+    //------------------------------------------//---------------------------------------
+    // ADAU1761 audio codec                     // Descriptions
+    //------------------------------------------//---------------------------------------
+    output wire           o_ac_mclk,            // Master clock, forwarded
+    output wire           o_ac_bclk,
+    output wire           o_ac_lrclk,
+    output wire           o_ac_sdata,           // DAC data (AC-GPIO0)
+    output wire           o_ac_adr0,            // I2C address bits: 1, 1 = 0x3B
+    output wire           o_ac_adr1,
+    inout  wire           io_ac_scl,
+    inout  wire           io_ac_sda
 );
 
     localparam int BLINK_FRAMES = 30;           // LD0 half period, in frames
-    localparam int ROM_ADR      = 17;           // Built-in ROM: 128 KB of block RAM
+    localparam int ROM_ADR      = 15;           // Built-in ROM: 32 KB of block RAM
+    localparam int CART_ADR     = 22;           // Largest ROM from the card: 4 MB, in the DDR
+    localparam int SRAM_ADR     = 15;           // Cartridge SRAM: 32 KB of block RAM
+    localparam int CACHE_ADR    = 16;           // ROM cache: 64 KB of block RAM
 
     //-----------------------------------------------------------------------------------
     // Clocks
@@ -108,9 +137,9 @@ module snes_zedboard_top
     // Pad bit order (first out first): B Y Select Start Up Down Left Right A X L R
     wire  [3:0]           w_dir = r_pad_s[1][11:8];     // {U, D, L, R}
     wire  [7:0]           w_sw  = r_pad_s[1][7:0];
-    wire  [11:0]          w_held = { w_sw[1], w_sw[3], w_sw[6], w_sw[7],
+    wire  [11:0]          w_held = { w_sw[1], 1'b0,    w_sw[6], w_sw[7],    // Y: never
                                      w_dir[3], w_dir[2], w_dir[1], w_dir[0],
-                                     w_sw[0], w_sw[2], w_sw[4], w_sw[5] };
+                                     w_sw[0], 1'b0,    w_sw[4], w_sw[5] };  // X: never
 
     //-----------------------------------------------------------------------------------
     // Pad 1: latch high loads the buttons; each rising pin clock shifts the next out.
@@ -136,31 +165,81 @@ module snes_zedboard_top
     // the SNES starts when it has finished, with the card's ROM or, without one, as before
     //-----------------------------------------------------------------------------------
     wire                  w_rom_we, w_rom_hirom, w_sd_busy, w_sd_loaded, w_sd_none, w_sd_err;
-    wire  [ROM_ADR-1:0]   w_rom_wadr;
+    wire  [CART_ADR-1:0]  w_rom_wadr;
     wire  [7:0]           w_rom_wdat;
     wire  [2:0]           w_sd_err_code;
+    wire  [15:0]          w_rom_blocks;
+    wire  [3:0]           w_rom_sram;
 
     snes_sd_loader #(
-        .ADR_W      ( ROM_ADR       )
+        .ADR_W      ( CART_ADR      )
     ) u_sd (
         .i_clk      ( w_clk         ), .i_rst_n    ( w_rst_n       ),
         .o_cs       ( o_sd_cs       ), .o_sclk     ( o_sd_sclk     ),
         .o_mosi     ( o_sd_mosi     ), .i_miso     ( i_sd_miso     ),
         .o_we       ( w_rom_we      ), .o_wadr     ( w_rom_wadr    ), .o_wdat ( w_rom_wdat ),
-        .o_hirom    ( w_rom_hirom   ), .o_busy     ( w_sd_busy     ),
+        .o_hirom    ( w_rom_hirom   ), .o_blocks   ( w_rom_blocks  ), .o_sram ( w_rom_sram ),
+        .o_busy     ( w_sd_busy     ),
         .o_loaded   ( w_sd_loaded   ), .o_none     ( w_sd_none     ),
         .o_err      ( w_sd_err      ), .o_err_code ( w_sd_err_code ));
 
-    assign w_snes_rst_n = w_rst_n && !w_sd_busy;
+    //-----------------------------------------------------------------------------------
+    // The card's ROM in the PS DDR, read through a cache (S_AXI_HP0 on the master clock)
+    //-----------------------------------------------------------------------------------
+    wire                  w_ext_rd, w_ext_rdy, w_cart_busy, w_cart_err;
+    wire  [21:0]          w_ext_adr;
+    wire  [7:0]           w_ext_dat;
+    wire  [31:0]          w_araddr, w_awaddr;
+    wire  [3:0]           w_arlen;
+    wire                  w_arvalid, w_arready, w_rlast, w_rvalid, w_rready;
+    wire                  w_awvalid, w_awready, w_wvalid, w_wready, w_bvalid, w_bready;
+    wire  [63:0]          w_rdata, w_wdata;
+    wire  [1:0]           w_rresp, w_bresp;
+
+    snes_ddr_cart #(
+        .CACHE_ADR  ( CACHE_ADR     )
+    ) u_cart (
+        .i_clk      ( w_clk         ), .i_rst_n    ( w_rst_n       ),
+        .i_we       ( w_rom_we      ), .i_wadr     ( w_rom_wadr    ), .i_wdat  ( w_rom_wdat ),
+        .o_busy     ( w_cart_busy   ),
+        .i_rd       ( w_ext_rd      ), .i_adr      ( w_ext_adr     ),
+        .o_dat      ( w_ext_dat     ), .o_rdy      ( w_ext_rdy     ),
+        .o_err      ( w_cart_err    ), .o_fill     (               ),
+        .o_araddr   ( w_araddr      ), .o_arvalid  ( w_arvalid     ), .i_arready ( w_arready ),
+        .o_arlen    ( w_arlen       ),
+        .i_rdata    ( w_rdata       ), .i_rresp    ( w_rresp       ), .i_rlast   ( w_rlast   ),
+        .i_rvalid   ( w_rvalid      ), .o_rready   ( w_rready      ),
+        .o_awaddr   ( w_awaddr      ), .o_awvalid  ( w_awvalid     ), .i_awready ( w_awready ),
+        .o_wdata    ( w_wdata       ), .o_wvalid   ( w_wvalid      ), .i_wready  ( w_wready  ),
+        .i_bresp    ( w_bresp       ), .i_bvalid   ( w_bvalid      ), .o_bready  ( w_bready  ));
+
+    // The PS, only for its HP0 port (outside Vivado nothing answers: a card's ROM then ends
+    // in a DDR error, LD4-LD2 7)
+    zedboard_ps7_hp0 u_ps7 (
+        .i_aclk    ( w_clk     ),
+        .i_araddr  ( w_araddr  ), .i_arid ( 6'd0 ), .i_arlen ( w_arlen ), .i_arsize ( 2'b11 ),
+        .i_arburst ( 2'b01     ), .i_arvalid ( w_arvalid ), .o_arready ( w_arready ),
+        .o_rdata   ( w_rdata   ), .o_rid  (      ), .o_rresp ( w_rresp ), .o_rlast  ( w_rlast ),
+        .o_rvalid  ( w_rvalid  ), .i_rready  ( w_rready  ),
+        .i_awaddr  ( w_awaddr  ), .i_awid ( 6'd0 ), .i_awlen ( 4'd0    ), .i_awsize ( 2'b11 ),
+        .i_awburst ( 2'b01     ), .i_awvalid ( w_awvalid ), .o_awready ( w_awready ),
+        .i_wdata   ( w_wdata   ), .i_wid  ( 6'd0 ), .i_wstrb ( 8'hFF   ), .i_wlast  ( 1'b1 ),
+        .i_wvalid  ( w_wvalid  ), .o_wready  ( w_wready  ),
+        .o_bid     (           ), .o_bresp   ( w_bresp   ), .o_bvalid  ( w_bvalid ),
+        .i_bready  ( w_bready  ));
+
+    assign w_snes_rst_n = w_rst_n && !w_sd_busy && !w_cart_busy;
 
     //-----------------------------------------------------------------------------------
     // The SNES
     //-----------------------------------------------------------------------------------
     wire                  w_frame, w_overrun, w_loading;
     wire  [4:0]           w_r, w_g, w_b;
+    wire  [15:0]          w_sample_l, w_sample_r;
 
     snes_board #(
         .DEMO_ADR           ( ROM_ADR           ),
+        .SRAM_ADR           ( SRAM_ADR          ),
         .ROM_HEX            ( `SNES_ROM_HEX     )
     ) u_board (
         .i_clk              ( w_clk             ), // [I][1]   Master clock
@@ -173,6 +252,8 @@ module snes_zedboard_top
         .o_b                ( w_b               ), // [O][5]
         .o_audio_l          (                   ), // [O][1]   Not connected
         .o_audio_r          (                   ), // [O][1]
+        .o_sample_l         ( w_sample_l        ), // [O][16]  To the codec
+        .o_sample_r         ( w_sample_r        ), // [O][16]
         .o_joy_latch        ( w_joy_latch       ), // [O][1]
         .o_joy_clk1         ( w_joy_clk1        ), // [O][1]
         .o_joy_clk2         ( w_joy_clk2        ), // [O][1]
@@ -181,10 +262,19 @@ module snes_zedboard_top
         .o_frame            ( w_frame           ), // [O][1]
         .o_overrun          ( w_overrun         ), // [O][1]
         .o_loading          ( w_loading         ), // [O][1]
-        .i_rom_we           ( w_rom_we          ), // [I][1]   From the SD loader
-        .i_rom_wadr         ( w_rom_wadr        ), // [I][17]
-        .i_rom_wdat         ( w_rom_wdat        ), // [I][8]
-        .i_rom_hirom        ( w_rom_hirom       ), // [I][1]
+        .i_rom_we           ( 1'b0              ), // [I][1]   The built-in ROM is fixed
+        .i_rom_wadr         ( '0                ), // [I][15]
+        .i_rom_wdat         ( 8'h00             ), // [I][8]
+        .i_rom_hirom        ( 1'b0              ), // [I][1]   LoROM
+        .i_ext_en           ( w_sd_loaded       ), // [I][1]   The card's ROM, from the DDR
+        .i_ext_hirom        ( w_rom_hirom       ), // [I][1]
+        .i_ext_rom_mask     ( 22'((32'(w_rom_blocks) << 9) - 32'd1) ), // [I][22]
+        .i_ext_sram_en      ( w_rom_sram != 4'd0 ), // [I][1]
+        .i_ext_sram_mask    ( 17'((32'd1024 << w_rom_sram) - 32'd1) ), // [I][17]
+        .o_ext_rd           ( w_ext_rd          ), // [O][1]
+        .o_ext_adr          ( w_ext_adr         ), // [O][22]
+        .i_ext_dat          ( w_ext_dat         ), // [I][8]
+        .i_ext_rdy          ( w_ext_rdy         ), // [I][1]
         .i_rxd              ( 1'b1              ), // [I][1]   UART idle: no loads
         .o_txd              (                   ), // [O][1]
         .o_sd_clk           (                   ), // [O][1]   No SDRAM
@@ -205,6 +295,47 @@ module snes_zedboard_top
     assign o_vga_b = w_b[4:1];
 
     //-----------------------------------------------------------------------------------
+    // Audio: the volume (SW3-SW2, 6 dB a step), then the codec
+    //-----------------------------------------------------------------------------------
+    logic signed [15:0]   r_audio_l, r_audio_r;
+    wire  [1:0]           w_vol = w_sw[3:2];    // 0 quietest .. 3 loudest
+
+    always_ff @(posedge w_clk) begin
+        r_audio_l <= $signed(w_sample_l) >>> (2'd3 - w_vol);
+        r_audio_r <= $signed(w_sample_r) >>> (2'd3 - w_vol);
+    end
+
+    wire                  w_scl_oen, w_sda_oen;
+
+    adau1761_out u_codec (                      // Defaults: timed for a 21.477 MHz clock
+        .i_clk          ( w_clk             ),
+        .i_rst_n        ( w_rst_n           ),
+        .i_left         ( r_audio_l         ),
+        .i_right        ( r_audio_r         ),
+        .o_bclk         ( o_ac_bclk         ),
+        .o_lrclk        ( o_ac_lrclk        ),
+        .o_sdata        ( o_ac_sdata        ),
+        .o_scl_oen      ( w_scl_oen         ),
+        .i_scl          ( io_ac_scl         ),
+        .o_sda_oen      ( w_sda_oen         ),
+        .i_sda          ( io_ac_sda         ),
+        .o_ready        (                   ),  // No LED left for these
+        .o_error        (                   ));
+
+    assign io_ac_scl = w_scl_oen ? 1'bz : 1'b0;     // Open drain (board and pin pull-ups)
+    assign io_ac_sda = w_sda_oen ? 1'bz : 1'b0;
+    assign o_ac_adr0 = 1'b1;
+    assign o_ac_adr1 = 1'b1;
+
+`ifdef XILINX_VIVADO
+    ODDR #(.DDR_CLK_EDGE("SAME_EDGE")) u_mclk (     // MCLK = the master clock
+        .C ( w_clk ), .CE ( 1'b1 ), .D1 ( 1'b1 ), .D2 ( 1'b0 ), .R ( 1'b0 ), .S ( 1'b0 ),
+        .Q ( o_ac_mclk ));
+`else
+    assign o_ac_mclk = w_clk;
+`endif
+
+    //-----------------------------------------------------------------------------------
     // LEDs
     //-----------------------------------------------------------------------------------
     logic [5:0]           r_blink_cnt;
@@ -219,8 +350,8 @@ module snes_zedboard_top
             end else
                 r_blink_cnt <= r_blink_cnt + 6'd1;
         end
-        o_led <= {w_locked, w_sd_loaded, w_sd_none, w_sd_err ? w_sd_err_code : 3'b000,
-                  w_overrun, r_blink};
+        o_led <= {w_locked, w_sd_loaded, w_sd_none,
+                  w_cart_err ? 3'b111 : w_sd_err ? w_sd_err_code : 3'b000, w_overrun, r_blink};
     end
 
 endmodule

@@ -21,6 +21,8 @@
 //      destination write pulse in clock 6. HDMA runs at the start of H-blank on every
 //      visible line (init at line 0) and between GP DMA bytes. Start-up overhead and
 //      DRAM refresh alignment are not modelled.
+//      i_wait (the A-bus data is not valid yet, e.g. a cartridge cache miss) holds the
+//      slot at clock 4, before the latch, until it falls; the read stays on the bus.
 //
 //  Date:        2026-11-04
 //---------------------------------------------------------------------------------------
@@ -40,6 +42,7 @@ module snes_dma
     input  wire          i_vblank,              // In V-blank
     input  wire  [7:0]   i_a_dat,               // A-bus read data
     input  wire  [7:0]   i_b_dat,               // B-bus read data
+    input  wire          i_wait,                // A-bus data not valid yet: hold at the latch
     //------------------------------------------//---------------------------------------
     // Outputs                                  // Descriptions
     //------------------------------------------//---------------------------------------
@@ -118,7 +121,7 @@ module snes_dma
     /* verilator lint_on UNUSEDSIGNAL */
     logic [7:0]  w_nltr;
     logic [15:0] w_a1t, w_das, w_a2a;
-    logic        w_fetch, w_op, w_dir, w_src_b;
+    logic        w_fetch, w_op, w_dir, w_src_b, w_hold;
     logic [1:0]  w_idx;
     logic [2:0]  w_ulen;
     logic [7:0]  w_off;
@@ -136,6 +139,7 @@ module snes_dma
     assign w_a2a   = r_a2a[r_ch];
     assign w_fetch = (r_st == S_HDR) || (r_st == S_IND0) || (r_st == S_IND1);
     assign w_op    = (r_st == S_GP) || (r_st == S_XFER) || w_fetch;
+    assign w_hold  = i_wait && !w_src_b && (r_slot == 3'd4);
     assign w_dir   = w_dmap[7] && !w_fetch;
     assign w_src_b = w_dir;
     assign w_idx   = (r_st == S_GP) ? r_gidx : r_hidx;
@@ -212,8 +216,8 @@ module snes_dma
             if (r_hd_en != 8'h00 && i_v == 9'd0 && r_v_q != 9'd0) r_hi_req <= 1'b1;
             if (r_hd_en != 8'h00 && i_hblank && !r_hb_q && !i_vblank) r_hd_req <= 1'b1;
 
-            if (w_op && r_slot == 3'd4) r_dat <= w_src_b ? i_b_dat : i_a_dat;
-            if (w_op) r_slot <= r_slot + 3'd1;
+            if (w_op && r_slot == 3'd4 && !w_hold) r_dat <= w_src_b ? i_b_dat : i_a_dat;
+            if (w_op && !w_hold) r_slot <= r_slot + 3'd1;
 
             //---------------------------------------------------------------------------
             // CPU register writes (the CPU is held whenever the engine is busy)

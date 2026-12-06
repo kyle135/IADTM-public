@@ -11,8 +11,10 @@
 //
 //      Card layout (written by sw/snes_sd_image.py, raw from block 0):
 //        block 0      marker: "IADTMSNS" at bytes 0-7, byte 8 = 1 for HiROM, bytes 9-10 =
-//                     ROM blocks (little endian, must equal 2^(ADR_W-9))
-//        block 1..N   the ROM, mirrored to 2^ADR_W bytes
+//                     ROM blocks N (little endian, 1 to 2^(ADR_W-9)), byte 11 = SRAM size
+//                     as in the cartridge header (0 none, else 2^n KB; images made before
+//                     it existed hold 0 there)
+//        block 1..N   the ROM (sw/snes_sd_image.py mirrors it to a power of two)
 //      Without the marker (an ordinary card, no card, or any error) nothing is written
 //      and the built-in ROM is left as it was.
 //
@@ -30,7 +32,7 @@ module snes_sd_loader
 #(  //------------------------------------------//---------------------------------------
     // Parameters                               // Descriptions
     //------------------------------------------//---------------------------------------
-    parameter int        ADR_W     = 17,        // ROM bytes, log 2 (>= 10)
+    parameter int        ADR_W     = 17,        // Largest ROM, bytes, log 2 (>= 10)
     parameter int        HALF_SLOW = 43,        // 21.477 MHz / 86 = 250 kHz during setup
     parameter int        HALF_FAST = 4          // 21.477 MHz / 8 = 2.68 MHz for the data
 )
@@ -47,6 +49,8 @@ module snes_sd_loader
     output logic [ADR_W-1:0] o_wadr,            // ROM byte
     output logic [7:0]       o_wdat,            // ROM data
     output logic             o_hirom,           // The loaded ROM is HiROM
+    output logic [15:0]      o_blocks,          // Its length in 512-byte blocks
+    output logic [3:0]       o_sram,            // Its SRAM size code (0 none, else 2^n KB)
     output logic             o_busy,            // Working: hold the SNES in reset
     output logic             o_loaded,          // A ROM was loaded
     output logic             o_none,            // The card works but has no marker
@@ -114,9 +118,13 @@ module snes_sd_loader
     logic [ADR_W-9:0] r_blk;                        // Card block: 0 marker, 1..BLOCKS ROM
     logic        r_v2, r_hc, r_ok;
     logic [15:0] r_nblk;
+    logic [3:0]  r_sram;
+    wire         w_nblk_ok = (r_nblk != 16'd0) && (r_nblk <= 16'(BLOCKS));
     logic [31:0] w_arg;
 
     assign w_arg = r_hc ? 32'(r_blk) : (32'(r_blk) << 9);
+    assign o_blocks = r_nblk;
+    assign o_sram   = r_sram;
 
     always_ff @(posedge i_clk) begin : SEQ
         r_start <= 1'b0;
@@ -124,7 +132,7 @@ module snes_sd_loader
         if (!i_rst_n) begin
             r_st <= S_PWR; o_cs <= 1'b1; r_tx <= 8'hFF; r_half <= HW'(HALF_SLOW - 1);
             r_cnt <= '0; r_rcnt <= '0; r_acnt <= '0; r_v2 <= 1'b0; r_hc <= 1'b0;
-            r_blk <= '0; r_ok <= 1'b1; r_nblk <= '0;
+            r_blk <= '0; r_ok <= 1'b1; r_nblk <= '0; r_sram <= '0;
             o_hirom <= 1'b0; o_busy <= 1'b1; o_loaded <= 1'b0; o_none <= 1'b0;
             o_err <= 1'b0; o_err_code <= '0;
         end else begin
@@ -222,6 +230,7 @@ module snes_sd_loader
                             9'd8: o_hirom <= r_rx[0];
                             9'd9: r_nblk[7:0]  <= r_rx;
                             9'd10: r_nblk[15:8] <= r_rx;
+                            9'd11: r_sram <= (r_rx > 8'd7) ? 4'd7 : r_rx[3:0];
                             default: ;
                         endcase
                     end else begin
@@ -236,9 +245,9 @@ module snes_sd_loader
                     if (r_cnt == 4'd1) r_st <= S_NEXT;
                     else begin r_cnt <= r_cnt + 4'd1; r_tx <= 8'hFF; r_ret <= S_CRC; r_st <= S_X1; end
                 S_NEXT:
-                    if (r_blk == '0 && !(r_ok && r_nblk == 16'(BLOCKS))) begin
+                    if (r_blk == '0 && !(r_ok && w_nblk_ok)) begin
                         o_none <= 1'b1; r_st <= S_FIN;              // No marker: leave the ROM
-                    end else if (r_blk == (ADR_W-8)'(BLOCKS)) begin
+                    end else if (r_blk == (ADR_W-8)'(r_nblk)) begin
                         o_loaded <= 1'b1; r_st <= S_FIN;
                     end else begin
                         r_blk <= r_blk + 1'b1; r_st <= S_READ;

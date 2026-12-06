@@ -18,6 +18,9 @@
 // with +HIROM), with the SRAM size its header gives. +CART_LAT=<n> makes ROM reads as slow as
 // the board's SDRAM at its worst: after each address change the data is wrong (8'hEE) until n
 // clocks later. 0, the default, reads the ROM at once.
+// +MISS=<percent> +MISS_LAT=<n> model a cache in front of the ROM: after an address change,
+// that share of ROM reads (at random, seed +SEED=<n>) holds i_cart_rdy low with the data wrong
+// (8'hEE) for n clocks (default 12), so the core must stretch its cycles until the data is valid.
 // With +PROBES=<n> as well, at frame +FRAME_AT WRAM $40 on must hold the markers $A0, $A1 ... and
 // $4F the $5A written to SRAM: the far reads of an image from snes_demo_rom.py --sfc.
 module snes_rom_tb #(parameter int DUT_CART_LAT = 0);   // The core's CART_LAT (-GDUT_CART_LAT=)
@@ -58,9 +61,19 @@ module snes_rom_tb #(parameter int DUT_CART_LAT = 0);   // The core's CART_LAT (
     logic [23:0] lat_adr_q = '0;
     int lat_age = 0;
     logic [7:0] lat_q = 8'hEE;
-    wire [7:0] cart_dat = sram_sel ? sram[sram_adr] : (cart_lat == 0) ? rom[rom_adr] : lat_q;
+    // Cache-miss model (+MISS): r_miss_next decides whether the next new address misses.
+    int miss_pct = 0, miss_lat = 12, miss_left = 0;
+    logic r_miss_next = 1'b0;
+    wire adr_new  = (cart_adr != lat_adr_q);
+    wire rom_wait = rom_sel && (adr_new ? r_miss_next : (miss_left != 0));
+    wire cart_rdy = !rom_wait;
+    wire [7:0] cart_dat = sram_sel ? sram[sram_adr] : rom_wait ? 8'hEE
+                        : (cart_lat == 0) ? rom[rom_adr] : lat_q;
     always @(posedge clk) begin
         int age;
+        r_miss_next <= ($urandom_range(99) < miss_pct);
+        if (adr_new) miss_left <= (rom_sel && r_miss_next) ? miss_lat - 1 : 0;
+        else if (miss_left != 0) miss_left <= miss_left - 1;
         age = (cart_adr != lat_adr_q) ? 1 : lat_age + 1;
         lat_adr_q <= cart_adr;
         lat_age   <= (age > 255) ? 255 : age;
@@ -105,7 +118,7 @@ module snes_rom_tb #(parameter int DUT_CART_LAT = 0);   // The core's CART_LAT (
 
     snes #(.CART_LAT(DUT_CART_LAT)) dut (
         .i_clk(clk), .i_rst_n(rst_n), .i_port1({1'b0, joy_a || pad1_sh[15]}), .i_port2(2'b00),
-        .i_overscan(regs[8*8'h33 + 2]), .i_interlace(regs[8*8'h33]), .o_field(field), .i_cart_dat(cart_dat),
+        .i_overscan(regs[8*8'h33 + 2]), .i_interlace(regs[8*8'h33]), .o_field(field), .i_cart_dat(cart_dat), .i_cart_rdy(cart_rdy),
         .i_bbus_dat(ppu_hit ? ppu_dat : 8'h00), .i_abort_n(1'b1), .i_apu_from(apu_from),
         .o_cart_adr(cart_adr), .o_cart_rd(), .o_cart_wr(cart_wr), .o_bbus_adr(bbus_adr),
         .o_bbus_rd(), .o_bbus_wr(), .o_bbus_rd_stb(bbus_rd_stb), .o_bbus_wr_stb(bbus_wr_stb),
@@ -248,6 +261,13 @@ module snes_rom_tb #(parameter int DUT_CART_LAT = 0);   // The core's CART_LAT (
         void'($value$plusargs("JOY1_FROM=%d", pad1_from));
         void'($value$plusargs("JOY1_TO=%d", pad1_to));
         void'($value$plusargs("CART_LAT=%d", cart_lat));
+        void'($value$plusargs("MISS=%d", miss_pct));
+        void'($value$plusargs("MISS_LAT=%d", miss_lat));
+        begin
+            int seed;
+            if ($value$plusargs("SEED=%d", seed)) void'($urandom(seed));
+        end
+        if (miss_pct != 0) $display("cache-miss model: %0d%% of new ROM addresses wait %0d clocks", miss_pct, miss_lat);
         load_rom(path);
 
         repeat (3) @(negedge clk);

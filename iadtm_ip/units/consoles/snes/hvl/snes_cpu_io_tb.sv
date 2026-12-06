@@ -31,7 +31,7 @@ module snes_cpu_io_tb;
     snes_cpu_io io (
         .i_clk(clk), .i_rst_n(rst_n), .i_adr(address), .i_rd_wr_n(rwb), .i_vda(vda),
         .i_vpa(vpa), .i_dat(data_out), .i_port1(2'b01), .i_port2(2'b10),
-        .i_overscan(1'b0), .i_interlace(1'b0), .o_field(), .i_hold(1'b0), .o_dat(io_dat), .o_hit(io_hit), .o_rdy(rdy), .o_nmi_n(nmi_n),
+        .i_overscan(1'b0), .i_interlace(1'b0), .o_field(), .i_hold(1'b0), .i_wait(1'b0), .o_dat(io_dat), .o_hit(io_hit), .o_rdy(rdy), .o_nmi_n(nmi_n),
         .o_irq_n(irq_n), .o_dot_tick(), .o_h(), .o_v(), .o_vblank(vblank),
         .o_hblank(), .o_joy_latch(), .o_joy_clk1(), .o_joy_clk2(), .o_fastrom(fastrom)
     );

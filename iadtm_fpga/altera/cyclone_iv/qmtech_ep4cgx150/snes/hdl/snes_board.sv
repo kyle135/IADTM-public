@@ -11,7 +11,11 @@
 //        - Once snes_uart_loader has received a ROM over the UART, that ROM from the SDRAM
 //          (snes_cart_sdram, up to 4 MB, LoROM or HiROM), with the SRAM size its loader
 //          header gave. The SNES is held in reset while the ROM arrives.
-//        - SRAM, up to 128 KB, in block RAM. It is not kept over a power cycle.
+//        - SRAM, up to 128 KB (2^SRAM_ADR bytes), in block RAM. It is not kept over a power cycle.
+//        - With i_ext_en (and no UART load), an external ROM through the o_ext_*/i_ext_* port,
+//          e.g. a cache in front of the ZedBoard's PS DDR: o_ext_rd marks a real read of ROM
+//          byte o_ext_adr, and i_ext_rdy says i_ext_dat is that byte (the core waits for it).
+//          Tie i_ext_en low and i_ext_rdy high when there is none.
 //      snes_cart_map decodes the A-bus address for whichever cartridge is in use.
 //
 //  Date:        2026-11-08
@@ -22,6 +26,7 @@ module snes_board
     // Parameters                               // Descriptions
     //------------------------------------------//---------------------------------------
     parameter int          DEMO_ADR     = 15,   // Built-in ROM bytes, log 2
+    parameter int          SRAM_ADR     = 17,   // Cartridge SRAM bytes, log 2 (<= 17)
     parameter int          CLKS_PER_BIT = 23,   // UART: 21.477 MHz / 921,600 baud
     parameter int          T_PU_US      = 200,  // SDRAM power-up wait [us]
     parameter              ROM_HEX      = ""    // Built-in ROM contents for $readmemh; empty:
@@ -43,6 +48,8 @@ module snes_board
     output wire  [4:0]    o_b,                  // VGA blue
     output wire           o_audio_l,            // Left, 1 bit, for an RC filter
     output wire           o_audio_r,            // Right, 1 bit, for an RC filter
+    output wire  [15:0]   o_sample_l,           // Left, signed, the DSP's 32 kHz sample, held
+    output wire  [15:0]   o_sample_r,           // Right (for a codec in place of the bit streams)
     output wire           o_joy_latch,          // Controllers: latch
     output wire           o_joy_clk1,           // Port 1 clock
     output wire           o_joy_clk2,           // Port 2 clock
@@ -58,6 +65,18 @@ module snes_board
     input  wire  [DEMO_ADR-1:0] i_rom_wadr,     // Byte
     input  wire  [7:0]    i_rom_wdat,           // Data
     input  wire           i_rom_hirom,          // The built-in ROM is HiROM
+    //------------------------------------------//---------------------------------------
+    // External cartridge ROM (tie i_ext_en low and i_ext_rdy high if unused)
+    //------------------------------------------//---------------------------------------
+    input  wire           i_ext_en,             // Use the external ROM (static while running)
+    input  wire           i_ext_hirom,          // It is HiROM
+    input  wire  [21:0]   i_ext_rom_mask,       // ROM bytes - 1 (a power of two - 1)
+    input  wire           i_ext_sram_en,        // The cartridge has SRAM
+    input  wire  [16:0]   i_ext_sram_mask,      // SRAM bytes - 1
+    output wire           o_ext_rd,             // A cartridge read of the ROM
+    output wire  [21:0]   o_ext_adr,            // ROM byte
+    input  wire  [7:0]    i_ext_dat,            // Its data
+    input  wire           i_ext_rdy,            // i_ext_dat is the byte at o_ext_adr
     //------------------------------------------//---------------------------------------
     // UART                                     // Descriptions
     //------------------------------------------//---------------------------------------
@@ -97,7 +116,7 @@ module snes_board
     end
     logic [7:0]  r_rom_q;
     (* ramstyle = "M9K, no_rw_check" *)
-    logic [7:0]  r_sram [0:131071];             // Cartridge SRAM
+    logic [7:0]  r_sram [0:(1<<SRAM_ADR)-1];    // Cartridge SRAM
     logic [7:0]  r_sram_q;
     logic        r_ph;                          // Toggles every clock, for snes_cart_sdram
     logic        r_frame;
@@ -106,6 +125,8 @@ module snes_board
     // Wire / connectivity signals
     wire  [23:0] w_cart_adr;
     wire         w_cart_wr;
+    wire         w_cart_rd;
+    wire         w_ext;                         // The external ROM is in use
     wire  [7:0]  w_cart_dat;
     wire         w_rom_sel;
     wire  [21:0] w_rom_adr;
@@ -156,9 +177,13 @@ module snes_board
     //-----------------------------------------------------------------------------------
     assign o_frame      = r_frame;
     assign w_core_rst_n = i_rst_n && !o_loading;
-    // SRAM, else ROM: the loaded one from the SDRAM, or the built-in one
+    assign w_ext        = i_ext_en && !w_loaded;
+    assign o_ext_rd     = w_ext && w_rom_sel && w_cart_rd;
+    assign o_ext_adr    = w_rom_adr;
+    // SRAM, else ROM: the loaded one from the SDRAM, the external one, or the built-in one
     assign w_cart_dat   = w_sram_sel ? r_sram_q
                         : !w_rom_sel ? 8'h00
+                        : w_ext      ? i_ext_dat
                         : !w_loaded  ? r_rom_q
                         : w_rom_adr[0] ? w_sd_word[15:8] : w_sd_word[7:0];
 
@@ -171,8 +196,8 @@ module snes_board
     end : ROM_READ
 
     always_ff @(posedge i_clk) begin : SRAM_ACCESS
-        r_sram_q <= r_sram[w_sram_adr];
-        if (w_cart_wr && w_sram_sel) r_sram[w_sram_adr] <= w_wdat;
+        r_sram_q <= r_sram[w_sram_adr[SRAM_ADR-1:0]];
+        if (w_cart_wr && w_sram_sel) r_sram[w_sram_adr[SRAM_ADR-1:0]] <= w_wdat;
     end : SRAM_ACCESS
 
     always_ff @(posedge i_clk) begin : PHASE
@@ -201,10 +226,11 @@ module snes_board
         // Ports                                   // Direction, width, description
         //-----------------------------------------//------------------------------------
         .i_adr              ( w_cart_adr        ), // [I][24]  A-bus address
-        .i_hirom            ( w_loaded ? w_hirom : i_rom_hirom ), // [I][1] HiROM
-        .i_rom_mask         ( w_loaded ? w_rom_mask : 22'((1 << DEMO_ADR) - 1) ), // [I][22] ROM size
-        .i_sram_en          ( w_loaded && w_sram_en ), // [I][1] SRAM present
-        .i_sram_mask        ( w_sram_mask       ), // [I][17]  SRAM size
+        .i_hirom            ( w_loaded ? w_hirom : w_ext ? i_ext_hirom : i_rom_hirom ), // [I][1] HiROM
+        .i_rom_mask         ( w_loaded ? w_rom_mask : w_ext ? i_ext_rom_mask
+                                       : 22'((1 << DEMO_ADR) - 1) ), // [I][22] ROM size
+        .i_sram_en          ( (w_loaded && w_sram_en) || (w_ext && i_ext_sram_en) ), // [I][1] SRAM
+        .i_sram_mask        ( w_ext ? i_ext_sram_mask : w_sram_mask ), // [I][17] SRAM size
         .o_rom_sel          ( w_rom_sel         ), // [O][1]   In ROM
         .o_rom_adr          ( w_rom_adr         ), // [O][22]  ROM byte
         .o_sram_sel         ( w_sram_sel        ), // [O][1]   In SRAM
@@ -284,11 +310,12 @@ module snes_board
         .i_interlace        ( w_regs[SETINI_INTERLACE] ), // [I][1] Interlace
         .o_field            ( w_field           ), // [O][1]   Interlace field
         .i_cart_dat         ( w_cart_dat        ), // [I][8]   Cartridge data
+        .i_cart_rdy         ( !(w_ext && w_rom_sel) || i_ext_rdy ), // [I][1] Data valid
         .i_bbus_dat         ( w_ppu_hit ? w_ppu_dat : 8'h00 ), // [I][8] B-bus read data
         .i_abort_n          ( 1'b1              ), // [I][1]   Abort
         .i_apu_from         ( w_apu_from        ), // [I][32]  APU ports
         .o_cart_adr         ( w_cart_adr        ), // [O][24]  Cartridge address
-        .o_cart_rd          (                   ), // [O][1]   Cartridge read
+        .o_cart_rd          ( w_cart_rd         ), // [O][1]   Cartridge read
         .o_cart_wr          ( w_cart_wr         ), // [O][1]   Cartridge write
         .o_bbus_adr         ( w_bbus_adr        ), // [O][8]   B-bus address
         .o_bbus_rd          (                   ), // [O][1]   B-bus read
@@ -384,6 +411,9 @@ module snes_board
         .o_r                ( o_r               ), // [O][5]   Red
         .o_g                ( o_g               ), // [O][5]   Green
         .o_b                ( o_b               )); // [O][5]   Blue
+
+    assign o_sample_l = w_left;
+    assign o_sample_r = w_right;
 
     snes_audio_sdm
     u_sdm_left

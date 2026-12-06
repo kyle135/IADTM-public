@@ -19,6 +19,10 @@
 //      this module (o_bbus_rd_stb/o_bbus_wr_stb pulse once per external B-bus access, for
 //      devices with access side effects such as snes_ppu); DMA/HDMA steals the buses from
 //      the CPU (RDY held low); o_h/o_v/o_vblank/o_hblank give them the 5A22 timing.
+//      i_cart_rdy: i_cart_dat is the data for o_cart_adr in this clock. Tie it high for a
+//      cartridge that always answers within CART_LAT. When it is low a clock before the
+//      CPU or DMA would take a cartridge byte, the CPU cycle's last clock (or the DMA slot's
+//      latch) is stretched until it has been high for a clock: a cache can miss.
 //
 //  Date:        2026-11-04
 //---------------------------------------------------------------------------------------
@@ -42,6 +46,7 @@ module snes
     input  wire          i_overscan,            // PPU overscan
     input  wire          i_interlace,           // SETINI interlace, from the PPU
     input  wire  [7:0]   i_cart_dat,            // Cartridge read data
+    input  wire          i_cart_rdy,            // i_cart_dat is valid for o_cart_adr (tie 1 if always)
     input  wire  [7:0]   i_bbus_dat,            // B-bus (PPU/APU) read data
     input  wire          i_abort_n,             // [/ABORT] from the system (normally 1)
     input  wire  [31:0]  i_apu_from,            // APU port outputs {port3..port0}
@@ -83,6 +88,7 @@ module snes
     logic        w_wram_sel, w_wram_mirror, w_bbus_sel, w_cart_sel;
     logic        w_dma_busy, w_dma_hit;
     logic [CART_LAT:0] r_dma_busy_q;              // DMA busy, the last CART_LAT + 1 clocks
+    logic        r_cart_rdy_q, w_cart_wait;       // Cartridge data valid a clock ago; wait
     logic [7:0]  w_dma_dat, w_dma_wdat, w_cpu_wdat, w_dma_b_adr;
     logic [23:0] w_dma_a_adr, w_bus_adr;
     logic        w_dma_a_rd, w_dma_a_wr, w_dma_b_rd, w_dma_b_wr;
@@ -145,8 +151,13 @@ module snes
     // The CPU's read data is registered, so it needs one clock with the CPU's address back on
     // the bus before RDY can rise, plus one for each clock the cartridge takes to answer;
     // otherwise a read ending as DMA lets go gets the last DMA byte.
+    // r_cpu_din holds last clock's data, so a cartridge byte may be taken only when the
+    // cartridge said it was valid a clock ago.
+    assign w_cart_wait = o_cart_rd && !r_cart_rdy_q;
+
     always_ff @(posedge i_clk) begin : B_EDGE
         r_brd_q     <= w_dma_busy && w_b_rd;
+        r_cart_rdy_q <= i_cart_rdy;
         r_dma_busy_q <= (CART_LAT + 1)'({r_dma_busy_q, w_dma_busy});
     end : B_EDGE
 
@@ -208,7 +219,7 @@ module snes
     snes_dma u_dma (
         .i_clk(i_clk), .i_rst_n(i_rst_n), .i_we(w_dma_we), .i_re(w_dma_re),
         .i_adr(w_adr[15:0]), .i_dat(w_cpu_wdat), .i_v(o_v), .i_hblank(o_hblank),
-        .i_vblank(o_vblank), .i_a_dat(r_cpu_din), .i_b_dat(w_b_din),
+        .i_vblank(o_vblank), .i_a_dat(r_cpu_din), .i_b_dat(w_b_din), .i_wait(w_cart_wait),
         .o_dat(w_dma_dat), .o_hit(w_dma_hit), .o_busy(w_dma_busy),
         .o_a_adr(w_dma_a_adr), .o_a_rd(w_dma_a_rd), .o_a_wr(w_dma_a_wr),
         .o_b_adr(w_dma_b_adr), .o_b_rd(w_dma_b_rd), .o_b_wr(w_dma_b_wr),
@@ -218,7 +229,8 @@ module snes
     snes_cpu_io u_io (
         .i_clk(i_clk), .i_rst_n(i_rst_n), .i_adr(w_adr), .i_rd_wr_n(w_rd_wr_n),
         .i_vda(w_vda), .i_vpa(w_vpa), .i_dat(w_cpu_wdat), .i_port1(i_port1),
-        .i_port2(i_port2), .i_overscan(i_overscan), .i_interlace(i_interlace), .o_field(o_field), .i_hold(w_dma_busy || (|r_dma_busy_q)), .o_dat(w_io_dat), .o_hit(w_io_hit),
+        .i_port2(i_port2), .i_overscan(i_overscan), .i_interlace(i_interlace), .o_field(o_field), .i_hold(w_dma_busy || (|r_dma_busy_q)),
+        .i_wait(w_cart_wait), .o_dat(w_io_dat), .o_hit(w_io_hit),
         .o_rdy(w_rdy), .o_nmi_n(w_nmi_n), .o_irq_n(w_irq_n), .o_dot_tick(o_dot_tick),
         .o_h(o_h), .o_v(o_v), .o_vblank(o_vblank), .o_hblank(o_hblank),
         .o_joy_latch(o_joy_latch), .o_joy_clk1(o_joy_clk1), .o_joy_clk2(o_joy_clk2),

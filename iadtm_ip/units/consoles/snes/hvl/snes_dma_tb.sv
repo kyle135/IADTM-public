@@ -26,7 +26,7 @@ module snes_dma_tb;
 
     snes_dma dut (
         .i_clk(clk), .i_rst_n(rst_n), .i_we(we), .i_re(re), .i_adr(adr), .i_dat(wdat),
-        .i_v(v), .i_hblank(hblank), .i_vblank(vblank), .i_a_dat(a_dat), .i_b_dat(b_dat),
+        .i_v(v), .i_hblank(hblank), .i_vblank(vblank), .i_a_dat(a_dat), .i_b_dat(b_dat), .i_wait(1'b0),
         .o_dat(rdat), .o_hit(hit), .o_busy(busy), .o_a_adr(a_adr), .o_a_rd(a_rd),
         .o_a_wr(a_wr), .o_b_adr(b_adr), .o_b_rd(b_rd), .o_b_wr(b_wr), .o_wdat(wdata_o)
     );

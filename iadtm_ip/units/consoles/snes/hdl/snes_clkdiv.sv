@@ -18,6 +18,9 @@
 //      o_dot_tick pulses every 4 master clocks, or 6 at dots 323 and 327 (the two long
 //      dots), giving 1364 master clocks per 340-dot line. DRAM refresh (about 40 clocks
 //      per line) is not modelled.
+//      i_wait (a slow cartridge, e.g. a cache miss) stretches only the last clock of the
+//      cycle: o_rdy stays low and the count holds until i_wait falls, so cycles that do
+//      not wait keep their length.
 //
 //  Date:        2026-11-04
 //---------------------------------------------------------------------------------------
@@ -34,6 +37,7 @@ module snes_clkdiv
     input  wire          i_internal,            // Current cycle has no valid address
     input  wire          i_fastrom,             // $420D bit 0
     input  wire          i_hold,                // DMA owns the bus: freeze the CPU cycle, RDY low
+    input  wire          i_wait,                // Data not valid yet: stretch the last clock
     //------------------------------------------//---------------------------------------
     // Outputs                                  // Descriptions
     //------------------------------------------//---------------------------------------
@@ -68,7 +72,7 @@ module snes_clkdiv
     end : CYCLE_LENGTH
 
     assign w_end      = (r_cnt + 4'd1 >= w_len);
-    assign o_rdy      = w_end && !i_hold;
+    assign o_rdy      = w_end && !i_hold && !i_wait;
     assign w_long_dot = (r_dot == 9'd323) || (r_dot == 9'd327);
     assign o_dot_tick = (r_dotcnt == (w_long_dot ? 3'd5 : 3'd3));
     assign o_dot      = r_dot;
@@ -80,7 +84,7 @@ module snes_clkdiv
             r_dot    <= 9'd0;
         end
         else begin
-            if (!i_hold) r_cnt <= w_end ? 4'd0 : r_cnt + 4'd1;
+            if (!i_hold && !(w_end && i_wait)) r_cnt <= w_end ? 4'd0 : r_cnt + 4'd1;
             if (o_dot_tick) begin
                 r_dotcnt <= 3'd0;
                 r_dot    <= (r_dot == 9'd339) ? 9'd0 : r_dot + 9'd1;

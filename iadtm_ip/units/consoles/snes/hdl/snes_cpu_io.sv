@@ -32,6 +32,7 @@ module snes_cpu_io
     input  wire          i_overscan,            // PPU overscan (V-blank at line 240)
     input  wire          i_interlace,           // SETINI interlace
     input  wire          i_hold,                // DMA owns the bus: CPU RDY held low
+    input  wire          i_wait,                // Cartridge data not valid: stretch the cycle end
     //------------------------------------------//---------------------------------------
     // Outputs                                  // Descriptions
     //------------------------------------------//---------------------------------------
@@ -78,7 +79,7 @@ module snes_cpu_io
 
     snes_clkdiv u_clk (
         .i_clk(i_clk), .i_rst_n(i_rst_n), .i_adr(i_adr),
-        .i_internal(!i_vda && !i_vpa), .i_fastrom(r_fastrom), .i_hold(i_hold),
+        .i_internal(!i_vda && !i_vpa), .i_fastrom(r_fastrom), .i_hold(i_hold), .i_wait(i_wait),
         .o_rdy(o_rdy), .o_dot_tick(o_dot_tick), .o_dot(w_dot)
     );
 

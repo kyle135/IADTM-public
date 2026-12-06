@@ -165,6 +165,8 @@ module snes_board_top
         .o_b                ( w_b               ), // [O][5]   Blue
         .o_audio_l          ( O_AUDIO_L         ), // [O][1]   Left
         .o_audio_r          ( O_AUDIO_R         ), // [O][1]   Right
+        .o_sample_l         (                   ), // [O][16]  Not used here
+        .o_sample_r         (                   ), // [O][16]
         .o_joy_latch        ( O_JOY_LATCH       ), // [O][1]   Controller latch
         .o_joy_clk1         ( O_JOY_CLK1        ), // [O][1]   Port 1 clock
         .o_joy_clk2         ( O_JOY_CLK2        ), // [O][1]   Port 2 clock
@@ -177,6 +179,15 @@ module snes_board_top
         .i_rom_wadr         ( '0                ), // [I][15]
         .i_rom_wdat         ( 8'h00             ), // [I][8]
         .i_rom_hirom        ( 1'b0              ), // [I][1]   LoROM
+        .i_ext_en           ( 1'b0              ), // [I][1]   No external ROM
+        .i_ext_hirom        ( 1'b0              ), // [I][1]
+        .i_ext_rom_mask     ( 22'd0             ), // [I][22]
+        .i_ext_sram_en      ( 1'b0              ), // [I][1]
+        .i_ext_sram_mask    ( 17'd0             ), // [I][17]
+        .o_ext_rd           (                   ), // [O][1]
+        .o_ext_adr          (                   ), // [O][22]
+        .i_ext_dat          ( 8'h00             ), // [I][8]
+        .i_ext_rdy          ( 1'b1              ), // [I][1]
         .i_rxd              ( I_UART_RXD        ), // [I][1]   UART in
         .o_txd              ( O_UART_TXD        ), // [O][1]   UART out
         .o_sd_clk           ( O_SD_CLK          ), // [O][1]   SDRAM clock

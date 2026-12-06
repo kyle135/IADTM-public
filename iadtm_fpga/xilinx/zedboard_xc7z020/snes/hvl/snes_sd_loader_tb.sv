@@ -5,12 +5,14 @@
 // +IMG=<hex, one byte a line>    the card's contents from block 0 (sw/snes_sd_image.py output)
 // +V1                            an SD v1 card (CMD8 illegal, byte addresses, CMD16) instead of SDHC
 // +EXPECT=loaded|none            what the loader should report
-// Checks: the result flags, HiROM against the image's marker, every ROM byte written once and
-// equal to the card's blocks 1..256, no writes without a marker, and CS high at the end.
+// Checks: the result flags, HiROM, the length and the SRAM code against the image's marker,
+// every ROM byte written once and equal to the card's blocks 1..N, nothing written past the
+// ROM, no writes without a marker (or with a length over the loader's largest ROM), and CS
+// high at the end.
 module snes_sd_loader_tb;
     localparam int ADR_W  = 17;
     localparam int BLOCKS = 1 << (ADR_W - 9);
-    localparam int IMG_BYTES = 512 * (1 + BLOCKS);
+    localparam int IMG_BYTES = 512 * (1 + 4 * BLOCKS);   // Room for an image too big to load
 
     logic clk = 1'b0, rst_n = 1'b0;
     always #23.28 clk = ~clk;                       // 21.477 MHz
@@ -18,13 +20,16 @@ module snes_sd_loader_tb;
     wire cs, sclk, mosi;
     logic miso = 1'b1;
     wire we, hirom, busy, loaded, none, err;
+    wire [15:0] blocks;
+    wire [3:0] sram;
     wire [ADR_W-1:0] wadr;
     wire [7:0] wdat;
     wire [2:0] err_code;
 
     snes_sd_loader #(.ADR_W(ADR_W)) dut (
         .i_clk(clk), .i_rst_n(rst_n), .o_cs(cs), .o_sclk(sclk), .o_mosi(mosi), .i_miso(miso),
-        .o_we(we), .o_wadr(wadr), .o_wdat(wdat), .o_hirom(hirom), .o_busy(busy),
+        .o_we(we), .o_wadr(wadr), .o_wdat(wdat), .o_hirom(hirom), .o_blocks(blocks),
+        .o_sram(sram), .o_busy(busy),
         .o_loaded(loaded), .o_none(none), .o_err(err), .o_err_code(err_code));
 
     //-----------------------------------------------------------------------------------
@@ -114,14 +119,16 @@ module snes_sd_loader_tb;
 
     initial begin
         string path, expect_s;
-        int bad, missing;
+        int bad, missing, extra, nblk;
         bit marker_hirom;
         for (int i = 0; i < (1<<ADR_W); i++) writes[i] = 0;
         if (!$value$plusargs("IMG=%s", path)) $fatal(1, "need +IMG=");
         if (!$value$plusargs("EXPECT=%s", expect_s)) expect_s = "loaded";
         v1 = $test$plusargs("V1");
+        for (int i = 0; i < IMG_BYTES; i++) img[i] = 8'h00;
         $readmemh(path, img);
         marker_hirom = img[8][0];
+        nblk = int'({img[10], img[9]});
         repeat (5) @(posedge clk);
         rst_n = 1'b1;
         fork
@@ -136,15 +143,19 @@ module snes_sd_loader_tb;
         if (expect_s == "loaded") begin
             check("reports loaded", loaded && !none);
             check("HiROM as the marker says", hirom == marker_hirom, $sformatf("%0d", hirom));
-            check("257 blocks read", reads == 1 + BLOCKS, $sformatf("%0d", reads));
+            check("length as the marker says", blocks == 16'(nblk), $sformatf("%0d", blocks));
+            check("SRAM code as the marker says", sram == img[11][3:0], $sformatf("%0d", sram));
+            check("1 + N blocks read", reads == 1 + nblk, $sformatf("%0d of %0d", reads, 1 + nblk));
             check("byte addresses on a v1 card", bad_adr == 0, $sformatf("%0d bad", bad_adr));
-            bad = 0; missing = 0;
+            bad = 0; missing = 0; extra = 0;
             for (int i = 0; i < (1<<ADR_W); i++) begin
-                if (writes[i] != 1) missing++;
+                if (i >= 512 * nblk) begin if (writes[i] != 0) extra++; end
+                else if (writes[i] != 1) missing++;
                 else if (rom[i] !== img[512 + i]) bad++;
             end
             check("every ROM byte written once", missing == 0, $sformatf("%0d not", missing));
             check("every ROM byte right", bad == 0, $sformatf("%0d wrong", bad));
+            check("nothing written past the ROM", extra == 0, $sformatf("%0d", extra));
         end else begin
             check("reports no image", none && !loaded);
             check("only the marker block read", reads == 1, $sformatf("%0d", reads));
