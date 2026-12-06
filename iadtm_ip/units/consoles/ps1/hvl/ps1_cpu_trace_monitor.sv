@@ -75,6 +75,7 @@ module ps1_cpu_trace_monitor
     input wire  [ 2:0] i_dma_ch,
     input wire  [31:0] i_dma_data,
     input wire         i_dma_done,
+    input wire         i_dma_seg,       // a segment (block, node or chopping window) begins
     // Extra figure for the end-of-run line
     input wire  [31:0] i_wait_cycles
 );
@@ -175,6 +176,9 @@ module ps1_cpu_trace_monitor
             // The device side commits at this edge: cycle + 1 is its number
             if (i_dma_ev) begin
                 $fdisplay(trace_fd, "D %0d %0d %08h", cycle + 1, i_dma_ch, i_dma_data);
+            end
+            if (i_dma_seg) begin
+                $fdisplay(trace_fd, "B %0d %0d", cycle + 1, i_dma_ch);
             end
             if (i_dma_done) begin
                 $fdisplay(trace_fd, "C %0d %0d", cycle + 1, i_dma_ch);

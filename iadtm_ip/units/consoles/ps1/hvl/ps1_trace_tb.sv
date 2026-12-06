@@ -220,6 +220,7 @@ module ps1_trace_tb #(
         .i_dma_ch          ( dut.u_ps1_dma.r_ch                                         ),
         .i_dma_data        ( dut.u_ps1_dma.w_ev_data                                    ),
         .i_dma_done        ( dut.u_ps1_dma.w_done                                       ),
+        .i_dma_seg         ( dut.u_ps1_dma.w_seg                                        ),
         .i_wait_cycles     ( 32'd0                                                      )
     );
 

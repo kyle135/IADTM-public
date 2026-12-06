@@ -24,7 +24,7 @@ Gate 3 COP0, exception and interrupt programs; see [Gate 3 programs](#gate-3-pro
 The interrupt controller, root counters and the GPU's display control and video timing
 work; the GPU draws every GP0 primitive and shows the display area as 640 x 480 VGA, the SPU plays 24 ADPCM voices (no reverb
 yet), the DMA controller moves words between main RAM and the GPU, SPU and CD-ROM and clears
-ordering tables, the CD-ROM has only its command-free registers, and the controller I/O block is a stub — see
+ordering tables (chopping included, the CPU running between segments), the CD-ROM has only its command-free registers, and the controller I/O block is a stub — see
 [Emulation Gates](#emulation-gates) below for the staged path forward.
 
 `make memory_smoke` verifies the synchronous RAM and BIOS slave behavior:
@@ -1167,9 +1167,9 @@ Goal: the DMA channels real games depend on for performance exist.
 - [x] DMA2 (GPU), DMA3 (CDROM), DMA4 (SPU), and DMA6 (GPU ordering-table
       clear) implemented at minimum (2026-12-06; DMA3 has no sector data until
       Gate 8).
-- [ ] Chopping, GPU linked-list mode, and IRQ-on-complete match spec: the linked
-      list and the completion interrupt work; chopping is stored only, and the CPU
-      waits through DREQ waits (see below).
+- [x] Chopping, GPU linked-list mode, and IRQ-on-complete match spec (2026-12-06):
+      chopping in SyncMode 0, the CPU running while channels wait for DREQ and between
+      blocks, list nodes and chopping windows, and the slice interrupt mode; see below.
 - [ ] A game relying on DMA-fed VRAM uploads (nearly all of them) renders
       correctly.
 
@@ -1184,15 +1184,22 @@ channel 6 keeps bits 24, 28 and 30 and reads bit 1 as 1). DICR's flags are
 write-1-to-clear, and bit 31 is bit 15 or (bit 23 and any flag). F8h and FCh read
 psx-spx's constants.
 
-- **Running.** A channel runs while CHCR bit 24 and its DPCR enable are set. The
-  controller takes the bus from the CPU between two of the CPU's accesses and keeps
-  it until no channel can run. Channels run one at a time: the lowest DPCR priority
-  first, and among equal priorities the higher channel number. `ps1.sv` muxes the
-  system bus: while `ps1_dma` owns it, the slaves see its main RAM accesses and the
-  CPU's access waits unseen.
+- **Running.** A channel runs while CHCR bit 24 and its DPCR enable are set, and is
+  ready when it can move data: its DREQ or CHCR bit 28 is set, it is continuing a
+  chopped transfer whose CPU window is over, or it ends at once. The controller takes
+  the bus from the CPU between two of the CPU's accesses, runs one segment (a SyncMode
+  0 transfer or chopping window, a SyncMode 1 block, a list node) and gives the bus
+  back, so the CPU gets at least one access between segments and runs freely while no
+  channel is ready. Of the ready channels, the lowest DPCR priority runs first, and
+  among equal priorities the higher channel number. `ps1.sv` muxes the system bus:
+  while `ps1_dma` owns it, the slaves see its main RAM accesses and the CPU's access
+  waits unseen.
 - **Sync modes.**
   - SyncMode 0: BCR[15:0] words after DREQ or CHCR bit 28; MADR and BCR stay as they
-    are.
+    are. With chopping (CHCR bit 8) it moves 1 << CHCR[18:16] words at a time and
+    leaves the bus for 1 << CHCR[22:20] cycles after each window; MADR follows the
+    transfer and BCR[15:0] counts down to 0 (psx-spx). A chopped transfer goes on
+    after its CPU window without DREQ or bit 28.
   - SyncMode 1: BCR[31:16] blocks of BCR[15:0] words, each after DREQ; MADR and the
     block count follow the transfer.
   - SyncMode 2: the GPU's linked list. A header at MADR gives the word count (bits
@@ -1203,7 +1210,8 @@ psx-spx's constants.
 - **Channel 6** writes, downward from MADR, the address of the word below each entry,
   and `00FFFFFFh` into the last.
 - **End of a transfer.** A channel sets its DICR flag if its enable and DICR bit 23
-  are set. IRQ3 latches the rise of bit 31.
+  are set. With its DICR bit 0-6 set (the slice interrupt mode) it also sets the flag
+  after each SyncMode 1 block and each list node. IRQ3 latches the rise of bit 31.
 - **Devices.**
   - GPU (`ps1_gpu`'s new DMA port): DREQ is GPUSTAT 25. A word goes into the GP0
     FIFO when it has room; GPUREAD is taken when no VRAM word is being fetched.
@@ -1216,29 +1224,42 @@ psx-spx's constants.
   acknowledgement, like the CPU's; with `ps1_ram` a word costs four or five cycles
   rather than the PS1's one. Behind `ps1_ddr` every word is a DDR transaction.
 - **Not done.**
-  - Chopping, and the slice interrupt mode (DICR bits 0-6), are stored only.
   - The bus error flag is never set.
-  - On the PS1 the CPU runs while a channel waits for DREQ. Here it waits too, so a
-    channel whose device never asks holds the CPU.
+  - On the PS1 the CPU also keeps running during a segment while it touches only its
+    cache, scratchpad and coprocessors; here its next bus access waits, and the
+    instruction cache's misses are bus accesses too.
+  - CHCR bit 29 (pause) and DPCR's CPU priority are stored only; chopping in SyncModes
+    1 and 2 is ignored.
 
 `make system_trace` and `make ddr_trace` run `sw/cpu/dma.S`. `ps1_cpu_trace_tb`
-has no DMA controller, so `cpu_trace` does not run it. The program covers:
+has no DMA controller, so `cpu_trace` does not run it. The program polls CHCR bit 24
+before it looks at a transfer's results. It covers:
 - the register masks, DPCR's reset value, DICR's bits, flags and IRQ3;
 - ordering-table clears, with and without their interrupt (and none without the
   master enable);
 - an image to VRAM in two blocks;
 - a linked list: a fill, an empty node reached through the 2 MB mirror, and a
   drawing-area command, ended by bit 23 alone;
-- the image back from GPUREAD into RAM, started behind a fill so the channel waits
-  for the first VRAM word;
+- the image back from GPUREAD into RAM, started before its C0h command (the CPU runs
+  and reads the channel busy), then queued behind a fill so the channel waits for
+  the first VRAM word;
 - four words into sound RAM and back;
-- two channels started together by DPCR, in both priority orders and a tie.
+- two channels started together by DPCR, in both priority orders and a tie;
+- a channel that never gets DREQ: the CPU runs on and cancels it;
+- chopping: 32 words to the GPU in windows of 4 with 128 CPU cycles between, the CPU
+  reading MADR mid-transfer; and on channel 5 (no device) in windows of 2, which goes
+  on with neither DREQ nor bit 28;
+- the slice interrupt mode: 32 one-word blocks, with the flag seen while the channel is
+  still busy.
 
-The monitor writes a `D` record for each word or halfword a device takes or gives,
-and a `C` record when a channel ends. The reference model works out each transfer
-itself and checks the data, the channel order and the registers. It takes the
-cycles from these records, because the benches' memories have random latency. All
-ten deliberately broken `ps1_dma` variants fail the program:
+The monitor writes a `B` record when a segment begins, a `D` record for each word or
+halfword a device takes or gives, and a `C` record when a channel ends. The reference
+model works out each transfer itself, applies it a segment and a word at a time at
+these records' cycles (the benches' memories have random latency), and checks the
+data, the registers the CPU reads mid-transfer, that a segment begins only where
+another ends, and that no channel it knows was ready (forced, or ending at once) was
+passed over for a lower-priority one. Nineteen of twenty deliberately broken
+`ps1_dma` variants fail the program:
 - a wrong ordering-table end marker;
 - ties going to the lower channel;
 - MADR not following SyncMode 1;
@@ -1248,7 +1269,19 @@ ten deliberately broken `ps1_dma` variants fail the program:
 - bit 28 left set;
 - the block count not counting down;
 - the list ending on bit 22;
-- GPUREAD taken while a word is still being fetched.
+- a channel ready without DREQ (the CPU waits through DREQ waits again);
+- a chopping window that never ends, or one word too long;
+- BCR kept, or MADR not updated, by chopping;
+- a chopped transfer that does not go on after its CPU window;
+- the CPU window ignored;
+- no slice flag after a block;
+- the bus kept after a block, or after a list node.
+
+The twentieth, GPUREAD taken while a word is still being fetched, cannot show. DREQ
+for a VRAM read rises as the GPU starts its three-cycle fetch, and the controller
+needs at least four cycles to get from there to taking the word (and at least five
+between words). The check stays in the RTL. Before the CPU could run during DREQ
+waits, `dma.S` caught it.
 
 ### Gate 10 — Boots to the BIOS shell / a real disc's title screen
 
@@ -1301,6 +1334,7 @@ after `git commit`.
 
 | Rev | Date | Commit | Summary | Resolved Issues |
 | --- | ---- | ------ | ------- | --------------- |
+| 1.29 | 2026-12-06 | _pending_ | **DMA: chopping, and the CPU between segments.** `ps1_dma` picks only a ready channel (DREQ, bit 28, a chopped transfer whose CPU window is over, or one that ends at once) and gives the bus back after each SyncMode 1 block, list node and chopping window, so the CPU runs while channels wait for DREQ and gets an access between segments. SyncMode 0 chopping (CHCR bit 8: windows of 1 << CHCR[18:16] words, 1 << CHCR[22:20] CPU cycles after each; MADR follows and BCR counts to 0, per psx-spx) and the slice interrupt mode (DICR bits 0-6: a flag after each block and node) work. The monitor adds a `B` record when a segment begins; the reference interpreter keeps a transfer per channel, applies it a segment at a time, checks that segments do not overlap, and no longer runs transfers to their end before the CPU's next access. `sw/cpu/dma.S` polls CHCR before it checks results, and adds a channel started before its DREQ, a list the CPU runs beside, a channel that never gets DREQ, chopping on the GPU and on channel 5, and the slice mode; nineteen of twenty broken `ps1_dma` variants fail it (the twentieth cannot show at this timing). The ZedBoard build: 26,591 LUTs, setup slack 2.62 ns. `make sim`: `cpu_trace` 65/65, `system_trace` 51/51, `ddr_trace` 41/41. | Gate 9 (all but a game) |
 | 1.28 | 2026-12-06 | `b17f09d3` | **The DMA controller.** New `hdl/ps1_dma.sv` (psx-spx): the registers of channels 0-6, DPCR and DICR with IRQ3; SyncModes 0, 1 and 2 (the GPU's linked list); channel 6's ordering-table clear; priorities by DPCR. It takes the bus from the CPU between accesses and keeps it while a channel can run; `ps1.sv` muxes the system bus. `ps1_gpu` gains a DMA port (FIFO push, GPUREAD, GPUSTAT 25 as DREQ); `ps1_spu` gains DMA writes and reads of sound RAM through the transfer address, and SPUSTAT bits 7-9 (`sw/cpu/cdrom_spu.S` now expects them). The monitor writes `D` (a device transfer) and `C` (a channel's end) records; the reference interpreter's new `Dma` works out each transfer and checks it at those edges. New `sw/cpu/dma.S` (system and DDR benches), which all ten broken `ps1_dma` variants fail. Chopping and the slice interrupt are stored only; the CPU waits through DREQ waits. The ZedBoard build: 26,391 LUTs, setup slack 2.19 ns. `make sim`: `cpu_trace` 65/65, `system_trace` 51/51, `ddr_trace` 41/41. | Gate 9 (part) |
 | 1.27 | 2026-12-06 | `07f3a8f8` | **The whole PS1 on the ZedBoard, at 33.854 MHz.** New board build `iadtm_fpga/xilinx/zedboard_xc7z020/ps1`: `ps1` with `EXT_MEM`, `ps1_ddr` on the PS's HP0 port, VRAM at 256 rows, the codec at 44.08 kHz (exactly 2/3 of the PS1 clock), and a demo program as the BIOS; its bench runs the whole top against a random-latency DDR model. For timing, the GPU's edge-slope division takes two cycles (six edge-setup cycles a triangle, mirrored in `ps1_mips_ref.py`) and the GTE's UNR division four steps inside RTPS/RTPT's cycle counts; `ps1_ddr`'s cache data moved to four lane memories (distributed RAM); `ps1_spu` computes its volume-sweep settings into wires (Vivado selects no bits of a function call). `sw/cpu/gte_cmds.S` adds four RTPS divides that need the UNR rounding, which no test reached before. `ps1_ddr` gains `o_dbg`, its first AXI error for the board's LEDs. On the board the demo shows its picture and plays its tune. `make sim`: `cpu_trace` 65/65, `system_trace` 50/50, `ddr_trace` 40/40. | Gate 6 (part) |
 | 1.26 | 2026-12-05 | `c200fb79` | **Memories in external DDR.** `ps1` gains `EXT_MEM` (main RAM, BIOS and sound RAM leave the top on `o_mem_*` and `o_sram_*`) and `VRAM_ROWS`; `ps1_spu` gains `EXT_RAM`, a sound RAM port that waits for its RAM, and `o_late`. New `ps1_ddr` serves them from one AXI3 master with a 256-line cache of ADPCM blocks for the SPU; `make ddr_trace` runs the trace programs (all but `timers` and `gpu_timing`) through it and a random-latency AXI memory, and catches two broken variants. `make sim`: `cpu_trace` 65/65, `system_trace` 50/50, `ddr_trace` 40/40. | Gate 6 (part) |

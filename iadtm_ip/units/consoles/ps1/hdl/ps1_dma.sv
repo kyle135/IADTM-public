@@ -12,15 +12,20 @@
 //      clears; 31 = bit 15 or (bit 23 and any flag)). F8h and FCh read 7FFAC68Bh and
 //      00FFFFF7h; writes are ignored. A byte write changes only its lanes.
 //
-//      A channel runs while CHCR bit 24 and its DPCR enable (bit 3 + 4n) are set. When one
-//      can run and the CPU has no access on the bus, the controller takes the bus (o_own)
-//      and keeps it until no channel can run: the CPU waits for the whole transfer, DREQ
-//      waits included (on the PS1 the CPU runs while a channel waits for DREQ, and
-//      chopping lets it run during one; neither is done here, so a channel whose device
-//      never asks holds the CPU). Channels run one at a time, the lowest DPCR priority
-//      first, the higher channel number among equals.
+//      A channel runs while CHCR bit 24 and its DPCR enable (bit 3 + 4n) are set. It is
+//      ready when it can move data: its DREQ or CHCR bit 28 is set, it continues a chopped
+//      transfer whose CPU window is over, or it ends at once (SyncMode 3, or a list whose
+//      MADR has bit 23 set). When a channel is ready and the CPU has no access on the bus,
+//      the controller takes the bus (o_own) and runs one segment of it: a SyncMode 0
+//      transfer (or one chopping window of it), a SyncMode 1 block or a linked-list node.
+//      After a block, a node or a window it gives the bus back, so the CPU gets an access
+//      in between; while no channel is ready (waiting for DREQ) the CPU runs. Of the ready
+//      channels the lowest DPCR priority runs first, the higher channel number among
+//      equals.
 //      * SyncMode 0: BCR[15:0] words (0 = 10000h) after DREQ or CHCR bit 28. MADR and BCR
-//        are not changed.
+//        are not changed, unless chopping (CHCR bit 8) is on: then it moves 1 << CHCR[18:16]
+//        words at a time with 1 << CHCR[22:20] cycles for the CPU after each, MADR holds
+//        the next word's address and BCR[15:0] the words left, ending at 0.
 //      * SyncMode 1: BCR[31:16] blocks (0 = 10000h) of BCR[15:0] words, each block after
 //        DREQ (the first also after bit 28). MADR holds the next block's address and
 //        BCR[31:16] the blocks left; both end at the end.
@@ -32,9 +37,10 @@
 //      +4 or, with CHCR bit 1, -4 (always +4 in a list); RAM addresses wrap at 2 MB.
 //      CHCR bit 0 = 1 is RAM to device. Channel 6 writes, downward from MADR, the address
 //      of the word below each word and 00FFFFFFh into the last. At the end of a transfer
-//      the channel's DICR flag is set if its enable bit and bit 23 are set; o_irq is DICR
-//      bit 31 (IRQ3 latches its rise). The slice interrupt mode (bits 0-6), chopping and
-//      the bus error flag are stored only.
+//      the channel's DICR flag is set if its enable bit and bit 23 are set, and also after
+//      each SyncMode 1 block and list node when its DICR bit 0-6 (the slice interrupt mode)
+//      is set; o_irq is DICR bit 31 (IRQ3 latches its rise). The bus error flag is stored
+//      only.
 //
 //      Devices: the GPU (DREQ = GPUSTAT 25; a word is written when its FIFO has room and
 //      read from GPUREAD when no VRAM word is being fetched), the SPU (DREQ by SPUCNT's
@@ -45,7 +51,8 @@
 //      Bus: each RAM access is a request cycle (an acknowledgement then is ignored: the
 //      slave may still be answering the cycle before) and then waits for o_ack, like the
 //      CPU's. The bus is taken and given back only between accesses, with a spare cycle
-//      after the last acknowledgement.
+//      after the last acknowledgement. Once given back, it is taken again only when the
+//      CPU has no access on the bus.
 //---------------------------------------------------------------------------------------
 `default_nettype none
 module ps1_dma
@@ -164,7 +171,7 @@ module ps1_dma
     //-----------------------------------------------------------------------------------
     typedef enum logic [3:0] {
         S_IDLE, S_PICK, S_REQ, S_WORD, S_HREQ, S_HWAIT, S_RREQ, S_RWAIT, S_DWR, S_DRD,
-        S_WREQ, S_WWAIT, S_ADV, S_NODE, S_DONE
+        S_WREQ, S_WWAIT, S_ADV, S_NODE, S_DONE, S_REL
     } state_t;
     state_t      r_st;
     logic [ 2:0] r_ch;                  // the channel running
@@ -174,8 +181,20 @@ module ps1_dma
     logic [23:0] r_next;                // the next node (SyncMode 2)
     logic [31:0] r_word;                // the word moving
     logic        r_half;                // SPU: the high halfword is next
+    logic [ 7:0] r_win;                 // words left in the chopping window
+    logic [ 6:0] r_cont;                // a chopped transfer is under way
+    logic [ 7:0] r_cwin [0:6];          // cycles left of the CPU's chopping window
 
-    // Which channels can run, and the one to run first
+    // Each channel's DREQ
+    logic [ 6:0] w_dreqs;
+    always_comb begin
+        w_dreqs    = 7'd0;
+        w_dreqs[2] = i_gpu_dreq;
+        w_dreqs[3] = i_cd_dreq;
+        w_dreqs[4] = r_chcr[4][0] ? i_spu_wreq : i_spu_rreq;
+    end
+
+    // Which channels are ready, and the one to run first
     logic [ 6:0] w_run;
     logic [ 2:0] w_pick;
     logic        w_any;
@@ -185,7 +204,9 @@ module ps1_dma
         w_pick = 3'd0;
         best   = 3'd7;
         for (int n = 0; n < 7; n++) begin
-            w_run[n] = r_chcr[n][24] && r_dpcr[4*n + 3];
+            w_run[n] = r_chcr[n][24] && r_dpcr[4*n + 3] && (r_cwin[n] == 8'd0)
+                    && (w_dreqs[n] || r_chcr[n][28] || r_cont[n] || (r_chcr[n][10:9] == 2'd3)
+                        || (r_chcr[n][10:9] == 2'd2 && r_madr[n][23]));
             if (w_run[n] && (!w_any || r_dpcr[4*n +: 3] <= best)) begin
                 w_any  = 1'b1;
                 w_pick = 3'(n);
@@ -198,16 +219,12 @@ module ps1_dma
     wire  [ 1:0] w_mode   = w_cc[10:9];
     wire         w_to_dev = w_cc[0] || (w_mode == 2'd2);
     wire  [23:0] w_step   = (w_cc[1] && w_mode != 2'd2) ? 24'hFF_FFFC : 24'd4;
-    // The channel's DREQ
-    logic        w_dreq;
-    always_comb begin
-        case (r_ch)
-            3'd2:    w_dreq = i_gpu_dreq;
-            3'd3:    w_dreq = i_cd_dreq;
-            3'd4:    w_dreq = w_cc[0] ? i_spu_wreq : i_spu_rreq;
-            default: w_dreq = 1'b0;
-        endcase
-    end
+    wire         w_dreq   = w_dreqs[r_ch];
+    wire         w_chop   = w_cc[8] && (w_mode == 2'd0);
+    wire  [ 7:0] w_cwin   = 8'd1 << w_cc[22:20];
+    wire         w_slice  = r_dicr_mode[r_ch] && r_dicr_en[r_ch] && r_dicr_master;
+    // A segment begins (for the trace benches)
+    wire         w_seg    = (r_st == S_REQ) && (w_dreq || w_cc[28] || r_cont[r_ch]);
     wire  [31:0] w_otc   = (r_left == 17'd1) ? 32'h00FF_FFFF : {11'd0, 21'(r_addr - 24'd4)};
 
     // The transfer a device takes or gives this cycle (for the trace benches)
@@ -221,6 +238,7 @@ module ps1_dma
                              w_ev_c  ? i_cd_rdat :
                              (r_st == S_DRD) ? {16'd0, i_spu_rdat} : {16'd0, o_spu_wdat};
     wire         w_done  = (r_st == S_DONE);
+    wire         w_cpu_write_chcr = w_write && (w_rch != 3'd7) && (i_adr[1:0] == 2'd2);
 
     // Bus master
     assign o_mst_adr  = {11'd0, r_addr[20:2], 2'b00};
@@ -243,7 +261,10 @@ module ps1_dma
                 r_madr[n] <= 24'd0;
                 r_bcr[n]  <= 32'd0;
                 r_chcr[n] <= (n == 6) ? 32'h0000_0002 : 32'd0;
+                r_cwin[n] <= 8'd0;
             end
+            r_win         <= 8'd0;
+            r_cont        <= 7'd0;
             r_dpcr        <= 32'h0765_4321;
             r_dicr_mode   <= 7'd0;
             r_dicr_berr   <= 1'b0;
@@ -294,6 +315,14 @@ module ps1_dma
                 end
             end
 
+            for (int n = 0; n < 7; n++) begin
+                if (r_cwin[n] != 8'd0) r_cwin[n] <= r_cwin[n] - 8'd1;
+            end
+            if (w_cpu_write_chcr) begin         // a new transfer starts from the registers
+                r_cont[w_rch] <= 1'b0;
+                r_cwin[w_rch] <= 8'd0;
+            end
+
             //---------------------------------------------------------------------------
             // Transfers
             //---------------------------------------------------------------------------
@@ -309,6 +338,7 @@ module ps1_dma
                     r_ch     <= w_pick;
                     r_addr   <= {r_madr[w_pick][23:2], 2'b00};
                     r_half   <= 1'b0;
+                    r_win    <= 8'd1 << r_chcr[w_pick][18:16];
                     r_left   <= (r_bcr[w_pick][15:0] == 16'd0) ? 17'h10000 : {1'b0, r_bcr[w_pick][15:0]};
                     r_blocks <= (r_bcr[w_pick][31:16] == 16'd0) ? 17'h10000 : {1'b0, r_bcr[w_pick][31:16]};
                     case (r_chcr[w_pick][10:9])
@@ -317,7 +347,7 @@ module ps1_dma
                         default: r_st <= S_REQ;
                     endcase
                 end
-                S_REQ: if (w_dreq || w_cc[28]) begin   // DREQ, or forced
+                S_REQ: if (w_seg) begin                 // DREQ, forced, or chopped
                     r_chcr[r_ch][28] <= 1'b0;
                     r_st <= (w_mode == 2'd2) ? S_HREQ : S_WORD;
                 end
@@ -381,8 +411,17 @@ module ps1_dma
                 S_ADV: begin
                     r_addr <= r_addr + w_step;
                     r_left <= r_left - 17'd1;
+                    r_win  <= r_win - 8'd1;
                     if (r_left != 17'd1) begin
-                        r_st <= S_WORD;
+                        if (w_chop && r_win == 8'd1) begin  // the chopping window is over
+                            r_madr[r_ch]       <= r_addr + w_step;
+                            r_bcr[r_ch][15:0]  <= 16'(r_left - 17'd1);
+                            r_cont[r_ch]       <= 1'b1;
+                            r_cwin[r_ch]       <= w_cwin;
+                            r_st               <= S_REL;
+                        end else begin
+                            r_st <= S_WORD;
+                        end
                     end else case (w_mode)
                         2'd1: begin                 // the block is done
                             r_madr[r_ch]        <= r_addr + w_step;
@@ -390,28 +429,41 @@ module ps1_dma
                             r_blocks            <= r_blocks - 17'd1;
                             r_left              <= (r_bcr[r_ch][15:0] == 16'd0) ? 17'h10000
                                                                                 : {1'b0, r_bcr[r_ch][15:0]};
-                            r_st                <= (r_blocks == 17'd1) ? S_DONE : S_REQ;
+                            if (w_slice) r_dicr_flag[r_ch] <= 1'b1;
+                            r_st                <= (r_blocks == 17'd1) ? S_DONE : S_REL;
                         end
                         2'd2:    r_st <= S_NODE;
-                        default: r_st <= S_DONE;
+                        default: begin
+                            if (w_chop) begin       // chopping counts MADR and BCR on
+                                r_madr[r_ch]      <= r_addr + w_step;
+                                r_bcr[r_ch][15:0] <= 16'd0;
+                            end
+                            r_st <= S_DONE;
+                        end
                     endcase
                 end
                 S_NODE: begin                       // on to the next node
                     r_madr[r_ch] <= r_next;
                     r_addr       <= {r_next[23:2], 2'b00};
-                    r_st         <= r_next[23] ? S_DONE : S_REQ;
+                    if (w_slice) r_dicr_flag[r_ch] <= 1'b1;
+                    r_st         <= r_next[23] ? S_DONE : S_REL;
                 end
                 S_DONE: begin
                     r_chcr[r_ch][24] <= 1'b0;
+                    r_cont[r_ch]     <= 1'b0;
                     if (r_dicr_en[r_ch] && r_dicr_master) r_dicr_flag[r_ch] <= 1'b1;
                     r_st <= S_PICK;
+                end
+                S_REL: begin                        // the CPU's turn
+                    o_own <= 1'b0;
+                    r_st  <= S_IDLE;
                 end
                 default: r_st <= S_IDLE;
             endcase
         end
     end
 
-    wire w_unused = &{1'b0, w_ev, w_ev_data, w_done, r_dicr_mode};
+    wire w_unused = &{1'b0, w_ev, w_ev_data, w_done, w_seg};
 
 endmodule : ps1_dma
 `default_nettype wire

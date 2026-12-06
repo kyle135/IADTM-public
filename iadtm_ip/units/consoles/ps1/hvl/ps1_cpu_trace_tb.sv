@@ -266,6 +266,7 @@ module ps1_cpu_trace_tb;
         .i_dma_ch          ( 3'd0                                             ),
         .i_dma_data        ( 32'd0                                            ),
         .i_dma_done        ( 1'b0                                             ),
+        .i_dma_seg         ( 1'b0                                             ),
         .i_wait_cycles     ( wait_cycles                                      )
     );
 
