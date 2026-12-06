@@ -28,7 +28,8 @@
 //      the system ROM, so the 68000 takes its reset vectors from the BIOS. The latch
 //      lives here because it changes the decode; the other system latches belong to
 //      ng_io (Gate 2). The P ROM bank latch written through PWIN belongs to ng_cart
-//      (Gate 7); until then o_pbank_wr is a strobe only and PWIN shows the second MiB.
+//      (Gate 7), which maps PROM and PWIN to the cartridge: o_prom_adr here is {A21,
+//      A19-A1}, the fixed MiB or the window, and ng_cart adds the bank.
 //
 //      Timing (one i_clk is one 68000 bus state): /DTACK asserts while the cycle has
 //      had /AS low for 2 + 2 x waits bus states, so the CPU samples it at the end of S4
@@ -37,7 +38,9 @@
 //      state of the cycle with a data strobe asserted (S2 for a read, S4 for a write,
 //      when the write data has been on the bus for a state); devices take the write
 //      data from the bus. Read data must be valid by
-//      the end of S6; a registered memory read from i_adr meets this.
+//      the end of S6; a registered memory read from i_adr meets this. A P ROM read
+//      (o_prom_rd) also holds /DTACK until i_prom_ready (Gate 7): ng_cart's acknowledge
+//      may come later than the wait states, and the 68000 waits.
 //
 //      o_region codes: 0 idle, 1 PROM, 2 VEC, 3 WRAM, 4 PWIN, 5 IO, 6 SYS, 7 LSPC,
 //      8 PAL, 9 MCARD, 10 SROM, 11 NONE (unmapped), 12 IACK.
@@ -80,6 +83,7 @@ module ng_cpu_map
     output logic          o_prom_rd,            // A read cycle in PROM or PWIN
     output logic [23:1]   o_prom_adr,           // P ROM word address
     input  wire  [15:0]   i_prom_dat,           // P ROM read data
+    input  wire           i_prom_ready,         // The P ROM read's word has arrived
     output logic          o_pbank_wr,           // Write pulse to PWIN (bank select)
     //------------------------------------------//---------------------------------------
     // System ROM                               // Descriptions
@@ -222,7 +226,8 @@ module ng_cpu_map
         endcase
     end : DEVICE_OFFSET
 
-    assign o_dtack_n  = !(c_cyc && (r_as_cnt >= c_dtack_at));
+    // A P ROM read also waits for ng_cart's acknowledge (Gate 7).
+    assign o_dtack_n  = !(c_cyc && (r_as_cnt >= c_dtack_at) && (!o_prom_rd || i_prom_ready));
     assign o_vpa_n    = !c_iack;
     assign o_dat      = c_rdat;
     assign o_dat_oe   = c_cyc && i_rd_wr_n;

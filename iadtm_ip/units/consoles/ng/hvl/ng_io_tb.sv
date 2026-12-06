@@ -71,6 +71,12 @@ module ng_io_tb;
         end
     endtask
 
+    // Questa 2021.1 with +acc can give X/Z bits for a size cast applied straight to
+    // $urandom (or $urandom_range); a cast of this wrapper's result is safe.
+    function automatic logic [31:0] urand();
+        return $urandom;
+    endfunction
+
     // Byte address in $300000-$39FFFF of a word offset.
     function automatic int io_byte(input logic [19:1] a);
         return 'h300000 + int'(a) * 2;
@@ -147,8 +153,8 @@ module ng_io_tb;
     endtask
 
     task automatic randomize_inputs;
-        p1_n = 8'($urandom); p2_n = 8'($urandom); status_a = 8'($urandom);
-        reply = 8'($urandom); start_n = 2'($urandom); select_n = 2'($urandom);
+        p1_n = 8'(urand()); p2_n = 8'(urand()); status_a = 8'(urand());
+        reply = 8'(urand()); start_n = 2'(urand()); select_n = 2'(urand());
     endtask
 
     //-----------------------------------------------------------------------------------
@@ -170,7 +176,7 @@ module ng_io_tb;
             randomize_inputs();
             for (int w = set % 32; w < 'h50000; w += 32) read_at(19'(w), "io_read");
             foreach (EDGES[i]) read_at(19'(EDGES[i]), "io_read");
-            sys_sel = 1; io_sel = 0; adr = 19'($urandom_range(0, 15));
+            sys_sel = 1; io_sel = 0; adr = $urandom_range(0, 15);
             #1 check(sys_dat == 16'hFFFF, "io_read", "system latch read not $FFFF");
             sys_sel = 0;
         end
@@ -182,20 +188,20 @@ module ng_io_tb;
         randomize_inputs();
         for (int r = 0; r < 5; r++)
             for (int k = 0; k < 256; k++)
-                read_at(19'(r * 'h10000 + $urandom_range(0, 'hFFFF)), "io_mirror");
+                read_at(r * 'h10000 + $urandom_range(0, 'hFFFF), "io_mirror");
         io_sel = 0;
         $display("[ng_io_tb] check io_mirror: 1280 copies read");
 
         // io_watchdog and io_sound: every lane set, across the ranges.
         for (int k = 0; k < 400; k++) begin
-            a = 19'($urandom_range(0, 'h4FFFF));
-            write(1, 0, a, 2'($urandom), 16'($urandom), 1, "");
+            a = $urandom_range(0, 'h4FFFF);
+            write(1, 0, a, 2'(urand()), 16'(urand()), 1, "");
         end
         for (int k = 0; k < 200; k++) begin   // REG_DIPSW, then REG_SOUND
-            a = 19'($urandom_range(0, 'hFFFF));
-            write(1, 0, a, 2'($urandom), 16'($urandom), 1, "");
-            a = 19'($urandom_range('h10000, 'h1FFFF));
-            write(1, 0, a, 2'($urandom), 16'($urandom), 1, "");
+            a = $urandom_range(0, 'hFFFF);
+            write(1, 0, a, 2'(urand()), 16'(urand()), 1, "");
+            a = $urandom_range('h10000, 'h1FFFF);
+            write(1, 0, a, 2'(urand()), 16'(urand()), 1, "");
         end
         check(n_kick > 50 && n_cmd > 50, "io_watchdog", "too few kicks or commands written");
         $display("[ng_io_tb] check io_watchdog: %0d kicks", n_kick);
@@ -203,17 +209,17 @@ module ng_io_tb;
 
         // io_outputs: each A6-A4 value, each lane set, across the $380000 range.
         for (int k = 0; k < 600; k++) begin
-            a = 19'($urandom_range('h40000, 'h4FFFF));
+            a = $urandom_range('h40000, 'h4FFFF);
             if (k < 64) a[6:1] = 6'(k);
-            write(1, 0, a, 2'($urandom), 16'($urandom), 1, "io_outputs");
+            write(1, 0, a, 2'(urand()), 16'(urand()), 1, "io_outputs");
         end
         $display("[ng_io_tb] check io_outputs: %0d writes reached the output decode", n_out);
 
         // io_latch: all 16 addresses by byte and by word, in random order.
         for (int k = 0; k < 512; k++) begin
-            a = 19'($urandom_range(0, 15));
+            a = $urandom_range(0, 15);
             write(0, 1, a, (k % 3 == 0) ? 2'b11 : ((k % 3 == 1) ? 2'b01 : 2'b10),
-                  16'($urandom), 1, "io_latch");
+                  16'(urand()), 1, "io_latch");
         end
         for (int b = 0; b < 8; b++) begin
             write(0, 1, 19'(b + 8), 2'b01, 16'h0000, 1, "io_latch");   // set bit b
@@ -223,10 +229,10 @@ module ng_io_tb;
 
         // io_select: no pulse, or no select.
         for (int k = 0; k < 200; k++) begin
-            a = 19'($urandom_range(0, 'h4FFFF));
-            write(1, 0, a, 2'b11, 16'($urandom), 0, "io_select");
-            write(0, 0, a, 2'b11, 16'($urandom), 1, "io_select");
-            write(0, 1, 19'(a[4:1]), 2'b11, 16'($urandom), 0, "io_select");
+            a = $urandom_range(0, 'h4FFFF);
+            write(1, 0, a, 2'b11, 16'(urand()), 0, "io_select");
+            write(0, 0, a, 2'b11, 16'(urand()), 1, "io_select");
+            write(0, 1, 19'(a[4:1]), 2'b11, 16'(urand()), 0, "io_select");
         end
         $display("[ng_io_tb] check io_select done");
 

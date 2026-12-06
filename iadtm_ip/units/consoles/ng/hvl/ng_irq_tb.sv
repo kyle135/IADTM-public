@@ -53,6 +53,12 @@ module ng_irq_tb;
         end
     endtask
 
+    // Questa 2021.1 with +acc can give X/Z bits for a size cast applied straight to
+    // $urandom (or $urandom_range); a cast of this wrapper's result is safe.
+    function automatic logic [31:0] urand();
+        return $urandom;
+    endfunction
+
     function automatic int highest(input bit [3:1] p);
         return p[3] ? 3 : (p[2] ? 2 : (p[1] ? 1 : 0));
     endfunction
@@ -173,7 +179,7 @@ module ng_irq_tb;
         for (int k = 0; k < 20000; k++)
             step($urandom_range(0, 15) == 0, $urandom_range(0, 15) == 0,
                  $urandom_range(0, 3) != 0, $urandom_range(0, 3) == 0,
-                 ($urandom_range(0, 1) == 0) ? 3'd6 : 3'($urandom), 3'($urandom));
+                 ($urandom_range(0, 1) == 0) ? 3'd6 : 3'(urand()), 3'(urand()));
         idle(2);
         check(seen_level[0] && seen_level[1] && seen_level[2] && seen_level[3], "irq_random",
               "not every level was seen");

@@ -12,7 +12,9 @@
 //      NMI gate, its 2 KiB RAM, and ng_ym2610's registers and timers on its /INT (Gate
 //      3); ng_lspc's registers, VRAM, raster counters, timer and V-blank interrupts,
 //      and ng_palette's two banks (Gate 4); ng_fix's fix layer from the S ROM and
-//      ng_vout's colors and syncs (Gate 5). The P ROM, M ROM, S ROM and
+//      ng_vout's colors and syncs (Gate 5); ng_snd_mix's stereo mix of the YM2610's
+//      FM, ADPCM-A, ADPCM-B and SSG (Gate 8); ng_cart's P ROM bank latch and request and
+//      acknowledge P ROM port (Gate 7). The P ROM, M ROM, S ROM and
 //      system ROM are read through synchronous ports (the bench supplies behavioral
 //      models; ng_cart replaces the cartridge ports at Gate 7). The memory card is a
 //      port, so a bench can stand in for it. i_irq_vblank and i_irq_timer add
@@ -50,9 +52,11 @@ module ng
     //------------------------------------------//---------------------------------------
     input  wire           i_romwait,            // 1: one wait state on $000000-$0FFFFF
     input  wire  [ 1:0]   i_pwait,              // Wait states on $200000-$2FFFFF
-    output logic          o_prom_rd,            // P ROM read cycle
-    output logic [23:1]   o_prom_adr,           // P ROM word address
-    input  wire  [15:0]   i_prom_dat,           // P ROM data, valid by the end of S6
+    output logic          o_prom_rd,            // P ROM read cycle (a monitor)
+    output logic          o_prom_req,           // Pulse: read the word at o_prom_adr
+    output logic [23:1]   o_prom_adr,           // P ROM word address, banked (ng_cart)
+    input  wire           i_prom_ack,           // Pulse, a clock or more after the request
+    input  wire  [15:0]   i_prom_dat,           // P ROM data, with i_prom_ack
     output logic          o_pbank_wr,           // Write pulse to $200000-$2FFFFF
     //------------------------------------------//---------------------------------------
     // System ROM                               // Descriptions
@@ -121,8 +125,11 @@ module ng
     output logic          o_snd_fm_tick,        // Pulse: an FM sample (55.5 kHz)
     output logic signed [17:0] o_snd_fm_l,      // FM left, the sum of its 4 channels
     output logic signed [17:0] o_snd_fm_r,      // FM right
+    output logic          o_snd_tick,           // Pulse: a mixed sample (55.5 kHz)
+    output logic signed [15:0] o_snd_l,         // ng_snd_mix: all four, left
+    output logic signed [15:0] o_snd_r,         // ng_snd_mix: all four, right
     //------------------------------------------//---------------------------------------
-    // Extra interrupt requests                 // Descriptions
+    // Extra interrupt requests                // Descriptions
     //------------------------------------------//---------------------------------------
     input  wire           i_irq_vblank,         // One-clock pulse: level 1, OR'd with the LSPC
     input  wire           i_irq_timer,          // One-clock pulse: level 2, OR'd with the LSPC
@@ -139,6 +146,7 @@ module ng
     output logic          o_mon_dtack_n,        // /DTACK
     output logic [ 3:0]   o_mon_region,         // ng_cpu_map region code
     output logic          o_mon_bios_vec,       // Vector latch
+    output logic [ 2:0]   o_mon_pbank,          // P ROM bank latch (ng_cart)
     output logic [ 2:0]   o_mon_ipl_n,          // /IPL2-0
     output logic [ 3:1]   o_mon_irq_pend,       // Pending levels {3, 2, 1}
     output logic          o_mon_rst_n,          // System reset (board or watchdog)
@@ -191,6 +199,9 @@ module ng
     wire          w_vpa_n;                      // /VPA from the map
     wire  [15:0]  w_map_dat;                    // Read data from the map
     wire          w_map_oe;                     // The map drives the data bus
+    // Cartridge (ng_cart)
+    wire          w_prom_ready;                 // The P ROM read's word has arrived
+    wire  [15:0]  w_prom_dat;                   // Its word
     // Work RAM
     wire  [15:1]  w_wram_adr;                   // Word address
     wire          w_wram_wr;                    // Write pulse
@@ -324,6 +335,7 @@ module ng
         .o_bus_oe_n         (                   )); // [O][1]  Pad float control
     /* verilator lint_on PINCONNECTEMPTY */
 
+    /* verilator lint_off PINCONNECTEMPTY */
     ng_cpu_map u_ng_cpu_map                        //------------------------------------
     (   //-----------------------------------------//------------------------------------
         // Clocks and resets                       // Direction, width, description
@@ -354,8 +366,9 @@ module ng
         // ROMs and work RAM                       //
         //-----------------------------------------//------------------------------------
         .o_prom_rd          ( o_prom_rd         ), // [O][1]  P ROM read
-        .o_prom_adr         ( o_prom_adr        ), // [O][23] P ROM word address
-        .i_prom_dat         ( i_prom_dat        ), // [I][16] P ROM data
+        .o_prom_adr         (                   ), // [O][23] Unbanked; ng_cart's is used
+        .i_prom_dat         ( w_prom_dat        ), // [I][16] P ROM data
+        .i_prom_ready       ( w_prom_ready      ), // [I][1]  P ROM word arrived
         .o_pbank_wr         ( o_pbank_wr        ), // [O][1]  Bank write pulse
         .o_srom_rd          ( o_srom_rd         ), // [O][1]  System ROM read
         .o_srom_adr         ( o_srom_adr        ), // [O][16] System ROM word address
@@ -376,6 +389,25 @@ module ng
         .i_lspc_dat         ( w_lspc_dat        ), // [I][16] LSPC data
         .i_pal_dat          ( w_pal_dat         ), // [I][16] Palette data
         .i_mcard_dat        ( i_mcard_dat       )); // [I][16] Memory card data
+    /* verilator lint_on PINCONNECTEMPTY */
+
+    ng_cart u_ng_cart                              //------------------------------------
+    (   //-----------------------------------------//------------------------------------
+        // Ports                                   // Direction, width, description
+        //-----------------------------------------//------------------------------------
+        .i_clk              ( i_clk             ), // [I][1]  Master clock
+        .i_rst_n            ( w_sys_rst_n       ), // [I][1]  System reset, active-low
+        .i_rd               ( o_prom_rd         ), // [I][1]  P ROM read cycle
+        .i_adr              ( w_adr             ), // [I][23] A23-A1
+        .i_pbank_wr         ( o_pbank_wr        ), // [I][1]  Write to $200000-$2FFFFF
+        .i_wdat             ( w_dat             ), // [I][16] Write data
+        .o_ready            ( w_prom_ready      ), // [O][1]  Word arrived
+        .o_dat              ( w_prom_dat        ), // [O][16] Word
+        .o_bank             ( o_mon_pbank       ), // [O][3]  Bank latch
+        .o_prom_req         ( o_prom_req        ), // [O][1]  Request
+        .o_prom_adr         ( o_prom_adr        ), // [O][23] Banked word address
+        .i_prom_ack         ( i_prom_ack        ), // [I][1]  Acknowledge
+        .i_prom_dat         ( i_prom_dat        )); // [I][16] Data
 
     ng_io u_ng_io                                  //------------------------------------
     (   //-----------------------------------------//------------------------------------
@@ -548,6 +580,26 @@ module ng
         .o_fm_l             ( o_snd_fm_l        ), // [O][18] FM left
         .o_fm_r             ( o_snd_fm_r        )); // [O][18] FM right
     /* verilator lint_on PINCONNECTEMPTY */
+
+    // The board mixes the chip's output with its SSG (analog on the real board).
+    ng_snd_mix u_ng_snd_mix                        //------------------------------------
+    (   //-----------------------------------------//------------------------------------
+        // Ports                                   // Direction, width, description
+        //-----------------------------------------//------------------------------------
+        .i_clk              ( i_clk             ), // [I][1]  Master clock
+        .i_rst_n            ( w_sys_rst_n       ), // [I][1]  System reset, active-low
+        .i_ssg_tick         ( o_snd_ssg_tick    ), // [I][1]  SSG sample
+        .i_ssg              ( o_snd_ssg         ), // [I][16] SSG
+        .i_adpcma_l         ( o_snd_adpcma_l    ), // [I][19] ADPCM-A left
+        .i_adpcma_r         ( o_snd_adpcma_r    ), // [I][19] ADPCM-A right
+        .i_adpcmb_l         ( o_snd_adpcmb_l    ), // [I][16] ADPCM-B left
+        .i_adpcmb_r         ( o_snd_adpcmb_r    ), // [I][16] ADPCM-B right
+        .i_fm_tick          ( o_snd_fm_tick     ), // [I][1]  FM sample
+        .i_fm_l             ( o_snd_fm_l        ), // [I][18] FM left
+        .i_fm_r             ( o_snd_fm_r        ), // [I][18] FM right
+        .o_tick             ( o_snd_tick        ), // [O][1]  Mixed sample
+        .o_l                ( o_snd_l           ), // [O][16] Left
+        .o_r                ( o_snd_r           )); // [O][16] Right
 
     /* verilator lint_off PINCONNECTEMPTY */
     ng_lspc u_ng_lspc                              //------------------------------------

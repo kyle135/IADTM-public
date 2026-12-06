@@ -69,6 +69,12 @@ module ng_ym2610_tb;
         end
     endtask
 
+    // Questa 2021.1 with +acc can give X/Z bits for a size cast applied straight to
+    // $urandom (or $urandom_range); a cast of this wrapper's result is safe.
+    function automatic logic [31:0] urand();
+        return $urandom;
+    endfunction
+
     always @(negedge clk) begin : CE_GEN
         ce = (ph == 0);
         ph = (ph == 2) ? 0 : ph + 1;
@@ -178,7 +184,7 @@ module ng_ym2610_tb;
 
         // ym_regs (the timer registers last, with timers left stopped)
         phase = "ym_regs";
-        for (int r = 0; r < 256; r++) v[r] = 8'($urandom);
+        for (int r = 0; r < 256; r++) v[r] = 8'(urand());
         v[8'h27] = 8'h00;
         for (int r = 0; r < 256; r++) reg_wr(8'(r), v[r]);
         for (int r = 0; r < 256; r++) begin

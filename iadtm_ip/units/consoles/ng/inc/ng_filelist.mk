@@ -22,10 +22,12 @@ NG_TOPS := \
 	ng_gate3 \
 	ng_gate4 \
 	ng_gate5 \
+	ng_gate7 \
 	ng_io \
 	ng_irq \
 	ng_lspc \
 	ng_palette \
+	ng_snd_mix \
 	ng_ssg \
 	ng_watchdog \
 	ng_ym2610 \
@@ -90,6 +92,7 @@ ALL_VERILOG_HDL_FILES += \
 	$(MEMORY_DIRECTORY)/true_dual_port_memory/hdl/true_dual_port_memory.sv \
 	$(NG_HDL_DIRECTORY)/ng_clkgen.sv \
 	$(NG_HDL_DIRECTORY)/ng_cpu_map.sv \
+	$(NG_HDL_DIRECTORY)/ng_cart.sv \
 	$(NG_HDL_DIRECTORY)/ng_io.sv \
 	$(NG_HDL_DIRECTORY)/ng_irq.sv \
 	$(NG_HDL_DIRECTORY)/ng_lspc.sv \
@@ -103,6 +106,7 @@ ALL_VERILOG_HDL_FILES += \
 	$(NG_HDL_DIRECTORY)/ng_fm.sv \
 	$(NG_HDL_DIRECTORY)/ng_ym2610.sv \
 	$(NG_HDL_DIRECTORY)/ng_zmc.sv \
+	$(NG_HDL_DIRECTORY)/ng_snd_mix.sv \
 	$(NG_HDL_DIRECTORY)/ng.sv
 #------------------------------------------------------------------------------
 # Specify Verilog HVL Files
@@ -117,12 +121,14 @@ ALL_VERILOG_HVL_FILES += \
 	$(NG_HVL_DIRECTORY)/ng_gate3_tb.sv \
 	$(NG_HVL_DIRECTORY)/ng_gate4_tb.sv \
 	$(NG_HVL_DIRECTORY)/ng_gate5_tb.sv \
+	$(NG_HVL_DIRECTORY)/ng_gate7_tb.sv \
 	$(NG_HVL_DIRECTORY)/ng_lspc_tb.sv \
 	$(NG_HVL_DIRECTORY)/ng_palette_tb.sv \
 	$(NG_HVL_DIRECTORY)/ng_ssg_tb.sv \
 	$(NG_HVL_DIRECTORY)/ng_adpcma_tb.sv \
 	$(NG_HVL_DIRECTORY)/ng_adpcmb_tb.sv \
 	$(NG_HVL_DIRECTORY)/ng_fm_tb.sv \
+	$(NG_HVL_DIRECTORY)/ng_snd_mix_tb.sv \
 	$(NG_HVL_DIRECTORY)/ng_ym2610_tb.sv \
 	$(NG_HVL_DIRECTORY)/ng_zmc_tb.sv \
 	$(NG_HVL_DIRECTORY)/ng_tb.sv
