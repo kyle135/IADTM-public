@@ -56,6 +56,7 @@ module mot_68000_bus_cycle_tb;
 
     mot_68000_bus_cycle_unit dut (
         .i_clk       ( clk       ), .i_rst_n    ( rst_n     ),
+        .i_ce       ( 1'b1          ),
         .i_req       ( req       ), .i_wr       ( wr        ), .i_byte ( byte_x ),
         .i_adr       ( req_adr   ), .i_wdat     ( req_wdat  ), .i_fc   ( req_fc ),
         .i_hold      ( hold      ),

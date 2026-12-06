@@ -1651,6 +1651,48 @@ SRAM/ROM/peripheral hardware on a board. Success criteria: at least one
 real-world ROM reaches a recognizable pass point (boot chime, splash screen,
 or diagnostic pass code) running on hardware, not just in simulation.
 
+## Clock Enable
+
+`i_ce` (added 2026-12-06 for the Mega Drive, `FEAT-047` Gate 0) is a clock enable. The core
+changes state only on `i_clk` edges where it is high: every register (26 `always_ff`
+blocks in 16 modules) takes `else if (i_ce)` after its asynchronous reset, as `zil_z80`
+does, and inputs are sampled on enabled edges only. With `i_ce` tied high the core is the
+same as before; `ng`, `mot_68000_system` and every unit bench tie it high.
+
+A bus state is one enabled clock, so a CPU clock is two enables. A system that clocks
+the core from a faster master clock raises `i_ce` twice per CPU clock. The Mega Drive's
+68000 runs at MCLK/7, so its enable comes 3 and 4 master clocks apart, the uneven high and
+low phases of the real chip's clock.
+
+`mot_68000_program_tb` takes `+CE_PERIOD=<n>`: `i_clk` periods per CPU clock (2, the
+default, holds `i_ce` high; `n` gives enables `n/2` and `n - n/2` apart). The bench's own
+counters (bus states, wait states, interrupt delays, the timing marks, arbitration) advance
+only with `i_ce`, so every count it reports must equal the always-enabled run's.
+`run_regression.py` and `timing_regression.py` take `--plusarg` to pass it.
+
+```bash
+make ce_check                 # sw/ suite and gate13 at CE_PERIOD=7 (part of make regression)
+make ce_check CE_PERIOD=9     # another pattern
+```
+
+Results (2026-12-06):
+
+| Check | Result |
+| --- | --- |
+| `make regression`, `i_ce` high | Pass; all 23 result lines (the sw/ suite, MCL68, gate12) give the same bus-state counts as before the change, and gate13 is unchanged (1,606 cases, the seven known exceptions) |
+| `make ce_check` (`CE_PERIOD=7`) | Pass in 4 minutes; the 21 sw/ results, MCL68 and the waits and arbitration variants included, match the baseline counts exactly, and gate13 is unchanged |
+| Mutation | With the status register's enable removed, `alu` and `sr` fail at `CE_PERIOD=7` and pass at 2, so the check sees a register that misses its enable |
+
+**Timing on the XC7Z020** (Vivado 2024.2, out of context, `xc7z020clg484-1`, placed and
+routed with `i_clk` at 18.624 ns, the Mega Drive's 53.693 MHz): 9,705 LUTs and 2,238
+registers. As a single-cycle design it fails by 8.29 ns: the worst path, from the opcode
+register to the read-ahead address, is 26.9 ns through 38 logic levels (about 37 MHz).
+With every register-to-register path given a 3-cycle setup and 2-cycle hold multicycle
+constraint, which the Mega Drive pattern allows (enables never fewer than 3 clocks
+apart), the same routing has 28.96 ns of setup slack and 0.13 ns of hold slack. A board
+build must scope that constraint to the core's registers and time `i_ce` itself (a net to
+every register) and the bus inputs as single-cycle paths.
+
 ## Synthesis Results
 
 Gate 11. Target: a 16.67 MHz CPU clock (the fastest MC68000 speed grade), so a
@@ -1886,6 +1928,7 @@ after `git commit`.
 
 | Rev | Date | Commit | Summary | Resolved Issues |
 | --- | ---- | ------ | ------- | --------------- |
+| 1.25 | 2026-12-06 | _pending_ | **Clock enable (`FEAT-047` Gate 0).** New `i_ce` input: the core changes state only on enabled clocks, so the Mega Drive can run it at MCLK/7 in its 53.69 MHz domain. `mot_68000_program_tb` takes `+CE_PERIOD`, the runners `--plusarg`, and `make ce_check` (in `make regression`) runs the sw/ suite and gate13 at `CE_PERIOD=7` with every count equal to the always-enabled run. Vivado on the XC7Z020: fails 53.69 MHz single-cycle (-8.29 ns), meets it with a 3-cycle multicycle constraint (+28.96 ns). See [Clock Enable](#clock-enable). | |
 | 1.24 | 2026-11-24 | _pending_ | **Closed `BUG-037`: the read-ahead is three words deep.** `ADDI.W #imm,Dn` took 10 clocks in `timing_probe`, not 8, because of the instruction after it, not the one before: an instruction is committed only once its whole prefix has arrived, and the three-word `ADDI.L` that follows needed a third word the two-word read-ahead hadn't fetched yet (with a `NOP` in between, the `NOP` took 6). `mot_68000_prefetch.sv` now keeps three words ahead (a third FIFO entry). `timing_probe` matches all 43 cases; `make gate13` now has `divu abs.L` and `divs abs.L` exact too (the same cause), so `sw/timing_known.txt` drops them: 1,599 of 1,606 exact, seven exceptions. | `BUG-037` |
 | 1.23 | 2026-11-08 | _pending_ | **`timing_probe` attribution fixed.** A retire edge marks the start of an instruction, so `hvl/mot_68000_timing_tb.sv` now uses the first edge only to start the count and credits each later interval to the instruction before it. 42 of 43 cases now match the datasheet; `ADDI.W #imm,Dn` after `SUBQ.W` takes 10 clocks, not 8 (`BUG-037`). |
 | 1.22 | 2026-11-07 | _pending_ | **Restored the passing baseline after merge `6e86a911`.** The merge kept Gate 14 step 2's queue wiring but dropped `FETCH_AHEAD_STATE`, leaving `w_pfq_pop` undriven, so no instruction reached the core and the PC stuck at `$000008`. The queue is now the step 1 pass-through (`w_pfq_pop` = 1, `w_pfq_flush` = 0). The merge also dropped the load of `r_shift_cnt`, so a register shift with a non-zero count never left `X_SHF`; the stall is removed because the Gate 13 cycle table already times shifts. The unused fetch-ahead nets and `u_decoder_early` are removed, which clears `gate11_lint`. `make regression` passes with ccache off and the checked-in vasm run through a newer loader; `gate13` reports 1606 cases, 9 slower and 0 faster than the datasheet. The Makefile now sets `CCACHE_DISABLE`. | `VER-017` |

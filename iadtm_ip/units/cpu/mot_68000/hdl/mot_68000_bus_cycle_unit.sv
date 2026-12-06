@@ -64,6 +64,7 @@ module mot_68000_bus_cycle_unit
     //------------------------------------------//---------------------------------------
     input  wire          i_clk,                 // 2x CPU clock: one period per bus state
     input  wire          i_rst_n,               // Active-low reset
+    input  wire          i_ce,                  // Clock enable: state changes only when high
     //------------------------------------------//---------------------------------------
     // Request                                  // Descriptions
     //------------------------------------------//---------------------------------------
@@ -202,7 +203,7 @@ module mot_68000_bus_cycle_unit
             r_clk      <= 1'b1;
             r_e_cnt    <= 5'd1;                         // E low (odd count: CLK-high state)
             o_rdat     <= '0;
-        end else begin
+        end else if (i_ce) begin
             r_clk      <= !r_clk;
             r_e_cnt    <= w_e_nxt;
             r_done     <= 1'b0;

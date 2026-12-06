@@ -18,6 +18,7 @@ module mot_68000_instruction_register
     //------------------------------------------//---------------------------------------
     input  wire          i_clk,                 // System clock
     input  wire          i_rst_n,                // Active-low synchronous reset
+    input  wire          i_ce,                   // Clock enable: state changes only when high
     //------------------------------------------//---------------------------------------
     // Load port                                // Descriptions
     //------------------------------------------//---------------------------------------
@@ -34,7 +35,9 @@ module mot_68000_instruction_register
     //-----------------------------------------------------------------------------------
     always_ff @(posedge i_clk or negedge i_rst_n) begin : IR_REG
         if      (!i_rst_n) o_opcode <= 16'h0000;
-        else if (i_wr    ) o_opcode <= i_data;
+        else if (i_ce) begin
+            if (i_wr    ) o_opcode <= i_data;
+        end
     end : IR_REG
 
 endmodule : mot_68000_instruction_register

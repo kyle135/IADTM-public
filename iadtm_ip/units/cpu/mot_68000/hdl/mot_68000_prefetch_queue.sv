@@ -51,6 +51,7 @@ module mot_68000_prefetch_queue
 (
     input  wire        i_clk,
     input  wire        i_rst_n,
+    input  wire        i_ce,
     input  wire        i_flush,
     input  wire        i_push_valid,
     input  wire        i_push_err,
@@ -158,63 +159,65 @@ module mot_68000_prefetch_queue
             r1_instruction_words   <= 3'd0;
             r1_next_pc             <= 32'd0;
             r1_length_illegal      <= 1'b0;
-        end else if (i_flush) begin
-            // Discard a stale speculative entry only -- slot 0 (the active head) is
-            // untouched.
-            r_v1 <= 1'b0;
-        end else begin
-            if (i_pop) begin
-                if (r_v1) begin
-                    // Promote slot 1 into the head for persistent holding.
-                    r_d0_opcode            <= r1_opcode;
-                    r_d0_ext1              <= r1_ext1;
-                    r_d0_ext2              <= r1_ext2;
-                    r_d0_ext3              <= r1_ext3;
-                    r_d0_ext4              <= r1_ext4;
-                    r_d0_instruction_words <= r1_instruction_words;
-                    r_d0_next_pc           <= r1_next_pc;
-                    r_d0_length_illegal    <= r1_length_illegal;
+        end else if (i_ce) begin
+            if (i_flush) begin
+                // Discard a stale speculative entry only -- slot 0 (the active head) is
+                // untouched.
+                r_v1 <= 1'b0;
+            end else begin
+                if (i_pop) begin
+                    if (r_v1) begin
+                        // Promote slot 1 into the head for persistent holding.
+                        r_d0_opcode            <= r1_opcode;
+                        r_d0_ext1              <= r1_ext1;
+                        r_d0_ext2              <= r1_ext2;
+                        r_d0_ext3              <= r1_ext3;
+                        r_d0_ext4              <= r1_ext4;
+                        r_d0_instruction_words <= r1_instruction_words;
+                        r_d0_next_pc           <= r1_next_pc;
+                        r_d0_length_illegal    <= r1_length_illegal;
+                    end else if (i_push_valid) begin
+                        // Bypass: capture the live push for future holding.
+                        r_d0_opcode            <= i_push_opcode;
+                        r_d0_ext1              <= i_push_ext1;
+                        r_d0_ext2              <= i_push_ext2;
+                        r_d0_ext3              <= i_push_ext3;
+                        r_d0_ext4              <= i_push_ext4;
+                        r_d0_instruction_words <= i_push_instruction_words;
+                        r_d0_next_pc           <= i_push_next_pc;
+                        r_d0_length_illegal    <= i_push_length_illegal;
+                    end
+                    // Slot 1 is vacated by this pop (if it had anything); a push
+                    // arriving this same cycle (concurrent with promoting an already-
+                    // occupied slot 1) lands in the now-freed slot 1 below.
+                    if (i_push_valid && r_v1) begin
+                        r_v1       <= 1'b1;
+                        r1_opcode  <= i_push_opcode;
+                        r1_ext1    <= i_push_ext1;
+                        r1_ext2    <= i_push_ext2;
+                        r1_ext3    <= i_push_ext3;
+                        r1_ext4    <= i_push_ext4;
+                        r1_instruction_words <= i_push_instruction_words;
+                        r1_next_pc           <= i_push_next_pc;
+                        r1_length_illegal    <= i_push_length_illegal;
+                    end else begin
+                        r_v1 <= 1'b0;
+                    end
                 end else if (i_push_valid) begin
-                    // Bypass: capture the live push for future holding.
-                    r_d0_opcode            <= i_push_opcode;
-                    r_d0_ext1              <= i_push_ext1;
-                    r_d0_ext2              <= i_push_ext2;
-                    r_d0_ext3              <= i_push_ext3;
-                    r_d0_ext4              <= i_push_ext4;
-                    r_d0_instruction_words <= i_push_instruction_words;
-                    r_d0_next_pc           <= i_push_next_pc;
-                    r_d0_length_illegal    <= i_push_length_illegal;
+                    // Pure speculative push, no pop this cycle: buffer into slot 1.
+                    // (Caller must respect o_full and never push while r_v1 is already
+                    // set -- overlapping two outstanding speculative fetches is not
+                    // supported.)
+                    r_v1                  <= 1'b1;
+                    r1_opcode             <= i_push_opcode;
+                    r1_ext1               <= i_push_ext1;
+                    r1_ext2               <= i_push_ext2;
+                    r1_ext3               <= i_push_ext3;
+                    r1_ext4               <= i_push_ext4;
+                    r1_instruction_words  <= i_push_instruction_words;
+                    r1_next_pc            <= i_push_next_pc;
+                    r1_length_illegal     <= i_push_length_illegal;
                 end
-                // Slot 1 is vacated by this pop (if it had anything); a push
-                // arriving this same cycle (concurrent with promoting an already-
-                // occupied slot 1) lands in the now-freed slot 1 below.
-                if (i_push_valid && r_v1) begin
-                    r_v1       <= 1'b1;
-                    r1_opcode  <= i_push_opcode;
-                    r1_ext1    <= i_push_ext1;
-                    r1_ext2    <= i_push_ext2;
-                    r1_ext3    <= i_push_ext3;
-                    r1_ext4    <= i_push_ext4;
-                    r1_instruction_words <= i_push_instruction_words;
-                    r1_next_pc           <= i_push_next_pc;
-                    r1_length_illegal    <= i_push_length_illegal;
-                end else begin
-                    r_v1 <= 1'b0;
-                end
-            end else if (i_push_valid) begin
-                // Pure speculative push, no pop this cycle: buffer into slot 1.
-                // (Caller must respect o_full and never push while r_v1 is already
-                // set -- overlapping two outstanding speculative fetches is not
-                // supported.)
-                r_v1                  <= 1'b1;
-                r1_opcode             <= i_push_opcode;
-                r1_ext1               <= i_push_ext1;
-                r1_ext2               <= i_push_ext2;
-                r1_ext3               <= i_push_ext3;
-                r1_ext4               <= i_push_ext4;
-                r1_instruction_words  <= i_push_instruction_words;
-                r1_next_pc            <= i_push_next_pc;
-                r1_length_illegal     <= i_push_length_illegal;
             end
         end
     end

@@ -41,6 +41,7 @@ module mot_68000_stack_unit
     //------------------------------------------//---------------------------------------
     input  wire        i_clk,                    // System clock
     input  wire        i_rst_n,                  // Active-low reset
+    input  wire        i_ce,                     // Clock enable: state changes only when high
     //------------------------------------------//---------------------------------------
     // Operation request                         // Descriptions
     //------------------------------------------//---------------------------------------
@@ -258,7 +259,7 @@ module mot_68000_stack_unit
             o_pc         <= 32'd0;
             o_ccr        <= 8'd0;
             o_sr         <= 16'd0;
-        end else begin
+        end else if (i_ce) begin
             o_done <= 1'b0;
             o_err  <= 1'b0;
             case (r_state)

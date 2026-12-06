@@ -26,6 +26,7 @@ module mot_68000_status_register
     //------------------------------------------//---------------------------------------
     input  wire          i_clk,                 // System clock
     input  wire          i_rst_n,                // Active-low synchronous reset
+    input  wire          i_ce,                   // Clock enable: state changes only when high
     //------------------------------------------//---------------------------------------
     // Write ports                              // Descriptions
     //------------------------------------------//---------------------------------------
@@ -62,7 +63,7 @@ module mot_68000_status_register
         if (!i_rst_n) begin
             o_sr <= RESET_SR;
         end
-        else begin
+        else if (i_ce) begin
             if      (i_wr_sr ) o_sr        <= i_sr_wdat & SR_MASK;
             else if (i_wr_ccr) o_sr[7:0]   <= i_ccr_wdat & CCR_MASK;
         end

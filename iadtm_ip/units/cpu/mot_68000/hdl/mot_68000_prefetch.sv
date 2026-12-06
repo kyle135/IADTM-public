@@ -42,6 +42,7 @@ module mot_68000_prefetch
     //------------------------------------------//---------------------------------------
     input  wire         i_clk,                  // System clock
     input  wire         i_rst_n,                // Active-low reset
+    input  wire         i_ce,                   // Clock enable: state changes only when high
     //------------------------------------------//---------------------------------------
     // Client (the fetch sequencer)             // Descriptions
     //------------------------------------------//---------------------------------------
@@ -234,7 +235,7 @@ module mot_68000_prefetch
             r_nx_v <= 1'b0; r_nx_adr <= '0; r_nx_fc <= '0;
             r_c_v <= 1'b0; r_c_adr <= '0; r_c_fc <= '0;
             r_hit_q <= 1'b0; r_hit_err_q <= 1'b0; r_hit_dat_q <= '0;
-        end else begin
+        end else if (i_ce) begin
             r_v0 <= n_v0; r_a0 <= n_a0; r_f0 <= n_f0; r_e0 <= n_e0; r_d0 <= n_d0;
             r_v1 <= n_v1; r_a1 <= n_a1; r_f1 <= n_f1; r_e1 <= n_e1; r_d1 <= n_d1;
             r_v2 <= n_v2; r_a2 <= n_a2; r_f2 <= n_f2; r_e2 <= n_e2; r_d2 <= n_d2;

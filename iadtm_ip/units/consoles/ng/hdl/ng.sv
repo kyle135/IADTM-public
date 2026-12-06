@@ -313,6 +313,7 @@ module ng
         //-----------------------------------------//------------------------------------
         .i_clk              ( i_clk             ), // [I][1]  One bus state per clock
         .i_rst_n            ( w_sys_rst_n       ), // [I][1]  /RESET
+        .i_ce               ( 1'b1              ), // [I][1]  Clock enable: every clock
         .o_rst_n            (                   ), // [O][1]  RESET instruction
         .o_as_n             ( w_as_n            ), // [O][1]  /AS
         .o_rd_wr_n          ( w_rd_wr_n         ), // [O][1]  R/W

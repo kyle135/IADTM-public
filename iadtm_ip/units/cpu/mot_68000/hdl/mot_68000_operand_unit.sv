@@ -31,6 +31,7 @@ module mot_68000_operand_unit
     //------------------------------------------//---------------------------------------
     input  wire         i_clk,                  // System clock
     input  wire         i_rst_n,                // Active-low reset
+    input  wire         i_ce,                   // Clock enable: state changes only when high
     //------------------------------------------//---------------------------------------
     // Operation request                         // Descriptions
     //------------------------------------------//---------------------------------------
@@ -108,7 +109,7 @@ module mot_68000_operand_unit
             r_hi      <= 16'd0;
             r_rdat    <= 32'd0;
             r_err     <= 1'b0;
-        end else begin
+        end else if (i_ce) begin
             r_err <= 1'b0;
             if (w_accept) begin
                 r_wr      <= i_wr;

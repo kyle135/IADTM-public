@@ -212,6 +212,8 @@ def main() -> int:
     parser.add_argument("--no-mcl68", action="store_true", help="skip the third-party MCL68 test")
     parser.add_argument("--no-compile", action="store_true")
     parser.add_argument("--trace", action="store_true", help="print every retired instruction")
+    parser.add_argument("--plusarg", action="append", default=[], metavar="+NAME=VALUE",
+                        help="pass this plusarg to every run, e.g. +CE_PERIOD=7 (repeatable)")
     parser.add_argument("--verbose", "-v", action="store_true")
     parser.add_argument("--vasm", type=Path, help="assembler to use (default: bin/, then tools/)")
     parser.add_argument("--design", type=Path, nargs="+",
@@ -241,7 +243,7 @@ def main() -> int:
     if args.tests and len(selected) != len(args.tests):
         print(f"ERROR: unknown test(s): {sorted(set(args.tests) - set(bodies))}")
         return 1
-    extra = ["+TRACE"] if args.trace else []
+    extra = (["+TRACE"] if args.trace else []) + args.plusarg
     if args.gate_level:
         extra.append("+CLK_HALF=20")
     timeout = 7200 if args.gate_level else 300

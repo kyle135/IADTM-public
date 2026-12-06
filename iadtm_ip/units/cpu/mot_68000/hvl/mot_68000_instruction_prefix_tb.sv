@@ -19,7 +19,7 @@ module mot_68000_instruction_prefix_tb;
     logic [31:0] committed_next_pc;
 
     mot_68000_instruction_prefix dut (
-        .i_clk ( clk ), .i_rst_n ( rst_n ), .i_valid ( valid ), .i_err ( error ),
+        .i_clk ( clk ), .i_rst_n ( rst_n ), .i_ce ( 1'b1 ), .i_valid ( valid ), .i_err ( error ),
         .i_opcode ( opcode ), .i_ext1 ( ext1 ), .i_ext2 ( ext2 ),
         .i_instruction_words ( instruction_words ), .i_next_pc ( next_pc ),
         .o_valid ( committed_valid ), .o_err ( committed_error ),

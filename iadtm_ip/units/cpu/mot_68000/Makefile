@@ -34,7 +34,7 @@ vl_run   = ./obj_dir_$(1)/V$(1)
 
 .PHONY: help clean regression sw_regression verilator_lint verilator_all verilator_ea_all verilator_bus_cycle_all verilator_bus_grant_all verilator_stack_all verilator_gate7_all verilator_exception_all verilator_interrupt_all verilator_operand_all verilator_bus_all verilator_muldiv_all verilator_bcd_all verilator_fetch_all verilator_arbiter_all verilator_condition_all verilator_branch_all verilator_control_length_all verilator_gate7_unit_all verilator_fetch_controller_all verilator_instruction_prefix_all verilator_compile_for_simulation  xilinx_all questa_all \
 	gate11 gate11_lint gate11_sv2v gate11_sim_sv2v gate11_osu018 gate11_sim_osu018 gate11_ml505 \
-	gate12 gate12_sw gate13 timing_probe
+	gate12 gate12_sw gate13 timing_probe ce_check
 
 help:
 	@echo "Targets:"
@@ -60,7 +60,8 @@ help:
 	@echo "  verilator_instruction_prefix_all  - Compile + run prefix commit test"
 	@echo "  timing_probe                      - Diagnostic: per-instruction clocks for 43 register-direct cases; no pass/fail"
 	@echo "  sw_regression                     - Assemble and run the sw/ test programs (directed + functional)"
-	@echo "  regression                        - The full suite: the Gate 7 unit benches, the EA bench, sw/, gate12, gate13 and mot_68000_tb"
+	@echo "  regression                        - The full suite: the Gate 7 unit benches, the EA bench, sw/, gate12, gate13, ce_check and mot_68000_tb"
+	@echo "  ce_check                          - sw/ and gate13 again with i_ce pulsing (CE_PERIOD=7 by default: the Mega Drive's MCLK/7)"
 	@echo "  verilator_compile_for_simulation  - Compile mot_68000_tb with Verilator (shared tools.mk recipe)"
 	@echo "  verilator_all                     - Compile + run mot_68000_tb with Verilator (shared tools.mk recipe)"
 	@echo "  xilinx_all                        - Xilinx xsim target (shared tools.mk recipe)"
@@ -147,7 +148,7 @@ timing_probe:
 # Gate 10: the regression floor. One target, every check; it gates every later change.
 sw_regression:
 	$(MAKE) -C $(IADTM_IP_DIRECTORY)/units/$(IP_NAME)/$(UNIT_NAME)/sw regression
-regression: verilator_gate7_unit_all verilator_ea_all sw_regression gate12 gate13 verilator_all
+regression: verilator_gate7_unit_all verilator_ea_all sw_regression gate12 gate13 ce_check verilator_all
 	@echo "[mot_68000] regression PASS"
 verilator_compile_for_simulation: .verilator.compile.timestamp
 verilator_all: .verilator.simulate.timestamp
@@ -254,6 +255,17 @@ gate12: gate12_sw
 #------------------------------------------------------------------------------
 gate13:
 	cd sw && python3 timing_regression.py --summary
+
+#------------------------------------------------------------------------------
+# Clock enable: the sw/ suite and the Gate 13 timing cases with i_ce rising twice
+# every CE_PERIOD clocks (2 = always high). The program bench counts bus states only
+# on enabled clocks, so every result and every measured time must equal the
+# always-enabled run's.
+#------------------------------------------------------------------------------
+CE_PERIOD ?= 7
+ce_check:
+	$(MAKE) -C $(IADTM_IP_DIRECTORY)/units/$(IP_NAME)/$(UNIT_NAME)/sw ce CE_PERIOD=$(CE_PERIOD)
+	cd sw && python3 timing_regression.py --summary --plusarg +CE_PERIOD=$(CE_PERIOD)
 
 clean:
 	-rm -f .*.timestamp

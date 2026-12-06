@@ -1,0 +1,247 @@
+# Sega Mega Drive / Genesis FPGA Target
+
+> **Repository tracker:** Task status, category, and priority are maintained in the
+> [central issue index](../../../../ISSUES.md) (`FEAT-047`).
+
+**Status:** Gate 0 done (2026-12-06): `mot_68000` has a clock enable and passes its
+regression with it pulsing at the Mega Drive's rate. No `md` RTL or bench exists yet.
+
+**Platform:** ZedBoard (`XC7Z020`), with cartridge ROM in the PS DDR through the shared
+`zedboard_ps7_hp0` port the PS1 and SNES images use. See the [ZedBoard
+README](../../../../iadtm_fpga/xilinx/zedboard_xc7z020/README.md).
+
+This document defines a staged architecture for a Mega Drive / Genesis console core,
+top module `md`, built from existing IADTM IP first: `mot_68000` and `zil_z80` from the
+Neo Geo, the YM2610 FM engine (`ng_fm`) as the base of the YM2612, and the SN76489
+(`sms_psg`) from the SMS. The one large new block is the VDP (315-5313).
+
+## Goals
+
+1. Build a simulation-verified `md` core that runs self-written test ROMs, then
+   homebrew, then user-supplied cartridge images.
+2. Reuse [`mot_68000`](../../cpu/mot_68000/README.md),
+   [`zil_z80`](../../cpu/zil_z80/README.md), [`ng_fm`](../ng/README.md) and
+   [`sms_psg`](../sms/README.md) rather than writing new CPUs or sound chips.
+3. Keep one master clock domain (53.693175 MHz NTSC), with clock enables for every
+   slower clock, so the 68000, Z80, VDP and YM2612 keep the real console's ratios.
+4. Decompose work into gates so software-visible behavior can be validated early.
+5. Commit no commercial game image. No BIOS is needed: the core models a console
+   without TMSS (an early model 1), which boots the cartridge directly.
+
+**In scope:** NTSC timing (262 lines, H32 and H40, V28), standard cartridges up to
+4 MB, battery SRAM at `$200000`, 3- and 6-button pads, H and V interrupts, all three
+VDP DMA kinds, interlace mode 2, shadow/highlight.
+
+**Deferred:** PAL timing and V30 (the master clock, line count and version register
+change; planned as a follow-on to Gate 9), TMSS, the SMS Mode 4 compatibility mode,
+the SSF2 mapper (`$A130F3-$A130FF`, cartridges over 4 MB), EEPROM saves, the
+serial/extension port, the Sega CD and the 32X.
+
+## Reuse Inventory
+
+| Genesis part | Existing IP | Remaining work |
+| --- | --- | --- |
+| 68000 at MCLK/7 (7.67 MHz) | `iadtm_ip/units/cpu/mot_68000/hdl/mot_68000.sv` | None since Gate 0: `i_ce` runs it from the master clock (see [Clocking](#clocking)). |
+| Z80 at MCLK/15 (3.58 MHz) | `iadtm_ip/units/cpu/zil_z80/hdl/z80.sv` | None: it has `i_ce`, as `ng` and `sms` use it. |
+| YM2612 (OPN2) | `ng/hdl/ng_fm.sv`, timers in `ng/hdl/ng_ym2610.sv`, `make fm_ref_check` against ymfm | Six channels instead of four, the channel 6 DAC (`$2A`/`$2B`), the multiplexed 9-bit output and its distortion, no SSG or ADPCM. |
+| SN76489 PSG (in the VDP) | `sms/hdl/sms_psg.sv` | Clocked at MCLK/15; mixed with the FM output. |
+| Z80 sound-CPU pattern | `ng/hdl/ng_zmc.sv`, `ng_gate3_tb` | A different map, the serial bank register and the 68000 bus window. |
+| Memories | `simple_dual_port_memory`, `true_dual_port_memory` | |
+| Board video | ZedBoard TG16 and SNES line-doubled VGA | 320 x 224 doubled to 640 x 448 inside 640 x 480. |
+| Board audio | ZedBoard TG16/SNES/PS1 ADAU1761 path | |
+| Cartridge loading | ZedBoard SNES PmodSD loader into the PS DDR | |
+| Test ROM toolchains | `mot_68000`'s vasm, SDCC's `sdasz80`, `ng/sw/ihx2hex.py` | |
+
+## New Modules
+
+| Module | Purpose | Gate | Size |
+| --- | --- | --- | --- |
+| `md` | System board: CPUs, clock enables, work RAM, device ports | 1 | S |
+| `md_clkgen` | Enables from the master clock: the 68000's two bus states per MCLK/7 (3 and 4 clocks apart), Z80 and PSG /15, FM /7, pixel /10 (H32) or /8 (H40, /10 during horizontal sync, so both modes have 3,420-clock lines) | 1 | S |
+| `md_cpu_map` | 68000 decode, mirroring, `/DTACK`, read mux, interrupt acknowledge | 1 | S |
+| `md_io` | Version register, the three controller ports (data and control), 3- and 6-button pad protocol on TH | 2 | S |
+| `md_zbus` | Z80 decode, 8 KiB RAM, the bank register, the `$8000-$FFFF` window into 68000 space, BUSREQ/RESET from the 68000 side, and bus arbitration both ways | 3 | M |
+| `md_vdp` | The 315-5313: ports, registers, FIFO, memories, timing, interrupts, HV counter | 4 | M |
+| `md_vdp_render` | Planes A and B, the window, scroll modes, priority, shadow/highlight, video out | 5 | L |
+| `md_vdp_sprite` | Sprite list walk, per-line limits, collision and overflow, line buffer | 6 | L |
+| `md_vdp_dma` | 68000-to-VDP DMA (taking the 68000 bus), VRAM fill, VRAM copy; access-slot timing | 7 | L |
+| `md_ym2612` | OPN2 built on `ng_fm`; DAC; timers; output stage | 8 | M |
+| `md_cart` | ROM request port, SRAM and its `$A130F1` enable | 9 | S |
+
+## Clocking
+
+One 53.693175 MHz master clock (MCLK) drives everything; slower parts run on clock
+enables. `mot_68000`'s `i_clk` is one bus state, half a CPU clock, so the 68000 at MCLK/7
+takes `i_ce` twice every 7 master clocks, 3 and 4 apart, the uneven phases of the real
+chip's clock. `zil_z80` takes one enable per T-state, every 15 master clocks.
+
+Every `mot_68000` register loads only when `i_ce` is high, so its register-to-register
+paths take a 3-cycle multicycle constraint. They need it: the core fails 53.69 MHz on the
+XC7Z020 as a single-cycle design (-8.29 ns, about 37 MHz) and meets it with the
+constraint (+28.96 ns); see the [`mot_68000` README](../../cpu/mot_68000/README.md#clock-enable).
+
+## Memory Maps
+
+### 68000
+
+| Address | Device |
+| --- | --- |
+| `$000000-$3FFFFF` | Cartridge ROM (SRAM at `$200000` when enabled) |
+| `$400000-$7FFFFF` | Expansion (Sega CD); no device, open bus |
+| `$A00000-$A0FFFF` | Z80 space, when the 68000 holds BUSREQ |
+| `$A10000-$A1001F` | I/O: version `$A10001`, data `$A10003/5/7`, control `$A10009/B/D`, serial registers |
+| `$A11000` | Memory mode (no effect on a cartridge console) |
+| `$A11100` | Z80 BUSREQ (write) and bus-granted status (read) |
+| `$A11200` | Z80 RESET |
+| `$A130F1` | SRAM enable and write protect |
+| `$C00000-$C0001F` | VDP: data `$C00000/2`, control `$C00004/6`, HV counter `$C00008`, PSG `$C00011` |
+| `$E00000-$FFFFFF` | 64 KiB work RAM, mirrored |
+
+Interrupts: external level 2, H-interrupt level 4, V-interrupt level 6, autovectored.
+
+### Z80
+
+| Address | Device |
+| --- | --- |
+| `$0000-$1FFF` | 8 KiB RAM, mirrored at `$2000-$3FFF` |
+| `$4000-$4003` | YM2612 |
+| `$6000` | Bank register: each write shifts bit 0 into a 9-bit register giving A15-A23 |
+| `$7F00-$7F1F` | VDP (PSG at `$7F11`) |
+| `$8000-$FFFF` | 32 KiB window into 68000 space; each access holds the 68000 off the bus |
+
+The Z80 takes the VDP's V-interrupt on `/INT` (mode 1, `$38`).
+
+## VDP Scope
+
+- **Memories:** 64 KiB VRAM, 64 words of 9-bit CRAM, 40 words of 10-bit VSRAM, 24
+  registers.
+- **Ports:** two-word command protocol on the control port (code and address, the
+  pending-write latch), register writes, a 4-entry write FIFO, and a read prefetch.
+  Status bits: FIFO empty and full, V-interrupt pending, sprite overflow and collision,
+  odd frame, V-blank, H-blank, DMA busy, PAL.
+- **Timing:** H32 and H40, 262 lines, V28, interlace modes 1 and 2, the H-interrupt
+  counter, V-interrupt, the HV counter and its latch. Access slots per line decide how
+  fast the FIFO drains and DMA runs, so model them from Gate 4 on rather than adding them
+  in Gate 7.
+- **Layers:** planes A and B (32/64/128-cell sizes), the window, full-screen, 16-pixel
+  column and per-line horizontal scroll, full and 16-pixel column vertical scroll,
+  tile priority, backdrop.
+- **Sprites:** the linked sprite list, 80 sprites a frame in H40 (64 in H32), 20 on a
+  line in H40 (16 in H32), 320 sprite pixels a line in H40 (256 in H32), the sprite
+  masking rule (x = 0), collision and overflow flags.
+- **Colour:** shadow/highlight, 9-bit CRAM through the ladder levels to RGB.
+- **DMA:** 68000-to-VRAM/CRAM/VSRAM (the VDP takes the bus with `/BR`), VRAM fill, and
+  VRAM copy.
+
+## Staged Design Gates
+
+| Gate | Work | Relative size | Status |
+| --- | --- | --- | --- |
+| 0 | Prerequisites: `mot_68000` clock enable | M | **Done** (2026-12-06) |
+| 1 | Skeleton, clocks, 68000 memory map | S | Not started |
+| 2 | I/O, pads, interrupts | S | Not started |
+| 3 | Z80 subsystem without sound | M | Not started |
+| 4 | VDP ports, registers, memories, raster timing | M | Not started |
+| 5 | VDP planes, window, scroll, video output | L | Not started |
+| 6 | Sprites, priority, shadow/highlight | L | Not started |
+| 7 | VDP DMA and access-slot timing | L | Not started |
+| 8 | YM2612 and PSG sound | M | Not started |
+| 9 | Cartridge SRAM and compatibility against a reference | M | Not started |
+| 10 | ZedBoard image | L | Not started |
+
+The sizes are rough judgments relative to one another, not time estimates. Gates 3 and 4
+can run in parallel once Gate 2 is done, and Gate 8 can start after Gate 3.
+
+## Gate Definitions
+
+Define Gate 0 as the prerequisites gate. Add a clock-enable input to `mot_68000` so it
+runs at MCLK/7 inside the 53.69 MHz domain, with `i_ce` tied high reproducing today's
+behavior exactly. Success criteria: `make regression` in `mot_68000` passes with the
+enable tied high and with it pulsing at /7, `make gate13`'s 1,606 cycle cases measure the
+same counts in enabled clocks, and the `ng` benches still pass.
+
+Gate 0 results (2026-12-06): `i_ce` gates all 26 sequential blocks of the core. `make regression`
+passes with it tied high, every bus-state count unchanged. `make ce_check`, now part of
+`make regression`, reruns the sw/ suite (MCL68 included) and the 1,606 Gate 13 cases at
+`CE_PERIOD=7` (enables 3 and 4 clocks apart), and every count matches. A register with
+its enable removed fails it. With the core's enable tied high, 19 of the 20 `ng` benches
+pass (`ng_tb` and Gates 2, 4, 5 and 7 among them); `ng_gate3_tb` was not run, because
+the host had no SDCC to assemble its Z80 program, and the others ran with the idle Z80
+image (`di; halt`) written by hand.
+Vivado places and routes the core on the XC7Z020 at 53.693 MHz with 28.96 ns of slack
+under a 3-cycle multicycle constraint.
+
+Define Gate 1 as the skeleton gate: `md`, `md_clkgen` and `md_cpu_map`, with work RAM and
+a behavioral ROM model (as `ng_rom_model`), the Makefile, filelist and `verilator_all`.
+Success criteria: a self-written ROM reaches its pass PC from the reset vector, reads and
+writes work RAM by byte and word, and every region above is checked for decode, mirroring
+and `/DTACK` timing.
+
+Define Gate 2 as the I/O gate: the version register (NTSC, no expansion unit), the
+controller data and control registers, the 3-button pad, the 6-button pad with its TH
+pulse counter and timeout, and the 68000 interrupt priority encoder with stand-in H and V
+requests. Success criteria: register-level directed tests and a ROM reading both pad
+types.
+
+Define Gate 3 as the Z80 gate: `md_zbus`, its RAM, BUSREQ and RESET from the 68000, the
+bank register, the 68000 window with bus arbitration, and a YM2612 register file with
+working timers (`ng_ym2610`'s). Success criteria: a 68000 and Z80 round-trip ROM, the Z80
+reading 68000 ROM through every tested bank, and the 68000's stall measured during those
+accesses.
+
+Define Gate 4 as the VDP register gate: the ports, command protocol, FIFO, VRAM, CRAM and
+VSRAM, the 24 registers, H32/H40 line timing with access slots, the H-interrupt counter,
+V-interrupt (to the 68000 and the Z80) and the HV counter. Success criteria: directed
+tests for each register and memory, and line, frame and interrupt timing measured in
+master clocks for H32 and H40.
+
+Define Gate 5 as the plane gate: planes A and B, the window, every scroll mode, tile
+priority, the backdrop, and RGB with syncs. Success criteria: self-written ROMs draw test
+screens in H32 and H40, and the frames match a Python model of the VDP pixel for pixel.
+
+Define Gate 6 as the sprite gate: the sprite list walk, per-line and per-frame limits,
+masking, collision and overflow, priority against the planes, and shadow/highlight.
+Success criteria: directed frames for each feature, including over-limit lines, matching
+the model.
+
+Define Gate 7 as the DMA gate: 68000-to-VDP DMA holding the 68000 off the bus, VRAM fill
+and VRAM copy, with FIFO and DMA rates set by the access slots, active and blanked.
+Success criteria: transfers checked word for word, and transfer lengths and 68000 stall
+times measured against the slot model.
+
+Define Gate 8 as the sound gate: `md_ym2612` from `ng_fm` (six channels, the DAC, the
+output stage) and `sms_psg`, mixed to one signed stereo output. Success criteria: directed
+tests, then the FM compared sample for sample with ymfm's YM2612 engine through a variant
+of `make fm_ref_check`.
+
+Define Gate 9 as the compatibility gate: `md_cart` with SRAM, then public homebrew and
+test ROMs, then user-supplied images. Success criteria: frame hashes and audio match a
+reference emulator over a fixed input script, and every commercial title tested is
+recorded in a results table with its known failures. Check the reference emulator's
+license before building it into a harness.
+
+Define Gate 10 as the board gate: `iadtm_fpga/xilinx/zedboard_xc7z020/md`, cartridge ROM
+loaded from the PmodSD into the PS DDR, VGA, ADAU1761 audio, and pads on the buttons and
+switches. Success criteria: timing closure at 53.69 MHz, then a ROM running on the board.
+
+## Board Notes (ZedBoard)
+
+- **Block RAM:** VRAM (64 KiB), work RAM (64 KiB), Z80 RAM (8 KiB), CRAM, VSRAM and the
+  line buffers come to about 36 of the 140 RAMB36. Small homebrew ROMs could also go in
+  block RAM, as the TG16's HuCards do; cartridges up to 4 MB need the PS DDR.
+- **Clock:** the master clock is 53.693175 MHz from an MMCM on the 100 MHz `GCLK`; Gate
+  10 records the frequency the MMCM actually gives.
+- **68000 timing:** the core needs a 3-cycle multicycle constraint on its
+  register-to-register paths (see [Clocking](#clocking)), scoped to its registers.
+  `i_ce` itself reaches every register in the core and must meet one cycle; Vivado
+  will replicate its driver.
+- **DDR latency:** the 68000 sees cartridge ROM through `/DTACK`, so the PS DDR's
+  latency appears as wait states unless the cartridge port has a cache or prefetch, as
+  `ps1_ddr` does for the SPU. A real cartridge answers with no wait states.
+
+## Risks
+
+1. **VDP timing fidelity** decides compatibility more than anything else: DMA bandwidth,
+   FIFO stalls, and register writes in the middle of a line.
+2. **The DDR cartridge path** must look like zero-wait ROM to the 68000 (see Board
+   Notes).

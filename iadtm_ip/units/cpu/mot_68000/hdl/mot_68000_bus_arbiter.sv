@@ -35,6 +35,7 @@ module mot_68000_bus_arbiter
     //------------------------------------------//---------------------------------------
     input  wire          i_clk,                 // Clock signal
     input  wire          i_rst_n,               // Active-low reset signal
+    input  wire          i_ce,                  // Clock enable: state changes only when high
     //------------------------------------------//---------------------------------------
     // Fetch Client Signals                     // Descriptions
     //------------------------------------------//---------------------------------------
@@ -187,7 +188,7 @@ module mot_68000_bus_arbiter
             o_fault_adr <= '0;
             o_fault_rd  <= 1'b0;
             o_fault_fc  <= 3'b000;
-        end else begin
+        end else if (i_ce) begin
             if (w_bus_done && w_bus_err) begin          // Capture the faulting cycle for the group-0 frame
                 o_fault_adr <= r_cyc_adr;
                 o_fault_rd  <= !r_cyc_wr;
@@ -231,6 +232,7 @@ module mot_68000_bus_arbiter
         //-----------------------------//------------------------------------------------
         .i_clk     ( i_clk          ), // [ 1] Clock signal
         .i_rst_n   ( i_rst_n        ), // [ 1] Active-low reset
+        .i_ce      ( i_ce           ), // [ 1] Clock enable
         //-----------------------------//------------------------------------------------
         // Bus Signals                 // Size & Descriptions
         //-----------------------------//------------------------------------------------

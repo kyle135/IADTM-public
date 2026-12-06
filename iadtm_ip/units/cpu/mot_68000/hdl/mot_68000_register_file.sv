@@ -67,6 +67,7 @@ module mot_68000_register_file
     //------------------------------------------//---------------------------------------
     input  wire          i_clk,                 // System clock
     input  wire          i_rst_n,                // Active-low synchronous reset
+    input  wire          i_ce,                   // Clock enable: state changes only when high
     //------------------------------------------//---------------------------------------
     // Mode                                     // Descriptions
     //------------------------------------------//---------------------------------------
@@ -109,7 +110,7 @@ module mot_68000_register_file
         if (!i_rst_n) begin
             for (int i = 0; i < 8; i++) o_d[i] <= '0;
         end
-        else begin
+        else if (i_ce) begin
             for (int i = 0; i < 8; i++) begin
                 if      (i_wr_d_b[i]) o_d[i] <= i_wdat_b;
                 else if (i_wr_d  [i]) o_d[i] <= i_wdat;
@@ -121,7 +122,7 @@ module mot_68000_register_file
         if (!i_rst_n) begin
             for (int i = 0; i < 7; i++) o_a[i] <= '0;
         end
-        else begin
+        else if (i_ce) begin
             for (int i = 0; i < 7; i++) begin
                 if      (i_wr_a_b[i]) o_a[i] <= i_wdat_b;
                 else if (i_wr_a  [i]) o_a[i] <= i_wdat;
@@ -137,7 +138,7 @@ module mot_68000_register_file
             o_usp <= '0;
             o_ssp <= '0;
         end
-        else begin
+        else if (i_ce) begin
             if      (i_wr_a7_b && !i_s) o_usp <= i_wdat_b;
             else if (i_wr_usp)          o_usp <= i_wdat;
             else if (i_wr_a7   && !i_s) o_usp <= i_wdat;

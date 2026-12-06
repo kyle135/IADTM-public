@@ -46,6 +46,7 @@ module mot_68000_fetch_tb;
     mot_68000_fetch_sequencer fetch (
         .i_clk        ( clk        ),
         .i_rst_n      ( rst_n      ),
+        .i_ce       ( 1'b1          ),
         .i_start      ( start      ),
         .i_pc         ( pc         ),
         .i_ext_words  ( ext_words  ),
@@ -69,6 +70,7 @@ module mot_68000_fetch_tb;
     mot_68000_bus_cycle_unit bus (
         .i_clk      ( clk         ),
         .i_rst_n    ( rst_n       ),
+        .i_ce       ( 1'b1          ),
         .i_req      ( req         ),
         .i_wr       ( 1'b0        ),
         .i_adr      ( fetch_adr    ),

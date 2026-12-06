@@ -29,6 +29,7 @@ module mot_68000_fetch_controller
 (
     input  wire        i_clk,
     input  wire        i_rst_n,
+    input  wire        i_ce,
     input  wire        i_start,
     input  wire        i_start_arm,
     input  wire        i_arm,
@@ -338,6 +339,7 @@ module mot_68000_fetch_controller
     mot_68000_fetch_sequencer u_fetch (
         .i_clk               ( i_clk              ),
         .i_rst_n             ( i_rst_n            ),
+        .i_ce                ( i_ce               ),
         .i_start             ( i_start            ),
         .i_pc                ( i_pc               ),
         .i_ext_words         ( w_ext_words        ),
@@ -378,8 +380,10 @@ module mot_68000_fetch_controller
     logic r_op_seen;
     always_ff @(posedge i_clk or negedge i_rst_n) begin : OPCODE_SEEN
         if (!i_rst_n)               r_op_seen <= 1'b0;
-        else if (i_start)           r_op_seen <= 1'b0;
-        else if (o_opcode_valid)    r_op_seen <= 1'b1;
+        else if (i_ce) begin
+            if (i_start)           r_op_seen <= 1'b0;
+            else if (o_opcode_valid)    r_op_seen <= 1'b1;
+        end
     end : OPCODE_SEEN
     assign o_flow_end  = r_asm_pc[23:0] + {20'd0, w_ext_words + 3'd1, 1'b0};
     assign o_flow      = (r_op_seen || o_opcode_valid) &&
@@ -396,21 +400,23 @@ module mot_68000_fetch_controller
             r_rdy     <= 1'b0;
             r_rdy_err <= 1'b0;
             r_asm_pc  <= 32'd0;
-        end else if (i_start) begin
-            r_asm_v   <= 1'b1;
-            r_arm     <= i_start_arm;
-            r_rdy     <= 1'b0;
-            r_rdy_err <= 1'b0;
-            r_asm_pc  <= i_pc;
-        end else begin
-            if (i_arm)         r_arm     <= 1'b1;
-            if (w_fetch_valid) r_rdy     <= 1'b1;
-            if (w_fetch_err)   r_rdy_err <= 1'b1;
-            if (w_deliver) begin
-                r_asm_v   <= 1'b0;
-                r_arm     <= 1'b0;
+        end else if (i_ce) begin
+            if (i_start) begin
+                r_asm_v   <= 1'b1;
+                r_arm     <= i_start_arm;
                 r_rdy     <= 1'b0;
                 r_rdy_err <= 1'b0;
+                r_asm_pc  <= i_pc;
+            end else begin
+                if (i_arm)         r_arm     <= 1'b1;
+                if (w_fetch_valid) r_rdy     <= 1'b1;
+                if (w_fetch_err)   r_rdy_err <= 1'b1;
+                if (w_deliver) begin
+                    r_asm_v   <= 1'b0;
+                    r_arm     <= 1'b0;
+                    r_rdy     <= 1'b0;
+                    r_rdy_err <= 1'b0;
+                end
             end
         end
     end : DELIVERY
@@ -418,6 +424,7 @@ module mot_68000_fetch_controller
     mot_68000_instruction_prefix u_prefix (
         .i_clk               ( i_clk                    ),
         .i_rst_n             ( i_rst_n                  ),
+        .i_ce                ( i_ce                     ),
         .i_valid             ( w_deliver && w_have      ),
         .i_err             ( w_deliver && w_have_err   ),
         .i_opcode            ( w_fetch_opcode            ),

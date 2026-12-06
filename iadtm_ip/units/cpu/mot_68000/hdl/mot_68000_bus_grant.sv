@@ -29,6 +29,7 @@ module mot_68000_bus_grant
     //------------------------------------------//---------------------------------------
     input  wire  i_clk,                         // 2x CPU clock: one period per bus state
     input  wire  i_rst_n,                       // Active-low reset
+    input  wire  i_ce,                          // Clock enable: state changes only when high
     //------------------------------------------//---------------------------------------
     // Arbitration pins                          // Descriptions
     //------------------------------------------//---------------------------------------
@@ -57,7 +58,7 @@ module mot_68000_bus_grant
         if (!i_rst_n) begin
             r_state <= OWN;
             r_cnt   <= 2'd0;
-        end else begin
+        end else if (i_ce) begin
             case (r_state)
                 OWN: if (!i_br_n) begin
                     r_state <= SYNC;

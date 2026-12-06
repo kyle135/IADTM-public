@@ -72,6 +72,7 @@ module mot_68000_stack_tb;
     mot_68000_stack_unit stack (
         .i_clk        ( clk        ),
         .i_rst_n      ( rst_n      ),
+        .i_ce       ( 1'b1          ),
         .i_start      ( start      ),
         .i_op         ( op         ),
         .i_sp         ( sp_in      ),
@@ -106,6 +107,7 @@ module mot_68000_stack_tb;
     mot_68000_bus_cycle_unit bus (
         .i_clk      ( clk         ),
         .i_rst_n    ( rst_n       ),
+        .i_ce       ( 1'b1          ),
         .i_req      ( bus_req     ),
         .i_wr       ( bus_write   ),
         .i_adr      ( bus_adr    ),

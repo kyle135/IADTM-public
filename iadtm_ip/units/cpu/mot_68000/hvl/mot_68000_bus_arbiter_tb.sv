@@ -38,6 +38,7 @@ module mot_68000_bus_arbiter_tb;
     mot_68000_bus_arbiter dut (
         .i_clk          ( clk         ),
         .i_rst_n        ( rst_n       ),
+        .i_ce       ( 1'b1          ),
         .i_fetch_req    ( fetch_req   ),
         .i_fetch_wr     ( 1'b0        ),
         .i_fetch_adr    ( fetch_adr  ),

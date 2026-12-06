@@ -282,6 +282,7 @@ module mot_68000_system
     mot_68000 u_cpu (
         .i_clk      ( i_clk      ),
         .i_rst_n    ( i_rst_n    ),
+        .i_ce       ( 1'b1       ),
         .o_rst_n    (            ),
         .o_as_n     ( w_as_n     ),
         .o_rd_wr_n  ( w_rd_wr_n  ),

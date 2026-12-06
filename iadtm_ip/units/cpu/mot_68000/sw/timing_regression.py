@@ -104,7 +104,7 @@ def measure_batch(name: str, cases: list[ct.Case]) -> list[int] | None:
     commits = OUT_DIR / f"{name}.commits"
     commits.write_text("")
     r = run([str(PTB), f"+HEX={hex_image}", f"+TEST_NAME={name}", f"+COMMITS={commits}",
-             "+MAX_CYCLES=3000000"], timeout=600)
+             "+MAX_CYCLES=3000000", *EXTRA_PLUSARGS], timeout=600)
     result = [l for l in (r.stdout + r.stderr).splitlines() if l.startswith(("[PASS]", "[FAIL]"))]
     if not result or not result[0].startswith("[PASS]"):
         print(f"{name}: {result[0] if result else 'no result line'}")
@@ -129,6 +129,9 @@ def measure_batch(name: str, cases: list[ct.Case]) -> list[int] | None:
     return values
 
 
+EXTRA_PLUSARGS: list[str] = []      # --plusarg, passed to every run
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("-k", action="append", default=[], help="only cases whose name contains this")
@@ -137,7 +140,10 @@ def main() -> int:
     parser.add_argument("--list", action="store_true", help="list the cases and exit")
     parser.add_argument("-v", "--verbose", action="store_true", help="print every case")
     parser.add_argument("--summary", action="store_true", help="group the failures by mnemonic")
+    parser.add_argument("--plusarg", action="append", default=[], metavar="+NAME=VALUE",
+                        help="pass this plusarg to every run, e.g. +CE_PERIOD=7 (repeatable)")
     args = parser.parse_args()
+    EXTRA_PLUSARGS.extend(args.plusarg)
 
     cases = ct.all_cases()
     if args.k:

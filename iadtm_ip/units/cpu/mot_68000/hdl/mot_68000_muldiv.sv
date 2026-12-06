@@ -36,6 +36,7 @@ module mot_68000_muldiv
     //------------------------------------------//---------------------------------------
     input  wire         i_clk,                  // System clock
     input  wire         i_rst_n,                // Active-low reset
+    input  wire         i_ce,                   // Clock enable: state changes only when high
     //------------------------------------------//---------------------------------------
     // Operation                                 // Descriptions
     //------------------------------------------//---------------------------------------
@@ -141,7 +142,7 @@ module mot_68000_muldiv
             o_z        <= 1'b0;
             o_clocks   <= 9'd0;
             r_mc       <= 9'd0;
-        end else begin
+        end else if (i_ce) begin
             o_done <= 1'b0;
             case (r_state)
                 IDLE: if (i_start) begin

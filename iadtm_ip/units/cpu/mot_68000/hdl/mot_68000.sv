@@ -13,7 +13,13 @@
 //      inputs, the /BR/BG/BGACK arbitration group, the /BERR + /HALT exception pins,
 //      and the M6800 synchronous peripheral bus (E, /VMA, /VPA). Clocking (Gate 9):
 //      i_clk runs at twice the CPU clock, one period per bus state (S0-S7); o_clk is
-//      the derived CPU clock. The core has no tri-state outputs apart from the data
+//      the derived CPU clock. i_ce is a clock enable: the core changes state only on
+//      i_clk edges where it is high, so a bus state is one enabled clock and a faster
+//      system clock can carry the CPU (the Mega Drive raises it twice every 7 master
+//      clocks, 3 and 4 apart). Tie it high to run a bus state per clock. Every
+//      register in the core loads only when i_ce is high, so register-to-register
+//      paths may take a multicycle constraint as long as the gap between enables.
+//      Inputs are sampled on enabled edges only. The core has no tri-state outputs apart from the data
 //      bus and /HALT: o_bus_oe_n goes high whenever the address, FC, /AS, /UDS, /LDS
 //      and R/W outputs must float (bus granted to another master, a /BERR+/HALT rerun
 //      wait, halted by /HALT, or halted by a double bus fault), and the pads or board
@@ -47,6 +53,7 @@ module mot_68000
     //------------------------------------------//---------------------------------------
     input  wire          i_clk,                 // [CLK] System clock
     input  wire          i_rst_n,                // [/RESET] Active-low reset (bidir on chip)
+    input  wire          i_ce,                   // [CE] Clock enable: state changes only when high
     output logic         o_rst_n,               // [/RESET] Driven low by the RESET instruction
     //------------------------------------------//---------------------------------------
     // Asynchronous bus control                 // Descriptions
@@ -798,7 +805,7 @@ module mot_68000
         if (!i_rst_n) begin
             r_stop_bnd <= 1'b0;
             r_stopped  <= 1'b0;
-        end else begin
+        end else if (i_ce) begin
             r_stop_bnd <= (w_boundary && w_boundary_defer && w_exec_stop) ||
                           (r_stop_bnd && r_boundary_hold && !r_win_ok);
             // Exception entry (the waking interrupt, or a trace or interrupt taken at
@@ -828,7 +835,7 @@ module mot_68000
             r_ipl_s2      <= 3'd0;
             r_ipl_level   <= 3'd0;
             r_nmi_pending <= 1'b0;
-        end else begin
+        end else if (i_ce) begin
             r_ipl_s1 <= ~i_ipl_n;
             r_ipl_s2 <= r_ipl_s1;
             if (r_ipl_s1 == r_ipl_s2)
@@ -846,7 +853,7 @@ module mot_68000
             r_trace_armed   <= 1'b0;
             r_stack_trace   <= 1'b0;
             r_pc_odd        <= 1'b0;
-        end else begin
+        end else if (i_ce) begin
             r_boundary_hold <= (w_boundary && w_boundary_defer) || (r_boundary_hold && !r_win_ok);
             if (w_boundary)
                 r_pc_odd <= w_next_pc_odd;
@@ -867,12 +874,16 @@ module mot_68000
 
     always_ff @(posedge i_clk or negedge i_rst_n) begin : RETIRE_PULSE
         if (!i_rst_n) r_retire <= 1'b0;
-        else          r_retire <= w_fetch_pulse;
+        else if (i_ce) begin
+            r_retire <= w_fetch_pulse;
+        end
     end : RETIRE_PULSE
 
     always_ff @(posedge i_clk or negedge i_rst_n) begin : BOOT_PULSE
         if (!i_rst_n) r_booted <= 1'b0;
-        else          r_booted <= 1'b1;
+        else if (i_ce) begin
+            r_booted <= 1'b1;
+        end
     end : BOOT_PULSE
 
     always_ff @(posedge i_clk or negedge i_rst_n) begin : STACK_OP
@@ -882,7 +893,7 @@ module mot_68000
             r_stack_is_chk <= 1'b0;
             r_stack_fatal  <= 1'b0;
             r_double_fault <= 1'b0;
-        end else begin
+        end else if (i_ce) begin
             if (w_double_fault) r_double_fault <= 1'b1;
             if (w_stack_start)
                 r_stack_fatal <= (w_stack_op == 3'b100) || (w_stack_op == 3'b110);
@@ -1087,7 +1098,7 @@ module mot_68000
             r_mp_idx   <= 2'd0;
             r_mp_cur   <= 2'd0;
             r_mp_adr   <= 32'd0;
-        end else begin
+        end else if (i_ce) begin
             if (w_mp_xfer) begin
                 r_mp_cur <= w_mp_idx;
                 r_mp_idx <= w_mp_idx - 2'd1;
@@ -2078,7 +2089,7 @@ module mot_68000
             r_t_dbx   <= 1'b0;
             r_t_cnt   <= 6'd0;
             r_t_bit   <= 1'b0;
-        end else begin
+        end else if (i_ce) begin
             if (r_retire) begin
                 r_t_cc  <= w_cond_true;
                 r_t_dbx <= (w_sel_d_ea[15:0] == 16'd0);
@@ -2101,7 +2112,7 @@ module mot_68000
     end : WINDOW
     assign w_fc_gate      = r_win_ok;
 `ifdef GOV_DEBUG
-    always @(posedge i_clk) begin
+    always @(posedge i_clk) if (i_ce) begin
         if (w_fc_valid) $display("%0t COMMIT ir=%h prevT=%0d cnt=%0d ok=%b exc=%b", $time, w_ir_opcode, w_win_clocks, r_win_cnt, r_win_ok, r_win_exc);
         if (w_boundary) $display("%0t   BOUNDARY cnt=%0d ok=%b defer=%b", $time, r_win_cnt, r_win_ok, w_boundary_defer);
         if (w_fetch_start) $display("%0t   FETCH_START arm_hit=%b", $time, w_arm_hit);
@@ -2203,6 +2214,7 @@ module mot_68000
     u_bus_arbiter
     (   .i_clk               ( i_clk                 ),
         .i_rst_n             ( i_rst_n               ),
+        .i_ce                ( i_ce                  ),
         .i_fetch_req        ( w_pf_bus_req          ),
         .i_fetch_wr         ( 1'b0                  ),
         .i_fetch_adr        ( w_pf_bus_adr          ),
@@ -2252,6 +2264,7 @@ module mot_68000
     u_bus_grant
     (   .i_clk               ( i_clk                 ),
         .i_rst_n             ( i_rst_n               ),
+        .i_ce                ( i_ce                  ),
         .i_br_n              ( i_br_n                ),
         .i_bgack_n           ( i_bgack_n             ),
         .o_bg_n              ( o_bg_n                ),
@@ -2263,6 +2276,7 @@ module mot_68000
     u_prefetch
     (   .i_clk               ( i_clk                   ),
         .i_rst_n             ( i_rst_n                 ),
+        .i_ce                ( i_ce                    ),
         .i_req               ( w_fetch_bus_req         ),
         .i_cancel            ( w_fc_cancel             ),
         .i_adr               ( w_fetch_bus_adr         ),
@@ -2287,6 +2301,7 @@ module mot_68000
     u_fetch_controller
     (   .i_clk               ( i_clk                   ),
         .i_rst_n             ( i_rst_n                 ),
+        .i_ce                ( i_ce                    ),
         .i_start             ( w_fc_start              ),
         .i_start_arm         ( w_fc_start_arm          ),
         .i_arm               ( w_fc_arm                ),
@@ -2324,6 +2339,7 @@ module mot_68000
     u_prefetch_queue
     (   .i_clk                     ( i_clk                      ),
         .i_rst_n                   ( i_rst_n                    ),
+        .i_ce                      ( i_ce                       ),
         .i_flush                   ( w_pfq_flush                ),
         .i_push_valid              ( w_fcraw_valid              ),
         .i_push_err                ( w_fcraw_err                ),
@@ -2352,6 +2368,7 @@ module mot_68000
     u_stack_unit
     (   .i_clk               ( i_clk                 ),
         .i_rst_n             ( i_rst_n               ),
+        .i_ce                ( i_ce                  ),
         .i_start             ( w_stack_start         ),
         .i_op                ( w_stack_op            ),
         // Exceptions always push onto the supervisor stack, even if the trap occurred
@@ -2399,6 +2416,7 @@ module mot_68000
         //----------------------------------------------//-------------------------------
         .i_clk               ( i_clk                 ), // [I][1]  System clock
         .i_rst_n             ( i_rst_n               ), // [I][1]  Active-low sync reset
+        .i_ce                ( i_ce                  ), // [I][1] Clock enable
         //----------------------------------------------//-------------------------------
         // Mode                                         // Size & Descriptions
         //----------------------------------------------//-------------------------------
@@ -2439,6 +2457,7 @@ module mot_68000
         //----------------------------------------------//-------------------------------
         .i_clk              ( i_clk                  ), // [I][1]  System clock
         .i_rst_n             ( i_rst_n                 ), // [I][1]  Active-low sync reset
+        .i_ce                ( i_ce                    ), // [I][1] Clock enable
         //----------------------------------------------//-------------------------------
         // Load port (retire/stack-completion PC write) // Size & Descriptions
         //----------------------------------------------//-------------------------------
@@ -2460,6 +2479,7 @@ module mot_68000
         //----------------------------------------------//-------------------------------
         .i_clk              ( i_clk                  ), // [ 1] System clock
         .i_rst_n            ( i_rst_n                ), // [ 1] Active-low sync reset
+        .i_ce               ( i_ce                   ), // [ 1] Clock enable
         //----------------------------------------------//-------------------------------
         // Write ports (Gate 4 data movement)           // Size & Descriptions
         //----------------------------------------------//-------------------------------
@@ -2488,6 +2508,7 @@ module mot_68000
         //----------------------------------------------//-------------------------------
         .i_clk              ( i_clk                  ), // [ 1] System clock
         .i_rst_n            ( i_rst_n                ), // [ 1] Active-low sync reset
+        .i_ce               ( i_ce                   ), // [ 1] Clock enable
         //----------------------------------------------//-------------------------------
         // Load port (fetch-controller commit pulse)    // Size & Descriptions
         //----------------------------------------------//-------------------------------
@@ -2734,6 +2755,7 @@ module mot_68000
     u_muldiv
     (   .i_clk              ( i_clk                  ),
         .i_rst_n            ( i_rst_n                ),
+        .i_ce               ( i_ce                   ),
         .i_start            ( w_md_start             ),
         .i_op               ( {w_md_div, w_dec_is_muls || w_dec_is_divs} ),
         .i_src              ( w_md_src               ),
@@ -2763,6 +2785,7 @@ module mot_68000
     u_operand_unit
     (   .i_clk              ( i_clk                  ),
         .i_rst_n            ( i_rst_n                ),
+        .i_ce               ( i_ce                   ),
         .i_start            ( w_op_rd_start || w_op_wr_start || w_mm_xfer || w_xy_rd2 || w_xy_wr_start ||
                               w_mp_xfer ),
         .i_wr               ( w_op_wr_start || (w_mm_xfer && !w_mm_load) || w_xy_wr_start ||

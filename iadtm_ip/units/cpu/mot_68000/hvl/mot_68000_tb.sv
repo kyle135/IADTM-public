@@ -59,6 +59,7 @@ module mot_68000_tb;
     ) dut (
         .i_clk       ( clk       ),
         .i_rst_n     ( rst_n     ),
+        .i_ce       ( 1'b1          ),
         .o_as_n      ( as_n      ),
         .o_rd_wr_n   ( rd_wr_n   ),
         .o_uds_n     ( uds_n     ),

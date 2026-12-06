@@ -34,6 +34,11 @@
 //   +ARB=<n>             every n bus states, another master takes the bus for 40
 //   +TRACE               print each instruction as it retires
 //   +CLK_HALF=<ns>       half-period of i_clk (default 5, i.e. 10 ns)
+//   +CE_PERIOD=<n>       i_clk periods per CPU clock (default 2: i_ce always high). The
+//                        core's i_ce rises twice per CPU clock, n/2 and n - n/2 apart
+//                        (7 gives the Mega Drive's MCLK/7 pattern, 3 and 4). The bench's
+//                        own counters advance only with i_ce, so every count it reports
+//                        is in bus states and matches the default run.
 //   +ROM_TOP=<hex>       end of the read-only window (default 7000; 0 = all RAM writable)
 //   +RAM_TOP=<hex>       end of RAM (default 20000; 1000000 maps all 16 MB, 1 MB mirrored)
 //   +PASS_PC=<hex>       also pass when the CPU fetches from this address (a program,
@@ -104,6 +109,9 @@ module mot_68000_program_tb;
     logic [ 2:0] w_lvl0, w_lvl1;
     logic [15:0] rst_len, rst_len_cur, rst_count;
     logic        r_rst_prev;
+    int          ce_period;                     // +CE_PERIOD
+    int          ce_cnt;
+    logic        ce;                            // The core's clock enable
 
     assign w_badr   = {adr, 1'b0};
     assign w_mapped = ({1'b0, w_badr} < ram_top);
@@ -117,6 +125,10 @@ module mot_68000_program_tb;
     assign dat = (!as_n && rd_wr_n && !w_iack && (w_mapped || w_io))
                ? (w_io ? w_io_rdat : mem[adr[19:1]]) : 16'hzzzz;
 
+    // Clock enable: high at phases 0 and ce_period/2 of every ce_period clocks.
+    assign ce = (ce_cnt == 0) || (ce_cnt == ce_period / 2);
+    always @(posedge clk) ce_cnt <= (ce_cnt >= ce_period - 1) ? 0 : ce_cnt + 1;
+
     // Timed interrupt requests; /IPL carries the higher raised level.
     assign w_lvl0 = (irq0_armed && irq0_cnt == 16'd0) ? irq0_level : 3'd0;
     assign w_lvl1 = (irq1_armed && irq1_cnt == 16'd0) ? irq1_level : 3'd0;
@@ -126,7 +138,7 @@ module mot_68000_program_tb;
         if (!rst_n) begin
             irq0_delay <= 16'd0; irq0_level <= 3'd0; irq0_armed <= 1'b0; irq0_cnt <= 16'd0;
             irq1_delay <= 16'd0; irq1_level <= 3'd0; irq1_armed <= 1'b0; irq1_cnt <= 16'd0;
-        end else begin
+        end else if (ce) begin
             if (irq0_armed && irq0_cnt != 16'd0) irq0_cnt <= irq0_cnt - 16'd1;
             if (irq1_armed && irq1_cnt != 16'd0) irq1_cnt <= irq1_cnt - 16'd1;
             if (w_iack && (w_lvl0 == adr[3:1])) irq0_armed <= 1'b0;
@@ -152,7 +164,7 @@ module mot_68000_program_tb;
     end
 
     mot_68000 dut (
-        .i_clk      ( clk      ), .i_rst_n    ( rst_n    ),
+        .i_clk      ( clk      ), .i_rst_n    ( rst_n    ), .i_ce ( ce ),
         .o_as_n     ( as_n     ), .o_rd_wr_n  ( rd_wr_n  ),
         .o_uds_n    ( uds_n    ), .o_lds_n    ( lds_n    ),
         .i_dtack_n  ( dtack_n  ), .o_adr      ( adr      ), .t_dat ( dat ),
@@ -164,7 +176,7 @@ module mot_68000_program_tb;
     );
 
     always_ff @(posedge clk) begin
-        if (!as_n && !rd_wr_n && w_mapped && !w_rom) begin
+        if (ce && !as_n && !rd_wr_n && w_mapped && !w_rom) begin
             if (!uds_n) mem[adr[19:1]][15:8] <= dat[15:8];
             if (!lds_n) mem[adr[19:1]][ 7:0] <= dat[ 7:0];
         end
@@ -172,6 +184,7 @@ module mot_68000_program_tb;
 
     always @(posedge clk or negedge rst_n) begin
         if (!rst_n)    as_states <= 0;
+        else if (!ce)  as_states <= as_states;
         else if (as_n) as_states <= 0;
         else           as_states <= as_states + 1;
     end
@@ -196,7 +209,7 @@ module mot_68000_program_tb;
 
     // Result detection: the CPU reading vector 32 (TRAP #0) or 33 (TRAP #1) from the
     // table, i.e. a supervisor-data read at byte address $80 or $84.
-    always @(posedge clk) begin
+    always @(posedge clk) if (ce) begin
         r_as_prev <= !as_n;
         if (rst_n && !as_n && !r_as_prev && rd_wr_n && fc == 3'b101) begin
             if (w_badr == 24'h000080) begin
@@ -209,7 +222,7 @@ module mot_68000_program_tb;
 
     // Pass at +PASS_PC, and fail on a taken branch to itself: Bcc.S * fetched twice in
     // a row, or Bcc.W * (displacement word $FFFE) fetched again after its displacement.
-    always @(posedge clk) begin
+    always @(posedge clk) if (ce) begin
         if (rst_n && !as_n && !r_as_prev && rd_wr_n && fc[1:0] == 2'b10) begin
             if (pass_pc_en && w_badr == pass_pc) begin
                 if (stuck_hits != 0) finish_fail($sformatf("%0d checks branched to themselves", stuck_hits));
@@ -233,7 +246,7 @@ module mot_68000_program_tb;
         end
     end
 
-    always @(posedge clk) begin
+    always @(posedge clk) if (ce) begin
         if (rst_n) begin
             cycles <= cycles + 1;
             if (cycles >= max_cycles) finish_fail("cycle budget exhausted");
@@ -249,7 +262,7 @@ module mot_68000_program_tb;
             rst_len_cur <= 16'd0;
             rst_count   <= 16'd0;
             r_rst_prev  <= 1'b1;
-        end else begin
+        end else if (ce) begin
             r_rst_prev <= rst_out_n;
             if (!rst_out_n && r_rst_prev) begin
                 rst_len_cur <= 16'd1;
@@ -263,7 +276,7 @@ module mot_68000_program_tb;
     end
 
 `ifndef PROGRAM_TB_NO_PEEK
-    always @(posedge clk) begin
+    always @(posedge clk) if (ce) begin
         if (trace && rst_n && dut.r_retire)
             $display("  %0d: PC %h  IR %h", cycles, dut.u_program_counter.o_pc, dut.w_ir_opcode);
     end
@@ -271,7 +284,7 @@ module mot_68000_program_tb;
 
     // +BUSTRACE: every bus cycle as it starts (the state count, FC, R/W, address).
     logic bus_trace;
-    always @(posedge clk) begin
+    always @(posedge clk) if (ce) begin
         if (bus_trace && rst_n && !as_n && !r_as_prev)
             $display("  %0d: bus FC=%b %s $%h", cycles, fc, rd_wr_n ? "R" : "W", w_badr);
     end
@@ -279,7 +292,7 @@ module mot_68000_program_tb;
     // +MARKS=<file>: a write to the mark register ($F00010) logs the state count at the
     // start of its bus cycle, one per line (sw/timing_regression.py measures with these).
     integer marks_fd;
-    always @(posedge clk) begin
+    always @(posedge clk) if (ce) begin
         if (marks_fd != 0 && rst_n && !as_n && !r_as_prev && !rd_wr_n && w_io && adr[4:1] == 4'd8) begin
             $fwrite(marks_fd, "%0d\n", cycles);
             $fflush(marks_fd);
@@ -291,11 +304,16 @@ module mot_68000_program_tb;
     // It peeks into the RTL, so like the other peeks it is compiled out for a netlist.
     integer commits_fd;
 `ifndef PROGRAM_TB_NO_PEEK
-    always @(posedge clk) begin
+    always @(posedge clk) if (ce) begin
         if (commits_fd != 0 && rst_n && dut.r_retire)
             $fwrite(commits_fd, "%0d %0d\n", cycles, dut.w_fc_next_pc - 32'd2 * {29'd0, dut.w_fc_instruction_words});
     end
 `endif
+
+    // One enabled clock edge (one bus state).
+    task automatic tick();
+        do @(posedge clk); while (!ce);
+    endtask
 
     // Optional bus-arbitration noise: another master takes the bus for 40 bus states.
     initial begin
@@ -303,12 +321,12 @@ module mot_68000_program_tb;
         bgack_n = 1'b1;
         @(posedge rst_n);
         if (arb_period > 0) forever begin
-            repeat (arb_period) @(posedge clk);
+            repeat (arb_period) tick();
             br_n <= 1'b0;
-            do @(posedge clk); while (!(!bg_n && as_n && bus_oe_n));
+            do tick(); while (!(!bg_n && as_n && bus_oe_n));
             bgack_n <= 1'b0;
             br_n    <= 1'b1;
-            repeat (40) @(posedge clk);
+            repeat (40) tick();
             bgack_n <= 1'b1;
         end
     end
@@ -319,6 +337,9 @@ module mot_68000_program_tb;
         if (!$value$plusargs("MAX_CYCLES=%d", max_cycles)) max_cycles = 4000000;
         if (!$value$plusargs("WAITS=%d", waits)) waits = 0;
         if (!$value$plusargs("ARB=%d", arb_period)) arb_period = 0;
+        if (!$value$plusargs("CE_PERIOD=%d", ce_period)) ce_period = 2;
+        if (ce_period < 2) $fatal(1, "+CE_PERIOD must be at least 2");
+        ce_cnt = 0;
         trace = $test$plusargs("TRACE");
         bus_trace = $test$plusargs("BUSTRACE");
         marks_fd = 0;

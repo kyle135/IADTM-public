@@ -12,7 +12,7 @@ VASM          := $(if $(wildcard bin/vasmm68k_mot),bin/vasm,$(VASM_BUILT))
 VASM_URL      ?= http://phoenix.owl.de/tags/vasm2_0f.tar.gz
 VASM_EXPECTED ?= vasm 2.0f
 
-.PHONY: all tools regression directed functional system clean distclean
+.PHONY: all tools regression ce directed functional system clean distclean
 
 all: regression
 
@@ -32,6 +32,13 @@ $(VASM_BUILT):
 # no wait states, with wait states, and under bus-arbitration noise.
 regression: $(VASM)
 	$(PYTHON) run_regression.py --vasm $(VASM)
+
+# The same suite with the core's clock enable pulsing: i_ce rises twice every
+# CE_PERIOD clocks (7, the Mega Drive's MCLK/7, gives gaps of 3 and 4). Every result
+# must match the regression above.
+CE_PERIOD ?= 7
+ce: $(VASM)
+	$(PYTHON) run_regression.py --vasm $(VASM) --plusarg +CE_PERIOD=$(CE_PERIOD)
 
 directed: $(VASM)
 	$(PYTHON) run_regression.py --vasm $(VASM) --directed-only

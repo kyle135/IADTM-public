@@ -22,6 +22,7 @@ module mot_68000_program_counter
     //------------------------------------------//---------------------------------------
     input  wire          i_clk,                 // System clock
     input  wire          i_rst_n,                // Active-low synchronous reset
+    input  wire          i_ce,                   // Clock enable: state changes only when high
     //------------------------------------------//---------------------------------------
     // Load port                                // Descriptions
     //------------------------------------------//---------------------------------------
@@ -40,7 +41,9 @@ module mot_68000_program_counter
     // vector 1) requires the fetch front end (Gate 2) and bus sequencing (Gate 9).
     always_ff @(posedge i_clk or negedge i_rst_n) begin : PC_REG
         if      (!i_rst_n) o_pc <= '0;
-        else if (i_wr    ) o_pc <= i_wdat;
+        else if (i_ce) begin
+            if (i_wr    ) o_pc <= i_wdat;
+        end
     end : PC_REG
 
 endmodule : mot_68000_program_counter

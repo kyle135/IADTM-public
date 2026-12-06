@@ -22,7 +22,7 @@ module mot_68000_muldiv_tb;
     logic [15:0] svals [0:6];                   // Edge-case divisors / multipliers
 
     mot_68000_muldiv dut (
-        .i_clk ( clk ), .i_rst_n ( rst_n ), .i_start ( start ), .i_op ( op ),
+        .i_clk ( clk ), .i_rst_n ( rst_n ), .i_ce ( 1'b1 ), .i_start ( start ), .i_op ( op ),
         .i_src ( src ), .i_dst ( dst ), .o_busy ( busy ), .o_done ( done ),
         .o_result ( result ), .o_overflow ( ovf ), .o_n ( n ), .o_z ( z )
     );

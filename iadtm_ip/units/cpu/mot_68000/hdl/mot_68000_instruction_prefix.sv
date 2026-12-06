@@ -17,6 +17,7 @@ module mot_68000_instruction_prefix
 (
     input  wire        i_clk,
     input  wire        i_rst_n,
+    input  wire        i_ce,
     input  wire        i_valid,
     input  wire        i_err,
     input  wire [15:0] i_opcode,
@@ -48,7 +49,7 @@ module mot_68000_instruction_prefix
             o_ext4 <= 16'd0;
             o_instruction_words <= 3'd0;
             o_next_pc <= 32'd0;
-        end else begin
+        end else if (i_ce) begin
             o_valid <= 1'b0;
             o_err <= 1'b0;
             if (i_err) begin

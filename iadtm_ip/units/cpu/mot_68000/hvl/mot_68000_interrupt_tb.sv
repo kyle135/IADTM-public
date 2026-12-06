@@ -85,6 +85,7 @@ module mot_68000_interrupt_tb;
     mot_68000 #(.READ_AHEAD (0)) dut (        // Writes each instruction just ahead of the fetch
         .i_clk        ( clk        ),
         .i_rst_n      ( rst_n      ),
+        .i_ce       ( 1'b1          ),
         .o_as_n       ( as_n       ),
         .o_rd_wr_n    ( rd_wr_n    ),
         .o_uds_n      ( uds_n      ),

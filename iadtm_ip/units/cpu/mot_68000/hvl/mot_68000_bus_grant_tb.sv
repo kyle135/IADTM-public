@@ -15,6 +15,7 @@ module mot_68000_bus_grant_tb;
 
     mot_68000_bus_grant dut (
         .i_clk ( clk ), .i_rst_n ( rst_n ),
+        .i_ce       ( 1'b1          ),
         .i_br_n ( br_n ), .i_bgack_n ( bgack_n ), .o_bg_n ( bg_n ),
         .i_cycle_act ( cycle_act ), .o_hold ( hold ), .o_release ( release_x )
     );

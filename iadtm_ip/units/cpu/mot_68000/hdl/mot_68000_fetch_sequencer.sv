@@ -21,6 +21,7 @@
 module mot_68000_fetch_sequencer
 (   input  wire        i_clk,
     input  wire        i_rst_n,
+    input  wire        i_ce,
     input  wire        i_start,
     input  wire [31:0] i_pc,
     input  wire [ 2:0] i_ext_words,
@@ -87,7 +88,7 @@ module mot_68000_fetch_sequencer
             o_ext2      <= 16'd0;
             o_ext3      <= 16'd0;
             o_ext4      <= 16'd0;
-        end else begin
+        end else if (i_ce) begin
             o_valid <= 1'b0;
             o_opcode_valid <= 1'b0;
             o_err <= 1'b0;
