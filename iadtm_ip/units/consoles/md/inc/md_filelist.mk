@@ -17,6 +17,8 @@ MD_TOPS := \
 	md_cpu_map \
 	md_gate2 \
 	md_gate3 \
+	md_gate4 \
+	md_vdp \
 	md_io \
 	md_irq \
 	md_ym2612
@@ -86,6 +88,7 @@ ALL_VERILOG_HDL_FILES += \
 	$(MD_HDL_DIRECTORY)/md_irq.sv \
 	$(MD_HDL_DIRECTORY)/md_ym2612.sv \
 	$(MD_HDL_DIRECTORY)/md_zbus.sv \
+	$(MD_HDL_DIRECTORY)/md_vdp.sv \
 	$(MD_HDL_DIRECTORY)/md.sv
 #------------------------------------------------------------------------------
 # Specify Verilog HVL Files
@@ -96,6 +99,8 @@ ALL_VERILOG_HVL_FILES += \
 	$(MD_HVL_DIRECTORY)/md_io_tb.sv \
 	$(MD_HVL_DIRECTORY)/md_irq_tb.sv \
 	$(MD_HVL_DIRECTORY)/md_ym2612_tb.sv \
+	$(MD_HVL_DIRECTORY)/md_vdp_tb.sv \
 	$(MD_HVL_DIRECTORY)/md_tb.sv \
 	$(MD_HVL_DIRECTORY)/md_gate2_tb.sv \
-	$(MD_HVL_DIRECTORY)/md_gate3_tb.sv
+	$(MD_HVL_DIRECTORY)/md_gate3_tb.sv \
+	$(MD_HVL_DIRECTORY)/md_gate4_tb.sv

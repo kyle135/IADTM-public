@@ -1,16 +1,17 @@
 ;---------------------------------------------------------------------------------------
 ; Mega Drive Gate 2 cartridge test (self-written; see ../README.md): the version
 ; register, a 3-button pad on port 1, a 6-button pad on port 2, ports with no pad, and
-; the three interrupt levels through md_irq.
+; the three interrupt levels through md_irq. Since Gate 4 the V- and H-interrupts and
+; the enables are the VDP's (md_vdp): register 1 bit 5 enables V, register 0 bit 4 H
+; (register 10 = 150 gives one H-interrupt a frame, after line 150), register 11
+; bit 3 the external interrupt.
 ;
-; hvl/md_gate2_tb.sv runs it and stands in for the controllers and the VDP's interrupt
-; side through a bench port in unmapped space:
+; hvl/md_gate2_tb.sv runs it and stands in for the controllers and a light gun through
+; a bench port in unmapped space:
 ;
 ;   BENCH_TEST   W  the test now running (1-10; 10 = all done)
 ;   BENCH_FAIL   W  a check failed: the test id ($EE: an unexpected exception)
-;   BENCH_IRQ    W  bits 2-0: the enables {IE2 external, IE1 H, IE0 V}, held;
-;                   bit 4: raise a V-interrupt request; bit 5: an H-interrupt request;
-;                   bit 6: hold port 2's TH pin low (a light gun), else release it
+;   BENCH_IRQ    W  bit 6: hold port 2's TH pin low (a light gun), else release it
 ;   BENCH_PAD1   W  port 1 buttons, {MODE,X,Y,Z,START,A,C,B,RIGHT,LEFT,DOWN,UP}, 1 = pressed
 ;   BENCH_PAD2   W  port 2 buttons
 ;   BENCH_TYPES  W  bits 1-0 port 1, bits 5-4 port 2: 0 none, 1 3-button, 2 6-button
@@ -38,15 +39,21 @@ BENCH_PAD1      equ     $BFFFF8
 BENCH_PAD2      equ     $BFFFFA
 BENCH_TYPES     equ     $BFFFFC
 STACK_TOP       equ     $01000000
+VDP_CTRL        equ     $C00004
+VDP_STAT_LO     equ     $C00005         ; status D7-D0 (D7 = F, V-interrupt pending)
+VDP_V           equ     $C00008         ; HV counter: V
+WAIT_POLLS      equ     $FFFF           ; polls (about 17 frames) before a wait fails
 PASS_PC         equ     $000200
 FAIL_PC         equ     $000210
 
-IE_V            equ     $01
-IE_H            equ     $02
-IE_EXT          equ     $04
-RAISE_V         equ     $10
-RAISE_H         equ     $20
 TH2_LOW         equ     $40
+R0_H_OFF        equ     $8004           ; register 0: H-interrupt disabled
+R0_H_ON         equ     $8014           ;             enabled
+R1_V_OFF        equ     $8144           ; register 1: display on, Mode 5, V disabled
+R1_V_ON         equ     $8164           ;             V enabled
+R10_150         equ     $8A96           ; register 10: one H-interrupt a frame
+R11_EXT_OFF     equ     $8B00           ; register 11: external interrupt disabled
+R11_EXT_ON      equ     $8B08           ;              enabled
 
 ;--- macros -----------------------------------------------------------------------------
 
@@ -60,8 +67,12 @@ CHKB    macro   ; address, value
         bne.w   failed
         endm
 
-IRQ     macro   ; bench interrupt command
+IRQ     macro   ; bench light-gun command
         move.w  #\1,(BENCH_IRQ).l
+        endm
+
+VREG    macro   ; VDP register word
+        move.w  #\1,(VDP_CTRL).l
         endm
 
 ; The log holds exactly the levels given (0 to 2 of them).
@@ -273,7 +284,12 @@ start:
         ; clears it.
         TEST    5
         bsr.w   log_clear
-        IRQ     IE_V|RAISE_V
+        VREG    R0_H_OFF
+        VREG    R10_150
+        VREG    R11_EXT_OFF
+        VREG    R1_V_OFF
+        bsr.w   wait_vpend
+        VREG    R1_V_ON
         nop
         nop
         LOG0
@@ -287,21 +303,33 @@ start:
         LOG1    6
         move.w  #$2700,sr
 
-        ; 6: V and H together: V first; H follows once the V handler returns.
+        ; 6: V and H together: V first; H follows once the V handler returns. Both
+        ; are pending, disabled, from line 160 of the frame after a V-interrupt.
         TEST    6
         bsr.w   log_clear
-        IRQ     IE_V|IE_H|RAISE_V|RAISE_H
+        VREG    R1_V_OFF
+        bsr.w   wait_vpend
+        moveq   #-96,d0                 ; line 160 ($A0)
+        bsr.w   wait_line
+        VREG    R0_H_ON
+        VREG    R1_V_ON
         nop
         move.w  #$2300,sr
         nop
         nop
         LOG2    6,4
         move.w  #$2700,sr
+        VREG    R1_V_OFF
+        VREG    R0_H_OFF
 
         ; 7: an H-interrupt waits while the mask is 4, and is taken at mask 3.
         TEST    7
         bsr.w   log_clear
-        IRQ     IE_H|RAISE_H
+        moveq   #-32,d0                 ; line 224, then line 160 of the next frame:
+        bsr.w   wait_line               ; past a fresh H-interrupt
+        moveq   #-96,d0
+        bsr.w   wait_line
+        VREG    R0_H_ON
         move.w  #$2400,sr
         nop
         nop
@@ -311,48 +339,67 @@ start:
         nop
         LOG1    4
         move.w  #$2700,sr
+        VREG    R0_H_OFF
 
-        ; 8: a V request with V disabled stays pending; enabling V takes it at once.
+        ; 8: a V-interrupt with V disabled stays pending; enabling V takes it at once.
         TEST    8
         bsr.w   log_clear
-        IRQ     RAISE_V
+        bsr.w   wait_vpend
         move.w  #$2000,sr
         nop
         nop
         LOG0
-        IRQ     IE_V
+        VREG    R1_V_ON
         nop
         nop
         LOG1    6
         move.w  #$2700,sr
-        IRQ     0
+        VREG    R1_V_OFF
 
         ; 9: the TH interrupt: port 2's TH an input with its interrupt on, and a
         ; light gun pulling TH low, gives level 2 through IE2.
         TEST    9
         bsr.w   log_clear
         move.b  #$80,(CTRL2).l
-        IRQ     IE_EXT
+        VREG    R11_EXT_ON
         move.w  #$2000,sr
         nop
         LOG0
-        IRQ     IE_EXT|TH2_LOW
+        IRQ     TH2_LOW
         nop
         nop
         LOG1    2
         btst    #6,(DATA2).l            ; TH reads low while held
         bne.w   failed
-        IRQ     IE_EXT
+        IRQ     0
         nop
         nop
         LOG1    2                       ; the rise is no interrupt
         move.w  #$2700,sr
-        IRQ     0
+        VREG    R11_EXT_OFF
         move.b  #$00,(CTRL2).l
 
         ; 10: done.
         TEST    10
         jmp     (PASS_PC).l
+
+; Wait until the VDP's status shows a V-interrupt pending (F).
+wait_vpend:
+        move.w  #WAIT_POLLS,d6
+.w:     btst    #7,(VDP_STAT_LO).l
+        bne.s   .ok
+        dbra    d6,.w
+        bra.w   failed
+.ok:    rts
+
+; Wait until the V counter reads D0 (a byte).
+wait_line:
+        move.w  #WAIT_POLLS,d6
+.w:     cmp.b   (VDP_V).l,d0
+        beq.s   .ok
+        dbra    d6,.w
+        bra.w   failed
+.ok:    rts
 
 ;--- button sets ------------------------------------------------------------------------
 buttons:

@@ -5,26 +5,28 @@
 //  File:        md.sv
 //  Module:      md
 //  Description:
-//      Mega Drive / Genesis system board (Gates 1-3): md_clkgen's enables, the
+//      Mega Drive / Genesis system board (Gates 1-4): md_clkgen's enables, the
 //      mot_68000 at MCLK/7 on its clock enable, md_cpu_map's decode and /DTACK, the
 //      64 KiB work RAM, md_io (version register and controller ports), md_irq (the
 //      interrupt encoder), and the Z80 subsystem: zil_z80 at MCLK/15, md_zbus (its
 //      map, RAM, bank register, BUSREQ/RESET and its window into 68000 space) and
-//      md_ym2612 (register port and timers). The cartridge is a synchronous read port
-//      with a ready input, and the devices of later gates (/TIME, VDP) are ports a
-//      bench stands in for. The 68000 boots from the cartridge: there is no BIOS and
+//      md_ym2612 (register port and timers), and md_vdp (the VDP's ports, registers,
+//      memories, raster timing and interrupts). The cartridge is a synchronous read
+//      port with a ready input, and the cartridge's /TIME region is a port a bench
+//      stands in for. The 68000 boots from the cartridge: there is no BIOS and
 //      no TMSS, as on an early model 1.
 //
-//      The I/O, Z80-space and BUSREQ/RESET regions are served inside md: they never
-//      wait, and the device port's select bits for them (bits 2-0) stay low. The Z80's
+//      The I/O, Z80-space, BUSREQ/RESET and VDP regions are served inside md, and the
+//      device port's select bits for them stay low; only the VDP waits (a full FIFO, or
+//      a data-port read before its prefetch). The Z80's
 //      window cycles take the 68000 bus with /BR, /BG and /BGACK; while md_zbus holds
 //      it, md_cpu_map sees md_zbus's address and strobes instead of the 68000's, and
-//      the bus monitor outputs show whichever master has the bus. Until the VDP (Gate 4), the V- and
-//      H-interrupt requests and the three interrupt enables are ports; the TH
-//      interrupt comes from md_io. md_irq's acknowledge is a one-clock pulse at the
-//      first bus state of each interrupt acknowledge cycle, with the level on A3-A1.
-//      /BERR is idle; Gate 7 adds the VDP's DMA as a second bus master. The Z80's /INT
-//      (the VDP's V-interrupt) and /NMI are idle until Gate 4.
+//      the bus monitor outputs show whichever master has the bus. md_vdp gives md_irq
+//      the V- and H-interrupt requests and the three enables; the TH interrupt comes
+//      from md_io and also strobes the VDP's HV latch. md_irq's acknowledge is a
+//      one-clock pulse at the first bus state of each interrupt acknowledge cycle, with
+//      the level on A3-A1. The Z80's /INT is the VDP's; /NMI is idle. /BERR is idle;
+//      Gate 7 adds the VDP's DMA as a bus master.
 //
 //      Resets: i_rst_n is the board reset; everything but the work RAM takes it, and
 //      the work RAM keeps its contents.
@@ -62,7 +64,7 @@ module md
     //------------------------------------------//---------------------------------------
     // Devices of later gates                   // Descriptions
     //------------------------------------------//---------------------------------------
-    output logic [ 4:0]   o_dev_sel,            // One-hot {VDP, TIME, 0, 0, 0}
+    output logic [ 4:0]   o_dev_sel,            // One-hot {0, TIME, 0, 0, 0}
     output logic          o_dev_rd,             // Read pulse
     output logic          o_dev_wr,             // Write pulse
     output logic [15:1]   o_dev_adr,            // Word offset within the device
@@ -70,13 +72,16 @@ module md
     output logic [15:0]   o_dev_dat,            // Write data (also the cartridge's)
     input  wire           i_dev_ready,          // The selected device can finish
     input  wire  [15:0]   i_time_dat,           // /TIME read data
-    input  wire  [15:0]   i_vdp_dat,            // VDP read data
     //------------------------------------------//---------------------------------------
-    // Interrupts                               // Descriptions
+    // Video and PSG                            // Descriptions
     //------------------------------------------//---------------------------------------
-    input  wire           i_vint,               // V-interrupt request (pulse; VDP stand-in)
-    input  wire           i_hint,               // H-interrupt request (pulse; VDP stand-in)
-    input  wire  [ 2:0]   i_ie,                 // Enables {IE2 ext, IE1 H, IE0 V} (stand-in)
+    output logic          o_pix_ce,             // Pixel clock enable
+    output logic          o_hsync_n,            // Horizontal sync
+    output logic          o_vsync_n,            // Vertical sync
+    output logic          o_de,                 // Active display
+    output logic          o_h40,                // Line mode: 1 H40, 0 H32
+    output logic          o_psg_wr,             // PSG write pulse (Gate 8)
+    output logic [ 7:0]   o_psg_dat,            // PSG write data
     //------------------------------------------//---------------------------------------
     // Controllers                              // Descriptions
     //------------------------------------------//---------------------------------------
@@ -164,6 +169,13 @@ module md
     wire  [15:0]  w_m_dat;
     wire  [15:0]  w_io_dat;                     // md_io read data
     wire          w_ext_int;                    // TH interrupt pulse
+    // VDP
+    wire  [15:0]  w_vdp_dat;                    // Read data
+    wire          w_vdp_ready;                  // The VDP cycle can finish
+    wire          w_vint, w_hint;               // Interrupt requests
+    wire  [ 2:0]  w_ie;                         // Enables {IE2, IE1 H, IE0 V}
+    wire          w_vint_pend;                  // md_irq's V flag
+    wire          w_z_int_n;                    // Z80 /INT
     // Interrupts
     wire  [ 2:0]  w_ipl_n;                      // /IPL2-0
     wire          w_iack;                       // Acknowledge pulse
@@ -183,8 +195,8 @@ module md
     assign o_ce_68k       = w_ce_68k;
     assign o_dev_be       = w_be;
     assign w_io_sel       = w_dev_sel[1];
-    assign w_int_sel      = |w_dev_sel[2:0];
-    assign o_dev_sel      = w_dev_sel & 5'b11000;
+    assign w_int_sel      = w_dev_sel[4] || (|w_dev_sel[2:0]);
+    assign o_dev_sel      = w_dev_sel & 5'b01000;
     assign o_dev_rd       = w_dev_rd && !w_int_sel;
     assign o_dev_wr       = w_dev_wr && !w_int_sel;
     assign w_iack         = w_ce_68k && (o_mon_region == 4'd9) && !r_iack_q;
@@ -295,12 +307,12 @@ module md
         .o_dev_wr           ( w_dev_wr          ), // [O][1]  Write pulse
         .o_dev_adr          ( o_dev_adr         ), // [O][15] Device offset
         .o_be               ( w_be              ), // [O][2]  Byte enables
-        .i_dev_ready        ( w_int_sel || i_dev_ready ), // [I][1]  Internal: no wait
+        .i_dev_ready        ( w_dev_sel[4] ? w_vdp_ready : (w_int_sel || i_dev_ready) ), // [I][1]
         .i_z80_dat          ( w_z80_dat         ), // [I][16] Z80 space data
         .i_io_dat           ( w_io_dat          ), // [I][16] I/O data
         .i_ctrl_dat         ( w_ctrl_dat        ), // [I][16] BUSREQ/RESET data
         .i_time_dat         ( i_time_dat        ), // [I][16] /TIME data
-        .i_vdp_dat          ( i_vdp_dat         )); // [I][16] VDP data
+        .i_vdp_dat          ( w_vdp_dat         )); // [I][16] VDP data
 
     // Work RAM: 64 KiB, byte-lane writes, registered read of the current address.
     /* verilator lint_off PINCONNECTEMPTY */
@@ -361,21 +373,21 @@ module md
         //-----------------------------------------//------------------------------------
         .i_clk              ( i_clk             ), // [I][1]  Master clock
         .i_rst_n            ( i_rst_n           ), // [I][1]  Reset, active-low
-        .i_vint             ( i_vint            ), // [I][1]  V-interrupt request
-        .i_hint             ( i_hint            ), // [I][1]  H-interrupt request
+        .i_vint             ( w_vint            ), // [I][1]  V-interrupt request
+        .i_hint             ( w_hint            ), // [I][1]  H-interrupt request
         .i_ext              ( w_ext_int         ), // [I][1]  TH interrupt
-        .i_ie0              ( i_ie[0]           ), // [I][1]  V enable
-        .i_ie1              ( i_ie[1]           ), // [I][1]  H enable
-        .i_ie2              ( i_ie[2]           ), // [I][1]  External enable
+        .i_ie0              ( w_ie[0]           ), // [I][1]  V enable
+        .i_ie1              ( w_ie[1]           ), // [I][1]  H enable
+        .i_ie2              ( w_ie[2]           ), // [I][1]  External enable
         .i_iack             ( w_iack            ), // [I][1]  Acknowledge pulse
         .i_iack_level       ( w_adr[3:1]        ), // [I][3]  Level acknowledged
         .o_ipl_n            ( w_ipl_n           ), // [O][3]  /IPL2-0
-        .o_vint_pend        (                   ), // [O][1]  For the VDP status (Gate 4)
+        .o_vint_pend        ( w_vint_pend       ), // [O][1]  VDP status F
         .o_hint_pend        (                   ), // [O][1]  Bench visibility only
         .o_ext_pend         (                   )); // [O][1]  Bench visibility only
     /* verilator lint_on PINCONNECTEMPTY */
 
-    // The Z80 at MCLK/15. /INT and /NMI are idle until the VDP (Gate 4).
+    // The Z80 at MCLK/15. /INT is the VDP's V-interrupt; /NMI is idle.
     /* verilator lint_off PINCONNECTEMPTY */
     z80 u_z80                                      //------------------------------------
     (   //-----------------------------------------//------------------------------------
@@ -385,7 +397,7 @@ module md
         .i_rst_n            ( w_z_rst_n         ), // [I][1]  RESET register and board
         .i_ce               ( o_ce_z80          ), // [I][1]  MCLK / 15
         .i_wait_n           ( w_z_wait_n        ), // [I][1]  md_zbus: window cycles
-        .i_int_n            ( 1'b1              ), // [I][1]  VDP V-interrupt (Gate 4)
+        .i_int_n            ( w_z_int_n         ), // [I][1]  VDP V-interrupt
         .i_nmi_n            ( 1'b1              ), // [I][1]  Not connected
         .i_busrq_n          ( w_z_busrq_n       ), // [I][1]  BUSREQ register
         .i_dat              ( w_z_rdat          ), // [I][8]  Read data
@@ -482,6 +494,41 @@ module md
         .o_flags            (                   ), // [O][2]  Bench visibility only
         .o_tick_a           (                   ), // [O][1]  FM sample clock (Gate 8)
         .o_mode             (                   )); // [O][8]  Channel 3 mode (Gate 8)
+    /* verilator lint_on PINCONNECTEMPTY */
+
+    /* verilator lint_off PINCONNECTEMPTY */
+    md_vdp u_md_vdp                                //------------------------------------
+    (   //-----------------------------------------//------------------------------------
+        // Ports                                   // Direction, width, description
+        //-----------------------------------------//------------------------------------
+        .i_clk              ( i_clk             ), // [I][1]  Master clock
+        .i_rst_n            ( i_rst_n           ), // [I][1]  Reset, active-low
+        .i_sel              ( w_dev_sel[4]      ), // [I][1]  VDP region cycle
+        .i_rd_wr_n          ( w_rd_wr_n         ), // [I][1]  R/W
+        .i_rd               ( w_dev_rd          ), // [I][1]  Read pulse
+        .i_wr               ( w_dev_wr          ), // [I][1]  Write pulse
+        .i_adr              ( o_dev_adr[4:1]    ), // [I][4]  A4-A1
+        .i_be               ( w_be              ), // [I][2]  Byte enables
+        .i_dat              ( w_dat             ), // [I][16] Data bus
+        .o_dat              ( w_vdp_dat         ), // [O][16] Read data
+        .o_ready            ( w_vdp_ready       ), // [O][1]  Cycle can finish
+        .o_vint             ( w_vint            ), // [O][1]  V-interrupt request
+        .o_hint             ( w_hint            ), // [O][1]  H-interrupt request
+        .o_ie               ( w_ie              ), // [O][3]  Enables
+        .i_vint_pend        ( w_vint_pend       ), // [I][1]  Status F
+        .i_hl               ( w_ext_int         ), // [I][1]  HV latch strobe
+        .o_z80_int_n        ( w_z_int_n         ), // [O][1]  Z80 /INT
+        .o_psg_wr           ( o_psg_wr          ), // [O][1]  PSG write pulse
+        .o_psg_dat          ( o_psg_dat         ), // [O][8]  PSG write data
+        .o_pix_ce           ( o_pix_ce          ), // [O][1]  Pixel clock enable
+        .o_hsync_n          ( o_hsync_n         ), // [O][1]  HSYNC
+        .o_vsync_n          ( o_vsync_n         ), // [O][1]  VSYNC
+        .o_de               ( o_de              ), // [O][1]  Active display
+        .o_h40              ( o_h40             ), // [O][1]  Line mode
+        .o_hcnt             (                   ), // [O][9]  Bench visibility only
+        .o_vcnt             (                   ), // [O][9]  Bench visibility only
+        .o_slot             (                   ), // [O][1]  Bench visibility only
+        .o_slot_ext         (                   )); // [O][1]  Bench visibility only
     /* verilator lint_on PINCONNECTEMPTY */
 
     always_ff @(posedge i_clk) begin : IACK_EDGE

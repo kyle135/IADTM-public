@@ -12,9 +12,9 @@
 ;                   bits 7-4 cartridge reads, bits 3-0 devices
 ;   BENCH_FAIL   W  a check failed: the test id
 ;
-; The bench's stand-in devices answer reads with a tag in bits 15-12 and the low 12
-; bits of the word offset the map gave them: /TIME $3, VDP $C. The I/O region is md_io
-; itself (Gate 2), and Z80 space and BUSREQ/RESET are md_zbus (Gate 3). The cartridge model holds this image, and every word past it holds
+; The bench's /TIME stand-in answers reads with $3 in bits 15-12 and the low 12 bits
+; of the word offset the map gave it. The I/O region is md_io itself (Gate 2), Z80
+; space and BUSREQ/RESET are md_zbus (Gate 3), and the VDP is md_vdp (Gate 4). The cartridge model holds this image, and every word past it holds
 ; pattern(word index) = index[15:0] ^ (index[20:16] << 11).
 ;
 ; Registers: D7 = current test id. No exceptions are expected; every vector but the
@@ -221,13 +221,30 @@ start:
         STUB    TIME+$FE,$3,TIME,$FF,1
         move.b  #$01,(TIME+$F1).l
 
-        ; 10: VDP, A4-A1.
+        ; 10: the VDP (md_vdp): status and its mirror (FIFO empty, V-blank with the
+        ; display off; F and H-blank vary), a register write, a VRAM round trip
+        ; through both data-port addresses, the HV counter's first and last mirrors,
+        ; the PSG, and the unused ports.
         TEST    10
-        STUB    VDP,$C,VDP,$1F,1
-        STUB    VDP+$04,$C,VDP,$1F,1
-        STUB    VDP+$08,$C,VDP,$1F,1
-        STUB    VDP+$1E,$C,VDP,$1F,1
-        move.w  #$8144,(VDP+$04).l
+        move.w  (VDP+$04).l,d0
+        and.w   #$FF7B,d0
+        cmp.w   #$3608,d0
+        bne.w   failed
+        move.w  (VDP+$06).l,d0
+        and.w   #$FF7B,d0
+        cmp.w   #$3608,d0
+        bne.w   failed
+        move.w  #$8F02,(VDP+$04).l      ; auto-increment 2
+        move.l  #$40000000,(VDP+$04).l  ; VRAM write at $0000
+        move.w  #$1234,(VDP).l
+        move.w  #$5678,(VDP+$02).l
+        move.l  #$00000000,(VDP+$04).l  ; VRAM read at $0000
+        CHKW    VDP,$1234
+        CHKW    VDP+$02,$5678
+        move.w  (VDP+$08).l,d0
+        move.w  (VDP+$0E).l,d0
+        CHKW    VDP+$10,$FFFF
+        CHKW    VDP+$1C,$FFFF
         move.b  #$9F,(VDP+$11).l
 
         ; 11: unmapped space reads $FFFF and ignores writes.
@@ -255,7 +272,6 @@ start:
         or.w    d2,d0
         move.w  d0,(BENCH_DELAY).l
         PAT     $1FFFFE
-        STUB    VDP+$04,$C,VDP,$1F,1
         STUB    TIME+$10,$3,TIME,$FF,1
         move.w  #$1111,(IO+$02).l
         CHKW    WRAM,$1234

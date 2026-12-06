@@ -1,9 +1,10 @@
 //---------------------------------------------------------------------------------------
 //  System bench for md, Gate 2: the 68000 runs sw/md_gate2.s (+ROM=<hex> for another
-//  image) with a 3-button pad on port 1 and a 6-button pad on port 2. The bench stands
-//  in for the controllers and for the VDP's interrupt requests and enables through a
-//  bench port in unmapped space ($BFFFF0 test, $BFFFF4 fail, $BFFFF6 interrupts,
-//  $BFFFF8/A buttons, $BFFFFC pad types; see the program's header). Named checks:
+//  image) with a 3-button pad on port 1 and a 6-button pad on port 2. The V- and
+//  H-interrupts and the enables are md_vdp's (Gate 4), set up by the program. The
+//  bench stands in for the controllers and a light gun through a bench port in
+//  unmapped space ($BFFFF0 test, $BFFFF4 fail, $BFFFF6 light gun, $BFFFF8/A buttons,
+//  $BFFFFC pad types; see the program's header). Named checks:
 //    g2_pass_pc   the CPU fetches PASS_PC after test 10, with tests 1-10 in order and
 //                 no failure reported
 //    g2_io_bus    every I/O cycle has region IO, no device select or strobe on md's
@@ -12,7 +13,7 @@
 //                 presents on /IPL, finishes on /VPA without /DTACK, and the
 //                 acknowledges come in the order the program expects: 6 (test 5),
 //                 6 then 4 (test 6), 4 (test 7), 6 (test 8), 2 (test 9)
-//    g2_ipl       /IPL never presents a level whose source the bench has not enabled
+//    g2_ipl       /IPL never presents a level whose source the VDP has not enabled
 //  plus the program's own tests 1-9 (names in TEST_NAME). Failures accumulate; a
 //  nonzero count ends with $fatal.
 //---------------------------------------------------------------------------------------
@@ -31,7 +32,7 @@ module md_gate2_tb;
     localparam int BENCH_PAD2  = 'hBFFFFA;
     localparam int BENCH_TYPES = 'hBFFFFC;
     localparam int LAST_TEST   = 10;
-    localparam int MAX_CLOCKS  = 8000000;
+    localparam int MAX_CLOCKS  = 16000000;
     localparam string TEST_NAME [LAST_TEST+1] = '{"(none)", "version", "pad3", "pad6",
         "no_pad", "vint_mask", "v_then_h", "hint_mask", "latch_enable", "th_int", "done"};
     localparam int WANT_ACK [8] = '{0, 0, 1, 0, 2, 0, 3, 0};
@@ -53,8 +54,7 @@ module md_gate2_tb;
     logic [ 2:0] fc, ipl_n;
     logic [15:0] dat;
     logic [ 3:0] region;
-    logic        vint = 1'b0, hint = 1'b0;
-    logic [ 2:0] ie = 3'b000;
+    wire  [ 2:0] ie = dut.w_ie;                 // The VDP's enables {IE2, IE1 H, IE0 V}
     logic [ 1:0] pad1_type = 2'd1, pad2_type = 2'd2;
     logic [11:0] pad1 = 12'h000, pad2 = 12'h000;
     logic [ 2:0] th = 3'b111;
@@ -73,8 +73,9 @@ module md_gate2_tb;
         .o_dev_adr     ( dev_adr    ), .o_dev_be      (           ), .o_dev_dat (       ),
         .i_dev_ready   ( 1'b1       ),
         .i_time_dat    ( stub_dat(R_TIME, dev_adr) ),
-        .i_vdp_dat     ( stub_dat(R_VDP,  dev_adr) ),
-        .i_vint        ( vint       ), .i_hint        ( hint      ), .i_ie ( ie ),
+        .o_pix_ce      (            ), .o_hsync_n     (           ), .o_vsync_n ( ),
+        .o_de          (            ), .o_h40         (           ),
+        .o_psg_wr      (            ), .o_psg_dat     (           ),
         .i_pad1_type   ( pad1_type  ), .i_pad1        ( pad1      ),
         .i_pad2_type   ( pad2_type  ), .i_pad2        ( pad2      ), .i_th ( th ),
         .o_mon_as_n    ( as_n       ), .o_mon_rd_wr_n ( rd_wr_n   ),
@@ -190,19 +191,13 @@ module md_gate2_tb;
         end
     endtask
 
-    // The interrupt command acts at the write's data strobe, so a request is pending
-    // before the next instruction.
+    // The light-gun command acts at the write's data strobe.
     logic irq_done = 1'b0;
     always @(posedge clk) begin : IRQ_PORT
-        vint <= 1'b0;
-        hint <= 1'b0;
         if (as_n) irq_done <= 1'b0;
         else if (ce_68k && !rd_wr_n && !lds_n && !irq_done && {adr, 1'b0} == 24'(BENCH_IRQ)) begin
             irq_done <= 1'b1;
-            ie    <= dat[2:0];
-            vint  <= dat[4];
-            hint  <= dat[5];
-            th[1] <= !dat[6];
+            th[1]    <= !dat[6];
         end
     end : IRQ_PORT
 

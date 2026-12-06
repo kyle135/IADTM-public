@@ -3,11 +3,12 @@
 > **Repository tracker:** Task status, category, and priority are maintained in the
 > [central issue index](../../../../ISSUES.md) (`FEAT-047`).
 
-**Status:** Gate 3 done (2026-12-06): `md` boots self-written cartridges with the 68000
-at MCLK/7, reads 3- and 6-button pads, takes the V, H and external interrupts, and runs
-the Z80 at MCLK/15 with its 8 KiB RAM, the bank window into 68000 space, BUSREQ and RESET
-from the 68000, and the YM2612's timers. Eight benches pass. Gate 4 (the VDP's ports,
-registers, memories and raster timing) is next.
+**Status:** Gate 4 done (2026-12-06): `md` boots self-written cartridges with the 68000
+at MCLK/7, reads 3- and 6-button pads, runs the Z80 at MCLK/15 with its RAM, the bank
+window into 68000 space, BUSREQ/RESET and the YM2612's timers, and has the VDP's ports,
+registers, FIFO, VRAM, CRAM and VSRAM, H32/H40 raster timing with access slots, and its
+V-, H- and Z80 interrupts. Ten benches pass. Gate 5 (planes, window, scrolling and video
+output) is next.
 
 **Platform:** ZedBoard (`XC7Z020`), with cartridge ROM in the PS DDR through the shared
 `zedboard_ps7_hp0` port the PS1 and SNES images use. See the [ZedBoard
@@ -63,7 +64,7 @@ serial/extension port, the Sega CD and the 32X.
 | `md_clkgen` | Enables from the master clock: the 68000's two bus states per MCLK/7 (3 and 4 clocks apart), Z80 and PSG /15, FM /7, pixel /10 (H32) or /8 (H40, /10 during horizontal sync, so both modes have 3,420-clock lines) | 1 | S |
 | `md_cpu_map` | 68000 decode, mirroring, `/DTACK`, read mux, interrupt acknowledge | 1 | S |
 | `md_io` | Version register, the three controller ports (data and control), 3- and 6-button pad protocol on TH | 2 | S |
-| `md_irq` | Interrupt flags, enables and the `/IPL` encoder (the VDP's interrupt side; the VDP takes it over in Gate 4) | 2 | S |
+| `md_irq` | Interrupt flags, enables and the `/IPL` encoder (the VDP's interrupt side; `md_vdp` drives it from Gate 4) | 2 | S |
 | `md_zbus` | Z80 decode, 8 KiB RAM, the bank register, the `$8000-$FFFF` window into 68000 space, BUSREQ/RESET from the 68000 side, and bus arbitration both ways | 3 | M |
 | `md_vdp` | The 315-5313: ports, registers, FIFO, memories, timing, interrupts, HV counter | 4 | M |
 | `md_vdp_render` | Planes A and B, the window, scroll modes, priority, shadow/highlight, video out | 5 | L |
@@ -145,7 +146,7 @@ The Z80 takes the VDP's V-interrupt on `/INT` (mode 1, `$38`).
 | 1 | Skeleton, clocks, 68000 memory map | S | **Done** (2026-12-06) |
 | 2 | I/O, pads, interrupts | S | **Done** (2026-12-06) |
 | 3 | Z80 subsystem without sound | M | **Done** (2026-12-06) |
-| 4 | VDP ports, registers, memories, raster timing | M | Not started |
+| 4 | VDP ports, registers, memories, raster timing | M | **Done** (2026-12-06) |
 | 5 | VDP planes, window, scroll, video output | L | Not started |
 | 6 | Sprites, priority, shadow/highlight | L | Not started |
 | 7 | VDP DMA and access-slot timing | L | Not started |
@@ -350,6 +351,78 @@ V-interrupt (to the 68000 and the Z80) and the HV counter. Success criteria: dir
 tests for each register and memory, and line, frame and interrupt timing measured in
 master clocks for H32 and H40.
 
+Gate 4 results (2026-12-06): `md_vdp` is in `md`, which now serves the VDP region
+itself. `md_vdp` drives `md_irq`'s V and H requests and enables, the Z80's `/INT`, and
+takes md_io's TH interrupt as its HV latch strobe; the device port keeps only `/TIME`.
+`md` gains pixel-enable, sync, display-enable and line-mode outputs for Gate 5, and the
+PSG write port for Gate 8. The module's header gives the model in full:
+
+- **Ports:** the two-word command protocol as Genesis Plus GX models it (a register
+  write also loads CD1-CD0 and A13-A0; the pending flag clears on a status read or a
+  data access), a 4-entry write FIFO the 68000 waits on only when full, and a read
+  prefetch a data read waits on (after the FIFO drains).
+- **Memories:** 64 KiB VRAM in block RAM (port B free for the renderer), 64 9-bit CRAM
+  colours and 40 11-bit VSRAM entries in registers.
+- **Raster:** the real H counter jumps ($127 to $1D2 in H32, $16C to $1C9 in H40) and V
+  counter jump ($0EA to $1E5); MCLK/10 pixels in H32, MCLK/8 in H40 with 30 at MCLK/10
+  in sync, so every line is 3,420 MCLK and every frame 896,040 (262 lines).
+- **Access slots:** one per two pixels; external slots a line 16 (H32) and 18 (H40)
+  active, 167 and 205 blanked, the counts the console's DMA rates give. A VRAM word takes
+  two slots (the VRAM port is byte-wide), a CRAM or VSRAM word one. The positions within
+  the line are this model's; Gate 7 refines them against the DMA timing.
+- **Interrupts:** V-interrupt at line 224, the Z80's `/INT` low for that line, the
+  H-interrupt counter decremented off lines 0-224 and reloaded off the others.
+
+Two new benches pass, and so do the eight from Gates 1-3:
+
+- `md_vdp_tb` drives `md_vdp` through `md_cpu_map`'s handshake. It checks every register,
+  the command protocol, VRAM (increments 2, 1, $80 and 0, odd addresses, the wrap, byte
+  writes, the 8-bit read, then all 64 KiB against a model), CRAM and VSRAM, and the read
+  wait. With the FIFO kept full it counts pops a line: 16 and 18 CRAM words active (8
+  and 9 VRAM), 167 and 205 blanked (84 and 103 VRAM). Against tables written in the
+  bench it checks the H sequence of a line, every pixel's width, 3,420 MCLK lines, the V
+  sequence, 896,040 MCLK frames, the blanking flags' edges, the slot counts of every
+  line, the V-interrupt's position, the Z80 `/INT`'s width, the H-interrupt lines for
+  register 10 = 0, 3, 150 and 255 (225, 56, 1 and 0 a frame), the HV counter and latch,
+  both interlace modes, the line-mode switch and the PSG port.
+- `md_gate4_tb` runs `sw/md_gate4.s`, which checks VRAM, CRAM and VSRAM through the
+  ports, fills the FIFO on an active line and sees FULL then EMPTY, takes V-interrupts,
+  counts H-interrupts a frame (7 in H40 with register 10 = 31, 2 in H32 with 99), loads
+  `sw/md_gate4_z80.asm` and counts the Z80's interrupts (three in three frames), has the
+  Z80 read the V counter and status through the window, and writes the PSG from both
+  CPUs. The bench measures at md's pins: 2,076 H32 and 1,653 H40 lines of 3,420 MCLK and
+  12 frames of 896,040 MCLK. It checks that every acknowledge follows a request (14 V,
+  29 H), that the Z80 acknowledges each `/INT` once, that a data write waits only with
+  the FIFO full (the longest wait 318 MCLK), and 4,457 HV reads against the counters.
+  The run takes 12.8 million master clocks.
+
+The internal VDP changed the earlier benches. The Gate 1 ROM's test 10 now checks the
+real ports, and md_tb lets VDP data-port cycles wait. The Gate 2 ROM takes its V- and
+H-interrupts from the VDP (register 10 = 150 for one H-interrupt a frame), with the
+same acknowledge order, 6, 6, 4, 4, 6, 2; its bench port keeps only the light gun.
+
+The Gate 4 Z80 program found that a Z80 handler which enables interrupts again within
+the line retakes `/INT` (it is level-sensitive and low for 228 Z80 clocks), as on the
+console; the program's handler waits the line out.
+
+Breaking the VDP shows the benches catch faults:
+- Dropping one H40 external slot fails `vdp_slots` and `vdp_fifo` (17 words a line).
+- Stopping the H-interrupt counter at line 223 fails `vdp_hint` (224 a frame).
+- Writing VRAM at odd addresses unswapped fails `vdp_vram` and the Gate 4 ROM's test 3.
+- A FIFO that never fills (the 68000 never waits) fails `vdp_vram` and test 6.
+
+Choices for later gates to revisit:
+
+- **Slot positions** are a model: the counts a line are the console's, the places are
+  not, and the line before the display (where the console fetches line 0's sprites) is
+  blanked here. Gate 7 refines them.
+- **Interlace** changes the V counter's form and toggles the odd flag, but each field
+  stays 262 lines; the console adds a line to alternate fields.
+- **Reads** give 0 where the console gives the FIFO's next word (CRAM and VSRAM spare
+  bits, the 8-bit read's high byte) and the status's top six bits are always 001101.
+- **Not modelled:** Mode 4, PAL and V30, 128 KiB VRAM, the debug register, DMA (Gate 7;
+  a command with CD5 set runs as a port access) and the sprite flags (Gate 6).
+
 Define Gate 5 as the plane gate: planes A and B, the window, every scroll mode, tile
 priority, the backdrop, and RGB with syncs. Success criteria: self-written ROMs draw test
 screens in H32 and H40, and the frames match a Python model of the VDP pixel for pixel.
@@ -405,16 +478,19 @@ switches. Success criteria: timing closure at 53.69 MHz, then a ROM running on t
 
 | Path | Contents |
 | --- | --- |
-| `hdl/md.sv` | System board: clock enables, `mot_68000`, `md_cpu_map`, work RAM, `md_io`, `md_irq`, `zil_z80`, `md_zbus`, `md_ym2612`, device ports |
+| `hdl/md.sv` | System board: clock enables, `mot_68000`, `md_cpu_map`, work RAM, `md_io`, `md_irq`, `zil_z80`, `md_zbus`, `md_ym2612`, `md_vdp`, the `/TIME` port |
 | `hdl/md_clkgen.sv` | Clock enables from the master clock |
 | `hdl/md_cpu_map.sv` | 68000 decode, mirrors, `/DTACK`, `/VPA`, read mux |
 | `hdl/md_io.sv` | Version, controller and serial registers; 3- and 6-button pads; TH interrupt |
 | `hdl/md_irq.sv` | V, H and external interrupt flags and the `/IPL` encoder |
 | `hdl/md_zbus.sv` | Z80 decode and RAM, bank register and window (a 68000 bus master), BUSREQ and RESET |
 | `hdl/md_ym2612.sv` | YM2612 register port and timers |
+| `hdl/md_vdp.sv` | VDP: ports, registers, FIFO, prefetch, VRAM, CRAM, VSRAM, raster timing and access slots, interrupts, HV counter |
 | `hvl/md_tb.sv` | Gate 1 system bench: runs a cartridge image (`+ROM=<hex>`) and checks every bus cycle |
 | `hvl/md_gate2_tb.sv` | Gate 2 system bench: pads, interrupts and acknowledge cycles |
 | `hvl/md_gate3_tb.sv` | Gate 3 system bench: the Z80, the window and its stall, BUSREQ, YM2612 timers |
+| `hvl/md_gate4_tb.sv` | Gate 4 system bench: the raster at md's pins, interrupts, VDP bus cycles, PSG |
+| `hvl/md_vdp_tb.sv` | `md_vdp` bench: registers, memories, FIFO and slots, raster timing, interrupts |
 | `hvl/md_ym2612_tb.sv` | `md_ym2612` timer bench |
 | `hvl/md_io_tb.sv` | `md_io` bench |
 | `hvl/md_irq_tb.sv` | `md_irq` bench |
@@ -426,6 +502,8 @@ switches. Success criteria: timing closure at 53.69 MHz, then a ROM running on t
 | `sw/md_gate2.s` | Gate 2 test cartridge (vasm) |
 | `sw/md_gate3.s` | Gate 3 test cartridge (vasm); includes the Z80 program |
 | `sw/md_gate3_z80.asm` | Gate 3 Z80 program |
+| `sw/md_gate4.s` | Gate 4 test cartridge (vasm); includes the Z80 program |
+| `sw/md_gate4_z80.asm` | Gate 4 Z80 program |
 | `sw/z80asm.py` | Two-pass Z80 assembler for the test programs: `z80asm.py src.asm out.bin [listing]` |
 | `inc/md_filelist.mk` | Sources and bench tops |
 
@@ -433,10 +511,10 @@ switches. Success criteria: timing closure at 53.69 MHz, then a ROM running on t
 
 ```sh
 cd iadtm_ip/units/consoles/md
-make verilator_all       # assemble the test ROMs, build and run the eight benches
+make verilator_all       # assemble the test ROMs, build and run the ten benches
 make verilator_all MD_TOPS=md_cpu_map   # one bench
 make clean
 ```
 
 The `mot_68000` build uses one C++ job (`VERILATOR_BUILD_JOBS=1`); a clean run of all
-eight takes about three minutes.
+ten takes about four minutes.
