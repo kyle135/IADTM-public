@@ -5,14 +5,72 @@
 # Engineer:     Kyle D. Gilsdorf (Kyle.Gilsdorf@asu.edu)
 # Description:  File list for the Mega Drive / Genesis console unit build.
 #------------------------------------------------------------------------------
-MD_FILELIST_MAKEFILE  := $(word $(words $(MAKEFILE_LIST)),$(MAKEFILE_LIST))
-MD_FILELIST_DIRECTORY := $(dir $(MD_FILELIST_MAKEFILE))
-MD_DIRECTORY          := $(abspath $(MD_FILELIST_DIRECTORY)/..)
-MD_HDL_DIRECTORY      := $(MD_DIRECTORY)/hdl
-MD_HVL_DIRECTORY      := $(MD_DIRECTORY)/hvl
+CURRENT_MAKEFILE   := $(word $(words $(MAKEFILE_LIST)),$(MAKEFILE_LIST))
+MAKEFILE_DIRECTORY := $(dir $(CURRENT_MAKEFILE))
+IADTM_IP_DIRECTORY := $(abspath $(MAKEFILE_DIRECTORY)/../../../..)
+MD_DIRECTORY       := $(abspath $(MAKEFILE_DIRECTORY)/..)
 
-# No sources yet (FEAT-047). Add HDL to ALL_VERILOG_HDL_FILES and benches to
-# ALL_VERILOG_HVL_FILES as they are written, with mot_68000, zil_z80, ng_fm and
-# sms_psg pulled in by path.
+# One TOPS entry per hvl/*_tb.sv testbench (base name, tools.mk appends _tb).
+MD_TOPS := \
+	md \
+	md_clkgen \
+	md_cpu_map
+#------------------------------------------------------------------------------
+# Localism
+MD_HDL_DIRECTORY := $(abspath $(MD_DIRECTORY)/hdl)
+MD_HVL_DIRECTORY := $(abspath $(MD_DIRECTORY)/hvl)
+#------------------------------------------------------------------------------
+# Cross-unit dependencies
+MOT_68000_DIRECTORY := $(IADTM_IP_DIRECTORY)/units/cpu/mot_68000
+MEMORY_DIRECTORY    := $(IADTM_IP_DIRECTORY)/units/memory
+#------------------------------------------------------------------------------
+# No DPI C-model for the Mega Drive
+ALL_C_INCLUDE =
+ALL_C_FILES   =
+#------------------------------------------------------------------------------
+# Specify Verilog Include Directories (hvl holds the benches' md_map_ref.svh)
 ALL_VERILOG_INCLUDE += \
-	$(MD_DIRECTORY)/inc
+	$(MD_HDL_DIRECTORY) \
+	$(MD_HVL_DIRECTORY)
+#------------------------------------------------------------------------------
+# Specify Verilog HDL Files (dependency order: leaf blocks first, top last)
+ALL_VERILOG_HDL_FILES += \
+	$(MOT_68000_DIRECTORY)/hdl/mot_68000_register_file.sv \
+	$(MOT_68000_DIRECTORY)/hdl/mot_68000_program_counter.sv \
+	$(MOT_68000_DIRECTORY)/hdl/mot_68000_status_register.sv \
+	$(MOT_68000_DIRECTORY)/hdl/mot_68000_instruction_register.sv \
+	$(MOT_68000_DIRECTORY)/hdl/mot_68000_decoder.sv \
+	$(MOT_68000_DIRECTORY)/hdl/mot_68000_ea_unit.sv \
+	$(MOT_68000_DIRECTORY)/hdl/mot_68000_movem_unit.sv \
+	$(MOT_68000_DIRECTORY)/hdl/mot_68000_move_unit.sv \
+	$(MOT_68000_DIRECTORY)/hdl/mot_68000_alu.sv \
+	$(MOT_68000_DIRECTORY)/hdl/mot_68000_shift_unit.sv \
+	$(MOT_68000_DIRECTORY)/hdl/mot_68000_bit_unit.sv \
+	$(MOT_68000_DIRECTORY)/hdl/mot_68000_condition_unit.sv \
+	$(MOT_68000_DIRECTORY)/hdl/mot_68000_branch_unit.sv \
+	$(MOT_68000_DIRECTORY)/hdl/mot_68000_bus_cycle_unit.sv \
+	$(MOT_68000_DIRECTORY)/hdl/mot_68000_bus_grant.sv \
+	$(MOT_68000_DIRECTORY)/hdl/mot_68000_bus_arbiter.sv \
+	$(MOT_68000_DIRECTORY)/hdl/mot_68000_stack_unit.sv \
+	$(MOT_68000_DIRECTORY)/hdl/mot_68000_operand_unit.sv \
+	$(MOT_68000_DIRECTORY)/hdl/mot_68000_muldiv.sv \
+	$(MOT_68000_DIRECTORY)/hdl/mot_68000_cycle_table.sv \
+	$(MOT_68000_DIRECTORY)/hdl/mot_68000_bcd.sv \
+	$(MOT_68000_DIRECTORY)/hdl/mot_68000_fetch_sequencer.sv \
+	$(MOT_68000_DIRECTORY)/hdl/mot_68000_prefetch.sv \
+	$(MOT_68000_DIRECTORY)/hdl/mot_68000_prefetch_queue.sv \
+	$(MOT_68000_DIRECTORY)/hdl/mot_68000_control_length_unit.sv \
+	$(MOT_68000_DIRECTORY)/hdl/mot_68000_fetch_controller.sv \
+	$(MOT_68000_DIRECTORY)/hdl/mot_68000_instruction_prefix.sv \
+	$(MOT_68000_DIRECTORY)/hdl/mot_68000.sv \
+	$(MEMORY_DIRECTORY)/simple_dual_port_memory/hdl/simple_dual_port_memory.sv \
+	$(MD_HDL_DIRECTORY)/md_clkgen.sv \
+	$(MD_HDL_DIRECTORY)/md_cpu_map.sv \
+	$(MD_HDL_DIRECTORY)/md.sv
+#------------------------------------------------------------------------------
+# Specify Verilog HVL Files
+ALL_VERILOG_HVL_FILES += \
+	$(MD_HVL_DIRECTORY)/md_rom_model.sv \
+	$(MD_HVL_DIRECTORY)/md_clkgen_tb.sv \
+	$(MD_HVL_DIRECTORY)/md_cpu_map_tb.sv \
+	$(MD_HVL_DIRECTORY)/md_tb.sv

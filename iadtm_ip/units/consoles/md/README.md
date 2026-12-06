@@ -3,8 +3,9 @@
 > **Repository tracker:** Task status, category, and priority are maintained in the
 > [central issue index](../../../../ISSUES.md) (`FEAT-047`).
 
-**Status:** Gate 0 done (2026-12-06): `mot_68000` has a clock enable and passes its
-regression with it pulsing at the Mega Drive's rate. No `md` RTL or bench exists yet.
+**Status:** Gate 1 done (2026-12-06): `md` boots a self-written cartridge from its reset
+vector with the 68000 at MCLK/7, and the clock enables and the 68000 memory map are
+checked by three benches. Gate 2 (I/O, pads, interrupts) is next.
 
 **Platform:** ZedBoard (`XC7Z020`), with cartridge ROM in the PS DDR through the shared
 `zedboard_ps7_hp0` port the PS1 and SNES images use. See the [ZedBoard
@@ -138,7 +139,7 @@ The Z80 takes the VDP's V-interrupt on `/INT` (mode 1, `$38`).
 | Gate | Work | Relative size | Status |
 | --- | --- | --- | --- |
 | 0 | Prerequisites: `mot_68000` clock enable | M | **Done** (2026-12-06) |
-| 1 | Skeleton, clocks, 68000 memory map | S | Not started |
+| 1 | Skeleton, clocks, 68000 memory map | S | **Done** (2026-12-06) |
 | 2 | I/O, pads, interrupts | S | Not started |
 | 3 | Z80 subsystem without sound | M | Not started |
 | 4 | VDP ports, registers, memories, raster timing | M | Not started |
@@ -176,6 +177,38 @@ a behavioral ROM model (as `ng_rom_model`), the Makefile, filelist and `verilato
 Success criteria: a self-written ROM reaches its pass PC from the reset vector, reads and
 writes work RAM by byte and word, and every region above is checked for decode, mirroring
 and `/DTACK` timing.
+
+Gate 1 results (2026-12-06): `make verilator_all` runs three benches, and all pass.
+
+- `md_clkgen_tb` checks the enables out of reset and over 2,100 master clocks: 600
+  68000 bus states 3 and 4 clocks apart, 300 FM, 140 Z80 and 140 PSG enables, their
+  alignment, and a reset mid-run.
+- `md_cpu_map_tb` drives `md_cpu_map` with bus cycles timed as the 68000's, on its
+  enables. It covers 4,481 cycles: every 64 KiB page at 12 offsets, both sides of 36
+  region edges, the mirrors, ready delays of 0 to 9 bus states for each region, and
+  interrupt acknowledge (`/VPA`, no `/DTACK`). It checks each cycle against a reference
+  decoder (`hvl/md_map_ref.svh`).
+- `md_tb` runs `sw/md_gate1.s` on the whole board. The ROM checks work RAM by word,
+  byte and long word (stack and MOVEM), its mirrors, the cartridge, every device region,
+  unmapped space, and a sweep of cartridge and device ready delays. It reaches its pass PC
+  after 1,055 bus cycles (41,766 master clocks). The bench checks every one of those
+  cycles against the reference decoder as well. It checks that `/AS` stays low for 5 + 2 ×
+  waits bus states, where a ready delay of d bus states (d > 2) costs (d − 1) / 2 waits.
+  It also checks that the 68000's bus never moves after a master clock without an enable.
+
+Breaking the map shows the benches catch faults. Unmapped reads returning `$FFFE` fail
+`map_decode` and the ROM's test 11. A `/DTACK` that ignores its ready input fails
+`map_ready`.
+
+Decode choices for later gates to revisit:
+
+- **Unmapped space** reads `$FFFF` and ignores writes. Real hardware returns open bus or
+  locks up on some addresses, and Gate 9 compatibility work may need either.
+- **`$A11000-$A112FF`** decodes the memory-mode, BUSREQ and RESET registers on A9-A8,
+  each mirrored through its 256 bytes. Everything else in `$A11300-$A12FFF` is unmapped.
+- **The VDP** answers only at `$C00000-$C0001F`. The real chip's mirrors through
+  `$DFFFFF` (with A5-A7 low) are left for Gate 4.
+- **Interrupt acknowledge** always autovectors through `/VPA`.
 
 Define Gate 2 as the I/O gate: the version register (NTSC, no expansion unit), the
 controller data and control registers, the 3-button pad, the 6-button pad with its TH
@@ -245,3 +278,30 @@ switches. Success criteria: timing closure at 53.69 MHz, then a ROM running on t
    FIFO stalls, and register writes in the middle of a line.
 2. **The DDR cartridge path** must look like zero-wait ROM to the 68000 (see Board
    Notes).
+
+## Files
+
+| Path | Contents |
+| --- | --- |
+| `hdl/md.sv` | System board: clock enables, `mot_68000`, `md_cpu_map`, work RAM, device ports |
+| `hdl/md_clkgen.sv` | Clock enables from the master clock |
+| `hdl/md_cpu_map.sv` | 68000 decode, mirrors, `/DTACK`, `/VPA`, read mux |
+| `hvl/md_tb.sv` | System bench: runs a cartridge image (`+ROM=<hex>`) and checks every bus cycle |
+| `hvl/md_cpu_map_tb.sv` | `md_cpu_map` bench |
+| `hvl/md_clkgen_tb.sv` | `md_clkgen` bench |
+| `hvl/md_map_ref.svh` | Reference decoder shared by the two map benches |
+| `hvl/md_rom_model.sv` | Behavioral cartridge: the image, then a pattern word at every address up to 4 MiB |
+| `sw/md_gate1.s` | Gate 1 test cartridge (vasm) |
+| `inc/md_filelist.mk` | Sources and bench tops |
+
+## Quick Start
+
+```sh
+cd iadtm_ip/units/consoles/md
+make verilator_all       # assemble sw/md_gate1.s, build and run the three benches
+make verilator_all MD_TOPS=md_cpu_map   # one bench
+make clean
+```
+
+The `mot_68000` build uses one C++ job (`VERILATOR_BUILD_JOBS=1`); the full run takes
+about a minute.

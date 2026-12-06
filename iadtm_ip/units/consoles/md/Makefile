@@ -1,24 +1,80 @@
 #------------------------------------------------------------------------------
-# Sega Mega Drive / Genesis console unit
+# Mega Drive / Genesis console unit — standalone lint/build/sim flow
 #------------------------------------------------------------------------------
-SHELL                   := /bin/bash
-THIS_MAKEFILE           := $(word $(words $(MAKEFILE_LIST)),$(MAKEFILE_LIST))
-THIS_MAKEFILE_DIRECTORY := $(dir $(THIS_MAKEFILE))
-IADTM_IP_DIRECTORY      := $(abspath $(THIS_MAKEFILE_DIRECTORY)/../../..)
-IP_NAME    := consoles
-UNIT_NAME  := md
-TOP_NAME   := md
+SHELL := /bin/bash
 
-# Planning only (FEAT-047): no RTL or bench yet, so there is no verilator_all and the
-# regression does not pick this unit up.
-include $(THIS_MAKEFILE_DIRECTORY)/inc/md_filelist.mk
+CURRENT_MAKEFILE   := $(word $(words $(MAKEFILE_LIST)),$(MAKEFILE_LIST))
+MAKEFILE_DIRECTORY := $(dir $(CURRENT_MAKEFILE))
+IADTM_IP_DIRECTORY := $(abspath $(MAKEFILE_DIRECTORY)/../../..)
+
+IP_NAME   := consoles
+UNIT_NAME := md
+TOP_NAME  := md
+VERILATOR_USE_UVM := 0
+
+# One C++ compile job by default: the mot_68000 build is large, and parallel jobs have
+# exhausted memory on the shared hosts. Override per run when the machine is idle.
+VERILATOR_BUILD_JOBS ?= 1
+
+include $(abspath $(IADTM_IP_DIRECTORY)/inc/tools.mk)
+include $(abspath $(MAKEFILE_DIRECTORY)/inc/md_filelist.mk)
+
 .DEFAULT_GOAL := help
 
+TOPS := $(sort $(MD_TOPS))
+VERILOG_INCLUDE   := $(call uniq,$(ALL_VERILOG_INCLUDE))
+VERILOG_HDL_FILES := $(call uniq,$(ALL_VERILOG_HDL_FILES))
+VERILOG_HVL_FILES := $(call uniq,$(ALL_VERILOG_HVL_FILES))
+
+#------------------------------------------------------------------------------
+# Test ROMs: sw/md_gate<n>.s, one per system bench, assembled with mot_68000's
+# vasm into cartridge images of 16-bit $readmemh words (sw/out/<name>.hex). The
+# system benches read them from those paths, relative to this directory.
+#------------------------------------------------------------------------------
+PYTHON  ?= python3
+MD_VASM ?= $(MOT_68000_DIRECTORY)/sw/bin/vasm
+MD_MKHEX := $(MOT_68000_DIRECTORY)/sw/mkhex.py
+MD_SW_HEX := sw/out/md_gate1.hex
+
+sw/out/%.hex: sw/%.s $(MD_MKHEX)
+	@mkdir -p sw/out
+	$(MD_VASM) -Fbin -m68000 -no-opt -quiet -L sw/out/$*.lst -o sw/out/$*.bin $<
+	$(PYTHON) $(MD_MKHEX) sw/out/$*.bin $@
+
+# Rebuild the benches when a source changes, and assemble the ROM before the run.
+.verilator.compile.timestamp: $(VERILOG_HDL_FILES) $(VERILOG_HVL_FILES) \
+	$(MD_HVL_DIRECTORY)/md_map_ref.svh
+.verilator.simulate.timestamp: $(MD_SW_HEX)
+
+# The same for Questa (tools.mk's .questa.* flow, which units reach through questa_all).
+.questa.comp_sv.timestamp: $(VERILOG_HDL_FILES) $(VERILOG_HVL_FILES) \
+	$(MD_HVL_DIRECTORY)/md_map_ref.svh
+.questa.simulate.timestamp: $(MD_SW_HEX)
+
+.PHONY: help sim sw verilator_compile_for_simulation verilator_all questa_all clean
+
 help:
-	@echo "Sega Mega Drive / Genesis (FEAT-047): planning only, no targets yet."
-	@echo "See README.md for the plan."
+	@echo "Targets:"
+	@echo "  verilator_all / sim  - Assemble the test ROMs, compile and run: $(MD_TOPS)"
+	@echo "  questa_all           - The same benches with Questa"
+	@echo "  sw                   - Assemble the test ROMs into $(MD_SW_HEX)"
+	@echo "  clean                - Remove generated build artifacts"
+	@echo ""
+	@echo "Builds use VERILATOR_BUILD_JOBS=$(VERILATOR_BUILD_JOBS) C++ jobs."
+	@echo "The system bench takes +ROM=<hex> to run another cartridge image."
+
+sim: verilator_all
+sw: $(MD_SW_HEX)
+
+verilator_compile_for_simulation: .verilator.compile.timestamp
+verilator_all: .verilator.simulate.timestamp
+questa_all: .questa.simulate.timestamp
 
 clean:
-	@true
-
-.PHONY: help clean
+	-rm -f .*.timestamp
+	-rm -f *_verilator_lint.log *_verilator_compile.log *_verilator_sim.log
+	-rm -rf obj_dir obj_dir_*
+	-rm -rf sw/out
+	-rm -f *.vcd
+	-rm -rf consoles_md_work
+	-rm -f modelsim.ini transcript consoles_*_vsim.log
