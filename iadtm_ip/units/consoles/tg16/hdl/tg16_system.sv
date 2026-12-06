@@ -18,6 +18,11 @@ module tg16_system
     // HuCard ROM in block RAM: a power of two up to 1 MB (mirrored over banks $00-$7F),
     // or 393216 (384 KB: banks $00-$3F the first 256 KB mirrored, $40-$7F the last 128 KB)
     parameter integer CART_BYTES = 1048576,
+    // The TurboDuo's Super System Card and CD-ROM² unit: Super RAM (192 KB, banks $68-$7F,
+    // over the HuCard), CD RAM (64 KB, $80-$87), backup RAM (2 KB at $F7, while
+    // i_bram_ena), the CD interface at $FF:$1800-$1BFF (o_cd_*). The HuCard ROM is the
+    // System Card's. With EXTERNAL_CART_ENA the two RAMs are on the external bus too.
+    parameter bit CD_ENA = 1'b0,
     localparam integer CART_A = (CART_BYTES == 393216) ? 19 : $clog2(CART_BYTES)
 )  (//--------------------------------------//-------------------------------------------
     // Global Signals                       // Descriptions
@@ -58,6 +63,12 @@ module tg16_system
     input  wire        i_cart_we,           // Internal cartridge ROM write (a loader)
     input  wire [CART_A-1:0] i_cart_wadr,   // Its ROM byte address
     input  wire [7:0]  i_cart_wdat,         // Its data
+    output wire        o_cd_acc,            // CD interface access (one clock, CD_ENA)
+    output wire        o_cd_wr,             // It is a write
+    output wire [9:0]  o_cd_adr,            // A9:A0
+    output wire [7:0]  o_cd_wdat,           // Write data
+    input  wire [7:0]  i_cd_rdat,           // Read data
+    input  wire        i_bram_ena,          // Backup RAM unlocked
     output wire        o_sync,              // CPU Sync Signal
     output wire        o_high_speed,        // CPU High Speed Signal
     output wire [9:0]  o_audio,             // Audio Bus
@@ -83,6 +94,14 @@ module tg16_system
     wire        w_vdc_sel;                  // VDC Selected Signal
     wire        w_vce_sel;                  // VCE Selected Signal
     wire        w_external_cart_cycle;       // External Cartridge Cycle Active
+    wire        w_sram_sel;                 // Super RAM, banks $68-$7F (CD_ENA)
+    wire        w_cdram_sel;                // CD RAM, banks $80-$87 (CD_ENA)
+    wire        w_xram_sel;                 // Either
+    wire        w_bram_sel;                 // Backup RAM, bank $F7 (CD_ENA)
+    wire        w_cd_sel;                   // CD interface, $FF:$1800-$1BFF (CD_ENA)
+    wire  [7:0] w_xram_rdat;                // Super RAM and CD RAM read data
+    wire  [7:0] w_bram_rdat;                // Backup RAM read data
+    wire  [17:0] w_xram_adr;                // CD RAM at 0-64 KB, Super RAM at 64-256 KB
     logic [3:0] r_cpu_phase;                // CPU Phase Register
 
     //-----------------------------------------------------------------------------------
@@ -90,12 +109,19 @@ module tg16_system
     //-----------------------------------------------------------------------------------
     assign w_boot_rom_sel = !CARTRIDGE_ENA &&
                                  (o_phy_adr[20:13] == 8'h00);
-    assign w_cart_sel = CARTRIDGE_ENA && !o_phy_adr[20];       // Banks $00-$7F
+    assign w_sram_sel  = CD_ENA && (o_phy_adr[20:13] >= 8'h68) && (o_phy_adr[20:13] <= 8'h7F);
+    assign w_cdram_sel = CD_ENA && (o_phy_adr[20:16] == 5'b10000);          // $80-$87
+    assign w_xram_sel  = w_sram_sel || w_cdram_sel;
+    assign w_bram_sel  = CD_ENA && (o_phy_adr[20:13] == 8'hF7);
+    assign w_cd_sel    = CD_ENA && (o_phy_adr[20:10] == 11'h7FE);          // $FF:$1800
+    assign w_xram_adr  = w_cdram_sel ? {2'b00, o_phy_adr[15:0]} :
+                                       o_phy_adr[17:0];   // Banks $68-$7F: 8-31
+    assign w_cart_sel = CARTRIDGE_ENA && !o_phy_adr[20] && !w_sram_sel; // Banks $00-$7F
     assign w_work_ram_sel = (o_phy_adr[20:13] >= 8'hF8) &&
                                  (o_phy_adr[20:13] <= 8'hFB);
     assign w_vdc_sel = (o_phy_adr[20:10] == 11'h7F8);
     assign w_vce_sel = (o_phy_adr[20:10] == 11'h7F9);
-    assign w_external_cart_cycle = CARTRIDGE_ENA && EXTERNAL_CART_ENA && w_cart_sel;
+    assign w_external_cart_cycle = CARTRIDGE_ENA && EXTERNAL_CART_ENA && (w_cart_sel || w_xram_sel);
     assign w_memory_clk = ~i_clk;
     assign w_cpu_ena = (r_cpu_phase == 4'd0) ||
                           (o_high_speed && ((r_cpu_phase == 4'd3) ||
@@ -106,6 +132,9 @@ module tg16_system
                         (w_boot_rom_sel ? w_boot_rom_rdat :
                          w_cart_sel ? w_cart_rdat :
                          w_work_ram_sel ? w_work_ram_rdat :
+                         w_xram_sel ? (EXTERNAL_CART_ENA ? i_cart_rdat : w_xram_rdat) :
+                         w_bram_sel ? ((i_bram_ena && (o_phy_adr[12:11] == 2'b00)) ? w_bram_rdat : 8'hFF) :
+                         w_cd_sel ? i_cd_rdat :
                          (w_vdc_sel || w_vce_sel) ? i_video_rdat :
                          8'hFF) : 8'hZZ;
     assign w_cart_rdat = EXTERNAL_CART_ENA ? i_cart_rdat : w_cart_rom_rdat;
@@ -116,6 +145,10 @@ module tg16_system
     assign o_video_wr = !o_wr_n;
     assign o_video_adr = o_phy_adr[2:0];
     assign o_video_wdat = w_dat_bus;
+    assign o_cd_acc  = w_cpu_ena && w_cd_sel && (!o_rd_n || !o_wr_n);
+    assign o_cd_wr   = !o_wr_n;
+    assign o_cd_adr  = o_phy_adr[9:0];
+    assign o_cd_wdat = w_dat_bus;
     assign o_cart_adr = o_phy_adr;
     assign o_cart_cs_n = ~w_external_cart_cycle;
     assign o_cart_rd_n = ~(w_external_cart_cycle && o_wr_n);
@@ -206,6 +239,54 @@ module tg16_system
         .o_rdat               ( w_work_ram_rdat ));// [ 8] Read Data
 
     generate
+        if (CD_ENA) begin : GEN_BRAM
+            // 2 KB, written while unlocked (bank $F7, its first 2 KB)
+            simple_dual_port_memory
+            #(  .D            ( 8               ),
+                .N            ( 2048            ),
+                .A            ( 11              ),
+                .REGISTERED   ( 1'b1            ))
+            u_bram
+            (   .i_clk        ( w_memory_clk    ),
+                .i_rst_n      ( 1'b1            ),
+                .i_wadr       ( o_phy_adr[10:0] ),
+                .i_wena       ( !o_wr_n && w_bram_sel && i_bram_ena && (o_phy_adr[12:11] == 2'b00) ),
+                .i_wstrb      ( 1'b1            ),
+                .i_wdat       ( w_dat_bus       ),
+                .i_radr       ( o_phy_adr[10:0] ),
+                .i_rena       ( 1'b1            ),
+                .i_rstrb      ( 1'b1            ),
+                .i_einj_mask  ( 8'd0            ),
+                .o_rdat       ( w_bram_rdat     ));
+        end
+        else begin : GEN_BRAM_UNUSED
+            assign w_bram_rdat = 8'hFF;
+        end
+
+        if (CD_ENA && !EXTERNAL_CART_ENA) begin : GEN_XRAM
+            // Super RAM and CD RAM in one 256 KB memory
+            simple_dual_port_memory
+            #(  .D            ( 8               ),
+                .N            ( 262144          ),
+                .A            ( 18              ),
+                .REGISTERED   ( 1'b1            ))
+            u_xram
+            (   .i_clk        ( w_memory_clk    ),
+                .i_rst_n      ( 1'b1            ),
+                .i_wadr       ( w_xram_adr      ),
+                .i_wena       ( !o_wr_n && w_xram_sel ),
+                .i_wstrb      ( 1'b1            ),
+                .i_wdat       ( w_dat_bus       ),
+                .i_radr       ( w_xram_adr      ),
+                .i_rena       ( 1'b1            ),
+                .i_rstrb      ( 1'b1            ),
+                .i_einj_mask  ( 8'd0            ),
+                .o_rdat       ( w_xram_rdat     ));
+        end
+        else begin : GEN_XRAM_UNUSED
+            assign w_xram_rdat = 8'hFF;
+        end
+
         if (CARTRIDGE_ENA && !EXTERNAL_CART_ENA) begin : GEN_CART_ROM
             // The ROM byte for the CPU's bank: 384 KB as a real 3 Mbit HuCard, otherwise
             // the address mirrored to the ROM's size

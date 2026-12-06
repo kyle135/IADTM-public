@@ -24,19 +24,26 @@
 //      16/32/64/64, 15 vertical flip. A sprite's cell is pattern | column | row << 1, with
 //      the low pattern bits its size uses cleared.
 //
+//      Sprite 0 collision: cells of SAT entry 0 are drawn last; a line on which one of
+//      their opaque pixels falls on an opaque pixel of another sprite (inside the display
+//      width) gives o_collision. The other sprites' opaque pixels are marked in a
+//      512-bit map cleared when the line starts.
+//
 //      SATB DMA (i_satb_go, in vertical blank): 256 words from VRAM[i_satb_adr] into the
 //      internal SAT, then o_satb_done.
 //
 //      Scan-out: the VGA picture is clocks 123-634 of the 682-clock line and lines 0-479;
-//      TG16 line t is VGA lines 2t and 2t + 1. Display lines are TG16 lines i_ws to
-//      i_ws + i_disp_h - 1, each the dot width (clipped to 512) at 2, 1.5 or 1 VGA clocks a
-//      dot (i_dot_div), centered; the rest of the picture is the overscan color, index
+//      TG16 line t is VGA lines 2t and 2t + 1. On display lines (i_disp) the window is the
+//      dot width (clipped to 512) at 2, 1.5 or 1 VGA clocks a dot (i_dot_div), from VGA
+//      clock i_x0 (the part outside the picture is not seen, but is still read, so the
+//      sprite half is cleared: i_width must fit before the line ends); the rest of the
+//      picture is the overscan color, index
 //      $100. A sprite pixel (index $100 | pal << 4 | color) shows if it is in front, or the
 //      background pixel is color 0; a background pixel is pal << 4 | color, and color 0 is
 //      index 0. The second VGA line of each TG16 line clears the sprite buffer as it reads.
 //      Outputs are registered, two clocks after i_h / i_vl.
 //
-//  Date:        2026-12-04
+//  Date:        2026-12-06
 //---------------------------------------------------------------------------------------
 `default_nettype none
 module tg16_vdc_render
@@ -60,6 +67,7 @@ module tg16_vdc_render
     input  wire  [14:0]   i_satb_adr,           // DVSSR
     output logic          o_satb_done,          // One clock when it ends
     output logic          o_overflow,           // One clock: more than 16 cells on a line
+    output logic          o_collision,          // One clock: sprite 0 met another sprite
     //------------------------------------------//---------------------------------------
     // VRAM port B                              // Descriptions
     //------------------------------------------//---------------------------------------
@@ -71,8 +79,8 @@ module tg16_vdc_render
     //------------------------------------------//---------------------------------------
     input  wire  [9:0]    i_h,                  // Clock in the VGA line (0-681)
     input  wire  [9:0]    i_vl,                 // VGA line (0-525)
-    input  wire  [8:0]    i_ws,                 // First display line (TG16 line)
-    input  wire  [8:0]    i_disp_h,             // Display lines
+    input  wire           i_disp,               // The TG16 line of i_vl is a display line
+    input  wire  [9:0]    i_x0,                 // VGA clock of the window's first dot
     input  wire  [1:0]    i_dot_div,            // 0 /4, 1 /3, 2/3 /2
     input  wire  [9:0]    i_vsync_line,         // First of two VGA sync lines
     output logic [8:0]    o_pixel,              // VCE palette index
@@ -116,7 +124,8 @@ module tg16_vdc_render
     logic [9:0]  r_cx   [0:15];
     logic [14:0] r_cadr [0:15];
     logic [3:0]  r_cpal [0:15];
-    logic [15:0] r_cprio, r_chf;
+    logic [15:0] r_cprio, r_chf, r_cs0;         // In front, flipped, from SAT entry 0
+    logic [511:0] r_occ;                        // Opaque pixels of sprites other than 0
     wire  [63:0] w_sat_q;
     logic [5:0]  w_sat_radr;
 
@@ -136,7 +145,7 @@ module tg16_vdc_render
     logic [15:0] r_np [0:3], r_cp [0:3];
     logic [9:0]  r_ncx, r_ccx;
     logic [3:0]  r_ncpal, r_ccpal;
-    logic        r_ncprio, r_ccprio, r_nchf, r_cchf;
+    logic        r_ncprio, r_ccprio, r_nchf, r_cchf, r_ncs0, r_ccs0;
 
     // Line buffer writes
     logic        w_bg_we, w_sp_we;
@@ -230,16 +239,18 @@ module tg16_vdc_render
             r_k <= '0; r_y <= '0; r_bxr <= '0; r_mwr <= '0; r_bg_en <= 1'b0; r_spr_en <= 1'b0;
             r_w <= '0; r_si <= '0; r_si_v <= 1'b0; r_si_q <= '0;
             r_s <= '0; r_ev_v <= 1'b0; r_ev_stop <= 1'b0; r_ncell <= '0;
-            r_cprio <= '0; r_chf <= '0;
+            r_cprio <= '0; r_chf <= '0; r_cs0 <= '0; r_occ <= '0;
             r_j <= '0; r_ftx <= '0; r_pix <= '0; r_npal <= '0; r_cpal_bg <= '0; r_ntile <= '0;
             r_n01 <= '0; r_n23 <= '0; r_c01 <= '0; r_c23 <= '0;
             r_sj <= '0; r_sfi <= '0; r_sleft <= '0; r_scur_v <= 1'b0;
             r_ncx <= '0; r_ccx <= '0; r_ncpal <= '0; r_ccpal <= '0;
             r_ncprio <= 1'b0; r_ccprio <= 1'b0; r_nchf <= 1'b0; r_cchf <= 1'b0;
-            o_satb_done <= 1'b0; o_overflow <= 1'b0;
+            r_ncs0 <= 1'b0; r_ccs0 <= 1'b0;
+            o_satb_done <= 1'b0; o_overflow <= 1'b0; o_collision <= 1'b0;
         end else begin
             o_satb_done <= 1'b0;
             o_overflow  <= 1'b0;
+            o_collision <= 1'b0;
             r_si_v      <= 1'b0;
 
             if (i_comp_go) begin                        // Latch the line; start it next clock
@@ -256,6 +267,7 @@ module tg16_vdc_render
                 r_half    <= !r_half;
                 r_st      <= r_spr_en ? S_EVAL : S_BG;
                 r_s       <= '0; r_ev_v <= 1'b0; r_ev_stop <= 1'b0; r_ncell <= '0;
+                r_occ     <= '0;
                 r_j       <= '0;
                 r_ftx     <= r_bxr[9:3];
                 r_pix     <= 11'(-11'sd8 - $signed({8'd0, r_bxr[2:0]}));
@@ -285,12 +297,14 @@ module tg16_vdc_render
                                 r_cpal[r_ncell[3:0]]    <= q3[3:0];
                                 r_cprio[r_ncell[3:0]]   <= q3[7];
                                 r_chf[r_ncell[3:0]]     <= w_hf;
+                                r_cs0[r_ncell[3:0]]     <= (r_s == 7'd1);   // Data is entry r_s - 1
                                 if (w_cgx) begin
                                     r_cx[4'(r_ncell + 5'd1)]    <= 10'(w_x0 + 10'd16);
                                     r_cadr[4'(r_ncell + 5'd1)]  <= {w_cell_r[8:0], 2'b00, w_rowf[3:0]};
                                     r_cpal[4'(r_ncell + 5'd1)]  <= q3[3:0];
                                     r_cprio[4'(r_ncell + 5'd1)] <= q3[7];
                                     r_chf[4'(r_ncell + 5'd1)]   <= w_hf;
+                                    r_cs0[4'(r_ncell + 5'd1)]   <= (r_s == 7'd1);
                                 end
                                 r_ncell <= r_ncell + w_need;
                                 if (r_ncell + w_need == 5'd16) r_ev_stop <= 1'b1;
@@ -324,16 +338,24 @@ module tg16_vdc_render
                     //-------------------------------------------------------------------
                     S_SPR: begin
                         r_sj <= r_sj + 4'd1;
+                        if (w_sp_we) begin                     // Sprite 0 collision
+                            if (r_ccs0) begin
+                                if (r_occ[w_sx[8:0]]) o_collision <= 1'b1;
+                            end else
+                                r_occ[w_sx[8:0]] <= 1'b1;
+                        end
                         if (r_sj >= 4'd1 && r_sj <= 4'd4) r_np[2'(r_sj - 4'd1)] <= i_vram_dat;
                         if (r_sj == 4'd0) begin
                             r_ncx    <= r_cx[r_sfi[3:0]];
                             r_ncpal  <= r_cpal[r_sfi[3:0]];
                             r_ncprio <= r_cprio[r_sfi[3:0]];
                             r_nchf   <= r_chf[r_sfi[3:0]];
+                            r_ncs0   <= r_cs0[r_sfi[3:0]];
                         end
                         if (r_sj == 4'd15) begin
                             r_cp[0] <= r_np[0]; r_cp[1] <= r_np[1]; r_cp[2] <= r_np[2]; r_cp[3] <= r_np[3];
                             r_ccx <= r_ncx; r_ccpal <= r_ncpal; r_ccprio <= r_ncprio; r_cchf <= r_nchf;
+                            r_ccs0 <= r_ncs0;
                             r_scur_v <= 1'b1;
                             r_sfi    <= r_sfi - 5'd1;
                             r_sleft  <= r_sleft - 5'd1;
@@ -366,14 +388,9 @@ module tg16_vdc_render
     //-----------------------------------------------------------------------------------
     //  Scan-out
     //-----------------------------------------------------------------------------------
-    wire  [8:0]  w_t      = i_vl[9:1];
     wire         w_v_pic  = (i_vl < V_PICTURE);
-    wire         w_v_disp = w_v_pic && (w_t >= i_ws) && ({1'b0, w_t} < {1'b0, i_ws} + {1'b0, i_disp_h});
     logic [9:0]  r_dw;                          // Width of the line shown
-    wire  [10:0] w_wv_raw = (i_dot_div == 2'd0) ? {r_dw, 1'b0} :
-                            (i_dot_div == 2'd1) ? 11'({1'b0, r_dw} + {2'b0, r_dw[9:1]}) : {1'b0, r_dw};
-    wire  [9:0]  w_wv     = (w_wv_raw > 11'd512) ? 10'd512 : w_wv_raw[9:0];
-    wire  [9:0]  w_x0s    = H_ACTIVE + ((10'd512 - w_wv) >> 1);
+    wire  [9:0]  w_x0s    = i_x0;
     wire  [2:0]  w_add    = (i_dot_div == 2'd0) ? 3'd3 : (i_dot_div == 2'd1) ? 3'd4 : 3'd6;
 
     logic        r_dhalf;                       // Half being shown
@@ -398,7 +415,8 @@ module tg16_vdc_render
                 r_dw    <= r_w;
             end
             if (i_h == w_x0s) begin                    // Shown from picture column w_x0s - 123
-                r_dot <= '0; r_acc <= '0; r_win <= w_v_disp && (r_dw != 10'd0);
+                // Every display line, seen or not, so that its sprite half is cleared
+                r_dot <= '0; r_acc <= '0; r_win <= i_disp && (r_dw != 10'd0);
             end else if (r_win) begin
                 if (w_sum >= 4'd6) begin
                     r_acc <= 3'(w_sum - 4'd6);

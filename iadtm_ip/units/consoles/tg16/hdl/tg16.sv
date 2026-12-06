@@ -13,7 +13,11 @@
 //      Video: line-doubled to VGA from the same clock, 682 clocks a line (31.5 kHz), 526
 //      lines a frame (59.9 Hz); o_vga_de marks the 512 x 480 picture (the display window
 //      centered in it, overscan color around). Sync and color are aligned and registered.
-//      Pad: i_pad is the buttons, pressed = 1. The input port reads bit 7 = 1 (no CD-ROM),
+//      TurboDuo (CD_ENA): the HuCard ROM holds the Super System Card 3.0, with its Super
+//      RAM, CD RAM and backup RAM (tg16_system) and the CD interface (tg16_cd); the input
+//      port's bit 7 reads 0 (a CD unit attached).
+//      Pad: i_pad is the buttons, pressed = 1; with i_pad6_ena it is a six-button pad and
+//      i_pad6 its III-VI. The input port reads bit 7 = 1 (no CD-ROM),
 //      bit 6 = 0 (a TurboGrafx, not a PC Engine), bits 5:4 = 1, bits 3:0 the pad.
 //      HuCard: CARTRIDGE_HEX fills the ROM at configuration; i_cart_we writes it (a loader
 //      holds i_rst_n low meanwhile). With CARTRIDGE_ENA = 0, ROM_HEX is an 8 KB boot ROM
@@ -29,6 +33,7 @@ module tg16
     parameter bit     CARTRIDGE_ENA = 1'b1,     // A HuCard ROM at banks $00-$7F
     parameter         CARTRIDGE_HEX = "",       // Its contents
     parameter integer CART_BYTES    = 1048576,  // Its size: a power of two to 1 MB, or 393216
+    parameter bit     CD_ENA        = 1'b0,     // A TurboDuo: the HuCard is the System Card
     localparam integer CART_A = (CART_BYTES == 393216) ? 19 : $clog2(CART_BYTES)
 ) ( //------------------------------------------//---------------------------------------
     // Clock and reset                          // Descriptions
@@ -39,9 +44,22 @@ module tg16
     // Pad and cartridge loader                 // Descriptions
     //------------------------------------------//---------------------------------------
     input  wire  [7:0]       i_pad,             // Pressed = 1: Run Sel II I Left Down Right Up
+    input  wire  [3:0]       i_pad6,            // Six-button pad, pressed = 1: VI V IV III
+    input  wire              i_pad6_ena,        // The pad is a six-button one (its 2/6 switch)
     input  wire              i_cart_we,         // HuCard ROM write
     input  wire  [CART_A-1:0] i_cart_wadr,      // Its byte address
     input  wire  [7:0]       i_cart_wdat,       // Its data
+    //------------------------------------------//---------------------------------------
+    // Disc image, with CD_ENA (tg16_cd_drive)  // Descriptions
+    //------------------------------------------//---------------------------------------
+    input  wire              i_cd_img_present,  // A disc is in the drive
+    output wire              o_cd_img_req,      // One clock: read the header or a sector
+    output wire              o_cd_img_hdr,      // With it: the 512-byte header
+    output wire  [19:0]      o_cd_img_lba,      // With it: the sector (2352 bytes)
+    input  wire              i_cd_img_valid,    // One byte of it, in order
+    input  wire  [7:0]       i_cd_img_data,
+    output wire  [1:0]       o_cd_play_state,   // CD audio: 0 playing, 2 paused, 3 stopped
+    output wire  [19:0]      o_cd_play_lba,     // Its position
     //------------------------------------------//---------------------------------------
     // Video, audio, status                     // Descriptions
     //------------------------------------------//---------------------------------------
@@ -61,7 +79,10 @@ module tg16
     //-----------------------------------------------------------------------------------
     //  Signals
     //-----------------------------------------------------------------------------------
-    wire        w_irq1_n;
+    wire        w_irq1_n, w_irq2_n;
+    wire        w_cd_acc, w_cd_wr, w_bram_ena;
+    wire [9:0]  w_cd_adr;
+    wire [7:0]  w_cd_wdat, w_cd_rdat;
     wire [3:0]  w_pad_n;
     wire        w_video_acc, w_video_vdc_sel, w_video_wr;
     wire [2:0]  w_video_adr;
@@ -79,15 +100,16 @@ module tg16
         .CARTRIDGE_ENA      ( CARTRIDGE_ENA     ),
         .EXTERNAL_CART_ENA  ( 1'b0              ),
         .CARTRIDGE_HEX      ( CARTRIDGE_HEX     ),
-        .CART_BYTES         ( CART_BYTES        ))
+        .CART_BYTES         ( CART_BYTES        ),
+        .CD_ENA             ( CD_ENA            ))
     u_system
     (   .i_clk              ( i_clk             ),
         .i_rst_n            ( i_rst_n           ),
         .i_ready            ( 1'b1              ),
         .i_irq1_n           ( w_irq1_n          ),
-        .i_irq2_n           ( 1'b1              ),
+        .i_irq2_n           ( w_irq2_n          ),
         .i_nmi_n            ( 1'b1              ),
-        .i_controller       ( {1'b1, 1'b0, 2'b11, w_pad_n} ),
+        .i_controller       ( {!CD_ENA, 1'b0, 2'b11, w_pad_n} ),
         .i_video_rdat       ( w_video_vdc_sel ? w_vdc_rdat : w_vce_rdat ),
         .o_gpio             ( o_gpio            ),
         .o_phy_adr          (                   ),
@@ -108,6 +130,12 @@ module tg16
         .i_cart_we          ( i_cart_we         ),
         .i_cart_wadr        ( i_cart_wadr       ),
         .i_cart_wdat        ( i_cart_wdat       ),
+        .o_cd_acc           ( w_cd_acc          ),
+        .o_cd_wr            ( w_cd_wr           ),
+        .o_cd_adr           ( w_cd_adr          ),
+        .o_cd_wdat          ( w_cd_wdat         ),
+        .i_cd_rdat          ( w_cd_rdat         ),
+        .i_bram_ena         ( w_bram_ena        ),
         .o_sync             (                   ),
         .o_high_speed       (                   ),
         .o_audio            ( o_audio           ),
@@ -116,8 +144,46 @@ module tg16
         .o_debug_wram0      (                   ),
         .o_debug_wram1      (                   ));
 
+    generate
+        if (CD_ENA) begin : GEN_CD
+            tg16_cd u_cd
+            (   .i_clk      ( i_clk             ),
+                .i_rst_n    ( i_rst_n           ),
+                .i_cs       ( w_cd_acc          ),
+                .i_write    ( w_cd_wr           ),
+                .i_adr      ( w_cd_adr          ),
+                .i_wdata    ( w_cd_wdat         ),
+                .o_rdat     ( w_cd_rdat         ),
+                .o_irq2_n   ( w_irq2_n          ),
+                .o_bram_ena ( w_bram_ena        ),
+                .i_img_present ( i_cd_img_present ),
+                .o_img_req     ( o_cd_img_req     ),
+                .o_img_hdr     ( o_cd_img_hdr     ),
+                .o_img_lba     ( o_cd_img_lba     ),
+                .i_img_valid   ( i_cd_img_valid   ),
+                .i_img_data    ( i_cd_img_data    ),
+                .o_play_state  ( o_cd_play_state  ),
+                .o_play_lba    ( o_cd_play_lba    ));
+        end else begin : GEN_NO_CD
+            assign w_cd_rdat  = 8'hFF;
+            assign w_irq2_n   = 1'b1;
+            assign w_bram_ena = 1'b0;
+            assign o_cd_img_req = 1'b0;
+            assign o_cd_img_hdr = 1'b0;
+            assign o_cd_img_lba = '0;
+            assign o_cd_play_state = 2'd3;
+            assign o_cd_play_lba = '0;
+            wire unused_cd = &{1'b0, w_cd_acc, w_cd_wr, w_cd_adr, w_cd_wdat, i_cd_img_present,
+                               i_cd_img_valid, i_cd_img_data};
+        end
+    endgenerate
+
     tg16_controller_port u_pad
-    (   .i_buttons          ( i_pad             ),
+    (   .i_clk              ( i_clk             ),
+        .i_rst_n            ( i_rst_n           ),
+        .i_buttons          ( i_pad             ),
+        .i_buttons6         ( i_pad6            ),
+        .i_six              ( i_pad6_ena        ),
         .i_sel              ( o_gpio[0]         ),
         .i_clr              ( o_gpio[1]         ),
         .o_data_n           ( w_pad_n           ));

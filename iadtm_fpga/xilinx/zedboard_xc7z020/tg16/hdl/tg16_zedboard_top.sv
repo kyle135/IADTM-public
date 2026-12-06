@@ -12,10 +12,12 @@
 //      Clock: an MMCM makes the 21.477 MHz master clock from GCLK (100 MHz x 47.25 / 5 =
 //      945 MHz VCO, / 44), as the SNES build.
 //      Pad: BTNU / BTND / BTNL / BTNR the directions, SW0 I, SW1 II, SW6 Select, SW7 Run
-//      (up = held). BTNC: reset.
+//      (up = held). BTNC: reset. Six-button pad: hold BTNU while BTNC is pressed and
+//      released (the pad's 2/6 switch, kept until the next reset); SW2-SW5 are then
+//      III, IV, V, VI.
 //      LEDs: LD0 blinks every 30 frames (about once a second), LD7 MMCM locked; LD1 shows
 //      the pad's SEL line (the game reading the pad makes it glow); LD2 the audio codec
-//      is set up, LD3 the codec never answered.
+//      is set up, LD3 the codec never answered, LD4 the pad is a six-button one.
 //      Audio: the PSG's stereo samples through the ADAU1761 codec (adau1761_out) to the
 //      headphone and line-out jacks, 41.95 kHz; MCLK is the master clock.
 //      Not connected yet: the PmodSD loader.
@@ -99,6 +101,10 @@ module tg16_zedboard_top
     // tg16 i_pad, pressed = 1: Run Select II I Left Down Right Up
     wire  [7:0]           w_pad = {w_sw[7], w_sw[6], w_sw[1], w_sw[0],
                                    w_dir[1], w_dir[2], w_dir[0], w_dir[3]};
+    wire  [3:0]           w_pad6 = w_sw[5:2];         // VI V IV III
+    logic                 r_six;                      // BTNU held as the reset ended
+    always_ff @(posedge w_clk)
+        if (!w_rst_n) r_six <= w_dir[3];
 
     //-----------------------------------------------------------------------------------
     // The console
@@ -115,6 +121,16 @@ module tg16_zedboard_top
         .i_clk          ( w_clk             ),
         .i_rst_n        ( w_rst_n           ),
         .i_pad          ( w_pad             ),
+        .i_pad6         ( w_pad6            ),
+        .i_pad6_ena     ( r_six             ),
+        .i_cd_img_present ( 1'b0            ),  // No drive on the board yet (phase 6)
+        .o_cd_img_req   (                   ),
+        .o_cd_img_hdr   (                   ),
+        .o_cd_img_lba   (                   ),
+        .i_cd_img_valid ( 1'b0              ),
+        .i_cd_img_data  ( 8'h00             ),
+        .o_cd_play_state(                   ),
+        .o_cd_play_lba  (                   ),
         .i_cart_we      ( 1'b0              ),
         .i_cart_wadr    ( '0                ),
         .i_cart_wdat    ( 8'h00             ),
@@ -182,7 +198,7 @@ module tg16_zedboard_top
             end else
                 r_blink_cnt <= r_blink_cnt + 6'd1;
         end
-        o_led <= {w_locked, 3'd0, w_ac_error, w_ac_ready, w_gpio[0], r_blink};
+        o_led <= {w_locked, 2'd0, r_six, w_ac_error, w_ac_ready, w_gpio[0], r_blink};
     end
 
 endmodule

@@ -16,28 +16,39 @@
 //      MAWR, to MARR reads VRAM[MARR] into the read latch, to LENR starts a VRAM-VRAM DMA of
 //      LENR + 1 words, to DVSSR asks for a SATB DMA at the next vertical blank. A high-byte
 //      read of VRR steps MARR and reads ahead. Steps are CR[12:11]: 1, 32, 64 or 128.
-//      Status: bit 0 sprite 0 collision (not modelled, reads 0), 1 sprite overflow, 2 raster
+//      Status: bit 0 sprite 0 collision, 1 sprite overflow, 2 raster
 //      compare, 3 SATB DMA done, 4 VRAM DMA done, 5 vertical blank, 6 busy (DMA). A flag is
 //      set only when its interrupt is enabled (CR[3:0], DCR[1:0]); IRQ1 is their OR, and a
 //      status read clears them.
 //
 //      Display: (HDR[6:0] + 1) x 8 dots wide at the VCE's dot clock (i_dot_div: 0 = /4,
-//      1 = /3, 2/3 = /2), VDW + 1 lines (at most 240) tall, centered in the VGA picture; the
-//      rest of the picture shows the overscan color (VCE entry $100). The raster counter is
-//      64 on the first display line. A display line is composed during the line before it,
+//      1 = /3, 2/3 = /2), VDW + 1 lines tall, placed by the sync and start registers as the
+//      chip places it: the first display line is VSW + VDS + 3 lines after vertical sync
+//      (VPR[4:0], VPR[15:8]), the first dot (HSW + HDS + 2) x 8 dots after horizontal sync
+//      (HSR[4:0], HSR[14:8]). The VCE ends the frame after 263 lines, so VCR and HDE do
+//      not show, and the display ends at the frame's last line at the latest. The VGA
+//      picture shows TG16 lines V_REF to V_REF + 239 after vertical sync and starts H_REF
+//      master clocks after horizontal sync: the defaults put the power-on registers
+//      (VPR $0F02, HSR $0202, 256 dots at /4) exactly on it. The rest of the picture
+//      shows the overscan color (VCE entry $100). The raster counter is 64 on the first
+//      display line and counts on through vertical blank to the next one. A display line is composed during the line before it,
 //      so its raster compare interrupt is raised one line before that (the CPU then has a
 //      line to change BXR, BYR or CR, which are latched when the line is composed).
 //      Vertical blank starts after the last display line has been shown; a requested (or,
 //      with DCR[4], repeated) SATB DMA runs then. BYR: the BG row counter is loaded with
 //      BYR at the start of the frame and on a BYR write, and steps before each line, so
 //      the first display line (or the next after a write) shows row BYR + 1.
-//      HSR, VPR and VCR are kept but the window is placed by HDR and VDW alone.
 //
-//  Date:        2026-12-04
+//  Date:        2026-12-06
 //---------------------------------------------------------------------------------------
 `default_nettype none
 module tg16_vdc
-(   //------------------------------------------//---------------------------------------
+#(  //------------------------------------------//---------------------------------------
+    // Parameters                               // Descriptions
+    //------------------------------------------//---------------------------------------
+    parameter int         V_REF = 20,           // First TG16 line in the VGA picture, after vsync
+    parameter int         H_REF = 192           // Master clocks from hsync to the picture's left edge
+) ( //------------------------------------------//---------------------------------------
     // Clock and reset                          // Descriptions
     //------------------------------------------//---------------------------------------
     input  wire           i_clk,                // [CLK] 21.477 MHz master clock
@@ -67,7 +78,6 @@ module tg16_vdc
     //-----------------------------------------------------------------------------------
     localparam logic [9:0] H_LAST     = 10'd681;    // VGA line: 682 clocks
     localparam logic [9:0] V_LAST     = 10'd525;    // 526 VGA lines = 263 TG16 lines
-    localparam logic [8:0] DISP_MAX   = 9'd240;     // TG16 lines in the VGA picture
     localparam logic [9:0] VSYNC_LINE = 10'd490;    // VGA lines 490-491: vertical sync
 
     localparam logic [4:0] R_MAWR = 5'h00, R_MARR = 5'h01, R_VWR = 5'h02, R_CR = 5'h05,
@@ -112,7 +122,7 @@ module tg16_vdc
     wire  [14:0] w_b_adr;
     wire         w_b_en;
     wire  [15:0] w_b_rdat;
-    wire         w_satb_done, w_overflow;
+    wire         w_satb_done, w_overflow, w_collision;
     logic        r_satb_go, r_comp_go;
     logic [8:0]  r_comp_k;
     logic [9:0]  r_comp_y, r_comp_bxr;
@@ -120,14 +130,44 @@ module tg16_vdc
     //-----------------------------------------------------------------------------------
     //  Display window
     //-----------------------------------------------------------------------------------
+    // Vertical: TG16 line t (0 = the first line of the VGA picture) is line f_real(t) after
+    // vertical sync; display line k is line w_vs + k after it, w_vd lines in all.
+    function automatic logic [8:0] f_real(input logic [8:0] t);
+        logic [9:0] u;
+        u = {1'b0, t} + 10'(V_REF);
+        return (u >= 10'd263) ? 9'(u - 10'd263) : u[8:0];
+    endfunction
+    function automatic logic [8:0] f_k(input logic [8:0] r, input logic [8:0] vs);
+        return (r >= vs) ? 9'(r - vs) : 9'(r + 9'd263 - vs);   // Lines since display start
+    endfunction
+    wire  [9:0]  w_vs10   = {5'd0, r_vpr[4:0]} + {2'd0, r_vpr[15:8]} + 10'd3;
+    wire  [8:0]  w_vs     = (w_vs10 > 10'd262) ? 9'd262 : w_vs10[8:0];  // First display line
     wire  [9:0]  w_vdw1   = {1'b0, r_vdw[8:0]} + 10'd1;
-    wire  [8:0]  w_disp_h = (w_vdw1 > {1'b0, DISP_MAX}) ? DISP_MAX : w_vdw1[8:0];
-    wire  [8:0]  w_ws     = (DISP_MAX - w_disp_h) >> 1;        // First TG16 line shown
-    wire  [10:0] w_width  = ({4'd0, r_hdr[6:0]} + 11'd1) << 3;  // Dots
+    wire  [8:0]  w_vlim   = 9'(9'd262 - w_vs);                 // Ends by the frame's last line
+    wire  [8:0]  w_vd     = (w_vdw1 > {1'b0, w_vlim}) ? w_vlim : w_vdw1[8:0];  // Display lines
+    wire  [8:0]  w_vend   = 9'(w_vs + w_vd);                   // First line after the display
     wire  [8:0]  w_t1     = (w_t == 9'd262) ? 9'd0 : w_t + 9'd1; // Next TG16 line
     wire  [8:0]  w_t2     = (w_t1 == 9'd262) ? 9'd0 : w_t1 + 9'd1;
-    wire  [8:0]  w_k_comp = 9'(w_t1 - w_ws);                   // Line composed now
-    wire  [8:0]  w_k_rcr  = 9'(w_t2 - w_ws);                   // Line whose RCR is checked now
+    wire  [8:0]  w_k_show = f_k(f_real(w_t),  w_vs);           // Line shown now
+    wire  [8:0]  w_k_comp = f_k(f_real(w_t1), w_vs);           // Line composed now
+    wire  [8:0]  w_k_rcr  = f_k(f_real(w_t2), w_vs);           // Line whose RCR is checked now
+    wire         w_disp   = (w_k_show < w_vd);                 // The line shown is a display line
+
+    // Horizontal: the first dot is (HSW + HDS + 2) x 8 dots after hsync, at 4, 3 or 2 master
+    // clocks a dot; a VGA clock is two master clocks.
+    wire  [10:0] w_width  = ({4'd0, r_hdr[6:0]} + 11'd1) << 3;  // Dots
+    wire  [10:0] w_hst    = ({6'd0, r_hsr[4:0]} + {4'd0, r_hsr[14:8]} + 11'd2) << 3;
+    wire  [13:0] w_hst_m  = (i_dot_div == 2'd0) ? {1'b0, w_hst, 2'b00} :
+                            (i_dot_div == 2'd1) ? 14'({w_hst, 1'b0} + {3'd0, w_hst}) : {2'b0, w_hst, 1'b0};
+    wire  [13:0] w_x0_raw = 14'({1'b0, w_hst_m[13:1]} + 14'(123) - 14'(H_REF / 2));
+    wire  [9:0]  w_x0     = (w_x0_raw > 14'd681) ? 10'd681 : (w_x0_raw < 14'd1) ? 10'd1 : w_x0_raw[9:0];
+    // Only the dots that fit before the VGA line ends (clock 680) are composed: the rest are
+    // never seen, and the scan-out must read every composed dot to clear its sprite pixel
+    wire  [9:0]  w_avail  = (w_x0 >= 10'd680) ? 10'd0 : 10'(10'd680 - w_x0);  // VGA clocks
+    wire  [20:0] w_avail3 = 21'({w_avail, 1'b0} * 11'd683);   // x 2/3 (683 / 1024, rounds down)
+    wire  [10:0] w_fit    = (i_dot_div == 2'd0) ? {2'b0, w_avail[9:1]} :
+                            (i_dot_div == 2'd1) ? {1'b0, w_avail3[19:10]} : {1'b0, w_avail};
+    wire  [10:0] w_width_c = (w_width > w_fit) ? w_fit : w_width;
     wire  [15:0] w_inc    = (r_cr[12:11] == 2'd0) ? 16'd1  : (r_cr[12:11] == 2'd1) ? 16'd32 :
                             (r_cr[12:11] == 2'd2) ? 16'd64 : 16'd128;
 
@@ -263,7 +303,7 @@ module tg16_vdc
                 // Raster compare, one line ahead of the composition
                 if (r_cr[2] && ({1'b0, w_k_rcr} + 10'd64 == r_rcr[9:0])) r_status[2] <= 1'b1;
                 // Compose the next display line
-                if (w_k_comp < w_disp_h) begin
+                if (w_k_comp < w_vd) begin
                     r_comp_go  <= 1'b1;
                     r_comp_k   <= w_k_comp;
                     r_comp_bxr <= r_bxr[9:0];
@@ -272,7 +312,7 @@ module tg16_vdc
                     r_byr_wr <= 1'b0;
                 end
                 // Vertical blank: after the last display line has been shown
-                if (w_t == w_ws + w_disp_h) begin
+                if (f_real(w_t) == w_vend) begin
                     r_frame <= !r_frame;
                     if (r_cr[3]) r_status[5] <= 1'b1;
                     if (r_satb_req || r_dcr[4]) begin
@@ -283,6 +323,7 @@ module tg16_vdc
             end
             if (w_satb_done && r_dcr[0]) r_status[3] <= 1'b1;
             if (w_overflow  && r_cr[1])  r_status[1] <= 1'b1;
+            if (w_collision && r_cr[0])  r_status[0] <= 1'b1;
         end
     end : REGS
 
@@ -315,18 +356,19 @@ module tg16_vdc
         .i_mwr          ( r_mwr[6:4]        ),
         .i_bg_en        ( r_cr[7]           ),
         .i_spr_en       ( r_cr[6]           ),
-        .i_width        ( w_width           ),
+        .i_width        ( w_width_c         ),
         .i_satb_go      ( r_satb_go         ),
         .i_satb_adr     ( r_dvssr[14:0]     ),
         .o_satb_done    ( w_satb_done       ),
         .o_overflow     ( w_overflow        ),
+        .o_collision    ( w_collision       ),
         .o_vram_adr     ( w_b_adr           ),
         .o_vram_en      ( w_b_en            ),
         .i_vram_dat     ( w_b_rdat          ),
         .i_h            ( r_h               ),
         .i_vl           ( r_vl              ),
-        .i_ws           ( w_ws              ),
-        .i_disp_h       ( w_disp_h          ),
+        .i_disp         ( w_disp            ),
+        .i_x0           ( w_x0              ),
         .i_dot_div      ( i_dot_div         ),
         .i_vsync_line   ( VSYNC_LINE        ),
         .o_pixel        ( o_pixel           ),

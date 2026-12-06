@@ -5,16 +5,16 @@
 
 The TurboGrafx-16 (PC Engine) console on one 21.477 MHz master clock: the HuC6280 CPU and
 PSG ([`huc_6280`](../../cpu/huc_6280/README.md)), 8 KB of work RAM, the HuCard ROM in block
-RAM, the HuC6270 VDC with 64 KB of VRAM, the HuC6260 VCE and one standard pad. The picture
+RAM, the HuC6270 VDC with 64 KB of VRAM, the HuC6260 VCE and one pad, two-button or six-button. The picture
 is line-doubled to VGA (512 x 480 clocks of a 640 x 480-class mode) from the same clock.
 
 | Field | Value |
 | --- | --- |
-| Status | Simulation: every bench passes (14 in `make verilator_all`), and `Bonk's Adventure` reaches gameplay in `tg16_rom_tb` |
+| Status | Simulation: every bench passes (15 in `make verilator_all`), `Bonk's Adventure` reaches gameplay in `tg16_rom_tb` (rerun 2026-12-06), and with `CD_ENA` the Super System Card 3.0 boots to its title screen (`FEAT-049` phase 1, no drive yet) |
 | Boards | [ZedBoard](../../../../iadtm_fpga/xilinx/zedboard_xc7z020/tg16/README.md): **Hardware Verified** (2026-12-04) with `Bonk's Adventure`: picture and every pad input; sound Hardware Verified 2026-12-05. |
 | Top level | [`hdl/tg16.sv`](hdl/tg16.sv) |
 | Clock | One 21.477 MHz clock from the board; memories read on its falling edge |
-| Not modelled | Sprite 0 collision (status bit 0 reads 0), HSR/VPR/VCR window placement, the six-button pad and multitap at the top level, CD-ROM, the SuperGrafx |
+| Not modelled | The multitap, CD-ROM (`FEAT-049`), the SuperGrafx and Arcade Card (`FEAT-050`) |
 
 ![Top-level block diagram](doc/tg16_fpga_top.svg)
 
@@ -26,11 +26,13 @@ two clock domains.*
 | File | What it is |
 | --- | --- |
 | `tg16.sv` | The console: system, VDC, VCE, pad port; aligns sync and data enable with the VCE's registered color; the PSG's signed stereo samples (`o_audio_left`, `o_audio_right`, +/-24,575 at full volume) |
-| `tg16_system.sv` | HuC6280 integration: 21-bit physical decode, boot ROM or HuCard ROM, mirrored work RAM, VDC/VCE bus, internal PSG, timer and I/O windows, optional external cartridge bus |
-| `tg16_vdc.sv` | HuC6270 registers and status, 64 KB VRAM (`true_dual_port_memory`), raster counter and compare, vertical blank, VRAM-VRAM and SATB DMA, line timing |
-| `tg16_vdc_render.sv` | The picture, one line at a time: sprite evaluation from the internal SAT, background fetch, sprite cells, two line buffers, scan-out |
+| `tg16_system.sv` | HuC6280 integration: 21-bit physical decode, boot ROM or HuCard ROM, mirrored work RAM, VDC/VCE bus, internal PSG, timer and I/O windows, optional external cartridge bus; with `CD_ENA` the TurboDuo's Super RAM, CD RAM (in block RAM, or on the external bus), backup RAM and the CD interface window |
+| `tg16_cd.sv` | The CD-ROM² interface's registers at `$FF:$1800` and the Super System Card signature (`CD_ENA`): the host side of the SCSI bus (SEL, ACK, RST, `$1808`'s automatic ACK), the interrupt status and IRQ2, the backup RAM lock; holds the drive |
+| `tg16_cd_drive.sv` | The CD-ROM drive as a SCSI target (after Mednafen's `scsicd.cpp`): bus phases, the PCE command set, a 2048-byte sector FIFO at the drive's 126,000 bytes a second, the audio play position; reads a disc image through its image port |
+| `tg16_vdc.sv` | HuC6270 registers and status, 64 KB VRAM (`true_dual_port_memory`), raster counter and compare, vertical blank, VRAM-VRAM and SATB DMA, line timing, the window placed by HSR and VPR |
+| `tg16_vdc_render.sv` | The picture, one line at a time: sprite evaluation from the internal SAT, background fetch, sprite cells, sprite 0 collision, two line buffers, scan-out |
 | `tg16_vce.sv` | HuC6260: 512-entry GRB palette, color table address and data ports, dot clock select (`o_dot_div`), registered 8-bit RGB |
-| `tg16_controller_port.sv` | Standard pad: SEL and CLR select the nibble the I/O port reads |
+| `tg16_controller_port.sv` | The pad: SEL and CLR select the nibble the I/O port reads; as a six-button pad, each CLR pulse switches to or from the second bank (III-VI) |
 
 ## Memory map (physical, 21 bits)
 
@@ -38,13 +40,62 @@ two clock domains.*
 | --- | --- |
 | `$00-$7F` | HuCard ROM (`CARTRIDGE_ENA = 1`). 384 KB cards are mapped as the real 3 Mbit HuCard: `$00-$3F` the first 256 KB, `$40-$7F` the last 128 KB twice. Other sizes mirror |
 | `$00` | 8 KB boot ROM instead, when `CARTRIDGE_ENA = 0` |
+| `$68-$7F` | Super RAM, 192 KB (`CD_ENA`; over the HuCard) |
+| `$80-$87` | CD RAM, 64 KB (`CD_ENA`) |
+| `$F7` | Backup RAM, 2 KB at `$0000-$07FF` (`CD_ENA`): unlocked by writing `$1807` with bit 7 set, locked by reading `$1803` and at reset; locked, or past 2 KB, it reads `$FF` and ignores writes |
 | `$F8-$FB` | 8 KB work RAM, mirrored |
-| `$FF` | I/O: VDC `$0000-$03FF`, VCE `$0400-$07FF`, PSG `$0800`, timer `$0C00`, I/O port `$1000` |
+| `$FF` | I/O: VDC `$0000-$03FF`, VCE `$0400-$07FF`, PSG `$0800`, timer `$0C00`, I/O port `$1000`, CD interface `$1800-$1BFF` (`CD_ENA`) |
 | Anything else | Open bus, reads `$FF` |
 
-The I/O port reads bit 7 = 1 (no CD-ROM), bit 6 = 0 (a TurboGrafx, not a PC Engine), bits
+The I/O port reads bit 7 = 1 (no CD-ROM; 0 with `CD_ENA`), bit 6 = 0 (a TurboGrafx, not a PC Engine), bits
 5:4 = 1 and the pad's nibble in bits 3:0. Writing bit 0 sets SEL (1: Up, Right, Down, Left;
-0: I, II, Select, Run), bit 1 CLR (1: all four read pressed, as on the real pad).
+0: I, II, Select, Run), bit 1 CLR (1: all four read pressed, as on the real pad). With
+`i_pad6_ena` (the six-button pad's 2/6 switch) each CLR pulse switches banks: in the second,
+SEL 1 reads 0000 (all directions pressed, which a real pad cannot do: the sign games look
+for) and SEL 0 reads III, IV, V, VI (`i_pad6`) on bits 0-3.
+
+### TurboDuo (`CD_ENA`, `FEAT-049`)
+
+The HuCard ROM holds the Super System Card 3.0 (256 KB). The CD interface (`tg16_cd`,
+after Mednafen's `pcecd.cpp`) reads, by A3:A0: `0` SCSI status (BSY 7, REQ 6, MSG 5, C/D 4,
+I/O 3; writing pulses SEL), `1` data, `2` ACK (bit 7) and interrupt enables, `3` interrupt
+status (6 data ready, 5 transfer done, 4 subchannel, 3 ADPCM end, 2 ADPCM half; bit 1
+toggles on each read, which also locks the backup RAM), `4` SCSI RST (bit 1), `5`/`6` CD
+audio sample, `7` subchannel FIFO (writing bit 7 unlocks the backup RAM), `8` data with
+automatic ACK, `A`-`D` ADPCM buffer, DMA control, status, command. `$18C0-$18C3` (any
+address with A7:A6 set and A3:A2 clear) read `$00 $AA $55 $03`, the Super System Card's
+signature. IRQ2 is (register 2 & register 3 & `$7C`) != 0.
+
+The drive (`tg16_cd_drive`, after Mednafen's `scsicd.cpp`) answers on the bus: SEL in bus
+free starts the command phase; bytes move by levels (REQ up with a byte, REQ and ACK both
+up ends it, both down lets the next start); 6 command bytes for opcodes `$0x-$1x`, 12 for
+`$Ax-$Bx`, else 10; then status (0 good, 1 check condition) and message 0. Commands: `$00`
+test unit ready, `$03` request sense, `$08` read(6), `$D8`/`$D9` audio start and end (LBA,
+MSF or track; play, pause, loop, interrupt), `$DA` pause, `$DD` subchannel Q, `$DE` TOC.
+A read raises status bit 6 (data ready) as each sector reaches the FIFO and drops it when
+the FIFO runs dry; after the last sector, bit 5 (done) comes with the status phase, and
+bus free clears it. `$1808` returns the data byte and raises ACK for 45 clocks, the
+System Card's fast path. RST (register 4 bit 1, rising) returns the drive to bus free.
+
+The disc is an image from `sw/tg16_cd_image.py GAME.cue OUT.img` (raw 2352-byte BIN
+tracks; `--toc` prints the table): a 512-byte header (`IADTMPCE`, first and last track,
+lead-out LBA, each track's start LBA and control byte), then sector s at byte
+512 + 2560 s (2352 raw bytes and 208 zero bytes, so a sector is five 512-byte SD blocks).
+The drive asks its image port for the header (after reset, and when `i_cd_img_present`
+rises) and for one sector at a time, and takes the bytes in order with a valid strobe. In
+simulation `hvl/tg16_cd_disc_model.sv` answers from the file named by `+CD_IMAGE`; on the
+ZedBoard it will be the PmodSD (phase 6). CD audio positions are tracked (subchannel Q
+reports them) but not yet played (phase 4).
+
+With the Super System Card 3.0 (`-GCD_ENA=1 -GCART_BYTES=262144`, 2026-12-06): the title
+screen ("SUPER CD-ROM² SYSTEM VER. 3.00", the credits, then "PUSH RUN BUTTON!") by frame
+600. With `+CD_IMAGE=exile.img` and Run at frame 400, the BIOS sends test unit ready and
+reads the TOC (tracks 01-28, lead-out 50:41:03), reads the IPL (2 sectors at LBA 2493,
+track 2) and the 4 after it, and the game's loader reads 124 sectors from LBA 4543; at
+frame 541 its next read (LBA 4671) gets its first sector into the FIFO and is never
+drained, and the screen stays black to frame 2400 (to diagnose; ADPCM DMA from the drive,
+phase 3, is the suspect). `+TRACE_CD=<n>` prints each command, its status and each
+sector read.
 
 ## Video
 
@@ -52,48 +103,63 @@ The I/O port reads bit 7 = 1 (no CD-ROM), bit 6 = 0 (a TurboGrafx, not a PC Engi
   TG-16 lines, so 526 VGA lines (59.9 Hz). Hsync is low for clocks 0-81, the picture is
   clocks 123-634; vsync is low on VGA lines 490-491, the picture is lines 0-479.
 - **Window.** (HDR + 1) x 8 dots at the VCE's dot clock (/4, /3 or /2 of the master clock),
-  VDW + 1 lines, centered; the overscan color (VCE entry `$100`) is around it.
+  VDW + 1 lines, placed as the chip places it: the first display line VSW + VDS + 3 lines
+  after vertical sync (VPR), the first dot (HSW + HDS + 2) x 8 dots after horizontal sync
+  (HSR). The VCE ends the frame after 263 lines, so VCR and HDE do not show. The VGA picture
+  shows the 240 lines from 20 after vertical sync, starting 192 master clocks after
+  horizontal sync (`V_REF`, `H_REF`), where the power-on values (VPR `$0F02`, HSR `$0202`,
+  256 dots at /4) fill it exactly; a window placed elsewhere is cut where it leaves the
+  picture, as a TV's overscan cuts it. The overscan color (VCE entry `$100`) is around it.
 - **Composing.** Each line is composed during the one before it into one half of two
   512-entry line buffers (background and sprite) while the other half is shown: up to 16
   sprite cells from the internal SAT (a 17th sets the overflow flag), then 8 clocks per
   background tile, then 16 clocks per sprite cell, about 900 of the 1,364 clocks.
-- **Raster compare.** The raster counter is 64 on the first display line; the interrupt is
+- **Raster compare.** The raster counter is 64 on the first display line and counts on
+  through vertical blank to the next frame's first display line; the interrupt is
   raised one line before the line is composed, so the CPU has a line to change BXR, BYR
   or CR before they are latched.
 - **SATB DMA.** 256 words into the internal SAT during vertical blank, through the
   renderer's VRAM port.
+- **Sprite 0 collision.** SAT entry 0's cells are drawn last; if one of their opaque pixels
+  falls on an opaque pixel of another sprite on the same line, status bit 0 is set (with
+  CR bit 0) and raises IRQ1.
 
 `tg16_vdc_tb` compares five random frames (BAT sizes, scroll, sprite sizes and flips,
-priority, dot clocks, window sizes) with a reference model pixel for pixel; `+SEED=<n>`
+priority, dot clocks, window sizes and places, some cut at the picture's edges) with a
+reference model pixel for pixel; `+SEED=<n>`
 picks the frames.
 
 ## Benches
 
 ```bash
 export VERILATOR_HOME=/NAS/tools/verilator/5.052
-make verilator_all                    # The 14 benches
+make verilator_all                    # The 16 benches
 make verilator_all TOPS=tg16_vdc      # One of them
 ```
 
 | Bench | Checks |
 | --- | --- |
-| `tg16_vdc` | Registers, VRAM ports, status and IRQ, DMA, raster compare, five random frames against a model (34 checks) |
+| `tg16_vdc` | Registers, VRAM ports, status and IRQ, DMA, raster compare (in vertical blank too), five random frames against a model, sprite 0 collision (43 checks) |
 | `tg16_vce` | Palette ports, dot clock select, RGB and blanking (10) |
-| `tg16_controller_port` | Every button combination with SEL and CLR (1,024) |
+| `tg16_controller_port` | Every button combination with SEL and CLR, as a two-button and as a six-button pad, and the bank alternation (1,767) |
 | `tg16_fpga_top` | The whole console running `sw/tg16_test_card.hex`: VGA timing, the card's picture, the pad (17) |
 | `tg16_system`, `tg16_cart`, `tg16_clocking`, `tg16_bus_control`, `tg16_wram_mirror`, `tg16_video_bus`, `tg16_psg` | CPU integration, ROM and RAM decode, CPU speed modes, RDY/NMI, PSG |
 | `tg16_hucard_compat`, `tg16_external_cart`, `tg16_trace_parity` | HuCard bank decode, the external cartridge bus, a frozen 512-fetch trace |
+| `tg16_cd` | The CD interface and drive through the CPU port, against a synthetic three-track image: no disc (not ready), the TOC (`$DE` 0, 1, 2, `AA`), read(6) of two sectors by `$1801` and `$1808` with the ready and done interrupts and IRQ2, read errors and request sense, a 10-byte unknown command, audio start by LBA, track and MSF, subchannel Q, pause, interrupt mode, RST in mid-read, the disc taken out (229) |
+| `tg16_syscard` | The TurboDuo memory map (`CD_ENA`), run by `sw/tg16_syscard_test.hex`: Super RAM and CD RAM banks, the HuCard below them, backup RAM locked, unlocked and past 2 KB, the signature, the CD registers with no drive, the I/O port's CD bit; IRQ2 stays high (33) |
 
 `sw/tg16_test_card.py` builds `sw/tg16_test_card.hex`, an 8 KB HuCard: stripes in a red
-border, their color following the direction buttons. It is the default ROM of the board
+border (HSR `$0402` centers them), their color following the direction buttons. It is the default ROM of the board
 builds.
 
 ### Running a HuCard
 
 `hvl/tg16_rom_tb.sv` runs a ROM image on the whole console and saves frames as PPM files.
 It is not in `TOPS`, because no commercial ROM is kept here. Convert the image with
-`sw/tg16_tools/tg16_rom_to_hex.py` (or the ZedBoard build's `sw/tg16_rom_image.py`), then
-build with Verilator, giving the ROM size:
+the ZedBoard build's `sw/tg16_rom_image.py <out dir> <game.pce>` (it keeps a 384 KB image at
+384 KB; `sw/tg16_tools/tg16_rom_to_hex.py` pads it to 512 KB, which does not load into a
+384 KB build), then build with Verilator, giving the ROM size (and `-GCD_ENA=1
+-GCART_BYTES=262144` for the System Card):
 
 ```bash
 verilator --binary -j 0 -Wno-fatal --top-module tg16_rom_tb -GCART_BYTES=393216 \
@@ -103,7 +169,7 @@ obj_dir/rom_tb +ROM=game.hex +FRAMES=900 +FRAME_OUT=f +FRAME_AT=300,600,900 +PAD
 
 `+WAV=<file>` records the PSG as a 16-bit stereo WAV file, each sample the mean of 512
 clocks (41.95 kHz), as the ZedBoard's codec receives it. `+PAD=f:v,...` sets the pad from vertical blank f on (pressed = 1: Run, Select, II, I, Left,
-Down, Right, Up, so `80` is Run); `+TRACE_VDC`, `+TRACE_CPU`, `+TRACE_AT` and `+DEBUG` print
+Down, Right, Up, so `80` is Run; bits 11:8 VI, V, IV, III, with `+PAD6` for a six-button pad); `+TRACE_VDC`, `+TRACE_CPU`, `+TRACE_AT` and `+DEBUG` print
 VDC/VCE accesses, instruction fetches and register state. About 60 ms of console time a
 second of simulation (900 frames in four minutes).
 
@@ -123,8 +189,8 @@ pauses. Its title music, recorded with `+WAV`, is in tune: the pitches found are
 ## Open items
 
 - Loading HuCards at run time, for example from a PmodSD as the ZedBoard SNES does (`FEAT-041`).
-- Sprite 0 collision, HSR/VPR/VCR, and wider game compatibility.
-- The TurboDuo: CD-ROM² unit and Super System Card 3.0 (`FEAT-047`); then the Arcade Card and the SuperGrafx (`FEAT-048`).
+- Wider game compatibility.
+- The TurboDuo: CD-ROM² unit and Super System Card 3.0 (`FEAT-049`); then the Arcade Card and the SuperGrafx (`FEAT-050`).
 
 ## Revision History
 
@@ -143,3 +209,6 @@ pauses. Its title music, recorded with `+WAV`, is in tune: the pitches found are
 | 2026-12-04 | `55d5a7cf` | Board test | The ZedBoard build runs `Bonk's Adventure` on the board: title screen, Run, level 1-1, walking and scrolling, I and II, pause, reset. Hardware Verified. |
 | 2026-12-04 | `255285bd` | Sound | `tg16` (and `tg16_system`, `huc6280`) bring out the PSG's signed stereo samples; the PSG's are 256 times larger (bits 22:7 of the mix, not 30:15), so they use the 16-bit range. The ZedBoard build plays them through the ADAU1761 codec. `tg16_rom_tb` gains `+WAV`. |
 | 2026-12-05 | `2fcf8be1` | Sound board test | The ZedBoard build's sound is heard: the title music in both ears, and the music and the jump sound in play. Sound Hardware Verified. |
+| 2026-12-06 | _pending_ | TurboDuo phase 0 | Sprite 0 collision; the window placed by HSR and VPR (cut at the picture's edges, raster counter through vertical blank, unseen display lines still cleared); the six-button pad (`i_pad6`, `i_pad6_ena`). `tg16_vdc_tb` and `tg16_controller_port_tb` extended; the test card sets HSR to stay centered. All 14 benches pass, and `Bonk's Adventure` runs as before (`FEAT-049`). |
+| 2026-12-06 | _pending_ | TurboDuo phase 1 | `CD_ENA`: Super RAM ($68-$7F), CD RAM ($80-$87), backup RAM ($F7, lock and unlock), the I/O port's CD bit, and the new `tg16_cd` (the CD interface's registers, IRQ2, the Super System Card signature; no drive). New bench `tg16_syscard` (33 checks) with `sw/tg16_syscard_test.py`. The Super System Card 3.0 boots to its title screen in `tg16_rom_tb` (`-GCD_ENA=1`). All 15 benches pass (`FEAT-049`). |
+| 2026-12-06 | _pending_ | TurboDuo phase 2 | The drive: new `tg16_cd_drive` (SCSI phases, the PCE commands, sector FIFO, audio position, image port) inside `tg16_cd` (SEL, ACK, RST, `$1808` automatic ACK, interrupt bits); `sw/tg16_cd_image.py` and `hvl/tg16_cd_disc_model.sv` (`+CD_IMAGE`, `+TRACE_CD`). New bench `tg16_cd` (229 checks). `Exile` boots to its loader, then stalls at its fourth read (`FEAT-049`). All 16 benches pass. |

@@ -1,0 +1,60 @@
+`timescale 1ns/1ps
+`default_nettype none
+
+// The TurboDuo's memory map (tg16 with CD_ENA, FEAT-049 phase 1): sw/tg16_syscard_test.hex
+// writes and reads Super RAM, CD RAM, the HuCard below them, backup RAM (locked, unlocked,
+// past its 2 KB), the Super System Card signature, the CD interface registers and the I/O
+// port, and leaves each result in work RAM; they are compared with
+// sw/tg16_syscard_test.exp (both from sw/tg16_syscard_test.py). Then IRQ2 stays high.
+module tg16_syscard_tb;
+    parameter CARTRIDGE_HEX = "../../../../iadtm_ip/units/consoles/tg16/sw/tg16_syscard_test.hex";
+    parameter EXPECT_HEX    = "../../../../iadtm_ip/units/consoles/tg16/sw/tg16_syscard_test.exp";
+    localparam int N = 32;
+
+    logic clk = 1'b0, rst_n = 1'b0;
+    always #23.28 clk = ~clk;
+
+    wire        hs, vs, de, frame;
+    wire  [7:0] r, g, b, gpio;
+    wire  [9:0] audio;
+    logic [7:0] expect_b [0:N-1];
+
+    tg16 #(.CARTRIDGE_ENA(1'b1), .CARTRIDGE_HEX(CARTRIDGE_HEX), .CART_BYTES(8192), .CD_ENA(1'b1)) dut (
+        .i_clk(clk), .i_rst_n(rst_n), .i_pad(8'h00), .i_pad6(4'h0), .i_pad6_ena(1'b0),
+        .i_cd_img_present(1'b0), .o_cd_img_req(), .o_cd_img_hdr(), .o_cd_img_lba(),
+        .i_cd_img_valid(1'b0), .i_cd_img_data(8'h00), .o_cd_play_state(), .o_cd_play_lba(),
+        .i_cart_we(1'b0), .i_cart_wadr(13'd0), .i_cart_wdat(8'h00),
+        .o_vga_hsync(hs), .o_vga_vsync(vs), .o_vga_de(de), .o_vga_r(r), .o_vga_g(g), .o_vga_b(b),
+        .o_audio(audio), .o_audio_left(), .o_audio_right(), .o_frame(frame), .o_gpio(gpio));
+
+    int pass_count = 0, fail_count = 0;
+    bit irq2_seen = 0;
+    always @(posedge clk) if (rst_n && !dut.w_irq2_n) irq2_seen <= 1;
+
+    initial begin
+        int cycles;
+        for (int i = 0; i < N; i++) expect_b[i] = 8'hXX;
+        $readmemh(EXPECT_HEX, expect_b);
+        repeat (10) @(posedge clk);
+        rst_n = 1'b1;
+        for (cycles = 0; cycles < 200000 && dut.u_system.u_work_ram.mem[16'h100] !== 8'hA5; cycles++)
+            @(posedge clk);
+        if (cycles == 200000) begin
+            fail_count++; $display("FAIL: the program did not finish");
+        end
+        for (int i = 0; i < N; i++) begin
+            logic [7:0] got;
+            got = dut.u_system.u_work_ram.mem[i];
+            if (got === expect_b[i]) pass_count++;
+            else begin
+                fail_count++;
+                $display("FAIL: result %0d: %02h, expected %02h (see sw/tg16_syscard_test.exp)", i, got, expect_b[i]);
+            end
+        end
+        if (!irq2_seen) pass_count++; else begin fail_count++; $display("FAIL: IRQ2 asserted"); end
+        $display("tg16_syscard_tb: %0d PASS, %0d FAIL", pass_count, fail_count);
+        if (fail_count != 0) $fatal(1, "tg16_syscard_tb failed");
+        $finish;
+    end
+endmodule
+`default_nettype wire

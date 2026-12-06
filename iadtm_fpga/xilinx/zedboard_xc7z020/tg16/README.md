@@ -7,14 +7,14 @@ switches act as the pad.
 
 | Field | Value |
 | --- | --- |
-| Status | **Hardware Verified** (2026-12-04): `Bonk's Adventure` built in; picture and every pad input. Sound Hardware Verified 2026-12-05: title music in both ears, music and effects in play |
+| Status | The 2026-12-06 build (six-button pad, sprite 0 collision, HSR/VPR placement) meets timing; not yet run on the board. **Hardware Verified** (2026-12-04): `Bonk's Adventure` built in; picture and every pad input. Sound Hardware Verified 2026-12-05: title music in both ears, music and effects in play |
 | FPGA | Zynq-7000 `XC7Z020-1CLG484C` (Vivado part `xc7z020clg484-1`) |
 | Toolchain | Vivado 2024.2, non-project flow (`iadtm_ip/tools/run_xilinx_impl.tcl`) |
 | Top level | [`hdl/tg16_zedboard_top.sv`](hdl/tg16_zedboard_top.sv) |
 | Constraints | [`syn/tg16_zedboard.xdc`](syn/tg16_zedboard.xdc) |
 | Master clock | 100 MHz x 47.25 / 5 / 44 = 21.4773 MHz (MMCM, VCO 945 MHz), as the SNES build |
-| Resources (384 KB HuCard) | 4,258 LUTs (8%), 117.5 / 140 block RAM tiles (84%), no DSPs. With the sound connected the PSG is kept; without it (the first build) Vivado removed it: 2,734 LUTs |
-| Timing | Setup slack 6.8 ns, hold 0.045 ns at 21.477 MHz |
+| Resources (384 KB HuCard) | 5,197 LUTs (10%, with the 2026-12-06 sprite 0 collision and six-button pad; 4,258 before), 117.5 / 140 block RAM tiles (84%), no DSPs. With the sound connected the PSG is kept; without it (the first build) Vivado removed it: 2,734 LUTs |
+| Timing | Setup slack 6.24 ns, hold 0.034 ns at 21.477 MHz (2026-12-06 build) |
 
 ## Build and run
 
@@ -47,15 +47,20 @@ HuCard image and saves frames.
 | BTNU / BTND / BTNL / BTNR | Pad Up / Down / Left / Right |
 | SW0 / SW1 (up = held) | Pad I / II |
 | SW6 / SW7 (up = held) | Pad Select / Run |
-| SW2-SW5 | Not used |
-| BTNC | Reset |
+| SW2-SW5 (up = held) | Pad III / IV / V / VI, with the six-button pad |
+| BTNC | Reset. Held with BTNU (BTNU still held as BTNC is released): the pad is a six-button one until the next reset |
 | LD0 | Blinks every 30 frames (about once a second) |
 | LD1 | The pad's SEL line: lit or glowing while the game reads the pad |
 | LD2 | The audio codec is set up (every I2C write acknowledged), a fraction of a second after reset |
 | LD3 | The codec never answered (three attempts); should stay off |
+| LD4 | The pad is a six-button one |
 | LD7 | MMCM locked |
 
 The pad is the real one's multiplexer: SEL picks the directions or the four buttons, CLR reads all four as pressed.
+The six-button pad has a second bank (III-VI, and 0000 for the directions, the games' sign of the pad), and each
+scan of the pad switches banks; BTNU at reset stands in for its 2/6 switch. A two-button game (`Bonk's Adventure`)
+takes the second bank's 0000 for all four directions held, as it would with a real six-button pad set to 6, so
+leave the mode off for those.
 The slide switches stay where they are put, so "press Run" means switch SW7 up, then back down.
 
 The codec gets the master clock as MCLK (512 x fs, no codec PLL), BCLK and LRCLK from the FPGA, and is set up over
@@ -95,6 +100,15 @@ Result on 2026-12-04: every step as above (before the sound was connected).
 Result on 2026-12-05 (the 2026-12-04 build, `Bonk's Adventure`): the title music played in both ears (step 4); the
 music went on through the intro and level 1-1, and SW0 gave the jump sound (step 5). Steps 3 (LEDs), 6 (the other
 jack) and 7 (BTNC) were not checked.
+
+### Six-button pad
+
+1. All switches down. `make program BUILD_DIR=$PWD/build/bonk`: LD4 off, the game plays as above.
+2. Hold BTNU, press and release BTNC, release BTNU: LD4 on (six-button mode).
+3. BTNC alone: LD4 off again, and the title screen runs as in step 3 of the board test.
+
+Checking III-VI themselves needs a game that reads them. The HuCard that does, `Street Fighter II' Champion
+Edition`, is 2.5 MB with its own mapper, beyond this build; the CD games that do come with `FEAT-049`.
 
 If the picture is missing or wrong, try the test card (`make bit`, then `make program`, both with no `BUILD_DIR`):
 1. All switches down.

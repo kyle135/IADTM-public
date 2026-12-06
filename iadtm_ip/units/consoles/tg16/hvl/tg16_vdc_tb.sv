@@ -9,9 +9,13 @@
 //     matching line starts (two before it is shown).
 //  5. SATB DMA at vertical blank, with the DS flag: the internal SAT holds the VRAM words.
 //  6. Whole frames: random VRAM (BAT, tiles, 64 sprites of every size and flip) under five
-//     settings of MWR, HDR, VDW, scroll, dot clock and CR; every VGA picture pixel is
-//     compared with a reference model written from the documented formats (planar BG
-//     tiles, sprite cells, 16 cells a line, priorities, overscan).
+//     settings of MWR, HDR, VDW, HSR, VPR, scroll, dot clock and CR; every VGA picture
+//     pixel is compared with a reference model written from the documented formats
+//     (planar BG tiles, sprite cells, 16 cells a line, priorities, overscan, the window
+//     placed by HSR and VPR, cut where it leaves the picture).
+//  7. Sprite 0 collision: the CR flag and IRQ1 when sprite 0 overlaps another sprite's
+//     opaque pixels, and not when it overlaps nothing, only transparent pixels, or when
+//     two other sprites overlap.
 // +SEED=<n> changes the random contents.
 module tg16_vdc_tb;
     logic clk = 1'b0, rst_n = 1'b0;
@@ -77,9 +81,9 @@ module tg16_vdc_tb;
     //-----------------------------------------------------------------------------------
     typedef struct { int x; int adr; int pal; bit prio; bit hf; } cell_t;
 
-    int  m_mwr, m_w, m_bxr, m_ws, m_disp_h, m_div;
+    int  m_mwr, m_w, m_bxr, m_ws, m_disp_h, m_div, m_p0;
     bit  m_bg_en, m_spr_en;
-    int  m_line_y [0:239];
+    int  m_line_y [0:262];
     logic [8:0] m_line [0:511];
     int  m_satb;
 
@@ -162,8 +166,7 @@ module tg16_vdc_tb;
         logic prev_act, prev_vs;
         int k_cached;
         wv = (m_div == 0) ? 2 * m_w : (m_div == 1) ? m_w + m_w / 2 : m_w;
-        if (wv > 512) wv = 512;
-        p0 = (512 - wv) / 2;
+        p0 = m_p0;                                    // May be negative: cut on the left
         add = (m_div == 0) ? 3 : (m_div == 1) ? 4 : 6;
         bad = 0; shown = 0; k_cached = -1;
         // From a vertical sync to the next
@@ -219,20 +222,29 @@ module tg16_vdc_tb;
         for (int i = 0; i < 32768; i++) vram_m[i] = d[i];
     endtask
 
+    // The window as the chip places it: the first display line VSW + VDS + 3 lines after
+    // vsync (the VGA picture starts 20 after it), the first dot (HSW + HDS + 2) x 8 dots
+    // after hsync (the picture starts 192 master clocks, 96 VGA clocks, after it)
     task automatic run_config(input string name, input int mwr, input int hdr, input int vdw,
                               input int div, input int bxr, input int byr, input bit bg,
-                              input bit spr, input int satb);
-        int vis;
+                              input bit spr, input int satb, input int hsr, input int vpr);
+        int vs, hst_m;
         m_mwr = mwr; m_w = (hdr + 1) * 8; if (m_w > 512) m_w = 512;
         m_bxr = bxr; m_div = div; m_bg_en = bg; m_spr_en = spr; m_satb = satb;
-        vis = vdw + 1; m_disp_h = (vis > 240) ? 240 : vis; m_ws = (240 - m_disp_h) / 2;
-        for (int k = 0; k < 240; k++) m_line_y[k] = (byr + 1 + k) & 1023;
+        vs = (vpr & 31) + ((vpr >> 8) & 255) + 3;
+        m_disp_h = vdw + 1; if (m_disp_h > 262 - vs) m_disp_h = 262 - vs;
+        m_ws = vs - 20;                               // May be negative: cut at the top
+        hst_m = ((hsr & 31) + ((hsr >> 8) & 127) + 2) * 8 * ((div == 0) ? 4 : (div == 1) ? 3 : 2);
+        m_p0 = hst_m / 2 - 96;
+        for (int k = 0; k < 263; k++) m_line_y[k] = (byr + 1 + k) & 1023;
         dot_div = 2'(div);
         reg_wr(5'h05, 16'h0000);
         load_random_vram(satb, m_disp_h, m_w);
         reg_wr(5'h09, 16'(mwr << 4));
         reg_wr(5'h0B, 16'(hdr));
         reg_wr(5'h0D, 16'(vdw));
+        reg_wr(5'h0A, 16'(hsr));
+        reg_wr(5'h0C, 16'(vpr));
         reg_wr(5'h07, 16'(bxr));
         reg_wr(5'h08, 16'(byr));
         reg_wr(5'h0F, 16'h0000);
@@ -326,8 +338,10 @@ module tg16_vdc_tb;
         reg_wr(5'h05, 16'h0000);
         status(st);
 
-        // 4. Raster compare: RCR = 64 + 100 with VDW 223 (display lines from TG16 line 8)
+        // 4. Raster compare: RCR = 64 + 100 with VDW 223 and VPR $1702 (VSW 2, VDS 23: the
+        //    first display line 28 lines after vsync, TG16 line 8 of the picture)
         reg_wr(5'h0D, 16'd223);
+        reg_wr(5'h0C, 16'h1702);
         reg_wr(5'h06, 16'd164);
         reg_wr(5'h05, 16'h0004);
         status(st);
@@ -337,7 +351,15 @@ module tg16_vdc_tb;
               $sformatf("VGA line %0d, expected %0d", t0, 2 * (100 + 8 - 2)));
         status(st);
         check("RR: flag", st[2] == 1'b1, $sformatf("%02h", st));
+        // The raster counter goes on through vertical blank: RCR = 64 + 250 is line 278
+        // after vsync, line 15 of the next frame (TG16 line 258), flagged two lines before
+        reg_wr(5'h06, 16'd314);
+        status(st);
+        @(negedge irq1_n);
+        t0 = dut.r_vl;
+        check("RR: in vertical blank", t0 == 2 * 256, $sformatf("VGA line %0d, expected %0d", t0, 2 * 256));
         reg_wr(5'h05, 16'h0000);
+        reg_wr(5'h0C, 16'h0F02);
         status(st);
 
         // 5. SATB DMA with DS
@@ -357,12 +379,54 @@ module tg16_vdc_tb;
         status(st);
 
         // 6. Frames
-        //          name               MWR  HDR VDW div BXR  BYR  BG SPR SATB
-        run_config("256x240 32x32 /4", 3'b000, 31, 239, 0, 13,  5,   1, 1, 16'h7F00);
-        run_config("336x224 64x64 /3", 3'b101, 41, 223, 1, 301, 200, 1, 1, 16'h0800);
-        run_config("512x240 128x64 /2", 3'b110, 63, 255, 2, 517, 77,  1, 1, 16'h6000);
-        run_config("256x200 no BG",    3'b001, 31, 199, 0, 0,   0,   0, 1, 16'h7E00);
-        run_config("256x240 no sprites", 3'b100, 31, 239, 0, 7, 400, 1, 0, 16'h7F00);
+        //          name               MWR  HDR VDW div BXR  BYR  BG SPR SATB      HSR       VPR
+        run_config("256x240 32x32 /4", 3'b000, 31, 239, 0, 13,  5,   1, 1, 16'h7F00, 16'h0202, 16'h0F02);
+        run_config("336x224 64x64 /3", 3'b101, 41, 223, 1, 301, 200, 1, 1, 16'h0800, 16'h0303, 16'h1702);
+        run_config("512x240 128x64 /2, top and right cut", 3'b110, 63, 255, 2, 517, 77, 1, 1, 16'h6000,
+                   16'h0B02, 16'h0C02);
+        run_config("256x200 no BG, low and right", 3'b001, 31, 199, 0, 0, 0, 0, 1, 16'h7E00,
+                   16'h0602, 16'h2002);
+        run_config("256x240 no sprites, left cut", 3'b100, 31, 239, 0, 7, 400, 1, 0, 16'h7F00,
+                   16'h0001, 16'h0F02);
+
+        // 7. Sprite 0 collision. Cell $100 (VRAM $4000) is opaque, cell $101 transparent;
+        //    16 x 16 sprites on display line 50, the rest of the SAT off the display.
+        reg_wr(5'h05, 16'h0000);
+        reg_wr(5'h0A, 16'h0202); reg_wr(5'h0C, 16'h0F02);
+        reg_wr(5'h0B, 16'd31);   reg_wr(5'h0D, 16'd239);
+        d.delete(); for (int n = 0; n < 64; n++) d.push_back(16'hFFFF);
+        for (int n = 0; n < 64; n++) d.push_back(16'h0000);
+        vram_fill(15'h4000, 128, d);
+        for (int c = 0; c < 4; c++) begin
+            // Sprite X positions (-1: off the display) and patterns of SAT entries 0-2
+            int x0, x1, x2; logic [15:0] p1; bit want; string what;
+            case (c)
+                0: begin x0 = 100; x1 = 108; x2 = -1;  p1 = 16'h0200; want = 1; what = "sprite 0 on sprite 1"; end
+                1: begin x0 = 100; x1 = 200; x2 = -1;  p1 = 16'h0200; want = 0; what = "sprite 0 alone"; end
+                2: begin x0 = 100; x1 = 200; x2 = 208; p1 = 16'h0200; want = 0; what = "sprites 1 and 2 overlap"; end
+                default: begin x0 = 100; x1 = 108; x2 = -1; p1 = 16'h0202; want = 0; what = "sprite 0 on transparent pixels"; end
+            endcase
+            d.delete();
+            for (int s = 0; s < 64; s++) begin
+                automatic int x = (s == 0) ? x0 : (s == 1) ? x1 : (s == 2) ? x2 : -1;
+                d.push_back((x < 0) ? 16'd0 : 16'(64 + 50));         // Y: off, or line 50
+                d.push_back(16'(32 + ((x < 0) ? 0 : x)));
+                d.push_back((s == 1) ? p1 : 16'h0200);                // Pattern $100 (or $101)
+                d.push_back(16'h0000);
+            end
+            vram_fill(15'h7F00, 256, d);
+            reg_wr(5'h05, 16'h0041);                  // Sprites on, collision interrupt on
+            reg_wr(5'h13, 16'h7F00);
+            @(posedge frame or negedge frame);        // The SATB DMA
+            status(st);
+            @(posedge frame or negedge frame);        // A whole frame with the new SAT
+            #1;
+            check({"CR: IRQ1, ", what}, irq1_n == !want, $sformatf("IRQ1 %b", irq1_n));
+            status(st);
+            check({"CR: flag, ", what}, st[0] == want, $sformatf("%02h", st));
+        end
+        reg_wr(5'h05, 16'h0000);
+        status(st);
 
         $display("tg16_vdc_tb: %0d PASS, %0d FAIL", pass_count, fail_count);
         if (fail_count != 0) $fatal(1, "tg16_vdc_tb failed");

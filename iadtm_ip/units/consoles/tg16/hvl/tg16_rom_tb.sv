@@ -4,12 +4,17 @@
 // Runs a HuCard image on the whole console (tg16) and saves pictures; not in TOPS (it needs
 // a ROM, and no commercial ROM is kept here).
 //   -GCART_BYTES=<n>          the ROM size (393216 for a 384 KB card; a power of two otherwise)
+//   -GCD_ENA=1                a TurboDuo: the image is the Super System Card (262144 bytes)
+//   +CD_IMAGE=<img>           with CD_ENA, the disc in the drive (sw/tg16_cd_image.py)
+//   +TRACE_CD=<n>             print the first n SCSI commands and phase changes
 //   +ROM=<hex>                the image, one $readmemh byte a word (sw/tg16_tools/tg16_rom_to_hex.py)
 //   +FRAMES=<n>               vertical blanks to run (default 300)
 //   +FRAME_OUT=<prefix>       write <prefix>_<frame>.ppm (512 x 480 RGB, the VGA picture) ...
 //   +FRAME_AT=<a,b,...>       ... of the picture that follows each of these vertical blanks
 //   +PAD=<f:v,f:v,...>        from vertical blank f on, the pad is v (hex; pressed = 1:
-//                             Run Sel II I Left Down Right Up, e.g. 80 = Run)
+//                             Run Sel II I Left Down Right Up, e.g. 80 = Run; bits 11:8
+//                             VI V IV III of a six-button pad)
+//   +PAD6                     the pad is a six-button one
 //   +TRACE_VDC=<n>            print the first n CPU accesses to the VDC and VCE
 //   +TRACE_CPU=<n>            print the first n instruction fetches (physical address, opcode)
 //   +TRACE_AT=<f>             start the +TRACE_CPU fetches at vertical blank f instead of reset
@@ -18,22 +23,57 @@
 //   +WAV=<file>               record the PSG to a 16-bit stereo WAV file, each sample the
 //                             mean of 512 clocks (41.95 kHz), as the ZedBoard's codec gets it
 // Prints the frame count every 60 frames, and fails if the picture stays one color.
-module tg16_rom_tb #(parameter int CART_BYTES = 1048576);
+module tg16_rom_tb #(parameter int CART_BYTES = 1048576, parameter bit CD_ENA = 1'b0);
     localparam int CART_A = (CART_BYTES == 393216) ? 19 : $clog2(CART_BYTES);
 
     logic clk = 1'b0, rst_n = 1'b0;
     always #23.28 clk = ~clk;
 
-    logic [7:0] pad = 8'h00;
+    logic [11:0] pad = 12'h000;
+    logic        pad6 = 1'b0;
     wire        hs, vs, de, frame;
     wire  [7:0] r, g, b, gpio;
     wire  [9:0] audio;
+    wire        cd_present, cd_req, cd_hdr, cd_valid;
+    wire [19:0] cd_lba;
+    wire  [7:0] cd_data;
 
-    tg16 #(.CARTRIDGE_ENA(1'b1), .CART_BYTES(CART_BYTES)) dut (
-        .i_clk(clk), .i_rst_n(rst_n), .i_pad(pad),
+    tg16_cd_disc_model u_disc (.i_clk(clk), .i_req(cd_req), .i_hdr(cd_hdr), .i_lba(cd_lba),
+                               .o_present(cd_present), .o_valid(cd_valid), .o_data(cd_data));
+
+    tg16 #(.CARTRIDGE_ENA(1'b1), .CART_BYTES(CART_BYTES), .CD_ENA(CD_ENA)) dut (
+        .i_clk(clk), .i_rst_n(rst_n), .i_pad(pad[7:0]), .i_pad6(pad[11:8]), .i_pad6_ena(pad6),
+        .i_cd_img_present(cd_present), .o_cd_img_req(cd_req), .o_cd_img_hdr(cd_hdr),
+        .o_cd_img_lba(cd_lba), .i_cd_img_valid(cd_valid), .i_cd_img_data(cd_data),
+        .o_cd_play_state(), .o_cd_play_lba(),
         .i_cart_we(1'b0), .i_cart_wadr('0), .i_cart_wdat(8'h00),
         .o_vga_hsync(hs), .o_vga_vsync(vs), .o_vga_de(de), .o_vga_r(r), .o_vga_g(g), .o_vga_b(b),
         .o_audio(audio), .o_frame(frame), .o_gpio(gpio));
+
+    // +TRACE_CD: each command (its bytes and status) and each sector read from the image
+    int trace_cd = 0;
+    initial void'($value$plusargs("TRACE_CD=%d", trace_cd));
+    if (CD_ENA) begin : GEN_TRACE_CD
+        logic st_q = 1'b0;
+        wire  st = dut.GEN_CD.u_cd.u_drive.r_ph == 3'd3;       // P_STATUS
+        always @(posedge clk) begin
+            st_q <= st;
+            if (trace_cd > 0 && st && !st_q) begin
+                trace_cd--;
+                $display("  cd frame %0d: %02h %02h %02h %02h %02h %02h %02h %02h %02h %02h  status %02h",
+                         nframe, dut.GEN_CD.u_cd.u_drive.r_cdb[0], dut.GEN_CD.u_cd.u_drive.r_cdb[1],
+                         dut.GEN_CD.u_cd.u_drive.r_cdb[2], dut.GEN_CD.u_cd.u_drive.r_cdb[3],
+                         dut.GEN_CD.u_cd.u_drive.r_cdb[4], dut.GEN_CD.u_cd.u_drive.r_cdb[5],
+                         dut.GEN_CD.u_cd.u_drive.r_cdb[6], dut.GEN_CD.u_cd.u_drive.r_cdb[7],
+                         dut.GEN_CD.u_cd.u_drive.r_cdb[8], dut.GEN_CD.u_cd.u_drive.r_cdb[9],
+                         dut.GEN_CD.u_cd.w_tdb);
+            end
+            if (trace_cd > 0 && cd_req) begin
+                trace_cd--;
+                $display("  cd frame %0d: image %s %0d", nframe, cd_hdr ? "header" : "sector", cd_lba);
+            end
+        end
+    end
 
     int frames = 300, nframe = 0;
     int at_list [$];
@@ -150,13 +190,14 @@ module tg16_rom_tb #(parameter int CART_BYTES = 1048576);
         void'($value$plusargs("FRAME_OUT=%s", out_prefix));
         if ($value$plusargs("FRAME_AT=%s", s)) parse_list(s, at_list);
         if ($value$plusargs("PAD=%s", s)) parse_pad(s);
+        pad6 = $test$plusargs("PAD6");
         repeat (10) @(posedge clk);
         rst_n = 1'b1;
         while (nframe < frames) begin
             @(posedge frame or negedge frame);
             nframe++;
             foreach (pad_f[i]) if (pad_f[i] == nframe) begin
-                pad = 8'(pad_v[i]); $display("frame %0d: pad %02h", nframe, pad);
+                pad = 12'(pad_v[i]); $display("frame %0d: pad %03h", nframe, pad);
             end
             if (nframe % 60 == 0) $display("frame %0d", nframe);
             if (debug && nframe % 60 == 0)

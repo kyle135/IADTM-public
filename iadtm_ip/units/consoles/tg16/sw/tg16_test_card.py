@@ -6,7 +6,7 @@ Usage: tg16_test_card.py [OUT.hex]       (default: tg16_test_card.hex beside thi
 The program (at $E000, bank $00):
   - maps bank $FF (I/O) at $0000 and bank $F8 (RAM) at $2000, high speed, interrupts off
   - VCE: dot clock /4; color $100 (overscan) red $038, color 0 blue $007, color 1 $1C0
-  - VDC: MWR 32 x 32, HDR 27 (224 dots), VDW 239; every BAT entry $0100 (palette 0,
+  - VDC: MWR 32 x 32, HSR $0402 (the 224 dots centered), HDR 27, VDW 239; every BAT entry $0100 (palette 0,
     tile $100); tile $100 rows: plane 0 = $F0, the others 0 (left half color 1, right
     half color 0); CR = $0080 (background on)
   - then forever: SEL = 1, read the pad's direction bits (bit 0 Up, 1 Right, 2 Down,
@@ -57,6 +57,7 @@ vce_color(0x000, 0x007)
 vce_color(0x001, 0x1C0)
 st(0x05, 0x0000)                              # CR: display off
 st(0x09, 0x0000)                              # MWR: 32 x 32
+st(0x0A, 0x0402)                              # HSR: HSW 2, HDS 4 (two tiles more than at power-on: centered)
 st(0x0B, 27)                                  # HDR: 28 tiles
 st(0x0D, 239)                                 # VDW
 st(0x00, 0x0000)                              # MAWR = 0

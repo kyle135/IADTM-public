@@ -1,0 +1,32 @@
+11 // bank 68 $0000
+12 // bank 68 $1FFF
+22 // bank 7F $0000
+23 // bank 7F $1FFF
+33 // bank 80 $0000
+34 // bank 80 $1FFF
+44 // bank 87 $0000
+45 // bank 87 $1FFF
+78 // bank 67 is the HuCard
+FF // bank 88 open bus
+FF // BRAM locked reads $FF
+66 // BRAM unlocked $000
+67 // BRAM unlocked $7FF
+FF // BRAM past 2 KB reads $FF
+FF // BRAM locked by a $1803 read
+66 // BRAM kept while locked
+66 // BRAM: $1807 bit 7 clear leaves it open
+00 // signature $18C0
+AA // signature $18C1
+55 // signature $18C2
+03 // signature $18C3
+FF // signature $18C4
+AA // signature $18F1
+55 // signature $19C2
+00 // $1800 bus free
+7C // $1802 reads back
+02 // $1803 first read
+00 // $1803 second read
+22 // $180D reads back
+00 // $180D reset
+00 // $180C ADPCM idle
+00 // $1000 bits 7:6

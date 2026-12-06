@@ -14,12 +14,14 @@ TG16_DIRECTORY      := $(abspath $(MAKEFILE_DIRECTORY)/..)
 TG16_TOPS := \
 	tg16_bus_control \
 	tg16_cart \
+	tg16_cd \
 	tg16_clocking \
 	tg16_controller_port \
 	tg16_external_cart \
 	tg16_fpga_top \
 	tg16_hucard_compat \
 	tg16_psg \
+	tg16_syscard \
 	tg16_system \
 	tg16_trace_parity \
 	tg16_vce \
@@ -56,6 +58,8 @@ ALL_VERILOG_HDL_FILES += \
 	$(MEMORY_DIRECTORY)/simple_dual_port_memory/hdl/simple_dual_port_memory.sv \
 	$(MEMORY_DIRECTORY)/true_dual_port_memory/hdl/true_dual_port_memory.sv \
 	$(TG16_HDL_DIRECTORY)/tg16_controller_port.sv \
+	$(TG16_HDL_DIRECTORY)/tg16_cd_drive.sv \
+	$(TG16_HDL_DIRECTORY)/tg16_cd.sv \
 	$(TG16_HDL_DIRECTORY)/tg16_vdc_render.sv \
 	$(TG16_HDL_DIRECTORY)/tg16_vdc.sv \
 	$(TG16_HDL_DIRECTORY)/tg16_vce.sv \
@@ -66,12 +70,15 @@ ALL_VERILOG_HDL_FILES += \
 ALL_VERILOG_HVL_FILES += \
 	$(TG16_HVL_DIRECTORY)/tg16_bus_control_tb.sv \
 	$(TG16_HVL_DIRECTORY)/tg16_cart_tb.sv \
+	$(TG16_HVL_DIRECTORY)/tg16_cd_disc_model.sv \
+	$(TG16_HVL_DIRECTORY)/tg16_cd_tb.sv \
 	$(TG16_HVL_DIRECTORY)/tg16_clocking_tb.sv \
 	$(TG16_HVL_DIRECTORY)/tg16_controller_port_tb.sv \
 	$(TG16_HVL_DIRECTORY)/tg16_external_cart_tb.sv \
 	$(TG16_HVL_DIRECTORY)/tg16_fpga_top_tb.sv \
 	$(TG16_HVL_DIRECTORY)/tg16_hucard_compat_tb.sv \
 	$(TG16_HVL_DIRECTORY)/tg16_psg_tb.sv \
+	$(TG16_HVL_DIRECTORY)/tg16_syscard_tb.sv \
 	$(TG16_HVL_DIRECTORY)/tg16_system_tb.sv \
 	$(TG16_HVL_DIRECTORY)/tg16_trace_parity_tb.sv \
 	$(TG16_HVL_DIRECTORY)/tg16_vce_tb.sv \
