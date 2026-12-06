@@ -28,6 +28,11 @@
 //                    left output (port B's channel 5) and the right (port A's channel 1)
 //                    are each nonzero in at least 300 samples, and both are 0 again
 //                    before the test ends; the FM output is 0 in every other test
+//    g3_mix          ng_snd_mix's output (Gate 8) one clock after each FM sample equals
+//                    its rule applied to ng's FM, ADPCM-A and ADPCM-B outputs and to the
+//                    SSG over exactly 36 SSG clocks since the previous sample; 0 in tests
+//                    1-7; nonzero for the length of test 8's tone (36 SSG clocks a
+//                    sample, less 2) and in at least 100 samples of each of tests 9-11
 //    g3_pass_pc      tests 1-13 in order, the Z80 never reports a failure, and the
 //                    68000 fetches PASS_PC
 //  plus the program's own tests (names in TEST_NAME). Failures accumulate; a nonzero
@@ -94,14 +99,22 @@ module ng_gate3_tb;
     logic [23:0] vromb_adr;
     logic [ 7:0] vromb_dat;
     logic        ym_tick;
+    logic        snd_tick;
+    logic signed [15:0] snd_l, snd_r;
 
     always #20.69 clk = ~clk;
+
+    // P ROM port: acknowledge one clock after each request, the registered read of
+    // ng_rom_model, which keeps the bus timing of Gates 1-6.
+    logic        prom_req, prom_ack = 1'b0;
+    always @(posedge clk) prom_ack <= prom_req;
 
     ng dut (
         .i_clk         ( clk      ), .i_rst_n       ( rst_n    ),
         .o_ce_ym       (          ), .o_ce_pix      (          ), .o_ce_z80 (        ),
         .i_romwait     ( 1'b0     ), .i_pwait       ( 2'd0     ),
         .o_prom_rd     ( prom_rd  ), .o_prom_adr    ( prom_adr ), .i_prom_dat ( prom_dat ),
+        .o_prom_req    ( prom_req ), .i_prom_ack    ( prom_ack ),
         .o_pbank_wr    (          ),
         .o_srom_rd     ( srom_rd  ), .o_srom_adr    ( srom_adr ), .i_srom_dat ( srom_dat ),
         .o_dev_sel     ( dev_sel  ), .o_dev_rd      ( dev_rd   ), .o_dev_wr   ( dev_wr   ),
@@ -116,6 +129,7 @@ module ng_gate3_tb;
         .o_snd_adpcmb_tick ( b_tick ), .o_snd_adpcmb_l ( b_l ), .o_snd_adpcmb_r ( b_r ),
         .o_vromb_rd ( vromb_rd ), .o_vromb_adr ( vromb_adr ), .i_vromb_dat ( vromb_dat ),
         .o_snd_fm_tick ( fm_tick ), .o_snd_fm_l ( fm_l ), .o_snd_fm_r ( fm_r ),
+        .o_snd_tick ( snd_tick ), .o_snd_l ( snd_l ), .o_snd_r ( snd_r ),
         .o_mon_line    (          ), .o_mon_hcnt    (          ), .o_mon_frame_start (  ),
         .o_mon_lspc_vblank (      ), .o_mon_lspc_timer (       ), .o_mon_auto_anim (    ),
         .i_mcard_dat   ( stub_dat(R_MCARD, dev_adr) ),
@@ -129,6 +143,7 @@ module ng_gate3_tb;
         .o_mon_uds_n   ( uds_n    ), .o_mon_lds_n   ( lds_n    ),
         .o_mon_adr     ( adr      ), .o_mon_fc      ( fc       ), .o_mon_dat ( dat ),
         .o_mon_dtack_n (          ), .o_mon_region  (          ),
+        .o_mon_pbank   (          ),
         .o_mon_bios_vec(          ), .o_mon_ipl_n   (          ), .o_mon_irq_pend (      ),
         .o_mon_rst_n   (          ), .o_mon_wdog_fired (       ),
         .o_mon_snd_cmd_wr ( snd_cmd_wr ), .o_mon_snd_cmd ( snd_cmd ),
@@ -412,6 +427,58 @@ module ng_gate3_tb;
     end : FM_MONITOR
 
     //-----------------------------------------------------------------------------------
+    // Mix: the rule of hdl/ng_snd_mix.sv's header, written again here, on ng's own
+    // outputs; the SSG window is every SSG tick since the previous FM tick, one in the
+    // FM tick's clock included
+    //-----------------------------------------------------------------------------------
+    int          mix_sum = 0, mix_n = 0, n_mix = 0, n_mix_win_bad = 0, n_mix_bad = 0;
+    int          n_mix_nz [LAST_TEST+1];
+    bit          mix_first = 1'b1, mix_due = 1'b0;
+    int          mix_want_l, mix_want_r;
+
+    function automatic int clamp16(input int v);
+        return (v > 32767) ? 32767 : ((v < -32768) ? -32768 : v);
+    endfunction
+
+    function automatic int mix_rule(input int fm, input int a, input int b, input int s);
+        return clamp16(clamp16(fm + (a >>> 1) + (b >>> 1)) + int'((longint'(s) * 4161) >>> 17));
+    endfunction
+
+    initial for (int i = 0; i <= LAST_TEST; i++) n_mix_nz[i] = 0;
+
+    always @(negedge clk) begin : MIX_MONITOR
+        if (rst_n) begin
+            check(snd_tick == mix_due, "g3_mix", $sformatf("o_snd_tick %b, FM tick a clock ago %b",
+                                                          snd_tick, mix_due));
+            if (snd_tick && mix_due) begin
+                n_mix++;
+                if (int'(snd_l) != mix_want_l || int'(snd_r) != mix_want_r) begin
+                    n_mix_bad++;
+                    if (n_mix_bad <= 10) check(0, "g3_mix", $sformatf("mix %0d / %0d, want %0d / %0d",
+                                                                      snd_l, snd_r, mix_want_l, mix_want_r));
+                end
+                if (snd_l != 0 || snd_r != 0) n_mix_nz[test_id]++;
+            end
+            if (ssg_tick) begin
+                mix_sum += int'(ssg_out);
+                mix_n++;
+            end
+            mix_due = fm_tick;
+            if (fm_tick) begin
+                if (!mix_first && mix_n != 36) begin
+                    n_mix_win_bad++;
+                    if (n_mix_win_bad <= 5) check(0, "g3_mix", $sformatf("%0d SSG ticks in a window", mix_n));
+                end
+                mix_want_l = mix_rule(int'(fm_l), int'(a_l), int'(b_l), mix_sum);
+                mix_want_r = mix_rule(int'(fm_r), int'(a_r), int'(b_r), mix_sum);
+                mix_first  = 1'b0;
+                mix_sum    = 0;
+                mix_n      = 0;
+            end
+        end
+    end : MIX_MONITOR
+
+    //-----------------------------------------------------------------------------------
     // 68000 monitor: one record per /AS assertion
     //-----------------------------------------------------------------------------------
     int          len = 0;
@@ -499,8 +566,20 @@ module ng_gate3_tb;
         check(n_fm_l_nz >= 300 && n_fm_r_nz >= 300, "g3_fm", "FM output missing on a side");
         check(n_ssg_toggle >= 20 && n_ssg_odd <= 2, "g3_ssg",
               $sformatf("%0d toggles 8 SSG clocks apart, %0d others", n_ssg_toggle, n_ssg_odd));
+        $display("[ng_gate3_tb] check g3_mix: %0d samples, %0d differ; nonzero in tests 8-11: %0d %0d %0d %0d",
+                 n_mix, n_mix_bad, n_mix_nz[TEST_SSG], n_mix_nz[TEST_ADPCMA], n_mix_nz[TEST_ADPCMB],
+                 n_mix_nz[TEST_FM]);
+        for (int i = 1; i < TEST_SSG; i++)
+            check(n_mix_nz[i] == 0, "g3_mix", $sformatf("%0d nonzero samples in test %0d", n_mix_nz[i], i));
+        // Test 8's tone lasts n_ssg_toggle half periods of 8 SSG clocks, 36 to a sample.
+        check(n_mix_nz[TEST_SSG] >= n_ssg_toggle * 8 / 36 - 2, "g3_mix",
+              $sformatf("%0d nonzero samples in test 8 for a tone of %0d SSG clocks",
+                        n_mix_nz[TEST_SSG], n_ssg_toggle * 8));
+        for (int i = TEST_ADPCMA; i <= TEST_FM; i++)
+            check(n_mix_nz[i] >= 100, "g3_mix", $sformatf("%0d nonzero samples in test %0d", n_mix_nz[i], i));
+        check(n_mix > 1000, "g3_mix", "too few mixed samples");
         if (failures != 0) $fatal(1, "[ng_gate3_tb] FAIL: %0d check(s) failed", failures);
-        $display("[ng_gate3_tb] PASS: g3_mrom, g3_zram, g3_banks, g3_latches, g3_nmi, g3_irq, g3_ssg, g3_adpcma, g3_adpcmb, g3_fm, g3_pass_pc, rom tests 1-12");
+        $display("[ng_gate3_tb] PASS: g3_mrom, g3_zram, g3_banks, g3_latches, g3_nmi, g3_irq, g3_ssg, g3_adpcma, g3_adpcmb, g3_fm, g3_mix, g3_pass_pc, rom tests 1-12");
         $finish;
     end : RUN
 

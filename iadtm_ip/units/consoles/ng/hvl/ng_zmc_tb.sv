@@ -92,6 +92,12 @@ module ng_zmc_tb;
         end
     endtask
 
+    // Questa 2021.1 with +acc can give X/Z bits for a size cast applied straight to
+    // $urandom (or $urandom_range); a cast of this wrapper's result is safe.
+    function automatic logic [31:0] urand();
+        return $urandom;
+    endfunction
+
     task automatic model_reset;
         m_bank = '{'h1E, 'h0E, 'h06, 'h02};
         m_cmd = 0; m_reply = 0; m_en = 0; m_pend = 0;
@@ -233,7 +239,7 @@ module ng_zmc_tb;
         for (int z = 0; z < 65536; z++) begin
             if (z % 1024 == 0)
                 for (int w = 0; w < 4; w++)
-                    io_rd({8'($urandom), 6'b0000_10, 2'(w)}, 2, "zmc_map");
+                    io_rd({8'(urand()), 6'b0000_10, 2'(w)}, 2, "zmc_map");
             mem_rd(16'(z), "zmc_map");
         end
         $display("[ng_zmc_tb] check zmc_map: %0d reads", n_map);
@@ -241,13 +247,13 @@ module ng_zmc_tb;
         // zmc_bank: every port low byte, random high byte, then a check read per window.
         phase = "zmc_bank";
         for (int p = 0; p < 256; p++) begin
-            io_rd({8'($urandom), 8'(p)}, 3, "zmc_bank");
+            io_rd({8'(urand()), 8'(p)}, 3, "zmc_bank");
             mem_rd(16'hF7FF, "zmc_bank"); mem_rd(16'hEFFF, "zmc_bank");
             mem_rd(16'hDFFF, "zmc_bank"); mem_rd(16'hBFFF, "zmc_bank");
         end
         for (int k = 0; k < 64; k++) begin   // writes to bank ports and memory reads at $xx08
-            io_wr({8'($urandom), 4'($urandom), 2'b10, 2'($urandom)}, 8'($urandom), 3);
-            mem_rd({8'($urandom), 8'h08}, "zmc_bank");
+            io_wr({8'(urand()), 4'(urand()), 2'b10, 2'(urand())}, 8'(urand()), 3);
+            mem_rd({8'(urand()), 8'h08}, "zmc_bank");
         end
         $display("[ng_zmc_tb] check zmc_bank: %0d bank selects", n_bank);
 
@@ -256,16 +262,16 @@ module ng_zmc_tb;
         command(8'h96);
         for (int p = 0; p < 256; p++) begin
             if (p == 0) command(8'(p + 1));
-            io_rd({8'($urandom), 8'(p)}, $urandom_range(2, 8), "zmc_io_read");
+            io_rd({8'(urand()), 8'(p)}, $urandom_range(2, 8), "zmc_io_read");
         end
         phase = "zmc_strobes";
         for (int k = 0; k < 400; k++) begin
-            a = 16'($urandom);
+            a = 16'(urand());
             if (k % 4 == 0) a[7:2] = 6'b000001;
             if (a[7:0] == 8'h08 || a[7:0] == 8'h18 || a[7:0] == 8'h00 || a[7:0] == 8'h0C)
                 a[7:0] = 8'h55;
-            io_wr(a, 8'($urandom), $urandom_range(2, 12));
-            mem_wr(16'($urandom) | ((k % 2) ? 16'hF800 : 16'h0000), 8'($urandom),
+            io_wr(a, 8'(urand()), $urandom_range(2, 12));
+            mem_wr(16'(urand()) | ((k % 2) ? 16'hF800 : 16'h0000), 8'(urand()),
                    $urandom_range(2, 12));
         end
         check(n_ym_wr >= 100 && n_ram_wr >= 150, "zmc_strobes", "too few write pulses");

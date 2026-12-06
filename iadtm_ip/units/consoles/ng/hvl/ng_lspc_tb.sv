@@ -49,14 +49,14 @@ module ng_lspc_tb;
         .i_sel ( sel && !use_p ), .i_wr ( wr ), .i_adr ( adr ), .i_dat ( wdat ), .o_dat ( rdat_n ),
         .o_irq_vblank ( vb_n ), .o_irq_timer ( ti_n ), .o_timer_event ( te_n ),
         .o_line ( line_n ), .o_hcnt ( h_n ), .o_frame_start ( fs_n ), .o_pal_mode ( pm_n ),
-        .o_auto_anim ( aa_n ), .o_auto_anim_off ( ao_n ));
+        .o_auto_anim ( aa_n ), .o_auto_anim_off ( ao_n ), .i_vr_adr ( 16'd0 ), .o_vr_dat ( ));
 
     ng_lspc dut_p (
         .i_clk ( clk ), .i_rst_n ( rst_n ), .i_ce_pix ( ce_pix ), .i_pal ( 1'b1 ),
         .i_sel ( sel && use_p ), .i_wr ( wr ), .i_adr ( adr ), .i_dat ( wdat ), .o_dat ( rdat_p ),
         .o_irq_vblank ( vb_p ), .o_irq_timer ( ti_p ), .o_timer_event ( te_p ),
         .o_line ( line_p ), .o_hcnt ( h_p ), .o_frame_start ( fs_p ), .o_pal_mode ( pm_p ),
-        .o_auto_anim ( aa_p ), .o_auto_anim_off ( ao_p ));
+        .o_auto_anim ( aa_p ), .o_auto_anim_off ( ao_p ), .i_vr_adr ( 16'd0 ), .o_vr_dat ( ));
 
     //-----------------------------------------------------------------------------------
     // Pixel enable and the bench's own raster count
@@ -72,6 +72,12 @@ module ng_lspc_tb;
             if (failures < 40) $display("[ng_lspc_tb] FAIL %s: %s (t=%0t)", name, msg, $time);
         end
     endtask
+
+    // Questa 2021.1 with +acc can give X/Z bits for a size cast applied straight to
+    // $urandom (or $urandom_range); a cast of this wrapper's result is safe.
+    function automatic logic [31:0] urand();
+        return $urandom;
+    endfunction
 
     always @(negedge clk) begin : CE_GEN
         ce_pix = rst_n && (ph == 0);
@@ -208,14 +214,14 @@ module ng_lspc_tb;
                     1: v_setmod(16'h0001);
                     2: v_setmod(16'h0020);
                     3: v_setmod(16'hFFFF);
-                    default: v_setmod(16'($urandom));
+                    default: v_setmod(16'(urand()));
                 endcase
-                a = 16'($urandom);
+                a = 16'(urand());
                 if ((k / 50) % 2) a[15] = 1'b1;
                 v_setadr(a);
                 v_check(3'd0, "lspc_vram");
             end
-            d = 16'($urandom);
+            d = 16'(urand());
             v_write(d);
             if (k % 3 == 0) begin
                 v_check(3'd1, "lspc_vram");
@@ -223,10 +229,10 @@ module ng_lspc_tb;
             end
         end
         for (int k = 0; k < 4000; k++) begin       // read back everything written
-            a = 16'($urandom);
+            a = 16'(urand());
             if (k % 2) a[15] = 1'b1;
             v_setadr(a);
-            v_check(3'($urandom_range(0, 1)), "lspc_vram");
+            v_check($urandom_range(0, 1), "lspc_vram");
         end
         v_setadr(16'h8123); v_setmod(16'h0000); v_write(16'hA5A5);
         v_setadr(16'h8923); v_check(3'd0, "lspc_vram");       // fast VRAM mirror
@@ -260,7 +266,7 @@ module ng_lspc_tb;
         phase = "lspc_mode_read";
         for (int k = 0; k < 200; k++) begin
             use_p = k % 2;
-            reg_rd(3'($urandom_range(0, 1) ? 3 : 7));
+            reg_rd($urandom_range(0, 1) ? 3'd3 : 3'd7);
             begin
                 logic [8:0] ln; logic [2:0] an;
                 ln = use_p ? line_p : line_n; an = use_p ? aa_p : aa_n;

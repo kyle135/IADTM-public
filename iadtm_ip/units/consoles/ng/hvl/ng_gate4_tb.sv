@@ -68,11 +68,17 @@ module ng_gate4_tb;
 
     always #20.69 clk = ~clk;
 
+    // P ROM port: acknowledge one clock after each request, the registered read of
+    // ng_rom_model, which keeps the bus timing of Gates 1-6.
+    logic        prom_req, prom_ack = 1'b0;
+    always @(posedge clk) prom_ack <= prom_req;
+
     ng dut (
         .i_clk         ( clk      ), .i_rst_n       ( rst_n    ),
         .o_ce_ym       (          ), .o_ce_pix      (          ), .o_ce_z80 (        ),
         .i_romwait     ( 1'b0     ), .i_pwait       ( 2'd0     ),
         .o_prom_rd     ( prom_rd  ), .o_prom_adr    ( prom_adr ), .i_prom_dat ( prom_dat ),
+        .o_prom_req    ( prom_req ), .i_prom_ack    ( prom_ack ),
         .o_pbank_wr    (          ),
         .o_srom_rd     ( srom_rd  ), .o_srom_adr    ( srom_adr ), .i_srom_dat ( srom_dat ),
         .o_dev_sel     ( dev_sel  ), .o_dev_rd      ( dev_rd   ), .o_dev_wr   ( dev_wr   ),
@@ -92,12 +98,14 @@ module ng_gate4_tb;
         .o_vrom_rd ( ), .o_vrom_adr ( ), .i_vrom_dat ( 8'h00 ),
         .o_snd_adpcmb_tick ( ), .o_snd_adpcmb_l ( ), .o_snd_adpcmb_r ( ),
         .o_snd_fm_tick ( ), .o_snd_fm_l ( ), .o_snd_fm_r ( ),
+        .o_snd_tick ( ), .o_snd_l ( ), .o_snd_r ( ),
         .o_vromb_rd ( ), .o_vromb_adr ( ), .i_vromb_dat ( 8'h00 ),
         .i_irq_vblank  ( 1'b0     ), .i_irq_timer   ( 1'b0     ),
         .o_mon_as_n    ( as_n     ), .o_mon_rd_wr_n ( rd_wr_n  ),
         .o_mon_uds_n   ( uds_n    ), .o_mon_lds_n   ( lds_n    ),
         .o_mon_adr     ( adr      ), .o_mon_fc      ( fc       ), .o_mon_dat ( dat ),
         .o_mon_dtack_n (          ), .o_mon_region  (          ),
+        .o_mon_pbank   (          ),
         .o_mon_bios_vec(          ), .o_mon_ipl_n   (          ), .o_mon_irq_pend ( irq_pend ),
         .o_mon_rst_n   (          ), .o_mon_wdog_fired (       ),
         .o_mon_line    ( line     ), .o_mon_hcnt    ( hcnt     ), .o_mon_frame_start ( frame_start ),

@@ -44,18 +44,24 @@ NEO-PVC).
 ## Quick Start
 
 Run the benches. This assembles the 68000 programs `sw/ng_gate1.s`, `sw/ng_gate2.s`
-`sw/ng_gate3.s` and `sw/ng_gate4.s` with the `mot_68000` vasm, and the Z80 programs
+`sw/ng_gate3.s`, `sw/ng_gate4.s`, `sw/ng_gate5.s` and `sw/ng_gate7.s` with the `mot_68000` vasm, and the Z80 programs
 `sw/ng_gate3_z80.s` and `sw/ng_idle_z80.s` with SDCC's `sdasz80`, into `sw/out/`. It
-then builds and runs all 18 benches with Verilator: the system benches `ng_tb`
-(Gate 1), `ng_gate2_tb`, `ng_gate3_tb`, `ng_gate4_tb` and `ng_gate5_tb`, and the unit
+then builds and runs all 20 benches, with Questa (`make questa_all`, the default) or
+Verilator (`make verilator_all`): the system benches `ng_tb`
+(Gate 1), `ng_gate2_tb`, `ng_gate3_tb`, `ng_gate4_tb`, `ng_gate5_tb` and `ng_gate7_tb`, and the unit
 benches `ng_clkgen_tb`, `ng_cpu_map_tb`, `ng_io_tb`, `ng_irq_tb`, `ng_watchdog_tb`,
 `ng_zmc_tb`, `ng_ym2610_tb`, `ng_ssg_tb`, `ng_adpcma_tb`, `ng_adpcmb_tb`, `ng_fm_tb`,
-`ng_lspc_tb` and `ng_palette_tb`. Builds use one C++ job unless `VERILATOR_BUILD_JOBS`
+`ng_snd_mix_tb`, `ng_lspc_tb` and `ng_palette_tb`. Builds use one C++ job unless `VERILATOR_BUILD_JOBS`
 says otherwise; the first 17 took 531 s from clean on 2026-11-24, and `ng_fm_tb` adds
-about 22 s of simulation.
-`sw/ng_gate5_gen.py`, `sw/ng_ssg_gen.py`, `sw/ng_adpcma_gen.py`, `sw/ng_adpcmb_gen.py`
-and `sw/ng_fm_gen.py` write the Gate 5 pictures and data and the SSG, ADPCM-A, ADPCM-B
-and FM references into `sw/out/` first.
+about 22 s of simulation; on 2026-12-06 a rebuild of all 19 after a bench change
+took 237 s. `make questa_all` (Questa 2021.1) compiles once and runs the 20 benches in
+371 s from clean on 2026-12-06, the longest `ng_gate4_tb` at 62 s. With `tools.mk`'s
+`-voptargs=+acc`, Questa 2021.1 can give X and Z bits for a size cast applied straight to
+`$urandom` or `$urandom_range` (`8'($urandom)`) inside a task or as an argument, so the
+benches cast a wrapper, `urand()`, or use `$urandom_range` uncast.
+`sw/ng_gate5_gen.py`, `sw/ng_ssg_gen.py`, `sw/ng_adpcma_gen.py`, `sw/ng_adpcmb_gen.py`,
+`sw/ng_fm_gen.py` and `sw/ng_snd_mix_gen.py` write the Gate 5 pictures and data and the
+SSG, ADPCM-A, ADPCM-B, FM and mix references into `sw/out/` first.
 
 `make fm_ref_check YMFM=<dir>` compares `ng_fm` with
 [ymfm](https://github.com/aaronsgiles/ymfm) (BSD-3-Clause, not stored here; `<dir>` is
@@ -64,11 +70,19 @@ script with `sw/ng_fm_gen.py`, plays it on ymfm's OPNA engine through
 `sw/ng_fm_ref.cpp`, checks that the Python model's samples equal ymfm's, and runs
 `ng_fm_tb` against ymfm's samples. It compiles and runs that third-party source.
 
+`make bios_boot_check NGDEVKIT=<dir>` boots ngdevkit's open BIOS, `nullbios` (LGPL-3.0,
+not stored here; `<dir>` is an ngdevkit tree with `nullbios/rom/aes-bios.bin` built, see
+Software Setup), in `ng_boot_tb` with `sw/ng_boot_cart.s` as the cartridge, in Questa.
+It byte-swaps the image into `sw/out/nullbios/`, which git ignores. It took 30 s on
+2026-12-06. It is not one of the 20 benches, as it needs the outside image.
+
 ```bash
 cd iadtm_ip/units/consoles/ng
-make verilator_all                          # all 18 benches; each prints PASS
+make questa_all                             # all 20 benches in Questa; each prints PASS
+make verilator_all                          # the same 20 benches in Verilator
 make sw                                     # only assemble the test ROMs
 make fm_ref_check YMFM=<ymfm checkout>      # ng_fm against ymfm, three seeds
+make bios_boot_check NGDEVKIT=<ngdevkit>    # nullbios boots a test cartridge (Questa)
 ./obj_dir_ng/Vng_tb +SROM=<words.hex> +PROM=<words.hex> +MROM=<bytes.hex>  # other images
 ```
 
@@ -118,6 +132,8 @@ make regression                             # must pass before Gate 1 starts
 | `hdl/ng_adpcma.sv` | `ng_adpcma` | YM2610 ADPCM-A: six channels of 4-bit ADPCM from the V ROM at 18.5 kHz, key on and off, levels, pan, end flags | 8 |
 | `hdl/ng_adpcmb.sv` | `ng_adpcmb` | YM2610 ADPCM-B: one channel of delta-T ADPCM from its own ROM port at a Delta-N rate, repeat, level, pan, end flag | 8 |
 | `hdl/ng_fm.sv`, `hdl/ng_fm_tables.svh` | `ng_fm` | YM2610 FM: four channels of four operators, eight algorithms, feedback, the envelope generator with SSG-EG, the LFO, multi-frequency and CSM; one operator at a time, 154 master clocks a sample. The log-sine and exponent tables are generated from their formulas | 8 |
+| `hdl/ng_snd_mix.sv` | `ng_snd_mix` | The board's mix: FM, ADPCM-A and ADPCM-B clamped to 16 bits as on the chip, then the SSG averaged to the FM rate, to signed 16-bit stereo at 55.5 kHz | 8 |
+| `hdl/ng_cart.sv` | `ng_cart` | Cartridge side of the 68000 bus: the P ROM bank latch (`$2FFFF0-$2FFFFF`, D2-D0) and a request and acknowledge P ROM port that holds `/DTACK` until the word arrives | 7 |
 | `hdl/ng_vout.sv` | `ng_vout` | Backdrop and fix pixels through the palette to 8-bit RGB, shadow, syncs and active picture | 5 |
 | `hvl/ng_rom_model.sv` | `ng_rom_model` | Behavioral ROM of 16-bit words or bytes (the M ROM, since Gate 3): `$readmemh` image over a pattern, registered read | 1 |
 | `hvl/ng_map_ref.svh` | (include) | Reference decode of the memory map table, shared by the benches | 1 |
@@ -137,10 +153,15 @@ make regression                             # must pass before Gate 1 starts
 | `hvl/ng_gate4_tb.sv` | `ng_gate4_tb` | System bench: VRAM and palette models from the 68000's bus, the raster and interrupts timed in master clocks | 4 |
 | `sw/ng_gate4.s` | | Self-written system ROM: VRAM by modulo, the line counter over a frame, V-blank and timer interrupts, auto-animation, palette banks | 4 |
 | `hvl/ng_gate5_tb.sv` | `ng_gate5_tb` | System bench: two frames captured from the video outputs and compared pixel for pixel; the syncs checked frame by frame | 5 |
+| `hvl/ng_gate7_tb.sv` | `ng_gate7_tb` | System bench: a 16 MiB P ROM computed from the address, answering each request after 1-16 clocks with ROMWAIT and PWAIT on; requests, banked addresses, `/DTACK` and data checked every cycle | 7 |
+| `sw/ng_gate7.s` | | Self-written system ROM: the window after reset, every bank, byte and word latch writes, ignored writes, long, MOVEM and byte reads, the fixed MiB | 7 |
+| `hvl/ng_boot_tb.sv` | `ng_boot_tb` | System bench for `make bios_boot_check`: an outside BIOS image (`+SROM`) boots the cartridge (`+PROM`), answered after 1-4 clocks; the reset fetch, the vector switch, the USER calls, the VBlank interrupts and every P ROM read checked | 7 |
+| `sw/ng_boot_cart.s` | | Self-written cartridge P ROM: vectors, header and USER; checks SystemInit and Game entry, takes three VBlank interrupts through SYSTEM_IO, and checks FIX_CLEAR and LSP_1ST in VRAM | 7 |
 | `hvl/ng_ssg_tb.sv`, `sw/ng_ssg_gen.py` | | SSG unit bench, and the generator of its register-write script and of every expected sample, from its own model | 8 |
 | `hvl/ng_adpcma_tb.sv`, `sw/ng_adpcma_gen.py` | | ADPCM-A unit bench, and the generator of its V ROM, register-write script and every expected sample, from its own model | 8 |
 | `hvl/ng_adpcmb_tb.sv`, `sw/ng_adpcmb_gen.py` | | ADPCM-B unit bench, and the generator of its ROM, register-write script and every expected sample, from its own model | 8 |
 | `hvl/ng_fm_tb.sv`, `sw/ng_fm_gen.py` | | FM unit bench, and the generator of its event script and every expected sample, from its own model | 8 |
+| `hvl/ng_snd_mix_tb.sv`, `sw/ng_snd_mix_gen.py` | | Mix unit bench, and the generator of its source events and every expected sample, from its own model | 8 |
 | `sw/ng_fm_ref.cpp`, `sw/ng_fm_tables.py` | | `make fm_ref_check`'s harness, which plays the FM script on ymfm; the generator of `hdl/ng_fm_tables.svh` | 8 |
 | `sw/ng_gate5.s`, `sw/ng_gate5_gen.py` | | Self-written system ROM that loads a text screen; the generator of its tables, the S ROM (a 5 x 7 font and pattern tiles) and the expected pictures, with its own fix layer decoder | 5 |
 | `inc/ng_filelist.mk`, `Makefile` | | File list (with the `mot_68000` and memory sources) and the unit flow | 1 |
@@ -149,10 +170,9 @@ make regression                             # must pass before Gate 1 starts
 
 | Module | Replaces | Gate |
 | --- | --- | --- |
-| `ng_ym2610.sv` | The mix of SSG, ADPCM-A, ADPCM-B and FM to stereo | 8 |
 | `ng_sprite.sv` | Line sprite list, shrink, tile fetch | 6 |
 | `ng_linebuf.sv` | Line buffers (NEO-B1) | 6 |
-| `ng_cart.sv` | ROM request ports and P ROM bank latch | 7 |
+| `ng_cart.sv` | Request and acknowledge ports for the S, M and V ROMs (the C ROM with Gate 6) | 7 |
 
 ## Proposed Top Module
 
@@ -253,8 +273,10 @@ this; each is checked by both benches:
   not ROMWAIT. The other system latches stay with `ng_io`.
 - **ROMWAIT and PWAIT** are input pins of `ng` (1 bit, 2 bits), as the cartridge drives
   them. ROMWAIT applies to reads and writes of `$000000-$0FFFFF` outside the BIOS vectors.
-- **P ROM window.** Until `ng_cart` (Gate 7), `$200000-$2FFFFF` reads P ROM bytes
-  `$100000-$1FFFFF`, and a write gives the `o_pbank_wr` strobe and nothing else.
+- **P ROM window.** Until `ng_cart` (Gate 7), `$200000-$2FFFFF` read P ROM bytes
+  `$100000-$1FFFFF`, and a write gave the `o_pbank_wr` strobe and nothing else. Since
+  Gate 7 the window is banked (see the Gate 7 decisions); after reset it still shows
+  `$100000-$1FFFFF`.
 - **`$10F300` up** is a software convention for the system ROM. The hardware treats it as
   ordinary RAM, and so does `ng`.
 - **Wait states.** One `i_clk` is one bus state, so `/DTACK` asserts after `/AS` has been
@@ -370,6 +392,44 @@ sends a command. Port mirrors follow MAME's map. Where the sources leave a choic
   reloads N and sets the flag if enabled; `/IRQ` is low while either flag is set. The
   prescalers run freely, so a period started by a load is up to one count short.
 
+### Gate 7 cartridge decisions
+
+`ng_cart` sits between `ng_cpu_map` and the cartridge's P ROM. Its first step
+(2026-12-06) is the 68000 side; the S, M, V and C ROM ports follow. Where the sources
+leave a choice, it does this:
+
+- **Bank latch.** A standard cartridge, as MAME's `write_banksel` has it: a write
+  anywhere in `$2FFFF0-$2FFFFF` loads D2-D0, so `$200000-$2FFFFF` shows P ROM MiB bank
+  + 1 (bytes (bank + 1) x `$100000` up); `$000000-$0FFFFF` stays on MiB 0. Reset clears
+  the latch. A byte write works on either lane, as the 68000 puts its byte on both
+  halves; D7-D3 are ignored. Writes elsewhere in the window do nothing (no protection
+  chip). MAME falls back to bank 0 for a bank past the end of a smaller ROM; `ng_cart`
+  leaves that to the memory behind the port.
+- **Request and acknowledge.** `o_prom_req` pulses in the first state of each P ROM
+  read cycle with the banked word address on `o_prom_adr`; the cartridge answers with
+  a one-clock `i_prom_ack` and the word, at least one clock later. `ng_cpu_map` holds
+  `/DTACK` until both the wait states (ROMWAIT, PWAIT) and the acknowledge are in, so
+  a slow memory adds 68000 wait states. An acknowledge one clock after the request
+  gives Gates 1-6's timing exactly; the system benches answer that way. Writes to the
+  P ROM regions make no request. `o_prom_rd` stays as a monitor of the read cycle.
+- **`REG_BRDFIX` / `REG_CRTFIX`.** On an MVS, system latch bit 5 switches between the
+  board's SFIX and SM1 and the cartridge's S and M ROMs. An AES has neither: MAME's AES
+  always takes the cartridge's fix tiles and Z80 program. So `ng`, an AES, stores the
+  bit (on `o_sys_latch`) and nothing reads it.
+- **BIOS boot (2026-12-06).** The open BIOS is ngdevkit's `nullbios`, AES build
+  (`aes-bios.bin`), built outside the repository and loaded only as a bench image by
+  `make bios_boot_check`, as `fm_ref_check` uses ymfm. Its words are byte-swapped, as
+  BIOS dumps are; the target swaps them back. `nullbios` boots simply: it calls USER
+  (`$122`) with request 0 and its own vectors, writes `REG_SWPROM` and `REG_CRTFIX`,
+  unmasks the interrupts and calls USER with request 2 in demo mode. It does not check
+  the cartridge header or security code, talk to the Z80, or draw a logo, so this boot
+  covers less than a commercial BIOS's would. The cartridge is self-written
+  (`sw/ng_boot_cart.s`), not an ngdevkit example: the examples need the S, M and C ROM
+  ports and Gate 6's sprites to display, which the gate's success criterion asks for.
+- **`nullbios` on an AES.** Its SYSTEM_IO reads and writes backup RAM (`$D00000` up)
+  even in the AES build. In `ng` that is unmapped space (reads `$FFFF`, writes
+  ignored), so its coin logic sees no coins and nothing breaks.
+
 ## LSPC/VGA Integration Plan
 
 The hardware the plan targets:
@@ -483,7 +543,8 @@ and `/IRQ` (see the Z80 decisions above).
 
 ### Phase 2 (sound) - Gate 8
 
-SSG, then ADPCM-A, ADPCM-B and FM, each verified before the next. The SSG is done:
+SSG, then ADPCM-A, ADPCM-B and FM, each verified before the next, then the mix. The
+SSG is done:
 `ng_ssg`, inside `ng_ym2610`, takes the port A writes to `$00-$0F` and puts the sum of
 its three channels on `ng`'s `o_snd_ssg`, a new sample at every SSG clock
 (`o_snd_ssg_tick`). Where the sources leave a choice, it does this:
@@ -584,9 +645,40 @@ and the die, and its header gives every rule; in short:
 `sw/ng_fm_gen.py`'s model is written from the same rules; `make fm_ref_check` shows
 that model, and `ng_fm`, equal ymfm sample for sample.
 
+The mix is done: `ng_snd_mix`, in `ng` beside `ng_ym2610` (the SSG leaves the real chip
+as an analog pin and the board mixes it), gives `o_snd_l` and `o_snd_r`, signed 16
+bits, one clock after each FM sample (`o_snd_tick`, 55.5 kHz). The per-source outputs
+stay on `ng`. Per side:
+
+```
+chip = clamp16(fm + (adpcma >>> 1) + (adpcmb >>> 1))
+out  = clamp16(chip + (S x 4161) >> 17)
+```
+
+where S is the sum of the SSG output at every SSG clock since the previous FM sample,
+a tick in that sample's clock included: 36 of them, as 144 / 4. The levels come from
+ymfm's `ym2610` and MAME's `neogeo_stereo` (both read 2026-12-06), with no code taken
+from either:
+
+- **Chip.** ymfm adds the ADPCM to the FM and clamps to 16 bits. Its FM is `ng_fm`'s
+  scale; its ADPCM-B is exactly half of `ng_adpcmb`'s (level / 512 against / 256), and
+  its ADPCM-A at full volume is 15/32 of the accumulator x 16 against `ng_adpcma`'s 1,
+  so the >>> 1 leaves ADPCM-A 0.56 dB louder than ymfm's.
+- **SSG.** ymfm averages the SSG to the FM rate and gives it as a third, mono output
+  of 2/3 of its channels' sum, at 16,382 a channel: 4/3 of `ng_ssg`'s sum, whose
+  channels reach 8191. MAME's Neo Geo routes that output at 0.84 and FM at 0.98, so
+  the SSG is 4/3 x 6/7 = 8/7 of `ng_ssg`'s sum against FM, and S / 36 x 8/7 = 2 S /
+  63, which 4161 / 2^17 gives to 0.0004%. S saturates at 2^24 - 1.
+- **Gain and DC.** MAME's overall 0.98 is left out. The SSG is unsigned, so a tone
+  adds a DC offset, as before the board's coupling capacitors; the DC block belongs to
+  Gate 10's audio output.
+
+`sw/ng_snd_mix_gen.py`'s model is of the rule above; `ng_gate3_tb` checks the rule
+again on `ng`'s own outputs while the Z80 plays each source.
+
 ## Neo Geo Verification Status
 
-`make verilator_all` runs 18 benches. Each prints a line per named check and ends
+`make verilator_all` runs 20 benches. Each prints a line per named check and ends
 with PASS.
 
 | Bench | Named checks | What they cover |
@@ -624,6 +716,7 @@ with PASS.
 | | `g3_adpcma` | Since Gate 8: the Z80 keys ADPCM-A channel 0 over V ROM `$000000-$0000FF` (command `$60`); the bench sees the 256 bytes read once each, in order, and 512 nonzero samples; the Z80 sees the end flag in status 1 and resets it through `$1C` |
 | | `g3_adpcmb` | Since Gate 8: the Z80 plays ADPCM-B over its ROM `$000000-$0000FF` at Delta-N `$FFFF` (command `$70`); 256 bytes read once each, in order, 512 nonzero samples; the end flag in status 1 D7 seen and reset |
 | | `g3_fm` | Since Gate 8: the Z80 plays FM channel 1 through port A, panned right, and channel 5 through port B, panned left (command `$90`); FM samples 432 master clocks apart, 1,007 nonzero on the left and 1,038 on the right, both 0 again before the test ends; the FM output is 0 in every other test |
+| | `g3_mix` | Since Gate 8: `ng_snd_mix`'s output one clock after each of 4,330 FM samples equals the mix rule, written again in the bench, applied to `ng`'s FM, ADPCM-A and ADPCM-B outputs and to exactly 36 SSG samples a window; 0 in tests 1-7, nonzero in 77, 1,536, 512 and 1,042 samples of tests 8-11 (test 8's tone lasts 76 windows) |
 | | `g3_pass_pc`, `rom_*` (12) | `z80_ready` (the Z80's RAM, bank and YM2610 read-back checks), `round_trip` (8 commands), `command_clear`, `timer_a`, `timer_b`, `timer_poll`, `nmi_gate`, `ssg_tone`, `adpcma`, `adpcmb`, `fm`, `last_round_trip`, then `PASS_PC` |
 | `ng_zmc_tb` | `zmc_reset`, `zmc_map`, `zmc_bank` | All 65,536 Z80 addresses under random banks; every port low byte as a bank select, with truncation; bank ports written and memory at `$xx08` read change nothing |
 | | `zmc_io_read`, `zmc_strobes`, `zmc_nmi`, `zmc_latches`, `zmc_race`, `zmc_iack` | Port data; one write pulse per cycle however long the strobe; the NMI gate, latches, a command racing a port `$00` read, and IACK, against the model every clock |
@@ -636,10 +729,15 @@ with PASS.
 | | `g4_pass_pc`, `rom_*` (9) | `vram_modulo_1`, `vram_modulo`, `line_counter` (264 lines, in order), `vblank_auto_anim`, `timer_repeat`, `timer_frame_reload` (the interrupt at line `$110`), `auto_anim_speed`, `palette`, `timer_stop_mirrors` |
 | `ng_gate5_tb` | `g5_frame_plain`, `g5_frame_shadow` | The first whole frame of each test, captured from the video outputs, equals the generator's picture in all 71,680 pixels: a text screen with pattern tiles in every palette, and the same with REG_SHADOW |
 | | `g5_sync`, `g5_pass_pc` | Every frame: 264 lines of 384 pixels, horizontal sync 29 pixels, vertical sync 8 lines, the active picture 224 lines of 320 pixels at its place after the syncs, RGB 0 outside it |
+| `ng_gate7_tb` | `g7_request`, `g7_address` | With ROMWAIT = 1 and PWAIT = 2: one request in each of 300 P ROM reads, in its first state, none elsewhere and never two outstanding; every request's banked word address against a bank model from the bus, and `o_mon_pbank` equal to the model between cycles, over 15 latch writes |
+| | `g7_dtack`, `g7_data`, `g7_pass_pc` | `/DTACK` only after the acknowledge and the wait states, with acknowledge delays of every value from 1 to 16 clocks; every read's word on its byte lanes; tests 1-7 (reset bank, every bank with 32 words each, byte and word latch writes, ignored writes, long and MOVEM reads, byte reads, the fixed MiB), then PASS_PC. |
+| `ng_boot_tb` (`make bios_boot_check`, not in the 20) | `boot_reset`, `boot_swprom`, `boot_user` | With `nullbios` (ngdevkit `6962480b`): the first fetch past the vectors at its reset PC (`$C04300`); 8 vector-area reads from the system ROM before `REG_SWPROM` and 12 from the P ROM after, with `o_mon_bios_vec` matching; USER entered once on each side of the write |
+| | `boot_vblank`, `boot_prom`, `boot_pass_pc`, `cart_*` (5) | 4 level 1 acknowledges, all after `REG_SWPROM`, each followed by the cartridge's handler, which calls SYSTEM_IO; no watchdog reset; all 102,980 P ROM reads right at delays of 1-4 clocks; the cartridge's `system_init`, `game_entry`, `vblank`, `fix_clear` (all 1,280 fix map entries) and `lsp_1st` (SCB2-SCB4 and sprite 0's tiles), then PASS_PC at 1,621,711 clocks |
 | `ng_ssg_tb` | `ssg_samples`, `ssg_envelope`, `ssg_tick` | All 275,568 samples and envelope levels of a 546-write script equal the reference: tones on each channel at periods 0-4095 and every level, noise at periods 0-31, all 16 envelope shapes at two periods, a restart mid-cycle, random period and mixer changes while counting |
 | `ng_adpcma_tb` | `adpcma_samples`, `adpcma_flags`, `adpcma_tick`, `adpcma_vrom` | All 50,069 left and right sums and end flags of a 1,113-write script equal the reference (47,217 of them nonzero): each channel alone and all six, crafted and random data, every pan, level sweeps, key off and on mid-sample, restarts, masked and reset flags, the 20-bit end compare, random traffic; at most 6 V ROM reads a sample |
 | `ng_adpcmb_tb` | `adpcmb_samples`, `adpcmb_flag`, `adpcmb_tick`, `adpcmb_rom` | All 63,601 outputs and end flags of a 1,010-write script equal the reference (32,741 nonzero, reaching both clamps): crafted and random data at Delta-N 0 to `$FFFF`, a level sweep, every pan, repeat, stop, restart, masked and reset flags, random traffic; at most one ROM read a sample |
 | `ng_fm_tb` | `fm_samples`, `fm_tick`, `fm_writes` | All 136,922 left and right outputs of a 15,862-event script equal the reference (130,848 of them nonzero): each channel alone and all four with every pan, every algorithm with every feedback level, envelope rates with every key scale, sustain levels and partial key-ons, SSG-EG in all eight modes and switched mid-note, the LFO at every rate, AMS and PMS (and AM with the LFO off), multi-frequency and CSM, the shared frequency latches, detune and multiple at their ends, and 2,500 bursts of random register traffic; a sample every 432 master clocks; every write in before its sample |
+| `ng_snd_mix_tb` | `mix_samples`, `mix_tick` | All 7,901 left and right outputs of 268,279 source events equal the reference (3,264 samples with a side at a limit): silence, each source alone, `ng`'s timing with the FM tick 5 or 7 clocks after an SSG tick and in the same clock, the blocks' ranges and the ports' full ranges, both clamps on both sides, 1,500 windows of 0 to 80 SSG ticks at random gaps, and a window that saturates the SSG sum; `o_tick` one clock after each FM tick and the outputs held between. |
 | `ng_lspc_tb` | `lspc_reset`, `lspc_raster`, `lspc_vblank`, `lspc_mode_read` | Two instances, 264 and 312 lines, against the bench's own pixel count every clock: 3 frames of 264 x 384 and 312 x 384 pixels, V-blank once per frame at `$1F0` |
 | | `lspc_vram`, `lspc_timer`, `lspc_timer_stop`, `lspc_auto_anim` | 2,000 VRAM writes by modulo and 5,377 reads against a model; timer periods value + 1 for 1, 15, 383 and 1000; one shot, D5, D6, D4; no events in the 32 stopped lines; speeds 0 and 2 and the stop bit |
 | `ng_palette_tb` | `pal_bank`, `pal_lanes`, `pal_video`, `pal_backdrop` | Both banks in full by word, 2,000 writes by lane, every index of both banks through the video port, the backdrop at `$401FFE` |
@@ -659,8 +757,15 @@ from another FNUM; one detune entry, in only 8 samples; the multi-frequency latc
 swapped; a CSM key-on that does not end; one PM shift entry; the release rate's low
 bits; feedback one shift short; two multi-frequency operators swapped). The twelfth,
 the silence threshold at `$37F`, changes nothing: any attenuation from `$340` up gives
-0. `ng_gate3_tb` fails with a wrong window 3 address
-and with a 145-clock prescaler; `ng_gate5_tb` with the column pairs swapped (24,428
+0. `ng_snd_mix_tb` fails with each of four (the SSG constant 4160; the SSG left out;
+no clamp before the SSG is added; the SSG tick in the FM tick's clock left out).
+`ng_gate3_tb` fails with a wrong window 3 address, with a 145-clock prescaler, and
+with FM's left and right swapped into `ng_snd_mix` (`g3_mix`, at test 11's first
+sample); `ng_gate7_tb` with `/DTACK` not waiting for the acknowledge, the window on
+MiB bank instead of bank + 1, and the latch decoded on A19-A5 (`$2FFFE0` up);
+`ng_boot_tb` with `REG_SWPROM` ignored (`boot_swprom`), the VRAM modulo stuck at 1 (the
+cartridge's `lsp_1st`) and the LSPC's V-blank on level 2 (an exception in `vblank`);
+`ng_gate5_tb` with the column pairs swapped (24,428
 pixels differ), the nibbles swapped (49,080) and the dark bit inverted (all 71,680).
 
 Prerequisite status:
@@ -684,8 +789,8 @@ Prerequisite status:
 | 4 | LSPC registers, VRAM, raster timing, palette | M | **Done** (2026-11-24) |
 | 5 | Fix layer and video output | S | **Done** (2026-11-24) |
 | 6 | Sprites | L | Not started |
-| 7 | Cartridge bus and BIOS boot | M | Not started |
-| 8 | YM2610 sound | L | **In progress**: SSG, ADPCM-A and ADPCM-B done (2026-11-24), FM done (2026-12-01); the mix to stereo next |
+| 7 | Cartridge bus and BIOS boot | M | **In progress**: the P ROM bank latch and request and acknowledge port done (2026-12-06); `nullbios` boots a test cartridge (2026-12-06); the S, M and V ROM ports, then an ngdevkit example, next |
+| 8 | YM2610 sound | L | **Done** (2026-12-06): SSG, ADPCM-A and ADPCM-B (2026-11-24), FM (2026-12-01), the stereo mix (2026-12-06) |
 | 9 | Compatibility against a reference | M | Not started |
 | 10 | Fit and board bring-up | L | Not started |
 
@@ -781,8 +886,25 @@ through a newer glibc, since `alm8compute` has 2.28 and SDCC needs 2.33; see its
 
 **ROM images:** benches take paths through Make variables, as `snes` does with `SNES_ROM`.
 Repository tests use self-written ROMs and the open-source BIOS from
-[ngdevkit](https://github.com/dciabrin/ngdevkit), once its LGPL-3.0 terms are checked for
-how it would be used here.
+[ngdevkit](https://github.com/dciabrin/ngdevkit) (LGPL-3.0), built outside the repository
+and never committed.
+
+**ngdevkit:** building `nullbios` needs ngdevkit's `m68k-neogeo-elf` toolchain, built from
+[ngdevkit-toolchain](https://github.com/dciabrin/ngdevkit-toolchain) (`5479fbf`; binutils
+2.44, GCC 15.3.0, newlib 4.0.0) into `/NAS/tools/ngdevkit-toolchain` on 2026-12-06. It
+needs no root: GCC builds GMP, MPFR and MPC in its tree, and `make ... MAKEINFO=true`
+skips the manuals when texinfo is missing. Then, with the toolchain on `PATH`:
+
+```bash
+git clone -c core.autocrlf=false https://github.com/dciabrin/ngdevkit.git
+cd ngdevkit && autoreconf -i
+./configure --enable-external-toolchain --disable-examples
+make -C include && make -C runtime libngdevkit.a libsyscalls.a
+make -C nullbios rom/aes-bios.bin           # 128 KiB, byte-swapped
+```
+
+`core.autocrlf=false` matters where git converts line endings: CRLF breaks autoconf.
+ngdevkit's own SDCC and gdb are not needed; the AES has no BIOS sound ROM.
 
 ## Verification Strategy
 
@@ -827,16 +949,21 @@ how it would be used here.
    through the LSPC's read port, fetches C ROM tiles, and draws into `ng_linebuf`;
    `ng_vout` puts them between the backdrop and the fix layer. The LO shrink table
    needs a source first (see Open Items).
-2. Gate 8 continues: the mix of SSG, ADPCM-A, ADPCM-B and FM to signed stereo at the
-   FM rate. ymfm's `ym2610::clock_fm_and_adpcm()` adds the ADPCM to the FM and clamps
-   to 16 bits, and resamples the SSG; the levels between them want checking against
-   a board recording or MAME before they are fixed here.
+2. Gate 7 continues: request and acknowledge ports for the S ROM (`ng_fix` fetches
+   ahead, so it needs a bounded latency), the M ROM (the Z80's `/WAIT`) and the V ROM
+   (ADPCM-A and B, which have slack in each sample). Then boot an ngdevkit example
+   through `nullbios`, which also needs Gate 6 for its sprites.
 
 ## Open Items
 
 - How to supply the LO shrink lookup ROM without committing anything derived from the
   original.
-- The ngdevkit BIOS license terms, for how it would be used here.
+- The ngdevkit BIOS: decided 2026-12-06. `nullbios` (LGPL-3.0, commit `6962480b`) is
+  used as an outside bench image only, built with ngdevkit's toolchain (see Software
+  Setup); nothing of it is committed.
+- ngdevkit's `nullbios/zoom-rom.py` generates the LO shrink table from a formula (a
+  fixed order of the 256 offsets, level n holding the first n), which bears on the
+  Gate 6 item above: a formula, as with the FM tables, rather than a copy.
 - The FM registers are flip-flops (16 operators x 7 registers, and their state);
   Gate 10 should move the operator registers and state to block RAM, which the
   one-operator-at-a-time sequencer allows.
@@ -848,6 +975,9 @@ how it would be used here.
 - `REG_LSPCMODE` read bit 3 as the 312-line mode, and the pixel at which D6 reloads the
   timer (see the Gate 4 decisions), want confirming against the wiki or a board.
 - The ADPCM-B interpolation and level scale (see the Gate 8 decisions).
+- The mix's levels follow ymfm and MAME's routing, not a board: the SSG's weight
+  against FM, ADPCM-A 0.56 dB above ymfm's, and the DC offset an SSG tone adds (see
+  the Gate 8 decisions). A board recording would settle them.
 - The ADPCM-A volume curve, and the V ROM port's fixed one-clock latency, which Gate
   10's SDRAM will not meet (see the Gate 8 decisions).
 - The SSG's levels and clock divider (see the Gate 8 decisions) are from the YM2149's
@@ -887,3 +1017,7 @@ how it would be used here.
 | 2026-11-24 | `1be2d95b` | 8 | Gate 8, ADPCM-A: `ng_adpcma` (six channels from the V ROM, end flags in status 1) inside `ng_ym2610`, with a V ROM port and ADPCM-A outputs on `ng`; `ng_adpcma_tb` against `sw/ng_adpcma_gen.py`'s model, every sample; a Z80 ADPCM-A sample in `ng_gate3_tb`; ADPCM-A decisions recorded under the YM2610 plan. |
 | 2026-11-24 | `f799f322` | 8 | Gate 8, ADPCM-B: `ng_adpcmb` (delta-T ADPCM at a Delta-N rate, repeat, end flag in status 1 D7) inside `ng_ym2610`, with its own ROM port and outputs on `ng`; `ng_adpcmb_tb` against `sw/ng_adpcmb_gen.py`'s model, every sample; a Z80 ADPCM-B sample in `ng_gate3_tb`; ADPCM-B decisions recorded under the YM2610 plan. |
 | 2026-12-01 | `63ddd08f` | 8 | Gate 8, FM: `ng_fm` (four channels of four operators, algorithms, feedback, envelopes with SSG-EG, LFO, multi-frequency, CSM) inside `ng_ym2610`, on `ng`'s new `o_snd_fm_*`; formula-generated sine and exponent tables; `ng_fm_tb` against `sw/ng_fm_gen.py`'s model, every sample; `make fm_ref_check` against ymfm; a Z80 FM note through both ports in `ng_gate3_tb`; FM decisions recorded under the YM2610 plan. |
+| 2026-12-06 | `dbb268e4` | 8 | Gate 8 done: `ng_snd_mix` in `ng` mixes FM, ADPCM-A and ADPCM-B (clamped to 16 bits, as ymfm does) with the SSG averaged to the FM rate (weighted by MAME's Neo Geo routing) to signed 16-bit stereo on `ng`'s new `o_snd_tick`, `o_snd_l` and `o_snd_r`; `ng_snd_mix_tb` against `sw/ng_snd_mix_gen.py`'s model, every sample; `g3_mix` in `ng_gate3_tb`; mix decisions recorded under the YM2610 plan. |
+| 2026-12-06 | `dbb268e4` | 7 | Gate 7, first step: `ng_cart` in `ng` with the P ROM bank latch (`$2FFFF0-$2FFFFF`, D2-D0) and a request and acknowledge P ROM port (`o_prom_req`, `i_prom_ack`); `ng_cpu_map` holds `/DTACK` for the acknowledge; the system benches answer one clock after each request; `sw/ng_gate7.s` and `ng_gate7_tb` with random acknowledge delays; cartridge decisions, `REG_BRDFIX` on an AES and the ngdevkit findings recorded. |
+| 2026-12-06 | `dbb268e4` | 7 | Questa: `make questa_all` passes all 20 benches; `ng_io_tb`, `ng_irq_tb`, `ng_lspc_tb`, `ng_palette_tb`, `ng_ym2610_tb` and `ng_zmc_tb` avoid a Questa 2021.1 `+acc` fault on size casts of `$urandom`; `ng_lspc_tb` connects the VRAM read port. |
+| 2026-12-06 | `dbb268e4` | 7 | Gate 7, BIOS boot: `make bios_boot_check NGDEVKIT=<dir>` boots ngdevkit's `nullbios` (built outside, byte-swapped into `sw/out/`) in the new `ng_boot_tb` with the self-written cartridge `sw/ng_boot_cart.s`: SystemInit, `REG_SWPROM`, Game entry, VBlank through SYSTEM_IO, FIX_CLEAR and LSP_1ST; ngdevkit toolchain and build recorded under Software Setup. |

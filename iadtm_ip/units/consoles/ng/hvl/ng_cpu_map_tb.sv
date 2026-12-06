@@ -75,7 +75,7 @@ module ng_cpu_map_tb;
         .o_dat       ( dat       ), .o_dat_oe    ( dat_oe    ),
         .i_romwait   ( romwait   ), .i_pwait     ( pwait     ),
         .o_region    ( region    ), .o_bios_vec  ( bios_vec  ),
-        .o_prom_rd   ( prom_rd   ), .o_prom_adr  ( prom_adr  ), .i_prom_dat ( prom_dat ),
+        .o_prom_rd   ( prom_rd   ), .o_prom_adr  ( prom_adr  ), .i_prom_dat ( prom_dat ), .i_prom_ready ( 1'b1 ),
         .o_pbank_wr  ( pbank_wr  ),
         .o_srom_rd   ( srom_rd   ), .o_srom_adr  ( srom_adr  ), .i_srom_dat ( srom_dat ),
         .o_wram_adr  ( wram_adr  ), .o_wram_wr   ( wram_wr   ), .i_wram_dat ( wram_dat ),

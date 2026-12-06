@@ -42,7 +42,7 @@ NG_SDASZ80 ?= sdasz80
 NG_SDLDZ80 ?= sdldz80
 NG_IHX2HEX := sw/ihx2hex.py
 NG_SW_HEX := sw/out/ng_gate1.hex sw/out/ng_gate2.hex sw/out/ng_gate3.hex sw/out/ng_gate4.hex \
-	sw/out/ng_gate5.hex \
+	sw/out/ng_gate5.hex sw/out/ng_gate7.hex \
 	sw/out/ng_idle_z80.hex sw/out/ng_gate3_z80.hex
 
 # Gate 5 data: the S ROM image, the 68000 program's tables and the expected frames,
@@ -83,6 +83,13 @@ sw/out/.ng_fm_gen.stamp: sw/ng_fm_gen.py
 	@touch $@
 NG_SW_HEX += sw/out/.ng_fm_gen.stamp
 
+# Sound mix reference: the source events and the expected stereo samples.
+sw/out/.ng_snd_mix_gen.stamp: sw/ng_snd_mix_gen.py
+	@mkdir -p sw/out
+	$(PYTHON) sw/ng_snd_mix_gen.py sw/out
+	@touch $@
+NG_SW_HEX += sw/out/.ng_snd_mix_gen.stamp
+
 # FM against ymfm (BSD-3-Clause, https://github.com/aaronsgiles/ymfm; not stored here).
 # For each seed, sw/ng_fm_gen.py writes a script and its model's samples, sw/ng_fm_ref.cpp
 # plays the script on ymfm's OPNA engine, and ng_fm_tb runs ng_fm against ymfm's samples;
@@ -106,6 +113,31 @@ fm_ref_check:
 	    $(FM_REF_DIR)/obj/sim +WRITES=$$d/ng_fm_writes.hex +EXPECT=$$d/ymfm.hex | grep -E 'check|PASS|FAIL'; \
 	done
 
+# Gate 7 BIOS boot with ngdevkit's nullbios (LGPL-3.0, https://github.com/dciabrin/ngdevkit;
+# not stored here). NGDEVKIT is an ngdevkit tree in which nullbios/rom/aes-bios.bin has been
+# built with the m68k-neogeo-elf toolchain. Its words are byte-swapped, as BIOS dumps are;
+# dd swaps them back and mkhex turns them into $readmemh words under BOOT_DIR (in the
+# ignored sw/out/). ng_boot_tb then boots it in Questa, with sw/ng_boot_cart.s as the
+# cartridge. Not part of questa_all, as it needs the outside image; nor in the shared
+# filelist, since the Verilator flow builds every top in one shell command, which one more
+# file pushes past the kernel's limit on one argument. It is compiled here instead, into
+# the same Questa library.
+BOOT_DIR ?= sw/out/nullbios
+bios_boot_check: .questa.comp_sv.timestamp sw/out/ng_boot_cart.hex sw/out/ng_idle_z80.hex
+	@test -n "$(NGDEVKIT)" || (echo "usage: make bios_boot_check NGDEVKIT=<ngdevkit tree with nullbios built>"; exit 2)
+	@test -f "$(NGDEVKIT)/nullbios/rom/aes-bios.bin" || (echo "$(NGDEVKIT)/nullbios/rom/aes-bios.bin is missing: build it with make -C nullbios rom/aes-bios.bin"; exit 2)
+	$(VLOG) -sv -suppress 12110 -work $(IP_NAME)_$(UNIT_NAME)_work \
+	    $(call to_win,$(NG_HVL_DIRECTORY)/ng_boot_tb.sv)
+	mkdir -p $(BOOT_DIR)
+	dd if=$(NGDEVKIT)/nullbios/rom/aes-bios.bin of=$(BOOT_DIR)/aes-bios.bin conv=swab status=none
+	$(PYTHON) $(NG_MKHEX) $(BOOT_DIR)/aes-bios.bin $(BOOT_DIR)/aes-bios.hex
+	set -o pipefail; $(QUESTA_VSIM_ENV) $(VSIM) -work $(IP_NAME)_$(UNIT_NAME)_work -L mtiUvm \
+	    $(if $(QUESTA_DPI_CC),-dpicpppath $(QUESTA_DPI_CC)) -c -title "$(IP_NAME)_ng_boot" \
+	    -do "run -all;" -voptargs=+acc -t ps ng_boot_tb \
+	    +SROM=$(BOOT_DIR)/aes-bios.hex +PROM=sw/out/ng_boot_cart.hex | tee $(IP_NAME)_ng_boot_vsim.log
+	! grep -aqE '\*\* (Fatal|Error)|FAIL' $(IP_NAME)_ng_boot_vsim.log
+	grep -aq '\[ng_boot_tb\] PASS' $(IP_NAME)_ng_boot_vsim.log
+
 # The Z80 rule is the more specific pattern, so make prefers it for *_z80 sources.
 sw/out/%_z80.hex: sw/%_z80.s $(NG_IHX2HEX)
 	@mkdir -p sw/out
@@ -123,13 +155,20 @@ sw/out/%.hex: sw/%.s $(NG_MKHEX)
 	$(NG_HVL_DIRECTORY)/ng_map_ref.svh $(NG_HDL_DIRECTORY)/ng_fm_tables.svh
 .verilator.simulate.timestamp: $(NG_SW_HEX)
 
-.PHONY: help sim sw verilator_compile_for_simulation verilator_all fm_ref_check clean
+# The same for Questa (tools.mk's .questa.* flow, which units reach through questa_all).
+.questa.comp_sv.timestamp: $(VERILOG_HDL_FILES) $(VERILOG_HVL_FILES) \
+	$(NG_HVL_DIRECTORY)/ng_map_ref.svh $(NG_HDL_DIRECTORY)/ng_fm_tables.svh
+.questa.simulate.timestamp: $(NG_SW_HEX)
+
+.PHONY: help sim sw verilator_compile_for_simulation verilator_all questa_all fm_ref_check bios_boot_check clean
 
 help:
 	@echo "Targets:"
+	@echo "  questa_all           - The same benches with Questa (faster; less memory)"
 	@echo "  verilator_all / sim  - Assemble the test ROMs, compile and run: $(NG_TOPS)"
 	@echo "  sw                   - Assemble the test ROMs into $(NG_SW_HEX)"
 	@echo "  fm_ref_check YMFM=<dir> - ng_fm and the FM model against ymfm, seeds FM_SEEDS"
+	@echo "  bios_boot_check NGDEVKIT=<dir> - ngdevkit's nullbios boots sw/ng_boot_cart.s (Questa)"
 	@echo "  clean                - Remove generated build artifacts"
 	@echo ""
 	@echo "Builds use VERILATOR_BUILD_JOBS=$(VERILATOR_BUILD_JOBS) C++ jobs."
@@ -140,6 +179,7 @@ sw: $(NG_SW_HEX)
 
 verilator_compile_for_simulation: .verilator.compile.timestamp
 verilator_all: .verilator.simulate.timestamp
+questa_all: .questa.simulate.timestamp
 
 clean:
 	-rm -f .*.timestamp
@@ -147,3 +187,5 @@ clean:
 	-rm -rf obj_dir obj_dir_*
 	-rm -rf sw/out
 	-rm -f *.vcd
+	-rm -rf consoles_ng_work
+	-rm -f modelsim.ini transcript consoles_*_vsim.log

@@ -40,6 +40,12 @@ module ng_palette_tb;
         end
     endtask
 
+    // Questa 2021.1 with +acc can give X/Z bits for a size cast applied straight to
+    // $urandom (or $urandom_range); a cast of this wrapper's result is safe.
+    function automatic logic [31:0] urand();
+        return $urandom;
+    endfunction
+
     task automatic pal_wr(input bit b, input int a, input logic [1:0] lanes, input logic [15:0] d,
                           input bit s = 1);
         @(negedge clk);
@@ -67,14 +73,14 @@ module ng_palette_tb;
 
         // pal_bank: fill both banks, read back.
         for (int b = 0; b < 2; b++)
-            for (int a = 0; a < 4096; a++) pal_wr(b[0], a, 2'b11, 16'($urandom));
+            for (int a = 0; a < 4096; a++) pal_wr(b[0], a, 2'b11, 16'(urand()));
         for (int b = 0; b < 2; b++)
             for (int a = 0; a < 4096; a++) pal_rd(b[0], a, "pal_bank");
         $display("[ng_palette_tb] check pal_bank: 8192 words written and read back");
 
         // pal_lanes
         for (int k = 0; k < 2000; k++)
-            pal_wr($urandom_range(0, 1), $urandom_range(0, 4095), 2'($urandom), 16'($urandom),
+            pal_wr($urandom_range(0, 1), $urandom_range(0, 4095), 2'(urand()), 16'(urand()),
                    ($urandom_range(0, 7) != 0));
         for (int k = 0; k < 2000; k++)
             pal_rd($urandom_range(0, 1), $urandom_range(0, 4095), "pal_lanes");
@@ -84,7 +90,7 @@ module ng_palette_tb;
         for (int b = 0; b < 2; b++)
             for (int i = 0; i < 4096; i++) begin
                 @(negedge clk);
-                bank = b[0]; vidx = 12'(i); adr = 12'($urandom);
+                bank = b[0]; vidx = 12'(i); adr = 12'(urand());
                 @(negedge clk);
                 check(vcol == m[b][i], "pal_video", $sformatf("bank %0d index $%03h: %h, want %h",
                       b, i, vcol, m[b][i]));
