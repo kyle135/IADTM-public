@@ -124,6 +124,7 @@ pauses. Its title music, recorded with `+WAV`, is in tune: the pitches found are
 
 - Loading HuCards at run time, for example from a PmodSD as the ZedBoard SNES does (`FEAT-041`).
 - Sprite 0 collision, HSR/VPR/VCR, and wider game compatibility.
+- The TurboDuo: CD-ROM² unit and Super System Card 3.0 (`FEAT-047`); then the Arcade Card and the SuperGrafx (`FEAT-048`).
 
 ## Revision History
 
