@@ -43,6 +43,22 @@ module z80_tb;
 
     reg [7:0] mem [0:65535];
 
+    // BUSRQ duplicate-access check: strobe assertions counted per address.
+    bit          acc_cnt_en;
+    logic        acc_rd_q, acc_wr_q;
+    int          acc_rd_cnt [0:15];
+    int          acc_wr_cnt [0:2];
+    always @(posedge clk) begin
+        acc_rd_q <= !mreq_n_o && !rd_n_o && rfsh_n_o;
+        acc_wr_q <= !mreq_n_o && !wr_n_o;
+        if (acc_cnt_en) begin
+            if (!mreq_n_o && !rd_n_o && rfsh_n_o && !acc_rd_q && adr_o < 16)
+                acc_rd_cnt[adr_o[3:0]] <= acc_rd_cnt[adr_o[3:0]] + 1;
+            if (!mreq_n_o && !wr_n_o && !acc_wr_q && adr_o >= 16'h1000 && adr_o <= 16'h1002)
+                acc_wr_cnt[adr_o[1:0]] <= acc_wr_cnt[adr_o[1:0]] + 1;
+        end
+    end
+
     task automatic load_mem_init_file(input string init_path);
         integer fd;
         integer addr;
@@ -1380,6 +1396,66 @@ module z80_tb;
         end
 
         $display("[z80_tb] BUSRQ BUSAK TEST PASS");
+
+        //-------------------------------------------------------------------------
+        // Test: BUSRQ mid-cycle — no access issued twice (regression, 2026-12-06)
+        //   /BUSRQ is asserted at every clock offset across a short program of
+        //   fetches, operand reads and writes, held for a few clocks, then released.
+        //   For each offset every program byte must be read exactly once, every
+        //   write strobed exactly once, and the results must be right. Before the
+        //   fix a request arriving mid-cycle aborted the cycle and issued its
+        //   strobes again (md's bank register shifted twice).
+        //
+        // 0000: 3E 11       LD A, 0x11
+        // 0002: 32 00 10    LD (0x1000), A
+        // 0005: 3C          INC A
+        // 0006: 32 01 10    LD (0x1001), A
+        // 0009: 3C          INC A
+        // 000A: 32 02 10    LD (0x1002), A
+        // 000D: 76          HALT
+        //-------------------------------------------------------------------------
+        for (int off = 0; off < 48; off++) begin
+            for (int hold = 1; hold <= 5; hold += 4) begin
+                rst_n = 1'b0;
+                busrq_n = 1'b1;
+                acc_cnt_en = 1'b0;
+                cycle_count = 0;
+                @(posedge clk); @(posedge clk); @(posedge clk);
+                foreach (mem[i]) mem[i] = 8'h00;
+                {mem[16'h0000], mem[16'h0001]} = {8'h3E, 8'h11};
+                {mem[16'h0002], mem[16'h0003], mem[16'h0004]} = {8'h32, 8'h00, 8'h10};
+                mem[16'h0005] = 8'h3C;
+                {mem[16'h0006], mem[16'h0007], mem[16'h0008]} = {8'h32, 8'h01, 8'h10};
+                mem[16'h0009] = 8'h3C;
+                {mem[16'h000A], mem[16'h000B], mem[16'h000C]} = {8'h32, 8'h02, 8'h10};
+                mem[16'h000D] = 8'h76;
+                foreach (acc_rd_cnt[i]) acc_rd_cnt[i] = 0;
+                foreach (acc_wr_cnt[i]) acc_wr_cnt[i] = 0;
+                acc_cnt_en = 1'b1;
+                #1 rst_n = 1'b1;
+                repeat (off) @(posedge clk);
+                #1 busrq_n = 1'b0;
+                repeat (hold) @(posedge clk);
+                #1 busrq_n = 1'b1;
+                repeat (120) @(posedge clk);
+                #1 acc_cnt_en = 1'b0;
+                if (halt_n_o !== 1'b0)
+                    $fatal(1, "BUSRQ mid-cycle test (offset %0d, hold %0d): no HALT", off, hold);
+                for (int a = 0; a < 14; a++)
+                    if (acc_rd_cnt[a] != 1)
+                        $fatal(1, "BUSRQ mid-cycle test (offset %0d, hold %0d): byte %0h read %0d times",
+                               off, hold, a, acc_rd_cnt[a]);
+                for (int a = 0; a < 3; a++) begin
+                    if (acc_wr_cnt[a] != 1)
+                        $fatal(1, "BUSRQ mid-cycle test (offset %0d, hold %0d): write to %0h strobed %0d times",
+                               off, hold, 16'h1000 + a, acc_wr_cnt[a]);
+                    if (mem[16'h1000 + a] !== 8'(8'h11 + a))
+                        $fatal(1, "BUSRQ mid-cycle test (offset %0d, hold %0d): mem[%0h] = %h",
+                               off, hold, 16'h1000 + a, mem[16'h1000 + a]);
+                end
+            end
+        end
+        $display("[z80_tb] BUSRQ MID-CYCLE NO-DUPLICATE TEST PASS");
 
         test_done = 1'b1;
         $finish;

@@ -229,16 +229,18 @@ module z80
     // the opcode byte because M1 has moved into refresh. Use the value sampled at T2.
     assign w_ctrl_dat = ((r_state_q == S_FETCH) || (r_state_q == S_PREFIX)) ? r_fetch_dat_q : i_dat;
     
-    // BUSAK (Bus Acknowledge) protocol:
-    // When BUSRQ is asserted, wait for end of current M-cycle (tstate_last), then
-    // assert BUSAK and hold it until BUSRQ is released.  This gives external device
-    // (DMA, etc.) clean bus control after the CPU completes its current operation.
-    logic w_busak_assert;
-    logic w_busak_hold;
+    // BUSAK (Bus Acknowledge) protocol, as on the Z80: BUSRQ is sampled at the clock
+    // enable that ends a machine cycle (the state advances there, WAIT included), and
+    // BUSAK then asserts and holds until a clock enable sees BUSRQ released. The cycle
+    // in progress always completes; while BUSAK is low every strobe is high and the
+    // whole core is frozen (w_ce_core) at T1 of the next machine cycle, which runs
+    // from its start once the bus comes back. (Before 2026-12-06 BUSAK asserted as
+    // soon as BUSRQ fell and dropped the strobes mid-cycle, and the cycle was issued
+    // again afterwards, so a device saw one access twice.)
     logic w_busak_next;
-    assign w_busak_assert = w_busrq_request & w_tstate_last;  // Assert at cycle end
-    assign w_busak_hold   = r_busak_q & w_busrq_request;      // Hold while BUSRQ asserted
-    assign w_busak_next   = w_busak_assert | w_busak_hold;    // Next BUSAK state
+    logic w_ce_core;                                          // Core clock enable
+    assign w_busak_next = w_busrq_request & (r_busak_q | !w_ctrl_wait_stall);
+    assign w_ce_core    = i_ce & !r_busak_q;
     
     assign w_hl = {w_h_q, w_l_q};
     assign w_de = {w_d_q, w_e_q};
@@ -325,7 +327,7 @@ module z80
     z80_register_file u_register_file (
         .i_clk       ( i_clk          ),
         .i_rst_n      ( i_rst_n         ),
-        .i_ce        ( i_ce           ),
+        .i_ce        ( w_ce_core      ),
         .i_ex_af     ( w_rf_ex_af     ),
         .i_exx       ( w_rf_exx       ),
         .i_read_sel_a( r_src_sel_q    ),
@@ -393,7 +395,7 @@ module z80
         .i_f             ( w_f_q               ),
         .i_im            ( w_im_q              ),
         .i_wait_stall    ( w_ctrl_wait_stall  ),
-        .i_busrq_request ( w_busrq_request     ),
+        .i_busrq_request ( r_busak_q           ),
         .i_int_request   ( w_int_request & w_irq_window ),
         .i_nmi_request   ( w_nmi_request & w_irq_window ),
         .i_dec_exec      ( w_dec_exec          ),
@@ -431,8 +433,8 @@ module z80
         .i_op_hi         ( r_op_hi_q       ),
         .i_mem_wr_data   ( r_mem_wr_data_q ),
         .i_dat           ( i_dat           ),
-        .i_busrq_request ( w_busrq_request ),
-        .i_busak_hold    ( w_busak_hold   ),
+        .i_busrq_request ( r_busak_q       ),
+        .i_busak_hold    ( r_busak_q       ),
         .i_sp            ( w_sp_q          ),
         .i_push_data     ( w_push_data     ),
         .i_bc            ( w_bc            ),
@@ -618,8 +620,7 @@ module z80
             r_nmi_prev_q <= 1'b1;
             r_nmi_edge_q <= 1'b0;
             r_tstate_q   <= 2'd0;
-            r_busak_q    <= 1'b0;
-        end else if (i_ce) begin
+        end else if (w_ce_core) begin
             r_state_q <= r_state_next;
             r_pc_q <= r_pc_next;
             r_ir_q <= r_ir_next;
@@ -765,10 +766,6 @@ module z80
             else if ((r_state_q == S_STACK_WR2) && !w_ctrl_wait_stall && (r_exec_q == X_INT_NMI))
                 r_nmi_edge_q <= 1'b0;  // clear when NMI is serviced
 
-            // BUSAK (Bus Acknowledge): latched when BUSRQ asserted at end of cycle,
-            // held until BUSRQ released. Provides clean bus handoff to external device.
-            r_busak_q <= w_busak_next;
-
             // T-state counter: reset at end of M-cycle, hold on WAIT, else advance
             if (w_tstate_last)
                 r_tstate_q <= 2'd0;
@@ -778,6 +775,14 @@ module z80
                 r_tstate_q <= r_tstate_q + 2'd1;
         end
     end : Z80_TOP_LEVEL
+
+    // BUSAK runs on the clock enable itself, so it can release a frozen core.
+    always_ff @(posedge i_clk, negedge i_rst_n) begin : Z80_BUSAK
+        if (!i_rst_n)
+            r_busak_q <= 1'b0;
+        else if (i_ce)
+            r_busak_q <= w_busak_next;
+    end : Z80_BUSAK
 
 endmodule : z80
 `default_nettype wire

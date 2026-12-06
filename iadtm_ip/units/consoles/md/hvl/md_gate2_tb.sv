@@ -72,8 +72,6 @@ module md_gate2_tb;
         .o_dev_sel     ( dev_sel    ), .o_dev_rd      ( dev_rd    ), .o_dev_wr ( dev_wr ),
         .o_dev_adr     ( dev_adr    ), .o_dev_be      (           ), .o_dev_dat (       ),
         .i_dev_ready   ( 1'b1       ),
-        .i_z80_dat     ( stub_dat(R_Z80,  dev_adr) ),
-        .i_ctrl_dat    ( stub_dat(R_CTRL, dev_adr) ),
         .i_time_dat    ( stub_dat(R_TIME, dev_adr) ),
         .i_vdp_dat     ( stub_dat(R_VDP,  dev_adr) ),
         .i_vint        ( vint       ), .i_hint        ( hint      ), .i_ie ( ie ),

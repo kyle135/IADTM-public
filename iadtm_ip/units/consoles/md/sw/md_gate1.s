@@ -13,8 +13,8 @@
 ;   BENCH_FAIL   W  a check failed: the test id
 ;
 ; The bench's stand-in devices answer reads with a tag in bits 15-12 and the low 12
-; bits of the word offset the map gave them: Z80 $A, BUSREQ/RESET $2, /TIME $3, VDP
-; $C. The I/O region is md_io itself (Gate 2). The cartridge model holds this image, and every word past it holds
+; bits of the word offset the map gave them: /TIME $3, VDP $C. The I/O region is md_io
+; itself (Gate 2), and Z80 space and BUSREQ/RESET are md_zbus (Gate 3). The cartridge model holds this image, and every word past it holds
 ; pattern(word index) = index[15:0] ^ (index[20:16] << 11).
 ;
 ; Registers: D7 = current test id. No exceptions are expected; every vector but the
@@ -146,7 +146,7 @@ start:
 
         ; 5: the cartridge past the image, and a write there, which changes nothing.
         TEST    5
-        PAT     $000800
+        PAT     $001000
         PAT     $0ABCDE
         PAT     $100000
         PAT     $200002
@@ -156,13 +156,26 @@ start:
         PAT     $100000
         CHKB    $123457,(((($123456>>1)&$FFFF)^((($123456>>17)&$1F)<<11))&$FF)
 
-        ; 6: Z80 space, A15-A1.
+        ; 6: Z80 space (md_zbus since Gate 3; the Z80 is held in reset): RAM bytes at
+        ; both lanes, a word write (the even byte), a word read (the byte on both
+        ; lanes), the $2000 mirror, the YM2612 status, the bank register and
+        ; unmapped Z80 space.
         TEST    6
-        STUB    Z80,$A,Z80,$FFFF,1
-        STUB    Z80+$1FFE,$A,Z80,$FFFF,1
-        STUB    Z80+$4002,$A,Z80,$FFFF,1
-        STUB    Z80+$FFFE,$A,Z80,$FFFF,1
         move.b  #$12,(Z80+$0001).l
+        move.b  #$34,(Z80+$0000).l
+        CHKB    Z80+$0001,$12
+        CHKB    Z80+$0000,$34
+        CHKW    Z80+$0000,$3434
+        move.w  #$A5C3,(Z80+$1FFE).l    ; writes $A5 at $1FFE only
+        CHKB    Z80+$1FFE,$A5
+        CHKB    Z80+$3FFE,$A5           ; the mirror
+        move.b  #$77,(Z80+$3FFF).l
+        CHKB    Z80+$1FFF,$77
+        CHKW    Z80+$4000,$0000         ; YM2612 status: timers idle
+        move.b  #$01,(Z80+$6000).l      ; bank register
+        CHKW    Z80+$6000,$FFFF
+        CHKW    Z80+$7000,$FFFF
+        CHKW    Z80+$8000,$FFFF
         move.w  #$3456,(Z80+$8000).l
 
         ; 7: I/O (md_io since Gate 2): the version on both lanes, reset values, and
@@ -183,15 +196,23 @@ start:
         CHKW    IO+$1A,$5A5A
         move.b  #$00,(IO+$09).l
 
-        ; 8: memory mode, BUSREQ and RESET: A9-A8, each mirrored through $100 bytes.
+        ; 8: memory mode, BUSREQ and RESET (md_zbus since Gate 3): A9-A8, each
+        ; mirrored through $100 bytes. BUSREQ reads D8 = 1 until it is set; with the
+        ; Z80 in reset the bus is granted at once. RESET stays 0 (the Z80 never runs).
         TEST    8
-        STUB    CTRL,$2,CTRL,$300,8
-        STUB    CTRL+$100,$2,CTRL,$300,8
-        STUB    CTRL+$200,$2,CTRL,$300,8
-        STUB    CTRL+$1FE,$2,CTRL,$300,8
-        STUB    CTRL+$0F0,$2,CTRL,$300,8
+        CHKW    CTRL+$100,$0100
+        CHKW    CTRL+$1FE,$0100         ; mirror
+        CHKW    CTRL,$0000
+        CHKW    CTRL+$200,$0000
         move.w  #$0100,(CTRL+$100).l
-        move.w  #$0100,(CTRL+$200).l
+        CHKW    CTRL+$100,$0000
+        CHKW    CTRL+$1F0,$0000
+        move.b  #$00,(CTRL+$101).l      ; odd byte: ignored
+        CHKW    CTRL+$100,$0000
+        move.b  #$00,(CTRL+$100).l
+        CHKW    CTRL+$100,$0100
+        move.w  #$0000,(CTRL+$200).l
+        move.w  #$0000,(CTRL+$0F0).l
 
         ; 9: the cartridge's /TIME registers, A7-A1.
         TEST    9
@@ -235,7 +256,7 @@ start:
         move.w  d0,(BENCH_DELAY).l
         PAT     $1FFFFE
         STUB    VDP+$04,$C,VDP,$1F,1
-        STUB    Z80+$0010,$A,Z80,$FFFF,1
+        STUB    TIME+$10,$3,TIME,$FF,1
         move.w  #$1111,(IO+$02).l
         CHKW    WRAM,$1234
         addq.w  #1,d1

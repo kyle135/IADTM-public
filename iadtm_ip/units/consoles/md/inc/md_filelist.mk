@@ -16,8 +16,10 @@ MD_TOPS := \
 	md_clkgen \
 	md_cpu_map \
 	md_gate2 \
+	md_gate3 \
 	md_io \
-	md_irq
+	md_irq \
+	md_ym2612
 #------------------------------------------------------------------------------
 # Localism
 MD_HDL_DIRECTORY := $(abspath $(MD_DIRECTORY)/hdl)
@@ -26,6 +28,7 @@ MD_HVL_DIRECTORY := $(abspath $(MD_DIRECTORY)/hvl)
 # Cross-unit dependencies
 MOT_68000_DIRECTORY := $(IADTM_IP_DIRECTORY)/units/cpu/mot_68000
 MEMORY_DIRECTORY    := $(IADTM_IP_DIRECTORY)/units/memory
+ZIL_Z80_DIRECTORY   := $(IADTM_IP_DIRECTORY)/units/cpu/zil_z80
 #------------------------------------------------------------------------------
 # No DPI C-model for the Mega Drive
 ALL_C_INCLUDE =
@@ -66,11 +69,23 @@ ALL_VERILOG_HDL_FILES += \
 	$(MOT_68000_DIRECTORY)/hdl/mot_68000_fetch_controller.sv \
 	$(MOT_68000_DIRECTORY)/hdl/mot_68000_instruction_prefix.sv \
 	$(MOT_68000_DIRECTORY)/hdl/mot_68000.sv \
+	$(ZIL_Z80_DIRECTORY)/hdl/z80_pkg.sv \
+	$(ZIL_Z80_DIRECTORY)/hdl/z80_alu.sv \
+	$(ZIL_Z80_DIRECTORY)/hdl/z80_bus_interface.sv \
+	$(ZIL_Z80_DIRECTORY)/hdl/z80_control_unit.sv \
+	$(ZIL_Z80_DIRECTORY)/hdl/z80_instruction_decode.sv \
+	$(ZIL_Z80_DIRECTORY)/hdl/z80_pc_control.sv \
+	$(ZIL_Z80_DIRECTORY)/hdl/z80_register_file.sv \
+	$(ZIL_Z80_DIRECTORY)/hdl/z80_writeback_unit.sv \
+	$(ZIL_Z80_DIRECTORY)/hdl/z80.sv \
 	$(MEMORY_DIRECTORY)/simple_dual_port_memory/hdl/simple_dual_port_memory.sv \
+	$(MEMORY_DIRECTORY)/true_dual_port_memory/hdl/true_dual_port_memory.sv \
 	$(MD_HDL_DIRECTORY)/md_clkgen.sv \
 	$(MD_HDL_DIRECTORY)/md_cpu_map.sv \
 	$(MD_HDL_DIRECTORY)/md_io.sv \
 	$(MD_HDL_DIRECTORY)/md_irq.sv \
+	$(MD_HDL_DIRECTORY)/md_ym2612.sv \
+	$(MD_HDL_DIRECTORY)/md_zbus.sv \
 	$(MD_HDL_DIRECTORY)/md.sv
 #------------------------------------------------------------------------------
 # Specify Verilog HVL Files
@@ -80,5 +95,7 @@ ALL_VERILOG_HVL_FILES += \
 	$(MD_HVL_DIRECTORY)/md_cpu_map_tb.sv \
 	$(MD_HVL_DIRECTORY)/md_io_tb.sv \
 	$(MD_HVL_DIRECTORY)/md_irq_tb.sv \
+	$(MD_HVL_DIRECTORY)/md_ym2612_tb.sv \
 	$(MD_HVL_DIRECTORY)/md_tb.sv \
-	$(MD_HVL_DIRECTORY)/md_gate2_tb.sv
+	$(MD_HVL_DIRECTORY)/md_gate2_tb.sv \
+	$(MD_HVL_DIRECTORY)/md_gate3_tb.sv

@@ -45,6 +45,7 @@ timing (per-state timing, WAIT insertion, RFSH strobes), and bus arbitration pro
     - [3.3 T-State Bus Timing](#33-t-state-bus-timing)
       - [T-State Counts Per FSM State](#t-state-counts-per-fsm-state)
       - [WAIT Signal Insertion](#wait-signal-insertion)
+      - [Bus Request (BUSRQ/BUSAK)](#bus-request-busrqbusak)
       - [Refresh (RFSH) Strobe and R-Register Increment](#refresh-rfsh-strobe-and-r-register-increment)
       - [Interrupt Interception and Timing](#interrupt-interception-and-timing)
       - [Control/Writeback Data Muxing](#controlwriteback-data-muxing)
@@ -125,7 +126,8 @@ a bare-metal C software-image regression, all run under Verilator.
 
 **Last verification result (2026-11-08, Verilator 5.052):** ZEXDOC PASS (all 67 groups,
 run one group per image on one build); `isa_check` PASS (228 of 228 cases at CE_DIV 1
-and 6; on 2026-12-06, 230 of 230, also with up to 6 random wait states a bus cycle); `sw_regression` PASS (4 of 4, SDCC 4.6.0); `cmod_a7_xc7a35t/sms` (now
+and 6; on 2026-12-06, 230 of 230, also with up to 6 random wait states a bus cycle, and
+again after the BUSRQ fix of rev 1.4); `z80_tb` PASS (21 of 21, 2026-12-06); `sw_regression` PASS (4 of 4, SDCC 4.6.0); `cmod_a7_xc7a35t/sms` (now
 `qmtech_ep4cgx150/sms`) `verilator_check_all` PASS.
 
 ---
@@ -273,6 +275,23 @@ before, the acknowledge could not be extended). Formally,
 state advance is gated by `!w_ctrl_wait_stall`. No bus cycle ends at a clock enable that
 sees WAIT low: an interrupt cannot cut a held fetch short (see below). `isa_check` runs
 every case with random wait states.
+
+#### Bus Request (BUSRQ/BUSAK)
+
+`/BUSRQ` is sampled at each clock enable. BUSAK is granted only at a clock enable that
+ends a bus cycle (`!w_ctrl_wait_stall`: the last T-state of the state, with no WAIT hold)
+or between states, never in the middle of one. Formally,
+`w_busak_next = w_busrq_request & (r_busak_q | !w_ctrl_wait_stall)`, registered into
+`r_busak_q` on `i_ce`. While `r_busak_q` is set, the core's clock enable
+(`w_ce_core = i_ce & !r_busak_q`) is withheld from the top-level state, the T-state counter
+and the register file, so the CPU resumes exactly where it stopped; the bus interface sees
+`r_busak_q` and drives no strobes. Since 2026-12-06 (rev 1.4): before, a request arriving
+mid-cycle aborted the cycle, and the cycle's strobes were issued again after the release,
+so a write-sensitive device saw the access twice (the Mega Drive's bank register shifted
+twice). `z80_tb`'s mid-cycle test asserts `/BUSRQ` at every clock offset across a program
+of fetches, operand reads and writes, and fails if any access is strobed twice. The
+Mega Drive (`consoles/md`) is the first system to drive `/BUSRQ`; `sms` and `ng` tie it
+high.
 
 #### Refresh (RFSH) Strobe and R-Register Increment
 
@@ -434,7 +453,7 @@ expressions from the SV source.
 | `i_wait_n`  | in  | 1         | Active-low wait request. |
 | `i_int_n`   | in  | 1         | Active-low maskable interrupt request. |
 | `i_nmi_n`   | in  | 1         | Active-low non-maskable interrupt request. |
-| `i_busrq_n` | in  | 1         | Active-low bus request. |
+| `i_busrq_n` | in  | 1         | Active-low bus request, granted at the end of the current bus cycle (see [§3.3](#bus-request-busrqbusak)). |
 | `i_dat`     | in  | `[D-1:0]` | Read data bus. |
 | `o_dat`     | out | `[D-1:0]` | Write data bus. |
 | `o_adr`     | out | `[A-1:0]` | Address bus. |
@@ -688,7 +707,7 @@ columns).
 
 **Current Harness Status.**
 
-- Directed HVL regression: 20/20 tests passing (19 directed HVL programs + BUSRQ/BUSAK test).
+- Directed HVL regression: 21/21 tests passing (19 directed HVL programs, the BUSRQ/BUSAK test, and the BUSRQ mid-cycle no-duplicate test).
 - `make verilator_all` passes.
 - `make sw_ci_gate` passes for all configured software workloads (`cb_rotates_shifts`,
   `alu_16bit`, `ld_nn_hl_roundtrip`).
@@ -915,6 +934,7 @@ hash after `git commit`.
 
 | Rev | Date | Commit | Summary | Resolved Issues |
 |-----|------|--------|---------|------------------|
+| 1.4 | 2026-12-06 | _pending_ | **BUSRQ no longer aborts a bus cycle.** The Mega Drive's Gate 3 found that `/BUSRQ` arriving mid-cycle cut the cycle short and, after the release, issued its strobes again: the Mega Drive's write-only bank register shifted twice and its Z80 ran off into the window. BUSAK is now granted only at a clock enable that ends a bus cycle (`w_busak_next`), and while it is held the core's clock enable (`w_ce_core`) is withheld from the top-level state and the register file, so the CPU resumes exactly where it stopped. `w_busak_assert` and `w_busak_hold` are gone. `z80_tb` gains a mid-cycle test: `/BUSRQ` at each of 48 clock offsets, held 1 or 5 clocks, across fetches, operand reads and writes; every byte must be read once and every write strobed once. It fails with the grant ungated by the cycle end. `isa_check` (230 cases, with and without wait states) and `z80_tb` (21 of 21) pass. `sms` and `ng` tie `/BUSRQ` high and are unchanged. Needed by the Mega Drive (`FEAT-047`). | — |
 | 1.3 | 2026-12-06 | `940e6a27` | **`/WAIT` verified, and the interrupt acknowledge made extendable.** `z80_isa_tb` gains `WAIT_MAX`: a slow memory holds `/WAIT` low for 0 to `WAIT_MAX` enabled clocks from the start of every bus cycle, returns a garbage byte until then, does writes only at the end, and checks that the address and write data hold. `isa_check` now also runs all 228 cases at CE_DIV 1 and 6 with `WAIT_MAX` = 6, and they pass: opcode fetches, memory, stack and I/O cycles all wait (the README's note that M1 cycles were never extended was stale). The interrupt acknowledge could not be extended, since WAIT was sampled in T2 and IORQ falls in T3; WAIT now holds T3 there (`w_wait_tstate` in `z80.sv`), which fixed IM 0 with `RST` under wait states. The bench fails with `/WAIT` ignored and with opcode fetches not waiting. The Neo Geo's M ROM port then found a second fault: an NMI or INT arriving in T2-T4 of a fetch forced its last T-state and cut it short, even with `/WAIT` low. Interrupts are now accepted only at T1 of a fetch (`w_irq_window`); the bench's slow memory became race-free (nonblocking state) and flags any cycle that ends while `/WAIT` is low, and two cases fire NMIs and IM 1 interrupts at random bus phases (230 cases), which fail with interrupts accepted mid-fetch. `z80_tb` and `sw_ci_gate` pass. Needed by the Neo Geo's M ROM port (`FEAT-038`). | — |
 | 1.2 | 2026-11-08 | `220c4b09` | **BUG-033 closed: ZEXDOC passes, 67 of 67 groups.** ZEXDOC found three faults. (1) After `CB` or `ED`, a byte with a prefix value was taken as another prefix, so `CB CB`/`DD`/`ED`/`FD` (SET 1,E; SET 3,L; SET 5,L; SET 7,L) ran wrong; now only `DD` and `FD` chain (`z80_control_unit.sv`, `z80_instruction_decode.sv`). (2) `SLL` (`CB 30`-`37`) decoded as a no-op; added `X_SLL_R`. (3) `DD`/`FD` before an opcode with no index form ran as a no-op; it now runs unprefixed, with `H`/`L` meaning `IXH`/`IXL` or `IYH`/`IYL` in register-only forms (`w_hl_idx` in `z80.sv`, `i_hl_idx` in `z80_register_file.sv`). `isa_check` (228 cases at CE_DIV 1 and 6), `sw_regression` and the `sms` `verilator_check_all` pass. | `BUG-033` |
 | 1.1 | 2026-11-08 | `3ef2f900` | README brought in line with `1286e829`: `i_ce` in the port list, the new FSM states, instruction tables pointing at `z80_isa_tb`, and the open items listed in §10. | `BUG-033` (README part) |

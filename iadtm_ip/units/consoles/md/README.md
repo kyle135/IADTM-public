@@ -3,10 +3,11 @@
 > **Repository tracker:** Task status, category, and priority are maintained in the
 > [central issue index](../../../../ISSUES.md) (`FEAT-047`).
 
-**Status:** Gate 2 done (2026-12-06): `md` boots self-written cartridges with the 68000
-at MCLK/7, reads 3- and 6-button pads through the I/O registers, and takes the V, H and
-external interrupts through `md_irq`. Six benches pass. Gate 3 (the Z80 subsystem) is
-next.
+**Status:** Gate 3 done (2026-12-06): `md` boots self-written cartridges with the 68000
+at MCLK/7, reads 3- and 6-button pads, takes the V, H and external interrupts, and runs
+the Z80 at MCLK/15 with its 8 KiB RAM, the bank window into 68000 space, BUSREQ and RESET
+from the 68000, and the YM2612's timers. Eight benches pass. Gate 4 (the VDP's ports,
+registers, memories and raster timing) is next.
 
 **Platform:** ZedBoard (`XC7Z020`), with cartridge ROM in the PS DDR through the shared
 `zedboard_ps7_hp0` port the PS1 and SNES images use. See the [ZedBoard
@@ -44,7 +45,7 @@ serial/extension port, the Sega CD and the 32X.
 | Genesis part | Existing IP | Remaining work |
 | --- | --- | --- |
 | 68000 at MCLK/7 (7.67 MHz) | `iadtm_ip/units/cpu/mot_68000/hdl/mot_68000.sv` | None since Gate 0: `i_ce` runs it from the master clock (see [Clocking](#clocking)). |
-| Z80 at MCLK/15 (3.58 MHz) | `iadtm_ip/units/cpu/zil_z80/hdl/z80.sv` | None: it has `i_ce`, as `ng` and `sms` use it. |
+| Z80 at MCLK/15 (3.58 MHz) | `iadtm_ip/units/cpu/zil_z80/hdl/z80.sv` | It has `i_ce`, as `ng` and `sms` use it. `/BUSRQ` needed a fix (rev 1.4, Gate 3): no system had driven it before. |
 | YM2612 (OPN2) | `ng/hdl/ng_fm.sv`, timers in `ng/hdl/ng_ym2610.sv`, `make fm_ref_check` against ymfm | Six channels instead of four, the channel 6 DAC (`$2A`/`$2B`), the multiplexed 9-bit output and its distortion, no SSG or ADPCM. |
 | SN76489 PSG (in the VDP) | `sms/hdl/sms_psg.sv` | Clocked at MCLK/15; mixed with the FM output. |
 | Z80 sound-CPU pattern | `ng/hdl/ng_zmc.sv`, `ng_gate3_tb` | A different map, the serial bank register and the 68000 bus window. |
@@ -68,7 +69,7 @@ serial/extension port, the Sega CD and the 32X.
 | `md_vdp_render` | Planes A and B, the window, scroll modes, priority, shadow/highlight, video out | 5 | L |
 | `md_vdp_sprite` | Sprite list walk, per-line limits, collision and overflow, line buffer | 6 | L |
 | `md_vdp_dma` | 68000-to-VDP DMA (taking the 68000 bus), VRAM fill, VRAM copy; access-slot timing | 7 | L |
-| `md_ym2612` | OPN2 built on `ng_fm`; DAC; timers; output stage | 8 | M |
+| `md_ym2612` | OPN2: register port and timers (Gate 3); FM from `ng_fm`, DAC and output stage (Gate 8) | 3, 8 | M |
 | `md_cart` | ROM request port, SRAM and its `$A130F1` enable | 9 | S |
 
 ## Clocking
@@ -143,7 +144,7 @@ The Z80 takes the VDP's V-interrupt on `/INT` (mode 1, `$38`).
 | 0 | Prerequisites: `mot_68000` clock enable | M | **Done** (2026-12-06) |
 | 1 | Skeleton, clocks, 68000 memory map | S | **Done** (2026-12-06) |
 | 2 | I/O, pads, interrupts | S | **Done** (2026-12-06) |
-| 3 | Z80 subsystem without sound | M | Not started |
+| 3 | Z80 subsystem without sound | M | **Done** (2026-12-06) |
 | 4 | VDP ports, registers, memories, raster timing | M | Not started |
 | 5 | VDP planes, window, scroll, video output | L | Not started |
 | 6 | Sprites, priority, shadow/highlight | L | Not started |
@@ -271,6 +272,78 @@ working timers (`ng_ym2610`'s). Success criteria: a 68000 and Z80 round-trip ROM
 reading 68000 ROM through every tested bank, and the 68000's stall measured during those
 accesses.
 
+Gate 3 results (2026-12-06): `zil_z80`, `md_zbus` and `md_ym2612` are in `md`, which now
+serves Z80 space (`$A00000`) and the Z80 control registers (`$A11000-$A112FF`) itself;
+the device port carries only the VDP and the TIME region. For a window access `md_zbus`
+becomes a 68000 bus master: it raises `/BR`, waits for `/BG` with the 68000 off the bus
+and its `/AS` high, asserts `/BGACK`, runs one byte cycle (function code 5, `/UDS` for an
+even address, `/LDS` for an odd one), and holds the Z80 on `/WAIT` until `/DTACK`. `md`
+muxes the map's bus inputs between the two masters. Two new benches pass, and so do the
+six from Gates 1 and 2:
+
+- `md_ym2612_tb` checks the timers with the clock enable at MCLK/7 as on the board: for
+  timer A at N = 1023, 1020, 1000 and 768 and timer B at N = 255 and 252, the first flag
+  within one count of its period and every later period exact (1,008 master clocks a
+  count for A, 16,128 for B). It also checks the enables, the flag resets, stopping, the
+  status at all four addresses, and that part II writes miss the timers.
+- `md_gate3_tb` runs `sw/md_gate3.s`, which loads `sw/md_gate3_z80.asm` into Z80 RAM and
+  drives it through a mailbox.
+  - The programs check the control registers out of reset, Z80 RAM from the 68000, the
+    Z80 reading through the window for 17 banks (each bank bit alone, the top of the
+    cartridge, two alternating patterns, work RAM, I/O, the VDP and Z80 space) against
+    the 68000's own reads, the Z80 writing work RAM and the PSG, the Z80 running both
+    YM2612 timers, the 68000 running timer A through Z80 space, a round trip through
+    Z80 RAM, and a Z80 reset in mid-run.
+  - The bench checks that every window access becomes exactly one 68000 cycle at the
+    address its own bank model predicts, with the right direction, byte strobe and data;
+    that the Z80 makes no memory cycle while it gives `/BUSAK`; and the timer periods.
+  - It measures the stall. Each window access holds the 68000 off its bus for 33 to 64
+    master clocks (47.1 on average), and the Z80 on `/WAIT` for 30 to 60 (43.1). The
+    spread is where the request lands in the 68000's bus cycle.
+
+Gate 3 found a fault in `zil_z80`: a `/BUSRQ` arriving in the middle of a bus cycle cut
+the cycle short and issued its strobes again after the release, so the write-only bank
+register shifted twice and the Z80 ran off into the window. The core now grants BUSAK
+only at the end of a bus cycle (`zil_z80` rev 1.4, with a new mid-cycle test in
+`z80_tb`). The Mega Drive is the first system to drive `/BUSRQ`.
+
+`md_zbus` returns read data from the address alone, not gated by `/MREQ` and `/RD`:
+`zil_z80` drops the strobes of a fetch after T2 but samples the data at the clock
+enable that ends it (as `ng_zmc` does).
+
+The Gate 1 ROM changed: test 6 now checks the real Z80 RAM, YM2612, bank register and an
+unmapped Z80 address; test 8 checks BUSREQ and RESET; test 12 uses the TIME region in
+place of Z80 space for the device-port stand-in; and the pattern check moved to
+`$001000`, since the image grew past `$000800`.
+
+The Z80 program is assembled by `sw/z80asm.py`, a small two-pass Z80 assembler for the
+subset these test programs use, since the host has no SDCC (`sdasz80`) or other Z80
+assembler.
+
+Breaking the window shows the benches catch faults:
+- Shifting the bank register the wrong way fails `g3_window` (the bank against the
+  bench's model).
+- Swapping `/UDS` and `/LDS` fails `g3_window` (the strobes), and the program hangs in
+  test 4.
+- Granting `/BUSAK` without waiting for the end of the bus cycle fails `z80_tb`'s
+  mid-cycle test, but not `md_gate3_tb`: none of its BUSREQs lands on a cycle where a
+  repeat shows. The bank-write failure that found the fault came from an earlier
+  version of the programs.
+
+Choices for later gates to revisit:
+
+- **The window reaches everything:** work RAM, I/O, the VDP and Z80 space itself, as the
+  bench exercises. On the console a Z80 access to Z80 space through the window, or to
+  work RAM, locks up or misbehaves; here it just works. Gate 9 may need the lock-up for
+  compatibility, but no known game depends on it.
+- **The YM2612 is never busy:** status bit 7 reads 0. Gate 8 adds the busy time.
+- **Z80 RAM is dual-port,** so the 68000 can read and write it without holding BUSREQ;
+  on the console that corrupts the Z80's access or the 68000's. Games are expected to
+  take the bus first, so this only hides game bugs.
+- **BUSREQ status:** D8 reads 0 when the bus is granted, that is BUSREQ is set and the
+  Z80 gives `/BUSAK` or is held in reset. Other bits read open bus on the console; here
+  they read 0.
+
 Define Gate 4 as the VDP register gate: the ports, command protocol, FIFO, VRAM, CRAM and
 VSRAM, the 24 registers, H32/H40 line timing with access slots, the H-interrupt counter,
 V-interrupt (to the 68000 and the Z80) and the HV counter. Success criteria: directed
@@ -332,13 +405,17 @@ switches. Success criteria: timing closure at 53.69 MHz, then a ROM running on t
 
 | Path | Contents |
 | --- | --- |
-| `hdl/md.sv` | System board: clock enables, `mot_68000`, `md_cpu_map`, work RAM, `md_io`, `md_irq`, device ports |
+| `hdl/md.sv` | System board: clock enables, `mot_68000`, `md_cpu_map`, work RAM, `md_io`, `md_irq`, `zil_z80`, `md_zbus`, `md_ym2612`, device ports |
 | `hdl/md_clkgen.sv` | Clock enables from the master clock |
 | `hdl/md_cpu_map.sv` | 68000 decode, mirrors, `/DTACK`, `/VPA`, read mux |
 | `hdl/md_io.sv` | Version, controller and serial registers; 3- and 6-button pads; TH interrupt |
 | `hdl/md_irq.sv` | V, H and external interrupt flags and the `/IPL` encoder |
+| `hdl/md_zbus.sv` | Z80 decode and RAM, bank register and window (a 68000 bus master), BUSREQ and RESET |
+| `hdl/md_ym2612.sv` | YM2612 register port and timers |
 | `hvl/md_tb.sv` | Gate 1 system bench: runs a cartridge image (`+ROM=<hex>`) and checks every bus cycle |
 | `hvl/md_gate2_tb.sv` | Gate 2 system bench: pads, interrupts and acknowledge cycles |
+| `hvl/md_gate3_tb.sv` | Gate 3 system bench: the Z80, the window and its stall, BUSREQ, YM2612 timers |
+| `hvl/md_ym2612_tb.sv` | `md_ym2612` timer bench |
 | `hvl/md_io_tb.sv` | `md_io` bench |
 | `hvl/md_irq_tb.sv` | `md_irq` bench |
 | `hvl/md_cpu_map_tb.sv` | `md_cpu_map` bench |
@@ -347,16 +424,19 @@ switches. Success criteria: timing closure at 53.69 MHz, then a ROM running on t
 | `hvl/md_rom_model.sv` | Behavioral cartridge: the image, then a pattern word at every address up to 4 MiB |
 | `sw/md_gate1.s` | Gate 1 test cartridge (vasm) |
 | `sw/md_gate2.s` | Gate 2 test cartridge (vasm) |
+| `sw/md_gate3.s` | Gate 3 test cartridge (vasm); includes the Z80 program |
+| `sw/md_gate3_z80.asm` | Gate 3 Z80 program |
+| `sw/z80asm.py` | Two-pass Z80 assembler for the test programs: `z80asm.py src.asm out.bin [listing]` |
 | `inc/md_filelist.mk` | Sources and bench tops |
 
 ## Quick Start
 
 ```sh
 cd iadtm_ip/units/consoles/md
-make verilator_all       # assemble the test ROMs, build and run the six benches
+make verilator_all       # assemble the test ROMs, build and run the eight benches
 make verilator_all MD_TOPS=md_cpu_map   # one bench
 make clean
 ```
 
 The `mot_68000` build uses one C++ job (`VERILATOR_BUILD_JOBS=1`); a clean run of all
-six takes about two minutes.
+eight takes about three minutes.

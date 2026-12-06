@@ -5,21 +5,26 @@
 //  File:        md.sv
 //  Module:      md
 //  Description:
-//      Mega Drive / Genesis system board (Gates 1-2): md_clkgen's enables, the
+//      Mega Drive / Genesis system board (Gates 1-3): md_clkgen's enables, the
 //      mot_68000 at MCLK/7 on its clock enable, md_cpu_map's decode and /DTACK, the
-//      64 KiB work RAM, md_io (version register and controller ports) and md_irq (the
-//      interrupt encoder). The cartridge is a synchronous read port with a ready input,
-//      and the devices of later gates (Z80 space, BUSREQ/RESET, /TIME, VDP) are ports a
+//      64 KiB work RAM, md_io (version register and controller ports), md_irq (the
+//      interrupt encoder), and the Z80 subsystem: zil_z80 at MCLK/15, md_zbus (its
+//      map, RAM, bank register, BUSREQ/RESET and its window into 68000 space) and
+//      md_ym2612 (register port and timers). The cartridge is a synchronous read port
+//      with a ready input, and the devices of later gates (/TIME, VDP) are ports a
 //      bench stands in for. The 68000 boots from the cartridge: there is no BIOS and
 //      no TMSS, as on an early model 1.
 //
-//      The I/O region is served inside md: it never waits, and the device port's
-//      select bit for it (bit 1) stays low. Until the VDP (Gate 4), the V- and
+//      The I/O, Z80-space and BUSREQ/RESET regions are served inside md: they never
+//      wait, and the device port's select bits for them (bits 2-0) stay low. The Z80's
+//      window cycles take the 68000 bus with /BR, /BG and /BGACK; while md_zbus holds
+//      it, md_cpu_map sees md_zbus's address and strobes instead of the 68000's, and
+//      the bus monitor outputs show whichever master has the bus. Until the VDP (Gate 4), the V- and
 //      H-interrupt requests and the three interrupt enables are ports; the TH
 //      interrupt comes from md_io. md_irq's acknowledge is a one-clock pulse at the
 //      first bus state of each interrupt acknowledge cycle, with the level on A3-A1.
-//      /BERR and bus arbitration are idle (Gate 3 adds the Z80's use of the 68000 bus,
-//      Gate 7 the VDP's DMA).
+//      /BERR is idle; Gate 7 adds the VDP's DMA as a second bus master. The Z80's /INT
+//      (the VDP's V-interrupt) and /NMI are idle until Gate 4.
 //
 //      Resets: i_rst_n is the board reset; everything but the work RAM takes it, and
 //      the work RAM keeps its contents.
@@ -57,15 +62,13 @@ module md
     //------------------------------------------//---------------------------------------
     // Devices of later gates                   // Descriptions
     //------------------------------------------//---------------------------------------
-    output logic [ 4:0]   o_dev_sel,            // One-hot {VDP, TIME, CTRL, 0, Z80}
+    output logic [ 4:0]   o_dev_sel,            // One-hot {VDP, TIME, 0, 0, 0}
     output logic          o_dev_rd,             // Read pulse
     output logic          o_dev_wr,             // Write pulse
     output logic [15:1]   o_dev_adr,            // Word offset within the device
     output logic [ 1:0]   o_dev_be,             // Byte enables {even, odd}
     output logic [15:0]   o_dev_dat,            // Write data (also the cartridge's)
     input  wire           i_dev_ready,          // The selected device can finish
-    input  wire  [15:0]   i_z80_dat,            // Z80 space read data
-    input  wire  [15:0]   i_ctrl_dat,           // BUSREQ/RESET read data
     input  wire  [15:0]   i_time_dat,           // /TIME read data
     input  wire  [15:0]   i_vdp_dat,            // VDP read data
     //------------------------------------------//---------------------------------------
@@ -107,7 +110,18 @@ module md
     //-----------------------------------------------------------------------------------
     // Local nets
     //-----------------------------------------------------------------------------------
-    // 68000 bus
+    // 68000 pins
+    wire          w_cpu_as_n;                   // /AS
+    wire          w_cpu_rd_wr_n;                // R/W
+    wire          w_cpu_uds_n;                  // /UDS
+    wire          w_cpu_lds_n;                  // /LDS
+    wire  [23:1]  w_cpu_adr;                    // A23-A1
+    wire  [ 2:0]  w_cpu_fc;                     // FC2-FC0
+    wire          w_cpu_off;                    // o_bus_oe_n: the 68000 floats its bus
+    wire          w_br_n;                       // /BR from md_zbus
+    wire          w_bg_n;                       // /BG
+    wire          w_bgack_n;                    // /BGACK from md_zbus
+    // 68000 bus, from whichever master has it
     wire          w_as_n;                       // /AS
     wire          w_rd_wr_n;                    // R/W
     wire          w_uds_n;                      // /UDS
@@ -131,6 +145,23 @@ module md
     wire          w_dev_rd;                     // Read pulse
     wire          w_dev_wr;                     // Write pulse
     wire          w_io_sel;                     // The I/O region
+    wire          w_int_sel;                    // A region served inside md
+    // Z80 subsystem
+    wire  [15:0]  w_z_adr;                      // Z80 A15-A0
+    wire  [ 7:0]  w_z_wdat;                     // Z80 write data
+    wire  [ 7:0]  w_z_rdat;                     // Z80 read data
+    wire          w_z_mreq_n, w_z_rd_n, w_z_wr_n, w_z_rfsh_n, w_z_busak_n;
+    wire          w_z_wait_n, w_z_busrq_n, w_z_rst_n;
+    wire  [15:0]  w_z80_dat;                    // Z80-space read data (68000 side)
+    wire  [15:0]  w_ctrl_dat;                   // BUSREQ/RESET read data
+    wire          w_ym_wr;                      // YM2612 write pulse
+    wire  [ 1:0]  w_ym_a;                       // YM2612 A1-A0
+    wire  [ 7:0]  w_ym_wdat;                    // YM2612 write data
+    wire  [ 7:0]  w_ym_rdat;                    // YM2612 status
+    // md_zbus as 68000 bus master
+    wire          w_m_own, w_m_as_n, w_m_rd_wr_n, w_m_uds_n, w_m_lds_n, w_m_dat_oe;
+    wire  [23:1]  w_m_adr;
+    wire  [15:0]  w_m_dat;
     wire  [15:0]  w_io_dat;                     // md_io read data
     wire          w_ext_int;                    // TH interrupt pulse
     // Interrupts
@@ -142,12 +173,20 @@ module md
     // Continuous assignments
     //-----------------------------------------------------------------------------------
     assign w_dat          = w_map_oe ? w_map_dat : 16'hzzzz;
+    assign w_dat          = w_m_dat_oe ? w_m_dat : 16'hzzzz;
+    assign w_as_n         = w_m_own ? w_m_as_n    : w_cpu_as_n;
+    assign w_rd_wr_n      = w_m_own ? w_m_rd_wr_n : w_cpu_rd_wr_n;
+    assign w_uds_n        = w_m_own ? w_m_uds_n   : w_cpu_uds_n;
+    assign w_lds_n        = w_m_own ? w_m_lds_n   : w_cpu_lds_n;
+    assign w_adr          = w_m_own ? w_m_adr     : w_cpu_adr;
+    assign w_fc           = w_m_own ? 3'b101      : w_cpu_fc;
     assign o_ce_68k       = w_ce_68k;
     assign o_dev_be       = w_be;
     assign w_io_sel       = w_dev_sel[1];
-    assign o_dev_sel      = w_dev_sel & 5'b11101;
-    assign o_dev_rd       = w_dev_rd && !w_io_sel;
-    assign o_dev_wr       = w_dev_wr && !w_io_sel;
+    assign w_int_sel      = |w_dev_sel[2:0];
+    assign o_dev_sel      = w_dev_sel & 5'b11000;
+    assign o_dev_rd       = w_dev_rd && !w_int_sel;
+    assign o_dev_wr       = w_dev_wr && !w_int_sel;
     assign w_iack         = w_ce_68k && (o_mon_region == 4'd9) && !r_iack_q;
     assign o_mon_ipl_n    = w_ipl_n;
     assign o_dev_dat      = w_dat;
@@ -184,8 +223,8 @@ module md
         .o_phase15          (                   )); // [O][4]  Bench visibility only
     /* verilator lint_on PINCONNECTEMPTY */
 
-    // The RESET instruction's output, /BG, E, /VMA, o_clk and o_bus_oe_n are unused until
-    // later gates (no other bus master yet, and no M6800 peripheral).
+    // The RESET instruction's output, E, /VMA and o_clk are unused (no M6800
+    // peripheral; the RESET instruction does not reset the Z80 or the VDP here).
     /* verilator lint_off PINCONNECTEMPTY */
     mot_68000 u_mot_68000                          //------------------------------------
     (   //-----------------------------------------//------------------------------------
@@ -195,25 +234,25 @@ module md
         .i_rst_n            ( i_rst_n           ), // [I][1]  /RESET
         .i_ce               ( w_ce_68k          ), // [I][1]  One bus state per enable
         .o_rst_n            (                   ), // [O][1]  RESET instruction
-        .o_as_n             ( w_as_n            ), // [O][1]  /AS
-        .o_rd_wr_n          ( w_rd_wr_n         ), // [O][1]  R/W
-        .o_uds_n            ( w_uds_n           ), // [O][1]  /UDS
-        .o_lds_n            ( w_lds_n           ), // [O][1]  /LDS
+        .o_as_n             ( w_cpu_as_n        ), // [O][1]  /AS
+        .o_rd_wr_n          ( w_cpu_rd_wr_n     ), // [O][1]  R/W
+        .o_uds_n            ( w_cpu_uds_n       ), // [O][1]  /UDS
+        .o_lds_n            ( w_cpu_lds_n       ), // [O][1]  /LDS
         .i_dtack_n          ( w_dtack_n         ), // [I][1]  /DTACK
-        .o_adr              ( w_adr             ), // [O][23] A23-A1
+        .o_adr              ( w_cpu_adr         ), // [O][23] A23-A1
         .t_dat              ( w_dat             ), // [IO][16] D15-D0
-        .o_fc               ( w_fc              ), // [O][3]  FC2-FC0
+        .o_fc               ( w_cpu_fc          ), // [O][3]  FC2-FC0
         .i_ipl_n            ( w_ipl_n           ), // [I][3]  /IPL2-0 from md_irq
         .i_berr_n           ( 1'b1              ), // [I][1]  Every cycle gets /DTACK
         .t_halt_n           ( w_halt_n          ), // [IO][1] /HALT
-        .i_br_n             ( 1'b1              ), // [I][1]  No other bus master
-        .o_bg_n             (                   ), // [O][1]  /BG
-        .i_bgack_n          ( 1'b1              ), // [I][1]  /BGACK
+        .i_br_n             ( w_br_n            ), // [I][1]  /BR: the Z80's window
+        .o_bg_n             ( w_bg_n            ), // [O][1]  /BG
+        .i_bgack_n          ( w_bgack_n         ), // [I][1]  /BGACK
         .o_e                (                   ), // [O][1]  E
         .o_vma_n            (                   ), // [O][1]  /VMA
         .i_vpa_n            ( w_vpa_n           ), // [I][1]  Autovector on IACK
         .o_clk              (                   ), // [O][1]  CPU clock
-        .o_bus_oe_n         (                   )); // [O][1]  Pad float control
+        .o_bus_oe_n         ( w_cpu_off         )); // [O][1]  High: bus floated
     /* verilator lint_on PINCONNECTEMPTY */
 
     md_cpu_map u_md_cpu_map                        //------------------------------------
@@ -256,10 +295,10 @@ module md
         .o_dev_wr           ( w_dev_wr          ), // [O][1]  Write pulse
         .o_dev_adr          ( o_dev_adr         ), // [O][15] Device offset
         .o_be               ( w_be              ), // [O][2]  Byte enables
-        .i_dev_ready        ( w_io_sel || i_dev_ready ), // [I][1]  I/O never waits
-        .i_z80_dat          ( i_z80_dat         ), // [I][16] Z80 space data
+        .i_dev_ready        ( w_int_sel || i_dev_ready ), // [I][1]  Internal: no wait
+        .i_z80_dat          ( w_z80_dat         ), // [I][16] Z80 space data
         .i_io_dat           ( w_io_dat          ), // [I][16] I/O data
-        .i_ctrl_dat         ( i_ctrl_dat        ), // [I][16] BUSREQ/RESET data
+        .i_ctrl_dat         ( w_ctrl_dat        ), // [I][16] BUSREQ/RESET data
         .i_time_dat         ( i_time_dat        ), // [I][16] /TIME data
         .i_vdp_dat          ( i_vdp_dat         )); // [I][16] VDP data
 
@@ -334,6 +373,115 @@ module md
         .o_vint_pend        (                   ), // [O][1]  For the VDP status (Gate 4)
         .o_hint_pend        (                   ), // [O][1]  Bench visibility only
         .o_ext_pend         (                   )); // [O][1]  Bench visibility only
+    /* verilator lint_on PINCONNECTEMPTY */
+
+    // The Z80 at MCLK/15. /INT and /NMI are idle until the VDP (Gate 4).
+    /* verilator lint_off PINCONNECTEMPTY */
+    z80 u_z80                                      //------------------------------------
+    (   //-----------------------------------------//------------------------------------
+        // Z80 pins                                // Direction, width, description
+        //-----------------------------------------//------------------------------------
+        .i_clk              ( i_clk             ), // [I][1]  Master clock
+        .i_rst_n            ( w_z_rst_n         ), // [I][1]  RESET register and board
+        .i_ce               ( o_ce_z80          ), // [I][1]  MCLK / 15
+        .i_wait_n           ( w_z_wait_n        ), // [I][1]  md_zbus: window cycles
+        .i_int_n            ( 1'b1              ), // [I][1]  VDP V-interrupt (Gate 4)
+        .i_nmi_n            ( 1'b1              ), // [I][1]  Not connected
+        .i_busrq_n          ( w_z_busrq_n       ), // [I][1]  BUSREQ register
+        .i_dat              ( w_z_rdat          ), // [I][8]  Read data
+        .o_dat              ( w_z_wdat          ), // [O][8]  Write data
+        .o_adr              ( w_z_adr           ), // [O][16] A15-A0
+        .o_m1_n             (                   ), // [O][1]  /M1
+        .o_mreq_n           ( w_z_mreq_n        ), // [O][1]  /MREQ
+        .o_iorq_n           (                   ), // [O][1]  /IORQ (no I/O devices)
+        .o_rd_n             ( w_z_rd_n          ), // [O][1]  /RD
+        .o_wr_n             ( w_z_wr_n          ), // [O][1]  /WR
+        .o_rfsh_n           ( w_z_rfsh_n        ), // [O][1]  /RFSH
+        .o_halt_n           (                   ), // [O][1]  /HALT
+        .o_busak_n          ( w_z_busak_n       )); // [O][1]  /BUSAK
+    /* verilator lint_on PINCONNECTEMPTY */
+
+    /* verilator lint_off PINCONNECTEMPTY */
+    md_zbus u_md_zbus                              //------------------------------------
+    (   //-----------------------------------------//------------------------------------
+        // Clocks and resets                       // Direction, width, description
+        //-----------------------------------------//------------------------------------
+        .i_clk              ( i_clk             ), // [I][1]  Master clock
+        .i_rst_n            ( i_rst_n           ), // [I][1]  Board reset
+        .i_ce_68k           ( w_ce_68k          ), // [I][1]  68000 bus-state enable
+        //-----------------------------------------//------------------------------------
+        // Z80 bus                                 //
+        //-----------------------------------------//------------------------------------
+        .i_z_adr            ( w_z_adr           ), // [I][16] A15-A0
+        .i_z_dat            ( w_z_wdat          ), // [I][8]  Write data
+        .i_z_mreq_n         ( w_z_mreq_n        ), // [I][1]  /MREQ
+        .i_z_rd_n           ( w_z_rd_n          ), // [I][1]  /RD
+        .i_z_wr_n           ( w_z_wr_n          ), // [I][1]  /WR
+        .i_z_rfsh_n         ( w_z_rfsh_n        ), // [I][1]  /RFSH
+        .i_z_busak_n        ( w_z_busak_n       ), // [I][1]  /BUSAK
+        .o_z_dat            ( w_z_rdat          ), // [O][8]  Read data
+        .o_z_wait_n         ( w_z_wait_n        ), // [O][1]  /WAIT
+        .o_z_busrq_n        ( w_z_busrq_n       ), // [O][1]  /BUSRQ
+        .o_z_rst_n          ( w_z_rst_n         ), // [O][1]  Z80 and YM2612 reset
+        //-----------------------------------------//------------------------------------
+        // YM2612                                  //
+        //-----------------------------------------//------------------------------------
+        .o_ym_wr            ( w_ym_wr           ), // [O][1]  Write pulse
+        .o_ym_a             ( w_ym_a            ), // [O][2]  A1-A0
+        .o_ym_dat           ( w_ym_wdat         ), // [O][8]  Write data
+        .i_ym_dat           ( w_ym_rdat         ), // [I][8]  Status
+        //-----------------------------------------//------------------------------------
+        // 68000 side                              //
+        //-----------------------------------------//------------------------------------
+        .i_sel_z80          ( w_dev_sel[0]      ), // [I][1]  Z80 space
+        .i_sel_ctrl         ( w_dev_sel[2]      ), // [I][1]  BUSREQ/RESET
+        .i_wr               ( w_dev_wr          ), // [I][1]  Write pulse
+        .i_adr              ( o_dev_adr         ), // [I][15] Offset
+        .i_be               ( w_be              ), // [I][2]  Byte enables
+        .i_dat              ( w_dat             ), // [I][16] Data bus
+        .o_z80_dat          ( w_z80_dat         ), // [O][16] Z80-space read data
+        .o_ctrl_dat         ( w_ctrl_dat        ), // [O][16] BUSREQ/RESET read data
+        //-----------------------------------------//------------------------------------
+        // 68000 bus master                        //
+        //-----------------------------------------//------------------------------------
+        .o_br_n             ( w_br_n            ), // [O][1]  /BR
+        .i_bg_n             ( w_bg_n            ), // [I][1]  /BG
+        .i_cpu_off          ( w_cpu_off         ), // [I][1]  68000 bus floated
+        .i_cpu_as_n         ( w_cpu_as_n        ), // [I][1]  68000 /AS
+        .o_bgack_n          ( w_bgack_n         ), // [O][1]  /BGACK
+        .o_m_own            ( w_m_own           ), // [O][1]  md_zbus has the bus
+        .o_m_as_n           ( w_m_as_n          ), // [O][1]  /AS
+        .o_m_rd_wr_n        ( w_m_rd_wr_n       ), // [O][1]  R/W
+        .o_m_uds_n          ( w_m_uds_n         ), // [O][1]  /UDS
+        .o_m_lds_n          ( w_m_lds_n         ), // [O][1]  /LDS
+        .o_m_adr            ( w_m_adr           ), // [O][23] A23-A1
+        .o_m_dat            ( w_m_dat           ), // [O][16] Write data
+        .o_m_dat_oe         ( w_m_dat_oe        ), // [O][1]  Drive the data bus
+        .i_m_dtack_n        ( w_dtack_n         ), // [I][1]  /DTACK
+        .i_m_dat            ( w_dat             ), // [I][16] Data bus
+        //-----------------------------------------//------------------------------------
+        // Status                                  //
+        //-----------------------------------------//------------------------------------
+        .o_bank             (                   ), // [O][9]  Bench visibility only
+        .o_busreq           (                   ), // [O][1]  Bench visibility only
+        .o_granted          (                   )); // [O][1]  Bench visibility only
+    /* verilator lint_on PINCONNECTEMPTY */
+
+    /* verilator lint_off PINCONNECTEMPTY */
+    md_ym2612 u_md_ym2612                          //------------------------------------
+    (   //-----------------------------------------//------------------------------------
+        // Ports                                   // Direction, width, description
+        //-----------------------------------------//------------------------------------
+        .i_clk              ( i_clk             ), // [I][1]  Master clock
+        .i_rst_n            ( w_z_rst_n         ), // [I][1]  The Z80's reset line
+        .i_ce               ( o_ce_fm           ), // [I][1]  MCLK / 7
+        .i_wr               ( w_ym_wr           ), // [I][1]  Write pulse
+        .i_a                ( w_ym_a            ), // [I][2]  A1-A0
+        .i_dat              ( w_ym_wdat         ), // [I][8]  Write data
+        .o_dat              ( w_ym_rdat         ), // [O][8]  Status
+        .o_flags            (                   ), // [O][2]  Bench visibility only
+        .o_tick_a           (                   ), // [O][1]  FM sample clock (Gate 8)
+        .o_mode             (                   )); // [O][8]  Channel 3 mode (Gate 8)
     /* verilator lint_on PINCONNECTEMPTY */
 
     always_ff @(posedge i_clk) begin : IACK_EDGE
